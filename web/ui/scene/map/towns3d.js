@@ -46,7 +46,10 @@ class Shape {
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz);
     if (l < 1e-10) return;
-    nx /= l; ny /= l; nz /= l;
+    this.put(A, B, D, nx / l, ny / l, nz / l, col, k0, k1, k2);
+  }
+  // 存下一个三角形：三个顶点的位置、面法线、顶点色（乘各自的明暗 k）
+  put(A, B, D, nx, ny, nz, col, k0, k1, k2) {
     const w = this.sea ? 0 : 1;
     for (const [P, k] of [[A, k0], [B, k1], [D, k2]]) {
       this.pos.push(P[0], P[1], P[2]);
@@ -62,6 +65,18 @@ class Shape {
     g.setAttribute('aColor', new THREE.Float32BufferAttribute(this.col, 4));
     g.computeBoundingBox();
     return g;
+  }
+}
+// 只量南北（townFoot 用）：照样搭，哪些三角形算数与 Shape 同一条，只记顶点往北、往南最远到哪，不存顶点。
+// 几何里的位置是单精度存的，包围盒按单精度的数量：这里也先化成单精度，两边才是同一个数
+class Ruler extends Shape {
+  constructor() { super(); this.lo = Infinity; this.hi = -Infinity; }
+  put(A, B, D) {
+    for (const P of [A, B, D]) {
+      const z = Math.fround(P[2]);
+      if (z < this.lo) this.lo = z;
+      if (z > this.hi) this.hi = z;
+    }
   }
 }
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -1149,9 +1164,11 @@ export function seatKind(st, k, v) {
 //   四、在原处缩到放得下为止（不小过 FIT.min），再试缩到 FIT.min 挪着放；
 //   都不成（府州只是一条沙洲之类）：要府、京城（rank 不小于 FIT.keep）缩到 FIT.min 摆在原处，叠着也只好叠着；寻常的就不画这座城（f 为 0，也不占地，
 //   府州名、军旗照旧）——台湾北线尾那府州是大员城下一条宽一个多单位的沙洲，最小一号的城也放不下，城又紧贴着大员的城墙，缩小了摆也是两城叠着。
-// seats 每项 { x, y（治所，城郭南沿落在这里）, hw, depth（照原比例的半宽、南北进深）, rank（大的先摆；FIT.capital 以上是京城） }；
+// seats 每项 { x, y（治所，城郭南沿落在这里）, hw, depth（照原比例的半宽、南北进深）, rank（大的先摆；FIT.capital 以上是京城）,
+//   draw（可不给，不给按 rank 定摆不下画不画：false 不画、不摆也不占地；true 摆不下也缩到 FIT.min 摆在原处，同要府） }；
 // free(j, x, y, f)：第 j 座挪到 (x, y)、比例乘 f 行不行（舆图 index.js 给：在本府州里、在陆上之类；不给就不挪）。
-// 回每座 { x, y, f }：城郭南沿落在 (x, y)，比例再乘 f（先摆的为后摆的缩过，f 是缩过的）；f 为 0 的不画。低画质的治所小图也照这样摆（index.js）
+// 回每座 { x, y, f }：城郭南沿落在 (x, y)，比例再乘 f（先摆的为后摆的缩过，f 是缩过的）；f 为 0 的不画。
+// 低画质的治所小图也照这样摆，画哪几座照立体城郭那一档定、递 draw 进来（index.js seatSprites）
 export const FIT = { gap: 0.2, shrink: 0.7, move: 0.8, reach: 3, min: 0.45, capital: 4, keep: 2 };
 export function fitSeats(seats, free = null) {
   const order = seats.map((_, j) => j).sort((a, b) => seats[b].rank - seats[a].rank || seats[b].hw - seats[a].hw || a - b);
@@ -1181,6 +1198,7 @@ export function fitSeats(seats, free = null) {
   };
   for (const j of order) {
     const s = seats[j];
+    if (s.draw === false) { out[j] = { x: s.x, y: s.y, f: 0 }; continue; }
     let got = home(s, 1, FIT.shrink) || ring(s, j, FIT.move);
     if (!got) {
       const span = reachOf(s) + s.hw + s.depth;
@@ -1197,7 +1215,8 @@ export function fitSeats(seats, free = null) {
         near.forEach((i, n) => resize(i, was[n]));
       }
     }
-    out[j] = got || home(s, FIT.shrink - 0.05, FIT.min) || ring(s, j, FIT.min) || { x: s.x, y: s.y, f: s.rank >= FIT.keep ? FIT.min : 0 };
+    const keep = s.draw ?? s.rank >= FIT.keep;
+    out[j] = got || home(s, FIT.shrink - 0.05, FIT.min) || ring(s, j, FIT.min) || { x: s.x, y: s.y, f: keep ? FIT.min : 0 };
     if (!out[j].f) continue;                     // 不画的不占地，后摆的不必让它
     box[j] = rect(s, out[j].x, out[j].y, out[j].f);
     placed.push(j);
@@ -1253,6 +1272,21 @@ export function townModel(kind) {
   const rec = { geometry, far, hw, north: -bb.min.z, south: bb.max.z, radius, tris: m.pos.length / 9 };
   models.set(kind, rec);
   return rec;
+}
+// 只要一样城郭的占地 { hw, north, south }（与 townModel 同数）：低画质不画立体，只按它定哪几座治所的小图画（index.js seatSprites）。
+// 只量不搭（Ruler），不留几何——治所那几十样整套搭出来（连远看那份）要六百来毫秒、三十几兆，只量约三分之一的工夫
+const feet = new Map();
+export function townFoot(kind) {
+  if (models.has(kind)) return models.get(kind);
+  if (!feet.has(kind)) {
+    const build = BUILD[kind];
+    if (!build) throw new Error('没有这样的城郭模型：' + kind);
+    const m = new Ruler();
+    FAR = false;
+    const hw = build(m);
+    feet.set(kind, { hw, north: -m.lo, south: m.hi });
+  }
+  return feet.get(kind);
 }
 
 // 一层城郭：同一样的城一份实例化几何（有远看那份的另起一份，两份以抖点互补地换）。

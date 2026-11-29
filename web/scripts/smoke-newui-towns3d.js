@@ -6,7 +6,8 @@
 // 治所画哪一样（seatKind）：中原照四档、京城、残城，那几处照当地的四档、都城，残破的画那里的残城（与府城一般大）。
 // 城郭近看、远看两份按舆图的钟换，显出、收掉也按钟淡（createTowns）：镜头停下来每座城只画一份、全显，不停在半抖点。
 // 林木、村舍小图换立体也按钟换（createScatter，小图那层的 aOut 随着写）：镜头停下来每处只是小图或只是立体；镜头停着一处不算。
-// 治所挨得太近的让开（fitSeats）：先摆的不动，后摆的缩、挪着让开，摆完不叠；寻常的实在摆不下就不画，也不占地。
+// 治所挨得太近的让开（fitSeats）：先摆的不动，后摆的缩、挪着让开，摆完不叠；寻常的实在摆不下就不画，也不占地；
+// 低画质照立体那一档定画哪几座（draw），立体的占地只量不搭（townFoot），与搭出来的同数。
 // 模块是 ES 模块、引着 three：拷进临时目录（目录标成 ES 模块），three 取仓里 vendor 的那份放进临时目录的 node_modules。
 'use strict';
 const fs = require('fs');
@@ -408,6 +409,18 @@ function badVertices(geometry) {
     const sk = t.fitSeats(skip, () => false);
     check(sk[0].f === 1 && sk[1].f === 0 && sk[2].f === 1 && sk[2].x === 0.5 && sk[2].y === 0.9, `摆不下的不画、也不挡后摆的：${sk.map((a) => a.f).join(' ')}`);
     check(t.fitSeats([skip[0], { ...skip[1], rank: FIT.keep }, skip[2]], () => false)[2].f < 1, '那座若是要府、缩到最小摆着，后摆这座就得缩（上一项不是白测）');
+    // 递了 draw 的（低画质照立体那一档定画哪几座，见 index.js seatSprites）：false 的不画、不摆也不占地，连挪处行不行都不问它；
+    // true 的寻常府州挪不开也缩到最小摆在原处，同要府。对照是上面不给 draw 的：先摆那座照原样摆着，后摆的挪不开就不画
+    const offAsk = [];
+    const off = t.fitSeats([{ ...skip[0], draw: false }, skip[1]], (j) => { offAsk.push(j); return false; });
+    check(off[0].f === 0 && off[0].x === 0 && off[0].y === 0 && !offAsk.includes(0) && off[1].f === 1 && off[1].x === 0.5 && off[1].y === 0.3,
+      `给了不画的那座（本来先摆、原样放得下）不画也不占地，后摆的照原样摆：${off.map((a) => a.f).join(' ')}`);
+    for (const free of [() => false, null]) {
+      const kept = t.fitSeats([{ ...close[0], draw: true }, close[1]], free);
+      check(kept[1].f === 1 && kept[0].x === 0 && kept[0].y === 0 && kept[0].f === FIT.min, `给了要画的寻常府州挪不开（${free ? '不许挪' : '没给挪处'}）：在原处缩到 ${kept[0].f}`);
+    }
+    const asIs = t.fitSeats(apart.map((s) => ({ ...s, draw: true })), () => true);
+    check(asIs.every((a, j) => a.f === 1 && a.x === apart[j].x && a.y === apart[j].y), '给了要画的、放得下的照原样摆');
     const ranked = [{ x: 0, y: 0, hw: 1.2, depth: 2.4, rank: 1 }, { x: 0.6, y: 0, hw: 1, depth: 2, rank: 3 }];
     const ra = t.fitSeats(ranked, () => true);
     check(ra[1].f === 1 && ra[1].x === 0.6 && (ra[0].f < 1 || ra[0].x !== 0 || ra[0].y !== 0), '要府先摆不动，寻常的让开');
@@ -431,6 +444,18 @@ function badVertices(geometry) {
     check(overlaps(tw, twAt) === 0 && twAt.every((a, j) => a.f >= FIT.min && Math.hypot(a.x - tw[j].x, a.y - tw[j].y) <= FIT.reach + 1e-9),
       `三城三社挤在一处：摆完不叠（${twAt.map((a) => `${a.f}@${a.x.toFixed(1)},${a.y.toFixed(1)}`).join(' ')}）`);
     check(overlaps(tw, tw.map((s) => ({ x: s.x, y: s.y, f: 1 }))) > 0, '照原样摆是叠着的（上一项不是白测）');
+
+    // 低画质只量占地（townFoot，按它定画哪几座治所的小图）：另起一份模块（一样模型都还没搭过）量各样，与 townModel 搭出来的半宽、北沿、南沿是同一个数；
+    // 搭过了的直接取搭好的那份
+    const fresh = await import(pathToFileURL(path.join(dir, 'towns3d.js')).href + '?foot');
+    const footBad = t.TOWN_KINDS.filter((kind) => {
+      const a = fresh.townFoot(kind), b = t.townModel(kind), c = t.townFoot(kind);
+      return !(a.hw === b.hw && a.north === b.north && a.south === b.south && c.hw === b.hw && c.north === b.north && c.south === b.south);
+    });
+    check(!footBad.length, `只量占地与搭出来的同数（${t.TOWN_KINDS.length} 样）${footBad.length ? '：对不上 ' + footBad.join('、') : ''}`);
+    let footThrew = false;
+    try { fresh.townFoot('没有这样'); } catch (e) { footThrew = /没有这样的城郭模型/.test(e.message); }
+    check(footThrew, '只量占地也认不得没有的样子');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

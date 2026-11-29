@@ -8,7 +8,7 @@ import { buildFieldsGPU, waterTexture } from './fields.js';
 import { createLines } from './lines.js';
 import { terrainVertex, terrainFragment, spriteVertex, spriteFragment } from './shaders.js';
 import { spriteAtlas, SPRITE, ATLAS, localSprite, seatSpriteOf } from './sprites.js';
-import { createTowns, createScatter, townModel, LANDMARK_MODEL, SCATTER_KINDS, localKind, seatKind, fitSeats } from './towns3d.js';
+import { createTowns, createScatter, townModel, townFoot, LANDMARK_MODEL, SCATTER_KINDS, localKind, seatKind, fitSeats } from './towns3d.js';
 import { createLabels, realmTitle } from './labels.js';
 import { LOOK_QINGLV, LOOK_QINGLV_AGED, LOOK_COLORS, RELIEF, BACKGROUND, VIEWS, hexRgb } from './looks.js';
 import { createPainter, noiseTex } from './paint.js';
@@ -606,26 +606,32 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       if (a.f < 1 || a.x !== list[j].x || a.y !== list[j].y) seatsFitted.push({ i: j, name: regions[j].name, dx: +(a.x - list[j].x).toFixed(2), dy: +(a.y - list[j].y).toFixed(2), f: a.f });
     });
   }
-  // 各府州治所的立体城郭：哪一样、多大、南沿落在哪。回每府州 { kind, mdl（模型）, s（比例，0 为不画）, x, y }
-  function seatTowns(caps, seats) {
-    const list = regions.map((r, i) => {
+  // 各府州治所的立体城郭照原样（让开之前）：哪一样、多大、治所在哪。dims 给模型的占地：中、高画质 townModel（要画），低画质 townFoot（只量不搭）
+  function townSeats(caps, seats, dims) {
+    return regions.map((r, i) => {
       const k = caps.has(i) ? 2 : seats.has(i) ? 1 : 0;
-      const kind = seatModel(i, k), capital = kind === 'capital' || kind.endsWith('Cap'), mdl = townModel(kind);
+      const kind = seatModel(i, k), capital = kind === 'capital' || kind.endsWith('Cap'), mdl = dims(kind);
       const s = TOWN_SCALE * (KIND_SCALE[kind] || 1) * (k >= 1 && !capital ? 1.08 : 1);
       return { kind, mdl, s, x: r.center[0], y: r.center[1], hw: mdl.hw * s, depth: (mdl.north + mdl.south) * s, rank: rankOf(i, k) };
     });
-    const at = fitSeats(list, (j, x, y, f) => seatFree(j, x, y, list[j].hw * f, list[j].depth * f));
+  }
+  const fitTowns = (list) => fitSeats(list, (j, x, y, f) => seatFree(j, x, y, list[j].hw * f, list[j].depth * f));
+  // 各府州治所的立体城郭：哪一样、多大、南沿落在哪。回每府州 { kind, mdl（模型）, s（比例，0 为不画）, x, y }
+  function seatTowns(caps, seats) {
+    const list = townSeats(caps, seats, townModel), at = fitTowns(list);
     noteFitted(list, at);
     return list.map((t, j) => ({ kind: t.kind, mdl: t.mdl, s: t.s * at[j].f, x: at[j].x, y: at[j].y }));
   }
   // 低画质的治所小图：哪一格、多大、下沿落在哪，同样让开。占地取小图里画着东西的那一块（宽约八成、高约四分之三）。
-  // 回每府州 { sprite（图集格号）, size（世界尺寸，0 为不画）, x, y }
+  // 画哪几座照立体城郭那一档定，两档画质画出来的城是同一批：立体摆不下、不画的寻常府州（台湾北线尾），小图也不画——小图竖着、只看下沿，
+  // 立体放不下的地方它往往放得下；立体画了的，小图摆不下也缩到最小摆着。回每府州 { sprite（图集格号）, size（世界尺寸，0 为不画）, x, y }
   const SPRITE_FOOT = { hw: 0.4, depth: 0.75 };
   function seatSprites(caps, seats) {
+    const drawn = fitTowns(townSeats(caps, seats, townFoot)).map((a) => a.f > 0);
     const list = regions.map((r, i) => {
       const k = caps.has(i) ? 2 : seats.has(i) ? 1 : 0;
       const [sprite, size] = seatSprite(i, k);
-      return { sprite, size, x: r.center[0], y: r.center[1], hw: size * SPRITE_FOOT.hw, depth: size * SPRITE_FOOT.depth, rank: rankOf(i, k) };
+      return { sprite, size, x: r.center[0], y: r.center[1], hw: size * SPRITE_FOOT.hw, depth: size * SPRITE_FOOT.depth, rank: rankOf(i, k), draw: drawn[i] };
     });
     const at = fitSeats(list, (j, x, y, f) => seatFree(j, x, y, list[j].hw * f, list[j].depth * f, true));
     noteFitted(list, at);

@@ -64,6 +64,44 @@ export function dodgeX(kept, kind, sx, sy, step, rise) {
   return x;
 }
 
+// 让国名（同志 11-29 依议）：天下一档的国名是铺在地上的字，旗是压在上面的一层——疆域窄的（土默特蒙古、大越、朝鲜），
+//   国名正落在那一家驻军的旗上，「特」「越」「鲜」给旗与兵数牌盖住大半。挪国名挪不开（疆域太窄），改由旗让：
+//   一面旗（杆、旗面、旗角数、兵数牌）盖住哪个国名单字过两成，兵数牌收起、旗淡一半；退到一成二以下才复原
+//   （镜头挪着时盖的成数在门槛上下晃，一个门槛会一闪一闪）。悬停照旧全显。
+//   量的是旗的本来大小（兵数牌收起了也照算），不因让了变小又复原、复原了又让。
+export const YIELD_ON = 0.2, YIELD_OFF = 0.12;
+export const yieldStep = (yielded, cover) => cover >= (yielded ? YIELD_OFF : YIELD_ON);
+// 一串字的宽（字身倍数）：汉字一个字身，阿拉伯数字与点约六成
+const textEm = (t) => [...String(t || '')].reduce((w, ch) => w + (ch.codePointAt(0) >= 0x3000 ? 1 : 0.6), 0);
+// 一面旗在屏上各件的框 [左, 上, 右, 下]（与 mapmarks.css 的尺寸同一套）：(x, y) 为旗杆脚；rem 根字号、s 远近比例、tier 三等之一；
+//   stack 叠了旗（多一角旗影）、badge 旗角数的字、plate 兵数牌的字（不挂牌的给空）
+const TIER_K = { t1: 0.84, t2: 1, t3: 1.16 };
+export function flagParts(x, y, { rem = 16, s = 1, tier = 't2', stack = false, badge = '', plate = '' } = {}) {
+  const R = rem, k = s * (TIER_K[tier] || 1);
+  const parts = [
+    [x - 0.22 * R, y - 2.75 * R * k - 0.25 * R, x + 0.22 * R, y],                                                              // 杆连杆顶金珠
+    [x + 0.09 * R, y - (stack ? 2.96 : 2.65) * R * k, x + (stack ? 2.28 * R * k : 0.09 * R + 1.875 * R * k), y - 1.15 * R * k]    // 旗面（叠旗连旗影）
+  ];
+  if (badge) parts.push([x + 1.5 * R * k, y - 2.25 * R * k - R, x + 1.5 * R * k + Math.max(R, textEm(badge) * 0.6875 * R + 0.375 * R), y - 2.25 * R * k]);
+  if (plate) {
+    const fs = Math.max(11.5, 0.8125 * R * s), w = textEm(plate) * fs * 1.04 + 0.75 * R, ht = 1.25 * fs + 0.16 * R;
+    parts.push([x - w / 2, y + 0.25 * R, x + w / 2, y + 0.25 * R + ht]);
+  }
+  return parts;
+}
+// 旗盖住的那些字里最多的一个盖了几成（各件分开算再合计，杆与旗面之间的空处不算）
+export function nameCover(parts, boxes) {
+  let best = 0;
+  for (const g of boxes) {
+    const all = (g[2] - g[0]) * (g[3] - g[1]);
+    if (!(all > 0)) continue;
+    let hit = 0;
+    for (const q of parts) hit += Math.max(0, Math.min(q[2], g[2]) - Math.max(q[0], g[0])) * Math.max(0, Math.min(q[3], g[3]) - Math.max(q[1], g[1]));
+    best = Math.max(best, Math.min(1, hit / all));
+  }
+  return best;
+}
+
 // 落点：诸军读内核绑定的地块（军上的 site：一块，或粗区、两可的几块候选），regionOf(候选, 是否一片) 挑一块；
 //   绑不上的、民变、交战按地名认：placeOf(地名) → 舆图上的府州（先问内核，再按 model/place.js；书案镜头落点同一份）。旗落其治所
 // 别家之军：sightOfFoes() 给一个 (府州) → 'exact' | 'rough' | false 的所知之律（desk.js）；点了 onFoe(势力键) 翻谱牒里那一家
@@ -214,6 +252,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
   // 每帧摆位：旗杆脚落在治所上；镜头后面、出了屏的藏起来。远看（全图）旗小一号；天下一档（.far）小旗收起兵数牌。
   //   上下挨着的旗，屏上靠上的压在前（--mk-z）：下面那面的旗杆、旗角往上伸，原先会遮住上面那面的兵数牌（天启开局太原的旗角遮了大同的「三万五」）
   let shown = true, far = null;
+  let namesKey = null, names = [], yielding = false;      // 让国名（yieldToNames）：题名重排的记号、国名题名、眼下有没有让着的旗
   // 根字号随窗宽变（流式 rem）：量一次，窗口变了再量，不每帧读样式
   let rem = 16;
   const measureRem = () => { rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; };
@@ -251,9 +290,41 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
       }
     }
     for (const k of kept) paintStack(k);
+    if (isFar) yieldToNames(kept, s, W, H);
+    else if (yielding) { yielding = false; for (const p of pins) if (p.yielded) { p.yielded = false; p.el.classList.remove('yield'); } }
     for (const rt of routes) drawRoute(rt.path, rt.pts, rt.arc);
     if (previewPts) drawRoute(previewPath, previewPts, false);
   });
+
+  // 让国名（见上 YIELD_ON）：国名、独道之国的名（舆图题名 realm、sole 两类）每字在屏上的框，题名重排过才重取一次；
+  //   小过十一像素的字本就淡着不显，不让
+  function nameBoxes(W, H) {
+    const st = map.labelStats;
+    if (st !== namesKey) { namesKey = st; names = st ? (map.labelsPlaced || []).filter((l) => l.kind === 'realm' || l.kind === 'sole') : []; }
+    const out = [];
+    for (const l of names) {
+      const hs = l.size / 2;
+      for (const g of l.glyphs) {
+        const a = map.worldToScreen(g.x - hs, g.y - hs), z = map.worldToScreen(g.x + hs, g.y + hs);
+        if (a[2] || z[2]) continue;
+        const box = [Math.min(a[0], z[0]), Math.min(a[1], z[1]), Math.max(a[0], z[0]), Math.max(a[1], z[1])];
+        if (box[3] - box[1] < 11 || box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H) continue;
+        out.push(box);
+      }
+    }
+    return out;
+  }
+  function yieldToNames(kept, s, W, H) {
+    const boxes = nameBoxes(W, H);
+    yielding = true;
+    for (const p of kept) {
+      if (p.kind === 'battle') continue;
+      const cover = boxes.length ? nameCover(flagParts(p.sx, p.sy, { rem, s, tier: p.tier, stack: p.absorbed.length > 0, badge: p.c.hidden ? '' : p.c.textContent,
+        plate: p.tier === 't1' ? '' : p.n.textContent }), boxes) : 0;      // 天下一档小旗本不挂兵数牌
+      const next = yieldStep(!!p.yielded, cover);
+      if (next !== !!p.yielded) { p.yielded = next; p.el.classList.toggle('yield', next); }
+    }
+  }
 
   // 镜头背后的点投出来会翻到画面另一头（拉近看辽东时，往贵阳的路线斜穿整幅）：只画镜头前连着的几截
   function drawRoute(el, pts, arc) {
@@ -291,6 +362,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
     p.c.hidden = !p.c.textContent;
     p.el.classList.toggle('stack', all.length > 1);
     const tier = tierOf(total);
+    p.tier = tier;
     for (const t of ['t1', 't2', 't3']) p.el.classList.toggle(t, t === tier);
   }
   function stackTip(p) {

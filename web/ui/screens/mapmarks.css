@@ -48,6 +48,12 @@
 .mk-army:hover { filter: drop-shadow(0 .125rem .25rem rgba(20, 10, 4, .6)) brightness(1.12); z-index: 9000; }
 /* 远看：小旗不挂兵数牌（旗多处只剩大军的数），悬停即见 */
 .map-marks.far .mk-army.t1:not(:hover) > .mk-n { display: none; }
+/* 让国名（.yield，mapmarks.js 每帧量旗与国名单字的交叠）：天下一档压着国名的旗，兵数牌、旗角数收起，旗连杆淡一半，
+   国名露出来、旗仍看得见；悬停、键盘落到旗上照旧全显 */
+.mk-army, .mk-army > .mk-n, .mk-army > .mk-c { transition: opacity .25s ease; }
+.map-marks.far .mk-army.yield:not(:hover):not(:focus-visible) { opacity: .55; }
+.map-marks.far .mk-army.yield:not(:hover):not(:focus-visible) > .mk-n,
+.map-marks.far .mk-army.yield:not(:hover):not(:focus-visible) > .mk-c { opacity: 0; }
 /* 告急：旗边一圈朱光一明一暗 */
 .mk-army.hot > .mk-flag { animation: mk-wave 3.2s ease-in-out infinite, mk-hot 1.4s ease-in-out infinite; }
 /* 缺帅（无帅、主将已殁）：旗写番号首字、色褪一半，一眼看得出（有帅的旗上写主将之姓） */

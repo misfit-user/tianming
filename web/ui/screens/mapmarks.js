@@ -53,6 +53,17 @@ function inkOf(map, key) {
   return REALM_INKS[1 + (h % (REALM_INKS.length - 1))];
 }
 
+// 别类的旗（本方与别家、别家与别家）同处撞上了：后摆的往右让开 step（大半面旗宽），至多让两回——同处三面的，依次让一格、两格。
+//   kept 为已摆下的旗 { kind, sx, sy }，rise 为竖着挨多近算撞上；回让开以后屏上的 x。
+//   比远近少算半个像素：同处的两面旗挪一格以后正好相距一格，正压在门槛上，照原样比「近过一格」就看浮点舍入——
+//   镜头一挪，后摆那面就在一格、两格之间来回跳（天启泉州府本方水师与郑氏海商同驻，平移时郑字旗离本方旗 40、80 像素来回换）
+export function dodgeX(kept, kind, sx, sy, step, rise) {
+  const near = step - 0.5;
+  let x = sx;
+  for (let t = 0; t < 2 && kept.some((k) => k.kind !== kind && Math.abs(k.sx - x) < near && Math.abs(k.sy - sy) < rise); t++) x += step;
+  return x;
+}
+
 // 落点：诸军读内核绑定的地块（军上的 site：一块，或粗区、两可的几块候选），regionOf(候选, 是否一片) 挑一块；
 //   绑不上的、民变、交战按地名认：placeOf(地名) → 舆图上的府州（先问内核，再按 model/place.js；书案镜头落点同一份）。旗落其治所
 // 别家之军：sightOfFoes() 给一个 (府州) → 'exact' | 'rough' | false 的所知之律（desk.js）；点了 onFoe(势力键) 翻谱牒里那一家
@@ -228,8 +239,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
       let x = sx;
       if (host) host.absorbed.push(p);
       else if (!out && p.kind !== 'battle') {
-        // 别类的旗（本方与别家、别家与别家）同处撞上了：后摆的往右让开大半面旗宽，至多让两回
-        for (let t = 0; t < 2 && kept.some((k) => k.kind !== p.kind && Math.abs(k.sx - x) < gx * 0.75 && Math.abs(k.sy - sy) < gy * 0.6); t++) x += gx * 0.75;
+        x = dodgeX(kept, p.kind, sx, sy, gx * 0.75, gy * 0.6);       // 别类的旗同处撞上了，后摆的往右让开
         p.ox = sx; p.sx = x; p.sy = sy; p.absorbed = []; kept.push(p);
       }
       const hide = out || !!host;

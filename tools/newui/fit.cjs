@@ -55,9 +55,18 @@ const audit = (state) => {
   const corner = rects.右下角;
   const railOut = rail.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > vh || (corner && hit(r, corner)); });
   if (railOut.length) say('书目', `书目 ${rail.length} 颗里 ${railOut.length} 颗被盖或出屏`);
-  // 读数条里的字别被裁
+  // 读数条里的字别被裁：条里每一件（账、国势章、时钟、工具）都落在条的框内。
+  // 不用 scrollWidth：横披的天杆地杆、挂绳是画在条外的装饰（伪元素、绳），伸出去不算内容溢出
   const tb = document.querySelector('.scr-desk .topbar');
-  if (tb && shown(tb) && tb.scrollWidth > tb.clientWidth + 2) say('读数条', `读数条内容 ${tb.scrollWidth} 宽于条 ${tb.clientWidth}`);
+  if (tb && shown(tb)) {
+    const bar = tb.getBoundingClientRect();
+    // 挂绳不算；「收卷」的拉签是挂在地杆下沿的，只许垂下半个字高（留给它的空档是 .5rem），别的件一律不许出条
+    const pullTab = (c) => c.classList.contains('q-hp-roll');
+    const spill = [...tb.children].filter((c) => !c.classList.contains('q-hp-cord')).filter((c) => c.getBoundingClientRect().width > 1)
+      .filter((c) => { const r = c.getBoundingClientRect(); return r.right > bar.right + 2 || r.left < bar.left - 2 || r.bottom > bar.bottom + (pullTab(c) ? rem * 0.5 : 2); })
+      .map((c) => c.getBoundingClientRect());
+    if (spill.length) say('读数条', `读数条里 ${spill.length} 件伸出了条（条 ${px(bar.left)}~${px(bar.right)}，最远 ${px(Math.max(...spill.map((r) => r.right)))}，最低 ${px(Math.max(...spill.map((r) => r.bottom)))}/${px(bar.bottom)}）`);
+  }
   // 提纲两段
   const secs = [...document.querySelectorAll('.scr-desk .hm-outline > section')].filter(shown);
   const secScroll = secs.filter((e) => e.scrollHeight > e.clientHeight + 2).length;

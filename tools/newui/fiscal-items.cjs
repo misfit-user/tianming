@@ -46,7 +46,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   const openBook = async () => {
     await p.evaluate(() => document.querySelector('.ce-ov.on .ce-close')?.click());
     await wait(400);
-    await p.evaluate(() => document.querySelectorAll('.topbar .q-zhang.link')[0]?.click());
+    await p.evaluate(() => document.querySelectorAll('.topbar .q-du.link')[0]?.click());
     await wait(900);
   };
   const toTab = async (label) => { await p.evaluate((t) => { const x = [...document.querySelectorAll('.fi-tabs button')].find((e) => e.innerText.replace(/\s/g, '').includes(t)); if (x) x.click(); }, label); await wait(500); };
@@ -287,7 +287,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   // 库存成了负数：顶栏和册里都要写明，不能看着像盈余
   const negative = await p.evaluate(async () => {
     const F = await import('/ui/adapter/fiscal.js');
-    const bar = document.querySelector('.topbar .q-zhang.link');
+    const bar = document.querySelector('.topbar .q-du.link');
     const rows = bar ? [...bar.querySelectorAll('li > b')] : [];
     const cards = [...document.querySelectorAll('.fi-card .stock')];
     return F.account('guoku').res.map((r, i) => ({ key: r.key, stock: r.stock, bar: rows[i] ? rows[i].textContent : '', card: cards[i] ? cards[i].textContent : '' }));

@@ -146,8 +146,6 @@
 .gs-fold > summary h4::after { content: '展开'; margin-left: auto; font-size: var(--fs-1); color: var(--ink-faint); }
 .gs-fold[open] > summary h4::after { content: '收起'; }
 /* 顶栏四方印可点，翻到国势册 */
-.topbar .q-pin.link { cursor: pointer; }
-.topbar .q-pin.link:hover { filter: brightness(1.15); }
 /* 色带、民情图上的字一律素白（盖过上面按色调给的字色） */
 .gs-ov .gs-spec i, .gs-ov .gs-tiles span { color: #f9ead2; }
 .gs-ov .gs-spec i span { text-shadow: 0 1px 1px rgba(40, 15, 5, .5); }

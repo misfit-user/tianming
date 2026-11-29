@@ -152,6 +152,8 @@ export function openSettings({ tab = 'ai' } = {}) {
         { value: getSetting('textSize'), onchange: (v) => setSetting('textSize', v) }), '正文字号。小屏上已自动放到看得清，仍嫌小可再放大。'),
       row('记数', kaiguan('汉字记数（关则用阿拉伯数字）', { checked: getSetting('numerals') !== 'arabic', onchange: (on) => setSetting('numerals', on ? 'cn' : 'arabic') })),
       row('动效', kaiguan('少动效（只留淡入淡出）', { checked: getSetting('motion') === 'less', onchange: (on) => setSetting('motion', on ? 'less' : 'full') })),
+      row('光标', qianzi([{ value: 'own', label: '本作' }, { value: 'system', label: '系统' }], { value: getSetting('cursor'), onchange: (v) => setSetting('cursor', v) }),
+        '本作：全游戏一只鎏金铜镞，输入框里打字仍是竖线。系统：照系统原样，能点处显手。即改即用。'),
       row('显示', qianzi([{ value: 'fs', label: '全屏' }, { value: 'win', label: '窗口' }], { value: cfg.fullscreen() ? 'fs' : 'win', onchange: (v) => cfg.setFullscreen(v === 'fs') }), '偏好存本机。'),
       a ? row('殿乐', h('div.st-inline', kaiguan('', { checked: a.music, onchange: (on) => cfg.setAudio({ music: on }) }), vol(a.musicVolume, 'musicVolume'))) : null,
       a ? row('曲库', musicBox(), '点曲名即奏；导入之曲存本机，可移除。') : null,

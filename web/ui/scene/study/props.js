@@ -4,6 +4,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { paperTexture, paperEdgeTexture, clothTexture, brocadeTexture, gildTexture, slipTexture, noteTexture, imageTexture } from './textures.js';
 import { loadFonts } from '../../kit/brush.js';
+import { hant } from '../../core/hant.js';
+
+// 案上纸面的字照古人写法用繁体（core/hant.js 按词转，人名照原字）：书签用齐伋体（明刻本），花笺仍是楷书手写
+// （11-29 同志：「起居注」这种应该用繁体，字体也不对，要符合中国古代的）
+const inkNotes = (list) => list.map(([title, lines]) => [hant(title), lines.map((l) => hant(l))]);
 
 const ASSETS = new URL('../../assets/study/', import.meta.url).href;
 
@@ -64,9 +69,10 @@ function blobTexture() {
 
 // notes：三张花笺 [[题, [行…]], …]（案头时政摘要，开局由内核数据填）
 export async function loadProps(scene, { notes }) {
+  notes = inkNotes(notes);
   const gltf = await new GLTFLoader().loadAsync(ASSETS + 'props.glb');
   const lib = gltf.scene;
-  await loadFonts({ 'TM-Syuku': '起居注實錄', 'TM-WenKai': notes.flat(2).join('') });
+  await loadFonts({ 'TM-Qiji': '起居注實錄', 'TM-WenKai': notes.flat(2).join('') });
   const zitanTex = await imageTexture('zitan.jpg');
   const tex = {
     paper: paperTexture('#e9dfc6', 11), letter: paperTexture('#ebe0c5', 12), edge: paperEdgeTexture(),
@@ -199,7 +205,8 @@ export async function loadProps(scene, { notes }) {
   }
   // 案头花笺换上真时政（开局、过回合后由书案调）：notes = [[题, [行…]], …]，至多三张；少于三张的空位收起
   const firstNotes = new Set(tex.notes);
-  async function setNotes(list) {
+  async function setNotes(raw) {
+    const list = inkNotes(raw);
     await loadFonts({ 'TM-WenKai': list.flat(2).join('') });
     groups.tray.traverse((o) => {
       const k = o.isMesh && /^note_(\d)$/.exec(o.material.name);

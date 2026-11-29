@@ -322,8 +322,8 @@ export function gildTexture() {
   });
 }
 
-// 题签：素纸条，竖写书名，外一道细框
-export function slipTexture(text, { color = '#2a1d14', ground = '#efe7d3', font = 'TM-Syuku' } = {}) {
+// 题签：素纸条，竖写书名，外一道细框。字是齐伋体（明刻本）；书名照写繁体（原用的 Yuji Syuku 是日本字体，「錄」印成「録」）
+export function slipTexture(text, { color = '#2a1d14', ground = '#efe7d3', font = 'TM-Qiji' } = {}) {
   return canvasTexture(128, 512, (g, w, h) => {
     g.fillStyle = ground;
     g.fillRect(0, 0, w, h);

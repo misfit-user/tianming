@@ -109,6 +109,13 @@
 .scr-desk .hint { position: fixed; left: 50%; bottom: 9.5rem; transform: translateX(-50%); font-size: var(--fs-3); letter-spacing: .4em; color: #fff3dc; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); pointer-events: none !important; }
 .scr-desk .tags { position: fixed; inset: 0; pointer-events: none !important; }
 .scr-desk .tags .q-tag { position: absolute; left: 0; top: 0; transition: opacity var(--t-2); }
+/* 案上器物的名目：平时不挂，指到那件器物才浮出——不要框、不要绳，暖白楷字一圈墨晕，件数金字；触屏同此（11-29 同志定「指到才显」，嫌原先的牙牌框不自然） */
+.scr-desk .tags .q-tag > i { display: none; }
+.scr-desk .tags .q-tag .q-yapai { padding: 0; background: none; box-shadow: none; border-radius: 0; font-size: calc(var(--fs-3) * 1.08); color: #fffaf0; letter-spacing: .18em;
+  text-shadow: 0 1px 2px rgba(12, 6, 2, .95), 0 0 .7rem rgba(255, 205, 130, .6), 0 0 1.4rem rgba(12, 6, 2, .4); opacity: 0; transition: opacity var(--t-2); }
+.scr-desk .tags .q-tag .q-yapai::before { display: none; }
+.scr-desk .tags .q-tag .q-yapai em { font-style: normal; margin-left: .3em; color: #f0c674; letter-spacing: .05em; }
+.scr-desk .tags .q-tag.hot .q-yapai { opacity: 1; }
 .scr-desk > * { transition: opacity var(--t-3); }
 .scr-desk.flying > *:not(.topbar), .scr-desk.inmap > *:not(.topbar) { opacity: 0; pointer-events: none !important; }
 html[data-layout='compact'] .scr-desk .left { display: none; }

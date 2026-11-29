@@ -349,6 +349,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     stage.canvas.style.cursor = picking ? 'crosshair' : overMap ? 'zoom-in' : prop ? 'pointer' : '';
     for (const t of tagEls) t.classList.toggle('hot', t.dataset.k === prop);
   });
+  // 器物名目只在指着时浮出：鼠标移出画布（到了界面上、出了窗口）就收起
+  stage.canvas.addEventListener('pointerleave', () => { for (const t of tagEls) t.classList.remove('hot'); });
   let down = null;
   stage.canvas.addEventListener('pointerdown', (ev) => { down = [ev.clientX, ev.clientY]; });
   let tipAt = [0, 0], tipRegion = null, tipTimer = 0;
@@ -713,7 +715,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     requestAnimationFrame(step);
   }
 
-  // 牙牌跟着器物走；挡在面板后面的就藏起来
+  // 器物名目跟着器物走，字心对着锚点（器物上方）；挡在面板后面的就藏起来。平时不显，指到那件才浮出（screens.css）
   study.onFrame(() => {
     if (!el.classList.contains('on')) return;
     const covered = [left, rail, dock, topbar, selfBox, alerts, corner, outline].map((n) => n.getBoundingClientRect());
@@ -723,11 +725,13 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       const [x, y] = study.screenOf(...a);
       const hide = x < 10 || y < 80 || x > window.innerWidth - 10 || y > window.innerHeight - 10 || covered.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom);
       t.style.opacity = hide ? 0 : 1;
-      const flip = x > window.innerWidth * 0.7;
-      t.style.flexDirection = flip ? 'row-reverse' : 'row';
-      t.style.transform = `translate(${(flip ? x - t.offsetWidth + 4 : x - 4).toFixed(1)}px, ${(y - 36).toFixed(1)}px)`;
+      t.style.transform = `translate(${(x - t.offsetWidth / 2).toFixed(1)}px, ${(y - 30).toFixed(1)}px)`;
     }
   });
+  // 名目后面跟件数（金色小字，在 em 里）：奏折几件、来函几封、时政几件待决
+  const countTag = (key, n) => {
+    for (const t of tagEls) if (t.dataset.k === key) replaceChildren(t.querySelector('.q-yapai'), t.dataset.label, n ? h('em', num(n)) : null);
+  };
 
   // ---------- 读数 ----------
   let factions = {};
@@ -790,16 +794,16 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const chan = prof.channels.find((c) => c.key === 'pi');
     replaceChildren(plaques.pi, h('b.q-gold', chan.title), h('small', docket ? `今日${num(docket)}件` : chan.sub));
     if (docket) plaques.pi.append(h('span.q-qian', num(docket)));
-    for (const t of tagEls) if (t.dataset.k === 'memorials') t.querySelector('.q-yapai').textContent = docket ? `${t.dataset.label} · ${num(docket)}` : t.dataset.label;
+    countTag('memorials', docket);
     // 书札：新到来函之数记在「书」牌与信匣牙牌上
     const fresh = per.previewing ? 0 : game.letters.unreadTotal();
     const shu = prof.channels.find((c) => c.key === 'shu');
     replaceChildren(plaques.shu, h('b.q-gold', shu.title), h('small', fresh ? `来函${num(fresh)}封` : shu.sub));
     if (fresh) plaques.shu.append(h('span.q-qian', num(fresh)));
-    for (const t of tagEls) if (t.dataset.k === 'letterbox') t.querySelector('.q-yapai').textContent = fresh ? `${t.dataset.label} · ${num(fresh)}` : t.dataset.label;
+    countTag('letterbox', fresh);
     // 时政：托盘上的花笺换成此刻待决的几件；牙牌记待决之数
     const open = per.previewing ? [] : s.issueList().filter((i) => i.group === 'open');
-    for (const t of tagEls) if (t.dataset.k === 'tray') t.querySelector('.q-yapai').textContent = open.length ? `${t.dataset.label} · ${num(open.length)}` : t.dataset.label;
+    countTag('tray', open.length);
     const notes = open.slice(0, 3).map(noteOf);
     const sig = JSON.stringify(notes);
     if (sig !== notesSig) { notesSig = sig; study.setNotes(notes); }

@@ -436,10 +436,11 @@ export async function dadoTexture() {
 }
 
 // 案面：攒框装板（整张案一张图，UV 0~1）。长边「大边」纹理顺长、两头「抹头」纹理竖走，四角 45° 格角；
-// 心板三块拼、纹理顺长；框与板之间一道细槽。包浆：四周略深中间略浅，几点旧墨渍、几道细划痕
+// 心板三块拼、纹理顺长；框与板之间一道细槽。包浆：四周略深中间略浅，几点旧墨渍、几道细划痕。
+// 末了整张压一压：对比、饱和略收，略暗一点，木纹不跳（11-29 同志定御案乙；画法改了，缓存键换新）
 export async function deskTopTexture() {
   const W = quality().tier === 'low' ? 2048 : 4096;
-  const c = await cachedCanvas(`desk-top@${W}`, () => deskTopCanvas(W), { type: 'image/jpeg', quality: 0.93 });
+  const c = await cachedCanvas(`desk-top-2@${W}`, () => deskTopCanvas(W), { type: 'image/jpeg', quality: 0.93 });
   return wrapCanvas(c, { aniso: 16 });
 }
 
@@ -513,5 +514,13 @@ async function deskTopCanvas(W) {
       line([[x, y], [x + Math.cos(a) * l, y + Math.sin(a) * l]], 0.8, r() < 0.5 ? 'rgba(255,235,200,0.1)' : 'rgba(30,14,4,0.12)');
     }
   }
-  return c;
+  // 压一压：对比收一成半、饱和收一成、亮度减一成二（画布认不得 filter 的就照原样）
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = H;
+  const o = out.getContext('2d');
+  if (!('filter' in o)) return c;
+  o.filter = 'contrast(0.86) saturate(0.9) brightness(0.88)';
+  o.drawImage(c, 0, 0);
+  return out;
 }

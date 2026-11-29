@@ -7,16 +7,18 @@ import { loadFonts } from '../../kit/brush.js';
 
 const ASSETS = new URL('../../assets/study/', import.meta.url).href;
 
-// 案上各处（一处一组）：[x, z, 绕竖轴转角]，单位毫米
+// 案上各处（一处一组）：[x, z, 绕竖轴转角]，单位毫米。
+// 御案镜头四角压着界面（左上邸报、左下画像名牌与五渠道、右下年月推演栏、右缘一列书目），能点的几件都摆在露着的地方：
+// 信匣、笔砚在案左邸报之下竖着一列（笔砚转九十度，两支笔竖搁笔山上），史册在案前提示字的右边（11-29 同志定御案乙；原先史册大半压在年月推演栏下，笔砚压在画像名牌下）
 export const PLACE = {
   tray: [905, -440, -0.06],
   memorials: [915, -70, Math.PI / 2 - 0.04],
   seal: [890, 320, 0.1],
-  letterbox: [-890, 465, 0.1],   // 案左近手处、邸报之下（原在案左远角，御案镜头里出画）
+  letterbox: [-905, -90, 0.04],
   map: [0, 0, 0],
   censer: [-1480, -880, 0],
-  writing: [-800, 640, 0.06],
-  books: [790, 690, 0.16],
+  writing: [-860, 300, Math.PI / 2],
+  books: [380, 625, 0.08],
   tea: [1500, 900, 0],
   redbrush: [2600, 300, 0]
 };
@@ -157,8 +159,10 @@ export async function loadProps(scene, { notes }) {
   group('map');                                     // 舆图那一处由 index.js 填（绫边、绢心、镇尺）
 
   const blobTex = blobTexture();
+  // 落影：比器物大六成的软边方片；11-29 御案乙起再大一成二、浓三成半，器物坐实在案上
   const blob = (name, w, d, opacity = 0.5, [x, z] = [0, 0]) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, d * 1.6), new THREE.MeshBasicMaterial({ color: 0x140a04, alphaMap: blobTex, transparent: true, opacity, depthWrite: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6 * 1.12, d * 1.6 * 1.12),
+      new THREE.MeshBasicMaterial({ color: 0x140a04, alphaMap: blobTex, transparent: true, opacity: Math.min(0.92, opacity * 1.35), depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
     m.position.set(x, 0.4, z);
     m.renderOrder = -1;

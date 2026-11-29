@@ -1,0 +1,117 @@
+/* 账簿：右上读数的纸本两式——竖排账簿（默认）、横排账格（小件见 kit/components/zhangbu.js，摆法 screens/readout.js；横披在 kit/readout.css）。
+ * 纸、双线框、行间墨线、行首小签与左上的邸报同一套（kit/qi.css 的 q-keben），两张纸一左一右成对；字是齐伋体刻本字（已转繁体）。
+ * 盈亏以小注写在数下：亏朱、盈淡墨；国势四方印钤在账脚（画布印，低品白文、余者朱文）。 */
+
+/* ---------- 纸 ---------- */
+.q-ro.ro-paper { position: relative; display: flex; flex-direction: column; box-sizing: border-box; padding: .9375rem 1rem .8125rem; color: var(--ink);
+  border: 2.5px solid rgba(42, 29, 20, .85); background: var(--paper-grain), linear-gradient(180deg, #f3ead6, #e3d3b2); box-shadow: 0 .5rem .875rem rgba(10, 5, 2, .55); }
+.q-ro.ro-paper::before { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(42, 29, 20, .6); pointer-events: none; }
+.ro-paper .ro-in { display: flex; flex-direction: column; gap: .625rem; }
+
+/* 账脚：国势四方印，从右往左钤；印旁竖写题名 */
+.ro-seals { display: flex; flex-direction: row-reverse; justify-content: flex-start; align-items: center; gap: .875rem; margin-top: .625rem; padding-top: .5625rem; border-top: 1px solid rgba(42, 29, 20, .4); }
+.ro-sg { display: flex; flex-direction: row-reverse; align-items: center; gap: .3125rem; }
+.ro-sg > small { writing-mode: vertical-rl; font: max(.75rem, 12px)/1 var(--f-print); letter-spacing: .12em; color: var(--ink-soft); }
+/* 印：画布印钤上之前（字体未到）以字代印，朱文朱字朱边、白文朱底白字、高品加一道边 */
+.ro-seal { display: grid; place-items: center; box-sizing: border-box; writing-mode: vertical-rl; font: 400 .9375rem/1 var(--f-print); letter-spacing: .04em; color: var(--verm);
+  border-radius: 2px; box-shadow: inset 0 0 0 1.5px var(--verm); background-position: center; background-size: 100% 100%; background-repeat: no-repeat; transform: rotate(-2deg); mix-blend-mode: multiply; }
+.ro-seal.n2 { width: 1.5rem; height: 2.4583rem; }
+.ro-seal.n1, .ro-seal.n3, .ro-seal.n4 { width: 2.125rem; height: 2.125rem; }
+.ro-seal.n1 { font-size: 1.25rem; }
+.ro-seal.n3, .ro-seal.n4 { font-size: .8125rem; }
+.ro-sg.low > .ro-seal:not(.inked) { color: var(--paper-hi); background-color: var(--verm); box-shadow: inset 0 0 0 1px rgba(244, 236, 219, .6), inset 0 0 0 2.5px var(--verm); }
+.ro-sg.high > .ro-seal:not(.inked) { box-shadow: inset 0 0 0 1.5px var(--verm), inset 0 0 0 3px var(--paper-hi), inset 0 0 0 4px var(--verm); }
+.ro-seal.inked { color: transparent; box-shadow: none; }
+
+/* 点开：账翻度支册、印翻国势册（desk.js 加 .link） */
+.ro-paper .ro-book.link { cursor: pointer; transition: background var(--t-2); }
+.ro-paper .ro-book.link:hover { background: rgba(163, 120, 60, .12); }
+.ro-paper .ro-gauge.link { cursor: pointer; }
+.ro-paper .ro-gauge.link > .ro-seal { transition: transform var(--t-2) var(--ease-out); }
+.ro-paper .ro-gauge.link:hover > .ro-seal { transform: rotate(-2deg) scale(1.08); }
+
+/* 行首小签：项名一两字，深褐底；欠着的（库存为负）转朱 */
+.ro-paper .ro-r > em, .ro-keys em { font-style: normal; display: inline-block; box-sizing: border-box; min-width: max(1.1875rem, 16px); height: max(1.1875rem, 16px); padding: 0 .125rem; text-align: center;
+  background: #7c6a4f; color: #fbeee0; font: max(.6875rem, 11px)/max(1.1875rem, 16px) var(--f-kai); letter-spacing: 0; }
+.ro-paper .ro-r.neg > em { background: var(--verm); }
+.ro-paper .ro-r.neg > .v { color: var(--verm); }
+/* 盈亏小注：亏朱、盈淡墨 */
+.ro-paper .ro-r > small { font: max(.6875rem, 11px)/1 var(--f-kai); letter-spacing: .04em; color: var(--verm); }
+.ro-paper .ro-r > small.up { color: var(--ink-faint); }
+
+/* 数变了：那一项墨色一闪（朱而后墨，像新落的笔）；减少动效时不闪 */
+@keyframes ro-ink { from { color: var(--verm); text-shadow: 0 0 .5rem rgba(179, 48, 29, .4); } to { color: var(--ink); text-shadow: 0 0 0 rgba(179, 48, 29, 0); } }
+@keyframes ro-ink-neg { from { text-shadow: 0 0 .5rem rgba(179, 48, 29, .55); } to { text-shadow: 0 0 0 rgba(179, 48, 29, 0); } }
+.ro-paper .ro-r.chg > .v { animation: ro-ink 1.6s var(--ease-out) 1; }
+.ro-paper .ro-r.neg.chg > .v { animation-name: ro-ink-neg; }
+:root[data-motion='less'] .ro-paper .ro-r.chg > .v { animation: none; }
+
+/* ---------- 竖排账簿：一本账一题（带鱼尾），一项一列，自右往左读 ---------- */
+.ro-ledger .ro-cols { writing-mode: vertical-rl; text-orientation: upright; display: flex; flex-direction: column; align-items: stretch; }
+.ro-ledger .ro-bk { display: flex; flex-direction: column; align-items: stretch; }
+.ro-ledger .ro-bk:not(:last-child) { margin-left: .5rem; }
+.ro-ledger .ro-bk > h3 { flex: none; margin: 0 0 0 .3125rem; padding: 1.25rem 0 0; font: 400 1.1875rem/1.75rem var(--f-print); letter-spacing: .26em;
+  background: var(--yuwei) 50% .125rem / 1.25rem .625rem no-repeat; }
+.ro-ledger .ro-bk > p { margin: 0; padding: 0 1px; font: max(.9375rem, 13px)/1.875rem var(--f-print); letter-spacing: .08em; white-space: nowrap; border-left: 1px solid rgba(42, 29, 20, .3); }
+/* 一本账的末一列描重一道，与下一本隔开 */
+.ro-ledger .ro-bk:not(:last-child) > p:last-child { border-left: 1.5px solid rgba(42, 29, 20, .62); padding-left: .25rem; }
+.ro-ledger .ro-r > em { margin-bottom: .375rem; height: auto; min-height: max(1.1875rem, 16px); padding: .125rem 0; }
+.ro-ledger .ro-r > small { display: inline-block; margin-top: .4375rem; }
+
+/* ---------- 横排账格：项目相同的几本账并成一格（行签在左头），其余各成一行 ---------- */
+.ro-sheet { --ro-th: max(1.875rem, 27px); --ro-rh: calc(.625rem + max(1.25rem, 18px) + max(1rem, 14px) + 1px); --ro-rh1: calc(.625rem + max(1.25rem, 18px) + 1px); }
+/* 整行都没有盈亏：只一行高（几栏同步，见 zhangbu.js 的 .nd） */
+.ro-sheet .ro-keys > i.nd, .ro-sheet .ro-col > .ro-r.nd { height: var(--ro-rh1); }
+.ro-sheet .ro-grid { display: flex; align-items: stretch; }
+.ro-sheet .ro-keys, .ro-sheet .ro-col { display: flex; flex-direction: column; }
+.ro-sheet .ro-keys > b.h, .ro-sheet .ro-col > h3 { flex: none; box-sizing: border-box; height: var(--ro-th); margin: 0; }
+.ro-sheet .ro-col > h3 { display: flex; align-items: flex-end; padding: 0 .625rem .3125rem; font: 400 max(1.0625rem, 15px)/1.2 var(--f-print); letter-spacing: .24em; white-space: nowrap;
+  border-bottom: 1px solid rgba(42, 29, 20, .45); }
+.ro-sheet .ro-keys > i, .ro-sheet .ro-col > .ro-r { flex: none; box-sizing: border-box; height: var(--ro-rh); margin: 0; }
+.ro-sheet .ro-keys > i { padding: .3125rem .5rem .3125rem 0; font-style: normal; }
+.ro-sheet .ro-col > .ro-r { padding: .3125rem .625rem; }
+.ro-sheet .ro-keys > i + i, .ro-sheet .ro-col > .ro-r + .ro-r { border-top: 1px dotted rgba(42, 29, 20, .25); }
+/* 几栏均分账格的宽（户口那一行比格宽时，格跟着铺满，题下那道线才与下面的分隔线一样长） */
+.ro-sheet .ro-col { flex: 1 1 0; border-left: 1px solid rgba(42, 29, 20, .3); }
+.ro-sheet .ro-col > .ro-r > .v { display: block; font: max(.875rem, 13px)/max(1.25rem, 18px) var(--f-print); letter-spacing: .04em; white-space: nowrap; }
+.ro-sheet .ro-col > .ro-r > small { display: block; height: max(1rem, 14px); line-height: max(1rem, 14px); white-space: nowrap; }
+.ro-sheet .ro-lines { display: flex; flex-direction: column; gap: .3125rem; }
+.ro-sheet .ro-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; padding-top: .4375rem; border-top: 1px solid rgba(42, 29, 20, .45);
+  font: max(.875rem, 13px)/1.35 var(--f-print); letter-spacing: .04em; white-space: nowrap; }
+.ro-sheet .ro-in > .ro-lines:first-child > .ro-line:first-child { padding-top: 0; border-top: 0; }
+.ro-sheet .ro-line > h3 { margin: 0 .25rem 0 0; font: 400 max(1.0625rem, 15px)/1.35 var(--f-print); letter-spacing: .24em; }
+.ro-sheet .ro-line > .ro-r > em { margin-right: .3125rem; vertical-align: 1px; }
+.ro-sheet .ro-line > .ro-r > small { margin-left: .3125rem; }
+
+/* ---------- 收起：只留账脚国势印那一行（「收」「展」在账脚左头，与邸报的「收」同一样子） ---------- */
+.ro-paper > .ro-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-3) var(--ease-in-out); }
+.ro-paper > .ro-body > .ro-in { min-height: 0; overflow: hidden; transition: visibility 0s; }
+.ro-paper.is-rolled > .ro-body { grid-template-rows: 0fr; }
+.ro-paper.is-rolled > .ro-body > .ro-in { visibility: hidden; transition: visibility 0s linear var(--t-3); }
+.ro-paper > .ro-seals { transition: margin var(--t-3) var(--ease-in-out), padding var(--t-3) var(--ease-in-out), border-color var(--t-3); }
+.ro-paper.is-rolled > .ro-seals { margin-top: 0; padding-top: 0; border-top-color: transparent; }
+.ro-paper .ro-fold { flex: none; padding: .125rem .375rem; border: 0; cursor: pointer;
+  font: var(--fs-1) var(--f-kai); color: #f9ead2; background: linear-gradient(180deg, #8f2a1b, #5e170d); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .45); }
+/* 落在印行的左头（印从右往左钤，它是末一个，自动margin把它推到最左）；账窄时印行连它一起撑宽纸，不压着印 */
+.ro-seals > .ro-fold { align-self: flex-end; margin-right: auto; }
+.ro-paper > .ro-fold { position: absolute; left: .625rem; bottom: .625rem; z-index: 1; }
+.ro-paper .ro-fold:hover { filter: brightness(1.2); }
+.ro-paper .ro-fold:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+/* 没有国势印可留（通用视角缺章时）：收起留一道纸边 */
+.ro-paper.is-rolled:not(:has(> .ro-seals)) { padding-top: 1.75rem; }
+
+/* ---------- 舆图为家的摆法：账簿挂在书目之左（不压书目），右沿与提纲对齐，提纲挂在账簿下；待办菱章贴在账簿左边；
+   邸报撞上账簿时退到账簿下（clamp 当条件用，同 world.css）。--hm-bar-w、--hm-bar-h 是账簿的宽高，由 desk.js 量 ---------- */
+html:is([data-ro='ledger'], [data-ro='sheet']) { --ro-r: 5.5rem; --ro-t: .8125rem; --hm-bar-end: calc(var(--ro-t) + var(--hm-bar-h, 16rem) + .25rem); }
+html:is([data-ro='ledger'], [data-ro='sheet']) .scr-desk.home-map .topbar { right: var(--ro-r); top: var(--ro-t); }
+html:is([data-ro='ledger'], [data-ro='sheet']) .scr-desk.home-map .rail { top: 5.75rem; }
+html:is([data-ro='ledger'], [data-ro='sheet']) .scr-desk.home-map .hm-alerts { right: calc(var(--ro-r) + var(--hm-bar-w, 22rem) + .875rem); top: 1.25rem;
+  max-width: max(calc(100vw - var(--ro-r) - var(--hm-bar-w, 22rem) - 23.3rem), 7.5rem); }
+html[data-layout='compact']:is([data-ro='ledger'], [data-ro='sheet']) .scr-desk.home-map .hm-alerts { max-width: calc(100vw - var(--ro-r) - var(--hm-bar-w, 22rem) - 2.3rem); }
+html:is([data-ro='ledger'], [data-ro='sheet']) body:has(.rw.on, .zw.on) .scr-desk.home-map .hm-alerts { max-width: max(calc(100vw - var(--ro-r) - var(--hm-bar-w, 22rem) - min(37.5rem, 44vw) - 2.3rem), 3.5rem); }
+html:is([data-ro='ledger'], [data-ro='sheet']) .scr-desk.home-map .left { top: clamp(1rem, calc((var(--ro-r) + var(--hm-bar-w, 22rem) + 23rem - 100vw) * 1000), calc(var(--hm-bar-end) + .5rem)); }
+/* 手机横屏这样的矮窗：书目折成两列往左长，账簿与提纲一同让到第二列之左 */
+@media (max-height: 559px) {
+  html:is([data-ro='ledger'], [data-ro='sheet']) { --ro-r: 9rem; }
+  html:is([data-ro='ledger'], [data-ro='sheet']) .scr-desk.home-map .rail { height: calc(100vh - 14rem); }
+}

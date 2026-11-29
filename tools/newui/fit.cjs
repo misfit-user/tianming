@@ -1,5 +1,6 @@
 // 新前端版式体检：开一局，开着人物窗、志窗，把窗口换成各种大小，逐档量一遍「谁压了谁、谁出了屏、谁被挤没了」，顺手存图。
-// node tools/newui/fit.cjs <出图目录> [--scn=1] [--pick=刘宗周] [--sizes=1920x1080,1280x647] [--tag=a]
+// node tools/newui/fit.cjs <出图目录> [--scn=1] [--pick=刘宗周] [--sizes=1920x1080,1280x647] [--tag=a] [--ro=ledger|sheet|scroll]
+// --ro：右上读数用哪一式（典章「画面声音 · 读数」；不给照默认竖排账簿）
 // 量出来的问题打在终端上，也写进 <出图目录>/fit-<tag>.json；退出码是问题条数（可当门禁用）。
 // 需要本机服务：在 web/ 下 python -m http.server 8794；同志的长渲染在跑时别用。
 'use strict';
@@ -20,6 +21,7 @@ const scn = opt('scn', '1');
 if (!(Number(scn) >= 1)) { console.error(`--scn 从 1 数，收到 ${scn}`); process.exit(2); }
 const pick = opt('pick', '刘宗周');
 const tag = opt('tag', 'fit');
+const ro = opt('ro', '');
 const SIZES = opt('sizes', '1920x1080,2560x1440,1920x969,1600x900,1536x730,1366x657,1280x647,1280x585,1180x820,1024x768,960x485,844x390')
   .split(',').map((s) => s.split('x').map(Number));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -55,16 +57,23 @@ const audit = (state) => {
   const corner = rects.右下角;
   const railOut = rail.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > vh || (corner && hit(r, corner)); });
   if (railOut.length) say('书目', `书目 ${rail.length} 颗里 ${railOut.length} 颗被盖或出屏`);
-  // 读数条里的字别被裁：条里每一件（账、国势章、时钟、工具）都落在条的框内。
-  // 不用 scrollWidth：横披的天杆地杆、挂绳是画在条外的装饰（伪元素、绳），伸出去不算内容溢出
-  const tb = document.querySelector('.scr-desk .topbar');
+  // 读数条里的字别被裁：条里每一件（账、国势章、时钟、工具）都落在条的框内。舆图为家时量顶栏里挂的那一件（.q-ro：竖排账簿、横排账格或横披），
+  // 连同里头看得见的每本账、每方章（横披的一格一项）。不用 scrollWidth：横披的天杆地杆、挂绳是画在条外的装饰（伪元素、绳），伸出去不算内容溢出
+  const tb = document.querySelector('.scr-desk .topbar > .q-ro') || document.querySelector('.scr-desk .topbar');
   if (tb && shown(tb)) {
     const bar = tb.getBoundingClientRect();
-    // 挂绳不算；「收卷」的拉签是挂在地杆下沿的，只许垂下半个字高（留给它的空档是 .5rem），别的件一律不许出条
+    // 挂绳不算；「收卷」的拉签是挂在地杆下沿的，只许垂下半个字高（留给它的空档是 .5rem），别的件一律不许出条。
+    // 里头的账、章只量露在外面的那一截（画心 .q-hp-in、纸本 .ro-in 裁着里头）：收起、正卷着的时候被裁掉的不算
     const pullTab = (c) => c.classList.contains('q-hp-roll');
-    const spill = [...tb.children].filter((c) => !c.classList.contains('q-hp-cord')).filter((c) => c.getBoundingClientRect().width > 1)
-      .filter((c) => { const r = c.getBoundingClientRect(); return r.right > bar.right + 2 || r.left < bar.left - 2 || r.bottom > bar.bottom + (pullTab(c) ? rem * 0.5 : 2); })
-      .map((c) => c.getBoundingClientRect());
+    const seen = (e) => {
+      const r = e.getBoundingClientRect(), c = e.closest('.q-hp-in, .ro-in');
+      if (!c) return r;
+      const k = c.getBoundingClientRect(), l = Math.max(r.left, k.left), t = Math.max(r.top, k.top), rr = Math.min(r.right, k.right), b = Math.min(r.bottom, k.bottom);
+      return rr - l > 1 && b - t > 1 ? { left: l, top: t, right: rr, bottom: b } : null;
+    };
+    const items = [...[...tb.children].filter((c) => !c.classList.contains('q-hp-cord') && c.getBoundingClientRect().width > 1).map((c) => ({ r: c.getBoundingClientRect(), tab: pullTab(c) })),
+      ...[...tb.querySelectorAll('.ro-book, .ro-gauge, .q-du > .r')].filter(shown).map(seen).filter(Boolean).map((r) => ({ r, tab: false }))];
+    const spill = items.filter(({ r, tab }) => r.right > bar.right + 2 || r.left < bar.left - 2 || r.bottom > bar.bottom + (tab ? rem * 0.5 : 2)).map((x) => x.r);
     if (spill.length) say('读数条', `读数条里 ${spill.length} 件伸出了条（条 ${px(bar.left)}~${px(bar.right)}，最远 ${px(Math.max(...spill.map((r) => r.right)))}，最低 ${px(Math.max(...spill.map((r) => r.bottom)))}/${px(bar.bottom)}）`);
   }
   // 提纲两段
@@ -110,6 +119,7 @@ const audit = (state) => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ executablePath: exe, args: ['--disable-gpu-shader-disk-cache', '--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--use-angle=d3d11'] });
   const ctx = await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  if (ro) await ctx.addInitScript((v) => { try { const k = 'tm_ui_settings'; const s = JSON.parse(localStorage.getItem(k) || '{"v":2}'); s.readout = v; localStorage.setItem(k, JSON.stringify(s)); } catch (_e) { /* 照默认 */ } }, ro);
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message.slice(0, 200)));
@@ -147,6 +157,8 @@ const audit = (state) => {
     for (const [w, h] of SIZES) {
       await p.setViewportSize({ width: w, height: h });
       await wait(900);
+      // 跨过矮窗那道线时读数正卷着（收卷、收起都有 420ms 的过渡，页面忙时还会拖长）：等过渡走完再量，免得量到半卷的样子（至多再等 3 秒）
+      await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'), null, { timeout: 3000, polling: 100 }).catch(() => {});
       const r = await p.evaluate(audit, state);
       r.size = `${w}x${h}`;
       report.push(r);

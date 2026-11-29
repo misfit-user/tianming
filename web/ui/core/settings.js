@@ -12,6 +12,7 @@ const DEFAULTS = {
   textSize: 'std',        // std 标准 | large 大 | xlarge 特大（正文四阶字号的倍数，见 kit/tokens.css --fs-k）
   cursor: 'own',          // own 本作（全游戏一只鎏金铜镞，见 core/cursor.js）| system 系统光标
   home: 'map',            // map 舆图为家（舆图铺满为主画面，御案只在案上之事时升起，见 docs/newui-foundation-20261005/universal-view.md）| desk 御案为家
+  readout: 'ledger',      // 舆图为家右上的读数：ledger 竖排账簿 | sheet 横排账格 | scroll 横披（screens/readout.js；同志 11-29 定三式都留、默认竖排）
   v: 2,                   // 设置的版本：1 → 2 时主画面迁成舆图为家（同志 10-10 定「舆图为家，御案只是升华」；原默认书案为家，存下的设置里都写着它）
   musicVolume: 0.6,
   soundVolume: 0.8

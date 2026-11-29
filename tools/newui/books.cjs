@@ -93,7 +93,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   const toTab = async (label) => { await p.evaluate((t) => { const x = [...document.querySelectorAll('.fi-tabs button')].find((e) => e.innerText.replace(/\s/g, '').includes(t)); if (x) x.click(); }, label); await wait(500); };
 
   console.log(`场景 ${scnKey} ${size}`);
-  await p.evaluate(() => document.querySelectorAll('.topbar .q-du.link')[0]?.click());
+  await p.evaluate(() => document.querySelectorAll('.topbar .ro-book.link')[0]?.click());
   await wait(900);
   await shot('fiscal-guoku');
   await measure('帑廪');
@@ -124,7 +124,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   await measure('内帑');
   // 顶栏说亏多少，册里就得是多少
   const sameAsBar = await p.evaluate(() => {
-    const bar = document.querySelectorAll('.topbar .q-du.link')[1];
+    const bar = document.querySelectorAll('.topbar .ro-book.link')[1];
     const card = document.querySelector('.fi-card');
     return { bar: bar ? bar.innerText.replace(/\s+/g, ' ').slice(0, 30) : '', card: card ? card.innerText.replace(/\s+/g, ' ').slice(0, 50) : '' };
   });
@@ -208,7 +208,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   }
   await p.evaluate(() => document.querySelector('.ce-ov.on .ce-close')?.click());
   await wait(500);
-  await p.evaluate(() => document.querySelectorAll('.topbar .q-du.link')[0]?.click());
+  await p.evaluate(() => document.querySelectorAll('.topbar .ro-book.link')[0]?.click());
   await wait(800);
   await toTab('帑廪');
   const names = await p.evaluate(() => {

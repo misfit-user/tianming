@@ -10,13 +10,14 @@ import { homeMode } from '../core/settings.js';
 import { bus } from '../core/bus.js';
 import { num, numText, yearNum, grade } from '../core/numerals.js';
 import { pinned, pinnedFirst, togglePin } from '../core/pins.js';
-import { juan, qianzi, wadang, pai, sealButton, duzhi, shizhang, zhou, keben, btn, clock, qiPanel, tag, tiao, kaiguan, kewei, closeSideScrolls } from '../kit/index.js';
+import { juan, qianzi, wadang, pai, sealButton, zhou, keben, btn, clock, qiPanel, tag, tiao, kaiguan, kewei, closeSideScrolls } from '../kit/index.js';
 import { LOOK_QINGLV_AGED } from '../scene/map/looks.js';
 import { realmTitle } from '../scene/map/labels.js';
 import { createDive } from '../scene/transitions.js';
 import { profileOf } from '../model/identity.js';
 import { placeIndex } from '../model/place.js';
 import { openSettings } from './settings.js';
+import { renderReadout, readoutStyle, markChanges, quietChanges, rememberReadout } from './readout.js';
 import { createDocket } from './docket.js';
 import { createEdict } from './edict.js';
 import { createLetters } from './letters.js';
@@ -61,9 +62,7 @@ const sig4 = (v) => { const n = Number(v) || 0; if (Math.abs(n) < 1e4) return n;
 const fiscalNote = (a) => [a.state && `状态　${a.state.label}`,
   (a.flows || []).length && a.flows.map((f) => `${f.label}${numText(f.text)}${f.text === '待核' ? '' : f.unit || ''}`).join('　'),
   a.distorted && '（据奏口径，实情须核）'].filter(Boolean);
-// 落在横披下栏的账（其余排进上栏的表）
-const LOW_BOOKS = new Set(['census']);
-// 顶栏账簿：身份档的 ledger 列哪几本，这里就按键取
+// 顶栏账簿：身份档的 ledger 列哪几本，这里就按键取一本账的数（{ title, rows, lines, name }）；画成哪一式（竖排账簿、横排账格、横披）归 screens/readout.js
 // 开局的库存是整数，结账后带零头（一千二百五十万九千六百八十七），顶栏放不下也不必，取四位有效数字
 // key 定行首配哪枚线刻小图（内核账的键 money/grain/cloth，口、丁）；raw 是未取整的原数，悬停签条里写精确数
 const row = (r) => ({ k: r.label || r.k, v: sig4(r.value ?? r.v), d: r.delta ?? r.d, unit: r.unit, key: r.key, raw: r.value ?? r.v });
@@ -71,19 +70,17 @@ const row = (r) => ({ k: r.label || r.k, v: sig4(r.value ?? r.v), d: r.delta ?? 
 const MGC = ['money', 'grain', 'cloth'];
 const keyed = (rows) => rows.map((r, i) => ({ ...r, key: r.key || MGC[i] }));
 const LEDGERS = {
-  treasury: (s) => { const t = s.treasury(); return duzhi('帑廪', t.rows.map(row), { key: 'treasury', lines: fiscalNote(t) }); },
-  privy: (s) => { const t = s.privy(); return duzhi('内帑', t.rows.map(row), { key: 'privy', lines: fiscalNote(t) }); },
+  treasury: (s) => { const t = s.treasury(); return { title: '帑廪', rows: t.rows.map(row), lines: fiscalNote(t) }; },
+  privy: (s) => { const t = s.privy(); return { title: '内帑', rows: t.rows.map(row), lines: fiscalNote(t) }; },
   // 户口在顶栏只看个大数：取四位有效数字（二千四百六十三万八千六百 → 二千四百六十四万），细数在度支册
-  census: (s) => { const c = s.census(); return duzhi('户口', [{ k: '口', v: sig4(c.mouths), key: 'mouths', raw: c.mouths }, { k: '丁', v: sig4(c.ding), key: 'ding', raw: c.ding }], { key: 'census' }); },
+  census: (s) => { const c = s.census(); return { title: '户口', rows: [{ k: '口', v: sig4(c.mouths), key: 'mouths', raw: c.mouths }, { k: '丁', v: sig4(c.ding), key: 'ding', raw: c.ding }] }; },
   jurisdiction: (s, p) => {
     const j = p.governs[0] && s.jurisdiction(p.governs[0].id);
     if (!j) return null;
-    const el = duzhi('辖区', j.rows.map((r) => ({ ...r, key: r.k === '口' ? 'mouths' : r.k === '丁' ? 'ding' : undefined })), { key: 'jurisdiction' });
-    el.title = j.name;
-    return el;
+    return { title: '辖区', rows: j.rows.map((r) => ({ ...r, key: r.k === '口' ? 'mouths' : r.k === '丁' ? 'ding' : undefined })), name: j.name };
   },
-  purse: (s, p, st) => { const rows = st ? st.purse : s.person(p.id).purse; return rows.some((r) => r.v) ? duzhi('公费', keyed(rows), { key: 'purse' }) : null; },
-  wealth: (s, p, st) => duzhi('私财', keyed(st ? st.wealth : s.person(p.id).wealth), { key: 'wealth' }),
+  purse: (s, p, st) => { const rows = st ? st.purse : s.person(p.id).purse; return rows.some((r) => r.v) ? { title: '公费', rows: keyed(rows) } : null; },
+  wealth: (s, p, st) => ({ title: '私财', rows: keyed(st ? st.wealth : s.person(p.id).wealth) }),
   // 所掌之账（通用一套）：辖区读户口、实征、驻军（据奏口径同方志）；本镇读兵与欠饷；本衙门读在任与缺员
   charge: (s, p, st) => {
     const c = st && st.charges.find((x) => x.kind !== 'household');
@@ -97,11 +94,11 @@ const LEDGERS = {
     if (!rows.length) return null;
     // 账名竖写只容三字：辖区去「布政使司」，本镇写「所统」，衙门名过三字写「本署」
     const short = c.kind === 'army' ? '所统' : c.kind === 'office' ? (c.name.length <= 3 ? c.name : '本署') : c.name.replace(/布政使司$|承宣布政使司$/, '').slice(0, 3);
-    const el = duzhi(short, rows, { key: 'charge' });
-    el.title = `所掌：${c.name}`;
-    return el;
+    return { title: short, rows, name: `所掌：${c.name}` };
   }
 };
+// 帑廪、内帑、户口点开即翻到度支册的那一叶
+const FISCAL_TAB = { treasury: 'guoku', privy: 'neitang', census: 'census' };
 
 export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   let per = game.perspective();
@@ -118,33 +115,15 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       ['时令', d.season], ['日辰', d.dayGanzhi && d.dayGanzhi + '日'], ['节气', d.term], ['物候', d.phenology], ['天象', d.omen || '风调雨顺'], ['回合', `第${num(d.turn)}回合`]];
     return { title: '时历', text: rows.filter(([, v]) => v).map(([k, v]) => `${k}　${v}`).join('\n') };
   });
-  // 顶栏读数（kit/readout.css）：上栏「度支」账排成表（ledger），下栏左为户口（LOW 里的几本）、右为国势章（gauges）
-  const ledger = h('div.ledger');
-  const gauges = h('div.gauges');
-  const low = h('div.q-hp-low');
-  const hpCords = [h('i.q-hp-cord.l'), h('i.q-hp-cord.r')];            // 横披的两道挂绳（舆图为家时才摆）
+  // 顶栏读数：舆图为家时右上角挂一件（竖排账簿、横排账格或横披，典章「画面声音 · 读数」里选），书案为家时嵌在通栏里（screens/readout.js）
   const tools = h('div.tools',
     btn('存', { title: '案卷目录', onclick: () => { if (!readOnly()) openSaves({ game, inGame: true }); } }),
     btn('典', { title: '典章', onclick: () => openSettings() }),
     btn('问', { title: '问天', onclick: () => { if (!readOnly()) wentianPage.show({ back: dive.mode === 'map' ? '回图' : '回案' }); } }),
     btn('总', { title: '全部变量', onclick: () => openAllVars({ game }) }),
     btn('暂', { title: '暂停', onclick: () => pause() }));        // 触屏没有 Esc，暂停卷（帮助、退位、回启幕）要有个可点的门
-  const topbar = h('header.topbar', dyn, time, ledger, low, tools);
-  // 横披可卷起：点杆上的小钮收卷、再点展卷（与邸报、提纲的「收」同一路习惯）。收放记在本机；没点过的随窗——矮窗（高不足 640）自己卷着，读数条占高太多
-  const hpIn = h('div.q-hp-in');
-  const hpBody = h('div.q-hp-body', hpIn);
-  const shortWin = window.matchMedia('(max-height: 639px)');
-  let hpMode = (() => { try { return localStorage.getItem('tm_ui_hp'); } catch (_e) { return null; } })();   // '1' 卷着、'0' 展着、没有＝随窗
-  const hpRolledNow = () => (hpMode != null ? hpMode === '1' : shortWin.matches);
-  const hpRoll = h('button.q-hp-roll', { type: 'button', onclick: () => { hpMode = hpRolledNow() ? '0' : '1'; try { localStorage.setItem('tm_ui_hp', hpMode); } catch (_e) { /* 只这一回 */ } paintRoll(); } });
-  function paintRoll() {
-    const rolled = hpRolledNow();
-    topbar.classList.toggle('is-rolled', rolled);
-    hpRoll.textContent = rolled ? '度支' : '';
-    hpRoll.title = rolled ? '展卷：度支与国势' : '收卷';
-    hpRoll.setAttribute('aria-expanded', rolled ? 'false' : 'true');
-  }
-  shortWin.addEventListener('change', paintRoll);
+  const topbar = h('header.topbar', dyn, time, tools);
+  let barModel = null;            // 最近一回取的读数：换样式、换主画面照它重画（收起钮、矮窗自收在 screens/readout.js）
 
   // ---------- 左列 ----------
   const faces = h('div.faces');
@@ -199,14 +178,34 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     root.setProperty('--hm-bar-h', `${topbar.offsetHeight}px`);
   }).observe(topbar);
   let ringBtns = {}, deskBtn = null, diveReady = false;
-  // 两种主画面各自的摆法：舆图为家时时钟、工具挪到右下，顶栏只留读数（一幅横披）
+  // 两种主画面各自的摆法：舆图为家时时钟、工具挪到右下，顶栏只挂读数那一件
   function arrange() {
     const on = homeMap();
     el.classList.toggle('home-map', on);
     mapEl.classList.toggle('home-map', on);
-    if (on) { replaceChildren(hpIn, ledger, low); replaceChildren(topbar, ...hpCords, hpBody, hpRoll); replaceChildren(corner, tools, time); paintRoll(); }
-    else { replaceChildren(topbar, dyn, time, ledger, low, tools); replaceChildren(corner); topbar.classList.remove('is-rolled'); }
+    if (on) replaceChildren(corner, tools, time);
+    else replaceChildren(corner);
+    paintBar();
     paintDeskBtn();
+  }
+  // 顶栏读数：舆图为家照所选样式画一件，书案为家嵌进通栏（印、时钟之后，工具之前）。html 的 data-ro 记着样式，提纲、书目、待办、邸报、合册照它让位
+  function paintBar() {
+    const on = homeMap();
+    const style = readoutStyle();
+    document.documentElement.dataset.ro = on ? style : '';
+    if (!barModel) { replaceChildren(topbar, ...(on ? [] : [dyn, time, tools])); return; }
+    const hooks = { book: hookBook, gauge: hookGauge };
+    if (on) replaceChildren(topbar, renderReadout(style, barModel, hooks, { live: true }));
+    else replaceChildren(topbar, dyn, time, renderReadout('strip', barModel, hooks), tools);
+  }
+  // 账：帑廪、内帑、户口点开翻度支册那一叶；通用一套的所掌、公费、私财另有签条与去处（ledgerTip）
+  function hookBook(k, bookEl) {
+    if (FISCAL_TAB[k] && !per.previewing) { bookEl.classList.add('link'); bookEl.addEventListener('click', () => fiscalPage.show(FISCAL_TAB[k])); }
+    if (standing) ledgerTip(k, bookEl);
+  }
+  // 章：国势四项点开即翻到国势册的那一项（元首档）
+  function hookGauge(g, gaugeEl) {
+    if (prof.gauges === 'realm' && g.key && !per.previewing) { gaugeEl.classList.add('link'); gaugeEl.addEventListener('click', () => guoshiPage.show(g.key)); }
   }
 
   // ---------- 舆图模式 ----------
@@ -766,17 +765,6 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   };
 
   // ---------- 读数 ----------
-  // 账上的数变了，那一格的金字闪一下光（开局头一回画、换视角那一回不闪）：回合一过，扫一眼就知道动了哪几项
-  const gleamSeen = new Map();
-  function gleam(bar, enabled) {
-    if (!enabled) gleamSeen.clear();
-    for (const r of bar.querySelectorAll('.q-du > .r')) {
-      const id = `${r.parentElement.dataset.k}/${r.dataset.k}`;
-      const sig = r.textContent;
-      if (enabled && gleamSeen.has(id) && gleamSeen.get(id) !== sig) r.classList.add('chg');
-      gleamSeen.set(id, sig);
-    }
-  }
   let factions = {};
   function refresh() {
     const s = game.select;
@@ -789,35 +777,19 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     time.update({ era: `${d.era || ''}${d.reignYear ? num(d.reignYear) + '年' : ''}`, year: d.year, month: d.month, day: d.day, settling: d.busy });
     // 左上那方印：元首是国号（明朝廷、唐朝廷去「朝廷」，大宋、大金去「大」），余者是本人的姓
     dyn.textContent = (per.tier === 'sovereign' ? realmTitle(per.faction).replace(/^大(?=.)/, '') : per.name).charAt(0) || '天';   // 国号印：唐朝廷→唐、大宋→宋、唐·魏博镇→魏
-    // 帑廪、内帑、户口点开即翻到度支册的那一叶
-    const FISCAL_TAB = { treasury: 'guoku', privy: 'neitang', census: 'census' };
     standing = per.tier === 'sovereign' ? null : game.standing();
     // 省道分组是懒建的：所掌是一省而分组未就绪时读数带是空的（顶栏、警讯都缺），等它建好再画一遍（只等一回）
     if (standing && !circuitWait && standing.charges.some((c) => c.kind === 'circuit' && !c.key)) {
       circuitWait = Promise.resolve().then(() => game.fangzhi.ensureCircuits()).then(() => refresh(), () => {});
     }
-    const books = prof.ledger.map((k) => {
-      const el = LEDGERS[k] && LEDGERS[k](s, per, standing);
-      if (el && FISCAL_TAB[k] && !per.previewing) { el.classList.add('link'); el.addEventListener('click', () => fiscalPage.show(FISCAL_TAB[k])); }
-      if (el && standing) ledgerTip(k, el);
-      return el && { k, el };
-    }).filter(Boolean);
-    // 户口这类位数长、没有盈亏的账落在横披下栏（左），其余排进上栏的表
-    replaceChildren(ledger, books.filter((b) => !LOW_BOOKS.has(b.k)).map((b) => b.el));
+    // 顶栏读数：身份档列的几本账、国势或身家四项；书案为家时精力居首（本人之数，召对、批阅等动作皆耗，原先只见耗费不见余量）。
+    // 这几项都是越高越好（吏治已按清浊翻过）：低品转朱、高品转亮（章、印自己按品第定）。数变了的项记下，换了视角那一回只记不比
+    const books = prof.ledger.map((k) => { const b = LEDGERS[k] && LEDGERS[k](s, per, standing); return b && { k, ...b }; }).filter(Boolean);
     const gs = prof.gauges === 'realm' ? s.gauges() : chargeGauges(s);
-    // 国势四项点开即翻到国势册的那一项（元首档）
-    // 精力居首（本人之数，与其后的国势或身家四项隔开）：召对、批阅等动作皆耗，原先只见耗费不见余量
     const en = per.previewing ? null : s.energy();
-    const enPin = en && !homeMap() ? shizhang('精力', Math.round(en.value / en.max * 100), { text: num(en.value), key: 'energy' }) : null;
-    if (enPin) { enPin.classList.add('energy'); tiao(enPin, { title: '精力', text: `余${num(en.value)}，满${num(en.max)}\n召对、批阅诸事皆耗` }); }
-    // 顶栏这几项都是越高越好（吏治已按清浊翻过）：低品转朱、高品转亮（章自己按品第定）
-    replaceChildren(gauges, enPin, ...gs.map((g) => {
-      const el = shizhang(g.label, g.value, { text: g.text, note: g.note, key: g.key });
-      if (prof.gauges === 'realm' && g.key && !per.previewing) { el.classList.add('link'); el.addEventListener('click', () => guoshiPage.show(g.key)); }
-      return el;
-    }));
-    replaceChildren(low, books.filter((b) => LOW_BOOKS.has(b.k)).map((b) => b.el), gauges);
-    gleam(topbar, !changed);
+    barModel = markChanges({ books, gauges: gs, energy: en && !homeMap() ? en : null }, changed);
+    rememberReadout(barModel);
+    paintBar();
     // 案前诸人：元首看有立像的近臣；余者先看同地之人，不够再补有立像的
     const people = s.characters();
     const me = people.find((c) => c.id === per.id) || people.find((c) => c.isPlayer);
@@ -1629,7 +1601,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('ui:pause', pause), game.on('ui:saves', () => { if (el.classList.contains('on')) openSaves({ game, inGame: true }); }),
         game.on('ui:help', () => { if (el.classList.contains('on')) helpPage.show(); }),
         bus.on('pins:changed', refresh),
-        bus.on('settings:changed', ({ key }) => { if (key === 'home') { arrange(); refresh(); } }),
+        bus.on('settings:changed', ({ key }) => { if (key === 'home') { arrange(); refresh(); } else if (key === 'readout' && barModel) { quietChanges(barModel); paintBar(); } }),
         game.on('game:entered', () => loadWorld().then(refresh)));
       gaizhiPage.inheritance();                      // 开局幕里就断下的新朝承前，落座后展
     },

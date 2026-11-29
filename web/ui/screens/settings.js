@@ -7,6 +7,7 @@ import { juan, qianzi, kaiguan, chi } from '../kit/index.js';
 import { getSetting, setSetting } from '../core/settings.js';
 import { quality } from '../core/quality.js';
 import { game } from '../adapter/game.js';
+import { READOUT_STYLES, readoutStyle, previewReadout } from './readout.js';
 
 const THINK_PROTOCOLS = [['auto', '自动识别'], ['openai', 'OpenAI · reasoning_effort'], ['deepseek', 'DeepSeek · thinking'], ['qwen', 'Qwen · enable_thinking'],
   ['openrouter', 'OpenRouter · reasoning'], ['gemini', 'Gemini · thinking_config'], ['anthropic', 'Claude 原生 · thinking']];
@@ -25,6 +26,7 @@ export function openSettings({ tab = 'ai' } = {}) {
       h('button' + (k === current ? '.on' : ''), { type: 'button', onclick: () => { current = k; renderTabs(); render(); body.closest('.q-scroll')?.scrollTo(0, 0); } }, label)));
   }
   function render() {
+    unfit();
     if (current === 'ai') replaceChildren(body, aiPane());
     else if (current === 'view') replaceChildren(body, viewPane());
     else if (current === 'infer') replaceChildren(body, inferPane());
@@ -138,6 +140,34 @@ export function openSettings({ tab = 'ai' } = {}) {
   }
 
   // ---------- 画面声音 ----------
+  // 右上读数三式（screens/readout.js）：一式一张小样，照此局眼下的数原样画（未开局用样数），缩进框里；点哪张用哪张，顶栏即刻换。
+  // 小样按原大画好再量、再缩：字体、画布印晚到时尺寸会变，量框的观察者跟着重缩；关卷、换卷时撤掉
+  let fitObs = [];
+  const unfit = () => { fitObs.forEach((o) => o.disconnect()); fitObs = []; };
+  function fitPreview(stage, fit) {
+    const sw = stage.clientWidth, sh = stage.clientHeight, w = fit.offsetWidth, fh = fit.offsetHeight;
+    if (!sw || !sh || !w || !fh) return;
+    const k = Math.min(sw / w, sh / fh, 1);
+    fit.style.transform = `translate(${((sw - w * k) / 2).toFixed(1)}px, ${((sh - fh * k) / 2).toFixed(1)}px) scale(${k.toFixed(4)})`;
+  }
+  function readoutPicker() {
+    const picks = READOUT_STYLES.map((s) => {
+      const fit = h('div.st-ro-fit', previewReadout(s.value));
+      const stage = h('div.st-ro-stage', { 'aria-hidden': 'true' }, fit);
+      const ob = new ResizeObserver(() => fitPreview(stage, fit));
+      ob.observe(stage);
+      ob.observe(fit);
+      fitObs.push(ob);
+      return h('button.st-ro-pick', { type: 'button', dataset: { v: s.value }, onclick: () => { setSetting('readout', s.value); mark(); } },
+        stage, h('span.st-ro-cap', h('b', s.label), s.value === 'ledger' ? h('i', '默认') : null), h('small', s.note));
+    });
+    const mark = () => {
+      const cur = readoutStyle();
+      for (const b of picks) { const on = b.dataset.v === cur; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    };
+    mark();
+    return h('div.st-ro', picks);
+  }
   function viewPane() {
     const q = quality();
     const tierSel = qianzi([{ value: 'auto', label: '自定' }, { value: 'high', label: '上' }, { value: 'medium', label: '中' }, { value: 'low', label: '下' }],
@@ -147,6 +177,7 @@ export function openSettings({ tab = 'ai' } = {}) {
     return h('div.st-form',
       row('主画面', qianzi([{ value: 'desk', label: '书案为家' }, { value: 'map', label: '舆图为家' }], { value: getSetting('home'), onchange: (v) => setSetting('home', v) }),
         '舆图为家：舆图铺满为主画面，书案只在批阅、撰写、传书、召对时升起。即改即用。'),
+      row('读数', readoutPicker(), '舆图为家时右上角的度支与国势。小样用的是此局眼下的数；点哪张用哪张，即改即用。书案为家时读数嵌在顶栏里，不分三式。'),
       row('画质', tierSel, `本机测为「${{ high: '上', medium: '中', low: '下' }[q.detected.tier]}」档（${q.detected.reason}）。改档下次启动生效。`),
       row('字号', qianzi([{ value: 'std', label: '标准' }, { value: 'large', label: '大' }, { value: 'xlarge', label: '特大' }],
         { value: getSetting('textSize'), onchange: (v) => setSetting('textSize', v) }), '正文字号。小屏上已自动放到看得清，仍嫌小可再放大。'),
@@ -229,5 +260,7 @@ export function openSettings({ tab = 'ai' } = {}) {
 
   renderTabs();
   render();
-  return juan({ title: '典章', note: '规制条例', width: '58rem', height: 'min(46rem, 86vh)', content: h('div.st-wrap', tabs, body) });
+  const j = juan({ title: '典章', note: '规制条例', width: '58rem', height: 'min(46rem, 86vh)', content: h('div.st-wrap', tabs, body) });
+  j.closed.then(unfit);
+  return j;
 }

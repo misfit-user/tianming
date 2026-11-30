@@ -261,29 +261,7 @@ function goldFleck(w, h, n, seed) {
   return svgURI(w, h, body);
 }
 
-// 联珠环：戴在选中的圆钮外面的一圈小珠（钮只有三十来像素，比瓦当的连珠圈疏）；画在 40×40 里，珠心离中心 18.2
-function beadRing(color, n = 18) {
-  let dots = '';
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    dots += `<circle cx='${(20 + 18.2 * Math.cos(a)).toFixed(2)}' cy='${(20 + 18.2 * Math.sin(a)).toFixed(2)}' r='1.25' fill='${color}'/>`;
-  }
-  return svgURI(40, 40, dots);
-}
-
-// 细框：漆匣里一道细金线，四角各一个包角（亮的 L 线）与一枚菱形角钉。九宫切片用（切 12，画在 40×40 里）；
-// part：'up' 只画上边与左右（匣的上半，下边与下半共一道边）、'dn' 只画下边与左右、'all' 四边都画
-function fineFrame(part) {
-  const dim = `stroke='#c9a45c' stroke-opacity='.3' stroke-width='1' fill='none'`;
-  const brt = `stroke='#e8c982' stroke-opacity='.88' stroke-width='1.2' fill='none' stroke-linecap='square'`;
-  const stud = (x, y) => `<path d='M${x} ${y - 2.4}L${x + 2.4} ${y}L${x} ${y + 2.4}L${x - 2.4} ${y}Z' fill='#f2d88a' fill-opacity='.95'/>`;
-  let d = `<path d='M4.5 12V28M35.5 12V28' ${dim}/>`;
-  if (part === 'up' || part === 'all') d += `<path d='M12 4.5H28' ${dim}/><path d='M4.5 12V4.5H12M35.5 12V4.5H28' ${brt}/>` + stud(4.5, 4.5) + stud(35.5, 4.5);
-  if (part !== 'up') d += `<path d='M12 35.5H28' ${dim}/><path d='M4.5 28V35.5H12M35.5 28V35.5H28' ${brt}/>` + stud(4.5, 35.5) + stud(35.5, 35.5);
-  return svgURI(40, 40, d);
-}
-
-// 舆图右下那一角的三枚小图标：检府州（放大镜）、看法的收放（朝左的尖括号，朝右由样式翻过来）、暂停卷（三横）。线刻金，不带底
+// 舆图右下那一角的三枚小图标：检府州（放大镜）、看法名牌上收放七法的小箭头（尖括号，朝向由样式转）、暂停卷（三横）。线刻金，不带底
 const seekIcon = () => svgURI(24, 24, `<g fill='none' stroke='#e9d094' stroke-linecap='round'><circle cx='10.2' cy='10.2' r='5.6' stroke-width='1.7'/><path d='M14.4 14.4L19.6 19.6' stroke-width='2'/><path d='M7.6 8.4Q8.4 6.9 10 6.7' stroke='#fff6d8' stroke-opacity='.6' stroke-width='1'/></g>`);
 const chevIcon = () => svgURI(24, 24, `<path d='M14.6 6.2L8.8 12L14.6 17.8' fill='none' stroke='#e9d094' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>`);
 const menuIcon = () => svgURI(24, 24, `<g fill='none' stroke='#e9d094' stroke-width='2' stroke-linecap='round'><path d='M5.5 7H18.5M5.5 12H18.5M5.5 17H18.5'/></g><path d='M6.5 6.2H12' stroke='#fff6d8' stroke-opacity='.55' stroke-width='.8' stroke-linecap='round'/>`);
@@ -317,13 +295,8 @@ export function installOrnaments() {
   root.setProperty('--panchang', panchang('#b3301d'));
   root.setProperty('--paper-grain', paperGrain());
   root.setProperty('--lac-grain', lacquerGrain());
-  root.setProperty('--fleck-up', goldFleck(470, 60, 26, 3));      // 右下一角的漆匣：上半、下半、历牌框各撒一幅金屑
-  root.setProperty('--fleck-dn', goldFleck(470, 60, 22, 8));
+  root.setProperty('--fleck-up', goldFleck(470, 60, 26, 3));      // 金屑：推演长键（书案为家的顶栏）与历牌框各撒一幅
   root.setProperty('--fleck-card', goldFleck(140, 180, 18, 21));
-  root.setProperty('--bead-ring', beadRing('#f6e2a8'));
-  root.setProperty('--frame-up', fineFrame('up'));
-  root.setProperty('--frame-dn', fineFrame('dn'));
-  root.setProperty('--frame-all', fineFrame('all'));
   root.setProperty('--ic-seek', seekIcon());
   root.setProperty('--ic-chev', chevIcon());
   root.setProperty('--ic-menu', menuIcon());

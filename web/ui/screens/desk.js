@@ -215,39 +215,46 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
 
   // ---------- 舆图模式 ----------
-  // 右下一排（照 CK3 舆图右下那排钮）：左是「在哪看」——天省府三枚方印（常驻）与检府州一枚小图标；右是「看什么」——七种看法。
-  // 七种看法默认收成一枚（当前那一法）加一个小箭头，点开才见七枚；展着还是收着记在本机 tm_ui_mm（'1' 展着），并写到 <html data-mm="open|fold">，样式（匣宽、下半露出来的那只包角）照它换。
-  // 一法一圆印，当前朱底；悬停浮出全名与一句说明
+  // 看法名牌（照 CK3 舆图右下的看法；形制取左下立像旁的人名牌）：头一行当前一法（大字）与一个小箭头，点这一行在上头展开七法（一排瓦当），再点收起；
+  // 第二行天省府三枚小方印（常驻）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
+  // 展着还是收着记在本机 tm_ui_mm（'1' 展着），并写到 <html data-mm="open|fold">，样式照它显隐七法
   const MODE_TIP = { 势力: '各方疆域', 民情: '民心冷暖', 阶层: '各阶层的民心', 财赋: '岁入盈欠', 军务: '兵备缓急', 官守: '吏治清浊', 役政: '徭役轻重' };
   const modeBtn = (ch, name, tip, onclick, value) => h('button.mm', { type: 'button', 'aria-label': name, onclick, dataset: value ? { value } : {} }, h('b', ch), h('small', h('em', name), tip));
-  // 线刻小图标钮（检府州、看法收放）：不带底，图在 <b> 的背景里（样式里取 --ic-seek、--ic-chev）；悬停签与别的钮同一副
+  // 线刻小图标钮（检府州）：不带底，图在 <b> 的背景里（样式里取 --ic-seek）；悬停签与别的钮同一副
   const iconBtn = (kind, name, tip, onclick) => h(`button.mm.mm-ico.${kind}`, { type: 'button', 'aria-label': name, onclick }, h('b'), h('small', h('em', name), h('span', tip)));
   let mmOpen = false;
   try { mmOpen = localStorage.getItem('tm_ui_mm') === '1'; } catch (_e) { /* 读不出就收着 */ }
-  const foldBtn = iconBtn('fold', '展开看法', '七种看法收在一枚里，点开换', () => setMmOpen(!mmOpen));
+  let curLens = '势力', curTier = '';
+  const curName = h('b');
+  const curBtn = h('button.mm-cur', { type: 'button', 'aria-controls': 'tm-map-modes', onclick: () => setMmOpen(!mmOpen) }, h('i', { 'aria-hidden': 'true' }), curName);
+  const noteEl = h('small.mm-note');
+  // 名牌上的字随看法、层级、收放改：大字是当前一法，说明是这一法的本义与当前一档
+  function paintBand() {
+    curName.textContent = curLens;
+    noteEl.textContent = [MODE_TIP[curLens], curTier].filter(Boolean).join(' · ');
+    curBtn.setAttribute('aria-label', `看法：${curLens}。${mmOpen ? '收起七法' : '展开七法换看法'}`);
+    curBtn.title = mmOpen ? '收起七法' : '点开换看法';
+  }
   function setMmOpen(on, save = true) {
     mmOpen = !!on;
     document.documentElement.dataset.mm = mmOpen ? 'open' : 'fold';
-    foldBtn.setAttribute('aria-expanded', String(mmOpen));
-    foldBtn.setAttribute('aria-label', mmOpen ? '收起看法' : '展开看法');
-    foldBtn.querySelector('em').textContent = mmOpen ? '收起看法' : '展开看法';
-    foldBtn.querySelector('span').textContent = mmOpen ? '收回当前这一枚' : '七种看法收在一枚里，点开换';
+    curBtn.setAttribute('aria-expanded', String(mmOpen));
+    paintBand();
     if (save) { try { localStorage.setItem('tm_ui_mm', mmOpen ? '1' : '0'); } catch (_e) { /* 存不下就只这一回 */ } }
   }
-  setMmOpen(mmOpen, false);
   const mapChips = (() => {
     const order = ['势力', ...LAYERS.filter((k) => k !== '势力')];
-    // 收着时唯一看得见的那一枚就是当前一法：点它是把七枚展开，展着时点哪枚才是换哪一法
     const btns = order.map((k, i) => {
-      const b = modeBtn(k.charAt(0), k, MODE_TIP[k] || '', () => { if (!mmOpen) setMmOpen(true); else setLayer(k); }, k);
+      const b = modeBtn(k.charAt(0), k, MODE_TIP[k] || '', () => setLayer(k), k);
       b.style.setProperty('--i', String(order.length - 1 - i));   // 展开时自右向左依次淡入
       return b;
     });
-    const el = h('nav.mm-modes', { role: 'tablist', 'aria-label': '舆图看法' }, btns);
-    el.setValue = (v) => btns.forEach((b) => { const on = b.dataset.value === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    const el = h('nav.mm-modes', { id: 'tm-map-modes', role: 'tablist', 'aria-label': '舆图看法' }, btns);
+    el.setValue = (v) => { curLens = v; btns.forEach((b) => { const on = b.dataset.value === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); paintBand(); };
     el.setValue('势力');
     return el;
   })();
+  setMmOpen(mmOpen, false);
   const legendMap = h('div.mm-legend.hide');
   // 检府州：输入或下拉择名，镜头缓移其上（同点选出小签）
   let mapRegionList = [], capitalIdx = -1, seatNames = new Set();
@@ -264,13 +271,13 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const TIER_SEALS = [['realm', '天', '天下', '诸国疆域，整片设色'], ['circuit', '省', '省道', '一国之内各省道，一族深浅'], ['pref', '府', '府州', '沙盘地形与府州治所']];
   const tierBtns = TIER_SEALS.map(([k, ch, name, tipText]) => modeBtn(ch, name, tipText, () => map.flyTier(k), k));
   const tierNav = h('nav.mm-tiers', { 'aria-label': '舆图层级' }, tierBtns);
-  const paintTier = (t) => tierBtns.forEach((b) => { const on = b.dataset.value === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  const paintTier = (t) => { tierBtns.forEach((b) => { const on = b.dataset.value === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); curTier = (TIER_SEALS.find(([k]) => k === t) || [])[2] || ''; paintBand(); };
   paintTier(map.tier);
   // 跨档时：题签、点选小签换一级（同一指针下的那一级变了）
   map.onTier((t) => { paintTier(t); card.classList.add('hide'); map.select(null); });
-  // 一排两组：左是「在哪看」（天省府三档层级与检府州），右是「看什么」（七种看法与收放的小箭头）；中间一道细线
-  const mappanel = h('section.mm-panel', legendMap, seekBox,
-    h('div.mm-row', h('div.mm-nav', tierNav, seekBtn), h('i.mm-sep', { 'aria-hidden': 'true' }), h('div.mm-lens', mapChips, foldBtn)));
+  // 名牌三行：当前一法与小箭头；天省府与检府州；一句说明。七法（展着时）在名牌之上，图例与检府州的纸签再在其上
+  const mappanel = h('section.mm-panel', legendMap, seekBox, mapChips,
+    h('div.mm-row', curBtn, h('div.mm-tierrow', tierNav, seekBtn), noteEl));
   const card = h('div.map-card.hide');
   // 悬停题签：指针停在府州上片刻即出，跟着指针走
   const tip = h('div.map-tip.hide');

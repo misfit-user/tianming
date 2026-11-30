@@ -75,7 +75,7 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 
 /* ---------- 瓦当圆章：外一圈连珠，悬停时名字从左边浮出 ---------- */
 .q-wadang { position: relative; width: 3.625rem; height: 3.625rem; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; padding: 0;
-  background: var(--lianzhu) center / 100% no-repeat, radial-gradient(circle at 35% 30%, #5a3620, #2a170c 72%); box-shadow: 0 .375rem .875rem rgba(10, 5, 2, .6);
+  background: var(--wadang); box-shadow: 0 .375rem .875rem rgba(10, 5, 2, .6);
   transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
 .q-wadang > b { font: 400 1.5625rem/1 var(--f-title); }
 .q-wadang > small { position: absolute; right: 4.375rem; top: 50%; transform: translate(.5rem, -50%); font-size: var(--fs-3); letter-spacing: .3em; color: var(--ivory);

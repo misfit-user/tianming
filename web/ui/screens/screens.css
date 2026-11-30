@@ -117,58 +117,50 @@ html[data-layout='compact'] .scr-desk .left { display: none; }
 .legend .sw { display: flex; flex-wrap: wrap; gap: .375rem .625rem; font-size: var(--fs-2); color: var(--ivory); }
 .legend .sw span { display: inline-flex; align-items: center; gap: .25rem; }
 .legend .sw i { width: .75rem; height: .75rem; box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .35); }
-/* 看法一排（照 CK3 舆图右下那排看法钮）：洒金漆匣的上半，一字一圆钮；当前那枚朱底、戴一圈联珠，悬停浮出全名与说明。
-   分两组，中间一道细线：左是「在哪看」——天省府三档层级与检府州；右是「看什么」——七种看法。图例与检府州的输入框是纸签，浮在匣上，右对齐。
-   匣顶一道回纹边、正中一朵云头；匣里一道细金线，四角包角（kit/ornaments.js 的细框）。钮与匣的尺寸都从 --key 推出（kit/tokens.css）：十一枚钮加缝正好是 --mm-row-w；
-   舆图为家时下半（时钟与工具）接在它下面、共一道边，并向右多出一根印柱，推演印立在柱上（screens/world.css） */
-.scr-map .mm-panel { position: fixed; right: 1.25rem; bottom: 1.25rem; display: flex; flex-direction: column; align-items: flex-end; gap: .875rem; }
-.mm-row { position: relative; box-sizing: border-box; display: flex; align-items: center; padding: var(--board-pad) var(--board-padx); background: var(--board-bg-up);
-  border-top: .5rem solid transparent; border-image: var(--huiwen-thin) 14 / .5rem 0 0 0 round;
-  box-shadow: inset 0 0 0 1px var(--gold-ln), inset 0 1px 0 1px rgba(255, 232, 190, .1), 0 .375rem 1rem rgba(10, 5, 2, .55); }
-.mm-row::before { content: ''; position: absolute; left: 50%; top: -1.3125rem; width: 2.625rem; height: .9375rem; margin-left: -1.3125rem; background: var(--yuntou) center / contain no-repeat; pointer-events: none; }
-.mm-row::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: solid transparent; border-width: 12px; border-image: var(--frame-all) 12 stretch; }
-.mm-nav, .mm-modes, .mm-lens { display: flex; align-items: center; gap: var(--key-gap); }
-.mm-nav { position: relative; }
-/* 两组之间一格：至少 --mm-sep 宽，可伸（看法收着时上半随下半同宽，多出来的空都落在这里），细线总在正中 */
-.mm-sep { flex: 1 0 var(--mm-sep); align-self: stretch; position: relative; }
-.mm-sep::before { content: ''; position: absolute; left: 50%; top: .25rem; bottom: .25rem; width: 1px; background: var(--gold-ln-dim); }
-/* 圆钮：褐漆球面、双环、渐变金字；指到、展开时提亮一档，指到时微微一起 */
-.mm { position: relative; z-index: 1; flex: none; width: var(--key); height: var(--key); padding: 0; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center; background: var(--ball); box-shadow: var(--ring);
-  transition: background var(--t-2), box-shadow var(--t-2), transform var(--t-2) var(--ease-out); }
-.mm > b { font: 400 max(1.1875rem, 14px)/1 var(--f-title); background: var(--key-gm); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); }
-.mm:not(.on):hover, .mm[aria-expanded='true']:not(.on) { background: var(--ball-hi);
-  box-shadow: inset 0 0 0 1px rgba(248, 226, 170, .98), inset 0 0 0 2px #1b0e07, inset 0 0 0 3px rgba(236, 210, 154, .45), 0 0 .625rem rgba(236, 200, 120, .3), 0 2px 4px rgba(0, 0, 0, .6); }
-.mm:not(.on):hover { transform: translateY(-1px); }
-.mm:active { transform: translateY(1px); }
+/* 看法名牌（舆图右下；形制取左下立像旁的人名牌）：深色一抹自右向左淡出，右沿一道朱线，字靠右。
+   头一行当前一法（大字）与一个小箭头：点这一行，名牌上头展开七法（一排瓦当，比左下的小一号，当前一法朱底，自右向左依次淡入），再点收起；
+   第二行天省府三枚小方印（常驻，当前一档朱底）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
+   图例与检府州的输入框是纸签，浮在最上头、右对齐。舆图为家时名牌与下面一排工具瓦当同宽同右沿，推演印钤在历牌左下角（screens/world.css） */
+.scr-map .mm-panel { position: fixed; right: 1.25rem; bottom: 1.25rem; display: flex; flex-direction: column; align-items: flex-end; gap: .625rem; pointer-events: none; }
+.scr-map .mm-panel > * { pointer-events: auto; }   /* 名牌、七法、纸签各自接指针；它们之间的缝与左边的空让给底下的地图 */
+.mm-row { position: relative; box-sizing: border-box; min-width: 14rem; display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; padding: .5rem .875rem .5625rem 2.5rem; color: var(--ivory);
+  background: linear-gradient(270deg, rgba(26, 14, 7, .92), rgba(26, 14, 7, .78) 70%, rgba(26, 14, 7, 0)); box-shadow: inset -.1875rem 0 0 var(--verm); }
+.mm-cur { display: flex; align-items: center; gap: .5rem; min-height: max(1.75rem, 24px); padding: 0; border: 0; background: none; cursor: pointer; }   /* 至少一指高 */
+.mm-cur > b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .18em; text-indent: .18em; line-height: 1.2; color: #f3e2b8; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); transition: color var(--t-2); }
+.mm-cur > i { width: .875rem; height: .875rem; background: var(--ic-chev) center / contain no-repeat; opacity: .7; transform: rotate(90deg); transition: transform var(--t-2) var(--ease-out), opacity var(--t-2); }   /* 收着朝上（往上展开），展着朝下（收回） */
+html[data-mm='open'] .mm-cur > i { transform: rotate(-90deg); }
+.mm-cur:hover > b { color: #fff3cf; }
+.mm-cur:hover > i { opacity: 1; }
+.mm-cur:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
+.mm-tierrow { display: flex; align-items: center; gap: .5rem; }
+.mm-note { font-size: var(--fs-2); letter-spacing: .12em; color: var(--ivory-soft); white-space: nowrap; }
+/* 七法、层级、检府州三样钮的共同底子（各自定形）；悬停时名目与一句说明从上方浮出 */
+.mm { position: relative; flex: none; padding: 0; border: 0; cursor: pointer; display: grid; place-items: center; }
 .mm:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
-/* 选中：看法朱印、层级金币，各戴一圈联珠 */
-.mm.on { background: var(--ball-red);
-  box-shadow: inset 0 0 0 1px rgba(252, 230, 180, .92), inset 0 0 0 2px #5a140b, inset 0 0 0 3px rgba(236, 210, 154, .38), 0 0 .75rem rgba(200, 70, 46, .5), 0 2px 4px rgba(0, 0, 0, .6); }
-.mm.on::after { content: ''; position: absolute; inset: -4px; background: var(--bead-ring) center / 100% 100% no-repeat; opacity: .9; pointer-events: none; }
-.mm.on > b { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: #fff2d8; filter: drop-shadow(0 1px 1px rgba(60, 8, 2, .9)); }
-/* 层级印：天下、省道、府州三枚方印（常驻，与看法的圆钮分开），随镜头远近亮一枚（金底，一圈点点当联珠），点之镜头推拉到那一档。后面紧跟「检」，与三档隔开一点 */
-.mm-tiers { position: relative; display: flex; align-items: center; gap: var(--key-gap); margin-right: .25rem; }
-.mm-tiers .mm { border-radius: .3125rem; }
-.mm-tiers .mm.on { background: var(--ball-gold);
-  box-shadow: inset 0 0 0 1px rgba(255, 248, 226, .9), inset 0 0 0 2px #7a5622, inset 0 0 0 3px rgba(255, 236, 190, .4), 0 0 .75rem rgba(236, 200, 110, .45), 0 2px 4px rgba(0, 0, 0, .6); }
-.mm-tiers .mm.on::after { inset: -4px; box-sizing: border-box; border: 2px dotted rgba(246, 226, 168, .85); border-radius: .5625rem; background: none; opacity: 1; }
-.mm-tiers .mm.on > b { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: #2a1808; filter: drop-shadow(0 1px 0 rgba(255, 240, 200, .6)); }
-/* 线刻小图标钮（检府州、看法收放）：不带底，指到才浮一抹金光；图在 <b> 的背景里（kit/ornaments.js 的 --ic-seek、--ic-chev）。
-   看法收放的小箭头比别的钮窄一档（--fold-key），收着朝左（向左展开），展着朝右（收回） */
-.mm.mm-ico, .mm.mm-ico[aria-expanded]:not(.on) { background: none; box-shadow: none; border-radius: .375rem; }   /* 压过 .mm 展开时那一档提亮：小箭头展着时不该套个框 */
-.mm.mm-ico > b { display: block; width: 1.375rem; height: 1.375rem; background: var(--ic-seek) center / contain no-repeat; -webkit-background-clip: border-box; background-clip: border-box; opacity: .88;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); transition: opacity var(--t-2), filter var(--t-2), transform var(--t-2) var(--ease-out); }
-.mm.mm-ico:not(.on):hover, .mm.mm-ico.seek[aria-expanded='true']:not(.on) { background: radial-gradient(circle at 50% 50%, rgba(236, 200, 120, .22), rgba(236, 200, 120, 0) 72%); box-shadow: none; }
-.mm.mm-ico:hover > b, .mm.mm-ico.seek[aria-expanded='true'] > b { opacity: 1; filter: drop-shadow(0 0 .25rem rgba(236, 200, 120, .6)) drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); }
-.mm.mm-ico.fold { width: var(--fold-key); }
-.mm.mm-ico.fold > b { width: 1.125rem; height: 1.125rem; background-image: var(--ic-chev); }
-html[data-mm='open'] .mm.mm-ico.fold > b { transform: scaleX(-1); }
-/* 看法收着时：七枚里只留当前那一法；点开，其余自右向左依次淡入（减少动效时只淡入、不位移） */
-html[data-mm='fold'] .mm-modes .mm:not(.on) { display: none; }
-html[data-mm='open'] .mm-modes .mm:not(.on) { animation: mm-in var(--t-3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 22ms); }
-@keyframes mm-in { from { opacity: 0; transform: translateX(.5rem); } }
-:root[data-motion='less'] .mm-modes .mm:not(.on) { animation-name: mm-fade; }
+/* 七法：一排瓦当（kit/tokens.css 的 --wadang），收着时整排不见 */
+.mm-modes { display: flex; align-items: center; gap: .4375rem; padding-right: .375rem; }
+html[data-mm='fold'] .mm-modes { display: none; }
+.mm-modes .mm { width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--wadang); box-shadow: var(--wadang-sh); transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
+.mm-modes .mm > b { font: 400 1.1875rem/1 var(--f-title); background: var(--wadang-gm); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.mm-modes .mm:not(.on):hover { transform: translateY(-.1875rem); box-shadow: var(--wadang-sh-hi); }
+.mm-modes .mm.on { background: var(--wadang-red); }
+.mm-modes .mm.on > b { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: #f9ead2; }
+html[data-mm='open'] .mm-modes .mm { animation: mm-in var(--t-3) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 22ms); }
+@keyframes mm-in { from { opacity: 0; transform: translateY(.5rem); } }
+:root[data-motion='less'] .mm-modes .mm { animation-name: mm-fade; }
 @keyframes mm-fade { from { opacity: 0; } }
+/* 层级：天下、省道、府州三枚小方印，随镜头远近亮一枚（朱底，与左下名牌上的朱签同一种），点之镜头推拉到那一档 */
+.mm-tiers { display: flex; align-items: center; gap: .3125rem; }
+.mm-tiers .mm { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: 2px; background: rgba(0, 0, 0, .35); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .55); transition: background var(--t-2), box-shadow var(--t-2); }
+.mm-tiers .mm > b { font: 400 max(.9375rem, 12px)/1 var(--f-title); color: #e9d094; }
+.mm-tiers .mm:not(.on):hover { background: rgba(60, 34, 18, .6); box-shadow: inset 0 0 0 1px rgba(248, 226, 170, .95); }
+.mm-tiers .mm.on { background: linear-gradient(180deg, #a1311f, #5e170d); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .6); }
+.mm-tiers .mm.on > b { color: #f9ead2; }
+/* 检府州：一枚线刻放大镜（kit/ornaments.js 的 --ic-seek），不带底，指到、展开时浮一抹金光 */
+.mm.mm-ico { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: .375rem; background: none; transition: background var(--t-2); }
+.mm.mm-ico > b { display: block; width: 1.125rem; height: 1.125rem; background: var(--ic-seek) center / contain no-repeat; opacity: .88; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); transition: opacity var(--t-2), filter var(--t-2); }
+.mm.mm-ico:hover, .mm.mm-ico[aria-expanded='true'] { background: radial-gradient(circle, rgba(236, 200, 120, .22), rgba(236, 200, 120, 0) 72%); }
+.mm.mm-ico:hover > b, .mm.mm-ico[aria-expanded='true'] > b { opacity: 1; filter: drop-shadow(0 0 .25rem rgba(236, 200, 120, .6)) drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); }
 .mm > small { position: absolute; right: 0; bottom: calc(100% + .5rem); display: flex; flex-direction: column; align-items: flex-end; gap: .0625rem; padding: .4375rem .75rem .5rem; white-space: nowrap; pointer-events: none;
   font: var(--fs-1) var(--f-kai); letter-spacing: .08em; color: var(--ivory-soft); background: linear-gradient(180deg, #2c190e, #170b05);
   box-shadow: inset 0 0 0 1px var(--gold-ln), inset 0 0 0 3px #150a05, inset 0 0 0 4px var(--gold-ln-dim), 0 .375rem .75rem rgba(0, 0, 0, .55);
@@ -195,6 +187,7 @@ html[data-mm='open'] .mm-modes .mm:not(.on) { animation: mm-in var(--t-3) var(--
   font-family: var(--f-kai); color: var(--ink); background: var(--paper-grain), linear-gradient(180deg, #f6eedd, #e8d9b8); border-left: .1875rem solid var(--verm);
   box-shadow: 0 .375rem .875rem rgba(10, 5, 2, .45); transition: opacity .12s; }
 .map-tip.hide { opacity: 0; }
+.scr.on > .map-tip { pointer-events: none; }   /* 「.scr.on > *」会把它改回接指针：题签跟着指针走、淡出后仍停在原处，接了指针就挡住底下的钮（矮窗里挡过七法） */
 .map-tip > small.tip-folk { color: #8a5a12; }
 a.card-folk { cursor: pointer; color: #8a5a12; text-decoration: underline dotted rgba(138, 90, 18, .6); text-underline-offset: .2em; }
 a.card-folk:hover { color: #a3301f; }

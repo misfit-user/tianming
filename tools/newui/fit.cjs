@@ -22,6 +22,7 @@ if (!(Number(scn) >= 1)) { console.error(`--scn 从 1 数，收到 ${scn}`); pro
 const pick = opt('pick', '刘宗周');
 const tag = opt('tag', 'fit');
 const ro = opt('ro', '');
+const mm = opt('mm', '');   // 看法收放：1 展着、0 收着（不给就照默认：收着）。两种都要量一遍
 const SIZES = opt('sizes', '1920x1080,2560x1440,1920x969,1600x900,1536x730,1366x657,1280x647,1280x585,1180x820,1024x768,960x485,844x390')
   .split(',').map((s) => s.split('x').map(Number));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,6 +45,13 @@ const audit = (state) => {
   };
   const rects = {};
   for (const [k, s] of Object.entries(parts)) { const r = box(s); if (r) rects[k] = r; }
+  // 右下角：匣的本体（deckBox）与探出匣顶的推演印（全尺寸时印是绝对定位的圆）；出屏、互压都把印算进「右下角」，对齐的量仍用匣的本体
+  const deckBox = rects.右下角 || null;
+  const sealEl = document.querySelector('.scr-desk .hm-corner .q-clock > .tuiyan'), seal = sealEl && getComputedStyle(sealEl).position === 'absolute' ? box('.scr-desk .hm-corner .q-clock > .tuiyan') : null;
+  if (deckBox && seal) {
+    const l = Math.min(deckBox.left, seal.left), t = Math.min(deckBox.top, seal.top), r = Math.max(deckBox.right, seal.right), b = Math.max(deckBox.bottom, seal.bottom);
+    rects.右下角 = { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+  }
   // 出屏
   for (const [k, r] of Object.entries(rects)) {
     if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) say('出屏', `${k} 出屏 [${px(r.left)},${px(r.top)},${px(r.right)},${px(r.bottom)}]`);
@@ -53,12 +61,29 @@ const audit = (state) => {
     ['书目', '右下角'], ['书目', '读数条'], ['看法', '书目'], ['看法', '人物窗'], ['看法', '志窗'], ['立像', '看法'], ['立像', '右下角'], ['立像', '邸报'], ['右下角', '人物窗'], ['右下角', '志窗'],
     ['历牌', '书目'], ['历牌', '提纲'], ['历牌', '右下角'], ['历牌', '看法'], ['历牌', '立像'], ['历牌', '人物窗'], ['历牌', '志窗']];
   for (const [a, b] of pairs) { const n = hit(rects[a], rects[b]); if (n) say('互压', `${a}×${b} ${n}px²`); }
-  // 右下一角：一块漆板分上下两半——看法一排与时钟那半同宽、同一右沿、共一道边（上半压下半一像素，两条边合成一道，所以不进上面的互压名单）；
-  // 历牌与立像等高、与板同一底；牌上每一列的字都落在纸心里
-  const row = box('.scr-map .mm-row'), deck = rects.右下角, me = document.querySelector('.scr-desk .hm-xiang'), lp = rects.历牌;
+  // 右下一角：一块漆匣分上下两半——上半（看法一排）与下半主体（印柱之左）同宽、左右沿都对齐、共一道边（上半压下半一像素，两条边合成一道，所以不进上面的互压名单）；
+  // 看法收着时整块一起收窄（右沿不动），两半里的东西都不许溢出匣；
+  // 全尺寸时下半向右多出一根印柱（6.25rem），推演印（5rem 的圆）立在柱上：整个落在下半匣内、探出匣顶、不压上半；矮窗（compact）不立印，上半右沿与下半同。
+  // 历牌与立像等高、与匣同一底；牌上每一列的字都落在纸心里
+  const row = box('.scr-map .mm-row'), deck = deckBox, me = document.querySelector('.scr-desk .hm-xiang'), lp = rects.历牌;
   if (row && deck) {
-    if (Math.abs(row.right - deck.right) > 1 || Math.abs(row.width - deck.width) > 1) say('右下角', `看法一排与时钟板没对齐（右沿 ${px(row.right)}/${px(deck.right)}，宽 ${px(row.width)}/${px(deck.width)}）`);
-    if (Math.abs(row.bottom - deck.top - 1) > 0.5) say('右下角', `看法一排与时钟板没共一道边（上半压下半 ${(row.bottom - deck.top).toFixed(1)}px，应是 1px）`);
+    const col = seal ? 6.25 * rem : 0, folded = document.documentElement.dataset.mm === 'fold', rowEl = document.querySelector('.scr-map .mm-row');
+    if (Math.abs(row.right - (deck.right - col)) > 1 || Math.abs(row.left - deck.left) > 1) say('右下角', `看法一排与下半匣主体没对齐（左 ${px(row.left)}/${px(deck.left)}，右 ${px(row.right)}/${px(deck.right - col)}）`);
+    const deckEl = document.querySelector('.scr-desk .hm-corner');
+    if (deckEl && deckEl.scrollWidth > deckEl.clientWidth + 1) say('右下角', `下半匣里的东西溢出了匣（${deckEl.scrollWidth}/${deckEl.clientWidth}）`);
+    if (rowEl && rowEl.scrollWidth > rowEl.clientWidth + 1) say('右下角', `看法一排里的钮溢出了匣（${rowEl.scrollWidth}/${rowEl.clientWidth}）`);
+    if (seal) {
+      if (Math.abs(seal.width - seal.height) > 1 || Math.abs(seal.width - 5 * rem) > 1.5) say('右下角', `推演印不是 5rem 的圆（${seal.width.toFixed(1)}×${seal.height.toFixed(1)}，应是 ${(5 * rem).toFixed(1)}）`);
+      if (seal.left < deck.left - 0.5 || seal.right > deck.right + 0.5 || seal.bottom > deck.bottom + 0.5 || seal.top >= deck.top) say('右下角', `推演印没立在下半匣内、探出匣顶`);
+      if (hit(seal, row)) say('右下角', `推演印压了看法一排（${hit(seal, row)}px²）`);
+    }
+    if (Math.abs(row.bottom - deck.top - 1) > 0.5) say('右下角', `看法一排与时钟匣没共一道边（上半压下半 ${(row.bottom - deck.top).toFixed(1)}px，应是 1px）`);
+    // 看法收着时七法只露一枚、展着七枚全露；天省府三枚常驻且是方的；检与收放小箭头在、够一指高
+    const vis = (e) => { const c = getComputedStyle(e), q = e.getBoundingClientRect(); return c.display !== 'none' && q.width > 0 && q.height > 0; };
+    const lensVis = [...document.querySelectorAll('.mm-modes .mm')].filter(vis).length, tiers = [...document.querySelectorAll('.mm-tiers .mm')];
+    if (lensVis !== (folded ? 1 : 7)) say('右下角', `看法钮见 ${lensVis} 枚，${folded ? '收着应只一枚' : '展着应是七枚'}`);
+    if (tiers.filter(vis).length !== 3 || tiers.some((e) => Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) > 0.6)) say('右下角', `天省府没有三枚常驻的方印`);
+    for (const s of ['.mm-ico.seek', '.mm-ico.fold']) { const e = document.querySelector(s); if (!e || !vis(e) || e.getBoundingClientRect().height < 23) say('右下角', `${s} 不见或不够一指高`); }
   }
   if (lp && shown(me)) {
     const m = me.getBoundingClientRect();

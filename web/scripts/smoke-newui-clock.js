@@ -139,6 +139,7 @@ globalThis.document = { createElement: (tag) => new FakeEl(tag), getElementById:
     check(keys.every((k) => k.disabled === true && !k.has('on') && !k.has('lit') && k.attrs['aria-checked'] === 'false'), '回合制：四钮全禁用、无选中、无亮');
     check(speed.dataset.tiaoTitle === '时速' && /回合/.test(speed.dataset.tiao), '回合制：说明挂在整组上：' + speed.dataset.tiao);
     check(go.textContent === '推演' && go.disabled === false, '推演键：平时写「推演」、可按');
+    check(go.vars['--n'] === '2', '推演键写下字数 --n=2（舆图为家时它是竖排的大朱印，样式按字数缩字）：' + go.vars['--n']);
 
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, speedEnabled: true, speed: 2 });
     check(keys.every((k) => k.disabled === false), '即时制：四钮可按');
@@ -152,8 +153,10 @@ globalThis.document = { createElement: (tag) => new FakeEl(tag), getElementById:
 
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, settling: true });
     check(go.disabled === true && go.textContent === '推演中', '推演中：键禁用、写「推演中」');
+    check(go.vars['--n'] === '3', '推演中三个字：--n=3（印上的字缩一档才装得下）：' + go.vars['--n']);
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, label: '签押' });
     check(go.disabled === false && go.textContent === '签押', '可换键面的字（label）');
+    check(go.vars['--n'] === '2', '换了两个字的键面：--n 跟着回到 2：' + go.vars['--n']);
 
     go.click();
     keys[2].click();

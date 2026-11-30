@@ -117,27 +117,61 @@ html[data-layout='compact'] .scr-desk .left { display: none; }
 .legend .sw { display: flex; flex-wrap: wrap; gap: .375rem .625rem; font-size: var(--fs-2); color: var(--ivory); }
 .legend .sw span { display: inline-flex; align-items: center; gap: .25rem; }
 .legend .sw i { width: .75rem; height: .75rem; box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .35); }
-/* 看法一排（照 CK3 舆图右下那排看法钮）：漆板的上半，一字一钮，键不画框；当前那枚朱底，悬停浮出全名与说明。
-   分两组，中间一道细线：左是「在哪看」——天省府三档层级与检府州；右是「看什么」——七种看法。图例与检府州的输入框是纸签，浮在板上，右对齐。
-   钮与板的尺寸都从 --key 推出（kit/tokens.css）：十一枚钮加缝正好是 --mm-row-w，舆图为家时下半（时钟与工具）取同一宽并共一道边（screens/world.css） */
-.scr-map .mm-panel { position: fixed; right: 1.25rem; bottom: 1.25rem; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
-.mm-row { box-sizing: border-box; display: flex; align-items: center; padding: var(--board-pad) var(--board-padx); background: var(--board-bg-up); box-shadow: inset 0 0 0 1px var(--board-line), 0 .375rem 1rem rgba(10, 5, 2, .55); }
-.mm-nav, .mm-modes { display: flex; align-items: center; gap: var(--key-gap); }
-.mm-nav { position: relative; margin-right: var(--mm-sep); }
-.mm-nav::after { content: ''; position: absolute; right: calc(var(--mm-sep) / -2); top: .25rem; bottom: .25rem; width: 1px; background: rgba(201, 164, 92, .3); }
-.mm { position: relative; flex: none; width: var(--key); height: var(--key); padding: 0; border: 0; cursor: pointer; display: grid; place-items: center; background: none;
-  transition: background var(--t-2); }
-.mm > b { font: 400 max(1.0625rem, 13px)/1 var(--f-title); color: var(--key-ink); text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
-.mm:not(.on):hover, .mm[aria-expanded='true']:not(.on) { background: var(--key-wash); }
-.mm:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
-.mm.on { background: linear-gradient(180deg, #b6382a, #7d1d12); box-shadow: inset 0 1px 0 rgba(255, 220, 190, .25), inset 0 0 0 1px rgba(236, 210, 154, .65); }
-.mm.on > b { color: #fbeed4; }
-/* 层级印：天下、省道、府州三枚，随镜头远近亮一枚（金边空心，与看法的朱底分开，一排里实心的只有看法那一枚），点之镜头推拉到那一档。后面紧跟「检」，与三档隔开一点 */
-.mm-tiers { display: flex; align-items: center; gap: var(--key-gap); margin-right: .25rem; }
-.mm-tiers .mm.on { background: rgba(236, 210, 154, .1); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .75); }
-.mm-tiers .mm.on > b { color: #f6e3ad; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
-.mm > small { position: absolute; right: 0; bottom: calc(100% + .5rem); display: flex; flex-direction: column; align-items: flex-end; gap: .0625rem; padding: .3125rem .625rem .375rem; white-space: nowrap; pointer-events: none;
-  font: var(--fs-1) var(--f-kai); letter-spacing: .08em; color: var(--ivory-soft); background: rgba(20, 10, 4, .92); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .4);
+/* 看法一排（照 CK3 舆图右下那排看法钮）：洒金漆匣的上半，一字一圆钮；当前那枚朱底、戴一圈联珠，悬停浮出全名与说明。
+   分两组，中间一道细线：左是「在哪看」——天省府三档层级与检府州；右是「看什么」——七种看法。图例与检府州的输入框是纸签，浮在匣上，右对齐。
+   匣顶一道回纹边、正中一朵云头；匣里一道细金线，四角包角（kit/ornaments.js 的细框）。钮与匣的尺寸都从 --key 推出（kit/tokens.css）：十一枚钮加缝正好是 --mm-row-w；
+   舆图为家时下半（时钟与工具）接在它下面、共一道边，并向右多出一根印柱，推演印立在柱上（screens/world.css） */
+.scr-map .mm-panel { position: fixed; right: 1.25rem; bottom: 1.25rem; display: flex; flex-direction: column; align-items: flex-end; gap: .875rem; }
+.mm-row { position: relative; box-sizing: border-box; display: flex; align-items: center; padding: var(--board-pad) var(--board-padx); background: var(--board-bg-up);
+  border-top: .5rem solid transparent; border-image: var(--huiwen-thin) 14 / .5rem 0 0 0 round;
+  box-shadow: inset 0 0 0 1px var(--gold-ln), inset 0 1px 0 1px rgba(255, 232, 190, .1), 0 .375rem 1rem rgba(10, 5, 2, .55); }
+.mm-row::before { content: ''; position: absolute; left: 50%; top: -1.3125rem; width: 2.625rem; height: .9375rem; margin-left: -1.3125rem; background: var(--yuntou) center / contain no-repeat; pointer-events: none; }
+.mm-row::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: solid transparent; border-width: 12px; border-image: var(--frame-all) 12 stretch; }
+.mm-nav, .mm-modes, .mm-lens { display: flex; align-items: center; gap: var(--key-gap); }
+.mm-nav { position: relative; }
+/* 两组之间一格：至少 --mm-sep 宽，可伸（看法收着时上半随下半同宽，多出来的空都落在这里），细线总在正中 */
+.mm-sep { flex: 1 0 var(--mm-sep); align-self: stretch; position: relative; }
+.mm-sep::before { content: ''; position: absolute; left: 50%; top: .25rem; bottom: .25rem; width: 1px; background: var(--gold-ln-dim); }
+/* 圆钮：褐漆球面、双环、渐变金字；指到、展开时提亮一档，指到时微微一起 */
+.mm { position: relative; z-index: 1; flex: none; width: var(--key); height: var(--key); padding: 0; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center; background: var(--ball); box-shadow: var(--ring);
+  transition: background var(--t-2), box-shadow var(--t-2), transform var(--t-2) var(--ease-out); }
+.mm > b { font: 400 max(1.1875rem, 14px)/1 var(--f-title); background: var(--key-gm); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); }
+.mm:not(.on):hover, .mm[aria-expanded='true']:not(.on) { background: var(--ball-hi);
+  box-shadow: inset 0 0 0 1px rgba(248, 226, 170, .98), inset 0 0 0 2px #1b0e07, inset 0 0 0 3px rgba(236, 210, 154, .45), 0 0 .625rem rgba(236, 200, 120, .3), 0 2px 4px rgba(0, 0, 0, .6); }
+.mm:not(.on):hover { transform: translateY(-1px); }
+.mm:active { transform: translateY(1px); }
+.mm:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
+/* 选中：看法朱印、层级金币，各戴一圈联珠 */
+.mm.on { background: var(--ball-red);
+  box-shadow: inset 0 0 0 1px rgba(252, 230, 180, .92), inset 0 0 0 2px #5a140b, inset 0 0 0 3px rgba(236, 210, 154, .38), 0 0 .75rem rgba(200, 70, 46, .5), 0 2px 4px rgba(0, 0, 0, .6); }
+.mm.on::after { content: ''; position: absolute; inset: -4px; background: var(--bead-ring) center / 100% 100% no-repeat; opacity: .9; pointer-events: none; }
+.mm.on > b { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: #fff2d8; filter: drop-shadow(0 1px 1px rgba(60, 8, 2, .9)); }
+/* 层级印：天下、省道、府州三枚方印（常驻，与看法的圆钮分开），随镜头远近亮一枚（金底，一圈点点当联珠），点之镜头推拉到那一档。后面紧跟「检」，与三档隔开一点 */
+.mm-tiers { position: relative; display: flex; align-items: center; gap: var(--key-gap); margin-right: .25rem; }
+.mm-tiers .mm { border-radius: .3125rem; }
+.mm-tiers .mm.on { background: var(--ball-gold);
+  box-shadow: inset 0 0 0 1px rgba(255, 248, 226, .9), inset 0 0 0 2px #7a5622, inset 0 0 0 3px rgba(255, 236, 190, .4), 0 0 .75rem rgba(236, 200, 110, .45), 0 2px 4px rgba(0, 0, 0, .6); }
+.mm-tiers .mm.on::after { inset: -4px; box-sizing: border-box; border: 2px dotted rgba(246, 226, 168, .85); border-radius: .5625rem; background: none; opacity: 1; }
+.mm-tiers .mm.on > b { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: #2a1808; filter: drop-shadow(0 1px 0 rgba(255, 240, 200, .6)); }
+/* 线刻小图标钮（检府州、看法收放）：不带底，指到才浮一抹金光；图在 <b> 的背景里（kit/ornaments.js 的 --ic-seek、--ic-chev）。
+   看法收放的小箭头比别的钮窄一档（--fold-key），收着朝左（向左展开），展着朝右（收回） */
+.mm.mm-ico, .mm.mm-ico[aria-expanded]:not(.on) { background: none; box-shadow: none; border-radius: .375rem; }   /* 压过 .mm 展开时那一档提亮：小箭头展着时不该套个框 */
+.mm.mm-ico > b { display: block; width: 1.375rem; height: 1.375rem; background: var(--ic-seek) center / contain no-repeat; -webkit-background-clip: border-box; background-clip: border-box; opacity: .88;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); transition: opacity var(--t-2), filter var(--t-2), transform var(--t-2) var(--ease-out); }
+.mm.mm-ico:not(.on):hover, .mm.mm-ico.seek[aria-expanded='true']:not(.on) { background: radial-gradient(circle at 50% 50%, rgba(236, 200, 120, .22), rgba(236, 200, 120, 0) 72%); box-shadow: none; }
+.mm.mm-ico:hover > b, .mm.mm-ico.seek[aria-expanded='true'] > b { opacity: 1; filter: drop-shadow(0 0 .25rem rgba(236, 200, 120, .6)) drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); }
+.mm.mm-ico.fold { width: var(--fold-key); }
+.mm.mm-ico.fold > b { width: 1.125rem; height: 1.125rem; background-image: var(--ic-chev); }
+html[data-mm='open'] .mm.mm-ico.fold > b { transform: scaleX(-1); }
+/* 看法收着时：七枚里只留当前那一法；点开，其余自右向左依次淡入（减少动效时只淡入、不位移） */
+html[data-mm='fold'] .mm-modes .mm:not(.on) { display: none; }
+html[data-mm='open'] .mm-modes .mm:not(.on) { animation: mm-in var(--t-3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 22ms); }
+@keyframes mm-in { from { opacity: 0; transform: translateX(.5rem); } }
+:root[data-motion='less'] .mm-modes .mm:not(.on) { animation-name: mm-fade; }
+@keyframes mm-fade { from { opacity: 0; } }
+.mm > small { position: absolute; right: 0; bottom: calc(100% + .5rem); display: flex; flex-direction: column; align-items: flex-end; gap: .0625rem; padding: .4375rem .75rem .5rem; white-space: nowrap; pointer-events: none;
+  font: var(--fs-1) var(--f-kai); letter-spacing: .08em; color: var(--ivory-soft); background: linear-gradient(180deg, #2c190e, #170b05);
+  box-shadow: inset 0 0 0 1px var(--gold-ln), inset 0 0 0 3px #150a05, inset 0 0 0 4px var(--gold-ln-dim), 0 .375rem .75rem rgba(0, 0, 0, .55);
   opacity: 0; transform: translateY(.25rem); transition: opacity var(--t-2), transform var(--t-2) var(--ease-out); z-index: 2; }
 .mm > small > em { font: 400 var(--fs-3) var(--f-title); font-style: normal; letter-spacing: .25em; color: #f3e2b8; }
 .mm:hover > small { opacity: 1; transform: none; }

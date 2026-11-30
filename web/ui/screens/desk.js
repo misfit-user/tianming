@@ -118,12 +118,16 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   };
   tiao(time.querySelector('.date'), dateNote);
   tiao(li, dateNote);
+  // 暂停卷的门（触屏没有 Esc，暂停卷——诸般数目、帮助、退位、回启幕——要有个可点的门）：钮面是三横小图标，不写「暂」字，免得与调速的「停」看混
+  // （「停」只管时间走不走；这一枚开暂停卷）
+  const pauseBtn = btn('', { title: '暂停卷', onclick: () => pause() });
+  pauseBtn.classList.add('ico-menu');
   // 顶栏读数：舆图为家时右上角挂一件（竖排账簿、横排账格或横披，典章「画面声音 · 读数」里选），书案为家时嵌在通栏里（screens/readout.js）
   const tools = h('div.tools',
     btn('存', { title: '案卷目录', onclick: () => { if (!readOnly()) openSaves({ game, inGame: true }); } }),
     btn('典', { title: '典章', onclick: () => openSettings() }),
     btn('问', { title: '问天', onclick: () => { if (!readOnly()) wentianPage.show({ back: dive.mode === 'map' ? '回图' : '回案' }); } }),
-    btn('暂', { title: '暂停', onclick: () => pause() }));        // 触屏没有 Esc，暂停卷（诸般数目、帮助、退位、回启幕）要有个可点的门
+    pauseBtn);
   const topbar = h('header.topbar', dyn, time, tools);
   let barModel = null;            // 最近一回取的读数：换样式、换主画面照它重画（收起钮、矮窗自收在 screens/readout.js）
 
@@ -211,12 +215,34 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
 
   // ---------- 舆图模式 ----------
-  // 看法印列（照 CK3 舆图右下那排看法钮）：一法一方印，当前朱底；悬停浮出全名与一句说明
+  // 右下一排（照 CK3 舆图右下那排钮）：左是「在哪看」——天省府三枚方印（常驻）与检府州一枚小图标；右是「看什么」——七种看法。
+  // 七种看法默认收成一枚（当前那一法）加一个小箭头，点开才见七枚；展着还是收着记在本机 tm_ui_mm（'1' 展着），并写到 <html data-mm="open|fold">，样式（匣宽、下半露出来的那只包角）照它换。
+  // 一法一圆印，当前朱底；悬停浮出全名与一句说明
   const MODE_TIP = { 势力: '各方疆域', 民情: '民心冷暖', 阶层: '各阶层的民心', 财赋: '岁入盈欠', 军务: '兵备缓急', 官守: '吏治清浊', 役政: '徭役轻重' };
   const modeBtn = (ch, name, tip, onclick, value) => h('button.mm', { type: 'button', 'aria-label': name, onclick, dataset: value ? { value } : {} }, h('b', ch), h('small', h('em', name), tip));
+  // 线刻小图标钮（检府州、看法收放）：不带底，图在 <b> 的背景里（样式里取 --ic-seek、--ic-chev）；悬停签与别的钮同一副
+  const iconBtn = (kind, name, tip, onclick) => h(`button.mm.mm-ico.${kind}`, { type: 'button', 'aria-label': name, onclick }, h('b'), h('small', h('em', name), h('span', tip)));
+  let mmOpen = false;
+  try { mmOpen = localStorage.getItem('tm_ui_mm') === '1'; } catch (_e) { /* 读不出就收着 */ }
+  const foldBtn = iconBtn('fold', '展开看法', '七种看法收在一枚里，点开换', () => setMmOpen(!mmOpen));
+  function setMmOpen(on, save = true) {
+    mmOpen = !!on;
+    document.documentElement.dataset.mm = mmOpen ? 'open' : 'fold';
+    foldBtn.setAttribute('aria-expanded', String(mmOpen));
+    foldBtn.setAttribute('aria-label', mmOpen ? '收起看法' : '展开看法');
+    foldBtn.querySelector('em').textContent = mmOpen ? '收起看法' : '展开看法';
+    foldBtn.querySelector('span').textContent = mmOpen ? '收回当前这一枚' : '七种看法收在一枚里，点开换';
+    if (save) { try { localStorage.setItem('tm_ui_mm', mmOpen ? '1' : '0'); } catch (_e) { /* 存不下就只这一回 */ } }
+  }
+  setMmOpen(mmOpen, false);
   const mapChips = (() => {
     const order = ['势力', ...LAYERS.filter((k) => k !== '势力')];
-    const btns = order.map((k) => modeBtn(k.charAt(0), k, MODE_TIP[k] || '', () => setLayer(k), k));
+    // 收着时唯一看得见的那一枚就是当前一法：点它是把七枚展开，展着时点哪枚才是换哪一法
+    const btns = order.map((k, i) => {
+      const b = modeBtn(k.charAt(0), k, MODE_TIP[k] || '', () => { if (!mmOpen) setMmOpen(true); else setLayer(k); }, k);
+      b.style.setProperty('--i', String(order.length - 1 - i));   // 展开时自右向左依次淡入
+      return b;
+    });
     const el = h('nav.mm-modes', { role: 'tablist', 'aria-label': '舆图看法' }, btns);
     el.setValue = (v) => btns.forEach((b) => { const on = b.dataset.value === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
     el.setValue('势力');
@@ -230,7 +256,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     onkeydown: (e) => { if (e.key === 'Enter') seekRegion(regionSearch.value); }, onchange: () => seekRegion(regionSearch.value) });
   // 检府州：点「检」才浮出输入框；回车、择定或 Esc 收起
   const seekBox = h('div.mm-seek.hide', regionSearch, regionDl);
-  const seekBtn = modeBtn('检', '检府州', '输名，镜头移至其上', () => toggleSeek());
+  const seekBtn = iconBtn('seek', '检府州', '输名，镜头移至其上', () => toggleSeek());
   seekBtn.setAttribute('aria-expanded', 'false');
   const toggleSeek = (on = seekBox.classList.contains('hide')) => { seekBox.classList.toggle('hide', !on); seekBtn.setAttribute('aria-expanded', String(on)); if (on) { regionSearch.value = ''; regionSearch.focus(); } };
   regionSearch.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); toggleSeek(false); } });
@@ -242,9 +268,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   paintTier(map.tier);
   // 跨档时：题签、点选小签换一级（同一指针下的那一级变了）
   map.onTier((t) => { paintTier(t); card.classList.add('hide'); map.select(null); });
-  // 一排两组：左是「在哪看」（天省府三档层级与检府州），右是「看什么」（七种看法）；中间一道细线
+  // 一排两组：左是「在哪看」（天省府三档层级与检府州），右是「看什么」（七种看法与收放的小箭头）；中间一道细线
   const mappanel = h('section.mm-panel', legendMap, seekBox,
-    h('div.mm-row', h('div.mm-nav', tierNav, seekBtn), mapChips));
+    h('div.mm-row', h('div.mm-nav', tierNav, seekBtn), h('i.mm-sep', { 'aria-hidden': 'true' }), h('div.mm-lens', mapChips, foldBtn)));
   const card = h('div.map-card.hide');
   // 悬停题签：指针停在府州上片刻即出，跟着指针走
   const tip = h('div.map-tip.hide');

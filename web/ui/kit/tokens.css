@@ -78,20 +78,36 @@ html { font-size: var(--ui-rem, 16px) !important; }   /* 根字号归 core/viewp
   --sp-6: 1.5rem;
   --sp-8: 2rem;
 
-  /* 漆板与漆键：舆图为家的右下一角（看法一排、时钟与工具、调速）共用这一套。
-     一块漆板分上下两半（上看法、下时钟与工具），共一道边，底色上下相接；键不画框——静时只有金字，指到浮一层浅金，选中才有底。
-     板与钮的尺寸都从 --key 推出，两半才能同宽同沿（screens.css、world.css、qi.css 用） */
-  --key: max(1.875rem, 22px);       /* 方钮边长；窗口缩到下限时不低于 22 像素，手指点得到 */
-  --key-gap: .3125rem;              /* 同组钮之间 */
-  --board-pad: .5rem;               /* 板的上下内边 */
-  --board-padx: .625rem;            /* 板的左右内边 */
+  /* 漆匣与圆钮：舆图为家的右下一角（看法一排、时钟与工具、调速、推演印）共用这一套。
+     一块洒金漆匣分上下两半（上看法、下时钟与工具），共一道边；下半右端多出一根印柱，推演印立在柱上，上半不压它。
+     看法与工具是圆钮（与左下的瓦当同一家，小一号）：双环、球面一抹高光、渐变金字，选中的戴一圈联珠（看法朱底）；层级（天省府）是三枚方印，选中金底；检府州是一枚线刻小图标。
+     上半的七枚看法默认收成一枚（当前那一法）加一个小箭头，点开才见七枚——整块匣（上下两半同宽）随之在 --mm-row-fold-w 与 --mm-row-w 之间换，右沿不动，向左伸缩。
+     匣与钮的尺寸都从 --key 推出，上下两半才对得齐（screens.css、world.css、qi.css 用） */
+  --key: max(2rem, 24px);           /* 看法钮的直径；窗口缩到下限时不低于 24 像素，手指点得到 */
+  --key-s: max(1.75rem, 22px);      /* 工具与「停」钮的直径，比看法钮小一档 */
+  --key-gap: .375rem;               /* 同组钮之间 */
+  --board-pad: .5rem;               /* 匣的上下内边 */
+  --board-padx: .625rem;            /* 匣的左右内边 */
   --mm-sep: 1.5rem;                 /* 看法一排里两组之间的空（细线画在正中） */
-  --mm-row-w: calc(11 * var(--key) + 9 * var(--key-gap) + .25rem + var(--mm-sep) + 2 * var(--board-padx));   /* 看法一排的板宽：十一枚钮（天省府、检、七法）加缝；时钟那块与它同宽 */
-  --board-line: rgba(201, 164, 92, .36);   /* 板边一线 */
-  --board-bg-up: var(--lac-grain), linear-gradient(180deg, rgba(42, 25, 15, .95), rgba(31, 18, 10, .94));   /* 上半（看法） */
-  --board-bg-dn: var(--lac-grain), linear-gradient(180deg, rgba(31, 18, 10, .94), rgba(20, 11, 6, .93));    /* 下半（时钟与工具），首色正是上半的末色 */
-  --key-ink: #e7cf95;               /* 键上的金字 */
-  --key-wash: rgba(236, 210, 154, .12);      /* 指到、展开时浮的一层浅金 */
+  --fold-key: max(1.25rem, 20px);   /* 看法收放的小箭头钮的宽（高同 --key） */
+  --mm-row-w: calc(11 * var(--key) + 10 * var(--key-gap) + var(--fold-key) + .25rem + var(--mm-sep) + 2 * var(--board-padx));   /* 上半展开时的匣宽：十一枚钮（天省府、检、七法）、小箭头与缝；下半就以它定宽，右边多出一根印柱 */
+  --speed-w: calc(var(--key-s) + 3.5rem);   /* 调速凹槽的宽：「停」钮加三道竖条与内边（kit/qi.css 的 .q-clock > .speed） */
+  --mm-up-fold: calc(5 * var(--key) + 4 * var(--key-gap) + var(--fold-key) + .25rem + var(--mm-sep) + 2 * var(--board-padx));   /* 看法收着时上半最窄：天省府、检、当前一法、小箭头 */
+  --mm-dn-min: calc(4 * var(--key-s) + 3 * var(--key-gap) + 3.25rem + var(--speed-w) + 2 * var(--board-padx));   /* 下半最窄：工具四枚、一截细珠（连两边留空）、调速凹槽（矮窗另算，见 screens/world.css） */
+  --mm-row-fold-w: max(var(--mm-up-fold), var(--mm-dn-min));   /* 看法收着时整块匣（上下两半同宽）的宽：取两半里要得多的那个；上半多出来的空落在两组之间 */
+  --seal: 5rem;                     /* 推演印的直径 */
+  --seal-col: 6.25rem;              /* 印柱的宽：印加一圈暗座，左右各留一点（矮窗不立印，那里写 0，见 screens/world.css） */
+  --gold-ln: rgba(214, 178, 98, .78);        /* 匣边与钮环的金线 */
+  --gold-ln-dim: rgba(201, 164, 92, .28);    /* 内圈的暗金线 */
+  --key-gm: linear-gradient(180deg, #f8e8b8, #d9b46a 55%, #a9833c);   /* 键上的金字：自上而下的金 */
+  --gloss: radial-gradient(ellipse 72% 46% at 50% 13%, rgba(255, 238, 205, .17), transparent 72%);   /* 球面上缘的一抹高光 */
+  --ball: var(--gloss), radial-gradient(circle at 36% 26%, #51311d 0%, #2d190d 66%, #20120a 100%);        /* 圆钮：褐漆 */
+  --ball-hi: var(--gloss), radial-gradient(circle at 36% 26%, #65402a 0%, #3a2211 66%, #281609 100%);     /* 指到、展开：褐漆提亮 */
+  --ball-red: var(--gloss), radial-gradient(circle at 36% 26%, #dd5a3f 0%, #a02f1f 52%, #5e170d 100%);   /* 选中的看法：朱印 */
+  --ball-gold: var(--gloss), radial-gradient(circle at 36% 26%, #fdeec0 0%, #d8b363 52%, #8f6a2c 100%);  /* 选中的层级：金币 */
+  --ring: inset 0 0 0 1px var(--gold-ln), inset 0 0 0 2px #1b0e07, inset 0 0 0 3px var(--gold-ln-dim), 0 2px 4px rgba(0, 0, 0, .6);   /* 圆钮的双环加落影 */
+  --board-bg-up: var(--fleck-up) 0 0 / 470px 60px, var(--lac-grain), radial-gradient(140% 170% at 22% 0%, #3f2619 0%, #28180e 46%, #1e110a 100%);       /* 上半（看法）：洒金漆 */
+  --board-bg-dn: var(--fleck-dn) -120px -14px / 470px 60px, var(--lac-grain), radial-gradient(140% 170% at 22% 0%, #1e110a 0%, #180e07 50%, #120905 100%);   /* 下半（时钟与工具），首色正是上半的末色 */
 
   /* 影：器物落在案上 / 挂在墙上 */
   --sh-lift: 0 .1875rem .5rem rgba(0, 0, 0, .45);

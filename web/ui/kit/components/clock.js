@@ -33,6 +33,7 @@ export function clock({ onSettle, onSpeed } = {}) {
     speed.dataset.tiao = speedEnabled ? '' : '眼下按回合推演，不分时速；点「推演」即过一回合';
     go.disabled = settling;
     go.textContent = settling ? '推演中' : label;
+    go.style.setProperty('--n', String([...go.textContent].length || 1));   // 字数：舆图为家时它是右下的大朱印，竖排两三个字，样式里按字数缩字
   };
   return el;
 }

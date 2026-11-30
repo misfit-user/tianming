@@ -1,4 +1,5 @@
 // 寻人：照 CK3 的寻人检索（Character Finder），靠右展开，舆图露着；取代原先整本的人物图志册页。
+// 样子是一叶绫裱册页（同诸册：褐绫裱边、一叶笺纸、右上「合册」牙牌）——右缘书目点开的都是册，「人」这一册也是。
 // 一行一人：小像、姓名与字、职衔品级、势力；右端是所排之项的数（品秩、忠诚、才具、野心、名望）。点一行，左边人物窗换成此人。
 // 卷首：检（人名、字、官职、势力、党派）、势力几枚签（人多的前六家）、排、显已殁、只看钉选；卷首「策名」可把历史人物纳入名册。
 // 对参：至多三人并排比官职、心性、才具、五常、名望诸项，每行最优者标朱（人物窗、本单行尾都可放人进来）。数据经 game.select.people()。
@@ -7,7 +8,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { num } from '../core/numerals.js';
 import { bus } from '../core/bus.js';
 import { pinned } from '../core/pins.js';
-import { zhou, qianzi, kaiguan, juan, tiao } from '../kit/index.js';
+import { zhou, qianzi, juan, tiao } from '../kit/index.js';
 import { openCeming } from './ceming.js';
 
 const SORTS = [['rank', '品秩'], ['loyalty', '忠诚'], ['智', '智'], ['政', '政'], ['军', '军'], ['ambition', '野心'], ['fame', '名望']];
@@ -15,7 +16,8 @@ const HEART_SORTS = new Set(['loyalty', 'ambition']);
 const STATE_GLYPH = { 诏狱: '狱', 流放: '谪', 逃亡: '逃', 赴任: '行', 丁忧: '忧', 致仕: '休', 密谋: '谋' };
 const SHOW_STEP = 60;
 
-export function createXunren({ root, game, current, onPick, onBio, seesHearts = () => true }) {
+// colorOf(势力名)：那一家在舆图上的底色（势力签前一小方色块，与疆域同色）；没有地盘的给空，不画色块
+export function createXunren({ root, game, current, onPick, onBio, seesHearts = () => true, colorOf = () => '' }) {
   let all = [];
   let list = [];
   let shown = SHOW_STEP;
@@ -35,8 +37,14 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
     const list = SORTS.filter(([value]) => hearts || !HEART_SORTS.has(value));
     replaceChildren(sortBox, h('span', '排'), qianzi(list.map(([value, label]) => ({ value, label })), { value: opts.sort, onchange: (v) => { opts.sort = v; filter(); } }));
   }
-  const deadSw = kaiguan('显已殁', { onchange: (v) => { opts.dead = v; load(); } });
-  const pinSw = kaiguan('只看钉选', { onchange: (v) => { opts.pins = v; filter(); } });
+  // 显已殁、只看钉选：两枚小方印勾选（印上的字同行里记的「殁」「钉」），按下即朱底。原先是「否／是」漆槽开关，两颗朱珠像两枚警讯
+  const sealSw = (glyph, label, onchange) => {
+    const b = h('button.xr-flag', { type: 'button', 'aria-pressed': 'false', onclick: () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); onchange(on); } }, h('i', glyph), label);
+    return b;
+  };
+  const deadSw = sealSw('殁', '显已殁', (v) => { opts.dead = v; load(); });
+  const pinSw = sealSw('钉', '只看钉选', (v) => { opts.pins = v; filter(); });
+  const swBox = h('div.xr-sw', deadSw, pinSw);
   const facBox = h('div.xr-facs');
   const rows = h('div.xr-rows.q-scroll');
   const cmpBar = h('div.xr-cmp');
@@ -44,14 +52,15 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
     if (shown < list.length && rows.scrollTop + rows.clientHeight > rows.scrollHeight - 200) { shown += SHOW_STEP; renderRows(false); }
   });
   const el = h('aside.xr', { role: 'dialog', 'aria-label': '寻人' },
-    h('header.xr-head', h('h2', '寻人'), count,
-      game.ceming && game.ceming.ready() ? h('button.q-yapai.xr-ceming', { type: 'button', title: '策名：把历史人物纳入名册（不授官）', onclick: () => openCeming({ game, onBio: (name) => onBio(name) }) }, '策名') : null,
-      h('button.xr-shut', { type: 'button', title: '收起（Esc）', onclick: () => hide() }, '×')),
-    h('div.xr-tools', search),
-    facBox,
-    sortBox,
-    h('div.xr-sw', deadSw, pinSw),
-    rows, cmpBar);
+    h('i.xr-ling'),
+    h('button.q-yapai.xr-shut', { type: 'button', title: '收起（Esc）', onclick: () => hide() }, '合册'),
+    h('div.xr-leaf',
+      h('header.xr-head', h('h2', '寻人'), count,
+        game.ceming && game.ceming.ready() ? h('button.q-yapai.xr-ceming', { type: 'button', title: '策名：把历史人物纳入名册（不授官）', onclick: () => openCeming({ game, onBio: (name) => onBio(name) }) }, '策名') : null),
+      h('div.xr-tools', search),
+      facBox,
+      sortBox,
+      rows, cmpBar));
   root.append(el);
 
   function load() {
@@ -65,8 +74,13 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
     for (const p of all) if (p.faction) counts.set(p.faction, (counts.get(p.faction) || 0) + 1);
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
     if (opts.faction && !counts.has(opts.faction)) opts.faction = '';
-    replaceChildren(facBox, [['', '全部', all.length], ...top.map(([f, n]) => [f, f, n])].map(([f, label, n]) =>
-      h('button' + (opts.faction === f ? '.on' : ''), { type: 'button', onclick: () => { opts.faction = f; renderFactions(); filter(); } }, label, h('small', num(n)))));
+    // 势力签只写名（前一小方舆图底色）；各家人数在悬停签上，择定一家后卷首的人数即是这一家的。
+    // 显已殁、只看钉选两枚勾选也是筛法，排在势力签之后、靠右（末一行有空就落在那一行，没空折到下一行）
+    replaceChildren(facBox, [['', '全部', all.length], ...top.map(([f, n]) => [f, f, n])].map(([f, label, n]) => {
+      const ink = f ? colorOf(f) : '';
+      return tiao(h('button' + (opts.faction === f ? '.on' : ''), { type: 'button', 'aria-pressed': String(opts.faction === f), onclick: () => { opts.faction = f; renderFactions(); filter(); } },
+        ink ? h('i', { style: { background: ink } }) : null, label), () => ({ title: label, text: `${num(n)}人` }));
+    }), swBox);
   }
   const valOf = (p, key) => (key === 'rank' ? -p.rank.level : key === 'loyalty' ? p.loyalty : key === 'ambition' ? p.ambition : key === 'fame' ? (p.fame ?? -999)
     : (p.stats.find(([k]) => k === key) || [, 0])[1]);
@@ -79,10 +93,10 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
     shown = SHOW_STEP;
     renderRows(true);
   }
-  // 行尾那一格：按所排之项写（品秩写品级字，其余写数）
+  // 行尾那一格：按所排之项写（品秩是一枚竖写的朱框品级签，同职官志；其余写数）
   function metric(p) {
     const k = opts.sort;
-    if (k === 'rank') return p.rank.label || '';
+    if (k === 'rank') return p.rank.label ? h('span.xr-pin', p.rank.label) : '';
     if (k === 'fame') { const f = game.select.fameRank(p.fame); return h('span', { title: `${f.full}（${num(f.value)}）` }, f.text); }
     const label = SORTS.find(([key]) => key === k)[1];
     return h('span', h('i', label), num(valOf(p, k)));

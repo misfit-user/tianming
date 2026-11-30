@@ -41,8 +41,8 @@ function flagChar(name) {
   return [...parts[0].replace(/^(南京|北京|御营)(?=..)/, '')][0] || '军';
 }
 // 旗上写什么（同志 11-22 依议：军是有人统的）：八旗写旗色；有帅的写主将之姓（袁、毛、宗、岳、何——换了将旗跟着变，姓取法见
-//   adapter/army.js commandOf）；缺帅的（无帅、主将已殁）写番号首字、旗褪色（.vacant），一眼看得出
-const markOf = (a) => bannerOf(a.name) || (!a.vacant && a.surname) || flagChar(a.name);
+//   adapter/army.js commandOf）；缺帅的（无帅、主将已殁）写番号首字、旗褪色（.vacant），一眼看得出。提纲里诸军行头的小旗同此（desk.js）
+export const markOf = (a) => bannerOf(a.name) || (!a.vacant && a.surname) || flagChar(a.name);
 
 // 别家的旗色：那一家在舆图上的底色（map.realmColorOf，与疆域同一色）；没有地盘的（群盗、游牧诸部）从同一套颜料里按家取定一色
 function inkOf(map, key) {

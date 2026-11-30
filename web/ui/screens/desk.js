@@ -51,7 +51,7 @@ import { openGazette } from './gazette.js';
 import { openAnnals } from './annals.js';
 import { settlementOf, villageFactor } from '../model/settlement.js';
 import { openSaves } from './saves.js';
-import { createMapMarks } from './mapmarks.js';
+import { createMapMarks, markOf } from './mapmarks.js';
 
 const LAYERS = ['民情', '阶层', '财赋', '军务', '官守', '役政', '势力'];
 // 七种看法对应老舆图的计分（adapter mapLayer）；势力即本色，不另染
@@ -970,7 +970,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       () => ({ title, text: note || tip || `${num(n)}件，点开即办` }))));
     paintOutline();
   }
-  // 提纲：三段，空段不列；人可右键出可为单
+  // 提纲：三段，空段不列；人可右键出可为单。段里空着时，段名那一行右头写一句怎么添（不另占一行）。
+  // 诸军：行头插一面舆图上同样的旗（旗上的字同 mapmarks.js 的 markOf：主将之姓，缺帅写番号首字），下行写驻地（行军的写去处）与兵数；
+  // 告急、行军只在行尾记一个小字（急、行）——段名已是「告急行军」，不再每行写「告急」。段名后的数是合这一段的总数，列出至多六部
   function paintOutline() {
     const face = (c) => h('i.hm-oface', c.portrait ? h('img', { src: c.portrait, alt: '', decoding: 'async', onerror: (e) => e.target.remove() }) : null, [...(c.name || '？')][0]);
     const people = game.select.characters().filter((c) => pinned(c)).slice(0, 8).map((c) =>
@@ -981,19 +983,27 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       h('i.hm-oicon', KIND[c.kind] || '掌'), h('b', c.name.replace(/布政使司$/, '')), h('small', c.kind === 'army' ? `${num(c.soldiers)}人` : c.kind === 'office' ? (c.staff != null ? `在任${num(c.staff)}` : c.title) : ''))) : [];
     let armies = [];
     try { armies = game.army.roster().groups.flatMap((g) => g.rows); } catch (_e) { armies = []; }
-    armies = (standing ? armies.filter((a) => a.commander === per.name) : armies.filter((a) => a.hot || a.march)).slice(0, 6);
-    const armyRows = standing && standing.charges.some((c) => c.kind === 'army') ? [] : armies.map((a) => h('button.hm-row', { type: 'button', title: [a.name, a.commander, a.location].filter(Boolean).join(' · '), onclick: () => armyPage.show(a.key) },
-      h('i.hm-oicon' + (a.hot ? '.hot' : ''), '兵'), h('b', a.name), h('small', [a.hot ? '告急' : '', a.march ? '行军' : '', `${num(a.soldiers)}人`].filter(Boolean).join(' · '))));
+    armies = standing ? armies.filter((a) => a.commander === per.name) : armies.filter((a) => a.hot || a.march);
+    const armyTip = (a) => {
+      const lines = [`主将　${a.vacant ? '缺帅' : a.commander}`, `驻　${a.location || '未详'}`, `兵　${num(a.soldiers)}人`];
+      if (a.march) lines.push(`行军　趋${a.march.to || '他处'}${a.march.total ? `　${num(a.march.progress)}/${num(a.march.total)}回合` : ''}`);
+      if (a.hot) lines.push('军情告急');
+      return { title: a.name, text: [...lines, '', '点开翻军务'].join('\n') };
+    };
+    const armyRows = standing && standing.charges.some((c) => c.kind === 'army') ? [] : armies.slice(0, 6).map((a) => tiao(h('button.hm-row', { type: 'button', 'aria-label': a.name, onclick: () => armyPage.show(a.key) },
+      h('i.hm-oflag' + (a.vacant ? '.vacant' : ''), h('span', markOf(a))), h('b', a.name),
+      h('small', [a.march && a.march.to ? `趋${a.march.to}` : a.location, `${num(a.soldiers)}人`].filter(Boolean).join(' · ')),
+      a.hot || a.march ? h('span.hm-ostate', a.hot ? h('em.hot', '急') : null, a.march ? h('em', '行') : null) : null), () => armyTip(a)));
     // 左近（通用一套，照 CK3 提纲里身边之人）：与本人同城同府的人，按品秩取前六位，题头记总数——左近可登门谒见，远方才传书
     const near = standing ? nearby() : [];
     const nearRows = near.slice(0, 6).map((c) => h('button.hm-row', { type: 'button', dataset: { person: c.name }, onclick: () => renwu.show(c.name) },
       face(c), h('b', c.name), h('small', [c.office, c.rank.label].filter(Boolean).join(' · '))));
-    const sec = (title, rows, empty, total = rows.length) => (rows.length || empty ? h('section', h('h4', title, rows.length ? h('small', num(total)) : null), rows.length ? rows : h('p', empty)) : null);
+    const sec = (title, rows, empty, total = rows.length) => (rows.length || empty ? h('section' + (rows.length ? '' : '.empty'), h('h4', h('span', title), rows.length ? h('small', num(total)) : h('small.hm-ohint', empty)), rows) : null);
     const toggle = () => { outlineOpen = !outlineOpen; try { localStorage.setItem('tm_ui_outline', outlineOpen ? '1' : '0'); } catch (_e) { /* 只这一回 */ } paintOutline(); };
     outline.classList.toggle('shut', !outlineOpen);
     replaceChildren(outline, h('header', h('button', { type: 'button', title: outlineOpen ? '收起提纲' : '展开提纲', onclick: toggle }, h('b', '提纲'), h('i', outlineOpen ? '收' : '展'))),
       outlineOpen ? [sec('钉选之人', people, '右键人像可钉选'), standing ? sec('所掌', charges, '') : null, sec('左近', nearRows, '', near.length),
-        sec(standing ? '所统之兵' : '告急行军', armyRows, '')] : null);
+        sec(standing ? '所统之兵' : '告急行军', armyRows, '', armies.length)] : null);
   }
   // 左近之人：内核判为同地（谒见能否登门同一条），且落在舆图同一府州——两条缺一不可：
   // 内核按地名首段认，写了省名的「南直隶·桐城」与「南直隶·太仓」也算同地；舆图府州又太粗，蓟州、京师同属顺天府
@@ -1387,7 +1397,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     onSummon: (name) => { el.classList.add('on'); audiencePage.summon(name); } });
   const issues = createIssues({ game, profile: () => prof, onConvene: (id) => { if (!readOnly()) courtPage.convene(id); }, onSecret: (id) => { if (!readOnly()) mizhaoPage.pick(id); } });
   // 人物：照 CK3——点人像左边展开人物窗，书目「人」右边展开寻人；舆图在中间露着（同志 10-11：人物图志不必另做册页）
-  const xunren = createXunren({ root, game, current: () => renwu.current, onPick: (name) => renwu.show(name), onBio: (name) => bioPage.show(name), seesHearts: () => per.tier === 'sovereign' });
+  const xunren = createXunren({ root, game, current: () => renwu.current, onPick: (name) => renwu.show(name), onBio: (name) => bioPage.show(name), seesHearts: () => per.tier === 'sovereign',
+    colorOf: (name) => map.realmColorOf(facIdOf(name)) || '' });
   const renwu = createRenwu({ root, game,
     viewer: () => ({ name: per.name, player: !per.previewing, sovereign: per.tier === 'sovereign', lord: (prof.bio && prof.bio.lord) || '主上' }),
     can: (name) => personCan(name),

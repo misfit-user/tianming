@@ -129,8 +129,9 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 
 /* ---------- 提纲（照 CK3 的 Outliner）：右上读数之下、书目之左；钉选之人、所掌、诸军，可收起 ---------- */
 .scr-desk .hm-outline { display: none; }
-.scr-desk.home-map .hm-outline { position: fixed; right: 5.5rem; top: calc(var(--hm-bar-end) + .5rem); width: 15rem; max-height: calc(100vh - 14rem - var(--hm-bar-end)); display: block; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: rgba(201, 164, 92, .6) transparent;   /* 整张提纲一处滚动，不分段各滚各的 */
+.scr-desk.home-map .hm-outline { position: fixed; right: 5.5rem; top: calc(var(--hm-bar-end) + .5rem); width: 15rem; max-height: calc(100vh - 14rem - var(--hm-bar-end)); display: block; overflow: hidden auto; scrollbar-width: none;   /* 整张提纲一处滚动，不分段各滚各的；不画滑动条（同志 11-30） */
   background: linear-gradient(180deg, rgba(36, 22, 14, .9), rgba(21, 12, 7, .86)); box-shadow: 0 .5rem 1.25rem rgba(10, 5, 2, .5), inset 0 0 0 1px rgba(201, 164, 92, .4); }
+.scr-desk.home-map .hm-outline::-webkit-scrollbar { display: none; }
 .scr-desk.home-map .hm-outline.shut { width: auto; }
 .hm-outline > header { position: sticky; top: 0; z-index: 1; background: #24160e; }
 .hm-outline > header > button { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; width: 100%; padding: .4375rem .75rem .375rem; border: 0; cursor: pointer; background: none; }

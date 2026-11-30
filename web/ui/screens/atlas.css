@@ -37,6 +37,9 @@ body:has(.scr-desk.home-map.inmap) .ce-ov .ce-close { right: 1.25rem; }
 body:has(.scr-desk.home-map.inmap) .q-juan-veil.side { place-items: center; padding: 5rem 5.25rem; background: none; pointer-events: none; }
 body:has(.scr-desk.home-map.inmap) .q-juan-veil.side .q-juan { pointer-events: auto; max-width: calc(100vw - 10.5rem); }
 body:has(.scr-desk.home-map.inmap) .q-juan-veil.side .q-juan > .body { height: min(44rem, calc(100vh - 15.5rem)) !important; }
+/* 邸报卷里不画滑动条（同志 11-30，同册里）；side 卷只有邸报一种，书案为家时也一样 */
+.q-juan-veil.side .q-juan, .q-juan-veil.side .q-juan * { scrollbar-width: none !important; }
+.q-juan-veil.side .q-juan::-webkit-scrollbar, .q-juan-veil.side .q-juan ::-webkit-scrollbar { display: none; }
 /* 册开着时：寻人暂隐（合册后再露）、舆图之具与提纲让位 */
 body:has(.scr-desk.home-map.inmap):has(.ce-ov.on) .xr,
 body:has(.scr-desk.home-map.inmap):has(.ce-ov.on) .scr-map .mm-panel,

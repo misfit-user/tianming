@@ -13,6 +13,9 @@
   border: .6875rem solid transparent; border-left: 0; border-image: var(--huiwen) 14 round; box-shadow: 1rem 0 2.75rem rgba(8, 4, 2, .62);   /* 左边贴着屏沿，不压回纹 */
   transform: translateX(-104%); pointer-events: none; transition: transform var(--t-3) var(--ease-paper); }
 .rw.on { transform: none; pointer-events: auto; }
+/* 人物窗、志窗、势力窗、寻人里不画滑动条（同志 11-30：册里收了，这几扇一并收）：滚轮、触板照常滚。各处自家写的 thin 一并压过去 */
+.rw, .rw *, .zw, .zw *, .xr, .xr * { scrollbar-width: none !important; }
+:is(.rw, .zw, .xr)::-webkit-scrollbar, :is(.rw, .zw, .xr) ::-webkit-scrollbar { display: none; }
 
 /* 整卷一处滚动：卷首粘住，只露底下一条窄带；页签粘在窄带之下；卷底在滚动之外 */
 .rw-scroll { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; }

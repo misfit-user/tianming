@@ -1,7 +1,7 @@
 // 展卷对话框：一幅手卷，两根轴先并在中间，展开时各回两边，卷心由中线向两边展开。
 // const j = juan({ title, note, content, actions: [{ label, primary, onclick }], width });
 // await j.closed（关卷时 resolve，带关闭原因）；j.close(reason)
-// side：靠边的阅读卷（邸报之类）——卷上只记一笔 .side，摆在哪由界面的样式定（舆图为家时靠右、不压暗，见 screens/atlas.css）；
+// side：靠边的阅读卷（邸报之类）——卷上只记一笔 .side，摆在哪由界面的样式定（舆图为家时在屏幕正中、不压暗，见 screens/atlas.css）；
 // 确认、择选这类要人回话的卷不带，照旧居中压暗
 import { h, overlayHost } from '../../core/dom.js';
 import { yapai } from './controls.js';

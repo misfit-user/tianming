@@ -137,7 +137,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const chips = qianzi(LAYERS, { value: '势力', onchange: (v) => setLayer(v) });
   const legendDesk = h('div.legend');
   const maptools = qiPanel({ title: '舆图', note: '七种看法' }, chips, legendDesk);
-  // 邸报：元首全见；余者是外间所知（禁中之事只录其目，见 gazette.js）。舆图上靠右展开（与诸册、寻人同一扇）
+  // 邸报：元首全见；余者是外间所知（禁中之事只录其目，见 gazette.js）。舆图上在屏幕正中展开（与诸册、寻人同时只开一样）
   let gazetteScroll = null;
   const gazette = () => {
     const j = openGazette({ game, outer: per.tier !== 'sovereign', self: per.name });
@@ -613,11 +613,13 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     regionSearch.blur();
     toggleSeek(false);
   }
-  // 舆图露着的那一块：左边人物窗、志窗、势力窗，右边诸册、邸报、寻人之间
+  // 舆图露着的那一块：左边人物窗、志窗、势力窗，右边诸册、寻人之间；邸报卷在屏幕正中，左右各露一块，取宽的那块
   function openSpan() {
     let l = 0, r = innerWidth;
     for (const e of document.querySelectorAll('.rw.on, .zw.on')) l = Math.max(l, e.getBoundingClientRect().right);
-    for (const e of document.querySelectorAll('.ce-ov.on .ce-book, .q-juan-veil.side .q-juan, .xr.on')) r = Math.min(r, e.getBoundingClientRect().left);
+    for (const e of document.querySelectorAll('.ce-ov.on .ce-book, .xr.on')) r = Math.min(r, e.getBoundingClientRect().left);
+    const mid = document.querySelector('.q-juan-veil.side .q-juan')?.getBoundingClientRect();
+    if (mid) { const a = [l, Math.min(r, mid.left)], b = [Math.max(l, mid.right), r]; [l, r] = a[1] - a[0] >= b[1] - b[0] ? a : b; }
     return r - l > 160 ? [l, r] : [0, innerWidth];
   }
   // 镜头落点让开两边的窗：要看的那一点落在露着那一块的正中，不落在被册页挡住的屏幕正中。
@@ -1145,7 +1147,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       if (homeMap() && dive.mode === 'map') return focus && focus.center ? flyMapTo(focus.center, 820) : null;
       return dive.mode === 'desk' ? enterMap() : dive.rise();
     }
-    // 右边一扇（寻人、诸册、邸报）同时只开一样：点开一样先收其余；再点开着的那一样即收起（照 CK3 顶上诸钮再点即关）
+    // 寻人、诸册、邸报同时只开一样：点开一样先收其余；再点开着的那一样即收起（照 CK3 顶上诸钮再点即关）
     const page = { people: xunren, offices: officesPage, fiscal: fiscalPage, army: armyPage, realm: realmPage, wenyuan: wenyuanPage, keju: kejuPage, gongwei: gongweiPage,
       annals: per.tier === 'sovereign' ? archivePage : null }[key];
     if (page) {

@@ -1,12 +1,16 @@
 /* 人物窗（左）与寻人（右）：照 CK3 角色窗口与寻人检索，两扇靠边展开，舆图在中间露着。
-   漆底描金，与舆图为家的提纲、立像同一套器物；人物窗的右缘、寻人的顶边压回纹，像装裱的边。
+   漆底描金，与舆图为家的提纲、立像同一套器物；人物窗的上、右、下三边与寻人的顶边压回纹，像装裱的边。
    层次：在界面（顶栏、提纲、书目）之上，在册页（.ce-ov）、卷轴、可为单之下——点「详传」册页盖上来，合上又见人物窗。 */
+
+/* 左边一扇（人物窗、志窗、势力窗）上下各让出的一截：舆图从窗的上下露出来，不再贴满左屏（同志 11-30：遮得少一点更好看）。
+   志窗、势力窗（fangzhi.css 的 .zw）用同一个量；窗开着时压在底下的邸报、立像一圈收起，免得从缝里露出半截（world.css） */
+:root { --side-gap: clamp(1rem, 3.5vh, 2.5rem); }
 
 /* ================= 人物窗 ================= */
 .rw { --rw-hero: clamp(13rem, 36vh, 23rem); --rw-band: 5.375rem; --rw-w: min(37.5rem, 44vw);   /* 卷首的高；往下读时卷首收成的窄带的高（压得下姓名、职衔）；窗宽 */
-  position: fixed; left: 0; top: 0; bottom: 0; z-index: 20; width: var(--rw-w); display: flex; flex-direction: column; color: var(--ivory);
+  position: fixed; left: 0; top: var(--side-gap); bottom: var(--side-gap); z-index: 20; width: var(--rw-w); display: flex; flex-direction: column; color: var(--ivory);
   background: var(--lac-grain), radial-gradient(ellipse at 0% 100%, rgba(120, 70, 30, .16), transparent 55%), linear-gradient(180deg, #23150d, #130a05);
-  border-right: .6875rem solid transparent; border-image: var(--huiwen) 14 round; box-shadow: 1rem 0 2.75rem rgba(8, 4, 2, .62);
+  border: .6875rem solid transparent; border-left: 0; border-image: var(--huiwen) 14 round; box-shadow: 1rem 0 2.75rem rgba(8, 4, 2, .62);   /* 左边贴着屏沿，不压回纹 */
   transform: translateX(-104%); pointer-events: none; transition: transform var(--t-3) var(--ease-paper); }
 .rw.on { transform: none; pointer-events: auto; }
 

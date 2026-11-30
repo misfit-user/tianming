@@ -1,8 +1,8 @@
-/* 方志、通志：志窗（.zw）靠左展开，与人物窗同占一扇（照 CK3、EU5 地块页）。漆框，卷首一幅此地小景压志名；其下一叶纸面接着往下读：
+/* 方志、通志：志窗（.zw）靠左展开，与人物窗同占一扇（照 CK3、EU5 地块页），上下同人物窗各让一截（--side-gap，见 renwu.css）。漆框，卷首一幅此地小景压志名；其下一叶纸面接着往下读：
    小签、描述、读数带、排名，检签一排，所检之卷；卷底动作。纸面里的诸件（.fz-*）沿用册页时的样子，只把版式改成一栏 */
 .zw { --zw-hero: clamp(11rem, 30vh, 18rem); --zw-band: 4.875rem;   /* 小景的高；往下读时小景收成的窄带的高（压得下路径、志名） */
-  position: fixed; left: 0; top: 0; bottom: 0; z-index: 20; width: min(37.5rem, 44vw); display: flex; flex-direction: column;
-  background: var(--lac-grain), linear-gradient(180deg, #23150d, #130a05); border-right: .6875rem solid transparent; border-image: var(--huiwen) 14 round;
+  position: fixed; left: 0; top: var(--side-gap, 0px); bottom: var(--side-gap, 0px); z-index: 20; width: min(37.5rem, 44vw); display: flex; flex-direction: column;
+  background: var(--lac-grain), linear-gradient(180deg, #23150d, #130a05); border: .6875rem solid transparent; border-left: 0; border-image: var(--huiwen) 14 round;
   box-shadow: 1rem 0 2.75rem rgba(8, 4, 2, .62); transform: translateX(-104%); pointer-events: none; transition: transform var(--t-3) var(--ease-paper); }
 .zw.on { transform: none; pointer-events: auto; }
 /* 整卷一处滚动：小景粘住只露底下一条窄带，检签粘在窄带之下，卷底在滚动之外 */

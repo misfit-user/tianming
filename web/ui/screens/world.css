@@ -23,6 +23,9 @@
 html[data-layout='compact'] .scr-desk.home-map .hm-alerts { max-width: calc(100vw - var(--hm-bar-w, 37rem) - 4.5rem); }
 /* 人物窗、志窗开着（窗宽同 renwu.css 的 --rw-w）：别钻到窗底下，折到匾下 */
 body:has(.rw.on, .zw.on) .scr-desk.home-map .hm-alerts { max-width: max(calc(100vw - var(--hm-bar-w, 37rem) - min(37.5rem, 44vw) - 4.5rem), 3.5rem); }
+/* 人物窗、志窗、势力窗上下各让出一截（renwu.css 的 --side-gap）：压在窗底下的邸报、立像一圈会从缝里露出半截——
+   等窗滑进来盖住了（--t-3）再收起；窗一收即复现 */
+body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hidden; transition: visibility 0s linear var(--t-3); }
 .hm-alert { position: relative; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; cursor: pointer; transform: rotate(45deg);
   background: linear-gradient(135deg, #b9382a, #7a1f13 70%); box-shadow: 0 .3125rem .75rem rgba(10, 5, 2, .65), inset 0 0 0 2px rgba(236, 210, 154, .55), inset 0 0 0 4px rgba(122, 31, 19, .9), inset 0 0 0 5px rgba(236, 210, 154, .3);
   transition: transform var(--t-2) var(--ease-out), filter var(--t-2); animation: hm-alert-in 600ms var(--ease-out) both; }
@@ -183,7 +186,10 @@ html[data-layout='compact'] .scr-desk.home-map .hm-corner { flex-wrap: wrap; row
 html[data-layout='compact'] .scr-desk.home-map .hm-corner .tools > .q-btn { width: 2.75rem; height: 2.75rem; }   /* 瓦当小一号，工具与调速之间才留得出缝 */
 html[data-layout='compact'] .scr-map.home-map .mm-note { display: none; }   /* 名牌只留两行，不顶提纲 */
 html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock { display: contents; }
-html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date { order: -1; flex: 0 0 100%; height: 1.75rem; display: flex; justify-content: flex-end; align-items: baseline; gap: .625rem; }
-html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date > b { font-size: 1.25rem; }
+/* 日期一行写完、不折（原先「天启七年」「八月初一」各折成两行，折下来的字被存、问两钮压住）：字距收紧，天启那样的日子刚好放下；
+   年号、月日长的剧本仍放不下，就右沿对齐工具一排、往左伸到舆图上（flex-end 溢出走左边） */
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date { order: -1; flex: 0 0 100%; min-width: 0; height: 1.75rem; display: flex; justify-content: flex-end; align-items: baseline; gap: .5rem; white-space: nowrap; }   /* min-width 0：格子不被字撑宽，字才往左伸 */
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date > b { font-size: max(1.25rem, 14px); letter-spacing: .06em; }   /* 年号比干支月日（--fs-2，至少 13px）大一号 */
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date > span { letter-spacing: .1em; }
 html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .tuiyan { right: calc(var(--hm-edge) - var(--hm-side-r)); }
 html[data-layout='compact'] .scr-map.home-map .mm-panel { bottom: calc(var(--hm-foot) + .125rem + 2.75rem + .25rem + 1.75rem + .625rem); }

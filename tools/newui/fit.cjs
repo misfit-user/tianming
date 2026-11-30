@@ -74,6 +74,15 @@ const audit = (state) => {
     if (Math.abs(deck.top - row.bottom - 0.625 * rem) > 1.5) say('右下角', `名牌与工具一排之间不是 .625rem 的缝（${(deck.top - row.bottom).toFixed(1)}px）`);
     const spill = deckEl ? [...deckEl.querySelectorAll(':scope > .tools, :scope > .q-clock > .speed, :scope > .q-clock > .date')].filter(shown).filter((e) => { const q = e.getBoundingClientRect(); return q.left < deck.left - 0.5 || q.right > deck.right + 0.5; }) : [];   // 推演印本就压在外头，不算
     if (spill.length) say('右下角', `工具一排的东西溢出了（${spill.map((e) => e.className).join('、')}）`);
+    // 矮窗里日期在工具一排之上一行：一行写完不折（年号长时可往左伸到舆图上，右沿不出工具一排），字不压工具、名牌与左下立像
+    const dateEl = deckEl && deckEl.querySelector(':scope > .q-clock > .date');
+    if (dateEl && shown(dateEl)) {
+      const lines = [...dateEl.children].map((k) => { const rg = document.createRange(); rg.selectNodeContents(k); return [...rg.getClientRects()].filter((q) => q.width > 0.5).length; });
+      if (lines.some((n) => n > 1)) say('右下角', `日期折了行（${[...dateEl.children].map((k, i) => `${k.textContent} ${lines[i]} 行`).join('，')}）`);
+      const rg = document.createRange(); rg.selectNodeContents(dateEl); const t = rg.getBoundingClientRect();
+      if (t.right > deck.right + 0.5) say('右下角', `日期的字出了工具一排右沿（${px(t.right)}/${px(deck.right)}）`);
+      for (const [k, q] of [['工具', box('.scr-desk .hm-corner .tools')], ['名牌', row], ['立像', rects.立像]]) if (hit(t, q)) say('右下角', `日期的字压了${k}（${hit(t, q)}px²）`);
+    }
     if (rowEl && rowEl.scrollWidth > rowEl.clientWidth + 1) say('右下角', `名牌里的东西溢出了（${rowEl.scrollWidth}/${rowEl.clientWidth}）`);
     if (!seal) say('右下角', '推演印不见');
     else {

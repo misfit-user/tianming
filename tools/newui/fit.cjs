@@ -38,7 +38,7 @@ const audit = (state) => {
   const px = (n) => Math.round(n);
 
   const parts = {
-    读数条: '.scr-desk .topbar', 书目: '.scr-desk .rail', 提纲: '.scr-desk .hm-outline', 右下角: '.scr-desk .hm-corner',
+    读数条: '.scr-desk .topbar', 书目: '.scr-desk .rail', 提纲: '.scr-desk .hm-outline', 右下角: '.scr-desk .hm-corner', 历牌: '.scr-desk .q-lipai',
     看法: '.scr-map .mm-panel', 立像: '.scr-desk .hm-me', 待办: '.scr-desk .hm-alerts', 邸报: '.scr-desk .dibao',
     人物窗: '.rw.on', 志窗: '.zw.on', 势力窗: '.rm.on'
   };
@@ -50,12 +50,33 @@ const audit = (state) => {
   }
   // 互压（人物窗、志窗盖住左半是本意，但盖到读数条算错；立像、待办、邸报在窗底下也是本意）
   const pairs = [['读数条', '人物窗'], ['读数条', '志窗'], ['读数条', '立像'], ['读数条', '待办'], ['读数条', '邸报'], ['提纲', '读数条'], ['提纲', '书目'], ['提纲', '看法'], ['提纲', '右下角'], ['提纲', '人物窗'], ['提纲', '志窗'],
-    ['书目', '右下角'], ['书目', '读数条'], ['看法', '右下角'], ['看法', '书目'], ['看法', '人物窗'], ['看法', '志窗'], ['立像', '看法'], ['立像', '右下角'], ['立像', '邸报'], ['右下角', '人物窗'], ['右下角', '志窗']];
+    ['书目', '右下角'], ['书目', '读数条'], ['看法', '右下角'], ['看法', '书目'], ['看法', '人物窗'], ['看法', '志窗'], ['立像', '看法'], ['立像', '右下角'], ['立像', '邸报'], ['右下角', '人物窗'], ['右下角', '志窗'],
+    ['历牌', '书目'], ['历牌', '提纲'], ['历牌', '右下角'], ['历牌', '看法'], ['历牌', '立像'], ['历牌', '人物窗'], ['历牌', '志窗']];
   for (const [a, b] of pairs) { const n = hit(rects[a], rects[b]); if (n) say('互压', `${a}×${b} ${n}px²`); }
+  // 右下一角：看法一排与时钟那块同宽、同一右沿、上下紧叠（缝 .375rem）；历牌与立像等高、与板同一底；牌上每一列的字都落在纸心里
+  const row = box('.scr-map .mm-row'), deck = rects.右下角, me = document.querySelector('.scr-desk .hm-xiang'), lp = rects.历牌;
+  if (row && deck) {
+    if (Math.abs(row.right - deck.right) > 1 || Math.abs(row.width - deck.width) > 1) say('右下角', `看法一排与时钟板没对齐（右沿 ${px(row.right)}/${px(deck.right)}，宽 ${px(row.width)}/${px(deck.width)}）`);
+    if (Math.abs(deck.top - row.bottom - rem * 0.375) > 2) say('右下角', `看法一排与时钟板的缝不是 .375rem（${px(deck.top - row.bottom)}px）`);
+  }
+  if (lp && shown(me)) {
+    const m = me.getBoundingClientRect();
+    if (Math.abs(lp.height - m.height) > 1 || Math.abs(lp.bottom - m.bottom) > 1) say('历牌', `历牌与立像不等高、不同底（${px(lp.height)}/${px(m.height)}，底 ${px(lp.bottom)}/${px(m.bottom)}）`);
+    if (deck && Math.abs(lp.bottom - deck.bottom) > 1) say('历牌', `历牌与时钟板不同底（${px(lp.bottom)}/${px(deck.bottom)}）`);
+  }
+  const page = document.querySelector('.scr-desk .q-lipai .li-page');
+  if (page && shown(page)) {
+    const pr = page.getBoundingClientRect(), inset = rem * 0.3;
+    const spill = [...page.querySelectorAll('.li-era, .li-md, .li-gz, .li-term, .li-ph')].filter(shown).filter((e) => {
+      const t = document.createRange(); t.selectNodeContents(e); const q = t.getBoundingClientRect();
+      return q.left < pr.left + inset || q.right > pr.right - inset || q.top < pr.top + inset || q.bottom > pr.bottom - inset;
+    });
+    if (spill.length) say('历牌', `历牌 ${spill.length} 列的字伸出了纸心（${spill.map((e) => e.className).join('、')}）`);
+  }
   // 书目每一颗都要看得见、点得着
   const rail = [...document.querySelectorAll('.scr-desk .rail > *')].filter(shown);
-  const corner = rects.右下角;
-  const railOut = rail.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > vh || (corner && hit(r, corner)); });
+  const corner = rects.右下角, card = rects.历牌, shelf = rects.看法;
+  const railOut = rail.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > vh || (corner && hit(r, corner)) || (card && hit(r, card)) || (shelf && hit(r, shelf)); });
   if (railOut.length) say('书目', `书目 ${rail.length} 颗里 ${railOut.length} 颗被盖或出屏`);
   // 读数条里的字别被裁：条里每一件（账、国势章、时钟、工具）都落在条的框内。舆图为家时量顶栏里挂的那一件（.q-ro：竖排账簿、横排账格或横披），
   // 连同里头看得见的每本账、每方章（横披的一格一项）。不用 scrollWidth：横披的天杆地杆、挂绳是画在条外的装饰（伪元素、绳），伸出去不算内容溢出

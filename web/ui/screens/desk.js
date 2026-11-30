@@ -10,7 +10,7 @@ import { homeMode } from '../core/settings.js';
 import { bus } from '../core/bus.js';
 import { num, numText, yearNum, grade } from '../core/numerals.js';
 import { pinned, pinnedFirst, togglePin } from '../core/pins.js';
-import { juan, qianzi, wadang, pai, sealButton, zhou, keben, btn, clock, qiPanel, tag, tiao, kaiguan, kewei, closeSideScrolls } from '../kit/index.js';
+import { juan, qianzi, wadang, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei, closeSideScrolls } from '../kit/index.js';
 import { LOOK_QINGLV_AGED } from '../scene/map/looks.js';
 import { realmTitle } from '../scene/map/labels.js';
 import { createDive } from '../scene/transitions.js';
@@ -108,13 +108,16 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // ---------- 顶栏 ----------
   const dyn = h('div.q-yin.dyn', '');
   const time = clock({ onSettle: () => confirmAdvance() });
-  // 时历小笺：指到日期上展开——主历、公元、岁次、时令、日辰、节气、物候、天象、回合
-  tiao(time.querySelector('.date'), () => {
+  const li = lipai();             // 历牌：舆图为家时立在右下角（日期的字都写在它上面）；书案为家不显，日期在顶栏的时钟里
+  // 时历小笺：指到日期上展开——主历、公元、岁次、时令、日辰、月令、物候、天象、回合（书案为家指顶栏的日期，舆图为家指右下的历牌）
+  const dateNote = () => {
     const d = game.select.date();
     const rows = [['主历', d.text], ['公元', d.year != null ? `${d.year < 0 ? '前' : ''}${yearNum(d.year)}年` : ''], ['岁次', d.ganzhi && d.ganzhi + '年'],
-      ['时令', d.season], ['日辰', d.dayGanzhi && d.dayGanzhi + '日'], ['节气', d.term], ['物候', d.phenology], ['天象', d.omen || '风调雨顺'], ['回合', `第${num(d.turn)}回合`]];
+      ['时令', d.season], ['日辰', d.dayGanzhi && d.dayGanzhi + '日'], ['月令', d.term], ['物候', d.phenology], ['天象', d.omen || '风调雨顺'], ['回合', `第${num(d.turn)}回合`]];
     return { title: '时历', text: rows.filter(([, v]) => v).map(([k, v]) => `${k}　${v}`).join('\n') };
-  });
+  };
+  tiao(time.querySelector('.date'), dateNote);
+  tiao(li, dateNote);
   // 顶栏读数：舆图为家时右上角挂一件（竖排账簿、横排账格或横披，典章「画面声音 · 读数」里选），书案为家时嵌在通栏里（screens/readout.js）
   const tools = h('div.tools',
     btn('存', { title: '案卷目录', onclick: () => { if (!readOnly()) openSaves({ game, inGame: true }); } }),
@@ -166,11 +169,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     h('button.hm-xiang', { type: 'button', title: '本人', onclick: () => (renwu.current === per.name ? renwu.hide() : renwu.show(per.name)), dataset: { person: '' } }, selfFace, selfSeal),
     h('div.hm-side', h('div.hm-plate', h('div.hm-namerow', selfName, selfBadges), selfTitle, selfUp, selfEnergy), ring));
   const alerts = h('nav.hm-alerts');
-  const corner = h('div.hm-corner');
+  const corner = h('div.hm-corner', { role: 'group', 'aria-label': '时钟与工具' });
   // 提纲（照 CK3 的 Outliner）：钉选之人、所掌（通用一套）、诸军；可收起，收放记在本机
   const outline = h('aside.hm-outline');
   let outlineOpen = (() => { try { return localStorage.getItem('tm_ui_outline') !== '0'; } catch (_e) { return true; } })();
-  el.append(selfBox, alerts, corner, outline);
+  el.append(selfBox, alerts, corner, li, outline);
   // 待办菱章贴着读数匾左端，提纲、书目、邸报让开匾下：匾宽高随账目多少、窗宽变，量给 CSS（--hm-bar-w、--hm-bar-h，world.css 与 atlas.css 用）
   new ResizeObserver(() => {
     const root = document.documentElement.style;
@@ -226,11 +229,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const regionDl = h('datalist', { id: 'tm-map-regions' });
   const regionSearch = h('input.map-search', { type: 'search', placeholder: '检府州', list: 'tm-map-regions', spellcheck: false, autocomplete: 'off',
     onkeydown: (e) => { if (e.key === 'Enter') seekRegion(regionSearch.value); }, onchange: () => seekRegion(regionSearch.value) });
-  // 诸道：翻本方谱牒的版图卷——各道户口、民心、吏治一览，区划预警，点道开通志、点州开方志
-  const openDao = () => { let key = ''; try { key = (game.realm.factions().find((f) => f.mine) || {}).key || ''; } catch (_e) { /* 无势力册 */ } realmPage.show({ tab: 'factions', key, juan: '版图' }); };
   // 检府州：点「检」才浮出输入框；回车、择定或 Esc 收起
   const seekBox = h('div.mm-seek.hide', regionSearch, regionDl);
-  const toggleSeek = (on = seekBox.classList.contains('hide')) => { seekBox.classList.toggle('hide', !on); if (on) { regionSearch.value = ''; regionSearch.focus(); } };
+  const seekBtn = modeBtn('检', '检府州', '输名，镜头移至其上', () => toggleSeek());
+  seekBtn.setAttribute('aria-expanded', 'false');
+  const toggleSeek = (on = seekBox.classList.contains('hide')) => { seekBox.classList.toggle('hide', !on); seekBtn.setAttribute('aria-expanded', String(on)); if (on) { regionSearch.value = ''; regionSearch.focus(); } };
   regionSearch.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); toggleSeek(false); } });
   // 层级印（照 CK3 镜头远近换层）：天下、省道、府州三枚，随镜头远近亮一枚；点之镜头推拉到那一档
   const TIER_SEALS = [['realm', '天', '天下', '诸国疆域，整片设色'], ['circuit', '省', '省道', '一国之内各省道，一族深浅'], ['pref', '府', '府州', '沙盘地形与府州治所']];
@@ -240,8 +243,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   paintTier(map.tier);
   // 跨档时：题签、点选小签换一级（同一指针下的那一级变了）
   map.onTier((t) => { paintTier(t); card.classList.add('hide'); map.select(null); });
+  // 一排两组：左是「在哪看」（天省府三档层级与检府州），右是「看什么」（七种看法）；中间一道细线
   const mappanel = h('section.mm-panel', legendMap, seekBox,
-    h('div.mm-row', tierNav, h('div.mm-tools', modeBtn('检', '检府州', '输名，镜头移至其上', () => toggleSeek()), modeBtn('道', '诸道', '本方各道读数与区划预警', openDao)), mapChips));
+    h('div.mm-row', h('div.mm-nav', tierNav, seekBtn), mapChips));
   const card = h('div.map-card.hide');
   // 悬停题签：指针停在府州上片刻即出，跟着指针走
   const tip = h('div.map-tip.hide');
@@ -774,7 +778,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (changed) { prof = profileOf(per); furnish(); applyFocus().then(() => marks.refresh()); }
     marks.refresh();
     const d = s.date();
-    time.update({ era: `${d.era || ''}${d.reignYear ? num(d.reignYear) + '年' : ''}`, year: d.year, month: d.month, day: d.day, settling: d.busy });
+    const eraText = `${d.era || ''}${d.reignYear ? num(d.reignYear) + '年' : ''}`;
+    time.update({ era: eraText, year: d.year, month: d.month, day: d.day, settling: d.busy });
+    li.update({ era: eraText, year: d.year, month: d.month, day: d.day, term: d.term, phenology: d.phenology });
     // 左上那方印：元首是国号（明朝廷、唐朝廷去「朝廷」，大宋、大金去「大」），余者是本人的姓
     dyn.textContent = (per.tier === 'sovereign' ? realmTitle(per.faction).replace(/^大(?=.)/, '') : per.name).charAt(0) || '天';   // 国号印：唐朝廷→唐、大宋→宋、唐·魏博镇→魏
     standing = per.tier === 'sovereign' ? null : game.standing();

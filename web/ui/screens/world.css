@@ -88,18 +88,27 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map .hm-alerts { max-width: max(calc(100
 .hm-n { position: absolute; right: -.375rem; top: -.375rem; min-width: 1.25rem; height: 1.25rem; padding: 0 .25rem; box-sizing: border-box; border-radius: .625rem;
   font: max(.75rem, 11px)/1.25rem var(--f-kai); color: #f9ead2; background: linear-gradient(180deg, #b9382a, #7a1f13); box-shadow: 0 1px 3px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(236, 210, 154, .5); }
 
-/* ---------- 右下一角：工具一排在上，时钟在下；漆底、回纹压顶 ---------- */
-.scr-desk.home-map .hm-corner { position: fixed; right: 0; bottom: 0; flex-direction: column; align-items: flex-end; gap: .5rem; padding: .625rem 1.25rem .75rem 2.5rem;
-  border-top: .5rem solid transparent; border-image: var(--huiwen) 14 round;
-  background: radial-gradient(ellipse at 70% 120%, rgba(255, 220, 170, .1), transparent 60%), linear-gradient(180deg, #2c1b12, #150c07);
-  box-shadow: 0 -.375rem 1.25rem rgba(10, 5, 2, .5); clip-path: polygon(1.5rem 0, 100% 0, 100% 100%, 0 100%); }
-.scr-desk.home-map .hm-corner .tools { display: flex; gap: .4375rem; }
+/* ---------- 右下一角：看法一排与时钟、工具各一块漆板（同宽、同一右沿，上下叠着），右边立一面历牌，与左下立像成对 ----------
+   尺寸都从 kit/tokens.css 的 --key 推出：两块板同宽 --mm-row-w；时钟那块的高写定为 --hm-deck-h，看法那块就叠在它上面，不靠量。
+   日期不写在漆板上，写在历牌上（kit/components/clock.js 的 lipai；书案为家没有历牌，日期仍在顶栏的时钟里） */
+:root { --hm-edge: 1.125rem; --hm-foot: 1rem; --hm-card-w: 8.75rem; --hm-deck-h: 3.25rem; --hm-stack-gap: .375rem; --hm-board-r: calc(var(--hm-edge) + var(--hm-card-w) + .875rem); }
+.scr-desk.home-map .q-lipai { position: fixed; right: var(--hm-edge); bottom: var(--hm-foot); }
+.scr-desk:not(.home-map) .q-lipai { display: none; }
+.scr-desk.home-map .hm-corner { position: fixed; right: var(--hm-board-r); bottom: var(--hm-foot); box-sizing: border-box; width: var(--mm-row-w); height: var(--hm-deck-h);
+  align-items: center; justify-content: space-between; padding: 0 var(--board-padx); background: var(--board-bg); box-shadow: var(--board-sh); }
+.scr-desk.home-map .hm-corner .tools { display: flex; gap: var(--key-gap); }
+.scr-desk.home-map .hm-corner .tools > .q-btn { width: var(--key); height: var(--key); font-size: max(1.0625rem, 13px); color: var(--key-ink); background: var(--key-bg); box-shadow: var(--key-sh);
+  transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
+.scr-desk.home-map .hm-corner .tools > .q-btn:hover { filter: none; transform: translateY(-.125rem); box-shadow: var(--key-sh-hi); }
+.scr-desk.home-map .hm-corner .tools > .q-btn:active { transform: none; }
+.scr-desk.home-map .hm-corner .tools > .q-btn:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
 .scr-desk.home-map .hm-corner .q-clock { gap: .75rem; }
+.scr-desk.home-map .hm-corner .q-clock > .date { display: none; }
 
-/* ---------- 舆图看法：时钟之上，书目之左 ---------- */
-.scr-map.home-map .mm-panel { right: 5.75rem; bottom: 8.5rem; }
+/* ---------- 舆图看法：叠在时钟那块之上，同宽同沿 ---------- */
+.scr-map.home-map .mm-panel { right: var(--hm-board-r); bottom: calc(var(--hm-foot) + var(--hm-deck-h) + var(--hm-stack-gap)); }
+.scr-map.home-map .mm-row { width: var(--mm-row-w); }
 .scr-map.home-map .back { display: none; }
-@media (max-height: 734px) { .scr-map.home-map .mm-panel { right: 5rem; bottom: 7.75rem; } }
 
 /* ---------- 提纲（照 CK3 的 Outliner）：右上读数之下、书目之左；钉选之人、所掌、诸军，可收起 ---------- */
 .scr-desk .hm-outline { display: none; }
@@ -146,9 +155,18 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map .hm-alerts { max-width: max(calc(100
 .scr-desk.home-map:not(.inmap) .hm-outline { display: none; }
 
 /* ---------- 矮窗、窄窗（放在卷尾，压过上面的基础摆法） ---------- */
-/* 手机横屏这样的矮窗：书目站不下一列，折成两列（第二列往左长），提纲、看法让开 */
+/* 手机横屏这样的矮窗：书目站不下一列，折成两列（第二列往左长），提纲让开 */
 @media (max-height: 559px) {
   .scr-desk.home-map .rail { height: calc(100vh - 9.05rem - var(--hm-bar-end)); flex-flow: column wrap-reverse; align-content: flex-start; }
   .scr-desk.home-map .hm-outline { right: 9rem; max-height: calc(100vh - 11rem - var(--hm-bar-end)); }
-  .scr-map.home-map .mm-panel { right: 9rem; }
 }
+/* 同在矮窗（core/viewport.js 的 compact）：立不下历牌，日期回到时钟那块板上头一行（板高出一行）；两块板让到书目两列的左边（与提纲同一让法） */
+html[data-layout='compact'] { --hm-board-r: 9rem; --hm-deck-h: 4.75rem; }
+html[data-layout='compact'] .scr-desk.home-map .q-lipai { display: none; }
+html[data-layout='compact'] .scr-desk.home-map .hm-corner { display: grid; grid-template-columns: auto 1fr auto auto; grid-template-areas: 'date date date date' 'tools . speed go'; align-content: center; column-gap: .625rem; row-gap: .125rem; }
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock { display: contents; }
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date { grid-area: date; display: flex; align-items: baseline; gap: .625rem; }
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date > b { font-size: 1.25rem; }
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .tools { grid-area: tools; }
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .speed { grid-area: speed; }
+html[data-layout='compact'] .scr-desk.home-map .hm-corner .tuiyan { grid-area: go; }

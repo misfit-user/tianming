@@ -57,31 +57,23 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
   box-shadow: 0 .25rem .625rem rgba(10, 5, 2, .6); }
 
 .hm-side { display: flex; flex-direction: column; gap: .625rem; padding-bottom: .125rem; }
-/* 人名牌：一张名帖（同志 11-30「三处变化不大，可以重置」）——笺纸、墨字、左沿一道朱边，名字大字题写；宽同下面一排圆钮。
-   屏上写字的都是纸（邸报、账簿、历牌、提纲纸签、舆图题签），器物（圆钮、印、画框）是漆，名牌归纸。
-   原先是一抹黑漆自左向右淡入舆图。右下的看法名牌（screens.css 的 .mm-row）是它的镜像 */
-.hm-plate { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: .1875rem; min-width: 12rem; max-width: 22rem; padding: .5rem 1.125rem .625rem; color: var(--ink); }
-.hm-plate::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(var(--verm), var(--verm)) left / .25rem 100% no-repeat, var(--paper-grain), linear-gradient(180deg, #f5edda, #e3d1a9);
-  box-shadow: inset 0 0 0 1px rgba(120, 80, 30, .45), 0 .25rem .75rem rgba(20, 10, 4, .45); }
+.hm-plate { display: flex; flex-direction: column; gap: .1875rem; min-width: 12rem; max-width: 22rem; padding: .5rem 1rem .5625rem .875rem;
+  background: linear-gradient(90deg, rgba(26, 14, 7, .92), rgba(26, 14, 7, .78) 70%, rgba(26, 14, 7, 0)); box-shadow: inset .1875rem 0 0 var(--verm); color: var(--ivory); }
 .hm-namerow { display: flex; align-items: center; gap: .625rem; }
-.hm-namerow > b { font: 400 var(--fs-7) var(--f-title); letter-spacing: .14em; line-height: 1.15; color: var(--ink); }
+.hm-namerow > b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .18em; line-height: 1.2; color: #f3e2b8; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
 .hm-badges { display: flex; gap: .375rem; }
 .hm-badges > span { padding: .0625rem .375rem; font: max(.75rem, 11px)/1.5 var(--f-kai); letter-spacing: .08em; color: #f9ead2; background: linear-gradient(180deg, #8f2a1b, #5e170d);
   box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .45); }
-.hm-plate > small { font-size: var(--fs-2); letter-spacing: .12em; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-plate > small { font-size: var(--fs-2); letter-spacing: .12em; color: var(--ivory-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hm-plate > small:empty { display: none; }
-.hm-plate > .hm-up { color: #7d3a1c; }
+.hm-plate > .hm-up { color: rgba(236, 210, 154, .75); }
 .hm-upname { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; letter-spacing: inherit; color: inherit; }
-.hm-upname:hover { color: var(--verm); text-decoration: underline dotted; text-underline-offset: .2rem; }
-.hm-energy { display: flex; align-items: center; gap: .5rem; margin-top: .25rem; font-size: var(--fs-1); letter-spacing: .15em; color: var(--ink-soft); }
+.hm-upname:hover { color: var(--gold-hi); text-decoration: underline dotted; text-underline-offset: .2rem; }
+.hm-energy { display: flex; align-items: center; gap: .5rem; margin-top: .25rem; font-size: var(--fs-1); letter-spacing: .15em; color: var(--ivory-soft); }
 .hm-energy:empty { display: none; }
-/* 精力：十格朱色刻度（每一成一格），自左往右满，格子撑满名帖；数写在格右 */
-.hm-energy > i { position: relative; flex: 1; min-width: 6rem; max-width: 11rem; height: .5rem; background: rgba(120, 80, 30, .14); box-shadow: inset 0 0 0 1px rgba(120, 80, 30, .45); }
-.hm-energy > i > u { position: absolute; left: 1px; top: 1px; bottom: 1px; max-width: calc(100% - 2px); background: linear-gradient(180deg, #d0503a, #8a2416); text-decoration: none; transition: width var(--t-3) var(--ease-out); }
-.hm-energy > i::after { content: ''; position: absolute; inset: 0; pointer-events: none; clip-path: inset(0 2px 0 0);
-  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(240, 230, 208, .95) calc(10% - 2px) 10%); }   /* 格缝；末一道落在右沿上，裁掉 */
-.hm-energy > b { font: 400 var(--fs-2) var(--f-kai); color: var(--ink); letter-spacing: .05em; }
+.hm-energy > i { position: relative; width: 7.5rem; height: .375rem; background: rgba(0, 0, 0, .55); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .35); }
+.hm-energy > i > u { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #8f6a2c, #e8c982); text-decoration: none; transition: width var(--t-3) var(--ease-out); }
+.hm-energy > b { font: 400 var(--fs-2) var(--f-kai); color: #f3e2b8; letter-spacing: .05em; }
 
 /* 圆钮：瓦当小一号，字取渠道本义；悬停时名目从上方浮出；角上记数 */
 .hm-ring { display: flex; gap: .5rem; align-items: flex-end; }
@@ -136,45 +128,38 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 .scr-map.home-map .back { display: none; }
 
 /* ---------- 提纲（照 CK3 的 Outliner）：右上读数之下、书目之左；钉选之人、所掌、诸军，可收起 ----------
-   不画框（原先是全屏剩下的一只黑匣子）：一列签——一事一枚纸签，同舆图上旗下那块兵数小牌（纸色、细褐边、墨字），签与签之间露出舆图；
-   签头（提纲二字与各段段名）是墨色签、金字。诸军签头插一面图上同样的旗；告急、行军在签尾钤一枚小印（急朱、行墨）。
-   收放钮是邸报、账簿同款的朱签「收／展」 */
+   漆纹底、顶上一道回纹、四周一道细金线（同人物窗、志窗一副漆）；收放钮是邸报、账簿同款的朱签「收／展」 */
 .scr-desk .hm-outline { display: none; }
-.scr-desk.home-map .hm-outline { position: fixed; right: 5.5rem; top: calc(var(--hm-bar-end) + .5rem); width: 15rem; max-height: calc(100vh - 14rem - var(--hm-bar-end));
-  display: flex; flex-direction: column; gap: .1875rem; overflow: hidden auto; scrollbar-width: none;   /* 整列一处滚动，不分段各滚各的；不画滑动条（同志 11-30） */
-  filter: drop-shadow(0 .1875rem .3125rem rgba(20, 10, 4, .5)); }
+.scr-desk.home-map .hm-outline { position: fixed; right: 5.5rem; top: calc(var(--hm-bar-end) + .5rem); width: 15rem; max-height: calc(100vh - 14rem - var(--hm-bar-end)); display: block; overflow: hidden auto; scrollbar-width: none;   /* 整张提纲一处滚动，不分段各滚各的；不画滑动条（同志 11-30） */
+  box-sizing: border-box; border-top: .5rem solid transparent; border-image: var(--huiwen) 14 round;
+  background: var(--lac-grain), linear-gradient(180deg, rgba(36, 22, 14, .95), rgba(20, 11, 6, .92)); box-shadow: var(--sh-panel), inset 0 0 0 1px var(--gold-line); }
 .scr-desk.home-map .hm-outline::-webkit-scrollbar { display: none; }
-.scr-desk.home-map .hm-outline.shut { width: auto; align-items: flex-end; }
-.hm-outline > header { position: sticky; top: 0; z-index: 1; flex: none; }
-.hm-outline > header > button { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; padding: .3125rem .5rem .3125rem .75rem; border: 0; cursor: pointer;
-  background: var(--lac-grain), linear-gradient(180deg, #2e1c11, #1a0f08); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .5); }
+.scr-desk.home-map .hm-outline.shut { width: auto; }
+.hm-outline > header { position: sticky; top: 0; z-index: 1; background: var(--lac-grain), #24160e; }
+.hm-outline > header > button { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; padding: .375rem .625rem .3125rem .75rem; border: 0; cursor: pointer; background: none; }
 .hm-outline > header b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .3em; color: #f3e2b8; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
 .hm-outline > header i { padding: .0625rem .375rem; font: var(--fs-1) var(--f-kai); font-style: normal; color: #f9ead2; background: linear-gradient(180deg, #8f2a1b, #5e170d); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .45);
   transition: filter var(--t-2); }   /* 朱签「收／展」，同邸报的 .hm-fold */
 .hm-outline > header > button:hover i { filter: brightness(1.15); }
-.hm-outline > section { flex: none; display: flex; flex-direction: column; gap: .1875rem; }
-/* 段名：一道窄墨签，左段名，右头是这一段的总数；段里空着时右头换一句怎么添（窄了折到下一行） */
-.hm-outline h4 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; margin: .1875rem 0 0; padding: .1875rem .5rem .1875rem .75rem; font: 400 var(--fs-1) var(--f-kai); letter-spacing: .25em;
-  color: rgba(236, 210, 154, .85); background: linear-gradient(180deg, rgba(38, 23, 14, .92), rgba(24, 14, 8, .9)); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .28); }
+.hm-outline > section { padding: 0 0 .3125rem; border-top: 1px solid rgba(201, 164, 92, .22); }
+.hm-outline > section.empty { padding-bottom: 0; }
+/* 段名一行：左段名，右头是这一段的总数；段里空着时右头换一句怎么添（窄了折到下一行） */
+.hm-outline h4 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; margin: 0; padding: .3125rem .75rem .1875rem; font: 400 var(--fs-1) var(--f-kai); letter-spacing: .25em; color: rgba(236, 210, 154, .75); }
 .hm-outline h4 > small { margin-left: auto; letter-spacing: 0; color: var(--ivory-soft); }
-.hm-outline h4 > small.hm-ohint { letter-spacing: .04em; color: rgba(201, 184, 150, .62); }
-/* 一事一签：纸色，细褐边，墨字；指到这一枚，左沿一道朱线、纸色提亮 */
-.hm-row { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: .5rem; align-items: center; width: 100%; box-sizing: border-box; padding: .25rem .5rem;
-  border: 0; cursor: pointer; text-align: left; color: var(--ink);
-  background: var(--paper-grain), linear-gradient(180deg, #f6ecd2, #e4d1a4); box-shadow: inset 0 0 0 1px rgba(120, 80, 30, .5);
-  transition: box-shadow var(--t-2), filter var(--t-2); }
-.hm-row:hover { filter: brightness(1.05); box-shadow: inset .1875rem 0 0 var(--verm), inset 0 0 0 1px rgba(120, 80, 30, .6); }
-.hm-row:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; }
+.hm-outline h4 > small.hm-ohint { letter-spacing: .04em; color: rgba(201, 184, 150, .5); }   /* 类名别用 hint：书案上「点案上舆图」那句也叫 .hint，会被拉到屏幕底下 */
+.hm-row { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: .5rem; align-items: center; width: 100%; padding: .25rem .625rem .25rem .75rem;
+  border: 0; cursor: pointer; text-align: left; background: none; color: var(--ivory); }
+.hm-row:hover { background: linear-gradient(90deg, rgba(236, 210, 154, .14), transparent); }
 .hm-row > i { grid-row: span 2; }
-.hm-row > b { grid-column: 2; font: 400 var(--fs-3) var(--f-kai); letter-spacing: .06em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hm-row > small { grid-column: 2; font-size: var(--fs-1); color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 人：小像（细墨框；剧本未给立像的是粉本，脸的位置写名字首字，同寻人） */
+.hm-row > b { grid-column: 2; font: 400 var(--fs-3) var(--f-kai); letter-spacing: .08em; color: #f3e2b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-row > small { grid-column: 2; font-size: var(--fs-1); color: var(--ivory-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 人：小像（剧本未给立像的是粉本，脸的位置写名字首字，同寻人） */
 .hm-oface { position: relative; display: grid; place-items: start center; width: 1.75rem; height: 2.125rem; padding-top: .3125rem; box-sizing: border-box; overflow: hidden;
-  font: 400 max(.9375rem, 12px)/1 var(--f-title); font-style: normal; color: var(--face-ink); background: var(--face-blank); box-shadow: 0 0 0 1px rgba(60, 40, 20, .6); }
+  font: 400 max(.9375rem, 12px)/1 var(--f-title); font-style: normal; color: var(--face-ink); background: var(--face-blank); box-shadow: 0 0 0 1px rgba(201, 164, 92, .55); }
 .hm-oface > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
-/* 所掌：一枚墨框小方印，写地、道、署、家、兵 */
-.hm-oicon { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; margin: 0 .125rem; font: 400 .9375rem/1 var(--f-title); font-style: normal; color: #5a2a12;
-  box-shadow: inset 0 0 0 1px rgba(120, 60, 30, .7), inset 0 0 0 2.5px rgba(246, 236, 210, .9), inset 0 0 0 3.5px rgba(120, 60, 30, .35); }
+/* 所掌：小瓦当一枚，写地、道、署、家、兵 */
+.hm-oicon { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; font: 400 .9375rem var(--f-title); font-style: normal; color: #f3e2b8;
+  background: radial-gradient(circle at 35% 30%, #5a3620, #2a170c 72%); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .55); }
 /* 军：舆图上那面旗的小样——旗杆、金顶、朱色燕尾旗，旗上一字同图上（主将之姓或番号首字）；缺帅的褪色（同 mapmarks.css 的 .vacant） */
 .hm-oflag { position: relative; display: block; width: 1.75rem; height: 1.875rem; font-style: normal; }
 .hm-oflag::before { content: ''; position: absolute; left: .25rem; top: .1875rem; width: .125rem; height: 1.6875rem; border-radius: .0625rem; background: linear-gradient(90deg, #8a6a3c, #2a1a0d); }
@@ -183,11 +168,11 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
   font: 400 max(.875rem, 12px)/1 var(--f-title); color: #fbeed4; text-shadow: 0 1px 1px rgba(60, 10, 4, .8);
   background: linear-gradient(160deg, #c2402f, #8a2416 60%, #6e1a10); clip-path: polygon(0 0, 100% 0, 78% 50%, 100% 100%, 0 100%); }
 .hm-oflag.vacant > span { filter: saturate(.35) brightness(1.06); opacity: .85; }
-/* 签尾钤印：急（告急，朱印）、行（行军，墨印） */
+/* 行尾小字：急（告急，朱）、行（行军，金），描一道细边，不填满色——一列六部都告急时不至满眼朱红 */
 .hm-ostate { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: .1875rem; }
-.hm-ostate > em { display: grid; place-items: center; width: max(1.0625rem, 15px); height: max(1.0625rem, 15px); font: max(.75rem, 11px)/1 var(--f-kai); font-style: normal; color: #f6ead4;
-  background: linear-gradient(180deg, #4a3a2a, #2a1d12); box-shadow: 0 0 0 1px rgba(246, 236, 210, .5); transform: rotate(-3deg); }
-.hm-ostate > em.hot { background: linear-gradient(180deg, #c0392a, #8a2416); }
+.hm-ostate > em { display: grid; place-items: center; width: max(1.0625rem, 15px); height: max(1.0625rem, 15px); font: max(.75rem, 11px)/1 var(--f-kai); font-style: normal; color: var(--gold-hi);
+  box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .6); }
+.hm-ostate > em.hot { color: #f4b19b; background: rgba(122, 31, 19, .4); box-shadow: inset 0 0 0 1px rgba(214, 92, 66, .85); }
 
 /* 待办菱章分色（照 CK3 警报分色之意）：朱＝要紧，石青＝待断之事，石绿＝来函可阅，金＝科举待定 */
 .hm-alert.t-qing { background: linear-gradient(135deg, #3f6f8a, #1f3d52 70%); }

@@ -264,7 +264,7 @@ function goldFleck(w, h, n, seed) {
 // 舆图右下那一角的三枚小图标：检府州（放大镜）、看法名牌上收放七法的小箭头（尖括号，朝向由样式转）、暂停卷（三横）。线刻金，不带底
 // 放大镜另有一副墨色的（--ic-seek-ink）：纸上用（寻人那一叶册页的检索框）
 const seekIcon = (c = '#e9d094', hi = '#fff6d8') => svgURI(24, 24, `<g fill='none' stroke='${c}' stroke-linecap='round'><circle cx='10.2' cy='10.2' r='5.6' stroke-width='1.7'/><path d='M14.4 14.4L19.6 19.6' stroke-width='2'/><path d='M7.6 8.4Q8.4 6.9 10 6.7' stroke='${hi}' stroke-opacity='.6' stroke-width='1'/></g>`);
-const chevIcon = (c = '#e9d094') => svgURI(24, 24, `<path d='M14.6 6.2L8.8 12L14.6 17.8' fill='none' stroke='${c}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>`);
+const chevIcon = () => svgURI(24, 24, `<path d='M14.6 6.2L8.8 12L14.6 17.8' fill='none' stroke='#e9d094' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>`);
 const menuIcon = () => svgURI(24, 24, `<g fill='none' stroke='#e9d094' stroke-width='2' stroke-linecap='round'><path d='M5.5 7H18.5M5.5 12H18.5M5.5 17H18.5'/></g><path d='M6.5 6.2H12' stroke='#fff6d8' stroke-opacity='.55' stroke-width='.8' stroke-linecap='round'/>`);
 
 export function installOrnaments() {
@@ -301,7 +301,6 @@ export function installOrnaments() {
   root.setProperty('--ic-seek', seekIcon());
   root.setProperty('--ic-seek-ink', seekIcon('#5a4630', '#fffaf0'));
   root.setProperty('--ic-chev', chevIcon());
-  root.setProperty('--ic-chev-ink', chevIcon('#5a4630'));   // 纸上用（舆图右下的看法名帖）
   root.setProperty('--ic-menu', menuIcon());
   root.setProperty('--ling-qing', lingTile('#76837f'));
   root.setProperty('--ling-brown', lingTile('#6b5a3e', { light: 'rgba(255,240,210,0.12)', seed: 5 }));

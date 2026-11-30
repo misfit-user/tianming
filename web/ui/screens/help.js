@@ -30,7 +30,7 @@ export function createHelp({ root, game, profile }) {
     const ch = Object.fromEntries(p.channels.map((c) => [c.key, c]));
     const tags = p.tags || {};
     const dl = (rows) => h('dl.hp-dl', rows.map(([k, v]) => [h('dt', k), h('dd', v)]));
-    const tools = [['存', '案卷目录：存档读档'], ['典', '典章：AI 连接、玩法开关、主画面、字号、音量'], ['问', '问天：局外与推演 AI 直言'], ['总', '全部变量']];
+    const tools = [['存', '案卷目录：存档读档'], ['典', '典章：AI 连接、玩法开关、主画面、字号、音量'], ['问', '问天：局外与推演 AI 直言'], ['暂', '暂停卷（Esc 亦开）：案卷、典章、实录、诸般数目（全部变量）、帮助、回启幕']];
     return [
       { key: 'guide', title: p.guideTitle || '入局须知', body: () => [
         h('ol.hp-guide', guideOf(p, map ? 'map' : 'desk').map(([t, s]) => h('li', h('b', t), h('p', s)))),

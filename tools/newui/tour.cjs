@@ -77,7 +77,7 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
   const click = (sel) => p.evaluate((s) => { const e = [...document.querySelectorAll(s)].pop(); if (!e) return false; e.click(); return true; }, sel);
   const clickFirst = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
   const clickText = (sel, text) => p.evaluate(({ s, t }) => { const e = [...document.querySelectorAll(s)].find((x) => (x.innerText || x.textContent || '').trim().includes(t)); if (!e) return false; e.click(); return true; }, { s: sel, t: text });
-  const TOOL = { 案卷目录: '存', 典章: '典', 问天: '问', 全部变量: '总', 暂停: '暂' };   // 工具钮的 title 已收进签条，按钮上的字认
+  const TOOL = { 案卷目录: '存', 典章: '典', 问天: '问', 暂停: '暂' };   // 工具钮的 title 已收进签条，按钮上的字认；全部变量在暂停卷里（「诸般数目」）
   const clickTool = (title) => p.evaluate((t) => { const e = [...document.querySelectorAll('.scr-desk .tools button')].find((x) => x.textContent.trim().startsWith(t)); if (!e) return false; e.click(); return true; }, TOOL[title]);
   const key = (k) => p.evaluate((x) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true })), k);
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
@@ -196,7 +196,7 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
   await step('saves', '工具', '案卷目录', () => clickTool('案卷目录'));
   await step('settings', '工具', '典章', () => clickTool('典章'));
   await step('wentian', '工具', '问天', () => clickTool('问天'), 3000);
-  await step('allvars', '工具', '全部变量', () => clickTool('全部变量'));
+  await step('allvars', '工具', '全部变量（暂停卷·诸般数目）', async () => { await clickTool('暂停'); await wait(900); return clickText('.pz-item', '诸般数目'); });
   await step('pause', '工具', '暂停卷', () => clickTool('暂停'), 1200);
   await step('help', '工具', '帮助', async () => { await clickTool('暂停'); await wait(900); return clickText('.pz-item', '帮助'); });
 

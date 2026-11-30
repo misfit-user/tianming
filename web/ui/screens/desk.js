@@ -123,8 +123,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     btn('存', { title: '案卷目录', onclick: () => { if (!readOnly()) openSaves({ game, inGame: true }); } }),
     btn('典', { title: '典章', onclick: () => openSettings() }),
     btn('问', { title: '问天', onclick: () => { if (!readOnly()) wentianPage.show({ back: dive.mode === 'map' ? '回图' : '回案' }); } }),
-    btn('总', { title: '全部变量', onclick: () => openAllVars({ game }) }),
-    btn('暂', { title: '暂停', onclick: () => pause() }));        // 触屏没有 Esc，暂停卷（帮助、退位、回启幕）要有个可点的门
+    btn('暂', { title: '暂停', onclick: () => pause() }));        // 触屏没有 Esc，暂停卷（诸般数目、帮助、退位、回启幕）要有个可点的门
   const topbar = h('header.topbar', dyn, time, tools);
   let barModel = null;            // 最近一回取的读数：换样式、换主画面照它重画（收起钮、矮窗自收在 screens/readout.js）
 
@@ -1532,7 +1531,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
 
 
-  // ---------- 暂停（Esc，或内核的暂停入口改道而来）：续、案卷、典章、实录、帮助、退位、回启幕 ----------
+  // ---------- 暂停（Esc，或内核的暂停入口改道而来）：续、案卷、典章、实录、诸般数目、帮助、退位、回启幕 ----------
   let pausing = false;
   function pause() {
     if (pausing || !el.classList.contains('on') || (dive.mode !== 'desk' && !homeMap()) || dive.busy || docket.opened || edictPage.opened || lettersPage.opened || audiencePage.opened || courtPage.opened || mizhaoPage.opened || keyiPage.opened || document.querySelector('.q-juan-veil')) return;
@@ -1545,6 +1544,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         item('案卷目录', () => openSaves({ game, inGame: true })),
         item('典章', () => openSettings()),
         item(prof.annals.title, () => annals()),
+        item('诸般数目', () => openAllVars({ game })),
         item('帮助', () => helpPage.show()),
         prof.abdicate && !game.viewAs ? item(prof.abdicate.name, () => openAbdicate()) : null,
         item('回启幕', () => leaveGame()),

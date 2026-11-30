@@ -88,26 +88,27 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map .hm-alerts { max-width: max(calc(100
 .hm-n { position: absolute; right: -.375rem; top: -.375rem; min-width: 1.25rem; height: 1.25rem; padding: 0 .25rem; box-sizing: border-box; border-radius: .625rem;
   font: max(.75rem, 11px)/1.25rem var(--f-kai); color: #f9ead2; background: linear-gradient(180deg, #b9382a, #7a1f13); box-shadow: 0 1px 3px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(236, 210, 154, .5); }
 
-/* ---------- 右下一角：看法一排与时钟、工具各一块漆板（同宽、同一右沿，上下叠着），右边立一面历牌，与左下立像成对 ----------
-   尺寸都从 kit/tokens.css 的 --key 推出：两块板同宽 --mm-row-w；时钟那块的高写定为 --hm-deck-h，看法那块就叠在它上面，不靠量。
+/* ---------- 右下一角：一块漆板分上下两半（上看法、下时钟与工具），共一道边；右边立一面历牌，与左下立像成对 ----------
+   尺寸都从 kit/tokens.css 的 --key 推出：两半同宽 --mm-row-w；下半的高写定为 --hm-deck-h，上半就叠在它上面（压一像素，两条边合成一道），不靠量。
    日期不写在漆板上，写在历牌上（kit/components/clock.js 的 lipai；书案为家没有历牌，日期仍在顶栏的时钟里） */
-:root { --hm-edge: 1.125rem; --hm-foot: 1rem; --hm-card-w: 8.75rem; --hm-deck-h: 3.25rem; --hm-stack-gap: .375rem; --hm-board-r: calc(var(--hm-edge) + var(--hm-card-w) + .875rem); }
+:root { --hm-edge: 1.125rem; --hm-foot: 1rem; --hm-card-w: 8.75rem; --hm-deck-h: 3.25rem; --hm-board-r: calc(var(--hm-edge) + var(--hm-card-w) + .875rem); }
 .scr-desk.home-map .q-lipai { position: fixed; right: var(--hm-edge); bottom: var(--hm-foot); }
 .scr-desk:not(.home-map) .q-lipai { display: none; }
 .scr-desk.home-map .hm-corner { position: fixed; right: var(--hm-board-r); bottom: var(--hm-foot); box-sizing: border-box; width: var(--mm-row-w); height: var(--hm-deck-h);
-  align-items: center; justify-content: space-between; padding: 0 var(--board-padx); background: var(--board-bg); box-shadow: var(--board-sh); }
+  align-items: center; justify-content: space-between; padding: 0 var(--board-padx); background: var(--board-bg-dn); box-shadow: inset 0 0 0 1px var(--board-line), 0 .375rem 1rem rgba(10, 5, 2, .55); }
 .scr-desk.home-map .hm-corner .tools { display: flex; gap: var(--key-gap); }
-.scr-desk.home-map .hm-corner .tools > .q-btn { width: var(--key); height: var(--key); font-size: max(1.0625rem, 13px); color: var(--key-ink); background: var(--key-bg); box-shadow: var(--key-sh);
-  transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
-.scr-desk.home-map .hm-corner .tools > .q-btn:hover { filter: none; transform: translateY(-.125rem); box-shadow: var(--key-sh-hi); }
+.scr-desk.home-map .hm-corner .tools > .q-btn { width: var(--key); height: var(--key); font-size: max(1.0625rem, 13px); background: none; box-shadow: none;
+  transition: background var(--t-2); }
+.scr-desk.home-map .hm-corner .tools > .q-btn > b { color: var(--key-ink); background: none; -webkit-background-clip: border-box; background-clip: border-box; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }   /* 字与上一排的看法键同色同影（q-gold 是渐变字，透明填色，加影会透出来发黑） */
+.scr-desk.home-map .hm-corner .tools > .q-btn:hover { filter: none; transform: none; background: var(--key-wash); }
 .scr-desk.home-map .hm-corner .tools > .q-btn:active { transform: none; }
 .scr-desk.home-map .hm-corner .tools > .q-btn:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
 .scr-desk.home-map .hm-corner .q-clock { gap: .75rem; }
 .scr-desk.home-map .hm-corner .q-clock > .date { display: none; }
 
-/* ---------- 舆图看法：叠在时钟那块之上，同宽同沿 ---------- */
-.scr-map.home-map .mm-panel { right: var(--hm-board-r); bottom: calc(var(--hm-foot) + var(--hm-deck-h) + var(--hm-stack-gap)); }
-.scr-map.home-map .mm-row { width: var(--mm-row-w); }
+/* ---------- 舆图看法：板的上半，压在时钟那半之上一像素，同宽同沿；只许往上落影（往下的影会糊在下半的边上） ---------- */
+.scr-map.home-map .mm-panel { right: var(--hm-board-r); bottom: calc(var(--hm-foot) + var(--hm-deck-h) - 1px); }
+.scr-map.home-map .mm-row { width: var(--mm-row-w); box-shadow: inset 0 0 0 1px var(--board-line), 0 -.25rem .75rem -.25rem rgba(10, 5, 2, .5); }
 .scr-map.home-map .back { display: none; }
 
 /* ---------- 提纲（照 CK3 的 Outliner）：右上读数之下、书目之左；钉选之人、所掌、诸军，可收起 ---------- */

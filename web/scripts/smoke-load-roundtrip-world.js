@@ -9,6 +9,7 @@
 //   ② 官职：读档不把官制树的座位名反写成人物官衔——官衔不长，谁坐哪一座不变（原先第二次读档首辅多坐翰林院学士）
 //   ③ 门生：读档不把门生名单再追加一遍——每人门生数不变、没有重复（原先每读一次档名单长一截）
 //   ④ 族群与信仰：读档不拿朝代预设盖掉剧本写的（或回合里演变出的）各地构成
+//   ⑤ 势力领土：领土是对地图上实际占有格子的统计——占几格就几项、一项对一格；读档不把账目子区划的名字、编号追加进去
 // 运行：node web/scripts/smoke-load-roundtrip-world.js
 'use strict';
 
@@ -140,6 +141,30 @@ function students(G) {
   (G.chars || []).forEach((c) => { if (c && Array.isArray(c.studentsIds) && c.studentsIds.length) out[c.id || c.name] = c.studentsIds.map(String); });
   return out;
 }
+// 每家势力在地图上实际占有的格子（按格子上记的归属认势力，编号或名字都认）
+function cellsByFaction(G) {
+  const map = G.mapData || G.map, out = {};
+  ((map && map.regions) || []).forEach((r) => {
+    const owner = r.currentOwner || r.owner || r.factionId;
+    const f = (G.facs || []).find((x) => x && (x.id === owner || x.name === owner));
+    if (f) (out[f.name] = out[f.name] || []).push(r);
+  });
+  return out;
+}
+// 领土清单与实际格子对不上的势力：项数要等于格数，且每项各对一格自己占的格子
+function territoryMismatch(G) {
+  const cells = cellsByFaction(G), bad = [];
+  (G.facs || []).forEach((f) => {
+    const mine = cells[f && f.name];
+    if (!mine) return;
+    ['territories', 'provinceIds'].forEach((key) => {
+      const list = Array.isArray(f[key]) ? f[key] : [], hit = new Set();
+      list.forEach((v) => { const r = mine.find((c) => c.id === v || c.name === v); if (r) hit.add(r.id); });
+      if (list.length !== mine.length || hit.size !== mine.length) bad.push(f.name + '.' + key + ' 占' + mine.length + '格、清单' + list.length + '项');
+    });
+  });
+  return bad;
+}
 function purse(G) {
   return {
     taxTurn: G._lastCascadeTaxTurn, expenseTurn: G._lastFixedExpenseTurn,
@@ -209,6 +234,15 @@ function purse(G) {
   ok(mix(S1) === want, '读一次档，剧本写的族群信仰构成不被朝代预设盖掉 ' + mix(S1).slice(0, 200));
   ok(mix(S2) === want, '再读一次，照样不变');
 
-  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变，门生名单不长，族群信仰构成不被盖掉');
+  // ⑤ 势力领土
+  const holders = cellsByFaction(S0.GM);
+  ok(Object.keys(holders).length >= 10 && (holders['科尔沁蒙古'] || []).length === 1, '天启七年地图上十几家势力占着格子，科尔沁蒙古占一格');
+  ok(!territoryMismatch(S0.GM).length, '开局：每家的领土就是它占的格子 ' + JSON.stringify(territoryMismatch(S0.GM).slice(0, 4)));
+  ok(!territoryMismatch(S1.GM).length, '读一次档，领土仍是它占的格子（原先科尔沁蒙古一格地读一次长成 7 项）' + JSON.stringify(territoryMismatch(S1.GM).slice(0, 4)));
+  ok(!territoryMismatch(S2.GM).length, '再读一次，照样 ' + JSON.stringify(territoryMismatch(S2.GM).slice(0, 4)));
+  const lists = (S) => JSON.stringify((S.GM.facs || []).map((f) => [f.name, f.territories, f.provinceIds]));
+  ok(lists(S1) === lists(S0) && lists(S2) === lists(S1), '读档前后各家领土清单一字不变（地图上没有格子的势力也不动）');
+
+  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变，门生名单不长，族群信仰构成不被盖掉，势力领土就是实际占的格子');
   process.exit(0);
 })().catch((error) => { console.error('[smoke-load-roundtrip-world] FAIL', error && error.stack || error); process.exit(1); });

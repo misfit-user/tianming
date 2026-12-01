@@ -722,7 +722,7 @@
     sourceCounts.fromMap = Object.keys(pToF).length - sourceCounts.fromStats - sourceCounts.fromFac;
     sourceCounts.total = Object.keys(pToF).length;
 
-    // pass 3·反向 sync 让 3 源齐
+    // pass 3·反向 sync：provinceStats.owner 跟着归属表走；势力的领土清单在对账之后按实际地块重数（_deriveTerritoryLists）
     if (Array.isArray(g.facs)) {
       g.facs.forEach(function(f){
         if (!f || !f.name) return;
@@ -731,11 +731,6 @@
       });
     }
     Object.keys(pToF).forEach(function(provName){
-      var fac = _findFac(pToF[provName]);
-      if (fac) {
-        if (fac.territories.indexOf(provName) < 0) fac.territories.push(provName);
-        if (fac.provinceIds.indexOf(provName) < 0) fac.provinceIds.push(provName);
-      }
       if (g.provinceStats && g.provinceStats[provName]) {
         g.provinceStats[provName].owner = pToF[provName];
       }
@@ -751,7 +746,27 @@
       return {regionRef:r.id || r.name,newOwner:owner,reason:'运行态归属对账'};
     }).filter(Boolean);
     if(repairs.length)applyProvinceTransfers(repairs,{silent:true});
+    _deriveTerritoryLists(g);
     return { adopted: sourceCounts.total, sourceCounts: sourceCounts };
+  }
+
+  // 势力的 territories / provinceIds 是对它实际占有地块的统计，跟每回合三系统那一步用同一个 getProvinces 数：
+  //   原有顺序保留，不再归它的项、同一地块的重复别名去掉，缺的按地图顺序补上。地图上一块地都没有的势力（起事前的饥民、
+  //   海商等）不动它剧本写的范围，也同每回合那一步。原先这里把归属表的每个键（地块编号、旧名、账目子区划的名字和编号）
+  //   都追加进领土，读档、开局、打开势力关系面板都走这里，读一次档长一层（12-01：天启七年科尔沁蒙古只占一格，读两次档领土 1→7→13）。
+  function _deriveTerritoryLists(g) {
+    (g.facs || []).forEach(function(f) {
+      if (!f || !f.name) return;
+      var cells = getProvinces(f.name);
+      if (!cells.length) return;
+      var want = new Set(cells);
+      ['territories', 'provinceIds'].forEach(function(key) {
+        var old = Array.isArray(f[key]) ? f[key] : [], seen = new Set();
+        var next = old.filter(function(v) { if (!want.has(v) || seen.has(v)) return false; seen.add(v); return true; });
+        cells.forEach(function(v) { if (!seen.has(v)) { seen.add(v); next.push(v); } });
+        if (next.length !== old.length || next.some(function(v, i) { return v !== old[i]; })) f[key] = next;
+      });
+    });
   }
 
   /**

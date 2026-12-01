@@ -1,4 +1,4 @@
-// 案卷目录：自动、手存诸卷、过回合前快照、桌面卷宗与桌面自动存档。每卷一枚书衣卷签：启封、重新封缄、抄送副本、付之丙火；
+// 案卷目录：自动、手存诸卷、过回合前快照、桌面卷宗与桌面自动存档。每卷一枚书衣卷签：启封、重新封缄、抄送副本、付之丙火（过回合前快照录到了这一回合的，另有导出录制）；
 // 卷末封存此卷、调入外卷。启幕「續卷」与书案「存」都开此卷（启幕时不能封存）。存读经 game.saves。
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
@@ -55,7 +55,8 @@ export function openSaves({ game, inGame = false, onLoaded }) {
       !L.slots.length && !L.pre && !L.desktop.length ? h('div.sv-none', h('b', '尚无封存之卷'), h('small', inGame ? '点卷底「封存此卷」，本局此刻便落一卷在此；别处抄出的副本，可「调入外卷」' : '别处抄出的副本，可「调入外卷」')) : null,
       autos.length ? h('section', h('h5', '自动封存'), autos.map((s) => card(s))) : null,
       manual.length ? h('section', h('h5', `手存诸卷 · ${num(manual.length)}`), manual.map((s) => card(s))) : null,
-      L.pre ? h('section', h('h5', '过回合前快照'), h('p.sv-note', '回到本回合推演开始前：所拟所批、对话调动都在，推演须重来。'), card({ ...L.pre, slot: null })) : null,
+      L.pre ? h('section', h('h5', '过回合前快照'), h('p.sv-note', '回到本回合推演开始前：所拟所批、对话调动都在，推演须重来。'),
+        card({ ...L.pre, slot: null }, { extra: L.pre.recording ? h('button.q-yapai', { type: 'button', title: '把这一回合点「过回合」那一刻的存档、这一回合 AI 的回答与随机数打成一个文件，报问题时发给开发者（不含 API 密钥）', onclick: () => exportRecording() }, '导出录制') : null })) : null,
       L.desktop.length || L.desktopAuto ? h('section', h('h5', '桌面卷宗'),
         L.desktopAuto ? h('div.sv-row', h('button.q-yapai', { type: 'button', onclick: () => load({ key: 'deskauto', name: '桌面自动存档' }) }, '读取桌面自动存档'), h('small', '最近一次桌面定时备份，读取不删原档')) : null,
         L.desktop.map((s) => card({ ...s, slot: null }))) : null);
@@ -86,6 +87,10 @@ export function openSaves({ game, inGame = false, onLoaded }) {
   }
   function exportSlot(s) {
     try { game.saves.exportSlot(s.slot); toast('副本已抄出'); } catch (err) { toast(String(err && err.message || err)); }
+  }
+  // 成败由内核 toast；这里只接住意外抛出的
+  async function exportRecording() {
+    try { await game.saves.exportRecording(); } catch (err) { toast(String(err && err.message || err)); }
   }
   async function burn(s) {
     if (!(await confirmScroll({ title: '付之丙火？', text: '此举不可逆。卷成灰烬，再难追寻。', ok: '付之丙火', danger: true }))) return;

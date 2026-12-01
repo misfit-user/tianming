@@ -542,7 +542,11 @@ function _renderSaveManagerUI(ov, saves, preEndturnRec) {
     if (preEndturnRec.eraName) html += ' · ' + _saveEsc(preEndturnRec.eraName);
     html += '<br><span style="font-size:var(--text-xs);color:var(--color-foreground-muted);">' + _saveEsc(_preTime) + ' · 崩溃恢复用·正常推演完成后自动覆盖</span>';
     html += '</div>';
+    html += '<div style="display:flex;gap:var(--space-2);">';
+    // 导出录制：录到了这一回合才露出（见渲染后那段）
+    html += '<button id="pre-endturn-export-recording" class="bt bs bsm" onclick="exportTurnRecording()" style="white-space:nowrap;display:none;" title="把这一回合点「过回合」那一刻的存档、这一回合 AI 的回答与随机数打成一个文件，报问题时发给开发者（不含 API 密钥）">导出录制</button>';
     html += '<button class="bt bs bsm" onclick="loadPreEndturnSnapshot()" style="white-space:nowrap;">启封此卷</button>';
+    html += '</div>';
     html += '</div>';
     html += '</div>';
   }
@@ -634,6 +638,13 @@ function _renderSaveManagerUI(ov, saves, preEndturnRec) {
   ov.innerHTML = html;
   // 动画标记一次性，渲染后清除
   window._scrollJustSavedSlot = undefined;
+  // 「导出录制」只在本机存着这一回合的录制时露出：读出最近一盘，快照号对得上才算
+  if (preEndturnRec && preEndturnRec.snapshotId && window.TM && TM.TurnRecorder && typeof TM.TurnRecorder.loadLast === 'function') {
+    TM.TurnRecorder.loadLast().then(function(rec) {
+      var btn = document.getElementById('pre-endturn-export-recording');
+      if (btn && rec && rec.snapshotId === preEndturnRec.snapshotId) btn.style.display = '';
+    });
+  }
 }
 
 function closeSaveManager() {
@@ -877,6 +888,86 @@ function deleteSaveSlot(slotId) {
 
 function exportSaveSlot(slotId) {
   SaveManager.exportSave(slotId);
+}
+
+// ── 回合录制包（2026-12-01）──
+// 「过回合前快照」卡上的「导出录制」：点「过回合」那一刻的存档 + 这一回合的录制（AI 每次回了什么、随机数掷出了什么，见 tm-turn-recorder.js）
+// + 这一回合提交时那份自动存档的 GM，打成一个文件（tm-turn-package v1）。报问题时发给开发者，开发侧用 scripts/replay-turn.js 照着重放。
+// 存档本就不带 API 密钥；这里再剥一遍，并把本机配置过的密钥串在全文里遮成 ***。
+
+// 本机配置过的密钥串：P.ai（含次模型）、P.conf 的 apiKey/aiKey、本机存的 tm_api 与 tm_api_image
+function _tmTurnPackageSecrets() {
+  var found = [], NAME = /^(key|apiKey|aiKey|token|accessToken|secret)$/i;
+  function take(obj, depth) {
+    if (!obj || typeof obj !== 'object' || depth > 3) return;
+    Object.keys(obj).forEach(function(k) {
+      var v = obj[k];
+      if (typeof v === 'string') { v = v.trim(); if (NAME.test(k) && v.length >= 8 && found.indexOf(v) < 0) found.push(v); }
+      else take(v, depth + 1);
+    });
+  }
+  try { if (typeof P !== 'undefined' && P) { take(P.ai, 0); take({ apiKey: P.conf && P.conf.apiKey, aiKey: P.conf && P.conf.aiKey }, 0); } }
+  catch (_) { /* 读不到 P 就少这一处来源，下面本机存的照遮 */ }
+  ['tm_api', 'tm_api_image'].forEach(function(name) {
+    try { take(JSON.parse(localStorage.getItem(name) || 'null'), 0); }
+    catch (_) { /* 这一项没存或不是 JSON，没有可遮的 */ }
+  });
+  return found;
+}
+
+// 拼包：{ ok:true, pkg, scenarioName } 或 { ok:false, reason }。录制与过回合前快照须是同一回合（快照号对得上）；
+// 自动存档须是这一回合提交时写下的（回合数、本局、写入时刻落在这一回合里），对不上就不带 after
+function _tmBuildTurnPackage() {
+  var recorder = typeof TM !== 'undefined' && TM && TM.TurnRecorder;
+  if (!recorder || typeof recorder.loadLast !== 'function') return Promise.resolve({ ok: false, reason: '这一版没有回合录制' });
+  var autosave = TM_SaveDB.load('autosave').catch(function(e) { console.warn('[回合录制] 读自动存档失败，包里不带回合后存档', e); return null; });
+  return Promise.all([recorder.loadLast(), TM_SaveDB.load('pre_endturn'), autosave]).then(function(got) {
+    var rec = got[0], pre = got[1], auto = got[2];
+    var before = pre && pre.gameState;
+    if (!before || !before.GM || !before.P) return { ok: false, reason: '没有过回合前快照' };
+    var snap = before._preEndturn && before._preEndturn.snapshotId || pre.snapshotId || '';
+    if (!rec) return { ok: false, reason: '这一回合没有录到（录制是新版才有的，或推演中途游戏被关掉了）' };
+    if (!rec.snapshotId || rec.snapshotId !== snap) return { ok: false, reason: '最近一次录制与过回合前快照不是同一回合' };
+    var after = null, ag = auto && auto.gameState;
+    if (ag && ag.GM && rec.outcome === 'committed' && Number(auto.turn) === Number(rec.endTurn)
+        && (!rec.campaignId || !auto.campaignId || auto.campaignId === rec.campaignId)
+        && Number(auto.timestamp) >= Number(rec.startedAt) && Number(auto.timestamp) <= Number(rec.endedAt) + 60000) {
+      after = { GM: ag.GM };
+    }
+    if (typeof _tmStripAiKeyInPlace === 'function') _tmStripAiKeyInPlace(before.P);
+    if (before.P.conf) { if (before.P.conf.apiKey) before.P.conf.apiKey = ''; if (before.P.conf.aiKey) before.P.conf.aiKey = ''; }
+    var app = '';
+    try { if (typeof TMWorldIdentity !== 'undefined' && TMWorldIdentity && typeof TMWorldIdentity.runningAppVersion === 'function') app = TMWorldIdentity.runningAppVersion() || ''; }
+    catch (_) { /* 取不到版本号就空着，重放那边照样认包 */ }
+    return { ok: true, scenarioName: pre.scenarioName || '', pkg: { format: 'tm-turn-package', version: 1, app: app, exportedAt: Date.now(), recording: rec, before: before, after: after } };
+  });
+}
+
+// 导出录制：同「抄送副本」分块序列化（手机上不一次过桥），本机密钥串遮掉后交给导出口
+function exportTurnRecording() {
+  return _tmBuildTurnPackage().then(function(built) {
+    if (!built.ok) { toast('导不出录制：' + built.reason); return built; }
+    var secrets = _tmTurnPackageSecrets(), masked = 0, size = 0;
+    var parts = _tmSerializeExportParts(built.pkg).map(function(part) {
+      secrets.forEach(function(secret) { if (part.indexOf(secret) >= 0) { part = part.split(secret).join('***'); masked++; } });
+      size += part.length;
+      return part;
+    });
+    var filename = '回合录制_第' + built.pkg.recording.turn + '回合' + (built.scenarioName ? '_' + built.scenarioName : '') + '.json';
+    var saver = (TM.fileExport && typeof TM.fileExport.saveJsonParts === 'function')
+      ? TM.fileExport.saveJsonParts(parts, filename)
+      : TM.fileExport.saveJson(parts.join(''), filename);
+    return saver.then(function(result) {
+      if (result.mode === 'canceled') { toast('已取消导出'); return { ok: false, reason: 'canceled' }; }
+      toast((result.mode === 'native' ? '录制已存到所选位置 · ' + result.fileName : '录制已导出 · ' + (size / 1048576).toFixed(1) + 'MB')
+        + (built.pkg.after ? '' : '（未带回合后存档）'));
+      return { ok: true, mode: result.mode, fileName: result.fileName || filename, masked: masked, after: !!built.pkg.after };
+    });
+  }).catch(function(e) {
+    (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'exportTurnRecording') : console.error('[exportTurnRecording]', e);
+    toast('导出录制失败：' + (e && e.message || e));
+    return { ok: false, reason: String(e && e.message || e) };
+  });
 }
 
 // 把导出记录按顶层键分块序列化成字符串数组：拼起来与 JSON.stringify(rec) 逐字节相同（键序、undefined/函数跳过、数组内 undefined→null 都照 JSON 规矩），

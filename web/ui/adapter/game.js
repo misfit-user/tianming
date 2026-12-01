@@ -184,16 +184,22 @@ const saves = {
     const sm = w.SaveManager || {};
     const max = sm.maxSlots || 10;
     const bySlot = {};
+    let preSnapshot = '';
     try {
       const rows = w.TM_SaveDB && typeof w.TM_SaveDB.list === 'function' ? await w.TM_SaveDB.list() : [];
       for (const s of rows || []) {
         if (!s) continue;
         if (s.id === 'autosave') bySlot[0] = s;
         else if (/^slot_\d+$/.test(s.id || '')) bySlot[+s.id.slice(5)] = s;
-        else if (s.id === 'pre_endturn' && s.commitState === 'committed' && s.snapshotId && s.turn) out.pre = saveMeta(s, 'pre', null);
+        else if (s.id === 'pre_endturn' && s.commitState === 'committed' && s.snapshotId && s.turn) { out.pre = saveMeta(s, 'pre', null); preSnapshot = s.snapshotId; }
       }
     } catch (err) {
       console.warn('[newui] 读案卷目录出错，退回本机索引', err);
+    }
+    // 过回合前快照配得上本机存着的回合录制（快照号对上）才露「导出录制」；读录制从不抛错，读不出当没有
+    if (out.pre && w.TM && w.TM.TurnRecorder && typeof w.TM.TurnRecorder.loadLast === 'function') {
+      const rec = await w.TM.TurnRecorder.loadLast();
+      out.pre.recording = !!(rec && rec.snapshotId && rec.snapshotId === preSnapshot);
     }
     const idx = typeof w._getSaveIndex === 'function' ? w._getSaveIndex() || {} : {};
     for (const [k, info] of Object.entries(idx)) { const n = parseInt(String(k).replace('slot_', ''), 10); if (!Number.isNaN(n) && !bySlot[n]) bySlot[n] = info; }
@@ -246,6 +252,10 @@ const saves = {
   // 抄送副本：导出为本机文件（内核会剥掉 API 密钥）
   exportSlot(slot) {
     return w.SaveManager.exportSave(slot);
+  },
+  // 导出录制：过回合前快照 + 这一回合 AI 的回答与随机数 + 提交时的存档，打成一个文件给开发者重放（内核剥掉 API 密钥、自己 toast 成败）
+  exportRecording() {
+    return w.exportTurnRecording();
   },
   // 调入外卷：把一个存档文件放进某槽
   async importFile(file, slot) {

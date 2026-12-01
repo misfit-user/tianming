@@ -9,6 +9,7 @@
 //   · 只读：录的时候回答与随机数原样交出，不改任何推演。录制出错只记诊断，不影响回合。
 //   · 放（开发侧重放脚本用）：replay(录制) 之后再过回合，AI 按编号照录下的回、随机数按调用处照录下的给；
 //     录里没有的照常走原路，记作「未录到」；提示词指纹对不上的记作「提示词有变」。
+//   · 存：收尾时把这一盘另存进本机（IndexedDB，只留一盘），关了游戏再开，「过回合前快照」卡上照样导得出；存不下、读不出都不碍回合。
 (function(root) {
   'use strict';
   var TM = root.TM = root.TM || {};
@@ -255,6 +256,7 @@
       if (work && work.late) tape.late = work.late;
       last = tape;
       tape = null; work = null; mode = 'off';
+      persist(last);
       return true;
     } catch (error) {
       report(error, 'finish');
@@ -300,11 +302,54 @@
     if (mode === 'replay') { mode = 'off'; work = null; }
   }
 
+  // ── 存下最近一盘（本机 IndexedDB，只留一盘）。打不开、写不进、读不出都只记诊断，不碍回合 ──
+  var STORE_DB = 'tianming-turn-recording-v1', STORE = 'recording', STORE_KEY = 'last', STORE_WAIT = 3000;
+  function storeDo(mode, action) {
+    return new Promise(function(resolve, reject) {
+      var idb = root.indexedDB, db = null, done = false, value = null, timer = null;
+      function end(error) {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        try { if (db) db.close(); } catch (_) { /* 关不上也不碍事 */ }
+        if (error) reject(error); else resolve(value);
+      }
+      if (!idb) { end(new Error('本机存储不可用')); return; }
+      timer = setTimeout(function() { end(new Error('回合录制存储没有及时回应')); }, STORE_WAIT);
+      try {
+        var request = idb.open(STORE_DB, 1);
+        request.onupgradeneeded = function() { if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE); };
+        request.onerror = function() { end(request.error || new Error('回合录制存储打不开')); };
+        request.onblocked = function() { end(new Error('回合录制存储被占着')); };
+        request.onsuccess = function() {
+          db = request.result;
+          if (done) { try { db.close(); } catch (_) { /* 已超时收尾 */ } return; }
+          try {
+            var tx = db.transaction(STORE, mode);
+            tx.oncomplete = function() { end(null); };
+            tx.onabort = function() { end(tx.error || new Error('回合录制存储事务中止')); };
+            action(tx.objectStore(STORE), function(v) { value = v; });
+          } catch (error) { end(error); }
+        };
+      } catch (error) { end(error); }
+    });
+  }
+  function persist(t) {
+    storeDo('readwrite', function(store) { store.put(t, STORE_KEY); }).catch(function(error) { report(error, 'persist'); });
+  }
+  // 最近一盘：这次开游戏以来录过的；没有就读上次存下的
+  function loadLast() {
+    if (last) return Promise.resolve(last);
+    return storeDo('readonly', function(store, set) { var request = store.get(STORE_KEY); request.onsuccess = function() { set(request.result || null); }; })
+      .then(function(row) { return row && row.format === FORMAT && row.version === VERSION ? row : null; },
+        function(error) { report(error, 'load'); return null; });
+  }
+
   TM.TurnRecorder = {
     format: FORMAT, version: VERSION, limits: LIMITS,
     begin: begin, finish: finish, call: call,
     active: function() { return !!work; },
-    last: function() { return last; },
+    last: function() { return last; }, loadLast: loadLast,
     replay: replay, replayReport: replayReport, stopReplay: stopReplay
   };
 })(typeof window !== 'undefined' ? window : globalThis);

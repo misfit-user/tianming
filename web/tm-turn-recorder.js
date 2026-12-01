@@ -1,0 +1,310 @@
+// tm-turn-recorder.js — 回合录制（2026-12-01）
+//
+// 玩家碰到怪事时，开发这边要能把那一回合原样再跑一遍。点「过回合」那一刻的世界已有「过回合前快照」；
+// 本模块补上另外两样：这一回合里 AI 每次回了什么、每次随机数掷出了什么。
+//   · 录：从点「过回合」冻结世界之后，到这一回合提交（或回滚）为止。只留最近一回合。
+//   · AI：三个口子（_aiFetchWithRetry / callAIWithTools / callAIMessagesStream·callAIBodyStream）拿到的回答或报错，
+//     按「种类·子调用 id·第几次」编号。请求只留一个指纹，用来认出重放时提示词变没变；不留提示词原文，不碰 API 密钥。
+//   · 随机数：按调用处（哪个函数、哪一行）记下掷出的值。重放时同一调用处按原顺序取回，别处先后颠倒也对得上。
+//   · 只读：录的时候回答与随机数原样交出，不改任何推演。录制出错只记诊断，不影响回合。
+//   · 放（开发侧重放脚本用）：replay(录制) 之后再过回合，AI 按编号照录下的回、随机数按调用处照录下的给；
+//     录里没有的照常走原路，记作「未录到」；提示词指纹对不上的记作「提示词有变」。
+(function(root) {
+  'use strict';
+  var TM = root.TM = root.TM || {};
+  if (TM.TurnRecorder) return;
+
+  var FORMAT = 'tm-turn-recording';
+  var VERSION = 1;
+  // 上限：一回合常见几十次 AI、几百上千次随机数；超出的部分不录，并在录制上标明
+  var LIMITS = Object.freeze({ calls: 400, callChars: 2000000, totalChars: 24000000, dice: 300000, diceSites: 50000 });
+  var KINDS = { json: true, tools: true, stream: true };
+
+  var mode = 'off';   // off：不录；record：正在录；replay：正在照着放
+  var tape = null;    // 正在录的这一盘
+  var work = null;    // 这一盘的计数（不进录制）
+  var last = null;    // 最近录完的一盘
+  var play = null;    // 照着放的那一盘及其进度
+  var nativeRandom = null;
+
+  function report(error, label) {
+    try {
+      if (TM.errors && typeof TM.errors.captureSilent === 'function') TM.errors.captureSilent(error, 'turn-recorder] ' + label);
+      else if (root.console && root.console.warn) root.console.warn('[turn-recorder] ' + label, error);
+    } catch (_) { /* 诊断本身失败时不再上报，录制从不打断回合 */ }
+  }
+
+  function appVersion() {
+    try {
+      var identity = root.TMWorldIdentity;
+      if (identity && typeof identity.runningAppVersion === 'function') return identity.runningAppVersion() || '';
+    } catch (_) { /* 取不到版本号时留空，不编造 */ }
+    return '';
+  }
+
+  // 请求指纹（cyrb53 的 64 位变体）：只用来认出「重放时这次请求和录的那次是不是同一份」，不可逆，不含原文
+  function fingerprint(value) {
+    var text;
+    try { text = typeof value === 'string' ? value : JSON.stringify(value); } catch (_) { return ''; }
+    if (typeof text !== 'string') return '';
+    var h1 = 0xdeadbeef ^ text.length, h2 = 0x41c6ce57 ^ text.length;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return ('0000000' + (h2 >>> 0).toString(16)).slice(-8) + ('0000000' + (h1 >>> 0).toString(16)).slice(-8);
+  }
+
+  // 调用处：去掉网址目录与 ?v= 戳，只留「函数 (文件:行:列)」，桌面、手机与开发侧脚本写法一致
+  function frameName(line) {
+    return String(line || '').trim().replace(/^at\s+/, '').replace(/([^\s()]+):(\d+):(\d+)/g, function(_, where, row, col) {
+      var file = String(where).split('?')[0].split('#')[0].split(/[\/\\]/).pop();
+      return file + ':' + row + ':' + col;
+    });
+  }
+  var OWN_FILE = 'tm-turn-recorder.js';
+  function callSite() {
+    var limit = Error.stackTraceLimit, stack = '';
+    try { Error.stackTraceLimit = 6; stack = String(new Error().stack || ''); }
+    catch (_) { stack = ''; /* 取不到调用处时各掷都记在同一处，退化为按总顺序 */ }
+    finally { Error.stackTraceLimit = limit; }
+    // 跳过本模块自己的几帧（录与放走的内部函数不同），取掷骰的函数与它的调用方
+    var frames = stack.split('\n').slice(1).filter(function(line) { return line.indexOf(OWN_FILE) < 0; });
+    return frameName(frames[0]) + ' <- ' + frameName(frames[1]);
+  }
+
+  function installDice() {
+    if (nativeRandom) return;
+    nativeRandom = Math.random;
+    Math.random = function random() {
+      if (mode === 'record' && work && !work.diceFull) return recordDie();
+      if (mode === 'replay' && work && play && play.dice !== 'off') return replayDie();
+      return nativeRandom();
+    };
+  }
+
+  function recordDie() {
+    var value = nativeRandom();
+    try {
+      if (tape.dice.length >= LIMITS.dice) { work.diceFull = true; tape.truncated.dice = true; return value; }
+      var index = -1;
+      if (tape.dice.length < LIMITS.diceSites) {
+        var site = callSite();
+        index = work.siteIndex.get(site);
+        if (index === undefined) { index = tape.sites.length; tape.sites.push(site); work.siteIndex.set(site, index); }
+      }
+      tape.dice.push([index, value]);
+    } catch (error) { report(error, 'dice'); }
+    return value;
+  }
+
+  function replayDie() {
+    play.diceUsed++;
+    if (play.dice === 'seq') {
+      if (play.seqCursor < play.seq.length) return play.seq[play.seqCursor++];
+    } else {
+      var index = play.siteIndex.get(callSite());
+      if (index !== undefined) {
+        var queue = play.bySite[index] || [], at = play.siteCursor[index] || 0;
+        if (at < queue.length) { play.siteCursor[index] = at + 1; return queue[at]; }
+      } else if (play.unsitedCursor < play.unsited.length) {
+        return play.unsited[play.unsitedCursor++];
+      }
+    }
+    play.diceMiss++;
+    return nativeRandom();
+  }
+
+  // 报错只留名字、消息与简单字段；形似密钥的串一律隐去
+  function scrub(text) {
+    return String(text).replace(/\b(sk|ak|rk|key|token)[-_][A-Za-z0-9_\-]{6,}/gi, '$1-[已隐去]');
+  }
+  function describeError(error) {
+    var out = { name: String(error && error.name || 'Error').slice(0, 80), message: scrub(String(error && error.message || error || '')).slice(0, 2000) };
+    if (error && typeof error === 'object') {
+      Object.keys(error).forEach(function(key) {
+        var value = error[key];
+        if (key === 'stack' || !(typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) return;
+        out.fields = out.fields || {};
+        out.fields[key] = typeof value === 'string' ? scrub(value).slice(0, 500) : value;
+      });
+    }
+    return out;
+  }
+  function rebuildError(info) {
+    var error = new Error(info && info.message || '');
+    error.name = info && info.name || 'Error';
+    if (info && info.fields) Object.keys(info.fields).forEach(function(key) { error[key] = info.fields[key]; });
+    error._tmReplayed = true;
+    return error;
+  }
+
+  function modelOf(request) {
+    var body = Array.isArray(request) ? request[0] : request;
+    return body && typeof body === 'object' && !Array.isArray(body) && typeof body.model === 'string' ? body.model.slice(0, 80) : '';
+  }
+
+  function remember(t, w, kind, id, n, fp, model, started, ok, value) {
+    try {
+      if (w !== work || t !== tape) { w.late++; return; } // 这一盘已收尾：晚到的回答不算本回合
+      if (t.calls.length >= LIMITS.calls) { t.truncated.ai = true; return; }
+      var entry = { kind: kind, id: id, n: n, fp: fp, seq: ++w.seq, ms: Math.max(0, Date.now() - started) };
+      if (model) entry.model = model;
+      if (ok) {
+        var encoded = JSON.stringify(value);
+        if (typeof encoded !== 'string') entry.skipped = 'unencodable';
+        else if (encoded.length > LIMITS.callChars || w.chars + encoded.length > LIMITS.totalChars) { entry.skipped = 'size'; t.truncated.ai = true; }
+        else { entry.value = encoded; w.chars += encoded.length; }
+      } else {
+        entry.error = describeError(value);
+      }
+      t.calls.push(entry);
+    } catch (error) { report(error, 'remember ' + kind + '|' + id); }
+  }
+
+  function replayCall(kind, id, n, fp, opts, run) {
+    var key = kind + '|' + id + '#' + n, entry = play.index.get(key);
+    if (!entry || entry.skipped) { play.miss.push(entry ? key + '（' + entry.skipped + '）' : key); return run(); }
+    var value;
+    if (!entry.error) {
+      try { value = JSON.parse(entry.value); }
+      catch (_) { play.miss.push(key + '（录制损坏）'); return run(); }
+    }
+    play.used.add(key);
+    play.hits++;
+    if (entry.fp && fp && entry.fp !== fp) play.changed.push(key);
+    if (entry.error) return Promise.reject(rebuildError(entry.error));
+    if (kind === 'stream' && opts) {
+      if (typeof opts.onChunk === 'function') opts.onChunk(value);
+      if (typeof opts.onDone === 'function') opts.onDone(value);
+    }
+    return Promise.resolve(value);
+  }
+
+  // AI 口子：kind = json | tools | stream；request 只取指纹与模型名；run 是原来的调用
+  function call(kind, request, opts, run) {
+    if (!work || !KINDS[kind] || (mode !== 'record' && mode !== 'replay')) return run();
+    var t = tape, w = work;
+    var id = String(opts && (opts.id || opts.label) || '').slice(0, 120);
+    var key = kind + '|' + id;
+    var n = (w.ordinals.get(key) || 0) + 1;
+    w.ordinals.set(key, n);
+    var fp = fingerprint(request);
+    if (mode === 'replay') return replayCall(kind, id, n, fp, opts, run);
+    var model = modelOf(request), started = Date.now(), pending;
+    try { pending = run(); }
+    catch (error) { remember(t, w, kind, id, n, fp, model, started, false, error); throw error; }
+    return Promise.resolve(pending).then(function(value) {
+      remember(t, w, kind, id, n, fp, model, started, true, value);
+      return value;
+    }, function(error) {
+      remember(t, w, kind, id, n, fp, model, started, false, error);
+      throw error;
+    });
+  }
+
+  function freshWork() {
+    return { ordinals: new Map(), siteIndex: new Map(), seq: 0, chars: 0, late: 0, diceFull: false };
+  }
+
+  // 点「过回合」冻结世界之后调用：开始录（重放时则从头照着放）
+  function begin(meta) {
+    try {
+      meta = meta || {};
+      if (mode === 'record' && tape) finish('superseded');
+      installDice();
+      work = freshWork();
+      if (play) {
+        play.siteCursor = []; play.unsitedCursor = 0; play.seqCursor = 0;
+        mode = 'replay';
+        return true;
+      }
+      var gm = root.GM || {};
+      tape = {
+        format: FORMAT, version: VERSION, app: appVersion(),
+        turn: Number(gm.turn) || 0, sid: String(gm.sid || ''),
+        campaignId: String(gm._campaignId || ''), timelineId: String(gm._timelineId || ''),
+        transactionId: String(meta.transactionId || ''), court: !!meta.court,
+        startedAt: Date.now(), endedAt: 0, outcome: '', endTurn: 0, snapshotId: '',
+        calls: [], sites: [], dice: [], truncated: {}
+      };
+      mode = 'record';
+      return true;
+    } catch (error) {
+      report(error, 'begin');
+      mode = 'off'; work = null;
+      return false;
+    }
+  }
+
+  // 这一回合提交、回滚或存档待核对时调用：收尾，留作「最近一回合」
+  function finish(outcome, info) {
+    try {
+      info = info || {};
+      if (mode === 'replay') { if (play) play.outcome = String(outcome || ''); mode = 'off'; work = null; return true; }
+      if (mode !== 'record' || !tape) return false;
+      if (info.transactionId && tape.transactionId && String(info.transactionId) !== tape.transactionId) return false;
+      tape.outcome = String(outcome || '');
+      tape.endedAt = Date.now();
+      tape.endTurn = Number(root.GM && root.GM.turn) || 0;
+      if (info.snapshotId) tape.snapshotId = String(info.snapshotId);
+      if (info.error) tape.error = describeError(info.error);
+      if (work && work.late) tape.late = work.late;
+      last = tape;
+      tape = null; work = null; mode = 'off';
+      return true;
+    } catch (error) {
+      report(error, 'finish');
+      tape = null; work = null; mode = 'off';
+      return false;
+    }
+  }
+
+  // 开发侧：照这一盘重放。dice = site（按调用处，默认）| seq（按总顺序）| off（不照放随机数）
+  function replay(recording, options) {
+    if (!recording || recording.format !== FORMAT || recording.version !== VERSION) throw new Error('不是可重放的回合录制（格式 ' + FORMAT + ' v' + VERSION + '）');
+    options = options || {};
+    var index = new Map(), siteIndex = new Map(), bySite = [], unsited = [], seq = [];
+    (recording.calls || []).forEach(function(entry) {
+      if (entry && KINDS[entry.kind]) index.set(entry.kind + '|' + entry.id + '#' + entry.n, entry);
+    });
+    (recording.sites || []).forEach(function(site, i) { siteIndex.set(site, i); });
+    (recording.dice || []).forEach(function(pair) {
+      var at = pair[0], value = pair[1];
+      seq.push(value);
+      if (at >= 0) (bySite[at] = bySite[at] || []).push(value);
+      else unsited.push(value);
+    });
+    play = {
+      index: index, siteIndex: siteIndex, bySite: bySite, unsited: unsited, seq: seq,
+      dice: options.dice === 'seq' || options.dice === 'off' ? options.dice : 'site',
+      hits: 0, miss: [], changed: [], used: new Set(), outcome: '',
+      diceUsed: 0, diceMiss: 0, siteCursor: [], unsitedCursor: 0, seqCursor: 0
+    };
+    return true;
+  }
+  function replayReport() {
+    if (!play) return null;
+    var unused = [];
+    play.index.forEach(function(entry, key) { if (!play.used.has(key)) unused.push(key); });
+    return {
+      outcome: play.outcome, hits: play.hits, miss: play.miss.slice(), changed: play.changed.slice(), unused: unused,
+      dice: { mode: play.dice, recorded: play.seq.length, used: play.diceUsed, miss: play.diceMiss }
+    };
+  }
+  function stopReplay() {
+    play = null;
+    if (mode === 'replay') { mode = 'off'; work = null; }
+  }
+
+  TM.TurnRecorder = {
+    format: FORMAT, version: VERSION, limits: LIMITS,
+    begin: begin, finish: finish, call: call,
+    active: function() { return !!work; },
+    last: function() { return last; },
+    replay: replay, replayReport: replayReport, stopReplay: stopReplay
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

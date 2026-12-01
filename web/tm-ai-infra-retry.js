@@ -171,7 +171,10 @@ async function _aiBudgetedRetryWait(ms, signal, budget) {
 async function _aiFetchWithRetry(url, body, signal, opts) {
   var recovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
   var execute = function(next) { return _aiFetchWithRetryUncached(url, body, signal, next); };
-  return recovery && !(opts && opts._recoveryValidationRetry) ? recovery.jsonRequest(url, body, signal, opts, execute) : execute(opts);
+  var run = function() { return recovery && !(opts && opts._recoveryValidationRetry) ? recovery.jsonRequest(url, body, signal, opts, execute) : execute(opts); };
+  // 回合录制：录下这一回合拿到的回答（重放时照录下的回）；不录不放时原样直通（见 tm-turn-recorder.js）
+  var recorder = globalThis.TM && globalThis.TM.TurnRecorder;
+  return recorder ? recorder.call('json', body, opts, run) : run();
 }
 async function _aiFetchWithRetryUncached(url, body, signal, opts) {
   if (globalThis.TM && TM.RecoveryAdapters) opts = TM.RecoveryAdapters.beginNormal(opts);

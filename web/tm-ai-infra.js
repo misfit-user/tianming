@@ -829,9 +829,9 @@ async function callAI(prompt,maxTok,signal,tier,opts){
  *   - fallback: true 表示走了文本→JSON 解析路径
  */
 async function callAIWithTools(prompt, tools, opts) {
-  var recovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
+  var recovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery, recorder = globalThis.TM && globalThis.TM.TurnRecorder; // recorder：回合录制，录下这一回合拿到的回答（见 tm-turn-recorder.js）
   var execute = function(next) { return globalThis.TM && TM.RecoveryRuntime ? TM.RecoveryRuntime.tools(prompt, tools, next, _callAIWithToolsUncached) : _callAIWithToolsUncached(prompt, tools, next); };
-  try { return await (recovery ? recovery.toolRequest(prompt, tools, opts, execute) : execute(opts)); }
+  try { var run = function() { return recovery ? recovery.toolRequest(prompt, tools, opts, execute) : execute(opts); }; return await (recorder ? recorder.call('tools', [prompt, tools], opts, run) : run()); }
   catch (e) { return { text: '', toolCalls: [], error: { code: e && e.code === 'AI_ABORTED' ? 'aborted' : e && e.code === 'AI_STALE_WORLD' ? 'tool-stale' : 'tool-call-failed', status: Number(e && e.status) || 0 } }; }
 }
 async function _callAIWithToolsUncached(prompt, tools, opts) {
@@ -1263,13 +1263,13 @@ async function callAIMessages(messages,maxTok,signal,tier,opts){
 // Stream transport implementation is owned by the preceding tm-ai-infra-retry.js.
 async function callAIMessagesStream(messages, maxTok, opts) {
   var execute = function(next) { return _aiWithStreamScope(next, function(scoped) { return _callAIMessagesStreamQueued(messages, maxTok, scoped); }); };
-  var recovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
-  return recovery ? recovery.streamRequest('messages', messages, maxTok, opts, execute) : execute(opts);
+  var recovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery, recorder = globalThis.TM && globalThis.TM.TurnRecorder; // recorder：回合录制，录下这一回合拿到的回答（见 tm-turn-recorder.js）
+  var run = function() { return recovery ? recovery.streamRequest('messages', messages, maxTok, opts, execute) : execute(opts); }; return recorder ? recorder.call('stream', [messages, maxTok], opts, run) : run();
 }
 async function callAIBodyStream(finalizedBody, opts) {
   var execute = function(next) { return _aiWithStreamScope(next, function(scoped) { return _callAIBodyStreamQueued(finalizedBody, scoped); }); };
-  var recovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
-  return recovery ? recovery.streamRequest('body', finalizedBody, null, opts, execute) : execute(opts);
+  var recovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery, recorder = globalThis.TM && globalThis.TM.TurnRecorder; // recorder：回合录制，录下这一回合拿到的回答（见 tm-turn-recorder.js）
+  var run = function() { return recovery ? recovery.streamRequest('body', finalizedBody, null, opts, execute) : execute(opts); }; return recorder ? recorder.call('stream', [finalizedBody], opts, run) : run();
 }
 async function _callAIMessagesStreamQueued(messages, maxTok, opts) {
   opts = opts || {};

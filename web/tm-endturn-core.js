@@ -732,6 +732,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
   if (!_tmCommitEndTurnTransaction(txn)) throw new Error('回合提交时世界身份已变化');
   var responseRecovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
   if (responseRecovery) responseRecovery.finish(txn, 'committed');
+  if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('committed', { transactionId: txn.transactionId, snapshotId: txn.preEndTurnSnapshotId });
   if (ctx.meta.canonicalWorldSnapshot && typeof _tmAdoptCommittedWorldSnapshot === 'function') {
     var adopted = false;
     try { adopted = _tmAdoptCommittedWorldSnapshot(
@@ -827,6 +828,8 @@ async function _endTurnCore(options){
   _turnTxn = _tmCaptureEndTurnTransaction();
   // 必须在后朝标记、busy/commit barrier 及校准写入之前冻结点击时世界。
   var _preCommittedState = _tmCapturePreEndTurnCommittedState(_turnTxn);
+  // 回合录制：从这里起录下本回合每个 AI 回答与每次随机数（只读，不改推演），报问题时可原样重跑这一回合
+  if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.begin({ transactionId: _turnTxn.transactionId, court: !!(options && options.postTurnCourt) });
   // Freeze the elapsed interval before any asynchronous inference or settings
   // changes. The existing turn transaction restores this on failure.
   if (window.TM && TM.SimTime) TM.SimTime.prepare(GM);
@@ -1121,6 +1124,7 @@ async function _endTurnCore(options){
     if (error && error.code === 'SAVE_WRITE_UNCONFIRMED') {
       if (_turnTxn) _turnTxn.saveWriteUnconfirmed = true;
       if (_responseRecovery) _responseRecovery.finish(_turnTxn, 'unconfirmed', error);
+      if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('unconfirmed', { transactionId: _turnTxn && _turnTxn.transactionId, snapshotId: _turnTxn && _turnTxn.preEndTurnSnapshotId, error: error });
       if (!_turnTxn || GM === _turnTxn.gmRef && P === _turnTxn.pRef) {
         GM.busy = true; // arch-ok end-turn owner freezes writes while canonical outcome is unknown
         GM._endTurnBusy = false; // arch-ok end-turn owner ends spinner without claiming a rollback
@@ -1133,6 +1137,7 @@ async function _endTurnCore(options){
     }
     if (_turnTxn) _tmRollbackEndTurnTransaction(_turnTxn, error);
     if (_responseRecovery) await _responseRecovery.finish(_turnTxn, "failed", error);
+    if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('failed', { transactionId: _turnTxn && _turnTxn.transactionId, snapshotId: _turnTxn && _turnTxn.preEndTurnSnapshotId, error: error });
     // 回滚会恢复点击前 GM；严格预检诊断通过既有写主重新附着，避免 core
     // 直接闯入 _unappliedChanges 子树或新建第二套失败状态。
     if (error && Array.isArray(error.writebackFailures)) {

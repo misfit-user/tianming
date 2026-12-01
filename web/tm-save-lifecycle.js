@@ -1691,27 +1691,10 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
     _tmRunCriticalLoadStep('office holder synchronization', function() {
       if (typeof _offSyncHoldersFromChars === 'function') _offSyncHoldersFromChars({ importSeats: true, dedupChars: !GM.startContext, force: true });
     });
-    // 官制officialTitle同步——确保ch.officialTitle与GM.officeTree一致
-    if (GM.officeTree && GM.chars) {
-      (function _syncTitles(nodes) {
-        nodes.forEach(function(n) {
-          (n.positions||[]).forEach(function(p) {
-            var _names = [];
-            if (typeof _offAllHolders === 'function') {
-              _names = _tmRunCriticalLoadStep('office holder enumeration', function() { return _offAllHolders(p) || []; });
-            }
-            if (!_names.length && p.holder) _names = [p.holder];
-            _names.forEach(function(_nm, _idx) {
-              var _sch = GM.chars.find(function(c){ return GM.startContext ? c.id === p.holderId : c.name === _nm; });
-              if (!_sch) return;
-              if (typeof _offAddCharOfficeTitle === 'function') _offAddCharOfficeTitle(_sch, p.name, { concurrent: _idx > 0 || !!_sch.officialTitle });
-              else if (!_sch.officialTitle) _sch.officialTitle = p.name;
-            });
-          });
-          if (n.subs) _syncTitles(n.subs);
-        });
-      })(GM.officeTree);
-    }
+    // 读档不再把官制树上的座位名反写回人物官衔：上一步从人物官衔派生官制树，坐上的人都有一条官衔对得上这一座，
+    //   反写只会把「模糊对上」的座位变成一条精确官衔——下次读档它锁住这一座，原先那条官衔空出来，又被模糊补进别的空缺
+    //   （12-01：天启七年首辅黄立极读两次档多坐了翰林院学士、冯铨多坐了翰林院侍读学士，阉党占官跟着涨）。
+    //   开局时剧本写好的任职照旧回填官衔（tm-patches-start.js），那是剧本数据，不是派生结果。
     // 确保所有字段有默认值
     _ensureGMDefaults();
     _ensurePDefaults();

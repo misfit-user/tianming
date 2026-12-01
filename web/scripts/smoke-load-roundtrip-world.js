@@ -6,6 +6,7 @@
 // 本测：node 里装 index.html 的全部脚本与完整官方剧本（天启七年），开局后摆成「第 2 回合、第 1 回合已结算」，
 //   同一局里存 → 读 → 存 → 读 → 存，比读档前后：
 //   ① 财政：读档不征当回合的税、不付当回合的俸饷——征税与固定开支的回合记号不动，太仓、内帑、各地库银分文不动
+//   ② 官职：读档不把官制树的座位名反写成人物官衔——官衔不长，谁坐哪一座不变（原先第二次读档首辅多坐翰林院学士）
 // 运行：node web/scripts/smoke-load-roundtrip-world.js
 'use strict';
 
@@ -109,6 +110,28 @@ function leafStock(G) {
   })(G.adminHierarchy && G.adminHierarchy.player && G.adminHierarchy.player.divisions);
   return Math.round(sum);
 }
+// 官制树上谁坐哪一座（只数有名有姓的在任者）；人物身上的官衔
+function seats(G) {
+  const out = [];
+  (function walk(nodes, chain) {
+    (nodes || []).forEach((n) => {
+      if (!n) return;
+      (n.positions || []).forEach((p) => {
+        const names = (p && Array.isArray(p.actualHolders) ? p.actualHolders : []).filter((h) => h && h.generated !== false && h.name).map((h) => h.name);
+        if (names.length) out.push(chain + (n.name || '') + '/' + (p.name || '') + '=' + names.join('、'));
+      });
+      walk(n.subs, chain + (n.name || '') + '>');
+    });
+  })(G.officeTree, '');
+  return out;
+}
+function titles(G) {
+  return (G.chars || []).filter((c) => c && (c.officialTitle || c.concurrentTitle)).map((c) => (c.id || c.name) + ':' + (c.officialTitle || '') + '|' + (c.concurrentTitle || ''));
+}
+function sameList(a, b, label) {
+  const extra = b.filter((x) => !a.includes(x)), gone = a.filter((x) => !b.includes(x));
+  ok(!extra.length && !gone.length && a.length === b.length, label + ' ' + JSON.stringify({ 多了: extra.slice(0, 4), 少了: gone.slice(0, 4) }));
+}
 function purse(G) {
   return {
     taxTurn: G._lastCascadeTaxTurn, expenseTurn: G._lastFixedExpenseTurn,
@@ -139,6 +162,13 @@ function purse(G) {
   ok(JSON.stringify(p1) === JSON.stringify(p0), '读一次档，太仓、内帑、各地库银分文不动 ' + JSON.stringify({ before: p0, after: p1 }));
   ok(JSON.stringify(p2) === JSON.stringify(p1), '再读一次，照样不动 ' + JSON.stringify({ before: p1, after: p2 }));
 
-  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动');
+  // ② 官职：读档不把座位名反写成官衔，官衔不长、空缺不被模糊补人
+  ok(seats(S0.GM).length > 50 && titles(S0.GM).length > 50, '开局官制树与人物官衔都在');
+  sameList(titles(S0.GM), titles(S1.GM), '读一次档，人物官衔不变');
+  sameList(seats(S0.GM), seats(S1.GM), '读一次档，谁坐哪一座不变');
+  sameList(titles(S1.GM), titles(S2.GM), '再读一次，人物官衔不变');
+  sameList(seats(S1.GM), seats(S2.GM), '再读一次，谁坐哪一座不变');
+
+  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变');
   process.exit(0);
 })().catch((error) => { console.error('[smoke-load-roundtrip-world] FAIL', error && error.stack || error); process.exit(1); });

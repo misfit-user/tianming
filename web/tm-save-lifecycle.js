@@ -1423,6 +1423,9 @@ function fullLoadGame(data, loadOptions) {
 async function _fullLoadGameImpl(data, loadOptions){
   var _loadTxn = _tmCaptureLoadTransaction();
   if (typeof window !== 'undefined') window._tmActiveLoadTransaction = _loadTxn;
+  // 存档出自哪个版本：读之前先看，读成后提示，读不出时说明原因（从不因版本拦档）
+  var _saveWriter = (typeof window !== 'undefined' && window.TMWorldIdentity && window.TMWorldIdentity.saveWriter) || null;
+  var _saveWriterCheck = _saveWriter ? _saveWriter.inspect(data) : null;
   try {
     await _fullLoadGameApplyImpl(data, loadOptions, _loadTxn);
     if (loadOptions && typeof loadOptions.beforeCommit === 'function') {
@@ -1433,6 +1436,7 @@ async function _fullLoadGameImpl(data, loadOptions){
     if (typeof window !== 'undefined' && window._tmActiveLoadTransaction === _loadTxn) {
       window._tmActiveLoadTransaction = null;
     }
+    if (_saveWriter) _saveWriter.accept(_saveWriterCheck, GM);
     try {
       if (typeof window !== 'undefined' && window._tmWorldRollbackActive && window._tmWorldRollbackActive.failed) {
         window._tmWorldRollbackActive = null;
@@ -1470,6 +1474,7 @@ async function _fullLoadGameImpl(data, loadOptions){
         };
       }
     }
+    if (_saveWriter) _saveWriter.explainFailure(error, _saveWriterCheck);
     throw error;
   }
 }
@@ -2505,6 +2510,10 @@ function _buildSaveState(options){
     pWorking = prepared.P;
   }
   var pSnapshot = _tmStripAiKeyInPlace(pWorking);
+  // 存档记下写它的游戏版本（读档时据此提示，从不拦档）；只写快照，不动正在玩的世界
+  if (typeof window !== 'undefined' && window.TMWorldIdentity && window.TMWorldIdentity.saveWriter) {
+    window.TMWorldIdentity.saveWriter.stamp(gmSnapshot, sourceGM);
+  }
   if (mapAliases.length) pSnapshot._mapAliasesOfGM = mapAliases;
   // P.gameState 只允许出现在 project 外壳的最外层；清掉旧读档遗留的嵌套僵尸再装当前快照。
   try { if (pSnapshot && pSnapshot.gameState) delete pSnapshot.gameState; } catch (_) {}

@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "5235b25699575e0c5cbe57c4d08c5d8893494413f8b91899e60f88dd883d2ee6",
-      "size": 164273
+      "sha256": "7d06738067ab94f4687d8c0bd748fda0a390a3f7efd271c6b4d7b7d8bc608a66",
+      "size": 165023
     },
     {
       "path": "tm-save-manager.js",
@@ -6151,8 +6151,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "4e94a9497eb3b9826fbd9969b6b459aad7705b14b04d17d18c13de0f7b4840c6",
-      "size": 143258
+      "sha256": "e7d5ff059d4e8c1f6ece5077ae7395e63c3583829ff336f7b853703c078be17c",
+      "size": 143259
     },
     {
       "path": "tm-start-selector.js",
@@ -6376,8 +6376,8 @@
     },
     {
       "path": "tm-world-identity.js",
-      "sha256": "399479d213b0fa4677ba9b545811f0faf6cbe8f321013a32b7554bbe7dc1ed70",
-      "size": 2959
+      "sha256": "0752c976498e955196eb3afe6e6f50f48cff0a4235855a25f6b1068b2518802e",
+      "size": 13458
     },
     {
       "path": "tm-world-reactors.js",

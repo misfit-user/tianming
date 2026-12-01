@@ -4856,8 +4856,8 @@
     },
     {
       "path": "tm-faction-membership.js",
-      "sha256": "8fd923825d3f5113e91803915685fe05997adff33530753b1c73ae8e9c87a360",
-      "size": 57891
+      "sha256": "4aee0fe06f76d4a3020964a2efe790ad22ec8a2bf8a702dcce819cfc856a61b3",
+      "size": 58186
     },
     {
       "path": "tm-faction-npc-chaoyi.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "a0ef3c60feb070d7f705eb19ab3cc58c834f95ca8441c5bdf3bac0a0ad8dde57",
+      "sha256": "39d2a659e5d51e0349bbba0c548adf45fcca659df4d241709dab892b4ffecb50",
       "size": 143444
     },
     {

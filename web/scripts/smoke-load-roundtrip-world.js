@@ -196,6 +196,16 @@ function purse(G) {
     }); })(GM.adminHierarchy && GM.adminHierarchy.player && GM.adminHierarchy.player.divisions);
     return JSON.stringify(out);
   })()`, sandbox);
+  // 第 1 回合里打过一仗：明朝廷的一格易主给后金（走回合里真实的易主函数），再存档。挑地图上最后一格名字不重的明朝廷格子，
+  //   避开上面测族群信仰的三处
+  const taken = JSON.parse(vm.runInContext(`(function(){
+    var map = GM.mapData || GM.map, n = {};
+    map.regions.forEach(function(r){ n[r.name] = (n[r.name] || 0) + 1; });
+    var ming = GM.facs.find(function(f){ return f.name === '明朝廷'; });
+    var cell = map.regions.slice().reverse().find(function(r){ var o = r.currentOwner || r.owner; return (o === ming.id || o === ming.name) && n[r.name] === 1; });
+    TM.FactionMembership.applyProvinceTransfers([{ regionRef: cell.id, newOwner: '后金', reason: '往返测试：战后易主' }]);
+    return JSON.stringify({ id: cell.id, name: cell.name });
+  })()`, sandbox));
   const S0 = save(sandbox);
   await load(sandbox, S0);
   const S1 = save(sandbox);
@@ -240,8 +250,12 @@ function purse(G) {
   ok(!territoryMismatch(S0.GM).length, '开局：每家的领土就是它占的格子 ' + JSON.stringify(territoryMismatch(S0.GM).slice(0, 4)));
   ok(!territoryMismatch(S1.GM).length, '读一次档，领土仍是它占的格子（原先科尔沁蒙古一格地读一次长成 7 项）' + JSON.stringify(territoryMismatch(S1.GM).slice(0, 4)));
   ok(!territoryMismatch(S2.GM).length, '再读一次，照样 ' + JSON.stringify(territoryMismatch(S2.GM).slice(0, 4)));
+  const owns = (S, fac) => (cellsByFaction(S.GM)[fac] || []).some((r) => r.id === taken.id);
+  ok(owns(S0, '后金') && owns(S1, '后金') && owns(S2, '后金'), '战后易主的「' + taken.name + '」存档前、读一次、读两次都归后金');
   const lists = (S) => JSON.stringify((S.GM.facs || []).map((f) => [f.name, f.territories, f.provinceIds]));
-  ok(lists(S1) === lists(S0) && lists(S2) === lists(S1), '读档前后各家领土清单一字不变（地图上没有格子的势力也不动）');
+  const houjin = (S) => { const f = S.GM.facs.find((x) => x.name === '后金'); return JSON.stringify([f.territories.slice(-2), f.provinceIds.slice(-2)]); };
+  ok(lists(S1) === lists(S0) && lists(S2) === lists(S1), '读档前后各家领土清单一字不变（地图上没有格子的势力也不动；打过仗易主的那一格也不被改写）'
+    + JSON.stringify({ 读前: houjin(S0), 读后: houjin(S1) }));
 
   console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变，门生名单不长，族群信仰构成不被盖掉，势力领土就是实际占的格子');
   process.exit(0);

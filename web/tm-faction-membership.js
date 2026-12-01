@@ -505,7 +505,9 @@
           rec.region.events=(rec.region.events ? rec.region.events+'\n' : '')+reason;
         }
       }
-      (g.facs || []).forEach(function(f) { if (!f || !f.name) return; list(f,'territories',rec.key); list(f,'provinceIds',rec.id); if (Array.isArray(f.territory)) list(f,'territory',rec.key); });
+      // 领土与 provinceIds 都记这一格的名字（名字重了才记编号），同 getProvinces、每回合与读档重数时的写法：
+      //   原先 provinceIds 记编号，打过仗存的档一读就被改写成名字（12-01：后金取皮岛，读档 ming-28-p08→皮岛）
+      (g.facs || []).forEach(function(f) { if (!f || !f.name) return; list(f,'territories',rec.key); list(f,'provinceIds',rec.key); if (Array.isArray(f.territory)) list(f,'territory',rec.key); });
       if (oldName!==newName && g.provinceStats) {
         var history=g.provinceStats[rec.name] || g.provinceStats[rec.id];
         if (history) { remember(history); history._factionHistory=(history._factionHistory || []).concat([{from:oldName,to:newName,turn:turn,reason:reason}]); }

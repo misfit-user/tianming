@@ -369,7 +369,11 @@ function updateProvinceEconomy() {
     var totalTax = 0;
     var totalRecruits = 0;
 
-    faction.territories.forEach(function(territory) {
+    // 按它地上每一格底下记着的账加（TM.FactionMembership.getProvinceAccounts）：拿格子名直接找账会漏掉记在子区划上的账，
+    //   原先天启七年科尔沁、土默特、喀尔喀、瓦剌、哈萨克、野人女真、葡萄牙·澳门七家每回合税入、兵源都算成 0
+    var _fm = typeof TM !== 'undefined' && TM && TM.FactionMembership;
+    var _accounts = _fm && typeof _fm.getProvinceAccounts === 'function' ? _fm.getProvinceAccounts(faction.name) : faction.territories;
+    _accounts.forEach(function(territory) {
       var province = GM.provinceStats[territory];
       if (province && province.owner === faction.name) {
         totalTax += province.taxRevenue;

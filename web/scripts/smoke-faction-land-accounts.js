@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// smoke-faction-land-accounts.js — 势力地上的账，按它占的格子底下记着的账算（2026-12-01）
+//
+// 背景：地图上一格底下可以记好几笔账（格子上的 accountingLeafNames；天启七年科尔沁一格底下记着科尔沁左翼、右翼……6 笔）。
+//   每回合给势力算税入、兵源，原先拿领土里的格子名直接去 GM.provinceStats 找账。格子名下没有账，
+//   草原诸部七家每回合都算成 0。
+// 本测：vm 装 tm-faction-membership.js 与 tm-endturn-province.js，摆一个小世界：
+//   草原部占「北原」一格，这一格底下记着左翼、中翼、右翼三笔账；中原国占「东州」一格，账就记在格子名下；
+//   起事者地图上一格都没有，账上占着「山寨」。
+//   ① 真跑一遍 updateProvinceEconomy：每家的税入、兵源等于它名下这些账在这一回合算出来的数之和，草原部不再是 0
+//   ② getProvinceAccounts：草原部是那三笔子区划的账，中原国是格子自己那笔，起事者仍是它领土清单上的地名
+// 运行：node web/scripts/smoke-faction-land-accounts.js
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.resolve(__dirname, '..');
+let checks = 0;
+function ok(cond, msg) { if (!cond) throw new Error(msg); checks++; }
+
+function world() {
+  const acct = (owner, population) => ({ owner, population, wealth: 62, stability: 66, development: 58, corruption: 30, unrest: 10, taxLevel: '中', terrain: '平原' });
+  const GM = {
+    turn: 3, vars: {}, playerInfo: {},
+    facs: [
+      { id: 'fa', name: '草原部', territories: ['北原'], provinceIds: ['北原'] },
+      { id: 'fb', name: '中原国', territories: ['东州'], provinceIds: ['东州'] },
+      { id: 'fc', name: '起事者', territories: ['山寨'], provinceIds: ['山寨'] }
+    ],
+    mapData: { provinceMigration: [], regions: [
+      { id: 'r1', name: '北原', owner: 'fa', currentOwner: 'fa', accountingLeafNames: ['左翼', '中翼', '右翼'] },
+      { id: 'r2', name: '东州', owner: 'fb', currentOwner: 'fb', accountingLeafNames: ['东州'] }
+    ] },
+    _provinceToFaction: {},
+    provinceStats: {
+      '左翼': acct('草原部', 60000), '中翼': acct('草原部', 40000), '右翼': acct('草原部', 30000),
+      '东州': acct('中原国', 200000), '山寨': acct('起事者', 20000)
+    }
+  };
+  const ctx = {
+    console: { log() {}, info() {}, warn() {}, error() {} }, GM, P: { conf: {} },
+    Math, Date, JSON, Object, Array, Number, String, Boolean, RegExp, Set, Map, isFinite, parseInt, parseFloat, isNaN,
+    clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), getTimeRatio: () => 1 / 12
+  };
+  ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx; ctx.TM = {};
+  vm.createContext(ctx);
+  ['tm-faction-membership.js', 'tm-endturn-province.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
+  return ctx;
+}
+
+const ctx = world();
+const FM = ctx.TM.FactionMembership;
+
+// ① 每回合的税入、兵源（先跑：原先的毛病就出在这里）
+vm.runInContext('updateProvinceEconomy()', ctx);
+const G = ctx.GM, total = (keys, field) => keys.reduce((s, k) => s + (Number(G.provinceStats[k][field]) || 0), 0);
+const [steppe, central, rebels] = G.facs;
+const steppeTax = total(['左翼', '中翼', '右翼'], 'taxRevenue'), steppeRecruits = total(['左翼', '中翼', '右翼'], 'militaryRecruits');
+ok(steppeTax > 0 && steppeRecruits > 0, '这一回合三笔账都算出了税与兵源 ' + JSON.stringify({ steppeTax, steppeRecruits }));
+ok(steppe.income === steppeTax, '草原部税入 = 三笔账的税之和（原先拿格子名找账，算成 0）' + JSON.stringify({ income: steppe.income, steppeTax }));
+ok(steppe.militaryForce === steppeRecruits, '草原部兵源 = 三笔账的兵源之和 ' + JSON.stringify({ militaryForce: steppe.militaryForce, steppeRecruits }));
+ok(central.income === G.provinceStats['东州'].taxRevenue && central.militaryForce === G.provinceStats['东州'].militaryRecruits, '中原国照旧是东州那一笔');
+ok(rebels.income === G.provinceStats['山寨'].taxRevenue && rebels.income > 0, '起事者照旧按领土清单上的山寨那一笔');
+
+// ② 名下的账
+ok(JSON.stringify(FM.getProvinceAccounts('草原部')) === JSON.stringify(['左翼', '中翼', '右翼']), '草原部名下是「北原」一格底下记着的三笔账 ' + JSON.stringify(FM.getProvinceAccounts('草原部')));
+ok(JSON.stringify(FM.getProvinceAccounts('fa')) === JSON.stringify(['左翼', '中翼', '右翼']), '按势力编号问也一样');
+ok(JSON.stringify(FM.getProvinceAccounts('中原国')) === JSON.stringify(['东州']), '中原国的账就记在格子名下');
+ok(JSON.stringify(FM.getProvinceAccounts('起事者')) === JSON.stringify(['山寨']), '地图上一格都没有的起事者，仍按它领土清单上的地名');
+
+console.log('[smoke-faction-land-accounts] PASS ' + checks + ' 项：势力名下的账按它占的格子底下记着的账算，每回合税入、兵源是这些账之和');

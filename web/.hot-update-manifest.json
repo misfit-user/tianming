@@ -4716,8 +4716,8 @@
     },
     {
       "path": "tm-endturn-province.js",
-      "sha256": "cb2a4d9a9dcf5e2bd837a513973c4cb204bf4eaf58dd78a5548a347559eb706c",
-      "size": 119853
+      "sha256": "6612e1ffbe0217fdda18e8c40d3733758c8f38c81f8ab59f71c81d199920a3c7",
+      "size": 120367
     },
     {
       "path": "tm-endturn-qiaozhi.js",
@@ -4856,8 +4856,8 @@
     },
     {
       "path": "tm-faction-membership.js",
-      "sha256": "4aee0fe06f76d4a3020964a2efe790ad22ec8a2bf8a702dcce819cfc856a61b3",
-      "size": 58186
+      "sha256": "46a42ad66009ea93ecd795edb375022c7e40ac5e0f2ca3191a705c9f19e40a3b",
+      "size": 59638
     },
     {
       "path": "tm-faction-npc-chaoyi.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "39d2a659e5d51e0349bbba0c548adf45fcca659df4d241709dab892b4ffecb50",
+      "sha256": "0f4e25ca753efa94fe19f1c8cabf0133d22445ab091438bc39b62c99c78e56dd",
       "size": 143444
     },
     {

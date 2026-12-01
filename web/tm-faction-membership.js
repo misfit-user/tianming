@@ -577,6 +577,25 @@
     return out;
   }
 
+  // 一家势力地上的账目（GM.provinceStats 的键）：它占的每一格底下记着的账——格子上的 accountingLeafNames；
+  //   格子没记账目子区划时，就是格子自己那一笔。地图上一格都没有的势力，仍按它的领土清单（剧本写的地名）。
+  //   按「格子名」直接去找账会漏掉记在子区划上的账：天启七年科尔沁蒙古那一格的账记在科尔沁左翼、右翼……6 个子区划上。
+  function getProvinceAccounts(factionName) {
+    var g=_gm(); if (!g) return [];
+    var fac=_findFac(factionName) || _findFacById(factionName), name=fac ? fac.name : factionName;
+    var cells=getProvinces(name), out=[], seen=new Set();
+    function add(k) { k=String(k); if (!seen.has(k)) { seen.add(k); out.push(k); } }
+    if (!cells.length) { ((fac && Array.isArray(fac.territories)) ? fac.territories : []).forEach(add); return out; }
+    var map=g.mapData || g.map, byId=new Map(), byName=new Map();
+    ((map && map.regions) || []).forEach(function(r) { if (!r) return; byId.set(String(r.id),r); if (!byName.has(r.name)) byName.set(r.name,r); });
+    cells.forEach(function(k) {
+      var r=byId.get(String(k)) || byName.get(k);
+      var leaves=r && Array.isArray(r.accountingLeafNames) ? r.accountingLeafNames.filter(Boolean) : [];
+      if (leaves.length) leaves.forEach(add); else add(k);
+    });
+    return out;
+  }
+
   // 批量易主先校验，国家派生与地图刷新只在全批成功后执行。
   function assignProvince(provName,newFacName,opts){
     if(!provName)return false;opts=opts || {};
@@ -1049,6 +1068,7 @@
     assignProvince: assignProvince,
     applyProvinceTransfers: applyProvinceTransfers,
     getProvinces: getProvinces,
+    getProvinceAccounts: getProvinceAccounts,
     bulkReassignProvinces: bulkReassignProvinces,
     migrateProvinceOwnership: migrateProvinceOwnership
   };

@@ -4401,8 +4401,8 @@
     },
     {
       "path": "tm-class-engine.js",
-      "sha256": "226727868b4133976eefbc5d2dd6ed46edb867e607359075520070f23846f848",
-      "size": 56991
+      "sha256": "1641bd1665781041e5eec96c682e0318716bede2572103afcd58944344c5635a",
+      "size": 57765
     },
     {
       "path": "tm-class-minxin-bridge.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "9fe3a6ced69cf97adfc82241eb5dc3f9c5d7ea6357dc80a1af54ca250183781c",
+      "sha256": "55742fdb08b2f075f3cfce56f0a91230aef9c8ee867e9c7f05546266e457d31a",
       "size": 143444
     },
     {

@@ -1002,7 +1002,10 @@
     return result;
   }
 
-  function refreshClassPhase(root, cls) {
+  // 起事钟（酝酿满 12 格转起事）只在回合里走。进游戏（开局、读档、桌面存档后重进画面）走 bootstrap，传 hold：
+  //   本局判过阶段的（lastTurn 已记）原样不动——不走钟、不改阶段、不重写告警；从没判过的（新开局）照常做头一次判定。
+  //   （12-01：原先每进一次游戏钟走一格，读一次档就能把酝酿 11 格的阶层推成起事，再读一次又打回酝酿 1 格）
+  function refreshClassPhase(root, cls, options) {
     var source = ensureRootContainers(root);
     ensureClassRuntime(cls);
     var revolt = cls.unrestLevels && parseTurnNumber(cls.unrestLevels.revolt);
@@ -1010,6 +1013,9 @@
     var sat = parseTurnNumber(cls.satisfaction);
     var rf = Number(cls._radicalFrac) || 0;   // 乱民比例(B·政治蓄水池)作起义独立触发：蓄水满则起义，即便瞬时满意度未到阈
     var state = cls.revoltState || (cls.revoltState = { phase: 'calm', turns: 0, lastTurn: 0, note: '' });
+    if (options && options.hold && parseTurnNumber(state.lastTurn) > 0) {
+      return { className: cls.name || '', phase: state.phase || 'calm', changed: false, turns: state.turns, revolt: revolt, satisfaction: sat };
+    }
     var phase = state.phase || 'calm';
     var nextPhase = phase;
     var note = '';
@@ -1103,7 +1109,7 @@
         if (options.writeSize !== false) cls.size = formatSizeText(cls._populationShare) + "（交叉观察）";
         result.bridged++; result.refreshed++;
         result.classes.push({ name:cls.name, keys:resolvePopulationKeys(cls, source), mouths:view.mouths, observation:true, valid:view.valid });
-        result.alerts.push(refreshClassPhase(source, cls));
+        result.alerts.push(refreshClassPhase(source, cls, { hold: mode === 'bootstrap' }));
         return;
       }
       var keys = resolvePopulationKeys(cls, source);
@@ -1149,7 +1155,7 @@
         mouths: parseTurnNumber(cls._populationMouths),
         phase: cls.revoltState && cls.revoltState.phase || 'calm'
       });
-      result.alerts.push(refreshClassPhase(source, cls));
+      result.alerts.push(refreshClassPhase(source, cls, { hold: mode === 'bootstrap' }));
     });
     return result;
   }

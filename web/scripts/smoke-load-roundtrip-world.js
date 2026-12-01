@@ -7,6 +7,7 @@
 //   同一局里存 → 读 → 存 → 读 → 存，比读档前后：
 //   ① 财政：读档不征当回合的税、不付当回合的俸饷——征税与固定开支的回合记号不动，太仓、内帑、各地库银分文不动
 //   ② 官职：读档不把官制树的座位名反写成人物官衔——官衔不长，谁坐哪一座不变（原先第二次读档首辅多坐翰林院学士）
+//   ③ 门生：读档不把门生名单再追加一遍——每人门生数不变、没有重复（原先每读一次档名单长一截）
 // 运行：node web/scripts/smoke-load-roundtrip-world.js
 'use strict';
 
@@ -132,6 +133,12 @@ function sameList(a, b, label) {
   const extra = b.filter((x) => !a.includes(x)), gone = a.filter((x) => !b.includes(x));
   ok(!extra.length && !gone.length && a.length === b.length, label + ' ' + JSON.stringify({ 多了: extra.slice(0, 4), 少了: gone.slice(0, 4) }));
 }
+// 每人的门生名单（读档时编号迁移会把人名换成编号，所以只比人数与重复，不比写法）
+function students(G) {
+  const out = {};
+  (G.chars || []).forEach((c) => { if (c && Array.isArray(c.studentsIds) && c.studentsIds.length) out[c.id || c.name] = c.studentsIds.map(String); });
+  return out;
+}
 function purse(G) {
   return {
     taxTurn: G._lastCascadeTaxTurn, expenseTurn: G._lastFixedExpenseTurn,
@@ -169,6 +176,15 @@ function purse(G) {
   sameList(titles(S1.GM), titles(S2.GM), '再读一次，人物官衔不变');
   sameList(seats(S1.GM), seats(S2.GM), '再读一次，谁坐哪一座不变');
 
-  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变');
+  // ③ 门生
+  const st0 = students(S0.GM), st1 = students(S1.GM), st2 = students(S2.GM);
+  const counts = (st) => Object.keys(st).sort().map((k) => k + ':' + st[k].length);
+  const dupes = (st) => Object.keys(st).filter((k) => new Set(st[k]).size !== st[k].length);
+  ok(Object.keys(st0).length >= 3, '开局有人收了门生');
+  sameList(counts(st0), counts(st1), '读一次档，每人门生数不变');
+  ok(!dupes(st1).length && !dupes(st2).length, '门生名单没有重复 ' + JSON.stringify(dupes(st1).concat(dupes(st2)).slice(0, 3)));
+  ok(JSON.stringify(st2) === JSON.stringify(st1), '再读一次，门生名单一字不变');
+
+  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变，门生名单不长');
   process.exit(0);
 })().catch((error) => { console.error('[smoke-load-roundtrip-world] FAIL', error && error.stack || error); process.exit(1); });

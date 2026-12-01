@@ -275,12 +275,28 @@
         if (mentorOfStudents[mn].indexOf(c.name) < 0) mentorOfStudents[mn].push(c.name);
       });
     });
+    // 门生名单按「人名或编号」认人：读档时编号迁移已把名单里的人名换成编号，只按人名查重就会再追加一遍，
+    //   每读一次档名单长一截（12-01）；旧档里已经重复的项只留第一个
+    var idByName = Object.create(null);
+    GM.chars.forEach(function(c) {
+      if (!c || !c.name) return;
+      var cid = c.id == null ? '' : String(c.id).trim();
+      idByName[c.name] = c.name in idByName ? '' : cid; // 重名的不凭编号认
+    });
     GM.chars.forEach(function(c) {
       var list = mentorOfStudents[c.name] || [];
       if (!Array.isArray(c.studentsIds)) c.studentsIds = [];
-      list.forEach(function(s) {
-        if (c.studentsIds.indexOf(s) < 0) c.studentsIds.push(s);
+      var seen = Object.create(null), kept = [], changed = false;
+      c.studentsIds.forEach(function(k) {
+        var key = String(k);
+        if (key in seen) { changed = true; return; }
+        seen[key] = true; kept.push(k);
       });
+      list.forEach(function(s) {
+        if (s in seen || (idByName[s] && idByName[s] in seen)) return;
+        seen[s] = true; kept.push(s); changed = true;
+      });
+      if (changed) c.studentsIds = kept;
     });
     // Step 2: 同年(差 3 岁内·同党·同为官)
     // 成本高·只按需·这里跳过强关联·留给 AI 推断

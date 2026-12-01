@@ -335,13 +335,17 @@ function enterGame(){
     if (!nativeBalances && !_openingFiscal && typeof CascadeTax !== 'undefined' && typeof CascadeTax.previewBudget === 'function') {
       _entryBudget = CascadeTax.previewBudget({game:GM,faction:'player',turnDays:typeof _getDaysPerTurn === 'function' ? _getDaysPerTurn() : 30});
     }
+    // 旧账目「补首回合」的实收实支只在新开局头一次进游戏时做；读档、桌面存档后重进画面不征税、不付俸饷，这一期照常留给过回合
+    //   （12-01：原先读档在这里把当回合的税先收了、俸饷军饷先付了，回合末见「本回合已征」便跳过——一回合的结算挪到读档那一刻、
+    //   用的是读档时的世界，这一回合手里的钱也凭读档多出一截）
+    var _legacyFirstEntry = !nativeBalances && !_openingFiscal && GM._isFreshNewGame === true && GM.turn === 1;
     if (_entryBudget && typeof CascadeTax.applyBudgetSnapshot === 'function') {
       CascadeTax.applyBudgetSnapshot({game:GM,faction:'player',budget:_entryBudget,turnDays:_entryBudget.period.days});
-    } else if (!nativeBalances && !_openingFiscal && typeof CascadeTax !== 'undefined' && typeof CascadeTax.collect === 'function') {
+    } else if (_legacyFirstEntry && typeof CascadeTax !== 'undefined' && typeof CascadeTax.collect === 'function') {
       try { CascadeTax.collect(); } catch(_ctInitE) { _tmStartupIssue('CascadeTax 首轮征税失败', _ctInitE, true); }
     }
     // 固定支出：俸禄+军饷+宫廷（endTurn 本来每回合跑·此处补首回合）
-    if (!nativeBalances && !_openingFiscal && !_entryBudget && typeof FixedExpense !== 'undefined' && typeof FixedExpense.collect === 'function') {
+    if (_legacyFirstEntry && !_entryBudget && typeof FixedExpense !== 'undefined' && typeof FixedExpense.collect === 'function') {
       try {
         var _feR = FixedExpense.collect();
         if (GM.turn === 1) console.log('[enterGame-T1] FixedExpense 首回合结算:', _feR && _feR.turnExpense);

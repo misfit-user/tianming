@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+// smoke-load-roundtrip-world.js — 读档不改世界（2026-12-01）
+//
+// 背景：读档走 fullLoadGame → enterGame。enterGame 里一路初始化原是给新开局写的，读档、桌面版存档对话框存完或取消
+//   也都走它，于是读一次档世界就被改一点：起事钟走一格、当回合的税先收了、俸饷先付了……
+// 本测：node 里装 index.html 的全部脚本与完整官方剧本（天启七年），开局后摆成「第 2 回合、第 1 回合已结算」，
+//   同一局里存 → 读 → 存 → 读 → 存，比读档前后：
+//   ① 财政：读档不征当回合的税、不付当回合的俸饷——征税与固定开支的回合记号不动，太仓、内帑、各地库银分文不动
+// 运行：node web/scripts/smoke-load-roundtrip-world.js
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const HEADLESS = path.join(__dirname, 'headless-smoke.js');
+const SID = 'sc-tianqi7-1627';
+
+let checks = 0;
+function ok(cond, msg) { if (!cond) throw new Error(msg); checks++; }
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function loadHeadlessHelpers() {
+  const source = fs.readFileSync(HEADLESS, 'utf8')
+    .replace(/^#![^\n]*\n/, '')
+    .replace(/\nmain\(\);\s*$/, '\nreturn { makeStubs, parseIndexHtmlScripts };');
+  const factory = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', source);
+  return factory(require, process, __dirname, HEADLESS, { exports: {} }, {});
+}
+
+// 浏览器的计时器句柄是数字；Node 的是对象，被存进世界后存档深拷贝会撞循环引用
+function installBrowserTimers(win) {
+  const handles = new Map();
+  let next = 1;
+  const make = (repeat) => (fn, ms, ...args) => {
+    const id = next++;
+    const run = () => {
+      if (!repeat) handles.delete(id);
+      try { if (typeof fn === 'function') fn(...args); } catch (_) { /* 游戏里的计时任务出错不拦本测；本测只比存档 */ }
+    };
+    handles.set(id, repeat ? setInterval(run, ms) : setTimeout(run, ms));
+    return id;
+  };
+  const clear = (id) => { const h = handles.get(id); if (h) { clearTimeout(h); clearInterval(h); handles.delete(id); } };
+  Object.assign(win, { setTimeout: make(false), setInterval: make(true), clearTimeout: clear, clearInterval: clear });
+  win.requestAnimationFrame = (cb) => win.setTimeout(() => cb(Date.now()), 16);
+  win.cancelAnimationFrame = clear;
+}
+
+function bootGame() {
+  const helpers = loadHeadlessHelpers();
+  const env = helpers.makeStubs();
+  const win = env.win;
+  win.console = { log() {}, info() {}, debug() {}, warn() {}, error() {} };
+  installBrowserTimers(win);
+  Object.assign(win, { TextEncoder, TextDecoder, Blob, Response, CompressionStream, DecompressionStream });
+  win.crypto = require('crypto').webcrypto;
+  win.location.href = 'http://localhost/index.html';
+  win.location.search = '';
+  win.document.body.insertAdjacentHTML = function () {};
+  win.document.head.insertAdjacentHTML = function () {};
+  win.document.documentElement.insertAdjacentHTML = function () {};
+  win.AbortController = class { constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} }; } abort() { this.signal.aborted = true; } };
+  win.fetch = () => Promise.reject(new Error('读档往返测试不联网'));
+  win.tianming = { writeTurnData: async () => ({ ok: true }), autoSave: async () => ({ ok: true }), saveGame: async () => ({ ok: true }) };
+  const sandbox = vm.createContext(win);
+  const scripts = helpers.parseIndexHtmlScripts({ includeLazyScenarios: false });
+  const cutoff = scripts.findIndex((src) => path.basename(src) === 'tm-test-harness.js');
+  const loadScripts = cutoff >= 0 ? scripts.slice(0, cutoff) : scripts;
+  const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'bundled-scenarios/manifest.json'), 'utf8'));
+  const selected = catalog.entries.find((entry) => entry.id === SID);
+  ok(selected && selected.scriptUrl, '官方剧本目录里要有天启七年');
+  if (!loadScripts.includes(selected.scriptUrl)) loadScripts.push(selected.scriptUrl);
+  loadScripts.forEach((src) => {
+    const node = sandbox.document.createElement('script');
+    node.src = new URL(src, 'http://localhost/index.html').href;
+    sandbox.document.currentScript = node;
+    try { vm.runInContext(fs.readFileSync(path.join(ROOT, src), 'utf8'), sandbox, { filename: src, timeout: 30000 }); }
+    finally { sandbox.document.currentScript = null; }
+  });
+  vm.runInContext(`
+    showLoading = function(){}; hideLoading = function(){}; toast = function(){}; showTurnResult = function(){};
+    ['renderGameState','renderMemorials','renderQiju','renderJishi','renderBiannian','renderShijiList','renderRenwuList','renderMap'].forEach(function(n){ window[n] = function(){}; });
+    aiDeepReadScenario = async function(){}; aiPlanScenarioForInference = async function(){};
+    aiPlanFactionMatrix = async function(){}; aiPlanFirstTurnEvents = async function(){};
+    if (typeof TM_SaveDB !== 'undefined' && TM_SaveDB) TM_SaveDB.save = async function(){ return true; };
+    if (!P.ai) P.ai = {};
+    P.ai.key = 'roundtrip-key'; P.ai.url = 'http://roundtrip.invalid/v1/chat/completions'; P.ai.model = 'roundtrip-model';
+  `, sandbox, { timeout: 30000 });
+  return sandbox;
+}
+
+function save(sandbox) {
+  return JSON.parse(vm.runInContext(`JSON.stringify(_buildSaveState({ format: 'idb', detach: true }))`, sandbox, { timeout: 60000 }));
+}
+async function load(sandbox, state) {
+  await vm.runInContext(`fullLoadGame(${JSON.stringify({ gameState: state })}, { source: 'roundtrip-smoke' })`, sandbox, { timeout: 60000 });
+  await delay(800);
+}
+
+function leafStock(G) {
+  let sum = 0;
+  (function walk(divs) {
+    (divs || []).forEach((d) => {
+      if (d && Array.isArray(d.children) && d.children.length) walk(d.children);
+      else if (d && d.publicTreasury && d.publicTreasury.money) sum += Number(d.publicTreasury.money.stock) || 0;
+    });
+  })(G.adminHierarchy && G.adminHierarchy.player && G.adminHierarchy.player.divisions);
+  return Math.round(sum);
+}
+function purse(G) {
+  return {
+    taxTurn: G._lastCascadeTaxTurn, expenseTurn: G._lastFixedExpenseTurn,
+    guoku: Math.round(Number(G.guoku && G.guoku.money) || 0),
+    neitang: Math.round(Number(G.neitang && G.neitang.money) || 0),
+    regions: leafStock(G)
+  };
+}
+
+(async () => {
+  const sandbox = bootGame();
+  vm.runInContext(`_pendingUseMap = true; _pendingMapModeSid = '${SID}'; _pendingMapModeAt = Date.now(); doActualStart('${SID}');`, sandbox, { timeout: 60000 });
+  await delay(1500);
+  ok(sandbox.GM && sandbox.GM.running && sandbox.GM.chars.length >= 100, '天启七年开局');
+
+  // 摆成「第 2 回合、第 1 回合已结算」：两种回合记号都停在第 1 回合（过完第 1 回合、还没读过档的存档就是这样）
+  vm.runInContext(`GM.turn = 2; GM._lastCascadeTaxTurn = 1; GM._lastFixedExpenseTurn = 1;`, sandbox);
+  const S0 = save(sandbox);
+  await load(sandbox, S0);
+  const S1 = save(sandbox);
+  await load(sandbox, S1);
+  const S2 = save(sandbox);
+
+  // ① 财政
+  const p0 = purse(S0.GM), p1 = purse(S1.GM), p2 = purse(S2.GM);
+  ok(p0.taxTurn === 1 && p0.expenseTurn === 1 && p0.guoku > 0 && p0.neitang > 0, '读档前：第 2 回合，征税与固定开支都停在第 1 回合，太仓内帑有钱 ' + JSON.stringify(p0));
+  ok(p1.taxTurn === 1 && p1.expenseTurn === 1, '读档不征当回合的税、不付当回合的俸饷：回合记号仍停在第 1 回合 ' + JSON.stringify(p1));
+  ok(JSON.stringify(p1) === JSON.stringify(p0), '读一次档，太仓、内帑、各地库银分文不动 ' + JSON.stringify({ before: p0, after: p1 }));
+  ok(JSON.stringify(p2) === JSON.stringify(p1), '再读一次，照样不动 ' + JSON.stringify({ before: p1, after: p2 }));
+
+  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动');
+  process.exit(0);
+})().catch((error) => { console.error('[smoke-load-roundtrip-world] FAIL', error && error.stack || error); process.exit(1); });

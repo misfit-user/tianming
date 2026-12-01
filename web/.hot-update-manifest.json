@@ -4996,8 +4996,8 @@
     },
     {
       "path": "tm-game-loop.js",
-      "sha256": "4e258b8ea757a1f8f205102cb3fb7e5e00c627fb9bbcd37196d97bedcda4181e",
-      "size": 111487
+      "sha256": "56b53460774793ff9a89814da565fa878a8fb53d97afc72a9c3c76f203764599",
+      "size": 112027
     },
     {
       "path": "tm-game-ui-shell.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "55742fdb08b2f075f3cfce56f0a91230aef9c8ee867e9c7f05546266e457d31a",
+      "sha256": "30d98550a1b1fbdd28451e4252202a66c66bd8e62c461192004a4fb0ddb3e511",
       "size": 143444
     },
     {

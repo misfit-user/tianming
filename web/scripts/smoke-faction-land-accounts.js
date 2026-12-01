@@ -9,6 +9,8 @@
 //   起事者地图上一格都没有，账上占着「山寨」。
 //   ① 真跑一遍 updateProvinceEconomy：每家的税入、兵源等于它名下这些账在这一回合算出来的数之和，草原部不再是 0
 //   ② getProvinceAccounts：草原部是那三笔子区划的账，中原国是格子自己那笔，起事者仍是它领土清单上的地名
+//   ③ 派生经济的治理系数（NPC 年税入乘它）看这一格底下各笔账：草原部的账安稳富庶时高于 1、民乱四起时低于 1，
+//     年税入跟着变（原先格子名下找不到账，一律按 1）；账就记在格子名下的中原国，算法与原先一样
 // 运行：node web/scripts/smoke-faction-land-accounts.js
 'use strict';
 
@@ -46,7 +48,7 @@ function world() {
   };
   ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx; ctx.TM = {};
   vm.createContext(ctx);
-  ['tm-faction-membership.js', 'tm-endturn-province.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
+  ['tm-faction-paradigm.js', 'tm-faction-membership.js', 'tm-endturn-province.js', 'tm-faction-derived-economy.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
   return ctx;
 }
 
@@ -70,4 +72,20 @@ ok(JSON.stringify(FM.getProvinceAccounts('fa')) === JSON.stringify(['左翼', '�
 ok(JSON.stringify(FM.getProvinceAccounts('中原国')) === JSON.stringify(['东州']), '中原国的账就记在格子名下');
 ok(JSON.stringify(FM.getProvinceAccounts('起事者')) === JSON.stringify(['山寨']), '地图上一格都没有的起事者，仍按它领土清单上的地名');
 
-console.log('[smoke-faction-land-accounts] PASS ' + checks + ' 项：势力名下的账按它占的格子底下记着的账算，每回合税入、兵源是这些账之和');
+// ③ 派生经济的治理系数
+const FDE = ctx.TM.FactionDerivedEconomy, entry = { provinces: ['北原'], metrics: { totalSoldiers: 0, armyCount: 0, arrearsArmies: 0 }, armies: [] };
+const setSteppe = (fields) => ['左翼', '中翼', '右翼'].forEach((k) => Object.assign(G.provinceStats[k], fields));
+setSteppe({ stability: 80, wealth: 75, corruption: 20, unrest: 5 });
+const calm = FDE._computeOne(steppe, entry);
+setSteppe({ stability: 20, wealth: 30, corruption: 70, unrest: 90 });
+const troubled = FDE._computeOne(steppe, entry);
+ok(calm.governanceFactor > 1, '草原部那一格底下的账安稳富庶，治理系数高于 1（原先格子名下找不到账，一律按 1）' + JSON.stringify({ calm: calm.governanceFactor }));
+ok(troubled.governanceFactor < 1, '三笔账民乱四起、吏治败坏，治理系数低于 1 ' + JSON.stringify({ troubled: troubled.governanceFactor }));
+ok(troubled.annualTaxIncome < calm.annualTaxIncome, '年税入跟着治理系数变 ' + JSON.stringify({ calm: calm.annualTaxIncome, troubled: troubled.annualTaxIncome }));
+const centralEntry = { provinces: ['东州'], metrics: entry.metrics, armies: [] };
+const withLeaves = FDE._computeOne(central, centralEntry).governanceFactor;
+delete G.mapData.regions[1].accountingLeafNames;
+const plain = FDE._computeOne(central, centralEntry).governanceFactor;
+ok(withLeaves === plain && withLeaves !== 1, '账就记在格子名下的中原国：记不记子区划，治理系数一样（与原先算法相同）' + JSON.stringify({ withLeaves, plain }));
+
+console.log('[smoke-faction-land-accounts] PASS ' + checks + ' 项：势力名下的账按它占的格子底下记着的账算，每回合税入、兵源是这些账之和，NPC 治理系数看格子底下各笔账');

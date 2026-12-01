@@ -260,20 +260,29 @@
       var ps = GMx && GMx.provinceStats;
       if (!ps) return;
       var sum = 0, n = 0;
+      // 一格底下可以记好几笔账（格子上的 accountingLeafNames，见 TM.FactionMembership.getCellAccounts）：这一格的治理状况
+      //   取它底下各笔账的平均。原先拿格子名直接找账，天启七年草原诸部那几格一笔都找不到，治理系数一律按 1 算。
+      var FM = global.TM && global.TM.FactionMembership;
       (entry.provinces || []).forEach(function (p) {
-        var st = ps[p];
-        if (!st) return;
-        var f = 1;
-        if (isFinite(Number(st.stability))) f += (Number(st.stability) - 55) / 100 * 0.25;
-        if (isFinite(Number(st.wealth))) f += (Number(st.wealth) - 55) / 100 * 0.25;
-        if (isFinite(Number(st.corruption))) f -= Math.max(0, Number(st.corruption) - 30) / 100 * 0.20;
-        if (isFinite(Number(st.unrest))) f -= Math.max(0, Number(st.unrest) - 30) / 100 * 0.25;
+        var keys = FM && typeof FM.getCellAccounts === 'function' ? FM.getCellAccounts(p) : [p];
+        var fsum = 0, fn = 0;
+        keys.forEach(function (k) {
+          var st = ps[k];
+          if (!st) return;
+          var f = 1;
+          if (isFinite(Number(st.stability))) f += (Number(st.stability) - 55) / 100 * 0.25;
+          if (isFinite(Number(st.wealth))) f += (Number(st.wealth) - 55) / 100 * 0.25;
+          if (isFinite(Number(st.corruption))) f -= Math.max(0, Number(st.corruption) - 30) / 100 * 0.20;
+          if (isFinite(Number(st.unrest))) f -= Math.max(0, Number(st.unrest) - 30) / 100 * 0.25;
+          fsum += f; fn++;
+        });
+        if (!fn) return;
         var accountWeight=1;
         if (sourcePartition) {
           var cell=(accountingMap.regions || []).find(function(r){return r.id===p || r.name===p;});
           if (cell) accountWeight=Math.max(0,Number(cell.data && cell.data.legacyFiscalWeight)||0);
         }
-        sum += f*accountWeight; n += accountWeight;
+        sum += (fsum / fn)*accountWeight; n += accountWeight;
       });
       if (n > 0) governanceFactor = _clamp(sum / n, 0.6, 1.15);
     })();

@@ -586,14 +586,24 @@
     var cells=getProvinces(name), out=[], seen=new Set();
     function add(k) { k=String(k); if (!seen.has(k)) { seen.add(k); out.push(k); } }
     if (!cells.length) { ((fac && Array.isArray(fac.territories)) ? fac.territories : []).forEach(add); return out; }
+    var lookup=_cellLookup(g);
+    cells.forEach(function(k) { _cellAccounts(lookup,k).forEach(add); });
+    return out;
+  }
+  // 一格底下记着的账：格子上的 accountingLeafNames，没记就是格子自己那一笔（格子名，名字重了是编号）
+  function _cellLookup(g) {
     var map=g.mapData || g.map, byId=new Map(), byName=new Map();
     ((map && map.regions) || []).forEach(function(r) { if (!r) return; byId.set(String(r.id),r); if (!byName.has(r.name)) byName.set(r.name,r); });
-    cells.forEach(function(k) {
-      var r=byId.get(String(k)) || byName.get(k);
-      var leaves=r && Array.isArray(r.accountingLeafNames) ? r.accountingLeafNames.filter(Boolean) : [];
-      if (leaves.length) leaves.forEach(add); else add(k);
-    });
-    return out;
+    return { byId:byId, byName:byName };
+  }
+  function _cellAccounts(lookup, ref) {
+    var r=lookup.byId.get(String(ref)) || lookup.byName.get(ref);
+    var leaves=r && Array.isArray(r.accountingLeafNames) ? r.accountingLeafNames.filter(Boolean).map(String) : [];
+    return leaves.length ? leaves : [String(ref)];
+  }
+  function getCellAccounts(cellRef) {
+    var g=_gm(); if (!g || cellRef === undefined || cellRef === null || cellRef === '') return [];
+    return _cellAccounts(_cellLookup(g), cellRef);
   }
 
   // 批量易主先校验，国家派生与地图刷新只在全批成功后执行。
@@ -1069,6 +1079,7 @@
     applyProvinceTransfers: applyProvinceTransfers,
     getProvinces: getProvinces,
     getProvinceAccounts: getProvinceAccounts,
+    getCellAccounts: getCellAccounts,
     bulkReassignProvinces: bulkReassignProvinces,
     migrateProvinceOwnership: migrateProvinceOwnership
   };

@@ -4826,8 +4826,8 @@
     },
     {
       "path": "tm-faction-derived-economy.js",
-      "sha256": "ea6f47fe177b91e67beef6e9d2dc024a0c15e9e0d60dc03a070d0140eb83c06c",
-      "size": 19257
+      "sha256": "279c6e86d69dd7eaf6807ea21636a5aa4edf7e817fb2e41db697681f548b6e56",
+      "size": 19878
     },
     {
       "path": "tm-faction-derived-health.js",
@@ -4856,8 +4856,8 @@
     },
     {
       "path": "tm-faction-membership.js",
-      "sha256": "46a42ad66009ea93ecd795edb375022c7e40ac5e0f2ca3191a705c9f19e40a3b",
-      "size": 59638
+      "sha256": "3cb43dede4a576240682b6a50c8be80ab2ceddbe54a4e6aa7094e3731e08c985",
+      "size": 60208
     },
     {
       "path": "tm-faction-npc-chaoyi.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0f4e25ca753efa94fe19f1c8cabf0133d22445ab091438bc39b62c99c78e56dd",
+      "sha256": "3bdc40346457f1887d955e56a8fdfffe433901f56448783a9dde293bc4b617cd",
       "size": 143444
     },
     {

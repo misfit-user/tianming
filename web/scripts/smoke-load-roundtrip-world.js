@@ -8,6 +8,7 @@
 //   ① 财政：读档不征当回合的税、不付当回合的俸饷——征税与固定开支的回合记号不动，太仓、内帑、各地库银分文不动
 //   ② 官职：读档不把官制树的座位名反写成人物官衔——官衔不长，谁坐哪一座不变（原先第二次读档首辅多坐翰林院学士）
 //   ③ 门生：读档不把门生名单再追加一遍——每人门生数不变、没有重复（原先每读一次档名单长一截）
+//   ④ 族群与信仰：读档不拿朝代预设盖掉剧本写的（或回合里演变出的）各地构成
 // 运行：node web/scripts/smoke-load-roundtrip-world.js
 'use strict';
 
@@ -156,6 +157,20 @@ function purse(G) {
 
   // 摆成「第 2 回合、第 1 回合已结算」：两种回合记号都停在第 1 回合（过完第 1 回合、还没读过档的存档就是这样）
   vm.runInContext(`GM.turn = 2; GM._lastCascadeTaxTurn = 1; GM._lastFixedExpenseTurn = 1;`, sandbox);
+  // 过完第 1 回合时，户口账里各地的族群、信仰构成已是剧本写的那份：取三处有剧本构成的地区照样摆上
+  const authored = vm.runInContext(`(function(){
+    var out = {}, byRegion = GM.population && GM.population.byRegion || {};
+    (function walk(divs){ (divs || []).forEach(function(d){
+      if (!d) return;
+      if (Object.keys(out).length < 3 && byRegion[d.id] && d.byEthnicity && Object.keys(d.byEthnicity).length && d.byFaith && Object.keys(d.byFaith).length) {
+        out[d.id] = { byEthnicity: JSON.parse(JSON.stringify(d.byEthnicity)), byFaith: JSON.parse(JSON.stringify(d.byFaith)) };
+        byRegion[d.id].byEthnicity = JSON.parse(JSON.stringify(d.byEthnicity));
+        byRegion[d.id].byFaith = JSON.parse(JSON.stringify(d.byFaith));
+      }
+      walk(d.children);
+    }); })(GM.adminHierarchy && GM.adminHierarchy.player && GM.adminHierarchy.player.divisions);
+    return JSON.stringify(out);
+  })()`, sandbox);
   const S0 = save(sandbox);
   await load(sandbox, S0);
   const S1 = save(sandbox);
@@ -185,6 +200,15 @@ function purse(G) {
   ok(!dupes(st1).length && !dupes(st2).length, '门生名单没有重复 ' + JSON.stringify(dupes(st1).concat(dupes(st2)).slice(0, 3)));
   ok(JSON.stringify(st2) === JSON.stringify(st1), '再读一次，门生名单一字不变');
 
-  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变，门生名单不长');
+  // ④ 族群与信仰
+  const expected = JSON.parse(authored);
+  const mix = (S) => JSON.stringify(Object.keys(expected).map((id) => { const r = S.GM.population.byRegion[id] || {}; return [id, r.byEthnicity, r.byFaith]; }));
+  ok(Object.keys(expected).length === 3, '找到三处剧本写了族群信仰构成的地区');
+  const want = JSON.stringify(Object.keys(expected).map((id) => [id, expected[id].byEthnicity, expected[id].byFaith]));
+  ok(mix(S0) === want, '读档前：这三处是剧本写的构成');
+  ok(mix(S1) === want, '读一次档，剧本写的族群信仰构成不被朝代预设盖掉 ' + mix(S1).slice(0, 200));
+  ok(mix(S2) === want, '再读一次，照样不变');
+
+  console.log('[smoke-load-roundtrip-world] PASS ' + checks + ' 项：天启七年第 2 回合的存档读两次，财政分文不动，官职与官衔不变，门生名单不长，族群信仰构成不被盖掉');
   process.exit(0);
 })().catch((error) => { console.error('[smoke-load-roundtrip-world] FAIL', error && error.stack || error); process.exit(1); });

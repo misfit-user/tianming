@@ -4801,8 +4801,8 @@
     },
     {
       "path": "tm-ethnic-religion.js",
-      "sha256": "8cc71a69d9810f6f75d96362a5e2ca74dfc1454b6c45a1f01c6cd8ef2646bc60",
-      "size": 36630
+      "sha256": "6fbf08a1eb75f8acd1a4e767eef666dfc794510b345cfcd7cd834f440504f4a6",
+      "size": 37265
     },
     {
       "path": "tm-event-bus.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "8df6a139e119ef216fbef47c148363425525e38235711925efc1198388274cff",
+      "sha256": "e4dc78ab2a98831a94d208ea1332255615c2bfe803bcf16f67b9d6f3517960df",
       "size": 143444
     },
     {

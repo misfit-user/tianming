@@ -56,10 +56,14 @@
     var dy = G.dynasty || '唐';
     var ethnic = DYNASTY_ETHNIC_ENABLE[dy] || DYNASTY_ETHNIC_ENABLE['唐'];
     var faith = DYNASTY_FAITH_ENABLE[dy] || DYNASTY_FAITH_ENABLE['唐'];
+    // 只补空缺：剧本写的、回合里演变出的族群信仰构成不得被朝代预设盖掉。enterGame 每次进游戏都调这里（开局、读档、
+    //   桌面存档后重进画面），原先每进一次都整张换成预设（12-01：天启七年过一回合后的存档，顺天府「汉 0.96·其他 0.04」
+    //   读一次档就成了明代预设「han 0.9·mongol 0.03…」）
     if (G.population.byRegion) {
       Object.values(G.population.byRegion).forEach(function(r) {
-        r.byEthnicity = Object.assign({}, ethnic);
-        r.byFaith = Object.assign({}, faith);
+        if (!r || typeof r !== 'object') return;
+        if (!r.byEthnicity || typeof r.byEthnicity !== 'object' || !Object.keys(r.byEthnicity).length) r.byEthnicity = Object.assign({}, ethnic);
+        if (!r.byFaith || typeof r.byFaith !== 'object' || !Object.keys(r.byFaith).length) r.byFaith = Object.assign({}, faith);
       });
     }
   }

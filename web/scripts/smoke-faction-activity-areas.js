@@ -38,10 +38,24 @@ function loadVm(gm, extra) {
   return ctx;
 }
 
-// ① 天启四家迁移 + 读两次档幂等 + 经济只取兵源不取正税
+// ① 天启四家真源声明 + 迁移 + 读两次档幂等 + 经济只取兵源不取正税
 {
   const tianqi = JSON.parse(fs.readFileSync(path.join(REPO, 'scenarios/天启七年·九月（官方）.json'), 'utf8'));
   const targetNames = ['陕北饥民(将起)', '郑氏海商', '播州土司·杨氏(余裔)', '奢安之乱联军'];
+  const expectedNativeAreas = {
+    '陕北饥民(将起)': { name: '陕北饥民流动区', accounts: ['米脂', '延安', '绥德', '清涧', '安塞', '府谷'], kind: '起事', since: 1 },
+    '郑氏海商': { name: '郑氏台海商路', accounts: ['厦门', '金门', '澎湖', '月港', '海澄', '安平海道'], kind: '商路', since: 1 },
+    '播州土司·杨氏(余裔)': { name: '播州余裔山寨', accounts: ['海龙屯故地', '娄山关', '遵义旧治', '草塘寨', '真安州旧地'], kind: '残部', since: 1 },
+    '奢安之乱联军': { name: '奢安水西永宁山地', accounts: ['永宁宣抚司', '水西四十八目', '乌撒', '赤水', '毕节', '叙永山道'], kind: '起事', since: 1 }
+  };
+  targetNames.forEach((n) => {
+    const rawF = (tianqi.factions || []).find((x) => x && x.name === n);
+    const exp = expectedNativeAreas[n];
+    ok(rawF && Array.isArray(rawF.activityAreas) && rawF.activityAreas.length === 1, '天启官方剧本真源 ' + n + ' 已原生声明 1 条 activityAreas');
+    const area = rawF.activityAreas[0];
+    ok(area && area.name === exp.name && area.kind === exp.kind && area.since === exp.since, '天启官方剧本真源 ' + n + ' activityAreas 名称/类别/起始回合匹配: ' + JSON.stringify(area));
+    ok(area && JSON.stringify(area.accounts) === JSON.stringify(exp.accounts), '天启官方剧本真源 ' + n + ' activityAreas.accounts 完整匹配');
+  });
   const facs = (tianqi.factions || []).map((f) => ({
     id: f.id,
     name: f.name,

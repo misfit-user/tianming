@@ -1,6 +1,6 @@
 # 势力「活动范围」计划（2026-12-01，待做）
 
-状态：第一至三刀及验收测试已按 2026-12-02 拍板落地（`tm-faction-membership.js`、`tm-endturn-province.js`、`tm-hongyan-office.js`、`tm-memorials.js`、`tm-endturn-core.js`、`ui/adapter/realm.js`、`smoke-faction-activity-areas.js`）。
+状态：四刀已全部按 2026-12-02 拍板落地并验收通过（`tm-faction-membership.js`、`tm-endturn-province.js`、`tm-hongyan-office.js`、`tm-memorials.js`、`tm-endturn-core.js`、`ui/adapter/realm.js`、`scenarios/天启七年·九月（官方）.json`、`smoke-faction-activity-areas.js`）。
 
 ## 起因
 

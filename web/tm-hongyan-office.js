@@ -1635,7 +1635,17 @@ function _ltIsSafePath(l) {
       if (f.isPlayer || (f.playerRelation||0) >= -20) return false;
       var _fTerr = f.territories || f.territory || [];
       if (typeof _fTerr === 'string') _fTerr = [_fTerr];
-      return _fTerr.indexOf(loc) >= 0;
+      if (_fTerr.indexOf(loc) >= 0) return true;
+      var _fm = typeof TM !== 'undefined' && TM && TM.FactionMembership;
+      if (_fm && typeof _fm.getActivityAreaPlaces === 'function') {
+        if (_fm.getActivityAreaPlaces(f.name).indexOf(loc) >= 0) return true;
+      } else if (Array.isArray(f.activityAreas)) {
+        for (var _ai = 0; _ai < f.activityAreas.length; _ai++) {
+          var _ar = f.activityAreas[_ai];
+          if (_ar && (_ar.name === loc || (Array.isArray(_ar.accounts) && _ar.accounts.indexOf(loc) >= 0))) return true;
+        }
+      }
+      return false;
     });
   }
   if (_inEnemyTerr(_from) || _inEnemyTerr(_to)) return false;
@@ -1714,7 +1724,17 @@ function _ltCalcInterceptRate(l, hostileFacs) {
       if (f.isPlayer || (f.playerRelation||0) >= -20) return false;
       var _fTerr = f.territories || f.territory || [];
       if (typeof _fTerr === 'string') _fTerr = [_fTerr];
-      return _fTerr.indexOf(_loc) >= 0;
+      if (_fTerr.indexOf(_loc) >= 0) return true;
+      var _fm = typeof TM !== 'undefined' && TM && TM.FactionMembership;
+      if (_fm && typeof _fm.getActivityAreaPlaces === 'function') {
+        if (_fm.getActivityAreaPlaces(f.name).indexOf(_loc) >= 0) return true;
+      } else if (Array.isArray(f.activityAreas)) {
+        for (var _ai = 0; _ai < f.activityAreas.length; _ai++) {
+          var _ar = f.activityAreas[_ai];
+          if (_ar && (_ar.name === _loc || (Array.isArray(_ar.accounts) && _ar.accounts.indexOf(_loc) >= 0))) return true;
+        }
+      }
+      return false;
     });
   })();
   if (_inHostile) rate += 0.10;

@@ -56,6 +56,7 @@ const ctx = world();
 const FM = ctx.TM.FactionMembership;
 
 // ① 每回合的税入、兵源（先跑：原先的毛病就出在这里）
+FM.migrateActivityAreas();
 vm.runInContext('updateProvinceEconomy()', ctx);
 const G = ctx.GM, total = (keys, field) => keys.reduce((s, k) => s + (Number(G.provinceStats[k][field]) || 0), 0);
 const [steppe, central, rebels] = G.facs;
@@ -64,13 +65,13 @@ ok(steppeTax > 0 && steppeRecruits > 0, '这一回合三笔账都算出了税与
 ok(steppe.income === steppeTax, '草原部税入 = 三笔账的税之和（原先拿格子名找账，算成 0）' + JSON.stringify({ income: steppe.income, steppeTax }));
 ok(steppe.militaryForce === steppeRecruits, '草原部兵源 = 三笔账的兵源之和 ' + JSON.stringify({ militaryForce: steppe.militaryForce, steppeRecruits }));
 ok(central.income === G.provinceStats['东州'].taxRevenue && central.militaryForce === G.provinceStats['东州'].militaryRecruits, '中原国照旧是东州那一笔');
-ok(rebels.income === G.provinceStats['山寨'].taxRevenue && rebels.income > 0, '起事者照旧按领土清单上的山寨那一笔');
+ok(rebels.income === 0 && rebels.militaryForce === G.provinceStats['山寨'].militaryRecruits && rebels.militaryForce > 0, '无格子起事者迁入活动范围后只取兵源不取正税 ' + JSON.stringify({ income: rebels.income, militaryForce: rebels.militaryForce }));
 
 // ② 名下的账
 ok(JSON.stringify(FM.getProvinceAccounts('草原部')) === JSON.stringify(['左翼', '中翼', '右翼']), '草原部名下是「北原」一格底下记着的三笔账 ' + JSON.stringify(FM.getProvinceAccounts('草原部')));
 ok(JSON.stringify(FM.getProvinceAccounts('fa')) === JSON.stringify(['左翼', '中翼', '右翼']), '按势力编号问也一样');
 ok(JSON.stringify(FM.getProvinceAccounts('中原国')) === JSON.stringify(['东州']), '中原国的账就记在格子名下');
-ok(JSON.stringify(FM.getProvinceAccounts('起事者')) === JSON.stringify(['山寨']), '地图上一格都没有的起事者，仍按它领土清单上的地名');
+ok(JSON.stringify(FM.getProvinceAccounts('起事者')) === JSON.stringify([]) && JSON.stringify(FM.getActivityAccounts('起事者')) === JSON.stringify(['山寨']), '地图上一格都没有的起事者，领土账为空、活动范围账为山寨');
 
 // ③ 派生经济的治理系数
 const FDE = ctx.TM.FactionDerivedEconomy, entry = { provinces: ['北原'], metrics: { totalSoldiers: 0, armyCount: 0, arrearsArmies: 0 }, armies: [] };

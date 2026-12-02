@@ -320,6 +320,9 @@
       var provs = (membership && typeof membership.getProvinceAccounts === 'function')
         ? membership.getProvinceAccounts(f.name, GM)
         : getFactionProvinces(f.name);
+      if ((!provs || !provs.length) && membership && typeof membership.getActivityAccounts === 'function') {
+        provs = membership.getActivityAccounts(f.name);
+      }
       var popSum = 0, wealthSum = 0, stabSum = 0, unrestSum = 0, provCount = 0;
       provs.forEach(function(pname) {
         var ps = GM.provinceStats && GM.provinceStats[pname];

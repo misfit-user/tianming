@@ -129,11 +129,9 @@ function initProvinceEconomy() {
     });
   }
 
-  // 回退：从势力territories创建
+  // 回退：仅对已显式声明领土清单的势力补齐缺账；不再给无领土势力凭空造地、造随机人口账（见 docs/faction-activity-areas-plan-20261201.md）
   GM.facs.forEach(function(faction) {
-    if (!faction.territories || faction.territories.length === 0) {
-      faction.territories = [faction.capital || faction.name];
-    }
+    if (!Array.isArray(faction.territories) || faction.territories.length === 0) return;
 
     faction.territories.forEach(function(territory) {
       if (GM.provinceStats[territory]) return;
@@ -364,7 +362,7 @@ function updateProvinceEconomy() {
 
   // 更新势力的总收入和兵力
   GM.facs.forEach(function(faction) {
-    if (!faction.territories) return;
+    if (!faction.territories && !Array.isArray(faction.activityAreas)) return;
 
     var totalTax = 0;
     var totalRecruits = 0;
@@ -372,11 +370,24 @@ function updateProvinceEconomy() {
     // 按它地上每一格底下记着的账加（TM.FactionMembership.getProvinceAccounts）：拿格子名直接找账会漏掉记在子区划上的账，
     //   原先天启七年科尔沁、土默特、喀尔喀、瓦剌、哈萨克、野人女真、葡萄牙·澳门七家每回合税入、兵源都算成 0
     var _fm = typeof TM !== 'undefined' && TM && TM.FactionMembership;
-    var _accounts = _fm && typeof _fm.getProvinceAccounts === 'function' ? _fm.getProvinceAccounts(faction.name) : faction.territories;
+    var _accounts = _fm && typeof _fm.getProvinceAccounts === 'function' ? _fm.getProvinceAccounts(faction.name) : (faction.territories || []);
+    var _counted = new Set();
     _accounts.forEach(function(territory) {
+      _counted.add(territory);
       var province = GM.provinceStats[territory];
       if (province && province.owner === faction.name) {
         totalTax += province.taxRevenue;
+        totalRecruits += province.militaryRecruits;
+      }
+    });
+
+    // 活动范围口径（2026-12-02 拍板）：保留同地另记，活动势力只取兵源不取正税（正税归格子主人）
+    var _actAccounts = _fm && typeof _fm.getActivityAccounts === 'function' ? _fm.getActivityAccounts(faction.name) : [];
+    _actAccounts.forEach(function(acctName) {
+      if (_counted.has(acctName)) return;
+      _counted.add(acctName);
+      var province = GM.provinceStats[acctName];
+      if (province && province.owner === faction.name) {
         totalRecruits += province.militaryRecruits;
       }
     });

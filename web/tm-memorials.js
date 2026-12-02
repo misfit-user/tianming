@@ -680,7 +680,17 @@ async function genMemorialsAI(count){
               if (f.isPlayer || (f.playerRelation||0) >= -20) return false;
               var _t = f.territories || f.territory || [];
               if (typeof _t === 'string') _t = [_t];
-              return _t.indexOf(ch.location) >= 0;
+              if (_t.indexOf(ch.location) >= 0) return true;
+              var _fm = typeof TM !== 'undefined' && TM && TM.FactionMembership;
+              if (_fm && typeof _fm.getActivityAreaPlaces === 'function') {
+                if (_fm.getActivityAreaPlaces(f.name).indexOf(ch.location) >= 0) return true;
+              } else if (Array.isArray(f.activityAreas)) {
+                for (var _ai = 0; _ai < f.activityAreas.length; _ai++) {
+                  var _ar = f.activityAreas[_ai];
+                  if (_ar && (_ar.name === ch.location || (Array.isArray(_ar.accounts) && _ar.accounts.indexOf(ch.location) >= 0))) return true;
+                }
+              }
+              return false;
             });
             if (_inHostile) _interceptRate += 0.20;
             if (Math.random() < _interceptRate) {

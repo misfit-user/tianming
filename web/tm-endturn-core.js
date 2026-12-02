@@ -1301,7 +1301,7 @@ EndTurnHooks.register('before', function() {
     return out;
   }
   function _stateKeys(f) {
-    var keys = ['id','name','type','leader','goal','shortGoal','resources','culture','mainstream','territory','territories','controlledDivisions','strength','economy','militaryStrength','attitude','playerRelation','cohesion','relations','capital','color'];
+    var keys = ['id','name','type','leader','goal','shortGoal','resources','culture','mainstream','territory','territories','activityAreas','controlledDivisions','strength','economy','militaryStrength','attitude','playerRelation','cohesion','relations','capital','color'];
     var out = {};
     keys.forEach(function(k){ if (f && f[k] != null && f[k] !== '') out[k] = f[k]; });
     return out;
@@ -1394,8 +1394,19 @@ EndTurnHooks.register('before', function() {
     return opts.limit ? list.slice(0, opts.limit) : list;
   }
   function _fmtFaction(x) {
-    return '- ' + (x.name || x.id || 'faction') + (x.id ? ' [' + x.id + ']' : '')
-      + ' state=' + _txt(x.state, 420)
+    var st = x.state || {};
+    var terrs = Array.isArray(st.territories) ? st.territories : [];
+    var areas = Array.isArray(st.activityAreas) ? st.activityAreas.filter(Boolean) : [];
+    var areaTag = '';
+    if (!terrs.length && areas.length) {
+      var desc = areas.map(function(a) {
+        var accts = Array.isArray(a.accounts) && a.accounts.length ? '（' + a.accounts.slice(0, 6).join('、') + '）' : '';
+        return (a.name || '') + accts;
+      }).filter(Boolean).join('；');
+      areaTag = ' [流动 · 活动于：' + desc + ']';
+    }
+    return '- ' + (x.name || x.id || 'faction') + (x.id ? ' [' + x.id + ']' : '') + areaTag
+      + ' state=' + _txt(st, 420)
       + ' ai=' + _txt(x.ai, 700)
       + ' sources=' + x.sources.join('/');
   }

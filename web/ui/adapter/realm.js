@@ -181,7 +181,14 @@ export function faction(key) {
   // 舆图上据有的府州按省道收拢（本方另出区划预警）；舆图未载时退回势力索引的地名平铺
   let dao = null;
   try { dao = bantuOf(f, key, mine); } catch (e) { console.warn('[newui] 版图按省道收拢失败', e); }
-  const bantu = { dao, places: dao ? [] : provinces, rows: [row('剧本领土', f.territory), row('资源', first(f.resources, f.mainResources))].filter(Boolean) };
+  const activityAreas = Array.isArray(f.activityAreas) ? f.activityAreas.filter((a) => a && typeof a === 'object') : [];
+  const activityText = activityAreas.map((a) => {
+    const labelHead = [a.name, a.kind ? `（${a.kind}）` : ''].filter(Boolean).join('');
+    const places = Array.isArray(a.accounts) && a.accounts.length ? a.accounts.join('、') : '';
+    return places ? `${labelHead}：${places}` : labelHead;
+  }).filter(Boolean).join('；');
+  const isMobileFaction = !provinces.length && activityAreas.length > 0;
+  const bantu = { dao, places: dao ? [] : provinces, activityAreas, rows: [isMobileFaction ? row('状态', '流动') : null, row('活动范围', activityText), row('剧本领土', f.territory), row('资源', first(f.resources, f.mainResources))].filter(Boolean) };
 
   // 三、军略
   const mb = f.militaryBreakdown && typeof f.militaryBreakdown === 'object' ? f.militaryBreakdown : null;
@@ -252,7 +259,7 @@ export function faction(key) {
     pills: [has(first(f.leader, f.leaderName, f.ruler)) ? `${pp(first(f.leaderTitle, '首领'))} ${pp(first(f.leader, f.leaderName, f.ruler))}` : '',
       has(first(f.capital, f.home)) ? `都 ${pp(first(f.capital, f.home))}` : '', mine ? '' : attitudeOf(f), pp(first(f.government, f.ideology)).slice(0, 12)].filter(Boolean),
     hostile: !mine && /敌/.test(attitudeOf(f)),
-    stats: [['领地', provinces.length ? `${provinces.length} 块` : ''], ['总兵', Number.isFinite(troops) && troops ? mapNum(troops) : ''], ['户口', mine && rvOn() ? mapNum(myPop()) : pop ? mapNum(first(pop.actual, pop.registered)) : pp(f.population)],
+    stats: [['领地', provinces.length ? `${provinces.length} 块` : (isMobileFaction ? '流动' : '')], ['总兵', Number.isFinite(troops) && troops ? mapNum(troops) : ''], ['户口', mine && rvOn() ? mapNum(myPop()) : pop ? mapNum(first(pop.actual, pop.registered)) : pp(f.population)],
       ['实力', has(f.strength) ? String(Math.round(Number(f.strength))) : ''], ['人物', m.charCount ? `${m.charCount} 人` : '']].filter(([, v]) => v),
     juan: [['君臣', '首脑重臣', junchen], ['版图', '所辖之地', bantu], ['军略', '兵制方略', junlue], ['财计', '库藏经济', caiji], ['邦交', '与国之谊', bangjiao], ['史略', '优劣大略', shilue]]
   };

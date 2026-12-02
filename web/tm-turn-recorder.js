@@ -67,6 +67,7 @@
       if (t === 'number') { mixStr(Number.isFinite(v) ? String(v) : 'null'); return; }
       if (t === 'boolean') { mixStr(v ? 'true' : 'false'); return; }
       if (t !== 'object') { mixStr('undefined'); return; }
+      if (typeof v.toJSON === 'function') { walk(v.toJSON(), depth + 1); return; }
       if (Array.isArray(v)) {
         mixChar(91);
         for (var i = 0; i < v.length; i++) {

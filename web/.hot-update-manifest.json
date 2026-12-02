@@ -4651,8 +4651,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "7bf8ffe9a90c2aeee89f52af4626367755fefb11c7ee3ef72a2f336259b77c79",
-      "size": 113331
+      "sha256": "300e7d6c9c0d6c79b9a3af6724b04ab5af9649d9947b7b33deadcdfbf15e34f9",
+      "size": 113908
     },
     {
       "path": "tm-endturn-edict.js",
@@ -4716,8 +4716,8 @@
     },
     {
       "path": "tm-endturn-province.js",
-      "sha256": "6612e1ffbe0217fdda18e8c40d3733758c8f38c81f8ab59f71c81d199920a3c7",
-      "size": 120367
+      "sha256": "bf9b858d0ffc5c9ca144ea11551dc1b273b598ea49b66a4dbaafc05ae2f08dda",
+      "size": 121122
     },
     {
       "path": "tm-endturn-qiaozhi.js",
@@ -4856,8 +4856,8 @@
     },
     {
       "path": "tm-faction-membership.js",
-      "sha256": "3cb43dede4a576240682b6a50c8be80ab2ceddbe54a4e6aa7094e3731e08c985",
-      "size": 60208
+      "sha256": "285b1f37cf424456355808ffd0c79f55374d4911991cf33833eb25df9d307998",
+      "size": 65666
     },
     {
       "path": "tm-faction-npc-chaoyi.js",
@@ -5061,8 +5061,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "a98d14c560807ade501b1d0c5ad2720b0d3c2e519a961148eef893900f5c0b51",
-      "size": 129220
+      "sha256": "4fb70cc1e7793c4f86b9990d1ebac7ad1670ca8382c5938fa3d604f42c92ace3",
+      "size": 130315
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -5446,8 +5446,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "fc3623727ae8705a87b799359c9b0c730eddafdb838050bae05f51b1a2095d98",
-      "size": 82828
+      "sha256": "b7225dff782939ed0c3cd39268577593bbda25147ae1556c7c8ac392885b9c86",
+      "size": 83478
     },
     {
       "path": "tm-memory-adapter.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "3b2bffa1d632ad4da2c86bbdc5847ee8a3215dd984318f32f4af429aa90f19d6",
+      "sha256": "f88c0e98ddc3dbd1649de25db0049265a834343c688fff6efe462e03b98da4db",
       "size": 143444
     },
     {
@@ -6226,8 +6226,8 @@
     },
     {
       "path": "tm-three-systems-ext.js",
-      "sha256": "d72ca994f1c9919620bfef7dd7be63b02afec04a7bea8adfd943bd2f4dc90974",
-      "size": 72435
+      "sha256": "f86a34ae44e17ce546b3425a1595630b93824a2798f55cfd05dde7fcbbb7ef98",
+      "size": 72611
     },
     {
       "path": "tm-three-systems-ui.js",
@@ -6296,8 +6296,8 @@
     },
     {
       "path": "tm-turn-recorder.js",
-      "sha256": "19adfa3c07f7d2b71784fa865dfca17f9373c52985a8514a172cab7354158a8e",
-      "size": 19889
+      "sha256": "d8a918558ad03d4b148a9c7aea4cd31006fa93468e7c1a945cd69aad0e1358de",
+      "size": 19972
     },
     {
       "path": "tm-ui-foundation.js",

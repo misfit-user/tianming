@@ -571,6 +571,7 @@
         if (Object.prototype.hasOwnProperty.call(table,r.id)) owner=table[r.id];
         else if (Object.prototype.hasOwnProperty.call(table,r.name)) owner=table[r.name];
       }
+      if (!r && map && Array.isArray(map.regions) && map.regions.length) return;
       var ownerFac=_findFacById(owner) || _findFac(owner); if (ownerFac) owner=ownerFac.name;
       if (owner===name) { seen.add(identity); out.push(r ? (index.get(r.name)===null ? r.id : r.name) : k); }
     });
@@ -585,10 +586,124 @@
     var fac=_findFac(factionName) || _findFacById(factionName), name=fac ? fac.name : factionName;
     var cells=getProvinces(name), out=[], seen=new Set();
     function add(k) { k=String(k); if (!seen.has(k)) { seen.add(k); out.push(k); } }
-    if (!cells.length) { ((fac && Array.isArray(fac.territories)) ? fac.territories : []).forEach(add); return out; }
+    if (!cells.length) return out;
     var lookup=_cellLookup(g);
     cells.forEach(function(k) { _cellAccounts(lookup,k).forEach(add); });
     return out;
+  }
+
+  function _inferActivityKind(name, fac) {
+    var text = String(name || '') + ' ' + String((fac && (fac.name || fac.type)) || '');
+    if (/商|海|港|市|贸/.test(text)) return '商路';
+    if (/饥|起|贼|乱|流|义|寇/.test(text)) return '起事';
+    if (/余|残|遗|旧|故/.test(text)) return '残部';
+    return '据点';
+  }
+
+  function _findAdminGroupNameForFaction(g, f) {
+    if (!g || !g.adminHierarchy || !f) return '';
+    var bucket = (f.id && g.adminHierarchy[f.id]) || g.adminHierarchy[f.name];
+    if (!bucket) return '';
+    var divs = Array.isArray(bucket.divisions) ? bucket.divisions : (Array.isArray(bucket) ? bucket : []);
+    for (var i = 0; i < divs.length; i++) {
+      if (divs[i] && divs[i].name) return String(divs[i].name);
+    }
+    return '';
+  }
+
+  function _isLegacyFallbackSelfList(g, f, rawList) {
+    if (!rawList || !rawList.length) return true;
+    var ahName = _findAdminGroupNameForFaction(g, f);
+    if (ahName) return false;
+    if (rawList.length === 1) {
+      var only = String(rawList[0]);
+      var ps = g && g.provinceStats && g.provinceStats[only];
+      if (ps && ps.militaryDetail && ps.militaryDetail.recruitmentSource === 'fallback.population') return true;
+      if (only === f.name) return true;
+    }
+    return false;
+  }
+
+  function getActivityAreas(factionName) {
+    var g = _gm(); if (!g) return [];
+    var fac = _findFac(factionName) || _findFacById(factionName);
+    if (!fac || !Array.isArray(fac.activityAreas)) return [];
+    return fac.activityAreas.filter(function(a) { return a && typeof a === 'object'; });
+  }
+
+  function getActivityAccounts(factionName) {
+    var areas = getActivityAreas(factionName), out = [], seen = new Set();
+    areas.forEach(function(area) {
+      (Array.isArray(area.accounts) ? area.accounts : []).forEach(function(k) {
+        var s = String(k || '').trim();
+        if (s && !seen.has(s)) { seen.add(s); out.push(s); }
+      });
+    });
+    return out;
+  }
+
+  function getActivityAreaPlaces(factionName) {
+    var areas = getActivityAreas(factionName), out = [], seen = new Set();
+    function add(v) { var s = String(v || '').trim(); if (s && !seen.has(s)) { seen.add(s); out.push(s); } }
+    areas.forEach(function(area) {
+      if (area.name) add(area.name);
+      (Array.isArray(area.accounts) ? area.accounts : []).forEach(add);
+    });
+    return out;
+  }
+
+  function _migrateFactionActivityArea(g, f) {
+    if (!g || !f || !f.name) return false;
+    var raw = [];
+    var seen = new Set();
+    ['territories', 'provinceIds'].forEach(function(key) {
+      if (!Array.isArray(f[key])) return;
+      f[key].forEach(function(item) {
+        var s = String(item || '').trim();
+        if (s && !seen.has(s)) { seen.add(s); raw.push(s); }
+      });
+    });
+    if (!raw.length) {
+      f.territories = [];
+      f.provinceIds = [];
+      return false;
+    }
+    if (_isLegacyFallbackSelfList(g, f, raw)) {
+      // 绍宋旧兜底造出来的势力名项：不搬进 activityAreas，清空领土清单；旧档 provinceStats 留着不用
+      f.territories = [];
+      f.provinceIds = [];
+      return true;
+    }
+    if (!Array.isArray(f.activityAreas)) f.activityAreas = [];
+    var areaName = _findAdminGroupNameForFaction(g, f) || (f.name + '活动范围');
+    var existing = f.activityAreas.find(function(a) { return a && a.name === areaName; });
+    if (existing) {
+      var exSeen = new Set((existing.accounts || []).map(String));
+      raw.forEach(function(k) { if (!exSeen.has(k)) { exSeen.add(k); existing.accounts.push(k); } });
+    } else {
+      f.activityAreas.push({
+        name: areaName,
+        accounts: raw.slice(),
+        kind: _inferActivityKind(areaName, f),
+        since: Number(g.turn) || 1
+      });
+    }
+    f.territories = [];
+    f.provinceIds = [];
+    return true;
+  }
+
+  function migrateActivityAreas() {
+    var g = _gm(); if (!g || !Array.isArray(g.facs)) return 0;
+    var map = g.mapData || g.map;
+    if (!(map && Array.isArray(map.regions) && map.regions.length)) return 0;
+    var count = 0;
+    g.facs.forEach(function(f) {
+      if (!f || !f.name) return;
+      var cells = getProvinces(f.name);
+      if (!cells.length && _migrateFactionActivityArea(g, f)) count++;
+    });
+    return count;
   }
   // 一格底下记着的账：格子上的 accountingLeafNames，没记就是格子自己那一笔（格子名，名字重了是编号）
   function _cellLookup(g) {
@@ -789,7 +904,23 @@
     (g.facs || []).forEach(function(f) {
       if (!f || !f.name) return;
       var cells = getProvinces(f.name);
-      if (!cells.length) return;
+      if (!cells.length) {
+        var _m = g.mapData || g.map;
+        if (_m && Array.isArray(_m.regions) && _m.regions.length) _migrateFactionActivityArea(g, f);
+        return;
+      }
+      // 若原本是活动势力并已占下地图格子：从 activityAreas 中减去已被该势力实际占有的格子及其底下账目名
+      if (Array.isArray(f.activityAreas) && f.activityAreas.length) {
+        var owned = new Set(cells.map(String));
+        var lookup = _cellLookup(g);
+        cells.forEach(function(k) { _cellAccounts(lookup, k).forEach(function(a) { owned.add(String(a)); }); });
+        f.activityAreas = f.activityAreas.map(function(area) {
+          if (!area || typeof area !== 'object') return null;
+          var rest = (Array.isArray(area.accounts) ? area.accounts : []).filter(function(a) { return !owned.has(String(a)); });
+          if (!rest.length && Array.isArray(area.accounts) && area.accounts.length) return null;
+          return Object.assign({}, area, { accounts: rest });
+        }).filter(Boolean);
+      }
       var want = new Set(cells);
       ['territories', 'provinceIds'].forEach(function(key) {
         var old = Array.isArray(f[key]) ? f[key] : [], seen = new Set();
@@ -1079,6 +1210,10 @@
     applyProvinceTransfers: applyProvinceTransfers,
     getProvinces: getProvinces,
     getProvinceAccounts: getProvinceAccounts,
+    getActivityAreas: getActivityAreas,
+    getActivityAccounts: getActivityAccounts,
+    getActivityAreaPlaces: getActivityAreaPlaces,
+    migrateActivityAreas: migrateActivityAreas,
     getCellAccounts: getCellAccounts,
     bulkReassignProvinces: bulkReassignProvinces,
     migrateProvinceOwnership: migrateProvinceOwnership

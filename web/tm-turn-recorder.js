@@ -18,7 +18,7 @@
   var FORMAT = 'tm-turn-recording';
   var VERSION = 1;
   // 上限：一回合常见几十次 AI、几百上千次随机数；超出的部分不录，并在录制上标明
-  var LIMITS = Object.freeze({ calls: 400, callChars: 2000000, totalChars: 24000000, dice: 300000, diceSites: 50000 });
+  var LIMITS = Object.freeze({ calls: 400, callChars: 2000000, totalChars: 24000000, dice: 300000, diceSites: 4000 });
   var KINDS = { json: true, tools: true, stream: true };
 
   var mode = 'off';   // off：不录；record：正在录；replay：正在照着放
@@ -43,17 +43,53 @@
     return '';
   }
 
-  // 请求指纹（cyrb53 的 64 位变体）：只用来认出「重放时这次请求和录的那次是不是同一份」，不可逆，不含原文
+  // 请求指纹（cyrb53 的 64 位流式变体）：直接遍历值更新哈希，避免对大提示词整包 JSON.stringify 制造临时大字符串
   function fingerprint(value) {
-    var text;
-    try { text = typeof value === 'string' ? value : JSON.stringify(value); } catch (_) { return ''; }
-    if (typeof text !== 'string') return '';
-    var h1 = 0xdeadbeef ^ text.length, h2 = 0x41c6ce57 ^ text.length;
-    for (var i = 0; i < text.length; i++) {
-      var ch = text.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 2654435761);
-      h2 = Math.imul(h2 ^ ch, 1597334677);
+    var s = { h1: 0xdeadbeef, h2: 0x41c6ce57, len: 0 };
+    function mixStr(str) {
+      s.len += str.length;
+      for (var i = 0; i < str.length; i++) {
+        var ch = str.charCodeAt(i);
+        s.h1 = Math.imul(s.h1 ^ ch, 2654435761);
+        s.h2 = Math.imul(s.h2 ^ ch, 1597334677);
+      }
     }
+    function mixChar(ch) {
+      s.len++;
+      s.h1 = Math.imul(s.h1 ^ ch, 2654435761);
+      s.h2 = Math.imul(s.h2 ^ ch, 1597334677);
+    }
+    function walk(v, depth) {
+      if (depth > 32) { mixChar(126); return; }
+      if (v === null) { mixStr('null'); return; }
+      var t = typeof v;
+      if (t === 'string') { mixChar(34); mixStr(v); mixChar(34); return; }
+      if (t === 'number') { mixStr(Number.isFinite(v) ? String(v) : 'null'); return; }
+      if (t === 'boolean') { mixStr(v ? 'true' : 'false'); return; }
+      if (t !== 'object') { mixStr('undefined'); return; }
+      if (Array.isArray(v)) {
+        mixChar(91);
+        for (var i = 0; i < v.length; i++) {
+          if (i) mixChar(44);
+          walk(v[i] === undefined ? null : v[i], depth + 1);
+        }
+        mixChar(93);
+        return;
+      }
+      mixChar(123);
+      var keys = Object.keys(v), first = true;
+      for (var j = 0; j < keys.length; j++) {
+        var k = keys[j], kv = v[k];
+        if (kv === undefined || typeof kv === 'function' || typeof kv === 'symbol') continue;
+        if (!first) mixChar(44);
+        first = false;
+        mixChar(34); mixStr(k); mixChar(34); mixChar(58);
+        walk(kv, depth + 1);
+      }
+      mixChar(125);
+    }
+    try { walk(value, 0); } catch (_) { return ''; }
+    var h1 = s.h1 ^ s.len, h2 = s.h2 ^ s.len;
     h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return ('0000000' + (h2 >>> 0).toString(16)).slice(-8) + ('0000000' + (h1 >>> 0).toString(16)).slice(-8);
@@ -67,8 +103,43 @@
     });
   }
   var OWN_FILE = 'tm-turn-recorder.js';
+  function formatV8Site(cs) {
+    if (!cs) return '';
+    var fn = '';
+    try { fn = cs.getFunctionName() || ''; } catch (_) {}
+    var raw = '';
+    try { raw = String(cs.getFileName() || ''); } catch (_) {}
+    var file = raw.split('?')[0].split('#')[0].split(/[\/\\]/).pop();
+    var loc = file + ':' + (cs.getLineNumber() || 0) + ':' + (cs.getColumnNumber() || 0);
+    return fn ? fn + ' (' + loc + ')' : loc;
+  }
   function callSite() {
-    var limit = Error.stackTraceLimit, stack = '';
+    var limit = Error.stackTraceLimit;
+    if (typeof Error.captureStackTrace === 'function') {
+      var prevPrepare = Error.prepareStackTrace, sites = null;
+      try {
+        Error.stackTraceLimit = 5;
+        Error.prepareStackTrace = function(_, structured) { return structured; };
+        var holder = {};
+        Error.captureStackTrace(holder, callSite);
+        sites = holder.stack;
+      } catch (_) { sites = null; }
+      finally {
+        Error.prepareStackTrace = prevPrepare;
+        Error.stackTraceLimit = limit;
+      }
+      if (Array.isArray(sites)) {
+        var picked = [];
+        for (var i = 0; i < sites.length && picked.length < 2; i++) {
+          var fname = '';
+          try { fname = String(sites[i].getFileName() || ''); } catch (_) {}
+          if (fname.indexOf(OWN_FILE) >= 0) continue;
+          picked.push(formatV8Site(sites[i]));
+        }
+        return (picked[0] || '') + ' <- ' + (picked[1] || '');
+      }
+    }
+    var stack = '';
     try { Error.stackTraceLimit = 6; stack = String(new Error().stack || ''); }
     catch (_) { stack = ''; /* 取不到调用处时各掷都记在同一处，退化为按总顺序 */ }
     finally { Error.stackTraceLimit = limit; }

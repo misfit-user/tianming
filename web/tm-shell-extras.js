@@ -636,7 +636,9 @@
       + '<div class="gs-cd-scroll" style="max-height:520px;overflow-y:auto;overflow-x:hidden;padding-right:4px;scrollbar-width:thin;scrollbar-color:rgba(201,168,76,0.4) transparent;">';
     // 辅助 escape for JS onclick
     function _jsEsc(s) { return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/</g,'\\u003c'); }
-    chars.forEach(function(c){
+    var _INITIAL_CHAR_LIMIT = 40;
+    function _renderCharCard(c){
+      var _cardHtml = '';
       var name = c.name || '';
       var nameJs = _jsEsc(name);
       var zi = c.zi || c.courtesy || '';
@@ -769,7 +771,7 @@
       // 女性头像边框色
       var portraitStyle = isFem ? 'color:#e84393;border-color:#e84393;' : '';
 
-      _cHtml += '<div class="gs-cd" onclick="if(typeof openCharDetail===\'function\')openCharDetail(\''+nameJs+'\')" title="点击查看详情">'
+      _cardHtml = '<div class="gs-cd" onclick="if(typeof openCharDetail===\'function\')openCharDetail(\''+nameJs+'\')" title="点击查看详情">'
         + '<div class="gs-cd-main">'
           + '<div class="gs-cd-portrait"'+(portraitStyle?' style="'+portraitStyle+'"':'')+'>'+portraitInner+'</div>'
           + '<div class="gs-cd-body">'
@@ -799,9 +801,32 @@
           + '</div>'
         + '</div>'
       + '</div>';
-    });
+      return _cardHtml;
+    }
+    var _initialCount = Math.min(chars.length, _INITIAL_CHAR_LIMIT);
+    for (var _ci = 0; _ci < _initialCount; _ci++) {
+      _cHtml += _renderCharCard(chars[_ci]);
+    }
+    if (chars.length > _initialCount) {
+      _cHtml += '<button type="button" class="gs-cd-more-btn" style="width:100%;margin-top:6px;padding:6px 8px;background:transparent;border:1px solid var(--border);color:var(--gold);cursor:pointer;border-radius:2px;">展开其余 ' + (chars.length - _initialCount) + ' 位臣工</button>';
+    }
     _cHtml += '</div>';  // close .gs-cd-scroll
     cp.innerHTML = _cHtml;
+    if (chars.length > _initialCount) {
+      var _moreBtn = cp.querySelector('.gs-cd-more-btn');
+      if (_moreBtn) {
+        var _rendered = _initialCount;
+        _moreBtn.addEventListener('click', function() {
+          var _batchEnd = Math.min(chars.length, _rendered + 80);
+          var _frag = '';
+          for (var _j = _rendered; _j < _batchEnd; _j++) _frag += _renderCharCard(chars[_j]);
+          _moreBtn.insertAdjacentHTML('beforebegin', _frag);
+          _rendered = _batchEnd;
+          if (_rendered >= chars.length) _moreBtn.remove();
+          else _moreBtn.textContent = '展开其余 ' + (chars.length - _rendered) + ' 位臣工';
+        });
+      }
+    }
     wrap.appendChild(cp);
 
     // 4. 当前议题 — 复用 GM.currentIssues / pendingConsequences

@@ -315,8 +315,11 @@
     buildProvinceOwnerIndex();
     GM.facs.forEach(function(f) {
       extendFactionFields(f);
-      // 1. 统计人口·兵力·财赋——从省份汇总
-      var provs = getFactionProvinces(f.name);
+      // 1. 统计人口·兵力·财赋——优先按格子底下的账汇总（与第八、九刀口径一致），且绝不覆盖剧本结构化人口对象
+      var membership = global.TM && global.TM.FactionMembership;
+      var provs = (membership && typeof membership.getProvinceAccounts === 'function')
+        ? membership.getProvinceAccounts(f.name, GM)
+        : getFactionProvinces(f.name);
       var popSum = 0, wealthSum = 0, stabSum = 0, unrestSum = 0, provCount = 0;
       provs.forEach(function(pname) {
         var ps = GM.provinceStats && GM.provinceStats[pname];
@@ -328,7 +331,12 @@
         provCount++;
       });
       if (provCount > 0) {
-        f.population = Math.round(Math.min(100, popSum / provCount / 1000));
+        var popScore = Math.round(Math.min(100, popSum / provCount / 1000));
+        f.populationScore = popScore;
+        // 仅当 f.population 不是结构化对象时写入相对分，避免销毁势力卡/地图/凝聚力依赖的 {registered, actual, ethnicities}
+        if (!(f.population && typeof f.population === 'object')) {
+          f.population = popScore;
+        }
         f.stability = Math.round(stabSum / provCount);
         f.morale = Math.round(Math.max(0, Math.min(100, 50 + (stabSum - unrestSum) / provCount * 0.5)));
       }

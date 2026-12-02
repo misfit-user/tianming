@@ -454,8 +454,9 @@ function _tmCaptureEndTurnTransaction() {
     timelineId: gmRef && gmRef._timelineId || '',
     turn: gmRef && gmRef.turn,
     transactionId: transactionId,
+    mapAliases: (typeof _tmMapAliasesOfGM === 'function') ? _tmMapAliasesOfGM(pRef, gmRef) : [],
     gm: _tmCaptureEndTurnObject(gmRef, ['_postTurnJobs', '_postTurnDetachedJobs', '_indices']),
-    p: _tmCaptureEndTurnObject(pRef, ['scenario', '_indices']),
+    p: _tmCaptureEndTurnObject(pRef, ['scenario', 'scenarios', '_indices'].concat((typeof _tmMapAliasesOfGM === 'function') ? _tmMapAliasesOfGM(pRef, gmRef) : [])),
     captureSession: captureSession,
     committed: false,
     rolledBack: false
@@ -667,6 +668,11 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
     catch (closeError) { _tmReportEndTurnBoundaryError(closeError, 'close rollback presentation'); }
     _tmRestoreEndTurnObject(txn.pRef, txn.p);
     _tmRestoreEndTurnObject(txn.gmRef, txn.gm);
+    if (Array.isArray(txn.mapAliases) && txn.mapAliases.length && txn.gmRef && txn.gmRef.mapData && txn.pRef) {
+      txn.mapAliases.forEach(function(key) {
+        if (key === 'map' || key === 'mapData') txn.pRef[key] = txn.gmRef.mapData;
+      });
+    }
     try {
       if (typeof buildIndices === 'function') buildIndices();
       else if (typeof TM !== 'undefined' && TM.Indices && typeof TM.Indices.invalidate === 'function') TM.Indices.invalidate(txn.gmRef, txn.pRef);
@@ -732,7 +738,6 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
   if (!_tmCommitEndTurnTransaction(txn)) throw new Error('回合提交时世界身份已变化');
   var responseRecovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
   if (responseRecovery) responseRecovery.finish(txn, 'committed');
-  if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('committed', { transactionId: txn.transactionId, snapshotId: txn.preEndTurnSnapshotId });
   if (ctx.meta.canonicalWorldSnapshot && typeof _tmAdoptCommittedWorldSnapshot === 'function') {
     var adopted = false;
     try { adopted = _tmAdoptCommittedWorldSnapshot(
@@ -778,6 +783,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     ctx.meta.acceptReconciledCommit = null;
     ctx.meta.committedCaptureReleased = true;
   }
+  if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('committed', { transactionId: txn.transactionId, snapshotId: txn.preEndTurnSnapshotId });
   try { if (typeof _endTurn_clearCommittedInputs === 'function') _endTurn_clearCommittedInputs(); }
   catch (draftError) { try { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(draftError, 'endTurn] clear committed drafts'); } catch (_) {} }
   try {
@@ -828,8 +834,6 @@ async function _endTurnCore(options){
   _turnTxn = _tmCaptureEndTurnTransaction();
   // 必须在后朝标记、busy/commit barrier 及校准写入之前冻结点击时世界。
   var _preCommittedState = _tmCapturePreEndTurnCommittedState(_turnTxn);
-  // 回合录制：从这里起录下本回合每个 AI 回答与每次随机数（只读，不改推演），报问题时可原样重跑这一回合
-  if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.begin({ transactionId: _turnTxn.transactionId, court: !!(options && options.postTurnCourt) });
   // Freeze the elapsed interval before any asynchronous inference or settings
   // changes. The existing turn transaction restores this on failure.
   if (window.TM && TM.SimTime) TM.SimTime.prepare(GM);
@@ -852,6 +856,8 @@ async function _endTurnCore(options){
   // 恢复点是事务的 prepare 阶段：必须先完整提交，才允许进入有副作用的推演。
   try {
     await _tmPrepareEndTurnBoundary(_turnTxn, _preCommittedState);
+    // 回合录制：在过回合前快照提交后开录，避开存档/校准阶段的高频随机与峰值内存
+    if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.begin({ transactionId: _turnTxn.transactionId, court: !!(options && options.postTurnCourt) });
     if (_responseRecovery) await _responseRecovery.begin(_turnTxn, options);
   } catch(_psE) {
     (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_psE, 'PreEndTurnSave outer') : console.warn('[PreEndTurnSave outer]', _psE);

@@ -416,6 +416,84 @@ function makeMarchSandbox() {
     ok(ctx.TM.ArmyMarch.promptText(ctx.GM, { clockWindow: ctx.TM.Clock.getInferenceWindow(ctx.GM) }) === '', '推演消费完抵达动态且无在途军后返回空串');
   }
 
+  console.log('=== 6. 查漏补缺回归（hidden 防剧透 / 地方状态日拍到期 / 依据字段兼容 / 写口报错与精简回执） ===');
+  {
+    // 6.1 hidden 排程依据失效不得向玩家 addEB 泄密，且 getState.timelinePendingPublic 不计入 hidden
+    const ctx = makeSandbox();
+    loadScripts(ctx, ['tm-region-status.js']);
+    ctx.GM = makeBaseGM();
+    ctx.P.mapData = ctx.GM.mapData;
+    ctx.TM.Clock.enable(ctx.GM, { resetCycle: true });
+
+    ctx.TM.Timeline.schedule(ctx.GM, {
+      day: 3, kind: 'due', visibility: 'hidden', title: '密谋暗算某公',
+      basis: [{ type: 'char_alive', charId: 'c-hu', name: '胡廷宴' }],
+      payload: { aiChanges: { tag: 'secret-plot' } }
+    });
+    ctx.TM.Timeline.schedule(ctx.GM, {
+      day: 8, kind: 'due', visibility: 'public', title: '公开拨饷',
+      payload: { aiChanges: { tag: 'public-pay' } }
+    });
+    const st0 = ctx.TM.Clock.getState(ctx.GM);
+    ok(st0.timelinePending === 2 && st0.timelinePendingPublic === 1, 'getState.timelinePendingPublic 仅统计公开排程（不暴露暗线）');
+
+    // 令角色以 status='dead' 身故（同时验证 _isCharDead 兼容 status 字段）
+    delete ctx.GM.chars[0].alive;
+    ctx.GM.chars[0].status = 'dead';
+    for (let d = 1; d <= 3; d++) await ctx.TM.Clock.stepDay(ctx.GM, { skipMonthly: true });
+    const leaked = ctx._ebs.some((line) => line.includes('密谋暗算某公'));
+    ok(!leaked, 'hidden 排程依据失效不会向玩家记事 addEB 剧透标题');
+    const revHidden = ctx.TM.Timeline.listPendingReview(ctx.GM);
+    ok(revHidden.length === 1 && revHidden[0].visibility === 'hidden' && /身故/.test(revHidden[0].reason), 'hidden 失效项仍正常进入回案队列且识别 status=dead');
+
+    // 6.2 地方状态按日到期（只清 expiresDay<=today，不动民心与繁荣）
+    ctx.GM.adminHierarchy = {
+      ming: {
+        divisions: [{
+          id: 'r-xa', name: '西安', minxin: 60, prosperity: 50,
+          statusEffects: [
+            { id: 'se1', name: '春荒', kind: 'famine', expiresDay: 5, minxinPerTurn: -5 },
+            { id: 'se2', name: '屯田兴修', kind: 'boom', expiresDay: 20, minxinPerTurn: 3 }
+          ]
+        }]
+      }
+    };
+    await ctx.TM.Clock.stepDay(ctx.GM, { skipMonthly: true }); // day 4
+    ok(ctx.GM.adminHierarchy.ming.divisions[0].statusEffects.length === 2, '第 4 日 expiresDay=5 状态尚未到期');
+    await ctx.TM.Clock.stepDay(ctx.GM, { skipMonthly: true }); // day 5
+    const leftFx = ctx.GM.adminHierarchy.ming.divisions[0].statusEffects;
+    ok(leftFx.length === 1 && leftFx[0].id === 'se2', '第 5 日日拍自动清掉 expiresDay=5 地方状态，保留 expiresDay=20');
+    ok(ctx.GM.adminHierarchy.ming.divisions[0].minxin === 60 && ctx.GM.adminHierarchy.ming.divisions[0].prosperity === 50, '日拍到期清理不改动民心与繁荣');
+
+    // 6.3 army.size 兼容 & GM.fiscal.treasury 兜底 & applyAITurnChanges errors 判定 + 精简回执
+    const ctx2 = makeSandbox();
+    ctx2.applyAITurnChanges = function (changes) {
+      ctx2._appliedChanges.push(changes);
+      if (changes && changes._errOnly) return { applied: 0, errors: ['模拟财政拒绝'] };
+      return { applied: 2, errors: [], hugeDump: 'SHOULD_NOT_BE_STORED' };
+    };
+    ctx2.GM = makeBaseGM();
+    ctx2.GM.armies[0] = { id: 'a-gn', name: '关宁军', size: 0, regionId: 'r-ny', location: '宁远' };
+    delete ctx2.GM.guoku;
+    ctx2.GM.fiscal = { treasury: 12000 };
+    ctx2.P.mapData = ctx2.GM.mapData;
+    ctx2.TM.Clock.enable(ctx2.GM, { resetCycle: true });
+
+    const armyCheck = ctx2.TM.Timeline.checkBasis(ctx2.GM, [{ type: 'army_present', armyId: 'a-gn' }]);
+    ok(!armyCheck.ok && /溃散|裁撤/.test(armyCheck.reason), 'army_present 兼容读取 army.size=0 判定溃散');
+    const treasOk = ctx2.TM.Timeline.checkBasis(ctx2.GM, [{ type: 'treasury_enough', account: 'guoku', amount: 10000 }]);
+    const treasNo = ctx2.TM.Timeline.checkBasis(ctx2.GM, [{ type: 'treasury_enough', account: 'guoku', amount: 15000 }]);
+    ok(treasOk.ok && !treasNo.ok, 'treasury_enough 缺 GM.guoku 时兼容读取 GM.fiscal.treasury');
+
+    ctx2.TM.Timeline.schedule(ctx2.GM, { day: 1, kind: 'due', title: '写口报错项', payload: { aiChanges: { _errOnly: true } } });
+    ctx2.TM.Timeline.schedule(ctx2.GM, { day: 1, kind: 'due', title: '正常兑现项', payload: { aiChanges: { tag: 'ok-slim' } } });
+    await ctx2.TM.Clock.stepDay(ctx2.GM, { skipMonthly: true });
+    const revErr = ctx2.TM.Timeline.listPendingReview(ctx2.GM);
+    ok(revErr.length === 1 && revErr[0].title === '写口报错项' && /模拟财政拒绝/.test(revErr[0].reason), 'applyAITurnChanges 返回 applied=0 且有 errors 时按失败回案');
+    const histOk = ctx2.GM.timeline.history.find((h) => h.title === '正常兑现项');
+    ok(histOk && histOk.receipt && histOk.receipt.applied === true && histOk.receipt.applierOk === true && histOk.receipt.hugeDump === undefined, 'history 回执经精简不残留冗余大对象');
+  }
+
   console.log('[smoke-clock-timeline] pass=' + pass + ' fail=' + fail);
   if (fail > 0) process.exit(1);
 })().catch((err) => {

@@ -256,13 +256,35 @@
       if (fReg && fReg.ledgers && fReg.ledgers[res] && typeof fReg.ledgers[res].stock === 'number') return fReg.ledgers[res].stock;
       return null;
     }
-    if (!box || typeof box !== 'object') return null;
+    if (!box || typeof box !== 'object') {
+      if ((acc === 'guoku' || acc === 'central') && res === 'money' && G && G.fiscal && typeof G.fiscal.treasury === 'number' && isFinite(G.fiscal.treasury)) {
+        return G.fiscal.treasury;
+      }
+      return null;
+    }
     if (box.ledgers && box.ledgers[res] && typeof box.ledgers[res].stock === 'number' && isFinite(box.ledgers[res].stock)) {
       return box.ledgers[res].stock;
     }
     if (typeof box[res] === 'number' && isFinite(box[res])) return box[res];
     if (res === 'money' && typeof box.balance === 'number' && isFinite(box.balance)) return box.balance;
+    if ((acc === 'guoku' || acc === 'central') && res === 'money' && G && G.fiscal && typeof G.fiscal.treasury === 'number' && isFinite(G.fiscal.treasury)) {
+      return G.fiscal.treasury;
+    }
     return null;
+  }
+
+  function _isCharDead(ch) {
+    if (!ch) return true;
+    if (ch.alive === false || ch.dead === true || ch.executed === true) return true;
+    var st = String(ch.status || '').toLowerCase();
+    return st === 'dead' || st === 'executed' || st === 'deceased';
+  }
+
+  function _armyTroops(a) {
+    if (!a) return 0;
+    var raw = a.soldiers != null ? a.soldiers : (a.size != null ? a.size : a.strength);
+    var n = Number(raw);
+    return isFinite(n) && n > 0 ? n : 0;
   }
 
   function _readSafePath(obj, pathStr) {
@@ -286,14 +308,14 @@
       var ch = _findChar(G, b);
       var label = b.name || b.charId || b.id || '相关人物';
       if (!ch) return { ok: false, reason: label + '已不在册', failedBasis: b };
-      if (ch.alive === false || ch.dead === true) return { ok: false, reason: (ch.name || label) + '已身故', failedBasis: b };
+      if (_isCharDead(ch)) return { ok: false, reason: (ch.name || label) + '已身故', failedBasis: b };
       return { ok: true };
     }
     if (type === 'char_in_office') {
       var ch2 = _findChar(G, b);
       var label2 = b.name || b.charId || b.id || '相关官员';
       if (!ch2) return { ok: false, reason: label2 + '已不在册', failedBasis: b };
-      if (ch2.alive === false || ch2.dead === true) return { ok: false, reason: (ch2.name || label2) + '已身故，不在其任', failedBasis: b };
+      if (_isCharDead(ch2)) return { ok: false, reason: (ch2.name || label2) + '已身故，不在其任', failedBasis: b };
       if (!_charHoldsOffice(G, ch2, b)) {
         var posLabel = b.position || b.officeId || '原职';
         return { ok: false, reason: (ch2.name || label2) + '已离任（不再任' + posLabel + '）', failedBasis: b };
@@ -303,7 +325,7 @@
     if (type === 'army_present') {
       var army = _findArmy(G, b);
       var aLabel = b.armyName || b.name || b.armyId || b.id || '相关军队';
-      if (!army || army.destroyed || army.disbanded || !(Number(army.soldiers) > 0)) {
+      if (!army || army.destroyed || army.disbanded || _armyTroops(army) <= 0) {
         return { ok: false, reason: aLabel + '已溃散或裁撤', failedBasis: b };
       }
       if (b.regionId || b.regionName) {
@@ -342,7 +364,7 @@
       var ch3 = _findChar(G, b);
       var label3 = b.name || b.charId || b.id || '相关人物';
       if (!ch3) return { ok: false, reason: label3 + '已不在册', failedBasis: b };
-      if (ch3.alive === false || ch3.dead === true) return { ok: false, reason: (ch3.name || label3) + '已身故', failedBasis: b };
+      if (_isCharDead(ch3)) return { ok: false, reason: (ch3.name || label3) + '已身故', failedBasis: b };
       var cRid = String(ch3.regionId || ch3.currentRegionId || '');
       var cLoc = String(ch3.location || ch3.station || _regionNameOf(G, cRid) || '').trim();
       var okRid = b.regionId ? cRid === String(b.regionId) : false;
@@ -500,6 +522,15 @@
 
   // ───────────────────────── 日拍推进（5.3 第 2 步）─────────────────────────
 
+  function _slimReceipt(r) {
+    if (!r || typeof r !== 'object') return r == null ? null : { value: _clip(r, 120) };
+    var out = { applied: r.applied !== false };
+    if (r.applierOk != null) out.applierOk = !!r.applierOk;
+    if (r.summary) out.summary = _clip(r.summary, 160);
+    if (typeof r.count === 'number') out.count = r.count;
+    return out;
+  }
+
   function _executeEntry(G, entry, toDay, opts) {
     var payload = entry.payload && typeof entry.payload === 'object' ? entry.payload : {};
     var customName = payload.handler ? String(payload.handler) : '';
@@ -511,12 +542,13 @@
         if (hRes && hRes.ok === false) {
           return { ok: false, reason: hRes.reason || '兑现处理器拒绝执行' };
         }
-        return { ok: true, receipt: hRes || { applied: true } };
+        return { ok: true, receipt: _slimReceipt(hRes || { applied: true }) };
       }
       if (payload.aiChanges && typeof global.applyAITurnChanges === 'function') {
         var apRes = global.applyAITurnChanges(_clone(payload.aiChanges));
-        if (apRes && apRes.ok === false) {
-          return { ok: false, reason: (apRes.reason || '写口落账未通过') };
+        if (apRes && (apRes.ok === false || (Array.isArray(apRes.errors) && apRes.errors.length > 0 && apRes.applied === 0))) {
+          var errMsg = apRes.reason || (Array.isArray(apRes.errors) && apRes.errors[0] ? String(apRes.errors[0]) : '写口落账未通过');
+          return { ok: false, reason: errMsg };
         }
         return { ok: true, receipt: { applied: true, applierOk: true } };
       }
@@ -528,7 +560,7 @@
       if (r2 && r2.ok === false) {
         return { ok: false, reason: r2.reason || '处理器执行失败' };
       }
-      return { ok: true, receipt: r2 || { applied: true } };
+      return { ok: true, receipt: _slimReceipt(r2 || { applied: true }) };
     }
     return { ok: true, receipt: { applied: true } };
   }
@@ -571,6 +603,7 @@
           day: entry.day,
           resolvedDay: day,
           kind: entry.kind,
+          visibility: entry.visibility,
           status: 'invalidated',
           title: entry.title,
           summary: entry.summary,
@@ -580,7 +613,9 @@
         };
         _pushBounded(tl.pendingReview, revInv, REVIEW_LIMIT);
         out.invalidated.push(revInv);
-        _note('【作废回案】' + entry.title + '（原定第' + entry.day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        if (entry.visibility === 'public') {
+          _note('【作废回案】' + entry.title + '（原定第' + entry.day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        }
         _emit('timeline:invalidated', revInv);
         continue;
       }
@@ -602,6 +637,7 @@
           day: entry.day,
           resolvedDay: day,
           kind: entry.kind,
+          visibility: entry.visibility,
           status: 'invalidated',
           title: entry.title,
           summary: entry.summary,
@@ -611,7 +647,9 @@
         };
         _pushBounded(tl.pendingReview, revErr, REVIEW_LIMIT);
         out.invalidated.push(revErr);
-        _note('【作废回案】' + entry.title + '（第' + day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        if (entry.visibility === 'public') {
+          _note('【作废回案】' + entry.title + '（第' + day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        }
         _emit('timeline:invalidated', revErr);
         continue;
       }

@@ -25,6 +25,7 @@ function fallbackState() {
     inferenceSeq: 0,
     totalDaysWalked: 0,
     timelinePending: 0,
+    timelinePendingPublic: 0,
     timelineReview: 0,
     monthlyMode: 'pause',
     inferenceScale: { elapsedDays: 0, monthlySinceInference: 0, pendingReviews: 0, pendingTimeline: 0, activeMarches: 0, scale: 'light', label: '轻推', estCalls: 4 },

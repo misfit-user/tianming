@@ -134,7 +134,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       `距上次推演　${cs.daysSinceInference ? `已历${num(cs.daysSinceInference)}日` : '尚未走过新日数'}`,
       `预计规模　${sc.label || '轻推'}（约${num(sc.estCalls || 4)}次调用）`,
       cs.timelineReview ? `回案待判　${num(cs.timelineReview)}件` : '',
-      cs.timelinePending ? `已排后续　${num(cs.timelinePending)}件` : ''
+      cs.timelinePendingPublic ? `已排后续　${num(cs.timelinePendingPublic)}件` : ''
     ].filter(Boolean);
     return { title: '推演结算', text: lines.join('\n') };
   };
@@ -902,7 +902,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     }
     if (r.kind === 'invalidated') {
       const first = Array.isArray(r.detail) && r.detail[0];
-      return first ? `「${first.title || '排程'}」依据失效已回案，时钟已暂停` : '排程依据失效已回案，时钟已暂停';
+      return (first && first.visibility === 'public')
+        ? `「${first.title || '排程'}」依据失效已回案，时钟已暂停`
+        : '有排程依据失效已回案，时钟已暂停';
     }
     if (r.kind === 'error') return '时钟结算出错，已完整回滚并暂停';
     return '';

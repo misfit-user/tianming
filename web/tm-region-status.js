@@ -230,6 +230,46 @@
     return stat;
   }
 
+  // 日拍轻量到期清理：只清 expiresDay <= today 的地方状态，不推民心、不漂繁荣（留给 30 日月结 tick）。
+  function expireByDay(GM, todayOverride) {
+    var stat = { expired: 0, activeTotal: 0 };
+    if (!GM) return stat;
+    var today = (todayOverride != null && isFinite(Number(todayOverride)))
+      ? Math.max(0, Math.floor(Number(todayOverride)))
+      : simDay(GM);
+    var trees = [], seen = typeof Set !== 'undefined' ? new Set() : null;
+    [GM.adminHierarchy].forEach(function (AH) {
+      if (!AH || typeof AH !== 'object') return;
+      Object.keys(AH).forEach(function (fk) { trees.push(AH[fk]); });
+    });
+    trees.forEach(function (fh) {
+      if (!fh || !fh.divisions) return;
+      (function walk(ds) {
+        ds.forEach(function (div) {
+          if (!div) return;
+          if (seen) { if (seen.has(div)) return; seen.add(div); }
+          if (Array.isArray(div.statusEffects) && div.statusEffects.length) {
+            var keep = div.statusEffects.filter(function (e) {
+              if (!e) return false;
+              var dayDue = e.expiresDay != null && isFinite(Number(e.expiresDay)) && today >= Number(e.expiresDay);
+              if (dayDue) {
+                stat.expired += 1;
+                ledger(div, 0, '状态「' + e.name + '」终（期满）', GM);
+                return false;
+              }
+              return true;
+            });
+            div.statusEffects = keep;
+            stat.activeTotal += keep.length;
+          }
+          var kids = div.children || div.divisions;
+          if (kids && kids.length) walk(kids);
+        });
+      })(fh.divisions);
+    });
+    return stat;
+  }
+
   var api = {
     KIND_CN: KIND_CN,
     list: list,
@@ -240,6 +280,7 @@
     add: add,
     remove: remove,
     econMult: econMult,
+    expireByDay: expireByDay,
     tick: tick
   };
 

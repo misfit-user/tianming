@@ -318,6 +318,7 @@
       inferenceSeq: c ? c.inferenceSeq : 0,
       totalDaysWalked: c ? c.totalDaysWalked : 0,
       timelinePending: tlStats.pending,
+      timelinePendingPublic: tlStats.pendingPublic,
       timelineReview: tlStats.pendingReview,
       monthlyMode: getMonthlyMode(G),
       inferenceScale: estimateInferenceScale(G),
@@ -734,13 +735,20 @@
       }
       c.totalDaysWalked = (Number(c.totalDaysWalked) || 0) + 1; // arch-ok TM.Clock tracks walked days
 
-      // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期）
+      // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期 / 地方状态按日到期）
       var timelineResult = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
       if (TM.Timeline && typeof TM.Timeline.advanceToDay === 'function') {
         try {
           timelineResult = TM.Timeline.advanceToDay(G, toDay, { silent: opts.silent === true }) || timelineResult;
         } catch (_tlErr) {
           if (global.console && console.warn) console.warn('[TM.Clock] timeline:', _tlErr);
+        }
+      }
+      if (TM.RegionStatus && typeof TM.RegionStatus.expireByDay === 'function') {
+        try {
+          TM.RegionStatus.expireByDay(G, toDay);
+        } catch (_rsErr) {
+          if (global.console && console.warn) console.warn('[TM.Clock] regionStatus expire:', _rsErr);
         }
       }
 

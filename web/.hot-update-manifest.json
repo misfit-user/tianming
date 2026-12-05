@@ -4426,8 +4426,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "ece46ba9485f21a1ebef240b828038ebd82d0e147f78341d0348c2f2e51ce30d",
-      "size": 33918
+      "sha256": "e19740514aa5aa746ce4ad8d29bc8e00d223e3af8d6b53b6f63331e67febe39d",
+      "size": 41134
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4706,8 +4706,8 @@
     },
     {
       "path": "tm-endturn-pipeline-steps.js",
-      "sha256": "9ec599880d97ebb3db520d150cf4fb5188073b8faba18f69d4db1a6e5db8215e",
-      "size": 60093
+      "sha256": "dfa74b1cb536c087d26d17d3786dd8dc7027923eb3281fb6f2ec6cf18fda74dc",
+      "size": 61022
     },
     {
       "path": "tm-endturn-pipeline-types.js",
@@ -4726,8 +4726,8 @@
     },
     {
       "path": "tm-endturn-prompt.js",
-      "sha256": "ec34d1ffc2899a64493ee0cecbbf4fcacac6573e8511114f56456d631ec35f5e",
-      "size": 371038
+      "sha256": "5ab5edd41940d540b8dd4b43f7399add1df02a5250ab29bcfdca784d5699943f",
+      "size": 371764
     },
     {
       "path": "tm-endturn-province.js",
@@ -6166,7 +6166,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "9b6d86d2a4b5f42c99467e5464ec3b36a87dbeb864042a048744ed140adb0d5d",
+      "sha256": "d091445264307fee89b30acc11845c7c184d1ee5eae099aa4b75118a45e32faf",
       "size": 144061
     },
     {
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-timeline.js",
-      "sha256": "64dae37094458750e4f964085aec062eca58aba81df8ea260cd61fe32b21207b",
-      "size": 32416
+      "sha256": "6468a3733c509e8fe830e45e785dc9e1bfe01a6d9322a89dbede9c38bd278f9f",
+      "size": 38647
     },
     {
       "path": "tm-tinyi-v3-edict-personnel.js",

@@ -19,6 +19,9 @@
   var HISTORY_LIMIT = 200;
   var REVIEW_LIMIT = 100;
   var PROMPT_CAP = 30;
+  var MAX_HORIZON_DAYS = 30;
+  var ROUTE_KM_STANDARD = 100;
+  var ROUTE_KM_URGENT = 300;
   var VALID_KINDS = { arrival: 1, due: 1, deadline: 1 };
   var FORBIDDEN_PATH_SEG = { __proto__: 1, constructor: 1, prototype: 1 };
 
@@ -755,14 +758,134 @@
     return lines.join('\n');
   }
 
+  function _resolveRouteMinDays(G, d) {
+    if (!G || !d || (!d.fromRegion && !d.fromRegionId) || (!d.toRegion && !d.toRegionId)) return 0;
+    var map = G.mapData || G.map;
+    var R = TM.MapRouteDays;
+    if (!map || !R || typeof R.planRoute !== 'function') return 0;
+    var fromRef = d.fromRegionId != null ? String(d.fromRegionId) : String(d.fromRegion || '').trim();
+    var toRef = d.toRegionId != null ? String(d.toRegionId) : String(d.toRegion || '').trim();
+    if (!fromRef || !toRef) return 0;
+    var resolveId = function (ref) {
+      var regs = Array.isArray(map.regions) ? map.regions : [];
+      for (var i = 0; i < regs.length; i++) {
+        var r = regs[i];
+        if (!r) continue;
+        if (String(r.id || '') === ref || String(r.name || '').trim() === ref) return String(r.id);
+      }
+      return ref;
+    };
+    var fromId = resolveId(fromRef), toId = resolveId(toRef);
+    if (fromId === toId) return 0;
+    var route;
+    try { route = R.planRoute(map, fromId, toId, { mode: 'land' }); }
+    catch (_e) { return 0; }
+    if (!route || route.status !== 'reachable' || !(Number(route.km) > 0)) return 0;
+    var kmPerDay = d.urgent ? ROUTE_KM_URGENT : ROUTE_KM_STANDARD;
+    return Math.max(1, Math.ceil(Number(route.km) / kmPerDay));
+  }
+
+  // 推演结果写回未来排期/改判/撤销（总纲 5.5 节，时钟·时3）
+  function applyInferenceDirectives(G, directives, opts) {
+    G = _gm(G);
+    opts = opts || {};
+    var out = { ok: true, applied: [], rejected: [] };
+    if (!G || !Array.isArray(directives) || !directives.length) return out;
+    ensure(G);
+    var curDay = _nowDay(G);
+    var horizon = isFinite(Number(opts.maxHorizonDays)) && Number(opts.maxHorizonDays) > 0
+      ? Math.floor(Number(opts.maxHorizonDays))
+      : MAX_HORIZON_DAYS;
+    var infSeq = Number(opts.inferenceSeq) || (G.clock ? Number(G.clock.inferenceSeq) || 0 : 0);
+
+    for (var i = 0; i < directives.length; i++) {
+      var d = directives[i];
+      if (!d || typeof d !== 'object') {
+        out.rejected.push({ index: i, reason: '排期指令格式无效' });
+        continue;
+      }
+      var act = String(d.action || 'schedule').toLowerCase().trim();
+      if (act === 'cancel') {
+        var cRes = cancel(G, d.id, d.reason || '推演改判撤销');
+        if (cRes.ok) out.applied.push({ index: i, action: 'cancel', id: d.id });
+        else out.rejected.push({ index: i, action: 'cancel', id: d.id || '', reason: cRes.reason === 'not-pending' ? '条目已兑现或不存在，不可撤销' : cRes.reason });
+        continue;
+      }
+      var targetDay = isFinite(Number(d.day)) ? Math.floor(Number(d.day))
+        : (isFinite(Number(d.afterDays)) ? curDay + Math.max(0, Math.ceil(Number(d.afterDays))) : NaN);
+      var routeMin = _resolveRouteMinDays(G, d);
+      var minTravel = Math.max(Number(d.minTravelDays) || 0, routeMin);
+
+      if (act === 'reschedule' || act === 'update') {
+        if (isFinite(targetDay) && targetDay > curDay + horizon) {
+          out.rejected.push({ index: i, action: 'reschedule', id: d.id || '', reason: '改判日期超出排演期上限（至多 ' + horizon + ' 日），留待下次推演' });
+          continue;
+        }
+        var patch = { minTravelDays: minTravel > 0 ? minTravel : undefined };
+        if (isFinite(targetDay)) patch.day = targetDay;
+        if (d.title !== undefined) patch.title = d.title;
+        if (d.summary !== undefined) patch.summary = d.summary;
+        if (Array.isArray(d.basis)) patch.basis = d.basis;
+        if (d.payload !== undefined) patch.payload = d.payload;
+        if (d.visibility !== undefined) patch.visibility = d.visibility;
+        if (typeof d.autoPause === 'boolean') patch.autoPause = d.autoPause;
+        var rRes = reschedule(G, d.id, patch);
+        if (rRes.ok) out.applied.push({ index: i, action: 'reschedule', id: rRes.entry.id, day: rRes.entry.day });
+        else out.rejected.push({ index: i, action: 'reschedule', id: d.id || '', reason: rRes.reason === 'not-pending' ? '条目已兑现或不存在，不可改判' : rRes.reason });
+        continue;
+      }
+
+      if (act !== 'schedule' && act !== 'add') {
+        out.rejected.push({ index: i, action: act, reason: '未知排期动作：' + act });
+        continue;
+      }
+      if (!isFinite(targetDay)) {
+        out.rejected.push({ index: i, action: 'schedule', title: d.title || '', reason: '缺少目标日期（day 或 afterDays）' });
+        continue;
+      }
+      var effDay = targetDay;
+      if (minTravel > 0 && effDay < curDay + minTravel) effDay = curDay + minTravel;
+      if (effDay > curDay + horizon) {
+        out.rejected.push({ index: i, action: 'schedule', title: d.title || '', day: effDay, reason: '超出排演期上限（至多 ' + horizon + ' 日），留待下次推演' });
+        continue;
+      }
+      var sRes = schedule(G, {
+        id: d.id,
+        day: effDay,
+        minTravelDays: minTravel,
+        kind: d.kind || 'due',
+        title: d.title || d.summary || '推演排期',
+        summary: d.summary || d.title || '',
+        basis: Array.isArray(d.basis) ? d.basis : [],
+        payload: d.payload != null ? d.payload : null,
+        source: Object.assign({ inferenceSeq: infSeq }, d.source && typeof d.source === 'object' ? d.source : {}),
+        visibility: d.visibility,
+        autoPause: d.autoPause
+      });
+      if (sRes.ok) out.applied.push({ index: i, action: 'schedule', id: sRes.id, day: sRes.entry.day, title: sRes.entry.title });
+      else out.rejected.push({ index: i, action: 'schedule', title: d.title || '', reason: sRes.reason || '排期失败' });
+    }
+
+    if (out.rejected.length && opts.recordUnapplied !== false && typeof global.recordUnappliedChange === 'function') {
+      for (var ri = 0; ri < out.rejected.length; ri++) {
+        try {
+          global.recordUnappliedChange('timeline_schedules', out.rejected[ri], out.rejected[ri].reason, 'timeline');
+        } catch (_ruErr) { /* 回执记账异常不阻断排期结果返回 */ }
+      }
+    }
+    return out;
+  }
+
   TM.Timeline = {
     version: VERSION,
+    MAX_HORIZON_DAYS: MAX_HORIZON_DAYS,
     ensure: ensure,
     schedule: schedule,
     reschedule: reschedule,
     cancel: cancel,
     checkBasis: checkBasis,
     advanceToDay: advanceToDay,
+    applyInferenceDirectives: applyInferenceDirectives,
     registerHandler: registerHandler,
     unregisterHandler: unregisterHandler,
     listPending: listPending,

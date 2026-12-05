@@ -126,6 +126,19 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   };
   tiao(time.querySelector('.date'), dateNote);
   tiao(li, dateNote);
+  const inferNote = () => {
+    const cs = game.clock.state();
+    if (!cs.enabled) return { title: '推演', text: '交出本期所拟，推演天下之变。' };
+    const sc = cs.inferenceScale || {};
+    const lines = [
+      `距上次推演　${cs.daysSinceInference ? `已历${num(cs.daysSinceInference)}日` : '尚未走过新日数'}`,
+      `预计规模　${sc.label || '轻推'}（约${num(sc.estCalls || 4)}次调用）`,
+      cs.timelineReview ? `回案待判　${num(cs.timelineReview)}件` : '',
+      cs.timelinePending ? `已排后续　${num(cs.timelinePending)}件` : ''
+    ].filter(Boolean);
+    return { title: '推演结算', text: lines.join('\n') };
+  };
+  tiao(time.querySelector('.tuiyan'), inferNote);
   // 暂停卷的门（触屏没有 Esc，暂停卷——诸般数目、帮助、退位、回启幕——要有个可点的门）：钮面是三横小图标，不写「暂」字，免得与调速的「停」看混
   // （「停」只管时间走不走；这一枚开暂停卷）
   const pauseBtn = btn('', { title: '暂停卷', onclick: () => pause() });
@@ -860,7 +873,17 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function describeClockPause(ev) {
     const r = ev && ev.reason;
     if (!r || r.kind === 'manual' || r.kind === 'inference' || r.kind === 'leave' || r.kind === 'hide') return '';
-    if (r.kind === 'monthly') return '满三十日，本月钱粮军政已结；时钟已暂停，可查阅案卷或续行';
+    if (r.kind === 'monthly') {
+      return r.detail === 'monthly-auto-infer-nokey'
+        ? '满三十日月结已毕，未配置 AI 密钥无法自动推演，时钟已暂停'
+        : '满三十日，本月钱粮军政已结；时钟已暂停，可查阅案卷或续行';
+    }
+    if (r.kind === 'max-interval') {
+      return r.keyless
+        ? '已连续走满一百八十日未推演；无密钥纯数值推演可按空格继续'
+        : '已连续走满一百八十日未推演，时钟已暂停，请先按「推演」收束朝政';
+    }
+    if (r.kind === 'auto-infer') return '满三十日月结已毕，即将自动起笔推演';
     if (r.kind === 'battle') {
       const first = Array.isArray(r.detail) && r.detail[0];
       return first ? `${first.armyName || '我军'}行至${first.regionName || '前方'}遇敌受阻，时钟已暂停` : '行军遇敌受阻，时钟已暂停';
@@ -1241,9 +1264,10 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const docket = per.tier === 'sovereign' ? game.select.memorials().length : 0;
     const lead = filled.length || done ? t.ready : priv.length && t.idle ? t.idle : t.empty;
     const line = (text, faint) => h('p', { style: { margin: '.375rem 0 0', ...(faint ? { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } : {}) } }, text);
+    const sc = cs.inferenceScale || {};
     const spanText = cs.enabled
       ? (cs.daysSinceInference > 0
-        ? `自上次推演以来已历${num(cs.daysSinceInference)}日；期间钱粮征支与逐日行军均已按日/月落账，本次推演按实际经过天数裁决朝政与天下事。`
+        ? `自上次推演以来已历${num(cs.daysSinceInference)}日（预计${sc.label || '中推'} · 约${num(sc.estCalls || 4)}次调用${cs.timelineReview ? `，含${num(cs.timelineReview)}件时间线回案` : ''}）；期间钱粮征支与逐日行军均已按日/月落账，本次推演按实际经过天数裁决朝政与天下事。`
         : '自上次推演尚未走过新日数；此刻推演将按当前局面裁决所拟事务，不重复结算月度钱粮。')
       : `自${d.text || '今日'}起，${num(d.daysPerTurn)}日之间天下之变，由推演落定。推演一回约需数分钟（视 AI 应答快慢）。`;
     const noteText = cs.enabled ? `${d.text || '今日'} · 距上次推演${num(cs.daysSinceInference)}日` : `第${num(d.turn)}回合`;
@@ -1803,6 +1827,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('clock:monthly:start', () => paintClockTime()),
         game.on('clock:state', () => paintClockTime()),
         game.on('clock:pause', (ev) => { const msg = describeClockPause(ev); if (msg) bus.emit('kernel:toast', { text: msg }); paintClockTime(); }),
+        game.on('clock:reminder', (ev) => { if (ev && ev.kind === 'three-months') bus.emit('kernel:toast', { text: `距上次推演已满${num(ev.daysSinceInference || 90)}日（三个月结），可择机按「推演」收束朝政` }); }),
+        game.on('clock:auto-infer', () => { if (!readOnly() && game.config.aiConfig('primary').configured) runAdvance(false); }),
         game.on('clock:error', () => { bus.emit('kernel:toast', { text: '时钟结算出错，已完整回滚并暂停' }); paintClockTime(); }),
         bus.on('ui:modal', ({ open }) => { if (open) game.clock.suspendForModal('juan'); else game.clock.resumeFromModal('juan'); }),
         game.on('game:turn-result', (r) => annals(r && r.idx)),

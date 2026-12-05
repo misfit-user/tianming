@@ -7,12 +7,6 @@ export function createValidators(deps) {
   var global = deps.global;
   var core = deps.core;
   var _alreadyResolvedState = core._alreadyResolvedState;
-  var _readFiscalStock = core._readFiscalStock;
-  var _writeFiscalStock = core._writeFiscalStock;
-  var _fiscalPostingIdentity = core._fiscalPostingIdentity;
-  var _findFiscalPosting = core._findFiscalPosting;
-  var onAppointment = core.onAppointment;
-  var onDismissal = core.onDismissal;
 
   // ═══════════════════════════════════════════════════════════════════
   //  财务一致性校验器
@@ -21,7 +15,7 @@ export function createValidators(deps) {
   // ═══════════════════════════════════════════════════════════════════
   //  人事一致性校验器·Wave 1a (2026-04-27)
   //  解决: AI narrative 提『某某下狱/赐死/抄家/流放』但不写 personnel_changes·数据不变
-  //  做法: 扫所有 narrative 字段·用动词关键字 + 人名 regex 抓·与结构化数据对比·直接补调 onDismissal
+  //  做法: 扫所有 narrative 字段·用动词关键字 + 人名 regex 抓·与结构化数据对比·（2026-11-17 起）不补录，逐条记回执交还 AI
   // ═══════════════════════════════════════════════════════════════════
 
   // ── 刀9·无源史实幻觉死亡反向闸·源头判据(2026-07-19) ───────────────────────────
@@ -521,87 +515,50 @@ export function createValidators(deps) {
     });
     if (!missing.length) return;
 
-    // 补录·分两类落库(2026-07-16·落库契约硬化刀①)：
-    //   ①死亡类(execute)：★不再 onDismissal 直写 ch.alive=false★——旧路径绕过「玩家之死裁决器」
-    //     (adjudicatePlayerDeath·合法继统门)与死亡级联(军队摘帅/丁忧/势力首领/头衔/governor/后宫)：
-    //     narrative 里「赐死玩家角色」经此会静默置死、既不路由继统也不触终局(尸政/无嗣不终局)。
-    //     改为合成 character_deaths 同构条目投喂既有死亡管线 applyOneDeath(实体解析+玩家裁决器+全级联)·
-    //     与 AI 正经填 character_deaths 落到的 sink 完全一致。极端沙箱(管线缺位)才回落 onDismissal 保「死者必落库」不丢兜底。
-    //   ②非致死类(下狱/抄家/流放/致仕/逃亡/罢官)：保留 onDismissal 直写·但前置实体存在性(精确命中 GM.chars)
-    //     + 死人防线(死人不下狱)·含糊/查无此人/已死者→不落账·入 skipped 留痕(原句摘录)供 playtest 排查。
-    var patched = 0;
-    var skipped = [];   // 不落账候选·留痕(实体缺失/死者/路由失败·非静默)
-    function _routeDeathToPipeline(ch, reason) {
-      // 投喂既有死亡管线·吃实体解析+已死早退+玩家之死裁决器(applyOneDeath→adjudicatePlayerDeath)·非 onDismissal 直写
-      var cd = { name: ch.name, reason: reason };
-      try {
-        if (typeof global.applyOneDeath === 'function') { global.applyOneDeath(cd); return ch.alive === false; }
-        if (typeof global.applyCharacterDeaths === 'function') { global.applyCharacterDeaths({ character_deaths: [cd] }); return ch.alive === false; }
-      } catch(_de) {
-        try { window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(_de, 'personnel-validator-death'); } catch(__){}
-      }
-      return false;
-    }
+    // 不再照字眼补录（2026-11-17·行1·推演稿 5.2 节）：经过里写了、账里没有的，是怀疑不是事实。
+    //   逐条记回执交还 AI：进 GM._unappliedChanges，本回合史官按账成文、照没发生写，下回合推演提示词【上次写回没落成的账】列出；
+    //   世上照没发生算——人不死、不下狱。属实的，AI 下回合补写 character_deaths / personnel_changes。
+    //   原先死亡经死亡管线补录、其余经 onDismissal 直写，是代码猜字眼改世界（「孙传庭斩获甚众」就曾被当成孙传庭被斩）。
+    //   裸自戕、纯病故又无本回合源头的（刀9），疑 AI 按史实幻觉：照旧留弱自查纸条，另记一种不催补写的回执
+    //   （code narrative-unsourced：本回合没有致死的缘由，疑按史实误写，往后照在世写），史官与下回合 AI 都知道这事没发生。
+    var asked = [];
+    var skipped = [];   // 只记无源孤立死亡（刀9），弱自查纸条那一路
+    var sink = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply && global.TM.Endturn.AI.apply.recordUnappliedChange;
+    var STATE_WORD = { imprison: '下狱', arrest: '被拿问', exile: '流放', retire: '致仕', flee: '出逃', confiscate: '抄家', dismiss: '罢官' };
     missing.forEach(function(m) {
-      // 实体存在性·须精确命中 GM.chars(charNameSet 仅收 alive!==false 的正名/字)·含糊/多义匹配自然落空
       var ch = charNameSet[m.name];
-      if (!ch) { skipped.push({ name: m.name, action: m.action, reason: 'entity-not-found', raw: m.raw }); return; }
-      // 死人防线：非致死动作对已死者不落账(死人不下狱/不抄家)·致死动作已由 _alreadyResolvedState 幂等过滤
-      if (m.action !== 'execute' && ch.alive === false) { skipped.push({ name: ch.name, action: m.action, reason: 'already-dead', raw: m.raw }); return; }
-      try {
-        if (m.action === 'execute') {
-          // ── 刀9·无源史实幻觉死亡反向闸(2026-07-19) ─────────────────────────────
-          //  裸自戕/裸伏诛(reI)与纯自然死(reN-plain·病故/薨逝/寿终)是 AI「按真实历史幻觉」的高发形态。
-          //  若本回合无任何源头(玩家角色/司法态/结构化死亡意图/玩家诏令) → 判为孤立叙事幻觉·★不落库★·
-          //  改投既有弱自查纸条 GM._aiWeakWriteHints(下回合轻喂 AI·可忽略)+console 留痕·避免污染存档。
-          //  主动致死(被斩/把X砍/斩X/赐死X)与暴力殉难(遇害/殉城/城破身死)属 deathKind==='active'·不入本闸·零改动。
-          if (m.deathKind === 'bare' && !_narrativeDeathSourced(G, aiOutput, ch)) {
-            if (!G._aiWeakWriteHints) G._aiWeakWriteHints = [];   // arch-ok·弱自查纸条 sink·与 reconcile 侧 _tmPushAIWeakHint 同构
-            G._aiWeakWriteHints.push({ label: '无源叙事死亡', reason: '孤立叙事死亡·本回合无死亡意图/玩家诏令/司法前置·疑 AI 史实幻觉', itemName: ch.name, source: 'personnel-validator-no-source', active: null, turn: G.turn || 0 });   // arch-ok
-            if (G._aiWeakWriteHints.length > 20) G._aiWeakWriteHints = G._aiWeakWriteHints.slice(-20);   // arch-ok
-            try { if (typeof global.recordAIDiagnostic === 'function') global.recordAIDiagnostic('write_hint', { label: '无源叙事死亡', itemName: ch.name, raw: m.raw }); } catch(_rhE) {}
-            skipped.push({ name: ch.name, action: m.action, reason: 'no-source-isolated-death', raw: m.raw });
-            console.warn('[PersonnelValidator] 无源孤立叙事死亡·不落库(转弱自查纸条留痕): ' + ch.name + ' ← 「' + m.raw + '」');
-            return;
-          }
-          if (_routeDeathToPipeline(ch, m.verb)) {
-            patched++;
-            if (global.addEB) global.addEB('校验补录', '人事校验器·' + ch.name + '『' + m.verb + '』经死亡管线补录入库(原文: ' + m.raw + ')');
-          } else {
-            // 回落·环境无死亡管线(极端沙箱)→仍走 onDismissal 保死者落库·不丢兜底
-            var rf = onDismissal(ch.name, m.verb);
-            if (rf && rf.ok) {
-              patched++;
-              if (global.addEB) global.addEB('校验补录', '人事校验器·' + ch.name + '『' + m.verb + '』补录入库(回落·原文: ' + m.raw + ')');
-            } else {
-              skipped.push({ name: ch.name, action: m.action, reason: (rf && rf.reason) || 'death-route-failed', raw: m.raw });
-            }
-          }
-        } else {
-          // 非致死类·调 onDismissal·reason 用 verb 让函数内部 regex 命中状态分支
-          var r = onDismissal(ch.name, m.verb);
-          if (r && r.ok) {
-            patched++;
-            if (global.addEB) global.addEB('校验补录', '人事校验器·' + ch.name + '『' + m.verb + '』补录入库(原文: ' + m.raw + ')');
-          } else {
-            skipped.push({ name: ch.name, action: m.action, reason: (r && r.reason) || 'onDismissal-failed', raw: m.raw });
-          }
-        }
-      } catch(_e) {
-        try { window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(_e, 'personnel-validator'); } catch(__){}
+      if (!ch) return;
+      var death = m.action === 'execute';
+      if (death && m.deathKind === 'bare' && !_narrativeDeathSourced(G, aiOutput, ch)) {
+        if (!G._aiWeakWriteHints) G._aiWeakWriteHints = [];   // arch-ok·弱自查纸条 sink·与 reconcile 侧 _tmPushAIWeakHint 同构
+        G._aiWeakWriteHints.push({ label: '无源叙事死亡', reason: '孤立叙事死亡·本回合无死亡意图/玩家诏令/司法前置·疑 AI 史实幻觉', itemName: ch.name, source: 'personnel-validator-no-source', active: null, turn: G.turn || 0 });   // arch-ok
+        if (G._aiWeakWriteHints.length > 20) G._aiWeakWriteHints = G._aiWeakWriteHints.slice(-20);   // arch-ok
+        try { if (typeof global.recordAIDiagnostic === 'function') global.recordAIDiagnostic('write_hint', { label: '无源叙事死亡', itemName: ch.name, raw: m.raw }); } catch(_rhE) {}
+        skipped.push({ name: ch.name, action: m.action, reason: 'no-source-isolated-death', raw: m.raw });
+        if (typeof sink === 'function') sink({ field: 'character_deaths', item: { name: ch.name }, code: 'narrative-unsourced',
+          reason: '经过写了「' + String(m.raw).slice(0, 30) + '」，本回合没有致死的缘由（无诏令、无司法、无结构化记录），疑按史实误写；世上' + ch.name + '仍在，往后照' + ch.name + '在世写' }, 'narrative-check');
+        return;
       }
+      var receipt = {
+        field: death ? 'character_deaths' : 'personnel_changes',
+        item: { name: ch.name },
+        code: 'narrative-unrecorded',
+        reason: '经过写了「' + String(m.raw).slice(0, 30) + '」，账里没有' + (death ? '这条死讯，世上' + ch.name + '仍在' : '这一条，世上' + ch.name + '没有' + (STATE_WORD[m.action] || '变动'))
+      };
+      asked.push(receipt);
+      if (typeof sink === 'function') sink(receipt, 'narrative-check');
     });
 
     if (!G._personnelValidatorLog) G._personnelValidatorLog = [];
-    G._personnelValidatorLog.push({ turn: G.turn || 0, missing: missing, patched: patched, skipped: skipped });
+    G._personnelValidatorLog.push({ turn: G.turn || 0, missing: missing, patched: 0, asked: asked.length, skipped: skipped });
     if (G._personnelValidatorLog.length > 20) G._personnelValidatorLog = G._personnelValidatorLog.slice(-20);
 
     if (G._turnReport) {
-      G._turnReport.push({ type: 'personnel_validation', missing: missing, patched: patched, skipped: skipped, turn: G.turn || 0 });
+      G._turnReport.push({ type: 'personnel_validation', missing: missing, patched: 0, asked: asked.length, skipped: skipped, turn: G.turn || 0 });
     }
 
-    console.warn('[PersonnelValidator] 叙事提及但 AI 未填结构化的人物状态变化(已自动补录 ' + patched + '/' + missing.length + '):', missing);
-    if (skipped.length) console.warn('[PersonnelValidator] 存疑未落账(实体缺失/死者/路由失败·已留痕):', skipped);
+    console.warn('[PersonnelValidator] 经过提及、AI 没写进账的人物状态变化 ' + missing.length + ' 条，记回执交还 AI ' + asked.length + ' 条（不补录）:', missing);
+    if (skipped.length) console.warn('[PersonnelValidator] 无源孤立叙事死亡·只留弱自查纸条:', skipped);
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -855,28 +812,23 @@ export function createValidators(deps) {
     var missing = mentioned.filter(function(m){ return !handled[m.name]; });
     if (!missing.length) return;
 
-    // 自动补录·调 onAppointment
-    var patched = 0;
+    // 不再照字眼补录任命（2026-11-17·行1·推演稿 5.2 节）：逐条记回执交还 AI，世上照没任命算；属实的，AI 下回合补写 office_assignments。
+    //   原先调 onAppointment 直接任命（「拜、擢、命、任 某人 为 某官」认出来就算）。
+    var sink = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply && global.TM.Endturn.AI.apply.recordUnappliedChange;
+    var asked = 0;
     missing.forEach(function(m) {
-      try {
-        if (typeof onAppointment === 'function') {
-          var r = onAppointment(m.name, m.post, { concurrent: /兼任|兼职|加兼|兼领|兼署|兼管|兼摄/.test(m.raw), reason: m.raw });
-          if (r && r.ok) {
-            patched++;
-            if (global.addEB) global.addEB('校验补录', '官职校验·' + m.name + '『' + m.verb + '为' + m.post + '』补录(原文: ' + m.raw + ')');
-          }
-        }
-      } catch(_e) {
-        try { window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(_e, 'office-validator'); } catch(__){}
-      }
+      var receipt = { field: 'office_assignments', item: { name: m.name, post: m.post }, code: 'narrative-unrecorded',
+        reason: '经过写了「' + String(m.raw).slice(0, 30) + '」，账里没有这项任命，世上' + m.name + '没有就任' + m.post };
+      asked++;
+      if (typeof sink === 'function') sink(receipt, 'narrative-check');
     });
 
     if (!G._officeValidatorLog) G._officeValidatorLog = [];
-    G._officeValidatorLog.push({ turn: G.turn || 0, missing: missing, patched: patched });
+    G._officeValidatorLog.push({ turn: G.turn || 0, missing: missing, patched: 0, asked: asked });
     if (G._officeValidatorLog.length > 20) G._officeValidatorLog = G._officeValidatorLog.slice(-20);
 
-    if (G._turnReport) G._turnReport.push({ type: 'office_validation', missing: missing, patched: patched, turn: G.turn || 0 });
-    console.warn('[OfficeValidator] 叙事任命与 office_assignments 漏录(补 ' + patched + '/' + missing.length + '):', missing);
+    if (G._turnReport) G._turnReport.push({ type: 'office_validation', missing: missing, patched: 0, asked: asked, turn: G.turn || 0 });
+    console.warn('[OfficeValidator] 经过里的任命 AI 没写进 office_assignments ' + missing.length + ' 条，记回执交还 AI（不补录）:', missing);
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -1615,46 +1567,18 @@ export function createValidators(deps) {
     G._turnReport.push({ type: 'fiscal_validation', warnings: warnings, samples: mentioned.slice(0, 5), turn: G.turn || 0 });
     console.warn('[FiscalValidator] 叙事金额与 fiscal_adjustments 不符:', warnings);
 
-    // 自动补录·分 income/expense 两边·按 kind 真正补录
-    warnings.forEach(function(w){
-      if (w.shortfall <= 0) return;
-      if (!G.guoku) G.guoku = {};
-      var containerKey = (w.kind === 'income') ? 'extraIncome' : 'extraExpense';
-      if (!G.guoku[containerKey]) G.guoku[containerKey] = [];
-      var posting = _fiscalPostingIdentity(G, { target: 'guoku', kind: w.kind, resource: w.resource, amount: w.shortfall, reason: String(w.mentioned) + ':' + String(w.adjusted) }, w.kind + ':' + w.resource, 'fa_autopatch');
-      if (_findFiscalPosting(G.guoku[containerKey], posting)) return;
-      var patch = {
-        id: posting.id,
-        _postingSignature: posting.signature,
-        name: '叙事脱节补录·' + (w.kind === 'income' ? '入' : '出'),
-        category: '校验补录',
-        resource: w.resource,
-        amount: w.shortfall,
-        kind: w.kind,
-        reason: '财务校验器·叙事提及' + w.kind + (w.resource==='grain'?'粮':w.resource==='cloth'?'布':'银') + w.mentioned + '·fiscal_adjustments 仅 ' + w.adjusted + '·自动补录差额',
-        recurring: false,
-        addedTurn: G.turn || 0,
-        stopAfterTurn: null,
-        _autoPatched: true
-      };
-      G.guoku[containerKey].push(patch);
-      // 立即作用：income 加库 / expense 扣库（不突破 0）
-      var cur = _readFiscalStock(G.guoku, w.resource);
-      var actual;
-      if (w.kind === 'income') {
-        // 入：直接加（可抹平负债）
-        actual = w.shortfall;
-        patch.shortfall = 0;
-      } else {
-        // 出：拨到见底
-        actual = Math.min(Math.max(0, cur), w.shortfall);
-        patch.shortfall = w.shortfall - actual;
-      }
-      _writeFiscalStock(G.guoku, w.resource, cur + (w.kind === 'income' ? actual : -actual), {
-        game: G, target: 'guoku', entry: patch, kind: w.kind, shortfall: patch.shortfall
-      });
-      if (w.resource === 'money') G.guoku.balance = G.guoku.money;
-      patch.applied = actual;
+    // 不再照字眼补录（2026-11-17·行1·推演稿 5.2 节）：叙事金额与账对不上，逐条记回执交还 AI，差额不动库；
+    //   属实的，AI 下回合补写 fiscal_adjustments（写明哪个库）。原先往国库补一笔差额、真加减银子：
+    //   同一笔在时政记、实录各提一遍就算两笔，内帑的钱也记在国库头上——5 月天启局第 1 回合空跑，
+    //   实为内帑 40 万加太仓 20 万，补成国库 140 万。
+    var sink = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply && global.TM.Endturn.AI.apply.recordUnappliedChange;
+    warnings.forEach(function(w) {
+      var resName = w.resource === 'grain' ? '粮' : w.resource === 'cloth' ? '布' : '银';
+      var samples = mentioned.filter(function(x) { return x.kind === w.kind && x.resource === w.resource; }).slice(0, 4)
+        .map(function(x) { return '「' + String(x.raw).slice(0, 16) + '」'; }).join('');
+      var receipt = { field: 'fiscal_adjustments', item: { name: (w.kind === 'income' ? '收入' : '支出') + resName }, code: 'narrative-unrecorded',
+        reason: '经过提到' + (w.kind === 'income' ? '收' : '支') + resName + '约 ' + w.mentioned + samples + '，账上只有 ' + w.adjusted + '；差额没有动库（同一笔在几处复述的只算一笔）' };
+      if (typeof sink === 'function') sink(receipt, 'narrative-check');
     });
   }
 

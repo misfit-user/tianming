@@ -115,6 +115,9 @@
     '同知': 9, '副将': 8, '知州': 10, '通判': 11, '守备': 9,
     '推官': 13, '知县': 13, '县丞': 15, '主簿': 17
   };
+  var SUPPLEMENTARY_OFFICE_KEYS = Object.keys(SUPPLEMENTARY_OFFICE_RANK);
+  var _activeTreeIdx = null;
+  var _activeTreeIdxG = null;
 
   // 挣取节流参数(可调)
   var EARN = {
@@ -230,7 +233,7 @@
       if (nr.name && (seg.indexOf(nr.name) >= 0 || nr.name.indexOf(seg) >= 0) && nr.level < best) best = nr.level;
     }
     // 最长关键字匹配：右副都御史取「副都御史」(正三品)而非被「都御史」(正二品)截胡
-    var hitKw = '', hitLv = 99, keys = Object.keys(SUPPLEMENTARY_OFFICE_RANK);
+    var hitKw = '', hitLv = 99, keys = SUPPLEMENTARY_OFFICE_KEYS;
     for (i = 0; i < keys.length; i += 1) {
       if (seg.indexOf(keys[i]) >= 0 && keys[i].length > hitKw.length) { hitKw = keys[i]; hitLv = SUPPLEMENTARY_OFFICE_RANK[keys[i]]; }
     }
@@ -249,27 +252,63 @@
     return best;
   }
 
+  // 一次遍历官职树建立名称品级表与在任者最高品索引，供批量解析角色品级复用。
+  function _buildOfficeRankIndex(G) {
+    var gRL = (typeof getRankLevel === 'function') ? getRankLevel : null;
+    var nameRank = [];
+    var holderBest = Object.create(null);
+    var ot = G && G.officeTree;
+    if (!ot) return { nameRank: nameRank, holderBest: holderBest };
+    function recordHolder(name, lv) {
+      if (!name || typeof name !== 'string') return;
+      var cur = holderBest[name];
+      if (cur === undefined || lv < cur) holderBest[name] = lv;
+    }
+    (function walk(ns) {
+      for (var i = 0; i < (ns ? ns.length : 0); i++) {
+        var n = ns[i];
+        if (!n) continue;
+        if (Array.isArray(n.positions)) {
+          for (var j = 0; j < n.positions.length; j++) {
+            var p = n.positions[j];
+            if (!p) continue;
+            var lv = (gRL && p.rank) ? gRL(p.rank) : 99;
+            if (lv < 99 && p.name) nameRank.push({ name: String(p.name).replace(/[（(].*?[)）]/g, ''), level: lv });
+            if (p.holder) recordHolder(p.holder, lv);
+            if (Array.isArray(p.actualHolders)) {
+              for (var a = 0; a < p.actualHolders.length; a++) {
+                var ah = p.actualHolders[a];
+                if (ah) recordHolder(typeof ah === 'string' ? ah : ah.name, lv);
+              }
+            }
+            if (Array.isArray(p.additionalHolders)) {
+              for (var b = 0; b < p.additionalHolders.length; b++) {
+                var bh = p.additionalHolders[b];
+                if (bh) recordHolder(typeof bh === 'string' ? bh : bh.name, lv);
+              }
+            }
+          }
+        }
+        if (n.subs) walk(n.subs);
+        if (n.children) walk(n.children);
+        if (n.depts) walk(n.depts);
+      }
+    })(Array.isArray(ot) ? ot : [ot]);
+    return { nameRank: nameRank, holderBest: holderBest };
+  }
+
   // 解析角色实际品级 level(1-18)·单一真相源=实职官衔串(officialTitle∪title)。
   //   ① officeTree holder 命中职位→其 rank ② 官衔串拆段·最长匹配 officeTree 名表+SUPPLEMENTARY(本官+加衔取最高)
   //   ③ 存的 rankLevel(1-17 真值·18 默认堆不认)散阶候选 ④末 18。多源取最高(level 最小)。
-  function resolveRankLevel(ch, G) {
+  function resolveRankLevel(ch, G, _idx) {
     if (!ch) return 18;
     G = G || (typeof GM !== 'undefined' ? GM : null);
-    var gRL = (typeof getRankLevel === 'function') ? getRankLevel : null;
-    var best = 99, nameRank = [];
-    var ot = G && G.officeTree;
-    if (ot) {
-      var poss = [];
-      (function walk(ns) { (ns || []).forEach(function (n) { if (!n) return; if (Array.isArray(n.positions)) n.positions.forEach(function (p) { if (p) poss.push(p); }); if (n.subs) walk(n.subs); if (n.children) walk(n.children); if (n.depts) walk(n.depts); }); })(Array.isArray(ot) ? ot : [ot]);
-      poss.forEach(function (p) {
-        var lv = (gRL && p.rank) ? gRL(p.rank) : 99;
-        if (lv < 99 && p.name) nameRank.push({ name: String(p.name).replace(/[（(].*?[)）]/g, ''), level: lv });
-        var isH = p.holder === ch.name
-          || (Array.isArray(p.actualHolders) && p.actualHolders.some(function (h) { return h && (h === ch.name || h.name === ch.name); })) // actualHolders 是 {name,generated} 对象数组·indexOf(串)恒 miss=兜底源死代码(2026-07-04 审查定罪)
-          || (Array.isArray(p.additionalHolders) && p.additionalHolders.some(function (h) { return h && (h === ch.name || h.name === ch.name); }));
-        if (isH && lv < best) best = lv;
-      });
+    var idx = _idx || (_activeTreeIdx && G === _activeTreeIdxG ? _activeTreeIdx : _buildOfficeRankIndex(G));
+    var best = 99;
+    if (ch.name && idx.holderBest[ch.name] !== undefined && idx.holderBest[ch.name] < best) {
+      best = idx.holderBest[ch.name];
     }
+    var nameRank = idx.nameRank;
     // 官衔解析（单一真相源·实职复合串 officialTitle∪title 拆段·最长匹配·总参与不依赖 holder）。
     //   功名=累积资历·不因免职蒸发·故已罢官仍按其官职解析（复出凭据）。officeTree holder 漏掉的（如阁臣）靠此救回。
     //   合并 officialTitle 与 title：title 常含 officialTitle 缺的兼职（如张瑞图 title 含礼部尚书、officialTitle 不含）。
@@ -281,9 +320,9 @@
   }
 
   // 从角色实际品级 + 能臣度 → 初始功名。
-  function deriveInitialMerit(ch, attrFn, G) {
+  function deriveInitialMerit(ch, attrFn, G, _idx) {
     if (!ch) return 0;
-    var lv = resolveRankLevel(ch, G);
+    var lv = resolveRankLevel(ch, G, _idx);
     return meritForRankBand(lv, capability(ch, attrFn));
   }
 
@@ -295,11 +334,13 @@
     attrFn = attrFn || (typeof getEffectiveAttr === 'function' ? getEffectiveAttr : null);
     levelFn = levelFn || (typeof getRankLevel === 'function' ? getRankLevel : null);
     var n = 0;
+    var treeIdx = null;
     G.chars.forEach(function (ch) {
       if (!ch) return;
       if (!ch.resources) ch.resources = {};
       if (ch.resources._meritScale === SCALE) return; // 已迁移·跳过(保留累积值)
-      var m = deriveInitialMerit(ch, attrFn, G);
+      if (!treeIdx) treeIdx = _buildOfficeRankIndex(G);
+      var m = deriveInitialMerit(ch, attrFn, G, treeIdx);
       ch.resources.virtueMerit = m;
       ch.resources.virtueStage = stageForMerit(m);
       ch.resources._meritScale = SCALE;
@@ -320,10 +361,15 @@
     var calcP = (typeof glob.calcPromotionChance === 'function') ? glob.calcPromotionChance : null;
     var promoted = [], demoted = [];
     var cap = Math.max(1, Math.round(3 * mr));
+    var treeIdx = _buildOfficeRankIndex(G);
+    var prevIdx = _activeTreeIdx, prevG = _activeTreeIdxG;
+    _activeTreeIdx = treeIdx;
+    _activeTreeIdxG = G;
+    try {
     for (var i = 0; i < G.chars.length; i++) {
       var ch = G.chars[i];
       if (!ch || ch.isPlayer || ch.alive === false || !ch.resources) continue;
-      var lv = resolveRankLevel(ch, G);
+      var lv = resolveRankLevel(ch, G, treeIdx);
       var merit = ch.resources.virtueMerit || 0;
       if (lv >= 7 && lv <= 17) {
         var fl = meritFloor(lv), pf = meritFloor(Math.min(18, lv + 1));
@@ -333,7 +379,7 @@
           if ((G.turn || 0) - (ch._lastDemoteTurn || -99) >= 12) {
             ch.rankLevel = Math.min(18, (ch.rankLevel || lv) + 1);
             ch._lastDemoteTurn = G.turn || 0;
-            var _lvAfter = resolveRankLevel(ch, G);
+            var _lvAfter = resolveRankLevel(ch, G, treeIdx);
             if (_lvAfter > lv) demoted.push({ name: ch.name, from: lv, to: _lvAfter });
           }
           continue;
@@ -350,6 +396,10 @@
           promoted.push({ name: ch.name, from: lv, to: lv - 1 });
         }
       }
+    }
+    } finally {
+      _activeTreeIdx = prevIdx;
+      _activeTreeIdxG = prevG;
     }
     return { promoted: promoted, demoted: demoted };
   }
@@ -384,6 +434,7 @@
     failureDelta: failureDelta,
     meritForRankBand: meritForRankBand,
     resolveRankLevel: resolveRankLevel,
+    buildOfficeRankIndex: _buildOfficeRankIndex,
     deriveInitialMerit: deriveInitialMerit,
     migrateAllMerit: migrateAllMerit,
     runAutoPromotion: runAutoPromotion,

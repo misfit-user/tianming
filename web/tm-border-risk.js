@@ -124,11 +124,40 @@
     var ah = G.adminHierarchy;
     var playerFacName = (P.playerInfo && P.playerInfo.factionName) || 'player';
     var touched = 0;
+    var _map = G.mapData || P.map || {}, _regions = Array.isArray(_map.regions) ? _map.regions : null;
+    var _regionById = null, _facNameByKey = null;
+    if (_regions && _regions.length) {
+      _regionById = Object.create(null);
+      for (var ri = 0; ri < _regions.length; ri++) {
+        var r0 = _regions[ri];
+        if (r0 && !Object.prototype.hasOwnProperty.call(_regionById, String(r0.id))) _regionById[String(r0.id)] = r0;
+      }
+      _facNameByKey = Object.create(null);
+      var facs0 = G.facs || G.factions || [];
+      for (var fi = 0; fi < facs0.length; fi++) {
+        var f0 = facs0[fi];
+        if (!f0) continue;
+        if (f0.id != null && !Object.prototype.hasOwnProperty.call(_facNameByKey, f0.id)) _facNameByKey[f0.id] = f0.name || f0.id;
+        if (f0.name != null && !Object.prototype.hasOwnProperty.call(_facNameByKey, f0.name)) _facNameByKey[f0.name] = f0.name;
+      }
+    }
+    var _stationedByLoc = null;
+    if (Array.isArray(G.armies)) {
+      _stationedByLoc = Object.create(null);
+      for (var ai = 0; ai < G.armies.length; ai++) {
+        var a0 = G.armies[ai];
+        if (!a0 || a0.destroyed || a0._revoltBand) continue;
+        var loc0 = String(a0.location || a0.garrison || a0.regionHint || '');
+        if (!_stationedByLoc[loc0]) _stationedByLoc[loc0] = 0;
+        _stationedByLoc[loc0] += Math.max(0, Number(a0.soldiers) || 0);
+      }
+    }
 
     Object.keys(ah).forEach(function (facId) {
       var ownerFacName = (facId === 'player') ? playerFacName : facId;
       var hostiles = _hostileFactionsOf(ownerFacName, playerFacName,G);
       var threatScore = 0;
+      var hostileByOwner = Object.create(null);
       if (hostiles.length) {
         var sum = 0;
         hostiles.forEach(function (f) {
@@ -136,20 +165,22 @@
           var tv = _threatVarOf(G, f.name, f.id);                    // 剧本威胁变量调制(第六轮④·flag 关返 null=字节级旧行为)
           if (tv != null) s = s * (0.6 + 0.8 * tv / 100);
           sum += s;
+          var hn = _facNameByKey ? (_facNameByKey[f.id] || _facNameByKey[f.name] || f.name || f.id) : _facName(G, f.id || f.name);
+          if (!Object.prototype.hasOwnProperty.call(hostileByOwner, hn)) hostileByOwner[hn] = f;
         });
         threatScore = Math.min(100, Math.round(sum / hostiles.length));
       }
+      var _fctx = _regionById ? { map: _map, regionById: _regionById, facNameByKey: _facNameByKey, hostileByOwner: hostileByOwner } : null;
       var leaves = IB.getLeafDivisions(ah, facId) || [];
       for (var i = 0; i < leaves.length; i++) {
         var leaf = leaves[i];
         if (!leaf) continue;
-        var localThreat = _frontierThreat(G,P,leaf,hostiles,threatScore);
+        var localThreat = _frontierThreat(G,P,leaf,hostiles,threatScore,_fctx);
         if (localThreat === null) { leaf.borderRisk=null; touched++; continue; }
         if (localThreat <= 0) { leaf.borderRisk = 0; touched++; continue; }   // 无敌邻·腹地太平
         var pd = leaf.populationDetail || {};
         var mouths = Number(pd.mouths) || 0;
-        var troops = _stationed(G,leaf).reduce(function(n,a){return n+Math.max(0,Number(a.soldiers)||0);},0);
-        if (!Array.isArray(G.armies)) troops=_leafTroops(leaf);
+        var troops = _stationedByLoc ? (_stationedByLoc[String(leaf.mapRegionId||leaf.regionId||leaf.id||leaf.name||'')] || 0) : _leafTroops(leaf);
         var fortify = Number(leaf.defenseBonus) || 0;                 // A4·边防工事加成(自拟营建/烽燧巡检写)·每档≈2000驻军之防(关隘抵众)
         var expected = Math.max(500, mouths * 0.005);                 // 应有驻军 ~0.5% 丁口
         var defenseRatio = Math.max(0, Math.min(1, (troops + fortify * 2000) / expected));
@@ -210,22 +241,26 @@
     var id=String(leaf.mapRegionId||leaf.regionId||leaf.id||leaf.name||'');
     return (G.armies||[]).filter(function(a){return a && !a.destroyed && !a._revoltBand && (String(a.location||a.garrison||a.regionHint||'')===id);});   // 民变的军（民2d-1）不算本地守军
   }
-  function _frontierThreat(G,P,leaf,hostiles,fallback) {
-    var map=G.mapData||P.map||{}, regions=map.regions;
+  function _frontierThreat(G,P,leaf,hostiles,fallback,fctx) {
+    var map=fctx?fctx.map:(G.mapData||P.map||{}), regions=map.regions;
     if(!Array.isArray(regions)||!regions.length)return fallback;
-    var id=String(leaf.mapRegionId||leaf.id||leaf.name||''), region=regions.find(function(r){return r && String(r.id)===id;});
+    var id=String(leaf.mapRegionId||leaf.id||leaf.name||'');
+    var region=fctx?fctx.regionById[id]:regions.find(function(r){return r && String(r.id)===id;});
     if(!region)return null;
     var explicit=leaf.securityContext && _num(leaf.securityContext.externalPressure);
     var edges=Array.isArray(region.neighbors)?region.neighbors:(map.adjacencyGraph&&map.adjacencyGraph[id]);
     if(!Array.isArray(edges))return explicit==null?null:Math.max(0,Math.min(100,explicit));
     var threat=explicit==null?0:explicit;
-    edges.forEach(function(neighbor){
-      var target=regions.find(function(r){return r && String(r.id)===String(neighbor.id||neighbor);});
-      if(!target)return;
-      var owner=_facName(G,target.currentOwner||target.owner||target.factionId||target.ownerKey);
-      var enemy=hostiles.find(function(f){return _facName(G,f.id||f.name)===owner;});
+    for (var ei = 0; ei < edges.length; ei++) {
+      var neighbor = edges[ei];
+      var nid = String(neighbor.id || neighbor);
+      var target = fctx ? fctx.regionById[nid] : regions.find(function(r){return r && String(r.id)===nid;});
+      if(!target)continue;
+      var rawOwner = target.currentOwner||target.owner||target.factionId||target.ownerKey;
+      var owner = fctx ? (Object.prototype.hasOwnProperty.call(fctx.facNameByKey, rawOwner) ? fctx.facNameByKey[rawOwner] : rawOwner) : _facName(G, rawOwner);
+      var enemy = fctx ? fctx.hostileByOwner[owner] : hostiles.find(function(f){return _facName(G,f.id||f.name)===owner;});
       if(enemy)threat=Math.max(threat,Math.max(0,Number(enemy.strength)||50));
-    });
+    }
     return Math.max(0,Math.min(100,threat));
   }
   function _monthlyCost(G,a) {
@@ -235,21 +270,29 @@
     return out;
   }
   function _militaryAccounts(G,P) {
-    var IB=global.IntegrationBridge, rows=[], groups={}, preview={};
+    var IB=global.IntegrationBridge, rows=[], groups={}, preview={}, budgetCache={};
     Object.keys(G.adminHierarchy||{}).forEach(function(factionKey){
       var branch=G.adminHierarchy[factionKey]||{}, owner=_facName(G,branch.factionId||branch.name||(factionKey==='player'?P.playerInfo&&P.playerInfo.factionName:factionKey));
       var leaves=IB&&IB.getLeafDivisions?IB.getLeafDivisions(G.adminHierarchy,factionKey):[];
       leaves.forEach(function(leaf){rows.push({leaf:leaf,id:String(leaf.id||leaf.name),owner:owner,factionKey:factionKey});});
       if(global.CascadeTax&&typeof global.CascadeTax.previewBudget==='function'){
-        try{var budget=global.CascadeTax.previewBudget({game:G,faction:factionKey,turnDays:30});if(budget && budget.totals)preview[owner]=budget;}catch(_){}
+        try{var budget=global.CascadeTax.previewBudget({game:G,faction:factionKey,turnDays:30,skipAnnual:true,_cache:budgetCache});if(budget && budget.totals)preview[owner]=budget;}catch(_){/* 预览预算缺失时走兜底分支 */}
       }
     });
+    var rowsById = Object.create(null);
+    var rowsByIdOwner = Object.create(null);
+    for (var ri = 0; ri < rows.length; ri++) {
+      var r0 = rows[ri];
+      if (!Object.prototype.hasOwnProperty.call(rowsById, r0.id)) rowsById[r0.id] = r0;
+      var ok0 = r0.id + '\x00' + r0.owner;
+      if (!Object.prototype.hasOwnProperty.call(rowsByIdOwner, ok0)) rowsByIdOwner[ok0] = r0;
+    }
     function account(faction,regionId) {
       faction=_facName(G,faction);var key=regionId?'region:'+regionId:'faction:'+faction;
       if(groups[key])return groups[key];
-      var budget=preview[faction], row=regionId&&rows.find(function(r){return r.id===regionId&&r.owner===faction;}), leaf=row&&row.leaf, fiscal=leaf&&(leaf.fiscal||{}), budgetRow=regionId&&budget&&(budget.regions||[]).find(function(r){return String(r.id)===regionId;});
+      var budget=preview[faction], row=regionId?rowsByIdOwner[regionId+'\x00'+faction]:null, leaf=row&&row.leaf, fiscal=leaf&&(leaf.fiscal||{}), budgetRow=regionId&&budget&&(budget.regions||[]).find(function(r){return String(r.id)===regionId;});
       var leafIds=[];
-      if(regionId && global.CascadeTax && typeof global.CascadeTax.fundingRegionIds==='function')leafIds=global.CascadeTax.fundingRegionIds({game:G,faction:faction,regionId:regionId})||[];
+      if(regionId && global.CascadeTax && typeof global.CascadeTax.fundingRegionIds==='function')leafIds=global.CascadeTax.fundingRegionIds({game:G,faction:faction,regionId:regionId,_cache:budgetCache})||[];
       if(regionId && !leafIds.length && row)leafIds=[row.id];
       var budgetRows=budget&&(budget.regions||[]).filter(function(r){return leafIds.indexOf(String(r.id))>=0;})||[];
       var resource={money:null,grain:null,cloth:null};
@@ -268,7 +311,7 @@
     }
     var byStation={}, unresolvedArmies=[];
     (G.armies||[]).filter(function(a){return a&&!a.destroyed&&!a._revoltBand;}).forEach(function(a){   // 民变的军（民2d-1）无人发饷
-      var station=rows.find(function(r){return String(a.location||a.garrison||a.regionHint||'')===r.id;}), funding=a.funding||{}, payer=_facName(G,funding.factionId||a.payingFactionId||a.factionId||a.faction);
+      var station=rowsById[String(a.location||a.garrison||a.regionHint||'')]; var funding=a.funding||{}, payer=_facName(G,funding.factionId||a.payingFactionId||a.factionId||a.faction);
       if(!station){unresolvedArmies.push(a.id||a.name);return;}
       var share=_num(funding.localShare);
       if(share==null)share=a.fiscalFunding==='local'?1:0;

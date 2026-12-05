@@ -173,11 +173,14 @@ function build(p, r) {
   const renliVeiled = veiled('renli', r);
 
   // ---------- 页头 ----------
-  const fx = (b.liveDivision && Array.isArray(b.liveDivision.statusEffects) ? b.liveDivision.statusEffects.filter(Boolean) : []).slice(0, 12).map((e) => {
+  // 状态至多列 12 条，多出的写明另有几条（每地不再封顶 12 条）；余期按日记的给日数，引擎每回合续期的给回合数（2026-11-17）
+  const RS = w.TM && w.TM.RegionStatus;
+  const allFx = b.liveDivision && Array.isArray(b.liveDivision.statusEffects) ? b.liveDivision.statusEffects.filter(Boolean) : [];
+  const fx = allFx.slice(0, 12).map((e) => {
     const ep = Number(e.econPct), mp = Number(e.minxinPerTurn);
     const effects = [Number.isFinite(ep) && ep ? `岁入${ep > 0 ? '+' : '−'}${Math.abs(Math.round(ep * 100))}%` : '', Number.isFinite(mp) && mp ? `民心每回合${mp > 0 ? '+' : '−'}${Math.abs(mp)}` : ''].filter(Boolean);
-    const left = e.expiresTurn != null ? Math.max(0, Number(e.expiresTurn) - turn) : null;
-    return { seal: ZT_SEAL[e.kind] || '云', name: String(e.name || ''), desc: String(e.desc || ''), effects, left, tone: ep < 0 || mp < 0 ? 'bad' : effects.length ? 'good' : '' };
+    const rem = RS && typeof RS.remaining === 'function' ? RS.remaining(e, g) : e.expiresTurn != null ? { turns: Math.max(0, Number(e.expiresTurn) - turn) } : null;
+    return { seal: ZT_SEAL[e.kind] || '云', name: String(e.name || ''), desc: String(e.desc || ''), effects, left: rem ? (rem.days != null ? rem.days : rem.turns) : null, unit: rem && rem.days != null ? '日' : '回合', tone: ep < 0 || mp < 0 ? 'bad' : effects.length ? 'good' : '' };
   });
   const op = first(d.officialPosition, '主官');
   let governor;
@@ -194,7 +197,7 @@ function build(p, r) {
     name: p.regionTitle(r), level: typeof p.regionLevel === 'function' ? p.regionLevel(r) : '',
     owner: p.ownerName(r) || '', ownerKey: p.ownerKey ? p.ownerKey(r) : '',
     circuit: circuit ? { key: circuit.key, label: circuit.label } : null,
-    desc: String(first(d.description, r.description) || ''), status: fx, governor,
+    desc: String(first(d.description, r.description) || ''), status: fx, statusMore: allFx.length - fx.length, governor,
     superior: superiorOf(r, b, circuit), terrain: terrainText(first(d.terrain, r.terrain)), tax: String(d.taxLevel || '')
   };
 

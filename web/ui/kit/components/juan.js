@@ -4,9 +4,14 @@
 // side：靠边的阅读卷（邸报之类）——卷上只记一笔 .side，摆在哪由界面的样式定（舆图为家时在屏幕正中、不压暗，见 screens/atlas.css）；
 // 确认、择选这类要人回话的卷不带，照旧居中压暗
 import { h, overlayHost } from '../../core/dom.js';
+import { bus } from '../../core/bus.js';
 import { yapai } from './controls.js';
 
 const stack = [];
+const emitModal = () => {
+  const count = stack.filter((j) => !j.side).length;
+  bus.emit('ui:modal', { open: count > 0, count });
+};
 
 export function juan({ title, note, content, actions = [], width = '46rem', height, closable = true, onclose, side = false } = {}) {
   const foot = [
@@ -28,6 +33,7 @@ export function juan({ title, note, content, actions = [], width = '46rem', heig
     veil.classList.remove('open');
     const i = stack.indexOf(api);
     if (i >= 0) stack.splice(i, 1);
+    if (!side) emitModal();
     const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-4')) || 800;
     setTimeout(() => { veil.remove(); onclose?.(reason); resolveClosed(reason); }, ms);
   }
@@ -40,6 +46,7 @@ export function juan({ title, note, content, actions = [], width = '46rem', heig
 
   const api = { el: veil, body, close, closed, closable, side };
   stack.push(api);
+  if (!side) emitModal();
   return api;
 }
 

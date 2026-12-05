@@ -1069,22 +1069,24 @@
     return parts.join('<span>›</span>');
   }
 
-  // 状态小签：奇观、灾异、圣裁、风云、营造之利落在此地的持续境况。签上写名目与剩余回合，
-  // 悬停见说明与效果（效果乘进本地岁入、逐回合作用民心）
+  // 状态小签：奇观、灾异、圣裁、风云、营造之利落在此地的持续境况。签上写名目与余期（按日记的写日，引擎每回合续期的写回合），
+  // 悬停见说明与效果（效果乘进本地岁入、逐回合作用民心）；至多列 12 签，多出的写明另有几条（每地不再封顶 12 条，2026-11-17）
   function regionStatusTags(statusFx){
     if (!statusFx || !statusFx.length) return '';
     var turn = Number(window.GM && GM.turn) || 0;
+    var RS = window.TM && window.TM.RegionStatus;
+    var more = statusFx.length > 12 ? '<span class="bk-zt-tag" title="此地状态共 ' + statusFx.length + ' 条">另有 ' + (statusFx.length - 12) + ' 条</span>' : '';
     return '<div class="bk-zhuangkuang bk-zt-tags">' + statusFx.slice(0, 12).map(function(e){
       var fx = [], ep = Number(e.econPct), mp = Number(e.minxinPerTurn);
       if (isFinite(ep) && ep) fx.push('岁入 ' + (ep > 0 ? '+' : '') + Math.round(ep * 100) + '%');
       if (isFinite(mp) && mp) fx.push('民心 ' + (mp > 0 ? '+' : '') + mp + '/回合');
-      var left = e.expiresTurn != null ? Math.max(0, Number(e.expiresTurn) - turn) : null;
-      var term = left === null ? '永 续' : '余 ' + left + ' 回合';
+      var rem = RS && typeof RS.remaining === 'function' ? RS.remaining(e, window.GM) : (e.expiresTurn != null ? { turns: Math.max(0, Number(e.expiresTurn) - turn) } : null);
+      var term = !rem ? '永 续' : rem.days != null ? '余 ' + rem.days + ' 日' : '余 ' + rem.turns + ' 回合';
       var tone = (ep < 0 || mp < 0) ? ' neg' : (fx.length ? ' pos' : '');
       var tip = [String(e.name || ''), e.desc ? String(e.desc) : '', fx.join('，'), term.replace(/ /g, '')].filter(Boolean).join(' · ');
       return '<span class="bk-zt-tag ' + attr(String(e.kind || 'event')) + tone + '" tabindex="0" title="' + attr(tip) + '">' +
         '<i>' + esc(ZT_SEAL[e.kind] || '云') + '</i>' + esc(String(e.name || '')) + '<em>' + esc(term) + '</em></span>';
-    }).join('') + '</div>';
+    }).join('') + more + '</div>';
   }
 
   // 本道排名：本州在本道本方各州里的名次（户口、实征从多到少，民心从高到低，吏治从清到浊），

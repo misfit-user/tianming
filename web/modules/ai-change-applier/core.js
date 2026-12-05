@@ -1727,6 +1727,8 @@ export function createCore(deps) {
       //   「节省 N 两入库」(国库侧凭空进账)·一对条目=巨款凭空搬家(实证:后宫裁减用度 1300 万·内帑掏空+国库虚增)。
       //   动词+宾语双匹配才拦(裁汰冗兵遣散费=真支出·不误伤)·仅拦 add(stop/update 既有条目照旧)·
       //   不动库存·记 fiscal_adj_rejected 独立 type(agent 写工具按无 fiscal_adj 正确得 ok:false)·事件簿可见。
+      //   行1（2026-11-17）删按字眼改 AI 判断的护栏时，这一道暂留：写口里还没有「降常例支出」的动词，AI 只能写成搬银子，
+      //   放开就又是上千万凭空搬家；行2 补上降常例支出的写口后删。
       if (action === 'add') {
         var _cutLabel = String((fa.name || '') + ' ' + (fa.category || '') + ' ' + (fa.reason || ''));
         if (/(裁减|裁革|削减|核减|减省|节省|省减|俭省|裁汰|缩减|撙节)/.test(_cutLabel) &&
@@ -1737,19 +1739,9 @@ export function createCore(deps) {
           return;
         }
       }
-      // ★ 一次性误判护栏(2026-06-21)：LLM 偶把突发赏赐/赈济/抄没/缴获等「一次性」收支误标 recurring:true·
-      //   被当长期年例逐回合重复结算(虚增岁入岁出·且因 scheduled 分支当回合反而不入账)。
-      //   据名目/缘由关键字保守纠偏：含明确一次性词且无长期年例词 → 强制 recurring:false。
-      //   有长期信号(岁/年例/月饷/盐课/加派/皇庄/俸禄…)则不动·避免误伤辽饷加派、盐课等真年例。
-      if (fa.recurring) {
-        var _faText = String((fa.name || '') + ' ' + (fa.reason || '') + ' ' + (fa.category || ''));
-        var _oneTimeRe = /赏|赐|犒|赉|恤|赈|振济|抚恤|抄没|抄家|籍没|罚没|没入|查抄|缴获|赔款|赔偿|报效|进献|捐输|搜括|一次|临时|特支|特拨|特赐|赎银|犒军|犒赏/;
-        var _recurRe = /岁|年例|年额|月饷|月粮|月例|常额|常例|常税|经制|经常|盐课|盐引|榷|关税|商税|田赋|加派|皇庄|俸|禄|每年|每岁|逐年|年度/;
-        if (_oneTimeRe.test(_faText) && !_recurRe.test(_faText)) {
-          fa.recurring = false;
-          fa._coercedOneTime = true;
-        }
-      }
+      // 常年还是一次性由 AI 判（2026-11-17·行动结算稿 3.4 节）。原先名目、缘由里带赏、赐、犒、赈等字又不带岁、年例等字，
+      //   就把 AI 标的常年强改成一次性——代码猜字眼改 AI 的判断，删去。标错了的，下回合 AI 在【长期财政年例】里
+      //   看得到（名目、缘由、起于哪回合），用 action:stop 停；停的名字对不上，记未落地并列出现有的年例。
       var posting = _FiscalPosting.identity(G, Object.assign({}, fa, { resource: resource }), fiscalIndex);
       var entry = {
         id: posting.id,
@@ -1762,7 +1754,6 @@ export function createCore(deps) {
         amount: amount,
         reason: fa.reason || '',
         recurring: !!fa.recurring,
-        _coercedOneTime: !!fa._coercedOneTime,
         _transferPairSuspect: !!fa._transferPairSuspect,   // 刀②·两库转账对嫌疑标记(随条目持久化·可见于存档/奏报)
         addedTurn: G.turn || 0,
         stopAfterTurn: fa.stopAfterTurn || null,
@@ -1852,7 +1843,12 @@ export function createCore(deps) {
           if (typeof global.addEB === 'function') global.addEB('\u8D22\u653F', (fa.target === 'guoku' ? '\u5E11\u5EEA' : fa.target === 'neitang' ? '\u5185\u5E11' : fa.target) + '\u6539\u5B9A\u5E74\u4F8B\u300C' + (existing.name || fa.name || '') + '\u300D');
           return;
         }
-        if (action === 'stop' || action === 'remove') return;
+        if (action === 'stop' || action === 'remove') {   // 对不上原先一声不吭；现在记未落地，列出现有的年例（2026-11-17）
+          var _have = list.filter(function(item) { return item && item.recurring; }).map(function(item) { return item.name || item.category || item.id; }).filter(Boolean);
+          var _miss = lookup ? '没有名为「' + (fa.id || fa.name || fa.category) + '」的' + (fa.kind === 'income' ? '收入' : '支出') + '年例' : 'action:' + action + ' 没写停哪一条（name）';
+          if (applied && Array.isArray(applied.failed)) applied.failed.push({ fiscal_adjustment: { target: fa.target, kind: fa.kind, name: fa.name || fa.category || fa.id || '', action: action }, reason: _miss + (_have.length ? '，现有：' + _have.slice(0, 8).join('、') : '，眼下没有常年的') + '；照【长期财政年例】里的名目写' });
+          return;
+        }
         if (amount <= 0) return;
         action = 'add';
         entry.action = 'add';
@@ -1921,7 +1917,7 @@ export function createCore(deps) {
         entry.executionStatus = executionStatus;
         if (global.TM && TM.EdictEffects) TM.EdictEffects.recordApplied(G,fa,{ok:true,old:typeof cur==='number'?cur:undefined,new:immediateTarget?_readFiscalStock(fiscalStockTarget||immediateTarget,resource):undefined,shortfall:shortfall,executionStatus:executionStatus},fa.target+'.'+resource);
         // turnReport：记 actual + shortfall + status（渲染器区别对待）
-        G._turnReport.push({ type:'fiscal_adj', action: action, target: fa.target, kind: fa.kind, resource: resource, name: entry.name, amount: actualApplied, requested: amount, annualAmount: entry.recurring ? amount : 0, recurring: !!entry.recurring, coercedOneTime: !!entry._coercedOneTime, transferPairSuspect: !!fa._transferPairSuspect, shortfall: shortfall, executionStatus: executionStatus, reason: entry.reason, turn: G.turn||0 });
+        G._turnReport.push({ type:'fiscal_adj', action: action, target: fa.target, kind: fa.kind, resource: resource, name: entry.name, amount: actualApplied, requested: amount, annualAmount: entry.recurring ? amount : 0, recurring: !!entry.recurring, transferPairSuspect: !!fa._transferPairSuspect, shortfall: shortfall, executionStatus: executionStatus, reason: entry.reason, turn: G.turn||0 });
         // 亏欠单独登记——供下回合 AI 推演、史记、风闻录事参考
         if (shortfall > 0) {
           if (!G._fiscalShortfalls) G._fiscalShortfalls = [];

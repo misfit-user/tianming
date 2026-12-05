@@ -139,6 +139,45 @@
     return lines;
   }
 
+  // 上次写回没落成的账（2026-11-17·行动结算稿 3.1 节「有回执」：改成了没有、没成为什么，告诉 AI，让它接着判）。
+  //   回执由写回各处记进 GM._unappliedChanges（认不到区划、状态立不起来、停年例对不上、条目处理出错……），
+  //   原先只进控制台与事件簿，AI 看不到，下回合照样写错。只列最近一回合的（回合数不小于当前减一），
+  //   同样的并成一条记次数，至多 20 条，多的写明另有几条。没有就返回空串。
+  function _unappliedLabel(e) {
+    var clip = function(s) { return String(s).slice(0, 30); };
+    if (e.kind) return String(e.kind) + (e.ref != null && e.ref !== '' ? '「' + clip(e.ref) + '」' : '');
+    var fa = e.fiscal_adjustment;
+    if (fa && typeof fa === 'object') return 'fiscal_adjustments' + (fa.action ? '.' + fa.action : '') + (fa.name ? '「' + clip(fa.name) + '」' : '');
+    if (e.field) {
+      var it = e.item && typeof e.item === 'object' ? (e.item.name || e.item.id || e.item.region || '') : '';
+      return String(e.field) + (it ? '「' + clip(it) + '」' : (e.index != null ? '第' + (Number(e.index) + 1) + '条' : ''));
+    }
+    if (e.path) return clip(e.path);
+    if (/^[a-z]+(?:_[a-z]+)+$/.test(String(e.source || ''))) return String(e.source);   // 整个字段没落的（如 province_changes），source 就是字段名
+    return '写回';
+  }
+  function _describeUnappliedChanges(G) {
+    var rows = G && Array.isArray(G._unappliedChanges) ? G._unappliedChanges : [];
+    var turn = Number(G && G.turn) || 0, MAX = 20, seen = {}, order = [];
+    rows.forEach(function(e) {
+      if (!e || typeof e !== 'object' || !(Number(e.turn) >= turn - 1)) return;
+      var label = _unappliedLabel(e);
+      var reason = String(e.reason || e.code || '').replace(/\s+/g, ' ').slice(0, 140);
+      var key = label + '｜' + reason;
+      if (!seen[key]) { seen[key] = { label: label, reason: reason, n: 0 }; order.push(key); }
+      seen[key].n += 1;
+    });
+    if (!order.length) return '';
+    var out = '\n\n【上次写回没落成的账】';
+    order.slice(0, MAX).forEach(function(k) {
+      var r = seen[k];
+      out += '\n  · ' + r.label + (r.reason ? '：' + r.reason : '') + (r.n > 1 ? '（' + r.n + ' 次）' : '');
+    });
+    if (order.length > MAX) out += '\n  （另有 ' + (order.length - MAX) + ' 条未列）';
+    out += '\n  这些写了没落成，世上照没发生算。还要办的，照上面说的改好重写；不办了的，往后的经过照没发生写。';
+    return out;
+  }
+
   function appendPromptPolicyContext(sysP, ctx) {
     ctx = ctx || {};
     var GM = ctx.GM || global.GM || {};
@@ -298,20 +337,32 @@
         }
       }
       // 现行地块状态（修·簇5#6：region_status_changes 只写不读回→AI 不知哪些地块挂着灾异/善政，无法判断该续该撤）
+      //   2026-11-17：每条写状态名、类别、效果、余期。原先取 label||kind||name，状态上没有 label，AI 只看到
+      //   「event」「disaster」，看不到「民变扰攘」「流寇劫掠」；全国至多列 40 条，超出的写明另有几条（原先列满 12 条就不提了）。
       try {
         var _RS = (global && global.RegionStatus) || (global && global.TM && global.TM.RegionStatus) || null;
         var _Grs = ctx.GM || (global && global.GM) || null;   // 区划只留游戏里那份（GM），剧本库那份只给开局与编辑器（2026-11-15）
         if (_RS && typeof _RS.list === 'function' && _Grs && _Grs.adminHierarchy) {
-          var _rsLines = [], _rsN = 0;
+          var _rsLines = [], _rsN = 0, _rsMore = 0, _RS_MAX = 40;
+          var _rsKind = _RS.KIND_CN || {};
+          var _rsDescribe = function(st) {
+            var parts = [_rsKind[st.kind] || st.kind || '状态'];
+            var ep = Number(st.econPct), mx = Number(st.minxinPerTurn);
+            if (isFinite(ep) && ep) parts.push('岁入' + (ep > 0 ? '+' : '') + Math.round(ep * 100) + '%');
+            if (isFinite(mx) && mx) parts.push('民心每回合' + (mx > 0 ? '+' : '') + mx);
+            parts.push(_RS.remainingText(st, _Grs));   // 按日记的写「余 N 日」，引擎每回合续期的写「余 N 回合」，没有到期的写「长存」
+            return (st.name || st.label || st.id || '') + '（' + parts.join('，') + '）';
+          };
           Object.keys(_Grs.adminHierarchy).forEach(function(fk) {
             var fh = _Grs.adminHierarchy[fk];
             (function _w(ds) {
               (ds || []).forEach(function(d) {
-                if (!d || _rsN >= 12) return;
+                if (!d) return;
                 var sts = _RS.list(d);
                 if (Array.isArray(sts) && sts.length) sts.forEach(function(st) {
-                  if (!st || _rsN >= 12) return;
-                  _rsLines.push('  - ' + (d.name || '') + '：' + (st.label || st.kind || st.name || st.type || '') + (st.expiresTurn ? '(至' + st.expiresTurn + ')' : '(长存)'));
+                  if (!st) return;
+                  if (_rsN >= _RS_MAX) { _rsMore++; return; }
+                  _rsLines.push('  - ' + (d.name || '') + '：' + _rsDescribe(st));
                   _rsN++;
                 });
                 if (d.children) _w(d.children);
@@ -319,6 +370,7 @@
               });
             })(fh && fh.divisions);
           });
+          if (_rsMore) _rsLines.push('  （另有 ' + _rsMore + ' 条未列）');
           if (_rsLines.length) { stateLines.push('【现行地块状态】'); _rsLines.forEach(function(l) { stateLines.push(l); }); stateLines.push('  （灾异消弭须以 region_status_changes remove；勿对已挂状态重复 add）'); }
         }
       } catch (_rsE) {}
@@ -326,6 +378,7 @@
         sysP += '\n\n' + stateLines.join('\n');
         sysP += '\n规则：推演时必须按上述数值展开；势力 lifePhase 决定基调；党派 influence 决定话语权；兵变险 >= 60 必生事件。';
       }
+      sysP += _describeUnappliedChanges(ctx.GM || global.GM || null);
     } catch (err) {
       _capture(err, 'endturn-ai-context.runtime-state');
     }

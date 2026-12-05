@@ -42,6 +42,28 @@
     return ctx;
   }
 
+  // 【长期财政年例】读回（2026-11-17·行动结算稿 3.4 节）：常年还是一次性由 AI 判，标错了的 AI 在这里看得到、用 action:stop 停。
+  //   列到 40 条（原先列满 12 条就不提了），多的写明另有几条；每条写起于哪回合；不足一万的写原数（原先一律折万，小额显成 0 万）。
+  function _tmDescribeRecurringFiscal(fd) {
+    if (!fd || !Array.isArray(fd.active) || !fd.active.length) return '';
+    var resName = { money:'银', grain:'粮', cloth:'布' }, kindName = { income:'入', expense:'出' }, targetName = { guoku:'帑廪', neitang:'内帑' };
+    var MAX = 40, mr = Number(fd.monthRatio || 1);
+    var amt = function(v) { v = Number(v) || 0; return Math.abs(v) >= 10000 ? Math.round(v / 10000) + '万' : String(Math.round(v)); };
+    var out = '\n  【长期财政年例】（按本剧本 ' + Math.round(fd.turnDays || 30) + ' 日/回合折算，月比 ' + mr.toFixed(2) + '）：';
+    fd.active.slice(0, MAX).forEach(function(item) {
+      out += '\n    · ' + (targetName[item.target] || item.target || '?') + (kindName[item.kind] || item.kind || '') + (resName[item.resource] || item.resource || '银') +
+        '《' + (item.name || item.category || '未名条目') + '》岁额约' + amt(item.annualAmount || item.amount) + '，本回合约' + amt(item.turnAmount);
+      if (item.addedTurn) out += '，T' + item.addedTurn + '起';
+      if (item.stopAfterTurn) out += '，止于T' + item.stopAfterTurn;
+      if (item.reason) out += '；因：' + item.reason;
+      if (item.shortfall > 0) out += '；上次亏欠' + amt(item.shortfall);
+    });
+    if (fd.active.length > MAX) out += '\n    （另有 ' + (fd.active.length - MAX) + ' 条未列）';
+    out += '\n    ※ 以上条目已进入财政结算，AI 推演时必须把它们视为持续财政压力/收入来源，而不是一次性旧闻；若玩家本回合扩大、裁撤或替换这些项目，必须用 fiscal_adjustments 的 action:update/stop/remove 改账；新增多个来源时输出多条 action:add recurring:true。' +
+      '常年还是一次性由你判：标成常年、其实只发一回的（一次的赏赐、赈济、抄没之类），用 action:stop 按上面的名目停掉。';
+    return out;
+  }
+
   function _turnsForMonthsLocal(months) {
     if (typeof global.turnsForMonths === "function") return global.turnsForMonths(months);
     var dpv = (typeof global._getDaysPerTurn === "function") ? global._getDaysPerTurn() : 30;
@@ -2759,12 +2781,13 @@
       }
       // 方案融入：推演前先①税收级联自然结算 ②区划→七变量聚合 ③注入深化上下文
       try {
-        // ①地方按税制征收 → 分账 → 损耗 → 上解中央（所有税种钱粮布走三账）
-        if (typeof CascadeTax !== 'undefined' && typeof CascadeTax.collect === 'function') {
+        var _clockDrivenAi = !!(ctx && ctx.meta && ctx.meta.clockDriven);
+        // ①地方按税制征收 → 分账 → 损耗 → 上解中央（所有税种钱粮布走三账；即时时钟下由统一 30 日月结落账，AI 推演不重复征）
+        if (!_clockDrivenAi && typeof CascadeTax !== 'undefined' && typeof CascadeTax.collect === 'function') {
           try { CascadeTax.collect(); } catch(_ctE) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_ctE, 'endTurn] CascadeTax.collect') : console.warn('[endTurn] CascadeTax.collect', _ctE); }
         }
-        // ①.5 固定支出（俸禄/军饷/宫廷）—— 三账扣减
-        if (typeof FixedExpense !== 'undefined' && typeof FixedExpense.collect === 'function') {
+        // ①.5 固定支出（俸禄/军饷/宫廷）—— 三账扣减（即时时钟下由统一 30 日月结扣减，AI 推演不重复扣）
+        if (!_clockDrivenAi && typeof FixedExpense !== 'undefined' && typeof FixedExpense.collect === 'function') {
           try { FixedExpense.collect(); } catch(_feE) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_feE, 'endTurn] FixedExpense.collect') : console.warn('[endTurn] FixedExpense.collect', _feE); }
         }
         // ①.6 军事双 schema 同步·GM.armies → GM.population.military.types(派生)·防止后续 _tickMilitarySupply 用陈旧数据
@@ -2931,26 +2954,7 @@
             }
             // 本回合税收级联摘要（帮助 AI 了解自然结算已完成什么）
             try {
-              if (_v.fiscalDynamic && Array.isArray(_v.fiscalDynamic.active) && _v.fiscalDynamic.active.length > 0) {
-                var _fd = _v.fiscalDynamic;
-                var _fdRes = { money:'银', grain:'粮', cloth:'布' };
-                var _fdKind = { income:'入', expense:'出' };
-                var _fdTarget = { guoku:'帑廪', neitang:'内帑' };
-                var _fdMr = Number(_fd.monthRatio || 1);
-                tp1 += '\n  长期财政年例（按本剧本 ' + Math.round(_fd.turnDays || 30) + ' 日/回合折算，月比 ' + _fdMr.toFixed(2) + '）：';
-                _fd.active.slice(0, 12).forEach(function(item) {
-                  var tgt = _fdTarget[item.target] || item.target || '?';
-                  var res = _fdRes[item.resource] || item.resource || '银';
-                  var kind = _fdKind[item.kind] || item.kind || '';
-                  var annual = Math.round((item.annualAmount || item.amount || 0) / 10000);
-                  var turnAmt = Math.round((item.turnAmount || 0) / 10000);
-                  tp1 += '\n    · ' + tgt + kind + res + '《' + (item.name || item.category || '未名条目') + '》岁额约' + annual + '万，本回合约' + turnAmt + '万';
-                  if (item.stopAfterTurn) tp1 += '，止于T' + item.stopAfterTurn;
-                  if (item.reason) tp1 += '；因：' + item.reason;
-                  if (item.shortfall > 0) tp1 += '；上次亏欠' + Math.round(item.shortfall/10000) + '万';
-                });
-                tp1 += '\n    ※ 以上条目已进入财政结算，AI 推演时必须把它们视为持续财政压力/收入来源，而不是一次性旧闻；若玩家本回合扩大、裁撤或替换这些项目，必须用 fiscal_adjustments 的 action:update/stop/remove 改账；新增多个来源时输出多条 action:add recurring:true。';
-              }
+              tp1 += _tmDescribeRecurringFiscal(_v.fiscalDynamic);
             } catch(_fdE){}
             if (GM._lastCascadeSummary) {
               var cs = GM._lastCascadeSummary;

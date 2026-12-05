@@ -201,7 +201,7 @@ export function createFangzhi({ root, game, profile, onPerson, onFaction, role =
       hd.superior ? officer({ label: `上官　${hd.superior.role}`, name: hd.superior.who, isChar: hd.superior.isChar, note: hd.superior.tail }) : null
     ].filter(Boolean);
     const status = hd.status.length ? h('div.fz-status', hd.status.map((s) => h('span.fz-zt.' + (s.tone || 'mid'), { title: [s.name, s.desc, s.effects.join('，')].filter(Boolean).join(' · ') },
-      h('i', s.seal), s.name, h('em', s.left == null ? '永续' : `余${num(s.left)}回合`)))) : null;
+      h('i', s.seal), s.name, h('em', s.left == null ? '永续' : `余${num(s.left)}${s.unit || '回合'}`))), hd.statusMore ? h('span.fz-zt.mid', `另有${hd.statusMore}条`) : null) : null;
     const rough = knows({ region: d.id }) === 'rough';
     const band = h('div.fz-band', d.band.map((x) => rough && !opens(BAND_VOL[x.k]) ? roughStat(x) : h('div.fz-stat' + (x.warn ? '.warn' : ''),
       h('small', x.k, x.reported ? h('em', '据奏') : null, rough ? null : nthMark(d.rank, x.k)), h('b', isOffice(x) ? x.sub : typeof x.v === 'number' && Math.abs(x.v) >= 1e4 ? num(roundSig(x.v, 3)) : fmt(x.v)),   // 读数带只看个大数：三位有效

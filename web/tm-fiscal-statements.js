@@ -8,7 +8,26 @@
   var INNER_OUT={gongting:'宫廷',dadian:'大典',shangci:'赏赐',houGongLingQin:'后宫陵寝',guokuRescue:'接济帑廪',other:'其他'};
   function num(v){return typeof v==='number'&&isFinite(v)?v:0;}
   function round(v){return Math.round(v*1e8)/1e8;}
-  function clone(v){return JSON.parse(JSON.stringify(v));}
+  function clone(v){
+    if(v===null||v===undefined)return v;
+    var t=typeof v;
+    if(t==='number')return isFinite(v)?v:null;
+    if(t==='string'||t==='boolean')return v;
+    if(t!=='object')return undefined;
+    if(typeof v.toJSON==='function')return JSON.parse(JSON.stringify(v));
+    if(Array.isArray(v)){
+      var arr=new Array(v.length);
+      for(var i=0;i<v.length;i++){var av=clone(v[i]);arr[i]=av===undefined?null:av;}
+      return arr;
+    }
+    var out={},ks=Object.keys(v);
+    for(var j=0;j<ks.length;j++){
+      var k=ks[j],pv=v[k];
+      if(pv===undefined||typeof pv==='function'||typeof pv==='symbol')continue;
+      var cv=clone(pv);if(cv!==undefined)out[k]=cv;
+    }
+    return out;
+  }
   function zero(){return {money:0,grain:0,cloth:0};}
   function labels(scope,direction){return scope==='internal'?(direction==='in'?INNER_IN:INNER_OUT):(direction==='in'?IN:OUT);}
   function keyFor(tag,scope,direction){
@@ -218,7 +237,15 @@
     var unpaid=Math.max(0,round(o.eligible-o.collected));out.notCollected.resistance=round(unpaid*resist);out.notCollected.other=round(unpaid-out.notCollected.resistance);
     out.notCollected.assessmentReduction=Math.max(0,round(o.nominal-o.eligible));out.notCollected.assessmentIncrease=Math.max(0,round(o.eligible-o.nominal));return out;
   }
-  function addCollection(to,from){Object.keys(to).forEach(function(k){if(to[k]&&typeof to[k]==='object')addCollection(to[k],from[k]||{});else to[k]=round(num(to[k])+num(from[k]));});return to;}
+  function addCollection(to,from){
+    if(!from)return to;
+    to.extraCollected=round(num(to.extraCollected)+num(from.extraCollected));
+    var tw=to.withheldByAgent,fw=from.withheldByAgent;
+    if(tw&&fw){tw.clerk=round(num(tw.clerk)+num(fw.clerk));tw.official=round(num(tw.official)+num(fw.official));tw.power=round(num(tw.power)+num(fw.power));tw.unallocated=round(num(tw.unallocated)+num(fw.unallocated));}
+    var tn=to.notCollected,fn=from.notCollected;
+    if(tn&&fn){tn.resistance=round(num(tn.resistance)+num(fn.resistance));tn.other=round(num(tn.other)+num(fn.other));tn.assessmentReduction=round(num(tn.assessmentReduction)+num(fn.assessmentReduction));tn.assessmentIncrease=round(num(tn.assessmentIncrease)+num(fn.assessmentIncrease));}
+    return to;
+  }
   function taxThree(summary,resource){
     resource=resource||'money';var nominal=num(summary.nominal&&summary.nominal[resource]),gross=num(summary.grossCollected&&summary.grossCollected[resource]),received=num(summary.central&&summary.central[resource])+num(summary.localRetain&&summary.localRetain[resource]),skim=num(summary.skimmed&&summary.skimmed[resource]),transit=num(summary.lostTransit&&summary.lostTransit[resource]);
     var detail=summary.collection&&summary.collection[resource],parts=detail?detail.withheldByAgent:{clerk:0,official:skim,power:0,unallocated:0},extra=detail?num(detail.extraCollected):0,paid=round(gross+extra);
@@ -283,11 +310,37 @@
       logisticsLoss:safeNumber(cfg.logisticsLoss, DEFAULT_LOGISTICS_LOSS), collectionLossAtSplit:lossOnce };
     var parents = {};
     walkAdminDivisions(G, function(d, parent) { if (parent) parents[d.id || d.name] = parent; }, {leafOnly:true});
+    var hasActiveDisasters = Array.isArray(G.activeDisasters) && G.activeDisasters.length > 0;
+    var shallowDiv = helpers._shallowFiscalDiv;
     return global.FiscalStatement.taxRevenuePreview(nodes, function(node) {
-      var div = clone(node);
-      var parent = parents[node.id || node.name];
-      var tree = parent ? {id:parent.id, name:parent.name, children:[div]} : div;
-      applyDisasterEconomyReduction(Object.assign({}, G, {adminHierarchy:{player:{divisions:[tree]}}}));
+      var hasKids = (Array.isArray(node.subRegions) && node.subRegions.length) ||
+        (Array.isArray(node.children) && node.children.length) ||
+        (Array.isArray(node.divisions) && node.divisions.length);
+      var div;
+      if (shallowDiv && !hasKids) {
+        div = shallowDiv(node, hasActiveDisasters || opts.settleProduction !== false);
+        // 隔离 _ensureRegionFiscal 对 fiscal / peasantBurden / ledgers 的就地补全，不触碰原叶子节点
+        if (node.fiscal && typeof node.fiscal === 'object') {
+          var nf = Object.assign({}, node.fiscal);
+          if (nf.peasantBurden && typeof nf.peasantBurden === 'object') nf.peasantBurden = Object.assign({}, nf.peasantBurden);
+          if (nf.ledgers && typeof nf.ledgers === 'object') {
+            nf.ledgers = Object.assign({}, nf.ledgers);
+            ['money', 'grain', 'cloth'].forEach(function(lk) {
+              if (nf.ledgers[lk] && typeof nf.ledgers[lk] === 'object') nf.ledgers[lk] = Object.assign({}, nf.ledgers[lk]);
+            });
+          }
+          div.fiscal = nf;
+        }
+      } else {
+        div = clone(node);
+      }
+      if (hasActiveDisasters) {
+        var parent = parents[node.id || node.name];
+        var tree = parent ? {id:parent.id, name:parent.name, children:[div]} : div;
+        applyDisasterEconomyReduction(Object.assign({}, G, {adminHierarchy:{player:{divisions:[tree]}}}));
+      } else if (div._disasterEconomyReduce) {
+        div._disasterEconomyReduce = null;
+      }
       _ensureRegionFiscal(div, null);
       if (opts.settleProduction !== false) _settleLandFlow(div, ctx);
       return taxes.map(function(original) {
@@ -326,5 +379,69 @@
     return into;
   }
 
-  global.FiscalStatement={recordArrears:recordArrears,taxCategory:taxCategory,taxSwitches:taxSwitches,previewRevenue:previewRevenue,productionTaxBase:productionTaxBase,productionTaxAmount:productionTaxAmount,taxRevenuePreview:taxRevenuePreview,read:read,sync:sync,flowIsActual:flowIsActual,hasActualLedger:hasActualLedger,expenseKey:expenseKey,expenseLabel:expenseLabel,flowTag:flowTag,recordExpense:recordExpense,recordFlow:recordFlow,repayDeficits:repayDeficits,collectionZero:collectionZero,collectionTax:collectionTax,addCollection:addCollection,budgetFlows:budgetFlows,fixedSummary:fixedSummary,taxThree:taxThree,labels:labels,contextAccount:contextAccount};
+  // 统一口径征税/固定支出轻量事务快照：只深拷贝本次会被写入的区划账目与库账，
+  // 跳过仅整引用替换的派生展示对象（budgetPreview / taxCollection / _sourceContributors）与无关势力。
+  var SNAP_REF_KEYS = { budgetPreview:1, taxCollection:1, _sourceContributors:1 };
+  function _snapAccount(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    var out = {}, ks = Object.keys(obj);
+    for (var i = 0; i < ks.length; i++) { var k = ks[i]; out[k] = SNAP_REF_KEYS[k] ? obj[k] : clone(obj[k]); }
+    return out;
+  }
+  function _restoreInPlace(target, saved) {
+    if (!target || typeof target !== 'object' || !saved || typeof saved !== 'object') return;
+    var cks = Object.keys(target);
+    for (var i = 0; i < cks.length; i++) { if (!Object.prototype.hasOwnProperty.call(saved, cks[i])) delete target[cks[i]]; }
+    var sks = Object.keys(saved);
+    for (var j = 0; j < sks.length; j++) target[sks[j]] = saved[sks[j]];
+  }
+  function captureUnifiedTxn(G, fac, divs, opts) {
+    opts = opts || {};
+    var includeEcon = !!opts.economyBase;
+    var facIdx = Array.isArray(G.facs) ? G.facs.indexOf(fac) : -1, facSnap = null;
+    if (facIdx >= 0 && fac) {
+      facSnap = {};
+      var fks = Object.keys(fac);
+      for (var fi = 0; fi < fks.length; fi++) {
+        var fk = fks[fi];
+        if (fk === 'budgetPreview') facSnap[fk] = fac[fk];
+        else if (fk === 'treasury' || fk === 'innerTreasury') facSnap[fk] = _snapAccount(fac[fk]);
+        else facSnap[fk] = clone(fac[fk]);
+      }
+    }
+    var divSnaps = new Array(divs.length);
+    for (var i = 0; i < divs.length; i++) {
+      var n = divs[i], saved = {}, nks = Object.keys(n);
+      for (var nk = 0; nk < nks.length; nk++) {
+        var k = nks[nk];
+        saved[k] = (k === 'fiscal' || k === 'publicTreasury' || (includeEcon && (k === 'economyBase' || k === 'tags'))) ? clone(n[k]) : n[k];
+      }
+      divSnaps[i] = { node:n, saved:saved };
+    }
+    var gKeys = ['_publicTreasuryTransfers','_publicTreasuryOpeningTransfers','_salaryPaymentReceipts','_lastCascadeTaxTurn','_lastCascadeTurn','_lastCascadeSummary','_lastFixedExpenseTurn','_lastFixedExpense'];
+    var gMeta = {};
+    for (var gi = 0; gi < gKeys.length; gi++) {
+      var gk = gKeys[gi], ex = Object.prototype.hasOwnProperty.call(G, gk), gv = G[gk];
+      gMeta[gk] = { exists:ex, value:!ex ? undefined : (Array.isArray(gv) ? gv.slice() : clone(gv)) };
+    }
+    return {
+      hasGuoku: Object.prototype.hasOwnProperty.call(G, 'guoku'), guoku: Object.prototype.hasOwnProperty.call(G, 'guoku') ? _snapAccount(G.guoku) : undefined,
+      hasNeitang: Object.prototype.hasOwnProperty.call(G, 'neitang'), neitang: Object.prototype.hasOwnProperty.call(G, 'neitang') ? _snapAccount(G.neitang) : undefined,
+      fac: facIdx >= 0 ? fac : null, facSnap: facSnap, divs: divSnaps, gMeta: gMeta
+    };
+  }
+  function restoreUnifiedTxn(G, snap) {
+    if (!G || !snap) return;
+    if (!snap.hasGuoku) { delete G.guoku; } else G.guoku = snap.guoku; // arch-ok fiscal transaction restores its declared ledger keys
+    if (!snap.hasNeitang) { delete G.neitang; } else G.neitang = snap.neitang; // arch-ok fiscal transaction restores its declared ledger keys
+    if (snap.fac && snap.facSnap) _restoreInPlace(snap.fac, snap.facSnap);
+    for (var i = 0; i < snap.divs.length; i++) _restoreInPlace(snap.divs[i].node, snap.divs[i].saved);
+    var mks = Object.keys(snap.gMeta);
+    for (var j = 0; j < mks.length; j++) {
+      var mk = mks[j], m = snap.gMeta[mk];
+      if (!m.exists) { delete G[mk]; } else G[mk] = m.value; // arch-ok fiscal transaction restores its declared ledger keys
+    }
+  }
+
+  global.FiscalStatement={fastClone:clone,captureUnifiedTxn:captureUnifiedTxn,restoreUnifiedTxn:restoreUnifiedTxn,recordArrears:recordArrears,taxCategory:taxCategory,taxSwitches:taxSwitches,previewRevenue:previewRevenue,productionTaxBase:productionTaxBase,productionTaxAmount:productionTaxAmount,taxRevenuePreview:taxRevenuePreview,read:read,sync:sync,flowIsActual:flowIsActual,hasActualLedger:hasActualLedger,expenseKey:expenseKey,expenseLabel:expenseLabel,flowTag:flowTag,recordExpense:recordExpense,recordFlow:recordFlow,repayDeficits:repayDeficits,collectionZero:collectionZero,collectionTax:collectionTax,addCollection:addCollection,budgetFlows:budgetFlows,fixedSummary:fixedSummary,taxThree:taxThree,labels:labels,contextAccount:contextAccount};
 })(typeof window!=='undefined'?window:globalThis);

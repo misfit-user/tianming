@@ -153,6 +153,10 @@
     // 引用规范数据：tm-edict-lifecycle.js 的 EDICT_TYPES/EDICT_STAGES/REFORM_PHASES/RESISTANCE_SOURCES
     // 替代了 2026-04-28 删除的 135 行硬编码死代码（var 提升导致从未生效）
     var tp = '';
+    if (ctx && ctx.meta && ctx.meta.clockDriven && ctx.meta.clockWindow) {
+      var _cw = ctx.meta.clockWindow;
+      tp += '【即时时钟推演窗口】本次推演覆盖自上次推演以来实际经过的 ' + (_cw.elapsedDays || 0) + ' 日（第 ' + (_cw.fromDay || 0) + ' 日 → 第 ' + (_cw.toDay || 0) + ' 日；期间已完成 ' + (_cw.monthlySeq || 0) + ' 次统一 30 日月结，钱粮征支、军工营造与逐日行军均已落账），请按实际 ' + (_cw.elapsedDays || 0) + ' 日跨度裁决本段朝政与天下事，勿按固定回合步长加倍计算。\n';
+    }
     try {
       var _dpv0 = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
       tp += '【诏令推演纲要——9 阶段生命周期·诏令颁布≠政策见效】\n';
@@ -480,8 +484,12 @@
     }
     // 逐块行军（11-23 同志定乙）：有地块的剧本由 TM.ArmyMarch 写【行军状况】（现在何处、余经哪几块、约几日到），不看移防开关——AI 调的兵也在途
     if (typeof TM !== 'undefined' && TM.ArmyMarch && TM.ArmyMarch.usable(GM)) {
-      var _regionMarchPrompt = TM.ArmyMarch.promptText(GM);
+      var _regionMarchPrompt = TM.ArmyMarch.promptText(GM, (ctx && ctx.meta && ctx.meta.clockDriven) ? { clockWindow: ctx.meta.clockWindow } : undefined);
       if (_regionMarchPrompt) _mechResults.push(_regionMarchPrompt);
+    }
+    if (typeof TM !== 'undefined' && TM.Timeline && typeof TM.Timeline.promptText === 'function') {
+      var _timelinePrompt = TM.Timeline.promptText(GM);
+      if (_timelinePrompt) _mechResults.push(_timelinePrompt);
     }
     if (typeof SiegeSystem !== 'undefined' && SiegeSystem._getConfig().enabled) {
       var _siegePrompt = SiegeSystem.getPromptInjection();
@@ -3720,7 +3728,7 @@
     sysP += '\n    估算标尺:经济类营造合理年回报约为造价的 8%~15%(五百万两矿场/工坊,一年该有四十万至七十五万两进项,折入 abs 经济产出;摊到当年起步亦不应少于此数一两成)。据此给足绝对产出,既不可「投五百万只回一两万」的失衡、也不可凭空暴富。';
     sysP += '\n    账目白名单（名单外引擎直接丢弃）：economyBase.{farmland,commerceVolume,commerceCoefficient,maritimeTradeVolume,saltProduction,mineralProduction,fishingProduction,horseProduction,postRelays,roadQuality,kejuQuota}、fortLevel、coastalDefense(海防档)、militaryRecruits、defenseBonus(边防工事档·降本地边警)、officialSupply(育才储官·补地方官缺)、minxin(±2内)、corruption(±3内)';
     sysP += '\n    【费效为度】小费小效：千两以下至多 1-3% 微利；万两可至 8%；两万两以上方可 15% 或城防+1；十万两巨役方可 25%。十两银修不出雄关——越界效果引擎会削顶。维护费 upkeepPerTurn 约为费用 2%/回合。';
-    sysP += '\n- region_status_changes: 地块状态变动（action:add/remove + region区划名 + name状态名 + kind:wonder奇观/disaster灾异/event风云/player圣裁 + econPct地方岁入乘数增减(±0.25内) + minxinPerTurn每回合民心(±2内) + durationTurns持续回合(缺省=永续·至多24) + desc叙述 + reason）';
+    sysP += '\n- region_status_changes: 地块状态变动（action:add/remove + region区划全名 + name状态名(remove 照【现行地块状态】里的名字写) + kind:wonder奇观/disaster灾异/event风云/player圣裁 + econPct地方岁入增减比例(-0.3=少收三成·至多-1减尽) + minxinPerTurn每回合本地民心增减 + durationDays持续日数(不写=长存·消解时 remove) + desc叙述 + reason）';
     sysP += '\n    凡落在具体地块上的持续境况都应写状态：奇观落成、蝗旱水震天灾、丰年祥瑞、兵燹匪患、瘟疫流行、玩家放赈/免税/巡幸的地方效应等。状态会乘进该地岁入、逐回合作用民心，并在地块方志「状态」卷向玩家可见。灾异消弭、境况终了须 remove。勿与 building_changes 重复记同一工程。';
     sysP += '\n- admin_changes: 行政区划变动——地方官任免(appoint_governor/remove_governor)和地方官自主治理效果(adjust: prosperity_delta繁荣/population_delta人口，反映该官员本回合的治绩)';
     sysP += '\n- admin_division_updates: 行政区划变更。眼下受理的 action：';

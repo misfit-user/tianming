@@ -2176,15 +2176,6 @@
             return;
           }
         }
-        if (fa.recurring) {
-          var _faText = String((fa.name || "") + " " + (fa.reason || "") + " " + (fa.category || ""));
-          var _oneTimeRe = /赏|赐|犒|赉|恤|赈|振济|抚恤|抄没|抄家|籍没|罚没|没入|查抄|缴获|赔款|赔偿|报效|进献|捐输|搜括|一次|临时|特支|特拨|特赐|赎银|犒军|犒赏/;
-          var _recurRe = /岁|年例|年额|月饷|月粮|月例|常额|常例|常税|经制|经常|盐课|盐引|榷|关税|商税|田赋|加派|皇庄|俸|禄|每年|每岁|逐年|年度/;
-          if (_oneTimeRe.test(_faText) && !_recurRe.test(_faText)) {
-            fa.recurring = false;
-            fa._coercedOneTime = true;
-          }
-        }
         var posting = _FiscalPosting.identity(G, Object.assign({}, fa, { resource }), fiscalIndex);
         var entry = {
           id: posting.id,
@@ -2197,7 +2188,6 @@
           amount,
           reason: fa.reason || "",
           recurring: !!fa.recurring,
-          _coercedOneTime: !!fa._coercedOneTime,
           _transferPairSuspect: !!fa._transferPairSuspect,
           // 刀②·两库转账对嫌疑标记(随条目持久化·可见于存档/奏报)
           addedTurn: G.turn || 0,
@@ -2278,7 +2268,16 @@
             if (typeof global.addEB === "function") global.addEB("财政", (fa.target === "guoku" ? "帑廪" : fa.target === "neitang" ? "内帑" : fa.target) + "改定年例「" + (existing.name || fa.name || "") + "」");
             return;
           }
-          if (action === "stop" || action === "remove") return;
+          if (action === "stop" || action === "remove") {
+            var _have = list.filter(function(item) {
+              return item && item.recurring;
+            }).map(function(item) {
+              return item.name || item.category || item.id;
+            }).filter(Boolean);
+            var _miss = lookup ? "没有名为「" + (fa.id || fa.name || fa.category) + "」的" + (fa.kind === "income" ? "收入" : "支出") + "年例" : "action:" + action + " 没写停哪一条（name）";
+            if (applied && Array.isArray(applied.failed)) applied.failed.push({ fiscal_adjustment: { target: fa.target, kind: fa.kind, name: fa.name || fa.category || fa.id || "", action }, reason: _miss + (_have.length ? "，现有：" + _have.slice(0, 8).join("、") : "，眼下没有常年的") + "；照【长期财政年例】里的名目写" });
+            return;
+          }
           if (amount <= 0) return;
           action = "add";
           entry.action = "add";
@@ -2338,7 +2337,7 @@
           entry.shortfall = shortfall;
           entry.executionStatus = executionStatus;
           if (global.TM && TM.EdictEffects) TM.EdictEffects.recordApplied(G, fa, { ok: true, old: typeof cur === "number" ? cur : void 0, new: immediateTarget ? _readFiscalStock(fiscalStockTarget || immediateTarget, resource) : void 0, shortfall, executionStatus }, fa.target + "." + resource);
-          G._turnReport.push({ type: "fiscal_adj", action, target: fa.target, kind: fa.kind, resource, name: entry.name, amount: actualApplied, requested: amount, annualAmount: entry.recurring ? amount : 0, recurring: !!entry.recurring, coercedOneTime: !!entry._coercedOneTime, transferPairSuspect: !!fa._transferPairSuspect, shortfall, executionStatus, reason: entry.reason, turn: G.turn || 0 });
+          G._turnReport.push({ type: "fiscal_adj", action, target: fa.target, kind: fa.kind, resource, name: entry.name, amount: actualApplied, requested: amount, annualAmount: entry.recurring ? amount : 0, recurring: !!entry.recurring, transferPairSuspect: !!fa._transferPairSuspect, shortfall, executionStatus, reason: entry.reason, turn: G.turn || 0 });
           if (shortfall > 0) {
             if (!G._fiscalShortfalls) G._fiscalShortfalls = [];
             G._fiscalShortfalls.push({
@@ -3503,12 +3502,6 @@
     var global = deps.global;
     var core = deps.core;
     var _alreadyResolvedState = core._alreadyResolvedState;
-    var _readFiscalStock = core._readFiscalStock;
-    var _writeFiscalStock = core._writeFiscalStock;
-    var _fiscalPostingIdentity = core._fiscalPostingIdentity;
-    var _findFiscalPosting = core._findFiscalPosting;
-    var onAppointment = core.onAppointment;
-    var onDismissal = core.onDismissal;
     function _textMentionsName(text, nm, allNames) {
       if (!nm) return false;
       var s = String(text == null ? "" : text);
@@ -4022,87 +4015,48 @@
         return true;
       });
       if (!missing.length) return;
-      var patched = 0;
+      var asked = [];
       var skipped = [];
-      function _routeDeathToPipeline(ch, reason) {
-        var cd = { name: ch.name, reason };
-        try {
-          if (typeof global.applyOneDeath === "function") {
-            global.applyOneDeath(cd);
-            return ch.alive === false;
-          }
-          if (typeof global.applyCharacterDeaths === "function") {
-            global.applyCharacterDeaths({ character_deaths: [cd] });
-            return ch.alive === false;
-          }
-        } catch (_de) {
-          try {
-            window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(_de, "personnel-validator-death");
-          } catch (__) {
-          }
-        }
-        return false;
-      }
+      var sink = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply && global.TM.Endturn.AI.apply.recordUnappliedChange;
+      var STATE_WORD = { imprison: "下狱", arrest: "被拿问", exile: "流放", retire: "致仕", flee: "出逃", confiscate: "抄家", dismiss: "罢官" };
       missing.forEach(function(m) {
         var ch = charNameSet[m.name];
-        if (!ch) {
-          skipped.push({ name: m.name, action: m.action, reason: "entity-not-found", raw: m.raw });
-          return;
-        }
-        if (m.action !== "execute" && ch.alive === false) {
-          skipped.push({ name: ch.name, action: m.action, reason: "already-dead", raw: m.raw });
-          return;
-        }
-        try {
-          if (m.action === "execute") {
-            if (m.deathKind === "bare" && !_narrativeDeathSourced(G, aiOutput, ch)) {
-              if (!G._aiWeakWriteHints) G._aiWeakWriteHints = [];
-              G._aiWeakWriteHints.push({ label: "无源叙事死亡", reason: "孤立叙事死亡·本回合无死亡意图/玩家诏令/司法前置·疑 AI 史实幻觉", itemName: ch.name, source: "personnel-validator-no-source", active: null, turn: G.turn || 0 });
-              if (G._aiWeakWriteHints.length > 20) G._aiWeakWriteHints = G._aiWeakWriteHints.slice(-20);
-              try {
-                if (typeof global.recordAIDiagnostic === "function") global.recordAIDiagnostic("write_hint", { label: "无源叙事死亡", itemName: ch.name, raw: m.raw });
-              } catch (_rhE) {
-              }
-              skipped.push({ name: ch.name, action: m.action, reason: "no-source-isolated-death", raw: m.raw });
-              console.warn("[PersonnelValidator] 无源孤立叙事死亡·不落库(转弱自查纸条留痕): " + ch.name + " ← 「" + m.raw + "」");
-              return;
-            }
-            if (_routeDeathToPipeline(ch, m.verb)) {
-              patched++;
-              if (global.addEB) global.addEB("校验补录", "人事校验器·" + ch.name + "『" + m.verb + "』经死亡管线补录入库(原文: " + m.raw + ")");
-            } else {
-              var rf = onDismissal(ch.name, m.verb);
-              if (rf && rf.ok) {
-                patched++;
-                if (global.addEB) global.addEB("校验补录", "人事校验器·" + ch.name + "『" + m.verb + "』补录入库(回落·原文: " + m.raw + ")");
-              } else {
-                skipped.push({ name: ch.name, action: m.action, reason: rf && rf.reason || "death-route-failed", raw: m.raw });
-              }
-            }
-          } else {
-            var r = onDismissal(ch.name, m.verb);
-            if (r && r.ok) {
-              patched++;
-              if (global.addEB) global.addEB("校验补录", "人事校验器·" + ch.name + "『" + m.verb + "』补录入库(原文: " + m.raw + ")");
-            } else {
-              skipped.push({ name: ch.name, action: m.action, reason: r && r.reason || "onDismissal-failed", raw: m.raw });
-            }
-          }
-        } catch (_e) {
+        if (!ch) return;
+        var death = m.action === "execute";
+        if (death && m.deathKind === "bare" && !_narrativeDeathSourced(G, aiOutput, ch)) {
+          if (!G._aiWeakWriteHints) G._aiWeakWriteHints = [];
+          G._aiWeakWriteHints.push({ label: "无源叙事死亡", reason: "孤立叙事死亡·本回合无死亡意图/玩家诏令/司法前置·疑 AI 史实幻觉", itemName: ch.name, source: "personnel-validator-no-source", active: null, turn: G.turn || 0 });
+          if (G._aiWeakWriteHints.length > 20) G._aiWeakWriteHints = G._aiWeakWriteHints.slice(-20);
           try {
-            window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(_e, "personnel-validator");
-          } catch (__) {
+            if (typeof global.recordAIDiagnostic === "function") global.recordAIDiagnostic("write_hint", { label: "无源叙事死亡", itemName: ch.name, raw: m.raw });
+          } catch (_rhE) {
           }
+          skipped.push({ name: ch.name, action: m.action, reason: "no-source-isolated-death", raw: m.raw });
+          if (typeof sink === "function") sink({
+            field: "character_deaths",
+            item: { name: ch.name },
+            code: "narrative-unsourced",
+            reason: "经过写了「" + String(m.raw).slice(0, 30) + "」，本回合没有致死的缘由（无诏令、无司法、无结构化记录），疑按史实误写；世上" + ch.name + "仍在，往后照" + ch.name + "在世写"
+          }, "narrative-check");
+          return;
         }
+        var receipt = {
+          field: death ? "character_deaths" : "personnel_changes",
+          item: { name: ch.name },
+          code: "narrative-unrecorded",
+          reason: "经过写了「" + String(m.raw).slice(0, 30) + "」，账里没有" + (death ? "这条死讯，世上" + ch.name + "仍在" : "这一条，世上" + ch.name + "没有" + (STATE_WORD[m.action] || "变动"))
+        };
+        asked.push(receipt);
+        if (typeof sink === "function") sink(receipt, "narrative-check");
       });
       if (!G._personnelValidatorLog) G._personnelValidatorLog = [];
-      G._personnelValidatorLog.push({ turn: G.turn || 0, missing, patched, skipped });
+      G._personnelValidatorLog.push({ turn: G.turn || 0, missing, patched: 0, asked: asked.length, skipped });
       if (G._personnelValidatorLog.length > 20) G._personnelValidatorLog = G._personnelValidatorLog.slice(-20);
       if (G._turnReport) {
-        G._turnReport.push({ type: "personnel_validation", missing, patched, skipped, turn: G.turn || 0 });
+        G._turnReport.push({ type: "personnel_validation", missing, patched: 0, asked: asked.length, skipped, turn: G.turn || 0 });
       }
-      console.warn("[PersonnelValidator] 叙事提及但 AI 未填结构化的人物状态变化(已自动补录 " + patched + "/" + missing.length + "):", missing);
-      if (skipped.length) console.warn("[PersonnelValidator] 存疑未落账(实体缺失/死者/路由失败·已留痕):", skipped);
+      console.warn("[PersonnelValidator] 经过提及、AI 没写进账的人物状态变化 " + missing.length + " 条，记回执交还 AI " + asked.length + " 条（不补录）:", missing);
+      if (skipped.length) console.warn("[PersonnelValidator] 无源孤立叙事死亡·只留弱自查纸条:", skipped);
     }
     function _getNarrativeText(aiOutput) {
       var t = "";
@@ -4311,28 +4265,23 @@
         return !handled[m2.name];
       });
       if (!missing.length) return;
-      var patched = 0;
+      var sink = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply && global.TM.Endturn.AI.apply.recordUnappliedChange;
+      var asked = 0;
       missing.forEach(function(m2) {
-        try {
-          if (typeof onAppointment === "function") {
-            var r = onAppointment(m2.name, m2.post, { concurrent: /兼任|兼职|加兼|兼领|兼署|兼管|兼摄/.test(m2.raw), reason: m2.raw });
-            if (r && r.ok) {
-              patched++;
-              if (global.addEB) global.addEB("校验补录", "官职校验·" + m2.name + "『" + m2.verb + "为" + m2.post + "』补录(原文: " + m2.raw + ")");
-            }
-          }
-        } catch (_e) {
-          try {
-            window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(_e, "office-validator");
-          } catch (__) {
-          }
-        }
+        var receipt = {
+          field: "office_assignments",
+          item: { name: m2.name, post: m2.post },
+          code: "narrative-unrecorded",
+          reason: "经过写了「" + String(m2.raw).slice(0, 30) + "」，账里没有这项任命，世上" + m2.name + "没有就任" + m2.post
+        };
+        asked++;
+        if (typeof sink === "function") sink(receipt, "narrative-check");
       });
       if (!G._officeValidatorLog) G._officeValidatorLog = [];
-      G._officeValidatorLog.push({ turn: G.turn || 0, missing, patched });
+      G._officeValidatorLog.push({ turn: G.turn || 0, missing, patched: 0, asked });
       if (G._officeValidatorLog.length > 20) G._officeValidatorLog = G._officeValidatorLog.slice(-20);
-      if (G._turnReport) G._turnReport.push({ type: "office_validation", missing, patched, turn: G.turn || 0 });
-      console.warn("[OfficeValidator] 叙事任命与 office_assignments 漏录(补 " + patched + "/" + missing.length + "):", missing);
+      if (G._turnReport) G._turnReport.push({ type: "office_validation", missing, patched: 0, asked, turn: G.turn || 0 });
+      console.warn("[OfficeValidator] 经过里的任命 AI 没写进 office_assignments " + missing.length + " 条，记回执交还 AI（不补录）:", missing);
     }
     function _validateWarConsistency(G, aiOutput, applied) {
       if (!G || !aiOutput) return;
@@ -5073,46 +5022,21 @@
       if (G._fiscalValidatorLog.length > 20) G._fiscalValidatorLog = G._fiscalValidatorLog.slice(-20);
       G._turnReport.push({ type: "fiscal_validation", warnings, samples: mentioned.slice(0, 5), turn: G.turn || 0 });
       console.warn("[FiscalValidator] 叙事金额与 fiscal_adjustments 不符:", warnings);
+      var sink = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply && global.TM.Endturn.AI.apply.recordUnappliedChange;
       warnings.forEach(function(w) {
-        if (w.shortfall <= 0) return;
-        if (!G.guoku) G.guoku = {};
-        var containerKey = w.kind === "income" ? "extraIncome" : "extraExpense";
-        if (!G.guoku[containerKey]) G.guoku[containerKey] = [];
-        var posting = _fiscalPostingIdentity(G, { target: "guoku", kind: w.kind, resource: w.resource, amount: w.shortfall, reason: String(w.mentioned) + ":" + String(w.adjusted) }, w.kind + ":" + w.resource, "fa_autopatch");
-        if (_findFiscalPosting(G.guoku[containerKey], posting)) return;
-        var patch = {
-          id: posting.id,
-          _postingSignature: posting.signature,
-          name: "叙事脱节补录·" + (w.kind === "income" ? "入" : "出"),
-          category: "校验补录",
-          resource: w.resource,
-          amount: w.shortfall,
-          kind: w.kind,
-          reason: "财务校验器·叙事提及" + w.kind + (w.resource === "grain" ? "粮" : w.resource === "cloth" ? "布" : "银") + w.mentioned + "·fiscal_adjustments 仅 " + w.adjusted + "·自动补录差额",
-          recurring: false,
-          addedTurn: G.turn || 0,
-          stopAfterTurn: null,
-          _autoPatched: true
+        var resName = w.resource === "grain" ? "粮" : w.resource === "cloth" ? "布" : "银";
+        var samples = mentioned.filter(function(x) {
+          return x.kind === w.kind && x.resource === w.resource;
+        }).slice(0, 4).map(function(x) {
+          return "「" + String(x.raw).slice(0, 16) + "」";
+        }).join("");
+        var receipt = {
+          field: "fiscal_adjustments",
+          item: { name: (w.kind === "income" ? "收入" : "支出") + resName },
+          code: "narrative-unrecorded",
+          reason: "经过提到" + (w.kind === "income" ? "收" : "支") + resName + "约 " + w.mentioned + samples + "，账上只有 " + w.adjusted + "；差额没有动库（同一笔在几处复述的只算一笔）"
         };
-        G.guoku[containerKey].push(patch);
-        var cur = _readFiscalStock(G.guoku, w.resource);
-        var actual;
-        if (w.kind === "income") {
-          actual = w.shortfall;
-          patch.shortfall = 0;
-        } else {
-          actual = Math.min(Math.max(0, cur), w.shortfall);
-          patch.shortfall = w.shortfall - actual;
-        }
-        _writeFiscalStock(G.guoku, w.resource, cur + (w.kind === "income" ? actual : -actual), {
-          game: G,
-          target: "guoku",
-          entry: patch,
-          kind: w.kind,
-          shortfall: patch.shortfall
-        });
-        if (w.resource === "money") G.guoku.balance = G.guoku.money;
-        patch.applied = actual;
+        if (typeof sink === "function") sink(receipt, "narrative-check");
       });
     }
     return {
@@ -7261,9 +7185,11 @@
       });
       return reviews;
     }
+    var _RECEIPT_VALIDATOR_KEYS = { _personnelValidatorLog: true, _officeValidatorLog: true, _fiscalValidatorLog: true };
     function _collectValidatorFailures(G, baseline, opts) {
       var failures = [];
       _AI_VALIDATOR_LOG_KEYS.forEach(function(key) {
+        if (_RECEIPT_VALIDATOR_KEYS[key]) return;
         var known = baseline[key] instanceof Set ? baseline[key] : /* @__PURE__ */ new Set();
         var rows = Array.isArray(G && G[key]) ? G[key].filter(function(row) {
           return !known.has(row);

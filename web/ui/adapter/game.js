@@ -33,6 +33,7 @@ import { bus } from '../core/bus.js';
 import { setHantNames, warmHant } from '../core/hant.js';
 import { waitKernel, installKernelBridge, disableLegacyStyles, setGameSurface } from './kernel.js';
 import * as select from './select.js';
+import * as clock from './clock.js';
 import * as config from './config.js';
 import * as edict from './edict.js';
 import * as letters from './letters.js';
@@ -72,8 +73,9 @@ async function boot() {
       await waitKernel();
       disableLegacyStyles();
       installKernelBridge();
+      clock.installClockBridge(bus);
       select.armPeopleCache((invalidate) => {
-        for (const ev of ['game:changed', 'game:advanced', 'game:entered', 'game:started', 'view:changed']) bus.on(ev, invalidate);
+        for (const ev of ['game:changed', 'game:advanced', 'game:entered', 'game:started', 'view:changed', 'clock:month']) bus.on(ev, invalidate);
       });
       // 刻本字简→繁：人名单（一简多繁的字，人名里照原字）
       setHantNames(() => (w.GM && Array.isArray(w.GM.chars) ? w.GM.chars.map((c) => c && c.name) : []));
@@ -140,9 +142,12 @@ async function advance({ court = false } = {}) {
   }
   bus.emit('game:advance-start', { turn: g.turn });
   const before = g.turn;
+  const clockOn = clock.state().enabled;
+  const beforeSeq = clockOn ? clock.state().inferenceSeq : 0;
+  if (clockOn) clock.pause('inference');
   edict.inject();                                   // 新前端的诏书草稿此刻才写进内核读取处
   try {
-    const run = w._endTurnInternal({ postTurnCourt: !!court });
+    const run = w._endTurnInternal({ postTurnCourt: !!court, clockDriven: clockOn });
     // 后朝与推演并行：内核在推演前快照之后才起后朝之态（GM._isPostTurnCourt），时长不定——每 200ms 看一次，
     // 起了就让新前端的朝议页接过去（老界面是 200ms 后径开）；推演先了结（出错回滚）就不开
     if (court) {
@@ -157,7 +162,8 @@ async function advance({ court = false } = {}) {
     }
     await run;
   } finally {
-    if (w.GM && w.GM.turn > before) edict.clearDraft();   // 推进成功即已颁行；没推进（出错回滚）草稿留着
+    const afterSeq = clockOn ? clock.state().inferenceSeq : 0;
+    if (w.GM && (w.GM.turn > before || afterSeq > beforeSeq)) edict.clearDraft();   // 推进或时钟推演成功即已颁行；回滚则保留草稿
     bus.emit('game:advanced', { turn: w.GM && w.GM.turn });
   }
 }
@@ -166,6 +172,7 @@ async function advance({ court = false } = {}) {
 async function leave() {
   await boot();
   if (w.GM && w.GM.busy) throw new Error('推演进行中，不能离开');
+  clock.pause('leave');
   if (typeof w.backToLaunch !== 'function') throw new Error('内核缺 backToLaunch');
   const r = w.backToLaunch();
   if (r === false) throw new Error('此刻不能离开');
@@ -373,7 +380,7 @@ function setViewAs(ref) {
 }
 
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, config, edict, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, standing, setViewAs,
+  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, standing, setViewAs,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

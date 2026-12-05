@@ -380,32 +380,45 @@
       return { name: classNameOf(cls), classKey: classKeyOf(cls), weight: classShare(cls) };
     });
     if (!classes.length) return;
+    var resolvedClasses = classes.map(function(target) {
+      var cls = findClassByTarget(root, target) || target;
+      var ck = target.classKey || classKeyOf(cls);
+      return {
+        ck: ck,
+        className: target.name || classNameOf(cls) || ck,
+        weight: Number(target.weight) || classShare(cls) || 0.08
+      };
+    });
+    var effDelta = gatedDelta != null ? gatedDelta : signal.deltaTrue;
+    var linkedIssue = signal.linkedIssue || '';
     regionDivs.forEach(function(div) {
       var rid = regionIdOf(div);
-      if (!mx.matrix[rid]) mx.matrix[rid] = {};
-      classes.forEach(function(target) {
-        var cls = findClassByTarget(root, target) || target;
-        var ck = target.classKey || classKeyOf(cls);
-        var prev = mx.matrix[rid][ck] || {};
+      var rname = regionNameOf(div);
+      var row = mx.matrix[rid];
+      if (!row) row = mx.matrix[rid] = {};
+      for (var ci = 0; ci < resolvedClasses.length; ci += 1) {
+        var rc = resolvedClasses[ci];
+        var ck = rc.ck;
+        var prev = row[ck] || {};
         var base = Number(prev.true != null ? prev.true : (prev.index != null ? prev.index : div.minxin));
         if (!isFinite(base)) base = Number(div.minxin);
         if (!isFinite(base)) base = mx.trueIndex;
         // 矩阵细项与叶子同口径：吃「削顶后」delta（旧写法吃原始 signal.deltaTrue·越触顶越漂移·2026-07-04 审查定罪）
-        var next = round2(clamp(base + (gatedDelta != null ? gatedDelta : signal.deltaTrue), 0, 100));
-        mx.matrix[rid][ck] = {
+        var next = round2(clamp(base + effDelta, 0, 100));
+        row[ck] = {
           regionId: rid,
-          regionName: regionNameOf(div),
+          regionName: rname,
           classKey: ck,
-          className: target.name || classNameOf(cls) || ck,
+          className: rc.className,
           true: next,
           index: next,
           perceived: prev.perceived != null ? prev.perceived : next,
-          weight: Number(target.weight) || classShare(cls) || 0.08,
+          weight: rc.weight,
           lastTurn: signal.turn,
           lastReason: signal.reason,
-          linkedIssue: signal.linkedIssue || ''
+          linkedIssue: linkedIssue
         };
-      });
+      }
     });
   }
 
@@ -477,9 +490,16 @@
       var sourceKey = signal.kind || signal.sourceSystem || 'minxin';
       mx.sources[sourceKey] = round2((Number(mx.sources[sourceKey]) || 0) + delta);
     }
-    if (affected.length) applyToMatrix(root, signal, affected.map(function(a) {
-      return leaves.filter(function(div) { return regionIdOf(div) === a.regionId; })[0] || { id: a.regionId, name: a.region, minxin: a.after };
-    }));
+    if (affected.length) {
+      var leafById = Object.create(null);
+      for (var li = 0; li < leaves.length; li++) {
+        var lrid = regionIdOf(leaves[li]);
+        if (!Object.prototype.hasOwnProperty.call(leafById, lrid)) leafById[lrid] = leaves[li];
+      }
+      applyToMatrix(root, signal, affected.map(function(a) {
+        return leafById[a.regionId] || { id: a.regionId, name: a.region, minxin: a.after };
+      }));
+    }
     if (options.deferFinalize === true) {
       // 2026-06-10·性能:批量路径下整体级收口(aggregateTrue/rebuildMatrix/updatePerception)挪到批末
       // finalizeBatch 一次。原先每笔 apply 都全量重建 叶子×阶层 矩阵+两次全树聚合——真存档实测
@@ -488,8 +508,8 @@
       if (_deferredFinalize) _deferredFinalize.set(root, true);
     } else {
       aggregateTrue(root);
-      rebuildMatrix(root, { preserveExisting: true, source: options.source || signal.sourceSystem });
-      updatePerception(root, options);
+      rebuildMatrix(root, { preserveExisting: true, source: options.source || signal.sourceSystem, skipAggregateViews: true });
+      updatePerception(root, Object.assign({}, options, { skipAggregateTrue: true }));
     }
     signal.applied = true;
     signal.appliedTurn = Number(options.turn != null ? options.turn : root.turn) || signal.turn || 0;
@@ -514,8 +534,8 @@
     options = options || {};
     if (_deferredFinalize && _deferredFinalize.get(root) !== true && options.force !== true) return false;
     aggregateTrue(root);
-    rebuildMatrix(root, { preserveExisting: true, source: options.source || 'minxin-ledger-batch' });
-    updatePerception(root, options);
+    rebuildMatrix(root, { preserveExisting: true, source: options.source || 'minxin-ledger-batch', skipAggregateViews: true });
+    updatePerception(root, Object.assign({}, options, { skipAggregateTrue: true }));
     if (_deferredFinalize) _deferredFinalize.delete(root);
     return true;
   }
@@ -543,59 +563,103 @@
     var matrix = {};
     var leaves = getLeafDivisions(root);
     var classes = getClasses(root);
-    leaves.forEach(function(div) {
-      if (!div || typeof div !== 'object') return;
+    // 预归一各阶层与地区变体名，避免 leaves × classes × regionalVariants 三层循环内重复跑正则 normalizeName
+    var preClasses = [];
+    for (var ci = 0; ci < classes.length; ci++) {
+      var cls = classes[ci];
+      if (!cls) continue;
+      var ck = classKeyOf(cls);
+      var rawVars = toArray(cls.regionalVariants || cls.regionWeights || cls.regions);
+      var preVars = [];
+      for (var vi = 0; vi < rawVars.length; vi++) {
+        var rv = rawVars[vi];
+        if (!rv) continue;
+        var rname = rv.region || rv.regionName || rv.name || rv.id;
+        if (!rname) continue;
+        var satRaw = Number(rv.satisfaction != null ? rv.satisfaction : rv.true);
+        preVars.push({ nname: normalizeName(rname), sat: isFinite(satRaw) ? clamp(satRaw, 0, 100) : null });
+      }
+      preClasses.push({
+        ck: ck,
+        className: classNameOf(cls) || ck,
+        weight: classShare(cls),
+        baseSat: classSatisfaction(cls, 50),
+        influence: round2(classInfluence(cls)),
+        preVars: preVars
+      });
+    }
+    for (var li = 0; li < leaves.length; li++) {
+      var div = leaves[li];
+      if (!div || typeof div !== 'object') continue;
       var rid = regionIdOf(div);
+      var rName = regionNameOf(div);
+      var nRegion = normalizeName(rName);
       var regionTrue = Number(div.minxin != null ? div.minxin : div.minxinLocal);
       if (!isFinite(regionTrue)) regionTrue = mx.trueIndex;
-      matrix[rid] = matrix[rid] || {};
-      classes.forEach(function(cls) {
-        if (!cls) return;
-        var ck = classKeyOf(cls);
-        var prev = old[rid] && old[rid][ck] || {};
-        var regionalSat = regionalVariantSatisfaction(cls, div);
-        var sat = regionalSat != null ? regionalSat : classSatisfaction(cls, 50);
+      var row = matrix[rid] = matrix[rid] || {};
+      var oldRow = old[rid];
+      for (var cj = 0; cj < preClasses.length; cj++) {
+        var entry = preClasses[cj];
+        var prev = (oldRow && oldRow[entry.ck]) || null;
+        var regionalSat = null;
+        var pvs = entry.preVars;
+        for (var vk = 0; vk < pvs.length; vk++) {
+          var pv = pvs[vk];
+          if (pv.nname === nRegion || nRegion.indexOf(pv.nname) >= 0 || pv.nname.indexOf(nRegion) >= 0) {
+            if (pv.sat !== null) { regionalSat = pv.sat; break; }
+          }
+        }
+        var sat = regionalSat != null ? regionalSat : entry.baseSat;
         var bias = (sat - 50) * 0.18;
-        var trueValue = prev.true != null ? Number(prev.true) : regionTrue + bias;
+        var trueValue = (prev && prev.true != null) ? Number(prev.true) : regionTrue + bias;
         if (!isFinite(trueValue)) trueValue = regionTrue;
-        matrix[rid][ck] = {
+        var clamped = round2(clamp(trueValue, 0, 100));
+        row[entry.ck] = {
           regionId: rid,
-          regionName: regionNameOf(div),
-          classKey: ck,
-          className: classNameOf(cls) || ck,
-          true: round2(clamp(trueValue, 0, 100)),
-          index: round2(clamp(trueValue, 0, 100)),
-          perceived: prev.perceived != null ? prev.perceived : round2(clamp(trueValue, 0, 100)),
-          weight: classShare(cls),
+          regionName: rName,
+          classKey: entry.ck,
+          className: entry.className,
+          true: clamped,
+          index: clamped,
+          perceived: (prev && prev.perceived != null) ? prev.perceived : clamped,
+          weight: entry.weight,
           satisfaction: round2(sat),
-          influence: round2(classInfluence(cls)),
-          lastReason: prev.lastReason || (regionalSat != null ? 'regionalVariant' : 'dynamic-inference'),
-          linkedIssue: prev.linkedIssue || ''
+          influence: entry.influence,
+          lastReason: (prev && prev.lastReason) || (regionalSat != null ? 'regionalVariant' : 'dynamic-inference'),
+          linkedIssue: (prev && prev.linkedIssue) || ''
         };
-      });
-    });
+      }
+    }
     mx.matrix = matrix;
-    aggregateViews(root);
+    if (!options.skipAggregateViews) aggregateViews(root);
     return matrix;
   }
 
-  function aggregateViews(root) {
+  function aggregateViews(root, perceptionBias) {
     root = pickRoot(root);
     var mx = ensureMinxin(root);
     var leaves = getLeafDivisions(root);
+    var hasBias = typeof perceptionBias === 'number' && isFinite(perceptionBias);
     var byRegion = {};
     leaves.forEach(function(div) {
       var rid = regionIdOf(div);
       var truth = Number(div.minxin != null ? div.minxin : div.minxinLocal);
       if (!isFinite(truth)) truth = mx.trueIndex;
+      var trueVal = round2(clamp(truth, 0, 100));
+      var perceivedVal = hasBias
+        ? round2(clamp(trueVal + perceptionBias, 0, 100))
+        : (mx.byRegion && mx.byRegion[rid] && mx.byRegion[rid].perceived != null ? mx.byRegion[rid].perceived : trueVal);
+      var visTier = hasBias
+        ? visibilityTierFromBias(perceivedVal - trueVal)
+        : (mx.byRegion && mx.byRegion[rid] && mx.byRegion[rid].visibilityTier || mx.visibilityTier || 'moderate');
       byRegion[rid] = {
         regionId: rid,
         regionName: regionNameOf(div),
-        true: round2(clamp(truth, 0, 100)),
-        index: round2(clamp(truth, 0, 100)),
-        perceived: mx.byRegion && mx.byRegion[rid] && mx.byRegion[rid].perceived != null ? mx.byRegion[rid].perceived : round2(clamp(truth, 0, 100)),
+        true: trueVal,
+        index: trueVal,
+        perceived: perceivedVal,
         phase: getPhase(truth),
-        visibilityTier: mx.byRegion && mx.byRegion[rid] && mx.byRegion[rid].visibilityTier || mx.visibilityTier || 'moderate',
+        visibilityTier: visTier,
         population: getPopulation(div)
       };
     });
@@ -661,7 +725,7 @@
     root = pickRoot(root);
     options = options || {};
     var mx = ensureMinxin(root);
-    aggregateTrue(root);
+    if (!options.skipAggregateTrue) aggregateTrue(root);
     var corr = corruptionIndex(root);
     var audit = auditStrength(root, options);
     var baseBias = corr * 0.22 * (1 - audit);
@@ -670,19 +734,13 @@
     mx.perceivedIndex = round2(clamp(mx.trueIndex + bias, 0, 100));
     mx.visibilityTier = visibilityTierFromBias(mx.perceivedIndex - mx.trueIndex);
     mx.perception = { turn: Number(options.turn != null ? options.turn : root.turn) || 0, corruption: corr, auditStrength: round2(audit), bias: bias, visibilityTier: mx.visibilityTier };
-    Object.keys(mx.byRegion || {}).forEach(function(rid) {
-      var row = mx.byRegion[rid];
-      var localBias = bias;
-      row.perceived = round2(clamp((Number(row.true) || 0) + localBias, 0, 100));
-      row.visibilityTier = visibilityTierFromBias(row.perceived - row.true);
-    });
     Object.keys(mx.matrix || {}).forEach(function(rid) {
       Object.keys(mx.matrix[rid] || {}).forEach(function(ck) {
         var row = mx.matrix[rid][ck];
         row.perceived = round2(clamp((Number(row.true) || 0) + bias, 0, 100));
       });
     });
-    aggregateViews(root);
+    aggregateViews(root, bias);
     return clone(mx.perception);
   }
 

@@ -730,6 +730,10 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     delete GM._turnTyrantActivities;
     if (!GM._postTurnJobs || !Array.isArray(GM._postTurnJobs.pending) || GM._postTurnJobs.pending.length === 0) delete GM._turnAiResults;
   }
+  if (ctx.meta.clockDriven && !ctx.meta.clockInferenceMarked && typeof window !== 'undefined' && window.TM && TM.Clock && typeof TM.Clock.markInferenceDone === 'function') {
+    TM.Clock.markInferenceDone(GM);
+    ctx.meta.clockInferenceMarked = true;
+  }
   if (!ctx.meta.endTurnSavePromise && typeof _endTurn_saveSnapshot === 'function') {
     ctx.meta.endTurnSavePromise = _endTurn_saveSnapshot(ctx);
   }
@@ -833,6 +837,12 @@ async function _endTurnCore(options){
     if (TM.NPC.DailyUI) TM.NPC.DailyUI.render();
     return;
   }
+  var _clockDriven = !!(options && options.clockDriven && typeof window !== 'undefined' && window.TM && TM.Clock);
+  var _clockWin = null;
+  if (_clockDriven) {
+    TM.Clock.pause('inference');
+    _clockWin = TM.Clock.getInferenceWindow(GM);
+  }
   if (_reliability) { _turnScope = _reliability.begin(); _reliability.assertReady(P); _reliability.mark(_turnScope, "prepare"); }
   _turnTxn = _tmCaptureEndTurnTransaction();
   _turnTxn.postTurnCourt = !!(options && options.postTurnCourt); // 回合录制记下这一回合是不是后朝
@@ -840,7 +850,7 @@ async function _endTurnCore(options){
   var _preCommittedState = _tmCapturePreEndTurnCommittedState(_turnTxn);
   // Freeze the elapsed interval before any asynchronous inference or settings
   // changes. The existing turn transaction restores this on failure.
-  if (window.TM && TM.SimTime) TM.SimTime.prepare(GM);
+  if (!_clockDriven && window.TM && TM.SimTime) TM.SimTime.prepare(GM);
   if (options && Object.prototype.hasOwnProperty.call(options, 'postTurnCourt')) {
     if (typeof _beginPostTurnCourtState !== 'function') throw new Error('后朝状态写口未加载');
     _beginPostTurnCourtState(!!options.postTurnCourt);
@@ -879,6 +889,10 @@ async function _endTurnCore(options){
   }
   _obsCtx = TM.Endturn.Pipeline.buildCtx();
   _obsCtx.meta.transaction = _turnTxn;
+  if (_clockDriven) {
+    _obsCtx.meta.clockDriven = true;
+    _obsCtx.meta.clockWindow = _clockWin;
+  }
   if (_reliability) { _obsCtx.meta.reliabilityScope = _turnScope; _reliability.mark(_turnScope, "pipeline"); }
   await TM.Endturn.Pipeline.run(_obsCtx);
 
@@ -1101,7 +1115,20 @@ async function _endTurnCore(options){
   // 建筑工役 tick（2026-06-12·确定性步·每回合恰一次）：在建递减→完工把效果写进 economyBase/fortLevel/民心叶子，
   // 维护费扣地方库银。须在 final aggregate 之前——完工改的叶子当回合即被聚合。
   // 以上确定性结算都属于账本写入；任何一步失败必须到达外层事务边界，不能提交半个回合。
-  await _tmRunEndTurnDeterministicTail();
+  if (_clockDriven) {
+    await _tmRunCriticalEndTurnSystem('endTurn] clock final aggregate', function() {
+      if (typeof IntegrationBridge !== 'undefined' && IntegrationBridge && typeof IntegrationBridge.aggregateRegionsToVariables === 'function') {
+        return IntegrationBridge.aggregateRegionsToVariables();
+      }
+    });
+    await _tmRunCriticalEndTurnSystem('endTurn] clock reconcileArmyCommanders', function() {
+      if (typeof TM !== 'undefined' && TM.AIChange && TM.AIChange.Army && typeof TM.AIChange.Army.reconcileArmyCommanders === 'function') {
+        return TM.AIChange.Army.reconcileArmyCommanders();
+      }
+    });
+  } else {
+    await _tmRunEndTurnDeterministicTail();
+  }
 
   // 亡国终局（2026-07-02）：消费民变改朝/权臣篡位/起义颠覆的终局信号（此前只写不读）→「天命已绝」终局屏。
   // 软终局：置于全部结算 tick 之后不打断管线，关屏后可继续观史/存档。新鲜度护栏在 _consumeDynastyEndSignal 内。
@@ -1120,7 +1147,7 @@ async function _endTurnCore(options){
     if(_obsCtx&&_turnTxn&&!_turnTxn.committed&&!_obsCtx.meta.endTurnSavePromise&&_tmEndTurnTransactionCurrent(_turnTxn)&&completionPolicy&&completionPolicy.canDefer(_obsCtx,error)){
       completionPolicy.defer(_obsCtx,'回合收尾',error);
       try{
-        if(Number(GM.turn)===Number(_turnTxn.turn))GM.turn=Number(_turnTxn.turn)+1; // arch-ok: completion owner advances the generated turn exactly once after an auxiliary tail failure.
+        if(!(_obsCtx&&_obsCtx.meta&&_obsCtx.meta.clockDriven)&&Number(GM.turn)===Number(_turnTxn.turn))GM.turn=Number(_turnTxn.turn)+1; // arch-ok: completion owner advances the generated turn exactly once after an auxiliary tail failure.
         await _tmFinalizeEndTurnTransaction(_obsCtx,_turnTxn);
         GM.busy=false;GM._endTurnBusy=false; // arch-ok: successful canonical commit owns the completion flags.
         if (typeof _tmRefreshEndTurnButtonState === 'function') _tmRefreshEndTurnButtonState();

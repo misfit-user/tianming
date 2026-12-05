@@ -1655,9 +1655,14 @@ export function createReconcile(deps) {
       });
     });return reviews;
   }
+  // 人事、官职、钱粮三个校验器扫出的是怀疑（经过里写了、账里没有），不算写回失败、不撤回整批：
+  //   它们自己逐条记回执交还 AI（2026-11-17·行1·推演稿 5.2 节「旧路径里它们曾让整批回滚，新路径里只触发一次退回」），
+  //   这里不再收，免得一条怀疑记两遍，还记成「一致性校验未落地：未落地」这种 AI 看不懂的话。
+  var _RECEIPT_VALIDATOR_KEYS = { _personnelValidatorLog: true, _officeValidatorLog: true, _fiscalValidatorLog: true };
   function _collectValidatorFailures(G, baseline, opts) {
     var failures = [];
     _AI_VALIDATOR_LOG_KEYS.forEach(function(key) {
+      if (_RECEIPT_VALIDATOR_KEYS[key]) return;
       var known = baseline[key] instanceof Set ? baseline[key] : new Set();
       var rows = Array.isArray(G && G[key]) ? G[key].filter(function(row) { return !known.has(row); }) : [];
       rows.forEach(function(row) {

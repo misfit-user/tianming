@@ -19,7 +19,11 @@
 // ============================================================
 
 /** Step 3: 系统更新 — 动态数据更新 + NPC + ChangeQueue 结算 */
-async function _endTurn_updateSystems(timeRatio, zhengwen) {
+async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
+  var _clockMonthly = !!(opts && opts.clockMonthly);
+  var showLoading = (opts && opts.silent) ? function() {} : function(msg, pct) {
+    if (typeof globalThis !== 'undefined' && typeof globalThis.showLoading === 'function') globalThis.showLoading(msg, pct);
+  };
   var _systemsWholeStart = Date.now();
   var _systemsStageTimings = [];
   function _markSystemStage(id, label, startedAt, extra) {
@@ -49,14 +53,34 @@ async function _endTurn_updateSystems(timeRatio, zhengwen) {
 
   // 3. 通过子回合调度器执行分层结算（daily→monthly→perturn）
   showLoading("更新数据",92);
-  var monthRatio = (typeof _getDaysPerTurn === 'function')
-    ? _getDaysPerTurn() / 30
-    : ((typeof timeRatio === 'number' && isFinite(timeRatio) && timeRatio > 0) ? timeRatio * 12 : 1);
+  var monthRatio = (_clockMonthly && opts.days > 0)
+    ? (opts.days / 30)
+    : ((typeof _getDaysPerTurn === 'function')
+      ? _getDaysPerTurn() / 30
+      : ((typeof timeRatio === 'number' && isFinite(timeRatio) && timeRatio > 0) ? timeRatio * 12 : 1));
   var _tmTimeInterval = null;
-  if (window.TM && TM.SimTime) _tmTimeInterval = TM.SimTime.prepare(GM);
+  if (window.TM && TM.SimTime) _tmTimeInterval = _clockMonthly ? TM.SimTime.prepareMonthly(GM, opts.days || 30) : TM.SimTime.prepare(GM);
   var pipelineCtx = { timeRatio: timeRatio, turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio };
+  if (_clockMonthly && opts.days > 0) pipelineCtx.days = opts.days;
   var _currencyFullTicked = false;
-  await Promise.resolve(SubTickRunner.run(pipelineCtx));
+  var _restoredSkipSteps = [];
+  if (opts && opts.skipSteps && typeof SettlementPipeline !== 'undefined' && typeof SettlementPipeline.list === 'function' && typeof SettlementPipeline.setEnabled === 'function') {
+    var _spList = SettlementPipeline.list();
+    for (var _si = 0; _si < _spList.length; _si++) {
+      var _st = _spList[_si];
+      if (opts.skipSteps[_st.id] && _st.enabled) {
+        SettlementPipeline.setEnabled(_st.id, false);
+        _restoredSkipSteps.push(_st.id);
+      }
+    }
+  }
+  try {
+    await Promise.resolve(SubTickRunner.run(pipelineCtx));
+  } finally {
+    for (var _ri = 0; _ri < _restoredSkipSteps.length; _ri++) {
+      SettlementPipeline.setEnabled(_restoredSkipSteps[_ri], true);
+    }
+  }
 
   // 3.5 NPC 行为推演:旧 NPC 决策驱动 IIFE 已切除(2026-06-16 死簇切除)·此处孤儿调用一并删除。
   //   ⚠ 之前残留该孤儿调用·而 P.npcEngine.enabled 默认 true → 每回合抛 ReferenceError(引擎未定义)被 try/catch 吞作"NPC行为推演失败"。
@@ -372,8 +396,8 @@ async function _endTurn_updateSystems(timeRatio, zhengwen) {
       });
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] CharFullSchema.evolveTick 失败:') : console.error('[endTurn] CharFullSchema.evolveTick 失败:', e); throw e; }
-  // N4: 精力回复（每回合自动回满）
-  if (GM._energy !== undefined) {
+  // N4: 精力回复（传统回合制每回合自动回满；时钟月结模式已按日线性回复，避免月底跳变双加）
+  if (!_clockMonthly && GM._energy !== undefined) {
     GM._energy = GM._energyMax || 100;
   }
 

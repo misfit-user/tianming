@@ -1,0 +1,774 @@
+/* tm-timeline.js — 绝对日序时间线容器（时钟 · 时 2，2026-12-06）
+ *
+ * 设计口径（总纲 zonggang.md 第 5.3 / 5.5 / 5.11 节与第八章「时2」）：
+ *  - 统一管理三类按绝对日序到期的事项：
+ *      1) arrival（到达）：文书到站、人到任、信到、回报到；
+ *      2) due（兑现）：推演排好的带日子的账，到日先验依据（人活着/在任/军在/库够/在地），成立才落账，依据失效则作废回案；
+ *      3) deadline（期限）：事的限期到点，标逾期并进入回案供下次推演处置。
+ *  - 没兑现的事项在下次推演前可改判或撤销（reschedule / cancel）；已兑现的是既成事实，不再改动。
+ *  - 日子不能快于路程（schedule / reschedule 传 minTravelDays 时强制不早于 currentDay + minTravelDays）。
+ *  - 全部状态纯 JSON 存在 GM.timeline，随存档持久化并随 TM.Clock 原子快照回滚；旧档缺 GM.timeline 时自动补空，零副作用。
+ */
+(function (global) {
+  'use strict';
+
+  var TM = global.TM = global.TM || {};
+  if (TM.Timeline) return;
+
+  var VERSION = 1;
+  var HISTORY_LIMIT = 200;
+  var REVIEW_LIMIT = 100;
+  var PROMPT_CAP = 30;
+  var VALID_KINDS = { arrival: 1, due: 1, deadline: 1 };
+  var FORBIDDEN_PATH_SEG = { __proto__: 1, constructor: 1, prototype: 1 };
+
+  var _handlers = Object.create(null);
+
+  function _gm(G) { return G || global.GM || null; }
+
+  function _nowDay(G) {
+    if (TM.SimTime && typeof TM.SimTime.now === 'function') return TM.SimTime.now(G);
+    if (typeof global.getCurrentGameDay === 'function') return Number(global.getCurrentGameDay()) || 0;
+    return Math.max(0, (Number(G && G.turn) || 1) - 1) * 30;
+  }
+
+  function _clone(v) {
+    if (v === null || v === undefined || typeof v !== 'object') return v;
+    if (global.FiscalStatement && typeof global.FiscalStatement.fastClone === 'function') {
+      try { return global.FiscalStatement.fastClone(v); } catch (_e) { /* 回退到 JSON 拷贝 */ }
+    }
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  function _clip(s, maxLen) {
+    var text = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+    return text.length > maxLen ? text.slice(0, maxLen) : text;
+  }
+
+  function _note(text, opts) {
+    if (opts && opts.silent) return;
+    if (typeof global.addEB === 'function') {
+      try { global.addEB('时序', text); }
+      catch (_e) { /* 事件簿写入失败不中断时间线推进 */ }
+    }
+  }
+
+  function _emit(eventName, payload) {
+    if (global.GameEventBus && typeof global.GameEventBus.emit === 'function') {
+      try { global.GameEventBus.emit(eventName, payload); }
+      catch (_e) { /* 事件总线通知异常不阻断时间线主流程 */ }
+    }
+  }
+
+  function ensure(G) {
+    G = _gm(G);
+    if (!G) return null;
+    if (!G.timeline || typeof G.timeline !== 'object') {
+      G.timeline = { // arch-ok TM.Timeline owns GM.timeline persisted state
+        version: VERSION,
+        seq: 0,
+        entries: [],
+        history: [],
+        pendingReview: []
+      };
+    } else {
+      var tl = G.timeline;
+      if (tl.version !== VERSION) tl.version = VERSION; // arch-ok TM.Timeline normalizes GM.timeline schema
+      if (typeof tl.seq !== 'number' || !isFinite(tl.seq) || tl.seq < 0) tl.seq = 0; // arch-ok TM.Timeline normalizes GM.timeline schema
+      if (!Array.isArray(tl.entries)) tl.entries = []; // arch-ok TM.Timeline normalizes GM.timeline schema
+      if (!Array.isArray(tl.history)) tl.history = []; // arch-ok TM.Timeline normalizes GM.timeline schema
+      if (!Array.isArray(tl.pendingReview)) tl.pendingReview = []; // arch-ok TM.Timeline normalizes GM.timeline schema
+    }
+    return G.timeline;
+  }
+
+  function _sortEntries(entries) {
+    entries.sort(function (a, b) {
+      var da = Number(a && a.day) || 0;
+      var db = Number(b && b.day) || 0;
+      if (da !== db) return da - db;
+      var sa = Number(a && a.seq) || 0;
+      var sb = Number(b && b.seq) || 0;
+      if (sa !== sb) return sa - sb;
+      return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+    });
+  }
+
+  function _pushBounded(arr, item, limit) {
+    arr.push(item);
+    if (arr.length > limit) arr.splice(0, arr.length - limit);
+  }
+
+  // ───────────────────────── 实体查找与依据核验（5.5 节）─────────────────────────
+
+  function _findChar(G, spec) {
+    var list = (G && Array.isArray(G.chars)) ? G.chars : [];
+    var cid = spec.charId != null ? String(spec.charId) : (spec.id != null ? String(spec.id) : '');
+    var name = spec.name != null ? String(spec.name).trim() : '';
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (!c) continue;
+      if (cid && (String(c.id || '') === cid || String(c.stableId || '') === cid)) return c;
+    }
+    if (name) {
+      for (var j = 0; j < list.length; j++) {
+        var c2 = list[j];
+        if (c2 && String(c2.name || '').trim() === name) return c2;
+      }
+    }
+    return null;
+  }
+
+  function _findArmy(G, spec) {
+    var list = (G && Array.isArray(G.armies)) ? G.armies : [];
+    var aid = spec.armyId != null ? String(spec.armyId) : (spec.id != null ? String(spec.id) : '');
+    var name = spec.armyName != null ? String(spec.armyName).trim() : (spec.name != null ? String(spec.name).trim() : '');
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      if (!a) continue;
+      if (aid && (String(a.id || '') === aid || String(a.stableId || '') === aid)) return a;
+    }
+    if (name) {
+      for (var j = 0; j < list.length; j++) {
+        var a2 = list[j];
+        if (a2 && String(a2.name || '').trim() === name) return a2;
+      }
+    }
+    return null;
+  }
+
+  function _regionNameOf(G, rid) {
+    if (rid == null || rid === '') return '';
+    var target = String(rid);
+    var mapRegions = G && G.mapData && Array.isArray(G.mapData.regions) ? G.mapData.regions : [];
+    for (var i = 0; i < mapRegions.length; i++) {
+      var mr = mapRegions[i];
+      if (mr && String(mr.id || '') === target) return String(mr.name || target);
+    }
+    var regs = G && Array.isArray(G.regions) ? G.regions : [];
+    for (var j = 0; j < regs.length; j++) {
+      var r = regs[j];
+      if (r && String(r.id || '') === target) return String(r.name || target);
+    }
+    return '';
+  }
+
+  function _walkDivisions(divs, fn) {
+    if (!Array.isArray(divs)) return;
+    for (var i = 0; i < divs.length; i++) {
+      var d = divs[i];
+      if (!d) continue;
+      if (fn(d) === true) return;
+      if (Array.isArray(d.children)) _walkDivisions(d.children, fn);
+      if (Array.isArray(d.subdivisions)) _walkDivisions(d.subdivisions, fn);
+    }
+  }
+
+  function _findDivision(G, regionId) {
+    var target = String(regionId || '');
+    if (!target || !G) return null;
+    var found = null;
+    var ah = G.adminHierarchy;
+    if (ah && typeof ah === 'object') {
+      var keys = Object.keys(ah);
+      for (var k = 0; k < keys.length && !found; k++) {
+        var tree = ah[keys[k]];
+        var list = Array.isArray(tree) ? tree : (tree && Array.isArray(tree.divisions) ? tree.divisions : []);
+        _walkDivisions(list, function (d) {
+          if (String(d.id || '') === target || String(d.name || '') === target) { found = d; return true; }
+          return false;
+        });
+      }
+    }
+    return found;
+  }
+
+  function _charHoldsOffice(G, ch, spec) {
+    var wantPos = spec.position != null ? String(spec.position).trim() : '';
+    var wantId = spec.officeId != null ? String(spec.officeId).trim() : '';
+    var curPos = String(ch.position || '').trim();
+    var curTitle = String(ch.officialTitle || '').trim();
+    var curOfficeId = String(ch.officeId || '').trim();
+    if (wantId) {
+      if (curOfficeId && curOfficeId === wantId) return true;
+    }
+    if (wantPos) {
+      if (curPos === wantPos || curTitle === wantPos) return true;
+    }
+    if (!wantId && !wantPos) {
+      if (curPos || curTitle || curOfficeId) return true;
+    }
+    // 也复查官树（officeTree / facs[].officeTree）在任席位
+    var trees = [];
+    if (Array.isArray(G && G.officeTree)) trees.push(G.officeTree);
+    if (Array.isArray(G && G.facs)) {
+      for (var fi = 0; fi < G.facs.length; fi++) {
+        if (G.facs[fi] && Array.isArray(G.facs[fi].officeTree)) trees.push(G.facs[fi].officeTree);
+      }
+    }
+    var charId = String(ch.id || '');
+    var charName = String(ch.name || '').trim();
+    var matched = false;
+    function scanOffices(nodes) {
+      if (!Array.isArray(nodes) || matched) return;
+      for (var i = 0; i < nodes.length && !matched; i++) {
+        var n = nodes[i];
+        if (!n) continue;
+        var holderMatch = (charId && String(n.holderId || '') === charId) ||
+          (charName && (String(n.holder || '').trim() === charName || String(n.holderName || '').trim() === charName));
+        if (holderMatch) {
+          if (!wantId && !wantPos) { matched = true; return; }
+          if (wantId && String(n.id || '') === wantId) { matched = true; return; }
+          if (wantPos && (String(n.name || '').trim() === wantPos || String(n.title || '').trim() === wantPos)) { matched = true; return; }
+        }
+        if (Array.isArray(n.positions)) scanOffices(n.positions);
+        if (Array.isArray(n.children)) scanOffices(n.children);
+      }
+    }
+    for (var ti = 0; ti < trees.length && !matched; ti++) scanOffices(trees[ti]);
+    return matched;
+  }
+
+  function _readAccountStock(G, account, resource) {
+    var acc = String(account || 'guoku').trim();
+    var res = String(resource || 'money').trim();
+    var box = null;
+    if (acc === 'guoku' || acc === 'central') {
+      box = G && G.guoku;
+    } else if (acc === 'neitang' || acc === 'palace') {
+      box = G && G.neitang;
+    } else if (acc.indexOf('region:') === 0 || acc.indexOf('province:') === 0) {
+      var rid = acc.slice(acc.indexOf(':') + 1);
+      var div = _findDivision(G, rid);
+      if (div) {
+        if (div.publicTreasury && div.publicTreasury[res] && typeof div.publicTreasury[res].stock === 'number') {
+          return div.publicTreasury[res].stock;
+        }
+        if (div.fiscal && div.fiscal.ledgers && div.fiscal.ledgers[res] && typeof div.fiscal.ledgers[res].stock === 'number') {
+          return div.fiscal.ledgers[res].stock;
+        }
+      }
+      var fReg = G && G.fiscal && G.fiscal.regions && G.fiscal.regions[rid];
+      if (fReg && fReg.ledgers && typeof fReg.ledgers[res] === 'number') return fReg.ledgers[res];
+      if (fReg && fReg.ledgers && fReg.ledgers[res] && typeof fReg.ledgers[res].stock === 'number') return fReg.ledgers[res].stock;
+      return null;
+    }
+    if (!box || typeof box !== 'object') return null;
+    if (box.ledgers && box.ledgers[res] && typeof box.ledgers[res].stock === 'number' && isFinite(box.ledgers[res].stock)) {
+      return box.ledgers[res].stock;
+    }
+    if (typeof box[res] === 'number' && isFinite(box[res])) return box[res];
+    if (res === 'money' && typeof box.balance === 'number' && isFinite(box.balance)) return box.balance;
+    return null;
+  }
+
+  function _readSafePath(obj, pathStr) {
+    var parts = String(pathStr || '').split('.').filter(Boolean);
+    if (!parts.length) return undefined;
+    var cur = obj;
+    for (var i = 0; i < parts.length; i++) {
+      var seg = parts[i];
+      if (FORBIDDEN_PATH_SEG[seg] || cur == null || typeof cur !== 'object') return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+
+  function _checkOneBasis(G, b) {
+    if (!b || typeof b !== 'object' || !b.type) {
+      return { ok: false, reason: '依据条项格式无效', failedBasis: b };
+    }
+    var type = String(b.type);
+    if (type === 'char_alive') {
+      var ch = _findChar(G, b);
+      var label = b.name || b.charId || b.id || '相关人物';
+      if (!ch) return { ok: false, reason: label + '已不在册', failedBasis: b };
+      if (ch.alive === false || ch.dead === true) return { ok: false, reason: (ch.name || label) + '已身故', failedBasis: b };
+      return { ok: true };
+    }
+    if (type === 'char_in_office') {
+      var ch2 = _findChar(G, b);
+      var label2 = b.name || b.charId || b.id || '相关官员';
+      if (!ch2) return { ok: false, reason: label2 + '已不在册', failedBasis: b };
+      if (ch2.alive === false || ch2.dead === true) return { ok: false, reason: (ch2.name || label2) + '已身故，不在其任', failedBasis: b };
+      if (!_charHoldsOffice(G, ch2, b)) {
+        var posLabel = b.position || b.officeId || '原职';
+        return { ok: false, reason: (ch2.name || label2) + '已离任（不再任' + posLabel + '）', failedBasis: b };
+      }
+      return { ok: true };
+    }
+    if (type === 'army_present') {
+      var army = _findArmy(G, b);
+      var aLabel = b.armyName || b.name || b.armyId || b.id || '相关军队';
+      if (!army || army.destroyed || army.disbanded || !(Number(army.soldiers) > 0)) {
+        return { ok: false, reason: aLabel + '已溃散或裁撤', failedBasis: b };
+      }
+      if (b.regionId || b.regionName) {
+        var curRid = '';
+        if (global.TMMapLocations && typeof global.TMMapLocations.read === 'function') {
+          var locInfo = global.TMMapLocations.read(army, 'army', G);
+          if (locInfo && locInfo.regionId != null) curRid = String(locInfo.regionId);
+        }
+        if (!curRid && army.regionId != null) curRid = String(army.regionId);
+        var curName = (curRid && _regionNameOf(G, curRid)) || String(army.location || '').trim();
+        var matchRid = b.regionId ? curRid === String(b.regionId) : false;
+        var matchName = b.regionName ? (curName === String(b.regionName).trim() || String(army.location || '').trim() === String(b.regionName).trim()) : false;
+        if (!matchRid && !matchName) {
+          var wantPlace = b.regionName || _regionNameOf(G, b.regionId) || b.regionId;
+          return { ok: false, reason: (army.name || aLabel) + '已离开' + wantPlace + '（现驻' + (curName || '他处') + '）', failedBasis: b };
+        }
+      }
+      return { ok: true };
+    }
+    if (type === 'treasury_enough') {
+      var acc = String(b.account || 'guoku');
+      var res = String(b.resource || 'money');
+      var need = Number(b.amount) || 0;
+      var stock = _readAccountStock(G, acc, res);
+      var accLabel = acc === 'guoku' ? '国库' : acc === 'neitang' ? '内帑' : acc;
+      var resLabel = res === 'grain' ? '粮秣' : res === 'cloth' ? '布帛' : '银两';
+      if (stock === null || !isFinite(stock)) {
+        return { ok: false, reason: accLabel + '账目不可查，无法核验' + resLabel, failedBasis: b };
+      }
+      if (stock < need) {
+        return { ok: false, reason: accLabel + resLabel + '不足（现存 ' + Math.round(stock) + '，需 ' + Math.round(need) + '）', failedBasis: b };
+      }
+      return { ok: true };
+    }
+    if (type === 'char_at_region') {
+      var ch3 = _findChar(G, b);
+      var label3 = b.name || b.charId || b.id || '相关人物';
+      if (!ch3) return { ok: false, reason: label3 + '已不在册', failedBasis: b };
+      if (ch3.alive === false || ch3.dead === true) return { ok: false, reason: (ch3.name || label3) + '已身故', failedBasis: b };
+      var cRid = String(ch3.regionId || ch3.currentRegionId || '');
+      var cLoc = String(ch3.location || ch3.station || _regionNameOf(G, cRid) || '').trim();
+      var okRid = b.regionId ? cRid === String(b.regionId) : false;
+      var okLoc = b.regionName ? cLoc === String(b.regionName).trim() : false;
+      if (!okRid && !okLoc) {
+        var wantLoc = b.regionName || _regionNameOf(G, b.regionId) || b.regionId;
+        return { ok: false, reason: (ch3.name || label3) + '已不在' + wantLoc + '（现于' + (cLoc || '他处') + '）', failedBasis: b };
+      }
+      return { ok: true };
+    }
+    if (type === 'custom_flag') {
+      var val = _readSafePath(G, b.path);
+      if (val !== b.expected) {
+        return { ok: false, reason: b.failReason || ('前置条件 ' + String(b.path || '') + ' 已变'), failedBasis: b };
+      }
+      return { ok: true };
+    }
+    return { ok: false, reason: '未知依据类型：' + type, failedBasis: b };
+  }
+
+  function checkBasis(G, basisList) {
+    G = _gm(G);
+    if (!Array.isArray(basisList) || basisList.length === 0) return { ok: true };
+    for (var i = 0; i < basisList.length; i++) {
+      var r = _checkOneBasis(G, basisList[i]);
+      if (!r.ok) return r;
+    }
+    return { ok: true };
+  }
+
+  // ───────────────────────── 排期 / 改判 / 撤销 / 查询 ─────────────────────────
+
+  function schedule(G, spec) {
+    G = _gm(G);
+    if (!G || !spec || typeof spec !== 'object') return { ok: false, reason: 'invalid-spec' };
+    var tl = ensure(G);
+    var kind = String(spec.kind || 'due');
+    if (!VALID_KINDS[kind]) return { ok: false, reason: 'invalid-kind:' + kind };
+
+    var curDay = _nowDay(G);
+    var targetDay = Math.floor(Number(spec.day));
+    if (!isFinite(targetDay)) {
+      var afterDays = Math.max(0, Math.ceil(Number(spec.afterDays) || 0));
+      targetDay = curDay + afterDays;
+    }
+    if (targetDay < curDay) targetDay = curDay;
+    // 总纲 5.5：日子不能比路程快
+    var minTravel = Number(spec.minTravelDays);
+    if (isFinite(minTravel) && minTravel > 0) {
+      var earliest = curDay + Math.ceil(minTravel);
+      if (targetDay < earliest) targetDay = earliest;
+    }
+
+    tl.seq += 1; // arch-ok TM.Timeline advances monotonic entry sequence
+    var id = (spec.id && String(spec.id).trim()) || ('tl-' + tl.seq);
+    for (var i = 0; i < tl.entries.length; i++) {
+      if (tl.entries[i] && tl.entries[i].id === id) {
+        id = id + '-' + tl.seq;
+        break;
+      }
+    }
+
+    var src = spec.source && typeof spec.source === 'object' ? spec.source : {};
+    var entry = {
+      id: id,
+      seq: tl.seq,
+      day: targetDay,
+      kind: kind,
+      title: _clip(spec.title || spec.summary || kind, 80),
+      summary: _clip(spec.summary || spec.title || '', 300),
+      basis: Array.isArray(spec.basis) ? _clone(spec.basis) : [],
+      payload: spec.payload != null ? _clone(spec.payload) : null,
+      source: {
+        matterId: src.matterId != null ? String(src.matterId) : '',
+        volume: src.volume != null ? String(src.volume) : '',
+        quote: _clip(src.quote || '', 120),
+        inferenceSeq: Number(src.inferenceSeq) || (G.clock ? Number(G.clock.inferenceSeq) || 0 : 0),
+        createdDay: curDay
+      },
+      visibility: spec.visibility === 'public' ? 'public' : 'hidden',
+      autoPause: typeof spec.autoPause === 'boolean' ? spec.autoPause : (kind === 'deadline'),
+      status: 'pending',
+      createdDay: curDay,
+      resolvedDay: null,
+      invalidReason: null,
+      failedBasis: null,
+      receipt: null
+    };
+
+    tl.entries.push(entry);
+    _sortEntries(tl.entries);
+    _emit('timeline:scheduled', { entry: _clone(entry) });
+    return { ok: true, id: entry.id, entry: entry };
+  }
+
+  function _findPendingIndex(tl, id) {
+    var key = String(id || '');
+    for (var i = 0; i < tl.entries.length; i++) {
+      if (tl.entries[i] && tl.entries[i].id === key) return i;
+    }
+    return -1;
+  }
+
+  function reschedule(G, id, patch) {
+    G = _gm(G);
+    if (!G || !patch || typeof patch !== 'object') return { ok: false, reason: 'invalid-args' };
+    var tl = ensure(G);
+    var idx = _findPendingIndex(tl, id);
+    if (idx < 0) return { ok: false, reason: 'not-pending' };
+    var entry = tl.entries[idx];
+    var curDay = _nowDay(G);
+    if (patch.day !== undefined) {
+      var nextDay = Math.floor(Number(patch.day));
+      if (!isFinite(nextDay) || nextDay < curDay) nextDay = curDay;
+      var minTravel = Number(patch.minTravelDays);
+      if (isFinite(minTravel) && minTravel > 0) {
+        var earliest = curDay + Math.ceil(minTravel);
+        if (nextDay < earliest) nextDay = earliest;
+      }
+      entry.day = nextDay;
+    }
+    if (patch.title !== undefined) entry.title = _clip(patch.title, 80);
+    if (patch.summary !== undefined) entry.summary = _clip(patch.summary, 300);
+    if (Array.isArray(patch.basis)) entry.basis = _clone(patch.basis);
+    if (patch.payload !== undefined) entry.payload = patch.payload != null ? _clone(patch.payload) : null;
+    if (patch.visibility === 'public' || patch.visibility === 'hidden') entry.visibility = patch.visibility;
+    if (typeof patch.autoPause === 'boolean') entry.autoPause = patch.autoPause;
+    _sortEntries(tl.entries);
+    return { ok: true, entry: entry };
+  }
+
+  function cancel(G, id, reason) {
+    G = _gm(G);
+    if (!G) return { ok: false, reason: 'no-game' };
+    var tl = ensure(G);
+    var idx = _findPendingIndex(tl, id);
+    if (idx < 0) return { ok: false, reason: 'not-pending' };
+    var entry = tl.entries.splice(idx, 1)[0];
+    entry.status = 'cancelled';
+    entry.resolvedDay = _nowDay(G);
+    entry.invalidReason = _clip(reason || '已撤销', 120);
+    _pushBounded(tl.history, entry, HISTORY_LIMIT);
+    return { ok: true, entry: entry };
+  }
+
+  function registerHandler(name, fn) {
+    if (!name || typeof fn !== 'function') return;
+    _handlers[String(name)] = fn;
+  }
+
+  function unregisterHandler(name) {
+    if (!name) return;
+    delete _handlers[String(name)];
+  }
+
+  // ───────────────────────── 日拍推进（5.3 第 2 步）─────────────────────────
+
+  function _executeEntry(G, entry, toDay, opts) {
+    var payload = entry.payload && typeof entry.payload === 'object' ? entry.payload : {};
+    var customName = payload.handler ? String(payload.handler) : '';
+    var handler = (customName && _handlers[customName]) || _handlers[entry.kind] || null;
+
+    if (entry.kind === 'due') {
+      if (handler) {
+        var hRes = handler(G, entry, toDay, opts);
+        if (hRes && hRes.ok === false) {
+          return { ok: false, reason: hRes.reason || '兑现处理器拒绝执行' };
+        }
+        return { ok: true, receipt: hRes || { applied: true } };
+      }
+      if (payload.aiChanges && typeof global.applyAITurnChanges === 'function') {
+        var apRes = global.applyAITurnChanges(_clone(payload.aiChanges));
+        if (apRes && apRes.ok === false) {
+          return { ok: false, reason: (apRes.reason || '写口落账未通过') };
+        }
+        return { ok: true, receipt: { applied: true, applierOk: true } };
+      }
+      return { ok: true, receipt: { applied: true } };
+    }
+
+    if (handler) {
+      var r2 = handler(G, entry, toDay, opts);
+      if (r2 && r2.ok === false) {
+        return { ok: false, reason: r2.reason || '处理器执行失败' };
+      }
+      return { ok: true, receipt: r2 || { applied: true } };
+    }
+    return { ok: true, receipt: { applied: true } };
+  }
+
+  function advanceToDay(G, toDay, opts) {
+    G = _gm(G);
+    opts = opts || {};
+    var empty = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
+    if (!G) return empty;
+    var tl = ensure(G);
+    var day = isFinite(Number(toDay)) ? Math.floor(Number(toDay)) : _nowDay(G);
+    if (!tl.entries.length) return empty;
+
+    _sortEntries(tl.entries);
+    var dueEntries = [];
+    var remaining = [];
+    for (var i = 0; i < tl.entries.length; i++) {
+      var e = tl.entries[i];
+      if (!e || e.status !== 'pending') continue;
+      if ((Number(e.day) || 0) <= day) dueEntries.push(e);
+      else remaining.push(e);
+    }
+    if (!dueEntries.length) return empty;
+    tl.entries = remaining; // arch-ok TM.Timeline dequeues due entries atomically
+
+    var out = { dueCount: dueEntries.length, executed: [], arrivals: [], deadlines: [], invalidated: [] };
+
+    for (var j = 0; j < dueEntries.length; j++) {
+      var entry = dueEntries[j];
+      var basisRes = checkBasis(G, entry.basis);
+
+      if (!basisRes.ok) {
+        entry.status = 'invalidated';
+        entry.resolvedDay = day;
+        entry.invalidReason = basisRes.reason;
+        entry.failedBasis = basisRes.failedBasis || null;
+        _pushBounded(tl.history, entry, HISTORY_LIMIT);
+        var revInv = {
+          id: entry.id,
+          day: entry.day,
+          resolvedDay: day,
+          kind: entry.kind,
+          status: 'invalidated',
+          title: entry.title,
+          summary: entry.summary,
+          reason: entry.invalidReason,
+          failedBasis: entry.failedBasis,
+          source: entry.source
+        };
+        _pushBounded(tl.pendingReview, revInv, REVIEW_LIMIT);
+        out.invalidated.push(revInv);
+        _note('【作废回案】' + entry.title + '（原定第' + entry.day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        _emit('timeline:invalidated', revInv);
+        continue;
+      }
+
+      var execRes;
+      try {
+        execRes = _executeEntry(G, entry, day, opts);
+      } catch (err) {
+        execRes = { ok: false, reason: String((err && err.message) || err) };
+      }
+
+      if (!execRes || !execRes.ok) {
+        entry.status = 'invalidated';
+        entry.resolvedDay = day;
+        entry.invalidReason = (execRes && execRes.reason) || '兑现失败';
+        _pushBounded(tl.history, entry, HISTORY_LIMIT);
+        var revErr = {
+          id: entry.id,
+          day: entry.day,
+          resolvedDay: day,
+          kind: entry.kind,
+          status: 'invalidated',
+          title: entry.title,
+          summary: entry.summary,
+          reason: entry.invalidReason,
+          failedBasis: null,
+          source: entry.source
+        };
+        _pushBounded(tl.pendingReview, revErr, REVIEW_LIMIT);
+        out.invalidated.push(revErr);
+        _note('【作废回案】' + entry.title + '（第' + day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        _emit('timeline:invalidated', revErr);
+        continue;
+      }
+
+      entry.status = 'executed';
+      entry.resolvedDay = day;
+      entry.receipt = execRes.receipt || null;
+      _pushBounded(tl.history, entry, HISTORY_LIMIT);
+      out.executed.push(entry);
+
+      var evText = entry.payload && entry.payload.eventText ? String(entry.payload.eventText) : '';
+      if (entry.kind === 'deadline') {
+        var revDl = {
+          id: entry.id,
+          day: entry.day,
+          resolvedDay: day,
+          kind: 'deadline',
+          status: 'overdue',
+          title: entry.title,
+          summary: entry.summary,
+          reason: (entry.payload && entry.payload.overdueNote) || '期限已至',
+          autoPause: !!entry.autoPause,
+          source: entry.source
+        };
+        _pushBounded(tl.pendingReview, revDl, REVIEW_LIMIT);
+        out.deadlines.push(revDl);
+        _note(evText || ('【期限到期】' + entry.title + '（第' + day + '日）：' + revDl.reason + '。'), opts);
+        _emit('timeline:deadline', revDl);
+      } else if (entry.kind === 'arrival') {
+        var arrInfo = {
+          id: entry.id,
+          day: entry.day,
+          resolvedDay: day,
+          title: entry.title,
+          summary: entry.summary,
+          autoPause: !!entry.autoPause,
+          visibility: entry.visibility,
+          payload: entry.payload,
+          source: entry.source
+        };
+        out.arrivals.push(arrInfo);
+        if (evText || entry.visibility === 'public') {
+          _note(evText || ('【到达】' + entry.title + (entry.summary && entry.summary !== entry.title ? '：' + entry.summary : '')), opts);
+        }
+        _emit('timeline:arrival', arrInfo);
+      } else {
+        if (evText) _note(evText, opts);
+        _emit('timeline:due', { id: entry.id, day: day, title: entry.title, receipt: entry.receipt });
+      }
+    }
+
+    return out;
+  }
+
+  // ───────────────────────── 查询 / 推演提示词 / 消费 ─────────────────────────
+
+  function listPending(G, filter) {
+    G = _gm(G);
+    if (!G || !G.timeline || !Array.isArray(G.timeline.entries)) return [];
+    var f = filter && typeof filter === 'object' ? filter : null;
+    var out = [];
+    for (var i = 0; i < G.timeline.entries.length; i++) {
+      var e = G.timeline.entries[i];
+      if (!e || e.status !== 'pending') continue;
+      if (f) {
+        if (f.kind && e.kind !== f.kind) continue;
+        if (f.visibility && e.visibility !== f.visibility) continue;
+        if (f.matterId && (!e.source || e.source.matterId !== String(f.matterId))) continue;
+        if (typeof f.maxDay === 'number' && (Number(e.day) || 0) > f.maxDay) continue;
+      }
+      out.push(e);
+    }
+    return out;
+  }
+
+  function listPendingReview(G) {
+    G = _gm(G);
+    if (!G || !G.timeline || !Array.isArray(G.timeline.pendingReview)) return [];
+    return G.timeline.pendingReview.slice();
+  }
+
+  function consumePendingReview(G, opts) {
+    G = _gm(G);
+    if (!G || !G.timeline || !Array.isArray(G.timeline.pendingReview)) return 0;
+    var tl = G.timeline;
+    if (opts && Array.isArray(opts.ids)) {
+      var idSet = Object.create(null);
+      for (var i = 0; i < opts.ids.length; i++) idSet[String(opts.ids[i])] = 1;
+      var before = tl.pendingReview.length;
+      tl.pendingReview = tl.pendingReview.filter(function (x) { return x && !idSet[String(x.id)]; }); // arch-ok TM.Timeline consumes reviewed entries
+      return before - tl.pendingReview.length;
+    }
+    var maxDay = opts && typeof opts.upToDay === 'number' ? opts.upToDay : Infinity;
+    var prev = tl.pendingReview.length;
+    tl.pendingReview = tl.pendingReview.filter(function (x) { return x && (Number(x.resolvedDay) || 0) > maxDay; }); // arch-ok TM.Timeline consumes reviewed entries
+    return prev - tl.pendingReview.length;
+  }
+
+  function stats(G) {
+    G = _gm(G);
+    if (!G || !G.timeline) return { pending: 0, pendingPublic: 0, pendingReview: 0, history: 0 };
+    var tl = G.timeline;
+    var pending = 0, pub = 0;
+    var entries = Array.isArray(tl.entries) ? tl.entries : [];
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i] && entries[i].status === 'pending') {
+        pending++;
+        if (entries[i].visibility === 'public') pub++;
+      }
+    }
+    return {
+      pending: pending,
+      pendingPublic: pub,
+      pendingReview: Array.isArray(tl.pendingReview) ? tl.pendingReview.length : 0,
+      history: Array.isArray(tl.history) ? tl.history.length : 0
+    };
+  }
+
+  function promptText(G) {
+    G = _gm(G);
+    if (!G || !G.timeline) return '';
+    var reviews = listPendingReview(G);
+    var pending = listPending(G);
+    if (!reviews.length && !pending.length) return '';
+
+    var lines = [];
+    if (reviews.length) {
+      lines.push('【时间线回案与到期期限（请在本轮推演中重判或处置）】');
+      reviews.slice(0, PROMPT_CAP).forEach(function (r) {
+        var tag = r.status === 'invalidated' ? '作废回案' : '期限已至';
+        lines.push('  [' + tag + '] ' + r.title + '（第 ' + r.resolvedDay + ' 日；原定第 ' + r.day + ' 日）：' + r.reason +
+          (r.source && r.source.matterId ? '〔事:' + r.source.matterId + '〕' : ''));
+      });
+      if (reviews.length > PROMPT_CAP) lines.push('  （另有 ' + (reviews.length - PROMPT_CAP) + ' 条回案，从略）');
+    }
+    if (pending.length) {
+      lines.push('【已排未兑现的后续事项（未到日者可留、可改、可撤；已兑现者不再改动）】');
+      pending.slice(0, PROMPT_CAP).forEach(function (e) {
+        lines.push('  [' + e.id + ' · 第 ' + e.day + ' 日 · ' + e.kind + '] ' + e.title +
+          (e.summary && e.summary !== e.title ? '：' + e.summary : ''));
+      });
+      if (pending.length > PROMPT_CAP) lines.push('  （另有 ' + (pending.length - PROMPT_CAP) + ' 条待兑现，从略）');
+    }
+    return lines.join('\n');
+  }
+
+  TM.Timeline = {
+    version: VERSION,
+    ensure: ensure,
+    schedule: schedule,
+    reschedule: reschedule,
+    cancel: cancel,
+    checkBasis: checkBasis,
+    advanceToDay: advanceToDay,
+    registerHandler: registerHandler,
+    unregisterHandler: unregisterHandler,
+    listPending: listPending,
+    listPendingReview: listPendingReview,
+    consumePendingReview: consumePendingReview,
+    stats: stats,
+    promptText: promptText
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

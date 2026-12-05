@@ -180,6 +180,39 @@ function updateProvinceEconomy() {
   var _ms = (typeof _getDaysPerTurn === 'function' ? _getDaysPerTurn() : 30) / 30; // 月比例
   GM._resourceProvinces = {}; // 5.3: 每回合重置特产资源记录
 
+  // 批前建一次索引：省去每省重扫整棵 adminHierarchy 建筑与 P.map.regions（晚唐 575 省 O(N²) → O(N)）
+  var _regionLookup = Object.create(null);
+  var _mapRegs = (P.map && P.map.regions) || [];
+  for (var _ri = 0; _ri < _mapRegs.length; _ri++) {
+    var _mr = _mapRegs[_ri];
+    if (!_mr) continue;
+    var _rk1 = _mr.id || _mr.name;
+    if (_rk1 && !Object.prototype.hasOwnProperty.call(_regionLookup, _rk1)) _regionLookup[_rk1] = _mr;
+    if (_mr.name && !Object.prototype.hasOwnProperty.call(_regionLookup, _mr.name)) _regionLookup[_mr.name] = _mr;
+  }
+  var _topDivRecruits = [];
+  try {
+    var _ahpPre = GM.adminHierarchy && GM.adminHierarchy.player;
+    if (_ahpPre && _ahpPre.divisions) {
+      _ahpPre.divisions.forEach(function (top) {
+        var tn = String((top && (top.name || top.id)) || '');
+        if (!tn) return;
+        var sum = 0;
+        (function walk(d) {
+          if (!d) return;
+          var kids = d.children || d.divisions;
+          if (kids && kids.length) { kids.forEach(walk); return; }
+          var n = Number(d.militaryRecruits);
+          if (isFinite(n) && n > 0) sum += Math.round(n);
+        })(top);
+        if (sum > 0) _topDivRecruits.push({ tn: tn, sum: sum });
+      });
+    }
+  } catch (_ePre) { /* 无玩家区划树时跳过营建募兵汇总 */ }
+
+  var _useBldCache = typeof _tmBeginBuildingCache === 'function' && typeof _tmEndBuildingCache === 'function';
+  if (_useBldCache) _tmBeginBuildingCache();
+  try {
   Object.keys(GM.provinceStats).forEach(function(provinceName) {
     var province = GM.provinceStats[provinceName];
 
@@ -284,22 +317,10 @@ function updateProvinceEconomy() {
     // 营建募兵入主池(2026-07-03·死账接活)：BuildingWorks 白名单写叶 div.militaryRecruits(卫所/校场·剧本零预置=纯营建增量)，
     // 旧只有 _bldLevy(旧式建筑账)入池·自拟营建的募兵上限从未进主募兵池。按省名宽松匹配叶归属累加。
     var _builtRecruits = 0;
-    try {
-      var _ahp = GM.adminHierarchy && GM.adminHierarchy.player;
-      if (_ahp && _ahp.divisions) {
-        _ahp.divisions.forEach(function (top) {
-          var tn = String((top && (top.name || top.id)) || '');
-          if (!tn || (tn.indexOf(provinceName) < 0 && provinceName.indexOf(tn) < 0)) return;
-          (function walk(d) {
-            if (!d) return;
-            var kids = d.children || d.divisions;
-            if (kids && kids.length) { kids.forEach(walk); return; }
-            var n = Number(d.militaryRecruits);
-            if (isFinite(n) && n > 0) _builtRecruits += Math.round(n);
-          })(top);
-        });
-      }
-    } catch (_e) {}
+    for (var _ti = 0; _ti < _topDivRecruits.length; _ti++) {
+      var _tn = _topDivRecruits[_ti].tn;
+      if (_tn.indexOf(provinceName) >= 0 || provinceName.indexOf(_tn) >= 0) _builtRecruits += _topDivRecruits[_ti].sum;
+    }
     province.militaryRecruits = Math.floor(baseRecruits * stabilityMultiplier) + _bldLevy + _builtRecruits;
 
     // 民变自然衰减
@@ -345,7 +366,7 @@ function updateProvinceEconomy() {
     province.militaryDetail.recruitmentBase = province.militaryRecruits;
 
     // ═══ M10: 钱粮双轨——产出拆分（如果区域有moneyRatio/grainRatio）═══
-    var _matchRegion = (P.map && P.map.regions || []).find(function(r) { return (r.id||r.name) === provinceName || r.name === provinceName; });
+    var _matchRegion = _regionLookup[provinceName];
     if (_matchRegion && _matchRegion.moneyRatio !== undefined && _matchRegion.grainRatio !== undefined) {
       var _totalOutput = province.taxRevenue;
       var _mRatio = _matchRegion.moneyRatio || 3;
@@ -359,8 +380,14 @@ function updateProvinceEconomy() {
       province.grainOutput = _toC3 - province.moneyOutput;
     }
   });
+  } finally {
+    if (_useBldCache) _tmEndBuildingCache();
+  }
 
   // 更新势力的总收入和兵力
+  var _fmBatch = typeof TM !== 'undefined' && TM && TM.FactionMembership && typeof TM.FactionMembership._beginProvinceAccountCache === 'function' ? TM.FactionMembership : null;
+  if (_fmBatch) _fmBatch._beginProvinceAccountCache();
+  try {
   GM.facs.forEach(function(faction) {
     if (!faction.territories && !Array.isArray(faction.activityAreas)) return;
 
@@ -415,6 +442,9 @@ function updateProvinceEconomy() {
     if (!faction.militaryForce) faction.militaryForce = 0;
     faction.militaryForce = totalRecruits;
   });
+  } finally {
+    if (_fmBatch) _fmBatch._endProvinceAccountCache();
+  }
 }
 
 /**

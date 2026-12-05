@@ -77,6 +77,82 @@
   }
   function _tmExactChar(ref) { var G=global.GM; return G ? _tmExactEntity(G.chars,ref) : null; }
   function _tmExactFaction(ref) { var G=global.GM; return G ? _tmExactEntity(G.facs,ref) : null; }
+  // ── 认区划与任免同步地方主官（2026-11-17 精确认名，行动结算稿 3.4 节）──
+  //   找区划先认 TM.FieldPipes.resolveDivision（编号或全名正好相等，否则去后缀后唯一）；认不到返回候选，调用方写进回执。
+  //   任免同步地方主官：官制里的座和区划对得上才同步。对得上＝
+  //     区划官名就是座名，且全国只有这一个区划用这个官名（天启「浙江巡抚」）；
+  //     或官名相同、座所在衙门就是这个区划（晚唐「京兆府」衙门的「京兆尹」）；
+  //     或座名＝区划名＋官名（「大名府」＋「知府」＝「大名府知府」），区划名去掉行政后缀也算（「陕西」＋「巡抚」）。
+  //   原先只比官名：AI 任一个「知府」，全国主官空着的一百多个府都挂上这个人；座名带地名的（「大名府知府」）又一个都对不上。
+  //   对出来不止一个就不同步。
+  function _tmEachAdminDivision(G, fn) {
+    if (!G || !G.adminHierarchy || typeof G.adminHierarchy !== 'object') return;
+    var seen = typeof Set !== 'undefined' ? new Set() : null;
+    Object.keys(G.adminHierarchy).forEach(function(k) {
+      var fh = G.adminHierarchy[k];
+      if (!fh || !Array.isArray(fh.divisions)) return;
+      (function walk(ds) {
+        ds.forEach(function(d) {
+          if (!d || typeof d !== 'object') return;
+          if (seen) { if (seen.has(d)) return; seen.add(d); }
+          fn(d);
+          if (Array.isArray(d.children)) walk(d.children);
+          if (Array.isArray(d.divisions)) walk(d.divisions);
+        });
+      })(fh.divisions);
+    });
+  }
+  function _tmResolveDivision(G, name) {
+    var FP = global.TM && global.TM.FieldPipes;
+    if (FP && typeof FP.resolveDivision === 'function') return FP.resolveDivision(G, name);
+    var key = String(name == null ? '' : name).trim(), hits = [];
+    if (key) _tmEachAdminDivision(G, function(d) { if ((d.id != null && String(d.id) === key) || String(d.name || '').trim() === key) hits.push(d); });
+    return { div: hits.length === 1 ? hits[0] : null, candidates: hits.length > 1 ? hits.map(function(d) { return String(d.name || d.id || ''); }).slice(0, 5) : [] };
+  }
+  function _tmDivisionMissReason(name, hit) {
+    return '认不到区划「' + name + '」' + (hit && hit.candidates && hit.candidates.length ? '，候选：' + hit.candidates.join('、') : '') + '；须写区划全名';
+  }
+  function _tmStripAdminSuffix(s) {
+    var FP = global.TM && global.TM.FieldPipes;
+    return FP && typeof FP.stripAdminSuffix === 'function' ? FP.stripAdminSuffix(s) : String(s == null ? '' : s).trim();
+  }
+  function _tmOfficialPositionCount(G) {
+    var count = {};
+    _tmEachAdminDivision(G, function(d) { var op = String(d.officialPosition || '').trim(); if (op) count[op] = (count[op] || 0) + 1; });
+    return count;
+  }
+  function _tmSeatMatchesDivision(dv, seatName, nodeName, opCount) {
+    var op = String(dv && dv.officialPosition || '').trim(), sn = String(seatName || '').trim();
+    var dn = String(dv && dv.name || '').trim();
+    if (!op || !sn) return false;
+    if (sn === op) {
+      if (opCount[op] === 1) return true;
+      var nn = String(nodeName || '').trim();
+      return !!(nn && dn && (nn === dn || (_tmStripAdminSuffix(nn).length >= 2 && _tmStripAdminSuffix(nn) === _tmStripAdminSuffix(dn))));
+    }
+    if (!dn) return false;
+    if (sn === dn + op) return true;
+    var sdn = _tmStripAdminSuffix(dn);
+    return sdn.length >= 2 && sdn !== dn && sn === sdn + op;
+  }
+  function _tmDivisionsForSeat(G, seatName, nodeName) {
+    var opCount = _tmOfficialPositionCount(G), out = [];
+    _tmEachAdminDivision(G, function(d) { if (_tmSeatMatchesDivision(d, seatName, nodeName, opCount)) out.push(d); });
+    return out;
+  }
+  function _tmSeatsForDivision(G, dv) {
+    var out = [];
+    if (!G || !Array.isArray(G.officeTree) || !dv) return out;
+    var opCount = _tmOfficialPositionCount(G);
+    (function walk(nodes) {
+      (nodes || []).forEach(function(nd) {
+        if (!nd) return;
+        (nd.positions || []).forEach(function(p) { if (p && _tmSeatMatchesDivision(dv, p.name, nd.name, opCount)) out.push({ node: nd, pos: p }); });
+        if (Array.isArray(nd.subs)) walk(nd.subs);
+      });
+    })(G.officeTree);
+    return out;
+  }
   function _tmExactLivingChar(ref) {
     var ch = _tmExactChar(ref);
     return ch && ch.alive !== false && ch.dead !== true ? ch : null;
@@ -2290,23 +2366,13 @@
                           var _mp = GM.postSystem.posts.find(function(p) { return p.name === oc.position || p.name === oc.dept + oc.position; });
                           if (_mp && oc.person) PostTransfer.seat(_mp.id, oc.person, 'AI\u63A8\u6F14');
                         }
-                        // 同步行政区划governor（如果该官职对应某个行政单位的主官）
+                        // 同步行政区划主官：只同步和这个座对得上的那一个区划（2026-11-17，对法见 _tmSeatMatchesDivision）
                         if (GM.adminHierarchy) {
-                          (function _syncAdmGov(ah) {
-                            var _aks = Object.keys(ah);
-                            _aks.forEach(function(k) {
-                              if (!ah[k] || !ah[k].divisions) return;
-                              (function _walk(divs) {
-                                divs.forEach(function(dv) {
-                                  if (dv.officialPosition === oc.position && (!dv.governor || dv.governor === oldHolder)) {
-                                    dv.governor = oc.person;
-                                    if (GM.provinceStats && GM.provinceStats[dv.name]) GM.provinceStats[dv.name].governor = oc.person;
-                                  }
-                                  if (dv.children) _walk(dv.children);
-                                });
-                              })(ah[k].divisions);
-                            });
-                          })(GM.adminHierarchy);
+                          var _govDivs = _tmDivisionsForSeat(GM, pos.name, node.name);
+                          if (_govDivs.length === 1) {
+                            _govDivs[0].governor = oc.person;
+                            if (GM.provinceStats && GM.provinceStats[_govDivs[0].name]) GM.provinceStats[_govDivs[0].name].governor = oc.person;
+                          }
                         }
                       } else if (oc.action === 'promote' && pos.holder) {
                         // 晋升——品级提升，可能调任新职
@@ -3079,22 +3145,13 @@
           p1.admin_changes.forEach(function(ac) {
             if (!ac.action || !ac.division) return;
 
-            // 在行政区划树中查找目标节点
-            var _targetDiv = null;
-            function _findDiv(divs) {
-              for (var i = 0; i < divs.length; i++) {
-                if (divs[i].name === ac.division) { _targetDiv = divs[i]; return; }
-                if (divs[i].children) _findDiv(divs[i].children);
-              }
+            // 在行政区划树中查找目标节点：精确认名，认不到记未落地、写明候选（2026-11-17）
+            var _acHit = _tmResolveDivision(GM, ac.division);
+            var _targetDiv = _acHit.div;
+            if (!_targetDiv) {
+              _tmRecordSemanticFailure('admin_changes.' + ac.action, ac.division, _tmDivisionMissReason(ac.division, _acHit));
+              return;
             }
-            var _adminKeys = Object.keys(GM.adminHierarchy);
-            for (var _ak = 0; _ak < _adminKeys.length; _ak++) {
-              var _ah = GM.adminHierarchy[_adminKeys[_ak]];
-              if (_ah && _ah.divisions) _findDiv(_ah.divisions);
-              if (_targetDiv) break;
-            }
-
-            if (!_targetDiv) return;
 
             if (ac.action === 'appoint_governor' && ac.person) {
               var oldGov = _targetDiv.governor || '';
@@ -3102,20 +3159,15 @@
               addEB('\u4EFB\u547D', ac.person + '\u88AB\u4EFB\u547D\u4E3A' + ac.division + '\u4E3B\u5B98' + (ac.reason ? '(' + ac.reason + ')' : ''));
               var _govCh = findCharByName(ac.person);
               if (_govCh) _tmApplyLoyaltyDelta(_govCh, 3, '\u4EFB\u5730\u65B9\u4E3B\u5B98', 'admin-governor-appoint');
-              // 同步到officeTree：如果该行政单位有officialPosition，同步到对应position.holder
-              if (_targetDiv.officialPosition && GM.officeTree) {
-                (function _syncOffPos(nodes) {
-                  nodes.forEach(function(nd) {
-                    if (nd.positions) {
-                      nd.positions.forEach(function(p) {
-                        if (p.name === _targetDiv.officialPosition && (!p.holder || p.holder === oldGov)) {
-                          p.holder = ac.person;
-                        }
-                      });
-                    }
-                    if (Array.isArray(nd.subs)) _syncOffPos(nd.subs);
-                  });
-                })(GM.officeTree);
+              // 同步到官制：只同步和这个区划对得上的那一个座（2026-11-17，对法见 _tmSeatMatchesDivision），走官制任免接口
+              var _govSeats = _tmSeatsForDivision(GM, _targetDiv);
+              if (_govSeats.length === 1) {
+                var _gsPos = _govSeats[0].pos, _gsOld = _gsPos.holder || '';
+                if (_gsOld && _gsOld !== ac.person && typeof _offDismissPerson === 'function') _offDismissPerson(_gsPos, _gsOld);
+                if (_gsOld !== ac.person) {
+                  if (typeof _offAppointPerson === 'function') _offAppointPerson(_gsPos, ac.person);
+                  else _gsPos.holder = ac.person;
+                }
               }
             } else if (ac.action === 'remove_governor') {
               var _removedGov = _targetDiv.governor;
@@ -3124,14 +3176,11 @@
                 addEB('\u7F62\u514D', _removedGov + '\u88AB\u514D\u53BB' + ac.division + '\u4E3B\u5B98' + (ac.reason ? '(' + ac.reason + ')' : ''));
                 var _rCh = findCharByName(_removedGov);
                 if (_rCh) { _tmApplyLoyaltyDelta(_rCh, -8, '\u514D\u53BB\u5730\u65B9\u4E3B\u5B98', 'admin-governor-remove'); _rCh.stress = Math.min(100, (_rCh.stress || 0) + 10); }
-                // 同步清除officeTree中的holder
-                if (_targetDiv.officialPosition && GM.officeTree) {
-                  (function _clrOffPos(nodes) {
-                    nodes.forEach(function(nd) {
-                      if (nd.positions) nd.positions.forEach(function(p) { if (p.name === _targetDiv.officialPosition && p.holder === _removedGov) p.holder = ''; });
-                      if (Array.isArray(nd.subs)) _clrOffPos(nd.subs);
-                    });
-                  })(GM.officeTree);
+                // 同步清除官制里的任职：只动和这个区划对得上的那一个座（2026-11-17）
+                var _rmSeats = _tmSeatsForDivision(GM, _targetDiv);
+                if (_rmSeats.length === 1 && _rmSeats[0].pos.holder === _removedGov) {
+                  if (typeof _offDismissPerson === 'function') _offDismissPerson(_rmSeats[0].pos, _removedGov);
+                  else _rmSeats[0].pos.holder = '';
                 }
               }
             } else if (ac.action === 'adjust') {
@@ -3183,24 +3232,42 @@
           });
         }
 
-        // 处理地块状态变更（2026-06-12·状态系统）：奇观/灾异/风云/圣裁落地块持续境况·
-        // 效果硬闸（econPct ±25%·民心 ±2/回合·工期 ≤24·每地 ≤12 条）在 TM.RegionStatus.normalize
+        // 处理地块状态变更（2026-06-12·状态系统）：奇观/灾异/风云/圣裁落地块持续境况。
+        // 只拦物理上不可能的（岁入至多减尽，见 TM.RegionStatus.invalidReason），立不起来的记未落地、写明原因；
+        // 期限按日（durationDays）；旧写法 durationTurns 按每回合天数折成日（2026-11-17，行动结算稿 3.4 节）。
         if (p1.region_status_changes && Array.isArray(p1.region_status_changes) && GM.adminHierarchy) {
           p1.region_status_changes.forEach(function(sc) {
             if (!sc || !sc.region) return;
             var _rsApi = (typeof TM !== 'undefined' && TM.RegionStatus) || null;
             var _fpApi = (typeof TM !== 'undefined' && TM.FieldPipes) || null;
             if (!_rsApi || !_fpApi) return;
-            var _scDiv = _fpApi.findDivisionByName(GM, sc.region);
-            if (!_scDiv) return;
+            var _scHit = _tmResolveDivision(GM, sc.region);
+            var _scDiv = _scHit.div;
+            if (!_scDiv) {   // 精确认名，认不到记未落地、写明候选（2026-11-17）
+              _tmRecordSemanticFailure('region_status_changes.' + (sc.action || 'add'), sc.region, _tmDivisionMissReason(sc.region, _scHit));
+              return;
+            }
             if (sc.action === 'remove') {
               if (_rsApi.remove(_scDiv, sc.name || sc.id, undefined, GM)) {
                 addEB('地方', sc.region + '状态消解：' + (sc.name || sc.id) + (sc.reason ? '——' + sc.reason : ''));
+              } else {   // 名字对不上原先一声不吭；现在记未落地，列出该地现有的状态
+                var _scHave = (Array.isArray(_scDiv.statusEffects) ? _scDiv.statusEffects : []).map(function(e) { return e && e.name; }).filter(Boolean);
+                _tmRecordSemanticFailure('region_status_changes.remove', sc.region, '「' + (_scDiv.name || sc.region) + '」没有状态「' + (sc.name || sc.id || '') + '」' + (_scHave.length ? '，现有：' + _scHave.slice(0, 8).join('、') : '，该地眼下没有状态'));
               }
             } else {
-              var _scFx = _rsApi.add(_scDiv, { kind: sc.kind, name: sc.name, desc: sc.desc || sc.reason || '', econPct: sc.econPct, minxinPerTurn: sc.minxinPerTurn, durationTurns: sc.durationTurns, source: 'ai' }, GM);
+              var _scRaw = { kind: sc.kind, name: sc.name, desc: sc.desc || sc.reason || '', econPct: sc.econPct, minxinPerTurn: sc.minxinPerTurn, source: 'ai' };
+              if (sc.durationDays != null && sc.durationDays !== '') _scRaw.durationDays = sc.durationDays;
+              else if (Number(sc.durationTurns) > 0) {
+                var _scST = (typeof TM !== 'undefined' && TM.SimTime) || null;
+                var _scPer = (_scST && typeof _scST.configuredDays === 'function') ? Number(_scST.configuredDays()) : ((typeof _getDaysPerTurn === 'function') ? Number(_getDaysPerTurn()) : 30);
+                _scRaw.durationDays = Number(sc.durationTurns) * (_scPer > 0 ? _scPer : 30);
+              }
+              var _scWhy = typeof _rsApi.invalidReason === 'function' ? _rsApi.invalidReason(_scRaw) : '';
+              var _scFx = _scWhy ? null : _rsApi.add(_scDiv, _scRaw, GM);
               if (_scFx) {
                 addEB('地方', sc.region + '现状态【' + _scFx.name + '】' + (_scFx.econPct ? '·岁入 ' + (_scFx.econPct > 0 ? '+' : '') + Math.round(_scFx.econPct * 100) + '%' : '') + (sc.reason ? '——' + sc.reason : ''));
+              } else {
+                _tmRecordSemanticFailure('region_status_changes.add', sc.region, '状态「' + (sc.name || '') + '」未立：' + (_scWhy || '规整后为空'));
               }
             }
           });

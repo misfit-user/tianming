@@ -538,7 +538,8 @@
         // 【模式 b · S5 甲案 engine-first】agent 分支可能已在 agent 之前提前跑过引擎(给硬核基线)并置 ctx.input._systemsRan·
         //   此处**幂等跳过引擎 tick**(防 _endTurn_updateSystems 的 GM.turn++ 与 50 tick 双跑)。
         //   mode a:_systemsRan 恒 undefined → 正常跑引擎(零回归)。下方御批回听审计照常(不受幂等影响)。
-        if (!ctx.input._systemsRan && typeof _endTurn_updateSystems === 'function') {
+        var _clockDrivenSys = !!(ctx && ctx.meta && ctx.meta.clockDriven);
+        if (!_clockDrivenSys && !ctx.input._systemsRan && typeof _endTurn_updateSystems === 'function') {
           ctx.results.queueResult = await _endTurn_updateSystems(timeRatio, zhengwen);
         }
         // Phase 3.5·御批回听 enqueue 后台 job·依赖 aiResult+edicts·两者都已在 ctx
@@ -565,7 +566,7 @@
         //   systems 含全部子系统 tick·军工亦是其一·不另起顶层 step)·地块矿冶产原料→军工建筑耗料产军备 + 战马走马政·
         //   纯增量·只加 GM.guoku.armory/materials；属于资源账本，失败必须中止并回滚整回合。
         try {
-          if (typeof window !== 'undefined' && window.TMArmory && typeof window.TMArmory.runTurn === 'function' && typeof GM !== 'undefined' && GM) {
+          if (!_clockDrivenSys && typeof window !== 'undefined' && window.TMArmory && typeof window.TMArmory.runTurn === 'function' && typeof GM !== 'undefined' && GM) {
             await Promise.resolve(window.TMArmory.runTurn(GM, {}));
           }
         } catch (e) { _rethrowCriticalFinalizeFailure('armory-production', e, ctx); }
@@ -661,7 +662,7 @@
           // 4.5/4.6 仍跑·不延后 (legacy 也是这样)
           try { if (typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
           catch(e) { _rethrowCriticalFinalizeFailure('court-meter-deferred', e, ctx); }
-          try { if (window.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.beforeTravelAdvance) TM.NPC.Meetings.beforeTravelAdvance(); if (typeof advanceCharTravelByDays === 'function') await Promise.resolve(advanceCharTravelByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); }
+          try { if (!(ctx && ctx.meta && ctx.meta.clockDriven)) { if (window.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.beforeTravelAdvance) TM.NPC.Meetings.beforeTravelAdvance(); if (typeof advanceCharTravelByDays === 'function') await Promise.resolve(advanceCharTravelByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); } }
           catch(e) { _rethrowCriticalFinalizeFailure('character-travel-deferred', e, ctx); }
           // Travel is the physical movement boundary. Advance the shared NPC
           // ledger after it so delivery, arrival and meeting participation see
@@ -683,7 +684,7 @@
             fn: async function(_dctx) {
               try { if (typeof EndTurnHooks !== 'undefined' && EndTurnHooks.execute) await EndTurnHooks.execute('after'); }
               catch(e) { _rethrowCriticalFinalizeFailure('after-hooks-deferred', e, ctx); }
-              if (P.keju && (P.keju.currentExam || P.keju.currentEnke) && typeof advanceKejuByDays === 'function') {
+              if (!(ctx && ctx.meta && ctx.meta.clockDriven) && P.keju && (P.keju.currentExam || P.keju.currentEnke) && typeof advanceKejuByDays === 'function') {
                 try { await Promise.resolve(advanceKejuByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-advance-deferred', e, ctx); }
               }
@@ -794,8 +795,8 @@
         try { if (typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
         catch(e) { _rethrowCriticalFinalizeFailure('court-meter', e, ctx); }
 
-        // Phase 4.6·角色路程推进
-        try { if (window.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.beforeTravelAdvance) TM.NPC.Meetings.beforeTravelAdvance(); if (typeof advanceCharTravelByDays === 'function') await Promise.resolve(advanceCharTravelByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); }
+        // Phase 4.6·角色路程推进（即时时钟下已在日拍逐日推进，AI 推演不重加）
+        try { if (!(ctx && ctx.meta && ctx.meta.clockDriven)) { if (window.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.beforeTravelAdvance) TM.NPC.Meetings.beforeTravelAdvance(); if (typeof advanceCharTravelByDays === 'function') await Promise.resolve(advanceCharTravelByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); } }
         catch(e) { _rethrowCriticalFinalizeFailure('character-travel', e, ctx); }
         // Run the same canonical ledger after physical travel in the normal
         // finalize path. This is a read/commit boundary, not another decision
@@ -815,7 +816,7 @@
         // Phase 5·after hooks + keju·wrap 策略对齐 legacy
         // legacy 的 after-hooks 和 keju trigger 都未 wrap·pipeline 也不 wrap·error 同 propagate
         if (typeof EndTurnHooks !== 'undefined' && EndTurnHooks.execute) await EndTurnHooks.execute('after');
-        if (P.keju && (P.keju.currentExam || P.keju.currentEnke) && typeof advanceKejuByDays === 'function') {
+        if (!(ctx && ctx.meta && ctx.meta.clockDriven) && P.keju && (P.keju.currentExam || P.keju.currentEnke) && typeof advanceKejuByDays === 'function') {
           try { await Promise.resolve(advanceKejuByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); }
           catch(e) { _rethrowCriticalFinalizeFailure('keju-advance', e, ctx); }
         }

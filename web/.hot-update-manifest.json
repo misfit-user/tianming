@@ -10,6 +10,11 @@
       "size": 18779
     },
     {
+      "path": "assets/audio/bgm/README.md",
+      "sha256": "dd105ddcae0a55801c69d4a589a319096c04533959b59498c6480e48f374815b",
+      "size": 254
+    },
+    {
       "path": "assets/audio/bgm/changhe-zhangu.mp3",
       "sha256": "d556aac0ac333f7d1daf2918c1fd858b9a93b286f26bd4115c1126812e7f5b0f",
       "size": 3599354
@@ -213,6 +218,11 @@
       "path": "assets/fonts/MaShanZheng-Regular.ttf",
       "sha256": "b844c59bf20bf530e41c20d6ff12b383b23a2e553b9b68cc89f070869213155d",
       "size": 5858048
+    },
+    {
+      "path": "assets/fonts/README.md",
+      "sha256": "4be0f58f9221e03af968f7511c1e44d247b4cadc2401f6f94b2268bc1428bea8",
+      "size": 636
     },
     {
       "path": "assets/fonts/ZCOOLQingKeHuangYou-Regular.ttf",
@@ -2703,6 +2713,16 @@
       "path": "assets/portraits/tianqi7/黄立极.png",
       "sha256": "a0c52358d135248cfa08662846a0808bd6f5b8249bbe04c22a14fa264328eb0d",
       "size": 661732
+    },
+    {
+      "path": "assets/reference/tang840-characters.json",
+      "sha256": "1d24281f0fdbd359a48e8113fcc1c899015e09c1279190c43a03947553811e53",
+      "size": 67124
+    },
+    {
+      "path": "assets/reference/tang840-wuchang.json",
+      "sha256": "9fcdf7c4ebe7517a6324a5c00a48f94c9b9af5fc144b70411887881f006c295b",
+      "size": 118502
     },
     {
       "path": "assets/ui/home/home-menu-imperial-study-v1.png",

@@ -81,6 +81,9 @@ function pkg(over) {
 
   const partial = replay.checkPackage(pkg({ recording: { truncated: { ai: true, dice: true }, late: 2 } }), '1.3.5.3');
   ok(partial.warnings.some((w) => /没录全（ai、dice/.test(w)) && partial.warnings.some((w) => /2 个回答/.test(w)), '没录全、晚到的回答要说');
+  const manyDice = replay.checkPackage(pkg({ recording: { truncated: { diceSites: true }, dice: [[0, 0.1], [0, 0.2], [-1, 0.3]] } }), '1.3.5.3');
+  ok(manyDice.errors.length === 0 && manyDice.warnings.some((w) => /从第 3 个起只记了先后/.test(w)) && !manyDice.warnings.some((w) => /没录全/.test(w)),
+    '随机数超了调用处上限：照放，说从第几个起按先后放 ' + JSON.stringify(manyDice.warnings));
   ok(partial.compareAfter === true, '没录全照比世界');
 
   ok(replay.checkPackage(pkg(), '1.3.6.0').warnings.some((w) => /出自 1\.3\.5\.3，本机代码是 1\.3\.6\.0/.test(w)), '版本不同要说');

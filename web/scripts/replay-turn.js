@@ -91,8 +91,12 @@ function checkPackage(pkg, localVersion) {
   if (before.P.ai && (before.P.ai.key || (before.P.ai.secondary && before.P.ai.secondary.key))) warnings.push('包里带着 API 密钥（不该有）：重放前已去掉，不会用它');
 
   if (rec.outcome !== 'committed') warnings.push('这一回合当时没有提交（结局：' + (rec.outcome || '未收尾') + (rec.error ? '，' + rec.error.message : '') + '）');
-  const truncated = Object.keys(rec.truncated || {});
+  const truncated = Object.keys(rec.truncated || {}).filter((k) => k !== 'diceSites');
   if (truncated.length) warnings.push('录制没录全（' + truncated.join('、') + ' 超了上限），超出的部分重放时走原路');
+  if (rec.truncated && rec.truncated.diceSites) {
+    const from = (rec.dice || []).findIndex((d) => Array.isArray(d) && d[0] < 0) + 1;
+    warnings.push('随机数掷得多，从第 ' + from + ' 个起只记了先后、没记调用处：重放时这一段按先后照放，先后变了就对不上');
+  }
   if (rec.late) warnings.push('有 ' + rec.late + ' 个回答在这一回合收尾之后才到，没录');
   if (rec.app && localVersion && rec.app !== localVersion) warnings.push('录制出自 ' + rec.app + '，本机代码是 ' + localVersion + '：结果不同可能是代码改了');
 

@@ -14,6 +14,8 @@
 //   ④ 录制格式金样：同一个请求、同一处掷骰，录下的指纹与调用处写法要与本版本的金样一致。12-02 改了这两样的算法却没升版本，
 //      12-01 录的盘照新代码放，随机数全对不上、每次请求都报提示词有变，也没有任何提示（12-05 升到 v2）。
 //      再改算法就升 VERSION、在这里补一份新版本的金样；拿旧版本的录制来放，重放不认并说清两边各是第几版。
+//   ⑤ 调用处上限（12-02 从 50000 降到 4000）：掷得多时，后面的只记先后，录制上标明；照放时放过记了调用处的那一段，
+//      就按先后给。原先这一段只给没见过的调用处，见过的几处用完自己那串就给真随机，后半段几乎全对不上（12-05）。
 // 运行：node web/scripts/smoke-turn-recorder.js
 'use strict';
 
@@ -176,6 +178,28 @@ function client() {
   let stale = null;
   try { client().rec.replay(Object.assign({}, gTape, { version: version - 1 })); } catch (e) { stale = e; }
   ok(stale && stale.message.includes('这一盘是 v' + (version - 1)), '拿上一版本的录制来放：不认，说清这一盘是第几版 ' + (stale && stale.message));
+
+  // ⑤ 调用处上限：掷得多时，后面的只记先后；照放时放过记了调用处的那一段，就按先后给
+  const MANY = 'function rollA(){ return Math.random(); }\nfunction rollB(){ return Math.random(); }\n'
+    + 'function many(n){ var out = []; for (var i = 0; i < n; i++) out.push(i % 2 ? rollB() : rollA()); return out; }';
+  const L = client();
+  vm.runInContext(MANY, L.c, { filename: 'many-dice.js' });
+  const limit = L.rec.limits.diceSites, total = limit + 1000;
+  L.rec.begin({ transactionId: 'many' });
+  const rolledMany = L.c.many(total);
+  L.rec.finish('committed', { transactionId: 'many' });
+  const lt = L.rec.last();
+  ok(lt.dice.length === total && lt.dice[limit - 1][0] >= 0 && lt.dice[limit][0] === -1 && lt.truncated.diceSites === true,
+    '第 ' + (limit + 1) + ' 个起只记先后、不记调用处，录制上标明 ' + JSON.stringify(lt.truncated));
+  const R = client();
+  vm.runInContext(MANY, R.c, { filename: 'many-dice.js' });
+  R.rec.replay(JSON.parse(JSON.stringify(lt)));
+  R.rec.begin({ transactionId: '重放' });
+  const replayedMany = R.c.many(total);
+  R.rec.finish('committed');
+  const manyReport = R.rec.replayReport().dice;
+  ok(replayedMany.every((v, i) => v === rolledMany[i]) && manyReport.miss === 0,
+    '照放：前一段按调用处、后一段按先后，' + total + ' 个随机数全对上（原先后一段出自见过的调用处，用完那串就给真随机）' + JSON.stringify(manyReport));
 
   console.log('[smoke-turn-recorder] PASS ' + checks + ' 项：录下回合内 AI 回答与随机数，照着放能原样回出，未录到与提示词变化都记得下');
 })().catch((error) => {

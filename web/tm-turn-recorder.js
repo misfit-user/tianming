@@ -171,6 +171,8 @@
         var site = callSite();
         index = work.siteIndex.get(site);
         if (index === undefined) { index = tape.sites.length; tape.sites.push(site); work.siteIndex.set(site, index); }
+      } else {
+        tape.truncated.diceSites = true; // 掷得多：从这一个起只记先后、不记调用处（取调用处要抓栈，太费）
       }
       tape.dice.push([index, value]);
     } catch (error) { report(error, 'dice'); }
@@ -186,9 +188,10 @@
       if (index !== undefined) {
         var queue = play.bySite[index] || [], at = play.siteCursor[index] || 0;
         if (at < queue.length) { play.siteCursor[index] = at + 1; return queue[at]; }
-      } else if (play.unsitedCursor < play.unsited.length) {
-        return play.unsited[play.unsitedCursor++];
       }
+      // 录到调用处上限之后的只记了先后：放过了记调用处的那一段，就按先后给。原先只给没见过的调用处，
+      //   见过的那几处（一回合里大多数掷骰出自寥寥几处）用完自己那串就改给真随机，后半段几乎全对不上
+      if (play.diceUsed > play.sited && play.unsitedCursor < play.unsited.length) return play.unsited[play.unsitedCursor++];
     }
     play.diceMiss++;
     return nativeRandom();
@@ -356,7 +359,7 @@
       else unsited.push(value);
     });
     play = {
-      index: index, siteIndex: siteIndex, bySite: bySite, unsited: unsited, seq: seq,
+      index: index, siteIndex: siteIndex, bySite: bySite, unsited: unsited, seq: seq, sited: seq.length - unsited.length,
       dice: options.dice === 'seq' || options.dice === 'off' ? options.dice : 'site',
       hits: 0, miss: [], changed: [], used: new Set(), outcome: '',
       diceUsed: 0, diceMiss: 0, siteCursor: [], unsitedCursor: 0, seqCursor: 0

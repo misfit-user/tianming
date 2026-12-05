@@ -4,7 +4,8 @@ const w = window;
 const G = () => w.GM || null;
 const C = () => (w.TM && w.TM.Clock) || null;
 
-const DEFAULT_AUTO_PAUSE = { battle: true, interaction: true, monthly: true, modal: true };
+const AUTO_PAUSE_KEYS = ['battle', 'interaction', 'monthly', 'modal', 'deadline', 'invalidated'];
+const DEFAULT_AUTO_PAUSE = { battle: true, interaction: true, monthly: true, modal: true, deadline: true, invalidated: true };
 
 function fallbackState() {
   return {
@@ -23,6 +24,8 @@ function fallbackState() {
     daysSinceInference: 0,
     inferenceSeq: 0,
     totalDaysWalked: 0,
+    timelinePending: 0,
+    timelineReview: 0,
     autoPause: { ...DEFAULT_AUTO_PAUSE },
     lastPauseReason: null
   };
@@ -37,12 +40,11 @@ export function autoPause() {
   const clk = C();
   if (clk && typeof clk.getAutoPause === 'function') return clk.getAutoPause(G());
   const pref = w.P && w.P.conf && w.P.conf.clockAutoPause;
-  return {
-    battle: pref && typeof pref.battle === 'boolean' ? pref.battle : true,
-    interaction: pref && typeof pref.interaction === 'boolean' ? pref.interaction : true,
-    monthly: pref && typeof pref.monthly === 'boolean' ? pref.monthly : true,
-    modal: pref && typeof pref.modal === 'boolean' ? pref.modal : true
-  };
+  const out = {};
+  for (const k of AUTO_PAUSE_KEYS) {
+    out[k] = pref && typeof pref[k] === 'boolean' ? pref[k] : DEFAULT_AUTO_PAUSE[k];
+  }
+  return out;
 }
 
 export function setAutoPause(patch) {
@@ -51,7 +53,7 @@ export function setAutoPause(patch) {
     w.P.conf = w.P.conf || {};
     const cur = autoPause();
     const next = { ...cur };
-    for (const k of ['battle', 'interaction', 'monthly', 'modal']) {
+    for (const k of AUTO_PAUSE_KEYS) {
       if (typeof patch[k] === 'boolean') next[k] = patch[k];
     }
     w.P.conf.clockAutoPause = next;

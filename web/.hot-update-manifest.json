@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "46322937fa85a1b2aad2ee2f01da29c41b34b5792f71d24bec7ddbda67f9e442",
-      "size": 81188
+      "sha256": "468509ac51d5d61690b663b7b685cce9fad93ce30a7e4c1028f0525fe346f0fb",
+      "size": 81385
     },
     {
       "path": "INDEX.md",
@@ -3971,8 +3971,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "e8117a8eed5fe3d2392c94984f9d498c288fed54fc6448acee6d2bdee7a98384",
-      "size": 394063
+      "sha256": "87e2087d1a58c057ee53ac9ac941f62e5ffd863eee42afc04ba6d04feaa11772",
+      "size": 394615
     },
     {
       "path": "styles.css",
@@ -4101,8 +4101,8 @@
     },
     {
       "path": "tm-army-march.js",
-      "sha256": "f163a983de93bcec6e3a8c6c608150b6afa277aa12d5d08bdcf0114f71718f6e",
-      "size": 24902
+      "sha256": "5720613774612d73d601be078138be2113c104e66c1b9fd61c0e124b63980676",
+      "size": 30250
     },
     {
       "path": "tm-army-units.js",
@@ -4426,8 +4426,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "d72ba796f21cd98f8cc24396d5c6afeb3c79f46570ba3be6c03373a5d10ed26b",
-      "size": 31867
+      "sha256": "ece46ba9485f21a1ebef240b828038ebd82d0e147f78341d0348c2f2e51ce30d",
+      "size": 33918
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4726,8 +4726,8 @@
     },
     {
       "path": "tm-endturn-prompt.js",
-      "sha256": "6a705efce68e45904aa9a583907642e5d384878666e220aeff133ab056dc42e8",
-      "size": 370714
+      "sha256": "ec34d1ffc2899a64493ee0cecbbf4fcacac6573e8511114f56456d631ec35f5e",
+      "size": 371038
     },
     {
       "path": "tm-endturn-province.js",
@@ -6166,8 +6166,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "73377f8a88fe9be1edff8aa602f8078f3582066be7b110cb0f9f4dc62b1629e6",
-      "size": 143752
+      "sha256": "9b6d86d2a4b5f42c99467e5464ec3b36a87dbeb864042a048744ed140adb0d5d",
+      "size": 144061
     },
     {
       "path": "tm-start-selector.js",
@@ -6258,6 +6258,11 @@
       "path": "tm-time-utils.js",
       "sha256": "a6926b510fbda247c6f324ac63945bc99562c55fc441f27984139109949626f9",
       "size": 12133
+    },
+    {
+      "path": "tm-timeline.js",
+      "sha256": "64dae37094458750e4f964085aec062eca58aba81df8ea260cd61fe32b21207b",
+      "size": 32416
     },
     {
       "path": "tm-tinyi-v3-edict-personnel.js",

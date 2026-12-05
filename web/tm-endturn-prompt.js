@@ -484,8 +484,12 @@
     }
     // 逐块行军（11-23 同志定乙）：有地块的剧本由 TM.ArmyMarch 写【行军状况】（现在何处、余经哪几块、约几日到），不看移防开关——AI 调的兵也在途
     if (typeof TM !== 'undefined' && TM.ArmyMarch && TM.ArmyMarch.usable(GM)) {
-      var _regionMarchPrompt = TM.ArmyMarch.promptText(GM);
+      var _regionMarchPrompt = TM.ArmyMarch.promptText(GM, (ctx && ctx.meta && ctx.meta.clockDriven) ? { clockWindow: ctx.meta.clockWindow } : undefined);
       if (_regionMarchPrompt) _mechResults.push(_regionMarchPrompt);
+    }
+    if (typeof TM !== 'undefined' && TM.Timeline && typeof TM.Timeline.promptText === 'function') {
+      var _timelinePrompt = TM.Timeline.promptText(GM);
+      if (_timelinePrompt) _mechResults.push(_timelinePrompt);
     }
     if (typeof SiegeSystem !== 'undefined' && SiegeSystem._getConfig().enabled) {
       var _siegePrompt = SiegeSystem.getPromptInjection();

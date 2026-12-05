@@ -68,9 +68,10 @@ timeModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name
 // 人物赶路与逐块行军（11-23 同志定乙）：都按 tm-map-route-days.js 的路程走，装在它之后；回合结算期才调用
 const travelModules=['tm-npc-travel.js','tm-army-march.js'];
 travelModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-map-route-days.js'),'travel domain follows its route provider');});
-// 即时时钟执行器（时钟·时1）：紧跟行军与仿真时间装载，负责日拍推进与全剧本统一30日无密钥月结
-const clockModules=['tm-clock.js'];
-clockModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-sim-time.js'),'clock executor follows simulation time');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-army-march.js'),'clock executor follows army march');});
+// 即时时钟与绝对日序时间线（时钟·时1/时2）：紧跟行军与仿真时间装载，时间线先于时钟执行器
+const clockModules=['tm-timeline.js','tm-clock.js'];
+clockModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-sim-time.js'),name+' follows simulation time');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-army-march.js'),name+' follows army march');});
+assert(scriptNames.indexOf('tm-timeline.js')<scriptNames.indexOf('tm-clock.js'),'timeline precedes clock executor');
 const tenureModules=['tm-office-tenure.js'];
 tenureModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-npc-decision-ai-driven.js'),'tenure adapter loads after the NPC registry');});
 // 事的容器（甲1a）：只读把旧账整理成案单；过回合时挂在诏令登记之后，紧跟 tm-edict-outcomes.js 装载

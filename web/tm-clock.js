@@ -13,7 +13,8 @@
   var TM = global.TM = global.TM || {};
   var MONTHLY_DAYS = 30;
   var SPEED_MS = Object.freeze({ 0: 0, 1: 2000, 2: 800, 3: 250 });
-  var DEFAULT_AUTO_PAUSE = Object.freeze({ battle: true, interaction: true, monthly: true, modal: true });
+  var AUTO_PAUSE_KEYS = Object.freeze(['battle', 'interaction', 'monthly', 'modal', 'deadline', 'invalidated']);
+  var DEFAULT_AUTO_PAUSE = Object.freeze({ battle: true, interaction: true, monthly: true, modal: true, deadline: true, invalidated: true });
 
   // 运行态控制（不写进存档，读档一律从暂停态 0 起步）
   var _speed = 0;
@@ -36,16 +37,10 @@
 
   function _readPrefAutoPause() {
     var conf = global.P && global.P.conf && global.P.conf.clockAutoPause;
-    var out = {
-      battle: DEFAULT_AUTO_PAUSE.battle,
-      interaction: DEFAULT_AUTO_PAUSE.interaction,
-      monthly: DEFAULT_AUTO_PAUSE.monthly,
-      modal: DEFAULT_AUTO_PAUSE.modal
-    };
-    if (conf && typeof conf === 'object') {
-      ['battle', 'interaction', 'monthly', 'modal'].forEach(function (k) {
-        if (typeof conf[k] === 'boolean') out[k] = conf[k];
-      });
+    var out = {};
+    for (var i = 0; i < AUTO_PAUSE_KEYS.length; i++) {
+      var k = AUTO_PAUSE_KEYS[i];
+      out[k] = (conf && typeof conf === 'object' && typeof conf[k] === 'boolean') ? conf[k] : DEFAULT_AUTO_PAUSE[k];
     }
     return out;
   }
@@ -82,6 +77,7 @@
     G = _gm(G);
     if (!G) return null;
     if (TM.SimTime && typeof TM.SimTime.ensure === 'function') TM.SimTime.ensure(G);
+    if (TM.Timeline && typeof TM.Timeline.ensure === 'function') TM.Timeline.ensure(G);
     var day = _nowDay(G);
     if (!G.clock || typeof G.clock !== 'object') {
       G.clock = { // arch-ok TM.Clock owns GM.clock persisted state
@@ -111,7 +107,7 @@
         c.autoPause = _readPrefAutoPause(); // arch-ok TM.Clock normalizes GM.clock schema
       } else {
         var def = _readPrefAutoPause();
-        ['battle', 'interaction', 'monthly', 'modal'].forEach(function (k) {
+        AUTO_PAUSE_KEYS.forEach(function (k) {
           if (typeof c.autoPause[k] !== 'boolean') c.autoPause[k] = def[k]; // arch-ok TM.Clock normalizes GM.clock schema
         });
       }
@@ -157,12 +153,12 @@
     G = _gm(G);
     var c = G ? ensure(G) : null;
     var src = c ? c.autoPause : _readPrefAutoPause();
-    return {
-      battle: !!src.battle,
-      interaction: !!src.interaction,
-      monthly: !!src.monthly,
-      modal: !!src.modal
-    };
+    var out = {};
+    for (var i = 0; i < AUTO_PAUSE_KEYS.length; i++) {
+      var k = AUTO_PAUSE_KEYS[i];
+      out[k] = !!src[k];
+    }
+    return out;
   }
 
   function setAutoPause(patch, G) {
@@ -170,7 +166,7 @@
     G = _gm(G);
     if (G) {
       var c = ensure(G);
-      ['battle', 'interaction', 'monthly', 'modal'].forEach(function (k) {
+      AUTO_PAUSE_KEYS.forEach(function (k) {
         if (typeof patch[k] === 'boolean') c.autoPause[k] = patch[k]; // arch-ok TM.Clock owns GM.clock.autoPause
       });
     }
@@ -200,6 +196,9 @@
     var monthlyDays = c ? c.monthlyDays : MONTHLY_DAYS;
     var sinceMonthly = c ? Math.max(0, day - c.lastMonthlyDay) : 0;
     var sinceInference = c ? Math.max(0, day - c.lastInferenceDay) : 0;
+    var tlStats = (TM.Timeline && typeof TM.Timeline.stats === 'function' && G)
+      ? TM.Timeline.stats(G)
+      : { pending: 0, pendingPublic: 0, pendingReview: 0, history: 0 };
     return {
       enabled: !!(c && c.enabled),
       speed: _speed,
@@ -216,6 +215,8 @@
       daysSinceInference: sinceInference,
       inferenceSeq: c ? c.inferenceSeq : 0,
       totalDaysWalked: c ? c.totalDaysWalked : 0,
+      timelinePending: tlStats.pending,
+      timelineReview: tlStats.pendingReview,
       autoPause: getAutoPause(G),
       lastPauseReason: _lastPauseReason
     };
@@ -616,11 +617,21 @@
       }
       c.totalDaysWalked = (Number(c.totalDaysWalked) || 0) + 1; // arch-ok TM.Clock tracks walked days
 
-      // 2. 逐块行军（日行一舍）
+      // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期）
+      var timelineResult = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
+      if (TM.Timeline && typeof TM.Timeline.advanceToDay === 'function') {
+        try {
+          timelineResult = TM.Timeline.advanceToDay(G, toDay, { silent: opts.silent === true }) || timelineResult;
+        } catch (_tlErr) {
+          if (global.console && console.warn) console.warn('[TM.Clock] timeline:', _tlErr);
+        }
+      }
+
+      // 3. 逐块行军（日行一舍；日拍模式仅记开拔/受阻/抵达）
       var marchMoved = [];
       var armiesMoved = false;
       if (TM.ArmyMarch && typeof TM.ArmyMarch.advance === 'function') {
-        marchMoved = TM.ArmyMarch.advance(G, 1) || [];
+        marchMoved = TM.ArmyMarch.advance(G, 1, { dailyTick: true }) || [];
         for (var mi = 0; mi < marchMoved.length; mi++) {
           if (marchMoved[mi] && ((marchMoved[mi].passed && marchMoved[mi].passed.length) || marchMoved[mi].arrived)) {
             armiesMoved = true;
@@ -672,16 +683,26 @@
         }
       }
 
-      // 6. 自动暂停判定（战事受阻 / 交互待答）
+      // 6. 自动暂停判定（战事受阻 / 依据失效回案 / 期限到期 / 交互待答）
       var ap = getAutoPause(G);
       var pauseReasons = [];
       if (ap.battle && newBlocked.length > 0) {
         pauseReasons.push({ kind: 'battle', detail: newBlocked });
       }
+      if (ap.invalidated && timelineResult.invalidated && timelineResult.invalidated.length > 0) {
+        pauseReasons.push({ kind: 'invalidated', detail: timelineResult.invalidated });
+      }
+      if (ap.deadline && timelineResult.deadlines && timelineResult.deadlines.length > 0) {
+        var dlHits = timelineResult.deadlines.filter(function (d) { return d && d.autoPause !== false; });
+        if (dlHits.length > 0) pauseReasons.push({ kind: 'deadline', detail: dlHits });
+      }
       if (ap.interaction) {
         var pendingMeet = !!(TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice());
+        var importantArrivals = (timelineResult.arrivals || []).filter(function (a) { return a && a.autoPause; });
         if (pendingMeet) {
           pauseReasons.push({ kind: 'interaction', detail: 'pending-meeting' });
+        } else if (importantArrivals.length > 0) {
+          pauseReasons.push({ kind: 'interaction', detail: 'timeline-arrival', items: importantArrivals });
         } else if (_countUnreadLetters(G) > prevUnread) {
           pauseReasons.push({ kind: 'interaction', detail: 'new-letter' });
         }
@@ -710,6 +731,7 @@
         fromDay: fromDay,
         toDay: _nowDay(G),
         turn: G.turn,
+        timeline: timelineResult,
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,
         newBlocked: newBlocked,
@@ -749,8 +771,15 @@
     G = _gm(G);
     if (!G) return null;
     var c = ensure(G);
-    c.lastInferenceDay = _nowDay(G); // arch-ok TM.Clock marks completed inference day
+    var day = _nowDay(G);
+    c.lastInferenceDay = day; // arch-ok TM.Clock marks completed inference day
     c.inferenceSeq = (Number(c.inferenceSeq) || 0) + 1; // arch-ok TM.Clock increments inference sequence
+    if (TM.Timeline && typeof TM.Timeline.consumePendingReview === 'function') {
+      TM.Timeline.consumePendingReview(G, { upToDay: day });
+    }
+    if (TM.ArmyMarch && typeof TM.ArmyMarch.markInferenceDone === 'function') {
+      TM.ArmyMarch.markInferenceDone(G, day);
+    }
     var st = getState(G);
     _emit('clock:state', st);
     return st;

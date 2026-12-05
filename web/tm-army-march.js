@@ -24,6 +24,38 @@
   function locs() { return global.TMMapLocations; }
   function routes() { return global.TM && global.TM.MapRouteDays; }
   function turnDays() { return typeof global.getTurnDays === 'function' ? global.getTurnDays() : 30; }
+  function nowDay(game) {
+    if (global.TM && global.TM.SimTime && typeof global.TM.SimTime.now === 'function') return global.TM.SimTime.now(game);
+    if (typeof global.getCurrentGameDay === 'function') return Number(global.getCurrentGameDay()) || 0;
+    return Math.max(0, (Number(game && game.turn) || 1) - 1) * turnDays();
+  }
+  function isClockEnabled(game) { return !!(game && game.clock && game.clock.enabled); }
+  function recordClockEvent(game, ev) {
+    if (!isClockEnabled(game) || !ev) return;
+    if (!Array.isArray(game._clockMarchEvents)) game._clockMarchEvents = []; // arch-ok TM.ArmyMarch records clock-window march milestones
+    game._clockMarchEvents.push({
+      day: nowDay(game),
+      kind: ev.kind || '',
+      armyId: ev.armyId || '',
+      armyName: ev.armyName || '某军',
+      from: ev.from || '',
+      to: ev.to || '',
+      region: ev.region || '',
+      foe: ev.foe || ''
+    });
+    if (game._clockMarchEvents.length > 80) game._clockMarchEvents.splice(0, game._clockMarchEvents.length - 80);
+  }
+  function markInferenceDone(game, upToDay) {
+    game = game || global.GM;
+    if (!game || !Array.isArray(game._clockMarchEvents)) return 0;
+    var before = game._clockMarchEvents.length;
+    if (typeof upToDay === 'number' && isFinite(upToDay)) {
+      game._clockMarchEvents = game._clockMarchEvents.filter(function (e) { return e && (Number(e.day) || 0) > upToDay; }); // arch-ok TM.ArmyMarch prunes consumed clock march milestones
+    } else {
+      game._clockMarchEvents = []; // arch-ok TM.ArmyMarch clears consumed clock march milestones
+    }
+    return before - game._clockMarchEvents.length;
+  }
   function note(text) { if (typeof global.addEB === 'function') global.addEB('行军', text); }
 
   // 有地块、有路程才逐块走
@@ -232,7 +264,7 @@
     if (old) old.status = 'superseded';
     game.marchOrders = (Array.isArray(game.marchOrders) ? game.marchOrders : []).filter(function (o) { return o && o.status === 'marching'; });
     var order = { id: typeof global.uid === 'function' ? global.uid() : 'march-' + Date.now(), armyId: army.id || army.name, armyName: army.name || '',
-      to: String(to), status: 'marching', source: opts.source || '', startTurn: game.turn || 0, progress: 0, daysMarched: 0 };
+      to: String(to), status: 'marching', source: opts.source || '', startTurn: game.turn || 0, startDay: nowDay(game), progress: 0, daysMarched: 0 };
     var names = layRoute(order, p, game);
     order.from = names[0];
     order.totalDays = Math.ceil(p.days); order.totalTurns = p.turns; order.eta = order.startTurn + p.turns;
@@ -242,6 +274,7 @@
     if (opts.quiet !== true) {
       note((army.name || '某军') + '自' + names[0] + '开拔，往' + p.toName + '，' + order.routeDescription +
         '，约' + order.totalDays + '日（' + order.totalTurns + '回合）' + (p.pace.why.length ? '；' + p.pace.why.join('、') + '行迟' : ''));
+      recordClockEvent(game, { kind: 'start', armyId: order.armyId, armyName: order.armyName, from: names[0], to: p.toName });
     }
     return { ok: true, order: order };
   }
@@ -256,9 +289,11 @@
     order.status = 'arrived';
     stopMarch(army);
     army._arrivedTurn = game.turn || 0;
+    army._arrivedDay = nowDay(game);
     // 远行之后粮秣不继（照军令移防抵达的旧规：走得越久越缺）
     army.supplyRatio = Math.max(0.3, 1.0 - (order.daysMarched / 1000) * 0.3);
     note((army.name || '某军') + '已抵达' + order.toName + '。');
+    recordClockEvent(game, { kind: 'arrive', armyId: order.armyId, armyName: order.armyName || army.name, to: order.toName });
   }
 
   // 旧档与旧路子留下的在途军：从现在所在按地块重走；去处认不出、无路可达的作罢，记一笔
@@ -312,7 +347,8 @@
         var foeId = String(foe.id || foe.name);
         order.blocked = { regionId: String(s.toRegionId), regionName: nameOf(game, s.toRegionId), armyId: foeId,
           armyName: String(foe.name || '某军'), faction: facName(game, foe.faction || foe.factionId || ''),
-          sinceTurn: prev && prev.armyId === foeId ? prev.sinceTurn : (game.turn || 0) };
+          sinceTurn: prev && prev.armyId === foeId ? prev.sinceTurn : (game.turn || 0),
+          sinceDay: prev && prev.armyId === foeId && typeof prev.sinceDay === 'number' ? prev.sinceDay : nowDay(game) };
         budget = 0;
         break;
       }
@@ -329,10 +365,12 @@
   // 沿路走（11-23 同志定：行军挪进日拍）：一日一日走，每日各军各走一日的路，谁先到一块谁先占住。
   // 过回合调一次，在里头逐日走满这一回合的日数；上了时钟由日拍每日调一次（days=1），落点、受阻、进度都一样。
   // 先前一回合一次走完：排在前头的军先走满一个月，后走的军会被早该走开的敌挡住，也会从刚到的敌军身边穿过去。
-  function advance(game, days) {
+  function advance(game, days, opts) {
     game = game || global.GM;
+    opts = opts || {};
     if (!game || !usable(game)) return [];
     days = Number(days) > 0 ? Number(days) : turnDays();
+    var conciseLog = !!(opts.dailyTick || isClockEnabled(game));
     adoptLegacy(game);
     // 旧的按目的地行军（tm-feudal-warfare.js）在有地块的剧本里不再动手，它留下的行军简报清掉，免得提示词里重复
     game._marchReport = '';
@@ -375,24 +413,64 @@
       order.totalDays = Math.ceil(order.daysMarched + left);
       order.totalTurns = order.progress + turnsLeft;
       order.eta = (game.turn || 0) + turnsLeft;
-      // 记事这一趟一条：新受阻的记受阻，否则记经过哪几块
+      // 记事：新受阻的记受阻；传统回合模式记经过哪几块，时钟日拍模式（5.3 第 3 条）只记开拔/受阻/抵达不刷过境
       var bk = order.blocked, was = w.wasBlocked;
       if (bk && !(was && was.armyId === bk.armyId)) {
-        note((army.name || '某军') + '往' + order.toName + '，行至' + nameOf(game, order.regionPath[order.seg]) + '，为' +
+        var curPlace = nameOf(game, order.regionPath[order.seg]);
+        note((army.name || '某军') + '往' + order.toName + '，行至' + curPlace + '，为' +
           foeLabel(bk) + '所阻（敌驻' + bk.regionName + '），止步待命。');
-      } else if (w.passed.length) note((army.name || '某军') + '经' + w.passed.join('、') + '，往' + order.toName + '尚余约' + Math.ceil(left) + '日。');
+        recordClockEvent(game, { kind: 'blocked', armyId: order.armyId, armyName: order.armyName || army.name, to: order.toName, region: curPlace, foe: foeLabel(bk) });
+      } else if (!conciseLog && w.passed.length) note((army.name || '某军') + '经' + w.passed.join('、') + '，往' + order.toName + '尚余约' + Math.ceil(left) + '日。');
       moved.push({ army: army.name, passed: w.passed, arrived: false });
     });
     game.marchOrders = (game.marchOrders || []).filter(function (o) { return o && o.status === 'marching'; });
     return moved;
   }
 
-  // 主推演提示词【行军状况】：每支在途军往哪、现在哪块、还要经哪几块、约几日到
+  // 主推演提示词【行军状况】：每支在途军往哪、现在哪块、还要经哪几块、约几日到；时钟模式下标明自上次推演以来的动态
   var PROMPT_CAP = 40;
-  function promptText(game) {
+  function promptText(game, opts) {
     game = game || global.GM;
+    opts = opts || {};
     if (!usable(game)) return '';
     var orders = ((game && game.marchOrders) || []).filter(function (o) { return o && o.status === 'marching' && Array.isArray(o.regionPath); });
+    var cw = (opts.clockWindow && opts.clockWindow.clockDriven) ? opts.clockWindow : null;
+    if (!cw && isClockEnabled(game)) {
+      var toNow = nowDay(game);
+      var fromLast = Number(game.clock && game.clock.lastInferenceDay) || 0;
+      cw = { clockDriven: true, fromDay: fromLast, toDay: toNow, elapsedDays: Math.max(0, toNow - fromLast) };
+    }
+    if (cw) {
+      var recentAll = Array.isArray(game._clockMarchEvents) ? game._clockMarchEvents : [];
+      var fromD = Number(cw.fromDay) || 0, toD = Number(cw.toDay) || nowDay(game);
+      var recent = recentAll.filter(function (ev) {
+        if (!ev) return false;
+        var d = Number(ev.day) || 0;
+        return d >= fromD && d <= toD;
+      });
+      if (!orders.length && !recent.length) return '';
+      var elapsed = typeof cw.elapsedDays === 'number' ? cw.elapsedDays : Math.max(0, toD - fromD);
+      var cLines = ['【行军状况】逐块行军（自上次推演第 ' + fromD + ' 日至今日第 ' + toD + ' 日，共 ' + elapsed + ' 日）：日行一舍（约 17 公里），骑军加倍，炮械兵占两成以上的减半，冬季与五万以上大军更迟'];
+      orders.slice(0, PROMPT_CAP).forEach(function (o) {
+        var rest = o.regionPath.slice(o.seg + 1).map(function (id) { return nameOf(game, id); });
+        var left = Math.ceil(kmLeft(o) / Math.max(Number(o.kmPerDay) || KM_PER_DAY, 0.1)), bk = o.blocked;
+        var sinceStr = bk && typeof bk.sinceDay === 'number' ? '（自第 ' + bk.sinceDay + ' 日起）' : '';
+        cLines.push('  ' + (o.armyName || '某军') + '：往' + o.toName + '，现在' + nameOf(game, o.regionPath[o.seg]) +
+          (bk ? '，为' + foeLabel(bk) + '所阻' + sinceStr + '（敌驻' + bk.regionName + '，与此相邻），止步待命' :
+            (rest.length > 1 ? '，余经' + rest.slice(0, -1).join('、') : '') + '，约 ' + left + ' 日到'));
+      });
+      if (recent.length) {
+        var rText = recent.slice(-24).map(function (ev) {
+          if (ev.kind === 'arrive') return '第' + ev.day + '日 ' + ev.armyName + '抵达' + ev.to;
+          if (ev.kind === 'blocked') return '第' + ev.day + '日 ' + ev.armyName + '于' + ev.region + '为' + ev.foe + '所阻';
+          return '第' + ev.day + '日 ' + ev.armyName + '自' + ev.from + '开拔往' + ev.to;
+        });
+        cLines.push('  [自上次推演以来行军动态] ' + rText.join('；'));
+      }
+      if (orders.some(function (o) { return o.blocked; })) cLines.push('  （受阻的军与敌相邻，打不打由推演定：要打写 battleResult；敌退后日拍自动续行）');
+      if (orders.length > PROMPT_CAP) cLines.push('  （另有 ' + (orders.length - PROMPT_CAP) + ' 支在途，从略）');
+      return cLines.join('\n');
+    }
     if (!orders.length) return '';
     var days = turnDays();
     var lines = ['【行军状况】逐块行军：日行一舍（约 17 公里），骑军加倍，炮械兵占两成以上的减半，冬季与五万以上大军更迟；每回合 ' + days + ' 日'];
@@ -410,7 +488,7 @@
 
   global.TM = global.TM || {};
   global.TM.ArmyMarch = { usable: usable, plan: plan, start: start, advance: advance, pace: pace, activeOrder: activeOrder,
-    nearby: nearby, promptText: promptText, contact: contact, hostile: hostile, KM_PER_DAY: KM_PER_DAY };
+    nearby: nearby, promptText: promptText, contact: contact, hostile: hostile, markInferenceDone: markInferenceDone, KM_PER_DAY: KM_PER_DAY };
 
   // 排在 MarchSystem（33）之前：先把旧令换成逐块行军，余下没地块的旧令仍由它推进。
   // 记在日拍（daily）：现在过回合各步一齐跑一次，ctx.days 是这一回合的日数；分批跑时 ctx.batchDays 是这一批的日数

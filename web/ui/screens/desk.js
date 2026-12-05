@@ -865,7 +865,22 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       const first = Array.isArray(r.detail) && r.detail[0];
       return first ? `${first.armyName || '我军'}行至${first.regionName || '前方'}遇敌受阻，时钟已暂停` : '行军遇敌受阻，时钟已暂停';
     }
-    if (r.kind === 'interaction') return r.detail === 'new-letter' ? '新到远方来函，时钟已暂停' : '现场约见待答，时钟已暂停';
+    if (r.kind === 'interaction') {
+      if (r.detail === 'new-letter') return '新到远方来函，时钟已暂停';
+      if (r.detail === 'timeline-arrival') {
+        const first = Array.isArray(r.items) && r.items[0];
+        return first ? `「${first.title || '要事'}」已到，时钟已暂停` : '要事到达，时钟已暂停';
+      }
+      return '现场约见待答，时钟已暂停';
+    }
+    if (r.kind === 'deadline') {
+      const first = Array.isArray(r.detail) && r.detail[0];
+      return first ? `「${first.title || '事务'}」期限已至，时钟已暂停` : '事务期限到期，时钟已暂停';
+    }
+    if (r.kind === 'invalidated') {
+      const first = Array.isArray(r.detail) && r.detail[0];
+      return first ? `「${first.title || '排程'}」依据失效已回案，时钟已暂停` : '排程依据失效已回案，时钟已暂停';
+    }
     if (r.kind === 'error') return '时钟结算出错，已完整回滚并暂停';
     return '';
   }

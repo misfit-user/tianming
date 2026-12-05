@@ -197,6 +197,8 @@ const CLOCK_TOGGLES = ['即时时钟', [
   ['clock:monthly', '月结完成自动停钟（每满三十日结算后暂停）', 'monthly'],
   ['clock:battle', '行军遇敌自动停钟', 'battle'],
   ['clock:interaction', '来函或约见待答自动停钟', 'interaction'],
+  ['clock:deadline', '事务期限到期自动停钟', 'deadline'],
+  ['clock:invalidated', '排程依据失效回案自动停钟', 'invalidated'],
   ['clock:modal', '展卷或暂停时自动暂挂时速', 'modal']
 ]];
 // 本局开关：存在档里（GM），只在局中列出；走内核 tm-battle-turn.js 的设置处理器（会出提示）

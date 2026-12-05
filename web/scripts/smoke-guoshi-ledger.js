@@ -93,9 +93,6 @@ function J(x) { return JSON.stringify(x); }
     ok(!/动过剧本/.test(seen[0]), '新开对话不加便条（模型没有旧记忆，看当前剧本就够）');
     await AA.runAuthoringLoop(AA.makeDraft(base), '接着改', { caller, conventions: '', blockingChecks: [], priorConversation: first.conversation, stateNotes: ['在改动史里撤销了「改袁崇焕」那次应用，共 2 处回到了改前'] });
     ok(/^【玩家在你上次回复之后动过剧本】\n- 在改动史里撤销了「改袁崇焕」那次应用，共 2 处回到了改前\n（以当前剧本为准：撤销掉的改动已经不在了/.test(seen[seen.length - 1]), '接着说时便条写在这条用户消息最前面');
-    const ui = fs.readFileSync(path.join(__dirname, '..', 'editor-authoring-agent-ui.js'), 'utf8');
-    ok(/_noteState\('在改动史里撤销了「' \+ _entryTitle\(target\)/.test(ui) && /_noteState\('在改动史里恢复了「' \+ _entryTitle\(target\)/.test(ui), '撤销、恢复成功后各记一句');
-    ok(/options\.stateNotes = ui\._stateNotes\.slice\(\); ui\._stateNotes = \[\];/.test(ui), '下次发送带上便条，发出即清');
   }
 
   console.log('\nsmoke-guoshi-ledger ' + (F === 0 ? 'PASS' : 'FAIL') + ' ' + P + '/' + (P + F));

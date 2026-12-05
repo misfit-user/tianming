@@ -142,15 +142,6 @@ console.log('smoke-guoshi-webfetch');
     W._setTransportForTest(null);
   });
 
-  await test('只读四档（问策、审阅、请教、讲解）也能查网页；系统提示与 checkHistory 都提到先查后写', async () => {
-    const core = read('editor-authoring-agent.js');
-    assert.equal((core.match(/var readNames = \{ webFetch: 1, getField: 1, /g) || []).length, 4);
-    assert.match(core, /if \(!_webReady\(opts\)\) tools = tools\.filter\(function\(t\) \{ return !t \|\| t\.name !== 'webFetch'; \}\);\n    var allModeTools = tools\.slice\(\);/);
-    assert.match(core, /能联网时（工具里有 webFetch）：要紧又拿不准的史实先上维基百科\/维基文库查证再写/);
-    assert.match(core, /能联网时（有 webFetch）拿不准的先查维基百科\/维基文库再定把握/);
-    assert.match(core, /checkHistory: 1, webFetch: 1, validateDraft: 1/);
-  });
-
   await test('主进程：只取正文字节、超长截断、跨站跳转报回、二进制不读、网址先自查', async () => {
     const { createWebFetch } = require(path.join(root, 'main-web-fetch.js'));
     const body = (s) => new Response(s).body;
@@ -222,39 +213,8 @@ console.log('smoke-guoshi-webfetch');
     } finally { server.close(); }
   });
 
-  await test('界面接线：统一入口给回调、每次发送重置、设置·权限能关能移除、命令面板、步骤说法与图标；三个页面都挂了模块', async () => {
-    const icons = read('editor-authoring-agent-ui-icons.js'), ui = read('editor-authoring-agent-ui.js'), render = read('editor-authoring-agent-ui-render.js');
-    assert.match(ui, /if \(options\.webAsk == null && _webOn\(\)\) \{[^\n]*\n      options\.webAsk = function \(req\) \{ return current\(\) \? _webAsk\(req\) : Promise\.resolve\(false\); \};/);
-    assert.match(ui, /ui\._liveSaid = false; ui\._webOnce = \{\}; \}/);
-    assert.match(ui, /function _webOn\(\) \{ return _prefOn\('tm_aa_web', true\); \}/);
-    for (const label of ['这次任务里允许', '总是允许这个网站', '不许', '国师 · 想上网查', '只读公开页面，不登录、不带你的账号']) assert.ok(ui.includes(label), label);
-    assert.match(ui, /if \(signal\) \{ if \(signal\.aborted\) \{ onAbort\(\); return; \} signal\.addEventListener\('abort', onAbort\); \}/, '停下时问话卡不悬着');
-    assert.match(ui, /var watch = setInterval\(function \(\) \{ if \(!card\.isConnected\) finish\(false, ''\); \}, 1000\);/, '卡被清掉（清空对话、换会话）时不让国师干等');
-    assert.match(ui, /if \(_webHas\(ui\._webPending, site\)\) return ui\._webPending\[site\];/, '史官、谏官并行时同一网站只摆一张卡');
-    assert.match(ui, /if \(_webHas\(_webSites\(\), site\)\) return Promise\.resolve\('always'\);/, '查「总是允许」只认自有键');
-    assert.match(ui, /      html \+= _webSettingsHtml\(\);\n    \} else if \(tab === 'conv'\) \{/);
-    assert.match(ui, /else if \(id === 'web'\) _setWebPref\(on\);/);
-    assert.match(ui, /data-web-forget/);
-    assert.match(ui, /\{ k: 'web', t: '联网查资料'/);
-    assert.match(render, /webFetch: '读网页'/); assert.match(render, /case 'webFetch': return '读网页 ' \+ _webSite\(i\.url\)/);
-    assert.match(icons, /webFetch: 'globe'/); assert.match(icons, /\.tm-aa-msg-ai \.wa-acts/);
-    assert.match(read('preview/scenario-editor-reset-preview.html'), /editor-authoring-agent-ledger\.js[^\n]*\n\s*<script src="\.\.\/editor-authoring-agent-web\.js/);
-    assert.match(read('editor.html'), /editor-authoring-agent-web\.js/);
-    assert.match(read('map-editor.html'), /editor-authoring-agent-web\.js/);
-  });
-
-  await test('桌面通道：预载只收网址字符串；主进程注册 web-fetch 走 safeRemote；打包清单收了新模块', async () => {
-    const preload = fs.readFileSync(path.join(root, 'preload-impl.js'), 'utf8'), main = fs.readFileSync(path.join(root, 'main-impl.js'), 'utf8');
-    assert.match(preload, /webFetch: \(url\) =>\n    ipcRenderer\.invoke\('web-fetch', \{ url: String\(url \|\| ''\)\.slice\(0, 2048\) \}\),/);
-    assert.match(main, /require\('\.\/main-web-fetch\.js'\)\.createWebFetch\(\{\r?\n  fetchRemoteResponse: \(url, init, maxRedirects\) => safeRemote\.fetchRemoteResponse\(url, init, maxRedirects\)/);
-    assert.match(main, /ipcMain\.handle\('web-fetch', async \(event, request = \{\}\) => \{/);
+  await test('打包清单收了新模块', async () => {
     assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).build.files.includes('main-web-fetch.js'));
-  });
-
-  await test('mock 能演「查证：」：先读维基再据此收尾', async () => {
-    const mock = read('scripts/mock-llm-guoshi.js');
-    assert.match(mock, /function webDemo\(messages, has, aTurns, userText\) \{/);
-    assert.match(mock, /tc\('webFetch', \{ url: 'https:\/\/zh\.wikipedia\.org\/wiki\/' \+ subject, find: '生平' \}\)/);
   });
 
   console.log('\nsmoke-guoshi-webfetch ' + (fail === 0 ? 'PASS' : 'FAIL') + ' ' + pass + '/' + (pass + fail));

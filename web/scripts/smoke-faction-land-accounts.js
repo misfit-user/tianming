@@ -11,6 +11,9 @@
 //   ② getProvinceAccounts：草原部是那三笔子区划的账，中原国是格子自己那笔，起事者仍是它领土清单上的地名
 //   ③ 派生经济的治理系数（NPC 年税入乘它）看这一格底下各笔账：草原部的账安稳富庶时高于 1、民乱四起时低于 1，
 //     年税入跟着变（原先格子名下找不到账，一律按 1）；账就记在格子名下的中原国，算法与原先一样
+//   ④ 每回合三系统那一步（tm-three-systems-ext.js 的 updateFactionState）：安定按名下的账汇总，领土清单仍是格子。
+//     原先这一步末尾拿汇总用的账名覆盖领土：草原部的领土每回合变成左翼、中翼、右翼，读档又被改回「北原」；
+//     起事者活动范围里的账「山寨」被写进领土，AI 简报里的「流动」标记随之消失（12-05）
 // 运行：node web/scripts/smoke-faction-land-accounts.js
 'use strict';
 
@@ -48,7 +51,7 @@ function world() {
   };
   ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx; ctx.TM = {};
   vm.createContext(ctx);
-  ['tm-faction-paradigm.js', 'tm-faction-membership.js', 'tm-endturn-province.js', 'tm-faction-derived-economy.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
+  ['tm-faction-paradigm.js', 'tm-faction-membership.js', 'tm-endturn-province.js', 'tm-faction-derived-economy.js', 'tm-three-systems-ext.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
   return ctx;
 }
 
@@ -89,4 +92,11 @@ delete G.mapData.regions[1].accountingLeafNames;
 const plain = FDE._computeOne(central, centralEntry).governanceFactor;
 ok(withLeaves === plain && withLeaves !== 1, '账就记在格子名下的中原国：记不记子区划，治理系数一样（与原先算法相同）' + JSON.stringify({ withLeaves, plain }));
 
-console.log('[smoke-faction-land-accounts] PASS ' + checks + ' 项：势力名下的账按它占的格子底下记着的账算，每回合税入、兵源是这些账之和，NPC 治理系数看格子底下各笔账');
+// ④ 每回合三系统那一步
+const rebelAreas = JSON.stringify(rebels.activityAreas);
+ctx.ThreeSystemsExt.updateFactionState();
+ok(steppe.stability === 20, '草原部的安定按「北原」底下三笔账汇总（③ 末尾三笔账的安定都是 20）' + JSON.stringify({ stability: steppe.stability }));
+ok(JSON.stringify(steppe.territories) === '["北原"]' && JSON.stringify(steppe.provinceIds) === '["北原"]', '过完这一步，草原部的领土仍是「北原」一格（原先被写成汇总用的账名）' + JSON.stringify({ territories: steppe.territories, provinceIds: steppe.provinceIds }));
+ok(JSON.stringify(rebels.territories) === '[]' && JSON.stringify(rebels.provinceIds) === '[]' && JSON.stringify(rebels.activityAreas) === rebelAreas, '地图上一格都没有的起事者，领土仍为空、活动范围不动（原先活动范围的账被写进领土）' + JSON.stringify({ territories: rebels.territories, provinceIds: rebels.provinceIds, activityAreas: rebels.activityAreas }));
+
+console.log('[smoke-faction-land-accounts] PASS ' + checks + ' 项：势力名下的账按它占的格子底下记着的账算，每回合税入、兵源是这些账之和，NPC 治理系数看格子底下各笔账，三系统那一步按账汇总、领土仍是格子');

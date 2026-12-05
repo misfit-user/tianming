@@ -374,10 +374,12 @@
       } else if (f._collapsing && s >= 20) {
         f._collapsing = false;
       }
-      // 5. 兜底：territories/provinceIds 同步
-      if (Array.isArray(provs) && provs.length > 0) {
-        f.territories = provs.slice();
-        f.provinceIds = provs.slice();
+      // 5. 兜底：territories/provinceIds 同步——按它实际占的格子（读档时 _deriveTerritoryLists 也用这个 getProvinces 数）。
+      //    不用上面的 provs：那是格子底下记着的账、或活动范围里的账，写进领土会让领土每回合变成账名，读档又被改回格子（12-05）
+      var cells = getFactionProvinces(f.name);
+      if (Array.isArray(cells) && cells.length > 0) {
+        f.territories = cells.slice();
+        f.provinceIds = cells.slice();
       }
     });
   }

@@ -49,6 +49,7 @@ export function createAtomicSnapshot(obj, runtimeKeys, lazyKeys) {
   var descriptors = {};
   var lazyRaw = {};
   var lazyKeyList = [];
+  var keyOrder = [];
   var hasLazyKey = Object.create(null);
   var i;
   if (Array.isArray(lazyKeys)) {
@@ -65,6 +66,7 @@ export function createAtomicSnapshot(obj, runtimeKeys, lazyKeys) {
       descriptor = Object.getOwnPropertyDescriptor(obj, key);
       if (!descriptor) return;
     }
+    keyOrder.push(key);
     var runtime = runtimeKeys && runtimeKeys.indexOf(key) >= 0;
     if (runtime || descriptor.get || descriptor.set || !descriptor.enumerable || typeof descriptor.value === 'function') {
       descriptors[key] = descriptor;
@@ -76,7 +78,8 @@ export function createAtomicSnapshot(obj, runtimeKeys, lazyKeys) {
     }
   });
 
-  var data = _cloneObject(values);
+  var clonedValues = _cloneObject(values);
+  var data = clonedValues;
   var peers = [];
   var lazy = {
     raw: lazyRaw,
@@ -327,15 +330,28 @@ export function createAtomicSnapshot(obj, runtimeKeys, lazyKeys) {
       });
     });
 
-    // beforeGM / beforeP 上同组大字段用懒 getter：只有在读取时才深拷，且整组同源克隆保真别名。
-    lazy.keys.forEach(function (key) {
-      Object.defineProperty(data, key, {
-        enumerable: true,
-        configurable: true,
-        get: function () { return ensureSnapshot()[key]; },
-        set: function (v) { ensureSnapshot()[key] = v; }
-      });
-    });
+    // beforeGM / beforeP 上同组大字段用懒 getter，并按 keyOrder 保持原始键序（与 JSON.stringify 严格对齐）。
+    data = {};
+    for (i = 0; i < keyOrder.length; i++) {
+      var dk = keyOrder[i];
+      if (hasLazyKey[dk] && Object.prototype.hasOwnProperty.call(lazyRaw, dk)) {
+        (function (k) {
+          Object.defineProperty(data, k, {
+            enumerable: true,
+            configurable: true,
+            get: function () { return ensureSnapshot()[k]; },
+            set: function (v) { ensureSnapshot()[k] = v; }
+          });
+        })(dk);
+      } else if (Object.prototype.hasOwnProperty.call(clonedValues, dk)) {
+        Object.defineProperty(data, dk, {
+          value: clonedValues[dk],
+          enumerable: true,
+          configurable: true,
+          writable: true
+        });
+      }
+    }
   }
 
   var snap = {
@@ -364,21 +380,21 @@ export function createAtomicSnapshot(obj, runtimeKeys, lazyKeys) {
       Object.getOwnPropertyNames(target || {}).forEach(function (key) {
         try { delete target[key]; } catch (_) { /* 不可删属性跳过 */ }
       });
-      Object.keys(data || {}).forEach(function (key) {
-        if (hasLazyKey[key] && Object.prototype.hasOwnProperty.call(lazy.raw, key)) return;
-        target[key] = data[key];
-      });
       var lazySource = lazy.materialized ? lazy.cloned : lazy.raw;
-      for (var k = 0; k < lazy.keys.length; k++) {
-        var lk = lazy.keys[k];
-        target[lk] = lazySource[lk];
-      }
-      Object.keys(descriptors || {}).forEach(function (key) {
-        try { Object.defineProperty(target, key, descriptors[key]); }
-        catch (_) {
-          if (Object.prototype.hasOwnProperty.call(descriptors[key], 'value')) target[key] = descriptors[key].value;
+      for (var o = 0; o < keyOrder.length; o++) {
+        var ok = keyOrder[o];
+        if (hasLazyKey[ok] && Object.prototype.hasOwnProperty.call(lazy.raw, ok)) {
+          target[ok] = lazySource[ok];
+        } else if (Object.prototype.hasOwnProperty.call(descriptors, ok)) {
+          try { Object.defineProperty(target, ok, descriptors[ok]); }
+          catch (_) {
+            /* 不可重定义属性退回赋值 */
+            if (Object.prototype.hasOwnProperty.call(descriptors[ok], 'value')) target[ok] = descriptors[ok].value;
+          }
+        } else if (Object.prototype.hasOwnProperty.call(data, ok)) {
+          target[ok] = data[ok];
         }
-      });
+      }
     }
   };
   return snap;

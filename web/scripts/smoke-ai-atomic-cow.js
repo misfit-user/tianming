@@ -147,4 +147,29 @@ test('nested runAtomicMutation isolates inner rollback from outer commit', () =>
   assert.equal(w.c.GM.mapData.regions[0].name, '应天');
 });
 
+test('rollback preserves exact own-key insertion order and JSON.stringify identity', () => {
+  const w = makeWorld();
+  // 确认 mapData 处于键序中间（marker / _listeners 之后）
+  const beforeKeys = Object.keys(w.c.GM);
+  const beforeJson = JSON.stringify(w.c.GM);
+  assert(beforeKeys.indexOf('mapData') > 0 && beforeKeys.indexOf('mapData') < beforeKeys.length - 1);
+
+  const r1 = w.run(() => {
+    w.c.GM.marker.value = 777;
+    return { ok: false, reason: 'untouched-rollback' };
+  });
+  assert.equal(r1.rolledBack, true);
+  assert.deepEqual(Object.keys(w.c.GM), beforeKeys, 'untouched lazy rollback keeps key order');
+  assert.equal(JSON.stringify(w.c.GM), beforeJson, 'untouched lazy rollback keeps JSON.stringify byte-equal');
+
+  const r2 = w.run(() => {
+    w.c.GM.mapData.regions.push({ id: 'tmp', name: '临时' });
+    w.c.GM.extraTransient = 1;
+    return { ok: false, reason: 'mutated-rollback' };
+  });
+  assert.equal(r2.rolledBack, true);
+  assert.deepEqual(Object.keys(w.c.GM), beforeKeys, 'mutated lazy rollback keeps key order');
+  assert.equal(JSON.stringify(w.c.GM), beforeJson, 'mutated lazy rollback keeps JSON.stringify byte-equal');
+});
+
 console.log(JSON.stringify({ suite: 'ai-atomic-cow', passed }));

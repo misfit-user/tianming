@@ -10,6 +10,7 @@ const coreSource = fs.readFileSync(path.join(WEB, 'tm-endturn-core.js'), 'utf8')
 const systemsSource = fs.readFileSync(path.join(WEB, 'tm-endturn-systems.js'), 'utf8');
 const pipelineStepsSource = fs.readFileSync(path.join(WEB, 'tm-endturn-pipeline-steps.js'), 'utf8');
 const hujiSource = fs.readFileSync(path.join(WEB, 'tm-huji-engine.js'), 'utf8');
+const saveLifecycleSource = fs.readFileSync(path.join(WEB, 'tm-save-lifecycle.js'), 'utf8');
 let assertions = 0;
 function ok(value, label) {
   if (!value) throw new Error('[smoke-endturn-transaction-failures] ' + label);
@@ -46,6 +47,7 @@ vm.createContext(ctx);
 vm.runInContext(sourceBetween(coreSource, 'async function _tmRunCriticalEndTurnSystem', 'async function _runPreSubmitPartyClassCalibration'), ctx);
 vm.runInContext(sourceBetween(coreSource, 'async function _runPreSubmitPartyClassCalibration()', 'async function _endTurnInternal'), ctx);
 vm.runInContext(sourceBetween(coreSource, 'function _tmCaptureEndTurnObject', "if (typeof window !== 'undefined') {\n  window._tmMaybeStageTurnResult"), ctx);
+vm.runInContext(sourceBetween(saveLifecycleSource, 'function _tmMapAliasesOfGM', 'function _tmRestoreMapAliases'), ctx);
 vm.runInContext(systemsSource, ctx);
 vm.runInContext(pipelineStepsSource, ctx);
 
@@ -135,6 +137,16 @@ async function main() {
   ctx._tmRollbackEndTurnTransaction(txn, new Error('forced pre-save failure'));
   ok(ctx.GM.marker === 10 && !ctx.GM.calibrationWrite && ctx.P.marker === 'template', 'pre-save failure rolls calibration changes back to click-time state');
   delete ctx.TM.PartyClassActionScheduler;
+
+  // 游戏里 GM.mapData、P.map、P.mapData 是同一张地图（phase8-formal-map 的 syncLiveMapRefs）。回合里改了地图再失败回滚：
+  //   地图回到点击时，三处仍是同一对象。12-02 起 P 那两处不再另克隆一份，回滚后指回恢复出来的 GM.mapData（12-05 补测）
+  resetWorld({ mapData: { regions: [{ id: 'r1', owner: '甲' }] } });
+  ctx.P.map = ctx.P.mapData = ctx.GM.mapData;
+  txn = ctx._tmCaptureEndTurnTransaction();
+  ctx.P.map.regions[0].owner = '乙';
+  ctx._tmRollbackEndTurnTransaction(txn, new Error('map-write-failure'));
+  ok(ctx.GM.mapData.regions[0].owner === '甲' && ctx.P.map === ctx.GM.mapData && ctx.P.mapData === ctx.GM.mapData,
+    'map edits roll back and P.map / P.mapData still share the restored GM.mapData');
 
   resetWorld();
   txn = ctx._tmCaptureEndTurnTransaction();

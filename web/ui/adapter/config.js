@@ -13,7 +13,7 @@ function persistAi() {
   localStorage.setItem('tm_api', text);
   if (localStorage.getItem('tm_api') !== text) throw new Error('配置写后回读不一致');
   try { if (typeof w.tmApplyInsecureTlsConfig === 'function') w.tmApplyInsecureTlsConfig(); } catch (_e) { /* 放行白名单刷新失败不碍保存 */ }
-  if (typeof w.saveP === 'function') w.saveP();
+  if (typeof w.saveP === 'function') w.saveP({ light: true });
 }
 
 // 服务商预设：选中只填地址（Model_ID 由玩家自填，示例仅作提示——方舟等家的 Model_ID 是接入点 ID）
@@ -269,7 +269,7 @@ export function setInference(key, value) {
   } else {
     throw new Error(`未知设置：${key}`);
   }
-  if (typeof w.saveP === 'function') w.saveP();
+  if (typeof w.saveP === 'function') w.saveP({ light: true });
 }
 
 // ---------- 声音（AudioSystem） ----------

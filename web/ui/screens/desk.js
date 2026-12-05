@@ -1050,41 +1050,96 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
     return sum + Math.abs(a / 2);
   }, 0);
-  async function applySettlements() {
-    const gen = ++settleGen;
-    let data = null;
-    try { data = await game.select.settlements(); } catch (err) { console.warn('[newui] 聚落等第读不到，舆图照旧画府城', err); return; }
-    if (gen !== settleGen || !data || !mapRegionList.length) return;
-    map.setSettlements(mapRegionList.map((r, i) => {
+  function buildSettlementList(data, list) {
+    if (!data || !list.length) return null;
+    return list.map((r, i) => {
       const info = data[r.id];
       if (!info) return null;
       const s = settlementOf({ ...info, capital: capitalSet.has(i) }, settleMemo.get(r.id) || null);
       settleMemo.set(r.id, s);
       return { ...s, village: villageFactor(info.mouths, areaOf(r)) };
-    }));
+    });
+  }
+  async function applySettlements() {
+    const gen = ++settleGen;
+    let data = null;
+    try { data = await game.select.settlements(); } catch (err) { console.warn('[newui] 聚落等第读不到，舆图照旧画府城', err); return; }
+    if (gen !== settleGen || !data || !mapRegionList.length) return;
+    map.setSettlements(buildSettlementList(data, mapRegionList));
   }
 
-  // 开局、读档后：舆图换上本剧本的府州，案上绢图重画（带势力名）
+  // 进局、读档墨幕内的一次性预热：热人物列表缓存、通志省道表、以及本国/京师/所在地 2~3 张最常点开的方志小景，
+  // 换取进入游玩后首点人物窗、寻人、方志与势力窗即时响应、不卡顿。
+  async function prewarmWorld() {
+    try {
+      game.select.people({ dead: false });
+      game.select.people({ dead: true });
+    } catch (_e) { /* 预热人物缓存失败不碍进局 */ }
+    if (game.fangzhi && typeof game.fangzhi.circuitsReady === 'function' && !game.fangzhi.circuitsReady()) {
+      try { await game.fangzhi.ensureCircuits(); } catch (_e) { /* 通志省道预热失败按需补拉 */ }
+    }
+    if (!mapRegionList.length || !map.renderView) return;
+    const warmTasks = [];
+    const seen = new Set();
+    const pushRegion = (idx) => {
+      if (idx == null || idx < 0 || idx >= mapRegionList.length) return;
+      const r = mapRegionList[idx];
+      if (!r || !r.id || seen.has('region:' + r.id)) return;
+      seen.add('region:' + r.id);
+      warmTasks.push({ kind: 'region', id: r.id, name: r.name });
+    };
+    pushRegion(capitalIdx);
+    try {
+      const p = game.perspective();
+      if (p && p.location) pushRegion(byPlace(p.location)[0]);
+      const cap = capitalIdx >= 0 ? mapRegionList[capitalIdx] : null;
+      const playerFac = (cap && cap.faction) || (p && p.faction) || '';
+      if (playerFac) warmTasks.push({ kind: 'realm', id: playerFac, name: (factions[playerFac] && factions[playerFac].name) || playerFac });
+    } catch (_e) { /* 读取玩家所在地/本国失败跳过对应预热 */ }
+    for (const item of warmTasks) {
+      try { await sceneryOf(item); } catch (_e) { /* 单张小景预热失败按需补画 */ }
+    }
+  }
+
+  // 开局、读档后：一次性收齐府州、京城、要府与聚落等第，只建 1 遍城郭与林木并在墨幕内等着色器预编译与常用小景预热完成
   async function loadWorld() {
+    const gen = ++settleGen;
+    sceneCache.clear();
+    placeMemo.clear();
     const mr = game.select.mapRegions();
-    factions = (mr && mr.factions) || {};
-    map.setRegions(mr || { regions: [], factions: {} });
-    mapRegionList = (mr && mr.regions) || [];
+    const safeMr = mr || { regions: [], factions: {} };
+    factions = safeMr.factions || {};
+    mapRegionList = safeMr.regions || [];
     // 京城、省会：题名先占位、城郭大一号（名对府州：全名或以之开头）
     const seats = game.select.mapSeats();
     const indexOf = (n) => mapRegionList.findIndex((r) => r.name && (r.name === n || r.name.startsWith(n) || n.startsWith(r.name)));
     const caps = seats.capitals.map((alts) => alts.map(indexOf).find((i) => i >= 0));
     capitalIdx = caps[0] ?? -1;                     // 头一个是本方（区划树里 player 在前）
-    map.setCapitals(caps.filter((i) => i >= 0));
-    capitalSet = new Set(caps.filter((i) => i >= 0));
+    const capIdxList = caps.filter((i) => i >= 0);
+    capitalSet = new Set(capIdxList);
     settleMemo.clear();
     const seatIdx = seats.seats.map(indexOf).filter((i) => i >= 0);
-    map.setImportant(seatIdx);
-    seatNames = new Set([...seatIdx, ...caps.filter((i) => i >= 0)].map((i) => mapRegionList[i].name));
+    seatNames = new Set([...seatIdx, ...capIdxList].map((i) => mapRegionList[i].name));
+    let settlementList = null;
+    if (mapRegionList.length) {
+      try {
+        const settleData = await game.select.settlements();
+        if (gen === settleGen && settleData) settlementList = buildSettlementList(settleData, mapRegionList);
+      } catch (err) { console.warn('[newui] 聚落等第读不到，舆图照旧画府城', err); }
+    }
+    if (typeof map.setWorld === 'function') {
+      await map.setWorld({ regions: safeMr, capitals: capIdxList, important: seatIdx, settlements: settlementList });
+    } else {
+      map.setRegions(safeMr);
+      map.setCapitals(capIdxList);
+      map.setImportant(seatIdx);
+      if (settlementList) map.setSettlements(settlementList);
+    }
     replaceChildren(regionDl, mapRegionList.map((r) => h('option', { value: r.name }, [r.circuit, r.parent].filter(Boolean).join(' · '))));
     await applyFocus();
     marks.refresh();
-    applySettlements();
+    await prewarmWorld();
+    bus.emit('world:ready', {});
   }
   // 回合过后：府州易主就重画疆界、设色与题名（只在真有变化时；同一套府州才比，换了剧本走 loadWorld）
   function syncOwnership() {
@@ -1265,8 +1320,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     }
     return x0 < x1 ? { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 } : null;
   }
+  const sceneryKey = ({ kind, id }) => (kind === 'realm' ? `realm:${facIdOf(id)}` : `${kind}:${id}`);
   async function sceneryOf({ kind, id, name }) {
-    const key = `${kind}:${id}`;
+    const key = sceneryKey({ kind, id });
     if (sceneCache.has(key)) return sceneCache.get(key);
     const list = zhiRegions(kind, id, name);
     const b = boxOf(list);
@@ -1280,6 +1336,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     sceneCache.set(key, c);
     return c;
   }
+  sceneryOf.peek = ({ kind, id }) => sceneCache.get(sceneryKey({ kind, id })) || null;
   // then：镜头落定后（飞的途中会跨层级，跨层级时舆图清掉点选，要点亮须等落定）
   function locateZhi(kind, id, then) {
     const b = boxOf(zhiRegions(kind, id, kind === 'circuit' ? (game.fangzhi.circuit(id) || {}).name : ''));

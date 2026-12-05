@@ -1,6 +1,8 @@
 // @ts-check
 // Generated mechanically from the former reconcile classic-script fragment.
 // Cross-fragment calls are explicit factory dependencies rather than a global bucket.
+import { createAtomicSnapshot } from './atomic-snapshot.js';
+
 export function createReconcile(deps) {
   'use strict';
   if (!deps || !deps.global || !deps.core || !deps.validators) throw new Error('[AIChangeApplier] reconcile dependencies missing');
@@ -1710,30 +1712,34 @@ export function createReconcile(deps) {
     }
   }
 
-  function _captureAIStateObject(obj, runtimeKeys) {
+  var _GM_RUNTIME_KEYS = ['_postTurnJobs', '_postTurnDetachedJobs', '_indices', '_listeners'];
+  var _GM_LAZY_KEYS = ['mapData', 'map'];
+  var _P_RUNTIME_KEYS = ['scenario', '_indices'];
+  var _P_LAZY_KEYS = [
+    'scenarios', 'map', 'mapData', 'characters', 'factions', 'parties', 'classes',
+    'variables', 'events', 'relations', 'items', 'rigidHistoryEvents', 'adminHierarchy'
+  ];
+
+  function _captureAIStateObject(obj, runtimeKeys, lazyKeys) {
     // Preserve runtime ownership before cloning; never detach properties from the live world.
-    var values = {}, descriptors = {};
-    Object.getOwnPropertyNames(obj || {}).forEach(function(key) {
-      var descriptor = Object.getOwnPropertyDescriptor(obj, key);
-      if (!descriptor || key === '_indices') return;
-      var runtime = runtimeKeys && runtimeKeys.indexOf(key) >= 0;
-      if (runtime || descriptor.get || descriptor.set || !descriptor.enumerable || typeof descriptor.value === 'function') {
-        descriptors[key] = descriptor;
-      } else {
-        Object.defineProperty(values, key, {value:descriptor.value, enumerable:true, configurable:true, writable:true});
-      }
-    });
-    var data = (typeof globalThis.deepClone === 'function') ? globalThis.deepClone(values) : JSON.parse(JSON.stringify(values));
-    return {data:data, descriptors:descriptors};
+    return createAtomicSnapshot(obj, runtimeKeys, lazyKeys);
   }
 
   function _restoreAIStateObject(target, snapshot) {
-    Object.getOwnPropertyNames(target || {}).forEach(function(key) { try { delete target[key]; } catch (_) {} });
+    if (snapshot && typeof snapshot.restore === 'function') {
+      snapshot.restore(target);
+      return;
+    }
+    Object.getOwnPropertyNames(target || {}).forEach(function(key) { try { delete target[key]; } catch (_) { /* 不可删属性跳过 */ } });
     Object.keys(snapshot.data || {}).forEach(function(key) { target[key] = snapshot.data[key]; });
     Object.keys(snapshot.descriptors || {}).forEach(function(key) {
       try { Object.defineProperty(target, key, snapshot.descriptors[key]); }
       catch (_) { if (Object.prototype.hasOwnProperty.call(snapshot.descriptors[key], 'value')) target[key] = snapshot.descriptors[key].value; }
     });
+  }
+
+  function _commitAIStateObject(snapshot) {
+    if (snapshot && typeof snapshot.commit === 'function') snapshot.commit();
   }
 
   function _validateAIResultState(G) {
@@ -1762,12 +1768,18 @@ export function createReconcile(deps) {
   function runAtomicMutation(mutator) {
     var G=global.GM, P0=global.P, gs, ps;
     try {
-      gs=_captureAIStateObject(G, ['_postTurnJobs','_postTurnDetachedJobs','_indices']);
-      if(P0) ps=_captureAIStateObject(P0, ['scenario','_indices']);
+      gs=_captureAIStateObject(G, _GM_RUNTIME_KEYS, _GM_LAZY_KEYS);
+      if(P0) {
+        ps=_captureAIStateObject(P0, _P_RUNTIME_KEYS, _P_LAZY_KEYS);
+        gs.linkPeer(ps);
+        ps.linkPeer(gs);
+      }
       var result=mutator({beforeGM:gs.data,beforeP:ps&&ps.data});
       if(result && typeof result.then==='function') throw new Error('atomic mutation must be synchronous');
       var failures=_validateAIResultState(G);
       if(!result || result.ok!==true || failures.length) throw new Error(failures.map(function(f){return f.path+': '+f.reason;}).join('; ') || result && result.reason || 'review write rejected');
+      _commitAIStateObject(gs);
+      _commitAIStateObject(ps);
       _refreshAIIndices(G,P0);
       return result;
     } catch(e) {
@@ -1819,8 +1831,12 @@ export function createReconcile(deps) {
     }
     var gSnapshot, pSnapshot;
     try {
-      gSnapshot = _captureAIStateObject(G, ['_postTurnJobs', '_postTurnDetachedJobs', '_indices']);
-      if (P0 && typeof P0 === 'object') pSnapshot = _captureAIStateObject(P0, ['scenario', '_indices']);
+      gSnapshot = _captureAIStateObject(G, _GM_RUNTIME_KEYS, _GM_LAZY_KEYS);
+      if (P0 && typeof P0 === 'object') {
+        pSnapshot = _captureAIStateObject(P0, _P_RUNTIME_KEYS, _P_LAZY_KEYS);
+        gSnapshot.linkPeer(pSnapshot);
+        pSnapshot.linkPeer(gSnapshot);
+      }
       var result = _applyAITurnChangesUnsafe(aiOutput);
       result = result && typeof result === 'object' ? result : { ok: false, applied: { failed: [{ reason: 'applier returned no result' }] } };
       result.applied = result.applied || { failed: [] };
@@ -1835,11 +1851,13 @@ export function createReconcile(deps) {
         _refreshAIIndices(G, P0);
         return { ok: false, applied: result.applied, rolledBack: true, error: 'AI writeback transaction rejected' };
       }
+      _commitAIStateObject(gSnapshot);
+      _commitAIStateObject(pSnapshot);
       if (perItem && result.applied.failed.length) result.partial = true;
       return result;
     } catch (e) {
-      try { if (gSnapshot) _restoreAIStateObject(G, gSnapshot); } catch (_) {}
-      try { if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot); } catch (_) {}
+      try { if (gSnapshot) _restoreAIStateObject(G, gSnapshot); } catch (_) { /* 尽力恢复 GM */ }
+      try { if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot); } catch (_) { /* 尽力恢复 P */ }
       _refreshAIIndices(G, P0);
       return { ok: false, applied: { failed: [{ reason: String(e && (e.message || e) || 'AI writeback exception') }] }, rolledBack: true, error: e };
     }

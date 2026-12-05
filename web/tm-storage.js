@@ -1494,6 +1494,22 @@ var TM_SaveDB = (function() {
     });
   }
 
+  /** 轻量保存机器级偏好（ai/conf），免在改设置时重写整份 P */
+  function saveProjectPrefs(prefs) {
+    var record = { id: 'project_prefs', timestamp: Date.now(), data: prefs };
+    if (_db && _available) return _put(PROJECT_STORE, record);
+    return _ensureOpen().then(function() { return _put(PROJECT_STORE, record); });
+  }
+
+  /** 读取轻量机器级偏好 */
+  function loadProjectPrefs() {
+    return _ensureOpen().then(function() {
+      return _get(PROJECT_STORE, 'project_prefs');
+    }).then(function(r) {
+      return r ? r.data : null;
+    });
+  }
+
   // ============================================================
   //  旧存档迁移
   // ============================================================
@@ -1739,6 +1755,8 @@ var TM_SaveDB = (function() {
     saveProject: saveProject,
     saveProjectNow: saveProjectNow,
     loadProject: loadProject,
+    saveProjectPrefs: saveProjectPrefs,
+    loadProjectPrefs: loadProjectPrefs,
     migrateFromLocalStorage: migrateFromLocalStorage,
     migrateFromOldDB: migrateFromOldDB,
     isAvailable: function() { return _available; },

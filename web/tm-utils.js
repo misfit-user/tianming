@@ -2030,29 +2030,7 @@ function _trDownloadTxt(txt, turn){
   a.download='shiji_T'+turn+'.txt';a.click();
   if (typeof toast === 'function') toast('\u5DF2\u5BFC\u51FA');
 }
-function saveP(){
-  if(window.tianming&&window.tianming.isDesktop&&typeof TM_SaveDB==='undefined')return false;
-  try{if(typeof TM_SaveDB!=='undefined'&&TM_SaveDB.assertWritable)TM_SaveDB.assertWritable();}
-  catch(storageError){console.warn('[saveP] 存储未就绪，已保留旧配置:',storageError&&storageError.message);return false;}
-  // P 永不该拥有 gameState——合法附带只发生在 60s autosave 的克隆件上(save-lifecycle:1327)。
-  // 存量僵尸(旧 fullLoadGame 格式A遗留·整棵旧局 GM 挂 P 随每次持久化序列化=配额爆炸+启动误恢复已弃旧局)
-  // 在写入咽喉一律斩除(2026-07-04 审查定罪)
-  try { if (P && P.gameState) delete P.gameState; } catch(_zg) {} // arch-ok 僵尸字段斩除·裁定见上
-  // 1. 写入 IndexedDB（主存储，无容量限制）
-  if (typeof TM_SaveDB !== 'undefined') {
-    var _savePFail = function(e) {
-      (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP') : console.warn('[saveP] IndexedDB写入失败:', e); };
-    // 库已开：交浅视图（只 ai 一层另拷、去 key），put 当场把它结构化克隆进库——落的与「先 deepClone(P) 再剥 key」一样，
-    //   省掉一整份 P 的克隆（2026-12-01 实测绍宋 4.7–7.9 秒，另有几百 MB 的回收）。库还没开，或 P 里有结构化克隆不了的东西
-    //   （库以 DataCloneError 拒收），照旧先克隆（克隆不了退 JSON）再落
-    var _now = TM_SaveDB.saveProjectNow ? TM_SaveDB.saveProjectNow(_tmStripAiKeyView(P)) : null;
-    if (_now) _now.catch(function(e) {
-      if (e && e.name === 'DataCloneError') return TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(P)));
-      throw e;
-    }).catch(_savePFail);
-    else TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(P))).catch(_savePFail);
-  }
-  // 2. 写入 localStorage 骨架（轻量，<10KB，用于快速启动）
+function _tmPersistLiteSkeleton() {
   try {
     var lite = {
       scenarios: (P.scenarios || []).map(function(s) { return {id:s.id, name:s.name, era:s.era, role:s.role}; }),
@@ -2066,6 +2044,109 @@ function saveP(){
     localStorage.setItem('tm_P_lite', JSON.stringify(lite));
     localStorage.removeItem('tm_P');
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP] localStorage骨架写入失败:') : console.warn('[saveP] localStorage骨架写入失败:', e); }
+}
+
+var _tmLastSavePPrefsSig = '';
+var _tmLastSavePLibSig = '';
+function _tmProjectPersistSignatures() {
+  if (typeof P === 'undefined' || !P) return { prefs: '', lib: '' };
+  var prefs = '';
+  try {
+    prefs = JSON.stringify({ ai: _tmStripAiKeyView(P).ai, conf: _tmLiteSafeConf(P.conf) });
+  } catch (_e) { /* 序列化失败时强制视为变更 */ prefs = String(Date.now()); }
+  var scns = Array.isArray(P.scenarios) ? P.scenarios : [];
+  var parts = [scns.length];
+  for (var i = 0; i < scns.length; i++) {
+    var s = scns[i];
+    if (!s) continue;
+    parts.push(String(s.id || '') + ':' + String(s.name || '') + ':' + (s._officialModified ? 1 : 0) + ':' + (s._dirtyGen || 0));
+  }
+  parts.push(Array.isArray(P.characters) ? P.characters.length : 0);
+  parts.push(Array.isArray(P.factions) ? P.factions.length : 0);
+  return { prefs: prefs, lib: parts.join('|') };
+}
+
+function _tmSavePIfDirty() {
+  if (typeof P === 'undefined' || !P) return false;
+  var sig = _tmProjectPersistSignatures();
+  if (sig.prefs === _tmLastSavePPrefsSig && sig.lib === _tmLastSavePLibSig) return false;
+  if (sig.lib === _tmLastSavePLibSig) return saveP({ light: true });
+  return saveP();
+}
+if (typeof window !== 'undefined') window._tmSavePIfDirty = _tmSavePIfDirty;
+
+function saveP(options){
+  options = options || {};
+  if(window.tianming&&window.tianming.isDesktop&&typeof TM_SaveDB==='undefined')return false;
+  try{if(typeof TM_SaveDB!=='undefined'&&TM_SaveDB.assertWritable)TM_SaveDB.assertWritable();}
+  catch(storageError){console.warn('[saveP] 存储未就绪，已保留旧配置:',storageError&&storageError.message);return false;}
+  // P 永不该拥有 gameState——合法附带只发生在 60s autosave 的克隆件上(save-lifecycle:1327)。
+  // 存量僵尸(旧 fullLoadGame 格式A遗留·整棵旧局 GM 挂 P 随每次持久化序列化=配额爆炸+启动误恢复已弃旧局)
+  // 在写入咽喉一律斩除(2026-07-04 审查定罪)
+  try { if (P && P.gameState) delete P.gameState; } catch(_zg) { /* 忽略不可删僵尸字段 */ } // arch-ok 僵尸字段斩除·裁定见上
+  var _savePFail = function(e) {
+    (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP') : console.warn('[saveP] IndexedDB写入失败:', e);
+  };
+  // 轻量保存（B1）：只改了 P.conf / P.ai 等机器级配置时，写 tm_P_lite + IDB project_prefs，不重写整份 P。
+  if (options.light === true) {
+    if (typeof TM_SaveDB !== 'undefined' && typeof TM_SaveDB.saveProjectPrefs === 'function') {
+      try {
+        var _prefsView = { ai: _tmStripAiKeyView(P).ai, conf: P.conf || {} };
+        TM_SaveDB.saveProjectPrefs(_prefsView).catch(_savePFail);
+      } catch (_pe) { _savePFail(_pe); }
+    }
+    if (typeof _tmPersistLiteSkeleton === 'function') _tmPersistLiteSkeleton();
+    else {
+      try {
+        localStorage.setItem('tm_P_lite', JSON.stringify({
+          scenarios: (P.scenarios || []).map(function(s) { return {id:s.id, name:s.name, era:s.era, role:s.role}; }),
+          ai: _tmStripAiKeyView(P).ai,
+          conf: _tmLiteSafeConf(P.conf),
+          _hasFullData: true
+        }));
+        localStorage.removeItem('tm_P');
+      } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP] localStorage骨架写入失败:') : console.warn('[saveP] localStorage骨架写入失败:', e); }
+    }
+    try { if (typeof _tmProjectPersistSignatures === 'function') _tmLastSavePPrefsSig = _tmProjectPersistSignatures().prefs; } catch (_se) { /* 签名更新失败不碍保存 */ }
+    return true;
+  }
+  // 1. 写入 IndexedDB（主存储，无容量限制）
+  if (typeof TM_SaveDB !== 'undefined') {
+    // B2：持久化前剔除未改动官方剧本与其地图模板（浅拷视图，零 deepClone；自建/修改剧本原样完整保留）。
+    var _pPersist = (typeof window !== 'undefined' && window.TMOfficialScenarioLoader && typeof window.TMOfficialScenarioLoader.slimProjectForPersistence === 'function')
+      ? window.TMOfficialScenarioLoader.slimProjectForPersistence(P, (typeof GM !== 'undefined' && GM && GM.sid) || '')
+      : P;
+    // 库已开：交浅视图（只 ai 一层另拷、去 key），put 当场把它结构化克隆进库——落的与「先 deepClone(P) 再剥 key」一样，
+    //   省掉一整份 P 的克隆（2026-12-01 实测绍宋 4.7–7.9 秒，另有几百 MB 的回收）。库还没开，或 P 里有结构化克隆不了的东西
+    //   （库以 DataCloneError 拒收），照旧先克隆（克隆不了退 JSON）再落
+    var _now = TM_SaveDB.saveProjectNow ? TM_SaveDB.saveProjectNow(_tmStripAiKeyView(_pPersist)) : null;
+    if (_now) _now.catch(function(e) {
+      if (e && e.name === 'DataCloneError') return TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(_pPersist)));
+      throw e;
+    }).catch(_savePFail);
+    else TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(_pPersist))).catch(_savePFail);
+  }
+  // 2. 写入 localStorage 骨架（轻量，<10KB，用于快速启动）
+  if (typeof _tmPersistLiteSkeleton === 'function') _tmPersistLiteSkeleton();
+  else {
+    try {
+      var lite = {
+        scenarios: (P.scenarios || []).map(function(s) { return {id:s.id, name:s.name, era:s.era, role:s.role}; }),
+        ai: _tmStripAiKeyView(P).ai,
+        conf: _tmLiteSafeConf(P.conf),
+        _hasFullData: true
+      };
+      localStorage.setItem('tm_P_lite', JSON.stringify(lite));
+      localStorage.removeItem('tm_P');
+    } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP] localStorage骨架写入失败:') : console.warn('[saveP] localStorage骨架写入失败:', e); }
+  }
+  try {
+    if (typeof _tmProjectPersistSignatures === 'function') {
+      var _sig = _tmProjectPersistSignatures();
+      _tmLastSavePPrefsSig = _sig.prefs;
+      _tmLastSavePLibSig = _sig.lib;
+    }
+  } catch (_se2) { /* 签名更新失败不碍保存 */ }
   // 桌面 canonical __autosave__.json 只允许完整 P+GM 对局快照。
   // 纯 P 已由上方 IndexedDB project + tm_P_lite 持久化；再写 canonical 会在启动恢复前或退出对局后
   // 把最后一份可恢复游戏降级成无 gameState 的项目文件。
@@ -2281,22 +2362,33 @@ function _tmEmitPRestored(source) {
     var projectRead;
     try { projectRead = TM_SaveDB.loadProject(); }
     catch (error) { console.warn("[restoreP] 项目读取失败:", error && error.message); restoreDesktopProject(); return; }
-    Promise.resolve(projectRead).then(function(fullP) {
+    var prefsRead = (typeof TM_SaveDB.loadProjectPrefs === 'function')
+      ? Promise.resolve(TM_SaveDB.loadProjectPrefs()).catch(function() { return null; })
+      : Promise.resolve(null);
+    Promise.all([Promise.resolve(projectRead), prefsRead]).then(function(pair) {
+      var fullP = pair[0];
+      var latestPrefs = pair[1];
       if (fullP && Array.isArray(fullP.scenarios)) {
-        if (_tmIsIncompleteOfficialProject(fullP)) {
+        if (fullP._officialRefsStripped === true || _tmIsIncompleteOfficialProject(fullP)) {
           _tmApplyMachinePrefsFromProject(fullP);
+          if (latestPrefs) _tmApplyMachinePrefsFromProject(latestPrefs);
           // 不整体丢弃：保留刚注册的官方剧本，仅把用户自建剧本合并回来（修安卓/网页重启自建剧本消失）
           var _mergedN = _tmMergeCustomScenariosFromProject(fullP);
-          console.warn('[restoreP] incomplete official cache from IndexedDB·保留官方·合并自建剧本 ' + _mergedN + ' 个');
+          if (fullP._officialRefsStripped === true) {
+            console.log('[restoreP] 从精简项目恢复配置与自建剧本 ' + _mergedN + ' 个');
+          } else {
+            console.warn('[restoreP] incomplete official cache from IndexedDB·保留官方·合并自建剧本 ' + _mergedN + ' 个');
+          }
           if (_mergedN && typeof showScnManage === 'function' && document.querySelector('.scn-page.show')) {
             showScnManage();
           }
-          _tmEmitPRestored('indexeddb-incomplete-merge-custom');
+          _tmEmitPRestored(fullP._officialRefsStripped === true ? 'indexeddb-slim' : 'indexeddb-incomplete-merge-custom');
           return;
         }
         for (var key in fullP) {
           if (fullP.hasOwnProperty(key) && key !== 'gameState' && key !== '_saveMeta') P[key] = fullP[key]; // 跳僵尸键·与层3同口径
         }
+        if (latestPrefs) _tmApplyMachinePrefsFromProject(latestPrefs);
         _tmRehydrateAiFromDevice(); // IDB project 系剥 key 落盘·此层异步晚到曾冲掉启动时补回的 key(进游戏必重填·2026-07-11)
         _tmRehydrateCallPreferences();
         console.log('[restoreP] 从IndexedDB恢复完整P, scenarios:', P.scenarios.length);
@@ -2305,7 +2397,10 @@ function _tmEmitPRestored(source) {
           showScnManage();
         }
         _tmEmitPRestored('indexeddb');
-      } else { restoreDesktopProject(); }
+      } else {
+        if (latestPrefs) _tmApplyMachinePrefsFromProject(latestPrefs);
+        restoreDesktopProject();
+      }
     }).catch(function(e) {
       (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'restoreP] IndexedDB恢复失败:') : console.warn('[restoreP] IndexedDB恢复失败:', e);
       restoreDesktopProject();
@@ -2390,9 +2485,9 @@ function _tmStripAiKeyInPlace(o){ // 用于 deepClone 出的独立副本：原�
   if(o && o.ai && typeof o.ai==='object'){ try{ delete o.ai.key; if(o.ai.secondary&&typeof o.ai.secondary==='object') delete o.ai.secondary.key; }catch(_){} }
   return o;
 }
-function _tmStripAiKeyView(o){ // 用于直接序列化运行时 P：返回浅拷视图，不改原 o
+function _tmStripAiKeyView(o){ // 用于直接序列化运行时 P：返回浅拷视图，不改原 o（同时剔除派生索引 _indices 免 structuredClone 顺着 Map 拖回整本官方剧本）
   if(!o || !o.ai || typeof o.ai!=='object') return o;
-  var v={},k; for(k in o) if(Object.prototype.hasOwnProperty.call(o,k)) v[k]=o[k];
+  var v={},k; for(k in o) if(Object.prototype.hasOwnProperty.call(o,k) && k!=='_indices') v[k]=o[k];
   var ai={}; for(k in o.ai) if(Object.prototype.hasOwnProperty.call(o.ai,k)) ai[k]=o.ai[k];
   delete ai.key;
   if(ai.secondary&&typeof ai.secondary==='object'){ var s={},k2; for(k2 in ai.secondary) if(Object.prototype.hasOwnProperty.call(ai.secondary,k2)) s[k2]=ai.secondary[k2]; delete s.key; ai.secondary=s; }

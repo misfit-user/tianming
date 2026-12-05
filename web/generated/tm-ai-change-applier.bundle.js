@@ -5151,6 +5151,412 @@
     };
   }
 
+  // web/modules/ai-change-applier/atomic-snapshot.js
+  var ARRAY_MUTATORS = {
+    push: 1,
+    pop: 1,
+    shift: 1,
+    unshift: 1,
+    splice: 1,
+    sort: 1,
+    reverse: 1,
+    fill: 1,
+    copyWithin: 1
+  };
+  var TYPED_ARRAY_MUTATORS = {
+    set: 1,
+    fill: 1,
+    copyWithin: 1,
+    reverse: 1,
+    sort: 1
+  };
+  function _cloneObject(values) {
+    if (typeof globalThis.deepClone === "function") return globalThis.deepClone(values);
+    return JSON.parse(JSON.stringify(values));
+  }
+  function _isTypedArray(v) {
+    return typeof ArrayBuffer !== "undefined" && typeof ArrayBuffer.isView === "function" && ArrayBuffer.isView(v);
+  }
+  function _isObj(v) {
+    return v !== null && typeof v === "object";
+  }
+  function _collectRootRefs(rawMap) {
+    var refs = [];
+    if (!rawMap) return refs;
+    var keys = Object.keys(rawMap);
+    for (var i = 0; i < keys.length; i++) {
+      var v = rawMap[keys[i]];
+      if (!_isObj(v)) continue;
+      refs.push(v);
+      if (keys[i] === "scenarios" && Array.isArray(v)) {
+        for (var j = 0; j < v.length; j++) {
+          var sc = v[j];
+          if (!sc || typeof sc !== "object") continue;
+          if (_isObj(sc.map)) refs.push(sc.map);
+          if (_isObj(sc.mapData)) refs.push(sc.mapData);
+        }
+      }
+    }
+    return refs;
+  }
+  function createAtomicSnapshot(obj, runtimeKeys, lazyKeys) {
+    var values = {};
+    var descriptors = {};
+    var lazyRaw = {};
+    var lazyKeyList = [];
+    var hasLazyKey = /* @__PURE__ */ Object.create(null);
+    var i;
+    if (Array.isArray(lazyKeys)) {
+      for (i = 0; i < lazyKeys.length; i++) hasLazyKey[lazyKeys[i]] = 1;
+    }
+    var canProxy = typeof Proxy === "function" && typeof Reflect !== "undefined" && typeof WeakMap === "function";
+    Object.getOwnPropertyNames(obj || {}).forEach(function(key) {
+      var descriptor = Object.getOwnPropertyDescriptor(obj, key);
+      if (!descriptor || key === "_indices") return;
+      if (descriptor.get && descriptor.get._tmCowBarrier && typeof descriptor.get._tmCowBarrier.materialize === "function") {
+        descriptor.get._tmCowBarrier.materialize();
+        descriptor = Object.getOwnPropertyDescriptor(obj, key);
+        if (!descriptor) return;
+      }
+      var runtime = runtimeKeys && runtimeKeys.indexOf(key) >= 0;
+      if (runtime || descriptor.get || descriptor.set || !descriptor.enumerable || typeof descriptor.value === "function") {
+        descriptors[key] = descriptor;
+      } else if (canProxy && hasLazyKey[key] && _isObj(descriptor.value) && descriptor.configurable && descriptor.writable) {
+        lazyRaw[key] = descriptor.value;
+        lazyKeyList.push(key);
+      } else {
+        Object.defineProperty(values, key, { value: descriptor.value, enumerable: true, configurable: true, writable: true });
+      }
+    });
+    var data = _cloneObject(values);
+    var peers = [];
+    var lazy = {
+      raw: lazyRaw,
+      keys: lazyKeyList,
+      cloned: null,
+      materialized: false,
+      active: true,
+      barrierInstalled: false,
+      proxyTouched: false,
+      rawToProxy: canProxy ? /* @__PURE__ */ new WeakMap() : null,
+      proxyToRaw: canProxy ? /* @__PURE__ */ new WeakMap() : null,
+      replaced: /* @__PURE__ */ Object.create(null)
+    };
+    function unwrapValue(v) {
+      if (lazy.proxyToRaw && _isObj(v) && lazy.proxyToRaw.has(v)) return lazy.proxyToRaw.get(v);
+      return v;
+    }
+    function unwrapArgs(args) {
+      var out = new Array(args.length);
+      for (var k = 0; k < args.length; k++) out[k] = unwrapValue(args[k]);
+      return out;
+    }
+    function unwrapBarrier() {
+      if (!lazy.barrierInstalled || !obj) return;
+      lazy.barrierInstalled = false;
+      for (var k = 0; k < lazy.keys.length; k++) {
+        var key = lazy.keys[k];
+        if (lazy.replaced[key]) continue;
+        var curDesc = Object.getOwnPropertyDescriptor(obj, key);
+        if (curDesc && curDesc.get && curDesc.get._tmCowBarrier === lazy) {
+          Object.defineProperty(obj, key, {
+            value: lazy.raw[key],
+            writable: true,
+            enumerable: true,
+            configurable: true
+          });
+        }
+      }
+    }
+    function materializeSelf() {
+      if (lazy.materialized) return lazy.cloned;
+      lazy.materialized = true;
+      unwrapBarrier();
+      lazy.cloned = _cloneObject(lazy.raw);
+      return lazy.cloned;
+    }
+    function sharesRefWith(otherSnap) {
+      if (!otherSnap || !otherSnap._lazy || !otherSnap._lazy.keys.length) return false;
+      var mine = _collectRootRefs(lazy.raw);
+      var theirs = _collectRootRefs(otherSnap._lazy.raw);
+      for (var a = 0; a < mine.length; a++) {
+        for (var b = 0; b < theirs.length; b++) {
+          if (mine[a] === theirs[b]) return true;
+        }
+      }
+      return false;
+    }
+    function materializeBeforeWrite() {
+      if (lazy.materialized) return;
+      for (var p = 0; p < peers.length; p++) {
+        var peer = peers[p];
+        if (peer && !peer._lazy.materialized && sharesRefWith(peer)) {
+          peer._materializeSelf();
+        }
+      }
+      materializeSelf();
+    }
+    lazy.materialize = materializeBeforeWrite;
+    function ensureSnapshot() {
+      if (lazy.cloned) return lazy.cloned;
+      lazy.cloned = _cloneObject(lazy.raw);
+      return lazy.cloned;
+    }
+    function wrap(target) {
+      if (!lazy.active || lazy.materialized || !_isObj(target)) return target;
+      if (lazy.proxyToRaw.has(target)) return target;
+      var existing = lazy.rawToProxy.get(target);
+      if (existing) return existing;
+      var proxy = new Proxy(target, {
+        get: function(rawTarget, prop) {
+          var desc = Object.getOwnPropertyDescriptor(rawTarget, prop);
+          if (desc && !desc.configurable && !desc.writable && !desc.get) return desc.value;
+          var val;
+          if (rawTarget instanceof Map || rawTarget instanceof Set || rawTarget instanceof Date || rawTarget instanceof RegExp || _isTypedArray(rawTarget)) {
+            val = Reflect.get(rawTarget, prop, rawTarget);
+          } else {
+            val = Reflect.get(rawTarget, prop, rawTarget);
+          }
+          if (!lazy.active || lazy.materialized) {
+            if (typeof val === "function" && (rawTarget instanceof Map || rawTarget instanceof Set || rawTarget instanceof Date || rawTarget instanceof RegExp || _isTypedArray(rawTarget))) {
+              return val.bind(rawTarget);
+            }
+            return val;
+          }
+          if (typeof val === "function") {
+            if (rawTarget instanceof Date) {
+              if (typeof prop === "string" && prop.indexOf("set") === 0) {
+                return function() {
+                  materializeBeforeWrite();
+                  return val.apply(rawTarget, arguments);
+                };
+              }
+              return val.bind(rawTarget);
+            }
+            if (rawTarget instanceof Map) {
+              if (prop === "set" || prop === "delete" || prop === "clear") {
+                return function() {
+                  materializeBeforeWrite();
+                  return val.apply(rawTarget, unwrapArgs(arguments));
+                };
+              }
+              if (prop === "get") {
+                return function(k) {
+                  var u = unwrapValue(k);
+                  var got = rawTarget.has(u) ? rawTarget.get(u) : rawTarget.get(k);
+                  return wrap(got);
+                };
+              }
+              if (prop === "has") {
+                return function(k) {
+                  var u = unwrapValue(k);
+                  return rawTarget.has(u) || rawTarget.has(k);
+                };
+              }
+              if (prop === "forEach") {
+                return function(cb, thisArg) {
+                  rawTarget.forEach(function(v, k) {
+                    cb.call(thisArg, wrap(v), wrap(k), proxy);
+                  });
+                };
+              }
+              if (prop === "values" || prop === "entries" || prop === Symbol.iterator) {
+                return function() {
+                  var it = val.call(rawTarget);
+                  return {
+                    next: function() {
+                      var step = it.next();
+                      if (step.done) return step;
+                      if (prop === "values") return { done: false, value: wrap(step.value) };
+                      return { done: false, value: [wrap(step.value[0]), wrap(step.value[1])] };
+                    },
+                    [Symbol.iterator]: function() {
+                      return this;
+                    }
+                  };
+                };
+              }
+              return val.bind(rawTarget);
+            }
+            if (rawTarget instanceof Set) {
+              if (prop === "add" || prop === "delete" || prop === "clear") {
+                return function() {
+                  materializeBeforeWrite();
+                  return val.apply(rawTarget, unwrapArgs(arguments));
+                };
+              }
+              if (prop === "has") {
+                return function(k) {
+                  var u = unwrapValue(k);
+                  return rawTarget.has(u) || rawTarget.has(k);
+                };
+              }
+              if (prop === "forEach") {
+                return function(cb, thisArg) {
+                  rawTarget.forEach(function(v) {
+                    cb.call(thisArg, wrap(v), wrap(v), proxy);
+                  });
+                };
+              }
+              if (prop === "values" || prop === "keys" || prop === "entries" || prop === Symbol.iterator) {
+                return function() {
+                  var it = val.call(rawTarget);
+                  return {
+                    next: function() {
+                      var step = it.next();
+                      if (step.done) return step;
+                      if (prop === "entries") return { done: false, value: [wrap(step.value[0]), wrap(step.value[1])] };
+                      return { done: false, value: wrap(step.value) };
+                    },
+                    [Symbol.iterator]: function() {
+                      return this;
+                    }
+                  };
+                };
+              }
+              return val.bind(rawTarget);
+            }
+            if (Array.isArray(rawTarget)) {
+              if (ARRAY_MUTATORS[prop]) {
+                return function() {
+                  materializeBeforeWrite();
+                  return val.apply(rawTarget, unwrapArgs(arguments));
+                };
+              }
+              if (prop === "indexOf" || prop === "lastIndexOf" || prop === "includes") {
+                return function(search, fromIdx) {
+                  var u = unwrapValue(search);
+                  return arguments.length > 1 ? val.call(rawTarget, u, fromIdx) : val.call(rawTarget, u);
+                };
+              }
+            }
+            if (_isTypedArray(rawTarget)) {
+              if (TYPED_ARRAY_MUTATORS[prop]) {
+                return function() {
+                  materializeBeforeWrite();
+                  return val.apply(rawTarget, unwrapArgs(arguments));
+                };
+              }
+              return val.bind(rawTarget);
+            }
+            if (rawTarget instanceof RegExp) return val.bind(rawTarget);
+            return val;
+          }
+          return wrap(val);
+        },
+        set: function(rawTarget, prop, value) {
+          if (lazy.active && !lazy.materialized) materializeBeforeWrite();
+          return Reflect.set(rawTarget, prop, unwrapValue(value), rawTarget);
+        },
+        deleteProperty: function(rawTarget, prop) {
+          if (lazy.active && !lazy.materialized) materializeBeforeWrite();
+          return Reflect.deleteProperty(rawTarget, prop);
+        },
+        defineProperty: function(rawTarget, prop, descriptor) {
+          if (lazy.active && !lazy.materialized) materializeBeforeWrite();
+          var nextDesc = descriptor;
+          if (descriptor && Object.prototype.hasOwnProperty.call(descriptor, "value") && lazy.proxyToRaw.has(descriptor.value)) {
+            nextDesc = Object.assign({}, descriptor, { value: lazy.proxyToRaw.get(descriptor.value) });
+          }
+          return Reflect.defineProperty(rawTarget, prop, nextDesc);
+        },
+        setPrototypeOf: function(rawTarget, proto) {
+          if (lazy.active && !lazy.materialized) materializeBeforeWrite();
+          return Reflect.setPrototypeOf(rawTarget, unwrapValue(proto));
+        }
+      });
+      lazy.rawToProxy.set(target, proxy);
+      lazy.proxyToRaw.set(proxy, target);
+      return proxy;
+    }
+    if (canProxy && lazy.keys.length && obj) {
+      lazy.barrierInstalled = true;
+      lazy.keys.forEach(function(key) {
+        var getter = function() {
+          if (!lazy.active || lazy.materialized) return lazy.raw[key];
+          lazy.proxyTouched = true;
+          return wrap(lazy.raw[key]);
+        };
+        getter._tmCowBarrier = lazy;
+        var setter = function(nextVal) {
+          lazy.replaced[key] = true;
+          Object.defineProperty(obj, key, {
+            value: unwrapValue(nextVal),
+            writable: true,
+            enumerable: true,
+            configurable: true
+          });
+        };
+        Object.defineProperty(obj, key, {
+          configurable: true,
+          enumerable: true,
+          get: getter,
+          set: setter
+        });
+      });
+      lazy.keys.forEach(function(key) {
+        Object.defineProperty(data, key, {
+          enumerable: true,
+          configurable: true,
+          get: function() {
+            return ensureSnapshot()[key];
+          },
+          set: function(v) {
+            ensureSnapshot()[key] = v;
+          }
+        });
+      });
+    }
+    var snap = {
+      data,
+      descriptors,
+      _lazy: lazy,
+      _materializeSelf: materializeSelf,
+      linkPeer: function(peer) {
+        if (peer && peers.indexOf(peer) < 0) peers.push(peer);
+      },
+      commit: function() {
+        unwrapBarrier();
+        if (lazy.proxyTouched && lazy.proxyToRaw && obj) {
+          var topKeys = Object.keys(obj);
+          for (var k = 0; k < topKeys.length; k++) {
+            var tk = topKeys[k];
+            var tv = obj[tk];
+            if (_isObj(tv) && lazy.proxyToRaw.has(tv)) obj[tk] = lazy.proxyToRaw.get(tv);
+          }
+        }
+        lazy.active = false;
+      },
+      restore: function(target) {
+        unwrapBarrier();
+        lazy.active = false;
+        Object.getOwnPropertyNames(target || {}).forEach(function(key) {
+          try {
+            delete target[key];
+          } catch (_) {
+          }
+        });
+        Object.keys(data || {}).forEach(function(key) {
+          if (hasLazyKey[key] && Object.prototype.hasOwnProperty.call(lazy.raw, key)) return;
+          target[key] = data[key];
+        });
+        var lazySource = lazy.materialized ? lazy.cloned : lazy.raw;
+        for (var k = 0; k < lazy.keys.length; k++) {
+          var lk = lazy.keys[k];
+          target[lk] = lazySource[lk];
+        }
+        Object.keys(descriptors || {}).forEach(function(key) {
+          try {
+            Object.defineProperty(target, key, descriptors[key]);
+          } catch (_) {
+            if (Object.prototype.hasOwnProperty.call(descriptors[key], "value")) target[key] = descriptors[key].value;
+          }
+        });
+      }
+    };
+    return snap;
+  }
+
   // web/modules/ai-change-applier/reconcile.js
   function createReconcile(deps) {
     "use strict";
@@ -6896,22 +7302,32 @@
         }
       }
     }
-    function _captureAIStateObject(obj, runtimeKeys) {
-      var values = {}, descriptors = {};
-      Object.getOwnPropertyNames(obj || {}).forEach(function(key) {
-        var descriptor = Object.getOwnPropertyDescriptor(obj, key);
-        if (!descriptor || key === "_indices") return;
-        var runtime = runtimeKeys && runtimeKeys.indexOf(key) >= 0;
-        if (runtime || descriptor.get || descriptor.set || !descriptor.enumerable || typeof descriptor.value === "function") {
-          descriptors[key] = descriptor;
-        } else {
-          Object.defineProperty(values, key, { value: descriptor.value, enumerable: true, configurable: true, writable: true });
-        }
-      });
-      var data = typeof globalThis.deepClone === "function" ? globalThis.deepClone(values) : JSON.parse(JSON.stringify(values));
-      return { data, descriptors };
+    var _GM_RUNTIME_KEYS = ["_postTurnJobs", "_postTurnDetachedJobs", "_indices", "_listeners"];
+    var _GM_LAZY_KEYS = ["mapData", "map"];
+    var _P_RUNTIME_KEYS = ["scenario", "_indices"];
+    var _P_LAZY_KEYS = [
+      "scenarios",
+      "map",
+      "mapData",
+      "characters",
+      "factions",
+      "parties",
+      "classes",
+      "variables",
+      "events",
+      "relations",
+      "items",
+      "rigidHistoryEvents",
+      "adminHierarchy"
+    ];
+    function _captureAIStateObject(obj, runtimeKeys, lazyKeys) {
+      return createAtomicSnapshot(obj, runtimeKeys, lazyKeys);
     }
     function _restoreAIStateObject(target, snapshot) {
+      if (snapshot && typeof snapshot.restore === "function") {
+        snapshot.restore(target);
+        return;
+      }
       Object.getOwnPropertyNames(target || {}).forEach(function(key) {
         try {
           delete target[key];
@@ -6928,6 +7344,9 @@
           if (Object.prototype.hasOwnProperty.call(snapshot.descriptors[key], "value")) target[key] = snapshot.descriptors[key].value;
         }
       });
+    }
+    function _commitAIStateObject(snapshot) {
+      if (snapshot && typeof snapshot.commit === "function") snapshot.commit();
     }
     function _validateAIResultState(G) {
       var failures = [];
@@ -6949,14 +7368,20 @@
     function runAtomicMutation(mutator) {
       var G = global.GM, P0 = global.P, gs, ps;
       try {
-        gs = _captureAIStateObject(G, ["_postTurnJobs", "_postTurnDetachedJobs", "_indices"]);
-        if (P0) ps = _captureAIStateObject(P0, ["scenario", "_indices"]);
+        gs = _captureAIStateObject(G, _GM_RUNTIME_KEYS, _GM_LAZY_KEYS);
+        if (P0) {
+          ps = _captureAIStateObject(P0, _P_RUNTIME_KEYS, _P_LAZY_KEYS);
+          gs.linkPeer(ps);
+          ps.linkPeer(gs);
+        }
         var result = mutator({ beforeGM: gs.data, beforeP: ps && ps.data });
         if (result && typeof result.then === "function") throw new Error("atomic mutation must be synchronous");
         var failures = _validateAIResultState(G);
         if (!result || result.ok !== true || failures.length) throw new Error(failures.map(function(f) {
           return f.path + ": " + f.reason;
         }).join("; ") || result && result.reason || "review write rejected");
+        _commitAIStateObject(gs);
+        _commitAIStateObject(ps);
         _refreshAIIndices(G, P0);
         return result;
       } catch (e) {
@@ -7004,8 +7429,12 @@
       }
       var gSnapshot, pSnapshot;
       try {
-        gSnapshot = _captureAIStateObject(G, ["_postTurnJobs", "_postTurnDetachedJobs", "_indices"]);
-        if (P0 && typeof P0 === "object") pSnapshot = _captureAIStateObject(P0, ["scenario", "_indices"]);
+        gSnapshot = _captureAIStateObject(G, _GM_RUNTIME_KEYS, _GM_LAZY_KEYS);
+        if (P0 && typeof P0 === "object") {
+          pSnapshot = _captureAIStateObject(P0, _P_RUNTIME_KEYS, _P_LAZY_KEYS);
+          gSnapshot.linkPeer(pSnapshot);
+          pSnapshot.linkPeer(gSnapshot);
+        }
         var result = _applyAITurnChangesUnsafe(aiOutput);
         result = result && typeof result === "object" ? result : { ok: false, applied: { failed: [{ reason: "applier returned no result" }] } };
         result.applied = result.applied || { failed: [] };
@@ -7020,6 +7449,8 @@
           _refreshAIIndices(G, P0);
           return { ok: false, applied: result.applied, rolledBack: true, error: "AI writeback transaction rejected" };
         }
+        _commitAIStateObject(gSnapshot);
+        _commitAIStateObject(pSnapshot);
         if (perItem && result.applied.failed.length) result.partial = true;
         return result;
       } catch (e) {

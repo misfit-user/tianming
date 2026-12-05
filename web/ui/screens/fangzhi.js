@@ -73,17 +73,26 @@ export function createFangzhi({ root, game, profile, onPerson, onFaction, role =
   };
   // 翻检签：已经往下读了的，新一卷从检签底下开始
   const keepTabs = () => { scroller.scrollTop = Math.min(scroller.scrollTop, left.offsetTop + left.offsetHeight - parseFloat(getComputedStyle(tabs).top)); };
-  // 卷首小景：开窗即先铺素绢，图渲好了换上（同一处只渲一回）
+  // 卷首小景：已预热命中缓存时同步铺图；未命中则等开窗首帧先画出来再离屏补绘淡入，免阻塞点击展开
   let sceneTok = 0;
   function paintScene(kind, id, label) {
     const tok = ++sceneTok;
     pic.classList.remove('ready');
     if (!scenery) return;
-    requestAnimationFrame(() => Promise.resolve(scenery({ kind, id, name: label })).then((c) => {
-      if (tok !== sceneTok || !c) return;
-      replaceChildren(pic, c);
+    const hit = typeof scenery.peek === 'function' ? scenery.peek({ kind, id }) : null;
+    if (hit) {
+      replaceChildren(pic, hit);
       pic.classList.add('ready');
-    }, () => {}));
+      return;
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (tok !== sceneTok) return;
+      Promise.resolve(scenery({ kind, id, name: label })).then((c) => {
+        if (tok !== sceneTok || !c) return;
+        replaceChildren(pic, c);
+        pic.classList.add('ready');
+      }, () => { /* 渲染失败保留素绢底 */ });
+    }));
   }
   function nameplate(sealText, crumbs, title, level) {
     replaceChildren(name, h('span.zw-seal', sealText), h('div', crumbs, h('div.zw-titles', h('h2', title), level ? h('small', level) : null)));

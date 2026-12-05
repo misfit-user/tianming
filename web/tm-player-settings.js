@@ -185,7 +185,7 @@ async function _probeRunContext(tier) {
     if (typeof detectModelContextSize !== 'function') { toast('\u63A2\u6D4B\u51FD\u6570\u672A\u52A0\u8F7D'); return; }
     await detectModelContextSize({ force: true, tier: tier, onProgress: function(msg){ if (typeof showLoading === 'function') showLoading(msg, 50); } });
     if (typeof hideLoading === 'function') hideLoading();
-    if (typeof saveP === 'function') saveP();
+    if (typeof saveP === 'function') saveP({ light: true });
     toast('\u2705 \u4E0A\u4E0B\u6587\u63A2\u6D4B\u5B8C\u6210');
     _refreshBothProbePanels();
   } catch(e) { if (typeof hideLoading === 'function') hideLoading(); var _eh1 = (typeof _tmAiErrHuman === 'function') ? _tmAiErrHuman(e) : null; toast('\u63A2\u6D4B\u5931\u8D25\uFF1A' + (_eh1 || e.message || e)); }
@@ -201,7 +201,7 @@ async function _probeRunOutput(tier) {
     if (typeof showLoading === 'function') showLoading('\u5B9E\u6D4B\u8F93\u51FA\u4E2D\u2026', 20);
     await detectModelOutputLimit({ tier: tier, onProgress: function(msg){ if (typeof showLoading === 'function') showLoading(msg, 50); } });
     if (typeof hideLoading === 'function') hideLoading();
-    if (typeof saveP === 'function') saveP();
+    if (typeof saveP === 'function') saveP({ light: true });
     toast('\u2705 \u8F93\u51FA\u4E0A\u9650\u5B9E\u6D4B\u5B8C\u6210');
     _refreshBothProbePanels();
   } catch(e) { if (typeof hideLoading === 'function') hideLoading(); var _eh2 = (typeof _tmAiErrHuman === 'function') ? _tmAiErrHuman(e) : null; toast('\u5B9E\u6D4B\u5931\u8D25\uFF1A' + (_eh2 || e.message || e)); }
@@ -217,7 +217,7 @@ async function _probeRunEvidence(tier) {
     if (typeof showLoading === 'function') showLoading('模型证据校验中…', 25);
     var r = await probeModelEvidenceAudit({ tier: tier, onProgress: function(msg){ if (typeof showLoading === 'function') showLoading(msg, 55); } });
     if (typeof hideLoading === 'function') hideLoading();
-    if (typeof saveP === 'function') saveP();
+    if (typeof saveP === 'function') saveP({ light: true });
     toast((r && r.score >= 90) ? ('✅ 证据校验通过·' + r.score + '/100') : ('⚠ 证据校验完成·' + ((r && r.score) || 0) + '/100'));
     _refreshBothProbePanels();
   } catch(e) {
@@ -235,7 +235,7 @@ async function _probeRunSelfReport(tier) {
     if (typeof showLoading === 'function') showLoading('\u6A21\u578B\u81EA\u62A5\u4E2D\u2026', 30);
     var r = await probeModelSelfReport({ tier: tier, onProgress: function(msg){ if (typeof showLoading === 'function') showLoading(msg, 50); } });
     if (typeof hideLoading === 'function') hideLoading();
-    if (typeof saveP === 'function') saveP();
+    if (typeof saveP === 'function') saveP({ light: true });
     var warnCt = (r && r.warnings && r.warnings.length) || 0;
     toast(warnCt ? ('\u26A0 \u5B8C\u6210\u00B7 ' + warnCt + ' \u6761\u7591\u4F2A\u8B66\u544A') : '\u2705 \u81EA\u62A5\u6821\u9A8C\u5B8C\u6210');
     _refreshBothProbePanels();
@@ -295,7 +295,7 @@ function _saveSecondaryAPI() {
     if (P.ai) delete P.ai.secondary;
   }
   try { localStorage.setItem('tm_api', JSON.stringify(P.ai)); if(localStorage.getItem('tm_api')!==JSON.stringify(P.ai))throw new Error('readback'); } catch(_) {toast('API 配置未保存，请检查本机存储');return false;}
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   if (sk && su) toast('\u2705 \u6B21\u8981 API \u5DF2\u4FDD\u5B58\u00B7\u95EE\u5BF9/\u671D\u8BAE\u5C06\u8D70\u6B64\u914D\u7F6E');
   else toast('\u2705 \u5DF2\u6E05\u7A7A\u6B21\u8981 API\u00B7\u6240\u6709\u8C03\u7528\u56DE\u9000\u4E3B API');
   // 重新打开设置以刷新状态徽标和探测面板
@@ -306,7 +306,7 @@ function _saveSecondaryAPI() {
 function _toggleSecondaryEnabled(on) {
   if (!P.conf) P.conf = {};
   P.conf.secondaryEnabled = !!on;
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   toast(on ? '\u2705 \u5DF2\u542F\u7528\u6B21 API\u00B7\u95EE\u5BF9/\u671D\u8BAE\u5C06\u8D70\u6B64\u8DEF' : '\u2705 \u5DF2\u5173\u95ED\u6B21 API\u00B7\u6240\u6709\u8C03\u7528\u56DE\u9000\u4E3B API');
   // 刷新设置面板以更新徽标
   try { closeSettings(); openSettings(); } catch(_){}
@@ -316,7 +316,7 @@ function _togglePConf(confKey, on) {
   if (["factionLivingWorldDefault","agentLiveWorldEnabled","factionAgentEnabled","factionGoalStackEnabled","revoltEntityEnabled","useTinyiV3","deterministicCasualties","partyClassLlmEnabled","npcAiPrecision"].indexOf(confKey) >= 0) return false; // 旧调用不能关闭已转正的玩法。
   if (!P.conf) P.conf = {};
   P.conf[confKey] = !!on;
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   // 个体活世界组件切换后·即时同步「活世界演绎·总纲」勾选态(幂等·仅读状态设 checkbox·不递归)
   if (confKey === 'borderInvasionEnabled' || confKey === 'worldReactorBattleEnabled') {
     try { if (typeof _tmSyncLivingWorldMaster === 'function') _tmSyncLivingWorldMaster(); } catch (_e) {}
@@ -359,7 +359,7 @@ function _tmToggleLivingWorldMaster(on) {
     if (typeof _tmSetFactionLivingWorld === 'function') _tmSetFactionLivingWorld(on);
     else if (typeof window !== 'undefined' && typeof window._tmSetFactionLivingWorld === 'function') window._tmSetFactionLivingWorld(on);
   } catch (_e) {}
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') toast(on
     ? '✅ 活世界演绎·总纲已开启（边患真入侵 / 兵败牵动天下）'
     : '✅ 活世界演绎·总纲已关闭（仅关闭边患真入侵 / 兵败牵动天下）');
@@ -388,7 +388,7 @@ function _setAgentMemoryDepth(v) {
   if (!P.conf) P.conf = {};
   var n = Math.max(2, Math.min(parseInt(v, 10) || 6, 40));
   P.conf.agentMemoryDepth = n;
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') toast('✅ 记忆深度设为 ' + n + ' 回合(近 ' + n + ' 回合喂细·更早自动压缩为脉络·agent 仍可主动查全)');
 }
 
@@ -397,7 +397,7 @@ function _setAgentTranscriptRounds(v) {
   if (!P.conf) P.conf = {};
   var n = Math.max(1, Math.min(parseInt(v, 10) || 2, 6));
   P.conf.agentTranscriptRecentRounds = n;
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') toast('✅ 工作上下文窗口设为最近 ' + n + ' 轮(更早折叠为摘要·省 token)');
 }
 
@@ -408,7 +408,7 @@ function _setAiSubcallConcurrency(v) {
   if (n < 0) n = 0;
   if (n > 4) n = 4;
   P.conf.aiSubcallConcurrency = n; // arch-ok 玩家设置项写入·钳位 0-4·同档既有 setter 范式
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') toast(n === 0
     ? '✅ 回合并发已设为跟随平台默认(桌面3·安卓1·最稳)'
     : '✅ 回合并发档位设为 ' + n + (n > 1 ? '(提速·安卓低内存机型若闪退请调回)' : '(串行·最省内存)'));
@@ -420,14 +420,14 @@ function _toggleExperimentalEnabled(on) {
   if (!P.conf) P.conf = {};
   P.conf.experimentalEnabled = !!on;
   if (!P.conf.experimentalMode) P.conf.experimentalMode = 'llm'; // 默认 LLM 模式
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') toast(on ? '✅ 已开启实验模式·请在下方选择 LLM / Agent 模式' : '✅ 已关闭实验模式·一切实验内容回落');
   try { closeSettings(); openSettings(); } catch (_) {}
 }
 function _setExperimentalMode(mode) {
   if (!P.conf) P.conf = {};
   P.conf.experimentalMode = (mode === 'agent') ? 'agent' : 'llm';
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') {
     toast(P.conf.experimentalMode === 'agent'
       ? '🤖 已切到 Agent 模式·回合推演由 AI agent 主动改世界(实验·替换 LLM 管线)'
@@ -456,7 +456,7 @@ function _probeClearCache() {
   delete P.conf._measuredMaxOutput_secondary; // arch-ok
   delete P.conf._ctxCacheKey_secondary; // arch-ok
   delete P.conf._ctxDetectLayer_secondary; // arch-ok
-  if (typeof saveP === 'function') saveP();
+  if (typeof saveP === 'function') saveP({ light: true });
   toast('\u5DF2\u6E05\u9664\u63A2\u6D4B\u7F13\u5B58');
   _refreshBothProbePanels();
 }

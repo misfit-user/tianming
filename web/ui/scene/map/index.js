@@ -1037,12 +1037,14 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       if (k >= 1) zoomTween = null;
     };
   }
-  // 隐藏缩放档（林木、城郭、村舍）初始 visible=false，首次推近才同步编着色器会卡一两百毫秒；建完后异步预编译，不改画面
+  // 隐藏缩放档（林木、城郭、村舍）初始 visible=false，首次推近才同步编着色器会卡一两百毫秒；建完后异步预编译，不改画面。
+  // 返回受时间上限保护的 Promise，供进局/读档墨幕（loadWorld）在撤幕前一次性等齐，游玩首次推近零停顿。
   function precompile() {
-    if (typeof renderer.compileAsync !== 'function') return;
+    if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
     try {
-      Promise.resolve(renderer.compileAsync(scene, camera)).catch(() => { /* 并行编译不可用时照旧按需编译 */ });
-    } catch (_e) { /* 同步预编译异常时照旧按需编译 */ }
+      const p = Promise.resolve(renderer.compileAsync(scene, camera)).catch(() => { /* 并行编译不可用时照旧按需编译 */ });
+      return Promise.race([p, new Promise((r) => setTimeout(r, 4000))]);
+    } catch (_e) { /* 同步预编译异常时照旧按需编译 */ return Promise.resolve(); }
   }
   const mapView = {
     name: 'map',
@@ -1149,6 +1151,40 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     },
     // 府州易主：changes = { 府州下标: 新势力 id }
     // 换一套府州（开局、读档、换剧本）：编号图、疆界、题名一并重做
+    // 进局、读档批量装载（一次收齐府州、京城、要府与聚落等第，只建 1 遍立体城郭与 1 遍林木，免原先四连重建；返回预编译 Promise）
+    setWorld({ regions: next, capitals = [], important = [], settlements = null } = {}) {
+      regions = (next && next.regions) || [];
+      factions = (next && next.factions) || {};
+      if (next && next.primary) primaryRe = primaryOf(next.primary);
+      data.regions = regions;
+      data.factions = factions;
+      ids = idMap(regions);
+      settleCenters();
+      writeIds();
+      regionTex.needsUpdate = true;
+      uniforms.uHover.value = -1;
+      uniforms.uSelected.value = -1;
+      hoverKey = pickKey = '';
+      pairs = null;
+      colorMemo = { realm: new Map(), circuit: new Map() };
+      focusSet = [];
+      uniforms.uFocus.value = 0;
+      lines.setRegions(regions, regionIndexAt);
+      lines.setFocus([]);
+      lines.setHover([]);
+      lines.setPicked([]);
+      applyPolitics();
+      labels.setCapitals(Array.isArray(capitals) ? capitals : []);
+      labels.setImportant(Array.isArray(important) ? important : []);
+      labels.setData(labelData());
+      settle = Array.isArray(settlements) && settlements.length === regions.length ? settlements : null;
+      spotMemo.clear();
+      ringMemo.clear();
+      buildCities();
+      buildTrees();
+      return precompile();
+    },
+    precompile,
     setRegions(next) {
       regions = (next && next.regions) || [];
       factions = (next && next.factions) || {};

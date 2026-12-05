@@ -470,7 +470,18 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
     dScroll.scrollTop = 0;
     const tok = ++dTok;
     dPic.classList.remove('ready');
-    if (scenery) requestAnimationFrame(() => Promise.resolve(scenery({ kind: 'realm', id: key })).then((c) => { if (tok === dTok && c) { replaceChildren(dPic, c); dPic.classList.add('ready'); } }, () => {}));
+    if (scenery) {
+      const hit = typeof scenery.peek === 'function' ? scenery.peek({ kind: 'realm', id: key }) : null;
+      if (hit) {
+        replaceChildren(dPic, hit);
+        dPic.classList.add('ready');
+      } else {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (tok !== dTok) return;
+          Promise.resolve(scenery({ kind: 'realm', id: key })).then((c) => { if (tok === dTok && c) { replaceChildren(dPic, c); dPic.classList.add('ready'); } }, () => { /* 渲染失败保留素绢底 */ });
+        }));
+      }
+    }
     dock.classList.add('on');
     if (!docked) bus.emit('shili:shown', { key });
     docked = true;

@@ -1588,6 +1588,10 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
     _incomingGM = data.gameState;
   }
   if (!_incomingP || !_incomingGM) throw new Error('存档结构不完整：缺少 P/GM');
+  // B2+ 读档一次性还原：若存档省略了官方剧本本体或未改动的官方地图静态几何，在此一次性拉齐再入后续校验与重绑定。
+  if (typeof window !== 'undefined' && window.TMOfficialScenarioLoader && typeof window.TMOfficialScenarioLoader.hydrateLoadedWorld === 'function') {
+    await window.TMOfficialScenarioLoader.hydrateLoadedWorld(_incomingP, _incomingGM);
+  }
   // Capture provenance before defaults can turn an absent collection into an empty array.
   var _culturalRestore = _tmCulturalRestoreOptions(_incomingP, _incomingGM);
   if (_incomingP && _incomingP.gameState) delete _incomingP.gameState;
@@ -2408,6 +2412,12 @@ function _autoSaveSnapshotGM(sourceGM, options){
     if (typeof v === 'function') continue;
     // 原始 / null·直接赋
     if (v === null || typeof v !== 'object') { out[k] = v; continue; }
+    // B2+：GM.mapData 若与官方剧本静态几何一致，仅克隆动态治理字段并附 _officialMapGeoRef，省去 49MB 静态坐标深拷与写盘。
+    if (k === 'mapData' && !options.reuseMutable && typeof window !== 'undefined'
+        && window.TMOfficialScenarioLoader && typeof window.TMOfficialScenarioLoader.slimMapForSave === 'function') {
+      var slimmedMap = window.TMOfficialScenarioLoader.slimMapForSave(v, _snapshotGM.sid);
+      if (slimmedMap) { out[k] = slimmedMap; continue; }
+    }
     // mutable·首次快照深拷；对已经脱离 live GM 的工作副本可安全复用，
     // 让准备后的第二遍过滤不再重复深拷整个世界。
     try { out[k] = options.reuseMutable ? v : deepClone(v); }
@@ -2481,6 +2491,15 @@ function _buildSaveState(options){
       && Object.keys(sourceGM.adminHierarchy).length) {
     if (pSource === sourceP) pSource = Object.assign({}, sourceP);
     delete pSource.adminHierarchy;
+  }
+  // B2：官方剧本不整本进档（仅留 _officialRef 存根与自建/修改剧本），并剥离未改动官方 P.map/P.mapData 模板。
+  if (typeof window !== 'undefined' && window.TMOfficialScenarioLoader
+      && typeof window.TMOfficialScenarioLoader.slimProjectForPersistence === 'function') {
+    pSource = window.TMOfficialScenarioLoader.slimProjectForPersistence(pSource, sourceGM.sid);
+  }
+  if (pSource && Object.prototype.hasOwnProperty.call(pSource, '_indices')) {
+    if (pSource === sourceP) pSource = Object.assign({}, sourceP);
+    delete pSource._indices;
   }
   var pWorking = deepClone(pSource);
   if (options.prepare !== false && typeof _prepareGMForSave === 'function') {
@@ -2751,12 +2770,12 @@ if(_tmHasNativeFs()){
   // 运行局仅通过“读取存档 → 桌面自动存档”由玩家主动恢复。
 }
 
-// 6b. 浏览器端定期保存P + 页面关闭时保存
+// 6b. 浏览器端定期保存P（仅在 P 确有变更时才落盘，游玩期不空刷 186MB）+ 页面关闭时轻量保存骨架
 if(!_tmHasNativeFs()){
   // timer-leak-ok·文件顶层一次性·浏览器端生命周期
-  setInterval(function(){ try{saveP();}catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-audio-theme');}catch(_){}} },120000);
+  setInterval(function(){ try{ if(typeof _tmSavePIfDirty==='function') _tmSavePIfDirty(); else saveP(); }catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-audio-theme');}catch(_){ /* 忽略静默记录异常 */ }} },120000);
 }
-// 页面关闭/刷新时紧急保存P
+// 页面关闭/刷新时紧急保存轻量骨架（原整份 JSON.stringify(P) 186MB 塞入 5MB localStorage 必爆配额并冻页 2-3s）
 window.addEventListener('beforeunload',function(event){
   try{
     if ((_backgroundSavePending||_backgroundSaveInFlight)&&event) {
@@ -2766,13 +2785,10 @@ window.addEventListener('beforeunload',function(event){
       event.returnValue='';
     }
     if(_tmHasNativeFs()) localStorage.removeItem("tm_P");
-    else{
-      localStorage.removeItem("tm_P");
-      if(!(typeof _tmIsIncompleteOfficialProject==="function"&&_tmIsIncompleteOfficialProject(P))){
-        localStorage.setItem("tm_P",JSON.stringify(_tmStripAiKeyView(P)));
-      }
+    else if(typeof _tmPersistLiteSkeleton==='function'){
+      _tmPersistLiteSkeleton();
     }
-  }catch(e){}
+  }catch(e){ /* 关页阶段忽略存储配额或私有模式异常 */ }
 });
 
 // 7. 查漏：推演时奏议数量使用设置中的值

@@ -101,7 +101,7 @@
     var next = { level: nextLevel, cols: nextCols, dialogueFollow: nextFollow };
     if (!root.P.conf) root.P.conf = {}; // arch-ok: 文风设置的唯一写口（玩家设置存 P.conf）
     root.P.conf.wenfeng = next; // arch-ok: 文风设置的唯一写口，整份替换
-    try { if (typeof root.saveP === 'function') root.saveP(); } catch (_) {}
+    try { if (typeof root.saveP === 'function') root.saveP({ light: true }); } catch (_) { /* 忽略持久化异常 */ }
     try { if (typeof root.toast === 'function') root.toast('文风已存：' + summary()); } catch (_) {}
     return next;
   }

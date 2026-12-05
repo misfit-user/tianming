@@ -68,12 +68,22 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     busy = true;
     const cov = cover(document.getElementById('tm-newui-root') || document.body, game, '启 封', '史官正在抄录副本');
     await cov.painted;
+    // 局内启封时，等新局 loadWorld（合并建模+预编译+小景预热）全部落定后再撤墨幕
+    let cancelWait = () => {};
+    const waitWorld = !onLoaded ? new Promise((resolve) => {
+      let off = () => {};
+      const t = setTimeout(() => { off(); resolve(); }, 15000);
+      cancelWait = () => { clearTimeout(t); off(); resolve(); };
+      off = bus.on('world:ready', () => { clearTimeout(t); off(); resolve(); });
+    }) : null;
     try {
       await game.saves.load(s.key);
       j && j.close('ok');
       // 从启幕调卷：墨幕交给进书房那一程，书案摆好再撤
-      if (onLoaded) onLoaded(cov); else cov.done();
+      if (onLoaded) onLoaded(cov);
+      else { await waitWorld; cov.done(); }
     } catch (err) {
+      cancelWait();
       cov.done();
       toast(String(err && err.message || err));
     } finally { busy = false; }

@@ -7,17 +7,17 @@ import { hant } from '../../core/hant.js';
 import { ganzhi, monthName, season, dayName, yearNum } from '../../core/numerals.js';
 
 const SPEEDS = [
-  [0, '停', '暂停（空格）'],
-  [1, '一', '一速 · 二秒一日（数字键 1）'],
-  [2, '二', '二速 · 零点八秒一日（数字键 2）'],
-  [3, '三', '三速 · 零点二五秒一日（数字键 3）']
+  [0, '停', '暂停', '暂停（空格）'],
+  [1, '一', '一速', '一速 · 二秒一日（数字键 1）'],
+  [2, '二', '二速', '二速 · 零点八秒一日（数字键 2）'],
+  [3, '三', '三速', '三速 · 零点二五秒一日（数字键 3）']
 ];
 
 export function clock({ onSettle, onSpeed } = {}) {
   const era = h('b.q-gold');
   const sub = h('span');
   const speed = h('div.speed', { role: 'radiogroup', 'aria-label': '时速' },
-    SPEEDS.map(([v, ch, name]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': name, title: name, dataset: { v }, onclick: () => onSpeed?.(v) }, ch)));
+    SPEEDS.map(([v, ch, name, tip]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': name, title: tip, dataset: { v }, onclick: () => onSpeed?.(v) }, ch)));
   const go = h('button.tuiyan', { type: 'button', onclick: () => onSettle?.() }, '推演');
   const el = h('div.q-clock', h('div.date', era, sub), speed, go);
   el.update = ({ era: e, year, month, day, speed: sp = 0, speedEnabled = false, settling = false, monthlySettling = false, label = '推演' } = {}) => {
@@ -35,9 +35,7 @@ export function clock({ onSettle, onSpeed } = {}) {
       b.setAttribute('aria-checked', speedEnabled && v === sp ? 'true' : 'false');
     }
     speed.dataset.tiaoTitle = '时速';
-    speed.dataset.tiao = speedEnabled
-      ? '全剧本统一三档时速 · 空格停续 · 1/2/3 切速 · 每满三十日自动月结'
-      : '眼下按回合推演，不分时速；点「推演」即过一回合';
+    speed.dataset.tiao = speedEnabled ? '' : '眼下按回合推演，不分时速；点「推演」即过一回合';
     go.disabled = busy;
     go.textContent = monthlySettling ? '月结中' : settling ? '推演中' : label;
     go.style.setProperty('--n', String([...go.textContent].length || 1));   // 字数：舆图为家时它是右下的大朱印，竖排两三个字，样式里按字数缩字

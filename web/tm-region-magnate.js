@@ -153,7 +153,7 @@
         kind: 'event',
         name: '豪强坐大',
         desc: province._magnateCollusion ? '巨室兼并·隐田漏赋·勾结州县' : '巨室兼并·隐田漏赋',
-        econPct: -(0.04 + sev * 0.08),     // -4%~-12% 税基(RegionStatus 再夹 ±25%)
+        econPct: -(0.04 + sev * 0.08),     // -4%~-12% 税基
         minxinPerTurn: -(0.4 + sev * 0.8), // -0.4~-1.2 民心/回合·压向既有民变阈值
         durationTurns: 4,                  // 每回合刷新续命;mp 退下则撤
         source: 'magnate'

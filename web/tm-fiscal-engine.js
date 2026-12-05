@@ -1612,11 +1612,11 @@
     } catch (_) {}
 
     // 地块状态乘子（2026-06-12）：奇观/灾异/圣裁/风云/营造之利 → 地方经济一本账的读取点。
-    // 零状态 = 1 = 行为不变；模块缺位安全。
+    // 零状态 = 1 = 行为不变；模块缺位安全。乘子为 0（状态把岁入减尽）照乘：原先写「|| 1」，0 被当成没状态、照收全额（2026-11-17）。
     var statusMult = 1;
     try {
       var _rs = (typeof TM !== 'undefined' && TM.RegionStatus) || (typeof window !== 'undefined' && window.TM && window.TM.RegionStatus);
-      if (_rs && typeof _rs.econMult === 'function') statusMult = _rs.econMult(div) || 1;
+      if (_rs && typeof _rs.econMult === 'function') { var _sm = Number(_rs.econMult(div)); if (isFinite(_sm) && _sm >= 0) statusMult = _sm; }
     } catch (_) {}
 
     // 「自主」只在没选「折损取最重一项」的旧账路上折（11-11）：统一预算早已不乘；自主经央地博弈逐月压低上解率

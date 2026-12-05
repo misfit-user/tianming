@@ -3,15 +3,21 @@
  *
  * 「状态」= 落在一块地上的持续性境况：奇观(wonder)/灾异(disaster)/圣裁(player·玩家操作)/
  * 风云(event·特殊事件)/营造(building·建筑之利)。每条状态：
- *   { id, kind, name, desc, econPct, minxinPerTurn, startTurn, expiresTurn|null(永续), source }
+ *   { id, kind, name, desc, econPct, minxinPerTurn, startTurn, expiresTurn|null, startDay?, expiresDay?, source }
+ *   两个到期都没有＝长存。
  *
  * 三面齐备（编辑器=宪法/游戏=演绎/AI=感知 铁律）：
- *   引擎面：econMult(div)=Π(1+econPct) 夹 [0.5,1.6] → cascade computeTaxAmount 乘子（状态→经济闭环）；
- *           tick 每回合：过期清除 + minxinPerTurn 摊民心叶（合计夹 ±2/回合）+ 繁荣度缓变
+ *   引擎面：econMult(div)=Π(1+econPct)（每条至多把岁入减到零，不设上限）→ cascade computeTaxAmount 乘子（状态→经济闭环）；
+ *           tick 每回合：过期清除 + minxinPerTurn 摊民心叶（民心不出 0～100）+ 繁荣度缓变
  *           （Δ=f(民心,状态乘子,战乱) 夹 [-2,+1]·地板 5 顶 95——economyBase 之外的「治势」活账）。
- *   写渠道：AI region_status_changes 通道（apply 硬闸：econPct 夹 ±25%·民心 ±2·工期 ≤24 回合·每地 ≤12 条）；
- *           建筑工役（完工投「工成之利」流量小加成·失修撤·拆毁撤）；玩家诏书后果由 AI 经同通道落状态。
- *   认知面：方志「状态」卷逐卡列效（kind 印·效果徽签·余 N 回合/永续·来源）+ _fieldLedger 近账。
+ *   写渠道：AI region_status_changes 通道；建筑工役（完工投「工成之利」流量小加成·失修撤·拆毁撤）；
+ *           玩家诏书后果由 AI 经同通道落状态。
+ *   只拦物理上不可能的（2026-11-17，行动结算稿 3.2、3.4 节）：一条状态让岁入减过十成（econPct < −1）就整条不立，
+ *           invalidReason 给出原因，调用方记未落地。原先把幅度夹到 ±25%、民心每回合 ±2、工期 24 回合、每地 12 条、
+ *           乘子 [0.5,1.6]、民心地板 20——都是为数据好看压 AI 的手，撤了。
+ *   期限按日：durationDays 记到期那天 expiresDay，对着累计日钟（TM.SimTime）判，回合被约见截短也不走样；
+ *           引擎每回合续期的状态（流寇、民变扰攘、豪强、游击盘踞）仍用 durationTurns 记 expiresTurn。
+ *   认知面：方志「状态」卷逐卡列效（kind 印·效果徽签·余 N 日/余 N 回合/永续·来源）+ _fieldLedger 近账。
  *
  * 铁律：乘子收口在 cascade 读取点（不直改聚合值）；零状态 = 乘子 1 = 行为不变。
  * ============================================================ */
@@ -19,7 +25,6 @@
   'use strict';
 
   var KIND_CN = { wonder: '奇观', disaster: '灾异', player: '圣裁', event: '风云', building: '营造' };
-  var MAX_PER_DIV = 12;
 
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : (d === undefined ? 0 : d); }
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
@@ -30,18 +35,41 @@
     return (div && Array.isArray(div.statusEffects)) ? div.statusEffects : [];
   }
 
-  // 规整一条状态（apply 硬闸：白名单字段+幅度封顶——AI/玩家/建筑通道共用）
+  // 累计日钟（TM.SimTime）上的今天；钟没装（编辑器、单测）就按回合折：（回合 − 1）× 每回合天数
+  function simDay(GM) {
+    var ST = (typeof TM !== 'undefined' && TM.SimTime) || (typeof window !== 'undefined' && window.TM && window.TM.SimTime) || null;
+    if (ST && typeof ST.now === 'function' && GM) {
+      try { var d = Number(ST.now(GM)); if (isFinite(d)) return d; }
+      catch (e) { /* 读档版本不对的钟会抛错；这里退回按回合折，不让一个钟挡住全国的状态结算 */ }
+    }
+    var per = (ST && typeof ST.configuredDays === 'function') ? num(ST.configuredDays(), 30) : 30;
+    return Math.max(0, num(GM && GM.turn, 1) - 1) * per;
+  }
+
+  // 一条状态立不立得起来；立不起来给出原因（空串＝立得起来）。只拦物理上不可能的：岁入至多减尽。
+  function invalidReason(raw) {
+    if (!raw || typeof raw !== 'object') return '状态不是对象';
+    if (!String(raw.name || '').trim()) return '状态没有名字';
+    var given = function (v) { return v !== undefined && v !== null && v !== ''; };
+    var ep = Number(raw.econPct), mx = Number(raw.minxinPerTurn);
+    if (given(raw.econPct) && !isFinite(ep)) return 'econPct 不是数';
+    if (given(raw.minxinPerTurn) && !isFinite(mx)) return 'minxinPerTurn 不是数';
+    if (isFinite(ep) && ep < -1) return '岁入至多减尽（econPct 不得小于 -1，实为 ' + ep + '）';
+    if (given(raw.durationDays) && !(Number(raw.durationDays) > 0)) return 'durationDays 须是正数（长存就不写）';
+    if (!(isFinite(ep) && ep) && !(isFinite(mx) && mx) && !raw.desc) return '状态既无效果也无叙述';
+    return '';
+  }
+
+  // 规整一条状态（AI/玩家/建筑通道共用）：白名单字段；物理上不可能的整条不立（见 invalidReason）
   function normalize(raw, GM) {
-    if (!raw || typeof raw !== 'object') return null;
-    var name = String(raw.name || '').trim();
-    if (!name) return null;
+    if (invalidReason(raw)) return null;
+    var name = String(raw.name).trim();
     var kind = KIND_CN[raw.kind] ? raw.kind : 'event';
-    var econPct = clamp(num(raw.econPct, 0), -0.25, 0.25);
-    var minxinPerTurn = clamp(num(raw.minxinPerTurn, 0), -2, 2);
-    if (!econPct && !minxinPerTurn && !raw.desc) return null; // 全空效果且无叙述 = 不立账
+    var econPct = num(raw.econPct, 0);
+    var minxinPerTurn = num(raw.minxinPerTurn, 0);
     var turn = (GM && num(GM.turn, 0)) || 0;
-    var dur = num(raw.durationTurns, NaN);
-    return {
+    var days = num(raw.durationDays, NaN), turns = num(raw.durationTurns, NaN);
+    var fx = {
       id: raw.id || ('zt_' + turn + '_' + name.replace(/\s/g, '').slice(0, 8) + '_' + Math.floor(Math.abs(econPct * 10000) + Math.abs(minxinPerTurn * 100))),
       kind: kind,
       name: name.slice(0, 24),
@@ -49,9 +77,29 @@
       econPct: round4(econPct),
       minxinPerTurn: round2(minxinPerTurn),
       startTurn: turn,
-      expiresTurn: isFinite(dur) && dur > 0 ? turn + Math.min(24, Math.round(dur)) : null,
+      expiresTurn: null,
       source: String(raw.source || '').slice(0, 30)
     };
+    if (isFinite(days) && days > 0) {
+      fx.startDay = simDay(GM);
+      fx.expiresDay = fx.startDay + Math.round(days);
+    } else if (isFinite(turns) && turns > 0) {
+      fx.expiresTurn = turn + Math.round(turns);
+    }
+    return fx;
+  }
+
+  // 余期：按日记的给日数，按回合记的给回合数，长存的给 null（方志、AI 读回共用）
+  function remaining(e, GM) {
+    if (!e) return null;
+    if (e.expiresDay != null && isFinite(Number(e.expiresDay))) return { days: Math.max(0, Math.ceil(Number(e.expiresDay) - simDay(GM))) };
+    if (e.expiresTurn != null && isFinite(Number(e.expiresTurn))) return { turns: Math.max(0, Number(e.expiresTurn) - num(GM && GM.turn, 0)) };
+    return null;
+  }
+  function remainingText(e, GM) {
+    var r = remaining(e, GM);
+    if (!r) return '长存';
+    return r.days != null ? '余' + r.days + '日' : '余' + r.turns + '回合';
   }
 
   function add(div, raw, GM) {
@@ -64,7 +112,6 @@
       return !(e && e.name === fx.name && (e.source || '') === (fx.source || ''));
     });
     div.statusEffects.push(fx);
-    while (div.statusEffects.length > MAX_PER_DIV) div.statusEffects.shift();
     ledger(div, fx.econPct >= 0 ? 1 : -1, '状态「' + fx.name + '」立', GM);
     return fx;
   }
@@ -91,24 +138,25 @@
   }
 
   // 地方经济乘子：cascade computeTaxAmount 的读取点。零状态 = 1（行为不变）。
+  //   每条至多把岁入减到零（1 + econPct 不小于 0）；连乘不再夹 [0.5,1.6]（2026-11-17）。
   function econMult(div) {
     var fx = list(div);
     if (!fx.length) return 1;
     var m = 1;
     for (var i = 0; i < fx.length; i += 1) {
-      if (fx[i] && isFinite(Number(fx[i].econPct))) m *= (1 + clamp(Number(fx[i].econPct), -0.25, 0.25));
+      if (fx[i] && isFinite(Number(fx[i].econPct))) m *= Math.max(0, 1 + Number(fx[i].econPct));
     }
-    return round4(clamp(m, 0.5, 1.6));
+    return round4(m);
   }
 
   // 每回合确定性步（endturn-core·BuildingWorks.tick 之后·final aggregate 之前）：
-  // ①过期状态清除 ②minxinPerTurn 摊民心叶（合计夹 ±2）③繁荣度缓变（有 prosperity 字段才动）
+  // ①过期状态清除（按日记的对日钟、按回合记的对回合）②minxinPerTurn 摊民心叶（民心不出 0～100）③繁荣度缓变（有 prosperity 字段才动）
   // 只扫游戏里那份区划（GM.adminHierarchy）。区划只留游戏里那份（GM），剧本库那份只给开局与编辑器（2026-11-15）；11-14 两份都扫的补丁撤去。
   //   原先只扫剧本库那份：游戏里挂的状态从不过期、状态的民心从不落、繁荣从不漂（11-14 查出）。
   function tick(GM, P) {
     var stat = { expired: 0, minxinTouched: 0, prosperityDrift: 0, activeTotal: 0 };
     if (!GM) return stat;
-    var turn = num(GM.turn, 0);
+    var turn = num(GM.turn, 0), today = simDay(GM);
     var trees = [], seen = typeof Set !== 'undefined' ? new Set() : null;
     [GM.adminHierarchy].forEach(function (AH) {
       if (!AH || typeof AH !== 'object') return;
@@ -125,7 +173,8 @@
             // ① 过期
             var keep = div.statusEffects.filter(function (e) {
               if (!e) return false;
-              if (e.expiresTurn != null && turn >= e.expiresTurn) {
+              var dayDue = e.expiresDay != null && isFinite(Number(e.expiresDay)) && today >= Number(e.expiresDay);
+              if (dayDue || (e.expiresTurn != null && turn >= e.expiresTurn)) {
                 stat.expired += 1;
                 ledger(div, 0, '状态「' + e.name + '」终（期满）', GM);
                 return false;
@@ -134,15 +183,13 @@
             });
             div.statusEffects = keep;
             stat.activeTotal += keep.length;
-            // ② 民心摊叶（状态合计·夹 ±2/回合·地板 20 顶 100）
-            //   地板、顶只拦往那一头走：本就低于 20 的州，负的状态不再把它抬回 20（天启陕西各州民心十一，
-            //   一条「民变扰攘」−0.4 会把它一下抬到 20）；本就高于 100 的同理不往下拽。
+            // ② 民心摊叶（状态合计；民心不出 0～100——物理上限。2026-11-17 起不再夹每回合 ±2、不再设地板 20）
+            //   0、100 只拦往那一头走：本就越界的旧数据不被往回拽。
             var mxSum = 0;
             keep.forEach(function (e) { mxSum += num(e.minxinPerTurn, 0); });
-            mxSum = clamp(mxSum, -2, 2);
             if (mxSum && (div.minxin !== undefined || div.minxinLocal !== undefined)) {
               var cur = num(div.minxin, num(div.minxinLocal, 60));
-              var next = round2(mxSum < 0 ? Math.max(cur + mxSum, Math.min(cur, 20)) : Math.min(cur + mxSum, Math.max(cur, 100)));
+              var next = round2(mxSum < 0 ? Math.max(cur + mxSum, Math.min(cur, 0)) : Math.min(cur + mxSum, Math.max(cur, 100)));
               if (next !== cur) {
                 if (div.minxin !== undefined) div.minxin = next;
                 if (div.minxinLocal !== undefined) div.minxinLocal = next;
@@ -187,6 +234,9 @@
     KIND_CN: KIND_CN,
     list: list,
     normalize: normalize,
+    invalidReason: invalidReason,
+    remaining: remaining,
+    remainingText: remainingText,
     add: add,
     remove: remove,
     econMult: econMult,

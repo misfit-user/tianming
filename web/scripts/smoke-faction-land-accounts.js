@@ -13,7 +13,8 @@
 //     年税入跟着变（原先格子名下找不到账，一律按 1）；账就记在格子名下的中原国，算法与原先一样
 //   ④ 每回合三系统那一步（tm-three-systems-ext.js 的 updateFactionState）：安定按名下的账汇总，领土清单仍是格子。
 //     原先这一步末尾拿汇总用的账名覆盖领土：草原部的领土每回合变成左翼、中翼、右翼，读档又被改回「北原」；
-//     起事者活动范围里的账「山寨」被写进领土，AI 简报里的「流动」标记随之消失（12-05）
+//     起事者活动范围里的账「山寨」被写进领土，AI 简报里的「流动」标记随之消失（12-05）。
+//     剧本给的结构化人口（registered、actual……）原样留着，相对分另记在 populationScore（原先被改写成一个数，12-02 修，12-05 补测）
 // 运行：node web/scripts/smoke-faction-land-accounts.js
 'use strict';
 
@@ -94,7 +95,10 @@ ok(withLeaves === plain && withLeaves !== 1, '账就记在格子名下的中原�
 
 // ④ 每回合三系统那一步
 const rebelAreas = JSON.stringify(rebels.activityAreas);
+central.population = { registered: 180000, actual: 200000, ethnicities: { '汉': 1 } };
+const centralPop = JSON.stringify(central.population);
 ctx.ThreeSystemsExt.updateFactionState();
+ok(JSON.stringify(central.population) === centralPop && central.populationScore > 0, '中原国剧本给的结构化人口原样留着，相对分另记在 populationScore（原先被改写成一个数）' + JSON.stringify({ population: central.population, populationScore: central.populationScore }));
 ok(steppe.stability === 20, '草原部的安定按「北原」底下三笔账汇总（③ 末尾三笔账的安定都是 20）' + JSON.stringify({ stability: steppe.stability }));
 ok(JSON.stringify(steppe.territories) === '["北原"]' && JSON.stringify(steppe.provinceIds) === '["北原"]', '过完这一步，草原部的领土仍是「北原」一格（原先被写成汇总用的账名）' + JSON.stringify({ territories: steppe.territories, provinceIds: steppe.provinceIds }));
 ok(JSON.stringify(rebels.territories) === '[]' && JSON.stringify(rebels.provinceIds) === '[]' && JSON.stringify(rebels.activityAreas) === rebelAreas, '地图上一格都没有的起事者，领土仍为空、活动范围不动（原先活动范围的账被写进领土）' + JSON.stringify({ territories: rebels.territories, provinceIds: rebels.provinceIds, activityAreas: rebels.activityAreas }));

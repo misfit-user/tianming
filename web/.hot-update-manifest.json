@@ -6086,8 +6086,8 @@
     },
     {
       "path": "tm-shell-extras.js",
-      "sha256": "d141061271e3a7fbd836758b489ab4b02f752def3eeeadeae2cc49c24105188a",
-      "size": 86099
+      "sha256": "5b6ae85f330c2e3c549061bbb0c9d9f82bd7999e815df6e438e0c1730134a6b0",
+      "size": 86209
     },
     {
       "path": "tm-shiji-qiju-ui.js",
@@ -6156,7 +6156,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "d772e7f10295a4fdaa1a5cf2e35facfa0e2dcf474734c6e36491e81a2733ca0a",
+      "sha256": "184fcdd99fd61d74f2f11ded85fa615bb2a593a3c45fb01487f28f56b514c4e8",
       "size": 143444
     },
     {

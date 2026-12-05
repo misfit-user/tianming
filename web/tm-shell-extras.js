@@ -628,7 +628,7 @@
     // 3. 紧要之臣·采用 preview-char-full.html 三·右侧栏人物卡片样式 (.gs-cd-*)·点击唤出快速详情面板 (openCharDetail)
     var chars = (GM.chars||[]).filter(function(c){ return c && c.alive !== false && !c.isPlayer; });
     chars.sort(function(a,b){ var ia=(a.importance||0)+(a.loyalty||0)*0.3; var ib=(b.importance||0)+(b.loyalty||0)*0.3; return ib-ia; });
-    // 全部展示·列表容器滚动
+    // 先画 40 张，底下「展开其余 N 位臣工」每点再画 80 张（12-02 起，省一次画几百张卡的内存）·列表容器滚动
     var cp = document.createElement('div');
     cp.className = 'gs-panel p-quick';
     cp.setAttribute('data-panel-key','char');

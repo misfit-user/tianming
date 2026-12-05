@@ -621,6 +621,9 @@ async function _tmPrepareEndTurnBoundary(txn, clickState) {
   // 恢复点与桌面 committed 基线必须先固定为“点击过回合”时的世界；
   // 之后的 LLM/党派/户籍校准属于本回合事务，失败时必须随事务一起回滚。
   await _tmCommitPreEndTurnRecoveryPoint(txn, clickState);
+  // 回合录制：过回合前快照提交之后、校准之前开录（只读，不改推演）。校准属于本回合，党派阶层的 AI 校准会改世界，
+  //   要录进去，重放时才照录下的回答走；存档阶段不录（12-02 起，避开存档时的峰值内存）
+  if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.begin({ transactionId: txn.transactionId, court: !!txn.postTurnCourt });
   await _runPreSubmitPartyClassCalibration();
   return true;
 }
@@ -832,6 +835,7 @@ async function _endTurnCore(options){
   }
   if (_reliability) { _turnScope = _reliability.begin(); _reliability.assertReady(P); _reliability.mark(_turnScope, "prepare"); }
   _turnTxn = _tmCaptureEndTurnTransaction();
+  _turnTxn.postTurnCourt = !!(options && options.postTurnCourt); // 回合录制记下这一回合是不是后朝
   // 必须在后朝标记、busy/commit barrier 及校准写入之前冻结点击时世界。
   var _preCommittedState = _tmCapturePreEndTurnCommittedState(_turnTxn);
   // Freeze the elapsed interval before any asynchronous inference or settings
@@ -855,9 +859,7 @@ async function _endTurnCore(options){
   // 写入 localStorage 标记 tm_pre_endturn_mark·页面刷新后可检测
   // 恢复点是事务的 prepare 阶段：必须先完整提交，才允许进入有副作用的推演。
   try {
-    await _tmPrepareEndTurnBoundary(_turnTxn, _preCommittedState);
-    // 回合录制：在过回合前快照提交后开录，避开存档/校准阶段的高频随机与峰值内存
-    if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.begin({ transactionId: _turnTxn.transactionId, court: !!(options && options.postTurnCourt) });
+    await _tmPrepareEndTurnBoundary(_turnTxn, _preCommittedState); // 里面在存档之后、校准之前开录
     if (_responseRecovery) await _responseRecovery.begin(_turnTxn, options);
   } catch(_psE) {
     (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_psE, 'PreEndTurnSave outer') : console.warn('[PreEndTurnSave outer]', _psE);

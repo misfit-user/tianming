@@ -16,6 +16,8 @@
 //      再改算法就升 VERSION、在这里补一份新版本的金样；拿旧版本的录制来放，重放不认并说清两边各是第几版。
 //   ⑤ 调用处上限（12-02 从 50000 降到 4000）：掷得多时，后面的只记先后，录制上标明；照放时放过记了调用处的那一段，
 //      就按先后给。原先这一段只给没见过的调用处，见过的几处用完自己那串就给真随机，后半段几乎全对不上（12-05）。
+//   ⑥ 从哪起录：过回合前快照提交之后、过回合前校准之前。12-02 把开录挪到校准之后，党派阶层的 AI 校准
+//      （party-class-llm-calibrator，会改世界）没录进去，重放时它要走网络、按 AI 不通处理，世界就和玩家那边不同（12-05）。
 // 运行：node web/scripts/smoke-turn-recorder.js
 'use strict';
 
@@ -200,6 +202,21 @@ function client() {
   const manyReport = R.rec.replayReport().dice;
   ok(replayedMany.every((v, i) => v === rolledMany[i]) && manyReport.miss === 0,
     '照放：前一段按调用处、后一段按先后，' + total + ' 个随机数全对上（原先后一段出自见过的调用处，用完那串就给真随机）' + JSON.stringify(manyReport));
+
+  // ⑥ 从哪起录：装真的 _tmPrepareEndTurnBoundary（过回合前存档、过回合前校准两步），两步换成会掷骰、会问 AI 的桩
+  const E = client();
+  loadFunctions(E.c, 'tm-endturn-core.js', ['_tmPrepareEndTurnBoundary']);
+  E.c._tmCommitPreEndTurnRecoveryPoint = async (txn) => { E.c.rollRaid(); txn.preEndTurnSnapshotId = 'pre-9'; return true; };
+  E.c._runPreSubmitPartyClassCalibration = async () => {
+    await E.c._aiFetchWithRetry('u', { model: 'm1', messages: [{ role: 'user', content: '校准' }] }, null, { id: 'party-class-llm-calibrator' });
+    E.c.rollCourtesy();
+  };
+  await E.c._tmPrepareEndTurnBoundary({ transactionId: 'txn-9', postTurnCourt: true }, {});
+  E.rec.finish('committed', { transactionId: 'txn-9', snapshotId: 'pre-9' });
+  const prep = E.rec.last();
+  eq(prep && [prep.transactionId, prep.court, prep.calls.map((x) => x.id), prep.dice.length, prep.sites.length === 1 && /rollCourtesy/.test(prep.sites[0])],
+    ['txn-9', true, ['party-class-llm-calibrator'], 1, true],
+    '过回合前校准里的 AI 回答与随机数录进本回合（重放时才照录下的回答走），过回合前存档里的不录');
 
   console.log('[smoke-turn-recorder] PASS ' + checks + ' 项：录下回合内 AI 回答与随机数，照着放能原样回出，未录到与提示词变化都记得下');
 })().catch((error) => {

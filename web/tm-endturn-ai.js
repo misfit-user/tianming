@@ -2781,12 +2781,13 @@
       }
       // 方案融入：推演前先①税收级联自然结算 ②区划→七变量聚合 ③注入深化上下文
       try {
-        // ①地方按税制征收 → 分账 → 损耗 → 上解中央（所有税种钱粮布走三账）
-        if (typeof CascadeTax !== 'undefined' && typeof CascadeTax.collect === 'function') {
+        var _clockDrivenAi = !!(ctx && ctx.meta && ctx.meta.clockDriven);
+        // ①地方按税制征收 → 分账 → 损耗 → 上解中央（所有税种钱粮布走三账；即时时钟下由统一 30 日月结落账，AI 推演不重复征）
+        if (!_clockDrivenAi && typeof CascadeTax !== 'undefined' && typeof CascadeTax.collect === 'function') {
           try { CascadeTax.collect(); } catch(_ctE) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_ctE, 'endTurn] CascadeTax.collect') : console.warn('[endTurn] CascadeTax.collect', _ctE); }
         }
-        // ①.5 固定支出（俸禄/军饷/宫廷）—— 三账扣减
-        if (typeof FixedExpense !== 'undefined' && typeof FixedExpense.collect === 'function') {
+        // ①.5 固定支出（俸禄/军饷/宫廷）—— 三账扣减（即时时钟下由统一 30 日月结扣减，AI 推演不重复扣）
+        if (!_clockDrivenAi && typeof FixedExpense !== 'undefined' && typeof FixedExpense.collect === 'function') {
           try { FixedExpense.collect(); } catch(_feE) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_feE, 'endTurn] FixedExpense.collect') : console.warn('[endTurn] FixedExpense.collect', _feE); }
         }
         // ①.6 军事双 schema 同步·GM.armies → GM.population.military.types(派生)·防止后续 _tickMilitarySupply 用陈旧数据

@@ -1,6 +1,7 @@
 // 典章（设置）的内核接口：AI 连接（主、次、生图）、体检、拉取模型、玩法开关、音量。
 // 存法照老面板（tm-patches.js 的 sSaveAPI、sSaveSecondaryAPI、_sSaveImgAPI、_togglePConf），但不经老 DOM：
 // 直接写 P.ai／P.conf，本机 localStorage「tm_api」「tm_api_image」，再 saveP()。写前先问存储可写否（TM_SaveDB.assertWritable）。
+import * as clock from './clock.js';
 const w = window;
 const Pj = () => w.P || {};
 const conf = () => { const p = Pj(); p.conf = p.conf || {}; return p.conf; };
@@ -191,6 +192,13 @@ const TOGGLES = [
     ['talentCohortEnabled', '人才范式渗透', false]
   ]]
 ];
+// 即时时钟自动暂停开关（全剧本统一三档时速 + 三十日统一月结）
+const CLOCK_TOGGLES = ['即时时钟', [
+  ['clock:monthly', '月结完成自动停钟（每满三十日结算后暂停）', 'monthly'],
+  ['clock:battle', '行军遇敌自动停钟', 'battle'],
+  ['clock:interaction', '来函或约见待答自动停钟', 'interaction'],
+  ['clock:modal', '展卷或暂停时自动暂挂时速', 'modal']
+]];
 // 本局开关：存在档里（GM），只在局中列出；走内核 tm-battle-turn.js 的设置处理器（会出提示）
 const GAME_TOGGLES = ['战事（本局）', [
   ['game:_yujiaQinzheng', '御驾亲征·战术战斗（直辖军接敌可亲操此战）', '_tmSetYujiaQinzheng'],
@@ -203,11 +211,18 @@ export function toggles() {
     group,
     rows: rows.map(([key, label, def]) => ({ key, label, on: key === 'officeActivationEnabled' && master ? !!master() : c[key] === undefined ? def : !!c[key] }))
   }));
+  const ap = clock.autoPause();
+  out.unshift({ group: CLOCK_TOGGLES[0], rows: CLOCK_TOGGLES[1].map(([key, label, field]) => ({ key, label, on: !!ap[field] })) });
   const g = w.GM;
   if (g && g.running) out.unshift({ group: GAME_TOGGLES[0], rows: GAME_TOGGLES[1].filter(([, , f]) => typeof w[f] === 'function').map(([key, label]) => ({ key, label, on: !!g[key.slice(5)] })) });
   return out.filter((x) => x.rows.length);
 }
 export function setToggle(key, on) {
+  const clk = CLOCK_TOGGLES[1].find(([k]) => k === key);
+  if (clk) {
+    clock.setAutoPause({ [clk[2]]: !!on });
+    return;
+  }
   const game = GAME_TOGGLES[1].find(([k]) => k === key);
   if (game) {
     if (typeof w[game[2]] !== 'function') throw new Error('内核缺战事开关');

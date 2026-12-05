@@ -6,33 +6,38 @@ import { h } from '../../core/dom.js';
 import { hant } from '../../core/hant.js';
 import { ganzhi, monthName, season, dayName, yearNum } from '../../core/numerals.js';
 
-const SPEEDS = [[0, '停', '暂停'], [1, '一', '一速'], [2, '二', '二速'], [3, '三', '三速']];
+const SPEEDS = [
+  [0, '停', '暂停', '暂停（空格）'],
+  [1, '一', '一速', '一速 · 二秒一日（数字键 1）'],
+  [2, '二', '二速', '二速 · 零点八秒一日（数字键 2）'],
+  [3, '三', '三速', '三速 · 零点二五秒一日（数字键 3）']
+];
 
 export function clock({ onSettle, onSpeed } = {}) {
   const era = h('b.q-gold');
   const sub = h('span');
   const speed = h('div.speed', { role: 'radiogroup', 'aria-label': '时速' },
-    SPEEDS.map(([v, ch, name]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': name, title: name, dataset: { v }, onclick: () => onSpeed?.(v) }, ch)));
+    SPEEDS.map(([v, ch, name, tip]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': name, title: tip, dataset: { v }, onclick: () => onSpeed?.(v) }, ch)));
   const go = h('button.tuiyan', { type: 'button', onclick: () => onSettle?.() }, '推演');
   const el = h('div.q-clock', h('div.date', era, sub), speed, go);
-  el.update = ({ era: e, year, month, day, speed: sp = 0, speedEnabled = false, settling = false, label = '推演' } = {}) => {
+  el.update = ({ era: e, year, month, day, speed: sp = 0, speedEnabled = false, settling = false, monthlySettling = false, label = '推演' } = {}) => {
     era.textContent = e || '';
     const parts = [];
     if (year) parts.push(ganzhi(year));
     if (month) parts.push(season(month), monthName(month) + (day ? dayName(day) : ''));
     sub.textContent = parts.join(' · ');
+    const busy = !!(settling || monthlySettling);
     for (const b of speed.children) {
       const v = +b.dataset.v;
-      b.disabled = !speedEnabled;
+      b.disabled = !speedEnabled || busy;
       b.classList.toggle('on', speedEnabled && v === sp);
       b.classList.toggle('lit', speedEnabled && v > 0 && v <= sp);       // 速档竖条：亮到当前档为止
       b.setAttribute('aria-checked', speedEnabled && v === sp ? 'true' : 'false');
     }
-    // 回合制下调速签按不动：说明挂在整组上（禁用的钮不接指针，悬停落到这一组，样式里 pointer-events: none）
     speed.dataset.tiaoTitle = '时速';
     speed.dataset.tiao = speedEnabled ? '' : '眼下按回合推演，不分时速；点「推演」即过一回合';
-    go.disabled = settling;
-    go.textContent = settling ? '推演中' : label;
+    go.disabled = busy;
+    go.textContent = monthlySettling ? '月结中' : settling ? '推演中' : label;
     go.style.setProperty('--n', String([...go.textContent].length || 1));   // 字数：舆图为家时它是右下的大朱印，竖排两三个字，样式里按字数缩字
   };
   return el;

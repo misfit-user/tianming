@@ -153,6 +153,10 @@
     // 引用规范数据：tm-edict-lifecycle.js 的 EDICT_TYPES/EDICT_STAGES/REFORM_PHASES/RESISTANCE_SOURCES
     // 替代了 2026-04-28 删除的 135 行硬编码死代码（var 提升导致从未生效）
     var tp = '';
+    if (ctx && ctx.meta && ctx.meta.clockDriven && ctx.meta.clockWindow) {
+      var _cw = ctx.meta.clockWindow;
+      tp += '【即时时钟推演窗口】本次推演覆盖自上次推演以来实际经过的 ' + (_cw.elapsedDays || 0) + ' 日（第 ' + (_cw.fromDay || 0) + ' 日 → 第 ' + (_cw.toDay || 0) + ' 日；期间已完成 ' + (_cw.monthlySeq || 0) + ' 次统一 30 日月结，钱粮征支、军工营造与逐日行军均已落账），请按实际 ' + (_cw.elapsedDays || 0) + ' 日跨度裁决本段朝政与天下事，勿按固定回合步长加倍计算。\n';
+    }
     try {
       var _dpv0 = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
       tp += '【诏令推演纲要——9 阶段生命周期·诏令颁布≠政策见效】\n';

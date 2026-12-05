@@ -4,7 +4,7 @@
 // 背景：replay-turn.js 照「回合录制包」把玩家那一回合在本机再跑一遍，跑完拿重放这边提交时的存档
 //   与玩家那边的比。起一整局游戏、过一整回合要好几分钟，这里不跑；这里跑它自己的几样：
 //   ① 读包：.json、.json.gz、带 BOM 的都认得。
-//   ② 认包：格式不对、过回合前存档与录制不是同一回合（快照号、回合数）就不放；
+//   ② 认包：格式不对、录制的版本与本机代码不同、过回合前存档与录制不是同一回合（快照号、回合数）就不放；
 //      带着密钥、当时没提交、没录全、版本不同、回合后存档不是这一回合的结果，照放但要说，后两样不比世界。
 //   ③ 比世界：每跑一次都变的不算——时间段里的毫秒数、字符串里的毫秒、ISO 时间、按时间生成的 36 进制编号、UUID、
 //      耗时统计；时间段外的同样的值照算；真不同的列出路径与两边的值，按顶层键计数，公开的键排在内部账前面，
@@ -30,7 +30,7 @@ const windows = [[T0 - 600000, T0 + 7200000], [T1 - 60000, T1 + 7200000]];
 
 function pkg(over) {
   const recording = Object.assign({
-    format: 'tm-turn-recording', version: 1, app: '1.3.5.3', turn: 5, endTurn: 6, outcome: 'committed',
+    format: 'tm-turn-recording', version: replay.RECORDING_VERSION, app: '1.3.5.3', turn: 5, endTurn: 6, outcome: 'committed',
     snapshotId: 'snap-1', startedAt: T0, endedAt: T0 + 90000, calls: [], sites: [], dice: [], truncated: {}
   }, over && over.recording);
   const before = Object.assign({ GM: { turn: 5, sid: 'sc-x' }, P: { ai: { url: 'https://example.invalid', model: 'm' } }, _preEndturn: { snapshotId: 'snap-1', turn: 5 } }, over && over.before);
@@ -61,6 +61,9 @@ function pkg(over) {
 
   ok(replay.checkPackage({ format: 'tm-turn-recording', version: 1 }, '').errors.length === 1, '拿录制本身当包：不认');
   ok(replay.checkPackage(pkg({ recording: { format: 'x' } }), '').errors.length === 1, '包里录制格式不对：不放');
+  const older = replay.checkPackage(pkg({ recording: { version: replay.RECORDING_VERSION - 1 } }), '1.3.5.3');
+  ok(older.errors.length === 1 && older.errors[0].includes('是 v' + (replay.RECORDING_VERSION - 1) + '，本机代码只认 v' + replay.RECORDING_VERSION),
+    '录制的版本与本机代码不同：不放，说清两边各是第几版 ' + JSON.stringify(older.errors));
   ok(replay.checkPackage(Object.assign(pkg(), { before: null }), '').errors.length === 1, '缺过回合前存档：不放');
 
   const otherSnap = replay.checkPackage(pkg({ before: { _preEndturn: { snapshotId: 'snap-2', turn: 5 } } }), '');

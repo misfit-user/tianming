@@ -16,7 +16,10 @@
   if (TM.TurnRecorder) return;
 
   var FORMAT = 'tm-turn-recording';
-  var VERSION = 1;
+  // v2（12-02）：请求指纹改为流式遍历，调用处改取结构化栈帧（只记函数名，不带接收者类型名），同一个请求、同一处掷骰算出的都与 v1 不同。
+  //   重放只认同一版本：拿 v1 的录制照 v2 放，随机数全对不上，每次请求都报「提示词有变」。v1（12-01）没有发布过。
+  //   改指纹或调用处的写法就升这个号，并在 smoke-turn-recorder.js 补一份新版本的金样。
+  var VERSION = 2;
   // 上限：一回合常见几十次 AI、几百上千次随机数；超出的部分不录，并在录制上标明
   var LIMITS = Object.freeze({ calls: 400, callChars: 2000000, totalChars: 24000000, dice: 300000, diceSites: 4000 });
   var KINDS = { json: true, tools: true, stream: true };
@@ -339,7 +342,7 @@
 
   // 开发侧：照这一盘重放。dice = site（按调用处，默认）| seq（按总顺序）| off（不照放随机数）
   function replay(recording, options) {
-    if (!recording || recording.format !== FORMAT || recording.version !== VERSION) throw new Error('不是可重放的回合录制（格式 ' + FORMAT + ' v' + VERSION + '）');
+    if (!recording || recording.format !== FORMAT || recording.version !== VERSION) throw new Error('不是可重放的回合录制（要 ' + FORMAT + ' v' + VERSION + (recording && recording.format === FORMAT ? '，这一盘是 v' + recording.version : '') + '）');
     options = options || {};
     var index = new Map(), siteIndex = new Map(), bySite = [], unsited = [], seq = [];
     (recording.calls || []).forEach(function(entry) {

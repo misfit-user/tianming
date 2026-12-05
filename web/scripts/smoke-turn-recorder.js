@@ -11,6 +11,9 @@
 //   ② 放：另起一个环境照着放——AI 不联网、照录下的回；随机数换了先后次序也按调用处对上；
 //      报错照原样抛；录里没有的照常联网、记作未录到；提示词变了的记下来。
 //   ③ 收尾对不上本回合的不认；新回合开录时上一盘作「被顶替」收尾；超大的回答不录但照常交给调用方。
+//   ④ 录制格式金样：同一个请求、同一处掷骰，录下的指纹与调用处写法要与本版本的金样一致。12-02 改了这两样的算法却没升版本，
+//      12-01 录的盘照新代码放，随机数全对不上、每次请求都报提示词有变，也没有任何提示（12-05 升到 v2）。
+//      再改算法就升 VERSION、在这里补一份新版本的金样；拿旧版本的录制来放，重放不认并说清两边各是第几版。
 // 运行：node web/scripts/smoke-turn-recorder.js
 'use strict';
 
@@ -103,7 +106,7 @@ function client() {
 
   const tape = A.rec.last();
   eq([tape.format, tape.version, tape.turn, tape.sid, tape.campaignId, tape.timelineId, tape.transactionId, tape.snapshotId, tape.outcome, tape.court],
-    ['tm-turn-recording', 1, 7, 'sc-smoke', 'tmc_smoke', 'tml_smoke', 'txn-7', 'pre-7', 'committed', false], '录制记下回合、剧本、世界身份、过回合前快照与结局');
+    ['tm-turn-recording', 2, 7, 'sc-smoke', 'tmc_smoke', 'tml_smoke', 'txn-7', 'pre-7', 'committed', false], '录制记下回合、剧本、世界身份、过回合前快照与结局');
   eq(tape.calls.map((x) => x.kind + '|' + x.id + '#' + x.n), ['json|sc1#1', 'json|sc1#2', 'tools|sc_office_recall#1', 'stream|sc2#1', 'stream|sc2_prose#1', 'json|boom#1', 'json|huge#1'],
     '只录开录到收尾之间的调用，按种类·子调用·第几次编号');
   eq(JSON.parse(tape.calls[0].value), got.sc1a, '录下的回答与调用方拿到的一致');
@@ -154,6 +157,25 @@ function client() {
   await D.c._aiFetchWithRetry('u', { model: 'm1', messages: [] }, null, { id: 'sc0' });
   D.rec.begin({ transactionId: 'txn-2' });
   eq([D.rec.last().transactionId, D.rec.last().outcome, D.rec.last().calls.length], ['txn-1', 'superseded', 1], '上一盘没收尾就开新的：上一盘作被顶替收尾');
+
+  // ④ 录制格式金样（v1 = 12-01 那版，没有发布过；只留作对照）
+  const GOLDEN = {
+    1: { fp: '3d0827198cf084db', site: 'Object.roll (golden-dice.js:1:36) <- Object.audience (golden-dice.js:2:36)' },
+    2: { fp: '634bab0787b9c257', site: 'roll (golden-dice.js:1:36) <- audience (golden-dice.js:2:36)' }
+  };
+  const G = client();
+  vm.runInContext('var court = { roll() { return Math.random(); } };\nfunction audience() { return court.roll(); }', G.c, { filename: 'golden-dice.js' });
+  G.rec.begin({ transactionId: 'golden' });
+  await G.rec.call('json', { model: 'm1', messages: [{ role: 'user', content: '金样' }] }, { id: 'golden' }, () => Promise.resolve({ ok: 1 }));
+  G.c.audience();
+  G.rec.finish('committed', { transactionId: 'golden' });
+  const version = G.rec.version, golden = GOLDEN[version], gTape = G.rec.last();
+  ok(golden, '录制模块是 v' + version + '：在 GOLDEN 里补一份这个版本的金样');
+  eq({ fp: gTape.calls[0].fp, site: gTape.sites[0] }, golden,
+    '同一个请求、同一处掷骰，指纹与调用处写法要与 v' + version + ' 的金样一致；改了算法就升 VERSION 并补新金样，不然旧录制会被当成同一格式照放');
+  let stale = null;
+  try { client().rec.replay(Object.assign({}, gTape, { version: version - 1 })); } catch (e) { stale = e; }
+  ok(stale && stale.message.includes('这一盘是 v' + (version - 1)), '拿上一版本的录制来放：不认，说清这一盘是第几版 ' + (stale && stale.message));
 
   console.log('[smoke-turn-recorder] PASS ' + checks + ' 项：录下回合内 AI 回答与随机数，照着放能原样回出，未录到与提示词变化都记得下');
 })().catch((error) => {

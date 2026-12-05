@@ -3966,8 +3966,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "48fc5acb48f7d8b3bf823180baf7658627ef0a63f9bef15485fe3cee3a2a4bb2",
-      "size": 393347
+      "sha256": "dc556bd1f656cde67c407d7404af5ae8e905fb83ac08dcb1589e9627dfaa2eed",
+      "size": 393514
     },
     {
       "path": "styles.css",
@@ -4181,8 +4181,8 @@
     },
     {
       "path": "tm-border-risk.js",
-      "sha256": "7ba38cfd004d5a1bec5e3f9aea640a0d3d35e64d1af9af4fc9d5a6fd0db2a217",
-      "size": 23311
+      "sha256": "54af6d4ff3bedb307e29b4c827d158a912ef95eab289d31fbcb53f61d3d90f30",
+      "size": 25893
     },
     {
       "path": "tm-building-orders.js",
@@ -4536,8 +4536,8 @@
     },
     {
       "path": "tm-economy-engine.js",
-      "sha256": "d23a80bb078327a1ed1d392fb7e88e0c94cc26f6888b9ef793abf2da1540cbef",
-      "size": 160221
+      "sha256": "c6ca2c052f623a7f8abd5e61ec258fe5870ca7a50309872a1fd709343d2b4ed8",
+      "size": 160503
     },
     {
       "path": "tm-economy.js",
@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-helpers.js",
-      "sha256": "d289119853f0f23b0298ac969148af1ecb84a8ce806b7530e19202949cb1f205",
-      "size": 151737
+      "sha256": "f3b5401d569d98e580990332f9d6f9c0b7aaa142495db130415e4946ff104ab5",
+      "size": 152727
     },
     {
       "path": "tm-endturn-loading.js",
@@ -4721,8 +4721,8 @@
     },
     {
       "path": "tm-endturn-province.js",
-      "sha256": "40722620bed04e6cb564e6da07462389f7356bd209f6e17f38fa20af5de50009",
-      "size": 121463
+      "sha256": "991f4f92b232d5cc05bc146038881ffcb77b177f810fe6fb3ae7cf13552abb6e",
+      "size": 122796
     },
     {
       "path": "tm-endturn-qiaozhi.js",
@@ -4861,8 +4861,8 @@
     },
     {
       "path": "tm-faction-membership.js",
-      "sha256": "285b1f37cf424456355808ffd0c79f55374d4911991cf33833eb25df9d307998",
-      "size": 65666
+      "sha256": "cd24dd3d7d04e01ea75f2d7dde6897cda0291f004cd082de95c91795ae747dae",
+      "size": 70022
     },
     {
       "path": "tm-faction-npc-chaoyi.js",
@@ -4971,8 +4971,8 @@
     },
     {
       "path": "tm-fiscal-engine.js",
-      "sha256": "5a5ac2b9f8d85472ebbcc3f7bfab6059bf78c0e6b0b860fe4aa158daa260bc71",
-      "size": 180478
+      "sha256": "b698ee1bf26a5a9e643e43693e99bc81783f3889325cf5f35bcd7fac3fe0b5a8",
+      "size": 185300
     },
     {
       "path": "tm-fiscal-local-expense.js",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "tm-fiscal-statements.js",
-      "sha256": "5f0c029aba35055601f4a4b16e90575ae0b6b1db87bd820c2230e6de4164ac4d",
-      "size": 29036
+      "sha256": "4f569ed8db2ab33efcb58110717f48033bc230fe11808df5a089410d6bbc2d25",
+      "size": 35409
     },
     {
       "path": "tm-fiscal-ui.js",
@@ -5021,8 +5021,8 @@
     },
     {
       "path": "tm-guoku-engine.js",
-      "sha256": "55aae6c5a1d431f2e4b835f7fd33a93c8808bfa8fdabde4692bc9a7be4ac3dc2",
-      "size": 164474
+      "sha256": "c0f2dbf0b8dee02d8e5b3837e6ae38ea4316ac2ed2ed359030a476882539f57c",
+      "size": 164969
     },
     {
       "path": "tm-guoku-panel.js",
@@ -5091,8 +5091,8 @@
     },
     {
       "path": "tm-huji-engine.js",
-      "sha256": "ba90c07d9e2c0e3de6c92cd105b8228584524e710b50bde3a32cc3deb30c8fd2",
-      "size": 157998
+      "sha256": "14a8fe7162af1ddc5d7ded79a65a039bd59bc1e3d92b520ce966ef0e61b0356c",
+      "size": 159702
     },
     {
       "path": "tm-huji-governance-loop.js",
@@ -5111,8 +5111,8 @@
     },
     {
       "path": "tm-indices.js",
-      "sha256": "077a11ccd7d215a118b05a64fc1c0d2d8af11eb99e205cff7635cd59dd5e8cd9",
-      "size": 68870
+      "sha256": "2295692cc42db46305bdaa1bf5c2ac2719cf371ed727db123a665a1e849ba410",
+      "size": 70151
     },
     {
       "path": "tm-influence-groups.js",
@@ -5616,8 +5616,8 @@
     },
     {
       "path": "tm-minxin-ledger.js",
-      "sha256": "db0a0931e7d3468574a26dfa7a80aa210330864bd30902373bd6b9f361b9bd8a",
-      "size": 48450
+      "sha256": "7dc0f890ad1002b569071ccc077fd622da0fa8dbbe72868710edbedc1e20349f",
+      "size": 50699
     },
     {
       "path": "tm-minxin-pressure-actions.js",
@@ -5946,8 +5946,8 @@
     },
     {
       "path": "tm-promotion.js",
-      "sha256": "70d08a92e9abe1fccac19dced59eced8625ae5fd026015c9db082d7b09f9df7c",
-      "size": 20851
+      "sha256": "07629d926db8cc0ca11fcea6cdb9e99bf748b9ab7181a90818cc2b9b4ba85b57",
+      "size": 22433
     },
     {
       "path": "tm-prompt-composer.js",
@@ -5961,8 +5961,8 @@
     },
     {
       "path": "tm-public-treasury.js",
-      "sha256": "2b92a37eadde50017f4330443df1565448565540e5e473a4c93c9e0eea379803",
-      "size": 44503
+      "sha256": "f6b7b7f4752d0c65a5edd4b173028eed7086c49002b9a764dbb703a4744815a7",
+      "size": 45676
     },
     {
       "path": "tm-qiju-ledger.js",
@@ -6156,7 +6156,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "87f2533d36f0f24b06ffc6856cc7ec1b6c632429ba337022aee0237a098dff17",
+      "sha256": "1f9ebc250fca45e517e432e3bb52f8b8fef79154950f64ba366eecb654c1669a",
       "size": 143444
     },
     {

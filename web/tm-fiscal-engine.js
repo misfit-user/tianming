@@ -118,7 +118,16 @@
 
   function clone(value) {
     if (!value || typeof value !== 'object') return value;
-    return JSON.parse(JSON.stringify(value));
+    return (global.FiscalStatement && global.FiscalStatement.fastClone) ? global.FiscalStatement.fastClone(value) : JSON.parse(JSON.stringify(value));
+  }
+  function _ebComplete(eb) {
+    return !!(eb && typeof eb.farmland === 'number' && typeof eb.arableLand === 'number' && typeof eb.households === 'number' && typeof eb.mouths === 'number' && typeof eb.ding === 'number' && typeof eb.commerceCoefficient === 'number' && typeof eb.commerceVolume === 'number' && typeof eb.maritimeTradeVolume === 'number' && typeof eb.saltProduction === 'number' && typeof eb.mineralProduction === 'number' && typeof eb.horseProduction === 'number' && typeof eb.fishingProduction === 'number' && typeof eb.imperialFarmland === 'number' && eb.imperialAssets && typeof eb.postRelays === 'number' && typeof eb.kejuQuota === 'number' && Array.isArray(eb.disasterRecord) && typeof eb.landsAnnexed === 'number' && typeof eb.landsReclaimed === 'number' && typeof eb.landsSurveyed === 'number' && typeof eb.roadQuality === 'number');
+  }
+  function _shallowFiscalDiv(node, cloneEcon) {
+    var d = Object.assign({}, node), tg = node.tags, eb = node.economyBase;
+    if (!tg || typeof tg.hasPort !== 'boolean' || typeof tg.saltRegion !== 'boolean' || typeof tg.mineralRegion !== 'boolean' || typeof tg.horseRegion !== 'boolean' || typeof tg.fishingRegion !== 'boolean' || typeof tg.imperialDomain !== 'boolean') d.tags = tg ? Object.assign({}, tg) : {};
+    if (cloneEcon || !_ebComplete(eb)) { d.economyBase = eb ? Object.assign({}, eb) : {}; if (eb && eb.imperialAssets) d.economyBase.imperialAssets = Object.assign({}, eb.imperialAssets); if (eb && Array.isArray(eb.disasterRecord)) d.economyBase.disasterRecord = eb.disasterRecord.slice(); }
+    return d;
   }
 
   function getGame(G) {
@@ -655,14 +664,16 @@
     ['money','grain','cloth'].forEach(function(k) { to[k] = fiscalRound(to[k] + safeNumber(from && from[k], 0) * (factor == null ? 1 : factor)); });
     return to;
   }
-  function ownedBudgetDivisions(G, fac) {
-    var all = [], byId = Object.create(null), byMapId = Object.create(null), byName = Object.create(null), roots = Object.create(null), found = [], seen = Object.create(null);
-    walkAdminDivisions(G, function(n, parent, key) {
-      all.push(n); roots[n.id || n.name] = key;
-      if(n.id)byId[n.id]=n;
-      if(n.mapRegionId)byMapId[n.mapRegionId]=n;
-      if(n.name){if(!byName[n.name])byName[n.name]=[];byName[n.name].push(n);}
-    }, { leafOnly: true });
+  function _budgetLeafIndex(G, cache) {
+    if (cache && cache.leafIndex) return cache.leafIndex;
+    var all = [], byId = Object.create(null), byMapId = Object.create(null), byName = Object.create(null), roots = Object.create(null), parents = Object.create(null);
+    walkAdminDivisions(G, function(n, parent, key) { all.push(n); roots[n.id || n.name] = key; if (parent) parents[n.id || n.name] = parent; if(n.id)byId[n.id]=n; if(n.mapRegionId)byMapId[n.mapRegionId]=n; if(n.name){if(!byName[n.name])byName[n.name]=[];byName[n.name].push(n);} }, { leafOnly: true });
+    var idx = { all:all, byId:byId, byMapId:byMapId, byName:byName, roots:roots, parents:parents };
+    if (cache) cache.leafIndex = idx;
+    return idx;
+  }
+  function ownedBudgetDivisions(G, fac, cache) {
+    var idx = _budgetLeafIndex(G, cache), all = idx.all, byId = idx.byId, byMapId = idx.byMapId, byName = idx.byName, roots = idx.roots, found = [], seen = Object.create(null);
     function add(n) { var id = n && (n.id || n.name); if (id && !seen[id]) { seen[id] = true; found.push(n); } }
     function own(v) { return v === fac.id || v === fac.name; }
     function named(name){
@@ -708,15 +719,14 @@
     var loss = fiscalRound(gross * Math.max(0, Math.min(1, safeNumber(fiscal.logisticsLoss, safeNumber(ctx.logisticsLoss, 0)))));
     return { toCentral: fiscalRound(gross - loss), cunliu: fiscalRound(available - gross), skimmed: skim, lostInTransit: loss };
   }
-  function budgetRevenue(G, fac, cfg, turnDays, divisions) {
+  function budgetRevenue(G, fac, cfg, turnDays, divisions, cache) {
     var totals = { central:resourceZero(), localRetain:resourceZero(), nominal:resourceZero(), grossCollected:resourceZero(), skimmed:resourceZero(), lostTransit:resourceZero(), divisionCount:divisions.length, contribByCategory:{}, sourcesByResource:{money:{},grain:{},cloth:{}} };
     totals.collection={money:global.FiscalStatement.collectionZero(),grain:global.FiscalStatement.collectionZero(),cloth:global.FiscalStatement.collectionZero()};
-    var rows = [], taxes = normalizeTaxListForCascade(G, cfg), parents={};
-    walkAdminDivisions(G,function(n,parent){if(parent)parents[n.id||n.name]=parent;},{leafOnly:true});
+    var rows = [], taxes = normalizeTaxListForCascade(G, cfg), parents = _budgetLeafIndex(G, cache).parents;
     var ctx = { game:G, fiscalConfig:cfg, accountingV2:true, turnDays:turnDays, turnFracOfYear:turnDays/360,
       centralLocalRules:cfg.centralLocalRules || {}, logisticsLoss:safeNumber(cfg.logisticsLoss, 0) };
     divisions.forEach(function(node) {
-      var div = clone(node), fd = div.fiscalDetail || {}, live = div.fiscal || {};
+      var div = _shallowFiscalDiv(node), fd = div.fiscalDetail || {}, live = div.fiscal || {};
       div.fiscal = Object.assign({}, fd, live);
       if(Array.isArray(G.activeDisasters)){
         var reduction={farmland:0,commerceVolume:0};
@@ -782,18 +792,20 @@
     return index;
   }
   function fundingRegionIds(opts, nodeIndex) {
-    opts=opts||{};var G=getGame(opts.game),fac=budgetFaction(G,opts.faction),divs=opts.divisions||ownedBudgetDivisions(G,fac),key=String(opts.regionId||''),selected={};
-    if(!key)return [];
-    if(key===fac.id||key===fac.name)return divs.map(function(n){return n.id||n.name;});
-    function gather(node){var groups=childArrays(node);if(groups.some(function(a){return a.length;}))groups.forEach(function(a){a.forEach(gather);});else if(node)selected[node.id||node.name]=true;}
+    opts=opts||{};var G=getGame(opts.game),cache=opts._cache,fac=budgetFaction(G,opts.faction),divs=opts.divisions||ownedBudgetDivisions(G,fac,cache),key=String(opts.regionId||'');
+    if(!key)return []; if(key===fac.id||key===fac.name)return divs.map(function(n){return n.id||n.name;});
+    if(!nodeIndex&&cache)nodeIndex=cache.fundingNodes||(cache.fundingNodes=fundingNodeIndex(G));
     var exact=[],names=[];
-    if(nodeIndex){exact=nodeIndex.ids.get(key)||[];names=nodeIndex.names.get(key)||[];}
-    else walkAdminDivisions(G,function(n){if(n.id===key)exact.push(n);else if(n.name===key)names.push(n);},{leafOnly:false});
-    (exact.length?exact:names).forEach(gather);
+    if(nodeIndex){exact=nodeIndex.ids.get(key)||[];names=nodeIndex.names.get(key)||[];}else walkAdminDivisions(G,function(n){if(n.id===key)exact.push(n);else if(n.name===key)names.push(n);},{leafOnly:false});
+    var roots=exact.length?exact:names; if(!roots.length)return [];
+    var posMap=cache&&cache.ownedPosByDivs&&cache.ownedPosByDivs.get(divs);
+    if(!posMap&&cache){if(!cache.ownedPosByDivs)cache.ownedPosByDivs=new WeakMap();posMap=new Map();for(var pi=0;pi<divs.length;pi++)posMap.set(divs[pi].id||divs[pi].name,pi);cache.ownedPosByDivs.set(divs,posMap);}
+    if(posMap){var picked=[],seenSel=Object.create(null);(function gf(node){var gs=childArrays(node);if(gs.some(function(a){return a.length;}))gs.forEach(function(a){a.forEach(gf);});else if(node){var id=node.id||node.name;if(!seenSel[id]&&posMap.has(id)){seenSel[id]=true;picked.push(id);}}})(roots.length===1?roots[0]:{children:roots});if(picked.length>1)picked.sort(function(a,b){return posMap.get(a)-posMap.get(b);});return picked;}
+    var selected={}; (function g(node){var gs=childArrays(node);if(gs.some(function(a){return a.length;}))gs.forEach(function(a){a.forEach(g);});else if(node)selected[node.id||node.name]=true;})(roots.length===1?roots[0]:{children:roots});
     return divs.filter(function(n){return selected[n.id||n.name];}).map(function(n){return n.id||n.name;});
   }
-  function budgetExpenses(G, fac, cfg, days, divisions, revenueRows) {
-    var fixed = cfg.fixedExpense || {}, ratio = days/30, fundingIndex=Object.create(null), fundingNodes=null, revenueIndex=Object.create(null);
+  function budgetExpenses(G, fac, cfg, days, divisions, revenueRows, cache) {
+    var fixed = cfg.fixedExpense || {}, ratio = days/30, fundingIndex=Object.create(null), fundingNodes=(cache&&cache.fundingNodes)||null, revenueIndex=Object.create(null);
     (revenueRows||[]).forEach(function(row){if(!Object.prototype.hasOwnProperty.call(revenueIndex,String(row.id)))revenueIndex[String(row.id)]=row;});
     var out = { central:resourceZero(), local:resourceZero(), internal:resourceZero(), total:resourceZero(), salary:resourceZero(), army:resourceZero(), administration:resourceZero(), recurring:resourceZero(), transfers:resourceZero(), transferIn:resourceZero(), items:[], warnings:[] };
     function put(name, monthly, funding, regionId, category, count, meta) {
@@ -804,7 +816,7 @@
       if(meta&&meta.destination){resourceAdd(out.transfers,amounts);resourceAdd(out.transferIn,amounts);}else resourceAdd(out.total, amounts);
       function item(extra){return Object.assign({name:name,amounts:amounts,funding:funding,regionId:regionId||'',category:category},meta||{},extra||{});}
       if(funding==='local'){
-        var cacheKey=String(regionId||''),ids=fundingIndex[cacheKey]||(fundingIndex[cacheKey]=fundingRegionIds({game:G,faction:fac.id,regionId:regionId,divisions:divisions},fundingNodes||(fundingNodes=fundingNodeIndex(G)))),shares={};
+        var cacheKey=String(regionId||''),ids=fundingIndex[cacheKey]||(fundingIndex[cacheKey]=fundingRegionIds({game:G,faction:fac.id,regionId:regionId,divisions:divisions,_cache:cache},fundingNodes||(fundingNodes=fundingNodeIndex(G),cache&&(cache.fundingNodes=fundingNodes),fundingNodes))),shares={};
         if(!ids.length){out.warnings.push('地方支出未找到承付区域：'+name+' / '+String(regionId||''));out.items.push(item());return;}
         ids.forEach(function(id){shares[id]=resourceZero();});
         ['money','grain','cloth'].forEach(function(k){
@@ -857,11 +869,13 @@
   function previewBudget(opts) {
     opts=opts || {}; var G=getGame(opts.game), fac=budgetFaction(G, opts.faction), cfg=getFiscalConfig(G, fac.id);
     if (!G || !unifiedAccounting(G, fac.id)) return null;
-    var days=Math.max(0.001, safeNumber(opts.turnDays, getTurnDays(opts, G))), divs=ownedBudgetDivisions(G, fac);
-    var rev=budgetRevenue(G,fac,cfg,days,divs), exp=budgetExpenses(G,fac,cfg,days,divs,rev.regions), annual={};
-    var yearRevenue=days===360?rev:budgetRevenue(G,fac,cfg,360,divs),yearExpense=days===360?exp:budgetExpenses(G,fac,cfg,360,divs,yearRevenue.regions);
-    ['central','localRetain','nominal','grossCollected','skimmed','lostTransit','collection'].forEach(function(k) { annual[k]=clone(yearRevenue.totals[k]); });
-    annual.expenses={}; ['central','local','internal','total','salary','army','administration','recurring','transfers','transferIn'].forEach(function(k) { annual.expenses[k]=clone(yearExpense[k]); });
+    var cache=opts._cache||{}, days=Math.max(0.001, safeNumber(opts.turnDays, getTurnDays(opts, G))), divs=ownedBudgetDivisions(G, fac, cache);
+    var rev=budgetRevenue(G,fac,cfg,days,divs,cache), exp=budgetExpenses(G,fac,cfg,days,divs,rev.regions,cache), annual={};
+    if (!opts.skipAnnual) {
+      var yearRevenue=days===360?rev:budgetRevenue(G,fac,cfg,360,divs,cache),yearExpense=days===360?exp:budgetExpenses(G,fac,cfg,360,divs,yearRevenue.regions,cache);
+      ['central','localRetain','nominal','grossCollected','skimmed','lostTransit','collection'].forEach(function(k) { annual[k]=clone(yearRevenue.totals[k]); });
+      annual.expenses={}; ['central','local','internal','total','salary','army','administration','recurring','transfers','transferIn'].forEach(function(k) { annual.expenses[k]=clone(yearExpense[k]); });
+    }
     return { schema:'tm-fiscal-ledger/2', factionId:fac.id || fac.name, factionName:fac.name || fac.id,
       period:{turn:G.turn||0,turnKey:String(G.sid||'')+':'+String(G.turn||0),days:days,daysPerMonth:30,daysPerYear:360,unit:clone(cfg.unit || {money:'贯',grain:'石',cloth:'匹'})},
       totals:rev.totals, regions:rev.regions, expenses:exp, annual:annual };
@@ -933,14 +947,17 @@
   function collectUnifiedRevenue(opts) {
     opts=opts || {};var G=getGame(opts.game),fac=budgetFaction(G,opts.faction),player=budgetFaction(G,'player'),marker=fac.id===player.id?G:fac,turn=G.turn||0;
     if(!opts.force&&marker._lastCascadeTaxTurn===turn)return {ok:false,skipped:'already-collected-this-turn'};
-    var snapshot=_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryOpeningTransfers','_publicTreasuryTransfers']);
+    var days=getTurnDays(opts,G),divs=ownedBudgetDivisions(G,fac),budget=previewBudget({game:G,faction:fac.id,turnDays:days}),service=global.TM&&global.TM.PublicTreasury;
+    var openingPending=!!(service&&fac.id===player.id&&G.guoku&&G.guoku.openingFiscalPending);
+    var useFastTxn=!openingPending&&global.FiscalStatement&&typeof global.FiscalStatement.captureUnifiedTxn==='function';
+    var snapshot=useFastTxn?global.FiscalStatement.captureUnifiedTxn(G,fac,divs,{economyBase:true}):_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryOpeningTransfers','_publicTreasuryTransfers']);
     try {
-      var days=getTurnDays(opts,G),divs=ownedBudgetDivisions(G,fac);
-      var budget=previewBudget({game:G,faction:fac.id,turnDays:days}),account=budgetAccount(G,fac);
-      var service=global.TM&&global.TM.PublicTreasury;if(service&&fac.id===player.id&&account.openingFiscalPending){var opening=service.initialize({game:G,settleOpening:true});if(!opening.ok)throw Error('opening transfers failed: '+opening.missing.join(','));}if(service)service.beginPeriod({game:G,factionId:fac.id,period:budget.period});
+      var account=budgetAccount(G,fac);
+      if(service&&fac.id===player.id&&account.openingFiscalPending){var opening=service.initialize({game:G,settleOpening:true});if(!opening.ok)throw Error('opening transfers failed: '+opening.missing.join(','));}if(service)service.beginPeriod({game:G,factionId:fac.id,period:budget.period});
       divs.forEach(function(n){_settleLandFlow(n,{turnDays:days,turnFracOfYear:days/360,fiscalConfig:getFiscalConfig(G,fac.id)});});
       ['money','grain','cloth'].forEach(function(k){var led=account.ledgers[k];if(!service)resetTurnLedger(led,false);reconcileLedgerScalar(led,account[k],k==='money'?account.balance:null);Object.keys(budget.totals.sourcesByResource[k]).forEach(function(tag){addToLedger(led,budget.totals.sourcesByResource[k][tag],tag);});});
-      budget.regions.forEach(function(row){var n=divs.find(function(d){return (d.id||d.name)===row.id;});writeRegionBudget(n,row,budget,true);if(opts._faultInjector)opts._faultInjector('division',n,budget.totals);});
+      var revDivById=Object.create(null);for(var rdi=0;rdi<divs.length;rdi++){var rdk=divs[rdi].id||divs[rdi].name;if(!Object.prototype.hasOwnProperty.call(revDivById,rdk))revDivById[rdk]=divs[rdi];}
+      budget.regions.forEach(function(row){var n=revDivById[row.id];writeRegionBudget(n,row,budget,true);if(opts._faultInjector)opts._faultInjector('division',n,budget.totals);});
       var sourceFlows=global.FiscalStatement.budgetFlows(budget,'central');
       ['money','grain','cloth'].forEach(function(k){account.ledgers[k].sourceDetails=clone(sourceFlows[k].sourceDetails);});
       syncAccountScalars(account,account.ledgers);writeBudgetDisplay(account,budget,true);
@@ -949,15 +966,19 @@
       marker._lastCascadeTaxTurn=turn;
       if(fac.id===player.id){G._lastCascadeTurn=turn;G._lastCascadeSummary=budget.totals;if(global.GuokuEngine&&global.GuokuEngine.finishOpeningFiscal)global.GuokuEngine.finishOpeningFiscal(G);} // arch-ok fiscal settlement owns its idempotence and summary
       return {ok:true,totals:budget.totals,budget:budget};
-    } catch(e){_restoreFiscalTransaction(G,snapshot);throw e;}
+    } catch(e){if(useFastTxn)global.FiscalStatement.restoreUnifiedTxn(G,snapshot);else _restoreFiscalTransaction(G,snapshot);throw e;}
   }
   function collectUnifiedExpense(opts) {
     opts=opts || {};var G=getGame(opts.game),fac=budgetFaction(G,opts.faction),player=budgetFaction(G,'player'),marker=fac.id===player.id?G:fac,turn=G.turn||0;
     if(!opts.force&&marker._lastFixedExpenseTurn===turn)return {ok:false,skipped:'already-collected-this-turn'};
-    var snapshot=_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryTransfers']);
+    var budget=opts.budget || previewBudget(opts),divs=ownedBudgetDivisions(G,fac);
+    var hasExtDest=budget.expenses.items.some(function(it){return it&&it.destination&&it.destination!=='neitang'&&it.destination!=='guoku';});
+    var useFastTxn=!hasExtDest&&global.FiscalStatement&&typeof global.FiscalStatement.captureUnifiedTxn==='function';
+    var snapshot=useFastTxn?global.FiscalStatement.captureUnifiedTxn(G,fac,divs,{economyBase:false}):_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryTransfers']);
     try {
-      var budget=opts.budget || previewBudget(opts),account=budgetAccount(G,fac),divs=ownedBudgetDivisions(G,fac),deducted={central:resourceZero(),local:resourceZero(),internal:resourceZero()},deficit=resourceZero(),transferShortfall=resourceZero(),payments=[],service=global.TM&&global.TM.PublicTreasury;
+      var account=budgetAccount(G,fac),deducted={central:resourceZero(),local:resourceZero(),internal:resourceZero()},deficit=resourceZero(),transferShortfall=resourceZero(),payments=[],service=global.TM&&global.TM.PublicTreasury;
       var regionAccountRefs=service?service.getRegionAccountRefs({game:G,factionId:fac.id}):{};
+      var divByKey=Object.create(null);for(var di=0;di<divs.length;di++){var dn=divs[di];if(dn.id&&!Object.prototype.hasOwnProperty.call(divByKey,dn.id))divByKey[dn.id]=dn;if(dn.name&&!Object.prototype.hasOwnProperty.call(divByKey,dn.name))divByKey[dn.name]=dn;}
       if(service)service.beginPeriod({game:G,factionId:fac.id,period:budget.period});
       budget.expenses.items.forEach(function(item){
         var target=account,local=null,paid=resourceZero(),fundId=service?service.getFactionAccountRef({game:G,factionId:fac.id,kind:item.funding==='internal'?'internal':'central'}):item.funding;
@@ -970,7 +991,7 @@
           ['money','grain','cloth'].forEach(function(k){deducted[item.funding][k]=fiscalRound(deducted[item.funding][k]+moved.paid[k]);transferShortfall[k]=fiscalRound(transferShortfall[k]+moved.shortfall[k]);});return;
         }
         if(item.funding==='local'){
-          local=divs.find(function(n){return n.id===item.regionId||n.name===item.regionId;});
+          local=divByKey[item.regionId];
           if(!local)throw Error('local-expense-region-missing:'+item.name);
           _ensureRegionFiscal(local);ensurePublicTreasury(local);target={ledgers:local.fiscal.ledgers};
           ['money','grain','cloth'].forEach(function(k){target.ledgers[k].stock=safeNumber(local.publicTreasury[k].stock,0);});
@@ -991,7 +1012,7 @@
       if(fac.id===player.id&&G.neitang)global.FiscalStatement.sync({game:G,account:G.neitang,budget:budget,scope:'internal',actual:true});
       if(fac.id===player.id)G._lastFixedExpense=expense; // arch-ok fixed-expense settlement owns its period summary
       return {ok:true,turnExpense:expense,budget:budget,deducted:deducted,deficit:deficit,transferShortfall:transferShortfall};
-    }catch(e){_restoreFiscalTransaction(G,snapshot);throw e;}
+    }catch(e){if(useFastTxn)global.FiscalStatement.restoreUnifiedTxn(G,snapshot);else _restoreFiscalTransaction(G,snapshot);throw e;}
   }
   function settleFactionBudget(opts) {
     opts=opts || {};var G=getGame(opts.game),fac=budgetFaction(G,opts.faction),turn=G.turn||0;
@@ -1234,19 +1255,19 @@
   function _ensureEconomyBase(div) {
     if (!div || typeof div !== 'object') return null;
     if (!div.tags) div.tags = {};
-    var text = inferResourceText(div);
-    var tagDefaults = {
-      hasPort: /港|海|市舶|沿海|舟|澳门|月港/.test(text),
-      saltRegion: /盐|鹽|长芦|两淮|河东/.test(text),
-      mineralRegion: /矿|礦|铁|鐵|铜|銅|银|銀|煤/.test(text),
-      horseRegion: /马|馬|牧|草原|边镇|九边/.test(text),
-      fishingRegion: /渔|漁|鱼|魚|湖|海|江/.test(text),
-      imperialDomain: /皇庄|宫庄|庄宅|内府|织造|御窑/.test(text) // 原先单字「陵」撞上地势「丘陵」（晚唐 259 块连新罗都成了皇庄、织造），「御」撞防御使，「京畿」撞倭国畿内
-    };
-    Object.keys(tagDefaults).forEach(function(key) {
-      if (typeof div.tags[key] !== 'boolean') div.tags[key] = !!tagDefaults[key];
-    });
+    var tg = div.tags;
+    if (typeof tg.hasPort !== 'boolean' || typeof tg.saltRegion !== 'boolean' || typeof tg.mineralRegion !== 'boolean' ||
+        typeof tg.horseRegion !== 'boolean' || typeof tg.fishingRegion !== 'boolean' || typeof tg.imperialDomain !== 'boolean') {
+      var text = inferResourceText(div);
+      if (typeof tg.hasPort !== 'boolean') tg.hasPort = /港|海|市舶|沿海|舟|澳门|月港/.test(text);
+      if (typeof tg.saltRegion !== 'boolean') tg.saltRegion = /盐|鹽|长芦|两淮|河东/.test(text);
+      if (typeof tg.mineralRegion !== 'boolean') tg.mineralRegion = /矿|礦|铁|鐵|铜|銅|银|銀|煤/.test(text);
+      if (typeof tg.horseRegion !== 'boolean') tg.horseRegion = /马|馬|牧|草原|边镇|九边/.test(text);
+      if (typeof tg.fishingRegion !== 'boolean') tg.fishingRegion = /渔|漁|鱼|魚|湖|海|江/.test(text);
+      if (typeof tg.imperialDomain !== 'boolean') tg.imperialDomain = /皇庄|宫庄|庄宅|内府|织造|御窑/.test(text); // 原先单字「陵」撞上地势「丘陵」（晚唐 259 块连新罗都成了皇庄、织造），「御」撞防御使，「京畿」撞倭国畿内
+    }
 
+    if (_ebComplete(div.economyBase)) return div.economyBase;
     if (!div.economyBase) div.economyBase = {};
     var eb = div.economyBase;
     var pop = div.populationDetail || (div.population && typeof div.population === 'object' ? div.population : null);
@@ -1539,7 +1560,7 @@
     return global.FiscalStatement.previewRevenue(opts, {
       getGame:getGame, getFiscalConfig:getFiscalConfig, unifiedAccounting:unifiedAccounting, safeNumber:safeNumber,
       normalizeTaxListForCascade:normalizeTaxListForCascade, ownedBudgetDivisions:ownedBudgetDivisions, budgetFaction:budgetFaction, walkAdminDivisions:walkAdminDivisions,
-      budgetRevenue:budgetRevenue, DEFAULT_ALLOCATION:DEFAULT_ALLOCATION, DEFAULT_LOGISTICS_LOSS:DEFAULT_LOGISTICS_LOSS, clone:clone,
+      budgetRevenue:budgetRevenue, DEFAULT_ALLOCATION:DEFAULT_ALLOCATION, DEFAULT_LOGISTICS_LOSS:DEFAULT_LOGISTICS_LOSS, clone:clone, _shallowFiscalDiv:_shallowFiscalDiv,
       applyDisasterEconomyReduction:applyDisasterEconomyReduction, _ensureRegionFiscal:_ensureRegionFiscal, _settleLandFlow:_settleLandFlow, rawTaxAmount:rawTaxAmount,
       computeTaxAmount:computeTaxAmount, splitCascadeAmount:splitCascadeAmount, taxBase:taxBase
     });

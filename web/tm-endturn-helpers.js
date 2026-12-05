@@ -1247,7 +1247,20 @@ function _factionEventRipple() {
     var c = (name && typeof findCharByName === 'function') ? findCharByName(name) : null;
     return (c && c.alive !== false && !c.isPlayer) ? c : null;
   }
-  function _rank(c) { try { return (typeof TMPromotion !== 'undefined' && TMPromotion.resolveRankLevel) ? TMPromotion.resolveRankLevel(c, GM) : 18; } catch (_) { return 18; } }
+  var _rankIdxCache = null, _rankValCache = typeof Map === 'function' ? new Map() : null;
+  function _rank(c) {
+    if (!c) return 18;
+    if (_rankValCache && _rankValCache.has(c)) return _rankValCache.get(c);
+    var lv = 18;
+    try {
+      if (typeof TMPromotion !== 'undefined' && TMPromotion.resolveRankLevel) {
+        if (!_rankIdxCache && typeof TMPromotion.buildOfficeRankIndex === 'function') _rankIdxCache = TMPromotion.buildOfficeRankIndex(GM);
+        lv = TMPromotion.resolveRankLevel(c, GM, _rankIdxCache || undefined);
+      }
+    } catch (_) { /* 缺品级解析时按末品兜底 */ }
+    if (_rankValCache) _rankValCache.set(c, lv);
+    return lv;
+  }
   function _sameLoc(a, b) { try { return (typeof _isSameLocation === 'function') ? _isSameLocation(a, b) : (String(a || '') === String(b || '')); } catch (_) { return false; } }
   function _bold(c) { return !!c && ((Number(c.valor) || 0) >= 60 || /勇|刚|悍|烈|猛/.test(String(c.personality || ''))); }   // 勇/刚/悍/烈/猛——性格勇烈(主战/备战怒·否则忧)
   function _rem(c, ev, emo, imp, extra) {
@@ -1458,7 +1471,20 @@ function _factionCollapseRipple(facName) {
   if (fac) { if (fac._collapseRippleReacted) return; fac._collapseRippleReacted = true; }   // 幂等·两事件共享(fac 对象打标)
   var capital = GM._capital || '京城';
   var CAP = 24, wrote = 0;
-  function _rank(c) { try { return (typeof TMPromotion !== 'undefined' && TMPromotion.resolveRankLevel) ? TMPromotion.resolveRankLevel(c, GM) : 18; } catch (_) { return 18; } }
+  var _rankIdxCache = null, _rankValCache = typeof Map === 'function' ? new Map() : null;
+  function _rank(c) {
+    if (!c) return 18;
+    if (_rankValCache && _rankValCache.has(c)) return _rankValCache.get(c);
+    var lv = 18;
+    try {
+      if (typeof TMPromotion !== 'undefined' && TMPromotion.resolveRankLevel) {
+        if (!_rankIdxCache && typeof TMPromotion.buildOfficeRankIndex === 'function') _rankIdxCache = TMPromotion.buildOfficeRankIndex(GM);
+        lv = TMPromotion.resolveRankLevel(c, GM, _rankIdxCache || undefined);
+      }
+    } catch (_) { /* 缺品级解析时按末品兜底 */ }
+    if (_rankValCache) _rankValCache.set(c, lv);
+    return lv;
+  }
   function _sameLoc(a, b) { try { return (typeof _isSameLocation === 'function') ? _isSameLocation(a, b) : (String(a || '') === String(b || '')); } catch (_) { return false; } }
   var hostile = fac ? ((Number(fac.playerRelation) || 0) < 0) : false;   // 覆灭势力对玩家敌对→京中称快·否则唇亡齿寒
 

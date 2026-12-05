@@ -130,6 +130,7 @@
     return null;
   }
   function _refreshIndex(facName, strict) {
+    _provBatchCache = null;
     // 单 fac 增量·走整体 rebuild 比较稳 (rebuild 已 O(facs+chars+armies)·开销小)
     if (global.TM && global.TM.FactionIndex && global.TM.FactionIndex.rebuild) {
       try { global.TM.FactionIndex.rebuild(); } catch(error){if(strict)throw error;}
@@ -543,9 +544,108 @@
     return true;
   }
 
+  // 批处理读缓存（如 updateProvinceEconomy 遍历全势力）：把 O(F × R) 的地图/归属扫描压成 O(R) 一次建表，
+  // 任何 _refreshIndex() 写入口会自动清空缓存，防止跨写读脏。
+  var _provBatchDepth = 0;
+  var _provBatchCache = null;
+
+  function _beginProvinceAccountCache() {
+    _provBatchDepth += 1;
+  }
+
+  function _endProvinceAccountCache() {
+    if (_provBatchDepth > 0) _provBatchDepth -= 1;
+    if (_provBatchDepth === 0) _provBatchCache = null;
+  }
+
+  function _getProvinceBatchCache(g) {
+    if (_provBatchDepth <= 0 || !g) return null;
+    if (_provBatchCache && _provBatchCache.g === g) return _provBatchCache;
+    var facByName = new Map(), facById = new Map();
+    if (Array.isArray(g.facs)) {
+      for (var fi = 0; fi < g.facs.length; fi++) {
+        var f = g.facs[fi];
+        if (!f) continue;
+        if (f.name && !facByName.has(f.name)) facByName.set(f.name, f);
+        if (f.id && !facById.has(f.id)) facById.set(f.id, f);
+      }
+    }
+    var map = g.mapData || g.map;
+    var regions = (map && Array.isArray(map.regions)) ? map.regions : [];
+    var provincesByFac = new Map();
+    if (map && Array.isArray(map.provinceMigration)) {
+      var counts = new Map();
+      for (var ci = 0; ci < regions.length; ci++) {
+        var rc = regions[ci];
+        counts.set(rc.name, (counts.get(rc.name) || 0) + 1);
+      }
+      for (var ri = 0; ri < regions.length; ri++) {
+        var rm = regions[ri];
+        var mOwner = rm.currentOwner || rm.owner || rm.factionId;
+        var mf = facById.get(mOwner) || facByName.get(mOwner);
+        var mKey = mf ? mf.name : mOwner;
+        var mArr = provincesByFac.get(mKey);
+        if (!mArr) { mArr = []; provincesByFac.set(mKey, mArr); }
+        mArr.push(counts.get(rm.name) > 1 ? rm.id : rm.name);
+      }
+    } else {
+      var table = g._provinceToFaction || {};
+      var index = new Map();
+      for (var i = 0; i < regions.length; i++) {
+        var r = regions[i];
+        if (!r) continue;
+        var ks = [r.id, r.name, r.adminBinding, r.mapRegionId].concat(r.accountingLeafIds || [], r.accountingLeafNames || []);
+        for (var j = 0; j < ks.length; j++) {
+          if (!ks[j]) continue;
+          var s = String(ks[j]);
+          if (!index.has(s)) index.set(s, r);
+          else if (index.get(s) !== r) index.set(s, null);
+        }
+      }
+      var hasRegions = regions.length > 0;
+      var seenByFac = new Map();
+      var tableKeys = Object.keys(table);
+      for (var ti = 0; ti < tableKeys.length; ti++) {
+        var k = tableKeys[ti];
+        if (index.has(k) && index.get(k) === null) continue;
+        var reg = index.get(k), identity = reg && (reg.id || reg.name) || k;
+        var owner = table[k];
+        if (reg) {
+          if (Object.prototype.hasOwnProperty.call(table, reg.id)) owner = table[reg.id];
+          else if (Object.prototype.hasOwnProperty.call(table, reg.name)) owner = table[reg.name];
+        }
+        if (!reg && hasRegions) continue;
+        var ownerFac = facById.get(owner) || facByName.get(owner);
+        if (ownerFac) owner = ownerFac.name;
+        var fSeen = seenByFac.get(owner);
+        if (!fSeen) { fSeen = new Set(); seenByFac.set(owner, fSeen); }
+        if (fSeen.has(identity)) continue;
+        fSeen.add(identity);
+        var fArr = provincesByFac.get(owner);
+        if (!fArr) { fArr = []; provincesByFac.set(owner, fArr); }
+        fArr.push(reg ? (index.get(reg.name) === null ? reg.id : reg.name) : k);
+      }
+    }
+    _provBatchCache = {
+      g: g,
+      facByName: facByName,
+      facById: facById,
+      provincesByFac: provincesByFac,
+      cellLookup: _cellLookup(g)
+    };
+    return _provBatchCache;
+  }
+
   // Compatibility aliases in _provinceToFaction must not inflate national totals.
   function getProvinces(factionName) {
     var g=_gm(); if (!g) return [];
+    var batch = _getProvinceBatchCache(g);
+    if (batch) {
+      var bf = batch.facByName.get(factionName) || batch.facById.get(factionName);
+      var bName = bf ? bf.name : factionName;
+      var cached = batch.provincesByFac.get(bName);
+      return cached ? cached.slice() : [];
+    }
     var fac=_findFac(factionName) || _findFacById(factionName), name=fac ? fac.name : factionName;
     var table=g._provinceToFaction || {}, map=g.mapData || g.map, index=new Map(), seen=new Set(), out=[];
     // Only province-migrated maps use authoritative cell enumeration.
@@ -583,11 +683,13 @@
   //   按「格子名」直接去找账会漏掉记在子区划上的账：天启七年科尔沁蒙古那一格的账记在科尔沁左翼、右翼……6 个子区划上。
   function getProvinceAccounts(factionName) {
     var g=_gm(); if (!g) return [];
-    var fac=_findFac(factionName) || _findFacById(factionName), name=fac ? fac.name : factionName;
-    var cells=getProvinces(name), out=[], seen=new Set();
+    var batch = _getProvinceBatchCache(g);
+    var fac = batch ? (batch.facByName.get(factionName) || batch.facById.get(factionName)) : (_findFac(factionName) || _findFacById(factionName));
+    var name = fac ? fac.name : factionName;
+    var cells = batch ? (batch.provincesByFac.get(name) || []) : getProvinces(name), out=[], seen=new Set();
     function add(k) { k=String(k); if (!seen.has(k)) { seen.add(k); out.push(k); } }
     if (!cells.length) return out;
-    var lookup=_cellLookup(g);
+    var lookup = batch ? batch.cellLookup : _cellLookup(g);
     cells.forEach(function(k) { _cellAccounts(lookup,k).forEach(add); });
     return out;
   }
@@ -1210,6 +1312,8 @@
     applyProvinceTransfers: applyProvinceTransfers,
     getProvinces: getProvinces,
     getProvinceAccounts: getProvinceAccounts,
+    _beginProvinceAccountCache: _beginProvinceAccountCache,
+    _endProvinceAccountCache: _endProvinceAccountCache,
     getActivityAreas: getActivityAreas,
     getActivityAccounts: getActivityAccounts,
     getActivityAreaPlaces: getActivityAreaPlaces,

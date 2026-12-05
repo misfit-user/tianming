@@ -1479,11 +1479,11 @@
     return out;
   }
 
-  function syncDemographicViews() {
+  function syncDemographicViews(precomputedGroups, skipWorldRefresh) {
     var G = global.GM;
     var P = G && G.population;
     if (!P) return { ok:false, reason:'population-unavailable' };
-    var groups = _factionLeafGroups(G);
+    var groups = Array.isArray(precomputedGroups) ? precomputedGroups : _factionLeafGroups(G);
     var playerGroup = groups.find(function(group) { return group.isPlayer; });
     if (!playerGroup) {
       if (_hasExplicitPlayerIdentity(G, G && G.adminHierarchy)) {
@@ -1518,7 +1518,7 @@
       total:_sumObj(demographic.byGender),
       ratio:(Number(demographic.byGender.male) || 0) / Math.max(1, Number(demographic.byGender.female) || 0)
     }; // arch-ok: 叶级人口结构派生兼容性别视图
-    if (isPopulationLedgerV2(G)) _refreshWorldPopulationSummary(G,groups);
+    if (!skipWorldRefresh && isPopulationLedgerV2(G)) _refreshWorldPopulationSummary(G,groups);
     return { ok:true, national:totals, byAge:demographic.byAge, byGender:demographic.byGender };
   }
 
@@ -1888,7 +1888,7 @@
     var G = global.GM;
     var P = G && G.population;
     if (!P || !P.national) return { ok:false, reason:'population-unavailable', mouths:0, ding:0 };
-    var groups = _factionLeafGroups(G);
+    var groups = Array.isArray(options._groups) ? options._groups : _factionLeafGroups(G);
     var target = _resolvePopulationTarget(G, options, groups);
     if (!target.ok) return { ok:false, reason:target.reason || 'population-target-not-found', mouths:0, ding:0 };
     var group = target.group;
@@ -1905,19 +1905,23 @@
     if (group && group.leaves.length) {
       var resolvedRegion = regionLeaf && (regionLeaf.id || regionLeaf.name || regionLeaf.mapRegionId || regionLeaf.regionId);
       applied = _applyPopulationLossToLeaves(group, requestedMouths, options.ding, options.cause, resolvedRegion || options.regionId || options.regionName);
-      var totals = _leafPopulationTotals(group.leaves);
       entry = _factionPopulationEntry(G, group);
-      entry.national = totals;
       if (group.isPlayer) {
-        P.national.mouths = totals.mouths; // arch-ok: 死亡账本由玩家叶级真值聚合全国人口
-        P.national.households = totals.households; // arch-ok: 死亡账本由玩家叶级真值聚合全国户数
-        P.national.ding = totals.ding; // arch-ok: 死亡账本由玩家叶级真值聚合全国丁口
         if (P.dynamics) P.dynamics._yearlyAccumDeaths = (Number(P.dynamics._yearlyAccumDeaths) || 0) + applied.mouths; // arch-ok: 死亡账本同步玩家年度死亡统计
       } else if (entry.dynamics) {
         entry.dynamics._yearlyAccumDeaths = (Number(entry.dynamics._yearlyAccumDeaths) || 0) + applied.mouths;
       }
-      _refreshWorldPopulationSummary(G, groups);
-      syncDemographicViews();
+      if (!options.deferSummary) {
+        var totals = _leafPopulationTotals(group.leaves);
+        entry.national = totals;
+        if (group.isPlayer) {
+          P.national.mouths = totals.mouths; // arch-ok: 死亡账本由玩家叶级真值聚合全国人口
+          P.national.households = totals.households; // arch-ok: 死亡账本由玩家叶级真值聚合全国户数
+          P.national.ding = totals.ding; // arch-ok: 死亡账本由玩家叶级真值聚合全国丁口
+        }
+        _refreshWorldPopulationSummary(G, groups);
+        syncDemographicViews();
+      }
     } else {
       applied = _applyPopulationLossLegacy(P, requestedMouths, options.ding);
       if (P.dynamics) P.dynamics._yearlyAccumDeaths = (Number(P.dynamics._yearlyAccumDeaths) || 0) + applied.mouths; // arch-ok: 旧档死亡账本同步玩家年度死亡统计
@@ -1938,6 +1942,27 @@
       regionId:regionLeaf && String(regionLeaf.id || regionLeaf.name || ''),
       regionName:regionLeaf && String(regionLeaf.name || regionLeaf.id || '')
     };
+  }
+
+  function flushPopulationLossBatch(groups) {
+    var G = global.GM;
+    var P = G && G.population;
+    if (!P || !P.national) return;
+    var list = Array.isArray(groups) ? groups : _factionLeafGroups(G);
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i];
+      if (!g || !g.leaves || !g.leaves.length) continue;
+      var totals = _leafPopulationTotals(g.leaves);
+      var entry = _factionPopulationEntry(G, g);
+      entry.national = totals;
+      if (g.isPlayer) {
+        P.national.mouths = totals.mouths; // arch-ok: 批量死亡收口由玩家叶级真值聚合全国人口
+        P.national.households = totals.households; // arch-ok: 批量死亡收口由玩家叶级真值聚合全国户数
+        P.national.ding = totals.ding; // arch-ok: 批量死亡收口由玩家叶级真值聚合全国丁口
+      }
+    }
+    _refreshWorldPopulationSummary(G, list);
+    syncDemographicViews(list, true);
   }
 
   function _deepFieldDiversityPressure(r) {
@@ -2070,22 +2095,28 @@
       return;
     }
     // 常役按 10 类分配
-    Object.keys(CORVEE_TYPES).forEach(function(k) {
-      var t = CORVEE_TYPES[k];
-      var type = c.byType[k];
-      if (!type) return;
-      var req = effectiveDing * t.daysPerDing * mr / 12;
-      var fulfilled = req * (1 - (global.GM.population.fugitives || 0) / Math.max(1, totalDing));
-      type.totalDays = (Number(type.totalDays) || 0) + req;
-      type.fulfilled = (Number(type.fulfilled) || 0) + fulfilled;
-      type.currentYearDays = (Number(type.currentYearDays) || 0) + req;
-      type.currentYearFulfilled = (Number(type.currentYearFulfilled) || 0) + fulfilled;
-      // 死亡
-      var dyingDing = effectiveDing * t.deathRate * mr / 12 * (CATEGORY_TEMPLATES[k] ? CATEGORY_TEMPLATES[k].corveeLevel || 1 : 1);
-      var mortality = applyPopulationLoss({ cause:'corvee:' + k, mouths:dyingDing, ding:dyingDing });
-      type.deaths = (Number(type.deaths) || 0) + mortality.ding;
-      type.currentYearDeaths = (Number(type.currentYearDeaths) || 0) + mortality.ding;
-    });
+    var _corveeGroups = _factionLeafGroups(global.GM);
+    var _hasCorveeLeaves = _corveeGroups.some(function(g) { return g && g.isPlayer && g.leaves && g.leaves.length > 0; });
+    var _corveeLost = false;
+    try {
+      Object.keys(CORVEE_TYPES).forEach(function(k) {
+        var t = CORVEE_TYPES[k];
+        var type = c.byType[k];
+        if (!type) return;
+        var req = effectiveDing * t.daysPerDing * mr / 12;
+        var fulfilled = req * (1 - (global.GM.population.fugitives || 0) / Math.max(1, totalDing));
+        type.totalDays = (Number(type.totalDays) || 0) + req;
+        type.fulfilled = (Number(type.fulfilled) || 0) + fulfilled;
+        type.currentYearDays = (Number(type.currentYearDays) || 0) + req;
+        type.currentYearFulfilled = (Number(type.currentYearFulfilled) || 0) + fulfilled;
+        // 死亡
+        var dyingDing = effectiveDing * t.deathRate * mr / 12 * (CATEGORY_TEMPLATES[k] ? CATEGORY_TEMPLATES[k].corveeLevel || 1 : 1);
+        var mortality = applyPopulationLoss({ cause:'corvee:' + k, mouths:dyingDing, ding:dyingDing, deferSummary:_hasCorveeLeaves, _groups:_corveeGroups });
+        if (mortality && mortality.ok) _corveeLost = true;
+        type.deaths = (Number(type.deaths) || 0) + mortality.ding;
+        type.currentYearDeaths = (Number(type.currentYearDeaths) || 0) + mortality.ding;
+      });
+    } finally { if (_hasCorveeLeaves && _corveeLost) flushPopulationLossBatch(_corveeGroups); }
     // 逃役——burden 超过阈值
     var corveeBurden = (Number(c.byType.junyi && c.byType.junyi.currentYearDays) || 0)
       + (Number(c.byType.gongyi && c.byType.gongyi.currentYearDays) || 0);
@@ -2938,6 +2969,7 @@
     applyRegistrationStatusChange: applyRegistrationStatusChange,
     tick: tick,
     applyPopulationLoss: applyPopulationLoss,
+    flushPopulationLossBatch: flushPopulationLossBatch,
     transferPopulation: transferPopulation,
     registerHiddenPopulation: registerHiddenPopulation,
     materializeQiaozhiResettlement: materializeQiaozhiResettlement,

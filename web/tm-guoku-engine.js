@@ -642,7 +642,10 @@
     return cfg;
   }
 
+  var _batchDeclaredActive = false;
+  var _batchDeclaredCache = null;
   function declaredProductionForecast() {
+    if (_batchDeclaredActive) return _batchDeclaredCache;
     if (!GM.fiscalConfig || !GM.fiscalConfig.productionTaxVersion || !global.CascadeTax || !global.CascadeTax.previewRevenue) return null;
     return global.CascadeTax.previewRevenue({game:GM, faction:'player'});
   }
@@ -818,14 +821,21 @@
     var g = GM.guoku;
     if (unifiedFiscalActive()) return monthlySettleUnified(mr);
 
-    // 计算八源年度名义收入
+    // 计算八源年度名义收入（同一次 monthlySettle 内 GM 未变，新税表预估只算一次供十类复用，避免重复 10 遍全境 previewRevenue）
     var totalIncomeAnnual = 0;
     var sourceBreakdown = {};
-    for (var k in Sources) {
-      var v = 0;
-      try { v = Sources[k]() || 0; } catch(e) { v = 0; }
-      sourceBreakdown[k] = v;
-      totalIncomeAnnual += v;
+    _batchDeclaredCache = declaredProductionForecast();
+    _batchDeclaredActive = true;
+    try {
+      for (var k in Sources) {
+        var v = 0;
+        try { v = Sources[k]() || 0; } catch(e) { /* 单项税源异常回退 0 */ v = 0; }
+        sourceBreakdown[k] = v;
+        totalIncomeAnnual += v;
+      }
+    } finally {
+      _batchDeclaredActive = false;
+      _batchDeclaredCache = null;
     }
 
     // 腐败漏损

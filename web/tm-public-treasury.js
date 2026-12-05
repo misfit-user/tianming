@@ -3,7 +3,18 @@
   'use strict';
   var TM=global.TM=global.TM||{}, RES=['money','grain','cloth'];
   function game(o){return o&&o.game||global.GM||{};}
-  function clone(x){return x==null?x:JSON.parse(JSON.stringify(x));}
+  function clone(x){
+    if(x===null||x===undefined)return x;
+    var t=typeof x;
+    if(t==='number')return isFinite(x)?x:null;
+    if(t==='string'||t==='boolean')return x;
+    if(t!=='object')return undefined;
+    if(typeof x.toJSON==='function')return JSON.parse(JSON.stringify(x));
+    if(Array.isArray(x)){var a=new Array(x.length);for(var i=0;i<x.length;i++){var av=clone(x[i]);a[i]=av===undefined?null:av;}return a;}
+    var o={},ks=Object.keys(x);
+    for(var j=0;j<ks.length;j++){var k=ks[j],pv=x[k];if(pv===undefined||typeof pv==='function'||typeof pv==='symbol')continue;var cv=clone(pv);if(cv!==undefined)o[k]=cv;}
+    return o;
+  }
   function round(x){return Math.round((x+Number.EPSILON)*10000)/10000;}
   function turnDays(G){return number(G.turnDays)||number(G.fiscalConfig&&G.fiscalConfig.daysPerTurn)||number(G.scenario&&G.scenario.fiscalConfig&&G.scenario.fiscalConfig.daysPerTurn)||(typeof global._getDaysPerTurn==='function'?number(global._getDaysPerTurn()):null)||30;}
   function restore(target,snapshot){Object.keys(target).forEach(function(k){if(!Object.prototype.hasOwnProperty.call(snapshot,k))delete target[k];});Object.keys(snapshot).forEach(function(k){var v=snapshot[k];if(v&&typeof v==='object'&&!Array.isArray(v)&&target[k]&&typeof target[k]==='object'&&!Array.isArray(target[k]))restore(target[k],v);else target[k]=clone(v);});}
@@ -18,8 +29,8 @@
     return out;
   }
   function definitions(G){var c=config(G);return c&&Array.isArray(c.accounts)?c.accounts:[];}
-  function definition(G,ref){
-    var hit=definitions(G).find(function(a){return a&&a.id===ref;});if(hit)return hit;
+  function definition(G,ref,lookup){
+    var hit=lookup&&lookup._defs?lookup._defs[ref]:definitions(G).find(function(a){return a&&a.id===ref;});if(hit)return hit;
     if(ref==='guoku'||ref==='neitang')return {id:ref,name:ref==='guoku'?'国库':'内府',kind:'physical',scope:ref==='guoku'?'central':'palace',source:{kind:ref}};
     return null;
   }
@@ -43,7 +54,7 @@
     return {id:a.id,name:a.name||a.id,definition:a,kind:kind,target:target,key:key||s.kind+':'+(s.id||''),source:s};
   }
   function expand(G,ref,stack,lookup){
-    var a=definition(G,ref);if(!a)return {entries:[],missing:['account:'+ref]};
+    var a=definition(G,ref,lookup);if(!a)return {entries:[],missing:['account:'+ref]};
     stack=stack||[];if(stack.indexOf(ref)>=0)return {entries:[],missing:['account-cycle:'+ref]};
     if(a.kind!=='pool'){var loc=locate(G,a,lookup);return {entries:loc?[loc]:[],missing:loc?[]:['source:'+ref]};}
     var out={entries:[],missing:[]},seen={};
@@ -200,8 +211,18 @@
     return {ok:true,accounts:entries.map(function(e){return e.id;})};
   }
   function beginPeriod(o){
-    var G=game(o),period=o.period||{},fid=o.factionId||playerId(G),refs=declared(G)?definitions(G).filter(function(a){return a.kind!=='pool'&&sameFaction(G,a.factionId,fid);}).map(function(a){return a.id;}):[getFactionAccountRef({game:G,factionId:fid,kind:'central'}),getFactionAccountRef({game:G,factionId:fid,kind:'internal'})],seen={};
-    refs.filter(Boolean).forEach(function(ref){expand(G,ref).entries.forEach(function(loc){if(seen[loc.key])return;seen[loc.key]=true;rollPeriod(loc,period);sync(loc);});});return {ok:true};
+    var G=game(o),period=o.period||{},fid=o.factionId||playerId(G),isDecl=declared(G),defs=isDecl?definitions(G):[],seen={};
+    var matchedDefs=isDecl?defs.filter(function(a){return a.kind!=='pool'&&sameFaction(G,a.factionId,fid);}):[];
+    var refs=isDecl?matchedDefs.map(function(a){return a.id;}):[getFactionAccountRef({game:G,factionId:fid,kind:'central'}),getFactionAccountRef({game:G,factionId:fid,kind:'internal'})];
+    var lookup=null;
+    if(isDecl&&matchedDefs.length){
+      lookup={region:Object.create(null),department:Object.create(null),_defs:Object.create(null)};
+      defs.forEach(function(a){if(a&&a.id&&!lookup._defs[a.id])lookup._defs[a.id]=a;});
+      ['region','department'].forEach(function(k){
+        if(matchedDefs.some(function(a){return a&&a.source&&a.source.kind===k;}))nodes(G,k).forEach(function(n){lookup[k][n.id]=n;});
+      });
+    }
+    refs.filter(Boolean).forEach(function(ref){expand(G,ref,null,lookup).entries.forEach(function(loc){if(seen[loc.key])return;seen[loc.key]=true;rollPeriod(loc,period);sync(loc);});});return {ok:true};
   }
   function payrollItems(o){
     var G=game(o),rows=[],best={};walk(o.tree,function(d){(d.positions||[]).forEach(function(p){

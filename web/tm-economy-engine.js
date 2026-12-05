@@ -398,20 +398,18 @@
     if (!requested) return { ok:true, mouths:0, regionIds:scope ? scope.leafIds.slice() : [] };
     if (scope && scope.rows.length) {
       var allocations = _allocateEnvironmentLoss(requested, scope.rows);
-      var applied = 0;
-      for (var i = 0; i < scope.rows.length; i++) {
-        if (!allocations[i]) continue;
-        var result = global.HujiEngine.applyPopulationLoss({
-          cause:String(cause || 'environment'),
-          factionScope:"player", // Never search NPC aliases for a player environmental loss.
-          regionId:scope.rows[i].id,
-          mouths:allocations[i]
-        });
-        if (!result || result.ok === false || Number(result.mouths) !== allocations[i]) {
-          return { ok:false, reason:String(result && result.reason || 'population-loss-incomplete'), mouths:applied };
+      var applied = 0, canBatch = typeof global.HujiEngine.flushPopulationLossBatch === 'function';
+      var groups = canBatch && typeof global.HujiEngine.factionLeafGroups === 'function' ? global.HujiEngine.factionLeafGroups(global.GM) : null;
+      try {
+        for (var i = 0; i < scope.rows.length; i++) {
+          if (!allocations[i]) continue;
+          var result = global.HujiEngine.applyPopulationLoss({ cause:String(cause || 'environment'), factionScope:"player", regionId:scope.rows[i].id, mouths:allocations[i], deferSummary:canBatch, _groups:groups });
+          if (!result || result.ok === false || Number(result.mouths) !== allocations[i]) {
+            return { ok:false, reason:String(result && result.reason || 'population-loss-incomplete'), mouths:applied };
+          }
+          applied += Number(result.mouths) || 0;
         }
-        applied += Number(result.mouths) || 0;
-      }
+      } finally { if (canBatch && applied > 0) global.HujiEngine.flushPopulationLossBatch(groups); }
       return { ok:applied === Math.min(requested, scope.mouths), mouths:applied, regionIds:scope.leafIds.slice(), reason:applied === Math.min(requested, scope.mouths) ? '' : 'population-loss-incomplete' };
     }
     if (rid) return { ok:false, reason:'environment-leaf-population-not-found', mouths:0 };

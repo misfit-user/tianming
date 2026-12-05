@@ -174,16 +174,24 @@ function _tmAdminBuildingSources() {
 }
 
 function _tmWalkAdminBuildings(visitor) {
-  var seenDivs = [];
+  var seenDivs = typeof Set === 'function' ? new Set() : [];
   function walkNode(node) {
     if (!node || typeof node !== 'object') return;
-    if (seenDivs.indexOf(node) >= 0) return;
-    seenDivs.push(node);
+    if (seenDivs instanceof Set) {
+      if (seenDivs.has(node)) return;
+      seenDivs.add(node);
+    } else {
+      if (seenDivs.indexOf(node) >= 0) return;
+      seenDivs.push(node);
+    }
     if ((node.name || node.id) && Array.isArray(node.buildings) && node.buildings.length) visitor(node);
-    ['divisions', 'children', 'subDivisions', 'subs'].forEach(function (k) {
-      var list = node[k];
-      if (Array.isArray(list)) list.forEach(walkNode);
-    });
+    var keys = ['divisions', 'children', 'subDivisions', 'subs'];
+    for (var i = 0; i < keys.length; i++) {
+      var list = node[keys[i]];
+      if (Array.isArray(list)) {
+        for (var j = 0; j < list.length; j++) walkNode(list[j]);
+      }
+    }
   }
   _tmAdminBuildingSources().forEach(function (ah) {
     if (Array.isArray(ah)) ah.forEach(walkNode);
@@ -236,8 +244,41 @@ function getAllBuildingsCompat() {
   return out;
 }
 
+var _tmBuildingBatchDepth = 0;
+var _tmBuildingBatchAll = null;
+var _tmBuildingBatchByTerritory = null;
+function _tmBeginBuildingCache() {
+  _tmBuildingBatchDepth++;
+  if (_tmBuildingBatchDepth === 1) {
+    _tmBuildingBatchAll = null;
+    _tmBuildingBatchByTerritory = null;
+  }
+}
+function _tmEndBuildingCache() {
+  if (_tmBuildingBatchDepth > 0) _tmBuildingBatchDepth--;
+  if (_tmBuildingBatchDepth === 0) {
+    _tmBuildingBatchAll = null;
+    _tmBuildingBatchByTerritory = null;
+  }
+}
+
 function getTerritoryBuildingsCompat(territory) {
   var t = String(territory || '');
+  if (_tmBuildingBatchDepth > 0) {
+    if (!_tmBuildingBatchByTerritory) {
+      var all = _tmBuildingBatchAll || (_tmBuildingBatchAll = getAllBuildingsCompat());
+      var map = Object.create(null);
+      for (var i = 0; i < all.length; i++) {
+        var b = all[i];
+        if (!b) continue;
+        var k = String(b.territory || '');
+        if (!map[k]) map[k] = [];
+        map[k].push(b);
+      }
+      _tmBuildingBatchByTerritory = map;
+    }
+    return _tmBuildingBatchByTerritory[t] ? _tmBuildingBatchByTerritory[t].slice() : [];
+  }
   return getAllBuildingsCompat().filter(function (b) { return b && String(b.territory || '') === t; });
 }
 

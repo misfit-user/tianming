@@ -25,11 +25,6 @@
       "size": 3028284
     },
     {
-      "path": "assets/audio/bgm/README.md",
-      "sha256": "dd105ddcae0a55801c69d4a589a319096c04533959b59498c6480e48f374815b",
-      "size": 254
-    },
-    {
       "path": "assets/audio/bgm/tianming-hegui.mp3",
       "sha256": "72fb0bacbbe1fd08130a1e9c05bb9033e41b6f86feb6534eded0b825ed24e5c1",
       "size": 7415591
@@ -218,11 +213,6 @@
       "path": "assets/fonts/MaShanZheng-Regular.ttf",
       "sha256": "b844c59bf20bf530e41c20d6ff12b383b23a2e553b9b68cc89f070869213155d",
       "size": 5858048
-    },
-    {
-      "path": "assets/fonts/README.md",
-      "sha256": "4be0f58f9221e03af968f7511c1e44d247b4cadc2401f6f94b2268bc1428bea8",
-      "size": 636
     },
     {
       "path": "assets/fonts/ZCOOLQingKeHuangYou-Regular.ttf",
@@ -2715,16 +2705,6 @@
       "size": 661732
     },
     {
-      "path": "assets/reference/tang840-characters.json",
-      "sha256": "1d24281f0fdbd359a48e8113fcc1c899015e09c1279190c43a03947553811e53",
-      "size": 67124
-    },
-    {
-      "path": "assets/reference/tang840-wuchang.json",
-      "sha256": "9fcdf7c4ebe7517a6324a5c00a48f94c9b9af5fc144b70411887881f006c295b",
-      "size": 118502
-    },
-    {
       "path": "assets/ui/home/home-menu-imperial-study-v1.png",
       "sha256": "6394fb98e17f3bccc745ea2b3c50552db56204dfead09989cb2f93271f9164b6",
       "size": 2408674
@@ -2986,23 +2966,28 @@
     },
     {
       "path": "editor-authoring-agent-ui-icons.js",
-      "sha256": "c28f255f389bd52cc155a6016a4fc85406da17f7ea50321f20820d815dc13d7b",
-      "size": 64118
+      "sha256": "bff56f28c3672d523b40fd1ffbc2ddc142f5f90ea9d54da3f306ff7a1ed14079",
+      "size": 64684
     },
     {
       "path": "editor-authoring-agent-ui-render.js",
-      "sha256": "7a1d7b91e0fa9fcb77a467f2567823311f62e5c3686e2ccb607921b77e6e9cb0",
-      "size": 44193
+      "sha256": "ad670e0010c72015f7f53abf3d1496ee9b2a417d234a62a51450616de340caed",
+      "size": 44635
     },
     {
       "path": "editor-authoring-agent-ui.js",
-      "sha256": "ecf1f98c4995980769015506700ff535b9f97383a94efe43bfca786c022cb8d4",
-      "size": 316184
+      "sha256": "9007cf756b5585c052f7891072f7b46c45e86b2dc4a9260738980e00aa0f73d6",
+      "size": 323946
+    },
+    {
+      "path": "editor-authoring-agent-web.js",
+      "sha256": "ea155da0e2579d8d0f38794792250ae0f5f938c01da0c2f66f0af5f089f730bf",
+      "size": 29069
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "4e09434039f894fa5a5c930bb3921e4330b28398d0acba990d316e5659cc5cbc",
-      "size": 339180
+      "sha256": "efb427c88764f3b42b94488e95e3df5b3b167859b02d1c75b633e344186db74f",
+      "size": 343334
     },
     {
       "path": "editor-core.js",
@@ -3106,8 +3091,8 @@
     },
     {
       "path": "editor.html",
-      "sha256": "6d897449bb37dc111180dd45c393abc4db20a42f7dd44383971a98f583fd5372",
-      "size": 186286
+      "sha256": "25c9b14f06e63495ec2ec382cecae64b0f57759ffbafb5cb04fbd054069f2f36",
+      "size": 186374
     },
     {
       "path": "editor.js",
@@ -3566,8 +3551,8 @@
     },
     {
       "path": "map-editor.html",
-      "sha256": "23fe2a1d169d39076329f297530a2ab7a5c9c3edd07723e14ae97341f6c94ff2",
-      "size": 113928
+      "sha256": "89fc5fe10324063b8e4bc5bd85f88c2f18bb16e5ceb8464e1618a46584b74efa",
+      "size": 114005
     },
     {
       "path": "map-integration.js",
@@ -3906,8 +3891,8 @@
     },
     {
       "path": "preview/scenario-editor-reset-preview.html",
-      "sha256": "1fb7a625a773799ff411d02eacf20d636a46f422fd29b4b4a2de797aa2aa9ee5",
-      "size": 34454
+      "sha256": "6cae3a9ba05327f975ec1d9775b084beba29221733668cd5109c978d8d68612b",
+      "size": 34536
     },
     {
       "path": "preview/scenario-editor-reset-style.css",
@@ -6156,7 +6141,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1f9ebc250fca45e517e432e3bb52f8b8fef79154950f64ba366eecb654c1669a",
+      "sha256": "53b468a78edb7452e5ac503d57a72f1fec37b8e69c80ce0787cfbcb2adf4c85f",
       "size": 143444
     },
     {

@@ -1037,6 +1037,7 @@
     G = getGame(G);
     if (ctx && ctx.turnDays) return safeNumber(ctx.turnDays, 30);
     if (ctx && ctx.daysPerTurn) return safeNumber(ctx.daysPerTurn, 30);
+    if (global.TM && global.TM.SimTime && typeof global.TM.SimTime.monthlyLockedDays === 'function') { var mDays = global.TM.SimTime.monthlyLockedDays(G); if (mDays != null) return mDays; }
     if (G && G.turnDays) return safeNumber(G.turnDays, 30);
     var fc = getFiscalConfig(G);
     if (fc.daysPerTurn) return safeNumber(fc.daysPerTurn, 30);

@@ -923,7 +923,7 @@
       return bail('玩家确定性动作落地失败:' + ((_inputE && _inputE.message) || _inputE));
     }
 
-    if (snapshot && typeof root._endTurn_updateSystems === 'function') {
+    if (!(ctx && ctx.meta && ctx.meta.clockDriven) && snapshot && typeof root._endTurn_updateSystems === 'function') {
       try {
         _show('⟨执政⟩引擎结算·硬核基线…', 40);          // 加载层:agent-engine 拍
         var tr = (typeof root.getTimeRatio === 'function') ? root.getTimeRatio() : 0;

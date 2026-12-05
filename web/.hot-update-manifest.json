@@ -3131,8 +3131,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "ce18093a4b19ea9de8f23cacc53d9384425822e3bdf3a0a9c86487b419eb2fc8",
-      "size": 80989
+      "sha256": "46322937fa85a1b2aad2ee2f01da29c41b34b5792f71d24bec7ddbda67f9e442",
+      "size": 81188
     },
     {
       "path": "INDEX.md",
@@ -3966,8 +3966,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "dc556bd1f656cde67c407d7404af5ae8e905fb83ac08dcb1589e9627dfaa2eed",
-      "size": 393514
+      "sha256": "e8117a8eed5fe3d2392c94984f9d498c288fed54fc6448acee6d2bdee7a98384",
+      "size": 394063
     },
     {
       "path": "styles.css",
@@ -4420,6 +4420,11 @@
       "size": 26869
     },
     {
+      "path": "tm-clock.js",
+      "sha256": "d72ba796f21cd98f8cc24396d5c6afeb3c79f46570ba3be6c03373a5d10ed26b",
+      "size": 31867
+    },
+    {
       "path": "tm-coastal-raid.js",
       "sha256": "176415ed38ff9fe9b4c8bcf52e896bf9119aff9199adc6546d18af49e1bede6b",
       "size": 4368
@@ -4606,8 +4611,8 @@
     },
     {
       "path": "tm-endturn-agent-mode.js",
-      "sha256": "0d8e0c9238edb2b2d907554b655cdea4a8c46709027c184cf7ed30fe78ba57e2",
-      "size": 117292
+      "sha256": "d6d9de7e7d0c8909c11531eff12d241bbfdb8fe8dd4a71ddfbe2b68dd8d26da9",
+      "size": 117338
     },
     {
       "path": "tm-endturn-agent-read-tools.js",
@@ -4641,8 +4646,8 @@
     },
     {
       "path": "tm-endturn-ai.js",
-      "sha256": "31d849f4884c887111fb09bc7d1e174e6b0e8362e0ee08512a5a8e9edd3ab923",
-      "size": 397813
+      "sha256": "94a3a4be00e6fd921e7bc0ee214c00ba09b153c124063d893d3b8abb58b04aa7",
+      "size": 398069
     },
     {
       "path": "tm-endturn-apply-stages.js",
@@ -4656,8 +4661,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "5d0eabf5331ff35cabeb20e7f5b454be8e8b21c723de0cb94f6f91039b9a5b37",
-      "size": 114218
+      "sha256": "6a48f0336a71f34f84763a73d9d5354b393533578ca75408e3e8fbd82b2c8a52",
+      "size": 115553
     },
     {
       "path": "tm-endturn-edict.js",
@@ -4696,8 +4701,8 @@
     },
     {
       "path": "tm-endturn-pipeline-steps.js",
-      "sha256": "27218db2b5bd5b32d2fecc687035eef35ef00c0e7898fba0541bc938b2bcaaae",
-      "size": 59716
+      "sha256": "9ec599880d97ebb3db520d150cf4fb5188073b8faba18f69d4db1a6e5db8215e",
+      "size": 60093
     },
     {
       "path": "tm-endturn-pipeline-types.js",
@@ -4716,8 +4721,8 @@
     },
     {
       "path": "tm-endturn-prompt.js",
-      "sha256": "7d4869b99277126b193d538baabdd4e02b0055782cf0e3845c99ad95c5a4d9c8",
-      "size": 370032
+      "sha256": "9982c94bae97ef49bb7619f0fc1be991ef39ad9bd7c1423b20ec6548dc43d6b7",
+      "size": 370625
     },
     {
       "path": "tm-endturn-province.js",
@@ -4771,8 +4776,8 @@
     },
     {
       "path": "tm-endturn-systems.js",
-      "sha256": "4357037259ce3f3ac183cbd5d3fe0841e705335c946734ecc2d69b07e6020fa1",
-      "size": 43727
+      "sha256": "3e3e04367cb30066cedd8650c8873d2e397d4efb75be60ea72c9b956d28e6d96",
+      "size": 44970
     },
     {
       "path": "tm-endturn-timing-ledger.js",
@@ -4971,8 +4976,8 @@
     },
     {
       "path": "tm-fiscal-engine.js",
-      "sha256": "b698ee1bf26a5a9e643e43693e99bc81783f3889325cf5f35bcd7fac3fe0b5a8",
-      "size": 185300
+      "sha256": "b837c1496575433d0525d9ea5b2a78384f28121c86f718cce3b92f55236d9588",
+      "size": 185490
     },
     {
       "path": "tm-fiscal-local-expense.js",
@@ -6106,8 +6111,8 @@
     },
     {
       "path": "tm-sim-time.js",
-      "sha256": "57478e7c6b7c0660e876a79b90cc49f555731c10f2a6cd32674dd2aee689d213",
-      "size": 5701
+      "sha256": "267aeefa9d0b83cf52c8633aae2b547fab302bb8b1161d2fdc5141280d71bf51",
+      "size": 8728
     },
     {
       "path": "tm-social-formation.js",
@@ -6156,8 +6161,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1f9ebc250fca45e517e432e3bb52f8b8fef79154950f64ba366eecb654c1669a",
-      "size": 143444
+      "sha256": "cc7fcabaac61f75e443d73ea6cc3234e743aba6401c0e71590ceea0fd0f2ce9c",
+      "size": 143752
     },
     {
       "path": "tm-start-selector.js",

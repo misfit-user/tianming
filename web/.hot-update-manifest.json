@@ -4426,8 +4426,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "e19740514aa5aa746ce4ad8d29bc8e00d223e3af8d6b53b6f63331e67febe39d",
-      "size": 41134
+      "sha256": "148b21c42b107bbe4220c6ea9190b00fef9f24767e9877da62d3fca144a61c41",
+      "size": 41506
     },
     {
       "path": "tm-coastal-raid.js",
@@ -6001,8 +6001,8 @@
     },
     {
       "path": "tm-region-status.js",
-      "sha256": "06d400f2edaefa708eae85e5579889658bd13289f9fd4aa5212a9591167ca694",
-      "size": 13278
+      "sha256": "cb23f3ee237c1a6d88aa168832aef7da517763365c696bc35949798598fcc735",
+      "size": 14979
     },
     {
       "path": "tm-rel-graph.js",
@@ -6166,7 +6166,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "d091445264307fee89b30acc11845c7c184d1ee5eae099aa4b75118a45e32faf",
+      "sha256": "b45594017c5a442b64ff3924bd507eadf23a97cb86c8e90c93c27982c4dc5da2",
       "size": 144061
     },
     {
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-timeline.js",
-      "sha256": "6468a3733c509e8fe830e45e785dc9e1bfe01a6d9322a89dbede9c38bd278f9f",
-      "size": 38647
+      "sha256": "1f2f6c0cfd13f04d6ac8a92eb146c57ed2c908a683d1883b3cdf15c5de9af380",
+      "size": 40230
     },
     {
       "path": "tm-tinyi-v3-edict-personnel.js",

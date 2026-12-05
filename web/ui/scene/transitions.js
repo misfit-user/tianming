@@ -47,8 +47,10 @@ export function createDive({ stage, study, map, clouds = [], fov = 30, onMode = 
     if (!a) return;
     const near = 'scale(1.9) translateY(4%)', mid = 'scale(1.25) translateY(0)', far = 'scale(0.9) translateY(-6%)';
     const [p0, p2] = direction > 0 ? [near, far] : [far, near];
-    a.animate([{ opacity: 0, transform: p0 }, { opacity: 0.85, transform: mid, offset: 0.45 }, { opacity: 0, transform: p2 }], { duration: 1700, easing: 'ease-in-out' });
-    b?.animate([{ opacity: 0, transform: 'scaleX(-1) ' + p0 }, { opacity: 0.6, transform: 'scaleX(-1) ' + mid, offset: 0.5 }, { opacity: 0, transform: 'scaleX(-1) ' + p2 }], { duration: 1900, delay: 120, easing: 'ease-in-out' });
+    // 云平时 visibility:hidden（scene.css），只在掠过这一段可见：各帧都带 visibility，放完不留，回到藏着
+    const v = 'visible';
+    a.animate([{ opacity: 0, transform: p0, visibility: v }, { opacity: 0.85, transform: mid, offset: 0.45, visibility: v }, { opacity: 0, transform: p2, visibility: v }], { duration: 1700, easing: 'ease-in-out' });
+    b?.animate([{ opacity: 0, transform: 'scaleX(-1) ' + p0, visibility: v }, { opacity: 0.6, transform: 'scaleX(-1) ' + mid, offset: 0.5, visibility: v }, { opacity: 0, transform: 'scaleX(-1) ' + p2, visibility: v }], { duration: 1900, delay: 120, easing: 'ease-in-out' });
   }
   // 飞行途中按进度调绢图自发光
   function glowWith(promise, curve) {

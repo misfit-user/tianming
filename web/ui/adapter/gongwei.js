@@ -34,11 +34,12 @@ function rankOf(c) {
 }
 
 // ---------- 读 ----------
-const isConsort = (c) => !!(c && c.alive !== false && !c.dead && (fn('_tmIsPlayerConsort') ? w._tmIsPlayerConsort(c) : c.spouse === true));
+// names：整份名册判一遍时先取一回的玩家名单（tm-utils _tmPlayerConsortNames；不给则内核逐人现取，要扫全体人物）
+const isConsort = (c, names) => !!(c && c.alive !== false && !c.dead && (fn('_tmIsPlayerConsort') ? w._tmIsPlayerConsort(c, Array.isArray(names) ? names : undefined) : c.spouse === true));
 // 宫中尊长与先朝遗眷：住在宫里、带后妃名号、却不是今上的后妃（太后、太妃、先帝皇后、先朝选侍……）
 const ELDER = /太后|太妃|太嫔|皇后|贵妃|妃|嫔|选侍|才人|婕妤|美人|昭仪|贵人|淑女/;
-function isElder(c, cap) {
-  if (!c || c.alive === false || c.dead || c.isPlayer || isConsort(c)) return false;
+function isElder(c, cap, names) {
+  if (!c || c.alive === false || c.dead || c.isPlayer || isConsort(c, names)) return false;
   const t = `${str(c.officialTitle)} ${str(c.title)}`;
   if (!ELDER.test(t)) return false;
   const loc = str(c.location);
@@ -78,8 +79,9 @@ export function court() {
   const g = G();
   const cap = capitalKey();
   const chars = (g.chars || []).filter(Boolean);
-  const consorts = chars.filter(isConsort).map((c) => person(c, 'consort')).sort((a, b) => (a.level - b.level) || ((b.favor || 0) - (a.favor || 0)));
-  const elders = chars.filter((c) => isElder(c, cap)).map((c) => person(c, 'elder'));
+  const names = fn('_tmPlayerConsortNames') ? w._tmPlayerConsortNames() : undefined;
+  const consorts = chars.filter((c) => isConsort(c, names)).map((c) => person(c, 'consort')).sort((a, b) => (a.level - b.level) || ((b.favor || 0) - (a.favor || 0)));
+  const elders = chars.filter((c) => isElder(c, cap, names)).map((c) => person(c, 'elder'));
   const pc = player();
   const heirRef = pc && pc.designatedHeirId ? String(pc.designatedHeirId) : String((g.harem && (g.harem.crownPrinceId || g.harem.crownPrince)) || '');
   const kidIds = new Set(((pc && pc.childrenIds) || []).map(String));

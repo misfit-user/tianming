@@ -427,6 +427,7 @@
         "_tmIsPlayerFactionCharLoose",
         "_tmLiteSafeConf",
         "_tmMergeCustomScenariosFromProject",
+        "_tmPlayerConsortNames",
         "_tmPlayerFactionNames",
         "_tmPlayerNames",
         "_tmPushUnique",

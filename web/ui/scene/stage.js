@@ -18,7 +18,14 @@ const COMPOSITE = {
 
 export function createStage(container, { preserve = false } = {}) {
   const q = quality();
-  const renderer = new THREE.WebGLRenderer({ antialias: q.antialias, powerPreference: 'high-performance', preserveDrawingBuffer: preserve });
+  // 画布不透明：书房、舆图都铺满不透明的底色，画出来本是一片不透明，只是 three 一律按 alpha:true 建上下文，
+  //   合成器便当它半透明——每帧得先把底下的根层、舞台底色画出来再把画布混上去。这里自己建好不透明的上下文交给它，
+  //   合成器可以整块盖过底下那几层。建不出来（个别驱动不认这组属性）照旧由 three 自己建
+  const opts = { antialias: q.antialias, powerPreference: 'high-performance', preserveDrawingBuffer: preserve };
+  const canvas = document.createElement('canvas');
+  let context = null;
+  try { context = canvas.getContext('webgl2', { ...opts, alpha: false, depth: true, stencil: false, premultipliedAlpha: true }); } catch (_e) { context = null; }
+  const renderer = new THREE.WebGLRenderer(context ? { ...opts, canvas, context } : opts);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;          // 各视图自己做色调映射

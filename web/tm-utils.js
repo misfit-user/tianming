@@ -1575,9 +1575,17 @@ function _tmIsForeignCourtChar(ch) {
   return !_tmIsPlayerFactionCharLoose(ch);
 }
 
-function _tmIsPlayerConsort(ch) {
+/** 判后妃要比对的玩家名单（已净名）。逐人判一整份名册时先取这一回，再逐个交给 _tmIsPlayerConsort(ch, names)：
+ *  名单要扫一遍全体人物，逐人现扫，几千人的名册就是几百万次（2026-12-01 实测新前端开人物窗、寻人各耗一两百毫秒）。
+ *  一串判断中途不改谁是玩家，结果与逐个现取一样。 */
+function _tmPlayerConsortNames() {
+  return _tmPlayerNames().map(_tmCleanIdentityName).filter(Boolean);
+}
+
+function _tmIsPlayerConsort(ch, playerNamesGiven) {
   if (!ch || ch.alive === false || ch.dead) return false;
-  var playerNames = _tmPlayerNames().map(_tmCleanIdentityName).filter(Boolean);
+  // 第二参只认数组（filter、map 直接传本函数时第二参是下标）
+  var playerNames = Array.isArray(playerNamesGiven) ? playerNamesGiven : _tmPlayerNames().map(_tmCleanIdentityName).filter(Boolean);
   var spouseFields = [ch.spouse, ch.spouseOf, ch.husband, ch.partner, ch.marriedTo, ch.consortOf, ch.belongsTo];
   for (var i = 0; i < spouseFields.length; i++) {
     var v = spouseFields[i];
@@ -2032,8 +2040,17 @@ function saveP(){
   try { if (P && P.gameState) delete P.gameState; } catch(_zg) {} // arch-ok 僵尸字段斩除·裁定见上
   // 1. 写入 IndexedDB（主存储，无容量限制）
   if (typeof TM_SaveDB !== 'undefined') {
-    TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(P))).catch(function(e) {
-      (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP') : console.warn('[saveP] IndexedDB写入失败:', e); });
+    var _savePFail = function(e) {
+      (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP') : console.warn('[saveP] IndexedDB写入失败:', e); };
+    // 库已开：交浅视图（只 ai 一层另拷、去 key），put 当场把它结构化克隆进库——落的与「先 deepClone(P) 再剥 key」一样，
+    //   省掉一整份 P 的克隆（2026-12-01 实测绍宋 4.7–7.9 秒，另有几百 MB 的回收）。库还没开，或 P 里有结构化克隆不了的东西
+    //   （库以 DataCloneError 拒收），照旧先克隆（克隆不了退 JSON）再落
+    var _now = TM_SaveDB.saveProjectNow ? TM_SaveDB.saveProjectNow(_tmStripAiKeyView(P)) : null;
+    if (_now) _now.catch(function(e) {
+      if (e && e.name === 'DataCloneError') return TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(P)));
+      throw e;
+    }).catch(_savePFail);
+    else TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(P))).catch(_savePFail);
   }
   // 2. 写入 localStorage 骨架（轻量，<10KB，用于快速启动）
   try {

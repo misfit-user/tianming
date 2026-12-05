@@ -686,7 +686,10 @@ export function people({ dead = false } = {}) {
   const turn = num(g.turn, 1);
   const here = fn('_getPlayerLocation') ? fn('_getPlayerLocation')() : g._capital || '京城';
   const same = fn('_isSameLocation');
-  const consort = fn('_tmIsPlayerConsort');
+  // 判后妃的玩家名单整份名册只取一回（内核逐人现取要扫全体人物，几千人就是几百万次；见 tm-utils _tmPlayerConsortNames）
+  const consortOf = fn('_tmIsPlayerConsort');
+  const consortNames = consortOf && fn('_tmPlayerConsortNames') ? fn('_tmPlayerConsortNames')() : null;
+  const consort = consortOf && ((c) => consortOf(c, consortNames || undefined));
   const newJoin = fn('turnsForMonths') ? fn('turnsForMonths')(5) : 5;
   const posts = postRanks(g);
   return (g.chars || []).filter((c) => c && (dead || c.alive !== false)).map((c) => {

@@ -1477,6 +1477,14 @@ var TM_SaveDB = (function() {
     return _ensureOpen().then(function() { return _put(PROJECT_STORE, record); });
   }
 
+  /** 保存剧本项目P·当场落库：库已开时在这一次调用里同步开事务、put——IndexedDB 的 put 在调用那一刻就把值结构化克隆进事务，
+   *  落库的就是此刻的 P，调用方不必先整份 deepClone（绍宋连三部剧本库约 140MB，克隆一回 4.7–7.9 秒）。
+   *  库还没开（或已回退 localStorage）返回 null，由调用方照旧先克隆再交 saveProject。 */
+  function saveProjectNow(projectData) {
+    if (!_db || !_available) return null;
+    return _put(PROJECT_STORE, { id: 'current_project', timestamp: Date.now(), data: projectData });
+  }
+
   /** 读取剧本项目P */
   function loadProject() {
     return _ensureOpen().then(function() {
@@ -1729,6 +1737,7 @@ var TM_SaveDB = (function() {
     list: list,
     delete: deleteSave,
     saveProject: saveProject,
+    saveProjectNow: saveProjectNow,
     loadProject: loadProject,
     migrateFromLocalStorage: migrateFromLocalStorage,
     migrateFromOldDB: migrateFromOldDB,

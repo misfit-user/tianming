@@ -2,6 +2,10 @@
 #tm-newui-root { position: fixed; inset: 0; overflow: hidden; }
 .scr { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity var(--t-4) var(--ease-out); }
 .scr.on { opacity: 1; }
+/* 没开着的屏只是 opacity:0 时仍在合成：舆图每帧都要把它们一层层叠一遍（朝议、密诏、廷议三屏的实录各一大层），核显上与舆图抢显卡。
+   淡出走完即 visibility:hidden（看着与透明无二），开时当即可见。载入屏不走 .on（用 .out 淡出），不在此列 */
+.scr:not(.scr-load) { visibility: hidden; transition: opacity var(--t-4) var(--ease-out), visibility 0s linear var(--t-4); }
+.scr.on:not(.scr-load) { visibility: visible; transition: opacity var(--t-4) var(--ease-out), visibility 0s; }
 .scr.on > * { pointer-events: auto; }
 .scr .pe-none { pointer-events: none !important; }
 

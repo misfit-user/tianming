@@ -10,7 +10,8 @@ body:has(.scr-desk.on:not(.flying):not(.inmap)) .stage-vignette::after { opacity
 /* 舆图题名改写在地面上（scene/map/labels.js），这一层只留给别的屏上标记 */
 .map-labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 
-/* 入图时镜头前掠过的云 */
-.dive-cloud { position: fixed; inset: -12%; pointer-events: none; opacity: 0; mix-blend-mode: screen; z-index: 3;
+/* 入图时镜头前掠过的云。平时全透明且 visibility:hidden——透明而可见的这两层（带滤镜、滤色混合，各大过整屏）仍在合成，白占显卡；
+   掠过时 transitions.js 的动画各帧连 visibility 一起给，放完即回藏 */
+.dive-cloud { position: fixed; inset: -12%; pointer-events: none; opacity: 0; visibility: hidden; mix-blend-mode: screen; z-index: 3;
   background: url('../assets/study/tex/clouds.jpg') center / cover no-repeat; filter: sepia(.25) brightness(1.05); }
 .dive-cloud.b { background-position: 30% 60%; }

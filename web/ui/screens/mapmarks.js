@@ -117,12 +117,15 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
   const previewPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   previewPath.setAttribute('class', 'mk-route preview');
   previewPath.setAttribute('marker-end', 'url(#mk-arrow)');
-  let previewPts = null;
+  let previewPts = null, previewGen = 0, previewLastD = null;
   function preview(ids) {
     const pts = (ids || []).map((id) => regionOf([id], false)).filter(Boolean).map((r) => r.center);
     previewPts = pts.length >= 2 ? pts : null;
+    previewGen++;
+    previewLastD = null;
     if (previewPts) svg.append(previewPath); else previewPath.remove();
   }
+  let refreshGen = 0;
 
   function refresh() {
     let rows = [], foes = [], rebels = [], battles = [];
@@ -247,28 +250,42 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
     for (const c of [...svg.querySelectorAll('.mk-route')]) c.remove();
     for (const rt of routes) svg.append(rt.path);
     if (previewPts) svg.append(previewPath);
+    refreshGen++;
   }
 
   // 每帧摆位：旗杆脚落在治所上；镜头后面、出了屏的藏起来。远看（全图）旗小一号；天下一档（.far）小旗收起兵数牌。
   //   上下挨着的旗，屏上靠上的压在前（--mk-z）：下面那面的旗杆、旗角往上伸，原先会遮住上面那面的兵数牌（天启开局太原的旗角遮了大同的「三万五」）
-  let shown = true, far = null;
+  let shown = true, far = null, lastScaleStr = '', lastFrameKey = '', lastFrameLabels = null;
   let namesKey = null, names = [], yielding = false;      // 让国名（yieldToNames）：题名重排的记号、国名题名、眼下有没有让着的旗
   // 根字号随窗宽变（流式 rem）：量一次，窗口变了再量，不每帧读样式
-  let rem = 16;
-  const measureRem = () => { rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; };
+  let rem = 16, remGen = 0;
+  const measureRem = () => {
+    const next = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    if (next !== rem) { rem = next; remGen++; }
+  };
   measureRem();
   addEventListener('resize', measureRem);
   map.onFrame(() => {
     const live = isLive();
-    if (live !== shown) { shown = live; layer.classList.toggle('off', !live); }
+    if (live !== shown) { shown = live; layer.classList.toggle('off', !live); lastFrameKey = ''; }
     if (!live) return;
-    const dist = map.pose().dist;
-    layer.style.setProperty('--mk-s', Math.max(0.72, Math.min(1, 900 / dist)).toFixed(3));
-    const isFar = map.tier === 'realm';
-    if (isFar !== far) { far = isFar; layer.classList.toggle('far', isFar); }
+    const pose = map.pose();
+    const dist = pose.dist;
     const W = innerWidth, H = innerHeight;
-    // 叠旗（照 CK3 远看时诸军并作一堆）：屏上挨得太近的同类旗，先占位的一面留着、并下邻旗——兵数记总、旗角记几部、悬停逐处列；镜头拉近散开各归其处
+    const isFar = map.tier === 'realm';
+    const relief = map.uniforms && map.uniforms.uRelief ? map.uniforms.uRelief.value : (map.relief || 0);
+    const st = isFar ? map.labelStats : null;
+    // 镜头位姿、起伏、视口、字号、刷新与题名皆未变时，诸旗与行军线位置逐像素不变：整帧跳过，免白投影、白写样式
+    const frameKey = `${pose.target[0].toFixed(3)},${pose.target[1].toFixed(3)},${pose.target[2].toFixed(3)},${dist.toFixed(3)},${pose.polar.toFixed(5)},${pose.az.toFixed(5)},${W},${H},${rem},${isFar ? 1 : 0},${Number(relief).toFixed(4)},${refreshGen},${previewGen},${remGen}`;
+    if (frameKey === lastFrameKey && st === lastFrameLabels) return;
+    lastFrameKey = frameKey;
+    lastFrameLabels = st;
+    // 仅缩放比真变时才写容器 CSS 变量 --mk-s：写父层自定义属性会令旗下全体节点重算样式（平移时 dist 不变，原先每帧重写拖出 380ms/s 样式重算）
     const s = Math.max(0.72, Math.min(1, 900 / dist));
+    const sStr = s.toFixed(3);
+    if (sStr !== lastScaleStr) { lastScaleStr = sStr; layer.style.setProperty('--mk-s', sStr); }
+    if (isFar !== far) { far = isFar; layer.classList.toggle('far', isFar); }
+    // 叠旗（照 CK3 远看时诸军并作一堆）：屏上挨得太近的同类旗，先占位的一面留着、并下邻旗——兵数记总、旗角记几部、悬停逐处列；镜头拉近散开各归其处
     const gx = 4 * rem * s, gy = 4.3 * rem * s;            // 横看兵数牌宽、竖看旗杆连牌高（大旗杆高一成半，原先 3.8 时相州的牌压着开封的大旗）
     const kept = [];
     for (const p of pins) {
@@ -282,18 +299,19 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
         p.ox = sx; p.sx = x; p.sy = sy; p.absorbed = []; kept.push(p);
       }
       const hide = out || !!host;
-      p.el.style.visibility = hide ? 'hidden' : '';
+      if (hide !== p.hidden) { p.hidden = hide; p.el.style.visibility = hide ? 'hidden' : ''; p.el.classList.toggle('mk-off', hide); }
       if (!hide) {
-        p.el.style.transform = `translate(${x.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+        const tx = `translate(${x.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+        if (tx !== p.tx) { p.tx = tx; p.el.style.transform = tx; }
         const z = (p.kind === 'battle' ? 6000 : 3000) - Math.round(sy);
-        if (z !== p.z) { p.z = z; p.el.style.setProperty('--mk-z', String(z)); }
+        if (z !== p.z) { p.z = z; p.el.style.zIndex = String(z); }
       }
     }
     for (const k of kept) paintStack(k);
     if (isFar) yieldToNames(kept, s, W, H);
     else if (yielding) { yielding = false; for (const p of pins) if (p.yielded) { p.yielded = false; p.el.classList.remove('yield'); } }
-    for (const rt of routes) drawRoute(rt.path, rt.pts, rt.arc);
-    if (previewPts) drawRoute(previewPath, previewPts, false);
+    for (const rt of routes) { const d = buildRouteD(rt.pts, rt.arc); if (d !== rt.lastD) { rt.lastD = d; rt.path.setAttribute('d', d); } }
+    if (previewPts) { const d = buildRouteD(previewPts, false); if (d !== previewLastD) { previewLastD = d; previewPath.setAttribute('d', d); } }
   });
 
   // 让国名（见上 YIELD_ON）：国名、独道之国的名（舆图题名 realm、sole 两类）每字在屏上的框，题名重排过才重取一次；
@@ -327,7 +345,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
   }
 
   // 镜头背后的点投出来会翻到画面另一头（拉近看辽东时，往贵阳的路线斜穿整幅）：只画镜头前连着的几截
-  function drawRoute(el, pts, arc) {
+  function buildRouteD(pts, arc) {
     const runs = [];
     let run = [];
     for (const c of pts) {
@@ -335,7 +353,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
       if (behind) { if (run.length) runs.push(run); run = []; } else run.push([x, y - 6]);
     }
     if (run.length) runs.push(run);
-    el.setAttribute('d', runs.filter((p) => p.length >= 2).map((p) => routeD(p, arc)).join(' '));
+    return runs.filter((p) => p.length >= 2).map((p) => routeD(p, arc)).join(' ');
   }
   // 一截行军线的 path：两点的弧一点（旧令中点往左手偏开两成；受阻的不弧，直指挡路那块）；
   //   多点的沿路走——过各块治所两两连线的中点连二次曲线，线穿过各块而不在治所上折角

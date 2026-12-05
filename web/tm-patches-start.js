@@ -1485,14 +1485,8 @@ function doActualStart(sid, requestToken){
   if(sc.mapData) P.mapData = deepClone(sc.mapData);
   // 剧本地图进入可变运行态：GM.mapData 为唯一 live state；P.map/P.mapData
   // 始终保留不可变模板，防止运行时变化污染下一局。
-  if ((P.map && P.map.regions && P.map.regions.length > 0) || (P.mapData && P.mapData.regions && P.mapData.regions.length > 0)) {
-    var _runtimeMapSource = (P.map && P.map.regions && P.map.regions.length > 0) ? P.map : P.mapData;
-    if (typeof bindRuntimeMapState === 'function') {
-      bindRuntimeMapState(_runtimeMapSource);
-    } else {
-      GM.mapData = deepClone(_runtimeMapSource);
-    }
-  }
+  // 统一由 _tmStartApplyMapChoice 绑定一次：避免先前先 bindRuntimeMapState 克隆一份 49MB 地图、
+  // 五行后 _tmStartApplyMapChoice 读回 GM.mapData 又重克隆一遍（或在关闭地图时白克隆再丢弃）。
   _tmStartApplyMapChoice(sid, sc);
   if(sc.buildingSystem) P.buildingSystem = deepClone(sc.buildingSystem);
   // 皇城宫殿：皇城面板、推演提示、宫殿变动落地都读 P.palaceSystem，向来没从剧本抄进来，三部官方剧本的宫殿名录运行时全是空的。

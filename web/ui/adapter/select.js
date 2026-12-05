@@ -681,10 +681,27 @@ export function nearby(location, { except = '' } = {}) {
   return people().filter((c) => c.name !== except && c.location && same(c.location, location)).sort((a, b) => a.rank.level - b.rank.level);
 }
 
+// 名册缓存：仅在 game.boot() 挂好总线失效回调后启用（单测直调 select.people 不受影响）。
+// 人物窗、志窗、寻人、势力窗同回合内接连读名册时复用同一份结果，返回浅拷贝防调用方 sort 改脏缓存。
+let peopleCacheArmed = false;
+let peopleCache = null;
+export function invalidatePeopleCache() { peopleCache = null; }
+export function armPeopleCache(subscribe) {
+  if (peopleCacheArmed) return;
+  peopleCacheArmed = true;
+  if (typeof subscribe === 'function') subscribe(invalidatePeopleCache);
+}
+
 export function people({ dead = false } = {}) {
   const g = G();
   const turn = num(g.turn, 1);
   const here = fn('_getPlayerLocation') ? fn('_getPlayerLocation')() : g._capital || '京城';
+  const chars = g.chars || [];
+  const loadGen = w._tmLoadGen || 0;
+  if (peopleCacheArmed && peopleCache && peopleCache.g === g && peopleCache.turn === turn
+      && peopleCache.len === chars.length && peopleCache.here === here && peopleCache.loadGen === loadGen) {
+    return (dead ? peopleCache.all : peopleCache.alive).slice();
+  }
   const same = fn('_isSameLocation');
   // 判后妃的玩家名单整份名册只取一回（内核逐人现取要扫全体人物，几千人就是几百万次；见 tm-utils _tmPlayerConsortNames）
   const consortOf = fn('_tmIsPlayerConsort');
@@ -692,7 +709,7 @@ export function people({ dead = false } = {}) {
   const consort = consortOf && ((c) => consortOf(c, consortNames || undefined));
   const newJoin = fn('turnsForMonths') ? fn('turnsForMonths')(5) : 5;
   const posts = postRanks(g);
-  return (g.chars || []).filter((c) => c && (dead || c.alive !== false)).map((c) => {
+  const list = chars.filter((c) => c && (peopleCacheArmed || dead || c.alive !== false)).map((c) => {
     const states = [];
     if (c._imprisoned || c.imprisoned) states.push('诏狱');
     if (c._exiled || c.exiled) states.push('流放');
@@ -723,6 +740,12 @@ export function people({ dead = false } = {}) {
       personality: c.personality || '', goal: c.personalGoal || '', bio: String(c.bio || ''), appearance: c.appearance || ''
     };
   });
+  if (peopleCacheArmed) {
+    const alive = list.filter((x) => x.alive);
+    peopleCache = { g, turn, len: chars.length, here, loadGen, all: list, alive };
+    return (dead ? list : alive).slice();
+  }
+  return list;
 }
 
 // ---------- 舆图的看法：势力之外六种按地块打分着色（取老舆图 phase8-formal-map 的同一套计分与分档） ----------

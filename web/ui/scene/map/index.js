@@ -877,27 +877,37 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   // ---------- 案上那幅绢图：同一画法正俯视渲一张，题上势力名 ----------
   // extent：画世界里的哪一块（默认案上那幅的范围），宽高比须与 width/height 一致。
   // 离屏渲一帧读回成 canvas（四倍多重采样再解出；读回的行自下而上，翻正）
+  // 复用离屏 blit 网格与着色器（方志小景、案上绢图每次 shoot 不再重编一遍着色器）
+  let shootBlit = null;
+  function getShootBlit() {
+    if (!shootBlit) {
+      const geo = new THREE.PlaneGeometry(2, 2);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { t: { value: null } }, depthTest: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }'
+      });
+      const blitScene = new THREE.Scene();
+      blitScene.add(new THREE.Mesh(geo, mat));
+      shootBlit = { scene: blitScene, geo, mat, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+    }
+    return shootBlit;
+  }
   function shoot(width, height) {
     const rt = new THREE.WebGLRenderTarget(width, height, { samples: 4 });
     renderer.setRenderTarget(rt);
     renderer.render(scene, camera);
     const resolve = new THREE.WebGLRenderTarget(width, height);
     renderer.setRenderTarget(resolve);
-    const blitScene = new THREE.Scene();
-    const blit = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { t: { value: rt.texture } }, depthTest: false,
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }'
-    }));
-    blitScene.add(blit);
-    renderer.render(blitScene, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+    const b = getShootBlit();
+    b.mat.uniforms.t.value = rt.texture;
+    renderer.render(b.scene, b.cam);
+    b.mat.uniforms.t.value = null;
     const px = new Uint8Array(width * height * 4);
     renderer.readRenderTargetPixels(resolve, 0, 0, width, height, px);
     renderer.setRenderTarget(null);
     rt.dispose();
     resolve.dispose();
-    blit.geometry.dispose();
-    blit.material.dispose();
     const c = document.createElement('canvas');
     c.width = width;
     c.height = height;
@@ -1026,6 +1036,13 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       camera.position.copy(controls.target).add(offTmp);
       if (k >= 1) zoomTween = null;
     };
+  }
+  // 隐藏缩放档（林木、城郭、村舍）初始 visible=false，首次推近才同步编着色器会卡一两百毫秒；建完后异步预编译，不改画面
+  function precompile() {
+    if (typeof renderer.compileAsync !== 'function') return;
+    try {
+      Promise.resolve(renderer.compileAsync(scene, camera)).catch(() => { /* 并行编译不可用时照旧按需编译 */ });
+    } catch (_e) { /* 同步预编译异常时照旧按需编译 */ }
   }
   const mapView = {
     name: 'map',
@@ -1162,6 +1179,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       ringMemo.clear();
       buildCities();
       buildTrees();
+      precompile();
     },
     setOwnership(changes) {
       for (const [i, fac] of Object.entries(changes)) if (regions[i]) regions[i].faction = fac;
@@ -1176,6 +1194,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       settle = Array.isArray(list) && list.length === regions.length ? list : null;
       buildCities();
       buildTrees();
+      precompile();
     },
     setImportant(list) { labels.setImportant(list); buildCities(); },
     get labelsReady() { return labels.ready; },
@@ -1210,6 +1229,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       scene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
       labels.dispose();
       if (cities) { cities.geometry.dispose(); cities.material.dispose(); }
+      if (shootBlit) { shootBlit.geo.dispose(); shootBlit.mat.dispose(); shootBlit = null; }
     }
   };
   return mapView;

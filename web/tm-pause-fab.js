@@ -138,9 +138,9 @@
     return { left: left, top: top };
   }
 
-  // 锚位：拖过则按记忆分数·否则默认御案时间「右下方」；定时刷新不可抢正在拖的按钮。
+  // 锚位：拖过则按记忆分数·否则默认御案时间「右下方」；定时刷新不可抢正在拖的按钮。按钮隐藏时（如新界面或未入局）不量几何，免定时强迫重排。
   function place() {
-    if (!btn || dragging) return;
+    if (!btn || dragging || !btn.classList.contains('on')) return;
     var g = geometry();
     if (userPositioned) {
       var left = posFx * g.hw, top = posFy * g.hh, p = setPosition(left, top, g);

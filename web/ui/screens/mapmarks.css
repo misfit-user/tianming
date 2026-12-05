@@ -14,7 +14,7 @@
 .mk-route.preview { animation: none; stroke-width: 2; stroke-dasharray: 2 5; opacity: .9; }
 .mk-pins { position: absolute; inset: 0; }
 
-.mk { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; z-index: var(--mk-z, 1); }
+.mk { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; z-index: 1; }
 .mk-army { --mk-k: calc(var(--mk-s, 1) * var(--mk-t, 1)); filter: drop-shadow(0 .125rem .1875rem rgba(20, 10, 4, .55)); }
 .mk-army.t1 { --mk-t: .84; }
 .mk-army.t3 { --mk-t: 1.16; }
@@ -45,7 +45,7 @@
 .mk-rebel > .mk-flag2 { background: linear-gradient(160deg, #2c2a26, #121110 70%); clip-path: polygon(0 0, 100% 6%, 80% 50%, 96% 100%, 0 94%); }
 .mk-army.rough > .mk-flag2 { background: linear-gradient(160deg, #6f5431, #45321b 70%); }
 .mk-army > .mk-c[hidden] { display: none; }
-.mk-army:hover { filter: drop-shadow(0 .125rem .25rem rgba(20, 10, 4, .6)) brightness(1.12); z-index: 9000; }
+.mk-army:hover { filter: drop-shadow(0 .125rem .25rem rgba(20, 10, 4, .6)) brightness(1.12); z-index: 9000 !important; }
 /* 远看：小旗不挂兵数牌（旗多处只剩大军的数），悬停即见 */
 .map-marks.far .mk-army.t1:not(:hover) > .mk-n { display: none; }
 /* 让国名（.yield，mapmarks.js 每帧量旗与国名单字的交叠）：天下一档压着国名的旗，兵数牌、旗角数收起，旗连杆淡一半，
@@ -84,4 +84,7 @@
 .mk-battle::after { content: ''; position: absolute; left: 0; top: 0; width: 1.75rem; height: 1.75rem; transform: translate(-50%, -50%); border-radius: 50%;
   box-shadow: 0 0 0 2px rgba(194, 64, 47, .8); animation: mk-ring 1.8s ease-out infinite; pointer-events: none; }
 @keyframes mk-ring { from { transform: translate(-50%, -50%) scale(1); opacity: .9; } to { transform: translate(-50%, -50%) scale(2.4); opacity: 0; } }
+/* 整层收起或被叠并/出屏藏起的旗（visibility:hidden），暂停其 CSS 动画（置 .mk-army.hot 之后免被 animation 简写覆回 running） */
+.map-marks.off .mk-flag, .map-marks.off .mk-route, .map-marks.off .mk-battle::after,
+.mk.mk-off > .mk-flag, .mk.mk-off::after { animation-play-state: paused; }
 [data-motion='less'] .mk-route, [data-motion='less'] .mk-army > .mk-flag, [data-motion='less'] .mk-battle::after { animation: none; }

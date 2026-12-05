@@ -178,10 +178,16 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   let outlineOpen = (() => { try { return localStorage.getItem('tm_ui_outline') !== '0'; } catch (_e) { return true; } })();
   el.append(selfBox, alerts, corner, li, outline);
   // 待办菱章贴着读数匾左端，提纲、书目、邸报让开匾下：匾宽高随账目多少、窗宽变，量给 CSS（--hm-bar-w、--hm-bar-h，world.css 与 atlas.css 用）
-  new ResizeObserver(() => {
-    const root = document.documentElement.style;
-    root.setProperty('--hm-bar-w', `${topbar.offsetWidth}px`);
-    root.setProperty('--hm-bar-h', `${topbar.offsetHeight}px`);
+  // 优先取 ResizeObserver 自带的 borderBoxSize 且按像素去重：不强迫同步重排，宽高未变不重写根样式变量
+  let lastBarW = -1, lastBarH = -1;
+  new ResizeObserver((entries) => {
+    const box = entries && entries[0] && entries[0].borderBoxSize && entries[0].borderBoxSize[0];
+    const w = Math.round(box ? box.inlineSize : topbar.offsetWidth);
+    const h = Math.round(box ? box.blockSize : topbar.offsetHeight);
+    if (w === lastBarW && h === lastBarH) return;
+    const rootStyle = document.documentElement.style;
+    if (w !== lastBarW) { lastBarW = w; rootStyle.setProperty('--hm-bar-w', `${w}px`); }
+    if (h !== lastBarH) { lastBarH = h; rootStyle.setProperty('--hm-bar-h', `${h}px`); }
   }).observe(topbar);
   let ringBtns = {}, deskBtn = null, diveReady = false;
   // 两种主画面各自的摆法：舆图为家时时钟、工具挪到右下，顶栏只挂读数那一件

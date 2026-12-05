@@ -1,7 +1,8 @@
-/* 问天：夜空为景——出了书房、出了局。正文横排，便读 */
+/* 问天：夜空为景——出了书房、出了局。正文横排，便读。合上淡出走完即 visibility:hidden 并暂停星空与笔锋动画，免后台整屏 60Hz 空转合成 */
 .wt-ov { position: fixed; inset: 0; z-index: 35; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; color: #e9e2cc; font-family: var(--f-kai);
-  background: radial-gradient(ellipse at 50% 28%, #222b52 0%, #111733 48%, #070a17 100%); opacity: 0; pointer-events: none; transition: opacity var(--t-3) var(--ease-out); }
-.wt-ov.on { opacity: 1; pointer-events: auto; }
+  background: radial-gradient(ellipse at 50% 28%, #222b52 0%, #111733 48%, #070a17 100%); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--t-3) var(--ease-out), visibility 0s linear var(--t-3); }
+.wt-ov.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity var(--t-3) var(--ease-out), visibility 0s; }
+.wt-ov:not(.on) .wt-sky, .wt-ov:not(.on) .au-brush { animation-play-state: paused; }
 .wt-sky { position: absolute; inset: 0; pointer-events: none; opacity: .9;
   background-image:
     radial-gradient(1.2px 1.2px at 12% 18%, rgba(255, 250, 230, .9), transparent 60%), radial-gradient(1px 1px at 28% 62%, rgba(255, 250, 230, .7), transparent 60%),

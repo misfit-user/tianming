@@ -1,6 +1,7 @@
-/* 册页骨架：绫裱册页，摊开两叶，中缝一道折影（列传、职官志、朝野、史馆诸册共用；人物图志已改作人物窗与寻人，见 renwu.css） */
-.ce-ov { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(10, 5, 2, .7); opacity: 0; pointer-events: none; transition: opacity var(--t-3) var(--ease-out); }
-.ce-ov.on { opacity: 1; pointer-events: auto; }
+/* 册页骨架：绫裱册页，摊开两叶，中缝一道折影（列传、职官志、朝野、史馆诸册共用；人物图志已改作人物窗与寻人，见 renwu.css）。合册淡出后 visibility:hidden 免空叠整屏合成层 */
+.ce-ov { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(10, 5, 2, .7); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--t-3) var(--ease-out), visibility 0s linear var(--t-3); }
+.ce-ov.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity var(--t-3) var(--ease-out), visibility 0s; }
+.ce-ov:not(.on) .au-brush { animation-play-state: paused; }
 .ce-book { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 1.5rem minmax(0, 1fr); width: min(82rem, 94vw); height: min(49rem, 88vh); padding: 1.625rem;
   background: var(--ling-brown); box-shadow: 0 2rem 4rem rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(255, 230, 190, .18), inset 0 0 0 .5rem rgba(40, 26, 14, .25);
   transform: translateY(1rem) scale(.985); transition: transform var(--t-4) var(--ease-out); }

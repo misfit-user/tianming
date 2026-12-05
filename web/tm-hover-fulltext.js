@@ -66,9 +66,11 @@
       var f = el.getAttribute('data-fulltip');
       return (f && f.trim()) ? { full: f.trim(), el: el } : null;
     }
-    // 输入类不处理（其截断由用户可编辑）
+    // 输入类与无文字图形节点不处理（画布、SVG、图片等不会出现 CSS 省略号截断，跳过免得舆图移动/缩放时白算 getComputedStyle 与重排）
     var tag = el.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable) return null;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'CANVAS' || tag === 'SVG' || tag === 'PATH'
+        || tag === 'G' || tag === 'DEFS' || tag === 'MARKER' || tag === 'IMG' || tag === 'VIDEO'
+        || tag === 'HR' || tag === 'BR' || tag === 'SCRIPT' || tag === 'STYLE' || el.isContentEditable) return null;
     var cs;
     try { cs = window.getComputedStyle(el); } catch (e) { return null; }
     if (!cs) return null;

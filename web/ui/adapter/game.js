@@ -72,6 +72,9 @@ async function boot() {
       await waitKernel();
       disableLegacyStyles();
       installKernelBridge();
+      select.armPeopleCache((invalidate) => {
+        for (const ev of ['game:changed', 'game:advanced', 'game:entered', 'game:started', 'view:changed']) bus.on(ev, invalidate);
+      });
       // 刻本字简→繁：人名单（一简多繁的字，人名里照原字）
       setHantNames(() => (w.GM && Array.isArray(w.GM.chars) ? w.GM.chars.map((c) => c && c.name) : []));
       warmHant();

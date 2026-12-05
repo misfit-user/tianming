@@ -6,12 +6,13 @@
    淡出走完即 visibility:hidden（看着与透明无二），开时当即可见。载入屏不走 .on（用 .out 淡出），不在此列 */
 .scr:not(.scr-load) { visibility: hidden; transition: opacity var(--t-4) var(--ease-out), visibility 0s linear var(--t-4); }
 .scr.on:not(.scr-load) { visibility: visible; transition: opacity var(--t-4) var(--ease-out), visibility 0s; }
+.scr:not(.on) .au-brush, .scr:not(.on) .ct-pres-live i { animation-play-state: paused; }
 .scr.on > * { pointer-events: auto; }
 .scr .pe-none { pointer-events: none !important; }
 
 /* ---------- 载入：一方朱印、一道金线、一行小字 ---------- */
-.scr-load { z-index: 50; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 45%, #2a1a10, #0c0603 70%); opacity: 1; transition: opacity 900ms var(--ease-in-out); }
-.scr-load.out { opacity: 0; }
+.scr-load { z-index: 50; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 45%, #2a1a10, #0c0603 70%); opacity: 1; visibility: visible; transition: opacity 900ms var(--ease-in-out), visibility 0s; }
+.scr-load.out { opacity: 0; visibility: hidden; transition: opacity 900ms var(--ease-in-out), visibility 0s linear 900ms; }
 .scr-load.veil { z-index: 60; pointer-events: auto; background: radial-gradient(ellipse at 50% 45%, rgba(42, 26, 16, .72), rgba(12, 6, 3, .9) 70%); }
 .scr-load > .box { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; }
 .scr-load .seal { width: 4.5rem; height: 4.5rem; background: center / 100% 100% no-repeat; filter: drop-shadow(0 .5rem 1rem rgba(0, 0, 0, .6)); opacity: .92; }
@@ -23,8 +24,8 @@
 
 /* ---------- 启幕 ---------- */
 /* 离局回启幕的暗场 */
-.tt-veil { position: fixed; inset: 0; z-index: 40; background: #0c0603; opacity: 0; pointer-events: none; transition: opacity 480ms var(--ease-in-out); }
-.tt-veil.on { opacity: 1; pointer-events: auto; }
+.tt-veil { position: fixed; inset: 0; z-index: 40; background: #0c0603; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 480ms var(--ease-in-out), visibility 0s linear 480ms; }
+.tt-veil.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 480ms var(--ease-in-out), visibility 0s; }
 .scr-title .shade { position: fixed; left: 0; top: 0; bottom: 0; width: 34rem; pointer-events: none !important;
   background: linear-gradient(90deg, rgba(18, 9, 4, .7), rgba(18, 9, 4, .32) 60%, rgba(18, 9, 4, 0)); }
 /* 卷目：黑漆描金挂屏，四列金字（繁体书法）自右往左，每列下一行小楷注 */

@@ -5076,8 +5076,8 @@
     },
     {
       "path": "tm-hover-fulltext.js",
-      "sha256": "edff7e8bb9ad5f07149111fdd41e8d4cd247bb7614a84f3092c540436acaa57d",
-      "size": 7896
+      "sha256": "8417db2d88a4a9ea0944c708c7259399c416a6f2b408d2fc8b9f856d2b91c1b1",
+      "size": 8250
     },
     {
       "path": "tm-huji-deep-fill.js",
@@ -5861,8 +5861,8 @@
     },
     {
       "path": "tm-patches-start.js",
-      "sha256": "dc174d74cbae63c75b262ac72807e90e00f52850d7d098c537a0ad8cc86167dd",
-      "size": 135090
+      "sha256": "114f545994f73ffc01fdd237d9dd240d74d4041ae8adb5afcb4214c709a7722c",
+      "size": 134921
     },
     {
       "path": "tm-patches.js",
@@ -5871,8 +5871,8 @@
     },
     {
       "path": "tm-pause-fab.js",
-      "sha256": "3903579fad1703f4ad615b04c1a24c0ecb36a77ab179b155c6b5995ce7cfdeea",
-      "size": 13226
+      "sha256": "59b22eea44bcfe1cb37272889236dd6c2b5fa0413c01b327126fc1bedee3cc56",
+      "size": 13343
     },
     {
       "path": "tm-perf.js",
@@ -6151,7 +6151,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0e3d34395a9b30f59249c9e4e1886dbb726ee5ebe59fe6cfcb6e7a9b14887771",
+      "sha256": "04e122d5fc3bd95422e9137d95b28136bee31838e79df5f6ee33f506cc053492",
       "size": 143444
     },
     {

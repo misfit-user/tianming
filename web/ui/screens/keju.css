@@ -168,6 +168,7 @@
 .kj-busy { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; background: rgba(239, 228, 201, .72);
   opacity: 0; pointer-events: none; transition: opacity var(--t-2); }
 .kj-busy.on { opacity: 1; pointer-events: auto; }
+.kj-busy:not(.on) .au-brush { animation-play-state: paused; }
 .kj-busy b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .3em; color: #7d1d12; }
 .kj-busy .track { width: min(24rem, 60%); height: .375rem; background: rgba(120, 90, 50, .18); }
 .kj-busy .au-brush { position: static; }

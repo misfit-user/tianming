@@ -381,7 +381,9 @@ function updateProvinceEconomy() {
       }
     });
 
-    // 活动范围口径（2026-12-02 拍板）：保留同地另记，活动势力只取兵源不取正税（正税归格子主人）
+    // 活动范围口径（2026-12-02 拍板）：保留同地另记，活动势力只取兵源不取正税（正税归格子主人）。
+    //   「归格子主人」不是把这几笔账的税再记给谁：活动范围的地本在别家格子里（米脂、绥德在明朝廷的延安府那一格），
+    //   那片地的正税格子主人已照它自己格子底下的账收了；这几笔是同一片地另记的一份，税再记给任何一家都是一地两收。
     var _actAccounts = _fm && typeof _fm.getActivityAccounts === 'function' ? _fm.getActivityAccounts(faction.name) : [];
     _actAccounts.forEach(function(acctName) {
       if (_counted.has(acctName)) return;

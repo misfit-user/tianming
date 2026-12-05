@@ -4721,8 +4721,8 @@
     },
     {
       "path": "tm-endturn-province.js",
-      "sha256": "bf9b858d0ffc5c9ca144ea11551dc1b273b598ea49b66a4dbaafc05ae2f08dda",
-      "size": 121122
+      "sha256": "40722620bed04e6cb564e6da07462389f7356bd209f6e17f38fa20af5de50009",
+      "size": 121463
     },
     {
       "path": "tm-endturn-qiaozhi.js",
@@ -6156,7 +6156,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "9c2559b7ed7394bc9a69de6e740457263a14af58375b3e9797719b5380f92243",
+      "sha256": "d772e7f10295a4fdaa1a5cf2e35facfa0e2dcf474734c6e36491e81a2733ca0a",
       "size": 143444
     },
     {

@@ -4651,8 +4651,8 @@
     },
     {
       "path": "tm-endturn-ai.js",
-      "sha256": "d64ecc99c5100c7f0439bb99638853a60f4c4acfc2c72ccbb42b452d30f94633",
-      "size": 400095
+      "sha256": "8ab05d25ad2f73c785a10b8aad3c332eeaf6fd65b27955a5464fee7ee44d7f38",
+      "size": 400139
     },
     {
       "path": "tm-endturn-apply-stages.js",
@@ -4726,8 +4726,8 @@
     },
     {
       "path": "tm-endturn-prompt.js",
-      "sha256": "b3eed84e71423db8e9d9ab038aa6610d129c78cdcb3a429e0cdd991ce41a0e02",
-      "size": 373290
+      "sha256": "9893365365eb564798527a5a445e125d62aeda16a8d146895dbf96c346e98b60",
+      "size": 373312
     },
     {
       "path": "tm-endturn-province.js",
@@ -5906,8 +5906,8 @@
     },
     {
       "path": "tm-perspective-infer.js",
-      "sha256": "a066e1f95e43a621e2580f717dfd7c7544df34e7062410204e725b28beeb349e",
-      "size": 60977
+      "sha256": "a58213318a006928614aeaf96b148ca8a863168b0d1237752600453000749bca",
+      "size": 61144
     },
     {
       "path": "tm-pinch-pan.js",
@@ -5931,8 +5931,8 @@
     },
     {
       "path": "tm-player-possess.js",
-      "sha256": "6a0609f77a565582fe74b9e63590e7fe0452483b450de29e34a5f74d2b3f3762",
-      "size": 34778
+      "sha256": "ba658ce6793276445b224151422569f3406074e07a61ea883cc399a761d93ace",
+      "size": 34871
     },
     {
       "path": "tm-player-settings.js",
@@ -6091,8 +6091,8 @@
     },
     {
       "path": "tm-seat.js",
-      "sha256": "6f54e66c9d926aa1943a5e1a4c5c3ce210748759330e76d91fa562384de94952",
-      "size": 44777
+      "sha256": "f6e1b7acf49870b2c6f68c713606168c22368d1c0a0ab46d2544f7df9374a9e4",
+      "size": 45286
     },
     {
       "path": "tm-semantic-recall.js",
@@ -6181,7 +6181,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ea3b0c141f46136223b4192b9031fd9f1dfa32caa27c37cf163c57d5256c2022",
+      "sha256": "680f8ff3b26cc6ae173d299b9d8825925c5076d5c15ea73f0948c26754d6787c",
       "size": 145036
     },
     {

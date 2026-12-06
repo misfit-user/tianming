@@ -935,8 +935,10 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function refresh() {
     const s = game.select;
     const next = game.perspective();
-    const chSig = (p) => (p && p.channels ? ['ling', 'pi', 'shu', 'jian', 'xing'].map((k) => (p.channels[k] ? p.channels[k].level : '')).join('|') : '');
-    const changed = next.id !== per.id || next.tier !== per.tier || next.previewing !== per.previewing || chSig(next) !== chSig(per);
+    const chSig = (p) => (p && p.channels ? ['ling', 'pi', 'shu', 'jian', 'xing'].map((k) => (p.channels[k] ? p.channels[k].level + ':' + (p.channels[k].reason || '') : '')).join('|') : '');
+    const cSig = (p) => (Array.isArray(p && p.constraints) ? p.constraints.map((x) => x.kind + ':' + (x.detail || '')).join('|') : '');
+    const postSig = (p) => (Array.isArray(p && p.posts) && p.posts[0] ? (p.posts[0].title || '') : '');
+    const changed = next.id !== per.id || next.tier !== per.tier || next.previewing !== per.previewing || chSig(next) !== chSig(per) || cSig(next) !== cSig(per) || postSig(next) !== postSig(per);
     per = next;
     if (changed) { prof = profileOf(per); furnish(); applyFocus().then(() => marks.refresh()); }
     marks.refresh();

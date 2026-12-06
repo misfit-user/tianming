@@ -427,6 +427,30 @@ async function testNewUIReadsKernelSeatAndObserveMode() {
     // 6. 观不存在的人物安全拒收
     const badObs = game.observe('no-such-person');
     ok(badObs.ok === false && badObs.reason === 'target-not-found', 'game.observe rejects unknown target safely');
+
+    // 7. 流放/逃亡在任官员视野降为 local/personal（与关闭 ling/pi 口径一致）
+    const zhang = ctx.GM.chars.find((c) => c.id === 'char-zhang');
+    zhang._exiled = true;
+    const sExiled = ctx.TM.Seat.of('char-zhang', ctx.GM);
+    ok(sExiled && sExiled.vision && sExiled.vision.level === 'local' && sExiled.vision.accounts === 'personal',
+      'exiled official vision downgrades to local/personal');
+    delete zhang._exiled;
+    zhang._fled = true;
+    const sFled = ctx.TM.Seat.of('char-zhang', ctx.GM);
+    ok(sFled && sFled.vision && sFled.vision.level === 'local' && sFled.vision.accounts === 'personal',
+      'fled official vision downgrades to local/personal');
+    delete zhang._fled;
+
+    // 8. 地方官职无地名前缀时按 position.jurisdictionId 匹配辖区
+    ctx.GM.chars.push({ id: 'char-bare-gov', name: '李某', alive: true, faction: '明朝廷', factionId: 'fac-ming', title: '知府' });
+    ctx.GM.officeTree.push({
+      id: 'org-local-bare',
+      name: '地方府衙',
+      positions: [{ id: 'pos-bare-zf', name: '知府', rank: '正四品', bindingHint: 'region', jurisdictionId: 'div-yanan', actualHolders: [{ characterId: 'char-bare-gov', name: '李某' }] }]
+    });
+    const sBare = ctx.TM.Seat.of('char-bare-gov', ctx.GM);
+    ok(sBare && sBare.charges.regions.some((r) => r.id === 'div-yanan' || r.name === '延安府'),
+      'local office without place prefix resolves jurisdiction via position.jurisdictionId');
   } finally {
     globalThis.window = prevWin;
     globalThis.document = prevDoc;

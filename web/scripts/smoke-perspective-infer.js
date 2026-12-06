@@ -614,6 +614,35 @@ async function run() {
   check(annals4.length === 4, `post-ai-edict appended 4th annal entry (got ${annals4.length})`);
   check(JSON.stringify(annals4[3]).indexOf('延安施粥') >= 0 && JSON.stringify(annals4[3]).indexOf('太原私卖') < 0, 'post-ai-edict kept local winter relief and blocked Taiyuan secret');
 
+  // ── 7. 查漏补缺回归：seat.offices[].title 优先于 character.officialTitle，且识别中文「皇帝」/原生 headOfState ──
+  const fakeSeat = {
+    tier: 'official',
+    ruler: false,
+    character: { id: 'char-test-off', name: '试官甲', officialTitle: '旧虚衔太保', title: '旧虚衔太保' },
+    offices: [{ dept: '户部', title: '户部左侍郎', rank: '正三品', local: false }],
+    charges: { regions: [], circuits: [], armies: [], treasuries: [], offices: [], subordinates: [] },
+    location: { text: '京师' },
+    constraints: [],
+    accountability: { superiors: [] },
+    faction: { id: 'f1', name: '明朝廷' }
+  };
+  const blk7 = PI.buildPromptBlock(tqG, { seat: fakeSeat, quota: 6 });
+  check(blk7.sysBlock.indexOf('户部·户部左侍郎') >= 0, 'buildPromptBlock reads seat.offices[].title (not undefined .post)');
+  const frm7 = PI.promptActionFraming(tqG, { seat: fakeSeat });
+  check(frm7 && frm7.basisA.indexOf('户部左侍郎') >= 0 && frm7.basisA.indexOf('旧虚衔太保') < 0, 'promptActionFraming uses seat.offices[0].title over stale officialTitle');
+  const out7 = PI.applyPerspectiveOutcome(tqG, { events: [{ title: '户部清账', text: '户部核对岁入。', actor: '试官甲', source: '亲历' }] }, { seat: fakeSeat, turn: 5, inferenceSeq: 5 });
+  check(out7 && out7.annal && out7.annal.office === '户部左侍郎', 'applyPerspectiveOutcome records seat.offices[0].title as annal.office');
+
+  const zhEmpWorld = {
+    facs: [{ id: 'f-zh', name: '大明', isPlayer: true }],
+    chars: [
+      { id: 'c-self', name: '边将', alive: true, factionId: 'f-zh', faction: '大明' },
+      { id: 'c-zh-emp', name: '崇祯', alive: true, role: '皇帝', factionId: 'f-zh', faction: '大明', location: '京师' }
+    ]
+  };
+  const foundZhEmp = PI.findEmperorNpc(zhEmpWorld, { tier: 'official', ruler: false, character: zhEmpWorld.chars[0], faction: { id: 'f-zh', name: '大明' } });
+  check(foundZhEmp && foundZhEmp.id === 'c-zh-emp', 'findEmperorNpc recognizes Chinese role="皇帝"');
+
   console.log(`[smoke-perspective-infer] PASS (${passed} checks)`);
 }
 

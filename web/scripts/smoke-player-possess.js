@@ -714,6 +714,20 @@ async function testEnsouledPauseResume() {
 
   ok(ctx2.TM.Player.possess('char-sun').ok && ctx2.GM.ensouled['char-sun'].pausedByPossession === true, 'ensouled map paused during possession');
   ok(ctx2.TM.Player.possess('char-emp').ok && jstr(ctx2.GM) === snapMap, 'ensouled map roundtrip is byte-for-byte zero diff');
+
+  // 继位切人（fromSuccession: true）同样暂挂 ensouled
+  ok(ctx2.TM.Player.possess('char-sun', { fromSuccession: true }).ok && ctx2.GM.ensouled['char-sun'].pausedByPossession === true,
+    'fromSuccession possession still pauses target ensouled entry');
+
+  // 被废前任元首（role 仍标「皇帝」）附身时不派生为在位元首
+  const ctx3 = makeCtx({ P: {} });
+  load(ctx3, 'tm-indices.js');
+  load(ctx3, 'tm-player-possess.js');
+  ctx3.GM = makeSimpleWorld();
+  ctx3.GM.chars.push({ id: 'char-dep', name: '太上皇', role: '皇帝', _deposed: true, alive: true, faction: '明朝廷', factionId: 'fac-ming' });
+  const depRes = ctx3.TM.Player.possess('char-dep');
+  ok(depRes.ok && ctx3.GM.playerInfo && ctx3.GM.playerInfo.playerRole === 'character' && ctx3.GM.playerInfo.leaderIsPlayer === false,
+    'possessing deposed former sovereign does not derive emperor playerRole or leaderIsPlayer');
 }
 
 (async function main() {

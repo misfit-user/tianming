@@ -277,7 +277,7 @@
       var isRuler = !!(cSeat && cSeat.ruler);
       var sameFac = (targetFacId && _str(c.factionId) === targetFacId) || (targetFacName && _str(c.faction) === targetFacName);
       var matchesLeader = (leaderId && cid === leaderId) || (leaderName && _str(c.name) === leaderName);
-      var isEmpRole = c.isEmperor === true || c.role === 'emperor' || /皇帝|天子|官家|圣上|可汗|大汗/.test(_str(c.officialTitle || c.title));
+      var isEmpRole = c.isEmperor === true || c.role === 'emperor' || c.role === '皇帝' || c.role === 'headOfState' || /皇帝|天子|官家|圣上|可汗|大汗/.test(_str(c.officialTitle || c.title));
 
       if (matchesLeader && isRuler) score += 200;
       else if (matchesLeader) score += 150;
@@ -544,7 +544,7 @@
         rScore += 20;
         rReasons.push('时局要人');
       }
-      if (c.isEmperor || c.role === 'emperor') {
+      if (c.isEmperor || c.role === 'emperor' || c.role === '皇帝' || c.role === 'headOfState') {
         rScore += 140;
         if (rReasons.indexOf('在位元首（朝廷粗办最高优先）') < 0) rReasons.push('君主');
       }
@@ -950,7 +950,7 @@
     }
     var v = vocab(seat);
     var actorName = _str(seat.character && seat.character.name) || '视角人物';
-    var actorTitle = (seat.offices && seat.offices[0] && seat.offices[0].post) || _str(seat.character && (seat.character.officialTitle || seat.character.title)) || v.roleLabel;
+    var actorTitle = (seat.offices && seat.offices[0] && (seat.offices[0].title || seat.offices[0].post)) || _str(seat.character && (seat.character.officialTitle || seat.character.title)) || v.roleLabel;
     var emp = findEmperorNpc(G, seat);
     var empText = emp ? (emp.name + '（' + emp.title + '）') : '在位元首';
 
@@ -990,7 +990,7 @@
 
     var actorName = _str(seat.character && seat.character.name) || '视角人物';
     var officeNames = _arr(seat.offices).map(function (o) {
-      return [o.dept, o.post].filter(Boolean).join('·');
+      return [o.dept, o.title || o.post].filter(Boolean).join('·');
     }).filter(Boolean);
     var regionNames = _arr(seat.charges && seat.charges.regions).map(function (r) {
       return typeof r === 'string' ? r : _str(r && r.name);
@@ -1351,7 +1351,7 @@
       }
     }
 
-    var primaryOffice = (seat.offices && seat.offices[0] && seat.offices[0].post) || _str(seat.character && (seat.character.officialTitle || seat.character.title)) || vocab(seat).roleLabel;
+    var primaryOffice = (seat.offices && seat.offices[0] && (seat.offices[0].title || seat.offices[0].post)) || _str(seat.character && (seat.character.officialTitle || seat.character.title)) || vocab(seat).roleLabel;
     var annalKey = 'annal_' + charId + '_t' + turn + '_seq' + seq;
     var record = {
       id: annalKey,

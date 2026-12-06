@@ -153,7 +153,7 @@
     // 引用规范数据：tm-edict-lifecycle.js 的 EDICT_TYPES/EDICT_STAGES/REFORM_PHASES/RESISTANCE_SOURCES
     // 替代了 2026-04-28 删除的 135 行硬编码死代码（var 提升导致从未生效）
     var tp = '';
-    var _perspBlock = (global.TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function') ? TM.PerspectiveInfer.buildPromptBlock(GM, { quota: 12 }) : null;
+    var _perspBlock = (typeof TM !== 'undefined' && TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function') ? TM.PerspectiveInfer.buildPromptBlock(GM, { quota: 12 }) : null;
     var _perspFrame = (_perspBlock && !_perspBlock.isSovereign && typeof TM.PerspectiveInfer.promptActionFraming === 'function') ? TM.PerspectiveInfer.promptActionFraming(GM, { seat: _perspBlock.seat }) : null;
     if (_perspBlock && _perspBlock.tpBlock) tp += _perspBlock.tpBlock;
     if (ctx && ctx.meta && ctx.meta.clockDriven && ctx.meta.clockWindow) {

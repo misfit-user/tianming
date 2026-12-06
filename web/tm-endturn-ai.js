@@ -3873,8 +3873,8 @@
             _facts1d._fallbackNote = 'SC1 main inference unstable; SC1d composed from edicts (debug-only, not player-facing)';
           }
         } catch(_supplE) { _dbg('[SC1d Slice 5] supplement fail', _supplE); }
-        var _persp1d = (ctx && ctx.prompt && ctx.prompt.perspective) || (global.TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function' ? TM.PerspectiveInfer.buildPromptBlock(GM, { quota: 12 }) : null);
-        if (_persp1d && !_persp1d.isSovereign && global.TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.filterWorldFactsForSeat === 'function') {
+        var _persp1d = (ctx && ctx.prompt && ctx.prompt.perspective) || (typeof TM !== 'undefined' && TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function' ? TM.PerspectiveInfer.buildPromptBlock(GM, { quota: 12 }) : null);
+        if (_persp1d && !_persp1d.isSovereign && typeof TM !== 'undefined' && TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.filterWorldFactsForSeat === 'function') {
           var _filt1d = TM.PerspectiveInfer.filterWorldFactsForSeat(GM, _facts1d, { seat: _persp1d.seat, cast: _persp1d.cast });
           if (_filt1d && _filt1d.filtered) _facts1d = _filt1d.filtered;
         }

@@ -7,23 +7,45 @@ const G = () => w.GM || {};
 
 export const CATS = [['political', 'edict-pol', '政令'], ['military', 'edict-mil', '军令'], ['diplomatic', 'edict-dip', '外交'], ['economic', 'edict-eco', '经济'], ['other', 'edict-oth', '其他']];
 const KEY = 'tm_ui_edict_draft';
-const stamp = () => `${G().sid || ''}@${G().turn || 0}@${w._tmLoadGen || 0}`;
+const baseStamp = () => `${G().sid || ''}@${G().turn || 0}@${w._tmLoadGen || 0}`;
+const charKey = () => {
+  const g = G();
+  const pi = g.playerInfo || {};
+  const id = g.playerCharacterId || pi.characterId || '';
+  return String(id || '_default');
+};
 const empty = () => ({ political: '', military: '', diplomatic: '', economic: '', other: '', xinglu: '' });
 
-export function draft() {
+function readStore() {
   try {
-    const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (d && d.stamp === stamp()) return { ...empty(), ...d.text };
+    const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (!raw || raw.stamp !== baseStamp()) return { stamp: baseStamp(), byChar: {} };
+    if (raw.byChar && typeof raw.byChar === 'object') return raw;
+    if (raw.text && typeof raw.text === 'object') return { stamp: raw.stamp, byChar: { [charKey()]: raw.text } };
   } catch (_e) { /* 读不出就当空稿 */ }
-  return empty();
+  return { stamp: baseStamp(), byChar: {} };
+}
+
+export function draft() {
+  const store = readStore();
+  const cur = store.byChar[charKey()];
+  return cur && typeof cur === 'object' ? { ...empty(), ...cur } : empty();
 }
 export function setDraft(patch) {
-  const next = { ...draft(), ...patch };
-  try { localStorage.setItem(KEY, JSON.stringify({ stamp: stamp(), text: next })); } catch (_e) { /* 本机存不下：只在本页内存里 */ }
+  const store = readStore();
+  const key = charKey();
+  const next = { ...empty(), ...(store.byChar[key] || {}), ...patch };
+  store.byChar[key] = next;
+  try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (_e) { /* 本机存不下：只在本页内存里 */ }
   return next;
 }
 export function clearDraft() {
-  try { localStorage.removeItem(KEY); } catch (_e) { /* 无妨 */ }
+  try {
+    const store = readStore();
+    delete store.byChar[charKey()];
+    if (Object.keys(store.byChar).length === 0) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify(store));
+  } catch (_e) { /* 无妨 */ }
 }
 export function hasAny(d = draft()) {
   return Object.values(d).some((v) => String(v || '').trim());

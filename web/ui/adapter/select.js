@@ -53,17 +53,17 @@ export function date() {
   return out;
 }
 
-// 玩家身份
+// 玩家身份（GM.playerCharacterId 为唯一真源，playerInfo / isPlayer 兜底）
 export function player() {
   const g = G();
   const pi = g.playerInfo || {};
-  const id = pi.characterId || g.playerCharacterId;
-  const ch = (g.chars || []).find((c) => c && (c.id === id || c.isPlayer)) || null;
+  const ch = playerChar(g);
+  const id = (ch && ch.id) || g.playerCharacterId || pi.characterId || null;
   return {
-    id: id || (ch && ch.id) || null,
-    name: pi.characterName || (ch && ch.name) || '',
-    title: pi.characterTitle || (ch && (ch.officialTitle || ch.title)) || '',
-    faction: pi.factionName || (ch && ch.faction) || '',
+    id,
+    name: (ch && ch.name) || pi.characterName || '',
+    title: (ch && (ch.officialTitle || ch.title)) || pi.characterTitle || '',
+    faction: (ch && ch.faction) || pi.factionName || '',
     portrait: (ch && ch.portrait) || '',
     location: (ch && ch.location) || ''
   };
@@ -85,7 +85,7 @@ function charById(g, ref) {
 function playerChar(g) {
   const pi = g.playerInfo || {};
   const chars = g.chars || [];
-  const id = pi.characterId || g.playerCharacterId;
+  const id = g.playerCharacterId || pi.characterId;
   return (id != null && chars.find((c) => c && String(c.id) === String(id))) || chars.find((c) => c && c.isPlayer) ||
     chars.find((c) => c && pi.characterName && c.name === pi.characterName) || null;
 }

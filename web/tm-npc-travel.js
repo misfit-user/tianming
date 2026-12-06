@@ -317,6 +317,16 @@
     if (j.status === 'arrived') { m[role + 'JourneyStatus'] = 'arrived'; return true; }
     var started = markTravel(ch, j, p, startAt); m[role + 'JourneyStatus'] = started ? 'in_transit' : 'schedule_conflict';
     if (!started) { j.status = 'blocked'; j.reason = 'schedule_conflict'; }
+    else if (TM.Player && typeof TM.Player.recordActionMemory === 'function' && typeof TM.Player.getCharacter === 'function' && TM.Player.getCharacter(G()) === ch) {
+      TM.Player.recordActionMemory(G(), {
+        actor: ch,
+        type: 'travel',
+        emotion: '平',
+        importance: 6,
+        location: currentRegion(ch) || ch.location || '',
+        event: (returning ? '启程返回' : '启程前往') + (locationName(destination) || destination) + (j.totalDays ? '（约' + j.totalDays + '日行程）' : '')
+      });
+    }
     return started;
   }
 

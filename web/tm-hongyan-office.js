@@ -1068,7 +1068,8 @@ function sendLetter() {
   if (targets.length === 0) { toast('请先选择收信人'); return; }
   // 自检·剔除自己 + 与玩家同地者（宜召对）；玩家不在京时，在京的臣子正该写信
   try {
-    var _selfNm2 = (P.playerInfo && P.playerInfo.characterName) || '';
+    var _selfCh2 = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function') ? TM.Player.getCharacter(GM) : null;
+    var _selfNm2 = (_selfCh2 && _selfCh2.name) || (typeof getRuntimePlayerInfo === 'function' && getRuntimePlayerInfo().characterName) || (P.playerInfo && P.playerInfo.characterName) || '';
     var _capSelf = _ltHerePlace();
     var _drop = [];
     targets = targets.filter(function(tn) {
@@ -1179,6 +1180,17 @@ function sendLetter() {
     if (!GM.letters) GM.letters = [];
     GM.letters.push(letter);
   });
+
+  if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
+    TM.Player.recordActionMemory(GM, {
+      type: 'letter',
+      emotion: '平',
+      importance: 6,
+      related: targets.length === 1 ? targets[0] : '',
+      participants: targets,
+      event: '致书' + targets.join('、') + '（' + typeLabel + '）：' + content.slice(0, 80)
+    });
+  }
 
   if (GM.qijuHistory) {
     var _targetNames = targets.join('、');

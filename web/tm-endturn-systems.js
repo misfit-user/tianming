@@ -399,6 +399,9 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   // N4: 精力回复（传统回合制每回合自动回满；时钟月结模式已按日线性回复，避免月底跳变双加）
   if (!_clockMonthly && GM._energy !== undefined) {
     GM._energy = GM._energyMax || 100;
+    if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.tickPersonEnergies === 'function') {
+      TM.Player.tickPersonEnergies(GM, 0, { resetFull: true });
+    }
   }
 
   // 6.63 领地产出计算（在集权回拨之前）

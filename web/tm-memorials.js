@@ -1133,6 +1133,15 @@ function _commitMemorialDecisions() {
           try { if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_retCh, 3, '乞休获留·君恩挽留', { source: 'memorial-retire-retain' }); } catch(e){}
         }
       }
+      if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
+        TM.Player.recordActionMemory(GM, {
+          type: 'memorial',
+          emotion: status === 'approved' ? '平' : '敬',
+          importance: 6,
+          related: m.from,
+          event: (status === 'approved' ? '准许' : '慰留') + m.from + '乞休之请' + (m.reply ? '（批语：' + String(m.reply).slice(0, 60) + '）' : '')
+        });
+      }
       try { if (typeof _memorialSendReply === 'function') _memorialSendReply(m, status === 'approved' ? '准其致仕' : '温谕慰留'); } catch(e){}
       m._commitApplied = true;
       return;
@@ -1160,6 +1169,17 @@ function _commitMemorialDecisions() {
       if (status === 'referred' && m._referredTo) {
         try { NpcMemorySystem.remember(m._referredTo, '\u7687\u5E1D\u5C06' + (m.from||'某人') + '\u7684\u594F\u758F\u6279\u8F6C\u7ED9\u81EA\u5DF1\u8BAE\u5904', '\u5E73', 6); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-index-world');}catch(_){}}
       }
+    }
+    if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
+      var _selfMemTitle = m.title ? ('〔' + String(m.title).slice(0, 24) + '〕') : '';
+      var _selfMemEmo = status === 'approved' ? '喜' : status === 'rejected' ? '怒' : '平';
+      TM.Player.recordActionMemory(GM, {
+        type: 'memorial',
+        emotion: _selfMemEmo,
+        importance: 6,
+        related: m.from || '',
+        event: '批复' + (m.from || '臣属') + '所呈' + _selfMemTitle + '：' + actionLbl + (m.reply ? '（批语：' + String(m.reply).slice(0, 60) + '）' : '')
+      });
     }
     try { if (typeof _memorialSendReply === 'function') _memorialSendReply(m, actionLbl); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-index-world');}catch(_){}}
     // 批复差异化后果·施于上奏者（活臣·非君上·经忠诚/面子闸门）——让准/驳/批/转/廷议各有不同后果，而非「批了等于没批」

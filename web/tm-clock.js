@@ -792,7 +792,7 @@
         catch (_daErr) { /* 日常往来局部异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] daily activities:', _daErr); }
       }
 
-      // 5. 精力按日平滑回复（30 日回满上限）
+      // 5. 精力按日平滑回复（30 日回满上限；当前附身角色 + 其余暂存精力角色同步回复）
       if (typeof G._energy === 'number' && isFinite(G._energy)) {
         var eMax = Number(G._energyMax) || 100;
         if (G._energy < eMax) {
@@ -806,6 +806,9 @@
         } else {
           c.energyFrac = 0; // arch-ok TM.Clock resets energy remainder at cap
         }
+      }
+      if (TM.Player && typeof TM.Player.tickPersonEnergies === 'function') {
+        TM.Player.tickPersonEnergies(G, 1);
       }
 
       // 6. 自动暂停判定（战事受阻 / 依据失效回案 / 期限到期 / 交互待答）

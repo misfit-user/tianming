@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "468509ac51d5d61690b663b7b685cce9fad93ce30a7e4c1028f0525fe346f0fb",
-      "size": 81385
+      "sha256": "65dbaf07d06144cc0213a4a44983cf768eda288d5618528e2db8dc79158175f1",
+      "size": 81590
     },
     {
       "path": "INDEX.md",
@@ -3971,8 +3971,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "87e2087d1a58c057ee53ac9ac941f62e5ffd863eee42afc04ba6d04feaa11772",
-      "size": 394615
+      "sha256": "c78c156a19c3c9de885473dacaf282950fb89b6ee071097b324fd4323421b0e5",
+      "size": 395173
     },
     {
       "path": "styles.css",
@@ -4426,8 +4426,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "148b21c42b107bbe4220c6ea9190b00fef9f24767e9877da62d3fca144a61c41",
-      "size": 41506
+      "sha256": "5159994c5b5cf0168f745c3f974b2aa0518468902df2974663f1fb5b794be3d0",
+      "size": 41695
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4671,8 +4671,8 @@
     },
     {
       "path": "tm-endturn-edict.js",
-      "sha256": "5c4a9e94f8382ebf61863c760db10e80f448728b5e86e5d6289bf6aac00fc97e",
-      "size": 111435
+      "sha256": "fad6f352efbd6b15bf910e9f87d7409d2ce7eb04cd0ccb05a8c32851d8847482",
+      "size": 111780
     },
     {
       "path": "tm-endturn-followup-helpers.js",
@@ -4781,8 +4781,8 @@
     },
     {
       "path": "tm-endturn-systems.js",
-      "sha256": "3e3e04367cb30066cedd8650c8873d2e397d4efb75be60ea72c9b956d28e6d96",
-      "size": 44970
+      "sha256": "3ab965ac646d8cf6fcc448d714f1030deaf9dee68e9426392445dbbdaf89daec",
+      "size": 45144
     },
     {
       "path": "tm-endturn-timing-ledger.js",
@@ -5076,8 +5076,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "4fb70cc1e7793c4f86b9990d1ebac7ad1670ca8382c5938fa3d604f42c92ace3",
-      "size": 130315
+      "sha256": "f0f9447cdd4516208115154947f3fa9c3400fedd8922efbc5146719070099e71",
+      "size": 130980
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -5121,8 +5121,8 @@
     },
     {
       "path": "tm-indices.js",
-      "sha256": "2295692cc42db46305bdaa1bf5c2ac2719cf371ed727db123a665a1e849ba410",
-      "size": 70151
+      "sha256": "a67bdf8076e6944aecfd49816c7ebb19f4ecbe67020743199a2b031cc9ebdf24",
+      "size": 78742
     },
     {
       "path": "tm-influence-groups.js",
@@ -5461,8 +5461,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "b7225dff782939ed0c3cd39268577593bbda25147ae1556c7c8ac392885b9c86",
-      "size": 83478
+      "sha256": "15d79d5a3ee7a0a4526e943f4b7b3a86c4cec02b2002e5c50695188ac896cec5",
+      "size": 84569
     },
     {
       "path": "tm-memory-adapter.js",
@@ -5711,8 +5711,8 @@
     },
     {
       "path": "tm-npc-travel.js",
-      "sha256": "2c99eeb581ff7d64000aa3c300d4a5faaf3fe1f038450486258cf87566775100",
-      "size": 85799
+      "sha256": "e71d8edc103d71ab887c4c101b777b3c70d8fb73da32964f97f76371e06da9e2",
+      "size": 86340
     },
     {
       "path": "tm-number-parser.js",
@@ -5923,6 +5923,11 @@
       "path": "tm-player-core.js",
       "sha256": "370a5d9ccc24b2db96530b3b9945d83eed25c77ebab59842ce06562aed5f92f5",
       "size": 170255
+    },
+    {
+      "path": "tm-player-possess.js",
+      "sha256": "6a0609f77a565582fe74b9e63590e7fe0452483b450de29e34a5f74d2b3f3762",
+      "size": 34778
     },
     {
       "path": "tm-player-settings.js",
@@ -6166,8 +6171,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b45594017c5a442b64ff3924bd507eadf23a97cb86c8e90c93c27982c4dc5da2",
-      "size": 144061
+      "sha256": "fe949f197a069ec9034d93756c7d7c74df1774cab0bd98a21f0ac57b9ce7204b",
+      "size": 144384
     },
     {
       "path": "tm-start-selector.js",
@@ -6176,8 +6181,8 @@
     },
     {
       "path": "tm-start-world.js",
-      "sha256": "67f63f73d1ac471bb19a019034b7689be04e01c006611374edf001590cf4edc1",
-      "size": 23944
+      "sha256": "5bc6dc7a16dab7bb2af7baf1f377acaaffec45bf2b34daf17a340bef6cc2889e",
+      "size": 24127
     },
     {
       "path": "tm-startup-contract.js",
@@ -6351,8 +6356,8 @@
     },
     {
       "path": "tm-wendui.js",
-      "sha256": "4e54f6051c65cd25697e5acc1780a19cf0e8ca194825fd2a02946f575dfbd27b",
-      "size": 187232
+      "sha256": "92dee787d779e20f2be532adc71d3d8fd42730e69da7eefc91a50dc33188e84c",
+      "size": 188390
     },
     {
       "path": "tm-wenfeng.js",

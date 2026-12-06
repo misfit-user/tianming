@@ -74,6 +74,13 @@ async function boot() {
       disableLegacyStyles();
       installKernelBridge();
       clock.installClockBridge(bus);
+      if (w.GameEventBus && typeof w.GameEventBus.on === 'function') {
+        w.GameEventBus.on('player:possessed', (payload) => {
+          viewAs = null;
+          bus.emit('view:changed', perspective());
+          bus.emit('game:changed', { what: 'possess', ...(payload || {}) });
+        });
+      }
       select.armPeopleCache((invalidate) => {
         for (const ev of ['game:changed', 'game:advanced', 'game:entered', 'game:started', 'view:changed', 'clock:month']) bus.on(ev, invalidate);
       });
@@ -378,9 +385,24 @@ function setViewAs(ref) {
   viewAs = ref || null;
   bus.emit('view:changed', perspective());
 }
+function canPossess(target, opts) {
+  const fn = w.TM && w.TM.Player && w.TM.Player.canPossess;
+  return typeof fn === 'function' ? fn(target, opts) : { ok: false, reason: 'possess-unavailable' };
+}
+function possess(target, opts) {
+  const fn = w.TM && w.TM.Player && w.TM.Player.possess;
+  if (typeof fn !== 'function') return { ok: false, reason: 'possess-unavailable' };
+  const res = fn(target, opts);
+  if (res && res.ok && !res.noop && !(w.GameEventBus && typeof w.GameEventBus.emit === 'function')) {
+    viewAs = null;
+    bus.emit('view:changed', perspective());
+    bus.emit('game:changed', { what: 'possess', fromId: res.fromId, toId: res.toId });
+  }
+  return res;
+}
 
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, standing, setViewAs,
+  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, standing, setViewAs, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

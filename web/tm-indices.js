@@ -94,6 +94,13 @@ function _tmWalkOfficeChildren(nodes, visitor) {
 function _tmFindPlayerCharRaw() {
   var G = (typeof GM !== 'undefined' && GM) ? GM : null;
   if (!G || !Array.isArray(G.chars)) return null;
+  var canonicalId = G.playerCharacterId != null ? String(G.playerCharacterId).trim() : '';
+  if (canonicalId) {
+    for (var ci = 0; ci < G.chars.length; ci++) {
+      var cc = G.chars[ci];
+      if (cc && cc.id != null && String(cc.id).trim() === canonicalId) return cc;
+    }
+  }
   var runtimeInfo = G.playerInfo && typeof G.playerInfo === 'object' ? G.playerInfo : null;
   var pId = runtimeInfo && runtimeInfo.characterId != null ? String(runtimeInfo.characterId).trim() : '';
   if (pId) {
@@ -127,6 +134,22 @@ function getRuntimePlayerInfo() {
     var nativeInfo = TM.NativeWorld.info(GM);
     return Object.assign({}, GM.playerInfo, {characterId:nativeInfo.character.id,characterName:nativeInfo.character.name,
       factionId:nativeInfo.faction.id,factionName:nativeInfo.faction.name,characterTitle:nativeInfo.character.title || nativeInfo.character.officialTitle || ''});
+  }
+  if (typeof GM !== 'undefined' && GM && GM.playerCharacterId != null && String(GM.playerCharacterId).trim() && Array.isArray(GM.chars)) {
+    var _pid = String(GM.playerCharacterId).trim();
+    var _pinfo = GM.playerInfo && typeof GM.playerInfo === 'object' ? GM.playerInfo : null;
+    if (!_pinfo || String(_pinfo.characterId || '') !== _pid) {
+      var _pch = GM.chars.find(function(c) { return c && c.id != null && String(c.id).trim() === _pid; });
+      if (_pch) {
+        return Object.assign({}, _pinfo || {}, {
+          characterId: String(_pch.id),
+          characterName: _pch.name || '',
+          characterTitle: _pch.officialTitle || _pch.title || '',
+          factionId: _pch.factionId || '',
+          factionName: _pch.faction || ''
+        });
+      }
+    }
   }
   if (typeof GM !== 'undefined' && GM && GM.playerInfo && typeof GM.playerInfo === 'object') return GM.playerInfo;
   if (typeof P !== 'undefined' && P && P.playerInfo && typeof P.playerInfo === 'object') return P.playerInfo;
@@ -1543,6 +1566,11 @@ var WorldHelper = {
     var G = world || (typeof GM !== 'undefined' ? GM : null);
     if (!G || !Array.isArray(G.chars)) return null;
     if (TM.NativeWorld && TM.NativeWorld.enabled(G)) return TM.NativeWorld.info(G).character;
+    var canonicalId = G.playerCharacterId != null ? String(G.playerCharacterId).trim() : '';
+    if (canonicalId) {
+      var byCanonical = G.chars.find(function(ch) { return ch && ch.id != null && String(ch.id).trim() === canonicalId; });
+      if (byCanonical) return byCanonical;
+    }
     var info = G.playerInfo && typeof G.playerInfo === 'object' ? G.playerInfo : null;
     var id = info && info.characterId != null ? String(info.characterId).trim() : '';
     if (id) {
@@ -1597,6 +1625,146 @@ var WorldHelper = {
     if (TM.FactionIndex && typeof TM.FactionIndex.rebuild === 'function') TM.FactionIndex.rebuild();
     if (global.TMZhi && typeof global.TMZhi.invalidatePeople === 'function') global.TMZhi.invalidatePeople();
   }
+  function _captureSuccessionSnapshot(G) {
+    return {
+      nativeContext: cloneValue(G.startContext),
+      nativeAuthority: cloneValue(G.nativeWorld && G.nativeWorld.authority),
+      nativeRevocations: cloneValue(G.nativeWorld && G.nativeWorld.revokedAuthorityCharacters),
+      playerCharacterId: G.playerCharacterId,
+      playerCharacterIdOwn: Object.prototype.hasOwnProperty.call(G, 'playerCharacterId'),
+      playerInfo: cloneValue(G.playerInfo), playerInfoOwn: Object.prototype.hasOwnProperty.call(G, 'playerInfo'),
+      officeTree: cloneValue(G.officeTree), officeOwn: Object.prototype.hasOwnProperty.call(G, 'officeTree'),
+      harem: cloneValue(G.harem), haremOwn: Object.prototype.hasOwnProperty.call(G, 'harem'),
+      facs: (G.facs || []).map(function(fac) { return { ref: fac, state: cloneValue(fac) }; }),
+      chars: G.chars.map(function(ch) { return { ref: ch, state: cloneValue(ch) }; }),
+      successionEvent: cloneValue(G._successionEvent), successionOwn: Object.prototype.hasOwnProperty.call(G, '_successionEvent'),
+      personEnergy: cloneValue(G._personEnergy), personEnergyOwn: Object.prototype.hasOwnProperty.call(G, '_personEnergy'),
+      personDrafts: cloneValue(G._personDrafts), personDraftsOwn: Object.prototype.hasOwnProperty.call(G, '_personDrafts'),
+      possessMeta: cloneValue(G._possessMeta), possessMetaOwn: Object.prototype.hasOwnProperty.call(G, '_possessMeta'),
+      energy: G._energy, energyOwn: Object.prototype.hasOwnProperty.call(G, '_energy'),
+      energyMax: G._energyMax, energyMaxOwn: Object.prototype.hasOwnProperty.call(G, '_energyMax'),
+      aliasSig: G._playerAliasLedgerNormalizeSig, aliasSigOwn: Object.prototype.hasOwnProperty.call(G, '_playerAliasLedgerNormalizeSig')
+    };
+  }
+
+  function _restoreSuccessionSnapshot(G, snapshot, nativeEnabled) {
+    if (nativeEnabled) {
+      G.startContext = snapshot.nativeContext; // arch-ok succession rollback restores native startContext
+      G.nativeWorld.authority = snapshot.nativeAuthority; // arch-ok succession rollback restores native authority
+      G.nativeWorld.revokedAuthorityCharacters = snapshot.nativeRevocations; // arch-ok succession rollback restores native revocations
+    }
+    if (snapshot.playerCharacterIdOwn) G.playerCharacterId = snapshot.playerCharacterId; else delete G.playerCharacterId; // arch-ok succession rollback restores canonical playerCharacterId
+    snapshot.chars.forEach(function(row) { restoreObject(row.ref, row.state); });
+    snapshot.facs.forEach(function(row) { restoreObject(row.ref, row.state); });
+    if (snapshot.playerInfoOwn) G.playerInfo = snapshot.playerInfo; else delete G.playerInfo; // arch-ok succession rollback
+    if (snapshot.officeOwn) G.officeTree = snapshot.officeTree; else delete G.officeTree; // arch-ok succession rollback
+    if (snapshot.haremOwn) G.harem = snapshot.harem; else delete G.harem; // arch-ok succession rollback
+    if (snapshot.successionOwn) G._successionEvent = snapshot.successionEvent; else delete G._successionEvent; // arch-ok succession rollback
+    if (snapshot.personEnergyOwn) G._personEnergy = snapshot.personEnergy; else delete G._personEnergy; // arch-ok succession rollback
+    if (snapshot.personDraftsOwn) G._personDrafts = snapshot.personDrafts; else delete G._personDrafts; // arch-ok succession rollback
+    if (snapshot.possessMetaOwn) G._possessMeta = snapshot.possessMeta; else delete G._possessMeta; // arch-ok succession rollback
+    if (snapshot.energyOwn) G._energy = snapshot.energy; else delete G._energy; // arch-ok succession rollback
+    if (snapshot.energyMaxOwn) G._energyMax = snapshot.energyMax; else delete G._energyMax; // arch-ok succession rollback
+    if (snapshot.aliasSigOwn) G._playerAliasLedgerNormalizeSig = snapshot.aliasSig; else delete G._playerAliasLedgerNormalizeSig; // arch-ok succession rollback
+  }
+
+  // 世界层继位内核（不切换玩家视角 / isPlayer / playerCharacterId；由 succeedSeat 与 transferPlayerControl 共用）
+  function _applySeatSuccessionBody(G, from, to, options, nativeEnabled) {
+    var vacated = { ok: true, vacated: [] };
+    var hasOfficeTree = Array.isArray(G.officeTree) && G.officeTree.length > 0;
+    if (hasOfficeTree) {
+      if (typeof _offVacateByCharId !== 'function') {
+        throw new Error('继承事务缺少稳定 ID 官职注销入口');
+      }
+      vacated = _offVacateByCharId(to.id, 'succession', G.officeTree, { leaveVacancy: true, world: G });
+      if (!vacated || vacated.ok !== true) {
+        throw new Error('继承人原官职注销失败: ' + ((vacated && vacated.reason) || 'unknown'));
+      }
+    }
+    clearHeirState(G, from, to);
+    if (!Array.isArray(to.formerTitles)) to.formerTitles = [];
+    [to.title, to.officialTitle].forEach(function(title) {
+      if (title && title !== '皇帝' && to.formerTitles.indexOf(title) < 0) to.formerTitles.push(title);
+    });
+    to._preAccessionOffice = vacated.vacated || [];
+    var isNativeAuthSeat = !!(nativeEnabled && G.nativeWorld && G.nativeWorld.authority && String(G.nativeWorld.authority.characterId || '') === String(from.id));
+    var nativeTitle = isNativeAuthSeat && ((G.nativeWorld.ruleset && G.nativeWorld.ruleset.config && G.nativeWorld.ruleset.config.government || {}).headOfStateTitle || G.nativeWorld.authority.headTitle || from.officialTitle || from.title || to.title || '元首');
+    to.role = isNativeAuthSeat ? 'headOfState' : '皇帝';
+    to.officialTitle = options.newOfficialTitle || nativeTitle || '皇帝';
+    to.title = options.newTitle || nativeTitle || '皇帝';
+    if (options.reason === 'abdication') {
+      if (!Array.isArray(from.formerTitles)) from.formerTitles = [];
+      if (from.title && from.title !== '太上皇' && from.formerTitles.indexOf(from.title) < 0) from.formerTitles.push(from.title);
+      from.role = isNativeAuthSeat ? 'formerHeadOfState' : '太上皇';
+      from.officialTitle = isNativeAuthSeat ? (options.oldRulerTitle || '前任元首') : '太上皇';
+      from.title = options.oldRulerTitle || (isNativeAuthSeat ? '前任元首' : '太上皇');
+    }
+    if (isNativeAuthSeat) {
+      G.nativeWorld.authority.characterId = to.id; // arch-ok succession updates world authority seat
+      G.nativeWorld.revokedAuthorityCharacters = (G.nativeWorld.revokedAuthorityCharacters || []).filter(function(id){return id!==to.id;}).concat([from.id]); // arch-ok succession records revoked authority
+      G.startContext.successions = (G.startContext.successions || []).concat([{fromId:from.id,toId:to.id,turn:G.turn,reason:options.reason || 'succession'}]); // arch-ok succession appends world succession log
+    }
+    var targetNativeFacId = nativeEnabled ? (from.factionId || (G.startContext && G.startContext.playerFactionId) || '') : '';
+    (G.facs || []).forEach(function(fac) {
+      if (!fac) return;
+      if (nativeEnabled) {
+        var nativeMatches = (targetNativeFacId && fac.id === targetNativeFacId)
+          || String(fac.leaderId || '') === String(from.id)
+          || String(fac.leaderCharacterId || '') === String(from.id);
+        if (nativeMatches) { fac.leaderId = to.id; fac.leaderCharacterId = to.id; fac.leader = to.name; }
+        return;
+      }
+      var oldMatches = (from.id && String(fac.leaderId || '') === String(from.id))
+        || (!fac.leaderId && fac.leader === from.name)
+        || (fac.isPlayer && from.isPlayer === true && to.faction && fac.name === to.faction);
+      if (oldMatches) { fac.leaderId = to.id; fac.leader = to.name; }
+    });
+    G._successionEvent = {
+      fromId: from.id || '', from: from.name, toId: to.id, to: to.name,
+      reason: options.eventReason || options.reason || 'succession',
+      causeKind: options.causeKind || '', turn: Number(G.turn) || 0
+    }; // arch-ok succession records world succession event
+    return { vacated: vacated.vacated || [], isNativeAuthSeat: isNativeAuthSeat };
+  }
+
+  // 世界层继位（总纲 §2.2 换1：附身与继位拆开）——只办世界里的继位（注销原官、改头衔、势力首领、权威），绝不劫持玩家视角
+  function succeedSeat(options) {
+    options = options || {};
+    var G = options.world || (typeof GM !== 'undefined' ? GM : null);
+    if (!G || !Array.isArray(G.chars)) return { ok: false, reason: 'world-missing' };
+    var nativeEnabled = !!(TM.NativeWorld && TM.NativeWorld.enabled(G));
+    var from = resolveChar(G, options.from)
+      || (nativeEnabled && G.nativeWorld && G.nativeWorld.authority ? resolveChar(G, G.nativeWorld.authority.characterId) : null)
+      || getPlayerCharacter(G);
+    var to = resolveChar(G, options.to);
+    if (!from) return { ok: false, reason: 'old-ruler-not-found' };
+    if (!to) return { ok: false, reason: 'heir-not-found' };
+    if (from === to) return { ok: false, reason: 'same-ruler' };
+    if (to.alive === false || to.dead) return { ok: false, reason: 'heir-not-alive' };
+    if (!from.id || !String(from.id).trim()) return { ok: false, reason: 'old-ruler-stable-id-missing' };
+    if (!to.id || !String(to.id).trim()) return { ok: false, reason: 'heir-stable-id-missing' };
+    var isNativeAuthSeat = !!(nativeEnabled && G.nativeWorld && G.nativeWorld.authority && String(G.nativeWorld.authority.characterId || '') === String(from.id));
+    if (isNativeAuthSeat && G.nativeWorld.authority.roleKind !== 'headOfState') return { ok: false, reason: 'native-succession-role-not-defined' };
+
+    var snapshot = _captureSuccessionSnapshot(G);
+    try {
+      var body = _applySeatSuccessionBody(G, from, to, options, nativeEnabled);
+      // 若玩家此时恰好附身于退位旧君，仅同步旧君新头衔，不切换视角
+      var curPlayer = getPlayerCharacter(G);
+      if (curPlayer === from && G.playerInfo && typeof G.playerInfo === 'object') {
+        G.playerInfo.characterTitle = from.title || from.officialTitle || ''; // arch-ok keep runtime title synced when player stays on retired ruler
+      }
+      invalidateSuccessionCaches(G);
+      return { ok: true, from: from, to: to, vacated: body.vacated, perspectiveChanged: false };
+    } catch (error) {
+      _restoreSuccessionSnapshot(G, snapshot, nativeEnabled);
+      if (typeof invalidateGameIndices === 'function') invalidateGameIndices(G, null);
+      if (TM.errors && typeof TM.errors.capture === 'function') TM.errors.capture(error, 'succession-seat');
+      else if (global.console && typeof global.console.error === 'function') global.console.error('[succession-seat]', error);
+      return { ok: false, reason: 'transaction-failed', error: error };
+    }
+  }
+
   function transferPlayerControl(options) {
     options = options || {};
     var G = options.world || (typeof GM !== 'undefined' ? GM : null);
@@ -1610,87 +1778,48 @@ var WorldHelper = {
     if (!from.id || !String(from.id).trim()) return { ok: false, reason: 'old-ruler-stable-id-missing' };
     if (!to.id || !String(to.id).trim()) return { ok: false, reason: 'heir-stable-id-missing' };
     var current = getPlayerCharacter(G);
-    if (current && current !== from) return { ok: false, reason: 'old-ruler-not-current-player' };
-    var nativeIdentity = TM.NativeWorld && TM.NativeWorld.enabled(G) ? TM.NativeWorld.info(G) : null;
+    if (current && current !== from && !options.allowNonPlayerFrom) return { ok: false, reason: 'old-ruler-not-current-player' };
+    var nativeEnabled = !!(TM.NativeWorld && TM.NativeWorld.enabled(G));
+    var nativeIdentity = nativeEnabled ? TM.NativeWorld.info(G) : null;
     if (nativeIdentity && (!G.nativeWorld.authority || G.nativeWorld.authority.roleKind !== 'headOfState')) return {ok:false,reason:'native-succession-role-not-defined'};
 
-    var charSnapshots = G.chars.map(function(ch) { return { ref: ch, state: cloneValue(ch) }; });
-    var snapshot = {
-      nativeContext: cloneValue(G.startContext), nativeAuthority: cloneValue(G.nativeWorld && G.nativeWorld.authority), nativeRevocations: cloneValue(G.nativeWorld && G.nativeWorld.revokedAuthorityCharacters), playerCharacterId: G.playerCharacterId,
-      playerInfo: cloneValue(G.playerInfo), playerInfoOwn: Object.prototype.hasOwnProperty.call(G, 'playerInfo'),
-      officeTree: cloneValue(G.officeTree), officeOwn: Object.prototype.hasOwnProperty.call(G, 'officeTree'),
-      harem: cloneValue(G.harem), haremOwn: Object.prototype.hasOwnProperty.call(G, 'harem'),
-      facs: (G.facs || []).map(function(fac) { return { ref: fac, state: cloneValue(fac) }; }),
-      successionEvent: cloneValue(G._successionEvent), successionOwn: Object.prototype.hasOwnProperty.call(G, '_successionEvent')
-    };
+    var snapshot = _captureSuccessionSnapshot(G);
     try {
-      var vacated = { ok: true, vacated: [] };
-      var hasOfficeTree = Array.isArray(G.officeTree) && G.officeTree.length > 0;
-      if (hasOfficeTree) {
-        if (typeof _offVacateByCharId !== 'function') {
-          throw new Error('继承事务缺少稳定 ID 官职注销入口');
+      var body = _applySeatSuccessionBody(G, from, to, options, nativeEnabled);
+      var shouldSwitchPerspective = !options.keepPerspective && (!current || current === from);
+      if (shouldSwitchPerspective) {
+        if (TM.Player && typeof TM.Player.possess === 'function') {
+          var posRes = TM.Player.possess(to, {
+            world: G,
+            fromSuccession: true,
+            allowBusy: true,
+            force: true,
+            skipInvalidate: true,
+            silent: true
+          });
+          if (!posRes || !posRes.ok) {
+            throw new Error('继位视角移交失败: ' + ((posRes && posRes.reason) || 'unknown'));
+          }
+        } else {
+          G.chars.forEach(function(ch) { if (ch) ch.isPlayer = ch === to; });
+          G.playerCharacterId = to.id; // arch-ok succession fallback updates canonical playerCharacterId
+          if (nativeEnabled && G.startContext) G.startContext.currentPlayerCharacterId = to.id; // arch-ok succession fallback updates native perspective ID
         }
-        vacated = _offVacateByCharId(to.id, 'succession', G.officeTree, { leaveVacancy: true, world: G });
-        if (!vacated || vacated.ok !== true) {
-          throw new Error('继承人原官职注销失败: ' + ((vacated && vacated.reason) || 'unknown'));
-        }
+        var baseInfo = G.playerInfo && typeof G.playerInfo === 'object' ? G.playerInfo
+          : ((typeof P !== 'undefined' && P && P.playerInfo) ? cloneValue(P.playerInfo) : {});
+        var toFac = (G.facs || []).find(function(f) { return f && ((to.factionId && f.id === to.factionId) || (to.faction && f.name === to.faction)); });
+        G.playerInfo = Object.assign({}, baseInfo, {
+          characterId: String(to.id), characterName: to.name,
+          characterTitle: to.title || to.officialTitle || '',
+          characterBio: to.bio || '', characterPersonality: to.personality || '',
+          factionId: nativeIdentity ? nativeIdentity.faction.id : ((toFac && toFac.id) || to.factionId || ''),
+          factionName: nativeIdentity ? nativeIdentity.faction.name : ((toFac && toFac.name) || to.faction || '')
+        }); // arch-ok succession updates runtime playerInfo view
       }
-      G.chars.forEach(function(ch) { if (ch) ch.isPlayer = ch === to; });
-      clearHeirState(G, from, to);
-      if (!Array.isArray(to.formerTitles)) to.formerTitles = [];
-      [to.title, to.officialTitle].forEach(function(title) {
-        if (title && title !== '皇帝' && to.formerTitles.indexOf(title) < 0) to.formerTitles.push(title);
-      });
-      to._preAccessionOffice = vacated.vacated || [];
-      var nativeTitle = nativeIdentity && ((G.nativeWorld.ruleset.config.government || {}).headOfStateTitle || G.nativeWorld.authority.headTitle || from.officialTitle || from.title || to.title || '元首');
-      to.role = nativeIdentity ? 'headOfState' : '皇帝';
-      to.officialTitle = options.newOfficialTitle || nativeTitle || '皇帝';
-      to.title = options.newTitle || nativeTitle || '皇帝';
-      if (options.reason === 'abdication') {
-        if (!Array.isArray(from.formerTitles)) from.formerTitles = [];
-        if (from.title && from.title !== '太上皇' && from.formerTitles.indexOf(from.title) < 0) from.formerTitles.push(from.title);
-        from.role = nativeIdentity ? 'formerHeadOfState' : '太上皇';
-        from.officialTitle = nativeIdentity ? (options.oldRulerTitle || '前任元首') : '太上皇';
-        from.title = options.oldRulerTitle || (nativeIdentity ? '前任元首' : '太上皇');
-      }
-      var baseInfo = G.playerInfo && typeof G.playerInfo === 'object' ? G.playerInfo
-        : ((typeof P !== 'undefined' && P && P.playerInfo) ? cloneValue(P.playerInfo) : {});
-      G.playerInfo = Object.assign({}, baseInfo, {
-        characterId: String(to.id), characterName: to.name,
-        characterTitle: to.title || to.officialTitle || '',
-        characterBio: to.bio || '', characterPersonality: to.personality || '',
-        factionId: nativeIdentity ? nativeIdentity.faction.id : to.factionId || '', factionName: nativeIdentity ? nativeIdentity.faction.name : to.faction || ''
-      });
-      if (nativeIdentity) {
-        G.startContext.currentPlayerCharacterId = to.id;
-        G.playerCharacterId = to.id;
-        G.nativeWorld.authority.characterId = to.id;
-        G.nativeWorld.revokedAuthorityCharacters = (G.nativeWorld.revokedAuthorityCharacters || []).filter(function(id){return id!==to.id;}).concat([from.id]);
-        G.startContext.successions = (G.startContext.successions || []).concat([{fromId:from.id,toId:to.id,turn:G.turn,reason:options.reason || 'succession'}]);
-      }
-      (G.facs || []).forEach(function(fac) {
-        if (!fac) return;
-        if (nativeIdentity) { if (fac.id === nativeIdentity.faction.id) { fac.leaderId = to.id; fac.leaderCharacterId = to.id; fac.leader = to.name; } return; }
-        var oldMatches = (from.id && String(fac.leaderId || '') === String(from.id))
-          || (!fac.leaderId && fac.leader === from.name)
-          || (fac.isPlayer && to.faction && fac.name === to.faction);
-        if (oldMatches) { fac.leaderId = to.id; fac.leader = to.name; }
-      });
-      G._successionEvent = {
-        fromId: from.id || '', from: from.name, toId: to.id, to: to.name,
-        reason: options.eventReason || options.reason || 'succession',
-        causeKind: options.causeKind || '', turn: Number(G.turn) || 0
-      };
       invalidateSuccessionCaches(G);
-      return { ok: true, from: from, to: to, vacated: vacated.vacated || [] };
+      return { ok: true, from: from, to: to, vacated: body.vacated, perspectiveChanged: shouldSwitchPerspective };
     } catch (error) {
-      if (nativeIdentity) { G.startContext = snapshot.nativeContext; G.nativeWorld.authority = snapshot.nativeAuthority; G.nativeWorld.revokedAuthorityCharacters = snapshot.nativeRevocations; G.playerCharacterId = snapshot.playerCharacterId; }
-      charSnapshots.forEach(function(row) { restoreObject(row.ref, row.state); });
-      snapshot.facs.forEach(function(row) { restoreObject(row.ref, row.state); });
-      if (snapshot.playerInfoOwn) G.playerInfo = snapshot.playerInfo; else delete G.playerInfo;
-      if (snapshot.officeOwn) G.officeTree = snapshot.officeTree; else delete G.officeTree;
-      if (snapshot.haremOwn) G.harem = snapshot.harem; else delete G.harem;
-      if (snapshot.successionOwn) G._successionEvent = snapshot.successionEvent; else delete G._successionEvent;
+      _restoreSuccessionSnapshot(G, snapshot, nativeEnabled);
       if (typeof invalidateGameIndices === 'function') invalidateGameIndices(G, null);
       if (TM.errors && typeof TM.errors.capture === 'function') TM.errors.capture(error, 'succession-transfer');
       else if (global.console && typeof global.console.error === 'function') global.console.error('[succession-transfer]', error);
@@ -1702,5 +1831,6 @@ var WorldHelper = {
   TM.Player.getCharacter = getPlayerCharacter;
   TM.Succession = TM.Succession || {};
   TM.Succession.getPlayerCharacter = getPlayerCharacter;
+  TM.Succession.succeedSeat = succeedSeat;
   TM.Succession.transferPlayerControl = transferPlayerControl;
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

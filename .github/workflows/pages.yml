@@ -62,6 +62,13 @@ jobs:
       - name: Full smoke suite
         working-directory: web
         run: node scripts/ci-smokes.js --jobs 2
+      - name: Fetch new UI binary assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download newui-assets-v1 -p newui-assets.tar.gz -D "${{ runner.temp }}" --clobber
+          tar -xzf "${{ runner.temp }}/newui-assets.tar.gz" -C web/ui/assets
+          node tools/ui-art/manifest.cjs check
       - uses: actions/configure-pages@v5
       - name: Stage Pages runtime tree
         run: node scripts/stage-web-release.js --target "${{ runner.temp }}/tianming-pages" --label pages-production

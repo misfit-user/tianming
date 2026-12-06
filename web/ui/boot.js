@@ -41,7 +41,38 @@ start().catch((err) => {
   console.error('[newui] 启动失败', err);
   const msg = String(err && err.message || err);
   document.body.dataset.newuiError = msg;
-  if (window.__tmBootSplash && typeof window.__tmBootSplash.fail === 'function') {
+  const splash = document.getElementById('tm-boot-splash');
+  if (splash && window.__tmBootSplash && typeof window.__tmBootSplash.fail === 'function') {
     window.__tmBootSplash.fail('新界面启动失败：' + msg);
+    return;
   }
+  const host = document.getElementById('tm-newui-root') || document.body;
+  const box = document.createElement('div');
+  box.setAttribute('role', 'alert');
+  box.style.cssText = 'position:fixed;inset:0;z-index:2147483640;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;background:rgba(18,10,6,.96);color:#f0dfb0;font-family:"STKaiti","KaiTi",serif;text-align:center;';
+  const title = document.createElement('div');
+  title.style.cssText = 'font-size:22px;letter-spacing:.2em;';
+  title.textContent = '新界面启动失败';
+  const detail = document.createElement('div');
+  detail.style.cssText = 'max-width:520px;font-size:14px;line-height:1.7;color:#f3b0a2;word-break:break-all;';
+  detail.textContent = msg;
+  const acts = document.createElement('div');
+  acts.style.cssText = 'display:flex;gap:12px;margin-top:6px;';
+  const mkBtn = (label, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.style.cssText = 'padding:8px 18px;border:1px solid rgba(219,187,111,.55);border-radius:3px;background:rgba(24,15,9,.9);color:#f3ddb0;font:inherit;font-size:14px;letter-spacing:.12em;cursor:pointer;';
+    b.onclick = fn;
+    return b;
+  };
+  acts.append(
+    mkBtn('刷新重试', () => location.reload()),
+    mkBtn('切回旧界面', () => {
+      try { localStorage.removeItem('tm_ui'); } catch (_e) { /* ignore */ }
+      try { const u = new URL(location.href); u.searchParams.delete('ui'); location.href = u.toString(); } catch (_e) { location.search = ''; }
+    })
+  );
+  box.append(title, detail, acts);
+  host.append(box);
 });

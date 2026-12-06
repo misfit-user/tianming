@@ -1669,6 +1669,19 @@
       parameters: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' }, maxItems: 8 } }, required: ['names'] }
     },
     {
+      name: 'listCheckpoints',
+      description: '列出本次运行中已自动留底的每轮草稿检查点（仅记录发生过写入的轮次及其触及区段），便于定位需要回滚的轮次。',
+      parameters: { type: 'object', properties: {} }
+    },
+    {
+      name: 'rollbackCheckpoint',
+      description: '将草稿回滚到指定检查点之前的状态（不传 id 则回滚最近一次改动轮次）；若回滚较早检查点，会连带其后的检查点一并从新到旧回滚，避免留下半新半旧状态。',
+      parameters: { type: 'object', properties: {
+        id: { type: 'string', description: '目标检查点 id（可先用 listCheckpoints 查看）；省略则回滚最新一轮' },
+        reason: { type: 'string', description: '回滚原因' }
+      } }
+    },
+    {
       name: 'finish',
       description: '结束本次编辑。默认 completed 必须校验通过且没有未解决的失败写入/任务；确实受阻时用 partial 或 blocked 并说明未完成项，不要谎称全部改好。',
       parameters: { type: 'object', properties: {
@@ -2208,21 +2221,58 @@
   // 刀G2(2026-07-02·CC microcompact 对照)：同界限内连 assistant 的 toolCalls.input 一并压——
   //   bulkAdd(造30人)/multiEdit/大 applyEdit 的巨型入参此前永驻上下文·恰是最占体量的部分没被清。
   //   改动早已落进草稿·入参占位后如需现值 getField 即可·id/name 保留 provider 配对不破。
-  function _compactOldToolResults(conv, keepRecent, inputMax) {
-    if (!Array.isArray(conv)) return;
+  function _compactOldToolResults(conv, keepRecent, inputMax, opts) {
+    if (!Array.isArray(conv)) return { folded: 0, savedChars: 0 };
+    opts = opts || {};
     inputMax = inputMax || 200;
+    var minTotalSavings = typeof opts.minTotalSavingsChars === 'number' ? opts.minTotalSavingsChars : 0;
     var idxs = []; for (var i = 0; i < conv.length; i++) if (conv[i] && conv[i].role === 'tool') idxs.push(i);
     var cut = idxs.length - keepRecent;
-    if (cut <= 0) return;
+    if (cut <= 0) return { folded: 0, savedChars: 0 };
+    var keepFrom = idxs[cut];   // 首个保留详尽的 tool 消息
+    if (conv[keepFrom - 1] && conv[keepFrom - 1].role === 'assistant') keepFrom = keepFrom - 1;   // 其配对 assistant 入参一并保留(压结果与压入参界限对齐)
+    function _foldToolContent(s) {
+      if (s.length > 600) {
+        var head = s.slice(0, 160).replace(/\s+/g, ' ').trim();
+        var tail = s.slice(-80).replace(/\s+/g, ' ').trim();
+        return '[已省略·原' + s.length + '字·首尾节选] ' + head + ' … ' + tail;
+      }
+      return '[已省略·早先轮次结果·需要可重新查询]';
+    }
+    if (minTotalSavings > 0) {
+      var potential = 0;
+      for (var pj = 0; pj < cut; pj++) {
+        var ptrs = conv[idxs[pj]].toolResults || [];
+        for (var pk = 0; pk < ptrs.length; pk++) {
+          var ptr = ptrs[pk];
+          if (ptr && typeof ptr.content === 'string' && ptr.content.length > 80 && ptr.content.indexOf('[已省略') !== 0) {
+            potential += Math.max(0, ptr.content.length - _foldToolContent(ptr.content).length);
+          }
+        }
+      }
+      for (var pa = 0; pa < keepFrom; pa++) {
+        var pm = conv[pa];
+        if (!pm || pm.role !== 'assistant' || !Array.isArray(pm.toolCalls)) continue;
+        for (var pb = 0; pb < pm.toolCalls.length; pb++) {
+          var ptc = pm.toolCalls[pb];
+          if (!ptc || !ptc.input || typeof ptc.input !== 'object' || ptc.input._compacted) continue;
+          try { var psIn = JSON.stringify(ptc.input); if (psIn.length > inputMax) potential += Math.max(0, psIn.length - 64); } catch (eP) {}
+        }
+      }
+      if (potential < minTotalSavings) return { folded: 0, savedChars: 0 };
+    }
+    var folded = 0, savedChars = 0;
     for (var j = 0; j < cut; j++) {
       var trs = conv[idxs[j]].toolResults || [];
       for (var k = 0; k < trs.length; k++) {
         var tr = trs[k];
-        if (tr && typeof tr.content === 'string' && tr.content.length > 80 && tr.content.indexOf('[已省略') !== 0) tr.content = '[已省略·早先轮次结果·需要可重新查询]';
+        if (tr && typeof tr.content === 'string' && tr.content.length > 80 && tr.content.indexOf('[已省略') !== 0) {
+          var origLen = tr.content.length;
+          tr.content = _foldToolContent(tr.content);
+          folded++; savedChars += Math.max(0, origLen - tr.content.length);
+        }
       }
     }
-    var keepFrom = idxs[cut];   // 首个保留详尽的 tool 消息
-    if (conv[keepFrom - 1] && conv[keepFrom - 1].role === 'assistant') keepFrom = keepFrom - 1;   // 其配对 assistant 入参一并保留(压结果与压入参界限对齐)
     for (var a = 0; a < keepFrom; a++) {
       var m = conv[a];
       if (!m || m.role !== 'assistant' || !Array.isArray(m.toolCalls)) continue;
@@ -2231,10 +2281,14 @@
         if (!tc || !tc.input || typeof tc.input !== 'object' || tc.input._compacted) continue;
         try {
           var sIn = JSON.stringify(tc.input);
-          if (sIn.length > inputMax) tc.input = { _compacted: '[已省略·早先轮次入参·原' + sIn.length + '字·改动已落草稿·需要现值可 getField 查询]' };
+          if (sIn.length > inputMax) {
+            tc.input = { _compacted: '[已省略·早先轮次入参·原' + sIn.length + '字·改动已落草稿·需要现值可 getField 查询]' };
+            folded++; savedChars += Math.max(0, sIn.length - 64);
+          }
         } catch (eIn) {}
       }
     }
+    return { folded: folded, savedChars: savedChars };
   }
 
   // 刀G8(CC autocompact 对照) · 宏压缩两助手（微压缩不够/上下文超窗时·把旧对话换成结构化前情摘要）
@@ -2282,11 +2336,11 @@
   var _WORKBENCH = global.TM && global.TM.AuthoringExtensions && global.TM.AuthoringExtensions.getWorkbench();
   var _WORKBENCH_TOOLS = _WORKBENCH ? _WORKBENCH.specs : [];
   AGENT_TOOLS = AGENT_TOOLS.concat(_WORKBENCH_TOOLS);
-  var _MUT_TOOLS = { applyEdit: 1, applyPush: 1, multiEdit: 1, bulkAdd: 1, bulkUpdate: 1, removeEntity: 1, mapAssignOwner: 1, renameRegion: 1, renameEntity: 1, generateImage: 1, copyField: 1, applyAttachmentField: 1 };
+  var _MUT_TOOLS = { applyEdit: 1, applyPush: 1, multiEdit: 1, bulkAdd: 1, bulkUpdate: 1, removeEntity: 1, mapAssignOwner: 1, renameRegion: 1, renameEntity: 1, generateImage: 1, copyField: 1, applyAttachmentField: 1, rollbackCheckpoint: 1 };
   var _WRITE_TOOLS = _MUT_TOOLS;   // 兼容旧内部命名；不得另建第二份名单
   // 刀G3(2026-07-02·CC 对照) · 只读/致变工具表：重复读去重与"纯勘察打转"检测共用。
   //   validateDraft/preflight 亦只读——结果随草稿变·但去重有"期间零写入"守卫·天然安全。
-  var _READ_TOOLS = { getField: 1, getFields: 1, searchEntities: 1, globalSearch: 1, findReferences: 1, listCollection: 1, describeSchema: 1, listGaps: 1, fieldContract: 1, genReference: 1, readSource: 1, readAttachment: 1, searchAttachment: 1, readAttachmentJson: 1, listSource: 1, grepSource: 1, mapOverview: 1, checkHistory: 1, webFetch: 1, validateDraft: 1, preflight: 1, statsAggregate: 1, readQuickTestReport: 1 };
+  var _READ_TOOLS = { getField: 1, getFields: 1, searchEntities: 1, globalSearch: 1, findReferences: 1, listCollection: 1, describeSchema: 1, listGaps: 1, fieldContract: 1, genReference: 1, readSource: 1, readAttachment: 1, searchAttachment: 1, readAttachmentJson: 1, listSource: 1, grepSource: 1, mapOverview: 1, checkHistory: 1, webFetch: 1, validateDraft: 1, preflight: 1, statsAggregate: 1, readQuickTestReport: 1, listCheckpoints: 1 };
   _WORKBENCH_TOOLS.forEach(function(t){if(t.effect==='read')_READ_TOOLS[t.name]=1;if(t.effect==='draft-write')_MUT_TOOLS[t.name]=1;});
   var _TOOL_PACK_BY_NAME = {
     mapOverview: 'map', mapAssignOwner: 'map', renameRegion: 'map',
@@ -2455,6 +2509,179 @@
       }
     } catch (e) {}
     return result;
+  }
+
+  // ═══ Harness 升级（对照 tovarish-code：并发只读批 / 入参契约校验 / 写后轻量自检 / 轮内草稿检查点）═══
+  function _partitionToolBatches(calls, isReadOnlyFn) {
+    var batches = [];
+    for (var i = 0; i < (calls || []).length; i++) {
+      var c = calls[i];
+      var safe = false;
+      try { safe = !!isReadOnlyFn(c); } catch (_) { safe = false; }
+      var last = batches.length ? batches[batches.length - 1] : null;
+      if (safe && last && last.parallel) last.items.push({ index: i, call: c });
+      else batches.push({ parallel: safe, items: [{ index: i, call: c }] });
+    }
+    return batches;
+  }
+
+  function _validateToolInput(toolSpec, input) {
+    if (!toolSpec || !toolSpec.parameters || toolSpec.parameters.type !== 'object') return null;
+    if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+      return { ok: false, errorCode: 'input-validation-error', reason: 'InputValidationError: 工具入参须为 JSON 对象' };
+    }
+    var params = toolSpec.parameters;
+    var props = params.properties || {};
+    var issues = [];
+    if (Array.isArray(params.required)) {
+      for (var ri = 0; ri < params.required.length; ri++) {
+        var rk = params.required[ri];
+        if (toolSpec.name === 'saveMemory' && (rk === 'type' || rk === 'description')) continue; // _prepareMemoryEntry 自带默认值与校验
+        var rv = input[rk];
+        var rp = props[rk];
+        if (!Object.prototype.hasOwnProperty.call(input, rk) || rv === undefined || (rp && rp.type === 'string' && rv === null)) {
+          issues.push(rk + ': 必填参数缺失');
+        }
+      }
+    }
+    var keys = Object.keys(props);
+    for (var ki = 0; ki < keys.length; ki++) {
+      var k = keys[ki];
+      if (!Object.prototype.hasOwnProperty.call(input, k)) continue;
+      var val = input[k];
+      if (val === undefined || val === null) continue;
+      var prop = props[k];
+      if (!prop) continue;
+      // applyEdit/applyPush 的 value 允许字符串化 JSON（由 _coerceEntityValue 归一），不在此拦截
+      if ((toolSpec.name === 'applyEdit' || toolSpec.name === 'applyPush') && k === 'value') continue;
+      if (prop.type === 'array' && !Array.isArray(val)) issues.push(k + ': 须为数组');
+      else if (prop.type === 'string' && typeof val !== 'string') issues.push(k + ': 须为字符串');
+      else if ((prop.type === 'number' || prop.type === 'integer') && (typeof val !== 'number' || !Number.isFinite(val))) issues.push(k + ': 须为有限数字');
+      else if (prop.type === 'boolean' && typeof val !== 'boolean') issues.push(k + ': 须为布尔值');
+      else if (prop.type === 'object' && (typeof val !== 'object' || Array.isArray(val))) issues.push(k + ': 须为对象');
+      if (Array.isArray(prop.enum) && prop.enum.indexOf(val) < 0) {
+        issues.push(k + ': 必须是 ' + prop.enum.join('/') + ' 之一');
+      }
+    }
+    if (!issues.length) return null;
+    return { ok: false, errorCode: 'input-validation-error', reason: 'InputValidationError: ' + issues.join('；') };
+  }
+
+  var _DIAG_GROUPS_BY_ROOT = {
+    characters: ['faction-refs', 'runtime-chars', 'relation-consistency'],
+    factions: ['admin-population', 'faction-refs', 'runtime-office'],
+    adminTree: ['admin-population', 'faction-refs'],
+    government: ['runtime-office'],
+    officeTree: ['runtime-office'],
+    map: ['region-coverage'],
+    mapData: ['region-coverage'],
+    relations: ['relation-consistency'],
+    timeline: ['timeline-compliance', 'runtime-boot'],
+    year: ['timeline-compliance', 'runtime-boot'],
+    startYear: ['timeline-compliance', 'runtime-boot'],
+    startDate: ['timeline-compliance', 'runtime-boot']
+  };
+  function _diagGroupsForMutation(name, input) {
+    if (!name || name === 'rollbackCheckpoint' || !_MUT_TOOLS[name]) return [];
+    if (name === 'renameEntity') return ['faction-refs', 'relation-consistency', 'runtime-chars'];
+    var roots = _mutRoots(name, input) || [];
+    var seen = Object.create(null), out = [];
+    for (var i = 0; i < roots.length; i++) {
+      var list = _DIAG_GROUPS_BY_ROOT[roots[i]];
+      if (!list) continue;
+      for (var j = 0; j < list.length; j++) {
+        if (!seen[list[j]] && typeof _checks[list[j]] === 'function') { seen[list[j]] = 1; out.push(list[j]); }
+      }
+    }
+    return out;
+  }
+  function _captureDiagSnapshot(draft, groups) {
+    var snap = {};
+    for (var i = 0; i < (groups || []).length; i++) {
+      var g = groups[i];
+      try { snap[g] = _gateIssues(g, _checks[g](draft)); } catch (_) { snap[g] = {}; }
+    }
+    return snap;
+  }
+  function _diffPostEditDiagnostics(draft, groups, beforeSnap) {
+    if (!groups || !groups.length) return [];
+    var added = [];
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      var after = {};
+      try { after = _gateIssues(g, _checks[g](draft)); } catch (_) { continue; }
+      var before = (beforeSnap && beforeSnap[g]) || {};
+      var keys = Object.keys(after);
+      for (var k = 0; k < keys.length; k++) {
+        var key = keys[k], cur = after[key], prev = before[key];
+        if (!prev || Number(cur.severity || 1) > Number(prev.severity || 1)) {
+          added.push('[' + g + '] ' + (cur.message || key));
+          if (added.length >= 6) return added;
+        }
+      }
+    }
+    return added;
+  }
+
+  function _createDraftCheckpoints(initial) {
+    var MAX_KEEP = 12;
+    var items = Array.isArray(initial) ? _agentClone(initial).slice(-MAX_KEEP) : [];
+    var seq = items.length;
+    var active = null;
+    function beginRound(iter) { active = { id: 'cp-' + iter + '-' + (++seq), iteration: iter, tools: [], roots: {}, fullSnapshot: null }; }
+    function capture(draft, toolName, roots) {
+      if (!active || !draft || typeof draft !== 'object') return;
+      if (active.tools.indexOf(toolName) < 0) active.tools.push(toolName);
+      if (!roots || !roots.length) {
+        if (active.fullSnapshot == null) active.fullSnapshot = _agentClone(draft);
+        return;
+      }
+      for (var i = 0; i < roots.length; i++) {
+        var r = roots[i];
+        if (!r || Object.prototype.hasOwnProperty.call(active.roots, r)) continue;
+        active.roots[r] = Object.prototype.hasOwnProperty.call(draft, r) ? { existed: true, value: _agentClone(draft[r]) } : { existed: false };
+      }
+    }
+    function commitRound(mutated) {
+      var cur = active; active = null;
+      if (!cur || !mutated) return null;
+      var rootKeys = Object.keys(cur.roots);
+      if (!rootKeys.length && cur.fullSnapshot == null) return null;
+      items.push({ id: cur.id, iteration: cur.iteration, tools: cur.tools.slice(), rootKeys: cur.fullSnapshot != null ? ['*'] : rootKeys, roots: cur.roots, fullSnapshot: cur.fullSnapshot, undone: false });
+      if (items.length > MAX_KEEP) items.shift();
+      return cur.id;
+    }
+    function list() {
+      return items.map(function (c) { return { id: c.id, iteration: c.iteration, tools: c.tools.slice(), roots: c.rootKeys.slice(), undone: !!c.undone }; });
+    }
+    function rollback(draft, id) {
+      var live = items.filter(function (c) { return !c.undone; });
+      if (!live.length) return { ok: false, reason: '当前运行没有可回滚的草稿检查点' };
+      var targetIdx = -1;
+      if (!id) { targetIdx = items.lastIndexOf(live[live.length - 1]); }
+      else { for (var i = items.length - 1; i >= 0; i--) { if (items[i].id === id && !items[i].undone) { targetIdx = i; break; } } }
+      if (targetIdx < 0) return { ok: false, reason: '未找到可回滚的检查点: ' + id };
+      var rolled = [];
+      for (var j = items.length - 1; j >= targetIdx; j--) {
+        var cp = items[j];
+        if (cp.undone) continue;
+        if (cp.fullSnapshot != null) {
+          _replaceObjectContents(draft, _agentClone(cp.fullSnapshot));
+        } else {
+          var rk = Object.keys(cp.roots || {});
+          for (var k = 0; k < rk.length; k++) {
+            var key = rk[k], entry = cp.roots[key];
+            if (entry && entry.existed) draft[key] = _agentClone(entry.value);
+            else delete draft[key];
+          }
+        }
+        cp.undone = true;
+        rolled.push(cp.id);
+      }
+      return { ok: true, rolledBack: rolled, targetId: items[targetIdx].id, targetIteration: items[targetIdx].iteration };
+    }
+    function exportState() { return _agentClone(items); }
+    return { beginRound: beginRound, capture: capture, commitRound: commitRound, list: list, rollback: rollback, exportState: exportState };
   }
 
   // 刀②(2026-07-10 智能升级C)：bulkUpdate/statsAggregate 共用——where 匹配({k:v}全等·{op,value}比较·多键AND)与点路径取值
@@ -2855,6 +3082,19 @@
       case 'submitReview': return { ok: true, review: true, findings: Array.isArray(input.findings) ? input.findings : [], summary: input.summary || '' };
       case 'submitAnswer': return { ok: true, answered: true, answer: String(input.answer || '') };
       case 'submitExplanation': return { ok: true, explained: true, summary: input.summary || '', points: Array.isArray(input.points) ? input.points : [] };
+      case 'listCheckpoints': {
+        var _ck = runCtx && runCtx.checkpoints;
+        if (!_ck || typeof _ck.list !== 'function') return { ok: true, checkpoints: [], note: '当前上下文未启用轮内检查点' };
+        var _cl = _ck.list();
+        return { ok: true, count: _cl.length, activeCount: _cl.filter(function (x) { return !x.undone; }).length, checkpoints: _cl };
+      }
+      case 'rollbackCheckpoint': {
+        var _ckr = runCtx && runCtx.checkpoints;
+        if (!_ckr || typeof _ckr.rollback !== 'function') return { ok: false, reason: '当前上下文未启用轮内检查点，无法回滚' };
+        var _rb = _ckr.rollback(draft, input.id ? String(input.id).trim() : '');
+        if (_rb && _rb.ok && runCtx && Array.isArray(runCtx.failures)) runCtx.failures.length = 0;
+        return _rb;
+      }
       case 'finish': return { ok: true, finish: true, summary: input.summary || '' };
       default: {
         var _sug = _suggestTool(name);
@@ -3123,7 +3363,8 @@
       .then(function (r) {
         var s = _macroPickSummary(r);
         if (s.length < 200) return { ok: false, reason: 'thin' };
-        var out = [{ role: 'user', text: _macroHead(s, draft, opts.surfaces || [], tail.length, originals), userInstructions: originals }].concat(tail);
+        var bridge = (tail.length && tail[0] && tail[0].role === 'user') ? [{ role: 'assistant', text: '明白，已承接前情摘要，继续处理当前任务。', toolCalls: [] }] : [];
+        var out = [{ role: 'user', text: _macroHead(s, draft, opts.surfaces || [], tail.length, originals), userInstructions: originals }].concat(bridge, tail);
         // Count only transmitted context, as in the automatic loop. Retained
         // instruction metadata is bookkeeping, not extra prompt content.
         var transmitted = function(k, v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; };
@@ -3441,12 +3682,32 @@
     opts = opts || {};
     var resume = _readResume(opts.resumeState, 'loop', draft, false);
     var actualCaller = opts.caller || callWithTools;
-    var metrics = { logicalRequests:0,httpRequests:0,retries:0,responses:0,usageResponses:0,inputTokens:0,outputTokens:0,totalTokens:0,inputReports:0,outputReports:0,totalReports:0,incompleteUsage:false,requestElapsedMs:0 };
+    var metrics = { logicalRequests:0,httpRequests:0,retries:0,responses:0,usageResponses:0,inputTokens:0,outputTokens:0,totalTokens:0,cacheReadTokens:0,cacheWriteTokens:0,cacheReports:0,cacheHitRate:null,inputReports:0,outputReports:0,totalReports:0,incompleteUsage:false,requestElapsedMs:0 };
     if (resume && resume.metrics) Object.assign(metrics,resume.metrics);
+    var _pendingApiContextTokens = null;
+    var _cacheTotalInputDenom = 0;
     function addUsage(u) {
       if (!u) { metrics.incompleteUsage = true; return; }
       metrics.usageResponses++;
       ['inputTokens','outputTokens','totalTokens'].forEach(function(k) { if (typeof u[k] === 'number' && Number.isFinite(u[k]) && u[k] >= 0) {metrics[k] += u[k];metrics[k.replace('Tokens','Reports')]++;} else metrics.incompleteUsage = true; });
+      var cRead = (typeof u.cacheReadTokens === 'number' && Number.isFinite(u.cacheReadTokens) && u.cacheReadTokens >= 0) ? u.cacheReadTokens : null;
+      var cWrite = (typeof u.cacheWriteTokens === 'number' && Number.isFinite(u.cacheWriteTokens) && u.cacheWriteTokens >= 0) ? u.cacheWriteTokens : null;
+      if (cRead !== null || cWrite !== null) {
+        metrics.cacheReports++;
+        if (cRead !== null) metrics.cacheReadTokens += cRead;
+        if (cWrite !== null) metrics.cacheWriteTokens += cWrite;
+        var inTok = (typeof u.inputTokens === 'number' && Number.isFinite(u.inputTokens) && u.inputTokens >= 0) ? u.inputTokens : 0;
+        var denomStep = u.inputIncludesCache ? Math.max(inTok, cRead || 0) : (inTok + (cRead || 0) + (cWrite || 0));
+        if (denomStep > 0) {
+          _cacheTotalInputDenom += denomStep;
+          metrics.cacheHitRate = Math.min(1, Math.round((metrics.cacheReadTokens / _cacheTotalInputDenom) * 1000) / 1000);
+        }
+      }
+      if (typeof u.inputTokens === 'number' && Number.isFinite(u.inputTokens) && u.inputTokens >= 0) {
+        var outTok = (typeof u.outputTokens === 'number' && Number.isFinite(u.outputTokens) && u.outputTokens >= 0) ? u.outputTokens : 0;
+        var realIn = u.inputIncludesCache ? Math.max(u.inputTokens, cRead || 0) : (u.inputTokens + (cRead || 0) + (cWrite || 0));
+        if (realIn + outTok > 0) _pendingApiContextTokens = realIn + outTok;
+      }
     }
     function caller(conv, offered, options) {
       metrics.logicalRequests++; var began = Date.now(), responses = 0;
@@ -3543,8 +3804,18 @@
     var _sysTok = _estimateTokens(system);
     var _toolsTok = 0; try { _toolsTok = _estimateTokens(JSON.stringify(tools)); } catch (eTt) {}
     var _convTok = 0;
-    function _convRecount() { try { _convTok = _estimateTokens(JSON.stringify(conversation, function(k,v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; })); } catch (eCr) {} }
-    function _reqTokens() { return _sysTok + _toolsTok + _convTok; }
+    var _apiContextAnchor = null;   // 对照 tovarish-code tokens.ts：锚定最近一次真实 API 用量，仅对之后新增消息做增量估算
+    function _serializeConvSlice(arr) {
+      try { return JSON.stringify(arr, function(k,v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; }); } catch (e) { return ''; }
+    }
+    function _convRecount() { _convTok = _estimateTokens(_serializeConvSlice(conversation)); }
+    function _reqTokens() {
+      if (_apiContextAnchor && _apiContextAnchor.convIndex <= conversation.length) {
+        var deltaTok = _apiContextAnchor.convIndex < conversation.length ? _estimateTokens(_serializeConvSlice(conversation.slice(_apiContextAnchor.convIndex))) : 0;
+        return _apiContextAnchor.baseTokens + deltaTok;
+      }
+      return _sysTok + _toolsTok + _convTok;
+    }
     _convRecount();
     var tokensUsed = _reqTokens();
     var finished = false, stopReason = 'maxIterations', finishOutcome = null;
@@ -3559,9 +3830,11 @@
       ? global.TM.AgentKernel.createRun({ meta: { surface: 'authoring', mode: planOnly ? 'plan' : (reviewOnly ? 'review' : (qaOnly ? 'qa' : (explainOnly ? 'explain' : 'edit'))) }, budget: { maxCalls: maxIterations + 4, maxTokens: maxTokens, reserveCalls: 1 } })
       : null;
     var _localCtrl = !_kernelRun && typeof global.AbortController === 'function' ? new global.AbortController() : null;
+    var _draftCheckpoints = _createDraftCheckpoints(resume && resume.checkpoints);
+    var _diagnosticsCount = 0;
     var control = {
       aborted: false, steers: [], sideEffects: resume ? _agentClone(resume.sideEffects) : [], toolReceipts: resume ? _agentClone(resume.toolReceipts) : [],
-      failures: resume ? _agentClone(resume.failures) : [], todoState: { list: [] }, attachments: _mergeAttachmentRefs(resume && resume.attachments, opts.attachments), effectPrefix: 'authoring-' + (++_authoringRunSequence),
+      failures: resume ? _agentClone(resume.failures) : [], todoState: { list: [] }, checkpoints: _draftCheckpoints, attachments: _mergeAttachmentRefs(resume && resume.attachments, opts.attachments), effectPrefix: 'authoring-' + (++_authoringRunSequence),
       signal: _kernelRun ? _kernelRun.signal : (_localCtrl ? _localCtrl.signal : null),
       abort: function(reason) {
         if (control.aborted) return;
@@ -3652,8 +3925,9 @@
       var tail = _compactTailSlice(conversation, _macroKeepTail, tailBudget);
       var originals = _macroUserLines(conversation, tail.length, opts.macroUserKeep);
       var head = _macroHead(summary, draft, surfaces, tail.length, originals);
-      var compacted = [{ role: 'user', text: head, userInstructions: originals }].concat(tail);
-      var afterTokens = _sysTok + _toolsTok + _estimateTokens(JSON.stringify(compacted, function(k, v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; }));
+      var bridge = (tail.length && tail[0] && tail[0].role === 'user') ? [{ role: 'assistant', text: '明白，已承接前情摘要，继续处理当前任务。', toolCalls: [] }] : [];
+      var compacted = [{ role: 'user', text: head, userInstructions: originals }].concat(bridge, tail);
+      var afterTokens = _sysTok + _toolsTok + _estimateTokens(_serializeConvSlice(compacted));
       if (afterTokens >= tokensUsed) {
         record('macroCompact', { trigger: reasonTag, attempt: _macroTries }, { ok: false, reason: 'no-reduction', tokensBefore: tokensUsed, tokensAfter: afterTokens });
         return false;
@@ -3661,6 +3935,7 @@
       conversation.length = 0;
       for (var ti = 0; ti < compacted.length; ti++) conversation.push(compacted[ti]);
       _seenReads = {};   // "与第N轮相同"的轮次引用随压缩失效·全部作废
+      _apiContextAnchor = null;   // 历史已重写，清掉旧 API 锚点
       _convRecount(); tokensUsed = _reqTokens();
       _macroDone++;
       record('macroCompact', { trigger: reasonTag, attempt: _macroTries }, { ok: true, summaryChars: summary.length, keptTail: tail.length, tokensAfter: tokensUsed });
@@ -3696,15 +3971,15 @@
         pendingTodos: control.todoState.list.filter(function(t) { return t.status !== 'completed'; }).map(function(t) { return t.content; }) };
     }
     function checkpoint() {
-      return _makeResume('loop', draft, { mode: runMode, conversation: _agentClone(conversation), transcript: _agentClone(transcript), todos: _agentClone(control.todoState.list), attachments: control.attachments.slice(),
+      return _makeResume('loop', draft, { mode: runMode, conversation: _agentClone(conversation), transcript: _agentClone(transcript), todos: _agentClone(control.todoState.list), checkpoints: _draftCheckpoints.exportState(), attachments: control.attachments.slice(),
         sideEffects: _agentClone(control.sideEffects), toolReceipts: _agentClone(control.toolReceipts), failures: _agentClone(control.failures), writeCount: _writeCount,
         gateBaseline: _agentClone(_gateBaseline), qualityGateOn: qualityGateOn, blockingChecks: blockingChecks.slice(), selectedTools:tools.map(function(t){return t.name;}), metrics:Object.assign({},metrics), textToolFallback: textToolFallback, explicitStream: explicitStream, provenToolFormat: provenToolFormat, outputMaxTok: _curMaxTok, apiDiagnostics: _agentClone(apiDiagnostics) });
     }
 
-    function record(name, input, result) {
-      transcript.push({ name: name, input: input, result: result });
+    function record(name, input, result, durationMs) {
+      transcript.push({ name: name, input: input, result: result, durationMs: durationMs });
       if (typeof opts.onStep === 'function') {
-        try { opts.onStep({ name: name, input: input, result: result, iteration: iterations, tokensUsed: tokensUsed, budget: maxTokens }); } catch (e) {}   // S10 · budget=预算上限(UI 上下文余量表)
+        try { opts.onStep({ name: name, input: input, result: result, durationMs: durationMs, iteration: iterations, tokensUsed: tokensUsed, budget: maxTokens }); } catch (e) {}   // S10 · budget=预算上限(UI 上下文余量表)
       }
     }
 
@@ -3714,11 +3989,19 @@
       if (iterations >= maxIterations) { stopReason = 'maxIterations'; return Promise.resolve(); }
       _convRecount(); tokensUsed = _reqTokens();   // 刀G1 · 每轮真算(体量小·全量重估防漂移)
       // 批处理微压缩（保 Prompt Cache 前缀稳定）：避免过半程后每轮改 1 条旧消息导致轮轮缓存失效；
-      // 仅在水位 ≥65% 且累计新增 ≥4 轮工具结果，或逼近宏压缩阈值时成批压缩一次。
+      // 仅在水位 ≥65% 且累计新增 ≥4 轮工具结果（且至少可省 8000 字符），或逼近宏压缩阈值时成批压缩一次。
       var _toolTurnCount = 0;
       for (var _ti = 0; _ti < conversation.length; _ti++) if (conversation[_ti] && conversation[_ti].role === 'tool') _toolTurnCount++;
       if ((tokensUsed > maxTokens * 0.65 && _toolTurnCount - _lastMicroCompactTools >= 4) || tokensUsed >= maxTokens * _macroAt) {
-        try { _compactOldToolResults(conversation, 6); _lastMicroCompactTools = _toolTurnCount; _convRecount(); tokensUsed = _reqTokens(); } catch (e) {}
+        try {
+          var _mcMinSave = tokensUsed >= maxTokens * _macroAt ? 0 : 8000;
+          var _mcRes = _compactOldToolResults(conversation, 6, 200, { minTotalSavingsChars: _mcMinSave });
+          if (_mcRes && _mcRes.folded > 0) {
+            _lastMicroCompactTools = _toolTurnCount;
+            _apiContextAnchor = null;
+            _convRecount(); tokensUsed = _reqTokens();
+          }
+        } catch (e) {}
       }
       // 刀G8 · 预算高水位主动宏压缩:微压缩后仍超水位 → 压成前情摘要后重入本轮(硬撞 tokenBudget 前自救)。
       //   条件与 _macroCompact 内部守卫严格一致(压必推进 _macroTries)·不会无限重入。
@@ -3782,10 +4065,15 @@
           var toolResults = [];
           var finishAccepted = false;
           var roundProgress = false;
-          var _ci = 0;
-          function _procCall() {
-            if (_ci >= calls.length || finishAccepted || control.aborted) return Promise.resolve();
-            var c = calls[_ci++];
+          var roundMutated = false;
+          var _executedCalls = [];
+          var _postDiagOn = opts.postEditDiagnostics !== false;
+          var _maxReadConc = Math.max(1, Math.min(12, Number(opts.maxReadConcurrency) || 6));
+          _draftCheckpoints.beginRound(iterations);
+
+          function _executeOneCall(c) {
+            var _t0 = Date.now();
+            var _diagGroups = [], _diagBefore = null;
             return Promise.resolve().then(function () {
               var modeDeny = toolExecutionDenied(c.name, issuedTools);
               if (modeDeny) return { ok: false, errorCode: 'tool-not-authorized', reason: modeDeny };
@@ -3844,6 +4132,11 @@
                 }
                 _finishSummary = (c.input && c.input.summary) || ''; finishOutcome = null; finishAccepted = true; return { ok: true, finish: true, summary: _finishSummary };
               }
+              var _toolDef = tools.filter(function (t) { return t && t.name === c.name; })[0];
+              if (_toolDef) {
+                var _valErr = _validateToolInput(_toolDef, c.input);
+                if (_valErr) return _valErr;
+              }
               var deny = _permCheck(c.name, c.input, perms);
               if (deny) return { ok: false, reason: deny };
               // \u5200G3 \u00b7 \u91cd\u590d\u8bfb\u53bb\u91cd:\u540c\u540d\u540c\u53c2\u4e14\u671f\u95f4\u96f6\u5199\u5165 \u2192 \u77ed\u5b58\u6839(\u7701\u4e0a\u4e0b\u6587\u00b7\u9632\u539f\u5730\u6253\u8f6c\u00b7\u4e0d\u91cd\u8dd1)
@@ -3869,12 +4162,18 @@
                     }
                   }
                 }
+                if (c.name !== 'rollbackCheckpoint') _draftCheckpoints.capture(draft, c.name, _mr);
+                if (_postDiagOn) {
+                  _diagGroups = _diagGroupsForMutation(c.name, c.input);
+                  if (_diagGroups.length) _diagBefore = _captureDiagSnapshot(draft, _diagGroups);
+                }
               }
               return Promise.resolve().then(function () { return dispatchTool(draft, c.name, c.input, surfaces, control); }).catch(function (te) {
                 if (control.aborted || (te && te.aborted)) return { ok: false, aborted: true, reason: '玩家已停止' };
                 return { ok: false, reason: '\u5de5\u5177\u6267\u884c\u51fa\u9519\uff1a' + ((te && te.message) || te) + '\uff08\u8bf7\u68c0\u67e5\u53c2\u6570\u540e\u91cd\u8bd5\uff0c\u6216\u6362\u4e2a\u5de5\u5177/\u65b9\u5f0f\uff09' };
               });
             }).then(function (result) {
+              var _durMs = Math.max(0, Date.now() - _t0);
               result = result || { ok: false, reason: '工具未返回结果' };
               if (result.ok !== false && c.name === 'applyEdit') {
                 var readBack = _resolvePath(draft, c.input.path);
@@ -3887,7 +4186,15 @@
               var _spec = AUTHORING_TOOL_REGISTRY && AUTHORING_TOOL_REGISTRY.get ? AUTHORING_TOOL_REGISTRY.get(c.name) : null;
               if (!_spec) _spec = { name: c.name, effect: _MUT_TOOLS[c.name] ? 'draft-write' : (_READ_TOOLS[c.name] ? 'read' : 'control'), risk: 'low', version: '1' };
               var _changed = _MUT_TOOLS[c.name] ? (_ok && c._stateJsonBefore !== _stateJsonAfter) : (_ok && result.staged === true);
-              if (_changed && _MUT_TOOLS[c.name]) { roundProgress = true; observed = Object.create(null); enableTools(['validateDraft','preflight']); }
+              var _newDiags = [];
+              if (_postDiagOn && _ok && _changed && _diagGroups.length) {
+                _newDiags = _diffPostEditDiagnostics(draft, _diagGroups, _diagBefore);
+                if (_newDiags.length) { result.diagnostics = _newDiags; _diagnosticsCount += _newDiags.length; }
+              }
+              if (_changed && _MUT_TOOLS[c.name]) {
+                if (c.name !== 'rollbackCheckpoint') roundMutated = true;
+                roundProgress = true; observed = Object.create(null); enableTools(['validateDraft','preflight']);
+              }
               if (_changed && !_MUT_TOOLS[c.name]) { var effectKey=c.name+'|'+JSON.stringify(c.input || {});if(!progressEffects[effectKey]){progressEffects[effectKey]=true;roundProgress=true;} }
               if (_READ_TOOLS[c.name] && _ok && !result.unchanged) {
                 var observation = c.name + '|' + JSON.stringify(c.input || {}) + '|' + (c._readValueKey || '');
@@ -3897,9 +4204,10 @@
               var _verified = _ok && (_spec.effect === 'read' || _spec.effect === 'control' || _spec.effect === 'memory-write' || !_MUT_TOOLS[c.name] || c._stateBefore === _stateAfter || _changed);
               if (_MUT_TOOLS[c.name] && result.changed == null) result.changed = _changed;
               var _receipt = global.TM && global.TM.AgentKernel && typeof global.TM.AgentKernel.makeReceipt === 'function'
-                ? global.TM.AgentKernel.makeReceipt(_spec, Object.assign({}, result, { ok: _ok }), { changed: _changed, verified: _verified, beforeHash: c._stateBefore, afterHash: _stateAfter, paths: _mutRoots(c.name, c.input) || [], provenance: 'authoring-draft' })
-                : { tool: c.name, attempted: true, ok: _ok, changed: _changed, verified: _verified, beforeHash: c._stateBefore, afterHash: _stateAfter };
+                ? global.TM.AgentKernel.makeReceipt(_spec, Object.assign({}, result, { ok: _ok }), { changed: _changed, verified: _verified, beforeHash: c._stateBefore, afterHash: _stateAfter, paths: _mutRoots(c.name, c.input) || [], durationMs: _durMs, provenance: 'authoring-draft' })
+                : { tool: c.name, attempted: true, ok: _ok, changed: _changed, verified: _verified, beforeHash: c._stateBefore, afterHash: _stateAfter, durationMs: _durMs };
               if (!_receipt.id) _receipt.id = control.effectPrefix + ':receipt:' + control.toolReceipts.length;
+              if (_receipt.durationMs == null) _receipt.durationMs = _durMs;
               control.toolReceipts.push(_receipt);
               delete c._stateJsonBefore; // 完整比较值只活于这一次调用，不进入对话/回执/日志。
               if (_editingMode && (_MUT_TOOLS[c.name] || _spec.effect === 'memory-write' || _spec.effect === 'project-stage') && !result.aborted) {
@@ -3914,13 +4222,13 @@
               }
               if (_kernelRun && _kernelRun.trace && typeof _kernelRun.trace.add === 'function') _kernelRun.trace.add('tool_receipt', _receipt);
               // 模型只需紧凑回执；完整 ToolReceipt 留在本轮结果/trace，避免每轮上下文膨胀。
-              result.receipt = Object.assign({}, _spec.effect==='project-stage' ? result.receipt : {}, { id: _receipt.id || '', tool: _receipt.tool, ok: _receipt.ok, changed: _receipt.changed, verified: _receipt.verified });
+              result.receipt = Object.assign({}, _spec.effect==='project-stage' ? result.receipt : {}, { id: _receipt.id || '', tool: _receipt.tool, ok: _receipt.ok, changed: _receipt.changed, verified: _receipt.verified, durationMs: _durMs });
               // \u5200G3 \u00b7 \u8bfb/\u5199\u8bb0\u8d26:\u6210\u529f\u8bfb\u8bb0\u5165 _seenReads(\u5e26\u5f53\u524d\u5199\u4e16\u4ee3)\u00b7\u6210\u529f\u5199\u63a8\u8fdb\u4e16\u4ee3\u53f7(\u5176\u540e\u540c\u53c2\u8bfb\u653e\u884c)
               if (result && result.ok !== false) {
                 if (c._readKey && !result.unchanged) _seenReads[c._readKey] = { iter: iterations, writes: _writeCount, valueKey:c._readValueKey };
                 if ((_MUT_TOOLS[c.name] || _spec.effect==='project-stage') && _receipt.changed) _writeCount++;
-                // \u5200G4 \u00b7 \u6307\u7eb9\u5237\u65b0:\u8bfb\u5230\u4ec0\u4e48/\u5199\u6210\u4ec0\u4e48\u90fd\u7b97"\u6700\u65b0\u6240\u89c1"(renameEntity \u8de8\u533a\u6bb5\u2192\u5168\u91cf\u5237\u65b0)
-                if (_MUT_TOOLS[c.name]) _refreshSnap(c.name === 'renameEntity' ? null : _mutRoots(c.name, c.input));
+                // \u5200G4 \u00b7 \u6307\u7eb9\u5237\u65b0:\u8bfb\u5230\u4ec0\u4e48/\u5199\u6210\u4ec0\u4e48\u90fd\u7b97"\u6700\u65b0\u6240\u89c1"(renameEntity/rollbackCheckpoint \u8de8\u533a\u6bb5\u2192\u5168\u91cf\u5237\u65b0)
+                if (_MUT_TOOLS[c.name]) _refreshSnap((c.name === 'renameEntity' || c.name === 'rollbackCheckpoint') ? null : _mutRoots(c.name, c.input));
                 else if (_READ_TOOLS[c.name] && !result.unchanged) { var _rr0 = _readRootsOf(c.name, c.input); if (_rr0.length) _refreshSnap(_rr0); }
               }
               if (c.name === 'proposePlan' && result && result.plan) { _planResult = { steps: result.steps, summary: result.summary }; finishAccepted = true; }
@@ -3929,14 +4237,68 @@
               if (c.name === 'submitExplanation' && result && result.explained) { _explainResult = { summary: result.summary, points: result.points }; finishAccepted = true; }
               if (c.name === 'askClarification' && result && result.clarify) { _clarifyResult = { questions: result.questions }; finishAccepted = true; }
               if (c.name === 'remonstrate' && result && result.remonstrate) { _remonstrateResult = { concern: result.concern, severity: result.severity, suggestion: result.suggestion }; finishAccepted = true; }
-              record(c.name, c.input, result);
-              toolResults.push({ id: c.id, name: c.name, content: _resultToText(result) });
-              return _procCall();
+              var _contentTxt = _resultToText(result);
+              if (_newDiags.length) _contentTxt += '\n<系统诊断>本次写入新引入以下问题，请在下轮优先修复：\n- ' + _newDiags.join('\n- ') + '\n</系统诊断>';
+              return { call: c, result: result, content: _contentTxt, durationMs: _durMs };
             });
           }
-          return _procCall().then(function () {
+
+          var _batches = _partitionToolBatches(calls, function (c) {
+            return !!(c && _READ_TOOLS[c.name] && c.name !== 'finish' && c.name !== 'requestTools');
+          });
+          var _bi = 0;
+          function _runNextBatch() {
+            if (_bi >= _batches.length || finishAccepted || control.aborted) return Promise.resolve();
+            var batch = _batches[_bi++];
+            if (batch.parallel && batch.items.length > 1) {
+              var slots = new Array(batch.items.length);
+              var cursor = 0;
+              var workers = [];
+              var workerN = Math.min(_maxReadConc, batch.items.length);
+              for (var w = 0; w < workerN; w++) {
+                workers.push((function runWorker() {
+                  if (cursor >= batch.items.length || control.aborted) return Promise.resolve();
+                  var pos = cursor++;
+                  var item = batch.items[pos];
+                  return _executeOneCall(item.call).then(function (out) {
+                    slots[pos] = out;
+                    return runWorker();
+                  });
+                })());
+              }
+              return Promise.all(workers).then(function () {
+                for (var s = 0; s < slots.length; s++) {
+                  var out = slots[s];
+                  if (!out) continue;
+                  _executedCalls.push(out.call);
+                  record(out.call.name, out.call.input, out.result, out.durationMs);
+                  toolResults.push({ id: out.call.id, name: out.call.name, content: out.content });
+                }
+                return _runNextBatch();
+              });
+            }
+            var _si = 0;
+            function _runSerialItem() {
+              if (_si >= batch.items.length || finishAccepted || control.aborted) return Promise.resolve();
+              var item = batch.items[_si++];
+              return _executeOneCall(item.call).then(function (out) {
+                _executedCalls.push(out.call);
+                record(out.call.name, out.call.input, out.result, out.durationMs);
+                toolResults.push({ id: out.call.id, name: out.call.name, content: out.content });
+                return _runSerialItem();
+              });
+            }
+            return _runSerialItem().then(_runNextBatch);
+          }
+
+          return _runNextBatch().then(function () {
+            _draftCheckpoints.commitRound(roundMutated);
             // 控制工具已停止时，尾部调用没有执行；恢复对话只能保留有对应结果的调用。
-            conversation.push(assistantTurn(resp, text, calls.slice(0, _ci)));
+            conversation.push(assistantTurn(resp, text, _executedCalls));
+            if (_pendingApiContextTokens != null) {
+              _apiContextAnchor = { baseTokens: _pendingApiContextTokens, convIndex: conversation.length };
+              _pendingApiContextTokens = null;
+            }
             conversation.push({ role: 'tool', toolResults: toolResults });
             _convRecount(); tokensUsed = _reqTokens();   // 刀G1 · 本轮消息已入对话·重算真实体量(70/90%提醒按真口径)
             // 刀G9 · 运行中插话:本轮工具结果落定后注入(下一轮模型即见)。finish 刚被接受的瞬间来了新话
@@ -4046,9 +4408,11 @@
         iterations: iterations, finished: finished, plan: _planResult, review: _reviewResult, answer: _qaResult, explanation: _explainResult, clarification: _clarifyResult, remonstrance: _remonstrateResult,
         finalValidation: validateDraft(draft), stopReason: stopReason,
         tokensUsed: tokensUsed, finishAttempts: finishAttempts,
-        tokensBreakdown: { system: _sysTok, tools: _toolsTok, conversation: _convTok },   // 刀G1 · 真口径构成(UI/诊断用)
+        tokensBreakdown: { system: _sysTok, tools: _toolsTok, conversation: _convTok, contextSource: _apiContextAnchor ? 'api' : 'estimated' },   // 刀G1 · 真口径构成(UI/诊断用)
         macroCompactions: _macroDone,   // 刀G8 · 本次运行发生的宏压缩次数(诊断/UI 可提示"前情已压缩")
         steered: _steeredCount,   // 刀G9 · 本次运行注入的用户插话条数
+        checkpoints: _draftCheckpoints.list(),   // Harness · 轮内逐轮草稿检查点摘要
+        diagnosticsCount: _diagnosticsCount,   // Harness · 写后轻量自检触发的新问题总数
         sideEffects: control.sideEffects.slice(),   // 记忆/技能等待玩家应用草稿后再提交
         toolReceipts: control.toolReceipts.slice(),   // attempted/ok/changed/verified 标准回执
         runTrace: _kernelRun ? _kernelRun.snapshot() : null,
@@ -4577,6 +4941,10 @@
     toolRegistry: AUTHORING_TOOL_REGISTRY,
     selectToolPacks: selectToolPacks,
     dispatchTool: dispatchTool,
+    _partitionToolBatches: _partitionToolBatches,
+    _validateToolInput: _validateToolInput,
+    _diagGroupsForMutation: _diagGroupsForMutation,
+    _createDraftCheckpoints: _createDraftCheckpoints,
     _compactOldToolResults: _compactOldToolResults,
     _compactTailSlice: _compactTailSlice,   // 刀G8 · 宏压缩尾部切片(smoke)
     _flattenForSummary: _flattenForSummary,   // 刀G8 · 摘要请求拍平(smoke)

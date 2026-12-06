@@ -1558,6 +1558,9 @@
     var tail = [];
     if (sec) tail.push('用时 ' + _fmtDur(sec));
     if (res && res.tokensUsed) tail.push('约 ' + _fmtTok(res.tokensUsed) + ' token');
+    if (res && res.metrics && typeof res.metrics.cacheHitRate === 'number' && res.metrics.cacheReports) {
+      tail.push('缓存命中 ' + Math.round(res.metrics.cacheHitRate * 100) + '%');
+    }
     var body = head || '完成了';
     if (n) body += '，' + n + ' 处改动等你过目';
     else if (fx) body += '，' + fx + ' 条记忆/技能等你批准';
@@ -3066,15 +3069,16 @@
         + bar(b.system, tot, 'var(--ac)', '系统词')
         + bar(b.tools, tot, 'var(--warn)', '工具schema')
         + bar(b.conversation, tot, 'var(--ok)', '对话与结果')
-        + '<div style="font-size:12px;color:var(--tx2);margin:4px 0 10px">下次请求体量估算：<b>' + fmt(tot) + '</b> tokens · 占预算上限 ' + Math.round(tot * 100 / budget) + '%（不是服务商账单；上限 ' + fmt(budget) + '·撞 85% 会自动宏压缩）</div>';
+        + '<div style="font-size:12px;color:var(--tx2);margin:4px 0 10px">下次请求体量' + (b.contextSource === 'api' ? '（真实 API 锚定）' : '估算') + '：<b>' + fmt(tot) + '</b> tokens · 占预算上限 ' + Math.round(tot * 100 / budget) + '%（上限 ' + fmt(budget) + '·撞 85% 会自动宏压缩）</div>';
     } else {
       body += '<div style="color:var(--tx3);font-size:12px;margin-bottom:8px">（本会话还没跑过——跑一轮后这里显示真口径构成）</div>';
     }
     if (m && m.metrics) {
       var measured=m.metrics;
+      var cacheLine = measured.cacheReports ? ('<br>Prompt Cache：命中读 ' + fmt(measured.cacheReadTokens || 0) + ' / 写入 ' + fmt(measured.cacheWriteTokens || 0) + ' tokens' + (typeof measured.cacheHitRate === 'number' ? '（命中率 ' + Math.round(measured.cacheHitRate * 100) + '%）' : '')) : '';
       body += '<div class="tm-aa-request-metrics" style="font-size:12px;margin:8px 0">本任务累计：逻辑请求 '+fmt(measured.logicalRequests)+' · HTTP尝试 '+fmt(measured.httpRequests)+' · 传输重试 '+fmt(measured.retries)
         + '<br>服务商已报告：'+(measured.usageResponses ? ('输入 '+(measured.inputReports?fmt(measured.inputTokens):'未知')+' / 输出 '+(measured.outputReports?fmt(measured.outputTokens):'未知')+' tokens') : '未提供 usage（未知，不记为零消耗）')
-        + (measured.incompleteUsage ? ' · 数据不完整，仅统计已报告部分' : '')+'<br>请求累计经过时间 '+((measured.requestElapsedMs || 0)/1000).toFixed(1)+' 秒（含等待/并行，不是主线程阻塞时间或计费金额）</div>';
+        + (measured.incompleteUsage ? ' · 数据不完整，仅统计已报告部分' : '') + cacheLine + '<br>请求累计经过时间 '+((measured.requestElapsedMs || 0)/1000).toFixed(1)+' 秒（含等待/并行，不是主线程阻塞时间或计费金额）</div>';
     }
     body += '<b style="font-size:12px">当前会话线程</b>'
       + '<div style="font-size:12px;color:var(--tx2)">消息 ' + ((ui.conversation && ui.conversation.length) || 0) + ' 条 · 线程体量约 ' + fmt(convTok) + ' tokens（续跑时计入下轮请求）</div>'

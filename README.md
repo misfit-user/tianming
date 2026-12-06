@@ -8,8 +8,8 @@
 
 | | |
 |---|---|
-| **在线游玩** | <https://misfit-user.github.io/tianming/> |
-| **当前源码内容版本** | 1.3.5.3（2026-09-27；本地版本准备，待发布） |
+| **在线游玩** | <https://misfit-user.github.io/tianming/>（旧首页右上角/案具栏或 `?ui=new` 可切新版界面） |
+| **当前源码内容版本** | 1.3.5.3（网页版已上线 GitHub Pages；桌面/移动安装包与热更新待发布） |
 | **技术栈** | Electron + 原生 JS，零编译；AI 自带 API key |
 | **协议** | MIT |
 
@@ -23,7 +23,7 @@
 - **史记分工**：实录记事实，时政记讲执行过程与消息来源，后人戏说呈现人物经历；成文依据实际写回结果，晚到反馈归入原回合。
 - **官制与人物**：修复“革职抄家、拘押候勘”显示成功却未正确摘职的问题，人物现职、兼任、官制席位及图志保持一致，刷新和读档不再恢复旧职；保留自定义官职任命和同名人物区分。
 
-**当前为本地源码版本准备，尚未发布安装包、网页或热更新。** 主界面左下角及各端版本配置已统一为 1.3.5.3。旧存档中已漏执行的历史处分与已扣除的满意度未做追溯补算。
+**当前网页版已通过 GitHub Pages 上线（含新/旧界面双向切换）；桌面与移动安装包及热更新仍待发布。** 主界面左下角及各端版本配置已统一为 1.3.5.3。旧存档中已漏执行的历史处分与已扣除的满意度未做追溯补算。
 
 ---
 
@@ -181,7 +181,9 @@
 
 ## 快速开始
 
-**在线游玩** —— 直接打开 <https://misfit-user.github.io/tianming/>，在设置中填入你的 AI API key 即可开局。公开站点只跟随仓主明确发布的 `ship-*` Release（或手动指定 ref），不会把 `main` 上尚未发布的开发提交自动暴露给玩家。
+**在线游玩** —— 直接打开 <https://misfit-user.github.io/tianming/>，在设置中填入你的 AI API key 即可开局。公开站点由仓主通过 GitHub Actions `pages.yml`（`workflow_dispatch`，默认 `main` 分支）验证后部署，不会自动推送未验证提交。
+
+**新 / 旧界面切换** —— 旧首页点击右上角 / 案具栏的「新界面」（或直接访问 <https://misfit-user.github.io/tianming/?ui=new>；试看模式可加 `&demo=1`）即可体验新 UI，偏好自动记住在本地；在新 UI 中可随时点击启幕页「舊版」或「典章 → 画面声音 → 切回旧界面」切回旧版。
 
 **本地静态运行** —— 克隆本仓库，在根目录起一个静态服务器：
 
@@ -218,13 +220,14 @@ Windows 下也可直接使用外层目录的 `启动天命.bat`（正式启动�
 
 ## 项目结构与深入阅读
 
-本仓库的 `web/` 是天命 Web 运行时，也是 Pages 的**构建输入**；Pages workflow 会重新执行与主 CI 等价的完整 guards，并在 release 触发时验证 tag 来自 `origin/main`，之后才部署受检 staging。仓库根目录不是网页发布源；仓主发版采用 `--prepare` 经 PR 盖戳、clean main `--publish` 的两阶段流程。
+本仓库的 `web/` 是天命 Web 运行时，也是 Pages 的**构建输入**；Pages workflow（`pages.yml`）由仓主通过 `workflow_dispatch` 从 `main` 触发，重新执行与主 CI 等价的完整 guards 并核验目标 ref 在 `origin/main` 上，之后才部署受检 staging。仓库根目录不是网页发布源；仓主发版采用 `--prepare` 经 PR 盖戳、clean main `--publish` 的两阶段流程。
 
 ```
 web/
 ├─ index.html              运行时入口，按顺序加载全部脚本
 ├─ tm-*.js                 核心：推演、账本、人物、势力、朝会、科举、舆图、存档等
 ├─ phase8-formal-*.js      正式界面层（御案、记录、舆图、顶栏 / 右栏）
+├─ ui/                     新版界面前端（与旧界面共用内核，可通过 ?ui=new 或界面按钮切换）
 ├─ editor.html / editor-*.js          剧本编辑器
 ├─ map-editor.html / map-editor-*.js  地图编辑器
 ├─ changelog.json          公开更新记录（邸报，最新条目在最前）

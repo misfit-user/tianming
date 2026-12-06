@@ -32,10 +32,16 @@
         ? provider.beginSpan('startup.phase.' + phase, metadata || {})
         : null
     };
+    if (root.__tmBootSplash && typeof root.__tmBootSplash.onPhase === 'function') {
+      root.__tmBootSplash.onPhase(phase);
+    }
     return active;
   }
 
   function finish(metadata) {
+    if (root.__tmBootSplash && typeof root.__tmBootSplash.onPhase === 'function') {
+      root.__tmBootSplash.onPhase('ready');
+    }
     return closeActive(metadata || { finished: true });
   }
 

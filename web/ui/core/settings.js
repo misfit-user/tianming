@@ -88,3 +88,20 @@ export function setSetting(key, value) {
 export function allSettings() {
   return { ...values };
 }
+
+// 新/旧界面双向切换：读写 localStorage.tm_ui 并同步 URL 的 ?ui=new 参数后刷新页面
+export function switchUiMode(mode) {
+  const toNew = mode === 'new';
+  try {
+    if (toNew) localStorage.setItem('tm_ui', 'new');
+    else localStorage.removeItem('tm_ui');
+  } catch (_e) { /* 隐私模式等写不了时只靠 URL 参数生效 */ }
+  try {
+    const u = new URL(location.href);
+    if (toNew) u.searchParams.set('ui', 'new');
+    else u.searchParams.delete('ui');
+    location.href = u.toString();
+  } catch (_e) {
+    location.search = toNew ? '?ui=new' : '';
+  }
+}

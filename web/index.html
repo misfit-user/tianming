@@ -75,7 +75,7 @@
   document.head.appendChild(im);
   document.documentElement.classList.add('tm-newui');
   var st = document.createElement('style');
-  st.textContent = 'html.tm-newui body > *:not(#tm-newui-root){display:none!important}html.tm-newui,html.tm-newui body{background:#120a06}';
+  st.textContent = 'html.tm-newui body > *:not(#tm-newui-root):not(#tm-boot-splash){display:none!important}html.tm-newui,html.tm-newui body{background:#120a06}';
   document.head.appendChild(st);
 })();
 </script>
@@ -122,6 +122,81 @@
 </script>
 </head>
 <body>
+<div id="tm-boot-splash" role="status" aria-live="polite" aria-label="天命载入中">
+  <style>
+    #tm-boot-splash{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:radial-gradient(ellipse at 50% 42%,#24160c 0%,#120a06 72%);color:#e8d5ad;font-family:"STKaiti","KaiTi","楷体",serif;transition:opacity .38s ease,visibility .38s ease;user-select:none}
+    #tm-boot-splash.is-done{opacity:0;visibility:hidden;pointer-events:none}
+    #tm-boot-splash .tbs-seal{width:54px;height:54px;border-radius:50%;border:1px solid rgba(219,187,111,.55);display:grid;place-items:center;font-size:24px;color:#f3ddb0;box-shadow:0 0 28px rgba(219,187,111,.18),inset 0 0 14px rgba(219,187,111,.14);animation:tbs-pulse 2.2s ease-in-out infinite}
+    #tm-boot-splash .tbs-title{font-size:32px;letter-spacing:.45em;padding-left:.45em;color:#f4e3bd;text-shadow:0 2px 14px rgba(0,0,0,.65)}
+    #tm-boot-splash .tbs-sub{font-size:14px;letter-spacing:.18em;color:rgba(232,213,173,.78);min-height:1.4em;text-align:center;max-width:460px;line-height:1.6}
+    #tm-boot-splash .tbs-track{width:min(320px,76vw);height:4px;border-radius:999px;background:rgba(232,213,173,.14);overflow:hidden}
+    #tm-boot-splash .tbs-bar{height:100%;width:8%;border-radius:999px;background:linear-gradient(90deg,#9b773c,#f0d08a);transition:width .28s ease}
+    #tm-boot-splash .tbs-pct{font-size:12px;letter-spacing:.12em;color:rgba(232,213,173,.55);font-variant-numeric:tabular-nums}
+    #tm-boot-splash .tbs-acts{display:none;gap:12px;margin-top:6px;flex-wrap:wrap;justify-content:center}
+    #tm-boot-splash.is-err .tbs-acts{display:flex}
+    #tm-boot-splash.is-err .tbs-sub{color:#f3b0a2;letter-spacing:.04em}
+    #tm-boot-splash .tbs-btn{padding:8px 18px;border:1px solid rgba(219,187,111,.55);border-radius:3px;background:rgba(24,15,9,.85);color:#f3ddb0;font:inherit;font-size:14px;letter-spacing:.12em;cursor:pointer}
+    #tm-boot-splash .tbs-btn:hover{background:rgba(219,187,111,.16)}
+    @keyframes tbs-pulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.06);opacity:1}}
+  </style>
+  <div class="tbs-seal" aria-hidden="true">玺</div>
+  <div class="tbs-title">天命</div>
+  <div class="tbs-sub" id="tm-boot-sub">正在启卷，载入诸司卷宗……</div>
+  <div class="tbs-track"><div class="tbs-bar" id="tm-boot-bar"></div></div>
+  <div class="tbs-pct" id="tm-boot-pct">8%</div>
+  <div class="tbs-acts">
+    <button type="button" class="tbs-btn" onclick="location.reload()">刷新重试</button>
+    <button type="button" class="tbs-btn" id="tm-boot-fallback-btn" style="display:none" onclick="try{localStorage.removeItem('tm_ui');}catch(_e){}try{var u=new URL(location.href);u.searchParams.delete('ui');location.href=u.toString();}catch(_e){location.search='';}">切回旧界面</button>
+  </div>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('tm-boot-splash');
+  var bar = document.getElementById('tm-boot-bar');
+  var sub = document.getElementById('tm-boot-sub');
+  var pctEl = document.getElementById('tm-boot-pct');
+  var fb = document.getElementById('tm-boot-fallback-btn');
+  if (fb && window.TM_NEW_UI) fb.style.display = '';
+  var cur = 8, finished = false, failed = false;
+  var LABELS = { menu: '正在载入启动界面……', core: '正在载入核心卷宗……', world: '正在载入天下诸司……', optional: '正在载入舆图与界面……', ready: '核验就绪，即将展卷……' };
+  var TARGETS = { menu: 14, core: 32, world: 64, optional: 86, ready: 95 };
+  function paint(p, text) {
+    if (finished || failed) return;
+    if (p > cur) cur = Math.min(99, p);
+    if (bar) bar.style.width = cur.toFixed(0) + '%';
+    if (pctEl) pctEl.textContent = Math.round(cur) + '%';
+    if (text && sub) sub.textContent = text;
+  }
+  var timer = setInterval(function () {
+    if (finished || failed) { clearInterval(timer); return; }
+    var sc = document.scripts ? document.scripts.length : 0;
+    var est = Math.min(90, 8 + Math.round(sc * 0.42));
+    paint(Math.max(est, cur + (cur < 90 ? 0.6 : 0)));
+  }, 220);
+  window.__tmBootSplash = {
+    set: paint,
+    onPhase: function (phase) { paint(TARGETS[phase] || cur, LABELS[phase]); },
+    fail: function (msg) {
+      failed = true;
+      clearInterval(timer);
+      if (el) el.classList.add('is-err');
+      if (sub) sub.textContent = msg || '载入失败，请刷新重试。';
+      if (pctEl) pctEl.textContent = '';
+    },
+    done: function () {
+      if (finished || failed) return;
+      finished = true;
+      clearInterval(timer);
+      if (bar) bar.style.width = '100%';
+      if (pctEl) pctEl.textContent = '100%';
+      if (el) {
+        el.classList.add('is-done');
+        setTimeout(function () { if (el && el.parentNode) el.parentNode.removeChild(el); }, 420);
+      }
+    }
+  };
+})();
+</script>
 
 <!-- 启动界面 -->
 <div id="launch">
@@ -196,6 +271,7 @@
             <button type="button" onclick="window._loadMapEditorJSON&&window._loadMapEditorJSON();" title="载入地图编辑器导出的自制舆图，开卷时自动装用">载图</button>
             <button type="button" onclick="if(typeof openHelp==='function'){openHelp('overview');}else{alert('帮助系统加载中，请稍候再试。');}" title="查看游戏帮助·含「如何配置 AI 密钥」">帮助</button>
             <button type="button" onclick="if(confirm('确定退出天命？未保存的进度将丢失。')){ if(window.tianming&&window.tianming.quitApp){ window.tianming.quitApp(); } else { window.close(); } }">退出</button>
+            <button type="button" id="btn-switch-newui" class="tm-home-newui-btn" onclick="try{localStorage.setItem('tm_ui','new');}catch(_e){}try{var u=new URL(location.href);u.searchParams.set('ui','new');location.href=u.toString();}catch(_e){location.search='?ui=new';}" title="切换至新版界面（随时可从启幕或典章切回旧版）">新界面</button>
           </div>
         </section>
       </aside>
@@ -1119,7 +1195,32 @@ console.log('天命游戏脚本开始加载...');
 <script>window.TMStartupPhases.finish({ boundary: 'startup-contract' });</script>
 <script src="tm-startup-contract.js?v=20260928-release1353" defer></script>
 <!-- 新前端入口：开关开着才载入（动态 import，老界面路径完全不经过这里） -->
-<script>if (window.TM_NEW_UI) import('./ui/boot.js').catch(function (e) { console.error('[newui] 新前端载入失败', e); });</script>
+<script>
+(function () {
+  var sp = window.__tmBootSplash;
+  if (window.TM_NEW_UI) {
+    if (sp) sp.set(96, '正在启幕新界面……');
+    import('./ui/boot.js').catch(function (e) {
+      console.error('[newui] 新前端载入失败', e);
+      if (sp) sp.fail('新界面载入失败：' + (e && e.message || e));
+    });
+    return;
+  }
+  if (!sp) return;
+  function finishClassic() {
+    if (document.documentElement.hasAttribute('data-tm-home-ui-pending')) {
+      var settled = false;
+      var done = function () { if (!settled) { settled = true; sp.done(); } };
+      window.addEventListener('tm:home-ui-change', done, { once: true });
+      setTimeout(done, 5000);
+      return;
+    }
+    sp.done();
+  }
+  if (document.readyState === 'complete') finishClassic();
+  else window.addEventListener('load', finishClassic, { once: true });
+})();
+</script>
 
 <!-- 触屏工效层（移植 Phase 2·S2.1）·仅 @media(pointer:coarse) 生效·桌面零影响·置尾以压过御案注入样式 -->
 <link rel="stylesheet" href="tm-touch.css?v=20260928-release1353">

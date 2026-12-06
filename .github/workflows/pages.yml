@@ -74,6 +74,8 @@ jobs:
         run: node scripts/stage-web-release.js --target "${{ runner.temp }}/tianming-pages" --label pages-production
       - name: Verify Pages artifact
         run: node scripts/verify-pages-artifact.js --target "${{ runner.temp }}/tianming-pages"
+      - name: Bundle classic scripts for Pages
+        run: node scripts/bundle-pages-scripts.cjs --target "${{ runner.temp }}/tianming-pages"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/tianming-pages

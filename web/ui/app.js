@@ -40,7 +40,15 @@ export async function startApp(root) {
 
   load.set('研 墨', 0.1);
   load.sub('舆图山川');
-  await terrainFields(stage.renderer, { hiRes: q.mapHiRes });
+  await terrainFields(stage.renderer, {
+    hiRes: q.mapHiRes,
+    onProgress: (loaded, total) => {
+      const mb = (loaded / 1048576).toFixed(1);
+      const tot = total ? ' / ' + (total / 1048576).toFixed(1) + ' MB' : ' MB';
+      load.sub('舆图山川 · ' + mb + tot);
+      if (total) load.set('研 墨', 0.1 + 0.22 * Math.min(1, loaded / total));
+    }
+  });
   load.set('张 灯', 0.35);
   const study = stage.add(await createStudyView(stage, {
     shot: 'title', notes: NOTES,

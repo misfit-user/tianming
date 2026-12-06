@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// Pages-only classic-script bundler: merges consecutive blocking <script src="..."> tags in staged
+// index.html into a handful of minified bundles (preserving exact execution order and inline phase
+// markers) so GitHub Pages loads ~500 scripts in a few requests instead of 500 sequential round-trips.
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const esbuild = require('esbuild');
+
+function arg(name, fallback) {
+  const i = process.argv.indexOf('--' + name);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+}
+
+const KEEP_SEPARATE = new Set([
+  'bundled-scenarios/manifest.js',
+  'tm-official-scenario-loader.js',
+  'tm-startup-contract.js'
+]);
+
+const targetRoot = path.resolve(arg('target', ''));
+if (!targetRoot || !fs.existsSync(path.join(targetRoot, 'index.html'))) {
+  console.error('[bundle-pages] FAIL missing --target with index.html');
+  process.exit(1);
+}
+
+const indexPath = path.join(targetRoot, 'index.html');
+const html = fs.readFileSync(indexPath, 'utf8');
+
+// Tokenize HTML by script tags and comments so we only merge consecutive blocking <script src="...">
+const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+const tokens = [];
+let last = 0;
+let m;
+while ((m = SCRIPT_RE.exec(html)) !== null) {
+  if (m.index > last) tokens.push({ type: 'text', raw: html.slice(last, m.index) });
+  const attrs = m[1] || '';
+  const body = m[2] || '';
+  const srcMatch = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs);
+  const src = srcMatch ? srcMatch[1] : '';
+  const cleanPath = src.split(/[?#]/)[0].replace(/^\.\//, '');
+  const isExternal = /^(https?:)?\/\//i.test(src);
+  const isSpecial = /\b(defer|async|nomodule)\b/i.test(attrs) || /\btype\s*=\s*["'](?!text\/javascript|application\/javascript)/i.test(attrs);
+  const bundleable = !!src && !body.trim() && !isExternal && !isSpecial && !KEEP_SEPARATE.has(cleanPath)
+    && fs.existsSync(path.join(targetRoot, cleanPath));
+  tokens.push({ type: 'script', raw: m[0], src, cleanPath, bundleable });
+  last = m.index + m[0].length;
+}
+if (last < html.length) tokens.push({ type: 'text', raw: html.slice(last) });
+
+// Only whitespace and HTML comments may sit between merged scripts
+const GAP_ONLY_RE = /^(?:\s|<!--[\s\S]*?-->)*$/;
+
+let bundleIdx = 0;
+let mergedScripts = 0;
+let rawBytes = 0;
+let minBytes = 0;
+const outParts = [];
+
+let i = 0;
+while (i < tokens.length) {
+  if (tokens[i].type !== 'script' || !tokens[i].bundleable) {
+    outParts.push(tokens[i].raw);
+    i++;
+    continue;
+  }
+  // Collect maximal consecutive run of bundleable scripts separated only by whitespace/comments
+  const run = [tokens[i]];
+  let j = i + 1;
+  while (j < tokens.length) {
+    if (tokens[j].type === 'text' && GAP_ONLY_RE.test(tokens[j].raw) && j + 1 < tokens.length && tokens[j + 1].type === 'script' && tokens[j + 1].bundleable) {
+      run.push(tokens[j + 1]);
+      j += 2;
+    } else if (tokens[j].type === 'script' && tokens[j].bundleable) {
+      run.push(tokens[j]);
+      j += 1;
+    } else {
+      break;
+    }
+  }
+  if (run.length < 2) {
+    outParts.push(tokens[i].raw);
+    i++;
+    continue;
+  }
+  bundleIdx++;
+  const chunks = [];
+  for (const s of run) {
+    const code = fs.readFileSync(path.join(targetRoot, s.cleanPath), 'utf8').replace(/^\uFEFF/, '');
+    rawBytes += Buffer.byteLength(code, 'utf8');
+    chunks.push(';/* ' + s.cleanPath + ' */\n' + code);
+  }
+  const joined = chunks.join('\n');
+  const transformed = esbuild.transformSync(joined, {
+    loader: 'js',
+    minify: true,
+    legalComments: 'none',
+    target: 'es2020'
+  });
+  const codeOut = transformed.code;
+  const hash = crypto.createHash('sha256').update(codeOut).digest('hex').slice(0, 8);
+  const bundleName = 'tm-pages-bundle-' + bundleIdx + '.' + hash + '.js';
+  fs.writeFileSync(path.join(targetRoot, bundleName), codeOut, 'utf8');
+  minBytes += Buffer.byteLength(codeOut, 'utf8');
+  mergedScripts += run.length;
+  outParts.push('<script src="' + bundleName + '"></script>');
+  i = j;
+}
+
+fs.writeFileSync(indexPath, outParts.join(''), 'utf8');
+console.log(
+  '[bundle-pages] PASS · bundles=' + bundleIdx
+  + ' mergedScripts=' + mergedScripts
+  + ' rawMB=' + (rawBytes / 1048576).toFixed(2)
+  + ' minMB=' + (minBytes / 1048576).toFixed(2)
+);

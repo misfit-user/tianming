@@ -5,13 +5,58 @@
 export const W = 2100;
 export const H = 1540;
 
-export function loadImage(url) {
-  return new Promise((resolve, reject) => {
+export function loadImage(url, onProgress) {
+  const direct = (src) => new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error('图载入失败：' + url));
-    img.src = url;
+    img.src = src;
   });
+  if (typeof fetch !== 'function' || !/^https?:/i.test(String(url))) return direct(url);
+  return (async () => {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      let stallTimer = null;
+      const bump = () => {
+        if (!ctrl) return;
+        if (stallTimer) clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => ctrl.abort(), 25000);
+      };
+      try {
+        bump();
+        const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const total = Number(res.headers.get('content-length')) || 0;
+        let blob;
+        if (res.body && typeof res.body.getReader === 'function' && typeof onProgress === 'function') {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let loaded = 0;
+          for (;;) {
+            bump();
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            loaded += value.byteLength;
+            onProgress(loaded, total);
+          }
+          blob = new Blob(chunks, { type: res.headers.get('content-type') || 'image/png' });
+        } else {
+          blob = await res.blob();
+          if (typeof onProgress === 'function') onProgress(blob.size, total || blob.size);
+        }
+        if (stallTimer) clearTimeout(stallTimer);
+        const objUrl = URL.createObjectURL(blob);
+        try { return await direct(objUrl); } finally { URL.revokeObjectURL(objUrl); }
+      } catch (err) {
+        if (stallTimer) clearTimeout(stallTimer);
+        lastErr = err;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+      }
+    }
+    throw new Error('图载入失败：' + url + (lastErr ? '（' + (lastErr.message || lastErr) + '）' : ''));
+  })();
 }
 
 function pixels(img, w = img.width, h = img.height) {

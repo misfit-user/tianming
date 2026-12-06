@@ -34,7 +34,7 @@ const HEADLESS = path.join(__dirname, 'headless-smoke.js');
 const PACKAGE_FORMAT = 'tm-turn-package';
 const PACKAGE_VERSION = 1;
 const RECORDING_FORMAT = 'tm-turn-recording';
-const RECORDING_VERSION = 2; // 与 tm-turn-recorder.js 的 VERSION 相同：只认同一版本的录制
+const RECORDING_VERSION = 3; // 与 tm-turn-recorder.js 的 VERSION 相同：只认同一版本的录制
 // 过回合时从这几个输入框读诏令与行录；存档把没写完的草稿记在 GM._savedEdictDrafts
 const DRAFT_INPUTS = ['edict-pol', 'edict-mil', 'edict-dip', 'edict-eco', 'edict-oth', 'xinglu-pub'];
 // 只是耗时、性能计数、AI 诊断（延迟、调度统计），比了也白比
@@ -80,7 +80,7 @@ function checkPackage(pkg, localVersion) {
   }
   const rec = pkg.recording, before = pkg.before, after = pkg.after;
   if (!rec || rec.format !== RECORDING_FORMAT) errors.push('包里的回合录制格式不对（要 ' + RECORDING_FORMAT + ' v' + RECORDING_VERSION + '）');
-  else if (rec.version !== RECORDING_VERSION) errors.push('包里的回合录制是 v' + rec.version + '，本机代码只认 v' + RECORDING_VERSION + '（两版记调用处、算提示词指纹的写法不同，照放会全对不上）：要用录这一盘时的代码来放');
+  else if (rec.version !== RECORDING_VERSION) errors.push('包里的回合录制是 v' + rec.version + '，本机代码只认 v' + RECORDING_VERSION + '（各版录下的种类、记调用处和算提示词指纹的写法不同，照放对不上）：要用录这一盘时的代码来放');
   if (!before || !before.GM || !before.P) errors.push('包里缺过回合前存档');
   if (errors.length) return { errors, warnings, compareAfter: false };
 

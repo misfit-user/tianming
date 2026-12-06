@@ -591,8 +591,14 @@
    * @param {{tier?:string, maxTokens?:number, temperature?:number, signal?:AbortSignal, maxRetries?:number, id?:string, priority?:string, round?:number}} [opts]
    *   round：第几轮，用来给没有原生编号的调用编号；不给就按对话里模型说过几次算。对话压过前情的，由调用方给一个一直往上数的。
    */
-  async function callAIConversation(conversation, opts) {
+  function callAIConversation(conversation, opts) {
     opts = opts || {};
+    // 回合录制：每一轮拿到的回答进录制，重放时照录下的回（种类 conversation，见 tm-turn-recorder.js）；不录不放时原样直通
+    var recorder = global.TM && global.TM.TurnRecorder, c = conversation || {};
+    var run = function() { return converse(conversation, opts); };
+    return recorder ? recorder.call('conversation', [c.system, c.tools, c.messages, c.transport], { id: opts.id || 'conversation' }, run) : run();
+  }
+  async function converse(conversation, opts) {
     var wire = null, transport = conversation && conversation.transport === 'text' ? 'text' : 'native', switched = null;
     try {
       var names = validate(conversation);

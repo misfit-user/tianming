@@ -3,8 +3,8 @@
 // 玩家碰到怪事时，开发这边要能把那一回合原样再跑一遍。点「过回合」那一刻的世界已有「过回合前快照」；
 // 本模块补上另外两样：这一回合里 AI 每次回了什么、每次随机数掷出了什么。
 //   · 录：从点「过回合」冻结世界之后，到这一回合提交（或回滚）为止。只留最近一回合。
-//   · AI：三个口子（_aiFetchWithRetry / callAIWithTools / callAIMessagesStream·callAIBodyStream）拿到的回答或报错，
-//     按「种类·子调用 id·第几次」编号。请求只留一个指纹，用来认出重放时提示词变没变；不留提示词原文，不碰 API 密钥。
+//   · AI：四个口子（_aiFetchWithRetry / callAIWithTools / callAIMessagesStream·callAIBodyStream / 多轮调法 callAIConversation）
+//     拿到的回答或报错，按「种类·子调用 id·第几次」编号。请求只留一个指纹，用来认出重放时提示词变没变；不留提示词原文，不碰 API 密钥。
 //   · 随机数：按调用处（哪个函数、哪一行）记下掷出的值。重放时同一调用处按原顺序取回，别处先后颠倒也对得上。
 //   · 只读：录的时候回答与随机数原样交出，不改任何推演。录制出错只记诊断，不影响回合。
 //   · 放（开发侧重放脚本用）：replay(录制) 之后再过回合，AI 按编号照录下的回、随机数按调用处照录下的给；
@@ -18,11 +18,13 @@
   var FORMAT = 'tm-turn-recording';
   // v2（12-02）：请求指纹改为流式遍历，调用处改取结构化栈帧（只记函数名，不带接收者类型名），同一个请求、同一处掷骰算出的都与 v1 不同。
   //   重放只认同一版本：拿 v1 的录制照 v2 放，随机数全对不上，每次请求都报「提示词有变」。v1（12-01）没有发布过。
-  //   改指纹或调用处的写法就升这个号，并在 smoke-turn-recorder.js 补一份新版本的金样。
-  var VERSION = 2;
+  // v3（12-06）：推演两分的多轮调法（callAIConversation）每一轮也进录制，种类 conversation。v2 的录制里没有这一种，
+  //   照 v3 放时裁判那几轮会走真模型、对不上；推1 就升，旧录制明确拒绝（同志 12-06 定）。指纹与调用处的写法没变。
+  //   改指纹或调用处的写法、或录下的种类变了，就升这个号，并在 smoke-turn-recorder.js 补一份新版本的金样。
+  var VERSION = 3;
   // 上限：一回合常见几十次 AI、几百上千次随机数；超出的部分不录，并在录制上标明
   var LIMITS = Object.freeze({ calls: 400, callChars: 2000000, totalChars: 24000000, dice: 300000, diceSites: 4000 });
-  var KINDS = { json: true, tools: true, stream: true };
+  var KINDS = { json: true, tools: true, stream: true, conversation: true };
 
   var mode = 'off';   // off：不录；record：正在录；replay：正在照着放
   var tape = null;    // 正在录的这一盘
@@ -263,7 +265,7 @@
     return Promise.resolve(value);
   }
 
-  // AI 口子：kind = json | tools | stream；request 只取指纹与模型名；run 是原来的调用
+  // AI 口子：kind = json | tools | stream | conversation；request 只取指纹与模型名；run 是原来的调用
   function call(kind, request, opts, run) {
     if (!work || !KINDS[kind] || (mode !== 'record' && mode !== 'replay')) return run();
     var t = tape, w = work;

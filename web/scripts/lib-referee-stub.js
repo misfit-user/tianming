@@ -1,8 +1,9 @@
 // scripts/lib-referee-stub.js — 裁判测试共用的桩（推演两分·推1b、推1c）
 //
-// 游戏的接口层（推1a 的多轮调法）、TM.AgentKernel、案单、上下文和循环原样装进 vm；桩模型是一个本地 HTTP 服务器，
+// 游戏的接口层（推1a 的多轮调法）、回合录制、TM.AgentKernel、案单、上下文和循环原样装进 vm；桩模型是一个本地 HTTP 服务器，
 // 照 Anthropic 的格式按脚本回答（第几次请求回什么），先照 Anthropic 的规矩查整条对话，违规回 400 并记下。
-// 桩世界与工具是测试自备的（正式的案单工具、写口是推2、推3 的事）。smoke-referee-loop.js、smoke-referee-context.js 共用。
+// 桩世界与工具是测试自备的（正式的案单工具、写口是推2、推3 的事）。smoke-referee-loop.js、smoke-referee-context.js、
+// smoke-referee-resume.js 共用。
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -11,7 +12,7 @@ const vm = require('vm');
 const assert = require('assert/strict');
 
 const WEB = path.resolve(__dirname, '..');
-const FILES = ['tm-ai-request-options.js', 'tm-ai-infra-json.js', 'tm-ai-infra-retry.js', 'tm-ai-infra.js', 'tm-ai-infra-conversation.js', 'tm-agent-kernel.js', 'tm-referee-docket.js', 'tm-referee-context.js', 'tm-referee-loop.js'];
+const FILES = ['tm-ai-request-options.js', 'tm-ai-infra-json.js', 'tm-ai-infra-retry.js', 'tm-ai-infra.js', 'tm-ai-infra-conversation.js', 'tm-turn-recorder.js', 'tm-agent-kernel.js', 'tm-referee-docket.js', 'tm-referee-context.js', 'tm-referee-loop.js'];
 const SOURCES = FILES.map((f) => [f, fs.readFileSync(path.join(WEB, f), 'utf8')]);
 
 function need(cond, msg) { if (!cond) throw new Error(msg); }

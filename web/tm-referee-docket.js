@@ -87,6 +87,11 @@
         var next = list.filter(function(i) { return unfinished(i) && !i.optional; })[0] || list.filter(unfinished)[0];
         return next ? copy(next) : null;
       },
+      // 调卷开着、还没结的那件；没开就是 null（不像 current 往下兜底）。回执归哪件看它（推1c）
+      active: function() {
+        var item = currentId && byId[currentId];
+        return item && unfinished(item) ? copy(item) : null;
+      },
       // 开一件（调卷）：不算动
       activate: function(id) {
         var item = find(id);

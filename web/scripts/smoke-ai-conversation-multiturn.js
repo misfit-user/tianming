@@ -398,6 +398,52 @@ function receipt(r, contentOf) {
     } finally { await s.close(); }
   });
 
+  await test('后补的话（notes）：发过的一字不改，Anthropic、Gemini 另起一块，OpenAI 接在原文后面，空的不发；调用编号按调用方给的轮次', async () => {
+    const note = '【空回答】上一轮没说话也没调工具。';
+    const strip = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === 'cache_control' ? undefined : x)));
+    const sa = await stub((row) => { anthropicRules(row.body, []); return { json: { content: [{ type: 'text', text: '好。' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 2 } } }; });
+    try {
+      const c = boot({ url: sa.base + '/v1/messages', model: 'claude-x' });
+      const conv = conversation();
+      assert.equal((await c.callAIConversation(conv, {})).ok, true);
+      conv.messages[0].notes = [note, '  '];
+      assert.equal((await c.callAIConversation(conv, {})).ok, true);
+      assert.ok(sa.seen.every((r) => !r.violation), sa.seen.map((r) => r.violation).join('; '));
+      const [a, b] = sa.seen.map((r) => strip(r.body.messages[0].content));
+      eq(b.slice(0, a.length), a, '发过的块一字不改');
+      eq(b.slice(a.length), [{ type: 'text', text: note }]);
+    } finally { await sa.close(); }
+
+    const so = await stub(() => ({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '好。' } }] } }));
+    try {
+      const c = boot({ url: so.base + '/v1', model: 'm' });
+      const conv = conversation();
+      await c.callAIConversation(conv, {});
+      conv.messages[0].notes = [note];
+      await c.callAIConversation(conv, {});
+      const [a, b] = so.seen.map((r) => r.body.messages[1].content);
+      assert.equal(b, a + '\n\n' + note);
+    } finally { await so.close(); }
+
+    const sg = await stub((row, n) => n === 1
+      ? { json: { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: '查人', args: { 名: '张允登' } } }] }, finishReason: 'STOP' }] } }
+      : { json: { candidates: [{ content: { role: 'model', parts: [{ text: '好。' }] }, finishReason: 'STOP' }] } });
+    try {
+      const c = boot({ url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3-pro' });
+      c.fetch = (url, init) => fetch(String(url).replace('https://generativelanguage.googleapis.com', sg.base), init);
+      const conv = conversation();
+      const r1 = await c.callAIConversation(conv, { round: 7 });
+      eq(r1.toolCalls.map((t) => t.id), ['g7_1'], '对话压过前情以后，按条数数轮次会编出重复的编号');
+      conv.messages.push(r1.assistant, receipt(r1, () => '张允登，延安知府。'));
+      await c.callAIConversation(conv, {});
+      conv.messages[2].notes = [note];
+      await c.callAIConversation(conv, {});
+      const [a, b] = [sg.seen[1], sg.seen[2]].map((r) => r.body.contents[2].parts);
+      eq(b.slice(0, a.length), a, '回执那条发过的部分一字不改');
+      eq(b.slice(a.length), [{ text: note }]);
+    } finally { await sg.close(); }
+  });
+
   await test('端点：按地址判格式（与设置里拉模型列表同一判法）', async () => {
     const c = boot({});
     const ep = (url, model) => { const e = c.TM.AIConversation.endpoint({ url, model, key: 'k' }); return [e.wire, e.url]; };

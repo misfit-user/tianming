@@ -105,8 +105,8 @@ continuationModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>sr
 const conversationModules=['tm-ai-infra-conversation.js'];
 conversationModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-ai-infra-model-detect.js'),'conversation call loads after the AI infrastructure split');});
 // 裁判（推演两分·推1b）：案单在前、循环在后，紧跟 AgentKernel（工具登记与回执）；调用期才取多轮调法和 AgentKernel
-const refereeModules=['tm-referee-docket.js','tm-referee-loop.js'];
-refereeModules.forEach((name,i)=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert.strictEqual(scriptNames.indexOf(name),scriptNames.indexOf('tm-agent-kernel.js')+1+i,'referee modules sit right after the agent kernel, docket before loop');});
+const refereeModules=['tm-referee-docket.js','tm-referee-context.js','tm-referee-loop.js'];
+refereeModules.forEach((name,i)=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert.strictEqual(scriptNames.indexOf(name),scriptNames.indexOf('tm-agent-kernel.js')+1+i,'referee modules sit right after the agent kernel: docket, context, then loop');});
 // 第二十八拆：tm-fiscal-engine.js 的军饷按户头出账三件拆进分片，紧随 origin 装载（装载期捕获 TM.__fiscalParts，fixedCollect 调用期才取）
 const armyPayOrigin='tm-fiscal-engine.js',armyPayModules=['tm-fiscal-army-pay.js'];
 armyPayModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert.strictEqual(scriptNames.indexOf(name),scriptNames.indexOf(armyPayOrigin)+1,'army-pay split loads right after the fiscal engine');});

@@ -15,10 +15,12 @@
 // 对话（与各家无关的中立格式）：
 //   { system: '系统词', tools: [{ name, description, parameters }], transport: 'native' | 'text',
 //     messages: [
-//       { role: 'user', text },
+//       { role: 'user', text, notes },
 //       { role: 'assistant', text, toolCalls: [{ id, name, input }], thinking, raw },   // 上一次的 result.assistant 原样放回
-//       { role: 'tool', results: [{ id, name, content, isError }], text }                  // 这一轮的回执；text 是附在回执后的话
+//       { role: 'tool', results: [{ id, name, content, isError }], text, notes }         // 这一轮的回执；text 是附在回执后的话
 //     ] }
+//   notes：后补的话（字串列表），接在原话后面发。发出去的话一字不改，后补的另起一块（Anthropic、Gemini）
+//   或接在原文后面（OpenAI 兼容），前缀缓存才吃得上（推1c，tuiyan-liangfen.md 3.9）。
 // 回：{ ok, error, assistant, text, thinking, toolCalls, stop, truncated, usage, wire, transport, switched, protocolError }
 //   ok=false：这一轮没拿到能接进对话的回答（error.code 说明为什么），assistant 为 null，不要接进对话。
 //   ok=true：assistant 原样接到 messages 末尾；toolCalls 里带 invalid 的，回执要回一条错误。
@@ -94,7 +96,8 @@
     (conv.tools || []).forEach(function(t) { if (t && t.name) names[t.name] = true; });
     for (var i = 0; i < list.length; i++) {
       var m = list[i] || {}, prev = list[i - 1] || {};
-      if (m.role === 'user') { if (!str(m.text).trim()) throw failure('conversation-invalid', '第 ' + (i + 1) + ' 条：消息为空'); continue; }
+      if (m.notes != null && !Array.isArray(m.notes)) throw failure('conversation-invalid', '第 ' + (i + 1) + ' 条：notes 应是字串列表');
+      if (m.role === 'user') { if (!joinText(m.text, m)) throw failure('conversation-invalid', '第 ' + (i + 1) + ' 条：消息为空'); continue; }
       if (m.role === 'assistant') {
         var calls = m.toolCalls || [], ids = {};
         if (!calls.length && !str(m.text).trim() && !(m.raw && m.raw.message)) throw failure('conversation-invalid', '第 ' + (i + 1) + ' 条：模型的话为空');
@@ -134,6 +137,12 @@
   }
   function sameRaw(m, wire, transport) { return !!(m.raw && m.raw.wire === wire && m.raw.transport === transport && m.raw.message); }
   function resultText(r) { var t = str(r.content); return t.trim() ? t : '（无内容）'; }
+  // 原话加后补的话，去掉空的（接口不收只含空白的块）
+  function pieces(text, m) {
+    var notes = Array.isArray(m && m.notes) ? m.notes : [];
+    return [str(text)].concat(notes.map(str)).filter(function(t) { return t.trim(); });
+  }
+  function joinText(text, m) { return pieces(text, m).join('\n\n'); }
 
   // ─── 文字协议：中转不认原生工具时，工具清单写进系统词，调用写成 <tool_calls> 块 ───
   var textProtocol = {
@@ -199,10 +208,12 @@
   }
   function buildAnthropic(conv, transport, ctx) {
     var list = conv.messages, out = [];
+    // 后补的话各占一块：发过的块一字不改，缓存按块往前找得到
+    function texts(text, m) { return pieces(text, m).map(function(t) { return { type: 'text', text: t }; }); }
     list.forEach(function(m, i) {
-      if (m.role === 'user') out.push({ role: 'user', content: [{ type: 'text', text: str(m.text) }] });
+      if (m.role === 'user') out.push({ role: 'user', content: texts(m.text, m) });
       else if (m.role === 'assistant') out.push(anthropicAssistant(m, transport));
-      else if (transport === 'text') out.push({ role: 'user', content: [{ type: 'text', text: textProtocol.results(m, list, i) }] });
+      else if (transport === 'text') out.push({ role: 'user', content: texts(textProtocol.results(m, list, i), m) });
       else {
         // tool_result 块必须排在这条消息的最前面，附带的话放在后面
         var blocks = (m.results || []).map(function(r) {
@@ -210,8 +221,7 @@
           if (r.isError) b.is_error = true;
           return b;
         });
-        if (str(m.text).trim()) blocks.push({ type: 'text', text: m.text });
-        out.push({ role: 'user', content: blocks });
+        out.push({ role: 'user', content: blocks.concat(texts(m.text, m)) });
       }
     });
     var system = transport === 'text' ? textProtocol.system(conv.system, conv.tools) : str(conv.system);
@@ -246,8 +256,9 @@
     var list = conv.messages;
     var system = transport === 'text' ? textProtocol.system(conv.system, conv.tools) : str(conv.system);
     var out = system ? [{ role: 'system', content: system }] : [];
+    // 后补的话接在原文后面：按字节的前缀不变，各家的自动缓存照吃
     list.forEach(function(m, i) {
-      if (m.role === 'user') out.push({ role: 'user', content: str(m.text) });
+      if (m.role === 'user') out.push({ role: 'user', content: joinText(m.text, m) });
       else if (m.role === 'assistant') {
         if (sameRaw(m, 'openai', transport)) out.push(openaiAssistantFromRaw(m.raw.message));
         else if (transport === 'text') out.push({ role: 'assistant', content: textProtocol.assistant(m) });
@@ -256,10 +267,11 @@
           if ((m.toolCalls || []).length) a.tool_calls = m.toolCalls.map(function(c) { return { id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input && typeof c.input === 'object' ? c.input : {}) } }; });
           out.push(a);
         }
-      } else if (transport === 'text') out.push({ role: 'user', content: textProtocol.results(m, list, i) });
+      } else if (transport === 'text') out.push({ role: 'user', content: joinText(textProtocol.results(m, list, i), m) });
       else {
         (m.results || []).forEach(function(r) { out.push({ role: 'tool', tool_call_id: r.id, content: resultText(r) }); });
-        if (str(m.text).trim()) out.push({ role: 'user', content: m.text });
+        var said = joinText(m.text, m);
+        if (said) out.push({ role: 'user', content: said });
       }
     });
     var body = { model: ctx.model, messages: out, max_tokens: ctx.maxTokens };
@@ -273,8 +285,10 @@
 
   function buildGemini(conv, transport, ctx) {
     var list = conv.messages, contents = [];
+    // 后补的话各占一段：发过的段一字不改
+    function texts(text, m) { return pieces(text, m).map(function(t) { return { text: t }; }); }
     list.forEach(function(m, i) {
-      if (m.role === 'user') contents.push({ role: 'user', parts: [{ text: str(m.text) }] });
+      if (m.role === 'user') contents.push({ role: 'user', parts: texts(m.text, m) });
       else if (m.role === 'assistant') {
         if (sameRaw(m, 'gemini', transport)) contents.push(Object.assign({ role: 'model' }, copy(m.raw.message), { role: 'model' }));
         else if (transport === 'text') contents.push({ role: 'model', parts: [{ text: textProtocol.assistant(m) }] });
@@ -284,7 +298,7 @@
           (m.toolCalls || []).forEach(function(c) { parts.push({ functionCall: { name: c.name, args: c.input && typeof c.input === 'object' ? c.input : {} } }); });
           contents.push({ role: 'model', parts: parts });
         }
-      } else if (transport === 'text') contents.push({ role: 'user', parts: [{ text: textProtocol.results(m, list, i) }] });
+      } else if (transport === 'text') contents.push({ role: 'user', parts: texts(textProtocol.results(m, list, i), m) });
       else {
         var responses = (m.results || []).map(function(r) {
           var call = pairedCall(list, i, r.id) || {};
@@ -292,8 +306,7 @@
           if (call.nativeId) fr.id = call.id; // 接口给过编号的才带回
           return { functionResponse: fr };
         });
-        if (str(m.text).trim()) responses.push({ text: m.text });
-        contents.push({ role: 'user', parts: responses });
+        contents.push({ role: 'user', parts: responses.concat(texts(m.text, m)) });
       }
     });
     var system = transport === 'text' ? textProtocol.system(conv.system, conv.tools) : str(conv.system);
@@ -575,7 +588,8 @@
   /**
    * 多轮调法：发整条对话，收一轮回答。
    * @param {object} conversation 中立格式的对话（见文件头）
-   * @param {{tier?:string, maxTokens?:number, temperature?:number, signal?:AbortSignal, maxRetries?:number, id?:string, priority?:string}} [opts]
+   * @param {{tier?:string, maxTokens?:number, temperature?:number, signal?:AbortSignal, maxRetries?:number, id?:string, priority?:string, round?:number}} [opts]
+   *   round：第几轮，用来给没有原生编号的调用编号；不给就按对话里模型说过几次算。对话压过前情的，由调用方给一个一直往上数的。
    */
   async function callAIConversation(conversation, opts) {
     opts = opts || {};
@@ -591,7 +605,7 @@
         cfg: cfg, model: target.model,
         maxTokens: Math.max(1, Math.floor(Number(opts.maxTokens) || DEFAULT_MAX_TOKENS)),
         temperature: Number.isFinite(temperature) ? temperature : null,
-        round: conversation.messages.filter(function(m) { return m.role === 'assistant'; }).length + 1
+        round: Number(opts.round) >= 1 ? Math.floor(Number(opts.round)) : conversation.messages.filter(function(m) { return m.role === 'assistant'; }).length + 1
       };
       var parsed;
       try { parsed = await round(conversation, target, transport, ctx, opts); }
@@ -646,6 +660,6 @@
   }
 
   global.TM = global.TM || {};
-  global.TM.AIConversation = { call: callAIConversation, endpoint: endpoint, textProtocol: textProtocol };
+  global.TM.AIConversation = { call: callAIConversation, endpoint: endpoint, textProtocol: textProtocol, DEFAULT_MAX_TOKENS: DEFAULT_MAX_TOKENS };
   global.callAIConversation = callAIConversation;
 })(typeof window !== 'undefined' ? window : globalThis);

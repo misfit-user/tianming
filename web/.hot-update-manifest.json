@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "265343fcd660f5064f09dedaf29c96bf27102acaf6f36a229196e78b6b2c5bcc",
-      "size": 88718
+      "sha256": "a5d748235cc3dbc7809f547d87ebed9b05ee19a00e519452258b92cab4db12c8",
+      "size": 89020
     },
     {
       "path": "INDEX.md",
@@ -3971,8 +3971,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "73210b713025007d2ca6f89166518a02130c15e069dd2c13239d90cff1e01ccc",
-      "size": 398022
+      "sha256": "cd6633b5adcb86d7d7f43f111783b3199d80f308ab06b77775ac722e35aed0c0",
+      "size": 398577
     },
     {
       "path": "styles.css",
@@ -4021,8 +4021,8 @@
     },
     {
       "path": "tm-ai-infra-conversation.js",
-      "sha256": "00909df5446899c33707d68cffeac5718e80efa1bcc2773fa956d63ee92f17bd",
-      "size": 41769
+      "sha256": "2fe198a7640f206f425ae425fd2841374f151446b659329b06713c7eca288fd5",
+      "size": 43164
     },
     {
       "path": "tm-ai-infra-json.js",
@@ -6000,14 +6000,19 @@
       "size": 6953
     },
     {
+      "path": "tm-referee-context.js",
+      "sha256": "5688901add3a8407d651ddbaad88258dc0d7011e7ce92a169e56a17a23e7666e",
+      "size": 10958
+    },
+    {
       "path": "tm-referee-docket.js",
-      "sha256": "a45e10c26748b3221b4b9b8e3cf42b081487e6d60707f40b1fcdfa20cf8ab1fa",
-      "size": 9001
+      "sha256": "e0505df2ce4716c518d3834b251488641ec34e4f7914b6c0f0f0a1b7a0be5430",
+      "size": 9278
     },
     {
       "path": "tm-referee-loop.js",
-      "sha256": "b63bf6ecdf665326f49c80b6f41aa8c8c7066a69b9156e94cd87d8709d8c3008",
-      "size": 25309
+      "sha256": "d49d69020051969d566d2032bd105d19e089c6559f82ffa1793b409aed58fe64",
+      "size": 34690
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6196,8 +6201,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "84a5f1e27cf70c4138e6bd3b9ad896854c4214b61f2f5466c766f0aaab85a192",
-      "size": 152348
+      "sha256": "8ebff23f19716d934bb57751af8bb9e49c170d1569f3292ddb409cbdade6cdeb",
+      "size": 152768
     },
     {
       "path": "tm-start-selector.js",

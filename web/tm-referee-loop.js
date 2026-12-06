@@ -13,8 +13,10 @@
 // 要么无进展加一（只查不写不结，到 8 轮留当前件），要么案单不动加一（写了但没结，到 24 轮留当前件）。
 // 不花钱的等待（连不上、限流）可以很长，玩家随时能停。
 //
-// 推1b 全用桩模型测，不接管线：游戏里还没有地方调它。压前情（推1c）由 opts.compact 接；
-// 推演日志、续办、录制 v3（推1d）和子裁判（推1e）都在后面几刀。
+// 上下文（推1c，3.9）：发出去的话一字不改，后补的提醒记在 notes 里；每轮发之前估一估，到水位先折了结的件、
+// 再压前情（tm-referee-context.js）；撞了「上下文超长」直接拼前情重发。
+//
+// 推1b、推1c 全用桩模型测，不接管线：游戏里还没有地方调它。推演日志、续办、录制 v3（推1d）和子裁判（推1e）在后面几刀。
 (function(global) {
   'use strict';
   global.TM = global.TM || {};
@@ -67,18 +69,42 @@
     });
   }
 
+  // 压前情时逐字带上的原文：调用方给（玩家这段时日的令等）；没给就整条第一条消息逐字带上
+  function keepSections(keep, first) {
+    if (keep == null) return [{ title: '第一条消息（原文）', text: str(first) }];
+    return (Array.isArray(keep) ? keep : [keep]).map(function(k) {
+      return typeof k === 'string' ? { title: '玩家的令（原文）', text: k } : { title: str(k && k.title) || '原文', text: str(k && k.text) };
+    }).filter(function(k) { return k.text.trim(); });
+  }
+
   /**
    * 开一次裁判。go() 办到停为止；停下后再 go() 就是「继续」，从停的地方接着办。
-   * @param {{system:string, firstMessage:string, tools:Array<object>, docket?:object, items?:Array<object>,
-   *          call?:Function, callOptions?:object, limits?:{calls?:number,tokens?:number,ms?:number}, rules?:object,
-   *          compact?:Function, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object}} opts
+   * @param {{system:string, firstMessage:string, keep?:string|Array<{title:string,text:string}>, tools:Array<object>,
+   *          docket?:object, items?:Array<object>, call?:Function, callOptions?:object,
+   *          limits?:{calls?:number,tokens?:number,ms?:number}, rules?:object,
+   *          context?:{window?:number, reserve?:number, compactAt?:number, foldTarget?:number, keepRounds?:number, summaryChars?:number},
+   *          compact?:false, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object}} opts
+   *   keep：压前情时逐字留着的原文（玩家的令）；context.window 是上下文窗口（token），缺省照设置里的模型窗口；
+   *   context.reserve 是留给回答的（缺省照这次调用的输出上限）；compact:false 关掉压前情（装不下就停）。
    */
   function createRun(opts) {
     opts = opts || {};
     var kernel = TM.AgentKernel;
     if (!kernel || typeof kernel.createRegistry !== 'function') throw new Error('TM.AgentKernel 未加载');
+    var Context = Referee.Context;
+    if (!Context || typeof Context.compact !== 'function') throw new Error('TM.Referee.Context 未加载');
     if (!str(opts.firstMessage).trim()) throw new Error('裁判缺第一条消息');
     var rules = Object.assign({}, RULES, opts.rules || {});
+    var ctxRules = Object.assign({}, Context.RULES, opts.context || {});
+    var keep = keepSections(opts.keep, opts.firstMessage);
+    // 输入预算 = 窗口 − 留给回答的；窗口缺省照设置里的模型窗口（K 按 1024 算），认不出就不主动压，只靠「上下文超长」兜底
+    var callOpts = opts.callOptions || {};
+    var ctxWindow = ctxRules.window != null ? Number(ctxRules.window) : 0;
+    if (ctxRules.window == null && typeof global.getModelContextSizeK === 'function') {
+      try { ctxWindow = Number(global.getModelContextSizeK(callOpts.tier || 'primary')) * 1024; } catch (_) { ctxWindow = 0; }
+    }
+    var reserve = ctxRules.reserve != null ? Number(ctxRules.reserve) : (Number(callOpts.maxTokens) || (TM.AIConversation && TM.AIConversation.DEFAULT_MAX_TOKENS) || 8192);
+    var budget = ctxWindow > 0 ? Math.max(Math.floor(ctxWindow / 2), ctxWindow - Math.max(0, reserve || 0)) : 0;
     var limits = Object.assign({ calls: Infinity, tokens: Infinity, ms: Infinity }, opts.limits || {});
     var docket = opts.docket || (Referee.Docket && Referee.Docket.create(opts.items || []));
     if (!docket || typeof docket.remaining !== 'function') throw new Error('裁判缺案单');
@@ -99,7 +125,10 @@
     var state = {
       rounds: 0, requests: 0, receiptSeq: 0, noProgress: 0, idle: 0, empties: 0, truncations: 0,
       compactions: 0, waitStep: 0, waits: 0, elapsed: 0, notes: [], marks: {}, stopped: null,
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: 0
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: 0,
+      // 上下文（推1c）：calib 把估的分量折成接口报的 token；budget 撞过「上下文超长」会往下降；
+      // summaries 是压前情时请模型写摘要的次数（花钱，算进调用上限）；recaps 是压过几次
+      budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null
     };
     var running = false, ctrl = null;
 
@@ -108,18 +137,19 @@
       if (typeof opts.onEvent === 'function') { try { opts.onEvent({ type: type, data: copy(data || {}), seq: e.seq }); } catch (_) { /* 进度回调出错不碍推演 */ } }
     }
     function note(kind, text) { state.notes.push(text); emit('note', { kind: kind }); }
-    // 攒下的提醒附在这次要发的最后一条消息后面（工具回执那条或玩家那条），不另起一条同角色的消息
+    // 攒下的提醒附在这次要发的最后一条消息后面（工具回执那条或玩家那条），不另起一条同角色的消息。
+    // 记在 notes 里不拼进原话：那条可能已经发过（上一轮空回答、截断），发过的一字不改，前缀缓存才吃得上（3.9）
     function flushNotes() {
       if (!state.notes.length) return;
       var text = state.notes.join('\n\n');
       state.notes = [];
       var last = conversation.messages[conversation.messages.length - 1];
-      if (last && (last.role === 'tool' || last.role === 'user')) last.text = str(last.text).trim() ? last.text + '\n\n' + text : text;
+      if (last && (last.role === 'tool' || last.role === 'user')) (last.notes = Array.isArray(last.notes) ? last.notes : []).push(text);
       else conversation.messages.push({ role: 'user', text: text });
     }
     function tokensUsed() { var u = state.usage; return u.input + u.output + u.cacheRead + u.cacheWrite; }
     function activeMs() { return state.elapsed + (state.goStart != null ? now() - state.goStart : 0); }
-    function used(kind) { return kind === 'calls' ? state.rounds : kind === 'tokens' ? tokensUsed() : activeMs(); }
+    function used(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? tokensUsed() : activeMs(); }
     function overLimit() {
       var kinds = ['calls', 'tokens', 'ms'];
       for (var i = 0; i < kinds.length; i++) {
@@ -166,16 +196,32 @@
       if (!rec.ok && rec.reason && body.indexOf(rec.reason) < 0) body = rec.reason + (body ? '\n' + body : '');
       return '【回执 ' + rec.id + (tag ? '·' + tag : '') + '】' + body;
     }
-    function keep(rec, call, content) {
-      var row = Object.assign({}, rec, { round: state.rounds, call: { id: call.id, name: call.name, input: copy(call.input) }, content: content });
+    // 记一张回执。extra：tag（已落/未变/未落/未办）、write（是不是写口）、matters（办的是哪几件，折叠和前情按它归）
+    function keepReceipt(rec, call, content, extra) {
+      var row = Object.assign({}, rec, { round: state.rounds, call: { id: call.id, name: call.name, input: copy(call.input) }, content: content }, extra);
       receipts.push(row);
       emit('receipt', { id: rec.id, tool: rec.tool, ok: rec.ok, changed: rec.changed, attempted: rec.attempted });
-      return { id: call.id, name: call.name, content: content, isError: !rec.ok };
+      // receipt：对话里这条结果是哪张回执（压前情以后轮次重排，调用编号可能重名，按回执编号找才稳）
+      return { id: call.id, name: call.name, content: content, isError: !rec.ok, receipt: rec.id };
+    }
+    // 这张回执办的是哪件：工具自己说了（raw.matter / raw.matters）就照它；没说就看这次动了案单上哪几件；
+    // 都没有就算调卷开着的那件；再没有就不归哪件（通盘查的），折叠不动它，压前情时随旧对话压掉
+    function mattersOf(raw, movesBefore) {
+      var ids = [];
+      function add(id) { id = str(id); if (id && docket.get(id) && ids.indexOf(id) < 0) ids.push(id); }
+      var named = raw && (raw.matters != null ? raw.matters : raw.matter);
+      if (named != null) (Array.isArray(named) ? named : [named]).forEach(add);
+      else {
+        docket.log().slice(movesBefore).forEach(function(e) { add(e.id); });
+        if (!ids.length) { var open = docket.active(); if (open) add(open.id); }
+      }
+      return ids;
     }
     function notRun(call, reason) {
       var spec = registry.get(call.name);
       var rec = kernel.makeReceipt(spec || { name: call.name }, { ok: false, reason: reason }, { id: 'r' + (++state.receiptSeq), attempted: false, provenance: 'referee' });
-      return { result: keep(rec, call, receiptText(rec, null, '未办')), wrote: false };
+      var extra = { tag: '未办', write: !!(spec && WRITE_EFFECTS[spec.effect]), matters: mattersOf(null, docket.moves()) };
+      return { result: keepReceipt(rec, call, receiptText(rec, null, '未办'), extra), wrote: false };
     }
     async function execute(call, signal) {
       var spec = registry.get(call.name);
@@ -190,7 +236,7 @@
         if (blocked) return notRun(call, typeof blocked === 'string' ? blocked : str(blocked.reason) || '闸没让过');
       }
       state.receiptSeq++;
-      var raw;
+      var movesBefore = docket.moves(), raw;
       try { raw = await handlers[call.name](copy(call.input || {}), ctx); }
       catch (e) { raw = { ok: false, reason: '执行出错：' + str(e && e.message || e).slice(0, 200) }; }
       if (!raw || typeof raw !== 'object') raw = { ok: raw !== false, text: raw == null ? '' : str(raw) };
@@ -200,7 +246,8 @@
       var rec = kernel.makeReceipt(spec, raw, meta);
       var write = !!WRITE_EFFECTS[spec.effect];
       var tag = !rec.ok ? '未落' : write ? (rec.changed ? '已落' : '未变') : '';
-      return { result: keep(rec, call, receiptText(rec, raw, tag)), wrote: write && rec.ok && rec.changed };
+      var extra = { tag: tag, write: write, matters: mattersOf(raw, movesBefore) };
+      return { result: keepReceipt(rec, call, receiptText(rec, raw, tag), extra), wrote: write && rec.ok && rec.changed };
     }
 
     // ─── 记：案单动没动、写落没落；提醒；无进展到上限留当前件 ───
@@ -284,16 +331,85 @@
       await sleep(delay, signal);
       return null;
     }
+    // ─── 上下文（3.9）：估、折、压 ───
+    function callFn() { return typeof opts.call === 'function' ? opts.call : global.callAIConversation; }
+    // 轮次给调法一个一直往上数的：压过前情以后对话里模型的话变少，按条数数会编出重复的调用编号
+    async function callModel(conv, signal) {
+      try { return await callFn()(conv, Object.assign({ id: 'referee' }, callOpts, { signal: signal, round: state.requests + 1 })); }
+      catch (e) { return { ok: false, error: { code: 'failed', message: str(e && e.message || e).slice(0, 200) } }; } // 多轮调法自己不抛；换进来的调法抛了就按调用失败停
+    }
+    function weighOf(messages) { return Context.weigh({ system: conversation.system, tools: conversation.tools, messages: messages }) * (state.calib || 1); }
+    function estimate() { return weighOf(conversation.messages); }
+    // 接口报了这次请求实占多少（usage.context），就拿它校准：估的分量 × calib ≈ 实数
+    function calibrate(res, sent) {
+      var real = res && res.usage ? Number(res.usage.context) : 0;
+      if (real > 0 && sent > 0) state.calib = real / sent;
+    }
+    function rowsIndex() { var rows = {}; receipts.forEach(function(r) { rows[r.id] = r; }); return rows; }
+    function recapOptions(summary) { return { count: state.recaps + 1, keep: keep, docket: docket, rows: rowsIndex(), summary: summary }; }
+    function foldNow(why) {
+      var before = estimate();
+      var f = Context.fold(conversation.messages, rowsIndex(), docket);
+      if (!f.count) return false;
+      conversation.messages = f.messages;
+      emit('compact', { kind: 'fold', reason: why, items: f.items, results: f.count, before: Math.round(before), after: Math.round(estimate()) });
+      return true;
+    }
+    function commitRecap(pick, why, before, summarized) {
+      state.recaps++;
+      conversation.messages = pick.messages;
+      var after = estimate();
+      state.lastCompact = { round: state.rounds, effective: !(state.budget > 0) || after < state.budget * ctxRules.compactAt };
+      emit('compact', { kind: 'recap', reason: why, rounds: pick.rounds, summary: summarized, before: Math.round(before), after: Math.round(after) });
+    }
+    // 设置里的调用上限还够写摘要这一次加接着办的这一轮，才另花一次
+    function spareCall() { var cap = Number(limits.calls); return !(isFinite(cap) && cap >= 0) || used('calls') + 2 <= cap; }
+    // 请模型写办案摘要：整条对话原样发，只在最后一条后面补一句，前缀吃得上缓存。回 null 是玩家喊停了
+    async function summarize(signal) {
+      if (!spareCall()) return '';
+      var conv = copy(conversation), last = conv.messages[conv.messages.length - 1];
+      (last.notes = Array.isArray(last.notes) ? last.notes : []).push(Context.summaryAsk(ctxRules.summaryChars));
+      emit('summary', { round: state.rounds });
+      var sent = Context.weigh(conv);
+      var res = await callModel(conv, signal);
+      state.requests++; state.summaries++;
+      calibrate(res, sent);
+      if (res && res.usage) addUsage(res.usage);
+      if (signal.aborted || (res && res.error && res.error.code === 'aborted')) return null;
+      if (res && res.switched && res.transport === 'text') conversation.transport = 'text';
+      // 没写成（拒答、空、出错）就不带摘要，前情照拼；写长了只留两倍
+      return res && res.ok ? str(res.text).trim().slice(0, ctxRules.summaryChars * 2) : '';
+    }
+    // 每轮发之前：到水位（预算的八成五）先折了结的件；折完还在七成以上就压前情
+    async function manageContext(signal) {
+      var cap = state.budget;
+      if (!(cap > 0) || opts.compact === false) return null;
+      var est = estimate();
+      if (est < cap * ctxRules.compactAt) return null;
+      if (foldNow('water')) est = estimate();
+      if (est < cap * ctxRules.foldTarget) return null;
+      // 上次压完仍在水位上（剩下的本来就大），或压完还没办过一轮，就不再主动压；真装不下了走「上下文超长」那条路
+      if (state.lastCompact && (!state.lastCompact.effective || state.lastCompact.round === state.rounds)) return null;
+      var summary = await summarize(signal);
+      if (summary === null) return finish('aborted');
+      var pick = null, least = Math.min(1, ctxRules.keepRounds);
+      for (var n = ctxRules.keepRounds; n >= least; n--) {
+        pick = Context.compact(conversation.messages, n, recapOptions(summary));
+        if (weighOf(pick.messages) < cap * ctxRules.foldTarget) break; // 近尾留得多压不到七成，就少留一轮
+      }
+      commitRecap(pick, 'water', est, !!summary);
+      return null;
+    }
+    // 撞了「上下文超长」：装不下了，写摘要那一次也发不出去，不另调模型，代码直接拼前情；先留近尾一轮，再不行一轮也不留
     async function compactAndRetry(why) {
-      if (typeof opts.compact !== 'function') return finish('context-full', { message: '上下文装不下了；压前情还没接上（推1c）' });
+      if (opts.compact === false) return finish('context-full', { message: '上下文装不下了（压前情关着）' });
       if (state.compactions >= rules.compactTries) return finish('context-full', { message: '上下文装不下，压了 ' + state.compactions + ' 次还是装不下' });
       state.compactions++;
-      var messages = null;
-      try { messages = await opts.compact(copy(conversation), { reason: why, context: state.context }); }
-      catch (e) { messages = null; }
-      if (!Array.isArray(messages) || !messages.length) return finish('context-full', { message: '上下文装不下，压不下去' });
-      conversation.messages = messages;
-      emit('compact', { reason: why, messages: messages.length });
+      // 撞了才知道窗口比估的小：预算降到这次分量的九成，往后到水位就主动压（有摘要、吃得上缓存）
+      var before = estimate();
+      if (before > 0) state.budget = Math.min(state.budget > 0 ? state.budget : Infinity, Math.floor(before * 0.9));
+      foldNow(why);
+      commitRecap(Context.compact(conversation.messages, state.compactions === 1 ? 1 : 0, recapOptions('')), why, before, false);
       return null;
     }
     async function onFailure(res, signal) {
@@ -354,19 +470,23 @@
       if (parent) { if (parent.aborted) onParent(); else parent.addEventListener('abort', onParent, { once: true }); }
       state.goStart = now();
       state.stopped = null;
-      var call = typeof opts.call === 'function' ? opts.call : global.callAIConversation;
+      function limitStop(over) { return finish('limit', { limit: over, message: '到了设置里的上限（' + LIMIT_NAMES[over.kind] + ' ' + Math.round(over.used) + '/' + over.limit + '），这一轮已办完' }); }
       try {
-        if (typeof call !== 'function') return finish('config', { message: '多轮调法 callAIConversation 未加载' });
+        if (typeof callFn() !== 'function') return finish('config', { message: '多轮调法 callAIConversation 未加载' });
         while (true) {
           if (signal.aborted) return finish('aborted');
           var over = overLimit();
-          if (over) return finish('limit', { limit: over, message: '到了设置里的上限（' + LIMIT_NAMES[over.kind] + ' ' + Math.round(over.used) + '/' + over.limit + '），这一轮已办完' });
+          if (over) return limitStop(over);
           flushNotes();
-          emit('request', { round: state.rounds + 1, messages: conversation.messages.length });
-          var res;
-          try { res = await call(conversation, Object.assign({ id: 'referee' }, opts.callOptions || {}, { signal: signal })); }
-          catch (e) { res = { ok: false, error: { code: 'failed', message: str(e && e.message || e).slice(0, 200) } }; } // 多轮调法自己不抛；换进来的调法抛了就按调用失败停
+          var held = await manageContext(signal);
+          if (held) return held;
+          over = overLimit(); // 压前情写摘要那一次也花钱；花过了线就不再发这一轮
+          if (over) return limitStop(over);
+          var sent = Context.weigh(conversation);
+          emit('request', { round: state.rounds + 1, messages: conversation.messages.length, estimate: Math.round(sent * (state.calib || 1)), budget: state.budget });
+          var res = await callModel(conversation, signal);
           state.requests++;
+          calibrate(res, sent);
           if (res && res.switched && res.transport === 'text') conversation.transport = 'text'; // 改走文字协议的，之后一直走文字（推1a）
           var stop = res && res.ok ? await onAnswer(res, signal) : await onFailure(res || { error: { code: 'failed' } }, signal);
           if (stop) return stop;
@@ -392,7 +512,8 @@
       trace: function() { return trace.list(); },
       status: function() {
         return { rounds: state.rounds, requests: state.requests, noProgress: state.noProgress, idle: state.idle, waits: state.waits,
-          usage: copy(state.usage), context: state.context, stopped: copy(state.stopped), docket: docket.summary(), transport: conversation.transport };
+          usage: copy(state.usage), context: state.context, stopped: copy(state.stopped), docket: docket.summary(), transport: conversation.transport,
+          estimate: Math.round(estimate()), budget: state.budget, recaps: state.recaps, summaries: state.summaries };
       }
     };
   }

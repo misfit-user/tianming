@@ -6,157 +6,13 @@
 // 错误都从接口层真实地分类出来，再交给循环。tuiyan-liangfen.md 3.12 表每行至少一个用例；另测想早收工被
 // 收工闸拦下、空转到上限留案换件、回执与参数检查、文字协议、同一脚本两次对话逐条相同。
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const http = require('http');
-const vm = require('vm');
-const assert = require('assert/strict');
-
-const WEB = path.resolve(__dirname, '..');
-const FILES = ['tm-ai-request-options.js', 'tm-ai-infra-json.js', 'tm-ai-infra-retry.js', 'tm-ai-infra.js', 'tm-ai-infra-conversation.js', 'tm-agent-kernel.js', 'tm-referee-docket.js', 'tm-referee-loop.js'];
-const SOURCES = FILES.map((f) => [f, fs.readFileSync(path.join(WEB, f), 'utf8')]);
+const { need, plain, eq, boot, model, lastText, lastResults, noViolations, session, closeBoth } = require('./lib-referee-stub');
 
 let pass = 0, fail = 0;
 async function test(name, fn) {
   try { await fn(); pass++; console.log('PASS ' + name); }
   catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
 }
-function need(cond, msg) { if (!cond) throw new Error(msg); }
-// vm 里出来的对象原型属于另一个 realm，按 JSON 比
-function plain(v) { return JSON.parse(JSON.stringify(v)); }
-
-function boot(url) {
-  const c = {
-    console: { log() {}, warn() {}, error() {}, info() {} },
-    AbortController, AbortSignal, TextDecoder, TextEncoder, Response, Headers, URL, performance, fetch,
-    setTimeout, clearTimeout, setInterval, clearInterval,
-    localStorage: { getItem() { return null; }, setItem() {} },
-    P: { ai: { key: 'synthetic-key', url: url, model: 'stub-model', temp: 0.6, minInterval: 1 }, conf: {} }, // 排队的请求间隔缺省 300ms，测试里不等
-    GM: { turn: 3, _campaignId: 'camp', _timelineId: 'tl' }
-  };
-  c.window = c; c.globalThis = c;
-  vm.createContext(c);
-  for (const [name, src] of SOURCES) vm.runInContext(src, c, { filename: name });
-  return c;
-}
-
-// ─── 桩模型：Anthropic 格式，按第几次请求照脚本回；先照 Anthropic 的规矩查整条对话，违规回 400 并记下 ───
-function anthropicRules(body) {
-  need(body && Array.isArray(body.messages) && body.messages.length, '缺 messages');
-  need(!body.tool_choice, '不该发 tool_choice');
-  const ms = body.messages;
-  ms.forEach((m, i) => {
-    need(m.role === (i % 2 === 0 ? 'user' : 'assistant'), '第 ' + i + ' 条角色不交替');
-    need(Array.isArray(m.content) && m.content.length, '第 ' + i + ' 条 content 为空');
-    if (m.role !== 'user') return;
-    const prevUses = i > 0 ? ms[i - 1].content.filter((b) => b.type === 'tool_use') : [];
-    const results = m.content.filter((b) => b.type === 'tool_result');
-    const firstOther = m.content.findIndex((b) => b.type !== 'tool_result');
-    need(firstOther < 0 || firstOther === results.length, '第 ' + i + ' 条 tool_result 没排在最前');
-    need(results.length === prevUses.length, '第 ' + i + ' 条 tool_result 个数和上一条 tool_use 不符');
-    prevUses.forEach((u) => need(results.some((r) => r.tool_use_id === u.id), 'tool_use ' + u.id + ' 没有结果'));
-  });
-  need(ms[ms.length - 1].role === 'user', '末条不是 user');
-}
-function model() {
-  let seq = 0;
-  const usage = { input_tokens: 100, output_tokens: 10 };
-  const msg = (content, stop) => ({ json: { id: 'msg_' + (++seq), type: 'message', role: 'assistant', model: 'stub-model', content, stop_reason: stop, usage } });
-  return {
-    use: (calls, text) => msg([...(text ? [{ type: 'text', text }] : []), ...calls.map(([name, input]) => ({ type: 'tool_use', id: 'toolu_' + (++seq), name, input }))], 'tool_use'),
-    say: (text) => msg([{ type: 'text', text }], 'end_turn'),
-    empty: () => msg([], 'end_turn'),
-    thinkOnly: () => msg([{ type: 'thinking', thinking: '想了想', signature: 'sig-' + (++seq) }], 'end_turn'),
-    cut: (calls) => { const r = msg(calls.map(([name, input]) => ({ type: 'tool_use', id: 'toolu_' + (++seq), name, input })), 'max_tokens'); return r; },
-    refuse: () => msg([], 'refusal'),
-    stopReason: (stop) => msg([{ type: 'text', text: '……' }], stop),
-    fail: (status, message, headers) => ({ status, headers, json: { type: 'error', error: { type: 'api_error', message } } })
-  };
-}
-function stub(steps, opts) {
-  opts = opts || {};
-  const seen = [];
-  const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (d) => { raw += d; });
-    req.on('end', () => {
-      let body = null;
-      try { body = JSON.parse(raw); } catch (_) { body = null; }
-      const row = { url: req.url, headers: req.headers, body };
-      seen.push(row);
-      let out;
-      try {
-        anthropicRules(body);
-        const step = opts.route ? opts.route(row, seen.length) : steps[seen.length - 1];
-        need(step, '脚本没有第 ' + seen.length + ' 次请求');
-        out = typeof step === 'function' ? step(row, seen.length) : step;
-      } catch (violation) {
-        row.violation = String(violation && violation.message || violation);
-        out = { status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'stub-violation: ' + row.violation } } };
-      }
-      const send = () => {
-        if (res.destroyed || res.writableEnded) return;
-        if (out.breakBody) {
-          // 回答头先到，正文写一半就断：断流
-          res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '4096' });
-          res.flushHeaders();
-          res.write('{"id":"msg_x","type":"message","content":[');
-          setTimeout(() => res.destroy(), 20);
-          return;
-        }
-        res.writeHead(out.status || 200, Object.assign({ 'Content-Type': 'application/json' }, out.headers || {}));
-        res.end(JSON.stringify(out.json));
-      };
-      if (out.delayMs) setTimeout(send, out.delayMs); else send();
-    });
-  });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
-    resolve({ seen, url: 'http://127.0.0.1:' + server.address().port + '/v1/messages', close: () => new Promise((r) => { server.closeAllConnections && server.closeAllConnections(); server.close(r); }) });
-  }));
-}
-function lastText(row) {
-  const m = row.body.messages[row.body.messages.length - 1];
-  return m.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-}
-function lastResults(row) {
-  const m = row.body.messages[row.body.messages.length - 1];
-  return m.content.filter((b) => b.type === 'tool_result');
-}
-function noViolations(s) { s.seen.forEach((r, i) => need(!r.violation, '第 ' + (i + 1) + ' 次请求违规：' + r.violation)); }
-
-// ─── 桩世界与工具（测试自备；正式的案单工具、写口是推2、推3 的事） ───
-function fixture(c, extra) {
-  const w = { grain: 100, log: [] };
-  const holder = {};
-  const tools = [
-    { name: 'look', description: '看案单', effect: 'read', parameters: { type: 'object', properties: {} }, handler: (input, ctx) => ({ ok: true, text: ctx.docket.render() }) },
-    { name: 'open', description: '调卷', effect: 'read', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
-      handler: (input, ctx) => { const r = ctx.docket.activate(input.id); return r.ok ? { ok: true, text: '案卷：' + r.item.title } : { ok: false, reason: r.reason }; } },
-    { name: 'grain', description: '改粮', effect: 'runtime-write', parameters: { type: 'object', properties: { delta: { type: 'integer' } }, required: ['delta'], additionalProperties: false },
-      handler: (input) => { const before = w.grain; w.grain += input.delta; w.log.push(input.delta); return { ok: true, changed: input.delta !== 0, text: '粮 ' + before + ' → ' + w.grain }; } },
-    { name: 'close', description: '结案', effect: 'control', parameters: { type: 'object', properties: { id: { type: 'string' }, account: { type: 'string' } }, required: ['id', 'account'] },
-      handler: (input, ctx) => { const r = ctx.docket.close(input.id, { account: input.account }); return r.ok ? { ok: true, text: input.id + ' 已结' } : { ok: false, reason: r.reason }; } },
-    { name: 'add', description: '增补', effect: 'control', parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
-      handler: (input, ctx) => { const r = ctx.docket.add({ title: input.title }); return r.ok ? { ok: true, text: '立了 ' + r.item.id } : { ok: false, reason: r.reason }; } },
-    { name: 'halt', description: '（测试用：模拟玩家在工具执行中途点了停）', effect: 'read', parameters: { type: 'object', properties: {} }, handler: () => { holder.run.stop(); return { ok: true, text: '记下了' }; } },
-    { name: 'explode', description: '（测试用：执行出错）', effect: 'runtime-write', parameters: { type: 'object', properties: {} }, handler: () => { throw new Error('账本锁住了'); } }
-  ];
-  const sleeps = [];
-  const opts = Object.assign({
-    system: '你是裁判。', firstMessage: '这次推演的案单：\n- m1「赈济河南」\n- m2「议和」', tools, items: [{ title: '赈济河南' }, { title: '议和' }],
-    callOptions: { maxRetries: 0 }, sleep: (ms) => { sleeps.push(ms); return Promise.resolve(); }
-  }, extra || {});
-  const run = c.TM.Referee.createRun(opts);
-  holder.run = run;
-  return { run, w, sleeps };
-}
-async function session(steps, extra, stubOpts) {
-  const s = await stub(steps, stubOpts);
-  const c = boot(s.url);
-  const f = fixture(c, extra);
-  return Object.assign(f, { s, c });
-}
-const closeBoth = (m) => m.use([['close', { id: 'm1', account: '拨粮赈济' }], ['close', { id: 'm2', account: '遣使议和' }]]);
 
 (async () => {
   await test('案单：五种状态、调卷不算动、退回到上限标未成、拦满留案、增补有上限', async () => {
@@ -301,33 +157,35 @@ const closeBoth = (m) => m.use([['close', { id: 'm1', account: '拨粮赈济' }]
     await t.s.close();
   });
 
-  await test('上下文超长：压前情，重试这一轮，不计；没有压法或压不下就停', async () => {
+  await test('上下文超长：代码拼前情（令原文、案单、近尾一轮）重发这一轮，不计；再撞一轮也不留；关了压前情或压两次还装不下就停', async () => {
+    const orders = '玩家的令：开仓赈济河南；遣使与北边议和。';
     const m = model();
-    const compacted = [];
-    const t = await session([m.fail(400, 'prompt is too long: 250000 tokens > 200000 maximum'), closeBoth(m), m.say('收工。')], {
-      compact: (conv, info) => { compacted.push(info.reason); return [{ role: 'user', text: '（前情已压）案单：m1、m2' }]; }
-    });
+    const t = await session([m.use([['open', { id: 'm1' }]]), m.fail(400, 'prompt is too long: 250000 tokens > 200000 maximum'), closeBoth(m), m.say('收工。')], { keep: orders });
     const r = await t.run.go();
     noViolations(t.s);
-    need(r.stop.reason === 'done' && r.requests === 3 && r.rounds === 2, JSON.stringify(r));
-    eq(compacted, ['context-length']);
-    need(t.s.seen[1].body.messages[0].content[0].text === '（前情已压）案单：m1、m2', '压过的对话发出去了');
+    need(r.stop.reason === 'done' && r.requests === 4 && r.rounds === 3, JSON.stringify(r));
+    const retry = t.s.seen[2].body.messages;
+    const head = retry[0].content.map((b) => b.text).join('\n');
+    need(head.startsWith('【前情】') && head.includes('〔玩家的令（原文）〕\n' + orders) && head.includes('- m1「赈济河南」〔在办〕：r1 open'), head);
+    need(!head.includes('〔办案摘要〕') && t.s.seen.length === 4, '装不下了不另调模型写摘要');
+    need(retry.length === 3 && retry[1].content.some((b) => b.type === 'tool_use' && b.name === 'open') && lastResults(t.s.seen[2])[0].content === '【回执 r1】案卷：赈济河南', '近尾一轮原样接在前情后面');
+    eq(plain(t.run.trace().filter((e) => e.type === 'compact' && e.data.kind === 'recap').map((e) => [e.data.reason, e.data.rounds, e.data.summary])), [['context-length', 1, false]]);
     await t.s.close();
 
     const m2 = model();
-    const u = await session([m2.fail(400, 'prompt is too long')]);
+    const u = await session([m2.fail(400, 'prompt is too long')], { compact: false });
     const r2 = await u.run.go();
-    need(r2.stop.reason === 'context-full' && r2.rounds === 0, JSON.stringify(r2));
+    need(r2.stop.reason === 'context-full' && r2.rounds === 0 && u.s.seen.length === 1, JSON.stringify(r2));
     await u.s.close();
 
     const m3 = model();
-    const tries = [];
-    const v = await session([m3.stopReason('model_context_window_exceeded'), m3.stopReason('model_context_window_exceeded'), m3.stopReason('model_context_window_exceeded')], {
-      compact: (conv, info) => { tries.push(info.reason); return conv.messages; }
-    });
+    const full = () => m3.stopReason('model_context_window_exceeded');
+    const v = await session([m3.use([['open', { id: 'm1' }]]), full(), full(), full()], { keep: orders });
     const r3 = await v.run.go();
-    need(r3.stop.reason === 'context-full' && /压了 2 次/.test(r3.stop.message) && v.s.seen.length === 3, JSON.stringify(r3));
-    eq(tries, ['truncated-context-full', 'truncated-context-full']);
+    need(r3.stop.reason === 'context-full' && /压了 2 次/.test(r3.stop.message) && v.s.seen.length === 4, JSON.stringify(r3));
+    need(v.s.seen[2].body.messages.length === 3 && /已压过 1 次/.test(v.s.seen[2].body.messages[0].content[0].text), '头一次压：近尾留一轮');
+    const last = v.s.seen[3].body.messages;
+    need(last.length === 1 && /已压过 2 次/.test(last[0].content[0].text) && last[0].content[0].text.includes('〔上一轮的回执〕\n- open：【回执 r1】案卷：赈济河南') && last[0].content[0].text.includes(orders), '再撞一次：一轮不留，上一轮的回执列进前情，令原文还在');
     await v.s.close();
   });
 
@@ -513,4 +371,3 @@ const closeBoth = (m) => m.use([['close', { id: 'm1', account: '拨粮赈济' }]
   process.exit(fail ? 1 : 0);
 })();
 
-function eq(actual, expected, msg) { assert.deepEqual(plain(actual), expected, msg); }

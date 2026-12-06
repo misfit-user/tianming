@@ -120,7 +120,9 @@ function main() {
   const shellSource = fs.readFileSync(path.join(ROOT, 'main-impl.js'), 'utf8');
   ok(shellSource.includes("'.glb', '.gltf', '.bin'") && shellSource.includes("'.onnx'"), '桌面壳层放行 collector 会发出的运行资产扩展名');
   const semanticSource = fs.readFileSync(path.join(ROOT, 'web', 'tm-semantic-recall.js'), 'utf8');
-  ok(semanticSource.includes("probeSemanticAsset(localModelPath + 'onnx/model_quantized.onnx')"), '本地模型完整性探针包含 ONNX 主体，拒绝半包误判');
+  ok((semanticSource.includes("probeSemanticAsset(localModelPath + 'onnx/model_quantized.onnx')")
+    || (semanticSource.includes("probeSemanticAsset(dir + f)") && semanticSource.includes("'onnx/model_quantized.onnx'") && semanticSource.includes("'onnx/model_q4f16.onnx'"))),
+    '本地模型完整性探针包含 ONNX 主体，拒绝半包误判');
   const capgoSource = fs.readFileSync(path.join(ROOT, 'mobile', 'scripts', 'build-capgo-bundle.ps1'), 'utf8');
   const mobileStage = fs.readFileSync(path.join(ROOT, 'mobile', 'scripts', 'stage-web-for-cap.ps1'), 'utf8');
   ok(capgoSource.includes('stage-web-release.js') && mobileStage.includes('stage-web-release.js'), 'Capgo/APK 消费共享 release-tree');

@@ -66,8 +66,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download newui-assets-v1 -p newui-assets.tar.gz -D "${{ runner.temp }}" --clobber
+          gh release download newui-assets-v1 -p newui-assets.tar.gz -p pages-media-assets.tar.gz -D "${{ runner.temp }}" --clobber
           tar -xzf "${{ runner.temp }}/newui-assets.tar.gz" -C web/ui/assets
+          tar -xzf "${{ runner.temp }}/pages-media-assets.tar.gz" -C web
           node tools/ui-art/manifest.cjs check
       - uses: actions/configure-pages@v5
       - name: Stage Pages runtime tree

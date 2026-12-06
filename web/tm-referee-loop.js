@@ -26,7 +26,8 @@
 //
 // 分办（推1e，3.10）：给了 delegate 就多一个分办工具，模型把几件交给子裁判（同一个循环，tm-referee-delegate.js）；
 // 一轮里连着的几次分办算一批。子裁判也有这个工具（工具清单和主裁判一字不差），调了只回「不能再分」。
-// 子裁判（sub）的回执编号带它的名字（s1.r3），用量算进这次推演的总数，上限照总数拦。
+// 子裁判（sub）的回执编号带它的名字（s1.r3），用量算进这次推演的总数，上限照总数拦；几位并着办时一直拿着轮次
+// （sub.turn），只在等模型回答时让出，动手的先后只看轮次。
 //
 // 推1b～推1e 全用桩模型测，不接管线：游戏里还没有地方调它。
 (function(global) {
@@ -137,7 +138,7 @@
       return spec;
     });
     // 分办（推1e）：主裁判许了才有；子裁判的工具清单和主裁判一字不差（前缀缓存吃得上），调了只回「不能再分」
-    var sub = opts.sub || null, Delegate = Referee.Delegate;
+    var sub = opts.sub || null, Delegate = Referee.Delegate, turn = sub && sub.turn || null;
     var delegation = !sub && opts.delegate ? true : false;
     if (delegation || sub) {
       if (!Delegate || typeof Delegate.runAll !== 'function') throw new Error('TM.Referee.Delegate 未加载');
@@ -449,13 +450,13 @@
           if (next.ms != null) replay.clock = Number(next.ms) || 0;
           entries.push(copy(next));
           var answer = copy(next.res), AC = TM.AIConversation;
-          // 放的这一轮也进回合录制：续办的那一回合照录制重放，没有日志也原样复现
-          return AC && typeof AC.recorded === 'function' ? AC.recorded(conv, how, function() { return Promise.resolve(answer); }) : answer;
+          // 放的这一轮也进回合录制：续办的那一回合照录制重放，没有日志也原样复现。子裁判放的也照样让轮次，轮次和原来一样
+          return away(function() { return AC && typeof AC.recorded === 'function' ? AC.recorded(conv, how, function() { return Promise.resolve(answer); }) : answer; });
         }
         endReplay(true);
         if (conv === conversation) flushNotes(); // 这次发的就是对话本身：续办的提醒接在最后一条后面（写摘要发的是副本，提醒等下一轮）
       }
-      try { res = await callFn()(conv, Object.assign(how, { signal: signal, round: req })); }
+      try { res = await away(function() { return callFn()(conv, Object.assign(how, { signal: signal, round: req })); }); }
       catch (e) { res = { ok: false, error: { code: 'failed', message: str(e && e.message || e).slice(0, 200) } }; } // 多轮调法自己不抛；换进来的调法抛了就按调用失败停
       // 玩家喊停的那次不进日志：续办时不再停在那儿
       if (!signal.aborted && !(res && res.error && res.error.code === 'aborted')) {
@@ -463,6 +464,12 @@
         await jsave();
       }
       return res;
+    }
+    // 子裁判并着办（3.10「并行」）：等模型回答时让出轮次，回答到了等轮到再往下办；主裁判不排轮次
+    function away(wait) { return turn ? awayTurn(wait) : wait(); }
+    async function awayTurn(wait) {
+      turn.pass();
+      try { return await wait(); } finally { await turn.take(); }
     }
     function replaying() { return !!(replay && replay.queue.length); }
     // 日志放完了（或对不上了）：往后真办。时长接着上次的算；重办的回执和上次不一样的，接着办时告诉模型以现在的为准
@@ -632,6 +639,7 @@
       state.stopped = null;
       function limitStop(over) { return finish('limit', { limit: over, message: '到了设置里的上限（' + LIMIT_NAMES[over.kind] + ' ' + Math.round(over.used) + '/' + over.limit + '），这一轮已办完' }); }
       try {
+        if (turn) await turn.take(); // 子裁判：轮到了才动手，办完了拿着轮次交回
         if (typeof callFn() !== 'function') return finish('config', { message: '多轮调法 callAIConversation 未加载' });
         while (true) {
           if (signal.aborted) return finish('aborted');

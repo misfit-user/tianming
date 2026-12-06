@@ -16,6 +16,33 @@ const firstText = (row) => row.body.messages[0].content.filter((b) => b.type ===
 const textOf = (r) => typeof r.content === 'string' ? r.content : r.content.map((b) => b.text).join('');
 const resultOf = (row, i) => { const r = lastResults(row)[i]; return { text: textOf(r), error: !!r.is_error }; };
 
+// 并着办时几位的请求交错到桩上：按请求里的第一条消息认是谁（主裁判，或子裁判 sN），各照各的脚本。
+// delay[谁] 是桩回答前等多久（毫秒），造「谁的回答先到」；peak 是同一时刻桩上压着几个没回的请求
+function routed(scripts, delay) {
+  const count = {}, arrived = [];
+  let open = 0, peak = 0;
+  const who = (row) => { const m = firstText(row).match(/你是子裁判 (s\d+)/); return m ? m[1] : 'main'; };
+  return {
+    arrived, peak: () => peak,
+    route: (row) => {
+      const w = who(row);
+      count[w] = (count[w] || 0) + 1;
+      arrived.push(w + '#' + count[w]);
+      const step = (scripts[w] || [])[count[w] - 1];
+      if (!step) return null;
+      const ms = (delay && delay[w]) || 0;
+      open++; peak = Math.max(peak, open);
+      setTimeout(() => { open--; }, ms);
+      return Object.assign({}, step, { delayMs: ms });
+    }
+  };
+}
+const three = [{ title: '赈济河南' }, { title: '议和' }, { title: '修河' }];
+const sub = (m, id, a, b) => [m.use([['grain', { delta: a }]]), m.use([['grain', { delta: b }], ['close', { id, account: '办了' }]]), m.say(id + ' 办完。')];
+// 分办的事件：开 sN、回 sN；requests 为真时也记各位发请求（sN请），看得出轮次的先后
+const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开' + e.data.sub : e.type === 'delegated' ? '回' + e.data.sub
+  : requests && e.type === 'sub' && e.data.type === 'request' ? e.data.sub + '请' : '').filter(Boolean);
+
 (async () => {
   await test('分办一位：子裁判同一份系统词和工具清单、另开对话只办分给它的；交回着落、结案摘要、落账几条、末了的话；用量算进总数；照录制重放原样复现', async () => {
     const m = model();
@@ -144,7 +171,7 @@ const resultOf = (row, i) => { const r = lastResults(row)[i]; return { text: tex
       closeBoth(m),
       m.say('收工。')
     ];
-    const t = await session(steps, { delegate: true });
+    const t = await session(steps, { delegate: { limit: 1 } }); // 一次只开一位：第二位还排着
     const r = await t.run.go();
     need(r.stop.reason === 'aborted' && t.s.seen.length === 2, JSON.stringify([r.stop, t.s.seen.length]));
     eq([t.w.grain, t.w.log], [90, [-10]]);
@@ -191,6 +218,147 @@ const resultOf = (row, i) => { const r = lastResults(row)[i]; return { text: tex
     need((await t.run.go()).stop.reason === 'done', '接着办');
     eq(t.run.status().subs.map((x) => x.name), ['s1']);
     need(resultOf(t.s.seen[3], 0).text.startsWith('【回执 s1.r1】'), resultOf(t.s.seen[3], 0).text);
+    noViolations(t.s);
+    await t.s.close();
+  });
+
+  await test('并着办：同时至多几位照「回合并发档位」；回答先到的也等轮到才落账，落账先后只看轮次；照录制重放，先后、账、对话原样复现', async () => {
+    const m = model();
+    const scripts = {
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }], ['delegate', { items: ['m3'] }]]), m.say('收工。')],
+      s1: sub(m, 'm1', -1, -10), s2: sub(m, 'm2', -2, -20), s3: sub(m, 'm3', -3, -30)
+    };
+    const r = routed(scripts, { s1: 90, s2: 5, s3: 5 }); // s1 的回答总是最晚到
+    const seen = [];
+    const t = await session([], { delegate: true, items: three, onEvent: (e) => seen.push(e) }, { route: r.route });
+    t.c.P.conf.aiSubcallConcurrency = 2;
+    const R = t.c.TM.TurnRecorder;
+    R.begin({ transactionId: 'par' });
+    const out = await t.run.go();
+    R.finish('committed', { transactionId: 'par' });
+    need(out.stop.reason === 'done', JSON.stringify(out.stop));
+    noViolations(t.s);
+    eq(r.peak(), 2); // 两位的请求同时压在桩上，第三位等前面退了才开
+    // 轮次：s1、s2 一轮一轮轮着来；s1 办完在自己的轮次里交回、开 s3、退，接着轮 s2（它的回答早到了），s3 排在最后
+    eq(events(seen, true), ['开s1', '开s2', 's1请', 's2请', 's1请', 's2请', 's1请', 's2请', '回s1', '开s3', '回s2', 's3请', 's3请', 's3请', '回s3']);
+    // 落账：s1、s2 一轮一轮轮着来（s2 的回答先到也等 s1），s3 接在 s1 退的位置上
+    eq(t.w.log, [-1, -2, -10, -20, -3, -30]);
+    eq(plain(t.run.receipts()).map((x) => [x.id, x.sub, x.ok]), [['r1', 's1', true], ['r2', 's2', true], ['r3', 's3', true]]);
+    eq(t.run.docket.items().map((i) => i.status), ['closed', 'closed', 'closed']);
+    const tape = plain(R.last());
+    await t.s.close();
+
+    const d = await session([], { delegate: true, items: three });
+    d.c.P.conf.aiSubcallConcurrency = 2;
+    const D = d.c.TM.TurnRecorder;
+    D.replay(tape);
+    D.begin({ transactionId: 'dev' });
+    const rd = await d.run.go();
+    D.finish('committed', { transactionId: 'dev' });
+    need(rd.stop.reason === 'done' && d.s.seen.length === 0, JSON.stringify([rd.stop, d.s.seen.length]));
+    eq(d.w.log, t.w.log);
+    eq(plain(d.run.conversation()), plain(t.run.conversation()));
+    eq(plain(d.run.receipts()).map((x) => x.content), plain(t.run.receipts()).map((x) => x.content));
+    const rep = plain(D.replayReport());
+    need(rep.hits === tape.calls.length && !rep.miss.length && !rep.changed.length, JSON.stringify(rep));
+    await d.s.close();
+  });
+
+  await test('并着办时子裁判没开成（规矩包出错）：交回停在半路，也等轮到它才交回；别位照办', async () => {
+    const m = model();
+    const scripts = {
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }], ['delegate', { items: ['m3'] }]]), m.use([['close', { id: 'm2', account: '自己办了' }]]), m.say('收工。')],
+      s1: sub(m, 'm1', -1, -10), s3: sub(m, 'm3', -3, -30)
+    };
+    const r = routed(scripts, { s1: 5, s3: 5 });
+    const seen = [];
+    const rules = (items) => { if (items[0].id === 'm2') throw new Error('规矩包坏了'); return ''; };
+    const t = await session([], { delegate: { rules }, items: three, onEvent: (e) => seen.push(e) }, { route: r.route });
+    const out = await t.run.go();
+    need(out.stop.reason === 'done', JSON.stringify(out.stop));
+    noViolations(t.s);
+    eq(events(seen, true), ['开s1', '开s3', 's1请', '回s2', 's3请', 's1请', 's3请', 's1请', 's3请', '回s1', '回s3']);
+    const rc = plain(t.run.receipts());
+    eq(rc.slice(0, 3).map((x) => [x.id, x.sub, x.ok]), [['r1', 's1', true], ['r2', 's2', false], ['r3', 's3', true]]);
+    eq(rc[1].content, '【回执 r2】子裁判 s2 停在半路（子裁判没开成：规矩包坏了），没有写账；没结的照旧没结：\n- m2「议和」〔未办〕');
+    eq([t.w.log, t.run.status().subs.map((x) => x.name)], [[-1, -3, -10, -30], ['s1', 's3']]);
+    eq(t.run.docket.items().map((i) => i.status), ['closed', 'closed', 'closed']);
+    await t.s.close();
+  });
+
+  await test('并着办到了上限：查上限也在轮次里，谁的回答先到都一样——各花几次、总数、账都相同', async () => {
+    const m = model();
+    const once = async (delay) => {
+      const steps = (a) => [m.use([['grain', { delta: a }]]), m.use([['grain', { delta: a * 10 }]]), m.use([['grain', { delta: a * 100 }]])];
+      const scripts = { main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }]])], s1: steps(-1), s2: steps(-2) };
+      const r = routed(scripts, delay);
+      const t = await session([], { delegate: true, limits: { calls: 5 } }, { route: r.route });
+      const out = await t.run.go();
+      noViolations(t.s);
+      await t.s.close();
+      return [out.stop.reason, out.total.calls, t.run.status().subs.map((s) => [s.name, s.rounds, s.stopped.reason]), t.w.log];
+    };
+    const slowFirst = await once({ s1: 30, s2: 2 }), slowSecond = await once({ s1: 2, s2: 30 });
+    eq(slowFirst, plain(slowSecond));
+    // 主裁判 1 次；s1 第二轮办完时总数 4，还能发；s2 第二轮办完时到了 5，停；s1 在路上的那次照办，总数 6
+    eq(slowFirst, ['limit', 6, [['s1', 3, 'limit'], ['s2', 2, 'limit']], [-1, -2, -10, -20, -100]]);
+  });
+
+  await test('碰同一样东西的不同时办：件的 keys 和正在办的、或排在前面还没开的相交，就等前面那位办完；不相交的照并着办', async () => {
+    const m = model();
+    const items = [{ title: '赈济河南', keys: ['河南'] }, { title: '漕运', keys: ['河南', '漕运'] }, { title: '辽东', keys: ['辽东'] }, { title: '漕粮折色', keys: ['漕运'] }];
+    const scripts = {
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }], ['delegate', { items: ['m3'] }], ['delegate', { items: ['m4'] }]]), m.say('收工。')],
+      s1: sub(m, 'm1', -1, -10), s2: sub(m, 'm2', -2, -20), s3: sub(m, 'm3', -3, -30), s4: sub(m, 'm4', -4, -40)
+    };
+    const r = routed(scripts, { s1: 20, s2: 5, s3: 60, s4: 5 });
+    const seen = [];
+    const t = await session([], { delegate: true, items, onEvent: (e) => seen.push(e) }, { route: r.route });
+    const out = await t.run.go();
+    need(out.stop.reason === 'done', JSON.stringify(out.stop));
+    noViolations(t.s);
+    // s2 碰着 s1（河南）等 s1；s4 没碰正在办的，可碰着排在前面的 s2（漕运），也等；s3 不相交，和 s1 一起开
+    eq(events(seen), ['开s1', '开s3', '回s1', '开s2', '回s3', '回s2', '开s4', '回s4']);
+    eq(t.run.docket.items().map((i) => i.status), ['closed', 'closed', 'closed', 'closed']);
+    await t.s.close();
+  });
+
+  await test('并着办几位：玩家调了「回合并发档位」照设置；没调安卓照串行护栏一次一位；调用方给的只顶替桌面缺省的 3 位', async () => {
+    const m = model();
+    const run = async (setup, extra) => {
+      const scripts = { main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }]]), m.say('收工。')], s1: sub(m, 'm1', -1, -10), s2: sub(m, 'm2', -2, -20) };
+      const r = routed(scripts, { s1: 30, s2: 30 });
+      const t = await session([], Object.assign({ delegate: true }, extra), { route: r.route });
+      setup(t.c);
+      const out = await t.run.go();
+      need(out.stop.reason === 'done', JSON.stringify(out.stop));
+      await t.s.close();
+      return [r.peak(), t.c.TM.Referee.Delegate.concurrency(extra && extra.delegate === true ? {} : extra)];
+    };
+    // 照游戏里 tm-platform.js 的判定装成安卓；不装 window.Capacitor（那会让请求改走原生 HTTP 插件，桩收不到）
+    const android = (c) => { c.TM.platform = { kind: 'capacitor' }; };
+    eq(await run(android), [1, 1]);
+    eq(await run((c) => { android(c); c.P.conf.aiSubcallConcurrency = 2; }), [2, 2]);
+    eq(await run(() => {}), [2, 3]); // 桌面缺省 3 位（这批只有两位）
+    eq(await run(() => {}, { delegate: { limit: 1 } }), [1, 1]);
+    eq(await run(android, { delegate: { limit: 2 } }), [1, 1]); // 调用方绕不过安卓的护栏
+    eq(await run((c) => { c.P.conf.aiSubcallConcurrency = 2; }, { delegate: { limit: 1 } }), [2, 2]);
+  });
+
+  await test('并着办时玩家喊停：正在办的几位都停在半路，交回各自的；继续时主裁判接着办', async () => {
+    const m = model();
+    const scripts = {
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }]]), closeBoth(m), m.say('收工。')],
+      s1: [m.use([['grain', { delta: -1 }], ['halt', {}], ['grain', { delta: -9 }]])], s2: [m.use([['grain', { delta: -2 }]])]
+    };
+    const r = routed(scripts, { s1: 5, s2: 60 });
+    const t = await session([], { delegate: true }, { route: r.route });
+    const out = await t.run.go();
+    need(out.stop.reason === 'aborted', JSON.stringify(out.stop));
+    eq(t.w.log, [-1]); // s2 的回答到时已喊停：不再落账
+    eq(plain(t.run.receipts()).map((x) => [x.sub, x.ok, /停在半路（已叫停/.test(x.content)]), [['s1', false, true], ['s2', false, true]]);
+    const again = await t.run.go();
+    need(again.stop.reason === 'done', JSON.stringify(again.stop));
     noViolations(t.s);
     await t.s.close();
   });

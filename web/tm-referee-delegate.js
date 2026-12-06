@@ -6,6 +6,9 @@
 // 办完交回一张回执：每件的着落和结案摘要、各件落账几条、它增补的件、它末了的话。主裁判看不到它的全部过程，只看结果。
 //   · 上限、用量和主裁判共用：子裁判的调用、用字算进这次推演的总数，到了设置里的上限一样停。
 //   · 玩家喊停，子裁判跟着停；子裁判停在半路（出错、上限、喊停），没结的件照旧没结，主裁判接着办。
+//   · 并着办（3.10「并行」）：同时至多 3 位〔初值〕，安卓 1 位，玩家在设置里调了照设置；两位要动同一样东西的
+//     （件的 keys 相交）不同时办，按调用先后排。几位一齐等模型回答，动手（查上限、落账、动案单）按轮次一位一位来，
+//     重放逐条相同。
 // 分办由模型定；代码只管查（件在不在、结没结、一批里有没有分重）、上限和交回。
 (function(global) {
   'use strict';
@@ -108,12 +111,77 @@
     return '';
   }
 
+  // 并着办几位：次序同过回合子调用的并发护栏（tm-endturn-ai.js 的 _runSubcallBatch）——玩家在设置里调了「回合并发档位」
+  // 照它；没调，安卓 1 位（几份大回答同时压在小堆上会闪退），别处照调用方给的（delegate.limit），没给 3 位〔初值〕
+  function concurrency(o) {
+    var conf = parseInt(global.P && global.P.conf && global.P.conf.aiSubcallConcurrency, 10);
+    if (conf > 0) return conf;
+    if (nativeApp()) return 1;
+    var own = Number(o && o.delegate && o.delegate.limit);
+    return own > 0 ? Math.floor(own) : 3;
+  }
+  // 安卓 App（Capacitor 原生壳）：判法同过回合子调用的并发护栏（tm-endturn-ai.js 的 _runSubcallBatch）
+  function nativeApp() {
+    try {
+      if (TM.platform && TM.platform.kind) return TM.platform.kind === 'capacitor';
+      var C = global.Capacitor;
+      return !!(C && C.isNativePlatform && C.isNativePlatform());
+    } catch (_) { return false; }
+  }
+
+  // 轮次：并着办的几位，同一时刻只有拿着轮次的那位动手（查上限、落账、动案单、开后面的），只在等模型回答时让出。
+  // 让出后按入列的先后轮下一位；轮到的那位回答还没到就等它，不跳过。先后只看轮次、不看谁的回答先到：
+  // 同一份回答重放（录制、推演日志），落账的先后、掷骰的先后都照旧。
+  // join 给每位一个 turn：take() 等轮到（已在手上就直接过），pass() 让给下一位，exit() 办完了在自己的轮次里退。
+  function turnstile() {
+    var order = [], cursor = 0, waiting = Object.create(null), holder = null;
+    function grant() {
+      if (holder || !order.length) return;
+      if (cursor >= order.length) cursor = 0;
+      var name = order[cursor], go = waiting[name];
+      if (!go) return; // 轮到的这位回答还没到：等它
+      delete waiting[name];
+      holder = name;
+      go();
+    }
+    function join(name) {
+      order.push(name);
+      return {
+        take: function() {
+          if (holder === name) return Promise.resolve();
+          return new Promise(function(resolve) { waiting[name] = resolve; grant(); });
+        },
+        pass: function() { // 只在拿着轮次时调（子裁判一直拿着，只在等模型回答时让）
+          holder = null;
+          cursor = order.indexOf(name) + 1;
+          grant();
+        },
+        exit: function() { // 办完了在自己的轮次里退（runOne 交回前先 take）：后面那位挪到这个位置上，接着轮它
+          var at = order.indexOf(name);
+          order.splice(at, 1);
+          holder = null;
+          cursor = at;
+          grant();
+        }
+      };
+    }
+    return { join: join };
+  }
+
+  // 两位要动同一样东西（件的 keys 相交）不许同时办
+  function keysOf(docket, ids) {
+    var out = Object.create(null);
+    ids.forEach(function(id) { ((docket.get(id) || {}).keys || []).forEach(function(k) { out[k] = true; }); });
+    return out;
+  }
+  function clash(a, b) { return Object.keys(a.keys).some(function(k) { return b.keys[k]; }); }
+
   /**
    * 办一位子裁判。host 是主裁判交出来的：docket（主案单）、keep（玩家的令原文）、opts（主裁判开时的那份）、
    * callOptions、used(kind)（这次推演的总用量）、track(run)（记下子裁判，总用量算它）、emit。
-   * job：{ name, ids, brief, receipt }；办完 job.outcome 是交回的那份。
+   * job：{ name, ids, brief, receipt }；办完 job.outcome 是交回的那份。turn 是它在这一批里的轮次。
    */
-  async function runOne(host, job, signal) {
+  async function runOne(host, job, signal, turn) {
     var o = host.opts, run = null, out = null;
     try {
       var rules = o.delegate && typeof o.delegate.rules === 'function' ? o.delegate.rules(job.ids.map(function(id) { return host.docket.get(id); })) : '';
@@ -125,7 +193,7 @@
         limits: o.limits, rules: o.rules, context: o.context, compact: o.compact, gate: o.gate, sleep: o.sleep, now: o.now,
         meta: Object.assign({}, o.meta || {}, { sub: job.name }),
         onEvent: function(e) { host.emit('sub', { sub: job.name, type: e.type, data: e.data }); },
-        sub: { name: job.name, used: host.used }
+        sub: { name: job.name, used: host.used, turn: turn }
       });
       host.track(run);
       host.emit('delegate', { sub: job.name, items: job.ids.slice(), receipt: job.receipt });
@@ -133,19 +201,41 @@
     } catch (e) {
       out = { stop: { reason: 'failed', message: '子裁判没开成：' + str(e && e.message || e).slice(0, 200) } };
     }
+    // 交回在它自己的轮次里（办完的那轮还拿着）：交回时案单上各件的着落是哪一刻的、后面开哪几位，重放时都一样
+    await turn.take();
     job.outcome = outcome(job, out, run, host.docket);
     host.emit('delegated', { sub: job.name, stop: job.outcome.stop, items: job.outcome.matters });
-    return job.outcome;
   }
 
-  // 一批分办：推1e 第一步先一位一位办（并着办、碰同一样东西的排先后在下一步）。
-  // 玩家喊停时还没开的不开（paused）：回执照样写「未办」，继续时模型看得见
-  async function runAll(host, jobs, signal) {
-    for (var i = 0; i < jobs.length; i++) {
-      if (signal && signal.aborted) { jobs[i].paused = true; continue; }
-      await runOne(host, jobs[i], signal);
-    }
+  // 一批分办：按调用先后，能开就开，同时至多 concurrency 位；和正在办的、或排在前面还没开的碰同一样东西，就等前面那位办完。
+  // 玩家喊停后还没开的不开（paused）：回执照样写「未办」，继续时模型看得见
+  function runAll(host, jobs, signal) {
+    var limit = concurrency(host.opts), ts = turnstile(), pending = jobs.slice(), running = [];
+    jobs.forEach(function(job) { job.keys = keysOf(host.docket, job.ids); });
+    host.emit('delegate-batch', { subs: jobs.map(function(j) { return j.name; }), limit: limit });
+    return new Promise(function(resolve, reject) {
+      function pump() {
+        if (signal && signal.aborted) { pending.forEach(function(job) { job.paused = true; }); pending = []; }
+        for (var i = 0; i < pending.length && running.length < limit; i++) {
+          var job = pending[i], ahead = pending.slice(0, i);
+          if (running.some(function(r) { return clash(r, job); }) || ahead.some(function(p) { return clash(p, job); })) continue;
+          pending.splice(i--, 1);
+          start(job);
+        }
+        if (!running.length && !pending.length) resolve();
+      }
+      function start(job) {
+        running.push(job);
+        var turn = ts.join(job.name);
+        runOne(host, job, signal, turn).then(function() {
+          running.splice(running.indexOf(job), 1);
+          pump();       // 还在它的轮次里开后面的：开的时刻是定的
+          turn.exit();
+        }).catch(reject);
+      }
+      pump();
+    });
   }
 
-  Referee.Delegate = { NAME: NAME, SPEC: SPEC, check: check, firstMessage: firstMessage, runAll: runAll };
+  Referee.Delegate = { NAME: NAME, SPEC: SPEC, check: check, firstMessage: firstMessage, concurrency: concurrency, runAll: runAll };
 })(typeof window !== 'undefined' ? window : globalThis);

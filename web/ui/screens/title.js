@@ -7,7 +7,7 @@ import { SHOTS, TITLE_TO_DESK } from '../scene/study/shots.js';
 import { profileOf } from '../model/identity.js';
 import { openSettings } from './settings.js';
 import { openSaves } from './saves.js';
-import { demoBuild, switchUiMode } from '../core/settings.js';
+import { demoBuild, switchUiMode, fullscreenSupported, isBrowserFullscreen, toggleBrowserFullscreen, onFullscreenChange } from '../core/settings.js';
 import { cover } from './loading.js';
 import { plainError } from '../core/plain.js';
 
@@ -28,9 +28,26 @@ export function createTitle({ root, stage, study, game, onEnter }) {
 
   const items = BOARD.filter((b) => !(demoBuild() && b.key === 'author'));
   items.push({ key: 'classic', label: '舊版', note: '切回旧界面' });
+  if (fullscreenSupported()) items.push({ key: 'fullscreen', label: '全屏', note: '全屏显示' });
   if (game.config.canQuit()) items.push({ key: 'quit', label: '掩卷', note: '退出游戏' });
+  let fsLabel = null;
+  let fsNote = null;
+  let fsBtn = null;
   for (const b of items) {
-    board.append(h('button' + (b.primary ? '.primary' : ''), { type: 'button', onclick: () => act(b.key) }, h('b.q-gold', b.label), h('small', b.note)));
+    const lbl = h('b.q-gold', b.label);
+    const note = h('small', b.note);
+    const btn = h('button' + (b.primary ? '.primary' : ''), { type: 'button', dataset: b.key === 'fullscreen' ? { fullscreenToggle: '1' } : null, onclick: () => act(b.key) }, lbl, note);
+    if (b.key === 'fullscreen') { fsBtn = btn; fsLabel = lbl; fsNote = note; }
+    board.append(btn);
+  }
+  if (fsBtn) {
+    const syncFs = (on) => {
+      fsLabel.textContent = on ? '退屏' : '全屏';
+      fsNote.textContent = on ? '退出全屏' : '进入全屏';
+      fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    };
+    syncFs(isBrowserFullscreen());
+    onFullscreenChange(syncFs);
   }
   const fill = () => {
     const list = game.scenarios().filter((s) => s.official);
@@ -54,6 +71,7 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     else if (key === 'load') pickSave();
     else if (key === 'rules') openSettings();
     else if (key === 'classic') switchUiMode('old');
+    else if (key === 'fullscreen') toggleBrowserFullscreen();
     else if (key === 'quit') game.config.quit();
     else juan({ title: '著卷', note: '剧本工坊', width: '34rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, '剧本工坊不在这一版里。') });
   }

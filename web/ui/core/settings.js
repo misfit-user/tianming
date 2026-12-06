@@ -105,3 +105,70 @@ export function switchUiMode(mode) {
     location.search = toNew ? '?ui=new' : '';
   }
 }
+
+// 浏览器全屏开关：新旧界面整页跳转后浏览器会退出全屏，供启幕页与典章随时切回全屏；移动端同时尝试锁定横屏
+export function fullscreenSupported() {
+  if (typeof document === 'undefined') return false;
+  if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return false;
+  const root = document.documentElement;
+  if (!root) return false;
+  const hasFn = !!(root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen);
+  if (!hasFn) return false;
+  if (document.fullscreenEnabled === false || document.webkitFullscreenEnabled === false) return false;
+  return true;
+}
+
+export function isBrowserFullscreen() {
+  if (typeof document === 'undefined') return false;
+  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+}
+
+export function toggleBrowserFullscreen() {
+  if (!fullscreenSupported()) return Promise.resolve(false);
+  if (isBrowserFullscreen()) {
+    window.__tmUserExitedFullscreen = true;
+    const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+    if (!exitFn) return Promise.resolve(false);
+    try {
+      return Promise.resolve(exitFn.call(document)).then(() => true, () => false);
+    } catch (_e) {
+      return Promise.resolve(false);
+    }
+  }
+  window.__tmUserExitedFullscreen = false;
+  if (typeof window.__tmRequestMobileLandscapeFullscreen === 'function') {
+    return Promise.resolve(window.__tmRequestMobileLandscapeFullscreen()).then(() => true, () => false);
+  }
+  const root = document.documentElement;
+  const reqFn = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
+  if (!reqFn) return Promise.resolve(false);
+  let p;
+  try {
+    p = Promise.resolve(reqFn.call(root, { navigationUI: 'hide' })).catch(() => {
+      try { return Promise.resolve(reqFn.call(root)).catch(() => false); } catch (_e2) { return false; }
+    });
+  } catch (_e) {
+    p = Promise.resolve(false);
+  }
+  const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const uaMobile = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|HarmonyOS/i.test(navigator.userAgent || '');
+  return p.then(() => {
+    if ((coarse || uaMobile) && screen.orientation && typeof screen.orientation.lock === 'function') {
+      try { return Promise.resolve(screen.orientation.lock('landscape')).catch(() => false); } catch (_e) { /* ignore */ }
+    }
+    return true;
+  });
+}
+
+export function onFullscreenChange(fn) {
+  if (typeof document === 'undefined' || typeof fn !== 'function') return () => {};
+  const handler = () => fn(isBrowserFullscreen());
+  document.addEventListener('fullscreenchange', handler);
+  document.addEventListener('webkitfullscreenchange', handler);
+  document.addEventListener('msfullscreenchange', handler);
+  return () => {
+    document.removeEventListener('fullscreenchange', handler);
+    document.removeEventListener('webkitfullscreenchange', handler);
+    document.removeEventListener('msfullscreenchange', handler);
+  };
+}

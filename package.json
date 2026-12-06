@@ -154,7 +154,6 @@
       "!web/preview/**/*verify*.png",
       "!web/preview/home-ui-concepts/**",
       "!web/preview/workshop-ui-concepts/**",
-      "!web/vendor/opencc/**",
       "!web/.git-defunct-*/**/*",
       "!web/.git/**/*",
       "!web/_archive/**/*",

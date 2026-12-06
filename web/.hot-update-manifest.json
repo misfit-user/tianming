@@ -7390,6 +7390,16 @@
       "size": 109540
     },
     {
+      "path": "vendor/opencc/README.md",
+      "sha256": "b6988177aa3d6667de639d45c0cec394c4930abf41e1a4494001f416dfc50c79",
+      "size": 884
+    },
+    {
+      "path": "vendor/opencc/s2t.js",
+      "sha256": "9ffe979cc937522ce67c9cb9610e6d34547278bce127ef5eda8ef1ee70e238e8",
+      "size": 580196
+    },
+    {
       "path": "vendor/shanhe25d/albedo.webp",
       "sha256": "dc0e43f8f10fc302aeae393bddec0fa29132816d7648da863fce36466ed90609",
       "size": 158840

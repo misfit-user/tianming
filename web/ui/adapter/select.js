@@ -118,11 +118,60 @@ function governedBy(g, ch) {
   return out;
 }
 
+// 内核席位唯一读法（总纲 §2.3 换2）：未载入 tm-seat.js 时返回 null，调用方自然退回适配层兜底
+export function seat(as) {
+  const g = G();
+  const s = w.TM && w.TM.Seat;
+  if (!s || typeof s.of !== 'function') return null;
+  try { return s.of(as || undefined, g); } catch (_e) { return null; }
+}
+
 export function perspective(as) {
   const g = G();
   // 运行态的玩家信息为准；开局途中（开场白时）它还空着，缺的项退回剧本模板
   const gpi = g.playerInfo || {};
   const pi = { ...((w.P && w.P.playerInfo) || {}), ...Object.fromEntries(Object.entries(gpi).filter(([, v]) => v !== '' && v != null)) };
+  const kernelSeat = seat(as);
+  if (kernelSeat) {
+    const facs = g.facs || [];
+    const fac = facs.find((f) => f && ((kernelSeat.faction.id && f.id === kernelSeat.faction.id) || f.name === kernelSeat.faction.name)) || null;
+    const isPlayer = !!kernelSeat.isPlayer;
+    const observing = !!as && !isPlayer;
+    return {
+      id: kernelSeat.character.id || null,
+      name: kernelSeat.character.name || '',
+      title: kernelSeat.character.officialTitle || kernelSeat.character.title || '',
+      portrait: kernelSeat.character.portrait || '',
+      faction: kernelSeat.faction.name || pi.factionName || '',
+      role: kernelSeat.character.role || (isPlayer ? String(pi.playerRole || '') : ''),
+      ruler: !!kernelSeat.ruler,
+      tier: kernelSeat.uiTier,
+      seatTier: kernelSeat.tier,
+      posts: kernelSeat.offices.map((o) => ({
+        dept: o.dept, title: o.title, rank: o.rank,
+        organizationId: o.organizationId, local: o.local, delegated: o.delegated,
+        powers: o.powers, positionId: o.positionId, offBook: o.offBook
+      })),
+      governs: kernelSeat.charges.regions.map((r) => ({
+        id: r.id, name: r.name, level: r.level, mapRegionId: r.mapRegionId, regionIds: r.regionIds.slice()
+      })),
+      location: kernelSeat.location.text || '',
+      capital: pi.capital || (fac && fac.capital) || '',
+      isPlayer,
+      previewing: observing,
+      observing,
+      observable: kernelSeat.observable !== false,
+      playable: kernelSeat.playable,
+      channels: kernelSeat.channels,
+      constraints: kernelSeat.constraints,
+      specialRoles: kernelSeat.specialRoles,
+      deskSources: kernelSeat.deskSources,
+      vision: kernelSeat.vision,
+      accountability: kernelSeat.accountability,
+      origin: kernelSeat.origin,
+      seat: kernelSeat
+    };
+  }
   const me = playerChar(g);
   const ch = as ? charById(g, as) : me;
   const isPlayer = !!ch && ch === me;
@@ -149,7 +198,7 @@ export function perspective(as) {
     role, ruler, tier, posts, governs,
     location: (ch && ch.location) || '',
     capital: pi.capital || (fac && fac.capital) || '',
-    isPlayer, previewing: !!as && !isPlayer
+    isPlayer, previewing: !!as && !isPlayer, observing: !!as && !isPlayer
   };
 }
 

@@ -46,7 +46,7 @@ function splitBio(text) {
 // 人心（所知之律，同列传）：元首见他人的忠诚、野心；余者只见自己的，他人只列名望、贤能这类公论
 // can(name) → { audience: 缘由或空, letter: 缘由或空, office: 缘由或空（空即可行）, readOnly }
 // sealOf(势力名) → { key, name, short, hostile, color } 名衔旁那枚势力印；onFaction(key) 点印开势力窗
-export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onOffice, onBio, onFind, locate, compare, sealOf = null, onFaction = null, onRegion = null }) {
+export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onOffice, onBio, onFind, locate, compare, sealOf = null, onFaction = null, onRegion = null, onObserve = null, onStopObserve = null }) {
   let cur = null;               // 当前之人的名
   let back = [];                // 看过的人，「‹」退回
   let tab = 'kin';
@@ -237,7 +237,9 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
     replaceChildren(footMore,
       h('button.q-yapai', { type: 'button', onclick: () => onBio(b.name) }, '详传'),
       h('button.q-yapai', { type: 'button', onclick: () => onFind(b.name) }, '寻人'),
-      v.player || self ? null : h('small', '借视角：只读'));
+      !self && onObserve ? h('button.q-yapai', { type: 'button', title: '只读视角入其案前，观其所掌与眼界', onclick: () => onObserve(b.id || b.name) }, '观其案前') : null,
+      self && !v.player && onStopObserve ? h('button.q-yapai', { type: 'button', title: '退回本人案前', onclick: () => onStopObserve() }, '归本位') : null,
+      v.player || self ? null : h('small', '观中：只读'));
   }
 
   // 翻页签：已经往下读了的，新一页从页签底下开始（短的一页不至于把人甩回卷首）

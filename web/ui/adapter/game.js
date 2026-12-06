@@ -370,12 +370,15 @@ const act = {
   }
 };
 
-// ---------- 视角 ----------
-// 界面按「视角人物」的身份长出来（ui/model/identity.js）。默认是玩家本人。
-// 借视角（开发用，?as=人名）：只换界面所见，内核照旧以玩家身份运转；借视角时案上动作一律只读。
+// ---------- 视角与席位（换 2：借视角转正成「观」，席位直读内核 TM.Seat.of） ----------
+// 默认视角为当前附身玩家本人；game.observe(人) / game.setViewAs(人) 以只读视角观任何在册人物的案前、所掌与眼界，
+// 内核照旧以玩家身份运转；game.stopObserving() 一键归本位。
 let viewAs = null;
 function perspective() {
   return select.perspective(viewAs || undefined);
+}
+function seat(as) {
+  return select.seat(as || viewAs || undefined);
 }
 // as：看某人的（人物窗读其职衔、所掌）；不给是视角人物
 function standing(as) {
@@ -384,6 +387,16 @@ function standing(as) {
 function setViewAs(ref) {
   viewAs = ref || null;
   bus.emit('view:changed', perspective());
+}
+function observe(ref) {
+  const s = ref ? select.seat(ref) : null;
+  if (ref && !s) return { ok: false, reason: 'target-not-found' };
+  setViewAs(s ? (s.character.id || s.character.name) : null);
+  return { ok: true, observing: !!viewAs, seat: s };
+}
+function stopObserving() {
+  setViewAs(null);
+  return { ok: true, observing: false };
 }
 function canPossess(target, opts) {
   const fn = w.TM && w.TM.Player && w.TM.Player.canPossess;
@@ -402,7 +415,7 @@ function possess(target, opts) {
 }
 
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, standing, setViewAs, possess, canPossess,
+  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

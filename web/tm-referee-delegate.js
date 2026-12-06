@@ -179,7 +179,8 @@
 
   /**
    * 办一位子裁判。host 是主裁判交出来的：docket（主案单）、keep（玩家的令原文）、opts（主裁判开时的那份）、
-   * callOptions、used(kind)（这次推演的总用量）、track(run)（记下子裁判，总用量算它）、save()（写推演日志）、emit。
+   * callOptions、limits（主裁判现在的上限：玩家调高了再接着办，之后开的照新的）、used(kind)（这次推演的总用量）、
+   * track(run)（记下子裁判，总用量算它）、save()（写推演日志）、emit。
    * job：{ name, ids, brief, receipt, resume }；resume 是续办时日志里它那份；办完 job.outcome 是交回的那份。turn 是它在这一批里的轮次。
    */
   async function runOne(host, job, signal, turn) {
@@ -191,7 +192,7 @@
         firstMessage: firstMessage(host.docket, job.ids, job.brief, host.keep, job.name, rules),
         docket: Referee.Docket.view(host.docket, job.ids, { name: job.name }),
         call: o.call, callOptions: Object.assign({}, host.callOptions, { id: 'referee.' + job.name }),
-        limits: o.limits, rules: o.rules, context: o.context, compact: o.compact, gate: o.gate, sleep: o.sleep, now: o.now,
+        limits: host.limits, rules: o.rules, context: o.context, compact: o.compact, gate: o.gate, sleep: o.sleep, now: o.now,
         meta: Object.assign({}, o.meta || {}, { sub: job.name }), resume: job.resume || null,
         onEvent: function(e) { host.emit('sub', { sub: job.name, type: e.type, data: e.data }); },
         sub: { name: job.name, used: host.used, turn: turn, save: host.save }

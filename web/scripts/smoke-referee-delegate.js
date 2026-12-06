@@ -128,9 +128,11 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     await t.s.close();
   });
 
-  await test('上限共用：子裁判的调用算进这次推演的总数，到了上限子裁判停在半路、主裁判跟着停；没结的照旧没结，子裁判开的件不算主裁判开着的', async () => {
+  await test('上限共用：子裁判的调用算进这次推演的总数，到了上限子裁判停在半路、主裁判跟着停；没结的照旧没结，子裁判开的件不算主裁判开着的；玩家调高上限再接着办，之后开的子裁判照调高的算', async () => {
     const m = model();
-    const steps = [m.use([['delegate', { items: ['m1'] }]]), m.use([['open', { id: 'm1' }], ['grain', { delta: -10 }]]), m.use([['grain', { delta: -10 }]]), m.say('不该发到这里')];
+    const steps = [m.use([['delegate', { items: ['m1'] }]]), m.use([['open', { id: 'm1' }], ['grain', { delta: -10 }]]), m.use([['grain', { delta: -10 }]]),
+      // 调高上限以后：再分给 s2 结了 m1，主裁判结 m2 收工
+      m.use([['delegate', { items: ['m1'] }]]), m.use([['close', { id: 'm1', account: '拨粮二十' }]]), m.say('m1 办完。'), m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')];
     const t = await session(steps, { delegate: true, limits: { calls: 3 } });
     const r = await t.run.go();
     need(r.stop.reason === 'limit' && t.s.seen.length === 3, JSON.stringify([r.stop, t.s.seen.length]));
@@ -139,6 +141,13 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     eq([rc.ok, rc.content], [false, '【回执 r1】子裁判 s1 停在半路（到了设置里的上限（调用 3/3），这一轮已办完），落账：已落 2；没结的照旧没结：\n- m1「赈济河南」〔在办〕']);
     // 子裁判调卷开的件：主案单上是「在办」，但主案单「调卷开着的那件」不跟着换（回来时不算到它开的那件上）
     eq([t.run.docket.get('m1').status, t.run.docket.active()], ['active', null]);
+
+    t.run.limits.calls = 10;
+    const r2 = await t.run.go();
+    noViolations(t.s);
+    need(r2.stop.reason === 'done' && t.s.seen.length === 8, JSON.stringify([r2.stop, t.s.seen.length]));
+    eq(t.run.status().subs.map((x) => [x.name, x.stopped.reason]), [['s1', 'limit'], ['s2', 'done']]);
+    eq([r2.total.calls, t.w.grain], [8, 80]);
     await t.s.close();
   });
 

@@ -367,7 +367,7 @@
       return { entries: replay.subs[name], receipts: opts.resume.receipts };
     }
     var delegateHost = delegation ? {
-      docket: docket, keep: keep, opts: opts, callOptions: callOpts, used: used, emit: emit, save: jsave,
+      docket: docket, keep: keep, opts: opts, callOptions: callOpts, limits: limits, used: used, emit: emit, save: jsave,
       track: function(run) { subs.push(run); if (replay) delete replay.subs[run.name]; }
     } : null;
 

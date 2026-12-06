@@ -16,7 +16,10 @@
 // 上下文（推1c，3.9）：发出去的话一字不改，后补的提醒记在 notes 里；每轮发之前估一估，到水位先折了结的件、
 // 再压前情（tm-referee-context.js）；撞了「上下文超长」直接拼前情重发。
 //
-// 推1b、推1c 全用桩模型测，不接管线：游戏里还没有地方调它。推演日志、续办、录制 v3（推1d）和子裁判（推1e）在后面几刀。
+// 撤（推1d，3.12）：停下后玩家三选——继续是再 go()；就此收束是 wrapUp()，没结的留案；撤回整次是 undo()，照调用方给的
+// 开工前快照（rollback）回到按键之前。办完、收束、撤回以后这次推演就了了，再 go() 不再调模型。
+//
+// 推1b～推1d 全用桩模型测，不接管线：游戏里还没有地方调它。推演日志与续办（推1d）和子裁判（推1e）在后面几刀。
 (function(global) {
   'use strict';
   global.TM = global.TM || {};
@@ -83,9 +86,11 @@
    *          docket?:object, items?:Array<object>, call?:Function, callOptions?:object,
    *          limits?:{calls?:number,tokens?:number,ms?:number}, rules?:object,
    *          context?:{window?:number, reserve?:number, compactAt?:number, foldTarget?:number, keepRounds?:number, summaryChars?:number},
-   *          compact?:false, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object}} opts
+   *          compact?:false, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object,
+   *          rollback?:Function}} opts
    *   keep：压前情时逐字留着的原文（玩家的令）；context.window 是上下文窗口（token），缺省照设置里的模型窗口；
    *   context.reserve 是留给回答的（缺省照这次调用的输出上限）；compact:false 关掉压前情（装不下就停）。
+   *   rollback：撤回整次用，回到按键之前（开工前快照由调用方拍，现有回合事务、Agent 模式的快照回滚照用）；回 false 或抛错算没撤成。
    */
   function createRun(opts) {
     opts = opts || {};
@@ -130,7 +135,7 @@
       // summaries 是压前情时请模型写摘要的次数（花钱，算进调用上限）；recaps 是压过几次
       budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null
     };
-    var running = false, ctrl = null;
+    var running = false, ctrl = null, closed = null; // closed：办完、就此收束、撤回了的那次停（这次推演已了）
 
     function emit(type, data) {
       var e = trace.add(type, data || {});
@@ -179,6 +184,9 @@
       if (u.context) state.context = u.context;
     }
 
+    function report(stop) {
+      return { stop: copy(stop), rounds: state.rounds, requests: state.requests, usage: copy(state.usage), docket: docket.summary(), receipts: receipts.length };
+    }
     function finish(reason, extra) {
       extra = extra || {};
       if (reason === 'done') docket.finishOptional();
@@ -186,8 +194,9 @@
       if (extra.status) stop.status = extra.status;
       if (extra.limit) stop.limit = extra.limit;
       state.stopped = stop;
+      if (FINAL[reason]) closed = stop;
       emit('stop', stop);
-      return { stop: copy(stop), rounds: state.rounds, requests: state.requests, usage: copy(state.usage), docket: docket.summary(), receipts: receipts.length };
+      return report(stop);
     }
 
     // ─── 办：一个调用 → 一条回执 ───
@@ -463,6 +472,7 @@
 
     async function go(goOpts) {
       if (running) throw new Error('裁判已在办');
+      if (closed) return report(closed); // 这次推演已了：再 go 不再调模型
       running = true;
       ctrl = new AbortController();
       var signal = ctrl.signal, parent = (goOpts && goOpts.signal) || opts.signal || null;
@@ -500,10 +510,39 @@
       }
     }
 
+    // ─── 停下后玩家三选（3.12「撤」）：继续是再 go；就此收束；撤回整次 ───
+    // 就此收束：没结的全替它留案（增补的也一样），已结的照旧，成史用；这次推演就此了结
+    async function wrapUp() {
+      if (running) throw new Error('裁判还在办，先停下');
+      if (closed) return report(closed);
+      var left = docket.unfinished();
+      left.forEach(function(item) { docket.defer(item.id, '玩家就此收束', 'player'); });
+      emit('wrap', { deferred: left.map(function(i) { return i.id; }) });
+      return finish('wrapped', { message: left.length ? '就此收束，没结的 ' + left.length + ' 件已留案' : '' });
+    }
+    // 撤回整次：照调用方给的开工前快照回到按键之前，这次推演作废。存档已换的不撤：回去会盖掉现在的存档
+    async function undo() {
+      if (running) throw new Error('裁判还在办，先停下');
+      if (closed && closed.reason === 'undone') return report(closed);
+      if (typeof opts.rollback !== 'function') throw new Error('没有开工前快照，撤回不了');
+      if (state.stopped && state.stopped.reason === 'stale-world') throw new Error('存档已换，撤回不了：回到按键之前会盖掉现在的存档');
+      running = true; // 回滚当中不许再 go、再收束
+      try {
+        var back;
+        try { back = await opts.rollback(); } catch (e) { throw new Error('撤回没成：' + str(e && e.message || e).slice(0, 200)); }
+        if (back === false) throw new Error('撤回没成：开工前快照回不去');
+      } finally { running = false; }
+      emit('undo', {});
+      return finish('undone');
+    }
+
     return {
       go: go,
       stop: function(reason) { if (ctrl && !ctrl.signal.aborted) ctrl.abort(reason || 'player-stop'); },
+      wrapUp: wrapUp,
+      undo: undo,
       get running() { return running; },
+      get closed() { return !!closed; },
       docket: docket,
       registry: registry,
       limits: limits,
@@ -518,8 +557,12 @@
     };
   }
 
+  // 这几种停了就了了：再 go 不再调模型
+  var FINAL = { done: 1, wrapped: 1, undone: 1 };
   var STOP_TEXT = {
     done: '案单已办完',
+    wrapped: '就此收束',
+    undone: '已撤回整次推演，回到按键之前',
     aborted: '已叫停；已办的保留，可以继续',
     limit: '到了设置里的上限，这一轮已办完',
     'context-full': '上下文装不下了',

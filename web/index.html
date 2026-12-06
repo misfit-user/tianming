@@ -128,30 +128,54 @@
 </head>
 <body>
 <div id="tm-boot-splash" role="status" aria-live="polite" aria-label="天命载入中">
-  <style>
-    #tm-boot-splash{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:radial-gradient(ellipse at 50% 42%,#24160c 0%,#120a06 72%);color:#e8d5ad;font-family:"STKaiti","KaiTi","楷体",serif;transition:opacity .38s ease,visibility .38s ease;user-select:none}
+  <style data-newui="1">
+    #tm-boot-splash{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:clamp(14px,3.2vmin,28px);background:radial-gradient(ellipse at 50% 38%,rgba(92,24,16,.28) 0%,rgba(36,21,12,.92) 38%,#110905 74%,#080402 100%);color:#e8d5ad;font-family:"STKaiti","KaiTi","楷体","Songti SC","SimSun",serif;transition:opacity .38s ease,visibility .38s ease;user-select:none;overflow:hidden}
+    #tm-boot-splash::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 44%,rgba(219,181,103,.08) 0%,transparent 56%),repeating-linear-gradient(90deg,rgba(232,213,173,.015) 0 1px,transparent 1px 44px)}
     #tm-boot-splash.is-done{opacity:0;visibility:hidden;pointer-events:none}
-    #tm-boot-splash .tbs-seal{width:54px;height:54px;border-radius:50%;border:1px solid rgba(219,187,111,.55);display:grid;place-items:center;font-size:24px;color:#f3ddb0;box-shadow:0 0 28px rgba(219,187,111,.18),inset 0 0 14px rgba(219,187,111,.14);animation:tbs-pulse 2.2s ease-in-out infinite}
-    #tm-boot-splash .tbs-title{font-size:32px;letter-spacing:.45em;padding-left:.45em;color:#f4e3bd;text-shadow:0 2px 14px rgba(0,0,0,.65)}
-    #tm-boot-splash .tbs-sub{font-size:14px;letter-spacing:.18em;color:rgba(232,213,173,.78);min-height:1.4em;text-align:center;max-width:460px;line-height:1.6}
-    #tm-boot-splash .tbs-track{width:min(320px,76vw);height:4px;border-radius:999px;background:rgba(232,213,173,.14);overflow:hidden}
-    #tm-boot-splash .tbs-bar{height:100%;width:8%;border-radius:999px;background:linear-gradient(90deg,#9b773c,#f0d08a);transition:width .28s ease}
-    #tm-boot-splash .tbs-pct{font-size:12px;letter-spacing:.12em;color:rgba(232,213,173,.55);font-variant-numeric:tabular-nums}
+    #tm-boot-splash .tbs-card{position:relative;width:min(460px,90vw);padding:clamp(26px,4.8vmin,42px) clamp(20px,4.5vmin,38px) clamp(22px,4vmin,34px);display:flex;flex-direction:column;align-items:center;gap:clamp(10px,2.2vmin,16px);background:linear-gradient(180deg,rgba(33,19,12,.9) 0%,rgba(19,11,7,.95) 55%,rgba(14,8,5,.97) 100%);border:1px solid rgba(212,175,98,.46);border-radius:4px;box-shadow:0 22px 64px rgba(0,0,0,.78),0 0 0 1px rgba(139,32,22,.28),inset 0 1px 0 rgba(246,227,183,.16)}
+    #tm-boot-splash .tbs-card::before{content:"";position:absolute;inset:6px;border:1px solid rgba(212,175,98,.22);border-radius:2px;pointer-events:none}
+    #tm-boot-splash .tbs-card::after{content:"";position:absolute;inset:10px;pointer-events:none;background:linear-gradient(90deg,rgba(219,187,111,.55) 14px,transparent 14px) top left/16px 1px no-repeat,linear-gradient(180deg,rgba(219,187,111,.55) 14px,transparent 14px) top left/1px 16px no-repeat,linear-gradient(270deg,rgba(219,187,111,.55) 14px,transparent 14px) top right/16px 1px no-repeat,linear-gradient(180deg,rgba(219,187,111,.55) 14px,transparent 14px) top right/1px 16px no-repeat,linear-gradient(90deg,rgba(219,187,111,.55) 14px,transparent 14px) bottom left/16px 1px no-repeat,linear-gradient(0deg,rgba(219,187,111,.55) 14px,transparent 14px) bottom left/1px 16px no-repeat,linear-gradient(270deg,rgba(219,187,111,.55) 14px,transparent 14px) bottom right/16px 1px no-repeat,linear-gradient(0deg,rgba(219,187,111,.55) 14px,transparent 14px) bottom right/1px 16px no-repeat}
+    #tm-boot-splash .tbs-seal{position:relative;width:clamp(48px,8.6vmin,60px);height:clamp(48px,8.6vmin,60px);border-radius:6px;border:1.5px solid rgba(235,202,126,.78);background:linear-gradient(145deg,#a92a1e 0%,#7b1710 62%,#5b100b 100%);display:grid;place-items:center;font-size:clamp(22px,4vmin,28px);color:#f9e9c2;text-shadow:0 1px 6px rgba(42,6,4,.75);box-shadow:inset 0 0 0 2px rgba(28,10,7,.48),inset 0 0 0 3.5px rgba(235,202,126,.36),0 0 28px rgba(176,42,28,.38),0 8px 20px rgba(0,0,0,.55);animation:tbs-pulse 2.4s ease-in-out infinite}
+    #tm-boot-splash .tbs-title{font-size:clamp(28px,5.6vmin,38px);line-height:1.15;letter-spacing:.52em;padding-left:.52em;color:#f6e6c0;text-shadow:0 2px 14px rgba(0,0,0,.72),0 0 22px rgba(219,181,103,.18)}
+    #tm-boot-splash .tbs-motto{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;font-size:clamp(13px,2.2vmin,15px);letter-spacing:.24em;padding-left:.24em;color:rgba(235,208,150,.92);text-align:center;white-space:nowrap}
+    #tm-boot-splash .tbs-motto::before,#tm-boot-splash .tbs-motto::after{content:"";flex:0 1 42px;height:1px;background:linear-gradient(90deg,transparent,rgba(212,175,98,.58))}
+    #tm-boot-splash .tbs-motto::after{background:linear-gradient(270deg,transparent,rgba(212,175,98,.58))}
+    #tm-boot-splash .tbs-sub{margin-top:2px;font-size:clamp(12px,1.9vmin,13.5px);letter-spacing:.16em;color:rgba(226,205,165,.76);min-height:1.5em;text-align:center;max-width:380px;line-height:1.6}
+    #tm-boot-splash .tbs-progress{width:min(320px,76vw);display:flex;flex-direction:column;align-items:center;gap:7px;margin-top:2px}
+    #tm-boot-splash .tbs-track{width:100%;height:7px;padding:1px;border-radius:999px;border:1px solid rgba(212,175,98,.4);background:rgba(9,5,3,.82);box-shadow:inset 0 1px 3px rgba(0,0,0,.85);overflow:hidden}
+    #tm-boot-splash .tbs-bar{height:100%;width:8%;border-radius:999px;background:linear-gradient(90deg,#8b2016 0%,#c75024 36%,#d8a64c 78%,#f7e1a3 100%);box-shadow:0 0 10px rgba(238,198,112,.48);transition:width .28s ease}
+    #tm-boot-splash .tbs-pct{font-size:12px;letter-spacing:.16em;color:rgba(226,202,154,.64);font-variant-numeric:tabular-nums}
     #tm-boot-splash .tbs-acts{display:none;gap:12px;margin-top:6px;flex-wrap:wrap;justify-content:center}
     #tm-boot-splash.is-err .tbs-acts{display:flex}
     #tm-boot-splash.is-err .tbs-sub{color:#f3b0a2;letter-spacing:.04em}
-    #tm-boot-splash .tbs-btn{padding:8px 18px;border:1px solid rgba(219,187,111,.55);border-radius:3px;background:rgba(24,15,9,.85);color:#f3ddb0;font:inherit;font-size:14px;letter-spacing:.12em;cursor:pointer}
-    #tm-boot-splash .tbs-btn:hover{background:rgba(219,187,111,.16)}
-    @keyframes tbs-pulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.06);opacity:1}}
+    #tm-boot-splash .tbs-btn{padding:8px 18px;border:1px solid rgba(219,187,111,.55);border-radius:3px;background:rgba(24,15,9,.88);color:#f3ddb0;font:inherit;font-size:14px;letter-spacing:.12em;cursor:pointer;transition:background .18s ease,border-color .18s ease}
+    #tm-boot-splash .tbs-btn:hover{background:rgba(219,187,111,.18);border-color:rgba(240,210,140,.82)}
+    @keyframes tbs-pulse{0%,100%{transform:scale(1);box-shadow:inset 0 0 0 2px rgba(28,10,7,.48),inset 0 0 0 3.5px rgba(235,202,126,.36),0 0 22px rgba(176,42,28,.32),0 8px 20px rgba(0,0,0,.55)}50%{transform:scale(1.035);box-shadow:inset 0 0 0 2px rgba(28,10,7,.48),inset 0 0 0 3.5px rgba(244,216,148,.52),0 0 34px rgba(196,52,32,.5),0 8px 22px rgba(0,0,0,.6)}}
+    @media (max-width:420px){
+      #tm-boot-splash .tbs-motto{gap:8px;font-size:12.5px;letter-spacing:.16em;padding-left:.16em}
+      #tm-boot-splash .tbs-motto::before,#tm-boot-splash .tbs-motto::after{flex:0 1 22px}
+    }
+    @media (max-height:500px){
+      #tm-boot-splash .tbs-card{width:min(440px,84vw);padding:18px 24px 16px;gap:8px}
+      #tm-boot-splash .tbs-seal{width:42px;height:42px;font-size:20px}
+      #tm-boot-splash .tbs-title{font-size:24px}
+      #tm-boot-splash .tbs-motto{font-size:12.5px}
+      #tm-boot-splash .tbs-progress{width:min(300px,68vw);gap:5px}
+    }
   </style>
-  <div class="tbs-seal" aria-hidden="true">玺</div>
-  <div class="tbs-title">天命</div>
-  <div class="tbs-sub" id="tm-boot-sub">正在启卷，载入诸司卷宗……</div>
-  <div class="tbs-track"><div class="tbs-bar" id="tm-boot-bar"></div></div>
-  <div class="tbs-pct" id="tm-boot-pct">8%</div>
-  <div class="tbs-acts">
-    <button type="button" class="tbs-btn" onclick="location.reload()">刷新重试</button>
-    <button type="button" class="tbs-btn" id="tm-boot-fallback-btn" style="display:none" onclick="try{localStorage.removeItem('tm_ui');}catch(_e){}try{var u=new URL(location.href);u.searchParams.delete('ui');location.href=u.toString();}catch(_e){location.search='';}">切回旧界面</button>
+  <div class="tbs-card">
+    <div class="tbs-seal" aria-hidden="true">玺</div>
+    <div class="tbs-title">天命</div>
+    <div class="tbs-motto">奉天承运，治乱由人。</div>
+    <div class="tbs-sub" id="tm-boot-sub">正在启卷，载入诸司卷宗……</div>
+    <div class="tbs-progress">
+      <div class="tbs-track"><div class="tbs-bar" id="tm-boot-bar"></div></div>
+      <div class="tbs-pct" id="tm-boot-pct">8%</div>
+    </div>
+    <div class="tbs-acts">
+      <button type="button" class="tbs-btn" onclick="location.reload()">刷新重试</button>
+      <button type="button" class="tbs-btn" id="tm-boot-fallback-btn" style="display:none" onclick="try{localStorage.removeItem('tm_ui');}catch(_e){}try{var u=new URL(location.href);u.searchParams.delete('ui');location.href=u.toString();}catch(_e){location.search='';}">切回旧界面</button>
+    </div>
   </div>
 </div>
 <script>
@@ -204,9 +228,13 @@
 </script>
 <!-- 手机/平板浏览器自动横屏全屏辅助层（仅触屏移动浏览器生效，桌面端与原生端零影响） -->
 <div id="tm-mobile-orient-bar" role="region" aria-label="横屏全屏提示">
-  <style>
+  <style data-newui="1">
     #tm-mobile-orient-bar{display:none;position:fixed;left:12px;right:12px;bottom:max(14px,env(safe-area-inset-bottom));z-index:2147483005;padding:12px 14px;border-radius:6px;border:1px solid rgba(219,187,111,.55);background:rgba(20,12,7,.94);color:#f0dfb0;font-family:"STKaiti","KaiTi","楷体",serif;box-shadow:0 8px 28px rgba(0,0,0,.65);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
     html.tm-mobile-portrait-hint #tm-mobile-orient-bar{display:flex}
+    html.tm-mobile-fs-corner:not(.tm-mobile-portrait-hint) #tm-mobile-orient-bar{display:flex;left:auto;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;flex-wrap:nowrap}
+    html.tm-mobile-fs-corner:not(.tm-mobile-portrait-hint) #tm-mobile-orient-bar .tmo-msg,
+    html.tm-mobile-fs-corner:not(.tm-mobile-portrait-hint) #tm-mobile-orient-bar #tm-mobile-orient-dismiss{display:none}
+    html.tm-mobile-fs-corner:not(.tm-mobile-portrait-hint) #tm-mobile-orient-bar .tmo-btn-primary{padding:6px 12px;border-radius:999px;background:rgba(20,12,7,.86);border-color:rgba(219,187,111,.62);box-shadow:0 4px 16px rgba(0,0,0,.55);font-size:12px}
     #tm-mobile-orient-bar .tmo-msg{flex:1 1 180px;font-size:13px;line-height:1.5;letter-spacing:.06em;color:#f3e2be}
     #tm-mobile-orient-bar .tmo-acts{display:flex;gap:8px;flex-shrink:0}
     #tm-mobile-orient-bar .tmo-btn{padding:6px 12px;border-radius:4px;font:inherit;font-size:13px;letter-spacing:.08em;cursor:pointer;white-space:nowrap}
@@ -225,7 +253,11 @@
     if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return;
     var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     var uaMobile = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|HarmonyOS/i.test(navigator.userAgent || '');
-    if (!coarse && !uaMobile) return;
+    if (!coarse && !uaMobile) {
+      var orientBar = document.getElementById('tm-mobile-orient-bar');
+      if (orientBar && orientBar.parentNode) orientBar.parentNode.removeChild(orientBar);
+      return;
+    }
 
     var DISMISS_KEY = 'tm_mobile_orient_dismissed';
     var msgEl = document.getElementById('tm-mobile-orient-msg');
@@ -240,12 +272,25 @@
       }
       return window.innerHeight > window.innerWidth;
     };
+    var canFullscreen = function () {
+      var root = document.documentElement;
+      if (!root) return false;
+      var hasFn = !!(root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen);
+      if (!hasFn) return false;
+      if (document.fullscreenEnabled === false || document.webkitFullscreenEnabled === false) return false;
+      return true;
+    };
     var isFullscreen = function () {
-      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+      return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
     };
     var syncHint = function () {
-      var show = isPortrait() && !isDismissed();
-      document.documentElement.classList.toggle('tm-mobile-portrait-hint', show);
+      var portrait = isPortrait();
+      var fs = isFullscreen();
+      var showPortrait = portrait && !isDismissed();
+      var showCorner = !showPortrait && canFullscreen() && !fs;
+      document.documentElement.classList.toggle('tm-mobile-portrait-hint', showPortrait);
+      document.documentElement.classList.toggle('tm-mobile-fs-corner', showCorner);
+      if (goBtn) goBtn.textContent = showCorner ? '恢复全屏' : '全屏横屏';
     };
 
     var requestLandscapeFullscreen = function (fromButton) {
@@ -293,7 +338,7 @@
       dismissBtn.addEventListener('click', function (ev) {
         ev.stopPropagation();
         try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch (_e) {}
-        document.documentElement.classList.remove('tm-mobile-portrait-hint');
+        syncHint();
       });
     }
 
@@ -304,7 +349,7 @@
       triedAuto = true;
       document.removeEventListener('pointerdown', onFirstGesture, true);
       document.removeEventListener('touchend', onFirstGesture, true);
-      if (!isDismissed()) requestLandscapeFullscreen(false);
+      if (!isFullscreen() && (!isPortrait() || !isDismissed())) requestLandscapeFullscreen(false);
     };
     document.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
     document.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
@@ -313,6 +358,7 @@
     window.addEventListener('orientationchange', syncHint, { passive: true });
     document.addEventListener('fullscreenchange', syncHint);
     document.addEventListener('webkitfullscreenchange', syncHint);
+    document.addEventListener('msfullscreenchange', syncHint);
     syncHint();
   } catch (_e) {}
 })();

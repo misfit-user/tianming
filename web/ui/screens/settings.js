@@ -4,7 +4,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
 import { juan, qianzi, kaiguan, chi } from '../kit/index.js';
-import { getSetting, setSetting, switchUiMode } from '../core/settings.js';
+import { getSetting, setSetting, switchUiMode, fullscreenSupported, isBrowserFullscreen, toggleBrowserFullscreen, onFullscreenChange } from '../core/settings.js';
 import { quality } from '../core/quality.js';
 import { game } from '../adapter/game.js';
 import { READOUT_STYLES, readoutStyle, previewReadout } from './readout.js';
@@ -143,7 +143,8 @@ export function openSettings({ tab = 'ai' } = {}) {
   // 右上读数三式（screens/readout.js）：一式一张小样，照此局眼下的数原样画（未开局用样数），缩进框里；点哪张用哪张，顶栏即刻换。
   // 小样按原大画好再量、再缩：字体、画布印晚到时尺寸会变，量框的观察者跟着重缩；关卷、换卷时撤掉
   let fitObs = [];
-  const unfit = () => { fitObs.forEach((o) => o.disconnect()); fitObs = []; };
+  let cleanups = [];
+  const unfit = () => { fitObs.forEach((o) => o.disconnect()); fitObs = []; cleanups.forEach((fn) => fn()); cleanups = []; };
   function fitPreview(stage, fit) {
     const sw = stage.clientWidth, sh = stage.clientHeight, w = fit.offsetWidth, fh = fit.offsetHeight;
     if (!sw || !sh || !w || !fh) return;
@@ -174,9 +175,19 @@ export function openSettings({ tab = 'ai' } = {}) {
       { value: getSetting('quality'), onchange: (v) => setSetting('quality', v) });
     const a = cfg.audio();
     const vol = (value, key) => chi({ min: 0, max: 100, step: 1, value, format: (v) => num(Math.round(v)), onchange: (v) => cfg.setAudio({ [key]: v }) });
+    let fsBtn = null;
+    if (fullscreenSupported()) {
+      fsBtn = h('button.q-yapai', { type: 'button', dataset: { fullscreenToggle: '1' }, onclick: () => { toggleBrowserFullscreen(); } }, isBrowserFullscreen() ? '退出全屏' : '全屏');
+      const syncFs = (on) => {
+        fsBtn.textContent = on ? '退出全屏' : '全屏';
+        fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      };
+      syncFs(isBrowserFullscreen());
+      cleanups.push(onFullscreenChange(syncFs));
+    }
     return h('div.st-form',
-      row('界面', h('div.st-inline', h('button.q-yapai', { type: 'button', dataset: { uiSwitch: 'old' }, onclick: () => switchUiMode('old') }, '切回旧界面')),
-        '当前为新版界面；切回后会清除新界面偏好并刷新页面，随时可从旧主页「案具 → 新界面」再切回。'),
+      row('界面', h('div.st-inline', h('button.q-yapai', { type: 'button', dataset: { uiSwitch: 'old' }, onclick: () => switchUiMode('old') }, '切回旧界面'), fsBtn),
+        '当前为新版界面；切回后会清除新界面偏好并刷新页面，随时可从旧主页「案具 → 新界面」再切回。切换界面会导致浏览器退出全屏，可随时点右侧全屏按钮恢复。'),
       row('主画面', qianzi([{ value: 'desk', label: '书案为家' }, { value: 'map', label: '舆图为家' }], { value: getSetting('home'), onchange: (v) => setSetting('home', v) }),
         '舆图为家：舆图铺满为主画面，书案只在批阅、撰写、传书、召对时升起。即改即用。'),
       row('读数', readoutPicker(), '舆图为家时右上角的度支与国势。小样用的是此局眼下的数；点哪张用哪张，即改即用。书案为家时读数嵌在顶栏里，不分三式。'),

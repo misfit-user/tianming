@@ -153,12 +153,51 @@ function rulerOf(g, ch) {
   return f && f.leader ? { name: str(f.leader), title: '元首' } : null;
 }
 
-// as：借视角的人名；不给就是视角人物（玩家或借视角中的那位）
+// as：观视角的人名或 id；不给就是视角人物（玩家本人或正在观的那位）
+// 换 2：内核 TM.Seat.of 就绪时，所掌（辖区/军队/衙门/公库/属官）、本家、上司链均直读内核席位，界面只补方志/通志读数带。
 export function standing(as) {
   const g = G();
   const per = perspective(as);
   const ch = per.id != null ? charOf(g, per.id) : charOf(g, per.name);
   if (!ch) return null;
+  const kSeat = per.seat || null;
+  if (kSeat) {
+    const all = divisions(g);
+    const regions = kSeat.charges.regions.map((r) => {
+      const hit = all.find((x) => String(x.d.id) === String(r.id) || String(x.d.name) === String(r.name));
+      if (hit) return regionCharge(hit, r.inferred);
+      const ids = Array.isArray(r.regionIds) ? r.regionIds : (r.mapRegionId ? [r.mapRegionId] : []);
+      return { kind: r.level === 'province' ? 'circuit' : 'region', key: ids[0] || '', name: r.name, divisionId: r.id, mapRegionIds: ids, band: [], inferred: !!r.inferred };
+    });
+    const uiArmies = armyCharges(ch.name);
+    const armies = uiArmies.length ? uiArmies : kSeat.charges.armies.map((a) => ({
+      kind: 'army', key: a.id, name: a.name, soldiers: a.soldiers, arrears: 0, hot: false, location: a.location
+    }));
+    const offices = kSeat.charges.offices.map((o) => ({
+      kind: 'office', key: o.dept, name: o.name, title: o.title, head: o.head || '', staff: o.staff, vacant: o.vacant, offBook: !!o.offBook
+    }));
+    const military = per.posts.some((p) => MILITARY_POST.test(p.title));
+    const charges = [...(military ? [...armies, ...regions] : [...regions, ...armies]), ...offices];
+    const family = {
+      key: kSeat.family.key,
+      name: kSeat.family.name,
+      renown: kSeat.family.renown,
+      spouse: kSeat.family.spouse,
+      children: kSeat.family.childrenCount,
+      head: kSeat.family.head,
+      isHead: kSeat.family.isHead
+    };
+    charges.push({ kind: 'household', key: family.key, name: family.name || '本家' });
+    const superiors = kSeat.accountability.superiors.map((u) => ({ name: u.name, title: u.title, id: u.id, relation: u.relation }));
+    const me = person(ch.id);
+    return {
+      id: ch.id, name: ch.name, title: str(ch.officialTitle || ch.title), portrait: str(ch.portrait), age: ch.age != null ? Number(ch.age) : null,
+      location: str(ch.location), faction: per.faction, ruler: per.ruler, previewing: per.previewing, observing: per.observing,
+      posts: per.posts, charges, superiors, family, origin: kSeat.origin, constraints: kSeat.constraints, channels: kSeat.channels,
+      treasuries: kSeat.charges.treasuries, subordinates: kSeat.charges.subordinates,
+      gauges: me.gauges, wealth: me.wealth, purse: me.purse
+    };
+  }
   const all = divisions(g);
   const charges = [];
   const seenDiv = new Set();

@@ -520,6 +520,21 @@
             ctx.results.tyrantResult = TyrantActivitySystem.applyEffects(ta);
           }
         }
+        // 时钟·时3（总纲 5.5）：AI 推演写回的未来排期与未兑现事项改判/撤销（至多 30 日，不得快于路程）
+        if (typeof TM !== 'undefined' && TM.Timeline && typeof TM.Timeline.applyInferenceDirectives === 'function') {
+          var _sc1Tl = ctx.results && ctx.results.sc1;
+          var _arTl = ctx.results && ctx.results.aiResult;
+          var _tlDirs = (_sc1Tl && (_sc1Tl.timeline_schedules || _sc1Tl.scheduled_events))
+            || (_arTl && (_arTl.timeline_schedules || _arTl.scheduled_events))
+            || null;
+          if (Array.isArray(_tlDirs) && _tlDirs.length > 0) {
+            ctx.results.timelineDirectives = TM.Timeline.applyInferenceDirectives(
+              typeof GM !== 'undefined' ? GM : null,
+              _tlDirs,
+              { inferenceSeq: typeof GM !== 'undefined' && GM && GM.clock ? GM.clock.inferenceSeq : 0 }
+            );
+          }
+        }
         ctx.input._postAiEdictRan = true;
         return ctx;
       },

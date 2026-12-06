@@ -1398,6 +1398,15 @@ function computeExecutionPipeline(edictText, edictCategory) {
 function processEdictEffects(allEdictText, edictCategory) {
   if (!allEdictText || !allEdictText.trim()) return { summary: '', executionSummary: '' };
 
+  if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
+    TM.Player.recordActionMemory(GM, {
+      type: 'edict',
+      emotion: '平',
+      importance: 6,
+      event: '颁行令谕' + (edictCategory ? '（' + edictCategory + '）' : '') + '：' + allEdictText.trim().slice(0, 100)
+    });
+  }
+
   // v5·人物生成 A：诏令征召识别（异步 fire-and-forget）
   try {
     if (typeof handleEdictTextForRecruit === 'function') {

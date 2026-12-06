@@ -202,13 +202,19 @@
   function info(g) {
     if (!enabled(g)) return null;
     var ctx = g.startContext,
-      id = ctx.currentPlayerCharacterId || ctx.playerCharacterId;
+      id = ctx.currentPlayerCharacterId || g.playerCharacterId || ctx.playerCharacterId;
     var c = list(g.chars).find(function (c) {
         return c.id === id;
       }),
-      f = list(g.facs).find(function (f) {
-        return f.id === ctx.playerFactionId;
-      });
+      f =
+        (c &&
+          c.factionId &&
+          list(g.facs).find(function (fac) {
+            return fac.id === c.factionId;
+          })) ||
+        list(g.facs).find(function (fac) {
+          return fac.id === ctx.playerFactionId;
+        });
     if (!c || !f) throw error('native-identity-missing', '存档中的当前人物或势力不存在');
     return { character: c, faction: f, context: ctx };
   }

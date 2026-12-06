@@ -234,6 +234,12 @@ export function setToggle(key, on) {
   if (typeof w._togglePConf !== 'function') throw new Error('内核缺 _togglePConf');
   w._togglePConf(key, !!on);
 }
+export function clockMonthlyMode() {
+  return clock.monthlyMode();
+}
+export function setClockMonthlyMode(mode) {
+  return clock.setMonthlyMode(mode);
+}
 
 // ---------- 推演之法（老设置面板的文风、模式、AI 深度、篇幅、省道长官、记忆容量、回合读取、预算档位诸节） ----------
 // 键名与取值照老「保存所有设置」与 _tmSetCircuitGovernor*：写 P.conf 后 saveP；数值照老面板的上下限收拢

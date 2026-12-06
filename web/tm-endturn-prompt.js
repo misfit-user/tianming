@@ -155,7 +155,11 @@
     var tp = '';
     if (ctx && ctx.meta && ctx.meta.clockDriven && ctx.meta.clockWindow) {
       var _cw = ctx.meta.clockWindow;
-      tp += '【即时时钟推演窗口】本次推演覆盖自上次推演以来实际经过的 ' + (_cw.elapsedDays || 0) + ' 日（第 ' + (_cw.fromDay || 0) + ' 日 → 第 ' + (_cw.toDay || 0) + ' 日；期间已完成 ' + (_cw.monthlySeq || 0) + ' 次统一 30 日月结，钱粮征支、军工营造与逐日行军均已落账），请按实际 ' + (_cw.elapsedDays || 0) + ' 日跨度裁决本段朝政与天下事，勿按固定回合步长加倍计算。\n';
+      var _scInfo = _cw.scale || null;
+      var _scaleNote = _scInfo && _scInfo.scale === 'light'
+        ? '本次属短跨度轻推，聚焦眼下令旨与待办，无需铺陈整月琐事。'
+        : (_scInfo && _scInfo.scale === 'medium' ? '本次属中段推演，按实际经过日数详略得当裁决。' : '本次属整月/跨月全推，通盘裁决本段天下与朝政。');
+      tp += '【即时时钟推演窗口】本次推演覆盖自上次推演以来实际经过的 ' + (_cw.elapsedDays || 0) + ' 日（第 ' + (_cw.fromDay || 0) + ' 日 → 第 ' + (_cw.toDay || 0) + ' 日；期间已完成 ' + (_cw.monthlySeq || 0) + ' 次统一 30 日月结，钱粮征支、军工营造与逐日行军均已落账），请按实际 ' + (_cw.elapsedDays || 0) + ' 日跨度裁决本段朝政与天下事，勿按固定回合步长加倍计算。' + _scaleNote + '若需安排未来 30 日内的工程/灾情/到日兑现事项，或改判/撤销未兑现排期，可附可选字段 timeline_schedules:[{action:"schedule"|"reschedule"|"cancel",id?,afterDays?,day?,kind?:"due"|"arrival"|"deadline",title,summary?,basis?:[],payload?:{}}]（不超过 30 日且不快于路程）。\n';
     }
     try {
       var _dpv0 = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;

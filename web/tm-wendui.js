@@ -2601,7 +2601,10 @@ async function sendWendui(){
         if (ch && !_wdTargetDead) { var _rapGain = (loyaltyDelta < 0) ? 0 : ((_wenduiMode === 'private') ? 2 : 1); ch._rapport = Math.max(0, Math.min(100, ((typeof ch._rapport === 'number') ? ch._rapport : 50) + _rapGain)); }   // ★刀③·死者不增亲信度
         // NPC记忆——D3 优先使用 AI 返回的 memoryImpact，否则回退默认
         if (typeof NpcMemorySystem !== 'undefined') {
-          var _playerName = (P.playerInfo && P.playerInfo.characterName) || '陛下';
+          var _wdSelfCh = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function') ? TM.Player.getCharacter(GM) : null;
+          var _playerName = (_wdSelfCh && _wdSelfCh.name) || (typeof getRuntimePlayerInfo === 'function' && getRuntimePlayerInfo().characterName) || (P.playerInfo && P.playerInfo.characterName) || '陛下';
+          var _wdSelfCanRecord = !!(typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function');
+          var _wdMemMeta = _wdSelfCanRecord ? { _noMirror: true } : undefined;
           if (parsed && parsed.memoryImpact && typeof parsed.memoryImpact === 'object') {
             var mi = parsed.memoryImpact;
             var miEvent = mi.event || ('问对：' + (msg||'').slice(0, 25) + ' → ' + (replyText||'').slice(0, 25));
@@ -2609,12 +2612,23 @@ async function sendWendui(){
             // ★2026-07-01 S1治「过回合失忆」:与天子面圣对话本身即要事·记忆 importance 下限提到 6·越过回合推演
             //   <npc-hearts> 的 imp>=6 门槛(tm-endturn-prompt.js:922)——否则正式问对(原imp5)推演永远看不到=聊完过回合就"忘"。
             var miImp = Math.max(6, Math.min(10, parseFloat(mi.importance) || 6));
-            NpcMemorySystem.remember(name, miEvent, miEmo, miImp, _playerName);
+            NpcMemorySystem.remember(name, miEvent, miEmo, miImp, _playerName, _wdMemMeta);
           } else {
             var _wdEmo = loyaltyDelta > 0 ? '敬' : loyaltyDelta < 0 ? '忧' : '平';
             var _wdScene = _wenduiMode === 'private' ? '私下促膝长谈——' : '面圣问对——';
-            NpcMemorySystem.remember(name, _wdScene + msg.slice(0, 20), _wdEmo, _wenduiMode === 'private' ? 7 : 6, _playerName);  // ★正式 5→6 过推演门槛
-            NpcMemorySystem.remember(name, '\u4E0E\u541B\u4E3B\u79C1\u4E0B\u95EE\u5BF9\uFF1A' + (replyText||'').slice(0,30), '\u5E73', 6, _playerName);  // \u2605S1:5\u21926 \u8FC7\u63A8\u6F14\u95E8\u69DB
+            NpcMemorySystem.remember(name, _wdScene + msg.slice(0, 20), _wdEmo, _wenduiMode === 'private' ? 7 : 6, _playerName, _wdMemMeta);  // ★正式 5→6 过推演门槛
+            NpcMemorySystem.remember(name, '\u4E0E\u541B\u4E3B\u79C1\u4E0B\u95EE\u5BF9\uFF1A' + (replyText||'').slice(0,30), '\u5E73', 6, _playerName, _wdMemMeta);  // \u2605S1:5\u21926 \u8FC7\u63A8\u6F14\u95E8\u69DB
+          }
+          if (_wdSelfCanRecord) {
+            var _wdSelfScene = _wenduiMode === 'private' ? '与' + name + '私下深谈：' : '与' + name + '问对：';
+            var _wdSelfEmo = loyaltyDelta > 0 ? '喜' : loyaltyDelta < 0 ? '忧' : '平';
+            TM.Player.recordActionMemory(GM, {
+              type: 'dialogue',
+              emotion: _wdSelfEmo,
+              importance: _wenduiMode === 'private' ? 7 : 6,
+              related: name,
+              event: _wdSelfScene + String(msg || '').slice(0, 40) + (replyText ? '（对方答：' + String(replyText).slice(0, 40) + '）' : '')
+            });
           }
         }
         // 更新气泡为最终版

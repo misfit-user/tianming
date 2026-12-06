@@ -126,6 +126,19 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   };
   tiao(time.querySelector('.date'), dateNote);
   tiao(li, dateNote);
+  const inferNote = () => {
+    const cs = game.clock.state();
+    if (!cs.enabled) return { title: '推演', text: '交出本期所拟，推演天下之变。' };
+    const sc = cs.inferenceScale || {};
+    const lines = [
+      `距上次推演　${cs.daysSinceInference ? `已历${num(cs.daysSinceInference)}日` : '尚未走过新日数'}`,
+      `预计规模　${sc.label || '轻推'}（约${num(sc.estCalls || 4)}次调用）`,
+      cs.timelineReview ? `回案待判　${num(cs.timelineReview)}件` : '',
+      cs.timelinePendingPublic ? `已排后续　${num(cs.timelinePendingPublic)}件` : ''
+    ].filter(Boolean);
+    return { title: '推演结算', text: lines.join('\n') };
+  };
+  tiao(time.querySelector('.tuiyan'), inferNote);
   // 暂停卷的门（触屏没有 Esc，暂停卷——诸般数目、帮助、退位、回启幕——要有个可点的门）：钮面是三横小图标，不写「暂」字，免得与调速的「停」看混
   // （「停」只管时间走不走；这一枚开暂停卷）
   const pauseBtn = btn('', { title: '暂停卷', onclick: () => pause() });
@@ -309,12 +322,34 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function furnish() {
     replaceChildren(rail, prof.books.map(([ch, name, key], i) => { const b = wadang({ ch, name, onclick: () => onBook(key, name) }); if (i < 10) b.title = `${name}（数字键${(i + 1) % 10}）`; return b; }));
     plaques = {};
-    for (const c of prof.channels) plaques[c.key] = pai({ title: c.title, sub: c.sub, onclick: () => onChannel(c) });
-    replaceChildren(dock, ...Object.values(plaques), sealButton({ chars: prof.seal.chars, title: prof.seal.title, onclick: () => onSeal() }));
+    for (const c of prof.channels) {
+      const st = per.channels && per.channels[c.key];
+      const closed = !!(st && !st.open);
+      const p = pai({ title: c.title, sub: closed ? (st.reason || '已闭') : c.sub, onclick: () => onChannel(c), className: closed ? 'off' : '' });
+      if (closed) { p.setAttribute('aria-disabled', 'true'); p.title = st.reason || '此渠道已闭'; }
+      else if (st && st.level === 'limited' && st.reason) p.title = st.reason;
+      plaques[c.key] = p;
+    }
+    const lingSt = per.channels && per.channels.ling;
+    const sealClosed = !!(lingSt && !lingSt.open);
+    const sealEl = sealButton({ chars: prof.seal.chars, title: sealClosed ? `${prof.seal.title}（${lingSt.reason || '已闭'}）` : prof.seal.title, onclick: () => onSeal() });
+    if (sealClosed) { sealEl.classList.add('off'); sealEl.setAttribute('aria-disabled', 'true'); }
+    replaceChildren(dock, ...Object.values(plaques), sealEl);
     // 立像旁一圈圆钮：五渠道各一字（字取渠道本义，不随身份），末一枚回案或入图
     const CH = { ling: '令', pi: '批', shu: '书', jian: '见', xing: '行' };
     ringBtns = {};
-    for (const c of prof.channels) ringBtns[c.key] = h('button.hm-btn', { type: 'button', 'aria-label': c.title, onclick: () => onChannel(c) }, h('b', CH[c.key]), h('small', c.title));
+    for (const c of prof.channels) {
+      const st = per.channels && per.channels[c.key];
+      const closed = !!(st && !st.open);
+      const btn = h('button.hm-btn' + (closed ? '.off' : ''), {
+        type: 'button',
+        'aria-label': c.title,
+        'aria-disabled': closed ? 'true' : null,
+        title: (st && st.reason) || c.sub || '',
+        onclick: () => onChannel(c)
+      }, h('b', CH[c.key]), h('small', c.title));
+      ringBtns[c.key] = btn;
+    }
     deskBtn = h('button.hm-btn.hm-desk', { type: 'button', onclick: () => toggleDesk() }, h('b'), h('small'));
     replaceChildren(ring, ...Object.values(ringBtns), deskBtn);
     paintDeskBtn();
@@ -323,7 +358,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     backLabel.textContent = '回' + prof.desk;
     ribbon.classList.toggle('hide', !per.previewing);
     const KIND = { sovereign: '元首', minister: '京官', provincial: '地方', gentry: '不在官' };
-    replaceChildren(ribbon, h('b', '借视角'), `${per.name} · ${KIND[per.tier] || prof.name}${per.posts[0] ? ' · ' + per.posts[0].title : ''}`, h('small', '只换所见，内核照旧；案上动作只读'));
+    const cTags = Array.isArray(per.constraints) && per.constraints.length ? ' · ' + per.constraints.map((x) => x.label).join('、') : '';
+    replaceChildren(ribbon, h('b', '观'), `${per.name} · ${KIND[per.tier] || prof.name}${per.posts[0] ? ' · ' + per.posts[0].title : ''}${cTags}`, h('small', '观其案前，只读不动世界'), h('button.q-yapai', { type: 'button', onclick: () => game.stopObserving() }, '归本位'));
     study.dress(prof.room, prof.props);
   }
   furnish();
@@ -860,7 +896,17 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function describeClockPause(ev) {
     const r = ev && ev.reason;
     if (!r || r.kind === 'manual' || r.kind === 'inference' || r.kind === 'leave' || r.kind === 'hide') return '';
-    if (r.kind === 'monthly') return '满三十日，本月钱粮军政已结；时钟已暂停，可查阅案卷或续行';
+    if (r.kind === 'monthly') {
+      return r.detail === 'monthly-auto-infer-nokey'
+        ? '满三十日月结已毕，未配置 AI 密钥无法自动推演，时钟已暂停'
+        : '满三十日，本月钱粮军政已结；时钟已暂停，可查阅案卷或续行';
+    }
+    if (r.kind === 'max-interval') {
+      return r.keyless
+        ? '已连续走满一百八十日未推演；无密钥纯数值推演可按空格继续'
+        : '已连续走满一百八十日未推演，时钟已暂停，请先按「推演」收束朝政';
+    }
+    if (r.kind === 'auto-infer') return '满三十日月结已毕，即将自动起笔推演';
     if (r.kind === 'battle') {
       const first = Array.isArray(r.detail) && r.detail[0];
       return first ? `${first.armyName || '我军'}行至${first.regionName || '前方'}遇敌受阻，时钟已暂停` : '行军遇敌受阻，时钟已暂停';
@@ -879,7 +925,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     }
     if (r.kind === 'invalidated') {
       const first = Array.isArray(r.detail) && r.detail[0];
-      return first ? `「${first.title || '排程'}」依据失效已回案，时钟已暂停` : '排程依据失效已回案，时钟已暂停';
+      return (first && first.visibility === 'public')
+        ? `「${first.title || '排程'}」依据失效已回案，时钟已暂停`
+        : '有排程依据失效已回案，时钟已暂停';
     }
     if (r.kind === 'error') return '时钟结算出错，已完整回滚并暂停';
     return '';
@@ -887,7 +935,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function refresh() {
     const s = game.select;
     const next = game.perspective();
-    const changed = next.id !== per.id || next.tier !== per.tier || next.previewing !== per.previewing;
+    const chSig = (p) => (p && p.channels ? ['ling', 'pi', 'shu', 'jian', 'xing'].map((k) => (p.channels[k] ? p.channels[k].level : '')).join('|') : '');
+    const changed = next.id !== per.id || next.tier !== per.tier || next.previewing !== per.previewing || chSig(next) !== chSig(per);
     per = next;
     if (changed) { prof = profileOf(per); furnish(); applyFocus().then(() => marks.refresh()); }
     marks.refresh();
@@ -1241,9 +1290,10 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const docket = per.tier === 'sovereign' ? game.select.memorials().length : 0;
     const lead = filled.length || done ? t.ready : priv.length && t.idle ? t.idle : t.empty;
     const line = (text, faint) => h('p', { style: { margin: '.375rem 0 0', ...(faint ? { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } : {}) } }, text);
+    const sc = cs.inferenceScale || {};
     const spanText = cs.enabled
       ? (cs.daysSinceInference > 0
-        ? `自上次推演以来已历${num(cs.daysSinceInference)}日；期间钱粮征支与逐日行军均已按日/月落账，本次推演按实际经过天数裁决朝政与天下事。`
+        ? `自上次推演以来已历${num(cs.daysSinceInference)}日（预计${sc.label || '中推'} · 约${num(sc.estCalls || 4)}次调用${cs.timelineReview ? `，含${num(cs.timelineReview)}件时间线回案` : ''}）；期间钱粮征支与逐日行军均已按日/月落账，本次推演按实际经过天数裁决朝政与天下事。`
         : '自上次推演尚未走过新日数；此刻推演将按当前局面裁决所拟事务，不重复结算月度钱粮。')
       : `自${d.text || '今日'}起，${num(d.daysPerTurn)}日之间天下之变，由推演落定。推演一回约需数分钟（视 AI 应答快慢）。`;
     const noteText = cs.enabled ? `${d.text || '今日'} · 距上次推演${num(cs.daysSinceInference)}日` : `第${num(d.turn)}回合`;
@@ -1293,7 +1343,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // ---------- 牌子 ----------
   function readOnly() {
     if (!per.previewing) return false;
-    bus.emit('kernel:toast', { text: '借视角时只读' });
+    bus.emit('kernel:toast', { text: '观其案前时只读，点「归本位」回自己案前' });
     return true;
   }
   function building(title, note) {
@@ -1433,7 +1483,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   //   sovereign 元首一档照各册原有动作；ro 借视角只读的缘由；off 余档灰着的缘由；own(府州id) 是否所掌之地（无官者是本籍）；self 本人名
   const PENDING = '此身份的玩法尚未接上，官本位接上后可行';
   function role() {
-    const ro = per.previewing ? '借视角时只读' : '';
+    const ro = per.previewing ? '观中只读' : '';
     return {
       sovereign: prof.tier === 'sovereign', ro, off: ro || PENDING, acts: prof.acts || {}, self: per.name,
       own: (id) => !!focus && focus.marked.some((i) => mapRegionList[i] && String(mapRegionList[i].id) === String(id))
@@ -1468,7 +1518,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
   function personCan(name) {
     // 书札、奏疏开着：看人可以（书札还能换个收信人），召对、任官这些要换场面的事先收卷
-    const ro = per.previewing ? '借视角时只读' : inHall() ? '殿上议事，散了再说' : onPaper() ? '先收卷' : '';
+    const ro = per.previewing ? '观中只读' : inHall() ? '殿上议事，散了再说' : onPaper() ? '先收卷' : '';
     const near = (() => { try { return game.audience.canAudience(name); } catch (_e) { return false; } })();
     const far = (() => { try { return game.letters.contacts().some((p) => p.name === name); } catch (_e) { return false; } })();
     return {
@@ -1504,6 +1554,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     groups.push({ label: '观', items: [
       { label: '人物', note: '左边展开人物窗', onclick: () => renwu.show(name) },
       { label: '详传', note: '列传全卷', onclick: () => bioPage.show(name) },
+      c && !self ? { label: '观其案前', note: '只读视角入其案前，观其所掌、渠道与眼界', onclick: () => game.observe(c.id || c.name) } : null,
+      per.previewing && self ? { label: '归本位', note: '退出观模式，回到本人案前', onclick: () => game.stopObserving() } : null,
       c && c.location ? { label: '图上寻其所在', note: c.location, onclick: () => { if (!locatePlace(c.location)) bus.emit('kernel:toast', { text: `舆图上认不出「${c.location}」` }); } } : null,
       c && !self ? { label: pinned(c) ? '撤钉选' : '钉选', note: '钉选之人排在提纲、寻人之首', onclick: () => togglePin(c) } : null].filter(Boolean) });
     kewei({ title: name, sub: c ? [c.title, c.location].filter(Boolean).join(' · ') : '已故', x, y, groups });
@@ -1524,6 +1576,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
   function onChannel(c) {
     if (readOnly()) return;
+    const chState = per.channels && per.channels[c.key];
+    if (chState && !chState.open) {
+      bus.emit('kernel:toast', { text: `${c.title}：${chState.reason || '此渠道已闭'}` });
+      return;
+    }
     if (c.key === 'pi' && per.tier === 'sovereign') return openDocket();   // 案头待批：眼下内核只有元首的奏疏
     if (c.key === 'ling' && per.tier === 'sovereign') return openEdict();   // 撰写：眼下内核只收元首的诏令
     if (c.key === 'shu') return openLetters();                             // 书札往来各档皆有（内核以玩家本人收发）
@@ -1555,6 +1612,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     can: (name) => personCan(name),
     onAudience: (name) => audiencePage.summon(name), onLetter: (name) => openLetters(name), onOffice: (name) => bioPage.show(name, 'office'),
     onBio: (name) => bioPage.show(name), onFind: (name) => xunren.show(name), locate: (text) => locatePlace(text), compare: xunren.compare,
+    onObserve: (ref) => game.observe(ref), onStopObserve: () => game.stopObserving(),
     onRegion: (id) => { if (inHall()) bus.emit('kernel:toast', { text: '殿上议事，散了再看' }); else if (onPaper()) bus.emit('kernel:toast', { text: '先收卷，再看' }); else fangzhiPage.showPeople(id); },
     onFaction: (key) => { if (inHall()) bus.emit('kernel:toast', { text: '殿上议事，散了再看' }); else if (onPaper()) bus.emit('kernel:toast', { text: '先收卷，再看' }); else realmPage.showDock(key); },
     sealOf: (name) => {
@@ -1720,6 +1778,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
   function onSeal() {
     if (readOnly()) return;
+    const lingSt = per.channels && per.channels.ling;
+    if (lingSt && !lingSt.open) {
+      bus.emit('kernel:toast', { text: `${prof.seal.title}：${lingSt.reason || '此刻无权行令'}` });
+      return;
+    }
     if (per.tier === 'sovereign') return confirmAdvance();             // 用印即交出本期所拟、付诸推演
     building(prof.seal.title, prof.seal.note);
   }
@@ -1803,6 +1866,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('clock:monthly:start', () => paintClockTime()),
         game.on('clock:state', () => paintClockTime()),
         game.on('clock:pause', (ev) => { const msg = describeClockPause(ev); if (msg) bus.emit('kernel:toast', { text: msg }); paintClockTime(); }),
+        game.on('clock:reminder', (ev) => { if (ev && ev.kind === 'three-months') bus.emit('kernel:toast', { text: `距上次推演已满${num(ev.daysSinceInference || 90)}日（三个月结），可择机按「推演」收束朝政` }); }),
+        game.on('clock:auto-infer', () => { if (!readOnly() && game.config.aiConfig('primary').configured) runAdvance(false); }),
         game.on('clock:error', () => { bus.emit('kernel:toast', { text: '时钟结算出错，已完整回滚并暂停' }); paintClockTime(); }),
         bus.on('ui:modal', ({ open }) => { if (open) game.clock.suspendForModal('juan'); else game.clock.resumeFromModal('juan'); }),
         game.on('game:turn-result', (r) => annals(r && r.idx)),

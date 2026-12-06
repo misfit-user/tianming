@@ -12,6 +12,9 @@
 
   var TM = global.TM = global.TM || {};
   var MONTHLY_DAYS = 30;
+  var REMINDER_DAYS = 90;
+  var MAX_INTERVAL_DAYS = 180;
+  var MONTHLY_MODES = Object.freeze({ pause: 1, continue: 1, auto_infer: 1 });
   var SPEED_MS = Object.freeze({ 0: 0, 1: 2000, 2: 800, 3: 250 });
   var AUTO_PAUSE_KEYS = Object.freeze(['battle', 'interaction', 'monthly', 'modal', 'deadline', 'invalidated']);
   var DEFAULT_AUTO_PAUSE = Object.freeze({ battle: true, interaction: true, monthly: true, modal: true, deadline: true, invalidated: true });
@@ -43,6 +46,30 @@
       out[k] = (conf && typeof conf === 'object' && typeof conf[k] === 'boolean') ? conf[k] : DEFAULT_AUTO_PAUSE[k];
     }
     return out;
+  }
+
+  function _readPrefMonthlyMode(ap) {
+    var m = global.P && global.P.conf && global.P.conf.clockMonthlyMode;
+    if (m && MONTHLY_MODES[String(m)]) return String(m);
+    return (ap && ap.monthly === false) ? 'continue' : 'pause';
+  }
+
+  function hasInferenceKey() {
+    var api = global.P && global.P.api;
+    if (api && typeof api === 'object') {
+      if (String(api.key || api.apiKey || '').trim() && String(api.url || api.endpoint || api.baseUrl || '').trim()) return true;
+      if (String(api.key || api.apiKey || '').trim()) return true;
+    }
+    try {
+      if (global.localStorage && typeof global.localStorage.getItem === 'function') {
+        var raw = global.localStorage.getItem('tm_api_primary') || global.localStorage.getItem('tm_api');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && String(parsed.key || parsed.apiKey || '').trim()) return true;
+        }
+      }
+    } catch (_lsErr) { /* 无 localStorage 时按未配密钥处理 */ }
+    return false;
   }
 
   function _emit(eventName, payload) {
@@ -90,6 +117,9 @@
         inferenceSeq: 0,
         totalDaysWalked: 0,
         energyFrac: 0,
+        monthlyMode: _readPrefMonthlyMode(_readPrefAutoPause()),
+        remindedSeq: -1,
+        maxWarnedSeq: -1,
         autoPause: _readPrefAutoPause()
       };
     } else {
@@ -103,6 +133,8 @@
       if (typeof c.inferenceSeq !== 'number' || !isFinite(c.inferenceSeq)) c.inferenceSeq = 0; // arch-ok TM.Clock normalizes GM.clock schema
       if (typeof c.totalDaysWalked !== 'number' || !isFinite(c.totalDaysWalked)) c.totalDaysWalked = 0; // arch-ok TM.Clock normalizes GM.clock schema
       if (typeof c.energyFrac !== 'number' || !isFinite(c.energyFrac)) c.energyFrac = 0; // arch-ok TM.Clock normalizes GM.clock schema
+      if (typeof c.remindedSeq !== 'number' || !isFinite(c.remindedSeq)) c.remindedSeq = -1; // arch-ok TM.Clock normalizes GM.clock schema
+      if (typeof c.maxWarnedSeq !== 'number' || !isFinite(c.maxWarnedSeq)) c.maxWarnedSeq = -1; // arch-ok TM.Clock normalizes GM.clock schema
       if (!c.autoPause || typeof c.autoPause !== 'object') {
         c.autoPause = _readPrefAutoPause(); // arch-ok TM.Clock normalizes GM.clock schema
       } else {
@@ -110,6 +142,9 @@
         AUTO_PAUSE_KEYS.forEach(function (k) {
           if (typeof c.autoPause[k] !== 'boolean') c.autoPause[k] = def[k]; // arch-ok TM.Clock normalizes GM.clock schema
         });
+      }
+      if (!c.monthlyMode || !MONTHLY_MODES[String(c.monthlyMode)]) {
+        c.monthlyMode = _readPrefMonthlyMode(c.autoPause); // arch-ok TM.Clock normalizes GM.clock monthlyMode
       }
     }
     return G.clock;
@@ -134,6 +169,9 @@
     }
     if (opts && opts.autoPause && typeof opts.autoPause === 'object') {
       setAutoPause(opts.autoPause, G);
+    }
+    if (opts && opts.monthlyMode && MONTHLY_MODES[String(opts.monthlyMode)]) {
+      setMonthlyMode(opts.monthlyMode, G);
     }
     _emit('clock:state', getState(G));
     return c;
@@ -169,10 +207,74 @@
       AUTO_PAUSE_KEYS.forEach(function (k) {
         if (typeof patch[k] === 'boolean') c.autoPause[k] = patch[k]; // arch-ok TM.Clock owns GM.clock.autoPause
       });
+      if (typeof patch.monthly === 'boolean') {
+        if (!patch.monthly) c.monthlyMode = 'continue'; // arch-ok TM.Clock syncs monthlyMode with autoPause.monthly
+        else if (c.monthlyMode === 'continue') c.monthlyMode = 'pause'; // arch-ok TM.Clock syncs monthlyMode with autoPause.monthly
+      }
     }
     var next = getAutoPause(G);
     _emit('clock:state', getState(G));
     return next;
+  }
+
+  function getMonthlyMode(G) {
+    G = _gm(G);
+    var c = G ? ensure(G) : null;
+    if (c && c.monthlyMode && MONTHLY_MODES[String(c.monthlyMode)]) return String(c.monthlyMode);
+    return _readPrefMonthlyMode(_readPrefAutoPause());
+  }
+
+  function setMonthlyMode(mode, G) {
+    var m = String(mode || '').trim();
+    if (!MONTHLY_MODES[m]) return getMonthlyMode(G);
+    G = _gm(G);
+    if (G) {
+      var c = ensure(G);
+      c.monthlyMode = m; // arch-ok TM.Clock owns GM.clock.monthlyMode
+      c.autoPause.monthly = (m !== 'continue'); // arch-ok TM.Clock syncs autoPause.monthly with monthlyMode
+    }
+    _emit('clock:state', getState(G));
+    return m;
+  }
+
+  // 总纲 5.7：推演大小跟着时段走，估算距上次日数、待办回案、调用规模
+  function estimateInferenceScale(G) {
+    G = _gm(G);
+    var c = G ? ensure(G) : null;
+    var day = G ? _nowDay(G) : 0;
+    var elapsed = c ? Math.max(0, day - c.lastInferenceDay) : 0;
+    var tl = (TM.Timeline && typeof TM.Timeline.stats === 'function' && G)
+      ? TM.Timeline.stats(G)
+      : { pending: 0, pendingPublic: 0, pendingReview: 0 };
+    var marches = (G && Array.isArray(G.marchOrders))
+      ? G.marchOrders.filter(function (o) { return o && o.status === 'marching'; }).length
+      : 0;
+    var depth = String((global.P && global.P.conf && global.P.conf.aiCallDepth) || 'full');
+    var fullCalls = depth === 'lite' ? 10 : depth === 'standard' ? 14 : 18;
+    var scale, label, estCalls;
+    if (elapsed <= 5 && tl.pendingReview === 0) {
+      scale = 'light';
+      label = '轻推';
+      estCalls = Math.min(4, fullCalls);
+    } else if (elapsed < 21 && tl.pendingReview <= 2) {
+      scale = 'medium';
+      label = '中推';
+      estCalls = Math.max(4, Math.round(fullCalls * 0.6));
+    } else {
+      scale = 'full';
+      label = '全推';
+      estCalls = fullCalls;
+    }
+    return {
+      elapsedDays: elapsed,
+      monthlySinceInference: Math.floor(elapsed / MONTHLY_DAYS),
+      pendingReviews: tl.pendingReview || 0,
+      pendingTimeline: tl.pending || 0,
+      activeMarches: marches,
+      scale: scale,
+      label: label,
+      estCalls: estCalls
+    };
   }
 
   function _hasModalLocks() {
@@ -216,7 +318,11 @@
       inferenceSeq: c ? c.inferenceSeq : 0,
       totalDaysWalked: c ? c.totalDaysWalked : 0,
       timelinePending: tlStats.pending,
+      timelinePendingPublic: tlStats.pendingPublic,
       timelineReview: tlStats.pendingReview,
+      monthlyMode: getMonthlyMode(G),
+      inferenceScale: estimateInferenceScale(G),
+      maxIntervalReached: sinceInference >= MAX_INTERVAL_DAYS,
       autoPause: getAutoPause(G),
       lastPauseReason: _lastPauseReason
     };
@@ -266,6 +372,12 @@
       if (G.busy || G._endTurnBusy || _monthlyBusy) return getState(G);
       if (TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice()) {
         _lastPauseReason = { kind: 'interaction', detail: 'pending-meeting' };
+        _emit('clock:pause', { reason: _lastPauseReason, state: getState(G) });
+        return getState(G);
+      }
+      var curSpan = Math.max(0, _nowDay(G) - G.clock.lastInferenceDay);
+      if (curSpan >= MAX_INTERVAL_DAYS && hasInferenceKey()) {
+        _lastPauseReason = { kind: 'max-interval', detail: 'max-interval', daysSinceInference: curSpan };
         _emit('clock:pause', { reason: _lastPauseReason, state: getState(G) });
         return getState(G);
       }
@@ -597,6 +709,12 @@
       pause({ kind: 'interaction', detail: 'pending-meeting' });
       return { ok: false, reason: 'pending-meeting' };
     }
+    var preSpan = Math.max(0, _nowDay(G) - c.lastInferenceDay);
+    var enforceMax = typeof opts.enforceMaxInterval === 'boolean' ? opts.enforceMaxInterval : hasInferenceKey();
+    if (preSpan >= MAX_INTERVAL_DAYS && enforceMax) {
+      pause({ kind: 'max-interval', detail: 'max-interval', daysSinceInference: preSpan });
+      return { ok: false, reason: 'max-interval' };
+    }
 
     _tickBusy = true;
     var t0 = Date.now();
@@ -617,13 +735,20 @@
       }
       c.totalDaysWalked = (Number(c.totalDaysWalked) || 0) + 1; // arch-ok TM.Clock tracks walked days
 
-      // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期）
+      // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期 / 地方状态按日到期）
       var timelineResult = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
       if (TM.Timeline && typeof TM.Timeline.advanceToDay === 'function') {
         try {
           timelineResult = TM.Timeline.advanceToDay(G, toDay, { silent: opts.silent === true }) || timelineResult;
         } catch (_tlErr) {
           if (global.console && console.warn) console.warn('[TM.Clock] timeline:', _tlErr);
+        }
+      }
+      if (TM.RegionStatus && typeof TM.RegionStatus.expireByDay === 'function') {
+        try {
+          TM.RegionStatus.expireByDay(G, toDay);
+        } catch (_rsErr) {
+          if (global.console && console.warn) console.warn('[TM.Clock] regionStatus expire:', _rsErr);
         }
       }
 
@@ -667,7 +792,7 @@
         catch (_daErr) { /* 日常往来局部异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] daily activities:', _daErr); }
       }
 
-      // 5. 精力按日平滑回复（30 日回满上限）
+      // 5. 精力按日平滑回复（30 日回满上限；当前附身角色 + 其余暂存精力角色同步回复）
       if (typeof G._energy === 'number' && isFinite(G._energy)) {
         var eMax = Number(G._energyMax) || 100;
         if (G._energy < eMax) {
@@ -681,6 +806,9 @@
         } else {
           c.energyFrac = 0; // arch-ok TM.Clock resets energy remainder at cap
         }
+      }
+      if (TM.Player && typeof TM.Player.tickPersonEnergies === 'function') {
+        TM.Player.tickPersonEnergies(G, 1);
       }
 
       // 6. 自动暂停判定（战事受阻 / 依据失效回案 / 期限到期 / 交互待答）
@@ -714,12 +842,38 @@
       var monthlyDue = (toDay - c.lastMonthlyDay) >= c.monthlyDays;
       _tickBusy = false;
 
+      var autoInferTriggered = false;
       if (monthlyDue && !opts.skipMonthly) {
         monthlyResult = await runMonthlySettlement(G, { silent: opts.silent !== false, throwOnError: !opts.fromTimer });
         monthlyRan = !!(monthlyResult && monthlyResult.ok);
-        if (monthlyRan && ap.monthly) {
-          pauseReasons.push({ kind: 'monthly', detail: 'monthly-complete' });
+        if (monthlyRan) {
+          var mMode = getMonthlyMode(G);
+          if (mMode === 'auto_infer') {
+            var keyOk = typeof opts.hasKey === 'boolean' ? opts.hasKey : hasInferenceKey();
+            if (keyOk) {
+              autoInferTriggered = true;
+              pauseReasons.push({ kind: 'auto-infer', detail: 'monthly-auto-infer' });
+            } else {
+              pauseReasons.push({ kind: 'monthly', detail: 'monthly-auto-infer-nokey' });
+            }
+          } else if (mMode === 'pause' && ap.monthly) {
+            pauseReasons.push({ kind: 'monthly', detail: 'monthly-complete' });
+          }
         }
+      }
+
+      // 8. 满三节（90 日）温和提醒与 180 日上限强制停钟（总纲 5.7）
+      var postDay = _nowDay(G);
+      var postSpan = Math.max(0, postDay - c.lastInferenceDay);
+      var reminderHit = null;
+      if (postSpan >= REMINDER_DAYS && c.remindedSeq !== c.inferenceSeq) {
+        c.remindedSeq = c.inferenceSeq; // arch-ok TM.Clock marks 90-day reminder shown for current inference cycle
+        reminderHit = { kind: 'three-months', daysSinceInference: postSpan, monthlySinceInference: Math.floor(postSpan / MONTHLY_DAYS) };
+        _emit('clock:reminder', reminderHit);
+      }
+      if (postSpan >= MAX_INTERVAL_DAYS && (enforceMax || c.maxWarnedSeq !== c.inferenceSeq)) {
+        c.maxWarnedSeq = c.inferenceSeq; // arch-ok TM.Clock marks 180-day ceiling reached for current inference cycle
+        pauseReasons.unshift({ kind: 'max-interval', detail: 'max-interval', daysSinceInference: postSpan, keyless: !enforceMax });
       }
 
       if (pauseReasons.length > 0 && _speed > 0) {
@@ -729,7 +883,7 @@
       var dayResult = {
         ok: true,
         fromDay: fromDay,
-        toDay: _nowDay(G),
+        toDay: postDay,
         turn: G.turn,
         timeline: timelineResult,
         armiesMoved: armiesMoved,
@@ -737,10 +891,13 @@
         newBlocked: newBlocked,
         monthlyRan: monthlyRan,
         monthlyResult: monthlyResult,
+        autoInferTriggered: autoInferTriggered,
+        reminder: reminderHit,
         pauseReasons: pauseReasons,
         ms: Math.max(0, Date.now() - t0)
       };
       _emit('clock:day', dayResult);
+      if (autoInferTriggered) _emit('clock:auto-infer', { day: postDay, monthlySeq: c.monthlySeq, scale: estimateInferenceScale(G) });
       _emit('clock:state', getState(G));
       return dayResult;
     } catch (err) {
@@ -763,7 +920,8 @@
       toDay: day,
       elapsedDays: Math.max(0, day - c.lastInferenceDay),
       inferenceSeq: c.inferenceSeq,
-      monthlySeq: c.monthlySeq
+      monthlySeq: c.monthlySeq,
+      scale: estimateInferenceScale(G)
     };
   }
 
@@ -805,6 +963,8 @@
   TM.Clock = {
     version: 1,
     MONTHLY_DAYS: MONTHLY_DAYS,
+    REMINDER_DAYS: REMINDER_DAYS,
+    MAX_INTERVAL_DAYS: MAX_INTERVAL_DAYS,
     SPEED_MS: SPEED_MS,
     DEFAULT_AUTO_PAUSE: DEFAULT_AUTO_PAUSE,
     ensure: ensure,
@@ -813,6 +973,10 @@
     getState: getState,
     getAutoPause: getAutoPause,
     setAutoPause: setAutoPause,
+    getMonthlyMode: getMonthlyMode,
+    setMonthlyMode: setMonthlyMode,
+    hasInferenceKey: hasInferenceKey,
+    estimateInferenceScale: estimateInferenceScale,
     setSpeed: setSpeed,
     pause: pause,
     togglePause: togglePause,

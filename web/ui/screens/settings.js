@@ -252,10 +252,18 @@ export function openSettings({ tab = 'ai' } = {}) {
 
   // ---------- 玩法 ----------
   function playPane() {
+    const monthlyRow = row('走满三十日',
+      qianzi([
+        { value: 'pause', label: '满月停钟' },
+        { value: 'continue', label: '不停续行' },
+        { value: 'auto_infer', label: '自动推演' }
+      ], { value: cfg.clockMonthlyMode(), onchange: (v) => { try { cfg.setClockMonthlyMode(v); render(); } catch (e) { toast(e.message); } } }),
+      '每走满三十日自动完成代码月结后的动作；选「自动推演」而未配密钥时自动降级为停钟提示。');
     return h('div.st-form',
       h('p.st-lead', '诸开关随点随存，作用于此后的推演。标「实验」者尚在试行。'),
       cfg.toggles().map((g) => h('section.st-group', h('h5', g.group),
-        h('div.st-toggles', g.rows.map((r) => kaiguan(r.label, { checked: r.on, onchange: (on) => { try { cfg.setToggle(r.key, on); } catch (e) { toast(e.message); } } }))))));
+        g.group === '即时时钟' ? monthlyRow : null,
+        h('div.st-toggles', g.rows.map((r) => kaiguan(r.label, { checked: r.on, onchange: (on) => { try { cfg.setToggle(r.key, on); if (r.key === 'clock:monthly') render(); } catch (e) { toast(e.message); } } }))))));
   }
 
   renderTabs();

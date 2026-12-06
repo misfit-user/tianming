@@ -19,6 +19,9 @@
   var HISTORY_LIMIT = 200;
   var REVIEW_LIMIT = 100;
   var PROMPT_CAP = 30;
+  var MAX_HORIZON_DAYS = 30;
+  var ROUTE_KM_STANDARD = 100;
+  var ROUTE_KM_URGENT = 300;
   var VALID_KINDS = { arrival: 1, due: 1, deadline: 1 };
   var FORBIDDEN_PATH_SEG = { __proto__: 1, constructor: 1, prototype: 1 };
 
@@ -253,13 +256,35 @@
       if (fReg && fReg.ledgers && fReg.ledgers[res] && typeof fReg.ledgers[res].stock === 'number') return fReg.ledgers[res].stock;
       return null;
     }
-    if (!box || typeof box !== 'object') return null;
+    if (!box || typeof box !== 'object') {
+      if ((acc === 'guoku' || acc === 'central') && res === 'money' && G && G.fiscal && typeof G.fiscal.treasury === 'number' && isFinite(G.fiscal.treasury)) {
+        return G.fiscal.treasury;
+      }
+      return null;
+    }
     if (box.ledgers && box.ledgers[res] && typeof box.ledgers[res].stock === 'number' && isFinite(box.ledgers[res].stock)) {
       return box.ledgers[res].stock;
     }
     if (typeof box[res] === 'number' && isFinite(box[res])) return box[res];
     if (res === 'money' && typeof box.balance === 'number' && isFinite(box.balance)) return box.balance;
+    if ((acc === 'guoku' || acc === 'central') && res === 'money' && G && G.fiscal && typeof G.fiscal.treasury === 'number' && isFinite(G.fiscal.treasury)) {
+      return G.fiscal.treasury;
+    }
     return null;
+  }
+
+  function _isCharDead(ch) {
+    if (!ch) return true;
+    if (ch.alive === false || ch.dead === true || ch.executed === true) return true;
+    var st = String(ch.status || '').toLowerCase();
+    return st === 'dead' || st === 'executed' || st === 'deceased';
+  }
+
+  function _armyTroops(a) {
+    if (!a) return 0;
+    var raw = a.soldiers != null ? a.soldiers : (a.size != null ? a.size : a.strength);
+    var n = Number(raw);
+    return isFinite(n) && n > 0 ? n : 0;
   }
 
   function _readSafePath(obj, pathStr) {
@@ -283,14 +308,14 @@
       var ch = _findChar(G, b);
       var label = b.name || b.charId || b.id || '相关人物';
       if (!ch) return { ok: false, reason: label + '已不在册', failedBasis: b };
-      if (ch.alive === false || ch.dead === true) return { ok: false, reason: (ch.name || label) + '已身故', failedBasis: b };
+      if (_isCharDead(ch)) return { ok: false, reason: (ch.name || label) + '已身故', failedBasis: b };
       return { ok: true };
     }
     if (type === 'char_in_office') {
       var ch2 = _findChar(G, b);
       var label2 = b.name || b.charId || b.id || '相关官员';
       if (!ch2) return { ok: false, reason: label2 + '已不在册', failedBasis: b };
-      if (ch2.alive === false || ch2.dead === true) return { ok: false, reason: (ch2.name || label2) + '已身故，不在其任', failedBasis: b };
+      if (_isCharDead(ch2)) return { ok: false, reason: (ch2.name || label2) + '已身故，不在其任', failedBasis: b };
       if (!_charHoldsOffice(G, ch2, b)) {
         var posLabel = b.position || b.officeId || '原职';
         return { ok: false, reason: (ch2.name || label2) + '已离任（不再任' + posLabel + '）', failedBasis: b };
@@ -300,7 +325,7 @@
     if (type === 'army_present') {
       var army = _findArmy(G, b);
       var aLabel = b.armyName || b.name || b.armyId || b.id || '相关军队';
-      if (!army || army.destroyed || army.disbanded || !(Number(army.soldiers) > 0)) {
+      if (!army || army.destroyed || army.disbanded || _armyTroops(army) <= 0) {
         return { ok: false, reason: aLabel + '已溃散或裁撤', failedBasis: b };
       }
       if (b.regionId || b.regionName) {
@@ -339,7 +364,7 @@
       var ch3 = _findChar(G, b);
       var label3 = b.name || b.charId || b.id || '相关人物';
       if (!ch3) return { ok: false, reason: label3 + '已不在册', failedBasis: b };
-      if (ch3.alive === false || ch3.dead === true) return { ok: false, reason: (ch3.name || label3) + '已身故', failedBasis: b };
+      if (_isCharDead(ch3)) return { ok: false, reason: (ch3.name || label3) + '已身故', failedBasis: b };
       var cRid = String(ch3.regionId || ch3.currentRegionId || '');
       var cLoc = String(ch3.location || ch3.station || _regionNameOf(G, cRid) || '').trim();
       var okRid = b.regionId ? cRid === String(b.regionId) : false;
@@ -497,6 +522,15 @@
 
   // ───────────────────────── 日拍推进（5.3 第 2 步）─────────────────────────
 
+  function _slimReceipt(r) {
+    if (!r || typeof r !== 'object') return r == null ? null : { value: _clip(r, 120) };
+    var out = { applied: r.applied !== false };
+    if (r.applierOk != null) out.applierOk = !!r.applierOk;
+    if (r.summary) out.summary = _clip(r.summary, 160);
+    if (typeof r.count === 'number') out.count = r.count;
+    return out;
+  }
+
   function _executeEntry(G, entry, toDay, opts) {
     var payload = entry.payload && typeof entry.payload === 'object' ? entry.payload : {};
     var customName = payload.handler ? String(payload.handler) : '';
@@ -508,12 +542,13 @@
         if (hRes && hRes.ok === false) {
           return { ok: false, reason: hRes.reason || '兑现处理器拒绝执行' };
         }
-        return { ok: true, receipt: hRes || { applied: true } };
+        return { ok: true, receipt: _slimReceipt(hRes || { applied: true }) };
       }
       if (payload.aiChanges && typeof global.applyAITurnChanges === 'function') {
         var apRes = global.applyAITurnChanges(_clone(payload.aiChanges));
-        if (apRes && apRes.ok === false) {
-          return { ok: false, reason: (apRes.reason || '写口落账未通过') };
+        if (apRes && (apRes.ok === false || (Array.isArray(apRes.errors) && apRes.errors.length > 0 && apRes.applied === 0))) {
+          var errMsg = apRes.reason || (Array.isArray(apRes.errors) && apRes.errors[0] ? String(apRes.errors[0]) : '写口落账未通过');
+          return { ok: false, reason: errMsg };
         }
         return { ok: true, receipt: { applied: true, applierOk: true } };
       }
@@ -525,7 +560,7 @@
       if (r2 && r2.ok === false) {
         return { ok: false, reason: r2.reason || '处理器执行失败' };
       }
-      return { ok: true, receipt: r2 || { applied: true } };
+      return { ok: true, receipt: _slimReceipt(r2 || { applied: true }) };
     }
     return { ok: true, receipt: { applied: true } };
   }
@@ -568,6 +603,7 @@
           day: entry.day,
           resolvedDay: day,
           kind: entry.kind,
+          visibility: entry.visibility,
           status: 'invalidated',
           title: entry.title,
           summary: entry.summary,
@@ -577,7 +613,9 @@
         };
         _pushBounded(tl.pendingReview, revInv, REVIEW_LIMIT);
         out.invalidated.push(revInv);
-        _note('【作废回案】' + entry.title + '（原定第' + entry.day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        if (entry.visibility === 'public') {
+          _note('【作废回案】' + entry.title + '（原定第' + entry.day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        }
         _emit('timeline:invalidated', revInv);
         continue;
       }
@@ -599,6 +637,7 @@
           day: entry.day,
           resolvedDay: day,
           kind: entry.kind,
+          visibility: entry.visibility,
           status: 'invalidated',
           title: entry.title,
           summary: entry.summary,
@@ -608,7 +647,9 @@
         };
         _pushBounded(tl.pendingReview, revErr, REVIEW_LIMIT);
         out.invalidated.push(revErr);
-        _note('【作废回案】' + entry.title + '（第' + day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        if (entry.visibility === 'public') {
+          _note('【作废回案】' + entry.title + '（第' + day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
+        }
         _emit('timeline:invalidated', revErr);
         continue;
       }
@@ -755,14 +796,134 @@
     return lines.join('\n');
   }
 
+  function _resolveRouteMinDays(G, d) {
+    if (!G || !d || (!d.fromRegion && !d.fromRegionId) || (!d.toRegion && !d.toRegionId)) return 0;
+    var map = G.mapData || G.map;
+    var R = TM.MapRouteDays;
+    if (!map || !R || typeof R.planRoute !== 'function') return 0;
+    var fromRef = d.fromRegionId != null ? String(d.fromRegionId) : String(d.fromRegion || '').trim();
+    var toRef = d.toRegionId != null ? String(d.toRegionId) : String(d.toRegion || '').trim();
+    if (!fromRef || !toRef) return 0;
+    var resolveId = function (ref) {
+      var regs = Array.isArray(map.regions) ? map.regions : [];
+      for (var i = 0; i < regs.length; i++) {
+        var r = regs[i];
+        if (!r) continue;
+        if (String(r.id || '') === ref || String(r.name || '').trim() === ref) return String(r.id);
+      }
+      return ref;
+    };
+    var fromId = resolveId(fromRef), toId = resolveId(toRef);
+    if (fromId === toId) return 0;
+    var route;
+    try { route = R.planRoute(map, fromId, toId, { mode: 'land' }); }
+    catch (_e) { return 0; }
+    if (!route || route.status !== 'reachable' || !(Number(route.km) > 0)) return 0;
+    var kmPerDay = d.urgent ? ROUTE_KM_URGENT : ROUTE_KM_STANDARD;
+    return Math.max(1, Math.ceil(Number(route.km) / kmPerDay));
+  }
+
+  // 推演结果写回未来排期/改判/撤销（总纲 5.5 节，时钟·时3）
+  function applyInferenceDirectives(G, directives, opts) {
+    G = _gm(G);
+    opts = opts || {};
+    var out = { ok: true, applied: [], rejected: [] };
+    if (!G || !Array.isArray(directives) || !directives.length) return out;
+    ensure(G);
+    var curDay = _nowDay(G);
+    var horizon = isFinite(Number(opts.maxHorizonDays)) && Number(opts.maxHorizonDays) > 0
+      ? Math.floor(Number(opts.maxHorizonDays))
+      : MAX_HORIZON_DAYS;
+    var infSeq = Number(opts.inferenceSeq) || (G.clock ? Number(G.clock.inferenceSeq) || 0 : 0);
+
+    for (var i = 0; i < directives.length; i++) {
+      var d = directives[i];
+      if (!d || typeof d !== 'object') {
+        out.rejected.push({ index: i, reason: '排期指令格式无效' });
+        continue;
+      }
+      var act = String(d.action || 'schedule').toLowerCase().trim();
+      if (act === 'cancel') {
+        var cRes = cancel(G, d.id, d.reason || '推演改判撤销');
+        if (cRes.ok) out.applied.push({ index: i, action: 'cancel', id: d.id });
+        else out.rejected.push({ index: i, action: 'cancel', id: d.id || '', reason: cRes.reason === 'not-pending' ? '条目已兑现或不存在，不可撤销' : cRes.reason });
+        continue;
+      }
+      var targetDay = isFinite(Number(d.day)) ? Math.floor(Number(d.day))
+        : (isFinite(Number(d.afterDays)) ? curDay + Math.max(0, Math.ceil(Number(d.afterDays))) : NaN);
+      var routeMin = _resolveRouteMinDays(G, d);
+      var minTravel = Math.max(Number(d.minTravelDays) || 0, routeMin);
+
+      if (act === 'reschedule' || act === 'update') {
+        if (isFinite(targetDay) && targetDay > curDay + horizon) {
+          out.rejected.push({ index: i, action: 'reschedule', id: d.id || '', reason: '改判日期超出排演期上限（至多 ' + horizon + ' 日），留待下次推演' });
+          continue;
+        }
+        var patch = { minTravelDays: minTravel > 0 ? minTravel : undefined };
+        if (isFinite(targetDay)) patch.day = targetDay;
+        if (d.title !== undefined) patch.title = d.title;
+        if (d.summary !== undefined) patch.summary = d.summary;
+        if (Array.isArray(d.basis)) patch.basis = d.basis;
+        if (d.payload !== undefined) patch.payload = d.payload;
+        if (d.visibility !== undefined) patch.visibility = d.visibility;
+        if (typeof d.autoPause === 'boolean') patch.autoPause = d.autoPause;
+        var rRes = reschedule(G, d.id, patch);
+        if (rRes.ok) out.applied.push({ index: i, action: 'reschedule', id: rRes.entry.id, day: rRes.entry.day });
+        else out.rejected.push({ index: i, action: 'reschedule', id: d.id || '', reason: rRes.reason === 'not-pending' ? '条目已兑现或不存在，不可改判' : rRes.reason });
+        continue;
+      }
+
+      if (act !== 'schedule' && act !== 'add') {
+        out.rejected.push({ index: i, action: act, reason: '未知排期动作：' + act });
+        continue;
+      }
+      if (!isFinite(targetDay)) {
+        out.rejected.push({ index: i, action: 'schedule', title: d.title || '', reason: '缺少目标日期（day 或 afterDays）' });
+        continue;
+      }
+      var effDay = targetDay;
+      if (minTravel > 0 && effDay < curDay + minTravel) effDay = curDay + minTravel;
+      if (effDay > curDay + horizon) {
+        out.rejected.push({ index: i, action: 'schedule', title: d.title || '', day: effDay, reason: '超出排演期上限（至多 ' + horizon + ' 日），留待下次推演' });
+        continue;
+      }
+      var sRes = schedule(G, {
+        id: d.id,
+        day: effDay,
+        minTravelDays: minTravel,
+        kind: d.kind || 'due',
+        title: d.title || d.summary || '推演排期',
+        summary: d.summary || d.title || '',
+        basis: Array.isArray(d.basis) ? d.basis : [],
+        payload: d.payload != null ? d.payload : null,
+        source: Object.assign({ inferenceSeq: infSeq }, d.source && typeof d.source === 'object' ? d.source : {}),
+        visibility: d.visibility,
+        autoPause: d.autoPause
+      });
+      if (sRes.ok) out.applied.push({ index: i, action: 'schedule', id: sRes.id, day: sRes.entry.day, title: sRes.entry.title });
+      else out.rejected.push({ index: i, action: 'schedule', title: d.title || '', reason: sRes.reason || '排期失败' });
+    }
+
+    if (out.rejected.length && opts.recordUnapplied !== false && typeof global.recordUnappliedChange === 'function') {
+      for (var ri = 0; ri < out.rejected.length; ri++) {
+        try {
+          global.recordUnappliedChange('timeline_schedules', out.rejected[ri], out.rejected[ri].reason, 'timeline');
+        } catch (_ruErr) { /* 回执记账异常不阻断排期结果返回 */ }
+      }
+    }
+    return out;
+  }
+
   TM.Timeline = {
     version: VERSION,
+    MAX_HORIZON_DAYS: MAX_HORIZON_DAYS,
     ensure: ensure,
     schedule: schedule,
     reschedule: reschedule,
     cancel: cancel,
     checkBasis: checkBasis,
     advanceToDay: advanceToDay,
+    applyInferenceDirectives: applyInferenceDirectives,
     registerHandler: registerHandler,
     unregisterHandler: unregisterHandler,
     listPending: listPending,

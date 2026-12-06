@@ -25,7 +25,11 @@ function fallbackState() {
     inferenceSeq: 0,
     totalDaysWalked: 0,
     timelinePending: 0,
+    timelinePendingPublic: 0,
     timelineReview: 0,
+    monthlyMode: 'pause',
+    inferenceScale: { elapsedDays: 0, monthlySinceInference: 0, pendingReviews: 0, pendingTimeline: 0, activeMarches: 0, scale: 'light', label: '轻推', estCalls: 4 },
+    maxIntervalReached: false,
     autoPause: { ...DEFAULT_AUTO_PAUSE },
     lastPauseReason: null
   };
@@ -57,6 +61,10 @@ export function setAutoPause(patch) {
       if (typeof patch[k] === 'boolean') next[k] = patch[k];
     }
     w.P.conf.clockAutoPause = next;
+    if (typeof patch.monthly === 'boolean') {
+      if (!patch.monthly) w.P.conf.clockMonthlyMode = 'continue';
+      else if (w.P.conf.clockMonthlyMode === 'continue') w.P.conf.clockMonthlyMode = 'pause';
+    }
     try {
       if (typeof w.saveP === 'function') w.saveP({ light: true });
     } catch (_e) { /* 偏好落盘失败不阻断本局生效 */ }
@@ -66,12 +74,41 @@ export function setAutoPause(patch) {
   return autoPause();
 }
 
+export function monthlyMode() {
+  const clk = C();
+  if (clk && typeof clk.getMonthlyMode === 'function') return clk.getMonthlyMode(G());
+  const m = w.P && w.P.conf && w.P.conf.clockMonthlyMode;
+  return ['pause', 'continue', 'auto_infer'].includes(m) ? m : (autoPause().monthly ? 'pause' : 'continue');
+}
+
+export function setMonthlyMode(mode) {
+  const m = String(mode || '').trim();
+  if (!['pause', 'continue', 'auto_infer'].includes(m)) return monthlyMode();
+  if (w.P) {
+    w.P.conf = w.P.conf || {};
+    w.P.conf.clockMonthlyMode = m;
+    const ap = autoPause();
+    w.P.conf.clockAutoPause = { ...ap, monthly: m !== 'continue' };
+    try {
+      if (typeof w.saveP === 'function') w.saveP({ light: true });
+    } catch (_e) { /* 偏好落盘失败不阻断本局生效 */ }
+  }
+  const clk = C();
+  if (clk && typeof clk.setMonthlyMode === 'function') return clk.setMonthlyMode(m, G());
+  return m;
+}
+
 export function enable(opts = {}) {
   const clk = C();
   const g = G();
   if (!clk || !g) return state();
   const pref = w.P && w.P.conf && w.P.conf.clockAutoPause;
-  clk.enable(g, { ...opts, ...(pref && typeof pref === 'object' ? { autoPause: pref } : {}) });
+  const prefMode = w.P && w.P.conf && w.P.conf.clockMonthlyMode;
+  clk.enable(g, {
+    ...opts,
+    ...(pref && typeof pref === 'object' ? { autoPause: pref } : {}),
+    ...(prefMode ? { monthlyMode: prefMode } : {})
+  });
   return clk.getState(g);
 }
 
@@ -121,7 +158,7 @@ export function installClockBridge(bus) {
   const clk = C();
   if (!clk || typeof clk.on !== 'function') return;
   bridged = true;
-  for (const ev of ['clock:day', 'clock:month', 'clock:monthly:start', 'clock:state', 'clock:pause', 'clock:error']) {
+  for (const ev of ['clock:day', 'clock:month', 'clock:monthly:start', 'clock:state', 'clock:pause', 'clock:reminder', 'clock:auto-infer', 'clock:error']) {
     clk.on(ev, (payload) => bus.emit(ev, payload || {}));
   }
 }

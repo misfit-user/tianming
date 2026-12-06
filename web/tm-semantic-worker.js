@@ -24,6 +24,7 @@
 
 var _pipe = null;
 var _loadSource = '';
+var _pooling = 'cls';
 
 function _post(o) { try { self.postMessage(o); } catch (_) {} }
 
@@ -75,6 +76,7 @@ async function _init(opts) {
     }
   };
   var modelName = opts.modelName || 'Xenova/bge-small-zh-v1.5';
+  _pooling = opts.pooling || 'cls';
   try {
     _pipe = await transformers.pipeline('feature-extraction', modelName, pipeOpts);
   } catch (mirrorErr) {
@@ -103,9 +105,10 @@ self.onmessage = async function (ev) {
       if (!_pipe) { _post({ id: m.id, ok: false, err: 'pipeline not ready' }); return; }
       var texts = Array.isArray(m.texts) ? m.texts : [];
       var vecs = [];
+      var pooling = m.pooling || _pooling || 'cls';
       for (var i = 0; i < texts.length; i++) {
-        var t = String(texts[i] || '').slice(0, 512); // bge-small 最大 512 tokens
-        var out = await _pipe(t, { pooling: 'mean', normalize: true });
+        var t = String(texts[i] || '').slice(0, 512); // bge-small/base 最大 512 tokens
+        var out = await _pipe(t, { pooling: pooling, normalize: true });
         vecs.push(Array.from(out.data));
       }
       _post({ id: m.id, ok: true, vecs: vecs });

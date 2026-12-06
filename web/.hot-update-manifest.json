@@ -6096,13 +6096,13 @@
     },
     {
       "path": "tm-semantic-recall.js",
-      "sha256": "ef15a574eb6ecdcd1ed05d00d217797ca3f42203849581c99776c6222d427e71",
-      "size": 49828
+      "sha256": "16e2ccdf8c5c71a129e95b79d4c8d443706dd1d85c0ae92f9597a8169f2a0611",
+      "size": 53709
     },
     {
       "path": "tm-semantic-worker.js",
-      "sha256": "21569a65781f6f06424448180b064ad3758d0dcfbf1f7a1e0bd78b096a5c5cab",
-      "size": 5479
+      "sha256": "45047d418801e7ac83955fa486cea3d29db1a8c375bade92b561fe82df9165b3",
+      "size": 5595
     },
     {
       "path": "tm-shanhe-runtime.js",
@@ -6181,7 +6181,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "680f8ff3b26cc6ae173d299b9d8825925c5076d5c15ea73f0948c26754d6787c",
+      "sha256": "fd5c44fcf9ca0411fe785e4b3b72aea3c071d5a756d104ab58a4655841f16d6c",
       "size": 145036
     },
     {

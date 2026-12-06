@@ -26,6 +26,43 @@
     try { return new URL(relative, base).href; } catch (_) { return relative; }
   }
 
+  var BGE_ZH_QUERY_INSTRUCTION = '为这个句子生成表示以用于检索相关文章：';
+  var MODEL_PROFILES = {
+    'bge-small-zh-v1.5': {
+      profile: 'bge-small-zh-v1.5',
+      modelName: 'Xenova/bge-small-zh-v1.5',
+      modelVersion: 'bge-small-zh-v1.5:cls-qinst-v3',
+      pooling: 'cls',
+      queryInstruction: BGE_ZH_QUERY_INSTRUCTION
+    },
+    'bge-base-zh-v1.5': {
+      profile: 'bge-base-zh-v1.5',
+      modelName: 'Xenova/bge-base-zh-v1.5',
+      modelVersion: 'bge-base-zh-v1.5:cls-qinst-v3',
+      pooling: 'cls',
+      queryInstruction: BGE_ZH_QUERY_INSTRUCTION
+    }
+  };
+
+  function _resolveProfile(ref) {
+    var key = String(ref || '').trim();
+    if (!key) return MODEL_PROFILES['bge-small-zh-v1.5'];
+    if (MODEL_PROFILES[key]) return MODEL_PROFILES[key];
+    var stripped = key.replace(/^Xenova\//i, '').replace(/^BAAI\//i, '');
+    if (MODEL_PROFILES[stripped]) return MODEL_PROFILES[stripped];
+    return MODEL_PROFILES['bge-small-zh-v1.5'];
+  }
+
+  function _configuredModelRef() {
+    try {
+      return (typeof P !== 'undefined' && P && P.conf && P.conf.semanticRecallModel)
+        ? String(P.conf.semanticRecallModel).trim()
+        : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   var STATE = {
     enabled: false,        // 玩家开关
     modelReady: false,     // 模型加载完成
@@ -42,8 +79,11 @@
     loadGeneration: 0,
     sessionToken: '',
     _idxLoadTried: false,
-    modelVersion: 'bge-small-zh-v1.5:index-v2',
-    modelName: 'Xenova/bge-small-zh-v1.5',
+    modelProfile: 'bge-small-zh-v1.5',
+    modelVersion: MODEL_PROFILES['bge-small-zh-v1.5'].modelVersion,
+    modelName: MODEL_PROFILES['bge-small-zh-v1.5'].modelName,
+    pooling: MODEL_PROFILES['bge-small-zh-v1.5'].pooling,
+    queryInstruction: MODEL_PROFILES['bge-small-zh-v1.5'].queryInstruction,
     threshold: 0.45, // S1(2026-06-03): 0.55->0.45 放松(bge-small-zh 0.55 偏严·ST 建议 0.3-0.5)·call-site 可经 P.conf.semanticRecallThreshold 覆盖
 
     error: null,
@@ -199,10 +239,36 @@
       // (a) Electron 端·若本地预打包 vendor/models 存在·优先用本地
       // (b) 网页端·首选 hf-mirror.com（CN 友好）·失败回退 huggingface.co
       var localModelRoot = semanticAssetURL('./vendor/models/');
-      var localModelPath = localModelRoot + STATE.modelName + '/';
-      var hasLocalModel = await probeSemanticAsset(localModelPath + 'config.json') &&
-                           await probeSemanticAsset(localModelPath + 'tokenizer.json') &&
-                           await probeSemanticAsset(localModelPath + 'onnx/model_quantized.onnx');
+      var explicitRef = _configuredModelRef();
+      var chosen = explicitRef ? _resolveProfile(explicitRef) : _resolveProfile(STATE.modelProfile);
+      async function _hasLocalFor(modelName) {
+        var dir = localModelRoot + modelName + '/';
+        return await probeSemanticAsset(dir + 'config.json') &&
+               await probeSemanticAsset(dir + 'tokenizer.json') &&
+               await probeSemanticAsset(dir + 'onnx/model_quantized.onnx');
+      }
+      var hasLocalModel = false;
+      if (!explicitRef && chosen.profile === 'bge-small-zh-v1.5') {
+        var baseProfile = MODEL_PROFILES['bge-base-zh-v1.5'];
+        if (await _hasLocalFor(baseProfile.modelName)) {
+          chosen = baseProfile;
+          hasLocalModel = true;
+        }
+      }
+      if (chosen.modelVersion !== STATE.modelVersion) {
+        STATE.modelProfile = chosen.profile;
+        STATE.modelName = chosen.modelName;
+        STATE.modelVersion = chosen.modelVersion;
+        STATE.pooling = chosen.pooling;
+        STATE.queryInstruction = chosen.queryInstruction;
+        STATE.index = [];
+        STATE.existingIds = new Set();
+        STATE.cursors = Object.create(null);
+        STATE.lastIndexedTurn = 0;
+        STATE._idxLoadTried = false;
+        if (_queryVectors) _queryVectors.clear();
+      }
+      if (!hasLocalModel) hasLocalModel = await _hasLocalFor(STATE.modelName);
       if (!hasLocalModel && !semanticRemoteFallbackAllowed()) {
         return setSemanticUnavailable('local semantic model assets not reachable; remote fallback disabled');
       }
@@ -211,6 +277,7 @@
       // 模型初始化主线程长任务 ~10s + 每条嵌入 ~160ms 全部离开主线程
       var workerSrc = await _tryStartWorker({
         modelName: STATE.modelName,
+        pooling: STATE.pooling,
         hasLocalModel: hasLocalModel,
         localModelRoot: localModelRoot,
         remoteFallbackAllowed: semanticRemoteFallbackAllowed()
@@ -314,6 +381,29 @@
   function disable() {
     STATE.enabled = false;
   }
+  function setModelProfile(profileOrName) {
+    var next = _resolveProfile(profileOrName);
+    var changed = next.modelVersion !== STATE.modelVersion || next.modelName !== STATE.modelName;
+    STATE.modelProfile = next.profile;
+    STATE.modelName = next.modelName;
+    STATE.modelVersion = next.modelVersion;
+    STATE.pooling = next.pooling;
+    STATE.queryInstruction = next.queryInstruction;
+    if (changed) {
+      _workerDown('model profile changed');
+      STATE.pipeline = null;
+      STATE.modelReady = false;
+      STATE.modelLoading = false;
+      STATE.loadSource = '';
+      STATE.index = [];
+      STATE.existingIds = new Set();
+      STATE.cursors = Object.create(null);
+      STATE.lastIndexedTurn = 0;
+      STATE._idxLoadTried = false;
+      if (_queryVectors) _queryVectors.clear();
+    }
+    return { profile: STATE.modelProfile, modelName: STATE.modelName, modelVersion: STATE.modelVersion, pooling: STATE.pooling, changed: changed };
+  }
 
   // P6.4 修：游戏开始后自动启用 + 后台加载模型
   // 不在脚本加载时立即启用·避免菜单/启动屏被 23 MB 下载拖慢
@@ -343,6 +433,10 @@
       loadSource: STATE.loadSource,
       downloadProgress: STATE.downloadProgress,
       downloadFile: STATE.downloadFile,
+      modelProfile: STATE.modelProfile,
+      modelName: STATE.modelName,
+      modelVersion: STATE.modelVersion,
+      pooling: STATE.pooling,
       workerActive: !!STATE.workerReady   // perf round5: 推理是否跑在独立线程
     };
   }
@@ -506,12 +600,12 @@
     _perfCount('semantic.embedTextCount', texts.length);
     return _perfWithSpan('semantic.embed', async function() {
       if (STATE.workerReady) {
-        var response = await _workerRpc({ cmd: 'embedBatch', texts: texts }, 120000);
+        var response = await _workerRpc({ cmd: 'embedBatch', texts: texts, pooling: STATE.pooling }, 120000);
         return (response && response.ok && Array.isArray(response.vecs)) ? response.vecs : [];
       }
       if (!STATE.pipeline) return [];
       var input = texts.length === 1 ? texts[0] : texts;
-      var out = await STATE.pipeline(input, { pooling: 'mean', normalize: true });
+      var out = await STATE.pipeline(input, { pooling: STATE.pooling || 'cls', normalize: true });
       if (!out || !out.data) return [];
       if (texts.length === 1) return [Array.from(out.data)];
       var width = Math.floor(out.data.length / texts.length);
@@ -589,9 +683,11 @@
   var _queryVectors = new Map();
   async function _queryVector(text, lease) {
     text = String(text || '').slice(0, 512);
-    var key = lease.worldKey + '|' + text, cached = _queryVectors.get(key);
+    var inst = STATE.queryInstruction || '';
+    var embedText = (inst && text.indexOf(inst) !== 0) ? (inst + text).slice(0, 512) : text;
+    var key = lease.worldKey + '|' + STATE.modelVersion + '|' + text, cached = _queryVectors.get(key);
     if (cached) { _queryVectors.delete(key); _queryVectors.set(key, cached); _perfCount('semantic.queryCacheHits', 1); return cached; }
-    var promise = _embed(text).then(function(vec) {
+    var promise = _embed(embedText).then(function(vec) {
       if (!_isLeaseCurrent(lease) || !Array.isArray(vec) || !vec.length || !vec.every(function(n) { return typeof n === 'number' && Number.isFinite(n); })) throw new Error('invalid or stale query embedding');
       return vec;
     });
@@ -1120,6 +1216,8 @@
     search: search,
     searchSyncSafe: searchSyncSafe,
     persistIndex: persistIndex,
-    loadIndex: loadIndex
+    loadIndex: loadIndex,
+    setModelProfile: setModelProfile,
+    MODEL_PROFILES: MODEL_PROFILES
   };
 })(typeof window !== 'undefined' ? window : this);

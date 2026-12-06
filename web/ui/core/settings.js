@@ -126,6 +126,7 @@ export function isBrowserFullscreen() {
 export function toggleBrowserFullscreen() {
   if (!fullscreenSupported()) return Promise.resolve(false);
   if (isBrowserFullscreen()) {
+    window.__tmUserExitedFullscreen = true;
     const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
     if (!exitFn) return Promise.resolve(false);
     try {
@@ -134,6 +135,7 @@ export function toggleBrowserFullscreen() {
       return Promise.resolve(false);
     }
   }
+  window.__tmUserExitedFullscreen = false;
   if (typeof window.__tmRequestMobileLandscapeFullscreen === 'function') {
     return Promise.resolve(window.__tmRequestMobileLandscapeFullscreen()).then(() => true, () => false);
   }

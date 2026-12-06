@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "81d531992b15b44ed161d004009ccb5e9d4601ec17745160e2d25df377400d2f",
-      "size": 101187
+      "sha256": "d145d1eaee83b70533b27bc1831853c7f7163b6db7adf633123d96f8eab3ca73",
+      "size": 102414
     },
     {
       "path": "INDEX.md",
@@ -6201,8 +6201,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b13eda6da5368e8903bf3fdebe2f323b2ced46a88f41df213da89992b5dfe6f5",
-      "size": 165262
+      "sha256": "9b9e1d949fcec78f192f07205ffcd0c1371e35e5e81ce8f815f56e6dcd17af9d",
+      "size": 166529
     },
     {
       "path": "tm-start-selector.js",
@@ -6726,8 +6726,8 @@
     },
     {
       "path": "ui/core/settings.js",
-      "sha256": "a9d04ee97a4ba600f77a295fff43904fba27b8890b4aed8e9cca1ed0b6486beb",
-      "size": 7190
+      "sha256": "14e1f074bcac47efa3be643323eadc2c437c0c5da2fb249222f770a2799b3182",
+      "size": 7277
     },
     {
       "path": "ui/core/texcache.js",

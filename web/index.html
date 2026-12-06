@@ -326,11 +326,42 @@
       });
     };
 
-    window.__tmRequestMobileLandscapeFullscreen = function () { return requestLandscapeFullscreen(true); };
+    window.__tmRequestMobileLandscapeFullscreen = function () {
+      window.__tmUserExitedFullscreen = false;
+      return requestLandscapeFullscreen(true);
+    };
+
+    var autoArmed = false;
+    var disarmAutoFullscreen = function () {
+      if (!autoArmed) return;
+      autoArmed = false;
+      document.removeEventListener('pointerdown', onFirstGesture, true);
+      document.removeEventListener('touchend', onFirstGesture, true);
+    };
+    var armAutoFullscreen = function () {
+      if (autoArmed) return;
+      if (!canFullscreen() || isFullscreen()) return;
+      if (window.__tmUserExitedFullscreen) return;
+      if (isPortrait() && isDismissed()) return;
+      autoArmed = true;
+      document.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+      document.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
+    };
+    var onFirstGesture = function (ev) {
+      if (!autoArmed) return;
+      if (dismissBtn && (ev.target === dismissBtn || dismissBtn.contains(ev.target))) return;
+      if (ev.target && typeof ev.target.closest === 'function' && ev.target.closest('[data-fullscreen-toggle="1"]')) return;
+      disarmAutoFullscreen();
+      if (!isFullscreen() && !window.__tmUserExitedFullscreen && (!isPortrait() || !isDismissed())) {
+        requestLandscapeFullscreen(false);
+      }
+    };
 
     if (goBtn) {
       goBtn.addEventListener('click', function (ev) {
         ev.stopPropagation();
+        window.__tmUserExitedFullscreen = false;
+        disarmAutoFullscreen();
         requestLandscapeFullscreen(true);
       });
     }
@@ -338,28 +369,35 @@
       dismissBtn.addEventListener('click', function (ev) {
         ev.stopPropagation();
         try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch (_e) {}
+        disarmAutoFullscreen();
         syncHint();
       });
     }
 
-    var triedAuto = false;
-    var onFirstGesture = function (ev) {
-      if (triedAuto) return;
-      if (dismissBtn && (ev.target === dismissBtn || dismissBtn.contains(ev.target))) return;
-      triedAuto = true;
-      document.removeEventListener('pointerdown', onFirstGesture, true);
-      document.removeEventListener('touchend', onFirstGesture, true);
-      if (!isFullscreen() && (!isPortrait() || !isDismissed())) requestLandscapeFullscreen(false);
+    var onFsChange = function () {
+      syncHint();
+      if (isFullscreen()) {
+        disarmAutoFullscreen();
+        window.__tmUserExitedFullscreen = false;
+      } else {
+        armAutoFullscreen();
+      }
     };
-    document.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
-    document.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
+    var onVisibilityChange = function () {
+      if (document.visibilityState === 'visible') {
+        syncHint();
+        if (!isFullscreen()) armAutoFullscreen();
+      }
+    };
 
     window.addEventListener('resize', syncHint, { passive: true });
     window.addEventListener('orientationchange', syncHint, { passive: true });
-    document.addEventListener('fullscreenchange', syncHint);
-    document.addEventListener('webkitfullscreenchange', syncHint);
-    document.addEventListener('msfullscreenchange', syncHint);
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    document.addEventListener('msfullscreenchange', onFsChange);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     syncHint();
+    armAutoFullscreen();
   } catch (_e) {}
 })();
 </script>

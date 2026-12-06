@@ -12,7 +12,7 @@ const vm = require('vm');
 const assert = require('assert/strict');
 
 const WEB = path.resolve(__dirname, '..');
-const FILES = ['tm-ai-request-options.js', 'tm-ai-infra-json.js', 'tm-ai-infra-retry.js', 'tm-ai-infra.js', 'tm-ai-infra-conversation.js', 'tm-turn-recorder.js', 'tm-agent-kernel.js', 'tm-referee-docket.js', 'tm-referee-context.js', 'tm-referee-loop.js'];
+const FILES = ['tm-ai-request-options.js', 'tm-ai-infra-json.js', 'tm-ai-infra-retry.js', 'tm-ai-infra.js', 'tm-ai-infra-conversation.js', 'tm-turn-recorder.js', 'tm-agent-kernel.js', 'tm-referee-docket.js', 'tm-referee-context.js', 'tm-referee-journal.js', 'tm-referee-loop.js'];
 const SOURCES = FILES.map((f) => [f, fs.readFileSync(path.join(WEB, f), 'utf8')]);
 
 function need(cond, msg) { if (!cond) throw new Error(msg); }

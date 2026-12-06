@@ -593,10 +593,13 @@
    */
   function callAIConversation(conversation, opts) {
     opts = opts || {};
-    // 回合录制：每一轮拿到的回答进录制，重放时照录下的回（种类 conversation，见 tm-turn-recorder.js）；不录不放时原样直通
+    return recorded(conversation, opts, function() { return converse(conversation, opts); });
+  }
+  // 回合录制：每一轮拿到的回答进录制，重放时照录下的回（种类 conversation，见 tm-turn-recorder.js）；不录不放时原样直通。
+  // 裁判续办照推演日志放的回答也从这里过（run 交出日志里的那份）：续办的那一回合照录制重放，没有日志也原样复现
+  function recorded(conversation, opts, run) {
     var recorder = global.TM && global.TM.TurnRecorder, c = conversation || {};
-    var run = function() { return converse(conversation, opts); };
-    return recorder ? recorder.call('conversation', [c.system, c.tools, c.messages, c.transport], { id: opts.id || 'conversation' }, run) : run();
+    return recorder ? recorder.call('conversation', [c.system, c.tools, c.messages, c.transport], { id: (opts && opts.id) || 'conversation' }, run) : run();
   }
   async function converse(conversation, opts) {
     var wire = null, transport = conversation && conversation.transport === 'text' ? 'text' : 'native', switched = null;
@@ -666,6 +669,6 @@
   }
 
   global.TM = global.TM || {};
-  global.TM.AIConversation = { call: callAIConversation, endpoint: endpoint, textProtocol: textProtocol, DEFAULT_MAX_TOKENS: DEFAULT_MAX_TOKENS };
+  global.TM.AIConversation = { call: callAIConversation, recorded: recorded, endpoint: endpoint, textProtocol: textProtocol, DEFAULT_MAX_TOKENS: DEFAULT_MAX_TOKENS };
   global.callAIConversation = callAIConversation;
 })(typeof window !== 'undefined' ? window : globalThis);

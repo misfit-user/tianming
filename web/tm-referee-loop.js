@@ -19,7 +19,12 @@
 // 撤（推1d，3.12）：停下后玩家三选——继续是再 go()；就此收束是 wrapUp()，没结的留案；撤回整次是 undo()，照调用方给的
 // 开工前快照（rollback）回到按键之前。办完、收束、撤回以后这次推演就了了，再 go() 不再调模型。
 //
-// 推1b～推1d 全用桩模型测，不接管线：游戏里还没有地方调它。推演日志与续办（推1d）和子裁判（推1e）在后面几刀。
+// 续（推1d，3.12）：给了 journal 就每一轮把模型的回答和回执写进推演日志（tm-referee-journal.js）。中途关了游戏，调用方读回
+// 按键前的存档、照原样再开一次，带上 Journal.find 找回的那份（resume）：日志里的回答按原顺序再交给循环，不调模型，
+// 工具照样重办（账照重办的落，不重复）；原来那次停过、又接着办了的，放的时候不停；放完了接着真办。重办的回执和上次
+// 不一样的，以现在的为准，记一笔，接着办时告诉模型。压前情的时机跟着变了、对不上日志的，从那里起就真办。
+//
+// 推1b～推1d 全用桩模型测，不接管线：游戏里还没有地方调它。子裁判（推1e）在下一刀。
 (function(global) {
   'use strict';
   global.TM = global.TM || {};
@@ -33,10 +38,13 @@
   var WRITE_EFFECTS = { 'runtime-write': 1, 'draft-write': 1, 'memory-write': 1, 'project-stage': 1 };
   var USAGE_MARKS = [[0.9, '九成'], [0.7, '七成']];
   var LIMIT_NAMES = { calls: '调用', tokens: '用字', ms: '时长' };
+  var PAUSED_TEXT = '推演中途暂停，这一条没有执行；如仍需要，请重新调用';
   var TYPE_NAMES = { string: '文字', number: '数', integer: '整数', boolean: '是非', object: '对象', array: '列表', null: '空', undefined: '空' };
 
   function str(v) { return v == null ? '' : String(v); }
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  function indexById(list) { var out = Object.create(null); (list || []).forEach(function(r) { if (r && r.id) out[r.id] = r; }); return out; }
+  function brief(t) { t = str(t).replace(/\s+/g, ' ').trim(); return t.length > 120 ? t.slice(0, 120) + '…' : t; }
   function typeOf(v) { return Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v; }
   function fits(type, v) {
     if (Array.isArray(type)) return type.some(function(t) { return fits(t, v); });
@@ -87,10 +95,11 @@
    *          limits?:{calls?:number,tokens?:number,ms?:number}, rules?:object,
    *          context?:{window?:number, reserve?:number, compactAt?:number, foldTarget?:number, keepRounds?:number, summaryChars?:number},
    *          compact?:false, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object,
-   *          rollback?:Function}} opts
+   *          rollback?:Function, journal?:{store?:object, fingerprint:string, world:string}, resume?:object}} opts
    *   keep：压前情时逐字留着的原文（玩家的令）；context.window 是上下文窗口（token），缺省照设置里的模型窗口；
    *   context.reserve 是留给回答的（缺省照这次调用的输出上限）；compact:false 关掉压前情（装不下就停）。
    *   rollback：撤回整次用，回到按键之前（开工前快照由调用方拍，现有回合事务、Agent 模式的快照回滚照用）；回 false 或抛错算没撤成。
+   *   journal：写推演日志（世界指纹、世界由调用方算）；resume：续办，Journal.find 找回的那份，其余照原来那次原样给。
    */
   function createRun(opts) {
     opts = opts || {};
@@ -127,13 +136,25 @@
     var now = typeof opts.now === 'function' ? opts.now : function() { return Date.now(); };
     var conversation = { system: str(opts.system), tools: registry.defs(), transport: 'native', messages: [{ role: 'user', text: str(opts.firstMessage) }] };
     var receipts = [];
+    // 推演日志与续办（3.12「续」）：entries 是这次推演模型的每次回答（照日志放的、真调的），按先后；replay 是还没放完的日志
+    var Journal = Referee.Journal;
+    if ((opts.journal || opts.resume) && !(Journal && typeof Journal.writer === 'function')) throw new Error('TM.Referee.Journal 未加载');
+    if (opts.resume && !Array.isArray(opts.resume.entries)) throw new Error('续办的日志不对');
+    var journal = opts.journal ? Journal.writer(opts.journal) : null;
+    var entries = [];
+    var replay = opts.resume ? {
+      queue: opts.resume.entries.slice(), total: opts.resume.entries.length, used: 0, ended: false, diverged: false, diffs: [],
+      was: indexById(opts.resume.receipts), clock: null, elapsed: Number(opts.resume.elapsed) || 0
+    } : null;
+    var startedAt = (opts.resume && Number(opts.resume.at)) || Date.now();
     var state = {
       rounds: 0, requests: 0, receiptSeq: 0, noProgress: 0, idle: 0, empties: 0, truncations: 0,
       compactions: 0, waitStep: 0, waits: 0, elapsed: 0, notes: [], marks: {}, stopped: null,
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: 0,
       // 上下文（推1c）：calib 把估的分量折成接口报的 token；budget 撞过「上下文超长」会往下降；
       // summaries 是压前情时请模型写摘要的次数（花钱，算进调用上限）；recaps 是压过几次
-      budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null
+      budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null,
+      fromLog: false // 这一轮的回答是照推演日志放的（续办），不是真调的
     };
     var running = false, ctrl = null, closed = null; // closed：办完、就此收束、撤回了的那次停（这次推演已了）
 
@@ -153,7 +174,8 @@
       else conversation.messages.push({ role: 'user', text: text });
     }
     function tokensUsed() { var u = state.usage; return u.input + u.output + u.cacheRead + u.cacheWrite; }
-    function activeMs() { return state.elapsed + (state.goStart != null ? now() - state.goStart : 0); }
+    // 放日志时按那一轮当时的时长算（用量提醒落在同一轮）；放完了接着上次的时长往下算
+    function activeMs() { return replay && replay.clock != null ? replay.clock : state.elapsed + (state.goStart != null ? now() - state.goStart : 0); }
     function used(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? tokensUsed() : activeMs(); }
     function overLimit() {
       var kinds = ['calls', 'tokens', 'ms'];
@@ -196,6 +218,8 @@
       state.stopped = stop;
       if (FINAL[reason]) closed = stop;
       emit('stop', stop);
+      // 了了的清掉日志（没有可续的了）；别的停法留着，关了游戏重开还能续
+      if (journal) { if (FINAL[reason]) journal.clear(); else jsave(); }
       return report(stop);
     }
 
@@ -209,6 +233,7 @@
     function keepReceipt(rec, call, content, extra) {
       var row = Object.assign({}, rec, { round: state.rounds, call: { id: call.id, name: call.name, input: copy(call.input) }, content: content }, extra);
       receipts.push(row);
+      if (state.fromLog) compareReceipt(row);
       emit('receipt', { id: rec.id, tool: rec.tool, ok: rec.ok, changed: rec.changed, attempted: rec.attempted });
       // receipt：对话里这条结果是哪张回执（压前情以后轮次重排，调用编号可能重名，按回执编号找才稳）
       return { id: call.id, name: call.name, content: content, isError: !rec.ok, receipt: rec.id };
@@ -226,10 +251,11 @@
       }
       return ids;
     }
-    function notRun(call, reason) {
+    function notRun(call, reason, paused) {
       var spec = registry.get(call.name);
       var rec = kernel.makeReceipt(spec || { name: call.name }, { ok: false, reason: reason }, { id: 'r' + (++state.receiptSeq), attempted: false, provenance: 'referee' });
       var extra = { tag: '未办', write: !!(spec && WRITE_EFFECTS[spec.effect]), matters: mattersOf(null, docket.moves()) };
+      if (paused) extra.paused = true; // 玩家喊停没办的：续办放到这里照样不办
       return { result: keepReceipt(rec, call, receiptText(rec, null, '未办'), extra), wrote: false };
     }
     async function execute(call, signal) {
@@ -313,8 +339,9 @@
         var results = [];
         for (var i = 0; i < a.toolCalls.length; i++) {
           var call = a.toolCalls[i];
-          // 玩家喊停：没办的这几条照样回一条，对话里的调用和回执才配得上，继续时模型看得见
-          var r = signal.aborted ? notRun(call, '推演中途暂停，这一条没有执行；如仍需要，请重新调用') : await execute(call, signal);
+          // 玩家喊停：没办的这几条照样回一条，对话里的调用和回执才配得上，继续时模型看得见。续办放到原来喊停没办的那几条，照样不办
+          var paused = signal.aborted || (state.fromLog && (replay.was['r' + (state.receiptSeq + 1)] || {}).paused);
+          var r = paused ? notRun(call, PAUSED_TEXT, true) : await execute(call, signal);
           results.push(r.result);
           if (r.wrote) wrote = true;
         }
@@ -337,15 +364,66 @@
       var delay = ms != null && Number(ms) > 0 ? Number(ms) : WAITS[Math.min(state.waitStep, WAITS.length - 1)];
       state.waitStep++; state.waits++;
       emit('wait', { reason: reason, ms: delay });
-      await sleep(delay, signal);
+      if (!state.fromLog) await sleep(delay, signal); // 放日志时不等：那次已经等过了
       return null;
     }
     // ─── 上下文（3.9）：估、折、压 ───
     function callFn() { return typeof opts.call === 'function' ? opts.call : global.callAIConversation; }
     // 轮次给调法一个一直往上数的：压过前情以后对话里模型的话变少，按条数数会编出重复的调用编号
-    async function callModel(conv, signal) {
-      try { return await callFn()(conv, Object.assign({ id: 'referee' }, callOpts, { signal: signal, round: state.requests + 1 })); }
-      catch (e) { return { ok: false, error: { code: 'failed', message: str(e && e.message || e).slice(0, 200) } }; } // 多轮调法自己不抛；换进来的调法抛了就按调用失败停
+    // purpose：round 是办案的一轮，summary 是压前情写摘要。续办时先照日志放，用途对不上就不放了，从这里接着真办
+    async function callModel(conv, signal, purpose) {
+      var req = state.requests + 1, res, how = Object.assign({ id: 'referee' }, callOpts);
+      state.fromLog = false;
+      if (replaying()) {
+        var next = replay.queue[0];
+        if (next.purpose === purpose) {
+          replay.queue.shift(); replay.used++;
+          state.fromLog = true;
+          state.requests = Math.max(state.requests, Number(next.req) - 1); // 编号接着原来的：接着真办时，没有原生编号的调用编号不重名
+          if (next.ms != null) replay.clock = Number(next.ms) || 0;
+          entries.push(copy(next));
+          var answer = copy(next.res), AC = TM.AIConversation;
+          // 放的这一轮也进回合录制：续办的那一回合照录制重放，没有日志也原样复现
+          return AC && typeof AC.recorded === 'function' ? AC.recorded(conv, how, function() { return Promise.resolve(answer); }) : answer;
+        }
+        endReplay(true);
+        if (conv === conversation) flushNotes(); // 这次发的就是对话本身：续办的提醒接在最后一条后面（写摘要发的是副本，提醒等下一轮）
+      }
+      try { res = await callFn()(conv, Object.assign(how, { signal: signal, round: req })); }
+      catch (e) { res = { ok: false, error: { code: 'failed', message: str(e && e.message || e).slice(0, 200) } }; } // 多轮调法自己不抛；换进来的调法抛了就按调用失败停
+      // 玩家喊停的那次不进日志：续办时不再停在那儿
+      if (!signal.aborted && !(res && res.error && res.error.code === 'aborted')) {
+        entries.push({ req: req, purpose: purpose, ms: Math.round(activeMs()), res: copy(res) });
+        await jsave();
+      }
+      return res;
+    }
+    function replaying() { return !!(replay && replay.queue.length); }
+    // 日志放完了（或对不上了）：往后真办。时长接着上次的算；重办的回执和上次不一样的，接着办时告诉模型以现在的为准
+    function endReplay(diverged) {
+      var dropped = replay.queue.length, real = state.elapsed + (state.goStart != null ? now() - state.goStart : 0);
+      replay.queue = []; replay.ended = true; replay.diverged = !!diverged; replay.clock = null;
+      state.elapsed = Math.max(real, replay.elapsed);
+      if (state.goStart != null) state.goStart = now();
+      emit('resume', { used: replay.used, total: replay.total, dropped: dropped, diverged: !!diverged, diffs: replay.diffs.map(function(d) { return d.id; }) });
+      if (replay.diffs.length) {
+        note('resume', '【续办】这次推演中途断过，已照日志把办过的重办了一遍。下面这几张回执和上次不一样，以现在的为准：\n' +
+          replay.diffs.map(function(d) { return '- ' + d.id + '（' + d.tool + '）上次：' + d.was + '；这次：' + d.now; }).join('\n'));
+      }
+    }
+    // 照日志重办出的回执和上次记下的比：不一样的记一笔。上次办到一半断了、没来得及记的不算
+    function compareReceipt(row) {
+      var was = replay.was[row.id];
+      if (!was || (was.tool === row.tool && was.ok === row.ok && was.changed === row.changed && was.attempted === row.attempted && was.content === row.content)) return;
+      var body = function(t) { return brief(str(t).replace(/^【回执[^】]*】/, '')); }; // 只留正文：抬头的编号两边一样
+      replay.diffs.push({ id: row.id, tool: row.tool, was: body(was.content), now: body(row.content) });
+      emit('resume-diff', { id: row.id, tool: row.tool });
+    }
+    // 写日志：只存回答和回执（不存系统词、玩家的令、工具清单）。还在放日志时不写，免得拿半截盖了存着的整份
+    function jsave() {
+      if (!journal || replaying()) return Promise.resolve();
+      return journal.save({ at: startedAt, entries: entries, elapsed: Math.round(activeMs()), docket: docket.summary(), stop: state.stopped,
+        receipts: receipts.map(function(r) { return { id: r.id, tool: r.tool, ok: r.ok, changed: r.changed, attempted: r.attempted, paused: !!r.paused, content: r.content }; }) });
     }
     function weighOf(messages) { return Context.weigh({ system: conversation.system, tools: conversation.tools, messages: messages }) * (state.calib || 1); }
     function estimate() { return weighOf(conversation.messages); }
@@ -380,7 +458,7 @@
       (last.notes = Array.isArray(last.notes) ? last.notes : []).push(Context.summaryAsk(ctxRules.summaryChars));
       emit('summary', { round: state.rounds });
       var sent = Context.weigh(conv);
-      var res = await callModel(conv, signal);
+      var res = await callModel(conv, signal, 'summary');
       state.requests++; state.summaries++;
       calibrate(res, sent);
       if (res && res.usage) addUsage(res.usage);
@@ -470,7 +548,13 @@
       return finish('failed', { message: str(e.message) || '调用失败（' + str(code) + '）' });
     }
 
+    // 办到停为止；交回之前等日志写完
     async function go(goOpts) {
+      var out = await drive(goOpts);
+      if (journal) await journal.idle();
+      return out;
+    }
+    async function drive(goOpts) {
       if (running) throw new Error('裁判已在办');
       if (closed) return report(closed); // 这次推演已了：再 go 不再调模型
       running = true;
@@ -485,21 +569,27 @@
         if (typeof callFn() !== 'function') return finish('config', { message: '多轮调法 callAIConversation 未加载' });
         while (true) {
           if (signal.aborted) return finish('aborted');
-          var over = overLimit();
+          if (replay && !replay.ended && !replay.queue.length) endReplay(false);
+          // 放日志的那几轮是旧账，不花钱，不按上限拦；放完了再按设置里的上限算
+          var over = replaying() ? null : overLimit();
           if (over) return limitStop(over);
           flushNotes();
           var held = await manageContext(signal);
           if (held) return held;
-          over = overLimit(); // 压前情写摘要那一次也花钱；花过了线就不再发这一轮
+          flushNotes(); // 压前情当中新添的提醒（续办写摘要那一次对不上日志）接在这次要发的最后一条后面
+          over = replaying() ? null : overLimit(); // 压前情写摘要那一次也花钱；花过了线就不再发这一轮
           if (over) return limitStop(over);
           var sent = Context.weigh(conversation);
-          emit('request', { round: state.rounds + 1, messages: conversation.messages.length, estimate: Math.round(sent * (state.calib || 1)), budget: state.budget });
-          var res = await callModel(conversation, signal);
+          emit('request', { round: state.rounds + 1, messages: conversation.messages.length, estimate: Math.round(sent * (state.calib || 1)), budget: state.budget, replay: replaying() });
+          var res = await callModel(conversation, signal, 'round');
           state.requests++;
           calibrate(res, sent);
           if (res && res.switched && res.transport === 'text') conversation.transport = 'text'; // 改走文字协议的，之后一直走文字（推1a）
           var stop = res && res.ok ? await onAnswer(res, signal) : await onFailure(res || { error: { code: 'failed' } }, signal);
+          // 续办：原来那次在这里停过（接口出错、装不下……），玩家又接着办了或者这回续办了，放的时候不停；了了的照样了
+          if (stop && state.fromLog && !closed && !signal.aborted) { state.stopped = null; continue; }
           if (stop) return stop;
+          await jsave();
         }
       } finally {
         state.elapsed += now() - state.goStart;
@@ -518,7 +608,9 @@
       var left = docket.unfinished();
       left.forEach(function(item) { docket.defer(item.id, '玩家就此收束', 'player'); });
       emit('wrap', { deferred: left.map(function(i) { return i.id; }) });
-      return finish('wrapped', { message: left.length ? '就此收束，没结的 ' + left.length + ' 件已留案' : '' });
+      var out = finish('wrapped', { message: left.length ? '就此收束，没结的 ' + left.length + ' 件已留案' : '' });
+      if (journal) await journal.idle();
+      return out;
     }
     // 撤回整次：照调用方给的开工前快照回到按键之前，这次推演作废。存档已换的不撤：回去会盖掉现在的存档
     async function undo() {
@@ -533,7 +625,9 @@
         if (back === false) throw new Error('撤回没成：开工前快照回不去');
       } finally { running = false; }
       emit('undo', {});
-      return finish('undone');
+      var out = finish('undone');
+      if (journal) await journal.idle();
+      return out;
     }
 
     return {
@@ -552,7 +646,9 @@
       status: function() {
         return { rounds: state.rounds, requests: state.requests, noProgress: state.noProgress, idle: state.idle, waits: state.waits,
           usage: copy(state.usage), context: state.context, stopped: copy(state.stopped), docket: docket.summary(), transport: conversation.transport,
-          estimate: Math.round(estimate()), budget: state.budget, recaps: state.recaps, summaries: state.summaries };
+          estimate: Math.round(estimate()), budget: state.budget, recaps: state.recaps, summaries: state.summaries,
+          journal: journal ? journal.status() : null,
+          resume: replay ? { total: replay.total, used: replay.used, pending: replay.queue.length, ended: replay.ended, diverged: replay.diverged, diffs: copy(replay.diffs) } : null };
       }
     };
   }

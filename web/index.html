@@ -639,7 +639,7 @@ console.log('天命游戏脚本开始加载...');
 <!-- 勿动位置·第二十三拆：json → infra → model-detect 必须连续按序装载(顶层函数型保序切割) -->
 <script src="tm-ai-infra-model-detect.js?v=20260930-context-detection"></script>
 <script src="tm-ai-continuation.js?v=20261108-continue1"></script><!-- 断处续·中转掐断的 JSON 回答接着写·回合推演(_callEndturnAI)调用期取用·只做文本与请求体 -->
-<script src="tm-ai-infra-conversation.js?v=20261206-referee1d"></script><!-- 多轮调法 callAIConversation·推演两分的裁判用·发整条对话、思考原样带回、中转不认工具改走文字、后补的话另起一块不改原话·调用期取用接口层·推1a 起还没有地方调它 -->
+<script src="tm-ai-infra-conversation.js?v=20261206-referee1d2"></script><!-- 多轮调法 callAIConversation·推演两分的裁判用·发整条对话、思考原样带回、中转不认工具改走文字、后补的话另起一块不改原话·调用期取用接口层·推1a 起还没有地方调它 -->
 <script src="tm-memory-trace.js?v=20260928-release1353"></script>
 <script src="tm-memory-evidence-registry.js?v=20260928-release1353"></script>
 <script src="tm-memory-source-bound.js?v=20260928-release1353"></script>
@@ -697,7 +697,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-agent-kernel.js?v=20260928-release1353"></script>
 <script src="tm-referee-docket.js?v=20261206-referee1c"></script><!-- 裁判的案单（推演两分·推1b）·五种状态、退回/拦/拒答/增补各有上限·推1b 起还没有地方调它 -->
 <script src="tm-referee-context.js?v=20261206-referee1c"></script><!-- 裁判的上下文（推演两分·推1c）·估分量、结了的件折成一行、拼前情·什么时候折、压由循环定·推1c 起还没有地方调它 -->
-<script src="tm-referee-loop.js?v=20261206-referee1d"></script><!-- 裁判的循环 TM.Referee.createRun·发收办记、收工闸、3.12 的停法、到水位才腾上下文、停下后三选（继续、就此收束、撤回整次）·调用期取用多轮调法与 AgentKernel·推1b 起还没有地方调它 -->
+<script src="tm-referee-journal.js?v=20261206-referee1d"></script><!-- 推演日志（推演两分·推1d）·每一轮的回答与回执存本机 IndexedDB（只留一份，不存提示词与密钥）·中途关了游戏重开时世界指纹对得上就能续办·推1d 起还没有地方调它 -->
+<script src="tm-referee-loop.js?v=20261206-referee1d2"></script><!-- 裁判的循环 TM.Referee.createRun·发收办记、收工闸、3.12 的停法、到水位才腾上下文、停下后三选（继续、就此收束、撤回整次）、写推演日志与续办·调用期取用多轮调法与 AgentKernel·推1b 起还没有地方调它 -->
 <script src="tm-ai-reply-retry.js?v=20261108-retry1"></script><!-- 回答解析不了就重新要（普通重试）·原「回合复核与应急推演」删掉后留下的部分 -->
 <script src="tm-agent-flags.js?v=20260928-release1353"></script>
 <script src="tm-memory-agent-tools.js?v=20260928-release1353"></script>

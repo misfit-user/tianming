@@ -311,6 +311,31 @@ async function testNativeWorldCrossFaction() {
 
   const back = ctx.TM.Player.possess('char-emp');
   ok(back.ok && jstr(ctx.GM) === before, 'native world cross-faction roundtrip is byte-for-byte zero diff');
+
+  // 回归（CI 47588039503）：
+  // 1) 原生档直接写 startContext.currentPlayerCharacterId 时（未改 playerCharacterId），info() 仍认新人物
+  ctx.GM.startContext.currentPlayerCharacterId = 'char-sun';
+  ok(ctx.TM.NativeWorld.info(ctx.GM).character.id === 'char-sun', 'native info honors updated startContext.currentPlayerCharacterId over stale playerCharacterId');
+  ctx.GM.startContext.currentPlayerCharacterId = 'char-emp';
+
+  // 2) 旧夹具（如 office-duty-cases）杀掉原 playerCharacterId 人物并换 GM.playerInfo.characterId 为活人时，
+  //    _tmFindPlayerCharRaw / getPlayerCharacter / buildIndices 不把新活人清成 isPlayer=false
+  const dutyCtx = makeCtx({ P: {} });
+  load(dutyCtx, 'tm-indices.js');
+  load(dutyCtx, 'tm-player-possess.js');
+  dutyCtx.GM = {
+    running: true, sid: 'office-duty-regression', turn: 1,
+    playerCharacterId: 'old-dead-emp',
+    playerInfo: { characterId: 'duty-player', characterName: '玩家申请人' },
+    chars: [
+      { id: 'old-dead-emp', name: '旧帝', alive: false, dead: true, isPlayer: true },
+      { id: 'duty-player', name: '玩家申请人', alive: true, isPlayer: true }
+    ],
+    facs: [], officeTree: []
+  };
+  dutyCtx.buildIndices({ skipScenarioIndex: true });
+  ok(dutyCtx.TM.Player.getCharacter(dutyCtx.GM).id === 'duty-player', 'stale dead playerCharacterId yields to live GM.playerInfo.characterId');
+  ok(dutyCtx.GM.chars[1].isPlayer === true && dutyCtx.GM.chars[0].isPlayer === false, 'buildIndices preserves isPlayer=true on live duty-player');
 }
 
 async function testPerPersonDraftsEnergyAndNewUI() {

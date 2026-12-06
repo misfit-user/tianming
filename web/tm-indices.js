@@ -94,22 +94,30 @@ function _tmWalkOfficeChildren(nodes, visitor) {
 function _tmFindPlayerCharRaw() {
   var G = (typeof GM !== 'undefined' && GM) ? GM : null;
   if (!G || !Array.isArray(G.chars)) return null;
+  var runtimeInfo = G.playerInfo && typeof G.playerInfo === 'object' ? G.playerInfo : null;
   var canonicalId = G.playerCharacterId != null ? String(G.playerCharacterId).trim() : '';
+  var pId = runtimeInfo && runtimeInfo.characterId != null ? String(runtimeInfo.characterId).trim() : '';
+  var byCanonical = null;
   if (canonicalId) {
     for (var ci = 0; ci < G.chars.length; ci++) {
       var cc = G.chars[ci];
-      if (cc && cc.id != null && String(cc.id).trim() === canonicalId) return cc;
+      if (cc && cc.id != null && String(cc.id).trim() === canonicalId) { byCanonical = cc; break; }
     }
   }
-  var runtimeInfo = G.playerInfo && typeof G.playerInfo === 'object' ? G.playerInfo : null;
-  var pId = runtimeInfo && runtimeInfo.characterId != null ? String(runtimeInfo.characterId).trim() : '';
+  var byInfo = null;
   if (pId) {
     for (var i = 0; i < G.chars.length; i++) {
       var c = G.chars[i];
-      if (c && c.id != null && String(c.id).trim() === pId) return c;
+      if (c && c.id != null && String(c.id).trim() === pId) { byInfo = c; break; }
     }
     // 2026-10-16：收据 id 对不上任何人（自建剧本人物无 id 时曾存成 "undefined"·或旧 id 已被迁移改写）→ 不再直接判空，落到下面按名/按 isPlayer 标记兜底
   }
+  if (byCanonical) {
+    var canonicalDead = byCanonical.alive === false || byCanonical.dead === true;
+    var infoAlive = !!(byInfo && byInfo !== byCanonical && byInfo.alive !== false && byInfo.dead !== true);
+    return (canonicalDead && infoAlive) ? byInfo : byCanonical;
+  }
+  if (byInfo) return byInfo;
   var pName = _tmCleanCharLookupName(runtimeInfo && runtimeInfo.characterName || '');
   if (pName) {
     var runtimeNamed = G.chars.filter(function(row) { return row && row.name === pName; });
@@ -140,7 +148,11 @@ function getRuntimePlayerInfo() {
     var _pinfo = GM.playerInfo && typeof GM.playerInfo === 'object' ? GM.playerInfo : null;
     if (!_pinfo || String(_pinfo.characterId || '') !== _pid) {
       var _pch = GM.chars.find(function(c) { return c && c.id != null && String(c.id).trim() === _pid; });
-      if (_pch) {
+      var _pinfoId = _pinfo && _pinfo.characterId != null ? String(_pinfo.characterId).trim() : '';
+      var _pinfoCh = _pinfoId ? GM.chars.find(function(c) { return c && c.id != null && String(c.id).trim() === _pinfoId; }) : null;
+      var _pchDead = !!(_pch && (_pch.alive === false || _pch.dead === true));
+      var _pinfoAlive = !!(_pinfoCh && _pinfoCh !== _pch && _pinfoCh.alive !== false && _pinfoCh.dead !== true);
+      if (_pch && !(_pchDead && _pinfoAlive)) {
         return Object.assign({}, _pinfo || {}, {
           characterId: String(_pch.id),
           characterName: _pch.name || '',
@@ -1566,17 +1578,17 @@ var WorldHelper = {
     var G = world || (typeof GM !== 'undefined' ? GM : null);
     if (!G || !Array.isArray(G.chars)) return null;
     if (TM.NativeWorld && TM.NativeWorld.enabled(G)) return TM.NativeWorld.info(G).character;
-    var canonicalId = G.playerCharacterId != null ? String(G.playerCharacterId).trim() : '';
-    if (canonicalId) {
-      var byCanonical = G.chars.find(function(ch) { return ch && ch.id != null && String(ch.id).trim() === canonicalId; });
-      if (byCanonical) return byCanonical;
-    }
     var info = G.playerInfo && typeof G.playerInfo === 'object' ? G.playerInfo : null;
+    var canonicalId = G.playerCharacterId != null ? String(G.playerCharacterId).trim() : '';
     var id = info && info.characterId != null ? String(info.characterId).trim() : '';
-    if (id) {
-      var byId = G.chars.find(function(ch) { return ch && ch.id != null && String(ch.id).trim() === id; });
-      if (byId) return byId; // 2026-10-16：收据 id 对不上任何人→落到按名/按标记兜底（与 _tmFindPlayerCharRaw 同款）
+    var byCanonical = canonicalId ? G.chars.find(function(ch) { return ch && ch.id != null && String(ch.id).trim() === canonicalId; }) : null;
+    var byId = id ? G.chars.find(function(ch) { return ch && ch.id != null && String(ch.id).trim() === id; }) : null;
+    if (byCanonical) {
+      var canonicalDead = byCanonical.alive === false || byCanonical.dead === true;
+      var infoAlive = !!(byId && byId !== byCanonical && byId.alive !== false && byId.dead !== true);
+      return (canonicalDead && infoAlive) ? byId : byCanonical;
     }
+    if (byId) return byId; // 2026-10-16：收据 id 对不上任何人→落到按名/按标记兜底（与 _tmFindPlayerCharRaw 同款）
     var name = info && info.characterName ? String(info.characterName).trim() : '';
     if (name) {
       var named = G.chars.filter(function(ch) { return ch && ch.name === name; });

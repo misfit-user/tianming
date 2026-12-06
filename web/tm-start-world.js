@@ -202,7 +202,7 @@
   function info(g) {
     if (!enabled(g)) return null;
     var ctx = g.startContext,
-      id = g.playerCharacterId || ctx.currentPlayerCharacterId || ctx.playerCharacterId;
+      id = ctx.currentPlayerCharacterId || g.playerCharacterId || ctx.playerCharacterId;
     var c = list(g.chars).find(function (c) {
         return c.id === id;
       }),

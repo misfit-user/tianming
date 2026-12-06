@@ -576,6 +576,23 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
       _evidenceRefs = TM.MemoryEvidenceRegistry.buildBasisRefs(GM, { maxRefs: 16 });
     }
   } catch(_) { _evidenceRefs = []; }
+  var _isNonSovRec = !!(typeof window !== 'undefined' && window.TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.isSovereignMode === 'function' && !TM.PerspectiveInfer.isSovereignMode(GM));
+  if (_isNonSovRec) {
+    // 换3（总纲 2.8）：非元首局写本人年谱而非国史/起居注/御前奏疏；若 post-ai-edict 已落账则 fallbackOnly 跳过不覆盖
+    try {
+      TM.PerspectiveInfer.applyPerspectiveOutcome(GM, {
+        turn_summary: _summaryText,
+        shizhengji: shizhengji,
+        szj_title: szjTitle
+      }, {
+        turn: GM.turn - 1,
+        fallbackOnly: true,
+        aiResult: { shizhengji: shizhengji, szjTitle: szjTitle, turnSummary: _summaryText }
+      });
+    } catch (_perspRecErr) {
+      if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(_perspRecErr, 'endturn.personalAnnalFallback');
+    }
+  } else {
   GM.shijiHistory.push({
     id: _recordMeta && _recordMeta.id,
     turn: GM.turn-1, time: getTSText(GM.turn-1),
@@ -656,6 +673,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   });
   // 9. 新回合奏疏；属于记录最终化，异常必须触发整回合回滚。
   generateMemorials();
+  }
 
   // 11.5/11.6 自然死亡和空缺检查已在 Step 6.90-6.91 中执行，此处不再重复
 

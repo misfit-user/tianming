@@ -935,6 +935,17 @@ function buildNpcBehaviorContext(npc, options) {
 
 /** @param {Array} npcs @returns {Array} 按重要度排序的前10个NPC */
 function selectImportantNpcs(npcs) {
+  if (typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.isSovereignMode === 'function' && !TM.PerspectiveInfer.isSovereignMode(GM) && typeof TM.PerspectiveInfer.selectCast === 'function') {
+    var _castNpc = TM.PerspectiveInfer.selectCast(GM, { quota: 10 });
+    var _castIds = {};
+    (_castNpc.combined || []).forEach(function(row){ if (row && row.id) _castIds[row.id] = true; });
+    var _castPicked = (npcs || []).filter(function(c){ return c && c.id != null && _castIds[String(c.id)]; });
+    if (_castPicked.length) {
+      var _ledP = TM.NPC.ActionLedger, _schP = _ledP.state(GM).schedule, _tP = Number(GM.turn) || 0;
+      _castPicked.forEach(function(c){ _schP[String(c.id)] = { turn: _tP, sequence: ++_ledP.state(GM).sequence }; });
+      return _castPicked.slice(0, 10);
+    }
+  }
   var ledger=TM.NPC.ActionLedger, schedule=ledger.state(GM).schedule, turn=Number(GM.turn)||0;
   var eligible=(npcs||[]).filter(function(c){return c&&c.id!=null&&c.alive!==false&&!c.dead&&!_npcPlanningIsPlayer(c);}).map(function(c){
     var urgent=ledger.due(c,GM), last=schedule[String(c.id)];

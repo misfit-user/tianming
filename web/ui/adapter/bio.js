@@ -118,7 +118,18 @@ export function person(name) {
     relations, wuwei: p.isPlayer ? [] : (p.wuweiRels || []).map((x) => ({ name: x.name, affinity: x.affinity, trust: x.trust, respect: x.respect, fear: x.fear, hostility: x.hostility, known: known(x.name) })),
     impressions, blood,
     career: [...(p.career || []).map((x) => ({ when: str(x.year), title: str(x.title), desc: str(x.desc), key: !!x.milestone, tag: '履历' })),
-      ...(p.arcs || []).slice().sort((a, b) => (a.turn || 0) - (b.turn || 0)).map((a) => ({ when: turnTag(a.turn), title: arcCN(a.type), desc: str(a.desc), tag: '近事' }))],
+      ...(p.arcs || []).slice().sort((a, b) => (a.turn || 0) - (b.turn || 0)).map((a) => ({ when: turnTag(a.turn), title: arcCN(a.type), desc: str(a.desc), tag: '近事' })),
+      ...((G()._personalAnnals && Array.isArray(G()._personalAnnals[c.id]) ? G()._personalAnnals[c.id] : []).map((a) => ({
+        when: str(a.date) || turnTag(a.turn),
+        title: str(a.title) || '年谱记事',
+        desc: str(a.summary) || (Array.isArray(a.entries) ? a.entries.map((e) => [str(e.title), str(e.text)].filter(Boolean).join('：')).join('；') : ''),
+        key: true,
+        tag: '年谱'
+      })))],
+    personalAnnals: (G()._personalAnnals && Array.isArray(G()._personalAnnals[c.id]) ? G()._personalAnnals[c.id] : []).map((a) => ({
+      id: str(a.id), turn: a.turn || 0, day: a.day || 0, date: str(a.date), title: str(a.title), summary: str(a.summary),
+      entries: Array.isArray(a.entries) ? a.entries.map((e) => ({ title: str(e.title), text: str(e.text), source: str(e.source) })) : []
+    })),
     post: [['现职', p.officialTitle || p.title || '未仕'], ['品秩', p.rank || '未记'], ['出身', p.learning || '未记'], ['任所', [str(p.location) || '未记', p._travelTo ? str(p._travelTo.toLocation || p._travelTo) : ''].filter(Boolean).join(' → ')]],
     domains: Object.entries(domains), lifeExp,
     family: { tier: TIER[p.familyTier] || '', members: blood.length, fame: r0(p.mingwang), family: str(familyName(p.family)) },

@@ -153,6 +153,9 @@
     // 引用规范数据：tm-edict-lifecycle.js 的 EDICT_TYPES/EDICT_STAGES/REFORM_PHASES/RESISTANCE_SOURCES
     // 替代了 2026-04-28 删除的 135 行硬编码死代码（var 提升导致从未生效）
     var tp = '';
+    var _perspBlock = (typeof TM !== 'undefined' && TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function') ? TM.PerspectiveInfer.buildPromptBlock(GM, { quota: 12 }) : null;
+    var _perspFrame = (_perspBlock && !_perspBlock.isSovereign && typeof TM.PerspectiveInfer.promptActionFraming === 'function') ? TM.PerspectiveInfer.promptActionFraming(GM, { seat: _perspBlock.seat }) : null;
+    if (_perspBlock && _perspBlock.tpBlock) tp += _perspBlock.tpBlock;
     if (ctx && ctx.meta && ctx.meta.clockDriven && ctx.meta.clockWindow) {
       var _cw = ctx.meta.clockWindow;
       var _scInfo = _cw.scale || null;
@@ -240,9 +243,13 @@
     if (typeof TMXinjun !== 'undefined' && typeof GM !== 'undefined' && TMXinjun.on(GM)) { var _xjLine = TMXinjun.aiContextLine(GM); if (_xjLine) tp += _xjLine; }
     try { if (window.TM && TM.TalentCohorts && typeof TM.TalentCohorts.summarize === 'function') { var _talentSeg = TM.TalentCohorts.summarize(GM, P); if (_talentSeg) tp += _talentSeg + '\n'; } } catch (_tse) {} // S3c
     tp += '【推演依据——本回合推演基于以下五层数据，请综合推演】\n';
-    tp += '  A. 玩家国家行动：下方【诏令】段是君主本回合颁布的正式政令，其执行效果取决于执行者能力、忠诚、局势阻力\n';
-    tp += '  B. 玩家私人行动：下方【主角行止】段是君主的个人举止(微服/读书/饮宴/私见等)，影响情绪与人物关系\n';
-    tp += '  C. 玩家对NPC的意志表达：下方【批准/驳回/留中的奏疏】【朝议记录】【问对记录】体现君主对臣下诉求的态度，NPC会据此调整下一步行为\n';
+    if (_perspFrame) {
+      tp += _perspFrame.basisA + _perspFrame.basisB + _perspFrame.basisC;
+    } else {
+      tp += '  A. 玩家国家行动：下方【诏令】段是君主本回合颁布的正式政令，其执行效果取决于执行者能力、忠诚、局势阻力\n';
+      tp += '  B. 玩家私人行动：下方【主角行止】段是君主的个人举止(微服/读书/饮宴/私见等)，影响情绪与人物关系\n';
+      tp += '  C. 玩家对NPC的意志表达：下方【批准/驳回/留中的奏疏】【朝议记录】【问对记录】体现君主对臣下诉求的态度，NPC会据此调整下一步行为\n';
+    }
     tp += '  D. NPC/势力自主行动：本回合各角色/势力按各自性格、野心、处境自主行动——不受玩家直接控制，但受A/B/C间接影响\n';
     tp += '  E. 世界背景与因果：历史回顾摘要、时代阶段、灾异、往期未解问题——作为推演约束条件\n';
     tp += '  原则：A+B驱动事件，C促使NPC反馈，D推动世界自行演进，E限制可能性边界。\n\n';
@@ -2110,8 +2117,12 @@
     var _playerName = (P.playerInfo && P.playerInfo.characterName) || '';
     var _playerFacName = (P.playerInfo && P.playerInfo.factionName) || '';
     tp += '\n• 【玩家不可代为决策——核心规则】\n';
-    if (_playerName) tp += '  · 玩家角色："' + _playerName + '"——其决策权永远属于玩家本人\n';
-    if (_playerFacName) tp += '  · 玩家势力："' + _playerFacName + '"——其政令权永远属于玩家本人\n';
+    if (_perspFrame) {
+      tp += _perspFrame.nonDecisionNote;
+    } else {
+      if (_playerName) tp += '  · 玩家角色："' + _playerName + '"——其决策权永远属于玩家本人\n';
+      if (_playerFacName) tp += '  · 玩家势力："' + _playerFacName + '"——其政令权永远属于玩家本人\n';
+    }
     tp += '  · 你(AI)**绝不得**让玩家角色/玩家势力主动做出以下行为：\n';
     tp += '    - 颁诏令/批奏疏（玩家已在【诏令】【奏疏批复】段给出，不得添加）\n';
     tp += '    - autonomous 行动(actor=玩家的 npc_actions / npc_interactions 禁止)\n';
@@ -2206,7 +2217,7 @@
     tp += "  世家内部的嫫度之争比外敌更激烈。同族可以是最亲密的盟友，也可以是最危险的敌人。\n";
     tp += "  AI应根据每个角色的性格、野心、亲疏关系来决定其对族人遇事的反应，而非一律“全族同悲喜”。\n";
     tp += '  player_status仅写政治处境（朝局格局、权力态势、外部威胁）。\n';
-    tp += '  player_inner写主角内心独白——以第一人称"朕/我"的语气，体现：\n';
+    tp += _perspFrame ? _perspFrame.innerVoiceLine : '  player_inner写主角内心独白——以第一人称"朕/我"的语气，体现：\n';
     tp += '  - 政治决策与个人情感的冲突（为大局不得不牺牲亲近之人时的痛苦）\n';
     tp += '  - 私人好恶如何暗中影响判断（偏袒某臣、厌恶某派、思念故人）\n';
     tp += '  - 孤独感、疲惫感、或对权力的迷恋与恐惧\n';
@@ -2843,7 +2854,7 @@
     _mark('context');
     // 注入玩家角色详情（双重身份：私人+政治）
     if (P.playerInfo) {
-      var pi = P.playerInfo;
+      var pi = (typeof _perspBlock !== 'undefined' && _perspBlock && !_perspBlock.isSovereign && GM && GM.playerInfo) ? GM.playerInfo : P.playerInfo;
       if (pi.characterName) {
         // 查找玩家角色的GM数据
         var _playerCh = GM.chars ? GM.chars.find(function(c) { return c.name === pi.characterName; }) : null;
@@ -2855,7 +2866,12 @@
           var _roleMap = {emperor:'一国之君',regent:'摄政权臣',general:'军中将领',minister:'朝中重臣',prince:'一方诸侯',merchant:'商贾平民'};
           _pRoleLabel = _roleMap[pi.playerRole] || pi.playerRoleCustom || '';
         }
-        sysP += '\n  政治身份：' + _pTitle + '，' + (pi.factionName ? pi.factionName + (_pRoleLabel ? '·' + _pRoleLabel : '之主') : _pRoleLabel || '一国之君');
+        if (typeof _perspBlock !== 'undefined' && _perspBlock && !_perspBlock.isSovereign) {
+          var _nonSovRole = _perspBlock.vocab.roleLabel;
+          sysP += '\n  政治身份：' + _pTitle + '，' + (pi.factionName ? pi.factionName + '·' + _nonSovRole : _nonSovRole);
+        } else {
+          sysP += '\n  政治身份：' + _pTitle + '，' + (pi.factionName ? pi.factionName + (_pRoleLabel ? '·' + _pRoleLabel : '之主') : _pRoleLabel || '一国之君');
+        }
         // D2: 注入势力详细信息
         if (pi.factionTerritory) sysP += '，控制' + pi.factionTerritory;
         if (pi.factionStrength) sysP += '，实力' + pi.factionStrength;
@@ -2926,8 +2942,8 @@
             if (typeof NpcMemorySystem.getWorldContext === 'function') _pWorld = NpcMemorySystem.getWorldContext() || '';
           }
         }
-        // 后宫/妻室信息注入系统提示（动态位分名称）
-        if (GM.chars) {
+        // 后宫/妻室信息注入系统提示（动态位分名称；非元首视角不走宫闱专场）
+        if (GM.chars && !(typeof _perspBlock !== 'undefined' && _perspBlock && _perspBlock.skipSovereignOnly)) {
           var _sysSpouses = GM.chars.filter(function(c) { return c.alive !== false && (typeof _tmIsPlayerConsort === 'function' ? _tmIsPlayerConsort(c) : c.spouse === true); });
           if (_sysSpouses.length > 0) {
             // 按位分排序
@@ -2960,10 +2976,11 @@
         }
         sysP += '\n  \u203B player_status\u53EA\u5199\u653F\u6CBB\u683C\u5C40\uFF1Bplayer_inner\u5199\u89D2\u8272\u5185\u5FC3\u2014\u2014\u7528\u7B2C\u4E00\u4EBA\u79F0\uFF0C\u4F53\u73B0\u79C1\u4EBA\u60C5\u611F\u548C\u6027\u683C\u3002';
         sysP += '\n  公务决策可能违背个人意愿（如不得不杀亲信），私人情感可能暗中影响政治判断（如偏袒宠臣）。';
-        sysP += '\n  主角的【行止】是角色个人的举动（与诏书互补：诏书=元首发令，行止=个人行动）。行止内容可能包括召见、巡视、宴请、夜读、微服等，AI根据具体情境判断哪些NPC会知情。';
+        sysP += (typeof _perspFrame !== 'undefined' && _perspFrame) ? _perspFrame.xingluLine : '\n  主角的【行止】是角色个人的举动（与诏书互补：诏书=元首发令，行止=个人行动）。行止内容可能包括召见、巡视、宴请、夜读、微服等，AI根据具体情境判断哪些NPC会知情。';
         if (_pWorld) sysP += '\n\n【国中实况·各项精要】\n' + _pWorld;
       }
     }
+    if (typeof _perspBlock !== 'undefined' && _perspBlock && _perspBlock.sysBlock) sysP += _perspBlock.sysBlock;
 
     // ══════════════════════════════════════════════════════════════
     //  NPC↔NPC 交互指令（核心升级：世界不围绕玩家旋转）
@@ -4240,6 +4257,7 @@
     // R209a·tp 是 §3 sub-call prompt 的 base (ai-infer L229 tp0·L848 tp1 等使用)·必 export
     // (per Codex P7-β addendum·避 ad hoc cross-module dep)
     ctx.prompt.tp = tp;
+    ctx.prompt.perspective = _perspBlock;
     ctx.prompt.sc = sc;
     ctx.prompt._shiluR = _shiluR;
     ctx.prompt._shiluMin = _shiluMin;

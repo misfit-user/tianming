@@ -514,7 +514,8 @@
               }
             }
         }
-        if (!ctx.input._agentTyrantActivitiesApplied && typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && TyrantActivitySystem.applyEffects) {
+        var _skipTyrantNonSov = !!(typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.shouldSkipSovereignOnly === 'function' && TM.PerspectiveInfer.shouldSkipSovereignOnly(typeof GM !== 'undefined' ? GM : null, 'tyrant_activity'));
+        if (!_skipTyrantNonSov && !ctx.input._agentTyrantActivitiesApplied && typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && TyrantActivitySystem.applyEffects) {
           var ta = ctx.input.tyrantActivities || (typeof GM !== 'undefined' ? GM._turnTyrantActivities : null) || [];
           if (ta.length > 0) {
             ctx.results.tyrantResult = TyrantActivitySystem.applyEffects(ta);
@@ -534,6 +535,24 @@
               { inferenceSeq: typeof GM !== 'undefined' && GM && GM.clock ? GM.clock.inferenceSeq : 0 }
             );
           }
+        }
+        // 换人·换3（总纲 2.7/2.8）：非元首视角下朝廷粗办回执、邸报与限知本人年谱落账（皇帝局无副作用）
+        if (typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.applyPerspectiveOutcome === 'function') {
+          var _perspCfg = ctx.prompt && ctx.prompt.perspective;
+          var _sc1Persp = (ctx.results && ctx.results.sc1) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1) || null;
+          var _arPersp = ctx.results && ctx.results.aiResult;
+          ctx.results.perspectiveOutcome = TM.PerspectiveInfer.applyPerspectiveOutcome(
+            typeof GM !== 'undefined' ? GM : null,
+            _sc1Persp || _arPersp || {},
+            {
+              seat: _perspCfg && _perspCfg.seat,
+              cast: _perspCfg && _perspCfg.cast,
+              aiResult: _arPersp,
+              sc1d: (ctx.results && ctx.results.sc1d) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1d) || null,
+              turn: typeof GM !== 'undefined' && GM ? GM.turn : 1,
+              inferenceSeq: typeof GM !== 'undefined' && GM && GM.clock ? GM.clock.inferenceSeq : undefined
+            }
+          );
         }
         ctx.input._postAiEdictRan = true;
         return ctx;
@@ -674,8 +693,8 @@
           GM._pendingShijiModal.payload = _renderArgs;
           if (typeof _updatePostTurnCourtBanner === 'function') _updatePostTurnCourtBanner('aiReady');
           if (typeof hideLoading === 'function') hideLoading();
-          // 4.5/4.6 仍跑·不延后 (legacy 也是这样)
-          try { if (typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
+          // 4.5/4.6 仍跑·不延后 (legacy 也是这样)；非元首视角不走勤政值结算
+          try { if (!(typeof TM !== 'undefined' && TM.PerspectiveInfer && TM.PerspectiveInfer.shouldSkipSovereignOnly(GM, 'court_meter')) && typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
           catch(e) { _rethrowCriticalFinalizeFailure('court-meter-deferred', e, ctx); }
           try { if (!(ctx && ctx.meta && ctx.meta.clockDriven)) { if (window.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.beforeTravelAdvance) TM.NPC.Meetings.beforeTravelAdvance(); if (typeof advanceCharTravelByDays === 'function') await Promise.resolve(advanceCharTravelByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); } }
           catch(e) { _rethrowCriticalFinalizeFailure('character-travel-deferred', e, ctx); }
@@ -806,8 +825,8 @@
           };
         }
 
-        // Phase 4.5·勤政 streak
-        try { if (typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
+        // Phase 4.5·勤政 streak（仅元首视角）
+        try { if (!(typeof TM !== 'undefined' && TM.PerspectiveInfer && TM.PerspectiveInfer.shouldSkipSovereignOnly(GM, 'court_meter')) && typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
         catch(e) { _rethrowCriticalFinalizeFailure('court-meter', e, ctx); }
 
         // Phase 4.6·角色路程推进（即时时钟下已在日拍逐日推进，AI 推演不重加）

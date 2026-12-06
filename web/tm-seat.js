@@ -583,8 +583,19 @@
     for (var oi = 0; oi < offices.length; oi++) {
       var op = offices[oi];
       if (op.local || LOCAL_TITLE_RE.test(op.title)) {
-        var byTitle = _divisionByTitle(allDivs, op.title);
-        if (byTitle) addDiv(byTitle, true);
+        var matchedDiv = null;
+        if (op.jurisdiction) {
+          var jKey = _str(op.jurisdiction);
+          for (var ji = 0; ji < allDivs.length; ji++) {
+            var jx = allDivs[ji];
+            if (jx && jx.d && (_str(jx.d.id) === jKey || _str(jx.d.name) === jKey || _str(jx.d.mapRegionId) === jKey)) {
+              matchedDiv = jx;
+              break;
+            }
+          }
+        }
+        if (!matchedDiv) matchedDiv = _divisionByTitle(allDivs, op.title);
+        if (matchedDiv) addDiv(matchedDiv, true);
       }
     }
     regions.sort(function (a, b) { return a.depth - b.depth; });
@@ -895,7 +906,7 @@
     if (tier === 'sovereign' && !_hasConstraint(constraints, 'deposed')) {
       return { level: 'realm', accounts: 'reported', regions: regionIds, seesHearts: true, seesTruthVia: ['memorials', 'intelligence', 'censors'] };
     }
-    if (tier === 'official' && !_hasConstraint(constraints, 'mourning')) {
+    if (tier === 'official' && !_hasConstraint(constraints, 'mourning') && !_hasConstraint(constraints, 'exiled') && !_hasConstraint(constraints, 'fled')) {
       return { level: 'jurisdiction', accounts: 'jurisdiction_reported', regions: regionIds, seesHearts: false, seesTruthVia: ['jurisdiction_ledgers', 'gazette', 'letters'] };
     }
     return { level: 'local', accounts: 'personal', regions: regionIds, seesHearts: false, seesTruthVia: ['gazette', 'letters', 'local_rumor'] };

@@ -374,9 +374,10 @@ var _aiQueue = (function() {
 //  1.7.46 Provider 检测 + 通用 API 缓存适配（S4）
 //  支持 8+ 家 API 的 prompt caching：Anthropic/OpenAI/DeepSeek/Qwen/Moonshot/GLM/Gemini/OpenRouter
 // ============================================================
-function _detectAIProvider() {
-  var url = ((typeof P !== 'undefined' && P.ai && P.ai.url) || '').toLowerCase();
-  var model = ((typeof P !== 'undefined' && P.ai && P.ai.model) || '').toLowerCase();
+function _detectAIProvider(cfg) {
+  var src = cfg || (typeof P !== 'undefined' && P.ai) || {};
+  var url = String(src.url || '').toLowerCase();
+  var model = String(src.model || '').toLowerCase();
   if (url.indexOf('anthropic') >= 0 || /claude/.test(model)) return 'anthropic';
   if (url.indexOf('deepseek') >= 0) return 'deepseek';
   if (url.indexOf('dashscope') >= 0 || url.indexOf('aliyuncs') >= 0 || /^qwen/.test(model)) return 'qwen';
@@ -389,13 +390,15 @@ function _detectAIProvider() {
 }
 
 // 缓存命中统计
-var _aiCacheStats = { hits: 0, misses: 0, savedTokens: 0, writeTokens: 0 };
+var _aiCacheStats = { hits: 0, misses: 0, savedTokens: 0, writeTokens: 0, totalInputTokens: 0 };
 function _recordCacheStats(usage) {
   if (!usage) return;
-  var cached = usage.cache_read_input_tokens || (usage.prompt_tokens_details && usage.prompt_tokens_details.cached_tokens) || usage.prompt_cache_hit_tokens || 0;
+  var cached = usage.cache_read_input_tokens || (usage.prompt_tokens_details && usage.prompt_tokens_details.cached_tokens) || (usage.input_tokens_details && usage.input_tokens_details.cached_tokens) || usage.prompt_cache_hit_tokens || usage.cached_tokens || usage.cachedContentTokenCount || 0;
   var written = usage.cache_creation_input_tokens || 0;
-  if (cached > 0) { _aiCacheStats.hits++; _aiCacheStats.savedTokens += cached; }
-  else _aiCacheStats.misses++;
+  var rawIn = usage.prompt_tokens != null ? usage.prompt_tokens : (usage.input_tokens != null ? usage.input_tokens : (usage.promptTokenCount || 0));
+  var totalIn = usage.prompt_tokens != null ? rawIn : (rawIn + cached + written);
+  if (totalIn > 0) _aiCacheStats.totalInputTokens += totalIn;
+  if (cached > 0) { _aiCacheStats.hits++; _aiCacheStats.savedTokens += cached; } else _aiCacheStats.misses++;
   _aiCacheStats.writeTokens += written;
 }
 
@@ -411,12 +414,12 @@ var _aiCacheCtrlDisabled = false;
  * @param {string|Array} userContent - 用户消息
  * @returns {Array} messages 数组
  */
-function buildCachedMessages(sysStable, sysVariable, userContent) {
-  var provider = _detectAIProvider();
+function buildCachedMessages(sysStable, sysVariable, userContent, cfg) {
+  var provider = _detectAIProvider(cfg);
   sysStable = sysStable || '';
   sysVariable = sysVariable || '';
-  // Anthropic：显式 cache_control
-  if (provider === 'anthropic') {
+  // Anthropic：显式 cache_control（尊重会话级 _aiCacheCtrlDisabled 自愈停用闸）
+  if (provider === 'anthropic' && !_aiCacheCtrlDisabled) {
     var sysBlocks = [];
     if (sysStable) sysBlocks.push({ type: 'text', text: sysStable, cache_control: { type: 'ephemeral' } });
     if (sysVariable) sysBlocks.push({ type: 'text', text: sysVariable });
@@ -1052,6 +1055,7 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
     return await _runFallback(e);
   }
   if (data && data.usage && typeof TokenUsageTracker !== 'undefined') TokenUsageTracker.record(data.usage, (opts && opts.id) || 'callAIWithTools');
+  if (data && (data.usage || data.usageMetadata) && typeof _recordCacheStats === 'function') _recordCacheStats(data.usage || data.usageMetadata);
   // ─── 解析响应·三路径分支 ───
   var text = '';
   var toolCalls = [], rawToolArguments = null;
@@ -1226,22 +1230,11 @@ async function callAIMessages(messages,maxTok,signal,tier,opts){
   var url = (typeof _buildAIUrlForTier === 'function') ? _buildAIUrlForTier(tier) : _buildAIUrl();
   if(!url)throw new Error("API\u5730\u5740\u672A\u914D\u7F6E");
   var _scaledTok2 = Math.round((maxTok||500) * ((typeof getCompressionParams==='function') ? Math.max(1.0, getCompressionParams().scale) : 1.0));
-  // S4：Anthropic 自动 cache_control——仅对"原生 Anthropic API"应用数组 content
-  //   第三方 Claude 代理（openrouter 等走 /chat/completions）多数要求 content 为字符串·数组格式会 400
-  //   故只在 URL 明确为 api.anthropic.com 时才包装数组
-  var _provider = (typeof _detectAIProvider === 'function') ? _detectAIProvider() : 'openai_compat';
-  var _isNativeAnthropic = (P.ai && P.ai.url && /api\.anthropic\.com/i.test(P.ai.url));
-  var _msgs = messages;
-  if (_provider === 'anthropic' && _isNativeAnthropic && messages && messages.length > 0) {
-    var firstSys = messages[0];
-    if (firstSys && firstSys.role === 'system' && typeof firstSys.content === 'string' && firstSys.content.length > 1500) {
-      _msgs = messages.slice();
-      _msgs[0] = {
-        role: 'system',
-        content: [{ type: 'text', text: firstSys.content, cache_control: { type: 'ephemeral' } }]
-      };
-    }
-  }
+  // S4：Anthropic 自动 cache_control——原生与走中转的 Claude 统一启用多轮断点（撞 400 由 _aiFetchWithRetryInner 自动脱字段重试并置 _aiCacheCtrlDisabled 自愈）
+  var _provider = (typeof _detectAIProvider === 'function') ? _detectAIProvider(_aiCfgM) : 'openai_compat';
+  var _msgs = (typeof _applyAnthropicCacheBreakpoints === 'function')
+    ? _applyAnthropicCacheBreakpoints(messages, _provider)
+    : messages;
   var body = { model: _aiCfgM.model || (P.ai&&P.ai.model) || "gpt-4o", messages: _msgs, temperature: 0.8, max_tokens: _scaledTok2 };
   var fetchOpts2 = Object.assign({}, opts, { apiKey: key, tier: tier });
   if (opts.timeoutMs != null) fetchOpts2.timeoutMs = opts.timeoutMs;
@@ -2723,6 +2716,10 @@ function _buildAICostPanelElement() {
     _costPanelLine(zone4, 'sc1q·' + (G._turnAiResults && G._turnAiResults.subcall1q ? (_costPanelCount(G._turnAiResults.subcall1q.dialogue_commitments && G._turnAiResults.subcall1q.dialogue_commitments.length, 0) + ' 承诺') : '无') + '·missed·' + _costPanelCount(G._sc1qMissedLastTurn && G._sc1qMissedLastTurn.length, 0));
     _costPanelLine(zone4, 'strict fallback·' + (G._turnAiResults && G._turnAiResults._sc1StrictFallback ? '本回合触发' : '未触发'));
     _costPanelLine(zone4, 'sysP cache·' + String(G._sysCacheMode || 'none'));
+    if (typeof _aiCacheStats !== 'undefined' && (_aiCacheStats.hits + _aiCacheStats.misses) > 0) {
+      var _cPct = _aiCacheStats.totalInputTokens > 0 ? Math.round(_aiCacheStats.savedTokens * 100 / _aiCacheStats.totalInputTokens) + '%' : '-';
+      _costPanelLine(zone4, 'prompt cache·命中 ' + _aiCacheStats.hits + '/' + (_aiCacheStats.hits + _aiCacheStats.misses) + '·省 ' + _aiCacheStats.savedTokens + ' tok (' + _cPct + ')');
+    }
   }
   if (d && Array.isArray(d.subcallErrors) && d.subcallErrors.length > 0) {
     zone4.appendChild(_costPanelNode('div', 'subcall 错误 (最近 ' + Math.min(10, d.subcallErrors.length) + '·共 ' + d.subcallErrors.length + ')·', 'margin-top:0.5rem;color:#d4a843;font-weight:600;font-size:0.78rem;'));

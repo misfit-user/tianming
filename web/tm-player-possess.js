@@ -104,6 +104,7 @@
 
   function _isSovereignOrLeader(G, ch) {
     if (!G || !ch) return false;
+    if (ch._deposed || ch.deposed) return false;
     var cid = ch.id != null ? String(ch.id).trim() : '';
     if (G.nativeWorld && G.nativeWorld.authority && G.nativeWorld.authority.roleKind === 'headOfState') {
       if (cid && String(G.nativeWorld.authority.characterId || '') === cid) return true;
@@ -305,7 +306,7 @@
     var cid = String(ch.id);
     if (!entry.pausedByPossession) {
       entry.pausedByPossession = true;
-      meta.ensouledPaused[cid] = true;
+      if (meta && meta.ensouledPaused) meta.ensouledPaused[cid] = true;
       return true;
     }
     return false;
@@ -564,8 +565,8 @@
       delete G._personDrafts; // arch-ok TM.Player removes empty per-person drafts map
     }
 
-    // 7. §13.16 若目标在赋予人格名单中，附身期间暂挂
-    if (meta) _pauseEnsouled(G, to, meta);
+    // 7. §13.16 若目标在赋予人格名单中，附身期间暂挂（含继位切人）
+    _pauseEnsouled(G, to, meta);
 
     // 8. 若已完整归位且无任何残留元状态，彻底清理 _possessMeta 实现零差异
     if (returningToOrigin && meta && _isEmptyObj(meta.targetIsPlayerOwn) && _isEmptyObj(meta.ensouledPaused)) {

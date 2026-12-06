@@ -2,12 +2,12 @@
   "version": 2,
   "source": "index.html",
   "generatedBy": "web/scripts/build-startup-phase-manifest.js",
-  "scriptCount": 490,
+  "scriptCount": 491,
   "phaseCounts": {
     "menu": 15,
     "core": 117,
     "world": 324,
-    "optional": 34
+    "optional": 35
   },
   "deferredChangesApproved": 9,
   "auditConclusion": "Feature Loader V2 owns 9 explicitly declared deferred scripts. The original six remain deferred; pure territory layout joins the formal map feature; relief providers load only for the issue panel or active saved cases. Eager classic scripts retain document order; adjacency is not a dependency.",
@@ -755,6 +755,7 @@
         "_aiWaitSetting",
         "_aiWaitSnapshot",
         "_aiWithStreamScope",
+        "_applyAnthropicCacheBreakpoints",
         "_callAIMessagesStreamDirect",
         "_isContextLengthResponse",
         "_stripCacheControlFromBody",
@@ -11773,7 +11774,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-circuit-governance.js",
+      "script": "tm-perspective-infer.js",
       "order": 471,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -11790,7 +11791,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-circuit-governor-effects.js",
+      "script": "tm-circuit-governance.js",
       "order": 472,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -11807,8 +11808,25 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-shanhe-runtime.js",
+      "script": "tm-circuit-governor-effects.js",
       "order": 473,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-shanhe-runtime.js",
+      "order": 474,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11825,21 +11843,6 @@
     },
     {
       "script": "phase8-formal-map.js",
-      "order": 474,
-      "phase": "optional",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "phase8-formal-map-dossier.js",
       "order": 475,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -11854,8 +11857,23 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "phase8-formal-modules.js",
+      "script": "phase8-formal-map-dossier.js",
       "order": 476,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "phase8-formal-modules.js",
+      "order": 477,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11872,7 +11890,7 @@
     },
     {
       "script": "phase8-formal-drafts.js",
-      "order": 477,
+      "order": 478,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11898,7 +11916,7 @@
     },
     {
       "script": "phase8-formal-drafts-message-panels.js",
-      "order": 478,
+      "order": 479,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11916,7 +11934,7 @@
     },
     {
       "script": "phase8-formal-records.js",
-      "order": 479,
+      "order": 480,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11931,7 +11949,7 @@
     },
     {
       "script": "tm-renwu-tuzhi.js",
-      "order": 480,
+      "order": 481,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11952,7 +11970,7 @@
     },
     {
       "script": "phase8-formal-rightrail.js",
-      "order": 481,
+      "order": 482,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11969,7 +11987,7 @@
     },
     {
       "script": "phase8-formal-rightrail-social.js",
-      "order": 482,
+      "order": 483,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11987,7 +12005,7 @@
     },
     {
       "script": "preview/scenario-editor-sandbox-bridge.js",
-      "order": 483,
+      "order": 484,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12004,7 +12022,7 @@
     },
     {
       "script": "tm-pause-fab.js",
-      "order": 484,
+      "order": 485,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12022,7 +12040,7 @@
     },
     {
       "script": "tm-capacitor-boot.js",
-      "order": 485,
+      "order": 486,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12039,7 +12057,7 @@
     },
     {
       "script": "tm-touch-gestures.js",
-      "order": 486,
+      "order": 487,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12054,7 +12072,7 @@
     },
     {
       "script": "tm-pinch-pan.js",
-      "order": 487,
+      "order": 488,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12072,7 +12090,7 @@
     },
     {
       "script": "tm-hover-fulltext.js",
-      "order": 488,
+      "order": 489,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12090,7 +12108,7 @@
     },
     {
       "script": "tm-startup-contract.js",
-      "order": 489,
+      "order": 490,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",

@@ -39,5 +39,9 @@ async function start() {
 
 start().catch((err) => {
   console.error('[newui] 启动失败', err);
-  document.body.dataset.newuiError = String(err && err.message || err);
+  const msg = String(err && err.message || err);
+  document.body.dataset.newuiError = msg;
+  if (window.__tmBootSplash && typeof window.__tmBootSplash.fail === 'function') {
+    window.__tmBootSplash.fail('新界面启动失败：' + msg);
+  }
 });

@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "d8832ea142bafaf69d80a1b4f24f0fe917065e1004b9da04fa5844ea75a854d0",
-      "size": 82381
+      "sha256": "e64852b75546f0a9fa3363f53c49000ff349acfc6705314db3be5c32fac1f4cd",
+      "size": 88021
     },
     {
       "path": "INDEX.md",
@@ -6181,8 +6181,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "51f978514b6137575b4f40add72ff25498b379375a372e36d197160027c24b15",
-      "size": 145415
+      "sha256": "e3c1b8676cba2ad041412b806277b79813fb8f4f3eb1c0d38159dbf1626a9ffb",
+      "size": 151296
     },
     {
       "path": "tm-start-selector.js",
@@ -6201,8 +6201,8 @@
     },
     {
       "path": "tm-startup-phases.js",
-      "sha256": "b314846b6d0c95eab403f450d9c23e6352edc24ed138a53da9c7ae500e434846",
-      "size": 1367
+      "sha256": "cb4836b4840dda8ee8a4cb96e2aeaf19ded36b4d2db662e8a8d4886bfa468519",
+      "size": 1633
     },
     {
       "path": "tm-state-snapshot.js",
@@ -6621,8 +6621,8 @@
     },
     {
       "path": "ui/app.js",
-      "sha256": "efdc8ada8ad2ed7a8728eb2e62ed9d050eae13ff35c2b234dc38c3fdfddcd4fe",
-      "size": 3934
+      "sha256": "1297795388a9947a20fe60685efe66e9aba4cb352a4a1e788ab4f24a1fc2efea",
+      "size": 4055
     },
     {
       "path": "ui/assets/fonts/LICENSES.md",
@@ -6646,8 +6646,8 @@
     },
     {
       "path": "ui/boot.js",
-      "sha256": "3da78029490421d6a735b961389f186e256d21bdc0ceec823eceaae45deb59e0",
-      "size": 2425
+      "sha256": "8ca85d295e3d27237c7e2a61929aa20a9162a3ddd2a32b3d8ecd980e29c32fa7",
+      "size": 2597
     },
     {
       "path": "ui/core/bus.js",

@@ -24,6 +24,9 @@ export async function startApp(root) {
   const q = resolveQuality();
   const load = loadingScreen(root);
   load.set('启 卷', 0.03);
+  if (window.__tmBootSplash && typeof window.__tmBootSplash.done === 'function') {
+    window.__tmBootSplash.done();
+  }
   const kernel = game.boot();
 
   // 舞台先冻着：地形场要独占显卡算（与书房抢显卡要慢三倍）

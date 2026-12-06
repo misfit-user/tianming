@@ -24,7 +24,11 @@
 // 工具照样重办（账照重办的落，不重复）；原来那次停过、又接着办了的，放的时候不停；放完了接着真办。重办的回执和上次
 // 不一样的，以现在的为准，记一笔，接着办时告诉模型。压前情的时机跟着变了、对不上日志的，从那里起就真办。
 //
-// 推1b～推1d 全用桩模型测，不接管线：游戏里还没有地方调它。子裁判（推1e）在下一刀。
+// 分办（推1e，3.10）：给了 delegate 就多一个分办工具，模型把几件交给子裁判（同一个循环，tm-referee-delegate.js）；
+// 一轮里连着的几次分办算一批。子裁判也有这个工具（工具清单和主裁判一字不差），调了只回「不能再分」。
+// 子裁判（sub）的回执编号带它的名字（s1.r3），用量算进这次推演的总数，上限照总数拦。
+//
+// 推1b～推1e 全用桩模型测，不接管线：游戏里还没有地方调它。
 (function(global) {
   'use strict';
   global.TM = global.TM || {};
@@ -95,11 +99,13 @@
    *          limits?:{calls?:number,tokens?:number,ms?:number}, rules?:object,
    *          context?:{window?:number, reserve?:number, compactAt?:number, foldTarget?:number, keepRounds?:number, summaryChars?:number},
    *          compact?:false, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object,
-   *          rollback?:Function, journal?:{store?:object, fingerprint:string, world:string}, resume?:object}} opts
+   *          rollback?:Function, journal?:{store?:object, fingerprint:string, world:string}, resume?:object,
+   *          delegate?:true|{rules?:Function}, sub?:object}} opts
    *   keep：压前情时逐字留着的原文（玩家的令）；context.window 是上下文窗口（token），缺省照设置里的模型窗口；
    *   context.reserve 是留给回答的（缺省照这次调用的输出上限）；compact:false 关掉压前情（装不下就停）。
    *   rollback：撤回整次用，回到按键之前（开工前快照由调用方拍，现有回合事务、Agent 模式的快照回滚照用）；回 false 或抛错算没撤成。
    *   journal：写推演日志（世界指纹、世界由调用方算）；resume：续办，Journal.find 找回的那份，其余照原来那次原样给。
+   *   delegate：许分办（3.10）；rules(件) 回这几件要用的规矩包，接在子裁判的第一条消息里。sub 是分办开子裁判时内部用的。
    */
   function createRun(opts) {
     opts = opts || {};
@@ -130,6 +136,17 @@
       Object.keys(t).forEach(function(k) { if (k !== 'handler') spec[k] = t[k]; });
       return spec;
     });
+    // 分办（推1e）：主裁判许了才有；子裁判的工具清单和主裁判一字不差（前缀缓存吃得上），调了只回「不能再分」
+    var sub = opts.sub || null, Delegate = Referee.Delegate;
+    var delegation = !sub && opts.delegate ? true : false;
+    if (delegation || sub) {
+      if (!Delegate || typeof Delegate.runAll !== 'function') throw new Error('TM.Referee.Delegate 未加载');
+      if (handlers[Delegate.NAME]) throw new Error('工具名和分办重了：' + Delegate.NAME);
+      specs.push(Object.assign({}, Delegate.SPEC));
+      handlers[Delegate.NAME] = function() { return { ok: false, reason: sub ? '子裁判不能再分：分给你的件你自己办' : '分办没有办成' }; };
+    }
+    var rPrefix = sub ? str(sub.name) + '.r' : 'r'; // 回执编号：子裁判的带它的名字，同一次推演里不重名
+    var subs = []; // 这次推演开过的子裁判（总用量算它们）
     var registry = kernel.createRegistry(specs, { defaults: { pack: 'referee' } });
     var trace = kernel.createTrace(Object.assign({ surface: 'referee' }, opts.meta || {}));
     var sleep = typeof opts.sleep === 'function' ? opts.sleep : defaultSleep;
@@ -154,7 +171,8 @@
       // 上下文（推1c）：calib 把估的分量折成接口报的 token；budget 撞过「上下文超长」会往下降；
       // summaries 是压前情时请模型写摘要的次数（花钱，算进调用上限）；recaps 是压过几次
       budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null,
-      fromLog: false // 这一轮的回答是照推演日志放的（续办），不是真调的
+      fromLog: false, // 这一轮的回答是照推演日志放的（续办），不是真调的
+      subSeq: 0 // 开过几位子裁判（s1、s2……）
     };
     var running = false, ctrl = null, closed = null; // closed：办完、就此收束、撤回了的那次停（这次推演已了）
 
@@ -176,7 +194,13 @@
     function tokensUsed() { var u = state.usage; return u.input + u.output + u.cacheRead + u.cacheWrite; }
     // 放日志时按那一轮当时的时长算（用量提醒落在同一轮）；放完了接着上次的时长往下算
     function activeMs() { return replay && replay.clock != null ? replay.clock : state.elapsed + (state.goStart != null ? now() - state.goStart : 0); }
-    function used(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? tokensUsed() : activeMs(); }
+    function ownUsed(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? tokensUsed() : activeMs(); }
+    // 这次推演的总用量：子裁判照主裁判的总数拦；主裁判的总数算上开过的子裁判（时长照主裁判的钟）
+    function used(kind) {
+      if (sub) return sub.used(kind);
+      if (kind === 'ms') return activeMs();
+      return subs.reduce(function(n, r) { return n + r.meter()[kind]; }, ownUsed(kind));
+    }
     function overLimit() {
       var kinds = ['calls', 'tokens', 'ms'];
       for (var i = 0; i < kinds.length; i++) {
@@ -207,7 +231,8 @@
     }
 
     function report(stop) {
-      return { stop: copy(stop), rounds: state.rounds, requests: state.requests, usage: copy(state.usage), docket: docket.summary(), receipts: receipts.length };
+      return { stop: copy(stop), rounds: state.rounds, requests: state.requests, usage: copy(state.usage), docket: docket.summary(), receipts: receipts.length,
+        total: { calls: used('calls'), tokens: used('tokens') }, subs: subs.length };
     }
     function finish(reason, extra) {
       extra = extra || {};
@@ -251,9 +276,9 @@
       }
       return ids;
     }
-    function notRun(call, reason, paused) {
+    function notRun(call, reason, paused, rid) {
       var spec = registry.get(call.name);
-      var rec = kernel.makeReceipt(spec || { name: call.name }, { ok: false, reason: reason }, { id: 'r' + (++state.receiptSeq), attempted: false, provenance: 'referee' });
+      var rec = kernel.makeReceipt(spec || { name: call.name }, { ok: false, reason: reason }, { id: rid || rPrefix + (++state.receiptSeq), attempted: false, provenance: 'referee' });
       var extra = { tag: '未办', write: !!(spec && WRITE_EFFECTS[spec.effect]), matters: mattersOf(null, docket.moves()) };
       if (paused) extra.paused = true; // 玩家喊停没办的：续办放到这里照样不办
       return { result: keepReceipt(rec, call, receiptText(rec, null, '未办'), extra), wrote: false };
@@ -264,7 +289,7 @@
       if (call.invalid === 'bad-input') return notRun(call, '参数不是 JSON 对象，没有执行');
       var bad = checkInput(spec.parameters, call.input || {});
       if (bad) return notRun(call, '参数不对：' + bad + '，没有执行');
-      var rid = 'r' + (state.receiptSeq + 1);
+      var rid = rPrefix + (state.receiptSeq + 1);
       var ctx = { docket: docket, round: state.rounds, callId: call.id, receiptId: rid, signal: signal };
       if (typeof opts.gate === 'function') {
         var blocked = opts.gate(copy(call), spec, ctx); // 给副本：闸只看不改，对话里的调用原样留着
@@ -284,6 +309,40 @@
       var extra = { tag: tag, write: write, matters: mattersOf(raw, movesBefore) };
       return { result: keepReceipt(rec, call, receiptText(rec, raw, tag), extra), wrote: write && rec.ok && rec.changed };
     }
+
+    // 玩家喊停没办的；续办放到原来喊停没办的那几条，照样不办
+    function pausedAt(rid, signal) { return signal.aborted || !!(state.fromLog && (replay.was[rid] || {}).paused); }
+    // ─── 分办（推1e，3.10）：一批先按调用先后排好回执编号、查参数，能分的交给子裁判，回执照调用先后记 ───
+    async function delegateBatch(calls, signal) {
+      var spec = registry.get(Delegate.NAME), taken = Object.create(null), jobs = [];
+      var plan = calls.map(function(call) {
+        var rid = rPrefix + (++state.receiptSeq);
+        if (pausedAt(rid, signal)) return { call: call, rid: rid, bad: PAUSED_TEXT, paused: true };
+        var bad = call.invalid === 'bad-input' ? '参数不是 JSON 对象，没有执行' : checkInput(spec.parameters, call.input || {});
+        if (bad) bad = '参数不对：' + bad + '，没有执行';
+        if (!bad && typeof opts.gate === 'function') {
+          var blocked = opts.gate(copy(call), spec, { docket: docket, round: state.rounds, callId: call.id, receiptId: rid, signal: signal });
+          if (blocked) bad = typeof blocked === 'string' ? blocked : str(blocked.reason) || '闸没让过';
+        }
+        if (!bad) bad = Delegate.check(call.input, docket, taken);
+        if (bad) return { call: call, rid: rid, bad: bad };
+        var job = { call: call, rid: rid, receipt: rid, name: 's' + (++state.subSeq), ids: call.input.items.map(function(id) { return str(id).trim(); }), brief: str(call.input.brief) };
+        job.ids.forEach(function(id) { taken[id] = job.name; });
+        jobs.push(job);
+        return job;
+      });
+      if (jobs.length) await Delegate.runAll(delegateHost, jobs, signal);
+      return plan.map(function(p) {
+        if (p.bad || p.paused) return notRun(p.call, p.bad || PAUSED_TEXT, p.paused, p.rid);
+        var o = p.outcome;
+        var rec = kernel.makeReceipt(spec, { ok: o.ok, changed: o.wrote, text: o.text }, { id: p.rid, provenance: 'referee', calls: o.calls, tokens: o.tokens });
+        return { result: keepReceipt(rec, p.call, receiptText(rec, { text: o.text }, ''), { tag: '', write: false, matters: o.matters, sub: p.name }), wrote: o.wrote };
+      });
+    }
+    var delegateHost = delegation ? {
+      docket: docket, keep: keep, opts: opts, callOptions: callOpts, used: used, emit: emit,
+      track: function(run) { subs.push(run); }
+    } : null;
 
     // ─── 记：案单动没动、写落没落；提醒；无进展到上限留当前件 ───
     function account(before, wrote) {
@@ -340,7 +399,14 @@
         for (var i = 0; i < a.toolCalls.length; i++) {
           var call = a.toolCalls[i];
           // 玩家喊停：没办的这几条照样回一条，对话里的调用和回执才配得上，继续时模型看得见。续办放到原来喊停没办的那几条，照样不办
-          var paused = signal.aborted || (state.fromLog && (replay.was['r' + (state.receiptSeq + 1)] || {}).paused);
+          if (delegation && call.name === Delegate.NAME) {
+            // 连着的几次分办算一批（推1e）：回执照调用先后记
+            var batch = [call];
+            while (i + 1 < a.toolCalls.length && a.toolCalls[i + 1].name === Delegate.NAME) batch.push(a.toolCalls[++i]);
+            (await delegateBatch(batch, signal)).forEach(function(r) { results.push(r.result); if (r.wrote) wrote = true; });
+            continue;
+          }
+          var paused = pausedAt(rPrefix + (state.receiptSeq + 1), signal);
           var r = paused ? notRun(call, PAUSED_TEXT, true) : await execute(call, signal);
           results.push(r.result);
           if (r.wrote) wrote = true;
@@ -635,6 +701,7 @@
       stop: function(reason) { if (ctrl && !ctrl.signal.aborted) ctrl.abort(reason || 'player-stop'); },
       wrapUp: wrapUp,
       undo: undo,
+      name: sub ? str(sub.name) : '',
       get running() { return running; },
       get closed() { return !!closed; },
       docket: docket,
@@ -642,12 +709,15 @@
       limits: limits,
       conversation: function() { return copy(conversation); },
       receipts: function() { return copy(receipts); },
+      // 这一位自己的用量（不算它开的子裁判）：主裁判算总数用
+      meter: function() { return { calls: ownUsed('calls'), tokens: ownUsed('tokens') }; },
       trace: function() { return trace.list(); },
       status: function() {
         return { rounds: state.rounds, requests: state.requests, noProgress: state.noProgress, idle: state.idle, waits: state.waits,
           usage: copy(state.usage), context: state.context, stopped: copy(state.stopped), docket: docket.summary(), transport: conversation.transport,
           estimate: Math.round(estimate()), budget: state.budget, recaps: state.recaps, summaries: state.summaries,
-          journal: journal ? journal.status() : null,
+          journal: journal ? journal.status() : null, total: { calls: used('calls'), tokens: used('tokens') },
+          subs: subs.map(function(r) { var st = r.status(); return { name: r.name, rounds: st.rounds, stopped: st.stopped, docket: st.docket }; }),
           resume: replay ? { total: replay.total, used: replay.used, pending: replay.queue.length, ended: replay.ended, diverged: replay.diverged, diffs: copy(replay.diffs) } : null };
       }
     };

@@ -8,6 +8,8 @@
 // 调卷开一件（在办）不算动：只查不写不结的轮次要计无进展（3.12），调卷算动的话，翻来覆去调卷就永远停不下。
 // 每件的退回、拦、拒答都有上限，增补也有上限，所以动的次数有上界；循环靠这一点保证一定会停（3.12「一定会停」）。
 //
+// 子裁判（推1e，3.10）的案单是主案单上的一个视图（view）：只看得见、动得了分给它的那几件，件的状态都记在主案单上。
+//
 // 立案（令、引擎的事、回案、留案、面；并案、撞车）是推3 的事；推1b 只有案单本身，件由调用方给。
 (function(global) {
   'use strict';
@@ -62,7 +64,7 @@
       log.push(Object.assign({ move: moves, type: type, id: item.id }, extra || {}));
     }
     function settle(item, status, fields, type) {
-      if (!unfinished(item)) return { ok: false, reason: item.id + ' 已' + STATUS[item.status] + '，不能再改', item: copy(item) };
+      if (!unfinished(item)) return { ok: false, reason: item.id + ' ' + STATUS[item.status] + '，不能再改', item: copy(item) };
       item.status = status;
       Object.keys(fields || {}).forEach(function(k) { item[k] = fields[k]; });
       if (currentId === item.id) currentId = null;
@@ -92,11 +94,12 @@
         var item = currentId && byId[currentId];
         return item && unfinished(item) ? copy(item) : null;
       },
-      // 开一件（调卷）：不算动
-      activate: function(id) {
+      // 开一件（调卷）：不算动。how.keepCurrent：子裁判开的，主案单「调卷开着的那件」不跟着换
+      activate: function(id, how) {
         var item = find(id);
-        if (!unfinished(item)) return { ok: false, reason: item.id + ' 已' + STATUS[item.status], item: copy(item) };
-        item.status = 'active'; currentId = item.id;
+        if (!unfinished(item)) return { ok: false, reason: item.id + ' ' + STATUS[item.status], item: copy(item) };
+        item.status = 'active';
+        if (!(how && how.keepCurrent)) currentId = item.id;
         return { ok: true, item: copy(item) };
       },
       close: function(id, done) { done = done || {}; return settle(find(id), 'closed', { result: done.result == null ? null : copy(done.result), account: str(done.account) }, 'close'); },
@@ -105,7 +108,7 @@
       // 结案核退回一次；退回到上限还不符，再来一次就标未成（3.7）
       ret: function(id, reason) {
         var item = find(id);
-        if (!unfinished(item)) return { ok: false, reason: item.id + ' 已' + STATUS[item.status], item: copy(item) };
+        if (!unfinished(item)) return { ok: false, reason: item.id + ' ' + STATUS[item.status], item: copy(item) };
         if (item.returns >= limits.returns) {
           var f = settle(item, 'failed', { reason: '退回 ' + item.returns + ' 次仍对不上：' + str(reason), by: 'check' }, 'fail');
           return { ok: true, failed: true, item: f.item };
@@ -165,5 +168,74 @@
     return docket;
   }
 
-  Referee.Docket = { STATUS: Object.assign({}, STATUS), LIMITS: Object.assign({}, LIMITS), create: create };
+  /**
+   * 子裁判的案单（推1e，3.10）：主案单上分给它的那几件，加它增补的。件的状态都记在主案单上，主裁判看得见；
+   * 不归它的件看不到、动不了。动的次数、动的记录、调卷开着的那件各记各的：子裁判的无进展、收工闸照它自己的算。
+   * 它增补的件编号带它的名字（s1-1、s1-2……），几路并着增补也不撞号；收工时没结的增补不替它留案，交回主裁判。
+   * @param {object} main  主案单（create 出来的）
+   * @param {string[]} ids  分给它的件
+   * @param {{name:string}} opts  name 是子裁判的名字（s1……）
+   */
+  function view(main, ids, opts) {
+    opts = opts || {};
+    var name = str(opts.name || 'sub');
+    var mine = Object.create(null), order = [], log = [], moves = 0, currentId = null, addedSeq = 0;
+    (ids || []).forEach(function(id) { id = str(id); if (!mine[id] && main.get(id)) { mine[id] = true; order.push(id); } });
+    function own(id) { return !!mine[str(id)]; }
+    function list() { return order.map(function(id) { return main.get(id); }); }
+    function notMine(id) { return { ok: false, reason: str(id) + ' 不归你办：分给你的只有 ' + order.join('、') }; }
+    // 改主案单是同步的：前后数一数主案单动了几下，就是这一下的（几路并着办也夹不进别人的）
+    function track(fn) {
+      var before = main.moves(), out = fn(), added = main.log().slice(before);
+      added.forEach(function(e) { moves++; log.push(Object.assign({}, e, { move: moves })); });
+      return out;
+    }
+    function mutate(method) {
+      return function(id) {
+        var args = arguments;
+        if (!own(id)) return notMine(id);
+        return track(function() { return main[method].apply(main, args); });
+      };
+    }
+    return {
+      name: name,
+      limits: main.limits,
+      get: function(id) { return own(id) ? main.get(id) : null; },
+      items: function() { return list(); },
+      unfinished: function() { return list().filter(unfinished); },
+      remaining: function() { return list().filter(function(i) { return unfinished(i) && !i.optional; }); },
+      moves: function() { return moves; },
+      log: function() { return copy(log); },
+      current: function() {
+        var item = currentId && main.get(currentId);
+        if (item && unfinished(item)) return item;
+        var rest = list().filter(unfinished);
+        return rest.filter(function(i) { return !i.optional; })[0] || rest[0] || null;
+      },
+      active: function() { var item = currentId && main.get(currentId); return item && unfinished(item) ? item : null; },
+      // 调卷不算动；主案单的「调卷开着的那件」不跟着换（主裁判等着交回，回来时不该算到子裁判开的那件上）
+      activate: function(id) {
+        if (!own(id)) return notMine(id);
+        var r = main.activate(id, { keepCurrent: true });
+        if (r.ok) currentId = str(id);
+        return r;
+      },
+      close: mutate('close'), fail: mutate('fail'), defer: mutate('defer'), ret: mutate('ret'), block: mutate('block'), refuse: mutate('refuse'),
+      add: function(raw) {
+        var r = track(function() { return main.add(Object.assign({}, raw || {}, { id: name + '-' + (addedSeq + 1) })); });
+        if (r.ok) { addedSeq++; mine[r.item.id] = true; order.push(r.item.id); }
+        return r;
+      },
+      // 收工时没结的增补不替它留案：交回主裁判，主裁判办或留
+      finishOptional: function() { return []; },
+      summary: function() {
+        var out = { total: order.length, open: 0, active: 0, closed: 0, failed: 0, deferred: 0 };
+        list().forEach(function(i) { out[i.status]++; });
+        return out;
+      },
+      render: function(only) { return main.render(only || list()); }
+    };
+  }
+
+  Referee.Docket = { STATUS: Object.assign({}, STATUS), LIMITS: Object.assign({}, LIMITS), create: create, view: view };
 })(typeof window !== 'undefined' ? window : globalThis);

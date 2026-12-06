@@ -648,7 +648,7 @@
       : (u.prompt_cache_hit_tokens != null ? u.prompt_cache_hit_tokens
       : (u.cached_tokens != null ? u.cached_tokens : u.cachedContentTokenCount)))));
     var cacheWrite = value(u.cache_creation_input_tokens);
-    var out = { inputTokens: input, outputTokens: output, totalTokens: total, source: 'provider' };
+    var out = { inputTokens: input, outputTokens: output, totalTokens: total, source: 'provider', inputIncludesCache: (u.prompt_tokens != null || u.promptTokenCount != null) };
     if (cacheRead !== null) out.cacheReadTokens = cacheRead;
     if (cacheWrite !== null) out.cacheWriteTokens = cacheWrite;
     return out;

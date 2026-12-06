@@ -136,7 +136,11 @@
       var data = result || (error && error.partial);
       if (data) {
         ui._completion = data.completion || null;
-        if (data.metrics) ui._lastRunMeta={kind:method,metrics:data.metrics,tokensUsed:data.tokensUsed||0,tokensBreakdown:data.tokensBreakdown||null,iterations:data.iterations||0,ts:Date.now()};
+        if (data.metrics || data.tokensUsed != null) {
+          var _cpN = Array.isArray(data.checkpoints) ? data.checkpoints.filter(function(c) { return c && !c.undone; }).length : 0;
+          ui._lastRunMeta = { kind: method, metrics: data.metrics || null, tokensUsed: data.tokensUsed || 0, tokensBreakdown: data.tokensBreakdown || null, iterations: data.iterations || 0, macroCompactions: data.macroCompactions || 0, steered: data.steered || 0, diagnosticsCount: data.diagnosticsCount || 0, checkpointCount: _cpN, elapsedMs: ui._runStart ? (Date.now() - ui._runStart) : (data.metrics && data.metrics.requestElapsedMs || 0), ts: Date.now() };
+          try { _updateCtxRing(data.tokensUsed || 0, ui._budget || 260000, data.metrics && data.metrics.cacheHitRate); } catch (_) {}
+        }
         _captureSideEffects(data, true);
         ui._recovery = data.resumeState ? { method: method, state: data.resumeState, draft: draft, owner: owner, request: request,
           planOnly: !!options.planOnly, reviewOnly: !!options.reviewOnly, qaOnly: !!options.qaOnly, explainOnly: !!options.explainOnly } : null;
@@ -190,6 +194,9 @@
     ui.els.apply.textContent = _applyLabel(vd.ok, diffs || []);
     ui.els.discard.textContent = '放弃';
     ui._applyValid = vd.ok;
+    if (ui._reply && ui._lastRunMeta && typeof __aaU.renderReplyMeta === 'function') {
+      try { __aaU.renderReplyMeta(ui._reply, ui._lastRunMeta); } catch (_) {}
+    }
     return vd;
   }
   function _renderIncomplete(res, kind, request) {
@@ -783,7 +790,7 @@
       '<button id="tm-aa-go" title="发送（Enter）· 换行（Shift+Enter）" aria-label="发送">' + _icon('send', 17) + '</button>',
       '</div>',
       '</div>',
-      '<div class="tm-aa-statusrow"><span id="tm-aa-status" aria-live="polite"></span><button type="button" class="tm-aa-pending" id="tm-aa-pending" hidden title="看待审改动"></button><span id="tm-aa-meter"></span></div>',
+      '<div class="tm-aa-statusrow"><span id="tm-aa-status" aria-live="polite"></span><button type="button" class="tm-aa-pending" id="tm-aa-pending" hidden title="看待审改动"></button><span id="tm-aa-meter" title="点击查看用量与缓存详情"></span><button type="button" class="tm-aa-ctxring" id="tm-aa-ctxring" hidden aria-label="上下文用量" title="上下文用量 · 点击查看详情"><svg viewBox="0 0 18 18" aria-hidden="true"><circle class="cr-bg" cx="9" cy="9" r="6.5"/><circle class="cr-fg" cx="9" cy="9" r="6.5" stroke-dasharray="40.84" stroke-dashoffset="40.84"/></svg><span class="cr-pct"></span></button></div>',
       '</div></div>',
       '</div>'
     ].join('');
@@ -801,6 +808,7 @@
       atpop: panel.querySelector('#tm-aa-atpop'),
       cmdpop: panel.querySelector('#tm-aa-cmdpop'),   // S6 · / 命令面板
       meter: panel.querySelector('#tm-aa-meter'),
+      ctxRing: panel.querySelector('#tm-aa-ctxring'),
       pending: panel.querySelector('#tm-aa-pending'),
       empty: panel.querySelector('#tm-aa-empty'),
       logSec: panel.querySelector('[data-sec="log"]'),
@@ -847,6 +855,8 @@
     if (ui.els.settings) ui.els.settings.addEventListener('click', function () { _toggleSheet('settings'); });
     if (ui.els.ledger) ui.els.ledger.addEventListener('click', function () { _toggleSheet('ledger'); });
     if (ui.els.pending) ui.els.pending.addEventListener('click', function () { _scrollToPending(); });
+    if (ui.els.ctxRing) ui.els.ctxRing.addEventListener('click', function () { showUsageUI(); });
+    if (ui.els.meter) ui.els.meter.addEventListener('click', function () { showUsageUI(); });
     var _sub = panel.querySelector('#tm-aa-hd .sub');
     if (_sub) { _sub.classList.add('cmdk'); _sub.title = '命令面板（Ctrl+K）'; _sub.addEventListener('click', function () { _openCmdPalette(); }); }
     _ensurePanelResize();   // 左缘拖拽调宽 + 载入持久宽度
@@ -1541,6 +1551,25 @@
   // 方向I · 可观测性：运行中实时 token / 耗时 / 轮次计量条。
   function _fmtTok(n) { n = n || 0; return n >= 10000 ? (Math.round(n / 1000) / 10) + ' 万' : (n >= 1000 ? (Math.round(n / 100) / 10) + 'k' : String(n)); }
   function _fmtDur(sec) { sec = Math.max(0, Math.round(sec || 0)); return sec >= 60 ? Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒' : sec + ' 秒'; }
+  function _updateCtxRing(tokens, budget, cacheHitRate) {
+    var ring = ui.els && ui.els.ctxRing;
+    if (!ring) return;
+    var cap = budget || ui._budget || 260000;
+    if (!tokens || tokens <= 0) { ring.hidden = true; return; }
+    var pct = Math.min(100, Math.max(1, Math.round(tokens * 100 / cap)));
+    var circ = 40.84;
+    var fg = ring.querySelector('.cr-fg');
+    if (fg) fg.setAttribute('stroke-dashoffset', String((circ * (1 - pct / 100)).toFixed(2)));
+    var lb = ring.querySelector('.cr-pct');
+    if (lb) lb.textContent = pct + '%';
+    ring.classList.toggle('bad', pct >= 85);
+    ring.classList.toggle('warn', pct >= 70 && pct < 85);
+    ring.title = '上下文已用约 ' + _fmtTok(tokens) + ' / ' + _fmtTok(cap) + '（' + pct + '%）'
+      + (typeof cacheHitRate === 'number' ? ' · 缓存命中 ' + Math.round(cacheHitRate * 100) + '%' : '')
+      + ' · 点击查看详情';
+    ring.hidden = false;
+  }
+  __aaU._updateCtxRing = _updateCtxRing;
   function _renderMeter(done) {
     if (!ui.els || !ui.els.meter) return;
     if (!ui._runStart || done) { ui.els.meter.textContent = ''; ui.els.meter.style.color = ''; return; }   // 只在运行中显示（收尾由状态行汇总）
@@ -1550,6 +1579,7 @@
     var left = (ui._budget && tok) ? Math.max(0, 100 - Math.round(tok * 100 / ui._budget)) : null;
     ui.els.meter.textContent = _fmtDur(sec) + (iter ? ' · 第 ' + iter + ' 轮' : '') + (tok ? ' · 约 ' + _fmtTok(tok) + ' token' : '') + (left != null && left <= 60 ? ' · 上下文余 ' + left + '%' : '');
     ui.els.meter.style.color = (left != null && left <= 15) ? 'var(--bad)' : ((left != null && left <= 30) ? 'var(--warn)' : '');
+    if (tok) _updateCtxRing(tok, ui._budget);
   }
   // 收尾状态行：说人话（改了几处 / 用了多久 / 多少 token）
   function _doneStatus(res, head) {
@@ -1558,6 +1588,9 @@
     var tail = [];
     if (sec) tail.push('用时 ' + _fmtDur(sec));
     if (res && res.tokensUsed) tail.push('约 ' + _fmtTok(res.tokensUsed) + ' token');
+    if (res && res.metrics && typeof res.metrics.cacheHitRate === 'number' && res.metrics.cacheReports) {
+      tail.push('缓存命中 ' + Math.round(res.metrics.cacheHitRate * 100) + '%');
+    }
     var body = head || '完成了';
     if (n) body += '，' + n + ' 处改动等你过目';
     else if (fx) body += '，' + fx + ' 条记忆/技能等你批准';
@@ -3066,15 +3099,16 @@
         + bar(b.system, tot, 'var(--ac)', '系统词')
         + bar(b.tools, tot, 'var(--warn)', '工具schema')
         + bar(b.conversation, tot, 'var(--ok)', '对话与结果')
-        + '<div style="font-size:12px;color:var(--tx2);margin:4px 0 10px">下次请求体量估算：<b>' + fmt(tot) + '</b> tokens · 占预算上限 ' + Math.round(tot * 100 / budget) + '%（不是服务商账单；上限 ' + fmt(budget) + '·撞 85% 会自动宏压缩）</div>';
+        + '<div style="font-size:12px;color:var(--tx2);margin:4px 0 10px">下次请求体量' + (b.contextSource === 'api' ? '（真实 API 锚定）' : '估算') + '：<b>' + fmt(tot) + '</b> tokens · 占预算上限 ' + Math.round(tot * 100 / budget) + '%（上限 ' + fmt(budget) + '·撞 85% 会自动宏压缩）</div>';
     } else {
       body += '<div style="color:var(--tx3);font-size:12px;margin-bottom:8px">（本会话还没跑过——跑一轮后这里显示真口径构成）</div>';
     }
     if (m && m.metrics) {
       var measured=m.metrics;
+      var cacheLine = measured.cacheReports ? ('<br>Prompt Cache：命中读 ' + fmt(measured.cacheReadTokens || 0) + ' / 写入 ' + fmt(measured.cacheWriteTokens || 0) + ' tokens' + (typeof measured.cacheHitRate === 'number' ? '（命中率 ' + Math.round(measured.cacheHitRate * 100) + '%）' : '')) : '';
       body += '<div class="tm-aa-request-metrics" style="font-size:12px;margin:8px 0">本任务累计：逻辑请求 '+fmt(measured.logicalRequests)+' · HTTP尝试 '+fmt(measured.httpRequests)+' · 传输重试 '+fmt(measured.retries)
         + '<br>服务商已报告：'+(measured.usageResponses ? ('输入 '+(measured.inputReports?fmt(measured.inputTokens):'未知')+' / 输出 '+(measured.outputReports?fmt(measured.outputTokens):'未知')+' tokens') : '未提供 usage（未知，不记为零消耗）')
-        + (measured.incompleteUsage ? ' · 数据不完整，仅统计已报告部分' : '')+'<br>请求累计经过时间 '+((measured.requestElapsedMs || 0)/1000).toFixed(1)+' 秒（含等待/并行，不是主线程阻塞时间或计费金额）</div>';
+        + (measured.incompleteUsage ? ' · 数据不完整，仅统计已报告部分' : '') + cacheLine + '<br>请求累计经过时间 '+((measured.requestElapsedMs || 0)/1000).toFixed(1)+' 秒（含等待/并行，不是主线程阻塞时间或计费金额）</div>';
     }
     body += '<b style="font-size:12px">当前会话线程</b>'
       + '<div style="font-size:12px;color:var(--tx2)">消息 ' + ((ui.conversation && ui.conversation.length) || 0) + ' 条 · 线程体量约 ' + fmt(convTok) + ' tokens（续跑时计入下轮请求）</div>'
@@ -3224,7 +3258,10 @@
       + '<div class="tm-aa-diff" style="display:none"></div>'
       + '<div class="tm-aa-val" style="display:none"></div>'
       + '<div class="reply-actions" style="display:none"><button type="button" class="reply-apply">应用到剧本</button><button type="button" class="reply-discard">放弃</button></div>'
-      + '<div class="reply-tag"></div>';
+      + '<div class="reply-tag"></div>'
+      + '<div class="reply-meta"></div>';
+    var rm = card.querySelector('.reply-meta');
+    if (rm) rm.addEventListener('click', function () { showUsageUI(); });
     var cp = card.querySelector('.reply-copy');
     if (cp) cp.addEventListener('click', function () {
       var sm = card.querySelector('.tm-aa-summary');
@@ -3255,6 +3292,7 @@
     ui.els.apply.addEventListener('click', onApply);
     ui.els.discard.addEventListener('click', onDiscard);
     ui._reply = card;
+    ui._todoBarEl = null;
     ui._clampBtn = null;   // 长总结折叠按钮归属新卡
     _logScrollMaybe(true);   // 设 pinned·生成中跟随
     // summary/diff 在本函数返回后才同步渲染，故用 rAF 在下一帧把新卡顶滚入视口，让人从回复开头读起

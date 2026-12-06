@@ -62,7 +62,7 @@
     var rest = ss.slice(i).map(_fieldLabel);
     return out + (rest.length ? ' › ' + rest.join(' › ') : '');
   }
-  var _TOOL_CN = { getField: '查看', getFields: '查看', searchEntities: '搜索', globalSearch: '全文检索', findReferences: '查引用', listCollection: '浏览', describeSchema: '查字段形状', listGaps: '查缺口', fieldContract: '查运行契约', genReference: '查生成范式', readSource: '读源码', listSource: '列源码', grepSource: '搜源码', readAttachment: '读附件', searchAttachment: '搜附件', readAttachmentJson: '读附件字段', mapOverview: '看舆图概况', statsAggregate: '统计', readQuickTestReport: '读快测报告', validateDraft: '校验', preflight: '运行时体检', checkHistory: '核对史实', webFetch: '读网页', applyEdit: '修改', applyPush: '新增', removeEntity: '删除', renameEntity: '改名', multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从附件取字段', copyField: '复制字段', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '生成图像', note: '记一笔', todoWrite: '任务清单', askClarification: '请教你', remonstrate: '进谏', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '展开技能', saveSkill: '存技能', requestTools: '申请工具', finish: '收尾', steer: '你插了一句', macroCompact: '压缩前情' };
+  var _TOOL_CN = { getField: '查看', getFields: '查看', searchEntities: '搜索', globalSearch: '全文检索', findReferences: '查引用', listCollection: '浏览', describeSchema: '查字段形状', listGaps: '查缺口', fieldContract: '查运行契约', genReference: '查生成范式', readSource: '读源码', listSource: '列源码', grepSource: '搜源码', readAttachment: '读附件', searchAttachment: '搜附件', readAttachmentJson: '读附件字段', mapOverview: '看舆图概况', statsAggregate: '统计', readQuickTestReport: '读快测报告', validateDraft: '校验', preflight: '运行时体检', checkHistory: '核对史实', webFetch: '读网页', listCheckpoints: '看检查点', rollbackCheckpoint: '回滚检查点', applyEdit: '修改', applyPush: '新增', removeEntity: '删除', renameEntity: '改名', multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从附件取字段', copyField: '复制字段', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '生成图像', note: '记一笔', todoWrite: '任务清单', askClarification: '请教你', remonstrate: '进谏', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '展开技能', saveSkill: '存技能', requestTools: '申请工具', finish: '收尾', steer: '你插了一句', macroCompact: '压缩前情' };
   function _webSite(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return String(u || '').slice(0, 40); } }
   function _friendlyStep(step) {
     var n = step.name, i = step.input || {}, r = step.result || {};
@@ -105,6 +105,8 @@
       case 'useSkill': return '展开技能「' + (i.name || '') + '」';
       case 'saveSkill': return '存技能「' + (i.name || '') + '」';
       case 'requestTools': return '申请工具 ' + (i.tools || i.names || []).join('、');
+      case 'listCheckpoints': return '查看轮内检查点' + (r.activeCount != null ? '（有效 ' + r.activeCount + ' 轮）' : '');
+      case 'rollbackCheckpoint': return '回滚草稿至检查点' + (i.id ? ' ' + i.id : '（最近一轮）') + (r.rolledBack && r.rolledBack.length ? '（撤销 ' + r.rolledBack.length + ' 轮）' : '');
       case 'generateImage': return '生成图像 → ' + _friendlyPath(i.path) + (r.model ? '（' + r.model + '）' : '');
       case 'readAttachment': case 'searchAttachment': case 'readAttachmentJson': return (_TOOL_CN[n] || n) + '「' + (i.name || '') + '」';
       case 'askClarification': return '请教你 ' + ((i.questions || []).length || '') + ' 个问题';
@@ -206,13 +208,48 @@
     _setLive(String(text), true);
     _logScrollMaybe();
   }
+  function _fmtMs(ms) {
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
+    if (ms < 1000) return Math.round(ms) + 'ms';
+    return (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + 's';
+  }
+  function _renderTodoBar(todos) {
+    if (!ui.els || !ui.els.log || !Array.isArray(todos) || !todos.length) return;
+    var doneN = todos.filter(function(t) { return t && t.status === 'completed'; }).length;
+    var active = todos.filter(function(t) { return t && t.status === 'in_progress'; })[0];
+    var allDone = doneN === todos.length;
+    var bar = ui._todoBarEl;
+    if (!bar || !bar.isConnected) {
+      bar = document.createElement('details');
+      bar.className = 'tm-aa-todobar';
+      bar.open = !allDone;
+      var anchor = ui._thinkEl && ui._thinkEl.isConnected ? ui._thinkEl : null;
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor);
+      else ui.els.log.appendChild(bar);
+      ui._todoBarEl = bar;
+    }
+    bar.classList.toggle('all-done', allDone);
+    if (allDone) bar.open = false;
+    var curTxt = allDone ? '全部完成' : (active ? (active.activeForm || active.content || '') : (todos.filter(function(t) { return t && t.status !== 'completed'; })[0] || {}).content || '');
+    bar.innerHTML = '<summary><span class="tb-dot"></span><span class="tb-tt">任务进度</span><span class="tb-cur">' + esc(curTxt) + '</span><span class="tb-cnt">' + doneN + '/' + todos.length + '</span></summary>'
+      + '<div class="tb-list">' + todos.map(function(t) {
+        if (!t) return '';
+        var st = t.status === 'completed' ? 'done' : (t.status === 'in_progress' ? 'active' : 'pend');
+        var ic = st === 'done' ? '✓' : (st === 'active' ? '●' : '○');
+        return '<div class="tb-row ' + st + '"><span class="tb-ic">' + ic + '</span><span>' + esc(t.content || '') + '</span></div>';
+      }).join('') + '</div>';
+  }
   function appendLog(step) {
     if (!ui.els) return;
     if (step && step.tokensUsed != null) ui._lastTokens = step.tokensUsed;
     if (step && step.budget) ui._budget = step.budget;
     if (step && step.iteration != null) ui._lastIter = step.iteration;
+    if (typeof __aaU._updateCtxRing === 'function') { try { __aaU._updateCtxRing(ui._lastTokens, ui._budget); } catch (e) {} }
     var execBlk = _ensureExecBlock();
     var r = step.result || {};
+    if (step.name === 'todoWrite' && r.ok !== false && step.input && Array.isArray(step.input.todos)) {
+      try { _renderTodoBar(step.input.todos); } catch (eTd) {}
+    }
     // 国师自查（validateDraft）按开工时的剧本比：只把这次改出来的新问题算「没成」，剧本原有的不吓人
     var dl = null;
     if (step.name === 'validateDraft' && r.ok === false && Array.isArray(r.violations)) { try { dl = validationDelta(r); } catch (e) { dl = null; } }
@@ -222,12 +259,25 @@
     if (bad && dl) { var vmap = _idNameMap(); why += '（' + dl.fresh.slice(0, 2).map(function(x) { return _readableViolation(x, vmap); }).join('；') + '）'; }
     else if (bad && r.violations && r.violations.length) why += '（' + r.violations.slice(0, 2).join('；') + '）';
     var text = dl ? (dl.ok ? '校验：没有新问题' + (dl.old.length ? '（剧本原有 ' + dl.old.length + ' 处提示）' : '') : '校验：这次改动带来 ' + dl.fresh.length + ' 处新问题') : _friendlyStep(step);
+    var diags = Array.isArray(r.diagnostics) && r.diagnostics.length ? r.diagnostics : null;
+    var durTxt = _fmtMs(step.durationMs != null ? step.durationMs : (r.receipt && r.receipt.durationMs));
+    var badLabel = r.errorCode === 'input-validation-error' ? '入参有误' : '没成';
+    var badCls = r.errorCode === 'input-validation-error' ? 'st-tag warn' : 'st-tag';
+    var diagBody = '';
+    if (diags) {
+      var dmap = _idNameMap();
+      diagBody = '<div class="sb-diag"><b>写后自检发现 ' + diags.length + ' 处新问题（已回喂模型自愈）</b><ul>' + diags.slice(0, 6).map(function(x) { return '<li>' + esc(_readableViolation(x, dmap)) + '</li>'; }).join('') + '</ul></div>';
+    }
     var card = document.createElement('details');
     card.className = 'tm-aa-step ' + cls;
     var inputStr = step.input && Object.keys(step.input).length ? _pretty(step.input, 1600) : '';
     var resultStr = step.result && Object.keys(step.result).length ? _pretty(step.result, 1600) : '';
-    card.innerHTML = '<summary><span class="st-ic">' + _icon(_TOOL_ICON[step.name] || 'route') + '</span><span class="st-tx">' + esc(text) + (why ? ' — ' + esc(String(why).slice(0, 160)) : '') + '</span>' + (bad ? '<span class="st-tag">没成</span>' : '') + '</summary>'
+    card.innerHTML = '<summary><span class="st-ic">' + _icon(_TOOL_ICON[step.name] || 'route') + '</span><span class="st-tx">' + esc(text) + (why ? ' — ' + esc(String(why).slice(0, 160)) : '') + '</span>'
+      + (diags ? '<span class="st-diag" title="写后轻量自检已捕捉并提示修复">自检 ' + diags.length + '</span>' : '')
+      + (durTxt ? '<span class="st-dur">' + esc(durTxt) + '</span>' : '')
+      + (bad ? '<span class="' + badCls + '">' + badLabel + '</span>' : '') + '</summary>'
       + '<div class="tm-aa-step-body">'
+      + diagBody
       + (inputStr ? '<div class="sb-row"><span class="sb-k">交给工具的</span><pre>' + esc(inputStr) + '</pre></div>' : '')
       + (resultStr ? '<div class="sb-row"><span class="sb-k">工具答复</span><pre>' + esc(resultStr) + '</pre></div>' : '')
       + '</div>';
@@ -354,12 +404,15 @@
     ui.els.diffSec.style.display = ''; ui.els.diff.style.display = '';
     ui._lastDiffs = diffs || [];
     ui._lastUnc = uncertainties || [];
+    ui._diffFilter = 'all';
     if (!ui._diffRejected) ui._diffRejected = new Set();
     ui._diffRejected.clear();   // 新一批 diff 默认全采纳
     (ui._lastDiffs).forEach(function(d, i) { d.__idx = i; });   // 稳定下标
     _paintDiff();
     ui.els.diff.onclick = function(ev) {   // 委托（每次重渲覆盖·不叠加）
       var t = ev.target;
+      var flt = t.closest ? t.closest('.ch-flt') : null;
+      if (flt) { ui._diffFilter = flt.getAttribute('data-flt') || 'all'; _paintDiff(); return; }
       var more = t.closest ? t.closest('.ch-more') : null;
       if (more) { var dt = more.nextElementSibling; if (dt) { dt.hidden = !dt.hidden; more.textContent = dt.hidden ? '看全部字段' : '收起'; } return; }
       var tog = t.closest ? t.closest('.hunk-tog') : null;
@@ -390,12 +443,31 @@
     var groups = _diffEntities(diffs);
     var cnt = _diffCounts(groups), rej = ui._diffRejected || new Set();
     var totalUnc = diffs.filter(function(d) { return _uncReasonFor(d.path, unc); }).length;
+    var totalEnts = cnt.add + cnt.chg + cnt.rm;
+    var flt = ui._diffFilter || 'all';
+    var opKinds = (cnt.add ? 1 : 0) + (cnt.chg ? 1 : 0) + (cnt.rm ? 1 : 0);
+    var filterBar = '';
+    if (totalEnts >= 4 || opKinds >= 2 || totalUnc > 0) {
+      var pills = [{ k: 'all', label: '全部 ' + totalEnts }];
+      if (cnt.add) pills.push({ k: 'add', label: '新增 ' + cnt.add });
+      if (cnt.chg) pills.push({ k: 'chg', label: '修改 ' + cnt.chg });
+      if (cnt.rm) pills.push({ k: 'rm', label: '删除 ' + cnt.rm });
+      if (totalUnc) pills.push({ k: 'unc', label: '待核 ' + totalUnc });
+      filterBar = '<div class="ch-filters">' + pills.map(function(p) {
+        return '<button type="button" class="ch-flt' + (flt === p.k ? ' on' : '') + '" data-flt="' + p.k + '">' + p.label + '</button>';
+      }).join('') + '</div>';
+    }
     var head = '<div class="ch-head"><span class="ch-tt">改动折子</span><span class="ch-count">'
       + (cnt.add ? '<span class="ch-n add">新增 ' + cnt.add + '</span>' : '') + (cnt.chg ? '<span class="ch-n chg">修改 ' + cnt.chg + '</span>' : '') + (cnt.rm ? '<span class="ch-n rm">删除 ' + cnt.rm + '</span>' : '')
       + '</span><span class="ch-acc">' + (rej.size ? '采纳 ' + (diffs.length - rej.size) + '/' + diffs.length + ' 处' : '共 ' + diffs.length + ' 处') + (totalUnc ? ' · ' + totalUnc + ' 处待核' : '') + '</span>'
-      + '<button type="button" class="ch-all">' + (rej.size >= diffs.length ? '全部采纳' : '全部不要') + '</button></div>';
-    ui.els.diff.innerHTML = head + groups.map(function(g) {
-      var es = g.ents;
+      + '<button type="button" class="ch-all">' + (rej.size >= diffs.length ? '全部采纳' : '全部不要') + '</button></div>' + filterBar;
+    var shownGroups = groups.map(function(g) {
+      var es = g.ents.filter(function(e) {
+        if (flt === 'all') return true;
+        if (flt === 'unc') return e.hunks.some(function(h) { return !!_uncReasonFor(h.d.path, unc); });
+        return e.op === flt;
+      });
+      if (!es.length) return '';
       // 每一处都必须可见、可单独不要；禁止把后面的改动默认当采纳藏起来。
       var inner = es.map(function(d) { return _entityRowHtml(d, g.top, unc); }).join('');
       var idxs = []; es.forEach(function(e) { e.hunks.forEach(function(h) { idxs.push(h.d.__idx); }); });
@@ -405,7 +477,8 @@
       var title = _COLL_CN[g.top] || _fieldLabel(g.top);
       return '<div class="tm-aa-diff-group" data-group="' + esc(g.top) + '"><div class="tm-aa-diff-head"><b class="tm-aa-diff-jump" data-reveal-field="' + esc(g.top) + '" data-first-path="' + esc(firstPath) + '" title="在编辑器里定位">' + esc(title) + '</b><span>' + es.length + (es.length > 1 || es[0].idx != null ? ' 项' : '') + (gUnc ? ' · 待核 ' + gUnc : '') + '</span>'
         + (es.length > 1 ? '<button type="button" class="grp-tog" data-group-idxs="' + idxs.join(',') + '">' + (allRej ? '这组都要' : '这组不要') + '</button>' : '') + '</div>' + inner + '</div>';
-    }).join('');
+    }).filter(Boolean).join('');
+    ui.els.diff.innerHTML = head + (shownGroups || '<div class="ln">（当前筛选下无改动）</div>');
     if (typeof ui._onDiffPainted === 'function') { try { ui._onDiffPainted(); } catch (e) {} }
   }
   function _toggleGroup(idxs) {
@@ -567,11 +640,38 @@
   }
 
 
+  // ── 回复卡底部遥测条（耗时 / 轮次 / token / 缓存命中 / 写后自检 / 轮内检查点） ──
+  function renderReplyMeta(card, meta) {
+    if (!card || !meta) return;
+    var el = card.querySelector('.reply-meta');
+    if (!el) return;
+    var parts = [];
+    if (meta.elapsedMs) parts.push('<span class="rm-pill">' + esc(_fmtMs(meta.elapsedMs)) + '</span>');
+    if (meta.iterations) parts.push('<span class="rm-pill">' + meta.iterations + ' 轮</span>');
+    if (meta.tokensUsed) {
+      var tk = meta.tokensUsed >= 10000 ? (Math.round(meta.tokensUsed / 1000) / 10) + ' 万' : (meta.tokensUsed >= 1000 ? (Math.round(meta.tokensUsed / 100) / 10) + 'k' : String(meta.tokensUsed));
+      parts.push('<span class="rm-pill">' + esc(tk) + ' tok</span>');
+    }
+    var m = meta.metrics;
+    if (m && m.cacheReports && typeof m.cacheHitRate === 'number') {
+      parts.push('<span class="rm-pill cache" title="Prompt Cache 命中率">缓存 ' + Math.round(m.cacheHitRate * 100) + '%</span>');
+    }
+    if (meta.diagnosticsCount > 0) {
+      parts.push('<span class="rm-pill diag" title="写后轻量自检捕捉并回喂修复的问题数">自检 ' + meta.diagnosticsCount + ' 处</span>');
+    }
+    if (meta.checkpointCount > 0) {
+      parts.push('<span class="rm-pill" title="本轮自动留底的草稿检查点数">检查点 ' + meta.checkpointCount + '</span>');
+    }
+    el.innerHTML = parts.join('');
+    el.title = parts.length ? '点击查看用量与缓存详情' : '';
+  }
+
   // ── 发布给 origin(反向 shim 调用)的渲染成员 ──
   __aaU.renderSummary = renderSummary; __aaU._removeLive = _removeLive; __aaU.appendText = appendText;
   __aaU.appendLog = appendLog; __aaU.renderDiff = renderDiff; __aaU.renderValidation = renderValidation;
   __aaU.renderReview = renderReview; __aaU.renderClarify = renderClarify;
   __aaU.renderRemonstrance = renderRemonstrance; __aaU.renderPlan = renderPlan;
+  __aaU.renderReplyMeta = renderReplyMeta; __aaU._renderTodoBar = _renderTodoBar;
   __aaU.validationDelta = validationDelta; __aaU.supersedeDiff = supersedeDiff; __aaU._findingHtml = _findingHtml;
   __aaU._friendlyStep = _friendlyStep; __aaU._friendlyPath = _friendlyPath; __aaU._fieldLabel = _fieldLabel; __aaU._shortVal = _shortVal;
   __aaU._readableViolation = _readableViolation; __aaU._idNameMap = _idNameMap; __aaU._COLL_CN = _COLL_CN; __aaU._setLive = _setLive; __aaU._ensureExecBlock = _ensureExecBlock;

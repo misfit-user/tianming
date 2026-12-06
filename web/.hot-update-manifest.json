@@ -2986,18 +2986,18 @@
     },
     {
       "path": "editor-authoring-agent-ui-icons.js",
-      "sha256": "bff56f28c3672d523b40fd1ffbc2ddc142f5f90ea9d54da3f306ff7a1ed14079",
-      "size": 64684
+      "sha256": "b5e8a12b3a94c44762daf2f5a8351ef33c6a690af36006ab30cd5f5908593b62",
+      "size": 70157
     },
     {
       "path": "editor-authoring-agent-ui-render.js",
-      "sha256": "ad670e0010c72015f7f53abf3d1496ee9b2a417d234a62a51450616de340caed",
-      "size": 44635
+      "sha256": "ae1a09bfcd9cde7c9c060a00fd9bbceca29fcc52aad6917c3044d5065985ec99",
+      "size": 51181
     },
     {
       "path": "editor-authoring-agent-ui.js",
-      "sha256": "c752a45e50d49ea5ffb42067967d7be4bf490c461eb11a2b7a0733ea224b92cf",
-      "size": 324509
+      "sha256": "189ba72546ce36037068602455b0feb79ed51f23534d6f373d379079efcbc82e",
+      "size": 327141
     },
     {
       "path": "editor-authoring-agent-web.js",

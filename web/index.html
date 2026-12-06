@@ -13,7 +13,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#120a06">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; media-src 'self' data: blob: https: http:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <!-- 正在运行的包版本·与代码同包同发·footer 与在线版更新提示都读这里（发版工具自动盖戳） -->
 <meta name="tm-version" content="1.3.5.3">
@@ -75,7 +80,7 @@
   document.head.appendChild(im);
   document.documentElement.classList.add('tm-newui');
   var st = document.createElement('style');
-  st.textContent = 'html.tm-newui body > *:not(#tm-newui-root):not(#tm-boot-splash){display:none!important}html.tm-newui,html.tm-newui body{background:#120a06}';
+  st.textContent = 'html.tm-newui body > *:not(#tm-newui-root):not(#tm-boot-splash):not(#tm-mobile-orient-bar){display:none!important}html.tm-newui,html.tm-newui body{background:#120a06}';
   document.head.appendChild(st);
 })();
 </script>
@@ -195,6 +200,121 @@
       }
     }
   };
+})();
+</script>
+<!-- 手机/平板浏览器自动横屏全屏辅助层（仅触屏移动浏览器生效，桌面端与原生端零影响） -->
+<div id="tm-mobile-orient-bar" role="region" aria-label="横屏全屏提示">
+  <style>
+    #tm-mobile-orient-bar{display:none;position:fixed;left:12px;right:12px;bottom:max(14px,env(safe-area-inset-bottom));z-index:2147483005;padding:12px 14px;border-radius:6px;border:1px solid rgba(219,187,111,.55);background:rgba(20,12,7,.94);color:#f0dfb0;font-family:"STKaiti","KaiTi","楷体",serif;box-shadow:0 8px 28px rgba(0,0,0,.65);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+    html.tm-mobile-portrait-hint #tm-mobile-orient-bar{display:flex}
+    #tm-mobile-orient-bar .tmo-msg{flex:1 1 180px;font-size:13px;line-height:1.5;letter-spacing:.06em;color:#f3e2be}
+    #tm-mobile-orient-bar .tmo-acts{display:flex;gap:8px;flex-shrink:0}
+    #tm-mobile-orient-bar .tmo-btn{padding:6px 12px;border-radius:4px;font:inherit;font-size:13px;letter-spacing:.08em;cursor:pointer;white-space:nowrap}
+    #tm-mobile-orient-bar .tmo-btn-primary{border:1px solid rgba(235,200,122,.78);background:linear-gradient(180deg,rgba(155,119,60,.45),rgba(98,70,29,.65));color:#fff2d1}
+    #tm-mobile-orient-bar .tmo-btn-ghost{border:1px solid rgba(219,187,111,.35);background:transparent;color:rgba(232,213,173,.78)}
+  </style>
+  <div class="tmo-msg" id="tm-mobile-orient-msg">横屏全屏游玩视野更佳，轻触即可切换</div>
+  <div class="tmo-acts">
+    <button type="button" class="tmo-btn tmo-btn-primary" id="tm-mobile-orient-go">全屏横屏</button>
+    <button type="button" class="tmo-btn tmo-btn-ghost" id="tm-mobile-orient-dismiss">继续竖屏</button>
+  </div>
+</div>
+<script>
+(function () {
+  try {
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return;
+    var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    var uaMobile = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|HarmonyOS/i.test(navigator.userAgent || '');
+    if (!coarse && !uaMobile) return;
+
+    var DISMISS_KEY = 'tm_mobile_orient_dismissed';
+    var msgEl = document.getElementById('tm-mobile-orient-msg');
+    var goBtn = document.getElementById('tm-mobile-orient-go');
+    var dismissBtn = document.getElementById('tm-mobile-orient-dismiss');
+    var isDismissed = function () {
+      try { return sessionStorage.getItem(DISMISS_KEY) === '1'; } catch (_e) { return false; }
+    };
+    var isPortrait = function () {
+      if (window.matchMedia) {
+        try { return window.matchMedia('(orientation: portrait)').matches; } catch (_e) {}
+      }
+      return window.innerHeight > window.innerWidth;
+    };
+    var isFullscreen = function () {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    };
+    var syncHint = function () {
+      var show = isPortrait() && !isDismissed();
+      document.documentElement.classList.toggle('tm-mobile-portrait-hint', show);
+    };
+
+    var requestLandscapeFullscreen = function (fromButton) {
+      var root = document.documentElement;
+      var fsFn = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
+      var lockLandscape = function () {
+        try {
+          if (screen.orientation && typeof screen.orientation.lock === 'function') {
+            return Promise.resolve(screen.orientation.lock('landscape')).catch(function () { return false; });
+          }
+        } catch (_e) {}
+        return Promise.resolve(false);
+      };
+      var p;
+      if (fsFn && !isFullscreen()) {
+        try {
+          p = Promise.resolve(fsFn.call(root, { navigationUI: 'hide' })).catch(function () {
+            try { return Promise.resolve(fsFn.call(root)).catch(function () { return false; }); } catch (_e2) { return false; }
+          });
+        } catch (_e) {
+          p = Promise.resolve(false);
+        }
+      } else {
+        p = Promise.resolve(isFullscreen());
+      }
+      return p.then(function () { return lockLandscape(); }).then(function () {
+        setTimeout(function () {
+          syncHint();
+          if (fromButton && isPortrait() && msgEl) {
+            msgEl.textContent = '当前浏览器限制自动横屏，请横置设备；iOS 可点分享 →「添加到主屏幕」以全屏运行';
+          }
+        }, 260);
+      });
+    };
+
+    window.__tmRequestMobileLandscapeFullscreen = function () { return requestLandscapeFullscreen(true); };
+
+    if (goBtn) {
+      goBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        requestLandscapeFullscreen(true);
+      });
+    }
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch (_e) {}
+        document.documentElement.classList.remove('tm-mobile-portrait-hint');
+      });
+    }
+
+    var triedAuto = false;
+    var onFirstGesture = function (ev) {
+      if (triedAuto) return;
+      if (dismissBtn && (ev.target === dismissBtn || dismissBtn.contains(ev.target))) return;
+      triedAuto = true;
+      document.removeEventListener('pointerdown', onFirstGesture, true);
+      document.removeEventListener('touchend', onFirstGesture, true);
+      if (!isDismissed()) requestLandscapeFullscreen(false);
+    };
+    document.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    document.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
+
+    window.addEventListener('resize', syncHint, { passive: true });
+    window.addEventListener('orientationchange', syncHint, { passive: true });
+    document.addEventListener('fullscreenchange', syncHint);
+    document.addEventListener('webkitfullscreenchange', syncHint);
+    syncHint();
+  } catch (_e) {}
 })();
 </script>
 

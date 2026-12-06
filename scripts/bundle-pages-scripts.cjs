@@ -109,10 +109,148 @@ while (i < tokens.length) {
   i = j;
 }
 
-fs.writeFileSync(indexPath, outParts.join(''), 'utf8');
-console.log(
-  '[bundle-pages] PASS · bundles=' + bundleIdx
-  + ' mergedScripts=' + mergedScripts
-  + ' rawMB=' + (rawBytes / 1048576).toFixed(2)
-  + ' minMB=' + (minBytes / 1048576).toFixed(2)
-);
+let finalHtml = outParts.join('');
+
+async function bundleNewUi(rootDir, htmlText) {
+  const uiDir = path.join(rootDir, 'ui');
+  const bootPath = path.join(uiDir, 'boot.js');
+  if (!fs.existsSync(bootPath)) return htmlText;
+
+  const bootSrc = fs.readFileSync(bootPath, 'utf8');
+  const cssListRe = /await\s+Promise\.all\(\s*(\[[\s\S]*?\])\.map\(addStyle\)\s*\)/;
+  const cssMatch = cssListRe.exec(bootSrc);
+  let cssBundleName = null;
+  let cssFileCount = 0;
+  let cssMinBytes = 0;
+
+  if (cssMatch) {
+    const cssFiles = [];
+    const strRe = /['"]([^'"]+\.css)['"]/g;
+    let sm;
+    while ((sm = strRe.exec(cssMatch[1])) !== null) cssFiles.push(sm[1]);
+
+    if (cssFiles.length > 0) {
+      const cssParts = [];
+      for (const relCss of cssFiles) {
+        const absCss = path.join(uiDir, relCss);
+        if (!fs.existsSync(absCss)) continue;
+        const cssDir = path.posix.dirname(relCss.replace(/\\/g, '/'));
+        const rawCss = fs.readFileSync(absCss, 'utf8').replace(/^\uFEFF/, '');
+        const rewritten = rawCss.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, quote, rawUrl) => {
+          const u = rawUrl.trim();
+          if (!u || /^(data:|https?:|\/\/|#|blob:)/i.test(u)) return full;
+          const resolved = path.posix.normalize(path.posix.join(cssDir, u));
+          return 'url(' + quote + resolved + quote + ')';
+        });
+        cssParts.push('/* ' + relCss + ' */\n' + rewritten);
+        cssFileCount++;
+      }
+      if (cssParts.length > 0) {
+        const transformedCss = esbuild.transformSync(cssParts.join('\n'), {
+          loader: 'css',
+          minify: true,
+          legalComments: 'none'
+        });
+        const cssHash = crypto.createHash('sha256').update(transformedCss.code).digest('hex').slice(0, 8);
+        cssBundleName = 'ui-bundle.' + cssHash + '.css';
+        fs.writeFileSync(path.join(uiDir, cssBundleName), transformedCss.code, 'utf8');
+        cssMinBytes = Buffer.byteLength(transformedCss.code, 'utf8');
+      }
+    }
+  }
+
+  const uiDirResolved = path.resolve(uiDir);
+  const bootPathResolved = path.resolve(bootPath);
+  const normCmp = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const uiPrefixCmp = normCmp(uiDirResolved + path.sep);
+  const bootCmp = normCmp(bootPathResolved);
+
+  const buildRes = await esbuild.build({
+    entryPoints: [bootPathResolved],
+    bundle: true,
+    format: 'esm',
+    splitting: false,
+    minify: true,
+    legalComments: 'none',
+    target: 'es2020',
+    write: false,
+    plugins: [
+      {
+        name: 'tm-pages-newui-resolve',
+        setup(build) {
+          build.onResolve({ filter: /^three$/ }, () => {
+            const p = path.join(rootDir, 'vendor', 'three', 'three.module.js');
+            return fs.existsSync(p) ? { path: p } : null;
+          });
+          build.onResolve({ filter: /^three\/addons\// }, (args) => {
+            const p = path.join(rootDir, 'vendor', 'three', 'addons', args.path.slice('three/addons/'.length));
+            return fs.existsSync(p) ? { path: p } : null;
+          });
+          build.onResolve({ filter: /kernel-bench\.js$/ }, () => ({
+            path: './dev/kernel-bench.js',
+            external: true
+          }));
+        }
+      },
+      {
+        name: 'tm-pages-newui-rewrite',
+        setup(build) {
+          build.onLoad({ filter: /\.js$/ }, (args) => {
+            const abs = path.resolve(args.path);
+            const absCmp = normCmp(abs);
+            if (!absCmp.startsWith(uiPrefixCmp)) return null;
+            let contents = fs.readFileSync(abs, 'utf8').replace(/^\uFEFF/, '');
+            if (absCmp === bootCmp && cssBundleName) {
+              contents = contents.replace(
+                cssListRe,
+                "await Promise.all(['" + cssBundleName + "'].map(addStyle))"
+              );
+            }
+            if (contents.includes('import.meta.url')) {
+              const relFromUi = path.relative(uiDirResolved, abs).split(path.sep).join('/');
+              contents = contents.replace(
+                /\bimport\.meta\.url\b/g,
+                '(new URL(' + JSON.stringify('./' + relFromUi) + ', import.meta.url).href)'
+              );
+            }
+            return { contents, loader: 'js' };
+          });
+        }
+      }
+    ]
+  });
+
+  const outFile = buildRes.outputFiles && buildRes.outputFiles[0];
+  if (!outFile) throw new Error('esbuild produced no output for ui/boot.js');
+  const jsCode = outFile.text;
+  const jsHash = crypto.createHash('sha256').update(jsCode).digest('hex').slice(0, 8);
+  const jsBundleName = 'boot.' + jsHash + '.js';
+  fs.writeFileSync(path.join(uiDir, jsBundleName), jsCode, 'utf8');
+  const jsMinBytes = Buffer.byteLength(jsCode, 'utf8');
+
+  const updatedHtml = htmlText.replace(
+    /import\((['"])\.\/ui\/boot\.js\1\)/,
+    "import('./ui/" + jsBundleName + "')"
+  );
+  console.log(
+    '[bundle-pages] newui PASS · cssFiles=' + cssFileCount
+    + ' uiCssKB=' + (cssMinBytes / 1024).toFixed(1)
+    + ' uiJsKB=' + (jsMinBytes / 1024).toFixed(1)
+    + ' boot=ui/' + jsBundleName
+  );
+  return updatedHtml;
+}
+
+(async () => {
+  finalHtml = await bundleNewUi(targetRoot, finalHtml);
+  fs.writeFileSync(indexPath, finalHtml, 'utf8');
+  console.log(
+    '[bundle-pages] PASS · bundles=' + bundleIdx
+    + ' mergedScripts=' + mergedScripts
+    + ' rawMB=' + (rawBytes / 1048576).toFixed(2)
+    + ' minMB=' + (minBytes / 1048576).toFixed(2)
+  );
+})().catch((err) => {
+  console.error('[bundle-pages] FAIL', err);
+  process.exit(1);
+});

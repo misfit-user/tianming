@@ -50,6 +50,46 @@
   function _imgParts(images) { return (Array.isArray(images) ? images : []).filter(function (u) { return /^data:image\//.test(String(u || '')); }).slice(0, 4); }
   function _splitDataUrl(u) { var m = String(u).match(/^data:(image\/[a-z+.-]+);base64,(.*)$/i); return m ? { mime: m[1], b64: m[2] } : null; }
 
+  // 走中转的 Claude 若代理不认 cache_control 会回 400；撞到一次后自动脱字段重试并本会话停用，不误触文本兜底
+  var _authoringCacheCtrlDisabled = false;
+  function _markAnthropicBlockCache(msg) {
+    if (!msg) return false;
+    if (typeof msg.content === 'string') {
+      if (!msg.content) return false;
+      msg.content = [{ type: 'text', text: msg.content, cache_control: { type: 'ephemeral' } }];
+      return true;
+    }
+    if (Array.isArray(msg.content) && msg.content.length) {
+      for (var i = msg.content.length - 1; i >= 0; i--) {
+        var b = msg.content[i];
+        if (!b || b.type === 'thinking' || b.type === 'redacted_thinking') continue;
+        if (b.cache_control) return false;
+        msg.content[i] = Object.assign({}, b, { cache_control: { type: 'ephemeral' } });
+        return true;
+      }
+    }
+    return false;
+  }
+  function _stripAuthoringCacheControl(body) {
+    if (!body || !Array.isArray(body.messages)) return false;
+    var stripped = false;
+    for (var i = 0; i < body.messages.length; i++) {
+      var m = body.messages[i];
+      if (m && Array.isArray(m.content) && m.content.some(function(b) { return b && b.cache_control; })) {
+        if (m.content.every(function(b) { return b && b.type === 'text' && typeof b.text === 'string'; })) {
+          m.content = m.content.map(function(b) { return b.text; }).join('');
+        } else {
+          m.content = m.content.map(function(b) {
+            if (!b || !b.cache_control) return b;
+            var copy = Object.assign({}, b); delete copy.cache_control; return copy;
+          });
+        }
+        stripped = true;
+      }
+    }
+    return stripped;
+  }
+
   function _toAnthropic(conversation, system, tools, maxTok, model) {
     var messages = conversation.map(function(turn) {
       if (turn.role === 'user') {
@@ -70,19 +110,33 @@
       }
       return { role: 'user', content: (turn.toolResults || []).map(function(tr) { return { type: 'tool_result', tool_use_id: tr.id, content: String(tr.content == null ? '' : tr.content) }; }) };
     });
+    var anthTools = tools.map(function(t) { return { name: t.name, description: t.description || '', input_schema: t.parameters || { type: 'object', properties: {} } }; });
+    // Prompt caching（4 断点满配）：① 末工具 schema ② system ③④ 对话末尾两处滑动锚点（跳过 thinking 块）
+    if (anthTools.length) anthTools[anthTools.length - 1].cache_control = { type: 'ephemeral' };
     var body = {
       model: model, max_tokens: maxTok, messages: messages,
-      tools: tools.map(function(t) { return { name: t.name, description: t.description || '', input_schema: t.parameters || { type: 'object', properties: {} } }; }),
+      tools: anthTools,
       tool_choice: { type: 'auto' }
     };
-    // prompt caching：稳定的 system（规则+schema 速查）打 cache_control
     if (system) body.system = [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }];
+    if (messages.length >= 2) {
+      var marked = 0;
+      for (var mi = messages.length - 1; mi >= 0 && marked < 2; mi--) {
+        if (marked === 1 && mi > messages.length - 3) continue; // 两个断点错开至少 2 条，覆蓋本轮与上轮前缀
+        if (_markAnthropicBlockCache(messages[mi])) marked++;
+      }
+    }
     return body;
   }
 
   function _toOpenAI(conversation, system, tools, maxTok, model, temp) {
     var messages = [];
-    if (system) messages.push({ role: 'system', content: system });
+    var isClaudeProxy = /claude/i.test(String(model || '')) && !_authoringCacheCtrlDisabled;
+    if (system) {
+      messages.push(isClaudeProxy && system.length > 1500
+        ? { role: 'system', content: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] }
+        : { role: 'system', content: system });
+    }
     conversation.forEach(function(turn) {
       if (turn.role === 'user') {
         var imgs = _imgParts(turn.images);
@@ -107,6 +161,17 @@
         (turn.toolResults || []).forEach(function(tr) { messages.push({ role: 'tool', tool_call_id: tr.id, content: String(tr.content == null ? '' : tr.content) }); });
       }
     });
+    // 走 OpenAI 兼容中转的 Claude：多轮对话给倒数第二条非 system/tool 消息打滑动断点（撞 400 自动脱字段自愈）
+    if (isClaudeProxy && messages.length >= 4) {
+      for (var ci = messages.length - 1; ci >= 1; ci--) {
+        var cm = messages[ci];
+        if (!cm || cm.role === 'system' || cm.role === 'tool') continue;
+        if (typeof cm.content === 'string' && cm.content.length >= 200) {
+          cm.content = [{ type: 'text', text: cm.content, cache_control: { type: 'ephemeral' } }];
+          break;
+        }
+      }
+    }
     return {
       model: model, temperature: temp, max_tokens: maxTok, messages: messages,
       tools: tools.map(function(t) { return { type: 'function', function: { name: t.name, description: t.description || '', parameters: t.parameters || { type: 'object', properties: {} } } }; }),
@@ -577,7 +642,16 @@
     var output = value(u.completion_tokens != null ? u.completion_tokens : (u.output_tokens != null ? u.output_tokens : u.candidatesTokenCount));
     var total = value(u.total_tokens != null ? u.total_tokens : u.totalTokenCount);
     if (input === null && output === null && total === null) return null;
-    return { inputTokens: input, outputTokens: output, totalTokens: total, source: 'provider' };
+    var cacheRead = value(u.cache_read_input_tokens != null ? u.cache_read_input_tokens
+      : (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens != null ? u.prompt_tokens_details.cached_tokens
+      : (u.input_tokens_details && u.input_tokens_details.cached_tokens != null ? u.input_tokens_details.cached_tokens
+      : (u.prompt_cache_hit_tokens != null ? u.prompt_cache_hit_tokens
+      : (u.cached_tokens != null ? u.cached_tokens : u.cachedContentTokenCount)))));
+    var cacheWrite = value(u.cache_creation_input_tokens);
+    var out = { inputTokens: input, outputTokens: output, totalTokens: total, source: 'provider' };
+    if (cacheRead !== null) out.cacheReadTokens = cacheRead;
+    if (cacheWrite !== null) out.cacheWriteTokens = cacheWrite;
+    return out;
   }
   function _telemetry(opts, event) { if (typeof opts.onTelemetry === 'function') { try { opts.onTelemetry(event); } catch (_) {} } }
   // 带重试/超时的 fetch（429 Retry-After·5xx/网络错误指数退避·AbortController 超时）
@@ -740,7 +814,7 @@
       });
     }
 
-    var usedTextFallback = !!opts.textToolFallback, choiceRepaired = false, streamRepaired = false;
+    var usedTextFallback = !!opts.textToolFallback, choiceRepaired = false, streamRepaired = false, ccRepaired = false;
     function nativeCall() { return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) }, opts).then(function(data) {
       var parsed = _parseResp(data);
       if (parsed.truncated || parsed.badToolJson || parsed.interrupted) return parsed;
@@ -783,6 +857,11 @@
       if (e && e.status === 400 && !anthropic && !gemini && !usedTextFallback && !choiceRepaired
           && /thinking mode does not support (?:this )?tool_choice/i.test(_msg0)) {
         choiceRepaired = true; delete body.tool_choice;
+        return nativeCall().catch(handleFailure);
+      }
+      if (e && e.status === 400 && !anthropic && !gemini && !usedTextFallback && !ccRepaired && !_ovf0
+          && _stripAuthoringCacheControl(body)) {
+        ccRepaired = true; _authoringCacheCtrlDisabled = true;
         return nativeCall().catch(handleFailure);
       }
       if (e && e.status === 400 && !_ovf0 && !usedTextFallback) {

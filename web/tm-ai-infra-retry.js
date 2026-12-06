@@ -263,6 +263,41 @@ function _stripCacheControlFromBody(body) {
   return stripped;
 }
 
+// 多轮对话缓存断点注入（Anthropic 原生及走中转的 Claude 共用；命中 _aiCacheCtrlDisabled 时自动退化为 no-op）
+function _applyAnthropicCacheBreakpoints(messages, provider) {
+  var disabled = (typeof _aiCacheCtrlDisabled !== 'undefined' && _aiCacheCtrlDisabled);
+  if (provider !== 'anthropic' || disabled || !Array.isArray(messages) || messages.length === 0) return messages;
+  var out = messages.slice(), changed = false;
+  var first = out[0];
+  if (first && first.role === 'system' && typeof first.content === 'string' && first.content.length > 1500) {
+    out[0] = Object.assign({}, first, { content: [{ type: 'text', text: first.content, cache_control: { type: 'ephemeral' } }] });
+    changed = true;
+  }
+  if (out.length >= 4) {
+    for (var i = out.length - 2; i >= 1; i--) {
+      var m = out[i];
+      if (!m || m.role === 'system') continue;
+      if (typeof m.content === 'string' && m.content.length >= 200) {
+        out[i] = Object.assign({}, m, { content: [{ type: 'text', text: m.content, cache_control: { type: 'ephemeral' } }] });
+        changed = true; break;
+      }
+      if (Array.isArray(m.content) && m.content.length > 0 && !m.content.some(function(b) { return b && b.cache_control; })) {
+        var blocks = m.content.slice();
+        for (var j = blocks.length - 1; j >= 0; j--) {
+          var b = blocks[j];
+          if (b && b.type === 'text' && typeof b.text === 'string' && b.text.length > 0) {
+            blocks[j] = Object.assign({}, b, { cache_control: { type: 'ephemeral' } });
+            out[i] = Object.assign({}, m, { content: blocks });
+            changed = true; break;
+          }
+        }
+        if (changed) break;
+      }
+    }
+  }
+  return changed ? out : messages;
+}
+
 function _isContextLengthResponse(status, text) {
   if (Number(status) !== 400) return false;
   return /context(?:_|\s|-)*(?:length|window)|maximum context|too many (?:input )?tokens|prompt (?:is )?too long|token limit|上下文.{0,8}(?:过长|超限)|超出.{0,8}(?:上下文|token)/i.test(String(text || ''));
@@ -413,13 +448,16 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
     // M4·Anthropic cache_control：原生 Anthropic API + sys 足够长 → 加 cache_control 享 90% 折扣
     var _msgsStream = messages;
     try {
-      var _providerS = (typeof _detectAIProvider === 'function') ? _detectAIProvider() : '';
-      var _isNativeS = (P.ai && P.ai.url && /api\.anthropic\.com/i.test(P.ai.url));
-      if (!_finalizedBody && _providerS === 'anthropic' && _isNativeS && messages && messages.length > 0) {
-        var _firstS = messages[0];
-        if (_firstS && _firstS.role === 'system' && typeof _firstS.content === 'string' && _firstS.content.length > 1500) {
-          _msgsStream = messages.slice();
-          _msgsStream[0] = { role: 'system', content: [{ type: 'text', text: _firstS.content, cache_control: { type: 'ephemeral' } }] };
+      var _providerS = (typeof _detectAIProvider === 'function') ? _detectAIProvider(_aiCfg) : '';
+      if (!_finalizedBody && _providerS === 'anthropic' && messages && messages.length > 0) {
+        if (typeof _applyAnthropicCacheBreakpoints === 'function') {
+          _msgsStream = _applyAnthropicCacheBreakpoints(messages, _providerS);
+        } else if (!(typeof _aiCacheCtrlDisabled !== 'undefined' && _aiCacheCtrlDisabled)) {
+          var _firstS = messages[0];
+          if (_firstS && _firstS.role === 'system' && typeof _firstS.content === 'string' && _firstS.content.length > 1500) {
+            _msgsStream = messages.slice();
+            _msgsStream[0] = { role: 'system', content: [{ type: 'text', text: _firstS.content, cache_control: { type: 'ephemeral' } }] };
+          }
         }
       }
     } catch(_cE) {}
@@ -432,12 +470,20 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
     if (!_finalizedBody && window.TM && TM.AIOptions) _bodyCore = TM.AIOptions.apply(_bodyCore, _aiCfg, 'openai');
     _bodyCore.stream = true;
     if (globalThis.TM && TM.RecoveryAdapters) TM.RecoveryAdapters.claimNormal(opts);
-    var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-      body: JSON.stringify(_bodyCore),
-      signal: ctrl.signal, timeoutMs: streamTimeout, waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts)
-    }), streamDeadline]);
+    var _streamFetch = function() {
+      return Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+        body: JSON.stringify(_bodyCore),
+        signal: ctrl.signal, timeoutMs: streamTimeout, waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts)
+      }), streamDeadline]);
+    };
+    var resp = await _streamFetch();
+    if (!resp.ok && resp.status === 400 && _stripCacheControlFromBody(_bodyCore)) {
+      if (typeof _aiCacheCtrlDisabled !== 'undefined') _aiCacheCtrlDisabled = true;
+      console.warn('[AI] 流式 400 且含 cache_control·已脱字段重试并本会话停用 prompt 缓存标记');
+      resp = await _streamFetch();
+    }
     if (opts._streamGuard) opts._streamGuard();
     responseWait.headers(resp.ok, resp.status);
     streamPhase = "body"; if (diag) diag.requestPhase(opts._requestTicket, "body");
@@ -447,6 +493,7 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
     if (ct.indexOf('application/json') >= 0) {
       var data = await Promise.race([resp.json(), streamDeadline]);
       if (opts._streamGuard) opts._streamGuard();
+      if (data && data.usage && typeof _recordCacheStats === 'function') _recordCacheStats(data.usage);
       if(opts._normalRecoveryTicket)opts._normalRecoveryTicket.streamComplete=!!(data.choices&&data.choices[0]&&data.choices[0].finish_reason==='stop'&&data.choices[0].message&&!data.choices[0].message.refusal);
       var txt = '';
       if (data.choices && data.choices[0] && data.choices[0].message) txt = data.choices[0].message.content;
@@ -464,6 +511,7 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
     var decoder = new TextDecoder();
     var buffer = '';
     var full = '';
+    var streamUsage = null;
     var recoveryComplete = false, recoveryInvalid = false;
     while (true) {
       var _r = await Promise.race([reader.read(), streamDeadline]);
@@ -479,6 +527,7 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
         if (payload === '[DONE]') { recoveryComplete = true; continue; }
         try {
           var chunk = JSON.parse(payload);
+          if (chunk && chunk.usage) streamUsage = chunk.usage;
           var finishReason = chunk.choices && chunk.choices[0] && chunk.choices[0].finish_reason;
           if (finishReason === 'stop') recoveryComplete = true;
           else if (finishReason) recoveryInvalid = true;
@@ -495,6 +544,7 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
         } catch (_e) { recoveryInvalid = true; /* Existing partial-output handling is unchanged; never checkpoint malformed streams. */ }
       }
     }
+    if (streamUsage && typeof _recordCacheStats === 'function') _recordCacheStats(streamUsage);
     if (opts._recoveryStream) {
       opts._recoveryStream.complete = recoveryComplete && !recoveryInvalid && !buffer.trim();
       opts._recoveryStream.tier = _aiCfg.tier || opts.tier || 'primary';

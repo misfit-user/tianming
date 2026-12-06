@@ -726,10 +726,12 @@
         return { type: 'json_object' };
       }
 
-      function _maybeCacheSys(sysContent) {
+      function _maybeCacheSys(sysContent, tier) {
         try {
-          var _provider = (typeof _detectAIProvider === 'function') ? _detectAIProvider() : '';
-          var _native = (P.ai && P.ai.url && /api\.anthropic\.com/i.test(P.ai.url));
+          var _tierCfg = null;
+          if (tier && typeof _getAITier === 'function') { try { _tierCfg = _getAITier(tier); } catch(_) {} }
+          var _provider = (typeof _detectAIProvider === 'function') ? _detectAIProvider(_tierCfg) : '';
+          var _effUrl = (_tierCfg && _tierCfg.url) || (P.ai && P.ai.url) || '';
           var _len = (typeof sysContent === 'string') ? sysContent.length : 0;
           // Phase 0 P2·双路缓存策略·
           //   Anthropic（含走中转的 Claude·_detectAIProvider 按 model 名也判 anthropic）·显式 cache_control: ephemeral 标记 (sys ≥1500 字)
@@ -738,7 +740,7 @@
           //   个别代理不认 cache_control 会回 400 → _aiFetchWithRetryInner 脱字段重试并置 _aiCacheCtrlDisabled 本会话停用（自愈）。
           var _ccDisabled = (typeof _aiCacheCtrlDisabled !== 'undefined' && _aiCacheCtrlDisabled);
           var _useAnthropicCache = (_provider === 'anthropic' && _len > 1500 && !_ccDisabled);
-          var _openaiNative = (P.ai && P.ai.url && /api\.openai\.com/i.test(P.ai.url));
+          var _openaiNative = !!(_effUrl && /api\.openai\.com/i.test(_effUrl));
           var _openaiAuto = (_provider === 'openai' && _openaiNative && _len > 1500);
           // diagnostic·让 Phase 7 cost panel 能区分 cache_provider
           if (GM && (_useAnthropicCache || _openaiAuto)) {

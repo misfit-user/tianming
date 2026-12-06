@@ -3708,12 +3708,17 @@
       }
     }
 
+    var _lastMicroCompactTools = 0;
     function step() {
       if (control.aborted) { stopReason = 'aborted'; return Promise.resolve(); }   // 刀E · 轮间中断
       if (iterations >= maxIterations) { stopReason = 'maxIterations'; return Promise.resolve(); }
       _convRecount(); tokensUsed = _reqTokens();   // 刀G1 · 每轮真算(体量小·全量重估防漂移)
-      if (tokensUsed > maxTokens * 0.5) {   // 工具D · 半程后压旧工具结果+旧入参·控窗口(压后重算)
-        try { _compactOldToolResults(conversation, 6); _convRecount(); tokensUsed = _reqTokens(); } catch (e) {}
+      // 批处理微压缩（保 Prompt Cache 前缀稳定）：避免过半程后每轮改 1 条旧消息导致轮轮缓存失效；
+      // 仅在水位 ≥65% 且累计新增 ≥4 轮工具结果，或逼近宏压缩阈值时成批压缩一次。
+      var _toolTurnCount = 0;
+      for (var _ti = 0; _ti < conversation.length; _ti++) if (conversation[_ti] && conversation[_ti].role === 'tool') _toolTurnCount++;
+      if ((tokensUsed > maxTokens * 0.65 && _toolTurnCount - _lastMicroCompactTools >= 4) || tokensUsed >= maxTokens * _macroAt) {
+        try { _compactOldToolResults(conversation, 6); _lastMicroCompactTools = _toolTurnCount; _convRecount(); tokensUsed = _reqTokens(); } catch (e) {}
       }
       // 刀G8 · 预算高水位主动宏压缩:微压缩后仍超水位 → 压成前情摘要后重入本轮(硬撞 tokenBudget 前自救)。
       //   条件与 _macroCompact 内部守卫严格一致(压必推进 _macroTries)·不会无限重入。

@@ -755,6 +755,7 @@
         "_aiWaitSetting",
         "_aiWaitSnapshot",
         "_aiWithStreamScope",
+        "_applyAnthropicCacheBreakpoints",
         "_callAIMessagesStreamDirect",
         "_isContextLengthResponse",
         "_stripCacheControlFromBody",

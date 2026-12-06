@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "4fdd1ba5edc5a052285ee1e46b9f8e934f916cc4dfcd670dfc3c86bccdb10818",
-      "size": 88717
+      "sha256": "265343fcd660f5064f09dedaf29c96bf27102acaf6f36a229196e78b6b2c5bcc",
+      "size": 88718
     },
     {
       "path": "INDEX.md",
@@ -6196,8 +6196,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "2dafbcb7fc49f59e2d17bc8bc620bb35b8f70b8c192fa366ea64b9adc991d60a",
-      "size": 152347
+      "sha256": "84a5f1e27cf70c4138e6bd3b9ad896854c4214b61f2f5466c766f0aaab85a192",
+      "size": 152348
     },
     {
       "path": "tm-start-selector.js",
@@ -6661,8 +6661,8 @@
     },
     {
       "path": "ui/boot.js",
-      "sha256": "8ca85d295e3d27237c7e2a61929aa20a9162a3ddd2a32b3d8ecd980e29c32fa7",
-      "size": 2597
+      "sha256": "7954a4dc950773589ca1a71ac5922d4281609aea3efd94322f53ac29ffabba10",
+      "size": 4320
     },
     {
       "path": "ui/core/bus.js",

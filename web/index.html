@@ -170,8 +170,8 @@
   var timer = setInterval(function () {
     if (finished || failed) { clearInterval(timer); return; }
     var sc = document.scripts ? document.scripts.length : 0;
-    var est = Math.min(90, 8 + Math.round(sc * 0.42));
-    paint(Math.max(est, cur + (cur < 90 ? 0.6 : 0)));
+    var est = Math.min(90, 8 + Math.round(sc * 0.16));
+    paint(Math.max(est, cur + (cur < 90 ? 0.35 : 0)));
   }, 220);
   window.__tmBootSplash = {
     set: paint,

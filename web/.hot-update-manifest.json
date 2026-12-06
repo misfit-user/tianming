@@ -6096,13 +6096,13 @@
     },
     {
       "path": "tm-semantic-recall.js",
-      "sha256": "16e2ccdf8c5c71a129e95b79d4c8d443706dd1d85c0ae92f9597a8169f2a0611",
-      "size": 53709
+      "sha256": "6ad9286e8cf1572965a0139ed9246350b2a2fc7b88a37242dd9557926f1696b3",
+      "size": 57913
     },
     {
       "path": "tm-semantic-worker.js",
-      "sha256": "45047d418801e7ac83955fa486cea3d29db1a8c375bade92b561fe82df9165b3",
-      "size": 5595
+      "sha256": "56b478f3f5adfcc188766e768b80cfa096562ce9373b188fd3e0817e600a0a7a",
+      "size": 7634
     },
     {
       "path": "tm-shanhe-runtime.js",
@@ -6181,7 +6181,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fd5c44fcf9ca0411fe785e4b3b72aea3c071d5a756d104ab58a4655841f16d6c",
+      "sha256": "1e703789c2a1e45131585b18c7322876bca7783e5f67db44379dac37be5969ff",
       "size": 145036
     },
     {
@@ -6451,8 +6451,8 @@
     },
     {
       "path": "vendor/models/README.md",
-      "sha256": "25aeeab18c7a0415d580ed70a0f3fb8638402ba07f1e4f5585bbceb2ca755800",
-      "size": 1689
+      "sha256": "35e056530e70defe27e597cf8b28ae7696e2fca7a8e5e49504af881a93b6e6b1",
+      "size": 2743
     },
     {
       "path": "vendor/models/Xenova/bge-small-zh-v1.5/config.json",

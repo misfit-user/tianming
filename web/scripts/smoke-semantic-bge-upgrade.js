@@ -143,6 +143,30 @@ function bootContext({ localModels = ['Xenova/bge-small-zh-v1.5'], conf = {} } =
   assert.strictEqual(sr3.status().modelProfile, 'bge-small-zh-v1.5');
   assert.strictEqual(sr3.status().modelReady, false);
 
+  // 4. Qwen3-Embedding-0.6B auto-priority (qwen3 > bge-base > bge-small), last_token pooling, v3 runtime, MRL 512, Instruct/Query format
+  const r4 = bootContext({
+    localModels: ['Xenova/bge-small-zh-v1.5', 'Xenova/bge-base-zh-v1.5', 'onnx-community/Qwen3-Embedding-0.6B-ONNX']
+  });
+  const sr4 = r4.ctx.SemanticRecall;
+  sr4.enable();
+  assert.strictEqual(await sr4.ensureModel(), true);
+  assert.strictEqual(sr4.status().modelProfile, 'qwen3-embedding-0.6b');
+  assert.strictEqual(sr4.status().modelName, 'onnx-community/Qwen3-Embedding-0.6B-ONNX');
+  assert.strictEqual(sr4.status().runtime, 'v3');
+  assert.strictEqual(sr4.status().dtype, 'q4f16');
+  assert.strictEqual(sr4.status().pooling, 'last_token');
+  assert.strictEqual(sr4.status().mrlDim, 512);
+  assert.strictEqual(r4.workerEvents.initOpts[0].runtime, 'v3');
+  assert.strictEqual(r4.workerEvents.initOpts[0].pooling, 'last_token');
+  assert.strictEqual(r4.workerEvents.initOpts[0].dtype, 'q4f16');
+  assert.strictEqual(r4.workerEvents.initOpts[0].mrlDim, 512);
+  await sr4.buildIndex();
+  const q4Hits = await sr4.search('辽饷加派', { topK: 3 });
+  assert.ok(q4Hits.length >= 1, 'qwen3 search returned hit');
+  const q4Batch = r4.workerEvents.embedBatches[r4.workerEvents.embedBatches.length - 1];
+  assert.strictEqual(q4Batch.pooling, 'last_token');
+  assert.ok(q4Batch.texts[0].startsWith('Instruct: ') && q4Batch.texts[0].includes('\nQuery:辽饷加派'), 'qwen3 query uses Instruct/Query format');
+
   console.log('[smoke-semantic-bge-upgrade] PASS (all checks)');
 })().catch((err) => {
   console.error(err);

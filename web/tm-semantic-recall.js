@@ -27,20 +27,43 @@
   }
 
   var BGE_ZH_QUERY_INSTRUCTION = '为这个句子生成表示以用于检索相关文章：';
+  var QWEN3_ZH_QUERY_INSTRUCTION = 'Instruct: 根据中国历史策略游戏的查询，检索最相关的史实、奏疏、人物记忆与事件记录\nQuery:';
   var MODEL_PROFILES = {
     'bge-small-zh-v1.5': {
       profile: 'bge-small-zh-v1.5',
       modelName: 'Xenova/bge-small-zh-v1.5',
       modelVersion: 'bge-small-zh-v1.5:cls-qinst-v3',
+      runtime: 'v2',
+      dtype: 'q8',
+      localOnnxFiles: ['onnx/model_quantized.onnx'],
       pooling: 'cls',
+      mrlDim: 0,
+      maxChars: 512,
       queryInstruction: BGE_ZH_QUERY_INSTRUCTION
     },
     'bge-base-zh-v1.5': {
       profile: 'bge-base-zh-v1.5',
       modelName: 'Xenova/bge-base-zh-v1.5',
       modelVersion: 'bge-base-zh-v1.5:cls-qinst-v3',
+      runtime: 'v2',
+      dtype: 'q8',
+      localOnnxFiles: ['onnx/model_quantized.onnx'],
       pooling: 'cls',
+      mrlDim: 0,
+      maxChars: 512,
       queryInstruction: BGE_ZH_QUERY_INSTRUCTION
+    },
+    'qwen3-embedding-0.6b': {
+      profile: 'qwen3-embedding-0.6b',
+      modelName: 'onnx-community/Qwen3-Embedding-0.6B-ONNX',
+      modelVersion: 'qwen3-embedding-0.6b:lasttok-mrl512-v1',
+      runtime: 'v3',
+      dtype: 'q4f16',
+      localOnnxFiles: ['onnx/model_q4f16.onnx', 'onnx/model_quantized.onnx', 'onnx/model_q4.onnx'],
+      pooling: 'last_token',
+      mrlDim: 512,
+      maxChars: 2048,
+      queryInstruction: QWEN3_ZH_QUERY_INSTRUCTION
     }
   };
 
@@ -48,9 +71,23 @@
     var key = String(ref || '').trim();
     if (!key) return MODEL_PROFILES['bge-small-zh-v1.5'];
     if (MODEL_PROFILES[key]) return MODEL_PROFILES[key];
-    var stripped = key.replace(/^Xenova\//i, '').replace(/^BAAI\//i, '');
+    var stripped = key.replace(/^(Xenova|BAAI|onnx-community|Qwen)\//i, '').replace(/-ONNX$/i, '').toLowerCase();
     if (MODEL_PROFILES[stripped]) return MODEL_PROFILES[stripped];
     return MODEL_PROFILES['bge-small-zh-v1.5'];
+  }
+
+  function _finalizeVec(data, mrlDim) {
+    var arr = Array.from(data);
+    if (mrlDim > 0 && mrlDim < arr.length) {
+      arr = arr.slice(0, mrlDim);
+      var norm = 0;
+      for (var i = 0; i < arr.length; i++) norm += arr[i] * arr[i];
+      norm = Math.sqrt(norm);
+      if (norm > 1e-12) {
+        for (var j = 0; j < arr.length; j++) arr[j] = arr[j] / norm;
+      }
+    }
+    return arr;
   }
 
   function _configuredModelRef() {
@@ -82,7 +119,11 @@
     modelProfile: 'bge-small-zh-v1.5',
     modelVersion: MODEL_PROFILES['bge-small-zh-v1.5'].modelVersion,
     modelName: MODEL_PROFILES['bge-small-zh-v1.5'].modelName,
+    runtime: MODEL_PROFILES['bge-small-zh-v1.5'].runtime,
+    dtype: MODEL_PROFILES['bge-small-zh-v1.5'].dtype,
     pooling: MODEL_PROFILES['bge-small-zh-v1.5'].pooling,
+    mrlDim: MODEL_PROFILES['bge-small-zh-v1.5'].mrlDim,
+    maxChars: MODEL_PROFILES['bge-small-zh-v1.5'].maxChars,
     queryInstruction: MODEL_PROFILES['bge-small-zh-v1.5'].queryInstruction,
     threshold: 0.45, // S1(2026-06-03): 0.55->0.45 放松(bge-small-zh 0.55 偏严·ST 建议 0.3-0.5)·call-site 可经 P.conf.semanticRecallThreshold 覆盖
 
@@ -241,34 +282,50 @@
       var localModelRoot = semanticAssetURL('./vendor/models/');
       var explicitRef = _configuredModelRef();
       var chosen = explicitRef ? _resolveProfile(explicitRef) : _resolveProfile(STATE.modelProfile);
-      async function _hasLocalFor(modelName) {
-        var dir = localModelRoot + modelName + '/';
-        return await probeSemanticAsset(dir + 'config.json') &&
-               await probeSemanticAsset(dir + 'tokenizer.json') &&
-               await probeSemanticAsset(dir + 'onnx/model_quantized.onnx');
+      async function _probeLocalProfile(prof) {
+        var dir = localModelRoot + prof.modelName + '/';
+        if (!(await probeSemanticAsset(dir + 'config.json') && await probeSemanticAsset(dir + 'tokenizer.json'))) return null;
+        var onnxCandidates = Array.isArray(prof.localOnnxFiles) ? prof.localOnnxFiles : ['onnx/model_quantized.onnx'];
+        for (var i = 0; i < onnxCandidates.length; i++) {
+          var f = onnxCandidates[i];
+          if (await probeSemanticAsset(dir + f)) {
+            var detectedDtype = f.indexOf('q4f16') >= 0 ? 'q4f16' : (f.indexOf('_q4.') >= 0 ? 'q4' : 'q8');
+            return { ok: true, dtype: detectedDtype };
+          }
+        }
+        return null;
       }
-      var hasLocalModel = false;
-      if (!explicitRef && chosen.profile === 'bge-small-zh-v1.5') {
-        var baseProfile = MODEL_PROFILES['bge-base-zh-v1.5'];
-        if (await _hasLocalFor(baseProfile.modelName)) {
-          chosen = baseProfile;
-          hasLocalModel = true;
+      function _applyChosenProfile(prof, detectedDtype) {
+        var effectiveDtype = detectedDtype || prof.dtype || 'q8';
+        if (prof.modelVersion !== STATE.modelVersion || effectiveDtype !== STATE.dtype) {
+          STATE.modelProfile = prof.profile;
+          STATE.modelName = prof.modelName;
+          STATE.modelVersion = prof.modelVersion;
+          STATE.runtime = prof.runtime || 'v2';
+          STATE.dtype = effectiveDtype;
+          STATE.pooling = prof.pooling || 'cls';
+          STATE.mrlDim = Number(prof.mrlDim) || 0;
+          STATE.maxChars = Number(prof.maxChars) || 512;
+          STATE.queryInstruction = prof.queryInstruction || '';
+          STATE.index = [];
+          STATE.existingIds = new Set();
+          STATE.cursors = Object.create(null);
+          STATE.lastIndexedTurn = 0;
+          STATE._idxLoadTried = false;
+          if (_queryVectors) _queryVectors.clear();
         }
       }
-      if (chosen.modelVersion !== STATE.modelVersion) {
-        STATE.modelProfile = chosen.profile;
-        STATE.modelName = chosen.modelName;
-        STATE.modelVersion = chosen.modelVersion;
-        STATE.pooling = chosen.pooling;
-        STATE.queryInstruction = chosen.queryInstruction;
-        STATE.index = [];
-        STATE.existingIds = new Set();
-        STATE.cursors = Object.create(null);
-        STATE.lastIndexedTurn = 0;
-        STATE._idxLoadTried = false;
-        if (_queryVectors) _queryVectors.clear();
+      var localProbe = null;
+      if (!explicitRef && chosen.profile === 'bge-small-zh-v1.5') {
+        var autoOrder = [MODEL_PROFILES['qwen3-embedding-0.6b'], MODEL_PROFILES['bge-base-zh-v1.5']];
+        for (var ai = 0; ai < autoOrder.length; ai++) {
+          var hit = await _probeLocalProfile(autoOrder[ai]);
+          if (hit) { chosen = autoOrder[ai]; localProbe = hit; break; }
+        }
       }
-      if (!hasLocalModel) hasLocalModel = await _hasLocalFor(STATE.modelName);
+      if (!localProbe) localProbe = await _probeLocalProfile(chosen);
+      _applyChosenProfile(chosen, localProbe && localProbe.dtype);
+      var hasLocalModel = !!(localProbe && localProbe.ok);
       if (!hasLocalModel && !semanticRemoteFallbackAllowed()) {
         return setSemanticUnavailable('local semantic model assets not reachable; remote fallback disabled');
       }
@@ -277,7 +334,14 @@
       // 模型初始化主线程长任务 ~10s + 每条嵌入 ~160ms 全部离开主线程
       var workerSrc = await _tryStartWorker({
         modelName: STATE.modelName,
-        pooling: STATE.pooling,
+        runtime: STATE.runtime,
+        dtype: STATE.dtype,
+        runtime: STATE.runtime,
+      dtype: STATE.dtype,
+      pooling: STATE.pooling,
+      mrlDim: STATE.mrlDim,
+        mrlDim: STATE.mrlDim,
+        maxChars: STATE.maxChars,
         hasLocalModel: hasLocalModel,
         localModelRoot: localModelRoot,
         remoteFallbackAllowed: semanticRemoteFallbackAllowed()
@@ -293,7 +357,16 @@
       // —— worker 不可用（环境不支持等）·回退原主线程路径·行为与旧版一致 ——
       // 加载顺序：本地 vendor → jsdelivr → esm.sh（参见 vendor/transformers/README.md）
       var transformers;
-      try {
+      if (STATE.runtime === 'v3') {
+        try { transformers = await import('./vendor/transformers-v3/transformers.esm.js'); }
+        catch (e0v3) {
+          try { transformers = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/+esm'); }
+          catch (e1v3) {
+            try { transformers = await import('https://esm.sh/@huggingface/transformers@3'); }
+            catch (e2v3) { throw new Error('transformers v3 加载失败：' + e0v3.message + ' / ' + e1v3.message + ' / ' + e2v3.message); }
+          }
+        }
+      } else try {
         transformers = await import('./vendor/transformers/transformers.esm.js');
       } catch (e0) {
         try {
@@ -331,7 +404,18 @@
         STATE.loadSource = 'hf-mirror';
       }
       // 进度回调·让 UI 能看到下载进度
-      var pipeOpts = {
+      var pipeOpts = STATE.runtime === 'v3' ? {
+        dtype: STATE.dtype || 'q4f16',
+        progress_callback: function(progress) {
+          if (progress && typeof progress.progress === 'number') {
+            STATE.downloadProgress = progress.progress;
+            STATE.downloadFile = progress.file || '';
+          }
+          if (progress && progress.status === 'done') {
+            STATE.downloadProgress = 100;
+          }
+        }
+      } : {
         quantized: true,
         progress_callback: function(progress) {
           if (progress && typeof progress.progress === 'number') {
@@ -387,7 +471,11 @@
     STATE.modelProfile = next.profile;
     STATE.modelName = next.modelName;
     STATE.modelVersion = next.modelVersion;
+    STATE.runtime = next.runtime || 'v2';
+    STATE.dtype = next.dtype || 'q8';
     STATE.pooling = next.pooling;
+    STATE.mrlDim = Number(next.mrlDim) || 0;
+    STATE.maxChars = Number(next.maxChars) || 512;
     STATE.queryInstruction = next.queryInstruction;
     if (changed) {
       _workerDown('model profile changed');
@@ -437,6 +525,9 @@
       modelName: STATE.modelName,
       modelVersion: STATE.modelVersion,
       pooling: STATE.pooling,
+      runtime: STATE.runtime,
+      dtype: STATE.dtype,
+      mrlDim: STATE.mrlDim,
       workerActive: !!STATE.workerReady   // perf round5: 推理是否跑在独立线程
     };
   }
@@ -595,24 +686,25 @@
   // ────── 嵌入计算 ──────
   async function _embedBatch(texts) {
     if (!STATE.modelReady || !Array.isArray(texts) || !texts.length) return [];
-    texts = texts.map(function(text) { return String(text || '').slice(0, 512); });
+    var maxChars = Number(STATE.maxChars) || 512;
+    texts = texts.map(function(text) { return String(text || '').slice(0, maxChars); });
     _perfCount('semantic.embedRpcCount', 1);
     _perfCount('semantic.embedTextCount', texts.length);
     return _perfWithSpan('semantic.embed', async function() {
       if (STATE.workerReady) {
-        var response = await _workerRpc({ cmd: 'embedBatch', texts: texts, pooling: STATE.pooling }, 120000);
+        var response = await _workerRpc({ cmd: 'embedBatch', texts: texts, pooling: STATE.pooling, mrlDim: STATE.mrlDim, maxChars: maxChars }, 120000);
         return (response && response.ok && Array.isArray(response.vecs)) ? response.vecs : [];
       }
       if (!STATE.pipeline) return [];
       var input = texts.length === 1 ? texts[0] : texts;
       var out = await STATE.pipeline(input, { pooling: STATE.pooling || 'cls', normalize: true });
       if (!out || !out.data) return [];
-      if (texts.length === 1) return [Array.from(out.data)];
+      if (texts.length === 1) return [_finalizeVec(out.data, STATE.mrlDim)];
       var width = Math.floor(out.data.length / texts.length);
       if (!width || width * texts.length !== out.data.length) throw new Error('semantic batch embedding shape mismatch');
       var vectors = [];
       for (var i = 0; i < texts.length; i++) {
-        vectors.push(Array.from(out.data.slice(i * width, (i + 1) * width)));
+        vectors.push(_finalizeVec(out.data.slice(i * width, (i + 1) * width), STATE.mrlDim));
       }
       return vectors;
     }, { texts: texts.length });
@@ -682,9 +774,10 @@
   }
   var _queryVectors = new Map();
   async function _queryVector(text, lease) {
-    text = String(text || '').slice(0, 512);
+    var maxChars = Number(STATE.maxChars) || 512;
+    text = String(text || '').slice(0, maxChars);
     var inst = STATE.queryInstruction || '';
-    var embedText = (inst && text.indexOf(inst) !== 0) ? (inst + text).slice(0, 512) : text;
+    var embedText = (inst && text.indexOf(inst) !== 0) ? (inst + text).slice(0, maxChars) : text;
     var key = lease.worldKey + '|' + STATE.modelVersion + '|' + text, cached = _queryVectors.get(key);
     if (cached) { _queryVectors.delete(key); _queryVectors.set(key, cached); _perfCount('semantic.queryCacheHits', 1); return cached; }
     var promise = _embed(embedText).then(function(vec) {

@@ -1,8 +1,18 @@
-# vendor/models — bge-small-zh 模型预打包目录
+# vendor/models — 本地语义检索模型预打包目录
 
 ## 状态
 
-此目录默认为空（不入仓库）·避免 23 MB 模型污染 git 历史。
+此目录默认为空（不入仓库）·避免大体积模型污染 git 历史。
+
+## 支持的模型档位与自动探测优先级
+
+`tm-semantic-recall.js` 未显式指定 `P.conf.semanticRecallModel` 时，按本地已放置的最高档位自动启用：
+
+1. **`qwen3-embedding-0.6b`（高性能档，推荐桌面端）**：`vendor/models/onnx-community/Qwen3-Embedding-0.6B-ONNX/`（`onnx/model_q4f16.onnx` ~541 MB，v3 运行时 + WebGPU 自动加速 + `last_token` 池化 + MRL 截 512 维 + 历史检索指令）
+2. **`bge-base-zh-v1.5`（均衡中文档）**：`vendor/models/Xenova/bge-base-zh-v1.5/`（`onnx/model_quantized.onnx` ~98 MB，v2 离线 WASM + `cls` 池化 + 查询检索指令）
+3. **`bge-small-zh-v1.5`（极速轻量档）**：`vendor/models/Xenova/bge-small-zh-v1.5/`（`onnx/model_quantized.onnx` ~23 MB，v2 离线 WASM + `cls` 池化 + 查询检索指令）
+
+也可在剧本/用户配置里通过 `P.conf.semanticRecallModel` 显式指定档位名（`'qwen3-embedding-0.6b'` / `'bge-base-zh-v1.5'` / `'bge-small-zh-v1.5'`），或在运行时调用 `SemanticRecall.setModelProfile(...)`。
 
 ## 预下载（Electron 打包前）
 

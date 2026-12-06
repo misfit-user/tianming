@@ -196,6 +196,7 @@
             <button type="button" onclick="window._loadMapEditorJSON&&window._loadMapEditorJSON();" title="载入地图编辑器导出的自制舆图，开卷时自动装用">载图</button>
             <button type="button" onclick="if(typeof openHelp==='function'){openHelp('overview');}else{alert('帮助系统加载中，请稍候再试。');}" title="查看游戏帮助·含「如何配置 AI 密钥」">帮助</button>
             <button type="button" onclick="if(confirm('确定退出天命？未保存的进度将丢失。')){ if(window.tianming&&window.tianming.quitApp){ window.tianming.quitApp(); } else { window.close(); } }">退出</button>
+            <button type="button" id="btn-switch-newui" class="tm-home-newui-btn" onclick="try{localStorage.setItem('tm_ui','new');}catch(_e){}try{var u=new URL(location.href);u.searchParams.set('ui','new');location.href=u.toString();}catch(_e){location.search='?ui=new';}" title="切换至新版界面（随时可从启幕或典章切回旧版）">新界面</button>
           </div>
         </section>
       </aside>

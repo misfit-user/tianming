@@ -170,6 +170,23 @@ html[data-tm-home-ui] .home-tools > button {
   font-size: 0;
   letter-spacing: 0;
 }
+html[data-tm-home-ui] .home-tools > button.tm-home-newui-btn {
+  left: auto;
+  right: 1.6%;
+  top: 1.8%;
+  width: auto;
+  height: auto;
+  z-index: 7;
+  padding: 0.42em 0.95em;
+  border-color: var(--tm-home-ring);
+  border-radius: 3px;
+  background: var(--bg-panel, var(--tm-home-fill));
+  color: var(--tm-home-focus);
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+  font-size: clamp(11px, 0.95vw, 15px);
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+}
 html[data-tm-home-ui] .home-card:hover,
 html[data-tm-home-ui] .home-card:focus-visible,
 html[data-tm-home-ui] .home-tools > button:hover,

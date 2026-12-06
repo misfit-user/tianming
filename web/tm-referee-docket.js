@@ -1,0 +1,164 @@
+// tm-referee-docket.js — 案单（推演两分·推1b）
+//
+// 裁判的任务表（tuiyan-liangfen.md 3.5、3.7、3.12）。每件五种状态：未办、在办、已结、未成、留案；
+// 后三种是这次推演的终局。代码立案、模型可增补、代码核：结案、留案、增补由工具调这里的方法，
+// 收工闸、无进展、拒答这些停法也落在这里的计数上。
+//
+// 「动」（moves）只算会让推演往前走的几样：结、未成、留案、增补、退回、收工闸拦、拒答。
+// 调卷开一件（在办）不算动：只查不写不结的轮次要计无进展（3.12），调卷算动的话，翻来覆去调卷就永远停不下。
+// 每件的退回、拦、拒答都有上限，增补也有上限，所以动的次数有上界；循环靠这一点保证一定会停（3.12「一定会停」）。
+//
+// 立案（令、引擎的事、回案、留案、面；并案、撞车）是推3 的事；推1b 只有案单本身，件由调用方给。
+(function(global) {
+  'use strict';
+  global.TM = global.TM || {};
+  var TM = global.TM;
+  var Referee = TM.Referee = TM.Referee || {};
+
+  var STATUS = { open: '未办', active: '在办', closed: '已结', failed: '未成', deferred: '留案' };
+  // 〔初值〕退回 2 次（第 3 次不符标未成）、收工闸拦 3 次、拒答 2 次就留案、增补至多 20 件
+  var LIMITS = { returns: 2, blocks: 3, refusals: 2, added: 20 };
+
+  function str(v) { return v == null ? '' : String(v); }
+  function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  function unfinished(item) { return item.status === 'open' || item.status === 'active'; }
+
+  /**
+   * @param {Array<{id?:string,title:string,kind?:string,optional?:boolean,keys?:string[],note?:string}>} items
+   * @param {{limits?:object}} [opts]
+   */
+  function create(items, opts) {
+    opts = opts || {};
+    var limits = Object.assign({}, LIMITS, opts.limits || {});
+    var list = [], byId = Object.create(null), moves = 0, log = [], currentId = null, addedCount = 0;
+
+    function place(raw, added) {
+      raw = raw || {};
+      var title = str(raw.title).trim();
+      if (!title) throw new Error('案单的件缺标题');
+      var id = str(raw.id).trim();
+      if (!id) { var n = list.length + 1; while (byId['m' + n]) n++; id = 'm' + n; }
+      if (byId[id]) throw new Error('案单的件编号重复：' + id);
+      var item = {
+        id: id, title: title, kind: added ? 'added' : str(raw.kind || 'matter'),
+        optional: added ? true : !!raw.optional,   // 增补的不必这次办完（3.5），收工时没结的替它留案
+        keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],
+        note: str(raw.note),
+        status: 'open', returns: 0, blocks: 0, refusals: 0,
+        result: null, account: '', reason: '', by: ''
+      };
+      list.push(item); byId[id] = item;
+      return item;
+    }
+    (items || []).forEach(function(raw) { place(raw, false); });
+
+    function find(id) {
+      var item = byId[str(id)];
+      if (!item) throw new Error('案单里没有这件：' + str(id));
+      return item;
+    }
+    function moved(type, item, extra) {
+      moves++;
+      log.push(Object.assign({ move: moves, type: type, id: item.id }, extra || {}));
+    }
+    function settle(item, status, fields, type) {
+      if (!unfinished(item)) return { ok: false, reason: item.id + ' 已' + STATUS[item.status] + '，不能再改', item: copy(item) };
+      item.status = status;
+      Object.keys(fields || {}).forEach(function(k) { item[k] = fields[k]; });
+      if (currentId === item.id) currentId = null;
+      moved(type, item, { status: status });
+      return { ok: true, item: copy(item) };
+    }
+    function defer(id, reason, by) { return settle(find(id), 'deferred', { reason: str(reason), by: str(by || 'model') }, 'defer'); }
+
+    var docket = {
+      limits: copy(limits),
+      get: function(id) { var item = byId[str(id)]; return item ? copy(item) : null; },
+      items: function() { return copy(list); },
+      unfinished: function() { return copy(list.filter(unfinished)); },
+      // 收工闸认的：没结、又不是增补的
+      remaining: function() { return copy(list.filter(function(i) { return unfinished(i) && !i.optional; })); },
+      moves: function() { return moves; },
+      log: function() { return copy(log); },
+      // 当前件：最近开的那件还没结就是它；否则按案单先后，必办的在前
+      current: function() {
+        var item = currentId && byId[currentId];
+        if (item && unfinished(item)) return copy(item);
+        var next = list.filter(function(i) { return unfinished(i) && !i.optional; })[0] || list.filter(unfinished)[0];
+        return next ? copy(next) : null;
+      },
+      // 开一件（调卷）：不算动
+      activate: function(id) {
+        var item = find(id);
+        if (!unfinished(item)) return { ok: false, reason: item.id + ' 已' + STATUS[item.status], item: copy(item) };
+        item.status = 'active'; currentId = item.id;
+        return { ok: true, item: copy(item) };
+      },
+      close: function(id, done) { done = done || {}; return settle(find(id), 'closed', { result: done.result == null ? null : copy(done.result), account: str(done.account) }, 'close'); },
+      fail: function(id, reason) { return settle(find(id), 'failed', { reason: str(reason), by: 'check' }, 'fail'); },
+      defer: defer,
+      // 结案核退回一次；退回到上限还不符，再来一次就标未成（3.7）
+      ret: function(id, reason) {
+        var item = find(id);
+        if (!unfinished(item)) return { ok: false, reason: item.id + ' 已' + STATUS[item.status], item: copy(item) };
+        if (item.returns >= limits.returns) {
+          var f = settle(item, 'failed', { reason: '退回 ' + item.returns + ' 次仍对不上：' + str(reason), by: 'check' }, 'fail');
+          return { ok: true, failed: true, item: f.item };
+        }
+        item.returns++;
+        moved('return', item, { count: item.returns, reason: str(reason) });
+        return { ok: true, failed: false, count: item.returns, item: copy(item) };
+      },
+      // 收工闸拦一次；拦到上限替它留案
+      block: function(id) {
+        var item = find(id);
+        if (!unfinished(item)) return { ok: false, deferred: false, item: copy(item) };
+        item.blocks++;
+        moved('block', item, { count: item.blocks });
+        if (item.blocks >= limits.blocks) return { ok: true, deferred: true, count: item.blocks, item: defer(item.id, '收工闸拦了 ' + item.blocks + ' 次仍没结', 'gate').item };
+        return { ok: true, deferred: false, count: item.blocks, item: copy(item) };
+      },
+      // 拒答记在这一件上；到上限替它留案
+      refuse: function(id) {
+        var item = find(id);
+        if (!unfinished(item)) return { ok: false, deferred: false, item: copy(item) };
+        item.refusals++;
+        moved('refuse', item, { count: item.refusals });
+        if (item.refusals >= limits.refusals) return { ok: true, deferred: true, count: item.refusals, item: defer(item.id, '拒答 ' + item.refusals + ' 次', 'refusal').item };
+        return { ok: true, deferred: false, count: item.refusals, item: copy(item) };
+      },
+      add: function(raw) {
+        if (addedCount >= limits.added) return { ok: false, reason: '这次推演增补已到上限 ' + limits.added + ' 件；新事记进经过，下次推演再立' };
+        var item = place(raw, true);
+        addedCount++;
+        moved('add', item, {});
+        return { ok: true, item: copy(item) };
+      },
+      // 收工：没结的增补替它留案（不拦）
+      finishOptional: function() {
+        return list.filter(function(i) { return unfinished(i) && i.optional; }).map(function(i) { return defer(i.id, '增补，留待下次推演', 'finish').item; });
+      },
+      summary: function() {
+        var out = { total: list.length, open: 0, active: 0, closed: 0, failed: 0, deferred: 0 };
+        list.forEach(function(i) { out[i.status]++; });
+        return out;
+      },
+      // 给模型看的一行一件
+      render: function(only) {
+        var rows = only ? only.map(function(i) { return byId[i.id] || i; }) : list;
+        return rows.map(function(i) {
+          var marks = [];
+          if (i.optional) marks.push('增补');
+          if (i.returns) marks.push('退回 ' + i.returns + ' 次');
+          if (i.blocks) marks.push('拦过 ' + i.blocks + ' 次');
+          if (i.refusals) marks.push('拒答 ' + i.refusals + ' 次');
+          if (i.reason && !unfinished(i)) marks.push(i.reason);
+          return '- ' + i.id + '「' + i.title + '」〔' + STATUS[i.status] + '〕' + (marks.length ? '（' + marks.join('；') + '）' : '');
+        }).join('\n');
+      }
+    };
+    return docket;
+  }
+
+  Referee.Docket = { STATUS: Object.assign({}, STATUS), LIMITS: Object.assign({}, LIMITS), create: create };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -463,7 +463,12 @@
         if (resp.ok) {
           var data;
           try { data = await Promise.race([resp.json(), deadline]); }
-          catch (jsonError) { if (ctrl.signal.aborted || !(jsonError instanceof SyntaxError)) throw jsonError; throw failure('response-invalid', '回答不是合法 JSON'); }
+          catch (jsonError) {
+            if (ctrl.signal.aborted) throw jsonError;
+            if (jsonError && jsonError.name === 'SyntaxError') throw failure('response-invalid', '回答不是合法 JSON');
+            // 回答头到了、正文读到一半断了：请求已到对方那里，可能已花了钱。裁判按「断流」计次，和一个字没收到的「连不上」分开（3.12）
+            throw failure('AI_STREAM_BROKEN', '回答读到一半断了');
+          }
           if (scoped._streamGuard) scoped._streamGuard();
           return data;
         }
@@ -500,6 +505,7 @@
     var code = str(e && e.code), status = Number(e && e.status) || 0;
     var mapped = code === 'AI_ABORTED' || (e && e.name === 'AbortError') ? 'aborted'
       : (code === 'AI_TIMEOUT' || code === 'AI_REQUEST_DEADLINE' || (e && e.name === 'TimeoutError')) ? 'timeout'
+      : code === 'AI_STREAM_BROKEN' ? 'broken'
       : code === 'AI_QUEUE_TIMEOUT' ? 'queue-timeout'
       : code === 'AI_STALE_WORLD' ? 'stale-world'
       : code === 'AI_RETRY_BUDGET' ? 'retry-budget'

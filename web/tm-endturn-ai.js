@@ -2449,7 +2449,7 @@
             _sc1qOut.collective_resolutions.slice(0, 8).forEach(function(cr) {
               if (!cr || !cr.topic) return;
               tp1 += '  · [' + (cr.forum || '?') + '] ' + cr.topic + ' → ' + String(cr.decision||'').slice(0, 80);
-              if (cr.adopted_by_emperor) tp1 += '·已采纳';
+              if (cr.adopted_by_emperor || cr.adopted_by_actor) tp1 += '·已采纳';
               if (Array.isArray(cr.required_actions) && cr.required_actions.length) tp1 += '·承办：' + cr.required_actions.slice(0,3).join('；');
               tp1 += '\n';
             });
@@ -3857,16 +3857,27 @@
               _facts1d._edictsSupplemented = true;
             }
           }
-          if (!_facts1d.player_status && P && P.playerInfo) {
-            _facts1d.player_status = (P.playerInfo.characterName ? P.playerInfo.characterName + ' ' : '') + '在朝·' + (GM._capital || P.playerInfo.capital || '京城') + '·维持现有政局';
+          var _pi1d = (ctx && ctx.prompt && ctx.prompt.perspective && !ctx.prompt.perspective.isSovereign && GM && GM.playerInfo) ? GM.playerInfo : (P && P.playerInfo);
+          if (!_facts1d.player_status && _pi1d) {
+            if (ctx && ctx.prompt && ctx.prompt.perspective && !ctx.prompt.perspective.isSovereign) {
+              var _loc1d = (ctx.prompt.perspective.seat && ctx.prompt.perspective.seat.location && ctx.prompt.perspective.seat.location.text) || '任所';
+              _facts1d.player_status = (_pi1d.characterName ? _pi1d.characterName + ' ' : '') + '在' + _loc1d + '·履职如常';
+            } else {
+              _facts1d.player_status = (_pi1d.characterName ? _pi1d.characterName + ' ' : '') + '在朝·' + (GM._capital || _pi1d.capital || '京城') + '·维持现有政局';
+            }
           }
           if (!_facts1d.turn_summary && _facts1d._edictsSupplemented) {
             _facts1d.turn_summary = '本回合主要处理玩家颁布的 ' + _facts1d.edict_feedback.length + ' 条诏令，余者朝局照常。';
             _facts1d._fallbackNote = 'SC1 main inference unstable; SC1d composed from edicts (debug-only, not player-facing)';
           }
         } catch(_supplE) { _dbg('[SC1d Slice 5] supplement fail', _supplE); }
+        var _persp1d = (ctx && ctx.prompt && ctx.prompt.perspective) || (global.TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function' ? TM.PerspectiveInfer.buildPromptBlock(GM, { quota: 12 }) : null);
+        if (_persp1d && !_persp1d.isSovereign && global.TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.filterWorldFactsForSeat === 'function') {
+          var _filt1d = TM.PerspectiveInfer.filterWorldFactsForSeat(GM, _facts1d, { seat: _persp1d.seat, cast: _persp1d.cast });
+          if (_filt1d && _filt1d.filtered) _facts1d = _filt1d.filtered;
+        }
         var _dateText1d = ''; try { _dateText1d = (typeof getTSText === 'function') ? getTSText(GM.turn || 1) : ''; } catch(_) {}
-        var tp1d = '【实录·时政记专项】\n';
+        var tp1d = (_persp1d && _persp1d.sc1dBlock ? (_persp1d.sc1dBlock + '【年谱成文专项】\n') : '【实录·时政记专项】\n');
         if (TM.EdictOutcomes) tp1d += TM.EdictOutcomes.narrativeFacts(GM, GM.turn);
         // 史官成文在主写回之后：把账上实际动了的数目（库存期初与本回合动用、已落账收支、指标、人事、没落地的声明）交给史官
         try { if (TM.TurnLedgerFacts) tp1d += TM.TurnLedgerFacts.block(GM, { turn: GM.turn, oldVars: ctx && ctx.input && ctx.input.oldVars, before: _unappliedBeforeSc1 }); } catch (_tlfE) { _dbg('[SC1d] ledger facts fail', _tlfE); }
@@ -3926,6 +3937,7 @@
           p1.shizhengji = _sc1Txt(p1d.shizhengji) || _sc1Txt(p1d.shizheng) || _sc1Txt(p1d.szj) || _sc1Txt(p1.shizhengji) || '';
           p1.szj_summary = _sc1Txt(p1d.szj_summary) || _sc1Txt(p1d.shizhengji_summary) || _sc1Txt(p1d.summary) || _sc1Txt(p1.szj_summary) || '';
           if (Array.isArray(p1d.basis_refs)) p1.basis_refs = p1d.basis_refs.slice(0, 16);
+          if (p1d.personal_annal && typeof p1d.personal_annal === 'object') p1.personal_annal = p1d.personal_annal;
           if (p1d.zhengwen && String(p1d.zhengwen).trim()) p1.zhengwen = String(p1d.zhengwen);   // 【sc1d·D3】优先用 sc1d 独立时评(治 zhengwen 逐字拷贝 shizhengji 的 degenerate)
           else if (!p1.zhengwen) p1.zhengwen = p1.shizhengji;   // 无独立时评仍回退拷贝·不空政文面板
           GM._turnAiResults.subcall1 = p1;

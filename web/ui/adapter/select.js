@@ -531,10 +531,11 @@ export function annal(idx) {
 // 元首案头待决的要务、密奏密议、对元首的陈奏只留题目，sealed 写缘由；问元首「当何以决」的那一句删去。诏令本是颁行天下的，照录。
 const INNER = /密奏|密疏|密揭|密议|密谕|密札|密陈|陛下|朕/;
 const ASK = /何以决|如何处之|宜如何|当如何|圣裁|宸断/;
-const DECREE = /诏|谕|edict/i;
-function outerText(type, text) {
+const DECREE = /诏|谕|edict|邸报|明发|朝廷粗办/i;
+function outerText(type, text, tags) {
   if (/要务/.test(type)) return { text: '', sealed: '廷中待决之事，邸抄只录其目' };
-  if (!DECREE.test(type) && INNER.test(text)) return { text: '', sealed: '事涉禁中，外间只闻其目' };
+  const isGazette = Array.isArray(tags) && (tags.includes('邸报') || tags.includes('朝廷粗办') || tags.includes('公开'));
+  if (!isGazette && !DECREE.test(type) && INNER.test(text)) return { text: '', sealed: '事涉禁中，外间只闻其目' };
   return { text: text.split(/(?<=[。！？])/).filter((s) => !ASK.test(s)).join('').trim(), sealed: '' };
 }
 
@@ -551,7 +552,7 @@ export function gazette(limit = 160, { outer = false } = {}) {
     return {
       turn: e.turn, date: e.date || (ts && e.turn != null ? String(ts(e.turn)) : ''), type: e.type || '', tags,
       tag: tags.includes('重要') || tags.includes('关键') || /急|变|乱/.test(e.type || '') ? '急' : /要务|议/.test(e.type || '') ? '议' : '闻',
-      title: m ? m[1] : '', ...(outer ? outerText(String(e.type || ''), body) : { text: body, sealed: '' })
+      title: m ? m[1] : '', ...(outer ? outerText(String(e.type || ''), body, tags) : { text: body, sealed: '' })
     };
   });
 }
@@ -1021,4 +1022,24 @@ export function notices() {
   return list.slice().reverse().filter((x) => x && x.msg).map((x) => {
     return { level: x.level === 'urgent' ? 'urgent' : x.level === 'persist' ? 'persist' : 'flash', text: String(x.msg), turn: num(x.turn) };
   });
+}
+
+// 本人年谱（换3）：非元首视角推演所记（严格经内核限知过滤，只含传到本人处与亲历之事）
+export function personalAnnals(charRef = null) {
+  const g = G();
+  const pi = w.TM && w.TM.PerspectiveInfer;
+  if (pi && typeof pi.getPersonalAnnals === 'function') return pi.getPersonalAnnals(g, charRef);
+  const store = g._personalAnnals && typeof g._personalAnnals === 'object' ? g._personalAnnals : null;
+  if (!store) return [];
+  const key = charRef && typeof charRef === 'object' ? String(charRef.id || '') : String(charRef || g.playerCharacterId || '');
+  return key && Array.isArray(store[key]) ? store[key].slice() : [];
+}
+
+// 朝廷粗办回执（换3）：玩家非元首时由 AI 元首在中枢处置题奏、明发邸报的回执记录
+export function courtCoarseReceipts(limit = 40) {
+  const g = G();
+  const pi = w.TM && w.TM.PerspectiveInfer;
+  if (pi && typeof pi.getCourtCoarseReceipts === 'function') return pi.getCourtCoarseReceipts(g, limit);
+  const list = Array.isArray(g._courtCoarseReceipts) ? g._courtCoarseReceipts : [];
+  return limit > 0 ? list.slice(-limit) : list.slice();
 }

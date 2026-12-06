@@ -43,7 +43,8 @@ function makeFakeIDB() {
   };
 }
 
-function bootContext({ localModels = ['Xenova/bge-small-zh-v1.5'], conf = {} } = {}) {
+// missing: URL fragments served as 404 even inside a listed model dir (simulates a half-delivered package).
+function bootContext({ localModels = ['Xenova/bge-small-zh-v1.5'], missing = [], conf = {} } = {}) {
   const workerEvents = { initOpts: [], embedBatches: [] };
   const fakeWorker = class FakeWorker {
     constructor() {
@@ -85,7 +86,9 @@ function bootContext({ localModels = ['Xenova/bge-small-zh-v1.5'], conf = {} } =
       _foreshadows: []
     },
     fetch: async (url) => {
-      const hit = localModels.some((m) => String(url).includes('/vendor/models/' + m + '/'));
+      const u = String(url);
+      const hit = localModels.some((m) => u.includes('/vendor/models/' + m + '/'))
+        && !missing.some((part) => u.includes(part));
       return { ok: hit };
     }
   };
@@ -166,6 +169,25 @@ function bootContext({ localModels = ['Xenova/bge-small-zh-v1.5'], conf = {} } =
   const q4Batch = r4.workerEvents.embedBatches[r4.workerEvents.embedBatches.length - 1];
   assert.strictEqual(q4Batch.pooling, 'last_token');
   assert.ok(q4Batch.texts[0].startsWith('Instruct: ') && q4Batch.texts[0].includes('\nQuery:辽饷加派'), 'qwen3 query uses Instruct/Query format');
+
+  // 5. Half package (config.json + tokenizer.json delivered, ONNX weights missing) is never taken as a local model
+  const r5 = bootContext({ localModels: ['Xenova/bge-small-zh-v1.5'], missing: ['/onnx/'] });
+  const sr5 = r5.ctx.SemanticRecall;
+  sr5.enable();
+  assert.strictEqual(await sr5.ensureModel(), false, 'half package must not load as a local model');
+  assert.strictEqual(sr5.status().loadSource, 'unavailable');
+  assert.strictEqual(r5.workerEvents.initOpts.length, 0, 'worker must not be initialised from a half package');
+
+  // 6. A half-delivered higher tier must not win auto-selection: the complete bge-small is used instead
+  const r6 = bootContext({
+    localModels: ['Xenova/bge-small-zh-v1.5', 'onnx-community/Qwen3-Embedding-0.6B-ONNX'],
+    missing: ['/onnx-community/Qwen3-Embedding-0.6B-ONNX/onnx/']
+  });
+  const sr6 = r6.ctx.SemanticRecall;
+  sr6.enable();
+  assert.strictEqual(await sr6.ensureModel(), true);
+  assert.strictEqual(sr6.status().modelProfile, 'bge-small-zh-v1.5');
+  assert.strictEqual(r6.workerEvents.initOpts[0].modelName, 'Xenova/bge-small-zh-v1.5');
 
   console.log('[smoke-semantic-bge-upgrade] PASS (all checks)');
 })().catch((err) => {

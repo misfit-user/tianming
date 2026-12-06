@@ -119,8 +119,9 @@ function main() {
     && hotSource.includes('TIANMING_HOT_UPDATE_SIGNING_KEY'), '热更新 manifest/feed 强制 Ed25519 发布者签名');
   const shellSource = fs.readFileSync(path.join(ROOT, 'main-impl.js'), 'utf8');
   ok(shellSource.includes("'.glb', '.gltf', '.bin'") && shellSource.includes("'.onnx'"), '桌面壳层放行 collector 会发出的运行资产扩展名');
-  const semanticSource = fs.readFileSync(path.join(ROOT, 'web', 'tm-semantic-recall.js'), 'utf8');
-  ok(semanticSource.includes("probeSemanticAsset(localModelPath + 'onnx/model_quantized.onnx')"), '本地模型完整性探针包含 ONNX 主体，拒绝半包误判');
+  // 真跑探针（半包不当本地模型、半包的高档不抢选型），不认原文：改写法不红，真放进半包才红。
+  const halfPackage = spawnSync(process.execPath, [path.join(ROOT, 'web', 'scripts', 'smoke-semantic-bge-upgrade.js')], { cwd: ROOT, encoding: 'utf8' });
+  ok(halfPackage.status === 0, '本地模型完整性探针包含 ONNX 主体，拒绝半包误判: ' + String(halfPackage.stderr || halfPackage.stdout).slice(-800));
   const capgoSource = fs.readFileSync(path.join(ROOT, 'mobile', 'scripts', 'build-capgo-bundle.ps1'), 'utf8');
   const mobileStage = fs.readFileSync(path.join(ROOT, 'mobile', 'scripts', 'stage-web-for-cap.ps1'), 'utf8');
   ok(capgoSource.includes('stage-web-release.js') && mobileStage.includes('stage-web-release.js'), 'Capgo/APK 消费共享 release-tree');

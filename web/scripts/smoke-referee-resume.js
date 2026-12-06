@@ -7,7 +7,7 @@
 // 「中途关了游戏」这样造：桩工具 nap 在掐断的那一盘里一直不回，世界停在那一步；重开是另起一盘（世界回到按键之前），
 // 带上推演日志续办，桩模型只备接着真办的那几次回答。对照是同一份脚本一口气办完的那一盘。
 'use strict';
-const { need, plain, eq, boot, model, lastText, noViolations, stub, fixture, session, closeBoth } = require('./lib-referee-stub');
+const { need, plain, eq, boot, model, lastText, noViolations, stub, fixture, session, closeBoth, routed } = require('./lib-referee-stub');
 const { database } = require('./lib-recovery-vault-fixture');
 
 let pass = 0, fail = 0;
@@ -273,6 +273,188 @@ async function reopen(store, steps, extra, stubOpts) {
     await ref.s.close(); await b.s.close();
   });
 
+  await test('续办（分办）：两位并着办、一位一位办，办到一半关了游戏，主裁判和各位子裁判照日志放——不调模型、账不重复落、落账先后照旧，接口出错停下的那位照样停；还有排着没开的、谁还没放完时不写日志；放完各自接着真办，与一口气办完的逐条相同', async () => {
+    const m = model();
+    const scripts = {
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }], ['delegate', { items: ['m3'] }]]), m.use([['close', { id: 'm2', account: '主裁判自己议和' }]]), m.say('收工。')],
+      s1: [m.use([['grain', { delta: -1 }]]), m.use([['grain', { delta: -10 }], ['close', { id: 'm1', account: '拨粮' }]]), m.say('m1 办完。')],
+      s2: [m.use([['grain', { delta: -2 }]]), m.fail(401, 'nope')], // 接口出错：s2 停在半路，m2 交回主裁判
+      s3: [m.use([['grain', { delta: -3 }]]), m.use([['nap', {}], ['grain', { delta: -30 }], ['close', { id: 'm3', account: '修河' }]]), m.say('m3 办完。')]
+    };
+    const items = [{ title: '赈济河南' }, { title: '议和' }, { title: '修河' }];
+    // 两位并着办：轮次 s1、s2 轮着来，s2 停了 s3 补上；一位一位办（安卓）：s1 办完才开 s2
+    for (const [limit, order] of [[2, [-1, -2, -10, -3, -30]], [1, [-1, -10, -2, -3, -30]]]) {
+      const extra = { delegate: { limit }, items };
+      const ref = await straight([], extra, { route: routed(scripts).route });
+      need((await ref.run.go()).stop.reason === 'done', '对照办完');
+      eq(ref.w.log, order);
+      eq(ref.run.status().subs.map((x) => [x.name, x.stopped.reason]), [['s1', 'done'], ['s2', 'http'], ['s3', 'done']]);
+      const { t: a, store } = await crash([], extra, { route: routed(scripts).route });
+      eq(a.w.log, order.slice(0, 4));
+      const row = await J.find(store, FP);
+      // 日志：主裁判 1 次；s1 办完、s2 接口出错（末了各记一笔停在哪）；s3 两次，第二次办到 nap 掐断。主裁判这一批的回执还没出
+      eq(row.entries.map((e) => (e.sub || 'main') + (e.end ? ':' + e.end.reason : '#' + e.req)), ['main#1', 's1#1', 's1#2', 's1#3', 's1:done', 's2#1', 's2#2', 's2:http', 's3#1', 's3#2']);
+      eq(row.receipts.map((r) => r.id), ['s1.r1', 's1.r2', 's1.r3', 's2.r1', 's3.r1']);
+
+      // 重开：桩上只备接着真办的那三次（s3 的第三次、主裁判的第二、三次）；盯着每次写进日志的有几条：
+      // 放日志当中一次不写（谁还没放完、还有排着没开的）；s3 放完最后一轮、办完那一轮的工具才头一次写（整份 10 条，
+      // 补上原来掐断时没记下的回执），往后每次真答、每位停下都即刻写
+      const wrote = [];
+      const spy = { load: () => store.load(), save: (r) => { wrote.push(JSON.parse(r.data).entries.length); return store.save(r); }, clear: (f) => store.clear(f) };
+      const r = routed({ main: scripts.main.slice(1), s3: [scripts.s3[2]] });
+      const { t: b } = await reopen(store, [], Object.assign({ journalStore: spy }, extra), { route: r.route });
+      const rb = await b.run.go();
+      noViolations(b.s);
+      need(rb.stop.reason === 'done', JSON.stringify(rb.stop));
+      eq(r.arrived, ['s3#1', 'main#1', 'main#2']);
+      eq(b.w.log, ref.w.log);
+      eq(wrote, [10, 11, 12, 12, 13, 13, 14], 'limit ' + limit);
+      eq(b.run.status().subs.map((x) => [x.name, x.stopped.reason]), [['s1', 'done'], ['s2', 'http'], ['s3', 'done']]);
+      eq(plain(b.run.conversation()), plain(ref.run.conversation()));
+      eq(receipts(b.run), receipts(ref.run));
+      need(await J.find(store, FP) === null, '办完日志清掉');
+      await ref.s.close(); await b.s.close();
+    }
+  });
+
+  await test('续办（分办）：并着办时喊停、接着办又关了游戏，续办照原样停——停在半路的子裁判照样停、没办的照样不办，这一批没开的照样不开；喊停时回答已到、还在等轮次的那位，那次照样进日志；接着办与一口气的逐条相同', async () => {
+    const m = model();
+    let stopper = null;
+    const pause = () => [{ name: 'pause', description: '（测试用：办到这里玩家点了停）', effect: 'read', parameters: { type: 'object', properties: {} },
+      handler: () => { if (stopper) stopper(); return { ok: true, text: '记下了' }; } }];
+    const scripts = {
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }], ['delegate', { items: ['m3'] }]]),
+        m.use([['nap', {}], ['close', { id: 'm1', account: '拨粮赈济' }], ['close', { id: 'm2', account: '遣使议和' }], ['close', { id: 'm3', account: '修河' }]]), m.say('收工。')],
+      s1: [m.use([['grain', { delta: -1 }], ['pause', {}], ['grain', { delta: -9 }]])],
+      s2: [m.use([['grain', { delta: -2 }]])]
+    };
+    // 两位并着办，s3 排着；s1 的回答晚到：s2 的先到了，等 s1 办完这一轮才轮到它——s1 办到一半玩家喊停
+    const extra = { delegate: { limit: 2 }, addTools: pause, items: [{ title: '赈济河南' }, { title: '议和' }, { title: '修河' }] };
+    const late = { s1: 30 };
+    const halted = async (t) => { stopper = () => t.run.stop(); const reason = (await t.run.go()).stop.reason; stopper = null; return reason; };
+    const ref = await straight([], extra, { route: routed(scripts, late).route });
+    eq(await halted(ref), 'aborted');
+    need((await ref.run.go()).stop.reason === 'done', '对照接着办完');
+    const { store } = await crash([], Object.assign({ before: async (t) => { eq(await halted(t), 'aborted'); } }, extra), { route: routed(scripts, late).route });
+    const row = await J.find(store, FP);
+    eq(row.entries.map((e) => (e.sub || 'main') + (e.end ? ':' + e.end.reason : '#' + e.req)), ['main#1', 'main#2', 's1#1', 's1:aborted', 's2#1', 's2:aborted']);
+    eq(row.receipts.filter((x) => x.paused).map((x) => x.id), ['r3', 's1.r3', 's2.r1']);
+
+    const r = routed({ main: [scripts.main[2]] });
+    const { t: b } = await reopen(store, [], extra, { route: r.route });
+    const rb = await b.run.go();
+    noViolations(b.s);
+    need(rb.stop.reason === 'done', JSON.stringify(rb.stop));
+    eq(r.arrived, ['main#1']);
+    eq([b.w.grain, b.w.log], [99, [-1]]);
+    eq(b.run.status().subs.map((x) => [x.name, x.stopped.reason]), [['s1', 'aborted'], ['s2', 'aborted']]);
+    eq(plain(b.run.conversation()), plain(ref.run.conversation()));
+    eq(receipts(b.run), receipts(ref.run));
+    await ref.s.close(); await b.s.close();
+  });
+
+  await test('续办（分办）：子裁判原来停在压前情前后——读完长卷宗就喊停（没写摘要）、写完摘要就到了上限（这一轮没再发）——续办照原样停在那儿：不多写摘要、不多办一轮', async () => {
+    const m = model();
+    let stopper = null;
+    // 桩模型照请求体报用量（中文一字 0.6、其余 0.15），循环照它校准估值；读案卷回得长，好把子裁判的前情撑过水位
+    const usage = (row) => {
+      const s = JSON.stringify(row.body), cjk = (s.match(/[㐀-鿿]/g) || []).length;
+      return { input_tokens: Math.ceil(cjk * 0.6 + (s.length - cjk) * 0.15), output_tokens: 10 };
+    };
+    const more = () => [
+      { name: 'pause', description: '（测试用：办到这里玩家点了停）', effect: 'read', parameters: { type: 'object', properties: {} },
+        handler: () => { if (stopper) stopper(); return { ok: true, text: '记下了' }; } },
+      { name: 'read', description: '读案卷', effect: 'read', parameters: { type: 'object', properties: {} },
+        handler: () => ({ ok: true, text: '案卷：' + '河南大旱，赤地千里，饥民流徙，府库空虚。'.repeat(200) }) }];
+    const scripts = {
+      main: [m.use([['delegate', { items: ['m1'] }]]), m.use([['delegate', { items: ['m1'] }]]),
+        m.use([['nap', {}], ['close', { id: 'm1', account: '拨粮赈济' }], ['close', { id: 'm2', account: '遣使议和' }]]), m.say('收工。')],
+      s1: [m.use([['read', {}], ['pause', {}]])], // 读完就喊停
+      s2: [m.use([['read', {}]]), m.say('【摘要】读了案卷，m1 待办。')] // 读完过了水位，写摘要；写完到了上限
+    };
+    const halted = async (t) => { stopper = () => t.run.stop(); const reason = (await t.run.go()).stop.reason; stopper = null; return reason; };
+    const subStops = (t) => t.run.status().subs.map((x) => [x.name, x.stopped.reason]);
+    const summaries = (t) => plain(t.run.trace()).filter((e) => e.type === 'sub' && e.data.type === 'summary').map((e) => e.data.sub);
+
+    // 先量：窗口摆在「读卷宗以前」各次请求和「读完以后」之间；用量上限摆在 s2 写摘要以前和以后之间
+    let before = null;
+    const probe = await straight([], { addTools: more, delegate: true, onEvent: (e) => {
+      if (e.type === 'sub' && e.data.sub === 's2' && e.data.type === 'request' && e.data.data.round === 2) before = probe.run.status().total.tokens;
+    } }, { route: routed(scripts).route, usage });
+    eq(await halted(probe), 'aborted');
+    await probe.run.go();
+    const sent = plain(probe.run.trace()).flatMap((e) => e.type === 'request' ? [['main', e.data.round, e.data.estimate]]
+      : e.type === 'sub' && e.data.type === 'request' ? [[e.data.sub, e.data.data.round, e.data.data.estimate]] : []);
+    const hi = sent.find((x) => x[0] === 's2' && x[1] === 2)[2];
+    const lo = Math.max(...sent.filter((x) => x[0] === 'main' || x[1] === 1).map((x) => x[2]));
+    need(lo < hi && before > 0, JSON.stringify([sent, before]));
+    const W = Math.round((lo + hi) / 2 / probe.c.TM.Referee.Context.RULES.compactAt);
+    await probe.s.close();
+
+    const extra = { addTools: more, delegate: true, context: { window: W, reserve: 0 } };
+    const limits = { tokens: before + 1 };
+    // 一盘里：s1 读完喊停；接着办，s2 读完写摘要就到了上限，主裁判也停；调高上限再接着办
+    const twoStops = async (t) => { eq(await halted(t), 'aborted'); eq((await t.run.go()).stop.reason, 'limit'); t.run.limits.tokens = 1e9; };
+    const ref = await straight([], Object.assign({ limits }, extra), { route: routed(scripts).route, usage });
+    await twoStops(ref);
+    need((await ref.run.go()).stop.reason === 'done', '对照办完');
+    eq([subStops(ref), summaries(ref)], [[['s1', 'aborted'], ['s2', 'limit']], ['s2']]);
+    const { store } = await crash([], Object.assign({ limits, before: twoStops }, extra), { route: routed(scripts).route, usage });
+    const row = await J.find(store, FP);
+    eq(row.entries.map((e) => (e.sub || 'main') + (e.end ? ':' + e.end.reason : '#' + e.req + (e.purpose === 'summary' ? '摘要' : ''))),
+      ['main#1', 'main#2', 'main#3', 's1#1', 's1:aborted', 's2#1', 's2#2摘要', 's2:limit']);
+
+    // 重开（上限已调高）：s1 放完那一轮停在压前情之前，s2 放完摘要停在发这一轮之前；只有主裁判收工那次真调
+    const r = routed({ main: [scripts.main[3]] });
+    const { t: b } = await reopen(store, [], Object.assign({ limits: { tokens: 1e9 } }, extra), { route: r.route, usage });
+    const rb = await b.run.go();
+    noViolations(b.s);
+    need(rb.stop.reason === 'done', JSON.stringify(rb.stop));
+    eq(r.arrived, ['main#1']);
+    eq([subStops(b), summaries(b)], [[['s1', 'aborted'], ['s2', 'limit']], ['s2']]);
+    eq(plain(b.run.conversation()), plain(ref.run.conversation()));
+    eq(receipts(b.run), receipts(ref.run));
+    await ref.s.close(); await b.s.close();
+  });
+
+  await test('续办（分办）：放日志时玩家又喊停，日志里还有排着没开的子裁判——这回先不写（存着的仍是上回整份，这时关了再开照上回的续）；接着办才写这回的，与一口气同样喊停的逐条相同', async () => {
+    const m = model();
+    let stopper = null;
+    const pause = () => [{ name: 'pause', description: '（测试用：办到这里玩家点了停）', effect: 'read', parameters: { type: 'object', properties: {} },
+      handler: () => { if (stopper) stopper(); return { ok: true, text: '记下了' }; } }];
+    const batch = m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }]]);
+    const s1 = m.use([['grain', { delta: -1 }], ['pause', {}], ['close', { id: 'm1', account: '拨粮' }]]);
+    const extra = { delegate: { limit: 1 }, addTools: pause }; // 一位一位办：s1 办完才开 s2
+    const halted = async (t) => { stopper = () => t.run.stop(); const reason = (await t.run.go()).stop.reason; stopper = null; return reason; };
+    // 上回：没喊停，s1 办完，s2 办到第二次掐断
+    const { store } = await crash([], extra, { route: routed({ main: [batch], s1: [s1, m.say('m1 办完。')], s2: [m.use([['grain', { delta: -2 }]]), m.use([['nap', {}]])] }).route });
+    eq((await J.find(store, FP)).entries.map((e) => (e.sub || 'main') + (e.end ? ':' + e.end.reason : '#' + e.req)), ['main#1', 's1#1', 's1#2', 's1:done', 's2#1', 's2#2']);
+    // 对照：一口气办，s1 办到 pause 喊停（结案没办、s2 没开），接着办由主裁判自己结
+    const after = [closeBoth(m), m.say('收工。')];
+    const ref = await straight([], extra, { route: routed({ main: [batch].concat(after), s1: [s1] }).route });
+    eq(await halted(ref), 'aborted');
+    need((await ref.run.go()).stop.reason === 'done', '对照接着办完');
+
+    // 这回：放 s1 那一次时玩家喊停（s2 还排着没开），日志一次不写；接着办，日志里没开到的那份不放了，写这回的
+    const wrote = [];
+    const spy = { load: () => store.load(), save: (r) => { wrote.push(JSON.parse(r.data).entries.length); return store.save(r); }, clear: (f) => store.clear(f) };
+    const r = routed({ main: after });
+    const { t: b } = await reopen(store, [], Object.assign({ journalStore: spy }, extra), { route: r.route });
+    eq(await halted(b), 'aborted');
+    eq(wrote, []);
+    eq((await J.find(store, FP)).entries.length, 6, '存着的仍是上回整份');
+    eq(b.run.status().subs.map((x) => [x.name, x.stopped.reason]), [['s1', 'aborted']]);
+    const rb = await b.run.go();
+    noViolations(b.s);
+    need(rb.stop.reason === 'done', JSON.stringify(rb.stop));
+    eq(r.arrived, ['main#1', 'main#2']);
+    eq(wrote, [4, 4, 5]); // 主裁判两次 + s1 一次 + s1 停在哪
+    eq([b.w.grain, b.w.log], [99, [-1]]);
+    eq(plain(b.run.conversation()), plain(ref.run.conversation()));
+    eq(receipts(b.run), receipts(ref.run));
+    await ref.s.close(); await b.s.close();
+  });
+
   await test('续办：放日志的几轮不按上限拦、不等；放完了上限照算，调高再接着办；时长接着上次的算', async () => {
     const m = model();
     const steps = [m.use([['grain', { delta: 1 }]]), m.fail(503, 'busy'), m.use([['grain', { delta: 1 }]]), m.use([['grain', { delta: 1 }]]),
@@ -364,7 +546,7 @@ async function reopen(store, steps, extra, stubOpts) {
     await hanging;
     await s.close();
     const raw = db.disk.get('latest');
-    need(raw && raw.format === 'tm-referee-journal' && raw.version === 1 && raw.fingerprint === FP.fingerprint && raw.world === FP.world, JSON.stringify(raw && Object.keys(raw)));
+    need(raw && raw.format === 'tm-referee-journal' && raw.version === 2 && raw.fingerprint === FP.fingerprint && raw.world === FP.world, JSON.stringify(raw && Object.keys(raw)));
     const text = JSON.stringify(raw);
     need(text.includes('先拨粮。') && text.includes('粮 100 → 70'), '回答和回执在');
     for (const secret of ['你是裁判。', '这次推演的案单', '改粮', 'synthetic-key']) need(!text.includes(secret), '日志里不该有：' + secret);
@@ -376,7 +558,10 @@ async function reopen(store, steps, extra, stubOpts) {
     const row = await J2.find(null, FP);
     need(row && row.entries.length === 2 && row.receipts.length === 1, JSON.stringify(row && [row.entries.length, row.receipts.length]));
     need(await J2.find(null, Object.assign({}, FP, { fingerprint: 'fp-other' })) === null, '指纹不同不认');
-    for (const broken of [{ data: '{坏了' }, { version: 2 }, { data: JSON.stringify({ entries: [{ req: 1, purpose: 'round' }], receipts: [] }) }]) {
+    // v1（推1d，没有子裁判的条目）不认；子裁判的条目缺名字、停的那条缺停因也不认
+    const withEntries = (entries) => ({ data: JSON.stringify({ entries, receipts: [] }) });
+    for (const broken of [{ data: '{坏了' }, { version: 1 }, withEntries([{ req: 1, purpose: 'round' }]), withEntries([{ end: { reason: 'aborted' } }]),
+      withEntries([{ sub: 's1', end: {} }]), withEntries([{ sub: 3, req: 1, purpose: 'round', res: {} }])]) {
       db.disk.set('latest', Object.assign({}, raw, broken));
       need(await J2.find(null, FP) === null, '不认：' + JSON.stringify(broken).slice(0, 60));
     }

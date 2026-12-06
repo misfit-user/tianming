@@ -23,6 +23,8 @@
 // 按键前的存档、照原样再开一次，带上 Journal.find 找回的那份（resume）：日志里的回答按原顺序再交给循环，不调模型，
 // 工具照样重办（账照重办的落，不重复）；原来那次停过、又接着办了的，放的时候不停；放完了接着真办。重办的回执和上次
 // 不一样的，以现在的为准，记一笔，接着办时告诉模型。压前情的时机跟着变了、对不上日志的，从那里起就真办。
+// 子裁判的回答、回执由主裁判一并写进日志（回答标 sub），子裁判停下记一笔停在哪（end）。续办时主裁判只放自己的，
+// 放到分办那一轮，开哪位就把它那份交给它照放；原来停在半路的（喊停、上限……不是哪次回答停的）照原样停（推1e）。
 //
 // 分办（推1e，3.10）：给了 delegate 就多一个分办工具，模型把几件交给子裁判（同一个循环，tm-referee-delegate.js）；
 // 一轮里连着的几次分办算一批。子裁判也有这个工具（工具清单和主裁判一字不差），调了只回「不能再分」。
@@ -49,6 +51,12 @@
   function str(v) { return v == null ? '' : String(v); }
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
   function indexById(list) { var out = Object.create(null); (list || []).forEach(function(r) { if (r && r.id) out[r.id] = r; }); return out; }
+  // 推演日志里子裁判的那几条，按名分开（去掉 sub 标记，交给那位照放）
+  function bySub(list) {
+    var out = Object.create(null);
+    (list || []).forEach(function(e) { if (!e || !e.sub) return; var c = Object.assign({}, e); delete c.sub; (out[e.sub] = out[e.sub] || []).push(c); });
+    return out;
+  }
   function brief(t) { t = str(t).replace(/\s+/g, ' ').trim(); return t.length > 120 ? t.slice(0, 120) + '…' : t; }
   function typeOf(v) { return Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v; }
   function fits(type, v) {
@@ -101,12 +109,13 @@
    *          context?:{window?:number, reserve?:number, compactAt?:number, foldTarget?:number, keepRounds?:number, summaryChars?:number},
    *          compact?:false, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object,
    *          rollback?:Function, journal?:{store?:object, fingerprint:string, world:string}, resume?:object,
-   *          delegate?:true|{rules?:Function}, sub?:object}} opts
+   *          delegate?:true|{rules?:Function, limit?:number}, sub?:object}} opts
    *   keep：压前情时逐字留着的原文（玩家的令）；context.window 是上下文窗口（token），缺省照设置里的模型窗口；
    *   context.reserve 是留给回答的（缺省照这次调用的输出上限）；compact:false 关掉压前情（装不下就停）。
    *   rollback：撤回整次用，回到按键之前（开工前快照由调用方拍，现有回合事务、Agent 模式的快照回滚照用）；回 false 或抛错算没撤成。
    *   journal：写推演日志（世界指纹、世界由调用方算）；resume：续办，Journal.find 找回的那份，其余照原来那次原样给。
-   *   delegate：许分办（3.10）；rules(件) 回这几件要用的规矩包，接在子裁判的第一条消息里。sub 是分办开子裁判时内部用的。
+   *   delegate：许分办（3.10）；rules(件) 回这几件要用的规矩包，接在子裁判的第一条消息里；limit 是并着办至多几位
+   *   （玩家的「回合并发档位」、安卓护栏在先，tm-referee-delegate.js 的 concurrency）。sub 是分办开子裁判时内部用的。
    */
   function createRun(opts) {
     opts = opts || {};
@@ -160,9 +169,12 @@
     if (opts.resume && !Array.isArray(opts.resume.entries)) throw new Error('续办的日志不对');
     var journal = opts.journal ? Journal.writer(opts.journal) : null;
     var entries = [];
+    // 主裁判的日志里也有子裁判的（标了 sub）：主裁判只放自己的；子裁判的按名留着（subs），放到分办那一轮交给开的那位
+    var mine = opts.resume ? opts.resume.entries.filter(function(e) { return !e.sub; }) : [];
     var replay = opts.resume ? {
-      queue: opts.resume.entries.slice(), total: opts.resume.entries.length, used: 0, ended: false, diverged: false, diffs: [],
-      was: indexById(opts.resume.receipts), clock: null, elapsed: Number(opts.resume.elapsed) || 0
+      queue: mine, total: mine.length, used: 0, ended: false, diverged: false, diffs: [],
+      was: indexById(opts.resume.receipts), clock: null, elapsed: Number(opts.resume.elapsed) || 0,
+      subs: bySub(opts.resume.entries)
     } : null;
     var startedAt = (opts.resume && Number(opts.resume.at)) || Date.now();
     var state = {
@@ -172,8 +184,7 @@
       // 上下文（推1c）：calib 把估的分量折成接口报的 token；budget 撞过「上下文超长」会往下降；
       // summaries 是压前情时请模型写摘要的次数（花钱，算进调用上限）；recaps 是压过几次
       budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null,
-      fromLog: false, // 这一轮的回答是照推演日志放的（续办），不是真调的
-      subSeq: 0 // 开过几位子裁判（s1、s2……）
+      fromLog: false // 这一轮的回答是照推演日志放的（续办），不是真调的
     };
     var running = false, ctrl = null, closed = null; // closed：办完、就此收束、撤回了的那次停（这次推演已了）
 
@@ -246,6 +257,12 @@
       emit('stop', stop);
       // 了了的清掉日志（没有可续的了）；别的停法留着，关了游戏重开还能续
       if (journal) { if (FINAL[reason]) journal.clear(); else jsave(); }
+      // 子裁判停了就不再办：日志里记一笔停在哪，续办时照原样停；没放完的日志不放了
+      if (sub) {
+        entries.push({ end: { reason: reason, message: stop.message } });
+        if (replay) replay.queue = [];
+        jsave();
+      }
       return report(stop);
     }
 
@@ -317,7 +334,7 @@
     async function delegateBatch(calls, signal) {
       var spec = registry.get(Delegate.NAME), taken = Object.create(null), jobs = [];
       var plan = calls.map(function(call) {
-        var rid = rPrefix + (++state.receiptSeq);
+        var seq = ++state.receiptSeq, rid = rPrefix + seq;
         if (pausedAt(rid, signal)) return { call: call, rid: rid, bad: PAUSED_TEXT, paused: true };
         var bad = call.invalid === 'bad-input' ? '参数不是 JSON 对象，没有执行' : checkInput(spec.parameters, call.input || {});
         if (bad) bad = '参数不对：' + bad + '，没有执行';
@@ -327,7 +344,9 @@
         }
         if (!bad) bad = Delegate.check(call.input, docket, taken);
         if (bad) return { call: call, rid: rid, bad: bad };
-        var job = { call: call, rid: rid, receipt: rid, name: 's' + (++state.subSeq), ids: call.input.items.map(function(id) { return str(id).trim(); }), brief: str(call.input.brief) };
+        // 子裁判照分办那张回执的编号起名（r7 分出去的叫 s7）：续办时喊停没开的照样不开，后面几位的名字也对得上日志
+        var job = { call: call, rid: rid, receipt: rid, name: 's' + seq, ids: call.input.items.map(function(id) { return str(id).trim(); }), brief: str(call.input.brief) };
+        job.resume = resumeFor(job.name);
         job.ids.forEach(function(id) { taken[id] = job.name; });
         jobs.push(job);
         return job;
@@ -340,9 +359,16 @@
         return { result: keepReceipt(rec, p.call, receiptText(rec, { text: o.text }, ''), { tag: '', write: false, matters: o.matters, sub: p.name }), wrote: o.wrote };
       });
     }
+    // 续办：日志里有这位的（主裁判照日志放到分办这一轮开的），交给它照放它自己的那份；放完了的日志开的都是新编号，对不上名。
+    // 真开了（track）才从 replay.subs 拿走：排着没开的那位的那份还算没放，这时不写日志（一位一位办时，前一位放完了、
+    // 后一位还排着，写了就缺后一位那份）
+    function resumeFor(name) {
+      if (!replay || !replay.subs[name]) return null;
+      return { entries: replay.subs[name], receipts: opts.resume.receipts };
+    }
     var delegateHost = delegation ? {
-      docket: docket, keep: keep, opts: opts, callOptions: callOpts, used: used, emit: emit,
-      track: function(run) { subs.push(run); }
+      docket: docket, keep: keep, opts: opts, callOptions: callOpts, used: used, emit: emit, save: jsave,
+      track: function(run) { subs.push(run); if (replay) delete replay.subs[run.name]; }
     } : null;
 
     // ─── 记：案单动没动、写落没落；提醒；无进展到上限留当前件 ───
@@ -458,8 +484,9 @@
       }
       try { res = await away(function() { return callFn()(conv, Object.assign(how, { signal: signal, round: req })); }); }
       catch (e) { res = { ok: false, error: { code: 'failed', message: str(e && e.message || e).slice(0, 200) } }; } // 多轮调法自己不抛；换进来的调法抛了就按调用失败停
-      // 玩家喊停的那次不进日志：续办时不再停在那儿
-      if (!signal.aborted && !(res && res.error && res.error.code === 'aborted')) {
+      // 玩家喊停、没回来的那次不进日志：续办时不再停在那儿。回来了的照记（回答先到、喊停在后，也是花了钱的一轮；
+      // 喊停时没办的那几条，续办时照回执的「未办」不办）
+      if (!(res && res.error && res.error.code === 'aborted')) {
         entries.push({ req: req, purpose: purpose, ms: Math.round(activeMs()), res: copy(res) });
         await jsave();
       }
@@ -476,6 +503,7 @@
     function endReplay(diverged) {
       var dropped = replay.queue.length, real = state.elapsed + (state.goStart != null ? now() - state.goStart : 0);
       replay.queue = []; replay.ended = true; replay.diverged = !!diverged; replay.clock = null;
+      replay.subs = Object.create(null); // 日志里没开到的子裁判那份不放了：往后开的都真办
       state.elapsed = Math.max(real, replay.elapsed);
       if (state.goStart != null) state.goStart = now();
       emit('resume', { used: replay.used, total: replay.total, dropped: dropped, diverged: !!diverged, diffs: replay.diffs.map(function(d) { return d.id; }) });
@@ -492,11 +520,29 @@
       replay.diffs.push({ id: row.id, tool: row.tool, was: body(was.content), now: body(row.content) });
       emit('resume-diff', { id: row.id, tool: row.tool });
     }
-    // 写日志：只存回答和回执（不存系统词、玩家的令、工具清单）。还在放日志时不写，免得拿半截盖了存着的整份
+    // 写日志：只存回答和回执（不存系统词、玩家的令、工具清单）。子裁判的由主裁判一并写：回答标 sub，回执编号本就带它的名字。
+    // 主裁判或哪位子裁判还在放日志、日志里还有没开到的子裁判时不写，免得拿半截盖了存着的整份
     function jsave() {
-      if (!journal || replaying()) return Promise.resolve();
-      return journal.save({ at: startedAt, entries: entries, elapsed: Math.round(activeMs()), docket: docket.summary(), stop: state.stopped,
-        receipts: receipts.map(function(r) { return { id: r.id, tool: r.tool, ok: r.ok, changed: r.changed, attempted: r.attempted, paused: !!r.paused, content: r.content }; }) });
+      if (sub) return typeof sub.save === 'function' ? sub.save() : Promise.resolve();
+      if (!journal || replaying() || subsReplaying()) return Promise.resolve();
+      var all = entries.slice(), rows = receipts.map(slim);
+      subs.forEach(function(r) {
+        var log = r.logged();
+        log.entries.forEach(function(e) { all.push(Object.assign({ sub: r.name }, e)); });
+        log.receipts.forEach(function(x) { rows.push(slim(x)); });
+      });
+      return journal.save({ at: startedAt, entries: all, elapsed: Math.round(activeMs()), docket: docket.summary(), stop: state.stopped, receipts: rows });
+    }
+    function slim(r) { return { id: r.id, tool: r.tool, ok: r.ok, changed: r.changed, attempted: r.attempted, paused: !!r.paused, content: r.content }; }
+    function subsReplaying() {
+      return !!(replay && Object.keys(replay.subs).length) || subs.some(function(r) { return r.logged().pending > 0; });
+    }
+    // 子裁判续办：日志里它原来停在这儿（喊停、上限这些不是哪次回答停的），照原样停
+    function loggedEnd() {
+      var next = replaying() ? replay.queue[0] : null;
+      if (!next || !next.end) return null;
+      replay.queue.shift(); replay.used++;
+      return finish(str(next.end.reason), { message: next.end.message });
     }
     function weighOf(messages) { return Context.weigh({ system: conversation.system, tools: conversation.tools, messages: messages }) * (state.calib || 1); }
     function estimate() { return weighOf(conversation.messages); }
@@ -643,6 +689,8 @@
         if (typeof callFn() !== 'function') return finish('config', { message: '多轮调法 callAIConversation 未加载' });
         while (true) {
           if (signal.aborted) return finish('aborted');
+          var ended = loggedEnd();
+          if (ended) return ended;
           if (replay && !replay.ended && !replay.queue.length) endReplay(false);
           // 放日志的那几轮是旧账，不花钱，不按上限拦；放完了再按设置里的上限算
           var over = replaying() ? null : overLimit();
@@ -651,6 +699,8 @@
           var held = await manageContext(signal);
           if (held) return held;
           flushNotes(); // 压前情当中新添的提醒（续办写摘要那一次对不上日志）接在这次要发的最后一条后面
+          ended = loggedEnd(); // 子裁判原来写完摘要就停了
+          if (ended) return ended;
           over = replaying() ? null : overLimit(); // 压前情写摘要那一次也花钱；花过了线就不再发这一轮
           if (over) return limitStop(over);
           var sent = Context.weigh(conversation);
@@ -660,8 +710,9 @@
           calibrate(res, sent);
           if (res && res.switched && res.transport === 'text') conversation.transport = 'text'; // 改走文字协议的，之后一直走文字（推1a）
           var stop = res && res.ok ? await onAnswer(res, signal) : await onFailure(res || { error: { code: 'failed' } }, signal);
-          // 续办：原来那次在这里停过（接口出错、装不下……），玩家又接着办了或者这回续办了，放的时候不停；了了的照样了
-          if (stop && state.fromLog && !closed && !signal.aborted) { state.stopped = null; continue; }
+          // 续办：原来那次在这里停过（接口出错、装不下……），玩家又接着办了或者这回续办了，放的时候不停；了了的照样了。
+          // 子裁判停了不会再接着办，照样停
+          if (stop && state.fromLog && !closed && !signal.aborted && !sub) { state.stopped = null; continue; }
           if (stop) return stop;
           await jsave();
         }
@@ -719,6 +770,8 @@
       receipts: function() { return copy(receipts); },
       // 这一位自己的用量（不算它开的子裁判）：主裁判算总数用
       meter: function() { return { calls: ownUsed('calls'), tokens: ownUsed('tokens') }; },
+      // 推演日志：子裁判的回答、回执交主裁判一并写；pending 是它还没放完的日志
+      logged: function() { return { entries: entries, receipts: receipts, pending: replay ? replay.queue.length : 0 }; },
       trace: function() { return trace.list(); },
       status: function() {
         return { rounds: state.rounds, requests: state.requests, noProgress: state.noProgress, idle: state.idle, waits: state.waits,

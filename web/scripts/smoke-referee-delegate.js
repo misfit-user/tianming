@@ -5,38 +5,16 @@
 // 不能再分；交回每件的着落、结案摘要、落账几条、它增补的件、它末了的话；上限、用量和主裁判共用；喊停连带。
 // 桩模型、桩世界见 lib-referee-stub.js：主裁判和子裁判发到同一个桩服务器，一位一位办时请求的先后是定的，照脚本排。
 'use strict';
-const { need, plain, eq, model, lastResults, noViolations, session, closeBoth } = require('./lib-referee-stub');
+const { need, plain, eq, model, lastResults, noViolations, session, closeBoth, firstText, routed } = require('./lib-referee-stub');
 
 let pass = 0, fail = 0;
 async function test(name, fn) {
   try { await fn(); pass++; console.log('PASS ' + name); }
   catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
 }
-const firstText = (row) => row.body.messages[0].content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
 const textOf = (r) => typeof r.content === 'string' ? r.content : r.content.map((b) => b.text).join('');
 const resultOf = (row, i) => { const r = lastResults(row)[i]; return { text: textOf(r), error: !!r.is_error }; };
 
-// 并着办时几位的请求交错到桩上：按请求里的第一条消息认是谁（主裁判，或子裁判 sN），各照各的脚本。
-// delay[谁] 是桩回答前等多久（毫秒），造「谁的回答先到」；peak 是同一时刻桩上压着几个没回的请求
-function routed(scripts, delay) {
-  const count = {}, arrived = [];
-  let open = 0, peak = 0;
-  const who = (row) => { const m = firstText(row).match(/你是子裁判 (s\d+)/); return m ? m[1] : 'main'; };
-  return {
-    arrived, peak: () => peak,
-    route: (row) => {
-      const w = who(row);
-      count[w] = (count[w] || 0) + 1;
-      arrived.push(w + '#' + count[w]);
-      const step = (scripts[w] || [])[count[w] - 1];
-      if (!step) return null;
-      const ms = (delay && delay[w]) || 0;
-      open++; peak = Math.max(peak, open);
-      setTimeout(() => { open--; }, ms);
-      return Object.assign({}, step, { delayMs: ms });
-    }
-  };
-}
 const three = [{ title: '赈济河南' }, { title: '议和' }, { title: '修河' }];
 const sub = (m, id, a, b) => [m.use([['grain', { delta: a }]]), m.use([['grain', { delta: b }], ['close', { id, account: '办了' }]]), m.say(id + ' 办完。')];
 // 分办的事件：开 sN、回 sN；requests 为真时也记各位发请求（sN请），看得出轮次的先后
@@ -116,14 +94,15 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     noViolations(t.s);
     const main = plain(t.run.receipts());
     eq(main.map((x) => [x.id, x.tool, x.ok]), [['r1', 'close', true], ['r2', 'delegate', false], ['r3', 'delegate', false], ['r4', 'delegate', false], ['r5', 'delegate', false], ['r6', 'delegate', false], ['r7', 'delegate', true], ['r8', 'delegate', false]]);
-    eq(main.slice(1).map((x) => x.reason), ['案单里没有 m9', 'm1 写了两遍', '参数不对：「items」应为列表，收到的是文字，没有执行', '没写分哪几件（items 是件的编号，如 ["m3"]）', 'm2「议和」已结，不用再分', '', 'm1 这一轮已分给子裁判 s1，一件只分给一位']);
+    // 子裁判照分办那张回执的编号起名：r7 分出去的叫 s7
+    eq(main.slice(1).map((x) => x.reason), ['案单里没有 m9', 'm1 写了两遍', '参数不对：「items」应为列表，收到的是文字，没有执行', '没写分哪几件（items 是件的编号，如 ["m3"]）', 'm2「议和」已结，不用再分', '', 'm1 这一轮已分给子裁判 s7，一件只分给一位']);
     // 回执照调用先后接回对话，配对不乱
-    eq(lastResults(t.s.seen[2]).map((x) => textOf(x).match(/^【回执 ([^·】]+)/)[1]), ['s1.r1', 's1.r2', 's1.r3', 's1.r4']);
+    eq(lastResults(t.s.seen[2]).map((x) => textOf(x).match(/^【回执 ([^·】]+)/)[1]), ['s7.r1', 's7.r2', 's7.r3', 's7.r4']);
     need(resultOf(t.s.seen[2], 3).text.includes('m1 已结，不能再改'), resultOf(t.s.seen[2], 3).text); // 不是「已已结」
     const back = lastResults(t.s.seen[3]).map((x) => textOf(x).match(/^【回执 (r\d+)/)[1]);
     eq(back, ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8']);
     const sub = resultOf(t.s.seen[2], 0), deeper = resultOf(t.s.seen[2], 1);
-    need(sub.error && sub.text.includes('m2 不归你办：分给你的只有 m1'), sub.text);
+    need(sub.error && sub.text.includes('m2 不归你办：分给你的只有 m1') && firstText(t.s.seen[1]).includes('你是子裁判 s7'), sub.text);
     need(deeper.error && deeper.text.includes('子裁判不能再分'), deeper.text);
     eq(t.run.docket.items().map((i) => [i.id, i.status, i.account]), [['m1', 'closed', '结了'], ['m2', 'closed', '先结了']]);
     await t.s.close();
@@ -207,7 +186,7 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     need(e && /工具名和分办重了/.test(e.message), String(e && e.message));
   });
 
-  await test('喊停在分办之前：这一轮后面的分办一位也不开，回执写「未办」，子裁判的名字不占；继续时再分照常', async () => {
+  await test('喊停在分办之前：这一轮后面的分办一位也不开，回执写「未办」；继续时再分照常，名字照分办那张回执的编号', async () => {
     const m = model();
     const steps = [m.use([['halt', {}], ['delegate', { items: ['m1'] }]]), m.use([['delegate', { items: ['m1'] }]]), m.use([['close', { id: 'm1', account: '拨粮' }]]), m.say('办完。'),
       m.use([['close', { id: 'm2', account: '遣使议和' }]]), m.say('收工。')];
@@ -216,8 +195,8 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     const d = plain(t.run.receipts())[1];
     need(d.tag === '未办' && d.paused && !t.run.status().subs.length, JSON.stringify(d));
     need((await t.run.go()).stop.reason === 'done', '接着办');
-    eq(t.run.status().subs.map((x) => x.name), ['s1']);
-    need(resultOf(t.s.seen[3], 0).text.startsWith('【回执 s1.r1】'), resultOf(t.s.seen[3], 0).text);
+    eq(t.run.status().subs.map((x) => x.name), ['s3']);
+    need(resultOf(t.s.seen[3], 0).text.startsWith('【回执 s3.r1】'), resultOf(t.s.seen[3], 0).text);
     noViolations(t.s);
     await t.s.close();
   });

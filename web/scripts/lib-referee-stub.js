@@ -3,7 +3,7 @@
 // 游戏的接口层（推1a 的多轮调法）、回合录制、TM.AgentKernel、案单、上下文和循环原样装进 vm；桩模型是一个本地 HTTP 服务器，
 // 照 Anthropic 的格式按脚本回答（第几次请求回什么），先照 Anthropic 的规矩查整条对话，违规回 400 并记下。
 // 桩世界与工具是测试自备的（正式的案单工具、写口是推2、推3 的事）。smoke-referee-loop.js、smoke-referee-context.js、
-// smoke-referee-resume.js、smoke-referee-delegate.js 共用。
+// smoke-referee-resume.js、smoke-referee-delegate.js 共用；routed 是并着办时按「谁发的」分脚本的桩。
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -156,4 +156,28 @@ async function session(steps, extra, stubOpts) {
 }
 const closeBoth = (m) => m.use([['close', { id: 'm1', account: '拨粮赈济' }], ['close', { id: 'm2', account: '遣使议和' }]]);
 
-module.exports = { FILES, need, plain, eq, boot, anthropicRules, model, stub, lastText, lastResults, noViolations, fixture, session, closeBoth };
+// 请求里的第一条消息（主裁判的开场，或子裁判的【分办】）
+const firstText = (row) => row.body.messages[0].content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+// 并着办时几位的请求交错到桩上：按请求里的第一条消息认是谁（主裁判，或子裁判 sN），各照各的脚本（stub 的 route）。
+// delay[谁] 是桩回答前等多久（毫秒），造「谁的回答先到」；peak 是同一时刻桩上压着几个没回的请求
+function routed(scripts, delay) {
+  const count = {}, arrived = [];
+  let open = 0, peak = 0;
+  const who = (row) => { const m = firstText(row).match(/你是子裁判 (s\d+)/); return m ? m[1] : 'main'; };
+  return {
+    arrived, peak: () => peak,
+    route: (row) => {
+      const w = who(row);
+      count[w] = (count[w] || 0) + 1;
+      arrived.push(w + '#' + count[w]);
+      const step = (scripts[w] || [])[count[w] - 1];
+      if (!step) return null;
+      const ms = (delay && delay[w]) || 0;
+      open++; peak = Math.max(peak, open);
+      setTimeout(() => { open--; }, ms);
+      return Object.assign({}, step, { delayMs: ms });
+    }
+  };
+}
+
+module.exports = { FILES, need, plain, eq, boot, anthropicRules, model, stub, lastText, lastResults, noViolations, fixture, session, closeBoth, firstText, routed };

@@ -8,12 +8,14 @@
 //     打不开、写不进、读不出都不碍推演，只记在状态上。写不进一次，这次推演就不再写（已写下的那份照样能续）。
 //   · 日志的任一前缀都能续：放到哪儿，世界、案单、对话就到哪儿，后面接着真办。
 //   · 世界指纹由调用方算（同回合恢复那套：过回合前存档的指纹；世界是剧本·时间线），这里只比相等。
+//   · v2（推1e）：子裁判的回答也在里面，标 sub（它的名字）；子裁判停下记一条 { sub, end: { reason, message } }。
+//     升版本是让旧的读不了新的（旧的会把子裁判的回答当主裁判的放）；v1 不认（推1d 的日志没接进游戏，外面没有）。
 (function(global) {
   'use strict';
   global.TM = global.TM || {};
   var Referee = global.TM.Referee = global.TM.Referee || {};
 
-  var FORMAT = 'tm-referee-journal', VERSION = 1;
+  var FORMAT = 'tm-referee-journal', VERSION = 2;
   // 〔初值〕整份日志至多 1600 万字；超了这次推演不再往里写。等本机存储回应至多 3 秒
   var LIMIT = 16000000, WAIT = 3000;
   var DB = 'tianming-referee-journal-v1', STORE = 'journal', KEY = 'latest';
@@ -134,7 +136,9 @@
     try { data = JSON.parse(row.data); } catch (_) { return null; }
     if (!data || !Array.isArray(data.entries) || !Array.isArray(data.receipts)) return null;
     var fine = data.entries.every(function(e) {
-      return e && (e.purpose === 'round' || e.purpose === 'summary') && Number(e.req) >= 1 && e.res && typeof e.res === 'object';
+      if (!e || (e.sub != null && (typeof e.sub !== 'string' || !e.sub))) return false;
+      if (e.end != null) return !!e.sub && typeof e.end === 'object' && !!str(e.end.reason); // 子裁判停在这儿
+      return (e.purpose === 'round' || e.purpose === 'summary') && Number(e.req) >= 1 && e.res && typeof e.res === 'object';
     });
     if (!fine) return null;
     return { fingerprint: row.fingerprint, world: row.world, at: Number(row.at) || 0, updated: Number(row.updated) || 0,

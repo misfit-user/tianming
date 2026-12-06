@@ -6636,8 +6636,8 @@
     },
     {
       "path": "ui/app.js",
-      "sha256": "1297795388a9947a20fe60685efe66e9aba4cb352a4a1e788ab4f24a1fc2efea",
-      "size": 4055
+      "sha256": "a293e397e332e2e91765447795fdd3b184fd2cbc8c3acd85ec1c511b044d6bf6",
+      "size": 4360
     },
     {
       "path": "ui/assets/fonts/LICENSES.md",
@@ -6876,8 +6876,8 @@
     },
     {
       "path": "ui/scene/map/index.js",
-      "sha256": "1cb661c13ea729f5aa21077b7dc9bd5d3124fd251d9e989620a8ea7bcbcba441",
-      "size": 75064
+      "sha256": "abff9ca6844b1e4625f0f9c4b6d44bda0c1a9fb05434c965e6ebdfef3eb35239",
+      "size": 75108
     },
     {
       "path": "ui/scene/map/labels.js",
@@ -6926,8 +6926,8 @@
     },
     {
       "path": "ui/scene/map/terrain.js",
-      "sha256": "1b4a89fd732a53605c88c0c9003750ffd71d17ddb93956cf013518758b8488f5",
-      "size": 15742
+      "sha256": "25b44942b51c7448352958afd41a381a9782a22b11d05fb68e9a844ac20ee37c",
+      "size": 17715
     },
     {
       "path": "ui/scene/map/towns3d-east.js",

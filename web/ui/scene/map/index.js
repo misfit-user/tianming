@@ -48,8 +48,8 @@ function loadEnvironment() {
     document.head.append(s);
   });
 }
-export function loadTerrainSource() {
-  if (!sourcePromise) sourcePromise = Promise.all([loadImage(ASSETS + 'dem.png'), loadEnvironment()]).then(([dem, env]) => ({ dem, env }));
+export function loadTerrainSource(onProgress) {
+  if (!sourcePromise) sourcePromise = Promise.all([loadImage(ASSETS + 'dem.png', onProgress), loadEnvironment()]).then(([dem, env]) => ({ dem, env }));
   return sourcePromise;
 }
 
@@ -92,10 +92,10 @@ function buildFieldsCPU(demImg, env, { hiRes }) {
 }
 
 const fieldsByRenderer = new WeakMap();
-export async function terrainFields(renderer, { hiRes = true } = {}) {
+export async function terrainFields(renderer, { hiRes = true, onProgress } = {}) {
   if (!fieldsByRenderer.has(renderer)) {
     fieldsByRenderer.set(renderer, (async () => {
-      const { dem, env } = await loadTerrainSource();
+      const { dem, env } = await loadTerrainSource(onProgress);
       const gpu = !window.__tmForceCpuFields && renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float');
       const fields = gpu ? await buildFieldsGPU(renderer, dem, env, { hiRes }) : buildFieldsCPU(dem, env, { hiRes });
       fields.env = env;

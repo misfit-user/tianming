@@ -43,6 +43,7 @@ const LOAD_LIST = [
   'tm-memory-turn-inference.js',
   'tm-memory-turn-archive.js',
   'tm-memory-turn-rollup.js',
+  'tm-imperial-orders.js',
   'tm-endturn-apply.js',
   'tm-endturn-apply-stages.js'
 ];
@@ -218,9 +219,11 @@ function buildSandbox() {
 function installCommonStubs(sandbox, ebLog) {
   sandbox.addEB = function(category, message) { ebLog.push([String(category), String(message)]); };
   sandbox.preflightAIWriteBack = function() {};
+  // 严格预检器：原样放行（金样锁的是写回的架子，预检另有 smoke）
+  sandbox.validateAIWriteBackBatch = function(batch) { return { ok: true, output: JSON.parse(JSON.stringify(batch)), failures: [] }; };
   sandbox.applyAITurnChanges = function(payload) {
-    // 确定性返回：声明一条"目标对不上"的失败（触发 _surfaceUnappliedChanges + reconcile 修复喂料路径）
-    return { applied: { failed: [{ reason: 'target not found: 幽灵', target: '幽灵' }] } };
+    // 确定性返回：整批提交、其中一条"目标对不上"没落（逐条落账的回执；触发 _surfaceUnappliedChanges + reconcile 修复喂料路径）
+    return { ok: true, partial: true, applied: { failed: [{ reason: 'target not found: 幽灵', target: '幽灵' }] } };
   };
   sandbox.adjustCharacterLoyalty = function(ch, delta, reason, opts) {
     if (!ch) return null;
@@ -309,7 +312,7 @@ function firstDiff(a, b, prefix) {
   prefix = prefix || '';
   if (canonJSON(a) === canonJSON(b)) return null;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) {
-    return prefix + '  期望=' + JSON.stringify(a).slice(0, 160) + '  实得=' + JSON.stringify(b).slice(0, 160);
+    return prefix + '  期望=' + String(JSON.stringify(a)).slice(0, 160) + '  实得=' + String(JSON.stringify(b)).slice(0, 160);
   }
   const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
   for (const k of keys) {

@@ -11,6 +11,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "韩旷记下帝许三日复奏河工。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "2e6e768b",
           "derivedFrom": [],
@@ -61,6 +62,7 @@
             }
           ],
           "status": "active",
+          "timelineId": "",
           "turn": 24,
           "type": "character_memory",
           "validFromTurn": null,
@@ -364,6 +366,7 @@
           "authorityRank": 30,
           "basisRefs": [],
           "body": "河工与边饷成为朝堂主压力。 河工待修，边饷吃紧。 本回合朝议以河工、盐课、边饷为要，东林与浙党争执不下。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "5a948cb9",
           "derivedFrom": [],
@@ -404,6 +407,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "turn_inference_summary",
           "validFromTurn": null,
@@ -418,6 +422,7 @@
           "authorityRank": 40,
           "basisRefs": [],
           "body": "河工待修 决口扩大，急待钱粮。",
+          "campaignId": "",
           "confidence": 0.6,
           "contentHash": "f1f6bb3d",
           "derivedFrom": [],
@@ -461,6 +466,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "issue_update",
           "validFromTurn": null,
@@ -477,6 +483,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "韩旷记下帝许三日复奏河工。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "2e6e768b",
           "derivedFrom": [],
@@ -527,6 +534,7 @@
             }
           ],
           "status": "active",
+          "timelineId": "",
           "turn": 24,
           "type": "character_memory",
           "validFromTurn": null,
@@ -541,6 +549,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "温体仁私忖党争难解。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "e8ce5e99",
           "derivedFrom": [],
@@ -589,6 +598,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "character_belief",
           "validFromTurn": null,
@@ -644,6 +654,7 @@
         }
       ],
       "_memoryQuarantine": [],
+      "_memoryRevision": 6,
       "_memoryWriteQueue": [
         {
           "audience": [],
@@ -651,6 +662,7 @@
           "authorityRank": 30,
           "basisRefs": [],
           "body": "河工与边饷成为朝堂主压力。 河工待修，边饷吃紧。 本回合朝议以河工、盐课、边饷为要，东林与浙党争执不下。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "5a948cb9",
           "derivedFrom": [],
@@ -691,6 +703,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "turn_inference_summary",
           "validFromTurn": null,
@@ -705,6 +718,7 @@
           "authorityRank": 40,
           "basisRefs": [],
           "body": "河工待修 决口扩大，急待钱粮。",
+          "campaignId": "",
           "confidence": 0.6,
           "contentHash": "f1f6bb3d",
           "derivedFrom": [],
@@ -748,6 +762,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "issue_update",
           "validFromTurn": null,
@@ -764,6 +779,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "韩旷记下帝许三日复奏河工。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "2e6e768b",
           "derivedFrom": [],
@@ -814,6 +830,7 @@
             }
           ],
           "status": "active",
+          "timelineId": "",
           "turn": 24,
           "type": "character_memory",
           "validFromTurn": null,
@@ -828,6 +845,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "温体仁私忖党争难解。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "e8ce5e99",
           "derivedFrom": [],
@@ -876,6 +894,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "character_belief",
           "validFromTurn": null,
@@ -886,45 +905,7 @@
         }
       ],
       "_narrativeDigest": [],
-      "_npcCommitments": {
-        "韩旷": [
-          {
-            "_sc1qPlayerEmphasis": "",
-            "_sc1qSource": "",
-            "_sc1qSourceConvId": "",
-            "_sc1qTarget": "",
-            "assignedTurn": 24,
-            "basisRefs": [
-              {
-                "authority": "court_report",
-                "id": "sc1q-24-韩旷-0",
-                "role": "commitment_source",
-                "turn": 24,
-                "type": "dialogueCommitment"
-              }
-            ],
-            "category": "dialogue",
-            "deadline": 3,
-            "feedback": "",
-            "id": "sc1q_24_韩旷_0",
-            "lastUpdateTurn": 24,
-            "npcPromise": "",
-            "progress": 0,
-            "sourceRefs": [
-              {
-                "authority": "court_report",
-                "id": "sc1q-24-韩旷-0",
-                "role": "commitment_source",
-                "turn": 24,
-                "type": "dialogueCommitment"
-              }
-            ],
-            "status": "progress",
-            "task": "",
-            "willingness": 0.5
-          }
-        ]
-      },
+      "_npcCommitments": {},
       "_recentNarrative": [
         {
           "shilu": "实录：帝御文华殿，议河工。",
@@ -1417,6 +1398,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "韩旷记下帝许三日复奏河工。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "2e6e768b",
           "derivedFrom": [],
@@ -1467,6 +1449,7 @@
             }
           ],
           "status": "active",
+          "timelineId": "",
           "turn": 24,
           "type": "character_memory",
           "validFromTurn": null,
@@ -1770,6 +1753,7 @@
           "authorityRank": 30,
           "basisRefs": [],
           "body": "河工与边饷成为朝堂主压力。 河工待修，边饷吃紧。 本回合朝议以河工、盐课、边饷为要，东林与浙党争执不下。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "5a948cb9",
           "derivedFrom": [],
@@ -1810,6 +1794,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "turn_inference_summary",
           "validFromTurn": null,
@@ -1824,6 +1809,7 @@
           "authorityRank": 40,
           "basisRefs": [],
           "body": "河工待修 决口扩大，急待钱粮。",
+          "campaignId": "",
           "confidence": 0.6,
           "contentHash": "f1f6bb3d",
           "derivedFrom": [],
@@ -1867,6 +1853,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "issue_update",
           "validFromTurn": null,
@@ -1883,6 +1870,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "韩旷记下帝许三日复奏河工。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "2e6e768b",
           "derivedFrom": [],
@@ -1933,6 +1921,7 @@
             }
           ],
           "status": "active",
+          "timelineId": "",
           "turn": 24,
           "type": "character_memory",
           "validFromTurn": null,
@@ -1947,6 +1936,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "温体仁私忖党争难解。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "e8ce5e99",
           "derivedFrom": [],
@@ -1995,6 +1985,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "character_belief",
           "validFromTurn": null,
@@ -2050,6 +2041,7 @@
         }
       ],
       "_memoryQuarantine": [],
+      "_memoryRevision": 6,
       "_memoryWriteQueue": [
         {
           "audience": [],
@@ -2057,6 +2049,7 @@
           "authorityRank": 30,
           "basisRefs": [],
           "body": "河工与边饷成为朝堂主压力。 河工待修，边饷吃紧。 本回合朝议以河工、盐课、边饷为要，东林与浙党争执不下。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "5a948cb9",
           "derivedFrom": [],
@@ -2097,6 +2090,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "turn_inference_summary",
           "validFromTurn": null,
@@ -2111,6 +2105,7 @@
           "authorityRank": 40,
           "basisRefs": [],
           "body": "河工待修 决口扩大，急待钱粮。",
+          "campaignId": "",
           "confidence": 0.6,
           "contentHash": "f1f6bb3d",
           "derivedFrom": [],
@@ -2154,6 +2149,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "issue_update",
           "validFromTurn": null,
@@ -2170,6 +2166,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "韩旷记下帝许三日复奏河工。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "2e6e768b",
           "derivedFrom": [],
@@ -2220,6 +2217,7 @@
             }
           ],
           "status": "active",
+          "timelineId": "",
           "turn": 24,
           "type": "character_memory",
           "validFromTurn": null,
@@ -2234,6 +2232,7 @@
           "authorityRank": 45,
           "basisRefs": [],
           "body": "温体仁私忖党争难解。",
+          "campaignId": "",
           "confidence": null,
           "contentHash": "e8ce5e99",
           "derivedFrom": [],
@@ -2282,6 +2281,7 @@
             }
           ],
           "status": "draft",
+          "timelineId": "",
           "turn": 24,
           "type": "character_belief",
           "validFromTurn": null,
@@ -2293,45 +2293,7 @@
       ],
       "_narrativeDigest": [],
       "_needsReconcile": null,
-      "_npcCommitments": {
-        "韩旷": [
-          {
-            "_sc1qPlayerEmphasis": "",
-            "_sc1qSource": "",
-            "_sc1qSourceConvId": "",
-            "_sc1qTarget": "",
-            "assignedTurn": 24,
-            "basisRefs": [
-              {
-                "authority": "court_report",
-                "id": "sc1q-24-韩旷-0",
-                "role": "commitment_source",
-                "turn": 24,
-                "type": "dialogueCommitment"
-              }
-            ],
-            "category": "dialogue",
-            "deadline": 3,
-            "feedback": "",
-            "id": "sc1q_24_韩旷_0",
-            "lastUpdateTurn": 24,
-            "npcPromise": "",
-            "progress": 0,
-            "sourceRefs": [
-              {
-                "authority": "court_report",
-                "id": "sc1q-24-韩旷-0",
-                "role": "commitment_source",
-                "turn": 24,
-                "type": "dialogueCommitment"
-              }
-            ],
-            "status": "progress",
-            "task": "",
-            "willingness": 0.5
-          }
-        ]
-      },
+      "_npcCommitments": {},
       "_recentNarrative": [
         {
           "shilu": "实录：帝御文华殿，议河工。",
@@ -2811,7 +2773,7 @@
     }
   },
   "hashes": {
-    "A": "eec53a612a7c22818e774ab6342b3eaec55ee9d9be790cb7a3e593827aa3652c",
-    "B": "2d07f90fee1c8ad7915d0087f964d1d11b7c0249f30724a9de34680253930059"
+    "A": "c26982d48cf508cb2ed7362488a54c7fbacee70599bb60e8273f636365a1e9d6",
+    "B": "0b1bec9cbd4310eb59b50a6c49fe8616775c67c342d9a75f6862fc65d1e8caa8"
   }
 }

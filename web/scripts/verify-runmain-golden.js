@@ -187,8 +187,11 @@ async function runScenario(tag) {
   for (const src of scripts) {
     const abs = path.join(ROOT, src);
     if (!fs.existsSync(abs)) { loadErrors.push(src + ' [missing]'); continue; }
+    // 浏览器只在执行经典脚本时把 currentScript 设成该脚本元素（同 headless-smoke 的装载循环）
+    sandbox.document.currentScript = { src: 'http://127.0.0.1/' + String(src).replace(/\\/g, '/') };
     try { new vm.Script(fs.readFileSync(abs, 'utf8'), { filename: src }).runInContext(sandbox, { timeout: 20000 }); }
     catch (e) { loadErrors.push(src + ' :: ' + (e && e.message)); }
+    finally { sandbox.document.currentScript = null; }
   }
   if (loadErrors.length) throw new Error(tag + ' bundle 装载失败 ' + loadErrors.length + ' 处: ' + loadErrors.slice(0, 3).join(' | '));
 

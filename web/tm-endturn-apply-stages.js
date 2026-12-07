@@ -492,6 +492,9 @@ inst._imprisonedTurn = GM.turn||0;
               project_updates: Array.isArray(p1.project_updates) ? p1.project_updates : [],
               construction_receipts: ((ctx.apply && ctx.apply.buildingReceipts) || []).map(function(r) { return r && r.receipt; }).filter(Boolean), // 旧独立 stage 调用可无 apply；仅真实领域回执，不读取 AI 自填回执。
               anyPathChanges: Array.isArray(p1.anyPathChanges) ? p1.anyPathChanges : [],
+              // 采买军备：提示词让玩家下诏市买、外购时写，应用器有现成的一段（按市价扣国库银、国库不继就减采）；
+              //   这份清单原先漏了它，AI 写的采买从没落过账
+              armory_procurement: Array.isArray(p1.armory_procurement) ? p1.armory_procurement : [],
               // 兜底：AI 常只写 personnel_changes (展示用) 而不写 office_assignments — applier 里做备胎消费
               personnel_changes: Array.isArray(p1.personnel_changes) ? p1.personnel_changes : [],
               // 问天 directive 合规回报

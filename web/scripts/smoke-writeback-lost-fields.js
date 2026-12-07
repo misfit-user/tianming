@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+'use strict';
+// 主推演输出里落账器认得的字段，走过回合回写要真落账（12-07 普查查出的漏传）。
+//
+// 主写回把主推演输出交给落账器 applyAITurnChanges 时，交的那份清单（tm-endturn-apply-stages.js 的
+// _mainWritebackBatch1）是一个字段一个字段列的。没列上的，过了预检还在输出里，到这一步一声不响丢掉，
+// 落空清单里也没有。这里装上游戏页的全部脚本，往主推演输出里放一条，跑真的预检和回写，看账上落没落。
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const golden = require('./verify-writeback-golden');
+
+const WEB = path.resolve(__dirname, '..');
+const HEADLESS = path.join(__dirname, 'headless-smoke.js');
+
+let assertions = 0;
+function ok(cond, msg) {
+  assertions++;
+  if (!cond) { console.error('[smoke-writeback-lost-fields] FAIL ' + msg); process.exit(1); }
+}
+
+function loadHeadlessHelpers() {
+  const source = fs.readFileSync(HEADLESS, 'utf8')
+    .replace(/^#![^\n]*\n/, '')
+    .replace(/\nmain\(\);\s*$/, '\nreturn { makeStubs, parseIndexHtmlScripts };');
+  const factory = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', source);
+  return factory(require, process, __dirname, HEADLESS, { exports: {} }, {});
+}
+const helpers = loadHeadlessHelpers();
+
+// 游戏页的脚本按 index.html 的次序装起来（测试套件那支不装）
+function boot() {
+  const env = helpers.makeStubs();
+  env.win.console = { log() {}, warn() {}, error() {}, info() {}, debug() {} };
+  const sandbox = vm.createContext(env.win);
+  const scripts = helpers.parseIndexHtmlScripts({ includeLazyScenarios: false });
+  const cutoff = scripts.findIndex((src) => path.basename(src) === 'tm-test-harness.js');
+  const errors = [];
+  for (const src of (cutoff >= 0 ? scripts.slice(0, cutoff) : scripts)) {
+    const abs = path.join(WEB, src);
+    if (!fs.existsSync(abs)) { errors.push(src + '：文件不在'); continue; }
+    sandbox.document.currentScript = { src: 'http://127.0.0.1/' + String(src).replace(/\\/g, '/') };
+    try { vm.runInContext(fs.readFileSync(abs, 'utf8'), sandbox, { filename: src, timeout: 20000 }); }
+    catch (e) { errors.push(src + '：' + (e && e.message)); }
+    finally { sandbox.document.currentScript = null; }
+  }
+  if (errors.length) throw new Error('游戏页脚本没装全：\n  ' + errors.join('\n  '));
+  vm.runInContext('Math.random = function () { return 0.42; };', sandbox);
+  return sandbox;
+}
+
+// 写回金样那个小世界（崇祯朝、东林浙党、吏部），补上国库和事件簿；主推演输出只放要测的那一样
+async function runWriteBack(world, sc1) {
+  const sandbox = boot();
+  sandbox.GM = Object.assign(golden.makeBaseGM(), { evtLog: [], rels: {} }, world || {});
+  vm.runInContext('if (typeof P === "undefined" || !P) P = {}; P.playerInfo = P.playerInfo || { characterName: "崇祯" }; GM = this.GM;', sandbox);
+  const ctx = {
+    input: {}, prompt: { sc: {} }, subcalls: {}, results: { sc1: Object.assign({ shizhengji: '' }, sc1) }, apply: {}, followup: {}, record: {},
+    meta: { errors: [], warnings: [], timing: {}, retries: {} }
+  };
+  await sandbox.TM.Endturn.AI.apply.writeBack(ctx);
+  return { sandbox, G: sandbox.GM, ctx };
+}
+
+function eventBookMentions(G, re) {
+  return (G.evtLog || []).some((e) => re.test(JSON.stringify(e)));
+}
+
+async function main() {
+  // ── 采买军备 armory_procurement：玩家下诏市买、外购军械，银换军械入武库 ──
+  {
+    const { sandbox, G } = await runWriteBack(
+      { guoku: { money: 100000 } },
+      { shizhengji: '诏市买火器三百以备边。', armory_procurement: [{ category: '火器', quantity: 300, channel: '市买', reason: '诏市买火器以备边' }] }
+    );
+    const AR = sandbox.TMArmory;
+    ok(AR && typeof AR.stock === 'function', '武库模块装上了');
+    ok(AR.stock(G, '火器') >= 300, '采买军备：火器入了武库（实得 ' + AR.stock(G, '火器') + '）');
+    ok(G.guoku.money < 100000, '采买军备：国库扣了银（余 ' + G.guoku.money + '）');
+    ok(eventBookMentions(G, /采买火器/), '采买军备：事件簿记了采买');
+  }
+
+  console.log('[smoke-writeback-lost-fields] PASS assertions=' + assertions);
+  process.exit(0);
+}
+
+main().catch((err) => {
+  console.error('[smoke-writeback-lost-fields] CRASH', err && err.stack || err);
+  process.exit(1);
+});

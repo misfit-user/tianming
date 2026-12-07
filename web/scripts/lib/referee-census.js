@@ -60,7 +60,7 @@ const ROWS = [
   // —— 军 ——
   ['army_changes', '军'],
   ['battleResult', '军'],
-  ['armory_procurement', '军', { note: '采买军备（银换军械入武库）', why: '提示词要了、落账器也认，主写回交给落账器的那份清单没列它（12-07 实测：直接交落账器能落，走过回合回写一声不响丢了）' }],
+  ['armory_procurement', '军', { note: '采买军备（银换军械入武库）' }],
 
   // —— 地方 ——
   ['region_updates', '地方'],

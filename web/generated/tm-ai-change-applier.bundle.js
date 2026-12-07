@@ -3837,27 +3837,7 @@
       }
       return true;
     }
-    function _validatePersonnelConsistency(G, aiOutput, applied) {
-      if (!G || !aiOutput) return;
-      var narrativeText = "";
-      if (aiOutput.narrative) narrativeText += String(aiOutput.narrative) + "\n";
-      if (aiOutput.shilu_text) narrativeText += String(aiOutput.shilu_text) + "\n";
-      if (aiOutput.shizhengji) narrativeText += String(aiOutput.shizhengji) + "\n";
-      if (aiOutput.zhengwen) narrativeText += String(aiOutput.zhengwen) + "\n";
-      if (aiOutput.yupiHuiting) narrativeText += String(aiOutput.yupiHuiting) + "\n";
-      if (aiOutput.qijuHistory) narrativeText += String(aiOutput.qijuHistory) + "\n";
-      if (Array.isArray(aiOutput.events)) {
-        aiOutput.events.forEach(function(e) {
-          if (e && e.desc) narrativeText += String(e.desc) + "\n";
-        });
-      }
-      if (aiOutput.event && aiOutput.event.desc) narrativeText += String(aiOutput.event.desc) + "\n";
-      if (Array.isArray(aiOutput.npc_actions)) {
-        aiOutput.npc_actions.forEach(function(na) {
-          if (na && na.desc) narrativeText += String(na.desc) + "\n";
-        });
-      }
-      if (!narrativeText) return;
+    function _scanPersonnelMentions(G, narrativeText) {
       var statusVerbs = {
         imprison: ["诏狱", "下诏狱", "入诏狱", "下狱", "入狱", "系狱", "收押", "收监", "关押", "囚禁", "拿问", "逮治", "槛车", "捉拿下狱", "逮捕下狱", "锁拿"],
         arrest: ["捉拿", "逮捕", "抓捕", "缉拿", "锁拿"],
@@ -3992,6 +3972,37 @@
           mentioned.push({ key, name: nm, action: "execute", verb: _vpref + "·据叙事「" + hit + "」", raw: hit, deathKind: _deathKind });
         });
       })();
+      return { mentioned, charNameSet };
+    }
+    function _personnelMentionsIn(G, text) {
+      var scan = _scanPersonnelMentions(G, String(text == null ? "" : text));
+      return scan.mentioned.map(function(m) {
+        return { name: m.name, action: m.action, raw: m.raw, deathKind: m.deathKind || "", character: scan.charNameSet[m.name] || null };
+      });
+    }
+    function _validatePersonnelConsistency(G, aiOutput, applied) {
+      if (!G || !aiOutput) return;
+      var narrativeText = "";
+      if (aiOutput.narrative) narrativeText += String(aiOutput.narrative) + "\n";
+      if (aiOutput.shilu_text) narrativeText += String(aiOutput.shilu_text) + "\n";
+      if (aiOutput.shizhengji) narrativeText += String(aiOutput.shizhengji) + "\n";
+      if (aiOutput.zhengwen) narrativeText += String(aiOutput.zhengwen) + "\n";
+      if (aiOutput.yupiHuiting) narrativeText += String(aiOutput.yupiHuiting) + "\n";
+      if (aiOutput.qijuHistory) narrativeText += String(aiOutput.qijuHistory) + "\n";
+      if (Array.isArray(aiOutput.events)) {
+        aiOutput.events.forEach(function(e) {
+          if (e && e.desc) narrativeText += String(e.desc) + "\n";
+        });
+      }
+      if (aiOutput.event && aiOutput.event.desc) narrativeText += String(aiOutput.event.desc) + "\n";
+      if (Array.isArray(aiOutput.npc_actions)) {
+        aiOutput.npc_actions.forEach(function(na) {
+          if (na && na.desc) narrativeText += String(na.desc) + "\n";
+        });
+      }
+      if (!narrativeText) return;
+      var scan = _scanPersonnelMentions(G, narrativeText);
+      var mentioned = scan.mentioned, charNameSet = scan.charNameSet;
       if (!mentioned.length) return;
       var handled = {};
       (aiOutput.personnel_changes || []).forEach(function(pc) {
@@ -5041,6 +5052,7 @@
     }
     return {
       _validatePersonnelConsistency,
+      _personnelMentionsIn,
       _validateMilitaryConsistency,
       _validateSentimentConsistency,
       _validatePopulationConsistency,
@@ -7651,6 +7663,9 @@
     core.facade.writeGuards = Object.freeze({
       runAtomicMutation: reconcile.runAtomicMutation,
       sensitiveCharFieldSourced: validators._sensitiveCharFieldSourced
+    });
+    core.facade.narrativeChecks = Object.freeze({
+      personnelMentions: validators._personnelMentionsIn
     });
     return {
       facade: core.facade,

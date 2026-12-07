@@ -7,6 +7,7 @@
 //   3. 墓志铭；诈死记诈死的标记。
 // 同名的不落：现有的死亡落账和墓志铭按名字认人，分不清是哪一位。
 // 认人、同名、已殁、死因在 look 里查清，写前闸照认出的这个人先看后写（推2-4）。
+// 结案核（推2-5）：结一件时，经过里写了谁死了、世上他还在的，退回这一件（check）。
 // 新人入册不在这里（挪到推2b 的「人物」，要过生事闸）。
 (function(global) {
   'use strict';
@@ -72,6 +73,22 @@
     };
   }
 
+  // 结案核（推2-5）：经过里写了谁死了、世上他还在的，一人一条。扫法是主写回人事校验器的那份（受事锚定：「斩获甚众」不算他死；
+  // 只扫在世的，死了的、诈死的不在里面），各方的人一起扫。只管死：下狱、流放、罢官这些归人事（推2-3）
+  function check(account, rows, kit) {
+    var str = kit.str, done = Object.create(null), out = [];
+    kit.personnelMentions(account).forEach(function(m) {
+      var ch = m.character;
+      if (m.action !== 'execute' || !ch || done[str(ch.name)]) return;
+      done[str(ch.name)] = true;
+      // 同名的都列出来：扫法按名字认，分不清写的是哪一位
+      var same = (kit.world().chars || []).filter(function(c) { return c && c.alive !== false && str(c.name) === str(ch.name); });
+      var who = same.length > 1 ? same.map(function(c) { return kit.label(c, true); }).join('、') + '都' : kit.label(ch);
+      out.push({ text: '经过写了「' + str(m.raw).slice(0, 30) + '」，账上没有这条死讯，世上' + who + '仍在' });
+    });
+    return out;
+  }
+
   Referee.Writes.define({
     name: 'death',
     field: 'character_deaths',
@@ -90,6 +107,7 @@
       additionalProperties: false
     },
     look: look,
-    run: run
+    run: run,
+    check: check
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -349,30 +349,10 @@ export function createValidators(deps) {
     return true;
   }
 
-  function _validatePersonnelConsistency(G, aiOutput, applied) {
-    if (!G || !aiOutput) return;
-    var narrativeText = '';
-    // ★主叙事字段：SC1 主链 stage 把主时政叙事传在 narrative 键(见 tm-endturn-apply-stages:84)·与其他 validator 用的
-    //   _getNarrativeText 对齐(它已扫 narrative)·此前人事 validator 漏扫 narrative→主链裸死亡扫不到(Codex探针:narrative键→0/0)。
-    if (aiOutput.narrative) narrativeText += String(aiOutput.narrative) + '\n';
-    if (aiOutput.shilu_text) narrativeText += String(aiOutput.shilu_text) + '\n';
-    if (aiOutput.shizhengji) narrativeText += String(aiOutput.shizhengji) + '\n';
-    // zhengwen(邸报/政闻)也是真实 AI 叙事输出字段·此前漏扫→AI 只在 zhengwen 里写"某巡抚被杀"
-    //   时兜底器看不到→死亡永不落库→下月名册照旧当活人喂 AI(玩家报"死人还在任")。与
-    //   tm-ai-narrative-guards.js:_collectNarrative 同源字段对齐。(2026-07-04)
-    if (aiOutput.zhengwen) narrativeText += String(aiOutput.zhengwen) + '\n';
-    if (aiOutput.yupiHuiting) narrativeText += String(aiOutput.yupiHuiting) + '\n';
-    if (aiOutput.qijuHistory) narrativeText += String(aiOutput.qijuHistory) + '\n';
-    if (Array.isArray(aiOutput.events)) {
-      aiOutput.events.forEach(function(e){ if (e && e.desc) narrativeText += String(e.desc) + '\n'; });
-    }
-    if (aiOutput.event && aiOutput.event.desc) narrativeText += String(aiOutput.event.desc) + '\n';
-    // npc_actions 也扫
-    if (Array.isArray(aiOutput.npc_actions)) {
-      aiOutput.npc_actions.forEach(function(na){ if (na && na.desc) narrativeText += String(na.desc) + '\n'; });
-    }
-    if (!narrativeText) return;
-
+  // 经过里写到的人物状态变化：名册里在世的人（全名或字）＋下狱、拿问、流放、致仕、出逃、抄家、罢官，或死（受事锚定）。
+  // 主写回的人事校验器、裁判的结案核（推演两分·推2-5）共用这一份（2026-12-07 从人事校验器原样抽出，扫法一字未改）。
+  // 回 { mentioned:[{ key, name, action, verb, raw, deathKind? }], charNameSet: 全名或字 → 那个人 }
+  function _scanPersonnelMentions(G, narrativeText) {
     // 状态动词字典·区分动作类型
     // 注: execute(处决)已移出此通用循环·改由下方 _scanExecutions 受事锚定扫描器处理·
     //     因及物处决动词走"名前动词"通用匹配会误杀施事者(如"孙传庭斩获甚众"把孙传庭当被斩)·
@@ -482,6 +462,43 @@ export function createValidators(deps) {
         mentioned.push({ key: key, name: nm, action: 'execute', verb: _vpref + '·据叙事「' + hit + '」', raw: hit, deathKind: _deathKind });
       });
     })();
+    return { mentioned: mentioned, charNameSet: charNameSet };
+  }
+
+  // 裁判的结案核（推演两分·推2-5）拿一件的经过来扫：写到的人和事，各带名册里的那个人
+  function _personnelMentionsIn(G, text) {
+    var scan = _scanPersonnelMentions(G, String(text == null ? '' : text));
+    return scan.mentioned.map(function(m) {
+      return { name: m.name, action: m.action, raw: m.raw, deathKind: m.deathKind || '', character: scan.charNameSet[m.name] || null };
+    });
+  }
+
+  function _validatePersonnelConsistency(G, aiOutput, applied) {
+    if (!G || !aiOutput) return;
+    var narrativeText = '';
+    // ★主叙事字段：SC1 主链 stage 把主时政叙事传在 narrative 键(见 tm-endturn-apply-stages:84)·与其他 validator 用的
+    //   _getNarrativeText 对齐(它已扫 narrative)·此前人事 validator 漏扫 narrative→主链裸死亡扫不到(Codex探针:narrative键→0/0)。
+    if (aiOutput.narrative) narrativeText += String(aiOutput.narrative) + '\n';
+    if (aiOutput.shilu_text) narrativeText += String(aiOutput.shilu_text) + '\n';
+    if (aiOutput.shizhengji) narrativeText += String(aiOutput.shizhengji) + '\n';
+    // zhengwen(邸报/政闻)也是真实 AI 叙事输出字段·此前漏扫→AI 只在 zhengwen 里写"某巡抚被杀"
+    //   时兜底器看不到→死亡永不落库→下月名册照旧当活人喂 AI(玩家报"死人还在任")。与
+    //   tm-ai-narrative-guards.js:_collectNarrative 同源字段对齐。(2026-07-04)
+    if (aiOutput.zhengwen) narrativeText += String(aiOutput.zhengwen) + '\n';
+    if (aiOutput.yupiHuiting) narrativeText += String(aiOutput.yupiHuiting) + '\n';
+    if (aiOutput.qijuHistory) narrativeText += String(aiOutput.qijuHistory) + '\n';
+    if (Array.isArray(aiOutput.events)) {
+      aiOutput.events.forEach(function(e){ if (e && e.desc) narrativeText += String(e.desc) + '\n'; });
+    }
+    if (aiOutput.event && aiOutput.event.desc) narrativeText += String(aiOutput.event.desc) + '\n';
+    // npc_actions 也扫
+    if (Array.isArray(aiOutput.npc_actions)) {
+      aiOutput.npc_actions.forEach(function(na){ if (na && na.desc) narrativeText += String(na.desc) + '\n'; });
+    }
+    if (!narrativeText) return;
+
+    var scan = _scanPersonnelMentions(G, narrativeText);
+    var mentioned = scan.mentioned, charNameSet = scan.charNameSet;
 
     if (!mentioned.length) return;
 
@@ -1584,6 +1601,7 @@ export function createValidators(deps) {
 
   return {
     _validatePersonnelConsistency: _validatePersonnelConsistency,
+    _personnelMentionsIn: _personnelMentionsIn,
     _validateMilitaryConsistency: _validateMilitaryConsistency,
     _validateSentimentConsistency: _validateSentimentConsistency,
     _validatePopulationConsistency: _validatePopulationConsistency,

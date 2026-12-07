@@ -126,7 +126,17 @@ function direct(c, opts) {
       const tool = w.tools.find((t) => t.name === (name || 'death'));
       lookAll(); const rid = 'x' + (++seq); round++;
       return plain(tool.handler(input, { docket, round, receiptId: rid, seen: book.bind(rid, round) }));
-    }
+    },
+    // 结一件：照结案的工具（推3）那样调 closeMatter
+    close: (id, account) => plain(w.closeMatter({ docket }, id, { account }))
+  };
+}
+// 测试自备的「结案」（正式的结案工具是推3 的事）：参数照桩工具 close，办法是写口那份 closeMatter（先过结案核）
+function conclude(w) {
+  return {
+    name: 'conclude', description: '结案（过结案核）', effect: 'control',
+    parameters: { type: 'object', properties: { id: { type: 'string' }, account: { type: 'string' } }, required: ['id', 'account'] },
+    handler: (input, ctx) => w.closeMatter(ctx, input.id, { account: input.account })
   };
 }
 
@@ -428,6 +438,61 @@ function direct(c, opts) {
     need(good.ok && good.changed, good.reason);
     eq(plain(c.GM._tally), [3, -2.5]);
     eq(c.TM.Referee.checkInput({ type: 'object', properties: { amount: { type: 'number' } } }, { amount: -Infinity }), '「amount」不是有限数');
+  });
+
+  await test('结案核：「毛文龙被斩」写进经过而没落账，结案被退回，回执写明哪一句对不上、调哪个写口补；补了账才结得了', async () => {
+    const m = model();
+    const account = '毛文龙被斩于双岛，东江诸将惶惶';
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { who: '毛文龙' }]]),
+      m.use([['conclude', { id: 'm1', account }]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
+      m.use([['conclude', { id: 'm1', account }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url, legacyWorld());
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c), conclude(w)), items: [{ title: '处置东江' }], firstMessage: '这次推演的案单：\n- m1「处置东江」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'conclude');
+    eq(rows.map((x) => [x.id, x.tag]), [['r3', '未落'], ['r5', '']]);
+    need(rows[0].content === '【回执 r3·未落】m1 没结：结案核退回（第 1 次；退回 2 次后再对不上就标未成）。经过写了「毛文龙被斩」，账上没有这条死讯，世上毛文龙（明·东江总兵）仍在。补账（调 death），或者改经过', rows[0].content);
+    need(rows[1].content === '【回执 r5】m1「处置东江」已结', rows[1].content);
+    const item = plain(f.run.docket.get('m1'));
+    eq([item.status, item.returns, item.account], ['closed', 1, account]);
+    eq(plain(f.run.docket.log()).map((e) => [e.type, e.id]), [['return', 'm1'], ['close', 'm1']]);
+    need(person(c, '毛文龙').alive === false, '补的那笔落了');
+  });
+
+  await test('结案核只比死：别的势力的人照样比；死了的、诈死的不比（在哪件下落的都算）；下狱归人事（推2-3），施事的「斩获甚众」不算他死；名和字各写一次只报一条', async () => {
+    const c = load(null, legacyWorld());
+    const d = direct(c, { items: [{ title: '处置东江' }, { title: '后金动向' }] });
+    need(d.call({ who: '毛文龙', kind: '死', cause: '被斩' }).changed && d.call({ who: '阿敏', kind: '诈死', cause: '诈死脱身' }).changed, '先在 m1 下落了两笔');
+    person(c, '皇太极').zi = '天聪';
+    const a = d.close('m2', '毛文龙被斩以后，元素下狱，阿敏自尽，袁崇焕斩获甚众。皇太极为乱兵所杀，天聪遇害的消息传遍辽东。');
+    need(!a.ok && a.reason === 'm2 没结：结案核退回（第 1 次；退回 2 次后再对不上就标未成）。经过写了「皇太极为乱兵所杀」，账上没有这条死讯，世上皇太极（后金·大汗）仍在。补账（调 death），或者改经过', a.reason);
+    need(person(c, '袁崇焕').alive === true && !person(c, '袁崇焕')._imprisoned, '世界不动');
+    need(d.close('m1', '毛文龙被斩，阿敏诈死遁去').ok, 'm1 的经过和世上对得上，结了');
+  });
+
+  await test('结案核退回到上限还不符，标未成，以回执为准；同名的都列出来（扫法按名字认，分不清写的是哪一位）', async () => {
+    const c = load(null, legacyWorld());
+    const d = direct(c);
+    const say = '王忠病故于任上';
+    const why = '经过写了「王忠病故」，账上没有这条死讯，世上王忠（明·知县）〔c-wz1〕、王忠（后金·牛录额真）〔c-wz2〕都仍在';
+    const a = d.close('m1', say);
+    need(!a.ok && a.reason === 'm1 没结：结案核退回（第 1 次；退回 2 次后再对不上就标未成）。' + why + '。补账（调 death），或者改经过', a.reason);
+    const b = d.close('m1', say);
+    need(!b.ok && b.reason.startsWith('m1 没结：结案核退回（第 2 次；'), b.reason);
+    const f = d.close('m1', say);
+    need(!f.ok && f.reason === 'm1 标未成：结案核退回 2 次仍对不上（' + why + '）。这件以回执为准，经过不收，不用再办', f.reason);
+    const item = plain(d.docket.get('m1'));
+    eq([item.status, item.returns, item.account, item.reason, item.by], ['failed', 2, '', '退回 2 次仍对不上：' + why, 'check']);
+    const again = d.close('m1', '王忠无恙');
+    need(!again.ok && again.reason === 'm1 未成，不能再结', again.reason);
   });
 
   console.log('[smoke-referee-writes] ' + pass + ' pass / ' + fail + ' fail');

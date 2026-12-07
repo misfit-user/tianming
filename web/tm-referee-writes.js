@@ -15,7 +15,11 @@
 //     不然这笔先不落，回执给现值，记作看过了，下一轮照现值再写就落。查的工具、调卷（推3）用 show 记下给模型看了什么。
 //     自己落了的照原来那次看过的算（回执写了落了以后的实数），同一轮接着写同一样不用再看；别处改了的要再看。
 //
-// 用法：var w = TM.Referee.Writes.create(); TM.Referee.createRun({ tools: 别的工具.concat(w.tools), … }); w.book.of('m1')
+// 结案核（推2-5，3.7）：结一件时，登记了结案核的写口各拿这件的经过去比它那一类的账和世上，写了没落的当场退回这一件，
+//   回执列出哪几样、叫模型补账或者改经过；同一件退回到上限还不符，标未成，以回执为准。扫经过用的是主写回校验器的那份扫法。
+//
+// 用法：var w = TM.Referee.Writes.create(); TM.Referee.createRun({ tools: 别的工具.concat(w.tools), … }); w.book.of('m1')；
+//   结案的工具（推3）调 w.closeMatter(ctx, 件号, { account: 经过 })
 // 分办时子裁判拿到的是主裁判同一份工具，记进同一本账簿。
 // 各写口在 tm-referee-write-*.js 里登记（define）。推2 只用桩模型测，不接管线：游戏里还没有地方调它（推3 接）。
 (function(global) {
@@ -171,8 +175,15 @@
     };
   }
 
+  // 校验器的扫法（推2-5）：一段经过里写到的人和事。跟主写回的人事校验器是同一份，在落账模块里；没装上就报错，不当没写
+  function personnelMentions(text) {
+    var api = global.AIChangeApplier && global.AIChangeApplier.narrativeChecks;
+    if (!api || typeof api.personnelMentions !== 'function') throw new Error('结案核要用的校验器没装上（AIChangeApplier.narrativeChecks）');
+    return api.personnelMentions(world(), text);
+  }
+
   // 写口拿到的工具箱
-  var KIT = { findPerson: findPerson, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str };
+  var KIT = { findPerson: findPerson, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
@@ -239,12 +250,47 @@
     return said;
   }
 
+  // ─── 结案核（推2-5，3.7）：「经过」里写了、账上没有的，不许结案 ───
+  // 登记了结案核的写口，各拿这件的经过去比它那一类的账和世上，对不上的一样一条
+  function audit(account, matterId, book) {
+    var out = [], rows = book.of(matterId);
+    KINDS.forEach(function(kind) {
+      if (typeof kind.check !== 'function') return;
+      var mine = rows.filter(function(r) { return r.tool === kind.name; });
+      (kind.check(account, mine, KIT) || []).forEach(function(p) { out.push({ text: str(p && p.text), tool: kind.name }); });
+    });
+    return out;
+  }
+  // 结一件：对得上才结；对不上当场退回这一件，回执列出哪几样、该调哪个写口补；退回到上限还不符，标未成，以回执为准
+  function closeMatter(ctx, id, done, book) {
+    var docket = ctx && ctx.docket;
+    if (!docket) throw new Error('结案要在推演的对话里：ctx 缺 docket');
+    done = done || {};
+    var item = docket.get(id);
+    if (!item) return { ok: false, reason: '案单上没有「' + str(id) + '」（或不归你办）' };
+    if (item.status !== 'open' && item.status !== 'active') return { ok: false, reason: item.id + ' ' + statusName(item) + '，不能再结' };
+    var account = str(done.account), problems = audit(account, item.id, book);
+    if (!problems.length) {
+      var shut = docket.close(item.id, { account: account, result: done.result });
+      return shut.ok ? { ok: true, text: item.id + '「' + item.title + '」已结' } : { ok: false, reason: shut.reason };
+    }
+    var why = problems.map(function(p) { return p.text; }).join('；');
+    var tools = problems.map(function(p) { return p.tool; }).filter(function(t, i, all) { return all.indexOf(t) === i; });
+    var back = docket.ret(item.id, why);
+    if (!back.ok) return { ok: false, reason: back.reason };
+    if (back.failed) return { ok: false, reason: item.id + ' 标未成：结案核退回 ' + docket.limits.returns + ' 次仍对不上（' + why + '）。这件以回执为准，经过不收，不用再办' };
+    return { ok: false, reason: item.id + ' 没结：结案核退回（第 ' + back.count + ' 次；退回 ' + docket.limits.returns + ' 次后再对不上就标未成）。' +
+      why + '。补账（调 ' + tools.join('、') + '），或者改经过' };
+  }
+
   /**
    * 登记一个写口（tm-referee-write-*.js 装载时调）。重名的到开推演时由工具登记处拦（ToolSpec 重名）。
-   * @param {{name:string, description:string, parameters:object, field:string, look:function, run:function}} kind
+   * @param {{name:string, description:string, parameters:object, field:string, look:function, run:function, check?:function}} kind
    *   look(input, kit, how) 同步，落之前认清要写的是什么：回 { keys:[要写的那几样的键], …run 要用的 }，写前闸照 keys 先看后写；
    *     不必写、写不了的回 { stop: { ok, text, reason } }（认不出、同名、早已如此……），不过闸、不落。
    *   run(input, kit, how) 同步，how.look 是 look 回的：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）
+   *   check(account, rows, kit) 可缺，结案核（推2-5）：这件的经过 account 里写了、这一类的账和世上都没有的，一样回一条 { text }；
+   *     rows 是这件下这个写口落了的账。对不上的那件当场退回，回执叫模型调这个写口补账，或者改经过
    */
   function define(kind) {
     if (!kind || typeof kind.look !== 'function' || typeof kind.run !== 'function') throw new Error('写口要有 look 和 run：' + str(kind && kind.name));
@@ -253,7 +299,8 @@
   /**
    * 一次推演的写口：登记了的都给，按来处开关由写前闸拦。
    * @param {{closed?:Object<string,string[]>}} [opts] closed：来处 → 这类件关掉的写口。过渡期不给，全开（3.17）
-   * @returns {{tools:object[], book:object}} tools 交给 createRun；book 是这次推演落了的账
+   * @returns {{tools:object[], book:object, closeMatter:function}} tools 交给 createRun；book 是这次推演落了的账；
+   *   closeMatter(ctx, 件号, { account, result }) 是结案的工具调的（推3）：先过结案核，对得上才结，回工具的回音
    */
   function create(opts) {
     opts = opts || {};
@@ -270,7 +317,7 @@
         handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed); }
       };
     });
-    return { tools: tools, book: book };
+    return { tools: tools, book: book, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book); } };
   }
 
   Referee.Writes = { define: define, create: create, now: now, show: show };

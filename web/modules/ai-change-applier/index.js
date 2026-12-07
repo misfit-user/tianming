@@ -20,6 +20,10 @@ export function buildAIChangeApplier(deps) {
     runAtomicMutation: reconcile.runAtomicMutation,
     sensitiveCharFieldSourced: validators._sensitiveCharFieldSourced
   });
+  // 校验器的扫法另给裁判的结案核用（推演两分·推2-5）：拿一件的经过来扫，跟主写回的校验器是同一份
+  core.facade.narrativeChecks = Object.freeze({
+    personnelMentions: validators._personnelMentionsIn
+  });
   return {
     facade: core.facade,
     legacyExports: Object.assign({}, core.legacyExports, reconcile.legacyExports)

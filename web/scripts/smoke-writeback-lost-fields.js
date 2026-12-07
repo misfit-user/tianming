@@ -81,6 +81,17 @@ async function main() {
     ok(eventBookMentions(G, /采买火器/), '采买军备：事件簿记了采买');
   }
 
+  // ── 改换门庭 allegiance_changes：人物因当回合事由改投他势力 ──
+  // 叙事留空：叙事扫描另有一条按动词补漏的路，这里只看结构化的这份落没落
+  {
+    const { G } = await runWriteBack(null, {
+      allegiance_changes: [{ character: '周延儒', newFaction: '浙党', reason: '为温体仁所策反，改投浙党', type: 'defect' }]
+    });
+    const zhou = G.chars.find((c) => c.name === '周延儒');
+    ok(zhou && zhou.faction === '浙党', '改换门庭：周延儒改投了浙党（现属 ' + (zhou && zhou.faction) + '）');
+    ok(eventBookMentions(G, /改换门庭/), '改换门庭：事件簿记了改投');
+  }
+
   console.log('[smoke-writeback-lost-fields] PASS assertions=' + assertions);
   process.exit(0);
 }

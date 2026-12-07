@@ -49,7 +49,7 @@ const ROWS = [
   ['merit_changes', '人物', { note: '政绩功过' }],
   ['captive_release', '人物'],
   ['goal_updates', '人物', { note: '人物的目标' }],
-  ['allegiance_changes', '人物', { why: '提示词要了、落账器也认，主写回交给落账器的那份清单没列它（12-07 实测：直接交落账器能落，走过回合回写一声不响丢了）' }],
+  ['allegiance_changes', '人物', { note: '改换门庭（人物改投他势力）' }],
   ['harem_events', '人物', { note: '只认玩家那一方（GM.harem）；有孕、生、死、位号、宠遇混在一起：生归新人入册，死归生死' }],
 
   // —— 关系 ——

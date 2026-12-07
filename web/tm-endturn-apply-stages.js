@@ -495,6 +495,9 @@ inst._imprisonedTurn = GM.turn||0;
               // 采买军备：提示词让玩家下诏市买、外购时写，应用器有现成的一段（按市价扣国库银、国库不继就减采）；
               //   这份清单原先漏了它，AI 写的采买从没落过账
               armory_procurement: Array.isArray(p1.armory_procurement) ? p1.armory_procurement : [],
+              // 改换门庭：提示词让人物因当回合事由改投他势力时写，应用器有现成的一段（缘由里没事由、也无诏令朝议来源的不落）；
+              //   这份清单原先漏了它，只剩叙事扫描按动词补漏的那条路
+              allegiance_changes: Array.isArray(p1.allegiance_changes) ? p1.allegiance_changes : [],
               // 兜底：AI 常只写 personnel_changes (展示用) 而不写 office_assignments — applier 里做备胎消费
               personnel_changes: Array.isArray(p1.personnel_changes) ? p1.personnel_changes : [],
               // 问天 directive 合规回报

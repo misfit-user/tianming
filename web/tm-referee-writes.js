@@ -6,7 +6,7 @@
 // 拍快照，里层要把外层懒拷的整张地图先深拷一遍——推2-1 压测，天启剧本拼长历史的大世界，套着一笔 0.29 秒，不套 0.05 秒。
 // 回执写谁（哪一方的）、哪一项、原来、现在；认不出的名字不落，给近似候选。
 // 落了的那笔记进账簿（book），归在它办的那件下：写明件号就归那件，没写就归调卷开着的那件；都没有不落。结案核用（推2-5）。
-// 裁判管天下，不限一方（第三章开头）：人从各方一起认，回执写明是哪一方的。
+// 裁判管天下，不限一方（第三章开头）：人、势力从各方一起认，写明了哪一方就只在那一方里认（认对象，推2b-2），回执写明是哪一方的。
 //
 // 写前闸（推2-4，3.7），落之前依次过：
 //   按来处开关：这一件的来处（案单上的 from）关了这个写口，不落。过渡期全开（3.17）；演员接手一块，关一块（第八章）。
@@ -35,14 +35,21 @@
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
   function world() { return global.GM; }
 
-  // ─── 认人：各方的人一起认 ───
+  // ─── 认对象（推2b-2）：人、势力共用一套认法，各方的一起认 ───
+  // 有编号认编号；按名字只在写明的那一方里认，没写哪一方就各方一起认；重名的列候选，带哪一方和编号；认不出的写明，给近似候选。
+  // 又名、近似的不猜。一类东西在 SORTS 登记：名册、挂在哪一方、怎么称呼。
   function people() { var g = world(); return g && Array.isArray(g.chars) ? g.chars.filter(Boolean) : []; }
+  function factions() { var g = world(); return g && Array.isArray(g.facs) ? g.facs.filter(Boolean) : []; }
   function dead(ch) { return ch.alive === false || ch.dead === true; }
-  // 哪一方的：势力编号（原生开局）或势力名（旧式）
+  // 挂在哪个势力：势力编号（原生开局）或势力名（旧式）。认不出回 null
+  function facOf(x) {
+    var all = factions();
+    return (x.factionId != null && all.find(function(f) { return f.id === x.factionId; })) ||
+      (x.faction && all.find(function(f) { return f.name === x.faction || f.id === x.faction; })) || null;
+  }
+  // 哪一方的（势力名）
   function sideOf(ch) {
-    var g = world(), facs = g && Array.isArray(g.facs) ? g.facs : [];
-    var fac = (ch.factionId != null && facs.find(function(f) { return f && f.id === ch.factionId; })) ||
-      (ch.faction && facs.find(function(f) { return f && (f.name === ch.faction || f.id === ch.faction); }));
+    var fac = facOf(ch);
     return str(fac && fac.name || ch.faction || ch.factionName) || '无所属';
   }
   function titleOf(ch) { return str(ch.officialTitle || ch.title || ch.position); }
@@ -53,7 +60,21 @@
     if (dead(ch)) bits.push('已殁');
     return str(ch.name) + '（' + bits.join('·') + '）' + (withId && ch.id != null ? '〔' + ch.id + '〕' : '');
   }
+  // 势力：「后金」；同名的带编号
+  function facLabel(f, withId) { return str(f.name) + (withId && f.id != null ? '〔' + f.id + '〕' : ''); }
   function aliasesOf(ch) { return [].concat(ch.aliases || [], ch.formerNames || [], ch._aliases || [], ch.zi || []).map(str).filter(Boolean); }
+  // who 没写时问的，what 认不出时那句里的类名，where 不限一方时在哪儿找，unit 几个的量词；side 挂在哪个势力（势力回它本身）；
+  // also 近似候选里排最前的那种对上了没有（人是又名），对上了回候选后面的那句注
+  var SORTS = {
+    char: { who: '谁', what: '', where: '名册里', unit: '位', list: people, side: facOf, label: label,
+      also: function(ch, key) { return aliasesOf(ch).indexOf(key) >= 0 ? '又名「' + key + '」' : ''; } },
+    fac: { who: '哪个势力', what: '势力', where: '各势力里', unit: '个', list: factions, side: function(f) { return f; }, label: facLabel,
+      also: function() { return ''; } }
+  };
+  function sortOf(sort) {
+    if (!Object.prototype.hasOwnProperty.call(SORTS, sort)) throw new Error('认不出要认的是哪类东西：' + sort);
+    return SORTS[sort];
+  }
   function bare(s) { return str(s).replace(/[\s·\-—、，。（）()]/g, ''); }
   function oneOff(a, b) {
     if (a.length !== b.length || a.length < 2) return false;
@@ -61,44 +82,63 @@
     for (var i = 0; i < a.length; i++) if (a[i] !== b[i] && ++diff > 1) return false;
     return diff === 1;
   }
-  // 近似候选：又名 > 差一个字 > 互相包含（去了空格标点比）；同分照名册先后，至多 NEAR 个。死了的照列，标「已殁」
-  function nearPeople(key, all) {
+  // 各方里和它同名的别的
+  function twinsOf(x, all) { return all.filter(function(o) { return o !== x && str(o.name) === str(x.name); }); }
+  // 近似候选：also 对上的（人是又名）> 差一个字 > 互相包含（去了空格标点比）；同分照名册先后，至多 NEAR 个。死了的照列，标「已殁」
+  // pool 是在哪些里找（写明了哪一方就只那一方的），all 是各方全部：各方有同名的就带编号
+  function nearOf(S, key, pool, all) {
     var k = bare(key), rows = [];
-    all.forEach(function(ch, i) {
-      var name = bare(ch.name), score = -1, note = '';
+    pool.forEach(function(x, i) {
+      var name = bare(x.name), score = -1, note = '';
       if (!name) return;
-      if (aliasesOf(ch).indexOf(key) >= 0) { score = 0; note = '又名「' + key + '」'; }
+      if ((note = S.also(x, key))) score = 0;
       else if (oneOff(name, k)) score = 1;
       else if (k.length >= 2 && (name.indexOf(k) >= 0 || k.indexOf(name) >= 0)) score = 2;
-      if (score >= 0) rows.push({ ch: ch, score: score, i: i, note: note });
+      if (score >= 0) rows.push({ x: x, score: score, i: i, note: note });
     });
     rows.sort(function(a, b) { return a.score - b.score || a.i - b.i; });
-    var picked = rows.slice(0, NEAR);
-    return picked.map(function(r) {
-      var twin = all.some(function(c) { return c !== r.ch && str(c.name) === str(r.ch.name); });
-      return label(r.ch, twin) + (r.note ? '，' + r.note : '');
-    });
+    return rows.slice(0, NEAR).map(function(r) { return S.label(r.x, twinsOf(r.x, all).length > 0) + (r.note ? '，' + r.note : ''); });
   }
   /**
-   * 认一个人：编号，或全名（名册里只有一位叫这个的）。又名、近似的不猜，给候选。
-   * @returns {{ch?:object, namesakes?:object[], many?:object[], near?:string[], error?:string}}
-   *   ch 认出的人；namesakes 和他同名的别人（照编号认出时）；many 全名对上好几位；near 认不出时的近似候选
+   * 认一样东西：编号，或全名（只有一个叫这个的）。写了哪一方，按名字只在那一方里认；编号不在写明的那一方的不认。
+   * @param {string} sort 哪一类：char 人，fac 势力
+   * @param {string} ref 编号或全名
+   * @param {string} [side] 哪一方：势力的编号或全名。不写就各方一起认
+   * @returns {{it?:object, namesakes?:object[], many?:object[], near?:string[], elsewhere?:object[], side:object|null, error?:string}}
+   *   it 认出的；namesakes 各方和它同名的别的；many 全名（或编号）对上好几个；near 认不出时的近似候选；
+   *   elsewhere 写明的那一方没有、别的方有叫这个的；side 写明的那一方（认出的势力），没写是 null
    */
-  function findPerson(ref) {
-    var key = str(ref), all = people();
-    if (!key) return { error: '没写是谁' };
-    var byId = all.filter(function(c) { return c.id != null && str(c.id) === key; });
-    if (byId.length === 1) return { ch: byId[0], namesakes: all.filter(function(c) { return c !== byId[0] && str(c.name) === str(byId[0].name); }) };
-    var byName = all.filter(function(c) { return str(c.name) === key; });
-    if (byName.length === 1) return { ch: byName[0], namesakes: [] };
-    if (byName.length > 1) return { many: byName };
-    return { near: nearPeople(key, all) };
+  function find(sort, ref, side) {
+    var S = sortOf(sort), key = str(ref), all = S.list(), fac = null;
+    if (!key) return { error: '没写是' + S.who, side: null };
+    if (str(side)) {
+      var at = find('fac', side);
+      if (!at.it) return { error: '认不出写明的那一方：' + missText('fac', side, at), side: null };
+      fac = at.it;
+    }
+    var byId = all.filter(function(x) { return x.id != null && str(x.id) === key; });
+    if (byId.length > 1) return { many: byId, side: fac }; // 编号重了（坏档）：列候选，不猜
+    if (byId.length === 1) {
+      if (fac && S.side(byId[0]) !== fac) return { error: '「' + key + '」是' + S.label(byId[0], true) + '，不在写明的' + fac.name + '那一方', side: fac };
+      return { it: byId[0], namesakes: twinsOf(byId[0], all), side: fac };
+    }
+    var pool = fac ? all.filter(function(x) { return S.side(x) === fac; }) : all;
+    var byName = pool.filter(function(x) { return str(x.name) === key; });
+    if (byName.length === 1) return { it: byName[0], namesakes: twinsOf(byName[0], all), side: fac };
+    if (byName.length > 1) return { many: byName, side: fac };
+    var out = { near: nearOf(S, key, pool, all), side: fac };
+    if (fac) out.elsewhere = all.filter(function(x) { return str(x.name) === key; });
+    return out;
   }
-  // 认不出、认不准时回执里的那句
-  function missText(ref, found) {
+  // 认不出、认不准时回执里的那句（find 回的照原样给）
+  function missText(sort, ref, found) {
+    var S = sortOf(sort), key = str(ref), where = found.side ? str(found.side.name) + '那一方' : '';
     if (found.error) return found.error;
-    if (found.many) return '名册里有' + found.many.length + '位「' + str(ref) + '」：' + found.many.map(function(c) { return label(c, true); }).join('；');
-    return '未找到「' + str(ref) + '」' + (found.near && found.near.length ? '；近似：' + found.near.join('；') : '；名册里没有相近的名字');
+    if (found.many) return (where || S.where) + '有' + found.many.length + S.unit + '「' + key + '」：' + found.many.map(function(x) { return S.label(x, true); }).join('；');
+    var text = where + '未找到' + S.what + '「' + key + '」', away = found.elsewhere || [];
+    if (away.length) text += '；别的方有：' + away.map(function(x) { return S.label(x, true); }).join('；');
+    if (found.near && found.near.length) return text + '；近似：' + found.near.join('；');
+    return away.length ? text : text + '；' + (where ? '那一方' : S.where) + '没有相近的名字';
   }
 
   // ─── 现值：先看后写比的就是它（3.7） ───
@@ -110,7 +150,7 @@
       (dead(ch) ? (ch._fakeDeath ? '诈死' : '已殁') : '在世');
   }
   var THINGS = Object.create(null); // 类别 → 认这一类、给现值
-  THINGS.char = function(ref) { var f = findPerson(ref); return f.ch ? { key: keyOf(f.ch), text: nowOfPerson(f.ch) } : null; };
+  THINGS.char = function(ref) { var f = find('char', ref); return f.it ? { key: keyOf(f.it), text: nowOfPerson(f.it) } : null; };
   /**
    * 一样东西的现值。ref 写「char:编号或全名」；认不出（没有、同名几位）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
@@ -183,7 +223,7 @@
   }
 
   // 写口拿到的工具箱
-  var KIT = { findPerson: findPerson, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions };
+  var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
@@ -324,5 +364,5 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show };
+  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText };
 })(typeof window !== 'undefined' ? window : globalThis);

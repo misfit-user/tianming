@@ -92,7 +92,7 @@ function defineTestKinds(c) {
   W.define({
     name: 'retitle', field: 'test', description: '（测试用）改官职',
     parameters: { type: 'object', properties: { who: { type: 'string' }, title: { type: 'string' }, matter: { type: 'string' } }, required: ['who', 'title'], additionalProperties: false },
-    look: (input, kit) => { const found = kit.findPerson(input.who); return found.ch ? { keys: [kit.keyOf(found.ch)], ch: found.ch } : { stop: { ok: false, reason: kit.missText(input.who, found) } }; },
+    look: (input, kit) => { const found = kit.find('char', input.who); return found.it ? { keys: [kit.keyOf(found.it)], ch: found.it } : { stop: { ok: false, reason: kit.missText('char', input.who, found) } }; },
     run: (input, kit, how) => { const was = how.look.ch.officialTitle; how.look.ch.officialTitle = input.title; return { ok: true, changed: true, text: was + ' → ' + input.title, entry: { title: input.title } }; }
   });
   W.define({
@@ -323,6 +323,36 @@ function conclude(w) {
     eq(plain(d.w.book.list()).map((e) => [e.who.id, e.who.side, e.row.characterId]), [['hj1', '后金', 'hj1'], ['mw1', '明', 'mw1']]);
     const twin = d.call({ who: 'w2', kind: '死', cause: '被斩' });
     need(!twin.ok && /同名的 王忠（明·知县）〔w1〕/.test(twin.reason), twin.reason);
+  });
+
+  await test('认对象（推2b-2）：写了哪一方（势力名或编号），按名字只在那一方里认，各方同名的照样报出来；那一方有几个同名的列候选；那一方没有、别的方有的写明；方认不出、编号不在写明的那一方都直说；势力照同一套认', async () => {
+    const legacy = load(null, legacyWorld()), W = legacy.TM.Referee.Writes;
+    const say = (X, sort, ref, side) => X.missText(sort, ref, X.find(sort, ref, side));
+    // 旧式开局：势力没有编号，写势力名
+    const hou = W.find('char', '王忠', '后金');
+    need(hou.it && hou.it.id === 'c-wz2', JSON.stringify(plain(hou)));
+    eq(plain(hou.namesakes).map((x) => x.id), ['c-wz1']); // 别的方同名的照样报：按名字落账的写口（生死）要看
+    let s = say(W, 'char', '王忠', '朝鲜');
+    need(s === '朝鲜那一方未找到「王忠」；别的方有：王忠（明·知县）〔c-wz1〕；王忠（后金·牛录额真）〔c-wz2〕', s);
+    s = say(W, 'char', '刘兴', '后金');
+    need(s === '后金那一方未找到「刘兴」；近似：刘兴祚（后金）', s);
+    s = say(W, 'char', '刘兴', '明');
+    need(s === '明那一方未找到「刘兴」；那一方没有相近的名字', s);
+    s = say(W, 'char', 'c-wz1', '后金');
+    need(s === '「c-wz1」是王忠（明·知县）〔c-wz1〕，不在写明的后金那一方', s);
+    s = say(W, 'char', '王忠', '后晋');
+    need(s === '认不出写明的那一方：未找到势力「后晋」；近似：后金', s);
+    need(W.find('fac', '朝鲜').it === legacy.GM.facs[2], '势力按名字认');
+    s = say(W, 'fac', ' ');
+    need(s === '没写是哪个势力', s);
+    legacy.GM.chars.push({ id: 'c-wz3', name: '王忠', alive: true, faction: '后金' });
+    s = say(W, 'char', '王忠', '后金');
+    need(s === '后金那一方有2位「王忠」：王忠（后金·牛录额真）〔c-wz2〕；王忠（后金）〔c-wz3〕', s);
+    // 原生开局：势力写编号也认
+    const native = load(null, nativeWorld()), N = native.TM.Referee.Writes;
+    const w2 = N.find('char', '王忠', 'houjin');
+    need(w2.it && w2.it.id === 'w2', JSON.stringify(plain(w2)));
+    need(N.find('fac', 'houjin').it === native.GM.facs[1], '势力按编号认');
   });
 
   await test('先看后写：没看过就写，这笔先不落，回执给现值；同一轮里再写一笔也不落（写的时候还没看到）；下一轮照现值再写就落', async () => {

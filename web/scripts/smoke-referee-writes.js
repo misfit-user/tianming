@@ -369,6 +369,30 @@ function conclude(w) {
     need(s === '后金那一方未找到军「代善」；那一方没有相近的名字', s);
   });
 
+  await test('认对象·党派与阶层：局中只记玩家那一方的，剧本没写势力的就是那一方的；写了别的一方、那一方一个也没有的，直说那一方局中没有这本账；跨势力的党派照它写的势力', async () => {
+    const c = load(null, legacyWorld()), W = c.TM.Referee.Writes;
+    const say = (sort, ref, side) => W.missText(sort, ref, W.find(sort, ref, side));
+    c.GM.facs[0].isPlayer = true;
+    c.GM.parties = [{ id: 'p-dl', name: '东林党', faction: '明' }, { id: 'p-x', name: '通虏派', faction: '后金', crossFaction: true }];
+    c.GM.classes = [{ id: 'k-sdf', name: '士大夫' }, { id: 'k-gj', name: '工匠', faction: '明' }];
+    need(W.find('class', '士大夫', '明').it.id === 'k-sdf', '没写势力的阶层算玩家那一方的');
+    let s = say('class', '大夫');
+    need(s === '未找到阶层「大夫」；近似：士大夫（明）', s);
+    s = say('class', '工匠', '后金');
+    need(s === '后金那一方局中没有阶层的账（局中只记玩家那一方的阶层）', s);
+    need(W.find('party', '通虏派', '后金').it.id === 'p-x', '跨势力的党派照它写的势力认');
+    s = say('party', '通虏派', '明');
+    need(s === '明那一方未找到党派「通虏派」；别的方有：通虏派（后金）〔p-x〕', s);
+    s = say('party', '东林党', '朝鲜');
+    need(s === '朝鲜那一方局中没有党派的账（局中只记玩家那一方的党派）', s);
+    c.GM.parties = [];
+    s = say('party', '东林党', '明');
+    need(s === '明那一方局中没有党派的账', s);
+    // 势力上没有标记的，照玩家信息里写的势力
+    c.GM.facs[0].isPlayer = false; c.P.playerInfo.factionName = '后金';
+    need(W.find('class', '士大夫', '后金').it.id === 'k-sdf', '照玩家信息认玩家那一方');
+  });
+
   await test('先看后写：没看过就写，这笔先不落，回执给现值；同一轮里再写一笔也不落（写的时候还没看到）；下一轮照现值再写就落', async () => {
     const m = model();
     const s = await stub([

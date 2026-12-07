@@ -15,6 +15,7 @@
 - 仓根 `CLAUDE.md`（硬规矩）、`AGENTS.md`、`CONTRIBUTING.md`，以及 `web/docs/arch-guards.md`。
 - 下面的行号是 12-07 main（`f9e0adcc`）上的。动手前自己再核一遍，核出来不一样以代码为准。
 - 先把第三节提到的每一段代码读完再动手。遇到两种做法：选让各方一样的那种，不选改动少的那种。
+- 开工前、还没改任何东西的时候，先在 main 上跑两支金样（在 `web/` 下跑）：`node scripts/verify-writeback-golden.js`、`node scripts/verify-runmain-golden.js`，两支都要 PASS。这两支不在 CI 里，坏过一阵没人发现，12-07 才修好重录。不是 PASS 就停下，贴输出原文汇报；不许自己改金样脚本，也不许重录。
 - 先跑一遍本目录的两支复现脚本（在仓根跑），看清毛病是什么样子：
   - `node docs/gefang-guan-20261207/repro-zhuangming.js`
   - `node docs/gefang-guan-20261207/repro-sirenzhanwei.js`
@@ -94,7 +95,7 @@
 ### 认「人是哪一方」
 
 - 原生开局按 `ch.factionId`。旧式开局按 `ch.faction`，写的是势力全名。三个官方剧本里每个人的 `faction` 都是势力全名；天启 217 人里 111 人另有 `factionId`。
-- 老夹具里有把党派名写进 `faction` 的（`web/scripts/verify-writeback-golden.js` :100 的「东林」），也有不写的（:102 的周延儒）。
+- 老夹具里有把党当势力的：`web/scripts/verify-writeback-golden.js` 的夹具，`facs` 里是「东林」「浙党」，都没有 id；韩旷写 `faction: '东林'`，周延儒没写 `faction`。
 
 ## 四、一期做完是这个样子
 
@@ -103,7 +104,7 @@
 3. 任、免、调走同一段代码，后果各方一样算。要靠某本账才有的后果（功名门槛招来的言官清议、皇威），那一方有这本账才算；没有就在回执里写明没算、为什么，绝不算到玩家头上。
 4. 人离任（死、下狱、改投、流放、致仕），各方树上的位一起清。
 5. 写回认「哪一方」：任免的那一行可以写明 `faction`、`positionId`。认不出、对不上就不落，写明原因。
-6. 玩家那一方的行为逐字不变，用金样证明。
+6. 玩家那一方的行为逐字不变，用金样加对拍证明（见第七节第 7 条）。
 7. 玩家的铨选面板、诏令任官、官制改革、科举授官、世袭承袭、切换势力：一期只出方案（第六刀），不写代码。
 
 ## 五、分刀
@@ -130,7 +131,7 @@
   - 几方都找得到：`{ok:false, code:'ambiguous-faction', candidates}`，各方找到的位都列出来。
   - 都找不到：`no-seat`。
   - 不许因为「没写」就当玩家那一方的事办。
-  - 为什么不只认全名：金样夹具里周延儒没写所属，`personnel_changes` 写「升礼部侍郎」，现在靠「被含名」落到树上的「侍郎」。只认全名，这条金样就变了。
+  - 为什么不只认全名：现在不管哪一方的人，都是用这套找法在朝廷的树里找位。无所属的人只要改成只认全名，玩家那一方的找位结果就变了（第七节第 7 条的对拍会变）。含名、被含名会撞错位，归第六刀出方案，一期不改。
 
 改朝廷那条路的找位，人是哪一方就在哪一方的树里找：
 
@@ -223,7 +224,7 @@
 - 写进 `docs/gefang-guan-20261207/`，写完停下等审。方案要回答：
   - 玩家的铨选面板、诏令任官、官制改革（设署设职）、科举授官、世袭承袭，以及第三节其余直接写在任名单的地方，怎么都改走这一条路，怎么做到各方一样。
   - 玩家切换势力时，「玩家那一方的树」怎么跟着换（原生开局已经是同一个对象，tm-start-world.js :365–368、:534–539）。
-  - 同一棵树里含名撞上多个位（写「侍郎」，礼部有左、右侍郎；写「总兵」，朝廷有十来个总兵），现在取树上第一个，可能挤掉不相干的人。一期不改，因为改了玩家那一方的金样会变。方案里给出怎么改、金样怎么处理。
+  - 同一棵树里含名撞上多个位（写「侍郎」，礼部有左、右侍郎；写「总兵」，朝廷有十来个总兵），现在取树上第一个，可能挤掉不相干的人。一期不改，因为改了玩家那一方的找位结果会变（对拍会变）。方案里给出怎么改、对拍怎么处理。
   - 无所属的人任了某一方的官，要不要就此记为那一方的人；有所属的人被别的势力任官（先改投再任，还是任官即改投）。
   - 分几刀，每刀怎么验收。
 
@@ -255,7 +256,7 @@ applyAITurnChanges({_strictValidation:true, office_assignments:[{faction?, chara
    - 不用 `|| ''`、`|| null` 把「认不出」当成「无所属」。无所属只有两种：`faction` 真没写，或写的不是任何势力。两种分开报。
    - 不用 `Math.max(0, …)` 之类悄悄夹掉对不上的数。
 3. 不加开关，不留两套：不加「默认关、零回归」的 flag，不让旧代码和新代码两套并存。玩家专用的那段要改成调通用的那段：是改旧代码，不是在旁边另加一段。
-4. 改旧代码、迁存档数据，是这件活本身，不是要回避的风险。不要因为「可能有回归」就只加新代码不改旧的，也不要停下来问要不要做。回归靠金样和测试兜住，你要做的是把金样和测试跑全。
+4. 改旧代码、迁存档数据，是这件活本身，不是要回避的风险。不要因为「可能有回归」就只加新代码不改旧的，也不要停下来问要不要做。回归靠金样、对拍和测试兜住，你要做的是把它们跑全。
 5. 不偷工：每刀都要覆盖到下面这些，每样都有测试：
    - 旧式开局（`GM.officeTree` 加 `fac.officeTree`）和原生开局（`nativeWorld.offices`）；
    - 玩家那一方，加至少一个别的势力；
@@ -269,7 +270,11 @@ applyAITurnChanges({_strictValidation:true, office_assignments:[{faction?, chara
    - 为了过而改旧测试的期望。旧期望真错了，在汇报里逐条说明为什么错；
    - 往 `web/scripts/arch-baselines/smoke-skip.json` 加跳过，或者 WAIVE；
    - 用 `--update` / `--record` 放宽或重录任何基线、金样。棘轮只许收紧。
-7. 玩家那一方逐字不变：`verify-writeback-golden.js`、`verify-runmain-golden.js` 不重录，全过。修撞名真要让某条金样变，就停下汇报：哪一条、旧结果为什么错，等仓主定，不许自己重录。
+7. 玩家那一方逐字不变，金样和对拍两样都要：
+   - 金样：`verify-writeback-golden.js`、`verify-runmain-golden.js` 不重录，全过（开工前先在 main 上跑过，见第二节）。
+   - 金样只是一张粗网，碰不到你要改的找位和任免。写回金样把落账器 `applyAITurnChanges` 换成了桩，夹具里的 `office_assignments` 只记了「交给落账器 1 条」，`personnel_changes` 只原样抄进本回合的记录，树一个字没动；`office_changes` 那条也只走了找不到位的退路（夹具没装 `tm-office-system.js`，树上也没有礼部），只改了人物的官衔。开局金样只录 AI 那几次调用的提示词和解析结果，罐头回答里 `personnel_changes` 是空的。
+   - 所以玩家那一方要另做对拍。先写对拍脚本，在没改过的 main 上把玩家那一方的这些情形跑一遍，结果录成夹具：任、免、调、升、降；全名、含名、被含名找位，带 dept 和不带；额满罢最早上任的；功名门槛招来的清议和皇威；死、下狱、改投、流放、致仕离任；事件簿和 `G._turnReport` 的条目；旧式开局、原生开局各一遍。脚本和夹具单独一个提交，在第一处改动之前，不夹带别的改动，汇报里给出这个提交号。之后每刀断言逐字一样。每刀验收里说到金样的地方、写「跟改前逐字一样」的地方，都连这支对拍一起算。
+   - 修撞名真要让金样或对拍变，就停下汇报：哪一条、旧结果为什么错，等仓主定，不许自己重录。
 8. 新逻辑放新文件。新文件加进 `web/index.html` 的脚本区，然后在仓根跑 `node scripts/regen-derived.js` 更新派生文件。派生文件不手改。
 9. 不碰这些：
    - `web/tm-referee*.js`、`web/scripts/smoke-referee-*.js`、`web/scripts/lib-referee-stub.js`（裁判那边在做）；
@@ -292,6 +297,7 @@ applyAITurnChanges({_strictValidation:true, office_assignments:[{faction?, chara
    - `node scripts/lint-arch-all.js`
    - `node scripts/verify-writeback-golden.js`
    - `node scripts/verify-runmain-golden.js`
+   - 玩家那一方的对拍（第七节第 7 条）：命令和输出，外加录夹具那个提交号
    - `node scripts/run-smokes.js --grep office`，以及 `--grep appoint`、`--grep personnel`、`--grep political`、`--grep npc`、`--grep native`、`--grep death`
    - `node scripts/ci-smokes.js --jobs 2`（全量，贴最后的汇总行）
    - `node scripts/regen-derived.js --check`（在仓根跑）

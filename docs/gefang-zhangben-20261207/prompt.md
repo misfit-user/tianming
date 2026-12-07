@@ -13,6 +13,7 @@
 - 仓根 `CLAUDE.md`（硬规矩）、`AGENTS.md`、`CONTRIBUTING.md`，以及 `web/docs/arch-guards.md`。
 - 下面的行号是 12-07 main（`20a1f4bf`）上的。动手前自己再核一遍，核出来不一样以代码为准。
 - 先把第三节提到的每一段代码读完再动手。遇到两种做法：选让各方一样的那种，不选改动少的那种。
+- 开工前、还没改任何东西的时候，先在 main 上跑两支金样（在 `web/` 下跑）：`node scripts/verify-writeback-golden.js`、`node scripts/verify-runmain-golden.js`，两支都要 PASS。这两支不在 CI 里，坏过一阵没人发现，12-07 才修好重录。不是 PASS 就停下，贴输出原文汇报；不许自己改金样脚本，也不许重录。
 
 ## 三、现状（已查实）
 
@@ -68,7 +69,7 @@
 2. 只有一处知道「玩家那一方的公库是 `GM.guoku`、私库是 `GM.neitang`」，就是新模块 `TM.FactionBooks`。别处一律经它取账，不再各自判断谁是玩家。以后切换势力，只改这一处。
 3. 写各方账的地方（收、支、调拨、年例）走同一个写口，语义跟玩家那一方现在完全一样。是同一段代码，不是抄一份。
 4. 财政写回认「哪一方」；各方的年例每回合用同一段代码结；同一方的两本账之间能调拨。
-5. 玩家那一方的行为逐字不变，用金样证明。别的势力每回合自己结算出来的数目不变，用迁成账本前后的对拍证明。
+5. 玩家那一方的行为逐字不变，用金样加对拍证明（见第七节第 7 条）。别的势力每回合自己结算出来的数目不变，用迁成账本前后的对拍证明。
 6. 税制、币制挂到各方：一期只出方案（第六刀），不写代码。
 
 ## 五、分刀
@@ -113,7 +114,7 @@
 ### 刀三：财政写回认「哪一方」
 
 - **加 `faction`**：`fiscal_adjustments` 的每条可以带 `faction`（势力 id 或全名）。
-  - 不带，或者带的就是玩家那一方：跟现在一模一样（金样证明）。
+  - 不带，或者带的就是玩家那一方：跟现在一模一样（金样加对拍证明，见第七节第 7 条）。
   - 带别的势力：`guoku`、`neitang`、`province:X` 分别落到那一方的公库、私库、地方库。走同一段代码，以下全都一样：
     - 一次性的立即入账；
     - 不够时拨到见底、记欠；
@@ -189,7 +190,7 @@ applyAITurnChanges({_strictValidation:true, treasury_transfers:[{faction, from, 
    - 不用 `|| 0`、`|| {}` 把「没有这本账」「读不到库存」当成零或空。本期收支这类计数字段，没有时从 0 记起，不在此列。
    - 不用 `Math.max(0, …)` 悄悄夹掉超支。超支照刀二的语义记欠。
 3. 不加开关，不留两套：不加「默认关、零回归」的 flag，不让旧代码和新代码两套并存。玩家专用的那段要改成调通用的那段：是改旧代码，不是在旁边另加一段。
-4. 改旧代码、迁存档数据，是这件活本身，不是要回避的风险。不要因为「可能有回归」就只加新代码不改旧的，也不要停下来问要不要做。回归靠金样和测试兜住，你要做的是把金样和测试跑全。
+4. 改旧代码、迁存档数据，是这件活本身，不是要回避的风险。不要因为「可能有回归」就只加新代码不改旧的，也不要停下来问要不要做。回归靠金样、对拍和测试兜住，你要做的是把它们跑全。
 5. 不偷工：每刀都要覆盖到下面这些，每样都有测试：
    - 四种记法（旧式数字、fiscal-profile、统一记账加公账、原生账户），再加玩家那一方；
    - 银、粮、布三样；
@@ -202,7 +203,11 @@ applyAITurnChanges({_strictValidation:true, treasury_transfers:[{faction, from, 
    - 为了过而改旧测试的期望。旧期望真错了，在汇报里逐条说明为什么错；
    - 往 `web/scripts/arch-baselines/smoke-skip.json` 加跳过，或者 WAIVE；
    - 用 `--update` / `--record` 放宽或重录任何基线、金样。棘轮只许收紧。
-7. 玩家那一方逐字不变：`verify-writeback-golden.js`、`verify-runmain-golden.js` 不重录，全过。
+7. 玩家那一方逐字不变，金样和对拍两样都要：
+   - 金样：`verify-writeback-golden.js`、`verify-runmain-golden.js` 不重录，全过（开工前先在 main 上跑过，见第二节）。
+   - 金样只是一张粗网，碰不到你要改的落账。写回金样把落账器 `applyAITurnChanges` 换成了桩，夹具里那条 `fiscal_adjustments` 只记了「交给落账器 1 条」，没落到任何库上；开局金样只录 AI 那几次调用的提示词和解析结果，罐头回答里 `fiscal_adjustments` 是空的。
+   - 所以玩家那一方要另做对拍。先写对拍脚本，在没改过的 main 上把玩家那一方的这些情形跑一遍，结果录成夹具：公库、私库、地方库；银、粮、布；收、支；不够时拨到见底、记欠；裁减用度闸、金额相称闸；事件簿和 `G._turnReport` 的条目；年例、停年例；公私互拨。脚本和夹具单独一个提交，在第一处改动之前，不夹带别的改动，汇报里给出这个提交号。之后每刀断言逐字一样。每刀验收里说到金样的地方，都连这支对拍一起算。
+   - 真要让金样或对拍变，就停下汇报：哪一条、变前变后各是什么、为什么该变，等仓主定，不许自己重录。
 8. 新逻辑放新文件。新文件加进 `web/index.html` 的脚本区，然后在仓根跑 `node scripts/regen-derived.js` 更新派生文件。派生文件不手改。
 9. 不碰这些：
    - `web/tm-referee*.js`、`web/scripts/smoke-referee-*.js`、`web/scripts/lib-referee-stub.js`（裁判那边在做）；
@@ -224,6 +229,7 @@ applyAITurnChanges({_strictValidation:true, treasury_transfers:[{faction, from, 
    - `node scripts/lint-arch-all.js`
    - `node scripts/verify-writeback-golden.js`
    - `node scripts/verify-runmain-golden.js`
+   - 玩家那一方的对拍（第七节第 7 条）：命令和输出，外加录夹具那个提交号
    - `node scripts/run-smokes.js --grep fiscal`，以及 `--grep guoku`、`--grep treasury`、`--grep faction-npc`、`--grep native`
    - `node scripts/ci-smokes.js --jobs 2`（全量，贴最后的汇总行）
    - `node scripts/regen-derived.js --check`（在仓根跑）

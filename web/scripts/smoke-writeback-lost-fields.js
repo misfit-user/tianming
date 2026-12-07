@@ -92,6 +92,18 @@ async function main() {
     ok(eventBookMentions(G, /改换门庭/), '改换门庭：事件簿记了改投');
   }
 
+  // ── 改革力度 reform_effects：玩家本回合下了财政改革，AI 按情境给力度 ──
+  // 改革本身不靠它：应用器照本回合的改革清单拨开关，AI 给了力度用 AI 的（夹护栏），没给走粗保底。
+  // 这里玩家下的是盐政改革，AI 判减税（rateDelta 为负）；粗保底是加税，税率往哪边走就看出用的是谁的
+  {
+    const { G } = await runWriteBack(
+      { _turnFiscalReforms: [{ type: 'saltreform' }], policies: { saltTaxRate: 0.4 } },
+      { reform_effects: [{ type: 'saltreform', rateDelta: -0.1, reason: '盐引壅滞，减课以通商' }] }
+    );
+    ok(Array.isArray(G._turnFiscalReforms) && G._turnFiscalReforms.length === 0, '改革力度：本回合的改革清单消费掉了');
+    ok(G.policies.saltTaxRate < 0.4, '改革力度：盐课照 AI 判的减了（现 ' + G.policies.saltTaxRate + '），不是粗保底的加');
+  }
+
   console.log('[smoke-writeback-lost-fields] PASS assertions=' + assertions);
   process.exit(0);
 }

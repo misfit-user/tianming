@@ -498,6 +498,9 @@ inst._imprisonedTurn = GM.turn||0;
               // 改换门庭：提示词让人物因当回合事由改投他势力时写，应用器有现成的一段（缘由里没事由、也无诏令朝议来源的不落）；
               //   这份清单原先漏了它，只剩叙事扫描按动词补漏的那条路
               allegiance_changes: Array.isArray(p1.allegiance_changes) ? p1.allegiance_changes : [],
+              // 改革力度：玩家本回合下了财政改革，提示词让 AI 按情境给力度；应用器照改革清单拨开关时，给了用 AI 的（夹护栏），没给走粗保底。
+              //   这份清单原先漏了它，改革照落，力度永远是粗保底
+              reform_effects: Array.isArray(p1.reform_effects) ? p1.reform_effects : [],
               // 兜底：AI 常只写 personnel_changes (展示用) 而不写 office_assignments — applier 里做备胎消费
               personnel_changes: Array.isArray(p1.personnel_changes) ? p1.personnel_changes : [],
               // 问天 directive 合规回报

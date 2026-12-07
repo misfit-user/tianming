@@ -39,7 +39,7 @@ const ROWS = [
   ['currency_adjustments', '钱粮'],
   ['central_local_actions', '钱粮'],
   ['resource_changes', '钱粮', { note: '剧本变量里带单位的实数（如国库）归钱粮，0～100 的指数归势' }],
-  ['reform_effects', '钱粮', { why: '提示词要了、落账器也认，主写回交给落账器的那份清单没列它' }],
+  ['reform_effects', '钱粮', { note: '玩家下的财政改革的力度；改革本身照改革清单落，没给力度走粗保底' }],
 
   // —— 人物 ——
   ['char_updates', '人物'],

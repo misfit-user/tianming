@@ -158,12 +158,12 @@ const closeBoth = (m) => m.use([['close', { id: 'm1', account: '拨粮赈济' }]
 
 // 请求里的第一条消息（主裁判的开场，或子裁判的【分办】）
 const firstText = (row) => row.body.messages[0].content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-// 并着办时几位的请求交错到桩上：按请求里的第一条消息认是谁（主裁判，或子裁判 sN），各照各的脚本（stub 的 route）。
+// 并着办时几位的请求交错到桩上：按请求里的第一条消息认是谁（主裁判，或子裁判 sN、拒答单办的 jN），各照各的脚本（stub 的 route）。
 // delay[谁] 是桩回答前等多久（毫秒），造「谁的回答先到」；peak 是同一时刻桩上压着几个没回的请求
 function routed(scripts, delay) {
   const count = {}, arrived = [];
   let open = 0, peak = 0;
-  const who = (row) => { const m = firstText(row).match(/你是子裁判 (s\d+)/); return m ? m[1] : 'main'; };
+  const who = (row) => { const m = firstText(row).match(/你是子裁判 ([sj]\d+)/); return m ? m[1] : 'main'; };
   return {
     arrived, peak: () => peak,
     route: (row) => {

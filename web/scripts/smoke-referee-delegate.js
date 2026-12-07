@@ -5,7 +5,7 @@
 // 不能再分；交回每件的着落、结案摘要、落账几条、它增补的件、它末了的话；上限、用量和主裁判共用；喊停连带。
 // 桩模型、桩世界见 lib-referee-stub.js：主裁判和子裁判发到同一个桩服务器，一位一位办时请求的先后是定的，照脚本排。
 'use strict';
-const { need, plain, eq, model, lastResults, noViolations, session, closeBoth, firstText, routed } = require('./lib-referee-stub');
+const { need, plain, eq, model, lastText, lastResults, noViolations, session, closeBoth, firstText, routed } = require('./lib-referee-stub');
 
 let pass = 0, fail = 0;
 async function test(name, fn) {
@@ -349,6 +349,93 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     need(again.stop.reason === 'done', JSON.stringify(again.stop));
     noViolations(t.s);
     await t.s.close();
+  });
+
+  await test('拒答单办：许了分办，拒的那件交一位子裁判（j1）另开一条只有这一件的对话再办，交回的接在主裁判下一轮；它再被拒就留案；子裁判自己拒答不再分，照旧提示只办这一件', async () => {
+    const m = model();
+    const seen = [];
+    const t = await session([m.use([['open', { id: 'm1' }]]), m.refuse(), m.use([['grain', { delta: -10 }], ['close', { id: 'm1', account: '拨粮' }]]), m.say('m1 办完。'),
+      m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')], { delegate: true, onEvent: (e) => seen.push(e) });
+    const r = await t.run.go();
+    noViolations(t.s);
+    need(r.stop.reason === 'done' && t.s.seen.length === 6, JSON.stringify([r.stop, t.s.seen.length]));
+    const [main1, , j1a, j1b, main3] = t.s.seen;
+    eq([j1a.body.system, j1a.body.tools], plain([main1.body.system, main1.body.tools]));
+    const first = firstText(j1a);
+    ['子裁判 j1', '- m1「赈济河南」〔在办〕（拒答 1 次）', '交代：这件在主裁判那里办的时候回答被拒了'].forEach((s) => need(first.includes(s), '缺「' + s + '」：\n' + first));
+    need(!first.includes('m2「议和」〔'), '别的件不在它的案单上');
+    need(resultOf(j1b, 0).text.startsWith('【回执 j1.r1·已落】粮 100 → 90'), resultOf(j1b, 0).text);
+    need(lastText(main3).includes('【拒答】上一轮的回答被拒了，没办成。已把 m1「赈济河南」单独拿出来，另开一条只有这一件的对话，交给子裁判 j1 办；它交回的：\n' +
+      '子裁判 j1 办完了，落账：已落 1：\n- m1「赈济河南」〔已结〕结案：拨粮\n它末了的话：m1 办完。'), lastText(main3));
+    // 单办不占主裁判的回执编号
+    eq(plain(t.run.receipts()).map((x) => x.id), ['r1', 'r2']);
+    eq(t.run.status().subs.map((x) => [x.name, x.stopped.reason]), [['j1', 'done']]);
+    eq(seen.filter((e) => e.type === 'refused').map((e) => e.data), [{ id: 'm1', count: 1, deferred: false, sub: 'j1' }]);
+    eq([t.run.docket.get('m1').status, t.run.docket.get('m1').refusals, t.w.grain, r.total.calls], ['closed', 1, 90, 6]);
+    await t.s.close();
+
+    // 单办的那位再被拒：这件拒答 2 次，留案；交回主裁判
+    const m2 = model();
+    const u = await session([m2.refuse(), m2.refuse(), m2.say('m1 办不了。'), m2.use([['close', { id: 'm2', account: '议和' }]]), m2.say('收工。')], { delegate: true });
+    const ru = await u.run.go();
+    noViolations(u.s);
+    need(ru.stop.reason === 'done' && u.s.seen.length === 5, JSON.stringify([ru.stop, u.s.seen.length]));
+    need(/【拒答】m1「赈济河南」拒答 2 次，已留案/.test(lastText(u.s.seen[2])), lastText(u.s.seen[2]));
+    need(lastText(u.s.seen[3]).includes('交给子裁判 j1 办；它交回的：\n子裁判 j1 办完了，没有写账：\n- m1「赈济河南」〔留案〕缘由：拒答 2 次'), lastText(u.s.seen[3]));
+    const m1 = u.run.docket.get('m1');
+    eq([m1.status, m1.by, m1.refusals, u.run.status().subs.map((x) => x.name)], ['deferred', 'refusal', 2, ['j1']]);
+    await u.s.close();
+
+    // 子裁判自己拒答：不能再分，提示这一轮只办这一件
+    const m3 = model();
+    const v = await session([m3.use([['delegate', { items: ['m1'] }]]), m3.refuse(), m3.use([['close', { id: 'm1', account: '拨粮' }]]), m3.say('m1 办完。'),
+      m3.use([['close', { id: 'm2', account: '议和' }]]), m3.say('收工。')], { delegate: true });
+    const rv = await v.run.go();
+    noViolations(v.s);
+    need(rv.stop.reason === 'done' && v.s.seen.length === 6, JSON.stringify([rv.stop, v.s.seen.length]));
+    need(/【拒答】上一轮的回答被拒了。先把 m1「赈济河南」单独拿出来办：这一轮只办这一件/.test(lastText(v.s.seen[2])), lastText(v.s.seen[2]));
+    eq([v.run.status().subs.map((x) => [x.name, x.stopped.reason]), v.run.docket.get('m1').refusals], [[['s1', 'done']], 1]);
+    await v.s.close();
+  });
+
+  await test('拒答单办：拒答一到玩家就喊停，那位还没开，接着办时再开；到了上限停着不开，调高了再开；那位停在半路、件没结，主裁判再被拒就留案，不再开第二位', async () => {
+    const steps = (m) => [m.use([['open', { id: 'm1' }]]), m.refuse(), m.use([['close', { id: 'm1', account: '拨粮' }]]), m.say('m1 办完。'),
+      m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')];
+    let t = null;
+    t = await session(steps(model()), { delegate: true, onEvent: (e) => { if (e.type === 'refused') t.run.stop(); } });
+    const r = await t.run.go();
+    need(r.stop.reason === 'aborted' && t.s.seen.length === 2 && !t.run.status().subs.length, JSON.stringify([r.stop, t.s.seen.length]));
+    const again = await t.run.go();
+    noViolations(t.s);
+    need(again.stop.reason === 'done' && t.s.seen.length === 6 && firstText(t.s.seen[2]).includes('子裁判 j1'), JSON.stringify([again.stop, t.s.seen.length]));
+    eq([t.run.status().subs.map((x) => [x.name, x.stopped.reason]), t.run.docket.get('m1').status], [[['j1', 'done']], 'closed']);
+    await t.s.close();
+
+    const u = await session(steps(model()), { delegate: true, limits: { calls: 2 } });
+    const ru = await u.run.go();
+    need(ru.stop.reason === 'limit' && u.s.seen.length === 2 && !u.run.status().subs.length, JSON.stringify([ru.stop, u.s.seen.length]));
+    u.run.limits.calls = 10;
+    const ru2 = await u.run.go();
+    noViolations(u.s);
+    need(ru2.stop.reason === 'done' && u.s.seen.length === 6, JSON.stringify([ru2.stop, u.s.seen.length]));
+    eq([u.run.status().subs.map((x) => [x.name, x.stopped.reason]), u.run.docket.get('m1').status], [[['j1', 'done']], 'closed']);
+    await u.s.close();
+
+    // j1 办到一半玩家喊停（halt），m1 没结；接着办，主裁判又被拒：m1 拒答 2 次留案，不再开 j2
+    const m = model();
+    const seen = [];
+    const v = await session([m.refuse(), m.use([['halt', {}]]), m.refuse(), m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')], { delegate: true, onEvent: (e) => seen.push(e) });
+    const rv = await v.run.go();
+    need(rv.stop.reason === 'aborted' && v.s.seen.length === 2, JSON.stringify([rv.stop, v.s.seen.length]));
+    eq(seen.filter((e) => e.type === 'request').length, 1, '喊停以后主裁判不再发请求');
+    const rv2 = await v.run.go();
+    noViolations(v.s);
+    need(rv2.stop.reason === 'done' && v.s.seen.length === 5, JSON.stringify([rv2.stop, v.s.seen.length]));
+    need(lastText(v.s.seen[2]).includes('子裁判 j1 停在半路（已叫停'), lastText(v.s.seen[2]));
+    eq(seen.filter((e) => e.type === 'refused').map((e) => e.data), [{ id: 'm1', count: 1, deferred: false, sub: 'j1' }, { id: 'm1', count: 2, deferred: true, sub: null }]);
+    const m1 = v.run.docket.get('m1');
+    eq([m1.status, m1.by, v.run.status().subs.map((x) => [x.name, x.stopped.reason])], ['deferred', 'refusal', [['j1', 'aborted']]]);
+    await v.s.close();
   });
 
   console.log('[smoke-referee-delegate] ' + pass + ' pass / ' + fail + ' fail');

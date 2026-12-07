@@ -29,7 +29,8 @@
 // 分办（推1e，3.10）：给了 delegate 就多一个分办工具，模型把几件交给子裁判（同一个循环，tm-referee-delegate.js）；
 // 一轮里连着的几次分办算一批。子裁判也有这个工具（工具清单和主裁判一字不差），调了只回「不能再分」。
 // 子裁判（sub）的回执编号带它的名字（s1.r3），用量算进这次推演的总数，上限照总数拦；几位并着办时一直拿着轮次
-// （sub.turn），只在等模型回答时让出，动手的先后只看轮次。
+// （sub.turn），只在等模型回答时让出，动手的先后只看轮次。许了分办的主裁判拒答时，拒的那件交一位子裁判（j1……）
+// 另开一条只有这一件的对话再办一次（3.12「拒答」）；没许分办的、子裁判自己拒答的，提示这一轮只办这一件。
 //
 // 推1b～推1e 全用桩模型测，不接管线：游戏里还没有地方调它。
 (function(global) {
@@ -184,7 +185,9 @@
       // 上下文（推1c）：calib 把估的分量折成接口报的 token；budget 撞过「上下文超长」会往下降；
       // summaries 是压前情时请模型写摘要的次数（花钱，算进调用上限）；recaps 是压过几次
       budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null,
-      fromLog: false // 这一轮的回答是照推演日志放的（续办），不是真调的
+      fromLog: false, // 这一轮的回答是照推演日志放的（续办），不是真调的
+      // 拒答单办（推1e）：retry 是拒了、还没开的那位（{ name, id }），下一轮开头开；retrySeq 给它们编号（j1、j2……）
+      retry: null, retrySeq: 0
     };
     var running = false, ctrl = null, closed = null; // closed：办完、就此收束、撤回了的那次停（这次推演已了）
 
@@ -221,6 +224,7 @@
       }
       return null;
     }
+    function limitStop(over) { return finish('limit', { limit: over, message: '到了设置里的上限（' + LIMIT_NAMES[over.kind] + ' ' + Math.round(over.used) + '/' + over.limit + '），这一轮已办完' }); }
     function usageNotes() {
       Object.keys(LIMIT_NAMES).forEach(function(k) {
         var cap = Number(limits[k]);
@@ -358,6 +362,21 @@
         var rec = kernel.makeReceipt(spec, { ok: o.ok, changed: o.wrote, text: o.text }, { id: p.rid, provenance: 'referee', calls: o.calls, tokens: o.tokens });
         return { result: keepReceipt(rec, p.call, receiptText(rec, { text: o.text }, ''), { tag: '', write: false, matters: o.matters, sub: p.name }), wrote: o.wrote };
       });
+    }
+    // 拒答单办（3.12「拒答」）：主裁判的回答被拒了，拒的那件另开一条只有这一件的对话，交给一位子裁判再办一次，名字照拒的先后
+    // （j1、j2……，不占回执编号）；它交回的接在下一轮发的最后一条后面。喊停在开它之前的（每轮开头先查喊停），它留着，
+    // 接着办时再开；新开的要花钱，到了上限就停着，调高了再开。日志里有它那份的（续办）是旧账，照放，不按上限拦（日志里没它那份的，
+    // 主裁判的日志也已放完：原来那次开过它才会有主裁判后面的日志）
+    async function retryAlone(signal) {
+      var r = state.retry, item = docket.get(r.id);
+      var job = { name: r.name, ids: [r.id], receipt: null, resume: resumeFor(r.name),
+        brief: '这件在主裁判那里办的时候回答被拒了，单独交给你另起一条对话再办一次。' };
+      if (!job.resume) { var over = overLimit(); if (over) return limitStop(over); }
+      await Delegate.runAll(delegateHost, [job], signal);
+      state.retry = null;
+      note('refused', '【拒答】上一轮的回答被拒了，没办成。已把 ' + r.id + '「' + item.title + '」单独拿出来，另开一条只有这一件的对话，交给子裁判 ' +
+        r.name + ' 办；它交回的：\n' + job.outcome.text);
+      return null;
     }
     // 续办：日志里有这位的（主裁判照日志放到分办这一轮开的），交给它照放它自己的那份；放完了的日志开的都是新编号，对不上名。
     // 真开了（track）才从 replay.subs 拿走：排着没开的那位的那份还算没放，这时不写日志（一位一位办时，前一位放完了、
@@ -639,8 +658,12 @@
         var cur = docket.current();
         if (!cur) return finish('done');
         var r = docket.refuse(cur.id);
-        emit('refused', { id: cur.id, count: r.count, deferred: r.deferred });
+        // 「单独拿出来再试一次」（3.12）：许分办的主裁判把这一件交给一位子裁判，另开一条只有这一件的对话（下一轮开头开）；
+        // 没许分办的、子裁判自己拒答的（不能再分），提示这一轮只办这一件。再拒就留案
+        var alone = !r.deferred && delegation ? { name: 'j' + (++state.retrySeq), id: cur.id } : null;
+        emit('refused', { id: cur.id, count: r.count, deferred: r.deferred, sub: alone ? alone.name : null });
         if (r.deferred) note('refused', '【拒答】' + cur.id + '「' + cur.title + '」拒答 ' + r.count + ' 次，已留案，下次推演再办。接着办别的。');
+        else if (alone) state.retry = alone;
         else note('refused', '【拒答】上一轮的回答被拒了。先把 ' + cur.id + '「' + cur.title + '」单独拿出来办：这一轮只办这一件，别的放后面。');
         return account(before, false);
       }
@@ -683,7 +706,6 @@
       if (parent) { if (parent.aborted) onParent(); else parent.addEventListener('abort', onParent, { once: true }); }
       state.goStart = now();
       state.stopped = null;
-      function limitStop(over) { return finish('limit', { limit: over, message: '到了设置里的上限（' + LIMIT_NAMES[over.kind] + ' ' + Math.round(over.used) + '/' + over.limit + '），这一轮已办完' }); }
       try {
         if (turn) await turn.take(); // 子裁判：轮到了才动手，办完了拿着轮次交回
         if (typeof callFn() !== 'function') return finish('config', { message: '多轮调法 callAIConversation 未加载' });
@@ -691,6 +713,12 @@
           if (signal.aborted) return finish('aborted');
           var ended = loggedEnd();
           if (ended) return ended;
+          // 拒答单办：放日志时也照样开（日志里有它那份就交给它照放），所以排在「日志放完」前头，它那份才不被丢开
+          if (state.retry) {
+            var alone = await retryAlone(signal);
+            if (alone) return alone;
+            continue;
+          }
           if (replay && !replay.ended && !replay.queue.length) endReplay(false);
           // 放日志的那几轮是旧账，不花钱，不按上限拦；放完了再按设置里的上限算
           var over = replaying() ? null : overLimit();

@@ -7,7 +7,7 @@
 // 「中途关了游戏」这样造：桩工具 nap 在掐断的那一盘里一直不回，世界停在那一步；重开是另起一盘（世界回到按键之前），
 // 带上推演日志续办，桩模型只备接着真办的那几次回答。对照是同一份脚本一口气办完的那一盘。
 'use strict';
-const { need, plain, eq, boot, model, lastText, noViolations, stub, fixture, session, closeBoth, routed } = require('./lib-referee-stub');
+const { need, plain, eq, boot, model, lastText, noViolations, stub, fixture, session, closeBoth, routed, firstText } = require('./lib-referee-stub');
 const { database } = require('./lib-recovery-vault-fixture');
 
 let pass = 0, fail = 0;
@@ -453,6 +453,44 @@ async function reopen(store, steps, extra, stubOpts) {
     eq(plain(b.run.conversation()), plain(ref.run.conversation()));
     eq(receipts(b.run), receipts(ref.run));
     await ref.s.close(); await b.s.close();
+  });
+
+  await test('续办（拒答单办）：单办的那位办到一半关了游戏，重开照日志放——主裁判放到拒答那一轮就开它、它照它那份放，不调模型、账不重复落；拒答一到就喊停、那位还没开的，关了重开和接着办一样开它', async () => {
+    const m = model();
+    const steps = [m.use([['open', { id: 'm1' }]]), m.refuse(), m.use([['grain', { delta: -10 }]]), m.use([['nap', {}], ['close', { id: 'm1', account: '拨粮' }]]), m.say('m1 办完。'),
+      m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')];
+    const ref = await straight(steps, { delegate: true });
+    need((await ref.run.go()).stop.reason === 'done', '对照办完');
+    const { t: a, store } = await crash(steps, { delegate: true });
+    eq(a.w.log, [-10]);
+    const row = await J.find(store, FP);
+    eq(row.entries.map((e) => (e.sub || 'main') + (e.end ? ':' + e.end.reason : '#' + e.req)), ['main#1', 'main#2', 'j1#1', 'j1#2']);
+    const { t: b } = await reopen(store, steps.slice(4), { delegate: true });
+    const rb = await b.run.go();
+    noViolations(b.s);
+    need(rb.stop.reason === 'done' && b.s.seen.length === 3, JSON.stringify([rb.stop, b.s.seen.length]));
+    eq([b.w.log, b.run.status().subs.map((x) => [x.name, x.stopped.reason])], [ref.w.log, [['j1', 'done']]]);
+    eq(plain(b.run.conversation()), plain(ref.run.conversation()));
+    eq(receipts(b.run), receipts(ref.run));
+    await ref.s.close(); await b.s.close();
+
+    // 拒答一到就喊停：接着办的对照；写着日志的那盘喊停后关了，重开续办
+    const halted = (m2) => [m2.refuse(), m2.use([['close', { id: 'm1', account: '拨粮' }]]), m2.say('m1 办完。'), m2.use([['close', { id: 'm2', account: '议和' }]]), m2.say('收工。')];
+    let x = null, y = null;
+    x = await straight(halted(model()), { delegate: true, onEvent: (e) => { if (e.type === 'refused') x.run.stop(); } });
+    eq((await x.run.go()).stop.reason, 'aborted');
+    need((await x.run.go()).stop.reason === 'done', '对照接着办完');
+    const store2 = J.memoryStore();
+    y = await straight(halted(model()), { delegate: true, journal: Object.assign({ store: store2 }, FP), onEvent: (e) => { if (e.type === 'refused') y.run.stop(); } });
+    eq((await y.run.go()).stop.reason, 'aborted');
+    eq((await J.find(store2, FP)).entries.map((e) => (e.sub || 'main') + '#' + e.req), ['main#1']);
+    const { t: z } = await reopen(store2, halted(model()).slice(1), { delegate: true });
+    const rz = await z.run.go();
+    noViolations(z.s);
+    need(rz.stop.reason === 'done' && z.s.seen.length === 4 && firstText(z.s.seen[0]).includes('子裁判 j1'), JSON.stringify([rz.stop, z.s.seen.length]));
+    eq(plain(z.run.conversation()), plain(x.run.conversation()));
+    eq(receipts(z.run), receipts(x.run));
+    await x.s.close(); await y.s.close(); await z.s.close();
   });
 
   await test('续办：放日志的几轮不按上限拦、不等；放完了上限照算，调高再接着办；时长接着上次的算', async () => {

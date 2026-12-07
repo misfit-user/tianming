@@ -510,13 +510,14 @@
     // ─── 上下文（3.9）：估、折、压 ───
     function callFn() { return typeof opts.call === 'function' ? opts.call : global.callAIConversation; }
     // 轮次给调法一个一直往上数的：压过前情以后对话里模型的话变少，按条数数会编出重复的调用编号
-    // purpose：round 是办案的一轮，summary 是压前情写摘要。续办时先照日志放，用途对不上就不放了，从这里接着真办
+    // purpose：round 是办案的一轮，summary 是压前情写摘要。续办时先照日志放，用途对不上就不放了，从这里接着真办；
+    // 日志放完了还没收的（末一条是写摘要，这一轮接着真办）也先收了再发
     async function callModel(conv, signal, purpose) {
       var req = state.requests + 1, res, how = Object.assign({ id: 'referee' }, callOpts);
       state.fromLog = false;
-      if (replaying()) {
+      if (replay && !replay.ended) {
         var next = replay.queue[0];
-        if (next.purpose === purpose) {
+        if (next && next.purpose === purpose) {
           replay.queue.shift(); replay.used++;
           state.fromLog = true;
           state.requests = Math.max(state.requests, Number(next.req) - 1); // 编号接着原来的：接着真办时，没有原生编号的调用编号不重名
@@ -527,7 +528,7 @@
           // 放的这一轮也进回合录制：续办的那一回合照录制重放，没有日志也原样复现。子裁判放的也照样让轮次，轮次和原来一样
           return away(function() { return AC && typeof AC.recorded === 'function' ? AC.recorded(conv, how, function() { return Promise.resolve(answer); }) : answer; });
         }
-        endReplay(true);
+        endReplay(!!next);
         if (conv === conversation) flushNotes(); // 这次发的就是对话本身：续办的提醒接在最后一条后面（写摘要发的是副本，提醒等下一轮）
       }
       try { res = await away(function() { return callFn()(conv, Object.assign(how, { signal: signal, round: req })); }); }

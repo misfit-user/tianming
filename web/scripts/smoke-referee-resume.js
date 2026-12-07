@@ -601,7 +601,7 @@ async function reopen(store, steps, extra, stubOpts) {
     await c.s.close();
   });
 
-  await test('续办：压前情的时机对不上日志（这回该写摘要日志里是办案，或者反过来），从那里起真办，后面的日志不放；放过的账只落一次；回执变了的提醒照样带到', async () => {
+  await test('续办：压前情的时机对不上日志（这回该写摘要日志里是办案，或者反过来），从那里起真办，后面的日志不放；放过的账只落一次；回执变了的提醒照样带到；日志停在写完摘要的，放完接着真办的头一次就带上', async () => {
     // 桩模型照请求体报用量（中文一字 0.6、其余 0.15），循环照它校准估值；读案卷回得长，好把对话撑到水位
     const usage = (row) => {
       const s = JSON.stringify(row.body), cjk = (s.match(/[\u3400-\u9fff]/g) || []).length;
@@ -648,6 +648,27 @@ async function reopen(store, steps, extra, stubOpts) {
     eq([c.w.grain, c.w.log], [60, [-30]]);
     need(lastText(c.s.seen[0]).includes(NOTE), '提醒接在对不上的这一次后面：' + lastText(c.s.seen[0]));
     await c.s.close();
+
+    // ③ 上次第 4 次前写了摘要，第 4 次发出去还没回来就喊停了（没回来的那次不进日志）：日志末一条是摘要。
+    // 这回窗口一样，放到摘要日志就放完了，往后真办：回执变了的提醒接在头一次真发的后面
+    const store3 = J.memoryStore();
+    const x = await session(head.concat([summary, Object.assign({}, tail, { delayMs: 400 })]),
+      { addTools: tools(false, null, reader), context: { window: W, reserve: 0 }, journal: Object.assign({ store: store3 }, FP) }, { usage });
+    const going = x.run.go();
+    while (x.s.seen.length < 5) await new Promise((r) => setTimeout(r, 5));
+    x.run.stop();
+    need((await going).stop.reason === 'aborted', '第 4 次没回来就喊停');
+    await x.s.close();
+    eq((await J.find(store3, FP)).entries.map((e) => e.purpose), ['round', 'round', 'round', 'summary']);
+    const { t: d } = await reopen(store3, [tail, closeBoth(m), m.say('收工。')], { addTools: reader, context: { window: W, reserve: 0 } }, { usage });
+    d.w.grain = 90;
+    const rd = await d.run.go();
+    noViolations(d.s);
+    need(rd.stop.reason === 'done' && d.s.seen.length === 3, JSON.stringify([rd, d.s.seen.length]));
+    eq(resumes(d), [[4, 0, false]]);
+    eq([d.w.grain, d.w.log], [60, [-30]]);
+    need(lastText(d.s.seen[0]).includes(NOTE), '提醒接在头一次真发的后面：' + lastText(d.s.seen[0]));
+    await d.s.close();
   });
 
   await test('推演日志：只存回答和回执，不存系统词、玩家的令、工具清单、密钥；本机存储重开读得回，对不上、拆不开的不认，只清自己那份；写不进、太大都不碍推演', async () => {

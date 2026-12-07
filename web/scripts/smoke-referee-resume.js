@@ -532,6 +532,47 @@ async function reopen(store, steps, extra, stubOpts) {
     await t.s.close(); await b.s.close();
   });
 
+  await test('续办：放日志时用量提醒照原来那一轮的落（时长照那一轮记下的，用字照放出来的），放完了照这次推演的总数接着落——主裁判的、子裁判的都和一口气办完的逐条相同', async () => {
+    const m = model();
+    const big = (step, input) => ({ json: Object.assign({}, step.json, { usage: { input_tokens: input, output_tokens: 10 } }) }); // 这次回答报的用字多
+    const scripts = {
+      main: [m.use([['grain', { delta: -1 }]]), m.use([['delegate', { items: ['m1'] }]]), m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')],
+      s2: [big(m.use([['grain', { delta: -2 }]]), 1300), m.use([['nap', {}], ['grain', { delta: -10 }]]), m.use([['close', { id: 'm1', account: '拨粮' }]]), m.say('m1 办完。')]
+    };
+    // 假钟：每真调一次走的时长照表（各自第几次）；放日志不调模型，钟不走。时长上限 100 秒：主裁判第一轮到 72 秒（过七成），
+    // 分办到 75 秒开 s2；s2 第一轮到 80 秒（过七成），第二轮 82 秒办到 nap 关了游戏。一口气的接着：s2 第三轮 92 秒（过九成），
+    // 93 秒办完；主裁判分办那一轮过九成，95、97 秒收工。用字上限 2000：每次回答 110，s2 第一轮 1310，到那儿共 1530（过七成），
+    // s2 办完共 1860，主裁判分办那一轮过九成
+    const clocked = (only, cost) => {
+      const clock = { t: 0 };
+      const r = routed(only);
+      return { clock, route: (row) => { const step = r.route(row); const [w, n] = r.arrived[r.arrived.length - 1].split('#'); clock.t += cost[w][n - 1]; return step; } };
+    };
+    const extra = (clock) => ({ delegate: true, limits: { ms: 100000, tokens: 2000 }, now: () => clock.t });
+    const asked = (s, name) => s.seen.filter((row) => firstText(row).includes('你是子裁判 ' + name)).map((row) => plain(row.body.messages));
+    const ref = clocked(scripts, { main: [72000, 3000, 2000, 2000], s2: [5000, 2000, 10000, 1000] });
+    const t = await straight([], extra(ref.clock), { route: ref.route });
+    need((await t.run.go()).stop.reason === 'done', '对照办完');
+    noViolations(t.s);
+    const said = JSON.stringify(plain(t.run.conversation())), s2Said = JSON.stringify(asked(t.s, 's2')[3]);
+    need(said.includes('已过七成（72000/100000）') && said.includes('已过九成（93000/100000）') && said.includes('已过九成（1860/2000）') &&
+      s2Said.includes('已过七成（80000/100000）') && s2Said.includes('已过九成（92000/100000）') && s2Said.includes('已过七成（1530/2000）'), '一口气的那盘提醒落在这几轮');
+    const cr = clocked(scripts, { main: [72000, 3000], s2: [5000, 2000] });
+    const { store } = await crash([], extra(cr.clock), { route: cr.route });
+    const row = await J.find(store, FP);
+    eq([row.entries.map((e) => (e.sub || 'main') + '#' + e.req + '@' + e.ms), row.elapsed], [['main#1@72000', 'main#2@75000', 's2#1@80000', 's2#2@82000'], 82000], '子裁判记的也是这次推演的总时长');
+    // 重开：主裁判、s2 照日志放（钟不走），提醒照各自那一轮记下的时长落；s2 接着真办两次、主裁判两次，提醒照总时长落
+    const re = clocked({ main: scripts.main.slice(2), s2: scripts.s2.slice(2) }, { main: [2000, 2000], s2: [10000, 1000] });
+    const { t: b } = await reopen(store, [], extra(re.clock), { route: re.route });
+    need((await b.run.go()).stop.reason === 'done', '续办办完');
+    noViolations(b.s);
+    eq(asked(b.s, 's2'), asked(t.s, 's2').slice(2));
+    eq(plain(b.run.conversation()), plain(t.run.conversation()));
+    eq(receipts(b.run), receipts(t.run));
+    eq(b.w.log, t.w.log);
+    await t.s.close(); await b.s.close();
+  });
+
   await test('续办：放日志的几轮不按上限拦、不等；放完了上限照算，调高再接着办；时长接着上次的算', async () => {
     const m = model();
     const steps = [m.use([['grain', { delta: 1 }]]), m.fail(503, 'busy'), m.use([['grain', { delta: 1 }]]), m.use([['grain', { delta: 1 }]]),

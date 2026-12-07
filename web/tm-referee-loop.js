@@ -237,9 +237,10 @@
       return replay && replay.clock != null ? replay.clock : sessionMs();
     }
     function ownUsed(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? tokensUsed() : activeMs(); }
-    // 这次推演的总用量：子裁判照主裁判的总数拦；主裁判的总数算上开过的子裁判（时长照主裁判的钟）
+    // 这次推演的总用量：子裁判照主裁判的总数拦；主裁判的总数算上开过的子裁判（时长照主裁判的钟）。
+    // 子裁判放日志时，时长照它那一轮记下的（用量提醒落在同一轮）
     function used(kind) {
-      if (sub) return sub.used(kind);
+      if (sub) return kind === 'ms' && replay && replay.clock != null ? replay.clock : sub.used(kind);
       if (kind === 'ms') return activeMs();
       return subs.reduce(function(n, r) { return n + r.meter()[kind]; }, ownUsed(kind));
     }
@@ -534,7 +535,7 @@
       // 玩家喊停、没回来的那次不进日志：续办时不再停在那儿。回来了的照记（回答先到、喊停在后，也是花了钱的一轮；
       // 喊停时没办的那几条，续办时照回执的「未办」不办）
       if (!(res && res.error && res.error.code === 'aborted')) {
-        entries.push({ req: req, purpose: purpose, ms: Math.round(activeMs()), res: copy(res) });
+        entries.push({ req: req, purpose: purpose, ms: Math.round(used('ms')), res: copy(res) }); // 时长记这次推演的总数，子裁判的也是
         await jsave();
       }
       return res;

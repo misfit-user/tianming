@@ -32,6 +32,9 @@
 // （sub.turn），只在等模型回答时让出，动手的先后只看轮次。许了分办的主裁判拒答时，拒的那件交一位子裁判（j1……）
 // 另开一条只有这一件的对话再办一次（3.12「拒答」）；没许分办的、子裁判自己拒答的，提示这一轮只办这一件。
 //
+// 进度（推1e，3.15）：progress() 报已结几件、共几件、正在办的；玩家本来不知道的件不露标题，写「诸方动向」。
+// 主裁判每有一件事（子裁判的也算）就看一眼，变了才发 'progress'。
+//
 // 推1b～推1e 全用桩模型测，不接管线：游戏里还没有地方调它。
 (function(global) {
   'use strict';
@@ -47,6 +50,7 @@
   var USAGE_MARKS = [[0.9, '九成'], [0.7, '七成']];
   var LIMIT_NAMES = { calls: '调用', tokens: '用字', ms: '时长' };
   var PAUSED_TEXT = '推演中途暂停，这一条没有执行；如仍需要，请重新调用';
+  var OTHERS = '诸方动向'; // 进度里玩家不知道的件都写这个
   var TYPE_NAMES = { string: '文字', number: '数', integer: '整数', boolean: '是非', object: '对象', array: '列表', null: '空', undefined: '空' };
 
   function str(v) { return v == null ? '' : String(v); }
@@ -187,13 +191,30 @@
       budget: budget, calib: 0, summaries: 0, recaps: 0, lastCompact: null,
       fromLog: false, // 这一轮的回答是照推演日志放的（续办），不是真调的
       // 拒答单办（推1e）：retry 是拒了、还没开的那位（{ name, id }），下一轮开头开；retrySeq 给它们编号（j1、j2……）
-      retry: null, retrySeq: 0
+      retry: null, retrySeq: 0,
+      progress: '' // 上回报的进度（推1e）：变了才再报
     };
     var running = false, ctrl = null, closed = null; // closed：办完、就此收束、撤回了的那次停（这次推演已了）
 
     function emit(type, data) {
       var e = trace.add(type, data || {});
       if (typeof opts.onEvent === 'function') { try { opts.onEvent({ type: type, data: copy(data || {}), seq: e.seq }); } catch (_) { /* 进度回调出错不碍推演 */ } }
+      // 案单一动总跟着一件事（回执、收工闸、拒答、留案、停；子裁判的也转到主裁判这里）：主裁判每件事后看一眼进度，变了才报
+      if (!sub && type !== 'progress') {
+        var p = progress();
+        if (p.text !== state.progress) { state.progress = p.text; emit('progress', p); }
+      }
+    }
+    // 进度（3.15）：已结几件（有了着落的都算：已结、未成、留案）、共几件，正在办的（调卷开着、还没结的）。只露玩家本来就知道的件的
+    // 标题，别的合成一条「诸方动向」，免得剧透别人的暗事。子裁判动的件记在主案单上，一并算
+    function progress() {
+      var items = docket.items(), settled = 0, doing = [], others = false;
+      items.forEach(function(i) {
+        if (i.status === 'active') { if (i.known) doing.push(i.title); else others = true; }
+        else if (i.status !== 'open') settled++;
+      });
+      if (others) doing.push(OTHERS);
+      return { settled: settled, total: items.length, doing: doing, text: '已结 ' + settled + '/' + items.length + ' 件' + (doing.length ? '；正在办：' + doing.join('、') : '') };
     }
     function note(kind, text) { state.notes.push(text); emit('note', { kind: kind }); }
     // 攒下的提醒附在这次要发的最后一条消息后面（工具回执那条或玩家那条），不另起一条同角色的消息。
@@ -801,6 +822,8 @@
       // 推演日志：子裁判的回答、回执交主裁判一并写；pending 是它还没放完的日志
       logged: function() { return { entries: entries, receipts: receipts, pending: replay ? replay.queue.length : 0 }; },
       trace: function() { return trace.list(); },
+      // 给玩家看的进度：{ settled, total, doing, text }，如「已结 7/12 件；正在办：赈济河南、诸方动向」
+      progress: progress,
       status: function() {
         return { rounds: state.rounds, requests: state.requests, noProgress: state.noProgress, idle: state.idle, waits: state.waits,
           usage: copy(state.usage), context: state.context, stopped: copy(state.stopped), docket: docket.summary(), transport: conversation.transport,

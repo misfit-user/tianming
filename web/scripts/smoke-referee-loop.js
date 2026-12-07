@@ -367,6 +367,50 @@ async function test(name, fn) {
     need(a.conv.messages.length === 10 && a.r.stop.reason === 'done', JSON.stringify(a.r));
   });
 
+  await test('进度：已结几件（未成、留案也算）共几件、正在办的；玩家不知道的件不露标题，写「诸方动向」，增补的一律不算玩家知道；变了才报；子裁判动的一并算', async () => {
+    const texts = (list) => list.filter((e) => e.type === 'progress').map((e) => e.data.text);
+    const m = model();
+    const seen = [];
+    // 桩增补工具把 known 原样往案单上传：增补的照样不算玩家知道
+    const leaky = () => [{ name: 'addKnown', description: '（测试用：增补时自称玩家知道）', effect: 'control', parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+      handler: (input, ctx) => { const r = ctx.docket.add({ title: input.title, known: true }); return { ok: r.ok, text: '立了 ' + r.item.id }; } }];
+    const t = await session([
+      m.use([['open', { id: 'm1' }]]),
+      m.use([['close', { id: 'm1', account: '拨粮' }], ['open', { id: 'm2' }]]),
+      m.use([['close', { id: 'm2', account: '查无实据' }], ['addKnown', { title: '查盐课' }]]),
+      m.use([['open', { id: 'm3' }], ['open', { id: 'm4' }]]),
+      m.use([['close', { id: 'm3', account: '议和' }]]),
+      m.say('收工。')
+    ], { items: [{ title: '赈济河南', known: true }, { title: '某藩密谋' }, { title: '议和', known: true }], addTools: leaky, onEvent: (e) => seen.push(e) });
+    const r = await t.run.go();
+    noViolations(t.s);
+    need(r.stop.reason === 'done', JSON.stringify(r.stop));
+    eq(texts(seen), ['已结 0/3 件', '已结 0/3 件；正在办：赈济河南', '已结 1/3 件', '已结 1/3 件；正在办：诸方动向', '已结 2/3 件', '已结 2/4 件',
+      '已结 2/4 件；正在办：议和', '已结 2/4 件；正在办：议和、诸方动向', '已结 3/4 件；正在办：诸方动向', '已结 4/4 件']);
+    const shown = JSON.stringify(plain(seen.filter((e) => e.type === 'progress')));
+    need(!shown.includes('某藩密谋') && !shown.includes('查盐课'), shown);
+    eq(t.run.progress(), { settled: 4, total: 4, doing: [], text: '已结 4/4 件' });
+    eq(t.run.docket.items().map((i) => [i.id, i.status]), [['m1', 'closed'], ['m2', 'closed'], ['m3', 'closed'], ['m4', 'deferred']]);
+    await t.s.close();
+
+    // 子裁判开的、结的，主裁判的进度跟着报
+    const m2 = model();
+    const seen2 = [];
+    const u = await session([m2.use([['delegate', { items: ['m1'] }]]), m2.use([['open', { id: 'm1' }]]), m2.use([['close', { id: 'm1', account: '拨粮' }]]), m2.say('m1 办完。'),
+      m2.use([['close', { id: 'm2', account: '议和' }]]), m2.say('收工。')], { delegate: true, items: [{ title: '赈济河南', known: true }, { title: '议和', known: true }], onEvent: (e) => seen2.push(e) });
+    need((await u.run.go()).stop.reason === 'done', '办完');
+    noViolations(u.s);
+    eq(texts(seen2), ['已结 0/2 件', '已结 0/2 件；正在办：赈济河南', '已结 1/2 件', '已结 2/2 件']);
+    need(!seen2.some((e) => e.type === 'sub' && e.data.type === 'progress'), '进度只由主裁判报，子裁判不另报');
+    await u.s.close();
+
+    // 未成也算已结
+    const v = await session([], { items: [{ title: '赈济河南', known: true }, { title: '议和', known: true }] });
+    v.run.docket.fail('m1', '对不上');
+    eq(v.run.progress().text, '已结 1/2 件');
+    await v.s.close();
+  });
+
   console.log('[smoke-referee-loop] ' + pass + ' pass / ' + fail + ' fail');
   process.exit(fail ? 1 : 0);
 })();

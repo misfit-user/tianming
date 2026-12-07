@@ -10,6 +10,8 @@
 //
 // 子裁判（推1e，3.10）的案单是主案单上的一个视图（view）：只看得见、动得了分给它的那几件，件的状态都记在主案单上。
 //
+// 件上记着玩家本来知不知道这件（known，调用方立案时给；增补的一律不算）：进度只露这些件的标题（推1e，3.15）。
+//
 // 立案（令、引擎的事、回案、留案、面；并案、撞车）是推3 的事；推1b 只有案单本身，件由调用方给。
 (function(global) {
   'use strict';
@@ -26,7 +28,8 @@
   function unfinished(item) { return item.status === 'open' || item.status === 'active'; }
 
   /**
-   * @param {Array<{id?:string,title:string,kind?:string,optional?:boolean,keys?:string[],note?:string}>} items
+   * @param {Array<{id?:string,title:string,kind?:string,optional?:boolean,keys?:string[],note?:string,known?:boolean}>} items
+   *   known：玩家本来就知道这件（他下的令、明面上的事）；没给就当不知道
    * @param {{limits?:object}} [opts]
    */
   function create(items, opts) {
@@ -46,6 +49,7 @@
         optional: added ? true : !!raw.optional,   // 增补的不必这次办完（3.5），收工时没结的替它留案
         keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],
         note: str(raw.note),
+        known: !added && !!raw.known, // 增补的是推演当中才冒出来的，玩家本来不知道，工具怎么说都不算
         status: 'open', returns: 0, blocks: 0, refusals: 0,
         result: null, account: '', reason: '', by: ''
       };

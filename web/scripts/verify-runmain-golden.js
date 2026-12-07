@@ -171,30 +171,8 @@ function msgContent(c) {
   return String(c == null ? '' : c);
 }
 
-// ── 单次完整场景跑（装载→canned 世界→stub→runMain→采集）──
-async function runScenario(tag) {
-  const { win } = makeStubs();
-  const sandbox = vm.createContext(win);
-
-  // 确定性：sandbox 内 Math.random 换种子 LCG（scheme id/骰子等全钉死）
-  new vm.Script(
-    'Math.random = (function(){ var s = 42; return function(){ s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; }; })();',
-    { filename: 'det-random.js' }
-  ).runInContext(sandbox);
-
-  const scripts = parseIndexHtmlScripts();
-  const loadErrors = [];
-  for (const src of scripts) {
-    const abs = path.join(ROOT, src);
-    if (!fs.existsSync(abs)) { loadErrors.push(src + ' [missing]'); continue; }
-    // 浏览器只在执行经典脚本时把 currentScript 设成该脚本元素（同 headless-smoke 的装载循环）
-    sandbox.document.currentScript = { src: 'http://127.0.0.1/' + String(src).replace(/\\/g, '/') };
-    try { new vm.Script(fs.readFileSync(abs, 'utf8'), { filename: src }).runInContext(sandbox, { timeout: 20000 }); }
-    catch (e) { loadErrors.push(src + ' :: ' + (e && e.message)); }
-    finally { sandbox.document.currentScript = null; }
-  }
-  if (loadErrors.length) throw new Error(tag + ' bundle 装载失败 ' + loadErrors.length + ' 处: ' + loadErrors.slice(0, 3).join(' | '));
-
+// ── canned 世界：P 与 GM（普查 smoke-referee-census.js 也借它跑推演阶段）──
+function setupCannedWorld(sandbox) {
   // ── canned P（merge 覆盖·不整体替换·保留 bundle 初始化的其余设置）──
   if (!sandbox.P || typeof sandbox.P !== 'object') sandbox.P = {};
   const P = sandbox.P;
@@ -227,15 +205,10 @@ async function runScenario(tag) {
     _courtRecords: [], _secretMeetings: [], _npcCommitments: {}, _approvedMemorials: [],
     _turnAiResults: {}
   };
+}
 
-  const TM = sandbox.TM;
-  if (!TM || !TM.Endturn || !TM.Endturn.AI || !TM.Endturn.AI.subcalls || typeof TM.Endturn.AI.subcalls.runMain !== 'function') {
-    throw new Error(tag + ' TM.Endturn.AI.subcalls.runMain 未装载');
-  }
-  const ns = TM.Endturn.AI.subcalls;
-
-  // ── 录制器 + stub（缝：包 ns.setupInfra·在其发布 ctx.subcalls 后覆盖 _callEndturnAI）──
-  const calls = [];
+// ── 调用桩：按 subcall id 回罐装 fixture，同时把每次调用录进 calls；wrap(id, parsed) 可换掉解析结果（普查挂探针用）──
+function makeCallStub(calls, wrap) {
   let seq = 0;
   async function stubCallEndturnAI(body, opts) {
     opts = opts || {};
@@ -257,20 +230,27 @@ async function runScenario(tag) {
     const raw = JSON.stringify(obj);
     const data = { choices: [{ message: { content: raw }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 500 } };
     if (opts.expectedKeys && opts.expectedKeys.length) {
-      const parsed = JSON.parse(raw);
+      const parsed = wrap ? wrap(id, JSON.parse(raw)) : JSON.parse(raw);
       return { data, raw, parsed, parse: { parsed, raw, repaired: false, truncated: false } };
     }
     return { data, raw, parsed: null, parse: null };
   }
+  return stubCallEndturnAI;
+}
+
+// ── 缝：包 ns.setupInfra·在其发布 ctx.subcalls 后覆盖 _callEndturnAI ──
+function installCallStub(ns, stubCallEndturnAI) {
   const realSetup = ns.setupInfra;
   ns.setupInfra = function (c) {
     const r = realSetup.call(this, c);
     c.subcalls._callEndturnAI = stubCallEndturnAI;
     return r;
   };
+}
 
-  // ── mock ctx（照 tm-endturn-ai-infer.js L44 的字面构造·prompt 面用金样罐装串）──
-  const ctx = {
+// ── mock ctx（照 tm-endturn-ai-infer.js L44 的字面构造·prompt 面用金样罐装串）──
+function makeCtx() {
+  return {
     input: {
       edicts: { 内政: '减江南赋税一成', 军务: '' }, xinglu: '巡视太学', memRes: null, oldVars: {},
       timeRatio: 1
@@ -299,6 +279,45 @@ async function runScenario(tag) {
     },
     meta: { errors: [], warnings: [], timing: {}, retries: {} }
   };
+}
+
+// ── 单次完整场景跑（装载→canned 世界→stub→runMain→采集）──
+async function runScenario(tag) {
+  const { win } = makeStubs();
+  const sandbox = vm.createContext(win);
+
+  // 确定性：sandbox 内 Math.random 换种子 LCG（scheme id/骰子等全钉死）
+  new vm.Script(
+    'Math.random = (function(){ var s = 42; return function(){ s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; }; })();',
+    { filename: 'det-random.js' }
+  ).runInContext(sandbox);
+
+  const scripts = parseIndexHtmlScripts();
+  const loadErrors = [];
+  for (const src of scripts) {
+    const abs = path.join(ROOT, src);
+    if (!fs.existsSync(abs)) { loadErrors.push(src + ' [missing]'); continue; }
+    // 浏览器只在执行经典脚本时把 currentScript 设成该脚本元素（同 headless-smoke 的装载循环）
+    sandbox.document.currentScript = { src: 'http://127.0.0.1/' + String(src).replace(/\\/g, '/') };
+    try { new vm.Script(fs.readFileSync(abs, 'utf8'), { filename: src }).runInContext(sandbox, { timeout: 20000 }); }
+    catch (e) { loadErrors.push(src + ' :: ' + (e && e.message)); }
+    finally { sandbox.document.currentScript = null; }
+  }
+  if (loadErrors.length) throw new Error(tag + ' bundle 装载失败 ' + loadErrors.length + ' 处: ' + loadErrors.slice(0, 3).join(' | '));
+
+  setupCannedWorld(sandbox);
+
+  const TM = sandbox.TM;
+  if (!TM || !TM.Endturn || !TM.Endturn.AI || !TM.Endturn.AI.subcalls || typeof TM.Endturn.AI.subcalls.runMain !== 'function') {
+    throw new Error(tag + ' TM.Endturn.AI.subcalls.runMain 未装载');
+  }
+  const ns = TM.Endturn.AI.subcalls;
+
+  // ── 录制器 + stub（缝：包 ns.setupInfra·在其发布 ctx.subcalls 后覆盖 _callEndturnAI）──
+  const calls = [];
+  installCallStub(ns, makeCallStub(calls));
+
+  const ctx = makeCtx();
 
   let afterSc1Calls = 0;
   await ns.runMain(ctx, async function () { afterSc1Calls++; }); // afterSc1 空壳·writeBack 是 apply 刀的网
@@ -338,7 +357,7 @@ function diffPaths(a, b, p, out) {
   ka.filter(k => k in b).forEach(k => diffPaths(a[k], b[k], p + '.' + k, out));
 }
 
-(async function main() {
+async function main() {
   console.log('verify-runmain-golden — runMain stub 回归网');
   const t0 = Date.now();
   const snap = await runScenario('run1');
@@ -378,7 +397,14 @@ function diffPaths(a, b, p, out) {
   d.forEach(x => console.error('    ' + x));
   console.error('verify-runmain-golden FAIL（若为有意改动·复核后 --update 重采）');
   process.exit(1);
-})().catch(e => {
-  console.error('verify-runmain-golden CRASH:', e && e.stack || e);
-  process.exit(1);
-});
+}
+
+// 普查（smoke-referee-census.js）借罐装世界、上下文、调用桩跑推演阶段
+module.exports = { FIXTURES, setupCannedWorld, makeCallStub, installCallStub, makeCtx };
+
+if (require.main === module) {
+  main().catch(e => {
+    console.error('verify-runmain-golden CRASH:', e && e.stack || e);
+    process.exit(1);
+  });
+}

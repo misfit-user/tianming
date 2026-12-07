@@ -1460,7 +1460,7 @@
         _religionsBefore: Array.isArray(G.religions) ? G.religions.length : 0
       };
       if (typeof global.applyNormalizedAIWriteBackDeaths === "function") {
-        global.applyNormalizedAIWriteBackDeaths(G, _deathNormalization, applied);
+        global.applyNormalizedAIWriteBackDeaths(G, _deathNormalization, applied, aiOutput);
       }
       if (aiOutput.narrative) {
         G._turnReport.push({ type: "narrative", text: aiOutput.narrative, turn: G.turn || 0 });
@@ -5596,7 +5596,7 @@
       });
       return result;
     }
-    function applyNormalizedAIWriteBackDeaths(G, normalization, applied) {
+    function applyNormalizedAIWriteBackDeaths(G, normalization, applied, aiOutput) {
       normalization = normalization || { routed: [], added: [], failed: [] };
       applied = applied || { failed: [] };
       if (!Array.isArray(applied.failed)) applied.failed = [];
@@ -5604,6 +5604,11 @@
         Array.prototype.push.apply(applied.failed, normalization.failed);
       }
       var routed = Array.isArray(normalization.routed) ? normalization.routed : normalization.added || [];
+      if (aiOutput && aiOutput._landCharacterDeaths === true && Array.isArray(aiOutput.character_deaths)) {
+        routed = routed.concat(aiOutput.character_deaths.filter(function(cd) {
+          return cd && routed.indexOf(cd) < 0;
+        }));
+      }
       var appliedChars = [];
       routed.forEach(function(cd) {
         var ch = _strictLivingChar(G, cd && cd.name);

@@ -3,7 +3,8 @@
 // 游戏的接口层（推1a 的多轮调法）、回合录制、TM.AgentKernel、案单、上下文和循环原样装进 vm；桩模型是一个本地 HTTP 服务器，
 // 照 Anthropic 的格式按脚本回答（第几次请求回什么），先照 Anthropic 的规矩查整条对话，违规回 400 并记下。
 // 桩世界与工具是测试自备的（正式的案单工具、写口是推2、推3 的事）。smoke-referee-loop.js、smoke-referee-context.js、
-// smoke-referee-resume.js、smoke-referee-delegate.js 共用；routed 是并着办时按「谁发的」分脚本的桩。
+// smoke-referee-resume.js、smoke-referee-delegate.js、smoke-referee-writes.js 共用；routed 是并着办时按「谁发的」分脚本的桩。
+// boot 的第二个参数给各支测试另装游戏文件（写口那支装真落账代码）。
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -20,18 +21,23 @@ function need(cond, msg) { if (!cond) throw new Error(msg); }
 function plain(v) { return JSON.parse(JSON.stringify(v)); }
 function eq(actual, expected, msg) { assert.deepEqual(plain(actual), expected, msg); }
 
-function boot(url) {
-  const c = {
+// more（可缺）：各支测试另装的游戏文件，before 在裁判的文件之前装、after 在之后装；globals 是另给的全局
+function boot(url, more) {
+  more = more || {};
+  const c = Object.assign({
     console: { log() {}, warn() {}, error() {}, info() {} },
     AbortController, AbortSignal, TextDecoder, TextEncoder, Response, Headers, URL, performance, fetch,
     setTimeout, clearTimeout, setInterval, clearInterval,
     localStorage: { getItem() { return null; }, setItem() {} },
     P: { ai: { key: 'synthetic-key', url: url, model: 'stub-model', temp: 0.6, minInterval: 1 }, conf: {} }, // 排队的请求间隔缺省 300ms，测试里不等
     GM: { turn: 3, _campaignId: 'camp', _timelineId: 'tl' }
-  };
+  }, more.globals || {});
   c.window = c; c.globalThis = c;
   vm.createContext(c);
+  const load = (name) => vm.runInContext(fs.readFileSync(path.join(WEB, name), 'utf8'), c, { filename: name });
+  (more.before || []).forEach(load);
   for (const [name, src] of SOURCES) vm.runInContext(src, c, { filename: name });
+  (more.after || []).forEach(load);
   return c;
 }
 

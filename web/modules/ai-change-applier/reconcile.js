@@ -106,7 +106,11 @@ export function createReconcile(deps) {
     return result;
   }
 
-  function applyNormalizedAIWriteBackDeaths(G, normalization, applied) {
+  // aiOutput（可缺）：这一批设了 _landCharacterDeaths，显式 character_deaths 也在这里落（裁判的写口「生死」，
+  // tm-referee-write-death.js：过了预检的几条交给同一个死亡落账，在这一次原子写里落，没死成的整批回滚）。主写回不设：
+  // 显式的几条事后由 applyCharacterDeaths(p1) 落，这里照旧只落 char_updates 合成的。写口不在外面再包一层原子写——
+  // 两层套着拍快照，里层要把外层懒拷的整张地图先深拷一遍（大存档一笔多 0.2 秒）
+  function applyNormalizedAIWriteBackDeaths(G, normalization, applied, aiOutput) {
     normalization = normalization || { routed: [], added: [], failed: [] };
     applied = applied || { failed: [] };
     if (!Array.isArray(applied.failed)) applied.failed = [];
@@ -114,6 +118,9 @@ export function createReconcile(deps) {
       Array.prototype.push.apply(applied.failed, normalization.failed);
     }
     var routed = Array.isArray(normalization.routed) ? normalization.routed : (normalization.added || []);
+    if (aiOutput && aiOutput._landCharacterDeaths === true && Array.isArray(aiOutput.character_deaths)) {
+      routed = routed.concat(aiOutput.character_deaths.filter(function(cd) { return cd && routed.indexOf(cd) < 0; }));
+    }
     var appliedChars = [];
     routed.forEach(function(cd) {
       var ch = _strictLivingChar(G, cd && cd.name);

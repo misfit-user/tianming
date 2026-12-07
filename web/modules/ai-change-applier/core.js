@@ -1019,7 +1019,7 @@ export function createCore(deps) {
       _religionsBefore: Array.isArray(G.religions) ? G.religions.length : 0
     };
     if (typeof global.applyNormalizedAIWriteBackDeaths === 'function') {
-      global.applyNormalizedAIWriteBackDeaths(G, _deathNormalization, applied);
+      global.applyNormalizedAIWriteBackDeaths(G, _deathNormalization, applied, aiOutput);
     }
 
     // 叙事

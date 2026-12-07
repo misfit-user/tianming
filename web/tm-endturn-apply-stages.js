@@ -501,6 +501,9 @@ inst._imprisonedTurn = GM.turn||0;
               // 改革力度：玩家本回合下了财政改革，提示词让 AI 按情境给力度；应用器照改革清单拨开关时，给了用 AI 的（夹护栏），没给走粗保底。
               //   这份清单原先漏了它，改革照落，力度永远是粗保底
               reform_effects: Array.isArray(p1.reform_effects) ? p1.reform_effects : [],
+              // 地方官自办：提示词让 AI 写地方官按本地财力自己办的事（赈灾、修水利、兴学……贪墨挪用进主官私产），
+              //   应用器有现成的一段（记地方开支、扣地方公库、赈灾调粮）；这份清单原先漏了它
+              localActions: Array.isArray(p1.localActions) ? p1.localActions : [],
               // 兜底：AI 常只写 personnel_changes (展示用) 而不写 office_assignments — applier 里做备胎消费
               personnel_changes: Array.isArray(p1.personnel_changes) ? p1.personnel_changes : [],
               // 问天 directive 合规回报

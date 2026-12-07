@@ -178,7 +178,7 @@ const ROWS = [
   ['faction_ai_outcomes', '演员线', { note: '别的势力自己的决策' }],
   ['faction_interactions_advanced', '演员线', { note: '势力之间的往来（遣使、和亲、索贡……）' }],
   ['character_memory_updates', '演员线', { note: '人物各自的记忆：过渡期照旧由 sc_memwrite、sc07 写，演员齐了归「人」块的「记」（3.19）' }],
-  ['localActions', '演员线', { note: '地方官自己办的', why: '提示词要了、落账器也认，主写回交给落账器的那份清单没列它' }],
+  ['localActions', '演员线', { note: '地方官自己办的（花地方公库）' }],
 
   // —— 别名（推演阶段、回写、记忆各处兼容的旧名、驼峰名）——
   ['shizheng', '别名', { of: 'shizhengji' }],

@@ -104,6 +104,20 @@ async function main() {
     ok(G.policies.saltTaxRate < 0.4, '改革力度：盐课照 AI 判的减了（现 ' + G.policies.saltTaxRate + '），不是粗保底的加');
   }
 
+  // ── 地方官自办 localActions：地方官按本地财力自己办的事，花地方公库的钱 ──
+  {
+    const hangzhou = { id: 'div-hz', name: '杭州府', governor: '韩旷', publicTreasury: { money: { stock: 1000 } } };
+    const { G } = await runWriteBack(
+      { adminHierarchy: { player: { divisions: [hangzhou] } } },
+      { localActions: [{ region: '杭州府', type: 'public_works_water', amount: 100, reason: '疏浚西湖', proposer: '韩旷' }] }
+    );
+    const div = G.adminHierarchy.player.divisions[0];
+    const spent = ((div.fiscal && div.fiscal.expenditures && div.fiscal.expenditures.discretionary) || []).filter((e) => e.type === 'public_works_water');
+    ok(spent.length === 1 && spent[0].amount === 100, '地方官自办：杭州府的自主开支记了这笔修水利');
+    ok(div.publicTreasury.money.stock === 900, '地方官自办：地方公库扣了这一百（余 ' + div.publicTreasury.money.stock + '）');
+    ok(eventBookMentions(G, /杭州府/), '地方官自办：事件簿记了这件事');
+  }
+
   console.log('[smoke-writeback-lost-fields] PASS assertions=' + assertions);
   process.exit(0);
 }

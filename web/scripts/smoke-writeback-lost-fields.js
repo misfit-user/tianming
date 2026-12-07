@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const golden = require('./verify-writeback-golden');
+const runmain = require('./verify-runmain-golden');
 
 const WEB = path.resolve(__dirname, '..');
 const HEADLESS = path.join(__dirname, 'headless-smoke.js');
@@ -116,6 +117,26 @@ async function main() {
     ok(spent.length === 1 && spent[0].amount === 100, '地方官自办：杭州府的自主开支记了这笔修水利');
     ok(div.publicTreasury.money.stock === 900, '地方官自办：地方公库扣了这一百（余 ' + div.publicTreasury.money.stock + '）');
     ok(eventBookMentions(G, /杭州府/), '地方官自办：事件簿记了这件事');
+  }
+
+  // ── 专项推演（sc1c，势力与 NPC）写的地方官自办，要并进主推演输出 ──
+  // sc1c 的提示词在「地方官·辖区治理行为」那段也让写 localActions；推演阶段把它的结果一样样并进主推演输出，原先没并这一样。
+  // 借推演阶段金样的罐装世界、上下文、调用桩跑真的推演阶段，让 sc1c 的罐头回答多带一条
+  {
+    const sandbox = boot();
+    const ns = sandbox.TM.Endturn.AI.subcalls;
+    runmain.setupCannedWorld(sandbox);
+    const fromSc1c = { region: '杭州府', type: 'disaster_relief', amount: 200, reason: '钱塘饥民待赈', proposer: '韩旷' };
+    const calls = [];
+    runmain.installCallStub(ns, runmain.makeCallStub(calls, function (id, parsed) {
+      if (id === 'sc1c' && parsed && typeof parsed === 'object') parsed.localActions = [fromSc1c];
+      return parsed;
+    }));
+    const ctx = runmain.makeCtx();
+    await ns.runMain(ctx, async function () {});
+    ok(calls.some((c) => c.id === 'sc1c'), '专项推演 sc1c 调到了');
+    const merged = (ctx.results.sc1 && ctx.results.sc1.localActions) || [];
+    ok(merged.some((la) => la && la.reason === '钱塘饥民待赈'), '专项推演写的地方官自办并进了主推演输出（主推演输出里有 ' + merged.length + ' 条）');
   }
 
   console.log('[smoke-writeback-lost-fields] PASS assertions=' + assertions);

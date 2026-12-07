@@ -4592,6 +4592,8 @@
             if (Array.isArray(p1c.faction_relation_changes)) p1.faction_relation_changes = (Array.isArray(p1.faction_relation_changes) ? p1.faction_relation_changes : []).concat(p1c.faction_relation_changes);
             if (Array.isArray(p1c.faction_succession)) p1.faction_succession = (Array.isArray(p1.faction_succession) ? p1.faction_succession : []).concat(p1c.faction_succession);
             if (Array.isArray(p1c.scheme_actions)) p1.scheme_actions = (Array.isArray(p1.scheme_actions) ? p1.scheme_actions : []).concat(p1c.scheme_actions);
+            // 地方官自办：sc1c 提示词「地方官·辖区治理行为」那段也让写 localActions，原先没并进来，写了就丢
+            if (Array.isArray(p1c.localActions)) p1.localActions = (Array.isArray(p1.localActions) ? p1.localActions : []).concat(p1c.localActions);
 
             // ── npc_schemes / hidden_moves：sc1 不派发，内联处理 ──
             if (Array.isArray(p1c.npc_schemes)) {

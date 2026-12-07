@@ -4656,8 +4656,8 @@
     },
     {
       "path": "tm-endturn-ai.js",
-      "sha256": "8ab05d25ad2f73c785a10b8aad3c332eeaf6fd65b27955a5464fee7ee44d7f38",
-      "size": 400139
+      "sha256": "6e5653106001d813eea99730e58f67d5f22abd0513927da5b72abedef15fc0f7",
+      "size": 400437
     },
     {
       "path": "tm-endturn-apply-stages.js",
@@ -6221,7 +6221,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fff6004155deb0eed30a55eeedae024be30077c1d815023757dd833a229b5803",
+      "sha256": "3d7c3a221922c95b2ee6929ce94390ef119360e68611e7fa35d4386300021671",
       "size": 168545
     },
     {

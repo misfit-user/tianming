@@ -28,8 +28,9 @@
   function unfinished(item) { return item.status === 'open' || item.status === 'active'; }
 
   /**
-   * @param {Array<{id?:string,title:string,kind?:string,optional?:boolean,keys?:string[],note?:string,known?:boolean}>} items
+   * @param {Array<{id?:string,title:string,kind?:string,optional?:boolean,keys?:string[],note?:string,known?:boolean,from?:string}>} items
    *   known：玩家本来就知道这件（他下的令、明面上的事）；没给就当不知道
+   *   from：来处（令、引擎、回案、留案、面，悬念的众人、天运、撞车、暗事、自由；立案时给，推3）
    * @param {{limits?:object}} [opts]
    */
   function create(items, opts) {
@@ -49,6 +50,7 @@
         optional: added ? true : !!raw.optional,   // 增补的不必这次办完（3.5），收工时没结的替它留案
         keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],
         note: str(raw.note),
+        from: added ? '增补' : str(raw.from), // 来处：写前闸按它开关写口（推2-4，3.7）；增补的一律是「增补」，工具怎么说都不算
         known: !added && !!raw.known, // 增补的是推演当中才冒出来的，玩家本来不知道，工具怎么说都不算
         status: 'open', returns: 0, blocks: 0, refusals: 0,
         result: null, account: '', reason: '', by: ''

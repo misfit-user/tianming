@@ -3,7 +3,8 @@
 // 裁判是一条持续的对话（tuiyan-liangfen.md 3.3）。每一轮：
 //   发：系统词 + 工具清单 + 整条对话（callAIConversation，推1a）
 //   收：模型的话 + 若干工具调用
-//   办：每个调用先查参数、过闸，再执行，出回执（TM.AgentKernel）；这一轮的回执合成一条消息接回对话
+//   办：每个调用先查参数、过闸，再执行，出回执（TM.AgentKernel）；这一轮的回执合成一条消息接回对话。
+//       工具拿到的 ctx.seen 是这条对话看过的：查的、调卷的记下给模型看了什么，写口照它先看后写（推2-4，3.7）
 //   记：案单动没动、写落没落；该提醒的提醒（案单几轮没动、用量过七成九成）
 //   这一轮没调工具就是想收工：案单的必办件全结了才收；没结完，收工闸把没结的列回去接着办
 // 3.12 的停法都在这里：空回答、截断、超时断流、连不上、429/5xx、上下文超长、拒答、401～404、
@@ -83,10 +84,37 @@
     for (var j = 0; j < keys.length; j++) {
       var k = keys[j], p = props[k], v = input[k];
       if (!p) { if (schema.additionalProperties === false) return '多了「' + k + '」，这个工具没有这个参数'; continue; }
+      if (typeof v === 'number' && !isFinite(v)) return '「' + k + '」不是有限数'; // 模型写 1e999，解出来是 Infinity（3.7「数得是有限数」）
       if (p.type && !fits(p.type, v)) return '「' + k + '」应为' + (Array.isArray(p.type) ? p.type.map(function(t) { return TYPE_NAMES[t] || t; }).join('或') : (TYPE_NAMES[p.type] || p.type)) + '，收到的是' + (TYPE_NAMES[typeOf(v)] || typeOf(v));
       if (Array.isArray(p.enum) && p.enum.indexOf(v) < 0) return '「' + k + '」只能是：' + p.enum.join('、');
     }
     return '';
+  }
+
+  /**
+   * 看过的（推2-4，3.7「先看后写」）：一条对话里，哪张回执给模型看过哪样东西的现值；每样只记最近一次。
+   * 算看过要两条都占：是前几轮看到的（同一轮的调用是一起发出来的，发的时候还没看到这一轮的回执）；那张回执还在
+   * 模型眼前（没折起、没压掉）。看到的和现值对不对得上，由写口比（tm-referee-writes.js）。
+   * @param {function(string, number):boolean} visible  回执（编号、出在第几轮）还在不在模型眼前
+   */
+  function seenBook(visible) {
+    var looked = Object.create(null);
+    return {
+      // 第 round 轮、回执 rid 的那次调用用的
+      bind: function(rid, round) {
+        return {
+          // 这张回执给模型看了 key 的现值 text。since：从哪一轮算看过，缺省这一轮；写口自己落了照原来那次看过的算
+          saw: function(key, text, since) {
+            looked[str(key)] = { text: str(text), at: str(rid), atRound: round, round: since == null ? round : since };
+          },
+          // 没看过回 null；看过回那次看到的现值、回执、轮次，valid 是这次调用算不算看过
+          get: function(key) {
+            var e = looked[str(key)];
+            return e ? { text: e.text, at: e.at, round: e.round, valid: e.round < round && !!visible(e.at, e.atRound) } : null;
+          }
+        };
+      }
+    };
   }
 
   function defaultSleep(ms, signal) {
@@ -194,6 +222,13 @@
       retry: null, retrySeq: 0,
       progress: '' // 上回报的进度（推1e）：变了才再报
     };
+    // 先看后写（推2-4）：这条对话看过的。这一轮出的回执还没接进对话，算在眼前；之前的要还在对话里、没折起（压掉的不在了）
+    var seen = seenBook(function(rid, round) {
+      if (round === state.rounds) return true;
+      return conversation.messages.some(function(m) {
+        return m && m.role === 'tool' && (m.results || []).some(function(r) { return r && r.receipt === rid && !r.folded; });
+      });
+    });
     var running = false, ctrl = null, closed = null; // closed：办完、就此收束、撤回了的那次停（这次推演已了）
 
     function emit(type, data) {
@@ -340,7 +375,7 @@
       var bad = checkInput(spec.parameters, call.input || {});
       if (bad) return notRun(call, '参数不对：' + bad + '，没有执行');
       var rid = rPrefix + (state.receiptSeq + 1);
-      var ctx = { docket: docket, round: state.rounds, callId: call.id, receiptId: rid, signal: signal };
+      var ctx = { docket: docket, round: state.rounds, callId: call.id, receiptId: rid, signal: signal, seen: seen.bind(rid, state.rounds) };
       if (typeof opts.gate === 'function') {
         var blocked = opts.gate(copy(call), spec, ctx); // 给副本：闸只看不改，对话里的调用原样留着
         if (blocked) return notRun(call, typeof blocked === 'string' ? blocked : str(blocked.reason) || '闸没让过');
@@ -863,5 +898,6 @@
   Referee.RULES = Object.assign({}, RULES);
   Referee.WAITS = WAITS.slice();
   Referee.checkInput = checkInput;
+  Referee.seenBook = seenBook; // 不走循环直接调写口时（测试）自备一本
   Referee.createRun = createRun;
 })(typeof window !== 'undefined' ? window : globalThis);

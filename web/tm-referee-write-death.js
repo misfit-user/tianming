@@ -6,6 +6,7 @@
 //      事后由 applyCharacterDeaths(p1) 落，这里设 _landCharacterDeaths 让它在同一次原子写里落，没死成的整批回滚；
 //   3. 墓志铭；诈死记诈死的标记。
 // 同名的不落：现有的死亡落账和墓志铭按名字认人，分不清是哪一位。
+// 认人、同名、已殁、死因在 look 里查清，写前闸照认出的这个人先看后写（推2-4）。
 // 新人入册不在这里（挪到推2b 的「人物」，要过生事闸）。
 (function(global) {
   'use strict';
@@ -22,21 +23,26 @@
     return '落账没收，整笔没落：' + r.slice(0, 200);
   }
 
-  function run(input, kit) {
-    var str = kit.str, cause = str(input.cause), fake = input.kind === FAKE;
+  // 写的是谁：认人、同名、已殁、死因，落之前都查清。回 keys（这个人，写前闸照它先看后写），或 stop（不写就回的话）
+  function look(input, kit) {
+    var str = kit.str, cause = str(input.cause);
     var found = kit.findPerson(input.who);
-    if (!found.ch) return { ok: false, reason: kit.missText(input.who, found) + '。这笔不落' };
+    if (!found.ch) return { stop: { ok: false, reason: kit.missText(input.who, found) + '。这笔不落' } };
     var ch = found.ch;
     if (found.namesakes.length) {
-      return { ok: false, reason: '名册里还有同名的 ' + found.namesakes.map(function(c) { return kit.label(c, true); }).join('；') +
-        '。现有的死亡落账按名字认人，分不清是哪一位，这笔不落' };
+      return { stop: { ok: false, reason: '名册里还有同名的 ' + found.namesakes.map(function(c) { return kit.label(c, true); }).join('；') +
+        '。现有的死亡落账按名字认人，分不清是哪一位，这笔不落' } };
     }
     if (kit.dead(ch)) {
       var was = ch._fakeDeath ? '已诈死' : '早已殁';
-      return { ok: true, changed: false, text: ch.name + '（' + kit.sideOf(ch) + '）' + was + (ch.deathTurn != null ? '（第 ' + ch.deathTurn + ' 回合' + (ch.deathReason ? '，' + ch.deathReason : '') + '）' : '') + '，没有改动' };
+      return { stop: { ok: true, changed: false, text: ch.name + '（' + kit.sideOf(ch) + '）' + was + (ch.deathTurn != null ? '（第 ' + ch.deathTurn + ' 回合' + (ch.deathReason ? '，' + ch.deathReason : '') + '）' : '') + '，没有改动' } };
     }
-    if (!cause) return { ok: false, reason: '缺死因，这笔不落' };
+    if (!cause) return { stop: { ok: false, reason: '缺死因，这笔不落' } };
+    return { keys: [kit.keyOf(ch)], ch: ch, cause: cause };
+  }
 
+  function run(input, kit, how) {
+    var str = kit.str, ch = how.look.ch, cause = how.look.cause, fake = input.kind === FAKE;
     var g = kit.world(), side = kit.sideOf(ch), head = kit.label(ch), title = kit.titleOf(ch);
     // 落之前记下他领着的势力、统着的军，落完照实报后来怎样
     function leads(f) { return f && (f.leader === ch.name || (ch.id != null && (f.leaderId === ch.id || f.leaderCharacterId === ch.id))); }
@@ -83,6 +89,7 @@
       required: ['who', 'kind', 'cause'],
       additionalProperties: false
     },
+    look: look,
     run: run
   });
 })(typeof window !== 'undefined' ? window : globalThis);

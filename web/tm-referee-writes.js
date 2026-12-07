@@ -8,6 +8,13 @@
 // 落了的那笔记进账簿（book），归在它办的那件下：写明件号就归那件，没写就归调卷开着的那件；都没有不落。结案核用（推2-5）。
 // 裁判管天下，不限一方（第三章开头）：人从各方一起认，回执写明是哪一方的。
 //
+// 写前闸（推2-4，3.7），落之前依次过：
+//   按来处开关：这一件的来处（案单上的 from）关了这个写口，不落。过渡期全开（3.17）；演员接手一块，关一块（第八章）。
+//   数得是有限数：参数里哪儿有数都得是有限数。
+//   先看后写：写口先认清要写的是哪几样（look），每样都要是这条对话前几轮看过的、那张回执还在眼前、看到的就是现值；
+//     不然这笔先不落，回执给现值，记作看过了，下一轮照现值再写就落。查的工具、调卷（推3）用 show 记下给模型看了什么。
+//     自己落了的照原来那次看过的算（回执写了落了以后的实数），同一轮接着写同一样不用再看；别处改了的要再看。
+//
 // 用法：var w = TM.Referee.Writes.create(); TM.Referee.createRun({ tools: 别的工具.concat(w.tools), … }); w.book.of('m1')
 // 分办时子裁判拿到的是主裁判同一份工具，记进同一本账簿。
 // 各写口在 tm-referee-write-*.js 里登记（define）。推2 只用桩模型测，不接管线：游戏里还没有地方调它（推3 接）。
@@ -90,6 +97,41 @@
     return '未找到「' + str(ref) + '」' + (found.near && found.near.length ? '；近似：' + found.near.join('；') : '；名册里没有相近的名字');
   }
 
+  // ─── 现值：先看后写比的就是它（3.7） ───
+  // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名）。人的现值是写口关心的几样：哪一方、官职、生死
+  function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
+  function nowOfPerson(ch) {
+    var t = titleOf(ch);
+    return str(ch.name) + '（' + sideOf(ch) + (t ? '·' + t : '') + '）' + (ch.id != null ? '〔' + ch.id + '〕' : '') + '：' +
+      (dead(ch) ? (ch._fakeDeath ? '诈死' : '已殁') : '在世');
+  }
+  var THINGS = Object.create(null); // 类别 → 认这一类、给现值
+  THINGS.char = function(ref) { var f = findPerson(ref); return f.ch ? { key: keyOf(f.ch), text: nowOfPerson(f.ch) } : null; };
+  /**
+   * 一样东西的现值。ref 写「char:编号或全名」；认不出（没有、同名几位）回 null，不认得的类别抛错。
+   * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
+   */
+  function now(ref) {
+    var s = str(ref), at = s.indexOf(':'), kind = at > 0 ? s.slice(0, at) : '';
+    if (!THINGS[kind]) throw new Error('认不出要看的是哪类东西：' + s);
+    return THINGS[kind](s.slice(at + 1));
+  }
+  // 这条对话看过的（循环给的 ctx.seen）。不走循环直接调写口的，自备一本（TM.Referee.seenBook）
+  function seenOf(ctx) {
+    if (!ctx || !ctx.seen || typeof ctx.seen.get !== 'function' || typeof ctx.seen.saw !== 'function') throw new Error('写口要在推演的对话里用：ctx 缺 seen（这条对话看过的）');
+    return ctx.seen;
+  }
+  /**
+   * 查的工具、调卷（推3）给模型看了一样东西：记进这条对话看过的，回它的现值（照它写进回执）。认不出回 null，不记。
+   * @param {object} ctx 工具拿到的 ctx
+   * @param {string} ref 「char:编号或全名」
+   */
+  function show(ctx, ref) {
+    var n = now(ref);
+    if (n) seenOf(ctx).saw(n.key, n.text);
+    return n;
+  }
+
   // ─── 归哪一件 ───
   function statusName(item) { var S = Referee.Docket && Referee.Docket.STATUS; return (S && S[item.status]) || item.status; }
   function matterOf(input, ctx) {
@@ -98,10 +140,10 @@
       var item = docket.get(id);
       if (!item) return { error: '案单上没有「' + id + '」（或不归你办），这笔不知归哪一件' };
       if (item.status !== 'open' && item.status !== 'active') return { error: item.id + ' ' + statusName(item) + '，不能再往里记账' };
-      return { id: item.id, title: str(item.title) };
+      return { id: item.id, title: str(item.title), from: str(item.from) };
     }
     var open = docket.active();
-    if (open) return { id: open.id, title: str(open.title) };
+    if (open) return { id: open.id, title: str(open.title), from: str(open.from) };
     return { error: '这笔不知归哪一件：先调卷开一件，或写明件号（matter）' };
   }
 
@@ -130,12 +172,62 @@
   }
 
   // 写口拿到的工具箱
-  var KIT = { findPerson: findPerson, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, applyField: applyField, world: world, str: str };
+  var KIT = { findPerson: findPerson, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str };
 
-  function run(kind, input, ctx, book) {
+  // ─── 写前闸（推2-4，3.7） ───
+  // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
+  function badNumber(v, where) {
+    if (typeof v === 'number') return isFinite(v) ? '' : where;
+    if (!v || typeof v !== 'object') return '';
+    var keys = Object.keys(v);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], bad = badNumber(v[k], Array.isArray(v) ? where + '[' + k + ']' : (where ? where + '.' : '') + k);
+      if (bad) return bad;
+    }
+    return '';
+  }
+  // 先看后写：要写的几样里，这次还不算看过的（没看过、看过的回执不在眼前了、看过以后变了），各附现值和缘由
+  function unseen(keys, ctx) {
+    var seen = seenOf(ctx), out = [];
+    keys.forEach(function(key) {
+      var n = now(key);
+      if (!n) throw new Error('写口要写的东西认不出了：' + key);
+      var e = seen.get(n.key), why = '';
+      if (!e) why = '这次对话里你还没看过';
+      else if (!e.valid) why = e.round >= ctx.round ? '你这一轮才看到它，同一轮的调用是一起发的' : '你看过的那张回执 ' + e.at + ' 已收起或压掉了';
+      else if (e.text !== n.text) why = '你看过以后它变了，你看到的是：' + e.text;
+      if (why) out.push({ key: n.key, text: n.text, why: why });
+    });
+    return out;
+  }
+  // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因
+  function pass(kind, input, ctx, matter, closed) {
+    if (matter.from && (closed[matter.from] || []).indexOf(kind.name) >= 0) {
+      return { ok: false, reason: matter.id + ' 的来处是「' + matter.from + '」，这类件不许用 ' + kind.name + ' 写（写前闸关着），这笔不落' };
+    }
+    var bad = badNumber(input, '');
+    if (bad) return { ok: false, reason: '「' + bad + '」不是有限数，这笔不落' };
+    var how = { matter: matter, ctx: ctx };
+    var look = kind.look(input, KIT, how);
+    if (!look) throw new Error('写口 ' + kind.name + ' 的 look 没有回音');
+    if (look.stop) return Object.assign({}, look.stop, { changed: false });
+    var keys = look.keys || [], seen = seenOf(ctx), stale = unseen(keys, ctx);
+    if (stale.length) { // 这笔先不落：回执给了现值，记作看过了，下一轮照它再写就落
+      stale.forEach(function(s) { seen.saw(s.key, s.text); });
+      return { ok: false, reason: '写前先看，这笔先不落。现值：' + stale.map(function(s) { return s.text + '（' + s.why + '）'; }).join('；') + '。照现值再写一次就落' };
+    }
+    var since = keys.map(function(k) { return seen.get(k).round; });
+    how.look = look;
+    var out = kind.run(input, KIT, how) || { ok: false, reason: '写口没有回音' };
+    // 落了：回执写的是落了以后的实数，还算看过，照原来那次看过的算（同一轮接着写同一样不用再看）
+    if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k); if (n) seen.saw(n.key, n.text, since[i]); });
+    return out;
+  }
+
+  function run(kind, input, ctx, book, closed) {
     var matter = matterOf(input, ctx);
     if (matter.error) return { ok: false, reason: matter.error };
-    var out = kind.run(input, KIT, { matter: matter, ctx: ctx }) || { ok: false, reason: '写口没有回音' };
+    var out = pass(kind, input, ctx, matter, closed);
     var said = { ok: out.ok === true, changed: out.ok === true && !!out.changed, matters: [matter.id] };
     if (out.reason) said.reason = out.reason;
     var lines = [str(out.text)];
@@ -149,24 +241,37 @@
 
   /**
    * 登记一个写口（tm-referee-write-*.js 装载时调）。重名的到开推演时由工具登记处拦（ToolSpec 重名）。
-   * @param {{name:string, description:string, parameters:object, field:string, run:function}} kind
-   *   run(input, kit, how) 同步：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）
+   * @param {{name:string, description:string, parameters:object, field:string, look:function, run:function}} kind
+   *   look(input, kit, how) 同步，落之前认清要写的是什么：回 { keys:[要写的那几样的键], …run 要用的 }，写前闸照 keys 先看后写；
+   *     不必写、写不了的回 { stop: { ok, text, reason } }（认不出、同名、早已如此……），不过闸、不落。
+   *   run(input, kit, how) 同步，how.look 是 look 回的：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）
    */
-  function define(kind) { KINDS.push(kind); }
+  function define(kind) {
+    if (!kind || typeof kind.look !== 'function' || typeof kind.run !== 'function') throw new Error('写口要有 look 和 run：' + str(kind && kind.name));
+    KINDS.push(kind);
+  }
   /**
-   * 一次推演的写口：登记了的都给（按来处开关是写前闸的事，推2-4）。
+   * 一次推演的写口：登记了的都给，按来处开关由写前闸拦。
+   * @param {{closed?:Object<string,string[]>}} [opts] closed：来处 → 这类件关掉的写口。过渡期不给，全开（3.17）
    * @returns {{tools:object[], book:object}} tools 交给 createRun；book 是这次推演落了的账
    */
-  function create() {
-    var book = makeBook();
+  function create(opts) {
+    opts = opts || {};
+    var book = makeBook(), names = KINDS.map(function(k) { return k.name; }), closed = Object.create(null);
+    Object.keys(opts.closed || {}).forEach(function(from) {
+      var list = opts.closed[from];
+      if (!Array.isArray(list)) throw new Error('写前闸关「' + from + '」要写成写口名的列表');
+      list.forEach(function(name) { if (names.indexOf(name) < 0) throw new Error('写前闸要关的写口没有登记：' + name); });
+      closed[from] = list.slice();
+    });
     var tools = KINDS.map(function(kind) {
       return {
         name: kind.name, description: kind.description, parameters: kind.parameters, effect: 'runtime-write',
-        handler: function(input, ctx) { return run(kind, input || {}, ctx, book); }
+        handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed); }
       };
     });
     return { tools: tools, book: book };
   }
 
-  Referee.Writes = { define: define, create: create };
+  Referee.Writes = { define: define, create: create, now: now, show: show };
 })(typeof window !== 'undefined' ? window : globalThis);

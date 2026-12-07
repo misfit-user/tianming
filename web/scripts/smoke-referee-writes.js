@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
+const { need, plain, eq, boot, model, stub, fixture, noViolations, lastResults } = require('./lib-referee-stub');
 const { functionSource } = require('./lib-perf-round1');
 
 const WEB = path.resolve(__dirname, '..');
@@ -84,41 +84,77 @@ function load(url, world) {
   return c;
 }
 function person(c, name) { return c.GM.chars.find((ch) => ch.name === name); }
-// 不走循环、直接调写口：开一件，按调用先后编回执号
-function direct(c, titles) {
-  const w = c.TM.Referee.Writes.create();
-  const docket = c.TM.Referee.Docket.create((titles || ['甲']).map((title) => ({ title })));
+// 桩收到的一条回执（tool_result）的正文
+function text(r) { return typeof r.content === 'string' ? r.content : (r.content || []).map((b) => b.text || '').join(''); }
+// 测试用的写口（登记要在 Writes.create 之前）：retitle 改人的官职，tally 记一串数。直接改世界，只为测写前闸本身
+function defineTestKinds(c) {
+  const W = c.TM.Referee.Writes;
+  W.define({
+    name: 'retitle', field: 'test', description: '（测试用）改官职',
+    parameters: { type: 'object', properties: { who: { type: 'string' }, title: { type: 'string' }, matter: { type: 'string' } }, required: ['who', 'title'], additionalProperties: false },
+    look: (input, kit) => { const found = kit.findPerson(input.who); return found.ch ? { keys: [kit.keyOf(found.ch)], ch: found.ch } : { stop: { ok: false, reason: kit.missText(input.who, found) } }; },
+    run: (input, kit, how) => { const was = how.look.ch.officialTitle; how.look.ch.officialTitle = input.title; return { ok: true, changed: true, text: was + ' → ' + input.title, entry: { title: input.title } }; }
+  });
+  W.define({
+    name: 'tally', field: 'test', description: '（测试用）记一串数',
+    parameters: { type: 'object', properties: { items: { type: 'array' }, matter: { type: 'string' } }, required: ['items'], additionalProperties: false },
+    look: () => ({ keys: [] }),
+    run: (input) => { c.GM._tally = (c.GM._tally || []).concat(input.items.map((x) => x.amount)); return { ok: true, changed: true, text: '记了 ' + input.items.length + ' 个数', entry: {} }; }
+  });
+}
+// 测试自备的「查人」（正式的查的工具是推3 的事）：给模型看一个人的现值，记进这条对话看过的
+function peek(c) {
+  return {
+    name: 'peek', description: '查人', effect: 'read', parameters: { type: 'object', properties: { who: { type: 'string' } }, required: ['who'] },
+    handler: (input, ctx) => { const n = c.TM.Referee.Writes.show(ctx, 'char:' + input.who); return n ? { ok: true, text: n.text } : { ok: false, reason: '认不出「' + input.who + '」' }; }
+  };
+}
+// 不走循环、直接调写口：开一件，按调用先后编回执号。先看后写另有专测：这里每写一笔，上一轮先把名册上的人都看一遍
+// opts：items（案单的件，缺省一件「甲」）、closed（写前闸关的）
+function direct(c, opts) {
+  opts = opts || {};
+  const R = c.TM.Referee, w = R.Writes.create({ closed: opts.closed });
+  const docket = R.Docket.create(opts.items || [{ title: '甲' }]);
   docket.activate('m1');
-  const tool = w.tools.find((t) => t.name === 'death');
-  let seq = 0;
-  return { w, docket, call: (input) => plain(tool.handler(input, { docket, round: 1, receiptId: 'x' + (++seq) })) };
+  const book = R.seenBook(() => true);
+  let seq = 0, round = 0;
+  const lookAll = () => { const ctx = { seen: book.bind('look' + (++round), round) }; c.GM.chars.forEach((ch) => R.Writes.show(ctx, 'char:' + ch.id)); };
+  return {
+    w, docket,
+    // name：调哪个写口，缺省「生死」
+    call: (input, name) => {
+      const tool = w.tools.find((t) => t.name === (name || 'death'));
+      lookAll(); const rid = 'x' + (++seq); round++;
+      return plain(tool.handler(input, { docket, round, receiptId: rid, seen: book.bind(rid, round) }));
+    }
+  };
 }
 
 (async () => {
   await test('「斩毛文龙」经写口落账：世界真变了，回执写前后实数；一轮里一笔坏一笔好，好的照落；别的势力的人、诈死照样落', async () => {
     const m = model();
     const s = await stub([
-      m.use([['open', { id: 'm1' }]]),
+      m.use([['open', { id: 'm1' }], ['peek', { who: 'c-mwl' }]]),
       m.use([['death', { who: '毛文竜', kind: '死', cause: '被斩' }], ['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
-      m.use([['close', { id: 'm1', account: '毛文龙被斩' }], ['open', { id: 'm2' }]]),
+      m.use([['close', { id: 'm1', account: '毛文龙被斩' }], ['open', { id: 'm2' }], ['peek', { who: '皇太极' }], ['peek', { who: '阿敏' }]]),
       m.use([['death', { who: '皇太极', kind: '死', cause: '战殁' }], ['death', { who: '阿敏', kind: '诈死', cause: '诈死脱身' }]]),
       m.use([['close', { id: 'm2', account: '皇太极战殁，阿敏诈死' }]]),
       m.say('收工。')
     ]);
     const c = load(s.url, legacyWorld());
     const w = c.TM.Referee.Writes.create();
-    const f = fixture(c, { addTools: () => w.tools, items: [{ title: '处置东江' }, { title: '后金动向' }], firstMessage: '这次推演的案单：\n- m1「处置东江」\n- m2「后金动向」' });
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '处置东江' }, { title: '后金动向' }], firstMessage: '这次推演的案单：\n- m1「处置东江」\n- m2「后金动向」' });
     const r = await f.run.go();
     noViolations(s);
     await s.close();
     eq(plain(r.stop).reason, 'done');
     const rows = plain(f.run.receipts()).filter((x) => x.tool === 'death');
     eq(rows.map((x) => x.tag), ['未落', '已落', '已落', '已落']);
-    need(rows[0].content === '【回执 r2·未落】未找到「毛文竜」；近似：毛文龙（明·东江总兵）。这笔不落', rows[0].content);
+    need(rows[0].content === '【回执 r3·未落】未找到「毛文竜」；近似：毛文龙（明·东江总兵）。这笔不落', rows[0].content);
     eq(rows[0].matters, ['m1']);
-    need(rows[1].content === '【回执 r3·已落】毛文龙（明·东江总兵）·生死：存 → 殁，死因「被斩」。原任东江总兵，已出缺。东江军主帅出缺，士气 70 → 55。\n记在 m1「处置东江」下。', rows[1].content);
-    need(rows[2].content === '【回执 r6·已落】皇太极（后金·大汗）·生死：存 → 殁，死因「战殁」。原任大汗，已出缺。后金首领出缺。\n记在 m2「后金动向」下。', rows[2].content);
-    need(rows[3].content === '【回执 r7·已落】阿敏（后金·二贝勒）·生死：存 → 诈死（明面上殁，实则藏匿），死因「诈死脱身」。原任二贝勒，已出缺。\n记在 m2「后金动向」下。', rows[3].content);
+    need(rows[1].content === '【回执 r4·已落】毛文龙（明·东江总兵）·生死：存 → 殁，死因「被斩」。原任东江总兵，已出缺。东江军主帅出缺，士气 70 → 55。\n记在 m1「处置东江」下。', rows[1].content);
+    need(rows[2].content === '【回执 r9·已落】皇太极（后金·大汗）·生死：存 → 殁，死因「战殁」。原任大汗，已出缺。后金首领出缺。\n记在 m2「后金动向」下。', rows[2].content);
+    need(rows[3].content === '【回执 r10·已落】阿敏（后金·二贝勒）·生死：存 → 诈死（明面上殁，实则藏匿），死因「诈死脱身」。原任二贝勒，已出缺。\n记在 m2「后金动向」下。', rows[3].content);
     const mao = person(c, '毛文龙'), hj = person(c, '皇太极'), am = person(c, '阿敏');
     need(mao.alive === false && mao.dead === true && mao.deathReason === '被斩' && mao.positionAtDeath === '东江总兵' && !mao.officialTitle, '毛文龙真死，官衔清了');
     need(!c.GM.officeTree[0].positions[0].actualHolders.some((h) => h && h.characterId === 'c-mwl'), '东江总兵的席位腾出来了');
@@ -127,30 +163,35 @@ function direct(c, titles) {
     need(am.alive === false && am._fakeDeath === true && c.GM._fakeDeathHolding['阿敏'], '阿敏诈死：明面上死，记着诈死');
     eq(c.GM._epitaphs.map((e) => e.name || e.charName || e.char), ['毛文龙', '皇太极']);
     need(c.events.some((e) => e === '死亡：毛文龙：被斩'), '死讯进了事件簿');
-    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.who.name, e.who.side, e.kind, e.cause, e.receipt, e.round]), [['death', 'character_deaths', '毛文龙', '明', '死', '被斩', 'r3', 2]]);
+    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.who.name, e.who.side, e.kind, e.cause, e.receipt, e.round]), [['death', 'character_deaths', '毛文龙', '明', '死', '被斩', 'r4', 2]]);
     eq(plain(w.book.of('m2')).map((e) => [e.who.name, e.who.side, e.kind, e.row]), [['皇太极', '后金', '死', { name: '皇太极', reason: '战殁', characterId: 'c-htj' }], ['阿敏', '后金', '诈死', { name: '阿敏', reason: '诈死脱身', type: 'fake', characterId: 'c-am' }]]);
     need(w.book.size() === 3, '账簿只记落了的三笔');
   });
 
-  await test('分办：子裁判拿的是同一份写口，落的账记进同一本账簿，归在它办的那件下', async () => {
+  await test('分办：子裁判拿的是同一份写口，落的账记进同一本账簿，归在它办的那件下；看过的各算各的（主裁判查过的，子裁判没看过照样拦）', async () => {
     const m = model();
     const s = await stub([
-      m.use([['delegate', { items: ['m2'], brief: '后金那边' }]]),
+      m.use([['peek', { who: '皇太极' }], ['delegate', { items: ['m2'], brief: '后金那边' }]]),
       m.use([['open', { id: 'm2' }], ['death', { who: '皇太极', kind: '死', cause: '战殁' }]]),
+      m.use([['death', { who: '皇太极', kind: '死', cause: '战殁' }]]),
       m.use([['close', { id: 'm2', account: '皇太极战殁' }]]),
       m.say('m2 办完了。'),
-      m.use([['open', { id: 'm1' }], ['death', { who: '毛文龙', kind: '死', cause: '被斩' }], ['close', { id: 'm1', account: '毛文龙被斩' }]]),
+      m.use([['open', { id: 'm1' }], ['peek', { who: '毛文龙' }]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }], ['close', { id: 'm1', account: '毛文龙被斩' }]]),
       m.say('收工。')
     ]);
     const c = load(s.url, legacyWorld());
     const w = c.TM.Referee.Writes.create();
-    const f = fixture(c, { delegate: true, addTools: () => w.tools, items: [{ title: '处置东江' }, { title: '后金动向' }], firstMessage: '这次推演的案单：\n- m1「处置东江」\n- m2「后金动向」' });
+    const f = fixture(c, { delegate: true, addTools: () => w.tools.concat(peek(c)), items: [{ title: '处置东江' }, { title: '后金动向' }], firstMessage: '这次推演的案单：\n- m1「处置东江」\n- m2「后金动向」' });
     const r = await f.run.go();
     noViolations(s);
     await s.close();
     eq(plain(r.stop).reason, 'done');
     need(person(c, '皇太极').alive === false && person(c, '毛文龙').alive === false, '两笔都落了');
-    eq(plain(w.book.list()).map((e) => [e.matter, e.who.name, e.receipt]), [['m2', '皇太极', 's1.r2'], ['m1', '毛文龙', 'r3']]);
+    eq(plain(w.book.list()).map((e) => [e.matter, e.who.name, e.receipt]), [['m2', '皇太极', 's2.r3'], ['m1', '毛文龙', 'r5']]);
+    // 子裁判（r2 分出去的叫 s2）头一笔：主裁判那条对话查过皇太极，不算它看过
+    const blocked = s.seen.flatMap((row) => lastResults(row)).map(text).find((t) => t.startsWith('【回执 s2.r2'));
+    need(blocked === '【回执 s2.r2·未落】写前先看，这笔先不落。现值：皇太极（后金·大汗）〔c-htj〕：在世（这次对话里你还没看过）。照现值再写一次就落', blocked);
   });
 
   await test('同名的不落：照全名报几位，照编号也不落（现有的死亡落账按名字认人）；两位都活着', async () => {
@@ -217,7 +258,9 @@ function direct(c, titles) {
     const c = load(null, legacyWorld());
     const w = c.TM.Referee.Writes.create();
     const docket = c.TM.Referee.Docket.create([{ title: '甲' }, { title: '乙' }]);
-    const h = (input) => plain(w.tools[0].handler(input, { docket, round: 1, receiptId: 'x1' }));
+    const book = c.TM.Referee.seenBook(() => true);
+    c.TM.Referee.Writes.show({ seen: book.bind('x0', 1) }, 'char:毛文龙'); // 上一轮查过毛文龙
+    const h = (input) => plain(w.tools[0].handler(input, { docket, round: 2, receiptId: 'x1', seen: book.bind('x1', 2) }));
     const none = h({ who: '毛文龙', kind: '死', cause: '被斩' });
     need(!none.ok && none.reason === '这笔不知归哪一件：先调卷开一件，或写明件号（matter）', none.reason);
     need(!h({ who: '毛文龙', kind: '死', cause: '被斩', matter: 'm9' }).ok, '件号不在案单上');
@@ -270,6 +313,121 @@ function direct(c, titles) {
     eq(plain(d.w.book.list()).map((e) => [e.who.id, e.who.side, e.row.characterId]), [['hj1', '后金', 'hj1'], ['mw1', '明', 'mw1']]);
     const twin = d.call({ who: 'w2', kind: '死', cause: '被斩' });
     need(!twin.ok && /同名的 王忠（明·知县）〔w1〕/.test(twin.reason), twin.reason);
+  });
+
+  await test('先看后写：没看过就写，这笔先不落，回执给现值；同一轮里再写一笔也不落（写的时候还没看到）；下一轮照现值再写就落', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['death', { who: '毛文龙', kind: '死', cause: '被斩' }], ['death', { who: 'c-mwl', kind: '死', cause: '被斩' }]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
+      m.use([['close', { id: 'm1', account: '毛文龙被斩' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url, legacyWorld());
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '处置东江' }], firstMessage: '这次推演的案单：\n- m1「处置东江」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'death');
+    eq(rows.map((x) => x.tag), ['未落', '未落', '已落']);
+    need(rows[0].content === '【回执 r2·未落】写前先看，这笔先不落。现值：毛文龙（明·东江总兵）〔c-mwl〕：在世（这次对话里你还没看过）。照现值再写一次就落', rows[0].content);
+    need(rows[1].content === '【回执 r3·未落】写前先看，这笔先不落。现值：毛文龙（明·东江总兵）〔c-mwl〕：在世（你这一轮才看到它，同一轮的调用是一起发的）。照现值再写一次就落', rows[1].content);
+    need(rows[2].content.startsWith('【回执 r4·已落】毛文龙（明·东江总兵）·生死：存 → 殁'), rows[2].content);
+    need(person(c, '毛文龙').alive === false, '照现值再写的那笔落了');
+    eq(plain(w.book.list()).map((e) => e.receipt), ['r4']);
+  });
+
+  await test('看过以后变了要再看：别处改了他，回执写看到的和现值；自己落了的照原来那次看过的算，同一轮接着写同一个人不用再看', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { who: 'c-mwl' }]]),
+      m.use([['retitle', { who: '毛文龙', title: '辽东总兵' }], ['retitle', { who: '毛文龙', title: '左都督' }]]),
+      m.use([['meddle', { title: '平辽总兵' }]]),
+      m.use([['retitle', { who: '毛文龙', title: '总兵官' }]]),
+      m.use([['retitle', { who: '毛文龙', title: '总兵官' }]]),
+      m.use([['close', { id: 'm1', account: '改了几回官职' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url, legacyWorld());
+    defineTestKinds(c);
+    const w = c.TM.Referee.Writes.create();
+    // 别处改了他：不经写口，直接改世界（如另一位子裁判、引擎）
+    const meddle = { name: 'meddle', description: '（测试用）别处改官职', effect: 'runtime-write', parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+      handler: (input) => { person(c, '毛文龙').officialTitle = input.title; return { ok: true, changed: true, text: '改了' }; } };
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c), meddle), items: [{ title: '处置东江' }], firstMessage: '这次推演的案单：\n- m1「处置东江」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'retitle');
+    eq(rows.map((x) => [x.id, x.tag]), [['r3', '已落'], ['r4', '已落'], ['r6', '未落'], ['r7', '已落']]);
+    need(rows[2].content === '【回执 r6·未落】写前先看，这笔先不落。现值：毛文龙（明·平辽总兵）〔c-mwl〕：在世（你看过以后它变了，你看到的是：毛文龙（明·左都督）〔c-mwl〕：在世）。照现值再写一次就落', rows[2].content);
+    need(person(c, '毛文龙').officialTitle === '总兵官', '照现值再写的落了');
+  });
+
+  await test('看过的回执不在眼前了要再看：压前情压掉的、结案收起的都不算看过', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { who: '皇太极' }]]),
+      m.use([['peek', { who: '毛文龙' }], ['close', { id: 'm1', account: '查明了' }], ['open', { id: 'm2' }]]),
+      m.fail(400, 'prompt is too long: 250000 tokens > 200000 maximum'),
+      m.use([['death', { who: '皇太极', kind: '死', cause: '战殁' }], ['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
+      m.use([['death', { who: '皇太极', kind: '死', cause: '战殁' }], ['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
+      m.use([['close', { id: 'm2', account: '两人皆死' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url, legacyWorld());
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '查明虚实' }, { title: '处置' }], firstMessage: '这次推演的案单：\n- m1「查明虚实」\n- m2「处置」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    // 压前情时 m1 已结：它的回执先折起，再压到只留近尾一轮——查皇太极的 r2 压掉了，查毛文龙的 r3 还在对话里、已收起
+    const results = plain(f.run.conversation()).messages.filter((x) => x.role === 'tool').flatMap((x) => x.results);
+    need(!results.some((x) => x.receipt === 'r2'), 'r2 压掉了');
+    need(results.some((x) => x.receipt === 'r3' && x.folded === true), 'r3 还在、已收起');
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'death');
+    eq(rows.map((x) => [x.id, x.tag]), [['r6', '未落'], ['r7', '未落'], ['r8', '已落'], ['r9', '已落']]);
+    need(rows[0].content === '【回执 r6·未落】写前先看，这笔先不落。现值：皇太极（后金·大汗）〔c-htj〕：在世（你看过的那张回执 r2 已收起或压掉了）。照现值再写一次就落', rows[0].content);
+    need(rows[1].content === '【回执 r7·未落】写前先看，这笔先不落。现值：毛文龙（明·东江总兵）〔c-mwl〕：在世（你看过的那张回执 r3 已收起或压掉了）。照现值再写一次就落', rows[1].content);
+  });
+
+  await test('按来处开关：关了「自由」的生死，这类件调了就拦，世界不动；别的来处照落；增补的件来处是「增补」，也关得住；要关的写口没登记，当场报错', async () => {
+    const c = load(null, legacyWorld());
+    const d = direct(c, { items: [{ title: '议处东江', from: '令' }, { title: '后金内变', from: '自由' }], closed: { '自由': ['death'], '增补': ['death'] } });
+    const no = d.call({ who: '皇太极', kind: '死', cause: '被弑', matter: 'm2' });
+    need(!no.ok && no.reason === 'm2 的来处是「自由」，这类件不许用 death 写（写前闸关着），这笔不落', no.reason);
+    need(person(c, '皇太极').alive === true, '皇太极活着');
+    const yes = d.call({ who: '毛文龙', kind: '死', cause: '被斩', matter: 'm1' });
+    need(yes.ok && yes.changed && person(c, '毛文龙').alive === false, '来处是「令」的照落');
+    const added = d.docket.add({ title: '新冒出来的事', from: '令' });
+    need(added.ok && added.item.from === '增补', '增补的来处由案单定，工具说了不算');
+    const no2 = d.call({ who: '阿敏', kind: '死', cause: '被斩', matter: added.item.id });
+    need(!no2.ok && /来处是「增补」/.test(no2.reason) && person(c, '阿敏').alive === true, no2.reason);
+    eq(plain(d.w.book.list()).map((e) => e.who.name), ['毛文龙']);
+    // 不给这条对话看过的，闸不让绕过：当场报错
+    let bare = '';
+    try { d.w.tools[0].handler({ who: '阿敏', kind: '死', cause: '被斩' }, { docket: d.docket, round: 9, receiptId: 'y1' }); } catch (e) { bare = e.message; }
+    need(bare === '写口要在推演的对话里用：ctx 缺 seen（这条对话看过的）' && person(c, '阿敏').alive === true, bare);
+    let thrown = '';
+    try { c.TM.Referee.Writes.create({ closed: { '自由': ['deaht'] } }); } catch (e) { thrown = e.message; }
+    need(thrown === '写前闸要关的写口没有登记：deaht', thrown);
+  });
+
+  await test('数得是有限数：参数里哪儿有不是有限数的（模型写 1e999，解出来是 Infinity）都不落；循环查参数时顶层的直说不是有限数', async () => {
+    const c = load(null, legacyWorld());
+    defineTestKinds(c);
+    const d = direct(c);
+    const bad = d.call({ items: [{ amount: 3 }, { amount: JSON.parse('1e999') }] }, 'tally');
+    need(!bad.ok && bad.reason === '「items[1].amount」不是有限数，这笔不落', bad.reason);
+    need(c.GM._tally === undefined, '一个数也没记');
+    const good = d.call({ items: [{ amount: 3 }, { amount: -2.5 }] }, 'tally');
+    need(good.ok && good.changed, good.reason);
+    eq(plain(c.GM._tally), [3, -2.5]);
+    eq(c.TM.Referee.checkInput({ type: 'object', properties: { amount: { type: 'number' } } }, { amount: -Infinity }), '「amount」不是有限数');
   });
 
   console.log('[smoke-referee-writes] ' + pass + ' pass / ' + fail + ' fail');

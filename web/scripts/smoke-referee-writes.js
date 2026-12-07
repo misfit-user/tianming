@@ -393,6 +393,29 @@ function conclude(w) {
     need(W.find('class', '士大夫', '后金').it.id === 'k-sdf', '照玩家信息认玩家那一方');
   });
 
+  await test('认对象·地块：各方一棵区划树，哪一方照那棵树写的势力（写了势力、键是 player、键是势力名都认）；同名的列候选带上级和编号；写明哪一方只在那一方里认', async () => {
+    const c = load(null, legacyWorld()), W = c.TM.Referee.Writes;
+    const say = (ref, side) => W.missText('place', ref, W.find('place', ref, side));
+    c.GM.facs[0].isPlayer = true;
+    c.GM.adminHierarchy = {
+      player: { divisions: [
+        { id: 'd-nzl', name: '南直隶', children: [{ id: 'd-tp1', name: '太平府' }] },
+        { id: 'd-gx', name: '广西', children: [{ id: 'd-tp2', name: '太平府' }] },
+        { id: 'd-hd1', name: '河东', children: [] }] },
+      houjin: { factionName: '后金', divisions: [{ id: 'd-hd2', name: '河东', children: [{ id: 'd-sy', name: '沈阳' }] }] },
+      朝鲜: { divisions: [{ id: 'd-hs', name: '汉城' }] }
+    };
+    let s = say('太平府', '明');
+    need(s === '明那一方有2处「太平府」：太平府（明，属南直隶）〔d-tp1〕；太平府（明，属广西）〔d-tp2〕', s);
+    need(W.find('place', 'd-tp2').it === c.GM.adminHierarchy.player.divisions[1].children[0], '照编号认');
+    s = say('河东');
+    need(s === '各方区划里有2处「河东」：河东（明）〔d-hd1〕；河东（后金）〔d-hd2〕', s);
+    need(W.find('place', '河东', '后金').it.id === 'd-hd2', '写明哪一方只在那一方里认');
+    s = say('沈阳', '明');
+    need(s === '明那一方未找到地块「沈阳」；别的方有：沈阳（后金，属河东）〔d-sy〕', s);
+    need(W.find('place', '汉城', '朝鲜').it.id === 'd-hs', '树的键是势力名');
+  });
+
   await test('先看后写：没看过就写，这笔先不落，回执给现值；同一轮里再写一笔也不落（写的时候还没看到）；下一轮照现值再写就落', async () => {
     const m = model();
     const s = await stub([

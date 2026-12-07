@@ -6,7 +6,7 @@
 // 拍快照，里层要把外层懒拷的整张地图先深拷一遍——推2-1 压测，天启剧本拼长历史的大世界，套着一笔 0.29 秒，不套 0.05 秒。
 // 回执写谁（哪一方的）、哪一项、原来、现在；认不出的名字不落，给近似候选。
 // 落了的那笔记进账簿（book），归在它办的那件下：写明件号就归那件，没写就归调卷开着的那件；都没有不落。结案核用（推2-5）。
-// 裁判管天下，不限一方（第三章开头）：人、势力、军、党派、阶层从各方一起认，写明了哪一方就只在那一方里认（认对象，推2b-2），回执写明是哪一方的。
+// 裁判管天下，不限一方（第三章开头）：人、势力、军、党派、阶层、地块从各方一起认，写明了哪一方就只在那一方里认（认对象，推2b-2），回执写明是哪一方的。
 //
 // 写前闸（推2-4，3.7），落之前依次过：
 //   按来处开关：这一件的来处（案单上的 from）关了这个写口，不落。过渡期全开（3.17）；演员接手一块，关一块（第八章）。
@@ -35,7 +35,7 @@
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
   function world() { return global.GM; }
 
-  // ─── 认对象（推2b-2）：人、势力、军、党派、阶层共用一套认法，各方的一起认 ───
+  // ─── 认对象（推2b-2）：人、势力、军、党派、阶层、地块共用一套认法，各方的一起认 ───
   // 有编号认编号；按名字只在写明的那一方里认，没写哪一方就各方一起认；重名的列候选，带哪一方和编号；认不出的写明，给近似候选。
   // 又名、近似的不猜。一类东西在 SORTS 登记：名册、挂在哪一方、怎么称呼。
   function people() { var g = world(); return g && Array.isArray(g.chars) ? g.chars.filter(Boolean) : []; }
@@ -59,6 +59,29 @@
   }
   // 党派、阶层局中只记玩家那一方的（开局只留那一方的，web/tm-patches-start.js），剧本没写势力的就是那一方的
   function ledgerSide(x) { return x.factionId != null || x.faction ? facOf(x) : playerFac(); }
+  // 地块：各方一棵区划树（GM.adminHierarchy，键是 player、势力编号或势力名），一个节点一块地；子节点照 children、divisions、
+  // subRegions 走（同 tm-fiscal-engine.js 的 walkAdminDivisions）。哪一方照那棵树写的势力，上级照树上的路径，每次认时现算
+  var placeInfo = new WeakMap();
+  function treeFac(key, tree) {
+    var all = factions(), id = tree && tree.factionId, name = tree && str(tree.factionName || tree.name);
+    return (id != null && all.find(function(f) { return f.id === id; })) || (name && all.find(function(f) { return f.name === name; })) ||
+      (key === 'player' ? playerFac() : all.find(function(f) { return f.id === key || f.name === key; })) || null;
+  }
+  function places() {
+    var g = world(), ah = g && g.adminHierarchy, out = [], seen = new Set();
+    function walk(list, fac, path) {
+      (Array.isArray(list) ? list : []).forEach(function(d) {
+        if (!d || typeof d !== 'object' || seen.has(d)) return;
+        seen.add(d); out.push(d); placeInfo.set(d, { fac: fac, path: path });
+        var under = path.concat(str(d.name));
+        walk(d.children, fac, under); walk(d.divisions, fac, under); walk(d.subRegions, fac, under);
+      });
+    }
+    if (Array.isArray(ah)) walk(ah, playerFac(), []); // 旧档只有一棵树，不分方：是玩家那一方的
+    else if (ah && typeof ah === 'object') Object.keys(ah).forEach(function(k) { walk(ah[k] && ah[k].divisions, treeFac(k, ah[k]), []); });
+    return out;
+  }
+  function placeOf(d) { return placeInfo.get(d) || (places(), placeInfo.get(d)) || { fac: null, path: [] }; }
   // 哪一方的（势力名）
   function sideOf(ch) {
     var fac = facOf(ch);
@@ -91,6 +114,12 @@
     return str(x.name) + '（' + (str(fac && fac.name || x.faction) || '无所属') + '）' + (withId && x.id != null ? '〔' + x.id + '〕' : '');
   }
   function nothing() { return ''; }
+  // 地块：「太平府（明，属南直隶）」；名字里常带「·」，上级之间用「／」隔开
+  function placeLabel(d, withId) {
+    var at = placeOf(d);
+    return str(d.name) + '（' + (str(at.fac && at.fac.name) || '无所属') + (at.path.length ? '，属' + at.path.join('／') : '') + '）' +
+      (withId && d.id != null ? '〔' + d.id + '〕' : '');
+  }
   // 「代善」「代善部」「代善所部」说的多半是代善统的那支（落账代码认不出军名时也照主帅找，tm-ai-change-army.js 的 _findArmyForAIChange）。
   // 这里不猜，排进近似候选的最前头
   function byCommander(a, key) {
@@ -108,7 +137,8 @@
       also: nothing },
     army: { who: '哪支军', what: '军', where: '各军里', unit: '支', list: armies, side: facOf, label: armyLabel, also: byCommander },
     party: { who: '哪个党派', what: '党派', where: '各党派里', unit: '个', list: parties, side: ledgerSide, label: ledgerLabel, also: nothing, ledger: true },
-    'class': { who: '哪个阶层', what: '阶层', where: '各阶层里', unit: '个', list: classes, side: ledgerSide, label: ledgerLabel, also: nothing, ledger: true }
+    'class': { who: '哪个阶层', what: '阶层', where: '各阶层里', unit: '个', list: classes, side: ledgerSide, label: ledgerLabel, also: nothing, ledger: true },
+    place: { who: '哪块地', what: '地块', where: '各方区划里', unit: '处', list: places, side: function(d) { return placeOf(d).fac; }, label: placeLabel, also: nothing }
   };
   function sortOf(sort) {
     if (!Object.prototype.hasOwnProperty.call(SORTS, sort)) throw new Error('认不出要认的是哪类东西：' + sort);
@@ -140,7 +170,7 @@
   }
   /**
    * 认一样东西：编号，或全名（只有一个叫这个的）。写了哪一方，按名字只在那一方里认；编号不在写明的那一方的不认。
-   * @param {string} sort 哪一类：char 人，fac 势力，army 军，party 党派，class 阶层
+   * @param {string} sort 哪一类：char 人，fac 势力，army 军，party 党派，class 阶层，place 地块（区划树上的节点）
    * @param {string} ref 编号或全名
    * @param {string} [side] 哪一方：势力的编号或全名。不写就各方一起认
    * @returns {{it?:object, namesakes?:object[], many?:object[], near?:string[], elsewhere?:object[], side:object|null, error?:string}}

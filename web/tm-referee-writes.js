@@ -6,7 +6,7 @@
 // 拍快照，里层要把外层懒拷的整张地图先深拷一遍——推2-1 压测，天启剧本拼长历史的大世界，套着一笔 0.29 秒，不套 0.05 秒。
 // 回执写谁（哪一方的）、哪一项、原来、现在；认不出的名字不落，给近似候选。
 // 落了的那笔记进账簿（book），归在它办的那件下：写明件号就归那件，没写就归调卷开着的那件；都没有不落。结案核用（推2-5）。
-// 裁判管天下，不限一方（第三章开头）：人、势力从各方一起认，写明了哪一方就只在那一方里认（认对象，推2b-2），回执写明是哪一方的。
+// 裁判管天下，不限一方（第三章开头）：人、势力、军从各方一起认，写明了哪一方就只在那一方里认（认对象，推2b-2），回执写明是哪一方的。
 //
 // 写前闸（推2-4，3.7），落之前依次过：
 //   按来处开关：这一件的来处（案单上的 from）关了这个写口，不落。过渡期全开（3.17）；演员接手一块，关一块（第八章）。
@@ -35,11 +35,12 @@
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
   function world() { return global.GM; }
 
-  // ─── 认对象（推2b-2）：人、势力共用一套认法，各方的一起认 ───
+  // ─── 认对象（推2b-2）：人、势力、军共用一套认法，各方的一起认 ───
   // 有编号认编号；按名字只在写明的那一方里认，没写哪一方就各方一起认；重名的列候选，带哪一方和编号；认不出的写明，给近似候选。
   // 又名、近似的不猜。一类东西在 SORTS 登记：名册、挂在哪一方、怎么称呼。
   function people() { var g = world(); return g && Array.isArray(g.chars) ? g.chars.filter(Boolean) : []; }
   function factions() { var g = world(); return g && Array.isArray(g.facs) ? g.facs.filter(Boolean) : []; }
+  function armies() { var g = world(); return g && Array.isArray(g.armies) ? g.armies.filter(Boolean) : []; }
   function dead(ch) { return ch.alive === false || ch.dead === true; }
   // 挂在哪个势力：势力编号（原生开局）或势力名（旧式）。认不出回 null
   function facOf(x) {
@@ -62,14 +63,32 @@
   }
   // 势力：「后金」；同名的带编号
   function facLabel(f, withId) { return str(f.name) + (withId && f.id != null ? '〔' + f.id + '〕' : ''); }
+  // 军的主帅：编号在名册里认得出就用名册上的名字，不然照军里记的
+  function commanderOf(a) {
+    var id = a.commanderId, ch = id != null && id !== '' ? people().find(function(c) { return c.id === id; }) : null;
+    return str(ch ? ch.name : a.commander);
+  }
+  // 军：「东江军（明·主帅毛文龙）」；同名的带编号
+  function armyLabel(a, withId) {
+    var bits = [sideOf(a)], c = commanderOf(a);
+    if (c) bits.push('主帅' + c);
+    return str(a.name) + '（' + bits.join('·') + '）' + (withId && a.id != null ? '〔' + a.id + '〕' : '');
+  }
+  // 「代善」「代善部」「代善所部」说的多半是代善统的那支（落账代码认不出军名时也照主帅找，tm-ai-change-army.js 的 _findArmyForAIChange）。
+  // 这里不猜，排进近似候选的最前头
+  function byCommander(a, key) {
+    var c = commanderOf(a), k = str(key).replace(/(?:所部|部队|部众|所统|麾下|部)$/, '');
+    return c && k === c ? '主帅' + c : '';
+  }
   function aliasesOf(ch) { return [].concat(ch.aliases || [], ch.formerNames || [], ch._aliases || [], ch.zi || []).map(str).filter(Boolean); }
   // who 没写时问的，what 认不出时那句里的类名，where 不限一方时在哪儿找，unit 几个的量词；side 挂在哪个势力（势力回它本身）；
-  // also 近似候选里排最前的那种对上了没有（人是又名），对上了回候选后面的那句注
+  // also 近似候选里排最前的那种对上了没有（人是又名，军是主帅），对上了回候选后面的那句注
   var SORTS = {
     char: { who: '谁', what: '', where: '名册里', unit: '位', list: people, side: facOf, label: label,
       also: function(ch, key) { return aliasesOf(ch).indexOf(key) >= 0 ? '又名「' + key + '」' : ''; } },
     fac: { who: '哪个势力', what: '势力', where: '各势力里', unit: '个', list: factions, side: function(f) { return f; }, label: facLabel,
-      also: function() { return ''; } }
+      also: function() { return ''; } },
+    army: { who: '哪支军', what: '军', where: '各军里', unit: '支', list: armies, side: facOf, label: armyLabel, also: byCommander }
   };
   function sortOf(sort) {
     if (!Object.prototype.hasOwnProperty.call(SORTS, sort)) throw new Error('认不出要认的是哪类东西：' + sort);
@@ -101,7 +120,7 @@
   }
   /**
    * 认一样东西：编号，或全名（只有一个叫这个的）。写了哪一方，按名字只在那一方里认；编号不在写明的那一方的不认。
-   * @param {string} sort 哪一类：char 人，fac 势力
+   * @param {string} sort 哪一类：char 人，fac 势力，army 军
    * @param {string} ref 编号或全名
    * @param {string} [side] 哪一方：势力的编号或全名。不写就各方一起认
    * @returns {{it?:object, namesakes?:object[], many?:object[], near?:string[], elsewhere?:object[], side:object|null, error?:string}}

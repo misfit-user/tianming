@@ -355,6 +355,20 @@ function conclude(w) {
     need(N.find('fac', 'houjin').it === native.GM.facs[1], '势力按编号认');
   });
 
+  await test('认对象·军：照同一套认，称呼带哪一方和主帅（主帅照编号在名册里认）；写了「某某部」的，主帅对上的那支排进近似候选最前，不猜', async () => {
+    const c = load(null, legacyWorld()), W = c.TM.Referee.Writes;
+    const say = (ref, side) => W.missText('army', ref, W.find('army', ref, side));
+    c.GM.armies.push({ id: 'a-x1', name: '援军', faction: '明', commander: '袁崇焕' }, { id: 'a-x2', name: '援军', faction: '后金', commanderId: 'c-am' });
+    need(W.find('army', '东江军').it === c.GM.armies[0], '照军名认');
+    let s = say('援军');
+    need(s === '各军里有2支「援军」：援军（明·主帅袁崇焕）〔a-x1〕；援军（后金·主帅阿敏）〔a-x2〕', s);
+    need(W.find('army', '援军', '后金').it.id === 'a-x2', '写明哪一方就只在那一方里认');
+    s = say('阿敏所部');
+    need(s === '未找到军「阿敏所部」；近似：援军（后金·主帅阿敏）〔a-x2〕，主帅阿敏', s);
+    s = say('代善', '后金');
+    need(s === '后金那一方未找到军「代善」；那一方没有相近的名字', s);
+  });
+
   await test('先看后写：没看过就写，这笔先不落，回执给现值；同一轮里再写一笔也不落（写的时候还没看到）；下一轮照现值再写就落', async () => {
     const m = model();
     const s = await stub([

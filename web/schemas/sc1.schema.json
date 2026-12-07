@@ -16,7 +16,6 @@
     "player_inner": { "type": "string" },
     "events": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
     "resource_changes": { "type": "object", "additionalProperties": true },
-    "variable_changes": { "type": "object", "additionalProperties": true },
     "char_updates": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
     "character_deaths": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
     "npc_actions": { "type": "array", "items": { "type": "object", "additionalProperties": true } },

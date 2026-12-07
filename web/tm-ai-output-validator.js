@@ -89,14 +89,15 @@
     zhengwen: 'string',               // 政文/史臣曰（sc1d 可选）
     houren_xishuo: 'string',          // 后人戏说（sc2 可选）
     basis_refs: 'array',              // sc1d 依据列表（只读追溯）
-    office_dismissals: 'array',       // 官职罢免/革职
     // 其他
     geoData: 'object', memorials: 'array', letters: 'array',
     bigyear: 'object', bigYearEvent: 'object'
   };
 
   // ─── 已废弃字段（fallback） ───
-  var DEPRECATED_FIELDS_FALLBACK = {};
+  var DEPRECATED_FIELDS_FALLBACK = {
+    office_dismissals: 'office_assignments（action 填 dismiss）'
+  };
 
   // ─── 关键子字段必填检查（fallback） ───
   var REQUIRED_SUBFIELDS_FALLBACK = {

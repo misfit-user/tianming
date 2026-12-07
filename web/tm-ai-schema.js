@@ -286,11 +286,12 @@
     zhengwen:             { type: 'string', desc: '政文/史臣曰段落（sc1d 可选字段）' },
     houren_xishuo:        { type: 'string', desc: '后人戏说段（sc2 可选）' },
     basis_refs:           { type: 'array',  desc: 'sc1d 时政记/实录依据列表（只读追溯，不写事实）' },
-    office_dismissals:    { type: 'array',  desc: '官职罢免/革职（SC1 提示明确引导）' },
 
     // ──────────────────────────────────────────────
     // 已废弃字段（validator 打 warn 提示迁移）
     // ──────────────────────────────────────────────
+    // 12-07 普查：没有提示词要它、也没人落（原注「SC1 提示明确引导」不实）；罢免照提示词写 office_assignments
+    office_dismissals:    { type: 'array',  desc: '官职罢免/革职（旧名）', deprecated: 'office_assignments（action 填 dismiss）' },
   };
 
   /**

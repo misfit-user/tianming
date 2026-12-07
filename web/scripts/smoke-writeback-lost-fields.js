@@ -5,6 +5,7 @@
 // 主写回把主推演输出交给落账器 applyAITurnChanges 时，交的那份清单（tm-endturn-apply-stages.js 的
 // _mainWritebackBatch1）是一个字段一个字段列的。没列上的，过了预检还在输出里，到这一步一声不响丢掉，
 // 落空清单里也没有。这里装上游戏页的全部脚本，往主推演输出里放一条，跑真的预检和回写，看账上落没落。
+// 末两例在推演阶段：专项推演（sc1c）写的地方官自办要并进主推演输出；主推演只在没人落的旧名里写了东西，不当成形。
 
 const fs = require('fs');
 const path = require('path');
@@ -137,6 +138,28 @@ async function main() {
     ok(calls.some((c) => c.id === 'sc1c'), '专项推演 sc1c 调到了');
     const merged = (ctx.results.sc1 && ctx.results.sc1.localActions) || [];
     ok(merged.some((la) => la && la.reason === '钱塘饥民待赈'), '专项推演写的地方官自办并进了主推演输出（主推演输出里有 ' + merged.length + ' 条）');
+  }
+
+  // ── 推演阶段：主推演只在没人落的旧名里写了东西，不当成形 ──
+  // office_dismissals（罢免照提示词写 office_assignments）、variable_changes（数值变化照提示词写 resource_changes）
+  // 没有提示词要、也没人落，12-07 退掉。推演阶段看有没有「重字段」判主推演成没成形；它俩原先算重字段，
+  // 主推演只在它俩里写了东西也当成形放过去，这一回合什么都没落。现在照没成形办：补一轮，补不出就中止本回合
+  for (const [name, value] of [
+    ['office_dismissals', [{ name: '周延儒', post: '礼部尚书', reason: '结党营私' }]],
+    ['variable_changes', { huangquan: -2 }],
+  ]) {
+    const sandbox = boot();
+    const ns = sandbox.TM.Endturn.AI.subcalls;
+    runmain.setupCannedWorld(sandbox);
+    const calls = [];
+    runmain.installCallStub(ns, runmain.makeCallStub(calls, function (id, parsed) {
+      if (id !== 'sc1') return parsed;
+      return { turn_summary: '诸事如常', shizhengji_basis: '朝中无大事', player_status: '勤于政事', [name]: value };
+    }));
+    let err = null;
+    try { await ns.runMain(runmain.makeCtx(), async function () {}); } catch (e) { err = e; }
+    ok(calls.some((c) => c.id === 'sc1_inc_retry'), '主推演只在 ' + name + ' 里写了东西：推演阶段补一轮（这回调了 ' + calls.map((c) => c.id).join('、') + '）');
+    ok(err && err.code === 'sc1-result-unavailable', '主推演只在 ' + name + ' 里写了东西：补不出就中止本回合（' + (err ? (err.code || err.message) : '没中止') + '）');
   }
 
   console.log('[smoke-writeback-lost-fields] PASS assertions=' + assertions);

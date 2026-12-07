@@ -182,7 +182,6 @@
       // 事件/账本
       copy('events', ['event_list','eventLog','eventLogs','事件','事件列表','事件清单']);
       copy('resource_changes', ['resourceChanges','resources','stat_changes','资源变化','数值变化','国库变动']);
-      copy('variable_changes', ['variableChanges','七变','变量变化','七变变化']);
       copy('changes', ['delta','变化','本回合变化','变更']);
       copy('fiscal_adjustments', ['fiscalAdjustments','财政调整','财政变化']);
       copy('tax_reforms', ['taxReforms','税制改革','税制调整']);
@@ -199,7 +198,6 @@
       copy('personnel_changes', ['personnelChanges','人事变动','人事调动']);
       copy('office_changes', ['officeChanges','官职变动','官制变动']);
       copy('office_assignments', ['officeAssignments','appointments','任命','任职']);
-      copy('office_dismissals', ['officeDismissals','dismissals','罢免','革职']);
       copy('npc_actions', ['npcActions','npc_act','NPC行动','NPC动向']);
       copy('npc_interactions', ['npcInteractions','NPC互动','NPC往来']);
       copy('npc_letters', ['npcLetters','npc_mail','NPC来信','NPC书信']);
@@ -892,7 +890,7 @@
         var _why = reason && (reason.message || String(reason)) || 'SC1 returned no usable structured JSON';
         var _brief = (_dateText ? (_dateText + '，') : '') + '朝廷诸务照常，所颁诏令俱已分发有司奉行，一时未有大变上闻，余事俟后报。';
         var _p = { shizhengji:_brief, zhengwen:_brief, shilu_text:_brief, szj_title:'时移事去', szj_summary:'主推演结构化结果暂缺，系统采用保守降级账本。', turn_summary:'SC1 emergency fallback: no synthetic gameplay deltas applied.', player_status:'朝局暂按既有状态延续。', player_inner:'', events:[{ type:'AI降级', title:'主推演结构化结果暂缺', text:_brief, turn:_turn }], _g2Fallback:true, _emergencyFallback:true, _fallbackReason:String(_why).slice(0, 200) };
-        ['changes','resource_changes','variable_changes','char_updates','character_deaths','npc_actions','npc_interactions','npc_letters','npc_correspondence','cultural_works','faction_changes','faction_updates','faction_events','faction_ai_outcomes','faction_relation_changes','faction_interactions','fiscal_adjustments','tax_reforms','currency_adjustments','population_adjustments','central_local_actions','environment_actions','institution_changes','office_assignments','office_dismissals','personnel_changes','army_changes','province_changes','region_updates','class_updates','project_updates','anyPathChanges','table_updates','suggestions'].forEach(function(k){ _p[k] = []; });
+        ['changes','resource_changes','char_updates','character_deaths','npc_actions','npc_interactions','npc_letters','npc_correspondence','cultural_works','faction_changes','faction_updates','faction_events','faction_ai_outcomes','faction_relation_changes','faction_interactions','fiscal_adjustments','tax_reforms','currency_adjustments','population_adjustments','central_local_actions','environment_actions','institution_changes','office_assignments','personnel_changes','army_changes','province_changes','region_updates','class_updates','project_updates','anyPathChanges','table_updates','suggestions'].forEach(function(k){ _p[k] = []; });
         try {
           if (!GM._turnAiResults) GM._turnAiResults = {};
           if (!Array.isArray(GM._turnAiResults._fallbacks)) GM._turnAiResults._fallbacks = [];
@@ -912,7 +910,8 @@
         // (one carrying real entity references / deltas), so a partial JSON of only shallow text
         // summaries (turn_summary / player_status) can no longer masquerade as a usable result.
         if (!obj || typeof obj !== 'object') return false;
-        var heavyKeys = ['events','resource_changes','variable_changes','char_updates','fiscal_adjustments','changes','personnel_changes','office_assignments','office_dismissals','army_changes','province_changes'];
+        // office_dismissals、variable_changes 不算：没有提示词要、也没人落（12-07 退掉），主推演只在它俩里写了东西等于什么都没落
+        var heavyKeys = ['events','resource_changes','char_updates','fiscal_adjustments','changes','personnel_changes','office_assignments','army_changes','province_changes'];
         var lightKeys = ['edict_feedback','table_updates','turn_summary','shizhengji_basis','player_status','playerStatus'];
         function _nonEmpty(v) {
           if (Array.isArray(v)) return v.length > 0;

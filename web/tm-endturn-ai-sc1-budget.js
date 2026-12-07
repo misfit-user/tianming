@@ -241,6 +241,7 @@
 })(typeof window !== 'undefined' ? window : globalThis);
 
 // Pure wire schemas retained without field or requirement changes.
+// 12-07 起 sc1_main 去掉了 variable_changes：没有提示词要、也没人落，数值变化照提示词写 resource_changes。
 (function(root) {
   var ns = root.TM.Endturn.AI.subcalls;
 function _buildSc1JsonSchema() {
@@ -261,7 +262,6 @@ function _buildSc1JsonSchema() {
           player_inner: { type: 'string' },
           events: { type: 'array', items: { type: 'object', additionalProperties: true } },
           resource_changes: { type: 'object', additionalProperties: true },
-          variable_changes: { type: 'object', additionalProperties: true },
           char_updates: { type: 'array', items: { type: 'object', additionalProperties: true } },
           character_deaths: { type: 'array', items: { type: 'object', additionalProperties: true } },
           npc_actions: { type: 'array', items: { type: 'object', additionalProperties: true } },

@@ -31,7 +31,6 @@ const ROWS = [
   ['office_aggregate', '人事', { note: '部门一级的聚合事件' }],
   ['office_spawn', '人事', { note: '官位上的占位实体化成真人，牵涉新人入册' }],
   ['admin_changes', '人事', { note: '地方长官的任免' }],
-  ['office_dismissals', '人事', { why: '推演阶段只换名、算作重字段，回写不读，没人落' }],
 
   // —— 钱粮（推2-2，等「各方的账」交付）——
   ['fiscal_adjustments', '钱粮'],
@@ -137,7 +136,6 @@ const ROWS = [
   ['timeline_triggers', '排未来'],
   ['era_state_delta', '势'],
   ['global_state_delta', '势'],
-  ['variable_changes', '势', { why: '严格模式的字段表要了，推演阶段只数它算不算有分量，没人落' }],
   ['fengwen_snippets', '发消息', { why: '只收专项推演（sc1c）那份，推演阶段就进了风闻录事' }],
   ['anyPathChanges', '任意改'],
   ['changes', '任意改', { note: '旧格式的通用变化，按路径落' }],

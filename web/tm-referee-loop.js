@@ -178,7 +178,7 @@
     var mine = opts.resume ? opts.resume.entries.filter(function(e) { return !e.sub; }) : [];
     var replay = opts.resume ? {
       queue: mine, total: mine.length, used: 0, ended: false, diverged: false, diffs: [],
-      was: indexById(opts.resume.receipts), clock: null, elapsed: Number(opts.resume.elapsed) || 0,
+      was: indexById(opts.resume.receipts), clock: null, liveAt: null, elapsed: Number(opts.resume.elapsed) || 0,
       subs: bySub(opts.resume.entries)
     } : null;
     var startedAt = (opts.resume && Number(opts.resume.at)) || Date.now();
@@ -228,8 +228,14 @@
       else conversation.messages.push({ role: 'user', text: text });
     }
     function tokensUsed() { var u = state.usage; return u.input + u.output + u.cacheRead + u.cacheWrite; }
-    // 放日志时按那一轮当时的时长算（用量提醒落在同一轮）；放完了接着上次的时长往下算
-    function activeMs() { return replay && replay.clock != null ? replay.clock : state.elapsed + (state.goStart != null ? now() - state.goStart : 0); }
+    // 这回真走的钟（连同这回前几次 go 的）
+    function sessionMs() { return state.elapsed + (state.goStart != null ? now() - state.goStart : 0); }
+    // 续办：放日志时按那一轮当时的时长算（用量提醒落在同一轮）。日志里最后一条放完了（liveAt：那一刻这回的钟），往后的是真办
+    // （主裁判最后放的那轮开的子裁判接着真办，或者主裁判自己接着发）：接着上次存下的时长、加上那以后真走的。收了日志照真走的钟接着算
+    function activeMs() {
+      if (replay && replay.liveAt != null) return replay.elapsed + (sessionMs() - replay.liveAt);
+      return replay && replay.clock != null ? replay.clock : sessionMs();
+    }
     function ownUsed(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? tokensUsed() : activeMs(); }
     // 这次推演的总用量：子裁判照主裁判的总数拦；主裁判的总数算上开过的子裁判（时长照主裁判的钟）
     function used(kind) {
@@ -514,6 +520,7 @@
           state.fromLog = true;
           state.requests = Math.max(state.requests, Number(next.req) - 1); // 编号接着原来的：接着真办时，没有原生编号的调用编号不重名
           if (next.ms != null) replay.clock = Number(next.ms) || 0;
+          if (!replay.queue.length) replay.liveAt = sessionMs();
           entries.push(copy(next));
           var answer = copy(next.res), AC = TM.AIConversation;
           // 放的这一轮也进回合录制：续办的那一回合照录制重放，没有日志也原样复现。子裁判放的也照样让轮次，轮次和原来一样
@@ -541,10 +548,11 @@
     function replaying() { return !!(replay && replay.queue.length); }
     // 日志放完了（或对不上了）：往后真办。时长接着上次的算；重办的回执和上次不一样的，接着办时告诉模型以现在的为准
     function endReplay(diverged) {
-      var dropped = replay.queue.length, real = state.elapsed + (state.goStart != null ? now() - state.goStart : 0);
-      replay.queue = []; replay.ended = true; replay.diverged = !!diverged; replay.clock = null;
+      // 放日志那段是旧账，时长不再算一遍：接着上次存下的；日志放完以后真办过的（子裁判、写摘要后的一轮）照真走的加上
+      var dropped = replay.queue.length, at = replay.liveAt != null ? activeMs() : replay.elapsed;
+      replay.queue = []; replay.ended = true; replay.diverged = !!diverged; replay.clock = null; replay.liveAt = null;
       replay.subs = Object.create(null); // 日志里没开到的子裁判那份不放了：往后开的都真办
-      state.elapsed = Math.max(real, replay.elapsed);
+      state.elapsed = at;
       if (state.goStart != null) state.goStart = now();
       emit('resume', { used: replay.used, total: replay.total, dropped: dropped, diverged: !!diverged, diffs: replay.diffs.map(function(d) { return d.id; }) });
       if (replay.diffs.length) {

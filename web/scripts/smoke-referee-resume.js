@@ -493,6 +493,45 @@ async function reopen(store, steps, extra, stubOpts) {
     await x.s.close(); await y.s.close(); await z.s.close();
   });
 
+  await test('续办（分办）：主裁判的日志放完、子裁判接着真办的那段，时长接着上次存下的、照真走的钟加上（放日志时重办工具花的不再算）——到了时长上限照样停，存下的时长不多不少', async () => {
+    const m = model();
+    const scripts = {
+      main: [m.use([['slow', {}]]), m.use([['delegate', { items: ['m1'] }]]), m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')],
+      s2: [m.use([['grain', { delta: -1 }]]), m.use([['nap', {}], ['grain', { delta: -10 }], ['close', { id: 'm1', account: '拨粮' }]]), m.say('m1 办完。')]
+    };
+    // 假钟：每真调一次模型走 30 秒；工具 slow 走 10 秒（放日志时也重办，照样走）；放日志不调模型。时长上限 150 秒
+    const clocked = (only) => {
+      const clock = { t: 0 };
+      const r = routed(only || scripts);
+      return { clock, route: (row) => { clock.t += 30000; return r.route(row); } };
+    };
+    const slow = (clock) => () => [{ name: 'slow', description: '（测试用：慢的工具）', effect: 'read', parameters: { type: 'object', properties: {} },
+      handler: () => { clock.t += 10000; return { ok: true, text: '查完了' }; } }];
+    const extra = (clock) => ({ delegate: true, limits: { ms: 150000 }, now: () => clock.t, addTools: slow(clock) });
+    // 一口气：主裁判 30 秒、slow 到 40 秒、主裁判 70 秒（分办是第 2 张回执，开的是 s2），s2 三次到 160 秒；s2 办完回到主裁判，到了上限停
+    const ref = clocked();
+    const t = await straight([], extra(ref.clock), { route: ref.route });
+    const r = await t.run.go();
+    noViolations(t.s);
+    need(r.stop.reason === 'limit' && r.stop.limit.kind === 'ms' && r.stop.limit.used === 160000, JSON.stringify(r.stop));
+    eq(t.w.log, [-1, -10]);
+    // 办到 s2 第二次（130 秒）关了游戏
+    const cr = clocked();
+    const { store } = await crash([], extra(cr.clock), { route: cr.route });
+    const row = await J.find(store, FP);
+    eq([row.entries.map((e) => (e.sub || 'main') + '#' + e.req), row.elapsed], [['main#1', 'main#2', 's2#1', 's2#2'], 130000]);
+    // 重开：放日志时重办 slow 走的 10 秒是旧账，不算；s2 接着真办第三次走 30 秒：上次的 130 秒加这 30 秒，到了上限，主裁判不再发
+    const re = clocked({ s2: [scripts.s2[2]] });
+    const { t: b } = await reopen(store, [], extra(re.clock), { route: re.route });
+    const rb = await b.run.go();
+    noViolations(b.s);
+    need(rb.stop.reason === 'limit' && rb.stop.limit.kind === 'ms' && rb.stop.limit.used === 160000 && b.s.seen.length === 1, JSON.stringify([rb.stop, b.s.seen.length]));
+    eq((await J.find(store, FP)).elapsed, 160000, '存下的时长连这回真走的、不连放日志时花的');
+    eq(b.w.log, t.w.log);
+    eq(plain(b.run.conversation()), plain(t.run.conversation()));
+    await t.s.close(); await b.s.close();
+  });
+
   await test('续办：放日志的几轮不按上限拦、不等；放完了上限照算，调高再接着办；时长接着上次的算', async () => {
     const m = model();
     const steps = [m.use([['grain', { delta: 1 }]]), m.fail(503, 'busy'), m.use([['grain', { delta: 1 }]]), m.use([['grain', { delta: 1 }]]),

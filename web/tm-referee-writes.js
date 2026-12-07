@@ -319,6 +319,10 @@
     });
     return { tools: tools, book: book, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book); } };
   }
+  /** 登记了哪些写口、各折成哪个字段（普查表对它，推2b-1） @returns {{name:string, field:string}[]} */
+  function kinds() {
+    return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
+  }
 
-  Referee.Writes = { define: define, create: create, now: now, show: show };
+  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show };
 })(typeof window !== 'undefined' ? window : globalThis);

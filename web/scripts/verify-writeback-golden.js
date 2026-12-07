@@ -324,7 +324,7 @@ function firstDiff(a, b, prefix) {
   return prefix + '  (键集差异)';
 }
 
-(async function main() {
+async function main() {
   const paths = {};
   for (const kind of ['A', 'B']) {
     paths[kind] = await runPath(kind);
@@ -374,7 +374,14 @@ function firstDiff(a, b, prefix) {
   }
   console.log('[verify-writeback-golden] PASS · 双路逐字节等价（A hash=' + current.hashes.A.slice(0, 12) + ' · B hash=' + current.hashes.B.slice(0, 12) + '）');
   process.exit(0);
-})().catch((err) => {
-  console.error('[verify-writeback-golden] 运行异常：', err && err.stack || err);
-  process.exit(1);
-});
+}
+
+// 普查（smoke-referee-census.js）借这份夹具跑真回写
+module.exports = { makeBaseGM, makeP1 };
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('[verify-writeback-golden] 运行异常：', err && err.stack || err);
+    process.exit(1);
+  });
+}

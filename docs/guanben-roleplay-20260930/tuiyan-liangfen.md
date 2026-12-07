@@ -26,7 +26,7 @@
 | 国师（剧本工坊） | `web/editor-authoring-agent.js`、`web/editor-authoring-agent-provider.js` 已有一个多轮循环 | 只作对照，不借代码：同志 12-06 说它 bug 多，之后要重置 |
 | 工具协议、回执、预算 | `TM.AgentKernel`（`web/tm-agent-kernel.js`：回执 `:56`、登记 `:91`、预算 `:122`、一次运行 `:165`），游戏页已装（`web/index.html:620`）。游戏和国师共用，只管协议、不认业务字段 | 裁判的工具照它登记；国师重置时它留在游戏这边 |
 | 查的工具 | `web/tm-endturn-agent-read-tools.js`，13 个 | 裁判的「查」从这里挑 |
-| 落账代码 | sc1 的输出字段（推演稿 11.2 记 97 个；12-07 普查，连别名 152 个，见推2b 摸底），由 `applyAITurnChanges`（`web/modules/ai-change-applier/core.js:2220`）和 `writeBack` 的字段块分头落，逐条（`web/tm-endturn-apply-stages.js:463`，`_commitMode: 'per-item'`） | 裁判的写口工具底下接它们（3.6） |
+| 落账代码 | sc1 的输出字段（推演稿 11.2 记 97 个；12-07 普查，连别名 160 个，见推2b 摸底），由 `applyAITurnChanges`（`web/modules/ai-change-applier/core.js:2220`）和 `writeBack` 的字段块分头落，逐条（`web/tm-endturn-apply-stages.js:463`，`_commitMode: 'per-item'`） | 裁判的写口工具底下接它们（3.6） |
 | 任意路径兜底 | `anyPathChanges`（`web/modules/ai-change-applier/core.js:2075`），禁区照旧 | 裁判「能改一切」的兜底 |
 | 没落成的账 | `GM._unappliedChanges`（单一写主 `web/tm-endturn-apply-stages.js:52`）：史官读（`web/tm-turn-ledger-facts.js:10`），下回合交还 AI（`web/tm-endturn-ai-context.js:142`） | 裁判当场退回，不等下回合 |
 | 推演日志的做法 | `web/tm-endturn-recovery-vault.js` | 中途关游戏接着办 |
@@ -219,7 +219,7 @@ Agent 模式也有工具、也有回执，同志 11-05 判它失败（推演稿 
 
 11-05 没用工具，是因为 Agent 模式的写工具只有 19 个左右，盖不住世事，也没经过真玩（推演稿 5.1）。这次两样都补上：
 
-- **盖全**：sc1 的输出字段（推演稿 11.2 记 97 个；12-07 普查，连别名 152 个，见推2b 摸底）逐个普查，归到工具；归不了的走任意改，写明为什么。普查表每个字段都有去处，才翻缺省。
+- **盖全**：sc1 的输出字段（推演稿 11.2 记 97 个；12-07 普查，连别名 160 个，见推2b 摸底）逐个普查，归到工具；归不了的走任意改，写明为什么。普查表每个字段都有去处，才翻缺省。
 - **底下照用真玩过的代码**：每个工具把参数折成那一类字段的一条，经 `applyAITurnChanges` 和 `writeBack` 的字段块逐条落，落地代码不重写。变的只是模型看到的那一面。专为一次性交卷补漏的兜底（1.3 那几处、叙事补录），推2 逐个过：补模型漏写的，裁判模式下不跑，漏了由回执和结案核当场追；落玩家自己带参数的令的（如移动对账里照玩家移动令落地的那部分），照跑。
 
 写口工具（初拟；每个字段归哪儿，12-07 普查定了，以普查表 `web/scripts/lib/referee-census.js` 为准，和下表不一样的见推2b 摸底）：
@@ -1064,10 +1064,10 @@ Agent 模式也有工具、也有回执，同志 11-05 判它失败（推演稿 
 
 推2b 摸底（12-07；推2-2、推2-3 等另两位交付，先做推2b 里不卡的）：
 
-- **字段有多少**：字段登记表（`web/tm-ai-schema.js`）111 个；把游戏页的脚本全装起来跑一遍真的过回合回写，在主推演输出上挂探针，按名读的 138 个（含别名、旧名，如 `taxReforms`、`playerInner`、`szj`）；并起来 152 个。上文和推演稿 11.2 的「97 个」是旧数。两份都得看：登记表里有、回写不读的 14 个；回写读、登记表里没有的 41 个（`affinity_changes`、`goal_updates`、`office_aggregate`、`autonomy_changes`、`palace_changes`、`revolt_*`、`commitment_update` 等）。
-- **普查表做成了测试**（推2b-1）：表在 `web/scripts/lib/referee-census.js`，一个字段一行，写去处：写口的哪一组（第三章那两张表），或成史、记要、演员线，或别名、不要了。测试 `web/scripts/smoke-referee-census.js` 跑上面那样的回写两遍（主推演输出一份空的、一份写回金样的夹具）取键，再对字段登记表和登记了的写口：读了的、登记表里有的，表里都要有；表里的要有人认；登记表里有、回写不读的，写明为什么，回写读了就不许留着这句；标了不要了的，回写真不读；已有写口的字段，标着那个写口。故意改坏 18 处，全抓到。不改游戏行为。
-- **初分**（以表为准）：已有写口 1（生死）；人事 8、钱粮 6（等交付）；人物 9、关系 3、军 2、地方 14、势力 9、党派与阶层 18、制度 6、诏令 8、事件 3、势 2、排未来 1、发消息 1、任意改 2；成史 13、记要 3、演员线 12；别名 25；不要了 6（`bigyear`、`bigYearEvent`、`call_court_works`，顶层的 `memorials`、`letters`、`geoData`，都没人读）。和第三章初拟那张表不一样的：`npc_actions` 这类替人物定做什么的归演员线，后果由裁判经人物、关系的写口落；伏笔 `foreshadowing` 归记要（3.19）；风闻 `fengwen_snippets` 归发消息；人物各自的记忆归演员线（3.19 已定）。
-- **查出提示词要了、落不了的**：改换门庭 `allegiance_changes`、改革力度 `reform_effects`、地方官自办 `localActions`。落账器认这三样，可主写回交给落账器的那份清单是一个个列的，没列它们（先前的 `battleResult` 也是这样漏的）。实测：周延儒改投浙党，直接交落账器，落了；放进主推演输出走过回合回写，一声不响丢了，落空清单里也没有。另有 `office_dismissals`，推演阶段只换名、算作重字段，没人落。补不补、什么时候补，等同志定（补了，AI 写的这几样就真落账，游戏行为会变）。
+- **字段有多少**：字段登记表（`web/tm-ai-schema.js`）111 个；把游戏页的脚本全装起来跑一遍真的过回合回写，在主推演输出上挂探针，按名读的 138 个（含别名、旧名，如 `taxReforms`、`playerInner`、`szj`）；当天又补了两样：模型被要求出的（OpenAI 严格模式的三份字段表、主推演分档字段）52 个，推演阶段（拿到模型回答、回写之前那一段）按名读主推演和并进来的三支专项的 49 个；并起来 160 个。上文和推演稿 11.2 的「97 个」是旧数。几份都得看：登记表里有、回写不读的 14 个；回写读、登记表里没有的 41 个（`affinity_changes`、`goal_updates`、`office_aggregate`、`autonomy_changes`、`palace_changes`、`revolt_*`、`commitment_update` 等）；只在推演阶段读的（`edict_relations` 诏令之间的关系、`table_updates` 与 `tableEdit` 记忆表格、成史专项给的 `personal_annal` 本人年谱）；登记表里没有、只在字段表里要的（`armory_procurement`、`variable_changes`、`economic_advice`、`suggestions`）。
+- **普查表做成了测试**（推2b-1）：表在 `web/scripts/lib/referee-census.js`，一个字段一行，写去处：写口的哪一组（第三章那两张表），或成史、记要、演员线，或别名、不要了。测试 `web/scripts/smoke-referee-census.js` 跑上面那样的回写两遍（主推演输出一份空的、一份写回金样的夹具）取键，再借 `verify-runmain-golden.js`（跑推演阶段的那支金样）的罐装世界跑一遍推演阶段取键，再对字段登记表、字段表和登记了的写口：读了的、登记表和字段表里有的，表里都要有；表里的要有人认；登记表或字段表里有、回写不读的，写明为什么，回写读了就不许留着这句；标了不要了的，回写、推演阶段都真不读；已有写口的字段，标着那个写口。推演阶段会把几样重字段逐个数一遍看空不空，这种读只说明表里要有这一行，不算有人落；谁对模型的输出逐键枚举（分不清按名读了哪些），测试也红。故意改坏 27 处，全抓到。不改游戏行为。
+- **初分**（以表为准）：已有写口 1（生死）；人事 8、钱粮 6（等交付）；人物 9、关系 3、军 3、地方 14、势力 9、党派与阶层 18、制度 6、诏令 9、事件 3、势 3、排未来 1、发消息 1、任意改 2；成史 15、记要 5、演员线 12；别名 25；不要了 7（`bigyear`、`bigYearEvent`、`call_court_works`，顶层的 `memorials`、`letters`、`geoData`，都没人读；主推演那份 `suggestions`，字段表要了、没人读，回合建议走跟进阶段的 sc2）。和第三章初拟那张表不一样的：`npc_actions` 这类替人物定做什么的归演员线，后果由裁判经人物、关系的写口落；伏笔 `foreshadowing` 归记要（3.19）；风闻 `fengwen_snippets` 归发消息；人物各自的记忆归演员线（3.19 已定）。
+- **查出提示词要了、落不了的**：改换门庭 `allegiance_changes`、改革力度 `reform_effects`、地方官自办 `localActions`、采买军备 `armory_procurement`。落账器认这四样，可主写回交给落账器的那份清单是一个个列的，没列它们（先前的 `battleResult` 也是这样漏的）。实测：周延儒改投浙党、诏市买火器三百，直接交落账器，都落了；放进主推演输出走过回合回写，一声不响丢了，落空清单里也没有。改革力度要说准：玩家下的财政改革本身照粗保底照样落，丢的是 AI 按情境给的力度。专项推演（sc1c）的提示词也让写 `localActions`，那份连主推演输出都没并进去。另有 `office_dismissals`（推演阶段只换名、算作重字段）、`variable_changes`（严格模式的字段表要了，推演阶段只数它算不算有分量），都没人落。补不补、什么时候补，等同志定（补了，AI 写的这几样就真落账，游戏行为会变）。
 - **落账代码大半写在回写里**：除了生死、钱粮、人事，二十来类在 `web/tm-endturn-apply.js` 的大函数里各写一段（约 60 段、两千多行）。已有模块函数能直接调的只有几样：军（`applyAIArmyChange`，自带回执）、阶层（`TM.ClassEngine.applyClassChange`）、党派数值（`TM.EdictEffects.partyNumeric`）、民变（`TM.RevoltCases`）、营造（`TM.BuildingWorks`）、要务（`TM.MemoryIssueGovernance`）、交办（`TM.ImperialOrders`）。写口要「经现有落账代码单独落」，就得把这些段原样抽成能单独调的函数，过回合照旧调它——这是推2b 的大头。抽出去，巨石只减不增。
 - **认对象多按名字，重名就错或丢**：
   - 人物按名字模糊找（`_fuzzyFindChar`），同名会认错人。生死的写口认全名或编号，同名的不落、列出同名的几位（写口工具箱的 `findPerson`），推2b 的人物照它；落账本身按名字认人的，同名照样不落。

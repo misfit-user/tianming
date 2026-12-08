@@ -85,7 +85,7 @@ const ROWS = [
   ['faction_relation_shift', '势力', { note: '新模型' }],
   ['faction_create', '势力'],
   ['faction_dissolve', '势力'],
-  ['faction_succession', '势力'],
+  ['faction_succession', '势力', { kind: 'succession' }],
   ['vassal_changes', '势力', { note: '势力之间的封臣、朝贡' }],
 
   // —— 党派与阶层（名字跨势力重了现在就认不出，那一条静静丢掉，如绍宋）——

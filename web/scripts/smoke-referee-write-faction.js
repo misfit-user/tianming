@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+// scripts/smoke-referee-write-faction.js — 裁判的写口：势力（推演两分·推2b-3）
+//
+// 真落账代码（写回入口的打包、首领落账、回写里抽出来的继统那段）和裁判的循环一起装进 vm，桩模型照脚本调写口。
+// 断言世界真的变了、回执写的是落账以后的实数、落了的那笔记在它办的那件下；认不出、同名、已殁、半路出错的都不落，世界原样。
+'use strict';
+const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
+
+const BEFORE = ['tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
+  'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
+const AFTER = ['tm-referee-writes.js', 'tm-referee-write-faction.js'];
+
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  try { await fn(); pass++; console.log('PASS ' + name); }
+  catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
+}
+
+// 照官方剧本开出来的局的样子：势力、人都有编号，人照势力名记归属。东江镇的首领是明那一方的人（像绍宋的西军、八字军）
+function world() {
+  return {
+    turn: 5, _campaignId: 'camp', _timelineId: 'tl',
+    chars: [
+      { id: 'c-zyj', name: '朱由检', isPlayer: true, alive: true, officialTitle: '皇帝', faction: '明' },
+      { id: 'c-htj', name: '皇太极', alive: true, title: '大汗', faction: '后金' },
+      { id: 'c-ds', name: '代善', alive: true, title: '大贝勒', faction: '后金' },
+      { id: 'c-dge', name: '多尔衮', alive: true, title: '贝勒', faction: '后金' },
+      { id: 'c-nhc', name: '努尔哈赤', alive: false, dead: true, title: '天命汗', faction: '后金' },
+      { id: 'c-wz1', name: '王忠', alive: true, officialTitle: '知县', faction: '明' },
+      { id: 'c-wz2', name: '王忠', alive: true, title: '牛录额真', faction: '后金' },
+      { id: 'c-ycw', name: '袁崇焕', alive: true, officialTitle: '蓟辽督师', faction: '明' },
+      { id: 'c-mwl', name: '毛文龙', alive: true, officialTitle: '东江总兵', faction: '明' }
+    ],
+    facs: [
+      { id: 'f-ming', name: '明', leader: '朱由检', leaderId: 'c-zyj', isPlayer: true },
+      { id: 'f-hj', name: '后金', leader: '皇太极', leaderId: 'c-htj', strength: 60, succession: { rule: 'primogeniture', designatedHeir: '', stability: 40 }, historicalEvents: [] },
+      { id: 'f-dj', name: '东江镇', leader: '毛文龙', leaderId: 'c-mwl', strength: 30 }
+    ],
+    armies: [], parties: [], classes: [], activeProjects: [], activeWars: [], activeDisasters: [], activeEdicts: [], omens: [], religions: [],
+    minxin: { trueIndex: 50, revolts: [] }, guoku: { money: 1000 }, neitang: { money: 500 },
+    adminHierarchy: {}, _turnReport: [], turnChanges: { variables: [], characters: [] }, memorials: [], currentIssues: [], evtLog: [], _aiMemory: []
+  };
+}
+function load(url) {
+  const events = [];
+  const c = boot(url || 'http://127.0.0.1:9/v1/messages', {
+    before: BEFORE, after: AFTER,
+    globals: { addEB(kind, text) { events.push(kind + '：' + text); }, _dbg() {}, getTSText: () => '', escHtml: String }
+  });
+  c.GM = world();
+  c.P = Object.assign(c.P, { playerInfo: { characterName: '朱由检' } });
+  c.events = events;
+  return c;
+}
+const fac = (c, name) => c.GM.facs.find((f) => f.name === name);
+const person = (c, name) => c.GM.chars.find((ch) => ch.name === name);
+// 测试自备的「查」（正式的查的工具是推3 的事）：给模型看一样东西的现值（「fac:后金」「char:代善」），记进这条对话看过的
+function peek(c) {
+  return {
+    name: 'peek', description: '查', effect: 'read', parameters: { type: 'object', properties: { ref: { type: 'string' } }, required: ['ref'] },
+    handler: (input, ctx) => { const n = c.TM.Referee.Writes.show(ctx, input.ref); return n ? { ok: true, text: n.text } : { ok: false, reason: '认不出「' + input.ref + '」' }; }
+  };
+}
+// 不走循环、直接调写口：开一件，按调用先后编回执号。写之前先把名册上的人、各势力都看一遍（look: false 不看）
+function direct(c) {
+  const R = c.TM.Referee, w = R.Writes.create();
+  const docket = R.Docket.create([{ title: '甲' }]);
+  docket.activate('m1');
+  const book = R.seenBook(() => true);
+  let seq = 0, round = 0;
+  const lookAll = () => {
+    const ctx = { seen: book.bind('look' + (++round), round) };
+    c.GM.chars.forEach((ch) => R.Writes.show(ctx, 'char:' + ch.id));
+    c.GM.facs.forEach((f) => R.Writes.show(ctx, 'fac:' + f.id));
+  };
+  return {
+    w,
+    call: (input, opts) => {
+      const tool = w.tools.find((t) => t.name === 'succession');
+      if (!(opts && opts.look === false)) lookAll();
+      const rid = 'x' + (++seq); round++;
+      return plain(tool.handler(input, { docket, round, receiptId: rid, seen: book.bind(rid, round) }));
+    }
+  };
+}
+const snap = (c) => JSON.stringify(c.GM);
+
+(async () => {
+  await test('继承经写口落账：查过势力和人再写；首领连各处镜像换了，继统稳定照轻重折算，史事、事件簿各记一笔；回执写前后实数，账簿记在那件下', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { ref: 'fac:后金' }], ['peek', { ref: 'char:代善' }]]),
+      m.use([['succession', { faction: '后金', heir: '代善', how: '争立', stability: '更乱', degree: '中', reason: '皇太极暴卒，诸贝勒争立，代善以长得立' }]]),
+      m.use([['close', { id: 'm1', account: '代善继位' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url);
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '后金动向' }], firstMessage: '这次推演的案单：\n- m1「后金动向」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const peeks = plain(f.run.receipts()).filter((x) => x.tool === 'peek').map((x) => x.content);
+    need(peeks[0].endsWith('后金〔f-hj〕：首领皇太极，继统稳定 40'), peeks[0]);
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'succession');
+    eq(rows.map((x) => x.tag), ['已落']);
+    need(rows[0].content === '【回执 r4·已落】后金·首领：皇太极 → 代善（争立）；继统稳定 40 → 35（更乱·中）。\n记在 m1「后金动向」下。', rows[0].content);
+    const hj = fac(c, '后金');
+    eq([hj.leader, hj.leaderId, hj.leaderName, hj.ruler, hj.leadership.ruler, hj.leaderInfo.name, hj.leaderInfo.id], ['代善', 'c-ds', '代善', '代善', '代善', '代善', 'c-ds']);
+    eq(hj.succession.stability, 35);
+    eq(hj.historicalEvents, [{ turn: 5, event: 'contested_succession', impact: '皇太极→代善' }]);
+    need(c.events.includes('继承：【后金】皇太极→代善(争立)：皇太极暴卒，诸贝勒争立，代善以长得立'), c.events.join('\n'));
+    eq(person(c, '代善').faction, '后金');
+    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.faction, e.heir, e.was, e.how, e.stability, e.receipt]),
+      [['succession', 'faction_succession', { id: 'f-hj', name: '后金' }, { id: 'c-ds', name: '代善', side: '后金' }, '皇太极', '争立', { from: 40, to: 35 }, 'r4']]);
+  });
+
+  await test('不落的：认不出的势力、人给候选；同名的列候选；已殁的继不了；已是首领的没有改动；怎么继的、稳不稳、轻重、缘由写错写漏的都不落，世界原样', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ faction: '后金', heir: '代善', how: '平稳承袭', reason: '禅让' }, input)); return [r.ok, r.changed, r.reason || r.text]; };
+    eq(said({ faction: '后晋' }), [false, false, '未找到势力「后晋」；近似：后金。这笔不落']);
+    eq(said({ heir: '代菩' }), [false, false, '未找到「代菩」；近似：代善（后金·大贝勒）。这笔不落']);
+    eq(said({ heir: '王忠' }), [false, false, '名册里有2位「王忠」：王忠（明·知县）〔c-wz1〕；王忠（后金·牛录额真）〔c-wz2〕。这笔不落']);
+    eq(said({ heir: '努尔哈赤' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，继不了位。这笔不落']);
+    eq(said({ heir: '皇太极' }), [true, false, '皇太极（后金·大汗）已是后金的首领，没有改动']);
+    eq(said({ how: '传位' }), [false, false, '怎么继的要写平稳承袭、逼宫禅位、争立、篡位、政变夺位、摄政之一，这笔不落']);
+    eq(said({ stability: '大乱', degree: '中' }), [false, false, '稳不稳写「更稳」或「更乱」，这笔不落']);
+    eq(said({ stability: '更稳' }), [false, false, '写了更稳，要写动多少：轻、中、重、极之一，这笔不落']);
+    eq(said({ degree: '重' }), [false, false, '写了轻重，没写往哪边动（更稳、更乱），这笔不落']);
+    eq(said({ reason: ' ' }), [false, false, '缺缘由，这笔不落']);
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('别的方的人也能继（剧本里本有）：归属不动，回执写明；没记继统稳定的照落账的起算，回执写未记', async () => {
+    const c = load();
+    const d = direct(c);
+    const r = d.call({ faction: 'f-dj', heir: 'c-ycw', how: '平稳承袭', reason: '毛文龙年老，朝命袁崇焕兼领东江' });
+    need(r.ok && r.changed && r.text === '东江镇·首领：毛文龙 → 袁崇焕（平稳承袭）；继统稳定 未记 → 60。袁崇焕是明那一方的人，归属不动。\n记在 m1「甲」下。', r.text);
+    eq([fac(c, '东江镇').leader, fac(c, '东江镇').leaderId, person(c, '袁崇焕').faction], ['袁崇焕', 'c-ycw', '明']);
+  });
+
+  await test('半路出错整笔回滚：首领落账没装上，继统落不下，首领、继统稳定、史事都原样，账簿不记', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    c.TM.AIChange.Narrative.setFactionLeader = undefined;
+    const r = d.call({ faction: '后金', heir: '代善', how: '篡位', stability: '更乱', degree: '重', reason: '代善杀皇太极自立' });
+    need(!r.ok && r.reason === '落账没收，整笔没落：继统落账没有落下', r.reason);
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('先看后写：没看过势力就写，这笔先不落，回执给势力和人的现值；看过以后照落', async () => {
+    const c = load();
+    const d = direct(c);
+    const input = { faction: '后金', heir: '多尔衮', how: '摄政', stability: '更稳', degree: '轻', reason: '代善让位，多尔衮摄政' };
+    const a = d.call(input, { look: false });
+    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕：首领皇太极，继统稳定 40（这次对话里你还没看过）；多尔衮（后金·贝勒）〔c-dge〕：在世（这次对话里你还没看过）。照现值再写一次就落', a.reason);
+    eq(fac(c, '后金').leader, '皇太极');
+    const b = d.call(input, { look: false });
+    need(b.ok && b.changed && b.text.startsWith('后金·首领：皇太极 → 多尔衮（摄政）；继统稳定 40 → 42（更稳·轻）。'), b.text || b.reason);
+  });
+
+  console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');
+  process.exit(fail ? 1 : 0);
+})();

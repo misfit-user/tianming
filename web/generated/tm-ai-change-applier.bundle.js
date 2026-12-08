@@ -2434,6 +2434,7 @@
       if (facCount > 0) applied.semantic.faction_updates = facCount;
       var factionFieldFallbackCount = _applyNarrativeFactionFieldFallback(G, aiOutput);
       if (factionFieldFallbackCount > 0) applied.semantic.faction_field_fallback = factionFieldFallbackCount;
+      _applyFlaggedFactionSuccession(aiOutput, applied, _eachAIRow);
       var partyCount = 0;
       _eachAIRow(aiOutput, "party_updates", aiOutput.party_updates, applied, function(pu) {
         if (!pu || !pu.name) return;
@@ -2762,6 +2763,9 @@
     }
     function _applyBattleResult(G, aiOutput, applied) {
       return _modules.reconcile._applyBattleResult.apply(this, arguments);
+    }
+    function _applyFlaggedFactionSuccession(aiOutput, applied, eachRow) {
+      return _modules.reconcile._applyFlaggedFactionSuccession.apply(this, arguments);
     }
     function _applyFiscalDeficitPenalties(G) {
       return _modules.reconcile._applyFiscalDeficitPenalties.apply(this, arguments);
@@ -5648,6 +5652,24 @@
       }
       return appliedChars.length;
     }
+    function _applyFlaggedFactionSuccession(aiOutput, applied, eachRow) {
+      if (!aiOutput || aiOutput._landFactionSuccession !== true) return 0;
+      var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
+      var land = api && api.landFactionSuccession, count = 0;
+      eachRow(aiOutput, "faction_succession", aiOutput.faction_succession, applied, function(sc) {
+        if (typeof land !== "function") {
+          applied.failed.push({ faction_succession: sc, reason: "faction succession pipeline unavailable" });
+          return;
+        }
+        if (land(sc) === true) count++;
+        else applied.failed.push({ faction_succession: sc, reason: "faction succession did not apply" });
+      });
+      if (count > 0) {
+        applied.semantic = applied.semantic || {};
+        applied.semantic.faction_succession = count;
+      }
+      return count;
+    }
     function _processDeathEpitaphs(G, aiOutput) {
       if (!G || !Array.isArray(G.chars)) return;
       if (!G._epitaphs) G._epitaphs = [];
@@ -7443,6 +7465,7 @@
     }
     return {
       _processDeathEpitaphs,
+      _applyFlaggedFactionSuccession,
       _reconcilePlayerMovements,
       _reconcilePlayerFiscalReforms,
       _applyOfficeDutyTick,

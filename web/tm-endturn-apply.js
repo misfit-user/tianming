@@ -231,6 +231,25 @@
     return hit ? 0 : sd;
   }
   ns.guardBattleStrengthDelta = _tmGuardBattleStrengthDelta;   // 暴露供单测真代码（smoke-w2a-doublecount-guard）
+  // 势力继承（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「继承」经落账器在一次原子写里调它
+  //   （设 _landFactionSuccession，web/modules/ai-change-applier/core.js）。落了回 true；认不出势力、新首领不是在世的人，不落
+  function _tmLandFactionSuccession(sc) {
+    if (!sc || !(sc.factionId || sc.faction) || !(sc.newLeaderId || sc.newLeader)) return;
+    var fObj = _tmExactFaction(sc.factionId || sc.faction);
+    if (!fObj) return;
+    var oldLeader = fObj.leader;
+    if (!_tmSetFactionLeaderCanonical(fObj, sc.newLeaderId || sc.newLeader, sc.narrative || '势力继统', 'faction_succession.newLeader')) return;
+    if (!fObj.succession) fObj.succession = { rule: 'primogeniture', designatedHeir: '', stability: 60 };
+    fObj.succession.stability = Math.max(0, Math.min(100, (fObj.succession.stability||60) + (parseInt(sc.stability_delta)||0)));
+    if (!Array.isArray(fObj.historicalEvents)) fObj.historicalEvents = [];
+    fObj.historicalEvents.push({ turn: GM.turn, event: sc.disputeType || '继承', impact: oldLeader + '→' + fObj.leader });
+    addEB('\u7EE7\u627F', '\u3010' + (fObj.name || sc.faction) + '\u3011' + (oldLeader||'?') + '\u2192' + fObj.leader + '(' + ({forced_abdication:'逼宫禅位',contested_succession:'争立',usurpation:'篡位',coup:'政变夺位',regency:'摄政',peaceful:'平稳承袭'}[sc.disputeType]||sc.disputeType||'\u6B63\u5E38\u7EE7\u627F') + ')' + (sc.narrative ? '\uFF1A' + sc.narrative.slice(0,80) : ''));
+    if (GM.qijuHistory) {
+      if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '\u3010\u7EE7\u627F\u4E8B\u3011' + (fObj.name || sc.faction) + '\uFF1A' + sc.narrative, category: '\u52BF\u529B' });
+    }
+    return true;
+  }
+  ns.landFactionSuccession = _tmLandFactionSuccession;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var _applyStart = Date.now();
@@ -1777,21 +1796,7 @@
 
         // ── 势力继承事件 ──
         if (p1.faction_succession && Array.isArray(p1.faction_succession) && GM.facs) {
-          p1.faction_succession.forEach(function(sc) {
-            if (!sc || !(sc.factionId || sc.faction) || !(sc.newLeaderId || sc.newLeader)) return;
-            var fObj = _tmExactFaction(sc.factionId || sc.faction);
-            if (!fObj) return;
-            var oldLeader = fObj.leader;
-            if (!_tmSetFactionLeaderCanonical(fObj, sc.newLeaderId || sc.newLeader, sc.narrative || '势力继统', 'faction_succession.newLeader')) return;
-            if (!fObj.succession) fObj.succession = { rule: 'primogeniture', designatedHeir: '', stability: 60 };
-            fObj.succession.stability = Math.max(0, Math.min(100, (fObj.succession.stability||60) + (parseInt(sc.stability_delta)||0)));
-            if (!Array.isArray(fObj.historicalEvents)) fObj.historicalEvents = [];
-            fObj.historicalEvents.push({ turn: GM.turn, event: sc.disputeType || '继承', impact: oldLeader + '→' + fObj.leader });
-            addEB('\u7EE7\u627F', '\u3010' + (fObj.name || sc.faction) + '\u3011' + (oldLeader||'?') + '\u2192' + fObj.leader + '(' + ({forced_abdication:'逼宫禅位',contested_succession:'争立',usurpation:'篡位',coup:'政变夺位',regency:'摄政',peaceful:'平稳承袭'}[sc.disputeType]||sc.disputeType||'\u6B63\u5E38\u7EE7\u627F') + ')' + (sc.narrative ? '\uFF1A' + sc.narrative.slice(0,80) : ''));
-            if (GM.qijuHistory) {
-              if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '\u3010\u7EE7\u627F\u4E8B\u3011' + (fObj.name || sc.faction) + '\uFF1A' + sc.narrative, category: '\u52BF\u529B' });
-            }
-          });
+          p1.faction_succession.forEach(_tmLandFactionSuccession);
         }
 
         if (p1.commitment_update && Array.isArray(p1.commitment_update)) {

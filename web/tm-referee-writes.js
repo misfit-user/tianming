@@ -214,7 +214,8 @@
   }
 
   // ─── 现值：先看后写比的就是它（3.7） ───
-  // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名）。人的现值是写口关心的几样：哪一方、官职、生死
+  // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字）。
+  // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3），往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch);
@@ -223,8 +224,23 @@
   }
   var THINGS = Object.create(null); // 类别 → 认这一类、给现值
   THINGS.char = function(ref) { var f = find('char', ref); return f.it ? { key: keyOf(f.it), text: nowOfPerson(f.it) } : null; };
+  function keyOfFac(f) { return 'fac:' + str(f.id != null ? f.id : f.name); }
+  // 势力的首领：首领编号在名册里认得出就是那位（原生开局只记编号），不然照势力上记的名字，名册里正好一位才算。认不出回 null
+  function leaderOf(f) {
+    var id = f.leaderId != null && f.leaderId !== '' ? f.leaderId : f.leaderCharacterId;
+    var byId = id != null && id !== '' ? people().find(function(c) { return c.id === id; }) : null;
+    if (byId) return byId;
+    var name = str(f.leader), same = name ? people().filter(function(c) { return str(c.name) === name; }) : [];
+    return same.length === 1 ? same[0] : null;
+  }
+  function nowOfFaction(f) {
+    var ch = leaderOf(f), lead = str(ch ? ch.name : f.leader), st = f.succession && f.succession.stability;
+    return facLabel(f, true) + '：' + (lead ? '首领' + lead + (ch && dead(ch) ? '（已殁）' : '') : '首领出缺') +
+      '，继统稳定' + (typeof st === 'number' ? ' ' + st : '未记');
+  }
+  THINGS.fac = function(ref) { var f = find('fac', ref); return f.it ? { key: keyOfFac(f.it), text: nowOfFaction(f.it) } : null; };
   /**
-   * 一样东西的现值。ref 写「char:编号或全名」；认不出（没有、同名几位）回 null，不认得的类别抛错。
+   * 一样东西的现值。ref 写「char:编号或全名」「fac:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
    */
   function now(ref) {
@@ -240,13 +256,18 @@
   /**
    * 查的工具、调卷（推3）给模型看了一样东西：记进这条对话看过的，回它的现值（照它写进回执）。认不出回 null，不记。
    * @param {object} ctx 工具拿到的 ctx
-   * @param {string} ref 「char:编号或全名」
+   * @param {string} ref 「char:编号或全名」「fac:编号或全名」
    */
   function show(ctx, ref) {
     var n = now(ref);
     if (n) seenOf(ctx).saw(n.key, n.text);
     return n;
   }
+
+  // ─── 折算：0～100 的指数只写方向和轻重，代码照刻度折成增减（推演稿 5.5） ───
+  // 基数〔初值〕：轻 2，中 5，重 10，极 18。性情系数（只对人物）、余量系数（越近上下限越难动）等「势」做共用的折算时一并上
+  var DEGREE = { '轻': 2, '中': 5, '重': 10, '极': 18 };
+  function degreeOf(word) { return Object.prototype.hasOwnProperty.call(DEGREE, str(word)) ? DEGREE[str(word)] : null; }
 
   // ─── 归哪一件 ───
   function statusName(item) { var S = Referee.Docket && Referee.Docket.STATUS; return (S && S[item.status]) || item.status; }
@@ -295,7 +316,8 @@
   }
 
   // 写口拿到的工具箱
-  var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions };
+  var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
+    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
@@ -436,5 +458,5 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText };
+  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE) };
 })(typeof window !== 'undefined' ? window : globalThis);

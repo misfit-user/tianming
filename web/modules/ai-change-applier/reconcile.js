@@ -143,6 +143,22 @@ export function createReconcile(deps) {
     return appliedChars.length;
   }
 
+  // 裁判的写口「继承」（tm-referee-write-faction.js）：这一批设了 _landFactionSuccession，faction_succession 在这一次原子写里落。
+  // 落法是回写里继统那段（tm-endturn-apply.js 的 landFactionSuccession，过回合的回写照旧逐条调它）；没落成的记进 failed，整批回滚。
+  // 主写回不设：继统由回写事后落。eachRow 是 core.js 的逐条（逐条落账时一条坏不连累别条）
+  function _applyFlaggedFactionSuccession(aiOutput, applied, eachRow) {
+    if (!aiOutput || aiOutput._landFactionSuccession !== true) return 0;
+    var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
+    var land = api && api.landFactionSuccession, count = 0;
+    eachRow(aiOutput, 'faction_succession', aiOutput.faction_succession, applied, function(sc) {
+      if (typeof land !== 'function') { applied.failed.push({ faction_succession: sc, reason: 'faction succession pipeline unavailable' }); return; }
+      if (land(sc) === true) count++;
+      else applied.failed.push({ faction_succession: sc, reason: 'faction succession did not apply' });
+    });
+    if (count > 0) { applied.semantic = applied.semantic || {}; applied.semantic.faction_succession = count; }
+    return count;
+  }
+
   // ═══════════════════════════════════════════════════════════════════
   //  死亡墓志铭 & 诈死holding
   // ═══════════════════════════════════════════════════════════════════
@@ -1903,6 +1919,7 @@ export function createReconcile(deps) {
   }
   return {
     _processDeathEpitaphs: _processDeathEpitaphs,
+    _applyFlaggedFactionSuccession: _applyFlaggedFactionSuccession,
     _reconcilePlayerMovements: _reconcilePlayerMovements,
     _reconcilePlayerFiscalReforms: _reconcilePlayerFiscalReforms,
     _applyOfficeDutyTick: _applyOfficeDutyTick,

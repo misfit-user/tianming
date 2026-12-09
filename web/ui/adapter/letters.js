@@ -45,7 +45,7 @@ function player(g) {
 let placeCache = { key: '', byRegion: null, names: null };
 function places() {
   const g = G();
-  const key = `${g.sid || ''}@${w._tmLoadGen || 0}`;
+  const key = `${g.sid || ''}@${g._campaignId || ''}@${w._tmLoadGen || 0}`;
   if (placeCache.key === key && placeCache.byRegion) return placeCache;
   const circuit = new Map();                       // 地图块 id → 简称
   const map = (typeof w.peekMapSource === 'function' && w.peekMapSource()) || g.mapData || (w.P && (w.P.mapData || w.P.map)) || null;
@@ -299,18 +299,147 @@ export function planChoices(id) {
   return [['accept', '接受'], ['reject', '拒绝'], ['conditions', '提出条件'], ['defer', '延期'], ['partial', '部分答应']];
 }
 
-// ---------- 拟稿（按收信人存本机，换局作废） ----------
+// ---------- 拟稿（按收信人存于本页内存与本机，经 _tmNewUiLetterBridge 接入内核存读档与附身换人） ----------
 const KEY = 'tm_ui_letter_draft';
-const stamp = () => `${G().sid || ''}@${w._tmLoadGen || 0}`;
-function drafts() {
-  try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d && d.stamp === stamp()) return d.by || {}; } catch (_e) { /* 读不出当空 */ }
-  return {};
+const baseStamp = (g = G()) => `${(g && g.sid) || ''}@${(g && g._campaignId) || ''}@${w._tmLoadGen || 0}`;
+const charKey = (g = G()) => {
+  const cur = g || {};
+  const pi = cur.playerInfo || {};
+  const id = cur.playerCharacterId || pi.characterId || '';
+  return String(id || '_default');
+};
+let memStore = null;
+
+function cleanMap(src) {
+  const out = {};
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return out;
+  for (const [k, v] of Object.entries(src)) {
+    if (typeof v === 'string' && v.trim()) out[k] = v;
+  }
+  return out;
+}
+
+function readStore(g = G()) {
+  const st = baseStamp(g);
+  if (memStore && memStore.stamp === st && memStore.byChar && typeof memStore.byChar === 'object') {
+    return memStore;
+  }
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (raw && raw.stamp === st) {
+      if (raw.byChar && typeof raw.byChar === 'object') {
+        memStore = raw;
+        return raw;
+      }
+      if (raw.by && typeof raw.by === 'object') {
+        memStore = { stamp: raw.stamp, byChar: { [charKey(g)]: raw.by } };
+        return memStore;
+      }
+    }
+  } catch (_e) { /* 读不出当空 */ }
+  memStore = { stamp: st, byChar: {} };
+  return memStore;
+}
+
+function writeStore(store) {
+  memStore = store;
+  try {
+    if (!store.byChar || Object.keys(store.byChar).length === 0) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify(store));
+  } catch (_e) { /* 存不下就留在 memStore 内存 */ }
+}
+
+function drafts(g = G()) {
+  const store = readStore(g);
+  const cur = store.byChar[charKey(g)];
+  return cur && typeof cur === 'object' ? { ...cur } : {};
 }
 export function draft(name) { return drafts()[name] || ''; }
 export function setDraft(name, text) {
-  const by = drafts();
+  const store = readStore();
+  const key = charKey();
+  const by = { ...(store.byChar[key] || {}) };
   if (text) by[name] = text; else delete by[name];
-  try { localStorage.setItem(KEY, JSON.stringify({ stamp: stamp(), by })); } catch (_e) { /* 存不下就只在内存 */ }
+  if (Object.keys(by).length) store.byChar[key] = by;
+  else delete store.byChar[key];
+  writeStore(store);
+}
+export function clearDrafts() {
+  const store = readStore();
+  delete store.byChar[charKey()];
+  writeStore(store);
+}
+
+function matchesLive(targetGM) {
+  const live = w.GM;
+  if (!live || typeof live !== 'object') return false;
+  if (!targetGM || targetGM === live) return true;
+  if (String(targetGM.sid || '') !== String(live.sid || '')) return false;
+  if (String(targetGM._campaignId || '') !== String(live._campaignId || '')) return false;
+  if (Number(targetGM.turn || 0) !== Number(live.turn || 0)) return false;
+  if (charKey(targetGM) !== charKey(live)) return false;
+  return true;
+}
+
+function mirrorToPhase8Snapshot(targetGM, map) {
+  if (!targetGM || targetGM === w.GM) return;
+  const store = targetGM._phase8FormalDrafts;
+  if (!store || typeof store !== 'object' || Array.isArray(store)) return;
+  const entries = Object.entries(map).filter(([k]) => !k.startsWith('\u0000'));
+  if (entries.length === 1) {
+    store.letterDraft = { ...(store.letterDraft && typeof store.letterDraft === 'object' ? store.letterDraft : {}), to: entries[0][0], body: entries[0][1] };
+  } else {
+    store.letterDraft = {};
+  }
+}
+
+export function exportForSave(targetGM) {
+  if (!matchesLive(targetGM)) return null;
+  const map = cleanMap(drafts());
+  mirrorToPhase8Snapshot(targetGM, map);
+  return map;
+}
+
+export function restoreFromLoad(savedMap, targetGM, opts) {
+  const g = targetGM || G();
+  const store = { stamp: baseStamp(g), byChar: {} };
+  let active = cleanMap(savedMap);
+  const skipP8 = !!(opts && opts.skipPhase8Fallback);
+  if (!skipP8 && Object.keys(active).length === 0) {
+    const p8 = g && g._phase8FormalDrafts && g._phase8FormalDrafts.letterDraft;
+    if (p8 && typeof p8 === 'object' && typeof p8.to === 'string' && p8.to.trim() && typeof p8.body === 'string' && p8.body.trim()) {
+      active = { [p8.to.trim()]: p8.body };
+    }
+  }
+  if (Object.keys(active).length) store.byChar[charKey(g)] = active;
+  const pd = g && g._personDrafts && typeof g._personDrafts === 'object' ? g._personDrafts : null;
+  if (pd) {
+    for (const [cid, bundle] of Object.entries(pd)) {
+      if (!bundle || !bundle.letterDrafts || typeof bundle.letterDrafts !== 'object') continue;
+      const cd = cleanMap(bundle.letterDrafts);
+      if (Object.keys(cd).length) store.byChar[String(cid)] = cd;
+    }
+  }
+  writeStore(store);
+  return active;
+}
+
+export function syncFromPossess(targetGM) {
+  const g = targetGM || G();
+  const store = readStore(g);
+  const key = charKey(g);
+  const restored = cleanMap(g && g._savedLetterDrafts);
+  if (Object.keys(restored).length) store.byChar[key] = restored;
+  else delete store.byChar[key];
+  writeStore(store);
+  return drafts(g);
+}
+
+export function installBridge() {
+  w._tmNewUiLetterBridge = {
+    exportForSave,
+    restoreFromLoad
+  };
 }
 
 // ---------- 遣使 ----------

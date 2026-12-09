@@ -10,6 +10,7 @@ import { imageTexture, dadoTexture, clothTexture, paperTexture, paperEdgeTexture
 import { plaqueCanvas, coupletCanvas } from '../../kit/brush.js';
 import { quality } from '../../core/quality.js';
 import { cachedCanvas } from '../../core/texcache.js';
+import { isRemoteUrl, fetchWithRetry, mapLimit } from '../../core/net.js';
 
 const ASSETS = new URL('../../assets/study/', import.meta.url).href;
 
@@ -200,12 +201,26 @@ export async function coupletMap(text) {
   return wrapCanvas(await cachedCanvas(`couplet:${text}`, () => coupletCanvas(text)));
 }
 
+async function loadGltfResilient(url, basePath) {
+  const loader = new GLTFLoader();
+  if (!isRemoteUrl(url) || typeof fetch !== 'function') return loader.loadAsync(url);
+  const buf = await fetchWithRetry(url, { attempts: 3, stallMs: 30000, responseType: 'arrayBuffer' });
+  return loader.parseAsync(buf, basePath);
+}
+async function loadHdrResilient(url) {
+  const loader = new RGBELoader();
+  if (!isRemoteUrl(url) || typeof fetch !== 'function') return loader.loadAsync(url);
+  const blob = await fetchWithRetry(url, { attempts: 3, stallMs: 30000, responseType: 'blob' });
+  const objUrl = URL.createObjectURL(blob);
+  try { return await loader.loadAsync(objUrl); } finally { URL.revokeObjectURL(objUrl); }
+}
+
 // 整间屋：按材质名换上贴图与质感；烘了光照贴图的面挂上光照贴图
 export async function loadRoom(scene, preset = ROOMS.sovereign) {
   const dir = ASSETS + (preset.dir ? preset.dir + '/' : '');
   const [gltf, lightmap] = await Promise.all([
-    new GLTFLoader().loadAsync(dir + 'room.glb'),
-    new RGBELoader().loadAsync(dir + 'room-lightmap.hdr').catch((err) => {
+    loadGltfResilient(dir + 'room.glb', dir),
+    loadHdrResilient(dir + 'room-lightmap.hdr').catch((err) => {
       console.warn('[study] 没有光照贴图，退回面光', err);
       return null;
     })
@@ -221,13 +236,14 @@ export async function loadRoom(scene, preset = ROOMS.sovereign) {
   const root = gltf.scene;
   root.scale.setScalar(1000);
   root.position.y = DESK.floor;
+  const texTasks = [
+    () => imageTexture('zitan.jpg'), () => imageTexture('cinnabar.jpg'), () => imageTexture('floor-tiles.jpg'), () => imageTexture('carpet.jpg'),
+    () => imageTexture('ceiling.jpg'), () => imageTexture('caihua.jpg'), () => imageTexture('screen-qianli.jpg'), () => dadoTexture(), () => imageTexture('huanghuali.jpg'), () => deskTopTexture(),
+    () => imageTexture('wallpaper.jpg'), () => imageTexture('throne-back.jpg'), () => imageTexture('carved-clouds.jpg'), () => imageTexture('door-skirt.jpg'), () => imageTexture('plaque-frame.jpg'),
+    () => imageTexture('fan-face.jpg'), () => imageTexture('lantern-painting.jpg'), () => imageTexture('porcelain-wrap.jpg')
+  ];
   const [zitan, cinnabar, floorTiles, carpet, ceiling, caihua, screen, dado, huanghuali, deskTop, wallpaper, throneBack, carvedClouds, doorSkirt, plaqueFrame,
-    fanFace, lanternPaint, porcelain] = await Promise.all([
-    imageTexture('zitan.jpg'), imageTexture('cinnabar.jpg'), imageTexture('floor-tiles.jpg'), imageTexture('carpet.jpg'),
-    imageTexture('ceiling.jpg'), imageTexture('caihua.jpg'), imageTexture('screen-qianli.jpg'), dadoTexture(), imageTexture('huanghuali.jpg'), deskTopTexture(),
-    imageTexture('wallpaper.jpg'), imageTexture('throne-back.jpg'), imageTexture('carved-clouds.jpg'), imageTexture('door-skirt.jpg'), imageTexture('plaque-frame.jpg'),
-    imageTexture('fan-face.jpg'), imageTexture('lantern-painting.jpg'), imageTexture('porcelain-wrap.jpg')
-  ]);
+    fanFace, lanternPaint, porcelain] = await mapLimit(texTasks, isRemoteUrl(dir) ? 6 : texTasks.length, (fn) => fn());
   for (const t of [carpet, ceiling, caihua, screen, throneBack, doorSkirt, fanFace, lanternPaint]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   plaqueFrame.wrapT = THREE.ClampToEdgeWrapping;
   const paper = paperTexture('#f4ecd8', 31);

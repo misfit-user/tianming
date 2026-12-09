@@ -270,7 +270,7 @@ async function aiDeepReadScenario(options) {
         finish(reject, _staleSessionError());
       }, 100);
       try {
-        Promise.resolve(fetch(url, {
+        Promise.resolve((typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, {
           method:'POST',
           headers:{'Content-Type':'application/json','Authorization':'Bearer '+_deepReadConfig.key},
           body:JSON.stringify({model:model, messages:[{role:'system',content:sysMsg},{role:'user',content:userMsg}], temperature:0.5, max_tokens:_actualTok}),

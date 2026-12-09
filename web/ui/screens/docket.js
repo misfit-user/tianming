@@ -32,7 +32,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   const flow = h('div.flow');
   const bodyBox = h('div.body', flow);
   const replyLabel = h('span.lab');
-  const reply = h('textarea.ink', { rows: 1, spellcheck: false, 'aria-label': '批语' });
+  const reply = h('textarea.ink', { rows: 1, spellcheck: false, 'aria-label': '批语', oninput: () => saveDraft() });
   const mark = h('span.mark');
   const pizhu = h('div.pizhu', replyLabel, reply, mark);
   const emptyNote = h('div.empty');
@@ -262,6 +262,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       bus.emit('kernel:toast', { text: String(err && err.message || err) });
       return;
     }
+    game.docket.clearDraft(m.id);
     reload(m.id);
     fold.classList.remove('stamped');
     void fold.offsetWidth;
@@ -313,15 +314,20 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     fold.classList.remove('stamped');
     render();
   }
-  // 批语草稿：换件前把未落的批语记回（只在本页，不进内核；落签时才交）
-  const drafts = new Map();
+  // 批语草稿：随写随记进 game.docket（随存档保存/读档恢复；落签即清）
   function saveDraft() {
     const m = items[cur];
-    if (m && reply.value !== (m.reply || '')) drafts.set(m.id, reply.value);
+    if (!m || m.status !== 'pending') return;
+    if (reply.value) game.docket.setDraft(m.id, reply.value);
+    else game.docket.clearDraft(m.id);
   }
   function reload(keepId) {
     items = game.select.docket().sort((a, b) => ORDER.indexOf(a.group === 'done' ? 'done' : a.group) - ORDER.indexOf(b.group === 'done' ? 'done' : b.group));
-    for (const m of items) if (drafts.has(m.id) && m.status === 'pending') m.reply = drafts.get(m.id);
+    for (const m of items) {
+      if (m.status !== 'pending') continue;
+      const d = game.docket.draft(m.id);
+      if (d != null) m.reply = d;
+    }
     const at = keepId ? items.findIndex((m) => m.id === keepId) : -1;
     cur = at >= 0 ? at : Math.min(cur, Math.max(0, items.length - 1));
     render();
@@ -374,6 +380,10 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     onClose?.();
     await fade(false);
   }
+
+  game.on('game:entered', () => { if (opened) { prof = profile(); reload(); } });
+  game.on('view:changed', () => { if (opened) { prof = profile(); reload(); } });
+  game.on('game:advanced', () => { if (opened) reload(); });
 
   return { open, close, get opened() { return opened; } };
 }

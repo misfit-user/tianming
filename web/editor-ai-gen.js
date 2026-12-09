@@ -1671,7 +1671,7 @@
         max_tokens: maxTok || 2000
       });
     }
-    return fetch(endpoint, {method: 'POST', headers: headers, body: body})
+    return (typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(endpoint, {method: 'POST', headers: headers, body: body})
       .then(function(r) {
         if (!r.ok) return r.text().then(function(t) {
           throw new Error('HTTP ' + r.status + ': ' + t.slice(0, 200));

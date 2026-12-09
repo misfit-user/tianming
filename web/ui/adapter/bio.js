@@ -6,6 +6,7 @@
 //   · 忠诚、才具等不走奏报失真层（现行图志亦然）。
 // 写口一处：对此人的批注，存本机 localStorage「tm_zhubi_<名>」，与现行图志同键，不入存档。
 import { num, turnTag } from '../core/numerals.js';
+import { fetchWithRetry } from '../core/net.js';
 
 const w = window;
 // 性情词条的说明（特质库：加成一句、行事一句）；库里没有的词条（剧本自拟）就不写
@@ -158,7 +159,11 @@ export function person(name) {
 // 史料：独立参考文件（assets/reference/*.json），与现行图志同一读法与校验；逐人条目、五常评定依据
 const refCache = new Map();
 function loadRef(key) {
-  if (!refCache.has(key)) refCache.set(key, fetch(key).then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); }));
+  if (!refCache.has(key)) {
+    const p = fetchWithRetry(key, { attempts: 3, stallMs: 15000, responseType: 'json' })
+      .catch((err) => { refCache.delete(key); throw err; });
+    refCache.set(key, p);
+  }
   return refCache.get(key);
 }
 export async function sources(name) {

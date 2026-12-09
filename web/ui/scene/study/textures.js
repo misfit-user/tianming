@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { rand } from '../../core/rand.js';
 import { quality } from '../../core/quality.js';
 import { cachedCanvas } from '../../core/texcache.js';
+import { loadImageResilient } from '../../core/net.js';
 
 const TEX_BASE = new URL('../../assets/study/tex/', import.meta.url).href;
 
@@ -30,13 +31,12 @@ export function wrapCanvas(c, { srgb = true, repeat = null, aniso } = {}) {
 const imageCache = new Map();
 export function loadImage(name) {
   if (!imageCache.has(name)) {
-    imageCache.set(name, new Promise((resolve, reject) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('贴图载入失败：' + name));
-      img.src = TEX_BASE + name;
-    }));
+    const p = loadImageResilient(TEX_BASE + name, { attempts: 3, stallMs: 20000 })
+      .catch((err) => {
+        imageCache.delete(name);
+        throw new Error('贴图载入失败：' + name + (err && err.message ? '（' + err.message + '）' : ''));
+      });
+    imageCache.set(name, p);
   }
   return imageCache.get(name);
 }

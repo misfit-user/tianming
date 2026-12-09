@@ -12,7 +12,7 @@ export function loadingScreen(root, { veil = false } = {}) {
   root.append(el);
   loadFonts({ 'TM-Seal': '春秋', 'TM-WenKai': '研墨张灯展图启卷就绪' }).then(() => {
     seal.style.backgroundImage = `url(${sealCanvas({ chars: ['春', '秋'], style: 'zhu', w: 144, seed: 11 }).toDataURL()})`;
-  });
+  }).catch(() => { /* 字体未就绪时不影响继续载入 */ });
   return {
     set(text, k) {
       cap.textContent = text;

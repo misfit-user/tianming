@@ -226,12 +226,20 @@ a.card-folk:hover { color: #a3301f; }
 .scr-map .card { position: fixed; left: 0; top: 0; height: 12rem; transition: opacity var(--t-2); }
 .scr-map .card.hide { opacity: 0; pointer-events: none !important; }
 
-/* 提示条（内核 toast） */
-.toasts { position: fixed; left: 50%; top: 6rem; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; align-items: center; gap: .5rem; pointer-events: none; }
-.toasts > div { padding: .5rem 1.25rem .5625rem; font: var(--fs-3) var(--f-kai); letter-spacing: .12em; color: var(--ink);
-  background: var(--paper-grain), linear-gradient(180deg, #f4ecdb, #e6d6b4); border-left: .1875rem solid var(--verm); box-shadow: var(--sh-paper);
-  animation: q-toast 4.2s var(--ease-out) forwards; }
-@keyframes q-toast { 0% { opacity: 0; transform: translateY(-.5rem); } 8%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+/* 提示条（内核 toast）：普通轻提示数秒淡出；报错／中断长留、悬停暂停、可点关闭与划选 */
+.toasts { position: fixed; left: 50%; top: 5.5rem; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; align-items: center; gap: .5rem; max-width: min(46rem, 92vw); pointer-events: none; }
+.toasts > div { position: relative; display: flex; align-items: flex-start; gap: .75rem; max-width: 100%; box-sizing: border-box; padding: .5rem 1.25rem .5625rem;
+  font: var(--fs-3)/1.65 var(--f-kai); letter-spacing: .08em; color: var(--ink); pointer-events: auto;
+  background: var(--paper-grain, none), linear-gradient(180deg, #f4ecdb, #e6d6b4); border-left: .1875rem solid var(--verm); box-shadow: var(--sh-paper);
+  animation: q-toast-in 240ms var(--ease-out); transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out); }
+.toasts > div.err { padding: .625rem 1rem .6875rem 1.25rem; border-left: .25rem solid #9e2416;
+  box-shadow: var(--sh-paper), inset 0 0 0 1px rgba(158, 36, 22, .25); user-select: text; }
+.toasts > div.out { opacity: 0; transform: translateY(-.375rem); pointer-events: none; }
+.toasts .toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.toasts .toast-close { flex: none; margin: -.125rem -.25rem 0 0; padding: .0625rem .375rem; border: 0; background: none; cursor: pointer;
+  font: 400 1.125rem/1.2 var(--f-kai); color: rgba(80, 44, 24, .65); transition: color var(--t-1), background var(--t-1); }
+.toasts .toast-close:hover { color: #7a180d; background: rgba(158, 36, 22, .1); }
+@keyframes q-toast-in { from { opacity: 0; transform: translateY(-.5rem); } to { opacity: 1; transform: none; } }
 
 /* 挪进新前端的老弹窗（尚未重做者，见 adapter/kernel.js watchLegacyOverlays）：通用弹窗配纸卷样式；内联样式的照原样 */
 #tm-newui-root > .tm-legacy-pass { z-index: 64; }

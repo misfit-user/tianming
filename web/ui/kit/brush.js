@@ -6,9 +6,28 @@ import { rand } from '../core/rand.js';
 export const INK = '#17110b';
 export const CINNABAR = '#b3301d';      // 印泥：朱砂偏橙
 
-// 等字体就位：{ 字体名: 要用到的字 }。按需分片的字体只有真用到的字所在的那几片会被取来
-export async function loadFonts(spec) {
-  await Promise.all(Object.entries(spec).map(([family, text]) => document.fonts.load(`100px "${family}"`, text)));
+// 等字体就位：{ 字体名: 要用到的字 }。按需分片的字体只有真用到的字所在的那几片会被取来；
+// 网页端单片字体偶发丢包或超时时重试一次，超时退回系统楷/宋体，绝不把整局启动卡死。
+async function loadOneFont(family, text, timeoutMs) {
+  if (!document.fonts || typeof document.fonts.load !== 'function') return;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let timer = null;
+    try {
+      await Promise.race([
+        document.fonts.load(`100px "${family}"`, text),
+        new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); })
+      ]);
+      if (timer) clearTimeout(timer);
+      return;
+    } catch (_e) {
+      if (timer) clearTimeout(timer);
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+}
+
+export async function loadFonts(spec, { timeoutMs = 12000 } = {}) {
+  await Promise.all(Object.entries(spec || {}).map(([family, text]) => loadOneFont(family, text, timeoutMs)));
 }
 
 export function canvas(w, h) {

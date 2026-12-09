@@ -561,19 +561,53 @@
     _snapshotObserve: _snapshotObserve, _observePending: function () { return observePending; }, _clearObserve: function () { observePending.length = 0; },
     involvesPlayer: involvesPlayer, _gainPostBattleVeterancy: _gainPostBattleVeterancy, _collectReport: _collectReport, _pending: function () { return pending; }, _clear: function () { pending.length = 0; }
   };
-  /* 设置面板「御驾亲征·战术战斗」开关处理器(tm-patches.js 设置渲染调·切 GM._yujiaQinzheng·本局存档生效) */
+  /* 设置面板「御驾亲征·战术战斗」开关处理器(tm-patches.js / 新前端典章调·局内切 GM._yujiaQinzheng，局外存新局默认) */
   function setYujiaQinzheng(on, btn) {
     on = !!on;
-    try { var w = W(); if (w && w.GM) w.GM._yujiaQinzheng = on; } catch (e) {}
+    var w = W();
+    var inGame = !!(w && w.GM && w.GM.running);
+    try { if (w && w.GM) w.GM._yujiaQinzheng = on; } catch (e) {}
+    if (!inGame) {
+      try {
+        if (w && w.P) {
+          w.P.conf = w.P.conf || {};
+          w.P.conf.yujiaQinzhengDefault = on;
+          if (typeof w.saveP === 'function') w.saveP({ light: true });
+        }
+      } catch (e) {}
+    }
     try { if (btn && btn.parentNode) { var bs = btn.parentNode.querySelectorAll('button[data-yjqz]'); for (var i = 0; i < bs.length; i++) { var want = bs[i].getAttribute('data-yjqz') === '1'; bs[i].className = 'bt ' + (want === on ? 'bp' : 'bs') + ' bsm'; } } } catch (e) {}
-    try { var w2 = W(); if (w2 && typeof w2.toast === 'function') w2.toast(on ? '御驾亲征已开启 · 直辖军接敌可亲操此战' : '御驾亲征已关闭 · 一律庙算决之'); } catch (e) {}
+    try {
+      if (w && typeof w.toast === 'function') {
+        w.toast(inGame
+          ? (on ? '御驾亲征已开启 · 直辖军接敌可亲操此战' : '御驾亲征已关闭 · 一律庙算决之')
+          : (on ? '御驾亲征已开启 · 开新局时自动生效（已有存档请在局内切换）' : '御驾亲征已关闭 · 开新局默认庙算决之'));
+      }
+    } catch (e) {}
   }
-  /* 「他方战事旁观」开关处理器(O12·切 GM._yujiaObserve·战况重演不改战果) */
+  /* 「他方战事旁观」开关处理器(O12·局内切 GM._yujiaObserve，局外存新局默认) */
   function setYujiaObserve(on, btn) {
     on = !!on;
-    try { var w = W(); if (w && w.GM) w.GM._yujiaObserve = on; } catch (e) {}
+    var w = W();
+    var inGame = !!(w && w.GM && w.GM.running);
+    try { if (w && w.GM) w.GM._yujiaObserve = on; } catch (e) {}
+    if (!inGame) {
+      try {
+        if (w && w.P) {
+          w.P.conf = w.P.conf || {};
+          w.P.conf.yujiaObserveDefault = on;
+          if (typeof w.saveP === 'function') w.saveP({ light: true });
+        }
+      } catch (e) {}
+    }
     try { if (btn && btn.parentNode) { var bs = btn.parentNode.querySelectorAll('button[data-yjob]'); for (var i = 0; i < bs.length; i++) { var want = bs[i].getAttribute('data-yjob') === '1'; bs[i].className = 'bt ' + (want === on ? 'bp' : 'bs') + ' bsm'; } } } catch (e) {}
-    try { var w2 = W(); if (w2 && typeof w2.toast === 'function') w2.toast(on ? '他方战事旁观已开启 · 回合末可遣人观之' : '他方战事旁观已关闭'); } catch (e) {}
+    try {
+      if (w && typeof w.toast === 'function') {
+        w.toast(inGame
+          ? (on ? '他方战事旁观已开启 · 回合末可遣人观之' : '他方战事旁观已关闭')
+          : (on ? '他方战事旁观已开启 · 开新局时自动生效（已有存档请在局内切换）' : '他方战事旁观已关闭 · 开新局默认不观'));
+      }
+    } catch (e) {}
   }
 
   if (typeof window !== 'undefined') { window.TMBattleTurn = API; window._tmSetYujiaQinzheng = setYujiaQinzheng; window._tmSetYujiaObserve = setYujiaObserve; try { installHook(); } catch (e) {} if (document && document.addEventListener) document.addEventListener('DOMContentLoaded', function () { try { installHook(); } catch (e) {} }); }

@@ -26,12 +26,28 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
     ].filter(([, , v]) => v && (typeof v !== 'string' || v.trim()));
   }
 
-  function render() {
+  function scroller() {
+    return j && j.body.querySelector('.xin > .content');
+  }
+  function tabsPinY(sc) {
+    if (!sc) return 0;
+    const tEl = body.querySelector('.an-tabs');
+    const prev = tEl && tEl.previousElementSibling;
+    if (!prev) return 0;
+    const padTop = parseFloat(getComputedStyle(sc).paddingTop) || 0;
+    const gap = parseFloat(getComputedStyle(body).rowGap) || 0;
+    return Math.max(0, Math.round(prev.getBoundingClientRect().bottom - body.getBoundingClientRect().top + padTop + gap));
+  }
+
+  function render({ scrollMode = 'keep' } = {}) {
+    const sc = scroller();
+    const prevPin = scrollMode === 'tab' ? tabsPinY(sc) : 0;
+    const wasPast = !!(sc && prevPin > 0 && sc.scrollTop >= prevPin);
     if (!cur) { replaceChildren(body, h('p.an-none', '史馆尚无一卷。推演一回之后，此处便有实录。')); return; }
     const a = cur;
     const vs = vols(a);
     if (!vs.find(([k]) => k === vol)) vol = vs.length ? vs[0][0] : '';
-    const tabs = h('div.an-tabs', vs.map(([k, label]) => h('button' + (k === vol ? '.on' : ''), { type: 'button', onclick: () => { vol = k; render(); } }, label)));
+    const tabs = h('div.an-tabs', vs.map(([k, label]) => h('button' + (k === vol ? '.on' : ''), { type: 'button', onclick: () => { vol = k; render({ scrollMode: 'tab' }); } }, label)));
     let page;
     if (vol === 'personnel') page = h('ol.an-list', a.personnel.map((t) => h('li', t)));
     else if (vol === 'edicts') page = h('div',
@@ -44,8 +60,12 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
     replaceChildren(body,
       h('header.an-head', h('b', hant(a.title || a.time)), a.title ? h('small', a.time) : null, a.summary ? h('p', a.summary) : null),
       a.playerInner ? h('p.an-inner', a.playerInner) : null,
-      tabs, h('div.an-page.q-scroll.ink', page));
+      tabs, h('div.an-page.ink', page));
     if (j) j.body.querySelector('.tiantou small') && (j.body.querySelector('.tiantou small').textContent = `第${num(a.turn)}回合 · 第${num(a.idx + 1)}卷共${num(a.total)}卷`);
+    if (sc) {
+      if (scrollMode === 'top') sc.scrollTop = 0;
+      else if (scrollMode === 'tab' && wasPast) sc.scrollTop = tabsPinY(sc);
+    }
     edges();
   }
   // 一段一段：段首【某事】提作朱色小题（时政记按事分段，原先方括号连着正文挤在一处）
@@ -65,11 +85,11 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
   function go(d) {
     if (!cur) return;
     const n = game.select.annal(cur.idx + d);
-    if (n && n.idx !== cur.idx) { cur = n; render(); }
+    if (n && n.idx !== cur.idx) { cur = n; render({ scrollMode: 'top' }); }
   }
   render();
   j = juan({
-    title: t.title, note: cur ? `第${num(cur.turn)}回合 · 第${num(cur.idx + 1)}卷共${num(cur.total)}卷` : '', width: '60rem', height: 'min(46rem, 86vh)', content: body,
+    title: t.title, note: cur ? `第${num(cur.turn)}回合 · 第${num(cur.idx + 1)}卷共${num(cur.total)}卷` : '', width: '60rem', height: 'min(52rem, 88vh)', content: body,
     actions: [{ label: '前一回', onclick: () => go(-1) }, { label: '后一回', onclick: () => go(1) },
       ...(onArchive ? [{ label: `入${t.archive}`, onclick: ({ close }) => { const id = cur ? `shiji-${cur.idx}` : ''; close('ok'); onArchive(id); } }] : [])]
   });

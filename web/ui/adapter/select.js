@@ -807,7 +807,8 @@ export async function mapLayer(mode) {
   const parts = w.TMPhase8FormalBridge && w.TMPhase8FormalBridge.__p8MapParts;
   if (!parts || typeof parts.modeScore !== 'function' || typeof parts.gradeOf !== 'function') return null;
   const g = G();
-  const key = `${mode}@${g.turn}@${w._tmLoadGen || 0}`;
+  const stamp = `${g.sid || ''}@${g._campaignId || ''}@${g.turn || 0}@${w._tmLoadGen || 0}`;
+  const key = `${mode}@${stamp}`;
   if (layerCache.has(key)) return layerCache.get(key);
   const map = typeof parts.getMapData === 'function' ? parts.getMapData() : null;
   const regions = (map && map.regions) || [];
@@ -825,7 +826,7 @@ export async function mapLayer(mode) {
     mode, note: LAYER_NOTE[mode] || '', byId,
     legend: band ? band.bands.map(([, , color, mark]) => ({ color, mark })).concat(band.nullMark ? [{ color: band.nullColor, mark: band.nullMark }] : []) : []
   };
-  for (const k of layerCache.keys()) if (!k.endsWith(`@${g.turn}@${w._tmLoadGen || 0}`)) layerCache.delete(k);
+  for (const k of layerCache.keys()) if (!k.endsWith(`@${stamp}`)) layerCache.delete(k);
   layerCache.set(key, out);
   return out;
 }
@@ -840,7 +841,7 @@ export async function settlements() {
   const parts = w.TMPhase8FormalBridge && w.TMPhase8FormalBridge.__p8MapParts;
   if (!parts || typeof parts.regionBundle !== 'function' || typeof parts.getMapData !== 'function') return null;
   const g = G();
-  const key = `${g.turn}@${w._tmLoadGen || 0}`;
+  const key = `${g.sid || ''}@${g._campaignId || ''}@${g.turn || 0}@${w._tmLoadGen || 0}`;
   if (settleCache.has(key)) return settleCache.get(key);
   const map = parts.getMapData();
   const regions = (map && map.regions) || [];

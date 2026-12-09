@@ -73,9 +73,18 @@ async function boot() {
       await waitKernel();
       disableLegacyStyles();
       installKernelBridge();
+      edict.installBridge();
+      letters.installBridge();
+      docket.installBridge();
       clock.installClockBridge(bus);
+      // 换局、读档或离局时先复原「观」借视角（在外部 ?as= 监听之前执行，保留开发借视角）
+      bus.on('game:entered', () => { viewAs = null; });
+      bus.on('game:left', () => { viewAs = null; });
       if (w.GameEventBus && typeof w.GameEventBus.on === 'function') {
         w.GameEventBus.on('player:possessed', (payload) => {
+          edict.syncFromPossess();
+          letters.syncFromPossess();
+          docket.syncFromPossess();
           viewAs = null;
           bus.emit('view:changed', perspective());
           bus.emit('game:changed', { what: 'possess', ...(payload || {}) });
@@ -170,7 +179,10 @@ async function advance({ court = false } = {}) {
     await run;
   } finally {
     const afterSeq = clockOn ? clock.state().inferenceSeq : 0;
-    if (w.GM && (w.GM.turn > before || afterSeq > beforeSeq)) edict.clearDraft();   // 推进或时钟推演成功即已颁行；回滚则保留草稿
+    if (w.GM && (w.GM.turn > before || afterSeq > beforeSeq)) {
+      edict.clearDraft();                                 // 推进或时钟推演成功即已颁行；回滚则保留草稿
+      docket.clearAll();
+    }
     bus.emit('game:advanced', { turn: w.GM && w.GM.turn });
   }
 }
@@ -183,8 +195,140 @@ async function leave() {
   if (typeof w.backToLaunch !== 'function') throw new Error('内核缺 backToLaunch');
   const r = w.backToLaunch();
   if (r === false) throw new Error('此刻不能离开');
+  viewAs = null;
   bus.emit('game:left', {});
 }
+
+// ---------- 奏疏未落签批语草稿（随写随存，经 _tmNewUiMemorialBridge 接入存读档与附身换人） ----------
+const MEM_KEY = 'tm_ui_memorial_draft';
+const memStamp = (g = w.GM || {}) => `${(g && g.sid) || ''}@${(g && g._campaignId) || ''}@${w._tmLoadGen || 0}`;
+const memCharKey = (g = w.GM || {}) => {
+  const cur = g || {};
+  const pi = cur.playerInfo || {};
+  return String(cur.playerCharacterId || pi.characterId || '_default');
+};
+let memDraftStore = null;
+function cleanMemMap(src) {
+  const out = {};
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return out;
+  for (const [k, v] of Object.entries(src)) {
+    if (typeof v === 'string' && v.trim()) out[k] = v;
+  }
+  return out;
+}
+function readMemStore(g = w.GM || {}) {
+  const st = memStamp(g);
+  if (memDraftStore && memDraftStore.stamp === st && memDraftStore.byChar && typeof memDraftStore.byChar === 'object') {
+    return memDraftStore;
+  }
+  try {
+    const raw = JSON.parse(localStorage.getItem(MEM_KEY) || 'null');
+    if (raw && raw.stamp === st && raw.byChar && typeof raw.byChar === 'object') {
+      memDraftStore = raw;
+      return raw;
+    }
+  } catch (_e) { /* 读不出当空 */ }
+  memDraftStore = { stamp: st, byChar: {} };
+  return memDraftStore;
+}
+function writeMemStore(store) {
+  memDraftStore = store;
+  try {
+    if (!store.byChar || Object.keys(store.byChar).length === 0) localStorage.removeItem(MEM_KEY);
+    else localStorage.setItem(MEM_KEY, JSON.stringify(store));
+  } catch (_e) { /* 本机存不下就留在 memDraftStore 内存里 */ }
+}
+function memMatchesLive(targetGM) {
+  const live = w.GM;
+  if (!live || typeof live !== 'object') return false;
+  if (!targetGM || targetGM === live) return true;
+  if (String(targetGM.sid || '') !== String(live.sid || '')) return false;
+  if (String(targetGM._campaignId || '') !== String(live._campaignId || '')) return false;
+  if (Number(targetGM.turn || 0) !== Number(live.turn || 0)) return false;
+  if (memCharKey(targetGM) !== memCharKey(live)) return false;
+  return true;
+}
+const docket = {
+  draft(id) {
+    if (id == null) return null;
+    const by = readMemStore().byChar[memCharKey()];
+    const k = String(id);
+    return by && Object.prototype.hasOwnProperty.call(by, k) ? by[k] : null;
+  },
+  setDraft(id, text) {
+    if (id == null) return;
+    const store = readMemStore();
+    const ck = memCharKey();
+    const by = { ...(store.byChar[ck] || {}) };
+    const k = String(id);
+    const v = String(text == null ? '' : text);
+    if (v) by[k] = v; else delete by[k];
+    if (Object.keys(by).length) store.byChar[ck] = by;
+    else delete store.byChar[ck];
+    writeMemStore(store);
+  },
+  clearDraft(id) {
+    if (id == null) return;
+    const store = readMemStore();
+    const ck = memCharKey();
+    const by = store.byChar[ck];
+    if (!by) return;
+    delete by[String(id)];
+    if (Object.keys(by).length === 0) delete store.byChar[ck];
+    writeMemStore(store);
+  },
+  clearAll() {
+    const store = readMemStore();
+    delete store.byChar[memCharKey()];
+    writeMemStore(store);
+  },
+  exportForSave(targetGM) {
+    if (!memMatchesLive(targetGM)) return null;
+    const by = readMemStore().byChar[memCharKey()] || {};
+    const out = cleanMemMap(by);
+    if (targetGM && targetGM !== w.GM && targetGM._phase8FormalDrafts && typeof targetGM._phase8FormalDrafts === 'object' && !Array.isArray(targetGM._phase8FormalDrafts)) {
+      targetGM._phase8FormalDrafts.memorialReplies = { ...out };
+    }
+    return out;
+  },
+  restoreFromLoad(savedMap, targetGM, opts) {
+    const g = targetGM || w.GM || {};
+    const store = { stamp: memStamp(g), byChar: {} };
+    let active = cleanMemMap(savedMap);
+    const skipP8 = !!(opts && opts.skipPhase8Fallback);
+    if (!skipP8 && Object.keys(active).length === 0) {
+      const p8 = g && g._phase8FormalDrafts && g._phase8FormalDrafts.memorialReplies;
+      if (p8 && typeof p8 === 'object') active = cleanMemMap(p8);
+    }
+    if (Object.keys(active).length) store.byChar[memCharKey(g)] = active;
+    const pd = g && g._personDrafts && typeof g._personDrafts === 'object' ? g._personDrafts : null;
+    if (pd) {
+      for (const [cid, bundle] of Object.entries(pd)) {
+        if (!bundle || !bundle.memorials || typeof bundle.memorials !== 'object') continue;
+        const cd = cleanMemMap(bundle.memorials);
+        if (Object.keys(cd).length) store.byChar[String(cid)] = cd;
+      }
+    }
+    writeMemStore(store);
+    return active;
+  },
+  syncFromPossess(targetGM) {
+    const g = targetGM || w.GM || {};
+    const store = readMemStore(g);
+    const ck = memCharKey(g);
+    const restored = cleanMemMap(g && g._memorialDrafts);
+    if (Object.keys(restored).length) store.byChar[ck] = restored;
+    else delete store.byChar[ck];
+    writeMemStore(store);
+  },
+  installBridge() {
+    w._tmNewUiMemorialBridge = {
+      exportForSave: docket.exportForSave,
+      restoreFromLoad: docket.restoreFromLoad,
+      clearCommitted: docket.clearAll
+    };
+  }
+};
 
 // ---------- 存读档 ----------
 const desktop = () => !!(w.tianming && w.tianming.isDesktop !== false && typeof w.tianming.listSaves === 'function');
@@ -415,7 +559,7 @@ function possess(target, opts) {
 }
 
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
+  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

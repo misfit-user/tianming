@@ -278,8 +278,11 @@
     if (fc.parentFaction) {
       var _par = GM.facs.find(function(f){return f.name === fc.parentFaction;});
       if (_par) {
-        if (_par.cohesion) _par.cohesion.political = Math.max(0, (_par.cohesion.political||50) - 15);
-        _par.strength = Math.max(5, (_par.strength||50) - 10);
+        // 记 0 的照 0 起算，没记、不是数的照 50（同 tm-ai-apply-deaths.js 首领死后减实力）；实力下限 5，不到 5 的不往上抬
+        var _num50 = function(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : 50; };
+        if (_par.cohesion) _par.cohesion.political = Math.max(0, _num50(_par.cohesion.political) - 15);
+        var _parSt = _num50(_par.strength);
+        _par.strength = _parSt > 5 ? Math.max(5, _parSt - 10) : _parSt;
         if (!Array.isArray(_par.historicalEvents)) _par.historicalEvents = [];
         _par.historicalEvents.push({ turn: GM.turn, event: fc.name + '脱离', impact: '政治统一度下降' });
       }

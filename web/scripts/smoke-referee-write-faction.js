@@ -331,6 +331,14 @@ const snap = (c) => JSON.stringify(c.GM);
     need(b.ok && b.changed && b.text.startsWith('立了东江国〔'), b.text || b.reason);
   });
 
+  await test('从哪一方分出的：那一方政治统一、实力已压到 0 的照 0 起算（不当成没记、照 50 算），实力到不了下限 5 的不往上抬', async () => {
+    const c = load();
+    Object.assign(fac(c, '明'), { strength: 0, cohesion: { political: 0, military: 60 } });
+    const r = direct(c, 'establish').call({ name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '据皮岛自立' });
+    need(r.ok && r.changed && r.text.includes('从明分出：明政治统一 0 → 0，实力 0 → 0。'), r.text || r.reason);
+    eq([fac(c, '明').cohesion.political, fac(c, '明').strength], [0, 0]);
+  });
+
   console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');
   process.exit(fail ? 1 : 0);
 })();

@@ -371,6 +371,71 @@
     return true;
   }
   ns.landFactionDissolve = _tmLandFactionDissolve;
+  // 势力消长（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「消长」经落账器在一次原子写里调它
+  //   （设 _landFactionChanges，web/modules/ai-change-applier/core.js）。落了回 true；缺名、认不出势力，不落；
+  //   实力落到 0 的覆灭注销不了（生命周期入口没装上、势力没编号）抛错
+  function _tmLandFactionChanges(fc) {
+    if (!fc.name) return;
+    var fac = (typeof _fuzzyFindFac === 'function' ? _fuzzyFindFac(fc.name) : null) || findFacByName(fc.name);
+    if (!fac) return;
+    if (fc.strength_delta) {
+      var oldS = fac.strength || 50;
+      var _strClamp = (typeof _getModeParams === 'function') ? _getModeParams().strengthClamp * 2 : 20;
+      var _sd = clamp(parseInt(fc.strength_delta)||0, -_strClamp, _strClamp);
+      // W2a \u786C\u62A4\u680F\uFF1A\u672C\u56DE\u5408\u8BE5\u52BF\u529B\u5B9E\u529B\u5DF2\u7531\u4F1A\u6218 reactor \u7ED3\u7B97\uFF08_battleSettledFactions\u00B7prompt \u5DF2\u544A\u77E5\u300C\u519B\u52A1\u5DF2\u7ED3\u7B97\u00B7\u52FF\u91CD\u590D\u6263\u300D\uFF09\uFF0C
+      //   AI \u82E5\u4ECD\u8D1F\u6263\u5176\u5B9E\u529B\u5373\u53CC\u7B97 \u2192 \u786C\u7F6E 0 \u62E6\u622A\u3002\u8F6F\u9632(prompt)+\u786C\u9632(\u6B64\u5904)\u53CC\u4FDD\u9669\u3002\u8C13\u8BCD\u62BD _tmGuardBattleStrengthDelta \u53EF\u5355\u6D4B\u3002
+      var _sdG = _tmGuardBattleStrengthDelta(GM, fc.name, _sd);
+      if (_sdG === 0 && _sd < 0) {
+        try { addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u00B7\u672C\u56DE\u5408\u5B9E\u529B\u5DF2\u7531\u519B\u52A1\u7ED3\u7B97\u00B7\u62E6\u622A AI \u91CD\u590D\u6263' + _sd + '\uFF08\u9632\u53CC\u7B97\uFF09'); } catch(_wgd){}
+      }
+      _sd = _sdG;
+      if (_sd !== 0) {
+        fac.strength = clamp(oldS + _sd, 0, 100);
+        recordChange('factions', fc.name, 'strength', oldS, fac.strength, fc.reason || 'AI\u63A8\u6F14');
+      }
+    }
+    if (fc.economy_delta) {
+      fac.economy = clamp((fac.economy || 50) + clamp(parseInt(fc.economy_delta)||0, -20, 20), 0, 100);
+    }
+    if (fc.playerRelation_delta) {
+      fac.playerRelation = clamp((fac.playerRelation || 0) + clamp(parseInt(fc.playerRelation_delta)||0, -30, 30), -100, 100);
+    }
+    // 势力覆灭级联（在所有delta处理完毕后检查）
+    // [Slice D/F\u00B72026-05-10] \u8D70 TM.FactionMembership.dissolveFaction \u4E09\u6863\u8F6C\u5C01\u7B56\u7565
+    if (fac.strength <= 0 && !fac.destroyed) {
+      fac.destroyed = true;
+      addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u5DF2\u8986\u706D\uFF1A' + (fc.reason || ''));
+      if (typeof GameEventBus !== 'undefined') GameEventBus.emit('faction:defeated', { name: fc.name, reason: fc.reason || '' });
+      // \u2605批丙 C2 去重裁定(2026-07-22)：成员树倒猢狲散反应(哀 imp7+loyalty-3+stress+8·京中侧目)
+      //   \u5DF2\u6536\u53E3\u5230 _factionCollapseRipple(tm-endturn-helpers.js\u00B7faction:defeated \u8BA2\u9605\u00B7\u4E0A\u884C emit \u540C\u6B65\u8DD1)\u3002
+      //   \u539F\u6B64\u5904\u5185\u8054\u7ED9\u5168\u4F53\u6210\u5458\u5199\u300C\u6240\u5C5E\u52BF\u529B\u8986\u706D\u00B7\u5FE7imp8\u300D\u8BB0\u5FC6\u00B7\u4E0E\u6D9F\u6F2A\u6210\u5458\u8BB0\u5FC6\u91CD\u53E0=\u53CC\u6CE8\u5165\u00B7\u6545\u4E0D\u518D\u5185\u8054\u5199(\u5355 chokepoint\u6536\u53E3)\u3002
+      var _collapseLifecycle = (typeof TM !== 'undefined' && TM.Factions) || null;
+      if (!_collapseLifecycle || typeof _collapseLifecycle.removeFaction !== 'function') {
+        throw new Error('势力覆灭缺少统一生命周期入口');
+      }
+      var _collapseTransfer = fc.conqueror && (GM.facs || []).find(function(f) { return f && f.name === fc.conqueror; });
+      var _collapseResult = _collapseLifecycle.removeFaction(fac.id || fac, {
+        world: GM, reason: 'strength-collapse', removeArmies: true,
+        transferTo: _collapseTransfer ? (_collapseTransfer.id || _collapseTransfer) : null
+      });
+      if (!_collapseResult || _collapseResult.ok !== true) {
+        throw new Error('势力覆灭注销失败：' + ((_collapseResult && _collapseResult.reason) || fc.name));
+      }
+      if (GM.armies) {
+        GM.armies.forEach(function(a) {
+          if (!a.destroyed && a._factionHistory && a._factionHistory.length > 0) {
+            var _lastH = a._factionHistory[a._factionHistory.length - 1];
+            if (_lastH.from === fc.name && _lastH.turn === (GM.turn || 0)) {
+              a.morale = Math.max(0, (a.morale || 50) - 30);
+              addEB('\u519B\u4E8B', a.name + '\u56E0\u52BF\u529B\u8986\u706D\u58EB\u6C14\u5D29\u6E83');
+            }
+          }
+        });
+      }
+    }
+    return true;
+  }
+  ns.landFactionChanges = _tmLandFactionChanges;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var _applyStart = Date.now();
@@ -1370,66 +1435,7 @@
 
         // 处理势力变化
         if (p1.faction_changes && Array.isArray(p1.faction_changes)) {
-          p1.faction_changes.forEach(function(fc) {
-            if (!fc.name) return;
-            var fac = (typeof _fuzzyFindFac === 'function' ? _fuzzyFindFac(fc.name) : null) || findFacByName(fc.name);
-            if (!fac) return;
-            if (fc.strength_delta) {
-              var oldS = fac.strength || 50;
-              var _strClamp = (typeof _getModeParams === 'function') ? _getModeParams().strengthClamp * 2 : 20;
-              var _sd = clamp(parseInt(fc.strength_delta)||0, -_strClamp, _strClamp);
-              // W2a \u786C\u62A4\u680F\uFF1A\u672C\u56DE\u5408\u8BE5\u52BF\u529B\u5B9E\u529B\u5DF2\u7531\u4F1A\u6218 reactor \u7ED3\u7B97\uFF08_battleSettledFactions\u00B7prompt \u5DF2\u544A\u77E5\u300C\u519B\u52A1\u5DF2\u7ED3\u7B97\u00B7\u52FF\u91CD\u590D\u6263\u300D\uFF09\uFF0C
-              //   AI \u82E5\u4ECD\u8D1F\u6263\u5176\u5B9E\u529B\u5373\u53CC\u7B97 \u2192 \u786C\u7F6E 0 \u62E6\u622A\u3002\u8F6F\u9632(prompt)+\u786C\u9632(\u6B64\u5904)\u53CC\u4FDD\u9669\u3002\u8C13\u8BCD\u62BD _tmGuardBattleStrengthDelta \u53EF\u5355\u6D4B\u3002
-              var _sdG = _tmGuardBattleStrengthDelta(GM, fc.name, _sd);
-              if (_sdG === 0 && _sd < 0) {
-                try { addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u00B7\u672C\u56DE\u5408\u5B9E\u529B\u5DF2\u7531\u519B\u52A1\u7ED3\u7B97\u00B7\u62E6\u622A AI \u91CD\u590D\u6263' + _sd + '\uFF08\u9632\u53CC\u7B97\uFF09'); } catch(_wgd){}
-              }
-              _sd = _sdG;
-              if (_sd !== 0) {
-                fac.strength = clamp(oldS + _sd, 0, 100);
-                recordChange('factions', fc.name, 'strength', oldS, fac.strength, fc.reason || 'AI\u63A8\u6F14');
-              }
-            }
-            if (fc.economy_delta) {
-              fac.economy = clamp((fac.economy || 50) + clamp(parseInt(fc.economy_delta)||0, -20, 20), 0, 100);
-            }
-            if (fc.playerRelation_delta) {
-              fac.playerRelation = clamp((fac.playerRelation || 0) + clamp(parseInt(fc.playerRelation_delta)||0, -30, 30), -100, 100);
-            }
-            // 势力覆灭级联（在所有delta处理完毕后检查）
-            // [Slice D/F\u00B72026-05-10] \u8D70 TM.FactionMembership.dissolveFaction \u4E09\u6863\u8F6C\u5C01\u7B56\u7565
-            if (fac.strength <= 0 && !fac.destroyed) {
-              fac.destroyed = true;
-              addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u5DF2\u8986\u706D\uFF1A' + (fc.reason || ''));
-              if (typeof GameEventBus !== 'undefined') GameEventBus.emit('faction:defeated', { name: fc.name, reason: fc.reason || '' });
-              // \u2605批丙 C2 去重裁定(2026-07-22)：成员树倒猢狲散反应(哀 imp7+loyalty-3+stress+8·京中侧目)
-              //   \u5DF2\u6536\u53E3\u5230 _factionCollapseRipple(tm-endturn-helpers.js\u00B7faction:defeated \u8BA2\u9605\u00B7\u4E0A\u884C emit \u540C\u6B65\u8DD1)\u3002
-              //   \u539F\u6B64\u5904\u5185\u8054\u7ED9\u5168\u4F53\u6210\u5458\u5199\u300C\u6240\u5C5E\u52BF\u529B\u8986\u706D\u00B7\u5FE7imp8\u300D\u8BB0\u5FC6\u00B7\u4E0E\u6D9F\u6F2A\u6210\u5458\u8BB0\u5FC6\u91CD\u53E0=\u53CC\u6CE8\u5165\u00B7\u6545\u4E0D\u518D\u5185\u8054\u5199(\u5355 chokepoint\u6536\u53E3)\u3002
-              var _collapseLifecycle = (typeof TM !== 'undefined' && TM.Factions) || null;
-              if (!_collapseLifecycle || typeof _collapseLifecycle.removeFaction !== 'function') {
-                throw new Error('势力覆灭缺少统一生命周期入口');
-              }
-              var _collapseTransfer = fc.conqueror && (GM.facs || []).find(function(f) { return f && f.name === fc.conqueror; });
-              var _collapseResult = _collapseLifecycle.removeFaction(fac.id || fac, {
-                world: GM, reason: 'strength-collapse', removeArmies: true,
-                transferTo: _collapseTransfer ? (_collapseTransfer.id || _collapseTransfer) : null
-              });
-              if (!_collapseResult || _collapseResult.ok !== true) {
-                throw new Error('势力覆灭注销失败：' + ((_collapseResult && _collapseResult.reason) || fc.name));
-              }
-              if (GM.armies) {
-                GM.armies.forEach(function(a) {
-                  if (!a.destroyed && a._factionHistory && a._factionHistory.length > 0) {
-                    var _lastH = a._factionHistory[a._factionHistory.length - 1];
-                    if (_lastH.from === fc.name && _lastH.turn === (GM.turn || 0)) {
-                      a.morale = Math.max(0, (a.morale || 50) - 30);
-                      addEB('\u519B\u4E8B', a.name + '\u56E0\u52BF\u529B\u8986\u706D\u58EB\u6C14\u5D29\u6E83');
-                    }
-                  }
-                });
-              }
-            }
-          });
+          p1.faction_changes.forEach(function(fc) { _tmLandFactionChanges(fc); });
         }
 
         // ── 处理势力自治事件 ──

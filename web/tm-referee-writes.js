@@ -217,7 +217,7 @@
 
   // ─── 现值：先看后写比的就是它（3.7） ───
   // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字）。
-  // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3），往后各写口照用到的加
+  // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长），往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch);
@@ -237,8 +237,9 @@
   }
   function nowOfFaction(f) {
     var ch = leaderOf(f), lead = str(ch ? ch.name : f.leader), st = f.succession && f.succession.stability;
+    var num = function(v) { return typeof v === 'number' ? ' ' + v : '未记'; };
     return facLabel(f, true) + '：' + (lead ? '首领' + lead + (ch && dead(ch) ? '（已殁）' : '') : '首领出缺') +
-      '，继统稳定' + (typeof st === 'number' ? ' ' + st : '未记');
+      '，继统稳定' + num(st) + '，实力' + num(f.strength) + '，财力' + num(f.economy);
   }
   THINGS.fac = function(ref) { var f = find('fac', ref); return f.it ? { key: keyOfFac(f.it), text: nowOfFaction(f.it) } : null; };
   /**

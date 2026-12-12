@@ -373,8 +373,9 @@
   ns.landFactionDissolve = _tmLandFactionDissolve;
   // 势力消长（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「消长」经落账器在一次原子写里调它
   //   （设 _landFactionChanges，web/modules/ai-change-applier/core.js）。落了回 true；缺名、认不出势力，不落；
-  //   实力落到 0 的覆灭注销不了（生命周期入口没装上、势力没编号）抛错
-  function _tmLandFactionChanges(fc) {
+  //   实力落到 0 的覆灭注销不了（生命周期入口没装上、势力没编号）抛错。how.noFall 是落账器给裁判的写口设的：这一笔把实力压到 0 的
+  //   不落、回 'would fall'（整批回滚）——亡国只经写口「灭亡」；过回合的回写不给，照旧覆灭
+  function _tmLandFactionChanges(fc, how) {
     if (!fc.name) return;
     var fac = (typeof _fuzzyFindFac === 'function' ? _fuzzyFindFac(fc.name) : null) || findFacByName(fc.name);
     if (!fac) return;
@@ -402,6 +403,7 @@
     if (fc.playerRelation_delta) {
       fac.playerRelation = clamp((fac.playerRelation || 0) + clamp(parseInt(fc.playerRelation_delta)||0, -30, 30), -100, 100);
     }
+    if (how && how.noFall && fac.strength <= 0 && !fac.destroyed) return 'would fall';
     // 势力覆灭级联（在所有delta处理完毕后检查）
     // [Slice D/F\u00B72026-05-10] \u8D70 TM.FactionMembership.dissolveFaction \u4E09\u6863\u8F6C\u5C01\u7B56\u7565
     if (fac.strength <= 0 && !fac.destroyed) {

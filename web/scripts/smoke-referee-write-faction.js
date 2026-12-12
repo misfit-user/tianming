@@ -125,7 +125,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     await s.close();
     eq(plain(r.stop).reason, 'done');
     const peeks = plain(f.run.receipts()).filter((x) => x.tool === 'peek').map((x) => x.content);
-    need(peeks[0].endsWith('后金〔f-hj〕：首领皇太极，继统稳定 40'), peeks[0]);
+    need(peeks[0].endsWith('后金〔f-hj〕：首领皇太极，继统稳定 40，实力 60，财力未记'), peeks[0]);
     const rows = plain(f.run.receipts()).filter((x) => x.tool === 'succession');
     eq(rows.map((x) => x.tag), ['已落']);
     need(rows[0].content === '【回执 r4·已落】后金·首领：皇太极 → 代善（争立）；继统稳定 40 → 35（更乱·中）。\n记在 m1「后金动向」下。', rows[0].content);
@@ -174,9 +174,9 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
   await test('势力的现值（查、先看后写给模型看的）：首领照编号认，原生开局只记 leaderCharacterId 的也认；首领已殁的标已殁，没首领的写出缺，没记继统稳定的写未记；没首领的立了首领，回执写出缺', async () => {
     const c = load();
     const now = (ref) => c.TM.Referee.Writes.now(ref).text;
-    eq(now('fac:科尔沁'), '科尔沁〔f-kq〕：首领奥巴，继统稳定未记');
-    eq(now('fac:建州旧部'), '建州旧部〔f-jz〕：首领努尔哈赤（已殁），继统稳定未记');
-    eq(now('fac:土默特'), '土默特〔f-tm〕：首领出缺，继统稳定未记');
+    eq(now('fac:科尔沁'), '科尔沁〔f-kq〕：首领奥巴，继统稳定未记，实力未记，财力未记');
+    eq(now('fac:建州旧部'), '建州旧部〔f-jz〕：首领努尔哈赤（已殁），继统稳定未记，实力未记，财力未记');
+    eq(now('fac:土默特'), '土默特〔f-tm〕：首领出缺，继统稳定未记，实力未记，财力未记');
     const r = direct(c).call({ faction: '土默特', heir: '奥巴', how: '平稳承袭', reason: '土默特诸部推奥巴为长' });
     need(r.ok && r.changed && r.text.startsWith('土默特·首领：出缺 → 奥巴（平稳承袭）；继统稳定 未记 → 60。奥巴是科尔沁那一方的人，归属不动。'), r.text || r.reason);
   });
@@ -212,7 +212,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const d = direct(c);
     const input = { faction: '后金', heir: '多尔衮', how: '摄政', stability: '更稳', degree: '轻', reason: '代善让位，多尔衮摄政' };
     const a = d.call(input, { look: false });
-    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕：首领皇太极，继统稳定 40（这次对话里你还没看过）；多尔衮（后金·贝勒）〔c-dge〕：在世（这次对话里你还没看过）。照现值再写一次就落', a.reason);
+    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕：首领皇太极，继统稳定 40，实力 60，财力未记（这次对话里你还没看过）；多尔衮（后金·贝勒）〔c-dge〕：在世（这次对话里你还没看过）。照现值再写一次就落', a.reason);
     eq(fac(c, '后金').leader, '皇太极');
     const b = d.call(input, { look: false });
     need(b.ok && b.changed && b.text.startsWith('后金·首领：皇太极 → 多尔衮（摄政）；继统稳定 40 → 42（更稳·轻）。'), b.text || b.reason);
@@ -340,7 +340,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const d = direct(c, 'establish');
     const input = { name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '据皮岛自立' };
     const a = d.call(input, { look: false });
-    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：袁崇焕（明·蓟辽督师）〔c-ycw〕：在世（这次对话里你还没看过）；明〔f-ming〕：首领朱由检，继统稳定未记（这次对话里你还没看过）。照现值再写一次就落', a.reason);
+    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：袁崇焕（明·蓟辽督师）〔c-ycw〕：在世（这次对话里你还没看过）；明〔f-ming〕：首领朱由检，继统稳定未记，实力 80，财力未记（这次对话里你还没看过）。照现值再写一次就落', a.reason);
     need(!fac(c, '东江国'), '先不落');
     const b = d.call(input, { look: false });
     need(b.ok && b.changed && b.text.startsWith('立了东江国〔'), b.text || b.reason);
@@ -499,11 +499,135 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const d = direct(c, 'fall');
     const input = { faction: '后金', how: '被征服', by: '明', fled: ['皇太极'], reason: '后金土崩' };
     const a = d.call(input, { look: false });
-    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕：首领皇太极，继统稳定 40（这次对话里你还没看过）；明〔f-ming〕：首领朱由检，继统稳定未记（这次对话里你还没看过）；' +
+    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕：首领皇太极，继统稳定 40，实力 60，财力未记（这次对话里你还没看过）；明〔f-ming〕：首领朱由检，继统稳定未记，实力 80，财力未记（这次对话里你还没看过）；' +
       '皇太极（后金·大汗）〔c-htj〕：在世（这次对话里你还没看过）。照现值再写一次就落', a.reason);
     need(!!fac(c, '后金'), '先不落');
     const b = d.call(input, { look: false });
     need(b.ok && b.changed && b.text.startsWith('后金〔f-hj〕亡了：被征服，亡于明。'), b.text || b.reason);
+  });
+
+  await test('消长经写口落账：查过势力再写；实力、财力照轻重折算，回执写前后实数（没记的写未记），实力记一笔变化；账簿记在那件下，带增减', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { ref: 'fac:后金' }]]),
+      m.use([['fortune', { faction: '后金', strength: '降', strengthDegree: '中', economy: '升', economyDegree: '轻', reason: '宁远一败，退保沈阳；掠得辽东粮草' }]]),
+      m.use([['close', { id: 'm1', account: '后金受挫' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url);
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '后金动向' }], firstMessage: '这次推演的案单：\n- m1「后金动向」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'fortune');
+    eq(rows.map((x) => x.tag), ['已落']);
+    need(rows[0].content === '【回执 r3·已落】后金·实力 60 → 55（降·中）；财力 未记 → 52（升·轻）。\n记在 m1「后金动向」下。', rows[0].content);
+    eq([fac(c, '后金').strength, fac(c, '后金').economy], [55, 52]);
+    eq(plain(c.GM.turnChanges.factions), [{ name: '后金', changes: [{ field: 'strength', oldValue: 60, newValue: 55, reason: '宁远一败，退保沈阳；掠得辽东粮草' }] }]);
+    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.faction, e.items, e.unchanged, e.moves, e.receipt]), [['fortune', 'faction_changes', { id: 'f-hj', name: '后金' },
+      [{ what: '实力', dir: '降', degree: '中', from: 60, to: 55 }, { what: '财力', dir: '升', degree: '轻', from: null, to: 52 }], [],
+      [{ what: 'fac:f-hj·实力', dir: -1, text: '后金实力降（中）' }, { what: 'fac:f-hj·财力', dir: 1, text: '后金财力升（轻）' }], 'r3']]);
+  });
+
+  await test('消长不落的：认不出、同名、已覆灭（实力 0 或标了覆灭）、方向轻重写错写缺、缺缘由、会战已扣过实力再往下扣、压到 0（亡国写 fall），世界原样，账簿不记；到顶的回没有改动', async () => {
+    const c = load();
+    Object.assign(fac(c, '土默特'), { strength: 0 });
+    Object.assign(fac(c, '建州旧部'), { strength: 20, destroyed: true });
+    Object.assign(fac(c, '东江镇'), { strength: 5 });
+    Object.assign(fac(c, '明'), { strength: 100, economy: 0 });
+    c.GM.facs.push({ id: 'f-kq2', name: '科尔沁', leader: '' });
+    c.GM._battleSettledFactions = [{ faction: '后金', turn: 5, strengthDelta: -5 }];
+    const d = direct(c, 'fortune');
+    const before = snap(c);
+    const no = (input, reason) => { const r = d.call(input); need(!r.ok && !r.changed && r.reason === reason, JSON.stringify(input) + ' → ' + r.reason); };
+    no({ faction: '大清', strength: '升', strengthDegree: '轻', reason: 'x' }, '未找到势力「大清」；各势力里没有相近的名字。这笔不落');
+    no({ faction: 'f-kq', strength: '升', strengthDegree: '轻', reason: 'x' }, '势力册里还有同名的 科尔沁〔f-kq2〕。消长落账照名号认势力，分不清是哪一个，这笔不落');
+    no({ faction: '土默特', strength: '升', strengthDegree: '轻', reason: 'x' }, '土默特〔f-tm〕实力已是 0，照规矩算已覆灭，消长不落');
+    no({ faction: '建州旧部', economy: '升', economyDegree: '轻', reason: 'x' }, '建州旧部〔f-jz〕已覆灭，消长不落');
+    no({ faction: '后金', strength: '涨', strengthDegree: '轻', reason: 'x' }, '实力往哪边动写「升」或「降」，这笔不落');
+    no({ faction: '后金', strength: '降', reason: 'x' }, '写了实力降，要写动多少：轻、中、重、极之一，这笔不落');
+    no({ faction: '后金', economyDegree: '轻', reason: 'x' }, '写了财力的轻重，没写往哪边动（升、降），这笔不落');
+    no({ faction: '后金', reason: 'x' }, '实力、财力至少写一样往哪边动，这笔不落');
+    no({ faction: '后金', strength: '升', strengthDegree: '轻', reason: ' ' }, '缺缘由，这笔不落');
+    no({ faction: '后金', strength: '降', strengthDegree: '轻', economy: '升', economyDegree: '轻', reason: '再败' }, '后金这回合的实力已由军务结算（会战里扣过了），再往下扣是双算，这笔不落；财力那样单写');
+    no({ faction: '东江镇', strength: '降', strengthDegree: '重', reason: '孤悬海外，粮尽兵散' },
+      '东江镇实力 5，降·重压下去就到 0 了：实力压到 0 就是亡了，消长不落。亡国写 fall（亡于谁，人、地盘怎么走都在那里写）；没亡的少压一点');
+    const top = d.call({ faction: '明', strength: '升', strengthDegree: '轻', reason: '中兴' });
+    need(top.ok && !top.changed && top.text === '明实力已是 100，没有改动', JSON.stringify(top));
+    const bottom = d.call({ faction: '明', economy: '降', economyDegree: '轻', reason: '加派' });
+    need(bottom.ok && !bottom.changed && bottom.text === '明财力已是 0，没有改动', JSON.stringify(bottom));
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+    const up = d.call({ faction: '后金', strength: '升', strengthDegree: '轻', economy: '降', economyDegree: '轻', reason: '收拾残部，粮道被断' });
+    need(up.changed && up.text.startsWith('后金·实力 60 → 62（升·轻）；财力 未记 → 48（降·轻）。'), up.text || up.reason);
+  });
+
+  await test('消长照此局的钳制落、回执写实数；没记实力的照落账的起算；到顶的那一样不动、另一样照落；玩家那一方也照办', async () => {
+    const c = load();
+    c.P.conf = { gameMode: 'strict_hist' };
+    Object.assign(fac(c, '东江镇'), { economy: 100 });
+    Object.assign(fac(c, '后金'), { economy: 95 });
+    Object.assign(fac(c, '科尔沁'), { economy: 3 });
+    const d = direct(c, 'fortune');
+    const a = d.call({ faction: '后金', strength: '降', strengthDegree: '极', economy: '升', economyDegree: '重', reason: '大凌河之败，掠得关内财货' });
+    need(a.changed && a.text === '后金·实力 60 → 50（降·极，此局一笔至多动 10）；财力 95 → 100（升·重）。\n记在 m1「甲」下。', a.text || a.reason);
+    const b = d.call({ faction: '科尔沁', strength: '升', strengthDegree: '轻', economy: '降', economyDegree: '中', reason: '诸部来附，牧场遭灾' });
+    need(b.changed && b.text.startsWith('科尔沁·实力 未记 → 52（升·轻）；财力 3 → 0（降·中）。'), b.text || b.reason);
+    const e = d.call({ faction: '东江镇', strength: '升', strengthDegree: '轻', economy: '升', economyDegree: '中', reason: '海上互市' });
+    need(e.changed && e.text.startsWith('东江镇·实力 30 → 32（升·轻）。财力已是 100，这一样没有改动。'), e.text || e.reason);
+    eq(plain(d.w.book.of('m1'))[2].unchanged, ['财力已是 100']);
+    const p = d.call({ faction: '明', strength: '降', strengthDegree: '中', economy: '降', economyDegree: '重', reason: '辽饷加派，民力凋敝' });
+    need(p.changed && p.text.startsWith('明·实力 80 → 75（降·中）；财力 未记 → 40（降·重）。'), p.text || p.reason);
+  });
+
+  await test('消长同件同向先不落：同一势力同一样同方向再写拦下、列出已落那笔；写明另一笔照落；别的一样、反向照落', async () => {
+    const c = load();
+    const d = direct(c, 'fortune');
+    need(d.call({ faction: '后金', strength: '降', strengthDegree: '轻', reason: '宁远之败' }).changed, '头一笔照落');
+    const dup = d.call({ faction: 'f-hj', strength: '降', strengthDegree: '中', reason: '宁远之败' });
+    need(!dup.changed && dup.reason === '疑似重复，这笔先不落：m1 下已落过同一样、同一方向的——x1 fortune：后金实力降（轻）。是同一笔就不用再写；真是另一笔，在 again 写明缘由再调', dup.reason);
+    eq(fac(c, '后金').strength, 58);
+    need(d.call({ faction: '后金', economy: '降', economyDegree: '轻', reason: '粮道被断' }).changed, '别的一样照落');
+    need(d.call({ faction: '后金', strength: '升', strengthDegree: '轻', reason: '收拾残部' }).changed, '反向照落');
+    const again = d.call({ faction: '后金', strength: '降', strengthDegree: '中', reason: '锦州又败', again: '宁远之后又败于锦州，是另一仗' });
+    need(again.changed, again.reason);
+    eq(fac(c, '后金').strength, 55);
+    eq(plain(d.w.book.of('m1')).map((e) => e.again || ''), ['', '', '', '宁远之后又败于锦州，是另一仗']);
+  });
+
+  await test('消长落账器没落成的整笔不落（落法没装上；落了一半出错整批回滚，账簿不记）；不设开关的批（过回合的主写回）落账器照旧不落消长', async () => {
+    const c = load();
+    const d = direct(c, 'fortune');
+    const before = snap(c);
+    delete c.TM.Endturn.AI.apply.landFactionChanges;
+    const r = d.call({ faction: '后金', strength: '降', strengthDegree: '中', reason: '宁远之败' });
+    need(!r.ok && r.reason === '落账没收，整笔没落：消长落账没装上', r.reason);
+    need(snap(c) === before, '世界原样');
+    const c2 = load();
+    const d2 = direct(c2, 'fortune');
+    const before2 = snap(c2);
+    let half = null; // 出错那一刻实力已改：是落了一半再回滚
+    c2.recordChange = () => { half = fac(c2, '后金').strength; throw new Error('变化记不上'); };
+    const r2 = d2.call({ faction: '后金', strength: '降', strengthDegree: '中', reason: '宁远之败' });
+    need(!r2.ok && r2.reason === '落账没收，整笔没落：变化记不上', r2.reason);
+    eq(half, 55);
+    need(snap(c2) === before2, '世界原样');
+    eq([d.w.book.size(), d2.w.book.size()], [0, 0]);
+    const c3 = load();
+    c3.applyAITurnChanges({ faction_changes: [{ name: '后金', strength_delta: -5, reason: '宁远之败' }] });
+    eq(fac(c3, '后金').strength, 60);
+  });
+
+  await test('消长先看后写：势力没看过就写，这笔先不落，回执给现值（带实力、财力）；看过以后照落', async () => {
+    const c = load();
+    const d = direct(c, 'fortune');
+    const input = { faction: '后金', economy: '升', economyDegree: '中', reason: '互市' };
+    const a = d.call(input, { look: false });
+    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕：首领皇太极，继统稳定 40，实力 60，财力未记（这次对话里你还没看过）。照现值再写一次就落', a.reason);
+    const b = d.call(input, { look: false });
+    need(b.ok && b.changed && b.text.startsWith('后金·财力 未记 → 55（升·中）。'), b.text || b.reason);
   });
 
   console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');

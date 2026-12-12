@@ -78,7 +78,7 @@ const ROWS = [
   ['autonomy_changes', '地方', { note: '宗主写死是玩家那一方' }],
 
   // —— 势力 ——
-  ['faction_changes', '势力'],
+  ['faction_changes', '势力', { kind: 'fortune' }],
   ['faction_updates', '势力'],
   ['faction_events', '势力', { note: '专项推演（sc1c）也出' }],
   ['faction_relation_changes', '势力', { note: '旧模型，扁平的势力关系表' }],

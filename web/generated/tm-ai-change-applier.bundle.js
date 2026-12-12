@@ -5665,8 +5665,18 @@
           return { id: row.factionId, color: row.color };
         }
       },
-      { flag: "_landFactionDissolve", field: "faction_dissolve", land: "landFactionDissolve", what: "faction dissolve" }
+      { flag: "_landFactionDissolve", field: "faction_dissolve", land: "landFactionDissolve", what: "faction dissolve" },
       // 灭亡
+      // 消长：裁判的写口不经这里亡国（落法见 noFall），亡国只经灭亡
+      {
+        flag: "_landFactionChanges",
+        field: "faction_changes",
+        land: "landFactionChanges",
+        what: "faction changes",
+        made: function() {
+          return { noFall: true };
+        }
+      }
     ];
     function _applyFlaggedFaction(aiOutput, applied, eachRow) {
       if (!aiOutput) return 0;
@@ -5682,9 +5692,10 @@
             applied.failed.push(miss);
             return;
           }
-          if (land(row, k.made ? k.made(row || {}) : void 0) === true) count++;
+          var got = land(row, k.made ? k.made(row || {}) : void 0);
+          if (got === true) count++;
           else {
-            miss.reason = k.what + " did not apply";
+            miss.reason = k.what + " did not apply" + (typeof got === "string" && got ? ": " + got : "");
             applied.failed.push(miss);
           }
         });

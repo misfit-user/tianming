@@ -1,6 +1,6 @@
 // tm-referee-write-faction.js — 裁判的写口：势力（推演两分·推2b-3）
 //
-// 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡。
+// 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡、消长。
 // 几样要的参数各不一样，并成一个就定不死；一件事仍只有一个写法：首领只经继承改，两方之间的事只经和战。
 // 各方的势力一样对待，玩家那一方也照这几个写口办。
 //
@@ -32,6 +32,15 @@
 //      设 _landFactionDissolve 让它在同一次原子写里落，没落成的整批回滚。
 // 落账照名号认势力、亡于谁，照名字认出逃的人，同名的分不清，不落；势力没编号的注销不了，不落。亡了的势力从势力册除去，世上
 // 不留底：再写一次认不出，照认不出回（不会落两次）。首领下落只进事件簿。结案核不做：校验器现在的扫法扫不到灭亡。
+//
+// 消长（fortune）：一个势力的实力、财力往哪边动、动多少。折成 faction_changes 的一条，经 applyAITurnChanges 在一次原子写里落：
+//   落账：回写里势力消长那段（tm-endturn-apply.js 的 landFactionChanges，过回合的回写照旧逐条调它）——实力照此局的钳制、会战已结算的
+//   护栏，财力照 ±20 钳，到 0、100 为止，实力记一笔变化。设 _landFactionChanges 让它在同一次原子写里落，没落成的整批回滚。
+// 方向和轻重照推演稿 5.5 的基数折成增减（写口工具箱的 degree）。各方一样，玩家那一方也照办。实力压到 0 就是亡了：回写那段照覆灭
+// 办（注销势力、军除去、人整批归亡于谁），裁判这里不经它亡国（落账器给 noFall，压到 0 的整批不落），亡国只经灭亡——一件事一个写法。
+// 已覆灭的（实力已是 0，游戏别处都当它已灭）不落；已到顶、到底的那一样没有改动；这回合会战里已扣过实力的，实力再往下扣是双算，不落。
+// 落账照名号认势力（同名的分不清，不落）。加减多少的写口：同一件下同一势力同一样同方向已落过的，先不落（写口框架的同件同向先不落）。
+// 对玩家那一方的关系（回写那段认 playerRelation_delta）不在这里：两方之间的事只经和战。结案核不做：校验器扫不到消长。
 (function(global) {
   'use strict';
   var Referee = global.TM && global.TM.Referee;
@@ -45,7 +54,8 @@
   // 落账给的原因，换成模型看得懂的话
   var SAID = { 'faction succession did not apply': '继统落账没有落下', 'faction succession pipeline unavailable': '继统落账没装上',
     'faction create did not apply': '立国落账没有落下', 'faction create pipeline unavailable': '立国落账没装上',
-    'faction dissolve did not apply': '灭亡落账没有落下', 'faction dissolve pipeline unavailable': '灭亡落账没装上' };
+    'faction dissolve did not apply': '灭亡落账没有落下', 'faction dissolve pipeline unavailable': '灭亡落账没装上',
+    'faction changes did not apply': '消长落账没有落下', 'faction changes pipeline unavailable': '消长落账没装上' };
   function whyNot(failed) {
     return '落账没收，整笔没落：' + failed.map(function(f) { var why = String(f && (f.reason || f.code) || ''); return SAID[why] || why; }).join('；').slice(0, 200);
   }
@@ -426,5 +436,118 @@
     },
     look: lookFall,
     run: runFall
+  });
+
+  // ─── 消长 ───
+  // 两样：实力、财力，各写往哪边动、动多少；field 是回写那段认的字段
+  var ITEMS = [
+    { key: 'strength', degree: 'strengthDegree', field: 'strength_delta', label: '实力' },
+    { key: 'economy', degree: 'economyDegree', field: 'economy_delta', label: '财力' }
+  ];
+  var WAY = { '升': 1, '降': -1 };
+  // 记的是数的照数；没记、不是数的回 null（落账照缺省起算）
+  function numOf(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : null; }
+  function said(v) { return v == null ? '未记' : String(v); }
+
+  function lookFortune(input, kit) {
+    var str = kit.str;
+    var at = kit.find('fac', input.faction);
+    if (!at.it) return { stop: { ok: false, reason: kit.missText('fac', input.faction, at) + '。这笔不落' } };
+    var fac = at.it, name = str(fac.name);
+    if (at.namesakes.length) {
+      return { stop: { ok: false, reason: '势力册里还有同名的 ' + at.namesakes.map(function(f) { return kit.facLabel(f, true); }).join('；') +
+        '。消长落账照名号认势力，分不清是哪一个，这笔不落' } };
+    }
+    var s0 = numOf(fac.strength);
+    if (fac.destroyed || (s0 != null && s0 <= 0)) {
+      return { stop: { ok: false, reason: kit.facLabel(fac, true) + (fac.destroyed ? '已覆灭' : '实力已是 0，照规矩算已覆灭') + '，消长不落' } };
+    }
+    var items = [], same = [];
+    for (var i = 0; i < ITEMS.length; i++) {
+      var it = ITEMS[i], dir = str(input[it.key]), deg = str(input[it.degree]);
+      if (!dir) {
+        if (deg) return { stop: { ok: false, reason: '写了' + it.label + '的轻重，没写往哪边动（升、降），这笔不落' } };
+        continue;
+      }
+      if (!WAY[dir]) return { stop: { ok: false, reason: it.label + '往哪边动写「升」或「降」，这笔不落' } };
+      var n = kit.degree(deg);
+      if (n == null) return { stop: { ok: false, reason: '写了' + it.label + dir + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落' } };
+      var v = numOf(fac[it.key]);
+      if (v != null && (WAY[dir] > 0 ? v >= 100 : v <= 0)) { same.push(it.label + '已是 ' + v); continue; } // 到顶、到底的这一样不动
+      items.push({ it: it, dir: dir, deg: deg, by: WAY[dir] * n, from: v });
+    }
+    if (!items.length && !same.length) return { stop: { ok: false, reason: '实力、财力至少写一样往哪边动，这笔不落' } };
+    var reason = str(input.reason);
+    if (!reason) return { stop: { ok: false, reason: '缺缘由，这笔不落' } };
+    if (!items.length) return { stop: { ok: true, changed: false, text: kit.facLabel(fac) + same.join('，') + '，没有改动' } };
+    // 这回合会战里已扣过实力的，再往下扣是双算：回写那段的护栏（tm-endturn-apply.js 的 guardBattleStrengthDelta）会把它拦成 0
+    var down = items.filter(function(x) { return x.it.key === 'strength' && x.by < 0; })[0];
+    var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
+    if (down && api && typeof api.guardBattleStrengthDelta === 'function' && api.guardBattleStrengthDelta(kit.world(), name, down.by) === 0) {
+      return { stop: { ok: false, reason: name + '这回合的实力已由军务结算（会战里扣过了），再往下扣是双算，这笔不落' + (items.length > 1 ? '；财力那样单写' : '') } };
+    }
+    return {
+      keys: [kit.facKey(fac)], fac: fac, items: items, same: same, reason: reason,
+      moves: items.map(function(x) { return { what: kit.facKey(fac) + '·' + x.it.label, dir: WAY[x.dir], text: name + x.it.label + x.dir + '（' + x.deg + '）' }; })
+    };
+  }
+
+  function runFortune(input, kit, how) {
+    var str = kit.str, L = how.look, fac = L.fac, name = str(fac.name);
+    var row = { name: name, reason: L.reason };
+    L.items.forEach(function(x) { row[x.it.field] = x.by; });
+    var landed = kit.applyField('faction_changes', JSON.parse(JSON.stringify(row)), { _landFactionChanges: true });
+    if (!landed.ok) {
+      var down = L.items.filter(function(x) { return x.it.key === 'strength'; })[0];
+      if (down && landed.failed.some(function(f) { return f && f.reason === 'faction changes did not apply: would fall'; })) {
+        return { ok: false, reason: name + '实力 ' + said(down.from) + '，' + down.dir + '·' + down.deg + '压下去就到 0 了：实力压到 0 就是亡了，消长不落。' +
+          '亡国写 fall（亡于谁，人、地盘怎么走都在那里写）；没亡的少压一点' };
+      }
+      return { ok: false, reason: whyNot(landed.failed) };
+    }
+    // 落了以后照编号再认一遍，读实数。到顶到底之外动得比轻重少的，是此局一笔至多动这么多（回写那段的钳制）
+    var after = (fac.id != null ? kit.find('fac', String(fac.id)).it : null) || fac;
+    var got = L.items.map(function(x) {
+      var to = numOf(after[x.it.key]), moved = to != null && x.from != null ? Math.abs(to - x.from) : null;
+      var held = moved != null && moved < Math.abs(x.by) && to > 0 && to < 100;
+      return { x: x, to: to, text: x.it.label + ' ' + said(x.from) + ' → ' + said(to) + '（' + x.dir + '·' + x.deg + (held ? '，此局一笔至多动 ' + moved : '') + '）' };
+    });
+    var lines = [kit.facLabel(after) + '·' + got.map(function(g) { return g.text; }).join('；') + '。'];
+    if (L.same.length) lines.push(L.same.join('，') + '，这一样没有改动。');
+    return {
+      ok: true, changed: true, text: lines.join(''),
+      entry: {
+        faction: { id: fac.id, name: name },
+        items: got.map(function(g) { return { what: g.x.it.label, dir: g.x.dir, degree: g.x.deg, from: g.x.from, to: g.to }; }),
+        unchanged: L.same.slice(), row: row
+      }
+    };
+  }
+
+  Referee.Writes.define({
+    name: 'fortune',
+    field: 'faction_changes',
+    description: '消长：一个势力的实力、财力往哪边动、动多少、缘由。各方的势力都认，写编号或全名，玩家那一方也照办。' +
+      '方向写升、降，轻重写轻、中、重、极，折成增减 2、5、10、18，到 0、100 为止；实力此局一笔至多动多少照规矩钳，回执写实数。' +
+      '实力压到 0 就是亡了，消长不落：亡国写 fall。已覆灭的不落；这回合会战里已扣过实力的，实力再往下扣是双算，不落。' +
+      '两方之间的关系（包括和玩家那一方的）不在这里。同一件下同一势力同一样同方向已落过一笔的，再写先不落（疑似重复），' +
+      '真是另一笔在 again 写明缘由。势力册里同名的分不清，不落。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    parameters: {
+      type: 'object',
+      properties: {
+        faction: { type: 'string', description: '哪个势力：编号或全名' },
+        strength: { type: 'string', enum: Object.keys(WAY), description: '实力往哪边动；不写就不动' },
+        strengthDegree: { type: 'string', enum: Referee.Writes.DEGREES, description: '实力动多少：轻、中、重、极，折成 2、5、10、18' },
+        economy: { type: 'string', enum: Object.keys(WAY), description: '财力往哪边动；不写就不动' },
+        economyDegree: { type: 'string', enum: Referee.Writes.DEGREES, description: '财力动多少：轻、中、重、极，折成 2、5、10、18' },
+        reason: { type: 'string', description: '缘由：这回合为什么消长，前因后果' },
+        again: { type: 'string', description: '这件下已落过同一势力同一样同方向的一笔、这笔真是另一笔的：写明缘由（另一场仗、另一桩事……）' },
+        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+      },
+      required: ['faction', 'reason'],
+      additionalProperties: false
+    },
+    look: lookFortune,
+    run: runFortune
   });
 })(typeof window !== 'undefined' ? window : globalThis);

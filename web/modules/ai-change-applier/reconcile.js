@@ -145,13 +145,16 @@ export function createReconcile(deps) {
 
   // 裁判的势力写口（tm-referee-write-faction.js）：这一批设了哪个开关，那个字段就在这一次原子写里落。落法是回写里那一段
   // （tm-endturn-apply.js 的 land…，过回合的回写照旧逐条调它）；没落成的记进 failed，整批回滚。主写回不设：这几样由回写事后落。
-  // eachRow 是 core.js 的逐条（逐条落账时一条坏不连累别条）。made 给落法的另一个参数
+  // eachRow 是 core.js 的逐条（逐条落账时一条坏不连累别条）。made 给落法的另一个参数。落法没落成时回了一句话的，接在原因后面
   var FLAGGED_FACTION = [
     { flag: '_landFactionSuccession', field: 'faction_succession', land: 'landFactionSuccession', what: 'faction succession' }, // 继承
     // 立国：行上的 factionId、color 是写口定下的新势力编号、颜色（不掷骰，续办重办出同一个）
     { flag: '_landFactionCreate', field: 'faction_create', land: 'landFactionCreate', what: 'faction create',
       made: function(row) { return { id: row.factionId, color: row.color }; } },
-    { flag: '_landFactionDissolve', field: 'faction_dissolve', land: 'landFactionDissolve', what: 'faction dissolve' } // 灭亡
+    { flag: '_landFactionDissolve', field: 'faction_dissolve', land: 'landFactionDissolve', what: 'faction dissolve' }, // 灭亡
+    // 消长：裁判的写口不经这里亡国（落法见 noFall），亡国只经灭亡
+    { flag: '_landFactionChanges', field: 'faction_changes', land: 'landFactionChanges', what: 'faction changes',
+      made: function() { return { noFall: true }; } }
   ];
   function _applyFlaggedFaction(aiOutput, applied, eachRow) {
     if (!aiOutput) return 0;
@@ -163,8 +166,9 @@ export function createReconcile(deps) {
         var miss = {};
         miss[k.field] = row;
         if (typeof land !== 'function') { miss.reason = k.what + ' pipeline unavailable'; applied.failed.push(miss); return; }
-        if (land(row, k.made ? k.made(row || {}) : undefined) === true) count++;
-        else { miss.reason = k.what + ' did not apply'; applied.failed.push(miss); }
+        var got = land(row, k.made ? k.made(row || {}) : undefined);
+        if (got === true) count++;
+        else { miss.reason = k.what + ' did not apply' + (typeof got === 'string' && got ? ': ' + got : ''); applied.failed.push(miss); }
       });
       if (count > 0) { applied.semantic = applied.semantic || {}; applied.semantic[k.field] = count; }
       total += count;

@@ -29,7 +29,8 @@ const RECORD = process.argv.includes('--record');
 const FROZEN_NOW = 1700000000000;
 const FROZEN_RAND = 0.4242424242;
 
-// —— 运行时装载清单（tm-utils 供 clamp 等；内存栈供 AP-6 记忆入账；末装 origin→stages 保序）——
+// —— 运行时装载清单（tm-utils 供 clamp 等；内存栈供 AP-6 记忆入账；势力的生命周期入口、成员归属、首领落账供回写里
+//    继承、立国、灭亡那几段（缺了立国、继承不落，灭亡抛错）；末装 origin→stages 保序）——
 const LOAD_LIST = [
   'tm-utils.js',
   'tm-memory-evidence-registry.js',
@@ -44,6 +45,10 @@ const LOAD_LIST = [
   'tm-memory-turn-archive.js',
   'tm-memory-turn-rollup.js',
   'tm-imperial-orders.js',
+  'tm-relations.js',
+  'tm-faction-membership.js',
+  'tm-ai-change-pathutils.js',
+  'tm-ai-change-narrative.js',
   'tm-endturn-apply.js',
   'tm-endturn-apply-stages.js'
 ];
@@ -100,11 +105,14 @@ function makeBaseGM() {
     chars: [
       { name: '韩旷', alive: true, loyalty: 60, stress: 10, faction: '东林', title: '尚书' },
       { name: '温体仁', alive: true, loyalty: 40, stress: 30, faction: '浙党' },
-      { name: '周延儒', alive: true, loyalty: 50, stress: 20 }
+      { name: '周延儒', alive: true, loyalty: 50, stress: 20 },
+      { name: '亓诗教', alive: true, loyalty: 55, stress: 10, faction: '齐党' },
+      { name: '张溥', alive: true, loyalty: 50, stress: 5 }
     ],
     facs: [
       { name: '东林', leader: '韩旷', strength: 70, leaderInfo: { name: '韩旷' }, succession: { stability: 60 }, historicalEvents: [] },
-      { name: '浙党', leader: '温体仁', strength: 45, historicalEvents: [] }
+      { name: '浙党', leader: '温体仁', strength: 45, historicalEvents: [] },
+      { id: 'fac-qi', name: '齐党', leader: '亓诗教', strength: 20, militaryStrength: 3000, historicalEvents: [] }
     ],
     factionRelations: [
       { from: '东林', to: '浙党', type: '敌对', value: -40, desc: '' }
@@ -188,7 +196,11 @@ function makeP1() {
     current_issues_update: [
       { action: 'update', id: 'issue-he', title: '河工待修', description: '决口扩大，急待钱粮。', confidence: 0.6 }
     ],
-    character_deaths: []
+    character_deaths: [],
+    // 势力的继承、立国、灭亡：回写逐条调抽出的那几段（推演两分·推2b-3），这几行盯着回写真调了
+    faction_succession: [{ faction: '浙党', newLeader: '周延儒', disputeType: 'contested_succession', stability_delta: -10, reason: '温体仁失势，周延儒争立' }],
+    faction_create: [{ name: '复社', type: 'rebel', leader: '张溥', parentFaction: '东林', reason: '张溥合诸社为复社' }],
+    faction_dissolve: [{ name: '齐党', cause: 'absorbed', conqueror: '浙党', reason: '齐党并入浙党' }]
   };
 }
 

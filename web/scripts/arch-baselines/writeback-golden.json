@@ -1108,6 +1108,9 @@
           "turn": 24
         }
       ],
+      "activeSieges": [],
+      "activeWars": [],
+      "armies": [],
       "chars": [
         {
           "alive": true,
@@ -1131,6 +1134,38 @@
           "officialTitle": "侍郎",
           "stress": 28,
           "title": "礼部侍郎"
+        },
+        {
+          "_factionHistory": [
+            {
+              "from": "齐党",
+              "reason": "势力解散·absorbed→浙党",
+              "to": "浙党",
+              "turn": 24
+            }
+          ],
+          "_formerFaction": "齐党",
+          "alive": true,
+          "faction": "浙党",
+          "loyalty": 30,
+          "name": "亓诗教",
+          "stress": 40
+        },
+        {
+          "_factionHistory": [
+            {
+              "from": "",
+              "reason": "新势力立国·领袖入籍",
+              "to": "复社",
+              "turn": 24
+            }
+          ],
+          "alive": true,
+          "faction": "复社",
+          "factionId": "faction_1700000000000_f9tg",
+          "loyalty": 50,
+          "name": "张溥",
+          "stress": 5
         }
       ],
       "classes": [
@@ -1158,22 +1193,110 @@
       "events": [],
       "facs": [
         {
-          "historicalEvents": [],
+          "historicalEvents": [
+            {
+              "event": "复社脱离",
+              "impact": "政治统一度下降",
+              "turn": 24
+            }
+          ],
           "leader": "韩旷",
           "leaderInfo": {
             "name": "韩旷"
           },
           "name": "东林",
-          "strength": 71,
+          "strength": 61,
           "succession": {
             "stability": 60
           }
         },
         {
-          "historicalEvents": [],
-          "leader": "温体仁",
+          "_lastMemberChangeTurn": 24,
+          "historicalEvents": [
+            {
+              "event": "contested_succession",
+              "impact": "温体仁→周延儒",
+              "turn": 24
+            },
+            {
+              "event": "吞并齐党",
+              "impact": "国力增强",
+              "turn": 24
+            }
+          ],
+          "leader": "周延儒",
+          "leaderId": "",
+          "leaderInfo": {
+            "id": "",
+            "name": "周延儒"
+          },
+          "leaderName": "周延儒",
+          "leadership": {
+            "ruler": "周延儒"
+          },
+          "militaryStrength": 900,
           "name": "浙党",
-          "strength": 45
+          "ruler": "周延儒",
+          "strength": 53,
+          "succession": {
+            "designatedHeir": "",
+            "rule": "primogeniture",
+            "stability": 50
+          }
+        },
+        {
+          "_createdTurn": 24,
+          "_lastMemberChangeTurn": 24,
+          "attitude": "敌对",
+          "cohesion": {
+            "cultural": 50,
+            "economic": 40,
+            "ethnic": 60,
+            "loyalty": 50,
+            "military": 60,
+            "political": 50
+          },
+          "color": "#6c9b26",
+          "description": "张溥合诸社为复社",
+          "economy": 40,
+          "historicalEvents": [
+            {
+              "event": "立国",
+              "impact": "张溥合诸社为复社",
+              "turn": 24
+            }
+          ],
+          "id": "faction_1700000000000_f9tg",
+          "internalParties": [],
+          "leader": "张溥",
+          "leaderId": "",
+          "leaderInfo": {
+            "id": "",
+            "name": "张溥"
+          },
+          "leaderName": "张溥",
+          "leadership": {
+            "ruler": "张溥"
+          },
+          "militaryBreakdown": {
+            "elite": 0,
+            "fleet": 0,
+            "militia": 0,
+            "standingArmy": 10000
+          },
+          "militaryStrength": 10000,
+          "name": "复社",
+          "parentFaction": "东林",
+          "playerRelation": -30,
+          "ruler": "张溥",
+          "strength": 30,
+          "succession": {
+            "designatedHeir": "",
+            "rule": "strongest",
+            "stability": 40
+          },
+          "territory": "",
+          "type": "rebel"
         }
       ],
       "factionRelations": [
@@ -1192,6 +1315,48 @@
           "value": 0
         }
       ],
+      "factionRelationsMap": {
+        "东林": {
+          "浙党": {
+            "activeTreaties": [],
+            "borderOpen": false,
+            "culturalAffinity": 10,
+            "desc": "",
+            "economicTies": 10,
+            "historicalEvents": [],
+            "hostility": 0,
+            "kinshipTies": 0,
+            "proxies": [],
+            "spiesFrom": 0,
+            "spiesTo": 0,
+            "territorialDispute": 0,
+            "trust": 50,
+            "type": "中立",
+            "value": 0,
+            "warsCount": 0
+          }
+        },
+        "浙党": {
+          "东林": {
+            "activeTreaties": [],
+            "borderOpen": false,
+            "culturalAffinity": 10,
+            "desc": "",
+            "economicTies": 10,
+            "historicalEvents": [],
+            "hostility": 0,
+            "kinshipTies": 0,
+            "proxies": [],
+            "spiesFrom": 0,
+            "spiesTo": 0,
+            "territorialDispute": 0,
+            "trust": 50,
+            "type": "中立",
+            "value": 0,
+            "warsCount": 0
+          }
+        }
+      },
       "memorials": [
         {
           "_emptyFallbackDone": true,
@@ -1241,6 +1406,7 @@
       ],
       "religions": {},
       "sid": "golden-writeback",
+      "treaties": [],
       "turn": 24,
       "turnChanges": {
         "variables": []
@@ -1283,6 +1449,18 @@
       [
         "NPC自主",
         "不存在的幽灵：密谋"
+      ],
+      [
+        "继承",
+        "【浙党】温体仁→周延儒(争立)"
+      ],
+      [
+        "势力",
+        "【新势力竖起】复社成立（义军）——脱离自东林"
+      ],
+      [
+        "势力",
+        "【势力覆灭】齐党被并入（为浙党所终）：齐党并入浙党"
       ],
       [
         "任命",
@@ -2496,6 +2674,9 @@
           "turn": 24
         }
       ],
+      "activeSieges": [],
+      "activeWars": [],
+      "armies": [],
       "chars": [
         {
           "alive": true,
@@ -2519,6 +2700,38 @@
           "officialTitle": "侍郎",
           "stress": 28,
           "title": "礼部侍郎"
+        },
+        {
+          "_factionHistory": [
+            {
+              "from": "齐党",
+              "reason": "势力解散·absorbed→浙党",
+              "to": "浙党",
+              "turn": 24
+            }
+          ],
+          "_formerFaction": "齐党",
+          "alive": true,
+          "faction": "浙党",
+          "loyalty": 30,
+          "name": "亓诗教",
+          "stress": 40
+        },
+        {
+          "_factionHistory": [
+            {
+              "from": "",
+              "reason": "新势力立国·领袖入籍",
+              "to": "复社",
+              "turn": 24
+            }
+          ],
+          "alive": true,
+          "faction": "复社",
+          "factionId": "faction_1700000000000_f9tg",
+          "loyalty": 50,
+          "name": "张溥",
+          "stress": 5
         }
       ],
       "classes": [
@@ -2546,22 +2759,110 @@
       "events": [],
       "facs": [
         {
-          "historicalEvents": [],
+          "historicalEvents": [
+            {
+              "event": "复社脱离",
+              "impact": "政治统一度下降",
+              "turn": 24
+            }
+          ],
           "leader": "韩旷",
           "leaderInfo": {
             "name": "韩旷"
           },
           "name": "东林",
-          "strength": 71,
+          "strength": 61,
           "succession": {
             "stability": 60
           }
         },
         {
-          "historicalEvents": [],
-          "leader": "温体仁",
+          "_lastMemberChangeTurn": 24,
+          "historicalEvents": [
+            {
+              "event": "contested_succession",
+              "impact": "温体仁→周延儒",
+              "turn": 24
+            },
+            {
+              "event": "吞并齐党",
+              "impact": "国力增强",
+              "turn": 24
+            }
+          ],
+          "leader": "周延儒",
+          "leaderId": "",
+          "leaderInfo": {
+            "id": "",
+            "name": "周延儒"
+          },
+          "leaderName": "周延儒",
+          "leadership": {
+            "ruler": "周延儒"
+          },
+          "militaryStrength": 900,
           "name": "浙党",
-          "strength": 45
+          "ruler": "周延儒",
+          "strength": 53,
+          "succession": {
+            "designatedHeir": "",
+            "rule": "primogeniture",
+            "stability": 50
+          }
+        },
+        {
+          "_createdTurn": 24,
+          "_lastMemberChangeTurn": 24,
+          "attitude": "敌对",
+          "cohesion": {
+            "cultural": 50,
+            "economic": 40,
+            "ethnic": 60,
+            "loyalty": 50,
+            "military": 60,
+            "political": 50
+          },
+          "color": "#6c9b26",
+          "description": "张溥合诸社为复社",
+          "economy": 40,
+          "historicalEvents": [
+            {
+              "event": "立国",
+              "impact": "张溥合诸社为复社",
+              "turn": 24
+            }
+          ],
+          "id": "faction_1700000000000_f9tg",
+          "internalParties": [],
+          "leader": "张溥",
+          "leaderId": "",
+          "leaderInfo": {
+            "id": "",
+            "name": "张溥"
+          },
+          "leaderName": "张溥",
+          "leadership": {
+            "ruler": "张溥"
+          },
+          "militaryBreakdown": {
+            "elite": 0,
+            "fleet": 0,
+            "militia": 0,
+            "standingArmy": 10000
+          },
+          "militaryStrength": 10000,
+          "name": "复社",
+          "parentFaction": "东林",
+          "playerRelation": -30,
+          "ruler": "张溥",
+          "strength": 30,
+          "succession": {
+            "designatedHeir": "",
+            "rule": "strongest",
+            "stability": 40
+          },
+          "territory": "",
+          "type": "rebel"
         }
       ],
       "factionRelations": [
@@ -2580,6 +2881,48 @@
           "value": 0
         }
       ],
+      "factionRelationsMap": {
+        "东林": {
+          "浙党": {
+            "activeTreaties": [],
+            "borderOpen": false,
+            "culturalAffinity": 10,
+            "desc": "",
+            "economicTies": 10,
+            "historicalEvents": [],
+            "hostility": 0,
+            "kinshipTies": 0,
+            "proxies": [],
+            "spiesFrom": 0,
+            "spiesTo": 0,
+            "territorialDispute": 0,
+            "trust": 50,
+            "type": "中立",
+            "value": 0,
+            "warsCount": 0
+          }
+        },
+        "浙党": {
+          "东林": {
+            "activeTreaties": [],
+            "borderOpen": false,
+            "culturalAffinity": 10,
+            "desc": "",
+            "economicTies": 10,
+            "historicalEvents": [],
+            "hostility": 0,
+            "kinshipTies": 0,
+            "proxies": [],
+            "spiesFrom": 0,
+            "spiesTo": 0,
+            "territorialDispute": 0,
+            "trust": 50,
+            "type": "中立",
+            "value": 0,
+            "warsCount": 0
+          }
+        }
+      },
       "memorials": [
         {
           "_emptyFallbackDone": true,
@@ -2631,6 +2974,7 @@
       ],
       "religions": {},
       "sid": "golden-writeback",
+      "treaties": [],
       "turn": 24,
       "turnChanges": {
         "variables": []
@@ -2673,6 +3017,18 @@
       [
         "NPC自主",
         "不存在的幽灵：密谋"
+      ],
+      [
+        "继承",
+        "【浙党】温体仁→周延儒(争立)"
+      ],
+      [
+        "势力",
+        "【新势力竖起】复社成立（义军）——脱离自东林"
+      ],
+      [
+        "势力",
+        "【势力覆灭】齐党被并入（为浙党所终）：齐党并入浙党"
       ],
       [
         "任命",
@@ -2773,7 +3129,7 @@
     }
   },
   "hashes": {
-    "A": "c26982d48cf508cb2ed7362488a54c7fbacee70599bb60e8273f636365a1e9d6",
-    "B": "0b1bec9cbd4310eb59b50a6c49fe8616775c67c342d9a75f6862fc65d1e8caa8"
+    "A": "d53a9d5434c3fde69268a29d09cb88ed347c1bc4c36aa5e0a91d78385b86da7b",
+    "B": "0bede34e69f39d13cc6e50ef2d090ad7284210647ed317d8731a91e904c002f1"
   }
 }

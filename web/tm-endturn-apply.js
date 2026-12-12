@@ -307,7 +307,9 @@
     if (fd.conqueror && (fd.cause === 'conquered' || fd.cause === 'absorbed')) {
       var _con = GM.facs.find(function(f){return f.name === fd.conqueror;});
       if (_con) {
-        _con.strength = Math.min(100, (_con.strength||50) + Math.floor((fObj.strength||30) * 0.4));
+        // 记 0 的照 0 算，没记、不是数的照缺省（亡于谁 50、亡国 30；同从哪一方分出那段）
+        var _numOr = function(v, d) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : d; };
+        _con.strength = Math.min(100, _numOr(_con.strength, 50) + Math.floor(_numOr(fObj.strength, 30) * 0.4));
         if (fObj.militaryStrength) _con.militaryStrength = (_con.militaryStrength||0) + Math.floor(fObj.militaryStrength * 0.3);
         if (!Array.isArray(_con.historicalEvents)) _con.historicalEvents = [];
         _con.historicalEvents.push({ turn: GM.turn, event: '吞并' + fd.name, impact: '国力增强' });

@@ -442,6 +442,16 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.w.book.size(), 2);
   });
 
+  await test('亡于谁、亡国的实力已压到 0 的照 0 算（不当成没记、照 50、30 算）', async () => {
+    const c = load();
+    fallWorld(c);
+    Object.assign(fac(c, '明'), { strength: 0 });
+    Object.assign(fac(c, '后金'), { strength: 0 });
+    const r = direct(c, 'fall').call({ faction: '后金', how: '被征服', by: '明', reason: '后金土崩' });
+    need(r.ok && r.changed && r.text.includes('明实力 0 → 0，兵马 50000 → 56000。'), r.text || r.reason);
+    eq(fac(c, '明').strength, 0);
+  });
+
   await test('灭亡落账器没落成的整笔不落：落法没装上；落了一半出错（事件簿记不上）整批回滚，势力、人、军、战事、地盘都原样，账簿不记', async () => {
     const c = load();
     fallWorld(c);

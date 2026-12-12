@@ -620,6 +620,32 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(fac(c3, '后金').strength, 60);
   });
 
+  await test('玩家那一方不因消长覆灭（同灭亡：不得灭玩家势力）：回写那段实力压不到 0、止于 1，实力已是 0 的不注销；写口照此回话，不叫写灭亡', async () => {
+    const c = load();
+    const land = c.TM.Endturn.AI.apply.landFactionChanges;
+    Object.assign(fac(c, '明'), { strength: 3 });
+    eq(land({ name: '明', strength_delta: -10, reason: '流寇四起' }), true);
+    eq([fac(c, '明').strength, !!fac(c, '明').destroyed], [1, false]);
+    Object.assign(fac(c, '明'), { strength: 0 });
+    eq(land({ name: '明', economy_delta: 4, reason: '开海' }), true);
+    eq([fac(c, '明').strength, fac(c, '明').economy, !!fac(c, '明').destroyed], [0, 54, false]);
+    eq(land({ name: '明', strength_delta: -5, reason: '又败' }), true);
+    eq([fac(c, '明').strength, !!fac(c, '明').destroyed], [0, false]); // 原已不到 1 的照原数，不往上抬
+    const c2 = load();
+    Object.assign(fac(c2, '明'), { strength: 3 });
+    const d = direct(c2, 'fortune');
+    const a = d.call({ faction: '明', strength: '降', strengthDegree: '重', reason: '流寇四起' });
+    need(a.changed && a.text.startsWith('明·实力 3 → 1（降·重，玩家那一方实力压不到 0，止于 1）。'), a.text || a.reason);
+    const b = d.call({ faction: '明', strength: '降', strengthDegree: '轻', reason: '又失一府', again: '另一府' });
+    need(b.ok && !b.changed && b.text === '明实力已是 1，玩家那一方压不到 0，没有改动', JSON.stringify(b));
+    Object.assign(fac(c2, '明'), { strength: 0 });
+    const e = d.call({ faction: '明', economy: '升', economyDegree: '轻', reason: '开海' });
+    need(e.changed && e.text.startsWith('明·财力 未记 → 52（升·轻）。'), e.text || e.reason);
+    const f = d.call({ faction: '明', strength: '升', strengthDegree: '轻', reason: '收拾人心' });
+    need(f.changed && f.text.startsWith('明·实力 0 → 2（升·轻）。'), f.text || f.reason);
+    need(!!fac(c2, '明') && !fac(c2, '明').destroyed, '明还在');
+  });
+
   await test('消长先看后写：势力没看过就写，这笔先不落，回执给现值（带实力、财力）；看过以后照落', async () => {
     const c = load();
     const d = direct(c, 'fortune');

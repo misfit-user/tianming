@@ -39,6 +39,7 @@
 // 方向和轻重照推演稿 5.5 的基数折成增减（写口工具箱的 degree）。各方一样，玩家那一方也照办。实力压到 0 就是亡了：回写那段照覆灭
 // 办（注销势力、军除去、人整批归亡于谁），裁判这里不经它亡国（落账器给 noFall，压到 0 的整批不落），亡国只经灭亡——一件事一个写法。
 // 已覆灭的（实力已是 0，游戏别处都当它已灭）不落；已到顶、到底的那一样没有改动；这回合会战里已扣过实力的，实力再往下扣是双算，不落。
+// 玩家那一方不因消长覆灭（同灭亡：不得灭玩家势力）：落账让它的实力压不到 0、止于 1，已是 0 的也不当已灭；写口照此回话，不叫写灭亡。
 // 落账照名号认势力（同名的分不清，不落）。加减多少的写口：同一件下同一势力同一样同方向已落过的，先不落（写口框架的同件同向先不落）。
 // 对玩家那一方的关系（回写那段认 playerRelation_delta）不在这里：两方之间的事只经和战。结案核不做：校验器扫不到消长。
 (function(global) {
@@ -459,7 +460,7 @@
         '。消长落账照名号认势力，分不清是哪一个，这笔不落' } };
     }
     var s0 = numOf(fac.strength);
-    if (fac.destroyed || (s0 != null && s0 <= 0)) {
+    if (fac.destroyed || (!fac.isPlayer && s0 != null && s0 <= 0)) {
       return { stop: { ok: false, reason: kit.facLabel(fac, true) + (fac.destroyed ? '已覆灭' : '实力已是 0，照规矩算已覆灭') + '，消长不落' } };
     }
     var items = [], same = [];
@@ -472,8 +473,11 @@
       if (!WAY[dir]) return { stop: { ok: false, reason: it.label + '往哪边动写「升」或「降」，这笔不落' } };
       var n = kit.degree(deg);
       if (n == null) return { stop: { ok: false, reason: '写了' + it.label + dir + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落' } };
-      var v = numOf(fac[it.key]);
-      if (v != null && (WAY[dir] > 0 ? v >= 100 : v <= 0)) { same.push(it.label + '已是 ' + v); continue; } // 到顶、到底的这一样不动
+      var v = numOf(fac[it.key]), floor = it.key === 'strength' && fac.isPlayer ? 1 : 0; // 玩家那一方的实力止于 1（落账那段）
+      if (v != null && (WAY[dir] > 0 ? v >= 100 : v <= floor)) { // 到顶、到底的这一样不动
+        same.push(it.label + '已是 ' + v + (WAY[dir] < 0 && floor ? '，玩家那一方压不到 0' : ''));
+        continue;
+      }
       items.push({ it: it, dir: dir, deg: deg, by: WAY[dir] * n, from: v });
     }
     if (!items.length && !same.length) return { stop: { ok: false, reason: '实力、财力至少写一样往哪边动，这笔不落' } };
@@ -505,12 +509,16 @@
       }
       return { ok: false, reason: whyNot(landed.failed) };
     }
-    // 落了以后照编号再认一遍，读实数。到顶到底之外动得比轻重少的，是此局一笔至多动这么多（回写那段的钳制）
+    // 落了以后照编号再认一遍，读实数。动得比轻重少的：玩家那一方的实力压到了 1，是止于 1；到顶到底之外的，是此局一笔至多动这么多
+    //（都是回写那段的规矩）
     var after = (fac.id != null ? kit.find('fac', String(fac.id)).it : null) || fac;
     var got = L.items.map(function(x) {
       var to = numOf(after[x.it.key]), moved = to != null && x.from != null ? Math.abs(to - x.from) : null;
-      var held = moved != null && moved < Math.abs(x.by) && to > 0 && to < 100;
-      return { x: x, to: to, text: x.it.label + ' ' + said(x.from) + ' → ' + said(to) + '（' + x.dir + '·' + x.deg + (held ? '，此局一笔至多动 ' + moved : '') + '）' };
+      var fewer = moved != null && moved < Math.abs(x.by);
+      var floored = fewer && x.it.key === 'strength' && x.by < 0 && after.isPlayer && to <= 1;
+      var held = fewer && to > 0 && to < 100;
+      var why = floored ? '，玩家那一方实力压不到 0，止于 ' + to : held ? '，此局一笔至多动 ' + moved : '';
+      return { x: x, to: to, text: x.it.label + ' ' + said(x.from) + ' → ' + said(to) + '（' + x.dir + '·' + x.deg + why + '）' };
     });
     var lines = [kit.facLabel(after) + '·' + got.map(function(g) { return g.text; }).join('；') + '。'];
     if (L.same.length) lines.push(L.same.join('，') + '，这一样没有改动。');
@@ -529,7 +537,7 @@
     field: 'faction_changes',
     description: '消长：一个势力的实力、财力往哪边动、动多少、缘由。各方的势力都认，写编号或全名，玩家那一方也照办。' +
       '方向写升、降，轻重写轻、中、重、极，折成增减 2、5、10、18，到 0、100 为止；实力此局一笔至多动多少照规矩钳，回执写实数。' +
-      '实力压到 0 就是亡了，消长不落：亡国写 fall。已覆灭的不落；这回合会战里已扣过实力的，实力再往下扣是双算，不落。' +
+      '实力压到 0 就是亡了，消长不落：亡国写 fall。玩家那一方不因消长覆灭，实力压不到 0、止于 1。已覆灭的不落；这回合会战里已扣过实力的，实力再往下扣是双算，不落。' +
       '两方之间的关系（包括和玩家那一方的）不在这里。同一件下同一势力同一样同方向已落过一笔的，再写先不落（疑似重复），' +
       '真是另一笔在 again 写明缘由。势力册里同名的分不清，不落。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {

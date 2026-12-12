@@ -345,15 +345,25 @@
     });
     return out;
   }
-  // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因
-  function pass(kind, input, ctx, matter, closed) {
+  // 一笔调用的工具箱：落账照 applyField，真落下的批记进 landed（这一笔世界动没动以它为准）
+  function kitFor(landed) {
+    var kit = Object.assign({}, KIT);
+    kit.applyField = function(field, row, flags) {
+      var r = applyField(field, row, flags);
+      if (r.ok) landed.push({ field: field, row: copy(row) });
+      return r;
+    };
+    return kit;
+  }
+  // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因。landed 收这一笔真落下的批
+  function pass(kind, input, ctx, matter, closed, landed) {
     if (matter.from && (closed[matter.from] || []).indexOf(kind.name) >= 0) {
       return { ok: false, reason: matter.id + ' 的来处是「' + matter.from + '」，这类件不许用 ' + kind.name + ' 写（写前闸关着），这笔不落' };
     }
     var bad = badNumber(input, '');
     if (bad) return { ok: false, reason: '「' + bad + '」不是有限数，这笔不落' };
-    var how = { matter: matter, ctx: ctx };
-    var look = kind.look(input, KIT, how);
+    var how = { matter: matter, ctx: ctx }, kit = kitFor(landed);
+    var look = kind.look(input, kit, how);
     if (!look) throw new Error('写口 ' + kind.name + ' 的 look 没有回音');
     if (look.stop) return Object.assign({}, look.stop, { changed: false });
     var keys = look.keys || [], seen = seenOf(ctx), stale = unseen(keys, ctx);
@@ -363,23 +373,43 @@
     }
     var since = keys.map(function(k) { return seen.get(k).round; });
     how.look = look;
-    var out = kind.run(input, KIT, how) || { ok: false, reason: '写口没有回音' };
+    var out = kind.run(input, kit, how) || { ok: false, reason: '写口没有回音' };
     // 落了：回执写的是落了以后的实数，还算看过，照原来那次看过的算（同一轮接着写同一样不用再看）
     if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k); if (n) seen.saw(n.key, n.text, since[i]); });
     return out;
   }
 
+  // 一笔写口调用：过写前闸、交写口落；落了回执写记在哪一件，账簿记一笔。
+  // 世界动没动以落账器真落下的批为准（写必须走账：写口改世界只经 kit.applyField），写口自己报的为辅。动了的一律回「已落」、
+  // 账簿记一笔，免得模型当没落再写一次（重落）。写口报得不对的——报没落、落了以后出错、没给明细——照落了记，账上标出毛病
+  // （slip，连同真落下的批），回执叫模型别再写；这件结案时标未成，以回执为准（closeMatter）
   function run(kind, input, ctx, book, closed) {
     var matter = matterOf(input, ctx);
     if (matter.error) return { ok: false, reason: matter.error };
-    var out = pass(kind, input, ctx, matter, closed);
-    var said = { ok: out.ok === true, changed: out.ok === true && !!out.changed, matters: [matter.id] };
-    if (out.reason) said.reason = out.reason;
-    var lines = [str(out.text)];
-    if (said.changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）由这里记，明细里同名的盖不了
+    var landed = [], out, slip = '';
+    try {
+      out = pass(kind, input, ctx, matter, closed, landed);
+    } catch (e) {
+      if (!landed.length) throw e; // 世界没动：照旧报错
+      out = {};
+      slip = '落账以后写口出错：' + str(e && e.message || e).slice(0, 120);
+    }
+    var claimed = out.ok === true && !!out.changed, changed = claimed || landed.length > 0;
+    if (!slip && changed && !claimed) slip = '写口报' + (out.ok === true ? '没有改动' : '没落') + '，落账器已落' + (out.reason ? '；写口说：' + str(out.reason).slice(0, 120) : '');
+    if (!slip && changed && !out.entry) slip = '写口没给明细';
+    var said = { ok: out.ok === true || changed, changed: changed, matters: [matter.id] };
+    if (out.reason && !changed) said.reason = out.reason;
+    var lines = [changed && !claimed ? '' : str(out.text)]; // 落了却报没落的，写口那句话不作数
+    if (changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）由这里记，明细里同名的盖不了
       lines.push('记在 ' + matter.id + (matter.title ? '「' + matter.title + '」下。' : ' 下。'));
       var own = { matter: matter.id, tool: kind.name, field: kind.field, receipt: str(ctx.receiptId), round: ctx.round };
-      if (out.entry) book.add(Object.assign({}, own, out.entry, own));
+      var row = Object.assign({}, own, out.entry || {}, own);
+      if (slip) {
+        row.slip = slip;
+        row.landed = landed;
+        lines.push('这笔已落，账上记了；写口的回执出了毛病（' + slip + '），别再写一次。');
+      }
+      book.add(row);
     }
     said.text = lines.filter(Boolean).join('\n');
     return said;
@@ -404,6 +434,14 @@
     var item = docket.get(id);
     if (!item) return { ok: false, reason: '案单上没有「' + str(id) + '」（或不归你办）' };
     if (item.status !== 'open' && item.status !== 'active') return { ok: false, reason: item.id + ' ' + statusName(item) + '，不能再结' };
+    // 账上有落了却记不全的（写口的毛病，见 run）：结案核核不了，这件结不了正常的案，标未成，以回执为准
+    var slips = book.of(item.id).filter(function(r) { return r.slip; });
+    if (slips.length) {
+      var whySlip = slips.map(function(r) { return r.receipt + ' ' + r.tool + '：' + r.slip; }).join('；');
+      var failed = docket.fail(item.id, '账上有落了却记不全的：' + whySlip);
+      if (!failed.ok) return { ok: false, reason: failed.reason };
+      return { ok: false, reason: item.id + ' 标未成：' + whySlip + '。这几笔已落、账上记不全（写口的毛病，不是你写错了），这件结不了正常的案。以回执为准，经过不收，不用再办' };
+    }
     var account = str(done.account), problems = audit(account, item.id, book);
     if (!problems.length) {
       var shut = docket.close(item.id, { account: account, result: done.result });

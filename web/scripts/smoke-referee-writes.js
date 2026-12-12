@@ -299,6 +299,55 @@ function conclude(w) {
     eq(d.w.book.of('m2').length, 0);
   });
 
+  await test('写口落了却没给明细：账照记（归属照记、标出毛病），回执说已落、别再写；这件结案时标未成，以回执为准，经过不收', async () => {
+    const c = load(null, legacyWorld());
+    c.TM.Referee.Writes.define({
+      name: 'bare', field: 'test', description: '（测试用）落了不给明细',
+      parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
+      look: () => ({ keys: [] }),
+      run: () => { c.GM._bare = (c.GM._bare || 0) + 1; return { ok: true, changed: true, text: '加了一' }; }
+    });
+    const d = direct(c);
+    const r = d.call({}, 'bare');
+    need(r.ok && r.changed && r.text === '加了一\n记在 m1「甲」下。\n这笔已落，账上记了；写口的回执出了毛病（写口没给明细），别再写一次。', r.text);
+    eq(plain(d.w.book.of('m1')), [{ matter: 'm1', tool: 'bare', field: 'test', receipt: 'x1', round: 2, slip: '写口没给明细', landed: [] }]);
+    const shut = d.close('m1', '加了一');
+    need(!shut.ok && shut.reason === 'm1 标未成：x1 bare：写口没给明细。这几笔已落、账上记不全（写口的毛病，不是你写错了），这件结不了正常的案。以回执为准，经过不收，不用再办', shut.reason);
+    const item = d.docket.get('m1');
+    eq([item.status, item.account || ''], ['failed', '']);
+  });
+
+  await test('写口经落账器落了以后出错、报没落、报没改动：照落了记（账上记下真落的那批），回执说已落、别再写，写口那句不作数；再写同一个人未变，不重落', async () => {
+    const c = load(null, legacyWorld());
+    c.TM.Referee.Writes.define({
+      name: 'shaky', field: 'character_deaths', description: '（测试用）经落账器落了死亡，之后出错、报没落或报没改动',
+      parameters: { type: 'object', properties: { who: { type: 'string' }, then: { type: 'string' }, matter: { type: 'string' } }, additionalProperties: false },
+      look: (input, kit) => { const found = kit.find('char', input.who); return { keys: [kit.keyOf(found.it)], ch: found.it }; },
+      run: (input, kit, how) => {
+        const ch = how.look.ch;
+        if (!kit.applyField('character_deaths', { name: ch.name, characterId: ch.id, reason: '被斩' }, { _landCharacterDeaths: true }).ok) return { ok: false, reason: '没落' };
+        if (input.then === 'throw') throw new Error('回执拼不出来');
+        if (input.then === 'quiet') return { ok: true, changed: false, text: ch.name + '没有改动' };
+        return { ok: false, reason: '回执拼不出来' };
+      }
+    });
+    const d = direct(c);
+    const a = d.call({ who: '阿敏', then: 'throw' }, 'shaky');
+    need(a.ok && a.changed && a.text === '记在 m1「甲」下。\n这笔已落，账上记了；写口的回执出了毛病（落账以后写口出错：回执拼不出来），别再写一次。', a.text);
+    const b = d.call({ who: '刘兴祚', then: 'deny' }, 'shaky');
+    need(b.ok && b.changed && b.reason === undefined && b.text === '记在 m1「甲」下。\n这笔已落，账上记了；写口的回执出了毛病（写口报没落，落账器已落；写口说：回执拼不出来），别再写一次。', JSON.stringify(b));
+    const q = d.call({ who: '李淏', then: 'quiet' }, 'shaky');
+    need(q.ok && q.changed && q.text === '记在 m1「甲」下。\n这笔已落，账上记了；写口的回执出了毛病（写口报没有改动，落账器已落），别再写一次。', q.text);
+    eq(['阿敏', '刘兴祚', '李淏'].map((n) => person(c, n).alive), [false, false, false]);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.receipt, e.tool, e.slip, e.landed.map((l) => l.field + ':' + l.row.name)]), [
+      ['x1', 'shaky', '落账以后写口出错：回执拼不出来', ['character_deaths:阿敏']],
+      ['x2', 'shaky', '写口报没落，落账器已落；写口说：回执拼不出来', ['character_deaths:刘兴祚']],
+      ['x3', 'shaky', '写口报没有改动，落账器已落', ['character_deaths:李淏']]
+    ]);
+    const again = d.call({ who: '阿敏', kind: '死', cause: '被斩' });
+    need(again.ok && !again.changed, again.text || again.reason);
+  });
+
   await test('半路出错整笔回滚：死亡落账抛错、认人对不上，人、官、墓志铭都原样，账簿不记', async () => {
     const c = load(null, legacyWorld());
     c.GameEventBus = { emit() { throw new Error('总线坏了'); } };

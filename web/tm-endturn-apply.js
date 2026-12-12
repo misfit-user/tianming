@@ -240,7 +240,9 @@
     var oldLeader = fObj.leader;
     if (!_tmSetFactionLeaderCanonical(fObj, sc.newLeaderId || sc.newLeader, sc.narrative || '势力继统', 'faction_succession.newLeader')) return;
     if (!fObj.succession) fObj.succession = { rule: 'primogeniture', designatedHeir: '', stability: 60 };
-    fObj.succession.stability = Math.max(0, Math.min(100, (fObj.succession.stability||60) + (parseInt(sc.stability_delta)||0)));
+    var _stBefore = fObj.succession.stability; // 压到 0 的照 0 起算；没记、不是数的照 60
+    if (typeof _stBefore !== 'number' || !isFinite(_stBefore)) _stBefore = 60;
+    fObj.succession.stability = Math.max(0, Math.min(100, _stBefore + (parseInt(sc.stability_delta)||0)));
     if (!Array.isArray(fObj.historicalEvents)) fObj.historicalEvents = [];
     fObj.historicalEvents.push({ turn: GM.turn, event: sc.disputeType || '继承', impact: oldLeader + '→' + fObj.leader });
     addEB('\u7EE7\u627F', '\u3010' + (fObj.name || sc.faction) + '\u3011' + (oldLeader||'?') + '\u2192' + fObj.leader + '(' + ({forced_abdication:'逼宫禅位',contested_succession:'争立',usurpation:'篡位',coup:'政变夺位',regency:'摄政',peaceful:'平稳承袭'}[sc.disputeType]||sc.disputeType||'\u6B63\u5E38\u7EE7\u627F') + ')' + (sc.narrative ? '\uFF1A' + sc.narrative.slice(0,80) : ''));

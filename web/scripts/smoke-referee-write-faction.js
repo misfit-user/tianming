@@ -202,6 +202,14 @@ const snap = (c) => JSON.stringify(c.GM);
     need(b.ok && b.changed && b.text.startsWith('后金·首领：皇太极 → 多尔衮（摄政）；继统稳定 40 → 42（更稳·轻）。'), b.text || b.reason);
   });
 
+  await test('继统稳定已压到 0 的，再继一次照 0 起算（不当成没记、照 60 算）', async () => {
+    const c = load();
+    fac(c, '后金').succession.stability = 0;
+    const r = direct(c).call({ faction: '后金', heir: '代善', how: '平稳承袭', stability: '更稳', degree: '轻', reason: '诸贝勒推戴' });
+    need(r.changed && r.text.startsWith('后金·首领：皇太极 → 代善（平稳承袭）；继统稳定 0 → 2（更稳·轻）。'), r.text || r.reason);
+    eq(fac(c, '后金').succession.stability, 2);
+  });
+
   console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');
   process.exit(fail ? 1 : 0);
 })();

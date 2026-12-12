@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "25fe7f1629e4e422931c2cb5f6a19bc4928320f9c6d01c84127c633eccc9d96c",
-      "size": 105882
+      "sha256": "b58306d672336f22aec9df8d3e0e5331a458a7162ea7aa1ffe3d77fe5bd20824",
+      "size": 105890
     },
     {
       "path": "INDEX.md",
@@ -4961,8 +4961,8 @@
     },
     {
       "path": "tm-feudal-warfare.js",
-      "sha256": "4d227215ee1ac44dc75a7f47aa9a1d34df662ab4fd71e3dfa3ad6f4b3692206c",
-      "size": 54784
+      "sha256": "b97635da860a1c18272fe9d6d5e00c5943f3b418718e9b54dc1f83f1d1c9964a",
+      "size": 56541
     },
     {
       "path": "tm-feudal.js",
@@ -6226,8 +6226,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "eb793c9bed4c91af0a09bb33dfe173fe75a081d174322c2cb09a7dd5e6e3d9fa",
-      "size": 170632
+      "sha256": "02f67d680ad65c0f78769f4d302e17c2a8cfc49872b75516ff12074972a1572f",
+      "size": 170640
     },
     {
       "path": "tm-start-selector.js",

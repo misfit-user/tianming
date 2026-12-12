@@ -515,25 +515,59 @@ var CasusBelliSystem = (function() {
 var TreatySystem = (function() {
   'use strict';
 
+  // 内置九种：剧本的条约表里没有的（没给表、给的是空表也一样）照这里认
+  var BUILTIN = [
+    {id:'alliance', name:'同盟', durationMonths:36, mutual_defense:true, breakPenalty:{prestige:-20}},
+    {id:'truce', name:'停战', durationMonths:12, breakPenalty:{prestige:-15}},
+    {id:'nonaggression',name:'互不侵犯',durationMonths:12},
+    {id:'joint_action',name:'共同行动',durationMonths:12},
+    {id:'deal',name:'约定交割',durationMonths:12},
+    {id:'ultimatum',name:'应约事项',durationMonths:12},
+    {id:'tribute', name:'朝贡', durationMonths:0},
+    {id:'marriage', name:'和亲', durationMonths:0, breakPenalty:{prestige:-25}},
+    {id:'trade', name:'互市', durationMonths:12}
+  ];
+
+  // 条约表的一项（抄一份，不动剧本的表）：同宣战理由表——字符串名字也当编号，缺编号拿名字补、缺名字拿编号补，
+  //   两样都没有的不算；和内置哪种同名的，剧本没写的几样照内置那种补
+  function _entry(t) {
+    if (typeof t === 'string') t = { name: t };
+    if (!t || typeof t !== 'object') return null;
+    var id = String(t.id == null ? '' : t.id).trim(), name = String(t.name == null ? '' : t.name).trim();
+    if (!id && !name) return null;
+    var e = {};
+    Object.keys(t).forEach(function(k) { e[k] = t[k]; });
+    e.id = id || name; e.name = name || id;
+    var same = BUILTIN.find(function(b) { return b.name === e.name; });
+    if (same) Object.keys(same).forEach(function(k) { if (e[k] == null) e[k] = same[k]; });
+    return e;
+  }
+
   function _getTypeTemplates() {
-    return (P.diplomacyConfig && P.diplomacyConfig.treatyTypes) || [
-      {id:'alliance', name:'同盟', durationMonths:36, mutual_defense:true, breakPenalty:{prestige:-20}},
-      {id:'truce', name:'停战', durationMonths:12, breakPenalty:{prestige:-15}},
-      {id:'nonaggression',name:'互不侵犯',durationMonths:12},
-      {id:'joint_action',name:'共同行动',durationMonths:12},
-      {id:'deal',name:'约定交割',durationMonths:12},
-      {id:'ultimatum',name:'应约事项',durationMonths:12},
-      {id:'tribute', name:'朝贡', durationMonths:0},
-      {id:'marriage', name:'和亲', durationMonths:0, breakPenalty:{prestige:-25}},
-      {id:'trade', name:'互市', durationMonths:12}
-    ];
+    var own = P.diplomacyConfig && P.diplomacyConfig.treatyTypes;
+    return Array.isArray(own) ? own.map(_entry).filter(Boolean) : [];
+  }
+
+  function _match(types, key) {
+    return types.find(function(t) { return t.id === key; }) || types.find(function(t) { return t.name === key; }) || null;
+  }
+
+  // 剧本的条约表先照编号、再照名字找；表里没有的照内置九种认（剧本有同名的，用剧本那一项）。
+  //   以前只照编号找剧本的表：只写了名字的表（绍宋）、没列某种的表，立约一律落空（返回 null）
+  function _template(typeId) {
+    var key = String(typeId == null ? '' : typeId).trim();
+    if (!key) return null;
+    var types = _getTypeTemplates(), hit = _match(types, key);
+    if (hit) return hit;
+    var builtin = _match(BUILTIN, key);
+    return builtin ? (_match(types, builtin.name) || _entry(builtin)) : null;
   }
 
   /**
    * 创建条约
    */
   function createTreaty(typeId, partyA, partyB, terms) {
-    var template = _getTypeTemplates().find(function(t){return t.id===typeId;});
+    var template = _template(typeId);
     if (!template) return null;
     var durationTurns = template.durationMonths > 0 ? ((typeof turnsForMonths==='function') ? turnsForMonths(template.durationMonths) : template.durationMonths) : 0;
 

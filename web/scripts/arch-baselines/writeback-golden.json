@@ -1301,18 +1301,18 @@
       ],
       "factionRelations": [
         {
-          "desc": "",
+          "desc": "京察党争",
           "from": "东林",
           "to": "浙党",
-          "type": "敌对",
-          "value": -40
+          "type": "交恶",
+          "value": -10
         },
         {
-          "desc": "",
+          "desc": "京察党争",
           "from": "浙党",
           "to": "东林",
-          "type": "中立",
-          "value": 0
+          "type": "交恶",
+          "value": -10
         }
       ],
       "factionRelationsMap": {
@@ -1321,18 +1321,24 @@
             "activeTreaties": [],
             "borderOpen": false,
             "culturalAffinity": 10,
-            "desc": "",
+            "desc": "京察党争",
             "economicTies": 10,
-            "historicalEvents": [],
-            "hostility": 0,
+            "historicalEvents": [
+              {
+                "delta": -10,
+                "event": "京察党争",
+                "turn": 24
+              }
+            ],
+            "hostility": 10,
             "kinshipTies": 0,
             "proxies": [],
             "spiesFrom": 0,
             "spiesTo": 0,
             "territorialDispute": 0,
-            "trust": 50,
-            "type": "中立",
-            "value": 0,
+            "trust": 47.5,
+            "type": "交恶",
+            "value": -10,
             "warsCount": 0
           }
         },
@@ -1341,18 +1347,24 @@
             "activeTreaties": [],
             "borderOpen": false,
             "culturalAffinity": 10,
-            "desc": "",
+            "desc": "京察党争",
             "economicTies": 10,
-            "historicalEvents": [],
-            "hostility": 0,
+            "historicalEvents": [
+              {
+                "delta": -10,
+                "event": "京察党争",
+                "turn": 24
+              }
+            ],
+            "hostility": 10,
             "kinshipTies": 0,
             "proxies": [],
             "spiesFrom": 0,
             "spiesTo": 0,
             "territorialDispute": 0,
-            "trust": 50,
-            "type": "中立",
-            "value": 0,
+            "trust": 47.5,
+            "type": "交恶",
+            "value": -10,
             "warsCount": 0
           }
         }
@@ -1461,6 +1473,10 @@
       [
         "势力",
         "【势力覆灭】齐党被并入（为浙党所终）：齐党并入浙党"
+      ],
+      [
+        "外交",
+        "东林↔浙党 交恶：京察党争"
       ],
       [
         "任命",
@@ -2867,18 +2883,18 @@
       ],
       "factionRelations": [
         {
-          "desc": "",
+          "desc": "京察党争",
           "from": "东林",
           "to": "浙党",
-          "type": "敌对",
-          "value": -40
+          "type": "交恶",
+          "value": -10
         },
         {
-          "desc": "",
+          "desc": "京察党争",
           "from": "浙党",
           "to": "东林",
-          "type": "中立",
-          "value": 0
+          "type": "交恶",
+          "value": -10
         }
       ],
       "factionRelationsMap": {
@@ -2887,18 +2903,24 @@
             "activeTreaties": [],
             "borderOpen": false,
             "culturalAffinity": 10,
-            "desc": "",
+            "desc": "京察党争",
             "economicTies": 10,
-            "historicalEvents": [],
-            "hostility": 0,
+            "historicalEvents": [
+              {
+                "delta": -10,
+                "event": "京察党争",
+                "turn": 24
+              }
+            ],
+            "hostility": 10,
             "kinshipTies": 0,
             "proxies": [],
             "spiesFrom": 0,
             "spiesTo": 0,
             "territorialDispute": 0,
-            "trust": 50,
-            "type": "中立",
-            "value": 0,
+            "trust": 47.5,
+            "type": "交恶",
+            "value": -10,
             "warsCount": 0
           }
         },
@@ -2907,18 +2929,24 @@
             "activeTreaties": [],
             "borderOpen": false,
             "culturalAffinity": 10,
-            "desc": "",
+            "desc": "京察党争",
             "economicTies": 10,
-            "historicalEvents": [],
-            "hostility": 0,
+            "historicalEvents": [
+              {
+                "delta": -10,
+                "event": "京察党争",
+                "turn": 24
+              }
+            ],
+            "hostility": 10,
             "kinshipTies": 0,
             "proxies": [],
             "spiesFrom": 0,
             "spiesTo": 0,
             "territorialDispute": 0,
-            "trust": 50,
-            "type": "中立",
-            "value": 0,
+            "trust": 47.5,
+            "type": "交恶",
+            "value": -10,
             "warsCount": 0
           }
         }
@@ -3031,6 +3059,10 @@
         "【势力覆灭】齐党被并入（为浙党所终）：齐党并入浙党"
       ],
       [
+        "外交",
+        "东林↔浙党 交恶：京察党争"
+      ],
+      [
         "任命",
         "周延儒任礼部侍郎(资序当迁)"
       ]
@@ -3129,7 +3161,7 @@
     }
   },
   "hashes": {
-    "A": "d53a9d5434c3fde69268a29d09cb88ed347c1bc4c36aa5e0a91d78385b86da7b",
-    "B": "0bede34e69f39d13cc6e50ef2d090ad7284210647ed317d8731a91e904c002f1"
+    "A": "5ace1b100de053cd028752323da4148daa395703befab2f74dac2521db5d2b21",
+    "B": "9250001f2b506b1eebd396aea204667ca89450a7ccf2be264a4fca1eb275cfbf"
   }
 }

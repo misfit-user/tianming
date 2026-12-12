@@ -197,10 +197,11 @@ function makeP1() {
       { action: 'update', id: 'issue-he', title: '河工待修', description: '决口扩大，急待钱粮。', confidence: 0.6 }
     ],
     character_deaths: [],
-    // 势力的继承、立国、灭亡：回写逐条调抽出的那几段（推演两分·推2b-3），这几行盯着回写真调了
+    // 势力的继承、立国、灭亡、两方关系：回写逐条调抽出的那几段（推演两分·推2b-3），这几行盯着回写真调了
     faction_succession: [{ faction: '浙党', newLeader: '周延儒', disputeType: 'contested_succession', stability_delta: -10, reason: '温体仁失势，周延儒争立' }],
     faction_create: [{ name: '复社', type: 'rebel', leader: '张溥', parentFaction: '东林', reason: '张溥合诸社为复社' }],
-    faction_dissolve: [{ name: '齐党', cause: 'absorbed', conqueror: '浙党', reason: '齐党并入浙党' }]
+    faction_dissolve: [{ name: '齐党', cause: 'absorbed', conqueror: '浙党', reason: '齐党并入浙党' }],
+    faction_relation_shift: [{ from: '东林', to: '浙党', relation_delta: -10, new_type: '交恶', event: '京察党争' }]
   };
 }
 

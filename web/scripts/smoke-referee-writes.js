@@ -284,19 +284,22 @@ function conclude(w) {
     eq(plain(w.book.of('m2')).map((e) => e.who.name), ['毛文龙']);
   });
 
-  await test('账簿的归属由运行器记：写口给的明细里写了件号、回执号、写口名、字段、轮次也盖不了，这笔照记在它办的那件下', async () => {
+  await test('账簿的归属和毛病由运行器记：写口给的明细里写了件号、回执号、写口名、字段、轮次也盖不了，这笔照记在它办的那件下；写了毛病（slip）、落下的批（landed）也不作数，这件照常结案', async () => {
     const c = load(null, legacyWorld());
     c.TM.Referee.Writes.define({
       name: 'stamp', field: 'test', description: '（测试用）明细里带了归属那几样',
       parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
       look: () => ({ keys: [] }),
-      run: () => { c.GM._stamp = (c.GM._stamp || 0) + 1; return { ok: true, changed: true, text: '盖了一次', entry: { n: c.GM._stamp, matter: 'm2', receipt: 'other', tool: 'another', field: 'else', round: 77 } }; }
+      run: () => { c.GM._stamp = (c.GM._stamp || 0) + 1; return { ok: true, changed: true, text: '盖了一次', entry: { n: c.GM._stamp, matter: 'm2', receipt: 'other', tool: 'another', field: 'else', round: 77, slip: '来自明细', landed: [{ field: 'other', row: { n: 900 } }] } }; }
     });
     const d = direct(c, { items: [{ title: '甲' }, { title: '乙' }] });
     const r = d.call({}, 'stamp');
     need(r.ok && r.changed && r.text === '盖了一次\n记在 m1「甲」下。', JSON.stringify(r));
     eq(plain(d.w.book.of('m1')), [{ matter: 'm1', tool: 'stamp', field: 'test', receipt: 'x1', round: 2, n: 1 }]);
     eq(d.w.book.of('m2').length, 0);
+    const shut = d.close('m1', '盖了一次');
+    need(shut.ok, JSON.stringify(shut));
+    eq(d.docket.get('m1').status, 'closed');
   });
 
   await test('写口落了却没给明细：账照记（归属照记、标出毛病），回执说已落、别再写；这件结案时标未成，以回执为准，经过不收', async () => {

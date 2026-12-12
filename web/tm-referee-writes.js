@@ -400,10 +400,12 @@
     var said = { ok: out.ok === true || changed, changed: changed, matters: [matter.id] };
     if (out.reason && !changed) said.reason = out.reason;
     var lines = [changed && !claimed ? '' : str(out.text)]; // 落了却报没落的，写口那句话不作数
-    if (changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）由这里记，明细里同名的盖不了
+    if (changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）和毛病（slip、真落下的批 landed）
+      // 只由这里记：明细里同名的盖不了归属，也冒充不了毛病（免得好好落了的一笔被当成有毛病、这件结不了案）
       lines.push('记在 ' + matter.id + (matter.title ? '「' + matter.title + '」下。' : ' 下。'));
       var own = { matter: matter.id, tool: kind.name, field: kind.field, receipt: str(ctx.receiptId), round: ctx.round };
       var row = Object.assign({}, own, out.entry || {}, own);
+      delete row.slip; delete row.landed;
       if (slip) {
         row.slip = slip;
         row.landed = landed;

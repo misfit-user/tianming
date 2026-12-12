@@ -623,8 +623,11 @@
       leaderId = living.id == null ? '' : String(living.id);
     }
     var old = fac.leader || fac.ruler || (fac.leadership && fac.leadership.ruler) || '';
+    // 原生开局的势力另记首领编号 leaderCharacterId，席位、附身、视角认首领兼看它：有这一格的跟着改，出缺记 null（同死亡落账）
+    var nativeLeaderCid = Object.prototype.hasOwnProperty.call(fac, 'leaderCharacterId');
     var mirrorsAlreadySynced = old === leader && fac.leader === leader && fac.leaderId === leaderId && fac.leaderName === leader && fac.ruler === leader &&
-      fac.leadership && fac.leadership.ruler === leader && fac.leaderInfo && fac.leaderInfo.name === leader && fac.leaderInfo.id === leaderId;
+      fac.leadership && fac.leadership.ruler === leader && fac.leaderInfo && fac.leaderInfo.name === leader && fac.leaderInfo.id === leaderId &&
+      (!nativeLeaderCid || fac.leaderCharacterId === (leaderId || null));
     if (mirrorsAlreadySynced) return false;
     fac.leader = leader;
     fac.leaderId = leaderId;
@@ -635,6 +638,7 @@
     if (!fac.leaderInfo || typeof fac.leaderInfo !== 'object' || Array.isArray(fac.leaderInfo)) fac.leaderInfo = {};
     fac.leaderInfo.name = leader;
     fac.leaderInfo.id = leaderId;
+    if (nativeLeaderCid) fac.leaderCharacterId = leaderId || null;
     if (G && G._turnReport) G._turnReport.push({ type:'faction_update', entity:fac.name || fac.id, field:'leader', old:old, new:leader, reason:reason || '叙事首领补录', turn:G.turn||0 });
     return true;
   }

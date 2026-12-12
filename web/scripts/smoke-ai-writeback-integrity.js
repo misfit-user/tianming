@@ -280,6 +280,24 @@ async function main() {
   check(fac.leader === '韩旷' && army.commander === '韩旷', 'ghost/dead leader or commander must leave prior valid state intact');
   check(invalidRes.applied.failed.length === 5, 'ghost/dead/conflicting leader and commander rejections must all be observable');
 
+  // 原生开局的势力记首领编号 leaderCharacterId，席位、附身、视角认首领兼看它：换首领、出缺都要跟着改，
+  // 不然旧首领照旧被认作首领。用真的席位内核看
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-seat.js'), 'utf8'), ctx, { filename: 'tm-seat.js' });
+  ctx.GM = baseGM({
+    chars: [{ name: '奥巴', id: 'c-ao', alive: true, factionId: 'f-kq' }, { name: '巴达礼', id: 'c-bdl', alive: true, factionId: 'f-kq' }],
+    facs: [{ id: 'f-kq', name: '科尔沁', leaderCharacterId: 'c-ao' }]
+  });
+  const tierOf = (name) => ctx.TM.Seat.of(ctx.GM.chars.find((c) => c.name === name), ctx.GM).tier;
+  check(tierOf('奥巴') === 'sovereign' && tierOf('巴达礼') !== 'sovereign', 'native leader is the sovereign before the change');
+  ctx.applyAITurnChanges({ faction_updates: [{ name: '科尔沁', updates: { leader: '巴达礼' } }] });
+  check(ctx.GM.facs[0].leaderCharacterId === 'c-bdl' && tierOf('巴达礼') === 'sovereign' && tierOf('奥巴') !== 'sovereign', 'native leaderCharacterId must follow the new leader; the old leader is no longer sovereign');
+  ctx.applyAITurnChanges({ faction_updates: [{ name: '科尔沁', updates: { leader: '' } }] });
+  check(ctx.GM.facs[0].leaderCharacterId === null && tierOf('巴达礼') !== 'sovereign' && tierOf('奥巴') !== 'sovereign', 'a vacated native leader clears leaderCharacterId');
+  // 修之前存下的档：别的镜像都已是巴达礼，只有 leaderCharacterId 还是奥巴；再写一次巴达礼就补上
+  ctx.GM.facs[0] = { id: 'f-kq', name: '科尔沁', leaderCharacterId: 'c-ao', leader: '巴达礼', leaderId: 'c-bdl', leaderName: '巴达礼', ruler: '巴达礼', leadership: { ruler: '巴达礼' }, leaderInfo: { name: '巴达礼', id: 'c-bdl' } };
+  ctx.applyAITurnChanges({ faction_updates: [{ name: '科尔沁', updates: { leader: '巴达礼' } }] });
+  check(ctx.GM.facs[0].leaderCharacterId === 'c-bdl' && tierOf('奥巴') !== 'sovereign', 'a stale leaderCharacterId saved before the fix is healed when the same leader is written again');
+
   // C1. validator 抛异常不能再被 catch 后吞掉：严格回合写回必须整批回滚。
   ctx.GM = baseGM({ custom: { score: 10 } });
   ctx._validateLivingActorConsistency = function() { throw new Error('synthetic validator crash'); };

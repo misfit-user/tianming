@@ -4006,8 +4006,8 @@
     },
     {
       "path": "tm-ai-change-narrative.js",
-      "sha256": "23c43a0e1a2f0bca643e49d0f730038a34b10e10cea796aa35e7b995f8297350",
-      "size": 51768
+      "sha256": "04b6aa35cc9a16fee55587f6d86e3b001871fcdc3e32f5cef571d4425bec1f2b",
+      "size": 52176
     },
     {
       "path": "tm-ai-change-pathutils.js",
@@ -6226,7 +6226,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "6149519afe94ddef213864b6674305890bb827769dfb9d63c86ec4516b7795ab",
+      "sha256": "59c60cf847fb5ad5d921fe62b0cfb5847f10116df3c2769f210c889154d99e62",
       "size": 170523
     },
     {

@@ -317,7 +317,7 @@
 
   // 写口拿到的工具箱
   var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
-    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf };
+    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪

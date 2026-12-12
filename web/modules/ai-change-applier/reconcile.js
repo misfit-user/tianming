@@ -150,7 +150,8 @@ export function createReconcile(deps) {
     { flag: '_landFactionSuccession', field: 'faction_succession', land: 'landFactionSuccession', what: 'faction succession' }, // 继承
     // 立国：行上的 factionId、color 是写口定下的新势力编号、颜色（不掷骰，续办重办出同一个）
     { flag: '_landFactionCreate', field: 'faction_create', land: 'landFactionCreate', what: 'faction create',
-      made: function(row) { return { id: row.factionId, color: row.color }; } }
+      made: function(row) { return { id: row.factionId, color: row.color }; } },
+    { flag: '_landFactionDissolve', field: 'faction_dissolve', land: 'landFactionDissolve', what: 'faction dissolve' } // 灭亡
   ];
   function _applyFlaggedFaction(aiOutput, applied, eachRow) {
     if (!aiOutput) return 0;

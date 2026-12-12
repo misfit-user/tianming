@@ -5664,7 +5664,9 @@
         made: function(row) {
           return { id: row.factionId, color: row.color };
         }
-      }
+      },
+      { flag: "_landFactionDissolve", field: "faction_dissolve", land: "landFactionDissolve", what: "faction dissolve" }
+      // 灭亡
     ];
     function _applyFlaggedFaction(aiOutput, applied, eachRow) {
       if (!aiOutput) return 0;

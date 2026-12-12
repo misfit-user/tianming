@@ -1,6 +1,6 @@
 // tm-referee-write-faction.js — 裁判的写口：势力（推演两分·推2b-3）
 //
-// 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国。
+// 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡。
 // 几样要的参数各不一样，并成一个就定不死；一件事仍只有一个写法：首领只经继承改，两方之间的事只经和战。
 // 各方的势力一样对待，玩家那一方也照这几个写口办。
 //
@@ -23,6 +23,15 @@
 // 每次不同）。落账照名字认首领，名册里有同名的分不清，不落；首领眼下领着别的势力的不立（一人领不了两个势力：那个势力改号的
 // 不是立国，他另立门户的先经继承换了那边的首领）。兵马照 0 记：兵归哪方以军为准，另写（不照 createFaction 缺省的一万凭空记）。
 // 地盘、与各方的关系也不在这一笔里。结案核不做：校验器现在的扫法扫不到立国。
+//
+// 灭亡（fall）：一个势力亡了。折成 faction_dissolve 的一条，经 applyAITurnChanges 在一次原子写里落：
+//   1. 严格预检（落账器 reconcile.js 的灭亡闸）：势力在册、不是玩家那一方、有缘由，亡于谁认得出；
+//   2. 落账：回写里势力覆灭那段（tm-endturn-apply.js 的 landFactionDissolve，过回合的回写照旧逐条调它）——亡于谁的涨实力、兵马，
+//      这一方的人经 FactionMembership 改归属（被征服、被并入的归亡于的那一方，掉忠诚、添压力），出逃的记下，最后经势力唯一的
+//      注销入口（TM.Factions.removeFaction）把势力连同它的军、战事、盟约、关系、地盘归属一并清算，事件簿、起居注各记一笔。
+//      设 _landFactionDissolve 让它在同一次原子写里落，没落成的整批回滚。
+// 落账照名号认势力、亡于谁，照名字认出逃的人，同名的分不清，不落；势力没编号的注销不了，不落。亡了的势力从势力册除去，世上
+// 不留底：再写一次认不出，照认不出回（不会落两次）。首领下落只进事件簿。结案核不做：校验器现在的扫法扫不到灭亡。
 (function(global) {
   'use strict';
   var Referee = global.TM && global.TM.Referee;
@@ -35,7 +44,8 @@
 
   // 落账给的原因，换成模型看得懂的话
   var SAID = { 'faction succession did not apply': '继统落账没有落下', 'faction succession pipeline unavailable': '继统落账没装上',
-    'faction create did not apply': '立国落账没有落下', 'faction create pipeline unavailable': '立国落账没装上' };
+    'faction create did not apply': '立国落账没有落下', 'faction create pipeline unavailable': '立国落账没装上',
+    'faction dissolve did not apply': '灭亡落账没有落下', 'faction dissolve pipeline unavailable': '灭亡落账没装上' };
   function whyNot(failed) {
     return '落账没收，整笔没落：' + failed.map(function(f) { var why = String(f && (f.reason || f.code) || ''); return SAID[why] || why; }).join('；').slice(0, 200);
   }
@@ -236,5 +246,185 @@
     },
     look: lookEstablish,
     run: runEstablish
+  });
+
+  // ─── 灭亡 ───
+  // 怎么亡的：回写那段认得的五种（cause）。被征服、被并入的，人、地盘归亡于的那一方；内部崩解、分崩离析没有亡于谁；
+  // 被取代的亡于谁只记进事件簿，人、地盘不随它走
+  var FALL = { '被征服': 'conquered', '被并入': 'absorbed', '内部崩解': 'collapsed', '分崩离析': 'seceded_all', '被取代': 'replaced' };
+  var TAKEN = { conquered: true, absorbed: true }, ALONE = { collapsed: true, seceded_all: true };
+  var SHOWN = 12; // 回执里列名的人数，多了写「等几位」（账簿里记全）
+
+  // 认一个势力：灭亡落账照名号认势力、亡于谁（landFactionDissolve），势力册里同名的分不清，不落
+  function oneFac(kit, ref, what) {
+    var at = kit.find('fac', ref);
+    if (!at.it) return { reason: what + kit.missText('fac', ref, at) + '。这笔不落' };
+    if (at.namesakes.length) {
+      return { reason: what + '势力册里还有同名的 ' + at.namesakes.map(function(f) { return kit.facLabel(f, true); }).join('；') +
+        '。灭亡落账照名号认势力，分不清是哪一个，这笔不落' };
+    }
+    return { it: at.it };
+  }
+
+  function lookFall(input, kit) {
+    var str = kit.str;
+    var got = oneFac(kit, input.faction, '');
+    if (!got.it) return { stop: { ok: false, reason: got.reason } };
+    var fac = got.it, name = str(fac.name);
+    if (fac.isPlayer || fac === kit.playerFac()) return { stop: { ok: false, reason: kit.facLabel(fac, true) + '是玩家那一方，不许灭：玩家那一方亡了照终局办，不经写口。这笔不落' } };
+    if (fac.id == null || !str(fac.id)) return { stop: { ok: false, reason: name + '在势力册里没有编号，灭亡落账注销不了，这笔不落' } };
+    var how = FALL[str(input.how)];
+    if (!how) return { stop: { ok: false, reason: '怎么亡的要写' + Object.keys(FALL).join('、') + '之一，这笔不落' } };
+    var by = null;
+    if (str(input.by)) {
+      if (ALONE[how]) {
+        return { stop: { ok: false, reason: str(input.how) + '的不写亡于谁：被别的势力打下来的写被征服，并进去的写被并入，叫别的势力取而代之的写被取代。这笔不落' } };
+      }
+      var won = oneFac(kit, input.by, '亡于谁：');
+      if (!won.it) return { stop: { ok: false, reason: won.reason } };
+      by = won.it;
+      if (by === fac) return { stop: { ok: false, reason: '亡于谁写的就是' + name + '自己，这笔不落' } };
+    } else if (TAKEN[how]) {
+      return { stop: { ok: false, reason: str(input.how) + '的要写亡于谁（编号或全名），这笔不落' } };
+    }
+    // 出逃的人：落账照名字认（findCharByName），同名的分不清；要是亡了的那一方在世的人，写两遍的会扣两回忠诚
+    var fled = [];
+    if (input.fled != null) {
+      if (!Array.isArray(input.fled)) return { stop: { ok: false, reason: '出逃的人写成一列（编号或全名），这笔不落' } };
+      for (var i = 0; i < input.fled.length; i++) {
+        var f = kit.find('char', input.fled[i]);
+        if (!f.it) return { stop: { ok: false, reason: '出逃的人：' + kit.missText('char', input.fled[i], f) + '。这笔不落' } };
+        var ch = f.it;
+        if (f.namesakes.length) {
+          return { stop: { ok: false, reason: '出逃的人：名册里还有同名的 ' + f.namesakes.map(function(c) { return kit.label(c, true); }).join('；') +
+            '。落账照名字认出逃的人，分不清是哪一位，这笔不落' } };
+        }
+        if (fled.indexOf(ch) >= 0) return { stop: { ok: false, reason: '出逃的人里' + kit.label(ch) + '写了两遍，这笔不落' } };
+        if (kit.dead(ch)) return { stop: { ok: false, reason: kit.label(ch, true) + '已殁，逃不了。这笔不落' } };
+        if (kit.sideOf(ch) !== name) return { stop: { ok: false, reason: kit.label(ch) + '不是' + name + '的人，出逃的人写亡了的那一方的。这笔不落' } };
+        fled.push(ch);
+      }
+    }
+    var reason = str(input.reason);
+    if (!reason) return { stop: { ok: false, reason: '缺缘由，这笔不落' } };
+    var keys = [kit.facKey(fac)];
+    if (by) keys.push(kit.facKey(by));
+    fled.forEach(function(c) { keys.push(kit.keyOf(c)); });
+    return { keys: keys, fac: fac, how: how, by: by, fate: str(input.fate), fled: fled, reason: reason };
+  }
+
+  function runFall(input, kit, how) {
+    var str = kit.str, L = how.look, fac = L.fac, by = L.by, g = kit.world();
+    var name = str(fac.name), id = str(fac.id), taken = !!(by && TAKEN[L.how]);
+    var num = function(v) { return typeof v === 'number' ? String(v) : '未记'; };
+    var n0 = function(v) { return typeof v === 'number' ? v : null; };
+    var mine = function(list) { return (list || []).filter(function(x) { return x && kit.sideOf(x) === name; }); };
+    // 落之前记下：这一方的人（落了以后各归哪里、忠诚掉多少照它比）、首领、亡于谁的实力兵马、军、战事、盟约各有几样（落了少了的就是随之除去的）、这一方的地盘
+    var folk = mine(g.chars).map(function(c) { return { c: c, loyalty: c.loyalty }; });
+    var lead = kit.leaderOf(fac), won = by ? { strength: by.strength, military: by.militaryStrength } : null;
+    var armies = (g.armies || []).length, wars = (g.activeWars || []).length, pacts = (g.treaties || []).length;
+    var owned = g._provinceToFaction || {};
+    var lands = Object.keys(owned).filter(function(k) { var v = str(owned[k]); return v === name || v === id; });
+    var row = { name: name, factionId: id, cause: L.how, reason: L.reason };
+    if (by) row.conqueror = str(by.name);
+    if (L.fate) row.leaderFate = L.fate;
+    if (L.fled.length) row.refugees = L.fled.map(function(c) { return str(c.name); });
+    var landed = kit.applyField('faction_dissolve', JSON.parse(JSON.stringify(row)), { _landFactionDissolve: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    // 落了以后读实数
+    g = kit.world();
+    var winner = by ? (kit.find('fac', by.id != null ? str(by.id) : str(by.name)).it || by) : null;
+    var lines = [kit.facLabel(fac, true) + '亡了：' + str(input.how) + (by ? '，亡于' + str(by.name) : '') + '。'];
+    if (taken) {
+      lines.push(str(winner.name) + '实力 ' + num(won.strength) + ' → ' + num(winner.strength) +
+        (winner.militaryStrength !== won.military ? '，兵马 ' + num(won.military) + ' → ' + num(winner.militaryStrength) : '') + '。');
+    } else if (by) {
+      lines.push(str(by.name) + '只记进事件簿，人、地盘不随它走，要归它的另写。');
+    }
+    // 人：各归哪里，忠诚掉了的写实数；出逃的标出来
+    var living = folk.filter(function(p) { return !kit.dead(p.c); }), groups = {}, order = [];
+    living.forEach(function(p) {
+      var to = kit.sideOf(p.c);
+      if (!groups[to]) { groups[to] = []; order.push(to); }
+      groups[to].push(p);
+    });
+    var who = function(p) {
+      var bits = [];
+      if (L.fled.indexOf(p.c) >= 0) bits.push('出逃');
+      if (p.c.loyalty !== p.loyalty) bits.push('忠诚 ' + num(p.loyalty) + ' → ' + num(p.c.loyalty));
+      return str(p.c.name) + (bits.length ? '（' + bits.join('，') + '）' : '');
+    };
+    if (!living.length) lines.push(name + '名下没有在世的人。');
+    order.forEach(function(to) {
+      var ps = groups[to];
+      lines.push(name + '的人' + (to === name ? '仍记在' + name + '名下：' : to === '无所属' ? '散了，归无所属：' : '归了' + to + '：') +
+        ps.slice(0, SHOWN).map(who).join('、') + (ps.length > SHOWN ? '等 ' + ps.length + ' 位' : '（' + ps.length + ' 位）') +
+        (taken && to === str(winner.name) ? '，归过去的照规矩掉忠诚、添压力' : '') + '。');
+    });
+    var dead = folk.filter(function(p) { return kit.dead(p.c); }), deadTo = {};
+    dead.forEach(function(p) { var to = kit.sideOf(p.c); deadTo[to] = (deadTo[to] || 0) + 1; });
+    Object.keys(deadTo).forEach(function(to) {
+      lines.push('已殁的 ' + deadTo[to] + ' 位' + (to === name ? '仍记在' + name + '名下' : to === '无所属' ? '改记成无所属' : '也改记到了' + to) + '。');
+    });
+    if (lead) {
+      var side = kit.sideOf(lead);
+      lines.push('首领' + str(lead.name) + '：' + (L.fate ? '下落记「' + L.fate + '」，只进事件簿（人怎样以名册为准，死了的另调生死）；' : '') +
+        '眼下' + (kit.dead(lead) ? '已殁' : '在世，' + (side === '无所属' ? '无所属' : '归' + side)) + '。');
+    } else if (L.fate) {
+      lines.push('首领出缺，写的下落「' + L.fate + '」只进事件簿。');
+    }
+    var cut = [], a = armies - (g.armies || []).length, w = wars - (g.activeWars || []).length, t = pacts - (g.treaties || []).length;
+    if (a) cut.push('军 ' + a + ' 支' + (taken ? '（不归' + str(winner.name) + '）' : ''));
+    if (w) cut.push('战事 ' + w + ' 起');
+    if (t) cut.push('盟约 ' + t + ' 条');
+    if (cut.length) lines.push('随之除去：' + cut.join('、') + '。');
+    if (lands.length) {
+      var now = g._provinceToFaction || {}, bits = [];
+      var to = taken ? lands.filter(function(k) { var v = str(now[k]); return v === str(winner.name) || (winner.id != null && v === str(winner.id)); }).length : 0;
+      var empty = lands.filter(function(k) { return !str(now[k]); }).length, rest = lands.length - to - empty;
+      if (to) bits.push([to, '归了' + str(winner.name)]);
+      if (empty) bits.push([empty, '空出，归谁另写']);
+      if (rest) bits.push([rest, '另有归属']);
+      lines.push('地盘 ' + lands.length + ' 处' + (bits.length === 1 ? bits[0][1] : '：' + bits.map(function(b) { return b[0] + ' 处' + b[1]; }).join('，')) + '。');
+    }
+    return {
+      ok: true, changed: true, text: lines.join(''),
+      entry: {
+        faction: { id: fac.id, name: name }, how: str(input.how),
+        by: by ? { id: by.id, name: str(by.name), taken: taken,
+          strength: { from: n0(won.strength), to: n0(winner.strength) }, military: { from: n0(won.military), to: n0(winner.militaryStrength) } } : null,
+        leader: lead ? { id: lead.id, name: str(lead.name), fate: L.fate || null, dead: kit.dead(lead), side: kit.sideOf(lead) } : null,
+        people: living.map(function(p) {
+          return { id: p.c.id, name: str(p.c.name), to: kit.sideOf(p.c), fled: L.fled.indexOf(p.c) >= 0, loyalty: { from: n0(p.loyalty), to: n0(p.c.loyalty) } };
+        }),
+        dead: dead.length, armies: a, wars: w, treaties: t, lands: lands.length, row: row
+      }
+    };
+  }
+
+  Referee.Writes.define({
+    name: 'fall',
+    field: 'faction_dissolve',
+    description: '灭亡：一个势力亡了——怎么亡的、亡于谁、首领下落、出逃的人、缘由。各方的势力都认，写编号或全名；玩家那一方不许灭（亡了照终局办）。' +
+      '被征服、被并入的要写亡于谁：人、地盘归它，它的实力照亡国的四成涨（到 100 为止）、兵马照三成涨，归过去的人照规矩掉忠诚、添压力；' +
+      '内部崩解、分崩离析的不写亡于谁；被取代的亡于谁只记进事件簿。这几样人归无所属，地盘空出。亡国的军一并除去，与它的战事、盟约一并了结。' +
+      '首领下落只进事件簿，首领死了的另调生死；出逃的人写亡了的那一方在世的人，记作出逃，忠诚再掉 10。' +
+      '势力册里同名的分不清，不落。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    parameters: {
+      type: 'object',
+      properties: {
+        faction: { type: 'string', description: '哪个势力亡了：编号或全名' },
+        how: { type: 'string', enum: Object.keys(FALL), description: '怎么亡的' },
+        by: { type: 'string', description: '亡于谁：编号或全名；被征服、被并入的必写，内部崩解、分崩离析的不写' },
+        fate: { type: 'string', description: '首领下落（降、被擒、出奔……），只记进事件簿' },
+        fled: { type: 'array', items: { type: 'string' }, description: '出逃的人：亡了的那一方在世的人，编号或全名' },
+        reason: { type: 'string', description: '缘由：这回合怎么亡的，前因后果' },
+        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+      },
+      required: ['faction', 'how', 'reason'],
+      additionalProperties: false
+    },
+    look: lookFall,
+    run: runFall
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7,7 +7,8 @@
 const vm = require('vm');
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
-const BEFORE = ['tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-faction-membership.js', 'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
+const BEFORE = ['tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-membership.js',
+  'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
 const AFTER = ['tm-referee-writes.js', 'tm-referee-write-faction.js'];
 
@@ -57,11 +58,23 @@ function load(url) {
   });
   c.GM = world();
   c.P = Object.assign(c.P, { playerInfo: { characterName: '朱由检' } });
+  c.buildIndices(); // 游戏里开局就建好名册索引（落账回滚后也重建），比「世界原样」从建好的样子比
   c.events = events;
   return c;
 }
 const fac = (c, name) => c.GM.facs.find((f) => f.name === name);
 const person = (c, name) => c.GM.chars.find((ch) => ch.name === name);
+// 灭亡要看的几样：兵马、忠诚、军、战事、盟约、地盘归属
+function fallWorld(c) {
+  Object.assign(fac(c, '后金'), { militaryStrength: 20000 });
+  Object.assign(fac(c, '明'), { militaryStrength: 50000 });
+  person(c, '皇太极').loyalty = 70;
+  person(c, '代善').loyalty = 60;
+  c.GM.armies.push({ id: 'a-bq', name: '八旗', faction: '后金', soldiers: 60000 }, { id: 'a-gn', name: '关宁军', faction: '明', soldiers: 80000 });
+  c.GM.activeWars.push({ id: 'w-lz', attacker: '后金', defender: '明', since: 1 });
+  c.GM.treaties = [{ id: 't-kq', parties: ['后金', '科尔沁'], type: '同盟' }];
+  c.GM._provinceToFaction = { '辽东': '后金', '建州': '后金', '辽西': '明' };
+}
 // 测试自备的「查」（正式的查的工具是推3 的事）：给模型看一样东西的现值（「fac:后金」「char:代善」），记进这条对话看过的
 function peek(c) {
   return {
@@ -91,7 +104,9 @@ function direct(c, name) {
     }
   };
 }
-const snap = (c) => JSON.stringify(c.GM);
+// 世界的快照：键排了序比（回滚后重建索引，那几格删了再加，先后会变，值不变）
+const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { o[k] = sorted(v[k]); return o; }, {}) : v;
+const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
 
 (async () => {
   await test('继承经写口落账：查过势力和人再写；首领连各处镜像换了，继统稳定照轻重折算，史事、事件簿各记一笔；回执写前后实数，账簿记在那件下', async () => {
@@ -337,6 +352,135 @@ const snap = (c) => JSON.stringify(c.GM);
     const r = direct(c, 'establish').call({ name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '据皮岛自立' });
     need(r.ok && r.changed && r.text.includes('从明分出：明政治统一 0 → 0，实力 0 → 0。'), r.text || r.reason);
     eq([fac(c, '明').cohesion.political, fac(c, '明').strength], [0, 0]);
+  });
+
+  await test('灭亡经写口落账：查过亡国、亡于谁、出逃的人再写；亡国出了势力册，人归了亡于的那一方、掉忠诚，出逃的记下，军、战事、盟约一并清算，地盘归过去；回执写前后实数，账簿记在那件下', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { ref: 'fac:后金' }], ['peek', { ref: 'fac:明' }], ['peek', { ref: 'char:皇太极' }]]),
+      m.use([['fall', { faction: '后金', how: '被征服', by: '明', fate: '出奔漠北', fled: ['皇太极'], reason: '袁崇焕直捣沈阳，后金土崩' }]]),
+      m.use([['close', { id: 'm1', account: '后金亡' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url);
+    fallWorld(c);
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '辽东' }], firstMessage: '这次推演的案单：\n- m1「辽东」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'fall');
+    eq(rows.map((x) => x.tag), ['已落']);
+    need(rows[0].content === '【回执 r5·已落】后金〔f-hj〕亡了：被征服，亡于明。明实力 80 → 100，兵马 50000 → 56000。' +
+      '后金的人归了明：皇太极（出逃，忠诚 70 → 35）、代善（忠诚 60 → 35）、多尔衮（忠诚 未记 → 25）、王忠（忠诚 未记 → 25）（4 位），归过去的照规矩掉忠诚、添压力。' +
+      '已殁的 1 位也改记到了明。首领皇太极：下落记「出奔漠北」，只进事件簿（人怎样以名册为准，死了的另调生死）；眼下在世，归明。' +
+      '随之除去：军 1 支（不归明）、战事 1 起、盟约 1 条。地盘 2 处归了明。\n记在 m1「辽东」下。', rows[0].content);
+    need(!fac(c, '后金'), '后金出了势力册');
+    const ming = fac(c, '明');
+    eq([ming.strength, ming.militaryStrength, ming.historicalEvents], [100, 56000, [{ turn: 5, event: '吞并后金', impact: '国力增强' }]]);
+    eq(['皇太极', '代善', '多尔衮', '努尔哈赤'].map((n) => [person(c, n).faction, person(c, n).factionId, person(c, n)._formerFaction]),
+      [['明', 'f-ming', '后金'], ['明', 'f-ming', '后金'], ['明', 'f-ming', '后金'], ['明', 'f-ming', '后金']]);
+    const htj = person(c, '皇太极');
+    eq([htj._refugee, htj._refugeeTurn, htj.loyalty, htj.stress], [true, 5, 35, 30]);
+    eq([c.GM.armies.map((a) => a.name), c.GM.activeWars, c.GM.treaties, c.GM._provinceToFaction], [['关宁军'], [], [], { '辽东': '明', '建州': '明', '辽西': '明' }]);
+    need(c.events.includes('势力：【势力覆灭】后金被征服（为明所终）——首脑:出奔漠北：袁崇焕直捣沈阳，后金土崩'), c.events.join('\n'));
+    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.faction, e.how, e.by, e.leader, e.people.map((p) => [p.id, p.to, p.fled, p.loyalty.to]), e.dead, e.armies, e.wars, e.treaties, e.lands, e.receipt]),
+      [['fall', 'faction_dissolve', { id: 'f-hj', name: '后金' }, '被征服',
+        { id: 'f-ming', name: '明', taken: true, strength: { from: 80, to: 100 }, military: { from: 50000, to: 56000 } },
+        { id: 'c-htj', name: '皇太极', fate: '出奔漠北', dead: false, side: '明' },
+        [['c-htj', '明', true, 35], ['c-ds', '明', false, 35], ['c-dge', '明', false, 25], ['c-wz2', '明', false, 25]], 1, 1, 1, 1, 2, 'r5']]);
+  });
+
+  await test('灭亡不落的：认不出、同名的势力；玩家那一方（旧档势力上没有玩家标记的，照玩家信息里写的势力认）；没编号的；怎么亡的写错；被征服没写亡于谁、崩解写了亡于谁、亡于谁认不出、同名、是自己；出逃的人不成列、认不出、同名、已殁、不是那一方的、写两遍；缺缘由。世界原样，账簿不记', async () => {
+    const c = load();
+    c.GM.facs.push({ id: 'f-kq2', name: '科尔沁' }, { name: '察哈尔', leader: '林丹汗' });
+    const d = direct(c, 'fall');
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ faction: '后金', how: '被征服', by: '明', reason: '后金土崩' }, input)); return [r.ok, r.changed, r.reason || r.text]; };
+    eq(said({ faction: '后晋' }), [false, false, '未找到势力「后晋」；近似：后金。这笔不落']);
+    eq(said({ faction: '科尔沁' }), [false, false, '各势力里有2个「科尔沁」：科尔沁〔f-kq〕；科尔沁〔f-kq2〕。这笔不落']);
+    eq(said({ faction: 'f-kq2' }), [false, false, '势力册里还有同名的 科尔沁〔f-kq〕。灭亡落账照名号认势力，分不清是哪一个，这笔不落']);
+    eq(said({ faction: '明', by: '后金' }), [false, false, '明〔f-ming〕是玩家那一方，不许灭：玩家那一方亡了照终局办，不经写口。这笔不落']);
+    delete fac(c, '明').isPlayer; c.P.playerInfo.factionName = '明';
+    eq(said({ faction: '明', by: '后金' }), [false, false, '明〔f-ming〕是玩家那一方，不许灭：玩家那一方亡了照终局办，不经写口。这笔不落']);
+    fac(c, '明').isPlayer = true; delete c.P.playerInfo.factionName;
+    eq(said({ faction: '察哈尔' }), [false, false, '察哈尔在势力册里没有编号，灭亡落账注销不了，这笔不落']);
+    eq(said({ how: '亡了' }), [false, false, '怎么亡的要写被征服、被并入、内部崩解、分崩离析、被取代之一，这笔不落']);
+    eq(said({ by: ' ' }), [false, false, '被征服的要写亡于谁（编号或全名），这笔不落']);
+    eq(said({ how: '内部崩解' }), [false, false, '内部崩解的不写亡于谁：被别的势力打下来的写被征服，并进去的写被并入，叫别的势力取而代之的写被取代。这笔不落']);
+    eq(said({ by: '大明' }), [false, false, '亡于谁：未找到势力「大明」；近似：明。这笔不落']);
+    eq(said({ by: 'f-kq' }), [false, false, '亡于谁：势力册里还有同名的 科尔沁〔f-kq2〕。灭亡落账照名号认势力，分不清是哪一个，这笔不落']);
+    eq(said({ by: '后金' }), [false, false, '亡于谁写的就是后金自己，这笔不落']);
+    eq(said({ fled: '皇太极' }), [false, false, '出逃的人写成一列（编号或全名），这笔不落']);
+    eq(said({ fled: ['黄太极'] }), [false, false, '出逃的人：未找到「黄太极」；近似：皇太极（后金·大汗）。这笔不落']);
+    eq(said({ fled: ['c-wz2'] }), [false, false, '出逃的人：名册里还有同名的 王忠（明·知县）〔c-wz1〕。落账照名字认出逃的人，分不清是哪一位，这笔不落']);
+    eq(said({ fled: ['努尔哈赤'] }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，逃不了。这笔不落']);
+    eq(said({ fled: ['毛文龙'] }), [false, false, '毛文龙（明·东江总兵）不是后金的人，出逃的人写亡了的那一方的。这笔不落']);
+    eq(said({ fled: ['皇太极', 'c-htj'] }), [false, false, '出逃的人里皇太极（后金·大汗）写了两遍，这笔不落']);
+    eq(said({ reason: ' ' }), [false, false, '缺缘由，这笔不落']);
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('内部崩解的：人归无所属，地盘空出，首领是别的方的人的归属不动；被取代的亡于谁只记进事件簿，人、地盘不随它走。亡了再写一次认不出，不会落两次', async () => {
+    const c = load();
+    c.GM._provinceToFaction = { '皮岛': '东江镇' };
+    c.GM.chars.push({ id: 'c-kyd', name: '孔有德', alive: true, title: '参将', faction: '东江镇', loyalty: 40 });
+    const d = direct(c, 'fall');
+    const a = d.call({ faction: '东江镇', how: '内部崩解', fate: '被袁崇焕斩于双岛', reason: '毛文龙被斩，东江诸将星散' });
+    need(a.ok && a.changed && a.text === '东江镇〔f-dj〕亡了：内部崩解。东江镇的人散了，归无所属：孔有德（1 位）。' +
+      '首领毛文龙：下落记「被袁崇焕斩于双岛」，只进事件簿（人怎样以名册为准，死了的另调生死）；眼下在世，归明。地盘 1 处空出，归谁另写。\n记在 m1「甲」下。', a.text || a.reason);
+    need(!fac(c, '东江镇'), '东江镇出了势力册');
+    eq([person(c, '孔有德').faction, person(c, '孔有德').loyalty, person(c, '毛文龙').faction, c.GM._provinceToFaction], ['', 40, '明', {}]);
+    const again = d.call({ faction: '东江镇', how: '内部崩解', reason: '再写一次' });
+    eq([again.ok, again.changed, again.reason], [false, false, '未找到势力「东江镇」；各势力里没有相近的名字。这笔不落']);
+    const b = d.call({ faction: '建州旧部', how: '被取代', by: '后金', reason: '旧部尽归后金' });
+    need(b.ok && b.changed && b.text === '建州旧部〔f-jz〕亡了：被取代，亡于后金。后金只记进事件簿，人、地盘不随它走，要归它的另写。建州旧部名下没有在世的人。首领努尔哈赤：眼下已殁。\n记在 m1「甲」下。', b.text || b.reason);
+    eq([!!fac(c, '建州旧部'), fac(c, '后金').strength], [false, 60]);
+    need(c.events.includes('势力：【势力覆灭】建州旧部被取代（为后金所终）：旧部尽归后金'), c.events.join('\n'));
+    eq(d.w.book.size(), 2);
+  });
+
+  await test('灭亡落账器没落成的整笔不落：落法没装上；落了一半出错（事件簿记不上）整批回滚，势力、人、军、战事、地盘都原样，账簿不记', async () => {
+    const c = load();
+    fallWorld(c);
+    const d = direct(c, 'fall');
+    const before = snap(c);
+    delete c.TM.Endturn.AI.apply.landFactionDissolve;
+    const r = d.call({ faction: '后金', how: '被征服', by: '明', reason: '后金土崩' });
+    need(!r.ok && r.reason === '落账没收，整笔没落：灭亡落账没装上', r.reason);
+    need(snap(c) === before, '世界原样');
+    const c2 = load();
+    fallWorld(c2);
+    const d2 = direct(c2, 'fall');
+    const before2 = snap(c2);
+    let half = null; // 出错那一刻势力已注销、人已归了明、军已除去：是落了一半再回滚
+    c2.addEB = () => { half = [!!fac(c2, '后金'), person(c2, '代善').faction, c2.GM.armies.length]; throw new Error('事件簿记不上'); };
+    const r2 = d2.call({ faction: '后金', how: '被征服', by: '明', reason: '后金土崩' });
+    need(!r2.ok && r2.reason === '落账没收，整笔没落：事件簿记不上', r2.reason);
+    eq(half, [false, '明', 1]);
+    need(snap(c2) === before2, '世界原样');
+    eq([d.w.book.size(), d2.w.book.size()], [0, 0]);
+  });
+
+  await test('不设开关的批（过回合的主写回）落账器照旧不落灭亡：过回合由回写那段落，免得各落一次', async () => {
+    const c = load();
+    c.applyAITurnChanges({ faction_dissolve: [{ name: '后金', cause: 'conquered', conqueror: '明', reason: '后金土崩' }] });
+    need(!!fac(c, '后金'), '不设开关不落灭亡');
+    eq([person(c, '代善').faction, fac(c, '明').strength], ['后金', 80]);
+  });
+
+  await test('灭亡先看后写：亡国、亡于谁、出逃的人没看过就写，这笔先不落，回执给几样的现值；看过以后照落', async () => {
+    const c = load();
+    const d = direct(c, 'fall');
+    const input = { faction: '后金', how: '被征服', by: '明', fled: ['皇太极'], reason: '后金土崩' };
+    const a = d.call(input, { look: false });
+    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕：首领皇太极，继统稳定 40（这次对话里你还没看过）；明〔f-ming〕：首领朱由检，继统稳定未记（这次对话里你还没看过）；' +
+      '皇太极（后金·大汗）〔c-htj〕：在世（这次对话里你还没看过）。照现值再写一次就落', a.reason);
+    need(!!fac(c, '后金'), '先不落');
+    const b = d.call(input, { look: false });
+    need(b.ok && b.changed && b.text.startsWith('后金〔f-hj〕亡了：被征服，亡于明。'), b.text || b.reason);
   });
 
   console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');

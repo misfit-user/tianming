@@ -3126,8 +3126,8 @@
     },
     {
       "path": "generated/tm-ai-change-applier.bundle.js",
-      "sha256": "a03c6356cd885acbb60a5f70438f152649f4b4eacb09604b769ef73d82a793b2",
-      "size": 409480
+      "sha256": "2ba2d7f09d914a6274bbb60daa1771ca3895e155d81f25caadedcc09a09dff44",
+      "size": 409618
     },
     {
       "path": "icon.png",
@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "0f11ac4187a1813e90bc6af084168142f5d4b247450cf42084ccd52f6687511a",
-      "size": 105774
+      "sha256": "5e473e8701e584e883a8757b095d4f51c7df66fa45d82a66fbf0595e9cc534a3",
+      "size": 105771
     },
     {
       "path": "INDEX.md",
@@ -3596,8 +3596,8 @@
     },
     {
       "path": "modules/ai-change-applier/core.js",
-      "sha256": "244128d592e1aff70ab261d6579e1b97cb267ccb47bab353e5919fa5ba3730d5",
-      "size": 192113
+      "sha256": "610f8915363291e08e68b0852570a2c1c5f4aed1349688d75b801ede0e10adc3",
+      "size": 192122
     },
     {
       "path": "modules/ai-change-applier/fiscal-posting.js",
@@ -3626,8 +3626,8 @@
     },
     {
       "path": "modules/ai-change-applier/reconcile.js",
-      "sha256": "b76def287e5ec237a875923dabe252b70f2c71c925dcc07c8e1740a3db3ca75b",
-      "size": 120096
+      "sha256": "a91aa4b518ffd9ec7887013b022992b43ef274eb2e18c78eea9409a69119ca2e",
+      "size": 120226
     },
     {
       "path": "modules/ai-change-applier/validators.js",
@@ -4666,8 +4666,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "bc13fd5d7ea4f3e1fb7da4045d0242a5a443ba9961a106c7f833ec393f3e5697",
-      "size": 328326
+      "sha256": "ab8c8f7f2178eb78f223e1562ce8a16e410a9cab81fb6bd1acc6457e056d4747",
+      "size": 328386
     },
     {
       "path": "tm-endturn-core.js",
@@ -6031,13 +6031,13 @@
     },
     {
       "path": "tm-referee-write-faction.js",
-      "sha256": "78774887e245fc069106931adad674cae88076489099fe0dd1bf107adf94ed07",
-      "size": 17644
+      "sha256": "1283d8ed7cf7c3b41e4abefc78aa91c5112ede78b33b52fe712b64724163bd81",
+      "size": 31695
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "4f25244f9aeb7db65adf4676c26fd260e65cd8de2e09badd3913363307e3bed7",
-      "size": 35335
+      "sha256": "5ab05fa70768562effdcdbfff373efa25727e500499b96c7ba1508af86f3c37c",
+      "size": 35357
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6226,8 +6226,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "088ff6c8fab74402208e519172e8d2048125676bff37a706815d1fb245c7d5f9",
-      "size": 170524
+      "sha256": "b82ce6a86aa6af180164b0eac592538b0527e9e64b8101b7973dafd76db5a45f",
+      "size": 170521
     },
     {
       "path": "tm-start-selector.js",

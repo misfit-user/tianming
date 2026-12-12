@@ -292,6 +292,83 @@
     return true;
   }
   ns.landFactionCreate = _tmLandFactionCreate;
+  // 势力覆灭（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「灭亡」经落账器在一次原子写里调它
+  //   （设 _landFactionDissolve，web/modules/ai-change-applier/core.js）。落了回 true；缺名、认不出势力、玩家那一方（照旧记一笔拒绝），不落；
+  //   注销不了（势力没编号、生命周期入口没装上）抛错
+  function _tmLandFactionDissolve(fd) {
+    if (!fd || !fd.name) return;
+    if (!Array.isArray(GM.facs)) return;
+    var fObj = GM.facs.find(function(f){return f.name === fd.name;});
+    if (!fObj) return;
+    if (fObj.isPlayer) { addEB('势力', '【拒绝】不得在 faction_dissolve 中灭玩家势力'); return; }
+    fObj._dissolvedTurn = GM.turn;
+    fObj._dissolveCause = fd.cause;
+    // 征服者处理
+    if (fd.conqueror && (fd.cause === 'conquered' || fd.cause === 'absorbed')) {
+      var _con = GM.facs.find(function(f){return f.name === fd.conqueror;});
+      if (_con) {
+        _con.strength = Math.min(100, (_con.strength||50) + Math.floor((fObj.strength||30) * 0.4));
+        if (fObj.militaryStrength) _con.militaryStrength = (_con.militaryStrength||0) + Math.floor(fObj.militaryStrength * 0.3);
+        if (!Array.isArray(_con.historicalEvents)) _con.historicalEvents = [];
+        _con.historicalEvents.push({ turn: GM.turn, event: '吞并' + fd.name, impact: '国力增强' });
+      }
+    }
+    // 角色处理·走 Membership API (Slice D/F)
+    if (GM.chars) {
+      var _affected = GM.chars.filter(function(c){return c.faction === fd.name;});
+      _affected.forEach(function(c){ c._formerFaction = fd.name; });
+      var _newFac = (fd.cause === 'conquered' || fd.cause === 'absorbed') ? (fd.conqueror || '') : '';
+      if (typeof window !== 'undefined' && window.TM && TM.FactionMembership) {
+        TM.FactionMembership.bulkReassignChars(function(c){return c.faction === fd.name;}, _newFac, {
+          reason: '势力解散·' + (fd.cause||'') + (_newFac?'→' + _newFac:'')
+        });
+      } else {
+        _affected.forEach(function(c){ c.faction = _newFac; });
+      }
+      if (_newFac) {
+        _affected.forEach(function(c){
+          _tmApplyLoyaltyDelta(c, -25, '势力被征服', 'faction-dissolve-conquered');
+          c.stress = Math.min(100, (c.stress||0) + 30);
+        });
+      }
+      if (typeof NpcMemorySystem !== 'undefined') {
+        _affected.forEach(function(c){
+          NpcMemorySystem.remember(c.name, fd.name + '亡国：' + (fd.cause||'') + '——' + (fd.leaderFate||''), '悲', 8);
+        });
+      }
+    }
+    // 出逃核心人物
+    if (Array.isArray(fd.refugees)) {
+      fd.refugees.forEach(function(nm) {
+        var _r = findCharByName(nm);
+        if (_r) { _r._refugee = true; _r._refugeeTurn = GM.turn; _tmApplyLoyaltyDelta(_r, -10, '\u52BF\u529B\u8986\u706D\u51FA\u9003', 'faction-dissolve-refugee'); }
+      });
+    }
+    // 势力主实体最后注销；战争、围城、军队、条约、停战、关系、外交待办、占领和索引由唯一入口一并清算。
+    var _factionLifecycle = (typeof TM !== 'undefined' && TM.Factions) || null;
+    if (!_factionLifecycle || typeof _factionLifecycle.removeFaction !== 'function') {
+      throw new Error('势力消亡缺少统一生命周期入口');
+    }
+    var _dissolvingFaction = (GM.facs || []).find(function(f) { return f && f.name === fd.name; });
+    var _transferFaction = _newFac && (GM.facs || []).find(function(f) { return f && f.name === _newFac; });
+    var _removeFactionResult = _factionLifecycle.removeFaction(
+      _dissolvingFaction ? (_dissolvingFaction.id || _dissolvingFaction) : fd.name,
+      {
+        world: GM,
+        reason: 'faction_' + (fd.cause || 'dissolved'),
+        transferTo: _transferFaction ? (_transferFaction.id || _transferFaction) : null,
+        removeArmies: true
+      }
+    );
+    if (!_removeFactionResult || _removeFactionResult.ok !== true) {
+      throw new Error('势力注销失败：' + ((_removeFactionResult && _removeFactionResult.reason) || fd.name));
+    }
+    var _fcLbl = {conquered:'被征服',absorbed:'被并入',collapsed:'内部崩解',seceded_all:'分崩离析',replaced:'被取代'}[fd.cause] || fd.cause || '覆灭';
+    addEB('势力', '【势力覆灭】' + fd.name + _fcLbl + (fd.conqueror?'（为' + fd.conqueror + '所终）':'') + (fd.territoryFate?'，疆土:' + fd.territoryFate:'') + (fd.leaderFate?'——首脑:' + fd.leaderFate:'') + (fd.reason?'：' + fd.reason:''));
+    if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '【势力覆灭】' + fd.name + _fcLbl + '。' + (fd.reason||''), category: '势力' });
+    return true;
+  }
+  ns.landFactionDissolve = _tmLandFactionDissolve;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var _applyStart = Date.now();
@@ -2159,77 +2236,7 @@
 
         // ── 势力覆灭 ──
         if (p1.faction_dissolve && Array.isArray(p1.faction_dissolve) && GM.facs) {
-          p1.faction_dissolve.forEach(function(fd) {
-            if (!fd || !fd.name) return;
-            var fObj = GM.facs.find(function(f){return f.name === fd.name;});
-            if (!fObj) return;
-            if (fObj.isPlayer) { addEB('势力', '【拒绝】不得在 faction_dissolve 中灭玩家势力'); return; }
-            fObj._dissolvedTurn = GM.turn;
-            fObj._dissolveCause = fd.cause;
-            // 征服者处理
-            if (fd.conqueror && (fd.cause === 'conquered' || fd.cause === 'absorbed')) {
-              var _con = GM.facs.find(function(f){return f.name === fd.conqueror;});
-              if (_con) {
-                _con.strength = Math.min(100, (_con.strength||50) + Math.floor((fObj.strength||30) * 0.4));
-                if (fObj.militaryStrength) _con.militaryStrength = (_con.militaryStrength||0) + Math.floor(fObj.militaryStrength * 0.3);
-                if (!Array.isArray(_con.historicalEvents)) _con.historicalEvents = [];
-                _con.historicalEvents.push({ turn: GM.turn, event: '吞并' + fd.name, impact: '国力增强' });
-              }
-            }
-            // 角色处理·走 Membership API (Slice D/F)
-            if (GM.chars) {
-              var _affected = GM.chars.filter(function(c){return c.faction === fd.name;});
-              _affected.forEach(function(c){ c._formerFaction = fd.name; });
-              var _newFac = (fd.cause === 'conquered' || fd.cause === 'absorbed') ? (fd.conqueror || '') : '';
-              if (typeof window !== 'undefined' && window.TM && TM.FactionMembership) {
-                TM.FactionMembership.bulkReassignChars(function(c){return c.faction === fd.name;}, _newFac, {
-                  reason: '势力解散·' + (fd.cause||'') + (_newFac?'→' + _newFac:'')
-                });
-              } else {
-                _affected.forEach(function(c){ c.faction = _newFac; });
-              }
-              if (_newFac) {
-                _affected.forEach(function(c){
-                  _tmApplyLoyaltyDelta(c, -25, '势力被征服', 'faction-dissolve-conquered');
-                  c.stress = Math.min(100, (c.stress||0) + 30);
-                });
-              }
-              if (typeof NpcMemorySystem !== 'undefined') {
-                _affected.forEach(function(c){
-                  NpcMemorySystem.remember(c.name, fd.name + '亡国：' + (fd.cause||'') + '——' + (fd.leaderFate||''), '悲', 8);
-                });
-              }
-            }
-            // 出逃核心人物
-            if (Array.isArray(fd.refugees)) {
-              fd.refugees.forEach(function(nm) {
-                var _r = findCharByName(nm);
-                if (_r) { _r._refugee = true; _r._refugeeTurn = GM.turn; _tmApplyLoyaltyDelta(_r, -10, '\u52BF\u529B\u8986\u706D\u51FA\u9003', 'faction-dissolve-refugee'); }
-              });
-            }
-            // 势力主实体最后注销；战争、围城、军队、条约、停战、关系、外交待办、占领和索引由唯一入口一并清算。
-            var _factionLifecycle = (typeof TM !== 'undefined' && TM.Factions) || null;
-            if (!_factionLifecycle || typeof _factionLifecycle.removeFaction !== 'function') {
-              throw new Error('势力消亡缺少统一生命周期入口');
-            }
-            var _dissolvingFaction = (GM.facs || []).find(function(f) { return f && f.name === fd.name; });
-            var _transferFaction = _newFac && (GM.facs || []).find(function(f) { return f && f.name === _newFac; });
-            var _removeFactionResult = _factionLifecycle.removeFaction(
-              _dissolvingFaction ? (_dissolvingFaction.id || _dissolvingFaction) : fd.name,
-              {
-                world: GM,
-                reason: 'faction_' + (fd.cause || 'dissolved'),
-                transferTo: _transferFaction ? (_transferFaction.id || _transferFaction) : null,
-                removeArmies: true
-              }
-            );
-            if (!_removeFactionResult || _removeFactionResult.ok !== true) {
-              throw new Error('势力注销失败：' + ((_removeFactionResult && _removeFactionResult.reason) || fd.name));
-            }
-            var _fcLbl = {conquered:'被征服',absorbed:'被并入',collapsed:'内部崩解',seceded_all:'分崩离析',replaced:'被取代'}[fd.cause] || fd.cause || '覆灭';
-            addEB('势力', '【势力覆灭】' + fd.name + _fcLbl + (fd.conqueror?'（为' + fd.conqueror + '所终）':'') + (fd.territoryFate?'，疆土:' + fd.territoryFate:'') + (fd.leaderFate?'——首脑:' + fd.leaderFate:'') + (fd.reason?'：' + fd.reason:''));
-            if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '【势力覆灭】' + fd.name + _fcLbl + '。' + (fd.reason||''), category: '势力' });
-          });
+          p1.faction_dissolve.forEach(function(fd) { _tmLandFactionDissolve(fd); });
         }
 
         // 新阶层已在新群体形成写口处理；此处继续处理消亡与关系。

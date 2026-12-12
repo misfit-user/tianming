@@ -2000,7 +2000,7 @@ export function createCore(deps) {
     var factionFieldFallbackCount = _applyNarrativeFactionFieldFallback(G, aiOutput);
     if (factionFieldFallbackCount > 0) applied.semantic.faction_field_fallback = factionFieldFallbackCount;
 
-    // ── 11b. faction_succession、faction_create：只在设了 _landFactionSuccession、_landFactionCreate 的批里落（裁判的写口「继承」「立国」；落法见 reconcile.js）──
+    // ── 11b. 势力几样（继承、立国、灭亡）：只在设了各自落账开关的批里落（裁判的写口；哪几样、开关叫什么、怎么落见 reconcile.js 的 FLAGGED_FACTION）──
     _applyFlaggedFaction(aiOutput, applied, _eachAIRow);
 
     // ── 12. party_updates ──

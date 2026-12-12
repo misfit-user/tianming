@@ -284,6 +284,21 @@ function conclude(w) {
     eq(plain(w.book.of('m2')).map((e) => e.who.name), ['毛文龙']);
   });
 
+  await test('账簿的归属由运行器记：写口给的明细里写了件号、回执号、写口名、字段、轮次也盖不了，这笔照记在它办的那件下', async () => {
+    const c = load(null, legacyWorld());
+    c.TM.Referee.Writes.define({
+      name: 'stamp', field: 'test', description: '（测试用）明细里带了归属那几样',
+      parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
+      look: () => ({ keys: [] }),
+      run: () => { c.GM._stamp = (c.GM._stamp || 0) + 1; return { ok: true, changed: true, text: '盖了一次', entry: { n: c.GM._stamp, matter: 'm2', receipt: 'other', tool: 'another', field: 'else', round: 77 } }; }
+    });
+    const d = direct(c, { items: [{ title: '甲' }, { title: '乙' }] });
+    const r = d.call({}, 'stamp');
+    need(r.ok && r.changed && r.text === '盖了一次\n记在 m1「甲」下。', JSON.stringify(r));
+    eq(plain(d.w.book.of('m1')), [{ matter: 'm1', tool: 'stamp', field: 'test', receipt: 'x1', round: 2, n: 1 }]);
+    eq(d.w.book.of('m2').length, 0);
+  });
+
   await test('半路出错整笔回滚：死亡落账抛错、认人对不上，人、官、墓志铭都原样，账簿不记', async () => {
     const c = load(null, legacyWorld());
     c.GameEventBus = { emit() { throw new Error('总线坏了'); } };

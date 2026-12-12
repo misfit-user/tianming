@@ -376,9 +376,10 @@
     var said = { ok: out.ok === true, changed: out.ok === true && !!out.changed, matters: [matter.id] };
     if (out.reason) said.reason = out.reason;
     var lines = [str(out.text)];
-    if (said.changed) { // 落了：回执写记在哪一件，账簿记一笔
+    if (said.changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）由这里记，明细里同名的盖不了
       lines.push('记在 ' + matter.id + (matter.title ? '「' + matter.title + '」下。' : ' 下。'));
-      if (out.entry) book.add(Object.assign({ matter: matter.id, tool: kind.name, field: kind.field, receipt: str(ctx.receiptId), round: ctx.round }, out.entry));
+      var own = { matter: matter.id, tool: kind.name, field: kind.field, receipt: str(ctx.receiptId), round: ctx.round };
+      if (out.entry) book.add(Object.assign({}, own, out.entry, own));
     }
     said.text = lines.filter(Boolean).join('\n');
     return said;
@@ -422,7 +423,8 @@
    * @param {{name:string, description:string, parameters:object, field:string, look:function, run:function, check?:function}} kind
    *   look(input, kit, how) 同步，落之前认清要写的是什么：回 { keys:[要写的那几样的键], …run 要用的 }，写前闸照 keys 先看后写；
    *     不必写、写不了的回 { stop: { ok, text, reason } }（认不出、同名、早已如此……），不过闸、不落。
-   *   run(input, kit, how) 同步，how.look 是 look 回的：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）
+   *   run(input, kit, how) 同步，how.look 是 look 回的：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）。
+   *     归属那几样（matter、tool、field、receipt、round）由运行器记，entry 里同名的不算
    *   check(account, rows, kit) 可缺，结案核（推2-5）：这件的经过 account 里写了、这一类的账和世上都没有的，一样回一条 { text }；
    *     rows 是这件下这个写口落了的账。对不上的那件当场退回，回执叫模型调这个写口补账，或者改经过
    */

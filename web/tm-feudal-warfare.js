@@ -356,24 +356,54 @@ var WarWeightSystem = {
 var CasusBelliSystem = (function() {
   'use strict';
 
+  // 内置六种：剧本没给理由表（或给的是空表）就照这六种；剧本的表里没有的编号也照这里认
+  var BUILTIN = [
+    {id:'rebellion', name:'平叛讨逆', prestigeCost:0, legitimacyCost:0, truceMonths:12},
+    {id:'border', name:'边境争端', prestigeCost:3, legitimacyCost:0, truceMonths:12},
+    {id:'claim', name:'宣称领土', prestigeCost:8, legitimacyCost:10, truceMonths:36},
+    {id:'holy', name:'天子讨不臣', prestigeCost:0, legitimacyCost:0, truceMonths:36},
+    {id:'subjugation', name:'武力征服', prestigeCost:15, legitimacyCost:20, truceMonths:48},
+    {id:'none', name:'无端开衅', prestigeCost:25, legitimacyCost:40, truceMonths:60}
+  ];
+
+  // 理由表的一项（抄一份，不动剧本的表）：剧本有只写名字的（字符串），名字也当编号；缺编号拿名字补、缺名字拿编号补，
+  //   两样都没有的不算；和内置哪种同名的，剧本没写的几样照内置那种补
+  function _entry(t) {
+    if (typeof t === 'string') t = { name: t };
+    if (!t || typeof t !== 'object') return null;
+    var id = String(t.id == null ? '' : t.id).trim(), name = String(t.name == null ? '' : t.name).trim();
+    if (!id && !name) return null;
+    var e = {};
+    Object.keys(t).forEach(function(k) { e[k] = t[k]; });
+    e.id = id || name; e.name = name || id;
+    var same = BUILTIN.find(function(b) { return b.name === e.name; });
+    if (same) Object.keys(same).forEach(function(k) { if (e[k] == null) e[k] = same[k]; });
+    return e;
+  }
+
   function _getTypes() {
-    return (P.warConfig && P.warConfig.casusBelliTypes) || [
-      {id:'rebellion', name:'平叛讨逆', prestigeCost:0, legitimacyCost:0, truceMonths:12},
-      {id:'border', name:'边境争端', prestigeCost:3, legitimacyCost:0, truceMonths:12},
-      {id:'claim', name:'宣称领土', prestigeCost:8, legitimacyCost:10, truceMonths:36},
-      {id:'holy', name:'天子讨不臣', prestigeCost:0, legitimacyCost:0, truceMonths:36},
-      {id:'subjugation', name:'武力征服', prestigeCost:15, legitimacyCost:20, truceMonths:48},
-      {id:'none', name:'无端开衅', prestigeCost:25, legitimacyCost:40, truceMonths:60}
-    ];
+    var own = P.warConfig && P.warConfig.casusBelliTypes;
+    var list = Array.isArray(own) ? own.map(_entry).filter(Boolean) : [];
+    return list.length ? list : BUILTIN.map(_entry);
+  }
+
+  function _match(types, key) {
+    return types.find(function(t) { return t.id === key; }) || types.find(function(t) { return t.name === key; }) || null;
   }
 
   /**
-   * 查找CB定义
-   * @param {string} cbId
+   * 查找CB定义：剧本的理由表先照编号、再照名字找；表里没有的照内置六种认（剧本有同名的，用剧本那一项）。
+   *   以前只照编号找剧本的表：表里没有「无端开衅」（none）或只写了名字的，宣战拿 null 去读名字，整段抛错
+   * @param {string} cbId 编号或名字
    * @returns {Object|null}
    */
   function findCB(cbId) {
-    return _getTypes().find(function(cb) { return cb.id === cbId; }) || null;
+    var key = String(cbId == null ? '' : cbId).trim();
+    if (!key) return null;
+    var types = _getTypes(), hit = _match(types, key);
+    if (hit) return hit;
+    var builtin = _match(BUILTIN, key);
+    return builtin ? (_match(types, builtin.name) || _entry(builtin)) : null;
   }
 
   /**
@@ -470,7 +500,7 @@ var CasusBelliSystem = (function() {
     var types = _getTypes();
     if (types.length > 0) {
       lines.push('【战争法则】发动战争需指定理由(casusBelli)，否则视为"无端开衅"（最高惩罚）。');
-      lines.push('  可用理由: ' + types.map(function(t){return t.name+'(威望-'+t.prestigeCost+')';}).join(' | '));
+      lines.push('  可用理由: ' + types.map(function(t){return t.name+(t.prestigeCost != null ? '(威望-'+t.prestigeCost+')' : '');}).join(' | '));
     }
     return lines.length > 0 ? lines.join('\n') : '';
   }

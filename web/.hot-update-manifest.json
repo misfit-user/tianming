@@ -3126,8 +3126,8 @@
     },
     {
       "path": "generated/tm-ai-change-applier.bundle.js",
-      "sha256": "6fc66edb0fc8a25daf92eec71f61d7dc26d13dcc969c1367e6fb168080cd20db",
-      "size": 408802
+      "sha256": "a03c6356cd885acbb60a5f70438f152649f4b4eacb09604b769ef73d82a793b2",
+      "size": 409480
     },
     {
       "path": "icon.png",
@@ -3596,8 +3596,8 @@
     },
     {
       "path": "modules/ai-change-applier/core.js",
-      "sha256": "a1425cc53ee77fbb641f995e9c9c58e4f666588169b11597f03a8b7fd152c169",
-      "size": 192093
+      "sha256": "244128d592e1aff70ab261d6579e1b97cb267ccb47bab353e5919fa5ba3730d5",
+      "size": 192113
     },
     {
       "path": "modules/ai-change-applier/fiscal-posting.js",
@@ -3626,8 +3626,8 @@
     },
     {
       "path": "modules/ai-change-applier/reconcile.js",
-      "sha256": "2b475d48d447f8fb179f6f6689672fb055b2d45482fd18f2f545ea0e9ca862f8",
-      "size": 119539
+      "sha256": "b76def287e5ec237a875923dabe252b70f2c71c925dcc07c8e1740a3db3ca75b",
+      "size": 120096
     },
     {
       "path": "modules/ai-change-applier/validators.js",
@@ -4666,8 +4666,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "4520eefe8f9ac03d516bf621b1c6eef16b19eabb9318dabbef0d15c524c7b4cc",
-      "size": 327496
+      "sha256": "700526a0ad570cfa62999ab135f0fb2f437d35b1e91bb415b0871e5ebb6962dd",
+      "size": 328000
     },
     {
       "path": "tm-endturn-core.js",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "tm-referee-write-faction.js",
-      "sha256": "d35e08f0879711ddad6720d70e3e6e775436b9422b37c1ebc13eeab863e7b15d",
-      "size": 8241
+      "sha256": "78774887e245fc069106931adad674cae88076489099fe0dd1bf107adf94ed07",
+      "size": 17644
     },
     {
       "path": "tm-referee-writes.js",
@@ -6226,8 +6226,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "dc50c3e044204a3281bd4742ac7e508e9dbb5afe58b046c771764c0bc987c7cd",
-      "size": 170523
+      "sha256": "b207deea3802bd100ffc15c1a8a3bc756aa3b21e6888fe95c7da881e022dbedc",
+      "size": 170524
     },
     {
       "path": "tm-start-selector.js",

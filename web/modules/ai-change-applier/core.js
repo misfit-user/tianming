@@ -2000,8 +2000,8 @@ export function createCore(deps) {
     var factionFieldFallbackCount = _applyNarrativeFactionFieldFallback(G, aiOutput);
     if (factionFieldFallbackCount > 0) applied.semantic.faction_field_fallback = factionFieldFallbackCount;
 
-    // ── 11b. faction_succession：只在设了 _landFactionSuccession 的批里落（裁判的写口「继承」；落法见 reconcile.js）──
-    _applyFlaggedFactionSuccession(aiOutput, applied, _eachAIRow);
+    // ── 11b. faction_succession、faction_create：只在设了 _landFactionSuccession、_landFactionCreate 的批里落（裁判的写口「继承」「立国」；落法见 reconcile.js）──
+    _applyFlaggedFaction(aiOutput, applied, _eachAIRow);
 
     // ── 12. party_updates ──
     var partyCount = 0;
@@ -2260,7 +2260,7 @@ export function createCore(deps) {
   function preflightAIWriteBack(aiOutput, opts){ return _modules.reconcile.preflightAIWriteBack.apply(this, arguments); }
   function _normalizeFiscalAltShape(aiOutput){ return _modules.reconcile._normalizeFiscalAltShape.apply(this, arguments); }
   function _applyBattleResult(G, aiOutput, applied){ return _modules.reconcile._applyBattleResult.apply(this, arguments); }
-  function _applyFlaggedFactionSuccession(aiOutput, applied, eachRow){ return _modules.reconcile._applyFlaggedFactionSuccession.apply(this, arguments); }
+  function _applyFlaggedFaction(aiOutput, applied, eachRow){ return _modules.reconcile._applyFlaggedFaction.apply(this, arguments); }
   function _applyFiscalDeficitPenalties(G){ return _modules.reconcile._applyFiscalDeficitPenalties.apply(this, arguments); }
   function _hasInstantArrivalRule(G){ return _modules.reconcile._hasInstantArrivalRule.apply(this, arguments); }
   //>>ACA-SPLIT22-SHIMS-END

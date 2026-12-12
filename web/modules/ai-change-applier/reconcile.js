@@ -143,20 +143,32 @@ export function createReconcile(deps) {
     return appliedChars.length;
   }
 
-  // 裁判的写口「继承」（tm-referee-write-faction.js）：这一批设了 _landFactionSuccession，faction_succession 在这一次原子写里落。
-  // 落法是回写里继统那段（tm-endturn-apply.js 的 landFactionSuccession，过回合的回写照旧逐条调它）；没落成的记进 failed，整批回滚。
-  // 主写回不设：继统由回写事后落。eachRow 是 core.js 的逐条（逐条落账时一条坏不连累别条）
-  function _applyFlaggedFactionSuccession(aiOutput, applied, eachRow) {
-    if (!aiOutput || aiOutput._landFactionSuccession !== true) return 0;
-    var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
-    var land = api && api.landFactionSuccession, count = 0;
-    eachRow(aiOutput, 'faction_succession', aiOutput.faction_succession, applied, function(sc) {
-      if (typeof land !== 'function') { applied.failed.push({ faction_succession: sc, reason: 'faction succession pipeline unavailable' }); return; }
-      if (land(sc) === true) count++;
-      else applied.failed.push({ faction_succession: sc, reason: 'faction succession did not apply' });
+  // 裁判的势力写口（tm-referee-write-faction.js）：这一批设了哪个开关，那个字段就在这一次原子写里落。落法是回写里那一段
+  // （tm-endturn-apply.js 的 land…，过回合的回写照旧逐条调它）；没落成的记进 failed，整批回滚。主写回不设：这几样由回写事后落。
+  // eachRow 是 core.js 的逐条（逐条落账时一条坏不连累别条）。made 给落法的另一个参数
+  var FLAGGED_FACTION = [
+    { flag: '_landFactionSuccession', field: 'faction_succession', land: 'landFactionSuccession', what: 'faction succession' }, // 继承
+    // 立国：行上的 factionId、color 是写口定下的新势力编号、颜色（不掷骰，续办重办出同一个）
+    { flag: '_landFactionCreate', field: 'faction_create', land: 'landFactionCreate', what: 'faction create',
+      made: function(row) { return { id: row.factionId, color: row.color }; } }
+  ];
+  function _applyFlaggedFaction(aiOutput, applied, eachRow) {
+    if (!aiOutput) return 0;
+    var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply, total = 0;
+    FLAGGED_FACTION.forEach(function(k) {
+      if (aiOutput[k.flag] !== true) return;
+      var land = api && api[k.land], count = 0;
+      eachRow(aiOutput, k.field, aiOutput[k.field], applied, function(row) {
+        var miss = {};
+        miss[k.field] = row;
+        if (typeof land !== 'function') { miss.reason = k.what + ' pipeline unavailable'; applied.failed.push(miss); return; }
+        if (land(row, k.made ? k.made(row || {}) : undefined) === true) count++;
+        else { miss.reason = k.what + ' did not apply'; applied.failed.push(miss); }
+      });
+      if (count > 0) { applied.semantic = applied.semantic || {}; applied.semantic[k.field] = count; }
+      total += count;
     });
-    if (count > 0) { applied.semantic = applied.semantic || {}; applied.semantic.faction_succession = count; }
-    return count;
+    return total;
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -1919,7 +1931,7 @@ export function createReconcile(deps) {
   }
   return {
     _processDeathEpitaphs: _processDeathEpitaphs,
-    _applyFlaggedFactionSuccession: _applyFlaggedFactionSuccession,
+    _applyFlaggedFaction: _applyFlaggedFaction,
     _reconcilePlayerMovements: _reconcilePlayerMovements,
     _reconcilePlayerFiscalReforms: _reconcilePlayerFiscalReforms,
     _applyOfficeDutyTick: _applyOfficeDutyTick,

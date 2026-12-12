@@ -252,6 +252,43 @@
     return true;
   }
   ns.landFactionSuccession = _tmLandFactionSuccession;
+  // 势力新建（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「立国」经落账器在一次原子写里调它
+  //   （设 _landFactionCreate，web/modules/ai-change-applier/core.js）。made 是写口定下的新势力编号、颜色，不掷骰，续办重办出同一个；
+  //   回写不给，照旧现掷。落了回 true；缺名、同名已在、首领不是在世的人，不落
+  function _tmLandFactionCreate(fc, made) {
+    if (!fc || !fc.name) return;
+    if (!Array.isArray(GM.facs)) GM.facs = [];
+    if (GM.facs.some(function(f){return f.name === fc.name;})) return;
+    // 立进势力册走 FactionMembership.createFaction（与民变成势同一个写口，11-18）：缺省、领袖、入索引、领袖入籍都在那里
+    var _fcMember = (typeof TM !== 'undefined' && TM.FactionMembership && typeof TM.FactionMembership.createFaction === 'function') ? TM.FactionMembership : null;
+    if (!_fcMember) { _tmRecordSemanticFailure('faction_create', fc.name, 'faction membership unavailable'); return; }
+    var _fcLeader = fc.leader ? _tmExactLivingChar(fc.leader) : null;
+    if (fc.leader && !_fcLeader) { _tmRecordSemanticFailure('faction_create.leader', fc.leader, 'leader must be an existing living character'); return; }
+    var _fcMade = _fcMember.createFaction({
+      name: fc.name, type: fc.type, leader: _fcLeader, territory: fc.territory, strength: fc.strength,
+      militaryStrength: fc.militaryStrength, economy: fc.economy, attitude: fc.attitude, playerRelation: fc.playerRelation,
+      cohesion: fc.cohesion, parentFaction: fc.parentFaction, reason: fc.reason, triggerEvent: fc.triggerEvent,
+      color: made && made.color, extra: made && made.id ? { id: made.id } : undefined
+    }, { reason: fc.reason || fc.triggerEvent || '势力新建' });
+    if (!_fcMade.ok) {
+      if (_fcMade.reason === 'leader') _tmRecordSemanticFailure('faction_create.leader', fc.leader, 'faction leader sink rejected write');
+      return;
+    }
+    // 若有 parentFaction，母势力凝聚力下降
+    if (fc.parentFaction) {
+      var _par = GM.facs.find(function(f){return f.name === fc.parentFaction;});
+      if (_par) {
+        if (_par.cohesion) _par.cohesion.political = Math.max(0, (_par.cohesion.political||50) - 15);
+        _par.strength = Math.max(5, (_par.strength||50) - 10);
+        if (!Array.isArray(_par.historicalEvents)) _par.historicalEvents = [];
+        _par.historicalEvents.push({ turn: GM.turn, event: fc.name + '脱离', impact: '政治统一度下降' });
+      }
+    }
+    addEB('\u52BF\u529B', '\u3010\u65B0\u52BF\u529B\u7AD6\u8D77\u3011' + fc.name + '\u6210\u7ACB\uFF08' + (({military:'军镇',religious:'教门',warlord:'藩镇',foreign:'外藩',dynasty:'王朝',rebel:'义军',tribe:'部族',sect:'会党',separatist:'割据',bandit:'草寇',peasant:'民军'}[fc.type])||fc.type||'') + '\uFF09' + (fc.parentFaction?'\u2014\u2014\u8131\u79BB\u81EA' + fc.parentFaction:'') + (fc.triggerEvent?'\uFF1A' + fc.triggerEvent:''));
+    if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '\u3010\u65B0\u52BF\u529B\u3011' + fc.name + '\u7AD6\u8D77\u3002' + (fc.reason||''), category: '\u52BF\u529B' });
+    return true;
+  }
+  ns.landFactionCreate = _tmLandFactionCreate;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var _applyStart = Date.now();
@@ -2108,36 +2145,7 @@
         // ── 势力新建 ──
         if (p1.faction_create && Array.isArray(p1.faction_create)) {
           if (!Array.isArray(GM.facs)) GM.facs = [];
-          p1.faction_create.forEach(function(fc) {
-            if (!fc || !fc.name) return;
-            if (GM.facs.some(function(f){return f.name === fc.name;})) return;
-            // 立进势力册走 FactionMembership.createFaction（与民变成势同一个写口，11-18）：缺省、领袖、入索引、领袖入籍都在那里
-            var _fcMember = (typeof TM !== 'undefined' && TM.FactionMembership && typeof TM.FactionMembership.createFaction === 'function') ? TM.FactionMembership : null;
-            if (!_fcMember) { _tmRecordSemanticFailure('faction_create', fc.name, 'faction membership unavailable'); return; }
-            var _fcLeader = fc.leader ? _tmExactLivingChar(fc.leader) : null;
-            if (fc.leader && !_fcLeader) { _tmRecordSemanticFailure('faction_create.leader', fc.leader, 'leader must be an existing living character'); return; }
-            var _fcMade = _fcMember.createFaction({
-              name: fc.name, type: fc.type, leader: _fcLeader, territory: fc.territory, strength: fc.strength,
-              militaryStrength: fc.militaryStrength, economy: fc.economy, attitude: fc.attitude, playerRelation: fc.playerRelation,
-              cohesion: fc.cohesion, parentFaction: fc.parentFaction, reason: fc.reason, triggerEvent: fc.triggerEvent
-            }, { reason: fc.reason || fc.triggerEvent || '势力新建' });
-            if (!_fcMade.ok) {
-              if (_fcMade.reason === 'leader') _tmRecordSemanticFailure('faction_create.leader', fc.leader, 'faction leader sink rejected write');
-              return;
-            }
-            // 若有 parentFaction，母势力凝聚力下降
-            if (fc.parentFaction) {
-              var _par = GM.facs.find(function(f){return f.name === fc.parentFaction;});
-              if (_par) {
-                if (_par.cohesion) _par.cohesion.political = Math.max(0, (_par.cohesion.political||50) - 15);
-                _par.strength = Math.max(5, (_par.strength||50) - 10);
-                if (!Array.isArray(_par.historicalEvents)) _par.historicalEvents = [];
-                _par.historicalEvents.push({ turn: GM.turn, event: fc.name + '脱离', impact: '政治统一度下降' });
-              }
-            }
-            addEB('\u52BF\u529B', '\u3010\u65B0\u52BF\u529B\u7AD6\u8D77\u3011' + fc.name + '\u6210\u7ACB\uFF08' + (({military:'军镇',religious:'教门',warlord:'藩镇',foreign:'外藩',dynasty:'王朝',rebel:'义军',tribe:'部族',sect:'会党',separatist:'割据',bandit:'草寇',peasant:'民军'}[fc.type])||fc.type||'') + '\uFF09' + (fc.parentFaction?'\u2014\u2014\u8131\u79BB\u81EA' + fc.parentFaction:'') + (fc.triggerEvent?'\uFF1A' + fc.triggerEvent:''));
-            if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '\u3010\u65B0\u52BF\u529B\u3011' + fc.name + '\u7AD6\u8D77\u3002' + (fc.reason||''), category: '\u52BF\u529B' });
-          });
+          p1.faction_create.forEach(function(fc) { _tmLandFactionCreate(fc); });
         }
 
         // 当前世界拥有地图；错误交回回合事务，不得吞掉后继续提交。

@@ -2434,7 +2434,7 @@
       if (facCount > 0) applied.semantic.faction_updates = facCount;
       var factionFieldFallbackCount = _applyNarrativeFactionFieldFallback(G, aiOutput);
       if (factionFieldFallbackCount > 0) applied.semantic.faction_field_fallback = factionFieldFallbackCount;
-      _applyFlaggedFactionSuccession(aiOutput, applied, _eachAIRow);
+      _applyFlaggedFaction(aiOutput, applied, _eachAIRow);
       var partyCount = 0;
       _eachAIRow(aiOutput, "party_updates", aiOutput.party_updates, applied, function(pu) {
         if (!pu || !pu.name) return;
@@ -2764,8 +2764,8 @@
     function _applyBattleResult(G, aiOutput, applied) {
       return _modules.reconcile._applyBattleResult.apply(this, arguments);
     }
-    function _applyFlaggedFactionSuccession(aiOutput, applied, eachRow) {
-      return _modules.reconcile._applyFlaggedFactionSuccession.apply(this, arguments);
+    function _applyFlaggedFaction(aiOutput, applied, eachRow) {
+      return _modules.reconcile._applyFlaggedFaction.apply(this, arguments);
     }
     function _applyFiscalDeficitPenalties(G) {
       return _modules.reconcile._applyFiscalDeficitPenalties.apply(this, arguments);
@@ -5652,23 +5652,47 @@
       }
       return appliedChars.length;
     }
-    function _applyFlaggedFactionSuccession(aiOutput, applied, eachRow) {
-      if (!aiOutput || aiOutput._landFactionSuccession !== true) return 0;
-      var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
-      var land = api && api.landFactionSuccession, count = 0;
-      eachRow(aiOutput, "faction_succession", aiOutput.faction_succession, applied, function(sc) {
-        if (typeof land !== "function") {
-          applied.failed.push({ faction_succession: sc, reason: "faction succession pipeline unavailable" });
-          return;
+    var FLAGGED_FACTION = [
+      { flag: "_landFactionSuccession", field: "faction_succession", land: "landFactionSuccession", what: "faction succession" },
+      // 继承
+      // 立国：行上的 factionId、color 是写口定下的新势力编号、颜色（不掷骰，续办重办出同一个）
+      {
+        flag: "_landFactionCreate",
+        field: "faction_create",
+        land: "landFactionCreate",
+        what: "faction create",
+        made: function(row) {
+          return { id: row.factionId, color: row.color };
         }
-        if (land(sc) === true) count++;
-        else applied.failed.push({ faction_succession: sc, reason: "faction succession did not apply" });
-      });
-      if (count > 0) {
-        applied.semantic = applied.semantic || {};
-        applied.semantic.faction_succession = count;
       }
-      return count;
+    ];
+    function _applyFlaggedFaction(aiOutput, applied, eachRow) {
+      if (!aiOutput) return 0;
+      var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply, total = 0;
+      FLAGGED_FACTION.forEach(function(k) {
+        if (aiOutput[k.flag] !== true) return;
+        var land = api && api[k.land], count = 0;
+        eachRow(aiOutput, k.field, aiOutput[k.field], applied, function(row) {
+          var miss = {};
+          miss[k.field] = row;
+          if (typeof land !== "function") {
+            miss.reason = k.what + " pipeline unavailable";
+            applied.failed.push(miss);
+            return;
+          }
+          if (land(row, k.made ? k.made(row || {}) : void 0) === true) count++;
+          else {
+            miss.reason = k.what + " did not apply";
+            applied.failed.push(miss);
+          }
+        });
+        if (count > 0) {
+          applied.semantic = applied.semantic || {};
+          applied.semantic[k.field] = count;
+        }
+        total += count;
+      });
+      return total;
     }
     function _processDeathEpitaphs(G, aiOutput) {
       if (!G || !Array.isArray(G.chars)) return;
@@ -7465,7 +7489,7 @@
     }
     return {
       _processDeathEpitaphs,
-      _applyFlaggedFactionSuccession,
+      _applyFlaggedFaction,
       _reconcilePlayerMovements,
       _reconcilePlayerFiscalReforms,
       _applyOfficeDutyTick,

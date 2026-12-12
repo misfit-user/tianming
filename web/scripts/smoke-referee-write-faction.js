@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // scripts/smoke-referee-write-faction.js — 裁判的写口：势力（推演两分·推2b-3）
 //
-// 真落账代码（写回入口的打包、首领落账、回写里抽出来的继统那段）和裁判的循环一起装进 vm，桩模型照脚本调写口。
+// 真落账代码（写回入口的打包、首领落账、势力册的写口、回写里抽出来的继统、势力新建两段）和裁判的循环一起装进 vm，桩模型照脚本调写口。
 // 断言世界真的变了、回执写的是落账以后的实数、落了的那笔记在它办的那件下；认不出、同名、已殁、半路出错的都不落，世界原样。
 'use strict';
+const vm = require('vm');
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
-const BEFORE = ['tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
+const BEFORE = ['tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-faction-membership.js', 'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
 const AFTER = ['tm-referee-writes.js', 'tm-referee-write-faction.js'];
 
@@ -33,7 +34,7 @@ function world() {
       { id: 'c-ao', name: '奥巴', alive: true, title: '台吉', faction: '科尔沁' }
     ],
     facs: [
-      { id: 'f-ming', name: '明', leader: '朱由检', leaderId: 'c-zyj', isPlayer: true },
+      { id: 'f-ming', name: '明', leader: '朱由检', leaderId: 'c-zyj', isPlayer: true, strength: 80, cohesion: { political: 50, military: 60 } },
       { id: 'f-hj', name: '后金', leader: '皇太极', leaderId: 'c-htj', strength: 60, succession: { rule: 'primogeniture', designatedHeir: '', stability: 40 }, historicalEvents: [] },
       { id: 'f-dj', name: '东江镇', leader: '毛文龙', leaderId: 'c-mwl', strength: 30 },
       // 原生开局的势力只记首领编号（leaderCharacterId）
@@ -68,8 +69,8 @@ function peek(c) {
     handler: (input, ctx) => { const n = c.TM.Referee.Writes.show(ctx, input.ref); return n ? { ok: true, text: n.text } : { ok: false, reason: '认不出「' + input.ref + '」' }; }
   };
 }
-// 不走循环、直接调写口：开一件，按调用先后编回执号。写之前先把名册上的人、各势力都看一遍（look: false 不看）
-function direct(c) {
+// 不走循环、直接调写口（缺省是继承）：开一件，按调用先后编回执号。写之前先把名册上的人、各势力都看一遍（look: false 不看）
+function direct(c, name) {
   const R = c.TM.Referee, w = R.Writes.create();
   const docket = R.Docket.create([{ title: '甲' }]);
   docket.activate('m1');
@@ -83,7 +84,7 @@ function direct(c) {
   return {
     w,
     call: (input, opts) => {
-      const tool = w.tools.find((t) => t.name === 'succession');
+      const tool = w.tools.find((t) => t.name === (name || 'succession'));
       if (!(opts && opts.look === false)) lookAll();
       const rid = 'x' + (++seq); round++;
       return plain(tool.handler(input, { docket, round, receiptId: rid, seen: book.bind(rid, round) }));
@@ -208,6 +209,126 @@ const snap = (c) => JSON.stringify(c.GM);
     const r = direct(c).call({ faction: '后金', heir: '代善', how: '平稳承袭', stability: '更稳', degree: '轻', reason: '诸贝勒推戴' });
     need(r.changed && r.text.startsWith('后金·首领：皇太极 → 代善（平稳承袭）；继统稳定 0 → 2（更稳·轻）。'), r.text || r.reason);
     eq(fac(c, '后金').succession.stability, 2);
+  });
+
+  // ─── 立国 ───
+  await test('立国经写口落账：查过首领和母势力再写；新势力入册，首领入籍，母势力政治统一、实力照规矩掉，史事、事件簿各记一笔；回执写编号和前后实数，账簿记在那件下', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { ref: 'fac:明' }], ['peek', { ref: 'char:袁崇焕' }]]),
+      m.use([['establish', { name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '袁崇焕斩毛文龙后据皮岛自立' }]]),
+      m.use([['close', { id: 'm1', account: '东江国立' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url);
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '东江' }], firstMessage: '这次推演的案单：\n- m1「东江」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const dj = fac(c, '东江国');
+    need(dj && /^fac_5_[0-9a-z]+$/.test(dj.id), dj && dj.id);
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'establish');
+    eq(rows.map((x) => x.tag), ['已落']);
+    need(rows[0].content === '【回执 r4·已落】立了东江国〔' + dj.id + '〕：割据，首领袁崇焕（原属明，入了东江国）。从明分出：明政治统一 50 → 35，实力 80 → 70。' +
+      '缺省记的：实力 30、财力 40、对玩家那一方敌对（-30）；兵马照 0 记，地盘、兵马、与各方的关系不在这一笔里，另写。\n记在 m1「东江」下。', rows[0].content);
+    eq([dj.type, dj.leader, dj.leaderId, dj.militaryStrength, dj.parentFaction, dj.description], ['割据', '袁崇焕', 'c-ycw', 0, '明', '袁崇焕斩毛文龙后据皮岛自立']);
+    eq([person(c, '袁崇焕').faction, person(c, '袁崇焕').factionId], ['东江国', dj.id]);
+    const ming = fac(c, '明');
+    eq([ming.cohesion.political, ming.strength, ming.historicalEvents], [35, 70, [{ turn: 5, event: '东江国脱离', impact: '政治统一度下降' }]]);
+    eq(dj.historicalEvents, [{ turn: 5, event: '立国', impact: '袁崇焕斩毛文龙后据皮岛自立' }]);
+    need(c.events.includes('势力：【新势力竖起】东江国成立（割据）——脱离自明'), c.events.join('\n'));
+    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.faction, e.type, e.leader, e.from, e.receipt]),
+      [['establish', 'faction_create', { id: dj.id, name: '东江国' }, '割据', { id: 'c-ycw', name: '袁崇焕', was: '明' },
+        { id: 'f-ming', name: '明', political: { from: 50, to: 35 }, strength: { from: 80, to: 70 } }, 'r4']]);
+  });
+
+  await test('立国不落的：缺名号、类型、缘由；首领认不出、同名、已殁、眼下领着别的势力；母势力认不出；名号已被别的势力占了。世界原样，账簿不记', async () => {
+    const c = load();
+    const d = direct(c, 'establish');
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '据皮岛自立' }, input)); return [r.ok, r.changed, r.reason || r.text]; };
+    eq(said({ name: ' ' }), [false, false, '缺名号，这笔不落']);
+    eq(said({ type: ' ' }), [false, false, '缺类型（如起义军、割据、藩镇、王国、部落），这笔不落']);
+    eq(said({ reason: ' ' }), [false, false, '缺缘由，这笔不落']);
+    eq(said({ leader: '袁崇涣' }), [false, false, '未找到「袁崇涣」；近似：袁崇焕（明·蓟辽督师）。这笔不落']);
+    eq(said({ leader: '王忠' }), [false, false, '名册里有2位「王忠」：王忠（明·知县）〔c-wz1〕；王忠（后金·牛录额真）〔c-wz2〕。这笔不落']);
+    eq(said({ leader: 'c-wz1' }), [false, false, '名册里还有同名的 王忠（后金·牛录额真）〔c-wz2〕。立国落账照名字认首领，分不清是哪一位，这笔不落']);
+    eq(said({ leader: '努尔哈赤' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，立不了国。这笔不落']);
+    eq(said({ leader: '毛文龙' }), [false, false, '毛文龙（明·东江总兵）眼下是东江镇〔f-dj〕的首领，一人领不了两个势力，这笔不落。东江镇〔f-dj〕改号的不是立国；他另立门户的，先调 succession 给东江镇〔f-dj〕换了首领再立']);
+    eq(said({ from: '大明' }), [false, false, '从哪一方分出：未找到势力「大明」；近似：明。这笔不落']);
+    eq(said({ name: '后金' }), [false, false, '势力册里已有后金〔f-hj〕（首领皇太极），名号重了，这笔不落。要另立的换个名号']);
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('没首领、不从哪一方分出的也能立，首领出缺；同一名号再写一次，首领对得上的没有改动，对不上的是名号重了', async () => {
+    const c = load();
+    const d = direct(c, 'establish');
+    const a = d.call({ name: '闻香教', type: '教门', reason: '王好贤聚众传教' });
+    const id = fac(c, '闻香教').id;
+    need(a.ok && a.changed && a.text === '立了闻香教〔' + id + '〕：教门，首领出缺。缺省记的：实力 30、财力 40、对玩家那一方敌对（-30）；兵马照 0 记，地盘、兵马、与各方的关系不在这一笔里，另写。\n记在 m1「甲」下。', a.text || a.reason);
+    eq(fac(c, '闻香教').leader, '');
+    const again = d.call({ name: '闻香教', type: '教门', reason: '再写一次' });
+    need(again.ok && !again.changed && again.text === '闻香教〔' + id + '〕（首领出缺）已立，没有改动', again.text || again.reason);
+    const other = d.call({ name: '闻香教', type: '教门', leader: '袁崇焕', reason: '另一个闻香教' });
+    eq([other.ok, other.reason], [false, '势力册里已有闻香教〔' + id + '〕（首领出缺），名号重了，这笔不落。要另立的换个名号']);
+    eq([c.GM.facs.filter((f) => f.name === '闻香教').length, d.w.book.size()], [1, 1]);
+  });
+
+  await test('新势力的编号、颜色照回合和名号定，不掷骰：两个局各掷各的骰、钟也不同，立同一名号编号、颜色相同；编号被占了往后加序号', async () => {
+    const made = (dice, now, taken) => {
+      const c = load();
+      vm.runInContext('Math.random = function () { return ' + dice + '; }; Date.now = function () { return ' + now + '; };', c);
+      if (taken) c.GM.facs.push({ id: taken, name: '占了编号的' });
+      const r = direct(c, 'establish').call({ name: '东江国', type: '割据', leader: '袁崇焕', reason: '据皮岛自立' });
+      need(r.ok && r.changed, r.reason);
+      const f = fac(c, '东江国');
+      return [f.id, f.color];
+    };
+    const a = made(0.11, 1000), b = made(0.97, 99999999);
+    eq(a, b);
+    need(/^#[0-9a-f]{6}$/.test(a[1]), a[1]);
+    eq(made(0.5, 5, a[0])[0], a[0] + '_2');
+  });
+
+  await test('立国落账器没落成的整笔不落：落法没装上；落了一半出错（事件簿记不上）整批回滚，新势力、首领入籍、母势力都原样，账簿不记', async () => {
+    const c = load();
+    const d = direct(c, 'establish');
+    const before = snap(c);
+    delete c.TM.Endturn.AI.apply.landFactionCreate;
+    const r = d.call({ name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '据皮岛自立' });
+    need(!r.ok && r.reason === '落账没收，整笔没落：立国落账没装上', r.reason);
+    need(snap(c) === before, '世界原样');
+    const c2 = load();
+    const d2 = direct(c2, 'establish');
+    const before2 = snap(c2);
+    let half = null; // 出错那一刻新势力已进了册、首领已入籍：是落了一半再回滚
+    c2.addEB = () => { half = [!!fac(c2, '东江国'), person(c2, '袁崇焕').faction]; throw new Error('事件簿记不上'); };
+    const r2 = d2.call({ name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '据皮岛自立' });
+    need(!r2.ok && r2.reason === '落账没收，整笔没落：事件簿记不上', r2.reason);
+    eq(half, [true, '东江国']);
+    need(snap(c2) === before2, '世界原样');
+    eq([d.w.book.size(), d2.w.book.size()], [0, 0]);
+  });
+
+  await test('不设开关的批（过回合的主写回）落账器照旧不落立国：过回合由回写那段落，免得各落一次', async () => {
+    const c = load();
+    c.applyAITurnChanges({ faction_create: [{ name: '东江国', type: '割据', leader: '袁崇焕', parentFaction: '明', reason: '据皮岛自立' }] });
+    need(!fac(c, '东江国'), '不设开关不落立国');
+    eq([person(c, '袁崇焕').faction, fac(c, '明').strength], ['明', 80]);
+  });
+
+  await test('立国先看后写：首领、母势力没看过就写，这笔先不落，回执给两样的现值；看过以后照落', async () => {
+    const c = load();
+    const d = direct(c, 'establish');
+    const input = { name: '东江国', type: '割据', leader: '袁崇焕', from: '明', reason: '据皮岛自立' };
+    const a = d.call(input, { look: false });
+    need(!a.ok && a.reason === '写前先看，这笔先不落。现值：袁崇焕（明·蓟辽督师）〔c-ycw〕：在世（这次对话里你还没看过）；明〔f-ming〕：首领朱由检，继统稳定未记（这次对话里你还没看过）。照现值再写一次就落', a.reason);
+    need(!fac(c, '东江国'), '先不落');
+    const b = d.call(input, { look: false });
+    need(b.ok && b.changed && b.text.startsWith('立了东江国〔'), b.text || b.reason);
   });
 
   console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');

@@ -290,7 +290,8 @@ function conclude(w) {
       name: 'stamp', field: 'test', writes: 'self', description: '（测试用）明细里带了归属那几样',
       parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
       look: () => ({ keys: [] }),
-      run: () => { c.GM._stamp = (c.GM._stamp || 0) + 1; return { ok: true, changed: true, text: '盖了一次', entry: { n: c.GM._stamp, matter: 'm2', receipt: 'other', tool: 'another', field: 'else', round: 77, slip: '来自明细', landed: [{ field: 'other', row: { n: 900 } }] } }; }
+      run: () => { c.GM._stamp = (c.GM._stamp || 0) + 1; return { ok: true, changed: true, text: '盖了一次', entry: { n: c.GM._stamp, matter: 'm2', receipt: 'other', tool: 'another', field: 'else', round: 77, slip: '来自明细', landed: [{ field: 'other', row: { n: 900 } }],
+        moves: [{ what: 'test:n', dir: 1, text: '冒充' }], again: '冒充' } }; }
     });
     const d = direct(c, { items: [{ title: '甲' }, { title: '乙' }] });
     const r = d.call({}, 'stamp');
@@ -580,6 +581,55 @@ function conclude(w) {
     eq(rows.map((x) => [x.id, x.tag]), [['r6', '未落'], ['r7', '未落'], ['r8', '已落'], ['r9', '已落']]);
     need(rows[0].content === '【回执 r6·未落】写前先看，这笔先不落。现值：皇太极（后金·大汗）〔c-htj〕：在世（你看过的那张回执 r2 已收起或压掉了）。照现值再写一次就落', rows[0].content);
     need(rows[1].content === '【回执 r7·未落】写前先看，这笔先不落。现值：毛文龙（明·东江总兵）〔c-mwl〕：在世（你看过的那张回执 r3 已收起或压掉了）。照现值再写一次就落', rows[1].content);
+  });
+
+  await test('同件同向先不落：同一件下同一样、同一方向已落过的，没写明是另一笔先不落，回执列出已落的那笔；反向的、别的一样、别的件、写明 again 的照落；增减只由运行器记', async () => {
+    const c = load(null, legacyWorld());
+    c.TM.Referee.Writes.define({
+      name: 'nudge', field: 'test', writes: 'self', description: '（测试用）把一样东西往上或往下推一格',
+      parameters: { type: 'object', properties: { what: { type: 'string' }, dir: { type: 'string' }, again: { type: 'string' }, matter: { type: 'string' } }, additionalProperties: false },
+      look: (input) => ({ keys: [], moves: [{ what: 'test:' + input.what, dir: input.dir === '升' ? 1 : -1, text: input.what + input.dir }] }),
+      run: (input) => {
+        const g = c.GM._nudge = c.GM._nudge || {};
+        g[input.what] = (g[input.what] || 0) + (input.dir === '升' ? 1 : -1);
+        return { ok: true, changed: true, text: input.what + '→' + g[input.what], entry: { what: input.what, moves: [{ what: 'test:z', dir: 1, text: '冒充' }], again: '冒充' } };
+      }
+    });
+    c.TM.Referee.Writes.define({
+      name: 'noagain', field: 'test', writes: 'self', description: '（测试用）报了增减、参数里却没有 again',
+      parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
+      look: () => ({ keys: [], moves: [{ what: 'test:a', dir: 1, text: 'a升' }] }),
+      run: () => ({ ok: true, changed: true, text: '不该到这里', entry: {} })
+    });
+    c.TM.Referee.Writes.define({
+      name: 'badmove', field: 'test', writes: 'self', description: '（测试用）报的增减不对',
+      parameters: { type: 'object', properties: { again: { type: 'string' }, matter: { type: 'string' } }, additionalProperties: false },
+      look: () => ({ keys: [], moves: [{ what: 'test:a', dir: 2, text: 'a升' }] }),
+      run: () => ({ ok: true, changed: true, text: '不该到这里', entry: {} })
+    });
+    const d = direct(c, { items: [{ title: '甲' }, { title: '乙' }] });
+    const call = (input) => d.call(input, 'nudge');
+    need(call({ what: 'a', dir: '升' }).changed, '头一笔照落');
+    const dup = call({ what: 'a', dir: '升' });
+    eq([dup.ok, dup.changed, dup.reason], [false, false, '疑似重复，这笔先不落：m1 下已落过同一样、同一方向的——x1 nudge：a升。是同一笔就不用再写；真是另一笔，在 again 写明缘由再调']);
+    eq(c.GM._nudge, { a: 1 });
+    need(call({ what: 'a', dir: '降' }).changed && call({ what: 'b', dir: '升' }).changed && call({ what: 'z', dir: '升' }).changed, '反向的、别的一样照落；明细里冒充的增减不作数');
+    need(call({ what: 'a', dir: '升', again: '另一场仗' }).changed, '写明是另一笔照落');
+    need(call({ what: 'a', dir: '升', matter: 'm2' }).changed, '别的件照落');
+    eq(c.GM._nudge, { a: 2, b: 1, z: 1 });
+    eq(plain(d.w.book.of('m1')).map((r) => [r.receipt, r.what, r.moves, r.again || '']), [
+      ['x1', 'a', [{ what: 'test:a', dir: 1, text: 'a升' }], ''],
+      ['x3', 'a', [{ what: 'test:a', dir: -1, text: 'a降' }], ''],
+      ['x4', 'b', [{ what: 'test:b', dir: 1, text: 'b升' }], ''],
+      ['x5', 'z', [{ what: 'test:z', dir: 1, text: 'z升' }], ''],
+      ['x6', 'a', [{ what: 'test:a', dir: 1, text: 'a升' }], '另一场仗']]);
+    const third = call({ what: 'a', dir: '升' });
+    need(!third.changed && third.reason.includes('——x1 nudge：a升；x6 nudge：a升。'), third.reason);
+    let threw = '';
+    try { d.call({}, 'noagain'); } catch (e) { threw = e.message; }
+    eq(threw, '写口 noagain 报了增减（moves），参数里要有 again');
+    try { d.call({}, 'badmove'); } catch (e) { threw = e.message; }
+    eq(threw, '写口 badmove 报的增减不对：要有 what、text，dir 是 1 或 -1');
   });
 
   await test('按来处开关：关了「自由」的生死，这类件调了就拦，世界不动；别的来处照落；增补的件来处是「增补」，也关得住；要关的写口没登记，当场报错', async () => {

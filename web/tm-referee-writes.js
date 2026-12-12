@@ -11,6 +11,8 @@
 // 写前闸（推2-4，3.7），落之前依次过：
 //   按来处开关：这一件的来处（案单上的 from）关了这个写口，不落。过渡期全开（3.17）；演员接手一块，关一块（第八章）。
 //   数得是有限数：参数里哪儿有数都得是有限数。
+//   同件同向先不落：写加减多少的（消长、钱粮……），这一件下已落过同一样、同一方向的，没写明是另一笔（again）先不落，
+//     回执说疑似重复、列出已落的那笔；写明了照落。截断重发、结案退回后重写的，多是模型以为没落，落两次比多问一次贵（3.12）。
 //   先看后写：写口先认清要写的是哪几样（look），每样都要是这条对话前几轮看过的、那张回执还在眼前、看到的就是现值；
 //     不然这笔先不落，回执给现值，记作看过了，下一轮照现值再写就落。查的工具、调卷（推3）用 show 记下给模型看了什么。
 //     自己落了的照原来那次看过的算（回执写了落了以后的实数），同一轮接着写同一样不用再看；别处改了的要再看。
@@ -345,6 +347,27 @@
     });
     return out;
   }
+  // 同件同向先不落：写加减多少的写口，look 回 moves 报这一笔动哪几样、往哪边——[{ what: 'fac:编号·实力', dir: 1 或 -1, text: '后金实力降（中）' }]。
+  // 报了 moves 的写口参数里要有 again（写明是另一笔的缘由）。回整理过的 moves
+  function movesOf(kind, look) {
+    var moves = look.moves == null ? [] : look.moves;
+    if (!Array.isArray(moves)) throw new Error('写口 ' + kind.name + ' 的 moves 要是列表');
+    moves.forEach(function(m) {
+      if (!m || !str(m.what) || (m.dir !== 1 && m.dir !== -1) || !str(m.text)) throw new Error('写口 ' + kind.name + ' 报的增减不对：要有 what、text，dir 是 1 或 -1');
+    });
+    var props = kind.parameters && kind.parameters.properties;
+    if (moves.length && !(props && props.again)) throw new Error('写口 ' + kind.name + ' 报了增减（moves），参数里要有 again');
+    return moves.map(function(m) { return { what: str(m.what), dir: m.dir, text: str(m.text) }; });
+  }
+  // 这件下已落的笔里，和这一笔动同一样、同一方向的：一笔一条「回执号 写口：那笔动的」
+  function repeats(rows, moves) {
+    var out = [];
+    rows.forEach(function(r) {
+      var hit = (r.moves || []).filter(function(e) { return moves.some(function(m) { return m.what === e.what && m.dir === e.dir; }); });
+      if (hit.length) out.push(r.receipt + ' ' + r.tool + '：' + hit.map(function(e) { return e.text; }).join('、'));
+    });
+    return out;
+  }
   // 一笔调用的工具箱：落账照 applyField，真落下的批记进 landed（这一笔世界动没动以它为准）
   function kitFor(landed) {
     var kit = Object.assign({}, KIT);
@@ -355,17 +378,28 @@
     };
     return kit;
   }
-  // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因。landed 收这一笔真落下的批
-  function pass(kind, input, ctx, matter, closed, landed) {
+  // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因。gate：closed 写前闸关的，book 账簿；
+  // landed 收这一笔真落下的批，moves 收这一笔报的增减（落了由运行器记进账簿）
+  function pass(kind, input, ctx, matter, gate) {
+    var closed = gate.closed;
     if (matter.from && (closed[matter.from] || []).indexOf(kind.name) >= 0) {
       return { ok: false, reason: matter.id + ' 的来处是「' + matter.from + '」，这类件不许用 ' + kind.name + ' 写（写前闸关着），这笔不落' };
     }
     var bad = badNumber(input, '');
     if (bad) return { ok: false, reason: '「' + bad + '」不是有限数，这笔不落' };
-    var how = { matter: matter, ctx: ctx }, kit = kitFor(landed);
+    var how = { matter: matter, ctx: ctx }, kit = kitFor(gate.landed);
     var look = kind.look(input, kit, how);
     if (!look) throw new Error('写口 ' + kind.name + ' 的 look 没有回音');
     if (look.stop) return Object.assign({}, look.stop, { changed: false });
+    var moves = movesOf(kind, look);
+    if (moves.length && !str(input.again)) { // 同件同向先不落：先问是不是另一笔，不必先看
+      var dup = repeats(gate.book.of(matter.id), moves);
+      if (dup.length) {
+        return { ok: false, reason: '疑似重复，这笔先不落：' + matter.id + ' 下已落过同一样、同一方向的——' + dup.join('；') +
+          '。是同一笔就不用再写；真是另一笔，在 again 写明缘由再调' };
+      }
+    }
+    gate.moves = moves;
     var keys = look.keys || [], seen = seenOf(ctx), stale = unseen(keys, ctx);
     if (stale.length) { // 这笔先不落：回执给了现值，记作看过了，下一轮照它再写就落
       stale.forEach(function(s) { seen.saw(s.key, s.text); });
@@ -387,9 +421,9 @@
   function run(kind, input, ctx, book, closed) {
     var matter = matterOf(input, ctx);
     if (matter.error) return { ok: false, reason: matter.error };
-    var landed = [], out, slip = '';
+    var gate = { closed: closed, book: book, landed: [], moves: [] }, landed = gate.landed, out, slip = '';
     try {
-      out = pass(kind, input, ctx, matter, closed, landed);
+      out = pass(kind, input, ctx, matter, gate);
     } catch (e) {
       if (!landed.length) throw e; // 世界没动：照旧报错
       out = {};
@@ -403,12 +437,17 @@
     if (hollow) said.reason = '写口报落了，落账器却没落下什么：照没落算，账上不记（写口的毛病，不是你写错了）';
     else if (out.reason && !changed) said.reason = out.reason;
     var lines = [changed !== claimed ? '' : str(out.text)]; // 落了却报没落的、只自报落了的，写口那句话不作数
-    if (changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）和毛病（slip、真落下的批 landed）
-      // 只由这里记：明细里同名的盖不了归属，也冒充不了毛病（免得好好落了的一笔被当成有毛病、这件结不了案）
+    if (changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）、毛病（slip、真落下的批 landed）、
+      // 增减（moves，同件同向先不落比的就是它）和写明是另一笔的缘由（again）只由这里记：明细里同名的盖不了归属，也冒充不了毛病
+      // （免得好好落了的一笔被当成有毛病、这件结不了案），也改不了这笔动了什么（免得重落查不出）
       lines.push('记在 ' + matter.id + (matter.title ? '「' + matter.title + '」下。' : ' 下。'));
       var own = { matter: matter.id, tool: kind.name, field: kind.field, receipt: str(ctx.receiptId), round: ctx.round };
       var row = Object.assign({}, own, out.entry || {}, own);
-      delete row.slip; delete row.landed;
+      delete row.slip; delete row.landed; delete row.moves; delete row.again;
+      if (gate.moves.length) {
+        row.moves = gate.moves;
+        if (str(input.again)) row.again = str(input.again);
+      }
       if (slip) {
         row.slip = slip;
         row.landed = landed;
@@ -466,6 +505,7 @@
    * @param {{name:string, description:string, parameters:object, field:string, look:function, run:function, check?:function}} kind
    *   look(input, kit, how) 同步，落之前认清要写的是什么：回 { keys:[要写的那几样的键], …run 要用的 }，写前闸照 keys 先看后写；
    *     不必写、写不了的回 { stop: { ok, text, reason } }（认不出、同名、早已如此……），不过闸、不落。
+   *     写加减多少的另回 moves:[{ what, dir, text }]（动哪一样、往哪边 1 或 -1、一句话），同件同向先不落照它比；这种写口参数里要有 again
    *   run(input, kit, how) 同步，how.look 是 look 回的：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）。
    *     归属那几样（matter、tool、field、receipt、round）由运行器记，entry 里同名的不算
    *   check(account, rows, kit) 可缺，结案核（推2-5）：这件的经过 account 里写了、这一类的账和世上都没有的，一样回一条 { text }；

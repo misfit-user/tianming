@@ -50,7 +50,7 @@
   function retryable(e) {
     if(!e||e._tmNativeTransport||e.mainWriteback||e.writebackFailures)return false;
     if(/ABORT|STALE|DEADLINE|BUDGET|CONFIG|context_|writeback|narrative/.test(e.code||'')||e.name==='AbortError')return false;
-    return Number(e.status)===429 || Number(e.status)>=500 || (e.code==='AI_TIMEOUT' || e.code==='tool-timeout') || (e instanceof TypeError || e.name==='TypeError') && /fetch|network/i.test(e.message||'');
+    return Number(e.status)===408 || Number(e.status)===429 || Number(e.status)>=500 || (e.code==='AI_TIMEOUT' || e.code==='tool-timeout' || e.code==='AI_RESPONSE_PARSE') || (e instanceof TypeError || e.name==='TypeError') && /fetch|network|load failed|connection|reset|timed?\s*out/i.test(e.message||'');
   }
   TM.CallRetryPolicy={options:options,selected:selected,secondaryRetries:secondaryRetries,count:count,catalog:catalog,validate:validate,retryable:retryable,maxRetries:20};
 })(typeof window!=='undefined'?window:globalThis);

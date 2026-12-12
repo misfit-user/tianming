@@ -510,6 +510,14 @@ function _prepareGMForSave(GM, P, options) {
   // 昏君/变量映射/后宫/家族/AI记忆
   if (_tmHasOwn(GM, '_tyrantDecadence')) GM._savedTyrantDecadence = GM._tyrantDecadence;
   if (GM._tyrantHistory && GM._tyrantHistory.length > 0) GM._savedTyrantHistory = _safeClone(GM._tyrantHistory);
+  if (typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && Array.isArray(TyrantActivitySystem.selectedActivities)) {
+    var _tyMatchesLive = !_liveGM || GM === _liveGM || (String(GM.sid || '') === String(_liveGM.sid || '') && String(GM._campaignId || '') === String(_liveGM._campaignId || '') && Number(GM.turn || 0) === Number(_liveGM.turn || 0));
+    if (_tyMatchesLive) {
+      var _selTy = TyrantActivitySystem.selectedActivities.filter(function(id) { return typeof id === 'string' && id.trim(); }).slice(0, 3);
+      if (_selTy.length > 0) GM._savedTyrantSelected = _selTy; // arch-ok save pending tyrant activities
+      else delete GM._savedTyrantSelected; // arch-ok clear empty pending tyrant activities
+    }
+  }
   if (GM._varMapping) GM._savedVarMapping = _safeClone(GM._varMapping);
   if (GM.harem) GM._savedHarem = _safeClone(GM.harem);
   if (!skipMirrors._savedFamilies && GM.families) GM._savedFamilies = _safeClone(GM.families);
@@ -550,14 +558,51 @@ function _prepareGMForSave(GM, P, options) {
   if (GM._aiScenarioDigest) GM._savedAiDigest = _safeClone(GM._aiScenarioDigest);
   // 诏令追踪
   if (!skipMirrors._savedEdictTracker && GM._edictTracker) GM._savedEdictTracker = _safeClone(GM._edictTracker);
-  // 诏令草稿（玩家当前 tab 输入中的文字——防止存档丢失）
+  // 诏令草稿（玩家当前 tab 输入中的文字——防止存档丢失；新前端优先由草稿桥供给）
   var _eDrafts = {};
-  ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub'].forEach(function(id) {
-    var el = typeof _$ === 'function' ? _$(id) : document.getElementById(id);
-    if (el && typeof el.value === 'string' && el.value.trim()) _eDrafts[id] = el.value;
-  });
+  var _newUiDrafts = null;
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiEdictBridge && typeof window._tmNewUiEdictBridge.exportForSave === 'function') {
+      _newUiDrafts = window._tmNewUiEdictBridge.exportForSave(GM);
+    }
+  } catch (_newUiEdictSaveE) {
+    try { window.TM && TM.errors && TM.errors.captureSilent(_newUiEdictSaveE, 'prepareGMForSave·newUiEdictDrafts'); } catch (_) {}
+  }
+  if (_newUiDrafts && typeof _newUiDrafts === 'object') {
+    ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub'].forEach(function(id) {
+      if (typeof _newUiDrafts[id] === 'string' && _newUiDrafts[id].trim()) _eDrafts[id] = _newUiDrafts[id];
+    });
+  } else {
+    ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub'].forEach(function(id) {
+      var el = typeof _$ === 'function' ? _$(id) : document.getElementById(id);
+      if (el && typeof el.value === 'string' && el.value.trim()) _eDrafts[id] = el.value;
+    });
+  }
   if (Object.keys(_eDrafts).length > 0) GM._savedEdictDrafts = _eDrafts;
   else delete GM._savedEdictDrafts;
+  // 新前端书札未发草稿与奏疏未落签批语草稿（只写快照，绝不改活 GM）
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiLetterBridge && typeof window._tmNewUiLetterBridge.exportForSave === 'function') {
+      var _newUiLetters = window._tmNewUiLetterBridge.exportForSave(GM);
+      if (_newUiLetters && typeof _newUiLetters === 'object') {
+        if (Object.keys(_newUiLetters).length > 0) GM._savedLetterDrafts = _newUiLetters; // arch-ok save newui unsent letter drafts
+        else delete GM._savedLetterDrafts; // arch-ok clear empty newui letter drafts
+      }
+    }
+  } catch (_newUiLetterSaveE) {
+    try { window.TM && TM.errors && TM.errors.captureSilent(_newUiLetterSaveE, 'prepareGMForSave·newUiLetterDrafts'); } catch (_) {}
+  }
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiMemorialBridge && typeof window._tmNewUiMemorialBridge.exportForSave === 'function') {
+      var _newUiMemorials = window._tmNewUiMemorialBridge.exportForSave(GM);
+      if (_newUiMemorials && typeof _newUiMemorials === 'object') {
+        if (Object.keys(_newUiMemorials).length > 0) GM._memorialDrafts = _newUiMemorials; // arch-ok save newui pending memorial reply drafts
+        else delete GM._memorialDrafts; // arch-ok clear empty newui memorial reply drafts
+      }
+    }
+  } catch (_newUiMemorialSaveE) {
+    try { window.TM && TM.errors && TM.errors.captureSilent(_newUiMemorialSaveE, 'prepareGMForSave·newUiMemorialDrafts'); } catch (_) {}
+  }
   // 事件总线
   if (typeof StoryEventBus !== 'undefined') GM._savedEventBus = StoryEventBus.serialize();
   // 恩怨/门生/阴谋
@@ -921,6 +966,11 @@ function _restoreSavedFields(options) {
   // 昏君/变量映射/后宫/家族/AI记忆
   if (_tmHasOwn(GM, '_savedTyrantDecadence')) { GM._tyrantDecadence = GM._savedTyrantDecadence; delete GM._savedTyrantDecadence; }
   if (GM._savedTyrantHistory) { GM._tyrantHistory = GM._savedTyrantHistory; delete GM._savedTyrantHistory; }
+  var _restoredTyrantSelected = Array.isArray(GM._savedTyrantSelected) ? GM._savedTyrantSelected.filter(function(id) { return typeof id === 'string' && id.trim(); }).slice(0, 3) : [];
+  if (_tmHasOwn(GM, '_savedTyrantSelected')) delete GM._savedTyrantSelected; // arch-ok restore pending tyrant activities
+  if (typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem) {
+    TyrantActivitySystem.selectedActivities = _restoredTyrantSelected;
+  }
   if (GM._savedVarMapping) { GM._varMapping = GM._savedVarMapping; delete GM._savedVarMapping; }
   if (GM._savedHarem) { GM.harem = GM._savedHarem; delete GM._savedHarem; }
   if (GM._savedFamilies) { GM.families = GM._savedFamilies; delete GM._savedFamilies; }
@@ -961,16 +1011,53 @@ function _restoreSavedFields(options) {
   if (GM._savedAiDigest) { GM._aiScenarioDigest = GM._savedAiDigest; delete GM._savedAiDigest; }
   // 恢复诏令追踪字段
   if (GM._savedEdictTracker) { GM._edictTracker = GM._savedEdictTracker; delete GM._savedEdictTracker; }
-  // 恢复诏令草稿到 textarea（延时执行，确保 DOM 已就绪）
+  // 恢复诏令草稿到 textarea（兼同步新前端草稿桥；空档清旧框防跨档串稿；定时器核验读档代次）
+  var _restoredEdictDrafts = null;
   if (GM._savedEdictDrafts) {
-    var _drafts = GM._savedEdictDrafts;
+    _restoredEdictDrafts = GM._savedEdictDrafts;
     delete GM._savedEdictDrafts;
-    setTimeout(function() {
-      Object.keys(_drafts).forEach(function(id) {
-        var el = typeof _$ === 'function' ? _$(id) : document.getElementById(id);
-        if (el) el.value = _drafts[id];
+  }
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiEdictBridge && typeof window._tmNewUiEdictBridge.restoreFromLoad === 'function') {
+      window._tmNewUiEdictBridge.restoreFromLoad(_restoredEdictDrafts, GM);
+    }
+  } catch (_newUiEdictLoadE) {
+    try { window.TM && TM.errors && TM.errors.captureSilent(_newUiEdictLoadE, 'restoreSavedFields·newUiEdictDrafts'); } catch (_) {}
+  }
+  if (_restoredEdictDrafts || (typeof document !== 'undefined' && document.getElementById)) {
+    var _edictDraftGen = (typeof window !== 'undefined' && window._tmLoadGen) || 0;
+    var _edictDraftGM = GM;
+    var _applyDomEdictDrafts = function() {
+      if (GM !== _edictDraftGM) return;
+      if (typeof window !== 'undefined' && (window._tmLoadGen || 0) !== _edictDraftGen) return;
+      ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub'].forEach(function(id) {
+        var el = typeof _$ === 'function' ? _$(id) : (typeof document !== 'undefined' && document.getElementById ? document.getElementById(id) : null);
+        if (el && typeof el.value === 'string') {
+          el.value = (_restoredEdictDrafts && typeof _restoredEdictDrafts[id] === 'string') ? _restoredEdictDrafts[id] : '';
+        }
       });
-    }, 500);
+    };
+    _applyDomEdictDrafts();
+    if (typeof setTimeout === 'function') setTimeout(_applyDomEdictDrafts, 500);
+  }
+  var _restoredLetterDrafts = null;
+  if (GM._savedLetterDrafts) {
+    _restoredLetterDrafts = GM._savedLetterDrafts;
+    delete GM._savedLetterDrafts; // arch-ok consume saved letter drafts on load
+  }
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiLetterBridge && typeof window._tmNewUiLetterBridge.restoreFromLoad === 'function') {
+      window._tmNewUiLetterBridge.restoreFromLoad(_restoredLetterDrafts, GM);
+    }
+  } catch (_newUiLetterLoadE) {
+    try { window.TM && TM.errors && TM.errors.captureSilent(_newUiLetterLoadE, 'restoreSavedFields·newUiLetterDrafts'); } catch (_) {}
+  }
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiMemorialBridge && typeof window._tmNewUiMemorialBridge.restoreFromLoad === 'function') {
+      window._tmNewUiMemorialBridge.restoreFromLoad(GM._memorialDrafts || null, GM);
+    }
+  } catch (_newUiMemorialLoadE) {
+    try { window.TM && TM.errors && TM.errors.captureSilent(_newUiMemorialLoadE, 'restoreSavedFields·newUiMemorialDrafts'); } catch (_) {}
   }
   // 恢复事件总线
   if (GM._savedEventBus && typeof StoryEventBus !== 'undefined') { StoryEventBus.deserialize(GM._savedEventBus); delete GM._savedEventBus; }
@@ -1128,7 +1215,7 @@ var PREF_CONF_KEYS = [
   'qijuLookback', 'shijiLookback', 'autoSaveTurns', 'summaryRule',
   'dialogueRecallTurns', 'costAlertThreshold', 'strictSchemaEnabled', 'memorySynthesisEnabled',
   'npcAiCosmeticEnrich', 'npcAiPrecisionMode', 'npcAiPrecisionMaxPerTurn', 'npcInTurnMaxPerTurn',
-  'insecureTlsRelay'
+  'insecureTlsRelay', 'yujiaQinzhengDefault', 'yujiaObserveDefault', 'webCorsProxyUrl'
 ];
 
 function _tmCaptureLoadStepError(error, label, silent) {
@@ -1324,6 +1411,30 @@ function _tmCaptureLoadTransaction() {
       backgroundJobs = ChronicleSystem.capturePendingWorldJobs(oldGM);
     }
   } catch (_) {}
+  var newUiEdictDrafts = null;
+  var newUiLetterDrafts = null;
+  var newUiMemorialDrafts = null;
+  var tyrantSelected = null;
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiEdictBridge && typeof window._tmNewUiEdictBridge.exportForSave === 'function') {
+      newUiEdictDrafts = window._tmNewUiEdictBridge.exportForSave(oldGM);
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiLetterBridge && typeof window._tmNewUiLetterBridge.exportForSave === 'function') {
+      newUiLetterDrafts = window._tmNewUiLetterBridge.exportForSave(oldGM);
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiMemorialBridge && typeof window._tmNewUiMemorialBridge.exportForSave === 'function') {
+      newUiMemorialDrafts = window._tmNewUiMemorialBridge.exportForSave(oldGM);
+    }
+  } catch (_) {}
+  try {
+    if (typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && Array.isArray(TyrantActivitySystem.selectedActivities)) {
+      tyrantSelected = TyrantActivitySystem.selectedActivities.slice(0, 3);
+    }
+  } catch (_) {}
   return {
     id: 'load-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12),
     P: oldP,
@@ -1332,7 +1443,11 @@ function _tmCaptureLoadTransaction() {
     hydrationPending: oldGM && oldGM._loadHydrationPending,
     autoSaveSessionToken: (typeof _tmGetDesktopAutoSaveSessionToken === 'function') ? _tmGetDesktopAutoSaveSessionToken() : '',
     customPresets: presets,
-    backgroundJobs: backgroundJobs
+    backgroundJobs: backgroundJobs,
+    newUiEdictDrafts: newUiEdictDrafts,
+    newUiLetterDrafts: newUiLetterDrafts,
+    newUiMemorialDrafts: newUiMemorialDrafts,
+    tyrantSelected: tyrantSelected
   };
 }
 
@@ -1375,6 +1490,26 @@ function _tmRestoreLoadTransaction(txn) {
   try {
     if (window.TMPhase8FormalBridge && typeof window.TMPhase8FormalBridge.restoreDraftsFromGM === 'function') {
       window.TMPhase8FormalBridge.restoreDraftsFromGM(true);
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiEdictBridge && typeof window._tmNewUiEdictBridge.restoreFromLoad === 'function') {
+      window._tmNewUiEdictBridge.restoreFromLoad(txn.newUiEdictDrafts, GM, { skipPhase8Fallback: txn.newUiEdictDrafts != null });
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiLetterBridge && typeof window._tmNewUiLetterBridge.restoreFromLoad === 'function') {
+      window._tmNewUiLetterBridge.restoreFromLoad(txn.newUiLetterDrafts, GM, { skipPhase8Fallback: txn.newUiLetterDrafts != null });
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && window._tmNewUiMemorialBridge && typeof window._tmNewUiMemorialBridge.restoreFromLoad === 'function') {
+      window._tmNewUiMemorialBridge.restoreFromLoad(txn.newUiMemorialDrafts, GM, { skipPhase8Fallback: txn.newUiMemorialDrafts != null });
+    }
+  } catch (_) {}
+  try {
+    if (typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && Array.isArray(txn.tyrantSelected)) {
+      TyrantActivitySystem.selectedActivities = txn.tyrantSelected.slice(0, 3);
     }
   } catch (_) {}
   if (GM && GM.running) {

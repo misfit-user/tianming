@@ -12,9 +12,9 @@
   var officialGeoSigs = Object.create(null);
   var deferredReconcile = Object.create(null);
   var metadataReady = false;
-  var DEFAULT_MANIFEST_TIMEOUT_MS = 15000;
+  var DEFAULT_MANIFEST_TIMEOUT_MS = 20000;
   var DEFAULT_SCRIPT_TIMEOUT_MS = 60000;
-  var DEFAULT_LOAD_RETRIES = 1;
+  var DEFAULT_LOAD_RETRIES = 2;
   var OFFICIAL_ROW_KEYS = ['characters', 'factions', 'parties', 'classes', 'variables', 'events', 'relations', 'items', 'rigidHistoryEvents'];
   var MAP_STATIC_TOP_KEYS = ['basemap', 'oceans', 'roads', 'edges', 'rivers', 'items'];
   var REGION_STATIC_GEO_KEYS = ['polygon', 'path', 'd', 'geometry', 'points', 'coords', 'extraPolygons', 'holes', 'extraPolygonHoles'];
@@ -127,12 +127,26 @@
     return error;
   }
 
-  function retry(operation, retries){
+  function scriptTimeoutFor(entry){
+    var configured = Number(global.TM_OFFICIAL_SCENARIO_SCRIPT_TIMEOUT_MS);
+    if (isFinite(configured) && configured > 0) return configured;
+    var bytes = Number(entry && entry.bytes || 0);
+    if (isFinite(bytes) && bytes > 0) {
+      return Math.max(DEFAULT_SCRIPT_TIMEOUT_MS, Math.min(300000, Math.ceil(bytes / (350 * 1024)) * 1000));
+    }
+    return DEFAULT_SCRIPT_TIMEOUT_MS;
+  }
+
+  function retry(operation, retries, delayBaseMs){
     var attempt = 0;
     function run(){
       return Promise.resolve().then(function(){ return operation(attempt); }).catch(function(error){
         if (attempt >= retries) throw error;
         attempt += 1;
+        var wait = delayBaseMs > 0 ? delayBaseMs * attempt : 0;
+        if (wait > 0) {
+          return new Promise(function(resolve){ setTimeout(resolve, wait); }).then(run);
+        }
         return run();
       });
     }
@@ -320,13 +334,13 @@
       }
       var url = entry.scriptUrl || entry.builtinScript;
       if (!url) throw new Error('official scenario script missing: ' + id);
-      return retry(function(){
+      return retry(function(attempt){
         var fullBeforeRetry = currentScenario(id);
         if (isFullScenario(fullBeforeRetry)) {
           _recordOfficialRef(id, fullBeforeRetry);
           return fullBeforeRetry;
         }
-        var timeoutMs = positiveSetting('TM_OFFICIAL_SCENARIO_SCRIPT_TIMEOUT_MS', DEFAULT_SCRIPT_TIMEOUT_MS);
+        var timeoutMs = scriptTimeoutFor(entry);
         return new Promise(function(resolve, reject){
           var settled = false;
           var script = document.createElement('script');
@@ -347,7 +361,8 @@
             cleanup(true);
             reject(error);
           }
-          script.src = url + (entry.sha256 ? '?v=' + entry.sha256.slice(0, 16) : '');
+          var baseSrc = url + (entry.sha256 ? '?v=' + entry.sha256.slice(0, 16) : '');
+          script.src = attempt > 0 ? (baseSrc + (baseSrc.indexOf('?') >= 0 ? '&' : '?') + 'r=' + attempt + '-' + Date.now()) : baseSrc;
           script.async = true;
           script.onload = function(){
             if (settled) return;
@@ -365,7 +380,7 @@
           try { (document.head || document.documentElement).appendChild(script); }
           catch(error) { fail(error); }
         });
-      }, retrySetting());
+      }, retrySetting(), scriptTimeoutFor(entry) >= 1000 ? 1000 : 0);
     }).catch(function(error){ delete loadPromises[id]; throw error; });
     return loadPromises[id];
   }

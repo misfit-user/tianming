@@ -366,6 +366,7 @@ var _aiQueue = (function() {
         pump();
       });
     },
+    noteThrottle: function(status) { var c = Number(status) || 0; if (c === 429 || c === 503 || c === 529) _aiQueueHealth.cooldownUntil = Math.max(_aiQueueHealth.cooldownUntil || 0, Date.now() + 45000); },
     stats: function() { return { inflight: inflight, byPriority: Object.assign({}, inflightByPriority), queued: queue.length, conf: getConf(), health: Object.assign({}, _aiQueueHealth, { recent: _aiQueueHealth.recent.slice() }) }; }
   };
 })();
@@ -550,7 +551,7 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
   // M3·优先用 opts.apiKey（次 API 调用传入）·否则回退 primary
   var key = opts.apiKey || P.ai.key;
   var lastError = null;
-  var _ccStripped = false;   // cache_control 撞 400 脱字段重试·每请求只脱一次
+  var _ccStripped = false, _rfStripped = false;   // cache_control/response_format 撞 400 脱字段各仅重试一次
   var _contextReduced = false; // context-length 400 只允许一次调用方提供的更严预算重编排
   // 粗估 token 预算（仅警告，不截断：截断是调用方的职责）
   try {
@@ -596,6 +597,7 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       responseWait.headers(resp.ok, resp.status);
       requestPhase = 'body';
       if (reliability) reliability.requestPhase(opts._requestTicket, 'body');
+      if ((resp.status === 429 || resp.status === 503 || resp.status === 529) && typeof _aiQueue !== 'undefined' && _aiQueue && _aiQueue.noteThrottle) _aiQueue.noteThrottle(resp.status);
       // 429 速率限制：读 Retry-After 延迟
       if (resp.status === 429 && attempt < maxRetries) {
         clearTimeout(timer);
@@ -652,14 +654,12 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
           console.warn('[AI] 400 且请求含 cache_control·疑代理不认·已脱字段重试并本会话停用 prompt 缓存标记');
           continue;
         }
-        // 5xx 可重试；4xx（除 429）不重试
-        if (resp.status >= 500 && attempt < maxRetries) {
-          await _aiBudgetedRetryWait(_aiRetryDelay(null, attempt), ctrl.signal, opts.retryBudget);
-          continue;
-        }
+        var _rfBody = (!_isContextLength && !_rfStripped && typeof _aiStripUnsupportedResponseFormat === 'function') ? _aiStripUnsupportedResponseFormat(body, resp.status, errText) : null;
+        if (_rfBody) { _rfStripped = true; protocolReplay = true; body = _rfBody; console.warn('[AI] ' + resp.status + ' 拒绝 response_format·已脱字段重试一次'); continue; }
+        if ((resp.status >= 500 || resp.status === 408) && attempt < maxRetries) { await _aiBudgetedRetryWait(_aiRetryDelay(resp, attempt), ctrl.signal, opts.retryBudget); continue; }
         throw lastError;
       }
-      var data = await Promise.race([resp.json(), deadline]);
+      var data; try { data = await Promise.race([resp.json(), deadline]); } catch (parseErr) { throw (typeof _aiTagParseError === 'function' ? _aiTagParseError(parseErr, timedOut, signal) : parseErr); }
       if (timedOut) throw timeoutError;
       if (signal && signal.aborted) throw _aiCancelledError(signal);
       clearTimeout(timer);
@@ -679,8 +679,8 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       if (e && (e._tmNativeTransport || (timedOut && typeof _tmAINativePlatform === 'function' && _tmAINativePlatform()))) throw e;
       // 外部 signal 主动中断——不重试
       if (signal && signal.aborted) throw e;
-      // 明确的 4xx（429 已在响应分支处理）是请求错误；不得被通用网络重试再次原样发送。
-      if (e && e.status >= 400 && e.status < 500 && e.status !== 429) {
+      // 明确的 4xx（429/408 已在响应分支处理）是请求错误；不得被通用网络重试再次原样发送。
+      if (e && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408) {
         if (!e.lastRaw) e.lastRaw = _aiLastRaw;
         throw e;
       }
@@ -739,7 +739,7 @@ function _tmAiErrHuman(err) {
     if (status === 429 || /rate.?limit|too many requests/i.test(msg)) return 'AI 接口限速（429）且重试后仍被拒——稍候片刻再试；频繁出现可换中转或升级所用平台套餐。';
     if (status >= 500) return 'AI 服务端故障（' + status + '）——对方服务器暂时不稳，稍候重试；反复出现可更换中转或改用官方接口。';
     if ((err && err.name === 'AbortError') || /\babort/i.test(msg) || /timeout|超时/i.test(msg)) return 'AI 响应超时——网络不稳或模型推理过慢；可稍候重试，或到「设置」换更快的模型/中转。';
-    if (!status && /failed to fetch|networkerror|network error|load failed/i.test(msg)) return '网络不可达——连不上 AI 接口；请检查网络连接与「设置」中的 API 地址（部分接口需中转可达）。';
+    if (!status && /failed to fetch|networkerror|network error|load failed/i.test(msg)) return (typeof _tmAiWebCorsMessage === 'function' && _tmAiWebCorsMessage((err && err.lastRaw && err.lastRaw.url) || (typeof P !== 'undefined' && P && P.ai && P.ai.url) || '', err)) || '网络不可达——连不上 AI 接口；请检查网络连接与「设置」中的 API 地址（部分接口需中转可达）。';
     if (/unexpected token|unexpected end of json|json 解析|截断/i.test(msg)) return 'AI 返回内容解析失败——多为模型太弱或输出被截断；建议换更强模型（本作主推演需单次输出 ≥8K）。';
     return null;
   } catch (_e) { return null; }
@@ -759,7 +759,7 @@ function _isAINetworkError(e) {
   if (e.status) return false;                  // 有 HTTP 状态码 = 服务器已应答，不回退
   var msg = String((e && e.message) || e || '');
   return e.name === 'TypeError' ||             // fetch 网络层失败典型为 TypeError: Failed to fetch
-    /Failed to fetch|NetworkError|ERR_CONNECTION|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed/i.test(msg);
+    /Failed to fetch|Load failed|NetworkError|ERR_CONNECTION|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed/i.test(msg);
 }
 // 本次 tier 参数是否「实际解析为 secondary」(secondary 已配置且启用)·只有此时回退才有意义
 function _aiEffectiveTierIsSecondary(tier) {
@@ -1003,7 +1003,8 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
         if (!resp.ok) {
           var errT = '';
           try { errT = await Promise.race([resp.text(), toolDeadline]); } catch(_){ if (ctrl.signal.aborted) throw _aiCancelledError(opts.signal); }
-          if ((resp.status === 429 || resp.status >= 500) && (opts._toolRetryState ? opts._toolRetryState.remaining > 0 : transportRetries < toolRetryLimit)) {
+          if ((resp.status === 429 || resp.status === 503 || resp.status === 529) && typeof _aiQueue !== 'undefined' && _aiQueue && _aiQueue.noteThrottle) _aiQueue.noteThrottle(resp.status);
+          if ((resp.status === 408 || resp.status === 429 || resp.status >= 500) && (opts._toolRetryState ? opts._toolRetryState.remaining > 0 : transportRetries < toolRetryLimit)) {
             if (opts._toolRetryState) opts._toolRetryState.remaining--;
             await _aiBudgetedRetryWait(_aiRetryDelay(resp, transportRetries++), ctrl.signal, opts.retryBudget);
             continue;

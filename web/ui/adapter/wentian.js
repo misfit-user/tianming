@@ -85,6 +85,7 @@ export function snapshot() {
 function pendingOf() {
   const p = w._wtPending;
   if (!p) return null;
+  if (p._world && p._world !== w.GM) return null;
   const cat = CAT_META[p.category] || CAT_META.narrative;
   const s = p.structured || {};
   const list = p.hardChanges && p.hardChanges.length ? p.hardChanges : p.hardChange && p.hardChange.path ? [p.hardChange] : [];
@@ -130,8 +131,12 @@ export async function send(text, cat) {
   changed();
 }
 function needPending() {
-  if (!w._wtPending) throw new Error('无待确认之事');
-  return w._wtPending;
+  const p = w._wtPending;
+  if (!p || (p._world && p._world !== w.GM)) {
+    w._wtPending = null;
+    throw new Error('无待确认之事');
+  }
+  return p;
 }
 export function confirm() {
   const p = needPending();
@@ -191,3 +196,10 @@ function withYes(f) {
 export function clearChat() { ensureHost(); withYes(() => call('_wtClearChatLog')); changed(); }
 export function clearDirectives() { ensureHost(); withYes(() => call('_wtClearDirectives')); changed(); }
 export function open() { ensureHost(); setCategory(w._wtForceCategory || ''); if (fn('_wtRenderHistory')) w._wtRenderHistory(); return snapshot(); }
+
+for (const ev of ['game:entered', 'game:left']) {
+  bus.on(ev, () => {
+    if (w._wtPending && w._wtPending._world && w._wtPending._world !== w.GM) w._wtPending = null;
+    changed();
+  });
+}

@@ -63,6 +63,12 @@
     try { return await Promise.race([read(), aborted]); }
     catch (e) {
       if (e && (e.name === 'AbortError' || /^AI_MOBILE_/.test(e.code || '') || e.code === 'AI_TIMEOUT' || /^模型列表|^响应没有/.test(e.message || ''))) throw e;
+      if (e && e._tmCorsRelayFailed && typeof global._tmAiWebCorsMessage === 'function') {
+        throw fail(global._tmAiWebCorsMessage(target.url.href, e));
+      }
+      if (typeof global._tmAiLikelyWebCors === 'function' && global._tmAiLikelyWebCors(target.url.href, e)) {
+        throw fail('网页端拉取模型被浏览器跨域（CORS）预检拦截（部分接口对 OPTIONS 预检返回 404 或缺少 Allow-Methods，桌面端／安卓端不受此限）；可在「设置 → 网页跨域中转」填入自建中转地址打通，或手动填写 Model_ID');
+      }
       throw fail('无法拉取模型列表，请检查网络、跨域许可或地址；仍可手动填写 Model_ID');
     } finally {
       clearTimeout(timer); if (signal) signal.removeEventListener('abort', cancel); ctrl.signal.removeEventListener('abort', stop);

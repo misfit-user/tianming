@@ -5,20 +5,41 @@
 import { installViewport } from './core/viewport.js';
 import { installSettings } from './core/settings.js';
 import { installOrnaments, installTiao } from './kit/index.js';
+import { isRemoteUrl, retryUrl, mapLimit } from './core/net.js';
 
 const base = new URL('./', import.meta.url).href;
 
-function addStyle(href) {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = base + href;
-  link.dataset.newui = '1';                     // 停用老样式表时认得出自己的
-  document.head.append(link);
-  return new Promise((resolve) => { link.onload = resolve; link.onerror = resolve; });
+async function addStyle(href) {
+  const full = base + href;
+  const attempts = isRemoteUrl(full) ? 3 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const ok = await new Promise((resolve) => {
+      let settled = false;
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = retryUrl(full, attempt);
+      link.dataset.newui = '1';                     // 停用老样式表时认得出自己的
+      const timer = isRemoteUrl(full) ? setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        link.remove();
+        resolve(false);
+      }, 15000) : null;
+      link.onload = () => { if (!settled) { settled = true; if (timer) clearTimeout(timer); resolve(true); } };
+      link.onerror = () => { if (!settled) { settled = true; if (timer) clearTimeout(timer); link.remove(); resolve(false); } };
+      document.head.append(link);
+    });
+    if (ok) return true;
+    if (attempt + 1 < attempts) await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+  }
+  console.warn('[newui] 样式表重试后仍载入失败：', href);
+  return false;
 }
 
+const STYLES = ['kit/tokens.css', 'kit/fonts.css', 'kit/qi.css', 'kit/readout.css', 'kit/zhangbu.css', 'scene/scene.css', 'screens/screens.css', 'screens/docket.css', 'screens/issues.css', 'screens/atlas.css', 'screens/edict.css', 'screens/letters.css', 'screens/audience.css', 'screens/offices.css', 'screens/fiscal.css', 'screens/court.css', 'screens/army.css', 'screens/guoshi.css', 'screens/realm.css', 'screens/archive.css', 'screens/bio.css', 'screens/mizhao.css', 'screens/prison.css', 'screens/endgame.css', 'screens/fangzhi.css', 'screens/wenyuan.css', 'screens/keju.css', 'screens/gaizhi.css', 'screens/turnveil.css', 'screens/battle.css', 'screens/keyi.css', 'screens/wentian.css', 'screens/gongwei.css', 'screens/help.css', 'screens/world.css', 'screens/mapmarks.css', 'screens/renwu.css'];
+
 async function start() {
-  await Promise.all(['kit/tokens.css', 'kit/fonts.css', 'kit/qi.css', 'kit/readout.css', 'kit/zhangbu.css', 'scene/scene.css', 'screens/screens.css', 'screens/docket.css', 'screens/issues.css', 'screens/atlas.css', 'screens/edict.css', 'screens/letters.css', 'screens/audience.css', 'screens/offices.css', 'screens/fiscal.css', 'screens/court.css', 'screens/army.css', 'screens/guoshi.css', 'screens/realm.css', 'screens/archive.css', 'screens/bio.css', 'screens/mizhao.css', 'screens/prison.css', 'screens/endgame.css', 'screens/fangzhi.css', 'screens/wenyuan.css', 'screens/keju.css', 'screens/gaizhi.css', 'screens/turnveil.css', 'screens/battle.css', 'screens/keyi.css', 'screens/wentian.css', 'screens/gongwei.css', 'screens/help.css', 'screens/world.css', 'screens/mapmarks.css', 'screens/renwu.css'].map(addStyle));
+  await mapLimit(STYLES, isRemoteUrl(base) ? 6 : STYLES.length, addStyle);
   const root = document.createElement('div');
   root.id = 'tm-newui-root';
   root.className = 'q-root';

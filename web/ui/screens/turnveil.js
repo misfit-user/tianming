@@ -58,6 +58,7 @@ export function createTurnVeil({ root, game }) {
   root.append(el, chip);
 
   const scenes = T.scenes();
+  const sceneFails = new Map();
   let deck = [], front = 0, swapTimer = 0, hideTimer = 0, dropTimer = 0, lastSwap = 0;
   let beats = [], groups = [], at = -1, group = '', shown = false, running = false;
 
@@ -71,6 +72,7 @@ export function createTurnVeil({ root, game }) {
     const sc = draw();
     const img = new Image();
     img.onload = () => {
+      sceneFails.delete(sc.src);
       const nextLayer = bgs[1 - front], prev = bgs[front];
       clearTimeout(dropTimer);
       nextLayer.style.backgroundImage = `url("${sc.src}")`;
@@ -83,7 +85,15 @@ export function createTurnVeil({ root, game }) {
       front = 1 - front;
       tone.textContent = sc.tone;
     };
-    img.onerror = () => { const i = scenes.indexOf(sc); if (i >= 0) scenes.splice(i, 1); deck = []; };
+    img.onerror = () => {
+      const fails = (sceneFails.get(sc.src) || 0) + 1;
+      sceneFails.set(sc.src, fails);
+      if (fails >= 2) {
+        const i = scenes.indexOf(sc);
+        if (i >= 0) scenes.splice(i, 1);
+        deck = [];
+      }
+    };
     img.src = sc.src;
     lastSwap = Date.now();
     clearTimeout(swapTimer);

@@ -37,7 +37,10 @@
       try { return !entry[1](world); }
       catch (error) { return true; }
     }).map(function (entry) { return entry[0]; });
-    return { ok: missing.length === 0, missing: missing };
+    var failedScripts = Array.isArray(world.__tmFailedScripts)
+      ? world.__tmFailedScripts.filter(function (s) { return typeof s === 'string' && s.trim(); })
+      : [];
+    return { ok: missing.length === 0 && failedScripts.length === 0, missing: missing, failedScripts: failedScripts };
   }
 
   function renderFailure(result, doc) {
@@ -48,9 +51,23 @@
     var panel = doc.createElement('section');
     panel.id = 'tm-startup-contract-error';
     panel.setAttribute('role', 'alert');
-    panel.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:28px;background:#120d0a;color:#f0dfb0;font-family:serif;white-space:pre-wrap;text-align:center;';
-    panel.textContent = '天命启动失败\n\n关键脚本未完整加载：' + result.missing.join('、')
-      + '\n\n请重启应用；若仍出现此提示，请重新安装完整版本。';
+    panel.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:28px;background:#120d0a;color:#f0dfb0;font-family:serif;white-space:pre-wrap;text-align:center;';
+    var parts = ['天命启动失败'];
+    if (result.missing && result.missing.length) parts.push('关键脚本未完整加载：' + result.missing.join('、'));
+    if (result.failedScripts && result.failedScripts.length) {
+      var shown = result.failedScripts.slice(0, 8).join('、') + (result.failedScripts.length > 8 ? ' 等 ' + result.failedScripts.length + ' 项' : '');
+      parts.push('以下脚本资源下载失败：' + shown);
+    }
+    parts.push('网页端可能是网络波动导致部分脚本未下载完成，点击「刷新重试」即可续载缺失资源；桌面端若反复出现，请重新安装完整版本。');
+    panel.textContent = parts.join('\n\n');
+    if (typeof doc.createElement === 'function' && typeof root.location === 'object' && root.location && typeof root.location.reload === 'function') {
+      var btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '刷新重试';
+      btn.style.cssText = 'padding:.5em 1.25em;border:1px solid currentColor;border-radius:3px;background:transparent;color:inherit;font:inherit;letter-spacing:.12em;cursor:pointer;';
+      btn.onclick = function () { root.location.reload(); };
+      panel.appendChild(btn);
+    }
     doc.body.appendChild(panel);
     if (doc.documentElement && doc.documentElement.dataset) doc.documentElement.dataset.tmStartupFailed = 'true';
     return true;

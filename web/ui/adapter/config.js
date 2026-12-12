@@ -24,6 +24,22 @@ export function presets() {
   }));
 }
 
+export function getWebCorsProxy() {
+  if (typeof w._tmGetWebCorsProxyUrl === 'function') return w._tmGetWebCorsProxyUrl();
+  try { return String((conf().webCorsProxyUrl || localStorage.getItem('tm_web_cors_proxy') || '')).trim(); }
+  catch (_e) { return String(conf().webCorsProxyUrl || '').trim(); }
+}
+
+export function setWebCorsProxy(url, opts) {
+  if (typeof w._tmSetWebCorsProxyUrl === 'function') return w._tmSetWebCorsProxyUrl(url, opts);
+  const v = String(url == null ? '' : url).trim();
+  if (v) conf().webCorsProxyUrl = v; else delete conf().webCorsProxyUrl;
+  if (!(opts && opts.transient)) {
+    try { if (v) localStorage.setItem('tm_web_cors_proxy', v); else localStorage.removeItem('tm_web_cors_proxy'); } catch (_e) {}
+  }
+  return { ok: true, url: v };
+}
+
 // 某一路的现值。主 API 从未配过（无 Key 且地址、模型仍是出厂 OpenAI 默认）时各栏留空
 export function aiConfig(tier = 'primary') {
   const ai = Pj().ai || {};
@@ -32,6 +48,8 @@ export function aiConfig(tier = 'primary') {
   return {
     key: virgin ? '' : c.key || '', url: virgin ? '' : c.url || '', model: virgin ? '' : c.model || '', provider: c.provider || '',
     temp: ai.temp ?? 0.8, mem: ai.mem ?? 20, contextK: conf().contextSizeK || 0,
+    firstResponseTimeoutSec: Math.max(0, Math.round((Number(c.firstResponseTimeoutMs) || 0) / 1000)),
+    webCorsProxyUrl: tier === 'primary' ? getWebCorsProxy() : '',
     thinking: typeof c.thinking === 'boolean' ? c.thinking : null, thinkingProtocol: c.thinkingProtocol || 'auto',
     enabled: tier === 'secondary' ? conf().secondaryEnabled !== false : true, configured: !!c.key
   };
@@ -40,13 +58,41 @@ export function aiConfig(tier = 'primary') {
 // 拉取此地址、此 Key 的模型列表（不经老 DOM）
 export async function listModels(d, signal) {
   if (!w.TM || !w.TM.APIModels || typeof w.TM.APIModels.list !== 'function') throw new Error('内核缺 TM.APIModels');
-  const r = await w.TM.APIModels.list({ url: d.url.trim(), key: d.key.trim(), model: (d.model || '').trim() }, { signal });
-  return { models: (r.models || []).map((m) => m.id), partial: !!r.partial };
+  const hasProxyOverride = d && d.webCorsProxyUrl !== undefined;
+  const prevProxy = hasProxyOverride ? getWebCorsProxy() : null;
+  if (hasProxyOverride) {
+    const res = setWebCorsProxy(d.webCorsProxyUrl, { transient: true });
+    if (!res.ok) throw new Error(res.error);
+  }
+  try {
+    const r = await w.TM.APIModels.list({ url: d.url.trim(), key: d.key.trim(), model: (d.model || '').trim() }, { signal });
+    return { models: (r.models || []).map((m) => m.id), partial: !!r.partial };
+  } finally {
+    if (hasProxyOverride) setWebCorsProxy(prevProxy, { transient: true });
+  }
 }
 
 function applyThinking(target, d) {
   if (d.thinking == null) delete target.thinking; else target.thinking = !!d.thinking;
   target.thinkingProtocol = d.thinkingProtocol || 'auto';
+  if (d.firstResponseTimeoutSec !== undefined && d.firstResponseTimeoutSec !== '') {
+    const sec = Math.floor(Number(d.firstResponseTimeoutSec));
+    if (Number.isFinite(sec) && sec >= 0 && sec <= 86400) target.firstResponseTimeoutMs = sec * 1000;
+  } else if (d.firstResponseTimeoutSec === '') {
+    target.firstResponseTimeoutMs = 0;
+  }
+}
+
+function formatAiError(url, e) {
+  if (typeof w._tmAiWebCorsMessage === 'function') {
+    const corsMsg = w._tmAiWebCorsMessage(url, e);
+    if (corsMsg) return corsMsg;
+  }
+  if (typeof w._tmAiErrHuman === 'function') {
+    const human = w._tmAiErrHuman(e);
+    if (human) return human;
+  }
+  return (e && e.message) || String(e);
 }
 
 // 保存一路。次 API 三栏全空即清除（回退主 API）
@@ -58,11 +104,15 @@ export function saveAi(tier, d) {
   if (tier === 'secondary') {
     const key = (d.key || '').trim(), url = (d.url || '').trim(), model = (d.model || '').trim();
     if (key || url || model) {
-      p.ai.secondary = { key, url, model, provider: d.provider || 'openai' };
+      p.ai.secondary = { ...(p.ai.secondary || {}), key, url, model, provider: d.provider || 'openai' };
       applyThinking(p.ai.secondary, d);
     } else delete p.ai.secondary;
     conf().secondaryEnabled = d.enabled !== false;
   } else {
+    if (d.webCorsProxyUrl !== undefined) {
+      const pr = setWebCorsProxy(d.webCorsProxyUrl);
+      if (!pr.ok) return { ok: false, error: pr.error };
+    }
     p.ai.key = (d.key || '').trim();
     p.ai.url = (d.url || '').trim();
     p.ai.model = (d.model || '').trim();
@@ -88,7 +138,13 @@ export async function testAi(tier, d, onProgress = () => {}) {
   if (!key || !url) return { ok: false, error: '先填地址与 Key' };
   const keep = tier === 'secondary' ? (p.ai.secondary ? { ...p.ai.secondary } : null) : { key: p.ai.key, url: p.ai.url, model: p.ai.model };
   const keepEnabled = conf().secondaryEnabled;
+  const hasProxyOverride = tier === 'primary' && d.webCorsProxyUrl !== undefined;
+  const prevProxy = hasProxyOverride ? getWebCorsProxy() : null;
   try {
+    if (hasProxyOverride) {
+      const pr = setWebCorsProxy(d.webCorsProxyUrl, { transient: true });
+      if (!pr.ok) return { ok: false, error: pr.error };
+    }
     if (tier === 'secondary') { p.ai.secondary = { ...(p.ai.secondary || {}), key, url, model }; conf().secondaryEnabled = true; }
     else Object.assign(p.ai, { key, url, model });
     const qr = await w.probeModelQuickCheck({ tier, onProgress });
@@ -112,8 +168,9 @@ export async function testAi(tier, d, onProgress = () => {}) {
       verdict: v ? { grade: v.grade, label: v.label, notes: v.notes.slice() } : null
     };
   } catch (e) {
-    return { ok: false, error: e.message || String(e) };
+    return { ok: false, error: formatAiError(url, e) };
   } finally {
+    if (hasProxyOverride) setWebCorsProxy(prevProxy, { transient: true });
     if (tier === 'secondary') { if (keep) p.ai.secondary = keep; else delete p.ai.secondary; conf().secondaryEnabled = keepEnabled; }
     else Object.assign(p.ai, keep);
   }
@@ -139,7 +196,8 @@ export async function testImage(d) {
   const cfg = w.ImageAPI && typeof w.ImageAPI.getConfig === 'function' ? w.ImageAPI.getConfig() : null;
   if (!cfg || !cfg.supported) return { ok: false, error: '未配置生图 API（Key 或地址为空）' };
   try {
-    const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+    const fetchFn = typeof w._tmAIFetch === 'function' ? w._tmAIFetch : fetch;
+    const resp = await fetchFn(cfg.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
       body: JSON.stringify({ model: cfg.model || 'dall-e-3', prompt: 'test', n: 1, size: '256x256', response_format: 'url' }) });
     let msg = '';
     if (!resp.ok) { try { const j = await resp.json(); msg = (j.error && j.error.message) || ''; } catch (_e) { msg = ''; } }
@@ -147,7 +205,7 @@ export async function testImage(d) {
     if ((resp.status === 400 || resp.status === 422) && /size|pixel|resolution|width|height|尺寸|分辨率/i.test(msg)) return { ok: true, text: '连接正常：认证、地址与 Model_ID 均可达（服务商校验到尺寸参数即证明已通）' };
     return { ok: false, error: `HTTP ${resp.status}${msg ? '：' + msg.slice(0, 80) : ''}${resp.status === 404 ? '（接口路径不对？）' : resp.status === 401 || resp.status === 403 ? '（Key 无效或无权限？）' : ''}`, endpoint: cfg.url };
   } catch (e) {
-    return { ok: false, error: '网络错误：' + (e.message || e) };
+    return { ok: false, error: formatAiError(cfg.url, e) };
   }
 }
 
@@ -201,10 +259,10 @@ const CLOCK_TOGGLES = ['即时时钟', [
   ['clock:invalidated', '排程依据失效回案自动停钟', 'invalidated'],
   ['clock:modal', '展卷或暂停时自动暂挂时速', 'modal']
 ]];
-// 本局开关：存在档里（GM），只在局中列出；走内核 tm-battle-turn.js 的设置处理器（会出提示）
+// 战事开关：局内读写当前档（GM），局外读写新局默认（P.conf）；走内核 tm-battle-turn.js 的设置处理器（会出提示）
 const GAME_TOGGLES = ['战事（本局）', [
-  ['game:_yujiaQinzheng', '御驾亲征·战术战斗（直辖军接敌可亲操此战）', '_tmSetYujiaQinzheng'],
-  ['game:_yujiaObserve', '他方战事旁观（回合末可遣人观之，不改战果）', '_tmSetYujiaObserve']
+  ['game:_yujiaQinzheng', '御驾亲征·战术战斗（直辖军接敌可亲操此战）', '_tmSetYujiaQinzheng', 'yujiaQinzhengDefault'],
+  ['game:_yujiaObserve', '他方战事旁观（回合末可遣人观之，不改战果）', '_tmSetYujiaObserve', 'yujiaObserveDefault']
 ]];
 export function toggles() {
   const c = conf();
@@ -216,7 +274,15 @@ export function toggles() {
   const ap = clock.autoPause();
   out.unshift({ group: CLOCK_TOGGLES[0], rows: CLOCK_TOGGLES[1].map(([key, label, field]) => ({ key, label, on: !!ap[field] })) });
   const g = w.GM;
-  if (g && g.running) out.unshift({ group: GAME_TOGGLES[0], rows: GAME_TOGGLES[1].filter(([, , f]) => typeof w[f] === 'function').map(([key, label]) => ({ key, label, on: !!g[key.slice(5)] })) });
+  const inGame = !!(g && g.running);
+  const battleRows = GAME_TOGGLES[1]
+    .filter(([, , f]) => typeof w[f] === 'function')
+    .map(([key, label, , defKey]) => ({
+      key,
+      label,
+      on: inGame ? !!g[key.slice(5)] : (c[defKey] !== undefined ? !!c[defKey] : !!(g && g[key.slice(5)]))
+    }));
+  if (battleRows.length) out.unshift({ group: inGame ? GAME_TOGGLES[0] : '战事（新局默认）', rows: battleRows });
   return out.filter((x) => x.rows.length);
 }
 export function setToggle(key, on) {

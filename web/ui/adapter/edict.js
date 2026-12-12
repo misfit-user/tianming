@@ -1,29 +1,123 @@
 // 诏书（「令」一渠道，元首档）：草稿、议事清册、帝王私行、已颁之诏、往期诏令档案、有司润色。
 // 内核过回合时从老界面五个诏令框（#edict-pol/mil/dip/eco/oth）与行止框（#xinglu-pub）读诏令（tm-endturn-prep.js _endTurn_collectInput），
 // 读之前还会先把「正式草稿」同步进这些框。老界面每次重绘都整个重建这些框，所以新前端不拿它们当存稿处：
-// 草稿存本机（按剧本、回合、读档代次，换局即作废），推演前一刻才写进去（inject），并先清掉正式草稿免得旧稿回灌。
+// 草稿存于本页内存与本机（按剧本、战役、读档代次隔离），并通过 _tmNewUiEdictBridge 接入内核存读档（GM._savedEdictDrafts）
+// 与附身换人，推演前一刻写进老框（inject）并清掉旧正式草稿免得回灌。
 const w = window;
 const G = () => w.GM || {};
 
 export const CATS = [['political', 'edict-pol', '政令'], ['military', 'edict-mil', '军令'], ['diplomatic', 'edict-dip', '外交'], ['economic', 'edict-eco', '经济'], ['other', 'edict-oth', '其他']];
+const ALL_FIELDS = [...CATS.map(([key, id]) => [key, id]), ['xinglu', 'xinglu-pub']];
 const KEY = 'tm_ui_edict_draft';
-const baseStamp = () => `${G().sid || ''}@${G().turn || 0}@${w._tmLoadGen || 0}`;
-const charKey = () => {
-  const g = G();
-  const pi = g.playerInfo || {};
-  const id = g.playerCharacterId || pi.characterId || '';
+const baseStamp = (g = G()) => `${(g && g.sid) || ''}@${(g && g._campaignId) || ''}@${w._tmLoadGen || 0}`;
+const charKey = (g = G()) => {
+  const cur = g || {};
+  const pi = cur.playerInfo || {};
+  const id = cur.playerCharacterId || pi.characterId || '';
   return String(id || '_default');
 };
 const empty = () => ({ political: '', military: '', diplomatic: '', economic: '', other: '', xinglu: '' });
+let memStore = null;
 
-function readStore() {
+function readStore(g = G()) {
+  const stamp = baseStamp(g);
+  if (memStore && memStore.stamp === stamp && memStore.byChar && typeof memStore.byChar === 'object') {
+    return memStore;
+  }
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (!raw || raw.stamp !== baseStamp()) return { stamp: baseStamp(), byChar: {} };
-    if (raw.byChar && typeof raw.byChar === 'object') return raw;
-    if (raw.text && typeof raw.text === 'object') return { stamp: raw.stamp, byChar: { [charKey()]: raw.text } };
+    if (raw && raw.stamp === stamp) {
+      if (raw.byChar && typeof raw.byChar === 'object') {
+        memStore = raw;
+        return raw;
+      }
+      if (raw.text && typeof raw.text === 'object') {
+        memStore = { stamp: raw.stamp, byChar: { [charKey(g)]: raw.text } };
+        return memStore;
+      }
+    }
   } catch (_e) { /* 读不出就当空稿 */ }
-  return { stamp: baseStamp(), byChar: {} };
+  memStore = { stamp, byChar: {} };
+  return memStore;
+}
+
+function writeStore(store) {
+  memStore = store;
+  try {
+    if (!store.byChar || Object.keys(store.byChar).length === 0) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify(store));
+  } catch (_e) { /* 本机存不下：留在 memStore 内存里 */ }
+}
+
+function toKernelMap(d) {
+  const out = {};
+  if (!d || typeof d !== 'object') return out;
+  for (const [key, id] of ALL_FIELDS) {
+    const v = d[key];
+    if (typeof v === 'string' && v.trim()) out[id] = v;
+  }
+  return out;
+}
+
+function firstNonEmpty(obj, keys) {
+  if (!obj || typeof obj !== 'object') return '';
+  for (const k of keys) {
+    if (typeof obj[k] === 'string' && obj[k].trim()) return obj[k];
+  }
+  return '';
+}
+
+function fromKernelMap(map, phase8Store) {
+  const d = empty();
+  if (map && typeof map === 'object') {
+    for (const [key, id] of ALL_FIELDS) {
+      if (typeof map[id] === 'string' && map[id].trim()) d[key] = map[id];
+      else if (typeof map[key] === 'string' && map[key].trim()) d[key] = map[key];
+    }
+  }
+  if (phase8Store && typeof phase8Store === 'object') {
+    const p8 = phase8Store.edictDrafts && typeof phase8Store.edictDrafts === 'object' ? phase8Store.edictDrafts : null;
+    if (!d.political) {
+      d.political = firstNonEmpty(p8, ['policy', 'political'])
+        || (Array.isArray(phase8Store.edictDraft) && phase8Store.edictDraft.length ? phase8Store.edictDraft.join('\n').trim() : '');
+    }
+    if (!d.military) d.military = firstNonEmpty(p8, ['military']);
+    if (!d.diplomatic) d.diplomatic = firstNonEmpty(p8, ['diplomatic', 'diplomacy']);
+    if (!d.economic) d.economic = firstNonEmpty(p8, ['finance', 'economic', 'economy']);
+    if (!d.other) d.other = firstNonEmpty(p8, ['other', 'private']);
+    if (!d.xinglu && typeof phase8Store.playerAction === 'string' && phase8Store.playerAction.trim()) {
+      d.xinglu = phase8Store.playerAction;
+    }
+  }
+  return d;
+}
+
+function matchesLive(targetGM) {
+  const live = w.GM;
+  if (!live || typeof live !== 'object') return false;
+  if (!targetGM || targetGM === live) return true;
+  if (String(targetGM.sid || '') !== String(live.sid || '')) return false;
+  if (String(targetGM._campaignId || '') !== String(live._campaignId || '')) return false;
+  if (Number(targetGM.turn || 0) !== Number(live.turn || 0)) return false;
+  if (charKey(targetGM) !== charKey(live)) return false;
+  return true;
+}
+
+// 同步写入 detached 快照上的 _phase8FormalDrafts（绝不改活 GM）：
+// 让新前端存的档切回老御案也能见草稿，同时清掉旧御案残稿免得读档兜底复活。
+function mirrorToPhase8Snapshot(targetGM, d) {
+  if (!targetGM || targetGM === w.GM) return;
+  const store = targetGM._phase8FormalDrafts;
+  if (!store || typeof store !== 'object' || Array.isArray(store)) return;
+  const next = {};
+  if (d.political && d.political.trim()) { next.policy = d.political; next.political = d.political; }
+  if (d.military && d.military.trim()) next.military = d.military;
+  if (d.diplomatic && d.diplomatic.trim()) next.diplomatic = d.diplomatic;
+  if (d.economic && d.economic.trim()) { next.finance = d.economic; next.economic = d.economic; }
+  if (d.other && d.other.trim()) { next.other = d.other; next.private = d.other; }
+  store.edictDraft = [];
+  store.edictDrafts = next;
+  store.playerAction = (d.xinglu && d.xinglu.trim()) ? d.xinglu : '';
 }
 
 export function draft() {
@@ -35,20 +129,67 @@ export function setDraft(patch) {
   const store = readStore();
   const key = charKey();
   const next = { ...empty(), ...(store.byChar[key] || {}), ...patch };
-  store.byChar[key] = next;
-  try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (_e) { /* 本机存不下：只在本页内存里 */ }
+  if (Object.values(next).some((v) => String(v || ''))) store.byChar[key] = next;
+  else delete store.byChar[key];
+  writeStore(store);
   return next;
 }
 export function clearDraft() {
-  try {
-    const store = readStore();
-    delete store.byChar[charKey()];
-    if (Object.keys(store.byChar).length === 0) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify(store));
-  } catch (_e) { /* 无妨 */ }
+  const store = readStore();
+  delete store.byChar[charKey()];
+  writeStore(store);
 }
 export function hasAny(d = draft()) {
   return Object.values(d).some((v) => String(v || '').trim());
+}
+
+// 供内核存档准备（_prepareGMForSave）与附身封存（TM.Player.possess）读取新前端现行草稿。
+// 返回 null 表示目标快照不是当前活局（例如新建未切入的世界），内核按原逻辑处理不串稿。
+export function exportForSave(targetGM) {
+  if (!matchesLive(targetGM)) return null;
+  const d = draft();
+  mirrorToPhase8Snapshot(targetGM, d);
+  return toKernelMap(d);
+}
+
+// 供内核读档恢复（_restoreSavedFields）与读档回滚同步写入新前端草稿存储。
+export function restoreFromLoad(savedMap, targetGM, opts) {
+  const g = targetGM || G();
+  const store = { stamp: baseStamp(g), byChar: {} };
+  const skipP8 = !!(opts && opts.skipPhase8Fallback);
+  const p8 = !skipP8 && g && g._phase8FormalDrafts && typeof g._phase8FormalDrafts === 'object' ? g._phase8FormalDrafts : null;
+  const active = fromKernelMap(savedMap, p8);
+  if (hasAny(active)) store.byChar[charKey(g)] = active;
+  const pd = g && g._personDrafts && typeof g._personDrafts === 'object' ? g._personDrafts : null;
+  if (pd) {
+    for (const [cid, bundle] of Object.entries(pd)) {
+      if (!bundle || !bundle.edicts || typeof bundle.edicts !== 'object') continue;
+      const cd = fromKernelMap(bundle.edicts, null);
+      if (hasAny(cd)) store.byChar[String(cid)] = cd;
+    }
+  }
+  writeStore(store);
+  return active;
+}
+
+// 附身换人后按内核落到当前角色的草稿同步回来（无草稿则清当前角色槽位）
+export function syncFromPossess(targetGM) {
+  const g = targetGM || G();
+  const store = readStore(g);
+  const key = charKey(g);
+  const restored = fromKernelMap(g && g._savedEdictDrafts, null);
+  if (hasAny(restored)) store.byChar[key] = restored;
+  else delete store.byChar[key];
+  writeStore(store);
+  return draft();
+}
+
+export function installBridge() {
+  w._tmNewUiEdictBridge = {
+    exportForSave,
+    restoreFromLoad,
+    clearCommitted: clearDraft
+  };
 }
 
 // 老界面的框不在（还没重绘出来）就补一个隐形的，内核照样读得到（官制任命等也经此读写政令框）

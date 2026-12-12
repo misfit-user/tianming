@@ -34,10 +34,13 @@ function _endTurn_stripCommittedDraftsFromSnapshot(snapshot) {
   var snapGM = snapshot && snapshot.GM;
   if (!snapGM || typeof snapGM !== 'object') return snapshot;
   try { delete snapGM._savedEdictDrafts; } catch (_) {}
+  try { delete snapGM._savedTyrantSelected; } catch (_) {}
+  try { delete snapGM._memorialDrafts; } catch (_) {}
   if (snapGM._phase8FormalDrafts && typeof snapGM._phase8FormalDrafts === 'object') {
     snapGM._phase8FormalDrafts.edictDraft = [];
     snapGM._phase8FormalDrafts.edictDrafts = {};
     snapGM._phase8FormalDrafts.playerAction = '';
+    snapGM._phase8FormalDrafts.memorialReplies = {};
   }
   return snapshot;
 }
@@ -793,6 +796,16 @@ function _endTurn_clearCommittedInputs() {
     if (window.TMPhase8FormalBridge && typeof window.TMPhase8FormalBridge.clearEdictDrafts === 'function') {
       var result = window.TMPhase8FormalBridge.clearEdictDrafts();
       if (result && result.ok === false) errors = errors.concat(result.errors || [new Error('正式诏令草稿持久层清理失败')]);
+    }
+  } catch (error) { errors.push(error); }
+  try {
+    if (window._tmNewUiEdictBridge && typeof window._tmNewUiEdictBridge.clearCommitted === 'function') {
+      window._tmNewUiEdictBridge.clearCommitted();
+    }
+  } catch (error) { errors.push(error); }
+  try {
+    if (window._tmNewUiMemorialBridge && typeof window._tmNewUiMemorialBridge.clearCommitted === 'function') {
+      window._tmNewUiMemorialBridge.clearCommitted();
     }
   } catch (error) { errors.push(error); }
   if (errors.length) {

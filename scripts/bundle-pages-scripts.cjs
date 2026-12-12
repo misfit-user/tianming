@@ -117,17 +117,20 @@ async function bundleNewUi(rootDir, htmlText) {
   if (!fs.existsSync(bootPath)) return htmlText;
 
   const bootSrc = fs.readFileSync(bootPath, 'utf8');
-  const cssListRe = /await\s+Promise\.all\(\s*(\[[\s\S]*?\])\.map\(addStyle\)\s*\)/;
-  const cssMatch = cssListRe.exec(bootSrc);
+  const cssConstRe = /(const\s+STYLES\s*=\s*)(\[[\s\S]*?\])/;
+  const cssLegacyRe = /await\s+Promise\.all\(\s*(\[[\s\S]*?\])\.map\(addStyle\)\s*\)/;
+  const cssConstMatch = cssConstRe.exec(bootSrc);
+  const cssLegacyMatch = cssConstMatch ? null : cssLegacyRe.exec(bootSrc);
+  const cssListText = cssConstMatch ? cssConstMatch[2] : (cssLegacyMatch ? cssLegacyMatch[1] : null);
   let cssBundleName = null;
   let cssFileCount = 0;
   let cssMinBytes = 0;
 
-  if (cssMatch) {
+  if (cssListText) {
     const cssFiles = [];
     const strRe = /['"]([^'"]+\.css)['"]/g;
     let sm;
-    while ((sm = strRe.exec(cssMatch[1])) !== null) cssFiles.push(sm[1]);
+    while ((sm = strRe.exec(cssListText)) !== null) cssFiles.push(sm[1]);
 
     if (cssFiles.length > 0) {
       const cssParts = [];
@@ -201,10 +204,14 @@ async function bundleNewUi(rootDir, htmlText) {
             if (!absCmp.startsWith(uiPrefixCmp)) return null;
             let contents = fs.readFileSync(abs, 'utf8').replace(/^\uFEFF/, '');
             if (absCmp === bootCmp && cssBundleName) {
-              contents = contents.replace(
-                cssListRe,
-                "await Promise.all(['" + cssBundleName + "'].map(addStyle))"
-              );
+              if (cssConstMatch) {
+                contents = contents.replace(cssConstRe, "$1['" + cssBundleName + "']");
+              } else {
+                contents = contents.replace(
+                  cssLegacyRe,
+                  "await Promise.all(['" + cssBundleName + "'].map(addStyle))"
+                );
+              }
             }
             if (contents.includes('import.meta.url')) {
               const relFromUi = path.relative(uiDirResolved, abs).split(path.sep).join('/');
@@ -228,10 +235,15 @@ async function bundleNewUi(rootDir, htmlText) {
   fs.writeFileSync(path.join(uiDir, jsBundleName), jsCode, 'utf8');
   const jsMinBytes = Buffer.byteLength(jsCode, 'utf8');
 
-  const updatedHtml = htmlText.replace(
-    /import\((['"])\.\/ui\/boot\.js\1\)/,
-    "import('./ui/" + jsBundleName + "')"
-  );
+  const updatedHtml = htmlText
+    .replace(/import\((['"])\.\/ui\/boot\.js\1\)/, "import('./ui/" + jsBundleName + "')")
+    .replace(/(\bbootEntry\s*=\s*)(['"])\.\/ui\/boot\.js\2/, "$1'./ui/" + jsBundleName + "'");
+  if (/\.\/ui\/boot\.js\b/.test(htmlText) && !updatedHtml.includes('./ui/' + jsBundleName)) {
+    throw new Error('failed to rewrite ./ui/boot.js entry in index.html');
+  }
+  if (cssFileCount === 0) {
+    throw new Error('failed to locate CSS list in ui/boot.js for Pages bundling');
+  }
   console.log(
     '[bundle-pages] newui PASS · cssFiles=' + cssFileCount
     + ' uiCssKB=' + (cssMinBytes / 1024).toFixed(1)

@@ -58,11 +58,12 @@ export function openSettings({ tab = 'ai' } = {}) {
     const show = h('button.st-mini', { type: 'button', onclick: () => { key.type = key.type === 'password' ? 'text' : 'password'; show.textContent = key.type === 'password' ? '显' : '隐'; } }, '显');
     const model = input(c.model, { placeholder: 'Model_ID' });
     const models = h('div.st-models');
+    const corsProxy = t === 'primary' ? input(c.webCorsProxyUrl || '', { placeholder: 'https://你的中转.workers.dev（留空直连）' }) : null;
     const pull = h('button.st-mini', { type: 'button', onclick: async () => {
       pull.disabled = true;
       pull.textContent = '拉取中…';
       try {
-        const r = await cfg.listModels({ url: url.value, key: key.value, model: model.value });
+        const r = await cfg.listModels({ url: url.value, key: key.value, model: model.value, webCorsProxyUrl: corsProxy ? corsProxy.value : undefined });
         replaceChildren(models, r.models.length
           ? r.models.map((m) => h('button' + (m === model.value ? '.on' : ''), { type: 'button', onclick: () => { model.value = m; replaceChildren(models); } }, m))
           : [h('small.st-note', '接口返回空列表')]);
@@ -77,10 +78,13 @@ export function openSettings({ tab = 'ai' } = {}) {
     const temp = input(c.temp, { type: 'number', width: '5rem' });
     const mem = input(c.mem, { type: 'number', width: '5rem' });
     const ctx = input(c.contextK || '', { type: 'number', width: '6rem', placeholder: '自动' });
+    const firstWait = input(c.firstResponseTimeoutSec || '', { type: 'number', width: '6rem', placeholder: '自动' });
     const enabled = t === 'secondary' ? kaiguan('启用（关则一律走主 API）', { checked: c.enabled }) : null;
     const status = h('div.st-status');
     const draft = () => ({ url: url.value, key: key.value, model: model.value, provider: prov.value || c.provider, thinking: think, thinkingProtocol: proto.value,
-      temp: temp.value, mem: mem.value, contextK: ctx.value, enabled: enabled ? enabled.querySelector('input').checked : true });
+      temp: temp.value, mem: mem.value, contextK: ctx.value, firstResponseTimeoutSec: firstWait.value,
+      webCorsProxyUrl: corsProxy ? corsProxy.value : undefined,
+      enabled: enabled ? enabled.querySelector('input').checked : true });
     const test = h('button.q-yapai', { type: 'button', onclick: async () => {
       test.disabled = true;
       replaceChildren(status, h('small.st-note', '体检中……'));
@@ -101,6 +105,8 @@ export function openSettings({ tab = 'ai' } = {}) {
       row('模型', h('div.st-inline', model, pull)), models,
       row('思考', h('div.st-inline', thinkSel, proto), '默认即不添思考参数；需服务商支持所选协议。'),
       t === 'primary' ? row('温度', h('div.st-inline', temp, h('small.st-note', '记忆'), mem, h('small.st-note', '上下文（K，空为自动）'), ctx)) : null,
+      row('等待', h('div.st-inline', firstWait, h('small.st-note', '首响应等待（秒，空或 0 为自动；思考模型或慢中转可设 240～300）'))),
+      corsProxy ? row('跨域中转', corsProxy, '仅网页端生效：直连遇浏览器 CORS 预检拦截时自动切换此中转（不影响桌面端／安卓端）。可用仓库 scripts/web-cors-relay-worker.js 部署免费 Cloudflare Worker。') : null,
       enabled ? row('', enabled) : null,
       h('div.st-acts', test, save), status);
   }

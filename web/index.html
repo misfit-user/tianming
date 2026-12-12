@@ -63,6 +63,26 @@
       root.console.warn('[tm-css] stylesheet failed; retry scheduled in ' + delay + 'ms', base);
     }
   };
+
+  root.__tmFailedScripts = root.__tmFailedScripts || [];
+  if (typeof root.addEventListener === 'function' && !root.__tmScriptErrHooked) {
+    root.__tmScriptErrHooked = true;
+    root.addEventListener('error', function(ev) {
+      var t = ev && ev.target;
+      if (!t || t.tagName !== 'SCRIPT' || !t.src) return;
+      if (!/^https?:/i.test(t.src)) return;
+      if (t.async || t.getAttribute('data-tm-optional') === '1') return;
+      var raw = t.getAttribute('src') || '';
+      if (!raw || /^(?:https?:)?\/\//i.test(raw)) {
+        try {
+          if (!root.location || new URL(t.src, root.location.href).origin !== root.location.origin) return;
+        } catch (_u) { return; }
+      }
+      var clean = String(raw || t.src).split(/[?#]/, 1)[0];
+      if (/^(?:scenarios|bundled-scenarios|vendor\/shanhe25d)\//i.test(clean)) return;
+      if (root.__tmFailedScripts.indexOf(clean) < 0) root.__tmFailedScripts.push(clean);
+    }, true);
+  }
 })();
 </script>
 <!-- 新前端（整体重做·开发中）：带 ?ui=new 或 localStorage tm_ui=new 时启用，内核照旧载入、老界面隐去；
@@ -1412,7 +1432,18 @@ console.log('天命游戏脚本开始加载...');
   var sp = window.__tmBootSplash;
   if (window.TM_NEW_UI) {
     if (sp) sp.set(96, '正在启幕新界面……');
-    import('./ui/boot.js').catch(function (e) {
+    var bootEntry = './ui/boot.js';
+    var loadNewUi = function (attempt) {
+      var spec = attempt > 0 ? (bootEntry + '?r=' + attempt + '-' + Date.now()) : bootEntry;
+      return import(spec).catch(function (e) {
+        if (attempt < 2 && /^https?:/i.test(location.protocol)) {
+          if (sp) sp.set(96, '新界面资源重连中（第 ' + (attempt + 1) + ' 次）……');
+          return new Promise(function (r) { setTimeout(r, 900 * (attempt + 1)); }).then(function () { return loadNewUi(attempt + 1); });
+        }
+        throw e;
+      });
+    };
+    loadNewUi(0).catch(function (e) {
       console.error('[newui] 新前端载入失败', e);
       if (sp) sp.fail('新界面载入失败：' + (e && e.message || e));
     });

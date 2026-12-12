@@ -545,5 +545,29 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
+  function resetState() {
+    person = null;
+    multi = false;
+    picked.clear();
+    mode = 'idle';
+    current = null;
+    replyTo = null;
+    keep = new Set();
+  }
+  function syncWorld() {
+    resetState();
+    if (!opened) return;
+    prof = profile();
+    roster = L.contacts();
+    const box = L.inbox();
+    keep = new Set(box.fresh.map((v) => v.id));
+    fill();
+    tab = box.fresh.length || box.waiting.length ? 'inbox' : 'roster';
+    if (box.fresh.length) openLetter(box.fresh[0]);
+    else render();
+  }
+  game.on('game:entered', syncWorld);
+  game.on('view:changed', syncWorld);
+  game.on('game:left', resetState);
   return { open, close, get opened() { return opened; } };
 }

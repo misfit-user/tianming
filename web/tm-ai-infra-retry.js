@@ -33,7 +33,10 @@ function _aiQueueWaitTimeout(opts) {
 function _aiFirstResponseTimeout(maxTok, opts) {
   opts = opts || {}; var cfg = _aiWaitConfig(opts);
   var chosen = _aiWaitSetting(opts.firstResponseTimeoutMs != null ? opts.firstResponseTimeoutMs : cfg.firstResponseTimeoutMs, '首响应等待');
-  return chosen || _aiComputeTimeout(maxTok, opts.timeoutMs);
+  if (chosen) return chosen;
+  var base = _aiComputeTimeout(maxTok, opts.timeoutMs);
+  if (cfg && cfg.thinking === true && base >= 30000) return Math.max(base, 240000);
+  return base;
 }
 function _aiStartResponseWait(opts, timeoutMs, fail) {
   opts = opts || {}; var headerTimer = null, hardTimer = null, noticeTimer = null, guardTimer = null, closed = false;
@@ -161,7 +164,8 @@ function _aiRetryDelay(response, attempt) {
     if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
     if (Number.isFinite(date)) return Math.max(0, date - now);
   }
-  var upper = Math.min(30000, 1000 * Math.pow(2, Math.max(0, attempt)));
+  var base = (response && response.status === 429) ? 2500 : 1000;
+  var upper = Math.min(30000, base * Math.pow(2, Math.max(0, attempt)));
   return Math.floor(upper * (0.5 + Math.random() * 0.5));
 }
 async function _aiBudgetedRetryWait(ms, signal, budget) {
@@ -309,9 +313,147 @@ function _tmAINativePlatform() {
   var cap = typeof window !== 'undefined' && window.Capacitor;
   return !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
 }
+var _tmDefaultWebCorsProxyUrl = '';
+var _tmWebCorsProxyOverride;
+var _tmWebCorsRelayOrigins = Object.create(null);
+function _tmNormalizeCorsProxyUrl(raw) {
+  var s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  var u;
+  try { u = new URL(s); } catch (_e) { return null; }
+  if (u.username || u.password) return null;
+  if (u.protocol === 'https:') return u.href.replace(/\/+$/, '');
+  if (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname)) return u.href.replace(/\/+$/, '');
+  return null;
+}
+function _tmGetWebCorsProxyUrl() {
+  if (_tmWebCorsProxyOverride !== undefined) return _tmWebCorsProxyOverride;
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      var fromLs = _tmNormalizeCorsProxyUrl(localStorage.getItem('tm_web_cors_proxy') || '');
+      if (fromLs) return fromLs;
+    }
+  } catch (_e) {}
+  try {
+    if (typeof P !== 'undefined' && P && P.conf && typeof P.conf.webCorsProxyUrl === 'string' && P.conf.webCorsProxyUrl.trim()) {
+      var fromConf = _tmNormalizeCorsProxyUrl(P.conf.webCorsProxyUrl);
+      if (fromConf) return fromConf;
+    }
+  } catch (_e) {}
+  return _tmNormalizeCorsProxyUrl(_tmDefaultWebCorsProxyUrl) || '';
+}
+function _tmSetWebCorsProxyUrl(raw, opts) {
+  opts = opts || {};
+  var trimmed = String(raw == null ? '' : raw).trim();
+  var normalized = trimmed ? _tmNormalizeCorsProxyUrl(trimmed) : '';
+  if (trimmed && !normalized) return { ok: false, error: '网页跨域中转地址须为有效的 HTTPS 地址（本机调试允许 http://localhost）' };
+  _tmWebCorsRelayOrigins = Object.create(null);
+  _tmWebCorsProxyOverride = normalized;
+  if (!opts.transient) {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        if (normalized) localStorage.setItem('tm_web_cors_proxy', normalized);
+        else localStorage.removeItem('tm_web_cors_proxy');
+      }
+    } catch (_e) {}
+  }
+  return { ok: true, url: normalized };
+}
+function _tmIsWebBrowserContext() {
+  if (typeof window === 'undefined' || !window.location || !/^https?:$/i.test(window.location.protocol)) return false;
+  if (window.tianming || _tmAINativePlatform()) return false;
+  return true;
+}
+function _tmAiLikelyWebCors(url, err) {
+  try {
+    if (!_tmIsWebBrowserContext()) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    if (!err || err.status || err.name === 'AbortError' || err.name === 'TimeoutError' || err.code === 'AI_TIMEOUT' || err.code === 'AI_ABORTED') return false;
+    var msg = String((err && err.message) || err || '');
+    if (!(err.name === 'TypeError' || /failed to fetch|networkerror|network error|load failed/i.test(msg))) return false;
+    if (!url) return true;
+    var target = new URL(String(url), window.location.href);
+    return /^https?:$/i.test(target.protocol) && target.origin !== window.location.origin;
+  } catch (_e) { return false; }
+}
+function _tmAiWebCorsMessage(url, err) {
+  if (err && err._tmCorsRelayFailed) {
+    return '网页端直连遇跨域（CORS）预检拦截，自动切换至已配置的「网页跨域中转」亦未连通——请检查中转地址是否可用并放行当前站点来源，或改用桌面端／安卓端直连。';
+  }
+  return _tmAiLikelyWebCors(url, err) ? '网页端请求被浏览器跨域（CORS）预检拦截——该接口的 OPTIONS 预检可能返回 404 或缺少 Allow-Methods（并非密钥有误）；可在「设置 → 网页跨域中转」填入自建中转地址打通，或改用桌面端／安卓端直连。' : '';
+}
+function _aiStripUnsupportedResponseFormat(body, status, errText) {
+  if ((status !== 400 && status !== 422) || !body || !body.response_format || body.response_format.type !== 'json_object') return null;
+  if (!/response_format|json_object/i.test(String(errText || ''))) return null;
+  var cloned = Object.assign({}, body); delete cloned.response_format; return cloned;
+}
+function _aiTagParseError(parseErr, timedOut, signal) {
+  if (!timedOut && !(signal && signal.aborted) && parseErr && (parseErr.name === 'SyntaxError' || /json|unexpected end/i.test(String(parseErr.message || '')))) parseErr.code = parseErr.code || 'AI_RESPONSE_PARSE';
+  return parseErr;
+}
+function _tmBuildCorsRelayInit(targetHref, options) {
+  var hdrs = {};
+  var src = options && options.headers;
+  if (src) {
+    if (typeof src.forEach === 'function') src.forEach(function(v, k) { hdrs[k] = v; });
+    else if (Array.isArray(src)) src.forEach(function(pair) { if (pair && pair.length >= 2) hdrs[pair[0]] = pair[1]; });
+    else if (typeof src === 'object') Object.keys(src).forEach(function(k) { if (src[k] !== undefined) hdrs[k] = src[k]; });
+  }
+  hdrs['X-TM-Target-URL'] = targetHref;
+  var init = {
+    method: String((options && options.method) || 'GET').toUpperCase(),
+    headers: hdrs,
+    mode: 'cors',
+    credentials: 'omit'
+  };
+  if (options && options.body !== undefined) init.body = options.body;
+  if (options && options.signal) init.signal = options.signal;
+  return init;
+}
+async function _tmFetchWebWithCorsRelay(resource, options) {
+  if (!_tmIsWebBrowserContext()) return fetch(resource, options);
+  var proxyUrl = _tmGetWebCorsProxyUrl();
+  if (!proxyUrl) return fetch(resource, options);
+  var target, proxyObj;
+  try {
+    target = new URL(String(resource), window.location.href);
+    proxyObj = new URL(proxyUrl);
+  } catch (_u) { return fetch(resource, options); }
+  var allowTarget = target.protocol === 'https:' || (target.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(target.hostname));
+  if (!allowTarget || target.origin === window.location.origin || target.origin === proxyObj.origin) return fetch(resource, options);
+  var cacheKey = proxyUrl + '\0' + target.origin;
+  var runRelay = async function() {
+    try {
+      return await fetch(proxyUrl, _tmBuildCorsRelayInit(target.href, options));
+    } catch (relayErr) {
+      if (!(options && options.signal && options.signal.aborted) && relayErr && typeof relayErr === 'object') {
+        try { relayErr._tmCorsRelayFailed = true; relayErr._tmCorsProxyUrl = proxyUrl; } catch (_t) {}
+      }
+      throw relayErr;
+    }
+  };
+  if (_tmWebCorsRelayOrigins[cacheKey]) return runRelay();
+  try {
+    return await fetch(resource, options);
+  } catch (directErr) {
+    if ((options && options.signal && options.signal.aborted) || !_tmAiLikelyWebCors(target.href, directErr)) throw directErr;
+    var relayed = await runRelay();
+    if (Object.keys(_tmWebCorsRelayOrigins).length >= 64) _tmWebCorsRelayOrigins = Object.create(null);
+    _tmWebCorsRelayOrigins[cacheKey] = true;
+    return relayed;
+  }
+}
+if (typeof window !== 'undefined') {
+  window._tmAiLikelyWebCors = _tmAiLikelyWebCors;
+  window._tmAiWebCorsMessage = _tmAiWebCorsMessage;
+  window._tmNormalizeCorsProxyUrl = _tmNormalizeCorsProxyUrl;
+  window._tmGetWebCorsProxyUrl = _tmGetWebCorsProxyUrl;
+  window._tmSetWebCorsProxyUrl = _tmSetWebCorsProxyUrl;
+  window._tmAIFetch = _tmAIFetch;
+}
 async function _tmAIFetch(resource, options) {
   options = options || {};
-  if (!_tmAINativePlatform()) return fetch(resource, options);
+  if (!_tmAINativePlatform()) return _tmFetchWebWithCorsRelay(resource, options);
   var cap = window.Capacitor, headers = new Headers(options.headers || {});
   function failure(code, message) { var e = new Error(message); e.code = code; e._tmNativeTransport = true; return e; }
   var url;

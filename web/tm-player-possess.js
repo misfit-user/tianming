@@ -175,29 +175,55 @@
   }
 
   function _captureActiveDrafts(G) {
+    var rawBridge = (typeof global !== 'undefined' && global._tmNewUiEdictBridge)
+      || (typeof global !== 'undefined' && global.window && global.window._tmNewUiEdictBridge)
+      || null;
+    var bridge = (rawBridge && typeof rawBridge.exportForSave === 'function') ? rawBridge : null;
+    var bridgedEdicts = bridge ? bridge.exportForSave(G) : null;
     var dom = _readDomDrafts();
     var savedEdicts = (G && G._savedEdictDrafts && typeof G._savedEdictDrafts === 'object')
       ? _cleanDraftMap(G._savedEdictDrafts)
       : {};
-    var edicts = dom.domPresent ? Object.assign({}, savedEdicts, dom.edicts) : savedEdicts;
-    if (dom.domPresent) {
-      // DOM 存在且对应框已被清空时，以 DOM 现值为准
-      for (var i = 0; i < EDICT_DRAFT_IDS.length; i++) {
-        var did = EDICT_DRAFT_IDS[i];
-        var el = _getEl(did);
-        if (el && typeof el.value === 'string' && !el.value.trim()) delete edicts[did];
+    var edicts;
+    if (bridgedEdicts && typeof bridgedEdicts === 'object') {
+      edicts = _cleanDraftMap(bridgedEdicts);
+    } else {
+      edicts = dom.domPresent ? Object.assign({}, savedEdicts, dom.edicts) : savedEdicts;
+      if (dom.domPresent) {
+        // DOM 存在且对应框已被清空时，以 DOM 现值为准
+        for (var i = 0; i < EDICT_DRAFT_IDS.length; i++) {
+          var did = EDICT_DRAFT_IDS[i];
+          var el = _getEl(did);
+          if (el && typeof el.value === 'string' && !el.value.trim()) delete edicts[did];
+        }
       }
     }
     var letter = dom.letterDomPresent
       ? dom.letter
       : (G && typeof G._letterDraft === 'string' && G._letterDraft.trim() ? G._letterDraft : '');
-    var memorials = (G && G._memorialDrafts && typeof G._memorialDrafts === 'object')
-      ? _cleanDraftMap(G._memorialDrafts)
-      : {};
-    var hasAny = !_isEmptyObj(edicts) || !!letter || !_isEmptyObj(memorials);
+    var rawLetterBridge = (typeof global !== 'undefined' && global._tmNewUiLetterBridge)
+      || (typeof global !== 'undefined' && global.window && global.window._tmNewUiLetterBridge)
+      || null;
+    var bridgedLetters = (rawLetterBridge && typeof rawLetterBridge.exportForSave === 'function')
+      ? rawLetterBridge.exportForSave(G)
+      : null;
+    var letterDrafts = (bridgedLetters && typeof bridgedLetters === 'object')
+      ? _cleanDraftMap(bridgedLetters)
+      : ((G && G._savedLetterDrafts && typeof G._savedLetterDrafts === 'object') ? _cleanDraftMap(G._savedLetterDrafts) : {});
+    var rawMemBridge = (typeof global !== 'undefined' && global._tmNewUiMemorialBridge)
+      || (typeof global !== 'undefined' && global.window && global.window._tmNewUiMemorialBridge)
+      || null;
+    var bridgedMemorials = (rawMemBridge && typeof rawMemBridge.exportForSave === 'function')
+      ? rawMemBridge.exportForSave(G)
+      : null;
+    var memorials = (bridgedMemorials && typeof bridgedMemorials === 'object')
+      ? _cleanDraftMap(bridgedMemorials)
+      : ((G && G._memorialDrafts && typeof G._memorialDrafts === 'object') ? _cleanDraftMap(G._memorialDrafts) : {});
+    var hasAny = !_isEmptyObj(edicts) || !!letter || !_isEmptyObj(letterDrafts) || !_isEmptyObj(memorials);
     return {
       edicts: edicts,
       letter: letter,
+      letterDrafts: letterDrafts,
       memorials: memorials,
       hasAny: hasAny
     };
@@ -206,6 +232,7 @@
   function _applyActiveDrafts(G, bundle, origPresence) {
     var edicts = (bundle && bundle.edicts) ? _cleanDraftMap(bundle.edicts) : {};
     var letter = (bundle && typeof bundle.letter === 'string' && bundle.letter.trim()) ? bundle.letter : '';
+    var letterDrafts = (bundle && bundle.letterDrafts) ? _cleanDraftMap(bundle.letterDrafts) : {};
     var memorials = (bundle && bundle.memorials) ? _cleanDraftMap(bundle.memorials) : {};
 
     _writeDomDrafts(edicts, letter);
@@ -224,6 +251,14 @@
       G._letterDraft = origPresence.origLetterDraft; // arch-ok TM.Player restores exact original letter draft
     } else if (_hasOwn(G, '_letterDraft')) {
       delete G._letterDraft; // arch-ok TM.Player clears empty letter draft on switch
+    }
+
+    if (!_isEmptyObj(letterDrafts)) {
+      G._savedLetterDrafts = letterDrafts; // arch-ok TM.Player restores active character letter drafts map
+    } else if (origPresence && origPresence.hadSavedLetterDrafts) {
+      G._savedLetterDrafts = _clone(origPresence.origSavedLetterDrafts); // arch-ok TM.Player restores exact original letter drafts container
+    } else if (_hasOwn(G, '_savedLetterDrafts')) {
+      delete G._savedLetterDrafts; // arch-ok TM.Player clears empty letter drafts map on switch
     }
 
     if (!_isEmptyObj(memorials)) {
@@ -424,6 +459,8 @@
           origSavedEdictDrafts: _hasOwn(G, '_savedEdictDrafts') ? _clone(G._savedEdictDrafts) : undefined,
           hadLetterDraft: _hasOwn(G, '_letterDraft'),
           origLetterDraft: G._letterDraft,
+          hadSavedLetterDrafts: _hasOwn(G, '_savedLetterDrafts'),
+          origSavedLetterDrafts: _hasOwn(G, '_savedLetterDrafts') ? _clone(G._savedLetterDrafts) : undefined,
           hadMemorialDrafts: _hasOwn(G, '_memorialDrafts'),
           origMemorialDrafts: _hasOwn(G, '_memorialDrafts') ? _clone(G._memorialDrafts) : undefined
         },
@@ -457,6 +494,7 @@
         G._personDrafts[fromId] = {
           edicts: leavingDrafts.edicts,
           letter: leavingDrafts.letter,
+          letterDrafts: leavingDrafts.letterDrafts,
           memorials: leavingDrafts.memorials
         }; // arch-ok TM.Player saves leaving character drafts
       } else if (G._personDrafts && _hasOwn(G._personDrafts, fromId)) {

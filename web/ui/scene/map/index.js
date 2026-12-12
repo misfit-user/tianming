@@ -14,6 +14,7 @@ import { LOOK_QINGLV, LOOK_QINGLV_AGED, LOOK_COLORS, RELIEF, BACKGROUND, VIEWS, 
 import { createPainter, noiseTex } from './paint.js';
 import { adjacency, politicsOf } from './politics.js';
 import { quality } from '../../core/quality.js';
+import { loadScriptResilient } from '../../core/net.js';
 import { SHEET_EXTENT } from '../world.js';
 import { createDesk } from './desk.js';
 
@@ -39,17 +40,20 @@ const reliefAt = (dist) => 1.45 - 1.1 * ramp(dist, 260, 1500);  // 起伏倍率�
 // 入料（dem.png、山河境矢量）全页只载一次；场在显卡上算（fields.js），不支持浮点离屏的设备退回 CPU 算。
 let sourcePromise = null;
 function loadEnvironment() {
-  return new Promise((resolve, reject) => {
-    if (window.TM_SHANHE_ENV) return resolve(window.TM_SHANHE_ENV);
-    const s = document.createElement('script');
-    s.src = ENV_URL;
-    s.onload = () => resolve(window.TM_SHANHE_ENV);
-    s.onerror = () => reject(new Error('山河境环境数据载入失败'));
-    document.head.append(s);
+  return loadScriptResilient(ENV_URL, {
+    attempts: 3,
+    timeoutMs: 35000,
+    readyCheck: () => window.TM_SHANHE_ENV
+  }).catch((err) => {
+    throw new Error('山河境环境数据载入失败' + (err && err.message ? '（' + err.message + '）' : ''));
   });
 }
 export function loadTerrainSource(onProgress) {
-  if (!sourcePromise) sourcePromise = Promise.all([loadImage(ASSETS + 'dem.png', onProgress), loadEnvironment()]).then(([dem, env]) => ({ dem, env }));
+  if (!sourcePromise) {
+    sourcePromise = Promise.all([loadImage(ASSETS + 'dem.png', onProgress), loadEnvironment()])
+      .then(([dem, env]) => ({ dem, env }))
+      .catch((err) => { sourcePromise = null; throw err; });
+  }
   return sourcePromise;
 }
 
@@ -94,14 +98,18 @@ function buildFieldsCPU(demImg, env, { hiRes }) {
 const fieldsByRenderer = new WeakMap();
 export async function terrainFields(renderer, { hiRes = true, onProgress } = {}) {
   if (!fieldsByRenderer.has(renderer)) {
-    fieldsByRenderer.set(renderer, (async () => {
+    const p = (async () => {
       const { dem, env } = await loadTerrainSource(onProgress);
       const gpu = !window.__tmForceCpuFields && renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float');
       const fields = gpu ? await buildFieldsGPU(renderer, dem, env, { hiRes }) : buildFieldsCPU(dem, env, { hiRes });
       fields.env = env;
       fields.path = gpu ? 'gpu' : 'cpu';
       return fields;
-    })());
+    })().catch((err) => {
+      fieldsByRenderer.delete(renderer);
+      throw err;
+    });
+    fieldsByRenderer.set(renderer, p);
   }
   return fieldsByRenderer.get(renderer);
 }

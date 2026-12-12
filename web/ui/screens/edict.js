@@ -222,5 +222,8 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
+  game.on('game:entered', () => { if (opened) { prof = profile(); fill(); } });
+  game.on('view:changed', () => { if (opened) { prof = profile(); fill(); } });
+  game.on('game:advanced', () => { if (opened) fill(); });
   return { open, close, get opened() { return opened; } };
 }

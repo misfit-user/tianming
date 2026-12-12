@@ -340,6 +340,24 @@ function conclude(w) {
     eq(d.w.book.size(), 0);
   });
 
+  await test('一个写口按种落不同的字段：账上记的字段是落账器真落下的那一批的，不是登记的那个', async () => {
+    const c = load(null, legacyWorld());
+    c.TM.Referee.Writes.define({
+      name: 'twofold', field: 'faction_relation_shift', description: '（测试用）登记的是关系，这一种落的是死亡',
+      parameters: { type: 'object', properties: { who: { type: 'string' }, matter: { type: 'string' } }, additionalProperties: false },
+      look: (input, kit) => { const found = kit.find('char', input.who); return { keys: [kit.keyOf(found.it)], ch: found.it }; },
+      run: (input, kit, how) => {
+        const ch = how.look.ch;
+        if (!kit.applyField('character_deaths', { name: ch.name, characterId: ch.id, reason: '被斩' }, { _landCharacterDeaths: true }).ok) return { ok: false, reason: '没落' };
+        return { ok: true, changed: true, text: ch.name + '已殁', entry: { who: ch.name } };
+      }
+    });
+    const d = direct(c);
+    const r = d.call({ who: '阿敏' }, 'twofold');
+    need(r.ok && r.changed, r.reason || r.text);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.tool, e.field, e.who]), [['twofold', 'character_deaths', '阿敏']]);
+  });
+
   await test('写口经落账器落了以后出错、报没落、报没改动：照落了记（账上记下真落的那批），回执说已落、别再写，写口那句不作数；再写同一个人未变，不重落', async () => {
     const c = load(null, legacyWorld());
     c.TM.Referee.Writes.define({

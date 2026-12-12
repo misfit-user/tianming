@@ -485,9 +485,10 @@
     var lines = [changed !== claimed ? '' : str(out.text)]; // 落了却报没落的、只自报落了的，写口那句话不作数
     if (changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）、毛病（slip、真落下的批 landed）、
       // 增减（moves，同件同向先不落比的就是它）和写明是另一笔的缘由（again）只由这里记：明细里同名的盖不了归属，也冒充不了毛病
-      // （免得好好落了的一笔被当成有毛病、这件结不了案），也改不了这笔动了什么（免得重落查不出）
+      // （免得好好落了的一笔被当成有毛病、这件结不了案），也改不了这笔动了什么（免得重落查不出）。
+      // 字段照落账器真落下的头一批记：一个写口按种落不同的字段（和战：关系、宣战、讲和各是一个），登记的只是它头一种
       lines.push('记在 ' + matter.id + (matter.title ? '「' + matter.title + '」下。' : ' 下。'));
-      var own = { matter: matter.id, tool: kind.name, field: kind.field, receipt: str(ctx.receiptId), round: ctx.round };
+      var own = { matter: matter.id, tool: kind.name, field: landed.length ? landed[0].field : kind.field, receipt: str(ctx.receiptId), round: ctx.round };
       var row = Object.assign({}, own, out.entry || {}, own);
       delete row.slip; delete row.landed; delete row.moves; delete row.again;
       if (gate.moves.length) {

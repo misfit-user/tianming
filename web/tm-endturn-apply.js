@@ -441,6 +441,32 @@
     return true;
   }
   ns.landFactionChanges = _tmLandFactionChanges;
+  // 两方关系（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「和战」经落账器在一次原子写里调它
+  //   （设 _landFactionRelationShift，web/modules/ai-change-applier/reconcile.js）。落了回 true；缺两方的不落。
+  //   照名号记，不查有没有这两方、是不是同一方（写口查）
+  function _tmLandFactionRelationShift(rs) {
+    if (!rs || !rs.from || !rs.to) return;
+    var delta = parseFloat(rs.relation_delta) || 0;
+    if (typeof setFactionRelation === 'function') {
+      setFactionRelation(rs.from, rs.to, {
+        delta: delta,
+        new_type: rs.new_type,
+        event: rs.event || rs.reason || ''
+      }, { mirror: true });
+    } else if (typeof ensureFactionRelation === 'function') {
+      [ensureFactionRelation(rs.from, rs.to), ensureFactionRelation(rs.to, rs.from)].forEach(function(r) {
+        if (!r) return;
+        if (delta) r.value = Math.max(-100, Math.min(100, (r.value||0) + delta));
+        if (rs.new_type) r.type = rs.new_type;
+        if (!Array.isArray(r.historicalEvents)) r.historicalEvents = [];
+        r.historicalEvents.push({ turn: GM.turn, event: rs.event || rs.reason || '', delta: delta });
+        if (r.historicalEvents.length > 20) r.historicalEvents = r.historicalEvents.slice(-20);
+      });
+    }
+    addEB('\u5916\u4EA4', rs.from + '\u2194' + rs.to + ' ' + (rs.new_type||(delta>0?'\u6539\u5584':'\u6076\u5316')) + (rs.event ? '\uFF1A' + rs.event : ''));
+    return true;
+  }
+  ns.landFactionRelationShift = _tmLandFactionRelationShift;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var _applyStart = Date.now();
@@ -2296,27 +2322,7 @@
         }
 
         if (p1.faction_relation_shift && Array.isArray(p1.faction_relation_shift)) {
-          p1.faction_relation_shift.forEach(function(rs) {
-            if (!rs || !rs.from || !rs.to) return;
-            var delta = parseFloat(rs.relation_delta) || 0;
-            if (typeof setFactionRelation === 'function') {
-              setFactionRelation(rs.from, rs.to, {
-                delta: delta,
-                new_type: rs.new_type,
-                event: rs.event || rs.reason || ''
-              }, { mirror: true });
-            } else if (typeof ensureFactionRelation === 'function') {
-              [ensureFactionRelation(rs.from, rs.to), ensureFactionRelation(rs.to, rs.from)].forEach(function(r) {
-                if (!r) return;
-                if (delta) r.value = Math.max(-100, Math.min(100, (r.value||0) + delta));
-                if (rs.new_type) r.type = rs.new_type;
-                if (!Array.isArray(r.historicalEvents)) r.historicalEvents = [];
-                r.historicalEvents.push({ turn: GM.turn, event: rs.event || rs.reason || '', delta: delta });
-                if (r.historicalEvents.length > 20) r.historicalEvents = r.historicalEvents.slice(-20);
-              });
-            }
-            addEB('\u5916\u4EA4', rs.from + '\u2194' + rs.to + ' ' + (rs.new_type||(delta>0?'\u6539\u5584':'\u6076\u5316')) + (rs.event ? '\uFF1A' + rs.event : ''));
-          });
+          p1.faction_relation_shift.forEach(function(rs) { _tmLandFactionRelationShift(rs); });
         }
 
         // 官制活化 Slice④ 改制裁定 pass：拟制满一回合→裁定（开关 officeReformAdjudicationEnabled·默认关零回归）

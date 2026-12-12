@@ -7,7 +7,7 @@
 const vm = require('vm');
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
-const BEFORE = ['tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-membership.js',
+const BEFORE = ['tm-utils.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-membership.js',
   'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
 const AFTER = ['tm-referee-writes.js', 'tm-referee-write-faction.js'];
@@ -450,6 +450,19 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const r = direct(c, 'fall').call({ faction: '后金', how: '被征服', by: '明', reason: '后金土崩' });
     need(r.ok && r.changed && r.text.includes('明实力 0 → 0，兵马 50000 → 56000。'), r.text || r.reason);
     eq(fac(c, '明').strength, 0);
+  });
+
+  await test('消长落账（回写那段）：实力、财力记 0 的照 0 起算（不当成没记、照 50 算）；实力 0 再往下压照覆灭那条办', async () => {
+    const c = load();
+    Object.assign(fac(c, '东江镇'), { economy: 0 });
+    Object.assign(fac(c, '后金'), { strength: 0 });
+    Object.assign(fac(c, '科尔沁'), { strength: 0 });
+    const land = c.TM.Endturn.AI.apply.landFactionChanges;
+    eq(land({ name: '东江镇', economy_delta: 4, reason: '屯田' }), true);
+    eq(land({ name: '后金', strength_delta: 5, reason: '收拾残部' }), true);
+    eq([fac(c, '东江镇').economy, fac(c, '后金').strength], [4, 5]);
+    eq(land({ name: '科尔沁', strength_delta: -5, reason: '再败' }), true);
+    need(!fac(c, '科尔沁'), '实力 0 再往下压，照覆灭那条注销');
   });
 
   await test('灭亡落账器没落成的整笔不落：落法没装上；落了一半出错（事件簿记不上）整批回滚，势力、人、军、战事、地盘都原样，账簿不记', async () => {

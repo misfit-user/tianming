@@ -29,12 +29,19 @@ function world() {
       { id: 'c-wz1', name: '王忠', alive: true, officialTitle: '知县', faction: '明' },
       { id: 'c-wz2', name: '王忠', alive: true, title: '牛录额真', faction: '后金' },
       { id: 'c-ycw', name: '袁崇焕', alive: true, officialTitle: '蓟辽督师', faction: '明' },
-      { id: 'c-mwl', name: '毛文龙', alive: true, officialTitle: '东江总兵', faction: '明' }
+      { id: 'c-mwl', name: '毛文龙', alive: true, officialTitle: '东江总兵', faction: '明' },
+      { id: 'c-ao', name: '奥巴', alive: true, title: '台吉', faction: '科尔沁' }
     ],
     facs: [
       { id: 'f-ming', name: '明', leader: '朱由检', leaderId: 'c-zyj', isPlayer: true },
       { id: 'f-hj', name: '后金', leader: '皇太极', leaderId: 'c-htj', strength: 60, succession: { rule: 'primogeniture', designatedHeir: '', stability: 40 }, historicalEvents: [] },
-      { id: 'f-dj', name: '东江镇', leader: '毛文龙', leaderId: 'c-mwl', strength: 30 }
+      { id: 'f-dj', name: '东江镇', leader: '毛文龙', leaderId: 'c-mwl', strength: 30 },
+      // 原生开局的势力只记首领编号（leaderCharacterId）
+      { id: 'f-kq', name: '科尔沁', leaderCharacterId: 'c-ao' },
+      // 首领已殁、还没人继
+      { id: 'f-jz', name: '建州旧部', leader: '努尔哈赤', leaderId: 'c-nhc' },
+      // 晚唐开局二十六个势力没首领（首领记空串），也都没记继统稳定（绍宋也没记）
+      { id: 'f-tm', name: '土默特', leader: '' }
     ],
     armies: [], parties: [], classes: [], activeProjects: [], activeWars: [], activeDisasters: [], activeEdicts: [], omens: [], religions: [],
     minxin: { trueIndex: 50, revolts: [] }, guoku: { money: 1000 }, neitang: { money: 500 },
@@ -118,6 +125,9 @@ const snap = (c) => JSON.stringify(c.GM);
 
   await test('不落的：认不出的势力、人给候选；同名的列候选；已殁的继不了；已是首领的没有改动；怎么继的、稳不稳、轻重、缘由写错写漏的都不落，世界原样', async () => {
     const c = load();
+    // 旧档里没编号的势力、人：继统落账照编号认（落账器的继统闸），认不准的不落
+    c.GM.facs.push({ name: '察哈尔', leader: '林丹汗' });
+    c.GM.chars.push({ name: '林丹汗', alive: true, title: '大汗', faction: '察哈尔' });
     const d = direct(c);
     const before = snap(c);
     const said = (input) => { const r = d.call(Object.assign({ faction: '后金', heir: '代善', how: '平稳承袭', reason: '禅让' }, input)); return [r.ok, r.changed, r.reason || r.text]; };
@@ -126,6 +136,8 @@ const snap = (c) => JSON.stringify(c.GM);
     eq(said({ heir: '王忠' }), [false, false, '名册里有2位「王忠」：王忠（明·知县）〔c-wz1〕；王忠（后金·牛录额真）〔c-wz2〕。这笔不落']);
     eq(said({ heir: '努尔哈赤' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，继不了位。这笔不落']);
     eq(said({ heir: '皇太极' }), [true, false, '皇太极（后金·大汗）已是后金的首领，没有改动']);
+    eq(said({ faction: '察哈尔' }), [false, false, '察哈尔在势力册里没有编号，继统落账认不准，这笔不落']);
+    eq(said({ heir: '林丹汗' }), [false, false, '林丹汗（察哈尔·大汗）在名册里没有编号，继统落账认不准，这笔不落']);
     eq(said({ how: '传位' }), [false, false, '怎么继的要写平稳承袭、逼宫禅位、争立、篡位、政变夺位、摄政之一，这笔不落']);
     eq(said({ stability: '大乱', degree: '中' }), [false, false, '稳不稳写「更稳」或「更乱」，这笔不落']);
     eq(said({ stability: '更稳' }), [false, false, '写了更稳，要写动多少：轻、中、重、极之一，这笔不落']);
@@ -143,7 +155,17 @@ const snap = (c) => JSON.stringify(c.GM);
     eq([fac(c, '东江镇').leader, fac(c, '东江镇').leaderId, person(c, '袁崇焕').faction], ['袁崇焕', 'c-ycw', '明']);
   });
 
-  await test('半路出错整笔回滚：首领落账没装上，继统落不下，首领、继统稳定、史事都原样，账簿不记', async () => {
+  await test('势力的现值（查、先看后写给模型看的）：首领照编号认，原生开局只记 leaderCharacterId 的也认；首领已殁的标已殁，没首领的写出缺，没记继统稳定的写未记；没首领的立了首领，回执写出缺', async () => {
+    const c = load();
+    const now = (ref) => c.TM.Referee.Writes.now(ref).text;
+    eq(now('fac:科尔沁'), '科尔沁〔f-kq〕：首领奥巴，继统稳定未记');
+    eq(now('fac:建州旧部'), '建州旧部〔f-jz〕：首领努尔哈赤（已殁），继统稳定未记');
+    eq(now('fac:土默特'), '土默特〔f-tm〕：首领出缺，继统稳定未记');
+    const r = direct(c).call({ faction: '土默特', heir: '奥巴', how: '平稳承袭', reason: '土默特诸部推奥巴为长' });
+    need(r.ok && r.changed && r.text.startsWith('土默特·首领：出缺 → 奥巴（平稳承袭）；继统稳定 未记 → 60。奥巴是科尔沁那一方的人，归属不动。'), r.text || r.reason);
+  });
+
+  await test('落账器没落成的整笔不落：首领落账没装上（半路出错，回滚）、回写里继统那段没装上，世界原样，账簿不记', async () => {
     const c = load();
     const d = direct(c);
     const before = snap(c);
@@ -152,6 +174,21 @@ const snap = (c) => JSON.stringify(c.GM);
     need(!r.ok && r.reason === '落账没收，整笔没落：继统落账没有落下', r.reason);
     need(snap(c) === before, '世界原样');
     eq(d.w.book.size(), 0);
+    const c2 = load();
+    const d2 = direct(c2);
+    const before2 = snap(c2);
+    delete c2.TM.Endturn.AI.apply.landFactionSuccession;
+    const r2 = d2.call({ faction: '后金', heir: '代善', how: '篡位', reason: '代善杀皇太极自立' });
+    need(!r2.ok && r2.reason === '落账没收，整笔没落：继统落账没装上', r2.reason);
+    need(snap(c2) === before2, '世界原样');
+    eq(d2.w.book.size(), 0);
+  });
+
+  await test('不设开关的批（过回合的主写回、排到日后兑现的那些）落账器照旧不落继统：过回合由回写那段落，免得各落一次', async () => {
+    const c = load();
+    c.applyAITurnChanges({ faction_succession: [{ factionId: 'f-hj', faction: '后金', newLeaderId: 'c-ds', newLeader: '代善', disputeType: 'peaceful', stability_delta: -5, narrative: '禅让' }] });
+    const hj = fac(c, '后金');
+    eq([hj.leader, hj.leaderId, hj.succession.stability, hj.historicalEvents.length], ['皇太极', 'c-htj', 40, 0]);
   });
 
   await test('先看后写：没看过势力就写，这笔先不落，回执给势力和人的现值；看过以后照落', async () => {

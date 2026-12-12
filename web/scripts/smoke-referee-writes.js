@@ -650,6 +650,80 @@ function conclude(w) {
     need(!again.ok && again.reason === 'm1 未成，不能再结', again.reason);
   });
 
+  // Codex 12-12：拿真写口一路走到底（落账、结案核、账簿、回执），再中途关了游戏续办。续办是读回按键前的存档、照日志重办，
+  // 终态要和没断过的一样：死讯照样重落一次，不能按回执编号去重吞掉，也不能落两次
+  await test('贯穿：生死经循环落账、结案核退回、补账、退回后又写一次（未变）、结了；中途关了游戏，读回按键前的存档照日志续办，世界、事件簿、账簿、回执、案单与一口气办完的逐条相同', async () => {
+    const J = boot('http://127.0.0.1:9/v1/messages').TM.Referee.Journal;
+    const FP = { fingerprint: 'fp-through', world: 'camp|tl' };
+    const account = '毛文龙被斩于双岛，东江诸将惶惶';
+    const m = model();
+    const steps = [
+      m.use([['open', { id: 'm1' }], ['peek', { who: '毛文龙' }]]),
+      m.use([['conclude', { id: 'm1', account }]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }], ['nap', {}]]),
+      m.use([['conclude', { id: 'm1', account }]]),
+      m.say('收工。')
+    ];
+    // nap：掐断的那一盘里一直不回（当游戏关了），别的盘里照常回
+    const nap = (onHang) => ({ name: 'nap', description: '（测试用：办到这里游戏关了）', effect: 'read', parameters: { type: 'object', properties: {} },
+      handler: () => { if (!onHang) return { ok: true, text: '记下了' }; onHang(); return new Promise(() => {}); } });
+    // 开一盘：世界是按键之前的那份（每盘新造），写口和账簿也是新的
+    async function begin(script, more) {
+      more = more || {};
+      const s = await stub(script);
+      const c = load(s.url, legacyWorld());
+      const w = c.TM.Referee.Writes.create();
+      const f = fixture(c, Object.assign({ addTools: () => w.tools.concat(peek(c), conclude(w), nap(more.onHang)), items: [{ title: '处置东江' }], firstMessage: '这次推演的案单：\n- m1「处置东江」' }, more.run));
+      return { s, c, w, f };
+    }
+    // 续办不录掷骰（3.12：重办的以重办为准，回执正文不同才记一笔）：腾出席位时随手掷的占位编号每次不同，比终态时不比它
+    const end = (t) => ({
+      world: JSON.parse(JSON.stringify(t.c.GM).replace(/"placeholderId":"ph_[0-9a-z]*"/g, '"placeholderId":"ph_*"')),
+      events: t.c.events.slice(), book: plain(t.w.book.of('m1')), item: plain(t.f.run.docket.get('m1')),
+      receipts: plain(t.f.run.receipts()).map((r) => { delete r.at; return r; }) // 回执里只有落下的时刻每次不同
+    });
+
+    const ref = await begin(steps);
+    eq(plain((await ref.f.run.go()).stop).reason, 'done');
+    noViolations(ref.s);
+    await ref.s.close();
+    const A = end(ref);
+    eq(A.receipts.filter((r) => r.tool === 'death' || r.tool === 'conclude').map((r) => [r.id, r.tool, r.tag]),
+      [['r3', 'conclude', '未落'], ['r4', 'death', '已落'], ['r5', 'death', '未变'], ['r7', 'conclude', '']]);
+    need(A.receipts[3].content === '【回执 r4·已落】毛文龙（明·东江总兵）·生死：存 → 殁，死因「被斩」。原任东江总兵，已出缺。东江军主帅出缺，士气 70 → 55。\n记在 m1「处置东江」下。', A.receipts[3].content);
+    const mao = A.world.chars.find((ch) => ch.name === '毛文龙');
+    need(mao.alive === false && mao.deathReason === '被斩' && mao.positionAtDeath === '东江总兵', '毛文龙真死');
+    need(A.world.officeTree[0].positions[0].actualHolders.some((h) => h && h.vacatedBy === '毛文龙' && h.placeholderId === 'ph_*') &&
+      !A.world.officeTree[0].positions[0].actualHolders.some((h) => h && h.characterId === 'c-mwl') && A.world.armies[0].commander === '' && A.world.armies[0].morale === 55, '席位腾出留了占位、主帅出缺、士气降了');
+    eq(A.world._epitaphs.map((e) => e.name || e.charName || e.char), ['毛文龙']);
+    eq(A.events.filter((e) => e.startsWith('死亡：')), ['死亡：毛文龙：被斩']);
+    eq(A.book.map((e) => [e.tool, e.field, e.who, e.kind, e.cause, e.receipt, e.round]), [['death', 'character_deaths', { id: 'c-mwl', name: '毛文龙', side: '明' }, '死', '被斩', 'r4', 3]]);
+    eq([A.item.status, A.item.returns, A.item.account], ['closed', 1, account]);
+
+    // 写着日志办，办到 nap 掐断：死讯已落、退回后又写的那一笔办了（未变），日志存到第 4 次回答
+    const store = J.memoryStore();
+    let hung = null;
+    const hanging = new Promise((r) => { hung = r; });
+    const a = await begin(steps, { onHang: () => hung(), run: { journal: Object.assign({ store }, FP) } });
+    a.f.run.go(); // 不等：办到 nap 就一直挂着
+    await hanging;
+    await a.s.close();
+    need(person(a.c, '毛文龙').alive === false, '掐断前死讯已落');
+    const row = await J.find(store, FP);
+    need(row && row.entries.length === 4 && row.receipts.length === 4, '日志存到第 4 次回答、回执记到第 3 轮');
+
+    // 重开：读回按键前的存档（毛文龙还在），照日志重办，再接着真办
+    const b = await begin(steps.slice(4), { run: { journal: Object.assign({ store }, FP), resume: row } });
+    need(person(b.c, '毛文龙').alive === true, '按键前的存档里毛文龙还在');
+    const rb = await b.f.run.go();
+    noViolations(b.s);
+    await b.s.close();
+    need(plain(rb.stop).reason === 'done' && b.s.seen.length === 2, '放完日志只真调两次：' + b.s.seen.length);
+    eq(plain(b.f.run.status()).resume.diffs, []);
+    eq(end(b), A);
+  });
+
   console.log('[smoke-referee-writes] ' + pass + ' pass / ' + fail + ' fail');
   process.exit(fail ? 1 : 0);
 })();

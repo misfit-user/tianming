@@ -154,7 +154,9 @@ export function createReconcile(deps) {
     { flag: '_landFactionDissolve', field: 'faction_dissolve', land: 'landFactionDissolve', what: 'faction dissolve' }, // 灭亡
     // 消长：裁判的写口不经这里亡国（落法见 noFall），亡国只经灭亡
     { flag: '_landFactionChanges', field: 'faction_changes', land: 'landFactionChanges', what: 'faction changes',
-      made: function() { return { noFall: true }; } }
+      made: function() { return { noFall: true }; } },
+    // 和战·关系：两方之间的关系（新旧两份表、两向一起写）。一方是玩家那一方的，写口同一批另给消长一条（对玩家的关系）
+    { flag: '_landFactionRelationShift', field: 'faction_relation_shift', land: 'landFactionRelationShift', what: 'faction relation shift' }
   ];
   function _applyFlaggedFaction(aiOutput, applied, eachRow) {
     if (!aiOutput) return 0;

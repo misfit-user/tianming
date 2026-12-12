@@ -1,6 +1,7 @@
 // tm-referee-write-faction.js — 裁判的写口：势力（推演两分·推2b-3）
 //
-// 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡、消长。
+// 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡、消长，
+// 和战有了关系（交好、交恶），宣战讲和、盟约、封臣往后各一刀加。
 // 几样要的参数各不一样，并成一个就定不死；一件事仍只有一个写法：首领只经继承改，两方之间的事只经和战。
 // 各方的势力一样对待，玩家那一方也照这几个写口办。
 //
@@ -42,6 +43,18 @@
 // 玩家那一方不因消长覆灭（同灭亡：不得灭玩家势力）：落账让它的实力压不到 0、止于 1，已是 0 的也不当已灭；写口照此回话，不叫写灭亡。
 // 落账照名号认势力（同名的分不清，不落）。加减多少的写口：同一件下同一势力同一样同方向已落过的，先不落（写口框架的同件同向先不落）。
 // 对玩家那一方的关系（回写那段认 playerRelation_delta）不在这里：两方之间的事只经和战。结案核不做：校验器扫不到消长。
+//
+// 和战（diplomacy）：两方之间的事，一个写口，参数的样子各种一样（两方、哪种，轻重、条款看哪种要，写口查），几种按刀加。
+//   关系（交好、交恶）：折成 faction_relation_shift 的一条，经 applyAITurnChanges 在一次原子写里落：回写里两方关系那段
+//   （tm-endturn-apply.js 的 landFactionRelationShift，过回合的回写照旧逐条调它）——关系落账 setFactionRelation 把新旧两份关系表、
+//   两向一起写成同一个数（照这一方对那一方的那向起算，到 −100、100 为止），关系史、事件簿各记一笔。设 _landFactionRelationShift。
+//   一方是玩家那一方的，另一方势力上「对玩家那一方的关系」（playerRelation：入寇要它低于 −50，奏疏、界面、规划都读它）在同一次
+//   原子写里一起动：同一批另给消长那段一条 playerRelation_delta（设 _landFactionChanges）。两份数各照同一个增减动，不拿一份盖另一份；
+//   已到头的那一份不动（消长那条不给），两份都到头了没有改动。轻重照推演稿 5.5 的基数折成增减（写口工具箱的 degree）。
+//   不给新的关系种类（type 照旧，剧本各写各的；开战、结盟、称臣各归往后那几种）。
+// 两方照名号认（关系表照名号记，同名的分不清，不落）；已覆灭的（同消长）、两方写成同一个的不落。各方一样，玩家那一方也照办。
+// 先看后写看的是「两方」（写口框架的 pair:编号|编号，现值写关系、对玩家那一方的关系）。同件同向先不落：两方不分先后，报一笔
+// 「两方·关系」的增减。结案核不做：校验器扫不到和战。
 (function(global) {
   'use strict';
   var Referee = global.TM && global.TM.Referee;
@@ -56,7 +69,8 @@
   var SAID = { 'faction succession did not apply': '继统落账没有落下', 'faction succession pipeline unavailable': '继统落账没装上',
     'faction create did not apply': '立国落账没有落下', 'faction create pipeline unavailable': '立国落账没装上',
     'faction dissolve did not apply': '灭亡落账没有落下', 'faction dissolve pipeline unavailable': '灭亡落账没装上',
-    'faction changes did not apply': '消长落账没有落下', 'faction changes pipeline unavailable': '消长落账没装上' };
+    'faction changes did not apply': '消长落账没有落下', 'faction changes pipeline unavailable': '消长落账没装上',
+    'faction relation shift did not apply': '关系落账没有落下', 'faction relation shift pipeline unavailable': '关系落账没装上' };
   function whyNot(failed) {
     return '落账没收，整笔没落：' + failed.map(function(f) { var why = String(f && (f.reason || f.code) || ''); return SAID[why] || why; }).join('；').slice(0, 200);
   }
@@ -266,20 +280,20 @@
   var TAKEN = { conquered: true, absorbed: true }, ALONE = { collapsed: true, seceded_all: true };
   var SHOWN = 12; // 回执里列名的人数，多了写「等几位」（账簿里记全）
 
-  // 认一个势力：灭亡落账照名号认势力、亡于谁（landFactionDissolve），势力册里同名的分不清，不落
-  function oneFac(kit, ref, what) {
+  // 认一个势力：照名号认势力的落账（灭亡落账认势力、亡于谁，关系落账认两方），势力册里同名的分不清，不落。by 是哪个落账
+  function oneFac(kit, ref, what, by) {
     var at = kit.find('fac', ref);
     if (!at.it) return { reason: what + kit.missText('fac', ref, at) + '。这笔不落' };
     if (at.namesakes.length) {
       return { reason: what + '势力册里还有同名的 ' + at.namesakes.map(function(f) { return kit.facLabel(f, true); }).join('；') +
-        '。灭亡落账照名号认势力，分不清是哪一个，这笔不落' };
+        '。' + by + '照名号认势力，分不清是哪一个，这笔不落' };
     }
     return { it: at.it };
   }
 
   function lookFall(input, kit) {
     var str = kit.str;
-    var got = oneFac(kit, input.faction, '');
+    var got = oneFac(kit, input.faction, '', '灭亡落账');
     if (!got.it) return { stop: { ok: false, reason: got.reason } };
     var fac = got.it, name = str(fac.name);
     if (fac.isPlayer || fac === kit.playerFac()) return { stop: { ok: false, reason: kit.facLabel(fac, true) + '是玩家那一方，不许灭：玩家那一方亡了照终局办，不经写口。这笔不落' } };
@@ -291,7 +305,7 @@
       if (ALONE[how]) {
         return { stop: { ok: false, reason: str(input.how) + '的不写亡于谁：被别的势力打下来的写被征服，并进去的写被并入，叫别的势力取而代之的写被取代。这笔不落' } };
       }
-      var won = oneFac(kit, input.by, '亡于谁：');
+      var won = oneFac(kit, input.by, '亡于谁：', '灭亡落账');
       if (!won.it) return { stop: { ok: false, reason: won.reason } };
       by = won.it;
       if (by === fac) return { stop: { ok: false, reason: '亡于谁写的就是' + name + '自己，这笔不落' } };
@@ -449,6 +463,12 @@
   // 记的是数的照数；没记、不是数的回 null（落账照缺省起算）
   function numOf(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : null; }
   function said(v) { return v == null ? '未记' : String(v); }
+  // 已覆灭的：标了覆灭的，和实力已是 0 的（游戏别处都当它已灭：给模型的世界写它已覆灭，封臣、宗主也不认它）；
+  // 玩家那一方实力 0 不当已灭（不因消长覆灭，见上）。回一句缘由，没覆灭回空串
+  function fallenWhy(fac) {
+    var s = numOf(fac.strength);
+    return fac.destroyed ? '已覆灭' : !fac.isPlayer && s != null && s <= 0 ? '实力已是 0，照规矩算已覆灭' : '';
+  }
 
   function lookFortune(input, kit) {
     var str = kit.str;
@@ -459,10 +479,8 @@
       return { stop: { ok: false, reason: '势力册里还有同名的 ' + at.namesakes.map(function(f) { return kit.facLabel(f, true); }).join('；') +
         '。消长落账照名号认势力，分不清是哪一个，这笔不落' } };
     }
-    var s0 = numOf(fac.strength);
-    if (fac.destroyed || (!fac.isPlayer && s0 != null && s0 <= 0)) {
-      return { stop: { ok: false, reason: kit.facLabel(fac, true) + (fac.destroyed ? '已覆灭' : '实力已是 0，照规矩算已覆灭') + '，消长不落' } };
-    }
+    var gone = fallenWhy(fac);
+    if (gone) return { stop: { ok: false, reason: kit.facLabel(fac, true) + gone + '，消长不落' } };
     var items = [], same = [];
     for (var i = 0; i < ITEMS.length; i++) {
       var it = ITEMS[i], dir = str(input[it.key]), deg = str(input[it.degree]);
@@ -557,5 +575,106 @@
     },
     look: lookFortune,
     run: runFortune
+  });
+
+  // ─── 和战 ───
+  // 哪种：这一刀是关系往哪边动；宣战讲和、盟约、封臣往后各一刀加
+  var MOOD = { '交好': 1, '交恶': -1 };
+
+  function lookDiplomacy(input, kit) {
+    var str = kit.str;
+    var one = oneFac(kit, input.faction, '', '关系落账');
+    if (!one.it) return { stop: { ok: false, reason: one.reason } };
+    var two = oneFac(kit, input.other, '另一方：', '关系落账');
+    if (!two.it) return { stop: { ok: false, reason: two.reason } };
+    var a = one.it, b = two.it;
+    if (a === b) return { stop: { ok: false, reason: '两方写的都是' + kit.facLabel(a, true) + '，自己对自己没有关系可动，这笔不落' } };
+    for (var i = 0; i < 2; i++) {
+      var gone = fallenWhy([a, b][i]);
+      if (gone) return { stop: { ok: false, reason: kit.facLabel([a, b][i], true) + gone + '，和战不落' } };
+    }
+    var kind = str(input.kind), dir = MOOD[kind];
+    if (!dir) return { stop: { ok: false, reason: '哪种要写' + Object.keys(MOOD).join('、') + '之一，这笔不落' } };
+    var deg = str(input.degree), n = kit.degree(deg);
+    if (n == null) return { stop: { ok: false, reason: '写了' + kind + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落' } };
+    var reason = str(input.reason);
+    if (!reason) return { stop: { ok: false, reason: '缺缘由，这笔不落' } };
+    // 到头了的：关系两向都已是 100（交好）、−100（交恶）的不动；对玩家那一方的关系已到头（或记得超了头）的不动，消长那条不给
+    var edge = dir > 0 ? 100 : -100, ab = kit.relationOf(a, b), ba = kit.relationOf(b, a);
+    var me = kit.playerFac(), side = me === a ? b : me === b ? a : null, pr = side ? numOf(side.playerRelation) : null;
+    var relStill = ab.value === edge && ba.value === edge, prStill = !side || (pr != null && pr * dir >= 100);
+    if (relStill && prStill) {
+      return { stop: { ok: true, changed: false, text: kit.facLabel(a) + '与' + kit.facLabel(b) + '关系已是 ' + edge +
+        (side ? '，' + str(side.name) + '对玩家那一方已是 ' + pr : '') + '，没有改动' } };
+    }
+    var key = kit.pairKey(a, b);
+    return {
+      keys: [key], a: a, b: b, kind: kind, deg: deg, by: dir * n, reason: reason, ab: ab, ba: ba, relStill: relStill,
+      side: side, pr: pr, prMoves: !prStill,
+      moves: [{ what: key + '·关系', dir: dir, text: str(a.name) + '与' + str(b.name) + kind + '（' + deg + '）' }]
+    };
+  }
+
+  function runDiplomacy(input, kit, how) {
+    var str = kit.str, L = how.look, a = L.a, b = L.b, side = L.side;
+    var row = { from: str(a.name), to: str(b.name), relation_delta: L.by, event: L.reason };
+    var flags = { _landFactionRelationShift: true }, more = null, prRow = null;
+    if (L.prMoves) { // 另一方对玩家那一方的关系：同一次原子写里经消长那段动
+      flags._landFactionChanges = true;
+      prRow = { name: str(side.name), playerRelation_delta: L.by, reason: L.reason };
+      more = { faction_changes: JSON.parse(JSON.stringify(prRow)) };
+    }
+    var landed = kit.applyField('faction_relation_shift', JSON.parse(JSON.stringify(row)), flags, more);
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    // 落了以后照编号再认一遍，读实数
+    var again = function(f) { return (f.id != null ? kit.find('fac', String(f.id)).it : null) || f; };
+    var a2 = again(a), b2 = again(b), ab = kit.relationOf(a2, b2), tag = '（' + L.kind + '·' + L.deg + '）';
+    // 两向原先记的不一的，两向各写前后（落账照这一方对那一方那向起算，两向都记成新数）
+    var way = function(x, y, was) { return str(x.name) + '→' + str(y.name) + (was === ab.value ? '已是 ' + ab.value : ' ' + said(was) + ' → ' + ab.value); };
+    var head = kit.facLabel(a2) + '与' + kit.facLabel(b2);
+    var lines = [L.relStill ? head + '关系已是 ' + ab.value + '，这一样没有改动。' : L.ba.value === L.ab.value ?
+      head + '·关系 ' + said(L.ab.value) + ' → ' + said(ab.value) + tag + '。' : head + '·关系 ' + way(a, b, L.ab.value) + '，' + way(b, a, L.ba.value) + tag + '。'];
+    var prTo = L.pr;
+    if (side) {
+      var s2 = again(side);
+      prTo = numOf(s2.playerRelation);
+      lines.push(L.prMoves ? str(s2.name) + '对玩家那一方 ' + said(L.pr) + ' → ' + said(prTo) + (L.relStill ? tag : '') + '。' :
+        str(s2.name) + '对玩家那一方已是 ' + L.pr + '，这一样没有改动。');
+    }
+    return {
+      ok: true, changed: true, text: lines.join(''),
+      entry: {
+        sides: [{ id: a.id, name: str(a.name) }, { id: b.id, name: str(b.name) }], kind: L.kind, degree: L.deg,
+        relation: { from: L.ab.value, to: ab.value, reverse: L.ba.value },
+        player: side ? { faction: { id: side.id, name: str(side.name) }, from: L.pr, to: prTo, row: prRow } : null,
+        row: row
+      }
+    };
+  }
+
+  Referee.Writes.define({
+    name: 'diplomacy',
+    field: 'faction_relation_shift',
+    description: '和战：两方之间的事。眼下这一种是关系往哪边动：交好、交恶，写轻重（轻、中、重、极，折成增减 2、5、10、18），' +
+      '关系记在 −100 到 100，到头为止，回执写实数。两方各写编号或全名，各方的势力都认，玩家那一方也照办；一方是玩家那一方的，' +
+      '另一方「对玩家那一方的关系」照同一个增减一起动（两样数各动各的，回执各写实数）。只动关系：开战、讲和、结盟、称臣不在这里。' +
+      '已覆灭的、两方写成同一个的不落；势力册里同名的分不清，不落。同一件下同两方同方向已落过一笔的，再写先不落（疑似重复），' +
+      '真是另一笔在 again 写明缘由。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    parameters: {
+      type: 'object',
+      properties: {
+        faction: { type: 'string', description: '一方：编号或全名' },
+        other: { type: 'string', description: '另一方：编号或全名' },
+        kind: { type: 'string', enum: Object.keys(MOOD), description: '哪种：交好、交恶（两方之间的关系往好、往坏动）' },
+        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '动多少：轻、中、重、极，折成 2、5、10、18；交好、交恶要写' },
+        reason: { type: 'string', description: '缘由：这回合两方之间出了什么事，前因后果' },
+        again: { type: 'string', description: '这件下已落过同两方同方向的一笔、这笔真是另一笔的：写明缘由（另一桩事……）' },
+        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+      },
+      required: ['faction', 'other', 'kind', 'reason'],
+      additionalProperties: false
+    },
+    look: lookDiplomacy,
+    run: runDiplomacy
   });
 })(typeof window !== 'undefined' ? window : globalThis);

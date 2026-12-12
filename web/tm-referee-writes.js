@@ -216,8 +216,8 @@
   }
 
   // ─── 现值：先看后写比的就是它（3.7） ───
-  // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字）。
-  // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长），往后各写口照用到的加
+  // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字），两方是「pair:编号|编号」（排了序）。
+  // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战），往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch);
@@ -242,8 +242,44 @@
       '，继统稳定' + num(st) + '，实力' + num(f.strength) + '，财力' + num(f.economy);
   }
   THINGS.fac = function(ref) { var f = find('fac', ref); return f.it ? { key: keyOfFac(f.it), text: nowOfFaction(f.it) } : null; };
+  // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
+  // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）。往后各刀照用到的加战事、盟约、宗藩
+  function sideKey(f) { return str(f.id != null ? f.id : f.name); }
+  function keyOfPair(a, b) { return 'pair:' + [sideKey(a), sideKey(b)].sort().join('|'); }
+  // 一方对另一方的关系，照关系落账（tm-relations.js 的 setFactionRelation）起算的那份读：关系表（照名号记）里这一向的；
+  // 表里还没有这一向的，照旧的扁平关系表那条（这一向的，没有就反向的），落账头一回写时照它补进关系表。
+  // value 是 −100～100 的数，没记的是 null（落账照 0 起算）；type 是记的那种关系（剧本各写各的：hostile、交战、enemy_total……）
+  function relationOf(a, b) {
+    var g = world(), map = g && g.factionRelationsMap, an = str(a.name), bn = str(b.name);
+    var rel = map && typeof map === 'object' && map[an] && typeof map[an] === 'object' ? map[an][bn] : null;
+    if (!rel || typeof rel !== 'object') {
+      var list = g && Array.isArray(g.factionRelations) ? g.factionRelations.filter(Boolean) : [];
+      rel = list.find(function(r) { return r.from === an && r.to === bn; }) || list.find(function(r) { return r.from === bn && r.to === an; }) || null;
+    }
+    var v = rel ? parseFloat(rel.value) : NaN;
+    return { value: isNaN(v) ? null : Math.max(-100, Math.min(100, v)), type: str(rel && rel.type) };
+  }
+  function nowOfPair(a, b) {
+    var two = [a, b].sort(function(x, y) { return sideKey(x) < sideKey(y) ? -1 : sideKey(x) > sideKey(y) ? 1 : 0; });
+    var x = two[0], y = two[1], xy = relationOf(x, y), yx = relationOf(y, x);
+    var said = function(r) { return (r.value == null ? '未记' : ' ' + r.value) + (r.type ? '（' + r.type + '）' : ''); };
+    var text = facLabel(x, true) + '与' + facLabel(y, true) + '：关系' + (xy.value === yx.value && xy.type === yx.type ? said(xy) :
+      ' ' + str(x.name) + '→' + str(y.name) + said(xy) + '，' + str(y.name) + '→' + str(x.name) + said(yx));
+    var me = playerFac(), other = me === x ? y : me === y ? x : null;
+    if (other) {
+      var pr = parseFloat(other.playerRelation);
+      text += '；' + str(other.name) + '对玩家那一方' + (isNaN(pr) ? '未记' : ' ' + pr);
+    }
+    return text;
+  }
+  THINGS.pair = function(ref) {
+    var two = str(ref).split('|');
+    if (two.length !== 2) return null;
+    var a = find('fac', two[0]).it, b = find('fac', two[1]).it;
+    return a && b && a !== b ? { key: keyOfPair(a, b), text: nowOfPair(a, b) } : null;
+  };
   /**
-   * 一样东西的现值。ref 写「char:编号或全名」「fac:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
+   * 一样东西的现值。ref 写「char:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
    */
   function now(ref) {
@@ -259,7 +295,7 @@
   /**
    * 查的工具、调卷（推3）给模型看了一样东西：记进这条对话看过的，回它的现值（照它写进回执）。认不出回 null，不记。
    * @param {object} ctx 工具拿到的 ctx
-   * @param {string} ref 「char:编号或全名」「fac:编号或全名」
+   * @param {string} ref 「char:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」
    */
   function show(ctx, ref) {
     var n = now(ref);
@@ -288,11 +324,17 @@
   }
 
   // ─── 落账 ───
-  // 经现有的写回入口落一条（过严格预检，一次原子写）；flags 是这一批另加的开关（如 _landCharacterDeaths）
+  // 经现有的写回入口落一条（过严格预检，一次原子写）；flags 是这一批另加的开关（如 _landCharacterDeaths）。
+  // more 是同一次原子写里连带落的别的字段（{ 字段: 一条 }，如和战连带消长那段的对玩家关系），各自的开关照样写进 flags：
+  // 有一条没落成整批不落
   // 回 { ok:true } 或 { ok:false, failed:[预检/落账给的原因…] }
-  function applyField(field, row, flags) {
+  function applyField(field, row, flags, more) {
     if (typeof global.applyAITurnChanges !== 'function') return { ok: false, failed: [{ reason: '落账代码没装上（applyAITurnChanges）' }] };
     var batch = Object.assign({ _strictValidation: true, narrative: '' }, flags);
+    Object.keys(more || {}).forEach(function(f) {
+      if (f === field) throw new Error('连带落的字段和主字段重了：' + f);
+      batch[f] = [more[f]];
+    });
     batch[field] = [row];
     var r = global.applyAITurnChanges(batch);
     if (r && r.ok === true) return { ok: true }; // 不分条落：有一处不对整批不落，ok 就是全落了
@@ -320,7 +362,7 @@
 
   // 写口拿到的工具箱
   var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
-    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac };
+    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, pairKey: keyOfPair, relationOf: relationOf };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
@@ -372,9 +414,12 @@
   // 一笔调用的工具箱：落账照 applyField，真落下的批记进 landed（这一笔世界动没动以它为准）
   function kitFor(landed) {
     var kit = Object.assign({}, KIT);
-    kit.applyField = function(field, row, flags) {
-      var r = applyField(field, row, flags);
-      if (r.ok) landed.push({ field: field, row: copy(row) });
+    kit.applyField = function(field, row, flags, more) {
+      var r = applyField(field, row, flags, more);
+      if (r.ok) {
+        landed.push({ field: field, row: copy(row) });
+        Object.keys(more || {}).forEach(function(f) { landed.push({ field: f, row: copy(more[f]) }); });
+      }
       return r;
     };
     return kit;

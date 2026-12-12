@@ -5676,7 +5676,9 @@
         made: function() {
           return { noFall: true };
         }
-      }
+      },
+      // 和战·关系：两方之间的关系（新旧两份表、两向一起写）。一方是玩家那一方的，写口同一批另给消长一条（对玩家的关系）
+      { flag: "_landFactionRelationShift", field: "faction_relation_shift", land: "landFactionRelationShift", what: "faction relation shift" }
     ];
     function _applyFlaggedFaction(aiOutput, applied, eachRow) {
       if (!aiOutput) return 0;

@@ -82,7 +82,7 @@ const ROWS = [
   ['faction_updates', '势力'],
   ['faction_events', '势力', { note: '专项推演（sc1c）也出' }],
   ['faction_relation_changes', '势力', { note: '旧模型，扁平的势力关系表' }],
-  ['faction_relation_shift', '势力', { note: '新模型' }],
+  ['faction_relation_shift', '势力', { kind: 'diplomacy', note: '新模型' }],
   ['faction_create', '势力', { kind: 'establish' }],
   ['faction_dissolve', '势力', { kind: 'fall' }],
   ['faction_succession', '势力', { kind: 'succession' }],

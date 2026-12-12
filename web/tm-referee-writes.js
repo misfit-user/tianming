@@ -380,7 +380,8 @@
   }
 
   // 一笔写口调用：过写前闸、交写口落；落了回执写记在哪一件，账簿记一笔。
-  // 世界动没动以落账器真落下的批为准（写必须走账：写口改世界只经 kit.applyField），写口自己报的为辅。动了的一律回「已落」、
+  // 世界动没动以落账器真落下的批为准（写必须走账：写口改世界只经 kit.applyField）。正式写口只自报落了、落账器没落下什么的，
+  // 照没落算、账上不记，回执说是写口的毛病；登记了自己报（writes: 'self'，测试的假写口）的才认它自己报的。动了的一律回「已落」、
   // 账簿记一笔，免得模型当没落再写一次（重落）。写口报得不对的——报没落、落了以后出错、没给明细——照落了记，账上标出毛病
   // （slip，连同真落下的批），回执叫模型别再写；这件结案时标未成，以回执为准（closeMatter）
   function run(kind, input, ctx, book, closed) {
@@ -394,12 +395,14 @@
       out = {};
       slip = '落账以后写口出错：' + str(e && e.message || e).slice(0, 120);
     }
-    var claimed = out.ok === true && !!out.changed, changed = claimed || landed.length > 0;
+    var claimed = out.ok === true && !!out.changed, changed = landed.length > 0 || (claimed && kind.writes === 'self');
+    var hollow = claimed && !changed; // 只自报落了
     if (!slip && changed && !claimed) slip = '写口报' + (out.ok === true ? '没有改动' : '没落') + '，落账器已落' + (out.reason ? '；写口说：' + str(out.reason).slice(0, 120) : '');
     if (!slip && changed && !out.entry) slip = '写口没给明细';
-    var said = { ok: out.ok === true || changed, changed: changed, matters: [matter.id] };
-    if (out.reason && !changed) said.reason = out.reason;
-    var lines = [changed && !claimed ? '' : str(out.text)]; // 落了却报没落的，写口那句话不作数
+    var said = { ok: (out.ok === true && !hollow) || changed, changed: changed, matters: [matter.id] };
+    if (hollow) said.reason = '写口报落了，落账器却没落下什么：照没落算，账上不记（写口的毛病，不是你写错了）';
+    else if (out.reason && !changed) said.reason = out.reason;
+    var lines = [changed !== claimed ? '' : str(out.text)]; // 落了却报没落的、只自报落了的，写口那句话不作数
     if (changed) { // 落了：回执写记在哪一件，账簿记一笔。归属（哪件、哪个写口、哪个字段、哪张回执、哪一轮）和毛病（slip、真落下的批 landed）
       // 只由这里记：明细里同名的盖不了归属，也冒充不了毛病（免得好好落了的一笔被当成有毛病、这件结不了案）
       lines.push('记在 ' + matter.id + (matter.title ? '「' + matter.title + '」下。' : ' 下。'));
@@ -468,8 +471,10 @@
    *   check(account, rows, kit) 可缺，结案核（推2-5）：这件的经过 account 里写了、这一类的账和世上都没有的，一样回一条 { text }；
    *     rows 是这件下这个写口落了的账。对不上的那件当场退回，回执叫模型调这个写口补账，或者改经过
    */
+  // 写法（writes）缺省是经落账器：落没落只认落账器真落下的批。写 'self' 的是写口自己报（测试的假写口直接改世界用），正式写口不用
   function define(kind) {
     if (!kind || typeof kind.look !== 'function' || typeof kind.run !== 'function') throw new Error('写口要有 look 和 run：' + str(kind && kind.name));
+    if (kind.writes !== undefined && kind.writes !== 'self') throw new Error('写口的写法只有缺省（经落账器）和 self（写口自己报）：' + str(kind.name));
     KINDS.push(kind);
   }
   /**

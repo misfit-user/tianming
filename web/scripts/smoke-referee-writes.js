@@ -86,17 +86,17 @@ function load(url, world) {
 function person(c, name) { return c.GM.chars.find((ch) => ch.name === name); }
 // 桩收到的一条回执（tool_result）的正文
 function text(r) { return typeof r.content === 'string' ? r.content : (r.content || []).map((b) => b.text || '').join(''); }
-// 测试用的写口（登记要在 Writes.create 之前）：retitle 改人的官职，tally 记一串数。直接改世界，只为测写前闸本身
+// 测试用的写口（登记要在 Writes.create 之前）：retitle 改人的官职，tally 记一串数。直接改世界（写法登记成自己报），只为测写前闸本身
 function defineTestKinds(c) {
   const W = c.TM.Referee.Writes;
   W.define({
-    name: 'retitle', field: 'test', description: '（测试用）改官职',
+    name: 'retitle', field: 'test', writes: 'self', description: '（测试用）改官职',
     parameters: { type: 'object', properties: { who: { type: 'string' }, title: { type: 'string' }, matter: { type: 'string' } }, required: ['who', 'title'], additionalProperties: false },
     look: (input, kit) => { const found = kit.find('char', input.who); return found.it ? { keys: [kit.keyOf(found.it)], ch: found.it } : { stop: { ok: false, reason: kit.missText('char', input.who, found) } }; },
     run: (input, kit, how) => { const was = how.look.ch.officialTitle; how.look.ch.officialTitle = input.title; return { ok: true, changed: true, text: was + ' → ' + input.title, entry: { title: input.title } }; }
   });
   W.define({
-    name: 'tally', field: 'test', description: '（测试用）记一串数',
+    name: 'tally', field: 'test', writes: 'self', description: '（测试用）记一串数',
     parameters: { type: 'object', properties: { items: { type: 'array' }, matter: { type: 'string' } }, required: ['items'], additionalProperties: false },
     look: () => ({ keys: [] }),
     run: (input) => { c.GM._tally = (c.GM._tally || []).concat(input.items.map((x) => x.amount)); return { ok: true, changed: true, text: '记了 ' + input.items.length + ' 个数', entry: {} }; }
@@ -287,7 +287,7 @@ function conclude(w) {
   await test('账簿的归属和毛病由运行器记：写口给的明细里写了件号、回执号、写口名、字段、轮次也盖不了，这笔照记在它办的那件下；写了毛病（slip）、落下的批（landed）也不作数，这件照常结案', async () => {
     const c = load(null, legacyWorld());
     c.TM.Referee.Writes.define({
-      name: 'stamp', field: 'test', description: '（测试用）明细里带了归属那几样',
+      name: 'stamp', field: 'test', writes: 'self', description: '（测试用）明细里带了归属那几样',
       parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
       look: () => ({ keys: [] }),
       run: () => { c.GM._stamp = (c.GM._stamp || 0) + 1; return { ok: true, changed: true, text: '盖了一次', entry: { n: c.GM._stamp, matter: 'm2', receipt: 'other', tool: 'another', field: 'else', round: 77, slip: '来自明细', landed: [{ field: 'other', row: { n: 900 } }] } }; }
@@ -305,7 +305,7 @@ function conclude(w) {
   await test('写口落了却没给明细：账照记（归属照记、标出毛病），回执说已落、别再写；这件结案时标未成，以回执为准，经过不收', async () => {
     const c = load(null, legacyWorld());
     c.TM.Referee.Writes.define({
-      name: 'bare', field: 'test', description: '（测试用）落了不给明细',
+      name: 'bare', field: 'test', writes: 'self', description: '（测试用）落了不给明细',
       parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
       look: () => ({ keys: [] }),
       run: () => { c.GM._bare = (c.GM._bare || 0) + 1; return { ok: true, changed: true, text: '加了一' }; }
@@ -318,6 +318,25 @@ function conclude(w) {
     need(!shut.ok && shut.reason === 'm1 标未成：x1 bare：写口没给明细。这几笔已落、账上记不全（写口的毛病，不是你写错了），这件结不了正常的案。以回执为准，经过不收，不用再办', shut.reason);
     const item = d.docket.get('m1');
     eq([item.status, item.account || ''], ['failed', '']);
+  });
+
+  await test('正式写口只自报落了、落账器没落下什么：照没落算，账上不记，回执说是写口的毛病，写口那句不作数（写法缺省是经落账器，登记了自己报的假写口才照它报的算）；写法写错的登记不上', async () => {
+    const c = load(null, legacyWorld());
+    const W = c.TM.Referee.Writes;
+    const fake = (extra) => Object.assign({
+      name: 'hollow', field: 'test', description: '（测试用）没经落账器，只报落了',
+      parameters: { type: 'object', properties: { matter: { type: 'string' } }, additionalProperties: false },
+      look: () => ({ keys: [] }),
+      run: () => ({ ok: true, changed: true, text: '自报完成', entry: { n: 1 } })
+    }, extra);
+    let threw = '';
+    try { W.define(fake({ writes: 'ledger' })); } catch (e) { threw = e.message; }
+    eq(threw, '写口的写法只有缺省（经落账器）和 self（写口自己报）：hollow');
+    W.define(fake());
+    const d = direct(c);
+    const r = d.call({}, 'hollow');
+    eq([r.ok, r.changed, r.reason, r.text], [false, false, '写口报落了，落账器却没落下什么：照没落算，账上不记（写口的毛病，不是你写错了）', '']);
+    eq(d.w.book.size(), 0);
   });
 
   await test('写口经落账器落了以后出错、报没落、报没改动：照落了记（账上记下真落的那批），回执说已落、别再写，写口那句不作数；再写同一个人未变，不重落', async () => {

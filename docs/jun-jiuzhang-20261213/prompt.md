@@ -43,6 +43,7 @@
 2. **兵种三份**：`type`、`armyType`、`branch`，有的地方还读 `kind`。新建时三份写成一样（:395–397），之后各读各的：派生兵表照 `branch || type || kind || armyType` 归类（`tm-military.js` :2957），募兵单价照 `type || branch || armyType` 认（`tm-ai-change-army.js` :105）。
 3. **驻地三份**：`location`、`garrison`、`garrisonRegionName`，另有地块绑定（`TMMapLocations`）。新建、移驻时两份一起写（:409–410、:603–604），开局照 `location` 补 `garrison`（`tm-patches-start.js` :1718）。
 4. **掌控两份**：`control`（朝廷掌控）和 `controlLevel`（私兵度）互为 100 的补数（:390、:407–408、:559–570）。一份就能推出另一份。
+   - 剧本里这两份是各写各的，并不互补（跑过）：天启 48 支两份都写的有 47 支加起来不是 100（关宁军主力 78/75），崇祯 7 支全不是，晚唐 266 支有 265 支不是；绍宋只写 `control`。读的也各读各的：给模型的世界照 `control` 写「掌控」（`tm-world.js` :736），私兵的标记、势力里数私兵照 `controlLevel` ≥ 60（`tm-three-systems-ui.js` :213、`tm-faction-index.js` :152）。改军时一改掌控，就照补数把私兵度改写了（:568）：关宁军 78/75 掌控 +5 落下来是 83/17，私兵的标记翻了，剧本写的私兵度没了。归一前先定以哪份为准、另一份怎么折，别照补数把剧本写的那份冲掉。裁判的整顿先不动掌控，等这里归一。
 5. **主帅十二份**：`_syncArmyCommanderAliases`（`tm-ai-change-army.js` :264）一次写 `commander`、`commanderName`、`commanderDisplayName`、`commander_name`、`general`、`generalName`、`leader`、`leaderName`、`commandingOfficer`、`chiefCommander`、`chiefGeneral`、`mainGeneral`，另记 `commanderId`。交战那头认主帅编号又读四个名字（`commanderId || commanderCharacterId || generalId || leaderId`，`tm-military.js` :915）。
    - 品质七份（`_syncArmyQualityAliases` :293：`quality`、`grade`、`eliteLevel`、`troopQuality`、`armyQuality`、`unitQuality`、`qualityLabel`）。
    - 装备状况六份（`_syncArmyEquipmentAliases` :306：`equipmentCondition`、`equipmentStatus`、`equipmentLevel`、`equipmentSummary`、`equipmentDesc`、`equipmentText`）。

@@ -1859,6 +1859,7 @@ export function createReconcile(deps) {
     var G = global.GM;
     var P0 = global.P;
     if (!G || !aiOutput || typeof aiOutput !== 'object') return { ok: false, applied: { failed: [{ reason: 'invalid GM/AI output' }] } };
+    var submittedBattle = aiOutput.battleResult; // 同批战报即使在预检中被剔除，也不能改走减兵写口。
     var perItem = aiOutput._commitMode === 'per-item';
     var preflightDropped = [];
     if (aiOutput._strictValidation === true) {
@@ -1895,7 +1896,7 @@ export function createReconcile(deps) {
         gSnapshot.linkPeer(pSnapshot);
         pSnapshot.linkPeer(gSnapshot);
       }
-      var result = _applyAITurnChangesUnsafe(aiOutput);
+      var result = _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
       result = result && typeof result === 'object' ? result : { ok: false, applied: { failed: [{ reason: 'applier returned no result' }] } };
       result.applied = result.applied || { failed: [] };
       result.applied.failed = Array.isArray(result.applied.failed) ? result.applied.failed : [];

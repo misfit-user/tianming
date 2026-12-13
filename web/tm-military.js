@@ -685,6 +685,13 @@ var MilitarySystems = (function(global) {
     return false;
   }
 
+  function entryLoss(entry, side) {
+    var n = Number(entry.loss);
+    if (!isFinite(n)) n = Number(entry.soldiersLost);
+    if (!isFinite(n) && entry.casualties && typeof entry.casualties === 'object' &&
+        (side === 'attacker' || side === 'defender')) n = Number(entry.casualties[side]);
+    return isFinite(n) ? n : null;
+  }
   function applyBattleResult(battleResult, root) {
     var G = _root(root);
     var br = battleResult || {};
@@ -871,23 +878,14 @@ var MilitarySystems = (function(global) {
       if (!army) return null;
       var side = String(entry.side || fallbackSide || '').toLowerCase();
       if (side !== 'attacker' && side !== 'defender') side = fallbackSide || '';
-      if (side === 'attacker' || side === 'defender') sawSideEntry[side] = true;
-      var loss = entry.loss;
-      if (!isFinite(Number(loss))) loss = entry.soldiersLost;
-      if (!isFinite(Number(loss)) && entry.casualties && typeof entry.casualties === 'object') {
-        if (side === 'attacker') loss = entry.casualties.attacker;
-        else if (side === 'defender') loss = entry.casualties.defender;
-      }
-      if (!isFinite(Number(loss))) {
-        loss = side === 'attacker' ? lossBySide.attacker : (side === 'defender' ? lossBySide.defender : 0);
-        if (side === 'attacker') lossBySide.attacker = 0;
-        else if (side === 'defender') lossBySide.defender = 0;
-      } else if (side === 'attacker' || side === 'defender') {
+      var loss = entryLoss(entry, side);
+      if (side === 'attacker' || side === 'defender') {
+        sawSideEntry[side] = true;
+        if (loss === null) loss = lossBySide[side];
         lossBySide[side] = 0;
       }
       loss = Math.max(0, Math.round(_toNum(loss, 0)));
-      if (side === 'attacker') appliedLossBySide.attacker += loss;
-      else if (side === 'defender') appliedLossBySide.defender += loss;
+      if (side === 'attacker' || side === 'defender') appliedLossBySide[side] += loss;
       var field = _armyFieldOf(army);
       var beforeState = army.state || '';
       army._battleResultStateBefore = beforeState;
@@ -938,6 +936,7 @@ var MilitarySystems = (function(global) {
         }
       }
       var summary = _buildArmySnapshot(army, side, loss, moraleDelta, loyaltyDelta, cohesionDelta, army.state || beforeState, commanderName, commanderFate);
+      if (typeof entry.effectId === 'string' && entry.effectId.trim()) summary.effectId = entry.effectId.trim();
       result.affectedArmies.push(summary);
       result.applied.affectedArmies.push(summary);
       if (loss > 0) result.applied.casualties.push({ side: side || 'unknown', army: summary.name || summary.armyId || '', loss: loss });
@@ -1099,6 +1098,7 @@ var MilitarySystems = (function(global) {
         }
       });
     }
+    if (typeof br.effectId === 'string' && br.effectId.trim()) result.effectId = br.effectId.trim();
     result.report = 'structured battleResult: ' + winner + ' > ' + loser;
     if (!G.battleHistory) G.battleHistory = [];
     G.battleHistory.push(result);
@@ -1115,7 +1115,7 @@ var MilitarySystems = (function(global) {
     settleArmyArrears: settleArmyArrears,
     initializeArmyArrears: function(o) {var r=global.TM && global.TM.MilitaryArrears ? global.TM.MilitaryArrears.initialize(o) : {ok:false,missing:['military-arrears-module']};_countOpeningPayArrears(o&&o.game||global.GM);return r;},
     getArmyArrearsView: function(army,root) {return global.TM && global.TM.MilitaryArrears ? global.TM.MilitaryArrears.view({game:root||global.GM,army:army}) : {known:false,months:null,amounts:null};},
-    applyBattleResult: applyBattleResult, findBattleArmy: _findArmy,
+    applyBattleResult: applyBattleResult, findBattleArmy: _findArmy, entryLoss: entryLoss,
     _readConstant: _readConstant
   };
 

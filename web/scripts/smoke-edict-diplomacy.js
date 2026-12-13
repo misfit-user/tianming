@@ -31,7 +31,7 @@ function mk(opts) {
     },
     P: { conf: opts.conf || { edictDiplomacyEnabled: true }, playerInfo: { factionName: '大明' } },
     CasusBelliSystem: {
-      endWar: function (id) { calls.endWar.push(id); },
+      endWar: function (ref) { calls.endWar.push(ref && typeof ref === 'object' ? ref.id : ref); },
       declareWar: function (att, def, cb) { calls.declareWar.push(att + '|' + def + '|' + cb); return opts.warResult || { success: true }; }
     },
     setFactionRelation: function (f, t, patch) { calls.setRel.push(f + '|' + t + '|' + (patch.delta || 0) + '|' + (patch.desc || '')); },

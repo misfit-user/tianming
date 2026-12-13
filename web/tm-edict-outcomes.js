@@ -14,6 +14,7 @@
     if (edicts && Array.isArray(edicts.list)) return rows(edicts.list);
     return Object.keys(CATS).map(function(k){return {content:str(edicts&&edicts[k]),category:CATS[k],sourceKey:k};}).filter(function(e){return e.content;});
   }
+  function isReceipt(t) { return TM.EdictEfficacy && TM.EdictEfficacy.isSettlementReceipt && TM.EdictEfficacy.isSettlementReceipt(t); }
   function submitted(e,turn) { return e && (e.turn===turn || e.lastSubmittedTurn===turn); }
   function collect(G,edicts,turn) {
     if(!G)return [];
@@ -25,7 +26,7 @@
       var published=e.sourceKey==='decree'?list(G.edicts).filter(function(p){return p&&p.turn===turn&&p.status==='promulgated'&&str(p.text)&&content.indexOf(str(p.text))>=0;}):[];
       var entries=published.length?published.map(function(p){return {content:str(p.text),category:'诏书',id:p.id};}):[{content:content,category:e.category||'诏令',id:e.id}];
       entries.forEach(function(item){
-        var existing=G._edictTracker.filter(function(t){return t&&((item.id&&t.id===item.id)||(t.content===item.content&&(submitted(t,turn)||OPEN[t.status])));});
+        var existing=G._edictTracker.filter(function(t){return t&&!isReceipt(t)&&((item.id&&t.id===item.id)||(t.content===item.content&&(submitted(t,turn)||OPEN[t.status])));});
         var t=existing.length===1?existing[0]:null;
         if(!t){
           var id=item.id||'edict-'+turn+'-'+hash((item.category||'')+'\n'+item.content),n=1,base=id;
@@ -42,20 +43,20 @@
   }
   function match(G,feedback,turn) {
     if(!feedback)return null;
-    var id=str(feedback.edictId||feedback.sourceEdictId),all=list(G&&G._edictTracker);
+    var id=str(feedback.edictId||feedback.sourceEdictId),all=list(G&&G._edictTracker).filter(function(t){return !isReceipt(t);});
     if(id)return all.find(function(t){return t&&t.id===id;})||null;
     var text=str(feedback.content),found=text?all.filter(function(t){return t&&str(t.content)===text&&(submitted(t,turn)||OPEN[t.status]);}):[];
     return found.length===1?found[0]:null;
   }
   function coverage(G,edicts,output,turn) {
     turn=turn==null?Number(G.turn)||0:turn;
-    var inputs=rows(edicts),required=list(G._edictTracker).filter(function(t){return t&&Number(t.turn||0)<=turn&&!(TM.EdictEfficacy&&TM.EdictEfficacy.isSystemOneOff(t))&&(OPEN[t.status]||submitted(t,turn)&&inputs.some(function(e){return str(e.content||e.text).indexOf(t.content)>=0;}));}),seen={},unmatched=[];
+    var inputs=rows(edicts),required=list(G._edictTracker).filter(function(t){return t&&!t._offTreeAppoint&&Number(t.turn||0)<=turn&&!(TM.EdictEfficacy&&TM.EdictEfficacy.isSystemOneOff(t))&&(OPEN[t.status]||submitted(t,turn)&&inputs.some(function(e){return str(e.content||e.text).indexOf(t.content)>=0;}));}),seen={},unmatched=[];
     required.forEach(function(t){if(list(t.outcomes).some(function(r){return r.turn===turn&&r.coverage==='reported';}))seen[t.id]=true;});
     list(output&&output.edict_feedback).forEach(function(f){var t=match(G,f,turn);if(t&&str(f.feedback))seen[t.id]=true;else unmatched.push(copy(f));});
     return {turn:turn,required:required,missing:required.filter(function(t){return !seen[t.id];}),unmatched:unmatched};
   }
   function inputPrompt(G,edicts,turn) {
-    var required=collect(G,edicts,turn),active=list(G._edictTracker).filter(function(t){return t&&OPEN[t.status]&&required.indexOf(t)<0;});
+    var required=collect(G,edicts,turn),active=list(G._edictTracker).filter(function(t){return t&&OPEN[t.status]&&!isReceipt(t)&&required.indexOf(t)<0;});
     if(!required.length&&!active.length)return '';
     return '\n【诏令编号与落地回报】\n'+required.concat(active).map(function(t){return JSON.stringify({edictId:t.id,content:t.content,category:t.category,status:t.status,submitted:submitted(t,turn),lastFeedback:t.feedback||''});}).join('\n')+
       (TM.EdictEffects?'\n【本剧本现有数据定义】\n'+JSON.stringify(TM.EdictEffects.catalog(G))+'\n只改变确有因果影响的对象。核心指标使用其实际路径；钱粮走财政字段；其他变量遵守范围、单位和派生关系。阶层使用 class_changes；党派使用 party_changes（influence_delta/cohesion_delta）或正式 party_updates。不得另造同名变量来替代实际机制。\n':'')+
@@ -76,16 +77,33 @@
     if(i<0)t.outcomes.push(copy(entry));else t.outcomes[i]=copy(entry);
     if(t.outcomes.length>24)t.outcomes=t.outcomes.slice(-24);
   }
-  function receive(G,output,edicts,turn,effects) {
+  // 官制树的任命回执来自实任名册，不能由模型的“办结”自证或事后覆盖。
+  function recordAppointment(G,t,seat) {
+    record(G,t,Object.assign({turn:G.turn,edictId:t.id,category:t.category,content:t.content,assignee:t.assignee,
+      progressPercent:t.progressPercent,feedback:t.feedback,status:t._offApplied?'completed':'failed',
+      source:'office-tree',coverage:'reported',effects:[]},seat));
+  }
+  function receive(G,output,edicts,turn,effects,payEntries) {
     turn=turn==null?Number(G.turn)||0:turn;
-    var check=coverage(G,edicts,output,turn),seen={},unknown=check.unmatched;
+    var check=coverage(G,edicts,output,turn),seen={},unknown=check.unmatched,book=TM.MilitaryArrears;
+    function project(t,row){
+      if(book&&book.pendingPayment&&book.pendingPayment(G,t,turn,payEntries,row)){
+        t.status=row.status;t.feedback=row.feedback;t.progressPercent=row.progressPercent;
+      }
+      record(G,t,row);
+      if(book&&book.reconcilePayment&&t._armyPayReceipt)book.reconcilePayment(t,turn);
+    }
     list(output&&output.edict_feedback).forEach(function(raw){
-      var t=match(G,raw,turn);if(!t||!str(raw.feedback)||seen[t.id])return;
+      var t=match(G,raw,turn);if(!t||t._offTreeAppoint||!str(raw.feedback)||seen[t.id])return;
       seen[t.id]=true;
+      // 模型无权恢复已撤销的补饷令，也不能仅凭回报解除在途约束。
+      var pendingPay=book&&book.paymentCommands&&book.paymentCommands(G,t,turn,payEntries).length;
+      if((pendingPay||book&&book.paymentOrder(t,turn))&&/^(cancelled|revoked|rejected|failed|withdrawn|aborted|archived)$/.test(t.status))return;
       var f=copy(raw);
       if(TM.ImperialOrders)f=TM.ImperialOrders.guardEdict(G,Object.assign({},f,{edictId:t.id}));
       var status=LABELS[f.status]?f.status:'executing',progress=Number(f.progressPercent);
       var inTransit=list(t._letterIds).some(function(id){var l=list(G.letters).find(function(x){return x.id===id;});return !l||['delivered','returned','replying'].indexOf(l.status)<0;});
+      if(pendingPay&&t.status==='pending_delivery'&&!list(t._letterIds).length)inTransit=true;
       if(inTransit){status='pending_delivery';progress=0;}
       var actual=list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;});
       var previous=list(t.outcomes).find(function(r){return r.turn===turn;});
@@ -99,11 +117,12 @@
       if(inTransit)t.feedback=note;
       if(TM.EdictEfficacy)TM.EdictEfficacy.judge(G,t,f);
       var clauses=copy(list(f.clauses));clauses.forEach(function(c){var linked=actual.filter(function(e){return list(c.effectRefs).indexOf(e.ref)>=0;});if(c.status==='completed'&&linked.some(function(e){return ['blocked','partial','unverified'].indexOf(e.status)>=0;})){c.reportedStatus=c.status;c.status='partial';c.note='此项尚未全部落实，请见实际执行记录。';}});
-      record(G,t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:status,reportedStatus:raw.status,assignee:t.assignee,feedback:t.feedback,progressPercent:t.progressPercent,nextStep:str(f.nextStep),note:note,clauses:clauses,effects:actual,coverage:'reported'});
-      if(!t._reliefCaseId&&(!previous||previous.coverage!=='reported')&&typeof root.addEB==='function'&&['completed','partial','obstructed'].indexOf(status)>=0)root.addEB({completed:'诏令功成',partial:'诏令部行',obstructed:'诏令受阻'}[status],(t.category||'诏令')+'：'+t.content.slice(0,40)+' — '+(note||t.feedback));
+      project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:status,reportedStatus:raw.status,assignee:t.assignee,feedback:t.feedback,progressPercent:t.progressPercent,nextStep:str(f.nextStep),note:note,clauses:clauses,effects:actual,coverage:'reported'});
+      if(t.status===status&&!(book&&book.paymentOrder(t,turn))&&!t._reliefCaseId&&(!previous||previous.coverage!=='reported')&&typeof root.addEB==='function'&&['completed','partial','obstructed'].indexOf(status)>=0)root.addEB({completed:'诏令功成',partial:'诏令部行',obstructed:'诏令受阻'}[status],(t.category||'诏令')+'：'+t.content.slice(0,40)+' — '+(note||t.feedback));
     });
-    check.missing.forEach(function(t){record(G,t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:t.assignee||'',feedback:'尚未获得本回合的执行回报。',nextStep:'待补正执行情况。',effects:list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;}),coverage:'missing'});});
+    check.missing.forEach(function(t){project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:t.assignee||'',feedback:'尚未获得本回合的执行回报。',nextStep:'待补正执行情况。',effects:list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;}),coverage:'missing'});});
     if(unknown.length&&check.required.length){var t=check.required[0],r=list(t.outcomes).find(function(x){return x.turn===turn;});if(r)r.unmatched=unknown.map(function(f){return {edictId:str(f&&f.edictId),content:str(f&&f.content),feedback:str(f&&f.feedback)};});}
+    if(book&&book.reconcilePayment)list(G._edictTracker).forEach(function(t){if(t&&t._armyPayReceipt)book.reconcilePayment(t,turn);});
     return forTurn(G,turn);
   }
   function forTurn(G,turn) {
@@ -113,6 +132,21 @@
     if(!input.edictId)return null;
     var t=match(G,input,turn);if(!t)return {blocked:true,reason:'诏令编号不存在'};
     if(list(t._letterIds).some(function(id){var l=list(G.letters).find(function(x){return x.id===id;});return !l||['delivered','returned','replying'].indexOf(l.status)<0;}))return {blocked:true,reason:'信使尚未送达'};
+    var book=TM.MilitaryArrears,receipt=book&&book.paymentOrder&&book.paymentOrder(t,turn);
+    var amount=name==='adjust_treasury'?-Number(input.delta):Number(input.amount);
+    var payment=receipt;
+    if(receipt&&receipt.pure===false){
+      var portions=list(receipt.parts).filter(function(part){
+        return part.command===str(input.name||input.reason).replace(/\s+/g,'').replace(/[。；;！!]+$/,'')||
+          part.paid&&amount===part.paid[input.resource||input.currency||'money'];
+      });
+      payment=portions.length===1&&portions[0];
+    }
+    if(payment&&book.payExpense(G,input,payment.command||payment.content)&&!input.transferId&&!input.toAccount&&amount>0&&
+       (name==='adjust_treasury'||name==='adjust_fiscal_item'&&/^(expense|支出)$/i.test(input.kind)&&!input.recurring)&&
+       /^(guoku|太仓|太仓库|国库|户部库|外库|公帑|公库|taicang|taicangku|帑廪)$/i.test(input.account||input.target||'guoku')){
+      return {blocked:true,reason:'本诏军饷已由军饷账处理，不可重复扣支。'};
+    }
     var key='agent:'+name+':'+(input.effectId||hash(JSON.stringify(input)));
     var old=list(t.outcomes).find(function(r){return r.turn===turn;}),duplicate=list(old&&old.effects).find(function(e){return e.key===key&&(e.status==='applied'||e.status==='unchanged'||e.status==='recorded');});
     if(duplicate)return {duplicate:true,receipt:duplicate};
@@ -131,12 +165,27 @@
   }
   function agentReport(G,input,turn) {
     var t=match(G,input,turn);if(!t)return {ok:false,reason:'诏令编号不存在'};
+    if(t._offTreeAppoint)return {ok:false,reason:'官制选任须核实实任名册'};
     if(!str(input.feedback)||!LABELS[input.status])return {ok:false,reason:'须给出有效执行状态与具体回报'};
     receive(G,{edict_feedback:[input]},[],turn,[]);
     return {ok:true,changed:false,verified:true,path:'_edictTracker.'+t.id+'.outcomes',new:t.status};
   }
+  function publicPaymentReport(row) {
+    delete row.reportedStatus;delete row.reportedFeedback;delete row.reportedNextStep;delete row.reportedClauses;
+    list(row.clauses).forEach(function(c){
+      delete c.reportedStatus;delete c.reportedFeedback;
+    });
+    return row;
+  }
+  function narrativeReports(G,turn,raw) {
+    var verified=forTurn(G,turn).filter(function(r){return r.source==='army-pay-ledger';});
+    return list(raw).map(function(r){
+      var t=match(G,r,turn),v=t&&verified.find(function(item){return item.edictId===t.id;});
+      return v?publicPaymentReport(v):r;
+    });
+  }
   function narrativeFacts(G,turn) {
-    return '\n【诏令实际执行回执·成文依据】\n'+JSON.stringify(forTurn(G,turn))+
+    return '\n【诏令实际执行回执·成文依据】\n'+JSON.stringify(forTurn(G,turn).map(function(r){return r.source==='army-pay-ledger'?publicPaymentReport(r):r;}))+
       '\n实录按时序凝练纪事；时政记写传达、执行者、过程、阻力、效果与后续，标注奏报/探报/传闻来源；后人戏说把同一过程化为人物生活、动作、对话及情境。实际落账值约束已确认事实，奏报与传闻可以不符但须保留来源和不确定性，不向玩家直接揭露未知真相。没有回执不等于没有效果；未核实、未送达、未落账不能写成已经完成。叙事不得再次触发已结算效果。\n';
   }
   function finalizeTurn(G,turn){
@@ -184,5 +233,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
 })(typeof window!=='undefined'?window:globalThis);

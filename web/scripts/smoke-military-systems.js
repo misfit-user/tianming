@@ -485,13 +485,30 @@ check(narrativeFactionFields && narrativeFactionFields.ok, 'narrative faction fi
 checkEq(houjin.leader, '皇太极', 'narrative faction leader should update');
 checkEq(houjin.ruler, '皇太极', 'narrative faction ruler alias should update');
 checkEq(houjin.capital, '沈阳', 'narrative faction capital should update');
-check(houjin.relations['明朝廷'] <= -60, 'narrative hostile diplomacy should update source relation');
-check(mingFac.relations['后金'] <= -60, 'narrative hostile diplomacy should update target relation');
-check(houjin.enemies.indexOf('明朝廷') >= 0, 'narrative hostile diplomacy should update enemies list');
-check(narrativeFactionFields.applied &&
-      narrativeFactionFields.applied.semantic &&
-      narrativeFactionFields.applied.semantic.faction_field_fallback >= 3,
-  'narrative faction field fallback should count leader capital diplomacy');
+// 外交叙事是待核线索，不是擅自把两方写成敌手的凭据。迁都、继任仍照旧认。
+checkEq(houjin.relations['明朝廷'], -20, 'prose alone should not move source relation');
+checkEq(mingFac.relations['后金'], -20, 'prose alone should not move target relation');
+checkEq(houjin.enemies.length + mingFac.enemies.length, 0, 'prose alone should not declare enemies');
+checkEq(context.GM.factionRelationsMap, undefined, 'prose should not open a second book');
+checkEq(narrativeFactionFields.applied.semantic.faction_field_fallback, 2, 'only leader and capital were applied');
+check(narrativeFactionFields.applied.reviewRequired.some(r => r.kind === 'narrative-warning' &&
+      r.detail.kind === 'diplomacy_hostile_missing' && r.detail.snippet.includes('后金与明朝廷绝交。')),
+      'unconfirmed hostility should be kept verbatim for review');
+load('tm-relations.js');
+load('tm-endturn-apply.js');
+context.syncFactionRelationsFromList([]);
+checkEq(context.factionRelationValue('后金','明朝廷'), -20, 'source starts at its migrated value');
+checkEq(context.factionRelationValue('明朝廷','后金'), -20, 'target starts at its migrated value');
+const relationWrite = context.applyAITurnChanges({
+  _landFactionRelationShift:true,
+  faction_relation_shift:[{from:'后金',to:'明朝廷',relation_delta:-60,new_type:'hostile',event:'绝交'}]
+});
+check(relationWrite && relationWrite.ok, 'typed diplomatic action should apply');
+checkEq(context.factionRelationValue('后金','明朝廷'), -80, 'typed hostility should move source once');
+checkEq(context.factionRelationValue('明朝廷','后金'), -80, 'typed hostility should move target once');
+checkEq(context.getFactionRelation('后金','明朝廷').type, 'hostile', 'typed hostility records the actual stance');
+check(!houjin.relations && !mingFac.relations && !houjin.enemies && !mingFac.enemies,
+      'typed write does not revive retired attitude lists');
 
 context.GM = {
   turn: 12,

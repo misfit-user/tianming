@@ -129,6 +129,7 @@ sandbox.callAIMessages = async function(messages, maxTok, signal, tier, opts) {
   });
 };
 vm.createContext(sandbox);
+require('./lib-faction-views-runtime').install(sandbox,'本朝');
 
 function load(file) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), sandbox, { filename: file });

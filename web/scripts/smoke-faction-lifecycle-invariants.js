@@ -154,9 +154,11 @@ context.globalThis = context;
 world._facIndex = { 'fac-revolt-a': target, 'fac-revolt-b': sameNameOther };
 
 vm.createContext(context);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-vassal-ledger.js'), 'utf8'), context, { filename: 'tm-vassal-ledger.js' });
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-relations.js'), 'utf8'), context, { filename: 'tm-relations.js' });
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-faction-membership.js'), 'utf8'), context, { filename: 'tm-faction-membership.js' });
 
+require('./lib-faction-views-runtime').install(context);
 const sameNameCharProbe = { id: 'char-probe', name: '转籍探针', faction: '同名叛军', factionId: 'fac-revolt-a' };
 const sameNameArmyProbe = { id: 'army-probe', name: '转军探针', faction: '同名叛军', factionId: 'fac-revolt-a' };
 assert(context.TM.FactionMembership.assignChar(sameNameCharProbe, '同名叛军', { targetFactionId: 'fac-revolt-b', silent: true }) === true, 'stable target ID must disambiguate a same-name character transfer');

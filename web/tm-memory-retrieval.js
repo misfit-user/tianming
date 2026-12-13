@@ -616,6 +616,11 @@
   }
 
   // 办结不等于废止：诏令按效力仍现行时，照样算作现行法令（tm-edict-efficacy.js）
+  function isSettlementReceipt(e) {
+    var efficacy = root.TM && root.TM.EdictEfficacy;
+    return efficacy && efficacy.isSettlementReceipt && efficacy.isSettlementReceipt(e);
+  }
+
   function edictInForce(GM, e) {
     var efficacy = root.TM && root.TM.EdictEfficacy;
     return !!(efficacy && efficacy.isCurrent(e, Number(GM && GM.turn) || 0));
@@ -638,7 +643,7 @@
     }
     if (Array.isArray(GM._edictTracker)) {
       GM._edictTracker.forEach(function(e) {
-        if (!e || !(isOpenStatus(e.status || 'pending') || edictInForce(GM, e))) return;
+        if (!e || isSettlementReceipt(e) || !(isOpenStatus(e.status || 'pending') || edictInForce(GM, e))) return;
         parts.push([e.content, e.category, e.assignee, e.target, e.feedback, e.reason].filter(Boolean).join(' '));
       });
     }
@@ -948,7 +953,7 @@
     if (Array.isArray(GM._edictTracker)) {
       GM._edictTracker.forEach(function(e, i) {
         var inForce = !!e && edictInForce(GM, e);
-        if (!e || !(inForce || isOpenStatus(e.status))) return;
+        if (!e || isSettlementReceipt(e) || !(inForce || isOpenStatus(e.status))) return;
         var text = [e.content, e.category, e.assignee, e.feedback, e.reason].filter(Boolean).join(' ');
         pushPriorityHit(out, q, {
           id: e.id || ('tracked-edict-' + i),

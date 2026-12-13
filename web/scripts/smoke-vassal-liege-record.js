@@ -28,7 +28,8 @@ function load(world) {
   };
   c.window = c; c.globalThis = c;
   vm.createContext(c);
-  for (const f of ['tm-feudal.js', 'tm-relations.js', 'tm-three-systems-ext.js', 'tm-endturn-ai-context.js']) {
+  require('./lib-faction-views-runtime').install(c);
+  for (const f of ['tm-vassal-ledger.js', 'tm-feudal.js', 'tm-three-systems-ext.js', 'tm-endturn-ai-context.js']) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), c, { filename: f });
   }
   // 游戏里开局就建好势力的名字索引（封臣那本照它认势力）

@@ -17,6 +17,7 @@ require(path.join(ROOT, 'tm-endturn-agent-write-tools.js'));
 require(path.join(ROOT, 'tm-endturn-record-specs.js'));
 require(path.join(ROOT, 'tm-endturn-agent-depth-tools.js'));
 require(path.join(ROOT, 'tm-reflection-agent.js'));
+require('./lib-faction-views-runtime').install(globalThis);
 require(path.join(ROOT, 'tm-edict-oversight.js'));
 require(path.join(ROOT, 'tm-endturn-agent-mode.js'));
 const AM = globalThis.TM.Endturn.AgentMode;

@@ -17,10 +17,10 @@
   function version(p,n){return A(p.versions).find(function(v){return v.version===(n==null?p.version:n);});}
   function terminal(p){return /^(accepted|rejected|cancelled|lapsed)$/.test(p.status);}
   function log(row){var g=G();if(!Array.isArray(g._factionDiplomacyLog))g._factionDiplomacyLog=[];g._factionDiplomacyLog.push(row);if(g._factionDiplomacyLog.length>80)g._factionDiplomacyLog.splice(0,g._factionDiplomacyLog.length-80);}
-  function terms(raw){
+  function terms(raw,type){
     var text=S(raw.terms!=null?raw.terms:raw.treaty||raw.treatyName||raw.content),n=raw.durationTurns;
     if(!text.trim()||text.length>12000||raw.obligations!=null&&!Array.isArray(raw.obligations)||A(raw.obligations).length>20||n!=null&&(!Number.isInteger(n)||n<0||n>1200))return null;
-    return {text:text,durationTurns:n==null?36:n,effectiveRule:'both_signatures',obligations:copy(raw.obligations||[])};
+    return {text:text,durationTurns:n==null?(type==='peace'?global.TreatySystem.truceTurns():36):n,effectiveRule:'both_signatures',obligations:copy(raw.obligations||[])};
   }
   // 外交线三权（tm-power-lines.js，11-23 同志定）：谈判＝收书、问来意、递条款、还价；定夺＝准驳与成约。署名分级到外3 再用。
   // 旧键照认：先前的 diplomacy 算谈判，treatySign 算署名加定夺。
@@ -97,7 +97,7 @@
     });refreshCaches(G());
   }
   function create(org,ch,d){
-    var target=fac({id:d.toFactionId||d.targetOrganizationId||d.targetId,name:d.toFaction||d.targetFaction||d.target}),t=terms(d),type=d.proposalType||d.treatyType||(TYPES[d.type]?d.type:d.relationType);
+    var target=fac({id:d.toFactionId||d.targetOrganizationId||d.targetId,name:d.toFaction||d.targetFaction||d.target}),type=d.proposalType||d.treatyType||(TYPES[d.type]?d.type:d.relationType),t=terms(d,type);
     if(!target||target===org||!TYPES[type]||!t)return result('blocked','specific_parties_type_and_terms_required');
     d.treatyType=type;var negotiating=role(ch,org,d,false),receiver=representative(negotiating?target:org,d.recipientId,!negotiating);
     var p={schemaVersion:2,id:'dp:'+ (++L().state(G()).sequence),from:org.name,fromId:org.id,to:target.name,toId:target.id,type:type,terms:t.text,
@@ -118,21 +118,21 @@
     var sa=signed(p,a.id),sb=signed(p,b.id),sig=P().signature(v.terms);
     if(!sa||!sb||sa.termsSignature!==sig||sb.termsSignature!==sig)return result('blocked','both_current_terms_signatures_required');
     if(!global.TreatySystem||typeof global.TreatySystem.createTreaty!=='function')return result('blocked','treaty_domain_unavailable');
-    var type=p.type==='peace'?'truce':p.type,treaty=global.TreatySystem.createTreaty(type,{id:a.id,name:a.name},{id:b.id,name:b.name},copy(v.terms));
+    var type=p.type==='peace'?'truce':p.type;
+    var treaty=global.TreatySystem.createSignedTreaty(type,{id:a.id,name:a.name},{id:b.id,name:b.name},copy(v.terms),{
+      proposalId:p.id,proposalVersion:p.version,sourceActionId:d.actionId,signatures:copy([sa,sb]),termsSignature:sig
+    });
     if(!treaty)return result('blocked','treaty_type_not_supported');
-    Object.assign(treaty,{from:a.name,to:b.name,fromId:a.id,toId:b.id,status:'active',active:true,startTurn:G().turn,effectiveTurn:G().turn,
-      durationTurns:v.terms.durationTurns,expiryTurn:v.terms.durationTurns?G().turn+v.terms.durationTurns:0,expiresTurn:v.terms.durationTurns?G().turn+v.terms.durationTurns:null,
-      proposalId:p.id,proposalVersion:p.version,sourceActionId:d.actionId,signatures:copy([sa,sb]),termsSignature:sig,sourceStatus:'verified_decision'});
     if(p.type==='peace'){
       if(!global.CasusBelliSystem)throw Error('war_domain_unavailable');
-      A(G().activeWars).slice().filter(function(w){return w.attacker===a.name&&w.defender===b.name||w.attacker===b.name&&w.defender===a.name;}).forEach(function(w){global.CasusBelliSystem.endWar(w.id);});
+      global.CasusBelliSystem.endWars(A(G().activeWars).filter(function(w){return w&&(w.attacker===a.name&&w.defender===b.name||w.attacker===b.name&&w.defender===a.name);}));
     }
     p.status='accepted';p.effectiveTurn=G().turn;p.treatyId=treaty.id;
     p.obligations=copy(v.terms.obligations).map(function(o,i){return Object.assign({},o,{id:p.id+':obligation:'+i,status:'unfulfilled'});});
     entry(p,d,'effective',{treatyId:treaty.id});
     var otherOrg=fac({id:d.organizationId===p.fromId?p.toId:p.fromId}),receiver=representative(otherOrg);
     enqueue(p,person(d.actorId),receiver,'effective');
-    log({id:d.actionId,kind:'effective',turn:G().turn,fromId:p.fromId,toId:p.toId,type:p.type,proposalId:p.id,treatyId:treaty.id,sourceKind:'verified_result'});refreshCaches(G());
+    log({id:d.actionId,kind:'effective',turn:G().turn,fromId:p.fromId,toId:p.toId,type:p.type,proposalId:p.id,treatyId:treaty.id,sourceKind:'verified_result'});
     return result('completed','双方当前条款已生效；约定的资源义务另待实际履行',[{kind:'treaty',id:treaty.id,proposalId:p.id,version:p.version}],{proposalId:p.id,treatyId:treaty.id,unfulfilledObligations:p.obligations.length});
   }
   function respond(org,ch,d){
@@ -140,7 +140,7 @@
     if(!p)return result('blocked','unknown_proposal');
     if(p.schemaVersion!==2) {
       if(choice!=='replan'||!role(ch,org,d,false)||!d.terms)return result('blocked','legacy_proposal_requires_authorized_replan');
-      var from=fac({id:p.fromId,name:p.from}),to=fac({id:p.toId,name:p.to}),t=terms(d);
+      var from=fac({id:p.fromId,name:p.from}),to=fac({id:p.toId,name:p.to}),t=terms(d,p.type);
       if(!from||!to||org.id!==from.id||!t||!TYPES[p.type])return result('blocked','legacy_parties_or_terms_unresolved');
       var legacy=copy(p),id=p.id;
       Object.assign(p,{schemaVersion:2,sourceStatus:'replanned',legacy:legacy,fromId:from.id,toId:to.id,version:1,
@@ -162,7 +162,7 @@
     }else if(choice==='defer'||choice==='temporize'){
       p.status='pending';p.nextTurn=G().turn+1;entry(p,d,'defer');
     }else if(choice==='counter'){
-      var next=terms(Object.assign({},d,{terms:d.counterTerms!=null?d.counterTerms:d.terms}));if(!next)return result('blocked','counter_terms_required');
+      var next=terms(Object.assign({},d,{terms:d.counterTerms!=null?d.counterTerms:d.terms}),p.type);if(!next)return result('blocked','counter_terms_required');
       p.version++;p.versions.push({version:p.version,fromId:org.id,toId:other.id,terms:next,createdTurn:G().turn});p.terms=next.text;
       if(TM.Negotiation&&TM.Negotiation.findOpenByRef){var ng=TM.Negotiation.findOpenByRef('proposal',p.id);if(ng){ng.offers.push({by:P().controlled(ch,G())?'player':'them',terms:next.text.slice(0,80),proposalVersion:p.version,turn:G().turn});ng.round++;ng.expireTurn=G().turn+4;}}
       p.knowledge[ch.id]=p.version;p.recipientOrganizationId=other.id;p.status='in_transit';consent(p,ch,org,d);entry(p,d,'counter');enqueue(p,ch,representative(other),'counter');
@@ -183,26 +183,52 @@
   function unilateral(org,ch,d){
     if(d.diplomacyAction!=='withdraw_treaty')return result('blocked','unilateral_operation_not_supported');
     if(!role(ch,org,d,true))return result('blocked','current_treaty_authority_required');
-    var hits=A(G().treaties).filter(function(t){return t.id===d.treatyId;}),t=hits.length===1&&hits[0],p=t&&get(t.proposalId);
-    if(!t||t.active===false||!A(t.parties).some(function(x){return x&&x.id===org.id;}))return result('blocked','active_party_treaty_required');
-    if(!p||!p.knownState||!p.knownState[ch.id]||p.knownState[ch.id].status!=='accepted')return result('blocked','effective_agreement_not_yet_known');
     if(!global.TreatySystem||!global.TreatySystem.breakTreaty)return result('blocked','treaty_domain_unavailable');
-    global.TreatySystem.breakTreaty(t.id,org.name);t.terminationActionId=d.actionId;t.terminatedTurn=G().turn;
+    var hits=A(G().treaties).filter(function(t){return t&&t.id!=null&&t.id!==''&&t.id===d.treatyId;}),t=hits.length===1&&hits[0],p=t&&get(t.proposalId);
+    if(!global.TreatySystem.isActive(t,G())||!A(t.parties).some(function(x){return x&&x.id===org.id;}))return result('blocked','active_party_treaty_required');
+    if(!p||!p.knownState||!p.knownState[ch.id]||p.knownState[ch.id].status!=='accepted')return result('blocked','effective_agreement_not_yet_known');
+    global.TreatySystem.breakTreaty(t,org.name);t.terminationActionId=d.actionId;t.terminatedTurn=G().turn;
     if(t.active!==false)throw Error('treaty_termination_postcondition');
-    log({id:d.actionId,kind:'withdraw',turn:G().turn,fromId:org.id,treatyId:t.id,sourceKind:'verified_result'});refreshCaches(G());
+    log({id:d.actionId,kind:'withdraw',turn:G().turn,fromId:org.id,treatyId:t.id,sourceKind:'verified_result'});
     return result('completed','本方退出已生效协议；既有交付与历史继续保留',[{kind:'treaty_termination',id:t.id}],{treatyId:t.id});
   }
-  function refreshCaches(g){
-    A(g.facs).forEach(function(f){
-      var strategy=f.aiStrategy;if(!strategy||typeof strategy!=='object'||Array.isArray(strategy))strategy=f.aiStrategy={legacyText:typeof strategy==='string'?strategy:''};var previous=A(strategy.treatyAllianceIds),current=[];
-      A(g.treaties).filter(function(t){return t.active!==false&&global.TreatySystem.isAlliance(t)&&(!t.expiryTurn||t.expiryTurn>g.turn);}).forEach(function(t){
-        var parties=A(t.parties).map(function(p){return typeof p==='object'?fac(p,g):fac(p,g);}).filter(Boolean);
-        if(!parties.some(function(p){return p.id===f.id;}))return;parties.forEach(function(p){if(p.id!==f.id&&current.indexOf(p.id)<0)current.push(p.id);});
-      });
-      strategy.allianceIds=A(strategy.allianceIds).filter(function(id){return previous.indexOf(id)<0;});current.forEach(function(id){if(strategy.allianceIds.indexOf(id)<0)strategy.allianceIds.push(id);});
-      var oldNames=previous.map(function(id){var x=fac({id:id},g);return x&&x.name;});strategy.alliances=A(strategy.alliances).filter(function(name){return oldNames.indexOf(name)<0;});
-      current.forEach(function(id){var x=fac({id:id},g);if(x&&strategy.alliances.indexOf(x.name)<0)strategy.alliances.push(x.name);});strategy.treatyAllianceIds=current;
+  // 对外保留两种旧读口，但不再把盟友名单写进策略或存档。每次读取都按当前回合查真约。
+  function bindAllianceViews(f,s,g){
+    Object.defineProperties(s,{
+      alliances:{configurable:true,enumerable:false,get:function(){
+        return global.TreatySystem.alliesOf(f,g).map(function(p){return p.name;});
+      }},
+      allianceIds:{configurable:true,enumerable:false,get:function(){
+        return global.TreatySystem.alliesOf(f,g).map(function(p){return p.id;}).filter(function(id){return id!=null&&id!=='';});
+      }}
     });
+  }
+  // 原子快照只克隆可枚举数据；回滚后在恢复的对象上重装视图，不补字段、不改尚未迁移的旧值。
+  TM.WorldRestoreViews=TM.WorldRestoreViews||{};
+  TM.WorldRestoreViews.alliances=function(g){
+    A(g.facs).forEach(function(f){
+      var s=f&&f.aiStrategy;
+      if(!s||typeof s!=='object'||Array.isArray(s))return;
+      if(Object.prototype.hasOwnProperty.call(s,'alliances')||Object.prototype.hasOwnProperty.call(s,'allianceIds'))return;
+      bindAllianceViews(f,s,g);
+    });
+  };
+  function refreshCaches(g){
+    var members=new Set(),changed=false;
+    global.TreatySystem.forEachAlliance(g,function(parties){parties.forEach(function(p){members.add(p);});});
+    A(g.facs).forEach(function(f){
+      if(!f)return;
+      var s=f.aiStrategy;
+      if(!s||typeof s!=='object'||Array.isArray(s)){
+        if(!members.has(f))return;
+        changed=true;
+        s=f.aiStrategy={legacyText:typeof s==='string'?s:''};
+      }
+      if(['alliances','allianceIds','treatyAllianceIds'].some(function(k){return Object.prototype.propertyIsEnumerable.call(s,k);}))changed=true;
+      delete s.treatyAllianceIds;
+      bindAllianceViews(f,s,g);
+    });
+    return changed;
   }
   function recordProposals(from,rows,turn,opts){
     opts=opts||{};var org=fac(from),out={recorded:0,toPlayer:0,results:[]};if(!org)return out;
@@ -254,6 +280,17 @@
       behaviorType:'diplomacy',targetType:'organization',response:({accepted:'accept',rejected:'reject',countered:'counter',temporized:'defer'})[info.outcome],counterTerms:info.counterTerms,terms:info.terms,obligations:info.obligations,actingPositionId:info.actingPositionId};
     return org?L().executeHuman(ch[0],d,null,function(actor,target,x){return respond(org,actor,x);}):result('blocked','player_party_unresolved');
   }
+  // 旧约把期限记作 expiresTurn。保留原先 endOf 认出的截止回合，未知条文、签署人与历史不动。
+  function migrateTreaties(g){
+    var changed=false;
+    A(g.treaties).forEach(function(t){
+      if(!t||!Object.prototype.hasOwnProperty.call(t,'expiresTurn'))return;
+      t.expiryTurn=global.TreatySystem.endOf(t);
+      delete t.expiresTurn;
+      changed=true;
+    });
+    return refreshCaches(g)||changed;
+  }
   function migrate(g){
     if(!P())return;var changes=[];
     A(g._pendingFactionProposalsToPlayer).forEach(function(old){
@@ -263,13 +300,14 @@
       if(!matches.length){if(!Array.isArray(target._incomingProposals))target._incomingProposals=[];target._incomingProposals.push(copy(old));}
       old.proposalRef=old.id;
     });A(g.facs).forEach(function(f){A(f._incomingProposals).forEach(function(p){if(!p||p.schemaVersion===2||p.sourceStatus==='legacy_unbound')return;var n=copy(p);n.sourceStatus='legacy_unbound';n.legacyStatus=n.status;changes.push({target:p,next:n});});});
-    A(g.treaties).forEach(function(t){if(!t||t.sourceStatus)return;var n=copy(t);n.sourceStatus='legacy_unattributed';if(!n.parties&&n.from&&n.to){var a=fac(n.from,g),b=fac(n.to,g);if(a&&b)n.parties=[{id:a.id,name:a.name},{id:b.id,name:b.name}];}
-      if(n.active==null)n.active=!/^(expired|broken|cancelled|inactive)$/.test(n.status||'');if(n.status==null)n.status=n.active?'active':'inactive';if(n.expiryTurn==null&&n.expiresTurn!=null)n.expiryTurn=n.expiresTurn;changes.push({target:t,next:n});});
+    A(g.treaties).forEach(function(t){if(!t||t.sourceStatus)return;var n=copy(t);n.sourceStatus='legacy_unattributed';if(!n.parties&&n.from&&n.to){var a=fac({id:n.fromId,name:n.from},g),b=fac({id:n.toId,name:n.to},g);if(a&&b)n.parties=[{id:a.id,name:a.name},{id:b.id,name:b.name}];}
+      if(n.active==null)n.active=!/^(expired|broken|cancelled|inactive)$/.test(n.status||'');if(n.status==null)n.status=n.active?'active':'inactive';changes.push({target:t,next:n});});
     changes.forEach(function(x){Object.assign(x.target,x.next);});
+    migrateTreaties(g);
   }
   if(global.TreatySystem)global.TreatySystem.onChange=function(){refreshCaches(G());};
   function diplomacyLog(g){return A((g||G())._factionDiplomacyLog);}
-  TM.FactionDiplomacy={recordProposals:recordProposals,applyResponses:applyResponses,submit:submit,advance:advance,visible:visible,inputView:inputView,due:due,get:get,verifyEvidence:verify,migrate:migrate,refreshCaches:refreshCaches,
+  TM.FactionDiplomacy={recordProposals:recordProposals,applyResponses:applyResponses,submit:submit,advance:advance,visible:visible,inputView:inputView,due:due,get:get,verifyEvidence:verify,migrate:migrate,migrateTreaties:migrateTreaties,refreshCaches:refreshCaches,
     resourceObligation:resourceObligation,fulfillResourceObligation:fulfillResourceObligation,recordPlayerProposal:recordPlayerProposal,recordPlayerResponse:recordPlayerResponse,formatIncomingProposals:formatIncomingProposals,formatPlayerProposalOutcomes:function(org,turn,actor){return actor?visible(actor,org).filter(function(p){return /^(accepted|rejected|cancelled)$/.test(p.status);}).map(function(p){return JSON.stringify(p);}):[];},diplomacyLog:diplomacyLog,
     summarize:function(g){return {recentEvents:diplomacyLog(g).length,pending:all(g).filter(function(p){return !terminal(p);}).length};},TYPE_CN:TYPE_CN};
 })(typeof window!=='undefined'?window:globalThis);

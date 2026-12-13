@@ -317,8 +317,9 @@
 
   function rightWenduiHasUnansweredLetter(name){
     var gm = window.GM || {};
+    var route = typeof window._ltPlayerRoute === 'function' && window._ltPlayerRoute(gm);
     return (Array.isArray(gm.letters) ? gm.letters : []).some(function(l){
-      return l && l._npcInitiated && l.from === name && l._replyExpected && !l._playerReplied && l.status === 'returned';
+      return route && route.readable(l) === 'in' && l._npcInitiated && l.from === name && l._replyExpected && !l._playerReplied && l.status === 'returned';
     });
   }
 

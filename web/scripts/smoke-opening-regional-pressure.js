@@ -6,6 +6,7 @@ const root=path.resolve(__dirname,'..');let checks=0;
 function ok(v,msg){assert(v,msg);checks++;}
 function equal(a,b,msg){assert.deepStrictEqual(a,b,msg);checks++;}
 const ctx={console,Math,JSON,Map,Set,Date,Number,String,Object,Array,isFinite};ctx.window=ctx;ctx.global=ctx;ctx.globalThis=ctx;vm.createContext(ctx);
+require('./lib-faction-views-runtime').install(ctx);
 function load(file){vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx,{filename:file});}
 load('tm-integration-bridge.js');load('tm-fiscal-engine.js');load('tm-huji-engine.js');load('tm-class-minxin-bridge.js');load('tm-renli.js');load('tm-border-risk.js');
 const resolveFundingPool=ctx.CascadeTax.fundingRegionIds;

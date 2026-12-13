@@ -35,6 +35,7 @@ function mkCtx() {
   };
   ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  require('./lib-faction-views-runtime').install(ctx,'宋朝廷');
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-border-risk.js'), 'utf8'), ctx, { filename: 'tm-border-risk.js' });
   return ctx;
 }
@@ -55,7 +56,7 @@ for (var i = 0; i < 10; i++) c.BorderRisk.tickThreatVarLink();
 assert(c.GM.vars['金军威胁等级'].value === 66 && c.GM.vars['金军威胁等级']._linkTarget === 66, '⑤ 收敛于 target=66 后驻定');
 
 // ── 开战：target 抬升·变量回升 ──
-c.GM.factionRelations = [{ from: '金国（大金）', to: '宋朝廷', type: '战争' }];
+c.syncFactionRelationsFromList([{ from: '金国（大金）', to: '宋朝廷', type: '战争' }]);
 c.BorderRisk.tickThreatVarLink();
 assert(c.GM.vars['金军威胁等级']._linkTarget === 81 && c.GM.vars['金军威胁等级'].value === 68, '⑥ 开战 target=80×0.7+25=81·变量回升+2');
 

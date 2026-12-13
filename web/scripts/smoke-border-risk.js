@@ -29,6 +29,7 @@ global.GM = {
   }
 };
 global.P = { conf: {}, playerInfo: { factionName: '大明' } };
+require('./lib-faction-views-runtime').install(global); global.TM.Factions.migratePerspective(GM,P);
 // 真实 getLeafDivisions 行为(ah[facId].divisions 的叶·非 mock 返回全部)
 global.IntegrationBridge = {
   getLeafDivisions: function (ah, facId) {

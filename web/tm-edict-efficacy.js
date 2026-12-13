@@ -32,11 +32,19 @@
     return (h >>> 0).toString(36);
   }
 
-  // 系统按确定性流程生成的一次性条目：缺员通告、官制面板任命、弹劾。
+  // 旧档没有标识，只承认军政面板生成的编号、类别和完整实付回执；不按「发饷」泛匹配。
+  function isSettlementReceipt(e) {
+    if (!e) return false;
+    if (e._armySettlementReceipt === true) return true;
+    return e.category === '发饷' && /^ts_\d+_[0-9a-z]{1,4}$/.test(String(e.id || '')) &&
+      /^补饷交割：.+已实付钱 [\d.]+ \S+·粮 [\d.]+ 石·帛 [\d.]+ 匹。尚欠钱 [\d.]+、粮 [\d.]+、帛 [\d.]+，原承付库续记待筹。$/.test(String(e.content || ''));
+  }
+
+  // 系统按确定性流程生成的一次性条目：缺员通告、官制面板任命、弹劾、补饷交割回执。
   // 这些条目不会进入 AI 的诏令反馈，若按「未判定」处理，会永远挂在现行诏制里。
   function isSystemOneOff(e) {
     if (e._offTreeAppoint || e._vacancyFromSweep || e._impeach) return true;
-    if (e.category === '官缺') return true;
+    if (e.category === '官缺' || isSettlementReceipt(e)) return true;
     return /^(appoint_|impeach_|vacancy_)/.test(String(e.id || ''));
   }
 
@@ -48,6 +56,7 @@
     var state = e.efficacy && e.efficacy.state;
     if (state === 'expired' || state === 'superseded') return state;
     if (VOID_STATUS[String(e.status || '').toLowerCase()]) return 'revoked';
+    if (isSettlementReceipt(e)) return 'one_off';
     if (state && STATES[state]) return state;
     if (e._reliefCaseId || isSystemOneOff(e)) return 'one_off';
     return 'unjudged';
@@ -267,6 +276,7 @@
     feedbackGuide: feedbackGuide,
     judge: judge,
     untilTurnOf: untilTurnOf,
+    isSettlementReceipt: isSettlementReceipt,
     isSystemOneOff: isSystemOneOff
   };
 })(typeof window !== 'undefined' ? window : globalThis);

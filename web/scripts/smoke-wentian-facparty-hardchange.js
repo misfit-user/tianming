@@ -45,6 +45,7 @@ sb.GM = {
   ]
 };
 vm.createContext(sb);
+require('./lib-faction-views-runtime').install(sb,'本朝');
 try {
   vm.runInContext(fs.readFileSync(path.join(WEB, 'tm-game-loop.js'), 'utf8'), sb, { filename: 'tm-game-loop.js' });
   vm.runInContext(fs.readFileSync(path.join(WEB, 'tm-game-loop-wentian-hardchange.js'), 'utf8'), sb, { filename: 'tm-game-loop-wentian-hardchange.js' });

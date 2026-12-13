@@ -234,11 +234,12 @@
   // 势力继承（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「继承」经落账器在一次原子写里调它
   //   （设 _landFactionSuccession，web/modules/ai-change-applier/core.js）。落了回 true；认不出势力、新首领不是在世的人，不落
   function _tmLandFactionSuccession(sc) {
-    if (!sc || !(sc.factionId || sc.faction) || !(sc.newLeaderId || sc.newLeader)) return;
+    if (!sc) return '缺继统人选';
+    var roster = TM.AIChange.Narrative.factionRoster;
     var fObj = _tmExactFaction(sc.factionId || sc.faction);
-    if (!fObj) return;
+    if (!fObj || fObj.destroyed || fObj._dissolvedTurn != null || (sc.factionId && sc.faction && sc.faction !== fObj.name && sc.faction !== fObj.id) || !roster.living(sc.newLeaderId, sc.newLeader)) return '继统身份未能唯一确定';
     var oldLeader = fObj.leader;
-    if (!_tmSetFactionLeaderCanonical(fObj, sc.newLeaderId || sc.newLeader, sc.narrative || '势力继统', 'faction_succession.newLeader')) return;
+    if (!_tmSetFactionLeaderCanonical(fObj, sc.newLeaderId || sc.newLeader, sc.narrative || '势力继统', 'faction_succession.newLeader')) return 'faction succession did not apply';
     if (!fObj.succession) fObj.succession = { rule: 'primogeniture', designatedHeir: '', stability: 60 };
     var _stBefore = fObj.succession.stability; // 压到 0 的照 0 起算；没记、不是数的照 60
     if (typeof _stBefore !== 'number' || !isFinite(_stBefore)) _stBefore = 60;
@@ -256,36 +257,28 @@
   //   （设 _landFactionCreate，web/modules/ai-change-applier/core.js）。made 是写口定下的新势力编号、颜色，不掷骰，续办重办出同一个；
   //   回写不给，照旧现掷。落了回 true；缺名、同名已在、首领不是在世的人，不落
   function _tmLandFactionCreate(fc, made) {
-    if (!fc || !fc.name) return;
-    if (!Array.isArray(GM.facs)) GM.facs = [];
-    if (GM.facs.some(function(f){return f.name === fc.name;})) return;
-    // 立进势力册走 FactionMembership.createFaction（与民变成势同一个写口，11-18）：缺省、领袖、入索引、领袖入籍都在那里
-    var _fcMember = (typeof TM !== 'undefined' && TM.FactionMembership && typeof TM.FactionMembership.createFaction === 'function') ? TM.FactionMembership : null;
-    if (!_fcMember) { _tmRecordSemanticFailure('faction_create', fc.name, 'faction membership unavailable'); return; }
-    var _fcLeader = fc.leader ? _tmExactLivingChar(fc.leader) : null;
-    if (fc.leader && !_fcLeader) { _tmRecordSemanticFailure('faction_create.leader', fc.leader, 'leader must be an existing living character'); return; }
-    var _fcMade = _fcMember.createFaction({
-      name: fc.name, type: fc.type, leader: _fcLeader, territory: fc.territory, strength: fc.strength,
+    var plan = TM.AIChange.Narrative.factionRoster.create(fc);
+    if (plan.error) return plan.error;
+    if (made && made.id && GM.facs.some(function(f) { return f && String(f.id) === String(made.id); })) return 'duplicate active faction id';
+    fc = Object.assign({}, fc, { name: plan.name, parentFaction: plan.parent && plan.parent.name });
+    // 与民变成势同一写口；领袖只解析一次，入册、入籍按同一个人办。
+    var _fcMade = TM.FactionMembership.createFaction({
+      name: fc.name, type: fc.type, leader: plan.leader, territory: fc.territory, strength: fc.strength,
       militaryStrength: fc.militaryStrength, economy: fc.economy, attitude: fc.attitude, playerRelation: fc.playerRelation,
       cohesion: fc.cohesion, parentFaction: fc.parentFaction, reason: fc.reason, triggerEvent: fc.triggerEvent,
       color: made && made.color, extra: made && made.id ? { id: made.id } : undefined
     }, { reason: fc.reason || fc.triggerEvent || '势力新建' });
-    if (!_fcMade.ok) {
-      if (_fcMade.reason === 'leader') _tmRecordSemanticFailure('faction_create.leader', fc.leader, 'faction leader sink rejected write');
-      return;
-    }
+    if (!_fcMade.ok) return '立国未落：' + _fcMade.reason;
     // 若有 parentFaction，母势力凝聚力下降
-    if (fc.parentFaction) {
-      var _par = GM.facs.find(function(f){return f.name === fc.parentFaction;});
-      if (_par) {
+    var _par = plan.parent;
+    if (_par) {
         // 记 0 的照 0 起算，没记、不是数的照 50（同 tm-ai-apply-deaths.js 首领死后减实力）；实力下限 5，不到 5 的不往上抬
-        var _num50 = function(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : 50; };
+        var _num50 = function(v) { return Number.isFinite(v) || (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) ? Number(v) : 50; };
         if (_par.cohesion) _par.cohesion.political = Math.max(0, _num50(_par.cohesion.political) - 15);
         var _parSt = _num50(_par.strength);
         _par.strength = _parSt > 5 ? Math.max(5, _parSt - 10) : _parSt;
         if (!Array.isArray(_par.historicalEvents)) _par.historicalEvents = [];
         _par.historicalEvents.push({ turn: GM.turn, event: fc.name + '脱离', impact: '政治统一度下降' });
-      }
     }
     addEB('\u52BF\u529B', '\u3010\u65B0\u52BF\u529B\u7AD6\u8D77\u3011' + fc.name + '\u6210\u7ACB\uFF08' + (({military:'军镇',religious:'教门',warlord:'藩镇',foreign:'外藩',dynasty:'王朝',rebel:'义军',tribe:'部族',sect:'会党',separatist:'割据',bandit:'草寇',peasant:'民军'}[fc.type])||fc.type||'') + '\uFF09' + (fc.parentFaction?'\u2014\u2014\u8131\u79BB\u81EA' + fc.parentFaction:'') + (fc.triggerEvent?'\uFF1A' + fc.triggerEvent:''));
     if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '\u3010\u65B0\u52BF\u529B\u3011' + fc.name + '\u7AD6\u8D77\u3002' + (fc.reason||''), category: '\u52BF\u529B' });
@@ -293,78 +286,43 @@
   }
   ns.landFactionCreate = _tmLandFactionCreate;
   // 势力覆灭（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「灭亡」经落账器在一次原子写里调它
-  //   （设 _landFactionDissolve，web/modules/ai-change-applier/core.js）。落了回 true；缺名、认不出势力、玩家那一方（照旧记一笔拒绝），不落；
-  //   注销不了（势力没编号、生命周期入口没装上）抛错
+  //   在注销前一次定准两方、成员与出逃人。生命周期入口负责转籍和清理，不再按姓名预搬一遍。
   function _tmLandFactionDissolve(fd) {
-    if (!fd || !fd.name) return;
-    if (!Array.isArray(GM.facs)) return;
-    var fObj = GM.facs.find(function(f){return f.name === fd.name;});
-    if (!fObj) return;
-    if (_tmIsPlayerFaction(fObj)) { addEB('势力', '【拒绝】不得在 faction_dissolve 中灭玩家势力'); return; } // 旧档势力上没有标记的照玩家资料认（tm-utils.js）
-    fObj._dissolvedTurn = GM.turn;
-    fObj._dissolveCause = fd.cause;
-    // 征服者处理
-    if (fd.conqueror && (fd.cause === 'conquered' || fd.cause === 'absorbed')) {
-      var _con = GM.facs.find(function(f){return f.name === fd.conqueror;});
-      if (_con) {
-        // 记 0 的照 0 算，没记、不是数的照缺省（亡于谁 50、亡国 30；同从哪一方分出那段）
-        var _numOr = function(v, d) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : d; };
-        _con.strength = Math.min(100, _numOr(_con.strength, 50) + Math.floor(_numOr(fObj.strength, 30) * 0.4));
-        if (fObj.militaryStrength) _con.militaryStrength = (_con.militaryStrength||0) + Math.floor(fObj.militaryStrength * 0.3);
-        if (!Array.isArray(_con.historicalEvents)) _con.historicalEvents = [];
-        _con.historicalEvents.push({ turn: GM.turn, event: '吞并' + fd.name, impact: '国力增强' });
-      }
+    var plan = TM.AIChange.Narrative.factionRoster.dissolve(fd);
+    if (plan.protected) return; // 旧裁判的保护性空返回；预检已给出缘由。
+    if (plan.error) return plan.error;
+    var fObj = plan.target, _con = plan.taken ? plan.winner : null;
+    fd = Object.assign({}, fd, { name: fObj.name, conqueror: plan.winner && plan.winner.name });
+    var result = TM.Factions.removeFaction(fObj.id, {
+      world: GM,
+      reason: '势力解散·' + (fd.cause || '') + (_con ? '→' + _con.name : ''),
+      transferTo: _con ? (_con.id || _con) : null,
+      removeArmies: true
+    });
+    if (!result.ok || !result.removed) return '势力注销失败：' + result.reason;
+    // 真正注销后才能记收获和损失。取注销前选定的对象，不回头用已改变的名册反查成员。
+    if (_con) {
+      var _numOr = function(v, d) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : d; };
+      _con.strength = Math.min(100, _numOr(_con.strength, 50) + Math.floor(_numOr(fObj.strength, 30) * 0.4));
+      if (fObj.militaryStrength) _con.militaryStrength = _numOr(_con.militaryStrength, 0) + Math.floor(fObj.militaryStrength * 0.3);
+      if (!Array.isArray(_con.historicalEvents)) _con.historicalEvents = [];
+      _con.historicalEvents.push({ turn: GM.turn, event: '吞并' + fd.name, impact: '国力增强' });
     }
-    // 角色处理·走 Membership API (Slice D/F)
-    if (GM.chars) {
-      var _affected = GM.chars.filter(function(c){return c.faction === fd.name;});
-      _affected.forEach(function(c){ c._formerFaction = fd.name; });
-      var _newFac = (fd.cause === 'conquered' || fd.cause === 'absorbed') ? (fd.conqueror || '') : '';
-      if (typeof window !== 'undefined' && window.TM && TM.FactionMembership) {
-        TM.FactionMembership.bulkReassignChars(function(c){return c.faction === fd.name;}, _newFac, {
-          reason: '势力解散·' + (fd.cause||'') + (_newFac?'→' + _newFac:'')
-        });
-      } else {
-        _affected.forEach(function(c){ c.faction = _newFac; });
-      }
-      if (_newFac) {
-        _affected.forEach(function(c){
-          _tmApplyLoyaltyDelta(c, -25, '势力被征服', 'faction-dissolve-conquered');
-          c.stress = Math.min(100, (c.stress||0) + 30);
-        });
+    plan.members.forEach(function(c) {
+      c._formerFaction = fObj.name;
+      if (_con) {
+        _tmApplyLoyaltyDelta(c, -25, '势力被征服', 'faction-dissolve-conquered');
+        c.stress = Math.min(100, (Number.isFinite(c.stress) ? c.stress : 0) + 30);
       }
       if (typeof NpcMemorySystem !== 'undefined') {
-        _affected.forEach(function(c){
-          NpcMemorySystem.remember(c.name, fd.name + '亡国：' + (fd.cause||'') + '——' + (fd.leaderFate||''), '悲', 8);
-        });
+        NpcMemorySystem.remember(c.name, fd.name + '亡国：' + (fd.cause || '') + '——' + (fd.leaderFate || ''), '悲', 8);
       }
-    }
-    // 出逃核心人物
-    if (Array.isArray(fd.refugees)) {
-      fd.refugees.forEach(function(nm) {
-        var _r = findCharByName(nm);
-        if (_r) { _r._refugee = true; _r._refugeeTurn = GM.turn; _tmApplyLoyaltyDelta(_r, -10, '\u52BF\u529B\u8986\u706D\u51FA\u9003', 'faction-dissolve-refugee'); }
-      });
-    }
-    // 势力主实体最后注销；战争、围城、军队、条约、停战、关系、外交待办、占领和索引由唯一入口一并清算。
-    var _factionLifecycle = (typeof TM !== 'undefined' && TM.Factions) || null;
-    if (!_factionLifecycle || typeof _factionLifecycle.removeFaction !== 'function') {
-      throw new Error('势力消亡缺少统一生命周期入口');
-    }
-    var _dissolvingFaction = (GM.facs || []).find(function(f) { return f && f.name === fd.name; });
-    var _transferFaction = _newFac && (GM.facs || []).find(function(f) { return f && f.name === _newFac; });
-    var _removeFactionResult = _factionLifecycle.removeFaction(
-      _dissolvingFaction ? (_dissolvingFaction.id || _dissolvingFaction) : fd.name,
-      {
-        world: GM,
-        reason: 'faction_' + (fd.cause || 'dissolved'),
-        transferTo: _transferFaction ? (_transferFaction.id || _transferFaction) : null,
-        removeArmies: true
-      }
-    );
-    if (!_removeFactionResult || _removeFactionResult.ok !== true) {
-      throw new Error('势力注销失败：' + ((_removeFactionResult && _removeFactionResult.reason) || fd.name));
-    }
+    });
+    plan.fled.forEach(function(ch) {
+      // 既有裁判约定：随归并、另扣十点；出逃只在本次转籍记一次。
+      TM.FactionMembership.noteFlight(ch, GM.turn);
+      _tmApplyLoyaltyDelta(ch, -10, '势力覆灭出逃', 'faction-dissolve-refugee');
+    });
     var _fcLbl = {conquered:'被征服',absorbed:'被并入',collapsed:'内部崩解',seceded_all:'分崩离析',replaced:'被取代'}[fd.cause] || fd.cause || '覆灭';
     addEB('势力', '【势力覆灭】' + fd.name + _fcLbl + (fd.conqueror?'（为' + fd.conqueror + '所终）':'') + (fd.territoryFate?'，疆土:' + fd.territoryFate:'') + (fd.leaderFate?'——首脑:' + fd.leaderFate:'') + (fd.reason?'：' + fd.reason:''));
     if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: typeof getTSText==='function'?getTSText(GM.turn):'', content: '【势力覆灭】' + fd.name + _fcLbl + '。' + (fd.reason||''), category: '势力' });
@@ -373,68 +331,77 @@
   ns.landFactionDissolve = _tmLandFactionDissolve;
   // 势力消长（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「消长」经落账器在一次原子写里调它
   //   （设 _landFactionChanges，web/modules/ai-change-applier/core.js）。落了回 true；缺名、认不出势力，不落；
-  //   实力落到 0 的覆灭注销不了（生命周期入口没装上、势力没编号）抛错。how.noFall 是落账器给裁判的写口设的：这一笔把实力压到 0 的
+  //   覆灭注销不了的回具体缘由。how.noFall 是落账器给裁判的写口设的：这一笔把实力压到 0 的
   //   不落、回 'would fall'（整批回滚）——亡国只经写口「灭亡」；过回合的回写不给，照旧覆灭。
-  //   玩家那一方（_tmIsPlayerFaction：势力上的标记，旧档照玩家资料）不因消长覆灭，同灭亡那段不得灭玩家势力（终局只认玩家之死）：
-  //   实力压不到 0、止于 1，已是 0 的不注销
+  //   玩家那一方（_tmIsPlayerFaction，旧档也认资料编号）不因消长覆灭，同灭亡那段不得灭玩家势力（终局只认玩家之死）：实力压不到 0、止于 1，已是 0 的不注销
   function _tmLandFactionChanges(fc, how) {
-    if (!fc.name) return;
-    var fac = (typeof _fuzzyFindFac === 'function' ? _fuzzyFindFac(fc.name) : null) || findFacByName(fc.name);
-    if (!fac) return;
-    var mine = _tmIsPlayerFaction(fac);
-    // 记 0 的照 0 起算，没记、不是数的照 50（同立国、灭亡那两段）；对玩家那一方的关系没记、不是数的照 0 起算
-    //   （天启官方剧本记「未定」，旧档有记成字串的：拿字串去加，「未定」加成 NaN 写进去，「-30」加成「-3010」交好反压到 -100）
-    var _numOr = function(v, d) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : d; };
+    var roster = TM.AIChange.Narrative.factionRoster;
+    var fac = fc && roster.side(fc.factionId, fc.name);
+    if (!fac) return '势力不在册或身份不明';
+    var protectedSide = roster.player(fac), collapse = null;
+    var movement = fc.playerRelation_delta ? TM.Factions.planObserverShift(fac,fc,how && how.batch) : null;
+    if (movement && movement.error) return movement.error;
+    fc = Object.assign({}, fc, { name: fac.name });
+    // 记 0 的照 0 起算，没记、不是数的照 50（同立国、灭亡那两段）
+    var _numOr = function(v, fallback) {
+      return Number.isFinite(v) || (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) ? Number(v) : fallback;
+    };
     if (fc.strength_delta) {
       var oldS = _numOr(fac.strength, 50);
       var _strClamp = (typeof _getModeParams === 'function') ? _getModeParams().strengthClamp * 2 : 20;
-      var _sd = clamp(parseInt(fc.strength_delta)||0, -_strClamp, _strClamp);
+      var _sd = (typeof fc.strength_delta === 'string' && fc.strength_delta.trim()) || Number.isFinite(fc.strength_delta) ? Math.trunc(Number(fc.strength_delta)) : NaN;
+      if (!Number.isFinite(_sd)) return '实力变动不是数';
+      _sd = clamp(_sd, -_strClamp, _strClamp);
       // W2a \u786C\u62A4\u680F\uFF1A\u672C\u56DE\u5408\u8BE5\u52BF\u529B\u5B9E\u529B\u5DF2\u7531\u4F1A\u6218 reactor \u7ED3\u7B97\uFF08_battleSettledFactions\u00B7prompt \u5DF2\u544A\u77E5\u300C\u519B\u52A1\u5DF2\u7ED3\u7B97\u00B7\u52FF\u91CD\u590D\u6263\u300D\uFF09\uFF0C
       //   AI \u82E5\u4ECD\u8D1F\u6263\u5176\u5B9E\u529B\u5373\u53CC\u7B97 \u2192 \u786C\u7F6E 0 \u62E6\u622A\u3002\u8F6F\u9632(prompt)+\u786C\u9632(\u6B64\u5904)\u53CC\u4FDD\u9669\u3002\u8C13\u8BCD\u62BD _tmGuardBattleStrengthDelta \u53EF\u5355\u6D4B\u3002
       var _sdG = _tmGuardBattleStrengthDelta(GM, fc.name, _sd);
       if (_sdG === 0 && _sd < 0) {
-        try { addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u00B7\u672C\u56DE\u5408\u5B9E\u529B\u5DF2\u7531\u519B\u52A1\u7ED3\u7B97\u00B7\u62E6\u622A AI \u91CD\u590D\u6263' + _sd + '\uFF08\u9632\u53CC\u7B97\uFF09'); } catch(_wgd){}
+        addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u00B7\u672C\u56DE\u5408\u5B9E\u529B\u5DF2\u7531\u519B\u52A1\u7ED3\u7B97\u00B7\u62E6\u622A AI \u91CD\u590D\u6263' + _sd + '\uFF08\u9632\u53CC\u7B97\uFF09');
       }
       _sd = _sdG;
       if (_sd !== 0) {
-        fac.strength = clamp(oldS + _sd, mine ? Math.min(1, oldS) : 0, 100); // 玩家那一方止于 1（原已不到 1 的照原数）
+        // 只有这次实际扣实力才会亡国。先查身份、占位与接收方，再走可回滚的注销，成功后方可改数和发事件。
+        if (_sd < 0 && oldS + _sd <= 0 && !protectedSide) {
+          if (how && how.noFall) return 'would fall';
+          var taken = !!(fc.conqueror || fc.conquerorId);
+          collapse = roster.dissolve({ name: fac.name, factionId: fac.id, cause: taken ? 'conquered' : 'collapsed',
+            conqueror: fc.conqueror, conquerorId: fc.conquerorId });
+          if (collapse.error) return collapse.error;
+          var transfer = collapse.winner;
+          collapse.hostile = TM.Factions.relationTo(fac,GM) < 0;
+          var removed = TM.Factions.removeFaction(fac.id, { world: GM, reason: 'strength-collapse', removeArmies: true,
+            transferTo: transfer ? (transfer.id || transfer) : null });
+          if (!removed.ok || !removed.removed) return '势力覆灭注销失败：' + removed.reason;
+          collapse.members.forEach(function(ch) { ch._formerFaction = fac.name; });
+        }
+        fac.strength = clamp(oldS + _sd, protectedSide ? Math.min(1, oldS) : 0, 100); // 玩家那一方止于 1（原已不到 1 的照原数）
         recordChange('factions', fc.name, 'strength', oldS, fac.strength, fc.reason || 'AI\u63A8\u6F14');
       }
     }
     if (fc.economy_delta) {
       fac.economy = clamp(_numOr(fac.economy, 50) + clamp(parseInt(fc.economy_delta)||0, -20, 20), 0, 100);
     }
-    if (fc.playerRelation_delta) {
-      fac.playerRelation = clamp(_numOr(fac.playerRelation, 0) + clamp(parseInt(fc.playerRelation_delta)||0, -30, 30), -100, 100);
-    }
-    if (how && how.noFall && fac.strength <= 0 && !fac.destroyed && !mine) return 'would fall';
-    // 势力覆灭级联（在所有delta处理完毕后检查）
-    // [Slice D/F\u00B72026-05-10] \u8D70 TM.FactionMembership.dissolveFaction \u4E09\u6863\u8F6C\u5C01\u7B56\u7565
-    if (fac.strength <= 0 && !fac.destroyed && !mine) {
+    if (movement && !collapse && !TM.Factions.changeObserverRelation(fac,movement.patch,movement.other)) return '对己关系未落';
+    if (collapse) {
       fac.destroyed = true;
-      addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u5DF2\u8986\u706D\uFF1A' + (fc.reason || ''));
-      if (typeof GameEventBus !== 'undefined') GameEventBus.emit('faction:defeated', { name: fc.name, reason: fc.reason || '' });
-      // \u2605批丙 C2 去重裁定(2026-07-22)：成员树倒猢狲散反应(哀 imp7+loyalty-3+stress+8·京中侧目)
-      //   \u5DF2\u6536\u53E3\u5230 _factionCollapseRipple(tm-endturn-helpers.js\u00B7faction:defeated \u8BA2\u9605\u00B7\u4E0A\u884C emit \u540C\u6B65\u8DD1)\u3002
-      //   \u539F\u6B64\u5904\u5185\u8054\u7ED9\u5168\u4F53\u6210\u5458\u5199\u300C\u6240\u5C5E\u52BF\u529B\u8986\u706D\u00B7\u5FE7imp8\u300D\u8BB0\u5FC6\u00B7\u4E0E\u6D9F\u6F2A\u6210\u5458\u8BB0\u5FC6\u91CD\u53E0=\u53CC\u6CE8\u5165\u00B7\u6545\u4E0D\u518D\u5185\u8054\u5199(\u5355 chokepoint\u6536\u53E3)\u3002
-      var _collapseLifecycle = (typeof TM !== 'undefined' && TM.Factions) || null;
-      if (!_collapseLifecycle || typeof _collapseLifecycle.removeFaction !== 'function') {
-        throw new Error('势力覆灭缺少统一生命周期入口');
-      }
-      var _collapseTransfer = fc.conqueror && (GM.facs || []).find(function(f) { return f && f.name === fc.conqueror; });
-      var _collapseResult = _collapseLifecycle.removeFaction(fac.id || fac, {
-        world: GM, reason: 'strength-collapse', removeArmies: true,
-        transferTo: _collapseTransfer ? (_collapseTransfer.id || _collapseTransfer) : null
+      addEB('势力动态', fc.name + '已覆灭：' + (fc.reason || ''));
+      // 注销完成才通知；订阅者用原成员位置找人，不能从新归属反推。事件不存人物对象。
+      var original = new Set(collapse.members);
+      var members = [];
+      (GM.chars || []).forEach(function(ch, i) { if (original.has(ch)) members.push(i); });
+      if (typeof GameEventBus !== 'undefined') GameEventBus.emit('faction:defeated', {
+        name: fc.name,
+        factionId: fac.id,
+        reason: fc.reason || '',
+        memberIndices: members,
+        hostile: collapse.hostile
       });
-      if (!_collapseResult || _collapseResult.ok !== true) {
-        throw new Error('势力覆灭注销失败：' + ((_collapseResult && _collapseResult.reason) || fc.name));
-      }
       if (GM.armies) {
         GM.armies.forEach(function(a) {
           if (!a.destroyed && a._factionHistory && a._factionHistory.length > 0) {
             var _lastH = a._factionHistory[a._factionHistory.length - 1];
             if (_lastH.from === fc.name && _lastH.turn === (GM.turn || 0)) {
-              a.morale = Math.max(0, (a.morale || 50) - 30);
+              a.morale = Math.max(0, _numOr(a.morale, 50) - 30);
               addEB('\u519B\u4E8B', a.name + '\u56E0\u52BF\u529B\u8986\u706D\u58EB\u6C14\u5D29\u6E83');
             }
           }
@@ -446,53 +413,65 @@
   ns.landFactionChanges = _tmLandFactionChanges;
   // 两方关系（推演两分·推2b-3 从回写里原样抽出）：过回合的回写照旧逐条调它；裁判的写口「和战」经落账器在一次原子写里调它
   //   （设 _landFactionRelationShift，web/modules/ai-change-applier/reconcile.js）。落了回 true；缺两方的不落。
-  //   照名号记，不查有没有这两方、是不是同一方（写口查）
-  function _tmLandFactionRelationShift(rs) {
-    if (!rs || !rs.from || !rs.to) return;
-    var delta = parseFloat(rs.relation_delta) || 0;
-    if (typeof setFactionRelation === 'function') {
-      setFactionRelation(rs.from, rs.to, {
-        delta: delta,
-        new_type: rs.new_type,
-        event: rs.event || rs.reason || ''
-      }, { mirror: true });
-    } else if (typeof ensureFactionRelation === 'function') {
-      [ensureFactionRelation(rs.from, rs.to), ensureFactionRelation(rs.to, rs.from)].forEach(function(r) {
-        if (!r) return;
-        if (delta) r.value = Math.max(-100, Math.min(100, (r.value||0) + delta));
-        if (rs.new_type) r.type = rs.new_type;
-        if (!Array.isArray(r.historicalEvents)) r.historicalEvents = [];
-        r.historicalEvents.push({ turn: GM.turn, event: rs.event || rs.reason || '', delta: delta });
-        if (r.historicalEvents.length > 20) r.historicalEvents = r.historicalEvents.slice(-20);
-      });
-    }
-    addEB('\u5916\u4EA4', rs.from + '\u2194' + rs.to + ' ' + (rs.new_type||(delta>0?'\u6539\u5584':'\u6076\u5316')) + (rs.event ? '\uFF1A' + rs.event : ''));
+  //   核实两方在册且不同；一般双向各从本向起算，来自裁判的写口同样依各自现值，不另记一份。
+  function _tmLandFactionRelationShift(rs, policy) {
+    if (!rs || !rs.from || !rs.to) return '两方不全';
+    var raw = rs.relation_delta !== undefined ? rs.relation_delta : rs.delta;
+    var type = rs.new_type !== undefined ? rs.new_type : rs.type;
+    var reason = rs.event || rs.reason;
+    if (raw === undefined && !type && !reason) return '未给关系变化';
+    if (raw !== undefined && !Number.isFinite(raw)) return '关系变化不是数值';
+    var committed = setFactionRelation(rs.from, rs.to, {
+      delta:raw, type:type, event:reason
+    }, { mirror:rs.mirror !== false && !rs.directional, source:policy && policy.source });
+    if (!committed) return '势力未入册、同名、已亡或自指';
+    var what = type || (raw > 0 ? '改善' : raw < 0 ? '恶化' : '记事');
+    if (!policy || !policy.quiet) addEB('外交', rs.from + (rs.directional ? '→' : '↔') + rs.to + ' ' + what + (reason ? '：'+reason : ''));
     return true;
+  }
+  function _tmLandRelationOnce(row, ledger, field, quiet) {
+    var token = row && (row.actionId || row._actionId || row.sourceActionId);
+    var key = token != null && JSON.stringify([token,row.from,row.to]);
+    if (key && ledger.has(key)) return;
+    var result = _tmLandFactionRelationShift(row,{quiet:quiet,source:'endturn'});
+    if (result !== true) return _tmRecordSemanticFailure(field, row && row.from, result);
+    if (key) ledger.add(key);
   }
   ns.landFactionRelationShift = _tmLandFactionRelationShift;
   // 宣战（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarDeclare，
-  //   web/modules/ai-change-applier/reconcile.js）；过回合的回写不调它（照旧照 faction_events 里的字眼转去 CasusBelliSystem）。
+  //   web/modules/ai-change-applier/reconcile.js）；过回合的自治事件也走同一落账体，提交后才报开战。
   //   攻方 attacker、守方 defender 照名号，理由 casusBelli 照编号或名字（认不出照无端开衅）。两方之间还有约、还在停战期内的，
   //   宣战就是背约：行上写了 breach 的才落——先毁那几份约（毁约记在攻方名下）、撤停战期，再宣战；没写的不落。
   //   宣战照 CasusBelliSystem.declareWar：已在交战的不落，守方的同盟应约参战照它。落了回 true；落不了回缘由（落账器照没落记，整批回滚）
-  function _tmLandFactionWarDeclare(row) {
+  function _tmCommitFactionWar(row) {
     if (!row || !row.attacker || !row.defender) return 'missing sides';
     if (typeof CasusBelliSystem === 'undefined' || typeof WarWeightSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
     var pacts = TreatySystem.between(row.attacker, row.defender), truceUntil = WarWeightSystem.truceUntil(row.attacker, row.defender);
     if ((pacts.length || truceUntil) && !row.breach) return 'breach not declared';
     pacts.forEach(function(t) { TreatySystem.breakTreaty(t, row.attacker); }); // 照那份约本身毁（旧档有记同一编号的几份）
-    if (truceUntil) {
+    if (truceUntil && !pacts.some(TreatySystem.isTruce)) {
       WarWeightSystem.removeTruce(row.attacker, row.defender);
-      addEB('\u8FDD\u7EA6', row.attacker + '\u80CC\u5F03\u4E0E' + row.defender + '\u7684\u505C\u6218\u4E4B\u671F\uFF08\u672C\u81F3\u7B2C' + truceUntil + '\u56DE\u5408\uFF09');
+      addEB('\u8FDD\u7EA6', row.attacker + '\u80CC\u5F03\u4E0E' + row.defender + '的停战之期（本' + WarWeightSystem.truceLabel(truceUntil) + '）');
     }
     var r = CasusBelliSystem.declareWar(row.attacker, row.defender, row.casusBelli || 'none');
     if (!r || r.success !== true) return (r && r.message) || 'declare war failed';
+    if (typeof row.region === 'string' && row.region.trim()) r.war.region = row.region.trim();
+    return true;
+  }
+  function _tmPublishFactionWar(row) {
     if (typeof GameEventBus !== 'undefined' && GameEventBus && typeof GameEventBus.emit === 'function') {
       GameEventBus.emit('war:start', { attacker: row.attacker, defender: row.defender, reason: row.reason || '' });
     }
-    return true;
+  }
+  function _tmLandFactionWarDeclare(row) {
+    var result = _tmCommitFactionWar(row);
+    if (result === true) _tmPublishFactionWar(row);
+    return result;
   }
   ns.landFactionWarDeclare = _tmLandFactionWarDeclare;
+  ns.resolveVassalRebellion = function(f,l,ch,cfg) {
+    return global.TM.Vassals.rebellion(f,l,ch,cfg,_tmCommitFactionWar,_tmPublishFactionWar);
+  };
   // 两方之间的战事（照名号，不分攻守）：讲和了结它们，立约在交战的不立
   function _tmWarsBetween(a, b) {
     return (GM.activeWars || []).filter(function(w) {
@@ -500,24 +479,22 @@
     });
   }
   // 讲和（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarPeace）。
-  //   照外交成约那条（tm-faction-diplomacy.js 的 lodge）：两方之间的战事都 CasusBelliSystem.endWar（上停战期，长短照那场战事的理由），
-  //   再立一份停战之约（TreatySystem.createTreaty；两方有编号的照 {id,name} 记，约文照行上的 terms，没写的是缘由）。两方之间没有战事的不落。
+  //   先立一份按当局模板或明定月数的停战之约，后撤兵。禁战直接读这份约，不另加一份禁战期。
   //   落了回 true。过回合的回写照字眼转讲和、停战的也调它（routeFactionEventWar）
   function _tmLandFactionWarPeace(row) {
     if (!row || !row.from || !row.to) return 'missing sides';
     if (typeof CasusBelliSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
     var wars = _tmWarsBetween(row.from, row.to);
     if (!wars.length) return 'no war between them';
-    // 两方之间记着几场的（旧档两向各记一场的），停战期照最长的那场：endWar 每场各上一次停战、后上的盖前上的，短的先了结
-    wars.sort(function(x, y) { return (Number(x.truceMonths) || 12) - (Number(y.truceMonths) || 12); });
-    wars.forEach(function(w) { CasusBelliSystem.endWar(w); }); // 照那场战事本身了结（旧档有记同一编号的几场）
     var side = function(name, id) { return id != null && id !== '' ? { id: id, name: name } : name; };
-    var pact = TreatySystem.createTreaty('truce', side(row.from, row.fromId), side(row.to, row.toId), row.terms != null ? row.terms : { text: row.reason || '' });
-    return pact ? true : 'truce pact not made';
+    var pact = TreatySystem.createTreaty('truce', side(row.from, row.fromId), side(row.to, row.toId), row.terms != null ? row.terms : { text: row.reason || '' }, row.months);
+    if (!pact) return 'truce pact not made';
+    CasusBelliSystem.endWars(wars);
+    return true;
   }
   ns.landFactionWarPeace = _tmLandFactionWarPeace;
-  // 立约（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionPactMake）；过回合的回写不调它
-  //   （照旧照 faction_events 里的字眼转去 TreatySystem.createTreaty）。两方照名号（有编号的照 {id,name} 记），约的种类 pact 照本局的
+  // 立约（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionPactMake）；过回合的自治事件也调它。
+  //   两方照名号（有编号的照 {id,name} 记），约的种类 pact 照本局的
   //   条约表认（编号或名字），约期 months 几个月（0 不限期），不写照条约表；约文照行上的 terms，没写的是缘由。两方在交战的不落
   //   （先讲和）。立了约，势力上记的盟友照约那本刷一遍（同议约签成、毁约：TreatySystem.onChange）。落了回 true
   function _tmLandFactionPactMake(row) {
@@ -530,7 +507,6 @@
     var side = function(name, id) { return id != null && id !== '' ? { id: id, name: name } : name; };
     var pact = TreatySystem.createTreaty(row.pact, side(row.from, row.fromId), side(row.to, row.toId), row.terms != null ? row.terms : { text: row.reason || '' }, months);
     if (!pact) return 'pact type unknown';
-    if (typeof TreatySystem.onChange === 'function') TreatySystem.onChange();
     return true;
   }
   ns.landFactionPactMake = _tmLandFactionPactMake;
@@ -565,17 +541,21 @@
     if (!vc || !vc.action) return 'missing action';
     if (!vc.vassal) return 'missing vassal';
     if (typeof establishVassalage !== 'function' || typeof breakVassalage !== 'function' || typeof setVassalTerms !== 'function') return 'vassal system unavailable';
-    var byName = GM._indices && GM._indices.facByName, v = byName ? byName.get(vc.vassal) : null;
+    var V=global.TM.Vassals, v=V.side(GM,vc.vassal);
     if (!v) return 'vassal unknown';
     var why = vc.reason ? '(' + vc.reason + ')' : '', had = v.liege || '';
     if (vc.action === 'establish') {
       if (!vc.liege) return 'missing liege';
-      if (!byName.get(vc.liege)) return 'liege unknown';
-      if (had === vc.liege) return 'already vassal';
-      if (!establishVassalage(vc.vassal, vc.liege, vc.relationType)) return 'establish failed';
-      if (vc.tributeRate !== undefined && !setVassalTerms(vc.vassal, { tributeRate: parseFloat(vc.tributeRate) || 0.3 })) return 'tribute not set';
-      addEB('封臣', vc.vassal + (had ? '改奉' : '奉') + vc.liege + '为宗主（' + (had ? '原奉' + had + '；' : '') + _tmVassalTerms(v) + '）' + why);
-      return true;
+      var l=V.side(GM,vc.liege);
+      if (!l) return 'liege unknown';
+      if (had===l.name) return 'already vassal';
+      if (vc.tributeRate!==undefined && V.rate(vc.tributeRate,true)===null) return '贡率须为 5% 到 80% 的整数百分点';
+      return V.atomic(GM,v,P,function() {
+        if (!establishVassalage(v.name,l.name,vc.relationType)) return 'establish failed';
+        if (vc.tributeRate!==undefined && !setVassalTerms(v.name,{tributeRate:vc.tributeRate})) return 'tribute not set';
+        addEB('封臣', v.name + (had ? '改奉' : '奉') + l.name + '为宗主（' + (had ? '原奉' + had + '；' : '') + _tmVassalTerms(v) + '）' + why);
+        return true;
+      });
     }
     if (vc.action !== 'break' && vc.action !== 'change_tribute') return 'unknown action';
     if (!had) return 'no liege';
@@ -587,8 +567,8 @@
       return true;
     }
     var terms = {};
-    if (vc.tributeRate !== undefined) terms.tributeRate = parseFloat(vc.tributeRate) || 0.3;
-    if (vc.relationType) terms.relationType = vc.relationType;
+    if (vc.tributeRate !== undefined) terms.tributeRate = vc.tributeRate;
+    if (vc.relationType !== undefined) terms.relationType = vc.relationType;
     if (!Object.keys(terms).length) return 'missing terms';
     if (!setVassalTerms(vc.vassal, terms)) return 'terms not set';
     addEB('封臣', vc.vassal + '奉' + had + '为宗主的条款：' + was + ' → ' + _tmVassalTerms(v) + why);
@@ -596,7 +576,7 @@
   }
   ns.landFactionVassal = _tmLandFactionVassal;
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
-  //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、朝贡、互市转立约；
+  //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
   //   没有战事的只立停战之约。以前讲和只立约、战事照打，宣战没成也报开战。
   //   写着没成的不转（Codex 12-13 审出：「请求停战，遭拒」也了结了战事，「撕毁停战协定并宣战」刚开战就停战）：
@@ -607,36 +587,30 @@
   var _TM_FE_NOT = /拒绝|拒之|拒其|拒不|拒和|拒盟|拒约|拒纳|拒受|遭拒|被拒|见拒|婉拒|峻拒|严拒|回拒|驳回|驳斥|不许|不准|不允|不从|不纳|不受|不肯|不愿|不成|不果|不同意|不置|未(?:允|准|许|成|果|能|遂|决|从|纳|应|答|复|置|同意)|无果|失败|破裂|作罢|罢议|观望|犹豫|迟疑|搁置|撕毁|背弃|背盟|背约|毁约|弃约|废约|违约|违背|违反|无视|不顾|解盟|解约|退盟|解除(?:同盟|盟约|和约|婚约|互市|朝贡)|脱离|断绝|中断|禁止|禁绝|禁运|关闭|离间|挑拨|破坏|期满|届满|到期/;
   var _TM_FE_ASK = /请|求|乞|欲|拟|谋|企图|提议|倡议|劝|试探/;
   var _TM_FE_YES = /许之|许和|许其|允许|准许|应许|首肯|允之|应允|允准|允诺|允其|准之|准其|批准|恩准|照准|答应|同意|应之|从之|纳之|议成|和成|约成|盟成|达成|成约|定约|立约|订约|签约|结约|缔约|罢兵|休兵|息兵|讲和|停战|结盟|为盟|盟誓|和好|修好|成功|如愿|告成/;
+  var _TM_FE_PENDING = /未(?:达成|议定|签订|签署|签约|获准|获批|获同意|获批准|停战|讲和|成约|答复)|(?:尚待|有待|仍待|等待|待)(?:答复|批准|商议|回复|议定|答允)|(?:仍在|尚在|正在|继续)(?:协商|商议|商讨|磋商|交涉)|待定/;
   function _tmEventDeclaresWar(fe) {
-    var act = String(fe.action || '');
+    var act = global.TM.FactionWarEvents.declaringAction(fe);
     return (act.indexOf('宣战') >= 0 || act.indexOf('开战') >= 0) && !_TM_FE_NOWAR.test(act);
   }
   function _tmEventAgreed(fe) {
     var act = String(fe.action || ''), res = String(fe.result || '');
-    if (_TM_FE_NOT.test(act) || _TM_FE_NOT.test(res)) return false;
+    if (_TM_FE_NOT.test(act) || _TM_FE_NOT.test(res) || _TM_FE_PENDING.test(act) || _TM_FE_PENDING.test(res)) return false;
     return !_TM_FE_ASK.test(act) || _TM_FE_YES.test(res);
   }
   function _tmRouteFactionEventWar(fe) {
     if (!fe) return;
     var _act = String(fe.action || '');
-    // 宣战 → 先照约查违约，再 CasusBelliSystem
-    if (_tmEventDeclaresWar(fe)) {
-      if (!fe.target) return;
-      if (typeof TreatySystem !== 'undefined' && typeof TreatySystem.checkViolations === 'function') TreatySystem.checkViolations([fe]);
-      var war = typeof CasusBelliSystem !== 'undefined' ? CasusBelliSystem.declareWar(fe.actor, fe.target, fe.casusBelli || 'none') : null;
-      if (war && war.success === true && typeof GameEventBus !== 'undefined') GameEventBus.emit('war:start', {attacker: fe.actor, defender: fe.target, reason: fe.action});
-      return;
+    // 含宣战字样但未成的，不能把来由中的“同盟、停战”再当成立约。
+    if (/宣战|开战/.test(_act)) {
+      if (!_tmEventDeclaresWar(fe)) return 'war not declared';
+      return global.TM.FactionWarEvents.declare(fe, _tmCommitFactionWar, _tmPublishFactionWar);
     }
-    // 结盟/和亲/朝贡/互市 → TreatySystem；停战、讲和 → 讲和
-    if (typeof TreatySystem === 'undefined' || !_tmEventAgreed(fe)) return;
-    if (_act.indexOf('结盟') >= 0 || _act.indexOf('同盟') >= 0) TreatySystem.createTreaty('alliance', fe.actor, fe.target || '', fe.terms);
-    else if (_act.indexOf('和亲') >= 0) TreatySystem.createTreaty('marriage', fe.actor, fe.target || '', fe.terms);
-    else if (_act.indexOf('朝贡') >= 0) TreatySystem.createTreaty('tribute', fe.actor, fe.target || '', fe.terms);
-    else if (_act.indexOf('互市') >= 0) TreatySystem.createTreaty('trade', fe.actor, fe.target || '', fe.terms);
-    else if (_act.indexOf('停战') >= 0 || _act.indexOf('讲和') >= 0) {
-      var peace = fe.target ? _tmLandFactionWarPeace({ from: fe.actor, to: fe.target, reason: fe.action, terms: fe.terms }) : 'missing sides';
-      if (peace !== true) TreatySystem.createTreaty('truce', fe.actor, fe.target || '', fe.terms);
-    }
+    if (!_tmEventAgreed(fe)) return 'pact not agreed';
+    // 遣使朝贡只记叙事。真有宗藩变更，另走明确指认宗主、藩属的 vassal_changes。
+    var kind = /结盟|同盟/.test(_act) ? 'alliance' : /和亲/.test(_act) ? 'marriage' :
+      /互市/.test(_act) ? 'trade' : /停战|讲和/.test(_act) ? 'truce' : null;
+    if (kind) return global.TM.FactionWarEvents.pact(fe, kind, _tmWarsBetween);
+    if (_act.indexOf('朝贡') >= 0) return 'tribute requires vassal_changes';
   }
   ns.routeFactionEventWar = _tmRouteFactionEventWar;
   ns.writeBack = async function(ctx) {
@@ -669,7 +643,8 @@
         var buildingTransaction = TM.BuildingOrders && TM.BuildingOrders.begin(GM, P, ctx.input.buildingOrders);
         try {
           if (TM.BuildingOrders) ctx.apply.buildingReceipts = TM.BuildingOrders.apply(GM, P, ctx.input.buildingOrders, p1, false);
-          await ns.stages._applyCore_reconcile(ctx);
+          var _officePlan = typeof _offPlayerAppointmentPlan === 'function' && _offPlayerAppointmentPlan(GM);
+          await ns.stages._applyCore_reconcile(ctx, _officePlan);
           p1 = ctx.results.sc1 || p1; // Use the detached, revalidated repair for every remaining consumer.
           if (buildingTransaction) buildingTransaction.commit();
         } catch (buildingApplyError) {
@@ -1167,7 +1142,7 @@
             }
             _nlAccepted++;
             GM._pendingNpcLetters.push({
-              from: nl.from,
+              from: nl.from, fromId: _nlCh.id, toId: GM.playerCharacterId,
               type: nl.type || 'report',
               urgency: nl.urgency || 'normal',
               content: nl.content,
@@ -1638,7 +1613,7 @@
 
         // 处理势力变化
         if (p1.faction_changes && Array.isArray(p1.faction_changes)) {
-          p1.faction_changes.forEach(function(fc) { _tmLandFactionChanges(fc); });
+          p1.faction_changes.forEach(function(fc) { var r = _tmLandFactionChanges(fc,{batch:p1}); if (r !== true) _tmRecordSemanticFailure('faction_changes', fc.name, r); });
         }
 
         // ── 处理势力自治事件 ──（照约查违约挪进 routeFactionEventWar：真宣战的那一件才查）
@@ -1724,39 +1699,14 @@
         }
 
         // ── 处理势力间关系变化 ──
-        if (p1.faction_relation_changes && Array.isArray(p1.faction_relation_changes)) {
-          if (!GM.factionRelations) GM.factionRelations = [];
+        var relationActions = new Set();
+        if (Array.isArray(p1.faction_relation_changes)) {
           p1.faction_relation_changes.forEach(function(rc) {
-            if (!rc.from || !rc.to) return;
-            var delta = parseInt(rc.delta) || 0;
-            // 查找已有关系
-            var existing = GM.factionRelations.find(function(r) { return r.from === rc.from && r.to === rc.to; });
-            if (existing) {
-              if (rc.type) existing.type = rc.type;
-              existing.value = clamp((existing.value || 0) + delta, -100, 100);
-              if (rc.reason) existing.desc = rc.reason;
-            } else {
-              GM.factionRelations.push({ from: rc.from, to: rc.to, type: rc.type || '中立', value: clamp(delta, -100, 100), desc: rc.reason || '' });
-            }
-            // 双向：自动创建反向关系（如果不存在）
-            var reverse = GM.factionRelations.find(function(r) { return r.from === rc.to && r.to === rc.from; });
-            if (!reverse) {
-              GM.factionRelations.push({ from: rc.to, to: rc.from, type: rc.type || '中立', value: clamp(delta, -100, 100), desc: rc.reason || '' });
-            } else {
-              // 反向也受影响（幅度减半）
-              reverse.value = clamp((reverse.value || 0) + Math.round(delta * 0.5), -100, 100);
-            }
-            _dbg('[FactionRelChange] ' + rc.from + '→' + rc.to + ' ' + (rc.type || '') + ' ' + delta + ' ' + (rc.reason || ''));
+            // 未定义的旧字段不是增量，不能按增量造一条中立记录。
+            if (rc && rc.delta === undefined && !rc.type && !rc.reason) return;
+            _tmLandRelationOnce(rc,relationActions,'faction_relation_changes',true);
           });
-          // 防止无限增长——合并重复关系对，保留最新值
-          if (GM.factionRelations && GM.factionRelations.length > 200) {
-            var _relMap = {};
-            GM.factionRelations.forEach(function(r) { _relMap[r.from + '→' + r.to] = r; });
-            GM.factionRelations = Object.values(_relMap);
-          }
-          if (typeof syncFactionRelationsFromList === 'function') syncFactionRelationsFromList(GM.factionRelations);
         }
-
         // 处理党派变化
         if (p1.party_changes && Array.isArray(p1.party_changes)) {
           p1.party_changes.forEach(function(pc) {
@@ -2007,7 +1957,7 @@
               officialTitle: sp.position,
               age: parseInt(sp.age, 10) || 35,
               gender: 'male',
-              faction: (P.playerInfo && P.playerInfo.factionName) || '',
+              faction: _tmPlayerFactionName(GM,P),
               stance: sp.stance || '中立',
               loyalty: Math.max(0, Math.min(100, parseInt(sp.loyalty, 10) || 50)),
               intelligence: Math.max(1, Math.min(100, parseInt(abilities.intelligence, 10) || 50)),
@@ -2421,7 +2371,7 @@
         // ── 势力新建 ──
         if (p1.faction_create && Array.isArray(p1.faction_create)) {
           if (!Array.isArray(GM.facs)) GM.facs = [];
-          p1.faction_create.forEach(function(fc) { _tmLandFactionCreate(fc); });
+          p1.faction_create.forEach(function(fc) { var r = _tmLandFactionCreate(fc); if (r !== true) _tmRecordSemanticFailure('faction_create', fc.name, r); });
         }
 
         // 当前世界拥有地图；错误交回回合事务，不得吞掉后继续提交。
@@ -2432,7 +2382,7 @@
 
         // ── 势力覆灭 ──
         if (p1.faction_dissolve && Array.isArray(p1.faction_dissolve) && GM.facs) {
-          p1.faction_dissolve.forEach(function(fd) { _tmLandFactionDissolve(fd); });
+          p1.faction_dissolve.forEach(function(fd) { var r = _tmLandFactionDissolve(fd); if (r !== true) _tmRecordSemanticFailure('faction_dissolve', fd.name, r === undefined ? '玩家一方受保护' : r); });
         }
 
         // 新阶层已在新群体形成写口处理；此处继续处理消亡与关系。
@@ -2479,7 +2429,7 @@
         }
 
         if (p1.faction_relation_shift && Array.isArray(p1.faction_relation_shift)) {
-          p1.faction_relation_shift.forEach(function(rs) { _tmLandFactionRelationShift(rs); });
+          p1.faction_relation_shift.forEach(function(rs) { _tmLandRelationOnce(rs,relationActions,'faction_relation_shift',false); });
         }
 
         // 官制活化 Slice④ 改制裁定 pass：拟制满一回合→裁定（开关 officeReformAdjudicationEnabled·默认关零回归）
@@ -2536,8 +2486,12 @@
                         var ch = findCharByName(oc.person);
                         if (ch) {
                           _tmApplyLoyaltyDelta(ch, 5, '\u83B7\u4EFB\u5B98\u804C', 'office-change-appoint');
-                          ch.officialTitle = _ocSeat ? pos.name : oc.position;  // 解析到正座→落 canonical 座名(derive 精确落座·免啰嗦衔/重名病)
-                          ch.title = _ocSeat ? pos.name : (oc.dept + oc.position);
+                          if (typeof _offIsConcurrentAppointment === 'function' && _offIsConcurrentAppointment(oc, oc.position)) {
+                            _offAddCharOfficeTitle(ch, pos.name, {concurrent:true});
+                          } else {
+                            ch.officialTitle = _ocSeat ? pos.name : oc.position;
+                            ch.title = _ocSeat ? pos.name : (oc.dept + oc.position);
+                          }
                           // 举主追踪——从reason中提取"由某某举荐"
                           if (oc.reason) {
                             var _jzMatch = (oc.reason||'').match(/由(.{1,6})举荐|(.{1,6})推荐/);
@@ -2958,37 +2912,17 @@
           });
         }
 
-        // ── 官制树确定性任命·过回合权威落地（斩断“UI 任命还要过 AI 识别”依赖·根治反复掉职 bug·2026-07-01）──
-        // 玩家在官制树上任命的官员(_offPickerConfirm·带 _offTreeAppoint 标记)是确定性事实·此处在下面 sync 前
-        // 权威重申 char.officialTitle(压过 AI 识别链的漏识别/误覆盖)·再交 sync 从正确 char 重建 holder。
-        // 手打诏令任命(无 _offTreeAppoint·未进此支)不受影响·仍走 AI 识别。
+        // ── 官制树确定性任命·过回合权威落地：不再只改官衔后就宣布已办。先同步，等写回结束再逐座核对。
+        var _officeSyncFailed = false;
         try {
-          var _oteFind = (typeof findCharByName === 'function') ? findCharByName : function (nm) { return (GM.chars || []).find(function (c) { return c && c.name === nm; }); };
-          (GM._edictTracker || []).forEach(function (_ote) {
-            if (!_ote || !_ote._offTreeAppoint || _ote._offApplied) return;
-            var _oaa = _ote._appointmentAction;
-            if (!_oaa || !_oaa.character || !_oaa.position) return;
-            var _oteNew = _oteFind(_oaa.character);
-            if (_oteNew) {
-              if (_oaa.mode === 'concurrent') {
-                if (!Array.isArray(_oteNew.concurrentTitles)) _oteNew.concurrentTitles = [];
-                if (_oteNew.concurrentTitles.indexOf(_oaa.position) < 0) _oteNew.concurrentTitles.push(_oaa.position);
-              } else {
-                _oteNew.officialTitle = _oaa.position;   // 权威重申·压过 AI 识别链
-                if (!_oteNew.title) _oteNew.title = _oaa.position;
-                if (_oaa.oldHolder && _oaa.oldHolder !== _oaa.character) {   // 辞旧就新·旧任离座(若 AI 未处理)
-                  var _oteOld = _oteFind(_oaa.oldHolder);
-                  if (_oteOld && _oteOld.officialTitle === _oaa.position) { _oteOld.officialTitle = ''; _oteOld.title = ''; }
-                }
-              }
-            }
-            _ote._offApplied = true;    // 防重复落地
-            _ote.status = 'executed';   // 确定性完成·不再交 AI/督察
-          });
-        } catch (_oteErr) {}
-
-        // 单一真相源:office_changes 处理后从人物 officialTitle 重建官制树任职者
-        try { if (typeof _offSyncHoldersFromChars === 'function') _offSyncHoldersFromChars({ force: true }); } catch (_e) {}
+          if (typeof _offSyncHoldersFromChars === 'function') {
+            var _officeSync = _offSyncHoldersFromChars({ force:true });
+            _officeSyncFailed = !_officeSync || !_officeSync.ok;
+          } else _officeSyncFailed = true;
+        } catch (_syncError) {
+          _officeSyncFailed = true;
+          _tmRecordSemanticFailure('office_sync', '', _syncError.message || '官制名册同步失败');
+        }
 
         // 处理部门聚合事件（双层模型）
         if (p1.office_aggregate && Array.isArray(p1.office_aggregate) && GM.officeTree) {
@@ -3067,7 +3001,10 @@
 
         // 处理封臣关系变动（AI新通道）：一条一件，落法见 landFactionVassal（裁判的写口「和战」照它落）
         if (p1.vassal_changes && Array.isArray(p1.vassal_changes)) {
-          p1.vassal_changes.forEach(function(vc) { _tmLandFactionVassal(vc); });
+          p1.vassal_changes.forEach(function(vc) {
+            var result=_tmLandFactionVassal(vc);
+            if (result!==true) _tmRecordSemanticFailure('vassal_changes',vc && vc.vassal,result);
+          });
         }
 
         // 处理头衔爵位变动（AI新通道）
@@ -3453,25 +3390,29 @@
           p1.autonomy_changes.forEach(function(ac) {
             if (!ac || !ac.action || !ac.division) return;
             // 查找区划
-            var _targetAutDiv = null;
+            var _targetAutDiv = null, foundDivisions=new Set();
             Object.keys(GM.adminHierarchy).forEach(function(fk) {
               var fh = GM.adminHierarchy[fk];
               if (!fh || !fh.divisions) return;
               (function _w(ds) {
-                ds.forEach(function(d) { if (d.name === ac.division) _targetAutDiv = d; if (d.children) _w(d.children); if (d.divisions) _w(d.divisions); });
+                ds.forEach(function(d) { if (d.name === ac.division) foundDivisions.add(d); if (d.children) _w(d.children); if (d.divisions) _w(d.divisions); });
               })(fh.divisions);
             });
-            if (!_targetAutDiv) return;
+            if (foundDivisions.size!==1) return _tmRecordSemanticFailure('autonomy_changes',ac.division,'区划不存在或同名，未授封');
+            _targetAutDiv=foundDivisions.values().next().value;
+            var grantRate=ac.tributeRate==null ? null : global.TM.Vassals.rate(ac.tributeRate,false);
+            if (grantRate==null && ac.tributeRate!=null) return _tmRecordSemanticFailure('autonomy_changes',ac.division,'授封贡率无效');
             // 按动作分支
             if (ac.action === 'enfeoff_prince' || ac.action === 'enfeoff_duke') {
               _targetAutDiv.autonomy = {
+                source: 'autonomy_changes',
                 type: 'fanguo',
                 subtype: ac.subtype || (ac.action === 'enfeoff_prince' ? 'real' : 'nominal'),
                 holder: ac.holder || '',
-                suzerain: (P.playerInfo && P.playerInfo.factionName) || '',
+                suzerain: _tmPlayerFactionName(GM,P),
                 titleType: ac.titleName || '',
                 loyalty: ac.loyalty !== undefined ? ac.loyalty : 80,
-                tributeRate: ac.tributeRate || (ac.subtype === 'real' ? 0.5 : 0.15),
+                tributeRate: grantRate!=null ? grantRate : (ac.subtype === 'real' ? 0.5 : 0.15),
                 grantedTurn: GM.turn
               };
               addEB('\u518C\u5C01', (ac.holder || '某人') + ' 受封为' + (ac.titleName || '王') + '，封地 ' + ac.division);
@@ -3481,46 +3422,52 @@
               }
             } else if (ac.action === 'enfeoff_tusi') {
               _targetAutDiv.autonomy = {
+                source: 'autonomy_changes',
                 type: 'jimi', subtype: null,
                 holder: ac.holder || '',
-                suzerain: (P.playerInfo && P.playerInfo.factionName) || '',
+                suzerain: _tmPlayerFactionName(GM,P),
                 titleType: ac.titleName || '宣慰使',
                 loyalty: ac.loyalty !== undefined ? ac.loyalty : 70,
-                tributeRate: ac.tributeRate || 0.1
+                tributeRate: grantRate!=null ? grantRate : 0.1
               };
               addEB('\u6388\u7F81\u7E3B', (ac.holder || '某部') + ' 授' + (ac.titleName || '宣慰使') + '，镇守 ' + ac.division);
             } else if (ac.action === 'invest_tributary') {
               _targetAutDiv.autonomy = {
+                source: 'autonomy_changes',
                 type: 'chaogong', subtype: null,
                 holder: ac.holder || '',
-                suzerain: (P.playerInfo && P.playerInfo.factionName) || '',
+                suzerain: _tmPlayerFactionName(GM,P),
                 loyalty: ac.loyalty !== undefined ? ac.loyalty : 60,
-                tributeRate: ac.tributeRate || 0.05
+                tributeRate: grantRate!=null ? grantRate : 0.05
               };
               addEB('\u518C\u5C01\u5C5E\u56FD', (ac.holder || '某国') + ' 受册为属国，朝贡 ' + ac.division);
             } else if (ac.action === 'establish_fanzhen') {
               _targetAutDiv.autonomy = {
+                source: 'autonomy_changes',
                 type: 'fanzhen', subtype: null,
                 holder: ac.holder || '',
-                suzerain: (P.playerInfo && P.playerInfo.factionName) || '',
+                suzerain: _tmPlayerFactionName(GM,P),
                 titleType: ac.titleName || '节度使',
                 loyalty: ac.loyalty !== undefined ? ac.loyalty : 50,
-                tributeRate: ac.tributeRate || 0.1
+                tributeRate: grantRate!=null ? grantRate : 0.1
               };
               addEB('\u8BBE\u7F6E\u85E9\u9547', (ac.holder || '') + ' 任' + (ac.titleName || '节度使') + '，镇守 ' + ac.division);
             } else if (ac.action === 'grace_edict') {
               // 推恩令——分封子弟后逐代分薄
               if (_targetAutDiv.autonomy) {
+                _targetAutDiv.autonomy.source='autonomy_changes';
+                delete _targetAutDiv.autonomy._fromLiege;
                 _targetAutDiv.autonomy.gracePartitions = (_targetAutDiv.autonomy.gracePartitions || 0) + 1;
                 var _holder = _targetAutDiv.autonomy.holder;
                 if (_targetAutDiv.autonomy.gracePartitions >= 5) {
                   // 五代后自动回收
-                  _targetAutDiv.autonomy = { type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
+                  _targetAutDiv.autonomy = { source: 'autonomy_changes', type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
                   addEB('\u63A8\u6069\u4EE4', ac.division + ' 五代分封完毕，自然回归直辖');
                 } else {
                   // 削弱藩王实力
-                  _targetAutDiv.autonomy.loyalty = Math.min(100, (_targetAutDiv.autonomy.loyalty || 70) + 5);
-                  _targetAutDiv.autonomy.tributeRate = Math.max(0.05, (_targetAutDiv.autonomy.tributeRate || 0.3) - 0.05);
+                  _targetAutDiv.autonomy.loyalty = Math.min(100, (_targetAutDiv.autonomy.loyalty==null ? 70 : _targetAutDiv.autonomy.loyalty) + 5);
+                  var oldRate=global.TM.Vassals.rate(_targetAutDiv.autonomy.tributeRate,false);
+                  if (oldRate!=null) _targetAutDiv.autonomy.tributeRate=Math.min(oldRate,Math.max(0.05,oldRate-0.05));
                   addEB('\u63A8\u6069\u4EE4', ac.division + ' 行推恩（第' + _targetAutDiv.autonomy.gracePartitions + '代），藩权逐代分薄');
                 }
                 // NPC记忆：持爵者忧虑
@@ -3531,7 +3478,7 @@
             } else if (ac.action === 'abolish_fief') {
               // 削藩——直接回收，引发忠诚暴跌
               var _hld = _targetAutDiv.autonomy && _targetAutDiv.autonomy.holder || '';
-              _targetAutDiv.autonomy = { type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
+              _targetAutDiv.autonomy = { source: 'autonomy_changes', type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
               addEB('\u524A\u85E9', '回收' + _hld + '之封地 ' + ac.division + '，改为直辖');
               // 如果该 holder 对应一个势力，忠诚度暴跌 + 初始化 rebellionRisk
               var _hldFac = (GM.facs || []).find(function(f) { return f.name === _hld; });
@@ -3549,7 +3496,7 @@
             } else if (ac.action === 'tusi_to_liuguan') {
               // 改土归流
               var _oldTusi = _targetAutDiv.autonomy && _targetAutDiv.autonomy.holder || '';
-              _targetAutDiv.autonomy = { type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
+              _targetAutDiv.autonomy = { source: 'autonomy_changes', type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
               addEB('\u6539\u571F\u5F52\u6D41', ac.division + ' 改土归流，设流官');
               if (_oldTusi && typeof NpcMemorySystem !== 'undefined') {
                 NpcMemorySystem.remember(_oldTusi, '祖传土司之位被改流官夺去，族人散失', '恨', 9);
@@ -3557,7 +3504,7 @@
             } else if (ac.action === 'conquer_as_prefecture') {
               // 征讨设郡
               var _oldKing = _targetAutDiv.autonomy && _targetAutDiv.autonomy.holder || '';
-              _targetAutDiv.autonomy = { type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
+              _targetAutDiv.autonomy = { source: 'autonomy_changes', type: 'zhixia', subtype: null, holder: null, suzerain: null, loyalty: 100, tributeRate: 0 };
               addEB('\u5F81\u4F10\u8BBE\u90E1', '征讨' + ac.division + '，于其地置郡');
               if (_oldKing && typeof NpcMemorySystem !== 'undefined') {
                 NpcMemorySystem.remember(_oldKing, '国破家亡，宗社沦丧于 ' + ac.division, '恨', 10);
@@ -3580,7 +3527,7 @@
             var act = adu.action;
             if (act === 'territory_gain' || act === 'territory_loss') {
               var _tfOwner = act === 'territory_gain'
-                ? ((P.playerInfo && P.playerInfo.factionName) || '')
+                ? (_tmPlayerFactionName(GM,P))
                 : (adu.lostTo || adu.newOwner || adu.toFaction || adu.to_faction || adu.owner || adu.faction || adu.to || '');
               var _tfApi = (typeof TM !== 'undefined' && TM.FactionMembership && typeof TM.FactionMembership.applyProvinceTransfers === 'function') ? TM.FactionMembership : null;
               if (!adu.division || !_tfOwner || !_tfApi) {
@@ -4054,25 +4001,12 @@
                 }
               });
             }
-            // 势力影响 → factionRelations / playerRelation 联动
+            // 诏令只改变受影响一方对发令方的态度，不虚构反向。
             if (u.factionsAffected && typeof u.factionsAffected === 'object' && GM.facs) {
               Object.keys(u.factionsAffected).forEach(function(fn) {
-                var info = u.factionsAffected[fn] || {};
-                var delta = parseFloat(info.relation_delta) || 0;
-                var fObj = (GM.facs || []).find(function(f) { return f.name === fn; });
-                if (fObj) {
-                  if (delta) fObj.playerRelation = Math.max(-100, Math.min(100, (fObj.playerRelation || 0) + delta));
-                  if (info.attitude_shift && info.attitude_shift !== fObj.attitude) {
-                    fObj.attitude = info.attitude_shift;
-                    addEB('外交', fn + '因诏令转向' + info.attitude_shift + (info.reason ? '（' + info.reason + '）' : ''));
-                  }
-                  // 存入势力历史大事
-                  if (!Array.isArray(fObj.historicalEvents)) fObj.historicalEvents = [];
-                  if (Math.abs(delta) >= 5) {
-                    fObj.historicalEvents.push({ turn: GM.turn, event: '对' + ((P.playerInfo && P.playerInfo.factionName) || '我方') + '诏令的反应', impact: (delta > 0 ? '关系+' : '关系') + delta });
-                    if (fObj.historicalEvents.length > 30) fObj.historicalEvents = fObj.historicalEvents.slice(-30);
-                  }
-                }
+                var info = u.factionsAffected[fn];
+                var effect = info && TM.Factions.edictEffect(GM,fn,info);
+                if (effect !== true) _tmRecordSemanticFailure('edict_lifecycle_update.factionsAffected',fn,effect || '缺少势力影响');
               });
             }
             // 党派影响 → influence / agenda_history 联动
@@ -4332,7 +4266,7 @@
             var _nowD1 = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (turn-1)*_dpv1;
             GM.letters.push({
               id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5),
-              from: actor, to: '玩家',
+              from: actor, to: '玩家', toId: GM.playerCharacterId,
               fromLocation: _fromLoc, toLocation: _capital,
               letterType: it.type === 'gift_present' ? 'gift' : 'intelligence',
               content: (it.giftPurpose ? '（' + it.giftPurpose + '之礼）' : '') + desc,   // 批辛·giftPurpose(贺寿/求情/谢恩)进鸿雁文案
@@ -4358,7 +4292,7 @@
             if (!_feLoc || (typeof _isSameLocation === 'function' ? _isSameLocation(_feLoc, _feCap) : String(_feLoc) === String(_feCap))) {
               (GM._pendingAudiences = GM._pendingAudiences || []).push({ name: actor, reason: desc, turn: turn });   // arch-ok·dispatch 既有玩家求见队列写口(镜像 private_visit 分支)
             } else {
-              (GM.letters = GM.letters || []).push({ id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5), from: actor, to: '玩家', fromLocation: _feLoc||'远方', toLocation: _feCap, letterType: 'personal', content: desc, sentTurn: turn, deliveryTurn: turn, _sentDay: 0, _deliveryDay: 0, _travelDays: 0, status: 'delivered', urgency: 'normal', _npcInitiated: true, _replyExpected: false, _playerRead: false, _sendMode: 'multi_courier' });   // arch-ok·dispatch 既有鸿雁写口(镜像 gift_present 分支)
+              (GM.letters = GM.letters || []).push({ id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5), from: actor, to: '玩家', toId: GM.playerCharacterId, fromLocation: _feLoc||'远方', toLocation: _feCap, letterType: 'personal', content: desc, sentTurn: turn, deliveryTurn: turn, _sentDay: 0, _deliveryDay: 0, _travelDays: 0, status: 'delivered', urgency: 'normal', _npcInitiated: true, _replyExpected: false, _playerRead: false, _sendMode: 'multi_courier' });   // arch-ok·dispatch 既有鸿雁写口(镜像 gift_present 分支)
             }
           } else if (it.type === 'express_gratitude' || it.type === 'intercede' || it.type === 'petition_retire') {
             // 批辛·谢恩→谢表·求情→讼冤·乞休→乞休疏（本朝臣工上奏疏·pending·乞休疏批红接线见 tm-memorials._commitMemorialDecisions）
@@ -4379,7 +4313,7 @@
 
         // 处理势力深度互动
         if (p1.faction_interactions_advanced && Array.isArray(p1.faction_interactions_advanced) && p1.faction_interactions_advanced.length > 0) {
-          var _pFac = (P.playerInfo && P.playerInfo.factionName) || '';
+          var _pFac = _tmPlayerFactionName(GM,P);
           p1.faction_interactions_advanced.forEach(function(it) {
             if (!it || !it.type || !it.from || !it.to) return;
             // ── 玩家势力保护：from=玩家势力的主动宣战/结盟/毁约等一律过滤——这些只能由玩家诏令触发 ──
@@ -4475,7 +4409,7 @@
             var _nowD2 = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (turn-1)*_dpv2;
             GM.letters.push({
               id: 'letter_diplomatic_'+Date.now()+'_'+Math.random().toString(36).slice(2,5),
-              from: from, to: '玩家',
+              from: from, to: '玩家', toId: GM.playerCharacterId,
               fromLocation: from + '·使节', toLocation: _capital2,
               letterType: 'diplomatic',
               subtype: it.type,
@@ -4755,10 +4689,16 @@
             });
           }
         }
+        // 人事记录只供展示，不反喂给已结算的 personnel_changes 兜底写口。
+        if (_officePlan) {
+          personnelChanges = personnelChanges.slice();
+          _officePlan.finish(personnelChanges, _tmRecordSemanticFailure, _officeSyncFailed);
+        }
         // Same-turn execution receipts are derived after all domain writers finish.
         if (TM.EdictOutcomes) {
           var _edictEffects = TM.EdictEffects ? TM.EdictEffects.finish(GM, ctx, p1) : [];
-          ctx.record.edictReports = TM.EdictOutcomes.receive(GM, p1, ctx.input.edicts || {}, GM.turn, _edictEffects);
+          ctx.record.edictReports = TM.EdictOutcomes.receive(GM, p1, ctx.input.edicts || {}, GM.turn, _edictEffects,
+            ctx.input.edictActions && ctx.input.edictActions.payArrears);
         }
       }else{
         shizhengji="\u63A8\u6F14\u5B8C\u6210";

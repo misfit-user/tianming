@@ -745,7 +745,10 @@
       (c.decisions || []).forEach(function (d) { if (d && d.label) parts.push(String(d.label)); });
       (c.transcript || []).forEach(function (t) { if (t && t.text && (t.speaker === player || /陛下|君上|朕|皇帝|主上|圣/.test(String(t.speaker || '')))) parts.push(String(t.text)); });
     });
-    (G.letters || []).forEach(function (l) { if (l && l.sentTurn === turn && l.content && (l.from === '玩家' || l.from === player)) parts.push(String(l.content)); });
+    var route = typeof global._ltPlayerRoute === 'function' && global._ltPlayerRoute(G);
+    (G.letters || []).forEach(function (l) {
+      if (l && l.sentTurn === turn && l.content && (route ? route.action(l) : !l.fromId && !l._npcInitiated && l.from === '玩家')) parts.push(String(l.content));
+    });
     return parts.join('\n');
   }
 

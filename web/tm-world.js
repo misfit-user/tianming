@@ -656,7 +656,7 @@ function buildAIContext(deepMode) {
       vInfo += '(' + v.min + '-' + v.max + ')';
       // 尝试显示描述（不假设字段名）
       var desc = v.desc || v.description || v.note || '';
-      if (desc) vInfo += ' ' + String(desc).slice(0, 20);
+      if (desc) vInfo += ' ' + String(desc).slice(0, v.armyArrears && v.derived ? 100 : 20);
       ctx += vInfo + '\n';
       varCount++;
     }
@@ -908,12 +908,13 @@ function buildAIContext(deepMode) {
     GM.facs.forEach(function(f) {
       if (f.vassals && f.vassals.length > 0) {
         var vDetails = f.vassals.map(function(vn) {
-          var vf = GM._indices.facByName ? GM._indices.facByName.get(vn) : null;
+          var vf=TM.Vassals.side(GM,vn);
           if (!vf) return vn;
-          var ruler = GM.chars ? GM.chars.find(function(c) { return c.faction === vn && (c.position === '\u541B\u4E3B' || c.position === '\u9996\u9886'); }) : null;
-          var loyStr = ruler ? '\u5FE0' + finiteNumberOr(ruler.loyalty, 50) : '';
-          var tribStr = '\u8D21' + Math.round(finiteNumberOr(vf.tributeRate, 0.3) * 100) + '%';
-          var warn = (ruler && ruler.loyalty < 35) ? '\u26A0' : '';
+          var ruler=TM.Vassals.ruler(GM,vf);
+          var known=ruler && Number.isFinite(ruler.loyalty);
+          var loyStr=known ? '忠'+ruler.loyalty : '';
+          var tribStr=TM.Vassals.label(GM,vf);
+          var warn=known && ruler.loyalty<35 ? '⚠' : '';
           return vn + '(' + tribStr + ' ' + loyStr + warn + ')';
         });
         _vassalLines.push('  [' + f.name + ']\u2192' + vDetails.join('\u3001'));
@@ -1310,9 +1311,9 @@ function buildAIContext(deepMode) {
 
   // 势力间关系矩阵
   if (GM.factionRelations && GM.factionRelations.length > 0) {
-    ctx += '【势力间关系】\n';
+    ctx += '【势力间关系】依箭头分向记账；同一事只填一次。faction_updates 字典只补近况，身份、亲疏、战和、盟约、宗藩须走各自专用命令。\n';
     GM.factionRelations.forEach(function(r) {
-      ctx += '  ' + r.from + ' → ' + r.to + '：' + (r.type || '中立') + '(' + (r.value || 0) + ')';
+      ctx += '  ' + r.from + ' → ' + r.to + '：' + (r.type || '未定') + '(' + (Number.isFinite(r.value) ? r.value : '未记') + ')';
       if (r.desc) ctx += ' ' + r.desc.slice(0, 20);
       ctx += '\n';
     });
@@ -1341,6 +1342,7 @@ function buildAIContext(deepMode) {
     var _alerts = [];
     Object.keys(GM.vars).forEach(function(k) {
       var v = GM.vars[k];
+      if (v.armyArrears && v.derived) return; // 欠银低不是危机；欠额及实领口径见上方军饷账。
       if (v.value <= v.min + (v.max - v.min) * 0.1) {
         _alerts.push(k + '\u6781\u4F4E(' + Math.round(v.value) + ')');
       }
@@ -1411,7 +1413,7 @@ function buildAIContext(deepMode) {
   // 变量概览（让AI知道有哪些可修改的变量及当前值）
   if (GM.vars && Object.keys(GM.vars).length > 0) {
     ctx += '\u3010\u8D44\u6E90\u53D8\u91CF\u3011\n';
-    var _varKeys = Object.keys(GM.vars);
+    var _varKeys = Object.keys(GM.vars).filter(function(k){return !(GM.vars[k].armyArrears && GM.vars[k].derived);});
     _varKeys.slice(0, 15).forEach(function(k) {
       var v = GM.vars[k];
       ctx += '  ' + k + ':' + Math.round(v.value);

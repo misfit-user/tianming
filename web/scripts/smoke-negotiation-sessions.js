@@ -111,8 +111,9 @@ function borderSandbox(balance, warId, silverInDemand, demandTerms, str) {
     },
     P: { conf: { borderInvasionEnabled: true, negotiationSessionsEnabled: true }, playerFactionName: '大明' }
   });
+  require('./lib-faction-views-runtime').install(s,'大明');
   s._relCalls = [];
-  s.CasusBelliSystem = { endWar: function (id) { var i = s.GM.activeWars.findIndex(function (w) { return w.id === id; }); if (i >= 0) s.GM.activeWars.splice(i, 1); } };
+  s.CasusBelliSystem = { endWar: function (ref) { var i = s.GM.activeWars.findIndex(function (w) { return typeof ref === 'object' ? w === ref : w.id === ref; }); if (i >= 0) s.GM.activeWars.splice(i, 1); } };
   s.setFactionRelation = function (a, b, patch) { s._relCalls.push({ a: a, b: b, delta: patch && patch.delta }); };
   load(s, 'tm-negotiation.js'); load(s, 'tm-border-invasion.js');
   var mv = { type: 'demand', fac: '后金', terms: demandTerms };
@@ -166,6 +167,7 @@ var D2 = mkSandbox({
   GM: { turn: 40, adminHierarchy: { player: {} }, _chronicle: [], _pendingAudiences: [], facs: [{ name: '后金', playerRelation: -90 }], armies: [], activeWars: [], _edictTracker: [] },
   P: { conf: { borderInvasionEnabled: true, negotiationSessionsEnabled: false } }
 });
+require('./lib-faction-views-runtime').install(D2,'大明');
 load(D2, 'tm-negotiation.js'); load(D2, 'tm-border-invasion.js');
 D2.TM.BorderInvasion._applyInvasionActions(D2.GM, { moves: [{ type: 'demand', fac: '后金', terms: '岁币二十万' }] });
 assert(!(D2.GM._negotiations && D2.GM._negotiations.length), 'flag OFF·border demand 不开会话');

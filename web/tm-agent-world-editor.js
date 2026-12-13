@@ -50,9 +50,13 @@
       result=TM.AIChange.Army.applyAIArmyChange(Object.assign({},data,{action:'create',armyName:data.name,reason:reason}),options);
       if(!result.ok)throw Error(result.reason);entity=result.army;
     }else{
-      entity=Object.assign({id:'world_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8),sid:g.sid||'',_createdTurn:g.turn||0},kind==='facs'?{type:'地方势力',strength:0,economy:0,playerRelation:0}: {},data);
+      var sink=TM.AIChange.Narrative, plan=sink.factionRoster.create(data,null,g);
+      if(plan.error)throw Error(plan.error);
+      entity=Object.assign({id:'world_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8),sid:g.sid||'',_createdTurn:g.turn||0,
+        type:'地方势力',strength:30,economy:0},data,{name:plan.name});
+      if(plan.leader)sink.setFactionLeader(entity,plan.leader.id||plan.leader.name,g,reason);
+      if(plan.leader&&entity.leader!==plan.leader.name)throw Error('新势力首领未落实');
       g[kind]=list.concat([entity]);
-      if(kind==='facs'&&entity.leader&&TM.AIChange&&TM.AIChange.Narrative)TM.AIChange.Narrative.setFactionLeader(entity,entity.leader,g,reason);
     }
     try{if(TM.Indices&&TM.Indices.invalidate)TM.Indices.invalidate(g,preview?null:root.P);}catch(_){}
     return {ok:true,changed:true,verified:true,created:true,path:kind+'.'+(entity.id||g[kind].indexOf(entity)),new:json(entity)};
@@ -65,6 +69,9 @@
       if(!['set','add','mul','merge','append','remove'].includes(op))throw Error('未知修改操作');
       if(op!=='remove'&&v===undefined)throw Error('缺少修改值');
       if((op==='add'||op==='mul')&&!Number.isFinite(v))throw Error('增减或倍乘需要有限数值');
+      var facCreate=p[0]==='facs'&&p.length===1&&op==='append';
+      if (TM.AIChange.PathUtils.managedFactionWrite(facCreate?'facs.0':p.join('.'),v,facCreate?'create':null))
+        throw Error('势力身份、外交、战和与宗藩须走专门写口');
       if(rosters.has(p[0])&&p.length===1&&['set','merge'].includes(op)&&!Array.isArray(v))throw Error('实体名册必须保持数组；新增一个实体用 append');
       if(rosters.has(p[0])&&p.length===1&&op==='append'){
         if(!v||typeof v!=='object'||Array.isArray(v))throw Error('新增实体需要完整对象');
@@ -77,6 +84,7 @@
         if(list!=null&&!Array.isArray(list))throw Error('实体名册格式无效');
         list=list||[];var exists=list.some(function(x){return x&&(x.name===p[1]||String(x.id)===p[1]);});
         if(!exists){
+          if(p[0]==='facs')throw Error('新势力须用 append 明确设立');
           if(op==='remove')return {ok:true,changed:false,verified:true,path:p.join('.')};
           if(op!=='set'&&op!=='merge')throw Error('新增实体须 set 或 merge 明确初值');
           var entity=p.length===2?v:{name:p[1]};
@@ -105,7 +113,16 @@
         else next=v;
         parent[last]=json(next);
       }
-      if(p.length===1&&op==='remove')delete g[base];else g[base]=branch[base];
+      if(base==='facs'){
+        // 校验在副本上完成，只提交目标属性。整册换成 JSON 会切断现有人物、势力及约的动态视图。
+        var idx=keyAt(g.facs,p[1]),fac=g.facs[idx],field=p[2],updated=branch.facs[idx];
+        if(!own(updated,field))delete fac[field];
+        else if(field==='aiStrategy'&&fac.aiStrategy&&updated.aiStrategy){
+          var oldStrategy=fac.aiStrategy;
+          Object.keys(oldStrategy).forEach(function(k){if(!own(updated.aiStrategy,k))delete oldStrategy[k];});
+          Object.assign(oldStrategy,updated.aiStrategy);
+        }else fac[field]=updated[field];
+      }else if(p.length===1&&op==='remove')delete g[base];else g[base]=branch[base];
       var changed=JSON.stringify(old)!==JSON.stringify(next);
       try{if(TM.Indices&&TM.Indices.invalidate)TM.Indices.invalidate(g,options.preview?null:root.P);}catch(_){}
       return {ok:true,changed:changed,verified:true,path:p.join('.'),old:old,new:json(next)};
@@ -136,7 +153,7 @@
     }
     return r;
   }
-  var definition={name:'edit_world',description:'修改当前游戏任意业务内容与数据（默认GM；P.worldSettings等剧本业务字段可显式写P前缀）；可新建人物、党派、势力、阶层、军队及自定义字段，或修正现有内容。新实体用 append 到名册或 set parties.新党名 为完整对象；不能仅口头承诺。优先使用财政、人事等专用工具维护联动账。禁止操作接口配置、保存事务和回合运行锁。返回实际写入回执。',parameters:{type:'object',properties:{path:{type:'string'},operation:{type:'string',enum:['set','add','mul','merge','append','remove']},value:{},reason:{type:'string'}},required:['path','operation','reason']}};
+  var definition={name:'edit_world',description:'修改当前游戏任意业务内容与数据（默认GM；P.worldSettings等剧本业务字段可显式写P前缀）；可新建人物、党派、势力、阶层、军队及自定义字段，或修正现有内容。新实体用 append 到名册或 set parties.新党名 为完整对象；不能仅口头承诺。势力身份、关系、盟约、宗藩、战和仅走专门命令；财政、人事等用专用工具维护联动账。禁止操作接口配置、保存事务和回合运行锁。返回实际写入回执。',parameters:{type:'object',properties:{path:{type:'string'},operation:{type:'string',enum:['set','add','mul','merge','append','remove']},value:{},reason:{type:'string'}},required:['path','operation','reason']}};
   function note(g,path,reason){
     if(g!==root.GM)return;
     try{path=parts(path).join('.');}catch(_){return;}

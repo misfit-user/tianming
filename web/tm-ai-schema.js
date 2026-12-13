@@ -97,9 +97,9 @@
       desc: '改换门庭——人物叛降/归附/反正/被俘/拥立而改投他势力。**仅当本回合叙事 justify 时用**（兵败出降、principled 归正、城破被俘、获救反正、胁从等），不可无缘无故。元素 {character:人名, newFaction:目标势力名或id, reason:缘由, type:defect(主动叛投)/surrender(兵败降)/return(反正归正)/capture(被俘)/rescue(获救)/coerced(胁从)}',
       consumedBy: ['applier:applyAllegianceChange']
     },
-    faction_updates:          { type: 'array', desc: '势力增量更新', consumedBy: ['applier:1263'] },
+    faction_updates:          { type: 'array', desc: '势力近况等普通字段；身份、外交、战和、盟约和宗藩须用专用命令', consumedBy: ['applier:1263'] },
     faction_events:           { type: 'array', desc: '势力间自主事件（战争/联盟/政变/行军/围城）', consumedBy: ['endturn-ai-infer:sc1c', 'tm-endturn-apply.js:1302'] },
-    faction_relation_changes: { type: 'array', desc: '势力间关系变化（旧模型·扁平 GM.factionRelations 写）' },
+    faction_relation_changes: { type: 'array', desc: '势力间关系变化（与 faction_relation_shift 同一落账口；同事只给一处）' },
     faction_relation_shift:   { type: 'array', desc: '势力关系变化（新模型·走 setFactionRelation mirror·{from,to,relation_delta,new_type,event,reason}）', consumedBy: ['endturn-ai-infer:sc1', 'tm-endturn-apply.js:2423'] },
     // Phase 2 删的 9 字段·deprecated 标记·validator 仍接受·apply 仍读 (concat from sc1b/sc1c)·SC1 不再要求
     // 老存档 + 旧 prompt 模板兼容
@@ -543,7 +543,11 @@
               type: 'object',
               properties: {
                 action: { type: 'string', enum: ['start','end','battle'], description: '动作：开战/议和/战役' },
-                enemy: { type: 'string', description: '敌方势力名（开战必填）' },
+                attacker: { type: 'string', description: '原攻方势力全名（开战必填，不默认玩家）' },
+                defender: { type: 'string', description: '原守方势力全名（开战必填，不默认玩家）' },
+                casusBelli: { type: 'string', description: '宣战由头（本局编号或名称）' },
+                warId: { type: 'string', description: '收战、战役用现有战号；无唯一战号须点明原攻守双方' },
+                enemy: { type: 'string', description: '旧式敌方名，须能唯一确定一场在战记录' },
                 region: { type: 'string', description: '战场区域' },
                 outcome: { type: 'string', enum: ['victory','defeat','stalemate','peace','surrender'], description: '结果（end/battle 必填）' },
                 casualties: { type: 'number', description: '伤亡人数（可选）' },

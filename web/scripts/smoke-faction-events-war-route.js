@@ -31,7 +31,8 @@ function world() {
   c.SettlementPipeline = { register() {} };
   c.GameEventBus = { emit(name, data) { if (name === 'war:start') c.started.push(data.attacker + '→' + data.defender); } };
   vm.createContext(c);
-  ['tm-utils.js', 'tm-endturn-apply.js', 'tm-feudal-warfare.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(WEB, f), 'utf8'), c, { filename: f }));
+  ['tm-utils.js', 'tm-ai-change-pathutils.js', 'tm-ai-change-army.js', 'tm-ai-change-narrative.js',
+    'generated/tm-ai-change-applier.bundle.js', 'tm-feudal-warfare.js', 'tm-faction-war-events.js', 'tm-endturn-apply.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(WEB, f), 'utf8'), c, { filename: f }));
   return c;
 }
 function route(c, fe) { c.__fe = fe; vm.runInContext('TM.Endturn.AI.apply.routeFactionEventWar(__fe)', c); }
@@ -39,23 +40,23 @@ const wars = (c) => c.GM.activeWars.map((w) => w.attacker + '→' + w.defender);
 const truce = (c, a, b) => { c.__ab = [a, b]; return vm.runInContext('WarWeightSystem.truceUntil(__ab[0], __ab[1])', c); };
 const pacts = (c) => c.GM.treaties.map((t) => [t.typeName, t.parties.map((p) => p.name || p).join('|'), t.expiryTurn, t.terms]);
 
-// 讲和：两方之间有战事的，战事了结、上停战期，再立停战之约（约文照事件写的）；应盟参战的那场是别的两方，不动
+// 讲和：两方之间有战事的，战事了结、上停战期，再立停战之约（约文照事件写的）；旧档只有应盟标记，未指明哪一场主战，不连带了结
 {
   const c = world();
   c.GM.activeWars.push(
     { id: 'w1', attacker: '后金', defender: '明', casusBelli: 'border', casusBelliName: '边境争端', startTurn: 2, truceMonths: 12 },
     { id: 'w2', attacker: '后金', defender: '科尔沁', casusBelli: 'mutual_defense', casusBelliName: '应盟参战', startTurn: 2, truceMonths: 12, _alliedWar: true });
   route(c, { actor: '明', target: '后金', action: '遣使讲和', terms: { 岁币: 10 } });
-  ok(same(wars(c), ['后金→科尔沁']), '讲和了结两方之间的战事，应盟参战那场不动：' + wars(c).join('、'));
-  ok(truce(c, '后金', '明') === 17, '讲和上停战期，至第 17 回合（边境争端停 12 个月）：' + truce(c, '后金', '明'));
+  ok(same(wars(c), ['后金→科尔沁']), '讲和了结两方之间的战事，旧档无关联的应盟战不动：' + wars(c).join('、'));
+  ok(truce(c, '后金', '明') === 17, '讲和上停战期，至第 17 回合（默认停战约 12 个月）：' + truce(c, '后金', '明'));
   ok(same(pacts(c), [['停战', '明|后金', 17, { 岁币: 10 }]]), '讲和立一份停战之约，约文照事件写的：' + JSON.stringify(pacts(c)));
 }
 
-// 停战：两方之间没有战事的，照旧只立停战之约
+// 停战：两方之间没有战事的，立停战之约，禁战同止
 {
   const c = world();
   route(c, { actor: '明', target: '科尔沁', action: '约定停战' });
-  ok(same(pacts(c), [['停战', '明|科尔沁', 17, {}]]) && truce(c, '明', '科尔沁') === 0, '没有战事的停战只立约，不上停战期：' + JSON.stringify(pacts(c)));
+  ok(same(pacts(c), [['停战', '明|科尔沁', 17, {}]]) && truce(c, '明', '科尔沁') === 17, '没有战事也按约期禁战：' + JSON.stringify(pacts(c)));
 }
 
 // 宣战：成了的报一次开战；停战期内、已在交战的没成，不报开战

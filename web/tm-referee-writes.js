@@ -52,7 +52,7 @@
     return (x.factionId != null && all.find(function(f) { return f.id === x.factionId; })) ||
       (x.faction && all.find(function(f) { return f.name === x.faction || f.id === x.faction; })) || null;
   }
-  // 玩家那一方的势力：照 _tmPlayerFaction 认（tm-utils.js：势力上的标记，旧档照玩家资料里写的势力），同过回合落账那几段
+  // 玩家那一方的势力：照 _tmPlayerFaction 认（tm-utils.js：当前所属回执优先，无所属不套开局模板），同过回合落账那几段
   function playerFac() { return global._tmPlayerFaction(world(), global.P) || null; }
   function isPlayerFac(f) { return global._tmIsPlayerFaction(f, world(), global.P); }
   // 党派、阶层局中只记玩家那一方的（开局只留那一方的，web/tm-patches-start.js），剧本没写势力的就是那一方的
@@ -243,18 +243,10 @@
   // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
   function sideKey(f) { return str(f.id != null ? f.id : f.name); }
   function keyOfPair(a, b) { return 'pair:' + [sideKey(a), sideKey(b)].sort().join('|'); }
-  // 一方对另一方的关系（照名号记）。value 照关系落账（tm-relations.js 的 setFactionRelation）起算的那个数读——同一个读法
-  // factionRelationValue：关系表里这一向记的数，没有这一向、记的不是数的照旧的扁平关系表那条（这一向的，没有就反向的）；
-  // 是 −100～100 的数，没记的是 null（落账照 0 起算）。type 是记的那种关系（剧本各写各的：hostile、交战、enemy_total……）：
-  // 关系表里这一向的，表里还没有这一向的照扁平表那条
+  // 先看、回执与落账共用本向的数和种类读口。传已辨认的两方，不再凭名号另查或猜反向。
   function relationOf(a, b) {
-    var g = world(), map = g && g.factionRelationsMap, an = str(a.name), bn = str(b.name);
-    var rel = map && typeof map === 'object' && map[an] && typeof map[an] === 'object' ? map[an][bn] : null;
-    if (!rel || typeof rel !== 'object') {
-      var list = g && Array.isArray(g.factionRelations) ? g.factionRelations.filter(Boolean) : [];
-      rel = list.find(function(r) { return r.from === an && r.to === bn; }) || list.find(function(r) { return r.from === bn && r.to === an; }) || null;
-    }
-    return { value: global.factionRelationValue(an, bn), type: str(rel && rel.type) };
+    var g = world();
+    return { value: global.factionRelationValue(a, b, g), type: str(global.factionRelationType(a, b, g)) };
   }
   function nowOfPair(a, b) {
     var two = [a, b].sort(function(x, y) { return sideKey(x) < sideKey(y) ? -1 : sideKey(x) > sideKey(y) ? 1 : 0; });
@@ -264,12 +256,12 @@
       ' ' + str(x.name) + '→' + str(y.name) + said(xy) + '，' + str(y.name) + '→' + str(x.name) + said(yx));
     var me = playerFac(), other = me === x ? y : me === y ? x : null;
     if (other) {
-      var pr = parseFloat(other.playerRelation);
-      text += '；' + str(other.name) + '对玩家那一方' + (isNaN(pr) ? '未记' : ' ' + pr);
+      var pr = other === x ? xy.value : yx.value;
+      text += '；' + str(other.name) + '对玩家那一方' + (pr == null ? '未记' : ' ' + pr);
     }
     var wars = warsBetween(x, y), until = truceUntil(x, y), pacts = pactsBetween(x, y);
     if (wars.length) text += '；交战：' + wars.map(warText).join('，');
-    if (until) text += '；停战期至第' + until + '回合';
+    if (until) text += '；停战期' + global.WarWeightSystem.truceLabel(until);
     if (pacts.length) text += '；约：' + pacts.map(pactText).join('、');
     var bond = bondOf(x, y);
     if (bond) text += '；宗藩：' + bondText(bond);
@@ -300,10 +292,10 @@
     if (w._alliedWar) return str(w.defender) + '应盟与' + str(w.attacker) + '开战' + since;
     return str(w.attacker) + '以「' + str(w.casusBelliName || w.casusBelli || '无端开衅') + '」为由向' + str(w.defender) + '宣战' + since;
   }
-  // 两方在停战期内的，停到第几回合（停战那本，tm-feudal-warfare.js 的 WarWeightSystem）；不在、没装上的回 0
+  // 两方在停战期内的，停到第几回合（停战那本，tm-feudal-warfare.js 的 WarWeightSystem）；不在、没装上的回 0，不限期回 -1
   function truceUntil(a, b) {
     var W = global.WarWeightSystem;
-    return W && typeof W.truceUntil === 'function' ? W.truceUntil(str(a.name), str(b.name)) || 0 : 0;
+    return W && global.TreatySystem && typeof W.truceUntil === 'function' ? W.truceUntil(str(a.name), str(b.name)) || 0 : 0;
   }
   // 两方之间还在的约（盟约那本，TreatySystem.between）；没装上的回空
   function pactsBetween(a, b) {

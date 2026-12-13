@@ -1532,32 +1532,34 @@ function _tmPlayerFactionNames() {
   return out;
 }
 
-// 玩家那一方的势力（一家）：势力上带玩家标记（isPlayer）的那一家；局中没有一家带标记的（旧档），照玩家资料（GM.playerInfo，
-//   没有再看 P.playerInfo）记的势力编号、名号认。过回合落账（消长止于 1、不得灭）、落账器的灭亡闸、裁判的写口都照这一个认
-//   （Codex 12-13 审出：消长那段只认标记，旧档的玩家那一方实力压到 0 就被注销了；裁判那边照玩家资料认，两处不一）
+// 运行态角色回执优先；明确离籍是无所属，不可重新套回剧本模板。
+// 只有尚无运行态所属字段的旧档才读单一标记，再读开局模板。先按全册编号匹配，不让同名者抢走身份。
 function _tmPlayerFaction(world, cfg) {
-  var G = world || (typeof GM !== 'undefined' ? GM : null);
-  var facs = G && Array.isArray(G.facs) ? G.facs : [];
-  for (var i = 0; i < facs.length; i++) if (facs[i] && facs[i].isPlayer) return facs[i];
-  var p = cfg || (typeof P !== 'undefined' ? P : null);
-  var infos = [G && G.playerInfo, p && p.playerInfo];
-  for (var j = 0; j < infos.length; j++) {
-    var pi = infos[j];
-    if (!pi || typeof pi !== 'object') continue;
-    var keys = [pi.factionId, pi.factionName];
-    for (var k = 0; k < keys.length; k++) {
-      var key = keys[k] == null ? '' : String(keys[k]).trim();
-      if (!key) continue;
-      for (var m = 0; m < facs.length; m++) {
-        var f = facs[m];
-        if (f && ((f.id != null && String(f.id) === key) || f.name === key)) return f;
-      }
-    }
+  var G=world || (typeof GM!=='undefined' ? GM : null);
+  var factions=G && Array.isArray(G.facs) ? G.facs : [];
+  function resolve(info) {
+    if (!info) return null;
+    var id=info.factionId==null ? '' : String(info.factionId).trim();
+    var name=info.factionName==null ? '' : String(info.factionName).trim();
+    if (!id && !name) return null;
+    var matches=factions.filter(function(f){return f && f.id!=null && String(f.id)===(id || name);});
+    if (!matches.length && !id) matches=factions.filter(function(f){return f && f.name===name;});
+    return matches.length===1 ? matches[0] : null;
   }
-  return null;
+  var current=G && G.playerInfo;
+  if (current && (Object.prototype.hasOwnProperty.call(current,'factionId') ||
+      Object.prototype.hasOwnProperty.call(current,'factionName'))) return resolve(current);
+  var marked=factions.filter(function(f){return f && f.isPlayer;});
+  if (marked.length) return marked.length===1 ? marked[0] : null;
+  var p=cfg || (typeof P!=='undefined' ? P : null);
+  return resolve(p && p.playerInfo);
+}
+function _tmPlayerFactionName(world, cfg) {
+  var f = _tmPlayerFaction(world, cfg);
+  return f && f.name ? f.name : '';
 }
 function _tmIsPlayerFaction(fac, world, cfg) {
-  return !!fac && (!!fac.isPlayer || fac === _tmPlayerFaction(world, cfg));
+  return !!fac && fac === _tmPlayerFaction(world, cfg);
 }
 
 function _tmCleanFactionName(value) {

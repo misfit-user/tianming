@@ -126,6 +126,7 @@ function buildSandbox(opts) {
 
 async function runDeepRead(opts) {
   const built = buildSandbox(opts);
+  require('./lib-faction-views-runtime').install(built.sandbox);
   vm.runInContext(SRC, built.sandbox, { filename: 'tm-ai-planning.js', displayErrors: true, timeout: 20000 });
   const fn = vm.runInContext('aiDeepReadScenario', built.sandbox);
   assert(typeof fn === 'function', 'aiDeepReadScenario 未定义');

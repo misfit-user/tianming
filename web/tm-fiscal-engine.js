@@ -1011,6 +1011,7 @@
       var expense=global.FiscalStatement.fixedSummary(budget);
       if(fac.id===player.id&&G.neitang)global.FiscalStatement.sync({game:G,account:G.neitang,budget:budget,scope:'internal',actual:true});
       if(fac.id===player.id)G._lastFixedExpense=expense; // arch-ok fixed-expense settlement owns its period summary
+      if(fac.id===player.id&&global.TM.MilitaryArrears&&global.TM.MilitaryArrears.syncVariables)global.TM.MilitaryArrears.syncVariables(G);
       return {ok:true,turnExpense:expense,budget:budget,deducted:deducted,deficit:deficit,transferShortfall:transferShortfall};
     }catch(e){if(useFastTxn)global.FiscalStatement.restoreUnifiedTxn(G,snapshot);else _restoreFiscalTransaction(G,snapshot);throw e;}
   }
@@ -2633,6 +2634,7 @@
     if (army.localItems && army.localItems.length && _fiscalParts.payArmiesFromRetained) turnExpense.armyRetained = _fiscalParts.payArmiesFromRetained(G, army.localItems, getTurnDays(ctx, G));
     G._lastFixedExpense = turnExpense;
     G._lastFixedExpenseTurn = G.turn || 0;
+    if (global.TM.MilitaryArrears && global.TM.MilitaryArrears.syncVariables) global.TM.MilitaryArrears.syncVariables(G);
     if (global.GuokuEngine && global.GuokuEngine.finishOpeningFiscal) global.GuokuEngine.finishOpeningFiscal(G);
     return {
       ok: true,

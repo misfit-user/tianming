@@ -6,7 +6,7 @@
  * 暴露·TM.AIChange.Narrative·27 函数·涵盖·
  *   通用 narrative helper·cleanNarrativeToken / parseNarrativeNumber / entityLoosePattern 等
  *   region narrative·collectAdminDivisions / setRegionOwnerMirrors / setRegionGovernorMirrors 等
- *   faction narrative·setFactionLeader / setFactionRelationPair / applyNarrativeFactionFieldFallback 等
+ *   faction narrative·setFactionLeader / applyNarrativeFactionFieldFallback 等
  *   3 大入口·applyNarrativeArmyFieldFallback·applyNarrativeRegionFieldFallback·applyNarrativeFactionFieldFallback
  *   通用 entity merge·mergeUpdatesToEntity
  *
@@ -607,6 +607,107 @@
     return count;
   }
 
+  // 与现有首领写口相邻，供独立写回入口和整批预检共用；不保存第二份名册。
+  var factionRoster = (function() {
+    const text = value => value == null ? '' : String(value).trim();
+    const active = f => f && !f.destroyed && f._dissolvedTurn == null;
+    function pick(rows, id, name) {
+      if (!Array.isArray(rows)) return null;
+      const stable = text(id), legacy = text(name), keyId = stable || legacy;
+      if (!keyId) return null;
+      let matches = rows.filter(it => it && text(it.id) === keyId);
+      if (!stable && !matches.length) matches = rows.filter(it => it && text(it.name) === legacy);
+      const hit = matches.length === 1 ? matches[0] : null;
+      if (!hit) return null;
+      const key = text(name);
+      return !key || key === text(hit.name) || key === text(hit.id) ? hit : null;
+    }
+    function side(id, name, world = global.GM) {
+      const f = pick(world.facs, id, name);
+      return active(f) ? f : null;
+    }
+    function living(id, name, world = global.GM) {
+      const ch = pick(world.chars, id, name);
+      return ch && ch.alive !== false && ch.dead !== true ? ch : null;
+    }
+    function player(f) { return global._tmIsPlayerFaction(f, global.GM, global.P); }
+    function leads(f, ch) {
+      if (!active(f)) return false;
+      const ids = [f.leaderId, f.leaderCharacterId, f.leaderInfo && f.leaderInfo.id].map(text).filter(Boolean);
+      if (ids.length) return ids.includes(text(ch.id));
+      return [f.leader, f.leaderName, f.ruler, f.leadership && f.leadership.ruler, f.leaderInfo && f.leaderInfo.name]
+        .map(text).some(n => n && (n === text(ch.name) || n === text(ch.id)));
+    }
+    function create(row, occupied, G = global.GM) {
+      const name = text(row && row.name);
+      if (!name) return { error: 'missing name' };
+      const facs = Array.isArray(G.facs) ? G.facs : [];
+      if (facs.some(f => f && (text(f.name) === name || text(row.factionId) && text(f.id) === text(row.factionId)))) {
+        return { error: 'duplicate active faction: ' + name };
+      }
+      if (text(row.strength) && (!Number.isFinite(+row.strength) || +row.strength < 1)) {
+        return { error: '立国实力必须大于零' };
+      }
+      const parent = side(row.parentFactionId, row.parentFaction, G);
+      if ((text(row.parentFactionId) || text(row.parentFaction)) && !parent) return { error: '原属势力未能唯一确定' };
+      const id = text(row.leaderId) || text(row.leaderCharacterId);
+      const refs = [row.leader, row.head, row.newLeader, row.new_leader, row.leaderName, row.leader_name, row.ruler]
+        .map(text).filter(Boolean);
+      const leader = living(id, refs[0], G);
+      if (id || refs.length) {
+        if (!leader || (text(row.leaderCharacterId) && text(row.leaderCharacterId) !== text(leader.id)) ||
+            refs.some(n => n !== text(leader.name) && n !== text(leader.id))) return { error: '首领未在世、同名或编号与姓名不符' };
+        if (facs.some(f => leads(f, leader)) || occupied && occupied.has(leader)) {
+          return { error: '首领已在别处领国：' + leader.name };
+        }
+        if (occupied) occupied.add(leader);
+      }
+      return { name, parent, leader };
+    }
+    function dissolve(row) {
+      const G = global.GM;
+      if (!row || !text(row.cause || row.reason)) return { error: 'missing cause/reason' };
+      const target = side(row.factionId || row.id, row.name);
+      if (!target || !text(target.id) || text(row.id) && text(row.id) !== text(target.id)) return { error: '亡国一方编号不明或名号不符' };
+      if (player(target)) return { protected:true, error: 'player faction cannot dissolve: ' + target.name };
+      const taken = row.cause === 'conquered' || row.cause === 'absorbed';
+      const named = !!(text(row.conquerorId) || text(row.conqueror));
+      const winner = named && side(row.conquerorId, row.conqueror);
+      if ((taken || named) && (!winner || winner === target)) return { error: '亡于谁须另有在册的一方' };
+      if (named && (row.cause === 'collapsed' || row.cause === 'seceded_all')) return { error: '自行崩解不写征服者' };
+      const members = [], chars = Array.isArray(G.chars) ? G.chars : [];
+      for (const ch of chars) {
+        if (!ch) continue;
+        const id = text(ch.factionId), name = text(ch.faction);
+        if (id !== text(target.id) && name !== text(target.name) && name !== text(target.id)) continue;
+        const belongs = side(id, name);
+        if (!belongs) return { error: '成员归属未能唯一确定：' + ch.name };
+        if (belongs === target) members.push(ch);
+      }
+      // 同名的另一家会在注销后变成唯一同名方。纯名军队、领地、约和战事不能因此自动改投它。
+      if (G.facs.some(f => f && f !== target && text(f.name) === text(target.name))) {
+        const legacy = value => typeof value === 'object' && value ? !text(value.id) && text(value.name) === text(target.name) :
+          text(value) === text(target.name);
+        const bare = (list, fields) => Array.isArray(list) && list.some(r => r && fields.some(k => legacy(r[k]) && !text(r[k + 'Id'])));
+        if (bare(G.armies, ['faction', 'owner']) || bare(G.facs, ['liege']) ||
+            bare(G.activeWars, ['attacker', 'defender']) || bare(G.factionRelations, ['from','to']) ||
+            bare(G.treaties, ['from','to']) || Array.isArray(G.treaties) && G.treaties.some(t => t && Array.isArray(t.parties) && t.parties.some(legacy)) ||
+            G._provinceToFaction && Object.values(G._provinceToFaction).some(legacy)) return { error: '同名势力尚有未标编号的旧归属' };
+      }
+      const fled = [];
+      if (row.refugees != null) {
+        if (!Array.isArray(row.refugees)) return { error: '出逃名单须为数组' };
+        for (const ref of row.refugees) {
+          const ch = living(null, ref);
+          if (!ch || !members.includes(ch) || fled.includes(ch)) return { error: '出逃者须是在世的本方成员，不能重列' };
+          fled.push(ch);
+        }
+      }
+      return { target, winner, taken, members, fled };
+    }
+    return Object.freeze({ side, living, player, create, dissolve });
+  })();
+
   function _setFactionLeader(fac, leader, G, reason) {
     if (!fac || leader == null) return false;
     leader = String(leader).trim();
@@ -689,34 +790,6 @@
     return changed;
   }
 
-  function _setFactionRelationPair(G, a, b, kind) {
-    if (!G || !a || !b || a === b) return false;
-    var hostile = /绝交|断交|宣战|开战|敌对|犯界|寇边|背盟/.test(kind || '');
-    var friendly = /结盟|缔盟|和好|通使|修好|朝贡|纳贡|称臣|封贡/.test(kind || '');
-    if (!hostile && !friendly) return false;
-    var val = hostile ? -80 : 65;
-    var oldA = a.relations && a.relations[b.name || b.id];
-    var oldB = b.relations && b.relations[a.name || a.id];
-    if (!a.relations) a.relations = {};
-    if (!b.relations) b.relations = {};
-    a.relations[b.name || b.id] = val;
-    b.relations[a.name || a.id] = val;
-    a.attitude = hostile ? 'hostile' : (kind === '称臣' ? 'vassal' : 'friendly');
-    b.attitude = hostile ? 'hostile' : 'friendly';
-    var listName = hostile ? 'enemies' : 'allies';
-    var otherList = hostile ? 'allies' : 'enemies';
-    if (!Array.isArray(a[listName])) a[listName] = [];
-    if (!Array.isArray(b[listName])) b[listName] = [];
-    if (a[listName].indexOf(b.name || b.id) < 0) a[listName].push(b.name || b.id);
-    if (b[listName].indexOf(a.name || a.id) < 0) b[listName].push(a.name || a.id);
-    if (Array.isArray(a[otherList])) a[otherList] = a[otherList].filter(function(x){ return x !== (b.name || b.id); });
-    if (Array.isArray(b[otherList])) b[otherList] = b[otherList].filter(function(x){ return x !== (a.name || a.id); });
-    if (G._turnReport && (oldA !== val || oldB !== val)) {
-      G._turnReport.push({ type:'faction_update', entity:(a.name || a.id) + '/' + (b.name || b.id), field:'relation', old:oldA, new:val, reason:'叙事外交补录:' + kind, turn:G.turn||0 });
-    }
-    return oldA !== val || oldB !== val;
-  }
-
   function _applyNarrativeFactionFieldFallback(G, aiOutput) {
     if (!G || !Array.isArray(G.facs) || !aiOutput) return 0;
     var narrative = _getNarrativeText(aiOutput);
@@ -795,22 +868,7 @@
         }
       });
     });
-    for (var i = 0; i < G.facs.length; i += 1) {
-      for (var j = 0; j < G.facs.length; j += 1) {
-        if (i === j) continue;
-        var a = G.facs[i], b = G.facs[j];
-        var aPat = _entityLoosePattern(a), bPat = _entityLoosePattern(b);
-        if (!aPat || !bPat) continue;
-        var relPat = new RegExp(aPat + '[^。；;\\n]{0,8}?(?:与|同|和)' + bPat + '[^。；;\\n]{0,8}?(绝交|断交|宣战|开战|结盟|缔盟|和好|修好|通使|朝贡|纳贡|称臣|封贡)', 'g');
-        var rm;
-        while ((rm = relPat.exec(narrative)) !== null) {
-          var rkey = (a.id || a.name) + '|' + (b.id || b.name) + '|' + rm[1];
-          if (seen[rkey]) continue;
-          seen[rkey] = true;
-          if (_setFactionRelationPair(G, a, b, rm[1])) count++;
-        }
-      }
-    }
+    // 叙事可写“未结盟”“拒绝开战”。外交事实只收结构化命令。
     try { if (global.TM && TM.FactionIndex && typeof TM.FactionIndex.rebuild === 'function') TM.FactionIndex.rebuild(); } catch(_) {}
     try {
       if (global.TMPhase8FormalBridge && typeof global.TMPhase8FormalBridge.refresh === 'function') {
@@ -1002,10 +1060,10 @@
     setFactionCapital: _setFactionCapital,
     setFactionFields: _setFactionFields,
     setFactionLeader: _setFactionLeader,
+    factionRoster: factionRoster,
     setPartyLeader: _setPartyLeader,
     safeOwnCopy: _safeOwnCopy,
     resolveAliveChar: _narrativeResolveAliveChar,
-    setFactionRelationPair: _setFactionRelationPair,
     setRegionGovernorMirrors: _setRegionGovernorMirrors,
     setRegionOwnerMirrors: _setRegionOwnerMirrors,
     setRegionScalarMirrors: _setRegionScalarMirrors,

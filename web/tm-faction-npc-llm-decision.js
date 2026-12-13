@@ -821,7 +821,7 @@
     }).slice(0, 5).forEach(function(w){
       lines.push('  战事 ' + _txt(w.name || w.title || '未名战事', 60) + ' ' + _txt(w.status || w.phase || w, 160));
     });
-    _arr(G.treaties).filter(function(t){ return _txt(t, 260).indexOf(fac.name) >= 0; }).slice(0, 4).forEach(function(t){
+    _arr(G.treaties).filter(function(t){ return global.TreatySystem.isActive(t,G) && _txt(t, 260).indexOf(fac.name) >= 0; }).slice(0, 4).forEach(function(t){
       lines.push('  条约 ' + _txt(t, 180));
     });
     _arr(G.battleHistory).slice(-4).forEach(function(b){
@@ -1178,6 +1178,11 @@
     return lines;
   }
 
+  function _alliesOf(fac) {
+    var g = global.GM;
+    return g && _arr(g.treaties).length ? global.TreatySystem.alliesOf(fac, g) : [];
+  }
+
   // 段 1·自己的长期战略记忆·读 fac.aiStrategy (action-engine.ensureStrategyV2 写)
   function _formatOwnStrategicMemory(fac) {
     var s = fac && fac.aiStrategy;
@@ -1200,7 +1205,7 @@
     };
     listFmt('objectives', s.objectives, 6);
     listFmt('threats', s.threats, 4);
-    listFmt('alliances', s.alliances, 4);
+    listFmt('alliances', _alliesOf(fac).map(function(f){ return f.name; }), 4);
     listFmt('claims', s.claims, 4);
     listFmt('grudges', s.grudges, 4);
     listFmt('militaryPlans', s.militaryPlans, 3);
@@ -1330,9 +1335,8 @@
       if (Array.isArray(s.militaryPlans) && s.militaryPlans.length) {
         lines.push('     militaryPlans·' + _arr(s.militaryPlans).slice(-3).map(function(x){ return _txt(x, 30); }).join(' / '));
       }
-      if (Array.isArray(s.alliances) && s.alliances.length) {
-        lines.push('     theirAllies·' + _arr(s.alliances).slice(-3).join(' / '));
-      }
+      var theirAllies = _alliesOf(o).map(function(f){ return f.name; });
+      if (theirAllies.length) lines.push('     theirAllies·' + theirAllies.slice(-3).join(' / '));
     });
     lines.push('  ► 用法·若对手 objectives 含本势力名 → 备防或先制·若对手 alliances 含本势力之敌 → 平衡外交·若对手赤字/虚弱 → 趁机施压。');
     return lines;
@@ -1344,7 +1348,7 @@
     if (!fac || !fac.name || !Array.isArray(G.facs)) return [];
     var myName = fac.name;
     var playerNames = _resolvePlayerFactionNames();
-    var myAllies = (fac.aiStrategy && Array.isArray(fac.aiStrategy.alliances)) ? fac.aiStrategy.alliances : [];
+    var myAllies = _alliesOf(fac);
     var candidates = [];
     G.facs.forEach(function(other) {
       if (!other || !other.name || other.name === myName) return;
@@ -1357,11 +1361,8 @@
         if (v >= 50) { score += 80; reasons.push('friendly'); }
         else if (v >= 30) { score += 40; reasons.push('warm'); }
       }
-      if (myAllies.indexOf(other.name) >= 0) { score += 70; reasons.push('declared-ally'); }
+      if (myAllies.indexOf(other) >= 0) { score += 120; reasons.push('declared-ally'); }
       var theirStrategy = other.aiStrategy;
-      if (theirStrategy && Array.isArray(theirStrategy.alliances) && theirStrategy.alliances.indexOf(myName) >= 0) {
-        score += 50; reasons.push('they-ally-me');
-      }
       // 同敌·共有 threats·算 partial ally
       if (fac.aiStrategy && theirStrategy && Array.isArray(fac.aiStrategy.threats) && Array.isArray(theirStrategy.threats)) {
         var sharedThreats = fac.aiStrategy.threats.filter(function(t){ return theirStrategy.threats.indexOf(t) >= 0; });
@@ -1652,7 +1653,7 @@
     user += '\n  office_change    {kind:"promote|demote|appoint", target, newPosition(paradigm 头衔), loyaltyDelta:-10至10, reason}';
     user += '\n  fiscal_policy    {resource:"money|grain|cloth", treasuryDelta, incomeDelta, expenseDelta, reason}';
     user += '\n  military_order   {army, order:"change_commander|move|reinforce|train", commander, destination, soldiersDelta, moraleDelta, trainingDelta, reason}';
-    user += '\n  diplomacy        {targetFaction, relationDelta:-100至100, relationType, treaty, durationTurns, reason}';
+    user += '\n  diplomacy        {toFactionId, proposalType, terms, durationTurns, obligations} 仅为提案，双方签署同一版才成约';
     user += '\n  province_policy  {province, policy:"transfer_owner|pacify|extract|reform", ownerFaction, minxinDelta, corruptionDelta, unrestDelta, taxDelta, reason}';
     user += '\n  spy_or_intrigue  {targetFaction, intrigue:"spread_rumor|bribe|sabotage", relationDelta, pressure, reason}';
     user += '\n  rebellion_policy {targetFaction, policy:"incite|sponsor|pacify", support, reason}';

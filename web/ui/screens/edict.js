@@ -123,10 +123,10 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
     try { E.askDept(s.i); } catch (e) { toast(e.message); }
   }
   function adopt(s) {
+    if (!E.useSuggestion(s.i, s.content)) return renderSugs();
     const ta = secs[focus].ta;
     ta.value = ta.value.trim() ? ta.value.trimEnd() + '\n' + s.content : s.content;
     E.setDraft({ [focus]: ta.value });
-    E.useSuggestion(s.i);
     markFilled();
     renderSugs();
     toast(`已摘入${E.CATS.find(([k]) => k === focus)[2]}`);

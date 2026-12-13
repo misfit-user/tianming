@@ -222,11 +222,18 @@ export async function say(text, tone = 'direct') {
   const toneEl = $('wd-tone'), input = $('wd-modal-input');
   if (!toneEl || !input) throw new Error('问对未开');
   if (w._wenduiSending) throw new Error('对方尚在回话');
+  const g = G(), name = g.wenduiTarget;
+  // 记录末条对象，而非长度：历史封顶后新回话可能替换旧条，也可能与上一句同文。
+  const tail = () => ((g.wenduiHistory || {})[name] || []).at(-1);
+  const before = tail();
   toneEl.value = tone;
   input.value = tone === 'silence' ? '' : String(text || '');
   bus.emit('audience:stream', { text: '' });
   await call('sendWendui');
-  bus.emit('audience:settled', { name: G().wenduiTarget });
+  bus.emit('audience:settled', { name });
+  const last = tail();
+  if (G() !== g || g.wenduiTarget !== name || !last || last === before || last.role !== 'npc') return null;
+  return transcript(name).rows.at(-1);
 }
 export const ceremony = (type) => call('_wdCeremony', type);
 export const toggleScreen = () => call('_wdToggleScreen');
@@ -257,12 +264,10 @@ export function order(task, deadline = 3) {
 export function commitments() {
   const f = fn('_wdCommitBuckets');
   const b = f ? f() : { active: [], overdue: [], done: [], failed: [] };
-  const turn = G().turn || 0;
   const label = (c) => { try { return w.TM && w.TM.ImperialOrders ? w.TM.ImperialOrders.label(c) : ''; } catch (_e) { return ''; } };
   const row = (r, kind) => {
     const c = r.c || {};
-    const due = (Number(c.assignedTurn) || 0) + (c.deadline || 3);
-    return { kind, name: r.nm, task: String(c.task || ''), progress: Math.max(0, Math.min(100, parseInt(c.progress, 10) || 0)), left: due - turn, status: label(c),
+    return { kind, name: r.nm, task: String(c.task || ''), progress: Math.max(0, Math.min(100, parseInt(c.progress, 10) || 0)), left: r.time.left, unit: r.time.unit, status: label(c),
       promise: c.npcPromise ? String(c.npcPromise) : '', feedback: c.feedback ? String(c.feedback) : '', reason: c._failReason ? String(c._failReason) : '' };
   };
   return { overdue: b.overdue.map((r) => row(r, 'overdue')), active: b.active.map((r) => row(r, 'active')), done: b.done.slice(-10).map((r) => row(r, 'done')), failed: b.failed.slice(-10).map((r) => row(r, 'failed')) };

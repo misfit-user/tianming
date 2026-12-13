@@ -46,11 +46,9 @@
 //
 // 和战（diplomacy）：两方之间的事，一个写口，参数的样子各种一样（两方、哪种，轻重、条款看哪种要，写口查），几种按刀加。
 //   关系（交好、交恶）：折成 faction_relation_shift 的一条，经 applyAITurnChanges 在一次原子写里落：回写里两方关系那段
-//   （tm-endturn-apply.js 的 landFactionRelationShift，过回合的回写照旧逐条调它）——关系落账 setFactionRelation 把新旧两份关系表、
-//   两向一起写成同一个数（照这一方对那一方的那向起算，到 −100、100 为止），关系史、事件簿各记一笔。设 _landFactionRelationShift。
-//   一方是玩家那一方的，另一方势力上「对玩家那一方的关系」（playerRelation：入寇要它低于 −50，奏疏、界面、规划都读它）在同一次
-//   原子写里一起动：同一批另给消长那段一条 playerRelation_delta（设 _landFactionChanges）。两份数各照同一个增减动，不拿一份盖另一份；
-//   已到头的那一份不动（消长那条不给），两份都到头了没有改动。轻重照推演稿 5.5 的基数折成增减（写口工具箱的 degree）。
+//   （tm-endturn-apply.js 的 landFactionRelationShift，过回合的回写也用），按两向各自现值增减，到 −100、100 为止。
+//   一方是玩家那一方的，另一方对它的数即对应方向的读数，不再另给消长一行。回执保留 player / row 形状；无第二行，row 为 null。
+//   两向都到头则没有改动。轻重照推演稿 5.5 的基数折成增减（写口工具箱的 degree）。
 //   不给新的关系种类（type 照旧，剧本各写各的；开战、结盟、称臣各归往后那几种）。
 //   宣战、讲和：战事那本（tm-feudal-warfare.js），回写里没有现成的一段，落法新写在回写那个文件（landFactionWarDeclare、
 //   landFactionWarPeace，各一个字段 faction_war_declare、faction_war_peace，设 _landFactionWarDeclare、_landFactionWarPeace；
@@ -60,7 +58,7 @@
 //   立约、毁约：盟约那本（tm-feudal-warfare.js 的 TreatySystem），落法也新写在回写那个文件（landFactionPactMake、landFactionPactBreak，
 //   字段 faction_pact_make、faction_pact_break，设 _landFactionPactMake、_landFactionPactBreak）。立约的种类照本局的条约表认，约期不写
 //   照条约表；两方在交战的不立（先讲和），同种的约已在的没有改动；朝贡是宗藩之间的事，归封臣那本，不立成两方的约。毁约照约名认
-//   （两方现值里列的那个），叫这个名字的都毁，记在毁约那一方名下（事件簿记一笔）；停战期另记，不随约毁。
+//   （两方现值里列的那个），叫这个名字的都毁，记在毁约那一方名下（事件簿记一笔）；最后一份停战约解除后才撤禁战。
 //   称臣、脱离、改贡：封臣那本（tm-feudal.js，宗主只记藩属上的 liege 一处），回写里那段抽成 landFactionVassal（字段 vassal_changes，
 //   设 _landFactionVassal；过回合的回写照旧逐条调它）。称臣是 faction 奉 other 为宗主，样子（bond：封臣、朝贡、羁縻、藩镇）、贡率
 //   （tribute，百分之几）都要写——封臣那本缺省的贡率照玩家那一朝的集权算，不合「各方一样」，写口不用它；两方在交战的不落（先讲和），
@@ -659,18 +657,18 @@
     var deg = str(input.degree), n = kit.degree(deg);
     if (n == null) return stop('写了' + kind + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落');
     if (!reason) return stop('缺缘由，这笔不落');
-    // 到头了的：关系两向都已是 100（交好）、−100（交恶）的不动；对玩家那一方的关系已到头（或记得超了头）的不动，消长那条不给
+    // 只有两向都已到头才无需落账。
     var edge = dir > 0 ? 100 : -100, ab = kit.relationOf(a, b), ba = kit.relationOf(b, a);
-    var me = kit.playerFac(), side = me === a ? b : me === b ? a : null, pr = side ? numOf(side.playerRelation) : null;
-    var relStill = ab.value === edge && ba.value === edge, prStill = !side || (pr != null && pr * dir >= 100);
-    if (relStill && prStill) {
+    var me = kit.playerFac(), side = me === a ? b : me === b ? a : null;
+    var pr = side ? (side === a ? ab : ba).value : null;
+    if (ab.value === edge && ba.value === edge) {
       return { stop: { ok: true, changed: false, text: kit.facLabel(a) + '与' + kit.facLabel(b) + '关系已是 ' + edge +
         (side ? '，' + str(side.name) + '对玩家那一方已是 ' + pr : '') + '，没有改动' } };
     }
     var key = kit.pairKey(a, b);
     return {
-      keys: [key], a: a, b: b, kind: kind, deg: deg, by: dir * n, reason: reason, ab: ab, ba: ba, relStill: relStill,
-      side: side, pr: pr, prMoves: !prStill,
+      keys: [key], a: a, b: b, kind: kind, deg: deg, by: dir * n, reason: reason, ab: ab, ba: ba,
+      side: side, pr: pr,
       moves: [{ what: key + '·关系', dir: dir, text: str(a.name) + '与' + str(b.name) + kind + '（' + deg + '）' }]
     };
   }
@@ -690,7 +688,7 @@
         '；不写照「无端开衅」。这笔不落');
     }
     var until = kit.truceUntil(a, b), pacts = kit.pactsBetween(a, b), breach = str(input.breach);
-    var held = (until ? ['还在停战期内（至第' + until + '回合）'] : []).concat(pacts.length ? ['之间还有约：' + pacts.map(kit.pactText).join('、')] : []);
+    var held = (until ? ['还在停战期内（' + global.WarWeightSystem.truceLabel(until) + '）'] : []).concat(pacts.length ? ['之间还有约：' + pacts.map(kit.pactText).join('、')] : []);
     if (held.length && !breach) {
       return stop(both + held.join('，') + '。宣战就是背约：真要背约开战，在 breach 写明缘由（谁不顾约、为何）；不背约就不落');
     }
@@ -707,8 +705,19 @@
     if (!global.CasusBelliSystem || !global.TreatySystem || !global.WarWeightSystem) return stop('战事那本没装上，讲和不落');
     var wars = kit.warsBetween(a, b);
     if (!wars.length) return stop(kit.facLabel(a, true) + '与' + kit.facLabel(b, true) + '之间没有战事，讲和不落（关系要动写交好）');
+    // 会随主战一起了结的应盟战也要先看后写。不把无关联的旧战算进本次回执。
+    var keys = [kit.pairKey(a, b)], linked = [];
+    wars.forEach(function(main) {
+      global.CasusBelliSystem.linkedDefenses(main).forEach(function(w) {
+        var ally = kit.world().facs.find(function(f) { return f && f.name === w.defender; });
+        var key = kit.pairKey(main.attacker === a.name ? a : b, ally);
+        if (keys.indexOf(key) < 0) keys.push(key);
+        linked.push(w);
+      });
+    });
+    wars = wars.concat(linked);
     return {
-      keys: [kit.pairKey(a, b)], a: a, b: b, kind: '讲和', reason: reason,
+      keys: keys, a: a, b: b, kind: '讲和', reason: reason,
       wars: wars.map(function(w) { return { attacker: kit.str(w.attacker), defender: kit.str(w.defender), text: kit.warText(w) }; })
     };
   }
@@ -749,7 +758,7 @@
     if (!hit.length) {
       return stop((pactIn ? both + '之间没有「' + pactIn + '」' : '毁约要写 pact：毁哪份约（约名）') + '。还在的约：' + held.map(kit.pactText).join('、') + '。这笔不落');
     }
-    return { keys: [kit.pairKey(a, b)], a: a, b: b, kind: '毁约', reason: reason, pact: pactIn, pacts: hit.map(function(t) { return pactRow(kit, t); }) };
+    return { keys: [kit.pairKey(a, b)], a: a, b: b, kind: '毁约', reason: reason, until: kit.truceUntil(a,b), pact: pactIn, pacts: hit.map(function(t) { return pactRow(kit, t); }) };
   }
 
   // 宗藩的条款：bond（样子，称臣要写）、tribute（贡率百分之几，5 到 80 的整数，称臣、改贡都要写）。回 { type, tribute } 或 { stop }
@@ -830,33 +839,28 @@
   function runMood(input, kit, how) {
     var str = kit.str, L = how.look, a = L.a, b = L.b, side = L.side;
     var row = { from: str(a.name), to: str(b.name), relation_delta: L.by, event: L.reason };
-    var flags = { _landFactionRelationShift: true }, more = null, prRow = null;
-    if (L.prMoves) { // 另一方对玩家那一方的关系：同一次原子写里经消长那段动
-      flags._landFactionChanges = true;
-      prRow = { name: str(side.name), playerRelation_delta: L.by, reason: L.reason };
-      more = { faction_changes: JSON.parse(JSON.stringify(prRow)) };
-    }
-    var landed = kit.applyField('faction_relation_shift', JSON.parse(JSON.stringify(row)), flags, more);
+    var landed = kit.applyField('faction_relation_shift', JSON.parse(JSON.stringify(row)), { _landFactionRelationShift: true });
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
     var a2 = againOf(kit, a), b2 = againOf(kit, b), ab = kit.relationOf(a2, b2), tag = '（' + L.kind + '·' + L.deg + '）';
-    // 两向原先记的不一的，两向各写前后（落账照这一方对那一方那向起算，两向都记成新数）
-    var way = function(x, y, was) { return str(x.name) + '→' + str(y.name) + (was === ab.value ? '已是 ' + ab.value : ' ' + said(was) + ' → ' + ab.value); };
-    var head = kit.facLabel(a2) + '与' + kit.facLabel(b2);
-    var lines = [L.relStill ? head + '关系已是 ' + ab.value + '，这一样没有改动。' : L.ba.value === L.ab.value ?
-      head + '·关系 ' + said(L.ab.value) + ' → ' + said(ab.value) + tag + '。' : head + '·关系 ' + way(a, b, L.ab.value) + '，' + way(b, a, L.ba.value) + tag + '。'];
-    var prTo = L.pr;
+    var ba = kit.relationOf(b2, a2);
+    var way = function(x, y, was, now) {
+      return str(x.name) + '→' + str(y.name) + (was === now ? '已是 ' + now : ' ' + said(was) + ' → ' + said(now));
+    };
+    var head = kit.facLabel(a2) + '与' + kit.facLabel(b2) + '·关系 ';
+    var lines = [head + (L.ba.value === L.ab.value && ba.value === ab.value ?
+      said(L.ab.value) + ' → ' + said(ab.value) :
+      way(a,b,L.ab.value,ab.value) + '，' + way(b,a,L.ba.value,ba.value)) + tag + '。'];
+    var prTo = side === a ? ab.value : ba.value;
     if (side) {
-      var s2 = againOf(kit, side);
-      prTo = numOf(s2.playerRelation);
-      lines.push(L.prMoves ? str(s2.name) + '对玩家那一方 ' + said(L.pr) + ' → ' + said(prTo) + (L.relStill ? tag : '') + '。' :
-        str(s2.name) + '对玩家那一方已是 ' + L.pr + '，这一样没有改动。');
+      lines.push(str(side.name) + '对玩家那一方' + (L.pr === prTo ? '已是 ' + prTo + '，这一样没有改动。' :
+        ' ' + said(L.pr) + ' → ' + said(prTo) + '。'));
     }
     return {
       ok: true, changed: true, text: lines.join(''),
       entry: {
         sides: sidesOf(kit, a, b), kind: L.kind, degree: L.deg,
         relation: { from: L.ab.value, to: ab.value, reverse: L.ba.value },
-        player: side ? { faction: { id: side.id, name: str(side.name) }, from: L.pr, to: prTo, row: prRow } : null,
+        player: side ? { faction: { id: side.id, name: str(side.name) }, from: L.pr, to: prTo, row: null } : null,
         row: row
       }
     };
@@ -878,7 +882,7 @@
     var cbName = str(main.casusBelliName), a2 = againOf(kit, a), b2 = againOf(kit, b);
     var lines = [kit.facLabel(a2) + '向' + kit.facLabel(b2) + '宣战，由头「' + cbName + '」' + (L.cbGiven ? '' : '（没写由头，照无端开衅）') + '。'];
     if (L.breach) {
-      var broke = (L.until ? ['停战之期（本至第' + L.until + '回合）作废'] : []).concat(L.pacts.length ? ['毁了' + L.pacts.map(function(p) { return p.text; }).join('、')] : []);
+      var broke = (L.until && !L.pacts.some(global.TreatySystem.isTruce) ? ['停战之期（本' + global.WarWeightSystem.truceLabel(L.until) + '）作废'] : []).concat(L.pacts.length ? ['毁了' + L.pacts.map(function(p) { return p.text; }).join('、')] : []);
       lines.push('背约：' + broke.join('，') + '，记在' + str(a.name) + '名下。');
     }
     if (allies.length) lines.push(str(b.name) + '的同盟应约参战：' + allies.join('、') + '，各与' + str(a.name) + '开战。');
@@ -905,7 +909,7 @@
     var lines = [kit.facLabel(a2) + '与' + kit.facLabel(b2) + '讲和，了结战事' + (L.wars.length > 1 ? L.wars.length + '场' : '') + '：' +
       L.wars.map(function(w) { return w.text; }).join('，') + '。'];
     var pn = kit.pactName(pact), pe = kit.pactEnd(pact);
-    lines.push('停战期至第' + until + '回合；立' + pactSaid(pn, pe) + '。');
+    lines.push('停战期' + global.WarWeightSystem.truceLabel(until) + '；立' + pactSaid(pn, pe) + '。');
     return {
       ok: true, changed: true, text: lines.join(''),
       entry: {
@@ -937,7 +941,7 @@
     };
   }
 
-  // 毁约落了：回执写谁毁了与谁的哪几份约、记在谁名下；两方还在停战期内的写明停战期照旧（停战期另记，不随约毁），还剩哪几份约
+  // 毁约落了：回执写谁毁了与谁的哪几份约、记在谁名下；写明停战期是否随之解除，还剩哪几份约
   function runBreak(input, kit, how) {
     var str = kit.str, L = how.look, a = L.a, b = L.b;
     var row = { from: str(a.name), to: str(b.name), pact: L.pact, reason: L.reason };
@@ -945,7 +949,8 @@
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
     var a2 = againOf(kit, a), b2 = againOf(kit, b), until = kit.truceUntil(a2, b2), left = kit.pactsBetween(a2, b2);
     var lines = [kit.facLabel(a2) + '毁了与' + kit.facLabel(b2) + '的' + L.pacts.map(function(p) { return p.text; }).join('、') + '，记在' + str(a.name) + '名下。'];
-    if (until) lines.push('两方的停战期照旧至第' + until + '回合（停战期另记，不随约毁）。');
+    if (until) lines.push('两方仍在停战期内（' + global.WarWeightSystem.truceLabel(until) + '）。');
+    else if (L.until) lines.push('两方停战期解除。');
     if (left.length) lines.push('还在的约：' + left.map(kit.pactText).join('、') + '。');
     return {
       ok: true, changed: true, text: lines.join(''),
@@ -1000,13 +1005,13 @@
     name: 'diplomacy',
     field: 'faction_relation_shift',
     description: '和战：两方之间的事，kind 写哪种。交好、交恶：关系往哪边动，写轻重（轻、中、重、极，折成增减 2、5、10、18），' +
-      '关系记在 −100 到 100，到头为止；一方是玩家那一方的，另一方「对玩家那一方的关系」照同一个增减一起动。' +
+      '关系在 −100 到 100，两向各从本向起算，到头为止；对玩家那一方的关系即另一方对它的读数，不再另写。' +
       '宣战：faction 是攻方、other 是守方；由头（casusBelli）写本局的宣战理由（名字或编号），不写照「无端开衅」；已在交战的不落；' +
       '两方之间还有约、还在停战期内的，宣战就是背约，要在 breach 写明缘由才落（落了毁那几份约、撤停战期，记在攻方名下）；' +
-      '守方的同盟应约参战，回执写明是谁。讲和：了结两方之间的战事（上停战期，长短照那场战事的由头），立一份停战之约；' +
+      '守方的同盟应约参战，回执写明是谁。讲和：了结两方战事和明确随主战应盟的守方援战，立一份停战之约，停战期照约期；' +
       '两方之间没有战事的不落。立约：两方立一份约，pact 写本局条约表里的一种（名字或编号），约期 months 写几个月（0 是不限期），' +
       '不写照条约表；两方在交战的不落（先讲和，讲和自会立停战之约）；同种的约已在的没有改动；朝贡是宗藩之间的事，写称臣，不立成约。' +
-      '毁约：faction 毁了与 other 的约，pact 写约名（两方现值里列的那个），叫这个名字的都毁，记在 faction 名下；停战期另记，不随约毁。' +
+      '毁约：faction 毁了与 other 的约，pact 写约名（两方现值里列的那个），叫这个名字的都毁，记在 faction 名下；最后一份停战约解除后才撤禁战。' +
       '称臣：faction 奉 other 为宗主，bond 写宗藩的样子（封臣、朝贡、羁縻、藩镇），tribute 写贡率（百分之几，5 到 80，藩属照收入的这一成奉宗主）；' +
       '两方在交战的不落（先讲和）；faction 已奉别家的不落（先写脱离）；other 往上数本是 faction 的藩属的不落（成环）。' +
       '脱离：两方之间的宗藩解了，faction 是断的那一方（藩属自去、宗主不认都写脱离）。' +

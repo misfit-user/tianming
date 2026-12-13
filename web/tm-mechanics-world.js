@@ -33,6 +33,7 @@ function getVarCalcContext() {
   var _coreFields = {value:1, min:1, max:1, name:1, id:1, sid:1, color:1, icon:1, visible:1, _category:1};
   Object.keys(GM.vars).forEach(function(vn) {
     var v = GM.vars[vn];
+    if (v.armyArrears && v.derived) return; // 军饷由账簿投影，不进入 resource_changes 的编辑提示。
     var extra = [];
     Object.keys(v).forEach(function(k) {
       if (_coreFields[k]) return;

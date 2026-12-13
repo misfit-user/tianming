@@ -963,7 +963,7 @@ function _renderDifangPanel(force) {
       var holderLbl = t === 'fanguo' ? (item.autonomy.subtype === 'real' ? '\u5B9E\u5C01\u85E9\u738B' : '\u865A\u5C01\u85E9\u738B') : t === 'jimi' ? '\u571F\u53F8' : t === 'fanzhen' ? '\u8282\u5EA6\u4F7F' : t === 'chaogong' ? '\u5916\u85E9\u738B' : '';
       html += '<div style="font-size:11.5px;color:var(--auton-c);font-family:var(--font-serif);letter-spacing:0.08em;">' + holderLbl + '\uFF1A' + escHtml(item.autonomy.holder);
       if (item.autonomy.loyalty !== undefined) html += ' \u00B7 \u5FE0 ' + item.autonomy.loyalty;
-      if (item.autonomy.tributeRate) html += ' \u00B7 \u8D21\u7387 ' + Math.round(item.autonomy.tributeRate*100) + '%';
+      if (Number.isFinite(item.autonomy.tributeRate)) html += ' \u00B7 \u8D21\u7387 ' + Math.round(item.autonomy.tributeRate*100) + '%';
       html += '</div>';
     }
 
@@ -1703,7 +1703,7 @@ function renderLeftPanel(){
   // 摘要
   var _gsTurnSummary=_$("gs-turn-summary");
   if(_gsTurnSummary){
-    var _ec=(GM._edictSuggestions||[]).filter(function(e){return !e.used;}).length;
+    var _ec=_ltSuggestionRows(GM).filter(function(e){return e && !e.used;}).length;
     var _mc=(GM.memorials||[]).filter(function(m){return !m.reviewed;}).length;
     _gsTurnSummary.innerHTML='诏 <span class="hl">'+_ec+'</span> · 疏 <span class="hl">'+_mc+'</span>'+(_ec+_mc>0?' · <span class="warn">待处置</span>':' · <span style="color:var(--celadon-400);">朕意已决</span>');
   }
@@ -1964,7 +1964,7 @@ function renderLeftPanel(){
   // P10: 上下文功能提示——根据当前游戏状态提示可做的事
   var _hints = [];
   if (GM.activeWars && GM.activeWars.length > 0) _hints.push('\u6B63\u5728\u4EA4\u6218\uFF0C\u53EF\u4E0B\u8FBE\u519B\u4EE4');
-  if (GM._edictSuggestions && GM._edictSuggestions.filter(function(s){return !s.used;}).length > 0) _hints.push('\u5EFA\u8BAE\u5E93\u6709\u672A\u91C7\u7EB3\u65B9\u6848');
+  if (GM._edictSuggestions && _ltSuggestionRows(GM).some(function(s){return s && !s.used;})) _hints.push('\u5EFA\u8BAE\u5E93\u6709\u672A\u91C7\u7EB3\u65B9\u6848');
   if (_hints.length > 0) {
     var hintDiv = document.createElement('div');
     hintDiv.style.cssText = 'margin-top:0.5rem;padding:0.4rem;background:rgba(201,169,110,0.08);border-radius:6px;border:1px dashed var(--gold-d);';

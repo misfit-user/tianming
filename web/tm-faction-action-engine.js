@@ -610,70 +610,7 @@
     return { ok:true, summaryKey:'military', detail:{ army:rec.army, commanderFrom:oldCommander, commanderTo:rec.commanderTo, soldiersDelta:soldiersDelta, moraleDelta:moraleDelta, trainingDelta:trainingDelta }, worldEvent:_milEvent };
   }
 
-  function _findRelationRecord(from, to) {
-    var G = global.GM || {};
-    return _arr(G.factionRelations).find(function(r){ return r && r.from === from && r.to === to; }) || null;
-  }
-
-  function _upsertRelationRecord(from, to, patch) {
-    var G = global.GM || {};
-    if (!Array.isArray(G.factionRelations)) G.factionRelations = [];
-    var rec = _findRelationRecord(from, to);
-    if (!rec) { rec = { from:from, to:to, type:'neutral', value:0, desc:'' }; G.factionRelations.push(rec); }
-    if (patch.type != null) rec.type = patch.type;
-    if (patch.value != null) rec.value = _clamp(_safeNum(patch.value), -100, 100);
-    if (patch.desc != null) rec.desc = patch.desc;
-    return rec;
-  }
-
-  function _applyDiplomacy(fac, action) {
-    var p = action.payload || {};
-    var from = p.fromFaction || p.actorFaction || action.faction || (fac && fac.name) || '';
-    var to = p.targetFaction || p.toFaction || p.target || p.to || '';
-    if (!from || !to || from === to) return { ok:false, reason:'missing faction target' };
-    var delta = _safeNum(p.relationDelta != null ? p.relationDelta : p.delta);
-    var oldRec = _findRelationRecord(from, to) || _findRelationRecord(to, from);
-    var oldValue = oldRec && oldRec.value != null ? _safeNum(oldRec.value) : 0;
-    var nextValue = (p.value != null) ? _clamp(_safeNum(p.value), -100, 100) : _clamp(oldValue + delta, -100, 100);
-    var relType = p.relationType || p.newType || p.status || (oldRec && oldRec.type) || 'neutral';
-    var desc = p.reason || p.event || p.desc || '';
-    if (typeof global.setFactionRelation === 'function') {
-      try { global.setFactionRelation(from, to, { value:nextValue, type:relType, desc:desc }, { mirror:true }); } catch(_){}
-    } else {
-      _upsertRelationRecord(from, to, { value:nextValue, type:relType, desc:desc });
-      _upsertRelationRecord(to, from, { value:nextValue, type:relType, desc:desc });
-    }
-    var treatyTitle = p.treaty || p.treatyName || p.agreement || '';
-    var treatyRec = null;
-    if (treatyTitle) {
-      var G = global.GM || {};
-      if (!Array.isArray(G.treaties)) G.treaties = [];
-      treatyRec = {
-        id: action.actionId + '_treaty',
-        turn: action.turn || _turn(),
-        from: from,
-        to: to,
-        title: String(treatyTitle),
-        type: relType,
-        status: 'active',
-        durationTurns: p.durationTurns != null ? _safeNum(p.durationTurns) : null,
-        expiresTurn: p.durationTurns != null ? (action.turn || _turn()) + _safeNum(p.durationTurns) : null,
-        reason: desc,
-        _source: 'faction-llm'
-      };
-      G.treaties.push(treatyRec);
-      if (G.treaties.length > 80) G.treaties = G.treaties.slice(-80);
-    }
-    var rec = { id:action.actionId, turn:action.turn || _turn(), from:from, to:to, relationFrom:oldValue, relationTo:nextValue, relationType:relType, treaty:treatyTitle || '', reason:desc, _generatedByLlm:action.source !== 'local', _decisionId:action.decisionId, _actionId:action.actionId, _actionType:action.type };
-    _pushFacTrajectory(fac, 'npcDiplomacyActions', rec);
-    if (global.TM && global.TM.FactionNpcNewsBridge && typeof global.TM.FactionNpcNewsBridge.pushDiplomacyAction === 'function') try { global.TM.FactionNpcNewsBridge.pushDiplomacyAction(fac, rec); } catch(_){}
-    var _dipEvent = null;
-    var _relDelta = _safeNum(nextValue) - _safeNum(oldValue);
-    if (treatyTitle || /盟|结盟|alliance|同盟/i.test(String(relType)) || _relDelta >= 40) _dipEvent = { kind:'alliance', actor:from, target:to, rel:String(relType||''), treaty:String(treatyTitle||'') };
-    else if (_relDelta <= -40 || /敌|绝交|背盟|反目|betray|hostile/i.test(String(relType))) _dipEvent = { kind:'betrayal', actor:from, target:to, rel:String(relType||'') };
-    return { ok:true, summaryKey:'diplomacy', detail:{ from:from, to:to, relationFrom:oldValue, relationTo:nextValue, treaty:treatyTitle || '', treatyRecord:!!treatyRec }, worldEvent:_dipEvent };
-  }
-
+  // 外交由 applyDecision 交 PoliticalActions.submit。约须双方签成，不在动作分发表另设单方写口。
   function _adjustProvinceField(st, keys, delta, lo, hi) {
     if (!st || !delta) return null;
     var key = keys.find(function(k){ return st[k] != null; }) || keys[0];
@@ -786,14 +723,6 @@
     return !!global.GM; // 正式势力世界：两种回合模式均可执行，调用所有权由各自管线负责。
   }
   var _LW_PLAYER_WAR_REL_THRESHOLD = -40;   // 对玩家宣战/参战门槛：关系值须 <= 此值 且 有正当 casus belli·防开局乱咬
-  function _lwPlayerFacNames() {
-    var G = global.GM || {}, P0 = global.P || {}, out = [];
-    function push(v){ v = String(v == null ? '' : v).trim(); if (v && out.indexOf(v) < 0) out.push(v); }
-    push(P0.playerInfo && P0.playerInfo.factionName); push(P0.playerFactionName); push(P0.playerFaction);
-    push(G.playerFactionName); push(G.playerFaction); if (G.playerInfo) push(G.playerInfo.factionName);
-    _arr(G.facs).forEach(function(f){ if (f && (f.isPlayer || f.playerControlled || f.controlledBy === 'player' || f.controller === 'player')) push(f.name); });
-    return out;
-  }
   function _lwResolveFacName(v) {
     var name = String((v && (v.name || v.factionName)) || v || '').trim();
     if (!name) return '';
@@ -812,9 +741,9 @@
     return '';   // 未识别·不擅自归一(玩家门槛 fail-closed 用；NPC 侧调用处补 'border' 宽松默认)
   }
   function _lwPlayerWarBlocked(attacker, target, cbMatched) {
-    if (_lwPlayerFacNames().indexOf(target) < 0) return null;   // 非玩家势力·无额外门槛(NPC-vs-NPC 宽松)
-    var rel = _findRelationRecord(attacker, target) || _findRelationRecord(target, attacker);
-    var relVal = rel && rel.value != null ? _safeNum(rel.value) : 0;
+    if (_tmPlayerFactionName(global.GM,global.P) !== target) return null;   // 非玩家势力·无额外门槛(NPC-vs-NPC 宽松)
+    var relVal = factionRelationValue(attacker,target);
+    if (relVal == null) return { reason:'player-war blocked: relation unknown',relValue:null };
     if (relVal > _LW_PLAYER_WAR_REL_THRESHOLD) return { reason: 'player-war blocked: relation ' + relVal + ' > ' + _LW_PLAYER_WAR_REL_THRESHOLD, relValue: relVal };
     // fail-closed：对玩家宣战/参战·casus belli 必须是明确正当法理(缺失/none/非法一律拒·不走宽松归一)
     if (!cbMatched || cbMatched === 'none') return { reason: 'player-war blocked: needs an explicit legitimate casus belli (fail-closed)' };
@@ -894,7 +823,6 @@
     office_change: _applyOffice,
     fiscal_policy: _applyFiscal,
     military_order: _applyMilitary,
-    diplomacy: _applyDiplomacy,
     province_policy: _applyProvince,
     spy_or_intrigue: _applyIntrigue,
     rebellion_policy: _applyRebellion,
@@ -947,7 +875,7 @@
   }
 
   // 【F2·Slice2】目标生命周期修剪·仅总闸 ON 时跑(OFF 时 ensureStrategyV2 行为不变=零回归)：
-  //   claims 已占(本势力现掌该地)→达成移除·threats 已亡(不在现存势力)/已结盟→失效移除·alliances 已亡→移除·
+  //   claims 已占(本势力现掌该地)→达成移除·threats 已亡(不在现存势力)/已结盟→失效移除·
   //   结构化目标栈 FactionGoalStack.pruneGoals(超期未推进→abandoned·降权)。
   function _pruneStrategyLifecycle(fac, s, turn) {
     var G = global.GM || {};
@@ -955,17 +883,14 @@
     _arr(G.facs).forEach(function(f){ if (f && f.name) facNames[f.name] = true; });
     var p2f = (G._provinceToFaction && typeof G._provinceToFaction === 'object') ? G._provinceToFaction : null;
     var myName = fac && fac.name;
-    var pruned = { claims: 0, threats: 0, alliances: 0 };
+    var pruned = { claims: 0, threats: 0 };
     if (Array.isArray(s.claims) && p2f && myName) {
       s.claims = s.claims.filter(function(c){ var n = String(c || '').trim(); if (n && p2f[n] === myName) { pruned.claims++; return false; } return true; });
     }
-    var allySet = {};
-    _arr(s.alliances).forEach(function(a){ allySet[String(a)] = true; });
+    var allySet = Object.create(null);
+    if (_arr(G.treaties).length) global.TreatySystem.alliesOf(fac, G).forEach(function(a){ allySet[a.name] = true; });
     if (Array.isArray(s.threats)) {
       s.threats = s.threats.filter(function(t){ var n = String(t || '').trim(); if (n && (!facNames[n] || allySet[n])) { pruned.threats++; return false; } return true; });
-    }
-    if (Array.isArray(s.alliances)) {
-      s.alliances = s.alliances.filter(function(a){ var n = String(a || '').trim(); if (n && !facNames[n]) { pruned.alliances++; return false; } return true; });
     }
     try { if (global.TM && global.TM.FactionGoalStack && typeof global.TM.FactionGoalStack.pruneGoals === 'function') global.TM.FactionGoalStack.pruneGoals(fac, turn); } catch (_) {}
     return pruned;
@@ -978,7 +903,6 @@
     if (!Array.isArray(s.objectives)) s.objectives = [];
     if (!Array.isArray(s.threats)) s.threats = [];
     if (!Array.isArray(s.claims)) s.claims = [];
-    if (!Array.isArray(s.alliances)) s.alliances = [];
     if (!Array.isArray(s.covertTargets)) s.covertTargets = [];
     if (!Array.isArray(s.economicPlans)) s.economicPlans = [];
     if (!Array.isArray(s.governanceFocus)) s.governanceFocus = [];
@@ -993,10 +917,6 @@
       if ((a.type === 'diplomacy' && _safeNum(p.relationDelta) < 0) || a.type === 'spy_or_intrigue') {
         var hostile = p.targetFaction || p.toFaction || p.target || '';
         if (hostile && s.threats.indexOf(hostile) < 0) s.threats.push(hostile);
-      }
-      if (a.type === 'diplomacy' && _safeNum(p.relationDelta) > 0) {
-        var ally = p.targetFaction || p.toFaction || p.target || '';
-        if (ally && s.alliances.indexOf(ally) < 0) s.alliances.push(ally);
       }
       if (a.type === 'province_policy') {
         var claim = p.province || p.region || p.division || '';
@@ -1023,7 +943,6 @@
     if (s.objectives.length > 16) s.objectives = s.objectives.slice(-16);
     if (s.threats.length > 16) s.threats = s.threats.slice(-16);
     if (s.claims.length > 16) s.claims = s.claims.slice(-16);
-    if (s.alliances.length > 16) s.alliances = s.alliances.slice(-16);
     if (s.covertTargets.length > 16) s.covertTargets = s.covertTargets.slice(-16);
     if (s.economicPlans.length > 16) s.economicPlans = s.economicPlans.slice(-16);
     if (s.governanceFocus.length > 16) s.governanceFocus = s.governanceFocus.slice(-16);

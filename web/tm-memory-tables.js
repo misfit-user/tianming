@@ -343,11 +343,15 @@
     var row = t.rows[rowIdx];
     var nowTurn = (typeof GM !== 'undefined' && GM && GM.turn) || 0;
     var actor = opts.editorOverride ? 'editor' : (opts.actor || 'ai');
+    // AI 可补记受管行的阻力等信息；来源仍由追踪账持有。人工修改不续签快照。
+    var owner = actor === 'ai' && def.key === 'edictsActive' && t._meta._edictProjection && t._meta._edictProjection[row[0]];
+    if (owner && JSON.stringify(owner.row) !== JSON.stringify(row)) owner = null;
     if (!t._meta.cellHistory) t._meta.cellHistory = [];
     Object.keys(valueObj || {}).forEach(function(k) {
       var ci = (typeof k === 'string' && /^\d+$/.test(k)) ? parseInt(k, 10) : def.columns.indexOf(k);
       if (ci < 0 || ci >= def.columns.length) return;
       if (_isLocked(def.key, rowIdx, ci) && !opts.editorOverride) return;
+      if (owner && ci === 0) return;
       var v = valueObj[k];
       var newVal = (v == null) ? '' : String(v);
       var oldVal = row[ci] == null ? '' : String(row[ci]);
@@ -359,6 +363,7 @@
       }
       row[ci] = newVal;
     });
+    if (owner) owner.row = row.slice();
     // 长字段压缩标记（等异步处理）·与 insertRow 同款入队逻辑
     //   闭合生产者缺口：此前仅 insertRow 入队·updateRow 致字段变长（如 charProfile.生平要事
     //   按 updateNode 追加）只被一致性哨兵发「待 AI 压缩」提示·无人消费 → 长档无限膨胀。
@@ -389,6 +394,48 @@
     });
   }
 
+  // 进行中诏令：硬删、批量确认软删和同步撤下都按删除前的行号，一次性迁移引用。
+  function _dropTableRows(sheetKey, t, idxs) {
+    if (!idxs.length) return;
+    if (sheetKey !== 'edictsActive') {
+      idxs.forEach(function(i) { if (i >= 0 && i < t.rows.length) t.rows.splice(i, 1); });
+      return;
+    }
+    var remove = new Set(idxs.map(Number)), kept = [], positions = [];
+    var meta = t._meta, locks = GM._memTables._editorLocks[sheetKey] || {};
+    t.rows.forEach(function(row, i) {
+      if (remove.has(i)) {
+        // 撤销来源，避免同码重建的手记被误认领。
+        if (meta._edictProjection && row) delete meta._edictProjection[row[0]];
+        return;
+      }
+      positions[i] = kept.length;
+      kept.push(row);
+    });
+    function moveRefs(refs, field) {
+      if (!Array.isArray(refs)) return;
+      for (var j = refs.length - 1; j >= 0; j--) {
+        var before = field == null ? refs[j] : refs[j][field];
+        var after = positions[before];
+        if (after == null) refs.splice(j, 1);
+        else if (field == null) refs[j] = after;
+        else refs[j][field] = after;
+      }
+    }
+    moveRefs(locks.rows);
+    moveRefs(locks.cells, 0);
+    moveRefs(GM._memTables._pendingDeletes[sheetKey]);
+    moveRefs(meta._compressQueue, 'row');
+    (meta.cellHistory || []).forEach(function(h) {
+      if (positions[h.row] != null) h.row = positions[h.row];
+      else if (remove.has(h.row) && t.rows[h.row]) {
+        h.archivedCode = t.rows[h.row][0];
+        h.row = -1; // 保留被删行的编辑史，不串给下一行
+      }
+    });
+    t.rows = kept;
+  }
+
   function deleteRow(idxOrKey, rowIdx, opts) {
     opts = opts || {};
     if (!_ensureInit()) return { ok: false, reason: 'GM not ready' };
@@ -412,7 +459,7 @@
       }
       return { ok: true, soft: true };
     }
-    t.rows.splice(rowIdx, 1);
+    _dropTableRows(def.key, t, [rowIdx]);
     t._meta.lastWriteTurn = (GM && GM.turn) || 0;
     return { ok: true };
   }
@@ -433,7 +480,7 @@
     var idxs = GM._memTables._pendingDeletes[sheetKey].slice().sort(function(a, b) { return b - a; });
     var t = _t(sheetKey);
     if (!t) return { ok: false };
-    idxs.forEach(function(i) { if (i >= 0 && i < t.rows.length) t.rows.splice(i, 1); });
+    _dropTableRows(sheetKey, t, idxs);
     GM._memTables._pendingDeletes[sheetKey] = [];
     return { ok: true, count: idxs.length };
   }
@@ -775,6 +822,73 @@
   // ────────────────────────────────────────────────────────────
   // §8 同步桥（从已有 GM 状态自动同步到表·首次启用时全量·后续增量）
   // ────────────────────────────────────────────────────────────
+  function _syncTrackedEdicts(t, tracker, stats) {
+    var sheet = 'edictsActive', meta = t._meta;
+    var efficacy = global.TM && global.TM.EdictEfficacy;
+    var desired = new Map(), counts = new Map(), seq = new Map();
+    tracker.forEach(function(e) {
+      if (!e || /^(completed|aborted|cancelled|canceled|failed|rejected|withdrawn|revoked|archived|expired|superseded|executed)$/i.test(e.status)) return;
+      if (efficacy && efficacy.isSystemOneOff && efficacy.isSystemOneOff(e)) return;
+      if (/^(revoked|expired|superseded)$/.test(e.efficacy && e.efficacy.state)) return;
+      var when = e.turn != null ? e.turn : e.startTurn;
+      var issued = String(when != null && /^\d+$/.test(when) ? when : 1);
+      var title = e.content || e.title || e.name || e.text || '';
+      var category = e.category || e.type || '';
+      var people = Array.isArray(e.keyPersons) ? e.keyPersons.slice() : [];
+      if (e.assignee && people.indexOf(e.assignee) < 0) people.unshift(e.assignee);
+      var key;
+      if (e.id != null && e.id !== '') key = 'id:' + e.id;
+      else {
+        var base = JSON.stringify([issued, title, category]);
+        counts.set(base, (counts.get(base) || 0) + 1);
+        key = base + ':' + counts.get(base);
+      }
+      desired.set(key, _normalizeRow(SHEET_BY_KEY.edictsActive, [
+        '', title, issued, category, e.status || e.currentPhase || '', e.resistance, people.join('、'), e.eta
+      ]));
+    });
+
+    // 只有来源、唯一编码和快照三者一致才允许替换、撤下。手工编辑后的行脱离托管。
+    var owned = meta._edictProjection || {}, next = Object.create(null), used = new Map();
+    var pending = GM._memTables._pendingDeletes[sheet] || [];
+    var edited = new Set((meta.cellHistory || []).filter(function(h) {
+      return h.actor !== 'ai';
+    }).map(function(h) { return h.row; }));
+    var removed = [];
+    t.rows.forEach(function(r) { if (r) used.set(r[0], (used.get(r[0]) || 0) + 1); });
+    t.rows.forEach(function(r, i) {
+      var code = r && r[0], owner = owned[code];
+      if (owner && owner.source && used.get(code) === 1) {
+        var want = desired.get(owner.source);
+        desired.delete(owner.source);
+        if (edited.has(i) || JSON.stringify(r) !== JSON.stringify(owner.row)) {
+          // 同一诏令尚在执行时不另造一行；覆盖权不再自动恢复。
+          if (want) next[code] = {source:owner.source};
+        } else if (pending.indexOf(i) >= 0 || r.some(function(_, c) { return _isLocked(sheet, i, c); })) {
+          next[code] = owner;
+        } else {
+          if (!want) { removed.push(i); return; }
+          want[0] = code;
+          // 追踪账未提供阻力、经办人或期限时，保留该行已有的补记。
+          [5, 6, 7].forEach(function(col) { if (!want[col]) want[col] = r[col]; });
+          t.rows[i] = want;
+          next[code] = {source:owner.source, row:want.slice()};
+        }
+      }
+    });
+    _dropTableRows(sheet, t, removed);
+    desired.forEach(function(row, source) {
+      var prefix = 'T' + row[2] + '-E', n = seq.get(prefix) || 1;
+      while (used.has(prefix + n)) n++;
+      seq.set(prefix, n + 1);
+      row[0] = prefix + n;
+      next[row[0]] = {source:source, row:row.slice()};
+      t.rows.push(row);
+      stats.rows++;
+    });
+    meta._edictProjection = next;
+  }
+
   function syncFromGM(opts) {
     opts = opts || {};
     if (!_ensureInit()) return { ok: false };
@@ -834,32 +948,11 @@
       stats.tables++;
     })();
 
-    // 3. 进行中诏令：从 GM._edictTracker 同步未完成
-    (function() {
-      var t = _t('edictsActive');
-      if (!Array.isArray(GM._edictTracker)) return;
-      var seenCodes = {};
-      t.rows.forEach(function(r) { if (r[0]) seenCodes[r[0]] = 1; });
-      GM._edictTracker.forEach(function(e, _ei) {
-        if (!e || e.status === 'completed' || e.status === 'aborted') return;
-        // 无 id 诏令给唯一后缀(#入行序号)·防两道无 id 诏令都塌成同一 'T?-E?' 撞码触发一致性哨兵误报(rows 0,1)
-        var code = 'T' + (e.startTurn || 1) + '-E' + (e.id ? String(e.id).slice(-3) : ('#' + _ei));
-        if (seenCodes[code]) return;
-        t.rows.push([
-          code,
-          e.title || e.name || '',
-          String(e.startTurn || 1),
-          e.type || '',
-          e.currentPhase || e.status || '',
-          (e.resistance != null ? String(e.resistance) : ''),
-          (e.keyPersons || []).join('、'),
-          e.eta || ''
-        ]);
-        seenCodes[code] = 1; // 回填·防同趟 forEach 内两条同码诏令双双过 guard 入行(此前只在 829 用既有行预置·push 后不回填)
-        stats.rows++;
-      });
+    // 3. 进行中诏令是追踪账的投影；编号只用于表内引用，不拿截断的尾号认领旧档或手写行。
+    if (Array.isArray(GM._edictTracker)) {
+      _syncTrackedEdicts(_t('edictsActive'), GM._edictTracker, stats);
       stats.tables++;
-    })();
+    }
 
     // 9. 事件历史：从 evtLog 增量同步本回合事件
     (function() {

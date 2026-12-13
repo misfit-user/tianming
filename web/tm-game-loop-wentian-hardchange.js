@@ -920,18 +920,22 @@ function _wtApplyHardChange(path, op, value, opts) {
       return true;
     }
     // 势力按名解析（镜像阶层/军队·治"问天改 facs[后金].实力 写到数组幽灵属性、真势力不动"的静默失败）。
-    // 问天=god-mode 直改·实力/经济/对玩家关系直写真势力对象（strength/economy 0-100·playerRelation -100..100 夹取）。
+    // 问天=god-mode 直改·实力/经济归势力，亲疏归两方账（strength/economy 0-100·playerRelation -100..100 夹取）。
     var facChange = _wtResolveFacHardChange(parts);
     if (facChange && facChange.fac) {
       var _fac = facChange.fac, _ff = facChange.field;
       var _facPath = 'facs.' + facChange.index + '.' + _ff;
-      var _oldF = _fac[_ff];
+      var _oldF = _ff === 'playerRelation' ? TM.Factions.relationTo(_fac,GM) : _fac[_ff];
       var _fscalar = _wtApplyScalarHardChange(_oldF, op || 'set', value);
       if (!_fscalar.ok) return false;
       var _fnv = Math.round(Number(_fscalar.value) || 0);
-      if (_ff === 'playerRelation') _fnv = Math.max(-100, Math.min(100, _fnv));
-      else _fnv = Math.max(0, Math.min(100, _fnv)); // strength/economy 0-100
-      _fac[_ff] = _fnv;
+      if (_ff === 'playerRelation') {
+        _fnv = Math.max(-100, Math.min(100, _fnv));
+        if (!TM.Factions.changeObserverRelation(_fac,{value:_fnv,event:'问天调定'})) return false;
+      } else {
+        _fnv = Math.max(0, Math.min(100, _fnv));
+        _fac[_ff] = _fnv;
+      }
       _wtAfterHardChange(_facPath, _oldF, _fnv);
       return true;
     }
@@ -997,6 +1001,8 @@ function _wtApplyHardChange(path, op, value, opts) {
     _wtAfterHardChange(edited.path || normalizedPath, edited.old, edited.new);
     return true;
   }
+  // 缺少世界编辑器时，不许通用导航兜底绕开势力登记和账本闸口。
+  if (/^(?:facs?|factions?|势力|factionRelations(?:Map)?|activeWars|treaties|_warTruces)$/i.test(parts[0])) return false;
   var cur = root;
   for (var i = 0; i < parts.length - 1; i++) {
     var k = parts[i];

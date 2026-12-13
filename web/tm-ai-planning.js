@@ -616,7 +616,8 @@ async function aiDeepReadScenario(options) {
     if (f.leaderTitle) line += '(' + f.leaderTitle + ')';
     if (f.militaryStrength) line += ' \u5175\u529B:' + f.militaryStrength;
     if (f.economy) line += ' \u7ECF\u6D4E:' + f.economy;
-    if (f.playerRelation !== undefined && f.playerRelation !== 0) line += ' 对玩家关系:' + f.playerRelation;
+    var relation = TM.Factions.relationTo(f,GM);
+    if (relation != null) line += ' 对己方关系:' + relation;
     if (f.resources) line += ' \u8D44\u6E90:' + f.resources;
     // Phase B4·派生指标 (健康/凝聚/财政压)·让 AI 看 derivation chain·而非只读硬填 strength
     if (f.derivedHealth && f.derivedHealth.labels) {
@@ -694,8 +695,8 @@ async function aiDeepReadScenario(options) {
   (GM.facs || []).forEach(function(f) {
     if (f.vassals && f.vassals.length > 0) {
       f.vassals.forEach(function(vn) {
-        var vf = GM.facs.find(function(ff) { return ff.name === vn; });
-        _vassalLines.push('  ' + vn + '\u2192\u5B97\u4E3B:' + f.name + (vf && vf.tributeRate ? ' \u8D21' + Math.round(vf.tributeRate * 100) + '%' : ''));
+        var vf=TM.Vassals.side(GM,vn);
+        if (vf) _vassalLines.push('  '+vn+'→宗主:'+f.name+' '+TM.Vassals.label(GM,vf));
       });
     }
   });

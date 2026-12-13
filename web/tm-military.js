@@ -641,7 +641,8 @@ var MilitarySystems = (function(global) {
     war.warScore = Math.max(-100, Math.min(100, (Number(war.warScore) || 0) + signed));
     if (typeof addEB === 'function') { try { addEB('战争', winner + '胜' + loser + '一阵·' + war.attacker + ' vs ' + war.defender + ' 战争积分 ' + war.warScore); } catch (_e) {} }
     if (Math.abs(war.warScore) >= 100 && typeof CasusBelliSystem !== 'undefined' && CasusBelliSystem.endWar) {
-      try { CasusBelliSystem.endWar(war.id); if (typeof addEB === 'function') addEB('战争', war.attacker + '与' + war.defender + '·胜负已分·议和罢兵'); } catch (_e2) {}
+      CasusBelliSystem.endWar(war);
+      if (typeof addEB === 'function') addEB('战争', war.attacker + '与' + war.defender + '·胜负已分·议和罢兵');
     }
   }
 

@@ -40,6 +40,7 @@ sandbox.GM = {
 };
 sandbox.P = { conf: { borderInvasionEnabled: true } };
 vm.createContext(sandbox);
+require('./lib-faction-views-runtime').install(sandbox,'本朝');
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-border-invasion.js'), 'utf8'), sandbox, { filename: 'tm-border-invasion.js' });
 
 var GM = sandbox.GM;

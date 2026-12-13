@@ -92,6 +92,23 @@ export function routeAlerts() {
 const routeBlocked = (loc) => { const f = fn('_ltIsRouteBlocked'); return f ? !!f(herePlace(), loc) : false; };
 const lateTurns = () => { const f = fn('_hyTurnsForMonths'); return f ? f(1) : 1; };
 
+// 名册、各摞、往来、直达与已读共用一次按当前人物判定的收发方向，不能只在新到列表遮住私信。
+function* correspondence(g = G()) {
+  const classify = fn('_ltPlayerRoute');
+  if (!classify) return;
+  const route = classify(g);
+  for (const l of g.letters || []) {
+    const dir = route(l);
+    if (!dir) continue;
+    if (dir === 'in' && ['blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status)) continue;
+    yield { l, out: dir === 'out' };
+  }
+}
+function byId(id) {
+  for (const row of correspondence()) if (row.l.id === id) return row;
+  return null;
+}
+
 // 远方人物：在世、非玩家、不在京（在京者内核会剔除，宜召对面陈）；附各人的未读、来函、在途、失踪之数
 export function contacts() {
   const g = G();
@@ -99,12 +116,11 @@ export function contacts() {
   const myFaction = me ? me.faction : '';
   const here = herePlace();
   const late = lateTurns();
-  const cnt = {};
+  const cnt = Object.create(null);
   const bump = (name) => cnt[name] || (cnt[name] = { unread: 0, fresh: 0, transit: 0, lost: 0 });
-  for (const l of g.letters || []) {
-    if (!l) continue;
-    if (l.from && l.from !== '玩家' && !l._playerRead) { const c = bump(l.from); c.unread++; if (l.status !== 'traveling') c.fresh++; }
-    if (l.to && l.from === '玩家') {
+  for (const { l, out } of correspondence(g)) {
+    if (l.from && !out && !l._playerRead && l.status !== 'traveling') { const c = bump(l.from); c.unread++; c.fresh++; }
+    if (l.to && out) {
       const c = bump(l.to);
       if (replyNew(l)) c.fresh++;
       if (l.status === 'traveling' || l.status === 'replying') c.transit++;
@@ -113,7 +129,7 @@ export function contacts() {
   }
   const out = [];
   for (const c of g.chars || []) {
-    if (!c || c.alive === false || c.isPlayer || !c.name) continue;
+    if (!c || c.alive === false || c.dead === true || c.isPlayer || !c.name) continue;
     if (isNear(c, here) && !c._travelTo) continue;
     const foreign = !!(myFaction && c.faction && c.faction !== myFaction);
     const region = foreign ? c.faction : placeOf(c);
@@ -139,7 +155,7 @@ export function person(name) {
   if (hit) return hit;
   const c = (G().chars || []).find((x) => x && x.name === name);
   return { id: c ? c.id : '', name, title: c ? c.officialTitle || c.title || c.role || '' : '', location: c ? c.location || '' : '', portrait: c ? c.portrait || '' : '',
-    group: '', foreign: false, travel: '', travelDays: 0, blocked: false, unread: 0, fresh: 0, transit: 0, lost: 0, away: !c || c.alive === false ? 'dead' : 'near' };
+    group: '', foreign: false, travel: '', travelDays: 0, blocked: false, unread: 0, fresh: 0, transit: 0, lost: 0, away: !c ? 'unknown' : c.alive === false || c.dead === true ? 'dead' : 'near' };
 }
 
 // ---------- 往来书札 ----------
@@ -151,9 +167,9 @@ const perTurn = () => { const f = fn('_getDaysPerTurn'); return f ? f() : 30; };
 const dayOf = (own, turn) => (typeof own === 'number' ? own : typeof turn === 'number' ? (turn - 1) * perTurn() : null);
 // 回书到了：同老面板显示回书的条件。内核只记来函已读、不记回书，这里记在信上（_replySeen）；
 // 旧档第一次读到时以当时回合为界，免得从前的回书全算成新到
-const replyIn = (l) => l.from === '玩家' && !!l.reply && (l.status === 'returned' || l.status === 'intercepted_forging');
+const replyIn = (l) => !!l.reply && (l.status === 'returned' || l.status === 'intercepted_forging');
 function replyNew(l) {
-  if (!replyIn(l) || l._replySeen) return false;
+  if (!replyIn(l) || l._replySeen || l._replyRead) return false;
   const g = G();
   if (typeof g._ltReplyBaseTurn !== 'number') g._ltReplyBaseTurn = g.turn || 0;
   return (typeof l.replyTurn === 'number' ? l.replyTurn : g.turn || 0) >= g._ltReplyBaseTurn;
@@ -178,13 +194,14 @@ function etaOf(l) {
   }
   return '';
 }
-function view(l) {
+function view({ l, out }) {
   const g = G();
-  const out = l.from === '玩家';
   const inFlight = !out && l.status === 'traveling';
   const lost = l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + lateTurns());
   const suspects = g._letterSuspects || [];
-  const replied = replyIn(l);
+  const replied = out && replyIn(l);
+  const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
+  const canReply = received && !l._playerReplied && !l._localActivity;
   const st = fn('_ltGetStatusText');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
@@ -195,29 +212,33 @@ function view(l) {
     multi: l._multiRecipients || 0, date: dateOf(l.sentTurn), day: typeof l._sentDay === 'number' ? l._sentDay : (l.sentTurn || 0) * 1000,
     content: inFlight ? '' : String(l.content || ''), inFlight,
     excerpt: inFlight ? '信使在途，尚未送抵' : snippet(replied ? l.reply : l.content), eta: etaOf(l), hot: out ? 0 : { extreme: 2, urgent: 1 }[l.urgency] || 0,   // 急不急只看来函；去函的缓急是自己选的，回书不因此要紧
-    at: (out ? dayOf(l._replyDay, l.replyTurn) : dayOf(l._deliveryDay, l.deliveryTurn)) ?? dayOf(l._sentDay, l.sentTurn) ?? 0, replyNew: replyNew(l),
+    at: (out ? dayOf(l._replyDay, l.replyTurn) : dayOf(l._deliveryDay, l.deliveryTurn)) ?? dayOf(l._sentDay, l.sentTurn) ?? 0, replyNew: out && replyNew(l),
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
-    status: l.status || '', statusText: showStatus && st ? plain(st(l)) : '', lost,
-    unread: !out && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
+    status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
+    unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
     can: {
       bypass: l.status === 'blocked' && out,
       recall: l.status === 'traveling' && out && !l._recallSent,
       resend: (l.status === 'intercepted' || l.status === 'intercepted_forging') && out && !l._resendIssued,
       suspect: replied && !suspects.includes(l.id),
       verify: replied,
-      reply: !out && l.status === 'returned' && !!l._npcInitiated && !l._playerReplied && !l._localActivity,
-      excerpt: !out && l.status === 'returned' && !!l._npcInitiated
+      reply: canReply,
+      excerpt: received
     },
-    awaiting: !out && l.status === 'returned' && !!l._npcInitiated && !l._playerReplied && !l._localActivity && l._replyExpected !== false
+    awaiting: canReply && l._replyExpected !== false
   };
 }
 export function thread(name) {
-  return (G().letters || []).filter((l) => l && (l.to === name || l.from === name)).map(view).sort((a, b) => a.day - b.day);
+  const rows = [];
+  for (const row of correspondence()) {
+    if ((row.out ? row.l.to : row.l.from) === name) rows.push(view(row));
+  }
+  return rows.sort((a, b) => a.day - b.day);
 }
 export function letter(id) {
-  const l = (G().letters || []).find((x) => x && x.id === id);
-  return l ? view(l) : null;
+  const row = byId(id);
+  return row ? view(row) : null;
 }
 // 截获的他人密函（内核在推演里记的 NPC 私下往来），近五个月
 export function intercepted() {
@@ -227,14 +248,17 @@ export function intercepted() {
   return (g._npcCorrespondence || []).filter((c) => c && g.turn - c.turn <= span)
     .map((c) => ({ from: c.from || '', to: c.to || '', date: dateOf(c.turn), content: String(c.content || c.summary || ''), implication: c.implication || '' })).reverse();
 }
-const isFresh = (l) => (l.from !== '玩家' && !l._playerRead && l.status !== 'traveling') || replyNew(l);
+const isFresh = ({ l, out }) => out ? replyNew(l) : !l._playerRead && l.status !== 'traveling';
 export function unreadTotal() {
-  return (G().letters || []).filter((l) => l && isFresh(l)).length;
+  let total = 0;
+  for (const row of correspondence()) if (isFresh(row)) total++;
+  return total;
 }
 // 新到的是谁写来的（书案上的菱章悬停时列名），要紧的在前
 export function freshFrom() {
-  const rows = (G().letters || []).filter((l) => l && isFresh(l)).map(view).sort(byUrgency);
-  return [...new Set(rows.map((v) => (v.out ? v.to : v.from)))];
+  const rows = [];
+  for (const row of correspondence()) if (isFresh(row)) rows.push(view(row));
+  return [...new Set(rows.sort(byUrgency).map((v) => (v.out ? v.to : v.from)))];
 }
 const byUrgency = (a, b) => (b.hot - a.hot) || (b.at - a.at);
 // 以信为准的几摞（keep：这一趟进来时新到的，读过了也留在原处，不让列表跳）。每条带写信人的像与职衔
@@ -244,9 +268,9 @@ export function inbox(keep = null) {
   const box = { fresh: [], waiting: [], transit: [], trouble: [], starred: [], recent: [] };
   const rest = [];
   const held = (v) => !!(keep && keep.has(v.id));
-  for (const l of G().letters || []) {
-    if (!l) continue;
-    const v = view(l);
+  for (const entry of correspondence()) {
+    const { l } = entry;
+    const v = view(entry);
     const c = (G().chars || []).find((x) => x && x.name === (v.out ? v.to : v.from));
     const row = { ...v, who: { name: v.out ? v.to : v.from, title: c ? c.officialTitle || c.title || '' : '', portrait: c ? c.portrait || '' : '' } };
     let filed = false;
@@ -266,13 +290,16 @@ export function inbox(keep = null) {
   return box;
 }
 // 读过：来函一经摊开即算已读（在途者不算——信使未到）；去函摊开时回书若已到，回书算看过
+function read({ l, out }) {
+  if (!out) { if (l.status !== 'traveling') l._playerRead = true; }
+  else if (replyIn(l)) l._replySeen = true;
+}
 export function markRead(id) {
-  const l = (G().letters || []).find((x) => x && x.id === id);
-  if (!l) return;
-  if (l.from !== '玩家') { if (l.status !== 'traveling') l._playerRead = true; } else if (replyIn(l)) l._replySeen = true;
+  const row = byId(id);
+  if (row) read(row);
 }
 export function markAllRead() {
-  for (const l of G().letters || []) if (l && isFresh(l)) markRead(l.id);
+  for (const row of correspondence()) if (isFresh(row)) read(row);
 }
 // 这封信几日能到、回书几日可望：同内核 sendLetter 的算法（密使一倍半，回书路程两倍加三日）
 export function reach(name, urgency, sendMode) {
@@ -288,8 +315,9 @@ export function reach(name, urgency, sendMode) {
 // 计划来函（npcPlanId）的回应选项：随事项所处阶段而变（照老面板 _ltReplyToNpc）
 export function planChoices(id) {
   const g = G();
-  const l = (g.letters || []).find((x) => x && x.id === id);
-  if (!l || !l.npcPlanId) return null;
+  const row = byId(id);
+  if (!row || row.out || !row.l.npcPlanId) return null;
+  const { l } = row;
   const ledger = w.TM && w.TM.NPC && w.TM.NPC.ActionLedger;
   const plan = (g._npcPlans || []).find((p) => p && p.id === l.npcPlanId);
   const me = player(g);
@@ -450,10 +478,11 @@ export function send(opts) {
   if (!f) throw new Error('内核缺 sendLetter');
   const g = G();
   const before = (g.letters || []).length;
-  const orig = opts.replyingTo ? (g.letters || []).find((x) => x && x.id === opts.replyingTo) : null;
+  const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
+  if (opts.replyingTo && (!orig || !view(orig).can.reply)) return { ok: false, count: 0 };
   f({ ...opts });
   const added = (G().letters || []).length - before;
-  const ok = added > 0 || !!(orig && orig.npcPlanId && orig._playerReplied);
+  const ok = added > 0 || !!(orig && orig.l.npcPlanId && orig.l._playerReplied);
   if (ok) for (const t of opts.targets || []) setDraft(t, '');
   return { ok, count: added };
 }

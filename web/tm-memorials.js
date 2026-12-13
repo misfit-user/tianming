@@ -671,13 +671,13 @@ async function genMemorialsAI(count){
           var _gMode = (P.conf && P.conf.gameMode) || '';
           var _canIntercept = _gMode === 'strict_hist' || _gMode === 'light_hist';
           if (_canIntercept) {
-            var _hostileFacs = (GM.facs||[]).filter(function(f){ return !f.isPlayer && (f.playerRelation||0) < -50; });
+            var _hostileFacs = (GM.facs||[]).filter(function(f){ return TM.Factions.relationTo(f,GM) < -50; });
             var _interceptRate = 0.03; // 奏疏经通政司官方渠道，截获率远低于私信
             if (_hostileFacs.length > 0) _interceptRate += 0.08;
             if (typeof _ltIsRouteBlocked === 'function' && _ltIsRouteBlocked(ch.location, capital)) _interceptRate += 0.25;
             // 敌占区检查
             var _inHostile = (GM.facs||[]).some(function(f) {
-              if (f.isPlayer || (f.playerRelation||0) >= -20) return false;
+              if (!(TM.Factions.relationTo(f,GM) < -20)) return false;
               var _t = f.territories || f.territory || [];
               if (typeof _t === 'string') _t = [_t];
               if (_t.indexOf(ch.location) >= 0) return true;
@@ -957,7 +957,7 @@ function _memorialSendReply(m, actionLabel) {
     _memorialReply: true, _memorialId: m.id
   };
   if (!GM.letters) GM.letters = [];
-  GM.letters.push(letter);
+  GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
   m._replyLetterSent = true;
   m._replyDeliveryTurn = GM.turn + deliveryTurns;
   if (typeof toast === 'function') toast('朱批已遣加急驿递回传' + m.from + '，约' + Math.ceil(deliveryTurns * ((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15)) + '日后送达');
@@ -1249,7 +1249,7 @@ function _summonRecall(name) {
     _recallOrder: true
   };
   if (!GM.letters) GM.letters = [];
-  GM.letters.push(letter);
+  GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
   // 编年·召回启程
   // 编年史走 TM.Chronicle 写口(2026-07-04 收口)·时序 push 归一(原 unshift 混写破序)
   if (typeof TM !== 'undefined' && TM.Chronicle) TM.Chronicle.record({

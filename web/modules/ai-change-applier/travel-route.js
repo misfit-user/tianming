@@ -61,5 +61,36 @@ export function createTravelRoute(global, onMoved) {
     }
   }
 
-  return { advance: _advanceTravelAlongRoute };
+  // 官制树已经授职，旧档无行程标记时核对同趟、同一人和同一官署的任命。
+  // 无此来源则仍由到任逻辑授职；有来源但名册已变则只报到，不再宣布就任。
+  function seatedTrip(G, ch, post) {
+    if (!post) return '';
+    var issued = Array.isArray(G._edictTracker) && G._edictTracker.find(function(t) {
+      var a = t && t._offTreeAppoint && t._appointmentAction;
+      return a && t.turn === ch._travelStartTurn && (a.characterId ? String(a.characterId) === String(ch.id) : a.character === ch.name) &&
+        a.dept + '/' + a.position === post;
+    });
+    if (!issued && ch._travelSeatedPost !== post) return '';
+    var state = global.TM && global.TM.OfficeHolderState;
+    var a = issued && issued._appointmentAction;
+    var held = state && state.assignments(G, ch).some(function(s) {
+      return !s.delegated && s.dept + '/' + s.pos.name === post &&
+        (!a || !a.positionId || String(a.positionId) === s.positionId) &&
+        (!a || !a.departmentId || String(a.departmentId) === String(s.node.id)) &&
+        s.pos.enabled !== false && s.pos.status !== 'abolished' &&
+        (s.pos.expiresTurn == null || G.turn < s.pos.expiresTurn) &&
+        (s.holder.expiresTurn == null || G.turn < s.holder.expiresTurn);
+    });
+    return held ? 'held' : 'vacated';
+  }
+
+  function clear(ch) {
+    var keys = ['_travelTo', '_travelFrom', '_travelStartTurn', '_travelRemainingDays', '_travelArrival',
+      '_travelReason', '_travelAssignPost', '_travelSeatedPost', '_travelAssignConcurrent',
+      '_travelElapsedDays', '_travelExpectedDays', '_travelLeg'];
+    keys.forEach(function(k) { delete ch[k]; });
+    return keys;
+  }
+
+  return { advance: _advanceTravelAlongRoute, seatedTrip: seatedTrip, clear: clear };
 }

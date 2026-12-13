@@ -822,13 +822,12 @@ function _cc2_collectAgendaSources(opts) {
     });
   });
 
-  var letters = [];
-  if (Array.isArray(g.letters)) letters = letters.concat(g.letters);
-  if (Array.isArray(g._pendingNpcLetters)) letters = letters.concat(g._pendingNpcLetters);
+  // 待入队/在途均非已收来书，不能提前把其内容推上议程。
+  var route = typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(g);
+  var letters = Array.isArray(g.letters) ? g.letters : [];
   letters.filter(function(l) {
-    if (!l) return false;
-    if (l._npcInitiated === false && !l.from) return false;
-    return _cc2_agendaStatusOpen(l.status || 'pending') && !l._cc2AgendaUsed;
+    if (!route || route.readable(l) !== 'in') return false;
+    return (l.status === 'delivered' || _cc2_agendaStatusOpen(l.status || 'pending')) && !l._cc2AgendaUsed;
   }).slice(-5).forEach(function(l) {
     _cc2_pushAgendaSource(out, seen, {
       source: '鸿雁来书',
@@ -882,6 +881,7 @@ function _cc2_collectAgendaSources(opts) {
 
   if (Array.isArray(g.qijuHistory)) {
     g.qijuHistory.slice(0, 6).forEach(function(q) {
+      if (/^【鸿雁传书】/.test(q.content || '')) return; // 旧起居注可能抄有原文；书信只走上面的收件人判定。
       _cc2_pushAgendaSource(out, seen, {
         source: '近事起居',
         title: q.title || _cc2_cleanAgendaText(q.content || q.text || '起居近事', 18),

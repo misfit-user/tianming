@@ -68,7 +68,7 @@ function runC2(build, facName) {
   const ctx = baseCtx();
   ctx.GM = build(ctx);
   vm.createContext(ctx);
-  vm.runInContext(fnC2, ctx, { filename: 'c2.js' });
+  require('./lib-faction-views-runtime').install(ctx,'大明'); vm.runInContext(fnC2, ctx, { filename: 'c2.js' });
   ctx._factionCollapseRipple(facName);
   return ctx;
 }
@@ -354,7 +354,7 @@ function memCount(ctx) { return (ctx.GM.chars || []).reduce(function (s, c) { re
 (function () {
   const ctx = baseCtx();
   ctx.GM = { _capital: '京城', turn: 10, facs: [{ name: '东江镇', playerRelation: 30 }], chars: [{ name: '部将', alive: true, faction: '东江镇', loyalty: 60 }] };
-  vm.createContext(ctx); vm.runInContext(fnC2, ctx, { filename: 'c2.js' });
+  vm.createContext(ctx); require('./lib-faction-views-runtime').install(ctx,'大明'); vm.runInContext(fnC2, ctx, { filename: 'c2.js' });
   ctx._factionCollapseRipple('东江镇'); ctx._factionCollapseRipple('东江镇');
   ok(memOf(ctx, '部将').length === 1, 'C2 幂等:两次调用只记一条(fac._collapseRippleReacted)');
   ok(ctx.GM.facs[0]._collapseRippleReacted === true, 'C2 fac 对象打标 _collapseRippleReacted');

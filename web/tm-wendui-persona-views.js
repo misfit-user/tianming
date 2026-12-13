@@ -459,6 +459,10 @@ function _wdBuildPrompt(ch, name) {
   p += '\n※ JSON返回中必须包含emotionState字段：镇定/从容/恭敬/紧张/不安/焦虑/恐惧/崩溃/激动/愤怒——反映此人当前情绪。';
   // NPC 认知画像注入（由 sc07 在上回合 endturn 生成·反映此人"当下知道什么、想什么"）（心里有数）
   p += F.cognition(name);
+  if (TM.MemoryIssueGovernance && TM.MemoryIssueGovernance.payNote) {
+    var note = TM.MemoryIssueGovernance.payNote(GM, ch);
+    if (note) p += '\n【军饷核对，优先于旧奏与旧记忆】' + note + '\n';
+  }
   // ★ 时空约束·防 NPC 说还活着的人已死/用未来史实
   if (typeof _buildTemporalConstraint === 'function') {
     try {

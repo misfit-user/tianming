@@ -1722,7 +1722,8 @@
         severity: x.severity || x.urgency || x.level || '待处置',
         proposer: x.proposer || x.from || x.raisedBy || x.source || '内阁',
         dept: x.dept || x.department || x.category || '御前',
-        text: x.description || x.desc || x.text || x.summary || x.narrative || '',
+        text: (x.description && window.TM && TM.MemoryIssueGovernance && TM.MemoryIssueGovernance.describe
+          ? TM.MemoryIssueGovernance.describe(gm, x) : x.description) || x.desc || x.text || x.summary || x.narrative || '',
         narrative: x.narrative || '',
         detail: x.detail || x.impact || x.note || x.result || '',
         affectedRegion: x.affectedRegion || x.region || x.place || '',

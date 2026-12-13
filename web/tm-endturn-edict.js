@@ -1329,7 +1329,13 @@ function extractEdictFiscalActions(edictText) {
     break;
   }
   // 开仓赈济（一次性花库银济灾）
-  if (/开仓|赈济|赈灾|放粮/.test(text)) {
+  // 明示银钱的赈令无论成功、待核或被拒，都不可回退到默认开仓档。
+  var granaryText = String(edictText).split(/[。；;！!\n]/).filter(function(s) {
+    var grant = typeof EdictParser !== 'undefined' && EdictParser.reliefGrant
+      ? EdictParser.reliefGrant(s) : /赈济|赈灾|赈恤|救荒/.test(s) && /银|帑|拨款|拨付|钱款|[0-9一二两三四五六七八九十百千万亿]\s*[两贯文]/.test(s);
+    return !grant && !/不得|禁止|严禁|取消|暂缓|不准|不许|不可|勿|拟|计划|考虑|是否|[？?]/.test(s);
+  }).join('。');
+  if (/开仓|赈济|赈灾|放粮/.test(granaryText)) {
     var scale = 'regional';
     if (/普天|天下|举国|全国/.test(text)) scale = 'national';
     else if (/州县|一州|一县/.test(text)) scale = 'county';
@@ -1483,7 +1489,7 @@ function computeExecutionPipeline(edictText, edictCategory) {
 // 天命核心理念：诏令效果完全由AI根据剧本背景+官制+角色判断
 // 此函数只收集执行环境信息注入AI prompt，帮助AI做出更好的判断
 // ============================================================
-function processEdictEffects(allEdictText, edictCategory) {
+function processEdictEffects(allEdictText, edictCategory, submitted) {
   if (!allEdictText || !allEdictText.trim()) return { summary: '', executionSummary: '' };
 
   if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
@@ -1513,7 +1519,9 @@ function processEdictEffects(allEdictText, edictCategory) {
   // 制度类诏令自动识别 + 分流（货币/税种/户籍/徭役/兵制/官制 + P1）
   try {
     if (typeof EdictParser !== 'undefined' && typeof EdictParser.tryExecute === 'function') {
-      var edictResult = EdictParser.tryExecute(allEdictText, {}, { category: edictCategory });
+      var instructions = EdictParser.playerInstructions ? EdictParser.playerInstructions(allEdictText, edictCategory, submitted)
+        : [EdictParser.tryExecute(allEdictText, {}, { category: edictCategory })];
+      instructions.forEach(function(edictResult) {
       if (edictResult && edictResult.pathway) {
         GM._lastEdictClassification = edictResult;
         var classification = edictResult.classification || edictResult;
@@ -1547,13 +1555,14 @@ function processEdictEffects(allEdictText, edictCategory) {
         } else if (edictResult.ok && edictResult.pathway === 'direct') {
           var paidOrder=edictResult.executionResult&&edictResult.executionResult.order;
           if(paidOrder&&edictResult.executionResult.success===true&&Array.isArray(GM.transferOrders)&&GM.transferOrders.indexOf(paidOrder)>=0){
-            execResult.summary += '\n【已落账调拨回执】'+JSON.stringify({id:paidOrder.id,fromAccount:paidOrder.fromAccount,toRegion:paidOrder.toRegion,amount:paidOrder.amount})+'；这笔款项已由指定账库扣除，后续推演不得再次扣款或改扣另一账库。';
+            execResult.summary += '\n【已落账调拨回执】'+JSON.stringify({id:paidOrder.id,edictId:paidOrder.edictId,fromAccount:paidOrder.fromAccount,toRegion:paidOrder.toRegion,regionName:paidOrder.regionName,amount:paidOrder.amount,delivered:paidOrder.deliveredAmount})+'；这笔款项已由指定账库扣除，后续推演不得再次扣款或改扣另一账库。';
           }
           var msg2 = '〔' + typeLabel + '〕已直断施行' + (edictResult.isP1 ? '（P1 特殊）' : '');
           if (typeof addEB === 'function') addEB('诏令', msg2);
           if (typeof toast === 'function') toast('诏令已施行：' + typeLabel);
         }
       }
+      });
     }
     // 技术类诏令识别
     if (typeof EnvRecoveryFill !== 'undefined' && typeof EnvRecoveryFill.parseTechDecree === 'function') {

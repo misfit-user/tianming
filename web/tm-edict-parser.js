@@ -562,6 +562,84 @@
     return candidates.length === 1 ? candidates[0].id : null;
   }
 
+  function reliefGrant(text) {
+    return /赈济|赈灾|赈恤|救荒/.test(text) && /银|帑|拨款|拨付|钱款|[0-9一二两三四五六七八九十百千万亿]\s*[两贯文]/.test(text);
+  }
+  // 金额明确的赈款只认本方现有区划，不将“不知何地”回退到唯一省份或硬编码别名。
+  function reliefRegion(G, text) {
+    var hits=new Map(), seen=new Set(), home=G.adminHierarchy&&G.adminHierarchy.player;
+    function visit(node) {
+      if(!node||typeof node!=='object'||seen.has(node))return;
+      seen.add(node);
+      if(Array.isArray(node)){node.forEach(visit);return;}
+      var name=String(node.name||node.regionName||''),base=name.replace(/(?:承宣布政使司|布政使司|布政司|行中书省|行省|省|路|道|府|州|县)$/,'');
+      if(node.id&&name&&(text.indexOf(name)>=0||base.length>=2&&text.indexOf(base)>=0))hits.set(String(node.id),name);
+      ['children','divisions','subs','subRegions'].forEach(function(k){visit(node[k]);});
+    }
+    if(home)visit(home.divisions||home.children);
+    else {
+      if(Array.isArray(G.adminHierarchy))visit(G.adminHierarchy);
+      if(Array.isArray(G.regions))visit(G.regions);
+      var regions=G.fiscal&&G.fiscal.regions;
+      Object.keys(regions||{}).forEach(function(id){visit({id:id,name:regions[id].name||regions[id].regionName});});
+    }
+    return hits.size===1?{id:hits.keys().next().value,name:hits.values().next().value}:null;
+  }
+
+  // 保留原诏编号和款次。相同省份、相同金额的另诏及同诏第二款均有独立身份。
+  function playerInstructions(text, category, submitted) {
+    var G=global.GM, tracker=Array.isArray(G._edictTracker)?G._edictTracker:[], other=[], grants=[];
+    function clauses(s){return String(s||'').split(/[。；;！!\n]/).map(function(x){return x.trim();}).filter(Boolean);}
+    var rows=clauses(text);
+    if(!rows.some(reliefGrant))return [tryExecute(text,{}, {category:category})];
+    var entries=[];
+    // collect 已经把原稿镜像合并、不同颁行编号分开，不再扫描旧档猜测付款归属。
+    (Array.isArray(submitted) ? submitted : tracker).forEach(function(t){
+      if(!t||!t.id||t._reliefCaseId||t.source==='letter'||t.turn!==G.turn&&t.lastSubmittedTurn!==G.turn)return;
+      if(!t.content||text.indexOf(t.content)<0)return;
+      clauses(t.content).forEach(function(command,i){if(reliefGrant(command))entries.push({t:t,command:command,index:i});});
+    });
+    var used=new Set();
+    rows.forEach(function(command){
+      if(!reliefGrant(command)){other.push(command);return;}
+      var linked=entries.filter(function(e){return e.command===command;});
+      var entry=linked.find(function(e){return !used.has(e);})||linked[0];
+      if (!entry && Array.isArray(submitted)) {
+        grants.push({ok:false,pathway:'invalid',reason:'无法核对赈济诏令编号，尚未扣款'});
+        return;
+      }
+      if(entry)used.add(entry);
+      var t=entry&&entry.t;
+      var prior=t&&Array.isArray(t._reliefReceipts)&&t._reliefReceipts.find(function(r){return r.index===entry.index&&r.command===command;});
+      if(prior){
+        var real=(G.transferOrders||[]).find(function(o){return o&&o.id===prior.orderId;});
+        grants.push({ok:true,pathway:'direct',classification:{typeKey:'central_local_finance'},executionResult:{success:true,order:real,replayed:true}});
+        return;
+      }
+      var result=tryExecute(command,{}, {category:category});
+      var order=result&&result.ok&&result.executionResult&&result.executionResult.order;
+      // 只留本款最近一次明确拒绝，避免同号原文被工具代扣；重新核准后不再遮挡。
+      if(t&&Array.isArray(t._reliefDeclined))t._reliefDeclined=t._reliefDeclined.filter(function(r){return r.index!==entry.index;});
+      var denial=result&&!result.ok&&(result.reason||result.executionResult&&result.executionResult.reason);
+      if(t&&denial&&(result.pathway==='invalid'||result.pathway==='direct')&&global.TMNumberParser){
+        var quantity=global.TMNumberParser.extractEdictQuantity(command,{max:1000000000000});
+        if(quantity&&quantity.ok&&quantity.value>0){
+          if(!Array.isArray(t._reliefDeclined))t._reliefDeclined=[];
+          t._reliefDeclined.push({index:entry.index,command:command,amount:quantity.value,reason:denial});
+        }
+      }
+      if(t&&order&&order.purpose==='disaster_relief'&&G.transferOrders.indexOf(order)>=0){
+        if(!Array.isArray(t._reliefReceipts))t._reliefReceipts=[];
+        order.edictId=t.id;order.edictClauseIndex=entry.index;
+        t._reliefReceipts.push({index:entry.index,command:command,orderId:order.id,turn:G.turn,
+          amount:order.amount,fromAccount:order.fromAccount,toRegion:order.toRegion,regionName:order.regionName});
+      }
+      grants.push(result);
+    });
+    if(other.length)grants.push(tryExecute(other.join('。'),{}, {category:category}));
+    return grants;
+  }
+
   function _centralLocalPurposeFromText(text) {
     text = String(text || '');
     if (/赈|灾|荒|水灾|旱灾/.test(text)) return 'disaster_relief';
@@ -650,11 +728,28 @@
     if (action === 'transfer_to_region') {
       try { params.fromAccount = _edictTransferSource(text, params.fromAccount); }
       catch (sourceError) { return { ok:false, code:'edict-source-ambiguous', reason:sourceError.message }; }
+      if (params.purpose==='disaster_relief' && reliefGrant(text) && !(params._edictContext||{}).structured) {
+        if(/(?:先前|前次|上回|上月|上次|昨日|曾经|业已|已(?:经)?(?:发|拨|给|支)|奏报[：:]|奏称|查明|查问|查验|严禁|撤回|取消|停发|停止|暂且|暂勿|勿再|不再|不得|不可|勿|禁止|暂缓|暂不|无需|不予|不发|不拨|拟|计划|考虑|是否|若|如果|待.{1,12}后|[？?])|[-−负]\s*[\d一二三四五六七八九十百千万亿]/.test(text))
+          return {ok:false,reason:'赈济指令含转述、否定、计划或待决条件，尚未扣款'};
+        var dest=reliefRegion(G,text);
+        if(!dest)return {ok:false,reason:'赈济区域不明确，尚未扣款'};
+        params.regionId=dest.id;params.regionName=dest.name;
+        var native=global.TM&&global.TM.NativeWorld;
+        if(native&&native.enabled(G)){
+          var factionId=G.startContext.playerFactionId;
+          if(!native.allowed(G,'treasury',factionId))return {ok:false,reason:'当前政治授权不允许调拨账款'};
+          var kind=params.fromAccount==='guoku.money'?'public':'private';
+          var accounts=(G.nativeWorld.accounts||[]).filter(function(a){return a.ownerFactionId===factionId&&a.kind===kind&&a.resource==='money';});
+          var unit=(text.match(/[0-9一二两三四五六七八九十百千万亿]\s*([两贯文])/)||[])[1];
+          if(accounts.length!==1||unit&&unit!==accounts[0].unit)return {ok:false,reason:'赈济账户或单位不符，尚未扣款'};
+        }
+      }
       if (!params.regionId || !params.amount) return { ok: false, reason: '缺少下拨区域或金额' };
       if (global.EconomyLinkage && typeof global.EconomyLinkage.createTransferOrder === 'function') {
         result = global.EconomyLinkage.createTransferOrder({
           fromAccount: params.fromAccount || 'guoku.money',
           toRegion: params.regionId,
+          regionName: params.regionName,
           toAccount: params.toAccount || 'regional',
           amount: params.amount,
           purpose: params.purpose || 'regional_support',
@@ -1360,6 +1455,7 @@
   }
 
   function _detectType(text) {
+    if (reliefGrant(text) && /发|拨|给|支|动用|用银/.test(text)) return 'central_local_finance';
     if (_parsedOfficeCreation(text)) return 'office_reform';
     if (/完整币制|币制改革|统一钱法|银本位|白银本位|赋役折银|海外银|银流|开海通商|海商纳银|接受宝钞|纸钞折纳|官府收纳.*钞/.test(text)) return 'currency_reform';
     if (/迁民出山|退耕还林|技术投入|水利技术|灾后恢复|水毁田土|环境承载|省水农具/.test(text)) return 'environment_policy';
@@ -1420,7 +1516,18 @@
   //  解析 + 执行（直断路径）
   // ═══════════════════════════════════════════════════════════════════
 
+  // 给付动词必须处于命令位置。奏请、转述、未办、征询中即使引用了完整拨款句，也不是授权。
+  function cashOrder(text) {
+    var s = String(text || '').trim().replace(/\s+/g, '').replace(/^(?:【(?:诏书|诏令|经济|政令|其他)】|(?:诏书|诏令|诏曰|政令|批复)[：:])/, '');
+    if (/、/.test(s)) return false;
+    return /^(?:另|并|即|再|速|现|特|兹|仍|务必|立即|即刻|准|着|命|令)*(?:(?:户部|有司|度支司|三司|太仓|国库|内帑)(?:即|速|立即|即刻)?)?(?:(?:从|由|自|取自|以|用)(?:内帑|内库|内藏|内府|私帑|国库|帑廪|太仓|户部库)(?:库银|银)?)?(?:下拨|拨|发|支|给|动用|动支|支用|赈济|赈灾|赈恤|救荒)/.test(s);
+  }
+
   function tryExecute(text, params, ctx) {
+    if (reliefGrant(text) && !cashOrder(text)) {
+      var reason = '未核明单一赈济拨款命令，尚未扣款';
+      return {ok:false,pathway:'invalid',reason:reason,classification:{typeKey:'central_local_finance'},executionResult:{ok:false,reason:reason}};
+    }
     var taxPolicy = global.TM && global.TM.TaxPolicy;
     if (taxPolicy) {
       var taxResult = taxPolicy.apply(global.GM, text, params || {}, ctx || {});
@@ -2297,6 +2404,9 @@
   global.EdictParser = {
     classify: classify,
     tryExecute: tryExecute,
+    reliefGrant: reliefGrant,
+    reliefRegion: reliefRegion,
+    playerInstructions: playerInstructions,
     submitToMemorial: submitToMemorial,
     askForClarification: askForClarification,
     processImperialAssent: processImperialAssent,

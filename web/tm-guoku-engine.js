@@ -1388,6 +1388,19 @@
     return n;
   }
 
+  // 赈款实到而非下单时才济灾。不走开仓扣银和放粮增益，也不波及相邻地区。
+  function receiveRelief(order) {
+    if(!order||!order.toRegion||order.purpose!=='disaster_relief'||!(order.deliveredAmount>0))return;
+    var area=_divBaseName(order.regionName);
+    (Array.isArray(GM.activeDisasters)?GM.activeDisasters:[]).forEach(function(d){
+      if(d&&!d._relieved&&d.active!==false&&(d.regionId===order.toRegion||d.region===order.toRegion||
+          !d.regionId&&area&&_divBaseName(d.region)===area)){
+        d._relieved=true;d._reliefTurn=GM.turn||0;
+      }
+    });
+    _reliefScenarioDisasters('regional',order.toRegion);
+  }
+
   var Actions = {
     // 加派（临时提高税率）
     extraTax: function(rate) {
@@ -2610,6 +2623,7 @@
     Sources: Sources,
     Expenses: Expenses,
     Actions: Actions,
+    receiveRelief: receiveRelief,
     tickDisasters: tickDisasters,
     simulateDisasterGenesis: simulateDisasterGenesis,
     computeTaxFlow: computeTaxFlow,

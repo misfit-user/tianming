@@ -1431,6 +1431,8 @@
           p1.current_issues_update.forEach(function(iu) {
             if (!iu.action) return;
             if (iu.action === 'add' && iu.title) {
+              var _issues = global.TM && global.TM.MemoryIssueGovernance;
+              if (_issues && _issues.repeatedBrief && _issues.repeatedBrief(GM, iu)) return;
               var _issueMeta = _normalizeIssueUpdate(iu, null);
               var newIssue = {
                 id: 'issue_' + Date.now() + '_' + Math.floor(Math.random() * 1000),

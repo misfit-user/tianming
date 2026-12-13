@@ -1,0 +1,155 @@
+// tm-referee-write-person.js — 裁判的写口：人物（推演两分·推2b-3）
+//
+// 人物一组一个写口 person（一个人的事），几种按刀加（规划稿推2b-3「人物怎么拆」）：参数的样子各种一样（谁、哪种、缘由），
+// 其余看哪种要，写口查。这里有人物一：心性。各方的人一样对待，玩家那一方的人也照这个写口办。
+//
+// 落法：折成 char_updates 的一条，设落账开关 _landCharUpdates，经 applyAITurnChanges 在一次原子写里落：落账器照开关调回写里抽出的
+// 那段 landCharUpdate（tm-endturn-apply.js，过回合的回写照旧逐条调它；web/modules/ai-change-applier/reconcile.js 的 FLAGGED），
+// 写口认过的人照编号认（没编号的照全名，要只有一个叫这个的），不照名字模糊找。落账器本有的那段 char_updates（updates、仕途、走位）
+// 各批都走，也照编号认人；这一行不带那几样，它不动。
+//   心性：忠诚、野心、压力、智力、武勇、军事、政务、管理、魅力、外交、仁厚、正统几样（items），各写往哪边动（升、降）、动多少（轻、中、重、极，
+//     照推演稿 5.5 的基数折成增减 2、5、10、18），写进 loyalty_delta 这几个增减。落账照增减落，一笔有上限：忠诚看推演模式（严格史实 10、
+//     轻度史实 15、演义 20），经忠诚那本 adjustCharacterLoyalty 落，那本自己记变动和一条忠诚变化的记忆；野心和八样才具 15；压力、正统 20。
+//     到 0、100 为止；记的已到顶、到底的那一样没有改动。同一件下同一人同一样同方向已落过一笔的，再写先不落（疑似重复），真是另一笔
+//     在 again 写明。玩家所扮的人（照名字认、或标了 isPlayer，同回写）忠诚、正统落账不改（回写的规矩），写了不落；压力那本（StressSystem）
+//     没装上的，压力落账不改，写了不落。
+//     回写落完还拿缘由给这人记一条记忆，写口不记：人物各自的记忆裁判不写（规划稿 3.19）。
+// 已殁的不落；诈死的照落（明面上殁，人还在）。没编号的旧档人物、名册里有同名的，落账分不清，不落。
+// 先看后写的现值是「心性」一类（键 mind:编号）：这几样的现值。不并进「人」那一类：心性常动，并进去的话别的写口写这人也要先看一遍。
+(function(global) {
+  'use strict';
+  var TM = global.TM = global.TM || {};
+  var Referee = TM.Referee = TM.Referee || {};
+  if (!Referee.Writes) throw new Error('tm-referee-write-person.js 要装在 tm-referee-writes.js 之后');
+
+  var KINDS = ['心性'];
+  var WAY = { '升': 1, '降': -1 };
+  // 落账回的为什么没落（「…: 名字」冒号前那段），说成中文；认不得的照原样
+  var SAID = { 'char not found': '认不出这个人', 'char updates did not apply': '心性没落下', 'char updates pipeline unavailable': '人物落账没装上' };
+
+  function stop(reason) { return { stop: { ok: false, reason: reason } }; }
+  function same(text) { return { stop: { ok: true, changed: false, text: text } }; }
+  function whyNot(failed) {
+    return '落账没收，整笔没落：' + failed.map(function(f) {
+      var why = String(f && (f.reason || f.code) || ''), at = why.indexOf(': ');
+      if (at < 0) return SAID[why] || why;
+      var head = why.slice(0, at);
+      return (SAID[head] || head) + '（' + why.slice(at + 2) + '）';
+    }).join('；').slice(0, 200);
+  }
+  // 玩家所扮的人：照回写的认法（名字对上 P.playerInfo.characterName，或标了 isPlayer）
+  function played(kit, ch) {
+    var P = global.P, name = kit.str(P && P.playerInfo && P.playerInfo.characterName);
+    return !!ch.isPlayer || (!!name && kit.str(ch.name) === name);
+  }
+  // 落账了以后再认一遍（落账器在一次原子写里落，认对象照编号认回来；没编号的照全名，写之前查过只有一个）
+  function againOf(kit, ch) { var at = kit.find('char', ch.id != null ? ch.id : ch.name); return at.it || ch; }
+
+  // 写的是谁、哪种：认人、已殁、同名，落之前都查清。回 keys（写前闸照它们先看后写），或 stop
+  function lookPerson(input, kit) {
+    var str = kit.str, kind = str(input.kind);
+    if (KINDS.indexOf(kind) < 0) return stop('哪种要写' + KINDS.join('、') + '之一，这笔不落');
+    var at = kit.find('char', input.who, input.side);
+    if (!at.it) return stop(kit.missText('char', input.who, at) + '。这笔不落');
+    var ch = at.it;
+    if (kit.dead(ch) && !ch._fakeDeath) return stop(kit.label(ch, true) + '已殁，' + kind + '不落');
+    if ((ch.id == null || str(ch.id) === '') && at.namesakes.length) {
+      return stop(kit.label(ch) + '没有编号，名册里还有同名的 ' + at.namesakes.map(function(c) { return kit.label(c, true); }).join('；') +
+        '。落账照编号认人，没编号的照全名认，分不清是哪一位，这笔不落');
+    }
+    var reason = str(input.reason);
+    if (!reason) return stop('缺缘由，这笔不落');
+    return lookMind(input, kit, { keys: [kit.mindKey(ch)], ch: ch, kind: kind, reason: reason });
+  }
+
+  // 心性：哪几样往哪边动、动多少，轻重照推演稿 5.5 的基数折成增减；记的已到顶、到底的那一样没有改动。报增减（moves）：
+  // 同一件下同一人同一样同方向已落过一笔的，框架先不落（疑似重复）
+  function lookMind(input, kit, look) {
+    var str = kit.str, ch = look.ch, list = input.items, names = kit.personStats.map(function(s) { return s.label; });
+    if (!Array.isArray(list) || !list.length) return stop('心性要写 items：哪几样（' + names.join('、') + '）往哪边动、动多少。这笔不落');
+    var items = [], stuck = [], got = {};
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i] || {}, what = str(x.what), dir = str(x.dir), deg = str(x.degree);
+      var st = kit.personStats.filter(function(s) { return s.label === what; })[0];
+      if (!st) return stop('items 第 ' + (i + 1) + ' 样写的是「' + what + '」：心性只写' + names.join('、') + '，这笔不落');
+      if (got[what]) return stop(what + '写了两样，一样只写一回，这笔不落');
+      got[what] = true;
+      if (!WAY[dir]) return stop(what + '往哪边动写「升」或「降」，这笔不落');
+      var n = kit.degree(deg);
+      if (n == null) return stop('写了' + what + dir + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落');
+      if ((st.key === 'loyalty' || st.key === 'legitimacy') && played(kit, ch)) {
+        return stop(kit.label(ch, true) + '是玩家所扮的人，忠诚、正统落账不改（回写的规矩），这笔不落；别的几样另写一笔');
+      }
+      if (st.key === 'stress' && !global.StressSystem) return stop('压力那本没装上，落账不改压力，这笔不落');
+      var v = kit.num(ch[st.key]);
+      if (v != null && (WAY[dir] > 0 ? v >= 100 : v <= 0)) { stuck.push(what + '已是 ' + v); continue; } // 到顶、到底的这一样不动
+      items.push({ st: st, dir: dir, deg: deg, by: WAY[dir] * n, from: v });
+    }
+    if (!items.length) return same(kit.label(ch, true) + stuck.join('，') + '，没有改动');
+    look.items = items; look.stuck = stuck;
+    look.moves = items.map(function(x) { return { what: kit.mindKey(ch) + '·' + x.st.label, dir: WAY[x.dir], text: str(ch.name) + x.st.label + x.dir + '（' + x.deg + '）' }; });
+    return look;
+  }
+
+  function runPerson(input, kit, how) {
+    var L = how.look, str = kit.str, ch = L.ch, row = { name: str(ch.name), reason: L.reason };
+    if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
+    L.items.forEach(function(x) { row[x.st.key + '_delta'] = x.by; });
+    var landed = kit.applyField('char_updates', JSON.parse(JSON.stringify(row)), { _landCharUpdates: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var b = againOf(kit, ch);
+    // 落了以后读实数：动得比轻重少的，是到了 0、100 为止，或是落账一笔的上限
+    var moved = L.items.map(function(x) {
+      var to = kit.num(b[x.st.key]), short = x.from != null && to != null && Math.abs(to - x.from) < Math.abs(x.by);
+      var edge = !short ? '' : to === (x.by > 0 ? 100 : 0) ? '，到 ' + to + ' 为止' : '，落账一笔最多动 ' + Math.abs(to - x.from);
+      return { x: x, to: to, text: x.st.label + ' ' + (x.from == null ? '未记' : x.from) + ' → ' + (to == null ? '未记' : to) + '（' + x.dir + '·' + x.deg + edge + '）' };
+    });
+    var text = kit.label(b, true) + '·' + moved.map(function(m) { return m.text; }).join('；') + '。' +
+      (L.stuck.length ? L.stuck.join('，') + '，' + (L.stuck.length > 1 ? '这几样' : '这一样') + '没有改动。' : '');
+    return {
+      ok: true, changed: true, text: text,
+      entry: { who: { id: b.id != null ? b.id : null, name: str(b.name), side: kit.sideOf(b) }, kind: L.kind, row: row,
+        items: moved.map(function(m) { return { what: m.x.st.label, dir: m.x.dir, degree: m.x.deg, from: m.x.from, to: m.to }; }), unchanged: L.stuck.slice() }
+    };
+  }
+
+  Referee.Writes.define({
+    name: 'person',
+    field: 'char_updates',
+    description: '一个人的事，kind 写哪种。心性：items 写几样，每样写哪样（' + Referee.Writes.PERSON_STATS.join('、') + '）、往哪边动（升、降）、' +
+      '动多少（轻、中、重、极，折成增减 2、5、10、18）；落账一笔有上限：忠诚看推演模式（严格史实 10、轻度史实 15、演义 20），' +
+      '野心和智力、武勇、军事、政务、管理、魅力、外交、仁厚 15，压力、正统 20；到 0、100 为止，已到顶、到底的那一样没有改动。' +
+      '同一件下同一人同一样同方向已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明缘由。' +
+      '玩家所扮的人忠诚、正统落账不改，写了不落（别的几样另写一笔）。' +
+      'who 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的人都认，玩家那一方也照办；已殁的不落（诈死的照落）；' +
+      '没编号又有同名的分不清，不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    parameters: {
+      type: 'object',
+      properties: {
+        who: { type: 'string', description: '谁：编号或全名' },
+        side: { type: 'string', description: '哪一方的人（势力编号或全名）；可缺，写了只在那一方里认' },
+        kind: { type: 'string', enum: KINDS, description: '哪种：' + KINDS.join('、') },
+        items: {
+          type: 'array', minItems: 1, maxItems: Referee.Writes.PERSON_STATS.length, description: '心性哪几样，一样一条。只有心性写',
+          items: {
+            type: 'object',
+            properties: {
+              what: { type: 'string', enum: Referee.Writes.PERSON_STATS, description: '哪样' },
+              dir: { type: 'string', enum: Object.keys(WAY), description: '往哪边动' },
+              degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '动多少：轻、中、重、极，折成 2、5、10、18' }
+            },
+            required: ['what', 'dir', 'degree'],
+            additionalProperties: false
+          }
+        },
+        reason: { type: 'string', description: '缘由：这回合为什么动，前因后果' },
+        again: { type: 'string', description: '心性：这件下已落过同一人同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
+        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+      },
+      required: ['who', 'kind', 'reason'],
+      additionalProperties: false
+    },
+    look: lookPerson,
+    run: runPerson
+  });
+})(typeof window !== 'undefined' ? window : globalThis);

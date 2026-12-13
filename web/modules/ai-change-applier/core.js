@@ -1960,8 +1960,8 @@ export function createCore(deps) {
     var factionFieldFallbackCount = _applyNarrativeFactionFieldFallback(G, aiOutput);
     if (factionFieldFallbackCount > 0) applied.semantic.faction_field_fallback = factionFieldFallbackCount;
 
-    // ── 11b. 势力几样（继承、立国、灭亡）：只在设了各自落账开关的批里落（裁判的写口；哪几样、开关叫什么、怎么落见 reconcile.js 的 FLAGGED_FACTION）──
-    _applyFlaggedFaction(aiOutput, applied, _eachAIRow);
+    // ── 11b. 势力几样、人物心性：只在设了各自落账开关的批里落（裁判的写口；哪几样、开关叫什么、怎么落见 reconcile.js 的 FLAGGED）──
+    _applyFlagged(aiOutput, applied, _eachAIRow);
 
     // ── 12. party_updates ──
     var partyCount = 0;
@@ -2220,7 +2220,7 @@ export function createCore(deps) {
   function preflightAIWriteBack(aiOutput, opts){ return _modules.reconcile.preflightAIWriteBack.apply(this, arguments); }
   function _normalizeFiscalAltShape(aiOutput){ return _modules.reconcile._normalizeFiscalAltShape.apply(this, arguments); }
   function _applyBattleResult(G, aiOutput, applied){ return _modules.reconcile._applyBattleResult.apply(this, arguments); }
-  function _applyFlaggedFaction(aiOutput, applied, eachRow){ return _modules.reconcile._applyFlaggedFaction.apply(this, arguments); }
+  function _applyFlagged(aiOutput, applied, eachRow){ return _modules.reconcile._applyFlagged.apply(this, arguments); }
   function _applyFiscalDeficitPenalties(G){ return _modules.reconcile._applyFiscalDeficitPenalties.apply(this, arguments); }
   function _hasInstantArrivalRule(G){ return _modules.reconcile._hasInstantArrivalRule.apply(this, arguments); }
   //>>ACA-SPLIT22-SHIMS-END

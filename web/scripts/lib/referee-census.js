@@ -41,7 +41,7 @@ const ROWS = [
   ['reform_effects', '钱粮', { note: '玩家下的财政改革的力度；改革本身照改革清单落，没给力度走粗保底' }],
 
   // —— 人物 ——
-  ['char_updates', '人物'],
+  ['char_updates', '人物', { kind: 'person' }],
   ['item_changes', '人物'],
   ['title_changes', '人物', { note: '头衔、爵位' }],
   ['gongming_grants', '人物', { note: '功名出身' }],

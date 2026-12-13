@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+// scripts/smoke-referee-write-person.js — 裁判的写口：人物（推演两分·推2b-3 人物一）
+//
+// 真落账代码（写回入口的打包、回写里抽出的落法、忠诚那本、压力那本）和裁判的循环一起装进 vm，桩模型照脚本调写口。
+// 断言世界真的变了、回执写的是落账以后的实数、落了的那笔记在它办的那件下；心性照轻重折成增减，到 0、100 为止，一笔照落账的上限，
+// 同件同向先不落；认不出、已殁、没编号又同名、玩家所扮的人的忠诚正统、压力那本没装上、写错写漏的都不落，世界原样。
+// 同名而各有编号的照编号落到那一位身上（落账不照名字模糊找）。
+'use strict';
+const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
+
+const BEFORE = ['tm-utils.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
+  'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
+  'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
+// 压力那本（tm-mechanics.js 的 StressSystem）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤）之后
+const AFTER = ['tm-mechanics.js', 'tm-referee-writes.js', 'tm-referee-write-person.js'];
+
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  try { await fn(); pass++; console.log('PASS ' + name); }
+  catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
+}
+
+// 照官方剧本开出来的局的样子：势力、人都有编号，人照势力名记归属；旧档人物没编号
+function world() {
+  return {
+    turn: 5, _campaignId: 'camp', _timelineId: 'tl',
+    chars: [
+      { id: 'c-zyj', name: '朱由检', isPlayer: true, alive: true, officialTitle: '皇帝', faction: '明', ambition: 60, legitimacy: 80 },
+      { id: 'c-ycw', name: '袁崇焕', alive: true, officialTitle: '蓟辽督师', faction: '明', loyalty: 70, ambition: 55, intelligence: 80, valor: 98, stress: 40 },
+      { id: 'c-wz1', name: '王忠', alive: true, officialTitle: '知县', faction: '明', loyalty: 50 },
+      { id: 'c-wz2', name: '王忠', alive: true, title: '牛录额真', faction: '后金', loyalty: 50 },
+      { id: 'c-htj', name: '皇太极', alive: true, title: '大汗', faction: '后金', ambition: 90, legitimacy: 60 },
+      { id: 'c-nhc', name: '努尔哈赤', alive: false, dead: true, title: '天命汗', faction: '后金', loyalty: 50 },
+      { id: 'c-wzy', name: '魏忠贤', alive: false, _fakeDeath: true, officialTitle: '司礼监秉笔', faction: '明', loyalty: 40 },
+      // 旧档人物：没编号，同名两位
+      { name: '李三', alive: true, faction: '明', loyalty: 30 },
+      { name: '李三', alive: true, faction: '后金', loyalty: 30 },
+      { name: '赵五', alive: true, faction: '明', loyalty: 30 }
+    ],
+    facs: [
+      { id: 'f-ming', name: '明', leader: '朱由检', leaderId: 'c-zyj', isPlayer: true, strength: 80 },
+      { id: 'f-hj', name: '后金', leader: '皇太极', leaderId: 'c-htj', strength: 60 }
+    ],
+    armies: [], parties: [], classes: [], activeWars: [], evtLog: [], _aiMemory: [],
+    _turnReport: [], turnChanges: { variables: [], characters: [] }
+  };
+}
+function load(url) {
+  const c = boot(url || 'http://127.0.0.1:9/v1/messages', {
+    before: BEFORE, after: AFTER,
+    globals: { addEB() {}, _dbg() {}, getTSText: () => '', escHtml: String, toast() {} }
+  });
+  c.GM = world();
+  c.P = Object.assign(c.P, { playerInfo: { characterName: '朱由检' } });
+  c.buildIndices();
+  return c;
+}
+const person = (c, id) => c.GM.chars.find((ch) => ch.id === id);
+const mind = (items) => items.map(([what, dir, degree]) => ({ what, dir, degree }));
+// 测试自备的「查」（正式的查的工具是推3 的事）：给模型看一样东西的现值，记进这条对话看过的
+function peek(c) {
+  return {
+    name: 'peek', description: '查', effect: 'read', parameters: { type: 'object', properties: { ref: { type: 'string' } }, required: ['ref'] },
+    handler: (input, ctx) => { const n = c.TM.Referee.Writes.show(ctx, input.ref); return n ? { ok: true, text: n.text } : { ok: false, reason: '认不出「' + input.ref + '」' }; }
+  };
+}
+// 不走循环、直接调写口：开一件，按调用先后编回执号。写之前先把名册上的人的心性看一遍
+function direct(c) {
+  const R = c.TM.Referee, w = R.Writes.create();
+  const docket = R.Docket.create([{ title: '甲' }]);
+  docket.activate('m1');
+  const book = R.seenBook(() => true);
+  let seq = 0, round = 0;
+  const lookAll = () => {
+    const ctx = { seen: book.bind('look' + (++round), round) };
+    c.GM.chars.forEach((ch) => R.Writes.show(ctx, 'mind:' + (ch.id || ch.name)));
+  };
+  const call = (input) => {
+    const tool = w.tools.find((t) => t.name === 'person');
+    lookAll();
+    const rid = 'x' + (++seq); round++;
+    return plain(tool.handler(input, { docket, round, receiptId: rid, seen: book.bind(rid, round) }));
+  };
+  const said = (input) => { const r = call(Object.assign({ kind: '心性', reason: '这回合的遭遇' }, input)); return [r.ok, r.changed, r.reason || r.text]; };
+  const now = (ref) => { const n = R.Writes.show({ seen: book.bind('now' + (++round), round) }, ref); return n && n.text; };
+  return { w, said, now };
+}
+// 世界的快照：键排了序比
+const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { o[k] = sorted(v[k]); return o; }, {}) : v;
+const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
+
+(async () => {
+  await test('心性经写口落账：查过这人的心性再写；几样各照轻重折成增减，回执写前后实数（没记的写未记）；账簿记在那件下，现值跟着变', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { ref: 'mind:c-ycw' }]]),
+      m.use([['person', { who: '袁崇焕', kind: '心性', items: mind([['忠诚', '降', '中'], ['压力', '升', '重'], ['军事', '升', '轻']]), reason: '朝议以擅杀毛文龙责之，督师忧惧，然整饬关宁有得' }]]),
+      m.use([['close', { id: 'm1', account: '袁崇焕遭责，忠诚稍减、忧惧日深' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url);
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '辽东人事' }], firstMessage: '这次推演的案单：\n- m1「辽东人事」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const peeks = plain(f.run.receipts()).filter((x) => x.tool === 'peek').map((x) => x.content);
+    need(peeks[0].endsWith('袁崇焕（明·蓟辽督师）〔c-ycw〕心性：忠诚 70，野心 55，压力 40，智力 80，武勇 98，军事未记，政务未记，管理未记，魅力未记，外交未记，仁厚未记，正统未记'), peeks[0]);
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'person');
+    eq(rows.map((x) => x.tag), ['已落']);
+    need(rows[0].content === '【回执 r3·已落】袁崇焕（明·蓟辽督师）〔c-ycw〕·忠诚 70 → 65（降·中）；压力 40 → 50（升·重）；军事 未记 → 52（升·轻）。\n记在 m1「辽东人事」下。', rows[0].content);
+    const ycw = person(c, 'c-ycw');
+    eq([ycw.loyalty, ycw.stress, ycw.military], [65, 50, 52]);
+    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.who, e.kind, e.items, e.unchanged, e.row, e.moves.map((x) => [x.what, x.dir]), e.receipt]),
+      [['person', 'char_updates', { id: 'c-ycw', name: '袁崇焕', side: '明' }, '心性',
+        [{ what: '忠诚', dir: '降', degree: '中', from: 70, to: 65 }, { what: '压力', dir: '升', degree: '重', from: 40, to: 50 }, { what: '军事', dir: '升', degree: '轻', from: null, to: 52 }], [],
+        { name: '袁崇焕', reason: '朝议以擅杀毛文龙责之，督师忧惧，然整饬关宁有得', characterId: 'c-ycw', loyalty_delta: -5, stress_delta: 10, military_delta: 2 },
+        [['mind:c-ycw·忠诚', -1], ['mind:c-ycw·压力', 1], ['mind:c-ycw·军事', 1]], 'r3']]);
+    const d = direct(c);
+    eq(d.now('mind:c-ycw'), '袁崇焕（明·蓟辽督师）〔c-ycw〕心性：忠诚 65，野心 55，压力 50，智力 80，武勇 98，军事 52，政务未记，管理未记，魅力未记，外交未记，仁厚未记，正统未记');
+  });
+
+  await test('各方的人一样落；同名而各有编号的照编号落到那一位；诈死的照落；玩家所扮的人别的几样照落', async () => {
+    const c = load();
+    const d = direct(c);
+    eq(d.said({ who: '皇太极', items: mind([['正统', '升', '重'], ['野心', '降', '轻']]) }),
+      [true, true, '皇太极（后金·大汗）〔c-htj〕·正统 60 → 70（升·重）；野心 90 → 88（降·轻）。\n记在 m1「甲」下。']);
+    eq(d.said({ who: 'c-wz2', items: mind([['忠诚', '升', '重']]) }),
+      [true, true, '王忠（后金·牛录额真）〔c-wz2〕·忠诚 50 → 60（升·重）。\n记在 m1「甲」下。']);
+    eq([person(c, 'c-wz1').loyalty, person(c, 'c-wz2').loyalty], [50, 60]);
+    eq(d.said({ who: '王忠', side: '明', items: mind([['忠诚', '降', '轻']]) }),
+      [true, true, '王忠（明·知县）〔c-wz1〕·忠诚 50 → 48（降·轻）。\n记在 m1「甲」下。']);
+    eq([person(c, 'c-wz1').loyalty, person(c, 'c-wz2').loyalty], [48, 60]);
+    eq(d.said({ who: '魏忠贤', items: mind([['野心', '升', '中']]) })[1], true);
+    eq(d.said({ who: '朱由检', items: mind([['压力', '升', '中'], ['野心', '升', '轻']]) }),
+      [true, true, '朱由检（明·皇帝）〔c-zyj〕·压力 未记 → 5（升·中）；野心 60 → 62（升·轻）。\n记在 m1「甲」下。']);
+  });
+
+  await test('到 0、100 为止，已到顶、到底的那一样没有改动；一笔照落账的上限（忠诚看推演模式）', async () => {
+    const c = load();
+    c.P.conf.gameMode = 'strict_hist';
+    const d = direct(c);
+    eq(d.said({ who: '袁崇焕', items: mind([['武勇', '升', '中'], ['智力', '升', '极'], ['忠诚', '升', '极']]) }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·武勇 98 → 100（升·中，到 100 为止）；智力 80 → 95（升·极，落账一笔最多动 15）；忠诚 70 → 80（升·极，落账一笔最多动 10）。\n记在 m1「甲」下。']);
+    eq(d.said({ who: '袁崇焕', items: mind([['武勇', '升', '轻'], ['压力', '降', '轻']]), again: '又一笔' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·压力 40 → 38（降·轻）。武勇已是 100，这一样没有改动。\n记在 m1「甲」下。']);
+    person(c, 'c-ycw').stress = 0;
+    const before = snap(c);
+    eq(d.said({ who: '袁崇焕', items: mind([['武勇', '升', '轻'], ['压力', '降', '轻']]), again: '再一笔' }),
+      [true, false, '袁崇焕（明·蓟辽督师）〔c-ycw〕武勇已是 100，压力已是 0，没有改动']);
+    need(snap(c) === before, '没有改动的世界不动');
+  });
+
+  await test('同件同向先不落，写明另一笔才落；反向的不算重复', async () => {
+    const c = load();
+    const d = direct(c);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]) })[1], true);
+    const before = snap(c);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '重']]) }),
+      [false, false, '疑似重复，这笔先不落：m1 下已落过同一样、同一方向的——x1 person：袁崇焕忠诚升（轻）。是同一笔就不用再写；真是另一笔，在 again 写明缘由再调']);
+    need(snap(c) === before, '先不落的世界不动');
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '降', '轻']]) })[1], true);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '重']]), again: '又受一次赏' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·忠诚 70 → 80（升·重）。\n记在 m1「甲」下。']);
+  });
+
+  await test('不落的：认不出、已殁、没编号又同名、玩家所扮的人的忠诚正统、压力那本没装上、写错写漏的，世界原样', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    eq(d.said({ who: '袁崇焕焕', items: mind([['忠诚', '升', '轻']]) }), [false, false, '未找到「袁崇焕焕」；近似：袁崇焕（明·蓟辽督师）。这笔不落']);
+    eq(d.said({ who: '努尔哈赤', items: mind([['忠诚', '升', '轻']]) }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，心性不落']);
+    eq(d.said({ who: '李三', side: '明', items: mind([['忠诚', '升', '轻']]) }),
+      [false, false, '李三（明）没有编号，名册里还有同名的 李三（后金）。落账照编号认人，没编号的照全名认，分不清是哪一位，这笔不落']);
+    eq(d.said({ who: '朱由检', items: mind([['野心', '升', '轻'], ['忠诚', '升', '轻']]) }),
+      [false, false, '朱由检（明·皇帝）〔c-zyj〕是玩家所扮的人，忠诚、正统落账不改（回写的规矩），这笔不落；别的几样另写一笔']);
+    eq(d.said({ who: '朱由检', items: mind([['正统', '降', '轻']]) })[0], false);
+    const stress = c.StressSystem;
+    c.StressSystem = undefined;
+    eq(d.said({ who: '袁崇焕', items: mind([['压力', '升', '轻']]) }), [false, false, '压力那本没装上，落账不改压力，这笔不落']);
+    c.StressSystem = stress;
+    eq(d.said({ who: '袁崇焕' }), [false, false, '心性要写 items：哪几样（忠诚、野心、压力、智力、武勇、军事、政务、管理、魅力、外交、仁厚、正统）往哪边动、动多少。这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['健康', '升', '轻']]) }), [false, false, 'items 第 1 样写的是「健康」：心性只写忠诚、野心、压力、智力、武勇、军事、政务、管理、魅力、外交、仁厚、正统，这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻'], ['忠诚', '降', '轻']]) }), [false, false, '忠诚写了两样，一样只写一回，这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '涨', '轻']]) }), [false, false, '忠诚往哪边动写「升」或「降」，这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '大']]) }), [false, false, '写了忠诚升，要写动多少：轻、中、重、极之一，这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性之一，这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), reason: ' ' }), [false, false, '缺缘由，这笔不落']);
+    need(snap(c) === before, '不落的世界不动');
+    // 没编号、只一位叫这个的旧档人物照全名落
+    eq(d.said({ who: '赵五', items: mind([['忠诚', '升', '轻']]) }), [true, true, '赵五（明）·忠诚 30 → 32（升·轻）。\n记在 m1「甲」下。']);
+    eq(d.now('mind:赵五').startsWith('赵五（明）心性：忠诚 32，'), true);
+  });
+
+  console.log('[smoke-referee-write-person] ' + pass + ' pass / ' + fail + ' fail');
+  process.exit(fail ? 1 : 0);
+})();

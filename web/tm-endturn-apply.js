@@ -575,6 +575,120 @@
     return true;
   }
   ns.landFactionVassal = _tmLandFactionVassal;
+  // 人物心性等（推演两分·推2b-3 人物一，从回写里原样抽出 char_updates 扁平的那几个键）：过回合的回写照旧逐条调它，
+  //   缘由写进记忆那句留在回写里，不进落法（人物各自的记忆裁判不写，规划稿 3.19）；裁判的写口「人物」经落账器在一次原子写里调它
+  //   （设 _landCharUpdates，web/modules/ai-change-applier/reconcile.js）。认出了人回 true（哪几样没动，回写本来不报）；缺名、认不出人回一句话。
+  //   how.batch：立场、党派那道来源闸看的那一批（过回合是 p1）；how.exact：照 characterId 认，没编号的照全名、要只有一个叫这个的（写口认过的人，
+  //   名字要对得上），不照名字模糊找
+  function _tmLandCharUpdate(cu, how) {
+    how = how || {};
+    if (!cu || !cu.name) return '缺名';
+    var p1 = how.batch || {};
+    var _pNameCU = (P.playerInfo && P.playerInfo.characterName) || '';
+    var _rawCuName = cu.name, ch = null;
+    if (how.exact) {
+      var _hits = cu.characterId != null && String(cu.characterId) !== ''
+        ? (GM.chars || []).filter(function(c) { return c && c.id != null && String(c.id) === String(cu.characterId); })
+        : (GM.chars || []).filter(function(c) { return c && c.name === cu.name; });
+      if (_hits.length === 1 && _hits[0].name === cu.name) ch = _hits[0];
+    } else {
+      if (typeof canonicalizeCharName === 'function') {
+        try { cu.name = canonicalizeCharName(cu.name) || cu.name; } catch (_) {}
+      }
+      if (cu.name !== _rawCuName && !cu.raw_name) cu.raw_name = _rawCuName;
+      ch = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(cu.name) : null) || findCharByName(cu.name);
+    }
+    if (!ch) return '认不出人';
+    // ── 玩家保护：玩家角色的决策字段(立场/党派/官职) 不允许 AI 修改 ──
+    var _isPlayerTarget = (_pNameCU && (cu.name === _pNameCU || _rawCuName === _pNameCU)) || ch.isPlayer;
+    if (_isPlayerTarget) {
+      // 移除玩家决策字段——只保留状态影响字段(stress/health/能力变化)
+      delete cu.new_stance;
+      delete cu.new_party;
+      delete cu.new_location; // 玩家位置由玩家自行决定
+      delete cu.add_traits;
+      delete cu.remove_traits;
+      // loyalty_delta 对玩家无意义（玩家不会对自己忠诚）
+      delete cu.loyalty_delta;
+      delete cu.legitimacy_delta;
+    }
+    if (cu.loyalty_delta) {
+      var oldL = (typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50;
+      var _loyClamp = (typeof _getModeParams === 'function') ? _getModeParams().loyaltyClamp : 20;
+      var _loyDelta = clamp(parseInt(cu.loyalty_delta)||0, -_loyClamp, _loyClamp);
+      if (typeof adjustCharacterLoyalty === 'function') {
+        adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp });
+      } else if (cu.reason) {
+        ch.loyalty = clamp(((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + _loyDelta, 0, 100);
+        if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', cu.name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演');
+      }
+    }
+    if (cu.ambition_delta) {
+      ch.ambition = clamp((ch.ambition||50) + clamp(parseInt(cu.ambition_delta)||0, -15, 15), 0, 100);
+    }
+    if (cu.stress_delta && typeof StressSystem !== 'undefined') {
+      ch.stress = clamp((ch.stress||0) + clamp(parseInt(cu.stress_delta)||0, -20, 20), 0, 100);
+    }
+    // 外交能力变化
+    if (cu.diplomacy_delta) {
+      ch.diplomacy = clamp((ch.diplomacy||50) + clamp(parseInt(cu.diplomacy_delta)||0, -15, 15), 0, 100);
+    }
+    // 其余 7 维能力变化（AI可根据经历调整）
+    ['intelligence','valor','military','administration','management','charisma','benevolence'].forEach(function(_dim) {
+      var _deltaKey = _dim + '_delta';
+      if (cu[_deltaKey]) {
+        ch[_dim] = clamp((ch[_dim]||50) + clamp(parseInt(cu[_deltaKey])||0, -15, 15), 0, 100);
+      }
+    });
+    // 特质增删（如经历事件后新获特质/失去特质）
+    if (Array.isArray(cu.add_traits) && cu.add_traits.length) {
+      if (!Array.isArray(ch.traits)) ch.traits = [];
+      cu.add_traits.forEach(function(tid) {
+        if (typeof TRAIT_LIBRARY === 'undefined' || !TRAIT_LIBRARY[tid]) return;
+        // 自动移除冲突特质
+        if (typeof traitsConflict === 'function') {
+          ch.traits = ch.traits.filter(function(x) { return !traitsConflict(x, tid); });
+        }
+        if (ch.traits.indexOf(tid) < 0) ch.traits.push(tid);
+      });
+    }
+    if (Array.isArray(cu.remove_traits) && cu.remove_traits.length && Array.isArray(ch.traits)) {
+      ch.traits = ch.traits.filter(function(tid) { return cu.remove_traits.indexOf(tid) < 0; });
+    }
+    // 正统性变化
+    if (cu.legitimacy_delta) {
+      ch.legitimacy = clamp((ch.legitimacy||50) + clamp(parseInt(cu.legitimacy_delta)||0, -20, 20), 0, 100);
+    }
+    // 所在地变更（如被外派、流放、召回京城等）
+    if (cu.new_location && typeof cu.new_location === 'string') {
+      var _oldLoc = ch.location || GM._capital || '京城';
+      if (typeof _tmMoveCharToward === 'function') _tmMoveCharToward(ch, cu.new_location, cu.reason || ''); else { ch.location = cu.new_location; if (window.TMMapLocations) window.TMMapLocations.sync(ch, 'character', undefined, cu.new_location); }
+      ch._locationExplicit = false; // AI设置的非编辑器显式
+      if (_oldLoc !== cu.new_location) {
+        recordChange('characters', cu.name, 'location', _oldLoc, cu.new_location, cu.reason || 'AI推演');
+        if (typeof addEB === 'function') addEB('人事', cu.name + '从' + _oldLoc + '赴' + cu.new_location);
+      }
+    }
+    // 立场变化 ── 刀C·返工issue1(2026-07-19)·扁平 new_stance/new_party 是真实 SC1 消费点(此前 C3 只识别嵌套 updates.{}·扁平绕过)。
+    //   过 C3 同款字段级来源判据 _sensitiveCharFieldSourced(无源→跳过该字段+留痕·有源→照落)。玩家目标字段已在上方 1027 行删除·此处只作非玩家。
+    var _wgFlat = global.TM && global.TM.AIChange && global.TM.AIChange.WriteGuards;
+    if (cu.new_stance && typeof cu.new_stance === 'string' && (!(_wgFlat && _wgFlat.sensitiveCharFieldSourced) || _wgFlat.sensitiveCharFieldSourced(GM, p1, ch, 'stance', ch.name))) {
+      ch.stance = cu.new_stance;
+    }
+    // 党派变化
+    if (cu.new_party !== undefined && (!(_wgFlat && _wgFlat.sensitiveCharFieldSourced) || _wgFlat.sensitiveCharFieldSourced(GM, p1, ch, 'party', ch.name))) {
+      ch.party = cu.new_party || '';
+    }
+    // 压力-特质挂钩
+    if (cu.action_type && typeof StressTraitSystem !== 'undefined') {
+      var _stressDelta = StressTraitSystem.evaluateStress(ch, cu.action_type);
+      if (_stressDelta !== 0) {
+        ch.stress = clamp((ch.stress||0) + _stressDelta, 0, 100);
+      }
+    }
+    return true;
+  }
+  ns.landCharUpdate = _tmLandCharUpdate;
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
@@ -1503,103 +1617,9 @@
 
         // 处理角色属性变化（AI直接调整个体角色忠诚/野心等）
         if (p1.char_updates && Array.isArray(p1.char_updates)) {
-          var _pNameCU = (P.playerInfo && P.playerInfo.characterName) || '';
+          // 落法抽成了 landCharUpdate（推演两分·推2b-3 人物一，见文件开头），这里逐条调它；记忆那句照旧留在这里
           p1.char_updates.forEach(function(cu) {
-            if (!cu.name) return;
-            var _rawCuName = cu.name;
-            if (typeof canonicalizeCharName === 'function') {
-              try { cu.name = canonicalizeCharName(cu.name) || cu.name; } catch (_) {}
-            }
-            if (cu.name !== _rawCuName && !cu.raw_name) cu.raw_name = _rawCuName;
-            var ch = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(cu.name) : null) || findCharByName(cu.name);
-            if (!ch) return;
-            // ── 玩家保护：玩家角色的决策字段(立场/党派/官职) 不允许 AI 修改 ──
-            var _isPlayerTarget = (_pNameCU && (cu.name === _pNameCU || _rawCuName === _pNameCU)) || ch.isPlayer;
-            if (_isPlayerTarget) {
-              // 移除玩家决策字段——只保留状态影响字段(stress/health/能力变化)
-              delete cu.new_stance;
-              delete cu.new_party;
-              delete cu.new_location; // 玩家位置由玩家自行决定
-              delete cu.add_traits;
-              delete cu.remove_traits;
-              // loyalty_delta 对玩家无意义（玩家不会对自己忠诚）
-              delete cu.loyalty_delta;
-              delete cu.legitimacy_delta;
-            }
-            if (cu.loyalty_delta) {
-              var oldL = (typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50;
-              var _loyClamp = (typeof _getModeParams === 'function') ? _getModeParams().loyaltyClamp : 20;
-              var _loyDelta = clamp(parseInt(cu.loyalty_delta)||0, -_loyClamp, _loyClamp);
-              if (typeof adjustCharacterLoyalty === 'function') {
-                adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp });
-              } else if (cu.reason) {
-                ch.loyalty = clamp(((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + _loyDelta, 0, 100);
-                if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', cu.name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演');
-              }
-            }
-            if (cu.ambition_delta) {
-              ch.ambition = clamp((ch.ambition||50) + clamp(parseInt(cu.ambition_delta)||0, -15, 15), 0, 100);
-            }
-            if (cu.stress_delta && typeof StressSystem !== 'undefined') {
-              ch.stress = clamp((ch.stress||0) + clamp(parseInt(cu.stress_delta)||0, -20, 20), 0, 100);
-            }
-            // 外交能力变化
-            if (cu.diplomacy_delta) {
-              ch.diplomacy = clamp((ch.diplomacy||50) + clamp(parseInt(cu.diplomacy_delta)||0, -15, 15), 0, 100);
-            }
-            // 其余 7 维能力变化（AI可根据经历调整）
-            ['intelligence','valor','military','administration','management','charisma','benevolence'].forEach(function(_dim) {
-              var _deltaKey = _dim + '_delta';
-              if (cu[_deltaKey]) {
-                ch[_dim] = clamp((ch[_dim]||50) + clamp(parseInt(cu[_deltaKey])||0, -15, 15), 0, 100);
-              }
-            });
-            // 特质增删（如经历事件后新获特质/失去特质）
-            if (Array.isArray(cu.add_traits) && cu.add_traits.length) {
-              if (!Array.isArray(ch.traits)) ch.traits = [];
-              cu.add_traits.forEach(function(tid) {
-                if (typeof TRAIT_LIBRARY === 'undefined' || !TRAIT_LIBRARY[tid]) return;
-                // 自动移除冲突特质
-                if (typeof traitsConflict === 'function') {
-                  ch.traits = ch.traits.filter(function(x) { return !traitsConflict(x, tid); });
-                }
-                if (ch.traits.indexOf(tid) < 0) ch.traits.push(tid);
-              });
-            }
-            if (Array.isArray(cu.remove_traits) && cu.remove_traits.length && Array.isArray(ch.traits)) {
-              ch.traits = ch.traits.filter(function(tid) { return cu.remove_traits.indexOf(tid) < 0; });
-            }
-            // 正统性变化
-            if (cu.legitimacy_delta) {
-              ch.legitimacy = clamp((ch.legitimacy||50) + clamp(parseInt(cu.legitimacy_delta)||0, -20, 20), 0, 100);
-            }
-            // 所在地变更（如被外派、流放、召回京城等）
-            if (cu.new_location && typeof cu.new_location === 'string') {
-              var _oldLoc = ch.location || GM._capital || '京城';
-              if (typeof _tmMoveCharToward === 'function') _tmMoveCharToward(ch, cu.new_location, cu.reason || ''); else { ch.location = cu.new_location; if (window.TMMapLocations) window.TMMapLocations.sync(ch, 'character', undefined, cu.new_location); }
-              ch._locationExplicit = false; // AI设置的非编辑器显式
-              if (_oldLoc !== cu.new_location) {
-                recordChange('characters', cu.name, 'location', _oldLoc, cu.new_location, cu.reason || 'AI推演');
-                if (typeof addEB === 'function') addEB('人事', cu.name + '从' + _oldLoc + '赴' + cu.new_location);
-              }
-            }
-            // 立场变化 ── 刀C·返工issue1(2026-07-19)·扁平 new_stance/new_party 是真实 SC1 消费点(此前 C3 只识别嵌套 updates.{}·扁平绕过)。
-            //   过 C3 同款字段级来源判据 _sensitiveCharFieldSourced(无源→跳过该字段+留痕·有源→照落)。玩家目标字段已在上方 1027 行删除·此处只作非玩家。
-            var _wgFlat = global.TM && global.TM.AIChange && global.TM.AIChange.WriteGuards;
-            if (cu.new_stance && typeof cu.new_stance === 'string' && (!(_wgFlat && _wgFlat.sensitiveCharFieldSourced) || _wgFlat.sensitiveCharFieldSourced(GM, p1, ch, 'stance', ch.name))) {
-              ch.stance = cu.new_stance;
-            }
-            // 党派变化
-            if (cu.new_party !== undefined && (!(_wgFlat && _wgFlat.sensitiveCharFieldSourced) || _wgFlat.sensitiveCharFieldSourced(GM, p1, ch, 'party', ch.name))) {
-              ch.party = cu.new_party || '';
-            }
-            // 压力-特质挂钩
-            if (cu.action_type && typeof StressTraitSystem !== 'undefined') {
-              var _stressDelta = StressTraitSystem.evaluateStress(ch, cu.action_type);
-              if (_stressDelta !== 0) {
-                ch.stress = clamp((ch.stress||0) + _stressDelta, 0, 100);
-              }
-            }
+            if (_tmLandCharUpdate(cu, { batch: p1 }) !== true) return;
             // NPC记忆：记录重大变化
             if (typeof NpcMemorySystem !== 'undefined' && cu.reason) {
               var _emo = '平';

@@ -215,7 +215,7 @@
   // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字），两方是「pair:编号|编号」（排了序），
   // 军是「army:编号」（没编号的用名字）。
   // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
-  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三），往后各写口照用到的加
+  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性另是一类「mind:编号」（人物一）；往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch);
@@ -313,6 +313,18 @@
     return armyLabel(a, true) + '：' + (gone || whereOf(a) + (go ? '，' + go : '') + '；' + statsOf(a) + commandOf(a));
   }
   THINGS.army = function(ref) { var f = find('army', ref); return f.it ? { key: keyOfArmy(f.it), text: nowOfArmy(f.it) } : null; };
+  // 心性（人物一，推2b-3）：忠诚、野心、压力、八才、正统，记在人物上的 0～100 的数，叫法照人物档（tm-char-full-schema.js）。
+  // 「心性」一类（键 mind:编号，没编号的旧档人物用全名）：现值写这几样，没记的写未记（落账照它自己的缺省起算）。另立一类、不并进「人」：
+  // 心性常动，并进去的话心性一动，别的写口写这人（如生死）也要先看一遍
+  var PERSON_STATS = [{ key: 'loyalty', label: '忠诚' }, { key: 'ambition', label: '野心' }, { key: 'stress', label: '压力' },
+    { key: 'intelligence', label: '智力' }, { key: 'valor', label: '武勇' }, { key: 'military', label: '军事' }, { key: 'administration', label: '政务' },
+    { key: 'management', label: '管理' }, { key: 'charisma', label: '魅力' }, { key: 'diplomacy', label: '外交' }, { key: 'benevolence', label: '仁厚' },
+    { key: 'legitimacy', label: '正统' }];
+  function keyOfMind(ch) { return 'mind:' + str(ch.id != null ? ch.id : ch.name); }
+  function nowOfMind(ch) {
+    return label(ch, true) + '心性：' + PERSON_STATS.map(function(s) { var v = numOf(ch[s.key]); return s.label + (v == null ? '未记' : ' ' + v); }).join('，');
+  }
+  THINGS.mind = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfMind(f.it), text: nowOfMind(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
   // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）；两方之间的战事、停战期、还在的约（宣战、讲和动它们）；
   // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
@@ -388,7 +400,7 @@
     return a && b && a !== b ? { key: keyOfPair(a, b), text: nowOfPair(a, b) } : null;
   };
   /**
-   * 一样东西的现值。ref 写「char:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
+   * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
    */
   function now(ref) {
@@ -404,7 +416,7 @@
   /**
    * 查的工具、调卷（推3）给模型看了一样东西：记进这条对话看过的，回它的现值（照它写进回执）。认不出回 null，不记。
    * @param {object} ctx 工具拿到的 ctx
-   * @param {string} ref 「char:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」
+   * @param {string} ref 「char:编号或全名」「mind:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」
    */
   function show(ctx, ref) {
     var n = now(ref);
@@ -475,6 +487,7 @@
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
     armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
+    mindKey: keyOfMind, personStats: PERSON_STATS,
     ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
 
   // ─── 写前闸（推2-4，3.7） ───
@@ -706,5 +719,5 @@
   }
 
   Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
-    ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }) };
+    ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

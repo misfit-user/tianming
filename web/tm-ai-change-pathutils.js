@@ -495,7 +495,7 @@
     return { ok: true, path: path, old: old, new: value, reason: reason };
   }
 
-  function _applyPathPush(obj, path, value) {
+  function _applyPathPush(obj, path, value, row, militaryOpts) {
     var pathKey = String(path || '').replace(/^GM\./, '');
     if (_isPathBlocked(path)) return { ok: false, path: path, reason: 'blocked' };
     // collection push 的 payload 视作一个元素做敏感路径校验；armies 是例外，它会立即路由
@@ -509,7 +509,8 @@
       if (change.delta == null && change.soldiers_delta == null) {
         change.delta = Number(change.soldiers != null ? change.soldiers : (change.size != null ? change.size : change.strength)) || 0;
       }
-      return _callArmyChange(change, { source: 'path_push.armies' });
+      return _callArmyChange(change, { source: 'path_push.armies', pathRow:row,
+        lossBattles:militaryOpts && militaryOpts.lossBattles, applied:militaryOpts && militaryOpts.applied });
     }
     var r = _resolvePath(obj, path);
     if (!r.parent || !r.exists) return { ok: false, path: path, reason: 'push target not declared in state schema' };
@@ -655,7 +656,7 @@
    * changes[] 的统一强类型 dispatcher。返回实际落地数，失败逐项写入 failed；
    * applier 主文件仅负责聚合计数，避免再次膨胀为路径语义巨石。
    */
-  function _applyDeclaredPathChanges(obj, changes, report, failed) {
+  function _applyDeclaredPathChanges(obj, changes, report, failed, militaryOpts) {
     var count = 0;
     (Array.isArray(changes) ? changes : []).forEach(function(ch) {
       if (!ch || typeof ch !== 'object' || typeof ch.path !== 'string' || !ch.path.trim()) {
@@ -672,7 +673,7 @@
       var op = ch.op == null || ch.op === '' ? (hasValue ? 'set' : (hasDelta ? 'delta' : '')) : String(ch.op).toLowerCase();
       if (op === 'push') {
         if (!hasValue) { failed.push({ path: ch.path, reason: 'push requires value' }); return; }
-        result = _applyPathPush(obj, ch.path, ch.value);
+        result = _applyPathPush(obj, ch.path, ch.value, ch, militaryOpts);
       } else if (op === 'set') {
         if (!hasValue) { failed.push({ path: ch.path, reason: 'set requires value' }); return; }
         result = _applyPathSet(obj, ch.path, ch.value, ch.reason);

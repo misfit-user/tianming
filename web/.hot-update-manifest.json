@@ -3126,8 +3126,8 @@
     },
     {
       "path": "generated/tm-ai-change-applier.bundle.js",
-      "sha256": "f4c092bcf0ba3c29be980d8bee8fdd8fc82b8e6e28dcaf620d468df248364f52",
-      "size": 421662
+      "sha256": "7c66c546e2da0d42a47e32c7fab13b0162a43165c1c3afc4d49f2b81e494b2b0",
+      "size": 422098
     },
     {
       "path": "icon.png",
@@ -3596,8 +3596,8 @@
     },
     {
       "path": "modules/ai-change-applier/core.js",
-      "sha256": "1bcd49c7bbe5db53d7b1467b1ad843aed179703a990fb6a0fb8443715cb441a1",
-      "size": 187187
+      "sha256": "a8af12f9173ac8591b5c7371e291cf83a5df7d861b15bc749ab1bf8bb115f3ae",
+      "size": 187668
     },
     {
       "path": "modules/ai-change-applier/faction-roster.js",
@@ -3631,8 +3631,8 @@
     },
     {
       "path": "modules/ai-change-applier/reconcile.js",
-      "sha256": "e412440230eabed3e5e3eb758c597d404c20f20cbc61fd0e29fe6bf277d0ca14",
-      "size": 121756
+      "sha256": "6a9299f1e86f81a717f6125ea406222a5a7451a04be8a653f84ef0bffdad77b1",
+      "size": 121898
     },
     {
       "path": "modules/ai-change-applier/validators.js",
@@ -4006,8 +4006,8 @@
     },
     {
       "path": "tm-ai-change-army.js",
-      "sha256": "2f76c5c7327ff07ae87fdef2f498374cfab6b7321c71cbffbb90c08228d060f0",
-      "size": 51459
+      "sha256": "ae6fd6f1ecca7f6e8efe37ddfc54865ad16ac61c93abf984ab8d029500c1c330",
+      "size": 69520
     },
     {
       "path": "tm-ai-change-narrative.js",
@@ -4016,8 +4016,8 @@
     },
     {
       "path": "tm-ai-change-pathutils.js",
-      "sha256": "5103bf1db54756b1bab2b4488e698359bb848d661f88b8f3e8dbe0a6263e2f6c",
-      "size": 43121
+      "sha256": "82b4cf5fdaf2432200a255c0d28bcfc5b81908db92bddb8f97997193614cd276",
+      "size": 43293
     },
     {
       "path": "tm-ai-continuation.js",
@@ -4161,8 +4161,8 @@
     },
     {
       "path": "tm-battle-contract.js",
-      "sha256": "6ef7388015f9549cb1382bfaedc9f1bdb1ee6d0b1f7a1335d04e079c152f8e09",
-      "size": 25969
+      "sha256": "6e06b78de63340073a729ab2b78c3e262fa6b507e1a8e525913fc9f2386a5fdc",
+      "size": 28680
     },
     {
       "path": "tm-battle-embed.js",
@@ -4636,8 +4636,8 @@
     },
     {
       "path": "tm-endturn-agent-write-tools.js",
-      "sha256": "24c978e2931bf0a8828541116f7af8342a2870a5f57f589a7234a6dd5b70a4f8",
-      "size": 73267
+      "sha256": "b5e75819b70f8b1e69cb730c6d5b92036d8541113ce66af2a21facb962d858ff",
+      "size": 75339
     },
     {
       "path": "tm-endturn-ai-context.js",
@@ -4671,8 +4671,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "148635cd2fa0b35100c5815e4d51c025e7d021dbbacdf0e0bea4b2dc87e5ae85",
-      "size": 338479
+      "sha256": "9779214a970d997e79a7135a4e63fccad0defcf94285d8804baf73a857175558",
+      "size": 338943
     },
     {
       "path": "tm-endturn-core.js",
@@ -4691,8 +4691,8 @@
     },
     {
       "path": "tm-endturn-followup.js",
-      "sha256": "81b1d2c8c505d4bd871cb20652fd1a01efd83541c2634330373b64839f7f0193",
-      "size": 288566
+      "sha256": "fee2dd130e4880a79e58617a88a0a36be30bcd1f75f1166f24df124ab86d3954",
+      "size": 289868
     },
     {
       "path": "tm-endturn-helpers.js",
@@ -4736,8 +4736,8 @@
     },
     {
       "path": "tm-endturn-prompt.js",
-      "sha256": "0cbc7f12db3f7e72a0770588cded62ddd8f122ddfefd8d8f5bc30eb9510b0502",
-      "size": 374743
+      "sha256": "ff024f2309c8f46402f244ae03756565aba91c2e8ddf537bb17b770c60e97001",
+      "size": 374930
     },
     {
       "path": "tm-endturn-province.js",
@@ -5626,8 +5626,8 @@
     },
     {
       "path": "tm-military.js",
-      "sha256": "6dd089afe3f1e04ab509c3cedce733a70a590cfa5d1c37ab802b4281f10c7b04",
-      "size": 146873
+      "sha256": "829dadc629feb10c3d1b831fb52627ced473dc782ab52fafdcdc9e8076654109",
+      "size": 146813
     },
     {
       "path": "tm-minxin-commitment-tracker.js",
@@ -6246,7 +6246,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "c4efa1de4d2fb474e763cea6166e1a24c8417dc50ead3965f4d4cc3136f7e909",
+      "sha256": "6db5b8ce55e8f8050b167687ab52a1d741334a5254e2ce403469b6d30ddb50ed",
       "size": 171661
     },
     {

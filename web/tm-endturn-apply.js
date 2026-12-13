@@ -617,6 +617,7 @@
     ensureGroups(ctx);
     var _applyStart = Date.now();
     var p1 = ctx.results.sc1 || null;
+    var submittedBattle = p1 && p1.battleResult; // 即使预检剔掉战果，也不从同批改军偷扣。
     var _npcLedger = global.TM && global.TM.NPC && global.TM.NPC.ActionLedger;
     if (_npcLedger) { _npcLedger.advance(GM); _npcLedger.flushDeferred(); }
     if(global.TM&&global.TM.PoliticalActions){var pm=global.TM.PoliticalActions.migrate(GM);if(!pm.ok)throw Error(pm.reason||'political-migration-failed');global.TM.PoliticalActions.flush();if(global.TM.FactionDiplomacy)global.TM.FactionDiplomacy.advance();}
@@ -1832,18 +1833,18 @@
           p1.army_changes.forEach(function(ac) {
             if (!ac.name) return;
             if (typeof global.applyAIArmyChange === 'function') {
-              global.applyAIArmyChange(ac, { source: 'endturn.army_changes', recordChange: recordChange });
+              var armyResult = global.applyAIArmyChange(ac, { source: 'endturn.army_changes', recordChange: recordChange, lossBattles:[p1.battleResult || submittedBattle] });
+              // 同回合战果也会改变兵数；诏令回执不能把整回合的差额算作改军这一笔。
+              if (armyResult && armyResult.lossReceipt && ac._edictRef && TM.EdictEffects && TM.EdictEffects.recordApplied) {
+                var lr = armyResult.lossReceipt, target = armyResult.army;
+                var effect = lr.reason || lr.duplicate ? { ok:false, old:target.soldiers, new:target.soldiers, reason:lr.reason || '同笔减员，未重复扣兵' } : lr;
+                TM.EdictEffects.recordApplied(GM, ac, effect, 'armies.' + (target.id || target.name) + '.soldiers');
+              }
               return;
             }
             var army = GM.armies ? GM.armies.find(function(a) { return a.name === ac.name; }) : null;
             if (!army) return;
-            if (ac.soldiers_delta) {
-              var oldS = army.soldiers || 0;
-              army.soldiers = Math.max(0, oldS + (parseInt(ac.soldiers_delta) || 0));
-              recordChange('military', ac.name, 'soldiers', oldS, army.soldiers, ac.reason || 'AI推演');
-              // 部队全灭
-              if (army.soldiers <= 0) { army.destroyed = true; addEB('军事', ac.name + '全军覆没：' + (ac.reason || '')); }
-            }
+            if (ac.soldiers_delta) _tmRecordSemanticFailure('army_changes', ac.name, '军队写口未加载，未改兵数');
             if (ac.morale_delta) {
               var oldM = army.morale || 50;
               army.morale = clamp(oldM + clamp(parseInt(ac.morale_delta) || 0, -30, 30), 0, 100);

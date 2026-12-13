@@ -138,7 +138,18 @@
 4. **剧本里没写兵数的军，开局记 1000**（`tm-patches-start.js` :1715–1717）。这个数是编的。
 5. **战死的主帅不从军上卸下**（跑过，见 B4）。卸帅的口 `vacateArmiesByCommander`（`tm-ai-change-army.js` :748）现成，战果那条路没调它。
 
-### F. 军令承接（晚唐，`tm-command-authority.js`）
+### F. 跟别处相干的（只列进刀一的盘点，不归你修）
+
+- **钱**归「各方的账」（`docs/gefang-zhangben-20261207/prompt.md`）。
+  - 现有按势力的账口：`FiscalEngine.getFactionAccountRef`、`FiscalEngine.trySpendFromAccount`（`tm-fiscal-engine.js` :3019、:3027）。NPC 那头另有 `fac.treasury`（`tm-faction-npc-guoku.js`）。
+  - 修 B2、B3、B5、B6 时：**哪方的军扣哪方的账**。现有账口对 NPC 走不通的，停下记进盘点、注明「归各方的账」，不在军这边另造一本账。
+- **欠饷账** `tm-military-arrears.js` 是 12-13 刚合进来的（`e78d0aa0`），不重构，只动 B6 那一处缺省。
+- **行军**：`tm-army-march.js` 11-23 已经收成一本账（`GM.marchOrders`），不动。`tm-military.js` 的 `MarchSystem` 是没地块的剧本用的，不动。
+- **人死**：`applyCharacterDeaths` 是正路。B4 改成走它，不改它本身。
+- **战争积分**：`_ty_updateWarFromBattle`（`tm-military.js` :627–651）推的是战事那本账，「势力旧账」刚收过。改到它要跟 `docs/shili-jiuzhang-20261213/plan.md` 的口径对上。
+- `tm-military.js` :2389 起的建筑、地方经济、行政区划、后宫居所不是军的账，不动，盘点里注一句就行。
+
+### G. 军令承接（晚唐，`tm-command-authority.js`）
 
 晚唐 31 支军的 `commandChain.mode` 是 `receipt`：调兵、换帅、改隶要发令，候掌兵的人回报（令记在 `GM.commandOrders`）。裁判的写口 army 12-13 接上了：发令、回报都经 `applyAIArmyChange` 落。接的时候查出这几条：
 
@@ -160,17 +171,6 @@
    - 势力编号和名号不一样时（改隶过的军，`assignArmy` 把 `faction` 写成名号、`factionId` 写成编号），亲自下令那条路就认不上。
    - 晚唐的势力编号就是名号，眼下不出事。
 
-### G. 跟别处相干的（只列进刀一的盘点，不归你修）
-
-- **钱**归「各方的账」（`docs/gefang-zhangben-20261207/prompt.md`）。
-  - 现有按势力的账口：`FiscalEngine.getFactionAccountRef`、`FiscalEngine.trySpendFromAccount`（`tm-fiscal-engine.js` :3019、:3027）。NPC 那头另有 `fac.treasury`（`tm-faction-npc-guoku.js`）。
-  - 修 B2、B3、B5、B6 时：**哪方的军扣哪方的账**。现有账口对 NPC 走不通的，停下记进盘点、注明「归各方的账」，不在军这边另造一本账。
-- **欠饷账** `tm-military-arrears.js` 是 12-13 刚合进来的（`e78d0aa0`），不重构，只动 B6 那一处缺省。
-- **行军**：`tm-army-march.js` 11-23 已经收成一本账（`GM.marchOrders`），不动。`tm-military.js` 的 `MarchSystem` 是没地块的剧本用的，不动。
-- **人死**：`applyCharacterDeaths` 是正路。B4 改成走它，不改它本身。
-- **战争积分**：`_ty_updateWarFromBattle`（`tm-military.js` :627–651）推的是战事那本账，「势力旧账」刚收过。改到它要跟 `docs/shili-jiuzhang-20261213/plan.md` 的口径对上。
-- `tm-military.js` :2389 起的建筑、地方经济、行政区划、后宫居所不是军的账，不动，盘点里注一句就行。
-
 ## 四、一期做完是这个样子
 
 1. **一支军的每样只记一份**：兵数一份，兵种一份，驻地一份（加地块绑定），掌控一份，主帅记编号加一个名，品质一份，装备一份。
@@ -184,7 +184,7 @@
    - 主帅战死走 `applyCharacterDeaths`，玩家本人照旧走裁决器——裁决器怎么接这条路，刀一出方案。
 5. **增兵分清来路**：募来的扣钱、过兵源上限；拨来的从原来那支军扣下。不再照理由的字眼判，改成 change 上明写的一项（写法刀一出方案，仓主定）。给模型的规矩跟着改。
 6. **死代码、第二条路删掉**。派生兵表要么删，要么只读不写：谁也不往里加兵，它也不扣谁的钱。
-7. 第三节 A～F 列的毛病，修掉或照仓主定的办，每条配一支能复现它的测试，改前红、改后绿。
+7. 第三节 A～E、G 列的毛病，修掉或照仓主定的办，每条配一支能复现它的测试，改前红、改后绿。
 
 ## 五、分刀
 
@@ -224,7 +224,7 @@
   - 可以照 `lint-gm-writes` 的样子加一支棘轮 lint，拦新的 `.soldiers =` 直写；加不加刀一定。
 - **刀四：「军没了」一种记法**（A6、E5）。滤军队列表的地方统一一种滤法；没了的军卸帅。
 - **刀五：别名归一**（A2–A5、A7）。兵种、驻地、掌控、主帅、品质、装备各留一份；`military_changes` 并进 `army_changes`。
-- **刀六：各方一样**（B1–B3、B5、B6；B7 照仓主定）。钱的去处见 G 节。
+- **刀六：各方一样**（B1–B3、B5、B6；B7 照仓主定）。钱的去处见 F 节。
 - **刀七：增兵分清来路**（C1–C3、D2、D3）。
   - 拨来的从原来那支军扣；
   - 平摊伤亡改成落到真打仗的军上，或者删掉这一路；
@@ -239,7 +239,7 @@
   - 吞错改成报出来；
   - 缺值照原样，不各编各的数；
   - 改了的都留痕。
-- **刀十：军令承接**（F1–F3、F5）。
+- **刀十：军令承接**（G1–G3、G5）。
   - 拟任的主将不在了的令，不许一直挂着：作废，或者照常认回报、奉行时退回。刀一里写提议。
   - `basis` 比什么：只比跟这道令相干的几样（例：在途的军驻地变了，调往以外的令不作废）。刀一里写清比法，等仓主定。
   - 两处认所属照一个写法。
@@ -301,8 +301,8 @@ TM.FactionMembership.assignArmy(army, faction, opts)
 9. 不碰这些：
    - `web/tm-referee*.js`、`web/scripts/smoke-referee-*.js`、`web/scripts/lib-referee-stub.js`、`web/scripts/lib/referee-census.js`（裁判那边在做）；
    - `docs/guanben-roleplay-20260930/`（只读）；
-   - 「各方的账」那边的活（G 节），以及 `web/tm-faction-books.js`；
-   - `web/tm-army-march.js`（行军已收，G 节）；
+   - 「各方的账」那边的活（F 节），以及 `web/tm-faction-books.js`；
+   - `web/tm-army-march.js`（行军已收，F 节）；
    - 官方剧本 JSON（剧本数据只出方案）；
    - 发版、热更、ship，一律不碰。
 10. 中文名不翻成英文；不用 sed 整文件改写；不动行尾（`.gitattributes` 是 `* -text`，有的文件是 CRLF，比如 `tm-feudal.js`、`tm-feudal-warfare.js`、`tm-endturn-apply.js`）。改完数一下只有 LF 的行数，前后要一样。改含中文的段落，改前改后各数一次中文字数。

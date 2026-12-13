@@ -52,7 +52,7 @@
       + Math.abs(Number(f.strength) || 0)
       + (100 - (Number(f.stability) == null ? 100 : (Number(f.stability) || 0)))
       + (100 - (Number(f.morale) == null ? 100 : (Number(f.morale) || 0)))
-      + (f.suzerainFaction ? 50 : 0);
+      + (f.liege ? 50 : 0);
   }
   function _partySalience(ps) {
     if (!ps) return -1;
@@ -204,7 +204,7 @@
             ' 民心=' + (f.morale || 0) +
             ' 稳定=' + (f.stability || 0);
           if (f._collapsing) line += ' 【濒临崩溃】';
-          if (f.suzerainFaction) line += ' 宗主=' + f.suzerainFaction;
+          if (f.liege) line += ' 宗主=' + f.liege;
           stateLines.push(line);
         });
         if (_facOmit > 0) stateLines.push('  （另有 ' + _facOmit + ' 个次要势力数值从略——不可据此断言其不存在或已亡，仅未列其细目）');

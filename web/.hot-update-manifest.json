@@ -4636,8 +4636,8 @@
     },
     {
       "path": "tm-endturn-ai-context.js",
-      "sha256": "46c912ede1098999a1d270f78eea54600822546fb19cb45cf4071d63d598a5c7",
-      "size": 31572
+      "sha256": "1c9d8a0a7636d83787dacfcc8a0946da84dd6de0149e51ba1dc148770c0ef0cb",
+      "size": 31542
     },
     {
       "path": "tm-endturn-ai-helpers.js",
@@ -4731,8 +4731,8 @@
     },
     {
       "path": "tm-endturn-prompt.js",
-      "sha256": "9893365365eb564798527a5a445e125d62aeda16a8d146895dbf96c346e98b60",
-      "size": 373312
+      "sha256": "17ad28529f03b0e00170bee653bb7273f7ed4d995249718c8494320724df5a57",
+      "size": 373292
     },
     {
       "path": "tm-endturn-province.js",
@@ -6066,8 +6066,8 @@
     },
     {
       "path": "tm-relations.js",
-      "sha256": "dca56960d411b3d92436fecedc86da0e5e3f449d0edfa88addf047c6f29a21cc",
-      "size": 55274
+      "sha256": "7435c295d084863dfd76f20cdee34b3dad7e395ec2d1fbe61b406803f61f29b8",
+      "size": 55480
     },
     {
       "path": "tm-relief-governance-ui.js",
@@ -6226,7 +6226,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "6104841ee350535748faded7168afa7736b73e8c6ad7959ba89b4202b054be54",
+      "sha256": "6c915f1021b547d2e096cad74e83cc1b6b8889907dee162439ea0bd83dfde337",
       "size": 170694
     },
     {
@@ -6301,13 +6301,13 @@
     },
     {
       "path": "tm-three-systems-ext.js",
-      "sha256": "4767f37fea28719b6b0d5b1df43f8665d6326c73dba082877df3349279ff545a",
-      "size": 72940
+      "sha256": "e68362f518e6a2fe4ea450c7a6dfd21ebf4b45ecfac11476ccd0bd4c6e83750c",
+      "size": 73001
     },
     {
       "path": "tm-three-systems-ui.js",
-      "sha256": "23898aae026e50d63c7910c3fc34def6b92e67d5c1ab1e765542948661e3663f",
-      "size": 94477
+      "sha256": "5d03da0834d55b100efc0baf8979eb79926e57998c5ae6212bc637a0464eea61",
+      "size": 94457
     },
     {
       "path": "tm-tianji.js",

@@ -1210,7 +1210,7 @@
     html += '<div class="frp-section frp-columns"><div><h3>财政与隐患</h3><div class="frp-risk-list"><span>年入 ' + _fmtNum(de.annualTaxIncome || 0) + '</span><span>年军费 ' + _fmtNum(de.annualMilitaryCost || 0) + '</span><span class="' + _scoreTone(100 - (de.fiscalStress || 0)) + '">财政压力 ' + (de.fiscalStress || 0) + '</span><span class="' + (met.arrears ? 'bad' : '') + '">欠饷军 ' + met.arrears + '</span><span class="' + (met.privatizedRatio >= 0.4 ? 'warn' : '') + '">私兵化 ' + Math.round(met.privatizedRatio * 100) + '%</span></div></div>';
     html += '<div><h3>外交位置</h3><div class="frp-risk-list">';
     if (rel) html += '<span>' + esc(playerFac) + ' 对 ' + esc(fac.name) + '：' + esc(_relationLabel(rel)) + '</span><span>关系值 ' + (rel.value !== undefined ? rel.value : '未量化') + '</span>';
-    if (fac.suzerainFaction) html += '<span>宗主 ' + esc(fac.suzerainFaction) + '</span>';
+    if (fac.liege) html += '<span>宗主 ' + esc(fac.liege) + '</span>';
     if (Array.isArray(fac.vassals) && fac.vassals.length) html += '<span>附庸 ' + esc(fac.vassals.join('、')) + '</span>';
     html += '<span>' + esc(fac.diplomacyStance || fac.attitude || '无公开立场') + '</span></div></div></div>';
     html += '<div class="frp-section"><h3>近期动作</h3><div class="frp-timeline">';

@@ -2501,7 +2501,7 @@
           if (!f || !f.name) return;
           var line = '  · ' + f.name + '·阶段' + (f.lifePhase||'stable') + '·实力' + (f.strength||0) + '·合法性' + (f.legitimacy||0) + '·人口' + (f.population||0) + '·民心' + (f.morale||0) + '·稳定' + (f.stability||0);
           if (f._collapsing) line += '·【濒临崩溃】';
-          if (f.suzerainFaction) line += '·宗主=' + f.suzerainFaction;
+          if (f.liege) line += '·宗主=' + f.liege;
           _facLines.push(line);
         });
         if (_facLines.length) _tsBlock += '\n\n【势力运行时态】\n' + _facLines.join('\n');

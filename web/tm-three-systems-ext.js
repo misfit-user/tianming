@@ -22,8 +22,7 @@
     if (!f.faith) f.faith = '';
     // 外交姿态
     if (!f.diplomacyStance) f.diplomacyStance = 'neutral';        // aggressive/defensive/isolationist/expansionist/neutral
-    // 附庸宗主关系(补 v2 字段·liege 已有)
-    if (!f.suzerainFaction) f.suzerainFaction = f.liege || null;  // 宗主势力名
+    // 附庸宗主关系：宗主只记 liege 一处（封臣那本的称臣、脱离改它），不另抄一份（旧的 suzerainFaction 抄本称臣、脱离都不跟，过回合的局势照它报错宗主）
     if (!f.vassalType) f.vassalType = null;                       // tribute/protectorate/puppet/ally
     // 兼容老数据·territory(单数字符串) → territories(数组)
     if (!Array.isArray(f.territories)) {
@@ -700,7 +699,7 @@
           morale: f.morale || 50,
           stability: f.stability || 50,
           provinces: (f.provinceIds||[]).slice(0, 4).join('、'),
-          suzerain: f.suzerainFaction || '',
+          suzerain: f.liege || '',
           vassals: (f.vassals||[]).slice(0, 3).join('、')
         };
       });

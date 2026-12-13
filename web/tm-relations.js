@@ -1022,8 +1022,11 @@ function _applyDiploResourceConsequence(facA, facB, type, extra) {
       fB._absorbedBy = facA; fB._absorbedTurn = (typeof GM !== 'undefined' && GM.turn) || 0; fB.strength = 0; fB.provinceIds = [];
       eb(facA + '并吞' + facB + '·其疆土部众归并');
     }
-  } else if (type === 'recognize_independence') {  // 承认独立:facB 脱离附庸(领土留其自身)
-    if (fB) { fB.suzerainFaction = ''; fB._independentTurn = (typeof GM !== 'undefined' && GM.turn) || 0; eb(facA + '承认' + facB + '独立·解除附庸'); }
+  } else if (type === 'recognize_independence') {  // 承认独立:facB 脱离附庸(领土留其自身)·宗藩经封臣那本解(宗主只记 liege 一处)，facA 不是它宗主的只记承认
+    if (fB) {
+      var freed = fB.liege === facA && typeof breakVassalage === 'function' && breakVassalage(facB) === true;
+      fB._independentTurn = (typeof GM !== 'undefined' && GM.turn) || 0; eb(facA + '承认' + facB + '独立' + (freed ? '·解除附庸' : ''));
+    }
   }
 }
 

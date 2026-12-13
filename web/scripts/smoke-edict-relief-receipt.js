@@ -138,4 +138,23 @@ for(const head of ['暂未','未曾','昨曾','有司奏请','奏请','有司建
 tests.push({name:'多省仅一处可识别也不独断实拨',fn(){
   const {G,c}=setup(short+'、河南');c._endTurn_collectInput();funds(G,0);
 }});
+for(const [scope,price,tier] of [['州县','五万','county'],['一省','十五万','regional'],['普天','五十万','national']]){
+  tests.push({name:'开仓菜单'+scope+'按档执行且不另发赈款',fn(){
+    const text='开仓赈济'+scope+'，由帑廪拨赈款约'+price+'两以济饥民。着户部即行勘灾散赈，毋使流离。';
+    const {G,c}=setup(text);const calls=[];
+    const invoke=c.GuokuEngine.Actions.openGranary;
+    c.GuokuEngine.Actions.openGranary=function(scale){calls.push(scale);return invoke.apply(this,arguments);};
+    c._endTurn_collectInput();assert.deepEqual(calls,[tier]);assert.equal((G.transferOrders||[]).length,0);
+    for(const altered of ['不得'+text,text.replace(price,'三万'),text.replace(scope,'陕西')])
+      assert(!c.extractEdictFiscalActions(altered).some(a=>a.type==='openGranary'));
+  }});
+}
+tests.push({name:'结构化赈款简称也不越过本方区划或否决',fn(){
+  const {G,c}=setup();const ctx={source:'ai-structured-policy',field:'central_local_actions',expectedType:'central_local_finance'};
+  c.TM.AIChange.PathUtils.findDivisionByNameFuzzy=()=>({id:'foreign',name:'河南布政使司'});
+  for(const [text,region] of [['诏令：下拨河南银40000两赈济水灾。','河南'],['不得下拨陕西银40000两赈济水灾。','陕西']]){
+    const r=c.EdictParser.tryExecute(text,{action:'transfer_to_region',region,amount:40000,purpose:'disaster_relief'},ctx);assert(!r.ok);
+  }
+  funds(G,0);assert.equal((G.transferOrders||[]).length,0);
+}});
 h.run(tests);

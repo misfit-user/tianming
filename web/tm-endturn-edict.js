@@ -1331,14 +1331,17 @@ function extractEdictFiscalActions(edictText) {
   // 开仓赈济（一次性花库银济灾）
   // 明示银钱的赈令无论成功、待核或被拒，都不可回退到默认开仓档。
   var granaryText = String(edictText).split(/[。；;！!\n]/).filter(function(s) {
+    // 户部菜单的三档开仓建议有固定的估价说明，不属于另行拨给某地的赈款。
+    // 匹配完整档位与原定估价，玩家改过金额、地区或语气后仍走赈款校验。
+    if (/^(?:(?:诏令|诏书)[：:]|【(?:诏书|诏令|经济)】)?开仓赈济(?:州县，由帑廪拨赈款约五万|一省，由帑廪拨赈款约十五万|普天，由帑廪拨赈款约五十万)[两贯钱文]以济饥民$/.test(s.trim())) return true;
     var grant = typeof EdictParser !== 'undefined' && EdictParser.reliefGrant
       ? EdictParser.reliefGrant(s) : /赈济|赈灾|赈恤|救荒/.test(s) && /银|帑|拨款|拨付|钱款|[0-9一二两三四五六七八九十百千万亿]\s*[两贯文]/.test(s);
     return !grant && !/不得|禁止|严禁|取消|暂缓|不准|不许|不可|勿|拟|计划|考虑|是否|[？?]/.test(s);
   }).join('。');
   if (/开仓|赈济|赈灾|放粮/.test(granaryText)) {
     var scale = 'regional';
-    if (/普天|天下|举国|全国/.test(text)) scale = 'national';
-    else if (/州县|一州|一县/.test(text)) scale = 'county';
+    if (/普天|天下|举国|全国/.test(granaryText)) scale = 'national';
+    else if (/州县|一州|一县/.test(granaryText)) scale = 'county';
     out.push({ type: 'openGranary', tier: scale, raw: '开仓·' + scale });
   }
   // 借贷（一次性举债·金额带进措辞）

@@ -566,7 +566,7 @@
     return /赈济|赈灾|赈恤|救荒/.test(text) && /银|帑|拨款|拨付|钱款|[0-9一二两三四五六七八九十百千万亿]\s*[两贯文]/.test(text);
   }
   // 金额明确的赈款只认本方现有区划，不将“不知何地”回退到唯一省份或硬编码别名。
-  function reliefRegion(G, text) {
+  function reliefRegion(G, text, params) {
     var hits=new Map(), seen=new Set(), home=G.adminHierarchy&&G.adminHierarchy.player;
     function visit(node) {
       if(!node||typeof node!=='object'||seen.has(node))return;
@@ -578,6 +578,14 @@
     }
     if(home)visit(home.divisions||home.children);
     else {
+      // 旧世界可能只在统一的区划查询中记录简称。只接纳结构化调拨明确指定且正文同名的本地方向。
+      var ctx=params._edictContext||{}, named=String(params.region||params.regionName||params.targetRegion||'').trim();
+      var paths=global.TM&&global.TM.AIChange&&global.TM.AIChange.PathUtils;
+      if(ctx.source==='ai-structured-policy'&&ctx.field==='central_local_actions'&&named.length>=2&&
+          text.indexOf(named)>=0&&paths&&typeof paths.findDivisionByNameFuzzy==='function'){
+        var resolved=paths.findDivisionByNameFuzzy(G,named);
+        if(resolved&&resolved.id&&String(resolved.id)===String(params.regionId))visit(resolved);
+      }
       if(Array.isArray(G.adminHierarchy))visit(G.adminHierarchy);
       if(Array.isArray(G.regions))visit(G.regions);
       var regions=G.fiscal&&G.fiscal.regions;
@@ -731,7 +739,7 @@
       if (params.purpose==='disaster_relief' && reliefGrant(text) && !(params._edictContext||{}).structured) {
         if(/(?:先前|前次|上回|上月|上次|昨日|曾经|业已|已(?:经)?(?:发|拨|给|支)|奏报[：:]|奏称|查明|查问|查验|严禁|撤回|取消|停发|停止|暂且|暂勿|勿再|不再|不得|不可|勿|禁止|暂缓|暂不|无需|不予|不发|不拨|拟|计划|考虑|是否|若|如果|待.{1,12}后|[？?])|[-−负]\s*[\d一二三四五六七八九十百千万亿]/.test(text))
           return {ok:false,reason:'赈济指令含转述、否定、计划或待决条件，尚未扣款'};
-        var dest=reliefRegion(G,text);
+        var dest=reliefRegion(G,text,params);
         if(!dest)return {ok:false,reason:'赈济区域不明确，尚未扣款'};
         params.regionId=dest.id;params.regionName=dest.name;
         var native=global.TM&&global.TM.NativeWorld;

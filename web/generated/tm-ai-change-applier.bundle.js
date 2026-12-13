@@ -1701,7 +1701,7 @@
     function _runConsistencyValidator(applied, aiOutput, name, fn) {
       return _modules.reconcile._runConsistencyValidator.apply(this, arguments);
     }
-    function _applyAITurnChangesUnsafe(aiOutput) {
+    function _applyAITurnChangesUnsafe(aiOutput, submittedBattle) {
       var G = global.GM;
       if (!G) return { ok: false };
       if (!aiOutput || typeof aiOutput !== "object") return { ok: false };
@@ -1757,8 +1757,13 @@
           applied.failed.push({ taxReform: tr, reason: e && e.message || "exception" });
         }
       });
+      var militaryOpts = { failed: applied.failed, applied, lossBattles: [aiOutput.battleResult || submittedBattle] };
+      function battleCheckedPaths(field) {
+        var rows = aiOutput[field];
+        return _Army && _Army.prepareBattlePaths ? _Army.prepareBattlePaths(G, rows, field, militaryOpts) : rows;
+      }
       if (typeof _applyDeclaredPathChanges === "function") {
-        applied.changes += _applyDeclaredPathChanges(G, aiOutput.changes, G._turnReport, applied.failed);
+        applied.changes += _applyDeclaredPathChanges(G, battleCheckedPaths("changes"), G._turnReport, applied.failed, militaryOpts);
       } else if (Array.isArray(aiOutput.changes) && aiOutput.changes.length) {
         applied.failed.push({ field: "changes", reason: "path dispatcher unavailable" });
       }
@@ -2021,10 +2026,10 @@
       if (aiPolicyActionCount > 0) applied.semantic.ai_policy_actions = aiPolicyActionCount;
       var militaryChangeCount = 0;
       if (Array.isArray(aiOutput.military_changes)) {
-        militaryChangeCount += _applyAIArmyChangeList(aiOutput.military_changes, "military_changes", { failed: applied.failed });
+        militaryChangeCount += _applyAIArmyChangeList(aiOutput.military_changes, "military_changes", militaryOpts);
       }
       if (Array.isArray(aiOutput.army_changes)) {
-        militaryChangeCount += _applyAIArmyChangeList(aiOutput.army_changes, "army_changes", { failed: applied.failed });
+        militaryChangeCount += _applyAIArmyChangeList(aiOutput.army_changes, "army_changes", militaryOpts);
       }
       if (militaryChangeCount > 0) applied.semantic.military_changes = militaryChangeCount;
       var procureCount = 0;
@@ -2709,7 +2714,7 @@
       });
       if (projectCount > 0) applied.semantic.project_updates = projectCount;
       var anyPathCount = 0;
-      _eachAIRow(aiOutput, "anyPathChanges", aiOutput.anyPathChanges, applied, function(apc) {
+      _eachAIRow(aiOutput, "anyPathChanges", battleCheckedPaths("anyPathChanges"), applied, function(apc) {
         if (!apc || !apc.path) return;
         if (_isPathBlocked(apc.path)) {
           applied.failed.push({ anyPath: apc.path, reason: "blocked" });
@@ -2719,7 +2724,7 @@
         var anyOp = apc.op == null || apc.op === "" ? "set" : String(apc.op).toLowerCase();
         if (anyOp === "push") {
           if (!Object.prototype.hasOwnProperty.call(apc, "value")) result = { ok: false, reason: "push requires value" };
-          else result = _applyPathPush(G, apc.path, apc.value);
+          else result = _applyPathPush(G, apc.path, apc.value, apc, militaryOpts);
         } else if (anyOp === "delta") {
           var anyDelta = Object.prototype.hasOwnProperty.call(apc, "delta") ? apc.delta : apc.value;
           if (typeof anyDelta !== "number" || !isFinite(anyDelta)) result = { ok: false, reason: "delta must be a finite number" };
@@ -7612,6 +7617,7 @@
       var G = global.GM;
       var P0 = global.P;
       if (!G || !aiOutput || typeof aiOutput !== "object") return { ok: false, applied: { failed: [{ reason: "invalid GM/AI output" }] } };
+      var submittedBattle = aiOutput.battleResult;
       var perItem = aiOutput._commitMode === "per-item";
       var preflightDropped = [];
       if (aiOutput._strictValidation === true) {
@@ -7652,7 +7658,7 @@
           gSnapshot.linkPeer(pSnapshot);
           pSnapshot.linkPeer(gSnapshot);
         }
-        var result = _applyAITurnChangesUnsafe(aiOutput);
+        var result = _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
         result = result && typeof result === "object" ? result : { ok: false, applied: { failed: [{ reason: "applier returned no result" }] } };
         result.applied = result.applied || { failed: [] };
         result.applied.failed = Array.isArray(result.applied.failed) ? result.applied.failed : [];

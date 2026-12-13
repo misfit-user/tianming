@@ -223,23 +223,44 @@
     var nm = input && (input.armyName || input.name);
     if (!nm) return { ok: false, reason: '缺 armyName(军队名)' };
     var change = { armyName: nm };
+    ['battleId','sourceBattleId','sourceKind','effectId'].forEach(function(k) { if (input[k] != null) change[k] = input[k]; });
+    ['armyId','id','army_id','name','army','reason','factionId','owner','ownerFactionId','factionName'].forEach(function(k) {
+      if (input[k] != null) change[k] = input[k];
+    });
     if (input.action) change.action = input.action;                       // create 创建 / 其余更新
+    var armyOpts = { world: gm, source:'agent.command_army', followupLosses:true };
     if (input.soldiersDelta != null) change.soldiers_delta = input.soldiersDelta; // canonical delta，不再静默丢掉camelCase
     else if (input.soldiers != null) {
-      var targetArmy = root.TM && root.TM.AIChange && root.TM.AIChange.Army && root.TM.AIChange.Army.findArmyForAIChange(gm, nm);
+      // 绝对兵额也要用同一支军换算增量，不能拿同名首军的旧额计价。
+      var api = root.TM && root.TM.AIChange && root.TM.AIChange.Army;
+      var targetArmy = input.action !== 'create' && api && api.findArmyForRecruitment(gm, nm, input);
       if (input.action === 'create') change.soldiers = input.soldiers;
-      else if (targetArmy) change.soldiers_delta = Number(input.soldiers) - Number(targetArmy.soldiers != null ? targetArmy.soldiers : targetArmy.strength || 0);
-      else return { ok: false, reason: '未找到需要设定兵力的军队·' + nm };
+      else if (targetArmy) {
+        // 由绝对额换算成零或负增量时，写口也须落到这同一支军，不能重新按名取首军。
+        if (targetArmy.id != null && String(targetArmy.id).trim()) armyOpts.armyId = String(targetArmy.id);
+        else if (api.findArmyForAIChange(gm, nm) !== targetArmy) return { ok: false, reason: '同名军无唯一军号，未改兵额·' + nm };
+        change.soldiers_delta = Number(input.soldiers) - Number(targetArmy.soldiers != null ? targetArmy.soldiers : targetArmy.strength || 0);
+      } else return { ok: false, reason: '未找到需要设定兵力的军队·' + nm };
     }
     if ((input.soldiersDelta != null && !isFinite(Number(input.soldiersDelta))) || (input.soldiers != null && (!isFinite(Number(input.soldiers)) || Number(input.soldiers) < 0))) return { ok: false, reason: '兵额须为有效非负数，增减须为有效数值' };
     if (input.location != null) change.location = input.location;          // 调动移防
     if (input.commander != null) change.commander = input.commander;       // 改将
     if (input.state != null) change.state = input.state;                   // 解散='disbanded' 等
     if (input.faction != null) change.faction = input.faction;
-    var res; try { res = fn(change, {}); } catch (e) { _recordFail(gm, 'army', nm, 'engine 异常:' + (e && e.message)); return { ok: false, reason: 'engine 异常:' + (e && e.message) }; }
+    var res; try { res = fn(change, armyOpts); } catch (e) { _recordFail(gm, 'army', nm, 'engine 异常:' + (e && e.message)); return { ok: false, reason: 'engine 异常:' + (e && e.message) }; }
     if (res && res.ok === false) { _recordFail(gm, 'army', nm, res.reason || '军令失败'); return { ok: false, reason: res.reason || '军令失败' }; }
+    if (res && res.lossReceipt && (res.lossReceipt.reason || res.lossReceipt.duplicate)) {
+      delete change.soldiers_delta;
+      if (res.lossReceipt.reason) {
+        _recordFail(gm, 'army', nm, res.lossReceipt.reason);
+        if (!res.changed) return { ok:false, reason:res.lossReceipt.reason };
+      }
+    }
     if (res && res.changed === false) return { ok: true, changed: false, path: 'armies/' + nm };
     _report(gm, { type: 'change', path: 'armies/' + nm, new: _brief(change), reason: (input.reason || '') + '·军令', turn: gm.turn || 0, _agent: true, _op: 'army' });
+    if (res && res.lossReceipt && res.lossReceipt.reason) {
+      return { ok:true, partial:true, changed:true, verified:false, path:'armies/' + nm, reason:res.lossReceipt.reason };
+    }
     return { ok: true, path: 'armies/' + nm };
   }
 
@@ -681,7 +702,7 @@
     { name: 'adjust_fiscal_item', description: '增/改/停/删收入支出流水项(开税源/砍军费/设年例·走财政引擎立即作用余额·勿裸改guoku)。kind=income/expense·action=add(默认)/update/stop/remove·target=guoku(默认)/neitang/province:地名·amount金额(增改需正)·recurring年例。', parameters: { type: 'object', properties: { kind: { type: 'string', description: 'income收入/expense支出' }, action: { type: 'string', description: 'add/update/stop/remove' }, target: { type: 'string', description: 'guoku/neitang/province:地名' }, name: { type: 'string', description: '项目名(如盐税/辽东军费)' }, category: { type: 'string' }, amount: { type: 'number' }, resource: { type: 'string', description: 'money(默认)/grain/cloth' }, recurring: { type: 'boolean' }, reason: { type: 'string' } }, required: ['kind'] } },
     // ── ② 军事指挥 ③ 外交战和(走真引擎) ──
     { name: 'resolve_battle', description: '登记实际发生的一场战斗，亲征开启时排队等待玩家裁决，否则结算。battleResult须含唯一battleId、胜败势力、真实攻守军队引用、伤亡，可含占领和将领命运。同场不可另用command_army扣伤亡或先改占领；行军/疾病损耗不是战斗。', parameters: { type: 'object', properties: { battleResult: { type: 'object', properties: { battleId: { type: 'string' }, winnerFactionId: { type: 'string' }, loserFactionId: { type: 'string' }, attackerArmyId: { type: 'string' }, defenderArmyId: { type: 'string' }, casualties: { type: 'object', properties: { attacker: { type: 'number' }, defender: { type: 'number' } } }, affectedArmies: { type: 'array', items: { type: 'object' } }, occupiedCityIds: { type: 'array', items: { type: 'string' } }, commanderFate: { type: 'object' } }, required: ['battleId','winnerFactionId','loserFactionId','attackerArmyId','defenderArmyId','casualties'] } }, required: ['battleResult'] } },
-    { name: 'command_army', description: '军事指挥:募兵/调动/改将/创建/解散(走军队引擎·勿裸改armies)。armyName军名·soldiersDelta兵力增减·location移防·commander主将·action=create创建·state=disbanded解散。', parameters: { type: 'object', properties: { armyName: { type: 'string' }, soldiersDelta: { type: 'number' }, soldiers: { type: 'number' }, location: { type: 'string' }, commander: { type: 'string' }, action: { type: 'string' }, state: { type: 'string' }, faction: { type: 'string' }, reason: { type: 'string' } }, required: ['armyName'] } },
+    { name: 'command_army', description: '军事指挥:募兵/调动/改将/创建/解散(走军队引擎·勿裸改armies)。armyName军名·同名须给armyId或faction·action=recruit募兵·soldiersDelta兵力增减·location移防·commander主将·action=create创建·state=disbanded解散。战损只交resolve_battle；独立减员用sourceKind:attrition和独立effectId。', parameters: { type: 'object', properties: { sourceKind: { type:'string' }, effectId: { type:'string' }, battleId: { type:'string' }, sourceBattleId: { type:'string' }, armyName: { type: 'string' }, armyId: { type: 'string' }, id: { type: 'string', description: '军号旧别名' }, factionId: { type: 'string' }, soldiersDelta: { type: 'number' }, soldiers: { type: 'number' }, location: { type: 'string' }, commander: { type: 'string' }, action: { type: 'string' }, state: { type: 'string' }, faction: { type: 'string' }, reason: { type: 'string' } }, required: ['armyName'] } },
     { name: 'diplomatic_action', description: '外交战和(走外交引擎·勿裸改activeWars/stance):action=declare_war宣战(attacker/defender·可casusBelli)/make_peace议和(warId 或 attacker+defender定位)/set_relation设邦交(from/to + value绝对值或delta增减或type关系)。', parameters: { type: 'object', properties: { action: { type: 'string', description: 'declare_war/make_peace/set_relation' }, attacker: { type: 'string' }, defender: { type: 'string' }, casusBelli: { type: 'string' }, warId: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, value: { type: 'number' }, delta: { type: 'number' }, type: { type: 'string' }, reason: { type: 'string' } }, required: ['action'] } },
     // ── ④ 建筑工程 ① 行政区划改制 ──
     { name: 'building_project', description: '原诏书营造案必须带 requestId、decision(approve/defer/reject)、reason，原案费用/工期/效果可引用，不另扣同笔国库。非营造案的世界自走工程仍用action=start/demolish + region地块名 + name工程名 + turns工期 + cost耗费。', parameters: { type: 'object', properties: { requestId: { type: 'string' }, decision: { type: 'string', enum: ['approve','defer','reject'] }, action: { type: 'string', description: 'start/demolish' }, region: { type: 'string', description: '地块名' }, name: { type: 'string', description: '工程名' }, turns: { type: 'number' }, cost: { type: 'number' }, level: { type: 'number' }, category: { type: 'string' }, description: { type: 'string' }, judgedEffects: { type: 'string' }, effectsStructured: { type: 'object' }, reason: { type: 'string' } }, anyOf: [{required:['requestId']},{required:['region']}] } },
@@ -777,6 +798,10 @@
     var reportAfter = gm && Array.isArray(gm._agentWriteLog) ? gm._agentWriteLog.length : 0;
     if (r && r.ok && r.changed == null) r.changed = reportAfter > reportBefore;
     if (r && r.ok && r.verified == null) r.verified = true;
+    if (name === 'command_army' && r.partial) {
+      return { ok:true, partial:true, changed:true, verified:false, name:name, path:r.path, result:r,
+        text:'军令部分落地：' + r.path + ' 的其他变动已记录，兵数未另扣：' + r.reason };
+    }
     var text = r.deferred ? (r.summary || '✓ 战斗已登记，待玩家亲征或委任后结算；尚未扣兵/占领，不得重复写同场后果。') : r.ok
       ? (r.changed === false
         ? '○ 无需改 ' + (r.path || input.path || r.target || r.region || name) + '（当前值已满足·不计为落地）'

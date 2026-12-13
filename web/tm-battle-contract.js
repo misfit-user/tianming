@@ -26,8 +26,9 @@
     var p = global.P || {};
     return battleFactionName((p.playerInfo && (p.playerInfo.factionName || p.playerInfo.factionId)) || (G && (G.playerFactionName || G.playerFaction || G.playerFactionId)), G);
   }
-  function battleArmyRef(entry) {
-    return entry && (entry.armyId || entry.id || entry.army || entry.name || entry.ref || entry.armyRef || entry.target || entry.commander) || '';
+  function battleArmyRef(entry, forSettlement) {
+    // 参战校验还认 commander；实际逐军落账的 _applyArmyEntry 不以该字段代指军队。
+    return entry && (entry.armyId || entry.id || entry.army || entry.name || entry.ref || entry.armyRef || entry.target || (!forSettlement && entry.commander)) || '';
   }
   // 同一解析口供SC18校验、亲征入队、原战果写回使用；不按整势力凭空补军。
   function battleParticipants(br, G) {
@@ -98,6 +99,55 @@
     contactErrors(br, G).forEach(function(e) { errors.push(e); });
     return { ok: !errors.length, errors: errors };
   }
+  // 只判断是否应由战果管这笔减员，绝不提前跑引擎。null 表示结算时可能补算。
+  function pendingBattleLoss(br, part, root) {
+    var side = String(part.side || '').toLowerCase();
+    if (Array.isArray(br.affectedArmies) && br.affectedArmies.length) {
+      var index = br.affectedArmies.indexOf(part.entry);
+      if (index < 0 || !battleArmyRef(part.entry, true)) return 0; // 顶层参战号和只有主帅的条目不另扣兵
+      var direct = ms.entryLoss(part.entry, side);
+      if (direct !== null) return Math.max(0, Math.round(direct));
+      // 同侧总数只供首个能落账的军兜底。前军明报（含零）或省略，都会用掉这个默认值。
+      for (var i = 0; i < index; i++) {
+        var prior = br.affectedArmies[i];
+        if (prior && typeof prior === 'object' && String(prior.side || '').toLowerCase() === side &&
+            _findArmy(battleArmyRef(prior, true), root || _root())) return 0;
+      }
+    }
+    if (side !== 'attacker' && side !== 'defender') return 0;
+    function loss(key) {
+      var n = Number((br.casualties || {})[key]);
+      return isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+    }
+    var stated = loss(side);
+    if (!stated && (!loss('attacker') && !loss('defender') ||
+        side === 'attacker' && (Number(br.fortLevel) > 0 || br.terrain && br.terrain !== 'plains')) &&
+        _findArmy(br.attackerArmyId || br.attackerArmy || br.attacker, root) &&
+        _findArmy(br.defenderArmyId || br.defenderArmy || br.defender, root)) return null;
+    return stated;
+  }
+
+  // 接战校验可凭主帅认军且同军只列一次；这里须和 _applyArmyEntry 一样，逐条认实际要写的军。
+  function pendingArmyLossRows(br, army, G) {
+    var rows = [];
+    if (!br || !army) return rows;
+    G = G || _root();
+    if (Array.isArray(br.affectedArmies) && br.affectedArmies.length) {
+      br.affectedArmies.forEach(function(entry) {
+        if (!entry || typeof entry !== 'object') return;
+        var ref = battleArmyRef(entry, true);
+        if (!ref || _findArmy(ref, G) !== army) return;
+        rows.push({ loss:pendingBattleLoss(br, { entry:entry, side:entry.side }, G), effectId:entry.effectId });
+      });
+    } else {
+      ['attacker', 'defender'].forEach(function(side) {
+        if (_findArmy(br[side+'ArmyId'] || br[side+'Army'] || br[side], G) === army)
+          rows.push({ loss:pendingBattleLoss(br, { side:side }, G) });
+      });
+    }
+    return rows;
+  }
+
   function findSettledBattle(br, G) {
     var id = br && (br.battleId || br.id);
     return id && ((G && G.battleHistory) || []).find(function(r) { return r && String(r.battleId) === String(id) && Number(r.turn || 0) === Number(G.turn || 0); });
@@ -298,6 +348,7 @@
     return out;
   }
   Object.assign(ms, { battleParticipants:battleParticipants, battleFactionName:battleFactionName, battlePlayerFaction:battlePlayerFaction,
+    pendingBattleLoss:pendingBattleLoss, pendingArmyLossRows:pendingArmyLossRows,
     validateBattleResult:validateBattleResult, ensureBattleId:ensureBattleId, findSettledBattle:findSettledBattle, turnBattleCasualties:turnBattleCasualties, consumeBattleResults:consumeBattleResults, dispatchComputedBattle:dispatchComputedBattle,
     battleTerrainKey:battleTerrainKey, battleVictors:battleVictors, honorBattleVictors:honorBattleVictors, honorBattleScale:honorScale, BATTLE_HONOR:HONOR,
     battleBandSide:bandSideFaction });

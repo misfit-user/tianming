@@ -1330,7 +1330,7 @@ EndTurnHooks.register('before', function() {
     return out;
   }
   function _stateKeys(f) {
-    var keys = ['id','name','type','leader','goal','shortGoal','resources','culture','mainstream','territory','territories','activityAreas','controlledDivisions','strength','economy','militaryStrength','attitude','playerRelation','cohesion','relations','capital','color'];
+    var keys = ['id','name','type','leader','goal','shortGoal','resources','culture','mainstream','territory','territories','activityAreas','controlledDivisions','strength','economy','militaryStrength','attitude','cohesion','capital','color'];
     var out = {};
     keys.forEach(function(k){ if (f && f[k] != null && f[k] !== '') out[k] = f[k]; });
     return out;
@@ -1415,7 +1415,15 @@ EndTurnHooks.register('before', function() {
       _arr(sc.extForces).forEach(function(f){ _addFaction(map, f, 'scenario[' + i + '].extForces', p, opts); });
     });
     var list = Object.keys(map).map(function(k){ return map[k]; });
-    list.forEach(function(x){ x.hasAi = Object.keys(x.ai || {}).length > 0; x.sources = Array.from(new Set(x.sources)); });
+    list.forEach(function(x){
+      x.hasAi = Object.keys(x.ai || {}).length > 0;
+      x.sources = Array.from(new Set(x.sources));
+      if (!gm.factionRelationsMap) return;
+      var live = x.rawRefs.find(function(r){ return _arr(gm.facs).indexOf(r) >= 0; });
+      if (!live) return;
+      var rel = TMNS.Factions.relationTo(live,gm,undefined,p);
+      if (rel != null) x.state.playerRelation = rel;
+    });
     list.sort(function(a, b) {
       if (a.hasAi !== b.hasAi) return a.hasAi ? -1 : 1;
       return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');

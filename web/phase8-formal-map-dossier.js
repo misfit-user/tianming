@@ -1652,7 +1652,7 @@
     if (!relations || typeof relations !== 'object' || Array.isArray(relations)) return [];
     return Object.keys(relations).filter(function(k){ return isFinite(Number(relations[k])); }).map(function(k){
       var n = Number(relations[k]);
-      return bkBangRow(k, n >= 50 ? 'meng' : (n < 0 ? 'di' : 'zhong'), '亲疏 ' + n);
+      return bkBangRow(k, n < 0 ? 'di' : 'zhong', '旧载亲疏 ' + n);
     });
   }
   // historicalEvents [{event, impact}] → 年表行
@@ -1702,23 +1702,28 @@
       if (Array.isArray(v)) v.forEach(function(x){ rows.push(bkBangRow(typeof x === 'object' ? firstValue(x.name, ppValue(x)) : x, rel, typeof x === 'object' ? firstValue(x.note, x.attitude, '') : '')); });
       else rows.push(bkBangRow(ppValue(v), rel, ''));
     }
-    many(f.allies, 'meng');
-    many(f.enemies, 'di');
-    many(f.neutrals, 'zhong');
-    // 势力级 relations {名: 亲疏分} → 同列印泥条·不再流水 dump
-    var relRows = bkRelationRows(f.relations);
+    var live = !!(window.GM && GM.factionRelationsMap && _hasRelationView(GM)), relRows = [];
+    if (live) {
+      relRows = TM.Factions.diplomacyRows(f,GM).map(function(r){ return bkBangRow(r.name,r.kind,r.note); });
+    } else {
+      // 剧本未开局时的静态谱牒预览，不能回填正式盟约。
+      many(f.allies, 'meng');
+      many(f.enemies, 'di');
+      many(f.neutrals, 'zhong');
+      relRows = bkRelationRows(f.relations);
+    }
     relRows.forEach(function(x){ rows.push(x); });
     var html = rows.filter(Boolean).join('');
     var attitudeObj = f.attitude && typeof f.attitude === 'object' ? f.attitude : null;
     var spies = f.knownSpies && typeof f.knownSpies === 'object' && !Array.isArray(f.knownSpies) ? f.knownSpies : null;
     var thLines = Array.isArray(f.offendThresholds) ? bkThresholdLines(f.offendThresholds) : '';
     var extra = bkLan([
-      relRows.length ? '' : bkRow('关系', f.relations),
+      live || relRows.length ? '' : bkRow('剧本关系', f.relations),
       attitudeObj ? bkRow('自居', attitudeObj.self) : bkRow('态度', firstValue(f.attitudeDetail, f.attitude)),
-      attitudeObj ? bkRow('所敌', attitudeObj.enemies, 'zhu') : '',
-      attitudeObj ? bkRow('所盟', attitudeObj.allies) : '',
-      attitudeObj ? bkRow('所持中立', attitudeObj.neutrals) : '',
-      bkRow('与本朝', f.playerRelation),
+      !live && attitudeObj ? bkRow('所敌', attitudeObj.enemies, 'zhu') : '',
+      !live && attitudeObj ? bkRow('所盟', attitudeObj.allies) : '',
+      !live && attitudeObj ? bkRow('所持中立', attitudeObj.neutrals) : '',
+      live ? bkRow('与己方', TM.Factions.relationTo(f,GM)) : bkRow('剧本旧载',f.playerRelation),
       thLines ? '' : bkRow('冒犯阈值', f.offendThresholds),
       bkRow('内部派系', f.internalParties),
       bkRow('党派关系', f.partyRelations),
@@ -1784,7 +1789,8 @@
     var p = factionProfile(f, key, r);
     var name = firstValue(f.label, f.name, f.scenarioFactionName, r && ownerName(r), key, '未名势力');
     var attitudeObj = f.attitude && typeof f.attitude === 'object' ? f.attitude : null;
-    var attitudeText = firstValue(attitudeObj ? attitudeObj.self : f.attitude, f.playerRelation);
+    var score = window.GM && GM.factionRelationsMap && _hasRelationView(GM) ? TM.Factions.relationTo(f,GM) : null;
+    var attitudeText = score == null ? (attitudeObj ? attitudeObj.self : f.attitude) : '亲疏 ' + score;
     var head = bkHead({
       seal: shortText(f.short || name, 2) + '印', round: true, kind: '谱 牒',
       name: name, sub: firstValue(f.type, f.factionType, '势力'), desc: firstValue(f.description, f.desc, f.note),

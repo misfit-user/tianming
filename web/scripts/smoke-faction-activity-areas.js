@@ -172,6 +172,8 @@ function loadVm(gm, extra) {
     mapData: { regions: [{ id: 'r_bj', name: '京师', owner: '明朝廷' }] }
   };
   const ctx = loadVm(gm, { _ltIsRouteBlocked: () => false });
+  require('./lib-faction-views-runtime').install(ctx);
+  ctx.TM.Factions.migratePerspective(gm,ctx.P);
   vm.runInContext(fs.readFileSync(path.join(WEB, 'tm-hongyan-office.js'), 'utf8'), ctx, { filename: 'tm-hongyan-office.js' });
   const safeMizhi = vm.runInContext('_ltIsSafePath({ fromLocation: "京师", toLocation: "米脂" })', ctx);
   const safeNanjing = vm.runInContext('_ltIsSafePath({ fromLocation: "京师", toLocation: "南京" })', ctx);
@@ -180,6 +182,7 @@ function loadVm(gm, extra) {
 
   // AI 简报（tm-endturn-core.js FactionAIBridge.formatForPrompt）
   const coreCtx = loadVm(gm, { EndTurnHooks: { register() {}, registerFragment() {} }, GameHooks: { on() {} }, _$: () => ({ style: {}, classList: { add(){}, remove(){} } }) });
+  require('./lib-faction-views-runtime').install(coreCtx);
   vm.runInContext(fs.readFileSync(path.join(WEB, 'tm-endturn-core.js'), 'utf8'), coreCtx, { filename: 'tm-endturn-core.js' });
   const promptOut = coreCtx.TM.FactionAiMainloopBridge.formatForPrompt(gm, { playerInfo: { factionName: '明朝廷' } });
   ok(typeof promptOut === 'string' && promptOut.includes('[流动 · 活动于：陕北饥民流动区（米脂、延安）]'), 'AI 势力简报标为「流动」并列出活动范围: ' + promptOut);
@@ -201,6 +204,9 @@ function loadVm(gm, extra) {
       TM: {}
     }
   };
+  ctx.SettlementPipeline={register(){}};
+  vm.runInContext(fs.readFileSync(path.join(WEB, 'tm-feudal-warfare.js'),'utf8'),ctx,{filename:'tm-feudal-warfare.js'});
+  Object.assign(realmCtx.window,{TM:ctx.TM,_tmIsPlayerFaction:ctx._tmIsPlayerFaction});
   realmCtx.globalThis = realmCtx;
   vm.createContext(realmCtx);
   vm.runInContext(bundled, realmCtx, { filename: 'realm.bundle.cjs' });

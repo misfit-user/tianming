@@ -2,6 +2,7 @@
 // Generated mechanically from the former reconcile classic-script fragment.
 // Cross-fragment calls are explicit factory dependencies rather than a global bucket.
 import { createAtomicSnapshot } from './atomic-snapshot.js';
+import { factionBatch } from './faction-roster.js';
 
 export function createReconcile(deps) {
   'use strict';
@@ -154,8 +155,8 @@ export function createReconcile(deps) {
     { flag: '_landFactionDissolve', field: 'faction_dissolve', land: 'landFactionDissolve', what: 'faction dissolve' }, // 灭亡
     // 消长：裁判的写口不经这里亡国（落法见 noFall），亡国只经灭亡
     { flag: '_landFactionChanges', field: 'faction_changes', land: 'landFactionChanges', what: 'faction changes',
-      made: function() { return { noFall: true }; } },
-    // 和战·关系：两方之间的关系（新旧两份表、两向一起写）。一方是玩家那一方的，写口同一批另给消长一条（对玩家的关系）
+      made: function(row,batch) { return { noFall: true, batch:batch }; } },
+    // 两向各自起算；对玩家关系不再另落一次。
     { flag: '_landFactionRelationShift', field: 'faction_relation_shift', land: 'landFactionRelationShift', what: 'faction relation shift' },
     // 和战·宣战、讲和：战事那本（GM.activeWars），连同停战期、两方之间的约。回写里没有这两段（过回合照 faction_events 的字眼转），
     // 落法是新写的；这两个字段只有裁判的写口给
@@ -177,9 +178,9 @@ export function createReconcile(deps) {
         var miss = {};
         miss[k.field] = row;
         if (typeof land !== 'function') { miss.reason = k.what + ' pipeline unavailable'; applied.failed.push(miss); return; }
-        var got = land(row, k.made ? k.made(row || {}) : undefined);
+        var got = land(row, k.made ? k.made(row || {},aiOutput) : undefined);
         if (got === true) count++;
-        else { miss.reason = k.what + ' did not apply' + (typeof got === 'string' && got ? ': ' + got : ''); applied.failed.push(miss); }
+        else { miss.reason = k.what + ' did not apply' + (typeof got === 'string' && got && got !== k.what + ' did not apply' ? ': ' + got : ''); applied.failed.push(miss); }
       });
       if (count > 0) { applied.semantic = applied.semantic || {}; applied.semantic[k.field] = count; }
       total += count;
@@ -1018,14 +1019,15 @@ export function createReconcile(deps) {
       return true;
     });
 
+    var rosterBatch = factionBatch(global.TM.AIChange.Narrative.factionRoster);
     keepArray('faction_create', 'faction_create', function(fc) {
       if (!fc || !fc.name) return _tmGateReason('faction_create', 'missing name', fc);
       var fcRes = _tmResolveFaction(G, fc.name);
       if (fcRes && fcRes.active) return _tmGateReason('faction_create', 'duplicate active faction: ' + fc.name, fc);
       if (fcRes && !fcRes.active) _tmPushAIWeakHint('faction_create', 'faction name seems known outside active roster: ' + fc.name, fc, fcRes);
       if (!(fc.reason || fc.triggerEvent || fc.origin || fc.parentFaction)) return _tmGateReason('faction_create', 'missing reason/trigger: ' + fc.name, fc);
-      if (!canonicalLeaderFields(fc, ['leader','head','newLeader','new_leader','leaderName','leader_name','ruler'], 'leader', 'faction_create').ok) return false;
-      return true;
+      var error = rosterBatch.create(fc);
+      return error ? _tmGateReason('faction_create', error, fc) : true;
     });
 
     keepArray('party_create', 'party_create', function(pc) {
@@ -1087,20 +1089,9 @@ export function createReconcile(deps) {
     });
 
     keepArray('faction_dissolve', 'faction_dissolve', function(fd) {
-      if (!fd || !fd.name) return _tmGateReason('faction_dissolve', 'missing name', fd);
-      if (_tmReferencesPendingFaction(aiOutput, fd.factionId || fd.id || fd.name)) return _tmGateReason('faction_dissolve', 'faction dissolve executes before faction_create; contradictory same-batch lifecycle', fd, 'batch-dependency-order-unsupported');
-      var facRes = _tmResolveFaction(G, fd.name);
-      if (!facRes) return _tmWeakEntityHint('faction_dissolve', 'faction seems not in current known lists: ' + fd.name, fd, facRes);
-      var fac = facRes.entity;
-      if (!facRes.active) _tmPushAIWeakHint('faction_dissolve', 'faction seems known but not active: ' + fd.name, fd, facRes);
-      if (fac.isPlayer) return _tmGateReason('faction_dissolve', 'player faction cannot dissolve: ' + fd.name, fd);
-      if (!(fd.cause || fd.reason)) return _tmGateReason('faction_dissolve', 'missing cause/reason: ' + fd.name, fd);
-      if ((fd.cause === 'conquered' || fd.cause === 'absorbed') && fd.conqueror) {
-        var conquerorRes = _tmResolveFaction(G, fd.conqueror);
-        if (!conquerorRes) return _tmWeakEntityHint('faction_dissolve', 'conqueror seems not in current known lists: ' + fd.conqueror, fd, conquerorRes);
-        if (!conquerorRes.active) _tmPushAIWeakHint('faction_dissolve', 'conqueror seems known but not active: ' + fd.conqueror, fd, conquerorRes);
-      }
-      return true;
+      // 单笔和批预检都用同一份名册与 _tmIsPlayerFaction，含旧档只记编号的玩家方。
+      var error = rosterBatch.dissolve(fd);
+      return error ? _tmGateReason('faction_dissolve', error, fd) : true;
     });
 
     keepArray('office_assignments', 'office_assignments', function(oa) {
@@ -1179,7 +1170,7 @@ export function createReconcile(deps) {
       }
     }
 
-    if (blocked > 0) {
+    if (blocked > 0 && _tmPreflightSideEffects) {
       try { if (typeof global.recordAIDiagnostic === 'function') global.recordAIDiagnostic('write_gate_summary', { blocked: blocked, source: opts.source || '' }); } catch(_) {}
     }
     return aiOutput;
@@ -1401,6 +1392,10 @@ export function createReconcile(deps) {
         return;
       }
       _tmStrictIdentity(G.facs, ref, 'faction', 'faction_updates', index, failures);
+      if (item && global.TM.AIChange.PathUtils.managedFactionWrite('facs.0', item.updates, 'semantic')) {
+        failures.push({field:'faction_updates',index:index,code:'faction-managed-write',target:String(ref),
+          retryable:false, reason:'势力身份与外交事实须走专用命令',item:item});
+      }
     });
     validateRefs('faction_dissolve', G.facs, 'faction', function(item) { return item.factionId || item.id || item.name; });
 
@@ -1794,6 +1789,12 @@ export function createReconcile(deps) {
     });
   }
 
+  // 克隆快照不含嵌套对象上的只读视图。两册恢复后、索引重建前，由各域重新绑定；这里不迁移数据。
+  function _restoreWorldViews(g) {
+    var views = global.TM && global.TM.WorldRestoreViews;
+    if (views) Object.keys(views).forEach(function(key) { views[key](g); });
+  }
+
   function _commitAIStateObject(snapshot) {
     if (snapshot && typeof snapshot.commit === 'function') snapshot.commit();
   }
@@ -1841,6 +1842,7 @@ export function createReconcile(deps) {
     } catch(e) {
       if(gs) _restoreAIStateObject(G,gs);
       if(ps) _restoreAIStateObject(P0,ps);
+      if(gs) _restoreWorldViews(G);
       _refreshAIIndices(G,P0);
       return {ok:false,rolledBack:true,reason:String(e && e.message || e)};
     }
@@ -1904,6 +1906,7 @@ export function createReconcile(deps) {
       if (mustRestore) {
         _restoreAIStateObject(G, gSnapshot);
         if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot);
+        _restoreWorldViews(G);
         _refreshAIIndices(G, P0);
         return { ok: false, applied: result.applied, rolledBack: true, error: 'AI writeback transaction rejected' };
       }
@@ -1914,6 +1917,7 @@ export function createReconcile(deps) {
     } catch (e) {
       try { if (gSnapshot) _restoreAIStateObject(G, gSnapshot); } catch (_) { /* 尽力恢复 GM */ }
       try { if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot); } catch (_) { /* 尽力恢复 P */ }
+      if (gSnapshot) _restoreWorldViews(G);
       _refreshAIIndices(G, P0);
       return { ok: false, applied: { failed: [{ reason: String(e && (e.message || e) || 'AI writeback exception') }] }, rolledBack: true, error: e };
     }

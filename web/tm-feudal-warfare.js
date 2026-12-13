@@ -109,7 +109,7 @@ function updateMap(timeRatio) {
  * @property {function(Object):void} deserialize
  */
 var WarWeightSystem = {
-  TRUCE_DURATION: 24, // 24回合 ≈ 2年
+  // 有文书的停战直接按条约判定，旧字典只留无文书的停战。
 
   _perfProvider: function() {
     var host = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
@@ -166,6 +166,7 @@ var WarWeightSystem = {
           var name = String(part || '').trim();
           return !name || name === '__proto__' || name === 'prototype' || name === 'constructor';
         });
+        if (!unsafeKey && raw[key] === 'permanent') { normalized.truces[key] = 'permanent'; return; }
         var expiry = Number(raw[key]);
         if (unsafeKey || !Number.isFinite(expiry) || expiry < 0) return;
         normalized.truces[String(key)] = Math.floor(expiry);
@@ -189,11 +190,13 @@ var WarWeightSystem = {
   _partyDescriptor: function(party, world) {
     var target = WarWeightSystem._world(world);
     if (party && typeof party === 'object') {
-      var objectId = party.id || party.factionId || party.sid;
+      var objectId = party.id != null ? party.id : (party.factionId != null ? party.factionId : party.sid);
       var objectName = String(party.name || party.factionName || '').trim();
+      var named = WarWeightSystem._partyDescriptor(objectName, target);
+      if (objectId == null || objectId === '') return named;
       return {
         stable: objectId != null && String(objectId).trim() ? 'id:' + String(objectId).trim() : '',
-        legacy: objectName
+        legacy: named.stable && named.stable !== 'id:' + String(objectId).trim() ? '' : named.legacy
       };
     }
     if (typeof party !== 'string') return { stable: '', legacy: '' };
@@ -207,7 +210,7 @@ var WarWeightSystem = {
     var stable = matches.length === 1 && matches[0] && matches[0].id != null && String(matches[0].id).trim()
       ? 'id:' + String(matches[0].id).trim()
       : '';
-    return { stable: stable, legacy: name };
+    return { stable: stable, legacy: matches.length > 1 ? '' : name };
   },
 
   _pairKeys: function(partyA, partyB, world) {
@@ -269,68 +272,92 @@ var WarWeightSystem = {
     return clamp(Math.round(weight), 0, 100);
   },
 
-  /** 添加停战 */
+  // 旧档只有禁战期的、战果结算等未订文书的，仍可单独停战。有现行停战约则只认约，不再抄一遍。
   addTruce: function(partyA, partyB, duration, world) {
     var target = WarWeightSystem._world(world);
-    var key = WarWeightSystem._pairKeys(partyA, partyB, target).primary;
-    var turns = duration === undefined || duration === null
-      ? WarWeightSystem.TRUCE_DURATION : Number(duration);
-    if (!target || !key || !Number.isFinite(turns) || turns <= 0) return false;
+    var keys = WarWeightSystem._pairKeys(partyA, partyB, target);
+    if (!target || !keys.primary || WarWeightSystem._pactTerm(keys, target)) return false;
+    var turns = duration == null ? TreatySystem.truceTurns() : Number(duration);
+    if (!Number.isFinite(turns) || turns < 0 || (duration != null && turns === 0)) return false;
     var turn = Number(target.turn);
     if (!Number.isFinite(turn) || turn < 0) turn = 0;
-    var state = WarWeightSystem._state(target);
-    state.truces[key] = Math.floor(turn + turns);
-    _dbg('[War] 停战协议:', partyA, '↔', partyB, '至回合', state.truces[key]);
+    WarWeightSystem._standDown(keys, target, turns === 0 ? -1 : Math.floor(turn + turns));
     return true;
   },
 
-  /** 检查停战 */
-  hasTruce: function(partyA, partyB, world) {
-    var target = WarWeightSystem._world(world);
-    var keys = WarWeightSystem._pairKeys(partyA, partyB, target);
-    var key = keys.primary;
-    if (!target || !key) return false;
+  // 无文书的罢兵只记截止回合。应盟方沿用主战议定的止期，不冒造它的签署或资源义务。
+  _standDown: function(keys, target, until) {
     var state = WarWeightSystem._state(target);
-    WarWeightSystem._perfCount('truce.keyChecks', 1);
-    var expiry = state.truces[key];
-    if (!expiry && keys.stable && keys.legacy && state.truces[keys.legacy]) {
-      expiry = state.truces[keys.legacy];
-      state.truces[keys.stable] = expiry;
-      delete state.truces[keys.legacy];
-      key = keys.stable;
-    }
-    if (!expiry) return false;
-    var turn = Number(target.turn);
-    if (!Number.isFinite(turn) || turn < 0) turn = 0;
-    if (turn >= expiry) { delete state.truces[key]; return false; }
-    return true;
+    if (keys.stable && keys.legacy) delete state.truces[keys.legacy];
+    state.truces[keys.primary] = until === -1 ? 'permanent' : until;
   },
 
-  /** 停战到第几回合：在停战期内回到期那一回合，不在回 0。只读：认法同 hasTruce（编号的键、名号的旧键），
-   *  但不像它顺手清过期的、搬旧键、把停战那本整理后写回——给只看不写的（裁判的现值）用，看一眼世界不变 */
-  truceUntil: function(partyA, partyB, world) {
+  // 旧档可能有数份同类约。只要仍有一份有效就禁战，不限期优先，否则认最迟届满的一份。
+  _pactTerm: function(keys, target) {
+    if (!Array.isArray(target.treaties) || !target.treaties.length) return 0;
+    var until = 0;
+    TreatySystem.forEachTruce(target, function(t, pair) {
+      if (keys.primary !== pair.primary || until === -1) return;
+      var end = TreatySystem.endOf(t);
+      until = end === 0 ? -1 : Math.max(until, end);
+    });
+    return until;
+  },
+
+  _dropCopy: function(keys, truces) {
+    var had = false;
+    [keys.stable, keys.legacy].forEach(function(key) {
+      if (key && Object.prototype.hasOwnProperty.call(truces, key)) { delete truces[key]; had = true; }
+    });
+    return had;
+  },
+
+  // 裁判只读和宣战硬拦共用一个判定。只有原来的 hasTruce 兼做旧键搬迁与过期清理。
+  truceState: function(partyA, partyB, world, tidy) {
     var target = WarWeightSystem._world(world);
     var keys = WarWeightSystem._pairKeys(partyA, partyB, target);
-    if (!target || !keys.primary) return 0;
-    var state = target._warTruces;
-    var truces = state && state.__tmWarTrucesNormalized === true && state.version === 1 && state.truces && typeof state.truces === 'object' && !Array.isArray(state.truces)
+    if (!target || !keys.primary) return { active:false, permanent:false, until:0 };
+    var until = WarWeightSystem._pactTerm(keys, target);
+    if (until) return { active:true, permanent:until === -1, until:until };
+    var state = tidy ? WarWeightSystem._state(target) : target._warTruces;
+    if (!state) return { active:false, permanent:false, until:0 };
+    var truces = state.__tmWarTrucesNormalized === true && state.version === 1 && state.truces && typeof state.truces === 'object' && !Array.isArray(state.truces)
       ? state.truces : WarWeightSystem._normalizeState(state).truces;
-    var expiry = truces[keys.primary] || (keys.stable && keys.legacy ? truces[keys.legacy] : 0) || 0;
+    WarWeightSystem._perfCount('truce.keyChecks', 1);
+    var expiry = truces[keys.primary];
+    if (keys.stable && keys.legacy && truces[keys.legacy] != null) {
+      if (expiry == null) expiry = truces[keys.legacy];
+      if (tidy) {
+        truces[keys.primary] = expiry;
+        delete truces[keys.legacy];
+      }
+    }
     var turn = Number(target.turn);
     if (!Number.isFinite(turn) || turn < 0) turn = 0;
-    return expiry && turn < expiry ? expiry : 0;
+    until = expiry === 'permanent' ? -1 : expiry > turn ? expiry : 0;
+    if (tidy && !until && expiry != null) delete truces[keys.primary];
+    return { active:until !== 0, permanent:until === -1, until:until };
   },
 
-  /** 撤停战（停战期内背约开战）：这两方的停战不论记在编号还是名号的键上都撤；撤了回 true */
+  hasTruce: function(partyA, partyB, world) {
+    return WarWeightSystem.truceState(partyA, partyB, world, true).active;
+  },
+
+  // 对外仍回数字：0 没有停战，正数是届满回合，-1 是有效但不限期。存档不写 Infinity。
+  truceUntil: function(partyA, partyB, world) {
+    return WarWeightSystem.truceState(partyA, partyB, world).until;
+  },
+
+  truceLabel: function(until) {
+    return until === -1 ? '不限期' : '至第' + until + '回合';
+  },
+
+  // 撤停战只撤无文书的禁战。正式停战须先经 breakTreaty 明确是谁毁约，不能拿这条近路单方改约。
   removeTruce: function(partyA, partyB, world) {
     var target = WarWeightSystem._world(world);
     var keys = WarWeightSystem._pairKeys(partyA, partyB, target);
-    if (!target || !keys.primary) return false;
-    var state = WarWeightSystem._state(target), had = false;
-    [keys.stable, keys.legacy].forEach(function(key) {
-      if (key && Object.prototype.hasOwnProperty.call(state.truces, key)) { delete state.truces[key]; had = true; }
-    });
-    return had;
+    if (!target || !keys.primary || !target._warTruces) return false;
+    return WarWeightSystem._dropCopy(keys, WarWeightSystem._state(target).truces);
   },
 
   /** 清理过期停战 */
@@ -343,7 +370,7 @@ var WarWeightSystem = {
     var removed = 0;
     var keys = Object.keys(state.truces);
     keys.forEach(function(k) {
-      if (turn >= state.truces[k]) {
+      if (state.truces[k] !== 'permanent' && turn >= state.truces[k]) {
         delete state.truces[k];
         removed++;
       }
@@ -364,6 +391,10 @@ var WarWeightSystem = {
   deserialize: function(data, world) {
     var target = WarWeightSystem._world(world);
     var normalized = WarWeightSystem._normalizeState(data);
+    if (target && Array.isArray(target.treaties) && target.treaties.length) {
+      // 仅现行约能明确接管同一对的旧禁战；无文书的旧键原样留存。
+      TreatySystem.forEachTruce(target, function(t, pair) { WarWeightSystem._dropCopy(pair, normalized.truces); });
+    }
     if (target) target._warTruces = normalized;
     return WarWeightSystem.serialize(target || { _warTruces: normalized });
   },
@@ -441,24 +472,16 @@ var CasusBelliSystem = (function() {
    * @returns {Object} {success, war, cbUsed, message}
    */
   // #26·联盟参战:守方有 mutual_defense 同盟→盟友应约对攻方宣战(原 alliance.mutual_defense 标志写而不读·盟友永不参战)
-  function _ty_callAlliesToWar(defender, attacker, cb) {
-    if (!Array.isArray(GM.treaties)) return;
-    var seen = {};
-    GM.treaties.forEach(function(t){
-      if (!t || t.active === false || t.expiryTurn>0&&GM.turn>=t.expiryTurn) return;
-      var isAlliance = t.mutual_defense === true || t.type === 'alliance' || t.typeName === '同盟';
-      if (!isAlliance) return;
-      var parties = Array.isArray(t.parties) ? t.parties.map(function(p){ return (p && p.name) || p; }) : [];
-      if (parties.indexOf(defender) < 0) return;
-      parties.forEach(function(ally){
-        if (!ally || ally === defender || ally === attacker || seen[ally]) return;
-        var already = (GM.activeWars||[]).some(function(w){ return (w.attacker===ally&&w.defender===attacker)||(w.attacker===attacker&&w.defender===ally); });
-        var truce = (typeof WarWeightSystem !== 'undefined' && WarWeightSystem.hasTruce) ? WarWeightSystem.hasTruce(ally, attacker) : false;
-        if (already || truce) return;
-        seen[ally] = true;
-        GM.activeWars.push({ id: uid(), attacker: attacker, defender: ally, casusBelli: 'mutual_defense', casusBelliName: '应盟参战', startTurn: GM.turn, warScore: 0, truceMonths: (cb && cb.truceMonths) || 12, _alliedWar: true });
-        if (typeof addEB === 'function') addEB('外交', ally + '应' + defender + '之盟·对' + attacker + '宣战');
-      });
+  function _ty_callAlliesToWar(defender, attacker, main) {
+    TreatySystem.alliesOf(defender, GM).forEach(function(f) {
+      var ally = f.name;
+      // 战事仍照名号记，不能把有编号的同名盟友拉成不知是哪一方的战事。
+      if (ally === attacker || GM.facs.filter(function(x){return x && x.name === ally;}).length !== 1) return;
+      var already = GM.activeWars.some(function(w){ return w && ((w.attacker===ally&&w.defender===attacker)||(w.attacker===attacker&&w.defender===ally)); });
+      if (already || WarWeightSystem.hasTruce(ally, attacker)) return;
+      GM.activeWars.push({ id: uid(), attacker: attacker, defender: ally, casusBelli: 'mutual_defense', casusBelliName: '应盟参战', startTurn: GM.turn, warScore: 0, truceMonths: main.truceMonths,
+        _alliedWar: true, parentWarId: main.id, defendingFor: defender });
+      addEB('外交', ally + '应' + defender + '之盟·对' + attacker + '宣战');
     });
   }
 
@@ -491,24 +514,81 @@ var CasusBelliSystem = (function() {
     };
     if (!GM.activeWars) GM.activeWars = [];
     GM.activeWars.push(war);
-    try { _ty_callAlliesToWar(defender, attacker, cb); } catch (_caw) {}   // #26·联盟参战:盟友应约
+    _ty_callAlliesToWar(defender, attacker, war);
 
     return {success:true, war:war, cbUsed:cb};
+  }
+
+  function fighting(w) {
+    return w && w.endedTurn == null && !/^(ended|peace|surrender|closed)$/.test(w.status);
+  }
+
+  // 应盟必须是这场宣战拉进来的。只存旧标记、主战重号、同名混淆或另有攻守的，不按同盟现状猜。
+  function linkedDefenses(main) {
+    if (!fighting(main) || main._alliedWar || main.id == null || !String(main.id).trim() || main.startTurn == null) return [];
+    var wars = GM.activeWars;
+    if (wars.indexOf(main) < 0 || wars.filter(function(w){ return w && w.id === main.id; }).length !== 1) return [];
+    function certain(name) {
+      return !!name && Array.isArray(GM.facs) && GM.facs.filter(function(f){ return f && f.name === name; }).length === 1;
+    }
+    if (!certain(main.attacker) || !certain(main.defender)) return [];
+    return wars.filter(function(w) {
+      return fighting(w) && w._alliedWar === true && w.casusBelli === 'mutual_defense' &&
+        w.parentWarId === main.id && w.attacker === main.attacker && w.defendingFor === main.defender &&
+        w.startTurn === main.startTurn && w.defender !== main.attacker && w.defender !== main.defender && certain(w.defender);
+    });
   }
 
   /**
    * 结束战争：添加停战期
    */
   function endWar(warId) {
-    var idx = (GM.activeWars||[]).findIndex(function(w){return w.id===warId;});
+    // 传那场战事本身的照它认：旧档有几场记同一编号的，照编号只认得到头一场，会了结到别家头上；没编号的也了结得了
+    var wars = Array.isArray(GM.activeWars) ? GM.activeWars : [];
+    var target = warId;
+    if (typeof warId !== 'object') {
+      if (warId == null || String(warId).trim() === '') return;
+      var matches = wars.filter(function(w){ return w && w.id === warId; });
+      if (matches.length !== 1) return; // 裸编号含混时不猜；握有原对象的入口不受重号影响
+      target = matches[0];
+    }
+    if (target && wars.indexOf(target) >= 0) finishWar(target, linkedDefenses(target));
+  }
+
+  // 旧档两向各记一场甚至重号时，先在同一份战册上认完再动。不能因前一场刚被移走就认定后一场编号唯一。
+  function endWars(wars) {
+    if (wars.length === 1) return CasusBelliSystem.endWar(wars[0]);
+    var plans = wars.map(function(w) { return { war:w, defenses:linkedDefenses(w) }; });
+    plans.forEach(function(p) { finishWar(p.war, p.defenses); });
+  }
+
+  function finishWar(war, defenses) {
+    var wars = GM.activeWars, idx = wars.indexOf(war);
     if (idx < 0) return;
-    var war = GM.activeWars[idx];
-    // 添加停战
-    var truceTurns = (typeof turnsForMonths === 'function') ? turnsForMonths(war.truceMonths||12) : 12;
-    WarWeightSystem.addTruce(war.attacker, war.defender, truceTurns);
-    // 移除战争
+    // 宣战由头只留作旧战报资料，不决定和议。已有成约就用约期，无文书才按本局模板单独停战。
+    var until = WarWeightSystem.truceUntil(war.attacker, war.defender);
+    if (!until) {
+      if (!WarWeightSystem.addTruce(war.attacker, war.defender)) throw Error('停战双方或期限不明');
+      until = WarWeightSystem.truceUntil(war.attacker, war.defender);
+    }
     GM.activeWars.splice(idx, 1);
-    addEB('外交', war.attacker + '与' + war.defender + '停战，停战期' + (war.truceMonths||12) + '个月');
+    var messages = [war.attacker + '与' + war.defender + '停战，' + WarWeightSystem.truceLabel(until)];
+    defenses.forEach(function(w) {
+      var child = wars.indexOf(w);
+      if (child < 0) return;
+      wars.splice(child, 1);
+      var a = w.attacker, d = w.defender, more = wars.some(function(other) {
+        return fighting(other) && ((other.attacker === a && other.defender === d) || (other.attacker === d && other.defender === a));
+      });
+      if (more) {
+        messages.push(d + '不再应' + war.defender + '之盟参战，与' + a + '尚有别战');
+        return;
+      }
+      var own = WarWeightSystem.truceUntil(a, d);
+      if (!own) WarWeightSystem._standDown(WarWeightSystem._pairKeys(a, d, GM), GM, until);
+      messages.push(d + '随' + war.defender + '与' + a + '停战，' + WarWeightSystem.truceLabel(own || until));
+    });
+    messages.forEach(function(message) { addEB('外交', message); });
   }
 
   /**
@@ -533,7 +613,7 @@ var CasusBelliSystem = (function() {
   }
 
   // types：这一局认的理由（剧本的表整理过的抄本；剧本没给就是内置六种）
-  return { findCB:findCB, types:_getTypes, declareWar:declareWar, endWar:endWar, getPromptInjection:getPromptInjection };
+  return { findCB:findCB, types:_getTypes, declareWar:declareWar, endWar:endWar, endWars:endWars, linkedDefenses:linkedDefenses, getPromptInjection:getPromptInjection };
 })();
 
 // ============================================================
@@ -597,14 +677,55 @@ var TreatySystem = (function() {
     return own.concat(BUILTIN.filter(function(b) { return !_match(own, b.name); }).map(_entry));
   }
 
-  /**
-   * 创建条约。months 是约期几个月（0 不限期），不给照条约表
-   */
+  // 明写 0 是不限期，缺项或失效的数字才取内置十二个月。只换算月数，不重算已签的回合数。
+  function truceTurns(months) {
+    if (months == null || months === '') months = _template('truce').durationMonths;
+    if (months == null || months === '' || !Number.isFinite(Number(months)) || Number(months) < 0) months = 12;
+    return Number(months) === 0 ? 0 : (typeof turnsForMonths === 'function' ? turnsForMonths(Number(months)) : Number(months));
+  }
+
+  function isTruce(t) {
+    return !!t && (t.templateId === 'truce' || t.type === 'truce' || t.type === '停战' || t.typeName === '停战' || t.title === '停战');
+  }
+
+  function forEachTruce(g, visit) {
+    if (!Array.isArray(g.treaties)) return;
+    g.treaties.forEach(function(t) {
+      if (!isTruce(t) || !_isTreatyActive(t, g)) return;
+      var refs = _partyRefs(t);
+      if (refs.length !== 2) return;
+      var pair = WarWeightSystem._pairKeys(refs[0], refs[1], g);
+      if (pair.primary) visit(t, pair);
+    });
+  }
+
+  // 双方已经按同一版条款署名：期限按议定的回合数，不拿模板的月数先发一份错误通告。
+  // 内部包装区分议约回执和普通约文；模型在约文里填写相同字段也不能伪造签署。
+  function SignedTerms(terms, receipt) {
+    this.terms = terms;
+    this.receipt = receipt;
+  }
+  function createSignedTreaty(typeId, partyA, partyB, terms, receipt) {
+    return TreatySystem.createTreaty(typeId, partyA, partyB, new SignedTerms(terms, receipt));
+  }
+
+  /** 创建条约。公开的 months 是约期几个月（0 不限期），不给照条约表。 */
   function createTreaty(typeId, partyA, partyB, terms, months) {
     var template = _template(typeId);
     if (!template) return null;
-    var span = months != null && months !== '' && Number(months) >= 0 ? Number(months) : template.durationMonths;
-    var durationTurns = span > 0 ? ((typeof turnsForMonths==='function') ? turnsForMonths(span) : span) : 0;
+    var receipt = null, durationTurns;
+    var truce = template.id === 'truce' || template.name === '停战';
+    if (terms instanceof SignedTerms) {
+      receipt = terms.receipt;
+      terms = terms.terms;
+      durationTurns = terms.durationTurns;
+      if (!Number.isInteger(durationTurns) || durationTurns < 0) return null;
+    } else if (truce) {
+      durationTurns = truceTurns(months);
+    } else {
+      var span = months != null && months !== '' && Number(months) >= 0 ? Number(months) : template.durationMonths;
+      durationTurns = span > 0 ? ((typeof turnsForMonths==='function') ? turnsForMonths(span) : span) : 0;
+    }
 
     var treaty = {
       id: uid(),
@@ -618,8 +739,20 @@ var TreatySystem = (function() {
       mutual_defense: template.mutual_defense === true,   // #26·从模板带上共同防御标志(原 createTreaty 不拷·致 mutual_defense 写而不读)
       active: true
     };
+    if (truce && !isTruce(treaty)) treaty.templateId = 'truce';
+    if (receipt) {
+      // 签署文书的当事人、版本和凭据随约归档，死活和约期只由共同字段记录。
+      treaty.from = partyA.name; treaty.to = partyB.name;
+      treaty.fromId = partyA.id; treaty.toId = partyB.id;
+      treaty.effectiveTurn = treaty.startTurn;
+      treaty.proposalId = receipt.proposalId; treaty.proposalVersion = receipt.proposalVersion;
+      treaty.sourceActionId = receipt.sourceActionId; treaty.signatures = receipt.signatures;
+      treaty.termsSignature = receipt.termsSignature; treaty.sourceStatus = 'verified_decision';
+    }
     if (!GM.treaties) GM.treaties = [];
     GM.treaties.push(treaty);
+    if (truce) WarWeightSystem.removeTruce(partyA, partyB, GM);
+    if (TreatySystem.onChange) TreatySystem.onChange();
     try { addEB('外交', _partyName(partyA) + '与' + _partyName(partyB) + '缔结' + template.name + (durationTurns>0 ? '（期限'+durationTurns+'回合）' : '（永久）')); } catch(_notifyError) {}
     return treaty;
   }
@@ -635,16 +768,23 @@ var TreatySystem = (function() {
     return String(value).trim();
   }
 
-  function _treatyParties(t) {
+  function _partyRefs(t) {
     if (!t) return [];
-    var raw = [];
-    if (Array.isArray(t.parties)) raw = raw.concat(t.parties);
+    // 旧约可能同时记 parties 与 from/to。前者带编号，不能再拿同名字符串给另一家补上盟约。
+    if (Array.isArray(t.parties) && t.parties.length >= 2) return t.parties;
+    var raw = Array.isArray(t.parties) ? t.parties.slice() : [];
     if (Array.isArray(t.factions)) raw = raw.concat(t.factions);
     if (Array.isArray(t.participants)) raw = raw.concat(t.participants);
     ['partyA', 'partyB', 'factionA', 'factionB', 'actor', 'target', 'from', 'to', 'liege', 'vassal'].forEach(function(key) {
-      if (t[key]) raw.push(t[key]);
+      var id = t[key + 'Id'];
+      if (id != null && id !== '') raw.push({id:id, name:_partyName(t[key])});
+      else if (t[key]) raw.push(t[key]);
     });
-    var seen = {};
+    return raw;
+  }
+
+  function _treatyParties(t) {
+    var raw = _partyRefs(t), seen = Object.create(null);
     return raw.map(_partyName).filter(function(name) {
       if (!name || seen[name]) return false;
       seen[name] = true;
@@ -652,11 +792,8 @@ var TreatySystem = (function() {
     });
   }
 
-  // 约有三处写进 GM.treaties，样子不一：约那本自己（createTreaty：typeName、active、expiryTurn，0 是不限期）；议约签成
-  //   （tm-faction-diplomacy.js：同上，再添 status、expiresTurn）；势力自行结约（tm-faction-action-engine.js：title、from/to、
-  //   status、expiresTurn，不记 active、expiryTurn，type 记的是关系种类）。认名字、到期、死活三样都照三种写法认
-  //   （界面 ui/adapter/realm.js 的盟约那栏同此）。以前只认约那本自己那种：自行结约的约到期、已止也照样算活着，名字取成关系种类
-  var DEAD = /^(broken|expired|ended|dissolved)$/;
+  // 新约统一经 createTreaty；旧档仍可能有议约的 expiresTurn 或旧势力行动的 title、from/to、status。
+  var DEAD = /^(broken|expired|ended|dissolved|cancelled|canceled|inactive|terminated)$/;
   function _treatyTypeName(t) {
     return (t && (t.title || t.typeName || t.name || t.type)) || '条约';
   }
@@ -667,23 +804,71 @@ var TreatySystem = (function() {
     return end > 0 ? end : 0;
   }
 
-  function _isTreatyActive(t) {
-    var end = _treatyEnd(t);
-    return !!t && t.active !== false && !DEAD.test(t.status) && (!end || GM.turn < end);
+  function _isTreatyActive(t, world) {
+    if (!t || t.active === false || DEAD.test(t.status)) return false;
+    var turn = (world || GM).turn, end = _treatyEnd(t);
+    var start = t.effectiveTurn != null ? t.effectiveTurn : t.startTurn;
+    return !(start > turn) && (!end || turn < end);
+  }
+
+  // 刷盟、应盟、决策都查这一份。编号失配不能退回同名；只写名号的必须唯一。
+  function _resolveParty(ref, world) {
+    if (!ref || !Array.isArray(world.facs)) return null;
+    var id = typeof ref === 'object' ? ref.id : null, name = _partyName(ref);
+    var hits = world.facs.filter(function(f){
+      return f && (id != null && id !== '' ? f.id != null && String(f.id) === String(id) : name && f.name === name);
+    });
+    return hits.length === 1 && !hits[0].destroyed && !hits[0].extinct ? hits[0] : null;
+  }
+
+  // 一趟取出有效盟约的各方，供读档装回旧读口，不随势力数反复扫整册。
+  function forEachAlliance(world, visit) {
+    if (!Array.isArray(world.treaties)) return;
+    world.treaties.forEach(function(t) {
+      if (!_isTreatyActive(t, world) || !isAlliance(t)) return;
+      var parties = [];
+      _partyRefs(t).forEach(function(ref) {
+        var p = _resolveParty(ref, world);
+        if (p && parties.indexOf(p) < 0) parties.push(p);
+      });
+      if (parties.length >= 2) visit(parties);
+    });
+  }
+
+  function alliesOf(ref, world) {
+    var g = world || GM, allies = [], self = _resolveParty(ref, g);
+    if (!self) return allies;
+    forEachAlliance(g, function(parties) {
+      if (parties.indexOf(self) < 0) return;
+      parties.forEach(function(p) { if (p !== self && allies.indexOf(p) < 0) allies.push(p); });
+    });
+    return allies;
   }
 
   /**
    * 违约/废除条约
    */
   function breakTreaty(treatyId, breakerName) {
-    var idx = _treaties().findIndex(function(t){return t.id===treatyId;});
+    // 传那份约本身的照它认：旧档有几份记同一编号的，照编号只认得到头一份，会毁到别家头上；没编号的也毁得了
+    var target = treatyId;
+    if (typeof treatyId !== 'object') {
+      if (treatyId == null || String(treatyId).trim() === '') return;
+      var matches = _treaties().filter(function(t){ return t && t.id === treatyId; });
+      if (matches.length !== 1) return;
+      target = matches[0];
+    }
+    var idx = target ? _treaties().indexOf(target) : -1;
     if (idx < 0) return;
     var treaty = GM.treaties[idx];
+    if (isTruce(treaty) && _isTreatyActive(treaty, GM)) {
+      var refs = _partyRefs(treaty);
+      if (refs.length === 2) WarWeightSystem.removeTruce(refs[0], refs[1], GM);
+    }
     var parties = _treatyParties(treaty);
     var others = parties.filter(function(p){return p!==breakerName;});
     treaty.active=false;treaty.status='broken';treaty.brokenBy=breakerName;
     try{addEB('外交', breakerName + '废除了与' + (others.length ? others.join('、') : '对方') + '的' + _treatyTypeName(treaty) + '，信誉受损');}catch(_notifyError){}
-    if(typeof TreatySystem!=='undefined'&&typeof TreatySystem.onChange==='function')TreatySystem.onChange();
+    if (TreatySystem.onChange) TreatySystem.onChange();
   }
 
   /**
@@ -691,15 +876,21 @@ var TreatySystem = (function() {
    */
   function cleanExpired() {
     if (!Array.isArray(GM.treaties)) return;
-    GM.treaties = GM.treaties.filter(function(t) {
-      if (t.active!==false && !DEAD.test(t.status) && _treatyEnd(t) > 0 && GM.turn >= _treatyEnd(t)) {
+    var changed = false;
+    GM.treaties.forEach(function(t) {
+      if (t && t.active!==false && !DEAD.test(t.status) && _treatyEnd(t) > 0 && GM.turn >= _treatyEnd(t)) {
         var parties = _treatyParties(t);
-        t.active=false;t.status='expired';
+        t.active=false;t.status='expired'; changed=true;
         try{addEB('外交', (parties.length ? parties.join('与') : '一项条约') + '的' + _treatyTypeName(t) + '到期解除');}catch(_notifyError){}
-        return true;
       }
-      return true;
     });
+    if (changed && TreatySystem.onChange) TreatySystem.onChange();
+  }
+
+  // 这份约是不是同盟（应盟参战、势力上记的盟友都照它认）：带互防的（剧本的条约表写了 mutual_defense，或与内置「同盟」同名补上的，
+  //   立约时照条约表带上）、内置编号 alliance 的、名为「同盟」的。自制剧本把同盟另起编号（只写名字、改了编号）的也认
+  function isAlliance(t) {
+    return !!t && (t.mutual_defense === true || t.type === 'alliance' || t.typeName === '同盟');
   }
 
   /** 两方之间还在的约（照名号认两方；约上记的两方是名号、{id,name} 都认）：回约本身 */
@@ -708,7 +899,7 @@ var TreatySystem = (function() {
     if (!a || !b) return [];
     return _treaties().filter(function(t) {
       var parties = _treatyParties(t);
-      return _isTreatyActive(t) && parties.indexOf(a) >= 0 && parties.indexOf(b) >= 0;
+      return _isTreatyActive(t, GM) && parties.indexOf(a) >= 0 && parties.indexOf(b) >= 0;
     });
   }
 
@@ -719,12 +910,12 @@ var TreatySystem = (function() {
     return _treaties().some(function(t) {
       var parties = _treatyParties(t);
       var match = parties.indexOf(partyA) >= 0 && parties.indexOf(partyB) >= 0;
-      return match && (!typeId || t.type === typeId) && _isTreatyActive(t);
+      return match && (!typeId || t.type === typeId) && _isTreatyActive(t, GM);
     });
   }
 
   function getPromptInjection() {
-    var treaties = _treaties().filter(_isTreatyActive);
+    var treaties = _treaties().filter(function(t){ return _isTreatyActive(t, GM); });
     if (!treaties.length) return '';
     var lines = ['【现有条约】'];
     treaties.forEach(function(t) {
@@ -747,7 +938,7 @@ var TreatySystem = (function() {
       // 检查是否有和平/联盟条约
       var violated = _treaties().filter(function(t) {
         var parties = _treatyParties(t);
-        return _isTreatyActive(t) && parties.indexOf(attacker) >= 0 && parties.indexOf(defender) >= 0;
+        return _isTreatyActive(t, GM) && parties.indexOf(attacker) >= 0 && parties.indexOf(defender) >= 0;
       });
       violated.forEach(function(t) {
         t.active = false; // 条约失效
@@ -758,8 +949,10 @@ var TreatySystem = (function() {
 
   // nameOf、endOf：约的名字、到第几回合止（0 不限期），照三种写法读，给别处用（裁判的现值）；
   // types、typeOf：这一局认的条约种类，照编号或名字认一种（认法同立约，认不出回 null；回的是抄本）
+  // isAlliance：这份约是不是同盟（应盟参战、势力上记的盟友照它认）
   return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection,
-    nameOf:_treatyTypeName, endOf:_treatyEnd, types:types, typeOf:_template };
+    truceTurns:truceTurns, forEachTruce:forEachTruce, isTruce:isTruce,
+    nameOf:_treatyTypeName, endOf:_treatyEnd, types:types, typeOf:_template, isAlliance:isAlliance, isActive:_isTreatyActive, createSignedTreaty:createSignedTreaty, alliesOf:alliesOf, forEachAlliance:forEachAlliance };
 })();
 
 // 注册条约清理
@@ -975,16 +1168,6 @@ var SchemeSystem = (function() {
         } else if (s.status === 'exposed') {
           NpcMemorySystem.addMemory(s.schemer, '对' + s.target + '的' + s.typeName + '阴谋败露，身败名裂', 9, 'scheme');
           NpcMemorySystem.addMemory(s.target, '识破了' + s.schemer + '的' + s.typeName + '阴谋', 7, 'scheme');
-          // 败露影响派系关系
-          var sc = findCharByName(s.schemer), tc = findCharByName(s.target);
-          if (sc && tc && sc.faction && tc.faction && sc.faction !== tc.faction) {
-            var sf = GM.facs && GM.facs.find(function(f){return f.name===sc.faction;});
-            var tf = GM.facs && GM.facs.find(function(f){return f.name===tc.faction;});
-            if (sf && tf) {
-              if (!sf._factionRelations) sf._factionRelations = {};
-              sf._factionRelations[tc.faction] = (sf._factionRelations[tc.faction] || 0) - 15;
-            }
-          }
         } else if (s.status === 'failure') {
           NpcMemorySystem.addMemory(s.schemer, '对' + s.target + '的' + s.typeName + '阴谋未能成功', 6, 'scheme');
         }

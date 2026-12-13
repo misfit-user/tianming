@@ -12,6 +12,10 @@ const transfer=(id,owner)=>({region_id:id,new_owner:owner,reason:'受控测试�
 function mainFixture(){
   const f=fixture(),c=f.ctx;c.P.conf={};c.addEB=()=>{};c._enforceFormulas=()=>{};c.applyCharacterDeaths=()=>{};
   vm.runInContext(read('map-integration.js'),c);
+  // 过回合立国要走同一个在册校验器；场景仍只造一份，不能用替身绕过校验。
+  for(const file of ['tm-utils.js','tm-ai-change-pathutils.js','tm-ai-change-army.js','tm-ai-change-narrative.js']) {
+    vm.runInContext(read(file),c,{filename:file});
+  }
   vm.runInContext(read('tm-endturn-apply.js'),c);
   c.TM.Endturn.AI.apply.stages={_applyCore_reconcile:async()=>{},_applyPostValidateAssemble:ctx=>{f.finalized=true;return ctx;}};
   f.apply=p1=>c.TM.Endturn.AI.apply.writeBack({results:{sc1:p1}});return f;

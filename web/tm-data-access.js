@@ -153,9 +153,8 @@
     },
     byRelation: function(toFac, minRel) {
       return (_G().facs || []).filter(function(f){
-        if (!f || !f.relations) return false;
-        var r = f.relations[toFac];
-        return typeof r === 'number' && r >= (minRel || 0);
+        var r = f && window.factionRelationValue(f, toFac);
+        return Number.isFinite(r) && r >= (Number.isFinite(minRel) ? minRel : 0);
       });
     }
   };

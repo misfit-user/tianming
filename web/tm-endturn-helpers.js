@@ -1459,15 +1459,18 @@ if (typeof SettlementPipeline !== 'undefined' && typeof SettlementPipeline.regis
 //   幂等——两事件可同势力先后发(defeated=硬覆灭 strength≤0·collapse=_collapsing 软态)·先到先反应后到跳过。
 //   ★去重裁定(见验收单 C2)：faction:defeated 原在 tm-endturn-apply.js 内联给全体成员写「所属势力X覆灭·忧imp8」
 //     记忆·与本涟漪成员记忆重叠=双注入。已把成员反应收口进本单 chokepoint(该内联写已摘·见 apply.js 注释)。
-//     订阅在 emit 时同步跑·此刻成员 c.faction 尚未被 dissolveFaction 清·故仍能命中在册成员。
+//     注销成功才通知，按事件里原成员的位置找旧部；旧事件仍按当时的在册姓名找。
 //   只写人物反应层(remember/loyalty/stress/心绪)·跳过死者与玩家。
 // ============================================================
 function _factionCollapseRipple(facName) {
+  var settled = facName && Array.isArray(facName.memberIndices) ? facName : null;
+  if (settled) facName = settled.name;
+  var former = settled ? new Set(settled.memberIndices) : null;
   if (typeof GM === 'undefined' || !GM || !Array.isArray(GM.chars)) return;
   if (typeof NpcMemorySystem === 'undefined' || typeof NpcMemorySystem.remember !== 'function') return;
   facName = String(facName || '');
   if (!facName) return;
-  var fac = Array.isArray(GM.facs) ? GM.facs.find(function (f) { return f && (f.name === facName || f.id === facName); }) : null;
+  var fac = !settled && Array.isArray(GM.facs) ? GM.facs.find(function (f) { return f && (f.name === facName || f.id === facName); }) : null;
   if (fac) { if (fac._collapseRippleReacted) return; fac._collapseRippleReacted = true; }   // 幂等·两事件共享(fac 对象打标)
   var capital = GM._capital || '京城';
   var CAP = 24, wrote = 0;
@@ -1486,10 +1489,10 @@ function _factionCollapseRipple(facName) {
     return lv;
   }
   function _sameLoc(a, b) { try { return (typeof _isSameLocation === 'function') ? _isSameLocation(a, b) : (String(a || '') === String(b || '')); } catch (_) { return false; } }
-  var hostile = fac ? ((Number(fac.playerRelation) || 0) < 0) : false;   // 覆灭势力对玩家敌对→京中称快·否则唇亡齿寒
+  var hostile = settled ? settled.hostile : !!(fac && TM.Factions.relationTo(fac,GM) < 0);   // 覆灭势力对玩家敌对→京中称快·否则唇亡齿寒
 
   // ① 在册成员(活人·非玩家·top8)——树倒猢狲散(哀·imp7·loyalty-3·stress+8·心绪惧)
-  var members = GM.chars.filter(function (c) { return c && c.alive !== false && !c.isPlayer && c.faction === facName; }).slice(0, 8);
+  var members = GM.chars.filter(function (c, i) { return c && c.alive !== false && !c.isPlayer && (former ? former.has(i) : c.faction === facName); }).slice(0, 8);
   members.forEach(function (c) {
     if (wrote >= CAP) return;
     NpcMemorySystem.remember(c.name, '所属「' + facName + '」树倒猢狲散·惶惶无所依', '哀', 7, '');
@@ -1500,7 +1503,7 @@ function _factionCollapseRipple(facName) {
   });
 
   // ② 京中高品(在京·rank≤8·活人·非玩家·非该势力成员·top4)——一方倾覆(敌覆=喜·友覆=忧·imp6)
-  var capHigh = GM.chars.filter(function (c) { return c && c.alive !== false && !c.isPlayer && c.faction !== facName && _sameLoc(c.location, capital) && _rank(c) <= 8; });
+  var capHigh = GM.chars.filter(function (c, i) { return c && c.alive !== false && !c.isPlayer && (former ? !former.has(i) : c.faction !== facName) && _sameLoc(c.location, capital) && _rank(c) <= 8; });
   capHigh.sort(function (a, b) { return _rank(a) - _rank(b); });
   capHigh.slice(0, 4).forEach(function (c) {
     if (wrote >= CAP) return;
@@ -1509,7 +1512,7 @@ function _factionCollapseRipple(facName) {
   });
 }
 if (typeof GameEventBus !== 'undefined' && typeof GameEventBus.on === 'function') {
-  GameEventBus.on('faction:defeated', function (d) { if (d && d.name) _factionCollapseRipple(d.name); });
+  GameEventBus.on('faction:defeated', function (d) { if (d && d.name) _factionCollapseRipple(Array.isArray(d.memberIndices) ? d : d.name); });
   GameEventBus.on('faction:collapse', function (d) { if (d && (d.faction || d.name)) _factionCollapseRipple(d.faction || d.name); });
 }
 
@@ -1567,18 +1570,9 @@ SettlementPipeline.register('eraProgress', '时代进度', function() {
 
 // 1.9: 边患聚合（从敌对势力计算）
 SettlementPipeline.register('borderThreatAgg', '\u8FB9\u60A3\u805A\u5408', function() {
-  var playerFac = (P.playerInfo && P.playerInfo.factionName) || '';
-  if (!playerFac) { GM.borderThreat = 0; return; }
-  var _hostileTypes = ['\u654C\u5BF9','\u6218\u4E89','\u654C\u89C6','\u4EA4\u6218','hostile','war','\u4FB5\u7565'];
+  var playerFac = _tmPlayerFaction(GM,P);
   var hostileFacs = (GM.facs || []).filter(function(f) {
-    if (!f.name || f.name === playerFac || f.isPlayer) return false;
-    // 方式1: playerRelation低于-50视为敌对
-    if ((f.playerRelation || 0) < -50) return true;
-    // 方式2: 从factionRelations中查找敌对关系
-    var rel = (GM.factionRelations || []).find(function(r) {
-      return (r.from === playerFac && r.to === f.name) || (r.from === f.name && r.to === playerFac);
-    });
-    return rel && rel.type && _hostileTypes.indexOf(rel.type) >= 0;
+    return TM.Factions.hostileTo(f,playerFac,GM);
   });
   if (hostileFacs.length === 0) { GM.borderThreat = 0; return; }
   var totalThreat = 0;

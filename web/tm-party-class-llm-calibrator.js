@@ -264,13 +264,13 @@
     };
   }
 
-  function snapshotFaction(faction) {
+  function snapshotFaction(faction,world) {
     return {
       name: factionNameOf(faction),
       id: faction && faction.id,
       strength: faction && faction.strength,
       economy: faction && faction.economy,
-      playerRelation: faction && faction.playerRelation,
+      playerRelation: faction && world && Array.isArray(world.facs) ? TM.Factions.relationTo(faction,world) : null,
       attitude: faction && faction.attitude,
       status: faction && faction.status,
       leader: faction && (faction.leader || faction.ruler || faction.head),
@@ -486,7 +486,7 @@
       parties: getParties(source).map(function(p) { return snapshotParty(p, source); }).filter(function(x) { return !!x.name; }),
       legitimacy: (source._legitimacy && typeof source._legitimacy === 'object') ? clone(source._legitimacy) : undefined,
       fiscalNote: (global.FiscalEngine && typeof global.FiscalEngine.readFiscalContext === 'function') ? global.FiscalEngine.readFiscalContext({game:source}) : undefined,
-      factions: getFactions(source).map(snapshotFaction).filter(function(x) { return !!x.name; }),
+      factions: getFactions(source).map(function(f){ return snapshotFaction(f,source); }).filter(function(x) { return !!x.name; }),
       relations: snapshotRelations(source),
       classCharacterRelations: (TM.ClassCharacterRelations && typeof TM.ClassCharacterRelations.snapshot === 'function')
         ? TM.ClassCharacterRelations.snapshot(source, { limit: 24 })
@@ -838,7 +838,11 @@
     function fdClamp(v) { v = Number(v); return isFinite(v) ? clamp(v, -8, 8) : v; }
     changed = adjustNumberField(faction, 'strength', fdClamp(update.strengthDelta != null ? update.strengthDelta : update.strength_delta), 0, 100, 50) || changed;
     changed = adjustNumberField(faction, 'economy', fdClamp(update.economyDelta != null ? update.economyDelta : update.economy_delta), 0, 100, 50) || changed;
-    changed = adjustNumberField(faction, 'playerRelation', fdClamp(update.playerRelationDelta != null ? update.playerRelationDelta : update.playerRelation_delta), -100, 100, 0) || changed;
+    var relDelta = fdClamp(update.playerRelationDelta != null ? update.playerRelationDelta : update.playerRelation_delta);
+    if (Number.isFinite(relDelta) && relDelta && root === global.GM) {
+      var moved = TM.Factions.changeObserverRelation(faction,{delta:relDelta,event:update.reason || '政情变化'});
+      if (moved) changed = true;
+    }
     if (update.attitude || update.stance) {
       faction.attitude = textOf(update.attitude || update.stance).slice(0, 40);
       changed = true;
@@ -1572,7 +1576,7 @@
       },
       courtIssueLinks: toArray(source._partyClassCourtIssueLinks).slice(-8),
       calibratedCourtIssues: toArray(source._partyClassCourtIssues).slice(-8),
-      calibratedFactions: getFactions(source).filter(function(f) { return f && f._partyClassLlmHistory && f._partyClassLlmHistory.length; }).map(snapshotFaction).slice(-8),
+      calibratedFactions: getFactions(source).filter(function(f) { return f && f._partyClassLlmHistory && f._partyClassLlmHistory.length; }).map(function(f){ return snapshotFaction(f,source); }).slice(-8),
       uiDirty: !!source._partyClassLlmUiDirty
     };
   }

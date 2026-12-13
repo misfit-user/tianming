@@ -637,7 +637,7 @@ inst._imprisonedTurn = GM.turn||0;
               'military_changes: ' + JSON.stringify((_rec.structuredSnapshot.military_changes||[]).slice(0,5)) + '\n\n' +
               '这些是关键词扫描线索，不是已证实错误。先查完整上下文：人物出行、机构职权、旧事、计划、传闻和否定句不表示本回合新增事件；不得仅凭词语补造战争、外交、婚姻或法令。无法确认真实发生时调用 record_no_changes。\n' +
               '请检查 narrative 中提到但未在结构化数据里体现的状态变化·只补遗漏的·不要重复已写过的。\n' +
-              '使用提供的 5 个工具之一记录补录·若完全无需补录请调用 record_no_changes。\n' +
+              '使用提供的工具记录补录·若完全无需补录请调用 record_no_changes。\n' +
               '注意：每个工具可调用多次·按领域分别调用（人事/任命/财政/军事各自独立）。';
 
             // 【落地核对·structured↔state 残差修复·搭车·2026-06】把主应用「已尝试应用但未落地」的结构化变化(applied.failed·多因目标名对不上)喂进**同一次**自审·让 LLM 解析正确目标后用上面**同一组工具**重记·随 _patch 经下方 L653 重应用·**零新增调用/零新工具**。只挑"目标对不上"类(排除 blocked 等故意拦截·不喂回去)·重应用若仍失败由 _applyRes2 的 surface 兜住(不静默)。
@@ -691,7 +691,11 @@ inst._imprisonedTurn = GM.turn||0;
                 });
               } else if (tc.name === 'record_war_events' && Array.isArray(tc.input.events)) {
                 tc.input.events.forEach(function(w) {
-                  if (w && w.action) _patch.war_events.push({ action: w.action, enemy: w.enemy||'', region: w.region||'', outcome: w.outcome||'', casualties: Number(w.casualties)||0, reason: w.reason||'' });
+                  if (w && w.action) _patch.war_events.push({
+                    action: w.action, warId: w.warId, attacker: w.attacker, defender: w.defender, casusBelli: w.casusBelli,
+                    enemy: w.enemy || '', region: w.region || '', outcome: w.outcome || '',
+                    casualties: Number.isFinite(Number(w.casualties)) ? Math.max(0, Number(w.casualties)) : 0, reason: w.reason || ''
+                  });
                 });
               } else if (tc.name === 'record_revolt_events' && Array.isArray(tc.input.events)) {
                 tc.input.events.forEach(function(r) {
@@ -776,37 +780,16 @@ inst._imprisonedTurn = GM.turn||0;
                 if (!GM.turnChanges.variables) GM.turnChanges.variables = [];
                 GM.turnChanges.variables.push({ path: 'admin.' + p.region + '.mouths', label: p.region + (p.kind==='flee'?'·逃亡':'·伤亡'), delta: -amt, reason: p.reason || '一致性补录' });
               });
-              // 战争补录
-              _patch.war_events.forEach(function(w) {
-                if (!Array.isArray(GM.activeWars)) GM.activeWars = [];
-                if (w.action === 'start') {
-                  GM.activeWars.push({
-                    name: (w.enemy||'?') + '之役',
-                    enemy: w.enemy || '',
-                    region: w.region || '',
-                    startedTurn: GM.turn || 0,
-                    status: 'ongoing',
-                    battles: [],
-                    _autoFromReconcile: true
-                  });
-                } else if (w.action === 'end') {
-                  // 取最早一场未结束的战争·标 ended
-                  var openWar = GM.activeWars.find(function(x){return x && (x.status==='ongoing' || !x.endedTurn);});
-                  if (openWar) {
-                    openWar.status = (w.outcome === 'peace' || w.outcome === 'surrender') ? 'peace' : 'ended';
-                    openWar.endedTurn = GM.turn || 0;
-                    openWar.outcome = w.outcome || 'stalemate';
-                  }
-                } else if (w.action === 'battle') {
-                  var ongoingWar = GM.activeWars.find(function(x){return x && x.status==='ongoing';});
-                  if (ongoingWar) {
-                    if (!Array.isArray(ongoingWar.battles)) ongoingWar.battles = [];
-                    ongoingWar.battles.push({ turn: GM.turn||0, region: w.region||'', outcome: w.outcome||'stalemate', casualties: w.casualties||0, reason: w.reason||'' });
-                  }
-                }
+              // 二审不再直写无双方的“战争”，也不取列表第一场。未落地项另报、不计补录成功。
+              _patch.war_events = _patch.war_events.filter(function(w) {
+                var countBefore = Array.isArray(GM.activeWars) ? GM.activeWars.length : 0;
+                var result = global.TM.FactionWarEvents.reconcile(w);
+                var ref = w.warId || (w.attacker && w.defender ? w.attacker + '→' + w.defender : w.enemy || w.action);
+                if (result !== true) return _stageSemanticFailure('war_events', ref, result);
                 if (!GM.turnChanges) GM.turnChanges = {};
                 if (!GM.turnChanges.variables) GM.turnChanges.variables = [];
-                GM.turnChanges.variables.push({ path: 'activeWars', label: '战事·' + (w.enemy||w.action), delta: w.action==='start'?1:(w.action==='end'?-1:0), reason: w.reason || '一致性补录' });
+                GM.turnChanges.variables.push({ path:'activeWars', label:'战事·' + ref, delta:GM.activeWars.length - countBefore, reason:w.reason || '一致性补录' });
+                return true;
               });
               // 民变补录
               _patch.revolt_events.forEach(function(r) {
@@ -1045,7 +1028,8 @@ inst._imprisonedTurn = GM.turn||0;
             }
 
             var _patched = _patch.personnel_changes.length + _patch.office_assignments.length + _patch.fiscal_adjustments.length + _patch.military_changes.length + _patch.sentiment_changes.length + _patch.population_changes.length + _patch.war_events.length + _patch.revolt_events.length + _patch.disaster_events.length + _patch.diplomacy_events.length + _patch.keju_events.length + _patch.party_events.length + _patch.edict_events.length + _patch.court_ceremony_events.length + _patch.construction_events.length + _patch.omen_events.length + _patch.marriage_birth_events.length + _patch.conspiracy_events.length + _patch.currency_events.length + _patch.religion_events.length;
-            if ((_patch.personnel_changes.length + _patch.office_assignments.length + _patch.fiscal_adjustments.length + _patch.military_changes.length) > 0 && typeof applyAITurnChanges === 'function') {
+            var _hasCorePatch = (_patch.personnel_changes.length + _patch.office_assignments.length + _patch.fiscal_adjustments.length + _patch.military_changes.length) > 0;
+            if (_hasCorePatch && typeof applyAITurnChanges === 'function') {
               var _applyRes2 = applyAITurnChanges({
                 _commitMode: 'per-item',
                 personnel_changes: _patch.personnel_changes,
@@ -1067,6 +1051,8 @@ inst._imprisonedTurn = GM.turn||0;
                 }).join(' | ');
                 throw new Error('AI 二审补录未能原子提交(' + _failed2.length + ' 条' + (_sum2 ? '·' + _sum2 : '') + (_sample2 ? '·样本: ' + _sample2 : '') + ')');
               }
+            }
+            if (_hasCorePatch || _patch.war_events.length) {
               if (!GM._reconcilePatchLog) GM._reconcilePatchLog = [];
               GM._reconcilePatchLog.push({ turn: GM.turn||0, patch: _patch, mode: _toolResp.fallback ? 'fallback' : 'tool_use', timestamp: Date.now() });
               if (GM._reconcilePatchLog.length > 10) GM._reconcilePatchLog = GM._reconcilePatchLog.slice(-10);

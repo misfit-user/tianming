@@ -387,6 +387,63 @@
     }, readStock, writeStock, regionResource, identity, findPosted, syncStatements };
   }
 
+  // web/modules/ai-change-applier/faction-roster.js
+  function factionBatch(roster) {
+    const occupied = /* @__PURE__ */ new Set(), names = /* @__PURE__ */ new Set(), retired = /* @__PURE__ */ new Set(), winners = /* @__PURE__ */ new Set();
+    function create(row) {
+      if (names.has(String(row.name).trim())) return "duplicate pending faction: " + row.name;
+      const plan = roster.create(row, occupied);
+      if (plan.error) return plan.error;
+      names.add(plan.name);
+      row.name = plan.name;
+      if (plan.leader) {
+        row.leader = plan.leader.name;
+        if (plan.leader.id != null) row.leaderId = plan.leader.id;
+      }
+      return "";
+    }
+    function dissolve(row) {
+      const plan = roster.dissolve(row);
+      if (plan.error) return plan.error;
+      if (retired.has(plan.target) || winners.has(plan.target) || retired.has(plan.winner) || names.has(plan.target.name)) {
+        return "同一批里重复亡国或已亡的一方又受让";
+      }
+      retired.add(plan.target);
+      Object.assign(row, { factionId: plan.target.id, name: plan.target.name });
+      if (plan.winner) {
+        winners.add(plan.winner);
+        row.conqueror = plan.winner.name;
+        if (plan.winner.id != null) row.conquerorId = plan.winner.id;
+      }
+      return "";
+    }
+    return { create, dissolve };
+  }
+  function splitFactionLeader(row, failed, copy, isPlainObject) {
+    const fields = copy(row.updates), leaders = [];
+    function take(obj, key) {
+      if (!Object.prototype.hasOwnProperty.call(obj, key)) return;
+      leaders.push(String(obj[key] == null ? "" : obj[key]).trim());
+      delete obj[key];
+    }
+    ["leader", "ruler", "newLeader", "leaderName", "leader_name"].forEach((key) => take(fields, key));
+    function mirrors(container, keys) {
+      if (!Object.prototype.hasOwnProperty.call(fields, container)) return;
+      const value = fields[container];
+      delete fields[container];
+      if (!isPlainObject(value)) {
+        failed.push({ faction_update: row.name, updateKey: container, reason: container + " must be a plain object" });
+        return;
+      }
+      const nested = copy(value);
+      keys.forEach((key) => take(nested, key));
+      if (Object.keys(nested).length) fields[container] = nested;
+    }
+    mirrors("leadership", ["ruler", "leader", "newLeader"]);
+    mirrors("leaderInfo", ["name"]);
+    return { fields, leaders };
+  }
+
   // web/modules/ai-change-applier/travel-route.js
   function createTravelRoute(global, onMoved) {
     "use strict";
@@ -2379,37 +2436,12 @@
           return;
         }
         if (fu.updates && typeof _isPlainObject === "function" && _isPlainObject(fu.updates)) {
-          let takeLeader = function(obj, key) {
-            if (obj && Object.prototype.hasOwnProperty.call(obj, key)) leaderCandidates.push(String(obj[key] == null ? "" : obj[key]).trim());
-            if (obj) delete obj[key];
-          };
-          var cleanUpdates = _safeOwnCopy(fu.updates);
-          var leaderCandidates = [];
-          takeLeader(cleanUpdates, "leader");
-          takeLeader(cleanUpdates, "ruler");
-          takeLeader(cleanUpdates, "newLeader");
-          takeLeader(cleanUpdates, "leaderName");
-          takeLeader(cleanUpdates, "leader_name");
-          if (Object.prototype.hasOwnProperty.call(cleanUpdates, "leadership")) {
-            var leadershipUpdate = cleanUpdates.leadership;
-            delete cleanUpdates.leadership;
-            if (typeof _isPlainObject === "function" && _isPlainObject(leadershipUpdate)) {
-              leadershipUpdate = _safeOwnCopy(leadershipUpdate);
-              takeLeader(leadershipUpdate, "ruler");
-              takeLeader(leadershipUpdate, "leader");
-              takeLeader(leadershipUpdate, "newLeader");
-              if (Object.keys(leadershipUpdate).length) cleanUpdates.leadership = leadershipUpdate;
-            } else applied.failed.push({ faction_update: fu.name, updateKey: "leadership", reason: "leadership must be a plain object" });
+          if (_PathUtils.managedFactionWrite("facs.0", fu.updates, "semantic")) {
+            applied.failed.push({ faction_update: fu.name, reason: "势力身份与外交事实须走专用命令" });
+            return;
           }
-          if (Object.prototype.hasOwnProperty.call(cleanUpdates, "leaderInfo")) {
-            var leaderInfoUpdate = cleanUpdates.leaderInfo;
-            delete cleanUpdates.leaderInfo;
-            if (typeof _isPlainObject === "function" && _isPlainObject(leaderInfoUpdate)) {
-              leaderInfoUpdate = _safeOwnCopy(leaderInfoUpdate);
-              takeLeader(leaderInfoUpdate, "name");
-              if (Object.keys(leaderInfoUpdate).length) cleanUpdates.leaderInfo = leaderInfoUpdate;
-            } else applied.failed.push({ faction_update: fu.name, updateKey: "leaderInfo", reason: "leaderInfo must be a plain object" });
-          }
+          var split = splitFactionLeader(fu, applied.failed, _safeOwnCopy, _isPlainObject);
+          var cleanUpdates = split.fields, leaderCandidates = split.leaders;
           if (leaderCandidates.length) {
             var uniqueLeaders = leaderCandidates.filter(function(v, i, arr) {
               return arr.indexOf(v) === i;
@@ -5673,11 +5705,11 @@
         field: "faction_changes",
         land: "landFactionChanges",
         what: "faction changes",
-        made: function() {
-          return { noFall: true };
+        made: function(row, batch) {
+          return { noFall: true, batch };
         }
       },
-      // 和战·关系：两方之间的关系（新旧两份表、两向一起写）。一方是玩家那一方的，写口同一批另给消长一条（对玩家的关系）
+      // 两向各自起算；对玩家关系不再另落一次。
       { flag: "_landFactionRelationShift", field: "faction_relation_shift", land: "landFactionRelationShift", what: "faction relation shift" },
       // 和战·宣战、讲和：战事那本（GM.activeWars），连同停战期、两方之间的约。回写里没有这两段（过回合照 faction_events 的字眼转），
       // 落法是新写的；这两个字段只有裁判的写口给
@@ -5703,10 +5735,10 @@
             applied.failed.push(miss);
             return;
           }
-          var got = land(row, k.made ? k.made(row || {}) : void 0);
+          var got = land(row, k.made ? k.made(row || {}, aiOutput) : void 0);
           if (got === true) count++;
           else {
-            miss.reason = k.what + " did not apply" + (typeof got === "string" && got ? ": " + got : "");
+            miss.reason = k.what + " did not apply" + (typeof got === "string" && got && got !== k.what + " did not apply" ? ": " + got : "");
             applied.failed.push(miss);
           }
         });
@@ -6542,14 +6574,15 @@
         }
         return true;
       });
+      var rosterBatch = factionBatch(global.TM.AIChange.Narrative.factionRoster);
       keepArray("faction_create", "faction_create", function(fc) {
         if (!fc || !fc.name) return _tmGateReason("faction_create", "missing name", fc);
         var fcRes = _tmResolveFaction(G, fc.name);
         if (fcRes && fcRes.active) return _tmGateReason("faction_create", "duplicate active faction: " + fc.name, fc);
         if (fcRes && !fcRes.active) _tmPushAIWeakHint("faction_create", "faction name seems known outside active roster: " + fc.name, fc, fcRes);
         if (!(fc.reason || fc.triggerEvent || fc.origin || fc.parentFaction)) return _tmGateReason("faction_create", "missing reason/trigger: " + fc.name, fc);
-        if (!canonicalLeaderFields(fc, ["leader", "head", "newLeader", "new_leader", "leaderName", "leader_name", "ruler"], "leader", "faction_create").ok) return false;
-        return true;
+        var error = rosterBatch.create(fc);
+        return error ? _tmGateReason("faction_create", error, fc) : true;
       });
       keepArray("party_create", "party_create", function(pc) {
         if (!pc || !pc.name) return _tmGateReason("party_create", "missing name", pc);
@@ -6621,20 +6654,8 @@
         return true;
       });
       keepArray("faction_dissolve", "faction_dissolve", function(fd) {
-        if (!fd || !fd.name) return _tmGateReason("faction_dissolve", "missing name", fd);
-        if (_tmReferencesPendingFaction(aiOutput, fd.factionId || fd.id || fd.name)) return _tmGateReason("faction_dissolve", "faction dissolve executes before faction_create; contradictory same-batch lifecycle", fd, "batch-dependency-order-unsupported");
-        var facRes = _tmResolveFaction(G, fd.name);
-        if (!facRes) return _tmWeakEntityHint("faction_dissolve", "faction seems not in current known lists: " + fd.name, fd, facRes);
-        var fac = facRes.entity;
-        if (!facRes.active) _tmPushAIWeakHint("faction_dissolve", "faction seems known but not active: " + fd.name, fd, facRes);
-        if (fac.isPlayer) return _tmGateReason("faction_dissolve", "player faction cannot dissolve: " + fd.name, fd);
-        if (!(fd.cause || fd.reason)) return _tmGateReason("faction_dissolve", "missing cause/reason: " + fd.name, fd);
-        if ((fd.cause === "conquered" || fd.cause === "absorbed") && fd.conqueror) {
-          var conquerorRes = _tmResolveFaction(G, fd.conqueror);
-          if (!conquerorRes) return _tmWeakEntityHint("faction_dissolve", "conqueror seems not in current known lists: " + fd.conqueror, fd, conquerorRes);
-          if (!conquerorRes.active) _tmPushAIWeakHint("faction_dissolve", "conqueror seems known but not active: " + fd.conqueror, fd, conquerorRes);
-        }
-        return true;
+        var error = rosterBatch.dissolve(fd);
+        return error ? _tmGateReason("faction_dissolve", error, fd) : true;
       });
       keepArray("office_assignments", "office_assignments", function(oa) {
         if (!oa || !oa.name) return _tmGateReason("office_assignments", "missing name", oa);
@@ -6703,7 +6724,7 @@
           }
         }
       }
-      if (blocked > 0) {
+      if (blocked > 0 && _tmPreflightSideEffects) {
         try {
           if (typeof global.recordAIDiagnostic === "function") global.recordAIDiagnostic("write_gate_summary", { blocked, source: opts.source || "" });
         } catch (_) {
@@ -6953,6 +6974,17 @@
           return;
         }
         _tmStrictIdentity(G.facs, ref, "faction", "faction_updates", index, failures);
+        if (item && global.TM.AIChange.PathUtils.managedFactionWrite("facs.0", item.updates, "semantic")) {
+          failures.push({
+            field: "faction_updates",
+            index,
+            code: "faction-managed-write",
+            target: String(ref),
+            retryable: false,
+            reason: "势力身份与外交事实须走专用命令",
+            item
+          });
+        }
       });
       validateRefs("faction_dissolve", G.facs, "faction", function(item) {
         return item.factionId || item.id || item.name;
@@ -7373,6 +7405,12 @@
         }
       });
     }
+    function _restoreWorldViews(g) {
+      var views = global.TM && global.TM.WorldRestoreViews;
+      if (views) Object.keys(views).forEach(function(key) {
+        views[key](g);
+      });
+    }
     function _commitAIStateObject(snapshot) {
       if (snapshot && typeof snapshot.commit === "function") snapshot.commit();
     }
@@ -7415,6 +7453,7 @@
       } catch (e) {
         if (gs) _restoreAIStateObject(G, gs);
         if (ps) _restoreAIStateObject(P0, ps);
+        if (gs) _restoreWorldViews(G);
         _refreshAIIndices(G, P0);
         return { ok: false, rolledBack: true, reason: String(e && e.message || e) };
       }
@@ -7474,6 +7513,7 @@
         if (mustRestore) {
           _restoreAIStateObject(G, gSnapshot);
           if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot);
+          _restoreWorldViews(G);
           _refreshAIIndices(G, P0);
           return { ok: false, applied: result.applied, rolledBack: true, error: "AI writeback transaction rejected" };
         }
@@ -7490,6 +7530,7 @@
           if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot);
         } catch (_) {
         }
+        if (gSnapshot) _restoreWorldViews(G);
         _refreshAIIndices(G, P0);
         return { ok: false, applied: { failed: [{ reason: String(e && (e.message || e) || "AI writeback exception") }] }, rolledBack: true, error: e };
       }

@@ -3,6 +3,7 @@ import { _aiPolicyText, _aiPolicyAmount, _aiPolicyRegion, _aiPolicyRatioLabel, _
 /// <reference path="../../types.d.ts" />
 // Behavior-preserving core migrated from the former origin classic script.
 import { createFiscalPosting } from './fiscal-posting.js';
+import { splitFactionLeader } from './faction-roster.js';
 import { createTravelRoute } from './travel-route.js';
 export function createCore(deps) {
   if (!deps || !deps.global) throw new Error('[AIChangeApplier] core dependencies missing');
@@ -1956,27 +1957,12 @@ export function createCore(deps) {
       var fac = _findEntity(G, 'faction', fu.name);
       if (!fac) { applied.failed.push({faction_update: fu, reason: 'faction not found'}); return; }
       if (fu.updates && typeof _isPlainObject === 'function' && _isPlainObject(fu.updates)) {
-        var cleanUpdates = _safeOwnCopy(fu.updates);
-        var leaderCandidates = [];
-        function takeLeader(obj, key) {
-          if (obj && Object.prototype.hasOwnProperty.call(obj, key)) leaderCandidates.push(String(obj[key] == null ? '' : obj[key]).trim());
-          if (obj) delete obj[key];
+        if (_PathUtils.managedFactionWrite('facs.0', fu.updates, 'semantic')) {
+          applied.failed.push({ faction_update: fu.name, reason: '势力身份与外交事实须走专用命令' });
+          return;
         }
-        takeLeader(cleanUpdates, 'leader'); takeLeader(cleanUpdates, 'ruler'); takeLeader(cleanUpdates, 'newLeader'); takeLeader(cleanUpdates, 'leaderName'); takeLeader(cleanUpdates, 'leader_name');
-        if (Object.prototype.hasOwnProperty.call(cleanUpdates, 'leadership')) {
-          var leadershipUpdate = cleanUpdates.leadership; delete cleanUpdates.leadership;
-          if (typeof _isPlainObject === 'function' && _isPlainObject(leadershipUpdate)) {
-            leadershipUpdate = _safeOwnCopy(leadershipUpdate); takeLeader(leadershipUpdate, 'ruler'); takeLeader(leadershipUpdate, 'leader'); takeLeader(leadershipUpdate, 'newLeader');
-            if (Object.keys(leadershipUpdate).length) cleanUpdates.leadership = leadershipUpdate;
-          } else applied.failed.push({ faction_update: fu.name, updateKey: 'leadership', reason: 'leadership must be a plain object' });
-        }
-        if (Object.prototype.hasOwnProperty.call(cleanUpdates, 'leaderInfo')) {
-          var leaderInfoUpdate = cleanUpdates.leaderInfo; delete cleanUpdates.leaderInfo;
-          if (typeof _isPlainObject === 'function' && _isPlainObject(leaderInfoUpdate)) {
-            leaderInfoUpdate = _safeOwnCopy(leaderInfoUpdate); takeLeader(leaderInfoUpdate, 'name');
-            if (Object.keys(leaderInfoUpdate).length) cleanUpdates.leaderInfo = leaderInfoUpdate;
-          } else applied.failed.push({ faction_update: fu.name, updateKey: 'leaderInfo', reason: 'leaderInfo must be a plain object' });
-        }
+        var split = splitFactionLeader(fu, applied.failed, _safeOwnCopy, _isPlainObject);
+        var cleanUpdates = split.fields, leaderCandidates = split.leaders;
         if (leaderCandidates.length) {
           var uniqueLeaders = leaderCandidates.filter(function(v, i, arr) { return arr.indexOf(v) === i; });
           if (uniqueLeaders.length > 1) {

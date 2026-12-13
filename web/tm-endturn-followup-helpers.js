@@ -191,28 +191,11 @@
   }
 
   function _tmResolvePlayerFactionNamesForAi(G, P0) {
-    G = G || global.GM || {};
-    P0 = P0 || global.P || {};
-    var names = [];
-    function push(v) {
-      var s = String(v == null ? "" : v).trim();
-      var k = _tmNormFactionName(s);
-      if (s && names.map(_tmNormFactionName).indexOf(k) < 0) names.push(s);
-    }
-    var pi = P0.playerInfo || {};
-    push(pi.factionName);
-    push(P0.playerFactionName);
-    push(P0.playerFaction);
-    push(G.playerFactionName);
-    push(G.playerFaction);
-    if (G.playerInfo) push(G.playerInfo.factionName);
-    (Array.isArray(G.facs) ? G.facs : []).forEach(function(f) {
-      if (_tmIsMarkedPlayerFaction(f)) push(f.name);
-    });
-    (Array.isArray(G.chars) ? G.chars : []).forEach(function(c) {
-      if (c && (c.isPlayer || c.playerControlled || c.controlledBy === "player")) push(c.faction || c.factionName || c.ownerFaction);
-    });
-    return names;
+    G = G || global.GM;
+    var side = _tmPlayerFaction(G,P0 || global.P);
+    // 老的未绑定调用只给 playerFaction。仍须能在册内认出，不认剧本旧控制人名单。
+    if (!side && G && !G._campaignId && G.playerFaction) side = _tmPlayerFaction(G,{playerInfo:{factionName:G.playerFaction}});
+    return side && side.name ? [side.name] : [];
   }
 
   function _tmResolvePlayerFactionNameForAi(G, P0) {

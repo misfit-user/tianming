@@ -14,7 +14,7 @@
  *   espionage (间谍策反) — 多次后 NPC 内部某 char 永久转投
  *                        cost: 8 万两·影响: target.loyalty -15·_espionageStacks++·满 3 次翻面
  *
- * 不可对 player faction 用 (没意义)·必须 P.playerInfo.factionName 对照检查。
+ * 不可对 player faction 用 (没意义)·照本局实际所属核对。
  *
  * 写入 GM._npcInterventions[]·log 留 player 翻历史
  *
@@ -28,13 +28,12 @@
   function _clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
   function _payerFaction() {
-    return (global.P && global.P.playerInfo && global.P.playerInfo.factionName) || '';
+    return _tmPlayerFactionName(global.GM,global.P);
   }
 
   // 资源扣·从 player faction.treasury 扣·若不够 → 返 false
   function _deductCost(cost) {
-    var pn = _payerFaction();
-    var fac = (global.GM && Array.isArray(GM.facs)) ? GM.facs.find(function(x){ return x && x.name === pn; }) : null;
+    var fac = _tmPlayerFaction(global.GM,global.P);
     if (!fac) return false;
     if (!fac.treasury || typeof fac.treasury !== 'object') fac.treasury = { money: 0, grain: 0, cloth: 0 };
     if (cost.money && _safeNum(fac.treasury.money) < cost.money) return false;

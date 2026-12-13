@@ -13,25 +13,10 @@
 (function (global) {
   'use strict';
 
-  var HOSTILE_TYPES = ['敌对', '战争', '敌视', '交战', 'hostile', 'war', '侵略'];
-
-  // 某 faction(按 name)的敌对势力集——把 borderThreatAgg 的「对玩家」判定 generalize 到任意 faction 视角。
+  // 保留旧调用参数；无论玩家或他方，来方对该地所有者的关系取同一方向。
   function _hostileFactionsOf(facName, playerFacName, game) {
-    var G = game || global.GM || {};
-    var rels = G.factionRelations || [];
-    return (G.facs || []).filter(function (f) {
-      if (!f || !f.name || f.name === facName) return false;
-      // 方式1：factionRelations 显式敌对(双向查)
-      for (var i = 0; i < rels.length; i++) {
-        var r = rels[i];
-        if (!r || !r.type) continue;
-        var hit = (r.from === facName && r.to === f.name) || (r.from === f.name && r.to === facName);
-        if (hit && HOSTILE_TYPES.indexOf(r.type) >= 0) return true;
-      }
-      // 方式2：玩家视角额外用 playerRelation(< -50 视为敌对·同 borderThreatAgg)
-      if (facName === playerFacName && (Number(f.playerRelation) || 0) < -50) return true;
-      return false;
-    });
+    var G = game || global.GM, owner = _relationEndpoint(G,facName);
+    return owner ? G.facs.filter(function(f) { return global.TM.Factions.hostileTo(f,owner,G); }) : [];
   }
 
   // 叶驻军：优先活值 troops·回落区划军务/守备字段·取不到当 0(空虚=高危)。
@@ -70,24 +55,7 @@
   }
 
   function _isAtWarWithPlayer(G, facName) {
-    var P = global.P || {};
-    var playerFacName = (P.playerInfo && P.playerInfo.factionName) || 'player';
-    var rels = G.factionRelations || [];
-    for (var i = 0; i < rels.length; i++) {
-      var r = rels[i];
-      if (!r || !r.type) continue;
-      var hit = (r.from === facName && r.to === playerFacName) || (r.from === playerFacName && r.to === facName);
-      if (hit && ['战争', '交战', 'war'].indexOf(r.type) >= 0) return true;
-    }
-    if (Array.isArray(G.activeWars)) {
-      for (var j = 0; j < G.activeWars.length; j++) {
-        var w = G.activeWars[j];
-        if (!w) continue;
-        if (w.enemy === facName || w.attacker === facName || w.defender === facName ||
-            (w.name && String(w.name).indexOf(facName) >= 0)) return true;
-      }
-    }
-    return false;
+    return global.TM.Factions.atWar(G, facName, _tmPlayerFaction(G, global.P));
   }
 
   function tickThreatVarLink() {
@@ -104,7 +72,7 @@
       if (!fac) return;
       var strength = Math.max(0, Math.min(100, Number(fac.strength) || 50));
       var atWar = _isAtWarWithPlayer(G, fac.name);
-      var hostile = (Number(fac.playerRelation) || 0) < -50;
+      var hostile = global.TM.Factions.relationTo(fac,G) < -50;
       var target = Math.max(0, Math.min(100, Math.round(strength * 0.7 + (atWar ? 25 : 0) + (!atWar && hostile ? 10 : 0))));
       var cur = Number(v.value) || 0;
       var drift = Math.max(-2, Math.min(2, target - cur));           // 缓漂·史事冲击渐衰不硬覆写
@@ -122,7 +90,7 @@
     var IB = global.IntegrationBridge;
     if (!IB || typeof IB.getLeafDivisions !== 'function') return;    // 无取叶能力·静默跳过
     var ah = G.adminHierarchy;
-    var playerFacName = (P.playerInfo && P.playerInfo.factionName) || 'player';
+    var playerFacName = _tmPlayerFactionName(G,P);
     var touched = 0;
     var _map = G.mapData || P.map || {}, _regions = Array.isArray(_map.regions) ? _map.regions : null;
     var _regionById = null, _facNameByKey = null;
@@ -154,7 +122,7 @@
     }
 
     Object.keys(ah).forEach(function (facId) {
-      var ownerFacName = (facId === 'player') ? playerFacName : facId;
+      var ownerFacName = (facId === 'player') ? playerFacName : ((ah[facId] && ah[facId].factionId) || facId);
       var hostiles = _hostileFactionsOf(ownerFacName, playerFacName,G);
       var threatScore = 0;
       var hostileByOwner = Object.create(null);
@@ -272,7 +240,7 @@
   function _militaryAccounts(G,P) {
     var IB=global.IntegrationBridge, rows=[], groups={}, preview={}, budgetCache={};
     Object.keys(G.adminHierarchy||{}).forEach(function(factionKey){
-      var branch=G.adminHierarchy[factionKey]||{}, owner=_facName(G,branch.factionId||branch.name||(factionKey==='player'?P.playerInfo&&P.playerInfo.factionName:factionKey));
+      var branch=G.adminHierarchy[factionKey]||{}, owner=_facName(G,branch.factionId||branch.name||(factionKey==='player'?_tmPlayerFactionName(G,P):factionKey));
       var leaves=IB&&IB.getLeafDivisions?IB.getLeafDivisions(G.adminHierarchy,factionKey):[];
       leaves.forEach(function(leaf){rows.push({leaf:leaf,id:String(leaf.id||leaf.name),owner:owner,factionKey:factionKey});});
       if(global.CascadeTax&&typeof global.CascadeTax.previewBudget==='function'){

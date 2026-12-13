@@ -1532,6 +1532,36 @@ function _tmPlayerFactionNames() {
   return out;
 }
 
+// 运行态角色回执优先；明确离籍是无所属，不可重新套回剧本模板。
+// 只有尚无运行态所属字段的旧档才读单一标记，再读开局模板。先按全册编号匹配，不让同名者抢走身份。
+function _tmPlayerFaction(world, cfg) {
+  var G=world || (typeof GM!=='undefined' ? GM : null);
+  var factions=G && Array.isArray(G.facs) ? G.facs : [];
+  function resolve(info) {
+    if (!info) return null;
+    var id=info.factionId==null ? '' : String(info.factionId).trim();
+    var name=info.factionName==null ? '' : String(info.factionName).trim();
+    if (!id && !name) return null;
+    var matches=factions.filter(function(f){return f && f.id!=null && String(f.id)===(id || name);});
+    if (!matches.length && !id) matches=factions.filter(function(f){return f && f.name===name;});
+    return matches.length===1 ? matches[0] : null;
+  }
+  var current=G && G.playerInfo;
+  if (current && (Object.prototype.hasOwnProperty.call(current,'factionId') ||
+      Object.prototype.hasOwnProperty.call(current,'factionName'))) return resolve(current);
+  var marked=factions.filter(function(f){return f && f.isPlayer;});
+  if (marked.length) return marked.length===1 ? marked[0] : null;
+  var p=cfg || (typeof P!=='undefined' ? P : null);
+  return resolve(p && p.playerInfo);
+}
+function _tmPlayerFactionName(world, cfg) {
+  var f = _tmPlayerFaction(world, cfg);
+  return f && f.name ? f.name : '';
+}
+function _tmIsPlayerFaction(fac, world, cfg) {
+  return !!fac && fac === _tmPlayerFaction(world, cfg);
+}
+
 function _tmCleanFactionName(value) {
   return String(value || '').replace(/[\s·\-—_、，。,.()（）【】\[\]]/g, '').replace(/(朝廷|王朝|政权|汗国|幕府|国)$/g, '').trim();
 }

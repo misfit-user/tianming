@@ -1841,7 +1841,7 @@
             _line += ' 受封者:' + au.holder;
             if (au.subtype) _line += '(' + (au.subtype === 'real' ? '实封' : '虚封') + ')';
             if (au.loyalty !== undefined) _line += ' 忠' + au.loyalty;
-            if (au.tributeRate) _line += ' 贡' + Math.round(au.tributeRate*100) + '%';
+            if (Number.isFinite(au.tributeRate)) _line += ' 贡' + Math.round(au.tributeRate*100) + '%';
           }
           if (_grouped[grp]) _grouped[grp].push(_line);
         });

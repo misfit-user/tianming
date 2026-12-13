@@ -19,6 +19,7 @@ function buildContext() {
     Promise: Promise, setTimeout: setTimeout, clearTimeout: clearTimeout };
   ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  require('./lib-faction-views-runtime').install(ctx);
   ['tm-agent-flags.js',
    'tm-faction-paradigm.js', 'tm-faction-personality.js', 'tm-faction-index.js',
    'tm-faction-derived-health.js', 'tm-faction-membership.js',

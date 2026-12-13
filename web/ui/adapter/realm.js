@@ -133,10 +133,17 @@ function myTroops(fallback) {
 function myPop() {
   try { return nationalCensus().mouths; } catch (_e) { return null; }
 }
-const isMine = (f) => !!(f.isPlayer || (G().playerFaction && f.name === G().playerFaction) || (w.P && w.P.playerInfo && w.P.playerInfo.factionName === f.name));
+// 正式局照同一账，未开局的剧本预览只能展示作者说明。
+const liveLedger = () => !!G().factionRelationsMap;
+const isMine = (f) => liveLedger() ? w._tmIsPlayerFaction(f, G(), w.P) : !!f.isPlayer;
+const observerScore = (f) => liveLedger() ? w.TM.Factions.relationTo(f, G()) : null;
 function attitudeOf(f) {
   const a = f.attitude && typeof f.attitude === 'object' ? f.attitude.self : f.attitude;
-  return pp(first(a, f.playerRelation));
+  const score = observerScore(f);
+  return score == null ? pp(a) : '亲疏 ' + score;
+}
+function hostile(f) {
+  return !isMine(f) && (liveLedger() ? w.TM.Factions.hostileTo(f, w.TM.Factions.observer(G(), w.P), G()) : /敌/.test(attitudeOf(f)));
 }
 
 export function factions() {
@@ -145,7 +152,7 @@ export function factions() {
     const m = (ix && ix.metrics) || {};
     return { key: String(f.id || f.name), name: String(f.name), type: pp(first(f.type, f.factionType)), leader: pp(first(f.leader, f.leaderName, f.ruler)).split(/[（(]/)[0].trim(),
       strength: Math.round(Number(f.strength) || 0), soldiers: ((s) => (isMine(f) ? myTroops(s) : s))(m.armyCount > 0 ? Number(m.totalSoldiers) || 0 : Number(f.militaryStrength) || 0),
-      attitude: attitudeOf(f), hostile: /敌/.test(attitudeOf(f)), mine: isMine(f), collapsing: !!f._collapsing };
+      attitude: attitudeOf(f), hostile: hostile(f), mine: isMine(f), collapsing: !!f._collapsing };
   }).sort((a, b) => (b.mine - a.mine) || (b.strength - a.strength));
 }
 
@@ -153,7 +160,7 @@ export function factions() {
 export function factionSeal(name) {
   const f = (G().facs || []).find((x) => x && (x.name === name || String(x.id || x.name) === name));
   if (!f) return null;
-  return { key: String(f.id || f.name), name: String(f.name), short: pp(first(f.short, f.name)).slice(0, 2), hostile: /敌/.test(attitudeOf(f)), mine: isMine(f) };
+  return { key: String(f.id || f.name), name: String(f.name), short: pp(first(f.short, f.name)).slice(0, 2), hostile: hostile(f), mine: isMine(f) };
 }
 
 export function faction(key) {
@@ -226,21 +233,16 @@ export function faction(key) {
   };
 
   // 五、邦交（盟约读 GM.treaties，议约读诸势力 _incomingProposals——老界面没有专页，这里只列不动）
-  const rel = [];
-  const many = (v, kind) => { if (!has(v)) return; (Array.isArray(v) ? v : [v]).forEach((x) => { const name = typeof x === 'object' ? pp(first(x.name, x)) : pp(x); if (name) rel.push({ name, kind, note: typeof x === 'object' ? pp(first(x.note, x.attitude)) : '' }); }); };
-  many(f.allies, 'meng'); many(f.enemies, 'di'); many(f.neutrals, 'zhong');
-  if (f.relations && typeof f.relations === 'object' && !Array.isArray(f.relations)) Object.keys(f.relations).filter((k) => Number.isFinite(Number(f.relations[k]))).forEach((k) => {
-    const n = Number(f.relations[k]);
-    rel.push({ name: k, kind: n >= 50 ? 'meng' : n < 0 ? 'di' : 'zhong', note: `亲疏 ${n}` });
-  });
+  const live = liveLedger();
+  const rel = live ? w.TM.Factions.diplomacyRows(f, G()) : [];
   const spies = f.knownSpies && typeof f.knownSpies === 'object' && !Array.isArray(f.knownSpies) ? f.knownSpies : null;
   const thresholds = Array.isArray(f.offendThresholds) ? f.offendThresholds.map((t) => (t && typeof t === 'object'
     ? `${Number.isFinite(Number(t.score)) ? `至${num(Number(t.score))}：` : ''}${pp(first(t.description, t.desc))}${Array.isArray(t.consequences) && t.consequences.length ? `（${t.consequences.join('·')}）` : ''}` : pp(t))).filter(Boolean) : [];
   const bangjiao = { relations: rel, rows: [
-    rel.length ? null : row('关系', f.relations),
+    live ? null : row('剧本关系', f.relations),
     attitudeObj ? row('自居', attitudeObj.self) : row('态度', first(f.attitudeDetail, f.attitude)),
-    attitudeObj ? row('所敌', attitudeObj.enemies, 'zhu') : null, attitudeObj ? row('所盟', attitudeObj.allies) : null, attitudeObj ? row('所持中立', attitudeObj.neutrals) : null,
-    row('与本朝', f.playerRelation), thresholds.length ? { k: '触怒之限', v: cleanText(thresholds.join('\n')), tone: 'zhu' } : row('触怒之限', f.offendThresholds),
+    !live && attitudeObj ? row('所敌', attitudeObj.enemies, 'zhu') : null, !live && attitudeObj ? row('所盟', attitudeObj.allies) : null, !live && attitudeObj ? row('所持中立', attitudeObj.neutrals) : null,
+    row('与己方', observerScore(f)), thresholds.length ? { k: '触怒之限', v: cleanText(thresholds.join('\n')), tone: 'zhu' } : row('触怒之限', f.offendThresholds),
     row('内部派系', f.internalParties), row('党派关系', f.partyRelations),
     treatyRow(f), proposalRow(f),
     spies ? row('已知耳目', Object.keys(spies).filter((k) => Number.isFinite(Number(spies[k]))).map((k) => `${spyPlace(k)}${num(Number(spies[k]))}`).join(' · ')) : row('已知耳目', f.knownSpies)
@@ -258,7 +260,7 @@ export function faction(key) {
     key, name: String(f.name), short: pp(first(f.short, f.name)).slice(0, 2), type: pp(first(f.type, f.factionType, '势力')), desc: pp(first(f.description, f.desc, f.note)), mine,
     pills: [has(first(f.leader, f.leaderName, f.ruler)) ? `${pp(first(f.leaderTitle, '首领'))} ${pp(first(f.leader, f.leaderName, f.ruler))}` : '',
       has(first(f.capital, f.home)) ? `都 ${pp(first(f.capital, f.home))}` : '', mine ? '' : attitudeOf(f), pp(first(f.government, f.ideology)).slice(0, 12)].filter(Boolean),
-    hostile: !mine && /敌/.test(attitudeOf(f)),
+    hostile: !mine && hostile(f),
     stats: [['领地', provinces.length ? `${provinces.length} 块` : (isMobileFaction ? '流动' : '')], ['总兵', Number.isFinite(troops) && troops ? mapNum(troops) : ''], ['户口', mine && rvOn() ? mapNum(myPop()) : pop ? mapNum(first(pop.actual, pop.registered)) : pp(f.population)],
       ['实力', has(f.strength) ? String(Math.round(Number(f.strength))) : ''], ['人物', m.charCount ? `${m.charCount} 人` : '']].filter(([, v]) => v),
     juan: [['君臣', '首脑重臣', junchen], ['版图', '所辖之地', bantu], ['军略', '兵制方略', junlue], ['财计', '库藏经济', caiji], ['邦交', '与国之谊', bangjiao], ['史略', '优劣大略', shilue]]

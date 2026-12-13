@@ -1003,21 +1003,10 @@
     return (global.GM && GM._facIndex && GM._facIndex[name]) || null;
   }
   function _playerFacName() {
-    if (global.P && P.playerInfo && P.playerInfo.factionName) return P.playerInfo.factionName;
-    var pc = global.GM && Array.isArray(GM.chars) ? GM.chars.find(function(c){ return c && c.isPlayer; }) : null;
-    return (pc && pc.faction) || '';
+    return _tmPlayerFactionName(global.GM,global.P);
   }
   function _relationBetween(a, b) {
-    if (!a || !b || a === b) return null;
-    var map = global.GM && GM.factionRelationsMap;
-    if (map && map[a] && map[a][b]) return map[a][b];
-    var list = (global.GM && Array.isArray(GM.factionRelations)) ? GM.factionRelations : [];
-    for (var i = list.length - 1; i >= 0; i--) {
-      var r = list[i];
-      if (!r) continue;
-      if ((r.from === a && r.to === b) || (r.from === b && r.to === a)) return r;
-    }
-    return null;
+    return global.GM ? getFactionRelation(a,b,global.GM) : null;
   }
   function _relationTone(rel) {
     if (!rel) return 'none';

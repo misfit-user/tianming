@@ -530,17 +530,16 @@ function renderSidePanels(){
         if(f.vassals&&f.vassals.length>0){
           _vHtml+="<div style=\"margin-bottom:0.4rem;\">";
           _vHtml+="<div style=\"font-size:0.78rem;font-weight:700;color:var(--gold-l);\">[\u5B97\u4E3B] "+escHtml(f.name)+"</div>";
-          var _totalTrib=0;
           f.vassals.forEach(function(vn){
-            var vf=GM._indices.facByName?GM._indices.facByName.get(vn):null;
-            var ruler=GM.chars?GM.chars.find(function(c){return c.faction===vn&&(c.position==='\u541B\u4E3B'||c.position==='\u9996\u9886');}):null;
-            var loy=ruler?(ruler.loyalty||50):50;
+            var vf=TM.Vassals.side(GM,vn);
+            if (!vf) return;
+            var ruler=TM.Vassals.ruler(GM,vf);
+            var loy=ruler && Number.isFinite(ruler.loyalty) ? ruler.loyalty : null;
             var loyClr=loy>70?'var(--green)':loy<35?'var(--red)':'var(--txt-s)';
-            var trib=vf?Math.round((vf.tributeRate||0.3)*100):30;
-            _totalTrib+=trib;
+            var trib=TM.Vassals.label(GM,vf);
             _vHtml+="<div style=\"padding-left:1rem;font-size:0.72rem;display:flex;justify-content:space-between;\">";
             _vHtml+="<span>\u2514 "+escHtml(vn)+(ruler?" ("+escHtml(ruler.name)+")":"")+"</span>";
-            _vHtml+="<span>\u8D21"+trib+"% <span style=\"color:"+loyClr+"\">\u5FE0"+loy+"</span>"+(loy<35?" \u26A0":"")+"</span>";
+            _vHtml+="<span>"+escHtml(trib)+(loy==null?"":" <span style=\"color:"+loyClr+"\">忠"+loy+"</span>"+(loy<35?" \u26A0":""))+"</span>";
             _vHtml+="</div>";
           });
           _vHtml+="<div style=\"font-size:0.7rem;color:var(--txt-d);padding-left:1rem;\">\u5C01\u81E3"+f.vassals.length+"\u4E2A</div>";

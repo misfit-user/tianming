@@ -32,7 +32,7 @@ function part(name, fn) {
 
 const FILES = ['tm-utils.js', 'tm-military.js', 'tm-battle-contract.js', 'tm-battle-adapter.js',
   'tm-revolt-cases.js', 'tm-revolt-rising.js', 'tm-revolt-band.js', 'tm-authority-complete.js',
-  'tm-relations.js', 'tm-faction-membership.js', 'tm-negotiation.js', 'tm-capital-fall.js', 'tm-conspiracy.js'];
+  'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js', 'tm-negotiation.js', 'tm-capital-fall.js', 'tm-conspiracy.js'];
 
 function sandbox(G) {
   const events = [], vacated = [];

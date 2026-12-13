@@ -888,7 +888,7 @@ function _wdEnvoyDecision(kind) {
   if (kind === 'accept' && itype === 'sue_for_peace' && typeof CasusBelliSystem !== 'undefined' && CasusBelliSystem.endWar) {
     try {
       var _peaceWar = (GM.activeWars || []).find(function(w){ return w && ((w.attacker===playerFac&&w.defender===fac)||(w.attacker===fac&&w.defender===playerFac)); });
-      if (_peaceWar) { CasusBelliSystem.endWar(_peaceWar.id); desc += '·罢兵息争'; }
+      if (_peaceWar) { CasusBelliSystem.endWar(_peaceWar); desc += '·罢兵息争'; }
     } catch (_) {}
   }
   // 【S3·势力外交双向闭环】若为势力 agent 提议(_factionProposalId)·把玩家准奏/驳回显式回写发起势力持久记忆(aiStrategy.playerProposalOutcomes)·供其下回合 decideFor 感知(PLAYER_PROPOSAL_OUTCOMES 段)·非仅靠邦交 delta 间接推
@@ -2736,7 +2736,7 @@ async function sendWendui(){
             var _hasAgent = (GM.chars || []).some(function(c) {
               return c.alive !== false && c.faction === f.name && _wdIsAtCapital(c);
             });
-            if (_hasAgent && (f.playerRelation || 0) < -30) {
+            if (_hasAgent && TM.Factions.relationTo(f,GM) < -30) {
               if (Math.random() < 0.3) {
                 if (!GM._interceptedIntel) GM._interceptedIntel = [];
                 GM._interceptedIntel.push({

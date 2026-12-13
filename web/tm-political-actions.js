@@ -391,7 +391,11 @@
   function migrate(g,opts){
     g=g||G();opts=opts||{};
     if(g===G()){try{backfillOfficialOffices(g);}catch(e){try{console.warn('[PoliticalActions] 补外藩职任失败',e);}catch(_){}}}
-    if(g._npcActionState&&g._npcActionState.politicalVersion===1)return {ok:true,changed:false};
+    if(g._npcActionState&&g._npcActionState.politicalVersion===1){
+      // 早已迁到政治行动第一版的档也可能留着旧盟友抄本。重装只读视图，不另记版本。
+      var changed=g===G() && TM.FactionDiplomacy && TM.FactionDiplomacy.migrateTreaties(g);
+      return {ok:true,changed:!!changed};
+    }
     if(g!==G()) {var copy=JSON.parse(JSON.stringify(g));prepareMigration(copy);return {ok:true,game:copy,changed:true};}
     var guards=TM.AIChange&&TM.AIChange.WriteGuards;if(!guards)return {ok:false,reason:'migration_writer_unavailable'};
     return guards.runAtomicMutation(function(){var r=prepareMigration(g);if(opts.fault)opts.fault();return {ok:true,changed:r.changed};});

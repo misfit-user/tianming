@@ -1235,7 +1235,7 @@ function _settleLettersAndTravel() {
 
   var _gMode = (P.conf && P.conf.gameMode) || '';
   var _canIntercept = _gMode === 'strict_hist' || _gMode === 'light_hist';
-  var _hostileFacs = (GM.facs||[]).filter(function(f){ return !f.isPlayer && (f.playerRelation||0) < -50; });
+  var _hostileFacs = (GM.facs||[]).filter(function(f){ return TM.Factions.relationTo(f,GM) < -50; });
   // 当前累计天数（跨剧本统一标尺）
   var nowDay = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
   // 取信件的"实际到达天"·兼容旧存档（仅有 deliveryTurn）
@@ -1644,7 +1644,7 @@ function _ltIsSafePath(l) {
   function _inEnemyTerr(loc) {
     if (!loc) return false;
     return (GM.facs||[]).some(function(f) {
-      if (f.isPlayer || (f.playerRelation||0) >= -20) return false;
+      if (!(TM.Factions.relationTo(f,GM) < -20)) return false;
       var _fTerr = f.territories || f.territory || [];
       if (typeof _fTerr === 'string') _fTerr = [_fTerr];
       if (_fTerr.indexOf(loc) >= 0) return true;
@@ -1733,7 +1733,7 @@ function _ltCalcInterceptRate(l, hostileFacs) {
   var _inHostile = !_safe && (function(){
     var _loc = _to || _from;
     return (GM.facs||[]).some(function(f) {
-      if (f.isPlayer || (f.playerRelation||0) >= -20) return false;
+      if (!(TM.Factions.relationTo(f,GM) < -20)) return false;
       var _fTerr = f.territories || f.territory || [];
       if (typeof _fTerr === 'string') _fTerr = [_fTerr];
       if (_fTerr.indexOf(_loc) >= 0) return true;

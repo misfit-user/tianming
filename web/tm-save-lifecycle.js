@@ -227,7 +227,7 @@ function _ensureGMDefaults(GM, P) {
   if (!GM.turnChanges) GM.turnChanges = { variables: [], characters: [], factions: [], parties: [], classes: [], military: [], map: [] };
   if (!GM.historicalEvents) GM.historicalEvents = [];
   if (!GM.playerPendingTasks) GM.playerPendingTasks = [];
-  if (!GM.factionRelations) GM.factionRelations = [];
+  // 两方关系在旧镜像还原后一次导入。
   if (!GM.factionEvents) GM.factionEvents = [];
   if (!GM._factionHistory) GM._factionHistory = [];
   if (!GM._factionUndercurrents) GM._factionUndercurrents = [];
@@ -725,7 +725,7 @@ function _prepareGMForSave(GM, P, options) {
   if (!skipMirrors._savedMapData && _mapForSave) GM._savedMapData = _safeClone(_mapForSave);
   if (GM.npcContext) GM._savedNpcContext = _safeClone(GM.npcContext);
   if (GM.pendingConsequences && GM.pendingConsequences.length > 0) GM._savedPendingConsequences = _safeClone(GM.pendingConsequences);
-  if (GM.factionRelations && GM.factionRelations.length > 0) GM._savedFactionRelations = _safeClone(GM.factionRelations);
+  // 不再另存扁平关系投影。
   if (GM.factionEvents && GM.factionEvents.length > 0) GM._savedFactionEvents = _safeClone(GM.factionEvents);
   if (GM._factionHistory && GM._factionHistory.length > 0) GM._savedFactionHistory = _safeClone(GM._factionHistory);
   if (GM._factionUndercurrentsHistory && GM._factionUndercurrentsHistory.length > 0) GM._savedFacUndHist = _safeClone(GM._factionUndercurrentsHistory);
@@ -738,7 +738,11 @@ function _prepareGMForSave(GM, P, options) {
   // 文事系统存档
   if (!skipMirrors._savedCulturalWorks && Array.isArray(GM.culturalWorks)) GM._savedCulturalWorks = _safeClone(GM.culturalWorks);
   if (GM._forgottenWorks && GM._forgottenWorks.length > 0) GM._savedForgottenWorks = _safeClone(GM._forgottenWorks);
-  if (!skipMirrors._savedFactionRelationsMap && GM.factionRelationsMap && Object.keys(GM.factionRelationsMap).length > 0) GM._savedFactionRelationsMap = _safeClone(GM.factionRelationsMap);
+  // 旧直接调用允许传浅副本，须就地断开对活账的引用。正式写盘起手已脱离，无需再克隆。
+  // 只保留这份独立的正式账，不另存旧镜像。
+  if (!skipMirrors._savedFactionRelationsMap && GM !== _liveGM && GM.factionRelationsMap && Object.keys(GM.factionRelationsMap).length) {
+    GM.factionRelationsMap = _safeClone(GM.factionRelationsMap); // arch-ok legacy full preparation owns its detached relation graph
+  }
   if (!skipMirrors._savedEdictLifecycle && GM._edictLifecycle && GM._edictLifecycle.length > 0) GM._savedEdictLifecycle = _safeClone(GM._edictLifecycle);
   // 旧账 GM._activeRevolts 11-21 删旧后不再有人写；旧档读进来、还没过回合折算（tm-revolt-band.js convertLegacy）就存档的，照旧带上，折算时用
   if (GM._activeRevolts && GM._activeRevolts.length > 0) GM._savedActiveRevolts = _safeClone(GM._activeRevolts);
@@ -1176,7 +1180,7 @@ function _restoreSavedFields(options) {
   if (GM._savedMapData) { GM.mapData = GM._savedMapData; delete GM._savedMapData; }
   if (GM._savedNpcContext) { GM.npcContext = GM._savedNpcContext; delete GM._savedNpcContext; }
   if (GM._savedPendingConsequences) { GM.pendingConsequences = GM._savedPendingConsequences; delete GM._savedPendingConsequences; }
-  if (GM._savedFactionRelations) { GM.factionRelations = GM._savedFactionRelations; delete GM._savedFactionRelations; }
+  // 旧抄本与本体在下方一起解。
   if (GM._savedFactionEvents) { GM.factionEvents = GM._savedFactionEvents; delete GM._savedFactionEvents; }
   if (GM._savedFactionHistory) { GM._factionHistory = GM._savedFactionHistory; delete GM._savedFactionHistory; }
   if (GM._savedFacUndHist) { GM._factionUndercurrentsHistory = GM._savedFacUndHist; delete GM._savedFacUndHist; }
@@ -1190,7 +1194,21 @@ function _restoreSavedFields(options) {
   if (_workRestore || GM._savedCulturalWorks) GM.culturalWorks = _tmRestoredCulturalWorks(GM, _workRestore);
   if (Object.prototype.hasOwnProperty.call(GM, '_savedCulturalWorks')) delete GM._savedCulturalWorks;
   if (GM._savedForgottenWorks) { GM._forgottenWorks = GM._savedForgottenWorks; delete GM._savedForgottenWorks; }
-  if (GM._savedFactionRelationsMap) { GM.factionRelationsMap = GM._savedFactionRelationsMap; delete GM._savedFactionRelationsMap; }
+  var oldRows = Object.getOwnPropertyDescriptor(GM, 'factionRelations');
+  var flat = oldRows && oldRows.value && oldRows.value.length ? oldRows.value : GM._savedFactionRelations;
+  var rich = GM.factionRelationsMap && Object.keys(GM.factionRelationsMap).length ? GM.factionRelationsMap : GM._savedFactionRelationsMap;
+  var privateRows = Array.isArray(GM.facs) && GM.facs.some(function(f) {
+    return f && (f.relations || f._factionRelations || f.allies || f.enemies || f.neutrals);
+  });
+  if (flat || rich || privateRows) TM.Factions.importRelations(GM, flat, rich);
+  if (Array.isArray(GM.facs) && GM.facs.length && (GM.factionRelationsMap || GM.facs.some(function(f) {
+    return f && Object.prototype.propertyIsEnumerable.call(f,'playerRelation');
+  }))) TM.Factions.migratePerspective(GM,P);
+  if (Array.isArray(GM.facs) && GM.facs.some(function(f) {
+    return f && (f.liege || f.liegeId || f._effectiveTributeRate!=null || Object.prototype.propertyIsEnumerable.call(f,'vassals'));
+  })) TM.Vassals.migrate(GM,P);
+  delete GM._savedFactionRelations;
+  delete GM._savedFactionRelationsMap;
   if (GM._savedEdictLifecycle) { GM._edictLifecycle = GM._savedEdictLifecycle; delete GM._savedEdictLifecycle; }
   if (GM._savedActiveRevolts) { GM._activeRevolts = GM._savedActiveRevolts; delete GM._savedActiveRevolts; }
   if (GM._savedRevoltPrecursors) { GM._revoltPrecursors = GM._savedRevoltPrecursors; delete GM._savedRevoltPrecursors; }
@@ -1200,6 +1218,10 @@ function _restoreSavedFields(options) {
   // 7.4: 历史索引恢复
   if (GM._savedHistoryIndex) { GM._historyIndex = GM._savedHistoryIndex; delete GM._savedHistoryIndex; }
   if (GM._savedHistoryIndexCursor) { GM._historyIndexCursor = GM._savedHistoryIndexCursor; delete GM._savedHistoryIndexCursor; }
+  if (Array.isArray(GM.chars) && GM.chars.some(function(ch) {
+    return ch && ('_refugee' in ch || '_refugeeTurn' in ch || Array.isArray(ch._factionHistory) &&
+      ch._factionHistory.some(function(h) { return h && (h.fled || h.to === '' && !ch.faction && ch.factionId); }));
+  })) TM.FactionMembership.restoreDepartures(GM);
 }
 
 // 机器级 AI 偏好字段·属"玩家设置"而非"局内状态"·读档时不应被存档快照覆盖(同 tm_api 保护逻辑)

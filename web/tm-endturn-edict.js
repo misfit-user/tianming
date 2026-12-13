@@ -1551,7 +1551,7 @@ function applyEdictDiplomacy(actions) {
       if (a.type === 'peace') {
         var w = ((typeof GM !== 'undefined' && GM.activeWars) || []).find(function (x) { return x && ((x.attacker === pf && x.defender === a.target) || (x.attacker === a.target && x.defender === pf)); });
         if (w && typeof CasusBelliSystem !== 'undefined' && CasusBelliSystem.endWar) {
-          CasusBelliSystem.endWar(w.id);   // 真止战上停战期（镜像问对 sue_for_peace 准奏路径）
+          CasusBelliSystem.endWar(w);   // 真止战上停战期（镜像问对 sue_for_peace 准奏路径）
           if (typeof _adjAuthority === 'function') _adjAuthority('huangwei', -4, '主动请和·屈己安边', { source: 'diplomacy' });
           if (typeof setFactionRelation === 'function') setFactionRelation(pf, a.target, { delta: 12, desc: '罢兵议和' });
           if (typeof addEB === 'function') addEB('外交', '奉诏遣使赴' + a.target + '议和·罢兵息争');

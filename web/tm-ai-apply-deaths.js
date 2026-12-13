@@ -167,7 +167,7 @@ function applyOneDeath(cd) {
       // 封臣级联：宗主首领死亡→所有封臣忠诚度下降
       if (fac.vassals && fac.vassals.length > 0) {
         fac.vassals.forEach(function(vn) {
-          var vRuler = GM.chars ? GM.chars.find(function(c) { if(nativeDeath){var vf=GM.facs.find(function(f){return f.id===vn;});return vf&&c.id===(vf.leaderId||vf.leaderCharacterId)&&c.alive!==false;}return c.faction === vn && c.alive !== false && (c.position === '\u541B\u4E3B' || c.position === '\u9996\u9886'); }) : null;
+          var vRuler=TM.Vassals.ruler(GM,TM.Vassals.side(GM,vn));
           if (vRuler) {
             if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(vRuler, -10, '\u5B97\u4E3B\u4E4B\u6B7B', { source:'liege-death-vassal-loyalty' });
             else vRuler.loyalty = Math.max(0, ((typeof vRuler.loyalty === 'number' && isFinite(vRuler.loyalty)) ? vRuler.loyalty : 50) - 10);

@@ -17,14 +17,15 @@ const mil = fs.readFileSync(path.join(ROOT,'tm-military.js'),'utf8');
 const feu = (fs.readFileSync(path.join(ROOT,'tm-feudal.js'),'utf8') + fs.readFileSync(path.join(ROOT,'tm-feudal-warfare.js'),'utf8'));
 const f_uw = sliceFn(mil,'function _ty_updateWarFromBattle(');
 const f_ca = sliceFn(feu,'function _ty_callAlliesToWar(');
-ok(!!f_uw && !!f_ca, '两战争闭环函数抽取成功');
+const f_ally = sliceFn(feu,'function isAlliance('); // 是不是同盟照约那本的认法（应盟参战调 TreatySystem.isAlliance）
+ok(!!f_uw && !!f_ca && !!f_ally, '两战争闭环函数抽取成功');
 
 // ── warScore 推进 ──
 function runWar(wars, winner, loser, br){
   const ctx = { Math: Math, Number: Number, Array: Array, isFinite: isFinite };
   ctx.GM = { activeWars: wars }; ctx.ebs = []; ctx.endWarCalls = [];
   ctx.addEB = function(c,t){ ctx.ebs.push(t); };
-  ctx.CasusBelliSystem = { endWar: function(id){ ctx.endWarCalls.push(id); } };
+  ctx.CasusBelliSystem = { endWar: function(ref){ ctx.endWarCalls.push(ref && typeof ref === 'object' ? ref.id : ref); } };
   vm.createContext(ctx);
   vm.runInContext(f_uw + '\nthis.go = function(w,l,b){ _ty_updateWarFromBattle(w,l,b,GM); };', ctx);
   ctx.go(winner, loser, br);
@@ -52,8 +53,10 @@ function runAllies(treaties, activeWars, defender, attacker){
   ctx.GM = { turn: 5, treaties: treaties, activeWars: activeWars }; ctx.ebs = []; ctx._n = 0;
   ctx.uid = function(){ return 'u' + (++ctx._n); };
   ctx.addEB = function(c,t){ ctx.ebs.push(t); };
-  ctx.WarWeightSystem = { hasTruce: function(){ return false; } };
+  ctx.GM.facs = [defender,attacker,'蒙古'].map(name=>({name}));
+  ctx.SettlementPipeline = { register(){} };
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'tm-feudal-warfare.js'),'utf8'), ctx);
   vm.runInContext(f_ca + '\nthis.go = function(d,a){ _ty_callAlliesToWar(d,a,{truceMonths:12}); };', ctx);
   ctx.go(defender, attacker);
   return ctx.GM;

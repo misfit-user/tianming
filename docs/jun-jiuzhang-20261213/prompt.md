@@ -138,7 +138,29 @@
 4. **剧本里没写兵数的军，开局记 1000**（`tm-patches-start.js` :1715–1717）。这个数是编的。
 5. **战死的主帅不从军上卸下**（跑过，见 B4）。卸帅的口 `vacateArmiesByCommander`（`tm-ai-change-army.js` :748）现成，战果那条路没调它。
 
-### F. 跟别处相干的（只列进刀一的盘点，不归你修）
+### F. 军令承接（晚唐，`tm-command-authority.js`）
+
+晚唐 31 支军的 `commandChain.mode` 是 `receipt`：调兵、换帅、改隶要发令，候掌兵的人回报（令记在 `GM.commandOrders`）。裁判的写口 army 12-13 接上了：发令、回报都经 `applyAIArmyChange` 落。接的时候查出这几条：
+
+1. **拟任的主将殁了、下狱、被俘，那道令回不了，也作废不了**（跑过）。
+   - `prepare`（:106）在认回报之前，先查拟任的主将在不在；不在就回「候着」，什么也不改。
+   - 这道令就一直挂着候复，奉行、请缓、拒绝都落不下。裁判的写口眼下拦下不回。
+2. **一道令奉行了，这支军别的候复的令全作废**（跑过）。
+   - 令记着发令时的 `basis`（所属、掌兵的人、主帅、去处、驻地，:36）；回报时跟现状不一样，就作废（:113）。
+   - 例：先发换帅，又发调往。调往奉行以后去处变了，换帅那道回报时就作废。两道令本不相干。
+3. **在途的军，候复的令过一块地就作废**（读代码）。
+   - 行军每过一块地，`TMMapLocations.moveArmy` 都照地名改写驻地的字（`tm-map-locations.js` 的 `sync`），`basis` 跟着变。
+   - 所以发给在途军的令，使程在一回合以上的，候到回书之期必作废。
+4. **掌兵的本人自己下令，改军那条路不认**（读代码）。
+   - `prepare` 有「掌兵的人独掌、亲自下令照办」那条路（:109–110），要 `opts.actorId`、`opts.factionId`。落账器的 `army_changes` 那段（`modules/ai-change-applier/core.js` :1296）不传。
+   - 河朔三镇、昭义镇的军，掌兵的就是那一镇的首领本人。他调自己的兵，也得发令、候自己回报。
+   - 这条裁判那边接（下一刀从落账器把下令的人带过去），不归你修，盘点里注一句。
+5. **政事动作那条路传的所属，跟军令承接认的写法反着**（读代码）。
+   - `tm-political-actions.js` :199 传 `factionId: army.factionId || army.faction`；`prepare` 比的是 `a.faction || a.factionId`（:15、:110）。
+   - 势力编号和名号不一样时（改隶过的军，`assignArmy` 把 `faction` 写成名号、`factionId` 写成编号），亲自下令那条路就认不上。
+   - 晚唐的势力编号就是名号，眼下不出事。
+
+### G. 跟别处相干的（只列进刀一的盘点，不归你修）
 
 - **钱**归「各方的账」（`docs/gefang-zhangben-20261207/prompt.md`）。
   - 现有按势力的账口：`FiscalEngine.getFactionAccountRef`、`FiscalEngine.trySpendFromAccount`（`tm-fiscal-engine.js` :3019、:3027）。NPC 那头另有 `fac.treasury`（`tm-faction-npc-guoku.js`）。
@@ -162,7 +184,7 @@
    - 主帅战死走 `applyCharacterDeaths`，玩家本人照旧走裁决器——裁决器怎么接这条路，刀一出方案。
 5. **增兵分清来路**：募来的扣钱、过兵源上限；拨来的从原来那支军扣下。不再照理由的字眼判，改成 change 上明写的一项（写法刀一出方案，仓主定）。给模型的规矩跟着改。
 6. **死代码、第二条路删掉**。派生兵表要么删，要么只读不写：谁也不往里加兵，它也不扣谁的钱。
-7. 第三节 A～E 列的毛病，修掉或照仓主定的办，每条配一支能复现它的测试，改前红、改后绿。
+7. 第三节 A～F 列的毛病，修掉或照仓主定的办，每条配一支能复现它的测试，改前红、改后绿。
 
 ## 五、分刀
 
@@ -170,7 +192,7 @@
 
 ### 刀一：盘点与减法方案（只读，不改代码）
 
-把第三节 A～F 每一条、再加你自己在这摊账里搜出来的，做成一张表，写进 `docs/jun-jiuzhang-20261213/plan.md`。每一样写清这几栏：
+把第三节 A～G 每一条、再加你自己在这摊账里搜出来的，做成一张表，写进 `docs/jun-jiuzhang-20261213/plan.md`。每一样写清这几栏：
 
 | 栏 | 写什么 |
 |---|---|
@@ -202,7 +224,7 @@
   - 可以照 `lint-gm-writes` 的样子加一支棘轮 lint，拦新的 `.soldiers =` 直写；加不加刀一定。
 - **刀四：「军没了」一种记法**（A6、E5）。滤军队列表的地方统一一种滤法；没了的军卸帅。
 - **刀五：别名归一**（A2–A5、A7）。兵种、驻地、掌控、主帅、品质、装备各留一份；`military_changes` 并进 `army_changes`。
-- **刀六：各方一样**（B1–B3、B5、B6；B7 照仓主定）。钱的去处见 F 节。
+- **刀六：各方一样**（B1–B3、B5、B6；B7 照仓主定）。钱的去处见 G 节。
 - **刀七：增兵分清来路**（C1–C3、D2、D3）。
   - 拨来的从原来那支军扣；
   - 平摊伤亡改成落到真打仗的军上，或者删掉这一路；
@@ -217,10 +239,14 @@
   - 吞错改成报出来；
   - 缺值照原样，不各编各的数；
   - 改了的都留痕。
+- **刀十：军令承接**（F1–F3、F5）。
+  - 拟任的主将不在了的令，不许一直挂着：作废，或者照常认回报、奉行时退回。刀一里写提议。
+  - `basis` 比什么：只比跟这道令相干的几样（例：在途的军驻地变了，调往以外的令不作废）。刀一里写清比法，等仓主定。
+  - 两处认所属照一个写法。
 
 ## 六、接口约定（裁判写口要用，改到这些要照这里办）
 
-裁判那边的「军」写口还没开工，会经下面这些落账、读现值。改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定；裁判那边跟着改。
+裁判那边的「军」写口（`web/tm-referee-write-army.js`：调往、换帅、改隶、整顿、军令回报）已在用，经下面这些落账、读现值；交战、募兵那几种随后接上。改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定；裁判那边跟着改。
 
 ```
 // 改军、立军：change 照现行写法；opts 认 world、armyId、commanderId、source、reason、recordChange、failed、preview、authoritative、silentEB
@@ -240,6 +266,11 @@ TM.ArmyMarch.plan(army, to, game) / activeOrder(army, game) / daysLeft(order)   
 TMMapLocations.enabled(map) / read(entity, 'army', game)                    // 裁判读军驻在哪块
 TM.CommandAuthority.prepare / commit / withoutCommand
 TM.CommandAuthority.enabled(army)                                           // 裁判认哪支军要经军令承接
+TM.CommandAuthority.holders(army) / basis(army)                             // 裁判读传令经谁；令发出以后军情变没变（照令上记的 basis 比）
+GM.commandOrders                                                            // 裁判照 armyId（军的编号，没编号的用名字）认哪支军的令，读 id、requested、
+                                                                            //   status、replyNotBeforeTurn、basis、report、executedTurn、text
+// 发令、回报都经 applyAIArmyChange 落：发令照改军那条写（落账那段立候复的令）；回报在那条里带
+// commandReceipt {orderId, decision: 'accepted'|'delayed'|'refused', by: [掌兵的人的编号], report}
 TM.FactionMembership.assignArmy(army, faction, opts)
 ```
 
@@ -270,8 +301,8 @@ TM.FactionMembership.assignArmy(army, faction, opts)
 9. 不碰这些：
    - `web/tm-referee*.js`、`web/scripts/smoke-referee-*.js`、`web/scripts/lib-referee-stub.js`、`web/scripts/lib/referee-census.js`（裁判那边在做）；
    - `docs/guanben-roleplay-20260930/`（只读）；
-   - 「各方的账」那边的活（F 节），以及 `web/tm-faction-books.js`；
-   - `web/tm-army-march.js`（行军已收，F 节）；
+   - 「各方的账」那边的活（G 节），以及 `web/tm-faction-books.js`；
+   - `web/tm-army-march.js`（行军已收，G 节）；
    - 官方剧本 JSON（剧本数据只出方案）；
    - 发版、热更、ship，一律不碰。
 10. 中文名不翻成英文；不用 sed 整文件改写；不动行尾（`.gitattributes` 是 `* -text`，有的文件是 CRLF，比如 `tm-feudal.js`、`tm-feudal-warfare.js`、`tm-endturn-apply.js`）。改完数一下只有 LF 的行数，前后要一样。改含中文的段落，改前改后各数一次中文字数。

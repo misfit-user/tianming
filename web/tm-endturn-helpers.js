@@ -699,7 +699,9 @@ function checkGoals() {
       }
       if (goal.loseCondition) {
         addEB('失败', '触发失败条件：' + (goal.title || goal.name));
-        setTimeout(function() { _showDefeatScreen(goal); }, 1000);
+        var settling = typeof _tmSettlingTurns !== 'undefined' && _tmSettlingTurns.get(GM);
+        if (settling) settling.endings.push({ goal: goal, delay: 1000 });
+        else setTimeout(function() { _showDefeatScreen(goal); }, 1000);
       }
     }
   });

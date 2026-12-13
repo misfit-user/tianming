@@ -5944,6 +5944,7 @@
         "_tmLoadGen",
         "_tmMaybeStageTurnResult",
         "_tmPrepareEndTurnBoundary",
+        "_tmPublishTurnEndings",
         "_tmRefreshEndTurnButtonState",
         "_tmRememberEndTurnFailure",
         "_tmReportEndTurnBoundaryError",
@@ -5953,6 +5954,7 @@
         "_tmRollbackEndTurnTransaction",
         "_tmRunCriticalEndTurnSystem",
         "_tmRunEndTurnDeterministicTail",
+        "_tmSettlingTurns",
         "_tmWorldRollbackActive",
         "endTurn"
       ],

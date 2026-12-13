@@ -766,6 +766,8 @@
       GM._aiDispatchStats.totalTokens = Number(GM._aiDispatchStats.totalTokens) || 0;
       GM._aiDispatchStats.errors = Number(GM._aiDispatchStats.errors) || 0;
       async function _runSubcall(id, name, minDepth, fn) {
+        var assertMain = id === 'sc1' && TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner;
+        if (assertMain) assertMain(ctx);
         var _depthOrder = {lite:0, standard:1, full:2};
         if (id === 'sc18' && window.TMBattleTurn && window.TMBattleTurn.enabled(GM)) minDepth = 'lite'; // 亲征事件不可被分析深度开关裁掉
         if (_depthOrder[_aiDepth] < _depthOrder[minDepth]) {
@@ -793,6 +795,7 @@
         for (var _attempt = 0; _attempt <= _retries; _attempt++) {
           try {
             await fn();
+            if (assertMain) assertMain(ctx);
             var _elapsed = Date.now() - _start;
             GM._subcallTimings[id] = _elapsed;
             _stats.totalTime += _elapsed;
@@ -812,6 +815,8 @@
             } catch(_diagOkErr) { try { console.warn('[AIDiagnostic] branch ok failed:', _diagOkErr); } catch(_) {} }
             return;
           } catch(_scErr) {
+            // 旧请求连失败通知也不得写到新世界，尤其不能在回滚后重建错误记录。
+            if (assertMain) assertMain(ctx);
             var _errInfo = _formatAIError(_scErr);
             _dbg('[' + name + '] 第' + (_attempt+1) + '次执行失败:', _scErr.message);
             var _terminalError = typeof _aiErrorIsTerminal === 'function' && _aiErrorIsTerminal(_scErr);
@@ -4772,6 +4777,7 @@
           await afterSc1(ctx);
           ctx.meta.mainWriteback = { ok:true, stage:"complete", turn:GM.turn };
         } catch(_applyCbErr) {
+          if (TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner) TM.Endturn.Validity.assertMainOwner(ctx);
           var _applyMs = Date.now() - _applyStarted;
           var _applyInfo = _formatAIError(_applyCbErr);
           ctx.meta.errors = Array.isArray(ctx.meta.errors) ? ctx.meta.errors : [];
@@ -4801,6 +4807,7 @@
       }
       p1 = ctx.results.sc1 || p1;
       await _runSc1d();
+      if (TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner) TM.Endturn.Validity.assertMainOwner(ctx);
       ['shizhengji','zhengwen'].forEach(function(k){if(p1[k])ctx.record[k]=p1[k];});
       ctx.record.shiluText=p1.shilu_text||ctx.record.shiluText;
       ctx.record.szjTitle=p1.szj_title||ctx.record.szjTitle;

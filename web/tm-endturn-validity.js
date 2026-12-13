@@ -67,6 +67,19 @@
 
   ns.EndturnInvalidResultError = EndturnInvalidResultError;
 
+  // 仅限主推演的业务回调；已发出去的存储操作永远由 SaveReconcile 按实际回执核对。
+  ns.assertMainOwner = function(ctx) {
+    var meta = ctx && ctx.meta, txn = meta && meta.transaction;
+    if (!txn || !txn.gmRef) return;
+    if (ctx.signal && ctx.signal.aborted || meta.signal && meta.signal.aborted) {
+      throw Object.assign(new Error('主推演已取消'), { code: 'AI_ABORTED' });
+    }
+    if (!global._tmEndTurnTransactionCurrent || !global._tmEndTurnTransactionCurrent(txn) ||
+        txn.turn !== global.GM.turn || txn.saveWriteUnconfirmed || txn.canonicalSaveReceipt) {
+      throw Object.assign(new Error('主推演回执已不属于当前回合'), { code: 'AI_STALE_WORLD' });
+    }
+  };
+
   // Completion is owned by the real main generation, never by auxiliary approval.
   ns.mainResult = function(ctx) {
     ctx=ctx||{};var results=ctx.results||{},record=ctx.record||{},output=results.aiResult||record;
@@ -78,13 +91,33 @@
     if(_isFailureText(narrative))return null;
     return {sc1:sc1,narrative:narrative};
   };
+  // 审阅用正文不属于世界状态，也不作为模型重试输入。只保留当页、同一角色、同一回合的一份。
+  var uncommitted = new WeakMap();
+  ns.stageNarrative = function(ctx) {
+    var txn = ctx.meta && ctx.meta.transaction, main = ns.mainResult(ctx);
+    if (txn && main) txn.generatedNarrative = main.narrative;
+  };
+  ns.retainRollback = function(txn, error) {
+    var gm = txn.gmRef;
+    if (!gm || gm !== global.GM) return;
+    uncommitted.delete(gm);
+    if (!txn.generatedNarrative || error && (error.validity || error.code === 'AI_ABORTED' || error.name === 'AbortError')) return;
+    uncommitted.set(gm, { text:txn.generatedNarrative, turn:txn.turn, gen:global._tmLoadGen || 0,
+      campaign:gm._campaignId, timeline:gm._timelineId, character:gm.playerCharacterId });
+  };
+  ns.rollbackNarrative = function() {
+    var gm = global.GM, row = gm && uncommitted.get(gm);
+    return row && row.gen === (global._tmLoadGen || 0) && row.turn === gm.turn && row.campaign === gm._campaignId &&
+      row.timeline === gm._timelineId && row.character === gm.playerCharacterId ? row.text : '';
+  };
+  ns.clearRollback = function(gm) { uncommitted.delete(gm); };
   ns.defer = function(ctx,label,error) {
     ctx.meta=ctx.meta||{};var rows=ctx.meta.deferredIssues||(ctx.meta.deferredIssues=[]);
     var row={stage:String(label||'auxiliary'),code:String(error&&error.code||''),reason:String(error&&error.message||error||'待补正')};
     rows.push(row);if(global.console&&console.warn)console.warn('[EndturnDeferred] '+row.stage+': '+row.reason+'；主推演已完成，继续保存回合');return row;
   };
   ns.canDefer = function(ctx,error) {
-    if(!ns.mainResult(ctx))return false;
+    if ((error && error.endTurnSystem) || !ns.mainResult(ctx)) return false;
     var meta=ctx.meta||{},signal=ctx.signal||meta.signal,txn=meta.transaction;
     if(signal&&signal.aborted||txn&&txn.rolledBack)return false;
     if(txn&&(txn.gmRef&&txn.gmRef!==global.GM||txn.pRef&&txn.pRef!==global.P||txn.loadGen!==undefined&&Number(txn.loadGen)!==Number(global._tmLoadGen||0)))return false;

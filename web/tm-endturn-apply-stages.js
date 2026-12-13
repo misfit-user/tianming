@@ -443,12 +443,13 @@ inst._imprisonedTurn = GM.turn||0;
   }
 
   // ── AP-1（自 origin writeBack sc1 写回主体逐字节迁出·if(p1) 由 dispatcher 保留·此处 recompute p1）──
-  ns.stages._applyCore_reconcile = async function(ctx) {
+  ns.stages._applyCore_reconcile = async function(ctx, officePlan) {
     var p1 = ctx.results.sc1 || null;
     if (global.TM && TM.AIResultContract) TM.AIResultContract.normalizeOutput(p1);
         // 主写回逐条落账：坏条目单条剔掉记账，其余照常落地，不再一条坏就整批撤回。
         var _strictPreflight = await _validateAndRepairMainWriteback(p1, { source:'endturn-full-p1', id:'sc1', deadlineAt:ctx.meta&&ctx.meta.sc1RecoveryDeadline, signal:ctx.signal || ctx.meta && ctx.meta.signal, perItem:true });
         p1 = _strictPreflight.output;
+        if (officePlan) officePlan.protect(p1, _stageSemanticFailure);
         ctx.results.sc1 = p1;
         // char_updates 的 alive/dead 先在原始 p1 上规范化：后续既有 applyCharacterDeaths(p1)
         // 负责唯一死亡 sink；同时把敏感键从共享 char_update 对象移除，防通用 merge 裸写。
@@ -1027,6 +1028,7 @@ inst._imprisonedTurn = GM.turn||0;
               (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_apE, 'reconcile sentiment/population:') : console.warn('[Reconcile] sentiment/population apply failed:', _apE);
             }
 
+            if (officePlan) officePlan.protect(_patch, _stageSemanticFailure);
             var _patched = _patch.personnel_changes.length + _patch.office_assignments.length + _patch.fiscal_adjustments.length + _patch.military_changes.length + _patch.sentiment_changes.length + _patch.population_changes.length + _patch.war_events.length + _patch.revolt_events.length + _patch.disaster_events.length + _patch.diplomacy_events.length + _patch.keju_events.length + _patch.party_events.length + _patch.edict_events.length + _patch.court_ceremony_events.length + _patch.construction_events.length + _patch.omen_events.length + _patch.marriage_birth_events.length + _patch.conspiracy_events.length + _patch.currency_events.length + _patch.religion_events.length;
             var _hasCorePatch = (_patch.personnel_changes.length + _patch.office_assignments.length + _patch.fiscal_adjustments.length + _patch.military_changes.length) > 0;
             if (_hasCorePatch && typeof applyAITurnChanges === 'function') {

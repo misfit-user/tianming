@@ -1103,8 +1103,8 @@ function executeSendLetterBehavior(npc, target, decision, context) {
   var letters = _npcEnsureArray(GM, '_pendingNpcLetters');
   letters.push({
     id: _npcGeneratedId('letter', npc),
-    from: npc.name,
-    to: target || '朝廷',
+    from: npc.name, fromId: npc.id,
+    to: target || '朝廷', toId: recipient ? recipient.id : GM.playerCharacterId,
     type: decision.letterType || 'report',
     urgency: decision.urgency || 'normal',
     subjectLine: decision.title || decision.subject || decision.intent || '',
@@ -1116,7 +1116,8 @@ function executeSendLetterBehavior(npc, target, decision, context) {
     _actionId: decision.actionId || ''
   });
   _npcEvent('书信', npc.name + '遣人送出书信。');
-  _npcRemember(npc.name, '遣信上闻：' + _npcShortText(decision.intent, '', 50), '平', 5, '天子');
+  var addressee = recipient && recipient.name || target || '朝廷';
+  _npcRemember(npc.name, '遣信致' + addressee + '：' + _npcShortText(decision.intent, '', 50), '平', 5, addressee);
   return _npcResult('submitted', '信件已寄出，待送达', [{ kind: 'letter_queue', id: letters[letters.length - 1].id }]);
 }
 

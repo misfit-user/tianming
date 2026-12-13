@@ -156,9 +156,11 @@
 
     // 皇命表特殊·走 imperialEditor
     if (def.key === 'imperialEdict') {
-      html += _renderImperialEditor(def, t);
+      var game = typeof GM !== 'undefined' ? GM : null;
+      var pending = game && Array.isArray(game._imperialCandidates) ? game._imperialCandidates.filter(function(c){return c.status==='pending';}) : [];
+      html += _renderImperialEditor(def, t, pending);
       body.innerHTML = html;
-      _bindImperialEvents();
+      _bindImperialEvents(game, pending);
       return;
     }
 
@@ -232,7 +234,7 @@
   }
 
   // 皇命表专用渲染
-  function _renderImperialEditor(def, t) {
+  function _renderImperialEditor(def, t, pending) {
     var html = '<div class="imperial-editor">';
     html += '<div style="margin-bottom:8px;color:#d4a85a;font-weight:bold;">📜 皇命专用 · AI 永读不写·每回合必投</div>';
     html += '<div style="font-size:12px;color:#a89878;margin-bottom:8px;">玩家在此处添加的钉子条目（如"祖训不可改""礼部尚书必由王某担任"）会被注入到每回合 sc1 prompt 顶部·AI 严格遵循。<b>勾选"天机"</b>则为隐藏伏笔·仅 sc1 可见 sc15/sc2 不见。</div>';
@@ -253,17 +255,16 @@
     html += '<div style="margin-top:8px;"><button id="imp-add-btn">+ 新增皇命</button></div>';
 
     // P13.4: 候选审批列表（AI 推断的待审皇命候选）
-    var pending = (typeof GM !== 'undefined' && GM && Array.isArray(GM._imperialCandidates)) ? GM._imperialCandidates.filter(function(c){return c.status==='pending';}) : [];
     if (pending.length > 0) {
       html += '<div style="margin-top:16px;padding:8px;background:#1a2a3a;border-left:3px solid #6b9eff;">';
-      html += '<div style="margin-bottom:6px;color:#9bbfff;font-weight:bold;">🔍 AI 推断的皇命候选 (待审 ' + pending.length + ' 条·KokoroMemo auto_review 范式)</div>';
-      html += '<div style="font-size:12px;color:#a89878;margin-bottom:8px;">sc25 后台推断的"应有皇命"·importance≥0.8 && confidence≥0.85 的已自动批准·imp<0.3 的已自动拒绝·中间态在此等审。</div>';
+      html += '<div style="margin-bottom:6px;color:#9bbfff;font-weight:bold;">🔍 AI 提议的皇命（待审 ' + pending.length + ' 条）</div>';
+      html += '<div style="font-size:12px;color:#a89878;margin-bottom:8px;">候选只有经你批准才作为长期规则写入。未提供条件的候选须先填写条件。</div>';
       html += '<table class="mem-tbl"><thead><tr><th>内容</th><th>优先</th><th>条件</th><th>imp</th><th>conf</th><th>提议回合</th><th>操作</th></tr></thead><tbody>';
       pending.forEach(function(c, i) {
         html += '<tr>';
         html += '<td>' + (c.content || '').replace(/&/g,'&amp;').replace(/</g,'&lt;') + '</td>';
         html += '<td>' + c.priority + '</td>';
-        html += '<td>' + c.condition + '</td>';
+        html += '<td>' + (c.condition || '未填写').replace(/&/g,'&amp;').replace(/</g,'&lt;') + '</td>';
         html += '<td>' + Math.round(c.importance * 100) / 100 + '</td>';
         html += '<td>' + Math.round(c.confidence * 100) / 100 + '</td>';
         html += '<td>T' + c.proposedTurn + '</td>';
@@ -277,9 +278,12 @@
     return html;
   }
 
-  function _bindImperialEvents() {
+  function _bindImperialEvents(game, pending) {
     var body = document.getElementById('mem-body');
     if (!body) return;
+    function stillPending(c) {
+      return c && game && GM === game && c.status === 'pending' && game._imperialCandidates.indexOf(c) >= 0;
+    }
     var def = MemTables.SHEET_BY_KEY.imperialEdict;
     body.querySelectorAll('.imp-edit').forEach(function(el) {
       el.addEventListener('change', function() {
@@ -318,18 +322,34 @@
     body.querySelectorAll('.imp-cand-approve').forEach(function(btn) {
       btn.addEventListener('click', function() {
         var idx = parseInt(btn.dataset.idx, 10);
-        var pending = GM._imperialCandidates.filter(function(c){return c.status==='pending';});
         var c = pending[idx];
-        if (!c) return;
-        MemTables.editorWrite('imperialEdict', 'insert', {
+        if (!stillPending(c)) { _renderBody(); return; }
+        var condition = typeof c.condition === 'string' ? c.condition.trim() : '';
+        if (!condition) {
+          var supplied = prompt('此皇命的生效条件是什么？如确需长期有效，请填写“永久生效”。', '');
+          if (!supplied || !supplied.trim()) return;
+          condition = supplied.trim().slice(0, 40);
+        }
+        if (!stillPending(c)) { _renderBody(); return; }
+        var current = MemTables.getSheet('imperialEdict');
+        var same = current && current.rows.find(function(row){return String(row[1] || '').trim() === c.content.trim();});
+        if (same) {
+          if (String(same[2] || '').trim() !== condition) { alert('已有同文皇命。若需改变生效条件，请编辑原条目。'); return; }
+          c.status = 'approved';
+          c.reviewedTurn = GM.turn || 1;
+          _renderBody();
+          return;
+        }
+        var written = MemTables.editorWrite('imperialEdict', 'insert', {
           values: {
             0: String(c.priority || 5),
             1: c.content,
-            2: c.condition || '永久生效',
-            3: String(c.proposedTurn || GM.turn || 1),
+            2: condition,
+            3: String(GM.turn || 1),
             4: ''
           }
         });
+        if (!written || !written.ok) { alert('未能写入皇命：' + (written && written.reason || '未知原因')); return; }
         c.status = 'approved';
         c.reviewedTurn = GM.turn || 1;
         _renderBody();
@@ -338,9 +358,8 @@
     body.querySelectorAll('.imp-cand-reject').forEach(function(btn) {
       btn.addEventListener('click', function() {
         var idx = parseInt(btn.dataset.idx, 10);
-        var pending = GM._imperialCandidates.filter(function(c){return c.status==='pending';});
         var c = pending[idx];
-        if (!c) return;
+        if (!stillPending(c)) { _renderBody(); return; }
         c.status = 'rejected';
         c.reviewedTurn = GM.turn || 1;
         _renderBody();

@@ -255,13 +255,31 @@
     tp += '  原则：A+B驱动事件，C促使NPC反馈，D推动世界自行演进，E限制可能性边界。\n\n';
 
     // —— 层0: 问天系统——玩家对AI的直接指令（最高优先级） ——
-    if (GM._playerDirectives && GM._playerDirectives.length > 0) {
+    // 直改的已办凭据保留在问天历史中，不能再作为新命令下给推演。明示失败优先于模型的 followed。
+    var _activeDirectives = (Array.isArray(GM._playerDirectives) ? GM._playerDirectives : []).filter(function(d) {
+      if (!d) return false;
+      if (d._absolute || d.type === 'rule' || d.type === 'correction') return true;
+      if (d.category !== 'hardChange' && !d._oneshot) return true;
+      if (d._undone || d._consumed) return false;
+      var receipts = d.operationReceipts;
+      if (Array.isArray(receipts) && receipts.length) {
+        if (Array.isArray(d.operations) && d.operations.length !== receipts.length) return true;
+        return !receipts.every(function(r) { return r && r.ok === true && !r.rolledBack && !(r.result && r.result.verified === false); });
+      }
+      var writes = Array.isArray(d.hardChanges) && d.hardChanges.length ? d.hardChanges : d.hardChange ? [d.hardChange] : [];
+      if (writes.some(function(x) { return x && typeof x._applied === 'boolean'; })) {
+        return !writes.every(function(x) { return x && x._applied === true; });
+      }
+      // 老档没有逐笔回执时，仅略过明确办结的旧直改。未办、部分办结的仍在。
+      return !(d._lastStatus === 'followed' && d._lastCheckTurn != null && Number(d._lastCheckTurn) < Number(GM.turn));
+    });
+    if (_activeDirectives.length > 0) {
       // 确保每条 directive 有 id
-      GM._playerDirectives.forEach(function(d){
+      _activeDirectives.forEach(function(d){
         if (d && !d.id) d.id = 'dir_' + (d.turn||0) + '_' + Math.random().toString(36).slice(2,7);
       });
       // 分离 absolute / 普通
-      var _absolutes = GM._playerDirectives.filter(function(d){return d && d._absolute;});
+      var _absolutes = _activeDirectives.filter(function(d){return d && d._absolute;});
       // 天意·至高意志块 ★★★ 置于最前
       if (_absolutes.length > 0) {
         tp += '\n█████████████████████████████████████████████████████████████\n';
@@ -289,9 +307,9 @@
       tp += '※ 标 ◆ 的 absolute 条目已在顶部列出·此处省略·但 compliance 仍需 followed\n';
       tp += '\n';
       // 排除 absolute（已在顶部独立列出）
-      var _rules = GM._playerDirectives.filter(function(d) { return d.type === 'rule' && !d._absolute; });
-      var _corrections = GM._playerDirectives.filter(function(d) { return d.type === 'correction' && !d._absolute; });
-      var _others = GM._playerDirectives.filter(function(d) { return d.type !== 'rule' && d.type !== 'correction' && !d._absolute; });
+      var _rules = _activeDirectives.filter(function(d) { return d.type === 'rule' && !d._absolute; });
+      var _corrections = _activeDirectives.filter(function(d) { return d.type === 'correction' && !d._absolute; });
+      var _others = _activeDirectives.filter(function(d) { return d.type !== 'rule' && d.type !== 'correction' && !d._absolute; });
       if (_rules.length > 0) {
         tp += '【持久规则·每回合必须遵守】\n';
         _rules.forEach(function(r) {
@@ -884,7 +902,8 @@
         _am.forEach(function(a){ var k=a.action||'?'; _amc[k]=(_amc[k]||0)+1; });
         _ov.push('奏疏批复（' + Object.keys(_amc).map(function(k){ return (_amLbl[k]||k) + _amc[k]; }).join('·') + '）');
       }
-      var _lt = (GM.letters||[]).filter(function(l){ return l && !l._npcInitiated && (l.sentTurn===_t); });
+      var _mailRoute = typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(GM);
+      var _lt = (GM.letters||[]).filter(function(l){ return _mailRoute && _mailRoute.action(l) && l.sentTurn === _t; });
       if (_lt.length) _ov.push('鸿雁私信 ' + _lt.length + ' 封');
       var _rp = (GM._wdRewardPunish||[]).filter(function(r){ return r && r.turn===_t; });
       if (_rp.length){ var _rw=0,_pu=0; _rp.forEach(function(r){ if(r.type==='reward')_rw++; else _pu++; }); _ov.push('赏罚（赏' + _rw + '·罚' + _pu + '）'); }

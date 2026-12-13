@@ -336,9 +336,16 @@
       }
       return (h >>> 0).toString(36);
     }
+    function transferKey(fa) {
+      var id = fa.transferId;
+      return typeof id === "string" || typeof id === "number" ? String(id).trim() : "";
+    }
     function identity(G, fa, index, namespace) {
       var sig = signature(fa), prefix = (namespace || "fa") + ":" + String(G.sid || "") + ":" + String(G.turn || 0) + ":";
       var stable = fa.id != null ? String(fa.id) : fa.operationId || fa.actionId ? JSON.stringify([fa.operationId || fa.actionId, fa.target, fa.kind, fa.resource || "money"]) : "";
+      if (!fa.recurring && transferKey(fa) && /^(guoku|neitang)$/.test(fa.target)) {
+        stable = JSON.stringify(["internal-transfer", transferKey(fa), fa.target, fa.kind, fa.resource || "money"]);
+      }
       return { id: stable || prefix + String(index) + ":" + hash(sig), resource: fa.resource || "money", signature: sig };
     }
     function findPosted(list, posting) {
@@ -351,6 +358,179 @@
         throw error;
       }
       return previous || null;
+    }
+    function planAdjustments(G, list) {
+      if (!Array.isArray(list) || !list.length) return [];
+      function _normTarget(t) {
+        var s = String(t == null ? "" : t).trim();
+        if (/^(太仓|太仓库|国库|户部库|外库|公帑|公库|guoku|taicang|taicangku)$/i.test(s)) return "guoku";
+        if (/^(内帑|内库|内承运库|私帑|帝室库|御库|neitang|neicang)$/i.test(s)) return "neitang";
+        if (/^(province|省|布政使司)\s*[:：]/i.test(s)) return "province:" + s.replace(/^(province|省|布政使司)\s*[:：]\s*/i, "");
+        if (s === "guoku" || s === "neitang" || /^province:/.test(s)) return s;
+        return "";
+      }
+      function _normKind(k) {
+        var s = String(k == null ? "" : k).trim();
+        if (/^(income|收入|进项|增收|入项)$/i.test(s)) return "income";
+        if (/^(expense|expenditure|支出|开支|耗费|拨支|出项)$/i.test(s)) return "expense";
+        return s === "income" || s === "expense" ? s : "";
+      }
+      function _norm(fa) {
+        if (!fa) return null;
+        var act = String(fa.action || fa.op || "add").toLowerCase();
+        if (act === "modify" || act === "set") act = "update";
+        if (act === "delete" || act === "disable" || act === "cancel") act = "stop";
+        if (act !== "add" && act !== "update" && act !== "stop" && act !== "remove") act = "add";
+        if (act !== "add") return null;
+        var res = fa.resource === "grain" || fa.resource === "cloth" ? fa.resource : "money";
+        if (res !== "money") return null;
+        var tgt = _normTarget(fa.target);
+        if (!tgt) return null;
+        var kind = _normKind(fa.kind);
+        if (!kind) return null;
+        var amt = Math.abs(parseFloat(fa.amount) || 0);
+        if (!(amt > 0)) return null;
+        return { fa, target: tgt, kind, amount: amt, label: String((fa.name || "") + " " + (fa.category || "") + " " + (fa.reason || "")) };
+      }
+      function _clean(s) {
+        return String(s || "").replace(/[\s　]+/g, "").replace(/[，。、；：·「」『』()（）\-—_./]/g, "");
+      }
+      function _sameSource(a, b) {
+        var x = _clean(a), y = _clean(b);
+        if (x.length < 2 || y.length < 2) return false;
+        if (x.indexOf(y) >= 0 || y.indexOf(x) >= 0) return true;
+        function _bg(s) {
+          var m = {};
+          for (var i2 = 0; i2 < s.length - 1; i2++) m[s.substr(i2, 2)] = 1;
+          return m;
+        }
+        var bx = _bg(x), by = _bg(y), inter = 0, uni = {};
+        Object.keys(bx).forEach(function(k) {
+          uni[k] = 1;
+          if (by[k]) inter++;
+        });
+        Object.keys(by).forEach(function(k) {
+          uni[k] = 1;
+        });
+        var u = Object.keys(uni).length;
+        return u > 0 && inter / u >= 0.5;
+      }
+      var transfers = transferPlan(G, list, _normTarget, _normKind);
+      var norms = list.map(_norm), paired = {};
+      for (var i = 0; i < norms.length; i++) {
+        var A = norms[i];
+        if (!A || paired[i]) continue;
+        for (var j = i + 1; j < norms.length; j++) {
+          var B = norms[j];
+          if (!B || paired[j]) continue;
+          if (A.kind === B.kind) continue;
+          if (A.target === B.target) continue;
+          var hi = Math.max(A.amount, B.amount), lo = Math.min(A.amount, B.amount);
+          if (hi - lo > Math.max(1, lo * 0.01)) continue;
+          if (!_sameSource(A.label, B.label)) continue;
+          var pid = "tpair_" + (G.turn || 0) + "_" + i + "_" + j;
+          A.fa._transferPairSuspect = true;
+          A.fa._transferPairId = pid;
+          A.fa._transferPairWith = B.target + "/" + B.kind;
+          B.fa._transferPairSuspect = true;
+          B.fa._transferPairId = pid;
+          B.fa._transferPairWith = A.target + "/" + A.kind;
+          paired[i] = true;
+          paired[j] = true;
+          break;
+        }
+      }
+      return transfers;
+    }
+    function alreadyDelegated(G, row) {
+      var path = row.target + "." + row.resource, delta = row.kind === "expense" ? -row.amount : row.amount;
+      var reason = String(row.fa.reason || "").trim(), dir = row.fa.directiveId || row.fa.directive_id;
+      function sameEffect(r) {
+        return r && r.path === path && Number.isFinite(r.old) && Number.isFinite(r.new) && Math.abs(r.new - r.old - delta) < 1e-7;
+      }
+      function sameReason(s) {
+        return reason && reason !== "agent 推演" && reason === String(s || "").trim();
+      }
+      if (!dir && Array.isArray(G._turnReport) && G._turnReport.some(function(r) {
+        return r && r._agent && r._op === "treasury" && r.turn === G.turn && sameEffect(r) && sameReason(r.reason);
+      })) return true;
+      return Array.isArray(G._playerDirectives) && G._playerDirectives.some(function(d) {
+        if (!d || d._undone || d.turn !== G.turn || !Array.isArray(d.operationReceipts)) return false;
+        return d.operationReceipts.some(function(r, i) {
+          var op = d.operations && d.operations[i];
+          return r && r.ok === true && !r.rolledBack && r.tool === "adjust_treasury" && r.result && r.result.verified === true && sameEffect(r.result) && (dir ? dir === d.id : sameReason(d.content) || sameReason(op && op.reason));
+        });
+      });
+    }
+    function transferPlan(G, list, normTarget, normKind) {
+      var plan = [], palace = "(?:内帑|内库|内承运库|帝室库|私帑|御库)", state = "(?:太仓库?|国库|户部库|外库|公帑|公库)";
+      var account = "(?:" + palace + "|" + state + ")";
+      var simple = new RegExp("^(?:自|从|由)?" + account + "(?:拨入|转入|调入|解入|划入|移入|拨给|拨付|协济|充入)" + account + "$");
+      var rows = list.map(function(fa, index) {
+        if (!fa || fa.recurring || fa._dupOfTransfer || /^(stop|remove|cancel|delete|disable)$/i.test(fa.action || fa.op || "")) return null;
+        var target = normTarget(fa.target), kind = normKind(fa.kind);
+        if (!kind || target !== "guoku" && target !== "neitang") return null;
+        if (/^(update|modify|set)$/i.test(fa.action || fa.op || "")) {
+          var items = G[target] && G[target][kind === "expense" ? "extraExpense" : "extraIncome"];
+          var key = String(fa.id || fa.name || fa.category || "").trim().toLowerCase();
+          if (key && Array.isArray(items) && items.some(function(it) {
+            return it && [it.id, it.name, it.category].some(function(x) {
+              return String(x || "").toLowerCase() === key;
+            });
+          })) return null;
+        }
+        var src = kind === "expense" ? target : target === "guoku" ? "neitang" : "guoku";
+        var dst = src === "neitang" ? "guoku" : "neitang";
+        var from = src === "neitang" ? palace : state, to = src === "neitang" ? state : palace;
+        var label = [fa.name, fa.category, fa.reason].filter(Boolean).join(" ");
+        var transfer = !!transferKey(fa) || new RegExp(from + "[^，。； ]{0,8}?(?:拨|转|调|划|解|协济|移|补入|充入)[^，。； ]{0,8}?" + to + "|" + to + "(?:收|接收|收取|收到|所得|获)" + from + "|" + (kind === "income" ? from + "(?:拨入|转入|调入|解入|划入|移入|拨来|协济)" : "(?:拨入|转入|调入|解入|划入|移入|拨给|拨付|协济)" + to)).test(label);
+        var other = kind === "income" ? fa.fromAccount : fa.toAccount;
+        if (other && normTarget(String(other).split(".")[0]) === (kind === "income" ? src : dst)) transfer = true;
+        var resource = fa.resource === "grain" || fa.resource === "cloth" ? fa.resource : "money";
+        var row = { fa, index, target, kind, resource, amount: Math.abs(parseFloat(fa.amount)), src, transfer };
+        if (alreadyDelegated(G, row)) plan[index] = { dedup: true };
+        return row;
+      });
+      rows.forEach(function(a) {
+        if (!a || !a.transfer || plan[a.index]) return;
+        var b = rows.find(function(r) {
+          if (!r || plan[r.index] || a.src !== r.src || a.kind === r.kind || a.amount !== r.amount || a.resource !== r.resource) return false;
+          var order = a.fa.edictId || a.fa.sourceEdictId, otherOrder = r.fa.edictId || r.fa.sourceEdictId;
+          if (order && otherOrder && order !== otherOrder) return false;
+          var key = transferKey(a.fa), otherKey = transferKey(r.fa);
+          if (key || otherKey) return key === otherKey;
+          if (a.fa.reason && r.fa.reason) return a.fa.reason === r.fa.reason;
+          if (a.fa.name && a.fa.name === r.fa.name) return true;
+          return r.transfer && (order && order === otherOrder || !a.fa.reason && !r.fa.reason && simple.test(a.fa.name) && simple.test(r.fa.name));
+        });
+        if (!b) {
+          plan[a.index] = { rejected: "两库互拨缺少等额同资源的对方收支" };
+          return;
+        }
+        var pair = a.kind === "expense" ? [a, b] : [b, a];
+        plan[Math.min(a.index, b.index)] = { pair };
+        plan[Math.max(a.index, b.index)] = { skip: true };
+      });
+      return plan;
+    }
+    function checkTransfer(G, pair) {
+      var seen = pair.map(function(r) {
+        var target = G[r.target], list = target && target[r.kind === "expense" ? "extraExpense" : "extraIncome"];
+        return findPosted(list, identity(G, Object.assign({}, r.fa, { target: r.target, kind: r.kind, resource: r.resource }), r.index));
+      });
+      if (seen[0] || seen[1]) {
+        var complete = seen.every(function(x, i) {
+          return x && x.applied === pair[i].amount && x.executionStatus === "completed";
+        });
+        return complete ? { replay: true } : { rejected: "两库互拨只有部分金额已入账，不能重复执行" };
+      }
+      var out = pair[0], src = G[out.target], dst = G[pair[1].target];
+      if (!src || !dst || !Number.isFinite(out.amount) || readStock(src, out.resource) < out.amount) return { rejected: "两库互拨账户缺失或付款方余额不足" };
+      if (out.resource === "money" && [src, dst].some(function(account) {
+        var flow = Math.max(num(account.monthlyIncome), num(account.monthlyExpense)) * 12;
+        return flow > 0 && out.amount > Math.max(flow * 3, 1e6);
+      })) return { rejected: "两库互拨超过账户年度流量上限，不能单方压额" };
+      return {};
     }
     function syncStatements(G) {
       var engine = global.FiscalEngine, S = global.FiscalStatement, budgets = {}, player = factionFor(G);
@@ -384,7 +564,7 @@
     }
     return { begin: function() {
       pending = [];
-    }, readStock, writeStock, regionResource, identity, findPosted, syncStatements };
+    }, readStock, writeStock, regionResource, identity, findPosted, planAdjustments, checkTransfer, syncStatements };
   }
 
   // web/modules/ai-change-applier/faction-roster.js
@@ -509,7 +689,41 @@
         window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(e, "travelTick] along route");
       }
     }
-    return { advance: _advanceTravelAlongRoute };
+    function seatedTrip(G, ch, post) {
+      if (!post) return "";
+      var issued = Array.isArray(G._edictTracker) && G._edictTracker.find(function(t) {
+        var a2 = t && t._offTreeAppoint && t._appointmentAction;
+        return a2 && t.turn === ch._travelStartTurn && (a2.characterId ? String(a2.characterId) === String(ch.id) : a2.character === ch.name) && a2.dept + "/" + a2.position === post;
+      });
+      if (!issued && ch._travelSeatedPost !== post) return "";
+      var state = global.TM && global.TM.OfficeHolderState;
+      var a = issued && issued._appointmentAction;
+      var held = state && state.assignments(G, ch).some(function(s) {
+        return !s.delegated && s.dept + "/" + s.pos.name === post && (!a || !a.positionId || String(a.positionId) === s.positionId) && (!a || !a.departmentId || String(a.departmentId) === String(s.node.id)) && s.pos.enabled !== false && s.pos.status !== "abolished" && (s.pos.expiresTurn == null || G.turn < s.pos.expiresTurn) && (s.holder.expiresTurn == null || G.turn < s.holder.expiresTurn);
+      });
+      return held ? "held" : "vacated";
+    }
+    function clear(ch) {
+      var keys = [
+        "_travelTo",
+        "_travelFrom",
+        "_travelStartTurn",
+        "_travelRemainingDays",
+        "_travelArrival",
+        "_travelReason",
+        "_travelAssignPost",
+        "_travelSeatedPost",
+        "_travelAssignConcurrent",
+        "_travelElapsedDays",
+        "_travelExpectedDays",
+        "_travelLeg"
+      ];
+      keys.forEach(function(k) {
+        delete ch[k];
+      });
+      return keys;
+    }
+    return { advance: _advanceTravelAlongRoute, seatedTrip, clear };
   }
 
   // web/modules/ai-change-applier/core.js
@@ -517,9 +731,10 @@
     if (!deps || !deps.global) throw new Error("[AIChangeApplier] core dependencies missing");
     var global = deps.global;
     var _FiscalPosting = createFiscalPosting(global);
-    var _advanceTravelAlongRoute = createTravelRoute(global, function(G, ch) {
+    var _travelRoute = createTravelRoute(global, function(G, ch) {
       _syncCharacterLocationMirrors(G, ch, { location: ch.location, regionId: ch.regionId, mapRegionId: ch.mapRegionId }, []);
-    }).advance;
+    });
+    var _advanceTravelAlongRoute = _travelRoute.advance;
     var _modules = { validators: null, reconcile: null };
     "use strict";
     var _PathUtils = deps.pathUtils;
@@ -1178,6 +1393,7 @@
       ch.concurrentTitle = "";
       if (!(ch._localTravelRef && ch._localTravelRef.planId)) {
         delete ch._travelAssignPost;
+        delete ch._travelSeatedPost;
         delete ch._travelTo;
         delete ch._travelRemainingDays;
       }
@@ -1904,6 +2120,7 @@
           ch._travelStartTurn = G.turn || 0;
           ch._travelRemainingDays = days;
           ch._travelReason = cu.travelTo.reason || "";
+          delete ch._travelSeatedPost;
           ch._travelAssignPost = cu.travelTo.assignPost || "";
           _syncCharacterLocationMirrors(G, ch, _travelMirrorFields(ch), []);
           charUpdCount++;
@@ -1965,6 +2182,7 @@
           ch._travelStartTurn = G.turn || 0;
           ch._travelRemainingDays = days;
           ch._travelReason = (oa.reason || "") + "·赴任";
+          delete ch._travelSeatedPost;
           ch._travelAssignPost = (oa.dept ? oa.dept + "/" : "") + (oa.post || "");
           ch._travelAssignConcurrent = !!isConcurrentOffice;
           _syncCharacterLocationMirrors(G, ch, _travelMirrorFields(ch), []);
@@ -2116,89 +2334,8 @@
       }
       var fiscalCount = 0;
       var _transferPairSeen = {};
-      (function _flagFiscalTransferPairs() {
-        var list = aiOutput.fiscal_adjustments;
-        if (!Array.isArray(list) || list.length < 2) return;
-        function _normTarget(t) {
-          var s = String(t == null ? "" : t).trim();
-          if (/^(太仓|太仓库|国库|户部库|外库|公帑|公库|guoku|taicang|taicangku)$/i.test(s)) return "guoku";
-          if (/^(内帑|内库|内承运库|私帑|帝室库|御库|neitang|neicang)$/i.test(s)) return "neitang";
-          if (/^(province|省|布政使司)\s*[:：]/i.test(s)) return "province:" + s.replace(/^(province|省|布政使司)\s*[:：]\s*/i, "");
-          if (s === "guoku" || s === "neitang" || /^province:/.test(s)) return s;
-          return "";
-        }
-        function _normKind(k) {
-          var s = String(k == null ? "" : k).trim();
-          if (/^(income|收入|进项|增收|入项)$/i.test(s)) return "income";
-          if (/^(expense|expenditure|支出|开支|耗费|拨支|出项)$/i.test(s)) return "expense";
-          return s === "income" || s === "expense" ? s : "";
-        }
-        function _norm(fa) {
-          if (!fa) return null;
-          var act = String(fa.action || fa.op || "add").toLowerCase();
-          if (act === "modify" || act === "set") act = "update";
-          if (act === "delete" || act === "disable" || act === "cancel") act = "stop";
-          if (act !== "add" && act !== "update" && act !== "stop" && act !== "remove") act = "add";
-          if (act !== "add") return null;
-          var res = fa.resource === "grain" || fa.resource === "cloth" ? fa.resource : "money";
-          if (res !== "money") return null;
-          var tgt = _normTarget(fa.target);
-          if (!tgt) return null;
-          var kind = _normKind(fa.kind);
-          if (!kind) return null;
-          var amt = Math.abs(parseFloat(fa.amount) || 0);
-          if (!(amt > 0)) return null;
-          return { fa, target: tgt, kind, amount: amt, label: String((fa.name || "") + " " + (fa.category || "") + " " + (fa.reason || "")) };
-        }
-        function _clean(s) {
-          return String(s || "").replace(/[\s　]+/g, "").replace(/[，。、；：·「」『』()（）\-—_./]/g, "");
-        }
-        function _sameSource(a, b) {
-          var x = _clean(a), y = _clean(b);
-          if (x.length < 2 || y.length < 2) return false;
-          if (x.indexOf(y) >= 0 || y.indexOf(x) >= 0) return true;
-          function _bg(s) {
-            var m = {};
-            for (var i2 = 0; i2 < s.length - 1; i2++) m[s.substr(i2, 2)] = 1;
-            return m;
-          }
-          var bx = _bg(x), by = _bg(y), inter = 0, uni = {};
-          Object.keys(bx).forEach(function(k) {
-            uni[k] = 1;
-            if (by[k]) inter++;
-          });
-          Object.keys(by).forEach(function(k) {
-            uni[k] = 1;
-          });
-          var u = Object.keys(uni).length;
-          return u > 0 && inter / u >= 0.5;
-        }
-        var norms = list.map(_norm), paired = {};
-        for (var i = 0; i < norms.length; i++) {
-          var A = norms[i];
-          if (!A || paired[i]) continue;
-          for (var j = i + 1; j < norms.length; j++) {
-            var B = norms[j];
-            if (!B || paired[j]) continue;
-            if (A.kind === B.kind) continue;
-            if (A.target === B.target) continue;
-            var hi = Math.max(A.amount, B.amount), lo = Math.min(A.amount, B.amount);
-            if (hi - lo > Math.max(1, lo * 0.01)) continue;
-            if (!_sameSource(A.label, B.label)) continue;
-            var pid = "tpair_" + (G.turn || 0) + "_" + i + "_" + j;
-            A.fa._transferPairSuspect = true;
-            A.fa._transferPairId = pid;
-            A.fa._transferPairWith = B.target + "/" + B.kind;
-            B.fa._transferPairSuspect = true;
-            B.fa._transferPairId = pid;
-            B.fa._transferPairWith = A.target + "/" + A.kind;
-            paired[i] = true;
-            paired[j] = true;
-            break;
-          }
-        }
-      })();
-      _eachAIRow(aiOutput, "fiscal_adjustments", aiOutput.fiscal_adjustments, applied, function(fa, fiscalIndex) {
+      var _internalTransfers = _FiscalPosting.planAdjustments(G, aiOutput.fiscal_adjustments);
+      function _postFiscalRow(fa, fiscalIndex, internal) {
         if (!fa) return;
         if (fa._dupOfTransfer) {
           G._turnReport.push({ type: "fiscal_adj_dedup", target: fa.target, kind: fa.kind, resource: fa.resource || "money", name: fa.name || "", requested: Math.abs(parseFloat(fa.amount) || 0), dupOf: fa._dupOfTransfer, reason: "与同批央地调拨同一笔，按调拨落", turn: G.turn || 0 });
@@ -2345,7 +2482,7 @@
             applied.semantic.fiscal_adjustments_replayed = (applied.semantic.fiscal_adjustments_replayed || 0) + 1;
             return;
           }
-          amount = _applyTaxAuthorityGate(G, fa, amount);
+          if (!internal) amount = _applyTaxAuthorityGate(G, fa, amount);
           entry.amount = amount;
           target[containerKey].push(entry);
           fiscalCount++;
@@ -2423,7 +2560,40 @@
             }
           }
         }
+      }
+      var _transferFault = null;
+      _eachAIRow(aiOutput, "fiscal_adjustments", aiOutput.fiscal_adjustments, applied, function(fa, fiscalIndex) {
+        if (_transferFault) return;
+        var plan = _internalTransfers[fiscalIndex];
+        if (!plan) return _postFiscalRow(fa, fiscalIndex, false);
+        if (plan.skip) return;
+        if (plan.dedup) {
+          applied.semantic.fiscal_adjustments_deduped = (applied.semantic.fiscal_adjustments_deduped || 0) + 1;
+          G._turnReport.push({ type: "fiscal_adj_dedup", target: fa.target, kind: fa.kind, name: fa.name, requested: fa.amount, reason: "本回合已有相同的国库或内帑实付凭据", turn: G.turn });
+          return;
+        }
+        var check = plan.pair ? _FiscalPosting.checkTransfer(G, plan.pair) : plan;
+        if (check.replay) {
+          applied.semantic.fiscal_adjustments_replayed = (applied.semantic.fiscal_adjustments_replayed || 0) + 2;
+          return;
+        }
+        if (check.rejected) {
+          applied.failed.push({ field: "fiscal_adjustments", index: fiscalIndex, item: fa, code: "internal-transfer-rejected", reason: check.rejected });
+          G._turnReport.push({ type: "fiscal_adj_rejected", executionStatus: "rejected_internal_transfer", target: fa.target, kind: fa.kind, amount: 0, requested: fa.amount, name: fa.name, reason: check.rejected, turn: G.turn });
+          return;
+        }
+        try {
+          plan.pair.forEach(function(r) {
+            var before = _readFiscalStock(G[r.target], r.resource);
+            _postFiscalRow(r.fa, r.index, true);
+            var delta = _readFiscalStock(G[r.target], r.resource) - before;
+            if (Math.abs(delta - (r.kind === "expense" ? -r.amount : r.amount)) > 1e-7) throw Error("两库互拨的实付金额与申请不符");
+          });
+        } catch (error) {
+          _transferFault = error || Error("两库互拨记账失败");
+        }
       });
+      if (_transferFault) throw _transferFault;
       if (fiscalCount > 0) applied.semantic.fiscal_adjustments = fiscalCount;
       var environmentActionCount = _applyAIStructuredPolicyActions(aiOutput, applied, ["environment_actions"]);
       if (environmentActionCount > 0) applied.semantic.ai_policy_actions = (applied.semantic.ai_policy_actions || 0) + environmentActionCount;
@@ -3383,7 +3553,9 @@
         window.TM && TM.errors && TM.errors.captureSilent && TM.errors.captureSilent(_bindE, "travelTick] arrival binding");
       }
       _syncCharacterLocationMirrors(G, ch, { location: landing, regionId: ch.regionId, mapRegionId: ch.mapRegionId }, []);
-      if (assignPost) {
+      var seatedTrip = _travelRoute.seatedTrip(G, ch, assignPost);
+      if (seatedTrip === "vacated") assignPost = "";
+      if (assignPost && !seatedTrip) {
         var dept = "", post = assignPost;
         if (assignPost.indexOf("/") >= 0) {
           var parts = assignPost.split("/");
@@ -3435,29 +3607,7 @@
       if (typeof global.toast === "function") {
         global.toast(ch.name + " 抵达 " + toLoc + (assignPost ? "·就任" + assignPost.replace("/", " ") : ""), "info");
       }
-      delete ch._travelTo;
-      delete ch._travelFrom;
-      delete ch._travelStartTurn;
-      delete ch._travelRemainingDays;
-      delete ch._travelArrival;
-      delete ch._travelReason;
-      delete ch._travelAssignPost;
-      delete ch._travelAssignConcurrent;
-      delete ch._travelElapsedDays;
-      delete ch._travelExpectedDays;
-      delete ch._travelLeg;
-      _syncCharacterLocationMirrors(G, ch, { location: landing }, [
-        "_travelTo",
-        "_travelFrom",
-        "_travelStartTurn",
-        "_travelRemainingDays",
-        "_travelArrival",
-        "_travelReason",
-        "_travelAssignPost",
-        "_travelAssignConcurrent",
-        "_travelElapsedDays",
-        "_travelExpectedDays"
-      ]);
+      _syncCharacterLocationMirrors(G, ch, { location: landing }, _travelRoute.clear(ch));
       if (!Array.isArray(G._turnReport)) G._turnReport = [];
       G._turnReport.push({ type: "travel_arrived", char: ch.name, to: toLoc, assignPost, turn: G.turn || 0 });
     }

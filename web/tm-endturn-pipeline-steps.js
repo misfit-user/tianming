@@ -450,6 +450,9 @@
           var ea = ctx.input.edictActions;
           if (ea && ((ea.appointments && ea.appointments.length) || (ea.dismissals && ea.dismissals.length) || (ea.deaths && ea.deaths.length) || (ea.armyBuilds && ea.armyBuilds.length) || (ea.rewards && ea.rewards.length) || (ea.payArrears && ea.payArrears.length))) {
             applyEdictActions(ea);
+            if (ea.payArrears && ea.payArrears.length && ctx.record && TM.EdictOutcomes) {
+              ctx.record.edictReports = TM.EdictOutcomes.forTurn(GM, GM.turn);
+            }
           }
         }
         // G2·step 0a·Path C·扫 ctx.input.edicts 文本·识别 enke keyword → 路由到 _kjG2OnEnkeApproved (或 pending queue)

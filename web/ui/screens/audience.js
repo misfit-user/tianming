@@ -194,7 +194,7 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
   function openCommits() {
     const b = A.commitments();
     const sec = (title, rows, cls) => (rows.length ? h('section.au-cm.' + cls, h('h5', `${title} · ${num(rows.length)}`), rows.map((r) => h('div.row',
-      h('header', h('b', r.name), h('small', r.kind === 'done' ? '已履约' : r.kind === 'failed' ? '已终结' : r.left < 0 ? `逾期${num(-r.left)}回合` : r.left === 0 ? '本回合到期' : `尚余${num(r.left)}回合`)),
+      h('header', h('b', r.name), h('small', r.kind === 'done' ? '已履约' : r.kind === 'failed' ? '已终结' : r.left < 0 ? `逾期${num(-r.left)}${r.unit}` : r.left === 0 ? (r.unit === '日' ? '今日到期' : '本回合到期') : `尚余${num(r.left)}${r.unit}`)),
       h('p', r.task, r.promise ? h('em', `「${r.promise}」`) : null),
       h('div.bar', h('i', { style: { width: `${r.progress}%` } })),
       r.feedback ? h('p.fb', `复命：${r.feedback}`) : null,
@@ -255,23 +255,20 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     input.value = '';
     render();
     renderBar();
+    let reply;
     try {
-      await A.say(text, tn);
+      reply = await A.say(text, tn);
     } catch (e) {
       toast(e.message);
     }
     busy = false;
-    settle();
+    settle(reply);
   }
-  // 回话落定：以史为准替换流式那一条（附忠诚增减、语气效果、进言要点）；未得回话（无密钥等）则撤去流式条
-  function settle() {
+  // 以本次实录为准；本地预设、一次性返回和极快的流式回话都可能没有可见的中间帧。
+  function settle(reply) {
     if (!opened) return;
-    const tr = A.transcript();
-    const last = tr.rows[tr.rows.length - 1];
-    if (live) {
-      if (last && last.role === 'them' && live.text.textContent && live.text.textContent !== '……') log.push({ ...last, who: s.name });
-      live = null;
-    }
+    if (reply && reply.role === 'them') log.push({ ...reply, who: s.name });
+    live = null;
     refreshPlate();
     render();
     renderBar();

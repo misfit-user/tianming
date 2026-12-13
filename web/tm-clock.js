@@ -593,9 +593,10 @@
 
   function _countUnreadLetters(G) {
     var arr = (G && Array.isArray(G.letters)) ? G.letters : [];
+    var route = arr.length && typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(G);
     var n = 0;
     for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i]._npcInitiated && arr[i]._playerRead === false) n++;
+      if (arr[i] && arr[i]._npcInitiated && arr[i]._playerRead === false && (!route || route.readable(arr[i]) === 'in')) n++;
     }
     return n;
   }

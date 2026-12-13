@@ -214,6 +214,8 @@
     if (Array.isArray(GM._edictTracker)) {
       GM._edictTracker.forEach(function(et) {
         if (!et || et.status === 'completed' || et.status === 'archived') return;
+        var efficacy = global.TM && global.TM.EdictEfficacy;
+        if (efficacy && efficacy.isSettlementReceipt && efficacy.isSettlementReceipt(et)) return;
         if (et._vacancyFromDeath || et._vacancyFromSweep) return; // 跳过自动缺员通知（信息量低）
         var card = {
           category: et.category || et.type || '诏',

@@ -1176,6 +1176,7 @@
     var _days = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30);
     var playerInfo = GM.playerInfo || P.playerInfo || {};
     var playerName = playerInfo.characterName || sc.emperor || '天子';
+    var route = typeof _ltPlayerRoute === 'function' ? _ltPlayerRoute(GM) : null;
     sc.openingLetters.forEach(function(tpl) {
       if (!tpl || !tpl.from) return;
       // 若此信已存在(按 from+subjectLine 去重)则跳过
@@ -1187,7 +1188,9 @@
       var letter = {
         id: 'op_ltr_' + (tpl.from || '') + '_' + Math.random().toString(36).slice(2, 6),
         from: tpl.from,
+        fromId: tpl.fromId,
         to: tpl.to || playerName,
+        toId: tpl.toId,
         fromLocation: tpl.fromLocation || '',
         toLocation: tpl.toLocation || '京师',
         letterType: tpl.letterType || 'personal',
@@ -1217,6 +1220,7 @@
         return;
       }
       GM.letters.push(letter);
+      if (route && route(letter) !== 'in') return;  // 署名去函、他人私信不触发“来信”提示或上书记忆
       // 记忆：上书者记下此次陈奏
       try {
         if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember && tpl.from) {

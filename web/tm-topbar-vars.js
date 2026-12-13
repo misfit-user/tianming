@@ -1521,7 +1521,7 @@ function _renderAllVarsBody() {
         (v.value !== undefined ? v.value : (v.initial !== undefined ? v.initial : '—'));
       var curVal = _allVarsPlainValue(rawVal);
       var vName = v.displayName || v.label || v.name || '未命名';
-      var vDesc = _allVarsDesc(v);
+      var vDesc = _allVarsDesc(rawVal && rawVal.armyArrears && rawVal.derived ? rawVal : v);
       html += '<div class="all-vars-card" data-vname="' + _allVarsEsc(String(v.name || vName).toLowerCase()) + '">'+
         '<div class="all-vars-card-name">' + _allVarsEsc(vName) + '</div>'+
         '<div class="all-vars-card-value">' + _allVarsEsc(curVal) + '</div>'+

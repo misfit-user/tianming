@@ -1241,6 +1241,14 @@ function _tmStartCloneScenarioRows(rows, sid) {
   });
 }
 
+// 预置奏疏的缺省收件日是开局（包括已过几回合才读入的旧档），不能借读档重发已批旧折。
+function _tmNormalizeOpeningMemorial(m, sid) {
+  if (!m || !sid || m._sid !== sid) return;
+  if (!m.status && (m.turn == null || m.turn === 1) && !m.reply && !m.response && !m.approved &&
+      !m.resolved && !m.archived && !m._commitApplied && !m._invalidPresenter) m.status = 'pending';
+  if (m.turn == null && (m.status === 'pending' || m.status === 'pending_review')) m.turn = 1;
+}
+
 function doActualStart(sid, requestToken){
   if (!_tmStartRequestCurrent(requestToken)) return;
   // 每次开新局先废止上一局仍在飞行中的 AI 预热结果。
@@ -1583,7 +1591,13 @@ function doActualStart(sid, requestToken){
     }
     if(Array.isArray(sc.memorials)){
       GM.memorials = (GM.memorials||[]).filter(function(x){return x && x._sid!==sid;});
-      sc.memorials.forEach(function(x){var c=deepClone(x); c._sid=sid; GM.memorials.push(c);});
+      sc.memorials.forEach(function(x){
+        if (!x || typeof x !== 'object') return;
+        var c = deepClone(x);
+        c._sid = sid;
+        _tmNormalizeOpeningMemorial(c, sid);
+        GM.memorials.push(c);
+      });
     }
     if(Array.isArray(sc.openingLetters)){
       // 鸿雁运行时读 GM.letters；开场书信 openingLetters 是其开局来源。打 sid·幂等。
@@ -1746,6 +1760,7 @@ function doActualStart(sid, requestToken){
   // GM 没有对应数组→处理器/AI 被迫读 P 库→玩绍宋时会看到/触发天启的「魏忠贤自缢」等剧本事件。此处给当前局
   // 建一份只含本剧本的干净副本·让 gameplay 只读 GM(单剧本世界)·不再伸手进多剧本的 P 库。
   GM.rigidHistoryEvents=(P.rigidHistoryEvents||[]).filter(function(e){return e&&e.sid===sid;}).map(function(e){return deepClone(e);});
+  if (typeof _tmSeedHistoryBackground === 'function') _tmSeedHistoryBackground(GM, P);
   // 史实锚点(认知背景·非强制剧情)：本剧本关键人物的史实原线结局(sc.histAnchors)装入 GM.histAnchors 单剧本干净副本·
   // 只作 AI 分歧账(_buildTemporalConstraint)的背景素养——读锚点·不杀人。与刚性史事(强制剧情死·已从官方剧本删)分家：
   // 平行历史下「强制剧情死·认知背景活」。工坊老剧本/无此键的剧本→空数组·全程无害。

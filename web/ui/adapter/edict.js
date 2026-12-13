@@ -234,20 +234,26 @@ function askOf(s) {
   if (!label) { try { label = typeof w._kjpHGetXuezhengLabel === 'function' ? String(w._kjpHGetXuezhengLabel()).slice(0, 4) : '问学政'; } catch (_e) { label = '问学政'; } }
   return { fn: a[1], label };
 }
+function suggestionRows() {
+  const g = G();
+  return w._ltSuggestionRows ? w._ltSuggestionRows(g) : (g._edictSuggestions || []).map(s => s && s.source !== '鸿雁' ? s : null);
+}
 export function askDept(i) {
-  const s = (G()._edictSuggestions || [])[i];
+  const s = suggestionRows()[i];
   const a = s && askOf(s);
   if (!a) throw new Error('此条无部可问');
   return w[a.fn]() !== false;
 }
 export function suggestions() {
-  return (G()._edictSuggestions || []).map((s, i) => ({ i, source: s.source || '', from: s.from || '', content: String(s.content || s.text || ''), turn: s.turn, used: !!s.used, topic: s.topic || '',
+  return suggestionRows().map((s, i) => s && ({ i, source: s.source || '', from: s.from || '', content: String(s.content || s.text || ''), turn: s.turn, used: !!s.used, topic: s.topic || '',
     ask: (s && askOf(s) || {}).label || '' }))
-    .filter((s) => !s.used && s.content);
+    .filter((s) => s && !s.used && s.content);
 }
-export function useSuggestion(i) {
-  const s = (G()._edictSuggestions || [])[i];
-  if (s) s.used = true;
+export function useSuggestion(i, content) {
+  const s = suggestionRows()[i];
+  if (!s || s.used || (content != null && content !== String(s.content || s.text || ''))) return false;
+  s.used = true;
+  return true;
 }
 // 摘一条进议事清册（同现行右栏 rightAddEdictSuggestion 的形状）
 export function suggest(source, from, topic, content) {

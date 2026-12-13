@@ -361,11 +361,12 @@ export function gauges() {
   ];
 }
 
-// 奏疏：本回合待批的（与老奏疏面板同口径：pending / pending_review）
+// 待批和留中可以跨回合，但未到的折子不该提前进入折目。
+const pendingMemorial = (m, turn) => (m.status === 'pending' || m.status === 'pending_review') && (m.turn == null || m.turn <= turn);
 export function memorials() {
   const g = G();
   const turn = num(g.turn, 1);
-  return (g.memorials || []).filter((m) => m && (m.status === 'pending' || m.status === 'pending_review') && (m.turn == null || m.turn <= turn)).map((m) => ({
+  return (g.memorials || []).filter((m) => m && pendingMemorial(m, turn)).map((m) => ({
     id: m.id, from: m.from || '', title: m.title || m.subjectLine || '', body: String(m.content || m.body || ''),
     priority: m.priority || m.urgency || '', turn: m.turn, status: m.status, reply: m.reply || ''
   }));
@@ -387,7 +388,11 @@ export function docket() {
   const yanyi = !!(w.P && w.P.conf && w.P.conf.gameMode === 'yanyi');
   const ts = fn('getTSText');
   const list = g.memorials || [];
-  return list.filter((m) => m && !(illegal && illegal(m, 'render')) && (m.turn === turn || m.status === 'pending' || m.status === 'pending_review')).map((m) => {
+  return list.filter((m) => {
+    if (!m || (illegal && illegal(m, 'render'))) return false;
+    // 当回合已批仍可改；临时生成的联名上书等旧格式只有回合、没有状态。
+    return pendingMemorial(m, turn) || (m.turn === turn && (MEM_DONE.includes(m.status) || (!m.status && !m._sid)));
+  }).map((m) => {
     if (!m.id) m.id = typeof w.uid === 'function' ? w.uid() : 'mem_' + list.indexOf(m);   // 与老面板一样：没有 id 的补一个稳定 id
     const system = !m.from || m.from === '有司';
     const ch = system ? null : charById(g, m.from);

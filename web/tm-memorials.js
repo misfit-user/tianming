@@ -957,7 +957,7 @@ function _memorialSendReply(m, actionLabel) {
     _memorialReply: true, _memorialId: m.id
   };
   if (!GM.letters) GM.letters = [];
-  GM.letters.push(letter);
+  GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
   m._replyLetterSent = true;
   m._replyDeliveryTurn = GM.turn + deliveryTurns;
   if (typeof toast === 'function') toast('朱批已遣加急驿递回传' + m.from + '，约' + Math.ceil(deliveryTurns * ((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15)) + '日后送达');
@@ -1249,7 +1249,7 @@ function _summonRecall(name) {
     _recallOrder: true
   };
   if (!GM.letters) GM.letters = [];
-  GM.letters.push(letter);
+  GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
   // 编年·召回启程
   // 编年史走 TM.Chronicle 写口(2026-07-04 收口)·时序 push 归一(原 unshift 混写破序)
   if (typeof TM !== 'undefined' && TM.Chronicle) TM.Chronicle.record({

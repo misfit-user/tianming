@@ -537,11 +537,160 @@ function _offFindPositionByName(positionName, deptHint, tree) {
   return found;
 }
 
+// 树上选任有明确的衙门和座位，不走 AI 用的模糊认座。旧档缺 ID 时也必须唯一。
+function _offExactPlayerSeat(world, action) {
+  if (!action || !action.dept || typeof action.position !== 'string' || !action.position) return null;
+  var matches = [], repeated = false;
+  _offWalkOfficeTree(world.officeTree, function(n) {
+    if (n._offDynamic) return;
+    (n.positions || []).forEach(function(p) {
+      if (!p || p._offDynamicPos || !p.name) return;
+      if (n.name !== action.dept) {
+        // “右侍郎·总督仓场”与另一部“右侍郎”也会被简写成同一职。
+        if (String(p.name).split('·')[0] === action.position.split('·')[0]) repeated = true;
+        return;
+      }
+      if (p.name !== action.position) return;
+      if (action.departmentId && String(n.id) !== String(action.departmentId)) return;
+      if (action.positionId && String(p.id) !== String(action.positionId)) return;
+      matches.push({node:n, pos:p});
+    });
+  });
+  if (matches.length !== 1) return null;
+  var seat = matches[0], pos = seat.pos;
+  if (pos.enabled === false || pos.status === 'abolished' || (pos.expiresTurn != null && world.turn >= pos.expiresTurn)) return null;
+  seat.title = _offNormalizeTitleName(repeated && pos.name.indexOf(action.dept) !== 0 ? action.dept + pos.name : pos.name);
+  return seat;
+}
+
+// 官制按钮已通过任免口即时落座。推演只核对事实，不把叙述里的重报再当成一次调任。
+// 既不靠旧诏复活离任者，也不因一个人兼任，就把此人的全部职位锁死。
+function _offPlayerAppointmentPlan(g) {
+  var O = typeof TM !== 'undefined' && TM.OfficeHolderState;
+  if (!O || !Array.isArray(g._edictTracker)) return null;
+  var entries = g._edictTracker.filter(function(t) {
+    return t && t._offTreeAppoint && (t.turn === g.turn || t._offApplied) &&
+      !/^(cancelled|revoked|rejected|aborted|withdrawn|superseded|failed)$/.test(t.status);
+  });
+  if (!entries.length) return null;
+
+  function inspect(t) {
+    var a = t._appointmentAction || {}, seat = _offExactPlayerSeat(g, a);
+    var ch = O.identity(g, a.characterId, a.character).char;
+    if (!ch || ch.alive === false || ch.dead) return {reason:'未找到唯一的在世受任人'};
+    if (!seat) return {reason:'未找到唯一有效的指定官职'};
+    var held = O.read(g,seat.pos).characters.some(function(h) {
+      return h.char === ch && (h.row.expiresTurn == null || g.turn < h.row.expiresTurn);
+    });
+    return {ch:ch, seat:seat, a:a, t:t, reason:held ? '' : '实任名册与指定人选不符'};
+  }
+  var held = entries.map(inspect).filter(function(r){ return !r.reason; });
+  var active = held.filter(function(r){ return r.t.turn === g.turn; });
+
+  function samePerson(row, r) {
+    var id = row.characterId || row.charId;
+    var label = row.name || row.person || row.charName || row.character;
+    return id ? String(id) === String(r.ch.id) : label === r.ch.name || label === r.ch.id;
+  }
+  function sameSeat(row, r) {
+    if (row.positionId && r.seat.pos.id) return String(row.positionId) === String(r.seat.pos.id);
+    var dept = row.dept || (row.binding && row.binding.dept);
+    var name = row.post || row.position || row.toPosition;
+    return (!dept || dept === r.a.dept) && (name === r.a.position || name === r.a.dept + r.a.position);
+  }
+  function protect(output, fail) {
+    if (!output || !held.length) return;
+    // 普通人物更新不是调任指令。以后回合仍允许正式任免、去世、离职等独立事件。
+    (Array.isArray(output.char_updates) ? output.char_updates : []).forEach(function(row) {
+      if (!row || !row.updates || !row.updates.officialTitle) return;
+      var r = held.find(function(x){return samePerson(row,x);});
+      if (!r) return;
+      if (_offGetCharOfficeTitles(r.ch).indexOf(row.updates.officialTitle) < 0) {
+        fail('char_updates.officialTitle', r.t.id, r.ch.name + '已有官制任职；变动须走正式任免');
+      }
+      delete row.updates.officialTitle;
+    });
+    if (!active.length) return;
+    ['office_assignments','appointments','office_changes','personnel_changes'].forEach(function(k) {
+      if (!Array.isArray(output[k])) return;
+      output[k] = output[k].filter(function(row) {
+        if (!row) return true;
+        var action = String(row.action || 'appoint').toLowerCase(), text = String(row.change || row.desc || '');
+        if (/抄家|抄没|籍没|查抄|下狱|入狱|系狱|捉拿|逮捕|流放|发配|戍边|致仕|退休|赐死|斩|诛|病故|处死/.test(text + (row.reason || ''))) return true;
+        if (k === 'personnel_changes') {
+          if (!/任|命|授|拜|擢|迁|转|升|为|罢|免|革职|撤职|黜/.test(text) && !row.former) return true;
+        } else if (!/^(appoint|transfer|concurrent|dismiss|promote|demote)$/.test(action) && !/兼/.test(action)) return true;
+        if (/^(promote|demote)$/.test(action) && !row.newPosition) return true;
+        var concurrent = _offIsConcurrentAppointment(row, text || row.post || row.position) ||
+          (row.binding && _offIsConcurrentAppointment(row.binding, row.toPosition));
+        return !active.some(function(r) {
+          var person = samePerson(row,r);
+          var seat = sameSeat(row,r) || (row.newPosition && sameSeat({dept:row.newDept || row.dept,position:row.newPosition},r));
+          // 多员额可以增补他人；仅同席重报或明确顶替单员额才拦截。
+          if (!person) return seat && !!(row.dept || row.positionId || row.newDept || row.binding && row.binding.dept) &&
+            O.read(g,r.seat.pos).establishedCount <= 1;
+          if (seat) return true;
+          if (action === 'dismiss') return k !== 'office_changes';
+          if (!concurrent) return true;
+          return !!text && text.indexOf(r.a.position) >= 0;
+        });
+      });
+    });
+  }
+  function finish(personnel, fail, syncFailed, selected) {
+    entries.forEach(function(t) {
+      if (t.turn !== g.turn || (selected && selected.indexOf(t) < 0)) return;
+      var r = inspect(t), a = t._appointmentAction || {};
+      var reason = syncFailed ? '官制名册同步失败' : r.reason;
+      var label = a.dept && a.position && String(a.position).indexOf(a.dept) !== 0 ? a.dept + a.position : a.position;
+      if (!reason) {
+        var title = _offNormalizeTitleName(a.claimTitle || a.position);
+        var titles = a.mode === 'concurrent' ? r.ch.concurrentTitles || [] : [r.ch.officialTitle];
+        if (!Array.isArray(titles) || titles.indexOf(title) < 0) reason = '人物主兼职与实任名册不符';
+      }
+      var name = r.ch && r.ch.name || a.character || '待核人选';
+      var change = (a.mode === 'concurrent' ? '加兼' : '就任') + (label || '待核官职');
+      t._offApplied = !reason;
+      t.status = reason ? 'failed' : 'executed';
+      t.progressPercent = reason ? 0 : 100;
+      t.feedback = name + change + (reason ? '未落实：' + reason : '，实任名册已核。');
+      if (TM.EdictOutcomes && TM.EdictOutcomes.recordAppointment) TM.EdictOutcomes.recordAppointment(g, t, {
+        characterId:r.ch && r.ch.id || a.characterId, departmentId:r.seat && r.seat.node.id || a.departmentId,
+        positionId:r.seat && r.seat.pos.id || a.positionId, dept:a.dept, position:a.position, mode:a.mode
+      });
+      if (reason) fail('office_appointment', t.id, t.feedback);
+      else if (!personnel.some(function(p){return p && p.edictId === t.id && p.source === 'office-tree';})) {
+        personnel.push({name:name, change:change, edictId:t.id, source:'office-tree'});
+      }
+    });
+  }
+  function postEdict(rows, fail) {
+    var matched = entries.filter(function(t){
+      var a = t._appointmentAction;
+      return a && t.turn === g.turn && rows.some(function(row){
+        return row.edictId === t.id && row.character === a.character && row.characterId === a.characterId &&
+          row.dept === a.dept && row.departmentId === a.departmentId && row.position === a.position &&
+          row.positionId === a.positionId && row.concurrent === (a.mode === 'concurrent');
+      });
+    });
+    // Agent 尚未经过 SC1，照同一真实名册核验；LLM 已有回执的不能再签一次。
+    finish([],fail,false,matched.filter(function(t){ return !t._offApplied; }));
+    var effects = [];
+    matched.forEach(function(t){
+      if (!t._offApplied || t._offPostEffects || inspect(t).reason) return;
+      t._offPostEffects = true;
+      effects.push(t._appointmentAction);
+    });
+    return effects;
+  }
+  return {protect:protect, finish:finish, postEdict:postEdict};
+}
+
 function _offSeatPersonInPosition(pos, person, opts) {
   opts = opts || {};
   if (!pos || !person) return { ok: false, reason: 'missing position/person' };
   _offMigratePosition(pos);
-  var resolved = _offResolveCharacterIdentity(person);
+  var resolved = _offCheckAppointment(pos, person);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   var entriesBefore = _offAllHolderEntries(pos);
   var oldEntry = entriesBefore[0] || null;
@@ -558,8 +707,8 @@ function _offSeatPersonInPosition(pos, person, opts) {
   return { ok: true, oldHolder: oldEntry ? oldEntry.name : '', holders: _offAllHolders(pos) };
 }
 
-/** 稳定 ID 任命：优先填占位；无占位则扩展。 */
-function _offAppointCharacter(pos, characterOrId, options) {
+// 让位前先核受任资格，避免新任被权限或薪给合同挡住却已免去原官。
+function _offCheckAppointment(pos, characterOrId, options) {
   if (!pos || !characterOrId) return { ok: false, reason: 'missing-position-or-character' };
   options = options || {};
   var nativeWorld = options.world || (typeof GM !== 'undefined' ? GM : null);
@@ -570,6 +719,14 @@ function _offAppointCharacter(pos, characterOrId, options) {
     if (!TM.StartContracts.isAlive(resolved.char)) return {ok:false,reason:'native-appointment-dead'};
     if (!Array.isArray(pos.salaryPayments) || pos.salaryPayments.some(function(p){return !p||!Number.isFinite(p.amountPer30Days)||p.amountPer30Days<0||!nativeWorld.nativeWorld.accounts.some(function(a){return a.id===p.accountId;});})) return {ok:false,reason:'native-appointment-salary-contract-required'};
   }
+  return resolved;
+}
+
+/** 稳定 ID 任命：优先填占位；无占位则扩展。 */
+function _offAppointCharacter(pos, characterOrId, options) {
+  options = options || {};
+  var resolved = _offCheckAppointment(pos, characterOrId, options);
+  if (!resolved.ok) return resolved;
   _offMigratePosition(pos, options.world);
   if (!Array.isArray(pos.actualHolders)) pos.actualHolders = [];
   // ── 幽灵 holder 净化 ── 老剧本/老存档 holder 字段写了名字但 GM.chars 无此人·
@@ -702,7 +859,7 @@ function _offVacateByCharId(characterId, reason, tree, options) {
   var vacated = [];
   _offWalkOfficeTree(tree, function(n, curChain) {
     (n.positions || []).forEach(function(p) {
-      if (!p) return;
+      if (!p || p === options.keepPosition) return;
       _offMigratePosition(p, options.world);
       var hit = _offAllHolderEntries(p, options.world).some(function(holder) {
         return String(holder.characterId || '') === resolved.characterId;
@@ -1795,7 +1952,8 @@ function _offVacateCharFromSeat(ch, dept, posName) {
   var kept = [], removed = false;
   titles.forEach(function(t) {
     var s = _offTitleSlotScore(t, dept, posName, false);
-    if (deptN) { var s2 = _offTitleSlotScore(deptN + _offNormalizeTitleName(t), dept, posName, false); if (s2 > s) s = s2; }
+    // 已明确部门的异部官衔不能再拼当前部门让它通过匹配。
+    if (deptN && !/[吏户礼兵刑工]部/.test(t)) { var s2 = _offTitleSlotScore(deptN + _offNormalizeTitleName(t), dept, posName, false); if (s2 > s) s = s2; }
     if (s >= 60) { removed = true; return; }          // 该衔即此座→撤
     kept.push(t);
   });
@@ -2068,6 +2226,8 @@ if (typeof window !== 'undefined') {
   window._findPositionByCharName = _findPositionByCharName;
   window._offFindPositionByName = _offFindPositionByName;
   window._offSeatPersonInPosition = _offSeatPersonInPosition;
+  window._offExactPlayerSeat = _offExactPlayerSeat;
+  window._offPlayerAppointmentPlan = _offPlayerAppointmentPlan;
   window._offResolveCharacterIdentity = _offResolveCharacterIdentity;
   window._offMigratePositionHolderIdentities = _offMigratePositionHolderIdentities;
   window._offAllHolderEntries = _offAllHolderEntries;

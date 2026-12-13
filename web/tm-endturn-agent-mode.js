@@ -546,7 +546,12 @@
       }
     } catch (e) {}
     try {
-      var letters = (gm && gm.letters || []).filter(function (l) { return l && _isThisTurn(l.sentTurn); });
+      var route = gm && typeof root._ltPlayerRoute === 'function' && root._ltPlayerRoute(gm);
+      var letters = (gm && gm.letters || []).filter(function (l) {
+        if (!l || !_isThisTurn(l.sentTurn)) return false;
+        // 单独运行的旧操作摘要只有 {to, content, sentTurn}，不把世界里的 NPC 信当作玩家操作。
+        return route ? route.action(l) : !gm.playerCharacterId && !l.fromId && !l.from && !l._npcInitiated && !l.isOpening;
+      });
       if (letters.length) { L.push('▸ 鸿雁书信:'); letters.slice(0, 6).forEach(function (l) { L.push('   · 致' + (l.to || '') + ':' + _brief(l.content, 60)); }); }
     } catch (e) {}
     // 多回合诏书/行止:滚动存(owner"诏书行止也应多回合读")·按 pt 去重·cap 24·save-lifecycle 持久

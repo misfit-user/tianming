@@ -195,6 +195,9 @@ function _ensureGMDefaults(GM, P) {
   if (!GM.techTree) GM.techTree = [];
   if (!GM.civicTree) GM.civicTree = [];
   if (!GM.memorials) GM.memorials = [];
+  if (Array.isArray(GM.memorials) && typeof _tmNormalizeOpeningMemorial === 'function') {
+    GM.memorials.forEach(function(m){ _tmNormalizeOpeningMemorial(m, GM.sid); });
+  }
   if (!GM.qijuHistory) GM.qijuHistory = [];
   if (!GM.jishiRecords) GM.jishiRecords = [];
   if (!GM.biannianItems) GM.biannianItems = [];
@@ -226,6 +229,7 @@ function _ensureGMDefaults(GM, P) {
   if (!GM.pendingConsequences) GM.pendingConsequences = [];
   if (!GM.turnChanges) GM.turnChanges = { variables: [], characters: [], factions: [], parties: [], classes: [], military: [], map: [] };
   if (!GM.historicalEvents) GM.historicalEvents = [];
+  if (typeof _tmSeedHistoryBackground === 'function') _tmSeedHistoryBackground(GM, P);
   if (!GM.playerPendingTasks) GM.playerPendingTasks = [];
   // 两方关系在旧镜像还原后一次导入。
   if (!GM.factionEvents) GM.factionEvents = [];

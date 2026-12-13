@@ -643,7 +643,8 @@
         var buildingTransaction = TM.BuildingOrders && TM.BuildingOrders.begin(GM, P, ctx.input.buildingOrders);
         try {
           if (TM.BuildingOrders) ctx.apply.buildingReceipts = TM.BuildingOrders.apply(GM, P, ctx.input.buildingOrders, p1, false);
-          await ns.stages._applyCore_reconcile(ctx);
+          var _officePlan = typeof _offPlayerAppointmentPlan === 'function' && _offPlayerAppointmentPlan(GM);
+          await ns.stages._applyCore_reconcile(ctx, _officePlan);
           p1 = ctx.results.sc1 || p1; // Use the detached, revalidated repair for every remaining consumer.
           if (buildingTransaction) buildingTransaction.commit();
         } catch (buildingApplyError) {
@@ -1141,7 +1142,7 @@
             }
             _nlAccepted++;
             GM._pendingNpcLetters.push({
-              from: nl.from,
+              from: nl.from, fromId: _nlCh.id, toId: GM.playerCharacterId,
               type: nl.type || 'report',
               urgency: nl.urgency || 'normal',
               content: nl.content,
@@ -2485,8 +2486,12 @@
                         var ch = findCharByName(oc.person);
                         if (ch) {
                           _tmApplyLoyaltyDelta(ch, 5, '\u83B7\u4EFB\u5B98\u804C', 'office-change-appoint');
-                          ch.officialTitle = _ocSeat ? pos.name : oc.position;  // 解析到正座→落 canonical 座名(derive 精确落座·免啰嗦衔/重名病)
-                          ch.title = _ocSeat ? pos.name : (oc.dept + oc.position);
+                          if (typeof _offIsConcurrentAppointment === 'function' && _offIsConcurrentAppointment(oc, oc.position)) {
+                            _offAddCharOfficeTitle(ch, pos.name, {concurrent:true});
+                          } else {
+                            ch.officialTitle = _ocSeat ? pos.name : oc.position;
+                            ch.title = _ocSeat ? pos.name : (oc.dept + oc.position);
+                          }
                           // 举主追踪——从reason中提取"由某某举荐"
                           if (oc.reason) {
                             var _jzMatch = (oc.reason||'').match(/由(.{1,6})举荐|(.{1,6})推荐/);
@@ -2907,37 +2912,17 @@
           });
         }
 
-        // ── 官制树确定性任命·过回合权威落地（斩断“UI 任命还要过 AI 识别”依赖·根治反复掉职 bug·2026-07-01）──
-        // 玩家在官制树上任命的官员(_offPickerConfirm·带 _offTreeAppoint 标记)是确定性事实·此处在下面 sync 前
-        // 权威重申 char.officialTitle(压过 AI 识别链的漏识别/误覆盖)·再交 sync 从正确 char 重建 holder。
-        // 手打诏令任命(无 _offTreeAppoint·未进此支)不受影响·仍走 AI 识别。
+        // ── 官制树确定性任命·过回合权威落地：不再只改官衔后就宣布已办。先同步，等写回结束再逐座核对。
+        var _officeSyncFailed = false;
         try {
-          var _oteFind = (typeof findCharByName === 'function') ? findCharByName : function (nm) { return (GM.chars || []).find(function (c) { return c && c.name === nm; }); };
-          (GM._edictTracker || []).forEach(function (_ote) {
-            if (!_ote || !_ote._offTreeAppoint || _ote._offApplied) return;
-            var _oaa = _ote._appointmentAction;
-            if (!_oaa || !_oaa.character || !_oaa.position) return;
-            var _oteNew = _oteFind(_oaa.character);
-            if (_oteNew) {
-              if (_oaa.mode === 'concurrent') {
-                if (!Array.isArray(_oteNew.concurrentTitles)) _oteNew.concurrentTitles = [];
-                if (_oteNew.concurrentTitles.indexOf(_oaa.position) < 0) _oteNew.concurrentTitles.push(_oaa.position);
-              } else {
-                _oteNew.officialTitle = _oaa.position;   // 权威重申·压过 AI 识别链
-                if (!_oteNew.title) _oteNew.title = _oaa.position;
-                if (_oaa.oldHolder && _oaa.oldHolder !== _oaa.character) {   // 辞旧就新·旧任离座(若 AI 未处理)
-                  var _oteOld = _oteFind(_oaa.oldHolder);
-                  if (_oteOld && _oteOld.officialTitle === _oaa.position) { _oteOld.officialTitle = ''; _oteOld.title = ''; }
-                }
-              }
-            }
-            _ote._offApplied = true;    // 防重复落地
-            _ote.status = 'executed';   // 确定性完成·不再交 AI/督察
-          });
-        } catch (_oteErr) {}
-
-        // 单一真相源:office_changes 处理后从人物 officialTitle 重建官制树任职者
-        try { if (typeof _offSyncHoldersFromChars === 'function') _offSyncHoldersFromChars({ force: true }); } catch (_e) {}
+          if (typeof _offSyncHoldersFromChars === 'function') {
+            var _officeSync = _offSyncHoldersFromChars({ force:true });
+            _officeSyncFailed = !_officeSync || !_officeSync.ok;
+          } else _officeSyncFailed = true;
+        } catch (_syncError) {
+          _officeSyncFailed = true;
+          _tmRecordSemanticFailure('office_sync', '', _syncError.message || '官制名册同步失败');
+        }
 
         // 处理部门聚合事件（双层模型）
         if (p1.office_aggregate && Array.isArray(p1.office_aggregate) && GM.officeTree) {
@@ -4281,7 +4266,7 @@
             var _nowD1 = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (turn-1)*_dpv1;
             GM.letters.push({
               id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5),
-              from: actor, to: '玩家',
+              from: actor, to: '玩家', toId: GM.playerCharacterId,
               fromLocation: _fromLoc, toLocation: _capital,
               letterType: it.type === 'gift_present' ? 'gift' : 'intelligence',
               content: (it.giftPurpose ? '（' + it.giftPurpose + '之礼）' : '') + desc,   // 批辛·giftPurpose(贺寿/求情/谢恩)进鸿雁文案
@@ -4307,7 +4292,7 @@
             if (!_feLoc || (typeof _isSameLocation === 'function' ? _isSameLocation(_feLoc, _feCap) : String(_feLoc) === String(_feCap))) {
               (GM._pendingAudiences = GM._pendingAudiences || []).push({ name: actor, reason: desc, turn: turn });   // arch-ok·dispatch 既有玩家求见队列写口(镜像 private_visit 分支)
             } else {
-              (GM.letters = GM.letters || []).push({ id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5), from: actor, to: '玩家', fromLocation: _feLoc||'远方', toLocation: _feCap, letterType: 'personal', content: desc, sentTurn: turn, deliveryTurn: turn, _sentDay: 0, _deliveryDay: 0, _travelDays: 0, status: 'delivered', urgency: 'normal', _npcInitiated: true, _replyExpected: false, _playerRead: false, _sendMode: 'multi_courier' });   // arch-ok·dispatch 既有鸿雁写口(镜像 gift_present 分支)
+              (GM.letters = GM.letters || []).push({ id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5), from: actor, to: '玩家', toId: GM.playerCharacterId, fromLocation: _feLoc||'远方', toLocation: _feCap, letterType: 'personal', content: desc, sentTurn: turn, deliveryTurn: turn, _sentDay: 0, _deliveryDay: 0, _travelDays: 0, status: 'delivered', urgency: 'normal', _npcInitiated: true, _replyExpected: false, _playerRead: false, _sendMode: 'multi_courier' });   // arch-ok·dispatch 既有鸿雁写口(镜像 gift_present 分支)
             }
           } else if (it.type === 'express_gratitude' || it.type === 'intercede' || it.type === 'petition_retire') {
             // 批辛·谢恩→谢表·求情→讼冤·乞休→乞休疏（本朝臣工上奏疏·pending·乞休疏批红接线见 tm-memorials._commitMemorialDecisions）
@@ -4424,7 +4409,7 @@
             var _nowD2 = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (turn-1)*_dpv2;
             GM.letters.push({
               id: 'letter_diplomatic_'+Date.now()+'_'+Math.random().toString(36).slice(2,5),
-              from: from, to: '玩家',
+              from: from, to: '玩家', toId: GM.playerCharacterId,
               fromLocation: from + '·使节', toLocation: _capital2,
               letterType: 'diplomatic',
               subtype: it.type,
@@ -4704,10 +4689,16 @@
             });
           }
         }
+        // 人事记录只供展示，不反喂给已结算的 personnel_changes 兜底写口。
+        if (_officePlan) {
+          personnelChanges = personnelChanges.slice();
+          _officePlan.finish(personnelChanges, _tmRecordSemanticFailure, _officeSyncFailed);
+        }
         // Same-turn execution receipts are derived after all domain writers finish.
         if (TM.EdictOutcomes) {
           var _edictEffects = TM.EdictEffects ? TM.EdictEffects.finish(GM, ctx, p1) : [];
-          ctx.record.edictReports = TM.EdictOutcomes.receive(GM, p1, ctx.input.edicts || {}, GM.turn, _edictEffects);
+          ctx.record.edictReports = TM.EdictOutcomes.receive(GM, p1, ctx.input.edicts || {}, GM.turn, _edictEffects,
+            ctx.input.edictActions && ctx.input.edictActions.payArrears);
         }
       }else{
         shizhengji="\u63A8\u6F14\u5B8C\u6210";

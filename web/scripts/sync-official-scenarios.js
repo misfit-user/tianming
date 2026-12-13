@@ -122,7 +122,10 @@ function serializeEditorResetData(sourceHash) {
   return [
     '/* GENERATED FILE. Run `node web/scripts/sync-official-scenarios.js`. */',
     '(function(global){',
-    '  global.TM_SCENARIO_EDITOR_RESET_DATA = ' + JSON.stringify(payload) + ';',
+    // Share the canonical runtime serializer so the same map isn't embedded twice.
+    '  var data = ' + JSON.stringify(Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'scenario'))) + ';',
+    '  data.scenario = ' + serializeScenarioExpression(payload.scenario) + ';',
+    '  global.TM_SCENARIO_EDITOR_RESET_DATA = data;',
     '})(typeof window !== "undefined" ? window : globalThis);',
     ''
   ].join('\n');
@@ -187,7 +190,11 @@ function buildArtifacts() {
       sha256: entry.builtinHash,
       sourceBytes: entry.bytes,
       sourceSha256: entry.hash,
-      factionOffices: factionOffices(entry.data)
+      factionOffices: factionOffices(entry.data),
+      // 旧档没有变量的账目映射。只给同剧本、同 ID、同单位的官方变量补充元数据，不覆盖自定义变量。
+      armyArrearsVars: (Array.isArray(entry.data.variables) ? entry.data.variables : [])
+        .filter(v => v && v.armyArrears)
+        .map(v => ({ id:v.id, name:v.name, unit:v.unit, armyArrears:v.armyArrears }))
     }))
   };
   const manifestJson = JSON.stringify(manifest, null, 2);

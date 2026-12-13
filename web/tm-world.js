@@ -656,7 +656,7 @@ function buildAIContext(deepMode) {
       vInfo += '(' + v.min + '-' + v.max + ')';
       // 尝试显示描述（不假设字段名）
       var desc = v.desc || v.description || v.note || '';
-      if (desc) vInfo += ' ' + String(desc).slice(0, 20);
+      if (desc) vInfo += ' ' + String(desc).slice(0, v.armyArrears && v.derived ? 100 : 20);
       ctx += vInfo + '\n';
       varCount++;
     }
@@ -1342,6 +1342,7 @@ function buildAIContext(deepMode) {
     var _alerts = [];
     Object.keys(GM.vars).forEach(function(k) {
       var v = GM.vars[k];
+      if (v.armyArrears && v.derived) return; // 欠银低不是危机；欠额及实领口径见上方军饷账。
       if (v.value <= v.min + (v.max - v.min) * 0.1) {
         _alerts.push(k + '\u6781\u4F4E(' + Math.round(v.value) + ')');
       }
@@ -1412,7 +1413,7 @@ function buildAIContext(deepMode) {
   // 变量概览（让AI知道有哪些可修改的变量及当前值）
   if (GM.vars && Object.keys(GM.vars).length > 0) {
     ctx += '\u3010\u8D44\u6E90\u53D8\u91CF\u3011\n';
-    var _varKeys = Object.keys(GM.vars);
+    var _varKeys = Object.keys(GM.vars).filter(function(k){return !(GM.vars[k].armyArrears && GM.vars[k].derived);});
     _varKeys.slice(0, 15).forEach(function(k) {
       var v = GM.vars[k];
       ctx += '  ' + k + ':' + Math.round(v.value);

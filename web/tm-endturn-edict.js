@@ -14,10 +14,38 @@
 // 加载顺序：必须在 tm-endturn.js 之前（index.html 顺序已调整）
 // ============================================================
 
-function extractEdictActions(edictText) {
+// 官制点任已即时授职。仅在政令栏取出本回合按钮写入的整句，保留原编号和席位；
+// 其他栏、同一行的后续命令（甚至同一人的免职）仍由原解析器处理。原诏全文照常入档。
+function _officePickerEdicts(text, political, appointments) {
+  if (!political || !Array.isArray(GM._edictTracker)) return text;
+  function findClause(body, clause, from) {
+    var at = body.indexOf(clause,from);
+    while (at > 0 && !/(?:^|[。；;！!\n\r])[ \t]*$/.test(body.slice(0,at))) at = body.indexOf(clause,at+1);
+    return at;
+  }
+  GM._edictTracker.forEach(function(t) {
+    var a = t && t._offTreeAppoint && t._appointmentAction;
+    if (!a || t.turn !== GM.turn || !t.id || !t.content || !a.character || !a.dept || !a.position) return;
+    if (findClause(political,t.content,0) < 0) return;
+    // 同一原句可能在整道诏书/其他栏目中镜像；认同一编号一次，不把镜像当新任命。
+    var at = findClause(text,t.content,0);
+    if (at < 0) return;
+    while (at >= 0) {
+      text = text.slice(0,at) + '。' + text.slice(at + t.content.length);
+      at = findClause(text,t.content,at+1);
+    }
+    appointments.push({source:'office-tree', edictId:t.id, character:a.character, characterId:a.characterId,
+      dept:a.dept, departmentId:a.departmentId, position:a.position, positionId:a.positionId, concurrent:a.mode==='concurrent'});
+  });
+  return text;
+}
+
+function extractEdictActions(edictText, political) {
   if (!edictText || edictText.length < 4) return { appointments: [], dismissals: [], deaths: [], rewards: [], armyBuilds: [], payArrears: [], pardons: [] };
   var actions = { appointments: [], dismissals: [], deaths: [], rewards: [], armyBuilds: [], payArrears: [], pardons: [] };
   var text = edictText.replace(/\s+/g, '');
+  var picker = [], personnelText = _officePickerEdicts(edictText, political, picker);
+  var appointText = personnelText.replace(/\s+/g, '');
 
   // 预构建已知姓名集（含字号）——用于扫名优先
   var knownChars = [];
@@ -37,16 +65,18 @@ function extractEdictActions(edictText) {
   var knownRx = knownChars.length ? new RegExp('(' + knownChars.map(function(n){return n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('|') + ')', 'g') : null;
 
   // 已知职位（从 officeTree 收集）——用于更精确的 position 边界识别
-  var knownPosts = [];
+  var knownPosts = [], depts = [];
   function _collectPosts(nodes) {
     (nodes||[]).forEach(function(n){
       if (!n) return;
+      if (n.name && depts.indexOf(n.name)<0) depts.push(n.name);
       (n.positions||[]).forEach(function(p){ if (p && p.name && knownPosts.indexOf(p.name)<0) knownPosts.push(p.name); });
       if (n.subs) _collectPosts(n.subs);
     });
   }
   _collectPosts(GM.officeTree || []);
   knownPosts.sort(function(a,b){ return b.length - a.length; });
+  depts.sort(function(a,b){ return b.length - a.length; });
 
   function _findKnownPosition(raw) {
     if (!raw) return null;
@@ -75,7 +105,7 @@ function extractEdictActions(edictText) {
   var _appointSet = {};
   appointPatterns.forEach(function(pat) {
     var m;
-    while ((m = pat.exec(text)) !== null) {
+    while ((m = pat.exec(appointText)) !== null) {
       var rawName = m[1].replace(/[，。、的]/g, '');
       var rawPos = m[2].replace(/[，。、]/g, '');
       // 已知名字匹配 — 若原 regex 截长了·取最末的已知名
@@ -90,12 +120,13 @@ function extractEdictActions(edictText) {
       // 已知职位匹配
       var pos = _findKnownPosition(rawPos);
       if (char.length < 2 || pos.length < 2) continue;
-      var key = char + '→' + pos;
+      var dept = depts.find(function(d){ return rawPos.indexOf(d) === 0 && (pos.indexOf(d) === 0 || rawPos.indexOf(pos) === d.length); });
+      var key = char + '→' + (dept || '') + '/' + pos;
       if (_appointSet[key]) continue;
       _appointSet[key] = true;
       actions.appointments.push({
         character: char,
-        position: pos,
+        position: pos, dept:dept,
         concurrent: (typeof _offIsConcurrentAppointment === 'function')
           ? _offIsConcurrentAppointment({ raw: m[0] }, m[0])
           : /兼任|兼职|加兼|兼领|兼署|兼管|兼摄/.test(m[0])
@@ -130,7 +161,7 @@ function extractEdictActions(edictText) {
   var _NEG_MARKERS = ['切勿','不得','不可','不必','不要','避免','以免','暂缓','姑免','宽宥','赦免','释放','开释','勿','毋'];
   // 规则③·边界集合:空白 + ASCII/中文句读 + ——/…/（）/()/斜杠/【】/《》 → 硬边界(锚定窗口永不跨越);顿号"、"作枚举连接符保留
   var _BND = '\n';
-  var _dtext = String(edictText || '')
+  var _dtext = String(personnelText || '')
     .replace(/\s+/g, _BND)
     .replace(/[,.;:!?，。；：！？·…—－()（）【】《》〈〉「」『』〔〕|\/\\-]+/g, _BND);
   var _segs = _dtext.split(_BND).filter(function(s){ return s && s.length; });
@@ -261,6 +292,9 @@ function extractEdictActions(edictText) {
     actions.dismissals = actions.dismissals.filter(function(d){ return !(d && d.character && _appointedNames[d.character]); });
   }
 
+  // 仅手写的升迁能抵消同一命令中的“免旧职”。已办点任不能吞掉其后另下的免职令。
+  actions.appointments = picker.concat(actions.appointments);
+
   // ═══ 赦免/起复/官复原职 模式（治玩家报"下诏放人/官复原职没用"·此前诏令解析无释放类→全靠 LLM）═══
   //   release: 释放/赦免/开释/出狱/昭雪/平反 → 确定性清 _imprisoned/_exiled 等羁束
   //   restore: 官复原职/复职/起复/复用 → 额外从下狱时保存的 _origOfficialTitle 复官并回座 officeTree
@@ -389,22 +423,56 @@ function extractEdictActions(edictText) {
     actions.armyBuilds.push({ name: _aName, strength: _strength, special: _special });
   }
 
-  // ═══ 补饷/发饷 模式（确定性结算欠饷·apply 时走 settleArmyArrears 真扣国库）═══
-  //   只认明确"发/补/拨…饷"动宾·避免把"欠饷三月"这种纯陈述误判成补饷指令。target：点名某军 / 全军·九边·边军 等泛指。
-  var _payIntentRx = /(?:补发|补给|补|发放|发|拨给|拨发|拨|关给|关|给|清还|清偿|清)[一-龥]{0,4}?(?:欠饷|积欠军饷|积欠饷银|军饷|饷银|月饷|饷)/;
-  // 否定门(2026-07-04 审查定罪)：「暂停发放军饷」的"发…饷"曾被裸匹配成给全军结清欠饷
-  var _payNeg = /(暂停|停发|缓发|停放|不发|停支|缓支|欠着)[一-龥]{0,4}?(欠饷|军饷|饷银|月饷|饷)/;
-  if (_payIntentRx.test(text) && !_payNeg.test(text)) {
-    var _payAll = /九边|全军|各军|诸军|三军|各镇|诸镇|边军|各营|众军|诸营/.test(text);
-    // 点名军：roster-anchored——只认确实在册、且名字出现在诏书里的军（避免从动词/连词里抠出假军名）
-    var _payNames = {};
-    (GM.armies || []).forEach(function(a) {
-      if (a && a.name && String(a.name).length >= 2 && text.indexOf(a.name) >= 0) _payNames[a.name] = true;
-    });
-    var _payNameList = Object.keys(_payNames);
-    // 有补饷意图但既没点名也没泛指 → 默认补所有欠饷军（"着户部发饷"泛指）
-    actions.payArrears.push({ all: _payAll || _payNameList.length === 0, names: _payNameList });
-  }
+  // 补饷只能交割可确定范围的完整命令。原文保留分栏换行；不从条件、引语、限额或未来计划里截取“发饷”。
+  var _payBook = typeof TM !== 'undefined' && TM.MilitaryArrears;
+  var _payParts = edictText.split(/[。；;！!\n\r]+/).map(function(s){return s.replace(/\s+/g,'');}).filter(Boolean);
+  _payParts.forEach(function(part, index) {
+    if (/(?:若|倘|待|须待|严禁|不得|暂缓|暂停|下月|明年|日后|以后|届时)$/.test(_payParts[index-1] || '') ||
+        /^(?:暂缓执行|暂不执行|此令作废|待命再发|(?:下月|来年|明年|日后)(?:再)?执行)/.test(_payParts[index+1] || '')) return;
+    var clause = part.replace(/(?:[，,·](?:以安军心|安定军心|先济京师|钦此))$/,'');
+    var order = clause.match(/^(?:朕命|朕令|着令|敕令|责成|着|著|命|令)/);
+    if (order) clause = clause.slice(order[0].length);
+    clause = clause.replace(/^(?:户部尚书|户部|兵部|度支|有司)[，,]?/, '');
+    if (order) {
+      var officer = knownChars.find(function(name){return name.length >= 2 && clause.indexOf(name) === 0;});
+      if (officer) clause = clause.slice(officer.length).replace(/^[，,]/, '');
+    }
+    clause = clause.replace(/^(?:即刻|立即|立刻|火速|尽快|速|即)?(?:将|把)?/, '');
+    var quantifier = /^(?:全数|尽数|全部|所有|悉数|一并|如数|一概|一律)/;
+    var verb = /^(?:补发|补给|发放|拨给|拨发|关给|清还|清偿|结清|补足|发清|付清|清付|补|发|拨|关|给)/;
+    var subject = clause.replace(quantifier, '');
+    if (verb.test(subject)) subject = subject.replace(verb, '').replace(quantifier, '');
+    else {
+      var end = subject.match(/(?:全数|尽数|全部|悉数|一并|如数|一概|一律)?(?:结清|付清|发清|补清|清偿|清还|补足|补发|发放|拨发|发给)$/);
+      if (!end) return;
+      subject = subject.slice(0, -end[0].length);
+    }
+    var noun = subject.match(/^(.*?)(?:之|的)?(?:所欠|积欠|拖欠|欠发|历欠|欠)?(?:军饷|粮饷|月饷|饷银|饷)$/);
+    if (!noun) return;
+    var target = noun[1], entry = {all:false,names:[],command:part};
+    if (!target && /先济京师$/.test(part)) {
+      entry.all = true; entry.scope = '京师';
+    } else if (!target || /^(?:全军|各军|诸军|三军|众军|全国各军)$/.test(target)) {
+      entry.all = true;
+    } else if (target === '九边' || _payBook && _payBook.scopeAccounts && _payBook.scopeAccounts(GM,target).length) {
+      // “九边”不是全军；没有该剧本的科目映射时，执行层不得把它扩成全军。
+      entry.all = true; entry.scope = target;
+    } else {
+      var names = (GM.armies || []).some(function(a){return a && a.name === target;}) ? [target] : target.split(/[、及与和]/);
+      var valid = names.every(function(name){
+        if (name.length < 2) return false;
+        var matched = (GM.armies || []).filter(function(a){
+          return a && a.name && (a.name === name || /镇$/.test(name) && a.name === name+'军' ||
+            name.length >= 3 && String(a.name).endsWith('·'+name));
+        });
+        if (matched.length !== 1 || _payBook && _payBook.payable && !_payBook.payable(GM,matched[0])) return false;
+        if (entry.names.indexOf(matched[0].name) < 0) entry.names.push(matched[0].name);
+        return true;
+      });
+      if (!valid) return;
+    }
+    actions.payArrears.push(entry);
+  });
 
   if (actions.appointments.length || actions.dismissals.length || actions.deaths.length || actions.armyBuilds.length || actions.payArrears.length) {
     _dbg('[Edict] 从诏令提取:', JSON.stringify(actions));
@@ -412,34 +480,28 @@ function extractEdictActions(edictText) {
   return actions;
 }
 
-/** 在 officeTree 中按职位名（模糊/后缀）找到第一个 position 对象（并返回其父节点路径用于记录）*/
-function _findPositionInOfficeTree(posName) {
+// 手写任命保留部门提示；全树先精确后模糊，同分多席不能按遍历顺序挑第一席。
+function _findPositionInOfficeTree(posName, dept, result) {
   if (!posName || !GM.officeTree) return null;
-  var found = null;
+  var exact = [], partial = [];
+  var title = dept && posName.indexOf(dept) === 0 && posName.length > dept.length ? posName.slice(dept.length) : posName;
   function walk(nodes, deptPath) {
     (nodes || []).forEach(function(n) {
-      if (found) return;
-      if (!n) return;
+      if (!n || n._offDynamic) return;
       var dp = (deptPath ? deptPath + '·' : '') + (n.name || '');
-      (n.positions || []).forEach(function(p) {
-        if (found || !p || !p.name) return;
-        // 精确匹配
-        if (p.name === posName) { found = { pos: p, deptPath: dp }; return; }
+      if (!dept || n.name === dept) (n.positions || []).forEach(function(p) {
+        if (!p || !p.name || p._offDynamicPos) return;
+        var entry = {pos:p, dept:n.name, deptPath:dp};
+        if (p.name === posName || p.name === title || n.name + p.name === posName) exact.push(entry);
+        else if (p.name.indexOf(title) >= 0 || title.indexOf(p.name) >= 0) partial.push(entry);
       });
-      // 再做一次模糊匹配（包含关系）
-      if (!found) {
-        (n.positions || []).forEach(function(p) {
-          if (found || !p || !p.name) return;
-          if (p.name.indexOf(posName) >= 0 || posName.indexOf(p.name) >= 0) {
-            found = { pos: p, deptPath: dp };
-          }
-        });
-      }
-      if (!found && n.subs) walk(n.subs, dp);
+      if (n.subs) walk(n.subs,dp);
     });
   }
   walk(GM.officeTree, '');
-  return found;
+  var matches = exact.length ? exact : partial;
+  if (result) result.ambiguous = matches.length > 1;
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function _edictCloneState(value) {
@@ -508,6 +570,31 @@ function applyEdictActions(actions) {
     actions[key] = Array.isArray(actions[key]) ? actions[key].slice() : [];
   });
   try {
+  // Agent 在引擎前走此口，LLM 在 SC1 后走此口。只核实按钮已授的官，不按短衔授第二次。
+  function officeFailure(kind, ref, reason) {
+    var ai = typeof TM !== 'undefined' && TM.Endturn && TM.Endturn.AI;
+    if (ai && ai.apply && ai.apply.recordUnappliedChange) ai.apply.recordUnappliedChange({kind:kind,ref:ref,reason:reason}, 'edict');
+    if (typeof addEB === 'function') addEB('人事待核', reason);
+  }
+  var picker = actions.appointments.filter(function(a){return a && a.source === 'office-tree';});
+  var pickerEffects = [];
+  if (picker.length && typeof _offPlayerAppointmentPlan === 'function') {
+    var plan = _offPlayerAppointmentPlan(GM);
+    if (plan) pickerEffects = plan.postEdict(picker, officeFailure);
+  }
+  actions.appointments = actions.appointments.filter(function(a) {
+    if (!a || a.source === 'office-tree') return false;
+    var result = {}, hit = _findPositionInOfficeTree(a.position, a.dept, result);
+    if (result.ambiguous || (a.dept && !hit)) {
+      officeFailure('edict_appointment', a.character, a.character + '所授“' + (a.dept || '') + a.position + '”未能唯一确定官署与职位，未更改任职。');
+      return false;
+    }
+    if (hit && typeof _offCheckAppointment === 'function' && !_offCheckAppointment(hit.pos,a.character).ok) {
+      officeFailure('edict_appointment', a.character, a.character + '任职资格或权限未通过，未更改任职。');
+      return false;
+    }
+    return true;
+  });
   var appointedThisEdict = {};
   (actions.appointments || []).forEach(function(a){
     if (a && a.character) appointedThisEdict[a.character] = true;
@@ -528,7 +615,7 @@ function applyEdictActions(actions) {
     }
     var done = false;
     // Path 1: postSystem 动态岗位（地方封疆大员等）
-    if (typeof PostTransfer !== 'undefined' && GM.postSystem && GM.postSystem.posts && GM.postSystem.posts.length) {
+    if (!a.dept && typeof PostTransfer !== 'undefined' && GM.postSystem && GM.postSystem.posts && GM.postSystem.posts.length) {
       var post = null;
       GM.postSystem.posts.forEach(function(p) { if (!post && p.name === a.position) post = p; });
       if (post) {
@@ -544,7 +631,7 @@ function applyEdictActions(actions) {
     }
     // Path 2: 主路径 — officeTree 中找 position.name 并直接改 holder（这是游戏内官制的真正来源）
     if (!done) {
-      var hit = _findPositionInOfficeTree(a.position);
+      var hit = _findPositionInOfficeTree(a.position, a.dept);
       if (hit) {
         var prevHolder = hit.pos.holder || ((typeof _offAllHolders === 'function' && _offAllHolders(hit.pos)[0]) || '');
         var isConcurrent = !!a.concurrent || (typeof _offIsConcurrentAppointment === 'function' && _offIsConcurrentAppointment(a, a.raw || ''));
@@ -561,7 +648,8 @@ function applyEdictActions(actions) {
         }
         // 更新 char 元数据
         if (typeof _offAddCharOfficeTitle === 'function') {
-          _offAddCharOfficeTitle(char, a.position, { concurrent: isConcurrent });
+          var seat = typeof _offExactPlayerSeat === 'function' && _offExactPlayerSeat(GM,{dept:hit.dept,position:hit.pos.name,positionId:hit.pos.id});
+          _offAddCharOfficeTitle(char, seat ? seat.title : a.position, { concurrent: isConcurrent });
         } else if (!isConcurrent || !char.officialTitle) {
           char.officialTitle = a.position;
           char.position = a.position;
@@ -613,7 +701,7 @@ function applyEdictActions(actions) {
             char._travelRemainingDays = _daysE;
             char._travelArrival = GM.turn + Math.max(1, Math.ceil(_daysE / _dpvE));
             char._travelReason = '奉诏赴任 ' + a.position;
-            char._travelAssignPost = (hit.deptPath || '') + '/' + a.position;
+            char._travelAssignPost = char._travelSeatedPost = (hit.dept || '') + '/' + hit.pos.name;
             char._travelAssignConcurrent = !!isConcurrent;
             // 编年史走 TM.Chronicle 写口(2026-07-04 收口)·时序 push 归一(原 unshift 混写破序)
             if (typeof TM !== 'undefined' && TM.Chronicle) TM.Chronicle.record({
@@ -648,7 +736,8 @@ function applyEdictActions(actions) {
     }
   });
   // 1a·奉诏任命/委以重任 → 确定性小幅抬该员 loyalty（被信用则效忠·君恩进"驱动抗命"的那本账·与 affinity 同步累积）
-  if (typeof adjustCharacterLoyalty === 'function') actions.appointments.forEach(function(_ap) {
+  var officeEffects = actions.appointments.concat(pickerEffects);
+  if (typeof adjustCharacterLoyalty === 'function') officeEffects.forEach(function(_ap) {
     var _ac = (_ap && _ap.character) ? findCharByName(_ap.character) : null;
     if (_ac) adjustCharacterLoyalty(_ac, 3, '奉诏委以重任·君恩', { source: 'edict-appointment-loyalty', oncePerTurn: true });
   });
@@ -665,7 +754,7 @@ function applyEdictActions(actions) {
   });
   // 下诏任免主帅·确定性补绑：含军职(督师/总兵/提督…)的任命，额外把 army.commander 绑到对应部队（不取代官制任命·在其上补绑兵权）
   if (typeof TM !== 'undefined' && TM.AIChange && TM.AIChange.Army && typeof TM.AIChange.Army.bindCommanderFromAppointment === 'function') {
-    actions.appointments.forEach(function(_ap) {
+    officeEffects.forEach(function(_ap) {
       if (_ap && _ap.character && _ap.position) {
         TM.AIChange.Army.bindCommanderFromAppointment(_ap.character, _ap.position, { source: 'edict.appoint_commander' });
       }
@@ -704,28 +793,27 @@ function applyEdictActions(actions) {
     var _pa = actions.payArrears;
     var _paMS = (typeof MilitarySystems !== 'undefined' && MilitarySystems) || (typeof TM !== 'undefined' && TM.MilitarySystems) || (typeof global !== 'undefined' && global.MilitarySystems) || null;
     if (_pa.length && _paMS && typeof _paMS.settleArmyArrears === 'function' && Array.isArray(GM.armies)) {
-      var _pfPay = (P.playerInfo && P.playerInfo.factionName) || '';
-      _pa.forEach(function(entry) {
+      var _book = typeof TM !== 'undefined' && TM.MilitaryArrears;
+      if (_book && _book.payable) _pa.forEach(function(entry) {
         if (!entry) return;
-        var _targets = [];
-        if (entry.all) {
-          GM.armies.forEach(function(a) {
-            if (a && (a.payArrearsMonths || 0) > 0 && (!a.faction || a.faction === _pfPay)) _targets.push(a);
-          });
-        }
-        (entry.names || []).forEach(function(nm) {
-          var a = GM.armies.find(function(x) { return x && x.name && (x.name === nm || x.name.indexOf(nm) >= 0 || nm.indexOf(x.name) >= 0); });
-          if (a && _targets.indexOf(a) < 0) _targets.push(a);
-        });
-        _targets.forEach(function(a) {
-          if (!a || (a.payArrearsMonths || 0) <= 0) return;
-          var _r = _paMS.settleArmyArrears(a, {});
-          if (!_r || _r.ok === false) throw new Error('奉诏补饷失败: ' + a.name + '·' + String(_r && _r.reason || '未知错误'));
-          if (_r && _r.monthsCleared > 0 && typeof addEB === 'function') {
-            var _c = _r.cost || {};
-            addEB('军务', '奉诏补饷·' + a.name + '·清欠 ' + _r.monthsCleared + ' 月·耗银 ' + (_c.money || 0) + (_r.shortfall > 0 ? '（国库不足·欠 ' + Math.round(_r.shortfall) + '）' : ''), { credibility: 'high' });
+        var sources = entry.command ? _book.paymentSources(GM,entry.command,GM.turn) : [];
+        if (sources.length > 1 || sources.length && (!_book.deliverable(GM,sources[0]) ||
+          _book.receiptForCommand(sources[0],GM.turn,entry.command))) return;
+        var targets = _book.payTargets(GM,entry);
+        if (!targets.length) return;
+        var rows = [];
+        targets.filter(function(a){return _book.outstanding(GM,a);}).forEach(function(a) {
+          var result = _paMS.settleArmyArrears(a, {});
+          if (!result || result.ok === false) throw new Error('奉诏补饷失败: ' + a.name + '·' + String(result && result.reason || '未知错误'));
+          var pending = _book.outstanding(GM,a);
+          rows.push({army:a,result:result,pending:pending});
+          if (!result.skipped && !result.duplicate && typeof addEB === 'function') {
+            var detail = _book.formatAmounts(GM,result.paid || {});
+            addEB('军务', '奉诏补饷·' + a.name + '·' + (detail ? '实拨' + detail : '未拨') + (pending ? '·仍有余欠' : '·账面已清'), { credibility:'high' });
           }
         });
+        var source = sources[0];
+        if (source) _book.recordPayment(GM,source,rows,entry.command);
       });
     }
   // 免职——双路径：postSystem + officeTree
@@ -764,7 +852,7 @@ function applyEdictActions(actions) {
       char.concurrentTitles = [];
       char.concurrentTitle = '';
       // 免职须斩在途赴任链(同 onDismissal)：否则到期自动就任翻案
-      delete char._travelAssignPost; delete char._travelTo; delete char._travelRemainingDays;
+      delete char._travelAssignPost; delete char._travelSeatedPost; delete char._travelTo; delete char._travelRemainingDays;
       if (!char.careerHistory) char.careerHistory = [];
       char.careerHistory.push({ turn: GM.turn, event: '奉诏免职' });
     }

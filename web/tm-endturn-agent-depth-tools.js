@@ -361,6 +361,7 @@
       gm.letters.push({
         id: 'letter_agent_' + turn + '_' + i + '_' + (gm.letters.length || 0),
         from: L.from || '某臣', to: L.to || '玩家',
+        toId: !L.to || L.to === '玩家' ? gm.playerCharacterId : undefined,
         letterType: L.letterType || 'intelligence', content: String(L.content).slice(0, 400),
         sentTurn: turn, deliveryTurn: turn, status: 'delivered',
         urgency: L.urgency || 'normal', _npcInitiated: true, _replyExpected: false, _playerRead: false, _agent: true

@@ -405,7 +405,10 @@
   function snapshotPlayerOperations(root) {
     root = pickRoot(root);
     var turn = Number(root.turn) || 0;
-    var edictSuggestions = toArray(root._edictSuggestions).filter(function(x) {
+    var rows = toArray(root._edictSuggestions);
+    var edictSuggestions = (global._ltSuggestionRows ? global._ltSuggestionRows(root, rows) : rows.filter(function(x) {
+      return x && x.source !== '鸿雁';
+    })).filter(function(x) {
       return x && x.used !== true;
     }).slice(-8).map(function(x) {
       return {
@@ -444,8 +447,9 @@
         status: m.status || (m.reviewed ? 'reviewed' : 'pending')
       };
     });
+    var route = typeof global._ltPlayerRoute === 'function' && global._ltPlayerRoute(root);
     var recentLetters = toArray(root.letters).filter(function(l) {
-      if (!l) return false;
+      if (!l || !(route ? route.readable(l) : l.status === 'draft' && !l.from && !l.fromId && !l._npcInitiated)) return false;
       var status = String(l.status || l.state || '').toLowerCase();
       var lTurn = Number(l.turn || l.sentTurn || l.createdTurn) || 0;
       return /pending|draft|reply|arrived|unread|wait|travel/.test(status) || !turn || !lTurn || lTurn >= turn - 4;
@@ -455,7 +459,7 @@
         to: l.to || l.receiver || '',
         subject: l.subjectLine || l.subject || l.title || '',
         status: l.status || l.state || '',
-        content: compactPlayerText(l.content || l.text || l.reply || l.suggestion, 180),
+        content: compactPlayerText(l.content || l.text || (l.status === 'returned' && l.reply) || l.suggestion, 180),
         turn: l.turn || l.sentTurn || l.createdTurn || 0
       };
     });

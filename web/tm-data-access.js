@@ -354,11 +354,12 @@
   DA.edict = {
     suggestions: function() {
       if (!_G()._edictSuggestions) _G()._edictSuggestions = [];
-      return _G()._edictSuggestions;
+      var rows = window._ltSuggestionRows ? window._ltSuggestionRows(_G()) : _G()._edictSuggestions.filter(function(s){ return s && s.source !== '鸿雁'; });
+      return rows.filter(Boolean);
     },
     addSuggestion: function(item) {
       if (!item || !item.content) return false;
-      var list = DA.edict.suggestions();
+      var list = _G()._edictSuggestions || (_G()._edictSuggestions = []);
       list.push(Object.assign({ turn: DA.turn.current(), used: false }, item));
       return true;
     }

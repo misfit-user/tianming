@@ -1189,7 +1189,8 @@
           }
           _flatCommits = _flatCommits.slice(0, 30);
           // 鸿雁出 (玩家发出私信·本回合)
-          var _outLetters = Array.isArray(GM.letters) ? GM.letters.filter(function(l){ return l && l.from === '玩家' && l.sentTurn === _curTurn; }).slice(0, 10) : [];
+          var _mailRoute = typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(GM);
+          var _outLetters = Array.isArray(GM.letters) && _mailRoute ? GM.letters.filter(function(l){ return _mailRoute.action(l) && l.sentTurn === _curTurn; }).slice(0, 10) : [];
           // 奏疏朱批中的命令
           var _approvedReplies = Array.isArray(GM._approvedMemorials) ? GM._approvedMemorials.filter(function(m){ return m && m.turn === _curTurn && m.reply && String(m.reply).length > 3; }).slice(0, 10) : [];
 
@@ -2485,7 +2486,8 @@
             });
           }
         } catch(_sc1qInjE) { _dbg('[sc1q inject] fail', _sc1qInjE); }
-        var _pendingEdicts = GM._edictTracker.filter(function(e) { return e.turn === GM.turn && e.status === 'pending' && !e._offTreeAppoint; });   // 官制树 UI 任命不交 AI 识别(确定性落地·见 tm-endturn-apply)·仅手打诏令走 AI·2026-07-01
+        var _receiptCheck = global.TM.EdictEfficacy && global.TM.EdictEfficacy.isSettlementReceipt;
+        var _pendingEdicts = GM._edictTracker.filter(function(e) { return e.turn === GM.turn && e.status === 'pending' && !e._offTreeAppoint && !(_receiptCheck && _receiptCheck(e)); });   // 官制树 UI 任命不交 AI 识别(确定性落地·见 tm-endturn-apply)·仅手打诏令走 AI·2026-07-01
         if (_pendingEdicts.length > 0) {
           // 按内政/外交分类注入
           var _domesticEdicts = _pendingEdicts.filter(function(e){ return !e._crossFaction; });
@@ -2551,6 +2553,7 @@
         // 包括：前回合未完成(executing/partial/obstructed)、本回合刚下延续(pending_delivery)的诏令
         // 要求 AI 在 edict_feedback 中对这些"旧诏"也给出进展或连锁效应
         var _longLivingEdicts = GM._edictTracker.filter(function(e) {
+          if (_receiptCheck && _receiptCheck(e)) return false;
           if (e._reliefCaseId) return false; // Retired standalone pilot data: no automatic reinterpretation or payment.
           if (e.turn >= GM.turn) return false;
           if (!e.status) return true;
@@ -3827,7 +3830,8 @@
           turn_summary: p1.turn_summary || '',
           shizhengji_basis: p1.shizhengji_basis || '',
           player_status: p1.player_status || p1.playerStatus || '',
-          edict_feedback: Array.isArray(p1.edict_feedback) ? p1.edict_feedback.slice(0, 16) : [],
+          edict_feedback: Array.isArray(p1.edict_feedback) ?
+            (TM.EdictOutcomes && TM.EdictOutcomes.narrativeReports ? TM.EdictOutcomes.narrativeReports(GM, GM.turn, p1.edict_feedback) : p1.edict_feedback).slice(0, 16) : [],
           events: Array.isArray(p1.events) ? p1.events.slice(0, 16) : [],
           resource_changes: p1.resource_changes || {},
           fiscal_adjustments: Array.isArray(p1.fiscal_adjustments) ? p1.fiscal_adjustments.slice(0, 16) : [],

@@ -8,6 +8,21 @@ const root = path.resolve(__dirname, '../..');
 const { ENTRIES, loadBuiltins } = require('./lib-official-builtins.js');
 const { readOfficialScenario } = require('./official-scenario-source.js');
 const mode = process.argv[2];
+if (mode === 'editor-reset') {
+  const entry = ENTRIES.find(row => row.key === 'tianqi7');
+  const expected = readOfficialScenario(path.join(root, 'scenarios', entry.filename));
+  const empty = {};
+  vm.createContext(empty);
+  vm.runInContext(fs.readFileSync(path.join(root, 'web/preview/scenario-editor-reset-data.js'), 'utf8'), empty, { timeout: 90000 });
+  const payload = empty.TM_SCENARIO_EDITOR_RESET_DATA, actual = payload.scenario;
+  assert.equal(payload.source, 'scenarios/' + entry.filename, 'editor reset declares the canonical source');
+  assert.equal(payload.sourceSha256, require('crypto').createHash('sha256').update(expected.raw,'utf8').digest('hex'));
+  assert.equal(JSON.stringify(actual), JSON.stringify(expected.data), 'editor reset preserves all fields/values/order');
+  assert.notEqual(actual.map, actual.mapData, 'editor reset does not alias maps');
+  assert.notEqual(actual.map.regions[0], actual.mapData.regions[0], 'editor reset nested regions remain independent');
+  console.log(JSON.stringify({ mode, ok: true, checks: 5 }));
+  return;
+}
 assert(['builtin', 'game', 'preview'].includes(mode), 'aggregate mode required');
 const context = loadBuiltins({ seed: mode === 'game' ? { P: { scenarios: [] } } : null, timeout: 90000 });
 if (mode === 'preview') {

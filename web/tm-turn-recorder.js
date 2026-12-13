@@ -383,10 +383,10 @@
   }
 
   // ── 存下最近一盘（本机 IndexedDB，只留一盘）。打不开、写不进、读不出都只记诊断，不碍回合 ──
-  var STORE_DB = 'tianming-turn-recording-v1', STORE = 'recording', STORE_KEY = 'last', STORE_WAIT = 3000;
+  var STORE_DB = 'tianming-turn-recording-v1', STORE = 'recording', STORE_KEY = 'last', OPEN_WAIT = 15000, TRANSACTION_WAIT = 30000;
   function storeDo(mode, action) {
     return new Promise(function(resolve, reject) {
-      var idb = root.indexedDB, db = null, done = false, value = null, timer = null;
+      var idb = root.indexedDB, db = null, tx = null, done = false, value = null, timer = null;
       function end(error) {
         if (done) return;
         done = true;
@@ -395,7 +395,16 @@
         if (error) reject(error); else resolve(value);
       }
       if (!idb) { end(new Error('本机存储不可用')); return; }
-      timer = setTimeout(function() { end(new Error('回合录制存储没有及时回应')); }, STORE_WAIT);
+      // 开库可能排在主档写入之后。分别给连接和事务有界的等待时间，不阻塞过回合。
+      function arm(wait) {
+        if (timer !== null) clearTimeout(timer);
+        timer = setTimeout(function() {
+          if (done) return;
+          try { if (tx) tx.abort(); } catch (_) { /* 已提交的事务不可撤回 */ }
+          end(new Error('回合录制存储没有及时回应'));
+        }, wait);
+      }
+      arm(OPEN_WAIT);
       try {
         var request = idb.open(STORE_DB, 1);
         request.onupgradeneeded = function() { if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE); };
@@ -405,7 +414,8 @@
           db = request.result;
           if (done) { try { db.close(); } catch (_) { /* 已超时收尾 */ } return; }
           try {
-            var tx = db.transaction(STORE, mode);
+            arm(TRANSACTION_WAIT);
+            tx = db.transaction(STORE, mode);
             tx.oncomplete = function() { end(null); };
             tx.onabort = function() { end(tx.error || new Error('回合录制存储事务中止')); };
             action(tx.objectStore(STORE), function(v) { value = v; });
@@ -415,7 +425,7 @@
     });
   }
   function persist(t) {
-    storeDo('readwrite', function(store) { store.put(t, STORE_KEY); }).catch(function(error) { report(error, 'persist'); });
+    storeDo('readwrite', function(store) { if (t === last) store.put(t, STORE_KEY); }).catch(function(error) { report(error, 'persist'); });
   }
   // 最近一盘：这次开游戏以来录过的；没有就读上次存下的
   function loadLast() {

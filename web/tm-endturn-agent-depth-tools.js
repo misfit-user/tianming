@@ -379,7 +379,7 @@
     if (typeof root.callAIMessages !== 'function') return { ok: false, text: '(callAIMessages 未加载·无法推演朝务)' };
     var turn = gm.turn || 0;
     var existing = (Array.isArray(gm.currentIssues) ? gm.currentIssues : []).filter(function (i) { return i && i.status === 'pending'; }).slice(0, 8);
-    var existTxt = existing.length ? existing.map(function (i) { return '· id=' + i.id + ' 「' + (i.title || '') + '」' + (i.description ? ('—' + String(i.description).slice(0, 40)) : ''); }).join('\n') : '(无·可新增)';
+    var existTxt = existing.length ? existing.map(function (i) { return '· id=' + i.id + ' 「' + (i.title || '') + '」' + (i.description ? ('—' + (TM.MemoryIssueGovernance && TM.MemoryIssueGovernance.liveNote && TM.MemoryIssueGovernance.liveNote(gm, i) || String(i.description).slice(0, 40))) : ''); }).join('\n') : '(无·可新增)';
     var roster = _selectNpcs(gm, null).slice(0, 8).map(function (c) { return c.name + (c.title ? ('/' + c.title) : ''); }).join('、');
     var tp = '本回合发生:\n' + _turnDigest(gm)
       + '\n\n现有待决御案时政(可更新/解决·须用其 id):\n' + existTxt
@@ -404,6 +404,8 @@
     ((p && Array.isArray(p.issue_updates)) ? p.issue_updates : []).forEach(function (u) {
       if (!u || !u.action) return;
       if (u.action === 'add' && u.title) {
+        var governance = root.TM && root.TM.MemoryIssueGovernance;
+        if (governance && governance.repeatedBrief && governance.repeatedBrief(gm, u)) return;
         gm.currentIssues.push({ id: 'issue_agent_' + turn + '_' + (gm.currentIssues.length || 0), title: String(u.title).slice(0, 40), category: u.category || '要事', description: String(u.description || '').slice(0, 120), status: 'pending', raisedTurn: turn, raisedDate: _getTS(turn), sourceType: 'agent_analysis', authorityLevel: 'ai_analysis', factStatus: 'advisory_unverified', _agent: true });
         addN++; _recordEvent(gm, ctx, '时局', '新要务：' + u.title);
       } else if (u.action === 'resolve' && u.id) {
@@ -565,6 +567,9 @@
     if (typeof root.callAIMessages !== 'function') return { ok: false, text: '(callAIMessages 未加载)' };
     var turn = gm.turn || 0; var digest = _turnDigest(gm); var memCtx = _memoryContext(gm);   // memCtx:跨回合记忆·史记须接前文
     if (TM.EdictOutcomes) digest += TM.EdictOutcomes.narrativeFacts(gm,ctx && ctx.input && ctx.input.resolutionTurn != null ? ctx.input.resolutionTurn : turn-1);
+    if (TM.TurnLedgerFacts && TM.TurnLedgerFacts.playerNarrative) {
+      digest += TM.TurnLedgerFacts.playerNarrative(gm, ctx && ctx.input && ctx.input.resolutionTurn != null ? ctx.input.resolutionTurn : turn - 1);
+    }
     // 第1遍·纲要
     // 时空约束·史记纲要脉络·clauseOnly(纲要虽内部脚手架·仍防把史实结局写进beats污染下游正文)（typeof守卫防加载序）
     var _tcBeats = '';

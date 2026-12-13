@@ -351,10 +351,14 @@ function _endTurn_collectInput() {
   if (edicts.economic) recordPlayerDecision('edict', '经济:' + edicts.economic.substring(0, 80));
   // 1.1: 诏令执行追踪——记录本回合所有诏令·同 content 未完成诏令去重
   if (!GM._edictTracker) GM._edictTracker = [];
+  var _thisTurnPromulgated = (GM.edicts||[]).filter(function(e){ return e && typeof e === 'object' && e.turn === GM.turn && e.status === 'promulgated'; });
   var _edictCats = [{key:'political',label:'政令'},{key:'military',label:'军令'},{key:'diplomatic',label:'外交'},{key:'economic',label:'经济'},{key:'other',label:'其他'}];
   _edictCats.forEach(function(cat) {
     if (!edicts[cat.key]) return;
     var _content = edicts[cat.key];
+    if (typeof TM !== 'undefined' && TM.EdictOutcomes && _thisTurnPromulgated.some(function(p) {
+      return p.id && String(p.text || '').trim() === _content;
+    })) return;
     var _dup = GM._edictTracker.some(function(t) {
       if (!t || t.content !== _content) return false;
       return t.status === 'pending' || t.status === 'executing' || t.status === 'partial' || t.status === 'obstructed' || t.status === 'pending_delivery';
@@ -396,6 +400,19 @@ function _endTurn_collectInput() {
     TM.EdictEfficacy.prune(GM, (typeof turnsForMonths === 'function') ? turnsForMonths(24) : 24);
   }
 
+  // 判定本回合 edicts 来源：已颁行润色稿 / 玩家原文（不含润色）
+  var _edictsSource = _thisTurnPromulgated.length > 0 ? 'promulgated' : 'original';
+  // 整体颁行的润色诏书（颁行天下）：作为「一道完整诏书」整体注入推演·不拆进政令类·
+  // AI 通览全文自行识别其中任命/钱粮/军务/外交各项。留档(手稿入档·status=draft)不在此列·仍走分类草拟。
+  if (_thisTurnPromulgated.length > 0) {
+    var _decreeText = _thisTurnPromulgated.map(function(e){ return String((e && e.text) || '').trim(); }).filter(Boolean).join('\n\n');
+    if (_decreeText) {
+      edicts.decree = _decreeText;
+      if (typeof recordPlayerDecision === 'function') recordPlayerDecision('edict', '颁行诏书:' + _decreeText.substring(0, 80));
+    }
+  }
+  var submitted = typeof TM !== 'undefined' && TM.EdictOutcomes ? TM.EdictOutcomes.collect(GM, edicts, GM.turn) : null;
+
   // 1.15: 跨势力识别——检测诏令目标中的非玩家势力（人/势力名）
   // 若涉及，标记为外交文书·AI 须以外交方式处理（对方可接受/拒绝/敷衍/反击）
   var _playerFac = (P.playerInfo && P.playerInfo.factionName) || '';
@@ -434,18 +451,22 @@ function _endTurn_collectInput() {
   GM._edictTracker.forEach(function(et) {
     if (et.turn !== GM.turn || et._deliveryChecked) return;
     et._deliveryChecked = true;
-    // 扫描诏令文本中提及的NPC名
+    var _court = typeof TM !== 'undefined' && TM.EdictOutcomes && TM.EdictOutcomes.courtRecipients
+      ? TM.EdictOutcomes.courtRecipients(GM, et) : null;
+    // 纯任免诏只向实际任免对象传递告身，提及旧奏不算收件。
+
     var _remoteTargets = [];
     (GM.chars||[]).forEach(function(c) {
       if (c.alive === false || c.isPlayer) return;
-      if (c.location && !_isSameLocation(c.location, _capital) && et.content.indexOf(c.name) >= 0) {
+      if (c.location && !_isSameLocation(c.location, _capital) && (_court ? _court.indexOf(c.name) >= 0 : et.content.indexOf(c.name) >= 0)) {
         _remoteTargets.push(c);
       }
     });
     if (_remoteTargets.length > 0) {
       // 此诏令涉及远方NPC——标记为待送达，生成信件
-      et._remoteTargets = _remoteTargets.map(function(c){ return c.name; });
-      et._deliveryStatus = 'sending'; // sending/delivered/lost
+      et._remoteTargets = _court ? [] : _remoteTargets.map(function(c){ return c.name; });
+      et._deliveryStatus = _court ? 'local' : 'sending';
+      if (_court) et._noticeLetterIds = [];
       et._letterIds = [];
       // 跨势力诏令·letterType 为外交文书·否则走原路径
       var _ltType = et._crossFaction ? 'diplomatic_dispatch' :
@@ -481,7 +502,7 @@ function _endTurn_collectInput() {
         };
         if (!GM.letters) GM.letters = [];
         GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
-        et._letterIds.push(letter.id);
+        (_court ? et._noticeLetterIds : et._letterIds).push(letter.id);
         if (typeof addEB === 'function') addEB('诏令传书', '诏令「' + et.content.slice(0,20) + '…」已遣使致' + ch.name + '（' + toLoc + '）');
       });
     } else {
@@ -500,19 +521,6 @@ function _endTurn_collectInput() {
     NpcMemorySystem.remember(_prepPlayer.name, xinglu, '\u5E73', 5);
   }
   var memRes=GM.memorials.map(function(m){return{from:m.from,type:m.type,status:m.status,reply:m.reply};});
-  // 判定本回合 edicts 来源：已颁行润色稿 / 玩家原文（不含润色）
-  var _thisTurnPromulgated = (GM.edicts||[]).filter(function(e){ return e && typeof e === 'object' && e.turn === GM.turn && e.status === 'promulgated'; });
-  var _edictsSource = _thisTurnPromulgated.length > 0 ? 'promulgated' : 'original';
-  // 整体颁行的润色诏书（颁行天下）：作为「一道完整诏书」整体注入推演·不拆进政令类·
-  // AI 通览全文自行识别其中任命/钱粮/军务/外交各项。留档(手稿入档·status=draft)不在此列·仍走分类草拟。
-  if (_thisTurnPromulgated.length > 0) {
-    var _decreeText = _thisTurnPromulgated.map(function(e){ return String((e && e.text) || '').trim(); }).filter(Boolean).join('\n\n');
-    if (_decreeText) {
-      edicts.decree = _decreeText;
-      if (typeof recordPlayerDecision === 'function') recordPlayerDecision('edict', '颁行诏书:' + _decreeText.substring(0, 80));
-    }
-  }
-  if (typeof TM !== 'undefined' && TM.EdictOutcomes) TM.EdictOutcomes.collect(GM, edicts, GM.turn);
   // 事的容器（甲1a，开关默认关）：本回合诏令登记之后、推演之前，把旧账整理成案单存进 GM.matters。
   // 只读，不改世界，不调模型；出错只记下，绝不挡回合。
   if (typeof TM !== 'undefined' && TM.Matters && P.conf && P.conf.mattersLedgerEnabled === true) {
@@ -541,7 +549,7 @@ function _endTurn_collectInput() {
   // 2.2→2.3: 收集执行管线信息注入AI prompt（不做机械效果，效果完全由AI判断）
   if (typeof processEdictEffects === 'function' && allEdictText.trim()) {
     var _edictCategory = edicts.decree ? '诏书' : edicts.political ? '政令' : edicts.military ? '军令' : edicts.diplomatic ? '外交' : edicts.economic ? '经济' : '';
-    processEdictEffects(allEdictText, _edictCategory);
+    processEdictEffects(allEdictText, _edictCategory, submitted);
   }
 
   var edictActions = extractEdictActions(allEdictText, edicts.political);

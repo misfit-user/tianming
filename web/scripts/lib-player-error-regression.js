@@ -42,4 +42,4 @@ async function run(tests) {
   for(const {name,fn}of tests)try{await fn();pass++;console.log('PASS '+name);}catch(e){fail++;console.error('FAIL '+name+'\n'+e.stack);}
   console.log(JSON.stringify({pass,fail,total:tests.length}));if(fail)process.exitCode=1;
 }
-module.exports={ROOT,read,functions,context,load,extracted,writer,baseGM,population,mainContext,run,vm};
+module.exports={ROOT,read,fixturePrefix,functions,context,load,extracted,writer,baseGM,population,mainContext,run,vm};

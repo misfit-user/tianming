@@ -3799,6 +3799,8 @@
           var _issFact = iss.factStatus || 'advisory';
           var _issConf = typeof iss.confidence === 'number' ? Math.round(Math.max(0, Math.min(1, iss.confidence)) * 100) + '%' : 'unknown';
           sysP += '\n  ' + iss.title + '(' + (iss.category || '') + ' \u7B2C' + iss.raisedTurn + '\u56DE\u5408\u63D0\u51FA) id:' + iss.id + ' authority:' + _issAuth + ' fact:' + _issFact + ' confidence:' + _issConf;
+          var _live = typeof TM !== 'undefined' && TM.MemoryIssueGovernance && TM.MemoryIssueGovernance.liveNote && TM.MemoryIssueGovernance.liveNote(GM, iss);
+          if (_live) sysP += ' ' + _live;
         });
         sysP += '\n\u3010\u5FC5\u505A\u00B7\u65F6\u653F\u540C\u6B65\u3011\u9010\u4E00\u6838\u5BF9\u4E0A\u5217\u5F85\u89E3\u51B3\u8981\u52A1\uFF1A\u51E1\u672C\u56DE\u5408\u63A8\u6F14\uFF08\u8BCF\u4EE4\u843D\u5B9E/\u5B98\u5458\u65BD\u653F/\u5C40\u52BF\u53D8\u5316/\u4EBA\u4E8B\u53D8\u52A8/\u6218\u548C\u8FDB\u5C55\uFF09\u5DF2\u89E3\u51B3\u6216\u4E0D\u518D\u7D27\u8FEB\u8005\uFF0C\u5FC5\u987B\u5728 current_issues_update \u7528 {action:"resolve", id:"\u628A\u4E0A\u9762\u8BE5\u8981\u52A1\u7684 id \u539F\u6837\u7167\u586B"} \u6807\u8BB0\uFF1B\u6001\u52BF\u53D8\u5316\u8005\u7528 {action:"update", id, description}\uFF1B\u672C\u56DE\u5408\u63A8\u6F14\u4E2D\u65B0\u51FA\u73B0\u7684\u5177\u4F53\u653F\u52A1\u77DB\u76FE\u7528 {action:"add", title, description} \u65B0\u589E\u3002current_issues_update \u662F\u5FA1\u6848\u65F6\u653F\u4E0E\u63A8\u6F14\u4FDD\u6301\u540C\u6B65\u7684\u552F\u4E00\u901A\u9053\uFF0C\u6BCF\u56DE\u5408\u90FD\u8981\u8F93\u51FA\u3001\u4E0D\u53EF\u7701\u7565\u3002';
       }

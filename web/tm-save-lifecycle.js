@@ -1019,6 +1019,7 @@ function _restoreSavedFields(options) {
   if (GM._savedAiDigest) { GM._aiScenarioDigest = GM._savedAiDigest; delete GM._savedAiDigest; }
   // 恢复诏令追踪字段
   if (GM._savedEdictTracker) { GM._edictTracker = GM._savedEdictTracker; delete GM._savedEdictTracker; }
+  if (typeof TM !== 'undefined' && TM.EdictOutcomes && TM.EdictOutcomes.restoreCourtDelivery) TM.EdictOutcomes.restoreCourtDelivery(GM);
   // 恢复诏令草稿到 textarea（兼同步新前端草稿桥；空档清旧框防跨档串稿；定时器核验读档代次）
   var _restoredEdictDrafts = null;
   if (GM._savedEdictDrafts) {

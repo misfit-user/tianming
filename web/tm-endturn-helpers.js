@@ -1985,7 +1985,7 @@ function _renderIssueCard(issue) {
   if (issue.category) h += ' \u00B7 ' + escHtml(issue.category);
   if (issue.affectedRegion) h += ' \u00B7 <span style="color:var(--vermillion-300);">' + escHtml(issue.affectedRegion) + '</span>';
   h += '</div>';
-  h += '<div style="font-size:0.82rem;color:var(--txt-s);line-height:1.7;white-space:pre-wrap;">' + escHtml(issue.description) + '</div>';
+  h += '<div style="font-size:0.82rem;color:var(--txt-s);line-height:1.7;white-space:pre-wrap;">' + escHtml(typeof TM !== 'undefined' && TM.MemoryIssueGovernance && TM.MemoryIssueGovernance.describe ? TM.MemoryIssueGovernance.describe(GM, issue) : issue.description) + '</div>';
   // 选项按钮(若有 choices 且 pending)
   _tmNormIssueChoices(issue);   // label/consequence → text/desc 兼容归一(绍宋剧本用 label·防回落占位符「选项N」)
   if (isPending && Array.isArray(issue.choices) && issue.choices.length > 0) {
@@ -2156,7 +2156,7 @@ async function _adjudicateIssueOutcomeViaAI(issue, ch) {
   var L = [];
   L.push('你是历史推演的后果裁定者。御前一桩时局要务,君主已作出决断,请裁定这个决断引发的【硬核可信的即时连锁后果】。');
   L.push('');
-  L.push('【要务】' + (issue.title || '') + (issue.description ? '：' + issue.description : ''));
+  L.push('【要务】' + (issue.title || '') + (issue.description ? '：' + (typeof TM !== 'undefined' && TM.MemoryIssueGovernance && TM.MemoryIssueGovernance.describe ? TM.MemoryIssueGovernance.describe(GM, issue) : issue.description) : ''));
   if (issue.category) L.push('【类别】' + issue.category);
   if (issue.affectedRegion) L.push('【涉及】' + issue.affectedRegion);
   L.push('【陛下决断】' + (ch.text || '') + (ch.desc ? '·' + ch.desc : ''));

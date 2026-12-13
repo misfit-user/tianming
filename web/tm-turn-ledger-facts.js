@@ -303,7 +303,44 @@
     return '\n【本回合账目实变（成文依据·数目以此为准）】\n' + body + '\n' + RULE + '\n';
   }
 
+  // 问天已生效的直改不会再进待办指令。只把可核对的本回合变更交给成文，不重放命令、原话或后台数据。
+  function playerNarrative(G, turn) {
+    var lines = ['【人称】正文旁白统一第三人称，按本局实际身份称名或用代词，不默认主角为帝王。对白、引号内独白及 player_inner 可按说话者身份用第一人称，勿把自称带入旁白。'];
+    var pc = TM.Player && TM.Player.getCharacter && TM.Player.getCharacter(G);
+    if (!pc || !pc.id) return lines[0] + '\n';
+    var entries = [];
+    function note(path, op, value) {
+      var row = RESOURCES.find(function(r) { return path === 'guoku.' + r[0]; });
+      if (!row || !Number.isFinite(value) || (op !== 'add' && op !== 'set')) return;
+      entries.push('国库' + row[1] + (op === 'set' ? '设为' : value < 0 ? '减少' : '增加') +
+        (op === 'set' ? value : Math.abs(value)) + unitOf(G.guoku || {}, row[0], ''));
+    }
+    (Array.isArray(G._playerDirectives) ? G._playerDirectives : []).forEach(function(d) {
+      if (!d || d._undone || !d._immediatelyApplied || Number(d.turn) !== Number(turn) ||
+          d._wentianActorId !== pc.id) return;
+      if (Array.isArray(d.operationReceipts) && d.operationReceipts.length) {
+        d.operationReceipts.forEach(function(r) {
+          var result = r && r.result;
+          if (!r || !r.ok || r.rolledBack || r.tool !== 'adjust_treasury' || !r.changed ||
+              !result || !result.verified || !Number.isFinite(result.old) || !Number.isFinite(result.new)) return;
+          note(result.path, 'add', result.new - result.old);
+        });
+        return;
+      }
+      var changes = Array.isArray(d.hardChanges) && d.hardChanges.length ? d.hardChanges : [d.hardChange];
+      changes.forEach(function(x) {
+        if (!x || x._applied !== true || x.value == null || x.value === '') return;
+        var path = global._wtNormalizeHardChangePath ? global._wtNormalizeHardChangePath(x.path) : x.path;
+        note(path, x.op || 'set', Number(x.value));
+      });
+    });
+    if (entries.length) lines.push('【问天已办】' + entries.slice(-6).join('；') +
+      '。当前主角本人已知出自天意，不写成不知来由；旁人未必知情。仅作成文依据，不再次执行或据此虚构税收。');
+    return lines.join('\n') + '\n';
+  }
+
   TM.TurnLedgerFacts = {
+    playerNarrative: playerNarrative,
     block: block,
     _parts: { treasuryLines: treasuryLines, postingLines: postingLines, ledgerFlowLines: ledgerFlowLines, metricLines: metricLines, peopleLines: peopleLines, groupLines: groupLines, unlandedLines: unlandedLines, fmt: fmt }
   };

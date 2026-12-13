@@ -13,4 +13,4 @@ CC0 不重新许可第三方代码、外部数据、史料引文、字体或其�
 - [OpenCC 许可](web/vendor/opencc/LICENSE)
 - [Three.js 许可](web/vendor/three/LICENSE)
 
-《天命》的官方项目名称、标识及官方身份不因本声明获得品牌授权，也不得据此暗示项目方背书。原创源代码及随附技术文档继续采用 [MIT License](LICENSE)。
+《天命》的官方项目名称、标识及官方身份不因本声明获得品牌授权，也不得据此暗示项目方背书。项目方有权另行授权的原创源代码及随附技术文档可任选 [0BSD](LICENSE.0BSD) 或 [MIT](LICENSE)；其他代码保留原许可。

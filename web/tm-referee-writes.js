@@ -300,7 +300,10 @@
     var T = global.TreatySystem;
     return T && typeof T.between === 'function' ? T.between(str(a.name), str(b.name)) : [];
   }
-  function pactText(t) { return str(t.typeName || t.type || '约') + (t.expiryTurn > 0 ? '（至第' + t.expiryTurn + '回合）' : '（不限期）'); }
+  // 一份约一句：叫什么、到哪一回合（约有三处写进来、样子不一，名字、到期照约那本的 nameOf、endOf 认）
+  function pactName(t) { var T = global.TreatySystem; return str(T && typeof T.nameOf === 'function' ? T.nameOf(t) : t.typeName || t.type) || '约'; }
+  function pactEnd(t) { var T = global.TreatySystem, end = T && typeof T.endOf === 'function' ? T.endOf(t) : t.expiryTurn; return end > 0 ? end : 0; }
+  function pactText(t) { var end = pactEnd(t); return pactName(t) + (end ? '（至第' + end + '回合）' : '（不限期）'); }
   THINGS.pair = function(ref) {
     var two = str(ref).split('|');
     if (two.length !== 2) return null;
@@ -392,7 +395,7 @@
   // 写口拿到的工具箱
   var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
     facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, pairKey: keyOfPair, relationOf: relationOf,
-    warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactText: pactText };
+    warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪

@@ -646,12 +646,24 @@ var TreatySystem = (function() {
     });
   }
 
+  // 约有三处写进 GM.treaties，样子不一：约那本自己（createTreaty：typeName、active、expiryTurn，0 是不限期）；议约签成
+  //   （tm-faction-diplomacy.js：同上，再添 status、expiresTurn）；势力自行结约（tm-faction-action-engine.js：title、from/to、
+  //   status、expiresTurn，不记 active、expiryTurn，type 记的是关系种类）。认名字、到期、死活三样都照三种写法认
+  //   （界面 ui/adapter/realm.js 的盟约那栏同此）。以前只认约那本自己那种：自行结约的约到期、已止也照样算活着，名字取成关系种类
+  var DEAD = /^(broken|expired|ended|dissolved)$/;
   function _treatyTypeName(t) {
-    return (t && (t.typeName || t.name || t.type)) || '条约';
+    return (t && (t.title || t.typeName || t.name || t.type)) || '条约';
+  }
+
+  // 到第几回合止：expiryTurn、expiresTurn 哪个记了认哪个；都没记（或记 0）的不限期，回 0
+  function _treatyEnd(t) {
+    var end = Number(t && t.expiryTurn) > 0 ? Number(t.expiryTurn) : Number(t && t.expiresTurn);
+    return end > 0 ? end : 0;
   }
 
   function _isTreatyActive(t) {
-    return !!t && t.active !== false && (!t.expiryTurn || GM.turn<t.expiryTurn);
+    var end = _treatyEnd(t);
+    return !!t && t.active !== false && !DEAD.test(t.status) && (!end || GM.turn < end);
   }
 
   /**
@@ -674,7 +686,7 @@ var TreatySystem = (function() {
   function cleanExpired() {
     if (!Array.isArray(GM.treaties)) return;
     GM.treaties = GM.treaties.filter(function(t) {
-      if (t.active!==false && t.expiryTurn > 0 && GM.turn >= t.expiryTurn) {
+      if (t.active!==false && !DEAD.test(t.status) && _treatyEnd(t) > 0 && GM.turn >= _treatyEnd(t)) {
         var parties = _treatyParties(t);
         t.active=false;t.status='expired';
         try{addEB('外交', (parties.length ? parties.join('与') : '一项条约') + '的' + _treatyTypeName(t) + '到期解除');}catch(_notifyError){}
@@ -712,7 +724,7 @@ var TreatySystem = (function() {
     treaties.forEach(function(t) {
       var parties = _treatyParties(t);
       if (parties.length < 2) return;
-      var remaining = t.expiryTurn > 0 ? '剩' + (t.expiryTurn - GM.turn) + '回合' : '永久';
+      var remaining = _treatyEnd(t) > 0 ? '剩' + (_treatyEnd(t) - GM.turn) + '回合' : '永久';
       lines.push('  ' + parties.join('↔') + ' ' + _treatyTypeName(t) + ' (' + remaining + ')');
     });
     return lines.length > 1 ? lines.join('\n') : '';
@@ -738,7 +750,9 @@ var TreatySystem = (function() {
     });
   }
 
-  return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection };
+  // nameOf、endOf：约的名字、到第几回合止（0 不限期），照三种写法读，给别处用（裁判的现值）
+  return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection,
+    nameOf:_treatyTypeName, endOf:_treatyEnd };
 })();
 
 // 注册条约清理

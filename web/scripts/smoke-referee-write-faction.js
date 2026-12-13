@@ -929,19 +929,24 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     c.GM._warTruces = { truces: { [['后金', '明'].sort().join('|')]: 15 } }; // 旧档照名号记的停战（至第 15 回合）
     c.TreatySystem.createTreaty('nonaggression', { id: 'f-hj', name: '后金' }, { id: 'f-ming', name: '明' });
     c.TreatySystem.createTreaty('trade', '后金', '明');
+    // 势力自行结约记的（tm-faction-action-engine.js 的样子：title、from/to、status、expiresTurn，type 是关系种类）：到期的不算
+    c.GM.treaties.push({ id: 'n-0', turn: 1, from: '后金', to: '明', title: '旧约', type: 'alliance', status: 'active', expiresTurn: 4 },
+      { id: 'n-1', turn: 2, from: '后金', to: '明', title: '辽东息兵之约', type: 'alliance', status: 'active', expiresTurn: 20 });
     c.events.length = 0;
     const d = direct(c, 'diplomacy');
-    eq(pairNow(c, 'pair:后金|明'), '后金〔f-hj〕与明〔f-ming〕：关系 -40（hostile）；后金对玩家那一方 -60；停战期至第15回合；约：互不侵犯（至第17回合）、互市（至第17回合）');
+    eq(pairNow(c, 'pair:后金|明'), '后金〔f-hj〕与明〔f-ming〕：关系 -40（hostile）；后金对玩家那一方 -60；停战期至第15回合；约：互不侵犯（至第17回合）、互市（至第17回合）、辽东息兵之约（至第20回合）');
     const r = d.call({ faction: '后金', other: '明', kind: '宣战', casusBelli: '边境争端', reason: '己巳之变', breach: '皇太极以明廷屡失信，不顾和约南下' });
-    need(r.changed && r.text === '后金向明宣战，由头「边境争端」。背约：停战之期（本至第15回合）作废，毁了互不侵犯（至第17回合）、互市（至第17回合），记在后金名下。\n记在 m1「甲」下。', r.text || r.reason);
-    eq(c.GM.treaties.map((t) => [t.typeName, t.active, t.status, t.brokenBy]), [['互不侵犯', false, 'broken', '后金'], ['互市', false, 'broken', '后金']]);
+    need(r.changed && r.text === '后金向明宣战，由头「边境争端」。背约：停战之期（本至第15回合）作废，毁了互不侵犯（至第17回合）、互市（至第17回合）、辽东息兵之约（至第20回合），记在后金名下。\n记在 m1「甲」下。', r.text || r.reason);
+    eq(c.GM.treaties.map((t) => [c.TreatySystem.nameOf(t), t.active !== false, t.status, t.brokenBy || '']),
+      [['互不侵犯', false, 'broken', '后金'], ['互市', false, 'broken', '后金'], ['旧约', true, 'active', ''], ['辽东息兵之约', false, 'broken', '后金']]);
     eq([c.WarWeightSystem.truceUntil('后金', '明'), wars(c)], [0, [['后金', '明', 'border', '边境争端', 5, 12, false]]]);
     eq(pairNow(c, 'pair:后金|明'), '后金〔f-hj〕与明〔f-ming〕：关系 -40（hostile）；后金对玩家那一方 -60；交战：后金以「边境争端」为由向明宣战（第5回合起）');
-    eq(c.events, ['外交：后金废除了与明的互不侵犯，信誉受损', '外交：后金废除了与明的互市，信誉受损', '违约：后金背弃与明的停战之期（本至第15回合）',
+    eq(c.events, ['外交：后金废除了与明的互不侵犯，信誉受损', '外交：后金废除了与明的互市，信誉受损', '外交：后金废除了与明的辽东息兵之约，信誉受损', '违约：后金背弃与明的停战之期（本至第15回合）',
       '外交：后金以"边境争端"为由向明宣战', '〔开战〕{"attacker":"后金","defender":"明","reason":"己巳之变"}']);
     const e = plain(d.w.book.of('m1'))[0];
     eq([e.field, e.breach, e.broke, e.row.breach], ['faction_war_declare', '皇太极以明廷屡失信，不顾和约南下', { truceUntil: 15, pacts: [
-      { type: 'nonaggression', typeName: '互不侵犯', expiryTurn: 17, text: '互不侵犯（至第17回合）' }, { type: 'trade', typeName: '互市', expiryTurn: 17, text: '互市（至第17回合）' }] },
+      { type: 'nonaggression', typeName: '互不侵犯', expiryTurn: 17, text: '互不侵犯（至第17回合）' }, { type: 'trade', typeName: '互市', expiryTurn: 17, text: '互市（至第17回合）' },
+      { type: 'alliance', typeName: '辽东息兵之约', expiryTurn: 20, text: '辽东息兵之约（至第20回合）' }] },
       '皇太极以明廷屡失信，不顾和约南下']);
     // 停战期过了的（到期那回合起）不算背约；看一眼现值不动停战那本（不像 hasTruce 顺手清过期的）
     c.WarWeightSystem.addTruce('土默特', '科尔沁', 2);

@@ -4961,8 +4961,8 @@
     },
     {
       "path": "tm-feudal-warfare.js",
-      "sha256": "aaa1720f1ed503bd408292d5ca4e41968d3fbe287f25dcad6a98e77eb2ee9be2",
-      "size": 58786
+      "sha256": "a7293e71ce050f5238de3440ac27d4295faccde2bc8ab5772b6719ba0d2ced47",
+      "size": 60006
     },
     {
       "path": "tm-feudal.js",
@@ -6031,13 +6031,13 @@
     },
     {
       "path": "tm-referee-write-faction.js",
-      "sha256": "6526c3123246cd82502828b7f69f0304301db637b93b4ccf5189725509da5020",
-      "size": 63068
+      "sha256": "cfb2de336763bd0cebedabb690552c77d91ed9ec0818eddda3db366db6ffd886",
+      "size": 62989
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "2705fdce14d4b990ff04744cea53c3086cace518143ef6d6c936332cf0dd8270",
-      "size": 45495
+      "sha256": "36569413eb70117393de09b4254e90fb98d6a57136cbd762e088c30d774d1846",
+      "size": 45957
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6226,7 +6226,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "5327b3efff843d22156464ebfba34f2b7045fdf23af816b967f1e42e3b809a6a",
+      "sha256": "b1f5009d70183d24f39176afbe52ba11cb8e2e6eef237a06e2ea020e323da118",
       "size": 170694
     },
     {

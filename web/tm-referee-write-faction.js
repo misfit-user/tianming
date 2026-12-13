@@ -672,7 +672,7 @@
     return {
       keys: [kit.pairKey(a, b)], a: a, b: b, kind: '宣战', reason: reason, war: 'declare',
       cb: { id: str(cb.id), name: str(cb.name) }, cbGiven: !!cbIn, until: until, breach: breach,
-      pacts: pacts.map(function(t) { return { type: str(t.type), typeName: str(t.typeName || t.type), expiryTurn: t.expiryTurn || 0, text: kit.pactText(t) }; })
+      pacts: pacts.map(function(t) { return { type: str(t.type), typeName: kit.pactName(t), expiryTurn: kit.pactEnd(t), text: kit.pactText(t) }; })
     };
   }
 
@@ -775,13 +775,13 @@
     var pact = kit.pactsBetween(a2, b2).filter(function(t) { return t.type === 'truce'; }).pop();
     var lines = [kit.facLabel(a2) + '与' + kit.facLabel(b2) + '讲和，了结战事' + (L.wars.length > 1 ? L.wars.length + '场' : '') + '：' +
       L.wars.map(function(w) { return w.text; }).join('，') + '。'];
-    var pn = str(pact.typeName || pact.type); // 剧本的条约表自定名字的（「罢兵之约」）不再缀之约
-    lines.push('停战期至第' + until + '回合；立「' + pn + '」' + (/约$/.test(pn) ? '' : '之约') + (pact.expiryTurn > 0 ? '，至第' + pact.expiryTurn + '回合' : '，不限期') + '。');
+    var pn = kit.pactName(pact), pe = kit.pactEnd(pact); // 剧本的条约表自定名字的（「罢兵之约」）不再缀之约
+    lines.push('停战期至第' + until + '回合；立「' + pn + '」' + (/约$/.test(pn) ? '' : '之约') + (pe ? '，至第' + pe + '回合' : '，不限期') + '。');
     return {
       ok: true, changed: true, text: lines.join(''),
       entry: {
         sides: sidesOf(kit, a, b), kind: '讲和', ended: L.wars, truceUntil: until,
-        pact: { type: str(pact.type), typeName: str(pact.typeName || pact.type), expiryTurn: pact.expiryTurn || 0 }, row: row
+        pact: { type: str(pact.type), typeName: pn, expiryTurn: pe }, row: row
       }
     };
   }

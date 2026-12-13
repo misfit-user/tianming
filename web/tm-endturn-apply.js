@@ -382,10 +382,11 @@
     var fac = (typeof _fuzzyFindFac === 'function' ? _fuzzyFindFac(fc.name) : null) || findFacByName(fc.name);
     if (!fac) return;
     var mine = _tmIsPlayerFaction(fac);
-    // 记 0 的照 0 起算，没记、不是数的照 50（同立国、灭亡那两段）
-    var _num50 = function(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : 50; };
+    // 记 0 的照 0 起算，没记、不是数的照 50（同立国、灭亡那两段）；对玩家那一方的关系没记、不是数的照 0 起算
+    //   （天启官方剧本记「未定」，旧档有记成字串的：拿字串去加，「未定」加成 NaN 写进去，「-30」加成「-3010」交好反压到 -100）
+    var _numOr = function(v, d) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : d; };
     if (fc.strength_delta) {
-      var oldS = _num50(fac.strength);
+      var oldS = _numOr(fac.strength, 50);
       var _strClamp = (typeof _getModeParams === 'function') ? _getModeParams().strengthClamp * 2 : 20;
       var _sd = clamp(parseInt(fc.strength_delta)||0, -_strClamp, _strClamp);
       // W2a \u786C\u62A4\u680F\uFF1A\u672C\u56DE\u5408\u8BE5\u52BF\u529B\u5B9E\u529B\u5DF2\u7531\u4F1A\u6218 reactor \u7ED3\u7B97\uFF08_battleSettledFactions\u00B7prompt \u5DF2\u544A\u77E5\u300C\u519B\u52A1\u5DF2\u7ED3\u7B97\u00B7\u52FF\u91CD\u590D\u6263\u300D\uFF09\uFF0C
@@ -401,10 +402,10 @@
       }
     }
     if (fc.economy_delta) {
-      fac.economy = clamp(_num50(fac.economy) + clamp(parseInt(fc.economy_delta)||0, -20, 20), 0, 100);
+      fac.economy = clamp(_numOr(fac.economy, 50) + clamp(parseInt(fc.economy_delta)||0, -20, 20), 0, 100);
     }
     if (fc.playerRelation_delta) {
-      fac.playerRelation = clamp((fac.playerRelation || 0) + clamp(parseInt(fc.playerRelation_delta)||0, -30, 30), -100, 100);
+      fac.playerRelation = clamp(_numOr(fac.playerRelation, 0) + clamp(parseInt(fc.playerRelation_delta)||0, -30, 30), -100, 100);
     }
     if (how && how.noFall && fac.strength <= 0 && !fac.destroyed && !mine) return 'would fall';
     // 势力覆灭级联（在所有delta处理完毕后检查）

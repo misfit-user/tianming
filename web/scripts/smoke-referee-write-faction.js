@@ -811,6 +811,20 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(rel(c, '后金', '明').slice(0, 2), [-100, -100]);
   });
 
+  await test('对玩家那一方的关系记的不是数的（天启官方剧本记「未定」、旧档记成字串）照数起算：交好不再反压到 -100，也不写进 NaN（Codex 12-13 审出）', async () => {
+    const c = load();
+    relWorld(c);
+    const d = direct(c, 'diplomacy');
+    fac(c, '后金').playerRelation = '-30'; // 旧档记成字串
+    const a = d.call({ faction: '后金', other: '明', kind: '交好', degree: '重', reason: '遣使议和' });
+    need(a.changed && a.text.startsWith('后金与明·关系 -40 → -30（交好·重）。后金对玩家那一方 -30 → -20。\n记在'), a.text || a.reason);
+    eq(fac(c, '后金').playerRelation, -20);
+    fac(c, '后金').playerRelation = '未定'; // 天启官方剧本：十个势力对玩家那一方记「未定」
+    const b = d.call({ faction: '明', other: '后金', kind: '交好', degree: '中', reason: '开关互市', again: '另一桩' });
+    need(b.changed && b.text.startsWith('明与后金·关系 -30 → -25（交好·中）。后金对玩家那一方 未记 → 5。\n记在'), b.text || b.reason);
+    eq(fac(c, '后金').playerRelation, 5);
+  });
+
   await test('和战同件同向先不落：同两方同方向再写拦下（两方写反了也算同两方），列出已落那笔；写明另一笔照落；反方向照落', async () => {
     const c = load();
     relWorld(c);

@@ -160,7 +160,10 @@ export function createReconcile(deps) {
     // 和战·宣战、讲和：战事那本（GM.activeWars），连同停战期、两方之间的约。回写里没有这两段（过回合照 faction_events 的字眼转），
     // 落法是新写的；这两个字段只有裁判的写口给
     { flag: '_landFactionWarDeclare', field: 'faction_war_declare', land: 'landFactionWarDeclare', what: 'faction war declare' },
-    { flag: '_landFactionWarPeace', field: 'faction_war_peace', land: 'landFactionWarPeace', what: 'faction war peace' }
+    { flag: '_landFactionWarPeace', field: 'faction_war_peace', land: 'landFactionWarPeace', what: 'faction war peace' },
+    // 和战·立约、毁约：盟约那本（GM.treaties）。同宣战、讲和，落法新写，这两个字段只有裁判的写口给
+    { flag: '_landFactionPactMake', field: 'faction_pact_make', land: 'landFactionPactMake', what: 'faction pact make' },
+    { flag: '_landFactionPactBreak', field: 'faction_pact_break', land: 'landFactionPactBreak', what: 'faction pact break' }
   ];
   function _applyFlaggedFaction(aiOutput, applied, eachRow) {
     if (!aiOutput) return 0;

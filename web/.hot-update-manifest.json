@@ -3126,8 +3126,8 @@
     },
     {
       "path": "generated/tm-ai-change-applier.bundle.js",
-      "sha256": "c9472c3af1e9f2497e08256a971a675c677a99b508ac51bf3028cdb83127fbcd",
-      "size": 410849
+      "sha256": "12879064d9460f601d19108cc802ca6d04362c75a4e8dd309dbd35142051276a",
+      "size": 411244
     },
     {
       "path": "icon.png",
@@ -3626,8 +3626,8 @@
     },
     {
       "path": "modules/ai-change-applier/reconcile.js",
-      "sha256": "3d9ab075272a19aaf7bdb9b1fb253677e78e4ffe3948e76bcd7180c121777d15",
-      "size": 121441
+      "sha256": "c637781fd47b8e4b6f28f2cb9e57a6aed02979f017573adb90a0f412e158f63c",
+      "size": 121830
     },
     {
       "path": "modules/ai-change-applier/validators.js",
@@ -4666,8 +4666,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "66e7bc787a59dad2ef07024cce2f385ccc0985e811455f260c8bdc3e4f54054e",
-      "size": 335159
+      "sha256": "743e7ee31a76565046a0309363f92db5a38e86cfc00f6626bc9af270cf37d7a3",
+      "size": 338073
     },
     {
       "path": "tm-endturn-core.js",
@@ -4961,8 +4961,8 @@
     },
     {
       "path": "tm-feudal-warfare.js",
-      "sha256": "a7293e71ce050f5238de3440ac27d4295faccde2bc8ab5772b6719ba0d2ced47",
-      "size": 60006
+      "sha256": "f90a75b7fbe793fc073a4b9f7f493b24f7b06fbabe3bdac17d1f09b6b0d0afa8",
+      "size": 60635
     },
     {
       "path": "tm-feudal.js",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "tm-referee-write-faction.js",
-      "sha256": "cfb2de336763bd0cebedabb690552c77d91ed9ec0818eddda3db366db6ffd886",
-      "size": 62989
+      "sha256": "21a6b4795f46aba20a0333c27ea2d16ff86714814ea37da24aa7ebf57ce86ac3",
+      "size": 71581
     },
     {
       "path": "tm-referee-writes.js",
@@ -6226,7 +6226,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b1f5009d70183d24f39176afbe52ba11cb8e2e6eef237a06e2ea020e323da118",
+      "sha256": "6104841ee350535748faded7168afa7736b73e8c6ad7959ba89b4202b054be54",
       "size": 170694
     },
     {

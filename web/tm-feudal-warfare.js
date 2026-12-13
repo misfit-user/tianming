@@ -591,13 +591,20 @@ var TreatySystem = (function() {
     return builtin ? (_match(types, builtin.name) || _entry(builtin)) : null;
   }
 
+  // 这一局认的条约种类：剧本的表（整理过的抄本），再添内置里剧本的表没有同名的那几种（立约认得的都在里头）
+  function types() {
+    var own = _getTypeTemplates();
+    return own.concat(BUILTIN.filter(function(b) { return !_match(own, b.name); }).map(_entry));
+  }
+
   /**
-   * 创建条约
+   * 创建条约。months 是约期几个月（0 不限期），不给照条约表
    */
-  function createTreaty(typeId, partyA, partyB, terms) {
+  function createTreaty(typeId, partyA, partyB, terms, months) {
     var template = _template(typeId);
     if (!template) return null;
-    var durationTurns = template.durationMonths > 0 ? ((typeof turnsForMonths==='function') ? turnsForMonths(template.durationMonths) : template.durationMonths) : 0;
+    var span = months != null && months !== '' && Number(months) >= 0 ? Number(months) : template.durationMonths;
+    var durationTurns = span > 0 ? ((typeof turnsForMonths==='function') ? turnsForMonths(span) : span) : 0;
 
     var treaty = {
       id: uid(),
@@ -750,9 +757,10 @@ var TreatySystem = (function() {
     });
   }
 
-  // nameOf、endOf：约的名字、到第几回合止（0 不限期），照三种写法读，给别处用（裁判的现值）
+  // nameOf、endOf：约的名字、到第几回合止（0 不限期），照三种写法读，给别处用（裁判的现值）；
+  // types、typeOf：这一局认的条约种类，照编号或名字认一种（认法同立约，认不出回 null；回的是抄本）
   return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection,
-    nameOf:_treatyTypeName, endOf:_treatyEnd };
+    nameOf:_treatyTypeName, endOf:_treatyEnd, types:types, typeOf:_template };
 })();
 
 // 注册条约清理

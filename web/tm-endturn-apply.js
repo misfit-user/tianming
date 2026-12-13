@@ -491,6 +491,12 @@
     return true;
   }
   ns.landFactionWarDeclare = _tmLandFactionWarDeclare;
+  // 两方之间的战事（照名号，不分攻守）：讲和了结它们，立约在交战的不立
+  function _tmWarsBetween(a, b) {
+    return (GM.activeWars || []).filter(function(w) {
+      return w && (w.attacker === a && w.defender === b || w.attacker === b && w.defender === a);
+    });
+  }
   // 讲和（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarPeace）。
   //   照外交成约那条（tm-faction-diplomacy.js 的 lodge）：两方之间的战事都 CasusBelliSystem.endWar（上停战期，长短照那场战事的理由），
   //   再立一份停战之约（TreatySystem.createTreaty；两方有编号的照 {id,name} 记，约文照行上的 terms，没写的是缘由）。两方之间没有战事的不落。
@@ -498,9 +504,7 @@
   function _tmLandFactionWarPeace(row) {
     if (!row || !row.from || !row.to) return 'missing sides';
     if (typeof CasusBelliSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
-    var wars = (GM.activeWars || []).filter(function(w) {
-      return w && (w.attacker === row.from && w.defender === row.to || w.attacker === row.to && w.defender === row.from);
-    });
+    var wars = _tmWarsBetween(row.from, row.to);
     if (!wars.length) return 'no war between them';
     if (wars.some(function(w) { return w.id == null || w.id === ''; })) return 'war without id';
     // 两方之间记着几场的（旧档两向各记一场的），停战期照最长的那场：endWar 每场各上一次停战、后上的盖前上的，短的先了结
@@ -511,6 +515,38 @@
     return pact ? true : 'truce pact not made';
   }
   ns.landFactionWarPeace = _tmLandFactionWarPeace;
+  // 立约（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionPactMake）；过回合的回写不调它
+  //   （照旧照 faction_events 里的字眼转去 TreatySystem.createTreaty）。两方照名号（有编号的照 {id,name} 记），约的种类 pact 照本局的
+  //   条约表认（编号或名字），约期 months 几个月（0 不限期），不写照条约表；约文照行上的 terms，没写的是缘由。两方在交战的不落
+  //   （先讲和）。立了约，势力上记的盟友照约那本刷一遍（同议约签成、毁约：TreatySystem.onChange）。落了回 true
+  function _tmLandFactionPactMake(row) {
+    if (!row || !row.from || !row.to) return 'missing sides';
+    if (!row.pact) return 'missing pact';
+    if (typeof TreatySystem === 'undefined') return 'treaty system unavailable';
+    if (_tmWarsBetween(row.from, row.to).length) return 'at war';
+    var months = row.months != null && row.months !== '' ? Number(row.months) : null;
+    if (months != null && !(months >= 0)) return 'bad months';
+    var side = function(name, id) { return id != null && id !== '' ? { id: id, name: name } : name; };
+    var pact = TreatySystem.createTreaty(row.pact, side(row.from, row.fromId), side(row.to, row.toId), row.terms != null ? row.terms : { text: row.reason || '' }, months);
+    if (!pact) return 'pact type unknown';
+    if (typeof TreatySystem.onChange === 'function') TreatySystem.onChange();
+    return true;
+  }
+  ns.landFactionPactMake = _tmLandFactionPactMake;
+  // 毁约（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionPactBreak）。毁约的一方 from、
+  //   另一方 to 照名号，pact 是约名（照约那本的 nameOf 认）：两方之间还在的约里叫这个名字的都毁，记在 from 名下（breakTreaty：
+  //   事件簿记一笔，势力上记的盟友照约那本刷一遍）。两方之间没有叫这个名字的约不落。落了回 true
+  function _tmLandFactionPactBreak(row) {
+    if (!row || !row.from || !row.to) return 'missing sides';
+    if (!row.pact) return 'missing pact';
+    if (typeof TreatySystem === 'undefined') return 'treaty system unavailable';
+    var pacts = TreatySystem.between(row.from, row.to).filter(function(t) { return TreatySystem.nameOf(t) === row.pact; });
+    if (!pacts.length) return 'no such pact';
+    if (pacts.some(function(t) { return t.id == null || t.id === ''; })) return 'pact without id';
+    pacts.forEach(function(t) { TreatySystem.breakTreaty(t.id, row.from); });
+    return true;
+  }
+  ns.landFactionPactBreak = _tmLandFactionPactBreak;
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战，宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、朝贡、互市转立约；停战、讲和的，两方之间有战事
   //   照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），没有战事的只立停战之约。

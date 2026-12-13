@@ -10,8 +10,9 @@ const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('.
 const BEFORE = ['tm-utils.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-membership.js',
   'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
-// 战事那本（tm-feudal-warfare.js）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤、事件总线）之后
-const AFTER = ['tm-feudal-warfare.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js'];
+// 战事那本（tm-feudal-warfare.js）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤、事件总线）之后；议约那本（tm-faction-diplomacy.js）
+// 照游戏里的先后装在它后头（约那本 onChange 接到它的刷盟友：势力上记的盟友照约那本刷），认势力照政事行动那本（tm-political-actions.js）
+const AFTER = ['tm-political-actions.js', 'tm-feudal-warfare.js', 'tm-faction-diplomacy.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js'];
 
 let pass = 0, fail = 0;
 async function test(name, fn) {
@@ -721,8 +722,9 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(said({ other: 'f-hj' }), '两方写的都是后金〔f-hj〕，自己对自己没有和战可言，这笔不落');
     eq(said({ other: '科尔沁' }), '科尔沁〔f-kq〕实力已是 0，照规矩算已覆灭，和战不落');
     eq(said({ faction: '建州旧部' }), '建州旧部〔f-jz〕已覆灭，和战不落');
-    eq(said({ kind: '结盟' }), '哪种要写交好、交恶、宣战、讲和之一，这笔不落');
-    eq(said({ casusBelli: '边境争端', breach: '不顾' }), '交恶只动关系，casusBelli、breach 是宣战写的，这笔不落');
+    eq(said({ kind: '结盟' }), '哪种要写交好、交恶、宣战、讲和、立约、毁约之一，这笔不落');
+    eq(said({ casusBelli: '边境争端', breach: '不顾' }), '交恶不写 casusBelli、breach（casusBelli、breach 是宣战写的），这笔不落');
+    eq(said({ pact: '同盟', months: 12 }), '交恶不写 pact、months（pact 是立约、毁约写的，months 是立约写的），这笔不落');
     eq(said({ degree: '' }), '写了交恶，要写动多少：轻、中、重、极之一，这笔不落');
     eq(said({ reason: ' ' }), '缺缘由，这笔不落');
     need(snap(c) === before, '世界原样');
@@ -904,13 +906,13 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const said = (input) => { const r = d.call(Object.assign({ faction: '后金', other: '明', kind: '宣战', reason: '边衅' }, input)); need(!r.ok && !r.changed, JSON.stringify(r)); return r.reason; };
     eq(said({}), '后金〔f-hj〕与明〔f-ming〕已在交战：明以「天子讨不臣」为由向后金宣战（第3回合起）。宣战不落');
     eq(said({ other: '科尔沁', casusBelli: '吊民伐罪' }), '由头「吊民伐罪」认不出：写本局的宣战理由之一（名字或编号）：平叛讨逆、边境争端、宣称领土、天子讨不臣、武力征服、无端开衅；不写照「无端开衅」。这笔不落');
-    eq(said({ other: '科尔沁', degree: '重' }), '宣战不分轻重，degree 不写（关系要动另写交恶），这笔不落');
+    eq(said({ other: '科尔沁', degree: '重' }), '宣战不写 degree（degree 是交好、交恶写的），这笔不落');
     eq(said({ other: '科尔沁', reason: '' }), '缺缘由，这笔不落');
     eq(said({ other: '科尔沁', breach: '背盟' }), '后金〔f-hj〕与科尔沁〔f-kq〕之间没有约、不在停战期内，宣战不是背约，breach 不写，这笔不落');
     eq(said({ faction: '明', other: '科尔沁' }), '明〔f-ming〕与科尔沁〔f-kq〕之间还有约：互市（至第17回合）。宣战就是背约：真要背约开战，在 breach 写明缘由（谁不顾约、为何）；不背约就不落');
     eq(said({ faction: '科尔沁', other: '东江镇' }), '科尔沁〔f-kq〕与东江镇〔f-dj〕还在停战期内（至第9回合）。宣战就是背约：真要背约开战，在 breach 写明缘由（谁不顾约、为何）；不背约就不落');
     eq(said({ faction: 'f-dj', other: '科尔沁', kind: '讲和' }), '东江镇〔f-dj〕与科尔沁〔f-kq〕之间没有战事，讲和不落（关系要动写交好）');
-    eq(said({ kind: '讲和', degree: '轻', casusBelli: 'border' }), '讲和不写 degree、casusBelli（轻重、由头、背约是别几种的），这笔不落');
+    eq(said({ kind: '讲和', degree: '轻', casusBelli: 'border' }), '讲和不写 degree、casusBelli（degree 是交好、交恶写的，casusBelli 是宣战写的），这笔不落');
     eq(said({ kind: '讲和', reason: '' }), '缺缘由，这笔不落');
     const books = c.CasusBelliSystem;
     c.CasusBelliSystem = undefined; // 战事那本没装上
@@ -1045,6 +1047,176 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     need(a.changed, a.reason);
     const b = d.call({ faction: '后金', other: '科尔沁', kind: '交恶', degree: '中', reason: '科尔沁助明' }, { look: false });
     need(!b.ok && b.reason === '写前先看，这笔先不落。现值：后金〔f-hj〕与科尔沁〔f-kq〕：关系未记；交战：科尔沁应盟与后金开战（第5回合起）（你看过以后它变了，你看到的是：后金〔f-hj〕与科尔沁〔f-kq〕：关系未记）。照现值再写一次就落', b.reason);
+  });
+
+  // ─── 和战·立约、毁约（盟约那本：tm-feudal-warfare.js 的 TreatySystem；势力上记的盟友照议约那本 tm-faction-diplomacy.js 刷，真代码） ───
+  const pacts = (c) => c.GM.treaties.map((t) => [c.TreatySystem.nameOf(t), t.active !== false, t.status || '', t.brokenBy || '']);
+  const allies = (c, ...names) => names.map((n) => plain((fac(c, n).aiStrategy || {}).alliances || []));
+
+  await test('和战·立约经写口落账：种类照本局的条约表认（名字、编号都认），约期不写照条约表、写了照所写（0 是不限期）；两方照编号记，约文是缘由，事件簿记一笔；立了同盟，势力上记的盟友跟着刷；回执写约到哪一回合，现值写约；账簿记立约落账；同种的约已在的没有改动', async () => {
+    const c = load();
+    relWorld(c);
+    c.events.length = 0;
+    const d = direct(c, 'diplomacy');
+    const a = d.call({ faction: '明', other: 'f-kq', kind: '立约', pact: '同盟', reason: '明以岁赏结科尔沁，共御后金' });
+    need(a.changed && a.text === '明与科尔沁立「同盟」之约，至第41回合。\n记在 m1「甲」下。', a.text || a.reason);
+    const t = c.GM.treaties[0];
+    eq([t.type, t.typeName, t.parties, t.expiryTurn, t.terms, t.mutual_defense], ['alliance', '同盟', [{ id: 'f-ming', name: '明' }, { id: 'f-kq', name: '科尔沁' }], 41,
+      { text: '明以岁赏结科尔沁，共御后金' }, true]);
+    eq(c.events, ['外交：明与科尔沁缔结同盟（期限36回合）']);
+    eq(allies(c, '明', '科尔沁', '后金'), [['科尔沁'], ['明'], []]);
+    eq(pairNow(c, 'pair:明|科尔沁'), '科尔沁〔f-kq〕与明〔f-ming〕：关系未记；科尔沁对玩家那一方未记；约：同盟（至第41回合）');
+    eq(plain(d.w.book.of('m1')).map((e) => [e.tool, e.field, e.sides, e.kind, e.pact, e.months, e.row]),
+      [['diplomacy', 'faction_pact_make', [{ id: 'f-ming', name: '明' }, { id: 'f-kq', name: '科尔沁' }], '立约', { type: 'alliance', typeName: '同盟', expiryTurn: 41 }, null,
+        { from: '明', to: '科尔沁', pact: 'alliance', reason: '明以岁赏结科尔沁，共御后金', fromId: 'f-ming', toId: 'f-kq' }]]);
+    // 照编号认；约期照所写：0 是不限期，几个月照折成回合
+    const b = d.call({ faction: '后金', other: '科尔沁', kind: '立约', pact: 'trade', months: 0, reason: '开马市' });
+    need(b.changed && b.text === '后金与科尔沁立「互市」之约，不限期。\n记在 m1「甲」下。', b.text || b.reason);
+    const e = d.call({ faction: '东江镇', other: '后金', kind: '立约', pact: '互不侵犯', months: 24, reason: '毛文龙私与后金通款' });
+    need(e.changed && e.text === '东江镇与后金立「互不侵犯」之约，至第29回合。\n记在 m1「甲」下。', e.text || e.reason);
+    eq(plain(d.w.book.of('m1')).slice(1).map((x) => [x.pact, x.months, x.row.months]), [[{ type: 'trade', typeName: '互市', expiryTurn: 0 }, 0, 0],
+      [{ type: 'nonaggression', typeName: '互不侵犯', expiryTurn: 29 }, 24, 24]]);
+    // 同种的约已在的（两方写反了也算）没有改动
+    const before = snap(c);
+    const same = d.call({ faction: '科尔沁', other: '明', kind: '立约', pact: 'alliance', reason: '再盟' });
+    need(same.ok && !same.changed && same.text === '科尔沁〔f-kq〕与明〔f-ming〕已有同盟（至第41回合），没有改动', JSON.stringify(same));
+    need(snap(c) === before, '没有改动的世界原样');
+    // 势力自行结约记的那种照名字认：type 记的是关系种类，不当约的种类（记着 alliance 的「和亲」不挡立同盟）
+    c.GM.treaties.push({ id: 'n-1', turn: 2, from: '土默特', to: '东江镇', title: '和亲', type: 'alliance', status: 'active', expiresTurn: null });
+    const wed = d.call({ faction: '东江镇', other: '土默特', kind: '立约', pact: 'marriage', reason: '联姻' });
+    need(wed.ok && !wed.changed && wed.text === '东江镇〔f-dj〕与土默特〔f-tm〕已有和亲（不限期），没有改动', JSON.stringify(wed));
+    const ally = d.call({ faction: '东江镇', other: '土默特', kind: '立约', pact: '同盟', reason: '东江镇结土默特为援' });
+    need(ally.changed && ally.text === '东江镇与土默特立「同盟」之约，至第41回合。\n记在 m1「甲」下。', ally.text || ally.reason);
+    eq(d.w.book.size(), 4);
+    // 剧本的条约表只写名字的（绍宋）照名字认，表里没期限的不限期
+    c.P.diplomacyConfig = { treatyTypes: ['岁币', '互市'] };
+    const f = d.call({ faction: '明', other: '土默特', kind: '立约', pact: '岁币', reason: '明岁输银币于土默特' });
+    need(f.changed && f.text === '明与土默特立「岁币」之约，不限期。\n记在 m1「甲」下。', f.text || f.reason);
+  });
+
+  await test('立约不落的：种类认不出（列本局的条约表，朝贡不列）、没写；朝贡（宗藩之间的事，归封臣那本）；约期写成负数、小数；两方在交战；缺缘由；写了别几种的参数；盟约那本没装上；同名的势力。世界原样，账簿不记', async () => {
+    const c = load();
+    relWorld(c);
+    c.GM.activeWars.push({ id: 'w-1', attacker: '明', defender: '后金', casusBelli: 'holy', casusBelliName: '天子讨不臣', startTurn: 3, truceMonths: 36 });
+    const d = direct(c, 'diplomacy');
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ faction: '明', other: '科尔沁', kind: '立约', pact: '同盟', reason: '共御后金' }, input)); need(!r.ok && !r.changed, JSON.stringify(r)); return r.reason; };
+    eq(said({ pact: '会盟' }), '约「会盟」认不出：写本局条约表里的一种（名字或编号）：同盟、停战、互不侵犯、共同行动、约定交割、应约事项、和亲、互市。这笔不落');
+    eq(said({ pact: '' }), '立约要写 pact：写本局条约表里的一种（名字或编号）：同盟、停战、互不侵犯、共同行动、约定交割、应约事项、和亲、互市。这笔不落');
+    eq([said({ pact: '朝贡' }), said({ pact: 'tribute' })], ['朝贡是宗藩之间的事，记在封臣那本（称臣），不立成两方的约，这笔不落',
+      '朝贡是宗藩之间的事，记在封臣那本（称臣），不立成两方的约，这笔不落']);
+    eq([said({ months: -3 }), said({ months: 1.5 })], ['约期 months 写几个月（整数，0 是不限期），这笔不落', '约期 months 写几个月（整数，0 是不限期），这笔不落']);
+    eq(said({ other: '后金' }), '明〔f-ming〕与后金〔f-hj〕正在交战：明以「天子讨不臣」为由向后金宣战（第3回合起）。交战中不立约，先讲和（讲和自会立停战之约），这笔不落');
+    eq(said({ reason: '' }), '缺缘由，这笔不落');
+    eq(said({ degree: '轻', casusBelli: 'border', breach: '不顾' }), '立约不写 degree、casusBelli、breach（degree 是交好、交恶写的，casusBelli、breach 是宣战写的），这笔不落');
+    const book = c.TreatySystem;
+    c.TreatySystem = undefined;
+    eq(said({}), '盟约那本没装上，立约不落');
+    c.TreatySystem = book;
+    // 剧本的条约表自定朝贡的（只写名字的也算）照样不立
+    c.P.diplomacyConfig = { treatyTypes: ['朝贡', '岁币'] };
+    eq([said({ pact: '朝贡' }), said({ pact: '会盟' })], ['朝贡是宗藩之间的事，记在封臣那本（称臣），不立成两方的约，这笔不落',
+      '约「会盟」认不出：写本局条约表里的一种（名字或编号）：岁币、同盟、停战、互不侵犯、共同行动、约定交割、应约事项、和亲、互市。这笔不落']);
+    delete c.P.diplomacyConfig;
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+    c.GM.facs.push({ id: 'f-kq2', name: '科尔沁', strength: 5 });
+    eq(said({ other: 'f-kq' }), '另一方：势力册里还有同名的 科尔沁〔f-kq2〕。立约落账照名号认势力，分不清是哪一个，这笔不落');
+  });
+
+  await test('和战·毁约经写口落账：照约名认（两方现值里列的那个，势力自行结约记的照 title 认），叫这个名字的都毁，记在毁约那一方名下，事件簿记一笔；同盟毁了，势力上记的盟友跟着刷；回执写毁了什么、还剩哪几份约；停战之约毁了，停战期照旧（宣战仍是背约）；账簿记毁约落账', async () => {
+    const c = load();
+    relWorld(c);
+    const d = direct(c, 'diplomacy');
+    need(d.call({ faction: '明', other: '科尔沁', kind: '立约', pact: '同盟', reason: '共御后金' }).changed);
+    const m = d.call({ faction: '明', other: '科尔沁', kind: '立约', pact: '互市', reason: '开马市' }); // 两方已有别的约：回执照新立的那份写
+    need(m.changed && m.text === '明与科尔沁立「互市」之约，至第17回合。\n记在 m1「甲」下。', m.text || m.reason);
+    c.events.length = 0;
+    const r = d.call({ faction: '科尔沁', other: '明', kind: '毁约', pact: '同盟', reason: '奥巴受后金厚赂，背明' });
+    need(r.changed && r.text === '科尔沁毁了与明的同盟（至第41回合），记在科尔沁名下。还在的约：互市（至第17回合）。\n记在 m1「甲」下。', r.text || r.reason);
+    eq(pacts(c), [['同盟', false, 'broken', '科尔沁'], ['互市', true, '', '']]);
+    eq(c.events, ['外交：科尔沁废除了与明的同盟，信誉受损']);
+    eq(allies(c, '明', '科尔沁'), [[], []]);
+    eq(plain(d.w.book.of('m1')).slice(2).map((e) => [e.field, e.sides, e.kind, e.broke, e.truceUntil, e.row]),
+      [['faction_pact_break', [{ id: 'f-kq', name: '科尔沁' }, { id: 'f-ming', name: '明' }], '毁约', [{ type: 'alliance', typeName: '同盟', expiryTurn: 41, text: '同盟（至第41回合）' }], 0,
+        { from: '科尔沁', to: '明', pact: '同盟', reason: '奥巴受后金厚赂，背明' }]]);
+    // 势力自行结约记的（title、from/to、status、expiresTurn）照 title 认；同名的几份都毁
+    c.GM.treaties.push({ id: 'n-1', turn: 2, from: '东江镇', to: '后金', title: '辽东息兵之约', type: 'alliance', status: 'active', expiresTurn: 20 },
+      { id: 'n-2', turn: 3, from: '后金', to: '东江镇', title: '辽东息兵之约', type: 'friendly', status: 'active', expiresTurn: null });
+    c.events.length = 0;
+    const s = d.call({ faction: '东江镇', other: '后金', kind: '毁约', pact: '辽东息兵之约', reason: '毛文龙复归明廷' });
+    need(s.changed && s.text === '东江镇毁了与后金的辽东息兵之约（至第20回合）、辽东息兵之约（不限期），记在东江镇名下。\n记在 m1「甲」下。', s.text || s.reason);
+    eq(c.events, ['外交：东江镇废除了与后金的辽东息兵之约，信誉受损', '外交：东江镇废除了与后金的辽东息兵之约，信誉受损']);
+    eq(pacts(c).slice(2), [['辽东息兵之约', false, 'broken', '东江镇'], ['辽东息兵之约', false, 'broken', '东江镇']]);
+    // 停战之约毁了，停战期照旧：宣战仍是背约
+    c.GM.activeWars.push({ id: 'w-1', attacker: '后金', defender: '明', casusBelli: 'border', casusBelliName: '边境争端', startTurn: 3, truceMonths: 12 });
+    need(d.call({ faction: '明', other: '后金', kind: '讲和', reason: '议和' }).changed);
+    const u = d.call({ faction: '后金', other: '明', kind: '毁约', pact: '停战', reason: '皇太极不认和议' });
+    need(u.changed && u.text === '后金毁了与明的停战（至第17回合），记在后金名下。两方的停战期照旧至第17回合（停战期另记，不随约毁）。\n记在 m1「甲」下。', u.text || u.reason);
+    const v = d.call({ faction: '后金', other: '明', kind: '宣战', reason: '再犯' });
+    need(!v.ok && v.reason === '后金〔f-hj〕与明〔f-ming〕还在停战期内（至第17回合）。宣战就是背约：真要背约开战，在 breach 写明缘由（谁不顾约、为何）；不背约就不落', v.reason);
+  });
+
+  await test('毁约不落的：两方之间没有约；没有叫这个名字的约、没写哪份（列还在的约）；缺缘由；写了约期等别几种的参数；盟约那本没装上。世界原样，账簿不记', async () => {
+    const c = load();
+    relWorld(c);
+    c.TreatySystem.createTreaty('trade', { id: 'f-ming', name: '明' }, { id: 'f-kq', name: '科尔沁' });
+    c.GM.treaties.push({ id: 'n-0', turn: 1, from: '明', to: '科尔沁', title: '旧盟', type: 'alliance', status: 'active', expiresTurn: 4 }); // 已到期的不算还在
+    const d = direct(c, 'diplomacy');
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ faction: '明', other: '科尔沁', kind: '毁约', pact: '互市', reason: '闭关' }, input)); need(!r.ok && !r.changed, JSON.stringify(r)); return r.reason; };
+    eq(said({ faction: '土默特', other: '东江镇' }), '土默特〔f-tm〕与东江镇〔f-dj〕之间没有约，毁约不落');
+    eq(said({ pact: '同盟' }), '明〔f-ming〕与科尔沁〔f-kq〕之间没有「同盟」。还在的约：互市（至第17回合）。这笔不落');
+    eq(said({ pact: '旧盟' }), '明〔f-ming〕与科尔沁〔f-kq〕之间没有「旧盟」。还在的约：互市（至第17回合）。这笔不落');
+    eq(said({ pact: '' }), '毁约要写 pact：毁哪份约（约名）。还在的约：互市（至第17回合）。这笔不落');
+    eq(said({ reason: '' }), '缺缘由，这笔不落');
+    eq(said({ months: 12, breach: '背盟' }), '毁约不写 breach、months（breach 是宣战写的，months 是立约写的），这笔不落');
+    const book = c.TreatySystem;
+    c.TreatySystem = undefined;
+    eq(said({}), '盟约那本没装上，毁约不落');
+    c.TreatySystem = book;
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('立约、毁约落账器那头自己也查：两方在交战、种类认不出、约期不对、缺约、缺两方、没有这份约、约没编号、盟约那本没装上的不落；毁约毁到半路出错，先毁的那份一并回滚；不设开关的批（过回合的主写回）落账器照旧不落', async () => {
+    const c = load();
+    relWorld(c);
+    c.GM.activeWars.push({ id: 'w-1', attacker: '明', defender: '后金', casusBelli: 'holy', casusBelliName: '天子讨不臣', startTurn: 3, truceMonths: 36 });
+    c.TreatySystem.createTreaty('trade', '明', '科尔沁');
+    c.GM.treaties.push({ parties: ['明', '东江镇'], type: 'nonaggression', typeName: '互不侵犯', active: true }); // 旧档里没编号的约
+    const before = snap(c);
+    const failed = (batch) => plain(c.applyAITurnChanges(Object.assign({ _strictValidation: true, narrative: '' }, batch)).applied.failed).map((f) => f.reason);
+    const make = (row) => failed({ _landFactionPactMake: true, faction_pact_make: [row] });
+    const brk = (row) => failed({ _landFactionPactBreak: true, faction_pact_break: [row] });
+    eq([make({ from: '后金', to: '明', pact: 'alliance' }), make({ from: '明', to: '科尔沁', pact: '会盟' }), make({ from: '明', to: '科尔沁', pact: 'trade', months: -1 }),
+      make({ from: '明', to: '科尔沁' }), make({ from: '明' })],
+    [['faction pact make did not apply: at war'], ['faction pact make did not apply: pact type unknown'], ['faction pact make did not apply: bad months'],
+      ['faction pact make did not apply: missing pact'], ['faction pact make did not apply: missing sides']]);
+    eq([brk({ from: '明', to: '科尔沁', pact: '同盟' }), brk({ from: '明', to: '东江镇', pact: '互不侵犯' }), brk({ to: '科尔沁', pact: '互市' })],
+      [['faction pact break did not apply: no such pact'], ['faction pact break did not apply: pact without id'], ['faction pact break did not apply: missing sides']]);
+    const book = c.TreatySystem;
+    c.TreatySystem = undefined;
+    eq([make({ from: '明', to: '科尔沁', pact: 'alliance' }), brk({ from: '明', to: '科尔沁', pact: '互市' })],
+      [['faction pact make did not apply: treaty system unavailable'], ['faction pact break did not apply: treaty system unavailable']]);
+    c.TreatySystem = book;
+    need(snap(c) === before, '世界原样');
+    // 同名的两份毁到第二份出错：先毁的那份一并回滚（一次原子写）
+    c.TreatySystem.createTreaty('trade', '明', '科尔沁');
+    const twice = snap(c), breakOne = c.TreatySystem.breakTreaty;
+    let n = 0, half = null;
+    c.TreatySystem.breakTreaty = function(id, by) { if (++n === 2) { half = pacts(c).map((p) => p[2]); throw new Error('册籍污损'); } return breakOne(id, by); };
+    const d = direct(c, 'diplomacy');
+    const r = d.call({ faction: '明', other: '科尔沁', kind: '毁约', pact: '互市', reason: '闭关' });
+    c.TreatySystem.breakTreaty = breakOne;
+    need(!r.ok && /册籍污损/.test(r.reason), r.reason);
+    eq(half, ['broken', '', '']);
+    need(snap(c) === twice, '世界原样');
+    eq(d.w.book.size(), 0);
+    // 不设开关的批：这两个字段落账器不认（落账器照旧整理别的几格，约那本不动）
+    const kept = JSON.stringify(plain(c.GM.treaties));
+    c.applyAITurnChanges({ faction_pact_make: [{ from: '东江镇', to: '土默特', pact: 'alliance' }], faction_pact_break: [{ from: '明', to: '科尔沁', pact: '互市' }] });
+    need(JSON.stringify(plain(c.GM.treaties)) === kept, '不设开关的批不落');
   });
 
   console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');

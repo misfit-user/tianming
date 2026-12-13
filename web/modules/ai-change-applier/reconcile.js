@@ -1093,7 +1093,9 @@ export function createReconcile(deps) {
       if (!facRes) return _tmWeakEntityHint('faction_dissolve', 'faction seems not in current known lists: ' + fd.name, fd, facRes);
       var fac = facRes.entity;
       if (!facRes.active) _tmPushAIWeakHint('faction_dissolve', 'faction seems known but not active: ' + fd.name, fd, facRes);
-      if (fac.isPlayer) return _tmGateReason('faction_dissolve', 'player faction cannot dissolve: ' + fd.name, fd);
+      // 玩家那一方照 _tmIsPlayerFaction 认（tm-utils.js：势力上的标记，旧档照玩家资料），同回写那段
+      var mine = typeof global._tmIsPlayerFaction === 'function' ? global._tmIsPlayerFaction(fac, G) : !!fac.isPlayer;
+      if (mine) return _tmGateReason('faction_dissolve', 'player faction cannot dissolve: ' + fd.name, fd);
       if (!(fd.cause || fd.reason)) return _tmGateReason('faction_dissolve', 'missing cause/reason: ' + fd.name, fd);
       if ((fd.cause === 'conquered' || fd.cause === 'absorbed') && fd.conqueror) {
         var conquerorRes = _tmResolveFaction(G, fd.conqueror);

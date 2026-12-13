@@ -52,13 +52,9 @@
     return (x.factionId != null && all.find(function(f) { return f.id === x.factionId; })) ||
       (x.faction && all.find(function(f) { return f.name === x.faction || f.id === x.faction; })) || null;
   }
-  // 玩家那一方的势力：势力上的标记，没有就照玩家信息里写的势力
-  function playerFac() {
-    var all = factions(), f = all.find(function(x) { return x.isPlayer; });
-    if (f) return f;
-    var pi = global.P && global.P.playerInfo, key = pi ? str(pi.factionId || pi.factionName) : '';
-    return key ? all.find(function(x) { return x.id === key || x.name === key; }) || null : null;
-  }
+  // 玩家那一方的势力：照 _tmPlayerFaction 认（tm-utils.js：势力上的标记，旧档照玩家资料里写的势力），同过回合落账那几段
+  function playerFac() { return global._tmPlayerFaction(world(), global.P) || null; }
+  function isPlayerFac(f) { return global._tmIsPlayerFaction(f, world(), global.P); }
   // 党派、阶层局中只记玩家那一方的（开局只留那一方的，web/tm-patches-start.js），剧本没写势力的就是那一方的
   function ledgerSide(x) { return x.factionId != null || x.faction ? facOf(x) : playerFac(); }
   // 地块：各方一棵区划树（GM.adminHierarchy，键是 player、势力编号或势力名），一个节点一块地；子节点照 children、divisions、
@@ -408,7 +404,7 @@
 
   // 写口拿到的工具箱
   var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
-    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, pairKey: keyOfPair, relationOf: relationOf,
+    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, isPlayerFac: isPlayerFac, pairKey: keyOfPair, relationOf: relationOf,
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText };
 

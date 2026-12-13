@@ -300,7 +300,7 @@
     if (!Array.isArray(GM.facs)) return;
     var fObj = GM.facs.find(function(f){return f.name === fd.name;});
     if (!fObj) return;
-    if (fObj.isPlayer) { addEB('势力', '【拒绝】不得在 faction_dissolve 中灭玩家势力'); return; }
+    if (_tmIsPlayerFaction(fObj)) { addEB('势力', '【拒绝】不得在 faction_dissolve 中灭玩家势力'); return; } // 旧档势力上没有标记的照玩家资料认（tm-utils.js）
     fObj._dissolvedTurn = GM.turn;
     fObj._dissolveCause = fd.cause;
     // 征服者处理
@@ -375,11 +375,13 @@
   //   （设 _landFactionChanges，web/modules/ai-change-applier/core.js）。落了回 true；缺名、认不出势力，不落；
   //   实力落到 0 的覆灭注销不了（生命周期入口没装上、势力没编号）抛错。how.noFall 是落账器给裁判的写口设的：这一笔把实力压到 0 的
   //   不落、回 'would fall'（整批回滚）——亡国只经写口「灭亡」；过回合的回写不给，照旧覆灭。
-  //   玩家那一方（isPlayer）不因消长覆灭，同灭亡那段不得灭玩家势力（终局只认玩家之死）：实力压不到 0、止于 1，已是 0 的不注销
+  //   玩家那一方（_tmIsPlayerFaction：势力上的标记，旧档照玩家资料）不因消长覆灭，同灭亡那段不得灭玩家势力（终局只认玩家之死）：
+  //   实力压不到 0、止于 1，已是 0 的不注销
   function _tmLandFactionChanges(fc, how) {
     if (!fc.name) return;
     var fac = (typeof _fuzzyFindFac === 'function' ? _fuzzyFindFac(fc.name) : null) || findFacByName(fc.name);
     if (!fac) return;
+    var mine = _tmIsPlayerFaction(fac);
     // 记 0 的照 0 起算，没记、不是数的照 50（同立国、灭亡那两段）
     var _num50 = function(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : 50; };
     if (fc.strength_delta) {
@@ -394,7 +396,7 @@
       }
       _sd = _sdG;
       if (_sd !== 0) {
-        fac.strength = clamp(oldS + _sd, fac.isPlayer ? Math.min(1, oldS) : 0, 100); // 玩家那一方止于 1（原已不到 1 的照原数）
+        fac.strength = clamp(oldS + _sd, mine ? Math.min(1, oldS) : 0, 100); // 玩家那一方止于 1（原已不到 1 的照原数）
         recordChange('factions', fc.name, 'strength', oldS, fac.strength, fc.reason || 'AI\u63A8\u6F14');
       }
     }
@@ -404,10 +406,10 @@
     if (fc.playerRelation_delta) {
       fac.playerRelation = clamp((fac.playerRelation || 0) + clamp(parseInt(fc.playerRelation_delta)||0, -30, 30), -100, 100);
     }
-    if (how && how.noFall && fac.strength <= 0 && !fac.destroyed && !fac.isPlayer) return 'would fall';
+    if (how && how.noFall && fac.strength <= 0 && !fac.destroyed && !mine) return 'would fall';
     // 势力覆灭级联（在所有delta处理完毕后检查）
     // [Slice D/F\u00B72026-05-10] \u8D70 TM.FactionMembership.dissolveFaction \u4E09\u6863\u8F6C\u5C01\u7B56\u7565
-    if (fac.strength <= 0 && !fac.destroyed && !fac.isPlayer) {
+    if (fac.strength <= 0 && !fac.destroyed && !mine) {
       fac.destroyed = true;
       addEB('\u52BF\u529B\u52A8\u6001', fc.name + '\u5DF2\u8986\u706D\uFF1A' + (fc.reason || ''));
       if (typeof GameEventBus !== 'undefined') GameEventBus.emit('faction:defeated', { name: fc.name, reason: fc.reason || '' });

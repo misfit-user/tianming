@@ -331,7 +331,7 @@
     var got = oneFac(kit, input.faction, '', '灭亡落账');
     if (!got.it) return { stop: { ok: false, reason: got.reason } };
     var fac = got.it, name = str(fac.name);
-    if (fac.isPlayer || fac === kit.playerFac()) return { stop: { ok: false, reason: kit.facLabel(fac, true) + '是玩家那一方，不许灭：玩家那一方亡了照终局办，不经写口。这笔不落' } };
+    if (kit.isPlayerFac(fac)) return { stop: { ok: false, reason: kit.facLabel(fac, true) + '是玩家那一方，不许灭：玩家那一方亡了照终局办，不经写口。这笔不落' } };
     if (fac.id == null || !str(fac.id)) return { stop: { ok: false, reason: name + '在势力册里没有编号，灭亡落账注销不了，这笔不落' } };
     var how = FALL[str(input.how)];
     if (!how) return { stop: { ok: false, reason: '怎么亡的要写' + Object.keys(FALL).join('、') + '之一，这笔不落' } };
@@ -500,9 +500,9 @@
   function said(v) { return v == null ? '未记' : String(v); }
   // 已覆灭的：标了覆灭的，和实力已是 0 的（游戏别处都当它已灭：给模型的世界写它已覆灭，封臣、宗主也不认它）；
   // 玩家那一方实力 0 不当已灭（不因消长覆灭，见上）。回一句缘由，没覆灭回空串
-  function fallenWhy(fac) {
+  function fallenWhy(fac, kit) {
     var s = numOf(fac.strength);
-    return fac.destroyed ? '已覆灭' : !fac.isPlayer && s != null && s <= 0 ? '实力已是 0，照规矩算已覆灭' : '';
+    return fac.destroyed ? '已覆灭' : !kit.isPlayerFac(fac) && s != null && s <= 0 ? '实力已是 0，照规矩算已覆灭' : '';
   }
 
   function lookFortune(input, kit) {
@@ -514,7 +514,7 @@
       return { stop: { ok: false, reason: '势力册里还有同名的 ' + at.namesakes.map(function(f) { return kit.facLabel(f, true); }).join('；') +
         '。消长落账照名号认势力，分不清是哪一个，这笔不落' } };
     }
-    var gone = fallenWhy(fac);
+    var gone = fallenWhy(fac, kit);
     if (gone) return { stop: { ok: false, reason: kit.facLabel(fac, true) + gone + '，消长不落' } };
     var items = [], same = [];
     for (var i = 0; i < ITEMS.length; i++) {
@@ -526,7 +526,7 @@
       if (!WAY[dir]) return { stop: { ok: false, reason: it.label + '往哪边动写「升」或「降」，这笔不落' } };
       var n = kit.degree(deg);
       if (n == null) return { stop: { ok: false, reason: '写了' + it.label + dir + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落' } };
-      var v = numOf(fac[it.key]), floor = it.key === 'strength' && fac.isPlayer ? 1 : 0; // 玩家那一方的实力止于 1（落账那段）
+      var v = numOf(fac[it.key]), floor = it.key === 'strength' && kit.isPlayerFac(fac) ? 1 : 0; // 玩家那一方的实力止于 1（落账那段）
       if (v != null && (WAY[dir] > 0 ? v >= 100 : v <= floor)) { // 到顶、到底的这一样不动
         same.push(it.label + '已是 ' + v + (WAY[dir] < 0 && floor ? '，玩家那一方压不到 0' : ''));
         continue;
@@ -568,7 +568,7 @@
     var got = L.items.map(function(x) {
       var to = numOf(after[x.it.key]), moved = to != null && x.from != null ? Math.abs(to - x.from) : null;
       var fewer = moved != null && moved < Math.abs(x.by);
-      var floored = fewer && x.it.key === 'strength' && x.by < 0 && after.isPlayer && to <= 1;
+      var floored = fewer && x.it.key === 'strength' && x.by < 0 && kit.isPlayerFac(after) && to <= 1;
       var held = fewer && to > 0 && to < 100;
       var why = floored ? '，玩家那一方实力压不到 0，止于 ' + to : held ? '，此局一笔至多动 ' + moved : '';
       return { x: x, to: to, text: x.it.label + ' ' + said(x.from) + ' → ' + said(to) + '（' + x.dir + '·' + x.deg + why + '）' };
@@ -643,7 +643,7 @@
     var a = one.it, b = two.it;
     if (a === b) return stop('两方写的都是' + kit.facLabel(a, true) + '，自己对自己没有和战可言，这笔不落');
     for (var i = 0; i < 2; i++) {
-      var gone = fallenWhy([a, b][i]);
+      var gone = fallenWhy([a, b][i], kit);
       if (gone) return stop(kit.facLabel([a, b][i], true) + gone + '，和战不落');
     }
     var reason = kit.str(input.reason);

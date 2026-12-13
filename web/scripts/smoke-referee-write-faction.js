@@ -667,6 +667,27 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     need(!!fac(c2, '明') && !fac(c2, '明').destroyed, '明还在');
   });
 
+  await test('旧档的玩家那一方（势力上没有玩家标记，只在玩家资料里记了势力编号）各处一样认（Codex 12-13 审出：消长那段只认标记，实力压到 0 就把它注销了）：回写那段实力止于 1、已是 0 的不注销，回写写灭亡的不落；写口照此回话', async () => {
+    const old = (c) => { delete fac(c, '明').isPlayer; c.P.playerInfo.factionId = 'f-ming'; return c; };
+    const c = old(load());
+    const land = c.TM.Endturn.AI.apply.landFactionChanges;
+    Object.assign(fac(c, '明'), { strength: 3 });
+    eq(land({ name: '明', strength_delta: -10, reason: '流寇四起' }), true);
+    eq([fac(c, '明').strength, !!fac(c, '明').destroyed], [1, false]);
+    Object.assign(fac(c, '明'), { strength: 0 });
+    eq(land({ name: '明', strength_delta: -5, reason: '又败' }), true);
+    eq([fac(c, '明') && fac(c, '明').strength, !!(fac(c, '明') && fac(c, '明').destroyed)], [0, false]);
+    need(c.TM.Endturn.AI.apply.landFactionDissolve({ name: '明', cause: 'collapsed', reason: '天下大乱' }) === undefined, '回写写灭亡的不落');
+    need(!!fac(c, '明') && !fac(c, '明').destroyed && !fac(c, '明')._dissolvedTurn, '明还在');
+    const c2 = old(load());
+    Object.assign(fac(c2, '明'), { strength: 3 });
+    const d = direct(c2, 'fortune');
+    const a = d.call({ faction: '明', strength: '降', strengthDegree: '重', reason: '流寇四起' });
+    need(a.changed && a.text.startsWith('明·实力 3 → 1（降·重，玩家那一方实力压不到 0，止于 1）。'), a.text || a.reason);
+    const b = d.call({ faction: '明', strength: '降', strengthDegree: '轻', reason: '又失一府', again: '另一府' });
+    need(b.ok && !b.changed && b.text === '明实力已是 1，玩家那一方压不到 0，没有改动', JSON.stringify(b));
+  });
+
   await test('消长先看后写：势力没看过就写，这笔先不落，回执给现值（带实力、财力）；看过以后照落', async () => {
     const c = load();
     const d = direct(c, 'fortune');

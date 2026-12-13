@@ -1532,6 +1532,34 @@ function _tmPlayerFactionNames() {
   return out;
 }
 
+// 玩家那一方的势力（一家）：势力上带玩家标记（isPlayer）的那一家；局中没有一家带标记的（旧档），照玩家资料（GM.playerInfo，
+//   没有再看 P.playerInfo）记的势力编号、名号认。过回合落账（消长止于 1、不得灭）、落账器的灭亡闸、裁判的写口都照这一个认
+//   （Codex 12-13 审出：消长那段只认标记，旧档的玩家那一方实力压到 0 就被注销了；裁判那边照玩家资料认，两处不一）
+function _tmPlayerFaction(world, cfg) {
+  var G = world || (typeof GM !== 'undefined' ? GM : null);
+  var facs = G && Array.isArray(G.facs) ? G.facs : [];
+  for (var i = 0; i < facs.length; i++) if (facs[i] && facs[i].isPlayer) return facs[i];
+  var p = cfg || (typeof P !== 'undefined' ? P : null);
+  var infos = [G && G.playerInfo, p && p.playerInfo];
+  for (var j = 0; j < infos.length; j++) {
+    var pi = infos[j];
+    if (!pi || typeof pi !== 'object') continue;
+    var keys = [pi.factionId, pi.factionName];
+    for (var k = 0; k < keys.length; k++) {
+      var key = keys[k] == null ? '' : String(keys[k]).trim();
+      if (!key) continue;
+      for (var m = 0; m < facs.length; m++) {
+        var f = facs[m];
+        if (f && ((f.id != null && String(f.id) === key) || f.name === key)) return f;
+      }
+    }
+  }
+  return null;
+}
+function _tmIsPlayerFaction(fac, world, cfg) {
+  return !!fac && (!!fac.isPlayer || fac === _tmPlayerFaction(world, cfg));
+}
+
 function _tmCleanFactionName(value) {
   return String(value || '').replace(/[\s·\-—_、，。,.()（）【】\[\]]/g, '').replace(/(朝廷|王朝|政权|汗国|幕府|国)$/g, '').trim();
 }

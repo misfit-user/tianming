@@ -1978,6 +1978,17 @@ function _offSyncHoldersFromChars(opts) {
   opts = opts || {};
   if (typeof GM === 'undefined' || !GM || !Array.isArray(GM.officeTree)) return { ok: false };
   if (typeof TM !== 'undefined' && TM.NativeWorld && TM.NativeWorld.enabled(GM)) return TM.NativeWorld.bindOffices(GM);
+  // 旧式附身只改观察角色。按另一方的人物官衔重建全局树，会在读档时抹掉原方的实际占员。
+  // 未能证实树主就保留现册待核；原生和未换方的同步仍走原路径。
+  var fixedOwner = null;
+  if (GM._possessMeta && typeof TM !== 'undefined' && TM.FactionBooks) {
+    var owner = TM.FactionBooks.storageOwner(GM);
+    if (!owner.ok) return { ok: false, skipped: true, reason: owner.code };
+    if (owner.faction !== TM.FactionBooks.playerFactionId(GM)) fixedOwner = owner;
+  }
+  // 换方读档已经迁移原方实册。观察者所在地或人物籍贯都不是重新任命的依据；
+  // 保留实任、过期记录和未确认身份，不从当前人物衔名重填原方座位。
+  if (fixedOwner && opts.importSeats) return { ok: true, skipped: true, realm: fixedOwner.name, reason: 'possessed-office-restore-preserved' };
   var declaredTreasury=_offDeclaredPublicTreasury(GM);
   // 签名守卫:渲染高频调用·状态未变则跳过重算(perf)
   if (opts.ifChanged && !opts.dedupChars) {
@@ -1996,7 +2007,7 @@ function _offSyncHoldersFromChars(opts) {
   }
   if (opts.dedupChars) _offDedupGMChars();
   var chars = _offDedupCharsByName(GM.chars || []);
-  var realm = _offResolveRealmFaction(chars);
+  var realm = fixedOwner ? fixedOwner.name : _offResolveRealmFaction(chars);
 
   // 先移除上轮派生的动态部门(每次重建)
   GM.officeTree = GM.officeTree.filter(function(d){ return !d || !d._offDynamic; });
@@ -2057,7 +2068,9 @@ function _offSyncHoldersFromChars(opts) {
   var claimsByChar = {};         // stable identity key -> [claim index]
   chars.forEach(function(c){
     if (!c || c.alive === false) return;
-    if (!_offCharInRealm(c, realm)) return;
+    if (fixedOwner && c.factionId != null && String(c.factionId).trim()) {
+      if (String(c.factionId).trim() !== fixedOwner.faction) return;
+    } else if (!_offCharInRealm(c, realm)) return;
     if (_offIsSovereign(c)) return;
     var titles = _offGetCharOfficeTitles(c);
     titles.forEach(function(t, i){

@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "f50d9d464fe11e39e1c32bb73df1eafa7518590301e727092537894c63c3a68b",
-      "size": 106023
+      "sha256": "12610eb7422a451d27131d48e8a18783b552676fe1566b6307442227f2f27eda",
+      "size": 106143
     },
     {
       "path": "INDEX.md",
@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "3e70064952cc47f7ca17d584b865873771ccd5fee1268b7ea20885637307e44d",
-      "size": 404967
+      "sha256": "8ea69c72dd1de07ec6f4a06924d5039d1128ebc095af69fe859761a4b57b3ac8",
+      "size": 406075
     },
     {
       "path": "styles.css",
@@ -4845,6 +4845,11 @@
       "size": 92122
     },
     {
+      "path": "tm-faction-books.js",
+      "sha256": "1340071162c9d9681a2c2d63c82017c9f9f36942d52db1d9fd9229247f31401b",
+      "size": 13761
+    },
+    {
       "path": "tm-faction-derived-cohesion.js",
       "sha256": "014e180273d4b9f947cf0a1d6f503989095e16d0e90a9fdf7f79fe0ccba1efb8",
       "size": 6700
@@ -4943,6 +4948,11 @@
       "path": "tm-faction-npc-settings.js",
       "sha256": "7574f4dfeaba9ee1987687f3425a4e1986d4620b2daca887976ce52556118e73",
       "size": 5899
+    },
+    {
+      "path": "tm-faction-offices.js",
+      "sha256": "2ee1b416df85426d61c745b59e0be047b5f25866beb3b7b9a4c4a9d5de45d8c4",
+      "size": 9463
     },
     {
       "path": "tm-faction-paradigm.js",
@@ -5816,8 +5826,8 @@
     },
     {
       "path": "tm-office-system.js",
-      "sha256": "e43e71813315841ffff91ff2704a2a51a377ae27dce696f2f5fb41fa637dac08",
-      "size": 128102
+      "sha256": "baeb315ea7cb584fd4c4d6c30bb7471c07313e8ee606d859d8ab4e34fe6c593b",
+      "size": 129171
     },
     {
       "path": "tm-office-tenure.js",
@@ -6241,8 +6251,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fd3e03bf97876a703bf1ced51aaa820f07a4c8a809f1f893af800ffe0ab64da2",
-      "size": 171130
+      "sha256": "f75e4dd07f305b96a701d062555cbd1a4cb93e3b2b656be7b8b175549e59e8de",
+      "size": 171483
     },
     {
       "path": "tm-start-selector.js",

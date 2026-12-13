@@ -102,6 +102,9 @@ const ALLOW_LINES = [
   { file: 'tm-patches-start.js', match: /ch\.factionId\s*=\s*f\.id/ },
   { file: 'tm-patches-start.js', match: /ch\.faction\s*=\s*f2\.name/ },
   { file: 'tm-patches-start.js', match: /ch\.faction\s*=\s*byId\[ch\.factionId\]\.name/ },
+  // tm-referee-write-army.js·裁判的写口 army 改隶：row 是交给落账器 army_changes 那段的改军单(不是军本身)·
+  // 真改归属在 tm-ai-change-army.js 经 TM.FactionMembership.assignArmy 落
+  { file: 'tm-referee-write-army.js', match: /else if \(L\.kind === '改隶'\) row\.faction = str\(L\.fac\.name\);/ },
 ];
 
 function scanFile(filePath, source, results) {

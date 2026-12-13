@@ -1,7 +1,8 @@
 // tm-referee-write-army.js — 裁判的写口：军（推演两分·推2b-3）
 //
 // 军一组两个写口：army（一支军的事）、battle（一场仗，往后那刀）（规划稿推2b-3「军怎么拆」）。army 一个写口，几种按刀加，同和战：
-// 参数的样子各种一样（哪支军、哪种、缘由），其余看哪种要，写口查；别几种的参数写了的不落。这里有军务一：调往、换帅、改隶。
+// 参数的样子各种一样（哪支军、哪种、缘由），其余看哪种要，写口查；别几种的参数写了的不落。这里有军务一：调往、换帅、改隶；
+// 军务三：整顿。
 // 各方的军一样对待，玩家那一方也照这个写口办。
 //
 // 落法：折成 army_changes 的一条，经 applyAITurnChanges 在一次原子写里落。落账器那段 army_changes（诏令、奏疏、问对、朝会的输出
@@ -17,9 +18,14 @@
 //     他原已统领别的军的，照旧兼领，回执写明。已是主帅的没有改动。
 //   改隶：改归的势力写进 faction，落账经 TM.FactionMembership.assignArmy，照名号认势力：势力册里同名的不落；已覆灭的不落。
 //     主帅照旧记原来那一方，回执写明（人归哪一方另写）。已归那一方的没有改动。
+//   整顿：士气、训练、补给、军心几样（items），各写往哪边动（升、降）、动多少（轻、中、重、极，照推演稿 5.5 的基数折成增减
+//     2、5、10、18），写进 morale_delta 这几个增减，落账照增减落、到 0、100 为止；记的已到顶、到底的那一样没有改动。同一件下
+//     同一支军同一样同方向已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明。掌控先不开：剧本里掌控、私兵度两份
+//     各写各的，落账一改掌控就照补数改写私兵度，等军的旧账那边归一（docs/jun-jiuzhang-20261213/prompt.md A4）。
 // 没了的军（覆没、溃散、降、兵数记成 0 的）不落。军令承接的军（晚唐，commandChain.mode 是 receipt：调兵、换帅、改隶要发令、
-// 候军中回报）这三种先不落，回执写明，军令回报那刀接上（落账那段碰上它只立一道候复的令、不调不换，写口这里先拦下）。
-// 先看后写的现值是「军」一类（键照编号）：驻地、去处，所属、主帅在称呼里；换帅另看新主帅。
+// 候军中回报）调往、换帅、改隶这三种先不落，回执写明，军令回报那刀接上（落账那段碰上它只立一道候复的令、不调不换，写口这里
+// 先拦下）；整顿不经军令（军令承接那本只管主帅、去处、驻地、所属），照落。
+// 先看后写的现值是「军」一类（键照编号）：驻地、去处、整顿那几样，所属、主帅在称呼里；换帅另看新主帅。
 // 落账器那段不传本回合的变动表（recordChange），过回合的回写那段传；裁判接进管线（推3）时再看要不要补。
 // 结案核不做：校验器现在的扫法扫不到调兵、换帅。
 (function(global) {
@@ -28,17 +34,22 @@
   var Referee = TM.Referee = TM.Referee || {};
   if (!Referee.Writes) throw new Error('tm-referee-write-army.js 要装在 tm-referee-writes.js 之后');
 
-  var KINDS = ['调往', '换帅', '改隶'];
+  var KINDS = ['调往', '换帅', '改隶', '整顿'];
+  // 要经军令承接的几种（tm-command-authority.js 的 FIELDS：主帅、去处、驻地、所属）
+  var ORDERED = ['调往', '换帅', '改隶'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { destination: ['调往'], commander: ['换帅'], to: ['改隶'] };
+  var OWN = { destination: ['调往'], commander: ['换帅'], to: ['改隶'], items: ['整顿'], again: ['整顿'] };
+  var WAY = { '升': 1, '降': -1 };
   // 落账回的为什么没落（applyAIArmyChange 回的 reason，「…: 名字」冒号前那段），说成中文；认不得的照原样
   var SAID = { 'army not found': '认不出这支军', 'missing army name': '缺军名', 'commander not found': '认不出新主帅', 'commander is dead': '新主帅已殁',
     'army change rejected': '改军没落下', 'conflicting commander mirrors': '主帅写了几个不一样的' };
 
   function stop(reason) { return { stop: { ok: false, reason: reason } }; }
   function same(text) { return { stop: { ok: true, changed: false, text: text } }; }
-  // 写了的几个参数（写的是空白的不算）
-  function given(input, names) { return names.filter(function(n) { return input[n] != null && String(input[n]).trim() !== ''; }); }
+  // 写了的几个参数（写的是空白的、空的单子不算）
+  function given(input, names) {
+    return names.filter(function(n) { var v = input[n]; return Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== ''; });
+  }
   function oddOf(input, kind) {
     var odd = given(input, Object.keys(OWN)).filter(function(n) { return OWN[n].indexOf(kind) < 0; });
     if (!odd.length) return '';
@@ -82,7 +93,7 @@
     var gone = kit.armyGone(a);
     if (gone) return stop(kit.armyLabel(a, true) + gone + '，' + kind + '不落');
     var CA = global.TM && global.TM.CommandAuthority;
-    if (CA && typeof CA.enabled === 'function' && CA.enabled(a)) {
+    if (ORDERED.indexOf(kind) >= 0 && CA && typeof CA.enabled === 'function' && CA.enabled(a)) {
       return stop(kit.armyLabel(a, true) + '调兵、换帅、改隶要经军令：发令、候军中回报（军令承接）。这几种眼下还不落');
     }
     var reason = str(input.reason);
@@ -90,7 +101,8 @@
     var look = { keys: [kit.armyKey(a)], a: a, ref: ref, kind: kind, reason: reason };
     if (kind === '调往') return lookMarch(input, kit, look);
     if (kind === '换帅') return lookCommander(input, kit, look);
-    return lookOwner(input, kit, look);
+    if (kind === '改隶') return lookOwner(input, kit, look);
+    return lookDrill(input, kit, look);
   }
 
   // 调往：有地块的先照行军那本算一遍路（只算不写），没有地块的照各方区划认去处
@@ -156,12 +168,38 @@
     return look;
   }
 
+  // 整顿：哪几样往哪边动、动多少，轻重照推演稿 5.5 的基数折成增减；记的已到顶、到底的那一样没有改动。报增减（moves）：
+  // 同一件下同一支军同一样同方向已落过一笔的，框架先不落（疑似重复）
+  function lookDrill(input, kit, look) {
+    var str = kit.str, a = look.a, list = input.items, names = kit.armyStats.map(function(s) { return s.label; });
+    if (!Array.isArray(list) || !list.length) return stop('整顿要写 items：哪几样（' + names.join('、') + '）往哪边动、动多少。这笔不落');
+    var items = [], stuck = [], got = {};
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i] || {}, what = str(x.what), dir = str(x.dir), deg = str(x.degree);
+      var st = kit.armyStats.filter(function(s) { return s.label === what; })[0];
+      if (!st) return stop('items 第 ' + (i + 1) + ' 样写的是「' + what + '」：整顿只写' + names.join('、') + '，这笔不落');
+      if (got[what]) return stop(what + '写了两样，一样只写一回，这笔不落');
+      got[what] = true;
+      if (!WAY[dir]) return stop(what + '往哪边动写「升」或「降」，这笔不落');
+      var n = kit.degree(deg);
+      if (n == null) return stop('写了' + what + dir + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落');
+      var v = kit.num(a[st.key]);
+      if (v != null && (WAY[dir] > 0 ? v >= 100 : v <= 0)) { stuck.push(what + '已是 ' + v); continue; } // 到顶、到底的这一样不动
+      items.push({ st: st, dir: dir, deg: deg, by: WAY[dir] * n, from: v });
+    }
+    if (!items.length) return same(kit.armyLabel(a, true) + stuck.join('，') + '，没有改动');
+    look.items = items; look.stuck = stuck;
+    look.moves = items.map(function(x) { return { what: kit.armyKey(a) + '·' + x.st.label, dir: WAY[x.dir], text: str(a.name) + x.st.label + x.dir + '（' + x.deg + '）' }; });
+    return look;
+  }
+
   function runArmy(input, kit, how) {
     var L = how.look, str = kit.str, a = L.a, row = { name: L.ref, reason: L.reason };
     var before = { label: kit.armyLabel(a, true), side: kit.facOf(a) };
     if (L.kind === '调往') row.destination = L.to;
     else if (L.kind === '换帅') row.commander = str(L.who.name);
-    else row.faction = str(L.fac.name);
+    else if (L.kind === '改隶') row.faction = str(L.fac.name);
+    else L.items.forEach(function(x) { row[x.st.key + '_delta'] = x.by; });
     var landed = kit.applyField('army_changes', JSON.parse(JSON.stringify(row)));
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
     var b = againOf(kit, a), entry = { army: { id: b.id != null ? b.id : null, name: str(b.name) }, kind: L.kind, row: row };
@@ -183,6 +221,16 @@
       if (whoSide !== armySide) text += name + '是' + kit.sideOf(who) + '那一方的人，落账只改主帅、不动他归哪一方。';
       if (L.also.length) text += name + '原已统领' + L.also.map(function(x) { return kit.armyLabel(x, true); }).join('、') + '，照旧兼领。';
       entry.from = L.was; entry.to = { id: who.id != null ? who.id : null, name: name };
+    } else if (L.kind === '整顿') {
+      // 落了以后读实数：动得比轻重少的是到了 0、100 为止（落账钳在 0～100）
+      var moved = L.items.map(function(x) {
+        var to = kit.num(b[x.st.key]), edge = x.from != null && to != null && Math.abs(to - x.from) < Math.abs(x.by) ? '，到 ' + (x.by > 0 ? 100 : 0) + ' 为止' : '';
+        return { x: x, to: to, text: x.st.label + ' ' + (x.from == null ? '未记' : x.from) + ' → ' + (to == null ? '未记' : to) + '（' + x.dir + '·' + x.deg + edge + '）' };
+      });
+      text = kit.armyLabel(b, true) + '·' + moved.map(function(m) { return m.text; }).join('；') + '。' +
+        (L.stuck.length ? L.stuck.join('，') + '，' + (L.stuck.length > 1 ? '这几样' : '这一样') + '没有改动。' : '');
+      entry.items = moved.map(function(m) { return { what: m.x.st.label, dir: m.x.dir, degree: m.x.deg, from: m.x.from, to: m.to }; });
+      entry.unchanged = L.stuck.slice();
     } else {
       var c = kit.commanderOf(b), cm = c ? kit.find('char', c) : null;
       text = before.label + '：由' + (before.side ? str(before.side.name) : '无所属') + '改隶' + str(L.fac.name) + '。';
@@ -201,19 +249,36 @@
       '换帅：commander 写新主帅（编号或全名），要在世，下狱、被俘的不落，名册里同名的分不清，不落；别的方的人也认，只改主帅、' +
       '不动他归哪一方；他原已统领别的军的照旧兼领，回执写明。' +
       '改隶：to 写改归的势力（编号或全名），已覆灭的不落，势力册里同名的分不清，不落；主帅照旧记原来那一方（人归哪一方另写）。' +
+      '整顿：items 写几样，每样写哪样（' + Referee.Writes.ARMY_STATS.join('、') + '）、往哪边动（升、降）、动多少（轻、中、重、极，折成增减 2、5、10、18），' +
+      '到 0、100 为止，已到顶、到底的那一样没有改动；同一件下同一支军同一样同方向已落过一笔的，再写先不落（疑似重复），' +
+      '真是另一笔在 again 写明缘由。掌控眼下不在这里改。' +
       'army 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的军都认，玩家那一方也照办；' +
-      '没了的军（覆没、溃散、降、兵已打光）不落；要经军令承接的军（调兵、换帅、改隶要发令、候军中回报）这几种眼下不落。' +
+      '没了的军（覆没、溃散、降、兵已打光）不落；要经军令承接的军（调兵、换帅、改隶要发令、候军中回报）调往、换帅、改隶眼下不落，整顿照落。' +
       '回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
       type: 'object',
       properties: {
         army: { type: 'string', description: '哪支军：编号或全名' },
         side: { type: 'string', description: '哪一方的军（势力编号或全名）；可缺，写了只在那一方里认' },
-        kind: { type: 'string', enum: KINDS, description: '哪种：调往、换帅、改隶' },
+        kind: { type: 'string', enum: KINDS, description: '哪种：' + KINDS.join('、') },
         destination: { type: 'string', description: '调往的去处：舆图上的地名。只有调往写' },
         commander: { type: 'string', description: '新主帅：编号或全名。只有换帅写' },
         to: { type: 'string', description: '改归哪个势力：编号或全名。只有改隶写' },
-        reason: { type: 'string', description: '缘由：这回合为什么调、换、改隶，前因后果' },
+        items: {
+          type: 'array', minItems: 1, maxItems: 4, description: '整顿哪几样，一样一条。只有整顿写',
+          items: {
+            type: 'object',
+            properties: {
+              what: { type: 'string', enum: Referee.Writes.ARMY_STATS, description: '哪样' },
+              dir: { type: 'string', enum: Object.keys(WAY), description: '往哪边动' },
+              degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '动多少：轻、中、重、极，折成 2、5、10、18' }
+            },
+            required: ['what', 'dir', 'degree'],
+            additionalProperties: false
+          }
+        },
+        reason: { type: 'string', description: '缘由：这回合为什么调、换、改隶、整顿，前因后果' },
+        again: { type: 'string', description: '整顿：这件下已落过同一支军同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次犒赏、又一场败仗……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
       },
       required: ['army', 'kind', 'reason'],

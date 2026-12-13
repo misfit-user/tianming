@@ -215,7 +215,7 @@
   // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字），两方是「pair:编号|编号」（排了序），
   // 军是「army:编号」（没编号的用名字）。
   // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
-  // 军是驻地、去处（军务一），往后各写口照用到的加
+  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三），往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch);
@@ -241,7 +241,7 @@
   }
   THINGS.fac = function(ref) { var f = find('fac', ref); return f.it ? { key: keyOfFac(f.it), text: nowOfFaction(f.it) } : null; };
   // 军（军务一，推2b-3）：「army:编号」（没编号的用名字）。现值写驻地、去处（在途的写往哪、约几日到，受阻的写为敌所阻），
-  // 所属、主帅在称呼里；没了的写怎么没的。兵数等军务二加
+  // 整顿那几样（军务三），所属、主帅在称呼里；没了的写怎么没的。兵数等军务二加
   function keyOfArmy(a) { return 'army:' + str(a.id != null ? a.id : a.name); }
   // 军没了：「军没了」现有五种记法（覆没 destroyed，溃散 disbanded 或 state 记 disbanded，降 state 记 surrendered，从册里删掉的
   // 认不出），兵数记成 0、什么也没标的（电脑自算的仗打光了）也算没了。没了回一句，没没回空串
@@ -265,9 +265,15 @@
     if (o) return '正往' + str(o.toName) + (o.blocked ? '，为敌所阻（敌驻' + str(o.blocked.regionName) + '），止步待命' : '，约 ' + M.daysLeft(o) + ' 日到');
     return str(a.destination) ? '正往' + str(a.destination) : '';
   }
+  // 整顿那几样（军务三）：士气、训练、补给、军心。掌控先不写：剧本里掌控、私兵度两份各写各的，落账一改掌控就照补数改写私兵度，
+  // 等军的旧账那边归一（docs/jun-jiuzhang-20261213/prompt.md A4）。没记的写未记（落账照它自己的缺省起算）
+  var ARMY_STATS = [{ key: 'morale', label: '士气' }, { key: 'training', label: '训练' }, { key: 'supply', label: '补给' }, { key: 'loyalty', label: '军心' }];
+  // 记的是数的照数；没记、不是数的回 null
+  function numOf(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : null; }
+  function statsOf(a) { return ARMY_STATS.map(function(s) { var v = numOf(a[s.key]); return s.label + (v == null ? '未记' : ' ' + v); }).join('，'); }
   function nowOfArmy(a) {
     var gone = armyGone(a), go = gone ? '' : marchOf(a);
-    return armyLabel(a, true) + '：' + (gone || whereOf(a)) + (go ? '，' + go : '');
+    return armyLabel(a, true) + '：' + (gone || whereOf(a) + (go ? '，' + go : '') + '；' + statsOf(a));
   }
   THINGS.army = function(ref) { var f = find('army', ref); return f.it ? { key: keyOfArmy(f.it), text: nowOfArmy(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
@@ -431,7 +437,7 @@
     facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, isPlayerFac: isPlayerFac, pairKey: keyOfPair, relationOf: relationOf,
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
-    armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, commanderOf: commanderOf, facOf: facOf };
+    armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
@@ -661,5 +667,6 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE) };
+  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
+    ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

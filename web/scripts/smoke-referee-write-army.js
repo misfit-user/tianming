@@ -4,7 +4,7 @@
 // 真落账代码（写回入口的打包、改军那本、行军那本、舆图认地、军令承接）和裁判的循环一起装进 vm，桩模型照脚本调写口。
 // 假舆图：甲城—乙城 255 公里、乙城—丙城 300、丙城—丁城 255；戊城不通路（同 smoke-army-region-march.js）。
 // 断言世界真的变了、回执写的是落账以后的实数、落了的那笔记在它办的那件下；认不出、同名、已殁、下狱、已覆灭、没了的军、
-// 要经军令的军都不落，世界原样。
+// 要经军令的军都不落，世界原样。整顿（军务三）照轻重折成增减、到 0、100 为止，同件同向先不落。
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
@@ -51,8 +51,9 @@ function world(opts) {
       { id: 'f-kq', name: '科尔沁', strength: 0 }
     ],
     armies: [
-      { id: 'a-gn', name: '关宁军', faction: '明', commander: '袁崇焕', commanderId: 'c-ycw', soldiers: 20000, composition: foot(20000), garrison: '甲城', location: '甲城' },
-      { id: 'a-dj', name: '东江军', faction: '明', commander: '毛文龙', commanderId: 'c-mwl', soldiers: 15000, composition: foot(15000), garrison: '乙城', location: '乙城' },
+      // 照官方剧本：士气、训练、军心多半记了，补给多半没记
+      { id: 'a-gn', name: '关宁军', faction: '明', commander: '袁崇焕', commanderId: 'c-ycw', soldiers: 20000, composition: foot(20000), garrison: '甲城', location: '甲城', morale: 70, training: 65, loyalty: 75 },
+      { id: 'a-dj', name: '东江军', faction: '明', commander: '毛文龙', commanderId: 'c-mwl', soldiers: 15000, composition: foot(15000), garrison: '乙城', location: '乙城', morale: 55, training: 50, loyalty: 60 },
       { id: 'a-hq', name: '两红旗', faction: '后金', commander: '代善', commanderId: 'c-ds', soldiers: 12000, composition: [{ type: '骑兵', count: 12000 }], garrison: '丁城', location: '丁城' },
       { id: 'a-ws', name: '卫所', faction: '明', soldiers: 90000, dispersed: true, garrison: '各地卫所', location: '各地卫所' },
       { id: 'a-fm', name: '覆没之师', faction: '明', soldiers: 0, destroyed: true, garrison: '丙城', location: '丙城' },
@@ -152,7 +153,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     await s.close();
     eq(plain(r.stop).reason, 'done');
     const peeks = plain(f.run.receipts()).filter((x) => x.tool === 'peek').map((x) => x.content);
-    need(peeks[0].endsWith('关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城'), peeks[0]);
+    need(peeks[0].endsWith('关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城；士气 70，训练 65，补给未记，军心 75'), peeks[0]);
     const rows = plain(f.run.receipts()).filter((x) => x.tool === 'army');
     eq(rows.map((x) => x.tag), ['已落']);
     // 810 公里，日行 17 公里，约 47.6 日，照整日记 48 日；一回合 30 日，两回合
@@ -162,7 +163,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.army, e.kind, e.to, e.days, e.path, e.row, e.receipt]),
       [['army', 'army_changes', { id: 'a-gn', name: '关宁军' }, '调往', '丁城', 48, ['甲城', '乙城', '丙城', '丁城'], { name: 'a-gn', reason: '后金屯兵丁城，督师请移师进逼', destination: '丁城' }, 'r3']]);
     const d = direct(c);
-    eq(d.now('army:a-gn'), '关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城，正往丁城，约 48 日到');
+    eq(d.now('army:a-gn'), '关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城，正往丁城，约 48 日到；士气 70，训练 65，补给未记，军心 75');
   });
 
   await test('调往：已在开往那里的、已驻那里的没有改动；改往别处的原令作废，从现在所在重走；各方的军一样调（后金的骑军日行加倍）', async () => {
@@ -191,7 +192,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城', commander: '孙承宗' }),
       [false, false, '调往不写 commander（commander 是换帅写的），这笔不落']);
     eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城', reason: ' ' }), [false, false, '缺缘由，这笔不落']);
-    eq(d.said({ army: 'a-gn', kind: '移防', destination: '乙城' }), [false, false, '哪种要写调往、换帅、改隶之一，这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '移防', destination: '乙城' }), [false, false, '哪种要写调往、换帅、改隶、整顿之一，这笔不落']);
     need(snap(c) === before, '不落的世界不动');
   });
 
@@ -224,7 +225,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.from, e.to, e.row]),
       [['换帅', '袁崇焕', { id: 'c-scz', name: '孙承宗' }, { name: 'a-gn', reason: '督师入朝，孙阁老督师', commander: '孙承宗' }],
         ['换帅', '毛文龙', { id: 'c-ds', name: '代善' }, { name: 'a-dj', reason: '东江降虏，代善领之', commander: '代善' }]]);
-    eq(d.now('army:a-gn'), '关宁军（明·主帅孙承宗）〔a-gn〕：驻甲城');
+    eq(d.now('army:a-gn'), '关宁军（明·主帅孙承宗）〔a-gn〕：驻甲城；士气 70，训练 65，补给未记，军心 75');
   });
 
   await test('换帅不落的：同名的、已殁的、下狱的、认不出的不落；已是主帅的没有改动，世界原样', async () => {
@@ -256,7 +257,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
       [true, true, '东江军（明·主帅毛文龙）〔a-dj〕：由明改隶后金。主帅毛文龙仍记明那一方（人归哪一方另写）。\n记在 m1「甲」下。']);
     eq([army(c, 'a-dj').faction, army(c, 'a-dj').factionId, person(c, '毛文龙').faction], ['后金', 'f-hj', '明']);
     eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.from, e.to, e.row]), [['改隶', '明', '后金', { name: 'a-dj', reason: '毛文龙以东江降后金', faction: '后金' }]]);
-    eq(d.now('army:a-dj'), '东江军（后金·主帅毛文龙）〔a-dj〕：驻乙城');
+    eq(d.now('army:a-dj'), '东江军（后金·主帅毛文龙）〔a-dj〕：驻乙城；士气 55，训练 50，补给未记，军心 60');
     // 玩家那一方实力记成 0 的不当已灭（同势力那几个写口）
     c.GM.facs.find((f) => f.name === '明').strength = 0;
     eq(d.said({ army: '两红旗', kind: '改隶', to: '明', reason: '代善率两红旗来归' })[1], true);
@@ -268,7 +269,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const d = direct(c);
     const before = snap(c);
     eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城' }, { look: false }),
-      [false, false, '写前先看，这笔先不落。现值：关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城（这次对话里你还没看过）。照现值再写一次就落']);
+      [false, false, '写前先看，这笔先不落。现值：关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城；士气 70，训练 65，补给未记，军心 75（这次对话里你还没看过）。照现值再写一次就落']);
     need(snap(c) === before, '先不落的世界不动');
     eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城' }, { look: false })[1], true);
     eq(d.said({ army: 'a-gn', kind: '换帅', commander: '孙承宗' }, { look: false }),
@@ -289,7 +290,54 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
       [true, true, '关宁军（明·主帅袁崇焕）〔a-gn〕接令调往山海关（此局舆图没有地块，不逐块行军，只记去处）。\n记在 m1「甲」下。']);
     eq([army(c, 'a-gn').destination, (c.GM.marchOrders || []).length], ['山海关', 0]);
     eq(d.said({ army: 'a-gn', kind: '调往', destination: '山海关' }), [true, false, '关宁军（明·主帅袁崇焕）〔a-gn〕已在开往山海关途中，没有改动']);
-    eq(d.now('army:a-gn'), '关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城，正往山海关');
+    eq(d.now('army:a-gn'), '关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城，正往山海关；士气 70，训练 65，补给未记，军心 75');
+  });
+
+  await test('整顿经写口落账：几样各照轻重折成增减，回执写前后实数（没记的写未记，落账照它的缺省起算）；现值跟着变；各方的军、军令承接的军都照落', async () => {
+    const c = load();
+    const d = direct(c);
+    const drill = (items) => items.map(([what, dir, degree]) => ({ what, dir, degree }));
+    eq(d.said({ army: '关宁军', kind: '整顿', items: drill([['士气', '升', '中'], ['补给', '升', '轻'], ['军心', '降', '重']]), reason: '犒赏三军、粮秣齐备，然欠饷未清' }),
+      [true, true, '关宁军（明·主帅袁崇焕）〔a-gn〕·士气 70 → 75（升·中）；补给 未记 → 77（升·轻）；军心 75 → 65（降·重）。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-gn').morale, army(c, 'a-gn').training, army(c, 'a-gn').supply, army(c, 'a-gn').loyalty], [75, 65, 77, 65]);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.items, e.unchanged, e.row, e.moves.map((m) => [m.what, m.dir])]),
+      [['整顿', [{ what: '士气', dir: '升', degree: '中', from: 70, to: 75 }, { what: '补给', dir: '升', degree: '轻', from: null, to: 77 }, { what: '军心', dir: '降', degree: '重', from: 75, to: 65 }], [],
+        { name: 'a-gn', reason: '犒赏三军、粮秣齐备，然欠饷未清', morale_delta: 5, supply_delta: 2, loyalty_delta: -10 },
+        [['army:a-gn·士气', 1], ['army:a-gn·补给', 1], ['army:a-gn·军心', -1]]]]);
+    eq(d.now('army:a-gn'), '关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城；士气 75，训练 65，补给 77，军心 65');
+    eq(d.said({ army: '两红旗', kind: '整顿', items: drill([['训练', '升', '极']]) }),
+      [true, true, '两红旗（后金·主帅代善）〔a-hq〕·训练 未记 → 68（升·极）。\n记在 m1「甲」下。']);
+    eq(d.said({ army: '昭义军', kind: '整顿', items: drill([['士气', '降', '轻']]) }),
+      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕·士气 未记 → 58（降·轻）。\n记在 m1「甲」下。']);
+    eq((c.GM.commandOrders || []).length, 0);
+  });
+
+  await test('整顿：同件同向先不落，写明另一笔才落；到 0、100 为止，已到顶的那一样没有改动；写错写漏的不落，世界原样', async () => {
+    const c = load();
+    const d = direct(c);
+    const drill = (items) => items.map(([what, dir, degree]) => ({ what, dir, degree }));
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['士气', '升', '轻']]) })[1], true);
+    const before = snap(c);
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['士气', '升', '重']]) }),
+      [false, false, '疑似重复，这笔先不落：m1 下已落过同一样、同一方向的——x1 army：东江军士气升（轻）。是同一笔就不用再写；真是另一笔，在 again 写明缘由再调']);
+    need(snap(c) === before, '先不落的世界不动');
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['士气', '降', '轻']]) })[1], true); // 反向的不算重复
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['士气', '升', '重']]), again: '再犒一次' }),
+      [true, true, '东江军（明·主帅毛文龙）〔a-dj〕·士气 55 → 65（升·重）。\n记在 m1「甲」下。']);
+    army(c, 'a-dj').training = 98;
+    army(c, 'a-dj').loyalty = 100;
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['训练', '升', '中'], ['军心', '升', '轻']]) }),
+      [true, true, '东江军（明·主帅毛文龙）〔a-dj〕·训练 98 → 100（升·中，到 100 为止）。军心已是 100，这一样没有改动。\n记在 m1「甲」下。']);
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['军心', '升', '轻']]), again: '又一笔' }), [true, false, '东江军（明·主帅毛文龙）〔a-dj〕军心已是 100，没有改动']);
+    const after = snap(c);
+    eq(d.said({ army: '东江军', kind: '整顿' }), [false, false, '整顿要写 items：哪几样（士气、训练、补给、军心）往哪边动、动多少。这笔不落']);
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['掌控', '升', '轻']]) }), [false, false, 'items 第 1 样写的是「掌控」：整顿只写士气、训练、补给、军心，这笔不落']);
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['士气', '升', '轻'], ['士气', '降', '轻']]) }), [false, false, '士气写了两样，一样只写一回，这笔不落']);
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['士气', '涨', '轻']]) }), [false, false, '士气往哪边动写「升」或「降」，这笔不落']);
+    eq(d.said({ army: '东江军', kind: '整顿', items: drill([['士气', '升', '大']]) }), [false, false, '写了士气升，要写动多少：轻、中、重、极之一，这笔不落']);
+    eq(d.said({ army: '东江军', kind: '调往', destination: '甲城', items: drill([['士气', '升', '轻']]), again: '又一笔' }),
+      [false, false, '调往不写 items、again（items 是整顿写的，again 是整顿写的），这笔不落']);
+    need(snap(c) === after, '不落的世界不动');
   });
 
   console.log('[smoke-referee-write-army] ' + pass + ' pass / ' + fail + ' fail');

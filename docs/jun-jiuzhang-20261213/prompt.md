@@ -236,7 +236,10 @@ MilitarySystems.validateBattleResult / consumeBattleResults / findSettledBattle 
 
 // 调动、军令、改隶
 TM.ArmyMarch.usable / start / nearby / contact
+TM.ArmyMarch.plan(army, to, game) / activeOrder(army, game) / daysLeft(order)   // 裁判先算路（只算不写）、读在途的令和还要走几日
+TMMapLocations.enabled(map) / read(entity, 'army', game)                    // 裁判读军驻在哪块
 TM.CommandAuthority.prepare / commit / withoutCommand
+TM.CommandAuthority.enabled(army)                                           // 裁判认哪支军要经军令承接
 TM.FactionMembership.assignArmy(army, faction, opts)
 ```
 

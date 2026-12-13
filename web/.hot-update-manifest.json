@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "f50d9d464fe11e39e1c32bb73df1eafa7518590301e727092537894c63c3a68b",
-      "size": 106023
+      "sha256": "20c69de080a65586b0dac890aff85b723179d4881ea8a14aabce0716c49e212a",
+      "size": 106433
     },
     {
       "path": "INDEX.md",
@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "3e70064952cc47f7ca17d584b865873771ccd5fee1268b7ea20885637307e44d",
-      "size": 404967
+      "sha256": "73f6f8bf3dbc28c1a037c8cc6e9fbe3cfae52586d41c2e8c1bc427d174347f10",
+      "size": 405525
     },
     {
       "path": "styles.css",
@@ -4111,8 +4111,8 @@
     },
     {
       "path": "tm-army-march.js",
-      "sha256": "5720613774612d73d601be078138be2113c104e66c1b9fd61c0e124b63980676",
-      "size": 30250
+      "sha256": "82d79d0989f5d5237b4c3ffa03f7bb88767b7736a4f542bc7925d26dc38402af",
+      "size": 30378
     },
     {
       "path": "tm-army-units.js",
@@ -6040,6 +6040,11 @@
       "size": 63365
     },
     {
+      "path": "tm-referee-write-army.js",
+      "sha256": "da5888596dfeca539849b1f9c4f1c235fd3b026183bd976a4e880b7ea3bd064d",
+      "size": 17378
+    },
+    {
       "path": "tm-referee-write-death.js",
       "sha256": "308d5a7597ea62893bbc0cb5df018b6af399cac7e2042bde26821241b4b5b02e",
       "size": 7958
@@ -6051,8 +6056,8 @@
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "66ee302a1a001e1a46957d2e262ae4d3f1d610b41ba9644e55144f7ac5c3547b",
-      "size": 46547
+      "sha256": "c458f96d9d0b7f39af405df7eb10256a92833a29bb5324137e7a6e02467fc2fc",
+      "size": 49179
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6241,8 +6246,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fd3e03bf97876a703bf1ced51aaa820f07a4c8a809f1f893af800ffe0ab64da2",
-      "size": 171130
+      "sha256": "e9452f30e9187d57ec3d0e6d205e155d4c34b47076f1a797dbe87ca75c316489",
+      "size": 171661
     },
     {
       "path": "tm-start-selector.js",

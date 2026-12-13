@@ -57,7 +57,7 @@ const ROWS = [
   ['relation_changes', '关系', { note: '改的是旧的 GM.rels；剧本的关系没有 name，进不了这张表，这一项几乎落不了' }],
 
   // —— 军 ——
-  ['army_changes', '军'],
+  ['army_changes', '军', { kind: 'army' }],
   ['battleResult', '军'],
   ['armory_procurement', '军', { note: '采买军备（银换军械入武库）' }],
 

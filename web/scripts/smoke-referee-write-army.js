@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+// scripts/smoke-referee-write-army.js — 裁判的写口：军（推演两分·推2b-3 军务一）
+//
+// 真落账代码（写回入口的打包、改军那本、行军那本、舆图认地、军令承接）和裁判的循环一起装进 vm，桩模型照脚本调写口。
+// 假舆图：甲城—乙城 255 公里、乙城—丙城 300、丙城—丁城 255；戊城不通路（同 smoke-army-region-march.js）。
+// 断言世界真的变了、回执写的是落账以后的实数、落了的那笔记在它办的那件下；认不出、同名、已殁、下狱、已覆灭、没了的军、
+// 要经军令的军都不落，世界原样。
+'use strict';
+const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
+
+const BEFORE = ['tm-utils.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
+  'tm-map-route-days.js', 'tm-map-locations.js', 'tm-army-march.js', 'tm-command-authority.js',
+  'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
+  'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
+const AFTER = ['tm-referee-writes.js', 'tm-referee-write-army.js'];
+
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  try { await fn(); pass++; console.log('PASS ' + name); }
+  catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
+}
+
+const edge = (to, km) => ({ to, km });
+const region = (id, name, lon, owner, edges) => ({ id, name, center: [lon * 10, 0], geographicCenter: [100 + lon, 30], owner, currentOwner: owner,
+  routeEdges: edges, neighbors: edges.map((e) => e.to), aliases: [] });
+const foot = (n) => [{ type: '步兵', count: n }];
+// 照官方剧本开出来的局的样子：势力、人、军都有编号，人、军照势力名记归属
+function world(opts) {
+  opts = opts || {};
+  return {
+    turn: 5, _campaignId: 'camp', _timelineId: 'tl',
+    chars: [
+      { id: 'c-zyj', name: '朱由检', isPlayer: true, alive: true, officialTitle: '皇帝', faction: '明' },
+      { id: 'c-ycw', name: '袁崇焕', alive: true, officialTitle: '蓟辽督师', faction: '明' },
+      { id: 'c-scz', name: '孙承宗', alive: true, officialTitle: '大学士', faction: '明' },
+      { id: 'c-mwl', name: '毛文龙', alive: true, officialTitle: '东江总兵', faction: '明' },
+      { id: 'c-qlx', name: '钱龙锡', alive: true, officialTitle: '大学士', faction: '明', imprisoned: true },
+      { id: 'c-wz1', name: '王忠', alive: true, officialTitle: '知县', faction: '明' },
+      { id: 'c-wz2', name: '王忠', alive: true, title: '牛录额真', faction: '后金' },
+      { id: 'c-htj', name: '皇太极', alive: true, title: '大汗', faction: '后金' },
+      { id: 'c-ds', name: '代善', alive: true, title: '大贝勒', faction: '后金' },
+      { id: 'c-nhc', name: '努尔哈赤', alive: false, dead: true, title: '天命汗', faction: '后金' },
+      { id: 'c-zmz', name: '朱梅', alive: true, officialTitle: '节度使', faction: '明' }
+    ],
+    facs: [
+      { id: 'f-ming', name: '明', leader: '朱由检', leaderId: 'c-zyj', isPlayer: true, strength: 80 },
+      { id: 'f-hj', name: '后金', leader: '皇太极', leaderId: 'c-htj', strength: 60 },
+      { id: 'f-cg1', name: '察哈尔', strength: 30 },
+      { id: 'f-cg2', name: '察哈尔', strength: 20 },
+      { id: 'f-tmt', name: '土默特', destroyed: true },
+      { id: 'f-kq', name: '科尔沁', strength: 0 }
+    ],
+    armies: [
+      { id: 'a-gn', name: '关宁军', faction: '明', commander: '袁崇焕', commanderId: 'c-ycw', soldiers: 20000, composition: foot(20000), garrison: '甲城', location: '甲城' },
+      { id: 'a-dj', name: '东江军', faction: '明', commander: '毛文龙', commanderId: 'c-mwl', soldiers: 15000, composition: foot(15000), garrison: '乙城', location: '乙城' },
+      { id: 'a-hq', name: '两红旗', faction: '后金', commander: '代善', commanderId: 'c-ds', soldiers: 12000, composition: [{ type: '骑兵', count: 12000 }], garrison: '丁城', location: '丁城' },
+      { id: 'a-ws', name: '卫所', faction: '明', soldiers: 90000, dispersed: true, garrison: '各地卫所', location: '各地卫所' },
+      { id: 'a-fm', name: '覆没之师', faction: '明', soldiers: 0, destroyed: true, garrison: '丙城', location: '丙城' },
+      // 晚唐那样要经军令承接的军：调兵、换帅、改隶要发令、候军中回报
+      { id: 'a-zy', name: '昭义军', faction: '明', commander: '朱梅', commanderId: 'c-zmz', soldiers: 30000, composition: foot(30000), garrison: '丙城', location: '丙城',
+        commandChain: { mode: 'receipt', custodians: [{ characterId: 'c-zmz', title: '节度使' }] } },
+      // 两支同名的新军（各一方）；落账照名、编号一起认，名字写成别支编号的，照编号认不准
+      { id: 'a-xj1', name: '新军', faction: '明', soldiers: 3000, composition: foot(3000), garrison: '甲城', location: '甲城' },
+      { id: 'a-xj2', name: '新军', faction: '后金', soldiers: 3000, composition: foot(3000), garrison: '丁城', location: '丁城' },
+      { id: 'a-b1', name: 'X9', faction: '明', soldiers: 2000, composition: foot(2000), garrison: '甲城', location: '甲城' },
+      { id: 'x9', name: '甲营', faction: '明', soldiers: 2000, composition: foot(2000), garrison: '甲城', location: '甲城' }
+    ],
+    marchOrders: [],
+    mapData: opts.noMap ? { regions: [] } : {
+      regions: [
+        region('r-a', '甲城', 0, 'f-ming', [edge('r-b', 255)]),
+        region('r-b', '乙城', 1, 'f-ming', [edge('r-a', 255), edge('r-c', 300)]),
+        region('r-c', '丙城', 2, 'f-ming', [edge('r-b', 300), edge('r-d', 255)]),
+        region('r-d', '丁城', 3, 'f-hj', [edge('r-c', 255)]),
+        region('r-e', '戊城', 9, 'f-ming', [])
+      ],
+      locationAreas: [], locationAliases: []
+    },
+    // 各方区划（没有地块的剧本，调往照它认去处）：辽阳两方各有一处
+    adminHierarchy: {
+      'f-ming': { factionId: 'f-ming', divisions: [{ id: 'd-bz', name: '北直隶', children: [{ id: 'd-shg', name: '山海关' }] }, { id: 'd-ly1', name: '辽阳' }] },
+      'f-hj': { factionId: 'f-hj', divisions: [{ id: 'd-ly2', name: '辽阳' }, { id: 'd-sy', name: '沈阳' }] }
+    },
+    parties: [], classes: [], activeProjects: [], activeWars: [], activeDisasters: [], activeEdicts: [], omens: [], religions: [],
+    minxin: { trueIndex: 50, revolts: [] }, guoku: { money: 1000 }, neitang: { money: 500 },
+    _turnReport: [], turnChanges: { variables: [], characters: [] }, memorials: [], currentIssues: [], evtLog: [], _aiMemory: []
+  };
+}
+function load(url, opts) {
+  const events = [];
+  const c = boot(url || 'http://127.0.0.1:9/v1/messages', {
+    before: BEFORE, after: AFTER,
+    globals: { addEB(kind, text) { events.push(kind + '：' + text); }, _dbg() {}, getTSText: () => '', escHtml: String, toast() {} }
+  });
+  c.GM = world(opts);
+  c.P = Object.assign(c.P, { playerInfo: { characterName: '朱由检' } });
+  c.buildIndices();
+  if (!(opts && opts.noMap)) c.GM.armies.forEach((a) => c.TMMapLocations.sync(a, 'army', c.GM)); // 开局照舆图认好各军驻在哪块
+  c.events = events;
+  return c;
+}
+const army = (c, id) => c.GM.armies.find((a) => a.id === id);
+const person = (c, name) => c.GM.chars.find((ch) => ch.name === name);
+const marching = (c) => (c.GM.marchOrders || []).filter((o) => o.status === 'marching').map((o) => [o.armyId, o.toName, o.path.join('→'), o.totalDays, o.totalTurns]);
+// 测试自备的「查」（正式的查的工具是推3 的事）：给模型看一样东西的现值，记进这条对话看过的
+function peek(c) {
+  return {
+    name: 'peek', description: '查', effect: 'read', parameters: { type: 'object', properties: { ref: { type: 'string' } }, required: ['ref'] },
+    handler: (input, ctx) => { const n = c.TM.Referee.Writes.show(ctx, input.ref); return n ? { ok: true, text: n.text } : { ok: false, reason: '认不出「' + input.ref + '」' }; }
+  };
+}
+// 不走循环、直接调写口：开一件，按调用先后编回执号。写之前先把各军、名册上的人看一遍（look: false 不看）
+function direct(c) {
+  const R = c.TM.Referee, w = R.Writes.create();
+  const docket = R.Docket.create([{ title: '甲' }]);
+  docket.activate('m1');
+  const book = R.seenBook(() => true);
+  let seq = 0, round = 0;
+  const lookAll = () => {
+    const ctx = { seen: book.bind('look' + (++round), round) };
+    c.GM.armies.forEach((a) => R.Writes.show(ctx, 'army:' + a.id));
+    c.GM.chars.forEach((ch) => R.Writes.show(ctx, 'char:' + ch.id));
+  };
+  const call = (input, opts) => {
+    const tool = w.tools.find((t) => t.name === 'army');
+    if (!(opts && opts.look === false)) lookAll();
+    const rid = 'x' + (++seq); round++;
+    return plain(tool.handler(input, { docket, round, receiptId: rid, seen: book.bind(rid, round) }));
+  };
+  const said = (input, opts) => { const r = call(Object.assign({ reason: '军情' }, input), opts); return [r.ok, r.changed, r.reason || r.text]; };
+  const now = (ref) => { const n = R.Writes.show({ seen: book.bind('now' + (++round), round) }, ref); return n && n.text; };
+  return { w, call, said, now };
+}
+// 世界的快照：键排了序比
+const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { o[k] = sorted(v[k]); return o; }, {}) : v;
+const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
+
+(async () => {
+  await test('调往经写口落账：查过这支军再写；立行军令从现在所在逐块走，回执写路线、约几日到；账簿记在那件下，现值写在途', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([['open', { id: 'm1' }], ['peek', { ref: 'army:a-gn' }]]),
+      m.use([['army', { army: '关宁军', kind: '调往', destination: '丁城', reason: '后金屯兵丁城，督师请移师进逼' }]]),
+      m.use([['close', { id: 'm1', account: '关宁军开拔往丁城' }]]),
+      m.say('收工。')
+    ]);
+    const c = load(s.url);
+    const w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c)), items: [{ title: '辽东军情' }], firstMessage: '这次推演的案单：\n- m1「辽东军情」' });
+    const r = await f.run.go();
+    noViolations(s);
+    await s.close();
+    eq(plain(r.stop).reason, 'done');
+    const peeks = plain(f.run.receipts()).filter((x) => x.tool === 'peek').map((x) => x.content);
+    need(peeks[0].endsWith('关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城'), peeks[0]);
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'army');
+    eq(rows.map((x) => x.tag), ['已落']);
+    // 810 公里，日行 17 公里，约 47.6 日，照整日记 48 日；一回合 30 日，两回合
+    need(rows[0].content === '【回执 r3·已落】关宁军（明·主帅袁崇焕）〔a-gn〕自甲城开拔，往丁城，经甲城→乙城→丙城→丁城，约 48 日（2 回合）到。\n记在 m1「辽东军情」下。', rows[0].content);
+    eq(marching(c), [['a-gn', '丁城', '甲城→乙城→丙城→丁城', 48, 2]]);
+    eq([army(c, 'a-gn').destination, army(c, 'a-gn').state], ['丁城', 'marching']);
+    eq(plain(w.book.of('m1')).map((e) => [e.tool, e.field, e.army, e.kind, e.to, e.days, e.path, e.row, e.receipt]),
+      [['army', 'army_changes', { id: 'a-gn', name: '关宁军' }, '调往', '丁城', 48, ['甲城', '乙城', '丙城', '丁城'], { name: 'a-gn', reason: '后金屯兵丁城，督师请移师进逼', destination: '丁城' }, 'r3']]);
+    const d = direct(c);
+    eq(d.now('army:a-gn'), '关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城，正往丁城，约 48 日到');
+  });
+
+  await test('调往：已在开往那里的、已驻那里的没有改动；改往别处的原令作废，从现在所在重走；各方的军一样调（后金的骑军日行加倍）', async () => {
+    const c = load();
+    const d = direct(c);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '丁城' })[0], true);
+    const before = snap(c);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '丁城' }), [true, false, '关宁军（明·主帅袁崇焕）〔a-gn〕已在开往丁城途中（约 48 日到），没有改动']);
+    eq(d.said({ army: '东江军', kind: '调往', destination: '乙城' }), [true, false, '东江军（明·主帅毛文龙）〔a-dj〕已驻乙城，没有改动']);
+    need(snap(c) === before, '没有改动的世界不动');
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城' }),
+      [true, true, '关宁军（明·主帅袁崇焕）〔a-gn〕自甲城开拔，往乙城，经甲城→乙城，约 15 日（1 回合）到；原往丁城的令作废。\n记在 m1「甲」下。']);
+    eq(d.said({ army: '两红旗', side: '后金', kind: '调往', destination: '丙城' }),
+      [true, true, '两红旗（后金·主帅代善）〔a-hq〕自丁城开拔，往丙城，经丁城→丙城，约 8 日（1 回合）到。\n记在 m1「甲」下。']);
+    eq(marching(c), [['a-gn', '乙城', '甲城→乙城', 15, 1], ['a-hq', '丙城', '丁城→丙城', 8, 1]]);
+  });
+
+  await test('调往不落的：去处认不出、无路可达、散驻各地的照行军那本的话说；没写去处、写了别种的参数、缺缘由的不落，世界原样', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '海外仙山' }), [false, false, '关宁军（明·主帅袁崇焕）〔a-gn〕调往「海外仙山」不成：去处「海外仙山」在舆图上认不出是哪块地。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '戊城' }), [false, false, '关宁军（明·主帅袁崇焕）〔a-gn〕调往「戊城」不成：无路可达戊城。这笔不落']);
+    eq(d.said({ army: '卫所', kind: '调往', destination: '乙城' }), [false, false, '卫所（明）〔a-ws〕调往「乙城」不成：此军散驻各地，不能整军调动。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '调往' }), [false, false, '调往要写 destination：去处（舆图上的地名）。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城', commander: '孙承宗' }),
+      [false, false, '调往不写 commander（commander 是换帅写的），这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城', reason: ' ' }), [false, false, '缺缘由，这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '移防', destination: '乙城' }), [false, false, '哪种要写调往、换帅、改隶之一，这笔不落']);
+    need(snap(c) === before, '不落的世界不动');
+  });
+
+  await test('哪支军认不准、没了、要经军令的不落：同名的列候选，写明哪一方的照那一方认；名字写成别支编号的分不清；覆没的、军令承接的不落，世界原样', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    eq(d.said({ army: '新军', kind: '调往', destination: '乙城' }), [false, false, '各军里有2支「新军」：新军（明）〔a-xj1〕；新军（后金）〔a-xj2〕。这笔不落']);
+    eq(d.said({ army: '镇虏军', kind: '调往', destination: '乙城' }), [false, false, '未找到军「镇虏军」；各军里没有相近的名字。这笔不落']);
+    eq(d.said({ army: 'x9', kind: '调往', destination: '乙城' }),
+      [false, false, '甲营（明）〔x9〕改军落账照名、编号一起认军，照「x9」认到的是X9（明）〔a-b1〕，分不清，这笔不落']);
+    eq(d.said({ army: '覆没之师', kind: '调往', destination: '乙城' }), [false, false, '覆没之师（明）〔a-fm〕已覆没，调往不落']);
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗' }),
+      [false, false, '昭义军（明·主帅朱梅）〔a-zy〕调兵、换帅、改隶要经军令：发令、候军中回报（军令承接）。这几种眼下还不落']);
+    need(snap(c) === before, '不落的世界不动（军令承接那本也没立候复的令）');
+    eq(d.said({ army: '新军', side: '后金', kind: '调往', destination: '丙城' })[0], true);
+    eq(marching(c), [['a-xj2', '丙城', '丁城→丙城', 15, 1]]);
+  });
+
+  await test('换帅经写口落账：主帅连编号换了；别的方的人也认，归属不动，回执写明；他原已统领的照旧兼领，回执写明', async () => {
+    const c = load();
+    const d = direct(c);
+    eq(d.said({ army: '关宁军', kind: '换帅', commander: '孙承宗', reason: '督师入朝，孙阁老督师' }),
+      [true, true, '关宁军（明·主帅袁崇焕）〔a-gn〕：主帅 袁崇焕 → 孙承宗。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-gn').commander, army(c, 'a-gn').commanderId], ['孙承宗', 'c-scz']);
+    eq(d.said({ army: '东江军', kind: '换帅', commander: 'c-ds', reason: '东江降虏，代善领之' }),
+      [true, true, '东江军（明·主帅毛文龙）〔a-dj〕：主帅 毛文龙 → 代善。代善是后金那一方的人，落账只改主帅、不动他归哪一方。' +
+        '代善原已统领两红旗（后金·主帅代善）〔a-hq〕，照旧兼领。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-dj').commander, army(c, 'a-dj').commanderId, person(c, '代善').faction, army(c, 'a-hq').commander], ['代善', 'c-ds', '后金', '代善']);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.from, e.to, e.row]),
+      [['换帅', '袁崇焕', { id: 'c-scz', name: '孙承宗' }, { name: 'a-gn', reason: '督师入朝，孙阁老督师', commander: '孙承宗' }],
+        ['换帅', '毛文龙', { id: 'c-ds', name: '代善' }, { name: 'a-dj', reason: '东江降虏，代善领之', commander: '代善' }]]);
+    eq(d.now('army:a-gn'), '关宁军（明·主帅孙承宗）〔a-gn〕：驻甲城');
+  });
+
+  await test('换帅不落的：同名的、已殁的、下狱的、认不出的不落；已是主帅的没有改动，世界原样', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    eq(d.said({ army: 'a-gn', kind: '换帅', commander: '王忠' }), [false, false, '新主帅：名册里有2位「王忠」：王忠（明·知县）〔c-wz1〕；王忠（后金·牛录额真）〔c-wz2〕。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '换帅', commander: '王中' }), [false, false, '新主帅：未找到「王中」；近似：王忠（明·知县）〔c-wz1〕；王忠（后金·牛录额真）〔c-wz2〕。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '换帅', commander: 'c-wz1' }),
+      [false, false, '名册里还有同名的 王忠（后金·牛录额真）〔c-wz2〕。改军落账照名字认人，分不清是哪一位，这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '换帅', commander: '努尔哈赤' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕，统不了军。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '换帅', commander: '钱龙锡' }), [false, false, '钱龙锡（明·大学士）〔c-qlx〕下狱、被俘，到不了军。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '换帅', commander: '袁崇焕' }), [true, false, '关宁军（明·主帅袁崇焕）〔a-gn〕的主帅已是袁崇焕，没有改动']);
+    eq(d.said({ army: 'a-gn', kind: '换帅' }), [false, false, '换帅要写 commander：新主帅（编号或全名）。这笔不落']);
+    need(snap(c) === before, '不落的世界不动');
+  });
+
+  await test('改隶经写口落账：归属连编号改了，主帅照旧记原来那一方，回执写明；改隶不落的：同名的、已覆灭的、实力已是 0 的，已归那一方的没有改动', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    eq(d.said({ army: '东江军', kind: '改隶', to: '察哈尔' }), [false, false, '改归的势力：各势力里有2个「察哈尔」：察哈尔〔f-cg1〕；察哈尔〔f-cg2〕。这笔不落']);
+    eq(d.said({ army: '东江军', kind: '改隶', to: 'f-cg1' }), [false, false, '势力册里还有同名的 察哈尔〔f-cg2〕。改隶落账照名号认势力，分不清是哪一个，这笔不落']);
+    eq(d.said({ army: '东江军', kind: '改隶', to: '土默特' }), [false, false, '土默特〔f-tmt〕已覆灭，改隶不落']);
+    eq(d.said({ army: '东江军', kind: '改隶', to: '科尔沁' }), [false, false, '科尔沁〔f-kq〕实力已是 0，照规矩算已覆灭，改隶不落']);
+    eq(d.said({ army: '东江军', kind: '改隶', to: '明' }), [true, false, '东江军（明·主帅毛文龙）〔a-dj〕已归明，没有改动']);
+    need(snap(c) === before, '不落的世界不动');
+    eq(d.said({ army: '东江军', kind: '改隶', to: '后金', reason: '毛文龙以东江降后金' }),
+      [true, true, '东江军（明·主帅毛文龙）〔a-dj〕：由明改隶后金。主帅毛文龙仍记明那一方（人归哪一方另写）。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-dj').faction, army(c, 'a-dj').factionId, person(c, '毛文龙').faction], ['后金', 'f-hj', '明']);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.from, e.to, e.row]), [['改隶', '明', '后金', { name: 'a-dj', reason: '毛文龙以东江降后金', faction: '后金' }]]);
+    eq(d.now('army:a-dj'), '东江军（后金·主帅毛文龙）〔a-dj〕：驻乙城');
+    // 玩家那一方实力记成 0 的不当已灭（同势力那几个写口）
+    c.GM.facs.find((f) => f.name === '明').strength = 0;
+    eq(d.said({ army: '两红旗', kind: '改隶', to: '明', reason: '代善率两红旗来归' })[1], true);
+    eq([army(c, 'a-hq').faction, army(c, 'a-hq').factionId], ['明', 'f-ming']);
+  });
+
+  await test('先看后写：没看过这支军的不落，回执给现值，照现值再写就落', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城' }, { look: false }),
+      [false, false, '写前先看，这笔先不落。现值：关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城（这次对话里你还没看过）。照现值再写一次就落']);
+    need(snap(c) === before, '先不落的世界不动');
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '乙城' }, { look: false })[1], true);
+    eq(d.said({ army: 'a-gn', kind: '换帅', commander: '孙承宗' }, { look: false }),
+      [false, false, '写前先看，这笔先不落。现值：孙承宗（明·大学士）〔c-scz〕：在世（这次对话里你还没看过）。照现值再写一次就落']);
+  });
+
+  await test('没有地块的剧本：调往照各方区划认去处，落账只记去处的字；两方都有的地名分不清不落；已在开往的没有改动；现值写去处', async () => {
+    const c = load(null, { noMap: true });
+    const d = direct(c);
+    const before = snap(c);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '辽阳' }), [false, false, '去处：各方区划里有2处「辽阳」：辽阳（明）〔d-ly1〕；辽阳（后金）〔d-ly2〕。这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: 'd-ly1' }),
+      [false, false, '各方区划里叫「辽阳」的不止一处，此局舆图没有地块，落账只记去处的字，分不清是哪一处，这笔不落']);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '宁远' }).slice(0, 2), [false, false]);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '甲城' }).slice(0, 2), [false, false]);
+    need(snap(c) === before, '不落的世界不动');
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '山海关' }),
+      [true, true, '关宁军（明·主帅袁崇焕）〔a-gn〕接令调往山海关（此局舆图没有地块，不逐块行军，只记去处）。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-gn').destination, (c.GM.marchOrders || []).length], ['山海关', 0]);
+    eq(d.said({ army: 'a-gn', kind: '调往', destination: '山海关' }), [true, false, '关宁军（明·主帅袁崇焕）〔a-gn〕已在开往山海关途中，没有改动']);
+    eq(d.now('army:a-gn'), '关宁军（明·主帅袁崇焕）〔a-gn〕：驻甲城，正往山海关');
+  });
+
+  console.log('[smoke-referee-write-army] ' + pass + ' pass / ' + fail + ' fail');
+  process.exit(fail ? 1 : 0);
+})();

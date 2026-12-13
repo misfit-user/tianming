@@ -94,6 +94,8 @@
 1. **回写里改军的旧落法**：主推演的 `army_changes`（`tm-endturn-apply.js` :1838–1861），军事子调用的 `supplementary_army_changes`（`tm-endturn-followup.js` :1172–1177）。
    - `applyAIArmyChange` 经 AI 改动落账器（`modules/ai-change-applier`）的旧接口挂到全局，这两段总是先调它就返回，后面的旧落法走不到。
    - 万一走到，只改 `soldiers`，不扣钱、不看地块。
+   - 这两段调它时**回的结果不看**（:1835、`tm-endturn-followup.js` :1170）：认不出军、去处认不出、调不动的，回 `{ok:false, reason}` 就丢了，不进落空清单（`tm-endturn-apply-stages.js` 的 `_surfaceUnappliedChanges` 只接落账器回的）。给模型的规矩说舆图上认不出的去处「退回」（`tm-endturn-ai-context.js` :138），其实模型、玩家都不知道。（读代码）
+   - 这两段只认 `name`（:1833、`tm-endturn-followup.js` :1168），写成 `armyName`、`army` 的整条跳过；`applyAIArmyChange` 本身认这几种写法（`tm-ai-change-army.js` :331），落账器那段（`modules/ai-change-applier/core.js` :1295）照它认、没落的记进落空。同一条，过回合丢、诏令问对落。（读代码）
 2. **「势力军事行动」报了伤亡，平摊到该势力每一支军**（`tm-endturn-followup.js` :1216–1225）：远在千里外的军也减员，只减 `soldiers`，减到 0 也不标没了。
 3. **同一仗两处各扣（读代码）**：给模型的规矩写「折损落 `army_changes`（`soldiers_delta` 用负数）或 `battleResult`」（`tm-endturn-prompt.js` :3752）。落账时两处各扣各的，`army_changes` 的负数和 `battleResult` 的伤亡不互相去重。只有子调用的「势力军事行动」对战果去了重（`tm-endturn-followup.js` :1218）。
 4. **电脑自算的战斗那条路**：`BattleEngine.resolveAllBattles`（`tm-military.js` :1359–1432），结算 `GM.activeBattles`。
@@ -192,6 +194,7 @@
 - **刀二：删死路**（D1、D4、D5，D9 一并）。
   - 先做这刀：最小，又能少掉后面几刀要迁的写处（单位系统、断粮减员、旧落法都在写兵数）。
   - 电脑自算的战斗那条路：旧档里还挂着的仗怎么办（撤掉，或转 `applyBattleResult` 结掉），刀一定。
+  - 删回写那两段的旧落法时，回的结果接进落空清单，写法认得跟 `applyAIArmyChange` 一样（D1 后两条）。
 - **刀三：兵数一份，只经一个口改**（A1、E4）。
   - 立一个写口（新文件），所有改兵数的地方改调它，读的地方读同一份。
   - 读档时把 `size`、`strength`、`troops` 迁成一份。

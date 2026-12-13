@@ -446,8 +446,7 @@ var CasusBelliSystem = (function() {
     var seen = {};
     GM.treaties.forEach(function(t){
       if (!t || t.active === false || t.expiryTurn>0&&GM.turn>=t.expiryTurn) return;
-      var isAlliance = t.mutual_defense === true || t.type === 'alliance' || t.typeName === '同盟';
-      if (!isAlliance) return;
+      if (!TreatySystem.isAlliance(t)) return; // 同盟照约那本一个认法（势力上记的盟友也照它刷）
       var parties = Array.isArray(t.parties) ? t.parties.map(function(p){ return (p && p.name) || p; }) : [];
       if (parties.indexOf(defender) < 0) return;
       parties.forEach(function(ally){
@@ -705,6 +704,12 @@ var TreatySystem = (function() {
     });
   }
 
+  // 这份约是不是同盟（应盟参战、势力上记的盟友都照它认）：带互防的（剧本的条约表写了 mutual_defense，或与内置「同盟」同名补上的，
+  //   立约时照条约表带上）、内置编号 alliance 的、名为「同盟」的。自制剧本把同盟另起编号（只写名字、改了编号）的也认
+  function isAlliance(t) {
+    return !!t && (t.mutual_defense === true || t.type === 'alliance' || t.typeName === '同盟');
+  }
+
   /** 两方之间还在的约（照名号认两方；约上记的两方是名号、{id,name} 都认）：回约本身 */
   function between(partyA, partyB) {
     var a = _partyName(partyA), b = _partyName(partyB);
@@ -761,8 +766,9 @@ var TreatySystem = (function() {
 
   // nameOf、endOf：约的名字、到第几回合止（0 不限期），照三种写法读，给别处用（裁判的现值）；
   // types、typeOf：这一局认的条约种类，照编号或名字认一种（认法同立约，认不出回 null；回的是抄本）
+  // isAlliance：这份约是不是同盟（应盟参战、势力上记的盟友照它认）
   return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection,
-    nameOf:_treatyTypeName, endOf:_treatyEnd, types:types, typeOf:_template };
+    nameOf:_treatyTypeName, endOf:_treatyEnd, types:types, typeOf:_template, isAlliance:isAlliance };
 })();
 
 // 注册条约清理

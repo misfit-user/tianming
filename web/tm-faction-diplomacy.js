@@ -195,7 +195,7 @@
   function refreshCaches(g){
     A(g.facs).forEach(function(f){
       var strategy=f.aiStrategy;if(!strategy||typeof strategy!=='object'||Array.isArray(strategy))strategy=f.aiStrategy={legacyText:typeof strategy==='string'?strategy:''};var previous=A(strategy.treatyAllianceIds),current=[];
-      A(g.treaties).filter(function(t){return t.active!==false&&t.type==='alliance'&&(!t.expiryTurn||t.expiryTurn>g.turn);}).forEach(function(t){
+      A(g.treaties).filter(function(t){return t.active!==false&&global.TreatySystem.isAlliance(t)&&(!t.expiryTurn||t.expiryTurn>g.turn);}).forEach(function(t){
         var parties=A(t.parties).map(function(p){return typeof p==='object'?fac(p,g):fac(p,g);}).filter(Boolean);
         if(!parties.some(function(p){return p.id===f.id;}))return;parties.forEach(function(p){if(p.id!==f.id&&current.indexOf(p.id)<0)current.push(p.id);});
       });

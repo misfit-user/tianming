@@ -4861,8 +4861,8 @@
     },
     {
       "path": "tm-faction-diplomacy.js",
-      "sha256": "eb614c08169d92de45cffd14f7532f755e0e5048d6110d7e3e89492a0e5175ad",
-      "size": 30028
+      "sha256": "9a955f13cf962dd48bfd18de40d94a1fae44414ade1203556954dc9f4ad6e023",
+      "size": 30042
     },
     {
       "path": "tm-faction-goal-stack.js",
@@ -4961,8 +4961,8 @@
     },
     {
       "path": "tm-feudal-warfare.js",
-      "sha256": "3f9f4a7c56838a3290246b2cddabaa8c0b0994d81216b64777918635bc2daa03",
-      "size": 61111
+      "sha256": "2857940c9df8e425948a624d705790182de8a0b4437a9928ef0a4f380d226fd7",
+      "size": 61706
     },
     {
       "path": "tm-feudal.js",
@@ -6226,7 +6226,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b314a355e63f6a19b83a58ddbff1e25724bb20d48cc36e9d676476c735665e7a",
+      "sha256": "0215cb3b90e9a7aac0ed4f75a37bf0a4c6d961999e4030bb9fd9cba2466e9d86",
       "size": 170748
     },
     {

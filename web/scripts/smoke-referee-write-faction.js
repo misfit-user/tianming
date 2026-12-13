@@ -1267,6 +1267,18 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
 
   // 宗藩（封臣那本）：照天启开局的样子摆——剧本给的宗藩只记宗主、贡率、名目（样子没记，封臣那本当封臣）
   const bonds = (c, ...names) => names.map((n) => { const f = fac(c, n); return [f.liege || null, f.relationType || null, f.vassalType || null, f.tributeRate == null ? null : f.tributeRate, plain(f.vassals || [])]; });
+  await test('自制剧本的条约表把同盟记成别的编号的（只写名字「同盟」、另起编号带互防）：立了同盟，势力上记的盟友照样刷进去、毁了照样刷掉，同应盟参战一个认法（Codex 12-13 审出）', async () => {
+    const c = load();
+    relWorld(c);
+    c.P.diplomacyConfig = { treatyTypes: ['同盟', { id: 'hezong', name: '合纵', mutual_defense: true, durationMonths: 24 }] };
+    const d = direct(c, 'diplomacy');
+    need(d.call({ faction: '明', other: '科尔沁', kind: '立约', pact: '同盟', reason: '共御后金' }).changed);
+    need(d.call({ faction: '东江镇', other: '土默特', kind: '立约', pact: '合纵', reason: '合纵抗金' }).changed);
+    eq(allies(c, '明', '科尔沁', '东江镇', '土默特'), [['科尔沁'], ['明'], ['土默特'], ['东江镇']]);
+    need(d.call({ faction: '科尔沁', other: '明', kind: '毁约', pact: '同盟', reason: '奥巴背明' }).changed);
+    eq(allies(c, '明', '科尔沁', '东江镇', '土默特'), [[], [], ['土默特'], ['东江镇']]);
+  });
+
   await test('旧档的战事、约有记同一编号的、没编号的：讲和、毁约、背约开战照两方之间的那几场、那几份落，不落到别家头上，没编号的也落得了（Codex 12-13 审出）', async () => {
     const c = load();
     relWorld(c);

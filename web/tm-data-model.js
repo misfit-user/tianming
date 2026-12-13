@@ -185,12 +185,12 @@ var P={
   },
   warConfig:{
     casusBelliTypes:[
-      {id:'rebellion',name:'平叛讨逆',legitimacyCost:0,truceMonths:12},
-      {id:'border',name:'边境争端',legitimacyCost:0,truceMonths:12},
-      {id:'claim',name:'宣称领土',legitimacyCost:10,truceMonths:36},
-      {id:'holy',name:'天子讨不臣',legitimacyCost:0,truceMonths:36},
-      {id:'subjugation',name:'武力征服',legitimacyCost:20,truceMonths:48},
-      {id:'none',name:'无端开衅',legitimacyCost:40,truceMonths:60}
+      {id:'rebellion',name:'平叛讨逆',truceMonths:12},
+      {id:'border',name:'边境争端',truceMonths:12},
+      {id:'claim',name:'宣称领土',truceMonths:36},
+      {id:'holy',name:'天子讨不臣',truceMonths:36},
+      {id:'subjugation',name:'武力征服',truceMonths:48},
+      {id:'none',name:'无端开衅',truceMonths:60}
     ]
   },
   diplomacyConfig:{

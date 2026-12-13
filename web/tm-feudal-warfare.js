@@ -385,12 +385,12 @@ var CasusBelliSystem = (function() {
 
   // 内置六种：剧本没给理由表（或给的是空表）就照这六种；剧本的表里没有的编号也照这里认
   var BUILTIN = [
-    {id:'rebellion', name:'平叛讨逆', prestigeCost:0, legitimacyCost:0, truceMonths:12},
-    {id:'border', name:'边境争端', prestigeCost:3, legitimacyCost:0, truceMonths:12},
-    {id:'claim', name:'宣称领土', prestigeCost:8, legitimacyCost:10, truceMonths:36},
-    {id:'holy', name:'天子讨不臣', prestigeCost:0, legitimacyCost:0, truceMonths:36},
-    {id:'subjugation', name:'武力征服', prestigeCost:15, legitimacyCost:20, truceMonths:48},
-    {id:'none', name:'无端开衅', prestigeCost:25, legitimacyCost:40, truceMonths:60}
+    {id:'rebellion', name:'平叛讨逆', truceMonths:12},
+    {id:'border', name:'边境争端', truceMonths:12},
+    {id:'claim', name:'宣称领土', truceMonths:36},
+    {id:'holy', name:'天子讨不臣', truceMonths:36},
+    {id:'subjugation', name:'武力征服', truceMonths:48},
+    {id:'none', name:'无端开衅', truceMonths:60}
   ];
 
   // 理由表的一项（抄一份，不动剧本的表）：剧本有只写名字的（字符串），名字也当编号；缺编号拿名字补、缺名字拿编号补，
@@ -401,7 +401,7 @@ var CasusBelliSystem = (function() {
     var id = String(t.id == null ? '' : t.id).trim(), name = String(t.name == null ? '' : t.name).trim();
     if (!id && !name) return null;
     var e = {};
-    Object.keys(t).forEach(function(k) { e[k] = t[k]; });
+    Object.keys(t).forEach(function(k) { if (k !== 'prestigeCost' && k !== 'legitimacyCost') e[k] = t[k]; });
     e.id = id || name; e.name = name || id;
     var same = BUILTIN.find(function(b) { return b.name === e.name; });
     if (same) Object.keys(same).forEach(function(k) { if (e[k] == null) e[k] = same[k]; });
@@ -434,7 +434,7 @@ var CasusBelliSystem = (function() {
   }
 
   /**
-   * 处理宣战：扣除成本、创建战争记录、添加停战
+   * 处理宣战：核对停战与在战状态，按理由立战事；讲和时才记停战
    * @param {string} attacker - 攻方势力名
    * @param {string} defender - 守方势力名
    * @param {string} cbId - CB类型ID（不提供则套用'none'）
@@ -526,8 +526,8 @@ var CasusBelliSystem = (function() {
     // CB约束提示
     var types = _getTypes();
     if (types.length > 0) {
-      lines.push('【战争法则】发动战争需指定理由(casusBelli)，否则视为"无端开衅"（最高惩罚）。');
-      lines.push('  可用理由: ' + types.map(function(t){return t.name+(t.prestigeCost != null ? '(威望-'+t.prestigeCost+')' : '');}).join(' | '));
+      lines.push('【战争法则】发动战争需指定理由(casusBelli)，否则视为"无端开衅"。');
+      lines.push('  可用理由: ' + types.map(function(t){return t.name;}).join(' | '));
     }
     return lines.length > 0 ? lines.join('\n') : '';
   }
@@ -545,14 +545,14 @@ var TreatySystem = (function() {
 
   // 内置九种：剧本的条约表里没有的（没给表、给的是空表也一样）照这里认
   var BUILTIN = [
-    {id:'alliance', name:'同盟', durationMonths:36, mutual_defense:true, breakPenalty:{prestige:-20}},
-    {id:'truce', name:'停战', durationMonths:12, breakPenalty:{prestige:-15}},
+    {id:'alliance', name:'同盟', durationMonths:36, mutual_defense:true},
+    {id:'truce', name:'停战', durationMonths:12},
     {id:'nonaggression',name:'互不侵犯',durationMonths:12},
     {id:'joint_action',name:'共同行动',durationMonths:12},
     {id:'deal',name:'约定交割',durationMonths:12},
     {id:'ultimatum',name:'应约事项',durationMonths:12},
     {id:'tribute', name:'朝贡', durationMonths:0},
-    {id:'marriage', name:'和亲', durationMonths:0, breakPenalty:{prestige:-25}},
+    {id:'marriage', name:'和亲', durationMonths:0},
     {id:'trade', name:'互市', durationMonths:12}
   ];
 
@@ -564,7 +564,7 @@ var TreatySystem = (function() {
     var id = String(t.id == null ? '' : t.id).trim(), name = String(t.name == null ? '' : t.name).trim();
     if (!id && !name) return null;
     var e = {};
-    Object.keys(t).forEach(function(k) { e[k] = t[k]; });
+    Object.keys(t).forEach(function(k) { if (k !== 'breakPenalty') e[k] = t[k]; });
     e.id = id || name; e.name = name || id;
     var same = BUILTIN.find(function(b) { return b.name === e.name; });
     if (same) Object.keys(same).forEach(function(k) { if (e[k] == null) e[k] = same[k]; });
@@ -615,7 +615,6 @@ var TreatySystem = (function() {
       durationTurns: durationTurns, // 0=永久
       expiryTurn: durationTurns > 0 ? GM.turn + durationTurns : 0,
       terms: terms || template.terms || {},
-      breakPenalty: template.breakPenalty || {},
       mutual_defense: template.mutual_defense === true,   // #26·从模板带上共同防御标志(原 createTreaty 不拷·致 mutual_defense 写而不读)
       active: true
     };
@@ -1094,17 +1093,16 @@ var DecisionSystem = (function() {
     return (P.decisionConfig && P.decisionConfig.decisions) || [
       {id:'create_emperor', name:'称帝',
        conditions:['eraPhase==乱世','noExistingEmperor','controlRatio>=0.6'],
-       cost:{prestige:40, money:10000},
+       cost:{money:10000},
        effects:[{type:'grant_title',level:'emperor'},{type:'set_era',phase:'治世'}],
        description:'登基称帝，开创新朝'},
       {id:'create_kingdom', name:'称王',
        conditions:['controlRatio>=0.5'],
-       cost:{prestige:20, money:5000},
+       cost:{money:5000},
        effects:[{type:'grant_title',level:'king'}],
        description:'称王建国'},
       {id:'destroy_title', name:'废黜头衔',
        conditions:['hasHighTitle'],
-       cost:{prestige:10},
        effects:[{type:'revoke_title'}],
        description:'废黜某个头衔'}
     ];
@@ -1185,7 +1183,7 @@ var DecisionSystem = (function() {
     decs.forEach(function(d) {
       var check = checkConditions(d.id, playerName);
       if (check.canExecute) {
-        available.push(d.name + '(威望-' + ((d.cost&&d.cost.prestige)||0) + ')');
+        available.push(d.name);
       }
     });
     if (available.length === 0) return '';

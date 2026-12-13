@@ -1081,6 +1081,8 @@ function _restoreSavedFields(options) {
   if (GM._savedBattleHistory) { GM.battleHistory = GM._savedBattleHistory; delete GM._savedBattleHistory; }
   if (GM._savedActiveWars) { GM.activeWars = GM._savedActiveWars; delete GM._savedActiveWars; }
   if (GM._savedTreaties) { GM.treaties = GM._savedTreaties; delete GM._savedTreaties; }
+  // 旧约曾抄下未执行的惩罚；只清运行约，不动剧本模板、签名与条款。
+  if (Array.isArray(GM.treaties)) GM.treaties.forEach(function(t) { if (t && _tmHasOwn(t, 'breakPenalty')) delete t.breakPenalty; });
   if (GM._savedDiplomaticMissions) { GM._diplomaticMissions = GM._savedDiplomaticMissions; delete GM._savedDiplomaticMissions; }
   if (GM._savedForeshadowings) { GM._foreshadowings = GM._savedForeshadowings; delete GM._savedForeshadowings; }
   if (GM._savedTensionHistory) { GM._tensionHistory = GM._savedTensionHistory; delete GM._savedTensionHistory; }

@@ -1392,7 +1392,7 @@
     if (!el) return;
     if (!scriptData.warConfig) scriptData.warConfig = {casusBelliTypes:[]};
     var wc = scriptData.warConfig;
-    var html = '<h4>⚔ 宣战理由(Casus Belli)</h4><div style="font-size:11px;color:var(--txt-d);margin-bottom:6px">定义本朝代的战争正当性类型。AI宣战时须指定理由，否则套用"无端开衅"（最高惩罚）。</div>';
+    var html = '<h4>⚔ 宣战理由(Casus Belli)</h4><div style="font-size:11px;color:var(--txt-d);margin-bottom:6px">定义本朝代的战争正当性类型。AI宣战时须指定理由，否则套用"无端开衅"。</div>';
     (wc.casusBelliTypes||[]).forEach(function(cb,i) {
       html += '<div style="border:1px solid var(--bg-4);border-radius:4px;padding:4px 8px;margin-bottom:3px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px">';
       html += '<b>' + escHtml(cb.name) + '</b> 停战' + (cb.truceMonths||12) + '月';

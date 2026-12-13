@@ -2961,8 +2961,8 @@
     },
     {
       "path": "editor-ai-gen.js",
-      "sha256": "83a0c717f94bc27e473f68529477c6c1995e74e668b1039b672056b52004478f",
-      "size": 121324
+      "sha256": "600679fc63ed643071a8c2b9900e233e13ae44c45fdb6e5faa24882488c16965",
+      "size": 121305
     },
     {
       "path": "editor-ai-multipass.js",
@@ -3076,8 +3076,8 @@
     },
     {
       "path": "editor-game-systems.js",
-      "sha256": "bafa9cd4e69dbbe7431965ae7c39ce8b576bd008577e773242f5f763e0d7a65c",
-      "size": 144979
+      "sha256": "c665821e3ae41d50447525763b0672ef93c2cfa4156670c5f071acc601188ab6",
+      "size": 144961
     },
     {
       "path": "editor-government.js",
@@ -4496,8 +4496,8 @@
     },
     {
       "path": "tm-data-model.js",
-      "sha256": "4f5ce09fa066142152eedf101ac3cea61bd93b67314b0a0d92cc04b2024769d2",
-      "size": 59940
+      "sha256": "16c64f6fd99acd9d4b7550a0eb301efce1a156cc86bdea954cb1873ea524bc18",
+      "size": 59835
     },
     {
       "path": "tm-data-zip.js",
@@ -4961,8 +4961,8 @@
     },
     {
       "path": "tm-feudal-warfare.js",
-      "sha256": "f90a75b7fbe793fc073a4b9f7f493b24f7b06fbabe3bdac17d1f09b6b0d0afa8",
-      "size": 60635
+      "sha256": "cb48706595e061d08e3cdde415607c7b8955c27b90f21466b1fd65738dbe0a87",
+      "size": 60205
     },
     {
       "path": "tm-feudal.js",
@@ -6116,8 +6116,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "8d1fcb4b56057d1f066b1cac63aaf07d28aa92d64a1e32d767abdb5221a682df",
-      "size": 174560
+      "sha256": "49b6a5b92b840e69821927700c33dab0e9e4221b858102331f6d4af90cc17769",
+      "size": 174795
     },
     {
       "path": "tm-save-manager.js",
@@ -6226,7 +6226,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "94debe88776b6609ecf0fe0710a373f5b0f0f497c8049443aabdbd83a4860398",
+      "sha256": "ad0a90ba6524d7ad4f15916747e6d841487e6f67e5f3a4f1a78e13c09c9ba2f7",
       "size": 170748
     },
     {

@@ -61,8 +61,8 @@ const own = { casusBelliTypes: [
   ok(cbOf(c, '甲', '己') === 'none/无端开衅/60', '认不出的理由照无端开衅');
   ok(JSON.stringify(c.P.warConfig) === before, '剧本的表不被改动');
   const p = prompt(c);
-  ok(p.indexOf('undefined') < 0 && p.indexOf('天子讨不臣(威望-0)') >= 0 && p.indexOf('剿海寇 |') < 0 && /剿海寇$/m.test(p),
-    '提示里的理由：没写威望的不印 undefined，和内置同名的照内置补');
+  ok(p.indexOf('undefined') < 0 && !/威望[-－]|最高惩罚/.test(p) && p.endsWith('可用理由: 平叛讨逆 | 天子讨不臣 | 剿海寇'),
+    '提示里的理由按剧本原序列全，不印 undefined，同名也不补没有实际扣除的威望');
 }
 
 // ── 绍宋那样：只写名字的一串字符串 ──
@@ -79,7 +79,7 @@ const own = { casusBelliTypes: [
 {
   const c = world({ casusBelliTypes: [] });
   declare(c, '甲', '乙', 'border');
-  ok(cbOf(c, '甲', '乙') === 'border/边境争端/12' && prompt(c).indexOf('边境争端(威望-3)') >= 0,
+  ok(cbOf(c, '甲', '乙') === 'border/边境争端/12' && prompt(c).endsWith('可用理由: 平叛讨逆 | 边境争端 | 宣称领土 | 天子讨不臣 | 武力征服 | 无端开衅') && !/威望[-－]|最高惩罚/.test(prompt(c)),
     '给了空表照内置六种：宣战认得，提示里也列（以前空表什么都找不到、抛错，提示里一种不列）');
   const d = world(undefined);
   declare(d, '甲', '乙', '边境争端');

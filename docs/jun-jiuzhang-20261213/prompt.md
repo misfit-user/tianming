@@ -162,14 +162,16 @@
 3. **在途的军，候复的令过一块地就作废**（读代码）。
    - 行军每过一块地，`TMMapLocations.moveArmy` 都照地名改写驻地的字（`tm-map-locations.js` 的 `sync`），`basis` 跟着变。
    - 所以发给在途军的令，使程在一回合以上的，候到回书之期必作废。
-4. **掌兵的本人自己下令，改军那条路不认**（读代码）。
-   - `prepare` 有「掌兵的人独掌、亲自下令照办」那条路（:109–110），要 `opts.actorId`、`opts.factionId`。落账器的 `army_changes` 那段（`modules/ai-change-applier/core.js` :1296）不传。
-   - 河朔三镇、昭义镇的军，掌兵的就是那一镇的首领本人。他调自己的兵，也得发令、候自己回报。
-   - 这条裁判那边接（下一刀从落账器把下令的人带过去），不归你修，盘点里注一句。
+4. **掌兵的本人自己下令，改军那条路原先不认**（读代码；12-13 裁判那边已接上，不归你修，盘点里注一句）。
+   - `prepare` 有「掌兵的人独掌、亲自下令照办」那条路（:109–110），要 `opts.actorId`、`opts.factionId`。落账器的 `army_changes` 那段（`modules/ai-change-applier/core.js` :1302）原先不传，河朔三镇、昭义镇的首领调自己的兵也得发令、候自己回报。
+   - 现在：裁判的写口 army 写下令的人（`by`）；掌兵的人只一位、他本人下令的调往、换帅，那一批设 `_armyActor`，落账器那段把它的 `actorId`、`factionId` 并进 opts 传给改军那本，照办、不立令。主写回不设，照旧。
 5. **政事动作那条路传的所属，跟军令承接认的写法反着**（读代码）。
    - `tm-political-actions.js` :199 传 `factionId: army.factionId || army.faction`；`prepare` 比的是 `a.faction || a.factionId`（:15、:110）。
    - 势力编号和名号不一样时（改隶过的军，`assignArmy` 把 `faction` 写成名号、`factionId` 写成编号），亲自下令那条路就认不上。
    - 晚唐的势力编号就是名号，眼下不出事。
+6. **掌兵的人独掌，他本人下令改隶，也立令、候自己回报**（跑过）。
+   - `prepare` 那条路（:110）要 `!wanted.faction`：改归别方一概立令。节度使本人要举镇归附别方，也得给自己发令、等自己的回书。
+   - 是照办（他独掌、本是他的意思），还是该另设一道关（比如军中众将从不从，照军心定），刀一里写提议、等仓主定。眼下裁判那边照规矩立令，回执写明。
 
 ## 四、一期做完是这个样子
 
@@ -249,7 +251,8 @@
 裁判那边的「军」写口（`web/tm-referee-write-army.js`：调往、换帅、改隶、整顿、军令回报）已在用，经下面这些落账、读现值；交战、募兵那几种随后接上。改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定；裁判那边跟着改。
 
 ```
-// 改军、立军：change 照现行写法；opts 认 world、armyId、commanderId、source、reason、recordChange、failed、preview、authoritative、silentEB
+// 改军、立军：change 照现行写法；opts 认 world、armyId、commanderId、source、reason、recordChange、failed、preview、authoritative、silentEB，
+//   actorId、factionId（下令的人和此军记的所属原样，军令承接那本认「掌兵的人独掌、亲自下令」）
 // 回 {ok, army, created, changed, duplicate, pending, orderId, reason, placeRejected}；落不了回 {ok:false, reason}，不抛错吞掉
 TM.AIChange.Army.applyAIArmyChange(change, opts)
 TM.AIChange.Army.findArmyForAIChange(G, name)            // 认对象：名、编号，认不出照主帅找（裁判的认对象在用）
@@ -271,6 +274,8 @@ GM.commandOrders                                                            // �
                                                                             //   status、replyNotBeforeTurn、basis、report、executedTurn、text
 // 发令、回报都经 applyAIArmyChange 落：发令照改军那条写（落账那段立候复的令）；回报在那条里带
 // commandReceipt {orderId, decision: 'accepted'|'delayed'|'refused', by: [掌兵的人的编号], report}
+// 落账器 applyAITurnChanges 的批开关 _armyActor {actorId, factionId}：army_changes 那段把它并进改军那本的 opts（裁判的写口用；
+//   主写回的批照白名单拼，不带它）
 TM.FactionMembership.assignArmy(army, faction, opts)
 ```
 

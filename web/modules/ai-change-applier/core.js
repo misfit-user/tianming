@@ -1300,7 +1300,11 @@ export function createCore(deps) {
       militaryChangeCount += _applyAIArmyChangeList(aiOutput.military_changes, 'military_changes', militaryOpts);
     }
     if (Array.isArray(aiOutput.army_changes)) {
-      militaryChangeCount += _applyAIArmyChangeList(aiOutput.army_changes, 'army_changes', militaryOpts);
+      // 下令的人（推演两分·推2b-3 亲自下令）：裁判的写口 army（tm-referee-write-army.js）这一批设 _armyActor {actorId, factionId}，
+      //   并进 militaryOpts 带给改军那本；军令承接那本（tm-command-authority.js 的 prepare）认掌兵的人独掌、亲自下令的照办，不立候复的令。主写回不设
+      var armyActor = aiOutput._armyActor && typeof aiOutput._armyActor === 'object' ? aiOutput._armyActor : null;
+      militaryChangeCount += _applyAIArmyChangeList(aiOutput.army_changes, 'army_changes',
+        armyActor ? Object.assign({}, militaryOpts, { actorId: armyActor.actorId, factionId: armyActor.factionId }) : militaryOpts);
     }
     if (militaryChangeCount > 0) applied.semantic.military_changes = militaryChangeCount;
     // 7.6. 采买：银→军备(治理·应急外购·尤火器外购/茶马市马·渠道由AI核定·玩家国库扣银)

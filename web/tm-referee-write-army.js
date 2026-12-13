@@ -32,7 +32,11 @@
 //     回书之期没到的不落；奉行的照现状再认一遍，办不成的不落（军中不办就回拒绝）；令发出以后掌兵的人、主帅、去处、驻地、所属
 //     变了的，回报时令作废（军令承接那本的规矩），回执写明、要办就重发。没写明要办什么的令、要交出军籍的令、几样并在一道的令
 //     写口眼下不回；拟任的主将殁了、下狱、被俘的令，军令承接那本怎么回都落不下、也作废不了（军的旧账），写口拦下。
-//   眼下要经军令的军，谁下的令都立候复的令（落账那段不传下令的人）；掌兵的本人亲自下令照办，下一刀接。
+//   下令的人（by）：要经军令的军调往、换帅、改隶要写（谁下的令，定了照办还是立令候复），别的军可缺（写了记进明细）。认得准、
+//     在世、没下狱被俘、是此军那一方的人才认：别方要动这支军，写此军那一方自己的人下令。掌兵的人只一位、他本人下令的调往、换帅，
+//     落账那段带上下令的人（批开关 _armyActor），军令承接那本照「掌兵的人独掌、亲自下令」那条路照办、不立候复的令；落了以后核一遍
+//     真照办了没有，没照办的报写口的毛病（以账为准）。改隶不走这条路（军令承接的规矩：改归别方要立令、候回报），掌兵的不止一位的
+//     他本人下令也立令、候众人回报，回执写明。
 //   整顿不经军令（军令承接那本只管主帅、去处、驻地、所属），照落。
 // 先看后写的现值是「军」一类（键照编号）：驻地、去处、整顿那几样、要经军令的写传令经谁和候复的令，所属、主帅在称呼里；
 // 换帅另看新主帅。
@@ -48,7 +52,7 @@
   // 要经军令承接的几种（tm-command-authority.js 的 FIELDS：主帅、去处、驻地、所属）
   var ORDERED = ['调往', '换帅', '改隶'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { destination: ['调往'], commander: ['换帅'], to: ['改隶'], items: ['整顿'], again: ['整顿'], order: ['回报'], decision: ['回报'], report: ['回报'] };
+  var OWN = { destination: ['调往'], commander: ['换帅'], to: ['改隶'], by: ORDERED, items: ['整顿'], again: ['整顿'], order: ['回报'], decision: ['回报'], report: ['回报'] };
   var WAY = { '升': 1, '降': -1 };
   // 回报：军中怎么回，折成军令承接那本 commandReceipt.decision 的三样
   var DECIDE = { '奉行': 'accepted', '请缓': 'delayed', '拒绝': 'refused' };
@@ -120,9 +124,35 @@
     if (!reason) return stop('缺缘由，这笔不落');
     var look = { keys: [kit.armyKey(a)], a: a, ref: ref, kind: kind, reason: reason };
     if (kind === '回报') return lookReply(input, kit, look, CA);
+    var by = lookBy(input, kit, look, ordered ? CA : null);
+    if (by) return by;
     var out = kind === '调往' ? lookMarch(input, kit, look) : kind === '换帅' ? lookCommander(input, kit, look) :
       kind === '改隶' ? lookOwner(input, kit, look) : lookDrill(input, kit, look);
-    return !out.stop && ordered && ORDERED.indexOf(kind) >= 0 ? lookIssue(kit, out, CA) : out;
+    return !out.stop && ordered && ORDERED.indexOf(kind) >= 0 && !out.actor ? lookIssue(kit, out, CA) : out;
+  }
+
+  // 下令的人（by）：要经军令的军调往、换帅、改隶要写，别的军可缺。认得准、在世、没下狱被俘、是此军那一方的人才认；照编号认到
+  // 有同名的，回执带编号。掌兵的人只一位、他本人下令的调往、换帅照办（军令承接那本「掌兵的人独掌、亲自下令」那条路）：落账那段
+  // 带上他，所属照此军记的原样传（军令承接那本照原样比，势力写成编号、名号不一样的就认不上）。改隶不走这条路，照样立令。回 stop 或 null
+  function lookBy(input, kit, look, CA) {
+    var str = kit.str, a = look.a, label = kit.armyLabel(a, true), need = !!CA && ORDERED.indexOf(look.kind) >= 0;
+    if (!str(input.by)) {
+      return need ? stop(label + '要经军令，' + look.kind + '要写 by：下令的人（编号或全名）——掌兵的人只一位、他本人下令的照办，别人下令的立候复的令。这笔不落') : null;
+    }
+    var at = kit.find('char', input.by);
+    if (!at.it) return stop('下令的人：' + kit.missText('char', input.by, at) + '。这笔不落');
+    var p = at.it, side = kit.facOf(a);
+    if (kit.dead(p)) return stop(kit.label(p, true) + '，下不了令。这笔不落');
+    if (held(p)) return stop(kit.label(p, true) + '下狱、被俘，下不了令。这笔不落');
+    if (kit.facOf(p) !== side) {
+      return stop(kit.label(p, true) + '不是' + (side ? str(side.name) : '此军') + '那一方的人，下不了' + label + '的令（别方要动这支军，写此军那一方自己的人下令）。这笔不落');
+    }
+    look.by = p; look.byName = str(p.name) + (at.namesakes.length ? '〔' + p.id + '〕' : '');
+    if (!need) return null;
+    var hs = CA.holders(a), id = p.id != null && str(p.id) ? p.id : p.name;
+    look.holder = hs.some(function(h) { return h.id === id || h.name === id; });
+    if (look.holder && hs.length === 1 && look.kind !== '改隶') look.actor = { actorId: id, factionId: a.faction || a.factionId };
+    return null;
   }
 
   // 调往：有地块的先照行军那本算一遍路（只算不写），没有地块的照各方区划认去处
@@ -285,7 +315,7 @@
 
   function runArmy(input, kit, how) {
     var L = how.look, str = kit.str, a = L.a, row = { name: L.ref, reason: L.reason };
-    var before = { label: kit.armyLabel(a, true), side: kit.facOf(a) };
+    var before = { label: kit.armyLabel(a, true), side: kit.facOf(a), orders: kit.ordersOf(a).length };
     if (L.kind === '回报') { // 照令里的那一样写，连军中的回书（掌兵的人全数具名）
       row[L.field] = L.value;
       row.commandReceipt = { orderId: str(L.order.id), decision: L.decision, by: L.holders.map(function(h) { return h.id; }), report: L.report };
@@ -293,12 +323,35 @@
     else if (L.kind === '换帅') row.commander = str(L.who.name);
     else if (L.kind === '改隶') row.faction = str(L.fac.name);
     else L.items.forEach(function(x) { row[x.st.key + '_delta'] = x.by; });
-    var landed = kit.applyField('army_changes', JSON.parse(JSON.stringify(row)));
+    // 亲自下令的带上下令的人（落账那段交给军令承接那本）
+    var landed = kit.applyField('army_changes', JSON.parse(JSON.stringify(row)), L.actor ? { _armyActor: L.actor } : undefined);
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
     var b = againOf(kit, a), entry = { army: { id: b.id != null ? b.id : null, name: str(b.name) }, kind: L.kind, row: row };
+    if (L.by) entry.by = { id: L.by.id != null ? L.by.id : null, name: str(L.by.name) };
     if (L.kind === '回报') return replied(kit, L, b, before, entry);
+    if (L.actor) return acting(kit, L, b, before, entry);
     var o = L.want ? issued(kit, b, L.want) : null; // 要经军令的军：落账那段立了（或定明了）候复的令
-    return { ok: true, changed: true, text: o ? issueText(kit, L, b, o, entry) : actText(kit, L, b, before, entry), entry: entry };
+    return { ok: true, changed: true, text: o ? issueText(kit, L, b, o, entry) : actText(kit, L, b, before, entry) + (L.by ? L.byName + '下令。' : ''), entry: entry };
+  }
+
+  // 亲自下令：落账那段照办了的，回执照办了的写，此军另有候复的令的列出来（发令以后军情变了的，回报即作废）。落了以后核一遍真照办了
+  // 没有：没照办的（军令承接那本没走这条路，立了令或没动），报写口的毛病、以账为准
+  function acting(kit, L, b, before, entry) {
+    var fresh = kit.ordersOf(b).slice(before.orders), others = kit.ordersOf(b).filter(kit.openOrder);
+    var list = function(os) { return os.map(function(o) { return kit.orderText(o, b); }).join('；'); };
+    entry.acting = true;
+    if (!acted(kit, L, b)) {
+      return { ok: false, entry: entry, reason: L.byName + '是' + before.label + '掌兵的人、只他一位，亲自下令，落账那段却没照办' +
+        (fresh.length ? '，立了候复的令' + list(fresh) : '') + '（以账为准）' };
+    }
+    return { ok: true, changed: true, entry: entry, text: actText(kit, L, b, before, entry) + L.byName + '掌兵（只他一位），亲自下令，照办，不立候复的令。' +
+      (others.length ? '此军另有候复的令：' + list(others) + '。' : '') };
+  }
+  // 照办了没有：换帅看主帅换了没有；调往看行军令开往那里没有（没有地块的看去处记的字）
+  function acted(kit, L, b) {
+    if (L.kind === '换帅') return kit.commanderOf(b) === kit.str(L.who.name);
+    var M = global.TM && global.TM.ArmyMarch, o = L.plan && M ? M.activeOrder(b, kit.world()) : null;
+    return L.plan ? !!o && String(o.toRegionId) === String(L.plan.toRegionId) : kit.str(b.destination) === L.to;
   }
 
   // 落了以后此军这道要办那一样的候复的令（同样的头一道已在候复的写口先拦下了，这里是新立的、或照这笔定明的）
@@ -306,16 +359,19 @@
     var w = JSON.stringify(want);
     return kit.ordersOf(b).filter(function(o) { return kit.openOrder(o) && JSON.stringify(o.requested || {}) === w; }).slice(-1)[0] || null;
   }
-  // 发令的回执：令号、要办什么、经谁传达、第几回合起才有回书；此军另有候复的令的列出来（各道照各自的回报办）
+  // 发令的回执：谁下的令、令号、要办什么、经谁传达、第几回合起才有回书；下令的人自己掌兵却照样立令的写明为什么；此军另有候复的令的
+  // 列出来（各道照各自的回报办）
   function issueText(kit, L, b, o, entry) {
     var str = kit.str, CA = commandApi(), hs = CA ? CA.holders(b) : [], turn = Number(kit.world().turn || 1), at = Number(o.replyNotBeforeTurn) || turn;
     var days = Math.max(0, Number(b.commandChain && b.commandChain.dispatchDays) || 0), id = str(o.id), filled = !!L.blank && L.blank === id;
     var others = kit.ordersOf(b).filter(function(x) { return kit.openOrder(x) && str(x.id) !== id; });
-    entry.order = id; entry.requested = JSON.parse(JSON.stringify(o.requested || {})); entry.replyFrom = at; entry.by = hs.map(function(h) { return str(h.name); });
+    entry.order = id; entry.requested = JSON.parse(JSON.stringify(o.requested || {})); entry.replyFrom = at; entry.via = hs.map(function(h) { return str(h.name); });
     if (filled) entry.filled = true;
-    return kit.armyLabel(b, true) + '：' + (filled ? '候复的令〔' + id + '〕原没写明要办什么，照这笔定明：' : '军令已发〔' + id + '〕，') + kit.askOf(o.requested) + '。' +
-      '军令经' + hs.map(function(h) { return str(h.name) + (h.title ? '（' + str(h.title) + '）' : ''); }).join('、') + '传达，' +
-      (turn < at ? '使程约 ' + days + ' 日，第 ' + at + ' 回合起才有回书' : '本回合就能回书') + '；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
+    var why = !L.holder ? '' : hs.length > 1 ? L.byName + '虽掌兵，此军掌兵的不止他一位，照样立令、候众人回报。' :
+      '改归别方不走亲自下令那条路（军令承接的规矩），' + L.byName + '本人掌兵也照样立令、候回报。';
+    return kit.armyLabel(b, true) + '：' + (filled ? '候复的令〔' + id + '〕原没写明要办什么，照' + L.byName + '这道令定明：' : L.byName + '发令〔' + id + '〕，') +
+      kit.askOf(o.requested) + '。军令经' + hs.map(function(h) { return str(h.name) + (h.title ? '（' + str(h.title) + '）' : ''); }).join('、') + '传达，' +
+      (turn < at ? '使程约 ' + days + ' 日，第 ' + at + ' 回合起才有回书' : '本回合就能回书') + '；军中回了写 kind 回报（奉行、请缓、拒绝）。' + why +
       (others.length ? '此军另有候复的令：' + others.map(function(x) { return kit.orderText(x, b); }).join('；') + '（各道照各自的回报办）。' : '');
   }
   // 回报的回执：照落了以后令记的样子说——奉行的连照办的回执，请缓、拒绝的写回书，作废的写明要重发
@@ -385,8 +441,11 @@
       '整顿：items 写几样，每样写哪样（' + Referee.Writes.ARMY_STATS.join('、') + '）、往哪边动（升、降）、动多少（轻、中、重、极，折成增减 2、5、10、18），' +
       '到 0、100 为止，已到顶、到底的那一样没有改动；同一件下同一支军同一样同方向已落过一笔的，再写先不落（疑似重复），' +
       '真是另一笔在 again 写明缘由。掌控眼下不在这里改。' +
-      '要经军令的军（现值写「要经军令」：调兵、换帅、改隶要发令、候军中回报）：调往、换帅、改隶照上面认过以后不调不换，立一道候复的令，' +
-      '回执写令号、经谁传达、第几回合起才有回书；同样的令已在候复的没有改动；整顿不经军令，照落。' +
+      '调往、换帅、改隶的 by 写下令的人（编号或全名），要在世、没下狱被俘、是此军那一方的人（别方要动这支军，写此军那一方自己的人下令）；' +
+      '别的军可缺，写了记进明细。' +
+      '要经军令的军（现值写「要经军令」：调兵、换帅、改隶要发令、候军中回报）by 必写：掌兵的人只一位、他本人下令的调往、换帅照办，不立候复的令；' +
+      '别人下令的，照上面认过以后不调不换，立一道候复的令，回执写令号、经谁传达、第几回合起才有回书；改隶谁下令都立令，' +
+      '掌兵的不止一位的他本人下令也立令、候众人回报；同样的令已在候复的没有改动；整顿不经军令，照落。' +
       '回报：回书之期到了，照掌兵的人的性情、利害定军中怎么回——decision 写奉行、请缓、拒绝，report 写军中回书的话（四个字以上），' +
       'order 写令号（只有一道候复的可缺）；奉行的照令办（照现状办不成的不落，军中不办就回拒绝），请缓的令仍候复、可再回报，拒绝的记作未奉行；' +
       '发令以后掌兵的人、主帅、去处、驻地或所属变了的，回报时令作废，要办就照现状重发。' +
@@ -401,6 +460,8 @@
         destination: { type: 'string', description: '调往的去处：舆图上的地名。只有调往写' },
         commander: { type: 'string', description: '新主帅：编号或全名。只有换帅写' },
         to: { type: 'string', description: '改归哪个势力：编号或全名。只有改隶写' },
+        by: { type: 'string', description: '下令的人：编号或全名，要是此军那一方的人。要经军令的军必写（掌兵的人只一位、他本人下令的调往、换帅照办，' +
+          '别人下令的立候复的令），别的军可缺。只有调往、换帅、改隶写' },
         items: {
           type: 'array', minItems: 1, maxItems: 4, description: '整顿哪几样，一样一条。只有整顿写',
           items: {

@@ -6,6 +6,8 @@
 // 断言世界真的变了、回执写的是落账以后的实数、落了的那笔记在它办的那件下；认不出、同名、已殁、下狱、已覆灭、没了的军都不落，
 // 世界原样。整顿（军务三）照轻重折成增减、到 0、100 为止，同件同向先不落。要经军令的军（军令回报）调往、换帅、改隶立候复的令、
 // 不调不换，回报经军令承接那本落：请缓仍候复、拒绝记作未奉行、奉行照令办，令发出以后军情变了的作废；回不了的不落。
+// 亲自下令：要经军令的军调往、换帅、改隶要写下令的人；掌兵的人只一位、他本人下令的调往、换帅照办、不立令，改隶、掌兵的不止一位的
+// 照样立令；落账那段没照办的报写口的毛病。
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
@@ -347,15 +349,15 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const d = direct(c);
     const stats = '士气未记，训练未记，补给未记，军心未记';
     eq(d.now('army:a-zy'), '昭义军（明·主帅朱梅）〔a-zy〕：驻丙城；' + stats + '；要经军令：传令掌兵 朱梅（节度使）');
-    eq(d.said({ army: '昭义军', kind: '调往', destination: '甲城', reason: '援甲城' }),
-      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：军令已发〔command:s1:1〕，拟调往甲城。军令经朱梅（节度使）传达，使程约 14 日，第 6 回合起才有回书；' +
+    eq(d.said({ army: '昭义军', kind: '调往', destination: '甲城', by: '朱由检', reason: '援甲城' }),
+      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：朱由检发令〔command:s1:1〕，拟调往甲城。军令经朱梅（节度使）传达，使程约 14 日，第 6 回合起才有回书；' +
         '军中回了写 kind 回报（奉行、请缓、拒绝）。\n记在 m1「甲」下。']);
     eq(marching(c), []);
     eq(c.GM.commandOrders.map((o) => [o.id, o.status, o.requested, o.replyNotBeforeTurn]), [['command:s1:1', 'pending', { destination: '甲城' }, 6]]);
-    eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.order, e.requested, e.replyFrom, e.by]), [['调往', 'command:s1:1', { destination: '甲城' }, 6, ['朱梅']]]);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.by, e.order, e.requested, e.replyFrom, e.via]), [['调往', { id: 'c-zyj', name: '朱由检' }, 'command:s1:1', { destination: '甲城' }, 6, ['朱梅']]]);
     eq(d.now('army:a-zy'), '昭义军（明·主帅朱梅）〔a-zy〕：驻丙城；' + stats + '；要经军令：传令掌兵 朱梅（节度使）；候复的令 〔command:s1:1〕拟调往甲城（使者在途，第 6 回合起才有回书）');
     const issued = snap(c);
-    eq(d.said({ army: '昭义军', kind: '调往', destination: '甲城' }),
+    eq(d.said({ army: '昭义军', kind: '调往', destination: '甲城', by: '朱由检' }),
       [true, false, '昭义军（明·主帅朱梅）〔a-zy〕已发过同样的令〔command:s1:1〕拟调往甲城（使者在途，第 6 回合起才有回书），没有改动']);
     eq(d.said({ army: '昭义军', kind: '回报', decision: '奉行', report: '已点军三万，即日开拔' }),
       [false, false, '〔command:s1:1〕使者尚在途中，第 6 回合起才有回书（眼下第 5 回合）。这笔不落']);
@@ -385,7 +387,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     need(snap(c) === done, '不落的世界不动');
     // 别的军的令不算这支军的
     army(c, 'a-dj').commandChain = { mode: 'receipt', custodians: [{ characterId: 'c-mwl', title: '东江总兵' }] };
-    eq(/^东江军（明·主帅毛文龙）〔a-dj〕：军令已发〔command:s1:2〕，拟调往甲城。/.test(d.said({ army: '东江军', kind: '调往', destination: '甲城', reason: '移师甲城' })[2]), true);
+    eq(/^东江军（明·主帅毛文龙）〔a-dj〕：朱由检发令〔command:s1:2〕，拟调往甲城。/.test(d.said({ army: '东江军', kind: '调往', destination: '甲城', by: '朱由检', reason: '移师甲城' })[2]), true);
     eq(d.now('army:a-zy'), '昭义军（明·主帅朱梅）〔a-zy〕：驻丙城，正往甲城，约 33 日到；' + stats + '；要经军令：传令掌兵 朱梅（节度使）');
     eq(d.said({ army: '昭义军', kind: '回报', decision: '奉行', report: '已点军三万，即日开拔' }),
       [false, false, '昭义军（明·主帅朱梅）〔a-zy〕眼下没有候复的令，回报不落（先发令：调往、换帅、改隶）']);
@@ -396,10 +398,10 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     c.GM.sid = 's1';
     const d = direct(c); // 使程没记：本回合就能回书
     const stats = '士气未记，训练未记，补给未记，军心未记';
-    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', reason: '朝廷欲以孙承宗代朱梅' }),
-      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：军令已发〔command:s1:1〕，拟以孙承宗领军。军令经朱梅（节度使）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。\n记在 m1「甲」下。']);
-    eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', reason: '朝议以昭义军畀后金' }),
-      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：军令已发〔command:s1:2〕，拟改隶后金。军令经朱梅（节度使）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '朱由检', reason: '朝廷欲以孙承宗代朱梅' }),
+      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：朱由检发令〔command:s1:1〕，拟以孙承宗领军。军令经朱梅（节度使）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。\n记在 m1「甲」下。']);
+    eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', by: '朱由检', reason: '朝议以昭义军畀后金' }),
+      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：朱由检发令〔command:s1:2〕，拟改隶后金。军令经朱梅（节度使）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
         '此军另有候复的令：〔command:s1:1〕拟以孙承宗领军（候军中回报）（各道照各自的回报办）。\n记在 m1「甲」下。']);
     eq([army(c, 'a-zy').commander, army(c, 'a-zy').faction], ['朱梅', '明']);
     const issued = snap(c);
@@ -424,8 +426,8 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.now('army:a-zy'), '昭义军（明·主帅孙承宗）〔a-zy〕：驻丙城；' + stats + '；要经军令：传令掌兵 朱梅（节度使）；' +
       '候复的令 〔command:s1:2〕拟改隶后金（候军中回报；发令以后掌兵的人、主帅、去处、驻地或所属有变，回报即作废）');
     // 照现状重发同样的令：旧的那道不合现状，另立一道
-    eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', reason: '朝议再申前命' }),
-      [true, true, '昭义军（明·主帅孙承宗）〔a-zy〕：军令已发〔command:s1:3〕，拟改隶后金。军令经朱梅（节度使）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
+    eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', by: '朱由检', reason: '朝议再申前命' }),
+      [true, true, '昭义军（明·主帅孙承宗）〔a-zy〕：朱由检发令〔command:s1:3〕，拟改隶后金。军令经朱梅（节度使）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
         '此军另有候复的令：〔command:s1:2〕拟改隶后金（候军中回报；发令以后掌兵的人、主帅、去处、驻地或所属有变，回报即作废）（各道照各自的回报办）。\n记在 m1「甲」下。']);
     // 不合现状的令回报即作废，不再照现状认（后金灭了也一样作废）
     c.GM.facs.find((f) => f.id === 'f-hj').destroyed = true;
@@ -449,14 +451,14 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ army: '昭义军', kind: '回报', decision: '奉行', report: '已点军出营' }),
       [false, false, '〔command:s1:1〕没写明要办什么（调昭义军出营）：先照它发一道写明的令（调往、换帅、改隶，落账那段照它定明这道令），再回报。这笔不落']);
     need(snap(c) === before, '回不了的世界不动');
-    eq(d.said({ army: '昭义军', kind: '调往', destination: '乙城', reason: '诏调昭义军出营赴乙城' }),
-      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：候复的令〔command:s1:1〕原没写明要办什么，照这笔定明：拟调往乙城。军令经朱梅（节度使）传达，本回合就能回书；' +
+    eq(d.said({ army: '昭义军', kind: '调往', destination: '乙城', by: '朱由检', reason: '诏调昭义军出营赴乙城' }),
+      [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：候复的令〔command:s1:1〕原没写明要办什么，照朱由检这道令定明：拟调往乙城。军令经朱梅（节度使）传达，本回合就能回书；' +
         '军中回了写 kind 回报（奉行、请缓、拒绝）。\n记在 m1「甲」下。']);
     eq(c.GM.commandOrders.map((o) => [o.id, o.status, o.requested]), [['command:s1:1', 'pending', { destination: '乙城' }]]);
     eq(plain(d.w.book.of('m1')).map((e) => [e.order, e.filled]), [['command:s1:1', true]]);
     CA.observeEdict('调昭义军赴丁城，交兵予孙承宗'); // 一道令里又调又交兵
-    eq(d.said({ army: '昭义军', kind: '换帅', commander: '毛文龙', reason: '以毛文龙代朱梅' })[1], true);
-    eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', reason: '朝议以昭义军畀后金' })[1], true);
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '毛文龙', by: '朱由检', reason: '以毛文龙代朱梅' })[1], true);
+    eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', by: '朱由检', reason: '朝议以昭义军畀后金' })[1], true);
     // 旧回写给要经军令的军写改驻、另员领军（主帅写成空的），落账那段也立候复的令
     c.applyAITurnChanges({ _strictValidation: true, narrative: '', army_changes: [{ name: '昭义军', location: '乙城', reason: '移驻乙城' }] });
     c.applyAITurnChanges({ _strictValidation: true, narrative: '', army_changes: [{ name: '昭义军', commander: '', reason: '另派主将' }] });
@@ -503,6 +505,81 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ army: '昭义军', kind: '回报', order: 'command:s1:1', decision: '奉行', report: '已点军出营' }), [false, false, gone]);
     need(snap(c) === before, '不落的世界不动');
     eq(/；要经军令：掌兵的人都已不在，军令传不到；候复的令 〔command:s1:1〕拟调往乙城/.test(d.now('army:a-zy')), true);
+  });
+
+
+  // 亲自下令：要经军令的军，下令的人要写；掌兵的人只一位、他本人下令的调往、换帅照办（军令承接那本「掌兵的人独掌、亲自下令」那条路）
+  await test('亲自下令：要经军令的军要写下令的人，认不准、已殁、下狱、别方的不落；掌兵的人只一位、他本人下令的换帅、调往照办、不立令，改隶、掌兵的不止一位的照样立令', async () => {
+    const c = load();
+    c.GM.sid = 's1';
+    army(c, 'a-zy').factionId = 'f-ming'; // 势力编号和名号都记了：军令承接那本照 faction 先比，写口照此军记的原样传
+    const d = direct(c);
+    const stats = '士气未记，训练未记，补给未记，军心未记', stale = '（候军中回报；发令以后掌兵的人、主帅、去处、驻地或所属有变，回报即作废）';
+    let before = snap(c);
+    eq(d.said({ army: '昭义军', kind: '调往', destination: '甲城' }),
+      [false, false, '昭义军（明·主帅朱梅）〔a-zy〕要经军令，调往要写 by：下令的人（编号或全名）——掌兵的人只一位、他本人下令的照办，别人下令的立候复的令。这笔不落']);
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '王忠' }), [false, false, '下令的人：名册里有2位「王忠」：王忠（明·知县）〔c-wz1〕；王忠（后金·牛录额真）〔c-wz2〕。这笔不落']);
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '努尔哈赤' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕，下不了令。这笔不落']);
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '钱龙锡' }), [false, false, '钱龙锡（明·大学士）〔c-qlx〕下狱、被俘，下不了令。这笔不落']);
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '皇太极' }), [false, false, '皇太极（后金·大汗）〔c-htj〕不是明那一方的人，下不了昭义军（明·主帅朱梅）〔a-zy〕的令（别方要动这支军，写此军那一方自己的人下令）。这笔不落']);
+    eq(d.said({ army: '昭义军', kind: '整顿', items: [{ what: '士气', dir: '升', degree: '轻' }], by: '朱梅' }), [false, false, '整顿不写 by（by 是调往、换帅、改隶写的），这笔不落']);
+    need(snap(c) === before, '不落的世界不动');
+    // 朝廷下的令照旧立令候复
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '朱由检', reason: '朝廷欲以孙承宗代朱梅' })[2].startsWith('昭义军（明·主帅朱梅）〔a-zy〕：朱由检发令〔command:s1:1〕，拟以孙承宗领军。'), true);
+    eq(army(c, 'a-zy').commander, '朱梅');
+    // 朱梅本人下令交兵孙承宗：照办，不立令；朝廷那道令发令时记的主帅已不是这位，回报即作废
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '朱梅', reason: '朱梅奉朝议，自请交印' }), [true, true, '昭义军（明·主帅朱梅）〔a-zy〕：主帅 朱梅 → 孙承宗。朱梅掌兵（只他一位），亲自下令，照办，不立候复的令。' +
+      '此军另有候复的令：〔command:s1:1〕拟以孙承宗领军' + stale + '。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-zy').commander, army(c, 'a-zy').commanderId, c.GM.commandOrders.length], ['孙承宗', 'c-scz', 1]);
+    // 朱梅本人下令调往甲城：照办，开拔
+    eq(d.said({ army: '昭义军', kind: '调往', destination: '甲城', by: 'c-zmz', reason: '朱梅移师援甲城' }), [true, true, '昭义军（明·主帅孙承宗）〔a-zy〕自丙城开拔，往甲城，经丙城→乙城→甲城，约 33 日（2 回合）到。朱梅掌兵（只他一位），亲自下令，照办，不立候复的令。' +
+      '此军另有候复的令：〔command:s1:1〕拟以孙承宗领军' + stale + '。\n记在 m1「甲」下。']);
+    eq(marching(c), [['a-zy', '甲城', '丙城→乙城→甲城', 33, 2]]);
+    eq(c.GM.commandOrders.length, 1);
+    // 改隶不走亲自下令那条路：朱梅本人下令也立令候回报
+    eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', by: '朱梅', reason: '朱梅欲以昭义军投后金' }), [true, true, '昭义军（明·主帅孙承宗）〔a-zy〕：朱梅发令〔command:s1:2〕，拟改隶后金。军令经朱梅（节度使）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
+      '改归别方不走亲自下令那条路（军令承接的规矩），朱梅本人掌兵也照样立令、候回报。此军另有候复的令：〔command:s1:1〕拟以孙承宗领军' + stale + '（各道照各自的回报办）。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-zy').faction, c.GM.commandOrders.length], ['明', 2]);
+    // 掌兵的不止一位（另有监军）：朱梅本人下令也立令、候众人回报
+    army(c, 'a-zy').commandChain.custodians.push({ characterId: 'c-ycw', title: '监军' });
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '朱梅', by: '朱梅', reason: '朱梅欲复掌军' }), [true, true, '昭义军（明·主帅孙承宗）〔a-zy〕：朱梅发令〔command:s1:3〕，拟以朱梅领军。军令经朱梅（节度使）、袁崇焕（监军）传达，本回合就能回书；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
+      '朱梅虽掌兵，此军掌兵的不止他一位，照样立令、候众人回报。此军另有候复的令：〔command:s1:1〕拟以孙承宗领军' + stale + '；〔command:s1:2〕拟改隶后金' + stale + '（各道照各自的回报办）。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-zy').commander, c.GM.commandOrders.length], ['孙承宗', 3]);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.by && e.by.name, !!e.acting, e.order || '']),
+      [['换帅', '朱由检', false, 'command:s1:1'], ['换帅', '朱梅', true, ''], ['调往', '朱梅', true, ''], ['改隶', '朱梅', false, 'command:s1:2'], ['换帅', '朱梅', false, 'command:s1:3']]);
+    eq(d.now('army:a-zy'), '昭义军（明·主帅孙承宗）〔a-zy〕：驻丙城，正往甲城，约 33 日到；' + stats + '；要经军令：传令掌兵 朱梅（节度使）、袁崇焕（监军）；' +
+      '候复的令 〔command:s1:1〕拟以孙承宗领军' + stale + '；〔command:s1:2〕拟改隶后金' + stale + '；〔command:s1:3〕拟以朱梅领军（候军中回报）');
+  });
+
+  await test('下令的人：不经军令的军可缺，写了记进明细、回执写谁下令，同名的带编号；别方的人下不了令；落账那段没照亲自下令办的，报写口的毛病', async () => {
+    const c = load();
+    c.GM.sid = 's1';
+    const d = direct(c);
+    eq(d.said({ army: '关宁军', kind: '调往', destination: '乙城', by: '袁崇焕', reason: '移师乙城' }), [true, true, '关宁军（明·主帅袁崇焕）〔a-gn〕自甲城开拔，往乙城，经甲城→乙城，约 15 日（1 回合）到。袁崇焕下令。\n记在 m1「甲」下。']);
+    eq(d.said({ army: '东江军', kind: '换帅', commander: '孙承宗', by: 'c-wz1', reason: '以孙承宗代毛文龙' }), [true, true, '东江军（明·主帅毛文龙）〔a-dj〕：主帅 毛文龙 → 孙承宗。王忠〔c-wz1〕下令。\n记在 m1「甲」下。']);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.kind, e.by]), [['调往', { id: 'c-ycw', name: '袁崇焕' }], ['换帅', { id: 'c-wz1', name: '王忠' }]]);
+    const before = snap(c);
+    eq(d.said({ army: '两红旗', kind: '调往', destination: '丙城', by: '朱由检', reason: '移师' }), [false, false, '朱由检（明·皇帝）〔c-zyj〕不是后金那一方的人，下不了两红旗（后金·主帅代善）〔a-hq〕的令（别方要动这支军，写此军那一方自己的人下令）。这笔不落']);
+    need(snap(c) === before, '不落的世界不动');
+    // 军令承接那本没走亲自下令那条路（这里拿掉下令的人模拟）：立了候复的令，写口报毛病，账上记了、叫模型别再写
+    const CA = c.TM.CommandAuthority, prepare = CA.prepare;
+    CA.prepare = (a, change, opts) => prepare(a, change, Object.assign({}, opts, { actorId: '' }));
+    eq(d.said({ army: '昭义军', kind: '调往', destination: '甲城', by: '朱梅', reason: '朱梅移师援甲城' }), [true, true, '记在 m1「甲」下。\n这笔已落，账上记了；写口的回执出了毛病（写口报没落，落账器已落；写口说：朱梅是昭义军（明·主帅朱梅）〔a-zy〕掌兵的人、只他一位，' +
+      '亲自下令，落账那段却没照办，立了候复的令〔command:s1:1〕拟调往甲城（候军中回报）（以账为准）），别再写一次。']);
+    eq(d.said({ army: '昭义军', kind: '换帅', commander: '孙承宗', by: '朱梅', reason: '朱梅自请交印' }), [true, true, '记在 m1「甲」下。\n这笔已落，账上记了；写口的回执出了毛病（写口报没落，落账器已落；写口说：朱梅是昭义军（明·主帅朱梅）〔a-zy〕掌兵的人、只他一位，' +
+      '亲自下令，落账那段却没照办，立了候复的令〔command:s1:2〕拟以孙承宗领军（候军中回报）（以账为准）），别再写一次。']);
+    CA.prepare = prepare;
+    eq(c.GM.commandOrders.map((o) => [o.id, o.requested]), [['command:s1:1', { destination: '甲城' }], ['command:s1:2', { commander: '孙承宗' }]]);
+    eq(plain(d.w.book.of('m1')).slice(2).map((e) => [e.kind, !!e.acting, !!e.slip, (e.landed || []).length]), [['调往', true, true, 1], ['换帅', true, true, 1]]);
+  });
+
+  await test('没有地块的剧本：掌兵的人本人下令调往照办，去处照各方区划认、只记去处的字；此军所属记的是势力编号也认得上', async () => {
+    const c = load(undefined, { noMap: true });
+    c.GM.sid = 's1';
+    army(c, 'a-zy').faction = 'f-ming';
+    const d = direct(c);
+    eq(d.said({ army: '昭义军', kind: '调往', destination: '山海关', by: '朱梅', reason: '朱梅移师山海关' }), [true, true, '昭义军（明·主帅朱梅）〔a-zy〕接令调往山海关（此局舆图没有地块，不逐块行军，只记去处）。朱梅掌兵（只他一位），亲自下令，照办，不立候复的令。\n记在 m1「甲」下。']);
+    eq([army(c, 'a-zy').destination, (c.GM.commandOrders || []).length], ['山海关', 0]);
   });
 
   console.log('[smoke-referee-write-army] ' + pass + ' pass / ' + fail + ' fail');

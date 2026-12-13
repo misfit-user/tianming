@@ -243,8 +243,8 @@
   }
   THINGS.fac = function(ref) { var f = find('fac', ref); return f.it ? { key: keyOfFac(f.it), text: nowOfFaction(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
-  // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）；两方之间的战事、停战期、还在的约（宣战、讲和动它们）。
-  // 宗藩等封臣那一刀加
+  // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）；两方之间的战事、停战期、还在的约（宣战、讲和动它们）；
+  // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
   function sideKey(f) { return str(f.id != null ? f.id : f.name); }
   function keyOfPair(a, b) { return 'pair:' + [sideKey(a), sideKey(b)].sort().join('|'); }
   // 一方对另一方的关系，照关系落账（tm-relations.js 的 setFactionRelation）起算的那份读：关系表（照名号记）里这一向的；
@@ -275,8 +275,22 @@
     if (wars.length) text += '；交战：' + wars.map(warText).join('，');
     if (until) text += '；停战期至第' + until + '回合';
     if (pacts.length) text += '；约：' + pacts.map(pactText).join('、');
+    var bond = bondOf(x, y);
+    if (bond) text += '；宗藩：' + bondText(bond);
     return text;
   }
+  // 两方之间的宗藩（封臣那本，tm-feudal.js）：一方奉另一方为宗主（宗主只记藩属上的 liege 一处，照名号记）。没有的回 null。
+  // type 是管辖关系的样子（没记的照封臣那本当封臣），named 是剧本给的宗藩名目（天启的「朝贡藩国·一等」），tribute 是贡率百分之几（没记的 null）
+  var BOND = { vassal: '封臣', tributary: '朝贡', chaogong: '朝贡', jimi: '羁縻', tusi: '羁縻', fanzhen: '藩镇' };
+  function bondOf(a, b) {
+    var an = str(a.name), bn = str(b.name);
+    var v = bn && str(a.liege) === bn ? a : an && str(b.liege) === an ? b : null;
+    if (!v) return null;
+    var type = str(v.relationType) || 'vassal', rate = v.tributeRate != null && v.tributeRate !== '' ? Number(v.tributeRate) : NaN;
+    return { vassal: v, liege: v === a ? b : a, type: type, label: BOND[type] || type, named: str(v.vassalType), tribute: isFinite(rate) ? Math.round(rate * 100) : null };
+  }
+  function bondTerms(d) { return d.label + (d.named ? '「' + d.named + '」' : '') + '，' + (d.tribute != null ? '贡' + d.tribute + '%' : '贡率未记'); }
+  function bondText(d) { return str(d.vassal.name) + '奉' + str(d.liege.name) + '为宗主（' + bondTerms(d) + '）'; }
   // 两方之间的战事（战事那本 GM.activeWars，攻守两方照名号记），不分先后
   function warsBetween(a, b) {
     var g = world(), an = str(a.name), bn = str(b.name);
@@ -395,7 +409,8 @@
   // 写口拿到的工具箱
   var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
     facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, pairKey: keyOfPair, relationOf: relationOf,
-    warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText };
+    warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
+    bondOf: bondOf, bondTerms: bondTerms, bondText: bondText };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪

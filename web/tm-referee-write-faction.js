@@ -1,7 +1,7 @@
 // tm-referee-write-faction.js — 裁判的写口：势力（推演两分·推2b-3）
 //
 // 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡、消长，
-// 和战有了关系（交好、交恶）、宣战讲和、盟约（立约、毁约），封臣往后一刀加。
+// 和战有关系（交好、交恶）、宣战讲和、盟约（立约、毁约）、封臣（称臣、脱离、改贡）。
 // 几样要的参数各不一样，并成一个就定不死；一件事仍只有一个写法：首领只经继承改，两方之间的事只经和战。
 // 各方的势力一样对待，玩家那一方也照这几个写口办。
 //
@@ -61,6 +61,12 @@
 //   字段 faction_pact_make、faction_pact_break，设 _landFactionPactMake、_landFactionPactBreak）。立约的种类照本局的条约表认，约期不写
 //   照条约表；两方在交战的不立（先讲和），同种的约已在的没有改动；朝贡是宗藩之间的事，归封臣那本，不立成两方的约。毁约照约名认
 //   （两方现值里列的那个），叫这个名字的都毁，记在毁约那一方名下（事件簿记一笔）；停战期另记，不随约毁。
+//   称臣、脱离、改贡：封臣那本（tm-feudal.js，宗主只记藩属上的 liege 一处），回写里那段抽成 landFactionVassal（字段 vassal_changes，
+//   设 _landFactionVassal；过回合的回写照旧逐条调它）。称臣是 faction 奉 other 为宗主，样子（bond：封臣、朝贡、羁縻、藩镇）、贡率
+//   （tribute，百分之几）都要写——封臣那本缺省的贡率照玩家那一朝的集权算，不合「各方一样」，写口不用它；两方在交战的不落（先讲和），
+//   faction 已奉别家的不落（先脱离，两件事两笔写），成环的不落；已奉 other 的，样子、贡率要改写改贡。脱离是两方之间的宗藩解了，
+//   faction 是断的那一方（藩属自去、宗主不认都写脱离，事件簿照谁断的记）。改贡改两方之间宗藩的贡率，样子要一并改的写 bond。
+//   剧本写在势力关系种类里的宗藩（晚唐、绍宋的 vassal、tributary、suzerain，方向各剧本不一）不进封臣那本，写口不认，关系种类照旧只是名目。
 // 两方照名号认（关系表照名号记，同名的分不清，不落）；已覆灭的（同消长）、两方写成同一个的不落。各方一样，玩家那一方也照办。
 // 先看后写看的是「两方」（写口框架的 pair:编号|编号，现值写关系、对玩家那一方的关系，交战、停战期、还在的约）。同件同向先不落
 // （交好、交恶）：两方不分先后，报一笔「两方·关系」的增减。结案核不做：校验器扫不到和战。
@@ -84,12 +90,17 @@
     'faction war peace did not apply': '讲和落账没有落下', 'faction war peace pipeline unavailable': '讲和落账没装上',
     'faction pact make did not apply': '立约落账没有落下', 'faction pact make pipeline unavailable': '立约落账没装上',
     'faction pact break did not apply': '毁约落账没有落下', 'faction pact break pipeline unavailable': '毁约落账没装上',
+    'vassal changes did not apply': '封臣落账没有落下', 'vassal changes pipeline unavailable': '封臣落账没装上',
     // 落账回的为什么没落（「…did not apply: 为什么」冒号后那段）
     'missing sides': '缺两方', 'war system unavailable': '战事、盟约那本没装上', 'breach not declared': '有约、在停战期内，没写背约',
     'pact without id': '两方之间有约没编号，毁不了', 'declare war failed': '宣战没落下', 'no war between them': '两方之间没有战事',
     'war without id': '战事没编号，了结不了', 'truce pact not made': '停战之约没立成',
     'missing pact': '缺约', 'treaty system unavailable': '盟约那本没装上', 'at war': '两方在交战', 'bad months': '约期不对',
-    'pact type unknown': '约的种类认不出', 'no such pact': '两方之间没有这份约' };
+    'pact type unknown': '约的种类认不出', 'no such pact': '两方之间没有这份约',
+    'missing action': '缺哪件', 'missing vassal': '缺藩属', 'vassal system unavailable': '封臣那本没装上', 'vassal unknown': '藩属认不出',
+    'missing liege': '缺宗主', 'liege unknown': '宗主认不出', 'already vassal': '已奉这家为宗主', 'establish failed': '封臣那本没立（成环、样子认不出）',
+    'tribute not set': '贡率没改成', 'unknown action': '认不出哪件', 'no liege': '没有宗主', 'liege mismatch': '宗主不是这家',
+    'break failed': '没脱离成', 'missing terms': '缺条款', 'terms not set': '条款没改成' };
   function whyNot(failed) {
     return '落账没收，整笔没落：' + failed.map(function(f) {
       var why = String(f && (f.reason || f.code) || ''), at = why.indexOf(': ');
@@ -602,13 +613,17 @@
   });
 
   // ─── 和战 ───
-  // 哪种：关系往哪边动（交好、交恶），宣战、讲和（战事那本），立约、毁约（盟约那本）；封臣往后一刀加
+  // 哪种：关系往哪边动（交好、交恶），宣战、讲和（战事那本），立约、毁约（盟约那本），称臣、脱离、改贡（封臣那本）
   var MOOD = { '交好': 1, '交恶': -1 };
-  var KINDS = Object.keys(MOOD).concat(['宣战', '讲和', '立约', '毁约']);
+  var KINDS = Object.keys(MOOD).concat(['宣战', '讲和', '立约', '毁约', '称臣', '脱离', '改贡']);
   // 哪个落账照名号认两方（回话里说是哪个落账分不清同名的）
-  var BY = { '交好': '关系落账', '交恶': '关系落账', '宣战': '宣战落账', '讲和': '讲和落账', '立约': '立约落账', '毁约': '毁约落账' };
+  var BY = { '交好': '关系落账', '交恶': '关系落账', '宣战': '宣战落账', '讲和': '讲和落账', '立约': '立约落账', '毁约': '毁约落账',
+    '称臣': '封臣落账', '脱离': '封臣落账', '改贡': '封臣落账' };
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { degree: ['交好', '交恶'], casusBelli: ['宣战'], breach: ['宣战'], pact: ['立约', '毁约'], months: ['立约'] };
+  var OWN = { degree: ['交好', '交恶'], casusBelli: ['宣战'], breach: ['宣战'], pact: ['立约', '毁约'], months: ['立约'],
+    bond: ['称臣', '改贡'], tribute: ['称臣', '改贡'] };
+  // 宗藩的样子：封臣那本的四种（tm-feudal.js 的 VASSAL_RELATION_TYPES）
+  var BOND = { '封臣': 'vassal', '朝贡': 'tributary', '羁縻': 'jimi', '藩镇': 'fanzhen' };
   function stop(reason) { return { stop: { ok: false, reason: reason } }; }
   // 写了的几个参数（写的是空白的不算）
   function given(input, names) { return names.filter(function(n) { return input[n] != null && String(input[n]).trim() !== ''; }); }
@@ -635,7 +650,7 @@
     if (KINDS.indexOf(kind) < 0) return stop('哪种要写' + KINDS.join('、') + '之一，这笔不落');
     var odd = oddOf(input, kind);
     if (odd) return stop(odd);
-    var look = { '宣战': lookDeclare, '讲和': lookPeace, '立约': lookMake, '毁约': lookBreak }[kind];
+    var look = { '宣战': lookDeclare, '讲和': lookPeace, '立约': lookMake, '毁约': lookBreak, '称臣': lookSubmit, '脱离': lookLeave, '改贡': lookTerms }[kind];
     return look ? look(input, kit, a, b, reason) : lookMood(input, kit, a, b, kind, reason);
   }
 
@@ -714,7 +729,7 @@
       var names = T.types().filter(function(t) { return !isTribute(t); }).map(function(t) { return str(t.name); }).filter(Boolean);
       return stop((pactIn ? '约「' + pactIn + '」认不出' : '立约要写 pact') + '：写本局条约表里的一种（名字或编号）：' + names.join('、') + '。这笔不落');
     }
-    if (isTribute(tpl)) return stop('朝贡是宗藩之间的事，记在封臣那本（称臣），不立成两方的约，这笔不落');
+    if (isTribute(tpl)) return stop('朝贡是宗藩之间的事，记在封臣那本：写称臣（bond 写朝贡），不立成两方的约，这笔不落');
     var months = input.months == null || input.months === '' ? null : Number(input.months);
     if (months != null && !(Number.isInteger(months) && months >= 0)) return stop('约期 months 写几个月（整数，0 是不限期），这笔不落');
     var wars = kit.warsBetween(a, b);
@@ -738,8 +753,75 @@
     return { keys: [kit.pairKey(a, b)], a: a, b: b, kind: '毁约', reason: reason, pact: pactIn, pacts: hit.map(function(t) { return pactRow(kit, t); }) };
   }
 
+  // 宗藩的条款：bond（样子，称臣要写）、tribute（贡率百分之几，5 到 80 的整数，称臣、改贡都要写）。回 { type, tribute } 或 { stop }
+  function termsOf(input, kind) {
+    var bondIn = input.bond == null ? '' : String(input.bond).trim(), type = '';
+    if (bondIn) {
+      type = BOND[bondIn];
+      if (!type) return { stop: stop('宗藩的样子 bond 写' + Object.keys(BOND).join('、') + '之一，这笔不落') };
+    } else if (kind === '称臣') {
+      return { stop: stop('称臣要写 bond：宗藩的样子，' + Object.keys(BOND).join('、') + '之一，这笔不落') };
+    }
+    if (input.tribute == null || input.tribute === '') return { stop: stop(kind + '要写 tribute：贡率，百分之几（5 到 80 的整数），这笔不落') };
+    var t = Number(input.tribute);
+    if (!(Number.isInteger(t) && t >= 5 && t <= 80)) return { stop: stop('贡率 tribute 写百分之几：5 到 80 的整数，这笔不落') };
+    return { type: type, tribute: t };
+  }
+  // 一方的宗主怎么说（两方之间没有宗藩时，回话里各说一句）
+  function liegeSaid(kit, f) { var l = kit.str(f.liege); return kit.str(f.name) + (l ? '奉' + l + '为宗主' : '没有宗主'); }
+  // 宗藩记进账、回话里的样子
+  function bondRow(kit, d) { return { vassal: kit.str(d.vassal.name), liege: kit.str(d.liege.name), type: d.type, label: d.label, named: d.named, tribute: d.tribute }; }
+  function vassalBook() { return typeof global.establishVassalage === 'function' && typeof global.breakVassalage === 'function' && typeof global.setVassalTerms === 'function' && typeof global.liegeChainOf === 'function'; }
+
+  // 称臣：faction 奉 other 为宗主，bond 写样子，tribute 写贡率。两方在交战的不落（先讲和）；faction 已奉别家的不落（先脱离）；
+  // 成环的（other 往上数本是 faction 的藩属）不落；已奉 other 的，样子、贡率一样的没有改动，不一样的写改贡
+  function lookSubmit(input, kit, a, b, reason) {
+    var str = kit.str, both = kit.facLabel(a, true) + '与' + kit.facLabel(b, true);
+    if (!reason) return stop('缺缘由，这笔不落');
+    if (!vassalBook()) return stop('封臣那本没装上，称臣不落');
+    var terms = termsOf(input, '称臣');
+    if (terms.stop) return terms.stop;
+    var wars = kit.warsBetween(a, b);
+    if (wars.length) return stop(both + '正在交战：' + wars.map(kit.warText).join('，') + '。交战中不称臣，先讲和（讲和自会立停战之约），这笔不落');
+    var had = str(a.liege);
+    if (had === str(b.name)) {
+      var d = kit.bondOf(a, b);
+      if (d.type === terms.type && d.tribute === terms.tribute) return { stop: { ok: true, changed: false, text: kit.bondText(d) + '，没有改动' } };
+      return stop(kit.bondText(d) + '。要改宗藩的样子、贡率写改贡，这笔不落');
+    }
+    if (had) return stop(str(a.name) + '现奉' + had + '为宗主。改奉' + str(b.name) + '先写脱离（' + str(a.name) + '与' + had + '），这笔不落');
+    var up = global.liegeChainOf(str(b.name)), at = up.indexOf(str(a.name));
+    if (at >= 0) {
+      return stop(str(b.name) + '本是' + str(a.name) + '的藩属（往上数：' + [str(b.name)].concat(up.slice(0, at + 1)).join('→') + '），' +
+        str(a.name) + '再奉它为宗主就成了环。要倒过来的，先写脱离，这笔不落');
+    }
+    return { keys: [kit.pairKey(a, b)], a: a, b: b, kind: '称臣', reason: reason, type: terms.type, tribute: terms.tribute };
+  }
+
+  // 脱离：两方之间的宗藩解了，faction 是断的那一方（藩属自去、宗主不认都写脱离）。两方之间没有宗藩的不落
+  function lookLeave(input, kit, a, b, reason) {
+    if (!reason) return stop('缺缘由，这笔不落');
+    if (!vassalBook()) return stop('封臣那本没装上，脱离不落');
+    var d = kit.bondOf(a, b);
+    if (!d) return stop(kit.facLabel(a, true) + '与' + kit.facLabel(b, true) + '之间没有宗藩（' + liegeSaid(kit, a) + '，' + liegeSaid(kit, b) + '），脱离不落');
+    return { keys: [kit.pairKey(a, b)], a: a, b: b, kind: '脱离', reason: reason, bond: d, was: bondRow(kit, d), text: kit.bondTerms(d) };
+  }
+
+  // 改贡：两方之间宗藩的贡率改成 tribute，样子要一并改的写 bond。两方之间没有宗藩的不落（立宗藩写称臣）；样子、贡率都一样的没有改动
+  function lookTerms(input, kit, a, b, reason) {
+    if (!reason) return stop('缺缘由，这笔不落');
+    if (!vassalBook()) return stop('封臣那本没装上，改贡不落');
+    var d = kit.bondOf(a, b);
+    if (!d) return stop(kit.facLabel(a, true) + '与' + kit.facLabel(b, true) + '之间没有宗藩（' + liegeSaid(kit, a) + '，' + liegeSaid(kit, b) + '），改贡不落（立宗藩写称臣）');
+    var terms = termsOf(input, '改贡');
+    if (terms.stop) return terms.stop;
+    var type = terms.type || d.type;
+    if (type === d.type && terms.tribute === d.tribute) return { stop: { ok: true, changed: false, text: kit.bondText(d) + '，没有改动' } };
+    return { keys: [kit.pairKey(a, b)], a: a, b: b, kind: '改贡', reason: reason, bond: d, was: bondRow(kit, d), type: type, tribute: terms.tribute };
+  }
+
   function runDiplomacy(input, kit, how) {
-    var run = { '宣战': runDeclare, '讲和': runPeace, '立约': runMake, '毁约': runBreak }[how.look.kind] || runMood;
+    var run = { '宣战': runDeclare, '讲和': runPeace, '立约': runMake, '毁约': runBreak, '称臣': runSubmit, '脱离': runLeave, '改贡': runTerms }[how.look.kind] || runMood;
     return run(input, kit, how);
   }
   // 落了以后照编号再认一遍，读实数
@@ -872,6 +954,49 @@
     };
   }
 
+  // 称臣落了：回执写谁奉谁为宗主、样子、贡率（照落下的读）
+  function runSubmit(input, kit, how) {
+    var str = kit.str, L = how.look, a = L.a, b = L.b;
+    var row = { action: 'establish', vassal: str(a.name), liege: str(b.name), relationType: L.type, tributeRate: L.tribute / 100, reason: L.reason };
+    var landed = kit.applyField('vassal_changes', JSON.parse(JSON.stringify(row)), { _landFactionVassal: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var d = kit.bondOf(againOf(kit, a), againOf(kit, b));
+    return {
+      ok: true, changed: true, text: kit.bondText(d) + '。',
+      entry: { sides: sidesOf(kit, a, b), kind: '称臣', bond: bondRow(kit, d), row: row }
+    };
+  }
+
+  // 脱离落了：回执写谁断的、原先的宗藩样子和贡率
+  function runLeave(input, kit, how) {
+    var str = kit.str, L = how.look, a = L.a, b = L.b, v = L.bond.vassal, l = L.bond.liege;
+    var row = { action: 'break', vassal: str(v.name), liege: str(l.name), by: str(a.name), reason: L.reason };
+    var landed = kit.applyField('vassal_changes', JSON.parse(JSON.stringify(row)), { _landFactionVassal: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var v2 = againOf(kit, v), l2 = againOf(kit, l);
+    var head = a === v ? kit.facLabel(v2) + '脱离' + kit.facLabel(l2) + '，' : kit.facLabel(l2) + '与' + kit.facLabel(v2) + '断了宗藩，';
+    return {
+      ok: true, changed: true, text: head + str(v.name) + '不再奉' + str(l.name) + '为宗主（原是' + L.text + '）。',
+      entry: { sides: sidesOf(kit, a, b), kind: '脱离', by: { id: a.id, name: str(a.name) }, was: L.was, row: row }
+    };
+  }
+
+  // 改贡落了：回执写宗藩的样子、贡率前后（照落下的读）
+  function runTerms(input, kit, how) {
+    var str = kit.str, L = how.look, a = L.a, b = L.b, was = L.was;
+    var row = { action: 'change_tribute', vassal: was.vassal, liege: was.liege, tributeRate: L.tribute / 100, reason: L.reason };
+    if (L.type !== was.type) row.relationType = L.type;
+    var landed = kit.applyField('vassal_changes', JSON.parse(JSON.stringify(row)), { _landFactionVassal: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var d = kit.bondOf(againOf(kit, a), againOf(kit, b)), now = bondRow(kit, d);
+    var parts = (now.type !== was.type ? ['样子由' + was.label + '改为' + now.label] : []).concat(now.tribute !== was.tribute ?
+      ['贡率 ' + (was.tribute != null ? was.tribute + '%' : '未记') + ' → ' + now.tribute + '%'] : ['贡率照旧 ' + now.tribute + '%']);
+    return {
+      ok: true, changed: true, text: kit.facLabel(d.vassal) + '奉' + kit.facLabel(d.liege) + '为宗主，' + parts.join('，') + '。',
+      entry: { sides: sidesOf(kit, a, b), kind: '改贡', was: was, bond: now, row: row }
+    };
+  }
+
   Referee.Writes.define({
     name: 'diplomacy',
     field: 'faction_relation_shift',
@@ -881,23 +1006,29 @@
       '两方之间还有约、还在停战期内的，宣战就是背约，要在 breach 写明缘由才落（落了毁那几份约、撤停战期，记在攻方名下）；' +
       '守方的同盟应约参战，回执写明是谁。讲和：了结两方之间的战事（上停战期，长短照那场战事的由头），立一份停战之约；' +
       '两方之间没有战事的不落。立约：两方立一份约，pact 写本局条约表里的一种（名字或编号），约期 months 写几个月（0 是不限期），' +
-      '不写照条约表；两方在交战的不落（先讲和，讲和自会立停战之约）；同种的约已在的没有改动；朝贡是宗藩之间的事，不立成约。' +
+      '不写照条约表；两方在交战的不落（先讲和，讲和自会立停战之约）；同种的约已在的没有改动；朝贡是宗藩之间的事，写称臣，不立成约。' +
       '毁约：faction 毁了与 other 的约，pact 写约名（两方现值里列的那个），叫这个名字的都毁，记在 faction 名下；停战期另记，不随约毁。' +
-      '宣战、讲和、立约、毁约不分轻重，也不动关系（关系另写交好、交恶）。回执写实数。' +
+      '称臣：faction 奉 other 为宗主，bond 写宗藩的样子（封臣、朝贡、羁縻、藩镇），tribute 写贡率（百分之几，5 到 80，藩属照收入的这一成奉宗主）；' +
+      '两方在交战的不落（先讲和）；faction 已奉别家的不落（先写脱离）；other 往上数本是 faction 的藩属的不落（成环）。' +
+      '脱离：两方之间的宗藩解了，faction 是断的那一方（藩属自去、宗主不认都写脱离）。' +
+      '改贡：两方之间宗藩的贡率改成 tribute，宗藩的样子要一并改的写 bond；两方之间没有宗藩的不落（立宗藩写称臣）。' +
+      '宣战、讲和、立约、毁约、称臣、脱离、改贡不分轻重，也不动关系（关系另写交好、交恶）。回执写实数。' +
       '两方各写编号或全名，各方的势力都认，玩家那一方也照办；已覆灭的、两方写成同一个的不落；势力册里同名的分不清，不落。' +
       '交好、交恶：同一件下同两方同方向已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明缘由。' +
       '落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
       type: 'object',
       properties: {
-        faction: { type: 'string', description: '一方（宣战是攻方，毁约是毁约的那一方）：编号或全名' },
-        other: { type: 'string', description: '另一方（宣战是守方）：编号或全名' },
-        kind: { type: 'string', enum: KINDS, description: '哪种：交好、交恶（关系往好、往坏动）；宣战；讲和；立约；毁约' },
+        faction: { type: 'string', description: '一方（宣战是攻方，毁约是毁约的那一方，称臣是称臣的那一方，脱离是断的那一方）：编号或全名' },
+        other: { type: 'string', description: '另一方（宣战是守方，称臣是宗主）：编号或全名' },
+        kind: { type: 'string', enum: KINDS, description: '哪种：交好、交恶（关系往好、往坏动）；宣战；讲和；立约；毁约；称臣；脱离；改贡' },
         degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '动多少：轻、中、重、极，折成 2、5、10、18；只有交好、交恶写' },
         casusBelli: { type: 'string', description: '宣战的由头：本局的宣战理由（名字或编号），不写照「无端开衅」；只有宣战写' },
         breach: { type: 'string', description: '背约的缘由：两方之间还有约、还在停战期内仍要宣战的，写明谁不顾约、为何；只有宣战写' },
         pact: { type: 'string', description: '立约：本局条约表里的一种（名字或编号）；毁约：约名（两方现值里列的那个）。只有立约、毁约写' },
         months: { type: 'integer', description: '约期几个月，0 是不限期；不写照本局条约表。只有立约写' },
+        bond: { type: 'string', enum: Object.keys(BOND), description: '宗藩的样子：封臣、朝贡、羁縻、藩镇。称臣要写；改贡要一并改样子的写' },
+        tribute: { type: 'integer', description: '贡率：百分之几（5 到 80 的整数），藩属照收入的这一成奉宗主。称臣、改贡写' },
         reason: { type: 'string', description: '缘由：这回合两方之间出了什么事，前因后果' },
         again: { type: 'string', description: '交好、交恶：这件下已落过同两方同方向的一笔、这笔真是另一笔的，写明缘由（另一桩事……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }

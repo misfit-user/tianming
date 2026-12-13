@@ -11,8 +11,9 @@ const BEFORE = ['tm-utils.js', 'tm-dynamic-systems.js', 'tm-office-system.js', '
   'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
 // 战事那本（tm-feudal-warfare.js）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤、事件总线）之后；议约那本（tm-faction-diplomacy.js）
-// 照游戏里的先后装在它后头（约那本 onChange 接到它的刷盟友：势力上记的盟友照约那本刷），认势力照政事行动那本（tm-political-actions.js）
-const AFTER = ['tm-political-actions.js', 'tm-feudal-warfare.js', 'tm-faction-diplomacy.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js'];
+// 照游戏里的先后装在它后头（约那本 onChange 接到它的刷盟友：势力上记的盟友照约那本刷），认势力照政事行动那本（tm-political-actions.js）；
+// 封臣那本（tm-feudal.js）照游戏里的先后装在战事那本之前
+const AFTER = ['tm-political-actions.js', 'tm-feudal.js', 'tm-feudal-warfare.js', 'tm-faction-diplomacy.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js'];
 
 let pass = 0, fail = 0;
 async function test(name, fn) {
@@ -53,16 +54,18 @@ function world() {
   };
 }
 function load(url) {
-  const events = [];
+  const events = [], toasts = [];
   const c = boot(url || 'http://127.0.0.1:9/v1/messages', {
     before: BEFORE, after: AFTER,
     globals: { addEB(kind, text) { events.push(kind + '：' + text); }, _dbg() {}, getTSText: () => '', escHtml: String }
   });
+  c.toast = (text) => toasts.push(text); // 游戏里的弹出提示（tm-utils.js 的 toast 要页面），封臣那本立、解宗藩都弹一下
   c.GM = world();
   c.P = Object.assign(c.P, { playerInfo: { characterName: '朱由检' } });
   c.buildIndices(); // 游戏里开局就建好名册索引（落账回滚后也重建），比「世界原样」从建好的样子比
   c.GameEventBus.on('war:start', (data) => events.push('〔开战〕' + JSON.stringify(data))); // 游戏里听开战的（报急）照事件总线听
   c.events = events;
+  c.toasts = toasts;
   return c;
 }
 const fac = (c, name) => c.GM.facs.find((f) => f.name === name);
@@ -722,7 +725,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(said({ other: 'f-hj' }), '两方写的都是后金〔f-hj〕，自己对自己没有和战可言，这笔不落');
     eq(said({ other: '科尔沁' }), '科尔沁〔f-kq〕实力已是 0，照规矩算已覆灭，和战不落');
     eq(said({ faction: '建州旧部' }), '建州旧部〔f-jz〕已覆灭，和战不落');
-    eq(said({ kind: '结盟' }), '哪种要写交好、交恶、宣战、讲和、立约、毁约之一，这笔不落');
+    eq(said({ kind: '结盟' }), '哪种要写交好、交恶、宣战、讲和、立约、毁约、称臣、脱离、改贡之一，这笔不落');
     eq(said({ casusBelli: '边境争端', breach: '不顾' }), '交恶不写 casusBelli、breach（casusBelli、breach 是宣战写的），这笔不落');
     eq(said({ pact: '同盟', months: 12 }), '交恶不写 pact、months（pact 是立约、毁约写的，months 是立约写的），这笔不落');
     eq(said({ degree: '' }), '写了交恶，要写动多少：轻、中、重、极之一，这笔不落');
@@ -1103,8 +1106,8 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const said = (input) => { const r = d.call(Object.assign({ faction: '明', other: '科尔沁', kind: '立约', pact: '同盟', reason: '共御后金' }, input)); need(!r.ok && !r.changed, JSON.stringify(r)); return r.reason; };
     eq(said({ pact: '会盟' }), '约「会盟」认不出：写本局条约表里的一种（名字或编号）：同盟、停战、互不侵犯、共同行动、约定交割、应约事项、和亲、互市。这笔不落');
     eq(said({ pact: '' }), '立约要写 pact：写本局条约表里的一种（名字或编号）：同盟、停战、互不侵犯、共同行动、约定交割、应约事项、和亲、互市。这笔不落');
-    eq([said({ pact: '朝贡' }), said({ pact: 'tribute' })], ['朝贡是宗藩之间的事，记在封臣那本（称臣），不立成两方的约，这笔不落',
-      '朝贡是宗藩之间的事，记在封臣那本（称臣），不立成两方的约，这笔不落']);
+    eq([said({ pact: '朝贡' }), said({ pact: 'tribute' })], ['朝贡是宗藩之间的事，记在封臣那本：写称臣（bond 写朝贡），不立成两方的约，这笔不落',
+      '朝贡是宗藩之间的事，记在封臣那本：写称臣（bond 写朝贡），不立成两方的约，这笔不落']);
     eq([said({ months: -3 }), said({ months: 1.5 })], ['约期 months 写几个月（整数，0 是不限期），这笔不落', '约期 months 写几个月（整数，0 是不限期），这笔不落']);
     eq(said({ other: '后金' }), '明〔f-ming〕与后金〔f-hj〕正在交战：明以「天子讨不臣」为由向后金宣战（第3回合起）。交战中不立约，先讲和（讲和自会立停战之约），这笔不落');
     eq(said({ reason: '' }), '缺缘由，这笔不落');
@@ -1115,7 +1118,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     c.TreatySystem = book;
     // 剧本的条约表自定朝贡的（只写名字的也算）照样不立
     c.P.diplomacyConfig = { treatyTypes: ['朝贡', '岁币'] };
-    eq([said({ pact: '朝贡' }), said({ pact: '会盟' })], ['朝贡是宗藩之间的事，记在封臣那本（称臣），不立成两方的约，这笔不落',
+    eq([said({ pact: '朝贡' }), said({ pact: '会盟' })], ['朝贡是宗藩之间的事，记在封臣那本：写称臣（bond 写朝贡），不立成两方的约，这笔不落',
       '约「会盟」认不出：写本局条约表里的一种（名字或编号）：岁币、同盟、停战、互不侵犯、共同行动、约定交割、应约事项、和亲、互市。这笔不落']);
     delete c.P.diplomacyConfig;
     need(snap(c) === before, '世界原样');
@@ -1217,6 +1220,225 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const kept = JSON.stringify(plain(c.GM.treaties));
     c.applyAITurnChanges({ faction_pact_make: [{ from: '东江镇', to: '土默特', pact: 'alliance' }], faction_pact_break: [{ from: '明', to: '科尔沁', pact: '互市' }] });
     need(JSON.stringify(plain(c.GM.treaties)) === kept, '不设开关的批不落');
+  });
+
+  // 宗藩（封臣那本）：照天启开局的样子摆——剧本给的宗藩只记宗主、贡率、名目（样子没记，封臣那本当封臣）
+  const bonds = (c, ...names) => names.map((n) => { const f = fac(c, n); return [f.liege || null, f.relationType || null, f.vassalType || null, f.tributeRate == null ? null : f.tributeRate, plain(f.vassals || [])]; });
+  function bondWorld(c) {
+    Object.assign(fac(c, '科尔沁'), { liege: '后金', tributeRate: 0.1, vassalType: '联姻盟友' });
+    Object.assign(fac(c, '东江镇'), { liege: '明', relationType: 'fanzhen', tributeRate: 0.2 });
+    fac(c, '后金').vassals = ['科尔沁'];
+    fac(c, '明').vassals = ['东江镇'];
+  }
+
+  await test('和战·称臣经写口落账：faction 奉 other 为宗主，样子、贡率照所写（封臣那本缺省的贡率照玩家那一朝的集权算，写口不用它）；宗主那头记下藩属，事件簿记一笔；回执写宗藩，两方的现值写宗藩；账簿记封臣落账；各方一样，玩家那一方受人奉、奉人都照办；样子、贡率都一样的没有改动', async () => {
+    const c = load();
+    relWorld(c);
+    c.GM.eraState = { centralControl: 0.9 }; // 玩家那一朝集权高：封臣那本缺省的贡率照它算成 56%
+    c.events.length = 0;
+    const d = direct(c, 'diplomacy');
+    const a = d.call({ faction: '科尔沁', other: '后金', kind: '称臣', bond: '朝贡', tribute: 10, reason: '奥巴受后金册封，岁贡马驼' });
+    need(a.changed && a.text === '科尔沁奉后金为宗主（朝贡，贡10%）。\n记在 m1「甲」下。', a.text || a.reason);
+    eq(bonds(c, '科尔沁', '后金'), [['后金', 'tributary', null, 0.1, []], [null, null, null, null, ['科尔沁']]]);
+    eq(c.events, ['封臣：科尔沁奉后金为宗主（朝贡，贡10%）(奥巴受后金册封，岁贡马驼)']);
+    eq(pairNow(c, 'pair:科尔沁|后金'), '后金〔f-hj〕与科尔沁〔f-kq〕：关系未记；宗藩：科尔沁奉后金为宗主（朝贡，贡10%）');
+    eq(plain(d.w.book.of('m1')).map((e) => [e.tool, e.field, e.sides, e.kind, e.bond, e.row]),
+      [['diplomacy', 'vassal_changes', [{ id: 'f-kq', name: '科尔沁' }, { id: 'f-hj', name: '后金' }], '称臣',
+        { vassal: '科尔沁', liege: '后金', type: 'tributary', label: '朝贡', named: '', tribute: 10 },
+        { action: 'establish', vassal: '科尔沁', liege: '后金', relationType: 'tributary', tributeRate: 0.1, reason: '奥巴受后金册封，岁贡马驼' }]]);
+    // 玩家那一方受人奉、奉人都照办（照编号认也行）
+    const b = d.call({ faction: 'f-dj', other: '明', kind: '称臣', bond: '藩镇', tribute: 20, reason: '毛文龙开镇皮岛，受明节制' });
+    need(b.changed && b.text === '东江镇奉明为宗主（藩镇，贡20%）。\n记在 m1「甲」下。', b.text || b.reason);
+    const e = d.call({ faction: '明', other: '后金', kind: '称臣', bond: '朝贡', tribute: 5, reason: '议和，明岁输币帛' });
+    need(e.changed && e.text === '明奉后金为宗主（朝贡，贡5%）。\n记在 m1「甲」下。', e.text || e.reason);
+    eq(bonds(c, '东江镇', '明', '后金'), [['明', 'fanzhen', null, 0.2, []], ['后金', 'tributary', null, 0.05, ['东江镇']], [null, null, null, null, ['科尔沁', '明']]]);
+    eq(pairNow(c, 'pair:明|后金'), '后金〔f-hj〕与明〔f-ming〕：关系 -40（hostile）；后金对玩家那一方 -60；宗藩：明奉后金为宗主（朝贡，贡5%）');
+    // 样子、贡率都一样的没有改动
+    const before = snap(c);
+    const same = d.call({ faction: '科尔沁', other: 'f-hj', kind: '称臣', bond: '朝贡', tribute: 10, reason: '再贡' });
+    need(same.ok && !same.changed && same.text === '科尔沁奉后金为宗主（朝贡，贡10%），没有改动', JSON.stringify(same));
+    need(snap(c) === before, '没有改动的世界原样');
+    eq(d.w.book.size(), 3);
+  });
+
+  await test('称臣不落的：缺缘由；样子没写、认不出；贡率没写、出了 5 到 80、不是整数；写了别几种的参数；两方在交战（先讲和）；已奉别家（先脱离）；成环（other 往上数本是 faction 的藩属，隔几层也算）；已奉 other、样子贡率不一样（写改贡）；封臣那本没装上。世界原样，账簿不记', async () => {
+    const c = load();
+    relWorld(c);
+    bondWorld(c);
+    // 再摆一层：明奉后金（往上数 东江镇→明→后金）；科尔沁改作在跟后金交战的一方
+    Object.assign(fac(c, '科尔沁'), { liege: null, vassalType: null });
+    Object.assign(fac(c, '明'), { liege: '后金', relationType: 'tributary', tributeRate: 0.05 });
+    fac(c, '后金').vassals = ['明'];
+    c.GM.activeWars.push({ id: 'w-1', attacker: '后金', defender: '科尔沁', casusBelli: 'border', casusBelliName: '边境争端', startTurn: 3, truceMonths: 12 });
+    const d = direct(c, 'diplomacy');
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ faction: '土默特', other: '后金', kind: '称臣', bond: '朝贡', tribute: 10, reason: '土默特内附' }, input)); need(!r.ok && !r.changed, JSON.stringify(r)); return r.reason; };
+    eq(said({ reason: '' }), '缺缘由，这笔不落');
+    eq([said({ bond: '' }), said({ bond: '属国' })], ['称臣要写 bond：宗藩的样子，封臣、朝贡、羁縻、藩镇之一，这笔不落', '宗藩的样子 bond 写封臣、朝贡、羁縻、藩镇之一，这笔不落']);
+    eq(said({ tribute: '' }), '称臣要写 tribute：贡率，百分之几（5 到 80 的整数），这笔不落');
+    eq([3, 81, 12.5, 0.1, '一成'].map((t) => said({ tribute: t })), Array(5).fill('贡率 tribute 写百分之几：5 到 80 的整数，这笔不落'));
+    eq(said({ pact: '同盟', months: 12 }), '称臣不写 pact、months（pact 是立约、毁约写的，months 是立约写的），这笔不落');
+    eq(said({ faction: '科尔沁' }), '科尔沁〔f-kq〕与后金〔f-hj〕正在交战：后金以「边境争端」为由向科尔沁宣战（第3回合起）。交战中不称臣，先讲和（讲和自会立停战之约），这笔不落');
+    eq(said({ faction: '东江镇' }), '东江镇现奉明为宗主。改奉后金先写脱离（东江镇与明），这笔不落');
+    eq([said({ faction: '后金', other: '明' }), said({ faction: '后金', other: '东江镇' })],
+      ['明本是后金的藩属（往上数：明→后金），后金再奉它为宗主就成了环。要倒过来的，先写脱离，这笔不落',
+        '东江镇本是后金的藩属（往上数：东江镇→明→后金），后金再奉它为宗主就成了环。要倒过来的，先写脱离，这笔不落']);
+    eq(said({ faction: '明', bond: '封臣' }), '明奉后金为宗主（朝贡，贡5%）。要改宗藩的样子、贡率写改贡，这笔不落');
+    const est = c.establishVassalage;
+    c.establishVassalage = undefined;
+    eq(said({}), '封臣那本没装上，称臣不落');
+    c.establishVassalage = est;
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('和战·脱离经写口落账：两方之间的宗藩解了，藩属自去、宗主不认都写脱离（faction 是断的那一方），事件簿照谁断的记；宗主那头的藩属跟着去，剧本给的宗藩名目随宗藩去；回执写原先的宗藩；账簿记谁断的、原先的宗藩；脱离以后另奉别家照称臣写', async () => {
+    const c = load();
+    relWorld(c);
+    bondWorld(c);
+    c.events.length = 0;
+    const d = direct(c, 'diplomacy');
+    eq(pairNow(c, 'pair:后金|科尔沁'), '后金〔f-hj〕与科尔沁〔f-kq〕：关系未记；宗藩：科尔沁奉后金为宗主（封臣「联姻盟友」，贡10%）');
+    const a = d.call({ faction: '科尔沁', other: '后金', kind: '脱离', reason: '奥巴不堪后金征发' });
+    need(a.changed && a.text === '科尔沁脱离后金，科尔沁不再奉后金为宗主（原是封臣「联姻盟友」，贡10%）。\n记在 m1「甲」下。', a.text || a.reason);
+    const b = d.call({ faction: '明', other: 'f-dj', kind: '脱离', reason: '朝廷撤东江镇，不复给饷' });
+    need(b.changed && b.text === '明与东江镇断了宗藩，东江镇不再奉明为宗主（原是藩镇，贡20%）。\n记在 m1「甲」下。', b.text || b.reason);
+    eq(bonds(c, '科尔沁', '后金', '东江镇', '明'), [[null, null, null, 0.1, []], [null, null, null, null, []], [null, null, null, 0.2, []], [null, null, null, null, []]]);
+    eq(c.events, ['封臣：科尔沁脱离后金，科尔沁不再奉后金为宗主（原是封臣「联姻盟友」，贡10%）(奥巴不堪后金征发)',
+      '封臣：明与东江镇断了宗藩，东江镇不再奉明为宗主（原是藩镇，贡20%）(朝廷撤东江镇，不复给饷)']);
+    eq(pairNow(c, 'pair:后金|科尔沁'), '后金〔f-hj〕与科尔沁〔f-kq〕：关系未记');
+    eq(plain(d.w.book.of('m1')).map((e) => [e.field, e.sides, e.kind, e.by, e.was, e.row]),
+      [['vassal_changes', [{ id: 'f-kq', name: '科尔沁' }, { id: 'f-hj', name: '后金' }], '脱离', { id: 'f-kq', name: '科尔沁' },
+        { vassal: '科尔沁', liege: '后金', type: 'vassal', label: '封臣', named: '联姻盟友', tribute: 10 }, { action: 'break', vassal: '科尔沁', liege: '后金', by: '科尔沁', reason: '奥巴不堪后金征发' }],
+      ['vassal_changes', [{ id: 'f-ming', name: '明' }, { id: 'f-dj', name: '东江镇' }], '脱离', { id: 'f-ming', name: '明' },
+        { vassal: '东江镇', liege: '明', type: 'fanzhen', label: '藩镇', named: '', tribute: 20 }, { action: 'break', vassal: '东江镇', liege: '明', by: '明', reason: '朝廷撤东江镇，不复给饷' }]]);
+    // 脱离以后另奉别家照称臣写
+    const e = d.call({ faction: '科尔沁', other: '明', kind: '称臣', bond: '羁縻', tribute: 5, reason: '奥巴遣使款明' });
+    need(e.changed && e.text === '科尔沁奉明为宗主（羁縻，贡5%）。\n记在 m1「甲」下。', e.text || e.reason);
+  });
+
+  await test('脱离不落的：两方之间没有宗藩（各奉别家、都没有宗主的，回话写各自的宗主）；缺缘由；写了样子、贡率等别几种的参数；封臣那本没装上。世界原样，账簿不记', async () => {
+    const c = load();
+    relWorld(c);
+    bondWorld(c);
+    const d = direct(c, 'diplomacy');
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ faction: '科尔沁', other: '后金', kind: '脱离', reason: '叛去' }, input)); need(!r.ok && !r.changed, JSON.stringify(r)); return r.reason; };
+    eq(said({ other: '明' }), '科尔沁〔f-kq〕与明〔f-ming〕之间没有宗藩（科尔沁奉后金为宗主，明没有宗主），脱离不落');
+    eq(said({ faction: '土默特' }), '土默特〔f-tm〕与后金〔f-hj〕之间没有宗藩（土默特没有宗主，后金没有宗主），脱离不落');
+    eq(said({ reason: '' }), '缺缘由，这笔不落');
+    eq(said({ bond: '封臣', tribute: 10 }), '脱离不写 bond、tribute（bond、tribute 是称臣、改贡写的），这笔不落');
+    const brk = c.breakVassalage;
+    c.breakVassalage = undefined;
+    eq(said({}), '封臣那本没装上，脱离不落');
+    c.breakVassalage = brk;
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('和战·改贡经写口落账：两方之间宗藩的贡率改成所写，样子要一并改的写 bond（剧本给的宗藩名目照留）；两方哪一方写都行；事件簿记条款前后；回执写前后（贡率没记的写未记）；账簿记前后；样子、贡率都一样的没有改动', async () => {
+    const c = load();
+    relWorld(c);
+    bondWorld(c);
+    delete fac(c, '东江镇').tributeRate;
+    c.events.length = 0;
+    const d = direct(c, 'diplomacy');
+    const a = d.call({ faction: '后金', other: '科尔沁', kind: '改贡', tribute: 25, reason: '后金征科尔沁兵马' });
+    need(a.changed && a.text === '科尔沁奉后金为宗主，贡率 10% → 25%。\n记在 m1「甲」下。', a.text || a.reason);
+    const b = d.call({ faction: '科尔沁', other: '后金', kind: '改贡', bond: '朝贡', tribute: 25, reason: '科尔沁只岁贡，不供征发' });
+    need(b.changed && b.text === '科尔沁奉后金为宗主，样子由封臣改为朝贡，贡率照旧 25%。\n记在 m1「甲」下。', b.text || b.reason);
+    const e = d.call({ faction: '明', other: '东江镇', kind: '改贡', tribute: 15, reason: '东江镇报海运之饷' });
+    need(e.changed && e.text === '东江镇奉明为宗主，贡率 未记 → 15%。\n记在 m1「甲」下。', e.text || e.reason);
+    eq(bonds(c, '科尔沁', '东江镇'), [['后金', 'tributary', '联姻盟友', 0.25, []], ['明', 'fanzhen', null, 0.15, []]]);
+    eq(c.events, ['封臣：科尔沁奉后金为宗主的条款：封臣「联姻盟友」，贡10% → 封臣「联姻盟友」，贡25%(后金征科尔沁兵马)',
+      '封臣：科尔沁奉后金为宗主的条款：封臣「联姻盟友」，贡25% → 朝贡「联姻盟友」，贡25%(科尔沁只岁贡，不供征发)',
+      '封臣：东江镇奉明为宗主的条款：藩镇，贡率未记 → 藩镇，贡15%(东江镇报海运之饷)']);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.sides, e.kind, e.was.type, e.was.tribute, e.bond.type, e.bond.tribute, e.row]),
+      [[[{ id: 'f-hj', name: '后金' }, { id: 'f-kq', name: '科尔沁' }], '改贡', 'vassal', 10, 'vassal', 25, { action: 'change_tribute', vassal: '科尔沁', liege: '后金', tributeRate: 0.25, reason: '后金征科尔沁兵马' }],
+        [[{ id: 'f-kq', name: '科尔沁' }, { id: 'f-hj', name: '后金' }], '改贡', 'vassal', 25, 'tributary', 25,
+          { action: 'change_tribute', vassal: '科尔沁', liege: '后金', tributeRate: 0.25, reason: '科尔沁只岁贡，不供征发', relationType: 'tributary' }],
+        [[{ id: 'f-ming', name: '明' }, { id: 'f-dj', name: '东江镇' }], '改贡', 'fanzhen', null, 'fanzhen', 15, { action: 'change_tribute', vassal: '东江镇', liege: '明', tributeRate: 0.15, reason: '东江镇报海运之饷' }]]);
+    // 样子、贡率都一样的没有改动（不写样子的照原样子比）
+    const before = snap(c);
+    [d.call({ faction: '科尔沁', other: '后金', kind: '改贡', tribute: 25, reason: '照旧' }), d.call({ faction: '科尔沁', other: '后金', kind: '改贡', bond: '朝贡', tribute: 25, reason: '照旧' })]
+      .forEach((r) => need(r.ok && !r.changed && r.text === '科尔沁奉后金为宗主（朝贡「联姻盟友」，贡25%），没有改动', JSON.stringify(r)));
+    need(snap(c) === before, '没有改动的世界原样');
+    eq(d.w.book.size(), 3);
+  });
+
+  await test('改贡不落的：两方之间没有宗藩（立宗藩写称臣）；缺缘由；贡率没写、不对；样子认不出；写了别几种的参数；封臣那本没装上。世界原样，账簿不记', async () => {
+    const c = load();
+    relWorld(c);
+    bondWorld(c);
+    const d = direct(c, 'diplomacy');
+    const before = snap(c);
+    const said = (input) => { const r = d.call(Object.assign({ faction: '后金', other: '科尔沁', kind: '改贡', tribute: 20, reason: '加征' }, input)); need(!r.ok && !r.changed, JSON.stringify(r)); return r.reason; };
+    eq(said({ other: '土默特' }), '后金〔f-hj〕与土默特〔f-tm〕之间没有宗藩（后金没有宗主，土默特没有宗主），改贡不落（立宗藩写称臣）');
+    eq(said({ reason: '' }), '缺缘由，这笔不落');
+    eq([said({ tribute: '' }), said({ tribute: 90 })], ['改贡要写 tribute：贡率，百分之几（5 到 80 的整数），这笔不落', '贡率 tribute 写百分之几：5 到 80 的整数，这笔不落']);
+    eq(said({ bond: '附庸' }), '宗藩的样子 bond 写封臣、朝贡、羁縻、藩镇之一，这笔不落');
+    eq(said({ pact: '互市', degree: '轻' }), '改贡不写 degree、pact（degree 是交好、交恶写的，pact 是立约、毁约写的），这笔不落');
+    const set = c.setVassalTerms;
+    c.setVassalTerms = undefined;
+    eq(said({}), '封臣那本没装上，改贡不落');
+    c.setVassalTerms = set;
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+  });
+
+  await test('封臣落账器那头自己也查：缺哪件、缺藩属、藩属认不出、缺宗主、宗主认不出、已奉这家、成环（自己奉自己也算）、样子认不出、认不出哪件、没有宗主、宗主不是这家、缺条款、条款不对、封臣那本没装上的不落；称臣落到半路出错（宗主已记、贡率没改成）整批回滚；不设开关的批（过回合的主写回）落账器照旧不落', async () => {
+    const c = load();
+    relWorld(c);
+    bondWorld(c);
+    const before = snap(c);
+    const failed = (row) => plain(c.applyAITurnChanges({ _strictValidation: true, narrative: '', _landFactionVassal: true, vassal_changes: [row] }).applied.failed).map((f) => f.reason);
+    const no = (why) => ['vassal changes did not apply: ' + why];
+    eq([failed({ vassal: '东江镇' }), failed({ action: 'establish' }), failed({ action: 'establish', vassal: '察哈尔', liege: '明' }),
+      failed({ action: 'establish', vassal: '土默特' }), failed({ action: 'establish', vassal: '土默特', liege: '察哈尔' }),
+      failed({ action: 'establish', vassal: '东江镇', liege: '明' })],
+    [no('missing action'), no('missing vassal'), no('vassal unknown'), no('missing liege'), no('liege unknown'), no('already vassal')]);
+    eq([failed({ action: 'establish', vassal: '明', liege: '东江镇' }), failed({ action: 'establish', vassal: '土默特', liege: '土默特' }),
+      failed({ action: 'establish', vassal: '土默特', liege: '明', relationType: '属国' })], Array(3).fill(no('establish failed')));
+    eq([failed({ action: 'adopt', vassal: '东江镇' }), failed({ action: 'break', vassal: '土默特' }), failed({ action: 'break', vassal: '东江镇', liege: '后金' }),
+      failed({ action: 'change_tribute', vassal: '东江镇', liege: '后金', tributeRate: 0.1 }), failed({ action: 'change_tribute', vassal: '东江镇' }),
+      failed({ action: 'change_tribute', vassal: '东江镇', relationType: '属国' })],
+    [no('unknown action'), no('no liege'), no('liege mismatch'), no('liege mismatch'), no('missing terms'), no('terms not set')]);
+    const set = c.setVassalTerms;
+    c.setVassalTerms = undefined;
+    eq(failed({ action: 'break', vassal: '东江镇' }), no('vassal system unavailable'));
+    c.setVassalTerms = set;
+    need(snap(c) === before, '世界原样');
+    // 称臣落到半路出错：宗主已记，贡率没改成——宗主、宗主那头的藩属一并回滚（一次原子写）
+    let half = null;
+    c.setVassalTerms = function() { half = [fac(c, '土默特').liege, plain(fac(c, '后金').vassals)]; throw new Error('册籍污损'); };
+    const d = direct(c, 'diplomacy');
+    const r = d.call({ faction: '土默特', other: '后金', kind: '称臣', bond: '朝贡', tribute: 10, reason: '土默特内附' });
+    c.setVassalTerms = set;
+    need(!r.ok && /册籍污损/.test(r.reason), r.reason);
+    eq(half, ['后金', ['科尔沁', '土默特']]);
+    need(snap(c) === before, '世界原样');
+    eq(d.w.book.size(), 0);
+    // 不设开关的批：这个字段落账器不认（封臣那本不动）
+    c.applyAITurnChanges({ vassal_changes: [{ action: 'establish', vassal: '土默特', liege: '后金', tributeRate: 0.1 }, { action: 'break', vassal: '东江镇' }] });
+    eq(bonds(c, '土默特', '东江镇'), [[null, null, null, null, []], ['明', 'fanzhen', null, 0.2, []]]);
+  });
+
+  await test('过回合的回写照旧逐条调封臣落账（landFactionVassal）：样子不写是封臣，贡率不写照封臣那本的缺省；原奉别家的照旧一条改奉（事件簿写原奉谁）；脱离不写谁断的记藩属自去；改贡照写了的改；落不了的回缘由、世界不动', async () => {
+    const c = load();
+    relWorld(c);
+    bondWorld(c);
+    c.GM.eraState = { centralControl: 0.5 };
+    c.events.length = 0;
+    const land = (row) => { c.__vc = row; return vm.runInContext('TM.Endturn.AI.apply.landFactionVassal(__vc)', c); };
+    eq([land({ action: 'establish', vassal: '土默特', liege: '后金', reason: '土默特内附' }), land({ action: 'establish', vassal: '科尔沁', liege: '明', tributeRate: 0.3 }),
+      land({ action: 'change_tribute', vassal: '科尔沁', tributeRate: 0.2, reason: '减贡' }), land({ action: 'break', vassal: '东江镇', reason: '东江镇自立' })], [true, true, true, true]);
+    eq(bonds(c, '土默特', '科尔沁', '东江镇', '后金', '明'), [['后金', 'vassal', null, 0.4, []], ['明', 'vassal', null, 0.2, []], [null, null, null, 0.2, []],
+      [null, null, null, null, ['土默特']], [null, null, null, null, ['科尔沁']]]);
+    eq(c.events, ['封臣：土默特奉后金为宗主（封臣，贡40%）(土默特内附)', '封臣：科尔沁改奉明为宗主（原奉后金；封臣，贡30%）',
+      '封臣：科尔沁奉明为宗主的条款：封臣，贡30% → 封臣，贡20%(减贡)', '封臣：东江镇脱离明，东江镇不再奉明为宗主（原是藩镇，贡20%）(东江镇自立)']);
+    const before = snap(c);
+    eq([land({ action: 'break', vassal: '东江镇' }), land({ action: 'establish', vassal: '后金', liege: '土默特' })], ['no liege', 'establish failed']);
+    need(snap(c) === before, '落不了的世界不动');
   });
 
   console.log('[smoke-referee-write-faction] ' + pass + ' pass / ' + fail + ' fail');

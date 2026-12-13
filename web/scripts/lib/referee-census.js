@@ -86,7 +86,7 @@ const ROWS = [
   ['faction_create', '势力', { kind: 'establish' }],
   ['faction_dissolve', '势力', { kind: 'fall' }],
   ['faction_succession', '势力', { kind: 'succession' }],
-  ['vassal_changes', '势力', { note: '势力之间的封臣、朝贡' }],
+  ['vassal_changes', '势力', { note: '势力之间的封臣、朝贡；裁判的写口和战（diplomacy 的称臣、脱离、改贡）也经落账器落这个字段' }],
 
   // —— 党派与阶层（名字跨势力重了现在就认不出，那一条静静丢掉，如绍宋）——
   ['party_changes', '党派与阶层'],

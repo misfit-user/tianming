@@ -5685,7 +5685,9 @@
       { flag: "_landFactionWarPeace", field: "faction_war_peace", land: "landFactionWarPeace", what: "faction war peace" },
       // 和战·立约、毁约：盟约那本（GM.treaties）。同宣战、讲和，落法新写，这两个字段只有裁判的写口给
       { flag: "_landFactionPactMake", field: "faction_pact_make", land: "landFactionPactMake", what: "faction pact make" },
-      { flag: "_landFactionPactBreak", field: "faction_pact_break", land: "landFactionPactBreak", what: "faction pact break" }
+      { flag: "_landFactionPactBreak", field: "faction_pact_break", land: "landFactionPactBreak", what: "faction pact break" },
+      // 和战·称臣、脱离、改贡：封臣那本（tm-feudal.js，宗主只记 liege 一处）。回写里那段抽成了 landFactionVassal，过回合的回写照旧逐条调它
+      { flag: "_landFactionVassal", field: "vassal_changes", land: "landFactionVassal", what: "vassal changes" }
     ];
     function _applyFlaggedFaction(aiOutput, applied, eachRow) {
       if (!aiOutput) return 0;

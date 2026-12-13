@@ -547,6 +547,54 @@
     return true;
   }
   ns.landFactionPactBreak = _tmLandFactionPactBreak;
+  // 封臣（宗藩，推演两分·推2b-3 从回写里抽出）：过回合的回写照旧逐条调它（vassal_changes）；裁判的写口「和战」（称臣、脱离、改贡）经落账器
+  //   在一次原子写里调它（设 _landFactionVassal，web/modules/ai-change-applier/reconcile.js）。封臣那本（tm-feudal.js）照名号认势力，宗主只记
+  //   liege 一处。一条一件，action 是哪件：
+  //   establish：vassal 奉 liege 为宗主，样子 relationType（不写是封臣），贡率 tributeRate（不写照封臣那本的缺省）。已奉这家的不落，成环的、
+  //     样子认不出的封臣那本不立；原奉别家的改奉（回写照旧，裁判的写口先要脱离）；
+  //   break：vassal 不再奉宗主。写了 liege 的要是它的宗主才落；by 是宗主那一方的，事件簿记宗主断了宗藩，不然记 vassal 脱离；
+  //   change_tribute：改宗藩的条款，贡率 tributeRate、样子 relationType 写了哪样改哪样。写了 liege 的要是它的宗主才落。
+  //   落了回 true；落不了回缘由（落账器照没落记、整批回滚；回写照旧不管）
+  var _TM_VASSAL_KIND = { vassal: '封臣', tributary: '朝贡', jimi: '羁縻', fanzhen: '藩镇' };
+  function _tmVassalTerms(f) {
+    var rate = f.tributeRate != null && f.tributeRate !== '' ? Number(f.tributeRate) : NaN;
+    return (_TM_VASSAL_KIND[f.relationType || 'vassal'] || f.relationType) + (f.vassalType ? '「' + f.vassalType + '」' : '') + '，' +
+      (isFinite(rate) ? '贡' + Math.round(rate * 100) + '%' : '贡率未记');
+  }
+  function _tmLandFactionVassal(vc) {
+    if (!vc || !vc.action) return 'missing action';
+    if (!vc.vassal) return 'missing vassal';
+    if (typeof establishVassalage !== 'function' || typeof breakVassalage !== 'function' || typeof setVassalTerms !== 'function') return 'vassal system unavailable';
+    var byName = GM._indices && GM._indices.facByName, v = byName ? byName.get(vc.vassal) : null;
+    if (!v) return 'vassal unknown';
+    var why = vc.reason ? '(' + vc.reason + ')' : '', had = v.liege || '';
+    if (vc.action === 'establish') {
+      if (!vc.liege) return 'missing liege';
+      if (!byName.get(vc.liege)) return 'liege unknown';
+      if (had === vc.liege) return 'already vassal';
+      if (!establishVassalage(vc.vassal, vc.liege, vc.relationType)) return 'establish failed';
+      if (vc.tributeRate !== undefined && !setVassalTerms(vc.vassal, { tributeRate: parseFloat(vc.tributeRate) || 0.3 })) return 'tribute not set';
+      addEB('封臣', vc.vassal + (had ? '改奉' : '奉') + vc.liege + '为宗主（' + (had ? '原奉' + had + '；' : '') + _tmVassalTerms(v) + '）' + why);
+      return true;
+    }
+    if (vc.action !== 'break' && vc.action !== 'change_tribute') return 'unknown action';
+    if (!had) return 'no liege';
+    if (vc.liege && vc.liege !== had) return 'liege mismatch';
+    var was = _tmVassalTerms(v);
+    if (vc.action === 'break') {
+      if (!breakVassalage(vc.vassal)) return 'break failed';
+      addEB('封臣', (vc.by === had ? had + '与' + vc.vassal + '断了宗藩，' : vc.vassal + '脱离' + had + '，') + vc.vassal + '不再奉' + had + '为宗主（原是' + was + '）' + why);
+      return true;
+    }
+    var terms = {};
+    if (vc.tributeRate !== undefined) terms.tributeRate = parseFloat(vc.tributeRate) || 0.3;
+    if (vc.relationType) terms.relationType = vc.relationType;
+    if (!Object.keys(terms).length) return 'missing terms';
+    if (!setVassalTerms(vc.vassal, terms)) return 'terms not set';
+    addEB('封臣', vc.vassal + '奉' + had + '为宗主的条款：' + was + ' → ' + _tmVassalTerms(v) + why);
+    return true;
+  }
+  ns.landFactionVassal = _tmLandFactionVassal;
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战，宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、朝贡、互市转立约；停战、讲和的，两方之间有战事
   //   照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），没有战事的只立停战之约。
@@ -3001,35 +3049,9 @@
           });
         }
 
-        // 处理封臣关系变动（AI新通道）
+        // 处理封臣关系变动（AI新通道）：一条一件，落法见 landFactionVassal（裁判的写口「和战」照它落）
         if (p1.vassal_changes && Array.isArray(p1.vassal_changes)) {
-          p1.vassal_changes.forEach(function(vc) {
-            if (!vc.action) return;
-            if (vc.action === 'establish' && vc.vassal && vc.liege) {
-              if (typeof establishVassalage === 'function') {
-                var ok = establishVassalage(vc.vassal, vc.liege);
-                if (ok) {
-                  if (vc.tributeRate !== undefined) {
-                    var _vFac = GM._indices.facByName ? GM._indices.facByName.get(vc.vassal) : null;
-                    if (_vFac) _vFac.tributeRate = clamp(parseFloat(vc.tributeRate) || 0.3, 0.05, 0.8);
-                  }
-                  addEB('\u5C01\u81E3', vc.vassal + '\u6210\u4E3A' + vc.liege + '\u7684\u5C01\u81E3' + (vc.reason ? '(' + vc.reason + ')' : ''));
-                }
-              }
-            } else if (vc.action === 'break' && vc.vassal) {
-              if (typeof breakVassalage === 'function') {
-                var ok2 = breakVassalage(vc.vassal);
-                if (ok2) addEB('\u5C01\u81E3', vc.vassal + '\u8131\u79BB\u5C01\u81E3\u5173\u7CFB' + (vc.reason ? '(' + vc.reason + ')' : ''));
-              }
-            } else if (vc.action === 'change_tribute' && vc.vassal && vc.tributeRate !== undefined) {
-              var _vf = GM._indices.facByName ? GM._indices.facByName.get(vc.vassal) : null;
-              if (_vf && _vf.liege) {
-                var oldRate = _vf.tributeRate || 0.3;
-                _vf.tributeRate = clamp(parseFloat(vc.tributeRate) || 0.3, 0.05, 0.8);
-                addEB('\u5C01\u81E3', vc.vassal + '\u8D21\u8D4B\u6BD4\u4F8B\u8C03\u6574\uFF1A' + Math.round(oldRate*100) + '%\u2192' + Math.round(_vf.tributeRate*100) + '%' + (vc.reason ? '(' + vc.reason + ')' : ''));
-              }
-            }
-          });
+          p1.vassal_changes.forEach(function(vc) { _tmLandFactionVassal(vc); });
         }
 
         // 处理头衔爵位变动（AI新通道）

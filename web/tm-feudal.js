@@ -16,7 +16,7 @@
 //
 // R159 章节导航 (2711 行·**R10h 后 14 sections**)：
 //   §A [L21]   AUTONOMY_TYPES 封建管辖层级 + PERMISSION_MATRIX (5 自治度·中国化)
-//   §B [L161]  封臣系统 (establishVassalage·breakVassalage·calculateTotalIncome·levyVassalArmies·updateVassalSystem)
+//   §B [L161]  封臣系统 (liegeChainOf·establishVassalage·breakVassalage·setVassalTerms·calculateTotalIncome·levyVassalArmies·updateVassalSystem)
 //   §C [L554]  头衔体系数据 (TITLE_LEVELS·OFFICIAL_RANKS·TITLE_CLASSES·inferTitleClass)
 //   §D [L656]  头衔操作 + Title 更新 (grantTitle·inheritTitle·promoteTitle·hasPrivilege·assignOfficialRank·updateTitleSystem)
 //   §E [L1183] 补给系统 (updateSupplySystem·produceSupplies·consumeSupplies·transportSupplies·createSupplyRoute·generateSupplyReport)
@@ -165,6 +165,22 @@ function applyAutonomyToAllDivisions() {
 // 封臣系统 - 借鉴 KingOfIreland Court 层级
 // ============================================================
 
+// 管辖关系的样子：封臣、朝贡、羁縻、藩镇（establishVassalage、setVassalTerms 只认这四种）
+var VASSAL_RELATION_TYPES = ['vassal', 'tributary', 'jimi', 'fanzhen'];
+
+// 一个势力往上数的宗主（宗主、宗主的宗主……），照名号；记成了环的到环处为止
+function liegeChainOf(factionName) {
+  var byName = GM._indices && GM._indices.facByName, chain = [], seen = {}, at = factionName;
+  while (at && !seen[at]) {
+    seen[at] = true;
+    var f = byName ? byName.get(at) : null;
+    if (!f || !f.liege) break;
+    chain.push(f.liege);
+    at = f.liege;
+  }
+  return chain;
+}
+
 // 建立封臣关系
 function establishVassalage(vassalName, liegeName, relationType) {
   var vassal = GM._indices.facByName ? GM._indices.facByName.get(vassalName) : null;
@@ -174,10 +190,19 @@ function establishVassalage(vassalName, liegeName, relationType) {
     toast('势力不存在');
     return false;
   }
+  if (relationType && VASSAL_RELATION_TYPES.indexOf(relationType) < 0) {
+    toast('管辖关系的样子认不出：' + relationType);
+    return false;
+  }
 
   // 检查是否已经是封臣
   if (vassal.liege === liegeName) {
     toast(vassalName + ' 已经是 ' + liegeName + ' 的封臣');
+    return false;
+  }
+  // 成环的不立：自己奉自己，或宗主往上数本是它的藩属
+  if (vassalName === liegeName || liegeChainOf(liegeName).indexOf(vassalName) >= 0) {
+    toast(liegeName + ' 本是 ' + vassalName + ' 的藩属（或就是它自己），不能奉为宗主');
     return false;
   }
 
@@ -193,6 +218,7 @@ function establishVassalage(vassalName, liegeName, relationType) {
   vassal.liege = liegeName;
   // 管辖关系类型：vassal(封臣)/tributary(朝贡)/jimi(羁縻)/fanzhen(藩镇)
   vassal.relationType = relationType || 'vassal';
+  vassal.vassalType = null; // 剧本给的宗藩名目（P.vassalSystem.vassalTypes）只属原先那份宗藩，新立的没有
   if (!liege.vassals) liege.vassals = [];
   if (liege.vassals.indexOf(vassalName) === -1) {
     liege.vassals.push(vassalName);
@@ -231,6 +257,7 @@ function breakVassalage(vassalName) {
   // 解除关系
   vassal.liege = null;
   vassal.relationType = null;
+  vassal.vassalType = null; // 剧本给的宗藩名目随宗藩去（留着的话改奉别家，叛乱阈值还照旧名目算）
   if (liege && liege.vassals) {
     liege.vassals = liege.vassals.filter(function(v) { return v !== vassalName; });
   }
@@ -238,6 +265,18 @@ function breakVassalage(vassalName) {
   if (typeof applyAutonomyToAllDivisions === 'function') applyAutonomyToAllDivisions();
 
   toast(vassalName + ' 脱离 ' + liegeName + ' 的控制');
+  return true;
+}
+
+// 改宗藩的条款：管辖关系的样子 relationType（VASSAL_RELATION_TYPES 之一）、贡率 tributeRate（钳在 5%～80%），写了哪样改哪样。
+// 没有宗主的、样子认不出的、贡率不是数的不改，回 false
+function setVassalTerms(vassalName, terms) {
+  var vassal = GM._indices && GM._indices.facByName ? GM._indices.facByName.get(vassalName) : null;
+  if (!vassal || !vassal.liege || !terms) return false;
+  if (terms.relationType != null && VASSAL_RELATION_TYPES.indexOf(terms.relationType) < 0) return false;
+  if (terms.tributeRate != null && !isFinite(Number(terms.tributeRate))) return false;
+  if (terms.relationType != null) vassal.relationType = terms.relationType;
+  if (terms.tributeRate != null) vassal.tributeRate = Math.max(0.05, Math.min(0.8, Number(terms.tributeRate)));
   return true;
 }
 

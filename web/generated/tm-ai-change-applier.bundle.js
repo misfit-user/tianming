@@ -5678,7 +5678,11 @@
         }
       },
       // 和战·关系：两方之间的关系（新旧两份表、两向一起写）。一方是玩家那一方的，写口同一批另给消长一条（对玩家的关系）
-      { flag: "_landFactionRelationShift", field: "faction_relation_shift", land: "landFactionRelationShift", what: "faction relation shift" }
+      { flag: "_landFactionRelationShift", field: "faction_relation_shift", land: "landFactionRelationShift", what: "faction relation shift" },
+      // 和战·宣战、讲和：战事那本（GM.activeWars），连同停战期、两方之间的约。回写里没有这两段（过回合照 faction_events 的字眼转），
+      // 落法是新写的；这两个字段只有裁判的写口给
+      { flag: "_landFactionWarDeclare", field: "faction_war_declare", land: "landFactionWarDeclare", what: "faction war declare" },
+      { flag: "_landFactionWarPeace", field: "faction_war_peace", land: "landFactionWarPeace", what: "faction war peace" }
     ];
     function _applyFlaggedFaction(aiOutput, applied, eachRow) {
       if (!aiOutput) return 0;

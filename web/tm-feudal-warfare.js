@@ -306,6 +306,33 @@ var WarWeightSystem = {
     return true;
   },
 
+  /** 停战到第几回合：在停战期内回到期那一回合，不在回 0。只读：认法同 hasTruce（编号的键、名号的旧键），
+   *  但不像它顺手清过期的、搬旧键、把停战那本整理后写回——给只看不写的（裁判的现值）用，看一眼世界不变 */
+  truceUntil: function(partyA, partyB, world) {
+    var target = WarWeightSystem._world(world);
+    var keys = WarWeightSystem._pairKeys(partyA, partyB, target);
+    if (!target || !keys.primary) return 0;
+    var state = target._warTruces;
+    var truces = state && state.__tmWarTrucesNormalized === true && state.version === 1 && state.truces && typeof state.truces === 'object' && !Array.isArray(state.truces)
+      ? state.truces : WarWeightSystem._normalizeState(state).truces;
+    var expiry = truces[keys.primary] || (keys.stable && keys.legacy ? truces[keys.legacy] : 0) || 0;
+    var turn = Number(target.turn);
+    if (!Number.isFinite(turn) || turn < 0) turn = 0;
+    return expiry && turn < expiry ? expiry : 0;
+  },
+
+  /** 撤停战（停战期内背约开战）：这两方的停战不论记在编号还是名号的键上都撤；撤了回 true */
+  removeTruce: function(partyA, partyB, world) {
+    var target = WarWeightSystem._world(world);
+    var keys = WarWeightSystem._pairKeys(partyA, partyB, target);
+    if (!target || !keys.primary) return false;
+    var state = WarWeightSystem._state(target), had = false;
+    [keys.stable, keys.legacy].forEach(function(key) {
+      if (key && Object.prototype.hasOwnProperty.call(state.truces, key)) { delete state.truces[key]; had = true; }
+    });
+    return had;
+  },
+
   /** 清理过期停战 */
   cleanTruces: function(world) {
     var target = WarWeightSystem._world(world);
@@ -505,7 +532,8 @@ var CasusBelliSystem = (function() {
     return lines.length > 0 ? lines.join('\n') : '';
   }
 
-  return { findCB:findCB, declareWar:declareWar, endWar:endWar, getPromptInjection:getPromptInjection };
+  // types：这一局认的理由（剧本的表整理过的抄本；剧本没给就是内置六种）
+  return { findCB:findCB, types:_getTypes, declareWar:declareWar, endWar:endWar, getPromptInjection:getPromptInjection };
 })();
 
 // ============================================================
@@ -656,6 +684,16 @@ var TreatySystem = (function() {
     });
   }
 
+  /** 两方之间还在的约（照名号认两方；约上记的两方是名号、{id,name} 都认）：回约本身 */
+  function between(partyA, partyB) {
+    var a = _partyName(partyA), b = _partyName(partyB);
+    if (!a || !b) return [];
+    return _treaties().filter(function(t) {
+      var parties = _treatyParties(t);
+      return _isTreatyActive(t) && parties.indexOf(a) >= 0 && parties.indexOf(b) >= 0;
+    });
+  }
+
   /**
    * 检查两方是否有特定类型的条约
    */
@@ -700,7 +738,7 @@ var TreatySystem = (function() {
     });
   }
 
-  return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection };
+  return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection };
 })();
 
 // 注册条约清理

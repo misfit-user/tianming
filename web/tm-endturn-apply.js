@@ -467,6 +467,49 @@
     return true;
   }
   ns.landFactionRelationShift = _tmLandFactionRelationShift;
+  // 宣战（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarDeclare，
+  //   web/modules/ai-change-applier/reconcile.js）；过回合的回写不调它（照旧照 faction_events 里的字眼转去 CasusBelliSystem）。
+  //   攻方 attacker、守方 defender 照名号，理由 casusBelli 照编号或名字（认不出照无端开衅）。两方之间还有约、还在停战期内的，
+  //   宣战就是背约：行上写了 breach 的才落——先毁那几份约（毁约记在攻方名下）、撤停战期，再宣战；没写的不落。
+  //   宣战照 CasusBelliSystem.declareWar：已在交战的不落，守方的同盟应约参战照它。落了回 true；落不了回缘由（落账器照没落记，整批回滚）
+  function _tmLandFactionWarDeclare(row) {
+    if (!row || !row.attacker || !row.defender) return 'missing sides';
+    if (typeof CasusBelliSystem === 'undefined' || typeof WarWeightSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
+    var pacts = TreatySystem.between(row.attacker, row.defender), truceUntil = WarWeightSystem.truceUntil(row.attacker, row.defender);
+    if ((pacts.length || truceUntil) && !row.breach) return 'breach not declared';
+    if (pacts.some(function(t) { return t.id == null || t.id === ''; })) return 'pact without id';
+    pacts.forEach(function(t) { TreatySystem.breakTreaty(t.id, row.attacker); });
+    if (truceUntil) {
+      WarWeightSystem.removeTruce(row.attacker, row.defender);
+      addEB('\u8FDD\u7EA6', row.attacker + '\u80CC\u5F03\u4E0E' + row.defender + '\u7684\u505C\u6218\u4E4B\u671F\uFF08\u672C\u81F3\u7B2C' + truceUntil + '\u56DE\u5408\uFF09');
+    }
+    var r = CasusBelliSystem.declareWar(row.attacker, row.defender, row.casusBelli || 'none');
+    if (!r || r.success !== true) return (r && r.message) || 'declare war failed';
+    if (typeof GameEventBus !== 'undefined' && GameEventBus && typeof GameEventBus.emit === 'function') {
+      GameEventBus.emit('war:start', { attacker: row.attacker, defender: row.defender, reason: row.reason || '' });
+    }
+    return true;
+  }
+  ns.landFactionWarDeclare = _tmLandFactionWarDeclare;
+  // 讲和（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarPeace）；过回合的回写不调它。
+  //   照外交成约那条（tm-faction-diplomacy.js 的 lodge）：两方之间的战事都 CasusBelliSystem.endWar（上停战期，长短照那场战事的理由），
+  //   再立一份停战之约（TreatySystem.createTreaty；两方有编号的照 {id,name} 记，约文是缘由）。两方之间没有战事的不落。落了回 true
+  function _tmLandFactionWarPeace(row) {
+    if (!row || !row.from || !row.to) return 'missing sides';
+    if (typeof CasusBelliSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
+    var wars = (GM.activeWars || []).filter(function(w) {
+      return w && (w.attacker === row.from && w.defender === row.to || w.attacker === row.to && w.defender === row.from);
+    });
+    if (!wars.length) return 'no war between them';
+    if (wars.some(function(w) { return w.id == null || w.id === ''; })) return 'war without id';
+    // 两方之间记着几场的（旧档两向各记一场的），停战期照最长的那场：endWar 每场各上一次停战、后上的盖前上的，短的先了结
+    wars.sort(function(x, y) { return (Number(x.truceMonths) || 12) - (Number(y.truceMonths) || 12); });
+    wars.forEach(function(w) { CasusBelliSystem.endWar(w.id); });
+    var side = function(name, id) { return id != null && id !== '' ? { id: id, name: name } : name; };
+    var pact = TreatySystem.createTreaty('truce', side(row.from, row.fromId), side(row.to, row.toId), { text: row.reason || '' });
+    return pact ? true : 'truce pact not made';
+  }
+  ns.landFactionWarPeace = _tmLandFactionWarPeace;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var _applyStart = Date.now();

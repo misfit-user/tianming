@@ -243,7 +243,8 @@
   }
   THINGS.fac = function(ref) { var f = find('fac', ref); return f.it ? { key: keyOfFac(f.it), text: nowOfFaction(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
-  // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）。往后各刀照用到的加战事、盟约、宗藩
+  // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）；两方之间的战事、停战期、还在的约（宣战、讲和动它们）。
+  // 宗藩等封臣那一刀加
   function sideKey(f) { return str(f.id != null ? f.id : f.name); }
   function keyOfPair(a, b) { return 'pair:' + [sideKey(a), sideKey(b)].sort().join('|'); }
   // 一方对另一方的关系，照关系落账（tm-relations.js 的 setFactionRelation）起算的那份读：关系表（照名号记）里这一向的；
@@ -270,8 +271,36 @@
       var pr = parseFloat(other.playerRelation);
       text += '；' + str(other.name) + '对玩家那一方' + (isNaN(pr) ? '未记' : ' ' + pr);
     }
+    var wars = warsBetween(x, y), until = truceUntil(x, y), pacts = pactsBetween(x, y);
+    if (wars.length) text += '；交战：' + wars.map(warText).join('，');
+    if (until) text += '；停战期至第' + until + '回合';
+    if (pacts.length) text += '；约：' + pacts.map(pactText).join('、');
     return text;
   }
+  // 两方之间的战事（战事那本 GM.activeWars，攻守两方照名号记），不分先后
+  function warsBetween(a, b) {
+    var g = world(), an = str(a.name), bn = str(b.name);
+    return (g && Array.isArray(g.activeWars) ? g.activeWars : []).filter(function(w) {
+      return w && (w.attacker === an && w.defender === bn || w.attacker === bn && w.defender === an);
+    });
+  }
+  // 一场战事一句：谁以什么由头向谁宣战、第几回合起。应盟参战的那条记的守方是应盟的那一方（它对攻方开战），照实写
+  function warText(w) {
+    var since = w.startTurn != null ? '（第' + w.startTurn + '回合起）' : '';
+    if (w._alliedWar) return str(w.defender) + '应盟与' + str(w.attacker) + '开战' + since;
+    return str(w.attacker) + '以「' + str(w.casusBelliName || w.casusBelli || '无端开衅') + '」为由向' + str(w.defender) + '宣战' + since;
+  }
+  // 两方在停战期内的，停到第几回合（停战那本，tm-feudal-warfare.js 的 WarWeightSystem）；不在、没装上的回 0
+  function truceUntil(a, b) {
+    var W = global.WarWeightSystem;
+    return W && typeof W.truceUntil === 'function' ? W.truceUntil(str(a.name), str(b.name)) || 0 : 0;
+  }
+  // 两方之间还在的约（盟约那本，TreatySystem.between）；没装上的回空
+  function pactsBetween(a, b) {
+    var T = global.TreatySystem;
+    return T && typeof T.between === 'function' ? T.between(str(a.name), str(b.name)) : [];
+  }
+  function pactText(t) { return str(t.typeName || t.type || '约') + (t.expiryTurn > 0 ? '（至第' + t.expiryTurn + '回合）' : '（不限期）'); }
   THINGS.pair = function(ref) {
     var two = str(ref).split('|');
     if (two.length !== 2) return null;
@@ -362,7 +391,8 @@
 
   // 写口拿到的工具箱
   var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
-    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, pairKey: keyOfPair, relationOf: relationOf };
+    facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, pairKey: keyOfPair, relationOf: relationOf,
+    warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactText: pactText };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪

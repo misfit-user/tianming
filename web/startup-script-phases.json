@@ -4328,6 +4328,7 @@
         "liegeChainOf",
         "produceSupplies",
         "quanxuanInitialScreen",
+        "refreshVassalAutonomy",
         "setVassalTerms",
         "transportSupplies",
         "updateSupplySystem",

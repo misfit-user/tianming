@@ -84,5 +84,32 @@ test('承认独立：宗主承认的，经封臣那本解真宗藩（两边的�
   assert.doesNotMatch(stateLine(c, '朝鲜'), /宗主=/);
 });
 
+// 晚唐官方剧本：魏博镇那棵区划树，唐朝廷是玩家那一方，集权 0.28（称臣时封臣那本照集权推的缺省贡率是 31.2%）。
+// 地方页、下回合的提示都是先派生（applyAutonomyToAllDivisions）再读区划上记的管辖：样子、宗主、贡率
+test('宗藩改了，地块上照宗藩推出的管辖跟着封臣那本刷（Codex 12-13 审出）：魏博称臣约贡 20%，地方不再报照缺省推的 31.2%；改贡照新贡率；脱离后不再报旧宗主', () => {
+  const s = JSON.parse(fs.readFileSync(path.join(ROOT, '../scenarios/晚唐·开成五年（官方）.json'), 'utf8'));
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const w = {
+    turn: 1, facs: s.factions.map(clone), eraState: clone(s.eraState), factionRelations: [], factionRelationsMap: {},
+    adminHierarchy: { player: clone(s.adminHierarchy.player), '唐·魏博镇': clone(s.adminHierarchy['唐·魏博镇']) }
+  };
+  const c = load(w);
+  c.P.playerInfo = clone(s.playerInfo);
+  const local = () => {
+    c.applyAutonomyToAllDivisions();
+    const a = w.adminHierarchy['唐·魏博镇'].divisions[0].autonomy;
+    return [a.type, a.suzerain, a.tributeRate];
+  };
+  assert.deepEqual(local(), [null, null, 0], '开局魏博没奉宗主');
+  // 称臣：照落账那段，先立宗藩，再照约定的贡率改
+  assert.equal(c.establishVassalage('唐·魏博镇', '唐朝廷', 'fanzhen'), true);
+  assert.equal(c.setVassalTerms('唐·魏博镇', { tributeRate: 0.2 }), true);
+  assert.deepEqual(local(), ['fanzhen', '唐朝廷', 0.2]);
+  assert.equal(c.setVassalTerms('唐·魏博镇', { tributeRate: 0.25 }), true);
+  assert.deepEqual(local(), ['fanzhen', '唐朝廷', 0.25]);
+  assert.equal(c.breakVassalage('唐·魏博镇'), true);
+  assert.deepEqual(local(), [null, null, 0]);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -161,6 +161,30 @@ function applyAutonomyToAllDivisions() {
   });
 }
 
+// 宗藩改了，这一方地块上照宗藩推出的管辖（样子、宗主、贡率、忠于宗主）跟着封臣那本重推（Codex 12-13 审出：称臣时照缺省贡率推的
+//   那份一直留在地块上，约定的贡率、改贡、脱离以后，地方页和下回合的提示还照旧贡率、旧宗主）。上头那段只给没推过的地块推一回；
+//   这里只动这一方自己那棵树（同上头那段认树的法子、同样只走 divisions），受封者就是它自己（或没记）的才重推，受封给别人的（封王、
+//   土司承袭之类）照旧。称臣、脱离、改贡都调它
+function refreshVassalAutonomy(factionName) {
+  if (!GM.adminHierarchy) return;
+  var faction = (GM.facs || []).find(function(f) { return f.name === factionName; });
+  if (!faction) return;
+  var playerFaction = (P.playerInfo && P.playerInfo.factionName) || '';
+  Object.keys(GM.adminHierarchy).forEach(function(fk) {
+    var fh = GM.adminHierarchy[fk];
+    if (!fh || !fh.divisions) return;
+    if ((GM.facs || []).find(function(f) { return f.name === fh.name || f.name === fk; }) !== faction) return;
+    (function _walkDivs(divs) {
+      divs.forEach(function(d) {
+        if (!d) return;
+        var a = d.autonomy;
+        if (!a || !a.type || !a.holder || a.holder === factionName) d.autonomy = deriveAutonomy(null, faction, playerFaction);
+        if (d.divisions && d.divisions.length > 0) _walkDivs(d.divisions);
+      });
+    })(fh.divisions);
+  });
+}
+
 // ============================================================
 // 封臣系统 - 借鉴 KingOfIreland Court 层级
 // ============================================================
@@ -237,6 +261,7 @@ function establishVassalage(vassalName, liegeName, relationType) {
 
   // 联动更新该势力所有区划的管辖类型
   if (typeof applyAutonomyToAllDivisions === 'function') applyAutonomyToAllDivisions();
+  refreshVassalAutonomy(vassalName);
 
   var _relLabel = { vassal:'封臣', tributary:'朝贡外藩', jimi:'羁縻土司', fanzhen:'藩镇' }[vassal.relationType] || '封臣';
   toast(vassalName + ' 成为 ' + liegeName + ' 的' + _relLabel);
@@ -263,6 +288,7 @@ function breakVassalage(vassalName) {
   }
   // 联动刷新管辖
   if (typeof applyAutonomyToAllDivisions === 'function') applyAutonomyToAllDivisions();
+  refreshVassalAutonomy(vassalName);
 
   toast(vassalName + ' 脱离 ' + liegeName + ' 的控制');
   return true;
@@ -277,6 +303,7 @@ function setVassalTerms(vassalName, terms) {
   if (terms.tributeRate != null && !isFinite(Number(terms.tributeRate))) return false;
   if (terms.relationType != null) vassal.relationType = terms.relationType;
   if (terms.tributeRate != null) vassal.tributeRate = Math.max(0.05, Math.min(0.8, Number(terms.tributeRate)));
+  refreshVassalAutonomy(vassalName);
   return true;
 }
 

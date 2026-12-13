@@ -825,6 +825,21 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(fac(c, '后金').playerRelation, 5);
   });
 
+  await test('旧档的关系表只记信任、敌意没记数的，交好照扁平表那条起算（不照 0 起算把 60 压成 10）；旧档「甲->乙」键记的数，现值照它读（Codex 12-13 审出）', async () => {
+    const c = load();
+    c.GM.factionRelations = [{ from: '后金', to: '科尔沁', type: 'alliance', value: 60 }];
+    c.GM.factionRelationsMap = { '后金': { '科尔沁': { trust: 80, hostility: 0 } }, '科尔沁': { '后金': { trust: 80, hostility: 0 } }, '东江镇->科尔沁': { value: 50 } };
+    const d = direct(c, 'diplomacy');
+    const now = (ref) => c.TM.Referee.Writes.now(ref).text;
+    eq([now('pair:后金|科尔沁'), now('pair:东江镇|科尔沁')], ['后金〔f-hj〕与科尔沁〔f-kq〕：关系 60', '东江镇〔f-dj〕与科尔沁〔f-kq〕：关系 东江镇→科尔沁 50，科尔沁→东江镇未记']);
+    const a = d.call({ faction: '科尔沁', other: '后金', kind: '交好', degree: '重', reason: '联姻' });
+    need(a.changed && a.text.startsWith('科尔沁与后金·关系 60 → 70（交好·重）。\n记在'), a.text || a.reason);
+    eq(rel(c, '后金', '科尔沁'), [70, 70, 70, 70]);
+    const b = d.call({ faction: '东江镇', other: '科尔沁', kind: '交好', degree: '轻', reason: '互市' });
+    need(b.changed && b.text.startsWith('东江镇与科尔沁·关系 东江镇→科尔沁 50 → 52，科尔沁→东江镇 未记 → 52（交好·轻）。\n记在'), b.text || b.reason);
+    eq(rel(c, '东江镇', '科尔沁'), [52, 52, 52, 52]);
+  });
+
   await test('和战同件同向先不落：同两方同方向再写拦下（两方写反了也算同两方），列出已落那笔；写明另一笔照落；反方向照落', async () => {
     const c = load();
     relWorld(c);

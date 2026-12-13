@@ -243,9 +243,10 @@
   // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
   function sideKey(f) { return str(f.id != null ? f.id : f.name); }
   function keyOfPair(a, b) { return 'pair:' + [sideKey(a), sideKey(b)].sort().join('|'); }
-  // 一方对另一方的关系，照关系落账（tm-relations.js 的 setFactionRelation）起算的那份读：关系表（照名号记）里这一向的；
-  // 表里还没有这一向的，照旧的扁平关系表那条（这一向的，没有就反向的），落账头一回写时照它补进关系表。
-  // value 是 −100～100 的数，没记的是 null（落账照 0 起算）；type 是记的那种关系（剧本各写各的：hostile、交战、enemy_total……）
+  // 一方对另一方的关系（照名号记）。value 照关系落账（tm-relations.js 的 setFactionRelation）起算的那个数读——同一个读法
+  // factionRelationValue：关系表里这一向记的数，没有这一向、记的不是数的照旧的扁平关系表那条（这一向的，没有就反向的）；
+  // 是 −100～100 的数，没记的是 null（落账照 0 起算）。type 是记的那种关系（剧本各写各的：hostile、交战、enemy_total……）：
+  // 关系表里这一向的，表里还没有这一向的照扁平表那条
   function relationOf(a, b) {
     var g = world(), map = g && g.factionRelationsMap, an = str(a.name), bn = str(b.name);
     var rel = map && typeof map === 'object' && map[an] && typeof map[an] === 'object' ? map[an][bn] : null;
@@ -253,8 +254,7 @@
       var list = g && Array.isArray(g.factionRelations) ? g.factionRelations.filter(Boolean) : [];
       rel = list.find(function(r) { return r.from === an && r.to === bn; }) || list.find(function(r) { return r.from === bn && r.to === an; }) || null;
     }
-    var v = rel ? parseFloat(rel.value) : NaN;
-    return { value: isNaN(v) ? null : Math.max(-100, Math.min(100, v)), type: str(rel && rel.type) };
+    return { value: global.factionRelationValue(an, bn), type: str(rel && rel.type) };
   }
   function nowOfPair(a, b) {
     var two = [a, b].sort(function(x, y) { return sideKey(x) < sideKey(y) ? -1 : sideKey(x) > sideKey(y) ? 1 : 0; });

@@ -1316,6 +1316,7 @@
         "decayConflictLevels",
         "ensureCharRelation",
         "ensureFactionRelation",
+        "factionRelationValue",
         "findFactionRelationRecord",
         "getTopRelations",
         "inheritBloodFeuds",

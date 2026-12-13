@@ -526,6 +526,20 @@ function findFactionRelationRecord(facA, facB) {
   return null;
 }
 
+// 一方对另一方的关系照哪个数起算（setFactionRelation 落账照它起算，裁判写口的现值照它读）：关系表里这一向记的数（旧档的「甲->乙」键也认）；
+// 这一向没有、或记的不是数的（旧档的关系表有只记信任、敌意没记数的），照扁平关系表那条（这一向的，没有就反向的，同新建那向时补的）；
+// 都没有的回 null（落账照 0 起算）。只读，不动两份表
+function factionRelationValue(facA, facB) {
+  var num = function(v) { v = v == null || v === '' ? NaN : parseFloat(v); return isNaN(v) ? null : clampFactionRelationValue(v); };
+  var map = (typeof GM !== 'undefined' && GM && GM.factionRelationsMap && typeof GM.factionRelationsMap === 'object') ? GM.factionRelationsMap : {};
+  var row = map[facA] && typeof map[facA] === 'object' ? map[facA][facB] : undefined;
+  if (row == null) row = map[facA + '->' + facB];
+  var v = row && typeof row === 'object' ? num(row.value) : null;
+  if (v != null) return v;
+  var rec = findFactionRelationRecord(facA, facB);
+  return rec ? num(rec.value) : null;
+}
+
 function upsertFactionRelationRecord(from, to, patch) {
   if (!from || !to || from === to) return null;
   if (!Array.isArray(GM.factionRelations)) GM.factionRelations = [];
@@ -553,7 +567,8 @@ function setFactionRelation(from, to, patch, options) {
   var delta = patch.delta !== undefined ? patch.delta : patch.relation_delta;
   delta = parseFloat(delta);
   if (isNaN(delta)) delta = 0;
-  var baseValue = rel && rel.value !== undefined ? parseFloat(rel.value) : 0;
+  var baseValue = factionRelationValue(from, to); // 关系表这一向没记数的照扁平表那条起算，不照 0 起算（交好反把旧表的 60 压成 10）
+  if (baseValue == null) baseValue = 0;
   var nextValue = patch.value !== undefined ? clampFactionRelationValue(patch.value) : clampFactionRelationValue(baseValue + delta);
   var nextType = patch.type !== undefined ? patch.type : patch.new_type;
   var desc = patch.desc !== undefined ? patch.desc : (patch.event || patch.reason || '');

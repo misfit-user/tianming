@@ -43,6 +43,7 @@
 2. **兵种三份**：`type`、`armyType`、`branch`，有的地方还读 `kind`。新建时三份写成一样（:395–397），之后各读各的：派生兵表照 `branch || type || kind || armyType` 归类（`tm-military.js` :2957），募兵单价照 `type || branch || armyType` 认（`tm-ai-change-army.js` :105）。
 3. **驻地三份**：`location`、`garrison`、`garrisonRegionName`，另有地块绑定（`TMMapLocations`）。新建、移驻时两份一起写（:409–410、:603–604），开局照 `location` 补 `garrison`（`tm-patches-start.js` :1718）。
 4. **掌控两份**：`control`（朝廷掌控）和 `controlLevel`（私兵度）互为 100 的补数（:390、:407–408、:559–570）。一份就能推出另一份。
+   - 剧本里这两份是各写各的，并不互补（跑过）：天启 48 支两份都写的有 47 支加起来不是 100（关宁军主力 78/75），崇祯 7 支全不是，晚唐 266 支有 265 支不是；绍宋只写 `control`。读的也各读各的：给模型的世界照 `control` 写「掌控」（`tm-world.js` :736），私兵的标记、势力里数私兵照 `controlLevel` ≥ 60（`tm-three-systems-ui.js` :213、`tm-faction-index.js` :152）。改军时一改掌控，就照补数把私兵度改写了（:568）：关宁军 78/75 掌控 +5 落下来是 83/17，私兵的标记翻了，剧本写的私兵度没了。归一前先定以哪份为准、另一份怎么折，别照补数把剧本写的那份冲掉。裁判的整顿先不动掌控，等这里归一。
 5. **主帅十二份**：`_syncArmyCommanderAliases`（`tm-ai-change-army.js` :264）一次写 `commander`、`commanderName`、`commanderDisplayName`、`commander_name`、`general`、`generalName`、`leader`、`leaderName`、`commandingOfficer`、`chiefCommander`、`chiefGeneral`、`mainGeneral`，另记 `commanderId`。交战那头认主帅编号又读四个名字（`commanderId || commanderCharacterId || generalId || leaderId`，`tm-military.js` :915）。
    - 品质七份（`_syncArmyQualityAliases` :293：`quality`、`grade`、`eliteLevel`、`troopQuality`、`armyQuality`、`unitQuality`、`qualityLabel`）。
    - 装备状况六份（`_syncArmyEquipmentAliases` :306：`equipmentCondition`、`equipmentStatus`、`equipmentLevel`、`equipmentSummary`、`equipmentDesc`、`equipmentText`）。
@@ -148,6 +149,30 @@
 - **战争积分**：`_ty_updateWarFromBattle`（`tm-military.js` :627–651）推的是战事那本账，「势力旧账」刚收过。改到它要跟 `docs/shili-jiuzhang-20261213/plan.md` 的口径对上。
 - `tm-military.js` :2389 起的建筑、地方经济、行政区划、后宫居所不是军的账，不动，盘点里注一句就行。
 
+### G. 军令承接（晚唐，`tm-command-authority.js`）
+
+晚唐 31 支军的 `commandChain.mode` 是 `receipt`：调兵、换帅、改隶要发令，候掌兵的人回报（令记在 `GM.commandOrders`）。裁判的写口 army 12-13 接上了：发令、回报都经 `applyAIArmyChange` 落。接的时候查出这几条：
+
+1. **拟任的主将殁了、下狱、被俘，那道令回不了，也作废不了**（跑过）。
+   - `prepare`（:106）在认回报之前，先查拟任的主将在不在；不在就回「候着」，什么也不改。
+   - 这道令就一直挂着候复，奉行、请缓、拒绝都落不下。裁判的写口眼下拦下不回。
+2. **一道令奉行了，这支军别的候复的令全作废**（跑过）。
+   - 令记着发令时的 `basis`（所属、掌兵的人、主帅、去处、驻地，:36）；回报时跟现状不一样，就作废（:113）。
+   - 例：先发换帅，又发调往。调往奉行以后去处变了，换帅那道回报时就作废。两道令本不相干。
+3. **在途的军，候复的令过一块地就作废**（读代码）。
+   - 行军每过一块地，`TMMapLocations.moveArmy` 都照地名改写驻地的字（`tm-map-locations.js` 的 `sync`），`basis` 跟着变。
+   - 所以发给在途军的令，使程在一回合以上的，候到回书之期必作废。
+4. **掌兵的本人自己下令，改军那条路原先不认**（读代码；12-13 裁判那边已接上，不归你修，盘点里注一句）。
+   - `prepare` 有「掌兵的人独掌、亲自下令照办」那条路（:109–110），要 `opts.actorId`、`opts.factionId`。落账器的 `army_changes` 那段（`modules/ai-change-applier/core.js` :1302）原先不传，河朔三镇、昭义镇的首领调自己的兵也得发令、候自己回报。
+   - 现在：裁判的写口 army 写下令的人（`by`）；掌兵的人只一位、他本人下令的调往、换帅，那一批设 `_armyActor`，落账器那段把它的 `actorId`、`factionId` 并进 opts 传给改军那本，照办、不立令。主写回不设，照旧。
+5. **政事动作那条路传的所属，跟军令承接认的写法反着**（读代码）。
+   - `tm-political-actions.js` :199 传 `factionId: army.factionId || army.faction`；`prepare` 比的是 `a.faction || a.factionId`（:15、:110）。
+   - 势力编号和名号不一样时（改隶过的军，`assignArmy` 把 `faction` 写成名号、`factionId` 写成编号），亲自下令那条路就认不上。
+   - 晚唐的势力编号就是名号，眼下不出事。
+6. **掌兵的人独掌，他本人下令改隶，也立令、候自己回报**（跑过）。
+   - `prepare` 那条路（:110）要 `!wanted.faction`：改归别方一概立令。节度使本人要举镇归附别方，也得给自己发令、等自己的回书。
+   - 是照办（他独掌、本是他的意思），还是该另设一道关（比如军中众将从不从，照军心定），刀一里写提议、等仓主定。眼下裁判那边照规矩立令，回执写明。
+
 ## 四、一期做完是这个样子
 
 1. **一支军的每样只记一份**：兵数一份，兵种一份，驻地一份（加地块绑定），掌控一份，主帅记编号加一个名，品质一份，装备一份。
@@ -161,7 +186,7 @@
    - 主帅战死走 `applyCharacterDeaths`，玩家本人照旧走裁决器——裁决器怎么接这条路，刀一出方案。
 5. **增兵分清来路**：募来的扣钱、过兵源上限；拨来的从原来那支军扣下。不再照理由的字眼判，改成 change 上明写的一项（写法刀一出方案，仓主定）。给模型的规矩跟着改。
 6. **死代码、第二条路删掉**。派生兵表要么删，要么只读不写：谁也不往里加兵，它也不扣谁的钱。
-7. 第三节 A～E 列的毛病，修掉或照仓主定的办，每条配一支能复现它的测试，改前红、改后绿。
+7. 第三节 A～E、G 列的毛病，修掉或照仓主定的办，每条配一支能复现它的测试，改前红、改后绿。
 
 ## 五、分刀
 
@@ -169,7 +194,7 @@
 
 ### 刀一：盘点与减法方案（只读，不改代码）
 
-把第三节 A～F 每一条、再加你自己在这摊账里搜出来的，做成一张表，写进 `docs/jun-jiuzhang-20261213/plan.md`。每一样写清这几栏：
+把第三节 A～G 每一条、再加你自己在这摊账里搜出来的，做成一张表，写进 `docs/jun-jiuzhang-20261213/plan.md`。每一样写清这几栏：
 
 | 栏 | 写什么 |
 |---|---|
@@ -216,13 +241,18 @@
   - 吞错改成报出来；
   - 缺值照原样，不各编各的数；
   - 改了的都留痕。
+- **刀十：军令承接**（G1–G3、G5）。
+  - 拟任的主将不在了的令，不许一直挂着：作废，或者照常认回报、奉行时退回。刀一里写提议。
+  - `basis` 比什么：只比跟这道令相干的几样（例：在途的军驻地变了，调往以外的令不作废）。刀一里写清比法，等仓主定。
+  - 两处认所属照一个写法。
 
 ## 六、接口约定（裁判写口要用，改到这些要照这里办）
 
-裁判那边的「军」写口还没开工，会经下面这些落账、读现值。改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定；裁判那边跟着改。
+裁判那边的「军」写口（`web/tm-referee-write-army.js`：调往、换帅、改隶、整顿、军令回报）已在用，经下面这些落账、读现值；交战、募兵那几种随后接上。改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定；裁判那边跟着改。
 
 ```
-// 改军、立军：change 照现行写法；opts 认 world、armyId、commanderId、source、reason、recordChange、failed、preview、authoritative、silentEB
+// 改军、立军：change 照现行写法；opts 认 world、armyId、commanderId、source、reason、recordChange、failed、preview、authoritative、silentEB，
+//   actorId、factionId（下令的人和此军记的所属原样，军令承接那本认「掌兵的人独掌、亲自下令」）
 // 回 {ok, army, created, changed, duplicate, pending, orderId, reason, placeRejected}；落不了回 {ok:false, reason}，不抛错吞掉
 TM.AIChange.Army.applyAIArmyChange(change, opts)
 TM.AIChange.Army.findArmyForAIChange(G, name)            // 认对象：名、编号，认不出照主帅找（裁判的认对象在用）
@@ -235,7 +265,17 @@ MilitarySystems.validateBattleResult / consumeBattleResults / findSettledBattle 
 
 // 调动、军令、改隶
 TM.ArmyMarch.usable / start / nearby / contact
+TM.ArmyMarch.plan(army, to, game) / activeOrder(army, game) / daysLeft(order)   // 裁判先算路（只算不写）、读在途的令和还要走几日
+TMMapLocations.enabled(map) / read(entity, 'army', game)                    // 裁判读军驻在哪块
 TM.CommandAuthority.prepare / commit / withoutCommand
+TM.CommandAuthority.enabled(army)                                           // 裁判认哪支军要经军令承接
+TM.CommandAuthority.holders(army) / basis(army)                             // 裁判读传令经谁；令发出以后军情变没变（照令上记的 basis 比）
+GM.commandOrders                                                            // 裁判照 armyId（军的编号，没编号的用名字）认哪支军的令，读 id、requested、
+                                                                            //   status、replyNotBeforeTurn、basis、report、executedTurn、text
+// 发令、回报都经 applyAIArmyChange 落：发令照改军那条写（落账那段立候复的令）；回报在那条里带
+// commandReceipt {orderId, decision: 'accepted'|'delayed'|'refused', by: [掌兵的人的编号], report}
+// 落账器 applyAITurnChanges 的批开关 _armyActor {actorId, factionId}：army_changes 那段把它并进改军那本的 opts（裁判的写口用；
+//   主写回的批照白名单拼，不带它；排未来兑现时去掉下划线开头的批开关，模型写了不作数）
 TM.FactionMembership.assignArmy(army, faction, opts)
 ```
 

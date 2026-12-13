@@ -2029,7 +2029,12 @@
         militaryChangeCount += _applyAIArmyChangeList(aiOutput.military_changes, "military_changes", militaryOpts);
       }
       if (Array.isArray(aiOutput.army_changes)) {
-        militaryChangeCount += _applyAIArmyChangeList(aiOutput.army_changes, "army_changes", militaryOpts);
+        var armyActor = aiOutput._armyActor && typeof aiOutput._armyActor === "object" ? aiOutput._armyActor : null;
+        militaryChangeCount += _applyAIArmyChangeList(
+          aiOutput.army_changes,
+          "army_changes",
+          armyActor ? Object.assign({}, militaryOpts, { actorId: armyActor.actorId, factionId: armyActor.factionId }) : militaryOpts
+        );
       }
       if (militaryChangeCount > 0) applied.semantic.military_changes = militaryChangeCount;
       var procureCount = 0;

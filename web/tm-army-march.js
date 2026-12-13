@@ -323,6 +323,8 @@
     for (var i = order.seg; i < order.segments.length; i++) left += order.segments[i].km;
     return Math.max(0, left - order.segKm);
   }
+  // 照这道令的脚程还要走几日（给模型的行军状况、裁判看的军的现值都照它）
+  function daysLeft(order) { return Math.ceil(kmLeft(order) / Math.max(Number(order.kmPerDay) || KM_PER_DAY, 0.1)); }
 
   // 「谁在哪块」随挪随记：同一回合里后走的军看得见先走的军已到哪块，不会从它身边穿过去
   function shift(seen, army, from, to) {
@@ -453,7 +455,7 @@
       var cLines = ['【行军状况】逐块行军（自上次推演第 ' + fromD + ' 日至今日第 ' + toD + ' 日，共 ' + elapsed + ' 日）：日行一舍（约 17 公里），骑军加倍，炮械兵占两成以上的减半，冬季与五万以上大军更迟'];
       orders.slice(0, PROMPT_CAP).forEach(function (o) {
         var rest = o.regionPath.slice(o.seg + 1).map(function (id) { return nameOf(game, id); });
-        var left = Math.ceil(kmLeft(o) / Math.max(Number(o.kmPerDay) || KM_PER_DAY, 0.1)), bk = o.blocked;
+        var left = daysLeft(o), bk = o.blocked;
         var sinceStr = bk && typeof bk.sinceDay === 'number' ? '（自第 ' + bk.sinceDay + ' 日起）' : '';
         cLines.push('  ' + (o.armyName || '某军') + '：往' + o.toName + '，现在' + nameOf(game, o.regionPath[o.seg]) +
           (bk ? '，为' + foeLabel(bk) + '所阻' + sinceStr + '（敌驻' + bk.regionName + '，与此相邻），止步待命' :
@@ -476,7 +478,7 @@
     var lines = ['【行军状况】逐块行军：日行一舍（约 17 公里），骑军加倍，炮械兵占两成以上的减半，冬季与五万以上大军更迟；每回合 ' + days + ' 日'];
     orders.slice(0, PROMPT_CAP).forEach(function (o) {
       var rest = o.regionPath.slice(o.seg + 1).map(function (id) { return nameOf(game, id); });
-      var left = Math.ceil(kmLeft(o) / Math.max(Number(o.kmPerDay) || KM_PER_DAY, 0.1)), bk = o.blocked;
+      var left = daysLeft(o), bk = o.blocked;
       lines.push('  ' + (o.armyName || '某军') + '：往' + o.toName + '，现在' + nameOf(game, o.regionPath[o.seg]) +
         (bk ? '，为' + foeLabel(bk) + '所阻（敌驻' + bk.regionName + '，与此相邻），止步待命' :
           (rest.length > 1 ? '，余经' + rest.slice(0, -1).join('、') : '') + '，约 ' + left + ' 日（' + Math.max(1, Math.ceil(left / days)) + ' 回合）到'));
@@ -488,7 +490,7 @@
 
   global.TM = global.TM || {};
   global.TM.ArmyMarch = { usable: usable, plan: plan, start: start, advance: advance, pace: pace, activeOrder: activeOrder,
-    nearby: nearby, promptText: promptText, contact: contact, hostile: hostile, markInferenceDone: markInferenceDone, KM_PER_DAY: KM_PER_DAY };
+    nearby: nearby, daysLeft: daysLeft, promptText: promptText, contact: contact, hostile: hostile, markInferenceDone: markInferenceDone, KM_PER_DAY: KM_PER_DAY };
 
   // 排在 MarchSystem（33）之前：先把旧令换成逐块行军，余下没地块的旧令仍由它推进。
   // 记在日拍（daily）：现在过回合各步一齐跑一次，ctx.days 是这一回合的日数；分批跑时 ctx.batchDays 是这一批的日数

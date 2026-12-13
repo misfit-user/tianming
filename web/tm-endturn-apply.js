@@ -596,26 +596,46 @@
   }
   ns.landFactionVassal = _tmLandFactionVassal;
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
-  //   宣战、开战转宣战，宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、朝贡、互市转立约；停战、讲和的，两方之间有战事
-  //   照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），没有战事的只立停战之约。
-  //   以前讲和只立约、战事照打，宣战没成也报开战
+  //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、朝贡、互市转立约；
+  //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
+  //   没有战事的只立停战之约。以前讲和只立约、战事照打，宣战没成也报开战。
+  //   写着没成的不转（Codex 12-13 审出：「请求停战，遭拒」也了结了战事，「撕毁停战协定并宣战」刚开战就停战）：
+  //   - 宣战、开战前头写着避免、拒绝、反对、图谋、扬言的不是宣战；是宣战的那一件只转宣战，里头的停战、盟约字眼是来由；
+  //   - 立约、讲和的，动作、结果里写着拒绝、未成、撕毁、背约、离间、期满的不转；动作只是请、求、欲、拟、劝的，结果里写了应允、
+  //     议成、罢兵之类才转。宁可漏转（下回合模型照局势再写），不可错转（错了结的战事要等停战期满才能再打）
+  var _TM_FE_NOWAR = /(?:避免|免于|不敢|不愿|不欲|不肯|不再|无意|拒绝|拒不|反对|劝阻|谏阻|阻止|暂缓|推迟|尚未|并未|未曾|未敢|勿|欲|拟|图谋|谋划|密谋|筹划|请求|奏请|主张|力主|扬言|威胁)[^，。；,;！!？?]{0,6}(?:宣战|开战)/;
+  var _TM_FE_NOT = /拒绝|拒之|拒其|拒不|拒和|拒盟|拒约|拒纳|拒受|遭拒|被拒|见拒|婉拒|峻拒|严拒|回拒|驳回|驳斥|不许|不准|不允|不从|不纳|不受|不肯|不愿|不成|不果|不同意|不置|未(?:允|准|许|成|果|能|遂|决|从|纳|应|答|复|置|同意)|无果|失败|破裂|作罢|罢议|观望|犹豫|迟疑|搁置|撕毁|背弃|背盟|背约|毁约|弃约|废约|违约|违背|违反|无视|不顾|解盟|解约|退盟|解除(?:同盟|盟约|和约|婚约|互市|朝贡)|脱离|断绝|中断|禁止|禁绝|禁运|关闭|离间|挑拨|破坏|期满|届满|到期/;
+  var _TM_FE_ASK = /请|求|乞|欲|拟|谋|企图|提议|倡议|劝|试探/;
+  var _TM_FE_YES = /许之|许和|许其|允许|准许|应许|首肯|允之|应允|允准|允诺|允其|准之|准其|批准|恩准|照准|答应|同意|应之|从之|纳之|议成|和成|约成|盟成|达成|成约|定约|立约|订约|签约|结约|缔约|罢兵|休兵|息兵|讲和|停战|结盟|为盟|盟誓|和好|修好|成功|如愿|告成/;
+  function _tmEventDeclaresWar(fe) {
+    var act = String(fe.action || '');
+    return (act.indexOf('宣战') >= 0 || act.indexOf('开战') >= 0) && !_TM_FE_NOWAR.test(act);
+  }
+  function _tmEventAgreed(fe) {
+    var act = String(fe.action || ''), res = String(fe.result || '');
+    if (_TM_FE_NOT.test(act) || _TM_FE_NOT.test(res)) return false;
+    return !_TM_FE_ASK.test(act) || _TM_FE_YES.test(res);
+  }
   function _tmRouteFactionEventWar(fe) {
-    var _act = (fe.action || '').toLowerCase();
-    // 宣战 → CasusBelliSystem
-    if ((_act.indexOf('宣战') >= 0 || _act.indexOf('开战') >= 0) && fe.target) {
+    if (!fe) return;
+    var _act = String(fe.action || '');
+    // 宣战 → 先照约查违约，再 CasusBelliSystem
+    if (_tmEventDeclaresWar(fe)) {
+      if (!fe.target) return;
+      if (typeof TreatySystem !== 'undefined' && typeof TreatySystem.checkViolations === 'function') TreatySystem.checkViolations([fe]);
       var war = typeof CasusBelliSystem !== 'undefined' ? CasusBelliSystem.declareWar(fe.actor, fe.target, fe.casusBelli || 'none') : null;
       if (war && war.success === true && typeof GameEventBus !== 'undefined') GameEventBus.emit('war:start', {attacker: fe.actor, defender: fe.target, reason: fe.action});
+      return;
     }
-    // 结盟/和亲/朝贡/互市 → TreatySystem
-    if (typeof TreatySystem !== 'undefined') {
-      if (_act.indexOf('结盟') >= 0 || _act.indexOf('同盟') >= 0) TreatySystem.createTreaty('alliance', fe.actor, fe.target || '', fe.terms);
-      else if (_act.indexOf('和亲') >= 0) TreatySystem.createTreaty('marriage', fe.actor, fe.target || '', fe.terms);
-      else if (_act.indexOf('朝贡') >= 0) TreatySystem.createTreaty('tribute', fe.actor, fe.target || '', fe.terms);
-      else if (_act.indexOf('互市') >= 0) TreatySystem.createTreaty('trade', fe.actor, fe.target || '', fe.terms);
-      else if (_act.indexOf('停战') >= 0 || _act.indexOf('讲和') >= 0) {
-        var peace = fe.target ? _tmLandFactionWarPeace({ from: fe.actor, to: fe.target, reason: fe.action, terms: fe.terms }) : 'missing sides';
-        if (peace !== true) TreatySystem.createTreaty('truce', fe.actor, fe.target || '', fe.terms);
-      }
+    // 结盟/和亲/朝贡/互市 → TreatySystem；停战、讲和 → 讲和
+    if (typeof TreatySystem === 'undefined' || !_tmEventAgreed(fe)) return;
+    if (_act.indexOf('结盟') >= 0 || _act.indexOf('同盟') >= 0) TreatySystem.createTreaty('alliance', fe.actor, fe.target || '', fe.terms);
+    else if (_act.indexOf('和亲') >= 0) TreatySystem.createTreaty('marriage', fe.actor, fe.target || '', fe.terms);
+    else if (_act.indexOf('朝贡') >= 0) TreatySystem.createTreaty('tribute', fe.actor, fe.target || '', fe.terms);
+    else if (_act.indexOf('互市') >= 0) TreatySystem.createTreaty('trade', fe.actor, fe.target || '', fe.terms);
+    else if (_act.indexOf('停战') >= 0 || _act.indexOf('讲和') >= 0) {
+      var peace = fe.target ? _tmLandFactionWarPeace({ from: fe.actor, to: fe.target, reason: fe.action, terms: fe.terms }) : 'missing sides';
+      if (peace !== true) TreatySystem.createTreaty('truce', fe.actor, fe.target || '', fe.terms);
     }
   }
   ns.routeFactionEventWar = _tmRouteFactionEventWar;
@@ -1621,11 +1641,7 @@
           p1.faction_changes.forEach(function(fc) { _tmLandFactionChanges(fc); });
         }
 
-        // ── 处理势力自治事件 ──
-        // 条约违约检测
-        if (p1.faction_events && typeof TreatySystem !== 'undefined' && TreatySystem.checkViolations) {
-          TreatySystem.checkViolations(p1.faction_events);
-        }
+        // ── 处理势力自治事件 ──（照约查违约挪进 routeFactionEventWar：真宣战的那一件才查）
         if (p1.faction_events && Array.isArray(p1.faction_events)) {
           p1.faction_events.forEach(function(fe) {
             if (!fe.actor || !fe.action) return;

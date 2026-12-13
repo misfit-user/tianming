@@ -599,6 +599,9 @@
       ch = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(cu.name) : null) || findCharByName(cu.name);
     }
     if (!ch) return '认不出人';
+    // 记了数的照原数起算（0 照 0），没记、不是数的照缺省（同势力消长、立国、灭亡那几段）。以前写的是「ch.x||50」：
+    //   野心、八项能力、正统记 0 的当成没记，升的从 50 起（0 加 2 成 52），压的反倒升到 45
+    var _was = function(v, dflt) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : dflt; };
     // ── 玩家保护：玩家角色的决策字段(立场/党派/官职) 不允许 AI 修改 ──
     var _isPlayerTarget = (_pNameCU && (cu.name === _pNameCU || _rawCuName === _pNameCU)) || ch.isPlayer;
     if (_isPlayerTarget) {
@@ -624,20 +627,20 @@
       }
     }
     if (cu.ambition_delta) {
-      ch.ambition = clamp((ch.ambition||50) + clamp(parseInt(cu.ambition_delta)||0, -15, 15), 0, 100);
+      ch.ambition = clamp(_was(ch.ambition, 50) + clamp(parseInt(cu.ambition_delta)||0, -15, 15), 0, 100);
     }
     if (cu.stress_delta && typeof StressSystem !== 'undefined') {
-      ch.stress = clamp((ch.stress||0) + clamp(parseInt(cu.stress_delta)||0, -20, 20), 0, 100);
+      ch.stress = clamp(_was(ch.stress, 0) + clamp(parseInt(cu.stress_delta)||0, -20, 20), 0, 100);
     }
     // 外交能力变化
     if (cu.diplomacy_delta) {
-      ch.diplomacy = clamp((ch.diplomacy||50) + clamp(parseInt(cu.diplomacy_delta)||0, -15, 15), 0, 100);
+      ch.diplomacy = clamp(_was(ch.diplomacy, 50) + clamp(parseInt(cu.diplomacy_delta)||0, -15, 15), 0, 100);
     }
     // 其余 7 维能力变化（AI可根据经历调整）
     ['intelligence','valor','military','administration','management','charisma','benevolence'].forEach(function(_dim) {
       var _deltaKey = _dim + '_delta';
       if (cu[_deltaKey]) {
-        ch[_dim] = clamp((ch[_dim]||50) + clamp(parseInt(cu[_deltaKey])||0, -15, 15), 0, 100);
+        ch[_dim] = clamp(_was(ch[_dim], 50) + clamp(parseInt(cu[_deltaKey])||0, -15, 15), 0, 100);
       }
     });
     // 特质增删（如经历事件后新获特质/失去特质）
@@ -657,7 +660,7 @@
     }
     // 正统性变化
     if (cu.legitimacy_delta) {
-      ch.legitimacy = clamp((ch.legitimacy||50) + clamp(parseInt(cu.legitimacy_delta)||0, -20, 20), 0, 100);
+      ch.legitimacy = clamp(_was(ch.legitimacy, 50) + clamp(parseInt(cu.legitimacy_delta)||0, -20, 20), 0, 100);
     }
     // 所在地变更（如被外派、流放、召回京城等）
     if (cu.new_location && typeof cu.new_location === 'string') {
@@ -683,7 +686,7 @@
     if (cu.action_type && typeof StressTraitSystem !== 'undefined') {
       var _stressDelta = StressTraitSystem.evaluateStress(ch, cu.action_type);
       if (_stressDelta !== 0) {
-        ch.stress = clamp((ch.stress||0) + _stressDelta, 0, 100);
+        ch.stress = clamp(_was(ch.stress, 0) + _stressDelta, 0, 100);
       }
     }
     return true;

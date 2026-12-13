@@ -152,6 +152,17 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     need(snap(c) === before, '没有改动的世界不动');
   });
 
+  await test('心性落账记 0 的照 0 起算（原先 0 当成没记，照 50 算）：升的从 0 起；回写那段往下压的到 0 为止，不反倒升到 45', async () => {
+    const c = load();
+    Object.assign(person(c, 'c-ycw'), { ambition: 0, diplomacy: 0, legitimacy: 0, charisma: 0 });
+    const d = direct(c);
+    eq(d.said({ who: '袁崇焕', items: mind([['野心', '升', '轻'], ['外交', '升', '中'], ['正统', '升', '重']]) }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·野心 0 → 2（升·轻）；外交 0 → 5（升·中）；正统 0 → 10（升·重）。\n记在 m1「甲」下。']);
+    // 已是 0 还往下压的写口不写（没有改动）；过回合的回写照写，落法是同一条
+    eq(c.TM.Endturn.AI.apply.landCharUpdate({ name: '袁崇焕', charisma_delta: -5, reason: '失言于朝' }), true);
+    eq(person(c, 'c-ycw').charisma, 0);
+  });
+
   await test('同件同向先不落，写明另一笔才落；反向的不算重复', async () => {
     const c = load();
     const d = direct(c);

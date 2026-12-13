@@ -20,6 +20,20 @@
 //  历史事件系统 - 通用时间触发+分支选择框架
 // ============================================================
 
+// 已发生的剧本背景不是本局的第一个选择。旧档可能仅有按 sid 分隔的 P 库，
+// 读档规范化时传入的世界尚未发布，不能借用当前全局 GM.sid。保留既有收讫和玩家选择。
+function _tmSeedHistoryBackground(g, p) {
+  var rows = Array.isArray(g.rigidHistoryEvents) ? g.rigidHistoryEvents
+    : (g.sid && p && Array.isArray(p.rigidHistoryEvents) ? p.rigidHistoryEvents.filter(function(e) { return e && e.sid === g.sid; }) : []);
+  rows.forEach(function(e) {
+    if (!e || !e.id || (e.sid && g.sid && e.sid !== g.sid)) return;
+    // 工坊开场选项也可用第 0 回合；不能只凭回合数略过。
+    if (e._alreadyHappened !== true && !(e.triggerTurn === 0 && e.trigger === '已发生')) return;
+    if (!g.triggeredHistoryEvents) g.triggeredHistoryEvents = {}; // arch-ok: 史事模块初始化当局触发记录
+    if (!g.triggeredHistoryEvents[e.id]) g.triggeredHistoryEvents[e.id] = { turn: 0, resolved: 'pre-start' }; // arch-ok: 仅补记已发生背景，不执行分支、效果或死亡
+  });
+}
+
 /**
  * 检查并触发历史事件
  * 框架特性：
@@ -39,12 +53,13 @@ function checkHistoryEvents() {
   if (!_rigids || _rigids.length === 0) return;
   if (!GM.triggeredHistoryEvents) GM.triggeredHistoryEvents = {};
 
+  // 兼容绕过标准开局/读档的旧世界，先登记背景，再判实际事件。
+  if (typeof _tmSeedHistoryBackground === 'function') _tmSeedHistoryBackground(GM, P);
   var currentYear = getCurrentYear();
   var currentMonth = getCurrentMonth();
 
   _rigids.forEach(function(event) {
-    // 跳过已触发事件
-    if (GM.triggeredHistoryEvents[event.id]) return;
+    if (!event || (event.sid && GM.sid && event.sid !== GM.sid) || GM.triggeredHistoryEvents[event.id]) return;
 
     // 触发回合门槛(刚性史事剧本写 triggerTurn:N·如魏忠贤自缢 triggerTurn:3)·未到回合不触发
     // 原 bug:triggerTurn 从不读·且 string 型 trigger(如「阉党权势值 < 50 且 皇威 > 50」)被当对象→
@@ -97,6 +112,14 @@ function checkHistoryEvents() {
         if(!TM.NativeWorld.eventChoiceAllowed(GM,event)){if(typeof addEB==='function')addEB('史事',event.name||event.title||'世界事件');return;}
       }
 
+      // 无分支是消息，不是待决事项。保留已执行的效果与天机记录，正文只进一次邸报。
+      if (!Array.isArray(event.branches) || !event.branches.length) {
+        if (typeof addEB === 'function') {
+          var body = event.narrative || event.description;
+          addEB('史事', (event.name || event.title || '历史事件') + (body ? '：' + body : ''), { ref: event.id });
+        } else showHistoryEventModal(event);
+        return;
+      }
       // 显示事件选择界面（v0.2·事件并入御案时政:开关开 → 收编进 currentIssues·关 → 原独立事件框·零回归）
       if (typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn() && typeof _pushHistoryEventToIssues === 'function') {
         _pushHistoryEventToIssues(event);
@@ -316,10 +339,9 @@ function showHistoryEventModal(event) {
     html += '<div style="margin-bottom: 1.5rem; color: var(--txt-s); line-height: 1.6;">' + _body + '</div>';
   }
 
-  html += '<div style="margin-bottom: 1rem; color: var(--txt-d); font-size: 0.9rem;">请选择应对方式：</div>';
-
   // 渲染分支选项
-  if (event.branches && event.branches.length > 0) {
+  if (Array.isArray(event.branches) && event.branches.length > 0) {
+    html += '<div style="margin-bottom: 1rem; color: var(--txt-d); font-size: 0.9rem;">请选择应对方式：</div>';
     event.branches.forEach(function(branch, idx) {
       html += '<div style="margin-bottom: 0.8rem; padding: 0.8rem; background: var(--bg-2); border-radius: 6px; cursor: pointer; border: 2px solid transparent; transition: all 0.2s;" ';
       html += 'onmouseover="this.style.borderColor=\'var(--gold)\'" ';
@@ -347,7 +369,6 @@ function showHistoryEventModal(event) {
       html += '</div>';
     });
   } else {
-    html += '<div style="text-align: center; color: var(--txt-d); padding: 1rem;">此事件无可选分支</div>';
     html += '<button class="bt bp" onclick="closeModal()" style="width: 100%; margin-top: 1rem;">确认</button>';
   }
 
@@ -369,6 +390,8 @@ function applyEventBranch(eventId, branchIdx) {
     return;
   }
 
+  var record = GM.triggeredHistoryEvents && GM.triggeredHistoryEvents[eventId];
+  if (record && record.resolved === 'pre-start') return { ok: false, code: 'history-before-start' };
   var branch = event.branches[branchIdx];
   var nativeEvent=typeof TM!=='undefined'&&TM.NativeWorld&&TM.NativeWorld.enabled(GM),eventRecord=nativeEvent&&GM.triggeredHistoryEvents&&GM.triggeredHistoryEvents[eventId],claim=null;
   if(nativeEvent){

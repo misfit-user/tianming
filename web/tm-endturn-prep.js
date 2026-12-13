@@ -480,7 +480,7 @@ function _endTurn_collectInput() {
           _replyExpected: true
         };
         if (!GM.letters) GM.letters = [];
-        GM.letters.push(letter);
+        GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
         et._letterIds.push(letter.id);
         if (typeof addEB === 'function') addEB('诏令传书', '诏令「' + et.content.slice(0,20) + '…」已遣使致' + ch.name + '（' + toLoc + '）');
       });
@@ -544,7 +544,7 @@ function _endTurn_collectInput() {
     processEdictEffects(allEdictText, _edictCategory);
   }
 
-  var edictActions = extractEdictActions(allEdictText);
+  var edictActions = extractEdictActions(allEdictText, edicts.political);
   // 跨势力过滤：对非玩家势力 NPC 的任命/免职/赐死改为外交意图·不做内政执行
   var _pFacDip = (P.playerInfo && P.playerInfo.factionName) || '';
   ['appointments','dismissals','deaths'].forEach(function(k) {

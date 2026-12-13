@@ -453,7 +453,7 @@
       scoped.retryBudget = scoped.retryBudget || _aiCreateRetryBudget({ maxAttempts: maxRetries + 3, configuredRetries: configured, totalTimeoutMs: _aiTotalResponseTimeout(scoped) });
       var run = function() { return attempts(target, body, scoped, maxRetries); };
       return (typeof _aiQueue !== 'undefined' && _aiQueue && typeof _aiQueue.enqueue === 'function')
-        ? _aiQueue.enqueue(run, scoped.priority || 'normal', { signal: scoped.signal, timeoutMs: _aiQueueWaitTimeout(scoped) })
+        ? _aiQueue.enqueue(run, scoped.priority || 'normal', { signal: scoped.signal, tier: scoped.tier, timeoutMs: _aiQueueWaitTimeout(scoped) })
         : run();
     });
   }
@@ -464,6 +464,7 @@
     var firstWait = _aiFirstResponseTimeout(body.max_tokens || body.max_completion_tokens || (body.generationConfig && body.generationConfig.maxOutputTokens), scoped);
     while (true) {
       if (scoped._streamGuard) scoped._streamGuard();
+      if (_aiRateGate.delay(scoped.tier)) await _aiRateGate.resume(scoped, scoped.signal);
       _aiClaimRetryAttempt(scoped.retryBudget);
       var ctrl = new AbortController(), timedOut = false, reject, deadline = new Promise(function(_r, j) { reject = j; });
       deadline.catch(function() { return null; });
@@ -485,11 +486,14 @@
           if (scoped._streamGuard) scoped._streamGuard();
           return data;
         }
+        var backoff = _aiRateGate.observe(resp, scoped.tier, retried, target.url);
         var errText = '';
         try { errText = str(await Promise.race([resp.text(), deadline])); }
         catch (readError) { if (ctrl.signal.aborted) throw readError; errText = ''; }
         if ((resp.status === 429 || resp.status >= 500) && retried < maxRetries) {
-          await _aiBudgetedRetryWait(_aiRetryDelay(resp, retried++), scoped.signal, scoped.retryBudget);
+          wait.dispose();
+          await _aiBudgetedRetryWait(backoff != null ? backoff : _aiRetryDelay(resp, retried), scoped.signal, scoped.retryBudget);
+          retried++;
           continue;
         }
         var contextLength = _isContextLengthResponse(resp.status, errText);
@@ -502,7 +506,7 @@
           repaired.reasoning = true;
           continue;
         }
-        var retryAfter = resp.status === 429 ? _aiRetryDelay(resp, 0) : null;
+        var retryAfter = backoff;
         throw failure(contextLength ? 'context-length' : 'http', 'HTTP ' + resp.status, { status: resp.status, retryAfterMs: retryAfter });
       } catch (e) {
         if (timedOut && !(scoped.signal && scoped.signal.aborted) && e && !e.code) e.code = 'AI_TIMEOUT';

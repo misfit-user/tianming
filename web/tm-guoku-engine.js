@@ -2544,6 +2544,8 @@
     led.thisTurnOut = safe(led.thisTurnOut, 0) + pay;
     // 统一预算的册子按凭据列细目：不记这条，结账后「其他」里只剩一笔「其余其他凭据」
     if (unifiedFiscalActive() && global.FiscalStatement && global.FiscalStatement.recordFlow) global.FiscalStatement.recordFlow(led, 'central', 'out', '清偿旧欠', 'repayDeficit', '清偿旧欠', pay);
+    var arrears = global.TM && global.TM.MilitaryArrears;
+    if (arrears && arrears.syncVariables) arrears.syncVariables(GM);
     if (led.deficit === 0 && typeof addEB === 'function') addEB('财政', '累年积欠清讫，帑藏归于常度', { credibility: 'high' });
     return pay;
   }

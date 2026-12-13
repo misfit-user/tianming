@@ -1176,7 +1176,7 @@
       openZhaoPreviewPanel();
     } else if (action === 'adopt-edict-suggestion-desk') {
       var suggestions = getEdictSuggestionRows();
-      var pick = suggestions.find(function(x){ return String(x.id || '') === String(data.id || ''); }) || suggestions[Number(data.index || 0)];
+      var pick = data.id ? suggestions.find(function(x){ return String(x.id || '') === String(data.id); }) : suggestions[Number(data.index || 0)];
       if (!pick) return;
       state.edictDrafts = state.edictDrafts || {};
       state.edictDrafts.policy = (state.edictDrafts.policy ? state.edictDrafts.policy + '\n\n' : '') + '【' + (pick.source || '御案') + (pick.title ? ' · ' + pick.title : '') + '】\n' + (pick.text || '');
@@ -1684,10 +1684,9 @@
   }
 
   function getEdictSuggestionRows(){
-    var gm = window.GM || {};
-    var list = Array.isArray(gm._edictSuggestions) ? gm._edictSuggestions : (Array.isArray(gm.edictSuggestions) ? gm.edictSuggestions : []);
+    var list = formalEdictSuggestionList();
     return list.map(function(x, i){
-      x = x || {};
+      if (!x) return null;
       return {
         id: x.id || ('edict-sug-' + i),
         realIndex: i,
@@ -1702,7 +1701,7 @@
         turn: x.turn || 0,
         used: !!x.used
       };
-    }).filter(function(x){ return !x.used; }).sort(function(a, b){
+    }).filter(function(x){ return x && !x.used; }).sort(function(a, b){
       var ta = Number(a.turn || 0);
       var tb = Number(b.turn || 0);
       if (tb !== ta) return tb - ta;
@@ -1817,7 +1816,8 @@
 
   function formalEdictSuggestionList(){
     var gm = window.GM || {};
-    return Array.isArray(gm._edictSuggestions) ? gm._edictSuggestions : (Array.isArray(gm.edictSuggestions) ? gm.edictSuggestions : []);
+    var rows = Array.isArray(gm._edictSuggestions) ? gm._edictSuggestions : (Array.isArray(gm.edictSuggestions) ? gm.edictSuggestions : []);
+    return window._ltSuggestionRows ? window._ltSuggestionRows(gm, rows) : rows.map(function(s){ return s && s.source !== '鸿雁' ? s : null; });
   }
 
   function formalEdictDraftKeys(catId){
@@ -2043,6 +2043,7 @@
       item.onclick = function(ev){
         ev.preventDefault();
         ev.stopPropagation();
+        if (formalEdictSuggestionList()[realIndex] !== sg) { menu.remove(); return; }
         var content = String(sg.draftText || sg.text || sg.content || sg.body || '').trim();
         var prefix = '';
         if (sg.topic || sg.title) prefix += '〔' + (sg.topic || sg.title) + '〕';

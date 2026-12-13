@@ -18,6 +18,7 @@ function buildContext() {
     isFinite: isFinite, parseInt: parseInt, parseFloat: parseFloat, isNaN: isNaN, Set: Set };
   ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  require('./lib-faction-views-runtime').install(ctx);
   ['tm-faction-paradigm.js','tm-faction-personality.js','tm-faction-index.js',
    'tm-faction-derived-health.js','tm-faction-membership.js',
    'tm-faction-derived-economy.js','tm-faction-derived-cohesion.js','tm-faction-derived-strength.js',

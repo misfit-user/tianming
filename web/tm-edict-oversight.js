@@ -74,7 +74,8 @@
     facs.slice(0, 12).forEach(function (f) {
       if (!f || !f.name) return;
       var s = f.name + '·力' + (f.strength != null ? f.strength : '?');
-      if (f.playerRelation != null) s += '·对君' + f.playerRelation;
+      var rel = TM.Factions.relationTo(f,GM);
+      if (rel != null) s += '·对己方' + rel;
       lines.push(s);
     });
     var corr = null;

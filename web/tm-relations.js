@@ -444,177 +444,407 @@ function summarizeRelation(otherName, r) {
   return parts.join(' ');
 }
 
-/**
- * 获取/初始化势力间关系
- */
-function ensureFactionRelation(facA, facB) {
-  if (!facA || !facB || facA === facB) return null;
-  normalizeFactionRelationsMap();
-  if (!GM.factionRelationsMap[facA]) GM.factionRelationsMap[facA] = {};
-  if (!GM.factionRelationsMap[facA][facB]) {
-    GM.factionRelationsMap[facA][facB] = {
-      trust: 50, hostility: 0, economicTies: 10, culturalAffinity: 10,
-      kinshipTies: 0, territorialDispute: 0,
-      historicalEvents: [], activeTreaties: [], borderOpen: false,
-      warsCount: 0, spiesFrom: 0, spiesTo: 0,
-      proxies: []
-    };
-    var seed = findFactionRelationRecord(facA, facB);
-    if (seed) mergeFactionRelationRecord(GM.factionRelationsMap[facA][facB], seed, true);
+// 关系单账：每个方向只存在 factionRelationsMap 一次。列表是临时投影；已有 ID 的行改名后仍按 ID 认。
+function _relationEndpoint(g, ref, allowLegacy) {
+  if (ref == null || ref === '') return null;
+  var f = _tmFactionResolve(g, ref);
+  if (!f) {
+    if (!Array.isArray(g.facs) && allowLegacy && typeof ref === 'string') return { name:ref };
+    return null;
   }
-  return GM.factionRelationsMap[facA][facB];
+  var id = _tmFactionStableId(f);
+  if (id && g.facs.filter(function(side) { return _tmFactionStableId(side) === id; }).length !== 1) return null;
+  if (typeof ref === 'object' && ref.name && ref.name !== f.name) return null;
+  if (f.destroyed || f.defeated || f.alive === false || f.strength === 0 || !_tmFactionName(f)) return null;
+  return f;
 }
-
-function clampFactionRelationValue(v) {
-  v = parseFloat(v);
-  if (isNaN(v)) v = 0;
-  return Math.max(-100, Math.min(100, v));
+function _relationKey(g, f) {
+  var n = _tmFactionName(f), id = _tmFactionStableId(f);
+  return id && g.facs.some(function(x) { return x !== f && _tmFactionName(x) === n; }) ? 'id:' + id : n;
 }
-
-function normalizeFactionRelationsMap() {
-  if (typeof GM === 'undefined' || !GM) return {};
-  if (!GM.factionRelationsMap || typeof GM.factionRelationsMap !== 'object' || Array.isArray(GM.factionRelationsMap)) {
-    GM.factionRelationsMap = {};
-  }
-  Object.keys(GM.factionRelationsMap).forEach(function(k) {
-    if (k.indexOf('->') <= 0) return;
-    var parts = k.split('->');
-    var from = parts.shift();
-    var to = parts.join('->');
-    var oldRel = GM.factionRelationsMap[k];
-    if (from && to && oldRel && typeof oldRel === 'object') {
-      if (!GM.factionRelationsMap[from]) GM.factionRelationsMap[from] = {};
-      if (!GM.factionRelationsMap[from][to]) {
-        GM.factionRelationsMap[from][to] = oldRel;
-      } else {
-        Object.keys(oldRel).forEach(function(prop) {
-          if (GM.factionRelationsMap[from][to][prop] === undefined) GM.factionRelationsMap[from][to][prop] = oldRel[prop];
-        });
-      }
+function _relationPair(g, a, b, importing) {
+  if (!g || !a || !b) return null;
+  var m = g.factionRelationsMap;
+  var legacy = importing || (m && m[a] && m[a][b]);
+  var x = _relationEndpoint(g, a, legacy), y = _relationEndpoint(g, b, legacy);
+  if (!x || !y || x === y) return null;
+  var from = _relationKey(g, x), to = _relationKey(g, y);
+  if (from === to) return null;
+  return { from:from, to:to, fromId:_tmFactionStableId(x), toId:_tmFactionStableId(y) };
+}
+function _oppositePair(p) {
+  return { from:p.to, to:p.from, fromId:p.toId, toId:p.fromId };
+}
+function _relationEntry(map, p) {
+  if (!map || !p) return null;
+  var row = map[p.from] && map[p.from][p.to];
+  if (row && (!row.fromId || row.fromId === p.fromId) && (!row.toId || row.toId === p.toId)) return row;
+  if (!p.fromId || !p.toId) return null;
+  var keys = Object.keys(map);
+  for (var i=0;i<keys.length;i++) {
+    var block = map[keys[i]], targets = Object.keys(block);
+    for (var j=0;j<targets.length;j++) {
+      var one = block[targets[j]];
+      if (one && one.fromId === p.fromId && one.toId === p.toId) return one;
     }
-    delete GM.factionRelationsMap[k];
-  });
-  return GM.factionRelationsMap;
-}
-
-function relationValueToTrustHostility(rel, value, force) {
-  value = clampFactionRelationValue(value);
-  rel.value = value;
-  if (force || rel.trust === undefined) rel.trust = Math.max(0, Math.min(100, 50 + Math.max(0, value) * 0.5 + Math.min(0, value) * 0.25));
-  if (force || rel.hostility === undefined) rel.hostility = Math.max(0, Math.min(100, value < 0 ? Math.abs(value) : 0));
-}
-
-function mergeFactionRelationRecord(rel, record, forceValue) {
-  if (!rel || !record) return rel;
-  if (record.type !== undefined) rel.type = record.type;
-  if (record.desc !== undefined) rel.desc = record.desc;
-  if (record.reason !== undefined && rel.desc === undefined) rel.desc = record.reason;
-  if (record.value !== undefined) relationValueToTrustHostility(rel, record.value, !!forceValue);
-  return rel;
-}
-
-function findFactionRelationRecord(facA, facB) {
-  var list = (typeof GM !== 'undefined' && GM && Array.isArray(GM.factionRelations)) ? GM.factionRelations : [];
-  for (var i = 0; i < list.length; i++) {
-    var r = list[i];
-    if (r && r.from === facA && r.to === facB) return r;
-  }
-  for (var j = 0; j < list.length; j++) {
-    var rr = list[j];
-    if (rr && rr.from === facB && rr.to === facA) return rr;
   }
   return null;
 }
-
-function upsertFactionRelationRecord(from, to, patch) {
-  if (!from || !to || from === to) return null;
-  if (!Array.isArray(GM.factionRelations)) GM.factionRelations = [];
-  var found = null;
-  GM.factionRelations.forEach(function(r) {
-    if (r && r.from === from && r.to === to) found = r;
-  });
-  if (!found) {
-    found = { from: from, to: to, type: 'neutral', value: 0, desc: '' };
-    GM.factionRelations.push(found);
+function getFactionRelation(from, to, world) {
+  var g = world || GM, p = _relationPair(g, from, to);
+  if (!p) return null;
+  var r = _relationEntry(g.factionRelationsMap, p);
+  if (r) return r;
+  var old = Object.getOwnPropertyDescriptor(g, 'factionRelations');
+  return old && Array.isArray(old.value) ? old.value.find(function(x) {
+    return x && (x.fromId ? String(x.fromId) === p.fromId : x.from === p.from) &&
+      (x.toId ? String(x.toId) === p.toId : x.to === p.to);
+  }) || null : null;
+}
+function findFactionRelationRecord(from, to) { return getFactionRelation(from, to); }
+// 旧档在进迁移器前的只读预览复用同一套合并规则；不装视图，不触碰名册和冲突记录。
+// 正式开局与读档后是按方向直接查账，不重算整张表。
+function _readFactionRelation(a,b,world) {
+  var g=world || GM, p=_relationPair(g,a,b);
+  if (!p) return null;
+  var map=g.factionRelationsMap;
+  if (!_hasRelationView(g)) {
+    var d=Object.getOwnPropertyDescriptor(g,'factionRelations'), list=d && d.value;
+    if (!map && !Array.isArray(list)) return null;
+    map=_composeRelationImports(g,Array.isArray(list) ? list : [],map,p).map;
   }
-  if (patch.type !== undefined) found.type = patch.type;
-  if (patch.value !== undefined) found.value = clampFactionRelationValue(patch.value);
-  if (patch.desc !== undefined) found.desc = patch.desc;
-  return found;
+  return _relationEntry(map,p);
+}
+function factionRelationValue(a,b,world) {
+  var r=_readFactionRelation(a,b,world), v=_legacyRelationNumber(r && r.value);
+  return v===undefined ? null : v;
+}
+function factionRelationType(a,b,world) {
+  var r=_readFactionRelation(a,b,world);
+  return r && typeof r.type==='string' ? r.type : null;
 }
 
-function setFactionRelation(from, to, patch, options) {
-  if (!from || !to || from === to) return null;
-  patch = patch || {};
-  options = options || {};
-  normalizeFactionRelationsMap();
-  var rel = ensureFactionRelation(from, to);
-  var reverse = options.mirror === false ? null : ensureFactionRelation(to, from);
-  var delta = patch.delta !== undefined ? patch.delta : patch.relation_delta;
-  delta = parseFloat(delta);
-  if (isNaN(delta)) delta = 0;
-  var baseValue = rel && rel.value !== undefined ? parseFloat(rel.value) : 0;
-  var nextValue = patch.value !== undefined ? clampFactionRelationValue(patch.value) : clampFactionRelationValue(baseValue + delta);
-  var nextType = patch.type !== undefined ? patch.type : patch.new_type;
-  var desc = patch.desc !== undefined ? patch.desc : (patch.event || patch.reason || '');
-  var turn = (typeof GM !== 'undefined' && GM && GM.turn) || 1;
+// 旧版同向格可能只含信任，数却另记成“甲->乙”。先合并双方各自的原始字段，
+// 后填默认维度。否则第二个键能用默认值抹掉先前的信任，或把已读的关系数退回列表值。
+function _oldRelationCell(nested,flat) {
+  var nv=_legacyRelationNumber(nested && nested.value), fv=_legacyRelationNumber(flat && flat.value);
+  var nh=!!(nested && Array.isArray(nested.historicalEvents) && nested.historicalEvents.length);
+  var fh=!!(flat && Array.isArray(flat.historicalEvents) && flat.historicalEvents.length);
+  var useFlat=fv!==undefined && (nv===undefined || fh && !nh);
+  var value=useFlat ? fv : nv;
+  return { value:value, prefer:value!==undefined && (nh || fh || !!(nested && flat)), flatFirst:!!(fh && !nh) };
+}
 
-  [rel, reverse].forEach(function(r) {
-    if (!r) return;
-    relationValueToTrustHostility(r, nextValue, true);
-    if (nextType !== undefined) r.type = nextType;
-    if (desc) r.desc = desc;
-    if (!Array.isArray(r.historicalEvents)) r.historicalEvents = [];
-    if (delta || desc || nextType !== undefined) {
-      r.historicalEvents.push({ turn: turn, event: desc || nextType || 'relation_shift', delta: delta });
-      if (r.historicalEvents.length > 20) r.historicalEvents = r.historicalEvents.slice(-20);
+function _relationRows() {
+  var g = this, result = [], map = g.factionRelationsMap;
+  if (!map) return result;
+  var names = new Map();
+  (g.facs || []).forEach(function(f) { if (f) names.set(_tmFactionStableId(f), _tmFactionName(f)); });
+  Object.keys(map).forEach(function(a) {
+    Object.keys(map[a]).forEach(function(b) {
+      var r = map[a][b];
+      if (!r || r.basis === 'opposite') return;
+      var row = { from:(r.fromId && names.get(r.fromId)) || a, to:(r.toId && names.get(r.toId)) || b,
+        type:r.type, value:r.value, desc:r.desc };
+      if (r.fromId) row.fromId = r.fromId;
+      if (r.toId) row.toId = r.toId;
+      result.push(row);
+    });
+  });
+  // 老插件把新增的一条 push 给列表时也只经过同一导入器，不写列表副本。
+  Object.defineProperty(result, 'push', { value:function() {
+    _importFactionRelations(g, Array.prototype.slice.call(arguments));
+    return _relationRows.call(g).length;
+  } });
+  return result;
+}
+function _bindRelationView(g, publicList) {
+  Object.defineProperty(g, 'factionRelations', { configurable:true, enumerable:!!publicList, get:_relationRows });
+}
+function _hasRelationView(g) {
+  var d = Object.getOwnPropertyDescriptor(g, 'factionRelations');
+  return !!d && d.get === _relationRows;
+}
+function clampFactionRelationValue(value) { return Math.max(-100, Math.min(100, value)); }
+function _trustBase(n) { return 50 + n * (n < 0 ? 0.25 : 0.5); }
+function _hostilityBase(n) { return Math.max(0, -n); }
+function _symmetricType(t) {
+  return t && !/vassal|overlord|suzerain|tributary|liege|臣|附|贡|宗主|藩/i.test(t) ? t : undefined;
+}
+function _legacyRelationNumber(raw) {
+  var v = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+  return Number.isFinite(v) ? clampFactionRelationValue(v) : undefined;
+}
+function _bindTradeView(r) {
+  // 本回合互市是履历的投影，不是永久通商权。供摘要和旧互市读口共用，不写档。
+  Object.defineProperty(r,'tradeOpen',{ configurable:true,get:function() {
+    return Array.isArray(this.historicalEvents) && this.historicalEvents.some(function(e) {
+      return e && e.type === 'trade' && e.turn === GM.turn;
+    });
+  }});
+}
+// 事务深拷贝不带 getter。回滚只复原读口，不重算、不迁档，不改任何可序列化数据。
+function _restoreRelationViews(g) {
+  var map = g.factionRelationsMap;
+  if (!map || Object.prototype.propertyIsEnumerable.call(g,'factionRelations')) return;
+  Object.keys(map).forEach(function(a) {
+    var row=map[a];
+    if (!row || typeof row !== 'object') return;
+    Object.keys(row).forEach(function(b) {
+      var r=row[b];
+      if (r && Array.isArray(r.historicalEvents) && !Object.prototype.propertyIsEnumerable.call(r,'tradeOpen')) _bindTradeView(r);
+    });
+  });
+  _bindRelationView(g,false);
+}
+function _relationFact(p, record) {
+  var value = _legacyRelationNumber(record.value);
+  var r = { trust:50, hostility:0, economicTies:10, culturalAffinity:10, kinshipTies:0, territorialDispute:0,
+    historicalEvents:[], warsCount:0, spiesTo:0, proxies:[] };
+  if (record.basis === 'opposite') r.basis = 'opposite';
+  _bindTradeView(r);
+  if (p.fromId) r.fromId = p.fromId;
+  if (p.toId) r.toId = p.toId;
+  if (value !== undefined) {
+    r.value = value; r.trust = _trustBase(value); r.hostility = _hostilityBase(value);
+  }
+  if (typeof record.type === 'string') r.type = record.type;
+  var desc = record.desc !== undefined ? record.desc : record.reason;
+  if (typeof desc === 'string') r.desc = desc;
+  ['trust','hostility','economicTies','culturalAffinity','kinshipTies','territorialDispute','warsCount','spiesTo'].forEach(function(k) {
+    if (Number.isFinite(record[k])) r[k] = record[k];
+  });
+  ['historicalEvents','proxies'].forEach(function(k) {
+    if (Array.isArray(record[k])) r[k] = record[k].slice();
+  });
+  return r;
+}
+function _putRelation(map, pair, r) {
+  if (!Object.prototype.hasOwnProperty.call(map,pair.from)) map[pair.from] = Object.create(null);
+  map[pair.from][pair.to] = r;
+  return r;
+}
+function _composeRelationImports(g, list, prior, query) {
+  // 预览只组装待查两方的记录；旧键可能已改名，先看格上所载编号。最终仍由 _relationPair 验证。
+  var ends=query && new Set([query.from,query.to]);
+  if (ends) [query.fromId,query.toId].forEach(function(id) {
+    if (id) { ends.add(id); ends.add('id:'+id); }
+  });
+  function relevant(ref,id) {
+    return !ends || (!id && ref && typeof ref==='object') || ends.has(String(id || ref).trim());
+  }
+  var map = Object.create(null), explicit = new Map(), mirrors = new Map(), old = prior || g.factionRelationsMap;
+  var conflicts = [];
+  function key(p) { return JSON.stringify([p.from,p.to]); }
+  var imports=new Map(), priority=new Set();
+  function loadMap(a,b,x,flat) {
+    if (!x || typeof x !== 'object') return;
+    if (!relevant(a,x.fromId) || !relevant(b,x.toId)) return;
+    var p = _relationPair(g,x.fromId ? 'id:'+x.fromId : a,x.toId ? 'id:'+x.toId : b,true);
+    if (!p) { conflicts.push({from:a,to:b,reason:'关系端点失效或重名'});return; }
+    var k=key(p), pair=imports.get(k) || {p:p};
+    pair[flat ? 'flat' : 'nested']=x;
+    imports.set(k,pair);
+  }
+  Object.keys(old || {}).forEach(function(a) {
+    var arrow = a.indexOf('->');
+    if (arrow > 0) loadMap(a.slice(0,arrow),a.slice(arrow+2),old[a],true);
+    else if (old[a] && typeof old[a] === 'object') Object.keys(old[a]).forEach(function(b){ loadMap(a,b,old[a][b]); });
+  });
+  imports.forEach(function(entry,k) {
+    var p=entry.p, n=entry.nested, f=entry.flat, choice=_oldRelationCell(n,f);
+    var raw=choice.flatFirst ? Object.assign({},n,f) : Object.assign({},f,n);
+    raw.value=choice.value;
+    if (choice.prefer) priority.add(k);
+    if (n && f && _legacyRelationNumber(n.value)!==undefined && _legacyRelationNumber(f.value)!==undefined &&
+        _legacyRelationNumber(n.value)!==_legacyRelationNumber(f.value)) {
+      conflicts.push({from:p.from,to:p.to,reason:'旧平键与同向格数值不同',values:[n.value,f.value]});
     }
+    _putRelation(map,p,_relationFact(p,raw));
   });
-
-  var listPatch = { value: nextValue };
-  if (nextType !== undefined) listPatch.type = nextType;
-  if (desc) listPatch.desc = desc;
-  upsertFactionRelationRecord(from, to, listPatch);
-  if (reverse) upsertFactionRelationRecord(to, from, listPatch);
-  return rel;
+  (list || []).forEach(function(x) {
+    if (!x) return;
+    if (!relevant(x.from,x.fromId) || !relevant(x.to,x.toId)) return;
+    var p = _relationPair(g,x.fromId ? {id:x.fromId,name:x.from} : x.from,x.toId ? {id:x.toId,name:x.to} : x.to,true);
+    if (!p) { conflicts.push({from:x.from,to:x.to,reason:'关系端点失效或重名'});return; }
+    var k = key(p);
+    if (explicit.has(k)) {
+      var other = explicit.get(k).record;
+      if (x.value !== other.value || x.type !== other.type) conflicts.push({from:p.from,to:p.to,reason:'同向重复且取值不同',values:[other.value,x.value]});
+      return;
+    }
+    explicit.set(k,{pair:p,record:x});
+    var back = _oppositePair(p);
+    if (x.mirror !== false && x.directional !== true) mirrors.set(key(back),{pair:back,record:{
+      type:_symmetricType(x.type),value:_legacyRelationNumber(x.reverseValue) !== undefined ? _legacyRelationNumber(x.reverseValue) : x.value,desc:x.desc
+    },given:_legacyRelationNumber(x.reverseValue) !== undefined});
+  });
+  function merge(item,k) {
+    var p = item.pair, r = item.record, before = _relationEntry(map,p);
+    if (before && priority.has(k)) {
+      // 只对数值或已记种类行使优先权。缺的种类仍可由同向明载或可对称的旧种类补足。
+      if (before.type === undefined && typeof r.type === 'string') before.type = r.type;
+      if (_legacyRelationNumber(r.value)!==undefined && before.value!==_legacyRelationNumber(r.value)) {
+        conflicts.push({from:p.from,to:p.to,reason:'旧表与在用关系不同，保留在用值',values:[before.value,r.value]});
+      }
+      return;
+    }
+    var source = Object.assign({},before,r);
+    if (before && _legacyRelationNumber(r.value) === undefined) source.value = before.value;
+    if (explicit.has(k) || item.given) delete source.basis;
+    else source.basis = 'opposite';
+    if (before && r.type === undefined) source.type = before.type;
+    if (before && r.desc === undefined) source.desc = before.desc;
+    _putRelation(map,p,_relationFact(p,source));
+  }
+  explicit.forEach(merge);
+  mirrors.forEach(function(item,k) {
+    var oldCell = _relationEntry(map,item.pair);
+    if (!explicit.has(k) && (item.given || !oldCell || !Number.isFinite(oldCell.value))) merge(item,k);
+  });
+  return {map:map,conflicts:conflicts};
 }
-
-function syncFactionRelationsFromList(list) {
-  if (typeof GM === 'undefined' || !GM) return {};
-  if (Array.isArray(list)) GM.factionRelations = list;
-  normalizeFactionRelationsMap();
-  (GM.factionRelations || []).forEach(function(r) {
-    if (!r || !r.from || !r.to || r.from === r.to) return;
-    mergeFactionRelationRecord(ensureFactionRelation(r.from, r.to), r, true);
-    mergeFactionRelationRecord(ensureFactionRelation(r.to, r.from), r, true);
+function _importFactionRelations(g,list,prior) {
+  var source=_composeRelationImports(g,list,prior), map=source.map, conflicts=source.conflicts;
+  // 最低优先级：私表的有向绝对数值可补空。阴谋留下的是累计增减，不是当前态度。
+  (Array.isArray(g.facs) ? g.facs : []).forEach(function(f) {
+    if (!f) return;
+    var privateRows = f.relations;
+    if (privateRows && typeof privateRows === 'object' && !Array.isArray(privateRows)) {
+      Object.keys(privateRows).forEach(function(to) {
+        var p = _relationPair(g,f,to,true), value = _legacyRelationNumber(privateRows[to]);
+        if (!p || value === undefined) {
+          conflicts.push({from:f.name,to:to,reason:'旧态度缺数或名册不符',old:privateRows[to]});
+          return;
+        }
+        var cell = _relationEntry(map,p);
+        if (cell && Number.isFinite(cell.value)) return;
+        _putRelation(map,p,_relationFact(p,Object.assign({},cell,{value:value})));
+      });
+    } else if (privateRows) conflicts.push({from:f.name,reason:'旧态度格式不明',old:privateRows});
+    if (f._factionRelations) conflicts.push({from:f.name,reason:'阴谋增减不能推为绝对态度',old:f._factionRelations});
+    delete f.relations; delete f._factionRelations;
+    // 剧本里的「盟友」还含未立国的部落或括注。保留可读史料，不凭它造现约。
+    ['allies','enemies','neutrals'].forEach(function(field) {
+      var names = f[field];
+      if (names && (!Array.isArray(names) || names.length)) {
+        var label = {allies:'盟友',enemies:'敌对',neutrals:'中立'}[field];
+        if (!Array.isArray(f.historicalEvents)) f.historicalEvents = [];
+        f.historicalEvents.push({event:'旧载'+label+'（非现约）',impact:Array.isArray(names) ?
+          names.map(function(n){return typeof n === 'string' ? n : JSON.stringify(n);}).join('、') : String(names)});
+      }
+      delete f[field];
+    });
   });
+  g.factionRelationsMap = map;
+  _bindRelationView(g,false);
+  _reportRelationIssues(g,conflicts);
+  return map;
+}
+function _reportRelationIssues(g,conflicts) {
+  if (conflicts.length) {
+    var priorIssues = Array.isArray(g._factionRelationImportIssues) ? g._factionRelationImportIssues : [];
+    g._factionRelationImportIssues = priorIssues.concat(conflicts);
+  }
+}
+function syncFactionRelationsFromList(list) {
+  if (_hasRelationView(GM) && !list) return GM.factionRelationsMap;
+  return _importFactionRelations(GM, list || GM.factionRelations);
+}
+function normalizeFactionRelationsMap() {
+  if (!_hasRelationView(GM)) return syncFactionRelationsFromList(GM.factionRelations);
   return GM.factionRelationsMap;
 }
-
-function removeFactionRelationsForFaction(factionName, world) {
-  var G = world || ((typeof GM !== 'undefined' && GM) ? GM : null);
-  if (!factionName || !G) return { ok: false, reason: 'invalid-faction' };
-  var name = String(factionName);
-  if (!G.factionRelationsMap || typeof G.factionRelationsMap !== 'object' || Array.isArray(G.factionRelationsMap)) {
-    G.factionRelationsMap = {};
-  }
-  delete G.factionRelationsMap[name];
-  Object.keys(G.factionRelationsMap).forEach(function(from) {
-    if (G.factionRelationsMap[from] && typeof G.factionRelationsMap[from] === 'object') {
-      delete G.factionRelationsMap[from][name];
-    }
-    if (from.indexOf(name + '->') === 0 || from.slice(-(name.length + 2)) === '->' + name) {
-      delete G.factionRelationsMap[from];
-    }
+function _readyRelationPair(g,p,source) {
+  if (_hasRelationView(g)) return;
+  // 旧过回合批次直接传来未绑定战役、两端都无编号的临时名册时，保留原有的匿名批次语义。
+  // 公开读写口、已开局世界、读档和显式 sync 均照册内唯一名承接原数，不能在读写之间跳值。
+  var unnamed = source === 'endturn' && !g._campaignId && !p.fromId && !p.toId, rows = g.factionRelations;
+  if (unnamed && Array.isArray(rows)) rows = rows.filter(function(x) {
+    return x && !((x.from === p.from && x.to === p.to) || (x.to === p.from && x.from === p.to));
   });
-  if (Array.isArray(G.factionRelations)) {
-    G.factionRelations = G.factionRelations.filter(function(r) {
-      return r && r.from !== name && r.to !== name;
+  _importFactionRelations(g, rows);
+  if (unnamed) _bindRelationView(g,true);
+}
+function _ensureRelationEntry(g,p) {
+  var map = g.factionRelationsMap, existing = _relationEntry(map,p);
+  if (existing) return existing;
+  var reverse = _relationEntry(map,_oppositePair(p));
+  var r = _relationFact(p, reverse ? {type:_symmetricType(reverse.type),value:reverse.value} : {});
+  // 没有稳定编号的旧接口仍按旧行形状枚举空位；不接受写入，也不入正式档。
+  if (Object.prototype.propertyIsEnumerable.call(g,'factionRelations')) {
+    Object.defineProperties(r,{
+      activeTreaties:{enumerable:true,get:function(){
+        return Array.isArray(g.treaties) && g.treaties.length ? TreatySystem.between(p.from,p.to) : [];
+      }},
+      borderOpen:{enumerable:true,get:function(){return this.activeTreaties.some(function(t){return t.borderOpen === true;});}},
+      spiesFrom:{enumerable:true,get:function(){var rev=_relationEntry(map,_oppositePair(p));return rev ? rev.spiesTo : 0;}}
     });
   }
-  return { ok: true };
+  return _putRelation(map,p,r);
 }
-
+function ensureFactionRelation(a,b) {
+  var p = _relationPair(GM,a,b);
+  if (!p) return null;
+  _readyRelationPair(GM,p);
+  return _ensureRelationEntry(GM,p);
+}
+function setFactionRelation(from,to,patch,options) {
+  if (!patch) return null;
+  var pair = _relationPair(GM,from,to);
+  if (!pair) return null;
+  var d = patch.delta !== undefined ? patch.delta : patch.relation_delta;
+  if (d !== undefined && !Number.isFinite(d) || patch.value !== undefined && !Number.isFinite(patch.value)) return null;
+  var delta = d === undefined ? 0 : d;
+  var type = patch.type !== undefined ? patch.type : patch.new_type;
+  var desc = patch.desc !== undefined ? patch.desc : patch.event || patch.reason;
+  if (type !== undefined && typeof type !== 'string' || desc !== undefined && typeof desc !== 'string') return null;
+  _readyRelationPair(GM,pair,options && options.source);
+  var rel = _ensureRelationEntry(GM,pair);
+  var back = options && options.mirror === false ? null : _ensureRelationEntry(GM,_oppositePair(pair));
+  [rel,back].forEach(function(r) {
+    if (!r) return;
+    var old = Number.isFinite(r.value) ? r.value : 0;
+    var value = clampFactionRelationValue(patch.value !== undefined ? patch.value : old + delta);
+    var newType = r === back ? _symmetricType(type) : type;
+    // 一向已封顶的数不再受影响。另一向仍照自身变化，履历只记实际落下的增减。
+    if (d && value===old && (newType===undefined || newType===r.type)) return;
+    delete r.basis;
+    if (patch.value !== undefined || d !== undefined) {
+      r.value = value;
+      r.trust = Math.max(0, Math.min(100, r.trust + _trustBase(value) - _trustBase(old)));
+      r.hostility = Math.max(0, Math.min(100, r.hostility + _hostilityBase(value) - _hostilityBase(old)));
+    }
+    if (newType !== undefined) r.type = newType;
+    if (desc) r.desc = desc;
+    if (delta || desc || newType !== undefined) {
+      r.historicalEvents.push({ turn:GM.turn, event:desc || newType || 'relation_shift', delta:value-old });
+      if (r.historicalEvents.length > 40) r.historicalEvents = r.historicalEvents.slice(-40);
+    }
+  });
+  return rel;
+}
+function removeFactionRelationsForFaction(ref, world) {
+  var g = world || GM;
+  if (!g || !ref) return {ok:false,reason:'invalid-faction'};
+  var name = String(ref), map = g.factionRelationsMap, id = name.replace(/^id:/,'');
+  if (map) {
+    delete map[name];
+    Object.keys(map).forEach(function(a) {
+      if (a.indexOf(name+'->')===0 || a.endsWith('->'+name)) { delete map[a]; return; }
+      var cells = map[a];
+      if (!cells || typeof cells !== 'object') return;
+      Object.keys(cells).forEach(function(b) {
+        var r = cells[b];
+        if (b===name || r && (r.fromId===id || r.toId===id)) delete cells[b];
+      });
+    });
+  }
+  if (!_hasRelationView(g) && Array.isArray(g.factionRelations)) g.factionRelations = g.factionRelations.filter(function(x) {
+    return x && x.from !== name && x.to !== name;
+  });
+  return {ok:true};
+}
 function _tmFactionStableId(faction) {
   if (!faction || typeof faction !== 'object') return '';
   var raw = faction.id != null ? faction.id : faction.factionId;
@@ -743,10 +973,10 @@ function removeFaction(factionRef, options) {
   var matcher = _tmFactionReferenceMatcher(G, faction);
   if (!matcher.id) return { ok: false, reason: 'missing-stable-id' };
   var replacement = options.transferTo ? _tmFactionResolve(G, options.transferTo) : null;
-  if (options.transferTo && !replacement) return { ok: false, reason: 'transfer-faction-not-found' };
+  if (options.transferTo && (!replacement || replacement === faction)) return { ok: false, reason: 'transfer-faction-not-found' };
   var replacementRef = replacement ? { id: _tmFactionStableId(replacement), name: _tmFactionName(replacement) } : null;
   var before = {
-    facs: G.facs.slice(), activeWars: G.activeWars, activeSieges: G.activeSieges,
+    facs: G.facs.slice(), hadIndices: !!G._indices, activeWars: G.activeWars, activeSieges: G.activeSieges,
     armies: G.armies, treaties: G.treaties, factionRelations: G.factionRelations,
     factionRelationsMap: _tmFactionClone(G.factionRelationsMap), warTruces: G._warTruces,
     pendingAudiences: G._pendingAudiences, negotiations: G._negotiations,
@@ -755,7 +985,9 @@ function removeFaction(factionRef, options) {
     mapData: G.mapData, map: G.map, regions: G.regions, cities: G.cities,
     adminHierarchy: G.adminHierarchy, provinceStats: G.provinceStats,
     provinceToFaction: G._provinceToFaction,
-    factionStates: G.facs.map(function(f) { return { faction: f, state: _tmFactionClone(f) }; }),
+    factionStates: G.facs.map(function(f) {
+      return { faction:f, state:_tmFactionClone(f), vassals:f && Object.getOwnPropertyDescriptor(f,'vassals') };
+    }),
     charStates: (G.chars || []).map(function(ch) { return { char: ch, state: _tmFactionClone(ch) }; }),
     armyStates: (G.armies || []).map(function(army) { return { army: army, state: _tmFactionClone(army) }; })
   };
@@ -808,41 +1040,42 @@ function removeFaction(factionRef, options) {
       var strategy = other.aiStrategy;
       if (!strategy || typeof strategy !== 'object') return;
       ['allianceIds', 'grudgeIds', 'enemyIds', 'rivalIds'].forEach(function(field) {
-        if (Array.isArray(strategy[field])) strategy[field] = strategy[field].filter(function(v) { return !matcher.scalar(v); });
+        if (Object.prototype.propertyIsEnumerable.call(strategy,field) && Array.isArray(strategy[field])) strategy[field] = strategy[field].filter(function(v) { return !matcher.scalar(v); });
       });
       if (matcher.allowLegacyName) {
         ['alliances', 'grudges', 'enemies', 'rivals', 'treaties'].forEach(function(field) {
-          if (Array.isArray(strategy[field])) strategy[field] = strategy[field].filter(function(v) { return !matcher.scalar(v); });
+          if (Object.prototype.propertyIsEnumerable.call(strategy,field) && Array.isArray(strategy[field])) strategy[field] = strategy[field].filter(function(v) { return !matcher.scalar(v); });
         });
       }
     });
     (G.chars || []).forEach(function(ch) {
       if (!ch || (!matcher.scalar(ch.factionId) && !matcher.scalar(ch.faction))) return;
-      membership.assignChar(ch, replacementRef ? replacementRef.name : '', {
+      var moved = membership.assignChar(ch, replacementRef ? replacementRef.name : '', { fromFaction: faction,
         reason: options.reason || '势力注销', silent: true, byTurn: G.turn, deferRefresh: true,
         targetFactionId: replacementRef ? replacementRef.id : ''
       });
+      if (!moved) throw new Error('成员归属未完成：' + (ch.id || ch.name));
     });
+    // 人地另有归属，不代表私约自动继承。旧主亡后先断属，另约另立，不能让征服它的藩属奉自己。
+    var released=[];
     G.facs.forEach(function(other) {
       if (!other || other === faction) return;
-      ['liegeId','overlordId','suzerainId'].forEach(function(field) {
-        if (matcher.scalar(other[field])) other[field] = replacementRef ? replacementRef.id : '';
-      });
-      ['liege','overlord','suzerain'].forEach(function(field) {
-        if (matcher.scalar(other[field])) other[field] = replacementRef ? replacementRef.name : '';
+      if (matcher.scalar(other.liege) || matcher.scalar(other.liegeId)) released.push(other);
+      ['overlordId','suzerainId','overlord','suzerain'].forEach(function(field) {
+        if (matcher.scalar(other[field])) delete other[field];
       });
       ['vassalIds','allyIds','enemyIds','rivalIds','treatyPartnerIds'].forEach(function(field) {
-        if (Array.isArray(other[field])) other[field] = other[field].filter(function(value) { return !matcher.scalar(value); });
+        if (Object.prototype.propertyIsEnumerable.call(other,field) && Array.isArray(other[field])) other[field] = other[field].filter(function(value) { return !matcher.scalar(value); });
       });
       if (matcher.allowLegacyName) {
         ['vassals','allies','enemies','rivals','treatyPartners'].forEach(function(field) {
-          if (Array.isArray(other[field])) other[field] = other[field].filter(function(value) { return !matcher.scalar(value); });
+          if (Object.prototype.propertyIsEnumerable.call(other,field) && Array.isArray(other[field])) other[field] = other[field].filter(function(value) { return !matcher.scalar(value); });
         });
       }
     });
     // 稳定 ID 记录始终可精确清理；旧姓名键只有在该姓名唯一时才安全删除。
     // 同名不同 ID 时保留无法消歧的旧姓名关系，避免注销甲时误删乙的关系。
-    if (Array.isArray(G.factionRelations)) {
+    if (!_hasRelationView(G) && Array.isArray(G.factionRelations)) {
       G.factionRelations = G.factionRelations.filter(function(relation) { return !matcher.record(relation); });
     }
     removeFactionRelationsForFaction(matcher.id, G);
@@ -869,6 +1102,9 @@ function removeFaction(factionRef, options) {
       G._provinceToFaction = provinceOwners;
     }
     G.facs = G.facs.filter(function(f) { return f !== faction; });
+    released.forEach(function(f) {
+      TM.Vassals.release(G,f,typeof P!=='undefined' ? P : {});
+    });
     if (typeof removeFromIndex === 'function' && (!options.world || (typeof GM !== 'undefined' && G === GM))) removeFromIndex('fac', matcher.name);
     if (typeof buildIndices === 'function' && (!options.world || (typeof GM !== 'undefined' && G === GM))) buildIndices();
     delete G._facIndex;
@@ -881,7 +1117,9 @@ function removeFaction(factionRef, options) {
     G.facs = before.facs;
     G.activeWars = before.activeWars; G.activeSieges = before.activeSieges;
     G.armies = before.armies; G.treaties = before.treaties;
-    G.factionRelations = before.factionRelations; G.factionRelationsMap = before.factionRelationsMap;
+    if (!_hasRelationView(G)) G.factionRelations = before.factionRelations;
+    G.factionRelationsMap = before.factionRelationsMap;
+    if (_hasRelationView(G)) _restoreRelationViews(G);
     G._warTruces = before.warTruces; G._pendingAudiences = before.pendingAudiences;
     G._negotiations = before.negotiations;
     G.pendingDiplomaticProposals = before.pendingDiplomaticProposals;
@@ -892,6 +1130,9 @@ function removeFaction(factionRef, options) {
     before.factionStates.forEach(function(entry) {
       if (!entry.faction) return;
       Object.keys(entry.faction).forEach(function(key) { delete entry.faction[key]; });
+      // 断属可能刚把旧名单变成只读视图；回滚须恢复原来的描述符与键序，不把旧值写进 getter。
+      delete entry.faction.vassals;
+      if (entry.vassals && !entry.vassals.enumerable) Object.defineProperty(entry.faction,'vassals',entry.vassals);
       Object.keys(entry.state || {}).forEach(function(key) { entry.faction[key] = _tmFactionClone(entry.state[key]); });
     });
     before.charStates.forEach(function(entry) {
@@ -905,7 +1146,8 @@ function removeFaction(factionRef, options) {
       Object.keys(entry.state || {}).forEach(function(key) { entry.army[key] = _tmFactionClone(entry.state[key]); });
     });
     try {
-      if (typeof invalidateGameIndices === 'function') invalidateGameIndices(G, null);
+      if (before.hadIndices && G === GM) buildIndices();
+      else if (typeof invalidateGameIndices === 'function') invalidateGameIndices(G, null);
       delete G._facIndex;
     } catch (_indexRollbackError) {
       if (typeof TM !== 'undefined' && TM.errors && typeof TM.errors.captureSilent === 'function') {
@@ -939,7 +1181,7 @@ function applyFactionInteraction(facA, facB, type, extra) {
     }
   });
   // 资源/领土后果（#25·外交真后果接通）：抽象六维之外·赔款/朝贡/互市/并吞落真国库与领土·额由对方势力 strength 派生·EB 留痕·国库只在玩家为一方时动
-  try { _applyDiploResourceConsequence(facA, facB, type, extra); } catch (_dre) {}
+  _applyDiploResourceConsequence(facA, facB, type, extra);
   // 战争计数
   if (type === 'declare_war') { rAB.warsCount = (rAB.warsCount||0) + 1; rBA.warsCount = rAB.warsCount; }
   // 历史事件
@@ -957,12 +1199,7 @@ function applyFactionInteraction(facA, facB, type, extra) {
   if (rAB.historicalEvents.length > 40) rAB.historicalEvents = rAB.historicalEvents.slice(-40);
   if (rBA.historicalEvents.length > 40) rBA.historicalEvents = rBA.historicalEvents.slice(-40);
   // 条约记录
-  if (extra.treatyType) {
-    var treaty = { type: extra.treatyType, terms: extra.terms || '', sinceTurn: turn, until: extra.until || null };
-    rAB.activeTreaties.push(treaty);
-    rBA.activeTreaties.push(treaty);
-  }
-  // 代理人记录
+  // 真实条约只认 TreatySystem；互动本身不授予互防权。
   if (type === 'proxy_war' && extra.viaProxy) {
     rAB.proxies.push({ via: extra.viaProxy, action: extra.action || '', sinceTurn: turn });
     rBA.proxies.push({ via: extra.viaProxy, action: extra.action || '', sinceTurn: turn });
@@ -979,16 +1216,16 @@ function _diploFindFac(name) {
   return GM.facs.find(function(f){ return f && f.name === name; }) || null;
 }
 function _diploPlayerFac() {
-  return (typeof P !== 'undefined' && (P.playerFactionName || (P.playerInfo && P.playerInfo.factionName))) || (typeof GM !== 'undefined' && (GM.playerFactionName || GM.playerFaction)) || '本朝';
+  var side = _tmPlayerFaction(GM, P);
+  return side ? side.name : null;
 }
-// 岁币/赔款额按对方势力 strength(夹 20-200)派生·strength 50→money 30000/cloth 2000(对齐旧硬编)·保守上下限
 function _diploTributeAmt(otherStrength) {
   var s = Math.max(20, Math.min(200, Number(otherStrength) || 50));
   return { money: Math.round(Math.max(8000, Math.min(120000, s * 600))), cloth: Math.round(Math.max(0, Math.min(8000, s * 40))) };
 }
 function _applyDiploResourceConsequence(facA, facB, type, extra) {
   if (type !== 'pay_indemnity' && type !== 'demand_tribute' && type !== 'pay_tribute' && type !== 'open_market' && type !== 'annex_vassal' && type !== 'recognize_independence') return;
-  var player = _diploPlayerFac();
+  var player = type === 'recognize_independence' || type === 'annex_vassal' ? null : _diploPlayerFac();
   var fA = _diploFindFac(facA), fB = _diploFindFac(facB);
   function strOf(f){ return Math.max(20, Math.min(200, (f && Number(f.strength)) || 50)); }
   function eb(txt){ if (typeof addEB === 'function') { try { addEB('外交', txt); } catch(_){} } }
@@ -1011,10 +1248,10 @@ function _applyDiploResourceConsequence(facA, facB, type, extra) {
     if (facA === player) { spend(t2, '岁币·' + facB); eb('献' + facB + '岁币 ' + t2.money + ' 两·出帑'); }
     else if (facB === player) { add(t2, '朝贡·' + facA); eb(facA + '献贡 ' + t2.money + ' 两·入帑'); }
     else { absMoney(fA, -t2.money); absMoney(fB, t2.money); }
-  } else if (type === 'open_market') {        // 互市:即期通商红利入账(随对方实力)·玩家方才动国库·标 tradeOpen
+  } else if (type === 'open_market') {        // 互市:即期通商红利入账(随对方实力)·玩家方才动国库
     var bonus = Math.round(_diploTributeAmt(strOf(fB)).money * 0.3);
     if (facA === player || facB === player) { var other = (facA === player) ? facB : facA; add({ money: bonus }, '互市·' + other); eb('与' + other + '开互市·通商之利 ' + bonus + ' 两入帑'); }
-    var rOM = ensureFactionRelation(facA, facB); if (rOM) rOM.tradeOpen = true;
+    // 互市以即期收益和互动履历为准，不另开永久布尔。
   } else if (type === 'annex_vassal') {       // 并吞:被吞 facB 领土/兵并入 facA·标 absorbed(原 effect:{} 空)
     if (fB) {
       if (fA && Array.isArray(fB.provinceIds)) fA.provinceIds = (fA.provinceIds || []).concat(fB.provinceIds);
@@ -1034,7 +1271,7 @@ function _applyDiploResourceConsequence(facA, facB, type, extra) {
  * 势力关系摘要（供 prompt 注入）
  */
 function summarizeFactionRelation(facA, facB) {
-  var r = (GM.factionRelationsMap && GM.factionRelationsMap[facA] && GM.factionRelationsMap[facA][facB]);
+  var r = getFactionRelation(facA, facB);
   if (!r) return '';
   var parts = [];
   parts.push(facA + '→' + facB);
@@ -1042,6 +1279,7 @@ function summarizeFactionRelation(facA, facB) {
   else if (r.trust < 30) parts.push('疑');
   if (r.hostility > 50) parts.push('敌');
   if (r.economicTies > 50) parts.push('贸');
+  if (r.tradeOpen) parts.push('本回合已互市');
   if (r.kinshipTies > 20) parts.push('姻');
   if (r.culturalAffinity > 40) parts.push('文');
   if (r.territorialDispute > 40) parts.push('疆');
@@ -1067,6 +1305,9 @@ if (typeof window !== 'undefined') {
   window.inheritBloodFeuds = inheritBloodFeuds;
   window.getTopRelations = getTopRelations;
   window.summarizeRelation = summarizeRelation;
+  window.factionRelationValue = factionRelationValue;
+  window.factionRelationType = factionRelationType;
+  window.getFactionRelation = getFactionRelation;
   window.ensureFactionRelation = ensureFactionRelation;
   window.applyFactionInteraction = applyFactionInteraction;
   window.summarizeFactionRelation = summarizeFactionRelation;
@@ -1078,6 +1319,10 @@ if (typeof window !== 'undefined') {
   window.removeFactionRelationsFor = removeFactionRelationsForFaction;
   window.TM = window.TM || {};
   window.TM.Factions = window.TM.Factions || {};
+  window.TM.WorldRestoreViews = window.TM.WorldRestoreViews || {};
+  window.TM.WorldRestoreViews.relations = _restoreRelationViews;
+  window.TM.Factions.getRelation = getFactionRelation;
+  window.TM.Factions.importRelations = _importFactionRelations;
   window.TM.Factions.ensureRelation = ensureFactionRelation;
   window.TM.Factions.setRelation = setFactionRelation;
   window.TM.Factions.syncRelationsFromList = syncFactionRelationsFromList;

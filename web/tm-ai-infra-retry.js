@@ -157,6 +157,45 @@ function _aiClaimRetryAttempt(budget) {
   if (Date.now() >= budget.deadlineAt || budget.attempts >= budget.maxAttempts) throw _aiRetryBudgetError();
   budget.attempts++;
 }
+// 429 是同一服务端的派发限制，不只影响当前请求。只存来源和截止时间，绝不存密钥/查询参数。
+var _aiRateGate = (function() {
+  var until = new Map();
+  function scope(tier, sentUrl) {
+    // 已发送的请求以当时的实际地址归属，不能在响应回来时重读切换后的配置。
+    var cfg = sentUrl ? { url:sentUrl, tier:tier } : _aiWaitConfig({tier:tier});
+    try { return new URL(cfg.url).origin; } catch (_) { return cfg.tier || 'primary'; }
+  }
+  function delay(tier) {
+    if (!until.size) return 0;
+    var key = scope(tier), left = (until.get(key) || 0) - Date.now();
+    if (left <= 0) { until.delete(key); return 0; }
+    return Math.min(left, 2147483647);
+  }
+  function next(queue) {
+    var waits = queue.map(function(row) { return delay(row.tier); }).filter(function(n) { return n > 0; });
+    return waits.length ? Math.min.apply(null, waits) : 0;
+  }
+  function observe(resp, tier, attempt, sentUrl) {
+    if (resp.status !== 429 && resp.status !== 503 && resp.status !== 529) return null;
+    if (typeof _aiQueue !== 'undefined' && _aiQueue && _aiQueue.noteThrottle) _aiQueue.noteThrottle(resp.status);
+    if (resp.status !== 429) return null;
+    var ms = _aiRetryDelay(resp, attempt), key = scope(tier, sentUrl), now = Date.now();
+    until.forEach(function(end, id) { if (end <= now) until.delete(id); });
+    if (ms > 0 && Number.isFinite(ms)) until.set(key, Math.max(until.get(key) || 0, now + ms));
+    return ms;
+  }
+  // 已在队列内的重试，也要等待其他并行请求给出的更长冷却期。等待不算新尝试。
+  async function resume(opts, signal) {
+    var ms;
+    while ((ms = delay(opts.tier)) > 0) {
+      await _aiBudgetedRetryWait(ms, signal, opts.retryBudget);
+      if (opts._requestGuard) opts._requestGuard();
+      if (opts._streamGuard) opts._streamGuard();
+    }
+  }
+  return {delay:delay, next:next, observe:observe, resume:resume};
+})();
+
 function _aiRetryDelay(response, attempt) {
   var value = response && response.headers && response.headers.get('Retry-After'), now = Date.now();
   if (value != null && String(value).trim()) {
@@ -210,7 +249,7 @@ async function _aiFetchWithRetryUncached(url, body, signal, opts) {
     var remaining = Math.min(budget.deadlineAt - Date.now(), explicitTotal > 0 ? explicitTotal : Infinity);
     if (remaining <= 0) throw _aiRetryBudgetError();
     if (Number.isFinite(remaining)) timer = setTimeout(function() { var e = new Error('达到明确设置的完整响应最大等待时间'); e.code = 'AI_REQUEST_DEADLINE'; e.name = 'TimeoutError'; ctrl.abort(e); }, remaining);
-    var result = await _aiQueue.enqueue(function() { check(); return _aiFetchWithRetryInner(url, body, ctrl.signal, opts); }, opts.priority || 'normal', { signal: ctrl.signal, timeoutMs: _aiQueueWaitTimeout(opts) });
+    var result = await _aiQueue.enqueue(function() { check(); return _aiFetchWithRetryInner(url, body, ctrl.signal, opts); }, opts.priority || 'normal', { signal: ctrl.signal, tier: opts.tier, timeoutMs: _aiQueueWaitTimeout(opts) });
     check(); if (diag) diag.requestEnd(ticket, null);
     if (globalThis.TM && TM.RecoveryAdapters) TM.RecoveryAdapters.markResponse(result, opts);
     return result;
@@ -575,6 +614,7 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
   var ctrl = new AbortController();
   var streamReject, streamPhase = 'headers';
   var streamDeadline = new Promise(function(_resolve, reject) { streamReject = reject; }); streamDeadline.catch(function() {});
+  if (_aiRateGate.delay(opts.tier)) await _aiRateGate.resume(opts, opts.signal);
   var streamTimeout = _aiFirstResponseTimeout(maxTok, opts);
   var responseWait = _aiStartResponseWait(opts, streamTimeout, function(e) { streamReject(e); ctrl.abort(e); });
   var timer = responseWait.headerTimer;
@@ -626,10 +666,11 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
       console.warn('[AI] 流式 400 且含 cache_control·已脱字段重试并本会话停用 prompt 缓存标记');
       resp = await _streamFetch();
     }
+    var streamBackoff = _aiRateGate.observe(resp, opts.tier, 0, url);
     if (opts._streamGuard) opts._streamGuard();
     responseWait.headers(resp.ok, resp.status);
     streamPhase = "body"; if (diag) diag.requestPhase(opts._requestTicket, "body");
-    if (!resp.ok) { var httpError = new Error('HTTP ' + resp.status); httpError.status = resp.status; httpError.retryAfterMs = _aiRetryDelay(resp, 0); throw httpError; }
+    if (!resp.ok) { var httpError = new Error('HTTP ' + resp.status); httpError.status = resp.status; httpError.retryAfterMs = streamBackoff != null ? streamBackoff : _aiRetryDelay(resp, 0); throw httpError; }
     // 非流式回退（部分代理不支持stream）
     var ct = resp.headers.get('content-type') || '';
     if (ct.indexOf('application/json') >= 0) {

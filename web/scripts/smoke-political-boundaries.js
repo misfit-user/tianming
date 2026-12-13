@@ -42,7 +42,7 @@ test('world and typed identity never fall back to a namesake or other organizati
  c.fa.leader='不存在';c.GM.chars=[];assert.equal(B.choose(c.fa),null);
 });
 test('bound war decisions retain formal war conditions, receipts and once-only execution',()=>{
- const c=politicalFixture();c.fa.officeTree[0].positions[0].powers.declareWar=true;
+ const c=politicalFixture();require('./lib-faction-views-runtime').install(c);c.fa.officeTree[0].positions[0].powers.declareWar=true;
  const d={actions:[{type:'declare_war',targetOrganizationId:'fb',casusBelliId:'border'}]},opts={actorId:'a',actingPositionId:'pa',sourceId:'war-one'};
  let r=c.TM.FactionActionEngine.applyDecision(c.fa,d,opts);assert.equal(r.actions,1,JSON.stringify(r));assert.equal(c.GM.activeWars.length,1);assert.equal(c.GM.activeWars[0].decisionActorId,'a');
  r=c.TM.FactionActionEngine.applyDecision(c.fa,d,opts);assert.equal(r.mergedActions,1);assert.equal(c.GM.activeWars.length,1);

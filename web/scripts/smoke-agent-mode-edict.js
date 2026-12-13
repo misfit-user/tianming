@@ -10,6 +10,7 @@ const { ROOT, makeAssert } = require('./smoke-endturn-baseline-helpers');
 const passed = { value: 0 };
 const assert = makeAssert(passed);
 
+require('./lib-faction-views-runtime').install(globalThis);
 require(path.join(ROOT, 'tm-edict-oversight.js'));
 const EO = globalThis.TM.EdictOversight;
 assert(EO && typeof EO.activeEdicts === 'function', 'EdictOversight.activeEdicts 已导出');

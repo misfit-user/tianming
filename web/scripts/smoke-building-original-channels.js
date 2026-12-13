@@ -8,6 +8,7 @@ const read = file => refAt < 0 ? fs.readFileSync(path.join(web, file), 'utf8') :
 const core = read('tm-player-core.js');
 const ui = core.slice(core.indexOf('var _DF_BUILD_CAT_CN'), core.indexOf('/** 非直辖区划'));
 const lease = ['_tmCaptureWorldLease', '_tmWorldLeaseCurrent'].map(n => functionSource(read('tm-post-turn-jobs.js'), n)).join('\n');
+const letters=read('tm-hongyan-office.js');
 const adopt = ['_showEdictAdoptMenu', '_closeEdictMenu'].map(n => functionSource(read('tm-hongyan-edict-ui.js'), n)).join('\n');
 function world(id) {
   const div = { name: '同名府', buildings: [] };
@@ -40,7 +41,9 @@ function harness() {
   c.escHtml = value => String(value).replace(/</g, '&lt;'); c.finiteNumberOr = (v, d) => Number.isFinite(Number(v)) ? Number(v) : d;
   c._dfGlobalRulesHtml = c._dfTalentCohortsHtml = () => ''; c.toast = value => notices.push(value);
   c._recordPlayerActionSignal = () => { signals++; }; c.CustomEvent = function() {};
-  c._$ = id => nodes[id]; vm.createContext(c); vm.runInContext(lease + '\n' + ui + '\n' + adopt, c, { filename: 'actual-building-ui-and-lease.js' });
+  c._$ = id => nodes[id]; vm.createContext(c);
+  vm.runInContext(letters, c, { filename: 'tm-hongyan-office.js' });
+  vm.runInContext(lease + '\n' + ui + '\n' + adopt, c, { filename: 'actual-building-ui-and-lease.js' });
   if (core.includes('orders.propose(')) vm.runInContext(read('tm-building-orders.js'), c, { filename: 'tm-building-orders.js' });
   function mount(name = '崇文馆') { c._dfBuildModal('同名府'); nodes._bmCustName.value = name; nodes._bmCustCat.value = 'cultural'; nodes._bmCustDesc.value = '召集学士修订典籍'; return nodes._dfBuildModal; }
   return { c, mount, notices, get nodes() { return nodes; }, get signals() { return signals; }, get approvals() { return approvals; },

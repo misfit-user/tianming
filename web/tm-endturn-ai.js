@@ -1189,7 +1189,8 @@
           }
           _flatCommits = _flatCommits.slice(0, 30);
           // 鸿雁出 (玩家发出私信·本回合)
-          var _outLetters = Array.isArray(GM.letters) ? GM.letters.filter(function(l){ return l && l.from === '玩家' && l.sentTurn === _curTurn; }).slice(0, 10) : [];
+          var _mailRoute = typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(GM);
+          var _outLetters = Array.isArray(GM.letters) && _mailRoute ? GM.letters.filter(function(l){ return _mailRoute.action(l) && l.sentTurn === _curTurn; }).slice(0, 10) : [];
           // 奏疏朱批中的命令
           var _approvedReplies = Array.isArray(GM._approvedMemorials) ? GM._approvedMemorials.filter(function(m){ return m && m.turn === _curTurn && m.reply && String(m.reply).length > 3; }).slice(0, 10) : [];
 
@@ -2405,7 +2406,7 @@
         "\"institution_changes\":[{\"action\":\"create/abolish\",\"name\":\"制度或官司名\",\"rank\":5,\"duties\":\"职责\",\"reason\":\"依据\"}],"+
         // 问天 directive 合规回报（若有 directive 则必填，逐条回报）
         "\"directive_compliance\":[{\"id\":\"dir_xxx\",\"status\":\"followed|partial|ignored\",\"reason\":\"若非 followed 说明原因\",\"evidence\":\"引用 zhengwen/events/npc_actions 中体现遵守的具体片段 30-80 字\"}],"+
-        // 势力/党派/阶层/区划任意字段修改（补充既有 xxx_changes 的不足）
+        // 通用字典形状，不是改账权限。势力名册和外交限制见两方关系快照、世界说明。
         "\"faction_updates\":[{\"name\":\"势力名\",\"updates\":{\"任何字段\":\"任何值\"}}],"+
         "\"party_updates\":[{\"name\":\"党派名\",\"updates\":{\"任何字段\":\"任何值\"}}],"+
         "\"class_updates\":[{\"name\":\"阶层名\",\"updates\":{\"任何字段\":\"任何值\"}}],"+
@@ -2485,7 +2486,8 @@
             });
           }
         } catch(_sc1qInjE) { _dbg('[sc1q inject] fail', _sc1qInjE); }
-        var _pendingEdicts = GM._edictTracker.filter(function(e) { return e.turn === GM.turn && e.status === 'pending' && !e._offTreeAppoint; });   // 官制树 UI 任命不交 AI 识别(确定性落地·见 tm-endturn-apply)·仅手打诏令走 AI·2026-07-01
+        var _receiptCheck = global.TM.EdictEfficacy && global.TM.EdictEfficacy.isSettlementReceipt;
+        var _pendingEdicts = GM._edictTracker.filter(function(e) { return e.turn === GM.turn && e.status === 'pending' && !e._offTreeAppoint && !(_receiptCheck && _receiptCheck(e)); });   // 官制树 UI 任命不交 AI 识别(确定性落地·见 tm-endturn-apply)·仅手打诏令走 AI·2026-07-01
         if (_pendingEdicts.length > 0) {
           // 按内政/外交分类注入
           var _domesticEdicts = _pendingEdicts.filter(function(e){ return !e._crossFaction; });
@@ -2536,7 +2538,7 @@
             tp1 += '  ※ 对方势力有独立的君主/国策/宗教/敌友关系·可能：(1) 接受但变通执行 (2) 敷衍推诿 (3) 明确拒绝 (4) 反唇相讥甚至兴兵 (5) 暂缓答复以观望\n';
             tp1 += '  ※ 依势力对本朝 relation/attitude/militaryStrength 与议题内容择合理回应·不可如内政般"执行→反馈"·应按外交逻辑回报\n';
             tp1 += '  ※ edict_feedback 的 status 用 executing/partial/obstructed 映射外交层级（受理/半允/拒绝）·feedback 写对方朝堂/酋长/酋使的实际回应态度\n';
-            tp1 += '  ※ 连带反映到 faction_updates（relation_delta/attitude_shift 等）·必要时触发 factionsAffected/map_changes\n';
+            tp1 += '  ※ 有据的两方亲疏变化写 faction_relation_shift，勿用 faction_updates 改外交·必要时触发 factionsAffected/map_changes\n';
             _diplomaticEdicts.forEach(function(e) {
               tp1 += '  #id=' + e.id + ' 【' + e.category + '】致' + (e._targetFactions||[]).join('·') + '：' + e.content;
               if (e._targetNpcs && e._targetNpcs.length) tp1 += ' (目标人物: ' + e._targetNpcs.join('、') + ')';
@@ -2551,6 +2553,7 @@
         // 包括：前回合未完成(executing/partial/obstructed)、本回合刚下延续(pending_delivery)的诏令
         // 要求 AI 在 edict_feedback 中对这些"旧诏"也给出进展或连锁效应
         var _longLivingEdicts = GM._edictTracker.filter(function(e) {
+          if (_receiptCheck && _receiptCheck(e)) return false;
           if (e._reliefCaseId) return false; // Retired standalone pilot data: no automatic reinterpretation or payment.
           if (e.turn >= GM.turn) return false;
           if (!e.status) return true;
@@ -3827,7 +3830,8 @@
           turn_summary: p1.turn_summary || '',
           shizhengji_basis: p1.shizhengji_basis || '',
           player_status: p1.player_status || p1.playerStatus || '',
-          edict_feedback: Array.isArray(p1.edict_feedback) ? p1.edict_feedback.slice(0, 16) : [],
+          edict_feedback: Array.isArray(p1.edict_feedback) ?
+            (TM.EdictOutcomes && TM.EdictOutcomes.narrativeReports ? TM.EdictOutcomes.narrativeReports(GM, GM.turn, p1.edict_feedback) : p1.edict_feedback).slice(0, 16) : [],
           events: Array.isArray(p1.events) ? p1.events.slice(0, 16) : [],
           resource_changes: p1.resource_changes || {},
           fiscal_adjustments: Array.isArray(p1.fiscal_adjustments) ? p1.fiscal_adjustments.slice(0, 16) : [],
@@ -4279,7 +4283,7 @@
         tp1c += '\u672C\u56DE\u5408\uFF1A' + (GM.turn||1) + ' \u00B7 ' + (typeof getTSText==='function'?getTSText(GM.turn):'') + '\n';
         if (_recentSZJC) tp1c += '\n\u3010\u672C\u56DE\u5408\u65F6\u653F\u3011\n' + _recentSZJC + '\n';
         if (_facsBriefC) tp1c += '\n\u3010\u975E\u73A9\u5BB6\u52BF\u529B\u3011\n' + _facsBriefC + '\n';
-        if (_relsBriefC) tp1c += '\n\u3010\u52BF\u529B\u5173\u7CFB\u5FEB\u7167\u3011\n' + _relsBriefC + '\n';
+        if (_relsBriefC) tp1c += '\n\u3010\u52BF\u529B\u5173\u7CFB\u5FEB\u7167\u3011\n' + _relsBriefC + '\n亲疏按箭头各记各的。同一事只填一次；faction_updates 只补近况等普通字段，身份、亲疏、战和、盟约、宗藩必须走专用命令。\n';
         if (_undercurrentsC) tp1c += '\n\u3010\u4E0A\u56DE\u5408\u52BF\u529B\u6697\u6D41\uFF08\u5E94\u6709\u540E\u7EED\uFF09\u3011\n' + _undercurrentsC + '\n';
         if (_activeSchemesC) tp1c += '\n\u3010\u8FDB\u884C\u4E2D\u9634\u8C0B\uFF08\u901A\u8FC7 scheme_actions \u63A8\u8FDB\uFF0C\u4E0D\u8981\u5728 npc_schemes \u91CD\u590D\uFF09\u3011\n' + _activeSchemesC + '\n';
         if (_hiddenMovesC) tp1c += '\n【近期暗流（前番已埋·可承接推进/收束·勿凭空另起）】\n' + _hiddenMovesC + '\n';

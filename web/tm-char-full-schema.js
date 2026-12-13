@@ -275,6 +275,54 @@
   //  AI 自我认识——注入到 AI 提示上下文
   // ═══════════════════════════════════════════════════════════════════
 
+  // 召对、问答中的公款只读。不得把国库写回角色资源：旧版挪用等逻辑会消费该字段。
+  function treasurySelfKnowledge(ch) {
+    var g = global.GM || {}, tm = global.TM || {}, books = tm.PublicTreasury, hs = tm.OfficeHolderState;
+    if (!hs || !hs.activeAssignments || !hs.scopes || !books || !books.getAccountView) return '';
+    var unit = (g.guoku && g.guoku.unit || {}).money || (g.fiscalConfig && g.fiscalConfig.unit || {}).money || '贯';
+    var active = hs.activeAssignments(g, ch).filter(function(a) { return !a.delegated; });
+    var declared = books.isDeclared && books.isDeclared(g);
+    var cfg = g.publicTreasuryConfig || g.scenario && g.scenario.publicTreasuryConfig || g.scriptData && g.scriptData.publicTreasuryConfig;
+    if (declared || cfg && cfg.schema === 'tm-public-treasury/2') {
+      if (!declared || !ch.id || !books.getCharacterPublicAccounts) return '';
+      var view = books.getCharacterPublicAccounts({ game: g, characterId: ch.id });
+      // 多职多库分别报账。旧 holder 可滞后于 actualHolders，既不继承旧授权，也不把私库和部库相加。
+      var lines = [];
+      view.accounts.forEach(function(a) {
+        if (!a.known || !a.bindings.some(function(b) {
+          if (['custodian', 'oversight', 'manager'].indexOf(b.role) < 0) return false;
+          if (b.characterId === String(ch.id)) return true;
+          return active.some(function(x) {
+            var grant = x.pos.treasuryBinding || {};
+            return x.pos.id === b.positionId && grant.role !== 'none' &&
+              (grant.accountRefs || [grant.accountRef]).indexOf(a.id) >= 0;
+          });
+        })) return;
+        lines.push('所掌公库（' + a.name + '，当前账面，非私产）：' + a.resources.money.stock + unit);
+      });
+      return lines.join('\n');
+    }
+
+    // 旧档 linkedPost、_postRef 和官衔可能是前职，甚至只是头衔子串。任职事实必须先于镜像。
+    var world = hs.scopes(g).find(function(scope) { return scope.source === 'world'; });
+    var responsible = world && active.some(function(a) {
+      var p = a.pos;
+      return a.source === 'world' && a.organizationId === world.organizationId &&
+        a.dept === '户部' && p.name === '户部尚书' && p.bindingHint === 'ministry' &&
+        p.powers && p.powers.taxCollect && !p.treasuryBinding;
+    });
+    if (responsible) {
+      var cash = books.getAccountView({ game: g, ref: 'guoku' }).resources.money;
+      return cash.known ? '所掌国库（当前主账，非私产；开局数不是现额）：' + cash.stock + unit : '';
+    }
+    var linkedPost = ch.resources.publicTreasury && ch.resources.publicTreasury.linkedPost;
+    if (!linkedPost || linkedPost === '户部尚书') return '';
+    var current = active.filter(function(a) { return a.pos.name === linkedPost && !a.pos.treasuryBinding; });
+    var office = current.length === 1 && current[0].pos.publicTreasury;
+    var balance = office && office.money && office.money.stock;
+    return typeof balance === 'number' && isFinite(balance) ? '所掌公库（职库，非私产）：' + balance + unit : '';
+  }
+
   function toAIContext(ch) {
     if (!ch) return '';
     ensureFullFields(ch);
@@ -339,15 +387,16 @@
     if (ch.resources) {
       var r = ch.resources;
       var pw = r.privateWealth || {};
-      var pub = r.publicPurse || r.publicTreasury || {};
+      var unit = (global.GM && global.GM.fiscalConfig && global.GM.fiscalConfig.unit || {}).money || '贯';
       var purse = [];
-      if (pw.money) purse.push('私财钱' + _fmtNum(pw.money) + '贯');
-      if (pw.cash) purse.push('私财钱' + _fmtNum(pw.cash) + '贯');
+      if (pw.money) purse.push('私财钱' + _fmtNum(pw.money) + unit);
+      if (pw.cash) purse.push('私财钱' + _fmtNum(pw.cash) + unit);
       if (pw.grain) purse.push('粮' + _fmtNum(pw.grain) + '石');
-      if (pub.balance || pub.money) purse.push('掌公库' + _fmtNum(pub.balance || pub.money) + '贯');
       if (r.fame > 10) purse.push('有清誉' + Math.round(r.fame));
       else if (r.fame < -10) purse.push('有恶名' + Math.round(r.fame));
       if (purse.length) lines.push('家私：' + purse.join('，'));
+      var entrusted = treasurySelfKnowledge(ch);
+      if (entrusted) lines.push(entrusted);
     }
     return lines.join('\n');
   }

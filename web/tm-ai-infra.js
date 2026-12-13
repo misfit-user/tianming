@@ -285,7 +285,7 @@ var _aiQueue = (function() {
   }
   function _hasForegroundWaiting() {
     return queue.some(function(item) {
-      return !_isBackgroundPriority(_priorityOf(item));
+      return !_isBackgroundPriority(_priorityOf(item)) && !_aiRateGate.delay(item.tier);
     });
   }
   function _canStartQueuedItem(item, conf) {
@@ -304,13 +304,14 @@ var _aiQueue = (function() {
       return a.seq - b.seq;
     });
     for (var i = 0; i < queue.length; i++) {
-      if (_canStartQueuedItem(queue[i], conf)) {
+      if (!_aiRateGate.delay(queue[i].tier) && _canStartQueuedItem(queue[i], conf)) {
         return queue.splice(i, 1)[0];
       }
     }
     return null;
   }
   function pump() {
+    if (pumpTimer) { clearTimeout(pumpTimer); pumpTimer = null; }
     var conf = getConf();
     while (queue.length > 0 && inflight < conf.maxConcurrent) {
       var now = Date.now();
@@ -320,7 +321,11 @@ var _aiQueue = (function() {
         return;
       }
       var item = _aiQueuePickNext(conf);
-      if (!item) return;
+      if (!item) {
+        var resumeIn = _aiRateGate.next(queue);
+        if (resumeIn) pumpTimer = setTimeout(pump, resumeIn);
+        return;
+      }
       if (item.cancelled) continue;
       item.started = true; if (item.cleanupQueue) item.cleanupQueue();
       var itemPriority = _priorityOf(item);
@@ -357,7 +362,7 @@ var _aiQueue = (function() {
           if (!queue.length && pumpTimer) { clearTimeout(pumpTimer); pumpTimer = null; }
         }
         function cancel() { remove(_aiCancelledError(signal)); }
-        item = { task: task, priority: priority || 'normal', resolve: resolve, reject: reject, seq: seqCounter++, cleanupQueue: cleanup, started: false, cancelled: false };
+        item = { task: task, tier: options.tier, priority: priority || 'normal', resolve: resolve, reject: reject, seq: seqCounter++, cleanupQueue: cleanup, started: false, cancelled: false };
         if (signal && signal.aborted) { reject(_aiCancelledError(signal)); return; }
         queue.push(item);
         if (signal) signal.addEventListener('abort', cancel, { once: true });
@@ -563,6 +568,7 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
   var protocolReplay = false;
   for (var attempt = 0; attempt <= maxRetries || protocolReplay; attempt++) {
     protocolReplay = false;
+    if (_aiRateGate.delay(opts.tier)) await _aiRateGate.resume(opts, signal);
     if (opts._requestGuard) opts._requestGuard();
     if (signal && signal.aborted) throw _aiCancelledError(signal);
     if (typeof _aiClaimRetryAttempt === "function") _aiClaimRetryAttempt(opts.retryBudget);
@@ -597,13 +603,10 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       responseWait.headers(resp.ok, resp.status);
       requestPhase = 'body';
       if (reliability) reliability.requestPhase(opts._requestTicket, 'body');
-      if ((resp.status === 429 || resp.status === 503 || resp.status === 529) && typeof _aiQueue !== 'undefined' && _aiQueue && _aiQueue.noteThrottle) _aiQueue.noteThrottle(resp.status);
-      // 429 速率限制：读 Retry-After 延迟
+      var delay429 = _aiRateGate.observe(resp, opts.tier, attempt, url);
       if (resp.status === 429 && attempt < maxRetries) {
         clearTimeout(timer);
         if (resp.body && typeof resp.body.cancel === 'function') resp.body.cancel().catch(function() {});
-        var retryAfter = parseInt(resp.headers.get('Retry-After') || '0', 10);
-        var delay429 = _aiRetryDelay(resp, attempt);
         console.warn('[AI] 429 速率限制，等待 ' + delay429 + 'ms 后重试 (' + (attempt+1) + '/' + maxRetries + ')');
         await _aiBudgetedRetryWait(delay429, ctrl.signal, opts.retryBudget);
         continue;
@@ -733,6 +736,7 @@ function _tmAiErrHuman(err) {
     if (err && err.code === 'AI_TIMEOUT') return 'AI 请求在' + (err.phase === 'body' ? '读取完整正文' : '等待响应头') + '时超过 ' + Math.round(err.timeoutMs / 1000) + ' 秒期限，未收到完整结果；这不能单凭日志判断为模型故障，可检查诊断后重试。';
     if (/API未配置|API地址未配置|未配置可用 API|未配置 API key/.test(msg)) return '尚未配置 AI 密钥或接口地址——请到「设置 → AI · 模型」填写 API 地址、模型名与密钥。';
     if (status === 401 || /invalid[ _]?api[ _]?key|incorrect api key|unauthorized|authentication/i.test(msg)) return 'AI 密钥无效或已过期（401）——请到「设置 → AI · 模型」核对密钥是否填对、是否仍有效。';
+    if (status === 429 && /tpm|rate.?limit|too many requests/i.test(msg)) return 'AI 接口速率或每分钟额度受限（429），请稍后再试。';
     if (status === 402 || /insufficient_quota|insufficient balance|exceeded your current quota|欠费|余额不足|quota/i.test(msg)) return 'AI 账户额度不足或欠费——请前往所用 API 平台查看余额充值，或更换密钥。';
     if (status === 403) return 'AI 接口拒绝访问（403）——密钥无权调用该模型，或所在网络/中转不被允许；请核对模型权限或更换中转。';
     if (status === 404 || /model.{0,20}(not.{0,8}found|does not exist)|无此模型/i.test(msg)) return '接口路径或模型名不存在（404）——请到「设置 → AI · 模型」核对 API 地址与模型名拼写。';
@@ -988,6 +992,7 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
       var choiceRetried = false, transportRetries = 0;
       var toolRetryLimit = opts.maxRetries == null ? 1 : Math.max(0, Math.min(opts._configuredRetries ? 20 : 3, Number(opts.maxRetries) || 0));
       while (true) {
+        if (_aiRateGate.delay(opts.tier)) await _aiRateGate.resume(opts, ctrl.signal);
         if (ctrl.signal.aborted) throw _aiCancelledError(opts.signal);
         if (opts._streamGuard) opts._streamGuard();
         _aiClaimRetryAttempt(opts.retryBudget);
@@ -997,16 +1002,18 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
         timer = responseWait.headerTimer;
         var diag = window.TM && window.TM.Endturn && window.TM.Endturn.Reliability; if (diag) diag.requestPhase(opts._requestTicket, "request");
         var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctrl.signal, timeoutMs: _aiFirstResponseTimeout(maxTok, opts), waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts) }), toolDeadline]);
+        var toolBackoff = _aiRateGate.observe(resp, opts.tier, transportRetries, url);
         if (opts._streamGuard) opts._streamGuard();
         responseWait.headers(resp.ok, resp.status);
         if (diag) diag.requestPhase(opts._requestTicket, 'body');
         if (!resp.ok) {
           var errT = '';
           try { errT = await Promise.race([resp.text(), toolDeadline]); } catch(_){ if (ctrl.signal.aborted) throw _aiCancelledError(opts.signal); }
-          if ((resp.status === 429 || resp.status === 503 || resp.status === 529) && typeof _aiQueue !== 'undefined' && _aiQueue && _aiQueue.noteThrottle) _aiQueue.noteThrottle(resp.status);
           if ((resp.status === 408 || resp.status === 429 || resp.status >= 500) && (opts._toolRetryState ? opts._toolRetryState.remaining > 0 : transportRetries < toolRetryLimit)) {
             if (opts._toolRetryState) opts._toolRetryState.remaining--;
-            await _aiBudgetedRetryWait(_aiRetryDelay(resp, transportRetries++), ctrl.signal, opts.retryBudget);
+            responseWait.dispose();
+            await _aiBudgetedRetryWait(toolBackoff != null ? toolBackoff : _aiRetryDelay(resp, transportRetries), ctrl.signal, opts.retryBudget);
+            transportRetries++;
             continue;
           }
           var choiceUnsupported = resp.status === 400 && /thinking mode does not support (?:this )?tool_choice/i.test(errT);
@@ -1043,7 +1050,7 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
   }
   try {
     if (typeof _aiQueue !== 'undefined' && _aiQueue && typeof _aiQueue.enqueue === 'function') {
-      data = await _aiQueue.enqueue(_toolFetchQueued, opts.priority || 'normal', { signal: opts.signal, timeoutMs: _aiQueueWaitTimeout(opts) });
+      data = await _aiQueue.enqueue(_toolFetchQueued, opts.priority || 'normal', { signal: opts.signal, tier: opts.tier, timeoutMs: _aiQueueWaitTimeout(opts) });
     } else {
       data = await _toolFetchQueued();
     }
@@ -1273,7 +1280,7 @@ async function _callAIMessagesStreamQueued(messages, maxTok, opts) {
   var queuedOpts = Object.assign({}, opts, { skipQueue: true });
   return _aiQueue.enqueue(function() {
     return _callAIMessagesStreamDirect(messages, maxTok, queuedOpts);
-  }, opts.priority || 'normal', { signal: opts.signal, timeoutMs: _aiQueueWaitTimeout(opts) });
+  }, opts.priority || 'normal', { signal: opts.signal, tier: opts.tier, timeoutMs: _aiQueueWaitTimeout(opts) });
 }
 
 // 已经通过最终物理预算审核的请求必须原样发送。除 stream:true 外，模型、消息、
@@ -1299,7 +1306,7 @@ async function _callAIBodyStreamQueued(finalizedBody, opts) {
   if (opts.skipQueue || typeof _aiQueue === 'undefined' || !_aiQueue || typeof _aiQueue.enqueue !== 'function') {
     return run();
   }
-  return _aiQueue.enqueue(run, opts.priority || 'normal', { signal: opts.signal, timeoutMs: _aiQueueWaitTimeout(opts) });
+  return _aiQueue.enqueue(run, opts.priority || 'normal', { signal: opts.signal, tier: opts.tier, timeoutMs: _aiQueueWaitTimeout(opts) });
 }
 
 // ============================================================

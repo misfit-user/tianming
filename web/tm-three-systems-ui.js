@@ -35,15 +35,26 @@
     }
   }
   function _toast(m) { if (typeof toast === 'function') toast(m); }
-  function _pushEdict(content, category) {
+  function _pushEdict(content, category, receiptStatus) {
     if (!global.GM) return false;
     if (!GM._edictTracker) GM._edictTracker = [];
     var id = 'ts_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
-    GM._edictTracker.push({
+    var entry = {
       id: id, content: content, category: category || '三系统',
       turn: GM.turn || 0, status: 'pending',
       assignee: '', feedback: '', progressPercent: 0
-    });
+    };
+    if (receiptStatus) {
+      // 交割已在库账完成。短发只留余欠，回执本身不是新的拨饷指令。
+      entry._armySettlementReceipt = true;
+      entry.efficacy = {state:'one_off'};
+      entry.status = receiptStatus;
+      if (receiptStatus === 'completed') {
+        entry.progressPercent = 100;
+        entry.completedTurn = entry.turn;
+      }
+    }
+    GM._edictTracker.push(entry);
     // 编年
     if (!GM._chronicle) GM._chronicle = [];
     if (typeof TM !== 'undefined' && TM.Chronicle) TM.Chronicle.record({
@@ -340,8 +351,14 @@
       ['money','grain','cloth'].forEach(function(k){if(paid[k]==null)paid[k]=ded[k]&&ded[k].deducted||0;});
       var unit=(global.GM&&GM.guoku&&GM.guoku.unit&&GM.guoku.unit.money)||'钱';
       var paidText='钱 '+paid.money+' '+unit+'·粮 '+paid.grain+' 石·帛 '+paid.cloth+' 匹';
-      if(paid.money||paid.grain||paid.cloth)_pushEdict('补饷交割：'+aname+'已实付'+paidText+'。尚欠钱 '+(left.money||0)+'、粮 '+(left.grain||0)+'、帛 '+(left.cloth||0)+'，原承付库续记待筹。', '发饷');
-      _toast((paid.money||paid.grain||paid.cloth?'已付'+paidText:'本次未能支给')+(r.remaining>0?'；尚有 '+r.remaining+' 月未清，钱 '+(left.money||0)+'、粮 '+(left.grain||0)+'、帛 '+(left.cloth||0):'；旧饷已清'));
+      var short = r.remaining > 0 || r.shortfall > 0 || ['money','grain','cloth'].some(function(k) {
+        return left[k] > 0 || (ded[k] && ded[k].deficit > 0);
+      });
+      var balance = '尚欠钱 '+(left.money||0)+'、粮 '+(left.grain||0)+'、帛 '+(left.cloth||0);
+      if(paid.money||paid.grain||paid.cloth) {
+        _pushEdict('补饷交割：'+aname+'已实付'+paidText+'。'+(short ? balance+'，原承付库续记待筹。' : '旧饷已清。'), '发饷', short ? 'partial' : 'completed');
+      }
+      _toast((paid.money||paid.grain||paid.cloth?'已付'+paidText:'本次未能支给')+(short?'；'+(r.remaining>0?'尚有 '+r.remaining+' 月未清，':'')+balance:'；旧饷已清'));
     } else {
       _pushEdict('谕：户部速拨银两·发 '+aname+' 积欠军饷·安定军心。', '发饷');
       _toast('补饷诏已记，待库司完成实际交割');
@@ -1003,21 +1020,10 @@
     return (global.GM && GM._facIndex && GM._facIndex[name]) || null;
   }
   function _playerFacName() {
-    if (global.P && P.playerInfo && P.playerInfo.factionName) return P.playerInfo.factionName;
-    var pc = global.GM && Array.isArray(GM.chars) ? GM.chars.find(function(c){ return c && c.isPlayer; }) : null;
-    return (pc && pc.faction) || '';
+    return _tmPlayerFactionName(global.GM,global.P);
   }
   function _relationBetween(a, b) {
-    if (!a || !b || a === b) return null;
-    var map = global.GM && GM.factionRelationsMap;
-    if (map && map[a] && map[a][b]) return map[a][b];
-    var list = (global.GM && Array.isArray(GM.factionRelations)) ? GM.factionRelations : [];
-    for (var i = list.length - 1; i >= 0; i--) {
-      var r = list[i];
-      if (!r) continue;
-      if ((r.from === a && r.to === b) || (r.from === b && r.to === a)) return r;
-    }
-    return null;
+    return global.GM ? getFactionRelation(a,b,global.GM) : null;
   }
   function _relationTone(rel) {
     if (!rel) return 'none';

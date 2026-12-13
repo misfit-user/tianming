@@ -24,6 +24,32 @@
 
   var ns = global.TM.Endturn.AI.followup;
 
+  // SC25 与 SC25c 只提建议。模型自评再高，也不是玩家颁布的长期约束。
+  function queueImperialCandidates(gm, candidates, turn) {
+    if (!Array.isArray(candidates) || !candidates.length) return 0;
+    if (!Array.isArray(gm._imperialCandidates)) gm._imperialCandidates = [];
+    function score(value) {
+      var n = parseFloat(value);
+      return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.5;
+    }
+    var count = 0;
+    candidates.forEach(function(c) {
+      var content = c && typeof c.content === 'string' ? c.content.trim().slice(0, 80) : '';
+      if (!content || score(c.importance) < 0.3) return;
+      var condition = typeof c.condition === 'string' ? c.condition.trim().slice(0, 40) : '';
+      if (gm._imperialCandidates.some(function(old) {
+        return old && old.content === content && String(old.condition || '') === condition;
+      })) return;
+      gm._imperialCandidates.push({content:content, condition:condition, priority:Math.max(1, Math.min(10, Math.trunc(Number(c.priority)) || 5)),
+        importance:score(c.importance), confidence:score(c.confidence), proposedTurn:turn, status:'pending'});
+      count++;
+    });
+    if (gm._imperialCandidates.length > 30) gm._imperialCandidates = gm._imperialCandidates.slice(-30);
+    return count;
+  }
+  ns._queueImperialCandidates = queueImperialCandidates;
+
+
   // sc27 叙事审查的改句与增补：原句照录、在正文里恰好出现一次，才就地替换或接在其后（11-07）。
   // 旧做法把「重写的段落」「补充的细节」整段接在正文末尾，原段与重写段并存，读来重复；照录不准的一律丢弃。
   // protect：玩家诏令原文。改句碰到诏令原句的不改（铁律：诏令的字面执行描述不得改写），与史实核对同一护栏。
@@ -2248,27 +2274,8 @@
             };
           }
           if (pT.trend) GM._currentTrend = pT.trend;
-          // 【sc25c·M1·修死功能】imperial_candidates 自动核议(KokoroMemo review_policy·纯规则零 LLM)·原 legacy sc25 路径产出·sc25c 取代后此逻辑不再跑→皇命钉子候选饿死(Ctrl+M 面板空)。
-          if (Array.isArray(pT.imperial_candidates) && pT.imperial_candidates.length) {
-            if (!Array.isArray(GM._imperialCandidates)) GM._imperialCandidates = [];
-            var _icA = 0, _icP = 0, _icR = 0;
-            pT.imperial_candidates.forEach(function(ic) {
-              if (!ic || !ic.content) return;
-              var imp = parseFloat(ic.importance); var conf = parseFloat(ic.confidence);
-              if (isNaN(imp)) imp = 0.5; if (isNaN(conf)) conf = 0.5;
-              imp = Math.max(0, Math.min(1, imp)); conf = Math.max(0, Math.min(1, conf));
-              var verdict = (imp >= 0.8 && conf >= 0.85) ? 'auto-approve' : (imp < 0.3 ? 'auto-reject' : 'pending');
-              if (verdict === 'auto-approve' && window.MemTables && MemTables.editorWrite) {
-                MemTables.editorWrite('imperialEdict', 'insert', { values: { 0: String(ic.priority || 5), 1: String(ic.content), 2: String(ic.condition || '永久生效'), 3: String(_ptT25c), 4: '' } });
-                _icA++;
-              } else if (verdict === 'pending') {
-                GM._imperialCandidates.push({ content: String(ic.content).slice(0, 80), priority: ic.priority || 5, condition: String(ic.condition || '永久生效').slice(0, 40), importance: imp, confidence: conf, proposedTurn: _ptT25c, status: 'pending' });
-                _icP++;
-              } else { _icR++; }
-            });
-            if (GM._imperialCandidates.length > 30) GM._imperialCandidates = GM._imperialCandidates.slice(-30);
-            _dbg('[sc25c·M1 ImperialReview] approve:' + _icA + ' pending:' + _icP + ' reject:' + _icR);
-          }
+          var queued25c = queueImperialCandidates(GM,pT.imperial_candidates,_ptT25c);
+          if (queued25c) _dbg('[sc25c ImperialReview] pending:',queued25c);
           // 【sc25c·M2·修死功能】turn_memory → GM._aiMemory(sc1 的 12+ 回合压缩记忆层 ai.js:1770 读它·原先 sc25c 不写→该层饿死)。
           if (Array.isArray(pT.turn_memory) && pT.turn_memory.length) {
             if (!Array.isArray(GM._aiMemory)) GM._aiMemory = [];
@@ -2459,57 +2466,8 @@
               GM._turnAiResults.subcall25c.state_board = GM._stateBoard || null;
             } catch(_25cE) {}
 
-            // P13.4 imperialEdict 候选 auto_review（KokoroMemo review_policy.py 范式·纯规则·零 LLM）
-            if (Array.isArray(p25.imperial_candidates) && p25.imperial_candidates.length > 0) {
-              if (!Array.isArray(GM._imperialCandidates)) GM._imperialCandidates = [];
-              var _autoApprovedCnt = 0, _pendingCnt = 0, _rejectedCnt = 0;
-              p25.imperial_candidates.forEach(function(ic) {
-                if (!ic || !ic.content) return;
-                var imp = parseFloat(ic.importance);
-                var conf = parseFloat(ic.confidence);
-                if (isNaN(imp)) imp = 0.5;
-                if (isNaN(conf)) conf = 0.5;
-                imp = Math.max(0, Math.min(1, imp));
-                conf = Math.max(0, Math.min(1, conf));
-                // KokoroMemo review_policy 规则：
-                //   importance >= 0.8 && confidence >= 0.85 → auto-approve（自动入 imperialEdict 表）
-                //   importance < 0.3 → auto-reject（明显不重要·丢弃）
-                //   其余 → pending（玩家审批）
-                var verdict;
-                if (imp >= 0.8 && conf >= 0.85) verdict = 'auto-approve';
-                else if (imp < 0.3) verdict = 'auto-reject';
-                else verdict = 'pending';
-
-                if (verdict === 'auto-approve' && window.MemTables && MemTables.editorWrite) {
-                  // 直接走 editor 硬接口·绕过 readonly 限制
-                  MemTables.editorWrite('imperialEdict', 'insert', {
-                    values: {
-                      0: String(ic.priority || 5),
-                      1: String(ic.content),
-                      2: String(ic.condition || '永久生效'),
-                      3: String(_ptTurn25),
-                      4: '' // 非天机
-                    }
-                  });
-                  _autoApprovedCnt++;
-                } else if (verdict === 'pending') {
-                  GM._imperialCandidates.push({
-                    content: String(ic.content).slice(0, 80),
-                    priority: ic.priority || 5,
-                    condition: String(ic.condition || '永久生效').slice(0, 40),
-                    importance: imp,
-                    confidence: conf,
-                    proposedTurn: _ptTurn25,
-                    status: 'pending'
-                  });
-                  _pendingCnt++;
-                } else {
-                  _rejectedCnt++; // 静默丢弃
-                }
-              });
-              if (GM._imperialCandidates.length > 30) GM._imperialCandidates = GM._imperialCandidates.slice(-30);
-              _dbg('[ImperialReview] auto-approve:', _autoApprovedCnt, '·pending:', _pendingCnt, '·auto-reject:', _rejectedCnt);
-            }
+            var queued25 = queueImperialCandidates(GM,p25.imperial_candidates,_ptTurn25);
+            if (queued25) _dbg('[sc25 ImperialReview] pending:',queued25);
 
             // 2.1: 处理剧情线更新
             if (p25.plot_updates && Array.isArray(p25.plot_updates)) {

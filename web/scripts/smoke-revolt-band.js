@@ -225,7 +225,7 @@ part('二b·民变打赢写了占城：战果写口不落城（「民变」不�
 
 part('二d·成势：这股的军打赢占了城，当即立成真势力；名号、领袖、军、城、宣战、人数都落账', () => {
   function cs() {
-    const c = sandbox(['tm-faction-membership.js']), G = world();
+    const c = sandbox(['tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js']), G = world();
     c.GM = G; c.P = P();
     G.playerInfo = { factionName: '明朝廷' };
     G.activeWars = [];

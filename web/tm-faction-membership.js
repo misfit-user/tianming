@@ -171,10 +171,10 @@
       return false;
     }
     if (resolved.target) newName = resolved.target.name || newName;
-    var oldName = char.faction || '';
+    var oldName = char.faction || (opts.fromFaction ? opts.fromFaction.name : '');
     var oldId = char.factionId == null ? '' : String(char.factionId);
     var newId = resolved.target && resolved.target.id != null ? String(resolved.target.id) : '';
-    if (oldName === newName && (!newId || oldId === newId)) return false;
+    if (oldName === newName && oldId === newId) return false;
 
     // 验证新势力 (空允许·非空不存在 → warn 但仍写)
     if (newName && !_findFac(newName)) {
@@ -185,7 +185,8 @@
     // Slice G 同步: 若已有 factionId·按新名 lookup 更新；若无·按新势力补
     if (newName) {
       var fNew = resolved.target || _findFac(newName);
-      if (fNew && fNew.id) char.factionId = fNew.id;
+      if (fNew && fNew.id != null) char.factionId = fNew.id;
+      else if (oldId && fNew) char.factionId = '';
     } else if (newName === '') {
       char.factionId = '';
     }
@@ -197,7 +198,8 @@
       reason: opts.reason || ''
     });
 
-    if (oldName) _stamp(oldName);
+    if (opts.fromFaction) opts.fromFaction._lastMemberChangeTurn = _now();
+    else if (oldName) _stamp(oldName);
     if (newName) _stamp(newName);
     if (!opts.deferRefresh) _refreshIndex();
 
@@ -206,6 +208,51 @@
       if (newName) _emit('faction:memberJoined', { char: char.name, faction: newName, from: oldName, reason: opts.reason });
     }
     return true;
+  }
+
+  // 出逃是一次转籍的情形，不是人物终身状态。旧裁判读口只投影最后一笔，不另入档。
+  function _lastFlight() {
+    var history = this._factionHistory;
+    if (!Array.isArray(history)) return null;
+    for (var i = history.length - 1; i >= 0; i--) if (history[i] && history[i].fled) return history[i];
+    return null;
+  }
+  function _flightSeen() { return !!_lastFlight.call(this); }
+  function _flightTurn() { var h = _lastFlight.call(this); return h ? h.turn : undefined; }
+  function _bindFlightViews(ch) {
+    Object.defineProperties(ch, {
+      _refugee: { configurable: true, enumerable: false, get: _flightSeen },
+      _refugeeTurn: { configurable: true, enumerable: false, get: _flightTurn }
+    });
+  }
+  function noteFlight(ch, turn) {
+    var h = ch._factionHistory && ch._factionHistory[ch._factionHistory.length - 1];
+    if (!h || h.turn !== turn) throw new Error('未找到本次亡国转籍履历');
+    h.fled = true;
+    _bindFlightViews(ch);
+  }
+  function restoreDepartures(g) {
+    var known = new Set((g.facs || []).filter(Boolean).map(function(f) { return String(f.id); }));
+    g.chars.forEach(function(ch) {
+      if (!ch) return;
+      var legacy = Object.prototype.propertyIsEnumerable.call(ch, '_refugee');
+      if (legacy && ch._refugee === true) {
+        _ensureHistory(ch);
+        var turn = ch._refugeeTurn != null ? ch._refugeeTurn : null;
+        var rows = ch._factionHistory.filter(function(h) {
+          return h && h.turn === turn && (h.fled || /^势力解散·/.test(h.reason));
+        });
+        if (rows.length === 1) rows[0].fled = true;
+        else ch._factionHistory.push({ turn: turn, fled: true, reason: '旧档出逃记录' });
+      }
+      if (legacy) delete ch._refugee;
+      if (Object.prototype.propertyIsEnumerable.call(ch, '_refugeeTurn')) delete ch._refugeeTurn;
+      if (_lastFlight.call(ch)) _bindFlightViews(ch);
+      if (!ch.faction && ch.factionId && !known.has(String(ch.factionId)) && Array.isArray(ch._factionHistory)) {
+        var last = ch._factionHistory[ch._factionHistory.length - 1];
+        if (last && last.to === '' && /^(势力解散·|strength-collapse|faction_(?:collapsed|seceded_all|dissolved))/.test(last.reason)) ch.factionId = '';
+      }
+    });
   }
 
   function unassignChar(char, opts) {
@@ -229,7 +276,7 @@
     var oldName = army.faction || army.owner || '';
     var oldId = army.factionId == null ? '' : String(army.factionId);
     var newId = resolved.target && resolved.target.id != null ? String(resolved.target.id) : '';
-    if (oldName === newName && (!newId || oldId === newId)) return false;
+    if (oldName === newName && oldId === newId) return false;
 
     if (newName && !_findFac(newName)) {
       try { console.warn('[FactionMembership.assignArmy] 目标势力 "' + newName + '" 不在 GM.facs·仍写入'); } catch(_){}
@@ -1085,7 +1132,11 @@
     opts = opts || {};
     if (opts.also_rename_facs !== false) {
       var fac = _findFac(oldName);
-      if (fac) fac.name = newName;
+      if (fac) {
+        fac.name = newName;
+        var g = _gm();
+        if (fac.id && g.factionRelationsMap) global.TM.Factions.importRelations(g, [], g.factionRelationsMap);
+      }
     }
     var charCnt = bulkReassignChars(function(c){ return c.faction === oldName; }, newName, {
       reason: '势力改名·' + oldName + '→' + newName, silent: true
@@ -1128,6 +1179,8 @@
       if (!leaderChar || leaderChar.alive === false || leaderChar.dead === true) return { ok: false, reason: 'leader' };
     }
     // 兵力给了就照给的记，0 也是 0（据州自立手里没兵的，11-21）；没给才按缺省一万
+    if (spec.strength != null && String(spec.strength).trim() && (!Number.isFinite(Number(spec.strength)) || Number(spec.strength) < 1)) return { ok: false, reason: 'strength' };
+    function intOr(v, fallback) { var n = parseInt(v, 10); return Number.isFinite(n) ? n : fallback; }
     var turn = _now(), givenMilitary = parseInt(spec.militaryStrength, 10);
     var military = isFinite(givenMilitary) && givenMilitary >= 0 ? givenMilitary : 10000;
     var fac = {
@@ -1136,11 +1189,10 @@
       type: spec.type || '起义军',
       leader: '',
       territory: spec.territory || '',
-      strength: parseInt(spec.strength, 10) || 30,
+      strength: intOr(spec.strength, 30),
       militaryStrength: military,
-      economy: parseInt(spec.economy, 10) || 40,
+      economy: intOr(spec.economy, 40),
       attitude: spec.attitude || '敌对',
-      playerRelation: parseInt(spec.playerRelation, 10) || -30,
       cohesion: spec.cohesion || { political: 50, military: 60, economic: 40, cultural: 50, ethnic: 60, loyalty: 50 },
       militaryBreakdown: { standingArmy: military, militia: 0, elite: 0, fleet: 0 },
       succession: { rule: 'strongest', designatedHeir: '', stability: 40 },
@@ -1163,6 +1215,10 @@
     }
     if (!Array.isArray(g.facs)) g.facs = [];
     g.facs.push(fac);
+    // 未绑定战役的编剧草稿仍能导出旧格式；一旦入局只在两方账开一向。
+    var firstRelation = intOr(spec.playerRelation,-30);
+    if (g._campaignId || g.factionRelationsMap) global.TM.Factions.initialPerspective(g,fac,firstRelation);
+    else Object.defineProperty(fac,'playerRelation',{ configurable:true,enumerable:true,get:function(){return firstRelation;} });
     if (typeof global.addToIndex === 'function') {
       try { global.addToIndex('fac', fac.name, fac); }
       catch (e) { try { if (global.TM && global.TM.errors && global.TM.errors.captureSilent) global.TM.errors.captureSilent(e, 'createFaction.addToIndex'); } catch (_) { /* 记错本身失败：索引只是查找加速，势力已入册 */ } }
@@ -1294,6 +1350,8 @@
   global.TM.FactionMembership = {
     projectLabels: projectLabels,
     assignChar: assignChar,
+    noteFlight: noteFlight,
+    restoreDepartures: restoreDepartures,
     unassignChar: unassignChar,
     assignArmy: assignArmy,
     bulkReassignChars: bulkReassignChars,

@@ -274,7 +274,7 @@
     if (Array.isArray(GM._edictTracker)) {
       var efficacy = root.TM && root.TM.EdictEfficacy;
       GM._edictTracker.forEach(function(e, i) {
-        if (!e) return;
+        if (!e || (efficacy && efficacy.isSettlementReceipt && efficacy.isSettlementReceipt(e))) return;
         // 办结不等于废止：仍现行的诏令照样投影为现行法令（tm-edict-efficacy.js）
         var inForce = !!(efficacy && efficacy.isCurrent(e, turn));
         if (!inForce && !openLike(e.status || 'pending')) return;

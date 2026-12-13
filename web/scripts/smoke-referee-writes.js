@@ -78,6 +78,8 @@ function load(url, world) {
   });
   // 旧式开局的死亡落账用游戏里的认人函数（tm-utils.js 的那个，原样取出）
   vm.runInContext(functionSource(fs.readFileSync(path.join(WEB, 'tm-utils.js'), 'utf8'), '_fuzzyFindChar'), c, { filename: 'tm-utils.js:_fuzzyFindChar' });
+  // 认玩家那一方的势力也用游戏里的那个（tm-utils.js，原样取出）：党派、阶层只记玩家那一方的，地块的 player 那棵树是玩家那一方的
+  ['_tmPlayerFaction', '_tmIsPlayerFaction'].forEach((fn) => vm.runInContext(functionSource(fs.readFileSync(path.join(WEB, 'tm-utils.js'), 'utf8'), fn), c, { filename: 'tm-utils.js:' + fn }));
   c.GM = world;
   c.P = Object.assign(c.P, { playerInfo: { characterName: '朱由检' } });
   c.events = events;

@@ -2,7 +2,7 @@
 'use strict';
 /* smoke-endturn-multicall-upgrade — sc16/sc25c/sc1d/sc18 四调用三链完善(一批)
  * sc16 F1: diplomatic_shifts→GM.factionRelations(外交问责洞)
- * sc25c M1: imperial_candidates 自动核议·M2: turn_memory→_aiMemory·M3a: alias.memory 供 reflect·M3b: event_weights→MemTables
+ * sc25c M1: imperial_candidates 只入候审·M2: turn_memory→_aiMemory·M3a: alias.memory 供 reflect·M3b: event_weights→MemTables
  * sc1d D1: _cogRelCueSC 认知/关系入 tp1d·D2: _courtResolutions 入 tp1d·D3: 独立 zhengwen·D4: 空账本护栏
  * sc18 A1: 军事研判持久化 GM._militaryOutlook+回注·A2: 将领认知+时代锚
  * LLM 内容质量 owner 真机验;此处守代码契约 + 复刻行为验。 */
@@ -19,11 +19,7 @@ const ids=B.strategicCandidates(suggestion,'sc16:fixed');ok(ids.length===1,'sc16
 ok(JSON.stringify(c.GM.factionRelations)===beforeRelations&&!(c.GM.treaties||[]).length,'sc16 不直接改国家关系或制造条约');
 ok(c.GM._npcPlans.find(p=>p.id===ids[0]).sourceKind==='proposal','战略建议不标为已签署命令');
 
-// ══ sc25c M1/M2/M3 ══
-(function () {
-  function verdict(imp, conf) { imp = Math.max(0, Math.min(1, imp)); conf = Math.max(0, Math.min(1, conf)); return (imp >= 0.8 && conf >= 0.85) ? 'auto-approve' : (imp < 0.3 ? 'auto-reject' : 'pending'); }
-  ok(verdict(0.9, 0.9) === 'auto-approve' && verdict(0.2, 0.9) === 'auto-reject' && verdict(0.5, 0.5) === 'pending', 'sc25c M1行为 KokoroMemo 三态裁决(高→approve/低→reject/中→pending)');
-})();
+// SC25/SC25c 待审皇命与真实编辑器操作由 smoke-imperial-proposal-approval.js 执行验收。
 
 // ══ sc1d D1/D2/D3/D4 ══
 (function () {

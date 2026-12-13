@@ -946,23 +946,34 @@ function _guoku_doExtraTax(rate) {
   _guoku_draftFiscalEdict('加派' + word + '赋税以纾国用。然加派必致民怨、吏胥浮收，着户部权衡缓急，限期奏行。');
 }
 
+// GuokuEngine.Actions.openGranary 按档支出帑廪钱，不按粮食数量扣石；无灾时民心增幅减半。
+// 两套界面和清册共用本局货币、本档费用。这里只草拟，仍由诏令落效。
+function _guoku_granaryMeasures() {
+  var units = typeof CurrencyUnit !== 'undefined' && CurrencyUnit.getUnit ? CurrencyUnit.getUnit() : null;
+  var unit = (units && units.money) || '两';
+  return [
+    ['county', '州县赈济', '州县', '五万', 3],
+    ['regional', '一省大赈', '一省', '十五万', 8],
+    ['national', '普天大赈', '普天', '五十万', 15]
+  ].map(function(row) {
+    var cost = '约' + row[3] + unit;
+    return { scale: row[0], label: row[1], scope: row[2], cost: cost, note: '支赈款' + cost + ' · 民心至多 +' + row[4] };
+  });
+}
 function _guoku_openGranary() {
   var html = '<div style="padding:1rem;">'+
     '<h4 style="color:var(--gold);margin-bottom:0.6rem;">开仓赈济</h4>'+
     '<div style="display:grid;grid-template-columns:1fr;gap:6px;">'+
-      '<button class="vd-action-btn" onclick="_guoku_doOpenGranary(\'county\')">'+
-        '<div>州县赈济</div><span class="cost">5 万两 · 民心 +3</span></button>'+
-      '<button class="vd-action-btn" onclick="_guoku_doOpenGranary(\'regional\')">'+
-        '<div>一省大赈</div><span class="cost">15 万两 · 民心 +8</span></button>'+
-      '<button class="vd-action-btn" onclick="_guoku_doOpenGranary(\'national\')">'+
-        '<div>普天大赈</div><span class="cost">50 万两 · 民心 +15</span></button>'+
-    '</div></div>';
+    _guoku_granaryMeasures().map(function(m) {
+      return '<button class="vd-action-btn" onclick="_guoku_doOpenGranary(\'' + m.scale + '\')">' +
+        '<div>' + m.label + '</div><span class="cost">' + _escHtml(m.note) + '</span></button>';
+    }).join('') + '</div></div>';
   if (typeof openGenericModal === 'function') openGenericModal('开仓赈济', html, null);
 }
 function _guoku_doOpenGranary(scale) {
-  var word = scale === 'national' ? '普天' : (scale === 'regional' ? '一省' : '州县');
-  var costWord = scale === 'national' ? '约五十万两' : (scale === 'regional' ? '约十五万两' : '约五万两');
-  _guoku_draftFiscalEdict('开仓赈济' + word + '，发太仓粟米' + costWord + '以济饥民。着户部即行勘灾散赈，毋使流离。');
+  var m = _guoku_granaryMeasures().find(function(row) { return row.scale === scale; });
+  if (!m) return;
+  _guoku_draftFiscalEdict('开仓赈济' + m.scope + '，由帑廪拨赈款' + m.cost + '以济饥民。着户部即行勘灾散赈，毋使流离。');
 }
 
 function _guoku_takeLoan() {

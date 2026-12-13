@@ -104,6 +104,9 @@ function saveBuilder(root = ROOT) {
   const load = (code, file) => vm.runInContext(code, c, { filename: file });
   load(declarations(read(root, 'web/tm-utils.js'), ['_rngState', '_rngSeed', '_LOC_ALIASES', '_LOC_CAPITAL_WORDS', '_LOC_COURT_WORDS']), 'tm-utils.js:actual-functions');
   load(read(root, 'web/tm-huji-engine.js'), 'tm-huji-engine.js');
+  load(read(root, 'web/tm-relations.js'), 'tm-relations.js');
+  load(read(root, 'web/tm-faction-perspective.js'), 'tm-faction-perspective.js');
+  load(read(root, 'web/tm-vassal-ledger.js'), 'tm-vassal-ledger.js');
   load(culturalRestoreSource(root), 'tm-patches-start.js:actual-cultural-restore');
   load(declarations(source, ['SAVE_SCHEMA_VERSION', '_MIGRATIONS', 'PREF_CONF_KEYS']), 'tm-save-lifecycle.js:actual-functions-and-migrations');
   load(read(root, 'web/tm-chronicle-system.js'), 'tm-chronicle-system.js');

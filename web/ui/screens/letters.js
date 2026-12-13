@@ -259,6 +259,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   // 路上要走多久：人一选中就看得见，不必写了信才知道
   function reachNote(c) {
     if (c.away === 'dead') return '人已故去，不能再传书';
+    if (c.away === 'unknown') return '名册中查无此人，暂无法回信';
     if (c.away === 'near') return prof.letters.atCourt;
     if (c.blocked) return '驿路阻断，书信难达';
     const r = L.reach(c.name, 'normal');

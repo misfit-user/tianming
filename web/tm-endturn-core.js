@@ -1330,7 +1330,7 @@ EndTurnHooks.register('before', function() {
     return out;
   }
   function _stateKeys(f) {
-    var keys = ['id','name','type','leader','goal','shortGoal','resources','culture','mainstream','territory','territories','activityAreas','controlledDivisions','strength','economy','militaryStrength','attitude','playerRelation','cohesion','relations','capital','color'];
+    var keys = ['id','name','type','leader','goal','shortGoal','resources','culture','mainstream','territory','territories','activityAreas','controlledDivisions','strength','economy','militaryStrength','attitude','cohesion','capital','color'];
     var out = {};
     keys.forEach(function(k){ if (f && f[k] != null && f[k] !== '') out[k] = f[k]; });
     return out;
@@ -1415,7 +1415,15 @@ EndTurnHooks.register('before', function() {
       _arr(sc.extForces).forEach(function(f){ _addFaction(map, f, 'scenario[' + i + '].extForces', p, opts); });
     });
     var list = Object.keys(map).map(function(k){ return map[k]; });
-    list.forEach(function(x){ x.hasAi = Object.keys(x.ai || {}).length > 0; x.sources = Array.from(new Set(x.sources)); });
+    list.forEach(function(x){
+      x.hasAi = Object.keys(x.ai || {}).length > 0;
+      x.sources = Array.from(new Set(x.sources));
+      if (!gm.factionRelationsMap) return;
+      var live = x.rawRefs.find(function(r){ return _arr(gm.facs).indexOf(r) >= 0; });
+      if (!live) return;
+      var rel = TMNS.Factions.relationTo(live,gm,undefined,p);
+      if (rel != null) x.state.playerRelation = rel;
+    });
     list.sort(function(a, b) {
       if (a.hasAi !== b.hasAi) return a.hasAi ? -1 : 1;
       return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
@@ -1923,20 +1931,25 @@ EndTurnHooks.registerFragment('shiji-history', function(ctx) {
 EndTurnHooks.registerFragment('letters-recent', function(ctx) {
   if (!(P.ai && P.ai.key && Array.isArray(GM.letters) && GM.letters.length > 0)) return null;
   var curT = GM.turn || 1;
+  if (typeof _ltPlayerRoute !== 'function') return null;
+  var route = _ltPlayerRoute(GM);
   var recentLs = GM.letters.filter(function(l){
-    return l && (curT - (l.sentTurn || l.deliveryTurn || 0)) <= 3;
+    if (!route.readable(l)) return false;
+    var age = curT - (l.sentTurn || l.deliveryTurn || 0);
+    return age >= 0 && age <= 3;
   }).slice(-10);
   if (recentLs.length === 0) return null;
   var lettersText = "\n\n=== 近期鸿雁传书摘要（推演需延续其情·不可忘）===\n";
   recentLs.forEach(function(l){
-    var dir = l._npcInitiated ? (l.from + '→皇帝') : ('皇帝→' + l.to);
+    var out = route(l) === 'out';
+    var dir = out ? (route.playerName + '→' + l.to) : (l.from + '→' + route.playerName);
     var typeL = (l.letterType || 'personal');
     var urg = l.urgency === 'extreme' ? '(八百里加急)' : l.urgency === 'urgent' ? '(加急)' : '';
     var sentAt = 'T' + (l.sentTurn || '?');
     lettersText += '[' + sentAt + '·' + dir + '·' + typeL + urg + '] ';
     if (l.subjectLine) lettersText += '《' + l.subjectLine.slice(0, 26) + '》';
     lettersText += ' 内容摘：' + String(l.content || '').replace(/\s+/g, ' ').slice(0, 140);
-    if (l.reply && !l._npcInitiated) lettersText += '·[回：' + String(l.reply).slice(0, 80) + ']';
+    if (out && l.reply && l.status === 'returned') lettersText += '·[回：' + String(l.reply).slice(0, 80) + ']';
     if (l.suggestion) lettersText += '·建：' + String(l.suggestion).slice(0, 60);
     lettersText += '\n';
   });

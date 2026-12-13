@@ -360,7 +360,10 @@ function isKejuEra(era) {
  * 由 AI 根据当前情况判断
  */
 async function checkKejuTrigger() {
-  if (!P.keju.enabled || !P.ai.key) return;
+  if (typeof P === 'undefined' || !P || !P.keju || !P.keju.enabled || !P.ai || !P.ai.key) return;
+  if (typeof GM === 'undefined' || !GM) return;
+  var world = GM, examState = P.keju, requestedTurn = GM.turn;
+  var vars = GM.vars || {};
 
   // 如果当前有科举正在进行，不触发新的
   if (P.keju.currentExam) return;
@@ -379,7 +382,7 @@ async function checkKejuTrigger() {
 
   try {
     var currentDate = {
-      year: GM.year || P.time.year,
+      year: GM.year || (P.time && P.time.year) || 0,
       month: GM.month || 1,
       day: GM.day || 1
     };
@@ -392,8 +395,8 @@ async function checkKejuTrigger() {
       '【当前时间】' + currentDate.year + '年' + currentDate.month + '月' + currentDate.day + '日\n' +
       '【上次科举】' + lastExam + '\n' +
       '【科举间隔】' + (P.keju.examIntervalNote || '三年一科') + '\n' +
-      '【国库】' + (GM.vars['国库'] ? GM.vars['国库'].value : '未知') + '\n' +
-      '【民心】' + (GM.vars['民心'] ? GM.vars['民心'].value : '未知') + '\n' +
+      '【国库】' + (vars['国库'] ? vars['国库'].value : '未知') + '\n' +
+      '【民心】' + (vars['民心'] ? vars['民心'].value : '未知') + '\n' +
       '【当前局势】' + (GM.situation || '正常') + '\n\n' +
       '【判断要求】\n' +
       '1. 根据科举间隔判断是否到期\n' +
@@ -411,7 +414,18 @@ async function checkKejuTrigger() {
       timeoutMs: 30000,
       fetchMaxRetries: 1
     });
-    var data = JSON.parse(result.replace(/```json|```/g, '').trim());
+    if (!P || P.keju !== examState || !examState.enabled || examState.currentExam || GM !== world || GM.turn !== requestedTurn) return;
+    // 这是非阻塞开科建议，不从截断、数组或多个相互矛盾的回答中猜一个结论。
+    if (typeof result !== 'string' || !result.trim()) return;
+    var raw = result.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+    var block = raw.match(/^[^{}\[\]]*(\{[\s\S]*\})[^{}\[\]]*$/);
+    var data = null;
+    try { if (block) data = JSON.parse(block[1]); }
+    catch (_) { /* 仅略过这次判定，下一回合仍可重试 */ }
+    if (!data || typeof data.shouldTrigger !== 'boolean') {
+      if (typeof _dbg === 'function') _dbg('[科举制度] 开科判定格式无效，本次略过');
+      return;
+    }
 
     if (data.shouldTrigger) {
       // v7.1·B3·改路径·不再直接 startKejuExam·改 spawn 邸报头条·让议政走 keyi

@@ -38,7 +38,7 @@ function _showEdictAdoptMenu(evt, realIdx) {
     item.onmouseout = function() { this.style.background = ''; };
     item.onclick = function(ev) {
       ev.stopPropagation();
-      var sg = GM._edictSuggestions && GM._edictSuggestions[realIdx];
+      var sg = _ltSuggestionRows(GM)[realIdx];
       if (sg) {
         var ta = _$(cat.id);
         if (ta) {
@@ -79,10 +79,10 @@ function _renderEdictSuggestions() {
     {id:'edict-oth', label:'\u5176\u4ED6', color:'var(--ink-300)'}
   ];
   // 性能·预存原始插入顺序索引 Map·避免 sort 比较器内每次 indexOf 造成 O(n² log n)
-  var _edSugAll = GM._edictSuggestions || [];
+  var _edSugAll = _ltSuggestionRows(GM);
   var _edSugOrder = new Map();
   for (var _eoi = 0; _eoi < _edSugAll.length; _eoi++) _edSugOrder.set(_edSugAll[_eoi], _eoi);
-  var _unused = _edSugAll.filter(function(s) { return !s.used; });
+  var _unused = _edSugAll.filter(function(s) { return s && !s.used; });
   // 按回合倒序（本回合最上·以往回合依次下排·同回合按原入库顺序）
   _unused.sort(function(a, b) {
     var ta = a.turn || 0, tb = b.turn || 0;
@@ -146,7 +146,7 @@ function _renderEdictSuggestions() {
       if (s._tongziSubtype && typeof window._kjG5OpenLibuTongziWendui === 'function') {
         html += '<button class="ed-sug-wendui" style="position:absolute;right:30px;top:6px;font-size:11px;padding:1px 6px;border:1px solid var(--rose-400,#c79);background:rgba(200,120,150,0.12);color:var(--rose-400,#c79);cursor:pointer;border-radius:2px;" onclick="event.stopPropagation();window._kjG5OpenLibuTongziWendui();" title="亲问礼部·咨商荐神童">问礼部</button>';
       }
-      html += '<button class="del" onclick="event.stopPropagation();GM._edictSuggestions[' + _realIdx + '].used=true;_renderEdictSuggestions();" title="\u5220\u9664">\u2715</button>';
+      html += '<button class="del" onclick="event.stopPropagation();var s=_ltSuggestionRows(GM)[' + _realIdx + '];if(s)s.used=true;_renderEdictSuggestions();" title="\u5220\u9664">\u2715</button>';
       html += '</div>';
     });
   }

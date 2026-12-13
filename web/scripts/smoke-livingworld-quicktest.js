@@ -51,6 +51,7 @@ function borderSandbox(conf) {
   };
   sb.P = { conf: conf || {} };
   loadInto(sb, ['tm-border-invasion.js']);
+  require('./lib-faction-views-runtime').install(sb,'本朝');
   sb._leaves = leaves;
   return sb;
 }

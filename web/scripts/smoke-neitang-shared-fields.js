@@ -66,7 +66,7 @@ ok(captions.every(x=>JSON.stringify(x)===JSON.stringify(captions[0])),'all three
  near(c.GM.neitang.money,money,'declared tick does not execute legacy tribute or automatic inner allowance');near(c.GM.guoku.money,central,'declared tick does not debit central money through legacy autoTransfers');ok(!c.GM.neitang._royalClan,'declared tick never creates legacy dynastic clan expense');
 }
 {
- const {c}=fixture();c.GM.stateTreasury=0;c.GM.privateTreasury=0;load(c,'tm-party-class-llm-calibrator.js');
+ const {c}=fixture();c.GM.stateTreasury=0;c.GM.privateTreasury=0;require('./lib-faction-views-runtime').install(c);load(c,'tm-party-class-llm-calibrator.js');
  const api=c.TM.PartyClassLlmCalibrator||c.TM.PartyClassLLMCalibrator||c.TM.PartyClassLlm;
  ok(api&&typeof api.buildSnapshot==='function','actual calibration snapshot API');
  const before=JSON.stringify(c.GM),snap=api.buildSnapshot(c.GM,{}),expected=c.FiscalEngine.readFiscalContext({game:c.GM});

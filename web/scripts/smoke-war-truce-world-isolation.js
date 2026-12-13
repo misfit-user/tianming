@@ -16,18 +16,6 @@ function extractBetween(source, startMarker, endMarker) {
   return source.slice(start, end);
 }
 
-function extractFunction(source, marker) {
-  const start = source.indexOf(marker);
-  if (start < 0) throw new Error('missing function: ' + marker);
-  let pos = source.indexOf('{', start);
-  let depth = 0;
-  for (; pos < source.length; pos += 1) {
-    if (source[pos] === '{') depth += 1;
-    else if (source[pos] === '}' && --depth === 0) return source.slice(start, pos + 1);
-  }
-  throw new Error('unterminated function: ' + marker);
-}
-
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -65,18 +53,14 @@ const context = {
 context.window.window = context.window;
 vm.createContext(context);
 
-const warWeightSlice = extractBetween(
-  warfareSource,
-  'var WarWeightSystem = {',
-  '// D1. 宣战理由'
-);
-const endWarSlice = extractFunction(warfareSource, 'function endWar(warId)');
+// 停战从现行条约推导。装整份战事与盟约代码，不再摘单个 endWar 脱离其余署约逻辑。
+context.SettlementPipeline = { register() {} };
 const transactionSlice = extractBetween(
   coreSource,
   'function _tmCaptureEndTurnObject(',
   'async function _tmFinalizeEndTurnTransaction('
 );
-vm.runInContext(warWeightSlice + '\n' + endWarSlice + '\n' + transactionSlice, context, {
+vm.runInContext(warfareSource + '\n' + transactionSlice, context, {
   filename: 'round19-war-runtime.js'
 });
 
@@ -145,7 +129,7 @@ context._tmRequestDeferredDesktopAutoSaveFlush = function() {
   return Promise.resolve({ ok: true });
 };
 const transaction = context._tmCaptureEndTurnTransaction();
-context.endWar('war-txn');
+context.CasusBelliSystem.endWar('war-txn');
 check(context.GM.activeWars.length === 0
   && context.WarWeightSystem.hasTruce('甲', '乙') === true,
   'real endWar removes the war and records a world-owned truce');

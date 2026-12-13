@@ -77,6 +77,7 @@ ctx.TM.FactionActionEngine = {
   formatActionContractForPrompt() { return 'ACTION_CONTRACT\n- diplomacy: required=targetFaction,relationDelta'; }
 };
 vm.createContext(ctx);
+require('./lib-faction-views-runtime').install(ctx);
 vm.runInContext(src, ctx, { filename:'tm-three-systems-ui.js' });
 ctx.openForcesRelationsPanel('后金');
 assert(captured && captured.title === '势力天平', 'panel did not open expected modal');

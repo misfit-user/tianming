@@ -4,7 +4,7 @@
 //  第七轮记债(2026-07-08)：威胁值/borderRisk 只涨不咬——敌强边虚多年·从不真出一支入侵军·
 //  「威胁高→南侵」始终停在文案层。修法与民变实体镜像同范式：**确定性具象化·非随机**——
 //  玩家领内 leaf.borderRisk ≥ 70 连续 3 回合(streak 记在 leaf 上·tm-border-risk 每回合重算 risk)
-//  → 最强敌对势力(playerRelation<-50·民变成了势力也算——成势后就是普通势力，11-21 删旧去掉旧三件套义军的排除)具象化
+//  → 最强敌对势力(对观察方关系低于 -50·民变成了势力也算——成势后就是普通势力，11-21 删旧去掉旧三件套义军的排除)具象化
 //  一支入侵军入 GM.armies(faction=敌方·驻该 leaf)——军事系统/junqing/AI 推演自然看见并接战。
 //  每势力同时至多一支·每回合至多新出一支(最险 leaf)·撤军=风险<40 连续2回合(饱掠而归)或
 //  军被打散(soldiers≤0)·撤后该势力 6 回合冷却。战斗归既有军事系统·本层只管「出现/撤走」。
@@ -31,7 +31,7 @@
   function _hostilesOf(G) {
     return (G.facs || []).filter(function (f) {
       if (!f) return false;
-      return (Number(f.playerRelation) || 0) < -50;
+      return global.TM.Factions.relationTo(f,G) < -50;
     });
   }
 
@@ -52,8 +52,7 @@
 
   // ═══ 批己·议和接线（治「demand terms 只落事件簿·与 endWar 两线不连·议和名存实亡」）═══
   function _playerFacName(G) {
-    return (global.P && (global.P.playerFactionName || (global.P.playerInfo && global.P.playerInfo.factionName)))
-      || (G && (G.playerFactionName || G.playerFaction)) || '本朝';
+    return _tmPlayerFactionName(G,global.P);
   }
   // demand 银额派生：AI 报的结构化 silver 优先(clamp 0-300000·含明确 0=纯撤军白和)；
   //   无结构化银额但 terms 含贡银语义(币/银/贡/岁/金帛/赂)→派生默认=strength*600 夹 8000-120000(照 _wdEnvoyDecision:838 岁币先例)；
@@ -100,6 +99,7 @@
     G = G || global.GM; opts = opts || {};
     if (!G || !facName) return { ok: false };
     var playerFac = opts.playerFac || _playerFacName(G);
+    if (!playerFac || playerFac === facName) return {ok:false,reason:'议和缺少可辨的另一方'};
     var silver = Math.max(0, Math.round(Number(opts.silver) || 0));
     // ① 支付预检（先于一切·余额不足→原子拒绝·不产生任何副作用·会话由 wendui 保持 open）
     if (silver > 0 && !_spendGuoku(G, silver, '议和贡银·' + facName)) {
@@ -112,7 +112,7 @@
         var war = (G.activeWars || []).find(function (w) {
           return w && ((w.attacker === playerFac && w.defender === facName) || (w.attacker === facName && w.defender === playerFac));
         });
-        if (war) { global.CasusBelliSystem.endWar(war.id); res.endedWar = true; }
+        if (war) { global.CasusBelliSystem.endWar(war); res.endedWar = true; }
       }
     } catch (_) {}
     var a = _activeInvasionOf(G, facName);
@@ -234,10 +234,10 @@
     parsed.moves.slice(0, 6).forEach(function (mv) {
       if (!mv || !mv.type) return;
       try {
-        var fac = (G.facs || []).find(function (f) { return f && f.name === mv.fac; });
+        var fac = _relationEndpoint(G,mv.fac);
         switch (String(mv.type)) {
           case 'invade': {
-            if (!fac || (Number(fac.playerRelation) || 0) >= -50) { blocked++; return; }  // 宪法：非敌对不得入寇
+            if (!fac || !(global.TM.Factions.relationTo(fac,G) < -50)) { blocked++; return; }  // 宪法：非敌对不得入寇
             if (_activeInvasionOf(G, fac.name)) { blocked++; return; }                     // 一国一军
             if ((fac._invCooldownUntil || 0) > turn) { blocked++; return; }                // 冷却
             var leaf = leafByName(mv.target);
@@ -305,7 +305,7 @@
       '【朝廷】' + (G.eraName || '') + '·T' + (G.turn || 0) + '·皇威' + ((G.huangwei && G.huangwei.index) || '?')];
     hostiles.forEach(function (f) {
       var act = _activeInvasionOf(G, f.name);
-      lines.push('【' + f.name + '】强' + (f.strength || '?') + '·与朝廷关系' + (f.playerRelation || '?')
+      lines.push('【' + f.name + '】强' + (f.strength || '?') + '·对己方关系' + global.TM.Factions.relationTo(f,G)
         + ((f._invCooldownUntil || 0) > (G.turn || 0) ? '·新败方归(冷却)' : '')
         + (act ? ('·已有犯边之师驻' + act.location + '(兵' + act.soldiers + ')') : ''));
     });

@@ -361,9 +361,7 @@ function _tmStartRepairRuntimeData(sid, sc, reason) {
       GM.facs = facRows.map(function(f) {
         var copy = _tmStartClone(f);
         if (copy && typeof copy === 'object') {
-          if (!copy.vassals) copy.vassals = [];
           if (copy.liege === undefined) copy.liege = null;
-          if (copy.tributeRate === undefined) copy.tributeRate = 0.3;
           if (!copy.territories) copy.territories = [];
         }
         return copy;
@@ -1243,6 +1241,14 @@ function _tmStartCloneScenarioRows(rows, sid) {
   });
 }
 
+// 预置奏疏的缺省收件日是开局（包括已过几回合才读入的旧档），不能借读档重发已批旧折。
+function _tmNormalizeOpeningMemorial(m, sid) {
+  if (!m || !sid || m._sid !== sid) return;
+  if (!m.status && (m.turn == null || m.turn === 1) && !m.reply && !m.response && !m.approved &&
+      !m.resolved && !m.archived && !m._commitApplied && !m._invalidPresenter) m.status = 'pending';
+  if (m.turn == null && (m.status === 'pending' || m.status === 'pending_review')) m.turn = 1;
+}
+
 function doActualStart(sid, requestToken){
   if (!_tmStartRequestCurrent(requestToken)) return;
   // 每次开新局先废止上一局仍在飞行中的 AI 预热结果。
@@ -1585,7 +1591,13 @@ function doActualStart(sid, requestToken){
     }
     if(Array.isArray(sc.memorials)){
       GM.memorials = (GM.memorials||[]).filter(function(x){return x && x._sid!==sid;});
-      sc.memorials.forEach(function(x){var c=deepClone(x); c._sid=sid; GM.memorials.push(c);});
+      sc.memorials.forEach(function(x){
+        if (!x || typeof x !== 'object') return;
+        var c = deepClone(x);
+        c._sid = sid;
+        _tmNormalizeOpeningMemorial(c, sid);
+        GM.memorials.push(c);
+      });
     }
     if(Array.isArray(sc.openingLetters)){
       // 鸿雁运行时读 GM.letters；开场书信 openingLetters 是其开局来源。打 sid·幂等。
@@ -1629,20 +1641,16 @@ function doActualStart(sid, requestToken){
   // 存储公式/关联规则供AI参考（不做程序层面的计算）
   GM._varFormulas = P._varFormulas || [];
   (P.relations||[]).filter(function(r){return r.sid===sid;}).forEach(function(r){GM.rels[r.name]=deepClone(r);});
-  // 加载势力间关系矩阵
-  GM.factionRelations = deepClone(sc.factionRelations || P.factionRelations || []);
-  if (!GM.factionRelationsMap) GM.factionRelationsMap = {};
-  if (typeof syncFactionRelationsFromList === 'function') syncFactionRelationsFromList(GM.factionRelations);
   GM.chars=(P.characters||[]).filter(function(c){return c.sid===sid;}).map(function(c){return deepClone(c);});
   GM.facs=(P.factions||[]).filter(function(f){return f.sid===sid;}).map(function(f){
     var faction = deepClone(f);
     // 初始化封臣系统字段
-    if (!faction.vassals) faction.vassals = [];
     if (!faction.liege) faction.liege = null;
-    if (!faction.tributeRate) faction.tributeRate = 0.3;
     if (!faction.territories) faction.territories = [];
     return faction;
   });
+  // 名册就绪才解编号。剧本只导入一次，反向有明载的数不能被正向覆盖。
+  syncFactionRelationsFromList(deepClone(sc.factionRelations || P.factionRelations || []));
   // 人物 factionId ↔ faction 名串 双向同步根治（跨剧本通用）。
   // 此前人物只有 faction 中文名串、无 factionId，引擎各处用 c.faction===f.name 关联→势力一改名/编辑器细化命名，
   // 人物名串就对不上、沦为孤儿（如"大越·李朝"vs"大越李朝"差一个中点）。根治：factionId 为稳定真相源——
@@ -1726,23 +1734,8 @@ function doActualStart(sid, requestToken){
     return army;
   });
   // 应用编辑器预设的封臣关系
-  if (P.vassalSystem && P.vassalSystem.vassalRelations && P.vassalSystem.vassalRelations.length > 0) {
-    P.vassalSystem.vassalRelations.forEach(function(rel) {
-      var vassalFac = GM.facs.find(function(f) { return f.name === rel.vassal; });
-      var liegeFac = GM.facs.find(function(f) { return f.name === rel.liege; });
-      if (vassalFac && liegeFac) {
-        vassalFac.liege = rel.liege;
-        vassalFac.tributeRate = rel.tributeRate || 0.3;
-        if (rel.vassalType) vassalFac.vassalType = rel.vassalType;
-        if (!liegeFac.vassals) liegeFac.vassals = [];
-        if (liegeFac.vassals.indexOf(rel.vassal) === -1) liegeFac.vassals.push(rel.vassal);
-        if (rel.loyalty !== undefined) {
-          var vRuler = GM.chars.find(function(c) { return c.faction === rel.vassal && (c.position === '\u541B\u4E3B' || c.position === '\u9996\u9886'); });
-          if (vRuler) vRuler.loyalty = rel.loyalty;
-        }
-      }
-    });
-  }
+  TM.Vassals.seed(GM,P);
+
   // 应用编辑器预设的角色头衔
   if (P.titleSystem && P.titleSystem.characterTitles && P.titleSystem.characterTitles.length > 0) {
     P.titleSystem.characterTitles.forEach(function(ct) {
@@ -1767,6 +1760,7 @@ function doActualStart(sid, requestToken){
   // GM 没有对应数组→处理器/AI 被迫读 P 库→玩绍宋时会看到/触发天启的「魏忠贤自缢」等剧本事件。此处给当前局
   // 建一份只含本剧本的干净副本·让 gameplay 只读 GM(单剧本世界)·不再伸手进多剧本的 P 库。
   GM.rigidHistoryEvents=(P.rigidHistoryEvents||[]).filter(function(e){return e&&e.sid===sid;}).map(function(e){return deepClone(e);});
+  if (typeof _tmSeedHistoryBackground === 'function') _tmSeedHistoryBackground(GM, P);
   // 史实锚点(认知背景·非强制剧情)：本剧本关键人物的史实原线结局(sc.histAnchors)装入 GM.histAnchors 单剧本干净副本·
   // 只作 AI 分歧账(_buildTemporalConstraint)的背景素养——读锚点·不杀人。与刚性史事(强制剧情死·已从官方剧本删)分家：
   // 平行历史下「强制剧情死·认知背景活」。工坊老剧本/无此键的剧本→空数组·全程无害。
@@ -2008,6 +2002,9 @@ function doActualStart(sid, requestToken){
     }
   })();
 
+  // 原生和普通开局都先认实际所属，再吸收旧数据。换扮无需再迁。
+  TM.Factions.migratePerspective(GM,P);
+  TM.Vassals.refresh(GM,P);
   // 初始化家族注册表 + 从剧本加载 sc.families（根治）。
   // 此前仅初始化空对象·剧本定义的 families 数组从不加载→updateFamilyRenown/GM.families[name] 消费恒空。
   // 补后所有剧本一致·向后兼容：无 sc.families 则不变；已存在的 name 不覆盖。

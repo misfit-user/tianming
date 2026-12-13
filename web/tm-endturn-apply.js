@@ -480,8 +480,7 @@
     if (typeof CasusBelliSystem === 'undefined' || typeof WarWeightSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
     var pacts = TreatySystem.between(row.attacker, row.defender), truceUntil = WarWeightSystem.truceUntil(row.attacker, row.defender);
     if ((pacts.length || truceUntil) && !row.breach) return 'breach not declared';
-    if (pacts.some(function(t) { return t.id == null || t.id === ''; })) return 'pact without id';
-    pacts.forEach(function(t) { TreatySystem.breakTreaty(t.id, row.attacker); });
+    pacts.forEach(function(t) { TreatySystem.breakTreaty(t, row.attacker); }); // 照那份约本身毁（旧档有记同一编号的几份）
     if (truceUntil) {
       WarWeightSystem.removeTruce(row.attacker, row.defender);
       addEB('\u8FDD\u7EA6', row.attacker + '\u80CC\u5F03\u4E0E' + row.defender + '\u7684\u505C\u6218\u4E4B\u671F\uFF08\u672C\u81F3\u7B2C' + truceUntil + '\u56DE\u5408\uFF09');
@@ -509,10 +508,9 @@
     if (typeof CasusBelliSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
     var wars = _tmWarsBetween(row.from, row.to);
     if (!wars.length) return 'no war between them';
-    if (wars.some(function(w) { return w.id == null || w.id === ''; })) return 'war without id';
     // 两方之间记着几场的（旧档两向各记一场的），停战期照最长的那场：endWar 每场各上一次停战、后上的盖前上的，短的先了结
     wars.sort(function(x, y) { return (Number(x.truceMonths) || 12) - (Number(y.truceMonths) || 12); });
-    wars.forEach(function(w) { CasusBelliSystem.endWar(w.id); });
+    wars.forEach(function(w) { CasusBelliSystem.endWar(w); }); // 照那场战事本身了结（旧档有记同一编号的几场）
     var side = function(name, id) { return id != null && id !== '' ? { id: id, name: name } : name; };
     var pact = TreatySystem.createTreaty('truce', side(row.from, row.fromId), side(row.to, row.toId), row.terms != null ? row.terms : { text: row.reason || '' });
     return pact ? true : 'truce pact not made';
@@ -545,8 +543,7 @@
     if (typeof TreatySystem === 'undefined') return 'treaty system unavailable';
     var pacts = TreatySystem.between(row.from, row.to).filter(function(t) { return TreatySystem.nameOf(t) === row.pact; });
     if (!pacts.length) return 'no such pact';
-    if (pacts.some(function(t) { return t.id == null || t.id === ''; })) return 'pact without id';
-    pacts.forEach(function(t) { TreatySystem.breakTreaty(t.id, row.from); });
+    pacts.forEach(function(t) { TreatySystem.breakTreaty(t, row.from); }); // 照那份约本身毁（旧档有记同一编号的几份）
     return true;
   }
   ns.landFactionPactBreak = _tmLandFactionPactBreak;

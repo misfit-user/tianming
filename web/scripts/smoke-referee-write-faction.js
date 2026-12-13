@@ -1080,12 +1080,6 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(failed({ _landFactionWarPeace: true, faction_war_peace: [{ from: '东江镇', to: '科尔沁' }] }), ['faction war peace did not apply: war system unavailable']);
     c.TreatySystem = pactBook;
     need(snap(c) === before, '世界原样');
-    // 旧档里没编号的约、战事：毁约、了结照编号找，找错了会动到别的那份，不落
-    c.GM.treaties.push({ parties: ['后金', '明'], type: 'nonaggression', typeName: '互不侵犯', active: true });
-    c.GM.activeWars[0].id = '';
-    const q = d.call({ faction: '后金', other: '明', kind: '宣战', reason: '边衅', breach: '不顾' });
-    const v = d.call({ faction: '东江镇', other: '科尔沁', kind: '讲和', reason: '和' });
-    eq([q.reason, v.reason], ['落账没收，整笔没落：宣战落账没有落下（两方之间有约没编号，毁不了）', '落账没收，整笔没落：讲和落账没有落下（战事没编号，了结不了）']);
     c.applyAITurnChanges({ faction_war_declare: [{ attacker: '土默特', defender: '科尔沁' }], faction_war_peace: [{ from: '东江镇', to: '科尔沁' }] });
     eq(wars(c), [['东江镇', '科尔沁', 'border', '边境争端', 2, 12, false]]);
   });
@@ -1232,12 +1226,11 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.w.book.size(), 0);
   });
 
-  await test('立约、毁约落账器那头自己也查：两方在交战、种类认不出、约期不对、缺约、缺两方、没有这份约、约没编号、盟约那本没装上的不落；毁约毁到半路出错，先毁的那份一并回滚；不设开关的批（过回合的主写回）落账器照旧不落', async () => {
+  await test('立约、毁约落账器那头自己也查：两方在交战、种类认不出、约期不对、缺约、缺两方、没有这份约、盟约那本没装上的不落；毁约毁到半路出错，先毁的那份一并回滚；不设开关的批（过回合的主写回）落账器照旧不落', async () => {
     const c = load();
     relWorld(c);
     c.GM.activeWars.push({ id: 'w-1', attacker: '明', defender: '后金', casusBelli: 'holy', casusBelliName: '天子讨不臣', startTurn: 3, truceMonths: 36 });
     c.TreatySystem.createTreaty('trade', '明', '科尔沁');
-    c.GM.treaties.push({ parties: ['明', '东江镇'], type: 'nonaggression', typeName: '互不侵犯', active: true }); // 旧档里没编号的约
     const before = snap(c);
     const failed = (batch) => plain(c.applyAITurnChanges(Object.assign({ _strictValidation: true, narrative: '' }, batch)).applied.failed).map((f) => f.reason);
     const make = (row) => failed({ _landFactionPactMake: true, faction_pact_make: [row] });
@@ -1246,8 +1239,8 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
       make({ from: '明', to: '科尔沁' }), make({ from: '明' })],
     [['faction pact make did not apply: at war'], ['faction pact make did not apply: pact type unknown'], ['faction pact make did not apply: bad months'],
       ['faction pact make did not apply: missing pact'], ['faction pact make did not apply: missing sides']]);
-    eq([brk({ from: '明', to: '科尔沁', pact: '同盟' }), brk({ from: '明', to: '东江镇', pact: '互不侵犯' }), brk({ to: '科尔沁', pact: '互市' })],
-      [['faction pact break did not apply: no such pact'], ['faction pact break did not apply: pact without id'], ['faction pact break did not apply: missing sides']]);
+    eq([brk({ from: '明', to: '科尔沁', pact: '同盟' }), brk({ to: '科尔沁', pact: '互市' })],
+      [['faction pact break did not apply: no such pact'], ['faction pact break did not apply: missing sides']]);
     const book = c.TreatySystem;
     c.TreatySystem = undefined;
     eq([make({ from: '明', to: '科尔沁', pact: 'alliance' }), brk({ from: '明', to: '科尔沁', pact: '互市' })],
@@ -1263,7 +1256,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     const r = d.call({ faction: '明', other: '科尔沁', kind: '毁约', pact: '互市', reason: '闭关' });
     c.TreatySystem.breakTreaty = breakOne;
     need(!r.ok && /册籍污损/.test(r.reason), r.reason);
-    eq(half, ['broken', '', '']);
+    eq(half, ['broken', '']);
     need(snap(c) === twice, '世界原样');
     eq(d.w.book.size(), 0);
     // 不设开关的批：这两个字段落账器不认（落账器照旧整理别的几格，约那本不动）
@@ -1274,6 +1267,26 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
 
   // 宗藩（封臣那本）：照天启开局的样子摆——剧本给的宗藩只记宗主、贡率、名目（样子没记，封臣那本当封臣）
   const bonds = (c, ...names) => names.map((n) => { const f = fac(c, n); return [f.liege || null, f.relationType || null, f.vassalType || null, f.tributeRate == null ? null : f.tributeRate, plain(f.vassals || [])]; });
+  await test('旧档的战事、约有记同一编号的、没编号的：讲和、毁约、背约开战照两方之间的那几场、那几份落，不落到别家头上，没编号的也落得了（Codex 12-13 审出）', async () => {
+    const c = load();
+    relWorld(c);
+    c.GM.activeWars.push(
+      { id: 'w-1', attacker: '后金', defender: '科尔沁', casusBelli: 'none', casusBelliName: '无端开衅', startTurn: 2, truceMonths: 12 },
+      { id: 'w-1', attacker: '后金', defender: '明', casusBelli: 'none', casusBelliName: '无端开衅', startTurn: 3, truceMonths: 12 },
+      { attacker: '明', defender: '后金', casusBelli: 'none', casusBelliName: '无端开衅', startTurn: 1, truceMonths: 12 }); // 旧档两向各记一场、没编号的
+    c.GM.treaties = [
+      { id: 't-1', type: 'alliance', typeName: '同盟', parties: ['明', '东江镇'], startTurn: 1 },
+      { id: 't-1', type: 'trade', typeName: '互市', parties: ['东江镇', '土默特'], startTurn: 1 },
+      { id: 't-1', type: 'trade', typeName: '互市', parties: ['土默特', '科尔沁'], startTurn: 1 },
+      { type: 'trade', typeName: '互市', parties: ['土默特', '东江镇'], startTurn: 2 }]; // 没编号的
+    const d = direct(c, 'diplomacy');
+    need(d.call({ faction: '明', other: '后金', kind: '讲和', reason: '己巳议和' }).changed);
+    eq([wars(c).map((w) => w.slice(0, 2)), c.WarWeightSystem.truceUntil('后金', '科尔沁')], [[['后金', '科尔沁']], 0]);
+    need(d.call({ faction: '东江镇', other: '土默特', kind: '毁约', pact: '互市', reason: '断市' }).changed);
+    need(d.call({ faction: '科尔沁', other: '土默特', kind: '宣战', breach: '科尔沁不顾互市', reason: '争牧地' }).changed);
+    eq(pacts(c).slice(0, 4), [['同盟', true, '', ''], ['互市', false, 'broken', '东江镇'], ['互市', false, 'broken', '科尔沁'], ['互市', false, 'broken', '东江镇']]);
+  });
+
   function bondWorld(c) {
     Object.assign(fac(c, '科尔沁'), { liege: '后金', tributeRate: 0.1, vassalType: '联姻盟友' });
     Object.assign(fac(c, '东江镇'), { liege: '明', relationType: 'fanzhen', tributeRate: 0.2 });

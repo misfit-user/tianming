@@ -4666,8 +4666,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "586d25955b96cc4e1ccf83ce571f30f704fbcfa273f2353da65e400f3989bf87",
-      "size": 343279
+      "sha256": "d51356a8861c32293a07e0e3eec4755e71ce48d21b5322e52668f9649ad8ba1c",
+      "size": 343170
     },
     {
       "path": "tm-endturn-core.js",
@@ -4961,8 +4961,8 @@
     },
     {
       "path": "tm-feudal-warfare.js",
-      "sha256": "f90a75b7fbe793fc073a4b9f7f493b24f7b06fbabe3bdac17d1f09b6b0d0afa8",
-      "size": 60635
+      "sha256": "3f9f4a7c56838a3290246b2cddabaa8c0b0994d81216b64777918635bc2daa03",
+      "size": 61111
     },
     {
       "path": "tm-feudal.js",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "tm-referee-write-faction.js",
-      "sha256": "93640e1b0c81cd47568e7233fe7a86740510ca8d2f05a5acd5e9c514eab26237",
-      "size": 83278
+      "sha256": "a2e6d9b1b7418ad897c6ffbe697d590753b853f4baac51a28bd4f225a4af9c2d",
+      "size": 83160
     },
     {
       "path": "tm-referee-writes.js",
@@ -6226,7 +6226,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "3ebb01f8ed54db5b6dc27b7891e7f54cd3f7fd0317db77830a09a68d038d5c90",
+      "sha256": "b314a355e63f6a19b83a58ddbff1e25724bb20d48cc36e9d676476c735665e7a",
       "size": 170748
     },
     {

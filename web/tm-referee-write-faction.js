@@ -93,8 +93,7 @@
     'vassal changes did not apply': '封臣落账没有落下', 'vassal changes pipeline unavailable': '封臣落账没装上',
     // 落账回的为什么没落（「…did not apply: 为什么」冒号后那段）
     'missing sides': '缺两方', 'war system unavailable': '战事、盟约那本没装上', 'breach not declared': '有约、在停战期内，没写背约',
-    'pact without id': '两方之间有约没编号，毁不了', 'declare war failed': '宣战没落下', 'no war between them': '两方之间没有战事',
-    'war without id': '战事没编号，了结不了', 'truce pact not made': '停战之约没立成',
+    'declare war failed': '宣战没落下', 'no war between them': '两方之间没有战事', 'truce pact not made': '停战之约没立成',
     'missing pact': '缺约', 'treaty system unavailable': '盟约那本没装上', 'at war': '两方在交战', 'bad months': '约期不对',
     'pact type unknown': '约的种类认不出', 'no such pact': '两方之间没有这份约',
     'missing action': '缺哪件', 'missing vassal': '缺藩属', 'vassal system unavailable': '封臣那本没装上', 'vassal unknown': '藩属认不出',

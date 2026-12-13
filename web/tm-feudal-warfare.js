@@ -500,7 +500,8 @@ var CasusBelliSystem = (function() {
    * 结束战争：添加停战期
    */
   function endWar(warId) {
-    var idx = (GM.activeWars||[]).findIndex(function(w){return w.id===warId;});
+    // 传那场战事本身的照它认：旧档有几场记同一编号的，照编号只认得到头一场，会了结到别家头上；没编号的也了结得了
+    var idx = warId && typeof warId === 'object' ? (GM.activeWars||[]).indexOf(warId) : (GM.activeWars||[]).findIndex(function(w){return w.id===warId;});
     if (idx < 0) return;
     var war = GM.activeWars[idx];
     // 添加停战
@@ -677,7 +678,8 @@ var TreatySystem = (function() {
    * 违约/废除条约
    */
   function breakTreaty(treatyId, breakerName) {
-    var idx = _treaties().findIndex(function(t){return t.id===treatyId;});
+    // 传那份约本身的照它认：旧档有几份记同一编号的，照编号只认得到头一份，会毁到别家头上；没编号的也毁得了
+    var idx = treatyId && typeof treatyId === 'object' ? _treaties().indexOf(treatyId) : _treaties().findIndex(function(t){return t.id===treatyId;});
     if (idx < 0) return;
     var treaty = GM.treaties[idx];
     var parties = _treatyParties(treaty);

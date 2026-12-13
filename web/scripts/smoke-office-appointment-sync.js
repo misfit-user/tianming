@@ -88,6 +88,7 @@ function runtimeChars(rows) {
   });
 }
 
+load('tm-office-holder-state.js');
 load('tm-office-system.js');
 load('tm-endturn-edict.js');
 load('tm-endturn-prep.js');

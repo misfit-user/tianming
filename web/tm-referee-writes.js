@@ -241,7 +241,7 @@
   }
   THINGS.fac = function(ref) { var f = find('fac', ref); return f.it ? { key: keyOfFac(f.it), text: nowOfFaction(f.it) } : null; };
   // 军（军务一，推2b-3）：「army:编号」（没编号的用名字）。现值写驻地、去处（在途的写往哪、约几日到，受阻的写为敌所阻），
-  // 整顿那几样（军务三），所属、主帅在称呼里；没了的写怎么没的。兵数等军务二加
+  // 整顿那几样（军务三），要经军令的写传令经谁、候复的令（军令回报），所属、主帅在称呼里；没了的写怎么没的。兵数等军务二加
   function keyOfArmy(a) { return 'army:' + str(a.id != null ? a.id : a.name); }
   // 军没了：「军没了」现有五种记法（覆没 destroyed，溃散 disbanded 或 state 记 disbanded，降 state 记 surrendered，从册里删掉的
   // 认不出），兵数记成 0、什么也没标的（电脑自算的仗打光了）也算没了。没了回一句，没没回空串
@@ -265,6 +265,43 @@
     if (o) return '正往' + str(o.toName) + (o.blocked ? '，为敌所阻（敌驻' + str(o.blocked.regionName) + '），止步待命' : '，约 ' + M.daysLeft(o) + ' 日到');
     return str(a.destination) ? '正往' + str(a.destination) : '';
   }
+  // 军令承接（军令回报那刀）：晚唐那样的军（commandChain.mode 是 receipt）调兵、换帅、改隶要发令、候军中回报。令记在军令承接那本
+  // （tm-command-authority.js，GM.commandOrders），照 armyId（军的编号，没编号的用名字）认是哪支军的；候复的是 pending、delayed、refused
+  // （请缓、拒绝了的还能再回报）
+  function ordersOf(a) {
+    var id = a.id || a.name;
+    return (world().commandOrders || []).filter(function(o) { return o && o.armyId === id; });
+  }
+  function openOrder(o) { return !!o && ['pending', 'delayed', 'refused'].indexOf(o.status) >= 0; }
+  // 令里要办的事（requested，照军令承接那本记的键）说成一句；没写明的回空串
+  function askOf(req) {
+    req = req || {};
+    var out = [];
+    if (req.destination) out.push('拟调往' + str(req.destination));
+    if (req.commander !== undefined) out.push('拟以' + (str(req.commander) || '另员') + '领军');
+    if (req.location || req.garrison) out.push('拟改驻' + str(req.location || req.garrison));
+    if (req.commandHandoverTo) out.push('拟向' + str(req.commandHandoverTo) + '交出军令、籍簿');
+    if (req.faction) out.push('拟改隶' + str(req.faction));
+    return out.join('，');
+  }
+  // 一道令：「〔令号〕拟调往甲城（第 6 回合起才有回书）」；请缓、拒绝的写军中回书。给了军（a）的，发令以后掌兵的人、主帅、去处、
+  // 驻地或所属变了的（军令承接那本照发令时记的 basis 比），写明回报即作废
+  function orderText(o, a) {
+    var ask = askOf(o.requested) || '没写明要办什么（' + str(o.text).slice(0, 40) + '）', turn = Number(world().turn || 1), at = Number(o.replyNotBeforeTurn) || turn;
+    var how = o.status === 'delayed' ? '军中请缓：「' + str(o.report).slice(0, 60) + '」' : o.status === 'refused' ? '军中拒不奉行：「' + str(o.report).slice(0, 60) + '」' :
+      turn < at ? '使者在途，第 ' + at + ' 回合起才有回书' : '候军中回报';
+    var CA = global.TM && global.TM.CommandAuthority;
+    if (a && openOrder(o) && CA && typeof CA.basis === 'function' && o.basis !== CA.basis(a)) how += '；发令以后掌兵的人、主帅、去处、驻地或所属有变，回报即作废';
+    return '〔' + str(o.id) + '〕' + ask + '（' + how + '）';
+  }
+  // 现值里写：传令经谁（掌兵的人），候复的令。不经军令的军回空串
+  function commandOf(a) {
+    var CA = global.TM && global.TM.CommandAuthority;
+    if (!CA || typeof CA.enabled !== 'function' || !CA.enabled(a)) return '';
+    var hs = CA.holders(a), open = ordersOf(a).filter(openOrder);
+    return '；要经军令：' + (hs.length ? '传令掌兵 ' + hs.map(function(h) { return str(h.name) + (h.title ? '（' + str(h.title) + '）' : ''); }).join('、') : '掌兵的人都已不在，军令传不到') +
+      (open.length ? '；候复的令 ' + open.map(function(o) { return orderText(o, a); }).join('；') : '');
+  }
   // 整顿那几样（军务三）：士气、训练、补给、军心。掌控先不写：剧本里掌控、私兵度两份各写各的，落账一改掌控就照补数改写私兵度，
   // 等军的旧账那边归一（docs/jun-jiuzhang-20261213/prompt.md A4）。没记的写未记（落账照它自己的缺省起算）
   var ARMY_STATS = [{ key: 'morale', label: '士气' }, { key: 'training', label: '训练' }, { key: 'supply', label: '补给' }, { key: 'loyalty', label: '军心' }];
@@ -273,7 +310,7 @@
   function statsOf(a) { return ARMY_STATS.map(function(s) { var v = numOf(a[s.key]); return s.label + (v == null ? '未记' : ' ' + v); }).join('，'); }
   function nowOfArmy(a) {
     var gone = armyGone(a), go = gone ? '' : marchOf(a);
-    return armyLabel(a, true) + '：' + (gone || whereOf(a) + (go ? '，' + go : '') + '；' + statsOf(a));
+    return armyLabel(a, true) + '：' + (gone || whereOf(a) + (go ? '，' + go : '') + '；' + statsOf(a) + commandOf(a));
   }
   THINGS.army = function(ref) { var f = find('army', ref); return f.it ? { key: keyOfArmy(f.it), text: nowOfArmy(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
@@ -437,7 +474,8 @@
     facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, isPlayerFac: isPlayerFac, pairKey: keyOfPair, relationOf: relationOf,
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
-    armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf };
+    armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
+    ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪

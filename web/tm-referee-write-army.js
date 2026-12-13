@@ -2,7 +2,7 @@
 //
 // 军一组两个写口：army（一支军的事）、battle（一场仗，往后那刀）（规划稿推2b-3「军怎么拆」）。army 一个写口，几种按刀加，同和战：
 // 参数的样子各种一样（哪支军、哪种、缘由），其余看哪种要，写口查；别几种的参数写了的不落。这里有军务一：调往、换帅、改隶；
-// 军务三：整顿。
+// 军务三：整顿；军令回报：回报。
 // 各方的军一样对待，玩家那一方也照这个写口办。
 //
 // 落法：折成 army_changes 的一条，经 applyAITurnChanges 在一次原子写里落。落账器那段 army_changes（诏令、奏疏、问对、朝会的输出
@@ -22,10 +22,20 @@
 //     2、5、10、18），写进 morale_delta 这几个增减，落账照增减落、到 0、100 为止；记的已到顶、到底的那一样没有改动。同一件下
 //     同一支军同一样同方向已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明。掌控先不开：剧本里掌控、私兵度两份
 //     各写各的，落账一改掌控就照补数改写私兵度，等军的旧账那边归一（docs/jun-jiuzhang-20261213/prompt.md A4）。
-// 没了的军（覆没、溃散、降、兵数记成 0 的）不落。军令承接的军（晚唐，commandChain.mode 是 receipt：调兵、换帅、改隶要发令、
-// 候军中回报）调往、换帅、改隶这三种先不落，回执写明，军令回报那刀接上（落账那段碰上它只立一道候复的令、不调不换，写口这里
-// 先拦下）；整顿不经军令（军令承接那本只管主帅、去处、驻地、所属），照落。
-// 先看后写的现值是「军」一类（键照编号）：驻地、去处、整顿那几样，所属、主帅在称呼里；换帅另看新主帅。
+// 没了的军（覆没、溃散、降、兵数记成 0 的）不落。
+// 军令承接的军（晚唐，commandChain.mode 是 receipt：调兵、换帅、改隶要发令、候军中回报；tm-command-authority.js）：
+//   调往、换帅、改隶照上面认过以后，落账那段不调不换，立一道候复的令（GM.commandOrders），回执写令号、经谁传达、第几回合起
+//     才有回书（照军上记的使程折回合）。同样的令已在候复的没有改动；有一道没写明要办什么的（诏书里只说调某军），照这笔定明
+//     （军令承接那本的规矩）。掌兵的人都不在了（殁、被俘、改投别方）的不落：令传不到，要先另定承命之人（写口眼下还不办）。
+//   回报：军中对一道令怎么回，照掌兵的人的性情、利害定——奉行（照令办：落账那段调、换、改隶，令记作已奉行）、请缓（令仍候复，
+//     可再回报）、拒绝（令记作未奉行，回心转意可再回报）；回书写进令里。经落账那段的 commandReceipt 落，掌兵的人全数具名。
+//     回书之期没到的不落；奉行的照现状再认一遍，办不成的不落（军中不办就回拒绝）；令发出以后掌兵的人、主帅、去处、驻地、所属
+//     变了的，回报时令作废（军令承接那本的规矩），回执写明、要办就重发。没写明要办什么的令、要交出军籍的令、几样并在一道的令
+//     写口眼下不回；拟任的主将殁了、下狱、被俘的令，军令承接那本怎么回都落不下、也作废不了（军的旧账），写口拦下。
+//   眼下要经军令的军，谁下的令都立候复的令（落账那段不传下令的人）；掌兵的本人亲自下令照办，下一刀接。
+//   整顿不经军令（军令承接那本只管主帅、去处、驻地、所属），照落。
+// 先看后写的现值是「军」一类（键照编号）：驻地、去处、整顿那几样、要经军令的写传令经谁和候复的令，所属、主帅在称呼里；
+// 换帅另看新主帅。
 // 落账器那段不传本回合的变动表（recordChange），过回合的回写那段传；裁判接进管线（推3）时再看要不要补。
 // 结案核不做：校验器现在的扫法扫不到调兵、换帅。
 (function(global) {
@@ -34,12 +44,16 @@
   var Referee = TM.Referee = TM.Referee || {};
   if (!Referee.Writes) throw new Error('tm-referee-write-army.js 要装在 tm-referee-writes.js 之后');
 
-  var KINDS = ['调往', '换帅', '改隶', '整顿'];
+  var KINDS = ['调往', '换帅', '改隶', '整顿', '回报'];
   // 要经军令承接的几种（tm-command-authority.js 的 FIELDS：主帅、去处、驻地、所属）
   var ORDERED = ['调往', '换帅', '改隶'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { destination: ['调往'], commander: ['换帅'], to: ['改隶'], items: ['整顿'], again: ['整顿'] };
+  var OWN = { destination: ['调往'], commander: ['换帅'], to: ['改隶'], items: ['整顿'], again: ['整顿'], order: ['回报'], decision: ['回报'], report: ['回报'] };
   var WAY = { '升': 1, '降': -1 };
+  // 回报：军中怎么回，折成军令承接那本 commandReceipt.decision 的三样
+  var DECIDE = { '奉行': 'accepted', '请缓': 'delayed', '拒绝': 'refused' };
+  // 令里记的那一样（军令承接那本 requested 的键）是哪种、照哪个参数再认一遍
+  var ASKS = { destination: { kind: '调往', input: 'destination' }, commander: { kind: '换帅', input: 'commander' }, faction: { kind: '改隶', input: 'to' } };
   // 落账回的为什么没落（applyAIArmyChange 回的 reason，「…: 名字」冒号前那段），说成中文；认不得的照原样
   var SAID = { 'army not found': '认不出这支军', 'missing army name': '缺军名', 'commander not found': '认不出新主帅', 'commander is dead': '新主帅已殁',
     'army change rejected': '改军没落下', 'conflicting commander mirrors': '主帅写了几个不一样的' };
@@ -71,6 +85,11 @@
     return f.destroyed ? '已覆灭' : !kit.isPlayerFac(f) && s != null && s <= 0 ? '实力已是 0，照规矩算已覆灭' : '';
   }
   function armyApi() { return global.TM && global.TM.AIChange && global.TM.AIChange.Army; }
+  // 军令承接那本（tm-command-authority.js）；没装上回 null（落账那段碰上要经军令的军就不收，回执照它说）
+  function commandApi() {
+    var CA = global.TM && global.TM.CommandAuthority;
+    return CA && typeof CA.enabled === 'function' && typeof CA.holders === 'function' && typeof CA.basis === 'function' ? CA : null;
+  }
   // 落账了以后再认一遍（落账器在一次原子写里落，认对象照编号认回来）
   function againOf(kit, a) { var at = kit.find('army', a.id != null ? a.id : a.name); return at.it || a; }
 
@@ -92,17 +111,18 @@
     }
     var gone = kit.armyGone(a);
     if (gone) return stop(kit.armyLabel(a, true) + gone + '，' + kind + '不落');
-    var CA = global.TM && global.TM.CommandAuthority;
-    if (ORDERED.indexOf(kind) >= 0 && CA && typeof CA.enabled === 'function' && CA.enabled(a)) {
-      return stop(kit.armyLabel(a, true) + '调兵、换帅、改隶要经军令：发令、候军中回报（军令承接）。这几种眼下还不落');
+    var CA = commandApi(), ordered = !!CA && CA.enabled(a);
+    if (kind === '回报' && !ordered) return stop(kit.armyLabel(a, true) + '不经军令承接，没有候复的令，回报不落');
+    if (ordered && (kind === '回报' || ORDERED.indexOf(kind) >= 0) && !CA.holders(a).length) {
+      return stop(kit.armyLabel(a, true) + '掌兵的人都已不在（殁、被俘或改投别方），军令传不到、也没人回报；要先另定承命之人（写口眼下还不办），这笔不落');
     }
     var reason = str(input.reason);
     if (!reason) return stop('缺缘由，这笔不落');
     var look = { keys: [kit.armyKey(a)], a: a, ref: ref, kind: kind, reason: reason };
-    if (kind === '调往') return lookMarch(input, kit, look);
-    if (kind === '换帅') return lookCommander(input, kit, look);
-    if (kind === '改隶') return lookOwner(input, kit, look);
-    return lookDrill(input, kit, look);
+    if (kind === '回报') return lookReply(input, kit, look, CA);
+    var out = kind === '调往' ? lookMarch(input, kit, look) : kind === '换帅' ? lookCommander(input, kit, look) :
+      kind === '改隶' ? lookOwner(input, kit, look) : lookDrill(input, kit, look);
+    return !out.stop && ordered && ORDERED.indexOf(kind) >= 0 ? lookIssue(kit, out, CA) : out;
   }
 
   // 调往：有地块的先照行军那本算一遍路（只算不写），没有地块的照各方区划认去处
@@ -193,17 +213,130 @@
     return look;
   }
 
+  // 发令要办的那一样，照军令承接那本记 requested 的样子（主帅、所属照名字记）
+  function wantOf(look, str) {
+    return look.kind === '调往' ? { destination: look.to } : look.kind === '换帅' ? { commander: str(look.who.name) } : { faction: str(look.fac.name) };
+  }
+  // 要经军令的军：调往、换帅、改隶照常认过以后，落账那段不调不换，立一道候复的令。同样的令已在候复的（发令以后掌兵的人、主帅、
+  // 去处、驻地、所属都没变）没有改动；有一道没写明要办什么的，落账那段照这笔定明它（军令承接那本的规矩：头一道没写明的）
+  function lookIssue(kit, look, CA) {
+    var a = look.a, want = wantOf(look, kit.str), w = JSON.stringify(want), basis = CA.basis(a);
+    var open = kit.ordersOf(a).filter(kit.openOrder), now = open.filter(function(o) { return o.basis === basis; });
+    var dup = now.filter(function(o) { return JSON.stringify(o.requested || {}) === w; })[0];
+    if (dup) return same(kit.armyLabel(a, true) + '已发过同样的令' + kit.orderText(dup, a) + '，没有改动');
+    var blank = now.filter(function(o) { return !Object.keys(o.requested || {}).length; })[0];
+    look.want = want; look.blank = blank ? kit.str(blank.id) : '';
+    return look;
+  }
+
+  // 回报：军中对一道候复的令怎么回。认令（写了令号照令号，没写的要只有一道候复的）、回书之期、令里要办的是不是写口回得了的；
+  // 奉行的照现状再认一遍（照那一种的认法），办不成的不落。令发出以后掌兵的人、主帅、去处、驻地、所属变了的照落，落账那段把令作废
+  function lookReply(input, kit, look, CA) {
+    var str = kit.str, a = look.a, g = kit.world(), label = kit.armyLabel(a, true);
+    var said = str(input.decision), decision = DECIDE[said];
+    if (!decision) return stop('回报要写 decision：' + Object.keys(DECIDE).join('、') + '之一，这笔不落');
+    var report = str(input.report);
+    if (report.length < 4) return stop('回报要写 report：军中回书的话（四个字以上），这笔不落');
+    var all = kit.ordersOf(a), open = all.filter(kit.openOrder), id = str(input.order), o;
+    var listed = function() { return open.length ? '候复的令：' + open.map(function(x) { return kit.orderText(x, a); }).join('；') : '眼下没有候复的令'; };
+    if (id) {
+      o = all.filter(function(x) { return str(x.id) === id; })[0];
+      if (!o) return stop(label + '没有〔' + id + '〕这道令；' + listed() + '。这笔不落');
+    } else {
+      if (!open.length) return stop(label + '眼下没有候复的令，回报不落（先发令：调往、换帅、改隶）');
+      if (open.length > 1) return stop(label + '有 ' + open.length + ' 道' + listed() + '。order 写回的是哪一道，这笔不落');
+      o = open[0];
+    }
+    var head = '〔' + str(o.id) + '〕', ask = kit.askOf(o.requested);
+    if (o.status === 'executed') return stop(head + '已奉行' + (o.executedTurn ? '（第 ' + o.executedTurn + ' 回合）' : '') + '，回报不落');
+    if (o.status === 'superseded') return stop(head + '已作废（' + str(o.report).replace(/。$/, '') + '），回报不落；要办就照现状重发');
+    if (!kit.openOrder(o)) return stop(head + '记的是「' + str(o.status) + '」，认不得，回报不落');
+    var keys = Object.keys(o.requested || {});
+    if (!keys.length) {
+      return stop(head + '没写明要办什么（' + str(o.text).slice(0, 60) + '）：先照它发一道写明的令（调往、换帅、改隶，落账那段照它定明这道令），再回报。这笔不落');
+    }
+    var field = keys[0], value = str(o.requested[field]);
+    // 旧回写给要经军令的军写改驻（location）、交出军籍、另员领军（主帅写成空的），也立候复的令；写口眼下不回
+    if (keys.length > 1 || !ASKS[field] || !value) return stop(head + ask + '：写口眼下只回写明了的调往、换帅、改隶（一道令一样），这笔不落');
+    var turn = Number(g.turn || 1), at = Number(o.replyNotBeforeTurn) || turn;
+    if (turn < at) return stop(head + '使者尚在途中，第 ' + at + ' 回合起才有回书（眼下第 ' + turn + ' 回合）。这笔不落');
+    if (field === 'commander') {
+      // 军令承接那本：拟任的主将殁了、下狱、被俘的，这道令怎么回都落不下（照旧候复，也不作废）
+      var c = (g.chars || []).filter(function(x) { return x && (x.id === value || x.name === value); })[0];
+      if (!c || kit.dead(c) || held(c)) {
+        return stop(head + ask + '，' + (c ? kit.label(c, true) + (kit.dead(c) ? '' : '下狱、被俘') : '名册里认不出' + value) +
+          '，这道令办不成；军令承接那本眼下怎么回都落不下、也作废不了它（军的旧账），回报不落');
+      }
+    }
+    if (decision !== 'accepted' && o.status === decision && str(o.report) === report) return same(head + '军中已这样回过：「' + report + '」，没有改动');
+    look.order = o; look.said = said; look.decision = decision; look.report = report; look.field = field; look.value = value;
+    look.holders = CA.holders(a);
+    if (o.basis !== CA.basis(a) || decision !== 'accepted') return look; // 令已不合现状的，落账那段作废它
+    // 奉行：照令办之前照现状再认一遍（去处认不认得、路通不通，新主帅在不在、到得了军，改归的势力还在不在）
+    var cur = field === 'commander' ? a.commander : a[field];
+    if (str(cur) === value) return stop(head + ask + '：记的已是' + value + '，没有可办的；军中不办就回拒绝');
+    var sub = { keys: [kit.armyKey(a)], a: a, ref: look.ref, kind: ASKS[field].kind, reason: look.reason }, given = {};
+    given[ASKS[field].input] = value;
+    var act = sub.kind === '调往' ? lookMarch(given, kit, sub) : sub.kind === '换帅' ? lookCommander(given, kit, sub) : lookOwner(given, kit, sub);
+    if (act.stop) return stop(head + ask + '，照现状办不成：' + str(act.stop.text || act.stop.reason).replace(/[。，]?这笔不落$/, '') + '。军中不办就回拒绝');
+    look.keys = act.keys; look.act = act;
+    return look;
+  }
+
   function runArmy(input, kit, how) {
     var L = how.look, str = kit.str, a = L.a, row = { name: L.ref, reason: L.reason };
     var before = { label: kit.armyLabel(a, true), side: kit.facOf(a) };
-    if (L.kind === '调往') row.destination = L.to;
+    if (L.kind === '回报') { // 照令里的那一样写，连军中的回书（掌兵的人全数具名）
+      row[L.field] = L.value;
+      row.commandReceipt = { orderId: str(L.order.id), decision: L.decision, by: L.holders.map(function(h) { return h.id; }), report: L.report };
+    } else if (L.kind === '调往') row.destination = L.to;
     else if (L.kind === '换帅') row.commander = str(L.who.name);
     else if (L.kind === '改隶') row.faction = str(L.fac.name);
     else L.items.forEach(function(x) { row[x.st.key + '_delta'] = x.by; });
     var landed = kit.applyField('army_changes', JSON.parse(JSON.stringify(row)));
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
     var b = againOf(kit, a), entry = { army: { id: b.id != null ? b.id : null, name: str(b.name) }, kind: L.kind, row: row };
-    var text;
+    if (L.kind === '回报') return replied(kit, L, b, before, entry);
+    var o = L.want ? issued(kit, b, L.want) : null; // 要经军令的军：落账那段立了（或定明了）候复的令
+    return { ok: true, changed: true, text: o ? issueText(kit, L, b, o, entry) : actText(kit, L, b, before, entry), entry: entry };
+  }
+
+  // 落了以后此军这道要办那一样的候复的令（同样的头一道已在候复的写口先拦下了，这里是新立的、或照这笔定明的）
+  function issued(kit, b, want) {
+    var w = JSON.stringify(want);
+    return kit.ordersOf(b).filter(function(o) { return kit.openOrder(o) && JSON.stringify(o.requested || {}) === w; }).slice(-1)[0] || null;
+  }
+  // 发令的回执：令号、要办什么、经谁传达、第几回合起才有回书；此军另有候复的令的列出来（各道照各自的回报办）
+  function issueText(kit, L, b, o, entry) {
+    var str = kit.str, CA = commandApi(), hs = CA ? CA.holders(b) : [], turn = Number(kit.world().turn || 1), at = Number(o.replyNotBeforeTurn) || turn;
+    var days = Math.max(0, Number(b.commandChain && b.commandChain.dispatchDays) || 0), id = str(o.id), filled = !!L.blank && L.blank === id;
+    var others = kit.ordersOf(b).filter(function(x) { return kit.openOrder(x) && str(x.id) !== id; });
+    entry.order = id; entry.requested = JSON.parse(JSON.stringify(o.requested || {})); entry.replyFrom = at; entry.by = hs.map(function(h) { return str(h.name); });
+    if (filled) entry.filled = true;
+    return kit.armyLabel(b, true) + '：' + (filled ? '候复的令〔' + id + '〕原没写明要办什么，照这笔定明：' : '军令已发〔' + id + '〕，') + kit.askOf(o.requested) + '。' +
+      '军令经' + hs.map(function(h) { return str(h.name) + (h.title ? '（' + str(h.title) + '）' : ''); }).join('、') + '传达，' +
+      (turn < at ? '使程约 ' + days + ' 日，第 ' + at + ' 回合起才有回书' : '本回合就能回书') + '；军中回了写 kind 回报（奉行、请缓、拒绝）。' +
+      (others.length ? '此军另有候复的令：' + others.map(function(x) { return kit.orderText(x, b); }).join('；') + '（各道照各自的回报办）。' : '');
+  }
+  // 回报的回执：照落了以后令记的样子说——奉行的连照办的回执，请缓、拒绝的写回书，作废的写明要重发
+  function replied(kit, L, b, before, entry) {
+    var str = kit.str, o = L.order, id = str(o.id), now = kit.ordersOf(b).filter(function(x) { return str(x.id) === id; })[0] || {};
+    var head = '〔' + id + '〕', ask = kit.askOf(now.requested || o.requested), quote = '「' + L.report + '」', text;
+    entry.order = id; entry.decision = L.said; entry.status = str(now.status); entry.report = L.report;
+    if (now.status === 'executed') {
+      entry.act = {};
+      text = (L.act ? actText(kit, L.act, b, before, entry.act) : before.label + '：' + ask + '。') + '奉令' + head + '，军中回报：' + quote + '。';
+    } else if (now.status === 'superseded') {
+      text = before.label + '：' + head + ask + '作废了：发令以后掌兵的人、主帅、去处、驻地或所属有变，旧令不能照办（军令承接的规矩）；要办就照现状重发。';
+    } else if (now.status === 'delayed') text = before.label + '：' + head + ask + '，军中请缓：' + quote + '。令仍候复，可再回报。';
+    else if (now.status === 'refused') text = before.label + '：' + head + ask + '，军中拒不奉行：' + quote + '。令记作未奉行（回心转意可再回报）。';
+    else return { ok: false, reason: head + '回报落了以后，令记的是「' + str(now.status) + '」，不知落成了什么' };
+    return { ok: true, changed: true, text: text, entry: entry };
+  }
+
+  // 照办了的回执（调往、换帅、改隶、整顿）：读落了以后的实数，明细记进 entry
+  function actText(kit, L, b, before, entry) {
+    var str = kit.str, text;
     if (L.kind === '调往') {
       var M = global.TM && global.TM.ArmyMarch, o = L.plan && M ? M.activeOrder(b, kit.world()) : null;
       if (o) {
@@ -237,7 +370,7 @@
       if (cm && cm.it && kit.facOf(cm.it) !== L.fac) text += '主帅' + c + '仍记' + kit.sideOf(cm.it) + '那一方（人归哪一方另写）。';
       entry.from = before.side ? str(before.side.name) : ''; entry.to = str(L.fac.name);
     }
-    return { ok: true, changed: true, text: text, entry: entry };
+    return text;
   }
 
   Referee.Writes.define({
@@ -252,9 +385,13 @@
       '整顿：items 写几样，每样写哪样（' + Referee.Writes.ARMY_STATS.join('、') + '）、往哪边动（升、降）、动多少（轻、中、重、极，折成增减 2、5、10、18），' +
       '到 0、100 为止，已到顶、到底的那一样没有改动；同一件下同一支军同一样同方向已落过一笔的，再写先不落（疑似重复），' +
       '真是另一笔在 again 写明缘由。掌控眼下不在这里改。' +
+      '要经军令的军（现值写「要经军令」：调兵、换帅、改隶要发令、候军中回报）：调往、换帅、改隶照上面认过以后不调不换，立一道候复的令，' +
+      '回执写令号、经谁传达、第几回合起才有回书；同样的令已在候复的没有改动；整顿不经军令，照落。' +
+      '回报：回书之期到了，照掌兵的人的性情、利害定军中怎么回——decision 写奉行、请缓、拒绝，report 写军中回书的话（四个字以上），' +
+      'order 写令号（只有一道候复的可缺）；奉行的照令办（照现状办不成的不落，军中不办就回拒绝），请缓的令仍候复、可再回报，拒绝的记作未奉行；' +
+      '发令以后掌兵的人、主帅、去处、驻地或所属变了的，回报时令作废，要办就照现状重发。' +
       'army 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的军都认，玩家那一方也照办；' +
-      '没了的军（覆没、溃散、降、兵已打光）不落；要经军令承接的军（调兵、换帅、改隶要发令、候军中回报）调往、换帅、改隶眼下不落，整顿照落。' +
-      '回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
+      '没了的军（覆没、溃散、降、兵已打光）不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
       type: 'object',
       properties: {
@@ -277,7 +414,10 @@
             additionalProperties: false
           }
         },
-        reason: { type: 'string', description: '缘由：这回合为什么调、换、改隶、整顿，前因后果' },
+        order: { type: 'string', description: '回的是哪道令：令号（现值里〔〕中那串）；只有一道候复的可缺。只有回报写' },
+        decision: { type: 'string', enum: Object.keys(DECIDE), description: '军中怎么回：奉行、请缓、拒绝。只有回报写' },
+        report: { type: 'string', description: '军中回书的话（四个字以上）。只有回报写' },
+        reason: { type: 'string', description: '缘由：这回合为什么调、换、改隶、整顿，前因后果；回报写军中为什么这样回' },
         again: { type: 'string', description: '整顿：这件下已落过同一支军同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次犒赏、又一场败仗……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
       },

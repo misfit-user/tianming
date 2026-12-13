@@ -233,5 +233,5 @@
     lines.push('旧掌兵者与现主将均已死、俘而无人承命时，可另任到营军官接管：其须实际持有调兵职权、抵达驻地，至少下一回合由本势力领袖与该军官共同回报（commandReceipt.reconstitution:true），并列 commandHandoverTo。未到营、只下任命、无人验交时仍候复。');
     return lines.join('\n');
   }
-  TM.CommandAuthority = {enabled:enabled,holders:holders,request:request,prepare:prepare,commit:commit,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,observeEdict:observeEdict,pipeline:pipeline,describe:describe,getPrompt:prompt};
+  TM.CommandAuthority = {enabled:enabled,holders:holders,basis:basis,request:request,prepare:prepare,commit:commit,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,observeEdict:observeEdict,pipeline:pipeline,describe:describe,getPrompt:prompt};
 })(typeof window !== 'undefined' ? window : globalThis);

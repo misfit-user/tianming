@@ -11,7 +11,7 @@
 | **在线游玩** | <https://misfit-user.github.io/tianming/>（旧首页右上角/案具栏或 `?ui=new` 可切新版界面） |
 | **当前源码内容版本** | 1.3.5.3（网页版已上线 GitHub Pages；桌面/移动安装包与热更新待发布） |
 | **技术栈** | Electron + 原生 JS，零编译；AI 自带 API key |
-| **协议** | MIT |
+| **许可** | 原创代码：MIT；原创游戏内容与素材：CC0 1.0 |
 
 ---
 
@@ -283,4 +283,9 @@ web/
 
 ## License
 
-项目代码采用 MIT License，详见 [`LICENSE`](LICENSE)。山河境沿用的第三方地理素材另见 [素材来源与许可](web/vendor/shanhe25d/NOTICE.md)，其原有许可继续保留。
+- **原创源代码及随附技术文档**采用 [MIT License](LICENSE)。在复制或分发软件及其重要部分时，须保留版权声明和许可文本。
+- **原创非代码内容与素材**按 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.zh-hans) 开放，包括原创剧本及游戏文本、地图绘制与设计、图片、美术、音乐及音频。可免费使用、改编、再分发及商用，不强制署名。详见 [原创素材开放说明](ASSET-LICENSE.md)。
+
+第三方代码、外部地图与高程底层数据、史料引文、字体等不因随项目提供而重新授权，按各自原许可处理。包含外部数据的地图，项目方的原创绘制部分按上面的说明开放；底层数据的原有许可仍须遵守。参见 [山河境来源与许可](web/vendor/shanhe25d/NOTICE.md)、[高程来源](web/ui/assets/map/NOTICE.md)、[OpenCC](web/vendor/opencc/LICENSE) 和 [Three.js](web/vendor/three/LICENSE)。
+
+可以使用独立名称和品牌发布衍生作品。以上声明不授予使用《天命》的官方品牌或暗示项目方背书的权利。

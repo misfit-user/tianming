@@ -502,33 +502,26 @@ function getFactionRelation(from, to, world) {
   }) || null : null;
 }
 function findFactionRelationRecord(from, to) { return getFactionRelation(from, to); }
-// 裁判共享的纯读口。旧档尚未进迁移器时，格子只有信任、敌意不代表关系为 0。
-function factionRelationValue(a,b,world) {
-  var g = world || GM;
-  var p = _relationPair(g,a,b);
+// 旧档在进迁移器前的只读预览复用同一套合并规则；不装视图，不触碰名册和冲突记录。
+// 正式开局与读档后是按方向直接查账，不重算整张表。
+function _readFactionRelation(a,b,world) {
+  var g=world || GM, p=_relationPair(g,a,b);
   if (!p) return null;
-  var map=g.factionRelationsMap, nested=_relationEntry(map,p);
-  var n=_legacyRelationNumber(nested && nested.value);
-  if (_hasRelationView(g)) return n===undefined ? null : n;
-  var flat=map && map[p.from+'->'+p.to];
-  if (flat && (flat.fromId && flat.fromId!==p.fromId || flat.toId && flat.toId!==p.toId)) flat=null;
-  var resolved=_oldRelationCell(nested,flat);
-  var d=Object.getOwnPropertyDescriptor(g,'factionRelations'), list=d && d.value;
-  if (resolved.prefer || !Array.isArray(list)) return resolved.value===undefined ? null : resolved.value;
-  function matches(x,pair) {
-    return x && (x.fromId ? String(x.fromId)===pair.fromId : x.from===pair.from) &&
-      (x.toId ? String(x.toId)===pair.toId : x.to===pair.to);
+  var map=g.factionRelationsMap;
+  if (!_hasRelationView(g)) {
+    var d=Object.getOwnPropertyDescriptor(g,'factionRelations'), list=d && d.value;
+    if (!map && !Array.isArray(list)) return null;
+    map=_composeRelationImports(g,Array.isArray(list) ? list : [],map,p).map;
   }
-  var direct=list.find(function(x){return matches(x,p);});
-  var value=_legacyRelationNumber(direct && direct.value);
-  if (value!==undefined) return value;
-  var back=_oppositePair(p);
-  var reverse=!direct && list.find(function(x){return matches(x,back) && x.mirror!==false && x.directional!==true;});
-  var explicit=_legacyRelationNumber(reverse && reverse.reverseValue);
-  if (explicit!==undefined) return explicit;
-  if (resolved.value!==undefined) return resolved.value;
-  var v=_legacyRelationNumber(reverse && reverse.value);
+  return _relationEntry(map,p);
+}
+function factionRelationValue(a,b,world) {
+  var r=_readFactionRelation(a,b,world), v=_legacyRelationNumber(r && r.value);
   return v===undefined ? null : v;
+}
+function factionRelationType(a,b,world) {
+  var r=_readFactionRelation(a,b,world);
+  return r && typeof r.type==='string' ? r.type : null;
 }
 
 // 旧版同向格可能只含信任，数却另记成“甲->乙”。先合并双方各自的原始字段，
@@ -631,13 +624,22 @@ function _putRelation(map, pair, r) {
   map[pair.from][pair.to] = r;
   return r;
 }
-function _importFactionRelations(g, list, prior) {
+function _composeRelationImports(g, list, prior, query) {
+  // 预览只组装待查两方的记录；旧键可能已改名，先看格上所载编号。最终仍由 _relationPair 验证。
+  var ends=query && new Set([query.from,query.to]);
+  if (ends) [query.fromId,query.toId].forEach(function(id) {
+    if (id) { ends.add(id); ends.add('id:'+id); }
+  });
+  function relevant(ref,id) {
+    return !ends || (!id && ref && typeof ref==='object') || ends.has(String(id || ref).trim());
+  }
   var map = Object.create(null), explicit = new Map(), mirrors = new Map(), old = prior || g.factionRelationsMap;
   var conflicts = [];
   function key(p) { return JSON.stringify([p.from,p.to]); }
   var imports=new Map(), priority=new Set();
   function loadMap(a,b,x,flat) {
     if (!x || typeof x !== 'object') return;
+    if (!relevant(a,x.fromId) || !relevant(b,x.toId)) return;
     var p = _relationPair(g,x.fromId ? 'id:'+x.fromId : a,x.toId ? 'id:'+x.toId : b,true);
     if (!p) { conflicts.push({from:a,to:b,reason:'关系端点失效或重名'});return; }
     var k=key(p), pair=imports.get(k) || {p:p};
@@ -662,6 +664,7 @@ function _importFactionRelations(g, list, prior) {
   });
   (list || []).forEach(function(x) {
     if (!x) return;
+    if (!relevant(x.from,x.fromId) || !relevant(x.to,x.toId)) return;
     var p = _relationPair(g,x.fromId ? {id:x.fromId,name:x.from} : x.from,x.toId ? {id:x.toId,name:x.to} : x.to,true);
     if (!p) { conflicts.push({from:x.from,to:x.to,reason:'关系端点失效或重名'});return; }
     var k = key(p);
@@ -679,6 +682,8 @@ function _importFactionRelations(g, list, prior) {
   function merge(item,k) {
     var p = item.pair, r = item.record, before = _relationEntry(map,p);
     if (before && priority.has(k)) {
+      // 只对数值或已记种类行使优先权。缺的种类仍可由同向明载或可对称的旧种类补足。
+      if (before.type === undefined && typeof r.type === 'string') before.type = r.type;
       if (_legacyRelationNumber(r.value)!==undefined && before.value!==_legacyRelationNumber(r.value)) {
         conflicts.push({from:p.from,to:p.to,reason:'旧表与在用关系不同，保留在用值',values:[before.value,r.value]});
       }
@@ -697,6 +702,10 @@ function _importFactionRelations(g, list, prior) {
     var oldCell = _relationEntry(map,item.pair);
     if (!explicit.has(k) && (item.given || !oldCell || !Number.isFinite(oldCell.value))) merge(item,k);
   });
+  return {map:map,conflicts:conflicts};
+}
+function _importFactionRelations(g,list,prior) {
+  var source=_composeRelationImports(g,list,prior), map=source.map, conflicts=source.conflicts;
   // 最低优先级：私表的有向绝对数值可补空。阴谋留下的是累计增减，不是当前态度。
   (Array.isArray(g.facs) ? g.facs : []).forEach(function(f) {
     if (!f) return;
@@ -1297,6 +1306,7 @@ if (typeof window !== 'undefined') {
   window.getTopRelations = getTopRelations;
   window.summarizeRelation = summarizeRelation;
   window.factionRelationValue = factionRelationValue;
+  window.factionRelationType = factionRelationType;
   window.getFactionRelation = getFactionRelation;
   window.ensureFactionRelation = ensureFactionRelation;
   window.applyFactionInteraction = applyFactionInteraction;

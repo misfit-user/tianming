@@ -138,6 +138,110 @@ async function run() {
   });
 
 
+  for (const form of ['混合键','带历史']) await test('A1 实际读档保住同向种类和在用数、不改实属，重读不丢：'+form,c=>{
+    c.generateMemorials=()=>{};
+    load(c,'tm-save-lifecycle.js');
+    const mixed=form==='混合键', history=[{turn:1,event:'旧礼'}];
+    if (!mixed) Object.assign(fac(c,'乙'),{liege:'丙',liegeId:'C',vassalType:'fanzhen'});
+    const rows=[{from:'乙',to:'甲',type:'vassal',value:10,desc:'有名分'}];
+    const map=mixed ? {乙:{甲:{trust:13}},'乙->甲':{value:60}}
+      : {乙:{甲:{trust:13,value:60,historicalEvents:history}}};
+    if (mixed) Object.assign(c.GM,{_savedFactionRelations:rows,_savedFactionRelationsMap:map});
+    else Object.assign(c.GM,{factionRelations:rows,factionRelationsMap:map});
+    function check() {
+      const a=c.getFactionRelation('乙','甲'), b=c.getFactionRelation('甲','乙');
+      assert.deepEqual([a.value,a.trust,b.value,b.type,fac(c,'乙').liege||null],[60,13,10,undefined,mixed?null:'丙']);
+      assert.equal(JSON.stringify(a.historicalEvents),JSON.stringify(mixed?[]:history));
+      assert.ok(c.GM._factionRelationImportIssues.some(x=>x.from==='乙' && x.to==='甲' &&
+        JSON.stringify(x.values)==='[60,10]'));
+      assert.equal(a.type,'vassal');
+      assert.equal(row(c,'乙','甲').type,'vassal');
+    }
+    c._restoreSavedFields();
+    check();
+    const saved=JSON.stringify(c.GM);
+    c.GM=JSON.parse(saved); c._restoreSavedFields();
+    check();
+    assert.equal(JSON.stringify(c.GM),saved);
+  });
+  await test('A1 在用同向格明写了种类，旧表不应反盖；无主从关系不造主从',c=>{
+    c.GM.factionRelationsMap={乙:{甲:{value:60,trust:13,type:'rival',historicalEvents:[{turn:1,event:'已更约'}]}}};
+    sync(c,[{from:'乙',to:'甲',value:10,type:'vassal'}]);
+    assert.deepEqual([v(c,'乙','甲').value,v(c,'乙','甲').trust,v(c,'乙','甲').type,fac(c,'乙').liege],[60,13,'rival',undefined]);
+    assert.equal(v(c,'甲','乙').type,undefined);
+  });
+
+  await test('A1 旧档预览只读取本对明细，异名格按编号保留，不展开旁人历史与代理',c=>{
+    const rows=[], map={}, untouched=[];
+    for (let i=0;i<80;i++) {
+      const id='other'+i, name='旁'+i;
+      c.GM.facs.push({id,name});
+      const record={from:name,to:'甲',value:-20,type:'hostile'};
+      const cell={fromId:id,toId:'A',value:25};
+      for (const r of [cell,record]) for (const key of ['historicalEvents','proxies']) {
+        Object.defineProperty(r,key,{enumerable:true,get(){untouched.push([name,key]);return [];}});
+      }
+      rows.push(record); map[name]={甲:cell};
+    }
+    map.旧乙={旧甲:{fromId:'B',toId:'A',trust:13,value:60,historicalEvents:[{turn:1,event:'旧礼'}]}};
+    rows.push({from:'乙',to:'甲',fromId:'B',toId:'A',type:'vassal',value:10,reverseValue:0});
+    c.GM.factionRelations=rows;
+    c.GM.factionRelationsMap=map;
+    assert.deepEqual(['B','A'].map((id,i)=>[c.factionRelationValue(id,i?'B':'A'),c.factionRelationType(id,i?'B':'A')]),
+      [[60,'vassal'],[0,null]]);
+    assert.deepEqual(untouched,[]);
+    assert.equal(c.GM.factionRelations,rows);
+    assert.equal(c.GM.factionRelationsMap,map);
+    assert.equal(c.GM._factionRelationImportIssues,undefined);
+  });
+  await test('A1 普通旧字段和旧镜像：实走 IDB 存档构建再读，数、种类、实属、贡率不漂',()=>{
+    const {saveBuilder}=require('./lib-perf-round1');
+    const {c}=saveBuilder();
+    for (const legacy of [true,false]) {
+      c.P={playerInfo:{factionName:'甲'},conf:{},ai:{}};
+      c.GM={turn:2,_campaignId:'old',_timelineId:'test',sid:'old',running:true,playerInfo:c.P.playerInfo,
+        facs:[{id:'A',name:'甲',isPlayer:true},{id:'B',name:'乙',liege:'甲',liegeId:'A',relationType:'tributary',tributeRate:.07}],
+        chars:[],armies:[],vars:{},rels:{}};
+      const list=[{from:'乙',to:'甲',type:'vassal',value:10}], map={乙:{甲:{trust:27}},'乙->甲':{value:60}};
+      if (legacy) Object.assign(c.GM,{_savedFactionRelations:list,_savedFactionRelationsMap:map});
+      else Object.assign(c.GM,{factionRelations:list,factionRelationsMap:map});
+      c._ensurePDefaults(c.P,c.GM); c._ensureGMDefaults(c.GM,c.P);
+      const check=()=>{
+        const r=c.getFactionRelation('乙','甲'), b=c.getFactionRelation('甲','乙'), side=c.GM.facs[1];
+        assert.deepEqual([r.value,r.trust,r.type,b.value,b.type,side.liege,side.relationType,side.tributeRate],[60,27,'vassal',10,undefined,'甲','tributary',.07]);
+      };
+      c._restoreSavedFields(); check();
+      const snapshot=c._buildSaveState({format:'idb',detach:true});
+      ({GM:c.GM,P:c.P}=JSON.parse(JSON.stringify(snapshot)));
+      c._restoreSavedFields(); check();
+    }
+  });
+
+  await test('A1 旧档数与种类同向、同优先级；只读与迁后相同，不借反向宗藩',c=>{
+    c.GM.factionRelationsMap={乙:{甲:{trust:13}},'乙->甲':{value:60},'丙->丁':{type:'hostile',value:-8}};
+    c.GM.factionRelations=[{from:'乙',to:'甲',type:'vassal',value:10}];
+    const before=snapshot(c);
+    const read=()=>[['乙','甲'],['甲','乙'],['丙','丁'],['丁','丙']].map(([x,y])=>
+      [c.factionRelationValue(x,y),c.factionRelationType(x,y)]);
+    const expected=[[60,'vassal'],[10,null],[-8,'hostile'],[null,null]];
+    assert.deepEqual(read(),expected);
+    assert.equal(snapshot(c),before);
+    sync(c,c.GM.factionRelations);
+    assert.deepEqual(read(),expected);
+    fac(c,'乙').name='新乙';
+    assert.equal(c.factionRelationType('B','A'),'vassal');
+    assert.equal(c.factionRelationType('新乙','A'),'vassal');
+    assert.equal(c.factionRelationType('乙','A'),null);
+  });
+  await test('A1 单向明记的敌对只对该方有效，预览与迁后不能倒读',c=>{
+    c.GM.factionRelations=[{from:'乙',to:'甲',type:'hostile',value:8,directional:true},
+      {from:'丙',to:'丁',type:'hostile',value:-15,mirror:false}];
+    const host=()=>[['乙','甲'],['甲','乙'],['丙','丁'],['丁','丙']].map(([x,y])=>c.TM.Factions.hostileTo(fac(c,x),fac(c,y),c.GM));
+    assert.deepEqual(host(),[true,false,true,false]);
+    sync(c,c.GM.factionRelations);
+    assert.deepEqual(host(),[true,false,true,false]);
+  });
+
   await test('A1 未开局的旧调用也不能让公开读口与写口起点不同',c=>{
     delete fac(c,'乙').id; delete fac(c,'甲').id;
     c.GM.factionRelations=[sides[0]];

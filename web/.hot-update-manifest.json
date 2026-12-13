@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "4def5dc39bd4af6dc4fb6d9939704d3607ecd32b5129ce08a32bea116f3ae288",
-      "size": 106026
+      "sha256": "f50d9d464fe11e39e1c32bb73df1eafa7518590301e727092537894c63c3a68b",
+      "size": 106023
     },
     {
       "path": "INDEX.md",
@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "5dbc7e4b72872f168a52d49a69831182d323c0548f90ec937df7bc4a64fc8e2c",
-      "size": 404186
+      "sha256": "e09939c174d4b255cf22d76af5a76537622ae043f95da177f547cc560851656e",
+      "size": 404284
     },
     {
       "path": "styles.css",
@@ -4956,8 +4956,8 @@
     },
     {
       "path": "tm-faction-perspective.js",
-      "sha256": "2df4ee3f9018d2d87087a667fb39f6b8aa5184daa9f5c7bebb5b461cc263fbe3",
-      "size": 8050
+      "sha256": "aff51c1943a256c76f20517875ed48e4e9ecfd8c80c76d7661c421a065252171",
+      "size": 7829
     },
     {
       "path": "tm-faction-war-events.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "1f92f3aba0ecd7bd12ed6b2bfc299651d7e91c2dee5020c1b50bd8dea56828ed",
-      "size": 47456
+      "sha256": "66ee302a1a001e1a46957d2e262ae4d3f1d610b41ba9644e55144f7ac5c3547b",
+      "size": 46547
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-relations.js",
-      "sha256": "7b05eaff840cf3cc19ae473838e4c8c0fd3a940045cef01a9a94403e0f79d4cf",
-      "size": 69273
+      "sha256": "1ea46644631eae2cd86b520e360a6a683b04eb96691c1ab5bc9488ed144fde38",
+      "size": 69680
     },
     {
       "path": "tm-relief-governance-ui.js",
@@ -6241,8 +6241,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "7226fae338882f7690f6e11b7194b096eb74fad1fd09aeaef20fe711a37816a9",
-      "size": 171133
+      "sha256": "18fed30a08bca5e60862552635b662cdc6dcda298dc7e6e3665acec7e2796bcf",
+      "size": 171130
     },
     {
       "path": "tm-start-selector.js",

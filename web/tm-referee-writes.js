@@ -243,18 +243,10 @@
   // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
   function sideKey(f) { return str(f.id != null ? f.id : f.name); }
   function keyOfPair(a, b) { return 'pair:' + [sideKey(a), sideKey(b)].sort().join('|'); }
-  // 一方对另一方的关系（照名号记）。value 照关系落账（tm-relations.js 的 setFactionRelation）起算的那个数读——同一个读法
-  // factionRelationValue：关系表里这一向记的数，没有这一向、记的不是数的照旧的扁平关系表那条（这一向的，没有就反向的）；
-  // 是 −100～100 的数，没记的是 null（落账照 0 起算）。type 是记的那种关系（剧本各写各的：hostile、交战、enemy_total……）：
-  // 关系表里这一向的，表里还没有这一向的照扁平表那条
+  // 先看、回执与落账共用本向的数和种类读口。传已辨认的两方，不再凭名号另查或猜反向。
   function relationOf(a, b) {
-    var g = world(), map = g && g.factionRelationsMap, an = str(a.name), bn = str(b.name);
-    var rel = map && typeof map === 'object' && map[an] && typeof map[an] === 'object' ? map[an][bn] : null;
-    if (!rel || typeof rel !== 'object') {
-      var list = g && Array.isArray(g.factionRelations) ? g.factionRelations.filter(Boolean) : [];
-      rel = list.find(function(r) { return r.from === an && r.to === bn; }) || list.find(function(r) { return r.from === bn && r.to === an; }) || null;
-    }
-    return { value: global.factionRelationValue(an, bn), type: str(rel && rel.type) };
+    var g = world();
+    return { value: global.factionRelationValue(a, b, g), type: str(global.factionRelationType(a, b, g)) };
   }
   function nowOfPair(a, b) {
     var two = [a, b].sort(function(x, y) { return sideKey(x) < sideKey(y) ? -1 : sideKey(x) > sideKey(y) ? 1 : 0; });

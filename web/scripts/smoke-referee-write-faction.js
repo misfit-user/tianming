@@ -835,13 +835,49 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     c.GM.factionRelationsMap = { '后金': { '科尔沁': { trust: 80, hostility: 0 } }, '科尔沁': { '后金': { trust: 80, hostility: 0 } }, '东江镇->科尔沁': { value: 50 } };
     const d = direct(c, 'diplomacy');
     const now = (ref) => c.TM.Referee.Writes.now(ref).text;
-    eq([now('pair:后金|科尔沁'), now('pair:东江镇|科尔沁')], ['后金〔f-hj〕与科尔沁〔f-kq〕：关系 60', '东江镇〔f-dj〕与科尔沁〔f-kq〕：关系 东江镇→科尔沁 50，科尔沁→东江镇未记']);
+    const before=snap(c);
+    // 旧剧本双向标签不等于正式盟约。两向只有信任的格不应吞掉平表的类型。
+    eq([now('pair:后金|科尔沁'), now('pair:东江镇|科尔沁')], ['后金〔f-hj〕与科尔沁〔f-kq〕：关系 60（alliance）', '东江镇〔f-dj〕与科尔沁〔f-kq〕：关系 东江镇→科尔沁 50，科尔沁→东江镇未记']);
+    eq(snap(c),before);
+    eq(c.TreatySystem.between('后金','科尔沁'),[]);
     const a = d.call({ faction: '科尔沁', other: '后金', kind: '交好', degree: '重', reason: '联姻' });
     need(a.changed && a.text.startsWith('科尔沁与后金·关系 60 → 70（交好·重）。\n记在'), a.text || a.reason);
     eq(rel(c, '后金', '科尔沁'), [70, 70, 70, 70]);
+    eq([c.getFactionRelation('后金','科尔沁').type,c.getFactionRelation('科尔沁','后金').type],['alliance','alliance']);
+    eq(c.TreatySystem.between('后金','科尔沁'),[]);
+    eq(c.TreatySystem.alliesOf(c.GM.facs[1],c.GM),[]);
     const b = d.call({ faction: '东江镇', other: '科尔沁', kind: '交好', degree: '轻', reason: '互市' });
     need(b.changed && b.text.startsWith('东江镇与科尔沁·关系 东江镇→科尔沁 50 → 52，科尔沁→东江镇 未记 → 52（交好·轻）。\n记在'), b.text || b.reason);
     eq(rel(c, '东江镇', '科尔沁'), [52, 52, 52, 52]);
+  });
+
+  await test('两方现值的种类与同向读口一致：旧平键不丢、宗藩不反抄、先看不迁档', async () => {
+    const c=load();
+    c.GM.factionRelationsMap={'东江镇->科尔沁':{value:50,type:'rival'}};
+    c.GM.factionRelations=[{from:'后金',to:'科尔沁',type:'suzerain',value:60}];
+    const before=snap(c);
+    const list=()=>['pair:后金|科尔沁','pair:东江镇|科尔沁'].map(ref=>c.TM.Referee.Writes.now(ref).text);
+    const expected=['后金〔f-hj〕与科尔沁〔f-kq〕：关系 后金→科尔沁 60（suzerain），科尔沁→后金 60',
+      '东江镇〔f-dj〕与科尔沁〔f-kq〕：关系 东江镇→科尔沁 50（rival），科尔沁→东江镇未记'];
+    eq(list(),expected);
+    eq(snap(c),before);
+    c.syncFactionRelationsFromList(c.GM.factionRelations);
+    eq(list(),expected);
+  });
+
+  await test('种类不虚构反向：单向敌对，或只在正向称藩且反向明写零，迁档前后现值同形',async()=>{
+    for (const mode of [{mirror:false},{directional:true},{reverseValue:0}]) {
+      const c=load(), zero=mode.reverseValue===0;
+      c.GM.factionRelations=[{from:'后金',to:'科尔沁',type:zero?'vassal':'hostile',value:zero?60:-15,...mode}];
+      const now=()=>c.TM.Referee.Writes.now('pair:后金|科尔沁').text;
+      const expected='后金〔f-hj〕与科尔沁〔f-kq〕：关系 后金→科尔沁 '+(zero?'60（vassal），科尔沁→后金 0':'-15（hostile），科尔沁→后金未记');
+      const before=snap(c);
+      eq(now(),expected);
+      eq(snap(c),before);
+      c.syncFactionRelationsFromList(c.GM.factionRelations);
+      eq(now(),expected);
+      eq([c.GM.facs[1].liege||null,c.GM.facs[3].liege||null],[null,null]);
+    }
   });
 
   await test('旧档同向信任格与扁平键相补，查、先看、交好按同一个数，旧列表 100 不得误判已满', async () => {

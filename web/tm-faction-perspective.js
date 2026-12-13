@@ -130,11 +130,9 @@
   // 只看威胁发出方对观察者的数，不让反向的好恶盖掉正向。旧剧本明确给的敌对种类仍照认。
   function hostileTo(side, observer, g) {
     if (!side || !observer || side === observer) return false;
-    var row = getFactionRelation(side,observer,g);
-    // 仅给开局预览、尚未建立有向账时，兼认旧剧本只给一条的敌对种类，不倒读反向分数。
-    if (!row && !_hasRelationView(g)) row = getFactionRelation(observer,side,g);
+    var type = factionRelationType(side,observer,g);
     var types = ['敌对','战争','敌视','交战','hostile','war','侵略'];
-    return relationTo(side,g,observer) < -50 || !!(row && types.indexOf(row.type)>=0);
+    return relationTo(side,g,observer) < -50 || types.indexOf(type)>=0;
   }
   function atWar(g, a, b) {
     var left = _relationEndpoint(g,a), right = _relationEndpoint(g,b);
@@ -146,8 +144,8 @@
       return x===left && y===right || x===right && y===left;
     });
     if (found) return true;
-    return [getFactionRelation(left,right,g),getFactionRelation(right,left,g)].some(function(r) {
-      return r && ['战争','交战','war'].indexOf(r.type)>=0;
+    return [factionRelationType(left,right,g),factionRelationType(right,left,g)].some(function(type) {
+      return ['战争','交战','war'].indexOf(type)>=0;
     });
   }
   F.diplomacyRows = diplomacyRows;

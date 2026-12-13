@@ -491,9 +491,10 @@
     return true;
   }
   ns.landFactionWarDeclare = _tmLandFactionWarDeclare;
-  // 讲和（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarPeace）；过回合的回写不调它。
+  // 讲和（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarPeace）。
   //   照外交成约那条（tm-faction-diplomacy.js 的 lodge）：两方之间的战事都 CasusBelliSystem.endWar（上停战期，长短照那场战事的理由），
-  //   再立一份停战之约（TreatySystem.createTreaty；两方有编号的照 {id,name} 记，约文是缘由）。两方之间没有战事的不落。落了回 true
+  //   再立一份停战之约（TreatySystem.createTreaty；两方有编号的照 {id,name} 记，约文照行上的 terms，没写的是缘由）。两方之间没有战事的不落。
+  //   落了回 true。过回合的回写照字眼转讲和、停战的也调它（routeFactionEventWar）
   function _tmLandFactionWarPeace(row) {
     if (!row || !row.from || !row.to) return 'missing sides';
     if (typeof CasusBelliSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
@@ -506,10 +507,34 @@
     wars.sort(function(x, y) { return (Number(x.truceMonths) || 12) - (Number(y.truceMonths) || 12); });
     wars.forEach(function(w) { CasusBelliSystem.endWar(w.id); });
     var side = function(name, id) { return id != null && id !== '' ? { id: id, name: name } : name; };
-    var pact = TreatySystem.createTreaty('truce', side(row.from, row.fromId), side(row.to, row.toId), { text: row.reason || '' });
+    var pact = TreatySystem.createTreaty('truce', side(row.from, row.fromId), side(row.to, row.toId), row.terms != null ? row.terms : { text: row.reason || '' });
     return pact ? true : 'truce pact not made';
   }
   ns.landFactionWarPeace = _tmLandFactionWarPeace;
+  // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
+  //   宣战、开战转宣战，宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、朝贡、互市转立约；停战、讲和的，两方之间有战事
+  //   照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），没有战事的只立停战之约。
+  //   以前讲和只立约、战事照打，宣战没成也报开战
+  function _tmRouteFactionEventWar(fe) {
+    var _act = (fe.action || '').toLowerCase();
+    // 宣战 → CasusBelliSystem
+    if ((_act.indexOf('宣战') >= 0 || _act.indexOf('开战') >= 0) && fe.target) {
+      var war = typeof CasusBelliSystem !== 'undefined' ? CasusBelliSystem.declareWar(fe.actor, fe.target, fe.casusBelli || 'none') : null;
+      if (war && war.success === true && typeof GameEventBus !== 'undefined') GameEventBus.emit('war:start', {attacker: fe.actor, defender: fe.target, reason: fe.action});
+    }
+    // 结盟/和亲/朝贡/互市 → TreatySystem
+    if (typeof TreatySystem !== 'undefined') {
+      if (_act.indexOf('结盟') >= 0 || _act.indexOf('同盟') >= 0) TreatySystem.createTreaty('alliance', fe.actor, fe.target || '', fe.terms);
+      else if (_act.indexOf('和亲') >= 0) TreatySystem.createTreaty('marriage', fe.actor, fe.target || '', fe.terms);
+      else if (_act.indexOf('朝贡') >= 0) TreatySystem.createTreaty('tribute', fe.actor, fe.target || '', fe.terms);
+      else if (_act.indexOf('互市') >= 0) TreatySystem.createTreaty('trade', fe.actor, fe.target || '', fe.terms);
+      else if (_act.indexOf('停战') >= 0 || _act.indexOf('讲和') >= 0) {
+        var peace = fe.target ? _tmLandFactionWarPeace({ from: fe.actor, to: fe.target, reason: fe.action, terms: fe.terms }) : 'missing sides';
+        if (peace !== true) TreatySystem.createTreaty('truce', fe.actor, fe.target || '', fe.terms);
+      }
+    }
+  }
+  ns.routeFactionEventWar = _tmRouteFactionEventWar;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var _applyStart = Date.now();
@@ -1540,19 +1565,8 @@
 
             // ── 机械系统自动路由 ──
             var _act = (fe.action || '').toLowerCase();
-            // 宣战 → CasusBelliSystem
-            if ((_act.indexOf('宣战') >= 0 || _act.indexOf('开战') >= 0) && fe.target) {
-              if (typeof CasusBelliSystem !== 'undefined') CasusBelliSystem.declareWar(fe.actor, fe.target, fe.casusBelli || 'none');
-              if (typeof GameEventBus !== 'undefined') GameEventBus.emit('war:start', {attacker: fe.actor, defender: fe.target, reason: fe.action});
-            }
-            // 结盟/和亲/朝贡/互市 → TreatySystem
-            if (typeof TreatySystem !== 'undefined') {
-              if (_act.indexOf('结盟') >= 0 || _act.indexOf('同盟') >= 0) TreatySystem.createTreaty('alliance', fe.actor, fe.target || '', fe.terms);
-              else if (_act.indexOf('和亲') >= 0) TreatySystem.createTreaty('marriage', fe.actor, fe.target || '', fe.terms);
-              else if (_act.indexOf('朝贡') >= 0) TreatySystem.createTreaty('tribute', fe.actor, fe.target || '', fe.terms);
-              else if (_act.indexOf('互市') >= 0) TreatySystem.createTreaty('trade', fe.actor, fe.target || '', fe.terms);
-              else if (_act.indexOf('停战') >= 0 || _act.indexOf('讲和') >= 0) TreatySystem.createTreaty('truce', fe.actor, fe.target || '', fe.terms);
-            }
+            // 宣战、立约 → 战事、盟约那本（照字眼转的那几样抽成 routeFactionEventWar）
+            _tmRouteFactionEventWar(fe);
             // 行军 → MarchSystem
             if ((_act.indexOf('行军') >= 0 || _act.indexOf('调军') >= 0 || _act.indexOf('进军') >= 0) && typeof MarchSystem !== 'undefined' && MarchSystem._getConfig().enabled) {
               var _marchArmy = (GM.armies||[]).find(function(a) { return a.name === fe.actor || a.faction === fe.actor; });

@@ -92,6 +92,9 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
 
     // ═══════════════════════════════════════════════════════════
     // P7-delta bridge: section 2+3 moved to tm-endturn-ai.js.
+    var ownsWorld = !!ctx.meta.transaction, applyStarted = false, applied = false, followupStarted = false;
+    var assertOwner = TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner;
+    if (assertOwner) assertOwner(ctx);
     try{
       TM.Endturn.AI.subcalls.setupInfra(ctx);
       var url = ctx.subcalls.url;
@@ -115,6 +118,9 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
       var p2 = null;
       var p1Summary = "";
       await TM.Endturn.AI.subcalls.runMain(ctx, async function() {
+        if (assertOwner) assertOwner(ctx);
+        if (ownsWorld && applyStarted) throw Object.assign(new Error('主推演写回不可重复执行'), {code:'AI_DUPLICATE_WRITEBACK'});
+        applyStarted = true;
         url = ctx.subcalls.url;
         _tok = ctx.subcalls._tok;
         _buildFetchBody = ctx.subcalls._buildFetchBody;
@@ -136,8 +142,11 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
         p2 = ctx.results.sc2 || null;
         p1Summary = (ctx.followup && ctx.followup.p1Summary) || "";
         if (TM.AIResultContract) { TM.AIResultContract.normalizeOutput(p1); TM.AIResultContract.normalizeRecord(ctx.record); }
-        try{await TM.Endturn.AI.apply.writeBack(ctx);}
+        if (ownsWorld && TM.Endturn.Validity && TM.Endturn.Validity.stageNarrative) TM.Endturn.Validity.stageNarrative(ctx);
+        try { await TM.Endturn.AI.apply.writeBack(ctx); applied = true; }
         catch(writeError){
+          // 写回可能已改变世界，不能让 runMain 将返回的正文误记为写回成功。
+          if (ownsWorld) throw writeError;
           var partialEdictEffects=TM.EdictEffects?TM.EdictEffects.fail(GM,ctx):[];
           if (TM.EdictOutcomes) TM.EdictOutcomes.receive(GM,ctx.results.sc1||{edict_feedback:[]},ctx.input.edicts||{},GM.turn,partialEdictEffects);
           var mainCompletion=TM.Endturn.Validity;
@@ -158,11 +167,16 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
         personnelChanges = Array.isArray(ctx.record.personnelChanges) ? ctx.record.personnelChanges : [];
         hourenXishuo = ctx.record.hourenXishuo || "";
       }); // end Sub-call 1 _runSubcall
+      if (assertOwner) assertOwner(ctx);
+      if (ownsWorld && (!applied || ctx.meta.mainWriteback && !ctx.meta.mainWriteback.ok)) throw new Error('主推演写回未完成');
+      if (ctx.signal && ctx.signal.aborted) throw Object.assign(new Error('推演已取消'), {code:'AI_ABORTED'});
 
       // ═══════════════════════════════════════════════════════════
       // P7-zeta bridge: section 5 follow-up moved to tm-endturn-followup.js.
       if (TM.AIResultContract) TM.AIResultContract.normalizeRecord(ctx.record);
+      followupStarted = true;
       await TM.Endturn.AI.followup.run(ctx);
+      if (assertOwner) assertOwner(ctx);
       if (ctx.followup && ctx.followup.startBackground) ctx.followup.startBackground();
       if (TM.AIResultContract) TM.AIResultContract.normalizeRecord(ctx.record);
       p1 = ctx.results.sc1 || p1;
@@ -180,6 +194,8 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
       hourenXishuo = ctx.record.hourenXishuo || "";
     }
     catch(err){
+      if (assertOwner) assertOwner(ctx);
+      if (ownsWorld && (!followupStarted || ctx.signal && ctx.signal.aborted)) throw err;
       var completion=TM.Endturn&&TM.Endturn.Validity;
       if(!completion||!completion.recoverMain(ctx,err,'ai-followup-or-writeback'))throw err;
       p1=ctx.results.sc1||p1;shizhengji=ctx.record.shizhengji;zhengwen=ctx.record.zhengwen;

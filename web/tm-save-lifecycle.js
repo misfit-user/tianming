@@ -898,9 +898,13 @@ function _tmShowDesktopLoadFallback(files) {
 
 doSaveGame=async function(){
   await _tmAwaitLoadBarrier();
+  var lease = _tmCaptureWorldLease();
+  function current(){ return _tmWorldLeaseCurrent(lease) && !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive; }
+  if(!current()){toast('回合尚未提交，请待结算完成后再保存。');return false;}
   if(!GM.running){toast("\u8BF7\u5148\u5F00\u59CB\u6E38\u620F");return;}
   if (typeof _awaitPostTurnJobsForSave === 'function') await _awaitPostTurnJobsForSave();
 
+  if(!current())return false;
   if(_tmHasNativeFs()){
     // 桌面端：面板UI
     var sc=findScenarioById(GM.sid);
@@ -908,7 +912,7 @@ doSaveGame=async function(){
     var list=await window.tianming.listSaves();
     var files=list.success?list.files.filter(function(f){return f.name!=="__autosave__";}):[];
     files.sort(function(a,b){return (b.modified||0)-(a.modified||0);});
-    _tmShowDesktopSavePanel(files, defName);
+    if(current()) _tmShowDesktopSavePanel(files, defName);
   }else{
     // 浏览器端：直接导出
     var sc2=findScenarioById(GM.sid);
@@ -929,7 +933,9 @@ window.desktopDoSave=async function(){
   var _givenName = arguments[0];
   var sequence = operation._sequence = (operation._sequence || 0) + 1;
   var lease = _tmCaptureWorldLease();
-  function current(){return operation._sequence === sequence && _tmWorldLeaseCurrent(lease);}
+  function current(){return operation._sequence === sequence && _tmWorldLeaseCurrent(lease) &&
+    !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive;}
+  if(!current()){toast('回合尚未提交，请待结算完成后再保存。');return false;}
   try{
     var name=(typeof _givenName==="string"?_givenName:(_$("save-name-inp").value||"")).trim();
     if(!name){toast("\u8BF7\u8F93\u5165\u5B58\u6863\u540D");return false;}
@@ -1813,6 +1819,11 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
     GM.busy = true;
     GM._loadHydrationPending = true;
     GM._endTurnBusy = false;
+    // 旧档从双槽写入时点取快照，不继承该页面的保存闸、终局弹窗或未结束的后朝闭包。
+    delete GM._endTurnCommitPending; // arch-ok: load clears legacy transient transaction state
+    delete GM._pendingCommittedTurnResult; // arch-ok: load clears legacy transient presentation
+    delete GM._pendingShijiModal; // arch-ok: load clears legacy transient court closure
+    delete GM._isPostTurnCourt; // arch-ok: load clears legacy transient court flag
     if(GM._rngState && typeof restoreRng === 'function') restoreRng(GM._rngState);
     // 兼容旧存档：旧版本将ChronicleSystem序列化数据错误地写入GM._chronicle（覆盖了原本的数组）——检测并迁移
     if (GM._chronicle && !Array.isArray(GM._chronicle) && typeof GM._chronicle === 'object'
@@ -2114,23 +2125,30 @@ if(_tmHasNativeFs()){
   })();};
 
   window.desktopLoadSave=async function(name){
-    showLoading("\u8BFB\u53D6\u5B58\u6863...",30);
+    var isAuto = !!(name && name.desktopAutoSave === true);
+    var read = typeof SaveManager !== 'undefined' && SaveManager.beginRead &&
+      SaveManager.beginRead(isAuto ? 'deskauto' : 'desk:' + String(name && name.name || name), true);
+    if (read === null) return false;
     try{
-      var isAuto = !!(name && name.desktopAutoSave === true);
+      showLoading("\u8BFB\u53D6\u5B58\u6863...",30);
       var r=isAuto ? await window.tianming.loadAutoSave() : await window.tianming.loadProject(name);
+      if (read && !read.current()) return false;
       if(r.success&&r.data){
         var savedGame = r.data.gameState && (r.data.gameState.GM || r.data.gameState);
-        if (isAuto && (!savedGame || !savedGame.running)) { hideLoading(); toast('暂无可恢复的桌面自动存档'); return false; }
+        if (isAuto && (!savedGame || !savedGame.running)) { toast('暂无可恢复的桌面自动存档'); return false; }
         showLoading("\u6062\u590D...",70);
         try {
-          await fullLoadGame(r.data, { source: isAuto ? 'desktop-autosave-manual' : 'desktop-save', autoSaveSessionToken: isAuto ? (r.sessionToken || '') : '' });
+          if (read && !read.claim()) return false;
+          if (await fullLoadGame(r.data, { source: isAuto ? 'desktop-autosave-manual' : 'desktop-save', autoSaveSessionToken: isAuto ? (r.sessionToken || '') : '' }) === false) return false;
           if (isAuto && typeof closeSaveManager === 'function') closeSaveManager();
           return true;
         }
         catch (_lpE) { console.error('[loadProject] 恢复失败', _lpE); toast('恢复失败: ' + (_lpE.message||_lpE)); return false; }
-        finally { hideLoading(); }
-      }else{hideLoading();toast(isAuto ? '暂无可恢复的桌面自动存档' : "\u52A0\u8F7D\u5931\u8D25");return false;}
-    }catch(e){hideLoading();toast("\u5931\u8D25: "+e.message);return false;}
+      }else{toast(isAuto ? '暂无可恢复的桌面自动存档' : '加载失败');return false;}
+    }catch(e){
+      if (!read || read.current()) toast('失败: '+e.message);
+      return false;
+    }finally{ if (read) read.finish(); else hideLoading(); }
   };
 
   window.desktopDeleteSave=async function(ref){
@@ -2518,6 +2536,8 @@ function _tmSaveSnapshotSkipKeys(){
     _sysCacheMode:1, _sysCacheLen:1, _saveMeta:1,
     // Promise/lease jobs may retain gmRef and form cycles; they are runtime coordination, never world state.
     _postTurnJobs:1, _postTurnDetachedJobs:1,
+    busy:1, _endTurnBusy:1, _endTurnCommitPending:1, _pendingCommittedTurnResult:1,
+    _pendingShijiModal:1, _isPostTurnCourt:1,
     _facIndex:1, _savedMapData:1, _savedAdminHierarchy:1,
     // ── 案二·GM 活字段的冗余 _saved* 镜像(按 T54 体积降序·活字段孪生已入档) ──
     _savedConvArchive:1, _savedMemoryArchiveFull:1, _savedLetters:1,

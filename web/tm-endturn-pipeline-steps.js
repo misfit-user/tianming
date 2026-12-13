@@ -13,10 +13,22 @@
   window.TM = window.TM || {};
   TM.Endturn = TM.Endturn || {};
 
+  // 同一步中的多个账本也会异步让出控制权；不能等整个 step 结束才检查原世界。
+  function _assertSettlementOwner(ctx) {
+    var meta = ctx && ctx.meta, txn = meta && meta.transaction;
+    if (!txn || !txn.gmRef) return;
+    if (!_tmEndTurnTransactionCurrent(txn) || meta.settlingTurn != null && meta.settlingTurn !== GM.turn) {
+      throw Object.assign(new Error('结算期间世界已切换'), {code:'AI_STALE_WORLD'});
+    }
+    if (ctx.signal && ctx.signal.aborted || meta.signal && meta.signal.aborted) {
+      throw Object.assign(new Error('推演已取消'), {code:'AI_ABORTED'});
+    }
+  }
+
   function _rethrowCriticalFinalizeFailure(label, error, completionContext) {
-    var err = error instanceof Error ? error : new Error(String(error || label || 'end-turn finalizer failed'));
+    _assertSettlementOwner(completionContext);
+    var err = error && typeof error === 'object' && error.message ? error : new Error(String(error || label || 'end-turn finalizer failed'));
     try { if (!err.endTurnSystem) err.endTurnSystem = label || 'state-finalize'; } catch (_) {}
-    if(TM.Endturn.Validity&&TM.Endturn.Validity.canDefer(completionContext,err)){TM.Endturn.Validity.defer(completionContext,label,err);return;}
     try {
       if (window.TM && TM.errors && typeof TM.errors.capture === 'function') {
         TM.errors.capture(err, '[endTurn] critical finalizer ' + (label || 'unknown'));
@@ -155,43 +167,53 @@
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionIndex && TM.FactionIndex.rebuild) {
         await Promise.resolve(TM.FactionIndex.rebuild());
+        _assertSettlementOwner(ctx);
       }
     } catch(_fxE) { _rethrowCriticalFinalizeFailure('faction-index', _fxE, ctx); }
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionDerived && TM.FactionDerived.compute) {
         await Promise.resolve(TM.FactionDerived.compute());
+        _assertSettlementOwner(ctx);
       }
     } catch(_dhE) { _rethrowCriticalFinalizeFailure('faction-derived-health', _dhE, ctx); }
     try {
       if (typeof window !== 'undefined' && window.TM) {
         if (TM.FactionDerivedEconomy && TM.FactionDerivedEconomy.compute) await Promise.resolve(TM.FactionDerivedEconomy.compute());
+        _assertSettlementOwner(ctx);
         if (TM.FactionDerivedCohesion && TM.FactionDerivedCohesion.compute) await Promise.resolve(TM.FactionDerivedCohesion.compute());
+        _assertSettlementOwner(ctx);
         if (TM.FactionDerivedStrength && TM.FactionDerivedStrength.compute) await Promise.resolve(TM.FactionDerivedStrength.compute());
+        _assertSettlementOwner(ctx);
       }
     } catch(_dxE) { _rethrowCriticalFinalizeFailure('faction-derived-ledgers', _dxE, ctx); }
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcMemorial && TM.FactionNpcMemorial.generate) {
         await Promise.resolve(TM.FactionNpcMemorial.generate());
+        _assertSettlementOwner(ctx);
       }
     } catch(_npcmE) { _rethrowCriticalFinalizeFailure('npc-memorial', _npcmE, ctx); }
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcEdict && TM.FactionNpcEdict.generate) {
         await Promise.resolve(TM.FactionNpcEdict.generate());
+        _assertSettlementOwner(ctx);
       }
     } catch(_npceE) { _rethrowCriticalFinalizeFailure('npc-edict', _npceE, ctx); }
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcChaoyi && TM.FactionNpcChaoyi.generate) {
         await Promise.resolve(TM.FactionNpcChaoyi.generate());
+        _assertSettlementOwner(ctx);
       }
     } catch(_npccyE) { _rethrowCriticalFinalizeFailure('npc-chaoyi', _npccyE, ctx); }
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcOffice && TM.FactionNpcOffice.generate) {
         await Promise.resolve(TM.FactionNpcOffice.generate());
+        _assertSettlementOwner(ctx);
       }
     } catch(_npcoE) { _rethrowCriticalFinalizeFailure('npc-office', _npcoE, ctx); }
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcGuoku && TM.FactionNpcGuoku.generate) {
         await Promise.resolve(TM.FactionNpcGuoku.generate());
+        _assertSettlementOwner(ctx);
       }
     } catch(_npcgE) { _rethrowCriticalFinalizeFailure('npc-guoku', _npcgE, ctx); }
     _scheduleNpcBehaviorPostRender(ctx);
@@ -379,6 +401,7 @@
             throw new Error('Agent 模式模块未加载');
           }
           var _agentRes = await TM.Endturn.AgentMode.run(ctx);
+          if (TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner) TM.Endturn.Validity.assertMainOwner(ctx);
           if (!_agentRes || !_agentRes.ok || _agentRes.fallback) {
             var _agentReason = (_agentRes && _agentRes.reason) || 'Agent 模式未形成可提交结果';
             if (_mc && _mc.ModeExecutionError) throw new _mc.ModeExecutionError('agent', 'agent-run-failed', _agentReason, _agentRes || {});
@@ -411,6 +434,7 @@
           ctx.input.oldVars,
           ctx
         );
+        if (TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner) TM.Endturn.Validity.assertMainOwner(ctx);
         if (_mc && typeof _mc.normalizeResult === 'function') aiResult = _mc.normalizeResult(aiResult, 'llm');
         ctx.results.aiResult = aiResult;
         if (_mc && typeof _mc.validateResult === 'function') ctx.meta.aiModeContract = _mc.validateResult(aiResult, 'llm');
@@ -445,6 +469,8 @@
       fn: async function(ctx) {
         if (typeof window !== 'undefined' && window.TMBattleTurn && typeof window.TMBattleTurn.runPending === 'function') {
           await window.TMBattleTurn.runPending(typeof GM !== 'undefined' ? GM : null);
+          if (ctx.meta && ctx.meta.transaction && typeof _tmEndTurnTransactionCurrent === 'function' &&
+              !_tmEndTurnTransactionCurrent(ctx.meta.transaction)) throw new Error('待裁处理期间世界已切换');
         }
         if (!ctx.input._agentEdictActionsApplied && typeof applyEdictActions === 'function') {
           var ea = ctx.input.edictActions;
@@ -578,6 +604,7 @@
         var _clockDrivenSys = !!(ctx && ctx.meta && ctx.meta.clockDriven);
         if (!_clockDrivenSys && !ctx.input._systemsRan && typeof _endTurn_updateSystems === 'function') {
           ctx.results.queueResult = await _endTurn_updateSystems(timeRatio, zhengwen);
+          _assertSettlementOwner(ctx);
         }
         // Phase 3.5·御批回听 enqueue 后台 job·依赖 aiResult+edicts·两者都已在 ctx
         try {
@@ -599,12 +626,14 @@
             }
           }
         } catch(_efE) { try { console.warn('[pipeline.systems] 御批回听失败', _efE); } catch(_){} }
+        _assertSettlementOwner(ctx);
         // ★军工供应链(原 armory-production 顶层 step·2026-06 折回 systems 尾部·守 audit §4 六段规范:
         //   systems 含全部子系统 tick·军工亦是其一·不另起顶层 step)·地块矿冶产原料→军工建筑耗料产军备 + 战马走马政·
         //   纯增量·只加 GM.guoku.armory/materials；属于资源账本，失败必须中止并回滚整回合。
         try {
           if (!_clockDrivenSys && typeof window !== 'undefined' && window.TMArmory && typeof window.TMArmory.runTurn === 'function' && typeof GM !== 'undefined' && GM) {
             await Promise.resolve(window.TMArmory.runTurn(GM, {}));
+            _assertSettlementOwner(ctx);
           }
         } catch (e) { _rethrowCriticalFinalizeFailure('armory-production', e, ctx); }
         ctx.input._systemsRan = true;
@@ -620,6 +649,8 @@
       // 仅常见路径 (shijiModal courtDone !== false)·deferred 路径 (后朝进行中) 留 slice 6.5 改 ctx.deferredSteps paradigm
       fn: async function(ctx) {
         // 早设 flag·若 render 抛错也防止 legacy 重跑同一段·两次 push 灾难
+        _assertSettlementOwner(ctx);
+        if (ctx.meta && ctx.meta.transaction && ctx.meta.transaction.gmRef) ctx.meta.settlingTurn = GM.turn;
         ctx.input._renderFinalizeRan = true;
         var ar = ctx.results.aiResult || {};
         _normalizeTurnChangesForRender(ctx);
@@ -645,6 +676,7 @@
               source: 'turn-result-ai',
               turn: GM && GM.turn
             }));
+            _assertSettlementOwner(ctx);
             if (ctx.results.turnResultSocialSignals && ctx.results.turnResultSocialSignals.recorded > 0) {
               if (TM.PartyClassSignalBridge && typeof TM.PartyClassSignalBridge.applyPending === 'function') {
                 ctx.results.turnResultSignalApply = await Promise.resolve(TM.PartyClassSignalBridge.applyPending(GM, {
@@ -663,6 +695,7 @@
           ctx.results.turnResultSocialSignalError = _turnResultSignalE;
           _rethrowCriticalFinalizeFailure('turn-result-social-signals', _turnResultSignalE, ctx);
         }
+        _assertSettlementOwner(ctx);
         var _renderArgs = [
           ar.shizhengji || '',
           ar.zhengwen || '',
@@ -692,15 +725,26 @@
         // 兼容性：仍 mirror 到 _pendingShijiModal.deferredPhase5·让 legacy 触发器继续工作
         if (typeof GM !== 'undefined' && GM._pendingShijiModal && GM._pendingShijiModal.courtDone === false) {
           ctx.meta.deferEndTurnSave = true;
-          GM._pendingShijiModal.aiReady = true;
-          GM._pendingShijiModal.payload = _renderArgs;
-          if (typeof _updatePostTurnCourtBanner === 'function') _updatePostTurnCourtBanner('aiReady');
+          var court = GM._pendingShijiModal;
+          // 后朝和推演并行。提前退朝只记 courtDone；直到 core 的最后一笔确定性写入完成，才交出提交权。
+          ctx.meta.armCourtClose = function() {
+            _assertSettlementOwner(ctx);
+            if (GM._pendingShijiModal !== court) throw new Error('后朝已非本次推演');
+            ctx.meta.armCourtClose = null;
+            if (court.courtDone) return court.deferredPhase5();
+            court.aiReady = true;
+            court.payload = _renderArgs;
+            if (typeof _updatePostTurnCourtBanner === 'function') _updatePostTurnCourtBanner('aiReady');
+            return true;
+          };
           if (typeof hideLoading === 'function') hideLoading();
           // 4.5/4.6 仍跑·不延后 (legacy 也是这样)；非元首视角不走勤政值结算
           try { if (!(typeof TM !== 'undefined' && TM.PerspectiveInfer && TM.PerspectiveInfer.shouldSkipSovereignOnly(GM, 'court_meter')) && typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
           catch(e) { _rethrowCriticalFinalizeFailure('court-meter-deferred', e, ctx); }
+          _assertSettlementOwner(ctx);
           try { if (!(ctx && ctx.meta && ctx.meta.clockDriven)) { if (window.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.beforeTravelAdvance) TM.NPC.Meetings.beforeTravelAdvance(); if (typeof advanceCharTravelByDays === 'function') await Promise.resolve(advanceCharTravelByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); } }
           catch(e) { _rethrowCriticalFinalizeFailure('character-travel-deferred', e, ctx); }
+          _assertSettlementOwner(ctx);
           // Travel is the physical movement boundary. Advance the shared NPC
           // ledger after it so delivery, arrival and meeting participation see
           // the committed simulation day and cannot retroactively attend.
@@ -721,13 +765,16 @@
             fn: async function(_dctx) {
               try { if (typeof EndTurnHooks !== 'undefined' && EndTurnHooks.execute) await EndTurnHooks.execute('after'); }
               catch(e) { _rethrowCriticalFinalizeFailure('after-hooks-deferred', e, ctx); }
+              _assertSettlementOwner(ctx);
               if (!(ctx && ctx.meta && ctx.meta.clockDriven) && P.keju && (P.keju.currentExam || P.keju.currentEnke) && typeof advanceKejuByDays === 'function') {
                 try { await Promise.resolve(advanceKejuByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-advance-deferred', e, ctx); }
+                _assertSettlementOwner(ctx);
               }
               if (P.keju && P.keju.enabled && !P.keju.currentExam && typeof checkKejuTrigger === 'function') {
                 try { await checkKejuTrigger(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-trigger-deferred', e, ctx); }
+                _assertSettlementOwner(ctx);
               }
               try { if (typeof _kjUpdateIndicators === 'function') _kjUpdateIndicators(_dctx || ctx); }
               catch(e) { _rethrowCriticalFinalizeFailure('keju-indicators-deferred', e, ctx); }
@@ -790,20 +837,30 @@
             }
           });
           // 兼容 legacy 触发器·把 ctx.deferredSteps 'court-close' 登记的 fn 包装成单 closure (slice 7 时移除)
-          GM._pendingShijiModal.deferredPhase5 = async function() {
+          var closing = false;
+          court.deferredPhase5 = async function() {
+            if (closing || GM._pendingShijiModal !== court || (ctx.meta.onCourtFailure && ctx.meta.armCourtClose)) return false;
+            if (ctx.meta.transaction && typeof _tmEndTurnTransactionCurrent === 'function' && !_tmEndTurnTransactionCurrent(ctx.meta.transaction)) return false;
+            closing = true;
             try {
+              _assertSettlementOwner(ctx);
               for (var i = 0; i < ctx.deferredSteps.length; i++) {
                 var step = ctx.deferredSteps[i];
                 if (step.when === 'court-close') {
                   await step.fn(ctx);
+                  _assertSettlementOwner(ctx);
                 }
               }
               await _runPostRenderTurnOpeners(ctx);
+              _assertSettlementOwner(ctx);
+              if (GM._pendingShijiModal !== court) throw new Error('后朝已非本次推演');
               ctx.meta.deferEndTurnSave = false;
               if (typeof _finishPostTurnCourtState === 'function') _finishPostTurnCourtState();
               if (typeof _tmFinalizeEndTurnTransaction !== 'function') throw new Error('朝会收官事务入口缺失');
               await _tmFinalizeEndTurnTransaction(ctx, ctx.meta.transaction);
+              return true;
             } catch (e) {
+              if (ctx.meta.onCourtFailure) { await ctx.meta.onCourtFailure(e); return false; }
               try { if (typeof _tmRollbackEndTurnTransaction === 'function') _tmRollbackEndTurnTransaction(ctx.meta.transaction, e); } catch (_) {}
               throw e;
             }
@@ -831,10 +888,12 @@
         // Phase 4.5·勤政 streak（仅元首视角）
         try { if (!(typeof TM !== 'undefined' && TM.PerspectiveInfer && TM.PerspectiveInfer.shouldSkipSovereignOnly(GM, 'court_meter')) && typeof _settleCourtMeter === 'function') await Promise.resolve(_settleCourtMeter()); }
         catch(e) { _rethrowCriticalFinalizeFailure('court-meter', e, ctx); }
+        _assertSettlementOwner(ctx);
 
         // Phase 4.6·角色路程推进（即时时钟下已在日拍逐日推进，AI 推演不重加）
         try { if (!(ctx && ctx.meta && ctx.meta.clockDriven)) { if (window.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.beforeTravelAdvance) TM.NPC.Meetings.beforeTravelAdvance(); if (typeof advanceCharTravelByDays === 'function') await Promise.resolve(advanceCharTravelByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); } }
         catch(e) { _rethrowCriticalFinalizeFailure('character-travel', e, ctx); }
+        _assertSettlementOwner(ctx);
         // Run the same canonical ledger after physical travel in the normal
         // finalize path. This is a read/commit boundary, not another decision
         // generator, and keeps cross-location delivery and meeting arrival in
@@ -853,12 +912,15 @@
         // Phase 5·after hooks + keju·wrap 策略对齐 legacy
         // legacy 的 after-hooks 和 keju trigger 都未 wrap·pipeline 也不 wrap·error 同 propagate
         if (typeof EndTurnHooks !== 'undefined' && EndTurnHooks.execute) await EndTurnHooks.execute('after');
+        _assertSettlementOwner(ctx);
         if (!(ctx && ctx.meta && ctx.meta.clockDriven) && P.keju && (P.keju.currentExam || P.keju.currentEnke) && typeof advanceKejuByDays === 'function') {
           try { await Promise.resolve(advanceKejuByDays((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30))); }
           catch(e) { _rethrowCriticalFinalizeFailure('keju-advance', e, ctx); }
+          _assertSettlementOwner(ctx);
         }
         if (P.keju && P.keju.enabled && !P.keju.currentExam && typeof checkKejuTrigger === 'function') {
           await checkKejuTrigger();
+          _assertSettlementOwner(ctx);
         }
         try { if (typeof _kjUpdateIndicators === 'function') _kjUpdateIndicators(ctx); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-indicators', e, ctx); }

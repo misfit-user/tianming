@@ -157,13 +157,16 @@ async function advance({ court = false } = {}) {
     throw Object.assign(new Error('未设置 AI 密钥'), { shown: true });   // 已提示过，调用方不必再报
   }
   bus.emit('game:advance-start', { turn: g.turn });
-  const before = g.turn;
+  const generation = w._tmLoadGen || 0;
   const clockOn = clock.state().enabled;
-  const beforeSeq = clockOn ? clock.state().inferenceSeq : 0;
+  const owns = () => w.GM === g && (w._tmLoadGen || 0) === generation;
   if (clockOn) clock.pause('inference');
   edict.inject();                                   // 新前端的诏书草稿此刻才写进内核读取处
   try {
-    const run = w._endTurnInternal({ postTurnCourt: !!court, clockDriven: clockOn });
+    const run = w._endTurnInternal({ postTurnCourt: !!court, clockDriven: clockOn,
+      // 回合号可以先动，双槽回执却可能迟到或中止。只有提交方有权清稿、发推进事件。
+      onCommitted: () => { if (owns()) bus.emit('game:advanced', { turn: g.turn }); }
+    });
     // 后朝与推演并行：内核在推演前快照之后才起后朝之态（GM._isPostTurnCourt），时长不定——每 200ms 看一次，
     // 起了就让新前端的朝议页接过去（老界面是 200ms 后径开）；推演先了结（出错回滚）就不开
     if (court) {
@@ -171,19 +174,16 @@ async function advance({ court = false } = {}) {
       run.then(() => { settled = true; }, () => { settled = true; });
       const t0 = Date.now();
       const poll = () => {
-        if (w.GM && w.GM._isPostTurnCourt) { bus.emit('game:post-turn-court', {}); return; }
+        if (!owns()) return;
+        if (g._isPostTurnCourt) { bus.emit('game:post-turn-court', {}); return; }
         if (!settled && Date.now() - t0 < 60000) setTimeout(poll, 200);
       };
       setTimeout(poll, 200);
     }
     await run;
   } finally {
-    const afterSeq = clockOn ? clock.state().inferenceSeq : 0;
-    if (w.GM && (w.GM.turn > before || afterSeq > beforeSeq)) {
-      edict.clearDraft();                                 // 推进或时钟推演成功即已颁行；回滚则保留草稿
-      docket.clearAll();
-    }
-    bus.emit('game:advanced', { turn: w.GM && w.GM.turn });
+    // 失败或待核对只刷新状态，不触发推进后的派生操作。
+    if (w.GM === g && (!owns() || g.busy)) bus.emit('game:changed', {});
   }
 }
 
@@ -392,19 +392,29 @@ const saves = {
   },
   async load(key) {
     await boot();
-    const entered = until('game:entered', { timeoutMs: 600000, failOn: /读档失败|存档损坏|失败|校验失败/ });
+    // 这些入口都已等待各自的 fullLoadGame。不能再借用其他开局或读档的 game:entered 事件。
+    if (w.GM && (w.GM._endTurnBusy || w.GM._endTurnCommitPending)) throw new Error('回合尚未提交，请稍候再读档');
     const k = String(key);
-    if (k.startsWith('slot:')) await w.SaveManager.loadFromSlot(+k.slice(5));
-    else if (k === 'pre') {
-      const rec = await w.TM_SaveDB.load('pre_endturn');
-      const chk = typeof w._validatePreEndturnSnapshot === 'function' ? w._validatePreEndturnSnapshot(rec, null, false) : { ok: false, reason: 'validator-missing' };
-      if (!chk.ok) throw new Error(`过回合前快照校验失败（${chk.reason}）`);
-      await w.fullLoadGame({ gameState: rec.gameState }, { source: 'pre-endturn' });
-      try { localStorage.removeItem('tm_pre_endturn_mark'); } catch (_e) { /* 标记清不掉不碍 */ }
-    } else if (k.startsWith('desk:')) await w.desktopLoadSave(k.slice(5));
-    else if (k === 'deskauto') await w.desktopLoadAutoSave();
-    else await w.SaveManager.loadFromSlot(+k);       // 旧调用：直接给槽号
-    return entered;
+    let loaded;
+    if (k === 'pre') {
+      const read = w.SaveManager.beginRead('pre_endturn');
+      if (!read) throw new Error('已有读档正在进行');
+      try {
+        const rec = await w.TM_SaveDB.load('pre_endturn');
+        if (!read.current()) throw new Error('已切换卷宗，本次读档取消');
+        const chk = typeof w._validatePreEndturnSnapshot === 'function' ? w._validatePreEndturnSnapshot(rec, null, false) : { ok: false, reason: 'validator-missing' };
+        if (!chk.ok) throw new Error(`过回合前快照校验失败（${chk.reason}）`);
+        if (!read.claim()) throw new Error('已切换卷宗，本次读档取消');
+        loaded = await w.fullLoadGame({ gameState: rec.gameState }, { source: 'pre-endturn' });
+        if (loaded !== false) {
+          try { localStorage.removeItem('tm_pre_endturn_mark'); } catch (_e) { /* 标记清不掉不碍 */ }
+        }
+      } finally { read.finish(); }
+    } else if (k.startsWith('desk:')) loaded = await w.desktopLoadSave(k.slice(5));
+    else if (k === 'deskauto') loaded = await w.desktopLoadAutoSave();
+    else loaded = await w.SaveManager.loadFromSlot(+(k.startsWith('slot:') ? k.slice(5) : k));
+    if (loaded === false) throw new Error('未能读入该存档。请检查是否已切换卷宗或存档损坏。');
+    return true;
   },
   async remove(slot) {
     await boot();

@@ -5880,16 +5880,16 @@
       { flag: "_landFactionPactBreak", field: "faction_pact_break", land: "landFactionPactBreak", what: "faction pact break" },
       // 和战·称臣、脱离、改贡：封臣那本（tm-feudal.js，宗主只记 liege 一处）。回写里那段抽成了 landFactionVassal，过回合的回写照旧逐条调它
       { flag: "_landFactionVassal", field: "vassal_changes", land: "landFactionVassal", what: "vassal changes" },
-      // 人物·心性（推2b-3 人物一）：回写里 char_updates 扁平那几个键（忠诚、野心、压力、八才、正统……）那段抽成了 landCharUpdate，过回合的回写
+      // 人物·心性、立场（推2b-3 人物一、二）：回写里 char_updates 扁平那几个键（忠诚、野心、压力、八才、正统、立场……）那段抽成了 landCharUpdate，过回合的回写
       //   照旧逐条调它（缘由写进记忆那句留在回写里）。上面 core.js 本有一段 char_updates（落 updates、careerEvent、travelTo），各批都走；
-      //   设了这个开关，扁平那几个键也在这一次原子写里落。写口认过的人照编号认（没编号的照全名），不照名字模糊找（exact）
+      //   设了这个开关，扁平那几个键也在这一次原子写里落。写口认过的人照编号认（没编号的照全名），不照名字模糊找；立场不过来源闸（referee）
       {
         flag: "_landCharUpdates",
         field: "char_updates",
         land: "landCharUpdate",
         what: "char updates",
         made: function(row, batch) {
-          return { exact: true, batch };
+          return { referee: true, batch };
         }
       }
     ];

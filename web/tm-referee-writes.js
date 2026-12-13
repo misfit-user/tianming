@@ -215,7 +215,7 @@
   // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字），两方是「pair:编号|编号」（排了序），
   // 军是「army:编号」（没编号的用名字）。
   // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
-  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性另是一类「mind:编号」（人物一）；往后各写口照用到的加
+  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性、立场另是一类「mind:编号」（人物一、二）；往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch);
@@ -314,7 +314,8 @@
   }
   THINGS.army = function(ref) { var f = find('army', ref); return f.it ? { key: keyOfArmy(f.it), text: nowOfArmy(f.it) } : null; };
   // 心性（人物一，推2b-3）：忠诚、野心、压力、八才、正统，记在人物上的 0～100 的数，叫法照人物档（tm-char-full-schema.js）。
-  // 「心性」一类（键 mind:编号，没编号的旧档人物用全名）：现值写这几样，没记的写未记（落账照它自己的缺省起算）。另立一类、不并进「人」：
+  // 「心性」一类（键 mind:编号，没编号的旧档人物用全名）：现值写这几样，没记的写未记（落账照它自己的缺省起算），再写立场（人物二，
+  // 随手写的称谓）。另立一类、不并进「人」：
   // 心性常动，并进去的话心性一动，别的写口写这人（如生死）也要先看一遍
   var PERSON_STATS = [{ key: 'loyalty', label: '忠诚' }, { key: 'ambition', label: '野心' }, { key: 'stress', label: '压力' },
     { key: 'intelligence', label: '智力' }, { key: 'valor', label: '武勇' }, { key: 'military', label: '军事' }, { key: 'administration', label: '政务' },
@@ -322,7 +323,8 @@
     { key: 'legitimacy', label: '正统' }];
   function keyOfMind(ch) { return 'mind:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfMind(ch) {
-    return label(ch, true) + '心性：' + PERSON_STATS.map(function(s) { var v = numOf(ch[s.key]); return s.label + (v == null ? '未记' : ' ' + v); }).join('，');
+    return label(ch, true) + '心性：' + PERSON_STATS.map(function(s) { var v = numOf(ch[s.key]); return s.label + (v == null ? '未记' : ' ' + v); }).join('，') +
+      '；立场：' + (str(ch.stance) || '未记');
   }
   THINGS.mind = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfMind(f.it), text: nowOfMind(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，

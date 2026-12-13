@@ -578,15 +578,15 @@
   // 人物心性等（推演两分·推2b-3 人物一，从回写里原样抽出 char_updates 扁平的那几个键）：过回合的回写照旧逐条调它，
   //   缘由写进记忆那句留在回写里，不进落法（人物各自的记忆裁判不写，规划稿 3.19）；裁判的写口「人物」经落账器在一次原子写里调它
   //   （设 _landCharUpdates，web/modules/ai-change-applier/reconcile.js）。认出了人回 true（哪几样没动，回写本来不报）；缺名、认不出人回一句话。
-  //   how.batch：立场、党派那道来源闸看的那一批（过回合是 p1）；how.exact：照 characterId 认，没编号的照全名、要只有一个叫这个的（写口认过的人，
-  //   名字要对得上），不照名字模糊找
+  //   how.batch：立场、党派那道来源闸看的那一批（过回合是 p1）；how.referee：裁判的写口那条路——照 characterId 认，没编号的照全名、要只有一个叫这个的（写口认过的人，
+  //   名字要对得上），不照名字模糊找；立场不过来源闸（人物二：写口那一笔有它办的那件，写前先看、结案核管着；过回合照旧过）
   function _tmLandCharUpdate(cu, how) {
     how = how || {};
     if (!cu || !cu.name) return '缺名';
     var p1 = how.batch || {};
     var _pNameCU = (P.playerInfo && P.playerInfo.characterName) || '';
     var _rawCuName = cu.name, ch = null;
-    if (how.exact) {
+    if (how.referee) {
       var _hits = cu.characterId != null && String(cu.characterId) !== ''
         ? (GM.chars || []).filter(function(c) { return c && c.id != null && String(c.id) === String(cu.characterId); })
         : (GM.chars || []).filter(function(c) { return c && c.name === cu.name; });
@@ -675,7 +675,7 @@
     // 立场变化 ── 刀C·返工issue1(2026-07-19)·扁平 new_stance/new_party 是真实 SC1 消费点(此前 C3 只识别嵌套 updates.{}·扁平绕过)。
     //   过 C3 同款字段级来源判据 _sensitiveCharFieldSourced(无源→跳过该字段+留痕·有源→照落)。玩家目标字段已在上方 1027 行删除·此处只作非玩家。
     var _wgFlat = global.TM && global.TM.AIChange && global.TM.AIChange.WriteGuards;
-    if (cu.new_stance && typeof cu.new_stance === 'string' && (!(_wgFlat && _wgFlat.sensitiveCharFieldSourced) || _wgFlat.sensitiveCharFieldSourced(GM, p1, ch, 'stance', ch.name))) {
+    if (cu.new_stance && typeof cu.new_stance === 'string' && (how.referee || !(_wgFlat && _wgFlat.sensitiveCharFieldSourced) || _wgFlat.sensitiveCharFieldSourced(GM, p1, ch, 'stance', ch.name))) {
       ch.stance = cu.new_stance;
     }
     // 党派变化

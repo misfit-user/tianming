@@ -469,7 +469,7 @@ function makeMarchSandbox() {
     const ctx2 = makeSandbox();
     ctx2.applyAITurnChanges = function (changes) {
       ctx2._appliedChanges.push(changes);
-      if (changes && changes._errOnly) return { applied: 0, errors: ['模拟财政拒绝'] };
+      if (changes && changes.tag === 'err-only') return { applied: 0, errors: ['模拟财政拒绝'] };
       return { applied: 2, errors: [], hugeDump: 'SHOULD_NOT_BE_STORED' };
     };
     ctx2.GM = makeBaseGM();
@@ -485,13 +485,31 @@ function makeMarchSandbox() {
     const treasNo = ctx2.TM.Timeline.checkBasis(ctx2.GM, [{ type: 'treasury_enough', account: 'guoku', amount: 15000 }]);
     ok(treasOk.ok && !treasNo.ok, 'treasury_enough 缺 GM.guoku 时兼容读取 GM.fiscal.treasury');
 
-    ctx2.TM.Timeline.schedule(ctx2.GM, { day: 1, kind: 'due', title: '写口报错项', payload: { aiChanges: { _errOnly: true } } });
+    ctx2.TM.Timeline.schedule(ctx2.GM, { day: 1, kind: 'due', title: '写口报错项', payload: { aiChanges: { tag: 'err-only' } } });
     ctx2.TM.Timeline.schedule(ctx2.GM, { day: 1, kind: 'due', title: '正常兑现项', payload: { aiChanges: { tag: 'ok-slim' } } });
     await ctx2.TM.Clock.stepDay(ctx2.GM, { skipMonthly: true });
     const revErr = ctx2.TM.Timeline.listPendingReview(ctx2.GM);
     ok(revErr.length === 1 && revErr[0].title === '写口报错项' && /模拟财政拒绝/.test(revErr[0].reason), 'applyAITurnChanges 返回 applied=0 且有 errors 时按失败回案');
     const histOk = ctx2.GM.timeline.history.find((h) => h.title === '正常兑现项');
     ok(histOk && histOk.receipt && histOk.receipt.applied === true && histOk.receipt.applierOk === true && histOk.receipt.hugeDump === undefined, 'history 回执经精简不残留冗余大对象');
+  }
+
+  console.log('=== 7. 排未来是模型写的：落账器的批开关不作数 ===');
+  {
+    // 落账器认下划线开头的批开关（_armyActor 亲自下令、_land… 写口落账、_strictValidation、_commitMode），只由裁判的写口、
+    // 过回合的主写回设；模型排未来写进 payload 的，兑现时一概去掉，只交它写的改动
+    const ctx = makeSandbox();
+    ctx.GM = makeBaseGM();
+    ctx.P.mapData = ctx.GM.mapData;
+    ctx.TM.Clock.enable(ctx.GM, { resetCycle: true });
+    const move = { name: '关宁军', destination: '宁远', reason: '移镇宁远' };
+    ctx.TM.Timeline.schedule(ctx.GM, { day: 1, kind: 'due', title: '冒充掌兵的人亲自下令', payload: { aiChanges: {
+      _armyActor: { actorId: 'c-hu', factionId: '明' }, _landCharacterDeaths: true, _strictValidation: false, _commitMode: 'per-item', army_changes: [move] } } });
+    await ctx.TM.Clock.stepDay(ctx.GM, { skipMonthly: true });
+    ok(ctx._appliedChanges.length === 1 && JSON.stringify(ctx._appliedChanges[0]) === JSON.stringify({ army_changes: [move] }),
+      '兑现交给落账器的只剩改动本身，批开关去掉（实得 ' + JSON.stringify(ctx._appliedChanges) + '）');
+    const entry = ctx.GM.timeline.history.find((h) => h.title === '冒充掌兵的人亲自下令');
+    ok(entry && entry.payload && entry.payload.aiChanges && entry.payload.aiChanges._armyActor, '排期记录里模型写的原样留着（只是兑现时不作数）');
   }
 
   console.log('[smoke-clock-timeline] pass=' + pass + ' fail=' + fail);

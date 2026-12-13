@@ -545,7 +545,13 @@
         return { ok: true, receipt: _slimReceipt(hRes || { applied: true }) };
       }
       if (payload.aiChanges && typeof global.applyAITurnChanges === 'function') {
-        var apRes = global.applyAITurnChanges(_clone(payload.aiChanges));
+        // 排未来的这份是模型写的：落账器的批开关（下划线开头：_armyActor、_land…、_strictValidation、_commitMode）只由裁判的
+        // 写口、过回合的主写回设，模型写了也不作数，免得冒充写口落账、冒充掌兵的人亲自下令
+        var aiChanges = _clone(payload.aiChanges);
+        if (aiChanges && typeof aiChanges === 'object' && !Array.isArray(aiChanges)) {
+          Object.keys(aiChanges).forEach(function(k) { if (k.charAt(0) === '_') delete aiChanges[k]; });
+        }
+        var apRes = global.applyAITurnChanges(aiChanges);
         if (apRes && (apRes.ok === false || (Array.isArray(apRes.errors) && apRes.errors.length > 0 && apRes.applied === 0))) {
           var errMsg = apRes.reason || (Array.isArray(apRes.errors) && apRes.errors[0] ? String(apRes.errors[0]) : '写口落账未通过');
           return { ok: false, reason: errMsg };

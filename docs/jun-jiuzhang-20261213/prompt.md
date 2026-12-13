@@ -275,7 +275,7 @@ GM.commandOrders                                                            // �
 // 发令、回报都经 applyAIArmyChange 落：发令照改军那条写（落账那段立候复的令）；回报在那条里带
 // commandReceipt {orderId, decision: 'accepted'|'delayed'|'refused', by: [掌兵的人的编号], report}
 // 落账器 applyAITurnChanges 的批开关 _armyActor {actorId, factionId}：army_changes 那段把它并进改军那本的 opts（裁判的写口用；
-//   主写回的批照白名单拼，不带它）
+//   主写回的批照白名单拼，不带它；排未来兑现时去掉下划线开头的批开关，模型写了不作数）
 TM.FactionMembership.assignArmy(army, faction, opts)
 ```
 

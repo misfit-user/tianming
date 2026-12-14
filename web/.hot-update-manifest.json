@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "818f855c91f158b47ea3077828f504f3038ed1202539e2fe44027a39bad93ee1",
-      "size": 109213
+      "sha256": "750285b892737971949ff914fb775b0853b5f39f0fee2b719049e9bc448bdb43",
+      "size": 109222
     },
     {
       "path": "INDEX.md",
@@ -4886,8 +4886,8 @@
     },
     {
       "path": "tm-faction-membership.js",
-      "sha256": "669f6a93fd11fe9c4171604278307f2a70f62a25a47944ef9f24e7a0f5b0912b",
-      "size": 73279
+      "sha256": "4ccf0569a5a304ce4d1d3ca8ececaac86fe5bc0927ed2bd4158221ff37416466",
+      "size": 75244
     },
     {
       "path": "tm-faction-npc-chaoyi.js",
@@ -6276,8 +6276,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "944ac1f4b1407ca6e6673376ae12414c7fc42c0eac3042adfbf022722000c625",
-      "size": 175172
+      "sha256": "42f7cea80d46aaf23a74e31dc96742cc19a339c5e233608f3d68f93612ca70ca",
+      "size": 175181
     },
     {
       "path": "tm-start-selector.js",

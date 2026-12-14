@@ -5902,6 +5902,27 @@
         made: function() {
           return { referee: true };
         }
+      },
+      // 人物·功名、功过（推2b-3 人物六）：回写里 gongming_grants（授出身、加衔）、merit_changes（记功、记过）两段抽成了 landGongmingGrant、
+      //   landMeritChange，过回合的回写照旧逐条调。写口认过的人照编号认；玩家扮的那位照落（出身是别人授的、功过是别人评的，过回合照旧不改他）；
+      //   授出身留着原有的荣衔（过回合照旧整份换掉）
+      {
+        flag: "_landGongmingGrants",
+        field: "gongming_grants",
+        land: "landGongmingGrant",
+        what: "gongming grants",
+        made: function() {
+          return { referee: true };
+        }
+      },
+      {
+        flag: "_landMeritChanges",
+        field: "merit_changes",
+        land: "landMeritChange",
+        what: "merit changes",
+        made: function() {
+          return { referee: true };
+        }
       }
     ];
     function _applyFlagged(aiOutput, applied, eachRow) {

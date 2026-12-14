@@ -790,6 +790,73 @@
     return '不认得的 action';
   }
   ns.landTitleChange = _tmLandTitleChange;
+  // 功名出身（推演两分·推2b-3 人物六，从回写里原样抽出 gongming_grants 那段）：过回合的回写照旧逐条调它；裁判的写口「人物」（授出身、加衔）
+  //   经落账器在一次原子写里调它（设 _landGongmingGrants，web/modules/ai-change-applier/reconcile.js）。一条一件：action 是 honor 的加衔
+  //   （出身那本 TMGongming.addHonor，叠在原有的出身上）；是五种预设之一的授出身（grantPreset：menyin 荫叙、nazi 捐纳例监、junggong 录军功、
+  //   lijin 吏员升流、enci 特赐进士出身；整份换成新的出身，tier 写等第）。落了回 true，没落回一句话（回写照旧不管：出错一声不响）。
+  //   过回合照旧：玩家所扮的人不改（大事记记一条「已过滤」），照名字认人。
+  //   how.referee：裁判的写口那条路——照 characterId 认人（没编号的照全名、要只有一个叫这个的），不照名字模糊找；玩家所扮的人照落
+  //   （出身是别人授的，不是他自己定的）；授出身留着身上原有的荣衔（过回合照旧整份换掉，荣衔丢了，旧毛病交人物旧账）
+  var _TM_GONGMING_ACT_LABEL = { menyin: '荫叙', nazi: '捐纳例监', junggong: '录军功', lijin: '吏员升流', enci: '特赐进士出身' };
+  function _tmLandGongmingGrant(gg, how) {
+    how = how || {};
+    if (!gg || !gg.name || !gg.action) return '缺人或 action';
+    if (!global.TMGongming) return '出身那本没装上';
+    var _gmPName = (P.playerInfo && P.playerInfo.characterName) || '';
+    if (!how.referee && _gmPName && gg.name === _gmPName) { addEB('过滤', 'AI 试图改君上功名出身，已过滤'); return '玩家所扮的人，过回合不改'; }
+    var _gch = how.referee ? _tmRefereeChar(gg.characterId, gg.name) : ((typeof findCharByName === 'function') ? findCharByName(gg.name) : null);
+    if (!_gch) return '认不出人';
+    try {
+      if (gg.action === 'honor' && gg.honor) {
+        TMGongming.addHonor(_gch, String(gg.honor), GM);
+        addEB('功名', gg.name + ' 加衔「' + gg.honor + '」' + (gg.reason ? '·' + gg.reason : ''));
+        return true;
+      } else if (TMGongming.PRODUCTION_PRESETS && TMGongming.PRODUCTION_PRESETS[gg.action]) {
+        var _gmHonors = gg.honor ? [String(gg.honor)] : undefined;
+        if (how.referee) _gmHonors = (TMGongming.ensureGongming(_gch, GM).honors || []).slice();
+        TMGongming.grantPreset(_gch, gg.action, { tier: gg.tier, honors: _gmHonors, turn: GM.turn }, GM);
+        addEB('功名', gg.name + ' 由' + (_TM_GONGMING_ACT_LABEL[gg.action] || gg.action) + '授功名' + (gg.reason ? '·' + gg.reason : ''));
+        return true;
+      }
+      return gg.action === 'honor' ? '缺荣衔' : '不认得的 action';
+    } catch (_gge) { return '出身那本出错：' + String((_gge && _gge.message) || _gge).slice(0, 80); }
+  }
+  ns.landGongmingGrant = _tmLandGongmingGrant;
+  // 功过（推演两分·推2b-3 人物六，从回写里原样抽出 merit_changes 那段）：过回合的回写照旧逐条调它；裁判的写口「人物」（记功、记过）经落账器
+  //   在一次原子写里调它（设 _landMeritChanges）。kind 是 failure 的记过：照升迁那本的失职表（TMPromotion.failureDelta，failureType 是哪种）
+  //   直接减功名（CharEconEngine.adjustVirtueMerit，到 0 为止）；其余记功：进近期功绩（addAchievement，amount 至多 20、缺省 8，往后按月化进功名；
+  //   同回合同一人同缘由同数的只收一笔）。落了回 true，没落回一句话（回写照旧不管：出错一声不响）。
+  //   过回合照旧：玩家所扮的人不改（君上功名不受 AI 改），照任官那本认人（OfficeHolderState，没装上照名字）。
+  //   how.referee：照 characterId 认人（没编号的照全名、要只有一个叫这个的）；玩家所扮的人照落（功过是别人评的，不是他自己定的）
+  function _tmLandMeritChange(mc, how) {
+    how = how || {};
+    if (!mc || (!mc.name && mc.characterId == null)) return '缺人';
+    if (!global.CharEconEngine) return '人物经济那本没装上';
+    var _mcPName = (P.playerInfo && P.playerInfo.characterName) || '', _mch;
+    if (how.referee) {
+      _mch = _tmRefereeChar(mc.characterId, mc.name);
+      if (!_mch) return '认不出人';
+      if (mc.kind === 'failure' && !global.TMPromotion) return '升迁那本没装上';
+    } else {
+      if (_mcPName && mc.name === _mcPName) return '玩家所扮的人，过回合不改'; // 君上功名不受 AI 改
+      _mch = global.TM && global.TM.OfficeHolderState ? global.TM.OfficeHolderState.identity(GM, mc.characterId, mc.name).char : ((typeof findCharByName === 'function') ? findCharByName(mc.name) : null);
+      if (!_mch) return '认不出人';
+      if (_mch.isPlayer || (_mcPName && _mch.name === _mcPName)) return '玩家所扮的人，过回合不改';
+    }
+    try {
+      if (mc.kind === 'failure' && window.TMPromotion) {
+        var _fd = TMPromotion.failureDelta(mc.failureType || 'task_botched');
+        if (!_fd) return '不认得的失职';
+        CharEconEngine.adjustVirtueMerit(_mch, _fd, mc.reason || mc.failureType || '失职'); addEB('功名', mc.name + ' 因「' + (mc.reason || mc.failureType || '失职') + '」失功名 ' + Math.abs(_fd));
+        return true;
+      }
+      var _awarded = CharEconEngine.addAchievement && CharEconEngine.addAchievement(_mch, Math.min(20, mc.amount == null ? 8 : Number(mc.amount)), mc.reason || '立功', mc);
+      if (!_awarded) return '功没记上（数不是正数，或同回合同一人同缘由同数的已记过一笔）';
+      addEB('功名', _mch.name + ' 以「' + (mc.reason || '功绩') + '」著功名');
+      return true;
+    } catch (_mce) { return '功过那本出错：' + String((_mce && _mce.message) || _mce).slice(0, 80); }
+  }
+  ns.landMeritChange = _tmLandMeritChange;
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
@@ -4132,49 +4199,18 @@
           });
         }
 
-        // 处理 AI 授功名出身（门荫/捐纳/军功/吏进/特赐/加衔）——结构化出身生成路径
+        // 处理 AI 授功名出身（门荫/捐纳/军功/吏进/特赐/加衔）——结构化出身生成路径；逐条调落法 landGongmingGrant（推演两分·推2b-3 人物六抽出）
         if (p1.gongming_grants && Array.isArray(p1.gongming_grants) && p1.gongming_grants.length > 0 && window.TMGongming) {
-          var _gmPName = (P.playerInfo && P.playerInfo.characterName) || '';
-          var _gmActLbl = { menyin: '荫叙', nazi: '捐纳例监', junggong: '录军功', lijin: '吏员升流', enci: '特赐进士出身' };
-          p1.gongming_grants.forEach(function(gg) {
-            if (!gg || !gg.name || !gg.action) return;
-            if (_gmPName && gg.name === _gmPName) { addEB('过滤', 'AI 试图改君上功名出身，已过滤'); return; }
-            var _gch = (typeof findCharByName === 'function') ? findCharByName(gg.name) : null;
-            if (!_gch) return;
-            try {
-              if (gg.action === 'honor' && gg.honor) {
-                TMGongming.addHonor(_gch, String(gg.honor), GM);
-                addEB('功名', gg.name + ' 加衔「' + gg.honor + '」' + (gg.reason ? '·' + gg.reason : ''));
-              } else if (TMGongming.PRODUCTION_PRESETS && TMGongming.PRODUCTION_PRESETS[gg.action]) {
-                TMGongming.grantPreset(_gch, gg.action, { tier: gg.tier, honors: gg.honor ? [String(gg.honor)] : undefined, turn: GM.turn }, GM);
-                addEB('功名', gg.name + ' 由' + (_gmActLbl[gg.action] || gg.action) + '授功名' + (gg.reason ? '·' + gg.reason : ''));
-              }
-            } catch (_gge) {}
-          });
+          p1.gongming_grants.forEach(function(gg) { _tmLandGongmingGrant(gg); });
         }
 
 
         // ④·G 名额杠杆（AI keju_quota_change→调 quotaPerExam·夹50-1500·下一科 _kejuMobilityFlow 据此 throttle 士人受阻·单行避混 CRLF）
         if (p1.keju_quota_change && typeof p1.keju_quota_change === 'object' && typeof P !== 'undefined' && P && P.keju) { var _kq = p1.keju_quota_change, _kcur = Number(P.keju.quotaPerExam) || 0, _knv = (_kq.value != null) ? Number(_kq.value) : (_kcur + (Number(_kq.delta) || 0)); if (isFinite(_knv)) { _knv = Math.max(50, Math.min(1500, Math.round(_knv))); if (_knv !== _kcur) { P.keju.quotaPerExam = _knv; if (typeof addEB === 'function') addEB('科举', '诏调科举名额 ' + _kcur + '→' + _knv + (_kq.reason ? '·' + _kq.reason : '') + (_knv < _kcur ? '（取士益严·恐激士林怨望）' : '（广开取士·然稀清流增优免）')); } } }
 
-        // 处理 AI 功名升降（立功涨/失职减·失败全表由 AI 按情节报责任人·激活既有 FAILURE_DELTA 全表）
+        // 处理 AI 功名升降（立功涨/失职减·失败全表由 AI 按情节报责任人·激活既有 FAILURE_DELTA 全表）；逐条调落法 landMeritChange（推演两分·推2b-3 人物六抽出）
         if (p1.merit_changes && Array.isArray(p1.merit_changes) && p1.merit_changes.length > 0 && window.CharEconEngine) {
-          var _mcPName = (P.playerInfo && P.playerInfo.characterName) || '';
-          p1.merit_changes.forEach(function(mc) {
-            if (!mc || (!mc.name && mc.characterId == null)) return;
-            if (_mcPName && mc.name === _mcPName) return; // 君上功名不受 AI 改
-            var _mch = global.TM && global.TM.OfficeHolderState ? global.TM.OfficeHolderState.identity(GM, mc.characterId, mc.name).char : ((typeof findCharByName === 'function') ? findCharByName(mc.name) : null);
-            if (!_mch || _mch.isPlayer || (_mcPName && _mch.name === _mcPName)) return;
-            try {
-              if (mc.kind === 'failure' && window.TMPromotion) {
-                var _fd = TMPromotion.failureDelta(mc.failureType || 'task_botched');
-                if (_fd) { CharEconEngine.adjustVirtueMerit(_mch, _fd, mc.reason || mc.failureType || '失职'); addEB('功名', mc.name + ' 因「' + (mc.reason || mc.failureType || '失职') + '」失功名 ' + Math.abs(_fd)); }
-              } else {
-                var _awarded = CharEconEngine.addAchievement && CharEconEngine.addAchievement(_mch, Math.min(20, mc.amount == null ? 8 : Number(mc.amount)), mc.reason || '立功', mc);
-                if (_awarded) addEB('功名', _mch.name + ' 以「' + (mc.reason || '功绩') + '」著功名');
-              }
-            } catch (_mce) {}
-          });
+          p1.merit_changes.forEach(function(mc) { _tmLandMeritChange(mc); });
         }
 
         // 处理 NPC 互动

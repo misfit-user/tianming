@@ -175,6 +175,13 @@ export function createReconcile(deps) {
     // 人物·爵位（推2b-3 人物五）：回写里 title_changes 那段（封、晋、夺、袭）抽成了 landTitleChange，过回合的回写照旧逐条调它。
     //   写口认过的人照编号认；晋爵只摘写明的那个旧爵（不照等第把同级以下的一并摘了）；玩家扮的那位忠诚不动，同 char_updates
     { flag: '_landTitleChanges', field: 'title_changes', land: 'landTitleChange', what: 'title changes',
+      made: function() { return { referee: true }; } },
+    // 人物·功名、功过（推2b-3 人物六）：回写里 gongming_grants（授出身、加衔）、merit_changes（记功、记过）两段抽成了 landGongmingGrant、
+    //   landMeritChange，过回合的回写照旧逐条调。写口认过的人照编号认；玩家扮的那位照落（出身是别人授的、功过是别人评的，过回合照旧不改他）；
+    //   授出身留着原有的荣衔（过回合照旧整份换掉）
+    { flag: '_landGongmingGrants', field: 'gongming_grants', land: 'landGongmingGrant', what: 'gongming grants',
+      made: function() { return { referee: true }; } },
+    { flag: '_landMeritChanges', field: 'merit_changes', land: 'landMeritChange', what: 'merit changes',
       made: function() { return { referee: true }; } }
   ];
   function _applyFlagged(aiOutput, applied, eachRow) {

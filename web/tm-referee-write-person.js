@@ -2,7 +2,7 @@
 //
 // 人物一组一个写口 person（一个人的事），几种按刀加（规划稿推2b-3「人物怎么拆」）：参数的样子各种一样（谁、哪种、缘由），
 // 其余看哪种要，写口查；别几种的参数写了的不落。这里有人物一：心性；人物二：立场（特质等特质两处记归一了再接，规划稿人物二）；
-// 人物三：行止；人物四：改投；人物五：封爵、夺爵、晋爵、袭爵。
+// 人物三：行止；人物四：改投；人物五：封爵、夺爵、晋爵、袭爵；人物六：授出身、加衔、记功、记过。
 // 各方的人一样对待，玩家那一方的人也照这个写口办。
 //
 // 落法：折成 char_updates 的一条，设落账开关 _landCharUpdates，经 applyAITurnChanges 在一次原子写里落：落账器照开关调回写里抽出的
@@ -40,23 +40,44 @@
 //     那个爵不世袭的，集权不到一半照袭，不然落账不收（流爵收回）；出处在世的不袭（生前让爵的写夺爵、封爵）；那个爵已有别人
 //     从同一人袭了的（死时照家里定的继承人自动袭了的也在内）不落。玩家所扮的人照落，忠诚不动（同心性的规矩），压力照动。
 //     追封（已殁的人封爵）还没有写法：已殁的不落。等第（level）不写：落账照旧给缺省，没有地方照它算（剧本的爵表各写各的）。
+//   功名：出身（入仕所凭：哪条路、什么等第、荣衔，出身那本 tm-gongming.js）和功过（政绩：功名 virtueMerit，升迁照它）。不经 char_updates：
+//     授出身、加衔折成 gongming_grants 的一条（设落账开关 _landGongmingGrants），记功、记过折成 merit_changes 的一条（_landMeritChanges），
+//     经落账器调回写里抽出的那两段 landGongmingGrant、landMeritChange（tm-endturn-apply.js，过回合的回写照旧逐条调它们）。
+//     授出身：via 由哪条路（门荫、纳赀、军功、吏进、特赐 → 出身那本的五种预设），tier 等第（照出身那本的阶梯，要是那条路的；不写是缺省）；
+//     出身只升不降——已是这个出身的没有改动，等第不比原有的高的不落（革去功名还没有写法）；落账整份换成新的出身，写口这条路留着原有的荣衔
+//     （过回合的回写连荣衔一起换掉，旧毛病交人物旧账）。加衔：honor 写庶吉士、翰林、科道（清要的荣衔；状元、榜眼这些科名归科举那本）。
+//     记功：degree 轻重折成近期功绩 2、5、10、18（落账一笔至多 20），往后按月化进功名，回执写近期功绩；近期功绩到上限为止（人物经济那本的
+//     ACHIEVEMENT_CAP），已满的没有改动（落账照收、一分不涨）。带出处号（回合·件·回执号）落账，
+//     落账照号只收一次（过回合的回写没号，照「同回合同一人同缘由同数」只收一笔）。
+//     记过：fault 哪种过，照升迁那本的失职表直接减功名（−60 到 −1000），到 0 为止；功名已是 0 的没有改动，不落（落账到 0 为止，近账却照记减了多少，记了是虚账）。
+//     记功、记过同一件下同一人已落过一笔的，再写先不落（疑似重复），again 写明是另一笔才落。玩家所扮的人照落：出身是别人授的、功过是别人评的，
+//     不是他自己定的（过回合的回写不改他——旧规矩写的是「君上功名不受 AI 改」，玩家扮臣子时功过是升迁的根——交人物旧账，照仓主定的办）。
 // 已殁的不落；诈死的照落（明面上殁，人还在）。没编号的旧档人物、名册里有同名的，落账分不清，不落。
 // 先看后写的现值：心性、立场是「心性」一类（键 mind:编号）：这几样的现值和立场；行止是「所在」一类（键 where:编号）：在哪、在途往哪、
 // 约剩几日，下狱、被俘这些。都不并进「人」那一类：常动，并进去的话别的写口写这人也要先看一遍。改投、爵位看「人」那一类（键 char:编号，
-// 写着哪一方、官衔、生死、身上的爵：爵少动，并进去不碍别的写口）；袭爵连出处那人的也看。
+// 写着哪一方、官衔、生死、身上的爵：爵少动，并进去不碍别的写口）；袭爵连出处那人的也看。功名几种看「功名」一类（键 merit:编号）：出身、功名、
+// 近期功绩，也不并进「人」（功名每回合照月涨，记功、记过也常动）。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
   var Referee = TM.Referee = TM.Referee || {};
   if (!Referee.Writes) throw new Error('tm-referee-write-person.js 要装在 tm-referee-writes.js 之后');
 
-  var KINDS = ['心性', '立场', '行止', '改投', '封爵', '夺爵', '晋爵', '袭爵'];
+  var KINDS = ['心性', '立场', '行止', '改投', '封爵', '夺爵', '晋爵', '袭爵', '授出身', '加衔', '记功', '记过'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { items: ['心性'], again: ['心性'], stance: ['立场'], to: ['行止'], join: ['改投'], how: ['改投'],
-    title: ['封爵', '夺爵', '晋爵', '袭爵'], was: ['晋爵'], hereditary: ['封爵', '晋爵'], by: ['封爵', '夺爵', '晋爵'], from: ['袭爵'] };
+  var OWN = { items: ['心性'], again: ['心性', '记功', '记过'], stance: ['立场'], to: ['行止'], join: ['改投'], how: ['改投'],
+    title: ['封爵', '夺爵', '晋爵', '袭爵'], was: ['晋爵'], hereditary: ['封爵', '晋爵'], by: ['封爵', '夺爵', '晋爵'], from: ['袭爵'],
+    via: ['授出身'], tier: ['授出身'], honor: ['加衔'], degree: ['记功'], fault: ['记过'] };
   // 爵位几种 → 落账那段的 action
   var TITLE_ACTION = { '封爵': 'grant', '夺爵': 'revoke', '晋爵': 'promote', '袭爵': 'inherit' };
   var HEREDITARY = ['世袭', '不世袭'], TITLE_MAX = 20;
+  // 功名几种（人物六）：授出身由哪条路 → 出身那本的预设（tm-gongming.js 的 PRODUCTION_PRESETS，等第照它的阶梯）；加衔只加这几种荣衔（清要的，
+  // 出身那本照它定清流、仕途天花板；状元、榜眼这些科名归科举那本）；记过哪种 → 升迁那本的失职表（TMPromotion.FAILURE_DELTA，减多少照表）
+  var MERIT_KINDS = ['授出身', '加衔', '记功', '记过'];
+  var VIA = { '门荫': 'menyin', '纳赀': 'nazi', '军功': 'junggong', '吏进': 'lijin', '特赐': 'enci' };
+  var HONORS = ['庶吉士', '翰林', '科道'];
+  var FAULTS = { '办砸': 'task_botched', '地方失政': 'admin_failure', '救灾不力': 'relief_failure', '改革失败': 'reform_failure', '冤案': 'grave_injustice',
+    '贻误军机': 'delay_military', '败绩': 'military_defeat', '丧师': 'military_rout', '贪腐案发': 'corruption_exposed' };
   // 怎么改投的 → 落账那段的 type（照它重置对新主的忠诚：反正、获救 62，投奔 42，兵败降、被俘降、胁从 30）
   var JOIN_HOW = { '投奔': 'defect', '兵败降': 'surrender', '被俘降': 'capture', '胁从': 'coerced', '反正': 'return', '获救': 'rescue' };
   var STANCE_MAX = 30, TO_MAX = 30;
@@ -67,7 +88,9 @@
   // 落账回的为什么没落（「…: 名字」冒号前那段），说成中文；认不得的照原样
   var SAID = { 'char not found': '认不出这个人', 'char updates did not apply': '心性没落下', 'char updates pipeline unavailable': '人物落账没装上',
     'same_faction': '已是那一方的人', 'no-source-faction(write-gate)': '来源闸拦了',
-    'title changes did not apply': '爵位没落下', 'title changes pipeline unavailable': '爵位落账没装上' };
+    'title changes did not apply': '爵位没落下', 'title changes pipeline unavailable': '爵位落账没装上',
+    'gongming grants did not apply': '出身没落下', 'gongming grants pipeline unavailable': '出身落账没装上',
+    'merit changes did not apply': '功过没落下', 'merit changes pipeline unavailable': '功过落账没装上' };
 
   function stop(reason) { return { stop: { ok: false, reason: reason } }; }
   function same(text) { return { stop: { ok: true, changed: false, text: text } }; }
@@ -112,8 +135,10 @@
     }
     var reason = str(input.reason);
     if (!reason) return stop('缺缘由，这笔不落');
-    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kind === '改投' || TITLE_ACTION[kind] ? kit.keyOf(ch) : kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
+    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kind === '改投' || TITLE_ACTION[kind] ? kit.keyOf(ch) : MERIT_KINDS.indexOf(kind) >= 0 ? kit.meritKey(ch) : kit.mindKey(ch)],
+      ch: ch, kind: kind, reason: reason };
     if (TITLE_ACTION[kind]) return lookTitle(input, kit, look);
+    if (MERIT_KINDS.indexOf(kind) >= 0) return lookMerit(input, kit, look);
     return kind === '立场' ? lookStance(input, kit, look) : kind === '行止' ? lookWhere(input, kit, look) :
       kind === '改投' ? lookJoin(input, kit, look) : lookMind(input, kit, look);
   }
@@ -277,6 +302,94 @@
     return look;
   }
 
+  // 功名：授出身、加衔（出身那本）、记功、记过（功过）。看「功名」一类。玩家所扮的人照落：出身是别人授的、功过是别人评的，不是他自己定的
+  // （过回合的回写不改他，旧规矩写的是「君上功名不受 AI 改」，交人物旧账）
+  function lookMerit(input, kit, look) {
+    var str = kit.str, ch = look.ch, who = kit.label(ch, true), kind = look.kind;
+    if (kind === '授出身' || kind === '加衔') {
+      var GG = global.TMGongming, now = kit.gongming(ch);
+      if (!GG || !now) return stop('出身那本没装上，' + kind + '不落');
+      look.was = now;
+      if (kind === '加衔') {
+        var honor = str(input.honor);
+        if (HONORS.indexOf(honor) < 0) return stop('加衔要写 honor：' + HONORS.join('、') + '之一（状元、榜眼这些科名归科举，不在这里加）。这笔不落');
+        if (!GG.HONOR_MODS || !GG.HONOR_MODS[honor]) return stop('出身那本不认得荣衔「' + honor + '」，这笔不落');
+        if (now.honors.indexOf(honor) >= 0) return same(who + '已有荣衔「' + honor + '」（出身 ' + now.text + '），没有改动');
+        look.honor = honor;
+        return look;
+      }
+      var via = str(input.via), key = VIA[via], pre = key && GG.PRODUCTION_PRESETS && GG.PRODUCTION_PRESETS[key];
+      if (!key) return stop('授出身要写 via：由哪条路（' + Object.keys(VIA).join('、') + '之一）。这笔不落');
+      if (!pre) return stop('出身那本没有「' + via + '」这条路，这笔不落');
+      var ladder = GG.activeLadder(kit.world()) || {}, rank = function(t) { return t && ladder[t] && ladder[t].tierRank != null ? ladder[t].tierRank : 0; };
+      var tiers = Object.keys(ladder).filter(function(t) { return ladder[t] && ladder[t].path === pre.path; }), tier = str(input.tier) || pre.tier;
+      if (tiers.indexOf(tier) < 0) return stop(via + '授的等第写' + tiers.join('、') + '之一（不写是' + pre.tier + '），这笔不落');
+      if (now.path === pre.path && now.tier === tier) return same(who + '出身已是' + now.text + '，没有改动');
+      if (rank(tier) <= rank(now.tier)) {
+        return stop(who + '出身是' + now.text + '，' + via + '授' + tier + '不比它高：出身只升不降（革去功名还没有写法）。这笔不落');
+      }
+      look.via = via; look.preset = key; look.tier = tier;
+      return look;
+    }
+    var E = global.CharEconEngine;
+    if (kind === '记功') {
+      if (!E || typeof E.addAchievement !== 'function') return stop('人物经济那本没装上，记功不落');
+      var deg = str(input.degree), n = kit.degree(deg);
+      if (n == null) return stop('记功要写 degree：功有多大（' + Referee.Writes.DEGREES.join('、') + '之一，折成近期功绩 2、5、10、18）。这笔不落');
+      // 近期功绩有上限（人物经济那本防滚雪球）：已满的再记，落账照收、一分不涨
+      var cap = E.ACHIEVEMENT_CAP, buf = kit.num(ch._recentAchievements) || 0;
+      if (cap > 0 && buf >= cap) return same(who + '近期功绩已是 ' + cap + '（上限），记功没有改动（往后按月化进功名，化掉一些再记）');
+      look.degree = deg; look.amount = n;
+      look.moves = [{ what: kit.meritKey(ch) + '·功', dir: 1, text: str(ch.name) + '记功（' + deg + '）' }];
+      return look;
+    }
+    var TP = global.TMPromotion;
+    if (!E || typeof E.adjustVirtueMerit !== 'function' || !TP || typeof TP.failureDelta !== 'function') return stop('人物经济那本、升迁那本没装上，记过不落');
+    var fault = str(input.fault), type = FAULTS[fault];
+    if (!type) return stop('记过要写 fault：哪种过（' + Object.keys(FAULTS).join('、') + '之一，减多少照失职表）。这笔不落');
+    var by = TP.failureDelta(type);
+    if (!(by < 0)) return stop('升迁那本的失职表里没有「' + fault + '」，这笔不落');
+    var m = kit.num(ch.resources && ch.resources.virtueMerit);
+    if (m != null && m <= 0) return same(who + '功名已是 0，记过没有改动（到 0 为止）');
+    look.fault = fault; look.type = type; look.by = by;
+    look.moves = [{ what: kit.meritKey(ch) + '·过', dir: -1, text: str(ch.name) + '记过（' + fault + '）' }];
+    return look;
+  }
+
+  // 功名：授出身、加衔折成 gongming_grants 的一条（设落账开关 _landGongmingGrants），记功、记过折成 merit_changes 的一条（_landMeritChanges），
+  // 经落账器调回写里抽出的那两段落。落了以后读回来写回执。
+  // 记功带一个出处号（第几回合、哪一件、哪张回执）：落账照出处号只收一次，没号的照「同回合同一人同缘由同数」认重——写口这边重不重由同件同向管，
+  // 写明 again 的另一笔缘由照旧也得落；续办照日志原样重放，回执号不变
+  function runMerit(kit, how) {
+    var L = how.look, str = kit.str, ch = L.ch, kind = L.kind, row = { name: str(ch.name), reason: L.reason }, grant = kind === '授出身' || kind === '加衔';
+    if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
+    if (kind === '授出身') { row.action = L.preset; row.tier = L.tier; }
+    else if (kind === '加衔') { row.action = 'honor'; row.honor = L.honor; }
+    else if (kind === '记功') {
+      row.kind = 'achievement'; row.amount = L.amount;
+      row.eventId = 'referee:' + str(kit.world().turn) + ':' + str(how.matter && how.matter.id) + ':' + str(how.ctx && how.ctx.receiptId);
+    }
+    else { row.kind = 'failure'; row.failureType = L.type; }
+    var r0 = ch.resources || {}, was = { merit: kit.num(r0.virtueMerit), buffer: kit.num(ch._recentAchievements) };
+    var landed = grant ? kit.applyField('gongming_grants', JSON.parse(JSON.stringify(row)), { _landGongmingGrants: true })
+      : kit.applyField('merit_changes', JSON.parse(JSON.stringify(row)), { _landMeritChanges: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var b = againOf(kit, ch), r = b.resources || {}, who = { id: b.id != null ? b.id : null, name: str(b.name), side: kit.sideOf(b) };
+    if (grant) {
+      var g = kit.gongming(b), to = g ? g.text : '未记';
+      var text = kit.label(b, true) + '·' + (kind === '加衔' ? '加衔「' + L.honor + '」' : '由' + L.via + '授' + L.tier) + '：出身 ' + L.was.text + ' → ' + to + '。' +
+        (kind === '授出身' && L.was.honors.length ? '原有的荣衔' + L.was.honors.join('、') + '照留。' : '');
+      return { ok: true, changed: true, text: text, entry: { who: who, kind: kind, row: row, from: { gongming: L.was.text }, to: { gongming: to } } };
+    }
+    var now = { merit: kit.num(r.virtueMerit), buffer: kit.num(b._recentAchievements) }, one = function(v) { return Math.round((v || 0) * 10) / 10; };
+    var said = kind === '记功'
+      ? '记功（' + L.degree + '）：近期功绩 ' + one(was.buffer) + ' → ' + one(now.buffer) + (one(now.buffer) < one((was.buffer || 0) + L.amount) ? '（到上限为止）' : '') +
+        '，往后按月化进功名（功名现 ' + kit.meritText(now.merit) + '）。'
+      : '记过（' + L.fault + '，失职表 ' + L.by + '）：功名 ' + kit.meritText(was.merit) + ' → ' + kit.meritText(now.merit) +
+        (now.merit === 0 && was.merit != null && was.merit + L.by < 0 ? '，到 0 为止' : '') + '。';
+    return { ok: true, changed: true, text: kit.label(b, true) + '·' + said, entry: { who: who, kind: kind, row: row, from: was, to: now } };
+  }
+
   // 改投落了以后没跟着动的几样（落账那段只改所属和忠诚）：别方树上还挂着的官位（离任归各方的官那本，写口还没有写法）、
   // 掌的军还归别方（写 army 改隶或换帅）、下狱被俘这些（放还、出狱的写法还没有）
   function looseOf(kit, b, side) {
@@ -348,6 +461,7 @@
 
   function runPerson(input, kit, how) {
     if (TITLE_ACTION[how.look.kind]) return runTitle(kit, how.look);
+    if (MERIT_KINDS.indexOf(how.look.kind) >= 0) return runMerit(kit, how);
     if (how.look.kind === '改投') return runJoin(kit, how.look);
     var L = how.look, str = kit.str, ch = L.ch, row = { name: str(ch.name), reason: L.reason };
     if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
@@ -407,6 +521,13 @@
       '（宗主封藩王这类），忠诚不动。袭爵：from 写袭谁的（已殁的那人，编号或全名），title 写哪个爵，照那人身上记的原样记上；' +
       '那个爵不世袭的，集权不到一半照袭，不然落账不收（流爵收回）；出处在世的不落（生前让爵的写夺爵、封爵）；那个爵已有人从同一人袭了的不落' +
       '（死时照家里定的继承人自动袭的也算）。玩家所扮的人照落，忠诚不动。已殁的人不封（追封还没有写法）。' +
+      '授出身、加衔、记功、记过：出身是入仕所凭（哪条路、什么等第、荣衔），功名是政绩（升迁照它）。授出身：via 写由哪条路（' + Object.keys(VIA).join('、') + '），' +
+      'tier 写等第，照出身那本的阶梯（不写是缺省：门荫荫生、纳赀例监、军功武举、吏进吏员、特赐进士；军功还可写武进士，特赐还可写举人、贡生、监生、生员）；' +
+      '出身只升不降：已是这个出身的没有改动，不比原有的高的不落（革去功名还没有写法）；原有的荣衔照留。' +
+      '加衔：honor 写' + HONORS.join('、') + '之一（科名归科举）；已有的没有改动。' +
+      '记功：degree 写功有多大（轻、中、重、极，折成近期功绩 2、5、10、18，往后按月化进功名）；近期功绩有上限，已满的没有改动。' +
+      '记过：fault 写哪种过（' + Object.keys(FAULTS).join('、') + '），照失职表直接减功名（办砸 −60 到丧师 −1000），到 0 为止；功名已是 0 的没有改动。' +
+      '记功、记过同一件下同一人已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明。玩家所扮的人照落（出身是别人授的、功过是别人评的）。' +
       'who 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的人都认，玩家那一方也照办；已殁的不落（诈死的照落）；' +
       '没编号又有同名的分不清，不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
@@ -437,8 +558,13 @@
         hereditary: { type: 'string', enum: HEREDITARY, description: '世袭还是不世袭：封爵要写；晋爵不写的照原来那个爵' },
         by: { type: 'string', description: '哪一方封的、夺的（势力编号或全名）；不写是这人所在的那一方。封爵、夺爵、晋爵写' },
         from: { type: 'string', description: '袭谁的爵：已殁的那人，编号或全名。只有袭爵写' },
+        via: { type: 'string', enum: Object.keys(VIA), description: '授出身由哪条路。只有授出身写' },
+        tier: { type: 'string', description: '授的等第，照出身那本的阶梯（不写是那条路的缺省）。只有授出身写' },
+        honor: { type: 'string', enum: HONORS, description: '加哪个荣衔。只有加衔写' },
+        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '功有多大：轻、中、重、极，折成近期功绩 2、5、10、18。只有记功写' },
+        fault: { type: 'string', enum: Object.keys(FAULTS), description: '哪种过，减多少照失职表。只有记过写' },
         reason: { type: 'string', description: '缘由：这回合为什么动、为什么改，前因后果' },
-        again: { type: 'string', description: '心性：这件下已落过同一人同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
+        again: { type: 'string', description: '心性、记功、记过：这件下已落过同一人同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
       },
       required: ['who', 'kind', 'reason'],

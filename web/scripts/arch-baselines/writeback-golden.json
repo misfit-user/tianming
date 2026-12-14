@@ -904,6 +904,24 @@
           "writeScope": ""
         }
       ],
+      "_meritLedger": [
+        {
+          "delta": 0,
+          "kind": "achievement",
+          "name": "韩旷",
+          "reason": "河工告成",
+          "stage": 1,
+          "turn": 24
+        },
+        {
+          "delta": -300,
+          "kind": "loss",
+          "name": "温体仁",
+          "reason": "京察冤狱",
+          "stage": 1,
+          "turn": 24
+        }
+      ],
       "_narrativeDigest": [],
       "_npcCommitments": {},
       "_recentNarrative": [
@@ -1113,10 +1131,72 @@
       "armies": [],
       "chars": [
         {
+          "_achievementEvidence": [
+            {
+              "amount": 12,
+              "eventId": "legacy:[24,\"韩旷\",\"河工告成\",12]",
+              "kind": "achievement",
+              "outcome": "success",
+              "reason": "河工告成",
+              "turn": 24
+            }
+          ],
+          "_meritLog": [
+            {
+              "amount": 12,
+              "delta": 0,
+              "eventId": "legacy:[24,\"韩旷\",\"河工告成\",12]",
+              "kind": "achievement",
+              "outcome": "success",
+              "reason": "河工告成",
+              "turn": 24
+            }
+          ],
+          "_recentAchievements": 12,
           "alive": true,
           "faction": "东林",
+          "family": {
+            "clanId": null,
+            "headId": null,
+            "role": "member"
+          },
+          "health": 78,
+          "integrity": 46,
           "loyalty": 71,
           "name": "韩旷",
+          "resources": {
+            "fame": 0,
+            "hiddenWealth": 0,
+            "privateWealth": {
+              "cloth": 0,
+              "commerce": 0,
+              "debt": 0,
+              "factionName": "东林",
+              "grain": 0,
+              "isNeitang": true,
+              "land": 0,
+              "leaderScope": "factionLeader",
+              "money": 0,
+              "slaves": 0,
+              "treasure": 0
+            },
+            "publicTreasury": {
+              "balance": 0,
+              "cloth": 0,
+              "factionName": "东林",
+              "grain": 0,
+              "handoverLog": [],
+              "isGuoku": true,
+              "isReadOnly": true,
+              "lastHandoverDeficit": 0,
+              "leaderScope": "factionLeader",
+              "linkedPost": "东林·国库",
+              "linkedRegion": null
+            },
+            "virtueMerit": 0,
+            "virtueStage": 1
+          },
+          "socialClass": "commoner",
           "stress": 10,
           "title": "尚书",
           "titles": [
@@ -1132,10 +1212,55 @@
           ]
         },
         {
+          "_meritLog": [
+            {
+              "delta": -300,
+              "kind": "loss",
+              "reason": "京察冤狱",
+              "turn": 24
+            }
+          ],
           "alive": true,
           "faction": "浙党",
+          "family": {
+            "clanId": null,
+            "headId": null,
+            "role": "member"
+          },
+          "health": 78,
+          "integrity": 46,
           "loyalty": 25,
           "name": "温体仁",
+          "resources": {
+            "fame": 0,
+            "hiddenWealth": 0,
+            "privateWealth": {
+              "cloth": 0,
+              "commerce": 0,
+              "debt": 0,
+              "grain": 0,
+              "land": 0,
+              "money": 0,
+              "slaves": 0,
+              "treasure": 0
+            },
+            "publicTreasury": {
+              "balance": 0,
+              "cloth": 0,
+              "factionName": null,
+              "grain": 0,
+              "handoverLog": [],
+              "isGuoku": false,
+              "isReadOnly": true,
+              "lastHandoverDeficit": 0,
+              "leaderScope": null,
+              "linkedPost": null,
+              "linkedRegion": null
+            },
+            "virtueMerit": 0,
+            "virtueStage": 1
+          },
+          "socialClass": "commoner",
           "stress": 40,
           "titles": []
         },
@@ -1144,6 +1269,21 @@
           "loyalty": 50,
           "name": "周延儒",
           "officialTitle": "侍郎",
+          "resources": {
+            "gongming": {
+              "_derivedScale": 1,
+              "ceiling": 1,
+              "grantedTurn": 24,
+              "honors": [],
+              "liupin": "mid",
+              "path": "keju",
+              "source": "edict",
+              "tier": "进士",
+              "tierRank": 90,
+              "youmian": 16,
+              "zhengtu": true
+            }
+          },
           "stress": 28,
           "title": "礼部侍郎"
         },
@@ -1177,6 +1317,26 @@
           "factionId": "faction_1700000000000_f9tg",
           "loyalty": 50,
           "name": "张溥",
+          "resources": {
+            "gongming": {
+              "_derivedScale": 1,
+              "ceiling": 1,
+              "grantedTurn": 24,
+              "honors": [
+                "庶吉士"
+              ],
+              "liupin": "qing",
+              "path": "buyi",
+              "source": "inferred",
+              "tags": [
+                "储相"
+              ],
+              "tier": "",
+              "tierRank": 6,
+              "youmian": 0,
+              "zhengtu": false
+            }
+          },
           "stress": 5,
           "titles": [
             {
@@ -1539,6 +1699,26 @@
       [
         "继承",
         "张溥继承了朱纯臣的成国公头衔"
+      ],
+      [
+        "功名",
+        "周延儒 由特赐进士出身授功名·特赐进士出身"
+      ],
+      [
+        "功名",
+        "张溥 加衔「庶吉士」·馆选"
+      ],
+      [
+        "过滤",
+        "AI 试图改君上功名出身，已过滤"
+      ],
+      [
+        "功名",
+        "韩旷 以「河工告成」著功名"
+      ],
+      [
+        "功名",
+        "温体仁 因「京察冤狱」失功名 300"
       ]
     ],
     "ctxRecord": {
@@ -2543,6 +2723,24 @@
           "writeScope": ""
         }
       ],
+      "_meritLedger": [
+        {
+          "delta": 0,
+          "kind": "achievement",
+          "name": "韩旷",
+          "reason": "河工告成",
+          "stage": 1,
+          "turn": 24
+        },
+        {
+          "delta": -300,
+          "kind": "loss",
+          "name": "温体仁",
+          "reason": "京察冤狱",
+          "stage": 1,
+          "turn": 24
+        }
+      ],
       "_narrativeDigest": [],
       "_needsReconcile": null,
       "_npcCommitments": {},
@@ -2753,10 +2951,72 @@
       "armies": [],
       "chars": [
         {
+          "_achievementEvidence": [
+            {
+              "amount": 12,
+              "eventId": "legacy:[24,\"韩旷\",\"河工告成\",12]",
+              "kind": "achievement",
+              "outcome": "success",
+              "reason": "河工告成",
+              "turn": 24
+            }
+          ],
+          "_meritLog": [
+            {
+              "amount": 12,
+              "delta": 0,
+              "eventId": "legacy:[24,\"韩旷\",\"河工告成\",12]",
+              "kind": "achievement",
+              "outcome": "success",
+              "reason": "河工告成",
+              "turn": 24
+            }
+          ],
+          "_recentAchievements": 12,
           "alive": true,
           "faction": "东林",
+          "family": {
+            "clanId": null,
+            "headId": null,
+            "role": "member"
+          },
+          "health": 78,
+          "integrity": 46,
           "loyalty": 71,
           "name": "韩旷",
+          "resources": {
+            "fame": 0,
+            "hiddenWealth": 0,
+            "privateWealth": {
+              "cloth": 0,
+              "commerce": 0,
+              "debt": 0,
+              "factionName": "东林",
+              "grain": 0,
+              "isNeitang": true,
+              "land": 0,
+              "leaderScope": "factionLeader",
+              "money": 0,
+              "slaves": 0,
+              "treasure": 0
+            },
+            "publicTreasury": {
+              "balance": 0,
+              "cloth": 0,
+              "factionName": "东林",
+              "grain": 0,
+              "handoverLog": [],
+              "isGuoku": true,
+              "isReadOnly": true,
+              "lastHandoverDeficit": 0,
+              "leaderScope": "factionLeader",
+              "linkedPost": "东林·国库",
+              "linkedRegion": null
+            },
+            "virtueMerit": 0,
+            "virtueStage": 1
+          },
+          "socialClass": "commoner",
           "stress": 10,
           "title": "尚书",
           "titles": [
@@ -2772,10 +3032,55 @@
           ]
         },
         {
+          "_meritLog": [
+            {
+              "delta": -300,
+              "kind": "loss",
+              "reason": "京察冤狱",
+              "turn": 24
+            }
+          ],
           "alive": true,
           "faction": "浙党",
+          "family": {
+            "clanId": null,
+            "headId": null,
+            "role": "member"
+          },
+          "health": 78,
+          "integrity": 46,
           "loyalty": 25,
           "name": "温体仁",
+          "resources": {
+            "fame": 0,
+            "hiddenWealth": 0,
+            "privateWealth": {
+              "cloth": 0,
+              "commerce": 0,
+              "debt": 0,
+              "grain": 0,
+              "land": 0,
+              "money": 0,
+              "slaves": 0,
+              "treasure": 0
+            },
+            "publicTreasury": {
+              "balance": 0,
+              "cloth": 0,
+              "factionName": null,
+              "grain": 0,
+              "handoverLog": [],
+              "isGuoku": false,
+              "isReadOnly": true,
+              "lastHandoverDeficit": 0,
+              "leaderScope": null,
+              "linkedPost": null,
+              "linkedRegion": null
+            },
+            "virtueMerit": 0,
+            "virtueStage": 1
+          },
+          "socialClass": "commoner",
           "stress": 40,
           "titles": []
         },
@@ -2784,6 +3089,21 @@
           "loyalty": 50,
           "name": "周延儒",
           "officialTitle": "侍郎",
+          "resources": {
+            "gongming": {
+              "_derivedScale": 1,
+              "ceiling": 1,
+              "grantedTurn": 24,
+              "honors": [],
+              "liupin": "mid",
+              "path": "keju",
+              "source": "edict",
+              "tier": "进士",
+              "tierRank": 90,
+              "youmian": 16,
+              "zhengtu": true
+            }
+          },
           "stress": 28,
           "title": "礼部侍郎"
         },
@@ -2817,6 +3137,26 @@
           "factionId": "faction_1700000000000_f9tg",
           "loyalty": 50,
           "name": "张溥",
+          "resources": {
+            "gongming": {
+              "_derivedScale": 1,
+              "ceiling": 1,
+              "grantedTurn": 24,
+              "honors": [
+                "庶吉士"
+              ],
+              "liupin": "qing",
+              "path": "buyi",
+              "source": "inferred",
+              "tags": [
+                "储相"
+              ],
+              "tier": "",
+              "tierRank": 6,
+              "youmian": 0,
+              "zhengtu": false
+            }
+          },
           "stress": 5,
           "titles": [
             {
@@ -3181,6 +3521,26 @@
       [
         "继承",
         "张溥继承了朱纯臣的成国公头衔"
+      ],
+      [
+        "功名",
+        "周延儒 由特赐进士出身授功名·特赐进士出身"
+      ],
+      [
+        "功名",
+        "张溥 加衔「庶吉士」·馆选"
+      ],
+      [
+        "过滤",
+        "AI 试图改君上功名出身，已过滤"
+      ],
+      [
+        "功名",
+        "韩旷 以「河工告成」著功名"
+      ],
+      [
+        "功名",
+        "温体仁 因「京察冤狱」失功名 300"
       ]
     ],
     "ctxRecord": {
@@ -3277,7 +3637,7 @@
     }
   },
   "hashes": {
-    "A": "427cdc1af566b11ae65f2b3b0d9c9075563a79fbd093263c1d3279ee1d8e6e8f",
-    "B": "5614ef6ea353463af6b32f08c48ef94ad116d52a632bd6334b97703aa027a027"
+    "A": "e53cd6290c2f3f95709e23431b3cf7edde9e48feaedc2ae0ab0567577c5377d6",
+    "B": "63c5a69b9ca444a1413d808fb94488bb3725c4cd30eec25f962ee2d8afd9adaa"
   }
 }

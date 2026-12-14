@@ -49,6 +49,10 @@ const LOAD_LIST = [
   'tm-faction-membership.js',
   'tm-ai-change-pathutils.js',
   'tm-ai-change-narrative.js',
+  // 出身那本、升迁那本、人物经济那本：回写里功名、功过两段（缺了那两段整段跳过）
+  'tm-promotion.js',
+  'tm-gongming.js',
+  'tm-char-economy-engine.js',
   'tm-endturn-apply.js',
   'tm-endturn-apply-stages.js'
 ];
@@ -212,6 +216,17 @@ function makeP1() {
       { action: 'promote', character: '韩旷', titleName: '安平侯', titleLevel: 3, reason: '河工告成' },
       { action: 'revoke', character: '温体仁', titleName: '太子太保', reason: '党争失势' },
       { action: 'inherit', character: '张溥', from: '朱纯臣', titleName: '成国公', reason: '袭爵' }
+    ],
+    // 人物的功名、功过：回写逐条调抽出的那两段（推演两分·推2b-3 人物六）。授出身、加衔、记功、记过各一行，玩家所扮的人两段各被拦一行
+    gongming_grants: [
+      { name: '周延儒', action: 'enci', reason: '特赐进士出身' },
+      { name: '张溥', action: 'honor', honor: '庶吉士', reason: '馆选' },
+      { name: '崇祯', action: 'menyin', reason: '误写君上' }
+    ],
+    merit_changes: [
+      { name: '韩旷', kind: 'achievement', amount: 12, reason: '河工告成' },
+      { name: '温体仁', kind: 'failure', failureType: 'grave_injustice', reason: '京察冤狱' },
+      { name: '崇祯', kind: 'achievement', reason: '误写君上' }
     ]
   };
 }

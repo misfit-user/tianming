@@ -11,13 +11,17 @@
 // 别方树上还挂着的官位、掌的军、被俘下狱不跟着动，回执列出来。玩家所扮的人、一方之主不落。
 // 爵位（人物五）经落账器 title_changes 那段落：封、晋、夺、袭；晋爵只去写明的那个旧爵；外方封的、夺的和玩家所扮的人忠诚不动；
 // 袭爵先看出处那人，出处在世、没有那个爵、那个爵已有人从同一人袭了的不落，不世袭的照集权定。
+// 功名（人物六）经落账器 gongming_grants、merit_changes 那两段落：授出身、加衔改出身那本记的出身，记功进近期功绩，记过照失职表减功名；
+// 出身只升不降、原有的荣衔照留；功名已是 0 的记过没有改动；玩家所扮的人照落（过回合的回写照旧不改他）。
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
 const BEFORE = ['tm-utils.js', 'tm-map-route-days.js', 'tm-map-locations.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
   'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js', 'tm-hongyan-office.js',
-  'tm-faction-books.js', 'tm-office-holder-state.js', 'tm-faction-offices.js'];
+  'tm-faction-books.js', 'tm-office-holder-state.js', 'tm-faction-offices.js',
+  // 功名（人物六）：升迁那本、出身那本、人物经济那本
+  'tm-promotion.js', 'tm-gongming.js', 'tm-char-economy-engine.js'];
 // 压力那本（tm-mechanics.js 的 StressSystem）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤）之后
 const AFTER = ['tm-mechanics.js', 'tm-referee-writes.js', 'tm-referee-write-person.js'];
 
@@ -102,7 +106,7 @@ function direct(c, blind) {
   const lookAll = () => {
     if (blind) return;
     const ctx = { seen: book.bind('look' + (++round), round) };
-    c.GM.chars.forEach((ch) => ['char:', 'mind:', 'where:'].forEach((k) => R.Writes.show(ctx, k + (ch.id || ch.name))));
+    c.GM.chars.forEach((ch) => ['char:', 'mind:', 'where:', 'merit:'].forEach((k) => R.Writes.show(ctx, k + (ch.id || ch.name))));
   };
   const call = (input) => {
     const tool = w.tools.find((t) => t.name === 'person');
@@ -225,7 +229,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻'], ['忠诚', '降', '轻']]) }), [false, false, '忠诚写了两样，一样只写一回，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '涨', '轻']]) }), [false, false, '忠诚往哪边动写「升」或「降」，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '大']]) }), [false, false, '写了忠诚升，要写动多少：轻、中、重、极之一，这笔不落']);
-    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵之一，这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵、授出身、加衔、记功、记过之一，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), reason: ' ' }), [false, false, '缺缘由，这笔不落']);
     need(snap(c) === before, '不落的世界不动');
     // 没编号、只一位叫这个的旧档人物照全名落
@@ -522,6 +526,140 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(go({ who: 'c-wz1', from: '努尔哈赤', title: '龙虎将军' }), [true, false, '王忠（明·知县）〔c-wz1〕已有「龙虎将军」，没有改动']);
     // 诈死的人身上的爵：明面上已殁，照袭
     eq(go({ who: '赵五', from: '魏忠贤', title: '肃宁伯' })[2].split('。身上')[0], '赵五（明）·袭魏忠贤的肃宁伯（世袭）');
+  });
+
+  await test('功名经写口落账：授出身照阶梯升、原有的荣衔照留，加衔改清浊；记功进近期功绩，记过照失职表减功名；同名而各有编号的照编号落，各方的人一样落；看现值不给没记出身的人补记；账簿、现值跟着变', async () => {
+    const c = load();
+    person(c, 'c-wz1').learning = '举人（解元）';
+    Object.assign(person(c, 'c-ycw'), { learning: '进士', resources: { virtueMerit: 3000 } });
+    const d = direct(c);
+    eq(d.now('merit:c-wz1'), '王忠（明·知县）〔c-wz1〕功名：出身 科举·举人（解元）·正途·中流·仕至正四品；功名 未记');
+    eq(d.said({ who: 'c-wz1', kind: '授出身', via: '特赐', reason: '以守城功特赐进士出身' }),
+      [true, true, '王忠（明·知县）〔c-wz1〕·由特赐授进士：出身 科举·举人（解元）·正途·中流·仕至正四品 → 科举·进士（解元）·正途·中流·仕至正一品。原有的荣衔解元照留。\n记在 m1「甲」下。']);
+    const g = person(c, 'c-wz1').resources.gongming;
+    eq([g.path, g.tier, g.honors, g.ceiling], ['keju', '进士', ['解元'], 1]);
+    // 后金的那位王忠：照编号落到他身上，明的那位原样
+    eq(d.said({ who: 'c-wz2', kind: '授出身', via: '军功', reason: '攻克大凌河有功' }),
+      [true, true, '王忠（后金·牛录额真）〔c-wz2〕·由军功授武举：出身 科举·生员·正途·中流·仕至正七品（推定） → 军功·武举·正途·武班·仕至正三品。\n记在 m1「甲」下。']);
+    eq(d.said({ who: 'c-wz2', kind: '记功', degree: '中', reason: '破喀尔喀' }),
+      [true, true, '王忠（后金·牛录额真）〔c-wz2〕·记功（中）：近期功绩 0 → 5，往后按月化进功名（功名现 0（未识））。\n记在 m1「甲」下。']);
+    eq(d.said({ who: 'c-wz1', kind: '记功', degree: '轻', reason: '守城' }),
+      [true, true, '王忠（明·知县）〔c-wz1〕·记功（轻）：近期功绩 0 → 2，往后按月化进功名（功名现 0（未识））。\n记在 m1「甲」下。']);
+    eq([person(c, 'c-wz1').resources.gongming.tier, person(c, 'c-wz1')._recentAchievements, person(c, 'c-wz2').resources.gongming.tier, person(c, 'c-wz2')._recentAchievements],
+      ['进士', 2, '武举', 5]);
+    eq(d.said({ who: '袁崇焕', kind: '加衔', honor: '庶吉士', reason: '馆选' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·加衔「庶吉士」：出身 科举·进士·正途·中流·仕至正一品 → 科举·进士（庶吉士）·正途·清流·仕至正一品。\n记在 m1「甲」下。']);
+    eq(d.said({ who: '袁崇焕', kind: '记功', degree: '重', reason: '宁远大捷' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·记功（重）：近期功绩 0 → 10，往后按月化进功名（功名现 3000（清誉））。\n记在 m1「甲」下。']);
+    eq(d.said({ who: '袁崇焕', kind: '记过', fault: '丧师', reason: '大凌河之败' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·记过（丧师，失职表 -1000）：功名 3000（清誉） → 2000（有闻）。\n记在 m1「甲」下。']);
+    const y = person(c, 'c-ycw');
+    eq([y._recentAchievements, y.resources.virtueMerit, y.resources.gongming.liupin], [10, 2000, 'qing']);
+    eq(d.now('merit:c-ycw'), '袁崇焕（明·蓟辽督师）〔c-ycw〕功名：出身 科举·进士（庶吉士）·正途·清流·仕至正一品；功名 2000（有闻）；近期功绩 10');
+    // 每写一笔之前把名册上的人的功名都看了一遍：没记出身的照旧没记（现值照副本推，不补记）
+    need(c.GM.chars.find((ch) => ch.name === '赵五').resources === undefined, '看功名不给没记出身的人补记出身');
+    eq(plain(d.w.book.of('m1')).map((e) => [e.who.id, e.kind, e.from, e.to, e.row]), [
+      ['c-wz1', '授出身', { gongming: '科举·举人（解元）·正途·中流·仕至正四品' }, { gongming: '科举·进士（解元）·正途·中流·仕至正一品' },
+        { name: '王忠', reason: '以守城功特赐进士出身', characterId: 'c-wz1', action: 'enci', tier: '进士' }],
+      ['c-wz2', '授出身', { gongming: '科举·生员·正途·中流·仕至正七品（推定）' }, { gongming: '军功·武举·正途·武班·仕至正三品' },
+        { name: '王忠', reason: '攻克大凌河有功', characterId: 'c-wz2', action: 'junggong', tier: '武举' }],
+      ['c-wz2', '记功', { merit: null, buffer: null }, { merit: 0, buffer: 5 },
+        { name: '王忠', reason: '破喀尔喀', characterId: 'c-wz2', kind: 'achievement', amount: 5, eventId: 'referee:5:m1:x3' }],
+      ['c-wz1', '记功', { merit: null, buffer: null }, { merit: 0, buffer: 2 },
+        { name: '王忠', reason: '守城', characterId: 'c-wz1', kind: 'achievement', amount: 2, eventId: 'referee:5:m1:x4' }],
+      ['c-ycw', '加衔', { gongming: '科举·进士·正途·中流·仕至正一品' }, { gongming: '科举·进士（庶吉士）·正途·清流·仕至正一品' },
+        { name: '袁崇焕', reason: '馆选', characterId: 'c-ycw', action: 'honor', honor: '庶吉士' }],
+      ['c-ycw', '记功', { merit: 3000, buffer: null }, { merit: 3000, buffer: 10 },
+        { name: '袁崇焕', reason: '宁远大捷', characterId: 'c-ycw', kind: 'achievement', amount: 10, eventId: 'referee:5:m1:x6' }],
+      ['c-ycw', '记过', { merit: 3000, buffer: 10 }, { merit: 2000, buffer: 10 },
+        { name: '袁崇焕', reason: '大凌河之败', characterId: 'c-ycw', kind: 'failure', failureType: 'military_rout' }]]);
+  });
+
+  await test('功名玩家所扮的人照落（出身是别人授的、功过是别人评的；过回合的回写照旧不改他）；记过到 0 为止、记功到近期功绩的上限为止，已到的没有改动；同件同向先不落，写明另一笔的同缘由同轻重照落', async () => {
+    const c = load();
+    person(c, 'c-zyj').resources = { virtueMerit: 100 };
+    const d = direct(c);
+    // 过回合的回写（落法同一条）照旧不改玩家所扮的人
+    eq(c.TM.Endturn.AI.apply.landMeritChange({ name: '朱由检', kind: 'achievement', amount: 5, reason: '亲征' }), '玩家所扮的人，过回合不改');
+    eq(c.TM.Endturn.AI.apply.landGongmingGrant({ name: '朱由检', action: 'enci', reason: '特赐' }), '玩家所扮的人，过回合不改');
+    eq(d.said({ who: '朱由检', kind: '记功', degree: '轻', reason: '平定内乱' }),
+      [true, true, '朱由检（明·皇帝）〔c-zyj〕·记功（轻）：近期功绩 0 → 2，往后按月化进功名（功名现 100（未识））。\n记在 m1「甲」下。']);
+    eq(d.said({ who: '朱由检', kind: '记过', fault: '办砸', reason: '用人失当' }),
+      [true, true, '朱由检（明·皇帝）〔c-zyj〕·记过（办砸，失职表 -60）：功名 100（未识） → 40（未识）。\n记在 m1「甲」下。']);
+    const before = snap(c);
+    eq(d.said({ who: '朱由检', kind: '记过', fault: '冤案', reason: '冤杀大臣' }),
+      [false, false, '疑似重复，这笔先不落：m1 下已落过同一样、同一方向的——x2 person：朱由检记过（办砸）。是同一笔就不用再写；真是另一笔，在 again 写明缘由再调']);
+    need(snap(c) === before, '先不落的世界不动');
+    eq(d.said({ who: '朱由检', kind: '记过', fault: '冤案', reason: '冤杀大臣', again: '又一桩' }),
+      [true, true, '朱由检（明·皇帝）〔c-zyj〕·记过（冤案，失职表 -300）：功名 40（未识） → 0（未识），到 0 为止。\n记在 m1「甲」下。']);
+    const zero = snap(c);
+    eq(d.said({ who: '朱由检', kind: '记过', fault: '冤案', reason: '再冤杀', again: '又一桩' }), [true, false, '朱由检（明·皇帝）〔c-zyj〕功名已是 0，记过没有改动（到 0 为止）']);
+    need(snap(c) === zero, '没有改动的世界不动（不记一笔减了没减的账）');
+    // 同一人、同缘由、同轻重的另一笔：落账照这笔的出处号收，不当成同一笔
+    eq(d.said({ who: '袁崇焕', kind: '记功', degree: '中', reason: '宁远大捷' })[1], true);
+    eq(d.said({ who: '袁崇焕', kind: '记功', degree: '中', reason: '宁远大捷' })[0], false);
+    eq(d.said({ who: '袁崇焕', kind: '记功', degree: '中', reason: '宁远大捷', again: '又守住了锦州' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·记功（中）：近期功绩 5 → 10，往后按月化进功名（功名现 0（未识））。\n记在 m1「甲」下。']);
+    // 近期功绩有上限（人物经济那本防滚雪球）：到上限为止；已满的再记，落账照收、一分不涨——写口不落
+    person(c, 'c-ycw')._recentAchievements = 35;
+    eq(d.said({ who: '袁崇焕', kind: '记功', degree: '重', reason: '复锦州', again: '又一功' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·记功（重）：近期功绩 35 → 40（到上限为止），往后按月化进功名（功名现 0（未识））。\n记在 m1「甲」下。']);
+    const full = snap(c);
+    eq(d.said({ who: '袁崇焕', kind: '记功', degree: '轻', reason: '筑城', again: '又一功' }),
+      [true, false, '袁崇焕（明·蓟辽督师）〔c-ycw〕近期功绩已是 40（上限），记功没有改动（往后按月化进功名，化掉一些再记）']);
+    need(snap(c) === full, '已满的世界不动');
+  });
+
+  await test('功名先看「功名」那类：只看过他的「人」就写记过，写前闸先不落，回执给功名的现值；照现值再写一次就落', async () => {
+    const c = load();
+    person(c, 'c-ycw').resources = { virtueMerit: 3000 };
+    const d = direct(c, true);
+    d.now('char:c-ycw');
+    const go = { who: '袁崇焕', kind: '记过', fault: '败绩', reason: '大凌河之败' };
+    eq(d.said(go), [false, false, '写前先看，这笔先不落。现值：袁崇焕（明·蓟辽督师）〔c-ycw〕功名：出身 科举·进士·正途·中流·仕至正一品（推定）；功名 3000（清誉）（这次对话里你还没看过）。照现值再写一次就落']);
+    eq(person(c, 'c-ycw').resources.virtueMerit, 3000);
+    eq(d.said(go), [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·记过（败绩，失职表 -600）：功名 3000（清誉） → 2400（清誉）。\n记在 m1「甲」下。']);
+  });
+
+  await test('功名不落的：授出身没写路、等第不在那条路上、出身只升不降；加衔没写或不在那几种；记功没写多大、记过没写哪种过；已殁；写了别种的参数；几本没装上；出身那本出错照实说；已是那个出身、已有那个荣衔、功名已是 0 的没有改动；世界原样', async () => {
+    const c = load();
+    Object.assign(person(c, 'c-ycw'), { learning: '进士（翰林）', resources: { virtueMerit: 3000 } });
+    person(c, 'c-wz1').resources = { virtueMerit: 0 };
+    const d = direct(c);
+    const before = snap(c);
+    const go = (input) => d.said(Object.assign({ reason: '论功' }, input));
+    const ycw = '袁崇焕（明·蓟辽督师）〔c-ycw〕';
+    eq(go({ who: '袁崇焕', kind: '授出身' }), [false, false, '授出身要写 via：由哪条路（门荫、纳赀、军功、吏进、特赐之一）。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '授出身', via: '军功', tier: '进士' }), [false, false, '军功授的等第写武进士、武举之一（不写是武举），这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '授出身', via: '门荫' }),
+      [false, false, ycw + '出身是科举·进士（翰林）·正途·清流·仕至正一品，门荫授荫生不比它高：出身只升不降（革去功名还没有写法）。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '授出身', via: '特赐' }), [true, false, ycw + '出身已是科举·进士（翰林）·正途·清流·仕至正一品，没有改动']);
+    eq(go({ who: '袁崇焕', kind: '加衔' }), [false, false, '加衔要写 honor：庶吉士、翰林、科道之一（状元、榜眼这些科名归科举，不在这里加）。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '加衔', honor: '大学士' })[2], '加衔要写 honor：庶吉士、翰林、科道之一（状元、榜眼这些科名归科举，不在这里加）。这笔不落');
+    eq(go({ who: '袁崇焕', kind: '加衔', honor: '翰林' }), [true, false, ycw + '已有荣衔「翰林」（出身 科举·进士（翰林）·正途·清流·仕至正一品），没有改动']);
+    eq(go({ who: '袁崇焕', kind: '记功' }), [false, false, '记功要写 degree：功有多大（轻、中、重、极之一，折成近期功绩 2、5、10、18）。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '记过' }),
+      [false, false, '记过要写 fault：哪种过（办砸、地方失政、救灾不力、改革失败、冤案、贻误军机、败绩、丧师、贪腐案发之一，减多少照失职表）。这笔不落']);
+    eq(go({ who: 'c-wz1', kind: '记过', fault: '办砸' }), [true, false, '王忠（明·知县）〔c-wz1〕功名已是 0，记过没有改动（到 0 为止）']);
+    eq(go({ who: '努尔哈赤', kind: '记功', degree: '轻' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，记功不落']);
+    eq(go({ who: '袁崇焕', kind: '记功', degree: '轻', fault: '办砸' }), [false, false, '记功不写 fault（fault 是记过写的），这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '授出身', via: '特赐', honor: '翰林' }), [false, false, '授出身不写 honor（honor 是加衔写的），这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), degree: '轻' }), [false, false, '心性不写 degree（degree 是记功写的），这笔不落']);
+    const GG = c.TMGongming, E = c.CharEconEngine, T = c.TMPromotion;
+    c.TMGongming = undefined;
+    eq(go({ who: '袁崇焕', kind: '加衔', honor: '科道' }), [false, false, '出身那本没装上，加衔不落']);
+    c.TMGongming = GG; c.CharEconEngine = undefined;
+    eq(go({ who: '袁崇焕', kind: '记功', degree: '轻' }), [false, false, '人物经济那本没装上，记功不落']);
+    c.CharEconEngine = E; c.TMPromotion = undefined;
+    eq(go({ who: '袁崇焕', kind: '记过', fault: '办砸' }), [false, false, '人物经济那本、升迁那本没装上，记过不落']);
+    c.TMPromotion = T;
+    need(snap(c) === before, '不落的、没有改动的世界不动');
+    // 出身那本出错：照实说没落（回写那段原先一声不响），一次原子写整笔退回
+    const grant = GG.grantPreset;
+    GG.grantPreset = () => { throw new Error('阶梯坏了'); };
+    eq(go({ who: 'c-wz2', kind: '授出身', via: '特赐' }), [false, false, '落账没收，整笔没落：出身没落下（出身那本出错：阶梯坏了）']);
+    GG.grantPreset = grant;
+    need(snap(c) === before, '落账没收的世界不动');
   });
 
   console.log('[smoke-referee-write-person] ' + pass + ' pass / ' + fail + ' fail');

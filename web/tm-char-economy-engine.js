@@ -1868,6 +1868,8 @@
   }
 
   // 近期功绩缓冲：政绩事件累加（驱动 tickVirtueMerit 持续小涨数回合·tick 衰减）·激活原死字段 _recentAchievements·不直接改 merit（由 tick 体现·防双计）
+  // 缓冲上限防滚雪球；导出给裁判的写口（记功照它说「到上限为止」「已满、没有改动」）
+  var ACHIEVEMENT_CAP = 40;
   function addAchievement(ch, amount, reason, evidence) {
     if (!ch || !(amount > 0)) return;
     evidence=evidence || {};
@@ -1880,7 +1882,7 @@
     var receipt={kind:'achievement',eventId:eventId,characterId:ch.id,turn:world.turn,reason:reason || '近期功绩',outcome:'success',amount:amount};
     if(assignment) {receipt.positionId=assignment.positionId;receipt.appointmentId=assignment.appointmentId;}
     ensureCharResources(ch);
-    ch._recentAchievements = Math.min(40, (ch._recentAchievements || 0) + amount); // 缓冲上限防滚雪球
+    ch._recentAchievements = Math.min(ACHIEVEMENT_CAP, (ch._recentAchievements || 0) + amount); // 缓冲上限防滚雪球
     recordMeritChange(ch, 0, reason || '近期功绩', 'achievement');
     ch._achievementEvidence.push(receipt);
     if(ch._meritLog && ch._meritLog.length) Object.assign(ch._meritLog[ch._meritLog.length-1],receipt);
@@ -1930,6 +1932,7 @@
     tickCharVariableLinkages: tickCharVariableLinkages,
     adjustVirtueMerit: adjustVirtueMerit,
     addAchievement: addAchievement,
+    ACHIEVEMENT_CAP: ACHIEVEMENT_CAP,
     recordMeritChange: recordMeritChange,
     CLASS_PARAMS: CLASS_PARAMS,
     VIRTUE_STAGES: VIRTUE_STAGES,

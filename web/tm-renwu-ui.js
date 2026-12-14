@@ -917,7 +917,12 @@ function viewRenwu(i){
     // 活跃记忆：完整详情显示全量；近五条直接显示，旧记忆折叠展开。
     var _rwFullMem = [];
     if(typeof GM !== 'undefined' && GM && Array.isArray(GM._memoryArchiveFull)){
-      _rwFullMem = GM._memoryArchiveFull.filter(function(m){ return m && m.char === ch.name; });
+      var uniqueName = GM.chars.filter(function(c){ return c && c.name === ch.name; }).length === 1;
+      _rwFullMem = GM._memoryArchiveFull.filter(function(m){
+        if (!m) return false;
+        if (m.actorId != null && ch.id != null) return String(m.actorId) === String(ch.id);
+        return uniqueName && m.char === ch.name && (m.actorId == null || m.actorId === ch.name);
+      });
     }
     if(_rwFullMem.length === 0 && ch._memory && ch._memory.length > 0) _rwFullMem = ch._memory.slice();
     if(_rwFullMem.length > 0){

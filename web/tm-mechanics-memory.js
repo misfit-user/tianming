@@ -385,15 +385,29 @@ var NpcMemorySystem = {
    */
   remember: function(charName, event, emotion, importance, relatedPerson, meta) {
     if (!GM.chars) return;
-    charName = _tmMemoryCanonName(charName);
+    if (!(meta && meta._exactName)) charName = _tmMemoryCanonName(charName);
     relatedPerson = _tmMemoryCanonName(relatedPerson);
     if (meta && typeof meta === 'object') {
       meta = Object.assign({}, meta);
       if (Array.isArray(meta.participants)) meta.participants = _tmMemoryCanonNameArray(meta.participants);
       if (Array.isArray(meta.witnesses)) meta.witnesses = _tmMemoryCanonNameArray(meta.witnesses);
     }
-    var ch = meta && meta.characterId != null && typeof TM !== 'undefined' && TM.NPC && TM.NPC.ActionLedger
-      ? TM.NPC.ActionLedger.findChar({id:meta.characterId},GM) : _tmMemoryFindChar(charName);
+    var ch;
+    if (meta && meta.characterId != null) {
+      var id = String(meta.characterId).trim();
+      if (!id) return;
+      if (typeof TM !== 'undefined' && TM.NPC && TM.NPC.ActionLedger) {
+        ch = TM.NPC.ActionLedger.findChar({id:id}, GM);
+      } else {
+        var matches = GM.chars.filter(function(c) { return c && c.id != null && String(c.id).trim() === id; });
+        ch = matches.length === 1 ? matches[0] : null;
+      }
+      if (ch) charName = GM.startContext ? ch.id : ch.name;
+    } else if (meta && meta._exactName) {
+      // 唯一全名的无编号旧人物，不能再把姓名送往别名/模糊索引。
+      var named = GM.chars.filter(function(c) { return c && c.name === charName; });
+      ch = named.length === 1 ? named[0] : null;
+    } else ch = _tmMemoryFindChar(charName);
     if (!ch || ch.alive === false) return;
     // 刀B·写闸：生死矛盾检测——AI 幻觉「X已伏诛」而本局 X 在世等，拒写（不落 _memory / _memoryArchiveFull /
     //   _impressions / _relationHistory / 不镜像），只落弱提示账 + console.warn 留痕。宁误放勿误杀。
@@ -425,7 +439,7 @@ var NpcMemorySystem = {
 
     GM._personalMemorySequence = (Number(GM._personalMemorySequence) || 0) + 1; // arch-ok: owning personal-memory writer allocates its persistent record IDs here
     var memEntry = {
-      id: 'npc-memory-' + GM._personalMemorySequence, actorId: ch.id || charName,
+      id: 'npc-memory-' + GM._personalMemorySequence, actorId: ch.id != null ? ch.id : charName,
       sourceId: (meta && meta.sourceId) || '',
       taskId: (meta && meta.taskId) || '',
       factStatus: (meta && meta.factStatus) || ((meta && (meta.source === 'reported' || meta.source === 'rumor')) ? 'unverified_claim' : 'personal_experience'),

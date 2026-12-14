@@ -443,7 +443,7 @@ inst._imprisonedTurn = GM.turn||0;
   }
 
   // ── AP-1（自 origin writeBack sc1 写回主体逐字节迁出·if(p1) 由 dispatcher 保留·此处 recompute p1）──
-  ns.stages._applyCore_reconcile = async function(ctx, officePlan) {
+  ns.stages._applyCore_reconcile = async function(ctx, officePlan, charTargets) {
     var checkMain = TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner;
     var p1 = ctx.results.sc1 || null;
     if (global.TM && TM.AIResultContract) TM.AIResultContract.normalizeOutput(p1);
@@ -453,6 +453,10 @@ inst._imprisonedTurn = GM.turn||0;
         p1 = _strictPreflight.output;
         if (officePlan) officePlan.protect(p1, _stageSemanticFailure);
         ctx.results.sc1 = p1;
+        // 只把预检后的行和当时的人物交给扁平写口，模型给的内容不能冒充已核验的对象。
+        if (charTargets && Array.isArray(p1.char_updates)) p1.char_updates.forEach(function(cu) {
+          charTargets.set(cu, TM.AIChange.PathUtils.resolveCharUpdate(GM.chars, cu));
+        });
         // char_updates 的 alive/dead 先在原始 p1 上规范化：后续既有 applyCharacterDeaths(p1)
         // 负责唯一死亡 sink；同时把敏感键从共享 char_update 对象移除，防通用 merge 裸写。
         var _deathNorm1 = { added: [], failed: [], normalized: 0 };

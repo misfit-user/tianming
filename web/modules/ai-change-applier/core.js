@@ -996,6 +996,9 @@ export function createCore(deps) {
     _FiscalPosting.begin();
 
     var _validatorBaseline = _captureValidatorBaseline(G);
+    var charTargets = (Array.isArray(aiOutput.char_updates) ? aiOutput.char_updates : []).map(function(cu) {
+      return _PathUtils.resolveCharUpdate(G.chars, cu);
+    });
     // 先把 char_updates.alive/dead 规范化；end-turn dispatcher 会预先在原 p1 上做同一步并延后
     // 给既有 applyCharacterDeaths。直接调用本 applier 时，下面只消费本次新合成的 death 条目。
     var _deathNormalization = (typeof global.normalizeAIWriteBackDeaths === 'function')
@@ -1339,14 +1342,18 @@ export function createCore(deps) {
     // ── 8. char_updates：角色任意字段修改+仕途条目+走位 ──
     // schema: [{ name, updates:{...任意字段...}, careerEvent:{title,date,summary,...}, travelTo:{toLocation,estimatedDays,reason} }]
     var charUpdCount = 0;
-    _eachAIRow(aiOutput, 'char_updates', aiOutput.char_updates, applied, function(cu) {
-      if (!cu) return;
-      var stableRef=String(cu.characterId || cu.charId || '').trim(), ref=stableRef || String(cu.name || '').trim();
-      var candidates=(G.chars || []).filter(function(row) { return row && row.id != null && String(row.id).trim() === ref; });
-      if (!stableRef && !candidates.length) candidates=(G.chars || []).filter(function(row) { return row && row.name === ref; });
-      var ch=candidates.length === 1 ? candidates[0] : null;
-      if (ch && stableRef && cu.name && [String(ch.id),ch.name].concat(ch.aliases || []).indexOf(String(cu.name)) < 0) ch=null;
-      if (!ch) { applied.failed.push({char_update: cu, reason: 'char not found'}); return; }
+    _eachAIRow(aiOutput, 'char_updates', aiOutput.char_updates, applied, function(cu, index) {
+      var pick = charTargets[index], ch = pick.entity;
+      if (!ch) { applied.failed.push(Object.assign({field:'char_updates', index:index, char_update:cu}, pick)); return; }
+      // 普通回写不得借嵌套写法改变扁平口保护的玩家字段；裁判的许可仍由原写口检查。
+      if (cu.updates && pick.isPlayer && !aiOutput._landCharUpdates) {
+        cu = Object.assign({}, cu, {updates:Object.assign({}, cu.updates)});
+        ['loyalty','legitimacy','stance','party','location'].forEach(function(key) {
+          if (!Object.prototype.hasOwnProperty.call(cu.updates, key)) return;
+          delete cu.updates[key];
+          applied.failed.push({field:'char_updates', index:index, characterId:ch.id, updateKey:key, reason:'玩家保护字段：' + key});
+        });
+      }
       // updates：任意字段
       if (cu.updates) {
         // ★ 2026-09-18·officialTitle semantic reroute（修 char_updates.updates.officialTitle 全数 blocked）
@@ -1383,7 +1390,7 @@ export function createCore(deps) {
         if (!Array.isArray(ch.careerHistory)) ch.careerHistory = [];
         ch.careerHistory.push(Object.assign({ turn: G.turn||0, date: (typeof getTSText==='function'?getTSText(G.turn):'T'+(G.turn||0)) }, cu.careerEvent));
         charUpdCount++;
-        G._turnReport.push({ type:'career', char: ch.name, event: cu.careerEvent.summary || cu.careerEvent.title, turn:G.turn||0 });
+        G._turnReport.push({ type:'career', char: ch.name, characterId:ch.id, event: cu.careerEvent.summary || cu.careerEvent.title, turn:G.turn||0 });
       }
       // travelTo：启动走位
       if (cu.travelTo && cu.travelTo.toLocation) {
@@ -1416,7 +1423,7 @@ export function createCore(deps) {
         ch._travelAssignPost = cu.travelTo.assignPost || '';
         _syncCharacterLocationMirrors(G, ch, _travelMirrorFields(ch), []);
         charUpdCount++;
-        G._turnReport.push({ type:'travel', char: ch.name, from:ch._travelFrom, to:ch._travelTo, days:days, reason:ch._travelReason, turn:G.turn||0 });
+        G._turnReport.push({ type:'travel', char: ch.name, characterId:ch.id, from:ch._travelFrom, to:ch._travelTo, days:days, reason:ch._travelReason, turn:G.turn||0 });
         if (typeof global.addEB === 'function') global.addEB('\u4EBA\u4E8B', ch.name + ' \u8D74 ' + ch._travelTo + '\uFF08\u9884\u8BA1 ' + days + ' \u65E5\uFF09');
         if (G.qijuHistory) {
           var _dt0 = (typeof global.getTSText === 'function') ? global.getTSText(G.turn || 0) : ('T' + (G.turn || 0));
@@ -2708,8 +2715,12 @@ export function createCore(deps) {
     deleteKeys = deleteKeys || [];
     [G.chars, G.allCharacters].forEach(function(list) {
       if (!Array.isArray(list)) return;
-      list.forEach(function(item) {
-        if (!item || (ch.id ? item.id !== ch.id : item.name !== ch.name)) return;
+      var matches = list.filter(function(item) {
+        return item && (ch.id != null ? item.id != null && String(item.id).trim() === String(ch.id).trim()
+          : item.id == null && item.name === ch.name);
+      });
+      if (matches.length !== 1) return;
+      matches.forEach(function(item) {
         Object.keys(fields).forEach(function(k) { item[k] = fields[k]; });
         deleteKeys.forEach(function(k) { try { delete item[k]; } catch(_) {} });
       });

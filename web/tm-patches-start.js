@@ -1776,7 +1776,7 @@ function doActualStart(sid, requestToken){
   GM._xinjunObserveTurns = (sc && sc.xinjunObserveTurns) || 6;
   if (GM._xinjunObserveEnabled && typeof TMXinjun !== 'undefined') { try { TMXinjun.build(GM); } catch(_xjE){} }
   _tmStartRepairRuntimeData(sid, sc, 'after-runtime-load');
-  GM.allCharacters=GM.chars.map(function(c){return{name:c.name,title:c.title,age:c.age||"?",gender:c.gender||"\u7537",personality:c.personality,appearance:c.appearance,desc:c.desc,loyalty:c.loyalty,relationValue:c.loyalty,faction:c.faction,recruited:true,recruitTurn:0,source:"\u521D\u59CB",avatarUrl:""};});
+  GM.allCharacters=GM.chars.map(function(c){return{id:c.id,name:c.name,title:c.title,age:c.age||"?",gender:c.gender||"\u7537",personality:c.personality,appearance:c.appearance,desc:c.desc,loyalty:c.loyalty,relationValue:c.loyalty,faction:c.faction,recruited:true,recruitTurn:0,source:"\u521D\u59CB",avatarUrl:""};});
 
   // 自动为旧角色匹配 traitIds + 初始化stress/goals
   if (GM.chars) {
@@ -1890,7 +1890,7 @@ function doActualStart(sid, requestToken){
         newChar = TM.Roster.createChar(newChar, { world: GM, defaultAge: 30 });
         found = newChar;
         GM.allCharacters.push({
-          name: newChar.name, title: newChar.title,
+          id: newChar.id, name: newChar.name, title: newChar.title,
           age: newChar.age !== undefined && newChar.age !== null ? newChar.age : '?', gender: newChar.gender,
           personality: newChar.personality, desc: newChar.desc, loyalty: 100, faction: newChar.faction,
           recruited: true, recruitTurn: 0, source: '初始'

@@ -3,11 +3,11 @@
 /**
  * tm-ai-change-pathutils.js — AI 推演变化·路径工具 + 编辑保护白名单 (拆自 tm-ai-change-applier.js·2026-05-21·Slice 1)
  *
- * 暴露·TM.AIChange.PathUtils·12 函数·
+ * 暴露·TM.AIChange.PathUtils·13 函数·
  *   resolvePath / applyPathSet / applyPathDelta / applyPathPush / applyPathMerge
  *   normalizeCoreVarPath / syncCoreVarSideEffects / deriveLabel
  *   findDivisionByNameOrId / findInTreeDeep
- *   recordCharChange / recordToTurnChanges
+ *   resolveCharUpdate / recordCharChange / recordToTurnChanges
  *   isPathBlocked
  *
  * 注·_applyPathSet / _applyPathPush 内部对 army 的回调走 lazy 查找·依赖
@@ -348,11 +348,55 @@
     return best;
   }
 
-  function _recordCharChange(path, oldVal, newVal, reason) {
+  // char_updates 是有类型的引用，不能把坏编号改当姓名，也不能让同名索引的先后顺序裁定人选。
+  // 先在同一份名册上认完整批，再落账：前一行改名，不影响后面已核过的引用。
+  function _resolveCharUpdate(list, row) {
+    var has = function(key) { return Object.prototype.hasOwnProperty.call(row, key); };
+    var idOf = function(v) { return typeof v === 'string' || Number.isSafeInteger(v) ? String(v).trim() : ''; };
+    function reject(code, target, reason) {
+      return { code:code, target:target, reason:reason, retryable:false };
+    }
+    if (!Array.isArray(list)) return reject('character-collection-unavailable', '', '缺少人物名册');
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return reject('missing-required-field', '', '缺少人物引用');
+    var ids = ['characterId','charId','id'].filter(has);
+    var key = ids.length ? idOf(row[ids[0]]) : '';
+    if (ids.some(function(k) { return !idOf(row[k]); })) return reject('invalid-character-id', key, '人物编号须为非空字符串或安全整数');
+    if (ids.some(function(k) { return idOf(row[k]) !== key; })) return reject('conflicting-identity', key, '两个人物编号不一致');
+    var fields = ['name','charName','character'].filter(has);
+    if (fields.some(function(k) { return row[k] != null && typeof row[k] !== 'string'; })) return reject('invalid-character-name', key, '人物姓名须为文字');
+    var names = fields.map(function(k) { return row[k] == null ? '' : row[k].trim(); }).filter(Boolean);
+    var name = names[0];
+    if (!key && !name) return reject('missing-required-field', '', '缺少人物编号或全名');
+    var byId = function(id) { return list.filter(function(c) { return c && idOf(c.id) === id; }); };
+    var byName = function(n) { return list.filter(function(c) { return c && typeof c.name === 'string' && c.name.trim() === n; }); };
+    var hits = key ? byId(key) : byName(name);
+    if (!hits.length) return reject('character-not-found', key || name, key ? '人物编号不存在' : '查无此全名');
+    var ch = hits[0], id = idOf(ch.id);
+    if (hits.length !== 1) return reject('ambiguous-reference', key || name, key ? '人物编号重复' : '同名人物不止一位，须给编号');
+    if (!key && id && byId(id).length !== 1) return reject('ambiguous-reference', id, '该人物编号重复');
+    if (!id && ch.id != null && ch.id !== '') return reject('invalid-character-id', name, '名册中的人物编号无效');
+    var conflict = names.some(function(n) {
+      if (n === String(ch.name).trim()) return false;
+      // 同一编号下可认名册记载的旧名，不认另一人的现名；没有编号只认全名。
+      if (!key || byName(n).length) return true;
+      return ![ch.aliases,ch._aliases,ch.formerNames].some(function(a) { return Array.isArray(a) && a.indexOf(n) >= 0; });
+    });
+    if (conflict) return reject('conflicting-identity', key || name, '人物编号与姓名或所给姓名之间不一致');
+    if (row.updates && Object.prototype.hasOwnProperty.call(row.updates, 'id')) return reject('conflicting-identity', id || name, '不能经人物更新改写编号');
+    // 预检和写回之间可能改名。按本局的玩家身份取一次，不拿模板姓名覆盖已确定的运行态人选。
+    var G = global.GM || {};
+    var player = typeof global._tmFindPlayerCharRaw === 'function' ? global._tmFindPlayerCharRaw() : null;
+    if (!player && idOf(G.playerCharacterId)) player = byId(idOf(G.playerCharacterId))[0];
+    var template = global.P && global.P.playerInfo && global.P.playerInfo.characterName;
+    var isPlayer = player ? player === ch : ch.isPlayer || (!!template && template === ch.name);
+    return { entity:ch, characterId:ch.id, name:ch.name, isPlayer:isPlayer };
+  }
+
+  function _recordCharChange(path, oldVal, newVal, reason, ch) {
     // 若路径是 chars.<name>.<field> —— 记录到 turnChanges.characters
     var m = String(path).match(/^chars\.([^.]+)\.(\w+)$/);
     if (!m) return;
-    var charName = m[1];
+    var charName = ch ? ch.name : m[1];
     var field = m[2];
     // 只跟踪有显示意义的字段
     var labels = {
@@ -370,12 +414,16 @@
     var G = global.GM;
     if (!G.turnChanges) G.turnChanges = {};
     if (!G.turnChanges.characters) G.turnChanges.characters = [];
-    // 按人名聚合（匹配 tm-endturn-render.js 期望格式）：{ name, changes:[{field, oldValue, newValue, reason}] }
-    var existing = G.turnChanges.characters.find(function(c){return c.name===charName;});
+    // 有编号的账不与同名、未核实的旧账相并。
+    var id = ch && ch.id;
+    var existing = G.turnChanges.characters.find(function(c){
+      return id != null ? c.characterId != null && String(c.characterId) === String(id) : c.characterId == null && c.name === charName;
+    });
     if (!existing) {
       existing = { name: charName, changes: [] };
+      if (id != null) existing.characterId = id;
       G.turnChanges.characters.push(existing);
-    }
+    } else existing.name = charName;
     var changeEntry = existing.changes.find(function(x){return x.field===field;});
     if (changeEntry) {
       changeEntry.newValue = newVal;
@@ -769,6 +817,7 @@
 
       // 死亡必须走 character_deaths/applyOneDeath；任职、首领、统帅必须走各自语义 sink。
       if (segs.some(function(seg) { return /^(?:alive|dead|isDead|deceased|positionAtDeath|diedAt|death[a-zA-Z0-9_]*|_death[a-zA-Z0-9_]*)$/i.test(seg); })) return true;
+      if (/^chars\.[^.]+\.(?:id|isPlayer)(?:\.|$)/i.test(p)) return true;
       if (/^chars\.[^.]+\.(?:officialTitle|officialTitles|concurrentTitle|concurrentTitles|position|post|office)(?:\.|$)/i.test(p)) return true;
       if (/^(?:facs|factions)\.[^.]+\.(?:leader|leaderName|leader_name|ruler|newLeader)(?:\.|$)/i.test(p)) return true;
       if (/^(?:facs|factions)\.[^.]+\.leadership\.(?:ruler|leader|newLeader)(?:\.|$)/i.test(p)) return true;
@@ -799,6 +848,7 @@
     findDivisionByNameOrId: _findDivisionByNameOrId,
     findDivisionByNameFuzzy: _findDivisionByNameFuzzy,
     findInTreeDeep: _findInTreeDeep,
+    resolveCharUpdate: _resolveCharUpdate,
     recordCharChange: _recordCharChange,
     recordToTurnChanges: _recordToTurnChanges,
     applyPathDelta: _applyPathDelta,

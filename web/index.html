@@ -843,7 +843,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-data-model.js?v=20260928-release1353"></script>
 <!-- R135 (2026-04-25) tm-utils 拆分 → utils + ai-infra -->
 <script src="tm-start-contracts.js?v=20260928-release1353"></script>
-<script src="tm-utils.js?v=20261213-ledger-audit"></script>
+<script src="tm-utils.js?v=20261214-char-identity"></script>
 <script src="tm-faction-books.js?v=20261213-read"></script>
 <!-- 2026-07-04 起居注单一写口(gm:qijuHistory 收口)·须在所有写手之前 -->
 <script src="tm-qiju-ledger.js?v=20260928-release1353"></script>
@@ -916,8 +916,8 @@ console.log('天命游戏脚本开始加载...');
 <!-- 2026-04-30 Phase 4.5 标准外部记忆适配器（XML/JSON/DSL 入口） -->
 <script src="tm-memory-adapter.js?v=20260928-release1353"></script>
 <!-- R128 (2026-04-25) tm-mechanics.js 拆分 → mechanics + mechanics-world -->
-<script src="tm-mechanics.js?v=20260928-npc-actions"></script>
-<script src="tm-mechanics-memory.js?v=20260928-npc-actions"></script>
+<script src="tm-mechanics.js?v=20261214-char-identity"></script>
+<script src="tm-mechanics-memory.js?v=20261214-char-identity"></script>
 <script src="tm-mechanics-world.js?v=20260928-release1353"></script>
 <!-- S2 (2026-06-18) 按需取数 agent 工具层：包现有检索 API 为 LLM 可调用工具·供 SC_RECALL agent 分支（开关 P.conf.agentRecallEnabled 默认关） -->
 <script src="tm-agent-kernel.js?v=20260928-release1353"></script>
@@ -1006,7 +1006,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-map-system.js?v=20260928-release1353"></script>
 <script src="tm-map-locations.js?v=20260928-release1353"></script>
 <!-- R134 (2026-04-25) tm-dynamic-systems 拆分 → dynamic + save-manager + help-social -->
-<script src="tm-dynamic-systems.js?v=20260928-release1353"></script>
+<script src="tm-dynamic-systems.js?v=20261214-char-identity"></script>
 <script src="tm-save-manager.js?v=20260928-release1353"></script>
 <script src="tm-resume-point.js?v=20260928-release1353"></script><!-- 残局接演·发布 payload 构造（Wave4 slice-1·存档→resume 工坊包） -->
 <script src="tm-help-social.js?v=20260929-local-npc"></script>
@@ -1031,7 +1031,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-endturn-qiaozhi.js?v=20260928-release1353"></script>
 <script src="tm-ai-apply-deaths.js?v=20261213-vassal"></script>
 <script src="tm-sidebar-ui.js?v=20261213-vassal"></script>
-<script src="tm-renwu-ui.js?v=20260928-release1353"></script>
+<script src="tm-renwu-ui.js?v=20261214-char-identity"></script>
 <script src="tm-shiji-qiju-ui.js?v=20260928-release1353"></script>
 <script src="tm-court-meter.js?v=20260928-release1353"></script>
 <script src="tm-conspiracy.js?v=20260928-release1353"></script>
@@ -1082,8 +1082,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-endturn-ai-sc1-budget.js?v=20260928-release1353"></script>
 <script src="tm-endturn-ai.js?v=20260928-release1353"></script>
 <script src="tm-faction-war-events.js?v=20261213-ledger-audit"></script>
-<script src="tm-endturn-apply.js?v=20261214-captive-lander"></script>
-<script src="tm-endturn-apply-stages.js?v=20261214-captive-lander"></script><!-- apply解构S2·stages须紧随origin(运行时ns.stages解析·writeBack dispatcher调用期取)·勿动位置 -->
+<script src="tm-endturn-apply.js?v=20261214-char-identity"></script>
+<script src="tm-endturn-apply-stages.js?v=20261214-char-identity"></script><!-- apply解构S2·stages须紧随origin(运行时ns.stages解析·writeBack dispatcher调用期取)·勿动位置 -->
 <script src="tm-endturn-followup-helpers.js?v=20261213-observer"></script><!-- 第十九拆·helpers须在origin之前(填TM.__etFollowupParts bucket·origin顶alias回绑)·勿动位置 -->
 <script src="tm-endturn-followup.js?v=20261213-observer"></script>
 <script src="tm-endturn-record.js?v=20260928-release1353"></script>
@@ -1122,8 +1122,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-start-preparation.js?v=20260928-release1353"></script>
 <script src="tm-start-commit.js?v=20260928-release1353"></script>
 <script src="tm-start-selector.js?v=20260928-release1353"></script>
-<script src="tm-patches.js?v=20261213-vassal"></script>
-<script src="tm-patches-start.js?v=20261213-vassal"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
+<script src="tm-patches.js?v=20261214-char-identity"></script>
+<script src="tm-patches-start.js?v=20261214-char-identity"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
 <!-- R17-R22: 从 tm-patches.js 抽离的子模块（加载在 patches 之后覆盖原版） -->
 <script src="tm-military-ui.js?v=20260928-release1353"></script>
 <script src="tm-world-view.js?v=20260928-release1353"></script>
@@ -1345,11 +1345,11 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-ai-output-validator.js?v=20260928-release1353"></script>
 <script src="tm-data-access.js?v=20260928-release1353"></script>
 <!-- AI change 基础能力须在模块岛 bundle 之前加载：pathutils → army → narrative → generated applier。 -->
-<script src="tm-ai-change-pathutils.js?v=20260928-release1353"></script>
+<script src="tm-ai-change-pathutils.js?v=20261214-char-identity"></script>
 <script src="tm-ai-change-army.js?v=20260929-political-actions"></script>
-<script src="tm-ai-change-narrative.js?v=20260928-release1353"></script>
+<script src="tm-ai-change-narrative.js?v=20261214-char-identity"></script>
 <!-- ES module 源经受检构建生成单一 IIFE；内部依赖显式注入，不再依赖相邻 classic-script bucket。 -->
-<script src="generated/tm-ai-change-applier.bundle.js?v=20261214-referee-captive"></script>
+<script src="generated/tm-ai-change-applier.bundle.js?v=20261214-char-identity"></script>
 <script src="tm-ai-npc-memorials.js?v=20260928-release1353"></script>
 <!-- 侧边抽屉·已合并三代为单文件 (R116a, 2026-04-24) -->
 <script src="tm-var-drawers.js?v=20260928-release1353"></script>

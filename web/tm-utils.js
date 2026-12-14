@@ -1013,19 +1013,45 @@ function getValidAge(subject, fallback) {
 
   function _findChar(chOrName) {
     if (!chOrName) return null;
-    if (typeof chOrName === 'object') return chOrName;
-    var name = String(chOrName);
-    if (typeof global.findCharByName === 'function') {
-      var found = global.findCharByName(name);
-      if (found) return found;
+    var roster = global.GM && global.GM.chars;
+    var ch = typeof chOrName === 'object' ? chOrName : null;
+    if (!Array.isArray(roster) || !roster.length) return ch;
+    var matches = roster.filter(function(c) {
+      if (!c) return false;
+      if (ch && ch.id != null) return c.id != null && String(c.id).trim() === String(ch.id).trim();
+      return c.name === (ch ? ch.name : chOrName);
+    });
+    if (matches.length !== 1 || ch && matches[0] !== ch) return null;
+    var target = matches[0];
+    if (!ch && target.id != null) return _findChar(target);
+    return target;
+  }
+
+  // 这里只收已认定的在册正本，不收模型引用。旧开局只给已入册镜像存姓名；
+  // 两侧现名各自唯一且镜像没有任何编号，才可认领一次。已有号的镜像始终按号。
+  function _bindCharacterMirror(ch, oldValue) {
+    var G = global.GM;
+    if (!G || !Array.isArray(G.chars) || !Array.isArray(G.allCharacters) || !ch || G.chars.indexOf(ch) < 0 || _findChar(ch) !== ch) return null;
+    if (ch.id != null) {
+      var sameId = G.allCharacters.filter(function(c) {
+        return c && c.id != null && String(c.id).trim() === String(ch.id).trim();
+      });
+      if (sameId.length) return sameId.length === 1 ? sameId[0] : null;
     }
-    var G = global.GM || {};
-    return (G.chars || []).find(function(c){ return c && c.name === name; }) || null;
+    if (!ch.name || G.chars.filter(function(c) { return c && c.name === ch.name; }).length !== 1) return null;
+    var sameName = G.allCharacters.filter(function(c) { return c && c.name === ch.name; });
+    var ac = sameName.length === 1 ? sameName[0] : null;
+    if (!ac || ac.id != null || ac.characterId != null || ac.charId != null) return null;
+    // 双方都无编号、还没有入册标记的古档，只同步可核对的显示旧值，绝不补号。
+    if (ch.id == null) return ac.recruited !== false && Number.isFinite(oldValue) &&
+      ac.loyalty === oldValue && ac.relationValue === oldValue ? ac : null;
+    if (ac.recruited !== true) return null;
+    ac.id = ch.id;
+    return ac;
   }
 
   function _syncAllCharacters(ch, oldValue, newValue, syncRelationValue) {
-    var G = global.GM || {};
-    var ac = (G.allCharacters || []).find(function(c){ return c && ch && c.name === ch.name; });
+    var ac = _bindCharacterMirror(ch, oldValue);
     if (!ac) return;
     ac.loyalty = newValue;
     if (syncRelationValue || ac.relationValue === oldValue) ac.relationValue = newValue;
@@ -1039,14 +1065,18 @@ function getValidAge(subject, fallback) {
     return G.turnChanges;
   }
 
-  function _manualRecordCharChange(name, oldValue, newValue, reason) {
+  function _manualRecordCharChange(ch, oldValue, newValue, reason) {
     var tc = _ensureTurnChanges();
     if (!tc) return;
-    var item = tc.characters.find(function(c){ return c && c.name === name; });
+    var item = tc.characters.find(function(c) {
+      return c && (ch.id != null ? c.characterId != null && String(c.characterId) === String(ch.id)
+        : c.characterId == null && c.name === ch.name);
+    });
     if (!item) {
-      item = { name: name, changes: [] };
+      item = { name:ch.name, changes:[] };
+      if (ch.id != null) item.characterId = ch.id;
       tc.characters.push(item);
-    }
+    } else item.name = ch.name;
     item.changes.push({
       field: 'loyalty',
       oldValue: oldValue,
@@ -1064,19 +1094,20 @@ function getValidAge(subject, fallback) {
     var importance = Math.max(2, Math.min(8, Math.ceil(Math.abs(delta) / 5) + 2));
     var who = (opts && (opts.who || opts.actor || opts.relatedPerson)) || '';
     if (global.NpcMemorySystem && typeof global.NpcMemorySystem.remember === 'function') {
-      try {
-        global.NpcMemorySystem.remember(ch.name, event, emotion, importance, who, {
-          type: 'loyalty',
-          source: source || 'loyalty',
-          credibility: 100,
-          _noMirror: true
-        });
-        return;
-      } catch (_e) {}
+      global.NpcMemorySystem.remember(ch.name, event, emotion, importance, who, {
+        characterId: ch.id,
+        _exactName: true,
+        type: 'loyalty',
+        source: source || 'loyalty',
+        credibility: 100,
+        _noMirror: true
+      });
+      return;
     }
     if (!Array.isArray(ch._memory)) ch._memory = [];
     var G = global.GM || {};
     var entry = {
+      actorId: ch.id,
       event: event,
       emotion: emotion,
       importance: importance,
@@ -1096,18 +1127,15 @@ function getValidAge(subject, fallback) {
   function _recordLoyaltyChange(ch, oldValue, newValue, reason, source, opts) {
     if (!ch || !ch.name || oldValue === newValue) return;
     if (typeof global.recordChange === 'function') {
-      try {
-        global.recordChange('characters', ch.name, 'loyalty', oldValue, newValue, reason);
-      } catch (_e) {
-        _manualRecordCharChange(ch.name, oldValue, newValue, reason);
-      }
+      global.recordChange('characters', ch.name, 'loyalty', oldValue, newValue, reason, ch.id);
     } else {
-      _manualRecordCharChange(ch.name, oldValue, newValue, reason);
+      _manualRecordCharChange(ch, oldValue, newValue, reason);
     }
     var G = global.GM;
     if (G) {
       if (!Array.isArray(G._loyaltyLog)) G._loyaltyLog = [];
       G._loyaltyLog.push({
+        characterId: ch.id,
         turn: G.turn || 0,
         name: ch.name,
         oldValue: oldValue,
@@ -1126,6 +1154,7 @@ function getValidAge(subject, fallback) {
     if (!G) return;
     if (!Array.isArray(G._loyaltyBlocked)) G._loyaltyBlocked = [];
     G._loyaltyBlocked.push({
+      characterId: ch && ch.id,
       turn: G.turn || 0,
       name: ch && ch.name || '',
       value: value,
@@ -1216,7 +1245,8 @@ function getValidAge(subject, fallback) {
   if (!global.TM) global.TM = {};
   global.TM.loyalty = {
     adjust: adjustCharacterLoyalty,
-    set: setCharacterLoyalty
+    set: setCharacterLoyalty,
+    bindCharacterMirror: _bindCharacterMirror
   };
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
 /** prompt 内字数指引——每条发言直接按用户设置范围，不做倍率

@@ -1707,6 +1707,9 @@
       if (!aiOutput || typeof aiOutput !== "object") return { ok: false };
       _FiscalPosting.begin();
       var _validatorBaseline = _captureValidatorBaseline(G);
+      var charTargets = (Array.isArray(aiOutput.char_updates) ? aiOutput.char_updates : []).map(function(cu) {
+        return _PathUtils.resolveCharUpdate(G.chars, cu);
+      });
       var _deathNormalization = typeof global.normalizeAIWriteBackDeaths === "function" ? global.normalizeAIWriteBackDeaths(aiOutput, { source: "applyAITurnChanges" }) : { added: [], routed: [], failed: [], normalized: 0 };
       _normalizeFiscalAltShape(aiOutput);
       if (typeof preflightAIWriteBack === "function") preflightAIWriteBack(aiOutput, { source: "applyAITurnChanges" });
@@ -2061,20 +2064,19 @@
       var armyFieldFallbackCount = _applyNarrativeArmyFieldFallback(G, aiOutput);
       if (armyFieldFallbackCount > 0) applied.semantic.army_field_fallback = armyFieldFallbackCount;
       var charUpdCount = 0;
-      _eachAIRow(aiOutput, "char_updates", aiOutput.char_updates, applied, function(cu) {
-        if (!cu) return;
-        var stableRef = String(cu.characterId || cu.charId || "").trim(), ref = stableRef || String(cu.name || "").trim();
-        var candidates = (G.chars || []).filter(function(row) {
-          return row && row.id != null && String(row.id).trim() === ref;
-        });
-        if (!stableRef && !candidates.length) candidates = (G.chars || []).filter(function(row) {
-          return row && row.name === ref;
-        });
-        var ch = candidates.length === 1 ? candidates[0] : null;
-        if (ch && stableRef && cu.name && [String(ch.id), ch.name].concat(ch.aliases || []).indexOf(String(cu.name)) < 0) ch = null;
+      _eachAIRow(aiOutput, "char_updates", aiOutput.char_updates, applied, function(cu, index) {
+        var pick = charTargets[index], ch = pick.entity;
         if (!ch) {
-          applied.failed.push({ char_update: cu, reason: "char not found" });
+          applied.failed.push(Object.assign({ field: "char_updates", index, char_update: cu }, pick));
           return;
+        }
+        if (cu.updates && pick.isPlayer && !aiOutput._landCharUpdates) {
+          cu = Object.assign({}, cu, { updates: Object.assign({}, cu.updates) });
+          ["loyalty", "legitimacy", "stance", "party", "location"].forEach(function(key) {
+            if (!Object.prototype.hasOwnProperty.call(cu.updates, key)) return;
+            delete cu.updates[key];
+            applied.failed.push({ field: "char_updates", index, characterId: ch.id, updateKey: key, reason: "玩家保护字段：" + key });
+          });
         }
         if (cu.updates) {
           if (cu.updates.officialTitle && typeof global._offAddCharOfficeTitle === "function") {
@@ -2103,7 +2105,7 @@
           if (!Array.isArray(ch.careerHistory)) ch.careerHistory = [];
           ch.careerHistory.push(Object.assign({ turn: G.turn || 0, date: typeof getTSText === "function" ? getTSText(G.turn) : "T" + (G.turn || 0) }, cu.careerEvent));
           charUpdCount++;
-          G._turnReport.push({ type: "career", char: ch.name, event: cu.careerEvent.summary || cu.careerEvent.title, turn: G.turn || 0 });
+          G._turnReport.push({ type: "career", char: ch.name, characterId: ch.id, event: cu.careerEvent.summary || cu.careerEvent.title, turn: G.turn || 0 });
         }
         if (cu.travelTo && cu.travelTo.toLocation) {
           if (ch._travelTo && _sameTravelLocation(ch._travelTo, cu.travelTo.toLocation)) {
@@ -2134,7 +2136,7 @@
           ch._travelAssignPost = cu.travelTo.assignPost || "";
           _syncCharacterLocationMirrors(G, ch, _travelMirrorFields(ch), []);
           charUpdCount++;
-          G._turnReport.push({ type: "travel", char: ch.name, from: ch._travelFrom, to: ch._travelTo, days, reason: ch._travelReason, turn: G.turn || 0 });
+          G._turnReport.push({ type: "travel", char: ch.name, characterId: ch.id, from: ch._travelFrom, to: ch._travelTo, days, reason: ch._travelReason, turn: G.turn || 0 });
           if (typeof global.addEB === "function") global.addEB("人事", ch.name + " 赴 " + ch._travelTo + "（预计 " + days + " 日）");
           if (G.qijuHistory) {
             var _dt0 = typeof global.getTSText === "function" ? global.getTSText(G.turn || 0) : "T" + (G.turn || 0);
@@ -3460,8 +3462,11 @@
       deleteKeys = deleteKeys || [];
       [G.chars, G.allCharacters].forEach(function(list) {
         if (!Array.isArray(list)) return;
-        list.forEach(function(item) {
-          if (!item || (ch.id ? item.id !== ch.id : item.name !== ch.name)) return;
+        var matches = list.filter(function(item) {
+          return item && (ch.id != null ? item.id != null && String(item.id).trim() === String(ch.id).trim() : item.id == null && item.name === ch.name);
+        });
+        if (matches.length !== 1) return;
+        matches.forEach(function(item) {
           Object.keys(fields).forEach(function(k) {
             item[k] = fields[k];
           });
@@ -5757,7 +5762,7 @@
       var result = { added: [], routed: [], failed: [], normalized: 0 };
       if (!G || !aiOutput || typeof aiOutput !== "object" || !Array.isArray(aiOutput.char_updates)) return result;
       if (!Array.isArray(aiOutput.character_deaths)) aiOutput.character_deaths = [];
-      aiOutput.char_updates.forEach(function(cu) {
+      aiOutput.char_updates.forEach(function(cu, index) {
         if (!cu || typeof cu !== "object") return;
         var updates = cu.updates && typeof cu.updates === "object" && !Array.isArray(cu.updates) ? cu.updates : null;
         var wantsDeath = !!(updates && (updates.alive === false || updates.dead === true || updates.isDead === true || updates.deceased === true) || cu.alive === false || cu.dead === true || cu.isDead === true || cu.deceased === true);
@@ -5777,13 +5782,19 @@
         });
         if (!hadSensitive) return;
         if (!wantsDeath) {
-          result.failed.push({ char_update: cu.name || "", reason: "sensitive death fields require character_deaths" });
+          result.failed.push({ index, char_update: cu.name || "", reason: "sensitive death fields require character_deaths" });
           return;
         }
-        var resolved = _tmResolveStableOrUniqueIdentity(G.chars, cu.characterId || cu.charId, cu.name);
+        var resolved = global.TM.AIChange.PathUtils.resolveCharUpdate(G.chars, cu);
+        if (resolved.entity && G.chars.filter(function(c) {
+          return c && c.name === resolved.entity.name;
+        }).length !== 1) {
+          result.failed.push({ index, char_update: cu.name || "", reason: "同名人物不能转交按姓名落账的生死口" });
+          return;
+        }
         var ch = resolved.entity && resolved.entity.alive !== false && !resolved.entity.dead ? resolved.entity : null;
         if (!ch) {
-          result.failed.push({ char_update: cu.name || "", reason: "death target must be an existing living character" });
+          result.failed.push({ index, char_update: cu.name || "", reason: "death target must be an existing living character" });
           return;
         }
         var existing = aiOutput.character_deaths.find(function(cd) {
@@ -7115,7 +7126,7 @@
           if (conflict) failures.push({ field, index, code: "conflicting-identity", target: entity.id, reason: "stable identity conflicts with another supplied identity", retryable: false });
         });
       }
-      ["char_updates", "appointments", "office_assignments", "personnel_changes", "character_deaths"].forEach(function(f) {
+      ["appointments", "office_assignments", "personnel_changes", "character_deaths"].forEach(function(f) {
         check(f, G.chars, ["characterId", "charId"], ["name", "charName", "character"]);
       });
       ["faction_updates", "faction_dissolve", "faction_succession"].forEach(function(f) {
@@ -7151,6 +7162,10 @@
       _validateIdentityAgreement(G, aiOutput, failures);
       var detached = _tmCloneWriteback(aiOutput);
       _normalizeCharacterUpdateAliases(detached, failures);
+      (Array.isArray(detached.char_updates) ? detached.char_updates : []).forEach(function(row, index) {
+        var pick = global.TM.AIChange.PathUtils.resolveCharUpdate(G.chars, row);
+        if (!pick.entity) failures.push(Object.assign({ field: "char_updates", index }, pick));
+      });
       _normalizeFiscalAltShape(detached);
       var previousCollector = _tmPreflightCollector;
       var previousSideEffects = _tmPreflightSideEffects;
@@ -7161,7 +7176,10 @@
       try {
         var deathNormalization = normalizeAIWriteBackDeaths(detached, { source: opts.source || "strict-preflight", deferDeaths: true });
         (deathNormalization.failed || []).forEach(function(failure, index) {
-          failures.push({ field: "char_updates", index, code: "invalid-character-death", target: failure.char_update || "", retryable: true, reason: failure.reason || "invalid character death" });
+          if (failures.some(function(f) {
+            return f.field === "char_updates" && f.index === failure.index;
+          })) return;
+          failures.push({ field: "char_updates", index: failure.index, code: "invalid-character-death", target: failure.char_update || "", retryable: false, reason: failure.reason || "invalid character death" });
         });
         preflightAIWriteBack(detached, { source: opts.source || "strict-preflight" });
       } finally {
@@ -7183,9 +7201,6 @@
         var action = String(item.action || "").toLowerCase();
         var post = action === "transfer" ? item.toPosition : item.position;
         if ((action === "appoint" || action === "transfer") && !_tmStrictOfficeExists(G, post)) failures.push({ field: "appointments", index, code: "office-not-found", target: post || "", retryable: true, reason: "office position is not declared in current office tree" });
-      });
-      validateRefs("char_updates", G.chars, "character", function(item) {
-        return item.characterId || item.charId || item.name;
       });
       validateRefs("office_assignments", G.chars, "character", function(item) {
         return item.characterId || item.charId || item.name;

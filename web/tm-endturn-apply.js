@@ -590,25 +590,21 @@
   }
   function _tmLandCharUpdate(cu, how) {
     how = how || {};
-    if (!cu || !cu.name) return '缺名';
+    if (!cu || (how.referee && !cu.name)) return '缺名';
+    var pick = how.referee ? { entity:_tmRefereeChar(cu.characterId, cu.name), name:cu.name }
+      : TM.AIChange.PathUtils.resolveCharUpdate(GM.chars, cu);
+    return _tmLandResolvedChar(cu, how, pick);
+  }
+  function _tmLandResolvedChar(cu, how, pick) {
+    var ch = pick && pick.entity;
+    if (!ch) return (pick && pick.reason) || '认不出人';
     var p1 = how.batch || {};
     var _pNameCU = (P.playerInfo && P.playerInfo.characterName) || '';
-    var _rawCuName = cu.name, ch = null;
-    if (how.referee) {
-      ch = _tmRefereeChar(cu.characterId, cu.name);
-    } else {
-      if (typeof canonicalizeCharName === 'function') {
-        try { cu.name = canonicalizeCharName(cu.name) || cu.name; } catch (_) {}
-      }
-      if (cu.name !== _rawCuName && !cu.raw_name) cu.raw_name = _rawCuName;
-      ch = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(cu.name) : null) || findCharByName(cu.name);
-    }
-    if (!ch) return '认不出人';
     // 记了数的照原数起算（0 照 0），没记、不是数的照缺省（同势力消长、立国、灭亡那几段）。以前写的是「ch.x||50」：
     //   野心、八项能力、正统记 0 的当成没记，升的从 50 起（0 加 2 成 52），压的反倒升到 45
     var _was = function(v, dflt) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : dflt; };
     // ── 玩家保护：玩家角色的决策字段(立场/党派/官职) 不允许 AI 修改 ──
-    var _isPlayerTarget = (_pNameCU && (cu.name === _pNameCU || _rawCuName === _pNameCU)) || ch.isPlayer;
+    var _isPlayerTarget = how.referee ? ch.isPlayer || (_pNameCU && pick.name === _pNameCU) : pick.isPlayer;
     if (_isPlayerTarget) {
       // 移除玩家决策字段——只保留状态影响字段(stress/health/能力变化)
       delete cu.new_stance;
@@ -628,7 +624,7 @@
         adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp });
       } else if (cu.reason) {
         ch.loyalty = clamp(((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + _loyDelta, 0, 100);
-        if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', cu.name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演');
+        if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', ch.name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演', ch.id);
       }
     }
     if (cu.ambition_delta) {
@@ -673,8 +669,8 @@
       if (typeof _tmMoveCharToward === 'function') _tmMoveCharToward(ch, cu.new_location, cu.reason || ''); else { ch.location = cu.new_location; if (window.TMMapLocations) window.TMMapLocations.sync(ch, 'character', undefined, cu.new_location); }
       ch._locationExplicit = false; // AI设置的非编辑器显式
       if (_oldLoc !== cu.new_location) {
-        recordChange('characters', cu.name, 'location', _oldLoc, cu.new_location, cu.reason || 'AI推演');
-        if (typeof addEB === 'function') addEB('人事', cu.name + '从' + _oldLoc + '赴' + cu.new_location);
+        recordChange('characters', ch.name, 'location', _oldLoc, cu.new_location, cu.reason || 'AI推演', ch.id);
+        if (typeof addEB === 'function') addEB('人事', ch.name + '从' + _oldLoc + '赴' + cu.new_location);
       }
     }
     // 立场变化 ── 刀C·返工issue1(2026-07-19)·扁平 new_stance/new_party 是真实 SC1 消费点(此前 C3 只识别嵌套 updates.{}·扁平绕过)。
@@ -1143,7 +1139,8 @@
         try {
           if (TM.BuildingOrders) ctx.apply.buildingReceipts = TM.BuildingOrders.apply(GM, P, ctx.input.buildingOrders, p1, false);
           var _officePlan = typeof _offPlayerAppointmentPlan === 'function' && _offPlayerAppointmentPlan(GM);
-          await ns.stages._applyCore_reconcile(ctx, _officePlan);
+          var charTargets = new Map();
+          await ns.stages._applyCore_reconcile(ctx, _officePlan, charTargets);
           if (checkMain) checkMain(ctx);
           p1 = ctx.results.sc1 || p1; // Use the detached, revalidated repair for every remaining consumer.
           if (buildingTransaction) buildingTransaction.commit();
@@ -1957,16 +1954,25 @@
         // 处理角色属性变化（AI直接调整个体角色忠诚/野心等）
         if (p1.char_updates && Array.isArray(p1.char_updates)) {
           // 落法抽成了 landCharUpdate（推演两分·推2b-3 人物一，见文件开头），这里逐条调它；记忆那句照旧留在这里
-          p1.char_updates.forEach(function(cu) {
-            if (_tmLandCharUpdate(cu, { batch: p1 }) !== true) return;
-            // NPC记忆：记录重大变化
-            if (typeof NpcMemorySystem !== 'undefined' && cu.reason) {
+          p1.char_updates.forEach(function(cu, index) {
+            var pick = charTargets.get(cu), ch = pick && pick.entity;
+            if (!ch || GM.chars.indexOf(ch) < 0 || ch.id !== pick.characterId) {
+              ns.recordUnappliedChange({ field:'char_updates', index:index, target:pick && pick.characterId,
+                code:'character-not-found', reason:(pick && pick.reason) || '人物引用在写回期间已改变' });
+              return;
+            }
+            var beforeStress = ch.stress, beforeAmbition = ch.ambition;
+            _tmLandResolvedChar(cu, { batch:p1 }, pick);
+            if (beforeStress !== ch.stress) recordChange('characters', ch.name, 'stress', beforeStress, ch.stress, cu.reason, ch.id);
+            if (beforeAmbition !== ch.ambition) recordChange('characters', ch.name, 'ambition', beforeAmbition, ch.ambition, cu.reason, ch.id);
+            // 忠诚单独变动已有忠诚记忆；压力实变才另记事由。没有施事者的证据，不向天子镜像。
+            if (typeof NpcMemorySystem !== 'undefined' && cu.reason && beforeStress !== ch.stress && cu.stress_delta) {
               var _emo = '平';
               if (cu.loyalty_delta && cu.loyalty_delta < -5) _emo = '怒';
               else if (cu.loyalty_delta && cu.loyalty_delta > 5) _emo = '喜';
               else if (cu.stress_delta && cu.stress_delta > 5) _emo = '忧';
               var _imp = Math.min(10, Math.max(1, Math.abs(cu.loyalty_delta||0) + Math.abs(cu.stress_delta||0)));
-              if (_imp >= 3) NpcMemorySystem.remember(cu.name, cu.reason, _emo, _imp, '天子');
+              if (_imp >= 3) NpcMemorySystem.remember(ch.name, cu.reason, _emo, _imp, '', { characterId:ch.id, _exactName:true, _noMirror:true });
             }
           });
         }

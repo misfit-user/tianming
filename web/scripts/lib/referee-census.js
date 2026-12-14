@@ -52,9 +52,9 @@ const ROWS = [
   ['harem_events', '人物', { note: '只认玩家那一方（GM.harem）；有孕、生、死、位号、宠遇混在一起：生归新人入册，死归生死' }],
 
   // —— 关系 ——
-  ['relations', '关系'],
+  ['relations', '演员线', { note: '实调 applyNpcInteraction；演员行动，后果用专用事实写口' }],
   ['affinity_changes', '关系', { kind: 'affinity', note: '双人亲疏（AffinityMap）；旧回写的 relType 与裁判写口不同，不在此写口内' }],
-  ['relation_changes', '关系', { note: '改的是旧的 GM.rels；剧本的关系没有 name，进不了这张表，这一项几乎落不了' }],
+  ['relation_changes', '关系', { note: '仅旧式过回合已有名 GM.rels 指标；不是双人亲疏或两势力和战，不开新裁判账' }],
 
   // —— 军 ——
   ['army_changes', '军', { kind: 'army' }],
@@ -63,7 +63,7 @@ const ROWS = [
 
   // —— 地方 ——
   ['region_updates', '地方'],
-  ['region_status_changes', '地方'],
+  ['region_status_changes', '地方', { kind: 'regionStatus', note: '既有区划状态：裁判只立/消解灾异风云；其它来源仍走各自旧路' }],
   ['regions', '地方', { note: '旧格式' }],
   ['admin_division_updates', '地方'],
   ['map_changes', '地方'],

@@ -568,6 +568,30 @@
     var p = affinityPair(find('char',two[0]).it, find('char',two[1]).it);
     return p.error ? null : { key:p.key, text:p.text };
   };
+  // 只取 live 区划上唯一编号。全量行签名在原子落账里再比。
+  function regionStatusTarget(ref) {
+    var d = find('place',ref).it, id = d && str(d.id), api = global.TM && global.TM.RegionStatus;
+    if (!id || !api || typeof api.tracks !== 'function' || find('place',id).it !== d) return null;
+    var rows = api.list(d), label = placeLabel(d,true);
+    var status = rows.map(function(fx) {
+      if (!fx || typeof fx !== 'object') return '旧条目损坏';
+      var ends = [];
+      if (fx.expiresDay != null) ends.push('至游戏日 ' + fx.expiresDay);
+      if (fx.expiresTurn != null) ends.push('至回合 ' + fx.expiresTurn);
+      var until = ends.length ? ends.join('／') : '长存';
+      return '「' + str(fx.name) + '」〔' + str(fx.id) + '〕' + str(fx.kind) + '/' + str(fx.source) +
+        '，岁入比例 ' + str(fx.econPct) + '，民心每回合 ' + str(fx.minxinPerTurn) + '，' + until +
+        (fx.desc ? '，' + str(fx.desc) : '');
+    });
+    return { id:id, div:d, key:'regionStatus:'+id, label:label, signature:JSON.stringify(rows),
+      text:label+'：'+(status.length ? status.join('；') : '无持续境况')+(api.tracks(world(),d) ? '' : '（状态引擎不结算此处，不能写）') };
+  }
+  THINGS.regionStatus = function(ref) {
+    var p=regionStatusTarget(ref);
+    if (!p) return null;
+    // 只供先看后写用；调卷回执仍是面向模型的文字，不输出内部实账。
+    return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
+  };
   /**
    * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
@@ -589,7 +613,7 @@
    */
   function show(ctx, ref) {
     var n = now(ref);
-    if (n) seenOf(ctx).saw(n.key, n.text);
+    if (n) seenOf(ctx).saw(n.key, n.text, undefined, n.fact);
     return n;
   }
 
@@ -682,7 +706,8 @@
       if (!e) why = '这次对话里你还没看过';
       else if (!e.valid) why = e.round >= ctx.round ? '你这一轮才看到它，同一轮的调用是一起发的' : '你看过的那张回执 ' + e.at + ' 已收起或压掉了';
       else if (e.text !== n.text) why = '你看过以后它变了，你看到的是：' + e.text;
-      if (why) out.push({ key: n.key, text: n.text, why: why });
+      else if (e.fact !== n.fact) why = '你看过以后实账发生变化，请以本张回执重新确认';
+      if (why) out.push({ key: n.key, text: n.text, fact: n.fact, why: why });
     });
     return out;
   }
@@ -744,14 +769,14 @@
     gate.moves = moves;
     var keys = look.keys || [], seen = seenOf(ctx), stale = unseen(keys, ctx);
     if (stale.length) { // 这笔先不落：回执给了现值，记作看过了，下一轮照它再写就落
-      stale.forEach(function(s) { seen.saw(s.key, s.text); });
+      stale.forEach(function(s) { seen.saw(s.key, s.text, undefined, s.fact); });
       return { ok: false, reason: '写前先看，这笔先不落。现值：' + stale.map(function(s) { return s.text + '（' + s.why + '）'; }).join('；') + '。照现值再写一次就落' };
     }
     var since = keys.map(function(k) { return seen.get(k).round; });
     how.look = look;
     var out = kind.run(input, kit, how) || { ok: false, reason: '写口没有回音' };
     // 落了：回执写的是落了以后的实数，还算看过，照原来那次看过的算（同一轮接着写同一样不用再看）
-    if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k); if (n) seen.saw(n.key, n.text, since[i]); });
+    if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k); if (n) seen.saw(n.key, n.text, since[i], n.fact); });
     return out;
   }
 
@@ -888,6 +913,6 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7695,36 +7695,66 @@
         return { ok: false, rolledBack: true, reason: String(e && e.message || e) };
       }
     }
-    function _isSingleRefereeAffinityBatch(batch) {
-      var keys = ["_landAffinityChanges", "_strictValidation", "narrative", "affinity_changes"];
-      if (batch._landAffinityChanges !== true || batch._strictValidation !== true || batch.narrative !== void 0 && batch.narrative !== "" || Object.getOwnPropertyNames(batch).some(function(k) {
+    var _refereeSingle = [
+      {
+        flag: "_landAffinityChanges",
+        field: "affinity_changes",
+        label: "亲疏",
+        fields: ["a", "b", "aId", "bId", "delta", "reason", "expected", "expectedPresent"],
+        land: function(row) {
+          var ai = global.TM && global.TM.Endturn && global.TM.Endturn.AI;
+          var land = ai && ai.apply && ai.apply.landAffinityChange;
+          return typeof land === "function" ? land(row, { referee: true }) : "亲疏落账没装上";
+        }
+      },
+      {
+        flag: "_landRegionStatusChanges",
+        field: "region_status_changes",
+        label: "地块状态",
+        fields: ["region", "action", "name", "id", "kind", "econPct", "minxinPerTurn", "durationDays", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, writes = referee && referee.Writes;
+          return writes && typeof writes.landRegionStatus === "function" ? writes.landRegionStatus(row) : "地块状态落账没装上";
+        }
+      }
+    ];
+    function _isSingleRefereeBatch(batch, one) {
+      var keys = [one.flag, "_strictValidation", "narrative", one.field];
+      if (batch[one.flag] !== true || batch._strictValidation !== true || batch.narrative !== void 0 && batch.narrative !== "" || Object.getOwnPropertyNames(batch).some(function(k) {
         return keys.indexOf(k) < 0;
       })) return false;
-      var rows = batch.affinity_changes;
+      var rows = batch[one.field];
       if (!Array.isArray(rows) || rows.length !== 1 || !rows[0] || typeof rows[0] !== "object" || Array.isArray(rows[0])) return false;
-      var fields = ["a", "b", "aId", "bId", "delta", "reason", "expected", "expectedPresent"];
       return Object.getOwnPropertyNames(rows[0]).every(function(k) {
-        return fields.indexOf(k) >= 0;
+        return one.fields.indexOf(k) >= 0;
       });
     }
-    function _landSingleRefereeAffinity(row) {
-      var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
-      var land = api && api.landAffinityChange;
-      var got = typeof land === "function" ? land(row, { referee: true }) : "亲疏落账没装上";
-      if (got === true) return { ok: true, applied: { failed: [], semantic: { affinity_changes: 1 } } };
-      return { ok: false, applied: { failed: [{ field: "affinity_changes", reason: typeof got === "string" ? got : "亲疏没落成" }] } };
+    function _landSingleRefereeRow(one, row) {
+      var got = one.land(row);
+      if (got === true) {
+        var n = {};
+        n[one.field] = 1;
+        return { ok: true, applied: { failed: [], semantic: n } };
+      }
+      return { ok: false, applied: { failed: [{ field: one.field, reason: typeof got === "string" ? got : one.label + "没落成" }] } };
     }
     function applyAITurnChangesAtomic(aiOutput) {
       var G = global.GM;
       var P0 = global.P;
       if (!G || !aiOutput || typeof aiOutput !== "object") return { ok: false, applied: { failed: [{ reason: "invalid GM/AI output" }] } };
-      var affinityOnly = Object.prototype.hasOwnProperty.call(aiOutput, "_landAffinityChanges");
-      if (affinityOnly && !_isSingleRefereeAffinityBatch(aiOutput)) {
+      var single = _refereeSingle.find(function(one) {
+        return Object.prototype.hasOwnProperty.call(aiOutput, one.flag);
+      });
+      if (single && !_isSingleRefereeBatch(aiOutput, single)) {
         return {
           ok: false,
           rolledBack: false,
           preflightRejected: true,
-          applied: { failed: [{ field: "affinity_changes", code: "mixed-referee-affinity-batch", reason: "裁判亲疏只收一条专用字段，不收混合批" }] }
+          applied: { failed: [{
+            field: single.field,
+            code: single.field === "affinity_changes" ? "mixed-referee-affinity-batch" : "mixed-referee-region-status-batch",
+            reason: "裁判" + single.label + "只收一条专用字段，不收混合批"
+          }] }
         };
       }
       var submittedBattle = aiOutput.battleResult;
@@ -7768,7 +7798,7 @@
           gSnapshot.linkPeer(pSnapshot);
           pSnapshot.linkPeer(gSnapshot);
         }
-        var result = affinityOnly ? _landSingleRefereeAffinity(aiOutput.affinity_changes[0]) : _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
+        var result = single ? _landSingleRefereeRow(single, aiOutput[single.field][0]) : _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
         result = result && typeof result === "object" ? result : { ok: false, applied: { failed: [{ reason: "applier returned no result" }] } };
         result.applied = result.applied || { failed: [] };
         result.applied.failed = Array.isArray(result.applied.failed) ? result.applied.failed : [];
@@ -7780,7 +7810,7 @@
           _restoreAIStateObject(G, gSnapshot);
           if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot);
           _restoreWorldViews(G);
-          if (!affinityOnly) _refreshAIIndices(G, P0);
+          if (!single) _refreshAIIndices(G, P0);
           return { ok: false, applied: result.applied, rolledBack: true, error: "AI writeback transaction rejected" };
         }
         _commitAIStateObject(gSnapshot);
@@ -7797,7 +7827,7 @@
         } catch (_) {
         }
         if (gSnapshot) _restoreWorldViews(G);
-        if (!affinityOnly) _refreshAIIndices(G, P0);
+        if (!single) _refreshAIIndices(G, P0);
         return { ok: false, applied: { failed: [{ reason: String(e && (e.message || e) || "AI writeback exception") }] }, rolledBack: true, error: e };
       }
     }

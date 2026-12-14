@@ -102,7 +102,7 @@
     return r.days != null ? '余' + r.days + '日' : '余' + r.turns + '回合';
   }
 
-  function add(div, raw, GM) {
+  function add(div, raw, GM, opts) {
     if (!div) return null;
     var fx = normalize(raw, GM);
     if (!fx) return null;
@@ -112,11 +112,11 @@
       return !(e && e.name === fx.name && (e.source || '') === (fx.source || ''));
     });
     div.statusEffects.push(fx);
-    ledger(div, fx.econPct >= 0 ? 1 : -1, '状态「' + fx.name + '」立', GM);
+    ledger(div, fx.econPct >= 0 ? 1 : -1, '状态「' + fx.name + '」立', GM, opts);
     return fx;
   }
 
-  function remove(div, idOrName, source, GM) {
+  function remove(div, idOrName, source, GM, opts) {
     if (!div || !Array.isArray(div.statusEffects)) return false;
     var before = div.statusEffects.length;
     div.statusEffects = div.statusEffects.filter(function (e) {
@@ -126,11 +126,17 @@
       return !hit;
     });
     var removed = div.statusEffects.length < before;
-    if (removed) ledger(div, 0, '状态「' + String(idOrName).slice(0, 16) + '」除', GM);
+    if (removed) ledger(div, 0, '状态「' + String(idOrName).slice(0, 16) + '」除', GM, opts);
     return removed;
   }
 
-  function ledger(div, delta, why, GM) {
+  function ledger(div, delta, why, GM, opts) {
+    if (opts && opts.strictLedger === true) {
+      var fp = (typeof TM !== 'undefined' && TM.FieldPipes) || (typeof window !== 'undefined' && window.TM && window.TM.FieldPipes);
+      if (!fp || typeof fp.ledgerPush !== 'function') throw new Error('地块状态近账未就绪');
+      fp.ledgerPush(div,'status',delta,why,GM);
+      return;
+    }
     try {
       var FP = (typeof TM !== 'undefined' && TM.FieldPipes) || (typeof window !== 'undefined' && window.TM && window.TM.FieldPipes);
       if (FP && typeof FP.ledgerPush === 'function') FP.ledgerPush(div, 'status', delta, why, GM);
@@ -139,14 +145,39 @@
 
   // 地方经济乘子：cascade computeTaxAmount 的读取点。零状态 = 1（行为不变）。
   //   每条至多把岁入减到零（1 + econPct 不小于 0）；连乘不再夹 [0.5,1.6]（2026-11-17）。
-  function econMult(div) {
-    var fx = list(div);
-    if (!fx.length) return 1;
+  function econProduct(fx) {
     var m = 1;
     for (var i = 0; i < fx.length; i += 1) {
       if (fx[i] && isFinite(Number(fx[i].econPct))) m *= Math.max(0, 1 + Number(fx[i].econPct));
     }
-    return round4(m);
+    return m;
+  }
+  function econMult(div) { return round4(econProduct(list(div))); }
+
+  // 裁判加/除前核对同一真实乘子。旧算法溢出时 num 会把 Infinity 当作 0，
+  // 或最后四位舍入溢出。拒这种假零/无穷，不另设倍率上限，也不改变旧档读取。
+  function checkedEconMult(rows) {
+    var m = econProduct(rows), rounded = round4(m);
+    return Number.isFinite(m) && Number.isFinite(rounded) ? rounded : null;
+  }
+
+  // 使用状态本来就会结算的区划树。工具不会往不可到达的旧档分支挂状态。
+  function rootTrees(GM) {
+    var ah = GM && GM.adminHierarchy;
+    return ah && typeof ah === 'object' ? Object.keys(ah).map(function(k) { return ah[k]; }) : [];
+  }
+  function children(div) { return div.children || div.divisions; }
+  function tracks(GM, target) {
+    var seen = new Set();
+    function inList(ds) {
+      return Array.isArray(ds) && ds.some(function(div) {
+        if (!div || seen.has(div)) return false;
+        if (div === target) return true;
+        seen.add(div);
+        return inList(children(div));
+      });
+    }
+    return rootTrees(GM).some(function(tree) { return tree && inList(tree.divisions); });
   }
 
   // 每回合确定性步（endturn-core·BuildingWorks.tick 之后·final aggregate 之前）：
@@ -157,18 +188,14 @@
     var stat = { expired: 0, minxinTouched: 0, prosperityDrift: 0, activeTotal: 0 };
     if (!GM) return stat;
     var turn = num(GM.turn, 0), today = simDay(GM);
-    var trees = [], seen = typeof Set !== 'undefined' ? new Set() : null;
-    [GM.adminHierarchy].forEach(function (AH) {
-      if (!AH || typeof AH !== 'object') return;
-      Object.keys(AH).forEach(function (fk) { trees.push(AH[fk]); });
-    });
+    var trees = rootTrees(GM), seen = typeof Set !== 'undefined' ? new Set() : null;
     trees.forEach(function (fh) {
       if (!fh || !fh.divisions) return;
       (function walk(ds) {
         ds.forEach(function (div) {
           if (!div) return;
           if (seen) { if (seen.has(div)) return; seen.add(div); }
-          var kids = div.children || div.divisions;
+          var kids = children(div);
           if (Array.isArray(div.statusEffects) && div.statusEffects.length) {
             // ① 过期
             var keep = div.statusEffects.filter(function (e) {
@@ -237,11 +264,7 @@
     var today = (todayOverride != null && isFinite(Number(todayOverride)))
       ? Math.max(0, Math.floor(Number(todayOverride)))
       : simDay(GM);
-    var trees = [], seen = typeof Set !== 'undefined' ? new Set() : null;
-    [GM.adminHierarchy].forEach(function (AH) {
-      if (!AH || typeof AH !== 'object') return;
-      Object.keys(AH).forEach(function (fk) { trees.push(AH[fk]); });
-    });
+    var trees = rootTrees(GM), seen = typeof Set !== 'undefined' ? new Set() : null;
     trees.forEach(function (fh) {
       if (!fh || !fh.divisions) return;
       (function walk(ds) {
@@ -262,7 +285,7 @@
             div.statusEffects = keep;
             stat.activeTotal += keep.length;
           }
-          var kids = div.children || div.divisions;
+          var kids = children(div);
           if (kids && kids.length) walk(kids);
         });
       })(fh.divisions);
@@ -273,6 +296,7 @@
   var api = {
     KIND_CN: KIND_CN,
     list: list,
+    tracks: tracks,
     normalize: normalize,
     invalidReason: invalidReason,
     remaining: remaining,
@@ -280,6 +304,7 @@
     add: add,
     remove: remove,
     econMult: econMult,
+    checkedEconMult: checkedEconMult,
     expireByDay: expireByDay,
     tick: tick
   };

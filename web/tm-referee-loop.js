@@ -103,14 +103,18 @@
       // 第 round 轮、回执 rid 的那次调用用的
       bind: function(rid, round) {
         return {
-          // 这张回执给模型看了 key 的现值 text。since：从哪一轮算看过，缺省这一轮；写口自己落了照原来那次看过的算
-          saw: function(key, text, since) {
+          // 回执给模型的现值 text；fact 可另带不可见实值签名。写口自己落了，从原先那一轮 since 算看过。
+          saw: function(key, text, since, fact) {
             looked[str(key)] = { text: str(text), at: str(rid), atRound: round, round: since == null ? round : since };
+            if (fact !== undefined) looked[str(key)].fact = fact;
           },
           // 没看过回 null；看过回那次看到的现值、回执、轮次，valid 是这次调用算不算看过
           get: function(key) {
             var e = looked[str(key)];
-            return e ? { text: e.text, at: e.at, round: e.round, valid: e.round < round && !!visible(e.at, e.atRound) } : null;
+            if (!e) return null;
+            var out = { text:e.text, at:e.at, round:e.round, valid:e.round < round && !!visible(e.at,e.atRound) };
+            if (e.fact !== undefined) Object.defineProperty(out,'fact',{ value:e.fact });
+            return out;
           }
         };
       }

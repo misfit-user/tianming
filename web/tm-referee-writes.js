@@ -518,6 +518,85 @@
     var a = find('fac', two[0]).it, b = find('fac', two[1]).it;
     return a && b && a !== b ? { key: keyOfPair(a, b), text: nowOfPair(a, b) } : null;
   };
+  // 双人亲疏按真实 AffinityMap 的姓名对存：编号只用于先看后写与认对象，不会凭空修好旧账里的歧义。
+  function affinityRef(ch) { return str(ch.id == null || str(ch.id) === '' ? ch.name : ch.id); }
+  function affinityKey(a, b) { return 'affinity:' + [affinityRef(a), affinityRef(b)].sort().join('|'); }
+  function affinityPair(a, b) {
+    var g = world(), map = global.AffinityMap, canon = global.canonicalizeCharName, clean = global._tmCleanCharLookupName;
+    if (!a || !b || a === b) return { error: '亲疏须是不同的两人' };
+    if (!g || !map || typeof map.get !== 'function' || typeof map.add !== 'function' ||
+        typeof canon !== 'function' || typeof clean !== 'function' || typeof global._tmFindPlayerCharRaw !== 'function' ||
+        typeof global._tmPlayerCharAliases !== 'function') {
+      return { error: '亲疏账或认人入口没装上' };
+    }
+    if (dead(a) || dead(b)) return { error: '已有一人身故（含名册仍标为已殁），这笔不落' };
+    var player = global._tmFindPlayerCharRaw();
+    if (player === a || player === b || (!player && (a.isPlayer || b.isPlayer))) {
+      return { error: '这本亲疏是双向同一格，其中一位是玩家所扮的人，不能代定私心' };
+    }
+    var names = [a.name, b.name], refs = [affinityRef(a), affinityRef(b)];
+    if (names.some(function(n) { return typeof n !== 'string' || !n || n.includes('|'); }) ||
+        refs.some(function(r) { return !r || r.includes('|'); }) ||
+        find('char', refs[0]).it !== a || find('char', refs[1]).it !== b) return { error: '人物姓名键或编号分不清' };
+    try {
+      // 认名会优先匹配 NPC 真名；但索引的玩家旧称迁账照别名表搬 AffinityMap 两端，不用认名优先级。
+      if (player && player.name) {
+        var aliases = global._tmPlayerCharAliases();
+        if (names.some(function(n) { return aliases.indexOf(n) >= 0 || Object.prototype.hasOwnProperty.call(Object.prototype,n); })) {
+          return { error: '有人名撞上玩家别名或称衔，归一会把亲疏迁给玩家' };
+        }
+      }
+      if (names.some(function(n) { return canon(n) !== n; })) return { error: '姓名归一后不能唯一确认原人' };
+      var conflict = people().some(function(c) {
+        if (c === a || c === b || typeof c.name !== 'string') return false;
+        return names.indexOf(c.name) >= 0 || (clean(c.name) !== c.name && names.indexOf(canon(c.name)) >= 0);
+      });
+      if (conflict) return { error: '姓名同名或归一冲突：亲疏只记姓名对，分不清是哪位' };
+    } catch (e) { return { error: '姓名归一失败，这笔不落' }; }
+    var row = [a.name,b.name].sort().join('|'), store = g.affinityMap;
+    if (store != null && (typeof store !== 'object' || Array.isArray(store))) return { error: '原亲疏账格式不对' };
+    var present = !!store && Object.prototype.hasOwnProperty.call(store,row);
+    var v = present ? store[row] : 0;
+    if (!Number.isFinite(v) || v < -100 || v > 100 || map.get(a.name,b.name) !== v) return { error: '原亲疏数值或姓名键不对' };
+    var peopleByRef = refs[0] < refs[1] ? [a,b] : [b,a];
+    return { key:affinityKey(a,b), value:v, present:present, people:peopleByRef,
+      text:peopleByRef.map(function(c) { return label(c,true); }).join('与') + '：亲疏 ' + (present ? v : '未记（按 0）') };
+  }
+  THINGS.affinity = function(ref) {
+    var two = str(ref).split('|');
+    if (two.length !== 2) return null;
+    var p = affinityPair(find('char',two[0]).it, find('char',two[1]).it);
+    return p.error ? null : { key:p.key, text:p.text };
+  };
+  // 只取 live 区划上唯一编号。全量行签名在原子落账里再比。
+  function regionStatusTarget(ref) {
+    var d = find('place',ref).it, id = d && str(d.id), api = global.TM && global.TM.RegionStatus;
+    if (!id || !api || typeof api.tracks !== 'function' || find('place',id).it !== d) return null;
+    var rows = api.list(d), label = placeLabel(d,true);
+    var status = rows.map(function(fx) {
+      if (!fx || typeof fx !== 'object') return '旧条目损坏';
+      var ends = [];
+      if (fx.expiresDay != null) ends.push('至游戏日 ' + fx.expiresDay);
+      if (fx.expiresTurn != null) ends.push('至回合 ' + fx.expiresTurn);
+      var until = ends.length ? ends.join('／') : '长存';
+      return '「' + str(fx.name) + '」〔' + str(fx.id) + '〕' + str(fx.kind) + '/' + str(fx.source) +
+        '，岁入比例 ' + str(fx.econPct) + '，民心每回合 ' + str(fx.minxinPerTurn) + '，' + until +
+        (fx.desc ? '，' + str(fx.desc) : '');
+    });
+    return { id:id, div:d, key:'regionStatus:'+id, label:label, signature:JSON.stringify(rows),
+      text:label+'：'+(status.length ? status.join('；') : '无持续境况')+(api.tracks(world(),d) ? '' : '（状态引擎不结算此处，不能写）') };
+  }
+  THINGS.regionStatus = function(ref) {
+    var p=regionStatusTarget(ref);
+    if (!p) return null;
+    // 只供先看后写用；调卷回执仍是面向模型的文字，不输出内部实账。
+    return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
+  };
+  THINGS.territory = function(ref) {
+    var api=Referee.Territory, p=api && api.view(ref);
+    if (!p || p.error) return null;
+    return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
+  };
   /**
    * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
@@ -539,7 +618,7 @@
    */
   function show(ctx, ref) {
     var n = now(ref);
-    if (n) seenOf(ctx).saw(n.key, n.text);
+    if (n) seenOf(ctx).saw(n.key, n.text, undefined, n.fact);
     return n;
   }
 
@@ -608,7 +687,7 @@
     armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
     mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere, states: statesOf, meritKey: keyOfMerit, gongming: gongmingOf, meritText: meritText,
     goalKey: keyOfGoal, goals: goalsOf, goalLine: goalLine, goalTypes: GOAL_TYPES, itemKey: keyOfItem, itemHolder: holderText,
-    ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
+    ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText, affinityPair: affinityPair };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
@@ -632,7 +711,8 @@
       if (!e) why = '这次对话里你还没看过';
       else if (!e.valid) why = e.round >= ctx.round ? '你这一轮才看到它，同一轮的调用是一起发的' : '你看过的那张回执 ' + e.at + ' 已收起或压掉了';
       else if (e.text !== n.text) why = '你看过以后它变了，你看到的是：' + e.text;
-      if (why) out.push({ key: n.key, text: n.text, why: why });
+      else if (e.fact !== n.fact) why = '你看过以后实账发生变化，请以本张回执重新确认';
+      if (why) out.push({ key: n.key, text: n.text, fact: n.fact, why: why });
     });
     return out;
   }
@@ -694,14 +774,14 @@
     gate.moves = moves;
     var keys = look.keys || [], seen = seenOf(ctx), stale = unseen(keys, ctx);
     if (stale.length) { // 这笔先不落：回执给了现值，记作看过了，下一轮照它再写就落
-      stale.forEach(function(s) { seen.saw(s.key, s.text); });
+      stale.forEach(function(s) { seen.saw(s.key, s.text, undefined, s.fact); });
       return { ok: false, reason: '写前先看，这笔先不落。现值：' + stale.map(function(s) { return s.text + '（' + s.why + '）'; }).join('；') + '。照现值再写一次就落' };
     }
     var since = keys.map(function(k) { return seen.get(k).round; });
     how.look = look;
     var out = kind.run(input, kit, how) || { ok: false, reason: '写口没有回音' };
     // 落了：回执写的是落了以后的实数，还算看过，照原来那次看过的算（同一轮接着写同一样不用再看）
-    if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k); if (n) seen.saw(n.key, n.text, since[i]); });
+    if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k); if (n) seen.saw(n.key, n.text, since[i], n.fact); });
     return out;
   }
 
@@ -838,6 +918,6 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { goalNumbers: goalNumbers, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

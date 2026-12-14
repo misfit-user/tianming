@@ -484,7 +484,7 @@ async function main() {
 }
 
 // 普查（smoke-referee-census.js）借这份夹具跑真回写
-module.exports = { makeBaseGM, makeP1 };
+module.exports = { makeBaseGM, makeP1, buildSandbox, installCommonStubs };
 
 if (require.main === module) {
   main().catch((err) => {

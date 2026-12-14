@@ -1876,6 +1876,52 @@ export function createReconcile(deps) {
     }
   }
 
+  // 裁判的一笔专写不是过一回合。仍走严格预检和原子快照，不跑死亡/交办/财政等通用收尾。
+  var _refereeSingle = [
+    { flag:'_landAffinityChanges', field:'affinity_changes', label:'亲疏',
+      fields:['a','b','aId','bId','delta','reason','expected','expectedPresent'],
+      land:function(row) {
+        var ai = global.TM && global.TM.Endturn && global.TM.Endturn.AI;
+        var land = ai && ai.apply && ai.apply.landAffinityChange;
+        return typeof land === 'function' ? land(row,{ referee:true }) : '亲疏落账没装上';
+      } },
+    { flag:'_landRegionStatusChanges', field:'region_status_changes', label:'地块状态',
+      fields:['region','action','name','id','kind','econPct','minxinPerTurn','durationDays','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, writes = referee && referee.Writes;
+        return writes && typeof writes.landRegionStatus === 'function' ? writes.landRegionStatus(row) : '地块状态落账没装上';
+      } },
+    { flag:'_landTerritoryTransfer', field:'admin_division_updates', label:'单格易主',
+      fields:['action','division','fromId','lostTo','reason','expected','expectedRoot'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.Territory;
+        return api && typeof api.land === 'function' ? api.land(row) : '单格易主落账没装上';
+      } }
+  ];
+
+  function _isSingleRefereeBatch(batch, one) {
+    var keys = [one.flag,'_strictValidation','narrative',one.field];
+    if (batch[one.flag] !== true || batch._strictValidation !== true ||
+        (batch.narrative !== undefined && batch.narrative !== '') ||
+        Object.getOwnPropertyNames(batch).some(function(k) { return keys.indexOf(k) < 0; })) return false;
+    var rows = batch[one.field];
+    if (!Array.isArray(rows) || rows.length !== 1 || !rows[0] ||
+        typeof rows[0] !== 'object' || Array.isArray(rows[0])) return false;
+    return Object.getOwnPropertyNames(rows[0]).every(function(k) { return one.fields.indexOf(k) >= 0; });
+  }
+
+  function _landSingleRefereeRow(one, row) {
+    var got = one.land(row);
+    var after = one.flag === '_landTerritoryTransfer' && got && got.ok === true && typeof got.afterCommit === 'function' && got.afterCommit;
+    if (got === true || after) {
+      var n = {}, result = { ok:true, applied:{ failed:[], semantic:n } };
+      n[one.field] = 1;
+      if (after) result._afterCommit = after;
+      return result;
+    }
+    return { ok:false, applied:{ failed:[{ field:one.field, reason:typeof got === 'string' ? got : one.label+'没落成' }] } };
+  }
+
   /**
    * AI 写回入口。默认整批原子：任一条失败就恢复原状。
    * 主回合写回带 _commitMode:'per-item'，改为逐条落账：
@@ -1887,6 +1933,12 @@ export function createReconcile(deps) {
     var G = global.GM;
     var P0 = global.P;
     if (!G || !aiOutput || typeof aiOutput !== 'object') return { ok: false, applied: { failed: [{ reason: 'invalid GM/AI output' }] } };
+    var single = _refereeSingle.find(function(one){ return Object.prototype.hasOwnProperty.call(aiOutput,one.flag); });
+    if (single && !_isSingleRefereeBatch(aiOutput,single)) {
+      return { ok:false, rolledBack:false, preflightRejected:true,
+        applied:{ failed:[{ field:single.field, code:single.field === 'affinity_changes' ? 'mixed-referee-affinity-batch' : single.field === 'admin_division_updates' ? 'mixed-referee-territory-batch' : 'mixed-referee-region-status-batch',
+          reason:'裁判'+single.label+'只收一条专用字段，不收混合批' }] } };
+    }
     var submittedBattle = aiOutput.battleResult; // 同批战报即使在预检中被剔除，也不能改走减兵写口。
     var perItem = aiOutput._commitMode === 'per-item';
     var preflightDropped = [];
@@ -1924,7 +1976,7 @@ export function createReconcile(deps) {
         gSnapshot.linkPeer(pSnapshot);
         pSnapshot.linkPeer(gSnapshot);
       }
-      var result = _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
+      var result = single ? _landSingleRefereeRow(single,aiOutput[single.field][0]) : _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
       result = result && typeof result === 'object' ? result : { ok: false, applied: { failed: [{ reason: 'applier returned no result' }] } };
       result.applied = result.applied || { failed: [] };
       result.applied.failed = Array.isArray(result.applied.failed) ? result.applied.failed : [];
@@ -1936,18 +1988,27 @@ export function createReconcile(deps) {
         _restoreAIStateObject(G, gSnapshot);
         if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot);
         _restoreWorldViews(G);
-        _refreshAIIndices(G, P0);
+        // 拒绝专用单笔不能重建人物索引并触发迁账；交还既有惰性读口。
+        if (!single) _refreshAIIndices(G, P0);
         return { ok: false, applied: result.applied, rolledBack: true, error: 'AI writeback transaction rejected' };
       }
       _commitAIStateObject(gSnapshot);
       _commitAIStateObject(pSnapshot);
+      if (single && result._afterCommit) {
+        var present = result._afterCommit;
+        delete result._afterCommit;
+        // 呈现错误不能把已称量且提交的实账说成回滚。既有易主的刷新本来也单独捕错。
+        try { present(); } catch (error) {
+          if (global.console && typeof global.console.warn === 'function') global.console.warn('裁判易主呈现失败（实账已提交）',error);
+        }
+      }
       if (perItem && result.applied.failed.length) result.partial = true;
       return result;
     } catch (e) {
       try { if (gSnapshot) _restoreAIStateObject(G, gSnapshot); } catch (_) { /* 尽力恢复 GM */ }
       try { if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot); } catch (_) { /* 尽力恢复 P */ }
       if (gSnapshot) _restoreWorldViews(G);
-      _refreshAIIndices(G, P0);
+      if (!single) _refreshAIIndices(G, P0);
       return { ok: false, applied: { failed: [{ reason: String(e && (e.message || e) || 'AI writeback exception') }] }, rolledBack: true, error: e };
     }
   }

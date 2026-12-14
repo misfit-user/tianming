@@ -382,14 +382,42 @@
     }
     Object.keys(g.adminHierarchy || {}).forEach(function(k) { walk(g.adminHierarchy[k]); });
     var divisionIds=new Map(),divisionNames=new Map(),mappedRegions=new Map();
+    var split = map && map.sourceBudgetModel==='source-partition-v1' ? new Map() : null;
     divisions.forEach(function(d){
-      if(d.id && !divisionIds.has(String(d.id)))divisionIds.set(String(d.id),d);
+      if (d.id) {
+        var key = String(d.id), first = divisionIds.get(key);
+        if (!first) divisionIds.set(key,d);
+        else if (split) {
+          if (!split.has(key)) split.set(key,[first]);
+          split.get(key).push(d);
+        }
+      }
       if(!divisionNames.has(d.name))divisionNames.set(d.name,[]);
       divisionNames.get(d.name).push(d);
       (Array.isArray(d.mappedRegions)?d.mappedRegions:[]).forEach(function(id){if(!mappedRegions.has(id))mappedRegions.set(id,d);});
     });
+    // 与 _assignProvinceCore 的迁移槽一致：实际移动只沿根 divisions 和节点 children/divisions。
+    // 只有存在重复绑定的原分账地图才核这一层，整批只扫一次，不为每个地块重扫。
+    var liveSlots = null;
+    if (split && split.size) {
+      liveSlots = new Map();
+      var seenSlots = new Set();
+      function countSlots(rows) {
+        if (!Array.isArray(rows)) return;
+        rows.forEach(function(d) {
+          if (!d || typeof d !== 'object') return;
+          if (split.has(String(d.id))) liveSlots.set(d,(liveSlots.get(d)||0)+1);
+          if (seenSlots.has(d)) return;
+          seenSlots.add(d);
+          countSlots(d.children);countSlots(d.divisions);
+        });
+      }
+      Object.keys(g.adminHierarchy||{}).forEach(function(k) {
+        var root = g.adminHierarchy[k]; if (root) countSlots(root.divisions);
+      });
+    }
     return {map:map,regionIds:regionIds,regionAliases:regionAliases,regionNames:regionNames,
-      divisionIds:divisionIds,divisionNames:divisionNames,mappedRegions:mappedRegions};
+      divisionIds:divisionIds,divisionNames:divisionNames,mappedRegions:mappedRegions,split:split,liveSlots:liveSlots};
   }
 
   // Resolve an explicit region reference; names are accepted only when unambiguous.
@@ -404,6 +432,17 @@
     var binding = region && (region.adminBinding || region.mapRegionId || region.id);
     if(binding && typeof binding==='object')binding=binding.id || binding.divisionId || binding.regionId;
     var division = lookup.divisionIds.get(String(binding || ref));
+    var same = region && region.id != null && binding != null && lookup.split && lookup.split.get(String(binding));
+    if (same) {
+      // 天启旧 prefectures 残留同编号的种子副本，首次转隶后会排在真正移走的节点前。
+      // 只有与当前舆图格互证且确实能移动的唯一原分账才作准；不改旧副本和非分账地图。
+      var exact = same.filter(function(d) {
+        var a = d.mapAccounting;
+        return a && a.schema==='source-partition-v1' && a.logicalRegionId != null && String(a.logicalRegionId)===String(region.id);
+      });
+      if (exact.length!==1 || lookup.liveSlots.get(exact[0])!==1) throw new Error('该地块正式分账不唯一或无可迁槽位：'+region.id);
+      division = exact[0];
+    }
     if (!division && region) division = lookup.mappedRegions.get(region.id);
     if (!division) {
       var ds = lookup.divisionNames.get(region && region.name || ref) || [];
@@ -958,19 +997,30 @@
       for(var i=journal.length-1;i>=0;i--){var item=journal[i];Object.keys(item.obj).forEach(function(k){if(!Object.prototype.hasOwnProperty.call(item.before,k))delete item.obj[k];});Object.keys(item.before).forEach(function(k){if(item.obj[k]!==item.before[k])item.obj[k]=item.before[k];});if(item.length!==null)item.obj.length=item.length;}
       throw error;
     }
-    if(dirty){
-      function effect(label,action){try{action();}catch(error){try{if(global.TM && TM.errors && TM.errors.captureSilent)TM.errors.captureSilent(error,label);else console.warn(label,error);}catch(_){}}}
-      if(!options.silent)receipts.forEach(function(r){
-        var from=_findFacById(r.from),to=_findFacById(r.to);
-        _emit('faction:provinceTransferred',{province:r.province,regionId:r.regionId,from:from?from.name:r.from,to:to?to.name:r.to,reason:r.reason});
-      });
-      effect('territory-colors',function(){if((g.mapData || g.map) && typeof global.updateMapColors==='function')global.updateMapColors({refresh:false});});
-      var ui=global.TMPhase8FormalBridge && global.TMPhase8FormalBridge.map;
-      effect('territory-invalidate',function(){if(ui && typeof ui.invalidateFormalMap==='function')ui.invalidateFormalMap();});
-      effect('territory-formal-refresh',function(){if(ui && typeof ui.refreshMapFromRuntime==='function')ui.refreshMapFromRuntime();});
-      effect('territory-legacy-refresh',function(){if(typeof global.refreshMapDisplay==='function')global.refreshMapDisplay();});
+    var afterCommit;
+    if (dirty) {
+      var presented = false;
+      function present() {
+        if (presented) return;
+        presented = true;
+        function effect(label,action){try{action();}catch(error){try{if(global.TM && TM.errors && TM.errors.captureSilent)TM.errors.captureSilent(error,label);else console.warn(label,error);}catch(_){}}}
+        if(!options.silent)receipts.forEach(function(r){
+          var from=_findFacById(r.from),to=_findFacById(r.to);
+          _emit('faction:provinceTransferred',{province:r.province,regionId:r.regionId,from:from?from.name:r.from,to:to?to.name:r.to,reason:r.reason});
+        });
+        effect('territory-colors',function(){if((g.mapData || g.map) && typeof global.updateMapColors==='function')global.updateMapColors({refresh:false});});
+        var ui=global.TMPhase8FormalBridge && global.TMPhase8FormalBridge.map;
+        effect('territory-invalidate',function(){if(ui && typeof ui.invalidateFormalMap==='function')ui.invalidateFormalMap();});
+        effect('territory-formal-refresh',function(){if(ui && typeof ui.refreshMapFromRuntime==='function')ui.refreshMapFromRuntime();});
+        effect('territory-legacy-refresh',function(){if(typeof global.refreshMapDisplay==='function')global.refreshMapDisplay();});
+      }
+      // 裁判的原子批还有整个 GM/P 核准。只延后呈现；地图、区划、派生与真写回仍同一笔。
+      if (options.deferPresentation === true) afterCommit = present;
+      else present();
     }
-    return {ok:true,applied:receipts.length,ownershipChanges:receipts.length,changed:dirty};
+    var report = {ok:true,applied:receipts.length,ownershipChanges:receipts.length,changed:dirty};
+    if (afterCommit) report.afterCommit = afterCommit;
+    return report;
   }
 
   function bulkReassignProvinces(filterFn, newFacName, opts) {

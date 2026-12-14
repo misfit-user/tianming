@@ -985,6 +985,59 @@
     ch.personalGoal = list.length > 0 ? list[0].longTerm : '';
     return true;
   }
+  // 回合回写的亲疏落法原样抽出。旧路径的别名、relType 以及数值处理保持原样；裁判只调整 AffinityMap 实际的双人值。
+  function _tmLandAffinityChange(ac, how) {
+    if (how && how.referee) {
+      var writes = global.TM && global.TM.Referee && global.TM.Referee.Writes;
+      if (!writes || !ac || typeof ac.reason !== 'string' || !ac.reason.trim() || typeof ac.delta !== 'number' || ![2,5,10,18].includes(Math.abs(ac.delta))) return '亲疏写口、缘由或轻重不对';
+      if (ac.relType !== undefined) return '只落双人亲疏，不追加关系类型';
+      var a = _tmRefereeChar(ac.aId, ac.a), b = _tmRefereeChar(ac.bId, ac.b);
+      var was = writes.affinityPair(a,b);
+      if (was.error) return was.error;
+      if (was.value !== ac.expected || was.present !== ac.expectedPresent) return '亲疏现值已变，须先重看';
+      var next = clamp(was.value + ac.delta,-100,100);
+      if (next === was.value) return '亲疏已到限值';
+      AffinityMap.add(a.name,b.name,ac.delta,ac.reason);
+      var now = writes.affinityPair(a,b);
+      return !now.error && now.present && now.value === next ? true : '亲疏账没落成预期实值';
+    }
+    if (!ac.a || !ac.b || !ac.delta) return;
+    var _rawA = ac.a, _rawB = ac.b;
+    if (typeof canonicalizeCharName === 'function') {
+      try {
+        ac.a = canonicalizeCharName(ac.a) || ac.a;
+        ac.b = canonicalizeCharName(ac.b) || ac.b;
+      } catch (_) {}
+    }
+    if (ac.a !== _rawA && !ac.raw_a) ac.raw_a = _rawA;
+    if (ac.b !== _rawB && !ac.raw_b) ac.raw_b = _rawB;
+    if (ac.a === ac.b) return;
+    var delta = clamp(parseInt(ac.delta) || 0, -30, 30);
+    if (delta !== 0 && typeof AffinityMap !== 'undefined') {
+      AffinityMap.add(ac.a, ac.b, delta, ac.reason || 'AI\u63A8\u6F14');
+    }
+    // 4.2: 存储结构化关系类型
+    if (ac.relType) {
+      var ch_a = findCharByName(ac.a);
+      if (ch_a) {
+        if (!ch_a._relationships) ch_a._relationships = {};
+        if (!ch_a._relationships[ac.b]) ch_a._relationships[ac.b] = [];
+        var existingRel = ch_a._relationships[ac.b].find(function(r){return r.type===ac.relType;});
+        if (existingRel) { existingRel.strength = Math.max(-100, Math.min(100, (existingRel.strength||0) + (ac.delta||0))); }
+        else { ch_a._relationships[ac.b].push({type: ac.relType, strength: ac.delta||0, since: GM.turn}); }
+        // 双向
+        var ch_b = findCharByName(ac.b);
+        if (ch_b) {
+          if (!ch_b._relationships) ch_b._relationships = {};
+          if (!ch_b._relationships[ac.a]) ch_b._relationships[ac.a] = [];
+          var existingRel2 = ch_b._relationships[ac.a].find(function(r){return r.type===ac.relType;});
+          if (existingRel2) { existingRel2.strength = Math.max(-100, Math.min(100, (existingRel2.strength||0) + (ac.delta||0))); }
+          else { ch_b._relationships[ac.a].push({type: ac.relType, strength: ac.delta||0, since: GM.turn}); }
+        }
+      }
+    }
+  }
+  ns.landAffinityChange = _tmLandAffinityChange;
   // 被俘之人放还（推演两分·推2b-3 人物八，从回写里原样抽出 captive_release 那段，同志 11-22「按你推荐来」甲）：过回合的回写照旧逐条调它；
   //   裁判的写口「人物」（俘还）经落账器在一次原子写里调它（设 _landCaptiveReleases，web/modules/ai-change-applier/reconcile.js）。
   //   落账只走 TM.CaptiveCourt.release（全游戏解除被俘的唯一写口：验在俘、执者对得上、赎金付得起；人即刻到去处）。落了回 true，没落回一句话。
@@ -1712,43 +1765,7 @@
 
         // 处理 NPC 间亲疏变化（AI 推演的人际关系变动）
         if (p1.affinity_changes && Array.isArray(p1.affinity_changes)) {
-          p1.affinity_changes.forEach(function(ac) {
-            if (!ac.a || !ac.b || !ac.delta) return;
-            var _rawA = ac.a, _rawB = ac.b;
-            if (typeof canonicalizeCharName === 'function') {
-              try {
-                ac.a = canonicalizeCharName(ac.a) || ac.a;
-                ac.b = canonicalizeCharName(ac.b) || ac.b;
-              } catch (_) {}
-            }
-            if (ac.a !== _rawA && !ac.raw_a) ac.raw_a = _rawA;
-            if (ac.b !== _rawB && !ac.raw_b) ac.raw_b = _rawB;
-            if (ac.a === ac.b) return;
-            var delta = clamp(parseInt(ac.delta) || 0, -30, 30);
-            if (delta !== 0 && typeof AffinityMap !== 'undefined') {
-              AffinityMap.add(ac.a, ac.b, delta, ac.reason || 'AI\u63A8\u6F14');
-            }
-            // 4.2: 存储结构化关系类型
-            if (ac.relType) {
-              var ch_a = findCharByName(ac.a);
-              if (ch_a) {
-                if (!ch_a._relationships) ch_a._relationships = {};
-                if (!ch_a._relationships[ac.b]) ch_a._relationships[ac.b] = [];
-                var existingRel = ch_a._relationships[ac.b].find(function(r){return r.type===ac.relType;});
-                if (existingRel) { existingRel.strength = Math.max(-100, Math.min(100, (existingRel.strength||0) + (ac.delta||0))); }
-                else { ch_a._relationships[ac.b].push({type: ac.relType, strength: ac.delta||0, since: GM.turn}); }
-                // 双向
-                var ch_b = findCharByName(ac.b);
-                if (ch_b) {
-                  if (!ch_b._relationships) ch_b._relationships = {};
-                  if (!ch_b._relationships[ac.a]) ch_b._relationships[ac.a] = [];
-                  var existingRel2 = ch_b._relationships[ac.a].find(function(r){return r.type===ac.relType;});
-                  if (existingRel2) { existingRel2.strength = Math.max(-100, Math.min(100, (existingRel2.strength||0) + (ac.delta||0))); }
-                  else { ch_b._relationships[ac.a].push({type: ac.relType, strength: ac.delta||0, since: GM.turn}); }
-                }
-              }
-            }
-          });
+          p1.affinity_changes.forEach(function(ac) { _tmLandAffinityChange(ac); });
         }
 
         // 处理角色目标更新（4.1: NPC动态目标系统）：那段抽成了落法 landGoalUpdate（推演两分·推2b-3 人物七），这里逐条调它

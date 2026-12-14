@@ -3061,7 +3061,7 @@
     previewBudget: previewBudget,
     previewRevenue: previewRevenue,
     fundingRegionIds: fundingRegionIds,
-    applyBudgetSnapshot: applyBudgetSnapshot,
+    applyBudgetSnapshot: applyBudgetSnapshot, readAdminDivisions: walkAdminDivisions,
     settleFactionBudget: settleFactionBudget,
     isUnified: unifiedAccounting,
     fiscalYearDays: fiscalYearDays,

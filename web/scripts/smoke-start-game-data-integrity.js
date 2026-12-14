@@ -800,6 +800,7 @@ async function withGameScope(fn, ...args) {
 }
 
 (async function main() {
+  if (require.main !== module) return;
   await withGameScope(runCase, 'stale-map-choice-is-ignored', function (sandbox) {
     sandbox._pendingUseMap = false;
   }, function (state) {
@@ -854,3 +855,5 @@ async function withGameScope(fn, ...args) {
   if (e && e.stack) console.error(e.stack.split('\n').slice(1, 8).join('\n'));
   process.exit(1);
 });
+
+module.exports = { loadGame, attachTianqiMap, stop: () => disposeGame() };

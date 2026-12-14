@@ -15,7 +15,7 @@ function assert(condition, message) {
   passed++;
 }
 
-const normalizeStart = saveSource.indexOf('function _tmNormalizeCoreWorldCollections(gm) {');
+const normalizeStart = saveSource.indexOf('function _tmNormalizeCoreWorldCollections(');
 const normalizeEnd = saveSource.indexOf('\nif (typeof window !==', normalizeStart);
 assert(normalizeStart >= 0 && normalizeEnd > normalizeStart, 'core world normalizer is locatable');
 const normalizeCtx = { Number, Array, Object, Error };

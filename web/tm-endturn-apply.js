@@ -962,6 +962,44 @@
     ch.personalGoal = list.length > 0 ? list[0].longTerm : '';
     return true;
   }
+  // 被俘之人放还（推演两分·推2b-3 人物八，从回写里原样抽出 captive_release 那段，同志 11-22「按你推荐来」甲）：过回合的回写照旧逐条调它；
+  //   裁判的写口「人物」（俘还）经落账器在一次原子写里调它（设 _landCaptiveReleases，web/modules/ai-change-applier/reconcile.js）。
+  //   落账只走 TM.CaptiveCourt.release（全游戏解除被俘的唯一写口：验在俘、执者对得上、赎金付得起；人即刻到去处）。落了回 true，没落回一句话。
+  //   过回合照旧：缺名的不管；照名字认人；落不成的记写回落空（回写照旧不看回的话）。
+  //   how.referee：裁判的写口那条路，另走 _tmLandCaptiveByReferee
+  function _tmLandCaptiveRelease(cr, how) {
+    how = how || {};
+    if (how.referee) return _tmLandCaptiveByReferee(cr);
+    if (!cr || !cr.name) return '缺名';
+    var _CC = (typeof TM !== 'undefined' && TM.CaptiveCourt && typeof TM.CaptiveCourt.release === 'function') ? TM.CaptiveCourt : null;
+    var _crR = _CC ? _CC.release(GM, cr) : { ok: false, why: 'captive court unavailable' };
+    if (_crR && _crR.ok) return true;
+    var why = String((_crR && _crR.why) || '');
+    _tmRecordSemanticFailure('captive_release', String(cr.name), why);
+    return why || '没落';
+  }
+  ns.landCaptiveRelease = _tmLandCaptiveRelease;
+  // 裁判的写口那条路（how.referee）：照 characterId 认人（没编号的照全名、要只有一个叫这个的），认好的人交给放还那本（不再照名字找）。
+  //   赎还只落被俘那人是玩家那一方的：赎金从玩家那一方的国库、内帑出（别的方出钱赎人归各方的账，规划稿推2b-3 人物八）；
+  //   执者要认得出是哪一方、还在、不是玩家那一方（赎金入它的库）。被俘那人不是玩家那一方的要写去处（不写回的是玩家那一方的朝廷所在）。
+  //   不给他记记忆（人物各自的记忆裁判不写，规划稿 3.19）、不记编年；落不成的不记写回落空（写口的账记）
+  function _tmLandCaptiveByReferee(cr) {
+    if (!cr || (!cr.name && cr.characterId == null)) return '缺人';
+    var ch = _tmRefereeChar(cr.characterId, cr.name);
+    if (!ch) return '认不出人';
+    var _CC = (typeof TM !== 'undefined' && TM.CaptiveCourt && typeof TM.CaptiveCourt.release === 'function') ? TM.CaptiveCourt : null;
+    if (!_CC) return '放还被俘之人那本没装';
+    var side = (ch.factionId != null && ch.factionId !== '' ? _tmExactFaction(ch.factionId) : null) || (ch.faction ? _tmExactFaction(ch.faction) : null);
+    var mine = _tmIsPlayerFaction(side, GM, P);
+    if (cr.how === 'ransom') {
+      if (!mine) return '被俘那人不是玩家那一方的，赎还不落';
+      var cap = _tmExactFaction(String(ch._capturedBy || cr.by || '').trim());
+      if (!cap || cap._dissolvedTurn != null || cap.destroyed === true || _tmIsPlayerFaction(cap, GM, P)) return '执者认不出是哪一方，赎金没处入账';
+    }
+    if (!mine && !String(cr.to || '').trim()) return '缺去处';
+    var r = _CC.release(GM, { how: cr.how, by: cr.by, ransom: cr.ransom, from: cr.from, to: cr.to }, { ch: ch, memory: false });
+    return r && r.ok ? true : String((r && r.why) || '没落');
+  }
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
@@ -2569,15 +2607,8 @@
         }
 
         // ── 被俘之人放还（同志 11-22「按你推荐来」甲）：推演判谁回来、怎么回来（ransom 赎还／release 放还／escape 逃归／rescue 救回），
-        //   落账只走 TM.CaptiveCourt.release（全游戏解除被俘的唯一写口：验在俘、执者、国库付得起赎银）；落不成的记写回落空
-        if (p1.captive_release && Array.isArray(p1.captive_release)) {
-          p1.captive_release.forEach(function(cr) {
-            if (!cr || !cr.name) return;
-            var _CC = (typeof TM !== 'undefined' && TM.CaptiveCourt && typeof TM.CaptiveCourt.release === 'function') ? TM.CaptiveCourt : null;
-            var _crR = _CC ? _CC.release(GM, cr) : { ok: false, why: 'captive court unavailable' };
-            if (!_crR || !_crR.ok) _tmRecordSemanticFailure('captive_release', String(cr.name), String((_crR && _crR.why) || ''));
-          });
-        }
+        //   逐条调抽出的那段（_tmLandCaptiveRelease：落账只走 TM.CaptiveCourt.release）；落不成的记写回落空
+        if (p1.captive_release && Array.isArray(p1.captive_release)) p1.captive_release.forEach(function(cr) { _tmLandCaptiveRelease(cr); });
 
         // ── 新群体形成：先建阶层再建党派，共用与 Agent/校准一致的写口 ──
         if ((p1.party_create && p1.party_create.length) || (p1.class_emerge && p1.class_emerge.length)) {

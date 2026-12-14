@@ -15,6 +15,8 @@
 // 出身只升不降、原有的荣衔照留；功名已是 0 的记过没有改动；玩家所扮的人照落（过回合的回写照旧不改他）。
 // 目标（人物七）经落账器 goal_updates 那段落（写口这条路另走一段）：立志、进展、遂志、弃志；编号照回合和回执号起；旧档只记一句的先记成
 // 目标 goal_0、不抹；满三个的不立；同号的照长志原话认；成了不记记忆；玩家所扮的人不落。
+// 俘还（人物八）经落账器 captive_release 那段落（写口这条路另走一段，落账只走放还那本）：赎还、放还、逃归、救回；赎金从国库或内帑出、
+// 入执者的库；别方的人要写去处、别方出钱赎人的不落；执者对不上、认不出、是玩家那一方的不赎；已殁的不放；不记记忆；玩家所扮的人被放还照落。
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
@@ -23,7 +25,9 @@ const BEFORE = ['tm-utils.js', 'tm-map-route-days.js', 'tm-map-locations.js', 't
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js', 'tm-hongyan-office.js',
   'tm-faction-books.js', 'tm-office-holder-state.js', 'tm-faction-offices.js',
   // 功名（人物六）：升迁那本、出身那本、人物经济那本
-  'tm-promotion.js', 'tm-gongming.js', 'tm-char-economy-engine.js'];
+  'tm-promotion.js', 'tm-gongming.js', 'tm-char-economy-engine.js',
+  // 俘还（人物八）：放还那本、财政那本（赎金从国库、内帑出）
+  'tm-captive-court.js', 'tm-fiscal-engine.js'];
 // 压力那本（tm-mechanics.js 的 StressSystem）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤）之后
 const AFTER = ['tm-mechanics.js', 'tm-referee-writes.js', 'tm-referee-write-person.js'];
 
@@ -231,7 +235,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻'], ['忠诚', '降', '轻']]) }), [false, false, '忠诚写了两样，一样只写一回，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '涨', '轻']]) }), [false, false, '忠诚往哪边动写「升」或「降」，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '大']]) }), [false, false, '写了忠诚升，要写动多少：轻、中、重、极之一，这笔不落']);
-    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵、授出身、加衔、记功、记过、立志、进展、遂志、弃志之一，这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵、授出身、加衔、记功、记过、立志、进展、遂志、弃志、俘还之一，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), reason: ' ' }), [false, false, '缺缘由，这笔不落']);
     need(snap(c) === before, '不落的世界不动');
     // 没编号、只一位叫这个的旧档人物照全名落
@@ -330,7 +334,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(go({ who: '袁崇焕', to: ' ' }), [false, false, '行止要写 to：去哪（舆图上的地名）。这笔不落']);
     eq(go({ who: '袁崇焕', to: '保定府'.repeat(11) }), [false, false, '去处写地名（30 字以内），为什么去写进缘由。这笔不落']);
     eq(go({ who: '袁崇焕', to: '开封府', stance: '主战' }), [false, false, '行止不写 stance（stance 是立场写的），这笔不落']);
-    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), to: '开封府' }), [false, false, '心性不写 to（to 是行止写的），这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), to: '开封府' }), [false, false, '心性不写 to（to 是行止、俘还写的），这笔不落']);
     need(snap(c) === before, '不落的世界不动');
   });
 
@@ -366,7 +370,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     Object.assign(person(c, 'c-wz2'), { _captured: true, _capturedBy: '明' });
     eq(d.said({ who: 'c-wz2', kind: '改投', join: 'f-ming', how: '被俘降', reason: '城破被执，乞降' }),
       [true, true, '王忠（明·牛录额真）〔c-wz2〕·自后金〔f-hj〕改投明〔f-ming〕（被俘降），忠诚 50 → 30（对新主初投待考）。' +
-        '没跟着动的：还记着被俘（执于明）（放还、出狱的写法还没有）。\n记在 m1「甲」下。']);
+        '没跟着动的：还记着被俘（执于明）（被俘的回来写俘还，出狱的写法还没有）。\n记在 m1「甲」下。']);
     // 反正归旧的，忠诚照 62
     eq(d.said({ who: '袁崇焕', kind: '改投', join: '明', how: '反正', reason: '悔投敌营，率部来归' })[2].split('（对新主')[0],
       '袁崇焕（明·蓟辽督师）〔c-ycw〕·自后金〔f-hj〕改投明〔f-ming〕（反正），忠诚 42 → 62');
@@ -401,8 +405,8 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(go({ who: '王忠', side: '明', join: '大顺', how: '投奔' }), [false, false, '未找到势力「大顺」；各势力里没有相近的名字。这笔不落']);
     eq(go({ who: 'c-wz1', how: '投奔' }), [false, false, '改投要写 join：投哪一方（势力编号或全名）。这笔不落']);
     eq(go({ who: 'c-wz1', join: '后金' }), [false, false, '改投要写 how：怎么改投的（投奔、兵败降、被俘降、胁从、反正、获救之一），落账照它定对新主的忠诚。这笔不落']);
-    eq(go({ who: 'c-wz1', join: '后金', how: '投奔', to: '沈阳' }), [false, false, '改投不写 to（to 是行止写的），这笔不落']);
-    eq(d.said({ who: 'c-wz1', items: mind([['忠诚', '降', '轻']]), join: '后金', how: '投奔' }), [false, false, '心性不写 join、how（join 是改投写的，how 是改投写的），这笔不落']);
+    eq(go({ who: 'c-wz1', join: '后金', how: '投奔', to: '沈阳' }), [false, false, '改投不写 to（to 是行止、俘还写的），这笔不落']);
+    eq(d.said({ who: 'c-wz1', items: mind([['忠诚', '降', '轻']]), join: '后金', how: '投奔' }), [false, false, '心性不写 join、how（join 是改投写的，how 是改投、俘还写的），这笔不落']);
     need(snap(c) === after && after !== before, '不落的、没有改动的世界不动（只落了那一笔）');
   });
 
@@ -834,6 +838,148 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     delete c.TM.Endturn.AI.apply.landGoalUpdate;
     eq(go({ who: '袁崇焕', kind: '遂志', goal: 'goal_1' }), [false, false, '落账没收，整笔没落：目标落账没装上']);
     c.TM.Endturn.AI.apply.landGoalUpdate = land;
+    need(snap(c) === before, '落账没收的世界不动');
+  });
+
+  // 俘还的夹具（人物八）：明的袁崇焕为后金所执（记了执者名号）；后金的王忠为明所执（记的是明的编号，同御驾亲征被俘那样）；明的王忠被俘
+  // 没记执者（开局北狩那样只记了在哪，在场状态记「被俘」）；朝廷在顺天府，国库银一千、粮一百，内帑银三百；大事记、记忆照记下
+  const captives = (c) => {
+    withMap(c);
+    c.GM._capital = '顺天府';
+    c.GM.guoku = { money: 1000, grain: 100, cloth: 0 };
+    c.GM.neitang = { money: 300 };
+    Object.assign(person(c, 'c-ycw'), { location: '沈阳', _captured: true, _capturedBy: '后金', _capturedLocation: '沈阳', _capturedTurn: 3 });
+    Object.assign(person(c, 'c-wz2'), { location: '顺天府', _captured: true, _capturedBy: 'f-ming', _capturedLocation: '顺天府', _capturedTurn: 4 });
+    Object.assign(person(c, 'c-wz1'), { location: '沈阳', _captured: true, _capturedLocation: '辽东', _capturedTurn: 2, presenceState: '被俘' });
+    const eb = [], memo = [];
+    c.addEB = (k, t) => { eb.push([k, t]); };
+    c.NpcMemorySystem = { addMemory: (who, what) => { memo.push([who, what]); } };
+    return { eb, memo };
+  };
+
+  await test('俘还经写口落账：赎还从国库出、入执者的库，回朝廷所在；别方的人放还到写明的去处（执者记的是编号的照名号认）；没记执者的照 by 记；照编号认人；解除被俘、记进被俘的经历，不记记忆；账簿、现值跟着变', async () => {
+    const c = load();
+    const { eb, memo } = captives(c);
+    const d = direct(c);
+    const ycw = '袁崇焕（明·蓟辽督师）〔c-ycw〕', hj = '王忠（后金·牛录额真）〔c-wz2〕', wz = '王忠（明·知县）〔c-wz1〕';
+    eq(d.now('where:c-ycw'), ycw + '：在沈阳；被俘（执于后金）');
+    eq(d.now('where:c-wz2'), hj + '：在顺天府；被俘（执于明）');
+    eq(d.now('where:c-wz1'), wz + '：在沈阳；被俘');
+    eq(d.said({ who: '袁崇焕', kind: '俘还', how: '赎还', ransom: { money: 400, grain: 30 }, reason: '遣使议赎' }),
+      [true, true, ycw + '·自「后金」处赎还（赎金银 400 两、粮 30 石，出国库，入「后金」的库）；自沈阳即刻到顺天府（放还那本不走路）。\n记在 m1「甲」下。']);
+    eq([c.GM.guoku.money, c.GM.guoku.grain, plain(c.GM.facs[1].treasury)], [600, 70, { money: 400, grain: 30, cloth: 0 }]);
+    const y = person(c, 'c-ycw');
+    need(!('_captured' in y) && !('_capturedBy' in y) && y.location === '顺天府' && y._releasedTurn === 5, '袁崇焕解除被俘、回朝廷所在');
+    eq(plain(y._captivityHistory), [{ by: '后金', place: '沈阳', how: 'ransom', ransom: { money: 400, grain: 30, cloth: 0 }, ransomFrom: 'guoku', ransomTo: '后金', toTurn: 5, fromTurn: 3 }]);
+    eq(d.said({ who: 'c-wz2', kind: '俘还', how: '放还', by: '明', to: '沈阳', reason: '以俘易俘' }),
+      [true, true, hj + '·「明」放还；自顺天府即刻到沈阳（放还那本不走路）。\n记在 m1「甲」下。']);
+    eq(d.said({ who: 'c-wz1', kind: '俘还', how: '逃归', by: '后金', reason: '夜遁' }),
+      [true, true, wz + '·自「后金」处逃归；自沈阳即刻到顺天府（放还那本不走路）。\n记在 m1「甲」下。']);
+    const w1 = person(c, 'c-wz1'), w2 = person(c, 'c-wz2');
+    eq([w1.location, w1.presenceState, w1._captivityHistory[0].by, w1._captivityHistory[0].place], ['顺天府', 'present', '后金', '辽东']);
+    need(w2.location === '沈阳' && !('_captured' in w2), '后金的王忠照编号落，回沈阳');
+    eq(eb, [['人事', '朝廷以银 400 两、粮 30 石自「后金」处赎还袁崇焕·归于顺天府'], ['人事', '「明」放还王忠·归于沈阳'], ['人事', '王忠自「后金」处逃归·归于顺天府']]);
+    eq(memo, []);
+    eq(d.now('where:c-ycw'), ycw + '：在顺天府');
+    eq(plain(d.w.book.of('m1')).map((e) => [e.who.id, e.kind, e.from, e.to, e.row]), [
+      ['c-ycw', '俘还', { at: '沈阳', captive: true, by: '后金', place: '沈阳' }, { at: '顺天府', captive: false, ransomTo: '后金' },
+        { name: '袁崇焕', how: 'ransom', reason: '遣使议赎', characterId: 'c-ycw', ransom: { money: 400, grain: 30 }, from: 'guoku' }],
+      ['c-wz2', '俘还', { at: '顺天府', captive: true, by: '明', place: '顺天府' }, { at: '沈阳', captive: false, ransomTo: null },
+        { name: '王忠', how: 'release', reason: '以俘易俘', characterId: 'c-wz2', by: '明', to: '沈阳' }],
+      ['c-wz1', '俘还', { at: '沈阳', captive: true, by: '后金', place: '辽东' }, { at: '顺天府', captive: false, ransomTo: null },
+        { name: '王忠', how: 'escape', reason: '夜遁', characterId: 'c-wz1', by: '后金' }]]);
+    // 过回合的回写（落法同一条）照旧给他记一条记忆
+    Object.assign(person(c, 'c-htj'), { _captured: true, _capturedBy: '明', _capturedLocation: '顺天府' });
+    eq(c.TM.Endturn.AI.apply.landCaptiveRelease({ name: '皇太极', how: 'release', to: '沈阳' }), true);
+    eq(memo, [['皇太极', '陷于明，放还归来']]);
+  });
+
+  await test('俘还：别方的人不写去处、出钱赎他的不落（回执叫写放还）；执者对不上、没记也没写、是玩家那一方的不赎；落账那条路照样拦（已殁的不放）；国库付不起的落账不收，世界原样；内帑出赎金；玩家所扮的人被放还照落，监国撤；已立新君的回执说一朝二主', async () => {
+    const c = load();
+    const { eb } = captives(c);
+    Object.assign(person(c, 'c-zyj'), { location: '沈阳', _captured: true, _capturedBy: 'f-hj', _capturedLocation: '沈阳', _capturedTurn: 4 });
+    Object.assign(person(c, 'c-nhc'), { _captured: true, _capturedBy: 'f-ming', _capturedLocation: '顺天府' });
+    c.GM._regent = { name: '袁崇焕', sinceTurn: 4 };
+    person(c, 'c-ycw')._regent = true;
+    const d = direct(c);
+    const go = (input) => d.said(Object.assign({ kind: '俘还', reason: '这回合的遭遇' }, input));
+    const hj = '王忠（后金·牛录额真）〔c-wz2〕', before = snap(c);
+    eq(go({ who: 'c-wz2', how: '放还' }), [false, false, hj + '不是玩家那一方的人：俘还要写 to，回哪（舆图上的地名）——不写的，放还那本送回玩家那一方的朝廷所在。这笔不落']);
+    eq(go({ who: 'c-wz2', how: '赎还', ransom: { money: 100 }, to: '沈阳' }),
+      [false, false, hj + '不是玩家那一方的人：别的方出钱赎人还没有写法（钱归各方的账）。人真放回来了写放还，赎金那一笔先不记。这笔不落']);
+    eq(go({ who: 'c-wz2', how: '放还', by: '后金', to: '沈阳' }), [false, false, '执者对不上：档里记的是明〔f-ming〕，不是后金〔f-hj〕。这笔不落']);
+    eq(go({ who: 'c-wz1', how: '赎还', ransom: { money: 100 } }), [false, false, '执者档里没记，by 也没写：赎金没处入账，赎还不落（by 写执者是哪一方）。这笔不落']);
+    eq(go({ who: 'c-wz1', how: '赎还', by: '明', ransom: { money: 100 } }), [false, false, '执者明〔f-ming〕是玩家那一方：赎金没处入账，赎还不落。这笔不落']);
+    // 落账那条路照样拦（写口查过的到不了这里，直接调）
+    const L = c.TM.Endturn.AI.apply.landCaptiveRelease;
+    eq(L({ name: '王忠', characterId: 'c-wz2', how: 'ransom', ransom: { money: 10 }, to: '沈阳' }, { referee: true }), '被俘那人不是玩家那一方的，赎还不落');
+    eq(L({ name: '王忠', characterId: 'c-wz2', how: 'release' }, { referee: true }), '缺去处');
+    eq(L({ name: '王忠', characterId: 'c-wz1', how: 'ransom', ransom: { money: 10 } }, { referee: true }), '执者认不出是哪一方，赎金没处入账');
+    eq(L({ name: '王忠', how: 'release', to: '沈阳' }, { referee: true }), '认不出人');
+    eq(L({ name: '努尔哈赤', characterId: 'c-nhc', how: 'release', to: '沈阳' }, { referee: true }), '档里没有这个在世的人');
+    eq(go({ who: '袁崇焕', how: '赎还', ransom: { money: 5000 } }), [false, false, '落账没收，整笔没落：俘还没落下（国库付不起赎金（要银 5000 两；库存银 1000 两））']);
+    need(snap(c) === before, '不落的世界不动');
+    eq(go({ who: '袁崇焕', how: '赎还', ransom: { money: 200 }, purse: '内帑' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·自「后金」处赎还（赎金银 200 两，出内帑，入「后金」的库）；自沈阳即刻到顺天府（放还那本不走路）。\n记在 m1「甲」下。']);
+    eq([c.GM.neitang.money, c.GM.guoku.money, plain(c.GM.facs[1].treasury)], [100, 1000, { money: 200, grain: 0, cloth: 0 }]);
+    // 玩家所扮的人：被放还照落（是别人放的），监国撤
+    eq(go({ who: '朱由检', how: '放还', to: '顺天府' }), [true, true, '朱由检（明·皇帝）〔c-zyj〕·「后金」放还；自沈阳即刻到顺天府（放还那本不走路）；监国袁崇焕撤。\n记在 m1「甲」下。']);
+    need(c.GM._regent === null && !('_regent' in person(c, 'c-ycw')), '监国撤');
+    eq(eb[eb.length - 1], ['国变', '★乘舆还朝！「后金」放还朱由检·归于顺天府·监国撤，君上复亲政']);
+    // 又被俘、朝中已立新君，再回来：回执说一朝二主
+    Object.assign(person(c, 'c-zyj'), { location: '沈阳', _captured: true, _capturedBy: 'f-hj', _capturedLocation: '沈阳', _capturedTurn: 5 });
+    c.GM._rivalEmperor = { name: '赵五', sinceTurn: 5 };
+    eq(go({ who: '朱由检', how: '放还', to: '顺天府' }),
+      [true, true, '朱由检（明·皇帝）〔c-zyj〕·「后金」放还；自沈阳即刻到顺天府（放还那本不走路）；新君赵五在位，一朝二主。\n记在 m1「甲」下。']);
+  });
+
+  await test('俘还先看「所在」那类：只看过他的「人」就写俘还，写前闸先不落，回执给所在的现值；照现值再写一次就落', async () => {
+    const c = load();
+    captives(c);
+    const d = direct(c, true);
+    d.now('char:c-ycw');
+    const go = { who: '袁崇焕', kind: '俘还', how: '放还', reason: '议和放还' };
+    eq(d.said(go), [false, false, '写前先看，这笔先不落。现值：袁崇焕（明·蓟辽督师）〔c-ycw〕：在沈阳；被俘（执于后金）（这次对话里你还没看过）。照现值再写一次就落']);
+    need(person(c, 'c-ycw')._captured === true, '先不落');
+    eq(d.said(go)[0], true);
+    need(!('_captured' in person(c, 'c-ycw')), '照现值再写就落');
+  });
+
+  await test('俘还不落的：阵上被俘只记了为谁所俘、并未被俘、已殁；how 不对；赎金没写、多写了、负数、小数、全是 0，purse 不对，放还写了赎金；去处认不出、太长；写了别种的参数、别种写了俘还的参数；落账没装上；世界原样', async () => {
+    const c = load();
+    captives(c);
+    person(c, 'c-htj').capturedBy = 'f-ming';
+    const d = direct(c);
+    const before = snap(c);
+    const go = (input) => d.said(Object.assign({ kind: '俘还', reason: '这回合的遭遇' }, input));
+    eq(go({ who: '皇太极', how: '放还', to: '沈阳' }),
+      [false, false, '皇太极（后金·大汗）〔c-htj〕只在交战那本记了为「明」所俘（capturedBy），放还那本认的是另一处（_captured）：两处记归一交军的旧账，归一以前不落。这笔不落']);
+    eq(go({ who: '赵五', how: '放还' }), [false, false, '赵五（明）并未被俘，没有可放还的。这笔不落']);
+    eq(go({ who: '努尔哈赤', how: '放还' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，俘还不落']);
+    eq(go({ who: '袁崇焕', how: '飞走' }), [false, false, '俘还要写 how：怎么回来的（赎还、放还、逃归、救回之一）。这笔不落']);
+    eq(go({ who: '袁崇焕', how: '投奔' })[2], '俘还要写 how：怎么回来的（赎还、放还、逃归、救回之一）。这笔不落');
+    eq(go({ who: '袁崇焕', how: '赎还' }), [false, false, '赎还要写 ransom：赎金几样（money 银两、grain 粮石、cloth 布匹）。这笔不落']);
+    eq(go({ who: '袁崇焕', how: '赎还', ransom: { gold: 3 } }), [false, false, 'ransom 只写 money、grain、cloth（写了 gold），这笔不落']);
+    eq(go({ who: '袁崇焕', how: '赎还', ransom: { money: -3 } }), [false, false, 'ransom 的 money 写不小于 0 的整数，这笔不落']);
+    eq(go({ who: '袁崇焕', how: '赎还', ransom: { grain: 1.5 } })[2], 'ransom 的 grain 写不小于 0 的整数，这笔不落');
+    eq(go({ who: '袁崇焕', how: '赎还', ransom: { money: 0 } }), [false, false, '赎金一样都没写（都是 0）：不出赎金的写放还。这笔不落']);
+    eq(go({ who: '袁崇焕', how: '赎还', ransom: { money: 10 }, purse: '私囊' }), [false, false, 'purse 写国库或内帑，这笔不落']);
+    eq(go({ who: '袁崇焕', how: '放还', ransom: { money: 1 } }), [false, false, '只有赎还写 ransom（放还不出赎金），这笔不落']);
+    eq(go({ who: '袁崇焕', how: '救回', purse: '国库' }), [false, false, '只有赎还写 purse（救回不出赎金），这笔不落']);
+    eq(go({ who: '袁崇焕', how: '放还', to: '火星' }), [false, false, '舆图上认不出「火星」：写舆图上的地名（府、州、县、关隘……）。这笔不落']);
+    eq(go({ who: '袁崇焕', how: '放还', to: '辽'.repeat(31) }), [false, false, '去处写地名（30 字以内），怎么回来的写进缘由。这笔不落']);
+    eq(go({ who: '袁崇焕', how: '放还', items: mind([['忠诚', '升', '轻']]) }), [false, false, '俘还不写 items（items 是心性写的），这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '行止', to: '沈阳', how: '放还', reason: '押回' }), [false, false, '行止不写 how（how 是改投、俘还写的），这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '封爵', title: '宁远伯', hereditary: '世袭', ransom: { money: 1 }, reason: '大捷' }), [false, false, '封爵不写 ransom（ransom 是俘还写的），这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '改投', join: '后金', how: '放还', reason: '降' })[2], '改投要写 how：怎么改投的（投奔、兵败降、被俘降、胁从、反正、获救之一），落账照它定对新主的忠诚。这笔不落');
+    need(snap(c) === before, '不落的世界不动');
+    const A = c.TM.Endturn.AI.apply, land = A.landCaptiveRelease, CC = c.TM.CaptiveCourt;
+    delete A.landCaptiveRelease;
+    eq(go({ who: '袁崇焕', how: '放还' }), [false, false, '落账没收，整笔没落：俘还落账没装上']);
+    A.landCaptiveRelease = land;
+    delete c.TM.CaptiveCourt;
+    eq(go({ who: '袁崇焕', how: '放还' }), [false, false, '落账没收，整笔没落：俘还没落下（放还被俘之人那本没装）']);
+    c.TM.CaptiveCourt = CC;
     need(snap(c) === before, '落账没收的世界不动');
   });
 

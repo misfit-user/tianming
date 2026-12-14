@@ -53,6 +53,8 @@ const LOAD_LIST = [
   'tm-promotion.js',
   'tm-gongming.js',
   'tm-char-economy-engine.js',
+  // 放还被俘之人的那本：回写里俘还那段（缺了每行都落空）
+  'tm-captive-court.js',
   'tm-endturn-apply.js',
   'tm-endturn-apply-stages.js'
 ];
@@ -123,7 +125,12 @@ function makeBaseGM() {
       { name: '张溥', alive: true, loyalty: 50, stress: 5 },
       // 已殁、有世袭爵的：回写里爵位那段「袭」那一行的出处
       { name: '朱纯臣', alive: false, dead: true, loyalty: 50, stress: 0, faction: '东林',
-        titles: [{ name: '成国公', level: 1, hereditary: true, grantedTurn: 1, grantedBy: '朝廷', privileges: [], _suppressed: [] }] }
+        titles: [{ name: '成国公', level: 1, hereditary: true, grantedTurn: 1, grantedBy: '朝廷', privileges: [], _suppressed: [] }] },
+      // 被俘的（回写 captive_release 那段）：记了执者的一个，只记了在哪、按「被俘」记在场状态的一个
+      { name: '卢象升', alive: true, loyalty: 70, stress: 40, faction: '东林', location: '沈阳',
+        _captured: true, _capturedBy: '后金', _capturedLocation: '沈阳', _capturedTurn: 20 },
+      { name: '孙传庭', alive: true, loyalty: 65, stress: 35, faction: '东林', location: '辽东·沈阳（被俘）',
+        _captured: true, _capturedLocation: '辽东·沈阳', _capturedTurn: 22, presenceState: '被俘' }
     ],
     facs: [
       { name: '东林', leader: '韩旷', strength: 70, leaderInfo: { name: '韩旷' }, succession: { stability: 60 }, historicalEvents: [] },
@@ -254,6 +261,18 @@ function makeP1() {
       { name: '周延儒', action: 'update', shortTerm: '结好内侍' },
       { name: '不存在的人', action: 'add', longTerm: '无' },
       { action: 'add', longTerm: '无名' }
+    ],
+    // 人物的俘还：回写逐条调抽出的那段（推演两分·推2b-3 人物八）。执者对不上、赎还付不出（财政那本没装）、放还到推演说的去处并记编年、
+    // 没记执者也没说去处的逃归（回朝廷所在）、已不在俘、怎么回来不明、认不出人、缺名
+    captive_release: [
+      { name: '卢象升', how: 'release', by: '浙党' },
+      { name: '卢象升', how: 'ransom', by: '后金', ransom: { money: 500 }, from: 'neitang' },
+      { name: '卢象升', how: 'release', by: '后金', to: '宁远', narrative: '后金放还卢象升，归于宁远。' },
+      { name: '孙传庭', how: 'escape' },
+      { name: '韩旷', how: 'rescue' },
+      { name: '卢象升', how: 'flee' },
+      { name: '不存在的人', how: 'escape' },
+      { how: 'release' }
     ]
   };
 }
@@ -309,7 +328,11 @@ function installCommonStubs(sandbox, ebLog, memLog) {
   sandbox.DebugLog = { log() {}, warn() {}, error() {}, info() {} };
   sandbox._fuzzyFindChar = function() { return null; };
   // 人物的记忆照记下（谁、记什么、情绪、轻重）：回写里几段落完还给人记一条，抽落法时这句留没留由金样盯着
-  sandbox.NpcMemorySystem = { remember(name, text, emotion, weight) { memLog.push([String(name), String(text), String(emotion), Number(weight)]); } };
+  sandbox.NpcMemorySystem = {
+    remember(name, text, emotion, weight) { memLog.push([String(name), String(text), String(emotion), Number(weight)]); },
+    // 另一个口子（放还被俘之人那本用它）：谁、记什么、轻重、哪类
+    addMemory(name, text, weight, kind) { memLog.push(['addMemory', String(name), String(text), Number(weight), String(kind)]); }
+  };
   sandbox.P = { playerInfo: { characterName: '崇祯' } };
   // 中段（AP-2..AP-5·本刀不动）触及的未守卫全局·确定性 stub（不影响金样有效性·前后一致）
   sandbox._dbg = function() {};

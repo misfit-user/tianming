@@ -296,20 +296,21 @@ CC15.tick(G15);
 assert(!G15.chars[1]._captured && !G15.chars[2]._captured && !G15.chars[6]._captured && G15.chars[1]._captivityHistory[0].by === '大金' && G15.chars[1]._captivityHistory[0].how === 'captorGone'
   && !('_captorInferred' in G15.chars[1]) && G15.chars[1].presenceState === 'present', '认出的执者灭了：赵桓、韦氏得脱，在场状态改回');
 
-console.log('⑬ 主推演落账那段真代码（tm-endturn-apply.js 原样抽出）：落成的解除，落不成的记写回落空');
+console.log('⑬ 主推演落账那段（tm-endturn-apply.js 抽成的落法 landCaptiveRelease，回写逐条调它；推演两分·推2b-3 人物八）：落成的解除，落不成的记写回落空');
 // 从整份文件里抽出两个标记之间那段真代码（标记找不到就算败，抽出空段）
 function between(whole, from, to) {
   var a = whole.indexOf(from), b = whole.indexOf(to, a + 1);
   assert(a >= 0 && b > a, '抽得出那段：' + from + ' … ' + to);
   return a >= 0 && b > a ? whole.slice(a, b) : '';
 }
-var applyBlock = between(fs.readFileSync(path.join(ROOT, 'tm-endturn-apply.js'), 'utf8'), '// ── 被俘之人放还', '// ── 新群体形成');
 var s14 = releaseSandbox(), fails14 = [];
-s14._tmRecordSemanticFailure = function (kind, ref, why) { fails14.push(kind + '|' + ref + '|' + why); return false; };
-vm.runInContext('this.__run = function (p1) {\n' + applyBlock + '\n};', s14);
-s14.__run({ captive_release: [{ name: '朱祁镇', how: 'escape', by: '瓦剌' }, { name: '于谦', how: 'release' }, null] });
-assert(!s14.GM.chars[0]._captured && s14.GM.chars[0]._captivityHistory[0].how === 'escape', '逃归落成');
-assert(fails14.length === 1 && fails14[0].indexOf('captive_release|于谦|此人并未被俘') === 0, '没被俘的记写回落空、写明为什么（实得 ' + JSON.stringify(fails14) + '）');
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-endturn-apply.js'), 'utf8'), s14, { filename: 'tm-endturn-apply.js' });
+var A14 = s14.TM.Endturn.AI.apply;
+A14.recordUnappliedChange = function (e) { fails14.push(e.kind + '|' + e.ref + '|' + e.reason); };   // 写回落空记到哪（回写那边是 tm-endturn-apply-stages.js 的）
+var got14 = [{ name: '朱祁镇', how: 'escape', by: '瓦剌' }, { name: '于谦', how: 'release' }, null].map(function (row) { return A14.landCaptiveRelease(row); });
+assert(got14[0] === true && !s14.GM.chars[0]._captured && s14.GM.chars[0]._captivityHistory[0].how === 'escape', '逃归落成');
+assert(got14[1] === '此人并未被俘' && fails14.length === 1 && fails14[0] === 'captive_release|于谦|此人并未被俘', '没被俘的记写回落空、写明为什么（实得 ' + JSON.stringify(fails14) + '）');
+assert(got14[2] === '缺名' && fails14.length === 1, '缺名的不管，不记写回落空');
 
 console.log('⑭ 主推演【被俘之人】那段真代码（tm-endturn-prompt.js 原样抽出）：执者与朝廷为此人往来的文书照录（11-22 收尾）');
 var promptBlock = between(fs.readFileSync(path.join(ROOT, 'tm-endturn-prompt.js'), 'utf8'), '// 被俘之人（11-22 放还写口）', '// 季节/时令');

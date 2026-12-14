@@ -2,7 +2,7 @@
 //
 // 人物一组一个写口 person（一个人的事），几种按刀加（规划稿推2b-3「人物怎么拆」）：参数的样子各种一样（谁、哪种、缘由），
 // 其余看哪种要，写口查；别几种的参数写了的不落。这里有人物一：心性；人物二：立场（特质等特质两处记归一了再接，规划稿人物二）；
-// 人物三：行止；人物四：改投；人物五：封爵、夺爵、晋爵、袭爵；人物六：授出身、加衔、记功、记过；人物七：立志、进展、遂志、弃志。
+// 人物三：行止；人物四：改投；人物五：封爵、夺爵、晋爵、袭爵；人物六：授出身、加衔、记功、记过；人物七：立志、进展、遂志、弃志；人物八：俘还。
 // 各方的人一样对待，玩家那一方的人也照这个写口办。
 //
 // 落法：折成 char_updates 的一条，设落账开关 _landCharUpdates，经 applyAITurnChanges 在一次原子写里落：落账器照开关调回写里抽出的
@@ -63,23 +63,36 @@
 //     遂志不记记忆（过回合的回写记一条「达成目标」，人物各自的记忆裁判不写，规划稿 3.19）。
 //     只记一句目标的旧档（绍宋几乎全是）：现值写那一句，编号 goal_0；写口落的时候落账先把它记成一个目标再落，不抹（过回合的回写改了就抹掉，
 //     旧毛病交人物旧账）。玩家所扮的人的目标由玩家自己定，不落（过回合的回写照改，旧毛病交人物旧账）。
+//   俘还：被俘的人回来（how：赎还、放还、逃归、救回）。不经 char_updates：折成 captive_release 的一条，设落账开关 _landCaptiveReleases，
+//     经落账器调回写里抽出的那段 landCaptiveRelease（过回合的回写照旧逐条调它），写口这条路落账另走一段（_tmLandCaptiveByReferee）；
+//     落账只走放还那本（tm-captive-court.js 的 TM.CaptiveCourt.release，全游戏解除被俘的唯一写口）：解除被俘、经过记进被俘的经历
+//     （_captivityHistory）、人即刻到去处（放还那本的旧规矩：不走路，交人物旧账）；被俘的是君上的，监国撤、蒙尘的时政了结。
+//     认被俘照放还那本认的那一处（_captured）；交战那本只记了 capturedBy 的（阵上被俘的将领）放还那本不认，两处记归一交军的旧账，不落。
+//     by 写执者是哪一方（可缺）：档里记了执者的要对得上；没记的照 by 记。to 写回哪（舆图上的地名；舆图开着的要认得出）：
+//     被俘的是玩家那一方的人可缺（回玩家那一方的朝廷所在：京城，京城陷着就去新君、监国那里）；别方的人要写（放还那本缺省回的是玩家那一方的朝廷）。
+//     赎还：ransom 写赎金（银两、粮石、布匹），purse 写从国库还是内帑出（不写是国库），付不起的落账不收；赎金入执者那一方的库。
+//     只落玩家那一方被俘的人（赎金出自玩家那一方的国库、内帑）：别的方出钱赎人还没有写法（钱归各方的账），人真放回来了写放还；
+//     执者认不出是哪一方、已亡、是玩家那一方的，赎金没处入账，不落。逃归是被俘那人自己逃的：玩家所扮的人逃归，只在玩家自己要逃时写（成不成裁判判）。
+//     过回合的回写落了还给他记一条记忆（陷于谁、怎么归来），写口不记（规划稿 3.19），也不记编年。
 // 已殁的不落；诈死的照落（明面上殁，人还在）。没编号的旧档人物、名册里有同名的，落账分不清，不落。
 // 先看后写的现值：心性、立场是「心性」一类（键 mind:编号）：这几样的现值和立场；行止是「所在」一类（键 where:编号）：在哪、在途往哪、
 // 约剩几日，下狱、被俘这些。都不并进「人」那一类：常动，并进去的话别的写口写这人也要先看一遍。改投、爵位看「人」那一类（键 char:编号，
 // 写着哪一方、官衔、生死、身上的爵：爵少动，并进去不碍别的写口）；袭爵连出处那人的也看。功名几种看「功名」一类（键 merit:编号）：出身、功名、
 // 近期功绩，也不并进「人」（功名每回合照月涨，记功、记过也常动）。目标几种看「目标」一类（键 goal:编号）：记着的目标，不并进「心性」（进展常动）。
+// 俘还看「所在」一类（被俘、执于谁记在那里）。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
   var Referee = TM.Referee = TM.Referee || {};
   if (!Referee.Writes) throw new Error('tm-referee-write-person.js 要装在 tm-referee-writes.js 之后');
 
-  var KINDS = ['心性', '立场', '行止', '改投', '封爵', '夺爵', '晋爵', '袭爵', '授出身', '加衔', '记功', '记过', '立志', '进展', '遂志', '弃志'];
+  var KINDS = ['心性', '立场', '行止', '改投', '封爵', '夺爵', '晋爵', '袭爵', '授出身', '加衔', '记功', '记过', '立志', '进展', '遂志', '弃志', '俘还'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { items: ['心性'], again: ['心性', '记功', '记过', '进展'], stance: ['立场'], to: ['行止'], join: ['改投'], how: ['改投'],
-    title: ['封爵', '夺爵', '晋爵', '袭爵'], was: ['晋爵'], hereditary: ['封爵', '晋爵'], by: ['封爵', '夺爵', '晋爵'], from: ['袭爵'],
+  var OWN = { items: ['心性'], again: ['心性', '记功', '记过', '进展'], stance: ['立场'], to: ['行止', '俘还'], join: ['改投'], how: ['改投', '俘还'],
+    title: ['封爵', '夺爵', '晋爵', '袭爵'], was: ['晋爵'], hereditary: ['封爵', '晋爵'], by: ['封爵', '夺爵', '晋爵', '俘还'], from: ['袭爵'],
     via: ['授出身'], tier: ['授出身'], honor: ['加衔'], degree: ['记功', '进展'], fault: ['记过'],
-    aim: ['立志'], sort: ['立志'], step: ['立志', '进展'], priority: ['立志', '进展'], goal: ['进展', '遂志', '弃志'], way: ['进展'] };
+    aim: ['立志'], sort: ['立志'], step: ['立志', '进展'], priority: ['立志', '进展'], goal: ['进展', '遂志', '弃志'], way: ['进展'],
+    ransom: ['俘还'], purse: ['俘还'] };
   // 爵位几种 → 落账那段的 action
   var TITLE_ACTION = { '封爵': 'grant', '夺爵': 'revoke', '晋爵': 'promote', '袭爵': 'inherit' };
   var HEREDITARY = ['世袭', '不世袭'], TITLE_MAX = 20;
@@ -98,6 +111,11 @@
   // 怎么改投的 → 落账那段的 type（照它重置对新主的忠诚：反正、获救 62，投奔 42，兵败降、被俘降、胁从 30）
   var JOIN_HOW = { '投奔': 'defect', '兵败降': 'surrender', '被俘降': 'capture', '胁从': 'coerced', '反正': 'return', '获救': 'rescue' };
   var STANCE_MAX = 30, TO_MAX = 30;
+  // 俘还（人物八）：怎么回来的 → 放还那本的 how（tm-captive-court.js 的 HOWS；执者亡了得脱的那一样归它每回合自己放，写口不写）；
+  // 赎金从哪出 → 放还那本的 from；赎金三样（同放还那本的 RES：银两、粮石、布匹）
+  var BACK_HOW = { '赎还': 'ransom', '放还': 'release', '逃归': 'escape', '救回': 'rescue' };
+  var PURSE = { '国库': 'guoku', '内帑': 'neitang' };
+  var RANSOM = { money: ['银', '两'], grain: ['粮', '石'], cloth: ['布', '匹'] };
   // 行路那本算的直接到、不走路的缘故（_tmPlanCharMove 回的 why）
   var NO_WALK = { instant: '玩家定了调动即刻抵达', same: '同在一块地，不算路程', nomap: '此局没有舆图，不算路程',
     unmapped: '舆图上算不出这段路', nowhere: '原无所在，算不了路程', post: '赴任途中' };
@@ -108,7 +126,8 @@
     'title changes did not apply': '爵位没落下', 'title changes pipeline unavailable': '爵位落账没装上',
     'gongming grants did not apply': '出身没落下', 'gongming grants pipeline unavailable': '出身落账没装上',
     'merit changes did not apply': '功过没落下', 'merit changes pipeline unavailable': '功过落账没装上',
-    'goal updates did not apply': '目标没落下', 'goal updates pipeline unavailable': '目标落账没装上' };
+    'goal updates did not apply': '目标没落下', 'goal updates pipeline unavailable': '目标落账没装上',
+    'captive releases did not apply': '俘还没落下', 'captive releases pipeline unavailable': '俘还落账没装上' };
 
   function stop(reason) { return { stop: { ok: false, reason: reason } }; }
   function same(text) { return { stop: { ok: true, changed: false, text: text } }; }
@@ -153,11 +172,12 @@
     }
     var reason = str(input.reason);
     if (!reason) return stop('缺缘由，这笔不落');
-    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kind === '改投' || TITLE_ACTION[kind] ? kit.keyOf(ch) : MERIT_KINDS.indexOf(kind) >= 0 ? kit.meritKey(ch) :
+    var look = { keys: [kind === '行止' || kind === '俘还' ? kit.whereKey(ch) : kind === '改投' || TITLE_ACTION[kind] ? kit.keyOf(ch) : MERIT_KINDS.indexOf(kind) >= 0 ? kit.meritKey(ch) :
       GOAL_ACTION[kind] ? kit.goalKey(ch) : kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
     if (TITLE_ACTION[kind]) return lookTitle(input, kit, look);
     if (MERIT_KINDS.indexOf(kind) >= 0) return lookMerit(input, kit, look);
     if (GOAL_ACTION[kind]) return lookGoal(input, kit, look);
+    if (kind === '俘还') return lookBack(input, kit, look);
     return kind === '立场' ? lookStance(input, kit, look) : kind === '行止' ? lookWhere(input, kit, look) :
       kind === '改投' ? lookJoin(input, kit, look) : lookMind(input, kit, look);
   }
@@ -246,6 +266,62 @@
         '举国归附的写称臣或灭亡。这笔不落');
     }
     look.join = to; look.how = how; look.was = { side: from, loyalty: kit.num(ch.loyalty) };
+    return look;
+  }
+
+  // 俘还（人物八）：被俘的人回来。看「所在」一类（被俘、执于谁记在那里）。认被俘照放还那本认的那一处（_captured）；by 执者要对得上
+  // 档里记的；别方的人要写去处（放还那本缺省回玩家那一方的朝廷）；赎还只落玩家那一方的人，执者要认得出、还在、不是玩家那一方（赎金入它的库）。
+  // 玩家所扮的人照落（放还、救回、赎还是别人做的；逃归只在玩家自己要逃时写，见写口的描述）
+  function lookBack(input, kit, look) {
+    var str = kit.str, ch = look.ch, who = kit.label(ch, true), how = str(input.how), g = kit.world();
+    if (!BACK_HOW[how]) return stop('俘还要写 how：怎么回来的（' + Object.keys(BACK_HOW).join('、') + '之一）。这笔不落');
+    if (!ch._captured) {
+      var seized = str(ch.capturedBy), seizer = seized ? kit.find('fac', seized).it : null;
+      return stop(who + (seized ? '只在交战那本记了为「' + (seizer ? str(seizer.name) : seized) + '」所俘（capturedBy），放还那本认的是另一处（_captured）：两处记归一交军的旧账，归一以前不落'
+        : '并未被俘，没有可放还的') + '。这笔不落');
+    }
+    var capRaw = str(ch._capturedBy), capFac = capRaw ? kit.find('fac', capRaw).it : null, by = null;
+    if (str(input.by)) {
+      var at = kit.find('fac', input.by);
+      if (!at.it) return stop(kit.missText('fac', input.by, at) + '。这笔不落');
+      by = at.it;
+      if (capFac && capFac !== by) return stop('执者对不上：档里记的是' + kit.facLabel(capFac, true) + '，不是' + kit.facLabel(by, true) + '。这笔不落');
+    }
+    var captor = capFac || by, mine = kit.isPlayerFac(kit.facOf(ch)), to = str(input.to);
+    if (to) {
+      if (to.length > TO_MAX) return stop('去处写地名（' + TO_MAX + ' 字以内），怎么回来的写进缘由。这笔不落');
+      var ML = global.TMMapLocations, map = g && (g.mapData || g.map);
+      if (ML && typeof ML.enabled === 'function' && ML.enabled(map) && !ML.placeRegionIds(to, g).length) {
+        return stop('舆图上认不出「' + to + '」：写舆图上的地名（府、州、县、关隘……）。这笔不落');
+      }
+    } else if (!mine) {
+      return stop(who + '不是玩家那一方的人：俘还要写 to，回哪（舆图上的地名）——不写的，放还那本送回玩家那一方的朝廷所在。这笔不落');
+    }
+    look.how = how; look.by = by; look.captor = captor; look.capRaw = capRaw; look.to = to;
+    look.was = { at: str(ch.location), place: str(ch._capturedLocation), regent: str(g._regent && g._regent.name) };
+    if (how !== '赎还') {
+      var extra = given(input, ['ransom', 'purse']);
+      return extra.length ? stop('只有赎还写 ' + extra.join('、') + '（' + how + '不出赎金），这笔不落') : look;
+    }
+    if (!mine) return stop(who + '不是玩家那一方的人：别的方出钱赎人还没有写法（钱归各方的账）。人真放回来了写放还，赎金那一笔先不记。这笔不落');
+    if (!captor || captor._dissolvedTurn != null || captor.destroyed === true || kit.isPlayerFac(captor)) {
+      return stop('执者' + (captor ? kit.facLabel(captor, true) + (kit.isPlayerFac(captor) ? '是玩家那一方' : '已亡') : capRaw ? '「' + capRaw + '」认不出是哪一方' : '档里没记，by 也没写') +
+        '：赎金没处入账，赎还不落' + (captor ? '' : '（by 写执者是哪一方）') + '。这笔不落');
+    }
+    var r = input.ransom, paid = {}, keys = Object.keys(RANSOM);
+    if (!r) return stop('赎还要写 ransom：赎金几样（money 银两、grain 粮石、cloth 布匹）。这笔不落');
+    var odd = Object.keys(r).filter(function(k) { return keys.indexOf(k) < 0; });
+    if (odd.length) return stop('ransom 只写 money、grain、cloth（写了 ' + odd.join('、') + '），这笔不落');
+    for (var i = 0; i < keys.length; i++) {
+      var v = r[keys[i]];
+      if (v == null) continue;
+      if (typeof v !== 'number' || !isFinite(v) || v < 0 || Math.floor(v) !== v) return stop('ransom 的 ' + keys[i] + ' 写不小于 0 的整数，这笔不落');
+      if (v > 0) paid[keys[i]] = v;
+    }
+    if (!Object.keys(paid).length) return stop('赎金一样都没写（都是 0）：不出赎金的写放还。这笔不落');
+    var purse = str(input.purse) || '国库';
+    if (!PURSE[purse]) return stop('purse 写国库或内帑，这笔不落');
+    look.ransom = paid; look.purse = purse;
     return look;
   }
 
@@ -523,7 +599,7 @@
   }
 
   // 改投落了以后没跟着动的几样（落账那段只改所属和忠诚）：别方树上还挂着的官位（离任归各方的官那本，写口还没有写法）、
-  // 掌的军还归别方（写 army 改隶或换帅）、下狱被俘这些（放还、出狱的写法还没有）
+  // 掌的军还归别方（写 army 改隶或换帅）、下狱被俘这些（被俘的回来写俘还，出狱的写法还没有）
   function looseOf(kit, b, side) {
     var str = kit.str, out = [], FO = global.TM && global.TM.FactionOffices, sid = side && side.id != null ? str(side.id) : '';
     if (FO && typeof FO.assignments === 'function' && b.id != null && str(b.id) !== '') {
@@ -542,7 +618,7 @@
       out.push('掌的' + mine.map(function(a) { return kit.armyLabel(a, true); }).join('、') + '还归原来那一方（带兵投过去的写 army 改隶，独自走的写换帅）');
     }
     var st = kit.states(b);
-    if (st.length) out.push('还记着' + st.join('、') + '（放还、出狱的写法还没有）');
+    if (st.length) out.push('还记着' + st.join('、') + '（被俘的回来写俘还，出狱的写法还没有）');
     var held = kit.titles(b);
     if (held.length) out.push('身上的爵照旧记着：' + held.map(kit.titleText).join('、') + '（原来那一方夺不夺另写夺爵，by 写那一方）');
     return out;
@@ -591,11 +667,39 @@
       entry: { who: { id: b.id != null ? b.id : null, name: str(b.name), side: kit.sideOf(b) }, kind: kind, row: row, from: was, to: now } };
   }
 
+  // 俘还：折成 captive_release 的一条，设落账开关 _landCaptiveReleases，经落账器调回写里抽出的那段落（写口这条路另走一段：照编号认人，
+  // 交放还那本时带着认好的人）。落了以后读回来写回执：人在哪、被俘的经历记的那一条（执者、赎金入谁的库）、监国撤没撤
+  function runBack(kit, L) {
+    var str = kit.str, ch = L.ch, g = kit.world(), row = { name: str(ch.name), how: BACK_HOW[L.how], reason: L.reason };
+    if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
+    if (L.by) row.by = str(L.by.name);
+    if (L.to) row.to = L.to;
+    if (L.ransom) { row.ransom = L.ransom; row.from = PURSE[L.purse]; }
+    var landed = kit.applyField('captive_release', JSON.parse(JSON.stringify(row)), { _landCaptiveReleases: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var b = againOf(kit, ch), at = str(b.location), hist = Array.isArray(b._captivityHistory) ? b._captivityHistory : [];
+    var last = hist[hist.length - 1] || {}, captor = str(last.by), from = captor ? '「' + captor + '」' : '敌';
+    var paid = L.ransom ? Object.keys(L.ransom).map(function(k) { return RANSOM[k][0] + ' ' + L.ransom[k] + ' ' + RANSOM[k][1]; }).join('、') : '';
+    var what = L.how === '赎还' ? '自' + from + '处赎还（赎金' + paid + '，出' + L.purse + (str(last.ransomTo) ? '，入「' + str(last.ransomTo) + '」的库' : '') + '）'
+      : L.how === '放还' ? from + '放还' : '自' + from + '处' + L.how;
+    var bits = [at && at !== L.was.at ? (L.was.at ? '自' + L.was.at : '') + '即刻到' + at + '（放还那本不走路）' : '所在照旧' + (at ? '记在' + at : '未记')];
+    var regentNow = str(g._regent && g._regent.name);
+    if (L.was.regent && !regentNow) bits.push('监国' + L.was.regent + '撤');
+    if (played(kit, b) && g._rivalEmperor && str(g._rivalEmperor.name)) bits.push('新君' + str(g._rivalEmperor.name) + '在位，一朝二主');
+    var left = kit.states(b);
+    if (left.length) bits.push('还记着' + left.join('、'));
+    return { ok: true, changed: true, text: kit.label(b, true) + '·' + what + '；' + bits.join('；') + '。',
+      entry: { who: { id: b.id != null ? b.id : null, name: str(b.name), side: kit.sideOf(b) }, kind: L.kind, row: row,
+        from: { at: L.was.at, captive: true, by: L.captor ? str(L.captor.name) : L.capRaw, place: L.was.place },
+        to: { at: at, captive: !!b._captured, ransomTo: L.ransom ? str(last.ransomTo) : null } } };
+  }
+
   function runPerson(input, kit, how) {
     if (TITLE_ACTION[how.look.kind]) return runTitle(kit, how.look);
     if (MERIT_KINDS.indexOf(how.look.kind) >= 0) return runMerit(kit, how);
     if (GOAL_ACTION[how.look.kind]) return runGoal(kit, how);
     if (how.look.kind === '改投') return runJoin(kit, how.look);
+    if (how.look.kind === '俘还') return runBack(kit, how.look);
     var L = how.look, str = kit.str, ch = L.ch, row = { name: str(ch.name), reason: L.reason };
     if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
     if (L.kind === '立场') row.new_stance = L.to;
@@ -668,6 +772,12 @@
       'step 写新的近步，priority 写新的要紧，至少写一样；没变的没有改动；同一件下同一个目标同方向已落过一笔的，再写先不落，真是另一笔在 again 写明。' +
       '进展到了 100 不自己算成，成了的写遂志。遂志：成了；弃志：放下、作罢（事过了、人没了、心变了）；两样都去掉这个目标、记一条大事记，他自己的记忆裁判不写。' +
       '玩家所扮的人的目标由玩家自己定，不落。' +
+      '俘还：被俘的人回来，how 写怎么回来的（' + Object.keys(BACK_HOW).join('、') + '）；只认放还那本记的被俘（交战那本只记了为谁所俘的阵上将领不认，不落）。' +
+      'by 写执者是哪一方（势力编号或全名，可缺；档里记了执者的要对得上，没记的照它记）。to 写回哪（舆图上的地名，' + TO_MAX + ' 字以内）：' +
+      '玩家那一方的人可缺（回朝廷所在：京城，京城陷着就去新君、监国那里），别方的人要写。回来即刻到（不走路），解除被俘，经过记进被俘的经历；' +
+      '被俘的是玩家所扮的人，监国撤。赎还：ransom 写赎金（money 银两、grain 粮石、cloth 布匹，不小于 0 的整数，至少一样），purse 写从国库还是内帑出' +
+      '（不写是国库），付不起的不落；赎金入执者那一方的库。只赎玩家那一方的人（别的方出钱赎人还没有写法：人放回来了写放还）；执者认不出是哪一方、已亡的不赎。' +
+      '逃归是他自己逃的：玩家所扮的人逃归，只在玩家自己要逃时写（成不成你判）；放还、救回、赎还玩家所扮的人照落。他自己的记忆裁判不写。' +
       'who 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的人都认，玩家那一方也照办；已殁的不落（诈死的照落）；' +
       '没编号又有同名的分不清，不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
@@ -690,13 +800,14 @@
           }
         },
         stance: { type: 'string', description: '立场改成什么：一句短的称谓或主张（' + STANCE_MAX + ' 字以内）。只有立场写' },
-        to: { type: 'string', description: '去哪：舆图上的地名（' + TO_MAX + ' 字以内）。只有行止写' },
+        to: { type: 'string', description: '去哪、回哪：舆图上的地名（' + TO_MAX + ' 字以内）。行止写；俘还写回哪（玩家那一方的人可缺）' },
         join: { type: 'string', description: '投哪一方：势力编号或全名。只有改投写' },
-        how: { type: 'string', enum: Object.keys(JOIN_HOW), description: '怎么改投的。只有改投写' },
+        how: { type: 'string', enum: Object.keys(JOIN_HOW).concat(Object.keys(BACK_HOW)), description: '改投：怎么改投的（' + Object.keys(JOIN_HOW).join('、') + '）；' +
+          '俘还：怎么回来的（' + Object.keys(BACK_HOW).join('、') + '）。改投、俘还写' },
         title: { type: 'string', description: '爵名（' + TITLE_MAX + ' 字以内）：封爵封什么、夺爵去哪个、晋爵晋成什么、袭爵袭哪个。只有爵位几种写' },
         was: { type: 'string', description: '原来那个爵，晋了以后去掉它。只有晋爵写' },
         hereditary: { type: 'string', enum: HEREDITARY, description: '世袭还是不世袭：封爵要写；晋爵不写的照原来那个爵' },
-        by: { type: 'string', description: '哪一方封的、夺的（势力编号或全名）；不写是这人所在的那一方。封爵、夺爵、晋爵写' },
+        by: { type: 'string', description: '封爵、夺爵、晋爵：哪一方封的、夺的（势力编号或全名），不写是这人所在的那一方；俘还：执者是哪一方（可缺）' },
         from: { type: 'string', description: '袭谁的爵：已殁的那人，编号或全名。只有袭爵写' },
         via: { type: 'string', enum: Object.keys(VIA), description: '授出身由哪条路。只有授出身写' },
         tier: { type: 'string', description: '授的等第，照出身那本的阶梯（不写是那条路的缺省）。只有授出身写' },
@@ -709,6 +820,9 @@
         priority: { type: 'integer', description: '要紧：1～10 的整数（立志不写是 5）。立志、进展写' },
         goal: { type: 'string', description: '哪个目标：编号（有同号的写长志原话）。进展、遂志、弃志写' },
         way: { type: 'string', enum: Object.keys(GOAL_WAY), description: '进展往哪边：进、退。只有进展写' },
+        ransom: { type: 'object', description: '赎金：money 银两、grain 粮石、cloth 布匹，不小于 0 的整数，至少一样大于 0。只有俘还的赎还写',
+          properties: { money: { type: 'integer' }, grain: { type: 'integer' }, cloth: { type: 'integer' } }, additionalProperties: false },
+        purse: { type: 'string', enum: Object.keys(PURSE), description: '赎金从哪出：国库、内帑（不写是国库）。只有俘还的赎还写' },
         reason: { type: 'string', description: '缘由：这回合为什么动、为什么改，前因后果' },
         again: { type: 'string', description: '心性、记功、记过、进展：这件下已落过同一人同一样（进展是同一个目标）同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }

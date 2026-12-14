@@ -2,6 +2,18 @@
   "note": "endturn writeBack 行为金样·apply解构 命门·canonical(GM)+addEB序+ctx发布面·双路(A确定性核心/B含await)",
   "pathA": {
     "gm": {
+      "_chronicle": [
+        {
+          "date": "",
+          "tags": [
+            "悬朝",
+            "AI演绎"
+          ],
+          "text": "后金放还卢象升，归于宁远。",
+          "turn": 24,
+          "type": "国变"
+        }
+      ],
       "_memoryAccepted": [
         {
           "acceptedAtTurn": 24,
@@ -1124,6 +1136,41 @@
           ],
           "source": "province_changes",
           "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "执者对不上（档里是「后金」）",
+          "ref": "卢象升",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "内帑账本未加载，赎金无从出",
+          "ref": "卢象升",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "此人并未被俘",
+          "ref": "韩旷",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "怎么回来不明（ransom 赎还／release 放还／escape 逃归／rescue 救回）",
+          "ref": "卢象升",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "档里没有这个在世的人",
+          "ref": "不存在的人",
+          "source": "endturn-writeback",
+          "turn": 24
         }
       ],
       "activeSieges": [],
@@ -1430,6 +1477,57 @@
               "privileges": []
             }
           ]
+        },
+        {
+          "_captivityHistory": [
+            {
+              "by": "后金",
+              "fromTurn": 20,
+              "how": "release",
+              "place": "沈阳",
+              "ransom": {
+                "cloth": 0,
+                "grain": 0,
+                "money": 0
+              },
+              "ransomFrom": "",
+              "ransomTo": "",
+              "toTurn": 24
+            }
+          ],
+          "_releasedTurn": 24,
+          "alive": true,
+          "faction": "东林",
+          "location": "宁远",
+          "loyalty": 70,
+          "name": "卢象升",
+          "stress": 40
+        },
+        {
+          "_captivityHistory": [
+            {
+              "by": "",
+              "fromTurn": 22,
+              "how": "escape",
+              "place": "辽东·沈阳",
+              "ransom": {
+                "cloth": 0,
+                "grain": 0,
+                "money": 0
+              },
+              "ransomFrom": "",
+              "ransomTo": "",
+              "toTurn": 24
+            }
+          ],
+          "_releasedTurn": 24,
+          "alive": true,
+          "faction": "东林",
+          "location": "辽东·沈阳（被俘）",
+          "loyalty": 65,
+          "name": "孙传庭",
+          "presenceState": "present",
+          "stress": 35
         }
       ],
       "classes": [
@@ -1739,6 +1837,34 @@
         "【浙党】温体仁→周延儒(争立)"
       ],
       [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(执者对不上（档里是「后金」）×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(内帑账本未加载，赎金无从出×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "人事",
+        "「后金」放还卢象升·归于宁远"
+      ],
+      [
+        "人事",
+        "孙传庭自敌处逃归"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(此人并未被俘×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(怎么回来不明（ransom 赎还／release 放还／escape 逃归／rescue 救回）×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(档里没有这个在世的人×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
         "势力",
         "【新势力竖起】复社成立（义军）——脱离自东林"
       ],
@@ -1827,6 +1953,20 @@
         "达成目标：投浙党自保",
         "喜",
         8
+      ],
+      [
+        "addMemory",
+        "卢象升",
+        "陷于后金，放还归来",
+        9,
+        "career"
+      ],
+      [
+        "addMemory",
+        "孙传庭",
+        "陷于敌，逃归归来",
+        9,
+        "career"
       ],
       [
         "亓诗教",
@@ -1935,6 +2075,18 @@
         "huangwei": 0
       },
       "_aiAuthCapTurn": 24,
+      "_chronicle": [
+        {
+          "date": "",
+          "tags": [
+            "悬朝",
+            "AI演绎"
+          ],
+          "text": "后金放还卢象升，归于宁远。",
+          "turn": 24,
+          "type": "国变"
+        }
+      ],
       "_memoryAccepted": [
         {
           "acceptedAtTurn": 24,
@@ -3058,6 +3210,41 @@
           ],
           "source": "province_changes",
           "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "执者对不上（档里是「后金」）",
+          "ref": "卢象升",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "内帑账本未加载，赎金无从出",
+          "ref": "卢象升",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "此人并未被俘",
+          "ref": "韩旷",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "怎么回来不明（ransom 赎还／release 放还／escape 逃归／rescue 救回）",
+          "ref": "卢象升",
+          "source": "endturn-writeback",
+          "turn": 24
+        },
+        {
+          "kind": "captive_release",
+          "reason": "档里没有这个在世的人",
+          "ref": "不存在的人",
+          "source": "endturn-writeback",
+          "turn": 24
         }
       ],
       "activeSieges": [],
@@ -3364,6 +3551,57 @@
               "privileges": []
             }
           ]
+        },
+        {
+          "_captivityHistory": [
+            {
+              "by": "后金",
+              "fromTurn": 20,
+              "how": "release",
+              "place": "沈阳",
+              "ransom": {
+                "cloth": 0,
+                "grain": 0,
+                "money": 0
+              },
+              "ransomFrom": "",
+              "ransomTo": "",
+              "toTurn": 24
+            }
+          ],
+          "_releasedTurn": 24,
+          "alive": true,
+          "faction": "东林",
+          "location": "宁远",
+          "loyalty": 70,
+          "name": "卢象升",
+          "stress": 40
+        },
+        {
+          "_captivityHistory": [
+            {
+              "by": "",
+              "fromTurn": 22,
+              "how": "escape",
+              "place": "辽东·沈阳",
+              "ransom": {
+                "cloth": 0,
+                "grain": 0,
+                "money": 0
+              },
+              "ransomFrom": "",
+              "ransomTo": "",
+              "toTurn": 24
+            }
+          ],
+          "_releasedTurn": 24,
+          "alive": true,
+          "faction": "东林",
+          "location": "辽东·沈阳（被俘）",
+          "loyalty": 65,
+          "name": "孙传庭",
+          "presenceState": "present",
+          "stress": 35
         }
       ],
       "classes": [
@@ -3675,6 +3913,34 @@
         "【浙党】温体仁→周延儒(争立)"
       ],
       [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(执者对不上（档里是「后金」）×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(内帑账本未加载，赎金无从出×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "人事",
+        "「后金」放还卢象升·归于宁远"
+      ],
+      [
+        "人事",
+        "孙传庭自敌处逃归"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(此人并未被俘×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(怎么回来不明（ransom 赎还／release 放还／escape 逃归／rescue 救回）×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
+        "⚠落地核对",
+        "endturn-writeback·1 项 AI 声明未能落地(档里没有这个在世的人×1)·详见控制台 GM._unappliedChanges"
+      ],
+      [
         "势力",
         "【新势力竖起】复社成立（义军）——脱离自东林"
       ],
@@ -3763,6 +4029,20 @@
         "达成目标：投浙党自保",
         "喜",
         8
+      ],
+      [
+        "addMemory",
+        "卢象升",
+        "陷于后金，放还归来",
+        9,
+        "career"
+      ],
+      [
+        "addMemory",
+        "孙传庭",
+        "陷于敌，逃归归来",
+        9,
+        "career"
       ],
       [
         "亓诗教",
@@ -3865,7 +4145,7 @@
     }
   },
   "hashes": {
-    "A": "fc2c368967c84c9961bbc1a695e65cf2d44a50b8c5409b329e695d7d9c8ca787",
-    "B": "a141632ad66d3ba54f2ff5d9ef1fa34b9b1a982c9d1c595d0fa3f4724d28a83c"
+    "A": "fd877573ee966077e0494552d066f4c1b48812f97af69e8f5bbf1e003286d48d",
+    "B": "6ff9b7cd9892fba6c677b6f942da47cfed72ad5c31e1c6095c02bb1696e4a72d"
   }
 }

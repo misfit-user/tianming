@@ -255,24 +255,33 @@
       _ebCat('人事', text + (to ? '·归于' + to : ''));
     }
     if (opts.narrative) _chron(G, opts.narrative);
-    try {
-      if (typeof global.NpcMemorySystem !== 'undefined' && typeof global.NpcMemorySystem.addMemory === 'function') {
-        global.NpcMemorySystem.addMemory(who, '陷于' + (captor || '敌') + '，' + HOWS[how] + '归来', 9, 'career');
-      }
-    } catch (e) { _captureErr(e, 'CaptiveCourt.release.memory'); }
+    if (opts.memory !== false) {
+      try {
+        if (typeof global.NpcMemorySystem !== 'undefined' && typeof global.NpcMemorySystem.addMemory === 'function') {
+          global.NpcMemorySystem.addMemory(who, '陷于' + (captor || '敌') + '，' + HOWS[how] + '归来', 9, 'career');
+        }
+      } catch (e) { _captureErr(e, 'CaptiveCourt.release.memory'); }
+    }
     return { ok: true, name: who, how: how, to: to, ransom: ransom, from: opts.from || '', paidTo: opts.paidTo || '' };
   }
 
   // 主推演 captive_release 一条：{ name, how, by, ransom, from, to, narrative }；落不成返回 { ok:false, why }
-  function release(G, decl) {
+  //   opts（裁判的写口那条路，推演两分·推2b-3 人物八）：ch 是已认好的那个人（照编号认的，不再照名字找；已殁的照旧不放）；
+  //   memory:false 不给他记那条记忆（人物各自的记忆裁判不写，规划稿 3.19）。不给 opts 的照旧
+  function release(G, decl, opts) {
     G = G || global.GM;
     decl = decl || {};
+    opts = opts || {};
     var how = String(decl.how || '').trim();
     if (!G || !HOWS[how] || how === 'captorGone') return { ok: false, why: '怎么回来不明（ransom 赎还／release 放还／escape 逃归／rescue 救回）' };
-    var name = String(decl.name || '').trim();
-    var hits = (G.chars || []).filter(function (c) { return c && c.name === name && c.alive !== false && c.dead !== true; });
-    if (hits.length !== 1) return { ok: false, why: hits.length ? '同名在世的不止一人' : '档里没有这个在世的人' };
-    var ch = hits[0];
+    var ch = opts.ch || null;
+    if (ch && (ch.alive === false || ch.dead === true)) return { ok: false, why: '档里没有这个在世的人' };
+    if (!ch) {
+      var name = String(decl.name || '').trim();
+      var hits = (G.chars || []).filter(function (c) { return c && c.name === name && c.alive !== false && c.dead !== true; });
+      if (hits.length !== 1) return { ok: false, why: hits.length ? '同名在世的不止一人' : '档里没有这个在世的人' };
+      ch = hits[0];
+    }
     if (!ch._captured) return { ok: false, why: '此人并未被俘' };
     var captor = String(ch._capturedBy || '').trim(), by = String(decl.by || '').trim();
     var capFac = captor ? _faction(G, captor) : null, capName = capFac ? String(capFac.name) : captor;   // 记的是编号的按名号比
@@ -283,7 +292,7 @@
       if (!paid.ok) return paid;
       paidTo = paid.to;
     }
-    return _releaseChar(G, ch, how, { to: decl.to, by: by, ransom: ransom, from: from, paidTo: paidTo, narrative: decl.narrative });
+    return _releaseChar(G, ch, how, { to: decl.to, by: by, ransom: ransom, from: from, paidTo: paidTo, narrative: decl.narrative, memory: opts.memory });
   }
 
   // 执者那一家灭了，它手里的人放回。只认真在势力表里见过的执者（见过记 _captorSeen）；执者没记、或只是一句「敌军」的不动，交推演判

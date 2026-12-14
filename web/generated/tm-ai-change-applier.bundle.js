@@ -5934,6 +5934,17 @@
         made: function() {
           return { referee: true };
         }
+      },
+      // 人物·俘还（推2b-3 人物八）：回写里 captive_release 那段抽成了 landCaptiveRelease，过回合的回写照旧逐条调（落账只走放还那本
+      //   TM.CaptiveCourt.release）。写口这条路另走一段：照编号认人；赎还只落玩家那一方被俘的人、执者要认得出；别方的人要写去处；不记记忆（3.19）
+      {
+        flag: "_landCaptiveReleases",
+        field: "captive_release",
+        land: "landCaptiveRelease",
+        what: "captive releases",
+        made: function() {
+          return { referee: true };
+        }
       }
     ];
     function _applyFlagged(aiOutput, applied, eachRow) {

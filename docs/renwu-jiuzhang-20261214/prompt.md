@@ -27,7 +27,7 @@
 
 所以这件活**先做减法，再修补**：能删的删，重了的并成一份，剩下的再修。
 
-另有一位在做「推演两分」的裁判写口。写口「人物」（`person`）已经有心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵、授出身、加衔、记功、记过、立志、进展、遂志、弃志十六种。接下来的特质、俘还、物品，都经这摊账落下。
+另有一位在做「推演两分」的裁判写口。写口「人物」（`person`）已经有心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵、授出身、加衔、记功、记过、立志、进展、遂志、弃志、俘还十七种。接下来的特质、物品，都经这摊账落下。
 
 - 第六节列了写口要依赖的接口，改到那些接口要照第六节办。
 - **写口的「特质」等你把特质归一了再接**（第五节刀二）。
@@ -163,9 +163,11 @@
 
 1. **赎俘的钱只从玩家那一方出**（读代码）：
    - `TM.CaptiveCourt.release` 里付赎金的 `_payRansom`（`tm-captive-court.js` :136），一律从国库（`trySpendFromGuoku`）或内帑出，不看被俘的人是哪一方的。
-   - 执者是玩家那一方时（:157），钱扣了，却不进谁的库。
-   - 回执写的是「朝廷……赎还」（:237）。
-   - 别方被俘的人，战果那条路记的是 `capturedBy`（见军的旧账 B4）；俘还这本只认 `_captured`（:276），所以别方的人俘还不了。被俘两套字段归军的旧账刀八，你这边只把俘还这本对齐。
+   - 执者是玩家那一方、认不出、已亡时（:157–158），钱扣了，却不进谁的库。
+   - 大事记写死「朝廷……赎还」「官军……救回」（:237、:240）：别方的人被救回也写「官军」。
+   - 不写去处的，一律送回玩家那一方的朝廷所在（`_courtSeat` :210），别方的人也送到这边的京城。
+   - 别方被俘的人，战果那条路记的是 `capturedBy`（见军的旧账 B4）；俘还这本只认 `_captured`（:285），所以别方的人俘还不了。被俘两套字段归军的旧账刀八，你这边只把俘还这本对齐。
+   - 裁判写口「俘还」（12-14 人物八）那条路先拦了：赎还只落玩家那一方被俘的人（别方出钱赎人，等各方的账），执者要认得出、没亡、不是玩家那一方；别方的人要写去处。过回合那条路照旧，刀五照这里定的改。
 2. **记忆的对方一律写「天子」**：
    - `char_updates` 那条记忆（`tm-endturn-apply.js` :1860）和 NPC 来信（:1551）都写死「天子」。
    - 皇太极的心性变了，记忆里的对方也是「天子」。
@@ -198,6 +200,7 @@
    - 另有两处也会让人启程，刀一搜全：
      - NPC 行动（`tm-endturn-apply.js` :1287、:1407）；
      - 任官赴任（core.js :445、:1461）。
+   - **放还那本也挪人，不走路**（`tm-captive-court.js` :234，`ch.location = to`）：被俘的人回来，直接记在去处，不算日子。裁判写口「俘还」照它落，回执写明「即刻到某地（放还那本不走路）」。刀四归一时，回来的路上要不要走、算不算日子，刀一定。
    - `updates.location` 那条（core.js :1374）不护玩家所扮的人：过回合的 `new_location` 对他是删掉不落的（`tm-endturn-apply.js` :616），这条照挪。
 2. **物品两个记法**（`tm-endturn-apply.js` :2117）：
    - `acquired`（玩家已得）和 `owner`（持有者，随手写的字：人名、官署、「为金所掠」）各改各的，可以写成「玩家已得、持有者是皇太极」。
@@ -320,6 +323,10 @@
      - 改、成、弃照编号和长志原话一起认，认不出、认出不止一个的都不落；
      - 成、弃只记大事记，不记记忆（人物各自的记忆裁判不写，规划稿 3.19）。
      - 过回合那条路照不照它改，刀一定。
+9. **俘还落账的小毛病**（放还那本 `tm-captive-court.js`；12-14 人物八查出，标明的读代码）：
+   - **记忆写「逃归归来」**（:261，`HOWS[how] + '归来'`）：逃归的多了一个「归」字（金样跑过：「陷于敌，逃归归来」）。裁判写口那条路不记记忆。
+   - **没有朝廷所在时不挪人，在场状态却改成在**（:221、:232–234）：`_capital` 空、京城已陷又找不到新君和监国在哪时，去处是空的，所在照旧记「辽东·沈阳（被俘）」，在场状态改成 `present`（金样跑过：孙传庭逃归）。
+   - **官衔里的「（北狩）」回来了还在**（读代码）：绍宋赵桓的官衔记「皇帝（北狩）」、赵佶「太上皇（北狩）」（剧本数据把被俘写进了官衔），放还那本不动官衔。
 
 ### F. 「人物统一底子」开关：两套拼法并存
 
@@ -422,12 +429,12 @@
 - **刀四：行路一条路**（D1）。
 - **刀五：各方一样**（C1–C5；C3、C4 照仓主定的办）。钱的去处见 G 节。
 - **刀六：有孕、物品、下狱、流放、爵位、目标各一种记法，功名几阶一种算法**（D2–D7）。爵位那条照刀一定的路归一，袭爵的毛病（E2、E3）一并修；目标那条连给模型的目标那段一起减。
-- **刀七：小毛病**（E1–E8；E7 照仓主定的办）。
+- **刀七：小毛病**（E1–E9；E7 照仓主定的办）。
 - **刀八：人物统一底子二选一**（F，照仓主定的办）。
 
 ## 六、接口约定（裁判写口要用，改到这些要照这里办）
 
-裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵、授出身、加衔、记功、记过、立志、进展、遂志、弃志十六种）经下面这些落账、读现值。特质、俘还、物品几种随后接上。
+裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵、授出身、加衔、记功、记过、立志、进展、遂志、弃志、俘还十七种）经下面这些落账、读现值。特质、物品几种随后接上。
 
 改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定，裁判那边跟着改。
 
@@ -447,7 +454,9 @@ _tmPlanCharMove(ch, toLoc, opts)                        // 裁判「行止」先
 //   why（直接到的为什么不走路）：instant 玩家定了即刻抵达、same 同一块地、post 赴任途中、nowhere 原无所在、unmapped 舆图算不出、nomap 没有舆图
 _tmMoveCharToward(ch, toLoc, reason, opts)              // 照 _tmPlanCharMove 算的落：回 'traveling' | 'arrived' | ''。landCharUpdate 的 new_location 经它落
 //   两个是一套算法：先算的就是真走的（行路那支 smoke-character-region-travel 第八节盯着）。刀四归一后照新口，名字、返回写进汇报
-TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用：decl 是 {name, how, by, ransom, from, to, narrative}，回 {ok, why}
+TM.CaptiveCourt.release(G, decl, opts)                  // 放还那本：decl 是 {name, how, by, ransom, from, to, narrative}，回 {ok, why}
+//   opts（12-14 人物八加的）：ch 是认好的那个人（照编号认的，不再照名字找；已殁的不放）；memory 为 false 不记那条记忆。不给 opts 的照旧
+//   赎金从玩家那一方的国库（from 是 guoku）或内帑（neitang）出、入执者的库；不写 to 的送回朝廷所在（_courtSeat）
 // 改投：经落账器 applyAITurnChanges 的 allegiance_changes 那段（core.js :1066，落在 applyAllegianceChange :945）。裁判「改投」用
 //   行：{character（编号或全名）, newFaction（势力编号或全名）, reason, type}
 //   type 定对新主的忠诚：return、rescue、reinstate 62；surrender、capture、coerced 30；其余（裁判写 defect）42。
@@ -495,6 +504,16 @@ TM.Endturn.AI.apply.landGoalUpdate(gu, how)
 //   落了回 true；没落回一句话（缺人、认不出人、玩家所扮的人、缺编号、缺长志、编号重了、已有三个目标、认不出是哪一个目标、
 //       认出的目标不止一个、进展要紧不是数……），写口照它回「目标没落下」
 //   personalGoal 那一句照第一个的长志抄。刀六归一目标的记法（D7）、刀七修小毛病（E8）改到这几样时，名字、参数、返回照旧，要改在汇报里写清
+
+// 俘还的落法（人物八）：过回合的回写逐条调它；裁判的写口经落账器的批开关 _landCaptiveReleases 调它（FLAGGED 表同上）
+TM.Endturn.AI.apply.landCaptiveRelease(cr, how)
+//   cr：captive_release 的一行：name（全名）、how（ransom 赎还、release 放还、escape 逃归、rescue 救回）、by（执者）、
+//       ransom（{money, grain, cloth}）、from（guoku、neitang）、to（去处）、narrative；裁判写口还带 characterId，不带 narrative
+//   落账只走放还那本 TM.CaptiveCourt.release；过回合那条路落不成的记写回落空（recordUnappliedChange）
+//   how.referee：裁判写口那条路——照 characterId 认人；赎还只落玩家那一方被俘的人，执者要认得出、没亡、不是玩家那一方；
+//       别方的人要写 to；不记记忆（3.19）
+//   落了回 true；没落回一句话（缺名、缺人、认不出人、此人并未被俘、执者对不上、国库付不起赎金……），写口照它回「俘还没落下」
+//   刀三（认人）、刀四（行路，D1 的放还那本）、刀五（各方一样，C1）、刀七（E9）改到这几样时，名字、参数、返回照旧，要改在汇报里写清
 ```
 
 - **人身上这些字段，裁判直接读**（写口 person 的现值）：
@@ -502,11 +521,12 @@ TM.Endturn.AI.apply.landGoalUpdate(gu, how)
   - 八项能力：`intelligence`、`valor`、`military`、`administration`、`management`、`charisma`、`diplomacy`、`benevolence`；
   - `legitimacy`、`stance`；
   - 所在（行止的现值）：`location`；在途的 `_travelTo`、`_travelRemainingDays`、`_travelArrival`；赴任途中的 `_travelAssignPost`、约见途中的 `_localTravelRef`（行止不碰这两种行程）；
-  - 身陷何处：`_imprisoned`（下狱）、`_captured` 与 `_capturedBy`/`capturedBy`（被俘、执于谁）、`_exiled`（流放）、`_retired`/`retired`（致仕）、`_fled`（逃亡）、`_fakeDeath`（诈死的不算已殁）——刀六把下狱、流放的别名归一时，在汇报里写清留哪个名字，裁判这边跟着改读；
+  - 身陷何处：`_imprisoned`（下狱）、`_captured` 与 `_capturedBy`/`capturedBy`（被俘、执于谁；执者记的是势力编号的，照名号写）、`_exiled`（流放）、`_retired`/`retired`（致仕）、`_fled`（逃亡）、`_fakeDeath`（诈死的不算已殁）——刀六把下狱、流放的别名归一时，在汇报里写清留哪个名字，裁判这边跟着改读；
   - 所属（改投的现值）：`faction`、`factionId`；一方之主照势力的 `leaderId`（或 `leaderCharacterId`），没编号的照 `leader` 的名字认唯一的一位；
   - 爵（「人」那一类的现值带上）：`titles` 的每一条读 `name`、`hereditary`；`grantedBy` 认谁从谁袭的——写成「某某(继承)」（落法、人死那段）或「某某（继承）」（封建那本），裁判写口照这两种拦「一爵一人袭」。刀六归一爵位的记法时，这几样的名字、意思照旧，`grantedBy` 的袭字记法要改，在汇报里写清；
   - 功名（「功名」一类的现值）：`resources.virtueMerit`（功名）、`resources.gongming`（出身那本记的出身，经 `ensureGongming` 读）、`_recentAchievements`（近期功绩）；
   - 目标（「目标」一类的现值）：`personalGoals` 每条读 `id`、`type`、`longTerm`、`shortTerm`、`progress`、`priority`；没有 `personalGoals` 的读 `personalGoal` 那一句，当成〔goal_0〕。刀六归一目标的记法时，这几样的名字、意思照旧，要改在汇报里写清；
+  - 俘还（回执与账簿的明细）：`_capturedLocation`（在哪被俘）；落了以后读 `_captivityHistory` 最后一条的 `by`、`ransomTo`（放还那本写的）；世界上的 `_regent`（监国）、`_rivalEmperor`（新君）；
   - 以及 `id`、`name`、`isPlayer`、`alive`、`dead`。
 
   这些字段的名字、意思都照旧。

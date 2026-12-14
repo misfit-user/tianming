@@ -332,13 +332,14 @@
   }
   THINGS.mind = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfMind(f.it), text: nowOfMind(f.it) } : null; };
   // 所在（人物三 行止，推2b-3）：「where:编号」（没编号的旧档人物用全名）。现值写在哪；在途的写往哪、约剩几日，赴任、约见那一程写明
-  // （那一程归任官、约见那本管）；下狱、被俘、流放、致仕、逃亡的写上（押送照写，放还、出狱另有写法，裁判照它写）。
+  // （那一程归任官、约见那本管）；下狱、被俘、流放、致仕、逃亡的写上（押送照写；被俘的回来写俘还，出狱还没有写法，裁判照它写）。
+  // 执于谁：记的是势力编号的（御驾亲征被俘、阵上被俘记得胜那家的编号）照名号写，认不出是哪一方的照记的写。
   // 另立一类、不并进「人」：所在常动，并进去的话人一挪，别的写口写这人也要先看一遍
   function keyOfWhere(ch) { return 'where:' + str(ch.id != null ? ch.id : ch.name); }
   function statesOf(ch) {
-    var out = [], by = str(ch._capturedBy || ch.capturedBy);
+    var out = [], by = str(ch._capturedBy || ch.capturedBy), byFac = by ? find('fac', by).it : null;
     if (ch._imprisoned === true) out.push('下狱');
-    if (ch._captured === true || by) out.push('被俘' + (by ? '（执于' + by + '）' : ''));
+    if (ch._captured === true || by) out.push('被俘' + (by ? '（执于' + (byFac ? str(byFac.name) : by) + '）' : ''));
     if (ch._exiled === true) out.push('流放');
     if (ch._retired === true || ch.retired === true) out.push('致仕');
     if (ch._fled === true) out.push('逃亡');

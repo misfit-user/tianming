@@ -857,6 +857,111 @@
     } catch (_mce) { return '功过那本出错：' + String((_mce && _mce.message) || _mce).slice(0, 80); }
   }
   ns.landMeritChange = _tmLandMeritChange;
+  // 目标（推演两分·推2b-3 人物七，从回写里原样抽出 goal_updates 那段，4.1 NPC 动态目标）：过回合的回写照旧逐条调它；裁判的写口「人物」
+  //   （立志、进展、遂志、弃志）经落账器在一次原子写里调它（设 _landGoalUpdates，web/modules/ai-change-applier/reconcile.js）。
+  //   人的目标记在 personalGoals（编号 id、哪类 type、长志 longTerm、近步 shortTerm、进展 progress 0～100、要紧 priority 1～10、缘起 context），
+  //   另有一句 personalGoal 照第一个的长志抄（旧的读法读它）。落了回 true，没落回一句话（回写照旧不管）。
+  //   过回合照旧：action 是 add 立、replace 换（照编号换，编号认不出、没写的添一个）、complete 成（去掉，记一条记忆、一条大事记）、其余是改
+  //   （照编号；没写编号的改第一个；进展到 0、100 为止）；立、换的编号没写的照钟和掷骰起；多过三个照要紧截掉（新立的也会被截）；
+  //   照名字认人，玩家所扮的人也改；只记一句目标的旧档，改了那句就被抹掉（旧毛病，交人物旧账）。
+  //   how.referee：裁判的写口那条路，另走 _tmLandGoalByReferee
+  function _tmLandGoalUpdate(gu, how) {
+    how = how || {};
+    if (how.referee) return _tmLandGoalByReferee(gu);
+    if (!gu || !gu.name) return '缺名';
+    var ch = findCharByName(gu.name);
+    if (!ch) return '认不出人';
+    if (!ch.personalGoals) ch.personalGoals = [];
+    var action = gu.action || 'update', got = true;
+    if (action === 'add' || action === 'replace') {
+      // 添加新目标或替换已完成的目标
+      var newGoal = {
+        id: gu.goalId || ('goal_' + Date.now() + '_' + Math.floor(Math.random()*1000)),
+        type: gu.type || 'power',
+        longTerm: gu.longTerm || gu.goal || '',
+        shortTerm: gu.shortTerm || '',
+        progress: gu.progress || 0,
+        priority: gu.priority || 5,
+        context: gu.context || '',
+        createdTurn: GM.turn,
+        dynamic: true
+      };
+      if (action === 'replace' && gu.goalId) {
+        var idx = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
+        if (idx >= 0) ch.personalGoals[idx] = newGoal;
+        else ch.personalGoals.push(newGoal);
+      } else {
+        ch.personalGoals.push(newGoal);
+      }
+      // 最多3个目标
+      if (ch.personalGoals.length > 3) ch.personalGoals = ch.personalGoals.sort(function(a,b){return (b.priority||5)-(a.priority||5);}).slice(0,3);
+    } else if (action === 'complete') {
+      // 目标达成
+      var gi = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
+      if (gi >= 0) {
+        var completed = ch.personalGoals.splice(gi, 1)[0];
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(ch.name, '达成目标：' + completed.longTerm, '喜', 8);
+        addEB('目标', ch.name + '达成：' + completed.longTerm);
+      } else got = '认不出是哪一个目标';
+    } else {
+      // update: 更新现有目标的短期目标/进度/上下文
+      var existing = gu.goalId ? ch.personalGoals.find(function(g){return g.id===gu.goalId;}) : ch.personalGoals[0];
+      if (existing) {
+        if (gu.shortTerm) existing.shortTerm = gu.shortTerm;
+        if (gu.progress !== undefined) existing.progress = Math.max(0, Math.min(100, gu.progress));
+        if (gu.context) existing.context = gu.context;
+        if (gu.longTerm) existing.longTerm = gu.longTerm;
+      } else got = '认不出是哪一个目标';
+    }
+    // 兼容旧格式
+    ch.personalGoal = ch.personalGoals.length > 0 ? ch.personalGoals[0].longTerm : '';
+    _dbg('[Goal] ' + gu.name + ' ' + action + ': ' + (gu.longTerm || gu.shortTerm || gu.goalId));
+    return got;
+  }
+  ns.landGoalUpdate = _tmLandGoalUpdate;
+  // 裁判的写口那条路（how.referee）：照 characterId 认人（没编号的照全名、要只有一个叫这个的）；玩家所扮的人不落（目标是他自己定的）。
+  //   只记一句目标的旧档，先把那句记成一个目标（编号 goal_0，类 custom）再落，不抹。立 add：编号写口定（不掷骰，续办重办出同一个），
+  //   已有三个的不立（不截）。改 update（进展、近步、要紧）、成 complete、弃 abandon 照编号和长志原话一起认（旧档有同号的），
+  //   认不出、认出不止一个的不落。成、弃去掉那一个，记一条大事记；成了不记记忆（人物各自的记忆裁判不写，规划稿 3.19）。
+  //   personalGoal 照旧抄第一个的长志
+  function _tmLandGoalByReferee(gu) {
+    if (!gu || (!gu.name && gu.characterId == null)) return '缺人';
+    var ch = _tmRefereeChar(gu.characterId, gu.name);
+    if (!ch) return '认不出人';
+    var _goPName = (P.playerInfo && P.playerInfo.characterName) || '';
+    if (ch.isPlayer || (_goPName && ch.name === _goPName)) return '玩家所扮的人，目标由他自己定';
+    var list = Array.isArray(ch.personalGoals) ? ch.personalGoals.slice() : [], action = gu.action;
+    if (!list.length && typeof ch.personalGoal === 'string' && ch.personalGoal.trim()) {
+      list.push({ id: 'goal_0', type: 'custom', longTerm: ch.personalGoal, shortTerm: '', progress: 0, priority: 5, context: '', dynamic: false });
+    }
+    var num = function(v) { return v == null || isFinite(Number(v)); };
+    if (!num(gu.progress) || !num(gu.priority)) return '进展、要紧不是数';
+    if (action === 'add') {
+      if (!gu.goalId) return '缺编号';
+      if (!gu.longTerm) return '缺长志';
+      if (list.some(function(g) { return g && String(g.id) === String(gu.goalId); })) return '编号重了';
+      if (list.length >= 3) return '已有三个目标（至多三个）';
+      list.push({ id: String(gu.goalId), type: gu.type || 'custom', longTerm: String(gu.longTerm), shortTerm: gu.shortTerm || '', progress: 0,
+        priority: gu.priority == null ? 5 : Math.max(1, Math.min(10, Number(gu.priority))), context: gu.context || '', createdTurn: GM.turn, dynamic: true });
+    } else if (action === 'update' || action === 'complete' || action === 'abandon') {
+      var _gid = gu.goalId == null ? '' : String(gu.goalId);
+      var hits = list.filter(function(g) { return g && String(g.id == null ? '' : g.id) === _gid && (gu.goalText == null || g.longTerm === gu.goalText); });
+      if (hits.length !== 1) return hits.length ? '认出的目标不止一个' : '认不出是哪一个目标';
+      var g = hits[0];
+      if (action === 'update') {
+        if (gu.shortTerm != null) g.shortTerm = String(gu.shortTerm);
+        if (gu.progress != null) g.progress = Math.max(0, Math.min(100, Number(gu.progress)));
+        if (gu.priority != null) g.priority = Math.max(1, Math.min(10, Number(gu.priority)));
+        if (gu.context != null) g.context = String(gu.context);
+      } else {
+        list.splice(list.indexOf(g), 1);
+        addEB('目标', ch.name + (action === 'complete' ? '达成：' : '放弃：') + g.longTerm);
+      }
+    } else return '不认得的 action';
+    ch.personalGoals = list;
+    ch.personalGoal = list.length > 0 ? list[0].longTerm : '';
+    return true;
+  }
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
@@ -1537,58 +1642,9 @@
           });
         }
 
-        // 处理角色目标更新（4.1: NPC动态目标系统）
+        // 处理角色目标更新（4.1: NPC动态目标系统）：那段抽成了落法 landGoalUpdate（推演两分·推2b-3 人物七），这里逐条调它
         if (p1.goal_updates && Array.isArray(p1.goal_updates)) {
-          p1.goal_updates.forEach(function(gu) {
-            if (!gu.name) return;
-            var ch = findCharByName(gu.name);
-            if (!ch) return;
-            if (!ch.personalGoals) ch.personalGoals = [];
-            var action = gu.action || 'update';
-            if (action === 'add' || action === 'replace') {
-              // 添加新目标或替换已完成的目标
-              var newGoal = {
-                id: gu.goalId || ('goal_' + Date.now() + '_' + Math.floor(Math.random()*1000)),
-                type: gu.type || 'power',
-                longTerm: gu.longTerm || gu.goal || '',
-                shortTerm: gu.shortTerm || '',
-                progress: gu.progress || 0,
-                priority: gu.priority || 5,
-                context: gu.context || '',
-                createdTurn: GM.turn,
-                dynamic: true
-              };
-              if (action === 'replace' && gu.goalId) {
-                var idx = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
-                if (idx >= 0) ch.personalGoals[idx] = newGoal;
-                else ch.personalGoals.push(newGoal);
-              } else {
-                ch.personalGoals.push(newGoal);
-              }
-              // 最多3个目标
-              if (ch.personalGoals.length > 3) ch.personalGoals = ch.personalGoals.sort(function(a,b){return (b.priority||5)-(a.priority||5);}).slice(0,3);
-            } else if (action === 'complete') {
-              // 目标达成
-              var gi = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
-              if (gi >= 0) {
-                var completed = ch.personalGoals.splice(gi, 1)[0];
-                if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(ch.name, '达成目标：' + completed.longTerm, '喜', 8);
-                addEB('目标', ch.name + '达成：' + completed.longTerm);
-              }
-            } else {
-              // update: 更新现有目标的短期目标/进度/上下文
-              var existing = gu.goalId ? ch.personalGoals.find(function(g){return g.id===gu.goalId;}) : ch.personalGoals[0];
-              if (existing) {
-                if (gu.shortTerm) existing.shortTerm = gu.shortTerm;
-                if (gu.progress !== undefined) existing.progress = Math.max(0, Math.min(100, gu.progress));
-                if (gu.context) existing.context = gu.context;
-                if (gu.longTerm) existing.longTerm = gu.longTerm;
-              }
-            }
-            // 兼容旧格式
-            ch.personalGoal = ch.personalGoals.length > 0 ? ch.personalGoals[0].longTerm : '';
-            _dbg('[Goal] ' + gu.name + ' ' + action + ': ' + (gu.longTerm || gu.shortTerm || gu.goalId));
-          });
+          p1.goal_updates.forEach(function(gu) { _tmLandGoalUpdate(gu); });
         }
 
         // 6.1: 伏笔/回收系统处理

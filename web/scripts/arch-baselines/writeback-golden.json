@@ -1164,6 +1164,42 @@
           "integrity": 46,
           "loyalty": 71,
           "name": "韩旷",
+          "personalGoal": "整饬河防",
+          "personalGoals": [
+            {
+              "context": "",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "goal_1700000000000_424",
+              "longTerm": "整饬河防",
+              "priority": 9,
+              "progress": 0,
+              "shortTerm": "",
+              "type": "power"
+            },
+            {
+              "context": "河工得倚重",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "goal_1700000000000_424",
+              "longTerm": "入阁拜相",
+              "priority": 7,
+              "progress": 0,
+              "shortTerm": "先成河工",
+              "type": "power"
+            },
+            {
+              "context": "京察在即",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "g-hk-2",
+              "longTerm": "澄清吏治",
+              "priority": 5,
+              "progress": 100,
+              "shortTerm": "先劾贪墨",
+              "type": "power"
+            }
+          ],
           "resources": {
             "fame": 0,
             "hiddenWealth": 0,
@@ -1231,6 +1267,28 @@
           "integrity": 46,
           "loyalty": 25,
           "name": "温体仁",
+          "personalGoal": "独掌内阁大权",
+          "personalGoals": [
+            {
+              "id": "goal_1",
+              "longTerm": "独掌内阁大权",
+              "priority": 8,
+              "progress": 0,
+              "shortTerm": "倾周延儒",
+              "type": "power"
+            },
+            {
+              "context": "",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "goal_7",
+              "longTerm": "报周延儒相倾之仇",
+              "priority": 5,
+              "progress": 15,
+              "shortTerm": "",
+              "type": "revenge"
+            }
+          ],
           "resources": {
             "fame": 0,
             "hiddenWealth": 0,
@@ -1269,6 +1327,8 @@
           "loyalty": 50,
           "name": "周延儒",
           "officialTitle": "侍郎",
+          "personalGoal": "",
+          "personalGoals": [],
           "resources": {
             "gongming": {
               "_derivedScale": 1,
@@ -1301,6 +1361,8 @@
           "faction": "浙党",
           "loyalty": 30,
           "name": "亓诗教",
+          "personalGoal": "",
+          "personalGoals": [],
           "stress": 40
         },
         {
@@ -1665,6 +1727,14 @@
         "不存在的幽灵：密谋"
       ],
       [
+        "目标",
+        "温体仁达成：报东林之仇"
+      ],
+      [
+        "目标",
+        "亓诗教达成：投浙党自保"
+      ],
+      [
         "继承",
         "【浙党】温体仁→周延儒(争立)"
       ],
@@ -1719,6 +1789,50 @@
       [
         "功名",
         "温体仁 因「京察冤狱」失功名 300"
+      ]
+    ],
+    "memory": [
+      [
+        "温体仁",
+        "劾周延儒",
+        "平",
+        5
+      ],
+      [
+        "周延儒",
+        "遭温体仁弹劾",
+        "怒",
+        6
+      ],
+      [
+        "不存在的幽灵",
+        "暗中串联",
+        "平",
+        6
+      ],
+      [
+        "不存在的幽灵",
+        "密谋",
+        "平",
+        5
+      ],
+      [
+        "温体仁",
+        "达成目标：报东林之仇",
+        "喜",
+        8
+      ],
+      [
+        "亓诗教",
+        "达成目标：投浙党自保",
+        "喜",
+        8
+      ],
+      [
+        "亓诗教",
+        "齐党亡国：absorbed——",
+        "悲",
+        8
       ]
     ],
     "ctxRecord": {
@@ -2984,6 +3098,42 @@
           "integrity": 46,
           "loyalty": 71,
           "name": "韩旷",
+          "personalGoal": "整饬河防",
+          "personalGoals": [
+            {
+              "context": "",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "goal_1700000000000_424",
+              "longTerm": "整饬河防",
+              "priority": 9,
+              "progress": 0,
+              "shortTerm": "",
+              "type": "power"
+            },
+            {
+              "context": "河工得倚重",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "goal_1700000000000_424",
+              "longTerm": "入阁拜相",
+              "priority": 7,
+              "progress": 0,
+              "shortTerm": "先成河工",
+              "type": "power"
+            },
+            {
+              "context": "京察在即",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "g-hk-2",
+              "longTerm": "澄清吏治",
+              "priority": 5,
+              "progress": 100,
+              "shortTerm": "先劾贪墨",
+              "type": "power"
+            }
+          ],
           "resources": {
             "fame": 0,
             "hiddenWealth": 0,
@@ -3051,6 +3201,28 @@
           "integrity": 46,
           "loyalty": 25,
           "name": "温体仁",
+          "personalGoal": "独掌内阁大权",
+          "personalGoals": [
+            {
+              "id": "goal_1",
+              "longTerm": "独掌内阁大权",
+              "priority": 8,
+              "progress": 0,
+              "shortTerm": "倾周延儒",
+              "type": "power"
+            },
+            {
+              "context": "",
+              "createdTurn": 24,
+              "dynamic": true,
+              "id": "goal_7",
+              "longTerm": "报周延儒相倾之仇",
+              "priority": 5,
+              "progress": 15,
+              "shortTerm": "",
+              "type": "revenge"
+            }
+          ],
           "resources": {
             "fame": 0,
             "hiddenWealth": 0,
@@ -3089,6 +3261,8 @@
           "loyalty": 50,
           "name": "周延儒",
           "officialTitle": "侍郎",
+          "personalGoal": "",
+          "personalGoals": [],
           "resources": {
             "gongming": {
               "_derivedScale": 1,
@@ -3121,6 +3295,8 @@
           "faction": "浙党",
           "loyalty": 30,
           "name": "亓诗教",
+          "personalGoal": "",
+          "personalGoals": [],
           "stress": 40
         },
         {
@@ -3487,6 +3663,14 @@
         "不存在的幽灵：密谋"
       ],
       [
+        "目标",
+        "温体仁达成：报东林之仇"
+      ],
+      [
+        "目标",
+        "亓诗教达成：投浙党自保"
+      ],
+      [
         "继承",
         "【浙党】温体仁→周延儒(争立)"
       ],
@@ -3541,6 +3725,50 @@
       [
         "功名",
         "温体仁 因「京察冤狱」失功名 300"
+      ]
+    ],
+    "memory": [
+      [
+        "温体仁",
+        "劾周延儒",
+        "平",
+        5
+      ],
+      [
+        "周延儒",
+        "遭温体仁弹劾",
+        "怒",
+        6
+      ],
+      [
+        "不存在的幽灵",
+        "暗中串联",
+        "平",
+        6
+      ],
+      [
+        "不存在的幽灵",
+        "密谋",
+        "平",
+        5
+      ],
+      [
+        "温体仁",
+        "达成目标：报东林之仇",
+        "喜",
+        8
+      ],
+      [
+        "亓诗教",
+        "达成目标：投浙党自保",
+        "喜",
+        8
+      ],
+      [
+        "亓诗教",
+        "齐党亡国：absorbed——",
+        "悲",
+        8
       ]
     ],
     "ctxRecord": {
@@ -3637,7 +3865,7 @@
     }
   },
   "hashes": {
-    "A": "e53cd6290c2f3f95709e23431b3cf7edde9e48feaedc2ae0ab0567577c5377d6",
-    "B": "63c5a69b9ca444a1413d808fb94488bb3725c4cd30eec25f962ee2d8afd9adaa"
+    "A": "fc2c368967c84c9961bbc1a695e65cf2d44a50b8c5409b329e695d7d9c8ca787",
+    "B": "a141632ad66d3ba54f2ff5d9ef1fa34b9b1a982c9d1c595d0fa3f4724d28a83c"
   }
 }

@@ -182,6 +182,10 @@ export function createReconcile(deps) {
     { flag: '_landGongmingGrants', field: 'gongming_grants', land: 'landGongmingGrant', what: 'gongming grants',
       made: function() { return { referee: true }; } },
     { flag: '_landMeritChanges', field: 'merit_changes', land: 'landMeritChange', what: 'merit changes',
+      made: function() { return { referee: true }; } },
+    // 人物·目标（推2b-3 人物七）：回写里 goal_updates 那段抽成了 landGoalUpdate，过回合的回写照旧逐条调。写口这条路另走一段：照编号认人；
+    //   玩家扮的那位不落（目标是他自己定的）；只记一句目标的旧档先记成一个目标再落，不抹；满三个的不立（不截）；成了不记记忆（3.19）
+    { flag: '_landGoalUpdates', field: 'goal_updates', land: 'landGoalUpdate', what: 'goal updates',
       made: function() { return { referee: true }; } }
   ];
   function _applyFlagged(aiOutput, applied, eachRow) {

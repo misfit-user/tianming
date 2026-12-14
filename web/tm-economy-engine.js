@@ -1777,28 +1777,26 @@
     var turns = Math.max(1, Math.ceil(typeof global.turnsForMonths === 'function' ? global.turnsForMonths(months) : months));
     var order = {
       id: 'to_' + GM.turn + '_' + Math.random().toString(36).slice(2, 6),
-      fromAccount: from,
-      toRegion:    spec.toRegion,
-      toAccount:   'regional',
-      amount:      amount,
-      purpose:     spec.purpose || '赈济',
-      status:      'pending',
-      createTurn:  GM.turn,
-      startTurn:   GM.turn + 1,
-      expectedEndTurn: GM.turn + turns,
-      deliveredAmount: 0,
-      processedAmount: 0,
-      lostAmount: 0,
-      lossRate:    0  // 运输损耗
+      fromAccount: from, toRegion: spec.toRegion, toAccount: 'regional',
+      amount: amount, purpose: spec.purpose || '赈济', status: 'pending',
+      createTurn: GM.turn, startTurn: GM.turn + 1, expectedEndTurn: GM.turn + turns,
+      deliveredAmount: 0, processedAmount: 0,
+      lostAmount: 0, lossRate: 0  // 运输损耗
     };
+    if (spec.regionName) order.regionName = spec.regionName;
+    var sink = order.purpose === 'disaster_relief' ? '钱款调拨·赈济' : '钱款调拨';
     var saved = JSON.parse(JSON.stringify(source));
     try {
       var payment = from === 'guoku.money'
-        ? api.trySpendFromGuoku({ amounts: { money: amount }, sinkTag: '钱款调拨', requireFullAmount: true })
-        : api.spendFromNeitang({ money: amount }, '钱款调拨');
+        ? api.trySpendFromGuoku({ amounts: { money: amount }, sinkTag: sink, requireFullAmount: true })
+        : api.spendFromNeitang({ money: amount }, sink);
       var paid = payment && payment.deducted && payment.deducted.money;
       if (paid && typeof paid === 'object') paid = paid.deducted;
       if (!payment || !payment.ok || !Number.isFinite(paid) || Math.abs(paid - amount) > 1e-7) throw new Error('未足额扣款');
+      if (order.purpose === 'disaster_relief' && global.FiscalStatement && global.FiscalStatement.recordFlow) {
+        global.FiscalStatement.recordFlow(source.ledgers.money, from === 'guoku.money' ? 'central' : 'internal',
+          'out', sink, order.id, '赈济·' + (order.regionName || order.toRegion), paid);
+      }
       ensureTransferOrderState();
       GM.transferOrders.push(order);
     } catch (error) {
@@ -1857,6 +1855,8 @@
       } catch (error) {
         restoreTransferObject(target, before); restoreTransferObject(o, orderBefore); throw error;
       }
+      if (processed === 0 && thisDelivery > 0 && global.GuokuEngine && global.GuokuEngine.receiveRelief)
+        global.GuokuEngine.receiveRelief(o);
       if (o.status === 'completed' && typeof addEB === 'function') addEB('财政', '钱款调拨完成：' + o.purpose, { credibility: 'high' });
     });
 

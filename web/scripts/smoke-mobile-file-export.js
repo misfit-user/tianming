@@ -136,7 +136,12 @@ function slotHarness() {
       _buildSaveState: () => ({ GM: { turn: 11 }, P: { name: '完整游戏' } }),
       findScenarioById: () => ({ name: '中文剧本' }), getTSText: () => '秋九月'
     });
+    vm.runInContext(read('tm-post-turn-jobs.js'), h.ctx, { filename: 'tm-post-turn-jobs.js' });
     loadFunction(h.ctx, 'tm-save-lifecycle.js', n => n.type === 'AssignmentExpression' && n.left.name === 'doSaveGame', 'runSave');
+    h.ctx.GM._endTurnCommitPending = true;
+    assert.equal(await h.ctx.runSave(), false);
+    assert.equal(h.calls.length, 0, 'an uncommitted world must not reach the native picker');
+    delete h.ctx.GM._endTurnCommitPending;
     await h.ctx.runSave();
     const data = JSON.parse(h.calls[0].data);
     assert.equal(data.GM.turn, 11); assert.equal(data._saveMeta.scenario, '中文剧本');
@@ -150,6 +155,11 @@ function slotHarness() {
     h.ctx.tianming = { listSaves: async () => ({ success: true, files: [{ name: '旧桌面存档' }] }) };
     h.ctx._tmShowDesktopSavePanel = files => { panel = files; };
     await h.ctx.runSave(); assert.equal(panel[0].name, '旧桌面存档');
+    panel = null;
+    h.ctx.tianming.listSaves = async () => { h.ctx._tmLoadGen = 1; return { success: true, files: [] }; };
+    await h.ctx.runSave();
+    assert.equal(h.ctx._tmLoadGen, 1);
+    assert.equal(panel, null, 'a late list from a previous world must not open the panel');
     assert.equal(h.calls.length, 1);
   });
   console.log(passed + ' PASS / 0 FAIL');

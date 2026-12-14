@@ -103,6 +103,8 @@
 
     for (var i = 0; i < steps.length; i++) {
       var step = steps[i];
+      if (ctx.meta.transaction && typeof _tmEndTurnTransactionCurrent === 'function' && !_tmEndTurnTransactionCurrent(ctx.meta.transaction)) throw new Error('推演期间世界已切换');
+      if ((ctx.signal || ctx.meta.signal || {}).aborted) throw Object.assign(new Error('推演已取消'), {code:'AI_ABORTED'});
       if (TM.Endturn.Timing && typeof TM.Endturn.Timing.mark === 'function') {
         TM.Endturn.Timing.mark(ctx, 'step_start', {
           step: step.name,
@@ -117,7 +119,9 @@
         }
       } catch(_) {}
       var entry = await _runStep(step, ctx);
+      if (ctx.meta.transaction && typeof _tmEndTurnTransactionCurrent === 'function' && !_tmEndTurnTransactionCurrent(ctx.meta.transaction)) throw new Error('推演期间世界已切换');
       log.push(entry);
+      if (entry.ok && step.name === 'ai' && TM.Endturn.Validity && TM.Endturn.Validity.stageNarrative) TM.Endturn.Validity.stageNarrative(ctx);
       if (TM.Endturn.Timing && typeof TM.Endturn.Timing.mark === 'function') {
         TM.Endturn.Timing.mark(ctx, 'step', {
           step: step.name,
@@ -139,7 +143,9 @@
       if (!entry.ok) {
         var policy = step.onError || 'abort';
         var completion=TM.Endturn.Validity;
-        if(step.name!=='prep'&&step.name!=='prepare-commit-barrier'&&completion&&completion.canDefer(ctx,entry.error)){
+        // 真实世界的写入步骤必须尊重 abort；正文只允许独立推演/预览和明确的辅助任务降级。
+        if (entry.retryRejected) policy = 'abort';
+        if (!ctx.meta.transaction && !entry.retryRejected && step.name!=='prep'&&step.name!=='prepare-commit-barrier'&&completion&&completion.canDefer(ctx,entry.error)){
           completion.defer(ctx,step.name,entry.error);entry.deferred=true;policy='continue';
           if(step.name==='systems'&&typeof GM!=='undefined'&&Number(GM.turn)===Number(ctx.meta.turn))GM.turn=Number(ctx.meta.turn)+1; // arch-ok: completion owner advances exactly once when optional settlement exits before the normal turn increment.
         }

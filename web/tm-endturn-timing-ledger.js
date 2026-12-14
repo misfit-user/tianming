@@ -277,6 +277,9 @@
         if (last.failure) extra += '<div>失败类别：' + _esc(labels[last.failure.category] || last.failure.category) + ' · ' + _esc(last.failure.code) + '</div>';
         extra += '<pre style="white-space:pre-wrap;max-height:260px;overflow:auto">' + _esc(JSON.stringify(last.requests || [], null, 2)) + '</pre><small>仅保存本次页面会话的安全元数据；刷新后清除。</small></details>';
       }
+      var validity = root.TM && root.TM.Endturn && root.TM.Endturn.Validity;
+      var uncommitted = validity && validity.rollbackNarrative && validity.rollbackNarrative();
+      if (uncommitted) extra += '<details><summary>回滚前生成的时政记（未生效，仅本页可查看）</summary><pre style="white-space:pre-wrap">' + _esc(uncommitted) + '</pre></details>';
       var lastFailure = _lastFailure();
       if (lastFailure) {
         extra += '<section><h4>最近一次过回合报错</h4><div>' + _esc(lastFailure.at || '') + ' · 第 ' + _esc(lastFailure.turn == null ? '?' : lastFailure.turn) + ' 回合'

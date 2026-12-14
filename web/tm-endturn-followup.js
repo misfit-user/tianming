@@ -1742,6 +1742,7 @@
       //   纯读闭包内既有变量不动状态·内容与原内联一致·尾部新增 O1「天下牵动·因果综述」(W1)两路径同享。
       var _buildSc2FactsCore = function() {
         var _ps = TM.EdictOutcomes ? TM.EdictOutcomes.narrativeFacts(GM, GM.turn) : '';
+        if (TM.TurnLedgerFacts && TM.TurnLedgerFacts.playerNarrative) _ps += TM.TurnLedgerFacts.playerNarrative(GM, GM.turn);
         if (p1) {
           if (shizhengji) _ps += '【时政记(摘要)】' + shizhengji.substring(0, 400) + '\n';
           if (shiluText) _ps += '【实录】' + shiluText + '\n';
@@ -1996,6 +1997,7 @@
                 tpP += 'sc27 审查发现 (修正后再写)：\n' + JSON.stringify(_sc27ReviewResult).slice(0, 1500) + '\n';
                 tpP += '★ 修正方式·anachronisms 列出的时代错乱·写时避免·name_errors 列出的人名·禁止使用·missing_beats·必须在正文中补足·tone_guidance·按此语气写\n\n';
               }
+              if (TM.TurnLedgerFacts && TM.TurnLedgerFacts.playerNarrative) tpP += TM.TurnLedgerFacts.playerNarrative(GM, GM.turn);
               tpP += '在世角色：' + (GM.chars||[]).filter(function(c){return c.alive!==false;}).map(function(c){return c.name;}).slice(0, 30).join('、') + '\n';
               // 2026-07-02:原要求 zhengwen+houren_xishuo 双份同文异体——输出翻倍且两份可能漂移·而 legacy
               //   本就只产一份(zhengwen 与 hourenXishuo 互为别名)·改单份+字数随场景数伸缩·

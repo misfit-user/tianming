@@ -1724,6 +1724,16 @@ function _ltApplyFormalPolicyOnDelivery(letter) {
   var text = String(letter.content || '').trim();
   if (!text) return null;
   letter._policyApplyAttempted = true;
+  // 自动传递的是原诏副本。仅剔除该诏已足额实拨的原款；手写书信和其余条款照常办理。
+  if (letter._autoFromEdict && letter._edictId && Array.isArray(GM._edictTracker)) {
+    var owner = GM._edictTracker.find(function(t) { return t && t.id === letter._edictId; });
+    if (owner && Array.isArray(owner._reliefReceipts) && text === '【' + owner.category + '】' + owner.content) {
+      text = owner.content.split(/[。；;！!\n]/).map(function(s){return s.trim();}).filter(Boolean).filter(function(s,i){
+        return !owner._reliefReceipts.some(function(r){return r.index===i && r.command===s;});
+      }).join('。');
+      if (!text) return null;
+    }
+  }
   var parser = (typeof EdictParser !== 'undefined') ? EdictParser : null;
   if (!parser || typeof parser.tryExecute !== 'function') {
     _ltUpdateEdictTrackerForLetter(letter, 'delivered', null);

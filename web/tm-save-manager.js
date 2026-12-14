@@ -101,14 +101,23 @@ var SaveManager = {
     }
 
     try {
+    // 不等待活动回合完成再悄悄另存：点击时世界必须与实际写入相同。
+    var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : null;
+    function current() {
+      return !GM._endTurnCommitPending && !GM._endTurnBusy && !globalThis._tmWorldRollbackActive &&
+        (!lease || _tmWorldLeaseCurrent(lease));
+    }
+    if (!current()) { toast('回合尚未提交，请待结算完成后再保存。'); return false; }
     // 读档 hydration 未完成时不得构造一个时序不确定的存档快照。
     if (typeof _tmAwaitLoadBarrier === 'function') await _tmAwaitLoadBarrier();
     // 等待保存所需后台任务；序列化只发生在隔离快照上。
+    if (!current()) return false;
     if (typeof _awaitPostTurnJobsForSave === 'function') await _awaitPostTurnJobsForSave();
+    if (!current()) return false;
 
     var _sc = typeof findScenarioById === 'function' ? findScenarioById(GM.sid) : null;
     if (typeof _buildSaveState !== 'function') throw new Error('存档快照构造器未就绪');
-    var gameState = _buildSaveState({ format: 'idb' });
+    var gameState = _buildSaveState({ format: 'idb', detach: true });
     // 打上存档版本号，避免旧存档被误判为 v1 触发全链迁移
     if (typeof SaveMigrations !== 'undefined' && typeof SaveMigrations.stamp === 'function') {
       SaveMigrations.stamp(gameState);
@@ -126,7 +135,8 @@ var SaveManager = {
     // 写入 IndexedDB（异步）·返回 Promise 让调用方等待 commit 再刷新 UI(修两次保存才生效 bug)
     var slotKey = 'slot_' + slotId;
     console.log('[saveToSlot] 保存到:', slotKey, 'IDB available:', TM_SaveDB.isAvailable());
-    return await TM_SaveDB.save(slotKey, gameState, meta).then(function(ok) {
+    return await TM_SaveDB.save(slotKey, gameState, meta, { writeGuard: current }).then(function(ok) {
+      if (!current()) return ok === true;
       console.log('[saveToSlot] 保存结果:', ok);
       if (ok === true) {
         toast('\u2705 \u5DF2\u4FDD\u5B58\u5230\u69FD\u4F4D ' + (slotId + 1));
@@ -143,14 +153,49 @@ var SaveManager = {
     }
   },
 
+  // 只允许替换还在读字节的请求。一旦开始换世界，必须等这一笔 fullLoadGame 完成。
+  beginRead: function(key, spinner) {
+    var manager = this, previous = this.pendingRead;
+    function blocked() {
+      return !!(globalThis._tmActiveLoadTransaction || globalThis._tmWorldRollbackActive ||
+        typeof GM !== 'undefined' && GM && (GM._endTurnBusy || GM._endTurnCommitPending));
+    }
+    if (blocked() || previous && (previous.applying || previous.key === key && previous.current())) return null;
+    if (previous) previous.finish();
+    var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : null;
+    var read = {
+      key: key, applying: false,
+      current: function() {
+        return manager.pendingRead === read && !blocked() && (!lease || _tmWorldLeaseCurrent(lease));
+      },
+      claim: function() {
+        if (read.applying || !read.current()) return false;
+        read.applying = true;
+        return true;
+      },
+      finish: function() {
+        if (manager.pendingRead !== read) return;
+        var hide = spinner && (read.applying || read.current());
+        manager.pendingRead = null;
+        if (hide) hideLoading();
+      }
+    };
+    manager.pendingRead = read;
+    return read;
+  },
+
   // 从指定槽位加载游戏（异步）
   loadFromSlot: async function(slotId) {
     if (slotId < 0 || slotId >= this.maxSlots) { toast('无效的存档槽位'); return false; }
 
     var slotKey = 'slot_' + slotId;
-    console.log('[loadFromSlot] 尝试加载:', slotKey, 'IDB available:', TM_SaveDB.isAvailable());
-    showLoading('展卷中……', 30);
-    return TM_SaveDB.load(slotKey).then(async function(record) {
+    var read = this.beginRead(slotKey, true);
+    if (!read) return false;
+    try {
+      console.log('[loadFromSlot] 尝试加载:', slotKey, 'IDB available:', TM_SaveDB.isAvailable());
+      showLoading('展卷中……', 30);
+      var record = await TM_SaveDB.load(slotKey);
+      if (!read.current()) return false;
       console.log('[loadFromSlot] 加载结果:', record ? ('有数据, keys:' + Object.keys(record).join(',')) : 'null');
       // 真空槽（IndexedDB 无此记录）唯一判据 = TM_SaveDB.load 返回 null。
       // record 存在即「有记录」：gameState 缺失/为 null（含解出合法 JSON null）/形状损坏一律报损，
@@ -173,8 +218,9 @@ var SaveManager = {
       var saveWrapper = { gameState: record.gameState };
       if (typeof SaveMigrations !== 'undefined') saveWrapper = SaveMigrations.run(saveWrapper);
 
+      if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
-        await fullLoadGame(saveWrapper, { source: 'slot-' + slotId });
+        if (await fullLoadGame(saveWrapper, { source: 'slot-' + slotId }) === false) return false;
       } else {
         var gs = record.gameState;
         GM = deepClone(gs.GM || gs);
@@ -190,10 +236,10 @@ var SaveManager = {
       toast('已加载：' + (record.name || '存档'));
       if (typeof closeSaveManager === 'function') closeSaveManager();
       return true;
-    }).catch(function(e) {
-      toast('加载失败：' + e.message);
+    } catch (e) {
+      if (read.applying || read.current()) toast('加载失败：' + e.message);
       return false;
-    }).finally(function() { hideLoading(); });
+    } finally { read.finish(); }
   },
 
   // 删除指定槽位
@@ -821,9 +867,8 @@ function loadSaveSlot(slotId) {
     okText: '启封御览',
     onOk: function() {
       toast('史官正在抄录副本……');
-      setTimeout(function() {
-        SaveManager.loadFromSlot(slotId); // provider closes the view only after successful load
-      }, 300);
+      // 确认即取得读取权；延迟另起请求会反过来覆盖玩家随后选择的卷。
+      return SaveManager.loadFromSlot(slotId);
     }
   });
 }
@@ -834,19 +879,23 @@ function loadPreEndturnSnapshot() {
     title: '启封过回合前快照？',
     bodyHtml: '回到本回合<span class="rice-paper-emphasis">推演开始前</span>·诏令/批复/对话/调动保留·AI 推演需重新执行。',
     okText: '启封御览',
-    onOk: function() {
+    onOk: async function() {
       toast('史官正在抄录副本……');
       if (typeof TM_SaveDB === 'undefined' || typeof fullLoadGame !== 'function') {
         toast('存档系统未就绪');
         return;
       }
-      TM_SaveDB.load('pre_endturn').then(async function(record) {
+      var read = SaveManager.beginRead('pre_endturn');
+      if (!read) return;
+      try {
+        var record = await TM_SaveDB.load('pre_endturn');
+        if (!read.current()) return;
         var _preCheck = (typeof _validatePreEndturnSnapshot === 'function')
           ? _validatePreEndturnSnapshot(record, null, false)
           : { ok: false, reason: 'validator-missing' };
         if (_preCheck.ok) {
           try {
-            await fullLoadGame({ gameState: record.gameState }, { source: 'pre-endturn' });
+            if (!read.claim() || await fullLoadGame({ gameState: record.gameState }, { source: 'pre-endturn' }) === false) return;
             try { localStorage.removeItem('tm_pre_endturn_mark'); } catch(_){}
             toast('已恢复至过回合前·第' + _preCheck.turn + '回合');
             closeSaveManager();
@@ -857,7 +906,9 @@ function loadPreEndturnSnapshot() {
         } else {
           toast('过回合前快照校验失败（' + _preCheck.reason + '）·未恢复');
         }
-      }).catch(function(e) { toast('恢复失败：' + (e && e.message || e)); });
+      } catch (e) {
+        if (read.current()) toast('恢复失败：' + (e && e.message || e));
+      } finally { read.finish(); }
     }
   });
 }

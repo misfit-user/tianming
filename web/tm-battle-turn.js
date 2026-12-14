@@ -7,7 +7,24 @@
 (function () {
   'use strict';
   var pending = [];   // 本回合延后的玩家势力战斗
-  var activeRun = null, activeGame = null;
+  var activeRun = null, activeGame = null, activeLease = null;
+
+  // 回滚会在同一个 GM 对象上替换世界内容；仅比较 GM 引用会把上次待裁带到重试。
+  function queueLease(g) {
+    var w = W() || {};
+    return { game: g, project: w.P, gen: w._tmLoadGen || 0, campaign: g._campaignId, timeline: g._timelineId };
+  }
+  function current(lease) {
+    var w = W() || {}, g = lease && lease.game;
+    return !!g && (!w.GM || w.GM === g) && w.P === lease.project && (w._tmLoadGen || 0) === lease.gen &&
+      g._campaignId === lease.campaign && g._timelineId === lease.timeline;
+  }
+  function restoreAfterRollback(g) {
+    pending = pending.filter(function(item) { return item.game !== g; });
+    if (activeGame === g) { activeGame = null; activeLease = null; activeRun = null; }
+    // 只认事务已恢复的持久化镜像，重绑人物与军队引用。不能对战号永久拉黑，也不能在回滚时结算。
+    if (Array.isArray(g._pendingAbstractBattles)) g._pendingAbstractBattles.slice().forEach(function(br) { maybeDefer(br, g); });
+  }
 
   function W() { return (typeof window !== 'undefined') ? window : null; }
   function enabled(GM) { return !!(GM && (typeof GM._yujiaQinzheng === 'boolean' ? GM._yujiaQinzheng : (GM.settings && GM.settings.yujiaQinzheng))); }
@@ -51,15 +68,15 @@
     var ms = W() && W().MilitarySystems;
     if (ms && ms.ensureBattleId) ms.ensureBattleId(br, GM);
     if (ms && ms.findSettledBattle && ms.findSettledBattle(br, GM)) return false;
-    if (pending.some(function(item) { return item.game === GM && sameBattle(item.battleResult, br); })) return true;
+    if (pending.some(function(item) { return item.game === GM && current(item.lease) && sameBattle(item.battleResult, br); })) return true;
     var prov = (pArmies[0] && (pArmies[0].location || pArmies[0].garrison)) || '';
-    pending.push({ battleResult: br, playerArmies: pArmies, enemyArmies: eArmies, provinceName: prov, game: GM });
+    pending.push({ battleResult: br, playerArmies: pArmies, enemyArmies: eArmies, provinceName: prov, game: GM, lease: queueLease(GM) });
     try { GM._pendingAbstractBattles = GM._pendingAbstractBattles || []; if (!GM._pendingAbstractBattles.some(function(old) { return sameBattle(old, br); })) GM._pendingAbstractBattles.push(br); } catch (e) { try { window.TM && TM.errors && TM.errors.captureSilent(e, 'battle-turn:queue-abstract-battle'); } catch (_) {} }   // ★持久化镜像(随存档)·会战阶段中断也不丢→recoverPending 抽象兜底
     return true;
   }
   function dropPersisted(GM, br) { try { var arr = GM && GM._pendingAbstractBattles; if (Array.isArray(arr)) { for (var i = arr.length - 1; i >= 0; i--) if (sameBattle(arr[i], br)) arr.splice(i, 1); } } catch (e) {} }
   function recoverPending(GM) {   /* 排空持久化残留(上回合会战阶段中断遗留)→抽象兜底落地·该战不丢 */
-    if (activeRun && activeGame === GM) return;
+    if (activeRun && activeGame === GM && current(activeLease)) return;
     var arr = GM && GM._pendingAbstractBattles;
     if (Array.isArray(arr)) arr.slice().forEach(function(br) { try { var r = applyReal(br, GM); if (!r || r.ok !== false) dropPersisted(GM,br); } catch (e) { if (W() && W().console) W().console.warn('[会战恢复] 尚未落地，保留待恢复战果', e); } });
   }
@@ -483,18 +500,23 @@
   /* 会战阶段:逐场处理延后队列(管线 step 调·flag 关时 pending 恒空=no-op) */
   function runPending(GM) {
     GM = GM || (W() && W().GM);
-    if (activeRun && activeGame === GM) return activeRun;
+    if (!GM || (W() && W().GM && W().GM !== GM)) return Promise.resolve();
+    if (activeRun && activeGame === GM && current(activeLease)) return activeRun;
+    var lease = queueLease(GM);
+    function live() { return current(lease); }
     if (!pending.length) { recoverPending(GM); return _offerObserve(GM); }   // 无新战仍排空持久化残留→抽象兜底·再offer他方战事旁观(O12)
-    var queue = pending.splice(0).filter(function(item) { return !item.game || item.game === GM; });
+    var queue = pending.splice(0).filter(function(item) { return item.game === GM && current(item.lease); });
     var w = W();
     var reports = [];   // 会战战报小结(整编归伍·informational)累计
     var _learn = (w && w.TMArmyUnits && typeof w.TMArmyUnits.learnUnknownTypes === 'function')
-      ? Promise.resolve().then(function () { return w.TMArmyUnits.learnUnknownTypes(GM); }).catch(function () {})   // ★第4层:会战前补学生僻兵种(次级LLM记忆化·flag-gated·无key/无生僻则no-op)→兵牌tacClass精确
+      ? Promise.resolve().then(function () { if (live()) return w.TMArmyUnits.learnUnknownTypes(GM); }).catch(function () {})   // ★第4层:会战前补学生僻兵种(次级LLM记忆化·flag-gated·无key/无生僻则no-op)→兵牌tacClass精确
       : Promise.resolve();
     var run = queue.reduce(function (chain, item) {
       return chain.then(function () {
+        if (!live()) return;
         var preS = {}; (item.playerArmies || []).forEach(function (a) { if (a) preS[a.id] = Math.max(0, +(a.soldiers || a.strength || 0) || 0); });   // 战前兵力快照→算战损
         return Promise.resolve().then(function () {
+          if (!live()) return;
           var pf = playerFaction(GM), ef = (item.enemyArmies[0] && item.enemyArmies[0].faction) || '敌军';
           var band = (w.TMBattleResolve) ? w.TMBattleResolve.predictBattleBand(item.playerArmies, item.enemyArmies, { GM: GM }) : null;
           /* O11 出兵预勾:领军(御驾所在/首军)军卡「若接战」三态——always→免临场请旨径入战术·delegate→径庙算·未设→临场 modal */
@@ -504,6 +526,7 @@
             : _stance === 'delegate' ? Promise.resolve({ choice: 'delegate', strategy: null })
             : promptCombatChoice(item, band);
           return _pick.then(function (pick) {
+            if (!live()) return;
             var choice = (pick && pick.choice) || 'delegate', strategy = pick && pick.strategy;
             if (choice !== 'fight' || !item.enemyArmies.length || !w.TMBattleAdapter || !w.TMBattleEmbed || !w.TMBattleResolve) {
               return applyDelegate(item, strategy, GM);                 // 委之(方略拨原结果)/件缺→落地
@@ -513,6 +536,7 @@
               emperorArmyId: emperorArmyId(GM, item.playerArmies)
             });
             return w.TMBattleEmbed.launch(cfg).then(function (tac) {
+              if (!live()) return;
               if (!tac || tac.error || !/^(win|loss|draw)$/.test(tac.outcome || '') || !Array.isArray(tac.units)) return applyDelegate(item, null, GM); // 放弃/启动错误不是战败；回原庙算
               var br = w.TMBattleResolve.tacticalToBattleResult(tac, {
                 playerArmies: item.playerArmies, enemyArmies: item.enemyArmies, band: band,
@@ -524,12 +548,14 @@
             });
           });
         }).catch(function (e) {
+          if (!live()) return;
           return applyDelegate(item, null, GM);                          // 单场出错尝试原庙算；仍失败则保留存档镜像
-        }).then(function (result) { if (!result || result.ok !== false) { dropPersisted(GM, item.battleResult); _collectReport(reports, item, preS, GM); } });
+        }).then(function (result) { if (live() && (!result || result.ok !== false)) { dropPersisted(GM, item.battleResult); _collectReport(reports, item, preS, GM); } });
       });
-    }, _learn).then(function () { return showBattleReport(reports, GM); }).then(function () { return _offerObserve(GM); });
-    var tracked = run.then(function() { if (activeRun === tracked) { activeRun = null; activeGame = null; } recoverPending(GM); }, function(error) { if (activeRun === tracked) { activeRun = null; activeGame = null; } throw error; });
-    activeRun = tracked; activeGame = GM; return tracked;
+    }, _learn).then(function () { if (live()) return showBattleReport(reports, GM); }).then(function () { if (live()) return _offerObserve(GM); });
+    function release() { if (activeRun === tracked) { activeRun = null; activeGame = null; activeLease = null; } }
+    var tracked = run.then(function() { release(); if (live()) recoverPending(GM); }, function(error) { release(); throw error; });
+    activeRun = tracked; activeGame = GM; activeLease = lease; return tracked;
   }
 
   /* 包裹单一咽喉 MilitarySystems.applyBattleResult(bulletproof·幂等) */
@@ -555,7 +581,7 @@
   var API = {
     enabled: enabled,
     runPending: runPending, installHook: installHook, maybeDefer: maybeDefer, applyDelegate: applyDelegate,
-    recoverPending: recoverPending, emperorArmyId: emperorArmyId, emperorName: emperorName,
+    recoverPending: recoverPending, restoreAfterRollback: restoreAfterRollback, emperorArmyId: emperorArmyId, emperorName: emperorName,
     replenishQuote: replenishQuote, applyReplenish: applyReplenish,
     retreatTarget: retreatTarget, _postBattleRetreat: _postBattleRetreat,
     _snapshotObserve: _snapshotObserve, _observePending: function () { return observePending; }, _clearObserve: function () { observePending.length = 0; },

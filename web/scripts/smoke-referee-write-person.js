@@ -5,12 +5,14 @@
 // 断言世界真的变了、回执写的是落账以后的实数、落了的那笔记在它办的那件下；心性照轻重折成增减，到 0、100 为止，一笔照落账的上限，
 // 同件同向先不落；认不出、已殁、没编号又同名、玩家所扮的人的忠诚正统、压力那本没装上、写错写漏的都不落，世界原样。
 // 同名而各有编号的照编号落到那一位身上（落账不照名字模糊找）。立场（人物二）照写，写口不过来源闸，过回合的回写照旧过。
+// 行止（人物三）照行路那本落：两头都在舆图上的上路、约几日到，同一块地里的直接到；已在那里、已在途中的没有改动；
+// 玩家所扮的人、舆图上认不出的去处、赴任与约见途中的、在途而去处就在脚下的都不落。
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
-const BEFORE = ['tm-utils.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
+const BEFORE = ['tm-utils.js', 'tm-map-route-days.js', 'tm-map-locations.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
   'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
-  'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js'];
+  'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js', 'tm-hongyan-office.js'];
 // 压力那本（tm-mechanics.js 的 StressSystem）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤）之后
 const AFTER = ['tm-mechanics.js', 'tm-referee-writes.js', 'tm-referee-write-person.js'];
 
@@ -56,6 +58,26 @@ function load(url) {
   return c;
 }
 const person = (c, id) => c.GM.chars.find((ch) => ch.id === id);
+// 行止的舆图（同行路那支的样子，加一块沈阳）：沈阳—顺天—保定—开封—应天—广州一条线；「东南」是粗区（应天、广州）
+const lineMap = () => ({
+  locationBindingContract: { schema: 'source-text-location-v2', revision: 1, courtCharacterId: 'c-zyj', courtFactionId: 'f-ming', courtStartRegionId: 'r-bj', exactAreaPriority: true },
+  regions: [
+    { id: 'r-sy', name: '沈阳', geographicCenter: [123.43, 41.8], neighbors: ['r-bj'] },
+    { id: 'r-bj', name: '顺天府', geographicCenter: [116.4, 39.9], neighbors: ['r-sy', 'r-bd'] },
+    { id: 'r-bd', name: '保定府', geographicCenter: [115.47, 38.87], neighbors: ['r-bj', 'r-kf'] },
+    { id: 'r-kf', name: '开封府', geographicCenter: [114.3, 34.8], neighbors: ['r-bd', 'r-nj'] },
+    { id: 'r-nj', name: '应天府', geographicCenter: [118.78, 32.06], neighbors: ['r-kf', 'r-gz'] },
+    { id: 'r-gz', name: '广州府', geographicCenter: [113.26, 23.13], neighbors: ['r-nj'] }
+  ],
+  locationAreas: [{ text: '东南', regionIds: ['r-nj', 'r-gz'] }],
+  locationAliases: []
+});
+function withMap(c) {
+  c.GM.mapData = lineMap();
+  const at = { 'c-zyj': '顺天府', 'c-ycw': '保定府', 'c-wz1': '开封府', 'c-wz2': '沈阳', 'c-htj': '沈阳', 'c-nhc': '沈阳', 'c-wzy': '顺天府' };
+  c.GM.chars.forEach((ch) => { ch.location = at[ch.id] || '顺天府'; });
+  return c;
+}
 const mind = (items) => items.map(([what, dir, degree]) => ({ what, dir, degree }));
 // 测试自备的「查」（正式的查的工具是推3 的事）：给模型看一样东西的现值，记进这条对话看过的
 function peek(c) {
@@ -73,7 +95,7 @@ function direct(c) {
   let seq = 0, round = 0;
   const lookAll = () => {
     const ctx = { seen: book.bind('look' + (++round), round) };
-    c.GM.chars.forEach((ch) => R.Writes.show(ctx, 'mind:' + (ch.id || ch.name)));
+    c.GM.chars.forEach((ch) => { R.Writes.show(ctx, 'mind:' + (ch.id || ch.name)); R.Writes.show(ctx, 'where:' + (ch.id || ch.name)); });
   };
   const call = (input) => {
     const tool = w.tools.find((t) => t.name === 'person');
@@ -196,7 +218,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻'], ['忠诚', '降', '轻']]) }), [false, false, '忠诚写了两样，一样只写一回，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '涨', '轻']]) }), [false, false, '忠诚往哪边动写「升」或「降」，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '大']]) }), [false, false, '写了忠诚升，要写动多少：轻、中、重、极之一，这笔不落']);
-    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场之一，这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止之一，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), reason: ' ' }), [false, false, '缺缘由，这笔不落']);
     need(snap(c) === before, '不落的世界不动');
     // 没编号、只一位叫这个的旧档人物照全名落
@@ -231,6 +253,84 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ who: '袁崇焕', kind: '立场', stance: '主款', items: mind([['忠诚', '升', '轻']]) }), [false, false, '立场不写 items（items 是心性写的），这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), stance: '主款' }), [false, false, '心性不写 stance（stance 是立场写的），这笔不落']);
     need(snap(c) === before, '不落的世界不动');
+  });
+
+  await test('行止经写口落账：两头都在舆图上的上路，约几日到照行路那本算；同一块地里的直接到；在途的改道；各方的人一样落，现值、账簿跟着变', async () => {
+    const c = withMap(load());
+    const d = direct(c);
+    const days = c.calcLetterDays('保定府', '广州府', 'normal');
+    need(days > 10, '保定到广州要走些日子：' + days);
+    eq(d.now('where:c-ycw'), '袁崇焕（明·蓟辽督师）〔c-ycw〕：在保定府');
+    eq(d.said({ who: '袁崇焕', kind: '行止', to: '广州府', reason: '奉诏南下督粤' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·自保定府动身赴广州府，约 ' + days + ' 日到；路上逐日走，到了另有播报。\n记在 m1「甲」下。']);
+    const y = person(c, 'c-ycw');
+    eq([y.location, y._travelTo, y._travelFrom, y._travelRemainingDays], ['保定府', '广州府', '保定府', days]);
+    eq(d.now('where:c-ycw'), '袁崇焕（明·蓟辽督师）〔c-ycw〕：在保定府，正往广州府，约剩 ' + days + ' 日');
+    // 后金的人在同一块地里挪：直接到
+    eq(d.said({ who: '皇太极', kind: '行止', to: '沈阳·汗宫', reason: '升殿' }),
+      [true, true, '皇太极（后金·大汗）〔c-htj〕·自沈阳即刻到沈阳·汗宫（同在一块地，不算路程）。\n记在 m1「甲」下。']);
+    eq(person(c, 'c-htj').location, '沈阳·汗宫');
+    need(!('_travelTo' in person(c, 'c-htj')), '同一块地里挪动不上路');
+    // 在途的改道：从现在所在重走，原来那一程作罢
+    c._tmMoveCharToward(person(c, 'c-wz1'), '广州府', '');
+    const back = c.calcLetterDays('开封府', '顺天府', 'normal');
+    eq(d.said({ who: 'c-wz1', kind: '行止', to: '顺天府', reason: '召还' }),
+      [true, true, '王忠（明·知县）〔c-wz1〕·自开封府动身赴顺天府，约 ' + back + ' 日到（原往广州府那一程作罢）；路上逐日走，到了另有播报。\n记在 m1「甲」下。']);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.who.id, e.kind, e.from, e.to, e.row]), [
+      ['c-ycw', '行止', { at: '保定府', go: '' }, { at: '保定府', go: '广州府', days: days }, { name: '袁崇焕', reason: '奉诏南下督粤', characterId: 'c-ycw', new_location: '广州府' }],
+      ['c-htj', '行止', { at: '沈阳', go: '' }, { at: '沈阳·汗宫', go: '', days: null }, { name: '皇太极', reason: '升殿', characterId: 'c-htj', new_location: '沈阳·汗宫' }],
+      ['c-wz1', '行止', { at: '开封府', go: '广州府' }, { at: '开封府', go: '顺天府', days: back }, { name: '王忠', reason: '召还', characterId: 'c-wz1', new_location: '顺天府' }]]);
+    // 下狱的人押送照写，现值写着下狱
+    person(c, 'c-wz2')._imprisoned = true;
+    eq(d.now('where:c-wz2'), '王忠（后金·牛录额真）〔c-wz2〕：在沈阳；下狱');
+    eq(d.said({ who: 'c-wz2', kind: '行止', to: '顺天府', reason: '押赴京师' })[1], true);
+    eq(person(c, 'c-wz2')._travelTo, '顺天府');
+  });
+
+  await test('行止没有改动的：已在那里、已在粗区里、已在赴那里途中，世界原样', async () => {
+    const c = withMap(load());
+    const d = direct(c);
+    person(c, 'c-wz1').location = '应天府';
+    c._tmMoveCharToward(person(c, 'c-htj'), '保定府', '');
+    const left = person(c, 'c-htj')._travelRemainingDays;
+    const before = snap(c);
+    eq(d.said({ who: '袁崇焕', kind: '行止', to: '保定府' }), [true, false, '袁崇焕（明·蓟辽督师）〔c-ycw〕已在保定府，没有改动']);
+    eq(d.said({ who: 'c-wz1', kind: '行止', to: '东南' }), [true, false, '王忠（明·知县）〔c-wz1〕已在应天府，没有改动']);
+    eq(d.said({ who: '皇太极', kind: '行止', to: '保定府' }), [true, false, '皇太极（后金·大汗）〔c-htj〕已在赴保定府途中（约剩 ' + left + ' 日），没有改动']);
+    need(snap(c) === before, '没有改动的世界不动');
+  });
+
+  await test('行止不落的：玩家所扮的人、舆图上认不出、赴任与约见途中、在途而去处就在脚下、已殁、没写去处、写得太长、写了别种的参数，世界原样', async () => {
+    const c = withMap(load());
+    const d = direct(c);
+    Object.assign(person(c, 'c-wz2'), { _travelTo: '顺天府', _travelFrom: '沈阳', _travelAssignPost: '兵部/尚书', _travelRemainingDays: 5 });
+    Object.assign(person(c, 'c-wz1'), { _travelTo: '应天府', _travelFrom: '开封府', _travelRemainingDays: 6, _localTravelRef: { planId: 'p1', journeyId: 'j1', role: 'actor' } });
+    c._tmMoveCharToward(person(c, 'c-htj'), '保定府', '');
+    const before = snap(c);
+    const go = (input) => d.said(Object.assign({ kind: '行止' }, input));
+    eq(go({ who: '朱由检', to: '保定府' }), [false, false, '朱由检（明·皇帝）〔c-zyj〕是玩家所扮的人，所在由玩家自己定（回写的规矩），这笔不落']);
+    eq(go({ who: '袁崇焕', to: '太行山·忠义寨' }), [false, false, '舆图上认不出「太行山·忠义寨」：写舆图上的地名（府、州、县、关隘……）。认不出的落账即刻到、不走路，这笔不落']);
+    eq(go({ who: 'c-wz2', to: '保定府' }), [false, false, '王忠（后金·牛录额真）〔c-wz2〕正赴任兵部尚书（往顺天府），这一程归任官那本管，到了就任；改任、召回归人事。这笔不落']);
+    eq(go({ who: 'c-wz1', to: '保定府' }), [false, false, '王忠（明·知县）〔c-wz1〕正往应天府（赴约见），这一程归约见、任官那本管。这笔不落']);
+    eq(go({ who: '皇太极', to: '沈阳' }), [false, false, '皇太极（后金·大汗）〔c-htj〕正往保定府，「沈阳」就在脚下：落账只改所在、止不住往保定府那一程，止步还没有写法。这笔不落']);
+    eq(go({ who: '努尔哈赤', to: '顺天府' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，行止不落']);
+    eq(go({ who: '袁崇焕', to: ' ' }), [false, false, '行止要写 to：去哪（舆图上的地名）。这笔不落']);
+    eq(go({ who: '袁崇焕', to: '保定府'.repeat(11) }), [false, false, '去处写地名（30 字以内），为什么去写进缘由。这笔不落']);
+    eq(go({ who: '袁崇焕', to: '开封府', stance: '主战' }), [false, false, '行止不写 stance（stance 是立场写的），这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), to: '开封府' }), [false, false, '心性不写 to（to 是行止写的），这笔不落']);
+    need(snap(c) === before, '不落的世界不动');
+  });
+
+  await test('行止直接到的照实说为什么不走路：玩家定了调动即刻抵达、此局没有舆图（没有舆图的不查去处认不认得）', async () => {
+    const c = withMap(load());
+    c.GM._playerDirectives = [{ type: 'rule', content: '人事调动即刻抵达' }];
+    eq(direct(c).said({ who: '袁崇焕', kind: '行止', to: '广州府' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·自保定府即刻到广州府（玩家定了调动即刻抵达）。\n记在 m1「甲」下。']);
+    const bare = load();
+    person(bare, 'c-ycw').location = '宁远';
+    eq(direct(bare).said({ who: '袁崇焕', kind: '行止', to: '太行山·忠义寨' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·自宁远即刻到太行山·忠义寨（此局没有舆图，不算路程）。\n记在 m1「甲」下。']);
+    eq(person(bare, 'c-ycw').location, '太行山·忠义寨');
   });
 
   console.log('[smoke-referee-write-person] ' + pass + ' pass / ' + fail + ' fail');

@@ -286,6 +286,38 @@ assert(y.regionId === 'r-bd', '有的地方写所在地不同步（关前提）'
 tick(10);
 assert(y.regionId === 'r-kf', '过一回合就对齐了');
 
+console.log('八、只算不写：先算的就是真走的');
+// 裁判的写口「行止」落之前先照 _tmPlanCharMove 算一遍（判已在那里、已在途中），落账走 _tmMoveCharToward：两样说的得是一回事
+const people = () => JSON.stringify({ chars: sandbox.GM.chars, all: sandbox.GM.allCharacters });
+function planThenMove(label, setup, to, opts, expect) {
+  sandbox.GM = world();
+  const y = who('袁崇焕');
+  setup(y);
+  const before = people();
+  const plan = sandbox._tmPlanCharMove(y, to, opts);
+  assert(people() === before, label + '：只算不写，人没动');
+  assert(expect(plan), label + '：算出 ' + JSON.stringify(plan));
+  const r = sandbox._tmMoveCharToward(y, to, '', opts);
+  if (plan.how === 'traveling') assert(r === 'traveling' && y._travelTo === plan.to && y._travelFrom === plan.from && y._travelRemainingDays === plan.days, label + '：真走照算的上路');
+  else if (plan.how === 'arrived') assert(r === 'arrived' && y.location === plan.landing, label + '：真走照算的落脚（' + y.location + '）');
+  else assert(r === 'traveling' && people() === before, label + '：已在途中，真走也不动');
+}
+planThenMove('两头都在地图上', () => {}, '广州府', undefined, (p) => p.how === 'traveling' && p.days === total && p.from === '蓟州·三屯营');
+planThenMove('目的地是粗区', () => {}, '东南', undefined, (p) => p.how === 'traveling' && p.target === '应天府');
+planThenMove('同一地块', () => {}, '顺天府', undefined, (p) => p.how === 'arrived' && p.why === 'same' && p.landing === '顺天府');
+planThenMove('已在粗区里', (y) => { y.location = '应天府'; }, '东南', undefined, (p) => p.how === 'arrived' && p.why === 'same' && p.landing === '应天府');
+planThenMove('目的地对不上地图', () => {}, '太行山·忠义寨', undefined, (p) => p.how === 'arrived' && p.why === 'unmapped');
+planThenMove('明说在途的', () => {}, '太行山·忠义寨', { traveling: true }, (p) => p.how === 'traveling' && p.days === 20);
+planThenMove('不是地方的字眼', (y) => { y.location = '保定府'; }, '军中', undefined, (p) => p.how === 'arrived' && p.landing === '保定府·军中');
+planThenMove('原无所在', (y) => { y.location = ''; }, '广州府', undefined, (p) => p.how === 'arrived' && p.why === 'nowhere');
+planThenMove('已在赴同一处途中', (y) => { sandbox._tmMoveCharToward(y, '广州府', ''); tick(10); }, '广州府', undefined, (p) => p.how === 'onway');
+planThenMove('赴任途中', (y) => { y._travelTo = '保定府'; y._travelAssignPost = '兵部/尚书'; y._travelRemainingDays = 5; }, '广州府', undefined, (p) => p.how === 'arrived' && p.why === 'post');
+sandbox.GM = world({ _playerDirectives: [{ type: 'rule', content: '人事调动即刻抵达' }] });
+y = who('袁崇焕');
+assert(sandbox._tmPlanCharMove(y, '广州府').why === 'instant', '玩家定了即刻抵达：算出来是即刻到');
+sandbox.GM = { turn: 5, _capital: '北京', chars: [{ name: '甲', alive: true, location: '宁远' }], _turnReport: [] };
+assert(sandbox._tmPlanCharMove(sandbox.GM.chars[0], '顺天府').why === 'nomap', '没有地图的剧本：算出来是没有舆图、直接到');
+
 if (failed) {
   console.log('FAIL smoke-character-region-travel: ' + failed + ' 处失败');
   process.exit(1);

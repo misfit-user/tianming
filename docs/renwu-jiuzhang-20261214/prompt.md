@@ -325,7 +325,7 @@
 
 ## 六、接口约定（裁判写口要用，改到这些要照这里办）
 
-裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场两种）经下面这些落账、读现值。特质、行止、改投、爵位、俘还几种随后接上。
+裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场、行止三种）经下面这些落账、读现值。特质、改投、爵位、俘还几种随后接上。
 
 改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定，裁判那边跟着改。
 
@@ -340,7 +340,11 @@ TM.Endturn.AI.apply.landCharUpdate(cu, how)
 // 批开关 _landCharUpdates 登记在 web/modules/ai-change-applier/reconcile.js 的 FLAGGED 表里
 
 adjustCharacterLoyalty(chOrName, delta, reason, opts)   // 忠诚那本：每笔上限照推演模式，记账、记记忆（刀三让它照编号记）
-_tmMoveCharToward(ch, toLoc, reason, opts)              // 裁判「行止」打算用：回 'traveling' | 'arrived' | ''。刀四归一后照新口，名字、返回写进汇报
+_tmPlanCharMove(ch, toLoc, opts)                        // 裁判「行止」先看用：只算不写，回 {how, to, from, target, days, landing, why}
+//   how：'onway' 已在赴 to 途中 | 'traveling' 要上路（days 约几日）| 'arrived' 直接到（landing 是落脚处）| '' 缺人或缺去处
+//   why（直接到的为什么不走路）：instant 玩家定了即刻抵达、same 同一块地、post 赴任途中、nowhere 原无所在、unmapped 舆图算不出、nomap 没有舆图
+_tmMoveCharToward(ch, toLoc, reason, opts)              // 照 _tmPlanCharMove 算的落：回 'traveling' | 'arrived' | ''。landCharUpdate 的 new_location 经它落
+//   两个是一套算法：先算的就是真走的（行路那支 smoke-character-region-travel 第八节盯着）。刀四归一后照新口，名字、返回写进汇报
 TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用：decl 是 {name, how, by, ransom, from, to, narrative}，回 {ok, why}
 // 改投：经落账器 applyAITurnChanges 的 allegiance_changes 那段（applyAllegianceChange，core.js :945）。裁判「改投」用
 ```
@@ -349,6 +353,8 @@ TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用
   - `loyalty`、`ambition`、`stress`；
   - 八项能力：`intelligence`、`valor`、`military`、`administration`、`management`、`charisma`、`diplomacy`、`benevolence`；
   - `legitimacy`、`stance`；
+  - 所在（行止的现值）：`location`；在途的 `_travelTo`、`_travelRemainingDays`、`_travelArrival`；赴任途中的 `_travelAssignPost`、约见途中的 `_localTravelRef`（行止不碰这两种行程）；
+  - 身陷何处：`_imprisoned`（下狱）、`_captured` 与 `_capturedBy`/`capturedBy`（被俘、执于谁）、`_exiled`（流放）、`_retired`/`retired`（致仕）、`_fled`（逃亡）、`_fakeDeath`（诈死的不算已殁）——刀六把下狱、流放的别名归一时，在汇报里写清留哪个名字，裁判这边跟着改读；
   - 以及 `id`、`name`、`isPlayer`、`alive`、`dead`。
 
   这些字段的名字、意思都照旧。

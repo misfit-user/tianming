@@ -3879,6 +3879,7 @@
         "_settleLettersAndTravel",
         "_tmLandingPlace",
         "_tmMoveCharToward",
+        "_tmPlanCharMove",
         "_tmRouteTarget",
         "_wyRenderTimer",
         "calcLetterDays",

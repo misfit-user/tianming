@@ -1,7 +1,8 @@
 // tm-referee-write-person.js — 裁判的写口：人物（推演两分·推2b-3）
 //
 // 人物一组一个写口 person（一个人的事），几种按刀加（规划稿推2b-3「人物怎么拆」）：参数的样子各种一样（谁、哪种、缘由），
-// 其余看哪种要，写口查；别几种的参数写了的不落。这里有人物一：心性；人物二：立场（特质等特质两处记归一了再接，规划稿人物二）。
+// 其余看哪种要，写口查；别几种的参数写了的不落。这里有人物一：心性；人物二：立场（特质等特质两处记归一了再接，规划稿人物二）；
+// 人物三：行止。
 // 各方的人一样对待，玩家那一方的人也照这个写口办。
 //
 // 落法：折成 char_updates 的一条，设落账开关 _landCharUpdates，经 applyAITurnChanges 在一次原子写里落：落账器照开关调回写里抽出的
@@ -18,18 +19,28 @@
 //   立场：改成什么写进 new_stance（一句短的称谓或主张，30 字以内，同剧本里记的样子：「主战」「阉党文臣」「牛党魁首」），落账照写。
 //     过回合的回写先过来源闸（本回合没有诏令、司法、朝议这些出处的不落），写口这条路不过：这一笔有它办的那件，写前先看、结案核管着。
 //     玩家所扮的人立场落账不改（回写的规矩：玩家自己定），写了不落。已是这个立场的没有改动。
+//   行止：去哪写进 new_location（舆图上的地名），落账照行路那本（tm-hongyan-office.js 的 _tmMoveCharToward）走：两头都在舆图上的
+//     上路，路上逐日一块块过去、到期才到（过回合走日子，到了另有播报）；同一块地、玩家定了调动即刻抵达的直接到。落之前先照行路那本
+//     算一遍（_tmPlanCharMove，只算不写）：已在那里、已在赴那里途中的没有改动；在途的人去处就在脚下的不落（落账止不住原来那一程）。
+//     舆图开着的，去处要认得出（认不出的落账即刻到，等于瞬移），不落。玩家所扮的人所在由玩家自己定（回写的规矩），不落；
+//     赴任、约见途中的那一程归任官、约见那本管，不落（改任、召回归人事）。下狱、被俘的照写（押送），放还、出狱另有写法。
+//     回写落了还记一条本回合变动、一条大事记；本回合变动到没到都记成「到了」（旧毛病，交人物旧账 D1），回执照落了以后的实况写。
 // 已殁的不落；诈死的照落（明面上殁，人还在）。没编号的旧档人物、名册里有同名的，落账分不清，不落。
-// 先看后写的现值是「心性」一类（键 mind:编号）：这几样的现值和立场。不并进「人」那一类：心性常动，并进去的话别的写口写这人也要先看一遍。
+// 先看后写的现值：心性、立场是「心性」一类（键 mind:编号）：这几样的现值和立场；行止是「所在」一类（键 where:编号）：在哪、在途往哪、
+// 约剩几日，下狱、被俘这些。都不并进「人」那一类：常动，并进去的话别的写口写这人也要先看一遍。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
   var Referee = TM.Referee = TM.Referee || {};
   if (!Referee.Writes) throw new Error('tm-referee-write-person.js 要装在 tm-referee-writes.js 之后');
 
-  var KINDS = ['心性', '立场'];
+  var KINDS = ['心性', '立场', '行止'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { items: ['心性'], again: ['心性'], stance: ['立场'] };
-  var STANCE_MAX = 30;
+  var OWN = { items: ['心性'], again: ['心性'], stance: ['立场'], to: ['行止'] };
+  var STANCE_MAX = 30, TO_MAX = 30;
+  // 行路那本算的直接到、不走路的缘故（_tmPlanCharMove 回的 why）
+  var NO_WALK = { instant: '玩家定了调动即刻抵达', same: '同在一块地，不算路程', nomap: '此局没有舆图，不算路程',
+    unmapped: '舆图上算不出这段路', nowhere: '原无所在，算不了路程', post: '赴任途中' };
   var WAY = { '升': 1, '降': -1 };
   // 落账回的为什么没落（「…: 名字」冒号前那段），说成中文；认不得的照原样
   var SAID = { 'char not found': '认不出这个人', 'char updates did not apply': '心性没落下', 'char updates pipeline unavailable': '人物落账没装上' };
@@ -77,8 +88,8 @@
     }
     var reason = str(input.reason);
     if (!reason) return stop('缺缘由，这笔不落');
-    var look = { keys: [kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
-    return kind === '立场' ? lookStance(input, kit, look) : lookMind(input, kit, look);
+    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
+    return kind === '立场' ? lookStance(input, kit, look) : kind === '行止' ? lookWhere(input, kit, look) : lookMind(input, kit, look);
   }
 
   // 心性：哪几样往哪边动、动多少，轻重照推演稿 5.5 的基数折成增减；记的已到顶、到底的那一样没有改动。报增减（moves）：
@@ -121,10 +132,39 @@
     return look;
   }
 
+  // 行止：去哪。玩家所扮的人不动（回写的规矩：玩家自己定）；赴任、约见那一程归各自那本管，不改；舆图开着的，去处要认得出
+  // （认不出的落账即刻到，等于瞬移）。落之前照行路那本先算一遍（只算不写）：已在赴那里途中、已在那里的没有改动；
+  // 在途的人去处就在脚下的，落账只改所在、止不住原来那一程，不落
+  function lookWhere(input, kit, look) {
+    var str = kit.str, ch = look.ch, to = str(input.to), g = kit.world(), who = kit.label(ch, true);
+    if (!to) return stop('行止要写 to：去哪（舆图上的地名）。这笔不落');
+    if (to.length > TO_MAX) return stop('去处写地名（' + TO_MAX + ' 字以内），为什么去写进缘由。这笔不落');
+    if (played(kit, ch)) return stop(who + '是玩家所扮的人，所在由玩家自己定（回写的规矩），这笔不落');
+    var going = str(ch._travelTo), post = str(ch._travelAssignPost);
+    if (post) return stop(who + '正赴任' + post.replace('/', '') + '（往' + going + '），这一程归任官那本管，到了就任；改任、召回归人事。这笔不落');
+    if (ch._localTravelRef) return stop(who + '正往' + going + '（' + (ch._localTravelRef.role === 'external' ? '赴任' : '赴约见') + '），这一程归约见、任官那本管。这笔不落');
+    var plan = global._tmPlanCharMove;
+    if (typeof plan !== 'function') return stop('行路那本没装上（_tmPlanCharMove），这笔不落');
+    var L = global.TMMapLocations, map = g && (g.mapData || g.map);
+    if (L && typeof L.enabled === 'function' && L.enabled(map) && !L.placeRegionIds(to, g).length) {
+      return stop('舆图上认不出「' + to + '」：写舆图上的地名（府、州、县、关隘……）。认不出的落账即刻到、不走路，这笔不落');
+    }
+    var p = plan(ch, to);
+    if (p.how === 'onway') return same(who + '已在赴' + going + '途中' + (kit.num(ch._travelRemainingDays) > 0 ? '（约剩 ' + kit.num(ch._travelRemainingDays) + ' 日）' : '') + '，没有改动');
+    if (p.how === 'arrived' && going) {
+      return stop(who + '正往' + going + '，「' + to + '」就在脚下：落账只改所在、止不住往' + going + '那一程，止步还没有写法。这笔不落');
+    }
+    if (p.how === 'arrived' && str(p.landing) === str(ch.location)) return same(who + '已在' + str(ch.location) + '，没有改动');
+    if (p.how !== 'traveling' && p.how !== 'arrived') return stop('行路那本算不出怎么去「' + to + '」，这笔不落');
+    look.to = to; look.plan = p; look.was = { at: str(ch.location), go: going };
+    return look;
+  }
+
   function runPerson(input, kit, how) {
     var L = how.look, str = kit.str, ch = L.ch, row = { name: str(ch.name), reason: L.reason };
     if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
     if (L.kind === '立场') row.new_stance = L.to;
+    else if (L.kind === '行止') row.new_location = L.to;
     else L.items.forEach(function(x) { row[x.st.key + '_delta'] = x.by; });
     var landed = kit.applyField('char_updates', JSON.parse(JSON.stringify(row)), { _landCharUpdates: true });
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
@@ -133,6 +173,14 @@
       var now = str(b.stance);
       return { ok: true, changed: true, text: kit.label(b, true) + '·立场 ' + (L.was || '未记') + ' → ' + (now || '未记') + '。',
         entry: { who: who, kind: L.kind, row: row, from: L.was, to: now } };
+    }
+    if (L.kind === '行止') { // 落了以后读所在、在途：上路的写约几日到，直接到的写为什么不走路
+      var at = str(b.location), go = str(b._travelTo), days = kit.num(b._travelRemainingDays), was = L.was;
+      var said = go ? kit.label(b, true) + '·自' + (was.at || '原处') + '动身赴' + go + (days > 0 ? '，约 ' + days + ' 日到' : '') +
+          (was.go ? '（原往' + was.go + '那一程作罢）' : '') + '；路上逐日走，到了另有播报。'
+        : kit.label(b, true) + '·' + (was.at ? '自' + was.at + '即刻到' : '即刻记在') + at + '（' + (NO_WALK[L.plan.why] || '不走路') + '）。';
+      return { ok: true, changed: true, text: said,
+        entry: { who: who, kind: L.kind, row: row, from: { at: was.at, go: was.go }, to: { at: at, go: go, days: go ? days : null } } };
     }
     // 落了以后读实数：动得比轻重少的，是到了 0、100 为止，或是落账一笔的上限
     var moved = L.items.map(function(x) {
@@ -159,6 +207,9 @@
       '玩家所扮的人忠诚、正统落账不改，写了不落（别的几样另写一笔）。' +
       '立场：stance 写改成什么（一句短的称谓或主张，' + STANCE_MAX + ' 字以内，如「主战」「阉党文臣」「牛党魁首」），前因后果写进缘由；' +
       '已是这个立场的没有改动；玩家所扮的人的立场不改（玩家自己定），写了不落。' +
+      '行止：to 写去哪（舆图上的地名，' + TO_MAX + ' 字以内），为什么去写进缘由；两头都在舆图上的上路，路上逐日走、到期才到，回执写约几日到；' +
+      '同一块地、玩家定了调动即刻抵达的直接到。已在那里、已在赴那里途中的没有改动；在途的人去处就在脚下的不落（止步还没有写法）；' +
+      '舆图上认不出的去处不落。玩家所扮的人所在由玩家自己定，不落；赴任、约见途中的那一程归任官、约见管，不落。下狱、被俘的人押送照写。' +
       'who 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的人都认，玩家那一方也照办；已殁的不落（诈死的照落）；' +
       '没编号又有同名的分不清，不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
@@ -181,6 +232,7 @@
           }
         },
         stance: { type: 'string', description: '立场改成什么：一句短的称谓或主张（' + STANCE_MAX + ' 字以内）。只有立场写' },
+        to: { type: 'string', description: '去哪：舆图上的地名（' + TO_MAX + ' 字以内）。只有行止写' },
         reason: { type: 'string', description: '缘由：这回合为什么动、为什么改，前因后果' },
         again: { type: 'string', description: '心性：这件下已落过同一人同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }

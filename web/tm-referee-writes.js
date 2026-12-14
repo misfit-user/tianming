@@ -215,7 +215,7 @@
   // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字），两方是「pair:编号|编号」（排了序），
   // 军是「army:编号」（没编号的用名字）。
   // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
-  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性、立场另是一类「mind:编号」（人物一、二）；往后各写口照用到的加
+  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性、立场另是一类「mind:编号」（人物一、二），所在另是一类「where:编号」（人物三）；往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch);
@@ -327,6 +327,32 @@
       '；立场：' + (str(ch.stance) || '未记');
   }
   THINGS.mind = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfMind(f.it), text: nowOfMind(f.it) } : null; };
+  // 所在（人物三 行止，推2b-3）：「where:编号」（没编号的旧档人物用全名）。现值写在哪；在途的写往哪、约剩几日，赴任、约见那一程写明
+  // （那一程归任官、约见那本管）；下狱、被俘、流放、致仕、逃亡的写上（押送照写，放还、出狱另有写法，裁判照它写）。
+  // 另立一类、不并进「人」：所在常动，并进去的话人一挪，别的写口写这人也要先看一遍
+  function keyOfWhere(ch) { return 'where:' + str(ch.id != null ? ch.id : ch.name); }
+  function statesOf(ch) {
+    var out = [], by = str(ch._capturedBy || ch.capturedBy);
+    if (ch._imprisoned === true) out.push('下狱');
+    if (ch._captured === true || by) out.push('被俘' + (by ? '（执于' + by + '）' : ''));
+    if (ch._exiled === true) out.push('流放');
+    if (ch._retired === true || ch.retired === true) out.push('致仕');
+    if (ch._fled === true) out.push('逃亡');
+    return out;
+  }
+  function nowOfWhere(ch) {
+    if (dead(ch) && !ch._fakeDeath) return label(ch, true) + '：已殁';
+    var at = str(ch.location), go = str(ch._travelTo), left = numOf(ch._travelRemainingDays), turn = numOf(ch._travelArrival);
+    var post = str(ch._travelAssignPost), ref = ch._localTravelRef;
+    var text = label(ch, true) + '：' + (at ? '在' + at : '所在未记');
+    if (go) {
+      text += '，正往' + go + (left != null && left > 0 ? '，约剩 ' + left + ' 日' : turn != null ? '，约第 ' + turn + ' 回合到' : '') +
+        (post ? '（赴任' + post.replace('/', '') + '）' : ref ? (ref.role === 'external' ? '（赴任）' : '（赴约见）') : '');
+    }
+    var st = statesOf(ch);
+    return st.length ? text + '；' + st.join('、') : text;
+  }
+  THINGS.where = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfWhere(f.it), text: nowOfWhere(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
   // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）；两方之间的战事、停战期、还在的约（宣战、讲和动它们）；
   // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
@@ -402,7 +428,7 @@
     return a && b && a !== b ? { key: keyOfPair(a, b), text: nowOfPair(a, b) } : null;
   };
   /**
-   * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
+   * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
    */
   function now(ref) {
@@ -418,7 +444,7 @@
   /**
    * 查的工具、调卷（推3）给模型看了一样东西：记进这条对话看过的，回它的现值（照它写进回执）。认不出回 null，不记。
    * @param {object} ctx 工具拿到的 ctx
-   * @param {string} ref 「char:编号或全名」「mind:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」
+   * @param {string} ref 「char:编号或全名」「mind:编号或全名」「where:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」
    */
   function show(ctx, ref) {
     var n = now(ref);
@@ -489,7 +515,7 @@
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
     armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
-    mindKey: keyOfMind, personStats: PERSON_STATS,
+    mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere,
     ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
 
   // ─── 写前闸（推2-4，3.7） ───

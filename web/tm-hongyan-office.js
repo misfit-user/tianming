@@ -355,23 +355,41 @@ function _tmLandingPlace(fromLoc, toLoc) {
 }
 
 /**
- * 让某人去某地（AI 下令移动都走这里）：两头都在地图上就真走这段路，路上一块块过去；
- * 同一地块、对不上地图的、玩家定了即刻抵达的直接到。已在赴同一处的不重启行程。返回 'arrived' 或 'traveling'
+ * 让某人去某地会怎样，只算不写（_tmMoveCharToward 照它办；裁判的写口「行止」落之前先算一遍，判已在那里、已在途中）。回：
+ *   { how: '' }                                  人或去处是空的，不动
+ *   { how: 'onway', to }                         已在赴同一处途中，不重启行程
+ *   { how: 'traveling', to, from, target, days } 上路：路程算到 target（粗区里离出发地最近的那块），约 days 日到
+ *   { how: 'arrived', to, from, landing, why }   直接到，落在 landing。why 是为什么不走路：instant 玩家定了即刻抵达，post 赴任途中
+ *     （不拦赴任链），same 同一地块，nomap 此局没有舆图，unmapped 舆图上算不出这段路（有一头对不上地图），nowhere 原无所在
  */
-function _tmMoveCharToward(ch, toLoc, reason, opts) {
+function _tmPlanCharMove(ch, toLoc, opts) {
   var to = String(toLoc == null ? '' : toLoc).trim();
-  if (!ch || !to) return '';
-  if (ch._travelTo && _isSameLocation(ch._travelTo, to)) return 'traveling';
+  if (!ch || !to) return { how: '' };
+  if (ch._travelTo && _isSameLocation(ch._travelTo, to)) return { how: 'onway', to: to };
   var here = ch.location || '';
   var instant = typeof _hasInstantArrivalRule === 'function' && _hasInstantArrivalRule(GM);
   var target = _tmRouteTarget(here, to);
   var km = (here && !instant && !ch._travelAssignPost) ? _ltRouteKm(here, target) : null;
   var mustWalk = !!(opts && opts.traveling) && here && !_isSameLocation(here, to);
-  if (km > 0 || mustWalk) {
-    ch._travelTo = to;
-    ch._travelFrom = here;
+  if (km > 0 || mustWalk) return { how: 'traveling', to: to, from: here, target: target, days: calcLetterDays(here, target, 'normal') };
+  var why = !here ? 'nowhere' : instant ? 'instant' : ch._travelAssignPost ? 'post' : km === 0 ? 'same' : _ltMapTools() ? 'unmapped' : 'nomap';
+  return { how: 'arrived', to: to, from: here, landing: _tmLandingPlace(here, to), why: why };
+}
+
+/**
+ * 让某人去某地（AI 下令移动都走这里）：两头都在地图上就真走这段路，路上一块块过去；
+ * 同一地块、对不上地图的、玩家定了即刻抵达的直接到。已在赴同一处的不重启行程。返回 'arrived' 或 'traveling'。
+ * 怎么走照 _tmPlanCharMove 算的办
+ */
+function _tmMoveCharToward(ch, toLoc, reason, opts) {
+  var plan = _tmPlanCharMove(ch, toLoc, opts);
+  if (!plan.how) return '';
+  if (plan.how === 'onway') return 'traveling';
+  if (plan.how === 'traveling') {
+    ch._travelTo = plan.to;
+    ch._travelFrom = plan.from;
     ch._travelStartTurn = GM.turn || 0;
-    ch._travelRemainingDays = calcLetterDays(here, target, 'normal');
+    ch._travelRemainingDays = plan.days;
     ch._travelReason = reason || '';
     delete ch._travelArrival;
     delete ch._travelElapsedDays;
@@ -385,7 +403,7 @@ function _tmMoveCharToward(ch, toLoc, reason, opts) {
     _ltBindQuietly(function(locs) { locs.syncDestination(ch, 'character', GM); });
     return 'traveling';
   }
-  var landing = _tmLandingPlace(here, to);
+  var landing = plan.landing;
   ch.location = landing;
   _ltBindQuietly(function(locs) { locs.sync(ch, 'character', undefined, landing); });
   return 'arrived';

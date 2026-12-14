@@ -700,7 +700,8 @@
     var bits = [at && at !== L.was.at ? (L.was.at ? '自' + L.was.at : '') + '即刻到' + at + '（放还那本不走路）' : '所在照旧' + (at ? '记在' + at : '未记')];
     var regentNow = str(g._regent && g._regent.name);
     if (L.was.regent && !regentNow) bits.push('监国' + L.was.regent + '撤');
-    if (played(kit, b) && g._rivalEmperor && str(g._rivalEmperor.name)) bits.push('新君' + str(g._rivalEmperor.name) + '在位，一朝二主');
+    // 一朝二主照放还那本的认法：它只当标了 isPlayer 的那位是君上（不照名字认，同名的别人不算）
+    if (b.isPlayer && g._rivalEmperor && str(g._rivalEmperor.name)) bits.push('新君' + str(g._rivalEmperor.name) + '在位，一朝二主');
     var left = kit.states(b);
     if (left.length) bits.push('还记着' + left.join('、'));
     return { ok: true, changed: true, text: kit.label(b, true) + '·' + what + '；' + bits.join('；') + '。',

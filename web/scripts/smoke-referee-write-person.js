@@ -1139,6 +1139,13 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     c.GM._rivalEmperor = { name: '赵五', sinceTurn: 5 };
     eq(go({ who: '朱由检', how: '放还', to: '顺天府' }),
       [true, true, '朱由检（明·皇帝）〔c-zyj〕·「后金」放还；自沈阳即刻到顺天府（放还那本不走路）；新君赵五在位，一朝二主。\n记在 m1「甲」下。']);
+    // 玩家扮的是明的王忠，新君仍在位；放还的是后金那位同名的王忠：放还那本只认玩家所扮的那一个（isPlayer），回执也不说一朝二主
+    person(c, 'c-zyj').isPlayer = false;
+    person(c, 'c-wz1').isPlayer = true;
+    c.P.playerInfo = { characterName: '王忠' };
+    eq(go({ who: 'c-wz2', how: '放还', to: '沈阳' }),
+      [true, true, '王忠（后金·牛录额真）〔c-wz2〕·「明」放还；自顺天府即刻到沈阳（放还那本不走路）。\n记在 m1「甲」下。']);
+    eq(eb[eb.length - 1], ['人事', '「明」放还王忠·归于沈阳']);
   });
 
   await test('俘还先看「所在」那类：只看过他的「人」就写俘还，写前闸先不落，回执给所在的现值；照现值再写一次就落', async () => {

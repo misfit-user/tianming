@@ -122,12 +122,19 @@ var FACTION_INTERACTION_TYPES = {
 
 // 旧开局把当前剧本的无名 from/to 关系从 P.relations 拷进旧式指标的字面 undefined 键。
 // 只清理这份可识别的误分类；保留显式命名值、来源不明的记录和人物/势力关系。
-function _tmDropMisimportedScenarioRelation(g) {
+function _tmDropMisimportedScenarioRelation(g, p) {
   var legacy = g.rels;
   var row = Object.prototype.hasOwnProperty.call(legacy, 'undefined') && legacy.undefined;
   if (!row || typeof row !== 'object' || Array.isArray(row) || !g.sid || row.sid !== g.sid ||
       row.name !== undefined || typeof row.from !== 'string' || !row.from.trim() ||
       typeof row.to !== 'string' || !row.to.trim()) return false;
+  // 瘦档可没有顶层 P.relations；先还原的当前剧本本体也能作证。
+  // 旧推演可能已改过伪指标，不能用 value 判断来源。
+  var sc = p && Array.isArray(p.scenarios) && p.scenarios.find(function(s) { return s && s.id === g.sid; });
+  var match = function(seed) { return seed && seed.name === undefined && seed.from === row.from && seed.to === row.to; };
+  var fromScenario = sc && Array.isArray(sc.relations) && sc.relations.some(match);
+  var fromRows = p && Array.isArray(p.relations) && p.relations.some(function(seed) { return seed && seed.sid === g.sid && match(seed); });
+  if (!fromScenario && !fromRows) return false; // 无种子或对象不对，不猜、不改
   delete legacy.undefined;
   return true;
 }

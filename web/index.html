@@ -884,7 +884,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-traits-data.js?v=20260928-release1353"></script>
 <script src="tm-chronicle-tracker.js?v=20260928-release1353"></script>
 <script src="tm-chronicle-effects.js?v=20260928-release1353"></script>
-<script src="tm-relations.js?v=20261213-ledger-kind"></script>
+<script src="tm-relations.js?v=20261214-start-relations"></script>
 <script src="tm-faction-perspective.js?v=20261213-ledger-kind"></script>
 <!-- 2026-05-01 6系统翻新 phase 0：引擎常量/Typed RelGraph/迁移框架 -->
 <script src="tm-engine-constants.js?v=20260928-release1353"></script>
@@ -1122,8 +1122,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-start-preparation.js?v=20260928-release1353"></script>
 <script src="tm-start-commit.js?v=20260928-release1353"></script>
 <script src="tm-start-selector.js?v=20260928-release1353"></script>
-<script src="tm-patches.js?v=20261213-vassal"></script>
-<script src="tm-patches-start.js?v=20261213-vassal"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
+<script src="tm-patches.js?v=20261214-start-relations"></script>
+<script src="tm-patches-start.js?v=20261214-start-relations"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
 <!-- R17-R22: 从 tm-patches.js 抽离的子模块（加载在 patches 之后覆盖原版） -->
 <script src="tm-military-ui.js?v=20260928-release1353"></script>
 <script src="tm-world-view.js?v=20260928-release1353"></script>
@@ -1240,9 +1240,9 @@ console.log('天命游戏脚本开始加载...');
 <!-- R131 (2026-04-25) tm-audio-theme.js 拆分 → audio-theme + save-lifecycle + office-editor -->
 <script src="tm-audio-theme.js?v=20260928-release1353"></script>
 <!-- Stable-ID migration split: keep these three scripts adjacent and ordered. -->
-<script src="tm-save-stable-id-migration.js?v=20261213-vassal"></script>
-<script src="tm-save-world-validation.js?v=20261213-vassal"></script>
-<script src="tm-save-lifecycle.js?v=20261213-vassal"></script>
+<script src="tm-save-stable-id-migration.js?v=20261214-start-relations"></script>
+<script src="tm-save-world-validation.js?v=20261214-start-relations"></script>
+<script src="tm-save-lifecycle.js?v=20261214-start-relations"></script>
 <script src="tm-save-close-flush.js?v=20260928-release1353"></script><!-- 必须紧随 save-lifecycle：应用退出前排空 canonical + 桌面镜像 -->
 <script src="tm-office-editor.js?v=20260928-release1353-vacancy"></script>
 <script src="tm-topbar-vars.js?v=20260928-release1353"></script>

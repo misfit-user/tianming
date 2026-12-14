@@ -100,7 +100,7 @@ function _tmReconcileFactionLivingWorld(gm, p) {
   delete gm._factionLivingWorldSetByUser;
 }
 
-function _tmNormalizeCoreWorldCollections(gm) {
+function _tmNormalizeCoreWorldCollections(gm, p) {
   if (!gm || typeof gm !== 'object') {
     var rootError = new Error('存档 gameState 不是可恢复的对象');
     rootError.code = 'save-core-schema-invalid';
@@ -145,7 +145,7 @@ function _tmNormalizeCoreWorldCollections(gm) {
   }
   normalizeObject('vars');
   normalizeObject('rels');
-  if (typeof _tmDropMisimportedScenarioRelation === 'function' && _tmDropMisimportedScenarioRelation(gm)) {
+  if (typeof _tmDropMisimportedScenarioRelation === 'function' && _tmDropMisimportedScenarioRelation(gm, p)) {
     diagnostics.push({ field: 'rels', action: 'remove-unnamed-scenario-pair-key' });
   }
   normalizeArray('chars');
@@ -175,7 +175,7 @@ function _ensureGMDefaults(GM, P) {
   GM = GM || (typeof window !== 'undefined' ? window.GM : null);
   P = P || (typeof window !== 'undefined' ? window.P : null);
   if (!GM) return;
-  _tmNormalizeCoreWorldCollections(GM);
+  _tmNormalizeCoreWorldCollections(GM, P);
   var populationSchema = typeof window !== 'undefined' && window.TM && window.TM.PopulationSchema;
   if (!populationSchema || typeof populationSchema.normalize !== 'function') {
     var populationSchemaError = new Error('人口 schema provider 未加载，拒绝规范化世界');

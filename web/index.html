@@ -926,7 +926,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-journal.js?v=20261206-referee1d"></script><!-- 推演日志（推演两分·推1d）·每一轮的回答与回执存本机 IndexedDB（只留一份，不存提示词与密钥）·中途关了游戏重开时世界指纹对得上就能续办·推1d 起还没有地方调它 -->
 <script src="tm-referee-delegate.js?v=20261206-referee1e"></script><!-- 分办与子裁判（推演两分·推1e）·同一个循环、同一份系统词和工具清单·只办分给它的几件·交回每件的着落与结案摘要·调用期取用循环·推1e 起还没有地方调它 -->
 <script src="tm-referee-loop.js?v=20261214-referee-region-status-verified"></script><!-- 裁判的循环 TM.Referee.createRun·发收办记、收工闸、3.12 的停法、到水位才腾上下文、停下后三选（继续、就此收束、撤回整次）、写推演日志与续办·每条对话记着看过的（先看后写用）·调用期取用多轮调法与 AgentKernel·推1b 起还没有地方调它 -->
-<script src="tm-referee-writes.js?v=20261214-referee-region-status-verified"></script><!-- 裁判的写口·架子（推演两分·推2-1）·一类事一个工具、参数定死·折成那一类字段的一条经现有落账代码单独落·整笔一次原子写·回执写谁、哪一方、原来、现在·认不出的给近似候选·落了的记在它办的那件下·写前闸（推2-4）：按来处开关、数得是有限数、同件同向先不落（写明是另一笔才落）、先看后写·现值另有人的「所在」（在哪、正往哪、约剩几日、下狱被俘等；执者记的是编号的照名号写）、人的「功名」（出身、功名几阶、近期功绩）、人的「目标」（记着的目标：编号、哪类、长志、近步、进展、要紧；只记一句的旧档那句）、「物品」（持有者、玩家已得没有）·推2 起还没有地方调它 -->
+<script src="tm-referee-writes.js?v=20261214-referee-territory"></script><!-- 裁判的写口·架子（推演两分·推2-1）·一类事一个工具、参数定死·折成那一类字段的一条经现有落账代码单独落·整笔一次原子写·回执写谁、哪一方、原来、现在·认不出的给近似候选·落了的记在它办的那件下·写前闸（推2-4）：按来处开关、数得是有限数、同件同向先不落（写明是另一笔才落）、先看后写·现值另有人的「所在」（在哪、正往哪、约剩几日、下狱被俘等；执者记的是编号的照名号写）、人的「功名」（出身、功名几阶、近期功绩）、人的「目标」（记着的目标：编号、哪类、长志、近步、进展、要紧；只记一句的旧档那句）、「物品」（持有者、玩家已得没有）·推2 起还没有地方调它 -->
 <script src="tm-referee-write-death.js?v=20261207-referee2-4"></script><!-- 裁判的写口「生死」（推演两分·推2-1）·死、诈死·各方的人都认·过严格预检再走唯一的死亡落账·同名的不落·推2 起还没有地方调它 -->
 <script src="tm-referee-write-faction.js?v=20261213-directed-peace"></script><!-- 裁判的写口「势力」（推演两分·推2b-3）·继承、立国、灭亡、消长、和战（关系、宣战、讲和、盟约、封臣）：换首领、立新势力、灭一个势力、实力财力升降、两方交好交恶、宣战（背约要写明）、讲和、立约毁约、称臣脱离改贡·各经落账器在一次原子写里落回写里抽出的那段（游戏里还没有地方调，推3 接） -->
 <script src="tm-referee-write-army.js?v=20261213-army-1"></script><!-- 裁判的写口「军」（推演两分·推2b-3 军务一）·一支军的事：调往（有地块的照行军那本立行军令，逐块走）、换帅、改隶·各方的军一样对待·经落账器 army_changes 那段在一次原子写里落·要经军令承接的军这几种先不落（游戏里还没有地方调，推3 接） -->
@@ -934,6 +934,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-write-item.js?v=20261214-item"></script><!-- 裁判的写口「物品」（推演两分·推2b-3 人物九）·一件物品的事：易手（落到谁手里、落到哪里：人照认对象认，处所照字记）·玩家已得跟着持有者走（落到玩家所扮的人手里是已得）·各方一样对待·经落账器在一次原子写里落回写里抽出的那段（游戏里还没有地方调，推3 接） -->
 <script src="tm-referee-write-affinity.js?v=20261214-referee-affinity"></script><!-- 裁判人物关系首切：既有双人亲疏账，先看后写；推3接管线 -->
 <script src="tm-referee-write-region-status.js?v=20261214-referee-region-status-verified"></script><!-- 裁判地方首切：独立地块灾异/风云状态；推3接管线 -->
+<script src="tm-referee-write-territory.js?v=20261214-referee-territory-verified"></script><!-- 裁判单格易主：舆图与正式分账互证；推3接管线 -->
 <script src="tm-ai-reply-retry.js?v=20261108-retry1"></script><!-- 回答解析不了就重新要（普通重试）·原「回合复核与应急推演」删掉后留下的部分 -->
 <script src="tm-agent-flags.js?v=20260928-release1353"></script>
 <script src="tm-memory-agent-tools.js?v=20260928-release1353"></script>
@@ -1180,7 +1181,7 @@ console.log('天命游戏脚本开始加载...');
 <!-- 2026-05-10·Phase C5·NPC guoku 财政周期·依赖 derivedEconomy -->
 <script src="tm-faction-npc-guoku.js?v=20260929-political-actions"></script>
 <!-- 2026-05-10·Slice D 势力归属单一 mutator·依赖 index + derived (内部 refresh) -->
-<script src="tm-faction-membership.js?v=20261214-partition-binding"></script>
+<script src="tm-faction-membership.js?v=20261214-referee-territory"></script>
 <script src="tm-three-systems-ui.js?v=20261213-observer"></script>
 <script src="tm-char-arcs.js?v=20260929-local-npc"></script>
 <!-- R112+R125+Phase3 (2026-05-03)·tm-chaoyi-keju 拆分链·朝议 4 文件 (chaoyi 入口·changchao 常朝·tinyi 廷议·yuqian 御前)·misc 已 redistribute 到 office-panel/launch/map-system -->
@@ -1328,8 +1329,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-command-authority.js?v=20260928-release1353"></script>
 <script src="tm-char-economy-ledger.js?v=20260928-release1353"></script>
 <script src="tm-fiscal-statements.js?v=20260928-release1353"></script>
-<script src="tm-fiscal-engine.js?v=20261112-army-pay"></script>
-<script src="tm-fiscal-army-pay.js?v=20261112-army-pay"></script><!-- 第二十八拆·军饷按户头出账·须紧随 origin(origin 装载期填 TM.__fiscalParts·本片捕获后回填·fixedCollect 调用期取)·两片同戳·勿动位置 -->
+<script src="tm-fiscal-engine.js?v=20261214-referee-territory-verified"></script>
+<script src="tm-fiscal-army-pay.js?v=20261214-referee-territory-verified"></script><!-- 第二十八拆·军饷按户头出账·须紧随 origin(origin 装载期填 TM.__fiscalParts·本片捕获后回填·fixedCollect 调用期取)·两片同戳·勿动位置 -->
 <script src="tm-fiscal-local-expense.js?v=20261112-retained"></script><!-- 地方存留开支（宗禄出存留）·向 TM.__fiscalParts 登记 payRoyalFromRetained·fixedCollect 调用期取 -->
 <script src="tm-tax-policy.js?v=20260928-release1353"></script>
 <script src="tm-imperial-orders.js?v=20260928-release1353"></script>
@@ -1351,7 +1352,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-ai-change-army.js?v=20260929-political-actions"></script>
 <script src="tm-ai-change-narrative.js?v=20260928-release1353"></script>
 <!-- ES module 源经受检构建生成单一 IIFE；内部依赖显式注入，不再依赖相邻 classic-script bucket。 -->
-<script src="generated/tm-ai-change-applier.bundle.js?v=20261214-referee-region-status-verified"></script>
+<script src="generated/tm-ai-change-applier.bundle.js?v=20261214-referee-territory"></script>
 <script src="tm-ai-npc-memorials.js?v=20260928-release1353"></script>
 <!-- 侧边抽屉·已合并三代为单文件 (R116a, 2026-04-24) -->
 <script src="tm-var-drawers.js?v=20260928-release1353"></script>

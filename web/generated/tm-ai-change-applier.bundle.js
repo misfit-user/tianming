@@ -7716,6 +7716,16 @@
           var referee = global.TM && global.TM.Referee, writes = referee && referee.Writes;
           return writes && typeof writes.landRegionStatus === "function" ? writes.landRegionStatus(row) : "地块状态落账没装上";
         }
+      },
+      {
+        flag: "_landTerritoryTransfer",
+        field: "admin_division_updates",
+        label: "单格易主",
+        fields: ["action", "division", "fromId", "lostTo", "reason", "expected", "expectedRoot"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.Territory;
+          return api && typeof api.land === "function" ? api.land(row) : "单格易主落账没装上";
+        }
       }
     ];
     function _isSingleRefereeBatch(batch, one) {
@@ -7731,10 +7741,12 @@
     }
     function _landSingleRefereeRow(one, row) {
       var got = one.land(row);
-      if (got === true) {
-        var n = {};
+      var after = one.flag === "_landTerritoryTransfer" && got && got.ok === true && typeof got.afterCommit === "function" && got.afterCommit;
+      if (got === true || after) {
+        var n = {}, result = { ok: true, applied: { failed: [], semantic: n } };
         n[one.field] = 1;
-        return { ok: true, applied: { failed: [], semantic: n } };
+        if (after) result._afterCommit = after;
+        return result;
       }
       return { ok: false, applied: { failed: [{ field: one.field, reason: typeof got === "string" ? got : one.label + "没落成" }] } };
     }
@@ -7752,7 +7764,7 @@
           preflightRejected: true,
           applied: { failed: [{
             field: single.field,
-            code: single.field === "affinity_changes" ? "mixed-referee-affinity-batch" : "mixed-referee-region-status-batch",
+            code: single.field === "affinity_changes" ? "mixed-referee-affinity-batch" : single.field === "admin_division_updates" ? "mixed-referee-territory-batch" : "mixed-referee-region-status-batch",
             reason: "裁判" + single.label + "只收一条专用字段，不收混合批"
           }] }
         };
@@ -7815,6 +7827,15 @@
         }
         _commitAIStateObject(gSnapshot);
         _commitAIStateObject(pSnapshot);
+        if (single && result._afterCommit) {
+          var present = result._afterCommit;
+          delete result._afterCommit;
+          try {
+            present();
+          } catch (error) {
+            if (global.console && typeof global.console.warn === "function") global.console.warn("裁判易主呈现失败（实账已提交）", error);
+          }
+        }
         if (perItem && result.applied.failed.length) result.partial = true;
         return result;
       } catch (e) {

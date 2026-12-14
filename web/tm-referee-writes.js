@@ -592,6 +592,11 @@
     // 只供先看后写用；调卷回执仍是面向模型的文字，不输出内部实账。
     return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
   };
+  THINGS.territory = function(ref) {
+    var api=Referee.Territory, p=api && api.view(ref);
+    if (!p || p.error) return null;
+    return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
+  };
   /**
    * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）

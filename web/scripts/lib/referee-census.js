@@ -65,7 +65,7 @@ const ROWS = [
   ['region_updates', '地方'],
   ['region_status_changes', '地方', { kind: 'regionStatus', note: '既有区划状态：裁判只立/消解灾异风云；其它来源仍走各自旧路' }],
   ['regions', '地方', { note: '旧格式' }],
-  ['admin_division_updates', '地方'],
+  ['admin_division_updates', '地方', { kind:'territory', note:'裁判只接可互证、正式分账的单格易主；结构改制等仍不收' }],
   ['map_changes', '地方'],
   ['province_changes', '地方', { note: '回写读了，但没有落账的代码，只记进落空清单' }],
   ['population_adjustments', '地方'],

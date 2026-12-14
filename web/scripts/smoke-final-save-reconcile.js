@@ -13,7 +13,7 @@ async function prepare(){
  c._tmAdoptCommittedWorldSnapshot=state=>{f.adopted=state;return true;};
  f.txn.gm={data:JSON.parse(JSON.stringify(c.GM))};f.txn.p={data:{}};
  f.txn.captureSession={rollbackCapture:{gm:f.txn.gm,p:f.txn.p},preEndturnState:{GM:{turn:3},P:{}}};
- loadFunctions(c,'tm-endturn-core.js',['_tmCommitEndTurnTransaction','_tmFinalizeEndTurnTransaction']);
+ loadFunctions(c,'tm-endturn-core.js',['_tmCommitEndTurnTransaction','_tmHasMatchingCanonicalEndTurnReceipt','_tmReleaseCommittedEndTurnCapture','_tmFinalizeEndTurnTransaction']);
  vm.runInContext(fs.readFileSync(path.join(ROOT,'tm-endturn-save-reconcile.js'),'utf8'),c);
  const saving=f.save().then(value=>({value}),error=>({error}));await tick();db.fire(60000);db.fire(5000);const result=await saving;
  assert.equal(result.error.code,'SAVE_WRITE_UNCONFIRMED');const tx=db.transactions.find(t=>t.mode==='readwrite');

@@ -116,14 +116,14 @@ test('actual finalizer keeps committed world and full presentation when auxiliar
   c._tmEndTurnTransactionCurrent=t=>!t.committed&&!t.rolledBack&&c.GM===t.gmRef&&c.P===t.pRef;
   c._tmReportEndTurnBoundaryError=()=>{};c._tmAdoptCommittedWorldSnapshot=s=>{adopted=s;return true;};c._endTurn_render=p=>{shown=p;};c.toast=()=>{toasts++;};
   c.StateSnapshot.save=async()=>{throw Error('snapshot failed');};f.ctx.meta.turnPresentation={zhengwen:'完整正文，全部事件保留。',shizhengji:'完整时政记。'};
-  loadFunctions(c,'tm-endturn-core.js',['_tmCommitEndTurnTransaction','_tmFinalizeEndTurnTransaction']);
+  loadFunctions(c,'tm-endturn-core.js',['_tmCommitEndTurnTransaction','_tmHasMatchingCanonicalEndTurnReceipt','_tmReleaseCommittedEndTurnCapture','_tmFinalizeEndTurnTransaction']);
   assert.equal(await c._tmFinalizeEndTurnTransaction(f.ctx,f.txn),true);assert.equal(f.txn.committed,true);assert.equal(f.txn.rolledBack,false);
   assert.equal(JSON.stringify(adopted),JSON.stringify(f.disk.get('autosave')));assert.equal(shown.zhengwen,'完整正文，全部事件保留。');assert(toasts>0);
 });
 test('a matching durable receipt blocks rollback but a foreign receipt does not',async()=>{
   const f=renderFixture();await f.save();let restores=0;const c=f.c;
   c._tmEndTurnTransactionCurrent=()=>true;c._tmRestoreEndTurnObject=()=>{restores++;};c._tmRestoreCommittedBaselineAfterRollback=()=>true;c._tmRequestEndTurnDesktopAutoSaveFlush=()=>{};
-  loadFunctions(c,'tm-endturn-core.js',['_tmRollbackEndTurnTransaction']);
+  loadFunctions(c,'tm-endturn-core.js',['_tmHasMatchingCanonicalEndTurnReceipt','_tmRollbackEndTurnTransaction']);
   assert.equal(c._tmRollbackEndTurnTransaction(f.txn,Error('late error')),false);assert.equal(restores,0);
   f.txn.canonicalSaveReceipt={...f.txn.canonicalSaveReceipt,transactionId:'other'};
   assert.equal(c._tmRollbackEndTurnTransaction(f.txn,Error('not committed')),true);assert.equal(restores,2);
@@ -136,7 +136,7 @@ function capturedFinalizerFixture(){
   c._endTurn_render=p=>{f.shown=p;};c._endTurn_publishStagedTurnData=async()=>{f.ctx.meta.stagedTurnData=null;return true;};
   loadFunctions(c,'tm-endturn-core.js',['_tmCaptureEndTurnObject','_tmCaptureEndTurnTransaction','_tmCapturePreEndTurnCommittedState',
     '_tmEndTurnTransactionCurrent','_tmRestoreEndTurnObject','_tmRestoreCommittedBaselineAfterRollback',
-    '_tmRollbackEndTurnTransaction','_tmCommitEndTurnTransaction','_tmFinalizeEndTurnTransaction']);
+    '_tmRollbackEndTurnTransaction','_tmCommitEndTurnTransaction','_tmHasMatchingCanonicalEndTurnReceipt','_tmReleaseCommittedEndTurnCapture','_tmFinalizeEndTurnTransaction']);
   f.txn=c._tmCaptureEndTurnTransaction();f.ctx.meta={transaction:f.txn,transactionId:f.txn.transactionId};
   f.click=c._tmCapturePreEndTurnCommittedState(f.txn);c.GM.turn++;
   f.ctx.input={edicts:[{id:'kept-input'}]};f.ctx.results={sc1:{summary:'kept-result'}};f.ctx.record={zhengwen:'kept-record'};
@@ -186,5 +186,86 @@ test('a failed canonical write keeps the original capture usable by the real rol
   assert.equal(f.c.GM.turn,before.GM.turn);assert.equal(f.c.GM.changed,undefined);assert.equal(f.c.P.changed,undefined);
   assert.equal(f.adopted.GM.turn,before.GM.turn);assert.equal(f.txn.rolledBack,true);assert.equal(f.disk.size,0);
 });
+
+
+
+// Exercise receipt consumers, not just their predicate: identical proof must be
+// accepted by rollback and retention independently, without making it a new save gate.
+const receiptCases=[
+  ['matching', r=>r, true],
+  ['reordered', r=>({...r,slots:r.slots.slice().reverse()}), true],
+  ['pending', r=>({...r,state:'pending'}), false],
+  ['transaction', r=>({...r,transactionId:'foreign'}), false],
+  ['missing slot', r=>({...r,slots:r.slots.slice(0,1)}), false],
+  ['duplicate slot', r=>({...r,slots:[r.slots[0],r.slots[0]]}), false],
+  ['extra slot', r=>({...r,slots:[...r.slots,{...r.slots[0],id:'slot_1'}]}), false],
+  ['wrong campaign', r=>({...r,slots:[r.slots[0],{...r.slots[1],campaignId:'foreign'}]}), false],
+  ['wrong timeline', r=>({...r,slots:[r.slots[0],{...r.slots[1],timelineId:'foreign'}]}), false],
+  ['missing receipt', ()=>null, false]
+];
+for(const [name,change,matching] of receiptCases)test('canonical receipt '+name+' preserves both consumers\' boundaries',async()=>{
+  const rollback=capturedFinalizerFixture();
+  assert.equal(await rollback.save(),true);
+  rollback.txn.canonicalSaveReceipt=change(rollback.txn.canonicalSaveReceipt);
+  assert.equal(rollback.c._tmRollbackEndTurnTransaction(rollback.txn,Error('fixture')),!matching);
+  assert.equal(rollback.c.GM.turn,matching?5:4);
+  const fin=capturedFinalizerFixture();
+  fin.c._endTurn_publishStagedTurnData=async()=>{fin.txn.canonicalSaveReceipt=change(fin.txn.canonicalSaveReceipt);};
+  assert.equal(await fin.finish(),true);
+  assert.equal(fin.txn.committed,true);
+  assert.equal(fin.disk.get('autosave').GM.turn,5);assert.equal(fin.disk.get('slot_0').GM.turn,5);
+  if(matching)assertCaptureReleased(fin);
+  else {
+    assert(fin.txn.gm&&fin.txn.p&&fin.txn.captureSession.preEndturnState);
+    assert(fin.ctx.meta.canonicalWorldPayload);
+    assert.notEqual(fin.ctx.meta.committedCaptureReleased,true);
+  }
+});
+test('same GM with a different timeline during publication does not release captures or touch the new UI state',async()=>{
+  const f=capturedFinalizerFixture(),calls=[];let publish;
+  f.c._endTurn_publishStagedTurnData=()=>new Promise(resolve=>{publish=resolve;});
+  f.c._endTurn_clearCommittedInputs=()=>calls.push('clear');
+  f.c._endTurn_render=()=>calls.push('render');
+  f.c._tmRefreshEndTurnButtonState=()=>calls.push('refresh');
+  f.txn.onCommitted=()=>calls.push('notify');
+  const pending=f.finish();await tick();assert.equal(f.txn.committed,true);assert(publish);
+  f.c.GM._timelineId='tml_replacement';f.c.GM.busy=true;f.c.GM._endTurnBusy=true;
+  publish();assert.equal(await pending,true);
+  assert(f.txn.captureSession.preEndturnState);assert.equal(f.ctx.meta.committedCaptureReleased,undefined);
+  assert.equal(f.c.GM.busy,true);assert.equal(f.c.GM._endTurnBusy,true);assert.deepEqual(calls,[]);
+});
+for(const pass of [false,true])test('legacy result and draft handling stays '+(pass?'after commit':'behind a failed save'),async()=>{
+  const f=capturedFinalizerFixture(),c=f.c,order=[],body={},draft={value:'未提交诏令'};
+  const show={classList:{add(){order.push('show');},remove(){order.push('hide');}}};
+  c._$=id=>({'turn-body':body,'turn-modal':show,'edict-pol':draft})[id];
+  c._trPopulateHead=()=>{};
+  c.GM._endTurnCommitPending=true;
+  loadFunctions(c,'tm-endturn-core.js',['_tmMaybeStageTurnResult']);
+  loadFunctions(c,'tm-utils.js',['showTurnResult','closeTurnResult']);
+  loadFunctions(c,'tm-endturn-render.js',['_endTurn_clearCommittedInputs']);
+  const saveMany=c.TM_SaveDB.saveManyAtomic;
+  c.TM_SaveDB.saveManyAtomic=async(...args)=>{
+    order.push('write');
+    assert.equal(body.innerHTML,undefined);assert.equal(draft.value,'未提交诏令');assert.equal(f.txn.committed,false);
+    return pass?saveMany(...args):false;
+  };
+  c._endTurn_publishStagedTurnData=async()=>{
+    order.push(f.txn.captureSession.released?'released before publication':'publish');
+  };
+  c._endTurn_render=()=>{order.push([f.txn.captureSession.released,draft.value]);};
+  c.showTurnResult('原样保留的旧版史记',0);assert.deepEqual(order,[]);assert.equal(body.innerHTML,undefined);
+  if(pass){
+    assert.equal(await f.finish(),true);
+    assert.equal(body.innerHTML,'原样保留的旧版史记');assert.equal(draft.value,'');
+    assert.deepEqual(order,['write','show','publish',[true,'']]);
+    assertCaptureReleased(f);
+  }else{
+    await assert.rejects(f.finish(),/回合最终存档失败/);
+    assert.equal(c._tmRollbackEndTurnTransaction(f.txn,Error('save failed')),true);
+    assert.equal(draft.value,'未提交诏令');assert.equal(body.innerHTML,undefined);
+    assert.deepEqual(order,['write','hide']);
+  }
+});
+
 
 (async()=>{let pass=0,fail=0;for(const t of tests){try{await t.run();pass++;console.log('PASS '+t.name);}catch(e){fail++;console.error('FAIL '+t.name+'\n'+e.stack);}}console.log(JSON.stringify({pass,fail,total:tests.length}));if(fail)process.exitCode=1;})();

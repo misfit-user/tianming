@@ -84,7 +84,7 @@ test('the actual finalizer keeps complete presentation when post-commit publish 
   f.c.tianming.publishTurnData=()=>new Promise(()=>{});let committed=0,rendered;
   f.c._tmCommitEndTurnTransaction=()=>{committed++;return true;};f.c._tmAdoptCommittedWorldSnapshot=()=>true;
   f.c._endTurn_render=value=>{rendered=value;};f.c._endTurn_clearCommittedInputs=()=>{};
-  loadFunctions(f.c,'tm-endturn-core.js',['_tmFinalizeEndTurnTransaction']);
+  loadFunctions(f.c,'tm-endturn-core.js',['_tmHasMatchingCanonicalEndTurnReceipt','_tmReleaseCommittedEndTurnCapture','_tmFinalizeEndTurnTransaction']);
   const p=f.c._tmFinalizeEndTurnTransaction(f.ctx,f.txn);await tick();f.fire();assert.equal(await p,true);assert.equal(committed,1);
   assert.equal(rendered,f.ctx.meta.turnPresentation);assert.equal(f.disk.size,2);assert.equal(f.receipts.length,1);assert.equal(f.ctx.results.turnDataPublishError.code,'TURN_BRIDGE_TIMEOUT');
 });

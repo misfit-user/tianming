@@ -78,7 +78,7 @@ test('actual core rollback/retry reruns validators and commits a mutation only o
       validations++;const check=c.TM.Endturn.Validity.validateBeforeCommit(ctx);if(check.status==='failed')throw new c.TM.Endturn.Validity.EndturnInvalidResultError(check);
       ctx.meta.turnPresentation=ctx.results.aiResult;
     }};
-    for(const name of ['_tmCommitEndTurnTransaction','_tmFinalizeEndTurnTransaction','_endTurnCore'])installFunction(c,'tm-endturn-core.js',name);
+    for(const name of ['_tmCommitEndTurnTransaction','_tmHasMatchingCanonicalEndTurnReceipt','_tmReleaseCommittedEndTurnCapture','_tmFinalizeEndTurnTransaction','_endTurnCore'])installFunction(c,'tm-endturn-core.js',name);
     await c._endTurnCore({});assert.equal(c.GM.treasury,100);assert.equal(c.GM.turn,1);assert.equal(saves,0);assert.equal(f.R.status().available,1);
     await c._endTurnCore({});assert.equal(c.GM.treasury,107);assert.equal(c.GM.turn,2);assert.equal(saves,1);
     assert.equal(mainCalls,1);assert.equal(proseCalls,2);assert.equal(applies,2);assert.equal(validations,1);

@@ -3,7 +3,7 @@
 // 坐标为舆图世界坐标（2100×1540）。府州易主后调 setOwnership 重画疆界。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { W, H, loadImage, decodeDem, coastField, waterMask, landSampler, waterSampler, regionIdMap, fillSlivers, realms as computeRealms, blur, realmBorderDistance, localRange } from './terrain.js';
+import { W, H, loadImage, decodeDem, coastField, waterMask, landSampler, waterSampler, regionIdMap, fillSlivers, realms as computeRealms, blur, createBorderWriter, localRange } from './terrain.js';
 import { buildFieldsGPU, waterTexture } from './fields.js';
 import { createLines } from './lines.js';
 import { terrainVertex, terrainFragment, spriteVertex, spriteFragment } from './shaders.js';
@@ -21,6 +21,29 @@ import { createDesk } from './desk.js';
 const ASSETS = new URL('../../assets/map/', import.meta.url).href;
 const ENV_URL = new URL('../../../vendor/shanhe25d/environment.js', import.meta.url).href;
 const INFO_W = 4096, PALETTE_W = 256;
+
+// 只比较画面真正消费的派生值，不能比较源数据对象引用（数组可能就地修改）。
+// 等第与损毁的回差仍在上游逐回合算。城郭占地决定树木避让，反过来则不需要重建城郭。
+function settlementView(regions, labels, list) {
+  if (!list || list.length !== regions.length) return null;
+  return Array.from(list, (s, i) => {
+    const r = regions[i];
+    const city = [r.id, r.center[0], r.center[1], labels.capitals.has(i), labels.important.has(i)];
+    if (s) city.push(s.style, s.culture, s.tier, s.ruined, s.markets, s.port, s.portBuilt, ...(s.landmarks || []));
+    return { city, village: s?.village };
+  });
+}
+function settlementRedraw(previous, next) {
+  const all = { cities: true, trees: true };
+  if (!previous || !next || next.length !== previous.length) return all;
+  let trees = false;
+  for (let i = 0; i < next.length; i++) {
+    const a = previous[i], b = next[i];
+    if (a.city.length !== b.city.length || a.city.some((value, j) => value !== b.city[j])) return all;
+    if (a.village !== b.village) trees = true;
+  }
+  return { cities: false, trees };
+}
 
 // ---------- 层级（照 CK3）：随镜头远近，天下 → 省道 → 府州 ----------
 // 天下：各势力整片设色、地势压平如纸图；省道：一国之内各省道一族深浅、题省道名；府州：设色褪去，露出沙盘地形与府州名。
@@ -312,6 +335,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   let primaryRe = primary ? new RegExp(primary) : undefined;
   // 换府州时带来的主势力名：名同或题名同（明朝廷／大明）即是
   const primaryOf = (name) => ({ test: (n) => n === name || realmTitle(n) === realmTitle(name) });
+  const writeBorders = createBorderWriter();
   function applyPolitics() {
     realmList = computeRealms(data);
     const realmIndex = new Map(realmList.map((r, i) => [r.id, i]));
@@ -336,16 +360,9 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     realmList.forEach((r, i) => { if (i < PALETTE_W) paletteData.set([...hexRgb(realmColors[i]), 255], i * 4); });
     paletteTex.needsUpdate = true;
     lines?.setPolitics(realmByRegion);
-    const border = realmBorderDistance(ids, regionRealm);
     const regionCircuit = new Int16Array(regions.length + 1).fill(-1);
     for (let i = 0; i < regions.length; i++) regionCircuit[i + 1] = circuitOf[i];
-    const borderC = realmBorderDistance(ids, regionCircuit);
-    const bytes = borderTex.image.data;
-    for (let i = 0; i < W * H; i++) {
-      bytes[i * 2] = Math.min(255, Math.round(border[i] * 4));
-      bytes[i * 2 + 1] = Math.min(255, Math.round(borderC[i] * 4));
-    }
-    borderTex.needsUpdate = true;
+    if (writeBorders(ids, regionRealm, regionCircuit, borderTex.image.data)) borderTex.needsUpdate = true;
   }
   applyPolitics();
   // 某府州所在的那一级（天下：整个势力；省道：整道；府州：本府州）：{ tier, key, name, regions: [下标] }
@@ -442,6 +459,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   const VILLAGE_MAX = 1.6;
   let vs = 977;
   const vrnd = () => ((vs = (vs * 1664525 + 1013904223) >>> 0) / 4294967296);
+  let drawnSettlement = null;
   let settle = null;                          // 聚落等第（府州下标对齐 regions），setSettlements 给
   let footprints = [];                        // 立体城郭的占地 [x0, z0, x1, z1]：林木、村舍落在里头的不画（buildCities 给）
   if (q.trees) {
@@ -1161,6 +1179,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     // 换一套府州（开局、读档、换剧本）：编号图、疆界、题名一并重做
     // 进局、读档批量装载（一次收齐府州、京城、要府与聚落等第，只建 1 遍立体城郭与 1 遍林木，免原先四连重建；返回预编译 Promise）
     setWorld({ regions: next, capitals = [], important = [], settlements = null } = {}) {
+      drawnSettlement = null;
       regions = (next && next.regions) || [];
       factions = (next && next.factions) || {};
       if (next && next.primary) primaryRe = primaryOf(next.primary);
@@ -1190,10 +1209,12 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       ringMemo.clear();
       buildCities();
       buildTrees();
+      drawnSettlement = settlementView(regions, labels, settle);
       return precompile();
     },
     precompile,
     setRegions(next) {
+      drawnSettlement = null;
       regions = (next && next.regions) || [];
       factions = (next && next.factions) || {};
       if (next && next.primary) primaryRe = primaryOf(next.primary);
@@ -1231,16 +1252,20 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       labels.setData(labelData());
     },
     // 京城、要府（府州下标）：题名先占位、字大；城郭京城两重楼、要府大一号
-    setCapitals(list) { labels.setCapitals(list); buildCities(); },
+    setCapitals(list) { drawnSettlement = null; labels.setCapitals(list); buildCities(); },
     // 聚落等第（府州下标对齐 regions，每项 { style, tier, ruined, markets, port, portBuilt, landmarks, village } 或 null）：城郭、市镇、港、地标、四郊村舍照它重画。
     // 给 null 或长短对不上就收回，照旧画
     setSettlements(list) {
       settle = Array.isArray(list) && list.length === regions.length ? list : null;
-      buildCities();
-      buildTrees();
-      precompile();
+      const next = settlementView(regions, labels, settle);
+      const work = settlementRedraw(drawnSettlement, next);
+      drawnSettlement = null;
+      if (work.cities) buildCities();
+      if (work.trees) buildTrees();
+      if (work.cities || work.trees) precompile();
+      drawnSettlement = next;
     },
-    setImportant(list) { labels.setImportant(list); buildCities(); },
+    setImportant(list) { drawnSettlement = null; labels.setImportant(list); buildCities(); },
     get labelsReady() { return labels.ready; },
     get labelStats() { return labels.stats; },
     get townStats() { return towns ? towns.stats : null; },          // 立体城郭：几座、多少面、几座正淡入淡出或换着份（低画质为 null）

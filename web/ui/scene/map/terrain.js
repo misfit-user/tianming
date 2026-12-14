@@ -346,6 +346,48 @@ export function realmBorderDistance(ids, regionRealm) {
   return distanceField(notBorder, W, H);
 }
 
+// 距离场只看相邻编号是否同组；允许组序号整体改名，不能合并、分裂或把无主改为有主。
+function samePartition(a, b) {
+  if (!a || a.length !== b.length) return false;
+  const forward = new Map(), reverse = new Map();
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (x < 0 || y < 0) {
+      if (x !== y) return false;
+      continue;
+    }
+    if (forward.has(x)) {
+      if (forward.get(x) !== y) return false;
+    } else {
+      if (reverse.has(y)) return false;
+      forward.set(x, y);
+      reverse.set(y, x);
+    }
+  }
+  return true;
+}
+
+// 只供一张舆图使用。编号栅格由 idMap 生成并填缝后只读，换图时必定换对象。
+// 两通道独立失效，只保存分组表，不留整幅距离场。写入中断后下一次完整重建。
+export function createBorderWriter() {
+  let previous = null;
+  return (ids, realms, circuits, bytes) => {
+    const last = previous && previous.ids === ids && previous.bytes === bytes ? previous : null;
+    const needRealm = !last || !samePartition(last.realms, realms);
+    const needCircuit = !last || !samePartition(last.circuits, circuits);
+    if (!needRealm && !needCircuit) return false;
+    previous = null;
+    const border = needRealm ? realmBorderDistance(ids, realms) : null;
+    const borderC = needCircuit ? realmBorderDistance(ids, circuits) : null;
+    for (let i = 0; i < W * H; i++) {
+      if (border) bytes[i * 2] = Math.min(255, Math.round(border[i] * 4));
+      if (borderC) bytes[i * 2 + 1] = Math.min(255, Math.round(borderC[i] * 4));
+    }
+    previous = { ids, bytes, realms: realms.slice(), circuits: circuits.slice() };
+    return true;
+  };
+}
+
 // 势力：按府州面积加权求题名位置，面积也用来定字号
 export function realms(data) {
   const acc = {};

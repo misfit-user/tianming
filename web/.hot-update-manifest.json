@@ -6676,8 +6676,8 @@
     },
     {
       "path": "ui/adapter/select.js",
-      "sha256": "3c1cb9ffbabb99204f3c8d904c42a5beb86d8337412b3ce04031724f5fe446a2",
-      "size": 64098
+      "sha256": "48d44c0011b5ce98261ca558e2cf71c9a6e80d918024210a459f56f0720400f6",
+      "size": 68514
     },
     {
       "path": "ui/adapter/social.js",
@@ -6956,8 +6956,8 @@
     },
     {
       "path": "ui/scene/map/index.js",
-      "sha256": "da7692e62dc2112ba5f33adbdcc737c0b5fa76cfc031d84c8287f6c64b8ab695",
-      "size": 75261
+      "sha256": "215514dfb5e9ba20ff399a52ef28f69f0c00a28761357bcf2f51136dce9f9294",
+      "size": 76623
     },
     {
       "path": "ui/scene/map/labels.js",
@@ -7006,8 +7006,8 @@
     },
     {
       "path": "ui/scene/map/terrain.js",
-      "sha256": "bb441b281cd72ea8648f49e08963cc39fbe441ce660b1a5ebcf05f1567765328",
-      "size": 15684
+      "sha256": "ff9e81ab341fa43f2ec753e2a4096986188aa5beaf42bc1f992d24f34cad5007",
+      "size": 17384
     },
     {
       "path": "ui/scene/map/towns3d-east.js",
@@ -7161,8 +7161,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "bfc52bbf1680d1ad35ed05b5b2846ef89b2a34327f92ae8575eff9d1bd11c199",
-      "size": 129346
+      "sha256": "40da74b70e719050f7002bf71509f481b6382e7aeaf5fd64be9d0184700628c7",
+      "size": 129900
     },
     {
       "path": "ui/screens/docket.css",

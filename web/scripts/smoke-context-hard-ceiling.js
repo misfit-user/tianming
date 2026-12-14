@@ -144,6 +144,7 @@ function compileLongCampaign(turn) {
     'function _tmReportEndTurnBoundaryError(',
     'function _tmRequestEndTurnDesktopAutoSaveFlush(',
     'function _tmRestoreCommittedBaselineAfterRollback(',
+    'function _tmHasMatchingCanonicalEndTurnReceipt(',
     'function _tmRollbackEndTurnTransaction('
   ].forEach((marker) => vm.runInContext(sliceFunction(coreSource, marker), tx));
   const before = JSON.parse(JSON.stringify(tx.GM));
@@ -165,6 +166,27 @@ function compileLongCampaign(turn) {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(tx.GM.population)), before.population, 'actual end-turn rollback restores population after mandatory overflow');
   assert.strictEqual(transaction.rolledBack, true);
   assert.strictEqual(transaction.committed, false);
+
+  // An overflow cannot undo a committed dual-slot save, but a receipt with
+  // a slot from another timeline is not proof of a commit for this transaction.
+  const receiptTxn = tx._tmCaptureEndTurnTransaction();
+  tx.GM.guoku.money = 1;
+  tx.GM.population.national.mouths = 2;
+  const slots = ['autosave', 'slot_0'].map((id) => ({
+    id, campaignId: receiptTxn.campaignId, timelineId: receiptTxn.timelineId
+  }));
+  const receipt = { state: 'committed', transactionId: receiptTxn.transactionId, slots };
+  receiptTxn.canonicalSaveReceipt = receipt;
+  assert.strictEqual(tx._tmRollbackEndTurnTransaction(receiptTxn, overflowError), false, 'the current dual-slot receipt prevents rollback');
+  assert.strictEqual(receiptTxn.rolledBack, false);
+  assert.strictEqual(tx.GM.guoku.money, 1);
+  assert.strictEqual(tx.GM.population.national.mouths, 2);
+
+  receiptTxn.canonicalSaveReceipt = { ...receipt, slots: [slots[0], { ...slots[1], timelineId: 'foreign-timeline' }] };
+  assert.strictEqual(tx._tmRollbackEndTurnTransaction(receiptTxn, overflowError), true, 'a foreign slot cannot prevent rollback');
+  assert.strictEqual(receiptTxn.rolledBack, true);
+  assert.strictEqual(tx.GM.guoku.money, before.guoku.money);
+  assert.strictEqual(tx.GM.population.national.mouths, before.population.national.mouths);
 }
 
 // Execute the same final SC1 request constructor and production call options used by runMain.

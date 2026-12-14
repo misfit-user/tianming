@@ -1876,6 +1876,28 @@ export function createReconcile(deps) {
     }
   }
 
+  // 裁判的双人亲疏不是过一回合。它复用下方原子快照和严格预检，但不走通用前后处理，
+  // 否则空着的财政/死亡/交办一类的字段仍会在通用路径初始化或对齐整本账。
+  function _isSingleRefereeAffinityBatch(batch) {
+    var keys = ['_landAffinityChanges','_strictValidation','narrative','affinity_changes'];
+    if (batch._landAffinityChanges !== true || batch._strictValidation !== true ||
+        (batch.narrative !== undefined && batch.narrative !== '') ||
+        Object.getOwnPropertyNames(batch).some(function(k) { return keys.indexOf(k) < 0; })) return false;
+    var rows = batch.affinity_changes;
+    if (!Array.isArray(rows) || rows.length !== 1 || !rows[0] ||
+        typeof rows[0] !== 'object' || Array.isArray(rows[0])) return false;
+    var fields = ['a','b','aId','bId','delta','reason','expected','expectedPresent'];
+    return Object.getOwnPropertyNames(rows[0]).every(function(k) { return fields.indexOf(k) >= 0; });
+  }
+
+  function _landSingleRefereeAffinity(row) {
+    var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
+    var land = api && api.landAffinityChange;
+    var got = typeof land === 'function' ? land(row, { referee:true }) : '亲疏落账没装上';
+    if (got === true) return { ok:true, applied:{ failed:[], semantic:{ affinity_changes:1 } } };
+    return { ok:false, applied:{ failed:[{ field:'affinity_changes', reason:typeof got === 'string' ? got : '亲疏没落成' }] } };
+  }
+
   /**
    * AI 写回入口。默认整批原子：任一条失败就恢复原状。
    * 主回合写回带 _commitMode:'per-item'，改为逐条落账：
@@ -1887,6 +1909,11 @@ export function createReconcile(deps) {
     var G = global.GM;
     var P0 = global.P;
     if (!G || !aiOutput || typeof aiOutput !== 'object') return { ok: false, applied: { failed: [{ reason: 'invalid GM/AI output' }] } };
+    var affinityOnly = Object.prototype.hasOwnProperty.call(aiOutput, '_landAffinityChanges');
+    if (affinityOnly && !_isSingleRefereeAffinityBatch(aiOutput)) {
+      return { ok:false, rolledBack:false, preflightRejected:true,
+        applied:{ failed:[{ field:'affinity_changes', code:'mixed-referee-affinity-batch', reason:'裁判亲疏只收一条专用字段，不收混合批' }] } };
+    }
     var submittedBattle = aiOutput.battleResult; // 同批战报即使在预检中被剔除，也不能改走减兵写口。
     var perItem = aiOutput._commitMode === 'per-item';
     var preflightDropped = [];
@@ -1924,7 +1951,7 @@ export function createReconcile(deps) {
         gSnapshot.linkPeer(pSnapshot);
         pSnapshot.linkPeer(gSnapshot);
       }
-      var result = _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
+      var result = affinityOnly ? _landSingleRefereeAffinity(aiOutput.affinity_changes[0]) : _applyAITurnChangesUnsafe(aiOutput, submittedBattle);
       result = result && typeof result === 'object' ? result : { ok: false, applied: { failed: [{ reason: 'applier returned no result' }] } };
       result.applied = result.applied || { failed: [] };
       result.applied.failed = Array.isArray(result.applied.failed) ? result.applied.failed : [];
@@ -1936,7 +1963,8 @@ export function createReconcile(deps) {
         _restoreAIStateObject(G, gSnapshot);
         if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot);
         _restoreWorldViews(G);
-        _refreshAIIndices(G, P0);
+        // 快照已让索引失效。亲疏拒写不能立刻重建索引并触发玩家旧称迁账；交还既有惰性读口。
+        if (!affinityOnly) _refreshAIIndices(G, P0);
         return { ok: false, applied: result.applied, rolledBack: true, error: 'AI writeback transaction rejected' };
       }
       _commitAIStateObject(gSnapshot);
@@ -1947,7 +1975,7 @@ export function createReconcile(deps) {
       try { if (gSnapshot) _restoreAIStateObject(G, gSnapshot); } catch (_) { /* 尽力恢复 GM */ }
       try { if (P0 && pSnapshot) _restoreAIStateObject(P0, pSnapshot); } catch (_) { /* 尽力恢复 P */ }
       if (gSnapshot) _restoreWorldViews(G);
-      _refreshAIIndices(G, P0);
+      if (!affinityOnly) _refreshAIIndices(G, P0);
       return { ok: false, applied: { failed: [{ reason: String(e && (e.message || e) || 'AI writeback exception') }] }, rolledBack: true, error: e };
     }
   }

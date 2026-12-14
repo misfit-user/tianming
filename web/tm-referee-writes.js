@@ -518,6 +518,56 @@
     var a = find('fac', two[0]).it, b = find('fac', two[1]).it;
     return a && b && a !== b ? { key: keyOfPair(a, b), text: nowOfPair(a, b) } : null;
   };
+  // 双人亲疏按真实 AffinityMap 的姓名对存：编号只用于先看后写与认对象，不会凭空修好旧账里的歧义。
+  function affinityRef(ch) { return str(ch.id == null || str(ch.id) === '' ? ch.name : ch.id); }
+  function affinityKey(a, b) { return 'affinity:' + [affinityRef(a), affinityRef(b)].sort().join('|'); }
+  function affinityPair(a, b) {
+    var g = world(), map = global.AffinityMap, canon = global.canonicalizeCharName, clean = global._tmCleanCharLookupName;
+    if (!a || !b || a === b) return { error: '亲疏须是不同的两人' };
+    if (!g || !map || typeof map.get !== 'function' || typeof map.add !== 'function' ||
+        typeof canon !== 'function' || typeof clean !== 'function' || typeof global._tmFindPlayerCharRaw !== 'function' ||
+        typeof global._tmPlayerCharAliases !== 'function') {
+      return { error: '亲疏账或认人入口没装上' };
+    }
+    if (dead(a) || dead(b)) return { error: '已有一人身故（含名册仍标为已殁），这笔不落' };
+    var player = global._tmFindPlayerCharRaw();
+    if (player === a || player === b || (!player && (a.isPlayer || b.isPlayer))) {
+      return { error: '这本亲疏是双向同一格，其中一位是玩家所扮的人，不能代定私心' };
+    }
+    var names = [a.name, b.name], refs = [affinityRef(a), affinityRef(b)];
+    if (names.some(function(n) { return typeof n !== 'string' || !n || n.includes('|'); }) ||
+        refs.some(function(r) { return !r || r.includes('|'); }) ||
+        find('char', refs[0]).it !== a || find('char', refs[1]).it !== b) return { error: '人物姓名键或编号分不清' };
+    try {
+      // 认名会优先匹配 NPC 真名；但索引的玩家旧称迁账照别名表搬 AffinityMap 两端，不用认名优先级。
+      if (player && player.name) {
+        var aliases = global._tmPlayerCharAliases();
+        if (names.some(function(n) { return aliases.indexOf(n) >= 0 || Object.prototype.hasOwnProperty.call(Object.prototype,n); })) {
+          return { error: '有人名撞上玩家别名或称衔，归一会把亲疏迁给玩家' };
+        }
+      }
+      if (names.some(function(n) { return canon(n) !== n; })) return { error: '姓名归一后不能唯一确认原人' };
+      var conflict = people().some(function(c) {
+        if (c === a || c === b || typeof c.name !== 'string') return false;
+        return names.indexOf(c.name) >= 0 || (clean(c.name) !== c.name && names.indexOf(canon(c.name)) >= 0);
+      });
+      if (conflict) return { error: '姓名同名或归一冲突：亲疏只记姓名对，分不清是哪位' };
+    } catch (e) { return { error: '姓名归一失败，这笔不落' }; }
+    var row = [a.name,b.name].sort().join('|'), store = g.affinityMap;
+    if (store != null && (typeof store !== 'object' || Array.isArray(store))) return { error: '原亲疏账格式不对' };
+    var present = !!store && Object.prototype.hasOwnProperty.call(store,row);
+    var v = present ? store[row] : 0;
+    if (!Number.isFinite(v) || v < -100 || v > 100 || map.get(a.name,b.name) !== v) return { error: '原亲疏数值或姓名键不对' };
+    var peopleByRef = refs[0] < refs[1] ? [a,b] : [b,a];
+    return { key:affinityKey(a,b), value:v, present:present, people:peopleByRef,
+      text:peopleByRef.map(function(c) { return label(c,true); }).join('与') + '：亲疏 ' + (present ? v : '未记（按 0）') };
+  }
+  THINGS.affinity = function(ref) {
+    var two = str(ref).split('|');
+    if (two.length !== 2) return null;
+    var p = affinityPair(find('char',two[0]).it, find('char',two[1]).it);
+    return p.error ? null : { key:p.key, text:p.text };
+  };
   /**
    * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
@@ -608,7 +658,7 @@
     armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
     mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere, states: statesOf, meritKey: keyOfMerit, gongming: gongmingOf, meritText: meritText,
     goalKey: keyOfGoal, goals: goalsOf, goalLine: goalLine, goalTypes: GOAL_TYPES, itemKey: keyOfItem, itemHolder: holderText,
-    ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
+    ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText, affinityPair: affinityPair };
 
   // ─── 写前闸（推2-4，3.7） ───
   // 数得是有限数：参数里哪儿有数都得是有限数（模型写 1e999，解出来是 Infinity）。回头一处不是的在哪
@@ -838,6 +888,6 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { goalNumbers: goalNumbers, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

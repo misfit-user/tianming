@@ -53,7 +53,7 @@ const ROWS = [
 
   // —— 关系 ——
   ['relations', '关系'],
-  ['affinity_changes', '关系', { note: '人与人的亲疏' }],
+  ['affinity_changes', '关系', { kind: 'affinity', note: '双人亲疏（AffinityMap）；旧回写的 relType 与裁判写口不同，不在此写口内' }],
   ['relation_changes', '关系', { note: '改的是旧的 GM.rels；剧本的关系没有 name，进不了这张表，这一项几乎落不了' }],
 
   // —— 军 ——

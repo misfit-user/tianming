@@ -51,14 +51,14 @@ let checks=0;function check(value,label){assert.ok(value,label);checks++;}
   c._endTurn_finalizeRecords=()=>{throw Error('optional report builder failed');};
   c._endTurn_saveSnapshot=async()=>{saved=true;check(c.GM.shijiHistory[0].shizhengji===story,'fallback preserves the exact generated narrative');return true;};
   c._tmCommitEndTurnTransaction=()=>{check(saved,'commit follows successful durable save');committed=true;return true;};
-  loadFunctions(c,'tm-endturn-core.js',['_tmFinalizeEndTurnTransaction']);
+  loadFunctions(c,'tm-endturn-core.js',['_tmHasMatchingCanonicalEndTurnReceipt','_tmReleaseCommittedEndTurnCapture','_tmFinalizeEndTurnTransaction']);
   await c._tmFinalizeEndTurnTransaction(ctx,txn);check(committed,'a report failure does not roll back the successful main');
   check(c.GM.shijiHistory.length===1&&c.GM.shijiHistory[0].deferredIssues.length===1,'one turn record and durable warning');
   check(V.validateBeforeCommit(ctx).ok,'fallback does not fabricate main generation');
  }
  {
   const {c,ctx}=fixture();c.GM.turn=5;c._endTurn_finalizeRecords=()=>({shijiIndex:0});c._endTurn_saveSnapshot=async()=>{throw Error('disk failed');};let commits=0;c._tmCommitEndTurnTransaction=()=>{commits++;return true;};
-  loadFunctions(c,'tm-endturn-core.js',['_tmFinalizeEndTurnTransaction']);
+  loadFunctions(c,'tm-endturn-core.js',['_tmHasMatchingCanonicalEndTurnReceipt','_tmReleaseCommittedEndTurnCapture','_tmFinalizeEndTurnTransaction']);
   await assert.rejects(c._tmFinalizeEndTurnTransaction(ctx,{turn:4}),/disk failed/);check(commits===0,'disk failure is never reported as a saved turn');
  }
  {

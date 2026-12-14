@@ -683,14 +683,19 @@ function _tmRestoreCommittedBaselineAfterRollback(txn) {
   }
 }
 
+// A receipt is only evidence for this transaction and these two canonical slots.
+// This does not write or reconcile storage; callers keep their own lifecycle gates.
+function _tmHasMatchingCanonicalEndTurnReceipt(txn, receipt) {
+  return !!receipt && receipt.state === 'committed' && receipt.transactionId === txn.transactionId && Array.isArray(receipt.slots)
+      && receipt.slots.length === 2 && ['autosave', 'slot_0'].every(function(id) { return receipt.slots.some(function(slot) {
+        return slot.id === id && slot.campaignId === txn.campaignId && slot.timelineId === txn.timelineId;
+      }); });
+}
+
 function _tmRollbackEndTurnTransaction(txn, reason) {
   if (!_tmEndTurnTransactionCurrent(txn)) return false;
   if (txn.saveWriteUnconfirmed || reason && reason.code === "SAVE_WRITE_UNCONFIRMED") return false;
-  var receipt = txn.canonicalSaveReceipt;
-  if (receipt && receipt.state === 'committed' && receipt.transactionId === txn.transactionId && Array.isArray(receipt.slots)
-      && receipt.slots.length === 2 && ['autosave', 'slot_0'].every(function(id) { return receipt.slots.some(function(slot) {
-        return slot.id === id && slot.campaignId === txn.campaignId && slot.timelineId === txn.timelineId;
-      }); })) return false;
+  if (_tmHasMatchingCanonicalEndTurnReceipt(txn, txn.canonicalSaveReceipt)) return false;
   var rollbackLease = { kind: 'end-turn', transactionId: txn.transactionId || '', startedAt: Date.now() };
   if (typeof window !== 'undefined') window._tmWorldRollbackActive = rollbackLease;
   var rollbackSpan = (typeof TM !== 'undefined' && TM.perf && typeof TM.perf.beginSpan === 'function')
@@ -764,6 +769,28 @@ function _tmPublishTurnEndings(queue, ownsCommit) {
       else if (typeof _showEndgameScreen === 'function') _showEndgameScreen('defeat', entry.goal);
     }, entry.delay);
   });
+}
+
+function _tmReleaseCommittedEndTurnCapture(ctx, txn) {
+  // A settled canonical commit has a new immutable autosave owner. Retire only
+  // the obsolete transaction captures; live background reviews still use this
+  // ctx's input/results/record and transaction identity, never a rollback copy.
+  // Unconfirmed writes, failed adoption and unfinished publication retain all
+  // recovery material. SaveReconcile reaches this same boundary after readback.
+  var committedReceipt = txn && txn.canonicalSaveReceipt;
+  if (txn && txn.committed === true && !txn.rolledBack && !txn.saveWriteUnconfirmed
+      && !ctx.meta.saveWriteUnconfirmed && ctx.meta.committedSnapshotAdopted === true
+      && !ctx.meta.stagedTurnData && _tmHasMatchingCanonicalEndTurnReceipt(txn, committedReceipt)) {
+    txn.gm = null;
+    txn.p = null;
+    if (txn.captureSession) {
+      ['rollbackCapture', 'preEndturnState', 'preEndturnPayload', 'finalCanonicalState', 'finalPayload'].forEach(function(key) { txn.captureSession[key] = null; });
+      txn.captureSession.released = true;
+    }
+    ctx.meta.canonicalWorldPayload = null;
+    ctx.meta.acceptReconciledCommit = null;
+    ctx.meta.committedCaptureReleased = true;
+  }
 }
 
 async function _tmFinalizeEndTurnTransaction(ctx, txn) {
@@ -847,30 +874,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     try { if (typeof toast === 'function') toast('回合已安全保存；分卷将在下次读档时自动补发。'); } catch (_) {}
   }
   if (!ownsCommit()) return true;
-  // A settled canonical commit has a new immutable autosave owner. Retire only
-  // the obsolete transaction captures; live background reviews still use this
-  // ctx's input/results/record and transaction identity, never a rollback copy.
-  // Unconfirmed writes, failed adoption and unfinished publication retain all
-  // recovery material. SaveReconcile reaches this same boundary after readback.
-  var committedReceipt = txn && txn.canonicalSaveReceipt;
-  if (txn && txn.committed === true && !txn.rolledBack && !txn.saveWriteUnconfirmed
-      && !ctx.meta.saveWriteUnconfirmed && ctx.meta.committedSnapshotAdopted === true
-      && !ctx.meta.stagedTurnData && committedReceipt && committedReceipt.state === 'committed'
-      && committedReceipt.transactionId === txn.transactionId
-      && Array.isArray(committedReceipt.slots) && committedReceipt.slots.length === 2
-      && ['autosave', 'slot_0'].every(function(id) { return committedReceipt.slots.some(function(slot) {
-        return slot.id === id && slot.campaignId === txn.campaignId && slot.timelineId === txn.timelineId;
-      }); })) {
-    txn.gm = null;
-    txn.p = null;
-    if (txn.captureSession) {
-      ['rollbackCapture', 'preEndturnState', 'preEndturnPayload', 'finalCanonicalState', 'finalPayload'].forEach(function(key) { txn.captureSession[key] = null; });
-      txn.captureSession.released = true;
-    }
-    ctx.meta.canonicalWorldPayload = null;
-    ctx.meta.acceptReconciledCommit = null;
-    ctx.meta.committedCaptureReleased = true;
-  }
+  _tmReleaseCommittedEndTurnCapture(ctx, txn);
   if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('committed', { transactionId: txn.transactionId, snapshotId: txn.preEndTurnSnapshotId });
   try { if (typeof _endTurn_clearCommittedInputs === 'function') _endTurn_clearCommittedInputs(); }
   catch (draftError) { try { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(draftError, 'endTurn] clear committed drafts'); } catch (_) {} }

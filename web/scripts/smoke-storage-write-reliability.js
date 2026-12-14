@@ -73,7 +73,7 @@ test('ordinary confirmed save failure still keeps the original failure policy',a
 test('core refuses to roll back an unconfirmed transaction',()=>{
   const f=renderFixture();let restored=0;
   f.c._tmEndTurnTransactionCurrent=()=>true;f.c._tmRestoreEndTurnObject=()=>{restored++;};
-  loadFunctions(f.c,'tm-endturn-core.js',['_tmRollbackEndTurnTransaction']);f.txn.saveWriteUnconfirmed=true;
+  loadFunctions(f.c,'tm-endturn-core.js',['_tmHasMatchingCanonicalEndTurnReceipt','_tmRollbackEndTurnTransaction']);f.txn.saveWriteUnconfirmed=true;
   assert.equal(f.c._tmRollbackEndTurnTransaction(f.txn,Error('late')),false);assert.equal(restored,0);
 });
 test('diagnostics expose bounded status, not stored content or mutable safety state',async()=>{

@@ -79,6 +79,11 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
       signal: externalCtx && (externalCtx.signal || externalCtx.meta && externalCtx.meta.signal),
       meta: { errors: [], warnings: [], timing: {}, retries: {}, requireMainWriteback:true, transaction: externalCtx && externalCtx.meta && externalCtx.meta.transaction }
     };
+    // 主推演重建了内部 ctx，必须透传点击窗口；不能在异步回调里重读时钟。
+    if (externalCtx && externalCtx.meta && externalCtx.meta.clockDriven) {
+      ctx.meta.clockDriven = true;
+      ctx.meta.clockWindow = externalCtx.meta.clockWindow;
+    }
     await TM.Endturn.AI.prompt.build(ctx);
     // re-bind locals·§2-§5 仍以原 var name 引用 (最小 diff)
     var sysP = ctx.prompt.sysP;

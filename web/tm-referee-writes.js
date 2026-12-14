@@ -86,6 +86,9 @@
     return str(fac && fac.name || ch.faction || ch.factionName) || '无所属';
   }
   function titleOf(ch) { return str(ch.officialTitle || ch.title || ch.position); }
+  // 人身上记的爵（ch.titles：世袭的爵、不世袭的荣衔都记在这里，一个爵一个名字）；titleText 写成「宁远伯（世袭）」
+  function titlesOf(ch) { return (Array.isArray(ch.titles) ? ch.titles : []).filter(function(t) { return t && typeof t === 'object' && str(t.name); }); }
+  function titleText(t) { return str(t.name) + '（' + (t.hereditary ? '世袭' : '不世袭') + '）'; }
   // 「乙（后金·总兵）」；同名的带编号
   function label(ch, withId) {
     var bits = [sideOf(ch)], t = titleOf(ch);
@@ -214,13 +217,13 @@
   // ─── 现值：先看后写比的就是它（3.7） ───
   // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字），两方是「pair:编号|编号」（排了序），
   // 军是「army:编号」（没编号的用名字）。
-  // 现值写写口关心的几样：人是哪一方、官职、生死；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
+  // 现值写写口关心的几样：人是哪一方、官职、生死、身上的爵（人物五）；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
   // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性、立场另是一类「mind:编号」（人物一、二），所在另是一类「where:编号」（人物三）；往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
-    var t = titleOf(ch);
+    var t = titleOf(ch), held = titlesOf(ch);
     return str(ch.name) + '（' + sideOf(ch) + (t ? '·' + t : '') + '）' + (ch.id != null ? '〔' + ch.id + '〕' : '') + '：' +
-      (dead(ch) ? (ch._fakeDeath ? '诈死' : '已殁') : '在世');
+      (dead(ch) ? (ch._fakeDeath ? '诈死' : '已殁') : '在世') + (held.length ? '；爵：' + held.map(titleText).join('、') : '');
   }
   var THINGS = Object.create(null); // 类别 → 认这一类、给现值
   THINGS.char = function(ref) { var f = find('char', ref); return f.it ? { key: keyOf(f.it), text: nowOfPerson(f.it) } : null; };
@@ -510,7 +513,7 @@
   }
 
   // 写口拿到的工具箱
-  var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
+  var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, titles: titlesOf, titleText: titleText, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
     facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, isPlayerFac: isPlayerFac, pairKey: keyOfPair, relationOf: relationOf,
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,

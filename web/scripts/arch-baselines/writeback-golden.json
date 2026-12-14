@@ -1115,17 +1115,29 @@
         {
           "alive": true,
           "faction": "东林",
-          "loyalty": 63,
+          "loyalty": 71,
           "name": "韩旷",
           "stress": 10,
-          "title": "尚书"
+          "title": "尚书",
+          "titles": [
+            {
+              "_suppressed": [],
+              "grantedBy": "朝廷",
+              "grantedTurn": 24,
+              "hereditary": false,
+              "level": 3,
+              "name": "安平侯",
+              "privileges": []
+            }
+          ]
         },
         {
           "alive": true,
           "faction": "浙党",
-          "loyalty": 40,
+          "loyalty": 25,
           "name": "温体仁",
-          "stress": 30
+          "stress": 40,
+          "titles": []
         },
         {
           "alive": true,
@@ -1165,7 +1177,37 @@
           "factionId": "faction_1700000000000_f9tg",
           "loyalty": 50,
           "name": "张溥",
-          "stress": 5
+          "stress": 5,
+          "titles": [
+            {
+              "_suppressed": [],
+              "grantedBy": "朱纯臣(继承)",
+              "grantedTurn": 24,
+              "hereditary": true,
+              "level": 1,
+              "name": "成国公",
+              "privileges": []
+            }
+          ]
+        },
+        {
+          "alive": false,
+          "dead": true,
+          "faction": "东林",
+          "loyalty": 50,
+          "name": "朱纯臣",
+          "stress": 0,
+          "titles": [
+            {
+              "_suppressed": [],
+              "grantedBy": "朝廷",
+              "grantedTurn": 1,
+              "hereditary": true,
+              "level": 1,
+              "name": "成国公",
+              "privileges": []
+            }
+          ]
         }
       ],
       "classes": [
@@ -1481,6 +1523,22 @@
       [
         "任命",
         "周延儒任礼部侍郎(资序当迁)"
+      ],
+      [
+        "册封",
+        "韩旷被册封为安平伯(主河工有功)"
+      ],
+      [
+        "晋爵",
+        "韩旷晋升为安平侯(河工告成)"
+      ],
+      [
+        "降爵",
+        "温体仁的太子太保头衔被剥夺(党争失势)"
+      ],
+      [
+        "继承",
+        "张溥继承了朱纯臣的成国公头衔"
       ]
     ],
     "ctxRecord": {
@@ -2697,17 +2755,29 @@
         {
           "alive": true,
           "faction": "东林",
-          "loyalty": 63,
+          "loyalty": 71,
           "name": "韩旷",
           "stress": 10,
-          "title": "尚书"
+          "title": "尚书",
+          "titles": [
+            {
+              "_suppressed": [],
+              "grantedBy": "朝廷",
+              "grantedTurn": 24,
+              "hereditary": false,
+              "level": 3,
+              "name": "安平侯",
+              "privileges": []
+            }
+          ]
         },
         {
           "alive": true,
           "faction": "浙党",
-          "loyalty": 40,
+          "loyalty": 25,
           "name": "温体仁",
-          "stress": 30
+          "stress": 40,
+          "titles": []
         },
         {
           "alive": true,
@@ -2747,7 +2817,37 @@
           "factionId": "faction_1700000000000_f9tg",
           "loyalty": 50,
           "name": "张溥",
-          "stress": 5
+          "stress": 5,
+          "titles": [
+            {
+              "_suppressed": [],
+              "grantedBy": "朱纯臣(继承)",
+              "grantedTurn": 24,
+              "hereditary": true,
+              "level": 1,
+              "name": "成国公",
+              "privileges": []
+            }
+          ]
+        },
+        {
+          "alive": false,
+          "dead": true,
+          "faction": "东林",
+          "loyalty": 50,
+          "name": "朱纯臣",
+          "stress": 0,
+          "titles": [
+            {
+              "_suppressed": [],
+              "grantedBy": "朝廷",
+              "grantedTurn": 1,
+              "hereditary": true,
+              "level": 1,
+              "name": "成国公",
+              "privileges": []
+            }
+          ]
         }
       ],
       "classes": [
@@ -3065,6 +3165,22 @@
       [
         "任命",
         "周延儒任礼部侍郎(资序当迁)"
+      ],
+      [
+        "册封",
+        "韩旷被册封为安平伯(主河工有功)"
+      ],
+      [
+        "晋爵",
+        "韩旷晋升为安平侯(河工告成)"
+      ],
+      [
+        "降爵",
+        "温体仁的太子太保头衔被剥夺(党争失势)"
+      ],
+      [
+        "继承",
+        "张溥继承了朱纯臣的成国公头衔"
       ]
     ],
     "ctxRecord": {
@@ -3161,7 +3277,7 @@
     }
   },
   "hashes": {
-    "A": "5ace1b100de053cd028752323da4148daa395703befab2f74dac2521db5d2b21",
-    "B": "9250001f2b506b1eebd396aea204667ca89450a7ccf2be264a4fca1eb275cfbf"
+    "A": "427cdc1af566b11ae65f2b3b0d9c9075563a79fbd093263c1d3279ee1d8e6e8f",
+    "B": "5614ef6ea353463af6b32f08c48ef94ad116d52a632bd6334b97703aa027a027"
   }
 }

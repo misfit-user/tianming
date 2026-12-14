@@ -25,7 +25,7 @@
 
 所以这件活**先做减法，再修补**：能删的删，重了的并成一份，剩下的再修。
 
-另有一位在做「推演两分」的裁判写口。写口「人物」（`person`）已经有心性、立场、行止、改投四种。接下来的特质、爵位、功名、目标、俘还、物品，都经这摊账落下。
+另有一位在做「推演两分」的裁判写口。写口「人物」（`person`）已经有心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵八种。接下来的特质、功名、目标、俘还、物品，都经这摊账落下。
 
 - 第六节列了写口要依赖的接口，改到那些接口要照第六节办。
 - **写口的「特质」等你把特质归一了再接**（第五节刀二）。
@@ -35,13 +35,14 @@
 - 仓根的 `CLAUDE.md`（硬规矩）、`AGENTS.md`、`CONTRIBUTING.md`，以及 `web/docs/arch-guards.md`。
 - 前两件的提示词：`docs/shili-jiuzhang-20261213/prompt.md`（势力之间的旧账）、`docs/jun-jiuzhang-20261213/prompt.md`（军的旧账）。
 - 势力那件的盘点 `docs/shili-jiuzhang-20261213/plan.md` 就是刀一要交的样子，照它的格式写。
-- 行号是 12-14 在分支 `claude/exciting-mccarthy-ysi9mv` 的 `e3dab393` 上取的，人物三、四两刀挪动的几处随刀重核过，合进 main 后不变。动手前自己再核一遍，核出来不一样以代码为准。
+- 行号是 12-14 在分支 `claude/exciting-mccarthy-ysi9mv` 的 `e3dab393` 上取的，人物三、四、五几刀挪动的几处随刀重核过（人物五把回写里爵位那段抽进落法，`tm-endturn-apply.js` 那段以后的行号都挪了，照代码重核了一遍），合进 main 后不变。动手前自己再核一遍，核出来不一样以代码为准。
 - 第三节标「跑过」的，是 12-14 实际跑出来的：
   - 特质那几条：照 `web/scripts/smoke-load-roundtrip-world.js` 的装法，在 node 里装 `index.html` 的全部脚本和完整官方剧本，调 `doActualStart` 开局，然后数 `GM.chars` 上的两份特质。三部官方剧本各开一局。写复现测试可以从这个装法起步。
   - 代号的种数：读三部剧本的 JSON 和代码里的表来数；特质库用 vm 装 `tm-traits-data.js` 读出来。
   - 认人那条：vm 装 `tm-utils.js`，摆几个人，调 `_fuzzyFindChar`。
   - 忠诚记忆那条：12-13 人物一那刀跑过。
-- 标「读代码」的没跑过，刀一里要跑一遍坐实。
+  - 爵位那几条（C4、D5、E2、E3）：照 `web/scripts/smoke-referee-write-person.js` 的装法（vm 装落账器、回写、封建那本 `tm-feudal.js`），过回合那条路直接调落法 `TM.Endturn.AI.apply.landTitleChange(行)`（不带 `how`，同回写逐条调它），封建那本调 `inheritTitle`、`grantTitle`，爵表读三部剧本的 JSON 交 `getTitleLevels`。
+- 标「读代码」的没跑过，刀一里要跑一遍坐实（D5 里「一个爵可能袭两回」那句也是）。
 - 开工前、还没改任何东西的时候，先在 main 上（`web/` 下）跑三样，都要 PASS：
   - `node scripts/verify-writeback-golden.js`
   - `node scripts/verify-runmain-golden.js`
@@ -118,7 +119,7 @@
      - `tm-player-core.js` :2364：`traitIds` 有就读它，空了读 `traits`。
    - **结果**：玩家在新界面看到的（`traits` 照特质库）和模型在奏疏、问对里读到的（`traitIds` 照内置 33 条）不是一回事。绍宋有 313 人，在后一类场合没有任何特质。
 7. **谁写哪份**：
-   - **过回合 `char_updates` 的 `add_traits`、`remove_traits`**（`tm-endturn-apply.js` :647–660，现在在落法 `landCharUpdate` 里）：
+   - **过回合 `char_updates` 的 `add_traits`、`remove_traits`**（`tm-endturn-apply.js` :652–665，现在在落法 `landCharUpdate` 里）：
      - 只认特质库里有的，只改 `traits`，相冲的也只从 `traits` 里去；
      - 所以加上的特质，只读 `traitIds` 的地方看不到；去掉的特质，`traitIds` 里还在。
    - **只写 `traitIds` 的**：
@@ -142,17 +143,17 @@
      - `'袁崇焕之子'` 认成袁崇焕；
      - 有两位王在晋时，取第一位。
    - 用它的地方：
-     - `char_updates`（`tm-endturn-apply.js` :599）。裁判的写口不走这条，走 :589–593 照编号认；
-     - :851；
-     - :3797。
-   - 别的段用 `findCharByName` 按名字认：爵位（:3038，袭爵 :3085）、功名（:4101）、目标（:1372 起）。功过（:4125）先照编号认，没编号的照名字。
+     - `char_updates`（`tm-endturn-apply.js` :604）。裁判的写口不走这条，走 :597–598 照编号认（`_tmRefereeChar`，:585–590）；
+     - NPC 行动的人名、对方（:952–960）；
+     - :3838。
+   - 别的段用 `findCharByName` 按名字认：爵位（落法 `_tmLandTitleChange` :714，袭爵的出处 :776；裁判写口那条路照编号认）、功名（:4142）、目标（:1474 起）。功过（:4161 起）先照编号认，没编号的照名字。
 2. **忠诚那本记记忆，照名字认人**（跑过）：
    - `adjustCharacterLoyalty`（`tm-utils.js` :1160）落账后记一条记忆：`_recordLoyaltyMemory`（:1058）调 `NpcMemorySystem.remember(ch.name, …)`（:1068），不传 `characterId`。
    - 记忆那本是收编号的（`meta.characterId`，`tm-mechanics-memory.js` :395），没收到编号就照名字找人。
    - 实测：写〔c-wz1〕的忠诚，记忆记到了同名的〔c-wz2〕头上。
    - 同一处的本回合变动 `recordChange`（:1100）、`_manualRecordCharChange`（:1042）也照名字记。
    - 记忆那句出了错直接吞掉（:1075 `catch (_e) {}`）。
-3. **过回合回写的记忆照名字记**：`char_updates` 落了以后记一条记忆（`tm-endturn-apply.js` :1633），照 `cu.name` 找人，同名的同上。
+3. **过回合回写的记忆照名字记**：`char_updates` 落了以后记一条记忆（`tm-endturn-apply.js` :1731），照 `cu.name` 找人，同名的同上。
 
 ### C. 只认玩家那一方的、写死称谓的
 
@@ -162,16 +163,17 @@
    - 回执写的是「朝廷……赎还」（:237）。
    - 别方被俘的人，战果那条路记的是 `capturedBy`（见军的旧账 B4）；俘还这本只认 `_captured`（:276），所以别方的人俘还不了。被俘两套字段归军的旧账刀八，你这边只把俘还这本对齐。
 2. **记忆的对方一律写「天子」**：
-   - `char_updates` 那条记忆（`tm-endturn-apply.js` :1633）和 NPC 来信（:1277）都写死「天子」。
+   - `char_updates` 那条记忆（`tm-endturn-apply.js` :1737）和 NPC 来信（:1379）都写死「天子」。
    - 皇太极的心性变了，记忆里的对方也是「天子」。
-3. **后宫只认玩家那一方的**：`harem_events`（`tm-endturn-apply.js` :3573）只改 `GM.harem`。别方的后宫、子嗣怎么记，刀一出方案。排在后头的裁判写口「后宫」会用到。
+3. **后宫只认玩家那一方的**：`harem_events`（`tm-endturn-apply.js` :3614）只改 `GM.harem`。别方的后宫、子嗣怎么记，刀一出方案。排在后头的裁判写口「后宫」会用到。
 4. **玩家所扮的人，有几样不落**：
-   - 功名、功过不改他（`tm-endturn-apply.js` :4100、:4126）。功名那段还在大事记里写「AI 试图改君上功名出身，已过滤」。
-   - 回写删去他的忠诚增减和正统增减（:607–617）。注释只说「玩家不会对自己忠诚」，没说正统为什么不落；别方的君主正统照落。
+   - 功名、功过不改他（`tm-endturn-apply.js` :4141、:4165–4167）。功名那段还在大事记里写「AI 试图改君上功名出身，已过滤」。
+   - 回写删去他的忠诚增减和正统增减（:612–622）。注释只说「玩家不会对自己忠诚」，没说正统为什么不落；别方的君主正统照落。
+   - 爵位那段（落法 `_tmLandTitleChange`）过回合照旧动他的忠诚（跑过：朱由检受封，忠诚 90 → 95；夺爵 −15、晋爵 +3 同样），跟 `char_updates` 那段不一致。裁判写口那条路不动（同心性的规矩）。
    - 各方一样对待的话，正统该不该照落，列进盘点，由仓主定。
 5. **改投不拦玩家所扮的人，也不拦一方之主**（跑过：vm 装落账器，照过回合回写的样子交一行 `allegiance_changes`，缘由写「兵败被围，力竭归降」，过了来源闸）：
    - 那段在 `modules/ai-change-applier/core.js` :1066，落在 `applyAllegianceChange`（:945）。
-   - 玩家所扮的人照改：朱由检改投后金，落了，所属成了后金，明的首领还记着朱由检。`char_updates` 那段护着玩家所扮的人，立场、所在、忠诚都删掉不落（`tm-endturn-apply.js` :605–617），这段漏了。
+   - 玩家所扮的人照改：朱由检改投后金，落了，所属成了后金，明的首领还记着朱由检。`char_updates` 那段护着玩家所扮的人，立场、所在、忠诚都删掉不落（`tm-endturn-apply.js` :610–622），这段漏了。
    - 一方之主照改：皇太极改投明，落了，后金的首领还是皇太极。
    - 改投后官位、军、被俘都不跟着动（裁判写口的测试跑过）：旧主那边的官位还挂着，掌的军还归旧主，被俘的还记着被俘。官位归各方的官（G 节），军和被俘归军的旧账。
    - 裁判写口这两种都不落，回执叫写继承、称臣或灭亡。回写这段照它办：都不落，进落空清单（`applied.failed`）写明缘由。
@@ -182,21 +184,21 @@
    - **`char_updates.travelTo`**（`modules/ai-change-applier/core.js` :1389）：
      - 日子照 `_routeTravelDays` 算；算不出，用模型报的 `estimatedDays`；再没有，照 `_estimateTravelDays`（:1409、:2240、:2259）。
      - 记军报、大事记、起居注。
-   - **`char_updates.updates.location`**（core.js :1374）和**过回合的 `new_location`**（`tm-endturn-apply.js` :666）：
+   - **`char_updates.updates.location`**（core.js :1374）和**过回合的 `new_location`**（`tm-endturn-apply.js` :671）：
      - 都调 `_tmMoveCharToward`（`tm-hongyan-office.js` :384），它照 `_tmPlanCharMove`（:365，只算不写）算的办。
      - 日子照**送信的日程**算：`calcLetterDays(…, 'normal')`（:374）。
      - 地名查不到路程的，**当场到**（:375–376 判，:406–409 落）。
-   - **`new_location` 那段到没到都照记已到**：调完 `_tmMoveCharToward` 不看人到没到，照样记「所在：旧 → 新」（`recordChange`，:671）和大事记「从某地赴某地」（:672）。人还在路上，账上已经到了。
+   - **`new_location` 那段到没到都照记已到**：调完 `_tmMoveCharToward` 不看人到没到，照样记「所在：旧 → 新」（`recordChange`，:676）和大事记「从某地赴某地」（:677）。人还在路上，账上已经到了。
    - 另有两处也会让人启程，刀一搜全：
-     - NPC 行动（`tm-endturn-apply.js` :1011、:1130）；
+     - NPC 行动（`tm-endturn-apply.js` :1115、:1235）；
      - 任官赴任（core.js :445、:1461）。
-   - `updates.location` 那条（core.js :1374）不护玩家所扮的人：过回合的 `new_location` 对他是删掉不落的（`tm-endturn-apply.js` :611），这条照挪。
-2. **物品两个记法**（`tm-endturn-apply.js` :1890）：
+   - `updates.location` 那条（core.js :1374）不护玩家所扮的人：过回合的 `new_location` 对他是删掉不落的（`tm-endturn-apply.js` :616），这条照挪。
+2. **物品两个记法**（`tm-endturn-apply.js` :1994）：
    - `acquired`（玩家已得）和 `owner`（持有者，随手写的字：人名、官署、「为金所掠」）各改各的，可以写成「玩家已得、持有者是皇太极」。
    - 物品照名字找。
 3. **有孕两种记法**（读代码）：
-   - 过回合的 `harem_events` 记 `{mother, startTurn, detail}`（`tm-endturn-apply.js` :3578），生产时照 `mother` 从名单里去（:3583）。
-   - `HaremSettlement.registerPregnancy` 记 `{motherName, progress, startTurn}`（`tm-mechanics-world.js` :811–817）。调它的有 `tm-endturn-apply.js` :1616、`tm-endturn-prep.js` :702。
+   - 过回合的 `harem_events` 记 `{mother, startTurn, detail}`（`tm-endturn-apply.js` :3619），生产时照 `mother` 从名单里去（:3624）。
+   - `HaremSettlement.registerPregnancy` 记 `{motherName, progress, startTurn}`（`tm-mechanics-world.js` :811–817）。调它的有 `tm-endturn-apply.js` :1720、`tm-endturn-prep.js` :702。
    - 推进有孕（`tm-mechanics-world.js` :773–791）照 `motherName` 找人：前一种记法的到了日子找不到人，不出生产，也永远不从名单里去。
    - 读的地方各认一种，认错了就写成 `undefined`：
      - 读 `mother` 的：宫闱界面（`ui/adapter/gongwei.js` :55、:92）、给模型的「有孕:」（`tm-endturn-prompt.js` :2992）。后一种记法的在这里写成 `undefined`。
@@ -209,19 +211,33 @@
    - 其中 `imprisoned`、`_inPrison` 只在赦免、迁档时置成「否」（`tm-endturn-edict.js` :872、:909，`tm-migration.js` :252），没有地方置成「是」；`_jailed`、`_inJail` 一处都没写过。
    - 流放同样：置成「是」的只有 `_exiled`（core.js :577、`tm-keju-scandal.js` :521）；`exiled`、`_banished` 只在赦免时置成「否」（`tm-endturn-edict.js` :873），读处照查。
 
+5. **爵位几条路，各记各的**（12-14 裁判写口「爵位」那刀查出；跑过的标明）：
+   - **落法 `_tmLandTitleChange`**（`tm-endturn-apply.js` :711，回写那段 12-14 原样抽出；过回合的回写逐条调，裁判写口经落账器调）：记在 `ch.titles`，一条 `{name, level, hereditary, grantedTurn, grantedBy, privileges, _suppressed}`，没有 `type`。
+   - **封建那本 `grantTitle`、`inheritTitle`**（`tm-feudal.js` :391、:459）：多记 `type`、`titleClass`、`canHoldFief`；`inheritTitle` 照 `type` 找爵。
+   - **人死那段**（`tm-ai-apply-deaths.js` :196 起）：世袭的自动袭给继承人——原生开局照爵上的 `heirId` 或人身上的 `designatedHeirId`；旧档照 `father`，再不然同 `family` 的第一位（叔伯兄弟也算）。记「某某(继承)」。没继承人的、不世袭的只写一句大事记（「因无继承人而废除」「由朝廷收回」），爵还记在死人身上。
+   - **继承裁决**（`tm-economy.js` :642–647，人死时身上有官职才走，要调一次模型）：照模型推的继承人再袭一遍世袭的爵，调 `inheritTitle(死者, 继承人, title.type)`。落法记的爵没有 `type`，传进去的是 `undefined`，`inheritTitle` 照 `t.type === undefined` 取了第一个没有 `type` 的爵（跑过：乙身上先记太子太保（不世袭）、后记成国公（世袭），丙袭到的是太子太保，记成「乙（继承）」）。跟人死那段一前一后，一个爵可能袭两回、袭给两个人（读代码）。
+   - **一致性补录**（`tm-endturn-apply-stages.js` :942–943，`court_ceremony_events`）：晋爵写成 `ch.title = newTitle`——那是官衔（裁判、界面都当官衔读），官职的显示给盖掉了；夺爵只置 `ch.titleStripped = true`，`_titleHistory` 也记一条，这两样游戏里没有地方读。
+   - **不世袭的能不能袭，三处三个说法**：落法集权不到 0.5 才袭（:780，记 0 的照 0.5，见 E3）；`inheritTitle` 集权高于 0.6 不袭，没有 `eraState` 的照袭（`tm-feudal.js` :483–491）；人死那段只袭世袭的。
+   - **决策的称帝、称王**（`tm-feudal-warfare.js` :1347）照英文键 `emperor`、`king` 封：剧本有爵表的（天启、绍宋），爵表里没有这两个键，封出来的爵名就是英文「emperor」（跑过）。
+   - **剧本的爵表各写各的**：天启照 `level`，绍宋照 `rank`；读爵表那段（`getTitleLevels`，`tm-feudal.js` :214）只认 `level`，绍宋 11 等读出来全是 0（跑过）；晚唐没有爵表。`level` 除了过回合晋爵那段的等第过滤（E2），游戏里没有地方照它算。
+   - 刀一定：留一条路（落法），别的改调它或删；`type` 留不留；不世袭的袭法定一个；人死那段和继承裁决谁袭；补录那条改走落法、别写官衔；爵表的等第留不留、绍宋怎么对。
+
 ### E. 落账的小毛病
 
 1. **给模型看的能力，记 0 的写成 50**：
    - 人物档的 `abilities`（`tm-person.js` :61–62）写的是 `ch.x || 50`。天启有武勇记 0 的四人，绍宋有智力记 0 的。
    - 这一行还漏了「管理」（`management`），八项只写了七项。
    - 落账那头的同类毛病 12-13 已经修了。
-2. **晋爵把等级低于新爵的头衔一概去掉**（`tm-endturn-apply.js` :3068–3082）：
+2. **晋爵把等级低于新爵的头衔一概去掉**（`tm-endturn-apply.js` :760，落法 `_tmLandTitleChange` 里过回合那条路）：
    - 注释说去「同类型的」，代码不分类型。
-   - `titleLevel` 没写的照 3 算；册封没写的照 5（:3045）。
-3. **袭爵看集权，记 0 的照 0.5 算**（:3088）：
+   - `titleLevel` 没写的照 3 算；册封没写的照 5（:722）。
+   - 没写 `hereditary` 的记成不世袭（跑过：安平伯（世袭）晋安平侯，没写世袭，记成不世袭；身上的太子太保（等第 5）也一并去掉了）。
+   - 裁判写口那条路只去写明的那个旧爵（`fromTitle`），世袭不写的照原来那个爵，不受这条影响。
+3. **袭爵看集权，记 0 的照 0.5 算**（:780）：
    - 写法是 `(GM.eraState.centralControl || 0.5) < 0.5`。集权真到了 0，不世袭的爵反倒袭不了。
-   - 袭爵也不查出处那人死没死，也不从他身上去掉这个爵。
-4. **功名、功过出错一声不响**：`tm-endturn-apply.js` :4111 `catch (_gge) {}`、:4135 `catch (_mce) {}`。
+   - 袭爵也不查出处那人死没死，也不从他身上去掉这个爵（跑过：甲在世，丙袭了他的安平伯，甲身上还有）。
+   - 同一个爵几个人可以各袭一份，袭的人已有的也再记一份（跑过：已殁的乙的成国公，丙袭两回、甲又袭一回，记了三份）。裁判写口那条路拦了（出处要已殁、一爵一人袭、已有的没有改动），过回合那条路没拦。
+4. **功名、功过出错一声不响**：`tm-endturn-apply.js` :4152 `catch (_gge) {}`、:4176 `catch (_mce) {}`。
 5. **改投的忠诚直接写，不走忠诚那本**（`modules/ai-change-applier/core.js` :976）：
    - 按改投的样子直接写成 62、30 或 42。
    - 不记本回合变动，不记忠诚账，不记记忆。
@@ -268,7 +284,7 @@
    - 记忆里的对方写真的那位（谁定的、谁办的），不写死「天子」；
    - 后宫、玩家所扮之人的正统，照仓主定的办。
 4. **行路一条路**：所有启程都经一个口，日子一种算法，到没到照实记。
-5. **有孕、物品、下狱、流放各一种记法**：没人写的别名，读处删掉。
+5. **有孕、物品、下狱、流放、爵位各一种记法**：没人写的别名，读处删掉；爵位只一条落法，袭爵一爵一人袭。
 6. **「人物统一底子」二选一**，照仓主定的办。
 7. 第三节 A～F 列的毛病，修掉或照仓主定的办。每条配一支能复现它的测试：改前红、改后绿。
 
@@ -309,7 +325,7 @@
 
 另外：
 
-- 标「读代码」的几条（C1、D1、D3），刀一里写个小测试跑一遍，坐实或推翻，结果写进表里。
+- 标「读代码」的几条（C1、D1、D3，D5 里袭两回那句），刀一里写个小测试跑一遍，坐实或推翻，结果写进表里。
 - 表后面写分刀：照下面「刀二起」的草稿改。觉得草稿不对，就照你的盘点重排，写明理由。
 
 **写完停下，等仓主定**。这一刀不改任何代码。
@@ -326,13 +342,13 @@
   - 忠诚账、记忆、本回合变动都带编号。
 - **刀四：行路一条路**（D1）。
 - **刀五：各方一样**（C1–C5；C3、C4 照仓主定的办）。钱的去处见 G 节。
-- **刀六：有孕、物品、下狱、流放各一种记法**（D2–D4）。
+- **刀六：有孕、物品、下狱、流放、爵位各一种记法**（D2–D5）。爵位那条照刀一定的路归一，袭爵的毛病（E2、E3）一并修。
 - **刀七：小毛病**（E1–E5）。
 - **刀八：人物统一底子二选一**（F，照仓主定的办）。
 
 ## 六、接口约定（裁判写口要用，改到这些要照这里办）
 
-裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场、行止、改投四种）经下面这些落账、读现值。特质、爵位、俘还几种随后接上。
+裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵八种）经下面这些落账、读现值。特质、俘还几种随后接上。
 
 改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定，裁判那边跟着改。
 
@@ -359,6 +375,17 @@ TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用
 //       刀七让改投的忠诚走忠诚那本（E5）时，这几种落成多少照旧；要改，在汇报里写清
 //   批开关 _refereeAllegiance：裁判写口那条路，不过来源闸（validators.js 的 _gateAllegianceSource）；过回合的回写照旧过
 //   刀五让这段不落玩家所扮的人、一方之主（C5）时，裁判写口本来就先拦了，两边的说法对齐即可
+
+// 爵位的落法：过回合的回写逐条调它；裁判的写口经落账器的批开关 _landTitleChanges 调它（FLAGGED 表同上）
+TM.Endturn.AI.apply.landTitleChange(tc, how)
+//   tc：title_changes 的一行。action：grant 封、revoke 夺、promote 晋、inherit 袭；character（全名）、titleName、reason；
+//       裁判写口还带 characterId；封、晋带 hereditary（true/false）、grantedBy（哪一方封的，写势力名）；晋带 fromTitle（去掉的那个旧爵）；
+//       袭带 from、fromId（出处那人）；外方封的、夺的带 foreign: true
+//   how.referee：裁判写口那条路——照 characterId 认人（出处照 fromId），没编号的照全名、只认唯一的一位；晋爵只去 fromTitle 那一个；
+//       玩家所扮的人、foreign 的忠诚不动（压力照动）
+//   落了回 true；没落回一句话（缺爵名、已有此爵、没有这个爵、没有原来那个爵、认不出出处那人、出处那人没有这个爵、
+//       这个爵不世袭……）。落账器把它记进 applied.failed，写口照它回「爵位没落下」
+//   忠诚：封 +5、夺 −15（压力 +10）、晋 +3，经忠诚那本；袭不动。刀五、刀六改到这几样时照旧，要改在汇报里写清
 ```
 
 - **人身上这些字段，裁判直接读**（写口 person 的现值）：
@@ -368,6 +395,7 @@ TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用
   - 所在（行止的现值）：`location`；在途的 `_travelTo`、`_travelRemainingDays`、`_travelArrival`；赴任途中的 `_travelAssignPost`、约见途中的 `_localTravelRef`（行止不碰这两种行程）；
   - 身陷何处：`_imprisoned`（下狱）、`_captured` 与 `_capturedBy`/`capturedBy`（被俘、执于谁）、`_exiled`（流放）、`_retired`/`retired`（致仕）、`_fled`（逃亡）、`_fakeDeath`（诈死的不算已殁）——刀六把下狱、流放的别名归一时，在汇报里写清留哪个名字，裁判这边跟着改读；
   - 所属（改投的现值）：`faction`、`factionId`；一方之主照势力的 `leaderId`（或 `leaderCharacterId`），没编号的照 `leader` 的名字认唯一的一位；
+  - 爵（「人」那一类的现值带上）：`titles` 的每一条读 `name`、`hereditary`；`grantedBy` 认谁从谁袭的——写成「某某(继承)」（落法、人死那段）或「某某（继承）」（封建那本），裁判写口照这两种拦「一爵一人袭」。刀六归一爵位的记法时，这几样的名字、意思照旧，`grantedBy` 的袭字记法要改，在汇报里写清；
   - 以及 `id`、`name`、`isPlayer`、`alive`、`dead`。
 
   这些字段的名字、意思都照旧。

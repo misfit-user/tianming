@@ -9,6 +9,8 @@
 // 玩家所扮的人、舆图上认不出的去处、赴任与约见途中的、在途而去处就在脚下的都不落。
 // 改投（人物四）经落账器 allegiance_changes 那段落，写口这条路不过来源闸、过回合的回写照旧过；对新主的忠诚照怎么改投的重置；
 // 别方树上还挂着的官位、掌的军、被俘下狱不跟着动，回执列出来。玩家所扮的人、一方之主不落。
+// 爵位（人物五）经落账器 title_changes 那段落：封、晋、夺、袭；晋爵只去写明的那个旧爵；外方封的、夺的和玩家所扮的人忠诚不动；
+// 袭爵先看出处那人，出处在世、没有那个爵、那个爵已有人从同一人袭了的不落，不世袭的照集权定。
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
@@ -223,7 +225,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻'], ['忠诚', '降', '轻']]) }), [false, false, '忠诚写了两样，一样只写一回，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '涨', '轻']]) }), [false, false, '忠诚往哪边动写「升」或「降」，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '大']]) }), [false, false, '写了忠诚升，要写动多少：轻、中、重、极之一，这笔不落']);
-    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止、改投之一，这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止、改投、封爵、夺爵、晋爵、袭爵之一，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), reason: ' ' }), [false, false, '缺缘由，这笔不落']);
     need(snap(c) === before, '不落的世界不动');
     // 没编号、只一位叫这个的旧档人物照全名落
@@ -396,6 +398,130 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(go({ who: 'c-wz1', join: '后金', how: '投奔', to: '沈阳' }), [false, false, '改投不写 to（to 是行止写的），这笔不落']);
     eq(d.said({ who: 'c-wz1', items: mind([['忠诚', '降', '轻']]), join: '后金', how: '投奔' }), [false, false, '心性不写 join、how（join 是改投写的，how 是改投写的），这笔不落']);
     need(snap(c) === after && after !== before, '不落的、没有改动的世界不动（只落了那一笔）');
+  });
+
+  // 爵位：照剧本里记的样子
+  const title = (name, hereditary, grantedBy) => ({ name, level: 3, hereditary, grantedTurn: 1, grantedBy, privileges: [], _suppressed: [] });
+  const jue = (ch) => (ch.titles || []).map((t) => [t.name, t.hereditary, t.grantedBy, t.grantedTurn]);
+
+  await test('爵位经写口落账：封、晋、夺、袭各一笔，回执写落了以后的爵和忠诚、压力；晋爵只去写明的那个旧爵；现值「人」那类带上身上的爵；账簿记在那件下', async () => {
+    const c = load();
+    person(c, 'c-nhc').titles = [title('龙虎将军', true, '明')];
+    const d = direct(c);
+    const go = (input) => d.said(Object.assign({ reason: '论功行赏' }, input));
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '宁远伯', hereditary: '世袭' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·明封宁远伯（世袭）；忠诚 70 → 75。身上的爵：宁远伯（世袭）。\n记在 m1「甲」下。']);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '太子太保', hereditary: '不世袭' })[2].split('。身上')[0], '袁崇焕（明·蓟辽督师）〔c-ycw〕·明封太子太保（不世袭）；忠诚 75 → 80');
+    eq(d.now('char:c-ycw'), '袁崇焕（明·蓟辽督师）〔c-ycw〕：在世；爵：宁远伯（世袭）、太子太保（不世袭）');
+    // 晋爵不写世袭不世袭的照原来那个爵；只去宁远伯，太子太保还在（过回合的回写照等第把低的一概去掉）
+    eq(go({ who: '袁崇焕', kind: '晋爵', was: '宁远伯', title: '宁远侯' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·明晋「宁远伯」为宁远侯（世袭）；忠诚 80 → 83。身上的爵：太子太保（不世袭）、宁远侯（世袭）。\n记在 m1「甲」下。']);
+    eq(go({ who: '袁崇焕', kind: '夺爵', title: '太子太保', reason: '擅杀毛文龙' }),
+      [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·明夺「太子太保」；忠诚 83 → 68，压力 40 → 50。身上的爵：宁远侯（世袭）。\n记在 m1「甲」下。']);
+    eq(jue(person(c, 'c-ycw')), [['宁远侯', true, '明', 5]]);
+    // 同名而各有编号的照编号落到那一位（落账不照名字模糊找）
+    eq(go({ who: 'c-wz1', kind: '封爵', title: '承事郎', hereditary: '不世袭' })[2].split('；')[0], '王忠（明·知县）〔c-wz1〕·明封承事郎（不世袭）');
+    eq([jue(person(c, 'c-wz1')), jue(person(c, 'c-wz2'))], [[['承事郎', false, '明', 5]], []]);
+    // 别方的人一样落：袭已殁的努尔哈赤身上的世袭爵，照原样记上，出处那人身上的不去
+    eq(go({ who: '皇太极', kind: '袭爵', from: '努尔哈赤', title: '龙虎将军', reason: '父死子继' }),
+      [true, true, '皇太极（后金·大汗）〔c-htj〕·袭努尔哈赤的龙虎将军（世袭）。身上的爵：龙虎将军（世袭）。\n记在 m1「甲」下。']);
+    eq(jue(person(c, 'c-htj')), [['龙虎将军', true, '努尔哈赤(继承)', 5]]);
+    eq(jue(person(c, 'c-nhc')), [['龙虎将军', true, '明', 1]]);
+    eq(plain(d.w.book.of('m1')).map((e) => [e.who.id, e.kind, e.row]), [
+      ['c-ycw', '封爵', { action: 'grant', character: '袁崇焕', titleName: '宁远伯', reason: '论功行赏', characterId: 'c-ycw', hereditary: true, grantedBy: '明' }],
+      ['c-ycw', '封爵', { action: 'grant', character: '袁崇焕', titleName: '太子太保', reason: '论功行赏', characterId: 'c-ycw', hereditary: false, grantedBy: '明' }],
+      ['c-ycw', '晋爵', { action: 'promote', character: '袁崇焕', titleName: '宁远侯', reason: '论功行赏', characterId: 'c-ycw', fromTitle: '宁远伯', hereditary: true, grantedBy: '明' }],
+      ['c-ycw', '夺爵', { action: 'revoke', character: '袁崇焕', titleName: '太子太保', reason: '擅杀毛文龙', characterId: 'c-ycw' }],
+      ['c-wz1', '封爵', { action: 'grant', character: '王忠', titleName: '承事郎', reason: '论功行赏', characterId: 'c-wz1', hereditary: false, grantedBy: '明' }],
+      ['c-htj', '袭爵', { action: 'inherit', character: '皇太极', titleName: '龙虎将军', reason: '父死子继', characterId: 'c-htj', from: '努尔哈赤', fromId: 'c-nhc' }]]);
+  });
+
+  await test('爵位忠诚不动的：外方封的、夺的（by 写的不是他所在的那一方），玩家所扮的人；改投以后身上的爵照旧，回执列出，旧主再夺照外方算', async () => {
+    const c = load();
+    person(c, 'c-zyj').loyalty = 90;
+    const d = direct(c);
+    const go = (input) => d.said(Object.assign({ reason: '羁縻' }, input));
+    eq(go({ who: 'c-wz2', kind: '封爵', title: '顺义伯', hereditary: '不世袭', by: '明' }),
+      [true, true, '王忠（后金·牛录额真）〔c-wz2〕·明封顺义伯（不世袭）；外方封的，忠诚不动。身上的爵：顺义伯（不世袭）。\n记在 m1「甲」下。']);
+    eq(person(c, 'c-wz2').loyalty, 50);
+    eq(go({ who: '朱由检', kind: '封爵', title: '太上皇', hereditary: '不世袭' })[2].split('。身上')[0], '朱由检（明·皇帝）〔c-zyj〕·明封太上皇（不世袭）；玩家所扮的人，忠诚不动');
+    eq(person(c, 'c-zyj').loyalty, 90);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '宁远伯', hereditary: '世袭' })[0], true);
+    eq(go({ who: '袁崇焕', kind: '改投', join: '后金', how: '投奔', reason: '久受猜忌' })[2].split('没跟着动的：')[1],
+      '身上的爵照旧记着：宁远伯（世袭）（原来那一方夺不夺另写夺爵，by 写那一方）。\n记在 m1「甲」下。');
+    eq(go({ who: '袁崇焕', kind: '夺爵', title: '宁远伯', by: '明', reason: '叛降' }),
+      [true, true, '袁崇焕（后金·蓟辽督师）〔c-ycw〕·明夺「宁远伯」；外方夺的，忠诚不动，压力 40 → 50。身上的爵：没有了。\n记在 m1「甲」下。']);
+    eq(person(c, 'c-ycw').loyalty, 42);
+  });
+
+  await test('袭爵先看出处那人：只看过袭的那人就写，写前闸先不落，回执给出处的现值；照现值再写一次就落', async () => {
+    const c = load();
+    person(c, 'c-nhc').titles = [title('龙虎将军', true, '明')];
+    const d = direct(c, true);
+    d.now('char:c-htj');
+    const go = { who: '皇太极', kind: '袭爵', from: 'c-nhc', title: '龙虎将军', reason: '父死子继' };
+    eq(d.said(go), [false, false, '写前先看，这笔先不落。现值：努尔哈赤（后金·天命汗）〔c-nhc〕：已殁；爵：龙虎将军（世袭）（这次对话里你还没看过）。照现值再写一次就落']);
+    eq(jue(person(c, 'c-htj')), []);
+    eq(d.said(go).slice(0, 2), [true, true]);
+    eq(jue(person(c, 'c-htj')).map((t) => t[0]), ['龙虎将军']);
+  });
+
+  await test('爵位不落的：已殁、没写爵名或写得太长、封爵没写世袭不世袭、夺没有的爵、晋爵没写或没有原来那个爵、晋前晋后同名、已有新爵、无所属没写 by、认不出 by、写了别种的参数；已有这个爵的没有改动；世界原样', async () => {
+    const c = load();
+    c.GM.chars.push({ id: 'c-hm', name: '何某', alive: true, loyalty: 50 });
+    c.buildIndices();
+    const d = direct(c);
+    eq(d.said({ who: '袁崇焕', kind: '封爵', title: '宁远伯', hereditary: '世袭', reason: '宁远大捷' }).slice(0, 2), [true, true]);
+    const before = snap(c);
+    const go = (input) => d.said(Object.assign({ reason: '论功' }, input));
+    const ycw = '袁崇焕（明·蓟辽督师）〔c-ycw〕';
+    eq(go({ who: '努尔哈赤', kind: '封爵', title: '龙虎将军', hereditary: '世袭' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，封爵不落']);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: ' ', hereditary: '世袭' }), [false, false, '封爵要写 title：哪个爵（爵名，20 字以内）。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '宁远'.repeat(11), hereditary: '世袭' }), [false, false, '爵名写名字（20 字以内），前因后果写进缘由。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '太子太保' }), [false, false, '封爵要写 hereditary：世袭还是不世袭。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '宁远伯', hereditary: '世袭' }), [true, false, ycw + '已有「宁远伯」，没有改动']);
+    eq(go({ who: '袁崇焕', kind: '夺爵', title: '太子太保' }), [false, false, ycw + '没有「太子太保」这个爵（身上的爵：宁远伯（世袭））。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '晋爵', title: '宁远侯' }), [false, false, '晋爵要写 was：原来那个爵（晋了以后去掉它）。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '晋爵', was: '宁远子', title: '宁远侯' }), [false, false, ycw + '没有「宁远子」这个爵（身上的爵：宁远伯（世袭））。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '晋爵', was: '宁远伯', title: '宁远伯' }), [false, false, '晋前晋后都是「宁远伯」，这笔不落']);
+    eq(go({ who: 'c-wz1', kind: '夺爵', title: '宁远伯' }), [false, false, '王忠（明·知县）〔c-wz1〕没有「宁远伯」这个爵（身上没有爵）。这笔不落']);
+    eq(go({ who: '何某', kind: '封爵', title: '义士', hereditary: '不世袭' }), [false, false, '何某（无所属）〔c-hm〕无所属，封爵要写 by：哪一方封的。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '太子太保', hereditary: '不世袭', by: '大顺' }), [false, false, '未找到势力「大顺」；各势力里没有相近的名字。这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '夺爵', title: '宁远伯', hereditary: '世袭' }), [false, false, '夺爵不写 hereditary（hereditary 是封爵、晋爵写的），这笔不落']);
+    eq(go({ who: '袁崇焕', kind: '封爵', title: '太子太保', hereditary: '不世袭', from: '努尔哈赤' }), [false, false, '封爵不写 from（from 是袭爵写的），这笔不落']);
+    eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), title: '宁远伯' }), [false, false, '心性不写 title（title 是封爵、夺爵、晋爵、袭爵写的），这笔不落']);
+    person(c, 'c-ycw').titles.push(title('宁远侯', true, '明'));
+    const two = snap(c);
+    eq(go({ who: '袁崇焕', kind: '晋爵', was: '宁远伯', title: '宁远侯' }), [false, false, ycw + '已有「宁远侯」（身上的爵：宁远伯（世袭）、宁远侯（世袭）），晋爵不落；要去掉「宁远伯」写夺爵']);
+    need(snap(c) === two, '不落的世界不动');
+    person(c, 'c-ycw').titles.pop();
+    need(snap(c) === before, '不落的、没有改动的世界不动');
+  });
+
+  await test('袭爵不落的：没写出处、认不出、出处是自己、出处在世、出处没有那个爵、那个爵已有人从同一人袭了（死时自动袭的也算）；已有的没有改动；不世袭的照集权定，集权不低于一半落账不收', async () => {
+    const c = load();
+    person(c, 'c-nhc').titles = [title('龙虎将军', true, '明'), title('建州都督', false, '明')];
+    person(c, 'c-wzy').titles = [title('肃宁伯', true, '明')];
+    const d = direct(c);
+    const before = snap(c);
+    const go = (input) => d.said(Object.assign({ kind: '袭爵', reason: '父死子继' }, input));
+    eq(go({ who: '皇太极', title: '龙虎将军' }), [false, false, '袭爵要写 from：袭谁的爵（已殁的那人，编号或全名）。这笔不落']);
+    eq(go({ who: '皇太极', from: '舒尔哈齐', title: '龙虎将军' }), [false, false, '未找到「舒尔哈齐」；名册里没有相近的名字。这笔不落']);
+    eq(go({ who: '皇太极', from: '皇太极', title: '龙虎将军' }), [false, false, '袭爵的出处写的是皇太极（后金·大汗）〔c-htj〕本人，这笔不落']);
+    eq(go({ who: '皇太极', from: '袁崇焕', title: '龙虎将军' }), [false, false, '袁崇焕（明·蓟辽督师）〔c-ycw〕在世：袭爵袭的是已殁的人的爵；生前让爵的写夺爵、封爵。这笔不落']);
+    eq(go({ who: '皇太极', from: '努尔哈赤', title: '天命汗' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕身上没有「天命汗」（身上的爵：龙虎将军（世袭）、建州都督（不世袭））。这笔不落']);
+    need(snap(c) === before, '不落的世界不动');
+    // 不世袭的：集权不低于一半（没记的照一半算）落账不收；集权不到一半照袭
+    eq(go({ who: '皇太极', from: '努尔哈赤', title: '建州都督' }), [false, false, '落账没收，整笔没落：爵位没落下（这个爵不世袭（集权不低于一半，流爵收回））']);
+    need(snap(c) === before, '落账不收的世界不动');
+    c.GM.eraState = { centralControl: 0.3 };
+    eq(go({ who: '皇太极', from: '努尔哈赤', title: '建州都督' })[2].split('。身上')[0], '皇太极（后金·大汗）〔c-htj〕·袭努尔哈赤的建州都督（不世袭）');
+    // 死时照家里定的继承人自动袭了的（记「某某(继承)」），别人再袭不落；已有的没有改动
+    person(c, 'c-wz1').titles = [{ name: '龙虎将军', level: 3, hereditary: true, grantedTurn: 4, grantedBy: '努尔哈赤(继承)', privileges: [], _suppressed: [] }];
+    eq(go({ who: '皇太极', from: '努尔哈赤', title: '龙虎将军' }), [false, false, '「龙虎将军」已由王忠（明·知县）〔c-wz1〕从努尔哈赤那里袭了（一个爵一人袭），这笔不落']);
+    eq(go({ who: 'c-wz1', from: '努尔哈赤', title: '龙虎将军' }), [true, false, '王忠（明·知县）〔c-wz1〕已有「龙虎将军」，没有改动']);
+    // 诈死的人身上的爵：明面上已殁，照袭
+    eq(go({ who: '赵五', from: '魏忠贤', title: '肃宁伯' })[2].split('。身上')[0], '赵五（明）·袭魏忠贤的肃宁伯（世袭）');
   });
 
   console.log('[smoke-referee-write-person] ' + pass + ' pass / ' + fail + ' fail');

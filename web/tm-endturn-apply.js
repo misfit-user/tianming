@@ -580,6 +580,14 @@
   //   （设 _landCharUpdates，web/modules/ai-change-applier/reconcile.js）。认出了人回 true（哪几样没动，回写本来不报）；缺名、认不出人回一句话。
   //   how.batch：立场、党派那道来源闸看的那一批（过回合是 p1）；how.referee：裁判的写口那条路——照 characterId 认，没编号的照全名、要只有一个叫这个的（写口认过的人，
   //   名字要对得上），不照名字模糊找；立场不过来源闸（人物二：写口那一笔有它办的那件，写前先看、结案核管着；过回合照旧过）
+  // 裁判的写口认过的人（人物几段的 how.referee）：照编号认；没编号的照全名，要只有一个叫这个的；认出的名字要对得上（写口认过的那位）。
+  //   不照名字模糊找。认不出回 null
+  function _tmRefereeChar(id, name) {
+    var hits = id != null && String(id) !== ''
+      ? (GM.chars || []).filter(function(c) { return c && c.id != null && String(c.id) === String(id); })
+      : (GM.chars || []).filter(function(c) { return c && c.name === name; });
+    return hits.length === 1 && hits[0].name === name ? hits[0] : null;
+  }
   function _tmLandCharUpdate(cu, how) {
     how = how || {};
     if (!cu || !cu.name) return '缺名';
@@ -587,10 +595,7 @@
     var _pNameCU = (P.playerInfo && P.playerInfo.characterName) || '';
     var _rawCuName = cu.name, ch = null;
     if (how.referee) {
-      var _hits = cu.characterId != null && String(cu.characterId) !== ''
-        ? (GM.chars || []).filter(function(c) { return c && c.id != null && String(c.id) === String(cu.characterId); })
-        : (GM.chars || []).filter(function(c) { return c && c.name === cu.name; });
-      if (_hits.length === 1 && _hits[0].name === cu.name) ch = _hits[0];
+      ch = _tmRefereeChar(cu.characterId, cu.name);
     } else {
       if (typeof canonicalizeCharName === 'function') {
         try { cu.name = canonicalizeCharName(cu.name) || cu.name; } catch (_) {}
@@ -692,6 +697,99 @@
     return true;
   }
   ns.landCharUpdate = _tmLandCharUpdate;
+  // 爵位（推演两分·推2b-3 人物五，从回写里原样抽出 title_changes 那段）：过回合的回写照旧逐条调它；裁判的写口「人物」（封爵、夺爵、晋爵、袭爵）
+  //   经落账器在一次原子写里调它（设 _landTitleChanges，web/modules/ai-change-applier/reconcile.js）。一条一件，action 是哪件：
+  //   grant 册封（已有同名的不封；忠诚 +5）；revoke 剥夺（忠诚 −15、压力 +10）；promote 晋升（忠诚 +3）；inherit 承袭（from 是出处那人：
+  //   他身上这个爵世袭的，或集权不到一半的，照袭；出处那人身上的不去）。爵记在人身上的 titles。落了回 true，没落回一句话（回写照旧不管）。
+  //   how.referee：裁判的写口那条路——照 characterId 认人（出处照 fromId），没编号的照全名、要只有一个叫这个的，不照名字模糊找；晋升只去 fromTitle
+  //   写明的那一个爵（过回合照旧把等级低于新爵的一概去掉，旧毛病交人物旧账 E2）；谁封的照 grantedBy（过回合晋升照旧记「朝廷」）；
+  //   玩家所扮的人忠诚不动（同 char_updates 那段的规矩，压力照动）；外方封的、夺的（foreign：宗主封藩王这类，写口照它写的哪一方定）忠诚不动——忠诚是对本方的
+  function _tmIsPlayerChar(ch) {
+    var pn = (P.playerInfo && P.playerInfo.characterName) || '';
+    return !!ch.isPlayer || (!!pn && ch.name === pn);
+  }
+  function _tmLandTitleChange(tc, how) {
+    how = how || {};
+    if (!tc || !tc.action || !tc.character) return '缺 action 或人';
+    var _tch = how.referee ? _tmRefereeChar(tc.characterId, tc.character) : findCharByName(tc.character);
+    if (!_tch) return '认不出人';
+    if (!_tch.titles) _tch.titles = [];
+    var _loy = !(how.referee && (_tmIsPlayerChar(_tch) || tc.foreign === true));
+
+    if (tc.action === 'grant') {
+      // 册封头衔
+      var _tName = tc.titleName || '';
+      var _tLevel = parseInt(tc.titleLevel) || 5;
+      var _existing = _tch.titles.find(function(t) { return t.name === _tName; });
+      if (!_tName) return '缺爵名';
+      if (_existing) return '已有此爵';
+      _tch.titles.push({
+        name: _tName, level: _tLevel,
+        hereditary: tc.hereditary || false,
+        grantedTurn: GM.turn, grantedBy: tc.grantedBy || '朝廷',
+        privileges: tc.privileges || [], _suppressed: []
+      });
+      addEB('册封', tc.character + '被册封为' + _tName + (tc.reason ? '(' + tc.reason + ')' : ''));
+      if (typeof recordCharacterArc === 'function') recordCharacterArc(tc.character, 'title_grant', '册封' + _tName);
+      if (_loy) _tmApplyLoyaltyDelta(_tch, 5, '册封爵位', 'title-grant');
+      return true;
+    }
+    if (tc.action === 'revoke') {
+      // 剥夺头衔
+      var _tIdx = _tch.titles.findIndex(function(t) { return t.name === (tc.titleName || ''); });
+      if (_tIdx === -1) return '没有这个爵';
+      var _removed = _tch.titles.splice(_tIdx, 1)[0];
+      addEB('降爵', tc.character + '的' + _removed.name + '头衔被剥夺' + (tc.reason ? '(' + tc.reason + ')' : ''));
+      if (typeof recordCharacterArc === 'function') recordCharacterArc(tc.character, 'title_revoke', '被夺' + _removed.name);
+      if (_loy) _tmApplyLoyaltyDelta(_tch, -15, '夺去爵位', 'title-revoke');
+      _tch.stress = Math.min(100, (_tch.stress || 0) + 10);
+      return true;
+    }
+    if (tc.action === 'promote') {
+      // 晋升头衔（移除旧最高，授予新的更高头衔）
+      var _tName2 = tc.titleName || '';
+      var _tLevel2 = parseInt(tc.titleLevel) || 3;
+      if (how.referee) {
+        // 写口写明晋的是哪个爵（fromTitle），只去那一个
+        var _fIdx = _tch.titles.findIndex(function(t) { return t.name === (tc.fromTitle || ''); });
+        if (!_tName2) return '缺爵名';
+        if (_fIdx === -1) return '没有原来那个爵';
+        _tch.titles.splice(_fIdx, 1);
+      } else {
+        // 移除同类型的旧头衔（等级更低的）
+        _tch.titles = _tch.titles.filter(function(t) { return t.level <= _tLevel2; });
+      }
+      _tch.titles.push({
+        name: _tName2, level: _tLevel2,
+        hereditary: tc.hereditary || false,
+        grantedTurn: GM.turn, grantedBy: (how.referee && tc.grantedBy) || '朝廷',
+        privileges: tc.privileges || [], _suppressed: []
+      });
+      addEB('晋爵', tc.character + '晋升为' + _tName2 + (tc.reason ? '(' + tc.reason + ')' : ''));
+      if (typeof recordCharacterArc === 'function') recordCharacterArc(tc.character, 'title_promote', '晋升' + _tName2);
+      if (_loy) _tmApplyLoyaltyDelta(_tch, 3, '晋升爵位', 'title-promote');
+      return true;
+    }
+    if (tc.action === 'inherit') {
+      // 继承头衔
+      if (!tc.from) return '缺出处';
+      var _deceased = how.referee ? _tmRefereeChar(tc.fromId, tc.from) : findCharByName(tc.from);
+      if (!_deceased) return '认不出出处那人';
+      var _iTitle = (_deceased.titles || []).find(function(t) { return t.name === (tc.titleName || ''); });
+      if (!_iTitle) return '出处那人没有这个爵';
+      if (!(_iTitle.hereditary || (GM.eraState && (GM.eraState.centralControl || 0.5) < 0.5))) return '这个爵不世袭（集权不低于一半，流爵收回）';
+      _tch.titles.push({
+        name: _iTitle.name, level: _iTitle.level,
+        hereditary: _iTitle.hereditary,
+        grantedTurn: GM.turn, grantedBy: tc.from + '(继承)',
+        privileges: _iTitle.privileges || [], _suppressed: _iTitle._suppressed || []
+      });
+      addEB('继承', tc.character + '继承了' + tc.from + '的' + _iTitle.name + '头衔');
+      return true;
+    }
+    return '不认得的 action';
+  }
+  ns.landTitleChange = _tmLandTitleChange;
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
@@ -3037,72 +3135,9 @@
           });
         }
 
-        // 处理头衔爵位变动（AI新通道）
+        // 处理头衔爵位变动（AI新通道）：一条一件，落法见 landTitleChange（裁判的写口「人物」封爵、夺爵、晋爵、袭爵照它落）
         if (p1.title_changes && Array.isArray(p1.title_changes)) {
-          p1.title_changes.forEach(function(tc) {
-            if (!tc.action || !tc.character) return;
-            var _tch = findCharByName(tc.character);
-            if (!_tch) return;
-            if (!_tch.titles) _tch.titles = [];
-
-            if (tc.action === 'grant') {
-              // 册封头衔
-              var _tName = tc.titleName || '';
-              var _tLevel = parseInt(tc.titleLevel) || 5;
-              var _existing = _tch.titles.find(function(t) { return t.name === _tName; });
-              if (!_existing && _tName) {
-                _tch.titles.push({
-                  name: _tName, level: _tLevel,
-                  hereditary: tc.hereditary || false,
-                  grantedTurn: GM.turn, grantedBy: tc.grantedBy || '\u671D\u5EF7',
-                  privileges: tc.privileges || [], _suppressed: []
-                });
-                addEB('\u518C\u5C01', tc.character + '\u88AB\u518C\u5C01\u4E3A' + _tName + (tc.reason ? '(' + tc.reason + ')' : ''));
-                if (typeof recordCharacterArc === 'function') recordCharacterArc(tc.character, 'title_grant', '\u518C\u5C01' + _tName);
-                _tmApplyLoyaltyDelta(_tch, 5, '\u518C\u5C01\u7235\u4F4D', 'title-grant');
-              }
-            } else if (tc.action === 'revoke') {
-              // 剥夺头衔
-              var _tIdx = _tch.titles.findIndex(function(t) { return t.name === (tc.titleName || ''); });
-              if (_tIdx !== -1) {
-                var _removed = _tch.titles.splice(_tIdx, 1)[0];
-                addEB('\u964D\u7235', tc.character + '\u7684' + _removed.name + '\u5934\u8854\u88AB\u5265\u593A' + (tc.reason ? '(' + tc.reason + ')' : ''));
-                if (typeof recordCharacterArc === 'function') recordCharacterArc(tc.character, 'title_revoke', '\u88AB\u593A' + _removed.name);
-                _tmApplyLoyaltyDelta(_tch, -15, '\u593A\u53BB\u7235\u4F4D', 'title-revoke');
-                _tch.stress = Math.min(100, (_tch.stress || 0) + 10);
-              }
-            } else if (tc.action === 'promote') {
-              // 晋升头衔（移除旧最高，授予新的更高头衔）
-              var _tName2 = tc.titleName || '';
-              var _tLevel2 = parseInt(tc.titleLevel) || 3;
-              // 移除同类型的旧头衔（等级更低的）
-              _tch.titles = _tch.titles.filter(function(t) { return t.level <= _tLevel2; });
-              _tch.titles.push({
-                name: _tName2, level: _tLevel2,
-                hereditary: tc.hereditary || false,
-                grantedTurn: GM.turn, grantedBy: '\u671D\u5EF7',
-                privileges: tc.privileges || [], _suppressed: []
-              });
-              addEB('\u664B\u7235', tc.character + '\u664B\u5347\u4E3A' + _tName2 + (tc.reason ? '(' + tc.reason + ')' : ''));
-              if (typeof recordCharacterArc === 'function') recordCharacterArc(tc.character, 'title_promote', '\u664B\u5347' + _tName2);
-              _tmApplyLoyaltyDelta(_tch, 3, '\u664B\u5347\u7235\u4F4D', 'title-promote');
-            } else if (tc.action === 'inherit' && tc.from) {
-              // 继承头衔
-              var _deceased = findCharByName(tc.from);
-              if (_deceased && _deceased.titles) {
-                var _iTitle = _deceased.titles.find(function(t) { return t.name === (tc.titleName || ''); });
-                if (_iTitle && (_iTitle.hereditary || (GM.eraState && (GM.eraState.centralControl || 0.5) < 0.5))) {
-                  _tch.titles.push({
-                    name: _iTitle.name, level: _iTitle.level,
-                    hereditary: _iTitle.hereditary,
-                    grantedTurn: GM.turn, grantedBy: tc.from + '(\u7EE7\u627F)',
-                    privileges: _iTitle.privileges || [], _suppressed: _iTitle._suppressed || []
-                  });
-                  addEB('\u7EE7\u627F', tc.character + '\u7EE7\u627F\u4E86' + tc.from + '\u7684' + _iTitle.name + '\u5934\u8854');
-                }
-              }
-            }
-          });
+          p1.title_changes.forEach(function(tc) { _tmLandTitleChange(tc); });
         }
 
         // 处理建筑变动（AI新通道）

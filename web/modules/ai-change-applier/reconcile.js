@@ -171,7 +171,11 @@ export function createReconcile(deps) {
     //   照旧逐条调它（缘由写进记忆那句留在回写里）。上面 core.js 本有一段 char_updates（落 updates、careerEvent、travelTo），各批都走；
     //   设了这个开关，扁平那几个键也在这一次原子写里落。写口认过的人照编号认（没编号的照全名），不照名字模糊找；立场不过来源闸（referee）
     { flag: '_landCharUpdates', field: 'char_updates', land: 'landCharUpdate', what: 'char updates',
-      made: function(row, batch) { return { referee: true, batch: batch }; } }
+      made: function(row, batch) { return { referee: true, batch: batch }; } },
+    // 人物·爵位（推2b-3 人物五）：回写里 title_changes 那段（封、晋、夺、袭）抽成了 landTitleChange，过回合的回写照旧逐条调它。
+    //   写口认过的人照编号认；晋爵只摘写明的那个旧爵（不照等第把同级以下的一并摘了）；玩家扮的那位忠诚不动，同 char_updates
+    { flag: '_landTitleChanges', field: 'title_changes', land: 'landTitleChange', what: 'title changes',
+      made: function() { return { referee: true }; } }
   ];
   function _applyFlagged(aiOutput, applied, eachRow) {
     if (!aiOutput) return 0;

@@ -2,7 +2,7 @@
 //
 // 人物一组一个写口 person（一个人的事），几种按刀加（规划稿推2b-3「人物怎么拆」）：参数的样子各种一样（谁、哪种、缘由），
 // 其余看哪种要，写口查；别几种的参数写了的不落。这里有人物一：心性；人物二：立场（特质等特质两处记归一了再接，规划稿人物二）；
-// 人物三：行止；人物四：改投。
+// 人物三：行止；人物四：改投；人物五：封爵、夺爵、晋爵、袭爵。
 // 各方的人一样对待，玩家那一方的人也照这个写口办。
 //
 // 落法：折成 char_updates 的一条，设落账开关 _landCharUpdates，经 applyAITurnChanges 在一次原子写里落：落账器照开关调回写里抽出的
@@ -31,19 +31,32 @@
 //     写口这条路设批开关 _refereeAllegiance 不过：这一笔有它办的那件，写前先看、结案核管着。玩家所扮的人改投由玩家自己定，不落
 //     （过回合的回写这里没拦，旧毛病，交人物旧账）；一方之主改投不落（先写继承立新主；举国归附的写称臣、灭亡）；已是那一方的人没有改动。
 //     落账那段只改所属和忠诚：别方树上还挂着的官位（离任归各方的官那本）、掌的军（还归原来那一方）、下狱被俘这些都不跟着动，回执列出来。
+//   爵位：爵记在人身上（titles：世袭的爵、不世袭的荣衔，一个爵一个名字）。不经 char_updates：折成 title_changes 的一条，设落账开关
+//     _landTitleChanges，经落账器调回写里抽出的那段 landTitleChange（tm-endturn-apply.js，过回合的回写照旧逐条调它）。
+//     封爵：title 写爵名、hereditary 写世袭不世袭；已有这个爵的没有改动；忠诚 +5。夺爵：title 写去哪个爵；忠诚 −15、压力 +10。
+//     晋爵：was 写原来那个爵、title 写晋成什么，只去 was 那一个（过回合的回写照等第把低的一概去掉，旧毛病交人物旧账 E2）；
+//     hereditary 不写的照原来那个爵；忠诚 +3。by 写哪一方封的、夺的，不写是这人所在的那一方；外方的（宗主封藩王这类）忠诚不动——
+//     忠诚是对本方的。袭爵：from 写出处（已殁的那人），title 写袭哪个爵，照出处身上记的那个爵原样记上（世袭不世袭、等第、特权）；
+//     那个爵不世袭的，集权不到一半照袭，不然落账不收（流爵收回）；出处在世的不袭（生前让爵的写夺爵、封爵）；那个爵已有别人
+//     从同一人袭了的（死时照家里定的继承人自动袭了的也在内）不落。玩家所扮的人照落，忠诚不动（同心性的规矩），压力照动。
+//     追封（已殁的人封爵）还没有写法：已殁的不落。等第（level）不写：落账照旧给缺省，没有地方照它算（剧本的爵表各写各的）。
 // 已殁的不落；诈死的照落（明面上殁，人还在）。没编号的旧档人物、名册里有同名的，落账分不清，不落。
 // 先看后写的现值：心性、立场是「心性」一类（键 mind:编号）：这几样的现值和立场；行止是「所在」一类（键 where:编号）：在哪、在途往哪、
-// 约剩几日，下狱、被俘这些。都不并进「人」那一类：常动，并进去的话别的写口写这人也要先看一遍。改投看「人」那一类（键 char:编号，
-// 写着哪一方、官衔、生死）。
+// 约剩几日，下狱、被俘这些。都不并进「人」那一类：常动，并进去的话别的写口写这人也要先看一遍。改投、爵位看「人」那一类（键 char:编号，
+// 写着哪一方、官衔、生死、身上的爵：爵少动，并进去不碍别的写口）；袭爵连出处那人的也看。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
   var Referee = TM.Referee = TM.Referee || {};
   if (!Referee.Writes) throw new Error('tm-referee-write-person.js 要装在 tm-referee-writes.js 之后');
 
-  var KINDS = ['心性', '立场', '行止', '改投'];
+  var KINDS = ['心性', '立场', '行止', '改投', '封爵', '夺爵', '晋爵', '袭爵'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { items: ['心性'], again: ['心性'], stance: ['立场'], to: ['行止'], join: ['改投'], how: ['改投'] };
+  var OWN = { items: ['心性'], again: ['心性'], stance: ['立场'], to: ['行止'], join: ['改投'], how: ['改投'],
+    title: ['封爵', '夺爵', '晋爵', '袭爵'], was: ['晋爵'], hereditary: ['封爵', '晋爵'], by: ['封爵', '夺爵', '晋爵'], from: ['袭爵'] };
+  // 爵位几种 → 落账那段的 action
+  var TITLE_ACTION = { '封爵': 'grant', '夺爵': 'revoke', '晋爵': 'promote', '袭爵': 'inherit' };
+  var HEREDITARY = ['世袭', '不世袭'], TITLE_MAX = 20;
   // 怎么改投的 → 落账那段的 type（照它重置对新主的忠诚：反正、获救 62，投奔 42，兵败降、被俘降、胁从 30）
   var JOIN_HOW = { '投奔': 'defect', '兵败降': 'surrender', '被俘降': 'capture', '胁从': 'coerced', '反正': 'return', '获救': 'rescue' };
   var STANCE_MAX = 30, TO_MAX = 30;
@@ -53,7 +66,8 @@
   var WAY = { '升': 1, '降': -1 };
   // 落账回的为什么没落（「…: 名字」冒号前那段），说成中文；认不得的照原样
   var SAID = { 'char not found': '认不出这个人', 'char updates did not apply': '心性没落下', 'char updates pipeline unavailable': '人物落账没装上',
-    'same_faction': '已是那一方的人', 'no-source-faction(write-gate)': '来源闸拦了' };
+    'same_faction': '已是那一方的人', 'no-source-faction(write-gate)': '来源闸拦了',
+    'title changes did not apply': '爵位没落下', 'title changes pipeline unavailable': '爵位落账没装上' };
 
   function stop(reason) { return { stop: { ok: false, reason: reason } }; }
   function same(text) { return { stop: { ok: true, changed: false, text: text } }; }
@@ -98,7 +112,8 @@
     }
     var reason = str(input.reason);
     if (!reason) return stop('缺缘由，这笔不落');
-    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kind === '改投' ? kit.keyOf(ch) : kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
+    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kind === '改投' || TITLE_ACTION[kind] ? kit.keyOf(ch) : kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
+    if (TITLE_ACTION[kind]) return lookTitle(input, kit, look);
     return kind === '立场' ? lookStance(input, kit, look) : kind === '行止' ? lookWhere(input, kit, look) :
       kind === '改投' ? lookJoin(input, kit, look) : lookMind(input, kit, look);
   }
@@ -190,6 +205,78 @@
     return look;
   }
 
+  // 爵位：封爵、夺爵、晋爵、袭爵。爵是人身上记的（kit.titles），照爵名认。玩家所扮的人照落（落账不动他的忠诚）
+  function lookTitle(input, kit, look) {
+    var str = kit.str, ch = look.ch, who = kit.label(ch, true), kind = look.kind, name = str(input.title), held = kit.titles(ch);
+    var has = function(n) { return held.filter(function(t) { return str(t.name) === n; })[0] || null; };
+    var list = held.length ? '（身上的爵：' + held.map(kit.titleText).join('、') + '）' : '（身上没有爵）';
+    if (!name) return stop(kind + '要写 title：' + (kind === '晋爵' ? '晋成什么爵' : '哪个爵') + '（爵名，' + TITLE_MAX + ' 字以内）。这笔不落');
+    if (name.length > TITLE_MAX) return stop('爵名写名字（' + TITLE_MAX + ' 字以内），前因后果写进缘由。这笔不落');
+    look.title = name;
+    if (kind === '袭爵') return lookInherit(input, kit, look, has(name));
+    if (kind === '封爵' && has(name)) return same(who + '已有「' + name + '」，没有改动');
+    if (kind === '夺爵' && !has(name)) return stop(who + '没有「' + name + '」这个爵' + list + '。这笔不落');
+    if (kind === '晋爵') {
+      var was = str(input.was), old = has(was);
+      if (!was) return stop('晋爵要写 was：原来那个爵（晋了以后去掉它）。这笔不落');
+      if (!old) return stop(who + '没有「' + was + '」这个爵' + list + '。这笔不落');
+      if (was === name) return stop('晋前晋后都是「' + name + '」，这笔不落');
+      if (has(name)) return stop(who + '已有「' + name + '」' + list + '，晋爵不落；要去掉「' + was + '」写夺爵');
+      look.was = old;
+    }
+    // 哪一方封的、夺的：不写是这人所在的那一方；写的不是他所在的那一方（宗主封藩王这类），落账不动忠诚——忠诚是对本方的
+    var mine = kit.facOf(ch), by = mine;
+    if (str(input.by)) {
+      var at = kit.find('fac', input.by);
+      if (!at.it) return stop(kit.missText('fac', input.by, at) + '。这笔不落');
+      by = at.it;
+    }
+    if (!by) return stop(who + '无所属，' + kind + '要写 by：哪一方' + (kind === '夺爵' ? '夺的' : '封的') + '。这笔不落');
+    look.by = by; look.foreign = by !== mine;
+    if (kind !== '夺爵') {
+      var h = str(input.hereditary);
+      if (h && HEREDITARY.indexOf(h) < 0) return stop('hereditary 写「世袭」或「不世袭」，这笔不落');
+      if (!h && kind === '封爵') return stop('封爵要写 hereditary：世袭还是不世袭。这笔不落');
+      look.hereditary = h ? h === '世袭' : !!look.was.hereditary;
+    }
+    return look;
+  }
+
+  // 这人身上那个爵是从 src 那里袭来的（落账、死时照家里定的继承人自动袭的记「某某(继承)」，封建那本记「某某（继承）」）
+  function heirOf(kit, c, src, name) {
+    var str = kit.str, mark = str(src.name);
+    return kit.titles(c).some(function(t) {
+      var g = str(t.grantedBy);
+      return str(t.name) === name && (g === mark + '(继承)' || g === mark + '（继承）');
+    });
+  }
+
+  // 袭爵：出处那人已殁、身上记着这个爵；这人已有的没有改动；那个爵已有别人从同一人袭了的不落（一个爵一人袭）。
+  // 不世袭的照不照袭（集权不到一半照袭）由落账那段定，不收的回执写落账的话
+  function lookInherit(input, kit, look, mine) {
+    var str = kit.str, ch = look.ch, who = kit.label(ch, true), name = look.title;
+    if (!str(input.from)) return stop('袭爵要写 from：袭谁的爵（已殁的那人，编号或全名）。这笔不落');
+    var at = kit.find('char', input.from);
+    if (!at.it) return stop(kit.missText('char', input.from, at) + '。这笔不落');
+    var src = at.it, whose = kit.label(src, true);
+    if (src === ch) return stop('袭爵的出处写的是' + who + '本人，这笔不落');
+    if ((src.id == null || str(src.id) === '') && at.namesakes.length) {
+      return stop(kit.label(src) + '没有编号，名册里还有同名的 ' + at.namesakes.map(function(c) { return kit.label(c, true); }).join('；') +
+        '。落账照编号认人，没编号的照全名认，分不清袭的是哪一位，这笔不落');
+    }
+    if (!kit.dead(src)) return stop(whose + '在世：袭爵袭的是已殁的人的爵；生前让爵的写夺爵、封爵。这笔不落');
+    var held = kit.titles(src), it = held.filter(function(t) { return str(t.name) === name; })[0];
+    if (!it) return stop(whose + '身上没有「' + name + '」' + (held.length ? '（身上的爵：' + held.map(kit.titleText).join('、') + '）' : '（身上没有爵）') + '。这笔不落');
+    if (mine) return same(who + '已有「' + name + '」，没有改动');
+    var took = (kit.world().chars || []).filter(function(c) { return c && c !== ch && heirOf(kit, c, src, name); });
+    if (took.length) {
+      return stop('「' + name + '」已由' + took.map(function(c) { return kit.label(c, true); }).join('、') + '从' + str(src.name) + '那里袭了（一个爵一人袭），这笔不落');
+    }
+    look.keys.push(kit.keyOf(src));
+    look.from = src; look.it = it;
+    return look;
+  }
+
   // 改投落了以后没跟着动的几样（落账那段只改所属和忠诚）：别方树上还挂着的官位（离任归各方的官那本，写口还没有写法）、
   // 掌的军还归别方（写 army 改隶或换帅）、下狱被俘这些（放还、出狱的写法还没有）
   function looseOf(kit, b, side) {
@@ -211,6 +298,8 @@
     }
     var st = kit.states(b);
     if (st.length) out.push('还记着' + st.join('、') + '（放还、出狱的写法还没有）');
+    var held = kit.titles(b);
+    if (held.length) out.push('身上的爵照旧记着：' + held.map(kit.titleText).join('、') + '（原来那一方夺不夺另写夺爵，by 写那一方）');
     return out;
   }
 
@@ -230,7 +319,35 @@
         from: { side: was.side ? str(was.side.name) : '', loyalty: was.loyalty }, to: { side: kit.sideOf(b), loyalty: now }, loose: loose } };
   }
 
+  // 爵位：折成 title_changes 的一条，设落账开关 _landTitleChanges，经落账器调回写里抽出的那段落。落了以后读回来写回执
+  function runTitle(kit, L) {
+    var str = kit.str, ch = L.ch, kind = L.kind, fmt = function(v) { return v == null ? '未记' : v; };
+    var row = { action: TITLE_ACTION[kind], character: str(ch.name), titleName: L.title, reason: L.reason };
+    if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
+    if (kind === '晋爵') row.fromTitle = str(L.was.name);
+    if (kind === '封爵' || kind === '晋爵') { row.hereditary = L.hereditary; row.grantedBy = str(L.by.name); }
+    if (L.foreign) row.foreign = true;
+    if (kind === '袭爵') { row.from = str(L.from.name); if (L.from.id != null && str(L.from.id) !== '') row.fromId = L.from.id; }
+    var was = { titles: kit.titles(ch).map(kit.titleText), loyalty: kit.num(ch.loyalty), stress: kit.num(ch.stress) };
+    var landed = kit.applyField('title_changes', JSON.parse(JSON.stringify(row)), { _landTitleChanges: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var b = againOf(kit, ch), now = { titles: kit.titles(b).map(kit.titleText), loyalty: kit.num(b.loyalty), stress: kit.num(b.stress) };
+    var got = kit.titles(b).filter(function(t) { return str(t.name) === L.title; })[0], said = got ? kit.titleText(got) : '「' + L.title + '」';
+    var what = kind === '封爵' ? str(L.by.name) + '封' + said : kind === '夺爵' ? str(L.by.name) + '夺「' + L.title + '」' :
+      kind === '晋爵' ? str(L.by.name) + '晋「' + str(L.was.name) + '」为' + said : '袭' + str(L.from.name) + '的' + said;
+    var bits = [];
+    if (kind !== '袭爵') {
+      bits.push(now.loyalty !== was.loyalty ? '忠诚 ' + fmt(was.loyalty) + ' → ' + fmt(now.loyalty)
+        : L.foreign ? '外方' + (kind === '夺爵' ? '夺的' : '封的') + '，忠诚不动' : played(kit, b) ? '玩家所扮的人，忠诚不动' : '忠诚 ' + fmt(now.loyalty) + '（没动）');
+    }
+    if (now.stress !== was.stress) bits.push('压力 ' + fmt(was.stress) + ' → ' + fmt(now.stress));
+    var text = kit.label(b, true) + '·' + what + (bits.length ? '；' + bits.join('，') : '') + '。身上的爵：' + (now.titles.length ? now.titles.join('、') : '没有了') + '。';
+    return { ok: true, changed: true, text: text,
+      entry: { who: { id: b.id != null ? b.id : null, name: str(b.name), side: kit.sideOf(b) }, kind: kind, row: row, from: was, to: now } };
+  }
+
   function runPerson(input, kit, how) {
+    if (TITLE_ACTION[how.look.kind]) return runTitle(kit, how.look);
     if (how.look.kind === '改投') return runJoin(kit, how.look);
     var L = how.look, str = kit.str, ch = L.ch, row = { name: str(ch.name), reason: L.reason };
     if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
@@ -283,7 +400,13 @@
       '舆图上认不出的去处不落。玩家所扮的人所在由玩家自己定，不落；赴任、约见途中的那一程归任官、约见管，不落。下狱、被俘的人押送照写。' +
       '改投：join 写投哪一方（势力编号或全名），how 写怎么改投的（' + Object.keys(JOIN_HOW).join('、') + '），落账照它重置对新主的忠诚' +
       '（反正、获救 62，投奔 42，兵败降、被俘降、胁从 30）。已是那一方的人没有改动；玩家所扮的人改投由玩家自己定，不落；一方之主改投不落' +
-      '（先写继承立新主，举国归附的写称臣或灭亡）。落账只改所属和忠诚，原任的官位、掌的军、下狱被俘不跟着动，回执列出来：军带不带过去另写 army。' +
+      '（先写继承立新主，举国归附的写称臣或灭亡）。落账只改所属和忠诚，原任的官位、掌的军、下狱被俘、身上的爵不跟着动，回执列出来：军带不带过去另写 army。' +
+      '封爵、夺爵、晋爵、袭爵：爵记在人身上（世袭的爵、不世袭的荣衔），照爵名认。封爵：title 写爵名（' + TITLE_MAX + ' 字以内），hereditary 写世袭、不世袭；' +
+      '已有这个爵的没有改动；落账忠诚 +5。夺爵：title 写去哪个爵；落账忠诚 −15、压力 +10。晋爵：was 写原来那个爵、title 写晋成什么，只去 was 那一个；' +
+      'hereditary 不写的照原来那个爵；落账忠诚 +3。by 写哪一方封的、夺的（势力编号或全名），不写是这人所在的那一方；写的不是他所在的那一方' +
+      '（宗主封藩王这类），忠诚不动。袭爵：from 写袭谁的（已殁的那人，编号或全名），title 写哪个爵，照那人身上记的原样记上；' +
+      '那个爵不世袭的，集权不到一半照袭，不然落账不收（流爵收回）；出处在世的不落（生前让爵的写夺爵、封爵）；那个爵已有人从同一人袭了的不落' +
+      '（死时照家里定的继承人自动袭的也算）。玩家所扮的人照落，忠诚不动。已殁的人不封（追封还没有写法）。' +
       'who 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的人都认，玩家那一方也照办；已殁的不落（诈死的照落）；' +
       '没编号又有同名的分不清，不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
@@ -309,6 +432,11 @@
         to: { type: 'string', description: '去哪：舆图上的地名（' + TO_MAX + ' 字以内）。只有行止写' },
         join: { type: 'string', description: '投哪一方：势力编号或全名。只有改投写' },
         how: { type: 'string', enum: Object.keys(JOIN_HOW), description: '怎么改投的。只有改投写' },
+        title: { type: 'string', description: '爵名（' + TITLE_MAX + ' 字以内）：封爵封什么、夺爵去哪个、晋爵晋成什么、袭爵袭哪个。只有爵位几种写' },
+        was: { type: 'string', description: '原来那个爵，晋了以后去掉它。只有晋爵写' },
+        hereditary: { type: 'string', enum: HEREDITARY, description: '世袭还是不世袭：封爵要写；晋爵不写的照原来那个爵' },
+        by: { type: 'string', description: '哪一方封的、夺的（势力编号或全名）；不写是这人所在的那一方。封爵、夺爵、晋爵写' },
+        from: { type: 'string', description: '袭谁的爵：已殁的那人，编号或全名。只有袭爵写' },
         reason: { type: 'string', description: '缘由：这回合为什么动、为什么改，前因后果' },
         again: { type: 'string', description: '心性：这件下已落过同一人同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }

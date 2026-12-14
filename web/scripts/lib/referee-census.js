@@ -43,7 +43,7 @@ const ROWS = [
   // —— 人物 ——
   ['char_updates', '人物', { kind: 'person' }],
   ['item_changes', '人物'],
-  ['title_changes', '人物', { note: '头衔、爵位' }],
+  ['title_changes', '人物', { note: '头衔、爵位；裁判的写口 person（封爵、夺爵、晋爵、袭爵）也经落账器落这个字段' }],
   ['gongming_grants', '人物', { note: '功名出身' }],
   ['merit_changes', '人物', { note: '政绩功过' }],
   ['captive_release', '人物'],

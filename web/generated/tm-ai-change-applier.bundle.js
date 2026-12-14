@@ -5891,6 +5891,17 @@
         made: function(row, batch) {
           return { referee: true, batch };
         }
+      },
+      // 人物·爵位（推2b-3 人物五）：回写里 title_changes 那段（封、晋、夺、袭）抽成了 landTitleChange，过回合的回写照旧逐条调它。
+      //   写口认过的人照编号认；晋爵只摘写明的那个旧爵（不照等第把同级以下的一并摘了）；玩家扮的那位忠诚不动，同 char_updates
+      {
+        flag: "_landTitleChanges",
+        field: "title_changes",
+        land: "landTitleChange",
+        what: "title changes",
+        made: function() {
+          return { referee: true };
+        }
       }
     ];
     function _applyFlagged(aiOutput, applied, eachRow) {

@@ -104,10 +104,14 @@ function makeBaseGM() {
     },
     chars: [
       { name: '韩旷', alive: true, loyalty: 60, stress: 10, faction: '东林', title: '尚书' },
-      { name: '温体仁', alive: true, loyalty: 40, stress: 30, faction: '浙党' },
+      { name: '温体仁', alive: true, loyalty: 40, stress: 30, faction: '浙党',
+        titles: [{ name: '太子太保', level: 5, hereditary: false, grantedTurn: 10, grantedBy: '朝廷', privileges: [], _suppressed: [] }] },
       { name: '周延儒', alive: true, loyalty: 50, stress: 20 },
       { name: '亓诗教', alive: true, loyalty: 55, stress: 10, faction: '齐党' },
-      { name: '张溥', alive: true, loyalty: 50, stress: 5 }
+      { name: '张溥', alive: true, loyalty: 50, stress: 5 },
+      // 已殁、有世袭爵的：回写里爵位那段「袭」那一行的出处
+      { name: '朱纯臣', alive: false, dead: true, loyalty: 50, stress: 0, faction: '东林',
+        titles: [{ name: '成国公', level: 1, hereditary: true, grantedTurn: 1, grantedBy: '朝廷', privileges: [], _suppressed: [] }] }
     ],
     facs: [
       { name: '东林', leader: '韩旷', strength: 70, leaderInfo: { name: '韩旷' }, succession: { stability: 60 }, historicalEvents: [] },
@@ -201,7 +205,14 @@ function makeP1() {
     faction_succession: [{ faction: '浙党', newLeader: '周延儒', disputeType: 'contested_succession', stability_delta: -10, reason: '温体仁失势，周延儒争立' }],
     faction_create: [{ name: '复社', type: 'rebel', leader: '张溥', parentFaction: '东林', reason: '张溥合诸社为复社' }],
     faction_dissolve: [{ name: '齐党', cause: 'absorbed', conqueror: '浙党', reason: '齐党并入浙党' }],
-    faction_relation_shift: [{ from: '东林', to: '浙党', relation_delta: -10, new_type: '交恶', event: '京察党争' }]
+    faction_relation_shift: [{ from: '东林', to: '浙党', relation_delta: -10, new_type: '交恶', event: '京察党争' }],
+    // 人物的爵位：回写逐条调抽出的那段（推演两分·推2b-3 人物五），封、晋、夺、袭各一行盯着回写真调了、照旧落
+    title_changes: [
+      { action: 'grant', character: '韩旷', titleName: '安平伯', titleLevel: 4, hereditary: true, reason: '主河工有功' },
+      { action: 'promote', character: '韩旷', titleName: '安平侯', titleLevel: 3, reason: '河工告成' },
+      { action: 'revoke', character: '温体仁', titleName: '太子太保', reason: '党争失势' },
+      { action: 'inherit', character: '张溥', from: '朱纯臣', titleName: '成国公', reason: '袭爵' }
+    ]
   };
 }
 
@@ -260,7 +271,8 @@ function installCommonStubs(sandbox, ebLog) {
   // 中段（AP-2..AP-5·本刀不动）触及的未守卫全局·确定性 stub（不影响金样有效性·前后一致）
   sandbox._dbg = function() {};
   sandbox._enforceFormulas = function() {};
-  sandbox.findCharByName = function(name) { return (sandbox.GM && Array.isArray(sandbox.GM.chars)) ? (sandbox.GM.chars.find(function(c){ return c && c.name === name && c.alive !== false; }) || null) : null; };
+  // 同游戏里的 findCharByName（tm-indices.js、原生开局的 resolveCharacter）：照名字认，已殁的也认得（爵位那段「袭」的出处是已殁的人）
+  sandbox.findCharByName = function(name) { return (sandbox.GM && Array.isArray(sandbox.GM.chars)) ? (sandbox.GM.chars.find(function(c){ return c && c.name === name; }) || null) : null; };
   sandbox.findFacByName = function(name) { return (sandbox.GM && Array.isArray(sandbox.GM.facs)) ? (sandbox.GM.facs.find(function(f){ return f && f.name === name; }) || null) : null; };
   sandbox.recordChange = function() {};
   sandbox.applyAIMapChanges = function() {};

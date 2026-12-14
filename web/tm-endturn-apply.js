@@ -814,8 +814,10 @@
       } else if (TMGongming.PRODUCTION_PRESETS && TMGongming.PRODUCTION_PRESETS[gg.action]) {
         var _gmHonors = gg.honor ? [String(gg.honor)] : undefined;
         if (how.referee) _gmHonors = (TMGongming.ensureGongming(_gch, GM).honors || []).slice();
-        TMGongming.grantPreset(_gch, gg.action, { tier: gg.tier, honors: _gmHonors, turn: GM.turn }, GM);
-        addEB('功名', gg.name + ' 由' + (_TM_GONGMING_ACT_LABEL[gg.action] || gg.action) + '授功名' + (gg.reason ? '·' + gg.reason : ''));
+        var granted = TMGongming.grantPreset(_gch, gg.action, { tier: gg.tier, honors: _gmHonors, turn: GM.turn }, GM);
+        if (!granted || !granted.tier) return '没有授予出身';
+        var via = gg.action === 'enci' ? '特赐' + granted.tier + '出身' : _TM_GONGMING_ACT_LABEL[gg.action] || gg.action;
+        addEB('功名', gg.name + ' 由' + via + '授功名' + (gg.reason ? '·' + gg.reason : ''));
         return true;
       }
       return gg.action === 'honor' ? '缺荣衔' : '不认得的 action';
@@ -847,12 +849,18 @@
       if (mc.kind === 'failure' && window.TMPromotion) {
         var _fd = TMPromotion.failureDelta(mc.failureType || 'task_botched');
         if (!_fd) return '不认得的失职';
-        CharEconEngine.adjustVirtueMerit(_mch, _fd, mc.reason || mc.failureType || '失职'); addEB('功名', mc.name + ' 因「' + (mc.reason || mc.failureType || '失职') + '」失功名 ' + Math.abs(_fd));
+        var why = mc.reason || mc.failureType || '失职';
+        var posted = CharEconEngine.adjustVirtueMerit(_mch, _fd, why, { legacyFirstFailure: !how.referee && how.legacyFirstFailure === true });
+        if (posted == null) return '功名数值不明';
+        if (!(posted < 0)) return '功名没有减少';
+        addEB('功名', _mch.name + ' 因「' + why + '」失功名 ' + Math.abs(posted));
         return true;
       }
+      var full = typeof CharEconEngine.achievementBalance === 'function' && CharEconEngine.achievementBalance(_mch) === CharEconEngine.ACHIEVEMENT_CAP;
+      if (how.referee && full) return '近期功绩已满';
       var _awarded = CharEconEngine.addAchievement && CharEconEngine.addAchievement(_mch, Math.min(20, mc.amount == null ? 8 : Number(mc.amount)), mc.reason || '立功', mc);
       if (!_awarded) return '功没记上（数不是正数，或同回合同一人同缘由同数的已记过一笔）';
-      addEB('功名', _mch.name + ' 以「' + (mc.reason || '功绩') + '」著功名');
+      addEB('功名', _mch.name + ' 以「' + (mc.reason || '功绩') + '」著功名' + (full ? '（近期功绩已满，未增加）' : ''));
       return true;
     } catch (_mce) { return '功过那本出错：' + String((_mce && _mce.message) || _mce).slice(0, 80); }
   }
@@ -919,6 +927,18 @@
     return got;
   }
   ns.landGoalUpdate = _tmLandGoalUpdate;
+  // 只供裁判的目标写前与落账两道闸用。优先认运行态本人，不能把模板里的同名者一并当成玩家。
+  ns.isRefereeGoalPlayer = function(ch) {
+    var player = global.TM.Player, actor = player && typeof player.getCharacter === 'function' && player.getCharacter(GM);
+    if (actor) return actor === ch;
+    var info = GM.playerInfo || {};
+    var id = [GM.playerCharacterId, info.characterId].find(function(ref) {
+      return ref != null && String(ref).trim() && (GM.chars || []).some(function(c) { return c && c.id != null && String(c.id).trim() === String(ref).trim(); });
+    });
+    if (id != null) return ch.id != null && String(ch.id).trim() === String(id).trim();
+    var name = info.characterName || (global.P && P.playerInfo && P.playerInfo.characterName);
+    return !!ch.isPlayer || (!!name && ch.name === name);
+  };
   // 裁判的写口那条路（how.referee）：照 characterId 认人（没编号的照全名、要只有一个叫这个的）；玩家所扮的人不落（目标是他自己定的）。
   //   只记一句目标的旧档，先把那句记成一个目标（编号 goal_0，类 custom）再落，不抹。立 add：编号写口定（不掷骰，续办重办出同一个），
   //   已有三个的不立（不截）。改 update（进展、近步、要紧）、成 complete、弃 abandon 照编号和长志原话一起认（旧档有同号的），
@@ -928,30 +948,33 @@
     if (!gu || (!gu.name && gu.characterId == null)) return '缺人';
     var ch = _tmRefereeChar(gu.characterId, gu.name);
     if (!ch) return '认不出人';
-    var _goPName = (P.playerInfo && P.playerInfo.characterName) || '';
-    if (ch.isPlayer || (_goPName && ch.name === _goPName)) return '玩家所扮的人，目标由他自己定';
+    if (ns.isRefereeGoalPlayer(ch)) return '玩家所扮的人，目标由他自己定';
     var list = Array.isArray(ch.personalGoals) ? ch.personalGoals.slice() : [], action = gu.action;
     if (!list.length && typeof ch.personalGoal === 'string' && ch.personalGoal.trim()) {
       list.push({ id: 'goal_0', type: 'custom', longTerm: ch.personalGoal, shortTerm: '', progress: 0, priority: 5, context: '', dynamic: false });
     }
-    var num = function(v) { return v == null || isFinite(Number(v)); };
-    if (!num(gu.progress) || !num(gu.priority)) return '进展、要紧不是数';
+    var writes = global.TM.Referee && global.TM.Referee.Writes;
+    if (!writes || typeof writes.goalNumbers !== 'function') return '目标读数没装上';
+    var values = writes.goalNumbers(gu, true);
+    if (!values) return '进展或要紧无效';
     if (action === 'add') {
+      if (values.progress !== 0) return '立志的进展从 0 开始';
       if (!gu.goalId) return '缺编号';
       if (!gu.longTerm) return '缺长志';
       if (list.some(function(g) { return g && String(g.id) === String(gu.goalId); })) return '编号重了';
       if (list.length >= 3) return '已有三个目标（至多三个）';
       list.push({ id: String(gu.goalId), type: gu.type || 'custom', longTerm: String(gu.longTerm), shortTerm: gu.shortTerm || '', progress: 0,
-        priority: gu.priority == null ? 5 : Math.max(1, Math.min(10, Number(gu.priority))), context: gu.context || '', createdTurn: GM.turn, dynamic: true });
+        priority: values.priority, context: gu.context || '', createdTurn: GM.turn, dynamic: true });
     } else if (action === 'update' || action === 'complete' || action === 'abandon') {
       var _gid = gu.goalId == null ? '' : String(gu.goalId);
       var hits = list.filter(function(g) { return g && String(g.id == null ? '' : g.id) === _gid && (gu.goalText == null || g.longTerm === gu.goalText); });
       if (hits.length !== 1) return hits.length ? '认出的目标不止一个' : '认不出是哪一个目标';
       var g = hits[0];
+      if (!writes.goalNumbers(g)) return '原目标进展或要紧无效';
       if (action === 'update') {
         if (gu.shortTerm != null) g.shortTerm = String(gu.shortTerm);
-        if (gu.progress != null) g.progress = Math.max(0, Math.min(100, Number(gu.progress)));
-        if (gu.priority != null) g.priority = Math.max(1, Math.min(10, Number(gu.priority)));
+        if (gu.progress != null) g.progress = values.progress;
+        if (gu.priority != null) g.priority = values.priority;
         if (gu.context != null) g.context = String(gu.context);
       } else {
         list.splice(list.indexOf(g), 1);
@@ -4297,7 +4320,7 @@
 
         // 处理 AI 功名升降（立功涨/失职减·失败全表由 AI 按情节报责任人·激活既有 FAILURE_DELTA 全表）；逐条调落法 landMeritChange（推演两分·推2b-3 人物六抽出）
         if (p1.merit_changes && Array.isArray(p1.merit_changes) && p1.merit_changes.length > 0 && window.CharEconEngine) {
-          p1.merit_changes.forEach(function(mc) { _tmLandMeritChange(mc); });
+          p1.merit_changes.forEach(function(mc) { _tmLandMeritChange(mc, { legacyFirstFailure: true }); });
         }
 
         // 处理 NPC 互动

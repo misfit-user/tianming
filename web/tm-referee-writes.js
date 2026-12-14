@@ -393,11 +393,27 @@
     if (list.length || typeof ch.personalGoal !== 'string' || !ch.personalGoal.trim()) return list;
     return [{ id: 'goal_0', type: 'custom', longTerm: ch.personalGoal, shortTerm: '', progress: 0, priority: 5, legacy: true }];
   }
+  // 只在读旧档时接收十进制数字串；缺字段沿用默认值，有字段但值坏了不猜。
+  // 展示、写前、落账和回执共用。新写入照工具约定只收数，进退到边界的截断由写口算。
+  function goalNumbers(g, writing) {
+    if (!g) return null;
+    function read(key, fallback) {
+      if (!Object.prototype.hasOwnProperty.call(g, key)) return fallback;
+      var v = g[key];
+      if (!writing && typeof v === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim())) return Number(v);
+      return v;
+    }
+    var progress = read('progress', 0), priority = read('priority', 5);
+    if (!Number.isFinite(progress) || progress < 0 || progress > 100 || !Number.isInteger(priority) || priority < 1 || priority > 10) return null;
+    return { progress: progress, priority: priority };
+  }
   function goalLine(g) {
     var id = str(g.id), t = str(g.type), head = '〔' + (id || '无编号') + '〕';
+    var values = goalNumbers(g);
+    if (!values) return head + '「' + str(g.longTerm) + '」（进展或要紧无效）';
     if (g.legacy) return head + '「' + str(g.longTerm) + '」（旧档只记了这一句：没分类，没记近步、进展、要紧）';
     return head + (GOAL_TYPES[t] || t || '未分类') + '「' + str(g.longTerm) + '」' + (str(g.shortTerm) ? '，近步「' + str(g.shortTerm) + '」' : '') +
-      '，进展 ' + (Number(g.progress) || 0) + '，要紧 ' + (Number(g.priority) || 5);
+      '，进展 ' + values.progress + '，要紧 ' + values.priority;
   }
   function nowOfGoal(ch) {
     var list = goalsOf(ch);
@@ -798,6 +814,6 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { goalNumbers: goalNumbers, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

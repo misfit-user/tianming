@@ -47,9 +47,9 @@
 //     出身只升不降——已是这个出身的没有改动，等第不比原有的高的不落（革去功名还没有写法）；落账整份换成新的出身，写口这条路留着原有的荣衔
 //     （过回合的回写连荣衔一起换掉，旧毛病交人物旧账）。加衔：honor 写庶吉士、翰林、科道（清要的荣衔；状元、榜眼这些科名归科举那本）。
 //     记功：degree 轻重折成近期功绩 2、5、10、18（落账一笔至多 20），往后按月化进功名，回执写近期功绩；近期功绩到上限为止（人物经济那本的
-//     ACHIEVEMENT_CAP），已满的没有改动（落账照收、一分不涨）。带出处号（回合·件·回执号）落账，
+//     ACHIEVEMENT_CAP），已满的裁判不落（正式过回合仍留任期凭证，不再增加缓冲）。带出处号（回合·件·回执号）落账，
 //     落账照号只收一次（过回合的回写没号，照「同回合同一人同缘由同数」只收一笔）。
-//     记过：fault 哪种过，照升迁那本的失职表直接减功名（−60 到 −1000），到 0 为止；功名已是 0 的没有改动，不落（落账到 0 为止，近账却照记减了多少，记了是虚账）。
+//     记过：fault 哪种过，照升迁那本的失职表直接减功名（−60 到 −1000），到 0 为止；功名已是 0 的没有改动，不落；回执、近账、大事记都照实减数。
 //     记功、记过同一件下同一人已落过一笔的，再写先不落（疑似重复），again 写明是另一笔才落。玩家所扮的人照落：出身是别人授的、功过是别人评的，
 //     不是他自己定的（过回合的回写不改他——旧规矩写的是「君上功名不受 AI 改」，玩家扮臣子时功过是升迁的根——交人物旧账，照仓主定的办）。
 //   目标：人记着的目标（personalGoals：至多三个，各有编号、哪类、长志、近步、进展 0～100、要紧 1～10；另有一句 personalGoal 照第一个的长志抄，
@@ -352,25 +352,26 @@
     }
     var E = global.CharEconEngine;
     if (kind === '记功') {
-      if (!E || typeof E.addAchievement !== 'function') return stop('人物经济那本没装上，记功不落');
+      if (!E || typeof E.addAchievement !== 'function' || typeof E.achievementBalance !== 'function' || typeof E.meritBalance !== 'function') return stop('人物经济那本没装上，记功不落');
       var deg = str(input.degree), n = kit.degree(deg);
       if (n == null) return stop('记功要写 degree：功有多大（' + Referee.Writes.DEGREES.join('、') + '之一，折成近期功绩 2、5、10、18）。这笔不落');
-      // 近期功绩有上限（人物经济那本防滚雪球）：已满的再记，落账照收、一分不涨
-      var cap = E.ACHIEVEMENT_CAP, buf = kit.num(ch._recentAchievements) || 0;
+      var cap = E.ACHIEVEMENT_CAP, buf = E.achievementBalance(ch);
+      if (buf == null || E.meritBalance(ch) == null) return stop(who + '近期功绩或功名不是有效数值，这笔不落');
       if (cap > 0 && buf >= cap) return same(who + '近期功绩已是 ' + cap + '（上限），记功没有改动（往后按月化进功名，化掉一些再记）');
       look.degree = deg; look.amount = n;
       look.moves = [{ what: kit.meritKey(ch) + '·功', dir: 1, text: str(ch.name) + '记功（' + deg + '）' }];
       return look;
     }
     var TP = global.TMPromotion;
-    if (!E || typeof E.adjustVirtueMerit !== 'function' || !TP || typeof TP.failureDelta !== 'function') return stop('人物经济那本、升迁那本没装上，记过不落');
+    if (!E || typeof E.adjustVirtueMerit !== 'function' || typeof E.meritBalance !== 'function' || !TP || typeof TP.failureDelta !== 'function') return stop('人物经济那本、升迁那本没装上，记过不落');
     var fault = str(input.fault), type = FAULTS[fault];
     if (!type) return stop('记过要写 fault：哪种过（' + Object.keys(FAULTS).join('、') + '之一，减多少照失职表）。这笔不落');
     var by = TP.failureDelta(type);
     if (!(by < 0)) return stop('升迁那本的失职表里没有「' + fault + '」，这笔不落');
-    var m = kit.num(ch.resources && ch.resources.virtueMerit);
-    if (m != null && m <= 0) return same(who + '功名已是 0，记过没有改动（到 0 为止）');
-    look.fault = fault; look.type = type; look.by = by;
+    var m = E.meritBalance(ch);
+    if (m == null) return stop(who + '功名不是有效数值，这笔不落');
+    if (m <= 0) return same(who + '功名已是 0，记过没有改动（到 0 为止）');
+    look.fault = fault; look.type = type; look.by = by; look.meritBefore = m;
     look.moves = [{ what: kit.meritKey(ch) + '·过', dir: -1, text: str(ch.name) + '记过（' + fault + '）' }];
     return look;
   }
@@ -389,7 +390,7 @@
       row.eventId = 'referee:' + str(kit.world().turn) + ':' + str(how.matter && how.matter.id) + ':' + str(how.ctx && how.ctx.receiptId);
     }
     else { row.kind = 'failure'; row.failureType = L.type; }
-    var r0 = ch.resources || {}, was = { merit: kit.num(r0.virtueMerit), buffer: kit.num(ch._recentAchievements) };
+    var r0 = ch.resources || {}, was = { merit: kind === '记过' ? L.meritBefore : kit.num(r0.virtueMerit), buffer: kit.num(ch._recentAchievements) };
     var landed = grant ? kit.applyField('gongming_grants', JSON.parse(JSON.stringify(row)), { _landGongmingGrants: true })
       : kit.applyField('merit_changes', JSON.parse(JSON.stringify(row)), { _landMeritChanges: true });
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
@@ -400,38 +401,47 @@
         (kind === '授出身' && L.was.honors.length ? '原有的荣衔' + L.was.honors.join('、') + '照留。' : '');
       return { ok: true, changed: true, text: text, entry: { who: who, kind: kind, row: row, from: { gongming: L.was.text }, to: { gongming: to } } };
     }
-    var now = { merit: kit.num(r.virtueMerit), buffer: kit.num(b._recentAchievements) }, one = function(v) { return Math.round((v || 0) * 10) / 10; };
+    var now = { merit: kit.num(r.virtueMerit), buffer: kit.num(b._recentAchievements) };
     var said = kind === '记功'
-      ? '记功（' + L.degree + '）：近期功绩 ' + one(was.buffer) + ' → ' + one(now.buffer) + (one(now.buffer) < one((was.buffer || 0) + L.amount) ? '（到上限为止）' : '') +
+      ? '记功（' + L.degree + '）：近期功绩 ' + (was.buffer || 0) + ' → ' + now.buffer + (now.buffer < (was.buffer || 0) + L.amount ? '（到上限为止）' : '') +
         '，往后按月化进功名（功名现 ' + kit.meritText(now.merit) + '）。'
       : '记过（' + L.fault + '，失职表 ' + L.by + '）：功名 ' + kit.meritText(was.merit) + ' → ' + kit.meritText(now.merit) +
         (now.merit === 0 && was.merit != null && was.merit + L.by < 0 ? '，到 0 为止' : '') + '。';
+    if (kind === '记过' && now.merit === 0 && !Number.isInteger(was.merit)) said += '实际扣减 ' + was.merit + '。';
     return { ok: true, changed: true, text: kit.label(b, true) + '·' + said, entry: { who: who, kind: kind, row: row, from: was, to: now } };
   }
 
   // 要紧：1～10 的整数；没写回 null，写得不对回 false
-  function rankOf(v) { return v == null || v === '' ? null : typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 10 ? v : false; }
+  function rankOf(input) {
+    if (!Object.prototype.hasOwnProperty.call(input, 'priority')) return null;
+    return Referee.Writes.goalNumbers(input, true) ? input.priority : false;
+  }
   // 哪个目标：goal 写编号；编号有同号的（旧档的毛病）写长志原话。认出回 { it }，没认出回 { twins: 同号（by: id）或同话（by: text）的几个 }
   function pickGoal(kit, list, ref) {
     var str = kit.str, byId = list.filter(function(g) { return str(g.id) === ref; });
     if (byId.length === 1) return { it: byId[0] };
     var byText = list.filter(function(g) { return str(g.longTerm) === ref; });
-    if (byText.length === 1) return { it: byText[0] };
+    // 显示编号重号时，即使编号又恰是某条长志，也不能拿那条长志替编号作主。
+    if (!byId.length && byText.length === 1) return { it: byText[0] };
     return byId.length > 1 ? { twins: byId, by: 'id' } : { twins: byText, by: 'text' };
   }
   // 目标（人物七）：立志、进展、遂志、弃志。看「目标」一类。玩家所扮的人的目标由玩家自己定，不落
   function lookGoal(input, kit, look) {
     var str = kit.str, ch = look.ch, who = kit.label(ch, true), kind = look.kind, list = kit.goals(ch);
-    if (played(kit, ch)) return stop(who + '是玩家所扮的人，目标由玩家自己定，这笔不落');
+    var api = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply;
+    if (!api || typeof api.isRefereeGoalPlayer !== 'function') return stop('目标落账没装上，这笔不落');
+    if (api.isRefereeGoalPlayer(ch)) return stop(who + '是玩家所扮的人，目标由玩家自己定，这笔不落');
+    if (Object.prototype.hasOwnProperty.call(input, 'progress')) return stop('不直接写进展数值，要进退写 way、degree，这笔不落');
     var all = list.length ? '现有：' + list.map(kit.goalLine).join('；') : who + '没有记着的目标';
     look.legacy = list.length === 1 && list[0].legacy === true;
     if (kind === '立志') {
-      var aim = str(input.aim), step = str(input.step), sort = str(input.sort), pri = rankOf(input.priority);
+      var aim = str(input.aim), step = str(input.step), sort = str(input.sort), pri = rankOf(input);
       if (!aim) return stop('立志要写 aim：长远要的是什么（一句话，' + AIM_MAX + ' 字以内）。这笔不落');
       if (aim.length > AIM_MAX || step.length > AIM_MAX) return stop('长志、近步各写一句话（' + AIM_MAX + ' 字以内），前因后果写进缘由。这笔不落');
       if (!GOAL_SORT[sort]) return stop('立志要写 sort：哪类（' + Object.keys(GOAL_SORT).join('、') + '之一）。这笔不落');
       if (pri === false) return stop('要紧写 1～10 的整数（不写是 5），这笔不落');
       var had = list.filter(function(g) { return str(g.longTerm) === aim; })[0];
+      if (had && !Referee.Writes.goalNumbers(had)) return stop(who + '已有这个目标，但进展或要紧无效，这笔不落');
       if (had) return same(who + '已有这个目标' + kit.goalLine(had) + '，没有改动');
       if (list.length >= GOAL_MAX) return stop(who + '已有 ' + list.length + ' 个目标（至多 ' + GOAL_MAX + ' 个），先写遂志或弃志去掉一个再立。' + all + '。这笔不落');
       look.aim = aim; look.step = step; look.sort = sort; look.priority = pri == null ? 5 : pri;
@@ -450,9 +460,11 @@
       return stop(who + '的目标里' + (got.by === 'id' ? '编号「' + ref + '」有 ' + tw.length + ' 个（旧档的毛病），写长志原话' : '长志「' + ref + '」有 ' + tw.length + ' 个，写编号') +
         '。' + all + '。这笔不落');
     }
-    look.goal = g; look.was = { progress: Number(g.progress) || 0, step: str(g.shortTerm), priority: Number(g.priority) || 5 };
+    var values = Referee.Writes.goalNumbers(g);
+    if (!values) return stop(who + '的目标进展或要紧无效，这笔不落');
+    look.goal = g; look.was = { progress: values.progress, step: str(g.shortTerm), priority: values.priority };
     if (kind !== '进展') return look;
-    var way = str(input.way), deg = str(input.degree), step2 = str(input.step), pri2 = rankOf(input.priority), by = null, stuck = [];
+    var way = str(input.way), deg = str(input.degree), step2 = str(input.step), pri2 = rankOf(input), by = null, stuck = [];
     if (way || deg) {
       if (!GOAL_WAY[way]) return stop('进展往哪边写 way：进或退，这笔不落');
       var n = kit.degree(deg);
@@ -497,19 +509,22 @@
     var landed = kit.applyField('goal_updates', JSON.parse(JSON.stringify(row)), { _landGoalUpdates: true });
     if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
     var b = againOf(kit, ch), after = kit.goals(b), who = { id: b.id != null ? b.id : null, name: str(b.name), side: kit.sideOf(b) };
-    var it = after.filter(function(g) { return str(g.id) === row.goalId && (row.goalText == null || g.longTerm === row.goalText); })[0];
+    // 显示编号可去掉首尾空白；原号可能带空格，回读同落账一样照原号和长志认。
+    var it = after.filter(function(g) { return String(g.id == null ? '' : g.id) === row.goalId && (row.goalText == null || g.longTerm === row.goalText); })[0];
     var left = '现有目标 ' + after.length + ' 个（至多 ' + GOAL_MAX + ' 个）。', head = kit.label(b, true) + '·';
     if (kind === '立志') {
       return { ok: true, changed: true, text: head + '立志' + (it ? kit.goalLine(it) : '〔' + row.goalId + '〕') + '。' +
         (L.legacy ? '旧档只记的那一句照留，记成了目标〔goal_0〕。' : '') + left,
         entry: { who: who, kind: kind, row: row, goal: { id: row.goalId, aim: L.aim }, from: null, to: { sort: L.sort, step: L.step, priority: L.priority, progress: 0 } } };
     }
-    var aim = str(L.goal.longTerm), ref = '〔' + (row.goalId || '无编号') + '〕「' + aim + '」';
+    var aim = str(L.goal.longTerm), ref = '〔' + (str(row.goalId) || '无编号') + '〕「' + aim + '」';
     if (kind !== '进展') {
       return { ok: true, changed: true, text: head + kind + ref + '：去掉了，记了一条大事记' + (kind === '遂志' ? '（他自己的记忆裁判不写）' : '') + '。' + left,
         entry: { who: who, kind: kind, row: row, goal: { id: row.goalId, aim: aim }, from: L.was, to: null } };
     }
-    var now = { progress: it ? Number(it.progress) || 0 : null, step: it ? str(it.shortTerm) : '', priority: it ? Number(it.priority) || 5 : null }, parts = [];
+    var now = Referee.Writes.goalNumbers(it), parts = [];
+    if (!now) return { ok: false, reason: '目标进展或要紧读不回' };
+    now.step = str(it.shortTerm);
     if (L.by != null) {
       parts.push('进展 ' + L.was.progress + ' → ' + now.progress + '（' + L.way + '·' + L.deg +
         (now.progress !== L.was.progress + L.by && (now.progress === 0 || now.progress === 100) ? '，到 ' + now.progress + ' 为止' : '') + '）');

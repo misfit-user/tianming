@@ -837,6 +837,214 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     need(snap(c) === before, '落账没收的世界不动');
   });
 
+  await test('目标认运行态本人：同名 NPC 按编号能立，漏玩家标记且模板过时也不能改玩家；读取和落账都要拦', async () => {
+    const c = load(), goal = { kind: '立志', aim: '晋升', sort: '权位' };
+    c.GM.playerCharacterId = 'c-wz1';
+    c.GM.playerInfo = c.P.playerInfo = { characterId: 'c-wz1', characterName: '王忠' };
+    c.buildIndices();
+    const d = direct(c);
+    eq(d.said({ ...goal, who: '王忠' }).slice(0, 2), [false, false]);
+    eq(d.said({ ...goal, who: 'c-wz2' }).slice(0, 2), [true, true]);
+    eq(person(c, 'c-wz2').personalGoal, goal.aim);
+    c.GM = plain(c.GM); c.buildIndices();
+    delete person(c, 'c-wz1').isPlayer;
+    c.P.playerInfo = { characterName: '朱由检' };
+    const before = snap(c);
+    eq(d.said({ ...goal, who: 'c-wz1' }).slice(0, 2), [false, false]);
+    const row = { name: '王忠', characterId: 'c-wz1', action: 'add', longTerm: goal.aim, goalId: 'g1' };
+    eq(c.TM.Endturn.AI.apply.landGoalUpdate(row, { referee: true }), '玩家所扮的人，目标由他自己定');
+    need(snap(c) === before, '写前、落账都不能改本人');
+  });
+
+  await test('功过认旧档数值：字符串按数算，扣到零、涨到上限只记实数；回读后重复功绩不记第二次', async () => {
+    const c = load(), d = direct(c), eb = [], who = 'c-ycw';
+    c.addEB = (k, text) => eb.push(text);
+    Object.assign(person(c, who), { resources: { virtueMerit: '100' }, _recentAchievements: '5' });
+    const fault = { who, kind: '记过', fault: '办砸' }, award = { who, kind: '记功', degree: '重' };
+    eq(d.said(fault).slice(0, 2), [true, true]);
+    eq(d.said(award).slice(0, 2), [true, true]);
+    c.GM = plain(c.GM); c.buildIndices();
+    const ch = person(c, who);
+    eq([ch.resources.virtueMerit, ch._recentAchievements], [40, 15]);
+    const firstAward = plain(d.w.book.of('m1'))[1].row, saved = snap(c);
+    need(c.TM.Endturn.AI.apply.landMeritChange(firstAward, { referee: true }) !== true && snap(c) === saved, '读档重放要认原出处');
+    eq(d.said({ ...fault, again: '另案' }).slice(0, 2), [true, true]);
+    eq([ch.resources.virtueMerit, ch._meritLog.at(-1).delta, c.GM._meritLedger.at(-1).delta], [0, -40, -40]);
+    need(eb.at(-1).endsWith('失功名 40'), '大事记应记实扣');
+    ch._recentAchievements = '35';
+    eq(d.said({ ...award, again: '另功' }).slice(0, 2), [true, true]);
+    eq([ch._recentAchievements, ch._achievementEvidence.at(-1).amount, ch._meritLog.at(-1).amount], [40, 5, 5]);
+    const full = snap(c);
+    eq(d.said({ ...award, again: '又一功' }).slice(0, 2), [true, false]);
+    eq(d.said({ ...fault, again: '又一过' }).slice(0, 2), [true, false]);
+    need(snap(c) === full && eb.length === 4, '到边界不再记一笔');
+  });
+
+  await test('满额新功：裁判不写，正式过回合留任期凭证但不虚增；面板显示事由、考课照认、跨回合重报不再加', async () => {
+    const c = load(), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
+    const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    c.SettlementPipeline = { register() {} }; c.turnsForDuration = () => 12;
+    for (const f of ['tm-office-action-evidence.js', 'tm-endturn-helpers.js']) vm.runInContext(read(f), c, { filename: f });
+    const ch = { name: '杜洪', id: 'county', alive: true, officialTitle: '知县', intelligence: 83, administration: 83, loyalty: 83, virtue: 83,
+      wuchang: { ren: 83, yi: 83, li: 83, zhi: 83, xin: 83 }, resources: { virtueMerit: 230 }, _recentAchievements: 40 };
+    const holder = { name: ch.name, characterId: ch.id, appointedTurn: 9, appointmentId: 'term9' };
+    Object.assign(c.GM, { turn: 24, chars: [ch], officeTree: [{ id: 'dept', positions: [{ id: 'judge', actualHolders: [holder] }] }] });
+    c.buildIndices();
+    const events = [], d = direct(c), land = c.TM.Endturn.AI.apply.landMeritChange;
+    c.addEB = (k, text) => { if (k === '功名') events.push(text); };
+    const row = { name: ch.name, characterId: ch.id, kind: 'achievement', positionId: 'judge', amount: 10, eventId: 'water100', reason: '疏浚沟渠' };
+    const before = snap(c);
+    eq(d.said({ who: ch.id, kind: '记功', degree: '重' }).slice(0, 2), [true, false]);
+    need(land(row, { referee: true }) !== true && snap(c) === before && !events.length, '裁判满额两道闸均不落');
+    eq(land(row), true);
+    const proof = ch._achievementEvidence[0], log = ch._meritLog[0];
+    eq([proof.eventId, proof.appointmentId, proof.turn, proof.requestedAmount, proof.amount], [row.eventId, 'term9', 24, 10, 0]);
+    eq([ch.resources.virtueMerit, ch._recentAchievements, log.delta, log.amount, c.GM._meritLedger[0].delta], [230, 40, 0, 0, 0]);
+    need(events.length === 1 && events[0].includes('已满，未增加'), '大事记不报虚增');
+    // 走人物图志的公开入口，面板和适配器用真代码，DOM 只接收渲染结果。
+    const els = new Map();
+    function byId(id) {
+      if (!els.has(id)) els.set(id, { id, innerHTML: '', textContent: '', value: '', style: {}, classList: { add() {}, remove() {} },
+        querySelector: (q) => byId(q.replace(/^#/, '')), querySelectorAll: () => [], focus() {}, appendChild() {}, remove() {} });
+      return els.get(id);
+    }
+    c.document = { getElementById: byId, head: byId('head'), body: byId('body'), documentElement: byId('html'),
+      querySelector: (q) => byId(q.replace(/^#/, '')), querySelectorAll: () => [], addEventListener() {}, createElement: (x) => byId('temp' + x) };
+    Object.assign(c, { clearTimeout() {}, setTimeout: (fn) => { fn(); return 1; }, setInterval() {}, clearInterval() {}, localStorage: { getItem: () => null, setItem() {} } });
+    vm.runInContext(read('tm-renwu-tuzhi.js'), c, { filename: 'tm-renwu-tuzhi.js' });
+    c.TMZhiOpen(ch.name);
+    const html = byId('tm-zhi-main').innerHTML;
+    need(html.includes('>功绩</b>') && html.split(row.reason).length === 2 && !html.includes('+10'), '人物图志只显示一次功绩及缘由，不显示加十分');
+    eq(c.TM.OfficeActionEvidence.tenureAchievements(c.GM, ch), 3);
+    eq([c.runAnnualReview().excellent.length, ch.loyalty], [1, 88]);
+    c.GM = plain(c.GM); c.GM.turn++; c.buildIndices();
+    const later = person(c, ch.id);
+    later._recentAchievements = 30;
+    const saved = snap(c);
+    need(land(row) !== true && snap(c) === saved && events.length === 1, '跨回合读档再报同一事件应整笔不动');
+    eq([later._recentAchievements, later._achievementEvidence.length, later._achievementEvidence[0].turn], [30, 1, 24]);
+  });
+
+  await test('非法旧值不擅当 0、不记成功，不向存档或大事记写坏数', async () => {
+    const c = load(), d = direct(c), events = [], who = 'c-ycw', ch = person(c, who);
+    c.addEB = (...row) => events.push(row);
+    for (const bad of [null, '', '  ', '未知', '1e999', [], false, -1, NaN, Infinity]) {
+      ch.resources = { virtueMerit: bad }; ch._recentAchievements = bad;
+      const before = snap(c);
+      eq(d.said({ who, kind: '记过', fault: '办砸' }).slice(0, 2), [false, false]);
+      eq(d.said({ who, kind: '记功', degree: '重' }).slice(0, 2), [false, false]);
+      need(snap(c) === before && Object.is(ch.resources.virtueMerit, bad) && Object.is(ch._recentAchievements, bad), '失败必须不动原值');
+    }
+    need(events.length === 0 && d.w.book.of('m1').length === 0, '拒绝的功过都不记账');
+  });
+
+  await test('首次缺功名只在旧过回合保留原近账；已知值、共用底层和裁判不套用旧例', async () => {
+    const c = load(), d = direct(c), who = 'c-ycw', ch = person(c, who), eb = [];
+    c.addEB = (k, text) => eb.push(text);
+    const land = c.TM.Endturn.AI.apply.landMeritChange;
+    const row = { name: ch.name, characterId: who, kind: 'failure', failureType: 'grave_injustice' };
+    for (const val of [0, '0', null]) {
+      ch.resources = { virtueMerit: val };
+      const before = snap(c);
+      need(land(row, { legacyFirstFailure: true }) !== true && snap(c) === before, '已知零值或空值不记账');
+    }
+    delete ch.resources;
+    delete ch.officialTitle;
+    const before = snap(c);
+    eq(d.said({ who, kind: '记过', fault: '办砸' }).slice(0, 2), [true, false]);
+    need(land(row, { referee: true, legacyFirstFailure: true }) !== true && c.CharEconEngine.adjustVirtueMerit(ch, -300) === 0, '缺字段不代表可实扣');
+    need(snap(c) === before && !eb.length, '裁判和共用底层均无账');
+    eq(land(row, { legacyFirstFailure: true }), true);
+    eq([ch.resources.virtueMerit, ch._meritLog.at(-1).delta], [0, -300]);
+    need(land(row, { legacyFirstFailure: true }) !== true && eb.length === 1, '原例只限首次');
+    delete ch.resources; ch.virtueMeritInit = 0.25;
+    eq(d.said({ who, kind: '记过', fault: '办砸' }).slice(0, 2), [true, true]);
+    eq([plain(d.w.book.of('m1'))[0].from.merit, ch.resources.virtueMerit, ch._meritLog.at(-1).delta, c.GM._meritLedger.at(-1).delta], [0.25, 0, -0.25, -0.25]);
+    need(eb.at(-1).endsWith('失功名 0.25'), '小数实扣不舍掉');
+  });
+
+  await test('特赐不同等第，大事记照实际授出的出身写', async () => {
+    const c = load(), d = direct(c), eb = [];
+    c.addEB = (k, text) => eb.push(text);
+    for (const [who, tier] of [['c-wz1', '举人'], ['c-wz2', '生员'], ['c-ycw', '进士']]) {
+      person(c, who).learning = '吏员';
+      eq(d.said({ who, kind: '授出身', via: '特赐', tier }).slice(0, 2), [true, true]);
+      eq(person(c, who).resources.gongming.tier, tier);
+      need(eb.at(-1).includes('特赐' + tier + '出身'), '大事记与出身不符');
+    }
+  });
+
+  await test('旧目标坏数：看时标明，改、成、弃、同名立志和直接落账都不写，不出成功回执', async () => {
+    const c = load(), d = direct(c), who = 'c-ycw', ch = person(c, who), events = [];
+    c.addEB = (...row) => events.push(row);
+    const land = c.TM.Endturn.AI.apply.landGoalUpdate;
+    for (const k of ['progress', 'priority']) {
+      const bad = [null, '', '  ', false, ['5'], {}, '45%', '0x5', '1e999', Infinity, NaN, -1, 101];
+      if (k === 'priority') bad.push(0, 11, '3.5');
+      for (const v of bad) {
+        ch.personalGoals = [{ id: 'g1', longTerm: '治水', progress: 45, priority: 5, [k]: v }];
+        const before = snap(c), now = d.now('goal:' + who);
+        need(now.includes('无效') && !/Infinity|NaN/.test(now), '不把坏数当作实际读数：' + k);
+        for (const kind of ['进展', '遂志', '弃志']) {
+          const opt = kind === '进展' ? { way: '退', degree: '中' } : {};
+          eq(d.said({ who, kind, goal: 'g1', ...opt })[0], false);
+        }
+        eq(d.said({ who, kind: '立志', aim: '治水', sort: '其他' })[0], false);
+        need(land({ name: ch.name, characterId: who, action: 'update', goalId: 'g1', progress: 22, shortTerm: '筑堤' }, { referee: true }) !== true, '坏旧数不改');
+        need(snap(c) === before && Object.is(ch.personalGoals[0][k], v) && !events.length && !d.w.book.size(), '目标、记事、回执均应不变');
+      }
+    }
+  });
+
+  await test('新目标读写：拒绝错类型和越界，不从同一笔偷落近步；旧数字串、缺省和自然到顶照常办', async () => {
+    const c = load(), d = direct(c), who = 'c-ycw', ch = person(c, who), land = c.TM.Endturn.AI.apply.landGoalUpdate;
+    ch.personalGoals = [{ id: 'g1', longTerm: '治水', progress: 45, priority: 5 }];
+    const before = snap(c);
+    for (const k of ['progress', 'priority']) {
+      const bad = [null, '', true, [3], {}, '5', '1e999', Infinity, NaN, -1, 101];
+      if (k === 'priority') bad.push(0, 11, 2.5);
+      for (const v of bad) {
+        eq(d.said({ who, kind: '进展', goal: 'g1', step: '筑堤', [k]: v })[0], false);
+        eq(d.said({ who, kind: '立志', aim: '兴学', sort: '其他', [k]: v })[0], false);
+        need(land({ name: ch.name, characterId: who, action: 'update', goalId: 'g1', shortTerm: '筑堤', [k]: v }, { referee: true }) !== true, '坏新数整笔不落');
+        need(snap(c) === before && !d.w.book.size(), '不能改一半');
+      }
+    }
+    for (const [src, from, to, pri] of [[{}, 0, 5, 5], [{ progress: '4.55e1', priority: '06' }, 45.5, 50.5, 6], [{ progress: '99', priority: 10 }, 99, 100, 10]]) {
+      ch.personalGoals = [{ id: 'bad', longTerm: '兴学', priority: '未知' }, { id: 'g1', longTerm: '治水', ...src }];
+      eq(d.said({ who, kind: '进展', goal: 'g1', way: '进', degree: '中', again: '又一笔' }).slice(0, 2), [true, true]);
+      const e = plain(d.w.book.of('m1')).at(-1);
+      eq([e.from.progress, e.to.progress, e.to.priority, person(c, who).personalGoals[1].progress], [from, to, pri, to]);
+    }
+  });
+
+  await test('旧档带空格的目标编号：按显示编号找，落账和回执保留原号；同显示编号不猜，照唯一长志区分', async () => {
+    for (const end of ['遂志', '弃志']) {
+      const c = load(), d = direct(c), who = 'c-ycw', raw = ' goal_1 ';
+      person(c, who).personalGoals = [{ id: raw, longTerm: '兴学', progress: 25, priority: 6 }];
+      c.GM = plain(c.GM); c.buildIndices();
+      need(d.now('goal:' + who).includes('〔goal_1〕'), '界面编号去空格');
+      const go = { who, kind: '进展', goal: 'goal_1', way: '进', degree: '中' };
+      eq(d.said(go).slice(0, 2), [true, true]);
+      const get = () => person(c, who).personalGoals, entry = () => plain(d.w.book.of('m1')).at(-1);
+      const e = entry();
+      need(!e.slip && e.to && e.to.progress === 30, '真落了也要读回进展，不能只留下坏回执');
+      eq([get()[0].id, get()[0].progress, e.row.goalId, e.from.progress], [raw, 30, raw, 25]);
+      eq(d.said({ who, kind: end, goal: go.goal }).slice(0, 2), [true, true]);
+      eq([get().length, entry().row.goalId, entry().from.progress], [0, raw, 30]);
+
+      person(c, who).personalGoals = [{ id: raw, longTerm: '修堤', progress: 20 }, { id: 'goal_1', longTerm: 'goal_1', progress: 60 }];
+      const before = snap(c);
+      eq(d.said({ ...go, again: '另一笔' })[0], false);
+      eq(d.said({ who, kind: end, goal: go.goal })[0], false);
+      need(snap(c) === before && d.w.book.size() === 2, '显示重号时即便有同名长志也不任选一个');
+      eq(d.said({ ...go, goal: '修堤' }).slice(0, 2), [true, true]);
+      eq([entry().row.goalId, entry().to.progress, get()[1].progress], [raw, 25, 60]);
+      eq(d.said({ who, kind: end, goal: '修堤' }).slice(0, 2), [true, true]);
+      eq([get().length, get()[0].id, get()[0].progress], [1, 'goal_1', 60]);
+    }
+  });
+
   console.log('[smoke-referee-write-person] ' + pass + ' pass / ' + fail + ' fail');
   process.exit(fail ? 1 : 0);
 })();

@@ -13,7 +13,7 @@
 ## 二、动手前先读
 
 - 仓根 `CLAUDE.md`（硬规矩）、`AGENTS.md`、`CONTRIBUTING.md`，以及 `web/docs/arch-guards.md`。
-- 下面的行号是 12-07 main（`f9e0adcc`）上的。动手前自己再核一遍，核出来不一样以代码为准。
+- 下面的行号是 12-07 main（`f9e0adcc`）上的。引 `tm-endturn-apply.js` 的几处 12-14 照当时的代码重核过（那个文件前后挪了几百行，内容没变），别的文件的没重核。动手前自己再核一遍，核出来不一样以代码为准。
 - 先把第三节提到的每一段代码读完再动手。遇到两种做法：选让各方一样的那种，不选改动少的那种。
 - 开工前、还没改任何东西的时候，先在 main 上跑两支金样（在 `web/` 下跑）：`node scripts/verify-writeback-golden.js`、`node scripts/verify-runmain-golden.js`，两支都要 PASS。这两支不在 CI 里，坏过一阵没人发现，12-07 才修好重录。不是 PASS 就停下，贴输出原文汇报；不许自己改金样脚本，也不许重录。
 - 先跑一遍本目录的两支复现脚本（在仓根跑），看清毛病是什么样子：
@@ -54,7 +54,7 @@
   - 赴任抵达后就任（:2844）；
   - 过回合 agent 的写口 `appoint_official` / `dismiss_official`（`web/tm-endturn-agent-write-tools.js` :142–160，工具说明 :678–679）；
   - 问对下狱（`web/tm-wendui-prison.js` :311）。
-- **过回合回写 `office_changes`**（`web/tm-endturn-apply.js` :2289 起）：先用 `_offResolveSeat`（`web/tm-office-system.js` :1758，打分找）定位，再走树。也只认 `GM.officeTree`。
+- **过回合回写 `office_changes`**（`web/tm-endturn-apply.js` :2745 起）：先用 `_offResolveSeat`（`web/tm-office-system.js` :1758，打分找）定位，再走树。也只认 `GM.officeTree`。
 - **按名找位的函数有三个，各找各的，都只认 `GM.officeTree`**：`_findOfficePos`（core.js :190）、`_offFindPositionByName`（tm-office-system.js :505）、`_offResolveSeat`（:1758）。
 
 ### 写：别的势力那条路
@@ -71,7 +71,7 @@
 - **死**：
   - 原生开局：各方的树都清（`web/tm-ai-apply-deaths.js` :67–69，`_offVacateByCharId`）。
   - 旧式开局：只清 `GM.officeTree`（:71–83）。:66 调的 `PostTransfer.cascadeVacate`（`web/tm-dynamic-systems.js` :203–224）也只清 `GM.officeTree`。
-- **下狱、罢官、出奔**：经 `PostTransfer.cascadeVacate`（`web/tm-endturn-apply.js` :394、:2531，`web/tm-revolt-band.js` :530），只清 `GM.officeTree`。
+- **下狱、罢官、出奔**：经 `PostTransfer.cascadeVacate`（`web/tm-endturn-apply.js` :1230、:2991，`web/tm-revolt-band.js` :530），只清 `GM.officeTree`。
 
 ### 已复现的毛病（本目录两支脚本）
 
@@ -89,8 +89,8 @@
 - 诏令任官：`web/tm-endturn-edict.js` :560、:616、:750。
 - 科举授官：`web/tm-keju-runtime-keyi.js` :1521、:2011、:2146。
 - 世袭承袭：`web/tm-economy.js` :581、:683、:711、:805、:812。
-- 其余：`tm-char-autogen.js` :920，`tm-office-fallback.js` :61，`tm-patches-start.js` :2138，`tm-office-runtime.js` :1898，`tm-circuit-governor-effects.js` :86，`tm-mechanics.js` :1114、:1145，`tm-endturn-apply.js` :528、:1647–1660、:2810–2823、:3169–3183，`tm-office-reform.js` :213。
-- 官制改革（设署设职 `create_office`）也只认 `GM.officeTree`：`tm-endturn-agent-write-tools.js` :643，`tm-endturn-apply.js` :2290。
+- 其余：`tm-char-autogen.js` :920，`tm-office-fallback.js` :61，`tm-patches-start.js` :2138，`tm-office-runtime.js` :1898，`tm-circuit-governor-effects.js` :86，`tm-mechanics.js` :1114、:1145，`tm-endturn-apply.js` :1364、:2243–2256、:3250–3263、:3523–3537，`tm-office-reform.js` :213。
+- 官制改革（设署设职 `create_office`）也只认 `GM.officeTree`：`tm-endturn-agent-write-tools.js` :643，`tm-endturn-apply.js` :2746。
 
 ### 认「人是哪一方」
 
@@ -137,7 +137,7 @@
 
 - `onAppointment`（core.js :318 清旧位、:320 找位）、`onDismissal`（:483）、`onTransfer`（:691）；
 - `personnel_changes` 里那处（:1559）；
-- 过回合回写 `office_changes`（tm-endturn-apply.js :2289 起）：`_offResolveSeat` 的打分照旧，树换成那一方的。
+- 过回合回写 `office_changes`（tm-endturn-apply.js :2745 起）：`_offResolveSeat` 的打分照旧，树换成那一方的。
 
 找到之后：
 

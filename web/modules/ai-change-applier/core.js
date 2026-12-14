@@ -1062,12 +1062,13 @@ export function createCore(deps) {
 
     // 1.5 改换门庭（推演驱动·叛降/归附/反正/俘获/拥立）：显式列表 [{character,newFaction,reason,type}]。
     //     兼容多种字段名；解析失败入 failed 可见。narrative 动词检测在叙事扫描段补漏（见下）。
+    //     裁判的写口（person 改投，批开关 _refereeAllegiance）不过来源闸：那一笔有它办的那件，写前先看、结案核管着；过回合的回写照旧过闸
     _eachAIRow(aiOutput, 'allegiance_changes', aiOutput.allegiance_changes || aiOutput.allegianceChanges || aiOutput.defections, applied, function(a) {
       if (!a || typeof a !== 'object') return;
       var charRef = a.character || a.char || a.name || a.who || a.subject;
       var newFac = a.newFaction || a.toFaction || a.to_faction || a.faction || a.to || a.newAllegiance;
       if (!charRef || !newFac) return;
-      var _wgAl = _modules.validators; var r = (_wgAl && _wgAl._gateAllegianceSource && _wgAl._gateAllegianceSource(G, aiOutput, charRef, newFac, a.reason || a.cause || '', applied)) ? { ok: false, reason: 'no-source-faction(write-gate)' } : applyAllegianceChange(G, charRef, newFac, { reason: a.reason || a.cause || '', type: a.type || a.kind || a.mode || '' });   // 刀C·返工issue5·改换门庭判源
+      var _wgAl = _modules.validators; var r = (aiOutput._refereeAllegiance !== true && _wgAl && _wgAl._gateAllegianceSource && _wgAl._gateAllegianceSource(G, aiOutput, charRef, newFac, a.reason || a.cause || '', applied)) ? { ok: false, reason: 'no-source-faction(write-gate)' } : applyAllegianceChange(G, charRef, newFac, { reason: a.reason || a.cause || '', type: a.type || a.kind || a.mode || '' });   // 刀C·返工issue5·改换门庭判源
       if (r.ok) { applied.changes++; }
       else applied.failed.push({ field: 'allegiance_changes', text: charRef + ' → ' + newFac, reason: r.reason });
     });

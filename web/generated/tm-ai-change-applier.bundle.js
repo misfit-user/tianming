@@ -1773,7 +1773,7 @@
         var newFac = a.newFaction || a.toFaction || a.to_faction || a.faction || a.to || a.newAllegiance;
         if (!charRef || !newFac) return;
         var _wgAl = _modules.validators;
-        var r = _wgAl && _wgAl._gateAllegianceSource && _wgAl._gateAllegianceSource(G, aiOutput, charRef, newFac, a.reason || a.cause || "", applied) ? { ok: false, reason: "no-source-faction(write-gate)" } : applyAllegianceChange(G, charRef, newFac, { reason: a.reason || a.cause || "", type: a.type || a.kind || a.mode || "" });
+        var r = aiOutput._refereeAllegiance !== true && _wgAl && _wgAl._gateAllegianceSource && _wgAl._gateAllegianceSource(G, aiOutput, charRef, newFac, a.reason || a.cause || "", applied) ? { ok: false, reason: "no-source-faction(write-gate)" } : applyAllegianceChange(G, charRef, newFac, { reason: a.reason || a.cause || "", type: a.type || a.kind || a.mode || "" });
         if (r.ok) {
           applied.changes++;
         } else applied.failed.push({ field: "allegiance_changes", text: charRef + " → " + newFac, reason: r.reason });

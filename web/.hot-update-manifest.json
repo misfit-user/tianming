@@ -3126,8 +3126,8 @@
     },
     {
       "path": "generated/tm-ai-change-applier.bundle.js",
-      "sha256": "43be1f4b04cc53ba7854c573acd8cc5cffe00f634ea11fe03035300a301715c3",
-      "size": 423148
+      "sha256": "8f0cb8ba66c98a81e5d3fb0304693d311cee05b322acdc04cc0f1cbeae064aef",
+      "size": 423188
     },
     {
       "path": "icon.png",
@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "e3d1a15b1994bfc77d32863a8b507e40acfac7f88b401625356ea7fbb1959985",
-      "size": 107127
+      "sha256": "7cce95a0fea0ac056dcc66515a853bf1154964deffee5c4204a49c3bec4af83f",
+      "size": 107327
     },
     {
       "path": "INDEX.md",
@@ -3596,8 +3596,8 @@
     },
     {
       "path": "modules/ai-change-applier/core.js",
-      "sha256": "ed00a442cca0e8bbd8d3a17e66806ebd07ca812234cd5144f425513ca7ed67f0",
-      "size": 188215
+      "sha256": "e3c59da320fc1377d58c11236f1d6339755f17c887dee3c8e52697faab16964d",
+      "size": 188443
     },
     {
       "path": "modules/ai-change-applier/faction-roster.js",
@@ -6066,13 +6066,13 @@
     },
     {
       "path": "tm-referee-write-person.js",
-      "sha256": "ed2f4a4b7c27a5b9192a2425037ce0c2eae3c4bf50bad0150de52ba7a062aeb8",
-      "size": 21637
+      "sha256": "2b2e557260834d704e5c8da107a2324f39b0396f493b40ac6b8744ea11f1d182",
+      "size": 28862
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "45c351ed9e404f45db6a5ae57447e3814da55c146d07853c01144abc554a34f1",
-      "size": 57219
+      "sha256": "24fe1142e0b5d0e68cc0560b43ba00c0826365e543cce2fc2a808b461758de2c",
+      "size": 57237
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1e62eb42e0ee792b5b8e1de2029e79abd5cfb68bf34a8443fb8e3820198dbd3e",
-      "size": 172712
+      "sha256": "a387294f8ca820ebc245fe88b0a088c7b30ecb317688dcc1534e3fb7b2de8441",
+      "size": 172912
     },
     {
       "path": "tm-start-selector.js",

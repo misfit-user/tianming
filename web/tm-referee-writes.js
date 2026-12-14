@@ -515,7 +515,7 @@
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
     armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
-    mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere,
+    mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere, states: statesOf,
     ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
 
   // ─── 写前闸（推2-4，3.7） ───

@@ -2,7 +2,7 @@
 //
 // 人物一组一个写口 person（一个人的事），几种按刀加（规划稿推2b-3「人物怎么拆」）：参数的样子各种一样（谁、哪种、缘由），
 // 其余看哪种要，写口查；别几种的参数写了的不落。这里有人物一：心性；人物二：立场（特质等特质两处记归一了再接，规划稿人物二）；
-// 人物三：行止。
+// 人物三：行止；人物四：改投。
 // 各方的人一样对待，玩家那一方的人也照这个写口办。
 //
 // 落法：折成 char_updates 的一条，设落账开关 _landCharUpdates，经 applyAITurnChanges 在一次原子写里落：落账器照开关调回写里抽出的
@@ -25,25 +25,35 @@
 //     舆图开着的，去处要认得出（认不出的落账即刻到，等于瞬移），不落。玩家所扮的人所在由玩家自己定（回写的规矩），不落；
 //     赴任、约见途中的那一程归任官、约见那本管，不落（改任、召回归人事）。下狱、被俘的照写（押送），放还、出狱另有写法。
 //     回写落了还记一条本回合变动、一条大事记；本回合变动到没到都记成「到了」（旧毛病，交人物旧账 D1），回执照落了以后的实况写。
+//   改投：投哪一方（join，照认对象·势力认）、怎么改投的（how）。不经 char_updates：折成 allegiance_changes 的一条，经落账器那段
+//     （core.js 的 applyAllegianceChange）落——改所属（FactionMembership.assignChar），对新主的忠诚照怎么改投的重置（反正、获救 62，
+//     投奔 42，兵败降、被俘降、胁从 30，「初投待考」）。过回合的回写先过来源闸（缘由里没有战败、策反这些字眼、又查不到出处的不落），
+//     写口这条路设批开关 _refereeAllegiance 不过：这一笔有它办的那件，写前先看、结案核管着。玩家所扮的人改投由玩家自己定，不落
+//     （过回合的回写这里没拦，旧毛病，交人物旧账）；一方之主改投不落（先写继承立新主；举国归附的写称臣、灭亡）；已是那一方的人没有改动。
+//     落账那段只改所属和忠诚：别方树上还挂着的官位（离任归各方的官那本）、掌的军（还归原来那一方）、下狱被俘这些都不跟着动，回执列出来。
 // 已殁的不落；诈死的照落（明面上殁，人还在）。没编号的旧档人物、名册里有同名的，落账分不清，不落。
 // 先看后写的现值：心性、立场是「心性」一类（键 mind:编号）：这几样的现值和立场；行止是「所在」一类（键 where:编号）：在哪、在途往哪、
-// 约剩几日，下狱、被俘这些。都不并进「人」那一类：常动，并进去的话别的写口写这人也要先看一遍。
+// 约剩几日，下狱、被俘这些。都不并进「人」那一类：常动，并进去的话别的写口写这人也要先看一遍。改投看「人」那一类（键 char:编号，
+// 写着哪一方、官衔、生死）。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
   var Referee = TM.Referee = TM.Referee || {};
   if (!Referee.Writes) throw new Error('tm-referee-write-person.js 要装在 tm-referee-writes.js 之后');
 
-  var KINDS = ['心性', '立场', '行止'];
+  var KINDS = ['心性', '立场', '行止', '改投'];
   // 几个参数各是哪几种写的：别几种的参数写了的不落（写错了种，或把两件事写成一笔）
-  var OWN = { items: ['心性'], again: ['心性'], stance: ['立场'], to: ['行止'] };
+  var OWN = { items: ['心性'], again: ['心性'], stance: ['立场'], to: ['行止'], join: ['改投'], how: ['改投'] };
+  // 怎么改投的 → 落账那段的 type（照它重置对新主的忠诚：反正、获救 62，投奔 42，兵败降、被俘降、胁从 30）
+  var JOIN_HOW = { '投奔': 'defect', '兵败降': 'surrender', '被俘降': 'capture', '胁从': 'coerced', '反正': 'return', '获救': 'rescue' };
   var STANCE_MAX = 30, TO_MAX = 30;
   // 行路那本算的直接到、不走路的缘故（_tmPlanCharMove 回的 why）
   var NO_WALK = { instant: '玩家定了调动即刻抵达', same: '同在一块地，不算路程', nomap: '此局没有舆图，不算路程',
     unmapped: '舆图上算不出这段路', nowhere: '原无所在，算不了路程', post: '赴任途中' };
   var WAY = { '升': 1, '降': -1 };
   // 落账回的为什么没落（「…: 名字」冒号前那段），说成中文；认不得的照原样
-  var SAID = { 'char not found': '认不出这个人', 'char updates did not apply': '心性没落下', 'char updates pipeline unavailable': '人物落账没装上' };
+  var SAID = { 'char not found': '认不出这个人', 'char updates did not apply': '心性没落下', 'char updates pipeline unavailable': '人物落账没装上',
+    'same_faction': '已是那一方的人', 'no-source-faction(write-gate)': '来源闸拦了' };
 
   function stop(reason) { return { stop: { ok: false, reason: reason } }; }
   function same(text) { return { stop: { ok: true, changed: false, text: text } }; }
@@ -88,8 +98,9 @@
     }
     var reason = str(input.reason);
     if (!reason) return stop('缺缘由，这笔不落');
-    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
-    return kind === '立场' ? lookStance(input, kit, look) : kind === '行止' ? lookWhere(input, kit, look) : lookMind(input, kit, look);
+    var look = { keys: [kind === '行止' ? kit.whereKey(ch) : kind === '改投' ? kit.keyOf(ch) : kit.mindKey(ch)], ch: ch, kind: kind, reason: reason };
+    return kind === '立场' ? lookStance(input, kit, look) : kind === '行止' ? lookWhere(input, kit, look) :
+      kind === '改投' ? lookJoin(input, kit, look) : lookMind(input, kit, look);
   }
 
   // 心性：哪几样往哪边动、动多少，轻重照推演稿 5.5 的基数折成增减；记的已到顶、到底的那一样没有改动。报增减（moves）：
@@ -160,7 +171,67 @@
     return look;
   }
 
+  // 改投：投哪一方、怎么改投的。玩家所扮的人不改（玩家自己定）；一方之主不改（先写继承立新主）；已是那一方的人没有改动
+  function lookJoin(input, kit, look) {
+    var str = kit.str, ch = look.ch, who = kit.label(ch, true), how = str(input.how);
+    if (!str(input.join)) return stop('改投要写 join：投哪一方（势力编号或全名）。这笔不落');
+    if (!JOIN_HOW[how]) return stop('改投要写 how：怎么改投的（' + Object.keys(JOIN_HOW).join('、') + '之一），落账照它定对新主的忠诚。这笔不落');
+    var at = kit.find('fac', input.join);
+    if (!at.it) return stop(kit.missText('fac', input.join, at) + '。这笔不落');
+    var to = at.it, from = kit.facOf(ch);
+    if (played(kit, ch)) return stop(who + '是玩家所扮的人，改投由玩家自己定，这笔不落');
+    if (from === to) return same(who + '已是' + kit.facLabel(to, true) + '的人，没有改动');
+    var heads = (kit.world().facs || []).filter(function(f) { return f && kit.leaderOf(f) === ch; });
+    if (heads.length) {
+      return stop(who + '是' + heads.map(function(f) { return kit.facLabel(f, true); }).join('、') + '之主：一方之主改投，先写继承（succession）立新主；' +
+        '举国归附的写称臣或灭亡。这笔不落');
+    }
+    look.join = to; look.how = how; look.was = { side: from, loyalty: kit.num(ch.loyalty) };
+    return look;
+  }
+
+  // 改投落了以后没跟着动的几样（落账那段只改所属和忠诚）：别方树上还挂着的官位（离任归各方的官那本，写口还没有写法）、
+  // 掌的军还归别方（写 army 改隶或换帅）、下狱被俘这些（放还、出狱的写法还没有）
+  function looseOf(kit, b, side) {
+    var str = kit.str, out = [], FO = global.TM && global.TM.FactionOffices, sid = side && side.id != null ? str(side.id) : '';
+    if (FO && typeof FO.assignments === 'function' && b.id != null && str(b.id) !== '') {
+      var r = FO.assignments(kit.world(), b.id);
+      var posts = r && r.ok ? r.assignments.filter(function(a) { return !sid || str(a.faction) !== sid; }) : [];
+      if (posts.length) {
+        out.push('还挂着' + posts.map(function(a) { var f = kit.find('fac', a.faction).it; return (f ? str(f.name) + '的' : '') + str(a.position); }).join('、') +
+          '（离任归各方的官那本，写口还没有写法）');
+      }
+    }
+    var mine = (kit.world().armies || []).filter(function(a) {
+      if (!a || kit.armyGone(a) || kit.facOf(a) === side) return false;
+      return a.commanderId != null && a.commanderId !== '' ? str(a.commanderId) === str(b.id) : kit.commanderOf(a) === str(b.name);
+    });
+    if (mine.length) {
+      out.push('掌的' + mine.map(function(a) { return kit.armyLabel(a, true); }).join('、') + '还归原来那一方（带兵投过去的写 army 改隶，独自走的写换帅）');
+    }
+    var st = kit.states(b);
+    if (st.length) out.push('还记着' + st.join('、') + '（放还、出狱的写法还没有）');
+    return out;
+  }
+
+  // 改投：折成 allegiance_changes 的一条，设批开关 _refereeAllegiance（不过来源闸），经落账器那段落。落了以后读回来写回执
+  function runJoin(kit, L) {
+    var str = kit.str, ch = L.ch, to = L.join, was = L.was;
+    var row = { character: ch.id != null && str(ch.id) !== '' ? ch.id : str(ch.name), newFaction: to.id != null && str(to.id) !== '' ? to.id : str(to.name),
+      reason: L.reason, type: JOIN_HOW[L.how] };
+    var landed = kit.applyField('allegiance_changes', JSON.parse(JSON.stringify(row)), { _refereeAllegiance: true });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
+    var b = againOf(kit, ch), side = kit.facOf(b), now = kit.num(b.loyalty), loose = looseOf(kit, b, side);
+    var text = kit.label(b, true) + '·自' + (was.side ? kit.facLabel(was.side, true) : '无所属') + '改投' + (side ? kit.facLabel(side, true) : kit.sideOf(b)) +
+      '（' + L.how + '），忠诚 ' + (was.loyalty == null ? '未记' : was.loyalty) + ' → ' + (now == null ? '未记' : now) + '（对新主初投待考）。' +
+      (loose.length ? '没跟着动的：' + loose.join('；') + '。' : '');
+    return { ok: true, changed: true, text: text,
+      entry: { who: { id: b.id != null ? b.id : null, name: str(b.name), side: kit.sideOf(b) }, kind: L.kind, row: row,
+        from: { side: was.side ? str(was.side.name) : '', loyalty: was.loyalty }, to: { side: kit.sideOf(b), loyalty: now }, loose: loose } };
+  }
+
   function runPerson(input, kit, how) {
+    if (how.look.kind === '改投') return runJoin(kit, how.look);
     var L = how.look, str = kit.str, ch = L.ch, row = { name: str(ch.name), reason: L.reason };
     if (ch.id != null && str(ch.id) !== '') row.characterId = ch.id;
     if (L.kind === '立场') row.new_stance = L.to;
@@ -210,6 +281,9 @@
       '行止：to 写去哪（舆图上的地名，' + TO_MAX + ' 字以内），为什么去写进缘由；两头都在舆图上的上路，路上逐日走、到期才到，回执写约几日到；' +
       '同一块地、玩家定了调动即刻抵达的直接到。已在那里、已在赴那里途中的没有改动；在途的人去处就在脚下的不落（止步还没有写法）；' +
       '舆图上认不出的去处不落。玩家所扮的人所在由玩家自己定，不落；赴任、约见途中的那一程归任官、约见管，不落。下狱、被俘的人押送照写。' +
+      '改投：join 写投哪一方（势力编号或全名），how 写怎么改投的（' + Object.keys(JOIN_HOW).join('、') + '），落账照它重置对新主的忠诚' +
+      '（反正、获救 62，投奔 42，兵败降、被俘降、胁从 30）。已是那一方的人没有改动；玩家所扮的人改投由玩家自己定，不落；一方之主改投不落' +
+      '（先写继承立新主，举国归附的写称臣或灭亡）。落账只改所属和忠诚，原任的官位、掌的军、下狱被俘不跟着动，回执列出来：军带不带过去另写 army。' +
       'who 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的人都认，玩家那一方也照办；已殁的不落（诈死的照落）；' +
       '没编号又有同名的分不清，不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
     parameters: {
@@ -233,6 +307,8 @@
         },
         stance: { type: 'string', description: '立场改成什么：一句短的称谓或主张（' + STANCE_MAX + ' 字以内）。只有立场写' },
         to: { type: 'string', description: '去哪：舆图上的地名（' + TO_MAX + ' 字以内）。只有行止写' },
+        join: { type: 'string', description: '投哪一方：势力编号或全名。只有改投写' },
+        how: { type: 'string', enum: Object.keys(JOIN_HOW), description: '怎么改投的。只有改投写' },
         reason: { type: 'string', description: '缘由：这回合为什么动、为什么改，前因后果' },
         again: { type: 'string', description: '心性：这件下已落过同一人同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
         matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }

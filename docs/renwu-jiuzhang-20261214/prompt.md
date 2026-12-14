@@ -25,7 +25,7 @@
 
 所以这件活**先做减法，再修补**：能删的删，重了的并成一份，剩下的再修。
 
-另有一位在做「推演两分」的裁判写口。写口「人物」（`person`）已经有心性、立场两种。接下来的特质、行止、改投、爵位、功名、目标、俘还、物品，都经这摊账落下。
+另有一位在做「推演两分」的裁判写口。写口「人物」（`person`）已经有心性、立场、行止、改投四种。接下来的特质、爵位、功名、目标、俘还、物品，都经这摊账落下。
 
 - 第六节列了写口要依赖的接口，改到那些接口要照第六节办。
 - **写口的「特质」等你把特质归一了再接**（第五节刀二）。
@@ -35,7 +35,7 @@
 - 仓根的 `CLAUDE.md`（硬规矩）、`AGENTS.md`、`CONTRIBUTING.md`，以及 `web/docs/arch-guards.md`。
 - 前两件的提示词：`docs/shili-jiuzhang-20261213/prompt.md`（势力之间的旧账）、`docs/jun-jiuzhang-20261213/prompt.md`（军的旧账）。
 - 势力那件的盘点 `docs/shili-jiuzhang-20261213/plan.md` 就是刀一要交的样子，照它的格式写。
-- 行号是 12-14 在分支 `claude/exciting-mccarthy-ysi9mv` 的 `e3dab393` 上取的，合进 main 后不变。动手前自己再核一遍，核出来不一样以代码为准。
+- 行号是 12-14 在分支 `claude/exciting-mccarthy-ysi9mv` 的 `e3dab393` 上取的，人物三、四两刀挪动的几处随刀重核过，合进 main 后不变。动手前自己再核一遍，核出来不一样以代码为准。
 - 第三节标「跑过」的，是 12-14 实际跑出来的：
   - 特质那几条：照 `web/scripts/smoke-load-roundtrip-world.js` 的装法，在 node 里装 `index.html` 的全部脚本和完整官方剧本，调 `doActualStart` 开局，然后数 `GM.chars` 上的两份特质。三部官方剧本各开一局。写复现测试可以从这个装法起步。
   - 代号的种数：读三部剧本的 JSON 和代码里的表来数；特质库用 vm 装 `tm-traits-data.js` 读出来。
@@ -169,22 +169,28 @@
    - 功名、功过不改他（`tm-endturn-apply.js` :4100、:4126）。功名那段还在大事记里写「AI 试图改君上功名出身，已过滤」。
    - 回写删去他的忠诚增减和正统增减（:607–617）。注释只说「玩家不会对自己忠诚」，没说正统为什么不落；别方的君主正统照落。
    - 各方一样对待的话，正统该不该照落，列进盘点，由仓主定。
+5. **改投不拦玩家所扮的人，也不拦一方之主**（跑过：vm 装落账器，照过回合回写的样子交一行 `allegiance_changes`，缘由写「兵败被围，力竭归降」，过了来源闸）：
+   - 那段在 `modules/ai-change-applier/core.js` :1066，落在 `applyAllegianceChange`（:945）。
+   - 玩家所扮的人照改：朱由检改投后金，落了，所属成了后金，明的首领还记着朱由检。`char_updates` 那段护着玩家所扮的人，立场、所在、忠诚都删掉不落（`tm-endturn-apply.js` :605–617），这段漏了。
+   - 一方之主照改：皇太极改投明，落了，后金的首领还是皇太极。
+   - 改投后官位、军、被俘都不跟着动（裁判写口的测试跑过）：旧主那边的官位还挂着，掌的军还归旧主，被俘的还记着被俘。官位归各方的官（G 节），军和被俘归军的旧账。
+   - 裁判写口这两种都不落，回执叫写继承、称臣或灭亡。回写这段照它办：都不落，进落空清单（`applied.failed`）写明缘由。
 
 ### D. 一件事几种记法
 
 1. **行路三条路，日子各算各的**（读代码）：
-   - **`char_updates.travelTo`**（`modules/ai-change-applier/core.js` :1388）：
-     - 日子照 `_routeTravelDays` 算；算不出，用模型报的 `estimatedDays`；再没有，照 `_estimateTravelDays`（:1408、:2239、:2258）。
+   - **`char_updates.travelTo`**（`modules/ai-change-applier/core.js` :1389）：
+     - 日子照 `_routeTravelDays` 算；算不出，用模型报的 `estimatedDays`；再没有，照 `_estimateTravelDays`（:1409、:2240、:2259）。
      - 记军报、大事记、起居注。
-   - **`char_updates.updates.location`**（core.js :1373）和**过回合的 `new_location`**（`tm-endturn-apply.js` :666）：
-     - 都调 `_tmMoveCharToward`（`tm-hongyan-office.js` :361）。
+   - **`char_updates.updates.location`**（core.js :1374）和**过回合的 `new_location`**（`tm-endturn-apply.js` :666）：
+     - 都调 `_tmMoveCharToward`（`tm-hongyan-office.js` :384），它照 `_tmPlanCharMove`（:365，只算不写）算的办。
      - 日子照**送信的日程**算：`calcLetterDays(…, 'normal')`（:374）。
-     - 地名查不到路程的，**当场到**（:388–391）。
+     - 地名查不到路程的，**当场到**（:375–376 判，:406–409 落）。
    - **`new_location` 那段到没到都照记已到**：调完 `_tmMoveCharToward` 不看人到没到，照样记「所在：旧 → 新」（`recordChange`，:671）和大事记「从某地赴某地」（:672）。人还在路上，账上已经到了。
    - 另有两处也会让人启程，刀一搜全：
      - NPC 行动（`tm-endturn-apply.js` :1011、:1130）；
-     - 任官赴任（core.js :445、:1460）。
-   - `updates.location` 那条（core.js :1373）不护玩家所扮的人：过回合的 `new_location` 对他是删掉不落的（`tm-endturn-apply.js` :611），这条照挪。
+     - 任官赴任（core.js :445、:1461）。
+   - `updates.location` 那条（core.js :1374）不护玩家所扮的人：过回合的 `new_location` 对他是删掉不落的（`tm-endturn-apply.js` :611），这条照挪。
 2. **物品两个记法**（`tm-endturn-apply.js` :1890）：
    - `acquired`（玩家已得）和 `owner`（持有者，随手写的字：人名、官署、「为金所掠」）各改各的，可以写成「玩家已得、持有者是皇太极」。
    - 物品照名字找。
@@ -239,6 +245,7 @@
   - 现有按势力的账口：`FiscalEngine.getFactionAccountRef`、`FiscalEngine.trySpendFromAccount`（`tm-fiscal-engine.js`）。
   - 账口对 NPC 那一方走不通的，停下记进盘点，注明「归各方的账」，不在人物这边另造一本账。
 - **官职、任免、履历**（`careerEvent`）：归「各方的官」（`docs/gefang-guan-20261207/`），不动。
+  - 改投后旧主那边的官位不卸（C5）也归那边：那边刀四定了死、下狱、改投、流放、致仕都经 `TM.FactionOffices.leaveAll` 清这人在各方树上的位，你这边不另写。
 - **人死**：`applyCharacterDeaths` 是正路，不动。
 - **记忆那本**（`NpcMemorySystem`）：本身不重构，只改调它的地方，让它们传编号。
 - **党派**（`new_party`）：归党派与阶层，不动。
@@ -318,14 +325,14 @@
   - 删掉 `_fuzzyFindChar` 的模糊认，回写各段照编号认；
   - 忠诚账、记忆、本回合变动都带编号。
 - **刀四：行路一条路**（D1）。
-- **刀五：各方一样**（C1–C4；C3、C4 照仓主定的办）。钱的去处见 G 节。
+- **刀五：各方一样**（C1–C5；C3、C4 照仓主定的办）。钱的去处见 G 节。
 - **刀六：有孕、物品、下狱、流放各一种记法**（D2–D4）。
 - **刀七：小毛病**（E1–E5）。
 - **刀八：人物统一底子二选一**（F，照仓主定的办）。
 
 ## 六、接口约定（裁判写口要用，改到这些要照这里办）
 
-裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场、行止三种）经下面这些落账、读现值。特质、改投、爵位、俘还几种随后接上。
+裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场、行止、改投四种）经下面这些落账、读现值。特质、爵位、俘还几种随后接上。
 
 改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定，裁判那边跟着改。
 
@@ -346,7 +353,12 @@ _tmPlanCharMove(ch, toLoc, opts)                        // 裁判「行止」先
 _tmMoveCharToward(ch, toLoc, reason, opts)              // 照 _tmPlanCharMove 算的落：回 'traveling' | 'arrived' | ''。landCharUpdate 的 new_location 经它落
 //   两个是一套算法：先算的就是真走的（行路那支 smoke-character-region-travel 第八节盯着）。刀四归一后照新口，名字、返回写进汇报
 TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用：decl 是 {name, how, by, ransom, from, to, narrative}，回 {ok, why}
-// 改投：经落账器 applyAITurnChanges 的 allegiance_changes 那段（applyAllegianceChange，core.js :945）。裁判「改投」用
+// 改投：经落账器 applyAITurnChanges 的 allegiance_changes 那段（core.js :1066，落在 applyAllegianceChange :945）。裁判「改投」用
+//   行：{character（编号或全名）, newFaction（势力编号或全名）, reason, type}
+//   type 定对新主的忠诚：return、rescue、reinstate 62；surrender、capture、coerced 30；其余（裁判写 defect）42。
+//       刀七让改投的忠诚走忠诚那本（E5）时，这几种落成多少照旧；要改，在汇报里写清
+//   批开关 _refereeAllegiance：裁判写口那条路，不过来源闸（validators.js 的 _gateAllegianceSource）；过回合的回写照旧过
+//   刀五让这段不落玩家所扮的人、一方之主（C5）时，裁判写口本来就先拦了，两边的说法对齐即可
 ```
 
 - **人身上这些字段，裁判直接读**（写口 person 的现值）：
@@ -355,6 +367,7 @@ TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用
   - `legitimacy`、`stance`；
   - 所在（行止的现值）：`location`；在途的 `_travelTo`、`_travelRemainingDays`、`_travelArrival`；赴任途中的 `_travelAssignPost`、约见途中的 `_localTravelRef`（行止不碰这两种行程）；
   - 身陷何处：`_imprisoned`（下狱）、`_captured` 与 `_capturedBy`/`capturedBy`（被俘、执于谁）、`_exiled`（流放）、`_retired`/`retired`（致仕）、`_fled`（逃亡）、`_fakeDeath`（诈死的不算已殁）——刀六把下狱、流放的别名归一时，在汇报里写清留哪个名字，裁判这边跟着改读；
+  - 所属（改投的现值）：`faction`、`factionId`；一方之主照势力的 `leaderId`（或 `leaderCharacterId`），没编号的照 `leader` 的名字认唯一的一位；
   - 以及 `id`、`name`、`isPlayer`、`alive`、`dead`。
 
   这些字段的名字、意思都照旧。

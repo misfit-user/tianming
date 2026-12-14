@@ -7,12 +7,15 @@
 // 同名而各有编号的照编号落到那一位身上（落账不照名字模糊找）。立场（人物二）照写，写口不过来源闸，过回合的回写照旧过。
 // 行止（人物三）照行路那本落：两头都在舆图上的上路、约几日到，同一块地里的直接到；已在那里、已在途中的没有改动；
 // 玩家所扮的人、舆图上认不出的去处、赴任与约见途中的、在途而去处就在脚下的都不落。
+// 改投（人物四）经落账器 allegiance_changes 那段落，写口这条路不过来源闸、过回合的回写照旧过；对新主的忠诚照怎么改投的重置；
+// 别方树上还挂着的官位、掌的军、被俘下狱不跟着动，回执列出来。玩家所扮的人、一方之主不落。
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
 const BEFORE = ['tm-utils.js', 'tm-map-route-days.js', 'tm-map-locations.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
   'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
-  'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js', 'tm-hongyan-office.js'];
+  'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js', 'tm-hongyan-office.js',
+  'tm-faction-books.js', 'tm-office-holder-state.js', 'tm-faction-offices.js'];
 // 压力那本（tm-mechanics.js 的 StressSystem）照游戏里的先后装在接口层（tm-ai-infra.js：结算步骤）之后
 const AFTER = ['tm-mechanics.js', 'tm-referee-writes.js', 'tm-referee-write-person.js'];
 
@@ -87,15 +90,17 @@ function peek(c) {
   };
 }
 // 不走循环、直接调写口：开一件，按调用先后编回执号。写之前先把名册上的人的心性看一遍
-function direct(c) {
+// blind：不替模型先看（测写前闸照哪一类先看后写）
+function direct(c, blind) {
   const R = c.TM.Referee, w = R.Writes.create();
   const docket = R.Docket.create([{ title: '甲' }]);
   docket.activate('m1');
   const book = R.seenBook(() => true);
   let seq = 0, round = 0;
   const lookAll = () => {
+    if (blind) return;
     const ctx = { seen: book.bind('look' + (++round), round) };
-    c.GM.chars.forEach((ch) => { R.Writes.show(ctx, 'mind:' + (ch.id || ch.name)); R.Writes.show(ctx, 'where:' + (ch.id || ch.name)); });
+    c.GM.chars.forEach((ch) => ['char:', 'mind:', 'where:'].forEach((k) => R.Writes.show(ctx, k + (ch.id || ch.name))));
   };
   const call = (input) => {
     const tool = w.tools.find((t) => t.name === 'person');
@@ -218,7 +223,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻'], ['忠诚', '降', '轻']]) }), [false, false, '忠诚写了两样，一样只写一回，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '涨', '轻']]) }), [false, false, '忠诚往哪边动写「升」或「降」，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '大']]) }), [false, false, '写了忠诚升，要写动多少：轻、中、重、极之一，这笔不落']);
-    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止之一，这笔不落']);
+    eq(d.said({ who: '袁崇焕', kind: '性情', items: mind([['忠诚', '升', '轻']]) }), [false, false, '哪种要写心性、立场、行止、改投之一，这笔不落']);
     eq(d.said({ who: '袁崇焕', items: mind([['忠诚', '升', '轻']]), reason: ' ' }), [false, false, '缺缘由，这笔不落']);
     need(snap(c) === before, '不落的世界不动');
     // 没编号、只一位叫这个的旧档人物照全名落
@@ -331,6 +336,66 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(direct(bare).said({ who: '袁崇焕', kind: '行止', to: '太行山·忠义寨' }),
       [true, true, '袁崇焕（明·蓟辽督师）〔c-ycw〕·自宁远即刻到太行山·忠义寨（此局没有舆图，不算路程）。\n记在 m1「甲」下。']);
     eq(person(bare, 'c-ycw').location, '太行山·忠义寨');
+  });
+
+  await test('改投经写口落账：落账器那段改所属，对新主的忠诚照怎么改投的重置；写口不过来源闸，过回合的回写照旧过；没跟着动的官位、军、被俘回执列出', async () => {
+    const c = load();
+    c.GM.officeTree = [{ id: 'd-bing', name: '兵部', positions: [{ id: 'p-jl', name: '蓟辽督师', holderId: 'c-ycw', holder: '袁崇焕' }] }];
+    c.GM.armies = [{ id: 'a-ny', name: '宁远军', faction: '明', commanderId: 'c-ycw', commander: '袁崇焕', soldiers: 20000 }];
+    // 过回合的回写：缘由里没有战败、策反这些字眼、又查不到出处的，来源闸不落
+    const gated = c.applyAITurnChanges({ _strictValidation: true, narrative: '', allegiance_changes: [{ character: 'c-ycw', newFaction: 'f-hj', reason: '久受猜忌，心灰意冷', type: 'defect' }] });
+    need(gated.ok !== true && person(c, 'c-ycw').faction === '明', '过回合的回写照旧过来源闸');
+    const d = direct(c);
+    eq(d.now('char:c-ycw'), '袁崇焕（明·蓟辽督师）〔c-ycw〕：在世');
+    eq(d.said({ who: '袁崇焕', kind: '改投', join: '后金', how: '投奔', reason: '久受猜忌，心灰意冷' }),
+      [true, true, '袁崇焕（后金·蓟辽督师）〔c-ycw〕·自明〔f-ming〕改投后金〔f-hj〕（投奔），忠诚 70 → 42（对新主初投待考）。' +
+        '没跟着动的：还挂着明的蓟辽督师（离任归各方的官那本，写口还没有写法）；掌的宁远军（明·主帅袁崇焕）〔a-ny〕还归原来那一方' +
+        '（带兵投过去的写 army 改隶，独自走的写换帅）。\n记在 m1「甲」下。']);
+    const y = person(c, 'c-ycw');
+    eq([y.faction, y.factionId, y.loyalty, y._allegianceHistory.length], ['后金', 'f-hj', 42, 1]);
+    eq(d.now('char:c-ycw'), '袁崇焕（后金·蓟辽督师）〔c-ycw〕：在世');
+    // 别方的人一样落：被明俘了的王忠（后金）降明，对新主的忠诚照被俘降算；还记着被俘
+    Object.assign(person(c, 'c-wz2'), { _captured: true, _capturedBy: '明' });
+    eq(d.said({ who: 'c-wz2', kind: '改投', join: 'f-ming', how: '被俘降', reason: '城破被执，乞降' }),
+      [true, true, '王忠（明·牛录额真）〔c-wz2〕·自后金〔f-hj〕改投明〔f-ming〕（被俘降），忠诚 50 → 30（对新主初投待考）。' +
+        '没跟着动的：还记着被俘（执于明）（放还、出狱的写法还没有）。\n记在 m1「甲」下。']);
+    // 反正归旧的，忠诚照 62
+    eq(d.said({ who: '袁崇焕', kind: '改投', join: '明', how: '反正', reason: '悔投敌营，率部来归' })[2].split('（对新主')[0],
+      '袁崇焕（明·蓟辽督师）〔c-ycw〕·自后金〔f-hj〕改投明〔f-ming〕（反正），忠诚 42 → 62');
+    eq(plain(d.w.book.of('m1')).map((e) => [e.who.id, e.kind, e.from, e.to, e.row]), [
+      ['c-ycw', '改投', { side: '明', loyalty: 70 }, { side: '后金', loyalty: 42 }, { character: 'c-ycw', newFaction: 'f-hj', reason: '久受猜忌，心灰意冷', type: 'defect' }],
+      ['c-wz2', '改投', { side: '后金', loyalty: 50 }, { side: '明', loyalty: 30 }, { character: 'c-wz2', newFaction: 'f-ming', reason: '城破被执，乞降', type: 'capture' }],
+      ['c-ycw', '改投', { side: '后金', loyalty: 42 }, { side: '明', loyalty: 62 }, { character: 'c-ycw', newFaction: 'f-ming', reason: '悔投敌营，率部来归', type: 'return' }]]);
+  });
+
+  await test('改投先看他现属哪一方（「人」那类）：只看过心性就写改投，写前闸先不落，回执给现值；照现值再写一次就落', async () => {
+    const c = load();
+    const d = direct(c, true);
+    d.now('mind:c-wz1');
+    const go = { who: 'c-wz1', kind: '改投', join: '后金', how: '投奔', reason: '久不得志' };
+    eq(d.said(go), [false, false, '写前先看，这笔先不落。现值：王忠（明·知县）〔c-wz1〕：在世（这次对话里你还没看过）。照现值再写一次就落']);
+    eq(person(c, 'c-wz1').faction, '明');
+    eq(d.said(go).slice(0, 2), [true, true]);
+    eq(person(c, 'c-wz1').faction, '后金');
+  });
+
+  await test('改投不落的：玩家所扮的人、一方之主、已殁、认不出的势力、没写投哪一方或怎么改投、写了别种的参数；已是那一方的人没有改动；世界原样', async () => {
+    const c = load();
+    const d = direct(c);
+    const before = snap(c);
+    const go = (input) => d.said(Object.assign({ kind: '改投', reason: '大势已去' }, input));
+    eq(go({ who: '朱由检', join: '后金', how: '兵败降' }), [false, false, '朱由检（明·皇帝）〔c-zyj〕是玩家所扮的人，改投由玩家自己定，这笔不落']);
+    eq(go({ who: '皇太极', join: '明', how: '投奔' }), [false, false, '皇太极（后金·大汗）〔c-htj〕是后金〔f-hj〕之主：一方之主改投，先写继承（succession）立新主；举国归附的写称臣或灭亡。这笔不落']);
+    eq(go({ who: '努尔哈赤', join: '明', how: '投奔' }), [false, false, '努尔哈赤（后金·天命汗·已殁）〔c-nhc〕已殁，改投不落']);
+    eq(go({ who: '袁崇焕', join: '后金', how: '投奔' }).slice(0, 2), [true, true]);
+    eq(go({ who: '袁崇焕', join: '后金', how: '投奔' }), [true, false, '袁崇焕（后金·蓟辽督师）〔c-ycw〕已是后金〔f-hj〕的人，没有改动']);
+    const after = snap(c);
+    eq(go({ who: '王忠', side: '明', join: '大顺', how: '投奔' }), [false, false, '未找到势力「大顺」；各势力里没有相近的名字。这笔不落']);
+    eq(go({ who: 'c-wz1', how: '投奔' }), [false, false, '改投要写 join：投哪一方（势力编号或全名）。这笔不落']);
+    eq(go({ who: 'c-wz1', join: '后金' }), [false, false, '改投要写 how：怎么改投的（投奔、兵败降、被俘降、胁从、反正、获救之一），落账照它定对新主的忠诚。这笔不落']);
+    eq(go({ who: 'c-wz1', join: '后金', how: '投奔', to: '沈阳' }), [false, false, '改投不写 to（to 是行止写的），这笔不落']);
+    eq(d.said({ who: 'c-wz1', items: mind([['忠诚', '降', '轻']]), join: '后金', how: '投奔' }), [false, false, '心性不写 join、how（join 是改投写的，how 是改投写的），这笔不落']);
+    need(snap(c) === after && after !== before, '不落的、没有改动的世界不动（只落了那一笔）');
   });
 
   console.log('[smoke-referee-write-person] ' + pass + ' pass / ' + fail + ' fail');

@@ -30,7 +30,6 @@ function count(hay, needle) { return hay.split(needle).length - 1; }
 // 空白不敏感匹配：压缩所有空白后比对关键 token 序 → 等价改写(守卫/try 拆多行·缩进变化)不误红·删注入必红
 function wsNorm(s) { return String(s).replace(/\s+/g, ''); }
 function wsHas(hay, needle) { return wsNorm(hay).indexOf(wsNorm(needle)) !== -1; }
-function wsCount(hay, needle) { const h = wsNorm(hay), n = wsNorm(needle); return n ? h.split(n).length - 1 : 0; }
 
 const chronicle = R('tm-chronicle-system.js');
 const core = R('tm-endturn-core.js');
@@ -95,21 +94,71 @@ ok(wsHas(core, "if (typeof _buildTemporalConstraint === 'function') { try { _mPr
 ok(count(core, '时空约束·') === 1, '口7 不适用核实：endturn-core 时空约束注释应恰1处(hist_check零注入)');
 // 口3 benji clauseOnly (global.)
 ok(wsHas(benji, "if (typeof global._buildTemporalConstraint === 'function') { try { s += '\\n' + global._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }"), '口3 缺 clauseOnly 注入整句(global.·空白不敏感)');
-// 口4 xinshi + 口5 depth (root.)
-ok(wsHas(depth, "_xinshi += '\\n' + root._buildTemporalConstraint(null, { clauseOnly: true });"), '口4 缺 _xinshi 追加(clauseOnly·空白不敏感)');
-ok(wsCount(depth, "sys += '\\n' + root._buildTemporalConstraint(null, { clauseOnly: true });") === 10, '口5 十个深析 sys+=clauseOnly 应恰10处(空白不敏感)·实=' + wsCount(depth, "sys += '\\n' + root._buildTemporalConstraint(null, { clauseOnly: true });"));
-ok(wsHas(depth, "_tcBeats = '\\n' + root._buildTemporalConstraint(null, { clauseOnly: true });"), '口5 缺 _tcBeats(clauseOnly·空白不敏感)');
-ok(wsCount(depth, '_buildTemporalConstraint(null,{})') === 0, '口4/5 depth 应全 clauseOnly·不应现 full(null,{})');
-// 口6 agent 128/138 + 主transcript + 脚手架(全 clauseOnly·root.)
-ok(wsHas(agent, "sys += '\\n' + root._buildTemporalConstraint(null, { clauseOnly: true });"), '口6-128 缺 sys+=clauseOnly(空白不敏感)');
-ok(wsHas(agent, "fixSys += '\\n' + root._buildTemporalConstraint(null, { clauseOnly: true });"), '口6-138 缺 fixSys+=clauseOnly(空白不敏感)');
-ok(wsHas(agent, "_sysP += '\\n' + root._buildTemporalConstraint(null, { clauseOnly: true });"), '口6-主transcript 缺 _sysP+=clauseOnly(空白不敏感)');
+// 口4/5/6：核对 AST 的调用点与参数语义；日期对象及历史约束的实际传递由 B4–B7 验证。
+function clauses(src) {
+  const pending = [require('acorn').parse(src, { ecmaVersion: 'latest' })];
+  const counts = Object.create(null);
+  let calls = 0, invalid = 0;
+  for (let n; (n = pending.pop()); ) {
+    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' &&
+        n.callee.object.name === 'root' && n.callee.property.name === '_buildTemporalConstraint') {
+      const [speaker, options] = n.arguments;
+      const props = options && options.type === 'ObjectExpression' ? options.properties.filter(p =>
+        p.type === 'Property' && p.kind === 'init' && !p.computed) : [];
+      const clause = props.filter(p => (p.key.name || p.key.value) === 'clauseOnly');
+      const window = props.filter(p => (p.key.name || p.key.value) === 'narrativeWindow');
+      calls++;
+      if (!(speaker && speaker.type === 'Literal' && speaker.value === null &&
+            clause.length === 1 && clause[0].value.type === 'Literal' && clause[0].value.value === true &&
+            window.length === 1)) invalid++;
+    }
+    if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && ['=', '+='].includes(n.operator) &&
+        n.right.type === 'BinaryExpression' && n.right.operator === '+') {
+      const c = n.right.right;
+      if (c.type === 'CallExpression' && c.callee.type === 'MemberExpression' &&
+          c.callee.object.name === 'root' && c.callee.property.name === '_buildTemporalConstraint')
+        counts[n.left.name] = (counts[n.left.name] || 0) + 1;
+    }
+    for (const v of Object.values(n)) {
+      if (Array.isArray(v)) pending.push(...v.filter(x => x && x.type));
+      else if (v && v.type) pending.push(v);
+    }
+  }
+  return { calls, invalid, counts };
+}
+const depthCalls = clauses(depth), agentCalls = clauses(agent);
+ok(depthCalls.calls === 12 && depthCalls.invalid === 0, '口4/5 十二处深析约束必须均为 clauseOnly 并传入日期上下文');
+ok(depthCalls.counts._xinshi === 1, '口4 _xinshi 缺 clauseOnly');
+ok(depthCalls.counts.sys === 10, '口5 十个深析 sys 缺 clauseOnly');
+ok(depthCalls.counts._tcBeats === 1, '口5 _tcBeats 缺 clauseOnly');
+ok(agentCalls.calls === 4 && agentCalls.invalid === 0, '口6 四处 Agent 注入均须 clauseOnly 并传入日期上下文');
+ok(agentCalls.counts.sys === 2, '口6 质量审读/脚手架缺 sys clauseOnly');
+ok(agentCalls.counts.fixSys === 1, '口6 修订史记缺 fixSys clauseOnly');
+ok(agentCalls.counts._sysP === 1, '口6 主 transcript 缺 _sysP clauseOnly');
 ok(count(agent, '时空约束·') === 4, '口6 计数：agent-mode 时空约束注释应恰4处(128/138/主transcript/脚手架)·177 anomaly 零注入·实=' + count(agent, '时空约束·'));
 
 // ══════════════════════════════════════════════════════════════
 // (B) VM 行为锁
 // ══════════════════════════════════════════════════════════════
 const behaviorPromises = [];
+const PERIOD = Object.freeze({ prompt: '【本回合时间·叙事时限】天启七年八月初一至八月十八，期初和截止均可入叙。' });
+function withPeriod(ctx, period) {
+  if (period) ctx.meta = { narrativeWindow: period };
+  return ctx;
+}
+function observeWindow(sb, period) {
+  const actual = sb._buildTemporalConstraint, seen = [];
+  sb._buildTemporalConstraint = function (ch, opts) {
+    seen.push(opts && opts.narrativeWindow);
+    return actual(ch, opts);
+  };
+  return () => seen.length > 0 && seen.every(w => w === (period || undefined));
+}
+function verifyEraPrompt(s, period) {
+  return hasClause(s) && !s.includes(FULL) && (period ? s.includes(period.prompt) && !s.includes('当前游戏时间：T7')
+    : !s.includes(PERIOD.prompt) && s.includes('当前游戏时间：T7'));
+}
+
 
 // B1 chronicle 年度正史 → full
 (function () {
@@ -175,7 +224,7 @@ behaviorPromises.push((function () {
 })());
 
 // B4 depth deepen_narrative → _xinshi(record+后人戏说) + _tcBeats(纲要)·真数据流双消费者
-behaviorPromises.push((function () {
+for (const period of [null, PERIOD]) behaviorPromises.push((function () {
   const calls = [];
   const sb = baseSandbox({
     callAIMessages: function (messages) {
@@ -189,15 +238,17 @@ behaviorPromises.push((function () {
     recordSpecs: () => ({ shizhengji: '时政记desc', shilu: '实录desc', szjMin: 100, szjMax: 1200, playerStatus: '状态desc', playerInner: '内心desc', szjTitle: '标题desc', szjSummary: '摘要desc', shiluMax: 400, hourenMax: 6000 }),
     hourenSpec: () => '【后人戏说要求】'
   } };
+  const windowMatches = observeWindow(sb, period);
   vm.runInContext(depth, sb, { filename: 'depth-tools' });
   const gm = { turn: 7, chars: sb.GM.chars, _turnReport: [], _aiScenarioDigest: {} };
-  return sb.TM.Endturn.AgentDepthTools.handle('deepen_narrative', {}, { GM: gm }).then(function () {
+  return sb.TM.Endturn.AgentDepthTools.handle('deepen_narrative', {}, withPeriod({ GM: gm }, period)).then(function () {
     const beats = calls.filter((c) => c.sys.indexOf('先列本回合史记的关键脉络') >= 0);
     const record = calls.filter((c) => c.sys.indexOf('产出本回合史记主体记录') >= 0);
     const houren = calls.filter((c) => c.sys.indexOf('撰写《后人戏说》') >= 0);
-    ok(beats.length === 1 && hasClause(beats[0].user), 'B4 深析纲要 beats 未含 clauseOnly(_tcBeats)');
-    ok(record.length === 1 && hasClause(record[0].user), 'B4 深析 record(时政记主体) 未含 clauseOnly(_xinshi 数据流)');
-    ok(houren.length === 1 && hasClause(houren[0].user), 'B4 深析 后人戏说 未含 clauseOnly(_xinshi 数据流)·双消费者之二');
+    ok(beats.length === 1 && verifyEraPrompt(beats[0].user, period), 'B4 深析纲要 beats 未含 clauseOnly(_tcBeats)');
+    ok(record.length === 1 && verifyEraPrompt(record[0].user, period), 'B4 深析 record(时政记主体) 未含 clauseOnly(_xinshi 数据流)');
+    ok(houren.length === 1 && verifyEraPrompt(houren[0].user, period), 'B4 深析 后人戏说 未含 clauseOnly(_xinshi 数据流)·双消费者之二');
+    ok(windowMatches(), "B4 时空约束没收到原冻结窗口或无窗就误用了窗口");
   });
 })());
 
@@ -208,7 +259,7 @@ behaviorPromises.push((function () {
 //   后·捕获的 transcript 无 sentinel → 变红。
 //   ⚠ 新 run() 契约(国师 Agent 升级)硬前置:TM.AgentKernel(预算)+ TM.Endturn.AgentIntentPlan(唯一提交器)·
 //     缺则 run() 于 :874 早退到不了 cawt——故真加载这两个模块入同沙箱(非 stub·与 smoke-agent-mode-governance 同范式)。
-behaviorPromises.push((function () {
+for (const period of [null, PERIOD]) behaviorPromises.push((function () {
   const captured = [];
   const sb = baseSandbox({ showLoading: () => {} });
   sb.callAIWithTools = function (transcript) { captured.push(String(transcript || '')); return Promise.resolve({ text: '', toolCalls: [] }); };
@@ -218,31 +269,35 @@ behaviorPromises.push((function () {
   vm.runInContext(waitSettingSource, sb, { filename: 'real-ai-wait-setting' });
   vm.runInContext(agentKernel, sb, { filename: 'agent-kernel' });         // TM.AgentKernel(预算/回执底座)真加载
   vm.runInContext(agentIntentPlan, sb, { filename: 'agent-intent-plan' }); // TM.Endturn.AgentIntentPlan(唯一提交器)真加载
+  const windowMatches = observeWindow(sb, period);
   vm.runInContext(agent, sb, { filename: 'agent-mode' });
   sb.TM.Endturn.AgentReadTools = { defs: () => [] };
   sb.TM.Endturn.AgentWriteTools = { defs: () => [{ name: 'set_field' }] };
   const gm = { turn: 7, sid: 's1', chars: sb.GM.chars, _turnReport: [] };
-  const done = (function () { try { return sb.TM.Endturn.AgentMode.run({ GM: gm, input: {} }); } catch (e) { return Promise.resolve(); } })();
+  const done = (function () { try { return sb.TM.Endturn.AgentMode.run(withPeriod({ GM: gm, input: {} }, period)); } catch (e) { return Promise.resolve(); } })();
   return Promise.resolve(done).catch(() => {}).then(function () {
     ok(captured.length >= 1, 'B5 run() 未跑到 callAIWithTools(无 transcript 捕获)');
-    ok(captured.length >= 1 && captured.every(hasClause), 'B5 agent 主transcript(真跑run·捕获cawt) 未含 clauseOnly(SHARED+CLAUSE)·主循环丢约束');
+    ok(captured.length >= 1 && captured.every(s => verifyEraPrompt(s, period)), 'B5 agent 主transcript(真跑run·捕获cawt) 未含 clauseOnly(SHARED+CLAUSE)·主循环丢约束');
+    ok(windowMatches(), "B5 时空约束没收到原冻结窗口或无窗就误用了窗口");
   });
 })());
 
 // B6 agent 脚手架 → clauseOnly·运行态断言
-behaviorPromises.push((function () {
+for (const period of [null, PERIOD]) behaviorPromises.push((function () {
   let scaffoldSys = '';
   const sb = baseSandbox({ showLoading: () => {} });
   sb.callAIMessages = function (messages) { scaffoldSys = (messages && messages[0] && messages[0].content) || ''; return Promise.resolve('{"actions":[]}'); };
+  const windowMatches = observeWindow(sb, period);
   vm.runInContext(agent, sb, { filename: 'agent-mode' });
   sb.TM.Endturn.AgentWriteTools = { defs: () => [{ name: 'set_field' }] };
-  return sb.TM.Endturn.AgentMode.scaffoldAction({ prompt: { sysP: '依据X', tp: '回合Y' } }, sb.GM, '基线', {}).then(function () {
-    ok(hasClause(scaffoldSys), 'B6 agent 脚手架(scaffoldAction) 运行态未含 clauseOnly(SHARED+CLAUSE)');
+  return sb.TM.Endturn.AgentMode.scaffoldAction(withPeriod({ prompt: { sysP: '依据X', tp: '回合Y' } }, period), sb.GM, '基线', {}).then(function () {
+    ok(verifyEraPrompt(scaffoldSys, period), 'B6 agent 脚手架(scaffoldAction) 运行态未含 clauseOnly(SHARED+CLAUSE)');
+    ok(windowMatches(), "B6 时空约束没收到原冻结窗口或无窗就误用了窗口");
   });
 })());
 
 // B7 agent 质量审读(128) + 据审读修订史记(138) → clauseOnly·运行态断言
-behaviorPromises.push((function () {
+for (const period of [null, PERIOD]) behaviorPromises.push((function () {
   const caps = [];
   let n = 0;
   const sb = baseSandbox({ showLoading: () => {} });
@@ -252,11 +307,13 @@ behaviorPromises.push((function () {
     if (n === 1) return Promise.resolve('{"pass":false,"issues":[{"dim":"信史","problem":"某问题","fix":"某修正"}]}');
     return Promise.resolve('{"shizhengji":"修订后时政记","shilu":"修订后实录","zhengwen":"修订后政文"}');
   };
+  const windowMatches = observeWindow(sb, period);
   vm.runInContext(agent, sb, { filename: 'agent-mode' });
   const gm = { turn: 7, chars: sb.GM.chars, _turnReport: [{ type: 'change', path: '财政', reason: '某改动' }], _agentChronicle: { shizhengji: '这是本回合的时政记正文'.repeat(3) } };
-  return sb.TM.Endturn.AgentMode.qualityGate({ input: {} }, gm, {}, '叙事').then(function () {
-    ok(caps.length >= 2 && hasClause(caps[0]), 'B7 质量审读(128) sys 运行态未含 clauseOnly');
-    ok(caps.length >= 2 && hasClause(caps[1]), 'B7 据审读修订史记(138) fixSys 运行态未含 clauseOnly');
+  return sb.TM.Endturn.AgentMode.qualityGate(withPeriod({ input: {} }, period), gm, {}, '叙事').then(function () {
+    ok(caps.length >= 2 && verifyEraPrompt(caps[0], period), 'B7 质量审读(128) sys 运行态未含 clauseOnly');
+    ok(caps.length >= 2 && verifyEraPrompt(caps[1], period), 'B7 据审读修订史记(138) fixSys 运行态未含 clauseOnly');
+    ok(windowMatches(), "B7 时空约束没收到原冻结窗口或无窗就误用了窗口");
   });
 })());
 

@@ -42,7 +42,7 @@ const ROWS = [
 
   // —— 人物 ——
   ['char_updates', '人物', { kind: 'person' }],
-  ['item_changes', '人物'],
+  ['item_changes', '人物', { kind: 'item', note: '物品易手；写口 item 另立，不并进 person（持有者常是处所）' }],
   ['title_changes', '人物', { note: '头衔、爵位；裁判的写口 person（封爵、夺爵、晋爵、袭爵）也经落账器落这个字段' }],
   ['gongming_grants', '人物', { note: '功名出身；裁判的写口 person（授出身、加衔）也经落账器落这个字段' }],
   ['merit_changes', '人物', { note: '政绩功过；裁判的写口 person（记功、记过）也经落账器落这个字段' }],

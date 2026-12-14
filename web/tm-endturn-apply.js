@@ -1023,6 +1023,54 @@
     var r = _CC.release(GM, { how: cr.how, by: cr.by, ransom: cr.ransom, from: cr.from, to: cr.to }, { ch: ch, memory: false });
     return r && r.ok ? true : String((r && r.why) || '没落');
   }
+  // 物品（推演两分·推2b-3 人物九，从回写里原样抽出 item_changes 那段）：过回合的回写照旧逐条调它；裁判的写口「物品」（易手）经落账器
+  //   在一次原子写里调它（设 _landItemChanges，web/modules/ai-change-applier/reconcile.js）。物品只有一本（GM.items）：持有者 owner 记的是字
+  //   （人名、官署、「为金所掠」），acquired 是玩家已得；玩家已得变了的记一条大事记（获得、失去）。落了回 true，没落回一句话（回写照旧不看）。
+  //   过回合照旧：照名字找物品；owner、acquired 写了哪样改哪样，两样各改各的（可以写成「玩家已得、持有者是皇太极」，旧毛病交人物旧账 D2）。
+  //   how.referee：裁判的写口那条路，另走 _tmLandItemByReferee
+  function _tmLandItemChange(ic, how) {
+    how = how || {};
+    if (how.referee) return _tmLandItemByReferee(ic);
+    if (!ic || !ic.name) return '缺名';
+    var item = GM.items ? GM.items.find(function(it) { return it.name === ic.name; }) : null;
+    if (!item) return '认不出物品';
+    var wasAcquired = item.acquired;
+    if (ic.acquired !== undefined) item.acquired = !!ic.acquired;
+    if (ic.owner !== undefined) item.owner = ic.owner;
+    _tmItemNews(item, wasAcquired, ic.name, ic.reason);
+    return true;
+  }
+  ns.landItemChange = _tmLandItemChange;
+  // 玩家已得变了的记一条大事记：得了「获得」，没了「失去」（照回写那段的旧样子）
+  function _tmItemNews(item, wasAcquired, name, reason) {
+    if (item.acquired && !wasAcquired) {
+      addEB('\u7269\u54C1', '\u83B7\u5F97' + name + (reason ? '\uFF1A' + reason : ''));
+    } else if (!item.acquired && wasAcquired) {
+      addEB('\u7269\u54C1', '\u5931\u53BB' + name + (reason ? '\uFF1A' + reason : ''));
+    }
+  }
+  // 裁判的写口那条路（how.referee）：物品照 itemId 认（没编号的照全名，要只有一件叫这个的；认出的名字要对得上），不照名字模糊找。
+  //   holder 是 char 的归人：照 characterId 认人（没编号的照全名、要只有一个叫这个的），持有者记他的名字；是 place 的落到处所，照写的字记。
+  //   玩家已得跟着持有者改：归玩家所扮的人（照回写的认法：标了 isPlayer，或名字对上 P.playerInfo.characterName）是已得，别的都不是
+  //   （两样说的是一件事，归一交人物旧账 D2）。玩家已得变了的照旧记大事记
+  function _tmLandItemByReferee(ic) {
+    if (!ic || (!ic.name && ic.itemId == null)) return '缺物品';
+    var hits = ic.itemId != null && String(ic.itemId) !== ''
+      ? (GM.items || []).filter(function(it) { return it && it.id != null && String(it.id) === String(ic.itemId); })
+      : (GM.items || []).filter(function(it) { return it && it.name === ic.name; });
+    var item = hits.length === 1 && hits[0].name === ic.name ? hits[0] : null;
+    if (!item) return '认不出物品';
+    var owner = String(ic.owner == null ? '' : ic.owner).trim();
+    if (!owner) return '缺持有者';
+    if (ic.holder !== 'char' && ic.holder !== 'place') return '持有者是人还是处所不明';
+    var ch = ic.holder === 'char' ? _tmRefereeChar(ic.characterId, owner) : null;
+    if (ic.holder === 'char' && !ch) return '认不出人';
+    var wasAcquired = item.acquired;
+    item.owner = owner;
+    item.acquired = !!ch && _tmIsPlayerChar(ch);
+    _tmItemNews(item, wasAcquired, item.name, ic.reason);
+    return true;
+  }
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
@@ -2174,22 +2222,8 @@
           });
         }
 
-        // 处理物品变动
-        if (p1.item_changes && Array.isArray(p1.item_changes)) {
-          p1.item_changes.forEach(function(ic) {
-            if (!ic.name) return;
-            var item = GM.items ? GM.items.find(function(it) { return it.name === ic.name; }) : null;
-            if (!item) return;
-            var wasAcquired = item.acquired;
-            if (ic.acquired !== undefined) item.acquired = !!ic.acquired;
-            if (ic.owner !== undefined) item.owner = ic.owner;
-            if (item.acquired && !wasAcquired) {
-              addEB('\u7269\u54C1', '\u83B7\u5F97' + ic.name + (ic.reason ? '\uFF1A' + ic.reason : ''));
-            } else if (!item.acquired && wasAcquired) {
-              addEB('\u7269\u54C1', '\u5931\u53BB' + ic.name + (ic.reason ? '\uFF1A' + ic.reason : ''));
-            }
-          });
-        }
+        // 处理物品变动（推演两分·推2b-3 人物九）：逐条调抽出的那段（_tmLandItemChange）
+        if (p1.item_changes && Array.isArray(p1.item_changes)) p1.item_changes.forEach(function(ic) { _tmLandItemChange(ic); });
 
         // 处理时代状态变动
         if (p1.era_state_delta && GM.eraState) {

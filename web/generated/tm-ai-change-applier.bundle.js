@@ -5945,6 +5945,17 @@
         made: function() {
           return { referee: true };
         }
+      },
+      // 物品·易手（推2b-3 人物九，写口 item）：回写里 item_changes 那段抽成了 landItemChange，过回合的回写照旧逐条调。写口这条路另走一段：
+      //   物品照编号认，落到人手里的照编号认人；玩家已得跟着持有者走（落到玩家所扮的人手里是已得），不各改各的
+      {
+        flag: "_landItemChanges",
+        field: "item_changes",
+        land: "landItemChange",
+        what: "item changes",
+        made: function() {
+          return { referee: true };
+        }
       }
     ];
     function _applyFlagged(aiOutput, applied, eachRow) {

@@ -190,6 +190,10 @@ export function createReconcile(deps) {
     // 人物·俘还（推2b-3 人物八）：回写里 captive_release 那段抽成了 landCaptiveRelease，过回合的回写照旧逐条调（落账只走放还那本
     //   TM.CaptiveCourt.release）。写口这条路另走一段：照编号认人；赎还只落玩家那一方被俘的人、执者要认得出；别方的人要写去处；不记记忆（3.19）
     { flag: '_landCaptiveReleases', field: 'captive_release', land: 'landCaptiveRelease', what: 'captive releases',
+      made: function() { return { referee: true }; } },
+    // 物品·易手（推2b-3 人物九，写口 item）：回写里 item_changes 那段抽成了 landItemChange，过回合的回写照旧逐条调。写口这条路另走一段：
+    //   物品照编号认，落到人手里的照编号认人；玩家已得跟着持有者走（落到玩家所扮的人手里是已得），不各改各的
+    { flag: '_landItemChanges', field: 'item_changes', land: 'landItemChange', what: 'item changes',
       made: function() { return { referee: true }; } }
   ];
   function _applyFlagged(aiOutput, applied, eachRow) {

@@ -1731,6 +1731,27 @@
           }
         }
       },
+      "items": [
+        {
+          "acquired": true,
+          "id": "item-sf",
+          "name": "尚方宝剑",
+          "owner": "崇祯",
+          "type": "weapon"
+        },
+        {
+          "acquired": false,
+          "id": "item-xi",
+          "name": "传国玉玺",
+          "owner": "为金所掠",
+          "type": "seal"
+        },
+        {
+          "name": "河防图",
+          "owner": "韩旷",
+          "type": "document"
+        }
+      ],
       "memorials": [
         {
           "_emptyFallbackDone": true,
@@ -1831,6 +1852,14 @@
       [
         "目标",
         "亓诗教达成：投浙党自保"
+      ],
+      [
+        "物品",
+        "获得尚方宝剑：收回御赐"
+      ],
+      [
+        "物品",
+        "失去传国玉玺：城破"
       ],
       [
         "继承",
@@ -3805,6 +3834,27 @@
           }
         }
       },
+      "items": [
+        {
+          "acquired": true,
+          "id": "item-sf",
+          "name": "尚方宝剑",
+          "owner": "崇祯",
+          "type": "weapon"
+        },
+        {
+          "acquired": false,
+          "id": "item-xi",
+          "name": "传国玉玺",
+          "owner": "为金所掠",
+          "type": "seal"
+        },
+        {
+          "name": "河防图",
+          "owner": "韩旷",
+          "type": "document"
+        }
+      ],
       "memorials": [
         {
           "_emptyFallbackDone": true,
@@ -3907,6 +3957,14 @@
       [
         "目标",
         "亓诗教达成：投浙党自保"
+      ],
+      [
+        "物品",
+        "获得尚方宝剑：收回御赐"
+      ],
+      [
+        "物品",
+        "失去传国玉玺：城破"
       ],
       [
         "继承",
@@ -4145,7 +4203,7 @@
     }
   },
   "hashes": {
-    "A": "fd877573ee966077e0494552d066f4c1b48812f97af69e8f5bbf1e003286d48d",
-    "B": "6ff9b7cd9892fba6c677b6f942da47cfed72ad5c31e1c6095c02bb1696e4a72d"
+    "A": "10e8fb7cbc7ef4f916d0d73df7f350ad3537cb8688996adf78cca2bfbc68ac4b",
+    "B": "250b8afc71504da04506b7c9ec3a89f53d9eb4bc3fd7a003c09063a33823d73e"
   }
 }

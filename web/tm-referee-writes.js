@@ -45,6 +45,8 @@
   function armies() { var g = world(); return g && Array.isArray(g.armies) ? g.armies.filter(Boolean) : []; }
   function parties() { var g = world(); return g && Array.isArray(g.parties) ? g.parties.filter(Boolean) : []; }
   function classes() { var g = world(); return g && Array.isArray(g.classes) ? g.classes.filter(Boolean) : []; }
+  // 物品只有一本（GM.items），不分哪一方：持有者 owner 记的是字（人名、官署、处所、「为金所掠」这样的去向）
+  function items() { var g = world(); return g && Array.isArray(g.items) ? g.items.filter(Boolean) : []; }
   function dead(ch) { return ch.alive === false || ch.dead === true; }
   // 挂在哪个势力：势力编号（原生开局）或势力名（旧式）。认不出回 null
   function facOf(x) {
@@ -115,6 +117,11 @@
     return str(x.name) + '（' + (str(fac && fac.name || x.faction) || '无所属') + '）' + (withId && x.id != null ? '〔' + x.id + '〕' : '');
   }
   function nothing() { return ''; }
+  // 物品：「尚方剑（持有者：田尔耕）」；持有者照记的字写，没记的不写；同名的带编号
+  function itemLabel(it, withId) {
+    var who = str(it.owner);
+    return str(it.name) + (who ? '（持有者：' + who + '）' : '') + (withId && it.id != null ? '〔' + it.id + '〕' : '');
+  }
   // 地块：「太平府（明，属南直隶）」；名字里常带「·」，上级之间用「／」隔开
   function placeLabel(d, withId) {
     var at = placeOf(d);
@@ -139,7 +146,9 @@
     army: { who: '哪支军', what: '军', where: '各军里', unit: '支', list: armies, side: facOf, label: armyLabel, also: byCommander },
     party: { who: '哪个党派', what: '党派', where: '各党派里', unit: '个', list: parties, side: ledgerSide, label: ledgerLabel, also: nothing, ledger: true },
     'class': { who: '哪个阶层', what: '阶层', where: '各阶层里', unit: '个', list: classes, side: ledgerSide, label: ledgerLabel, also: nothing, ledger: true },
-    place: { who: '哪块地', what: '地块', where: '各方区划里', unit: '处', list: places, side: function(d) { return placeOf(d).fac; }, label: placeLabel, also: nothing }
+    place: { who: '哪块地', what: '地块', where: '各方区划里', unit: '处', list: places, side: function(d) { return placeOf(d).fac; }, label: placeLabel, also: nothing },
+    // 物品不挂在哪一方（持有者记的是字），认的时候不写哪一方
+    item: { who: '哪件物品', what: '物品', where: '物品册里', unit: '件', list: items, side: function() { return null; }, label: itemLabel, also: nothing }
   };
   function sortOf(sort) {
     if (!Object.prototype.hasOwnProperty.call(SORTS, sort)) throw new Error('认不出要认的是哪类东西：' + sort);
@@ -171,7 +180,7 @@
   }
   /**
    * 认一样东西：编号，或全名（只有一个叫这个的）。写了哪一方，按名字只在那一方里认；编号不在写明的那一方的不认。
-   * @param {string} sort 哪一类：char 人，fac 势力，army 军，party 党派，class 阶层，place 地块（区划树上的节点）
+   * @param {string} sort 哪一类：char 人，fac 势力，army 军，party 党派，class 阶层，place 地块（区划树上的节点），item 物品（不分哪一方，不写 side）
    * @param {string} ref 编号或全名
    * @param {string} [side] 哪一方：势力的编号或全名。不写就各方一起认
    * @returns {{it?:object, namesakes?:object[], many?:object[], near?:string[], elsewhere?:object[], side:object|null, error?:string}}
@@ -219,7 +228,8 @@
   // 军是「army:编号」（没编号的用名字）。
   // 现值写写口关心的几样：人是哪一方、官职、生死、身上的爵（人物五）；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
   // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性、立场另是一类「mind:编号」（人物一、二），所在另是一类「where:编号」（人物三），
-  // 功名另是一类「merit:编号」（人物六：出身、功名、近期功绩），目标另是一类「goal:编号」（人物七）；往后各写口照用到的加
+  // 功名另是一类「merit:编号」（人物六：出身、功名、近期功绩），目标另是一类「goal:编号」（人物七）；物品是「item:编号」（人物九：持有者、
+  // 玩家已得没有）；往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch), held = titlesOf(ch);
@@ -421,6 +431,19 @@
     return label(ch, true) + '目标：' + (list.length ? list.map(goalLine).join('；') : '未记');
   }
   THINGS.goal = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfGoal(f.it), text: nowOfGoal(f.it) } : null; };
+  // 物品（人物九 易手，推2b-3）：「item:编号」（没编号的用全名）。现值写持有者、玩家已得没有。持有者记的是字：名册里正好一位叫这个的
+  // 写成那人的称呼（哪一方、官衔、生死），不然照字写（官署、处所、「为金所掠」、写成「兵部尚书崔呈秀」这样的也照字写）。
+  // 玩家已得（acquired）照记的写：开局一概记成未得，持有者是玩家所扮的人的也一样（旧毛病交人物旧账 D2）
+  function keyOfItem(it) { return 'item:' + str(it.id != null ? it.id : it.name); }
+  function holderOf(it) {
+    var who = str(it.owner), same = who ? people().filter(function(c) { return str(c.name) === who; }) : [];
+    return same.length === 1 ? same[0] : null;
+  }
+  function holderText(it) { var ch = holderOf(it), who = str(it.owner); return ch ? label(ch) : who ? '「' + who + '」' : '未记'; }
+  function nowOfItem(it) {
+    return str(it.name) + (it.id != null ? '〔' + it.id + '〕' : '') + '：持有者 ' + holderText(it) + '；' + (it.acquired === true ? '玩家已得' : '玩家未得');
+  }
+  THINGS.item = function(ref) { var f = find('item', ref); return f.it ? { key: keyOfItem(f.it), text: nowOfItem(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
   // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）；两方之间的战事、停战期、还在的约（宣战、讲和动它们）；
   // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
@@ -496,7 +519,7 @@
     return a && b && a !== b ? { key: keyOfPair(a, b), text: nowOfPair(a, b) } : null;
   };
   /**
-   * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
+   * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
    */
   function now(ref) {
@@ -512,7 +535,7 @@
   /**
    * 查的工具、调卷（推3）给模型看了一样东西：记进这条对话看过的，回它的现值（照它写进回执）。认不出回 null，不记。
    * @param {object} ctx 工具拿到的 ctx
-   * @param {string} ref 「char:编号或全名」「mind:编号或全名」「where:编号或全名」「merit:编号或全名」「goal:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」
+   * @param {string} ref 「char:编号或全名」「mind:编号或全名」「where:编号或全名」「merit:编号或全名」「goal:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」「item:编号或全名」
    */
   function show(ctx, ref) {
     var n = now(ref);
@@ -584,7 +607,7 @@
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
     armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
     mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere, states: statesOf, meritKey: keyOfMerit, gongming: gongmingOf, meritText: meritText,
-    goalKey: keyOfGoal, goals: goalsOf, goalLine: goalLine, goalTypes: GOAL_TYPES,
+    goalKey: keyOfGoal, goals: goalsOf, goalLine: goalLine, goalTypes: GOAL_TYPES, itemKey: keyOfItem, itemHolder: holderText,
     ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
 
   // ─── 写前闸（推2-4，3.7） ───

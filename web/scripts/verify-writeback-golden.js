@@ -156,6 +156,12 @@ function makeBaseGM() {
     currentIssues: [
       { id: 'issue-he', title: '河工待修', description: '黄河决口待修', status: 'pending' }
     ],
+    // 物品（回写 item_changes 那段）：有编号、持有者是人的一件；玩家已得、持有者是处所的一件；没记已得的一件
+    items: [
+      { id: 'item-sf', name: '尚方宝剑', type: 'weapon', owner: '韩旷', acquired: false },
+      { id: 'item-xi', name: '传国玉玺', type: 'seal', owner: '宗庙', acquired: true },
+      { name: '河防图', type: 'document', owner: '工部' }
+    ],
     turnChanges: { variables: [] },
     religions: {},
     _npcCommitments: {},
@@ -273,6 +279,15 @@ function makeP1() {
       { name: '卢象升', how: 'flee' },
       { name: '不存在的人', how: 'escape' },
       { how: 'release' }
+    ],
+    // 物品：回写逐条调抽出的那段（推演两分·推2b-3 人物九）。得了（大事记「获得」）、失了（大事记「失去」）、只改持有者、
+    // 认不出物品、缺名
+    item_changes: [
+      { name: '尚方宝剑', acquired: true, owner: '崇祯', reason: '收回御赐' },
+      { name: '传国玉玺', acquired: false, owner: '为金所掠', reason: '城破' },
+      { name: '河防图', owner: '韩旷' },
+      { name: '不存在的宝物', acquired: true, reason: '无' },
+      { acquired: true }
     ]
   };
 }

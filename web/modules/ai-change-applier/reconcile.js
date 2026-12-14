@@ -64,7 +64,7 @@ export function createReconcile(deps) {
     if (!G || !aiOutput || typeof aiOutput !== 'object' || !Array.isArray(aiOutput.char_updates)) return result;
     if (!Array.isArray(aiOutput.character_deaths)) aiOutput.character_deaths = [];
 
-    aiOutput.char_updates.forEach(function(cu) {
+    aiOutput.char_updates.forEach(function(cu, index) {
       if (!cu || typeof cu !== 'object') return;
       var updates = (cu.updates && typeof cu.updates === 'object' && !Array.isArray(cu.updates)) ? cu.updates : null;
       var wantsDeath = !!((updates && (updates.alive === false || updates.dead === true || updates.isDead === true || updates.deceased === true)) ||
@@ -81,13 +81,18 @@ export function createReconcile(deps) {
       });
       if (!hadSensitive) return;
       if (!wantsDeath) {
-        result.failed.push({ char_update: cu.name || '', reason: 'sensitive death fields require character_deaths' });
+        result.failed.push({ index:index, char_update: cu.name || '', reason: 'sensitive death fields require character_deaths' });
         return;
       }
-      var resolved = _tmResolveStableOrUniqueIdentity(G.chars, cu.characterId || cu.charId, cu.name);
+      var resolved = global.TM.AIChange.PathUtils.resolveCharUpdate(G.chars, cu);
+      // 旧生死口只收名字：错号、歧义不能在原行剔除后留下另一条可执行的死亡。
+      if (resolved.entity && (G.chars.filter(function(c) { return c && c.name === resolved.entity.name; }).length !== 1)) {
+        result.failed.push({ index:index, char_update:cu.name || '', reason:'同名人物不能转交按姓名落账的生死口' });
+        return;
+      }
       var ch = resolved.entity && resolved.entity.alive !== false && !resolved.entity.dead ? resolved.entity : null;
       if (!ch) {
-        result.failed.push({ char_update: cu.name || '', reason: 'death target must be an existing living character' });
+        result.failed.push({ index:index, char_update: cu.name || '', reason: 'death target must be an existing living character' });
         return;
       }
       var existing = aiOutput.character_deaths.find(function(cd) {
@@ -1346,7 +1351,7 @@ export function createReconcile(deps) {
         if (conflict) failures.push({field:field,index:index,code:'conflicting-identity',target:entity.id,reason:'stable identity conflicts with another supplied identity',retryable:false});
       });
     }
-    ['char_updates','appointments','office_assignments','personnel_changes','character_deaths'].forEach(function(f) { check(f,G.chars,['characterId','charId'],['name','charName','character']); });
+    ['appointments','office_assignments','personnel_changes','character_deaths'].forEach(function(f) { check(f,G.chars,['characterId','charId'],['name','charName','character']); });
     ['faction_updates','faction_dissolve','faction_succession'].forEach(function(f) { check(f,G.facs,['factionId','id'],['name','faction']); });
     check('faction_succession',G.chars,['newLeaderId'],['newLeader']);
   }
@@ -1372,6 +1377,10 @@ export function createReconcile(deps) {
     _validateIdentityAgreement(G, aiOutput, failures);
     var detached = _tmCloneWriteback(aiOutput);
     _normalizeCharacterUpdateAliases(detached, failures);
+    (Array.isArray(detached.char_updates) ? detached.char_updates : []).forEach(function(row, index) {
+      var pick = global.TM.AIChange.PathUtils.resolveCharUpdate(G.chars, row);
+      if (!pick.entity) failures.push(Object.assign({field:'char_updates', index:index}, pick));
+    });
     _normalizeFiscalAltShape(detached);
     var previousCollector = _tmPreflightCollector;
     var previousSideEffects = _tmPreflightSideEffects;
@@ -1382,7 +1391,8 @@ export function createReconcile(deps) {
     try {
       var deathNormalization = normalizeAIWriteBackDeaths(detached, { source: opts.source || 'strict-preflight', deferDeaths: true });
       (deathNormalization.failed || []).forEach(function(failure, index) {
-        failures.push({ field: 'char_updates', index: index, code: 'invalid-character-death', target: failure.char_update || '', retryable: true, reason: failure.reason || 'invalid character death' });
+        if (failures.some(function(f) { return f.field === 'char_updates' && f.index === failure.index; })) return;
+        failures.push({ field: 'char_updates', index: failure.index, code: 'invalid-character-death', target: failure.char_update || '', retryable: false, reason: failure.reason || 'invalid character death' });
       });
       preflightAIWriteBack(detached, { source: opts.source || 'strict-preflight' });
     } finally {
@@ -1404,7 +1414,6 @@ export function createReconcile(deps) {
       var post = action === 'transfer' ? item.toPosition : item.position;
       if ((action === 'appoint' || action === 'transfer') && !_tmStrictOfficeExists(G, post)) failures.push({ field: 'appointments', index: index, code: 'office-not-found', target: post || '', retryable: true, reason: 'office position is not declared in current office tree' });
     });
-    validateRefs('char_updates', G.chars, 'character', function(item) { return item.characterId || item.charId || item.name; });
     validateRefs('office_assignments', G.chars, 'character', function(item) { return item.characterId || item.charId || item.name; }, function(item, entity, index) {
       var action = String(item.action || 'appoint').toLowerCase();
       if ((action === 'appoint' || action === 'transfer' || action === 'concurrent') && !_tmStrictOfficeExists(G, item.post)) failures.push({ field: 'office_assignments', index: index, code: 'office-not-found', target: item.post || '', retryable: true, reason: 'office position is not declared in current office tree' });

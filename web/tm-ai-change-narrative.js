@@ -915,6 +915,7 @@
     function _rejectMergeKey(key, why) {
       if (Array.isArray(failed)) failed.push({
         field: reportType || 'entity_update', entity: entityName || entity.name || entity.id,
+        characterId: reportType === 'char_update' ? entity.id : undefined,
         updateKey: key, reason: why || 'blocked update field'
       });
     }
@@ -956,6 +957,7 @@
         return;
       }
       var oldVal = entity[realKey];
+      if (reportType === 'char_update' && !isAppend && newVal === oldVal) return;
       // 数组追加（key 以 + 开头·如 "+careerHistory"）
       if (isAppend) {
         if (!Array.isArray(entity[realKey])) entity[realKey] = [];
@@ -980,15 +982,20 @@
           defaultReason: 'AI\u63A8\u6F14',
           maxJump: 20
         });
-        if (!_loySet || !_loySet.ok || _loySet.blocked) return;
+        if (!_loySet || !_loySet.ok || _loySet.blocked || _loySet.skipped) return;
         count++;
       } else {
+        // 改名前用正本的现名认旧镜像；改名以后不能再拿旧姓名快照去认领别人。
+        var mirror = reportType === 'char_update' && realKey === 'name' && typeof newVal === 'string' &&
+          newVal.trim() && global.TM.loyalty && global.TM.loyalty.bindCharacterMirror(entity);
         entity[realKey] = newVal;
+        if (mirror) mirror.name = entity.name;
         count++;
       }
       if (G && G._turnReport) {
         G._turnReport.push({
           type: reportType || 'entity_update',
+          characterId: reportType === 'char_update' ? entity.id : undefined,
           entity: entityName || entity.name || entity.id,
           field: realKey,
           old: oldVal,
@@ -999,7 +1006,7 @@
       // 若是人物更新·同步登记到 turnChanges.characters（供史记数值变化说明显示）
       if (reportType === 'char_update' && entityName && !isAppend) {
         try {
-          if (realKey !== 'loyalty') _recordCharChange('chars.' + entityName + '.' + realKey, oldVal, entity[realKey], reason || '');
+          if (realKey !== 'loyalty') _recordCharChange('chars.' + entityName + '.' + realKey, oldVal, entity[realKey], reason || '', entity);
         } catch(_rcE){ if(window.TM&&TM.errors) TM.errors.capture(_rcE,'applier.recordCharChange'); }
       }
     });

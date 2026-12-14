@@ -324,16 +324,21 @@ function ensureTurnChangesState() {
   return GM.turnChanges;
 }
 
-/** @param {string} category @param {string} itemName @param {string} field @param {*} oldValue @param {*} newValue @param {string} reason */
-function recordChange(category, itemName, field, oldValue, newValue, reason) {
+/** @param {string} category @param {string} itemName @param {string} field @param {*} oldValue @param {*} newValue @param {string} reason @param {string|number} [characterId] */
+function recordChange(category, itemName, field, oldValue, newValue, reason, characterId) {
   var turnChanges = ensureTurnChangesState();
   if (!turnChanges) return;
   if (!turnChanges[category]) turnChanges[category] = [];
-  var item = turnChanges[category].find(function(x) { return x.name === itemName; });
+  var item = turnChanges[category].find(function(x) {
+    if (category !== 'characters') return x.name === itemName;
+    return characterId != null ? x.characterId != null && String(x.characterId) === String(characterId)
+      : x.characterId == null && x.name === itemName;
+  });
   if (!item) {
     item = { name: itemName, changes: [] };
+    if (category === 'characters' && characterId != null) item.characterId = characterId;
     turnChanges[category].push(item);
-  }
+  } else if (category === 'characters') item.name = itemName;
   item.changes.push({ field: field, oldValue: oldValue, newValue: newValue, reason: reason });
 }
 

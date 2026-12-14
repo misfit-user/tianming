@@ -479,30 +479,37 @@ async function main() {
   check(rejectedPreflight.ok === false && rejectedPreflight.failures.some((failure) => failure.code === 'character-not-found'), 'strict preflight returns a structured missing-character failure');
   check(JSON.stringify(ctx.GM) === beforePreflight && invalidWriteback.char_updates[0].characterId === 'ghost-char', 'strict preflight mutates neither live GM nor the caller batch');
 
+  // char_updates 明给的错号不能用姓名修正。其余定向修复契约仍用同一条预检链，改在 personnel_changes 上核。
+  let forbiddenCalls = 0;
+  ctx.callAI = async () => { forbiddenCalls++; return '{}'; };
+  const refused = await ctx.TM.Endturn.AI.apply._validateAndRepairMainWriteback(invalidWriteback, { perItem:true });
+  check(refused.repairAttempts === 0 && forbiddenCalls === 0 && refused.dropped.length === 1 &&
+    refused.output.char_updates.length === 0 && JSON.stringify(ctx.GM) === beforePreflight, 'an explicit unknown character ID is not repairable by name');
+  const repairableWriteback = { shizhengji: invalidWriteback.shizhengji, personnel_changes: invalidWriteback.char_updates };
   let repairCalls = 0;
   ctx.callAI = async function targetedRepair() {
     repairCalls++;
     return JSON.stringify({
-      repairs: [{ field: 'char_updates', index: 0, item: { characterId: 'char-a', updates: { loyalty: 60 } } }],
+      repairs: [{ field: 'personnel_changes', index: 0, item: { characterId: 'char-a', updates: { loyalty: 60 } } }],
       semanticUnchanged: true,
       narrativePatch: ''
     });
   };
-  const repaired = await ctx.TM.Endturn.AI.apply._validateAndRepairMainWriteback(invalidWriteback, { source: 'smoke' });
-  check(repaired.ok && repaired.repairAttempts === 1 && repairCalls === 1 && repaired.output.char_updates[0].characterId === 'char-a', 'one targeted repair fixes the structure and revalidates the whole batch');
-  check(invalidWriteback.char_updates[0].characterId === 'ghost-char' && JSON.stringify(ctx.GM) === beforePreflight, 'repair remains detached until the atomic applier is invoked');
+  const repaired = await ctx.TM.Endturn.AI.apply._validateAndRepairMainWriteback(repairableWriteback, { source: 'smoke' });
+  check(repaired.ok && repaired.repairAttempts === 1 && repairCalls === 1 && repaired.output.personnel_changes[0].characterId === 'char-a', 'one targeted repair fixes the structure and revalidates the whole batch');
+  check(repairableWriteback.personnel_changes[0].characterId === 'ghost-char' && JSON.stringify(ctx.GM) === beforePreflight, 'repair remains detached until the atomic applier is invoked');
 
   repairCalls = 0;
   ctx.callAI = async function ineffectiveRepair() {
     repairCalls++;
     return JSON.stringify({
-      repairs: [{ field: 'char_updates', index: 0, item: { characterId: 'still-ghost', name: '甲臣', updates: { loyalty: 60 } } }],
+      repairs: [{ field: 'personnel_changes', index: 0, item: { characterId: 'still-ghost', name: '甲臣', updates: { loyalty: 60 } } }],
       semanticUnchanged: true,
       narrativePatch: ''
     });
   };
   let terminalRepairError = null;
-  try { await ctx.TM.Endturn.AI.apply._validateAndRepairMainWriteback(invalidWriteback, { source: 'smoke-fail' }); }
+  try { await ctx.TM.Endturn.AI.apply._validateAndRepairMainWriteback(repairableWriteback, { source: 'smoke-fail' }); }
   catch (error) { terminalRepairError = error; }
   check(terminalRepairError && terminalRepairError.code === 'ai-writeback-preflight-failed' && terminalRepairError.repairAttempts === 2 && repairCalls === 2, 'invalid repair is bounded to two attempts and returns a retryable turn-level error');
   check(Array.isArray(terminalRepairError.writebackFailures) && terminalRepairError.writebackFailures[0].finalRollbackReason === 'preflight-failed' && JSON.stringify(ctx.GM) === beforePreflight, 'terminal repair failure preserves structured diagnostics and leaves world state untouched');
@@ -520,28 +527,28 @@ async function main() {
   }
 
   await expectRejectedRepair(
-    { char_updates: [{ characterId: 'ghost-char', name: '甲臣', updates: { loyalty: 60 } }, { characterId: 'char-a', updates: { loyalty: 45 } }] },
-    { repairs: [{ field: 'char_updates', index: 1, item: { characterId: 'char-a', updates: { loyalty: 99 } } }], semanticUnchanged: true, narrativePatch: '' },
+    { personnel_changes: [{ characterId: 'ghost-char', name: '甲臣', updates: { loyalty: 60 } }, { characterId: 'char-a', updates: { loyalty: 45 } }] },
+    { repairs: [{ field: 'personnel_changes', index: 1, item: { characterId: 'char-a', updates: { loyalty: 99 } } }], semanticUnchanged: true, narrativePatch: '' },
     'repair-target-not-allowed',
     'repair cannot target a successful index outside the current failure allowlist'
   );
   await expectRejectedRepair(
-    invalidWriteback,
-    { repairs: [{ field: 'char_updates', index: 0, item: { characterId: 'char-a', updates: { loyalty: 1000 } } }], semanticUnchanged: true, narrativePatch: '' },
+    repairableWriteback,
+    { repairs: [{ field: 'personnel_changes', index: 0, item: { characterId: 'char-a', updates: { loyalty: 1000 } } }], semanticUnchanged: true, narrativePatch: '' },
     'repair-changed-business-semantics',
     'repair cannot change a numeric effect while claiming semantic equivalence'
   );
   await expectRejectedRepair(
-    { char_updates: [{ characterId: 'ghost-char', name: '甲臣', action: 'appoint', updates: { loyalty: 60 } }] },
-    { repairs: [{ field: 'char_updates', index: 0, item: { characterId: 'char-a', action: 'execute', updates: { loyalty: 60 } } }], semanticUnchanged: true, narrativePatch: '' },
+    { personnel_changes: [{ characterId: 'ghost-char', name: '甲臣', action: 'appoint', updates: { loyalty: 60 } }] },
+    { repairs: [{ field: 'personnel_changes', index: 0, item: { characterId: 'char-a', action: 'execute', updates: { loyalty: 60 } } }], semanticUnchanged: true, narrativePatch: '' },
     'repair-changed-business-semantics',
     'repair cannot replace the requested action while claiming semantic equivalence'
   );
   await expectRejectedRepair(
-    invalidWriteback,
+    repairableWriteback,
     { repairs: [
-      { field: 'char_updates', index: 0, item: { characterId: 'char-a', updates: { loyalty: 60 } } },
-      { field: 'char_updates', index: 0, item: { characterId: 'char-a', updates: { loyalty: 60 } } }
+      { field: 'personnel_changes', index: 0, item: { characterId: 'char-a', updates: { loyalty: 60 } } },
+      { field: 'personnel_changes', index: 0, item: { characterId: 'char-a', updates: { loyalty: 60 } } }
     ], semanticUnchanged: true, narrativePatch: '' },
     'duplicate-repair-target',
     'repair response cannot submit the same failure slot twice'

@@ -59,15 +59,20 @@ for(const key of ['changes','updates'])test('marriage recognizes actual '+key+' 
  const r=c.applyAITurnChanges({_strictValidation:true,shizhengji:'甲与乙成婚。',char_updates:rows});assert(r.ok,JSON.stringify(r.applied.failed));assert.equal(c.GM.chars[0].spouse,'乙');
  c.GM.chars[0].spouse='';c.GM.chars[1].spouse='';const bad=c.applyAITurnChanges({_strictValidation:true,shizhengji:'甲与乙成婚。',char_updates:[{characterId:'a',updates:{loyalty:60}}]});assert(bad.ok);assert.equal(c.GM.chars[0].loyalty,60);assert.equal(c.GM.chars[0].spouse,'');assert(c.GM._marriageBirthValidatorLog?.length);
 });
-function repairs(c,who){return JSON.stringify({repairs:[{field:'char_updates',index:0,item:{characterId:who,name:who==='a'?'甲':'乙',updates:{loyalty:60}}}],semanticUnchanged:true,narrativePatch:''});}
+function repairs(c,who,field='char_updates'){return JSON.stringify({repairs:[{field,index:0,item:{characterId:who,name:who==='a'?'甲':'乙',updates:{loyalty:60}}}],semanticUnchanged:true,narrativePatch:''});}
 function identityFixture(){const c=writer();load(c,'tm-endturn-apply-stages.js');c.GM=baseGM({chars:[{id:'a',name:'甲',alive:true,loyalty:40},{id:'b',name:'乙',alive:true,loyalty:40}]});return c;}
 test('repair cannot retarget an originally named person',async()=>{
- const c=identityFixture(),before=JSON.stringify(c.GM);c.callAI=async()=>repairs(c,'b');
- await assert.rejects(c.TM.Endturn.AI.apply._validateAndRepairMainWriteback({shizhengji:'赏赐甲',char_updates:[{characterId:'broken',name:'甲',updates:{loyalty:60}}]}),e=>e.lastRepairFailureCode==='repair-identity-not-preserved');assert.equal(JSON.stringify(c.GM),before);
+ const c=identityFixture(),before=JSON.stringify(c.GM);c.callAI=async()=>repairs(c,'b','personnel_changes');
+ await assert.rejects(c.TM.Endturn.AI.apply._validateAndRepairMainWriteback({shizhengji:'赏赐甲',personnel_changes:[{characterId:'broken',name:'甲',updates:{loyalty:60}}]}),e=>e.lastRepairFailureCode==='repair-identity-not-preserved');assert.equal(JSON.stringify(c.GM),before);
 });
-test('repair of an invalid ID to the same uniquely named entity remains available',async()=>{
- const c=identityFixture();c.callAI=async()=>repairs(c,'a');const p={char_updates:[{characterId:'broken',name:'甲',updates:{loyalty:60}}]};
- const out=await c.TM.Endturn.AI.apply._validateAndRepairMainWriteback(p);assert(out.ok);assert.equal(out.output.char_updates[0].characterId,'a');assert.equal(p.char_updates[0].characterId,'broken');assert.equal(c.GM.chars[0].loyalty,40);
+test('personnel repair of an invalid ID to the same uniquely named entity remains available',async()=>{
+ const c=identityFixture();c.callAI=async()=>repairs(c,'a','personnel_changes');const p={personnel_changes:[{characterId:'broken',name:'甲',updates:{loyalty:60}}]};
+ const out=await c.TM.Endturn.AI.apply._validateAndRepairMainWriteback(p);assert(out.ok);assert.equal(out.output.personnel_changes[0].characterId,'a');assert.equal(p.personnel_changes[0].characterId,'broken');assert.equal(c.GM.chars[0].loyalty,40);
+});
+test('char_updates refuses an unknown ID even if a model could match the display name',async()=>{
+ const c=identityFixture(),before=JSON.stringify(c.GM);let calls=0;c.callAI=async()=>{calls++;return repairs(c,'a');};
+ await assert.rejects(c.TM.Endturn.AI.apply._validateAndRepairMainWriteback({char_updates:[{characterId:'broken',name:'甲',updates:{loyalty:60}}]}),e=>e.code==='ai-writeback-preflight-failed'&&e.repairAttempts===0);
+ assert.equal(calls,0);assert.equal(JSON.stringify(c.GM),before);
 });
 test('an unanchored ghost is rejected without asking another model to guess',async()=>{
  const c=identityFixture();let calls=0;c.callAI=async()=>{calls++;return repairs(c,'a');};await assert.rejects(c.TM.Endturn.AI.apply._validateAndRepairMainWriteback({char_updates:[{characterId:'ghost',updates:{loyalty:60}}]}),e=>e.code==='ai-writeback-preflight-failed'&&e.repairAttempts===0);assert.equal(calls,0);
@@ -79,7 +84,7 @@ test('ambiguous original names cannot be repaired by choosing one arbitrary pers
  const c=identityFixture();c.GM.chars.push({id:'a2',name:'甲',alive:true,loyalty:40});let calls=0;c.callAI=async()=>{calls++;return repairs(c,'a');};await assert.rejects(c.TM.Endturn.AI.apply._validateAndRepairMainWriteback({char_updates:[{name:'甲',updates:{loyalty:60}}]}));assert.equal(calls,0);
 });
 test('a stale repair response cannot be applied after switching worlds',async()=>{
- const c=identityFixture(),old=c.GM;c.callAI=async()=>{c.GM=baseGM({turn:99});return repairs(c,'a');};await assert.rejects(c.TM.Endturn.AI.apply._validateAndRepairMainWriteback({char_updates:[{characterId:'broken',name:'甲',updates:{loyalty:60}}]}),e=>e.code==='AI_STALE_WORLD');assert.equal(old.chars[0].loyalty,40);assert.equal(c.GM.turn,99);
+ const c=identityFixture(),old=c.GM;c.callAI=async()=>{c.GM=baseGM({turn:99});return repairs(c,'a','personnel_changes');};await assert.rejects(c.TM.Endturn.AI.apply._validateAndRepairMainWriteback({personnel_changes:[{characterId:'broken',name:'甲',updates:{loyalty:60}}]}),e=>e.code==='AI_STALE_WORLD');assert.equal(old.chars[0].loyalty,40);assert.equal(c.GM.turn,99);
 });
 test('schema recognition is retained with and without the canonical schema',()=>{
  for(const canonical of [false,true]){const c=writer();if(canonical)load(c,'tm-ai-schema.js');load(c,'tm-ai-output-validator.js');const r=c.TM.validateAIOutput({faction_ai_outcomes:[],resource_changes:[],player_status:'正常'},'subcall1c');assert(r.ok);assert.equal(r.stats.unknownKeys,0);}

@@ -524,7 +524,7 @@ function _sysEnabled(name) {
 }
 
 /** @returns {string} 精简版 AI 上下文（替代全量 JSON dump） */
-function buildAIContext(deepMode) {
+function buildAIContext(deepMode, narrativeWindow) {
   var ctx = '';
   // deepMode=true时：所有截断值放大，让AI看到更完整的世界
   // 非deepMode时：根据模型实际上下文窗口动态调整截断值（通过探测系统，无写死）
@@ -662,7 +662,7 @@ function buildAIContext(deepMode) {
     }
   });
   // 时间刻度（让AI理解每回合代表多久，从而合理估算变量变化量）
-  if (P.time) {
+  if (P.time && !(narrativeWindow && narrativeWindow.header)) {
     var _dpvCtx = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : ((P.time && P.time.daysPerTurn) || 30);
     var _ptText = '\u6BCF\u56DE\u5408=' + _dpvCtx + '\u5929';
     if (_dpvCtx === 30) _ptText = '\u6BCF\u56DE\u5408=1\u4E2A\u6708';

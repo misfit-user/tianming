@@ -640,7 +640,7 @@
         } catch(_mt15E){ _dbg('[MemTables sc15] fail:', _mt15E); }
         // \u65F6\u95F4\u53C2\u8003\uFF08Phase 4.1\uFF09
         var _tr15 = '';
-        try { if (typeof _buildTimeRef === 'function') _tr15 = _buildTimeRef() || ''; } catch(_e){}
+        try { if (typeof _buildTimeRef === 'function') _tr15 = _buildTimeRef(ctx) || ''; } catch(_e){}
         var tp15 = _tr15 + _ws15 + _mt15 + '\u57FA\u4E8E\u672C\u56DE\u5408\u53D1\u751F\u7684\u4E8B\u4EF6\uFF1A\n';
         if (shizhengji) tp15 += '\u65F6\u653F\u8BB0\uFF1A' + shizhengji + '\n'; // 完整不截断
         if (p1 && p1.npc_actions && p1.npc_actions.length > 0) {
@@ -1711,6 +1711,7 @@
 
       // Phase 5 A7·sc2/sc27 3stage 合并·sc2_outline → sc27_review → sc2_prose·一段失败 fallback 旧 sc2 单调用
       // 默认 OFF·P.ai.sc2Pipeline='3stage' 才开
+      var _periodProse = global.TimeUtils && global.TimeUtils.narrativePrompt ? global.TimeUtils.narrativePrompt(ctx) : '';
       var _sc23stageOn = (P.ai && P.ai.sc2Pipeline === '3stage');
       var _sc2OutlineResult = null;
       var _sc27ReviewResult = null;
@@ -1931,7 +1932,7 @@
               + ((edicts && (edicts.decree || edicts.political || edicts.military || edicts.economic)) ? 2 : 0)
               + ((_hmOl && _hmOl.length) ? Math.min(_hmOl.length, 3) : 0);
             var _sceneCap = _factN >= 10 ? 8 : (_factN >= 5 ? 6 : 4);
-            var tpOl = '【sc2_outline·叙事大纲】T' + (GM.turn||1) + '·把以下事实结构化为 ≤ ' + _sceneCap + ' 个场景的大纲 (后续 sc2_prose 据此写正文)·\n' + _olCtx + '\n返回严格 JSON·\n'
+            var tpOl = _periodProse + '【sc2_outline·叙事大纲】T' + (GM.turn||1) + '·把以下事实结构化为 ≤ ' + _sceneCap + ' 个场景的大纲 (后续 sc2_prose 据此写正文)·\n' + _olCtx + '\n返回严格 JSON·\n'
               + '{"scenes":[{"id":1,"location":"地点","time":"时辰","characters":["主要人物"],"event_seed":"40字事件种子","outline_lines":["≤5 条要点·每条 30 字内"],"mood":"氛围"}],'
               + '"narrative_arc":"本回合主线弧(80字·须顺【天下牵动·因果综述】的因果脉络组织·勿各事并列成流水账)","character_features":[{"name":"NPC名","trait":"突出特征(20字)"}],'
               + '"time_period_markers":["时代标记词·优先取自上文时代用语表"]}';
@@ -1954,7 +1955,7 @@
           await _runSubcall('sc27_review', '大纲审查', 'standard', async function() {
             try {
               var _charNamesR = (GM.chars||[]).filter(function(c){return c.alive!==false;}).map(function(c){return c.name;}).slice(0, 50);
-              var tpR = '【sc27·审 sc2_outline·而非 prose】temp=0.3·仅在确信时报告·不确定的不要报\n'
+              var tpR = _periodProse + '【sc27·审 sc2_outline·而非 prose】temp=0.3·仅在确信时报告·不确定的不要报\n'
                 + 'outline JSON:\n' + _outlineJsonBudget(_sc2OutlineResult, 5000) + '\n\n'
                 + '在世角色名单 (outline 引用必须在此)：' + _charNamesR.join('、') + '\n';
               if (GM._aiScenarioDigest && GM._aiScenarioDigest.periodVocabulary) tpR += '时代用语：' + GM._aiScenarioDigest.periodVocabulary.slice(0, 250) + '\n';
@@ -1991,7 +1992,7 @@
         if (_sc2OutlineResult) {
           await _runSubcall('sc2_prose', '叙事成文', 'lite', async function() {
             try {
-              var tpP = '【sc2_prose·据 outline+review 写完整正文】\n'
+              var tpP = _periodProse + '【sc2_prose·据 outline+review 写完整正文】\n'
                 + 'outline JSON:\n' + _outlineJsonBudget(_sc2OutlineResult, 4500) + '\n\n';
               if (_sc27ReviewResult) {
                 tpP += 'sc27 审查发现 (修正后再写)：\n' + JSON.stringify(_sc27ReviewResult).slice(0, 1500) + '\n';
@@ -2099,10 +2100,10 @@
       _mt2 = _tmLimitPromptSection('记忆表', _mt2, 3500); p1Summary = _tmLimitPromptSection('结构化推演摘要', p1Summary, 6500); _basisBrief = _tmLimitPromptSection('本回合依据', _basisBrief, 4500); _chronCtx2 = _tmLimitPromptSection('长期事势', _chronCtx2, 4000);
       // 时间参考块（Phase 4.1）
       var _tr2 = '';
-      try { if (typeof _buildTimeRef === 'function') _tr2 = _buildTimeRef() || ''; } catch(_e){}
+      try { if (typeof _buildTimeRef === 'function') _tr2 = _buildTimeRef(ctx) || ''; } catch(_e){}
       // DA-Q2b·后人戏说风格块改由共享 hourenSpec(ctx) 出·与 agent deepen_narrative 同源零 drift·
       //   输出字节级不变(见 scripts/verify-recordspecs-byte-identical.js)·动态 context 仍在前缀内联。
-      var tp2 = _tr2 + _ws2 + _mt2 + p1Summary + _basisBrief + _chronCtx2
+      var tp2 = (_periodProse || _tr2) + _ws2 + _mt2 + p1Summary + _basisBrief + _chronCtx2
         + (aiThinking ? '【AI分析】' + aiThinking.substring(0, 200) + '\n' : '')
         + TM.Endturn.AI.prompt.hourenSpec(ctx);
       var msgs2 = (typeof _tmPrepareSc2Messages === 'function') ? _tmPrepareSc2Messages(sysP, GM.conv, tp2, _maybeCacheSys) : [{role:"system",content:_maybeCacheSys(sysPFor('sc2'))},{role:"user",content:tp2}];
@@ -2619,7 +2620,7 @@
       try {
         var _reviewText27 = String(zhengwen || '');
         if (_reviewText27.length > 7000) _reviewText27 = _reviewText27.slice(0, 4200) + '\n\n【中略：正文过长，仅抽审首尾与关键段；不可据中略编造新事实】\n\n' + _reviewText27.slice(-2600);
-        var tp27 = '请审查以下叙事正文的质量：\n' + _reviewText27 + '\n\n';
+        var tp27 = _periodProse + '请审查以下叙事正文的质量：\n' + _reviewText27 + '\n\n';
         var _lateSpecialtyFor27 = _buildLateSpecialtySummary();
         if (_lateSpecialtyFor27) {
           tp27 += '\n【专项推演补充】以下是并行专项推演刚收束的事实与趋势。若正文未体现，请只以增补细节方式补入，不要推翻玩家诏令或已落地数据：\n' + _lateSpecialtyFor27.substring(0, 1800) + '\n';
@@ -3525,8 +3526,9 @@
             _histWorld = _histRows.slice(0, 40).map(function(r) { return r.line; }).join('\n');
           } catch(_hwE) {}
 
+          var _histPeriod = ctx.meta && ctx.meta.narrativeWindow;
           var histCheckPrompt = "你是历史顾问 AI。剧本背景：" + (sc ? sc.dynasty : "") + "，" + (sc ? sc.emperor : "") + "皇帝时期。"
-            + (typeof getTSText === 'function' ? "本回合：" + getTSText(GM.turn) + "。" : "") + "\n\n";
+            + (_histPeriod && _histPeriod.prompt ? '\n' + _histPeriod.prompt : (typeof getTSText === 'function' ? "本回合：" + getTSText(GM.turn) + "。" : "")) + "\n\n";
           histCheckPrompt += "【不可改的部分·玩家诏令原文】\n · " + (_edictText || '（无明确诏令）') + "\n";
           // 策名豁免名单（玩家亲自策名的人物，含跨时代）
           var _cemingExempt = '';

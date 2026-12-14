@@ -154,14 +154,14 @@
     Object.keys(arrays).forEach(function(key){var candidates=sources.concat([results.sc2]).filter(_isObject);for(var i=0;i<candidates.length;i++){var value=candidates[i][key]||candidates[i][arrays[key]];if(Array.isArray(value)&&value.length){record[key]=value;break;}}});
     return record;
   };
-  ns.renderArgs=function(ctx){var r=ns.preserveNarrative(ctx),i=ctx.input||{};return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,{basis_refs:r.basis_refs||[],source:'sc1d'}];};
+  ns.renderArgs=function(ctx){var r=ns.preserveNarrative(ctx),i=ctx.input||{};return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,{basis_refs:r.basis_refs||[],source:'sc1d',archiveTime:ctx.meta&&ctx.meta.narrativeWindow&&ctx.meta.narrativeWindow.archiveTime}];};
   ns.minimalPresentation=function(ctx){
     var r=ns.preserveNarrative(ctx),turn=Number(GM.turn)-1;
     var esc=function(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
     var html='<section class="turn-result"><h2>'+esc(r.szjTitle||'本回合纪事')+'</h2><div style="white-space:pre-wrap">'+esc(r.shizhengji)+'</div>'+(r.shiluText?'<h3>实录</h3><div style="white-space:pre-wrap">'+esc(r.shiluText)+'</div>':'')+(r.hourenXishuo?'<h3>后人戏说</h3><div style="white-space:pre-wrap">'+esc(r.hourenXishuo)+'</div>':'')+'</section>';
     if(!Array.isArray(GM.shijiHistory))GM.shijiHistory=[]; // arch-ok: fallback record owner preserves the already generated turn when optional presentation fails.
     var index=GM.shijiHistory.findIndex(function(row){return row&&Number(row.turn)===turn;});
-    if(index<0){GM.shijiHistory.push({turn:turn,shizhengji:r.shizhengji,zhengwen:r.zhengwen||r.shizhengji,shilu:r.shiluText||'',szjTitle:r.szjTitle||'',szjSummary:r.szjSummary||'',turnSummary:r.turnSummary||'',houren:r.hourenXishuo||'',playerStatus:r.playerStatus||'',playerInner:r.playerInner||'',personnel:r.personnelChanges||[],suggestions:r.suggestions||[],basis_refs:r.basis_refs||[],edicts:ctx.input.edicts,html:html});index=GM.shijiHistory.length-1;} // arch-ok: one actual main result record, never a fabricated inference or duplicate tick.
+    if(index<0){GM.shijiHistory.push({turn:turn,time:ctx.meta&&ctx.meta.narrativeWindow&&ctx.meta.narrativeWindow.archiveTime,shizhengji:r.shizhengji,zhengwen:r.zhengwen||r.shizhengji,shilu:r.shiluText||'',szjTitle:r.szjTitle||'',szjSummary:r.szjSummary||'',turnSummary:r.turnSummary||'',houren:r.hourenXishuo||'',playerStatus:r.playerStatus||'',playerInner:r.playerInner||'',personnel:r.personnelChanges||[],suggestions:r.suggestions||[],basis_refs:r.basis_refs||[],edicts:ctx.input.edicts,html:html});index=GM.shijiHistory.length-1;} // arch-ok: one actual main result record, never a fabricated inference or duplicate tick.
     return {shijiHtml:GM.shijiHistory[index].html||html,shijiIndex:index,pendingToasts:[],turnData:{}};
   };
 

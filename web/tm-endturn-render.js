@@ -604,7 +604,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   } else {
   GM.shijiHistory.push({
     id: _recordMeta && _recordMeta.id,
-    turn: GM.turn-1, time: getTSText(GM.turn-1),
+    turn: GM.turn-1, time: (recordLineage && recordLineage.archiveTime) || getTSText(GM.turn-1),
     shizhengji: shizhengji, zhengwen: zhengwen,
     playerStatus: playerStatus, playerInner: playerInner,
     turnSummary: _summaryText,
@@ -669,7 +669,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   } catch(_) { _qijuMeta = null; }
   if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({
     id: _qijuMeta && _qijuMeta.id,
-    turn:GM.turn-1,time:getTSText(GM.turn-1),zhengwen:zhengwen,
+    turn:GM.turn-1,time:(recordLineage && recordLineage.archiveTime) || getTSText(GM.turn-1),zhengwen:zhengwen,
     sourceType: 'official_record',
     authorityLevel: 'official_record',
     confidence: 0.72,

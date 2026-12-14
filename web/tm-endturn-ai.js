@@ -2004,7 +2004,7 @@
       } catch(_mtE){ _dbg('[MemTables sc1] fail:', _mtE); }
       // ★ 时间参考块（Phase 4.1 Horae 风格）·防 AI 把"3 天前"说成"昨天"
       var _timeRef = '';
-      try { if (typeof _buildTimeRef === 'function') _timeRef = _buildTimeRef() || ''; } catch(_tr){}
+      try { if (typeof _buildTimeRef === 'function') _timeRef = _buildTimeRef(ctx) || ''; } catch(_tr){}
       // ★ 长期约束（Phase 4.2 ReNovel-AI affects_future 范式）
       var _futureC = '';
       try { if (typeof _mtBuildFuture === 'function') _futureC = _mtBuildFuture() || ''; } catch(_fc){}
@@ -3886,8 +3886,9 @@
           var _filt1d = TM.PerspectiveInfer.filterWorldFactsForSeat(GM, _facts1d, { seat: _persp1d.seat, cast: _persp1d.cast });
           if (_filt1d && _filt1d.filtered) _facts1d = _filt1d.filtered;
         }
-        var _dateText1d = ''; try { _dateText1d = (typeof getTSText === 'function') ? getTSText(GM.turn || 1) : ''; } catch(_) {}
+        var _dateText1d = ''; try { _dateText1d = ctx.meta.narrativeWindow ? '' : (typeof getTSText === 'function') ? getTSText(GM.turn || 1) : ''; } catch(_) {}
         var tp1d = (_persp1d && _persp1d.sc1dBlock ? (_persp1d.sc1dBlock + '【年谱成文专项】\n') : '【实录·时政记专项】\n');
+        if (ctx.meta.narrativeWindow) tp1d += ctx.meta.narrativeWindow.prompt;
         if (TM.EdictOutcomes) tp1d += TM.EdictOutcomes.narrativeFacts(GM, GM.turn);
         if (TM.TurnLedgerFacts && TM.TurnLedgerFacts.playerNarrative) tp1d += TM.TurnLedgerFacts.playerNarrative(GM, GM.turn);
         // 史官成文在主写回之后：把账上实际动了的数目（库存期初与本回合动用、已落账收支、指标、人事、没落地的声明）交给史官
@@ -4047,7 +4048,7 @@
         var _recentSZJ = (p1 && (p1.shizhengji || p1.shizhengji_basis || p1.turn_summary)) ? String(p1.shizhengji || p1.shizhengji_basis || p1.turn_summary).slice(0,1500) : '';
 
         var tp1b = '\u3010\u6587\u4E8B\u00B7\u9E3F\u96C1\u00B7\u4EBA\u9645\u4E92\u52A8\u00B7\u4E13\u9879\u63A8\u6F14\u3011\n';
-        tp1b += '\u672C\u56DE\u5408\uFF1A' + (GM.turn||1) + ' \u00B7 ' + (typeof getTSText==='function'?getTSText(GM.turn):'') + ' \u00B7 \u9996\u90FD\uFF1A' + _capB + '\n';
+        tp1b += '\u672C\u56DE\u5408\uFF1A' + (GM.turn||1) + ' \u00B7 ' + (ctx.meta.narrativeWindow ? ctx.meta.narrativeWindow.prompt : (typeof getTSText==='function'?getTSText(GM.turn):'')) + ' \u00B7 \u9996\u90FD\uFF1A' + _capB + '\n';
         if (_pNameB) tp1b += '\u73A9\u5BB6\u89D2\u8272\uFF1A' + _pNameB + '\uFF08\u4E0D\u5F97\u4F5C\u4E3A npc_interactions.actor\uFF0C\u4E0D\u5F97 autonomous \u4F5C cultural_works\uFF09\n';
         if (_recentSZJ) tp1b += '\n\u3010\u672C\u56DE\u5408\u5DF2\u8BB0\u65F6\u653F\u3011\n' + _recentSZJ + '\n';
         if (_charsBriefB) tp1b += '\n\u3010\u4E3B\u8981\u4EBA\u7269\uFF08\u542B\u4F4D\u7F6E/\u5B98\u804C/\u6D3E\u7CFB/\u7279\u8D28\uFF09\u3011\n' + _charsBriefB + '\n';
@@ -4286,7 +4287,7 @@
         var _pNameC = (P.playerInfo && P.playerInfo.characterName) || '';
 
         var tp1c = '\u3010\u52BF\u529B\u5916\u4EA4\u00B7NPC\u9634\u8C0B\u00B7\u4E13\u9879\u63A8\u6F14\u3011\n';
-        tp1c += '\u672C\u56DE\u5408\uFF1A' + (GM.turn||1) + ' \u00B7 ' + (typeof getTSText==='function'?getTSText(GM.turn):'') + '\n';
+        tp1c += '\u672C\u56DE\u5408\uFF1A' + (GM.turn||1) + ' \u00B7 ' + (ctx.meta.narrativeWindow ? ctx.meta.narrativeWindow.prompt : (typeof getTSText==='function'?getTSText(GM.turn):'')) + '\n';
         if (_recentSZJC) tp1c += '\n\u3010\u672C\u56DE\u5408\u65F6\u653F\u3011\n' + _recentSZJC + '\n';
         if (_facsBriefC) tp1c += '\n\u3010\u975E\u73A9\u5BB6\u52BF\u529B\u3011\n' + _facsBriefC + '\n';
         if (_relsBriefC) tp1c += '\n\u3010\u52BF\u529B\u5173\u7CFB\u5FEB\u7167\u3011\n' + _relsBriefC + '\n亲疏按箭头各记各的。同一事只填一次；faction_updates 只补近况等普通字段，身份、亲疏、战和、盟约、宗藩必须走专用命令。\n';

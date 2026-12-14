@@ -153,16 +153,17 @@
     // 引用规范数据：tm-edict-lifecycle.js 的 EDICT_TYPES/EDICT_STAGES/REFORM_PHASES/RESISTANCE_SOURCES
     // 替代了 2026-04-28 删除的 135 行硬编码死代码（var 提升导致从未生效）
     var tp = '';
+    var period = global.TimeUtils && global.TimeUtils.narrativeWindow && global.TimeUtils.narrativeWindow(ctx);
     var _perspBlock = (typeof TM !== 'undefined' && TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function') ? TM.PerspectiveInfer.buildPromptBlock(GM, { quota: 12 }) : null;
     var _perspFrame = (_perspBlock && !_perspBlock.isSovereign && typeof TM.PerspectiveInfer.promptActionFraming === 'function') ? TM.PerspectiveInfer.promptActionFraming(GM, { seat: _perspBlock.seat }) : null;
     if (_perspBlock && _perspBlock.tpBlock) tp += _perspBlock.tpBlock;
-    if (ctx && ctx.meta && ctx.meta.clockDriven && ctx.meta.clockWindow) {
-      var _cw = ctx.meta.clockWindow;
+    var _cw = ctx && ctx.meta && (ctx.meta.narrativeClockWindow || (ctx.meta.clockDriven && ctx.meta.clockWindow));
+    if (_cw) {
       var _scInfo = _cw.scale || null;
       var _scaleNote = _scInfo && _scInfo.scale === 'light'
         ? '本次属短跨度轻推，聚焦眼下令旨与待办，无需铺陈整月琐事。'
         : (_scInfo && _scInfo.scale === 'medium' ? '本次属中段推演，按实际经过日数详略得当裁决。' : '本次属整月/跨月全推，通盘裁决本段天下与朝政。');
-      tp += '【即时时钟推演窗口】本次推演覆盖自上次推演以来实际经过的 ' + (_cw.elapsedDays || 0) + ' 日（第 ' + (_cw.fromDay || 0) + ' 日 → 第 ' + (_cw.toDay || 0) + ' 日；期间已完成 ' + (_cw.monthlySeq || 0) + ' 次统一 30 日月结，钱粮征支、军工营造与逐日行军均已落账），请按实际 ' + (_cw.elapsedDays || 0) + ' 日跨度裁决本段朝政与天下事，勿按固定回合步长加倍计算。' + _scaleNote + '若需安排未来 30 日内的工程/灾情/到日兑现事项，或改判/撤销未兑现排期，可附可选字段 timeline_schedules:[{action:"schedule"|"reschedule"|"cancel",id?,afterDays?,day?,kind?:"due"|"arrival"|"deadline",title,summary?,basis?:[],payload?:{}}]（不超过 30 日且不快于路程）。\n';
+      tp += '【即时时钟推演窗口】本次推演覆盖自上次推演以来实际经过的 ' + (_cw.elapsedDays || 0) + ' 日（第 ' + (_cw.fromDay || 0) + ' 日 → 第 ' + (_cw.toDay || 0) + ' 日；本局累计月结序号 ' + (_cw.monthlySeq || 0) + '，并非本期次数，钱粮征支、军工营造与逐日行军均已落账），请按实际 ' + (_cw.elapsedDays || 0) + ' 日跨度裁决本段朝政与天下事，勿按固定回合步长加倍计算。' + _scaleNote + '若需安排未来 30 日内的工程/灾情/到日兑现事项，或改判/撤销未兑现排期，可附可选字段 timeline_schedules:[{action:"schedule"|"reschedule"|"cancel",id?,afterDays?,day?,kind?:"due"|"arrival"|"deadline",title,summary?,basis?:[],payload?:{}}]（不超过 30 日且不快于路程）。\n';
     }
     try {
       var _dpv0 = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
@@ -173,7 +174,7 @@
       tp += '  ※ edict_lifecycle_update 必须填 stage·stageProgress(0-1)·nextStageETA(回合数)\n';
       // 各类诏令在本剧本下的真实推演时长（已按 daysPerTurn 自动换算）
       if (typeof EDICT_TYPES !== 'undefined' && typeof getEdictLifecycleTurns === 'function') {
-        tp += '  ※ 本剧本(1 回合=' + _dpv0 + '天)下各类诏令真实推演时长：';
+        tp += '  ※ 诏令期限换算基准(' + _dpv0 + '天/回合，非本期实际跨度)：';
         var _ekeys = Object.keys(EDICT_TYPES);
         var _eparts = [];
         _ekeys.forEach(function(k) {
@@ -372,10 +373,10 @@
     }
 
     // —— 层1: 世界态势（让 AI 先理解当前局势）——
-    tp += "\u7B2C"+GM.turn+"\u56DE\u5408\u3002"+getTSText(GM.turn)+"\n\n";
+    tp += "第"+GM.turn+"回合。"+(period ? period.prompt : getTSText(GM.turn))+"\n\n";
     // 世界态变更摘要（上回合收尾时由 _endTurn_render 压好）——放层1最前，让 AI 先认出战机/危局
-    if (GM._lastTurnDigest) { tp += GM._lastTurnDigest + "\n\n"; }
-    tp += buildAIContext(true); // deepMode=true: 天下大势 + 关键人物 + 核心资源 + 重要关系（完整不截断）
+    if (GM._lastTurnDigest) tp += (period ? '【往期回顾·不得当作本期发生】\n' : '') + GM._lastTurnDigest + "\n\n";
+    tp += buildAIContext(true, period); // deepMode=true: 天下大势 + 关键人物 + 核心资源 + 重要关系（完整不截断）
     if(GM.eraState && GM.eraState.contextDescription) {
       tp += "\u65F6\u4EE3:" + GM.eraState.dynastyPhase + " \u7EDF\u4E00:" + Math.round((GM.eraState.politicalUnity||0)*100) + "% \u96C6\u6743:" + Math.round((GM.eraState.centralControl||0)*100) + "% \u7A33\u5B9A:" + Math.round((GM.eraState.socialStability||0)*100) + "% \u7ECF\u6D4E:" + Math.round((GM.eraState.economicProsperity||0)*100) + "%\n";
       tp += GM.eraState.contextDescription + "\n";
@@ -440,11 +441,11 @@
         + 'ransom赎金{money银两,grain粮石,cloth布匹}、from赎金出处guoku国库/neitang内帑、to回到哪）；赎金付不起的赎不回；没回来的不写。\n';
     })();
     // 季节/时令（增加叙事的时间感）
-    var _dpvSeason = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
+    var _dpvSeason = period ? period.days : _daysPerTurnLocal();
     if (_dpvSeason > 1) {
       var _seasonIdx = 0;
       if (typeof calcDateFromTurn === 'function') {
-        var _diSeason = calcDateFromTurn(GM.turn || 1);
+        var _diSeason = period ? period.to : calcDateFromTurn(GM.turn || 1);
         _seasonIdx = _diSeason.season === '夏' ? 1 : _diSeason.season === '秋' ? 2 : _diSeason.season === '冬' ? 3 : 0;
       } else if (P.time && P.time.startMonth) {
         var _curMonth = ((P.time.startMonth - 1 + Math.floor(((GM.turn - 1) * _dpvSeason) / 30)) % 12) + 1;
@@ -460,14 +461,15 @@
     }
 
     // 时间刻度提示——让AI知道一回合流逝多久，从而合理调整变量变化量
-    var _dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
+    var _dpv = _dpvSeason;
     var _turnDesc = '本回合=' + _dpv + '天';
-    if (_dpv === 1) _turnDesc += '（日级）。变量变化应极小。';
+    if (_dpv === 0) _turnDesc += '。仅处理即时事项，不产生自然增长。';
+    else if (_dpv === 1) _turnDesc += '（日级）。变量变化应极小。';
     else if (_dpv <= 7) _turnDesc += '（周级）。变量变化应很小。';
     else if (_dpv <= 30) _turnDesc += '（月级）。变量变化应为月级幅度。';
     else if (_dpv <= 90) _turnDesc += '（季级）。变量变化应为季度级幅度。';
     else _turnDesc += '（年级）。变量变化应为年度级幅度。';
-    _turnDesc += ' 计算公式：月结算值÷30×' + _dpv + '天。';
+    _turnDesc += _cw ? ' 日拍和月结已落账，切勿重复结算。' : ' 计算公式：月结算值÷30×' + _dpv + '天。';
     if (_turnDesc) {
       tp += '\u3010\u65F6\u95F4\u523B\u5EA6\u3011' + _turnDesc + '\n';
       tp += '  resource_changes\u4E2D\u7684\u6570\u503C\u5E94\u4E0E\u6B64\u65F6\u95F4\u5C3A\u5EA6\u5339\u914D\u3002\u4F8B\u5982\uFF1A\u82E5\u6BCF\u5E74\u7A0E\u6536\u4E3A1000\uFF0C\u6BCF\u56DE\u5408=1\u6708\u5219\u6BCF\u56DE\u5408\u53D8\u5316\u7EA6+83\uFF1B\u82E5\u6BCF\u56DE\u5408=1\u5E74\u5219+1000\u3002\n';
@@ -513,7 +515,7 @@
     }
     // 逐块行军（11-23 同志定乙）：有地块的剧本由 TM.ArmyMarch 写【行军状况】（现在何处、余经哪几块、约几日到），不看移防开关——AI 调的兵也在途
     if (typeof TM !== 'undefined' && TM.ArmyMarch && TM.ArmyMarch.usable(GM)) {
-      var _regionMarchPrompt = TM.ArmyMarch.promptText(GM, (ctx && ctx.meta && ctx.meta.clockDriven) ? { clockWindow: ctx.meta.clockWindow } : undefined);
+      var _regionMarchPrompt = TM.ArmyMarch.promptText(GM, _cw ? { clockWindow: _cw } : undefined);
       if (_regionMarchPrompt) _mechResults.push(_regionMarchPrompt);
     }
     if (typeof TM !== 'undefined' && TM.Timeline && typeof TM.Timeline.promptText === 'function') {
@@ -2423,11 +2425,9 @@
     }
 
     // ── T2: 时间粒度感知 ──
-    var _dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
     var _granLabel = _dpv <= 7 ? '微观（日/周）' : _dpv <= 60 ? '中观（月）' : '宏观（季/年）';
-    var _temporalGranularityFromComposer = (_promptComposer && typeof _promptComposer.buildTemporalGranularity === 'function')
-      ? _promptComposer.buildTemporalGranularity(_dpv)
-      : '';
+    var _temporalGranularityFromComposer = period ? global.TimeUtils.narrativeGranularity(period)
+      : (_promptComposer && typeof _promptComposer.buildTemporalGranularity === 'function' ? _promptComposer.buildTemporalGranularity(_dpv) : '');
     if (_temporalGranularityFromComposer) {
       sysP += _temporalGranularityFromComposer;
     } else {
@@ -2459,7 +2459,7 @@
     }
     // ★ 时空约束（防 AI 用未来史实知识·防 NPC 说还活着的人已死）
     if (typeof _buildTemporalConstraint === 'function') {
-      try { sysP += _buildTemporalConstraint(null); } catch(e){ if(window.TM&&TM.errors) TM.errors.capture(e,'endturn.buildTemporalConstraint'); }
+      try { sysP += _buildTemporalConstraint(null, { narrativeWindow: period }); } catch(e){ if(window.TM&&TM.errors) TM.errors.capture(e,'endturn.buildTemporalConstraint'); }
     }
 
     // ★ 长期行动摘要（aiDigestLongTermActions 生成·完整长期诏书+编年+旅程）

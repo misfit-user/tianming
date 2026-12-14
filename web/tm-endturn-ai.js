@@ -766,6 +766,8 @@
       GM._aiDispatchStats.totalTokens = Number(GM._aiDispatchStats.totalTokens) || 0;
       GM._aiDispatchStats.errors = Number(GM._aiDispatchStats.errors) || 0;
       async function _runSubcall(id, name, minDepth, fn) {
+        var assertMain = id === 'sc1' && TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner;
+        if (assertMain) assertMain(ctx);
         var _depthOrder = {lite:0, standard:1, full:2};
         if (id === 'sc18' && window.TMBattleTurn && window.TMBattleTurn.enabled(GM)) minDepth = 'lite'; // 亲征事件不可被分析深度开关裁掉
         if (_depthOrder[_aiDepth] < _depthOrder[minDepth]) {
@@ -793,6 +795,7 @@
         for (var _attempt = 0; _attempt <= _retries; _attempt++) {
           try {
             await fn();
+            if (assertMain) assertMain(ctx);
             var _elapsed = Date.now() - _start;
             GM._subcallTimings[id] = _elapsed;
             _stats.totalTime += _elapsed;
@@ -812,6 +815,8 @@
             } catch(_diagOkErr) { try { console.warn('[AIDiagnostic] branch ok failed:', _diagOkErr); } catch(_) {} }
             return;
           } catch(_scErr) {
+            // 旧请求连失败通知也不得写到新世界，尤其不能在回滚后重建错误记录。
+            if (assertMain) assertMain(ctx);
             var _errInfo = _formatAIError(_scErr);
             _dbg('[' + name + '] 第' + (_attempt+1) + '次执行失败:', _scErr.message);
             var _terminalError = typeof _aiErrorIsTerminal === 'function' && _aiErrorIsTerminal(_scErr);
@@ -3884,6 +3889,7 @@
         var _dateText1d = ''; try { _dateText1d = (typeof getTSText === 'function') ? getTSText(GM.turn || 1) : ''; } catch(_) {}
         var tp1d = (_persp1d && _persp1d.sc1dBlock ? (_persp1d.sc1dBlock + '【年谱成文专项】\n') : '【实录·时政记专项】\n');
         if (TM.EdictOutcomes) tp1d += TM.EdictOutcomes.narrativeFacts(GM, GM.turn);
+        if (TM.TurnLedgerFacts && TM.TurnLedgerFacts.playerNarrative) tp1d += TM.TurnLedgerFacts.playerNarrative(GM, GM.turn);
         // 史官成文在主写回之后：把账上实际动了的数目（库存期初与本回合动用、已落账收支、指标、人事、没落地的声明）交给史官
         try { if (TM.TurnLedgerFacts) tp1d += TM.TurnLedgerFacts.block(GM, { turn: GM.turn, oldVars: ctx && ctx.input && ctx.input.oldVars, before: _unappliedBeforeSc1 }); } catch (_tlfE) { _dbg('[SC1d] ledger facts fail', _tlfE); }
         tp1d += '你只负责把 SC1 已判定的结构化账本改写为史官文本，不得新增任何事实、数值、死亡、任免、战事或地块变化。\n';
@@ -4772,6 +4778,7 @@
           await afterSc1(ctx);
           ctx.meta.mainWriteback = { ok:true, stage:"complete", turn:GM.turn };
         } catch(_applyCbErr) {
+          if (TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner) TM.Endturn.Validity.assertMainOwner(ctx);
           var _applyMs = Date.now() - _applyStarted;
           var _applyInfo = _formatAIError(_applyCbErr);
           ctx.meta.errors = Array.isArray(ctx.meta.errors) ? ctx.meta.errors : [];
@@ -4801,6 +4808,7 @@
       }
       p1 = ctx.results.sc1 || p1;
       await _runSc1d();
+      if (TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner) TM.Endturn.Validity.assertMainOwner(ctx);
       ['shizhengji','zhengwen'].forEach(function(k){if(p1[k])ctx.record[k]=p1[k];});
       ctx.record.shiluText=p1.shilu_text||ctx.record.shiluText;
       ctx.record.szjTitle=p1.szj_title||ctx.record.szjTitle;

@@ -1,0 +1,851 @@
+{
+  "legacy": {
+    "rejected": [
+      "裁减用度类旨意不产生银两调拨·语义守卫拦截(应降常例支出)"
+    ],
+    "clamped": {
+      "id": "赏赐",
+      "_postingSignature": "[\"guoku\",\"expense\",\"money\",\"赏赐\",\"\",\"\",30000000,false,\"\",null]",
+      "name": "赏赐",
+      "category": "",
+      "sourceTag": "",
+      "sourceName": "",
+      "resource": "money",
+      "amount": 2880000,
+      "reason": "原报 30000000 超账户年流水三倍·压至 2880000",
+      "recurring": false,
+      "_transferPairSuspect": false,
+      "addedTurn": 5,
+      "stopAfterTurn": null,
+      "action": "add",
+      "_clampedFrom": 30000000,
+      "applied": 2880000,
+      "shortfall": 0,
+      "executionStatus": "completed"
+    },
+    "scheduled": {
+      "id": "征收年例",
+      "_postingSignature": "[\"guoku\",\"income\",\"money\",\"征收年例\",\"\",\"\",1200,true,\"\",null]",
+      "name": "征收年例",
+      "category": "",
+      "sourceTag": "",
+      "sourceName": "",
+      "resource": "money",
+      "amount": 1200,
+      "reason": "",
+      "recurring": true,
+      "_transferPairSuspect": false,
+      "addedTurn": 5,
+      "stopAfterTurn": null,
+      "action": "add",
+      "lastSettledTurn": 5,
+      "applied": 0,
+      "shortfall": 0,
+      "executionStatus": "scheduled"
+    },
+    "stopped": {
+      "id": "征收年例",
+      "_postingSignature": "[\"guoku\",\"income\",\"money\",\"征收年例\",\"\",\"\",1200,true,\"\",null]",
+      "name": "征收年例",
+      "category": "",
+      "sourceTag": "",
+      "sourceName": "",
+      "resource": "money",
+      "amount": 1200,
+      "reason": "",
+      "recurring": false,
+      "_transferPairSuspect": false,
+      "addedTurn": 5,
+      "stopAfterTurn": 5,
+      "action": "add",
+      "lastSettledTurn": 5,
+      "applied": 0,
+      "shortfall": 0,
+      "executionStatus": "stopped",
+      "stoppedTurn": 5,
+      "stopReason": ""
+    },
+    "guokuToneitang": [
+      2119988,
+      998
+    ],
+    "neitangToguoku": [
+      2119993,
+      993
+    ],
+    "balances": [
+      [
+        [
+          2119993,
+          7,
+          2880014,
+          0,
+          {
+            "qita": 2,
+            "公库收支": 5
+          },
+          {
+            "其他": 2880009,
+            "内廷转运": 5
+          }
+        ],
+        [
+          18,
+          2,
+          9,
+          0,
+          {
+            "qita": 2
+          },
+          {
+            "其他": 9
+          }
+        ],
+        [
+          0,
+          2,
+          7,
+          2,
+          {
+            "qita": 2
+          },
+          {
+            "其他": 7,
+            "其他_欠": 2
+          }
+        ]
+      ],
+      [
+        [
+          993,
+          7,
+          14,
+          0,
+          {
+            "other": 2,
+            "guokuTransfer": 5
+          },
+          {
+            "宫廷": 9,
+            "接济帑廪": 5
+          }
+        ],
+        [
+          23,
+          2,
+          9,
+          0,
+          {
+            "other": 2
+          },
+          {
+            "宫廷": 9
+          }
+        ],
+        [
+          13,
+          2,
+          9,
+          0,
+          {
+            "other": 2
+          },
+          {
+            "宫廷": 9
+          }
+        ]
+      ],
+      [
+        [
+          93,
+          2,
+          9,
+          0,
+          {
+            "qita": 2
+          },
+          {
+            "其他": 9
+          }
+        ],
+        [
+          18,
+          2,
+          9,
+          0,
+          {
+            "qita": 2
+          },
+          {
+            "其他": 9
+          }
+        ],
+        [
+          13,
+          2,
+          9,
+          0,
+          {
+            "qita": 2
+          },
+          {
+            "其他": 9
+          }
+        ]
+      ]
+    ],
+    "penalties": [
+      [
+        "promotion_unqualified",
+        -6,
+        "甲使 功名浅而骤擢·骤升破格"
+      ],
+      [
+        "promotion_unqualified",
+        -6,
+        "甲使 功名浅而骤擢·骤升破格"
+      ]
+    ],
+    "appointed": {
+      "titles": [
+        [
+          "p",
+          null,
+          null
+        ],
+        [
+          "t",
+          "吏部尚书",
+          3
+        ]
+      ],
+      "seats": [
+        [
+          "p1",
+          "甲使",
+          [
+            {
+              "name": "甲君",
+              "since": 1,
+              "until": 5,
+              "reason": "额满·最老者罢黜"
+            }
+          ],
+          [
+            {
+              "name": "甲使",
+              "joinedTurn": 5,
+              "characterId": "t",
+              "generated": true
+            }
+          ]
+        ],
+        [
+          "p2",
+          null,
+          null,
+          []
+        ]
+      ]
+    },
+    "transferred": {
+      "titles": [
+        [
+          "p",
+          null,
+          null
+        ],
+        [
+          "t",
+          "侍郎",
+          3
+        ]
+      ],
+      "seats": [
+        [
+          "p1",
+          "",
+          [
+            {
+              "name": "甲君",
+              "since": 1,
+              "until": 5,
+              "reason": "额满·最老者罢黜"
+            },
+            {
+              "characterId": "t",
+              "name": "甲使",
+              "until": 5,
+              "reason": "转任"
+            }
+          ],
+          []
+        ],
+        [
+          "p2",
+          "甲使",
+          null,
+          [
+            {
+              "name": "甲使",
+              "joinedTurn": 5,
+              "characterId": "t",
+              "generated": true
+            }
+          ]
+        ]
+      ]
+    },
+    "concurrent": {
+      "titles": [
+        [
+          "p",
+          null,
+          null
+        ],
+        [
+          "t",
+          "侍郎",
+          3
+        ]
+      ],
+      "seats": [
+        [
+          "p1",
+          "甲使",
+          [
+            {
+              "name": "甲君",
+              "since": 1,
+              "until": 5,
+              "reason": "额满·最老者罢黜"
+            },
+            {
+              "characterId": "t",
+              "name": "甲使",
+              "until": 5,
+              "reason": "转任"
+            }
+          ],
+          [
+            {
+              "name": "甲使",
+              "joinedTurn": 5,
+              "characterId": "t",
+              "generated": true
+            }
+          ]
+        ],
+        [
+          "p2",
+          "甲使",
+          null,
+          [
+            {
+              "name": "甲使",
+              "joinedTurn": 5,
+              "characterId": "t",
+              "generated": true
+            }
+          ]
+        ]
+      ]
+    },
+    "retired": {
+      "titles": [
+        [
+          "p",
+          null,
+          null
+        ],
+        [
+          "t",
+          null,
+          3
+        ]
+      ],
+      "seats": [
+        [
+          "p1",
+          "",
+          [
+            {
+              "name": "甲君",
+              "since": 1,
+              "until": 5,
+              "reason": "额满·最老者罢黜"
+            },
+            {
+              "characterId": "t",
+              "name": "甲使",
+              "until": 5,
+              "reason": "转任"
+            },
+            {
+              "characterId": "t",
+              "name": "甲使",
+              "until": 5,
+              "reason": "致仕"
+            }
+          ],
+          []
+        ],
+        [
+          "p2",
+          "",
+          [
+            {
+              "characterId": "t",
+              "name": "甲使",
+              "until": 5,
+              "reason": "致仕"
+            }
+          ],
+          []
+        ]
+      ]
+    },
+    "events": [
+      "财政：内帑「后宫裁减用度」系节流之令·不动帑银·未按 13000000 计调拨",
+      "财政⚠：帑廪「赏赐」报额 30000000 显异常·压至 2880000",
+      "财政：帑廪出银 2880000（赏赐）",
+      "财政：帑廪入银 2（入guokumoney）",
+      "财政：帑廪出银 9（支guokumoney）",
+      "财政：帑廪入粮 2（入guokugrain）",
+      "财政：帑廪出粮 9（支guokugrain）",
+      "财政：帑廪入布 2（入guokucloth）",
+      "财政❗：帑廪不足！支guokucloth请9布，仅拨7，亏2",
+      "财政：内帑入银 2（入neitangmoney）",
+      "财政：内帑出银 9（支neitangmoney）",
+      "财政：内帑入粮 2（入neitanggrain）",
+      "财政：内帑出粮 9（支neitanggrain）",
+      "财政：内帑入布 2（入neitangcloth）",
+      "财政：内帑出布 9（支neitangcloth）",
+      "财政：province:r入银 2（入province:rmoney）",
+      "财政：province:r出银 9（支province:rmoney）",
+      "财政：province:r入粮 2（入province:rgrain）",
+      "财政：province:r出粮 9（支province:rgrain）",
+      "财政：province:r入布 2（入province:rcloth）",
+      "财政：province:r出布 9（支province:rcloth）",
+      "财政：帑廪入银 0（征收年例）·恒年",
+      "财政：帑廪停用年例「征收年例」",
+      "任免：吏部尚书 额满（1人）——甲君 罢",
+      "任免：擢 甲使 为 尚书 · 额满罢 甲君",
+      "清议：言官论 甲使 骤升破格·功名未孚而骤膺重任·物议沸然",
+      "任免：甲使 转任",
+      "任免：擢 甲使 为 侍郎",
+      "清议：言官论 甲使 骤升破格·功名未孚而骤膺重任·物议沸然",
+      "任免：擢 甲使 为 吏部尚书",
+      "任免：甲使 致仕"
+    ],
+    "report": [
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "expense",
+        "resource": "money",
+        "name": "赏赐",
+        "amount": 2880000,
+        "requested": 2880000,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "原报 30000000 超账户年流水三倍·压至 2880000",
+        "turn": 5
+      },
+      {
+        "type": "epitaph",
+        "char": "故人",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "income",
+        "resource": "money",
+        "name": "入guokumoney",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "expense",
+        "resource": "money",
+        "name": "支guokumoney",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "income",
+        "resource": "grain",
+        "name": "入guokugrain",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "expense",
+        "resource": "grain",
+        "name": "支guokugrain",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "income",
+        "resource": "cloth",
+        "name": "入guokucloth",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "expense",
+        "resource": "cloth",
+        "name": "支guokucloth",
+        "amount": 7,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 2,
+        "executionStatus": "partial",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "neitang",
+        "kind": "income",
+        "resource": "money",
+        "name": "入neitangmoney",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "neitang",
+        "kind": "expense",
+        "resource": "money",
+        "name": "支neitangmoney",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "neitang",
+        "kind": "income",
+        "resource": "grain",
+        "name": "入neitanggrain",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "neitang",
+        "kind": "expense",
+        "resource": "grain",
+        "name": "支neitanggrain",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "neitang",
+        "kind": "income",
+        "resource": "cloth",
+        "name": "入neitangcloth",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "neitang",
+        "kind": "expense",
+        "resource": "cloth",
+        "name": "支neitangcloth",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "province:r",
+        "kind": "income",
+        "resource": "money",
+        "name": "入province:rmoney",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "province:r",
+        "kind": "expense",
+        "resource": "money",
+        "name": "支province:rmoney",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "province:r",
+        "kind": "income",
+        "resource": "grain",
+        "name": "入province:rgrain",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "province:r",
+        "kind": "expense",
+        "resource": "grain",
+        "name": "支province:rgrain",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "province:r",
+        "kind": "income",
+        "resource": "cloth",
+        "name": "入province:rcloth",
+        "amount": 2,
+        "requested": 2,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "province:r",
+        "kind": "expense",
+        "resource": "cloth",
+        "name": "支province:rcloth",
+        "amount": 9,
+        "requested": 9,
+        "annualAmount": 0,
+        "recurring": false,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "completed",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "add",
+        "target": "guoku",
+        "kind": "income",
+        "resource": "money",
+        "name": "征收年例",
+        "amount": 0,
+        "requested": 1200,
+        "annualAmount": 1200,
+        "recurring": true,
+        "transferPairSuspect": false,
+        "shortfall": 0,
+        "executionStatus": "scheduled",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "fiscal_adj",
+        "action": "stop",
+        "target": "guoku",
+        "kind": "income",
+        "resource": "money",
+        "name": "征收年例",
+        "amount": 0,
+        "requested": 0,
+        "annualAmount": 1200,
+        "recurring": false,
+        "shortfall": 0,
+        "executionStatus": "stopped",
+        "reason": "",
+        "turn": 5
+      },
+      {
+        "type": "appointment",
+        "action": "transfer",
+        "charName": "甲使",
+        "position": "侍郎",
+        "turn": 5
+      }
+    ]
+  },
+  "native": {
+    "guoku": 7,
+    "neitang": 0,
+    "accounts": [
+      [
+        "fa",
+        0
+      ],
+      [
+        "fb",
+        7
+      ]
+    ],
+    "positions": [
+      {
+        "id": "office-b",
+        "authorityFactionId": "fb",
+        "positions": [
+          {
+            "id": "pos-b",
+            "holderId": "cb",
+            "name": "执事",
+            "salaryPayments": [],
+            "actualHolders": [
+              {
+                "characterId": "cb",
+                "generated": true,
+                "name": "同名君主"
+              }
+            ],
+            "holder": "同名君主",
+            "additionalHolders": [],
+            "additionalHolderIds": []
+          }
+        ]
+      }
+    ]
+  }
+}

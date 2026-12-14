@@ -177,6 +177,7 @@ function _endTurn_saveSnapshot(ctx) {
   var _endturnSaveLoadGen = (typeof window !== 'undefined' && window._tmLoadGen) || 0;
   var _endturnSaveTurn = GM.turn;
   var _endturnSaveSid = GM.sid;
+  var _saveCampaign = GM._campaignId, _saveTimeline = GM._timelineId;
   var _endturnSavePreId = (typeof window !== 'undefined' && window._tmActivePreEndturnSnapshotId) || '';
   var _endturnSaveStillCurrent = function() {
     var _liveGen = (typeof window !== 'undefined' && window._tmLoadGen) || 0;
@@ -184,6 +185,7 @@ function _endTurn_saveSnapshot(ctx) {
     return GM === _endturnSaveGM && P === _endturnSaveP
       && _liveGen === _endturnSaveLoadGen
       && GM.turn === _endturnSaveTurn && GM.sid === _endturnSaveSid
+      && GM._campaignId === _saveCampaign && GM._timelineId === _saveTimeline
       && (!_livePreId || _livePreId === _endturnSavePreId);
   };
   _endTurn_startPostTurnMemorySave(ctx, _endturnSaveStillCurrent, _endturnSaveTurn);
@@ -298,7 +300,9 @@ function _endTurn_saveSnapshot(ctx) {
         catch (_) { /* The verified canonical slots remain authoritative if a UI marker cannot be persisted. */ }
       };
       var _autoWriteOptions = {
-        writeGuard: _endturnSaveStillCurrent,
+        writeGuard: function() {
+          return _endturnSaveStillCurrent() && !(ctx.signal || ctx.meta.signal || {}).aborted;
+        },
         onCommitted: _acceptCommit,
         turnPublishReceipt: ctx.meta.stagedTurnData || null
       };
@@ -533,8 +537,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   // 史记弹窗·御览分卷组装（tm-endturn-shiji-compose.js·2026-07-06 重做）——
   // 组装为纯函数（读 GM/P·零写入）·素材已经上方 _unescNarr 清洗+死亡过滤·副作用（digest/风闻/落账/存档）全留本函数
   if (TM.EdictOutcomes) { TM.EdictOutcomes.receive(GM,{edict_feedback:[]},edicts||{},GM.turn-1,[]); TM.EdictOutcomes.finalizeTurn(GM,GM.turn-1); }
-  var shijiHtml = (typeof _composeShijiHtml === 'function')
-    ? _composeShijiHtml({
+  var reportError = null, shijiHtml;
+  var reportData = {
         turn: GM.turn-1,
         edictReports: TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
         shizhengji: shizhengji,
@@ -547,8 +551,10 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
         szjSummary: szjSummary,
         personnelChanges: personnelChanges,
         hourenXishuo: hourenXishuo
-      })
-    : '<div style="padding:1rem;line-height:1.8;white-space:pre-wrap;">' + escHtml(shizhengji || turnSummary || '') + '</div>';
+      };
+  try { if (typeof _composeShijiHtml === 'function') shijiHtml = _composeShijiHtml(reportData); }
+  catch (error) { reportError = error; }
+  if (!shijiHtml) shijiHtml = '<div style="padding:1rem;line-height:1.8;white-space:pre-wrap;">' + escHtml(shizhengji || turnSummary || '') + '</div>';
 
   // shijiHistory存完整HTML + 所有结构化字段（供史记回顾和后续兼容）
   var _fullHtml = shijiHtml;
@@ -778,6 +784,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
 
   return {
     shijiHtml: shijiHtml,
+    reportError: reportError,
     shijiIndex: GM.shijiHistory.length - 1,
     pendingToasts: _pendingToasts,
     turnData: turnData,

@@ -128,8 +128,10 @@ function _postTurnCourtChoose(openCourt) {
   if (openCourt) {
     // 并发：启动 endTurn 主流程（不 await·让 AI 在后台跑）
     _endTurnInternal({ postTurnCourt: true });
+    var courtWorld = GM, modal = GM._pendingShijiModal, generation = globalThis._tmLoadGen || 0;
     // 同时开朝——先打开 chaoyi-modal 再直跳常朝准备
     setTimeout(function(){
+      if (GM !== courtWorld || GM._pendingShijiModal !== modal || !GM._isPostTurnCourt || generation !== (globalThis._tmLoadGen || 0)) return;
       try {
         // 朔朝·直接走 v3 _cc3_open（与早朝完全一致流程·区别仅在 GM._isPostTurnCourt 标志触发的标题/时间/system prompt）
         // 频次记录（post-turn 不受 in-turn 限制·_cc3_open 内有 _isPostTurnCourt 判定跳过频率闸）
@@ -145,7 +147,7 @@ function _postTurnCourtChoose(openCourt) {
         if (typeof CY !== 'undefined') { CY.mode = 'changchao'; CY.topic = ''; }
         // 4) 添加底栏进度 banner
         if (typeof _showPostTurnCourtBanner === 'function') _showPostTurnCourtBanner();
-      } catch(_e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_e, 'postTurnCourt] openFailed:') : console.error('[postTurnCourt] openFailed:', _e); }
+      } catch(_e) { _onPostTurnCourtEnd(); (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_e, 'postTurnCourt] openFailed:') : console.error('[postTurnCourt] openFailed:', _e); }
     }, 200);
   } else {
     // 不开朝——直接跑 endTurn，显示加载条
@@ -193,7 +195,10 @@ function _hidePostTurnCourtBanner() {
 
 function _finishPostTurnCourtState() {
   GM._isPostTurnCourt = false;
-  if (GM._pendingShijiModal) GM._pendingShijiModal.courtDone = true;
+  if (GM._pendingShijiModal) {
+    GM._pendingShijiModal.courtDone = true;
+    GM._pendingShijiModal.deferredPhase5 = null;
+  }
 }
 
 // 朝会结束时调用——先完成关键收官/原子存档/commit，再弹史记并放行其他模态。
@@ -214,27 +219,36 @@ async function _onPostTurnCourtEnd() {
     showLoading('\u65F6\u79FB\u4E8B\u53BB', 50);
     return;
   }
+  var courtWorld = GM, courtSettings = typeof P !== 'undefined' && P, courtGen = globalThis._tmLoadGen || 0;
+  var modal = GM._pendingShijiModal, campaign = GM._campaignId, timeline = GM._timelineId;
+  function ownsCourt() {
+    return GM === courtWorld && courtSettings === (typeof P !== 'undefined' && P) &&
+      GM._pendingShijiModal === modal && courtGen === (globalThis._tmLoadGen || 0) &&
+      campaign === GM._campaignId && timeline === GM._timelineId;
+  }
   var _deferredPhase5 = GM._pendingShijiModal.deferredPhase5;
   GM._pendingShijiModal.payload = null;
   GM._pendingShijiModal.aiReady = false;
-  GM._pendingShijiModal.deferredPhase5 = null;
 
   // 收官状态与记录仍属于同一个回合事务；先保持队列模式，完成关键结算、原子存档与 commit，
   // 再由共享事务入口显示史记。任何记录落账失败都不得伪装成 UI 故障。
   GM._pendingShijiModal.courtDone = false; // 假装朝会还在
   if (typeof _deferredPhase5 === 'function') {
-    try { await _deferredPhase5(); }
+    try { if (await _deferredPhase5() === false) return; }
     catch(_ph5){
+      if (!ownsCourt()) return;
       (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_ph5, 'postTurnCourt] deferredPhase5:') : console.warn('[postTurnCourt] deferredPhase5:', _ph5);
-      try { if (typeof toast === 'function') toast('回合收官失败，已回滚到推演前；请检查存储空间后重试'); } catch (_) {}
+      try { if (typeof toast === 'function') toast('回合收官失败，请查看存档状态与耗时诊断。'); } catch (_) {}
       _finishPostTurnCourtState();
       return;
     }
   }
 
+  if (!ownsCourt()) return;
   // 收官：恢复正常状态 + 延迟 1s 后按队列依次弹出其他模态（给用户看史记的时间）
   _finishPostTurnCourtState();
   setTimeout(function(){
+    if (!ownsCourt()) return;
     try { if (typeof _flushPostTurnModalQueue === 'function') _flushPostTurnModalQueue(); } catch(_fq){ (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_fq, 'postTurnCourt] flush:') : console.warn('[postTurnCourt] flush:', _fq); }
   }, 1000);
 }

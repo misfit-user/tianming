@@ -1312,6 +1312,9 @@ function _wtConfirmPending() {
     }
   } catch (_wtWE) {}
   var sysMsg = '';
+  // 只向做出这次变更的视角提供来由，避免同回合切换角色后泄露。
+  var _wtActor = window.TM && TM.Player && TM.Player.getCharacter && TM.Player.getCharacter(GM);
+  if (_wtActor && _wtActor.id) dir._wentianActorId = _wtActor.id;
   var operationReceipts = Array.isArray(p.operations) && p.operations.length && typeof TM!=='undefined' && TM.WentianAgent ? TM.WentianAgent.applyOperations(p) : [];
   if (operationReceipts.length) {
     dir.operations=p.operations;dir.operationReceipts=operationReceipts;

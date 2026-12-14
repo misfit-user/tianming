@@ -147,13 +147,21 @@ async function directProducerChecks() {
   assert(recall.text.includes('甲署'), 'real queryOfficeDetail receives a department actually present in its source');
   console.log('PASS actual office-recall producer, tool JSON parser and read-only query consumer');
 
-  const stages = fs.readFileSync(path.join(web, 'tm-endturn-apply-stages.js'), 'utf8');
-  const start = stages.indexOf('        try {', stages.indexOf('// 辅臣拟议·AI 生成'));
-  const end = stages.indexOf('        // 空体奏疏兜底:', start);
-  assert(start > 0 && end > start);
+  // Run the whole reconciliation stage: its local guards belong to the live turn.
+  d.EndTurnHooks = { register() {}, registerFragment() {} };
+  d.GameHooks = { on() {} };
+  d._$ = d.document.createElement;
+  d.load('tm-endturn-core.js'); d.load('tm-endturn-validity.js'); d.load('tm-endturn-apply-stages.js');
   const originalText = '测试地方材料尚待核处，有司仅报已收到陈情，未曾核准拨款或认定查明。';
   d.GM.memorials = [{ from: '甲代表', type: '民情', title: '待核材料', text: originalText, content: originalText, status: 'pending', _needsAiBody: true, _minxinPressureCandidate: { regionName: '测试地域', className: '测试群体', true: 32, perceived: 36 } }];
-  await vm.runInContext('(async function(){' + stages.slice(start, end) + '})()', d);
+  const start = requests.length;
+  const transaction = d._tmCaptureEndTurnTransaction();
+  await d.TM.Endturn.AI.apply.stages._applyCore_reconcile({
+    meta: { transaction }, results: { sc1: { shizhengji: originalText } }
+  });
+  assert.equal(requests.length - start, 2, 'both memorial producers reached the model');
+  assert.match(requests[start].prompt, /【辅臣拟议】/);
+  assert.match(requests[start + 1].prompt, /【奏疏代拟】/);
   assert.equal(d.GM.memorials[0].text, originalText);
   assert.equal(d.GM.memorials[0]._aiBodyDone, true);
   assert.equal(d.GM.memorials[0].status, 'pending');

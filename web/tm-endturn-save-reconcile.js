@@ -14,7 +14,24 @@
     job.confirmedOutcome = outcome;
     job.checking = true;
     try {
-      if (outcome.outcome === 'committed') {
+      if (job.pre && (outcome.outcome === 'committed' || outcome.outcome === 'aborted')) {
+        // 只写了点击恢复点，尚未开始推演。核实原写入后恢复点击现场，不自动补跑、也不写最终双槽。
+        if (outcome.outcome === 'committed') {
+          var pre = await db.load('pre_endturn'), click = job.txn.captureSession.preEndturnState;
+          if (!current(job) || !pre || !click || !click._preEndturn || click._preEndturn.snapshotId !== job.pre ||
+              JSON.stringify(pre.gameState) !== JSON.stringify(click)) throw new Error('恢复点与本次点击不一致');
+          var marker = JSON.parse(root.localStorage.getItem('tm_pre_endturn_mark') || 'null');
+          if (marker && marker.snapshotId === job.pre && marker.turn === job.turn) {
+            marker.commitState = 'committed'; marker.committedAt = Date.now();
+            root.localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(marker));
+          }
+        }
+        if (!job.acknowledged && !db.acknowledgeWriteOutcome(job.id)) throw new Error('还有其他未确认写入，不能解除保护');
+        job.acknowledged = true;
+        job.txn.saveWriteUnconfirmed = false;
+        if (!root._tmRollbackEndTurnTransaction(job.txn, new Error('推演前恢复点写入已核对，尚未推演'))) throw new Error('恢复点击现场失败');
+        last = { state: 'prepared-only', restored: true, outcome: outcome.outcome };
+      } else if (outcome.outcome === 'committed') {
         var payload = job.ctx.meta.canonicalWorldPayload;
         if (!payload || typeof payload.json !== 'string') throw new Error('没有完整待提交状态，不能自动采用磁盘结果');
         var slots = await Promise.all(['autosave','slot_0'].map(function(id) { return db.load(id); }));
@@ -34,12 +51,14 @@
         job.txn.saveWriteUnconfirmed = false; job.ctx.meta.saveWriteUnconfirmed = false;
         if (!root._tmRollbackEndTurnTransaction(job.txn, new Error('已确认原写事务中止'))) throw new Error('事务已中止，但恢复原世界失败');
         last = { state: 'aborted', restored: true };
+      } else return status();
+      if (last.restored) {
         var doc = root.document, button = doc && (doc.getElementById('btn-end') || doc.getElementById('btn-end-turn'));
         if (button) { button.textContent = '\u9759\u5F85\u65F6\u53D8'; button.style.opacity = '1'; }
-        if (typeof root._tmRequestEndTurnDesktopAutoSaveFlush === 'function') root._tmRequestEndTurnDesktopAutoSaveFlush('save-abort-reconciled');
-      } else return status();
+        if (typeof root._tmRefreshEndTurnButtonState === 'function') root._tmRefreshEndTurnButtonState();
+      }
       if (job.dispose) job.dispose(); active = null;
-      try { if (typeof root.toast === 'function') root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : '已确认写事务中止并恢复原世界，可以重试。'); } catch (_) {}
+      try { if (typeof root.toast === 'function') root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。'); } catch (_) {}
     } catch (e) {
       if (job.txn.committed) { if (job.dispose) job.dispose(); active = null; last = { state: 'committed-display-pending', verifiedSlots: 2 }; return status(); }
       if (!job.txn.canonicalSaveReceipt && !job.txn.rolledBack) { job.txn.saveWriteUnconfirmed = true; job.ctx.meta.saveWriteUnconfirmed = true; }
@@ -49,8 +68,8 @@
   }
   function watch(ctx, txn, error) {
     if (active && active.dispose) active.dispose();
-    if (!ctx || !txn || !error || !error.storageOperationId || !(root.TM_SaveDB && root.TM_SaveDB.whenWriteSettled)) return false;
-    var job = { ctx: ctx, txn: txn, id: error.storageOperationId, gm: root.GM, p: root.P, generation: root._tmLoadGen || 0, turn: root.GM.turn, world: [root.GM._campaignId, root.GM._timelineId].join('|'), checking: false };
+    if (!txn || (!ctx && !txn.pendingPreSnapshotId) || !error || !error.storageOperationId || !(root.TM_SaveDB && root.TM_SaveDB.whenWriteSettled)) return false;
+    var job = { ctx: ctx || {meta:{}}, pre: txn.pendingPreSnapshotId, txn: txn, id: error.storageOperationId, gm: root.GM, p: root.P, generation: root._tmLoadGen || 0, turn: root.GM.turn, world: [root.GM._campaignId, root.GM._timelineId].join('|'), checking: false };
     active = job; last = { state: 'awaiting-terminal-event' };
     job.dispose = root.TM_SaveDB.whenWriteSettled(job.id, function() { check(); });
     return true;

@@ -118,7 +118,9 @@ const revoltCaseModules=['tm-revolt-cases.js','tm-revolt-rising.js','tm-revolt-g
 revoltCaseModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-authority-complete.js'),'revolt cases load after the authority engines');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-person.js'),'revolt cases load after the person entity');});
 assert(scriptNames.indexOf('tm-map-circuits.js')<scriptNames.indexOf('phase8-formal-map-dossier.js'),'circuit data layer precedes the map dossier that reads it');
 // 势力旧账：只登记确实新增的消费者；沿用完整计数和逐份检查，不给任意多载留空位。
-const factionLedgerModules=['tm-faction-perspective.js','tm-faction-war-events.js','tm-vassal-ledger.js'];
+const factionLedgerModules=['tm-faction-perspective.js','tm-faction-war-events.js','tm-vassal-ledger.js','tm-faction-books.js','tm-faction-offices.js'];
+assert(scriptNames.indexOf('tm-faction-books.js')>scriptNames.indexOf('tm-utils.js'),'faction book reader follows utilities');
+assert(scriptNames.indexOf('tm-faction-offices.js')<scriptNames.indexOf('tm-office-system.js'),'faction office queries precede office restoration');
 assert.strictEqual(scriptNames.indexOf('tm-vassal-ledger.js')+1,scriptNames.indexOf('tm-feudal.js'),'宗藩账紧邻写口，按序只装一次');
 factionLedgerModules.forEach(name=>assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once'));
 assert.strictEqual(scriptNames.indexOf('tm-faction-perspective.js'),scriptNames.indexOf('tm-relations.js')+1,'observer view follows the canonical ledger');

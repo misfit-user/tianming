@@ -1,16 +1,33 @@
 'use strict';
 const assert=require('assert/strict');
-const {writer,baseGM,load,read,mainContext,vm,run}=require('./lib-player-error-regression');
+const {writer,baseGM,load,read,mainContext,extracted,vm,run}=require('./lib-player-error-regression');
 const tests=[];const test=(name,fn)=>tests.push({name,fn});
+function ownedMain() {
+ const c=mainContext();
+ load(c,'tm-endturn-validity.js');
+ extracted(c,'tm-endturn-core.js',['_tmCaptureEndTurnObject','_tmCaptureEndTurnTransaction','_tmEndTurnTransactionCurrent']);
+ c.ctx.meta.transaction=c._tmCaptureEndTurnTransaction();
+ return c;
+}
 test('actual SC1 application failure remains visible while completed main generation can commit',async()=>{
- const c=mainContext();c.p1={shizhengji:'甲已升任，但实际尚未落账。',zhengwen:'完整正文',char_updates:[]};
+ const c=ownedMain();c.p1={shizhengji:'甲已升任，但实际尚未落账。',zhengwen:'完整正文',char_updates:[]};
  c.afterSc1=async()=>{const e=Error('fixture write failure');e.code='ai-writeback-preflight-failed';e.writebackFailures=[{field:'char_updates'}];throw e;};
  const src=read('tm-endturn-ai.js'),a=src.indexOf('      if (typeof afterSc1 === "function") {'),b=src.indexOf('      }); // end Sub-call 1 _runSubcall',a);
  assert(a>=0&&b>a);await assert.rejects(vm.runInContext('(async()=>{'+src.slice(a,b)+'})()',c),e=>e.code==='ai-writeback-preflight-failed');
- load(c,'tm-endturn-validity.js');const out=c.TM.Endturn.Validity.validateBeforeCommit({results:{sc1:c.p1,aiResult:{shizhengji:'已升任',zhengwen:'完整'}}});assert.equal(out.ok,true);assert(out.warnings.some(w=>w.includes('尚未落账')));
+ assert.equal(c.ctx.meta.mainWriteback.stage,'failed');
+ const out=c.TM.Endturn.Validity.validateBeforeCommit({results:{sc1:c.p1,aiResult:{shizhengji:'已升任',zhengwen:'完整'}}});assert.equal(out.ok,true);assert(out.warnings.some(w=>w.includes('尚未落账')));
 });
 test('SC1 wrapper never swallows a preflight or non-transport application failure',async()=>{
- const c=mainContext();for(const code of ['ai-writeback-preflight-failed','ai-writeback-atomic-failed','OTHER_APPLY'])await assert.rejects(c._runSubcall('sc1','主推演','lite',async()=>{const e=Error('failure');e.code=code;throw e;}),e=>e.code===code);
+ const c=ownedMain();for(const code of ['ai-writeback-preflight-failed','ai-writeback-atomic-failed','OTHER_APPLY'])await assert.rejects(c._runSubcall('sc1','主推演','lite',async()=>{const e=Error('failure');e.code=code;throw e;}),e=>e.code===code);
+});
+test('a late SC1 failure cannot record diagnostics in a restored world',async()=>{
+ const c=ownedMain();
+ await assert.rejects(c._runSubcall('sc1','主推演','lite',async()=>{
+   c._tmLoadGen=1;
+   throw Error('late apply');
+ }),e=>e.code==='AI_STALE_WORLD');
+ assert.equal(c.GM._aiDispatchStats.errors,0);
+ assert.equal(c.GM._subcallTimings.sc1,undefined);
 });
 test('missing writeback receipt is deferred but missing or fabricated main generation still fails',()=>{
  const c=mainContext();load(c,'tm-endturn-validity.js');const validate=c.TM.Endturn.Validity.validateBeforeCommit;

@@ -732,6 +732,8 @@
   ns.routeFactionEventWar = _tmRouteFactionEventWar;
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
+    var checkMain = TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner;
+    if (checkMain) checkMain(ctx);
     var _applyStart = Date.now();
     var p1 = ctx.results.sc1 || null;
     var submittedBattle = p1 && p1.battleResult; // 即使预检剔掉战果，也不从同批改军偷扣。
@@ -763,9 +765,11 @@
           if (TM.BuildingOrders) ctx.apply.buildingReceipts = TM.BuildingOrders.apply(GM, P, ctx.input.buildingOrders, p1, false);
           var _officePlan = typeof _offPlayerAppointmentPlan === 'function' && _offPlayerAppointmentPlan(GM);
           await ns.stages._applyCore_reconcile(ctx, _officePlan);
+          if (checkMain) checkMain(ctx);
           p1 = ctx.results.sc1 || p1; // Use the detached, revalidated repair for every remaining consumer.
           if (buildingTransaction) buildingTransaction.commit();
         } catch (buildingApplyError) {
+          if (checkMain) checkMain(ctx);
           if (buildingTransaction) buildingTransaction.rollback();
           throw buildingApplyError;
         }
@@ -1544,6 +1548,8 @@
           p1.current_issues_update.forEach(function(iu) {
             if (!iu.action) return;
             if (iu.action === 'add' && iu.title) {
+              var _issues = global.TM && global.TM.MemoryIssueGovernance;
+              if (_issues && _issues.repeatedBrief && _issues.repeatedBrief(GM, iu)) return;
               var _issueMeta = _normalizeIssueUpdate(iu, null);
               var newIssue = {
                 id: 'issue_' + Date.now() + '_' + Math.floor(Math.random() * 1000),

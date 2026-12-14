@@ -1852,7 +1852,7 @@
   // 功名近账：记一笔功名升降/功绩事由（玩家可见谁因何升降·tick 被动积累不记·避免淹没）
   function recordMeritChange(ch, delta, reason, kind) {
     if (!ch || !ch.name) return;
-    var d = Math.round(delta || 0);
+    var d = num(delta); // 功名可以有小数；近账记实数，不把扣清的尾数舍掉
     if (!d && !reason) return;
     var G = (typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this)).GM;
     var turn = (G && G.turn) || 0;
@@ -1868,8 +1868,31 @@
   }
 
   // 近期功绩缓冲：政绩事件累加（驱动 tickVirtueMerit 持续小涨数回合·tick 衰减）·激活原死字段 _recentAchievements·不直接改 merit（由 tick 体现·防双计）
+  // 缓冲上限防滚雪球；导出给裁判的写口（记功照它说「到上限为止」「已满、没有改动」）
+  var ACHIEVEMENT_CAP = 40;
+  // 老存档允许十进制数字字符串；空串、null、坏数不能当成 0 继续记账。未设过的字段照初始化规则另算。
+  function meritNumber(raw) {
+    if (typeof raw === 'string' && /^[+]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(raw.trim())) raw = Number(raw);
+    return typeof raw === 'number' && isFinite(raw) && raw >= 0 && raw <= Number.MAX_SAFE_INTEGER ? raw : null;
+  }
+  function meritBalance(ch) {
+    var r = ch.resources;
+    if (r != null && (typeof r !== 'object' || Array.isArray(r))) return null;
+    if (r && Object.prototype.hasOwnProperty.call(r, 'virtueMerit')) return meritNumber(r.virtueMerit);
+    if (ch.virtueMeritInit != null) return meritNumber(ch.virtueMeritInit);
+    return meritNumber(_inferInitialVirtue(ch));
+  }
+  function achievementBalance(ch) {
+    return Object.prototype.hasOwnProperty.call(ch, '_recentAchievements') ? meritNumber(ch._recentAchievements) : 0;
+  }
   function addAchievement(ch, amount, reason, evidence) {
-    if (!ch || !(amount > 0)) return;
+    amount = meritNumber(amount);
+    if (!ch || !(amount > 0)) return false;
+    var before = achievementBalance(ch), merit = meritBalance(ch);
+    if (before == null || merit == null) return false;
+    var after = Math.min(ACHIEVEMENT_CAP, before + amount);
+    // 正式回合的功绩也是任期凭证：满额时仍查重、留出处，缓冲实增为 0；裁判不落满额，见 landMeritChange。
+    if (after < before) return false;
     evidence=evidence || {};
     var world=global.GM || {}, hs=global.TM && global.TM.OfficeHolderState;
     var eventId=String(evidence.eventId || evidence.actionId || evidence.operationId || evidence.id || ('legacy:'+JSON.stringify([world.turn,ch.id || ch.name,reason,amount])));
@@ -1877,10 +1900,12 @@
     if(ch._achievementEvidence.some(function(e){return e.eventId===eventId;})) return false;
     if(evidence.outcome && evidence.outcome!=='success' && evidence.outcome!=='completed') return false;
     var assignment=hs && hs.select(world,ch,evidence);
-    var receipt={kind:'achievement',eventId:eventId,characterId:ch.id,turn:world.turn,reason:reason || '近期功绩',outcome:'success',amount:amount};
+    var receipt={kind:'achievement',eventId:eventId,characterId:ch.id,turn:world.turn,reason:reason || '近期功绩',outcome:'success',amount:after - before};
+    if (before + amount > ACHIEVEMENT_CAP) receipt.requestedAmount = amount;
     if(assignment) {receipt.positionId=assignment.positionId;receipt.appointmentId=assignment.appointmentId;}
     ensureCharResources(ch);
-    ch._recentAchievements = Math.min(40, (ch._recentAchievements || 0) + amount); // 缓冲上限防滚雪球
+    ch.resources.virtueMerit = merit;
+    ch._recentAchievements = after;
     recordMeritChange(ch, 0, reason || '近期功绩', 'achievement');
     ch._achievementEvidence.push(receipt);
     if(ch._meritLog && ch._meritLog.length) Object.assign(ch._meritLog[ch._meritLog.length-1],receipt);
@@ -1888,11 +1913,21 @@
   }
 
   // 贤能变更（功名直接升降·记近账）
-  function adjustVirtueMerit(ch, delta, reason) {
+  function adjustVirtueMerit(ch, delta, reason, opts) {
+    if (!ch || !Number.isFinite(delta)) return null;
+    var before = meritBalance(ch);
+    if (before == null || before + delta > Number.MAX_SAFE_INTEGER) return null;
+    var after = Math.max(0, before + delta);
+    // 只有旧回合的首次记过（原先没有功名字段）沿用失职表记账。其他入口及已记功名的一律按实变。
+    var legacy = opts && opts.legacyFirstFailure && delta < 0 && before === 0 &&
+      ch.virtueMeritInit == null && !Object.prototype.hasOwnProperty.call(ch.resources || {}, 'virtueMerit');
+    var posted = legacy ? delta : after - before;
+    if (!posted) return 0;
     ensureCharResources(ch);
-    ch.resources.virtueMerit = Math.max(0, (ch.resources.virtueMerit || 0) + delta);
+    ch.resources.virtueMerit = after;
     updateVirtueStage(ch);
-    recordMeritChange(ch, delta, reason);
+    recordMeritChange(ch, posted, reason);
+    return posted;
   }
 
   // ═════════════════════════════════════════════════════════════
@@ -1928,8 +1963,11 @@
     applyFameEvent: applyFameEvent,
     FAME_EVENTS: FAME_EVENTS,
     tickCharVariableLinkages: tickCharVariableLinkages,
+    meritBalance: meritBalance,
+    achievementBalance: achievementBalance,
     adjustVirtueMerit: adjustVirtueMerit,
     addAchievement: addAchievement,
+    ACHIEVEMENT_CAP: ACHIEVEMENT_CAP,
     recordMeritChange: recordMeritChange,
     CLASS_PARAMS: CLASS_PARAMS,
     VIRTUE_STAGES: VIRTUE_STAGES,

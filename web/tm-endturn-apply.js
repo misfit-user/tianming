@@ -790,6 +790,201 @@
     return '不认得的 action';
   }
   ns.landTitleChange = _tmLandTitleChange;
+  // 功名出身（推演两分·推2b-3 人物六，从回写里原样抽出 gongming_grants 那段）：过回合的回写照旧逐条调它；裁判的写口「人物」（授出身、加衔）
+  //   经落账器在一次原子写里调它（设 _landGongmingGrants，web/modules/ai-change-applier/reconcile.js）。一条一件：action 是 honor 的加衔
+  //   （出身那本 TMGongming.addHonor，叠在原有的出身上）；是五种预设之一的授出身（grantPreset：menyin 荫叙、nazi 捐纳例监、junggong 录军功、
+  //   lijin 吏员升流、enci 特赐进士出身；整份换成新的出身，tier 写等第）。落了回 true，没落回一句话（回写照旧不管：出错一声不响）。
+  //   过回合照旧：玩家所扮的人不改（大事记记一条「已过滤」），照名字认人。
+  //   how.referee：裁判的写口那条路——照 characterId 认人（没编号的照全名、要只有一个叫这个的），不照名字模糊找；玩家所扮的人照落
+  //   （出身是别人授的，不是他自己定的）；授出身留着身上原有的荣衔（过回合照旧整份换掉，荣衔丢了，旧毛病交人物旧账）
+  var _TM_GONGMING_ACT_LABEL = { menyin: '荫叙', nazi: '捐纳例监', junggong: '录军功', lijin: '吏员升流', enci: '特赐进士出身' };
+  function _tmLandGongmingGrant(gg, how) {
+    how = how || {};
+    if (!gg || !gg.name || !gg.action) return '缺人或 action';
+    if (!global.TMGongming) return '出身那本没装上';
+    var _gmPName = (P.playerInfo && P.playerInfo.characterName) || '';
+    if (!how.referee && _gmPName && gg.name === _gmPName) { addEB('过滤', 'AI 试图改君上功名出身，已过滤'); return '玩家所扮的人，过回合不改'; }
+    var _gch = how.referee ? _tmRefereeChar(gg.characterId, gg.name) : ((typeof findCharByName === 'function') ? findCharByName(gg.name) : null);
+    if (!_gch) return '认不出人';
+    try {
+      if (gg.action === 'honor' && gg.honor) {
+        TMGongming.addHonor(_gch, String(gg.honor), GM);
+        addEB('功名', gg.name + ' 加衔「' + gg.honor + '」' + (gg.reason ? '·' + gg.reason : ''));
+        return true;
+      } else if (TMGongming.PRODUCTION_PRESETS && TMGongming.PRODUCTION_PRESETS[gg.action]) {
+        var _gmHonors = gg.honor ? [String(gg.honor)] : undefined;
+        if (how.referee) _gmHonors = (TMGongming.ensureGongming(_gch, GM).honors || []).slice();
+        var granted = TMGongming.grantPreset(_gch, gg.action, { tier: gg.tier, honors: _gmHonors, turn: GM.turn }, GM);
+        if (!granted || !granted.tier) return '没有授予出身';
+        var via = gg.action === 'enci' ? '特赐' + granted.tier + '出身' : _TM_GONGMING_ACT_LABEL[gg.action] || gg.action;
+        addEB('功名', gg.name + ' 由' + via + '授功名' + (gg.reason ? '·' + gg.reason : ''));
+        return true;
+      }
+      return gg.action === 'honor' ? '缺荣衔' : '不认得的 action';
+    } catch (_gge) { return '出身那本出错：' + String((_gge && _gge.message) || _gge).slice(0, 80); }
+  }
+  ns.landGongmingGrant = _tmLandGongmingGrant;
+  // 功过（推演两分·推2b-3 人物六，从回写里原样抽出 merit_changes 那段）：过回合的回写照旧逐条调它；裁判的写口「人物」（记功、记过）经落账器
+  //   在一次原子写里调它（设 _landMeritChanges）。kind 是 failure 的记过：照升迁那本的失职表（TMPromotion.failureDelta，failureType 是哪种）
+  //   直接减功名（CharEconEngine.adjustVirtueMerit，到 0 为止）；其余记功：进近期功绩（addAchievement，amount 至多 20、缺省 8，往后按月化进功名；
+  //   同回合同一人同缘由同数的只收一笔）。落了回 true，没落回一句话（回写照旧不管：出错一声不响）。
+  //   过回合照旧：玩家所扮的人不改（君上功名不受 AI 改），照任官那本认人（OfficeHolderState，没装上照名字）。
+  //   how.referee：照 characterId 认人（没编号的照全名、要只有一个叫这个的）；玩家所扮的人照落（功过是别人评的，不是他自己定的）
+  function _tmLandMeritChange(mc, how) {
+    how = how || {};
+    if (!mc || (!mc.name && mc.characterId == null)) return '缺人';
+    if (!global.CharEconEngine) return '人物经济那本没装上';
+    var _mcPName = (P.playerInfo && P.playerInfo.characterName) || '', _mch;
+    if (how.referee) {
+      _mch = _tmRefereeChar(mc.characterId, mc.name);
+      if (!_mch) return '认不出人';
+      if (mc.kind === 'failure' && !global.TMPromotion) return '升迁那本没装上';
+    } else {
+      if (_mcPName && mc.name === _mcPName) return '玩家所扮的人，过回合不改'; // 君上功名不受 AI 改
+      _mch = global.TM && global.TM.OfficeHolderState ? global.TM.OfficeHolderState.identity(GM, mc.characterId, mc.name).char : ((typeof findCharByName === 'function') ? findCharByName(mc.name) : null);
+      if (!_mch) return '认不出人';
+      if (_mch.isPlayer || (_mcPName && _mch.name === _mcPName)) return '玩家所扮的人，过回合不改';
+    }
+    try {
+      if (mc.kind === 'failure' && window.TMPromotion) {
+        var _fd = TMPromotion.failureDelta(mc.failureType || 'task_botched');
+        if (!_fd) return '不认得的失职';
+        var why = mc.reason || mc.failureType || '失职';
+        var posted = CharEconEngine.adjustVirtueMerit(_mch, _fd, why, { legacyFirstFailure: !how.referee && how.legacyFirstFailure === true });
+        if (posted == null) return '功名数值不明';
+        if (!(posted < 0)) return '功名没有减少';
+        addEB('功名', _mch.name + ' 因「' + why + '」失功名 ' + Math.abs(posted));
+        return true;
+      }
+      var full = typeof CharEconEngine.achievementBalance === 'function' && CharEconEngine.achievementBalance(_mch) === CharEconEngine.ACHIEVEMENT_CAP;
+      if (how.referee && full) return '近期功绩已满';
+      var _awarded = CharEconEngine.addAchievement && CharEconEngine.addAchievement(_mch, Math.min(20, mc.amount == null ? 8 : Number(mc.amount)), mc.reason || '立功', mc);
+      if (!_awarded) return '功没记上（数不是正数，或同回合同一人同缘由同数的已记过一笔）';
+      addEB('功名', _mch.name + ' 以「' + (mc.reason || '功绩') + '」著功名' + (full ? '（近期功绩已满，未增加）' : ''));
+      return true;
+    } catch (_mce) { return '功过那本出错：' + String((_mce && _mce.message) || _mce).slice(0, 80); }
+  }
+  ns.landMeritChange = _tmLandMeritChange;
+  // 目标（推演两分·推2b-3 人物七，从回写里原样抽出 goal_updates 那段，4.1 NPC 动态目标）：过回合的回写照旧逐条调它；裁判的写口「人物」
+  //   （立志、进展、遂志、弃志）经落账器在一次原子写里调它（设 _landGoalUpdates，web/modules/ai-change-applier/reconcile.js）。
+  //   人的目标记在 personalGoals（编号 id、哪类 type、长志 longTerm、近步 shortTerm、进展 progress 0～100、要紧 priority 1～10、缘起 context），
+  //   另有一句 personalGoal 照第一个的长志抄（旧的读法读它）。落了回 true，没落回一句话（回写照旧不管）。
+  //   过回合照旧：action 是 add 立、replace 换（照编号换，编号认不出、没写的添一个）、complete 成（去掉，记一条记忆、一条大事记）、其余是改
+  //   （照编号；没写编号的改第一个；进展到 0、100 为止）；立、换的编号没写的照钟和掷骰起；多过三个照要紧截掉（新立的也会被截）；
+  //   照名字认人，玩家所扮的人也改；只记一句目标的旧档，改了那句就被抹掉（旧毛病，交人物旧账）。
+  //   how.referee：裁判的写口那条路，另走 _tmLandGoalByReferee
+  function _tmLandGoalUpdate(gu, how) {
+    how = how || {};
+    if (how.referee) return _tmLandGoalByReferee(gu);
+    if (!gu || !gu.name) return '缺名';
+    var ch = findCharByName(gu.name);
+    if (!ch) return '认不出人';
+    if (!ch.personalGoals) ch.personalGoals = [];
+    var action = gu.action || 'update', got = true;
+    if (action === 'add' || action === 'replace') {
+      // 添加新目标或替换已完成的目标
+      var newGoal = {
+        id: gu.goalId || ('goal_' + Date.now() + '_' + Math.floor(Math.random()*1000)),
+        type: gu.type || 'power',
+        longTerm: gu.longTerm || gu.goal || '',
+        shortTerm: gu.shortTerm || '',
+        progress: gu.progress || 0,
+        priority: gu.priority || 5,
+        context: gu.context || '',
+        createdTurn: GM.turn,
+        dynamic: true
+      };
+      if (action === 'replace' && gu.goalId) {
+        var idx = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
+        if (idx >= 0) ch.personalGoals[idx] = newGoal;
+        else ch.personalGoals.push(newGoal);
+      } else {
+        ch.personalGoals.push(newGoal);
+      }
+      // 最多3个目标
+      if (ch.personalGoals.length > 3) ch.personalGoals = ch.personalGoals.sort(function(a,b){return (b.priority||5)-(a.priority||5);}).slice(0,3);
+    } else if (action === 'complete') {
+      // 目标达成
+      var gi = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
+      if (gi >= 0) {
+        var completed = ch.personalGoals.splice(gi, 1)[0];
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(ch.name, '达成目标：' + completed.longTerm, '喜', 8);
+        addEB('目标', ch.name + '达成：' + completed.longTerm);
+      } else got = '认不出是哪一个目标';
+    } else {
+      // update: 更新现有目标的短期目标/进度/上下文
+      var existing = gu.goalId ? ch.personalGoals.find(function(g){return g.id===gu.goalId;}) : ch.personalGoals[0];
+      if (existing) {
+        if (gu.shortTerm) existing.shortTerm = gu.shortTerm;
+        if (gu.progress !== undefined) existing.progress = Math.max(0, Math.min(100, gu.progress));
+        if (gu.context) existing.context = gu.context;
+        if (gu.longTerm) existing.longTerm = gu.longTerm;
+      } else got = '认不出是哪一个目标';
+    }
+    // 兼容旧格式
+    ch.personalGoal = ch.personalGoals.length > 0 ? ch.personalGoals[0].longTerm : '';
+    _dbg('[Goal] ' + gu.name + ' ' + action + ': ' + (gu.longTerm || gu.shortTerm || gu.goalId));
+    return got;
+  }
+  ns.landGoalUpdate = _tmLandGoalUpdate;
+  // 只供裁判的目标写前与落账两道闸用。优先认运行态本人，不能把模板里的同名者一并当成玩家。
+  ns.isRefereeGoalPlayer = function(ch) {
+    var player = global.TM.Player, actor = player && typeof player.getCharacter === 'function' && player.getCharacter(GM);
+    if (actor) return actor === ch;
+    var info = GM.playerInfo || {};
+    var id = [GM.playerCharacterId, info.characterId].find(function(ref) {
+      return ref != null && String(ref).trim() && (GM.chars || []).some(function(c) { return c && c.id != null && String(c.id).trim() === String(ref).trim(); });
+    });
+    if (id != null) return ch.id != null && String(ch.id).trim() === String(id).trim();
+    var name = info.characterName || (global.P && P.playerInfo && P.playerInfo.characterName);
+    return !!ch.isPlayer || (!!name && ch.name === name);
+  };
+  // 裁判的写口那条路（how.referee）：照 characterId 认人（没编号的照全名、要只有一个叫这个的）；玩家所扮的人不落（目标是他自己定的）。
+  //   只记一句目标的旧档，先把那句记成一个目标（编号 goal_0，类 custom）再落，不抹。立 add：编号写口定（不掷骰，续办重办出同一个），
+  //   已有三个的不立（不截）。改 update（进展、近步、要紧）、成 complete、弃 abandon 照编号和长志原话一起认（旧档有同号的），
+  //   认不出、认出不止一个的不落。成、弃去掉那一个，记一条大事记；成了不记记忆（人物各自的记忆裁判不写，规划稿 3.19）。
+  //   personalGoal 照旧抄第一个的长志
+  function _tmLandGoalByReferee(gu) {
+    if (!gu || (!gu.name && gu.characterId == null)) return '缺人';
+    var ch = _tmRefereeChar(gu.characterId, gu.name);
+    if (!ch) return '认不出人';
+    if (ns.isRefereeGoalPlayer(ch)) return '玩家所扮的人，目标由他自己定';
+    var list = Array.isArray(ch.personalGoals) ? ch.personalGoals.slice() : [], action = gu.action;
+    if (!list.length && typeof ch.personalGoal === 'string' && ch.personalGoal.trim()) {
+      list.push({ id: 'goal_0', type: 'custom', longTerm: ch.personalGoal, shortTerm: '', progress: 0, priority: 5, context: '', dynamic: false });
+    }
+    var writes = global.TM.Referee && global.TM.Referee.Writes;
+    if (!writes || typeof writes.goalNumbers !== 'function') return '目标读数没装上';
+    var values = writes.goalNumbers(gu, true);
+    if (!values) return '进展或要紧无效';
+    if (action === 'add') {
+      if (values.progress !== 0) return '立志的进展从 0 开始';
+      if (!gu.goalId) return '缺编号';
+      if (!gu.longTerm) return '缺长志';
+      if (list.some(function(g) { return g && String(g.id) === String(gu.goalId); })) return '编号重了';
+      if (list.length >= 3) return '已有三个目标（至多三个）';
+      list.push({ id: String(gu.goalId), type: gu.type || 'custom', longTerm: String(gu.longTerm), shortTerm: gu.shortTerm || '', progress: 0,
+        priority: values.priority, context: gu.context || '', createdTurn: GM.turn, dynamic: true });
+    } else if (action === 'update' || action === 'complete' || action === 'abandon') {
+      var _gid = gu.goalId == null ? '' : String(gu.goalId);
+      var hits = list.filter(function(g) { return g && String(g.id == null ? '' : g.id) === _gid && (gu.goalText == null || g.longTerm === gu.goalText); });
+      if (hits.length !== 1) return hits.length ? '认出的目标不止一个' : '认不出是哪一个目标';
+      var g = hits[0];
+      if (!writes.goalNumbers(g)) return '原目标进展或要紧无效';
+      if (action === 'update') {
+        if (gu.shortTerm != null) g.shortTerm = String(gu.shortTerm);
+        if (gu.progress != null) g.progress = values.progress;
+        if (gu.priority != null) g.priority = values.priority;
+        if (gu.context != null) g.context = String(gu.context);
+      } else {
+        list.splice(list.indexOf(g), 1);
+        addEB('目标', ch.name + (action === 'complete' ? '达成：' : '放弃：') + g.longTerm);
+      }
+    } else return '不认得的 action';
+    ch.personalGoals = list;
+    ch.personalGoal = list.length > 0 ? list[0].longTerm : '';
+    return true;
+  }
   // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
   //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
   //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
@@ -1470,58 +1665,9 @@
           });
         }
 
-        // 处理角色目标更新（4.1: NPC动态目标系统）
+        // 处理角色目标更新（4.1: NPC动态目标系统）：那段抽成了落法 landGoalUpdate（推演两分·推2b-3 人物七），这里逐条调它
         if (p1.goal_updates && Array.isArray(p1.goal_updates)) {
-          p1.goal_updates.forEach(function(gu) {
-            if (!gu.name) return;
-            var ch = findCharByName(gu.name);
-            if (!ch) return;
-            if (!ch.personalGoals) ch.personalGoals = [];
-            var action = gu.action || 'update';
-            if (action === 'add' || action === 'replace') {
-              // 添加新目标或替换已完成的目标
-              var newGoal = {
-                id: gu.goalId || ('goal_' + Date.now() + '_' + Math.floor(Math.random()*1000)),
-                type: gu.type || 'power',
-                longTerm: gu.longTerm || gu.goal || '',
-                shortTerm: gu.shortTerm || '',
-                progress: gu.progress || 0,
-                priority: gu.priority || 5,
-                context: gu.context || '',
-                createdTurn: GM.turn,
-                dynamic: true
-              };
-              if (action === 'replace' && gu.goalId) {
-                var idx = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
-                if (idx >= 0) ch.personalGoals[idx] = newGoal;
-                else ch.personalGoals.push(newGoal);
-              } else {
-                ch.personalGoals.push(newGoal);
-              }
-              // 最多3个目标
-              if (ch.personalGoals.length > 3) ch.personalGoals = ch.personalGoals.sort(function(a,b){return (b.priority||5)-(a.priority||5);}).slice(0,3);
-            } else if (action === 'complete') {
-              // 目标达成
-              var gi = ch.personalGoals.findIndex(function(g){return g.id===gu.goalId;});
-              if (gi >= 0) {
-                var completed = ch.personalGoals.splice(gi, 1)[0];
-                if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(ch.name, '达成目标：' + completed.longTerm, '喜', 8);
-                addEB('目标', ch.name + '达成：' + completed.longTerm);
-              }
-            } else {
-              // update: 更新现有目标的短期目标/进度/上下文
-              var existing = gu.goalId ? ch.personalGoals.find(function(g){return g.id===gu.goalId;}) : ch.personalGoals[0];
-              if (existing) {
-                if (gu.shortTerm) existing.shortTerm = gu.shortTerm;
-                if (gu.progress !== undefined) existing.progress = Math.max(0, Math.min(100, gu.progress));
-                if (gu.context) existing.context = gu.context;
-                if (gu.longTerm) existing.longTerm = gu.longTerm;
-              }
-            }
-            // 兼容旧格式
-            ch.personalGoal = ch.personalGoals.length > 0 ? ch.personalGoals[0].longTerm : '';
-            _dbg('[Goal] ' + gu.name + ' ' + action + ': ' + (gu.longTerm || gu.shortTerm || gu.goalId));
-          });
+          p1.goal_updates.forEach(function(gu) { _tmLandGoalUpdate(gu); });
         }
 
         // 6.1: 伏笔/回收系统处理
@@ -4132,49 +4278,18 @@
           });
         }
 
-        // 处理 AI 授功名出身（门荫/捐纳/军功/吏进/特赐/加衔）——结构化出身生成路径
+        // 处理 AI 授功名出身（门荫/捐纳/军功/吏进/特赐/加衔）——结构化出身生成路径；逐条调落法 landGongmingGrant（推演两分·推2b-3 人物六抽出）
         if (p1.gongming_grants && Array.isArray(p1.gongming_grants) && p1.gongming_grants.length > 0 && window.TMGongming) {
-          var _gmPName = (P.playerInfo && P.playerInfo.characterName) || '';
-          var _gmActLbl = { menyin: '荫叙', nazi: '捐纳例监', junggong: '录军功', lijin: '吏员升流', enci: '特赐进士出身' };
-          p1.gongming_grants.forEach(function(gg) {
-            if (!gg || !gg.name || !gg.action) return;
-            if (_gmPName && gg.name === _gmPName) { addEB('过滤', 'AI 试图改君上功名出身，已过滤'); return; }
-            var _gch = (typeof findCharByName === 'function') ? findCharByName(gg.name) : null;
-            if (!_gch) return;
-            try {
-              if (gg.action === 'honor' && gg.honor) {
-                TMGongming.addHonor(_gch, String(gg.honor), GM);
-                addEB('功名', gg.name + ' 加衔「' + gg.honor + '」' + (gg.reason ? '·' + gg.reason : ''));
-              } else if (TMGongming.PRODUCTION_PRESETS && TMGongming.PRODUCTION_PRESETS[gg.action]) {
-                TMGongming.grantPreset(_gch, gg.action, { tier: gg.tier, honors: gg.honor ? [String(gg.honor)] : undefined, turn: GM.turn }, GM);
-                addEB('功名', gg.name + ' 由' + (_gmActLbl[gg.action] || gg.action) + '授功名' + (gg.reason ? '·' + gg.reason : ''));
-              }
-            } catch (_gge) {}
-          });
+          p1.gongming_grants.forEach(function(gg) { _tmLandGongmingGrant(gg); });
         }
 
 
         // ④·G 名额杠杆（AI keju_quota_change→调 quotaPerExam·夹50-1500·下一科 _kejuMobilityFlow 据此 throttle 士人受阻·单行避混 CRLF）
         if (p1.keju_quota_change && typeof p1.keju_quota_change === 'object' && typeof P !== 'undefined' && P && P.keju) { var _kq = p1.keju_quota_change, _kcur = Number(P.keju.quotaPerExam) || 0, _knv = (_kq.value != null) ? Number(_kq.value) : (_kcur + (Number(_kq.delta) || 0)); if (isFinite(_knv)) { _knv = Math.max(50, Math.min(1500, Math.round(_knv))); if (_knv !== _kcur) { P.keju.quotaPerExam = _knv; if (typeof addEB === 'function') addEB('科举', '诏调科举名额 ' + _kcur + '→' + _knv + (_kq.reason ? '·' + _kq.reason : '') + (_knv < _kcur ? '（取士益严·恐激士林怨望）' : '（广开取士·然稀清流增优免）')); } } }
 
-        // 处理 AI 功名升降（立功涨/失职减·失败全表由 AI 按情节报责任人·激活既有 FAILURE_DELTA 全表）
+        // 处理 AI 功名升降（立功涨/失职减·失败全表由 AI 按情节报责任人·激活既有 FAILURE_DELTA 全表）；逐条调落法 landMeritChange（推演两分·推2b-3 人物六抽出）
         if (p1.merit_changes && Array.isArray(p1.merit_changes) && p1.merit_changes.length > 0 && window.CharEconEngine) {
-          var _mcPName = (P.playerInfo && P.playerInfo.characterName) || '';
-          p1.merit_changes.forEach(function(mc) {
-            if (!mc || (!mc.name && mc.characterId == null)) return;
-            if (_mcPName && mc.name === _mcPName) return; // 君上功名不受 AI 改
-            var _mch = global.TM && global.TM.OfficeHolderState ? global.TM.OfficeHolderState.identity(GM, mc.characterId, mc.name).char : ((typeof findCharByName === 'function') ? findCharByName(mc.name) : null);
-            if (!_mch || _mch.isPlayer || (_mcPName && _mch.name === _mcPName)) return;
-            try {
-              if (mc.kind === 'failure' && window.TMPromotion) {
-                var _fd = TMPromotion.failureDelta(mc.failureType || 'task_botched');
-                if (_fd) { CharEconEngine.adjustVirtueMerit(_mch, _fd, mc.reason || mc.failureType || '失职'); addEB('功名', mc.name + ' 因「' + (mc.reason || mc.failureType || '失职') + '」失功名 ' + Math.abs(_fd)); }
-              } else {
-                var _awarded = CharEconEngine.addAchievement && CharEconEngine.addAchievement(_mch, Math.min(20, mc.amount == null ? 8 : Number(mc.amount)), mc.reason || '立功', mc);
-                if (_awarded) addEB('功名', _mch.name + ' 以「' + (mc.reason || '功绩') + '」著功名');
-              }
-            } catch (_mce) {}
-          });
+          p1.merit_changes.forEach(function(mc) { _tmLandMeritChange(mc, { legacyFirstFailure: true }); });
         }
 
         // 处理 NPC 互动

@@ -49,6 +49,10 @@ const LOAD_LIST = [
   'tm-faction-membership.js',
   'tm-ai-change-pathutils.js',
   'tm-ai-change-narrative.js',
+  // 出身那本、升迁那本、人物经济那本：回写里功名、功过两段（缺了那两段整段跳过）
+  'tm-promotion.js',
+  'tm-gongming.js',
+  'tm-char-economy-engine.js',
   'tm-endturn-apply.js',
   'tm-endturn-apply-stages.js'
 ];
@@ -105,9 +109,17 @@ function makeBaseGM() {
     chars: [
       { name: '韩旷', alive: true, loyalty: 60, stress: 10, faction: '东林', title: '尚书' },
       { name: '温体仁', alive: true, loyalty: 40, stress: 30, faction: '浙党',
-        titles: [{ name: '太子太保', level: 5, hereditary: false, grantedTurn: 10, grantedBy: '朝廷', privileges: [], _suppressed: [] }] },
-      { name: '周延儒', alive: true, loyalty: 50, stress: 20 },
-      { name: '亓诗教', alive: true, loyalty: 55, stress: 10, faction: '齐党' },
+        titles: [{ name: '太子太保', level: 5, hereditary: false, grantedTurn: 10, grantedBy: '朝廷', privileges: [], _suppressed: [] }],
+        // 目标（回写 goal_updates 那段）：两个，换、成、改各有一行
+        personalGoals: [
+          { id: 'goal_1', type: 'power', longTerm: '独掌内阁', shortTerm: '倾周延儒', progress: 20, priority: 8 },
+          { id: 'goal_2', type: 'revenge', longTerm: '报东林之仇', shortTerm: '', progress: 10, priority: 6 }
+        ],
+        personalGoal: '独掌内阁' },
+      // 只记一句目标的旧档（绍宋几乎全是这样）
+      { name: '周延儒', alive: true, loyalty: 50, stress: 20, personalGoal: '入阁辅政' },
+      { name: '亓诗教', alive: true, loyalty: 55, stress: 10, faction: '齐党',
+        personalGoals: [{ id: 'goal_1', type: 'protect', longTerm: '保齐党不散', shortTerm: '', progress: 30, priority: 5 }], personalGoal: '保齐党不散' },
       { name: '张溥', alive: true, loyalty: 50, stress: 5 },
       // 已殁、有世袭爵的：回写里爵位那段「袭」那一行的出处
       { name: '朱纯臣', alive: false, dead: true, loyalty: 50, stress: 0, faction: '东林',
@@ -212,6 +224,36 @@ function makeP1() {
       { action: 'promote', character: '韩旷', titleName: '安平侯', titleLevel: 3, reason: '河工告成' },
       { action: 'revoke', character: '温体仁', titleName: '太子太保', reason: '党争失势' },
       { action: 'inherit', character: '张溥', from: '朱纯臣', titleName: '成国公', reason: '袭爵' }
+    ],
+    // 人物的功名、功过：回写逐条调抽出的那两段（推演两分·推2b-3 人物六）。授出身、加衔、记功、记过各一行，玩家所扮的人两段各被拦一行
+    gongming_grants: [
+      { name: '周延儒', action: 'enci', reason: '特赐进士出身' },
+      { name: '张溥', action: 'honor', honor: '庶吉士', reason: '馆选' },
+      { name: '崇祯', action: 'menyin', reason: '误写君上' }
+    ],
+    merit_changes: [
+      { name: '韩旷', kind: 'achievement', amount: 12, reason: '河工告成' },
+      { name: '温体仁', kind: 'failure', failureType: 'grave_injustice', reason: '京察冤狱' },
+      { name: '崇祯', kind: 'achievement', reason: '误写君上' }
+    ],
+    // 人物的目标：回写逐条调抽出的那段（推演两分·推2b-3 人物七）。立（没编号的照钟和掷骰起编号、goal 是长志的别名）、换（照编号换；
+    // 编号认不出、没写编号的添一个）、多过三个照要紧截掉、改（照编号；没写编号的改第一个；进展到 0、100 为止）、成（记一条记忆）、
+    // 只记一句目标的旧档改了被抹、认不出人、缺名
+    goal_updates: [
+      { name: '韩旷', action: 'add', type: 'power', longTerm: '入阁拜相', shortTerm: '先成河工', priority: 7, context: '河工得倚重' },
+      { name: '韩旷', action: 'add', goalId: 'g-hk-2', goal: '澄清吏治' },
+      { name: '韩旷', action: 'replace', longTerm: '整饬河防', priority: 9 },
+      { name: '韩旷', action: 'add', goalId: 'g-hk-4', longTerm: '荐举门生', priority: 2 },
+      { name: '韩旷', action: 'update', goalId: 'g-hk-2', progress: 130, shortTerm: '先劾贪墨', context: '京察在即' },
+      { name: '温体仁', progress: -5, longTerm: '独掌内阁大权' },
+      { name: '温体仁', action: 'complete', goalId: 'goal_2' },
+      { name: '温体仁', action: 'replace', goalId: 'goal_7', type: 'revenge', longTerm: '报周延儒相倾之仇', progress: 15 },
+      { name: '温体仁', action: 'complete', goalId: 'goal_9' },
+      { name: '亓诗教', action: 'replace', goalId: 'goal_1', longTerm: '投浙党自保' },
+      { name: '亓诗教', action: 'complete', goalId: 'goal_1' },
+      { name: '周延儒', action: 'update', shortTerm: '结好内侍' },
+      { name: '不存在的人', action: 'add', longTerm: '无' },
+      { action: 'add', longTerm: '无名' }
     ]
   };
 }
@@ -240,7 +282,7 @@ function buildSandbox() {
 }
 
 // —— 通用 stub（两路共用·确定性 no-op / 固定返回）；addEB 走 spy ——
-function installCommonStubs(sandbox, ebLog) {
+function installCommonStubs(sandbox, ebLog, memLog) {
   sandbox.addEB = function(category, message) { ebLog.push([String(category), String(message)]); };
   sandbox.preflightAIWriteBack = function() {};
   // 严格预检器：原样放行（金样锁的是写回的架子，预检另有 smoke）
@@ -266,7 +308,8 @@ function installCommonStubs(sandbox, ebLog) {
   sandbox.getTSText = function(t) { return '天启' + (t || 0) + '年'; };
   sandbox.DebugLog = { log() {}, warn() {}, error() {}, info() {} };
   sandbox._fuzzyFindChar = function() { return null; };
-  sandbox.NpcMemorySystem = { remember() {} };
+  // 人物的记忆照记下（谁、记什么、情绪、轻重）：回写里几段落完还给人记一条，抽落法时这句留没留由金样盯着
+  sandbox.NpcMemorySystem = { remember(name, text, emotion, weight) { memLog.push([String(name), String(text), String(emotion), Number(weight)]); } };
   sandbox.P = { playerInfo: { characterName: '崇祯' } };
   // 中段（AP-2..AP-5·本刀不动）触及的未守卫全局·确定性 stub（不影响金样有效性·前后一致）
   sandbox._dbg = function() {};
@@ -286,8 +329,8 @@ function installCommonStubs(sandbox, ebLog) {
 // —— 跑一路：装载 → stub → 置 GM/ctx → writeBack → 采集 ——
 async function runPath(kind) {
   const sandbox = buildSandbox();
-  const ebLog = [];
-  installCommonStubs(sandbox, ebLog);
+  const ebLog = [], memLog = [];
+  installCommonStubs(sandbox, ebLog, memLog);
 
   const GM = makeBaseGM();
   sandbox.GM = GM;
@@ -326,6 +369,7 @@ async function runPath(kind) {
   return {
     gm: canonical(GM),
     eb: ebLog,
+    memory: memLog,
     ctxRecord: canonical(ctx.record),
     ctxApply: canonical(ctx.apply),
     ctxMeta: canonical(ctx.meta)

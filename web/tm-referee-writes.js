@@ -218,7 +218,8 @@
   // 一样东西一个键：人是「char:编号」（没编号的旧档人物用全名），势力是「fac:编号」（没编号的用名字），两方是「pair:编号|编号」（排了序），
   // 军是「army:编号」（没编号的用名字）。
   // 现值写写口关心的几样：人是哪一方、官职、生死、身上的爵（人物五）；势力是首领、继统稳定（继承，推2b-3）、实力、财力（消长）；两方是关系（和战）；
-  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性、立场另是一类「mind:编号」（人物一、二），所在另是一类「where:编号」（人物三）；往后各写口照用到的加
+  // 军是驻地、去处（军务一），士气、训练、补给、军心（军务三）；人的心性、立场另是一类「mind:编号」（人物一、二），所在另是一类「where:编号」（人物三），
+  // 功名另是一类「merit:编号」（人物六：出身、功名、近期功绩），目标另是一类「goal:编号」（人物七）；往后各写口照用到的加
   function keyOf(ch) { return 'char:' + str(ch.id != null ? ch.id : ch.name); }
   function nowOfPerson(ch) {
     var t = titleOf(ch), held = titlesOf(ch);
@@ -356,6 +357,69 @@
     return st.length ? text + '；' + st.join('、') : text;
   }
   THINGS.where = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfWhere(f.it), text: nowOfWhere(f.it) } : null; };
+  // 功名（人物六 授出身、加衔、记功、记过，推2b-3）：「merit:编号」（没编号的旧档人物用全名）。现值写出身（出身那本 TMGongming 的一行：路径·等第
+  // （荣衔）·正途异途·清浊·仕途天花板；照官职推定的写明「推定」）、功名（升迁照它）与几阶、近期功绩（记功先进这里，往后按月化进功名）。
+  // 另立一类、不并进「人」：功名每回合照月涨，记功、记过也常动，并进去的话别的写口写这人也要先看一遍。
+  // 出身那本读的时候会给没记出身的人补记一份（照学问、官职推定）：这里照一份副本推，不改世界
+  function keyOfMerit(ch) { return 'merit:' + str(ch.id != null ? ch.id : ch.name); }
+  function gongmingOf(ch) {
+    var GG = global.TMGongming;
+    if (!GG || typeof GG.ensureGongming !== 'function') return null;
+    var r = ch.resources && typeof ch.resources === 'object' ? ch.resources : {}, g = r.gongming;
+    var copy = Object.assign({}, ch, { resources: Object.assign({}, r, { gongming: g && typeof g === 'object' ? JSON.parse(JSON.stringify(g)) : undefined }) });
+    var it = GG.ensureGongming(copy, world());
+    var line = typeof GG.summaryLine === 'function' ? GG.summaryLine(copy, world()) : str(it.tier) || str(it.path);
+    return { path: str(it.path), tier: str(it.tier), honors: (it.honors || []).slice(), source: str(it.source), text: line + (it.source === 'inferred' ? '（推定）' : '') };
+  }
+  function meritStage(m) {
+    var TP = global.TMPromotion;
+    return m != null && TP && typeof TP.stageForMerit === 'function' && typeof TP.stageName === 'function' ? TP.stageName(TP.stageForMerit(m)) : '';
+  }
+  function meritText(m) { var st = meritStage(m); return m == null ? '未记' : Math.round(m) + (st ? '（' + st + '）' : ''); }
+  function nowOfMerit(ch) {
+    var gm = gongmingOf(ch), r = ch.resources && typeof ch.resources === 'object' ? ch.resources : {}, buf = numOf(ch._recentAchievements);
+    return label(ch, true) + '功名：出身 ' + (gm ? gm.text : '未记（出身那本没装上）') + '；功名 ' + meritText(numOf(r.virtueMerit)) +
+      (buf > 0 ? '；近期功绩 ' + Math.round(buf * 10) / 10 : '');
+  }
+  THINGS.merit = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfMerit(f.it), text: nowOfMerit(f.it) } : null; };
+  // 目标（人物七 立志、进展、遂志、弃志，推2b-3）：「goal:编号」（没编号的旧档人物用全名）。现值写这人记着的目标（至多三个），各写编号、哪类、
+  // 长志、近步、进展（0～100）、要紧（1～10，读的地方没记的照 5）；只记一句目标的旧档写那一句，编号 goal_0（写口落的时候落账先把它记成
+  // 一个目标，不抹）。另立一类、不并进「心性」：进展常动，并进去的话写心性也要先看一遍
+  var GOAL_TYPES = { power: '权位', wealth: '财货', revenge: '复仇', protect: '守护', knowledge: '学问', faith: '信仰', custom: '其他', war: '征战', rescue: '救援' };
+  function keyOfGoal(ch) { return 'goal:' + str(ch.id != null ? ch.id : ch.name); }
+  // 这人记着的目标，照记的先后（原样，不抄）；只记一句的旧档当成一个编号 goal_0 的目标（legacy，落账照这个样子先记上）
+  function goalsOf(ch) {
+    var list = Array.isArray(ch.personalGoals) ? ch.personalGoals.filter(function(g) { return g && typeof g === 'object'; }) : [];
+    if (list.length || typeof ch.personalGoal !== 'string' || !ch.personalGoal.trim()) return list;
+    return [{ id: 'goal_0', type: 'custom', longTerm: ch.personalGoal, shortTerm: '', progress: 0, priority: 5, legacy: true }];
+  }
+  // 只在读旧档时接收十进制数字串；缺字段沿用默认值，有字段但值坏了不猜。
+  // 展示、写前、落账和回执共用。新写入照工具约定只收数，进退到边界的截断由写口算。
+  function goalNumbers(g, writing) {
+    if (!g) return null;
+    function read(key, fallback) {
+      if (!Object.prototype.hasOwnProperty.call(g, key)) return fallback;
+      var v = g[key];
+      if (!writing && typeof v === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim())) return Number(v);
+      return v;
+    }
+    var progress = read('progress', 0), priority = read('priority', 5);
+    if (!Number.isFinite(progress) || progress < 0 || progress > 100 || !Number.isInteger(priority) || priority < 1 || priority > 10) return null;
+    return { progress: progress, priority: priority };
+  }
+  function goalLine(g) {
+    var id = str(g.id), t = str(g.type), head = '〔' + (id || '无编号') + '〕';
+    var values = goalNumbers(g);
+    if (!values) return head + '「' + str(g.longTerm) + '」（进展或要紧无效）';
+    if (g.legacy) return head + '「' + str(g.longTerm) + '」（旧档只记了这一句：没分类，没记近步、进展、要紧）';
+    return head + (GOAL_TYPES[t] || t || '未分类') + '「' + str(g.longTerm) + '」' + (str(g.shortTerm) ? '，近步「' + str(g.shortTerm) + '」' : '') +
+      '，进展 ' + values.progress + '，要紧 ' + values.priority;
+  }
+  function nowOfGoal(ch) {
+    var list = goalsOf(ch);
+    return label(ch, true) + '目标：' + (list.length ? list.map(goalLine).join('；') : '未记');
+  }
+  THINGS.goal = function(ref) { var f = find('char', ref); return f.it ? { key: keyOfGoal(f.it), text: nowOfGoal(f.it) } : null; };
   // 两方（和战，推2b-3）：「pair:编号|编号」，不分先后（两方的编号排了序）。现值写两方之间的关系；一方是玩家那一方的，
   // 另写另一方对玩家那一方的关系（势力上的 playerRelation，和战连它一起动）；两方之间的战事、停战期、还在的约（宣战、讲和动它们）；
   // 一方奉另一方为宗主的，写宗藩（称臣、脱离、改贡动它）
@@ -431,7 +495,7 @@
     return a && b && a !== b ? { key: keyOfPair(a, b), text: nowOfPair(a, b) } : null;
   };
   /**
-   * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
+   * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
    */
   function now(ref) {
@@ -447,7 +511,7 @@
   /**
    * 查的工具、调卷（推3）给模型看了一样东西：记进这条对话看过的，回它的现值（照它写进回执）。认不出回 null，不记。
    * @param {object} ctx 工具拿到的 ctx
-   * @param {string} ref 「char:编号或全名」「mind:编号或全名」「where:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」
+   * @param {string} ref 「char:编号或全名」「mind:编号或全名」「where:编号或全名」「merit:编号或全名」「goal:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」
    */
   function show(ctx, ref) {
     var n = now(ref);
@@ -518,7 +582,8 @@
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
     armyKey: keyOfArmy, armyLabel: armyLabel, armyGone: armyGone, armyStats: ARMY_STATS, commanderOf: commanderOf, facOf: facOf, num: numOf,
-    mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere, states: statesOf,
+    mindKey: keyOfMind, personStats: PERSON_STATS, whereKey: keyOfWhere, states: statesOf, meritKey: keyOfMerit, gongming: gongmingOf, meritText: meritText,
+    goalKey: keyOfGoal, goals: goalsOf, goalLine: goalLine, goalTypes: GOAL_TYPES,
     ordersOf: ordersOf, openOrder: openOrder, askOf: askOf, orderText: orderText };
 
   // ─── 写前闸（推2-4，3.7） ───
@@ -749,6 +814,6 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { goalNumbers: goalNumbers, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

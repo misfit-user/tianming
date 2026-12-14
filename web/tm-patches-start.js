@@ -1640,7 +1640,10 @@ function doActualStart(sid, requestToken){
   });
   // 存储公式/关联规则供AI参考（不做程序层面的计算）
   GM._varFormulas = P._varFormulas || [];
-  (P.relations||[]).filter(function(r){return r.sid===sid;}).forEach(function(r){GM.rels[r.name]=deepClone(r);});
+  // 旧指标以显式名称作键。无名 from/to 两人关系留给后面的角色关系分发。
+  (P.relations||[]).forEach(function(r){
+    if (r && r.sid === sid && typeof r.name === 'string' && r.name.trim()) GM.rels[r.name] = deepClone(r);
+  });
   GM.chars=(P.characters||[]).filter(function(c){return c.sid===sid;}).map(function(c){return deepClone(c);});
   GM.facs=(P.factions||[]).filter(function(f){return f.sid===sid;}).map(function(f){
     var faction = deepClone(f);

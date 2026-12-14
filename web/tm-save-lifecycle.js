@@ -145,6 +145,9 @@ function _tmNormalizeCoreWorldCollections(gm) {
   }
   normalizeObject('vars');
   normalizeObject('rels');
+  if (typeof _tmDropMisimportedScenarioRelation === 'function' && _tmDropMisimportedScenarioRelation(gm)) {
+    diagnostics.push({ field: 'rels', action: 'remove-unnamed-scenario-pair-key' });
+  }
   normalizeArray('chars');
   normalizeArray('facs');
   normalizeArray('officeTree');

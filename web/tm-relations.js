@@ -120,6 +120,18 @@ var FACTION_INTERACTION_TYPES = {
   pay_indemnity:    { label:'赔款',     historyType:'indemnity',effect:{economicTies:+10, hostility:-10} }
 };
 
+// 旧开局把当前剧本的无名 from/to 关系从 P.relations 拷进旧式指标的字面 undefined 键。
+// 只清理这份可识别的误分类；保留显式命名值、来源不明的记录和人物/势力关系。
+function _tmDropMisimportedScenarioRelation(g) {
+  var legacy = g.rels;
+  var row = Object.prototype.hasOwnProperty.call(legacy, 'undefined') && legacy.undefined;
+  if (!row || typeof row !== 'object' || Array.isArray(row) || !g.sid || row.sid !== g.sid ||
+      row.name !== undefined || typeof row.from !== 'string' || !row.from.trim() ||
+      typeof row.to !== 'string' || !row.to.trim()) return false;
+  delete legacy.undefined;
+  return true;
+}
+
 // ── 辅助函数 ──
 
 /**

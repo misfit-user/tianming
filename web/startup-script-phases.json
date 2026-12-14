@@ -1341,6 +1341,7 @@
         "_reportRelationIssues",
         "_restoreRelationViews",
         "_symmetricType",
+        "_tmDropMisimportedScenarioRelation",
         "_tmFactionClearMapRefs",
         "_tmFactionClone",
         "_tmFactionMembershipProvider",

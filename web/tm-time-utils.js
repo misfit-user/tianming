@@ -201,30 +201,76 @@
     return parts.join('·');
   }
 
-  // ────── 5. 注入到 prompt 的"时间参考"段（Horae 风格） ──────
-  // 在 sc1/sc15/sc2 prompt 顶部注入·让 AI 一眼看到"上回合=何时·上月=T几·年初=T几"
-  function buildTimeReferenceBlock() {
+  // 推演只读点击时冻结的累计日序。与 ui/adapter/select.date 同口径：
+  // 年号自带游戏月日；无年号时按剧本历法。turnToDate 仍是旧系统的公历投影。
+  function displayDate(turn, day) {
+    if (typeof calcDateFromTurn !== 'function' || typeof P === 'undefined' || !P || !P.time) return null;
+    var d = calcDateFromTurn(turn, { simulationDay: day });
+    if (!d || typeof lunarMonthName !== 'function' || typeof lunarDayName !== 'function') return null;
+    var e = d.eraInfo, lunar = !!e || d.calendar === 'lunar';
+    var m = e ? e.month : lunar ? d.lunarMonth : d.solarMonth;
+    var n = e ? e.day : lunar ? d.lunarDay : d.solarDay;
+    if (!m || !n) return null;
+    var year = e ? e.era + e.ryStr : (d.adYear < 0 ? '公元前' + Math.abs(d.adYear) : d.adYear) + '年';
+    return { month: m, day: n, year: year, adYear: d.adYear, season: d.season, lunar: lunar, ganzhi: d.gzDayStr, label: year + (m === 11 ? '十一月' : lunarMonthName(m)) + (n === 31 ? '三十一' : lunarDayName(n)) };
+  }
+
+  // Examples are computed from the frozen game-day window, not from real historical almanacs.
+  // Endpoints are already in the header; at most five interior examples even for years-long turns.
+  function narrativeDateExamples(turn, fromDay, toDay) {
+    var start = Math.floor(fromDay), span = Math.floor(toDay) - start;
+    var count = Math.min(Math.max(0, span - 1), 5), examples = [];
+    for (var i = 1; i <= count; i++) {
+      var date = displayDate(turn, start + Math.floor(i * span / (count + 1)));
+      if (date) examples.push(date.label + (date.ganzhi ? '（' + date.ganzhi + '日）' : ''));
+    }
+    return examples.length ? '【本期纪日参考·举例，不限于此】' + examples.join('；') + '。\n' : '';
+  }
+
+  function narrativeWindow(ctx) {
+    var meta = ctx && ctx.meta;
+    if (!meta || typeof GM === 'undefined' || !GM) return null;
+    if (meta.narrativeWindow) return meta.narrativeWindow;
+    var t = (ctx.input && ctx.input.resolutionTurn) || GM.turn || 1;
+    var span = meta.clockWindow;
+    if (!meta.clockDriven) {
+      var clock = global.TM && global.TM.SimTime;
+      var state = clock && clock.read && clock.read(GM);
+      span = state && state.pending;
+      // 月结本身不再流逝时间；它的 pending 不能代替自上次推演以来的窗口。
+      if (!span || span.kind === 'monthly' || span.fromTurn !== t) return null;
+    }
+    if (!span || !Number.isFinite(span.fromDay) || !Number.isFinite(span.toDay) || span.fromDay < 0 || span.toDay < span.fromDay) return null;
+    var from = displayDate(t, span.fromDay), to = displayDate(t, span.toDay);
+    if (!from || !to) return null;
+    var days = span.toDay - span.fromDay;
+    var header = '【本回合时间·叙事时限】' + (meta.clockDriven ? '回顾已过时段，不再推进' : '本次推进')
+      + '：' + from.label + '（' + (from.ganzhi ? from.ganzhi + '日，' : '') + '累计' + span.fromDay + '日）→' + to.label + '（' + (to.ganzhi ? to.ganzhi + '日，' : '') + '累计' + span.toDay + '日），历时' + days + '天。';
+    var rules = (days === 0 ? '只记当下，未过日；若写卷首或场景纪日，只能用这一天。' : '期初和截止日均可入叙，游戏给定的整期起止不得改写；期初以前已经发生的旧事只作回顾。')
+      + '叙述者的“今日／眼下”固定是截止日；不要把截止日再加一个回合，也不以配置步长、公历或真实史历另算。'
+      + '本期新事可以推演。可为卷首、分日和场景自选本期纪日，按时序从期初到截止日写，已发生情节不得越界；已知事件日期不得改动。不写具体日期也可以。'
+      + '用上面同一套游戏历；月日、干支须对应，农历初一才能称“朔”。不确定配对或游戏未提供干支时，只写月日或用相对措辞，不猜干支。'
+      + '史实、旧文、往期记忆只用“据旧档／此前”等明确引述，不得认作本期已经发生。将来安排、预告或预测只用“拟／待／若”等未然表达，不许作为本期到件或既成结果。'
+      + '\n';
+    var range = from.label === to.label ? to.label : from.label + '至' + to.label;
+    meta.narrativeWindow = { from: from, to: to, days: days, header: header, prompt: header + rules + narrativeDateExamples(t, span.fromDay, span.toDay), archiveTime: meta.clockDriven ? range : '' };
+    return meta.narrativeWindow;
+  }
+
+  // 单独的正文/史官调用未必取得主推演长提示，必须带上同一截止点。
+  function buildTimeReferenceBlock(ctx) {
     if (typeof GM === 'undefined' || !GM) return '';
-    var nowTurn = GM.turn || 1;
-    var nowDate = turnToDate(nowTurn);
-    var lines = [];
-    lines.push('=== 时间参考（防止 AI 把"3 天前"说成"昨天"） ===');
-    lines.push('[当前] T' + nowTurn + ' = ' + nowDate.year + '年' + nowDate.monthLabel + '月·' + nowDate.ganzhi + '年·' + nowDate.season + '季');
-    // 列出近 10 个关键回合
-    var refs = [];
-    if (nowTurn > 1) refs.push({ t: nowTurn - 1, label: '上回合' });
-    if (nowTurn > 3) refs.push({ t: nowTurn - 3, label: '三回合前' });
-    var dpv = _getDaysPerTurn_();
-    var monthsPerTurn = dpv / 30;
-    var turnsPerYear = Math.max(1, Math.round(365 / dpv));
-    if (turnsPerYear < nowTurn) refs.push({ t: nowTurn - turnsPerYear, label: '一年前' });
-    if (turnsPerYear * 3 < nowTurn) refs.push({ t: nowTurn - turnsPerYear * 3, label: '三年前' });
-    if (turnsPerYear * 5 < nowTurn) refs.push({ t: nowTurn - turnsPerYear * 5, label: '五年前' });
-    refs.forEach(function(r) {
-      var d = turnToDate(r.t);
-      lines.push('[' + r.label + '] T' + r.t + ' = ' + d.year + '年' + d.monthLabel + '月·' + d.ganzhi + '年·' + d.season + '季');
+    var w = narrativeWindow(ctx);
+    var turn = GM.turn || 1;
+    var now = w ? w.to : displayDate(turn);
+    if (!now) return '';
+    var lines = [w ? w.header : '[当前] T' + turn + ' = ' + now.label];
+    // 只列实有回合。日拍中回合号不等于推演次数，改步长后也不能倒算“去年”。
+    [1, 3].forEach(function(back) {
+      if (turn <= back) return;
+      var prev = displayDate(turn - back);
+      if (prev) lines.push('[旧回合] T' + (turn - back) + ' = ' + prev.label);
     });
-    lines.push('=== 此后引用任何过去事件·必须用相对时间括号（如"三年前"·"上月"·"去岁春"） ===');
     return lines.join('\n') + '\n';
   }
 
@@ -249,6 +295,12 @@
     formatRelativeTime: formatRelativeTime,
     getShichen: getShichen,
     describeCurrentTurn: describeCurrentTurn,
+    narrativeWindow: narrativeWindow,
+    narrativePrompt: function(ctx) { var w = narrativeWindow(ctx); return w ? w.prompt : ''; },
+    narrativeGranularity: function(w) {
+      return '\n\n【叙事详略】' + (w.days <= 7 ? '叙事如起居注；可给场景选本期内的纪日，不写过截止日。'
+        : w.days <= 60 ? '写本期局势与场景，不以自然月划界。' : '可归纳本期较长的变化，但只到实际截止日。');
+    },
     buildTimeReferenceBlock: buildTimeReferenceBlock,
     annotateRelativeTime: annotateRelativeTime
   };

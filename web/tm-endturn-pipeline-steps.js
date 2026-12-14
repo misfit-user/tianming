@@ -716,7 +716,8 @@
           ar.hourenXishuo || '',
           {
             basis_refs: ar.basis_refs || ar.basisRefs || [],
-            source: 'sc1d'
+            source: 'sc1d',
+            archiveTime: ctx.meta.narrativeWindow && ctx.meta.narrativeWindow.archiveTime
           }
         ];
         ctx.meta.turnRenderArgs = _renderArgs;

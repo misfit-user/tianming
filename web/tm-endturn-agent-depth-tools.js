@@ -103,7 +103,7 @@
       + '{"world_snapshot":"当前世界完整状态压缩——含所有关键变化、人物状态、势力格局、经济军事、社会矛盾(≤400字)","next_turn_seeds":"下回合应发展的种子——哪些事正在酝酿、哪些人即将行动(≤200字)","tension_level":"当前紧张度(1-10)及原因(≤50字)"}';
     var sys = '你是天命的世界态势史官。基于本回合实际发生的变化·凝练一份客观、信息密集的世界快照与下回合伏笔种子。只返回 JSON·不要解释。';
     // 时空约束·世界态势快照深析(快照述人物状态/势力格局→下回合记忆锚·防写入史实结局污染续演)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw;
     try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1600, _signal(ctx), 'secondary'); }
     catch (e) { return { ok: false, text: '(世界快照调用失败:' + (e && e.message) + ')' }; }
@@ -142,7 +142,7 @@
       + '{"npcs":[{"name":"","mood":"一词情绪(如 忧惧/愤懑/窃喜/隐忍)","stress_delta":-20到20整数,"inner":"一句内心独白(≤40字)","hidden_intent":"暗中打算·无则空(≤30字)"}]}';
     var sys = '你是天命的人物内心史官。基于本回合实际发生的事(含玩家与各人的问对/朝议/书信)·推演重点人物的真实内心与暗筹·须贴合各自忠诚/野心/性格/处境·**且与其本回合已有言行一致(勿人格分裂)**·不要套话。只返回 JSON·不要解释。';
     // 时空约束·人物内心深析(内心/暗筹·防NPC据史实预知己身结局或误认在世者已死)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw;
     try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1800, _signal(ctx), 'secondary'); }
     catch (e) { return { ok: false, text: '(NPC深化调用失败:' + (e && e.message) + ')' }; }
@@ -201,7 +201,7 @@
       + '\n只返回 JSON:\n{"relations":[{"actor":"发起者姓名","target":"对象姓名","type":"英文type","reason":"因本回合何事(≤25字)","executionMode":"report","actionId":"已有来源行动ID(若有)"}]}';
     var sys = '你是天命的人物关系史官。据本回合实际发生·推演重点人物之间的关系变化·须有真实因果(本回合确有其事)·勿捏造。只返回 JSON·不要解释。';
     // 时空约束·人物关系深析(reason为自由文本·防「因某人史实伏诛」类越今引后事)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw;
     try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1400, _signal(ctx), 'secondary'); }
     catch (e) { return { ok: false, text: '(关系深化调用失败:' + (e && e.message) + ')' }; }
@@ -259,7 +259,7 @@
       + '"causal_edges":[{"from":"起因(事件/决策/人物·≤20字)","to":"结果(≤20字)","type":"triggered/enabled/blocked/escalated","strength":0.6,"explanation":"因果说明(≤40字)"}]}';
     var sys = '你是天命的记忆与情节史官。把本回合固化为高密度记忆、状态盘、情节线索与因果链连续性·供下回合推演续接。只返回 JSON·不要解释。';
     // 时空约束·记忆/脉络固化(saga跨回合记忆骨干·杠杆最高·防把史实结局固化进memory污染全程)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     if (TM.MemoryModeBridge) {
       tp += "\n\n可引用的记忆证据：\n" + TM.MemoryModeBridge.dossier(gm, { tier: "secondary" });
       tp += "\n可选 long_term_memory_updates 数组，每条含 kind、memory、confidence、source_refs、entities。kind 使用已支持的长期记忆类型，source_refs 只能引用上面真实 ID；无依据则不写，禁止将推测写成既定事实。";
@@ -346,7 +346,7 @@
       + '{"letters":[{"from":"写信人姓名","to":"收信人姓名(优先另一 NPC·非玩家)","letterType":"intelligence/private/gift/plea/accusation","urgency":"normal/urgent","content":"信文(≤200字·有实质内容·非套话)"}]}';
     var sys = '你是天命的人际文书史官。据本回合实际发生·推演人物之间此刻该有的书信往来(人物活动的一种)·贴合各人处境与关系·有实质内容。无由头则空。只返回 JSON·不要解释。';
     // 时空约束·人物书信深析(信文散叙·防书信引「闻某公已伏诛」类史实为既成)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw;
     try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1800, _signal(ctx), 'secondary'); }
     catch (e) { return { ok: false, text: '(书信调用失败:' + (e && e.message) + ')' }; }
@@ -390,7 +390,7 @@
       + '\n只返回 JSON:\n{"issue_updates":[{"action":"add|update|resolve","id":"(update/resolve 必填·现有 id)","title":"(add/update 用)","category":"军务/财政/民生/吏治/边防/宫廷等","description":"≤50字","reason":"因本回合何事(≤25字)"}],"audiences":[{"name":"求见者姓名","reason":"求见缘由(≤30字)"}]}';
     var sys = '你是天命的朝务编修。据本回合实际发生·推演该浮上君上案头的待决事务:御案时政要务的新增/推进/了结、群臣的求见入对。须扣本回合真有其事·勿凭空捏造。只返回 JSON·不要解释。';
     // 时空约束·御案朝务深析(时政议题/求见上御案·防据史实新增本局未发之案)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw;
     try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1600, _signal(ctx), 'secondary'); }
     catch (e) { return { ok: false, text: '(朝务调用失败:' + (e && e.message) + ')' }; }
@@ -451,7 +451,7 @@
       + '{"npcs":[{"name":"","currentView":"对局面/君上的真实看法(≤80字)","recognition":"对某事的认知或起疑(≤60字)"}]}';
     var sys = '你是天命的人物认知史官。据本回合实际发生·推演重点人物当下的认知(怎么看、信什么、是否看穿)·贴合其立场处境。只返回 JSON·不要解释。';
     // 时空约束·人物认知深析(看法/信念·防以史实卒年臆断他人存殁)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw;
     try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1600, _signal(ctx), 'secondary'); }
     catch (e) { return { ok: false, text: '(认知深化调用失败:' + (e && e.message) + ')' }; }
@@ -492,7 +492,7 @@
       + '{"factions":[{"name":"","intent":"当前核心意图(≤30字)","move":"下一步动向(≤30字)","toward_player":"对君上态度:亲附/观望/离心/敌对·及因","stance_delta":-20到20整数}],"undercurrents":[{"faction":"","type":"暗流(结党/离心/观望/异动)","description":"≤40字","impact":"对局势影响≤30字"}],"schemes":[{"schemer":"主谋(人或势力)","target":"目标","plan":"图谋≤40字","progress":"萌芽/酝酿/进行"}]}';
     var sys = '你是天命的地缘势力史官。基于本回合实际·推演各方势力真实意图与动向、浮现的暗流与暗中图谋·须贴合各自实力/处境/历史宿怨·不要套话。只返回 JSON。';
     // 时空约束·势力/外交深析(意图/暗流/阴谋·尤防把后世外族战事当既成)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw; try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 2200, _signal(ctx), 'secondary'); } catch (e) { return { ok: false, text: '(势力深析调用失败:' + (e && e.message) + ')' }; }
     var text = (typeof raw === 'string') ? raw : ((raw && (raw.content || raw.text)) || '');
     var p = _parse(text); var list = (p && Array.isArray(p.factions)) ? p.factions : null;
@@ -525,7 +525,7 @@
       + '{"assessment":"财政经济总评——国库/赋税/民生经济真实状况与本回合变化(≤200字)","risks":["隐患1","隐患2"],"trends":["趋势1","趋势2"],"fiscal_pressure":"财政压力(1-10)及因(≤40字)"}';
     var sys = '你是天命的经济财政史官。基于本回合实际·客观深析财政经济态势、隐患、趋势。只返回 JSON。';
     // 时空约束·财政经济深析(隐患/趋势·防引后世灾荒/财崩为既定事实)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw; try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1400, _signal(ctx), 'secondary'); } catch (e) { return { ok: false, text: '(经济深析失败:' + (e && e.message) + ')' }; }
     var text = (typeof raw === 'string') ? raw : ((raw && (raw.content || raw.text)) || ''); var p = _parse(text);
     if (!p || !p.assessment) return { ok: false, text: '(经济深析解析失败/空)' };
@@ -546,7 +546,7 @@
       + '{"assessment":"军事态势总评——边防/战力/威胁真实状况与本回合变化(≤200字)","threats":["威胁1","威胁2"],"recommendations":["建议1","建议2"],"war_risk":"战事风险(1-10)及因(≤40字)"}';
     var sys = '你是天命的军事边防史官。基于本回合实际·客观深析军事态势、威胁、战和建议。只返回 JSON。';
     // 时空约束·军事边防深析(威胁·尤防把后世战事结局当既成事实)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw; try { raw = await root.callAIMessages([{ role: 'system', content: sys }, { role: 'user', content: tp }], 1400, _signal(ctx), 'secondary'); } catch (e) { return { ok: false, text: '(军事深析失败:' + (e && e.message) + ')' }; }
     var text = (typeof raw === 'string') ? raw : ((raw && (raw.content || raw.text)) || ''); var p = _parse(text);
     if (!p || !p.assessment) return { ok: false, text: '(军事深析解析失败/空)' };
@@ -573,7 +573,7 @@
     // 第1遍·纲要
     // 时空约束·史记纲要脉络·clauseOnly(纲要虽内部脚手架·仍防把史实结局写进beats污染下游正文)（typeof守卫防加载序）
     var _tcBeats = '';
-    if (typeof root._buildTemporalConstraint === 'function') { try { _tcBeats = '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { _tcBeats = '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var raw1; try { raw1 = await root.callAIMessages([{ role: 'system', content: '你是天命史官。先列本回合史记的关键脉络(不写正文)。只返回 JSON:{"beats":["要点1","要点2"],"tone":"基调"}' }, { role: 'user', content: '本回合发生:\n' + digest + memCtx + '\n\n列出本回合史记应涵盖的关键脉络(3-6 点·须呼应跨回合记忆中的情节线与伏笔)。' + _tcBeats }], 900, _signal(ctx), _narrTier()); } catch (e) { return { ok: false, text: '(叙事纲要失败:' + (e && e.message) + ')' }; }
     var t1 = (typeof raw1 === 'string') ? raw1 : ((raw1 && (raw1.content || raw1.text)) || ''); var o = _parse(t1);
     var beats = (o && Array.isArray(o.beats)) ? o.beats.join('；') : '';
@@ -582,7 +582,7 @@
     // DA-Q2·史记字段提示词改由共享 recordSpecs 出(与 LLM 管线 sc1 逐字同源·字数随玩家设置 _getCharRange)·
     //   废原 paraphrase + 写死字数·并修正旧 playerInner 误作"朝野反响"(canonical=主角内心独白·渲染器据此)。
     //   DA-Q2b:houren 不再挤在本多字段调用·改由专用 pass(下方 raw3·hourenSpec·镜像管线 sc2 富场景叙事)出;zhengwen/suggestions 非 sc1 字段保留。
-    var _rs = (root.TM && root.TM.Endturn && root.TM.Endturn.AI && root.TM.Endturn.AI.prompt && root.TM.Endturn.AI.prompt.recordSpecs) ? root.TM.Endturn.AI.prompt.recordSpecs({}) : null;
+    var _rs = (root.TM && root.TM.Endturn && root.TM.Endturn.AI && root.TM.Endturn.AI.prompt && root.TM.Endturn.AI.prompt.recordSpecs) ? root.TM.Endturn.AI.prompt.recordSpecs(ctx) : null;
     // 字数设置 → max_tokens 缩放(汉字≈2tok+缓冲)·否则真模型也被低 max_tokens 截断·对齐管线慷慨上限(sc1≈7000/sc2=16000)
     var _szjMaxN = (_rs && _rs.szjMax) || 1200, _shiluMaxN = (_rs && _rs.shiluMax) || 400, _hourenMaxN = (_rs && _rs.hourenMax) || 6000;
     var _tokRecord = Math.min(16000, Math.max(2600, Math.round((_szjMaxN * 2 + _shiluMaxN + 800) * 2)));  // 史记主体(时政记+实录+政文+杂)
@@ -607,11 +607,11 @@
     var _periodVocab = (gm._aiScenarioDigest && gm._aiScenarioDigest.periodVocabulary) ? String(gm._aiScenarioDigest.periodVocabulary).slice(0, 200) : '';
     var _xinshi = '\n\n【信史校准·守硬核可信】① 人名只用真实在世人物' + (_aliveNames.length ? ('(' + _aliveNames.join('、') + ')') : '(见上文出场者)') + '·勿杜撰查无此人;② 禁时代错乱:勿用现代词汇/制度/物事、勿掺他朝专名' + (_periodVocab ? ('·宜用本时代用语(' + _periodVocab + ')') : '·称谓名物须合本朝代') + '。';
     // 时空约束·史记四体(时政记/实录/政文/后人戏说)修史·clauseOnly补铁律(上方信史校准已列在世名单·此加卒年铁律/不越今引后事/本局以GM为准)·经_xinshi同注入下方record与后人戏说两口不重复（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { _xinshi += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { _xinshi += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     // ★工具调用优化(2026-06):后人戏说(raw3·_tokHouren≤24k)与史记主体(raw2·_tokRecord≤16k)均只依赖 raw1 纲要 beats、彼此独立·又是系统最大两次调用→**并行**(先 kick off raw3·再 await raw2·省 1 次最大调用墙钟·AI 队列自限真并发)。raw3 .catch 返 null·不阻断史记主体。
     var _hsFn = (root.TM && root.TM.Endturn && root.TM.Endturn.AI && root.TM.Endturn.AI.prompt && root.TM.Endturn.AI.prompt.hourenSpec);
     var _raw3P = _hsFn
-      ? root.callAIMessages([{ role: 'system', content: '你是天命史官·撰写《后人戏说》——把本回合还原为可感知的生活场景(具体人物/对话/动作/画面·与"政文"宏观政论文风迥异·勿写成评论摘要)。只返回 JSON。' }, { role: 'user', content: '本回合发生:\n' + digest + memCtx + '\n\n纲要:' + (beats || '(自拟)') + _hsFn({}) + _xinshi }], _tokHouren, _signal(ctx), _narrTier()).catch(function () { return null; })
+      ? root.callAIMessages([{ role: 'system', content: '你是天命史官·撰写《后人戏说》——把本回合还原为可感知的生活场景(具体人物/对话/动作/画面·与"政文"宏观政论文风迥异·勿写成评论摘要)。只返回 JSON。' }, { role: 'user', content: '本回合发生:\n' + digest + memCtx + '\n\n纲要:' + (beats || '(自拟)') + _hsFn(ctx) + _xinshi }], _tokHouren, _signal(ctx), _narrTier()).catch(function () { return null; })
       : Promise.resolve(null);
     var _recMsgs = [{ role: 'system', content: '你是天命史官·产出本回合史记主体记录(对齐 LLM 管线 ctx.record 契约·各文体风格有别·后人戏说另由专项 pass 出)。' + _schema }, { role: 'user', content: '本回合发生:\n' + digest + memCtx + '\n\n纲要:' + (beats || '(自拟)') + '\n\n据此产出完整史记记录(时政记/实录/政文 + 君上状态/主角内心/宰辅进言 + 标题/摘要)·各体文风须别·须达字数下限·须续接跨回合记忆(呼应过往与情节线·勿失忆重起)·**人物言行须与其本回合在问对/朝议/书信中的表现一致(勿矛盾·勿人格分裂)**。' + _xinshi }];
     var raw2; try { raw2 = await root.callAIMessages(_recMsgs, _tokRecord, _signal(ctx), _narrTier()); } catch (e) { return { ok: false, text: '(史记记录失败:' + (e && e.message) + ')' }; }

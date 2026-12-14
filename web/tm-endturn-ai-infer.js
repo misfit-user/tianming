@@ -79,6 +79,11 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
       signal: externalCtx && (externalCtx.signal || externalCtx.meta && externalCtx.meta.signal),
       meta: { errors: [], warnings: [], timing: {}, retries: {}, requireMainWriteback:true, transaction: externalCtx && externalCtx.meta && externalCtx.meta.transaction }
     };
+    // 单独修正成文输入时，也只读点击窗口；不要求先启用 clockDriven 财政桥。
+    if (externalCtx && typeof TimeUtils !== 'undefined' && TimeUtils.narrativeWindow) {
+      ctx.meta.narrativeWindow = TimeUtils.narrativeWindow(externalCtx);
+      ctx.meta.narrativeClockWindow = externalCtx.meta && externalCtx.meta.clockWindow;
+    }
     await TM.Endturn.AI.prompt.build(ctx);
     // re-bind locals·§2-§5 仍以原 var name 引用 (最小 diff)
     var sysP = ctx.prompt.sysP;
@@ -292,6 +297,7 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
       externalCtx.prompt = Object.assign(externalCtx.prompt || {}, ctx.prompt || {});
       if (!externalCtx.meta) externalCtx.meta = {};
       externalCtx.meta.aiInferMeta = ctx.meta;
+      if (ctx.meta && ctx.meta.narrativeWindow) externalCtx.meta.narrativeWindow = ctx.meta.narrativeWindow;
     } catch(_3cE) { try { console.warn('[ai-infer 3c.1] external ctx export failed', _3cE); } catch(_){} }
   }
 

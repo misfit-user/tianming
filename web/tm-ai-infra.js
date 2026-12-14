@@ -2020,7 +2020,7 @@ function getCurrentGameDay(){
   return ((GM.turn || 1) - 1) * dpv;
 }
 
-function calcDateFromTurn(turn){
+function calcDateFromTurn(turn, projection){
   if(!P.time) return {adYear:0,solarMonth:1,solarDay:1,lunarMonth:1,lunarDay:1,season:'春',gzYearStr:'',gzDayStr:''};
   var t=P.time;
   var isLunar=t.calendar==='lunar';
@@ -2032,9 +2032,10 @@ function calcDateFromTurn(turn){
   var lunarD=(Number(t.startLunarDay)>=1&&Number(t.startLunarDay)<=30)?Math.floor(Number(t.startLunarDay)):Math.min(solarD,30);
   var baseYear=(t.year!=null&&isFinite(Number(t.year)))?Number(t.year):((t.startYear!=null&&isFinite(Number(t.startYear)))?Number(t.startYear):1);
 
-  // 每回合推进天数（统一用 _getDaysPerTurn）
+  // 时间投影只读冻结的累计日；默认沿用原时钟，不借未来回合倒算。
   var daysPer = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
-  var totalDays = (typeof TM !== 'undefined' && TM.SimTime && typeof GM !== 'undefined' && GM)
+  var totalDays = projection && Number.isFinite(projection.simulationDay) ? projection.simulationDay
+    : (typeof TM !== 'undefined' && TM.SimTime && typeof GM !== 'undefined' && GM)
     ? TM.SimTime.dayAtTurn(GM, turn) : (turn - 1) * daysPer;
   // 时刻保留在SimTime；历日及旧GM日期镜像只显示所在的整日。
   totalDays = Math.floor(totalDays);
@@ -2174,11 +2175,10 @@ function getSE(turn){var si=(P.time.startS+(turn-1))%(P.time.seasons||[]).length
 function _buildTemporalConstraint(ch, opts) {
   opts = opts || {};
   var t = (typeof getTSText === 'function') ? getTSText(GM.turn || 1) : ('T' + (GM.turn || 1));
-  var y = (GM.year || (P.time && P.time.year) || '?');
   var lines = [];
   _tcPreamble(lines, opts.clauseOnly ? 'clause' : 'full');
   lines.push('\n【★ 时空约束·AI 严格遵守 ★】');
-  lines.push('当前游戏时间：' + t + '（公元 ' + y + ' 年）·第 ' + (GM.turn || 1) + ' 回合');
+  lines.push(opts.narrativeWindow ? opts.narrativeWindow.prompt : '当前游戏时间：' + t + '（公元 ' + (GM.year || (P.time && P.time.year) || '?') + ' 年）·第 ' + (GM.turn || 1) + ' 回合');
 
   if (!opts.clauseOnly && typeof TM !== 'undefined' && TM.LiveContext) {
     lines.push(TM.LiveContext.build(GM, ch, opts.topic || opts.query || ''));

@@ -96,10 +96,13 @@
   // ── 本回合时间上下文:明确告诉 agent 当前纪元年月 + 本回合历时(天/月)+ 时间相关后果如何据此推演 ──
   //   命门:agent 推演"十日内具册/赴任行程/换季农时/粮饷转输/战事推进"等时间相关后果·须知当前日期与本回合跨度·否则脱离时间凭空推。
   //   日期/天数读 getTSText/_getDaysPerTurn(与 LLM 管线同源·tm-endturn-prompt:295/_getDaysPerTurn)·缺失则降级只报回合数(不崩)。
-  function _timeContext(gm, resolutionTurn) {
+  function _timeContext(gm, resolutionTurn, ctx) {
     try {
       if (!gm) return '';
       var rt = (resolutionTurn != null) ? resolutionTurn : (gm.turn || 0);
+      var period = ctx && ctx.meta && ctx.meta.narrativeWindow;
+      if (period) return period.prompt + '诏限、赴任行程、农时、工程以实际历时和既有进度为准，未到期不得提前兑现。';
+      if (ctx && ctx.meta && ctx.meta.clockDriven) return '【本回合时间】截止当前，回顾已过时段，不再推进。';
       var dpt = 30;
       try { if (typeof root._getDaysPerTurn === 'function') dpt = root._getDaysPerTurn() || 30; } catch (_d) {}
       var startD = '', endD = '';
@@ -220,7 +223,7 @@
     var changes = (Array.isArray(gm._turnReport) ? gm._turnReport : []).filter(function (e) { return e && e.type === 'change'; }).slice(0, 16).map(function (e) { return (e.path || '') + (e.reason ? '(' + _brief(e.reason, 24) + ')' : ''); });
     var sys = '你是史官兼审读官·审查本回合推演成文的质量。三审:① 因果合理(后果是否从玩家举措+局势自然推出·有无无源突变) ② 信史(有无时代错乱/杜撰人名/反历史常识) ③ 既定事实一致(有无让已故者行动、无视已发生之事)。严格但不吹毛求疵·仅返回 JSON。';
     // 时空约束·史记质量审读·clauseOnly(防审读官据真实史实误判本局在世者为「反历史」而触发错误修订)（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var u = '【本回合史记·时政记】\n' + String(szj).slice(0, 1400) + '\n'
       + ((ch.shiluText || ch.shilu) ? ('【实录】\n' + String(ch.shiluText || ch.shilu).slice(0, 600) + '\n') : '')
       + '\n【本回合关键改动】' + (changes.join('；') || '(无)') + '\n'
@@ -237,7 +240,7 @@
     // 一轮定向修补:据 issues 重写史记(只改成文·不动状态/数值)
     var fixSys = '你是史官。据审读意见修订本回合史记·只修正被指出的问题(因果/信史/一致)·保持原有信息与文风·勿大改、勿新增杜撰。仅返回 JSON。';
     // 时空约束·据审读修订史记正文·clauseOnly(改写玩家可见史记·防「修订」把本局在世者拉回史实卒/引后事)（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { fixSys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { fixSys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var fixU = '【原时政记】\n' + String(szj).slice(0, 1600) + '\n\n【审读意见(逐条修正)】\n' + issues.slice(0, 6).map(function (i) { return '· [' + (i.dim || '') + '] ' + i.problem + ' → ' + (i.fix || '修正'); }).join('\n') + '\n\n返回 JSON:{"shizhengji":"修订后时政记","shilu":"修订后实录(无改动则照原)","zhengwen":"修订后政文(无改动则照原)"}';
     var fixRaw;
     if (!_claimAI(ctx, 'quality-fix', 2000, true).ok) return { narrative: narrative, pass: false, issues: issues, skipped: 'budget' };
@@ -392,7 +395,7 @@
   }
 
   // ── prompts ──
-  function _buildSystemPrompt() {
+  function _buildSystemPrompt(ctx) {
     var _sysP = [
       '你是天命·回合推演的「局内执政-史官」agent(实验·agent 模式)。',
       '【你的职责 = 推演后果·不是替玩家做操作】玩家(君上)本回合的决定——任免官员、颁诏、批奏疏、问对、朝会、书信——**已由玩家做出**(见下方依据·过回合前已定)。',
@@ -421,7 +424,7 @@
       _spineText()
     ].join('\n');
     // 时空约束·agent执政-史官主transcript(整条agent线总口·自组装system不吃主sysP·Codex实证agentTranscriptHasSentinel=false)·clauseOnly（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { _sysP += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { _sysP += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx && ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     return _sysP;
   }
 
@@ -594,7 +597,7 @@
     //   ⚠ 命门职责分离:玩家做决定(任免/诏令/朱批·过回合前已定·见依据)·agent 只推演后果·绝不替玩家做新决定。
     var sys = '你是当朝宰相级的回合「推演」AI——只推演后果·不替玩家做决定。引擎已结算本回合基础局势(下方依据含真实数字)。玩家本回合的操作(任免/诏令/朱批/朝议/书信)已由玩家做出·见依据。你的任务:推演这些操作引发的**后果**与世界自走的连锁变化·按 JSON 落地为状态变更。\n\n' + situation;
     // 时空约束·弱模型动作脚手架(单发裁断落地诏令后果)·clauseOnly·无条件注入(不倚赖ctx.prompt.sysP是否含约束·Codex实证scaffoldSystemHasSentinel=false)（typeof守卫防加载序）
-    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true }); } catch (_) {} }
+    if (typeof root._buildTemporalConstraint === 'function') { try { sys += '\n' + root._buildTemporalConstraint(null, { clauseOnly: true, narrativeWindow: ctx.meta && ctx.meta.narrativeWindow }); } catch (_) {} }
     var user = [
       '请推演本回合的**后果与连锁反应**(玩家的任免/诏令已定·你不重做·只推演其引发的变化 + 各方应对 + 世界自走):',
       '· 财政增减(诏令耗费 / 查抄所得 / 赏赉) · 民心民生 · 关键变量(党争烈度 / 军务等) · 官员境遇(因事问责擢黜·非玩家的任命) · 势力态度。',
@@ -901,6 +904,7 @@
     }
     var resolutionTurn = gm.turn || 0;
     ctx.input.resolutionTurn=resolutionTurn;
+    if (root.TimeUtils && root.TimeUtils.narrativeWindow) root.TimeUtils.narrativeWindow(ctx);
     var _intentPlan = TM.Endturn.AgentIntentPlan.create({ mode: 'agent', turn: resolutionTurn });
     ctx.meta.agentIntentPlan = _intentPlan;
 
@@ -974,9 +978,9 @@
     // 切片4·冷门动作深查:扫玩家本回合举措非常规性→注入深查指引(硬核×自由命门交点)·开关默认关·寻常/失败则空
     var _anomalyN = '';
     try { if (_agentAnomalyOn(P)) { var _anRes = await _anomalyScan(ctx, gm); if (_anRes) { _anomalyN = _anomalyNudge(_anRes); gm._agentAnomaly = _anRes; } } } catch (_anE) {}
-    var _timeCtx = _timeContext(gm, resolutionTurn);   // 本回合时间(纪元年月+历时+时间相关后果指引)·显要处·让 agent 推演不脱离时间
+    var _timeCtx = _timeContext(gm, resolutionTurn, ctx);   // 本回合时间(纪元年月+历时+时间相关后果指引)·显要处·让 agent 推演不脱离时间
     // 基线组装抽成可重拼的份件——T1 预算护栏按份裁剪后重拼(常量基线:系统词+偏差校正+本回合时间+玩家操作+冷门深查+跨回合记忆+在办诏令+依据·不随轮数膨胀)
-    var _bParts = { sys: _buildSystemPrompt() + (TM.BuildingOrders ? TM.BuildingOrders.prompt(gm, ctx.input.buildingOrders, true) : ''), bias: _biasInject, time: _timeCtx, ops: gm._turnPlayerOps || '', anomaly: _anomalyN, mem: _memDossier, standing: _standingEdicts, edicts: _edictDossier, basis: basis };
+    var _bParts = { sys: _buildSystemPrompt(ctx) + (TM.BuildingOrders ? TM.BuildingOrders.prompt(gm, ctx.input.buildingOrders, true) : ''), bias: _biasInject, time: _timeCtx, ops: gm._turnPlayerOps || '', anomaly: _anomalyN, mem: _memDossier, standing: _standingEdicts, edicts: _edictDossier, basis: basis };
     function _assembleBase() {
       return _bParts.sys + (_bParts.bias ? '\n' + _bParts.bias : '') + (_bParts.time ? '\n' + _bParts.time : '') + '\n\n' + (_bParts.ops ? _bParts.ops + '\n\n' : '') + (_bParts.anomaly ? _bParts.anomaly + '\n\n' : '') + (_bParts.mem ? _bParts.mem + '\n\n' : '') + (_bParts.standing ? _bParts.standing + '\n\n' : '') + (_bParts.edicts ? _bParts.edicts + '\n\n' : '') + _bParts.basis;
     }

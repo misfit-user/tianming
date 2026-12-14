@@ -1,0 +1,412 @@
+# 任务：人物的旧账——减法与修补（一期）
+
+## 一、为什么做
+
+仓主 12-13 说：**有些机制完全是冗余，会影响 AI 发挥和玩家游玩，需要做减法**；又说冗余的可以直接删。
+
+这件活管「人」这一摊：一个人身上的特质、心性、所在、头衔、功名、被俘、物品、有孕，以及过回合落这些的代码怎么认人。这摊账有五类毛病：
+
+- **同一件事记两份，定义好几套**：
+  - 特质在人身上记两份（`traitIds`、`traits`），定义有三套（特质库、内置缺省、剧本自带）。
+  - 开局一校验，天启一半、绍宋六成的特质从其中一份里删掉了，另一份还在。模型、玩家、数值机制各读各的，同一个人的同一样特质，模型和玩家看到的名字都不一样。
+  - 有孕、行路、物品也各有两三种记法。
+- **认人靠名字，还模糊认**：
+  - 过回合的回写按名字找人，对不上就拿「前两个字」唯一匹配的那位顶，同名的取第一位。
+  - 忠诚那本记记忆也照名字找人，同名的记到别人头上。
+- **只从玩家那一方看**：仓主 12-07 定过，**别的势力和玩家那一方一样对待**，以后玩家可以换扮任何一方。现在：
+  - 赎俘的钱一律从玩家那一方的库里出；
+  - 记忆里的对方一律写「天子」；
+  - 后宫只认玩家那一方的。
+- **开关两套并存**：「人物统一底子」缺省关，17 个文件里 31 处各备两套拼法。
+- **记 0 的照 50 算，出了错不吭声**：
+  - 给模型看的能力，记 0 的写成 50；
+  - 袭爵看集权，记 0 的照 0.5 算；
+  - 功名、功过出错一声不响。
+
+所以这件活**先做减法，再修补**：能删的删，重了的并成一份，剩下的再修。
+
+另有一位在做「推演两分」的裁判写口。写口「人物」（`person`）已经有心性、立场两种。接下来的特质、行止、改投、爵位、功名、目标、俘还、物品，都经这摊账落下。
+
+- 第六节列了写口要依赖的接口，改到那些接口要照第六节办。
+- **写口的「特质」等你把特质归一了再接**（第五节刀二）。
+
+## 二、动手前先读
+
+- 仓根的 `CLAUDE.md`（硬规矩）、`AGENTS.md`、`CONTRIBUTING.md`，以及 `web/docs/arch-guards.md`。
+- 前两件的提示词：`docs/shili-jiuzhang-20261213/prompt.md`（势力之间的旧账）、`docs/jun-jiuzhang-20261213/prompt.md`（军的旧账）。
+- 势力那件的盘点 `docs/shili-jiuzhang-20261213/plan.md` 就是刀一要交的样子，照它的格式写。
+- 行号是 12-14 在分支 `claude/exciting-mccarthy-ysi9mv` 的 `e3dab393` 上取的，合进 main 后不变。动手前自己再核一遍，核出来不一样以代码为准。
+- 第三节标「跑过」的，是 12-14 实际跑出来的：
+  - 特质那几条：照 `web/scripts/smoke-load-roundtrip-world.js` 的装法，在 node 里装 `index.html` 的全部脚本和完整官方剧本，调 `doActualStart` 开局，然后数 `GM.chars` 上的两份特质。三部官方剧本各开一局。写复现测试可以从这个装法起步。
+  - 代号的种数：读三部剧本的 JSON 和代码里的表来数；特质库用 vm 装 `tm-traits-data.js` 读出来。
+  - 认人那条：vm 装 `tm-utils.js`，摆几个人，调 `_fuzzyFindChar`。
+  - 忠诚记忆那条：12-13 人物一那刀跑过。
+- 标「读代码」的没跑过，刀一里要跑一遍坐实。
+- 开工前、还没改任何东西的时候，先在 main 上（`web/` 下）跑三样，都要 PASS：
+  - `node scripts/verify-writeback-golden.js`
+  - `node scripts/verify-runmain-golden.js`
+  - `node scripts/run-smokes.js --grep referee`
+
+  不是 PASS 就停下，贴输出原文汇报。不许自己改金样脚本，也不许重录。
+
+## 三、现状（已查实）
+
+下面是 grep 出来、读过代码或跑过的。不全，刀一要你自己搜全。
+
+### A. 特质：两份记，三套定义
+
+1. **人身上记两份**：`traitIds` 和 `traits`。
+   - 游戏代码里用到 `traitIds` 的有 32 个文件，用到 `traits` 的也是 32 个；两样都用的 13 个，其余各只用一样。这里不算 `generated/`、`scripts/`、剧本、`preview/`。
+   - 三部官方剧本的 JSON 里：
+     - 天启 200 人两份逐个相同；
+     - 晚唐 64 人两份相同；
+     - 绍宋 500 人里有 346 人两份是两套。例如赵构：`traitIds` 是 `ambitious、deceitful、paranoid、zealous、scarred、depressed`，`traits` 是另编的 `determined、displaced、pragmatic、burdened、decisive_under_pressure、modern_minded`。
+2. **定义有三套**：
+   - **特质库** `TRAIT_LIBRARY`（`tm-traits-data.js` :23）：113 条，照 CK3 那套写，有 `effects`、`aiHints`、`opposites`、`stressFromAction`。
+   - **内置缺省** `P.traitDefinitions`（`tm-data-model.js` :296）：33 条，有 `dims`、`attrMod`、`opposite`、`aiHint`、`stressOn/Off`。
+     - 其中 31 条跟特质库同代号，可 17 条的中文名不一样：
+       - `brave` 这边叫勇猛、特质库叫勇敢；
+       - `calm` 沉稳 / 冷静；
+       - `zealous` 虔诚 / 狂热（意思都变了）；
+       - ……
+     - 另两条特质库里没有，特质库用的是别的代号：`cowardly`（怯懦，特质库是 `craven`）、`suspicious`（猜忌，特质库近的是 `paranoid` 多疑）。
+   - **剧本自带的** `traitDefinitions`：
+     - 天启 8 条（`east_lin_core` 东林骨干、`yan_accomplice`……）；
+     - 绍宋 8 条（`trait_loyal_to_song` 忠宋……）；
+     - 晚唐 33 条，就是内置那 33 条。
+3. **剧本自带的定义没装进来**（跑过）：
+   - 开局的 `doActualStart`（`tm-patches-start.js` :1252）把剧本的 goals、keju、playerInfo 等抄进 `P`，不抄 `traitDefinitions`。
+   - 三部官方剧本开局后，`P.traitDefinitions` 都是内置那 33 条。
+   - 天启、绍宋自带的那 8 条，没装进来，也没有一个人的特质用到它们，是死数据。
+4. **开局把 `traitIds` 删掉一大半**（跑过）：
+   - 开局时对每个人调 `validateTraits`（`tm-patches-start.js` :1785 → `tm-world.js` :74）。内置 33 条里没有的特质，它从 `traitIds` 里删掉，`traits` 不动。
+   - 天启：
+     - `traitIds` 633 条剩 339 条；
+     - 68 人删空了，`traits` 还在；
+     - 开局后 137 人两份不一样，剧本里原本全一样；
+     - 朱由检丢了 `paranoid`（多疑），周皇后丢了 `chaste`（贞洁）。这两样特质库里都有。
+   - 绍宋：799 条剩 301 条；313 人删空；448 人两份不一样。
+   - 晚唐：4 人两份不一样。
+     - 2 人剧本里只写了 `traits`；
+     - 2 人开局时照 `personality` 的字眼补了 `traitIds`（`autoAssignTraitIds`，`tm-world.js` :24）。这也是照字眼认。
+5. **代号大半哪套定义都没有**（跑过）：
+   - 天启人物用到 109 种代号，78 种特质库里没有（`studious`、`cruel`、`valiant`……），内置 33 条里也没有。
+   - 绍宋：`traits` 用到 338 种，328 种特质库里没有；`traitIds` 用到 84 种，37 种没有。
+   - 史实人物档（`tm-char-historical-profiles.js` 和 12 个 `tm-char-historical-wave-*.js`）用到 39 种，33 种特质库里没有。用得多的：`rigorous` 243 处，`heroic` 232 处，`scholarly` 147 处。
+   - 科举生成的人另用一套带前缀的代号：`scholar`、`martial:cavalry`、`child:prodigy`、`frail`、`high-stress`。见 `tm-keju-school-network.js` :196、`tm-keju-wuju.js` :1181、`tm-keju-tongzi.js` :199–354。
+   - 认不出的代号怎么显示，各处不一样：
+     - **人物档** `traitNames`（`tm-person.js` :261）：只认 `P.traitDefinitions`，认不出的纯英文代号不写。所以特质库有、内置 33 条没有的（多疑、贞洁）也不写。
+     - **新界面的名册**（`ui/adapter/select.js` :714）：只认特质库，认不出的不列。
+     - **过回合的提示词**：有三处把代号原样塞进去，模型读到的是英文代号——`tm-endturn-ai.js` :4030、:4257 写成「特{brave,calm}」，`tm-endturn-followup.js` :2801 也是。
+6. **谁读哪份**（读代码，刀一搜全）：
+   - **读 `traitIds`、查内置 33 条的**：
+     - 奏疏（`tm-memorials.js` :268）、问对（`tm-wendui.js` :1649）、谋划（`tm-ai-planning.js` :439）；
+     - 本地判断（`tm-npc-local-ai.js` :25）、NPC 引擎（`tm-npc-engine.js` :31、:71）；
+     - 压力（`tm-mechanics.js` :1236、:1305、:1420）、属性修正 `getEffectiveAttr`（`tm-world.js` :54）；
+     - 廷议（`tm-tinyi-v3-persona.js` :568、:636、:891、:1608）；
+     - 玩家界面（`tm-game-ui-shell.js` :563、:593，`tm-renwu-ui.js` :775）。
+     - 给模型的规矩说「每个角色的traitIds(特质)不是装饰标签，而是行为的直接驱动力」（`tm-endturn-prompt.js` :3425）。
+   - **读 `traits`、查特质库的**：
+     - 新界面的名册和人物志（`ui/adapter/select.js` :714、`ui/adapter/bio.js` :17）；
+     - 人物窗（`tm-renwu-ui.js` :418、:733）；
+     - 过回合的人物摘要（`tm-endturn-followup.js` :662）；
+     - 谋划的行为倾向（`tm-ai-planning.js` :404，`getTraitBehaviorSummary`）；
+     - 编辑器（`editor-crud.js` :119）。
+   - **两份都读的**：
+     - 人物档 `traitNames` 和性情维度 `disposition`（`tm-person.js` :261、:279）；
+     - 御前（`tm-chaoyi-yuqian.js` :136、:241）；
+     - `tm-player-core.js` :2364：`traitIds` 有就读它，空了读 `traits`。
+   - **结果**：玩家在新界面看到的（`traits` 照特质库）和模型在奏疏、问对里读到的（`traitIds` 照内置 33 条）不是一回事。绍宋有 313 人，在后一类场合没有任何特质。
+7. **谁写哪份**：
+   - **过回合 `char_updates` 的 `add_traits`、`remove_traits`**（`tm-endturn-apply.js` :647–660，现在在落法 `landCharUpdate` 里）：
+     - 只认特质库里有的，只改 `traits`，相冲的也只从 `traits` 里去；
+     - 所以加上的特质，只读 `traitIds` 的地方看不到；去掉的特质，`traitIds` 里还在。
+   - **只写 `traitIds` 的**：
+     - 事件给特质（`tm-event-system.js` :254）；
+     - 心伤添特质（`tm-mechanics-memory.js` :1338–1378，查内置 33 条，只留最后五个）；
+     - 照性格的字眼补（`tm-world.js` :24）；
+     - 民变首领（`tm-revolt-rising.js` :250）。
+   - **两份一起写的**：编辑器（`editor-crud.js` :954–961）。
+   - **只写 `traits` 的**：编辑器的 AI 生成（`editor-ai-gen.js` :1084）、史实人物档、科举生成的人。
+
+### B. 认人
+
+1. **过回合的回写模糊认人**（跑过）：
+   - `_fuzzyFindChar`（`tm-utils.js` :1649）按这个顺序找：
+     1. 先比全名，同名的取第一位，不报；
+     2. 再去掉标点比；
+     3. 再取**前两个字**，只有一位以这两字开头的，就认他；
+     4. 再查别名。
+   - 实测：
+     - `'孙承泽'` 认成孙承宗；
+     - `'袁崇焕之子'` 认成袁崇焕；
+     - 有两位王在晋时，取第一位。
+   - 用它的地方：
+     - `char_updates`（`tm-endturn-apply.js` :599）。裁判的写口不走这条，走 :589–593 照编号认；
+     - :851；
+     - :3797。
+   - 别的段用 `findCharByName` 按名字认：爵位（:3038，袭爵 :3085）、功名（:4101）、目标（:1372 起）。功过（:4125）先照编号认，没编号的照名字。
+2. **忠诚那本记记忆，照名字认人**（跑过）：
+   - `adjustCharacterLoyalty`（`tm-utils.js` :1160）落账后记一条记忆：`_recordLoyaltyMemory`（:1058）调 `NpcMemorySystem.remember(ch.name, …)`（:1068），不传 `characterId`。
+   - 记忆那本是收编号的（`meta.characterId`，`tm-mechanics-memory.js` :395），没收到编号就照名字找人。
+   - 实测：写〔c-wz1〕的忠诚，记忆记到了同名的〔c-wz2〕头上。
+   - 同一处的本回合变动 `recordChange`（:1100）、`_manualRecordCharChange`（:1042）也照名字记。
+   - 记忆那句出了错直接吞掉（:1075 `catch (_e) {}`）。
+3. **过回合回写的记忆照名字记**：`char_updates` 落了以后记一条记忆（`tm-endturn-apply.js` :1633），照 `cu.name` 找人，同名的同上。
+
+### C. 只认玩家那一方的、写死称谓的
+
+1. **赎俘的钱只从玩家那一方出**（读代码）：
+   - `TM.CaptiveCourt.release` 里付赎金的 `_payRansom`（`tm-captive-court.js` :136），一律从国库（`trySpendFromGuoku`）或内帑出，不看被俘的人是哪一方的。
+   - 执者是玩家那一方时（:157），钱扣了，却不进谁的库。
+   - 回执写的是「朝廷……赎还」（:237）。
+   - 别方被俘的人，战果那条路记的是 `capturedBy`（见军的旧账 B4）；俘还这本只认 `_captured`（:276），所以别方的人俘还不了。被俘两套字段归军的旧账刀八，你这边只把俘还这本对齐。
+2. **记忆的对方一律写「天子」**：
+   - `char_updates` 那条记忆（`tm-endturn-apply.js` :1633）和 NPC 来信（:1277）都写死「天子」。
+   - 皇太极的心性变了，记忆里的对方也是「天子」。
+3. **后宫只认玩家那一方的**：`harem_events`（`tm-endturn-apply.js` :3573）只改 `GM.harem`。别方的后宫、子嗣怎么记，刀一出方案。排在后头的裁判写口「后宫」会用到。
+4. **玩家所扮的人，有几样不落**：
+   - 功名、功过不改他（`tm-endturn-apply.js` :4100、:4126）。功名那段还在大事记里写「AI 试图改君上功名出身，已过滤」。
+   - 回写删去他的忠诚增减和正统增减（:607–617）。注释只说「玩家不会对自己忠诚」，没说正统为什么不落；别方的君主正统照落。
+   - 各方一样对待的话，正统该不该照落，列进盘点，由仓主定。
+
+### D. 一件事几种记法
+
+1. **行路三条路，日子各算各的**（读代码）：
+   - **`char_updates.travelTo`**（`modules/ai-change-applier/core.js` :1388）：
+     - 日子照 `_routeTravelDays` 算；算不出，用模型报的 `estimatedDays`；再没有，照 `_estimateTravelDays`（:1408、:2239、:2258）。
+     - 记军报、大事记、起居注。
+   - **`char_updates.updates.location`**（core.js :1373）和**过回合的 `new_location`**（`tm-endturn-apply.js` :666）：
+     - 都调 `_tmMoveCharToward`（`tm-hongyan-office.js` :361）。
+     - 日子照**送信的日程**算：`calcLetterDays(…, 'normal')`（:374）。
+     - 地名查不到路程的，**当场到**（:388–391）。
+   - **`new_location` 那段到没到都照记已到**：调完 `_tmMoveCharToward` 不看人到没到，照样记「所在：旧 → 新」（`recordChange`，:671）和大事记「从某地赴某地」（:672）。人还在路上，账上已经到了。
+   - 另有两处也会让人启程，刀一搜全：
+     - NPC 行动（`tm-endturn-apply.js` :1011、:1130）；
+     - 任官赴任（core.js :445、:1460）。
+2. **物品两个记法**（`tm-endturn-apply.js` :1890）：
+   - `acquired`（玩家已得）和 `owner`（持有者，随手写的字：人名、官署、「为金所掠」）各改各的，可以写成「玩家已得、持有者是皇太极」。
+   - 物品照名字找。
+3. **有孕两种记法**（读代码）：
+   - 过回合的 `harem_events` 记 `{mother, startTurn, detail}`（`tm-endturn-apply.js` :3578），生产时照 `mother` 从名单里去（:3583）。
+   - `HaremSettlement.registerPregnancy` 记 `{motherName, progress, startTurn}`（`tm-mechanics-world.js` :811–817）。调它的有 `tm-endturn-apply.js` :1616、`tm-endturn-prep.js` :702。
+   - 推进有孕（`tm-mechanics-world.js` :773–791）照 `motherName` 找人：前一种记法的到了日子找不到人，不出生产，也永远不从名单里去。
+   - 读的地方各认一种，认错了就写成 `undefined`：
+     - 读 `mother` 的：宫闱界面（`ui/adapter/gongwei.js` :55、:92）、给模型的「有孕:」（`tm-endturn-prompt.js` :2992）。后一种记法的在这里写成 `undefined`。
+     - 读 `motherName` 的：人物窗（`tm-renwu-ui.js` :991）、给模型的「某某有孕中」（`tm-world.js` :1235）、`tm-endturn-prep.js` :700。前一种记法的在这里写成 `undefined`。
+     - 两样都认的只有 `phase8-formal-modules.js` :1037。
+
+### E. 落账的小毛病
+
+1. **给模型看的能力，记 0 的写成 50**：
+   - 人物档的 `abilities`（`tm-person.js` :61–62）写的是 `ch.x || 50`。天启有武勇记 0 的四人，绍宋有智力记 0 的。
+   - 这一行还漏了「管理」（`management`），八项只写了七项。
+   - 落账那头的同类毛病 12-13 已经修了。
+2. **晋爵把等级低于新爵的头衔一概去掉**（`tm-endturn-apply.js` :3068–3082）：
+   - 注释说去「同类型的」，代码不分类型。
+   - `titleLevel` 没写的照 3 算；册封没写的照 5（:3045）。
+3. **袭爵看集权，记 0 的照 0.5 算**（:3088）：
+   - 写法是 `(GM.eraState.centralControl || 0.5) < 0.5`。集权真到了 0，不世袭的爵反倒袭不了。
+   - 袭爵也不查出处那人死没死，也不从他身上去掉这个爵。
+4. **功名、功过出错一声不响**：`tm-endturn-apply.js` :4111 `catch (_gge) {}`、:4135 `catch (_mce) {}`。
+5. **改投的忠诚直接写，不走忠诚那本**（`modules/ai-change-applier/core.js` :976）：
+   - 按改投的样子直接写成 62、30 或 42。
+   - 不记本回合变动，不记忠诚账，不记记忆。
+
+### F. 「人物统一底子」开关：两套拼法并存
+
+- 开关是 `P.conf.personUnifiedEnabled`（`tm-person.js` :247–249），缺省关，在设置「新推演施工（实验）」那一栏里开。
+- 17 个文件里有 31 处照它分两路：
+  - 关着，各场合照旧各拼各的，各读各的特质、各写各的能力；
+  - 开着，都从 `tm-person.js` 取。
+- `docs/guanben-roleplay-20260930/tuiyan.md` :1184 说，关着那一路有金标准哈希守着，逐字不变。
+- 开关留两套，是第七节硬规矩 2 不许的。二选一会改模型看到的东西，两条路任选其一都要仓主定：
+  - 留统一底子那一路，删开关和旧拼法；
+  - 或者反过来。
+- 特质归一要动的读处，大半在这 31 处里，先做哪件由刀一定。
+
+### G. 跟别处相干的（只列进刀一的盘点，不归你修）
+
+- **被俘两套字段、主帅战死不办身后事**：归军的旧账（`docs/jun-jiuzhang-20261213/prompt.md` B4，刀八）。俘还这本（C1）照那边定下的字段对齐。
+- **钱**：赎金从哪一方的账出，归「各方的账」（`docs/gefang-zhangben-20261207/prompt.md`）。
+  - 现有按势力的账口：`FiscalEngine.getFactionAccountRef`、`FiscalEngine.trySpendFromAccount`（`tm-fiscal-engine.js`）。
+  - 账口对 NPC 那一方走不通的，停下记进盘点，注明「归各方的账」，不在人物这边另造一本账。
+- **官职、任免、履历**（`careerEvent`）：归「各方的官」（`docs/gefang-guan-20261207/`），不动。
+- **人死**：`applyCharacterDeaths` 是正路，不动。
+- **记忆那本**（`NpcMemorySystem`）：本身不重构，只改调它的地方，让它们传编号。
+- **党派**（`new_party`）：归党派与阶层，不动。
+
+## 四、一期做完是这个样子
+
+1. **特质**：
+   - 一个人只记一份；
+   - 定义只有一套认法：一个查定义的口，给一个代号，回名字、类别、相冲、性情、压力、属性修正；
+   - 剧本自带的定义装得进来；
+   - 开局、读档不再删人的特质；
+   - 认不出的代号，照仓主定的办；
+   - 所有读处读这一份、查这一个口；退掉的那份读档时迁一次（幂等），之后不再写。
+2. **认人**：
+   - 落账一律照编号认；没编号的照全名，只认唯一的一位；
+   - 「前两个字」的模糊认删掉；
+   - 记忆、本回合变动、忠诚账都带编号。
+3. **各方一样**：
+   - 赎金照被俘那人所属的一方出；
+   - 记忆里的对方写真的那位（谁定的、谁办的），不写死「天子」；
+   - 后宫、玩家所扮之人的正统，照仓主定的办。
+4. **行路一条路**：所有启程都经一个口，日子一种算法，到没到照实记。
+5. **有孕、物品各一种记法**。
+6. **「人物统一底子」二选一**，照仓主定的办。
+7. 第三节 A～F 列的毛病，修掉或照仓主定的办。每条配一支能复现它的测试：改前红、改后绿。
+
+## 五、分刀
+
+一刀一事，每刀一个提交。做完一刀就停下，照第八节汇报，等回复再开下一刀。
+
+### 刀一：盘点与减法方案（只读，不改代码）
+
+把第三节 A～G 每一条，再加你自己在这摊账里搜出来的，做成一张表，写进 `docs/renwu-jiuzhang-20261214/plan.md`。每一样写清这几栏：
+
+| 栏 | 写什么 |
+|---|---|
+| 是什么 | 字段或机制，在哪（文件:行） |
+| 谁写 | 每一处写它的地方（文件:行） |
+| 谁读 | 每一处读它的地方（文件:行）。标出哪些读处会进给模型的提示词，哪些会显示给玩家 |
+| 模型看到什么 | 贴出给模型的那段原文。不起作用的、自相矛盾的，标出来 |
+| 玩家看到什么 | 哪个界面、显示成什么 |
+| 提议 | 删 / 并成一份 / 修 / 留，写理由 |
+| 改了玩法变不变 | 变的写清变前变后，标「待仓主定」 |
+| 存档 | 旧档要不要迁、怎么迁 |
+| 裁判那边 | 动不动第六节的接口 |
+
+特质那一块是一期的大头，要多写这几样：
+
+- **留哪个字段名**：`traitIds` 还是 `traits`，写理由。
+- **三套定义怎么合成一套**：
+  - 特质库 113 条、内置 33 条、剧本自带的，怎么合；
+  - 同代号不同名的 17 条、不同代号同义的（`cowardly` / `craven`），怎么对；
+  - 查定义的口叫什么、放在哪个文件。
+- **认不出的代号怎么办**（A5 那几百种）：
+  - 三条路：逐个对到特质库（附一张对照表草稿）；补定义；照中文名留着；
+  - 三部剧本、史实人物档、科举，各数一遍。
+- **剧本 JSON 改不改**：要改的话怎么改（两份并成一份、补定义），给出方案，仓主定了再改。
+- **旧档怎么迁**：要幂等。
+- **编辑器怎么改**：它现在两份一起写，挑特质时查的是特质库。
+- **跟 F 节的开关谁先谁后**。
+
+另外：
+
+- 标「读代码」的几条（C1、D1、D3），刀一里写个小测试跑一遍，坐实或推翻，结果写进表里。
+- 表后面写分刀：照下面「刀二起」的草稿改。觉得草稿不对，就照你的盘点重排，写明理由。
+
+**写完停下，等仓主定**。这一刀不改任何代码。
+
+### 刀二起（草稿：刀一定了以后照定的做）
+
+- **刀二：特质归一**（A1–A7）。
+  - 先做这刀：裁判写口的「特质」等着它，绍宋有 313 人在奏疏、问对里没有特质。
+  - 交付一个读口、一个写口（加、去、相冲时怎么办），所有读处改调它们。
+  - 开局不再删特质，读档时迁一次。
+  - 过回合 `add_traits`、`remove_traits` 改经新的写口落。
+- **刀三：认人**（B1–B3）。
+  - 删掉 `_fuzzyFindChar` 的模糊认，回写各段照编号认；
+  - 忠诚账、记忆、本回合变动都带编号。
+- **刀四：行路一条路**（D1）。
+- **刀五：各方一样**（C1–C4；C3、C4 照仓主定的办）。钱的去处见 G 节。
+- **刀六：有孕、物品各一种记法**（D2、D3）。
+- **刀七：小毛病**（E1–E5）。
+- **刀八：人物统一底子二选一**（F，照仓主定的办）。
+
+## 六、接口约定（裁判写口要用，改到这些要照这里办）
+
+裁判那边的写口「人物」（`web/tm-referee-write-person.js`，现有心性、立场两种）经下面这些落账、读现值。特质、行止、改投、爵位、俘还几种随后接上。
+
+改实现可以；**名字、参数、返回的样子、语义要照旧**。真要改，先在汇报里写清改成什么、为什么，等仓主定，裁判那边跟着改。
+
+```
+// 人物的落法：过回合的回写逐条调它；裁判的写口经落账器的批开关 _landCharUpdates 调它
+TM.Endturn.AI.apply.landCharUpdate(cu, how)
+//   cu：char_updates 的一行。认的键：name、characterId、loyalty_delta、ambition_delta、stress_delta、八项能力各自的 *_delta、
+//       legitimacy_delta、new_stance、new_party、new_location、add_traits、remove_traits、action_type、reason
+//   how.referee：裁判写口那条路——照 characterId 认人（没编号的照全名，只认唯一的一位），立场不过来源闸
+//   how.batch：来源闸读的那一批
+//   认出了人回 true；缺名、认不出人回一句话（字符串）
+// 批开关 _landCharUpdates 登记在 web/modules/ai-change-applier/reconcile.js 的 FLAGGED 表里
+
+adjustCharacterLoyalty(chOrName, delta, reason, opts)   // 忠诚那本：每笔上限照推演模式，记账、记记忆（刀三让它照编号记）
+_tmMoveCharToward(ch, toLoc, reason, opts)              // 裁判「行止」打算用：回 'traveling' | 'arrived' | ''。刀四归一后照新口，名字、返回写进汇报
+TM.CaptiveCourt.release(G, decl)                        // 裁判「俘还」用：decl 是 {name, how, by, ransom, from, to, narrative}，回 {ok, why}
+// 改投：经落账器 applyAITurnChanges 的 allegiance_changes 那段（applyAllegianceChange，core.js :945）。裁判「改投」用
+```
+
+- **人身上这些字段，裁判直接读**（写口 person 的现值）：
+  - `loyalty`、`ambition`、`stress`；
+  - 八项能力：`intelligence`、`valor`、`military`、`administration`、`management`、`charisma`、`diplomacy`、`benevolence`；
+  - `legitimacy`、`stance`；
+  - 以及 `id`、`name`、`isPlayer`、`alive`、`dead`。
+
+  这些字段的名字、意思都照旧。
+- 刀二交付特质的读口、写口时，在汇报里写清名字、参数、返回；裁判那边的「特质」照它接。你不改裁判的文件。
+- 每一刀都要跑 `node scripts/run-smokes.js --grep referee`，必须全过。
+  - 裁判的测试，因为你**有意**改了语义而红的，停下汇报：哪一支、哪一条断言、变前变后各是什么。
+  - 不许改裁判的测试去迁就。
+
+## 七、硬规矩（违反任何一条，这刀不算完）
+
+1. **先减后修**。重了的并成一份，不许再加一份来「同步」别的几份。没人读的删掉，不许留着「以后可能有用」。
+2. **不加开关，不留两套**。不加「默认关、零回归」的 flag，不让旧写法和新写法并存。退掉的字段读档时迁一次，之后不再写。
+3. **各方一样**。不许新写只认玩家那一方的逻辑。玩家那一方的现有玩法要变的，刀一里写明，等仓主定。
+4. **不许把错藏起来**：
+   - 不写 `try{…}catch(_){}` 吞错；catch 住只打一行 `console.warn` 也不行。
+   - 本来就该在的模块，不用 `typeof X === 'function'` 绕过。缺了就该报错。
+   - 不用 `|| 0`、`|| 50`、`|| {}` 把「记的是 0」「没有这一项」混成一样。是数的照原数，没记的另说。
+5. **存档**：
+   - 迁移要幂等：改过以后，存档、读档、再存，前后两份逐字相同；读一个旧档迁一次以后，再读再存不再变。
+   - 用天启、晚唐、绍宋三个官方剧本开的旧档各验一遍。
+6. **测试要把代码跑起来**（vm 装真文件，或 require），断言算出来的结果。每个修的毛病配一支能复现它的测试：改前红、改后绿，汇报里贴改前红的那次输出。下面这些都不许：
+   - 读源码断言「里面有某段字」（`lint-smoke-source-pins` 会拦）。要证明某个旧写法删掉了、不再出现的，写成否定式 `ok(!src.includes(…))`。
+   - 把游戏逻辑抄进测试，再测那份抄本。
+   - 为了过而改旧测试的期望。旧期望真错了，在汇报里逐条说明为什么错。
+   - 往 `web/scripts/arch-baselines/smoke-skip.json` 加跳过，或者 WAIVE。
+   - 用 `--update` / `--record` 放宽或重录任何基线、金样。棘轮只许收紧。
+7. **金样**：`verify-writeback-golden.js`、`verify-runmain-golden.js` 不重录、全过。真要让它们变，停下汇报：哪一条、变前变后各是什么、为什么该变，等仓主定。
+8. **新逻辑放新文件**：
+   - 新文件加进 `web/index.html` 的脚本区，然后在仓根跑 `node scripts/regen-derived.js` 更新派生文件。派生文件不手改。
+   - 改了 `web/modules/` 下的文件，在仓根跑 `node web/scripts/build-renderer-modules.js`，再加 `--check` 跑一遍。在 `web/` 下跑 `--check` 会误报「stale」。
+9. **不碰这些**：
+   - 裁判那边在做的：`web/tm-referee*.js`、`web/scripts/smoke-referee-*.js`、`web/scripts/lib-referee-stub.js`、`web/scripts/lib/referee-census.js`；
+   - `docs/guanben-roleplay-20260930/`（只读）；
+   - 军的旧账那边的活：`web/tm-ai-change-army.js`、`web/tm-military.js`、`web/tm-battle-*.js`；
+   - 「各方的账」「各方的官」那边的活（G 节），以及 `web/tm-faction-books.js`；
+   - 官方剧本 JSON：剧本数据只出方案，仓主定了再改。改了跑 `npm run sync:official-scenarios`，再跑 `npm run verify:official-scenarios`；不许从内置 JS 或 bundle 反向导出覆盖 JSON；
+   - 发版、热更、ship，一律不碰。
+10. **文字和格式**：
+    - 中文名不翻成英文。改含中文的段落，改前改后各数一次中文字数。
+    - 不用 sed 整文件改写。
+    - 不动行尾：`.gitattributes` 是 `* -text`，有的文件是 CRLF，比如 `tm-endturn-apply.js`。改完数一下只有 LF 的行数，前后要一样。
+11. **读随便，写走账**：`lint-gm-writes` 只认得 `GM.x = …` 这种写法，看不见 `ch.traitIds = …`。所以退掉的字段，要贴 grep 命令和输出，证明仓里再也没有写它的地方（迁移那一处除外）。
+12. **说「完成」之前**，把第八节的命令实跑一遍，贴输出原文。不许写「应该没问题」「理论上能过」。
+
+## 八、每刀的汇报格式
+
+汇报用中文。
+
+1. 提交号、分支。
+2. 改了哪些文件（文件:行），各用一句话说改了什么。
+3. 删了、并了哪些（字段或机制），各自的读处、写处怎么处理的。
+4. 改了玩法的（哪怕一点点）：变前变后；仓主定过的，注明哪一回定的。
+5. 修的毛病各配哪支测试，贴改前红的输出。
+6. 没做的、做不了的，为什么。真没有就写「无」。
+7. 命令的输出原文（在 `web/` 下跑，注明的除外）：
+   - `node scripts/lint-arch-all.js`
+   - `node scripts/verify-writeback-golden.js`
+   - `node scripts/verify-runmain-golden.js`
+   - `node scripts/run-smokes.js --grep referee`，以及 `--grep person`、`--grep char`、`--grep trait`、`--grep loyalty`、`--grep memory`、`--grep travel`、`--grep captive`、`--grep harem`、`--grep title`、`--grep gongming`、`--grep wendui`、`--grep memorial`、`--grep save`。一次一个主题，正则写成「a|b」的匹配不到。
+   - `node scripts/ci-smokes.js --jobs 2`（全量，贴最后的汇总行）
+   - `node scripts/regen-derived.js --check`（在仓根跑）
+   - 退掉的字段：grep 命令和输出
+8. 下一刀打算怎么做，写一两句，然后停下等回复。
+
+## 九、分支与提交
+
+- 从最新 main 开一条分支，比如 `codex/renwu-jiuzhang`。一刀一个提交，提交信息照 `CONTRIBUTING.md` 第七节的「战报体」写。
+- 不直接推 main，不 force-push，不用 `--no-verify`。合不合并由仓主定。

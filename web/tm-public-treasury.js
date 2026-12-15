@@ -204,6 +204,17 @@
     });
     return out;
   }
+  // 复用真实交割读口的同一套查找；只答「全局号唯一且不牵涉公库」，不发起任何交割。
+  function unboundPosition(G,node,p){
+    if(!G||!node||!p||!p.id||(p.treasuryBinding&&p.treasuryBinding.role!=='none'))return false;
+    var rows=positionRows(G).filter(function(r){return r.position.id===p.id;});
+    if(rows.length!==1||rows[0].position!==p||rows[0].department!==node||bindingRefs(p).length)return false;
+    var hits=0;
+    function check(n){(n.positions||[]).forEach(function(x){if(x&&x.id===p.id)hits++;});}
+    walk(G.officeTree,check);
+    (G.facs||G.factions||[]).forEach(function(f){walk(f&&f.officeTree,check);});
+    return hits===1;
+  }
   function officeAssignmentChanged(o){
     var G=game(o);if(!declared(G))return {ok:true,legacy:true};var row=positionRows(G).find(function(r){return r.position.id===o.positionId;});if(!row)return {ok:false,reason:'position-missing'};
     var refs=bindingRefs(row.position),entries=[],seen={};refs.forEach(function(ref){expand(G,ref).entries.forEach(function(e){if(!seen[e.key]){seen[e.key]=true;entries.push(e);}});});
@@ -336,5 +347,5 @@
       G._privateRecoveryReceipts.push({id:o.id,signature:signature,result:clone(result)});return result;
     }catch(e){restore(ch.resources,saved);affected.forEach(function(x){restore(account(x.entry),x.before);if(x.fiscal)restore(x.entry.target.fiscal,x.fiscal);});return {ok:false,reason:'recovery-rolled-back',error:e.message};}
   }
-  TM.PublicTreasury={isDeclared:declared,initialize:initialize,getAccountView:getAccountView,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,transfer:transact,spend:transact,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
+  TM.PublicTreasury={isDeclared:declared,unboundPosition:unboundPosition,initialize:initialize,getAccountView:getAccountView,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,transfer:transact,spend:transact,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
 })(typeof window!=='undefined'?window:globalThis);

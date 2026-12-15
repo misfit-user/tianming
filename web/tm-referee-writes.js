@@ -717,6 +717,10 @@
     if (!p || p.error) return null;
     return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
   };
+  THINGS.queuedAction = function(ref) {
+    var p=Referee.Pending&&Referee.Pending.view(ref);
+    return p?Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature}):null;
+  };
   THINGS.caseReview = function(ref) {
     var api = TM.Timeline;
     var p = api && api.caseReviewView && api.caseReviewView(world(), ref);
@@ -877,6 +881,12 @@
       return r;
     };
     // 时间线是 timeline_schedules 的既有落账器，不伪装成 applyAITurnChanges 批，也不让正式写口自报落下。
+    kit.consumeDecision = function(ticket) {
+      var api=TM.PoliticalActions, r=api&&api.settleReviewed&&api.settleReviewed(ticket);
+      if(!r||r.duplicate||r.outcome!=='completed')return null;
+      landed.push({field:'politicalPending',row:{actionId:r.actionId,phase:r.phase}});
+      return r;
+    };
     kit.scheduleCaseReview = function(caseId, signature, afterDays, matterId) {
       var api = TM.Timeline;
       if (!api || typeof api.scheduleCaseReview !== 'function') return { ok: false, reason: '复核期限落账器未装上' };
@@ -980,7 +990,7 @@
     return out;
   }
   // 结一件：对得上才结；对不上当场退回这一件，回执列出哪几样、该调哪个写口补；退回到上限还不符，标未成，以回执为准
-  function closeMatter(ctx, id, done, book) {
+  function closeMatter(ctx, id, done, book, intake) {
     var docket = ctx && ctx.docket;
     if (!docket) throw new Error('结案要在推演的对话里：ctx 缺 docket');
     done = done || {};
@@ -996,6 +1006,10 @@
       return { ok: false, reason: item.id + ' 标未成：' + whySlip + '。这几笔已落、账上记不全（写口的毛病，不是你写错了），这件结不了正常的案。以回执为准，经过不收，不用再办' };
     }
     var account = str(done.account), problems = audit(account, item.id, book);
+    if (intake) {
+      var reason=Referee.Intake.check(intake,ctx,item,done,book.of(item.id));
+      if(reason)problems.push({text:reason,tool:''});
+    }
     if (!problems.length) {
       var shut = docket.close(item.id, { account: account, result: done.result });
       return shut.ok ? { ok: true, text: item.id + '「' + item.title + '」已结' } : { ok: false, reason: shut.reason };
@@ -1034,20 +1048,23 @@
    */
   function create(opts) {
     opts = opts || {};
-    var book = makeBook(), names = KINDS.map(function(k) { return k.name; }), closed = Object.create(null);
+    // 势力待办属于行动账，不冒充 SC1 的收支或官职字段。仅专用案单装这两个工具。
+    var intake=opts.intake;
+    var kinds=intake?Referee.Pending.kinds(intake):KINDS;
+    var book = makeBook(), names = kinds.map(function(k) { return k.name; }), closed = Object.create(null);
     Object.keys(opts.closed || {}).forEach(function(from) {
       var list = opts.closed[from];
       if (!Array.isArray(list)) throw new Error('写前闸关「' + from + '」要写成写口名的列表');
       list.forEach(function(name) { if (names.indexOf(name) < 0) throw new Error('写前闸要关的写口没有登记：' + name); });
       closed[from] = list.slice();
     });
-    var tools = KINDS.map(function(kind) {
+    var tools = kinds.map(function(kind) {
       return {
         name: kind.name, description: kind.description, parameters: kind.parameters, effect: 'runtime-write',
         handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed); }
       };
     });
-    return { tools: tools, book: book, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book); } };
+    return { tools: tools, book: book, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book, intake); } };
   }
   /** 登记了哪些写口、各折成哪个字段（普查表对它，推2b-1） @returns {{name:string, field:string}[]} */
   function kinds() {

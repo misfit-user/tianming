@@ -1891,6 +1891,36 @@ export function createReconcile(deps) {
         var referee = global.TM && global.TM.Referee, api = referee && referee.PopulationLoss;
         return api && typeof api.land === 'function' ? api.land(row) : '减口落账没装上';
       } },
+    { flag:'_landCourtStall', field:'court_resolution_feedback', label:'朝议首报梗阻', code:'mixed-referee-courtStall-batch',
+      fields:['resolution','note','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.CourtStall;
+        return api && typeof api.land === 'function' ? api.land(row) : '朝议首报梗阻落账没装上';
+      } },
+    { flag:'_landIssueAnalysis', field:'current_issues_update', label:'未核要务续析', code:'mixed-referee-issueAnalysis-batch',
+      fields:['issue','analysis','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.IssueAnalysis;
+        return api && typeof api.land === 'function' ? api.land(row) : '未核要务续析落账没装上';
+      } },
+    { flag:'_landPartyChief', field:'party_updates', label:'在局新党换首', code:'mixed-referee-partyChief-batch',
+      fields:['party','actor','side','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.PartyChief;
+        return api && typeof api.land === 'function' ? api.land(row) : '在局新党换首落账没装上';
+      } },
+    { flag:'_landFamineSignal', field:'revolt_precursor', label:'灾荒轻档先兆', code:'mixed-referee-famineSignal-batch',
+      fields:['ref','side','effect','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.FamineSignal;
+        return api && typeof api.land === 'function' ? api.land(row) : '灾荒轻档先兆落账没装上';
+      } },
+    { flag:'_landEdictExecution', field:'edict_lifecycle_update', label:'文教诏接续', code:'mixed-referee-edictExecution-batch',
+      fields:['edict','actor','order','side','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.EdictExecution;
+        return api && typeof api.land === 'function' ? api.land(row) : '文教诏接续落账没装上';
+      } },
     { flag:'_landOrderProgress', field:'commitment_update', label:'交办自报进展', code:'mixed-referee-order-batch',
       fields:['order','actor','side','degree','reason','expected'],
       land:function(row) {

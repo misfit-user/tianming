@@ -591,6 +591,31 @@
     if (!p||p.error) return null;
     return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
   };
+  THINGS.courtStall = function(ref) {
+    var api=Referee.CourtStall, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.issueAnalysis = function(ref) {
+    var api=Referee.IssueAnalysis, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.partyChief = function(ref) {
+    var api=Referee.PartyChief, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.famineSignal = function(ref) {
+    var api=Referee.FamineSignal, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.edictExecution = function(ref) {
+    var api=Referee.EdictExecution, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
   THINGS.orderProgress = function(ref) {
     var api=Referee.OrderProgress, p=api&&api.view(ref);
     if (!p||p.error) return null;
@@ -1021,6 +1046,21 @@
     else Object.keys(ah||{}).forEach(function(k){var root=ah[k];if(root)walk(root.divisions||root.children);});
     return !cycle&&count===1;
   }
+  // 驿路、户籍、项目与京内收件共用现属口径。initialOwner 只用来解当前方自己的短码。
+  function mapAuthority(tile,map,f) {
+    if (!tile||!map||!f||tile.occupiedBy||!tile.owner||!tile.currentOwner||!tile.controller) return null;
+    var refs=[tile.owner,tile.currentOwner,tile.controller,tile.factionId,tile.ownerFactionId,
+      tile.controllerFactionId,tile.sovereignFactionId];
+    if (!refs.every(function(v){return v==null||v===''||v===f.id||v===f.name;})) return null;
+    var api=Referee.Territory;
+    if (!api||typeof api.conflictingMapAlias!=='function'||api.conflictingMapAlias(tile,world(),map,f)) return null;
+    var aliases=[tile.ownerKey,tile.currentOwnerKey,tile.controllerKey,tile.stableFactionId,
+      tile.stableOwnerKey,tile.factionName,tile.ownerName];
+    var valid=[f.id,f.name,f.key];
+    if (tile.initialOwner===f.id||tile.initialOwner===f.name) valid.push(tile.initialOwnerKey);
+    if (aliases.some(function(v){return v!=null&&v!==''&&valid.indexOf(v)<0;})) return null;
+    return {refs:refs,aliases:aliases};
+  }
   function placeOwnership(d,f) {
     if (!d||!f||d.occupiedBy||!f.id||!f.name||find('fac',f.id).it!==f||find('fac',f.name).it!==f||
         f.extinct||f._extinct||f.dissolved||f.destroyed||f.status==='extinct'||f.status==='dissolved') return null;
@@ -1035,7 +1075,7 @@
         regionId=acct.logicalRegionId;
       } else if (!regionId||map.sourceBudgetModel==='source-partition-v1') return null;
       var cells=map.regions.filter(function(r){return r&&r.id===regionId;}), tile=cells[0];
-      if (cells.length!==1||tile.occupiedBy||!tile.owner||!tile.currentOwner||!tile.controller) return null;
+      if (cells.length!==1) return null;
       if (acct) {
         if (!Array.isArray(tile.accountingLeafIds)||tile.accountingLeafIds.filter(function(id){return id===d.id;}).length!==1) return null;
       } else {
@@ -1043,21 +1083,15 @@
         if (tile.adminBinding!==d.id||map.regions.some(function(r){return r&&r!==tile&&r.adminBinding===d.id;})||
             places().some(function(n){return n!==d&&n.mapRegionId===regionId;})) return null;
       }
-      var api=Referee.Territory;
-      if (!api||typeof api.conflictingMapAlias!=='function'||api.conflictingMapAlias(tile,world(),map,f)) return null;
-      aliases=[tile.ownerKey,tile.currentOwnerKey,tile.controllerKey,tile.stableFactionId,
-        tile.stableOwnerKey,tile.factionName,tile.ownerName];
-      var valid=[f.id,f.name,f.key];
-      // 兼容天启的稳定短码；易主后初始方的短码不再证明现属。
-      if (tile.initialOwner===f.id||tile.initialOwner===f.name) valid.push(tile.initialOwnerKey);
-      if (aliases.some(function(v){return v!=null&&v!==''&&valid.indexOf(v)<0;})) return null;
-      refs.push(tile.owner,tile.currentOwner,tile.controller,tile.factionId,tile.ownerFactionId,
-        tile.controllerFactionId,tile.sovereignFactionId);
+      var current=mapAuthority(tile,map,f);
+      if (!current) return null;
+      refs=refs.concat(current.refs);
+      aliases=current.aliases;
     }
     if (!refs.every(function(v){return v==null||v===''||v===f.id||v===f.name;})) return null;
     return refs.concat([regionId,acct&&acct.schema],aliases);
   }
 
-  Referee.Writes = { placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

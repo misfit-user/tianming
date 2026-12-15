@@ -280,6 +280,21 @@ function _cc3_persistCourtRecord() {
     _secret: false,
     _v3: true
   };
+  // 给本轮公开、单项、原文未截断的准奏留一个可供后续核查的原案号。
+  // 此处取玩家原动作，不把模型填的采纳字样当凭据；不补旧案。
+  if (!isPostTurn && !record.dismissed && decisionsFull.length === 1 && adopted.length === 1) {
+    const d = state.decisions[0], item = d.item || {};
+    const body = item.detail || item.content;
+    if (d.action === 'approve' && !d.extra && !item.secret && !item._secret && !item.hidden &&
+        !item.private && !item._private && !item._hidden && !item.confidential && !item.isSecret && !item.isPrivate &&
+        !item.isHidden && item.public !== false && (!item.visibility || item.visibility === 'public') &&
+        typeof body === 'string' && body.trim() && body.length <= 100 && item.presenter &&
+        state.attendees.indexOf(item.presenter) >= 0) {
+      record.id = 'cc3_' + turn + '_' + Date.now();
+      decisionsFull[0].source_court_id = record.id;
+      decisionsFull[0].approved = true;
+    }
+  }
   GM._courtRecords.push(record);
   if (GM._courtRecords.length > 8) GM._courtRecords.shift();
   // 计入 _lastChangchaoDecisions（含 extra·让 endturn 读到玩家改批/口诏）

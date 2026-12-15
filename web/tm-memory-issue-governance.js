@@ -304,9 +304,20 @@
     return note ? '【据账核对】' + note : '';
   }
 
+  // 正文仍给 repeatedBrief 做原样防重。若以后普通推演改了原报，旧续析仍占槽，但不附到新正文。
+  function analysisNote(issue) {
+    var x = issue && issue._refereeAnalysis;
+    if (!x || x.issue !== issue.id || x.description !== issue.description || x.title !== issue.title ||
+        !Number.isSafeInteger(x.turn) || x.turn <= issue.raisedTurn || issue.factStatus !== 'advisory_unverified' ||
+        issue.generatedBy !== 'sc1.current_issues_update' || issue.status !== 'pending' ||
+        arr(issue.evidenceRefs).length || arr(issue.basisRefs).length ||
+        typeof x.text !== 'string' || !x.text.trim() || x.text.length > 120 || /[【】\r\n<>]/.test(x.text)) return '';
+    return '\n【未核续析】' + x.text;
+  }
+  ns.analysisNote = analysisNote;
   function describe(G, issue) {
     var note = liveNote(G, issue);
-    return (note ? note + '\n【旧报】' : '') + (issue.description || '');
+    return (note ? note + '\n【旧报】' : '') + (issue.description || '') + analysisNote(issue);
   }
 
   ns.liveNote = liveNote;

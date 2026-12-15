@@ -368,6 +368,104 @@
     }
   });
 
+  // 本局 SocialFormation 入册的完整成员对照表。原结构化写口只改 leader/head；
+  // leaderId 和人物名册上的两笔位阶也须同时改。不按籍贯注、资望绰号或副职推测人选。
+  function chiefView(id) {
+    if (!str(id)||!/^[a-zA-Z0-9_-]{1,96}$/.test(id)) return fail('须有在册党号');
+    var G=global.GM,t=target(id);
+    if (t.error) return t;
+    var p=t.p,f=Writes.find('fac',t.side).it,idx=G._indices,native=G.nativeWorld;
+    var names=p.members,ids=p.memberIds;
+    if (!f||Writes.localLedgerOwner()!==f||!Number.isSafeInteger(G.turn)||G.turn<=0||
+        !Number.isSafeInteger(p._createdTurn)||p._createdTurn<0||p._createdTurn>=G.turn||
+        (p._refereeChiefTurn!=null&&(!Number.isSafeInteger(p._refereeChiefTurn)||p._refereeChiefTurn<=p._createdTurn||p._refereeChiefTurn>G.turn))||
+        p.id!==id||p.name in Object.prototype||retired(p)||retired(t.ledger)||!str(p.leader)||p.head!==p.leader||!str(p.leaderId)||
+        (p.sid&&G.sid!==p.sid)||p.leadership!=null||p.headId!=null||p.chief!=null||p.chiefId!=null||p.leaderName!=null||
+        ['leader','head','leaderId','leadership','chief'].some(function(k){return own(t.ledger,k);})||
+        !Array.isArray(names)||!Array.isArray(ids)||ids.length<2||ids.length>100||names.length!==ids.length||
+        p.memberCount!==ids.length||!Array.isArray(G.chars)||!Array.isArray(G.parties)||
+        !TM.PartyGoals||typeof TM.PartyGoals.matchesPartyName!=='function'||!onlyParty(p,p.name))
+      return fail('只认本方在局内形成、已过成立回合且首领与位阶可核的完整党册');
+    var people=[],old;
+    for (var i=0;i<ids.length;i++){
+      var key=ids[i],name=names[i];
+      if (!str(key)||key!==str(key)||!str(name)||name!==str(name)||[name,key].some(function(k){return k in Object.prototype;})||
+          names.indexOf(name)!==i||ids.indexOf(key)!==i||names.indexOf(key)>=0||ids.indexOf(name)>=0) return fail('成员名册和编号不能逐项配对');
+      var hit=G.chars.filter(function(c){return c&&[c.name,c.id].some(function(k){return k===name||k===key;});}),c=hit[0];
+      if (hit.length!==1||c.id!==key||c.name!==name||c.party!==p.name||c.partyId!==id||owner(G,c,null)!==f||c.crossFaction||
+          Writes.find('char',key,t.side).it!==c||Writes.find('char',name).it!==c||
+          c.alive===false||c.dead||c._fakeDeath||c.isPlayer||c.id===G.playerCharacterId||
+          (global._tmFindPlayerCharRaw&&global._tmFindPlayerCharRaw()===c)||
+          [G.playerInfo,global.P&&global.P.playerInfo].some(function(info){return info&&(info.characterId===c.id||info.characterName===name);})||
+          (idx&&[idx.charById,idx.charByName].some(function(m,j){return m&&(typeof m.get!=='function'||m.get(j?name:key)!==c);}))||
+          (native&&Array.isArray(native.chars)&&native.chars.some(function(v){return v&&v!==c&&(v.id===key||v.name===name);}))||
+          (c.id===p.leaderId?(c.name!==p.leader||c.partyRank!=='党魁'):(c.name===p.leader||c.partyRank!=='成员')))
+        return fail('人物党籍、当前位阶、在世与归属不能互证，或会代替本人改职');
+      if (c.id===p.leaderId) old=c;
+      people.push(c);
+    }
+    if (!old||G.chars.some(function(c){
+      return c&&people.indexOf(c)<0&&(c.partyId===id||c.party===p.name||c.party&&namesParty(p,c.party));
+    })||G.parties.some(function(q){
+      if (!q||q===p) return false;
+      var others=[q.leader,q.head,q.leaderId,q.leadership&&q.leadership.chief].concat(array(q.memberIds),
+        typeof q.members==='string'?q.members.split(/[·、,，\s]+/):array(q.members));
+      return others.some(function(v){
+        if (v==null||v==='') return false;
+        if (typeof v!=='string') return true;
+        return names.indexOf(v.split(/[（(]/)[0].trim())>=0||ids.indexOf(v.trim())>=0;
+      });
+    })) return fail('另有未列成员、兼党或重名任职，不能只改本册');
+    return {key:'partyChief:'+id,t:t,old:old,people:people,signature:JSON.stringify([G.turn,t.side,p,t.ledger,
+        people.map(function(c){return [c.id,c.name,c.factionId,c.faction,c.factionName,c.partyId,c.party,c.partyRank];})]),
+      text:t.label+'，现任党魁 '+old.name+'〔'+old.id+'〕，在册成员：'+people.filter(function(c){return c!==old;})
+        .map(function(c){return c.name+'〔'+c.id+'〕';}).join('、')};
+  }
+  function chiefCheck(v,row){
+    if (v.error) return v.error;
+    if (v.t.side!==row.side||v.t.p._refereeChiefTurn===global.GM.turn) return '所属不符或同回合已经换首';
+    if (!v.people.some(function(c){return c.id===row.actor&&c!==v.old;})) return '只可推举本册其他成员，须填人物编号';
+    if (!str(row.reason)||row.reason!==str(row.reason)||row.reason.length>120) return '须给出 1 至 120 字换首依据';
+  }
+  function chiefLand(row){
+    var G=global.GM,v=chiefView(row.party),why=chiefCheck(v,row),sink=TM.AIChange&&TM.AIChange.Narrative;
+    if (why||row.expected!==v.signature) return why||'党册或人选已经改变';
+    if (!sink||typeof sink.applyStructuredPartyUpdate!=='function') return '党首原落账未装上';
+    var p=v.t.p,next=v.people.find(function(c){return c.id===row.actor;}),failures=[];
+    var parties=copy(G.parties),chars=copy(G.chars),after=parties[G.parties.indexOf(p)];
+    var guard=function(){return JSON.stringify([G.turn,G.partyState,G.classes,G.turnChanges,G.evtLog,G._turnReport]);},before=guard();
+    after.leader=after.head=next.name;after.leaderId=next.id;after._refereeChiefTurn=G.turn;
+    chars[G.chars.indexOf(v.old)].partyRank='成员';chars[G.chars.indexOf(next)].partyRank='党魁';
+    var n=sink.applyStructuredPartyUpdate(G,p,{name:p.name,updates:{leader:next.id},reason:row.reason},failures);
+    if (n!==1||failures.length||p.leader!==next.name||p.head!==next.name) return '原党魁写口没有按号换首';
+    p.leaderId=next.id;p._refereeChiefTurn=G.turn;v.old.partyRank='成员';next.partyRank='党魁';
+    if (JSON.stringify(G.parties)!==JSON.stringify(parties)||JSON.stringify(G.chars)!==JSON.stringify(chars)||
+        before!==guard()||chiefView(row.party).old!==next||
+        (typeof global._ty3_getPartyLeader==='function'&&global._ty3_getPartyLeader(p.name)!==next))
+      return '党册、廷议、人物位阶或旁账与换首不符';
+    return true;
+  }
+  Referee.PartyChief={view:chiefView,land:chiefLand};
+  Writes.define({
+    name:'partyChief',field:'party_updates',
+    description:'先看 partyChief:党号。只在本局正式形成、名册与人物位阶能逐一互证的本方党派中换首。旧魁归成员，不兼并、不改党籍，每回合一次。',
+    parameters:{type:'object',additionalProperties:false,required:['party','side','actor','reason'],properties:{
+      party:{type:'string'},side:{type:'string'},actor:{type:'string'},reason:{type:'string',minLength:1,maxLength:120},
+      matter:{type:'string'},again:{type:'string'}}},
+    look:function(input){
+      var v=chiefView(input.party),why=chiefCheck(v,input);
+      if (why||Object.keys(input).some(function(k){return ['party','side','actor','reason','matter','again'].indexOf(k)<0;}))
+        return stop(why||'只收党号、所属、新首编号和缘由');
+      return {v:v,keys:[v.key],moves:[{what:v.key,dir:1,text:v.t.label+'推举党首'}],
+        row:{party:input.party,side:v.t.side,actor:input.actor,reason:input.reason,expected:v.signature}};
+    },
+    run:function(input,kit,how){
+      var l=how.look,v=l.v,r=kit.applyField('party_updates',l.row,{_landPartyChief:true});
+      if (!r.ok) return {ok:false,reason:r.failed.map(function(x){return x.reason||x.code;}).join('；')};
+      return {ok:true,changed:true,text:v.t.label+'：'+v.old.name+' → '+v.t.p.leader+'；原首归成员',
+        entry:{party:l.row.party,side:v.t.side,before:v.old.id,after:l.row.actor,reason:l.row.reason}};
+    }});
+
   Referee.PartyFortune = { target:target, land:land };
   Writes.define({
     name:'partyFortune',field:'party_changes',

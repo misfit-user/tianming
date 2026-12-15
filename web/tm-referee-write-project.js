@@ -8,13 +8,14 @@
   function json(x){return JSON.stringify(x);}
   // placeOwnership 验过地图与正式叶账；财政、地方库和税册还读数组式分方根和旧子表。
   // 跨表按号查重，名称定位还须查同名。不能只搜命中的那棵树，也不能用引用去重隐藏跨方挂载。
-  function pathProof(G,d,f,ref){
+  function pathProof(G,d,f,ref,onVisit){
     if (!obj(G.adminHierarchy)) return null;
     var slots=['divisions','children','subRegions','subdivisions','subs','prefectures','counties','districts'];
     var hits=[],bad=false;
     function visit(n,key,slot,path){
       if (bad) return;
       if (!obj(n)||path.indexOf(n)!==-1){bad=true;return;}
+      if (onVisit) onVisit(n);
       var chain=path.concat(n);
       if (n===d||n.id===d.id||n.code===d.id||n.name===ref||n.id===ref)
         hits.push({n:n,key:key,slot:slot,chain:chain,parent:path[path.length-1]});
@@ -110,7 +111,7 @@
         before!==guard()||view(row.project).p!==v.p) return '进度与项目实账或旁账不符';
     return true;
   }
-  R.ProjectProgress={view:view,land:land};
+  R.ProjectProgress={view:view,land:land,pathProof:pathProof};
   W.define({name:'projectProgress',field:'project_updates',
     description:'先看 projectProgress:项目编号。只续推明确记有所属方和实辖州的在办商队或学堂，每回合一次。不完工、不动银钱或营造案。',
     parameters:{type:'object',additionalProperties:false,required:['project','side','degree','reason'],properties:{

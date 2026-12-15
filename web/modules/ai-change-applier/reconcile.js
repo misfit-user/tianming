@@ -318,12 +318,15 @@ export function createReconcile(deps) {
       return moveKey.test(t) && instKey.test(t);
     });
   }
+  function _ensureTurnReportForReconcile(G) {
+    if (!Array.isArray(G._turnReport)) G._turnReport = [];
+  }
   // 决策1·即时到达=系统型·须挂后果（轻量·不直写财政账本避免 desync·重后果可后续按距离/品级扩展）
   function _applyInstantArrivalCost(G, ch, mc) {
     try {
       if (typeof ch.stress === 'number') ch.stress = Math.min(100, ch.stress + 5); else ch.stress = 5;
       if (typeof global.addEB === 'function') global.addEB('人事', ch.name + ' 奉诏急递星夜驰抵 ' + mc.to + '·鞍马劳顿（即时到达·驿传代价）');
-      if (!Array.isArray(G._turnReport)) G._turnReport = [];
+      _ensureTurnReportForReconcile(G);
       G._turnReport.push({ type:'instant_arrival_cost', char: ch.name, to: mc.to, stress: 5, turn: G.turn || 0 });
     } catch(_){}
   }
@@ -363,7 +366,7 @@ export function createReconcile(deps) {
         try { _syncCharacterLocationMirrors(G, ch, _travelMirrorFields(ch), []); } catch(_){}
         if (typeof global.addEB === 'function') global.addEB('人事', ch.name + ' 奉诏启程赴 ' + mc.to + '（引擎补启·AI 漏返 travelTo）');
       }
-      if (!Array.isArray(G._turnReport)) G._turnReport = [];
+      _ensureTurnReportForReconcile(G);
       G._turnReport.push({ type:'move_reconciled', char: ch.name, to: mc.to, instant: !!instant, turn: G.turn || 0 });
       fixed++;
     });
@@ -384,7 +387,7 @@ export function createReconcile(deps) {
     var FE = (typeof window !== 'undefined' && window.FiscalEngine) || (typeof global !== 'undefined' && global.FiscalEngine) || null;
     var _P = (typeof window !== 'undefined' && window.P) || (typeof global !== 'undefined' && global.P) || null;
     var pFac = (_P && _P.playerInfo && _P.playerInfo.factionName) || '';
-    if (!Array.isArray(G._turnReport)) G._turnReport = [];
+    _ensureTurnReportForReconcile(G);
     // 粗保底量（owner 可调·非精细分操作表·仅 AI 未吐力度时的必生效兜底）
     var BASE = { compliance: 0.05, saltRate: 0.05, corruption: 3 };
     // 2b-AI量：AI 按情境吐 reform_effects:[{type, complianceDelta?, rateDelta?}]·有则用 AI（夹护栏）·无则走 BASE 粗保底
@@ -621,18 +624,7 @@ export function createReconcile(deps) {
       if (!r || !r.id) return;
       var d = idMap[r.id];
       if (!d) return;
-      d._lastStatus = r.status || 'ignored';
-      d._lastReason = r.reason || '';
-      d._lastEvidence = r.evidence || '';
-      d._lastCheckTurn = G.turn || 0;
-      if (d._lastStatus === 'ignored') {
-        d._ignoredCount = (d._ignoredCount||0) + 1;
-      } else if (d._lastStatus === 'followed') {
-        d._followedCount = (d._followedCount||0) + 1;
-      } else if (d._lastStatus === 'partial') {
-        d._partialCount = (d._partialCount||0) + 1;
-      }
-      G._turnReport.push({ type: 'directive_compliance', id: r.id, status: r.status, reason: r.reason, evidence: r.evidence, turn: G.turn||0 });
+      _landDirectiveStatus(G,d,r);
     });
     // 未回报的 rule 类指令也标记为 unchecked （避免以为被遵守）
     G._playerDirectives.forEach(function(d){
@@ -656,6 +648,24 @@ export function createReconcile(deps) {
       }
       return true;
     });
+  }
+
+  // 单条落法。批次的漏报、移除、一次性暂存仍只在上面处理。
+  function _landDirectiveStatus(G,d,r,single) {
+      // 普通整批在上游已有报告；裁判单笔可先到，开局缺册交由同一个报告写主起首行。
+      if (single && G._turnReport === undefined) _ensureTurnReportForReconcile(G);
+      d._lastStatus = r.status || 'ignored';
+      d._lastReason = r.reason || '';
+      d._lastEvidence = r.evidence || '';
+      d._lastCheckTurn = G.turn || 0;
+      if (d._lastStatus === 'ignored') {
+        d._ignoredCount = (d._ignoredCount||0) + 1;
+      } else if (d._lastStatus === 'followed') {
+        d._followedCount = (d._followedCount||0) + 1;
+      } else if (d._lastStatus === 'partial') {
+        d._partialCount = (d._partialCount||0) + 1;
+      }
+      G._turnReport.push({ type: 'directive_compliance', id: r.id, status: r.status, reason: r.reason, evidence: r.evidence, turn: G.turn||0 });
   }
 
   function _applyRegentDecisions(G, aiOutput) {
@@ -1890,6 +1900,36 @@ export function createReconcile(deps) {
       land:function(row) {
         var referee = global.TM && global.TM.Referee, api = referee && referee.PopulationLoss;
         return api && typeof api.land === 'function' ? api.land(row) : '减口落账没装上';
+      } },
+    { flag:'_landruleMiss', field:'directive_compliance', label:'规则未遵守回报', code:'mixed-referee-ruleMiss-batch',
+      fields:['ref','reason','expected'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.ruleMiss;
+        return api&&typeof api.land==='function'?api.land(row,_landDirectiveStatus):'规则未遵守回报落账未就绪';
+      } },
+    { flag:'_landdialogueDelay', field:'dialogue_commitment_feedback', label:'问对承诺缓办', code:'mixed-referee-dialogueDelay-batch',
+      fields:['ref','reason','expected','actor','side'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.dialogueDelay;
+        return api&&typeof api.land==='function'?api.land(row):'问对承诺缓办落账未就绪';
+      } },
+    { flag:'_landexamPlaces', field:'keju_quota_change', label:'每科取士名额', code:'mixed-referee-examPlaces-batch',
+      fields:['ref','reason','expected','side'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.examPlaces;
+        return api&&typeof api.land==='function'?api.land(row):'每科取士名额落账未就绪';
+      } },
+    { flag:'_landeraStability', field:'era_state_delta', label:'社会稳定度', code:'mixed-referee-eraStability-batch',
+      fields:['ref','reason','expected','direction','degree'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.eraStability;
+        return api&&typeof api.land==='function'?api.land(row):'社会稳定度落账未就绪';
+      } },
+    { flag:'_landtaxPressure', field:'global_state_delta', label:'全局税压', code:'mixed-referee-taxPressure-batch',
+      fields:['ref','reason','expected','direction','degree'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.taxPressure;
+        return api&&typeof api.land==='function'?api.land(row):'全局税压落账未就绪';
       } },
     { flag:'_landCourtStall', field:'court_resolution_feedback', label:'朝议首报梗阻', code:'mixed-referee-courtStall-batch',
       fields:['resolution','note','expected'],

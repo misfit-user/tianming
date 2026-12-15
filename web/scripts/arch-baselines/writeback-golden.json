@@ -14,6 +14,7 @@
           "type": "国变"
         }
       ],
+      "_continuityRevision": 1,
       "_courtResolutions": [
         {
           "decision": "查勘决口",
@@ -42,6 +43,13 @@
           "turn": 18
         }
       ],
+      "_directivesAppliedThisTurn": [
+        {
+          "content": "旧一次纠正",
+          "turn": 24
+        }
+      ],
+      "_directivesAppliedTurn": 24,
       "_edictLifecycle": [
         {
           "edictId": "edict-zi",
@@ -998,7 +1006,60 @@
         }
       ],
       "_narrativeDigest": [],
-      "_npcCommitments": {},
+      "_npcCommitments": {
+        "韩旷": [
+          {
+            "_updateKeys": [
+              "{\"npc\":\"韩旷\",\"source_conv_id\":\"q-22\",\"task\":\"查勘河道\",\"status\":\"delayed\"}"
+            ],
+            "_updateTurn": 24,
+            "actorId": "",
+            "assignedDay": 630,
+            "assignedTurn": 22,
+            "category": "查办",
+            "deadline": 4,
+            "dueDay": 750,
+            "id": "task-gold",
+            "lastUpdateTurn": 24,
+            "progress": 0,
+            "schemaVersion": 2,
+            "sourceId": "dialogue:q-22",
+            "sourceRefs": [
+              {
+                "id": "q-22",
+                "turn": 22,
+                "type": "dialogueCommitment"
+              }
+            ],
+            "sourceType": "dialogue",
+            "status": "delayed",
+            "task": "查勘河道",
+            "verificationStatus": "pending"
+          }
+        ]
+      },
+      "_playerDirectives": [
+        {
+          "_ignoredCount": 1,
+          "_lastCheckTurn": 24,
+          "_lastEvidence": "开封",
+          "_lastReason": "补报",
+          "_lastStatus": "partial",
+          "_partialCount": 1,
+          "content": "核河道",
+          "id": "dir_A",
+          "turn": 22,
+          "type": "rule"
+        },
+        {
+          "_lastCheckTurn": 24,
+          "_lastStatus": "unchecked",
+          "content": "核粮仓",
+          "id": "dir_B",
+          "turn": 23,
+          "type": "rule"
+        }
+      ],
       "_recentNarrative": [
         {
           "shilu": "实录：帝御文华殿，议河工。",
@@ -1211,6 +1272,42 @@
           ],
           "turn": 24,
           "year": "1627"
+        }
+      ],
+      "_turnReport": [
+        {
+          "evidence": "",
+          "id": "dir_A",
+          "reason": "尚未查明",
+          "status": "ignored",
+          "turn": 24,
+          "type": "directive_compliance"
+        },
+        {
+          "evidence": "开封",
+          "id": "dir_A",
+          "reason": "补报",
+          "status": "partial",
+          "turn": 24,
+          "type": "directive_compliance"
+        },
+        {
+          "entity": "浙党",
+          "field": "leader",
+          "new": "周延儒",
+          "old": "温体仁",
+          "reason": "势力继统",
+          "turn": 24,
+          "type": "faction_update"
+        },
+        {
+          "entity": "复社",
+          "field": "leader",
+          "new": "张溥",
+          "old": "",
+          "reason": "张溥合诸社为复社",
+          "turn": 24,
+          "type": "faction_update"
         }
       ],
       "_unappliedChanges": [
@@ -1731,6 +1828,12 @@
         }
       ],
       "currentYear": 1627,
+      "eraState": {
+        "culturalVibrancy": 1,
+        "dynastyPhase": "平承",
+        "economicProsperity": 0.6499999999999999,
+        "socialStability": 0.4
+      },
       "events": [],
       "facs": [
         {
@@ -2146,6 +2249,7 @@
       },
       "religions": {},
       "sid": "golden-writeback",
+      "taxPressure": 45,
       "treaties": [],
       "turn": 24,
       "turnChanges": {
@@ -2173,6 +2277,7 @@
       },
       "worldId": "world-golden"
     },
+    "quota": 370,
     "eb": [
       [
         "⚠落地核对",
@@ -2341,6 +2446,10 @@
       [
         "过滤",
         "AI 试图改君上功名出身，已过滤"
+      ],
+      [
+        "科举",
+        "诏调科举名额 350→370·广开取士（广开取士·然稀清流增优免）"
       ],
       [
         "功名",
@@ -2521,6 +2630,7 @@
           "type": "国变"
         }
       ],
+      "_continuityRevision": 1,
       "_courtResolutions": [
         {
           "decision": "查勘决口",
@@ -2549,6 +2659,13 @@
           "turn": 18
         }
       ],
+      "_directivesAppliedThisTurn": [
+        {
+          "content": "旧一次纠正",
+          "turn": 24
+        }
+      ],
+      "_directivesAppliedTurn": 24,
       "_edictLifecycle": [
         {
           "edictId": "edict-zi",
@@ -3506,7 +3623,60 @@
       ],
       "_narrativeDigest": [],
       "_needsReconcile": null,
-      "_npcCommitments": {},
+      "_npcCommitments": {
+        "韩旷": [
+          {
+            "_updateKeys": [
+              "{\"npc\":\"韩旷\",\"source_conv_id\":\"q-22\",\"task\":\"查勘河道\",\"status\":\"delayed\"}"
+            ],
+            "_updateTurn": 24,
+            "actorId": "",
+            "assignedDay": 630,
+            "assignedTurn": 22,
+            "category": "查办",
+            "deadline": 4,
+            "dueDay": 750,
+            "id": "task-gold",
+            "lastUpdateTurn": 24,
+            "progress": 0,
+            "schemaVersion": 2,
+            "sourceId": "dialogue:q-22",
+            "sourceRefs": [
+              {
+                "id": "q-22",
+                "turn": 22,
+                "type": "dialogueCommitment"
+              }
+            ],
+            "sourceType": "dialogue",
+            "status": "delayed",
+            "task": "查勘河道",
+            "verificationStatus": "pending"
+          }
+        ]
+      },
+      "_playerDirectives": [
+        {
+          "_ignoredCount": 1,
+          "_lastCheckTurn": 24,
+          "_lastEvidence": "开封",
+          "_lastReason": "补报",
+          "_lastStatus": "partial",
+          "_partialCount": 1,
+          "content": "核河道",
+          "id": "dir_A",
+          "turn": 22,
+          "type": "rule"
+        },
+        {
+          "_lastCheckTurn": 24,
+          "_lastStatus": "unchecked",
+          "content": "核粮仓",
+          "id": "dir_B",
+          "turn": 23,
+          "type": "rule"
+        }
+      ],
       "_recentNarrative": [
         {
           "shilu": "实录：帝御文华殿，议河工。",
@@ -3719,6 +3889,42 @@
           ],
           "turn": 24,
           "year": "1627"
+        }
+      ],
+      "_turnReport": [
+        {
+          "evidence": "",
+          "id": "dir_A",
+          "reason": "尚未查明",
+          "status": "ignored",
+          "turn": 24,
+          "type": "directive_compliance"
+        },
+        {
+          "evidence": "开封",
+          "id": "dir_A",
+          "reason": "补报",
+          "status": "partial",
+          "turn": 24,
+          "type": "directive_compliance"
+        },
+        {
+          "entity": "浙党",
+          "field": "leader",
+          "new": "周延儒",
+          "old": "温体仁",
+          "reason": "势力继统",
+          "turn": 24,
+          "type": "faction_update"
+        },
+        {
+          "entity": "复社",
+          "field": "leader",
+          "new": "张溥",
+          "old": "",
+          "reason": "张溥合诸社为复社",
+          "turn": 24,
+          "type": "faction_update"
         }
       ],
       "_unappliedChanges": [
@@ -4239,6 +4445,12 @@
         }
       ],
       "currentYear": 1627,
+      "eraState": {
+        "culturalVibrancy": 1,
+        "dynastyPhase": "平承",
+        "economicProsperity": 0.6499999999999999,
+        "socialStability": 0.4
+      },
       "events": [],
       "facs": [
         {
@@ -4656,6 +4868,7 @@
       },
       "religions": {},
       "sid": "golden-writeback",
+      "taxPressure": 45,
       "treaties": [],
       "turn": 24,
       "turnChanges": {
@@ -4683,6 +4896,7 @@
       },
       "worldId": "world-golden"
     },
+    "quota": 370,
     "eb": [
       [
         "⚠落地核对",
@@ -4853,6 +5067,10 @@
         "AI 试图改君上功名出身，已过滤"
       ],
       [
+        "科举",
+        "诏调科举名额 350→370·广开取士（广开取士·然稀清流增优免）"
+      ],
+      [
         "功名",
         "韩旷 以「河工告成」著功名"
       ],
@@ -5013,7 +5231,7 @@
     }
   },
   "hashes": {
-    "A": "56453fe2adf73262e36dec216d1616d72dbe8fbf2d353986461fd963729f9281",
-    "B": "b07d045facb8672f2d621cc845117e6909afa72c6b2824d7783a59596dee6e7c"
+    "A": "99c963f03f9d0b2616cee248937cb2fdffdafb35edec5b92c6da2675cc8370fd",
+    "B": "838760fa10b71cf9439276adaaacfe0490d0cb03b03dd9cffb7c43565dacdf7c"
   }
 }

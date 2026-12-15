@@ -114,13 +114,13 @@ const ROWS = [
   ['institutions', '制度', { note: '旧格式' }],
   ['tech_civic_unlocks', '制度', { note: '只认玩家那一方（科技民政只有一份，扣的是剧本变量）' }],
   ['reform_verdicts', '制度', { note: '改制的廷议裁定' }],
-  ['keju_quota_change', '制度', { note: '只认玩家那一方' }],
+  ['keju_quota_change', '制度', { kind:'examPlaces', note: '只照本轮起居注与原诏互证的原数、新数调整，不开科；只认玩家那一方' }],
 
   // —— 诏令 ——
   ['edict_feedback', '诏令'],
   ['edict_lifecycle_update', '诏令', { kind:'edictExecution', note:'本地直达文教查核，核颁行稿、原交办及执行首报后只接下一阶段' }],
-  ['directive_compliance', '诏令'],
-  ['dialogue_commitment_feedback', '诏令', { note: '对话里许下的承诺' }],
+  ['directive_compliance', '诏令', { kind:'ruleMiss', note:'只认本人问天已确认叙事规则，单报本轮未遵守' }],
+  ['dialogue_commitment_feedback', '诏令', { kind:'dialogueDelay', note: '本方上轮公开问对的查办或撰拟，只记本轮本人原话受阻；对话里许下的承诺' }],
   ['commitment_update', '诏令', { kind:'orderProgress', note:'只接面谕查办与撰拟的未核自报进度，不发复命或验收' }],
   ['court_resolution_feedback', '诏令', { kind:'courtStall', note:'只收原跟进摘要中的已采纳公开决议，不代结案' }],
   ['reissue_topics', '诏令', { note: '留中的议题起复再议' }],
@@ -135,8 +135,8 @@ const ROWS = [
   // —— 排未来、势、发消息、任意改 ——
   ['timeline_triggers', '排未来', { note: '触发剧本预设事件，不是未来排期' }],
   ['timeline_schedules', '排未来', { kind: 'case_review', note: '时钟管线读通用排期；裁判写口只接真实待决弹章的复核期限' }],
-  ['era_state_delta', '势'],
-  ['global_state_delta', '势'],
+  ['era_state_delta', '势', { kind:'eraStability', note:'只记全局社会稳定一步，不改朝代阶段' }],
+  ['global_state_delta', '势', { kind:'taxPressure', note:'只认全局税压一步，不改赋税或钱粮' }],
   ['fengwen_snippets', '发消息', { why: '只收专项推演（sc1c）那份，推演阶段就进了风闻录事' }],
   ['anyPathChanges', '任意改'],
   ['changes', '任意改', { note: '旧格式的通用变化，按路径落' }],

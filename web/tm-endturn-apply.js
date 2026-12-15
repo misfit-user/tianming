@@ -1053,6 +1053,47 @@
     }
   }
   ns.landCourtFeedback = _tmLandCourtFeedback;
+  // 每科取士名额。沿用绝对值优先、旧增减与原上下限；单笔落账期间不发报。
+  function _tmLandExamPlaces(p1, silent) {
+    if (p1.keju_quota_change && typeof p1.keju_quota_change === 'object' && typeof P !== 'undefined' && P && P.keju) {
+      var _kq = p1.keju_quota_change, _kcur = Number(P.keju.quotaPerExam) || 0;
+      var _knv = (_kq.value != null) ? Number(_kq.value) : (_kcur + (Number(_kq.delta) || 0));
+      if (isFinite(_knv)) {
+        _knv = Math.max(50, Math.min(1500, Math.round(_knv)));
+        if (_knv !== _kcur) {
+          // 制度册只由原写主落一次；裁判单笔的防重回合与数值同时入册。
+          var quotaChange = {quotaPerExam: _knv};
+          if (silent) quotaChange._lastQuotaRuling = GM.turn;
+          Object.assign(P.keju, quotaChange);
+          if (!silent && typeof addEB === 'function') addEB('科举', '诏调科举名额 ' + _kcur + '→' + _knv + (_kq.reason ? '·' + _kq.reason : '') + (_knv < _kcur ? '（取士益严·恐激士林怨望）' : '（广开取士·然稀清流增优免）'));
+        }
+      }
+    }
+  }
+  ns.landExamPlaces = _tmLandExamPlaces;
+  function _tmLandEraDelta(p1) {
+    if (p1.era_state_delta && GM.eraState) {
+      ['socialStability','economicProsperity','centralControl','militaryProfessionalism','culturalVibrancy','bureaucracyStrength'].forEach(function(key) {
+        var dk = key + '_delta';
+        if (p1.era_state_delta[dk]) {
+          var d = parseFloat(p1.era_state_delta[dk]) || 0;
+          d = Math.max(-0.1, Math.min(0.1, d)); // 每回合最大±10%
+          var oldV = GM.eraState[key] || 0.5;
+          GM.eraState[key] = Math.max(0, Math.min(1, oldV + d));
+        }
+      });
+      // 朝代阶段可由AI直接调整
+      if (p1.era_state_delta.dynastyPhase) GM.eraState.dynastyPhase = p1.era_state_delta.dynastyPhase;
+    }
+  }
+  ns.landEraDelta = _tmLandEraDelta;
+  function _tmLandGlobalDelta(p1) {
+    if (p1.global_state_delta) {
+      var gsd = p1.global_state_delta;
+      if (gsd.taxPressure_delta) GM.taxPressure = clamp((GM.taxPressure||50) + clamp(parseInt(gsd.taxPressure_delta)||0, -15, 15), 0, 100);
+    }
+  }
+  ns.landGlobalDelta = _tmLandGlobalDelta;
 
   // 更新既有要务的字段段。旧批保留原归一与连边；单笔只带旧文和一段未核续析。
   function _tmLandIssueUpdate(_ui,iu,_updatedMeta,supplement) {
@@ -2335,25 +2376,10 @@
         if (p1.item_changes && Array.isArray(p1.item_changes)) p1.item_changes.forEach(function(ic) { _tmLandItemChange(ic); });
 
         // 处理时代状态变动
-        if (p1.era_state_delta && GM.eraState) {
-          ['socialStability','economicProsperity','centralControl','militaryProfessionalism','culturalVibrancy','bureaucracyStrength'].forEach(function(key) {
-            var dk = key + '_delta';
-            if (p1.era_state_delta[dk]) {
-              var d = parseFloat(p1.era_state_delta[dk]) || 0;
-              d = Math.max(-0.1, Math.min(0.1, d)); // 每回合最大±10%
-              var oldV = GM.eraState[key] || 0.5;
-              GM.eraState[key] = Math.max(0, Math.min(1, oldV + d));
-            }
-          });
-          // 朝代阶段可由AI直接调整
-          if (p1.era_state_delta.dynastyPhase) GM.eraState.dynastyPhase = p1.era_state_delta.dynastyPhase;
-        }
+        _tmLandEraDelta(p1);
 
         // 处理全局状态指标变动（税压）
-        if (p1.global_state_delta) {
-          var gsd = p1.global_state_delta;
-          if (gsd.taxPressure_delta) GM.taxPressure = clamp((GM.taxPressure||50) + clamp(parseInt(gsd.taxPressure_delta)||0, -15, 15), 0, 100);
-        }
+        _tmLandGlobalDelta(p1);
 
         // 处理官制占位实体化（将 generated:false 占位变成真角色）
         if (p1.office_spawn && Array.isArray(p1.office_spawn) && GM.officeTree) {
@@ -4427,8 +4453,8 @@
         }
 
 
-        // ④·G 名额杠杆（AI keju_quota_change→调 quotaPerExam·夹50-1500·下一科 _kejuMobilityFlow 据此 throttle 士人受阻·单行避混 CRLF）
-        if (p1.keju_quota_change && typeof p1.keju_quota_change === 'object' && typeof P !== 'undefined' && P && P.keju) { var _kq = p1.keju_quota_change, _kcur = Number(P.keju.quotaPerExam) || 0, _knv = (_kq.value != null) ? Number(_kq.value) : (_kcur + (Number(_kq.delta) || 0)); if (isFinite(_knv)) { _knv = Math.max(50, Math.min(1500, Math.round(_knv))); if (_knv !== _kcur) { P.keju.quotaPerExam = _knv; if (typeof addEB === 'function') addEB('科举', '诏调科举名额 ' + _kcur + '→' + _knv + (_kq.reason ? '·' + _kq.reason : '') + (_knv < _kcur ? '（取士益严·恐激士林怨望）' : '（广开取士·然稀清流增优免）')); } } }
+        // ④·G 名额杠杆（AI keju_quota_change→调 quotaPerExam·夹50-1500·下一科 _kejuMobilityFlow 据此 throttle 士人受阻）
+        _tmLandExamPlaces(p1);
 
         // 处理 AI 功名升降（立功涨/失职减·失败全表由 AI 按情节报责任人·激活既有 FAILURE_DELTA 全表）；逐条调落法 landMeritChange（推演两分·推2b-3 人物六抽出）
         if (p1.merit_changes && Array.isArray(p1.merit_changes) && p1.merit_changes.length > 0 && window.CharEconEngine) {

@@ -302,7 +302,7 @@
       return {ok:true,changed:true,text:v.label+'文教查核：解读 → 执行，未验；进度仍零',
         entry:{edict:l.row.edict,actor:v.a.id,order:v.c.id,side:v.side,reason:l.row.reason,verified:false}};
     }});
-  R.OrderProgress={view:view,land:land};
+  R.OrderProgress={view:view,land:land,assignedInTurn:assignedInTurn};
   W.define({name:'orderProgress',field:'commitment_update',
     description:'先看 orderProgress:交办编号。只记问对中明交本人且有原文互证的查办、撰拟自报进展，限期前每回合一次；不宣告办成，不发复命，不替玩家验收。',
     parameters:{type:'object',additionalProperties:false,required:['order','actor','side','degree','reason'],properties:{

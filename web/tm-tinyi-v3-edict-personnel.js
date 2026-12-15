@@ -813,7 +813,7 @@ function _ty3_phase6_recordSeal(status, ctx, detail) {
   var goalOutcome = _ty3_recordPartyGoalOutcome(meta, status, ctx, seal);
   if (goalOutcome) seal.goalOutcome = goalOutcome;
   _ty3_recordSocialPoliticalSignal(seal, meta, ctx);
-  _ty3_recordCourtOutcomeRecord(seal, meta, ctx);
+  var courtRecord = _ty3_recordCourtOutcomeRecord(seal, meta, ctx);
   try {
     if (typeof window !== 'undefined' && window.AuthorityComplete && typeof window.AuthorityComplete.handleCrisisSurfaceResponse === 'function') {
       window.AuthorityComplete.handleCrisisSurfaceResponse({
@@ -875,6 +875,11 @@ function _ty3_phase6_recordSeal(status, ctx, detail) {
         seal.finalBlocked = true;
         _ty3_markHeldFinalBlocked(held, 'reissue-limit-after-block');
       } else {
+        // 留中与正式公议以同一封驳号互证，不据题名向旧档补证。
+        try {
+          var agenda = window.TM && TM.Referee && TM.Referee.Civic && TM.Referee.Civic.heldReissue;
+          if (agenda && courtRecord) agenda.blocked(GM,CY._ty3,courtRecord,held);
+        } catch (_) { /* 证不齐仍照旧留中 */ }
         GM._ccHeldItems.push(held);
       }
     }

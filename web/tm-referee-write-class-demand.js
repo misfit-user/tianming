@@ -288,7 +288,7 @@
       return {ok:true,changed:true,text:v.label+'轻档饥荒先兆，怨阈 '+v.old+' → '+v.c.unrestLevels.grievance,
         entry:{classId:v.c.id,region:v.d.id,side:v.side,effect:l.row.effect,before:v.old,after:v.c.unrestLevels.grievance,reason:l.row.reason}};
     }});
-  R.ClassDemand={view:view,land:land};
+  R.ClassDemand={view:view,land:land,target:classTarget};
   W.define({name:'classDemand',field:'class_changes',
     description:'阶层的补充诉求。先看 classDemand:阶层编号，写明所属方编号。仅增补或替换原系统唯一补充槽，未必排在首位，不动种子与结构性诉求、不替阶层行动，不改满意度、党派或民心。',
     parameters:{type:'object',additionalProperties:false,required:['classId','side','demand','reason'],properties:{

@@ -188,7 +188,7 @@ function _endTurn_saveSnapshot(ctx) {
       && GM._campaignId === _saveCampaign && GM._timelineId === _saveTimeline
       && (!_livePreId || _livePreId === _endturnSavePreId);
   };
-  _endTurn_startPostTurnMemorySave(ctx, _endturnSaveStillCurrent, _endturnSaveTurn);
+  if (!ctx.meta.transaction?.refereeTrial) _endTurn_startPostTurnMemorySave(ctx, _endturnSaveStillCurrent, _endturnSaveTurn);
   return (async function() {
     var _canonicalCommitted = false;
     var _snapshotTask = null;
@@ -234,7 +234,7 @@ function _endTurn_saveSnapshot(ctx) {
         if (_canonicalSpan && TM.perf && typeof TM.perf.endSpan === 'function') TM.perf.endSpan(_canonicalSpan, { ok:false, error:_canonicalBuildError.message || String(_canonicalBuildError) });
         throw _canonicalBuildError;
       }
-      _endTurn_stripCommittedDraftsFromSnapshot(_autoState);
+      if (!ctx.meta.transaction?.refereeTrial) _endTurn_stripCommittedDraftsFromSnapshot(_autoState);
       if (_canonicalSpan && TM.perf && typeof TM.perf.endSpan === 'function') TM.perf.endSpan(_canonicalSpan, { ok:true });
       var _captureSession = ctx.meta.transaction && ctx.meta.transaction.captureSession;
       if (_captureSession) _captureSession.finalCanonicalState = _autoState;
@@ -301,7 +301,14 @@ function _endTurn_saveSnapshot(ctx) {
       };
       var _autoWriteOptions = {
         writeGuard: function() {
-          return _endturnSaveStillCurrent() && !(ctx.signal || ctx.meta.signal || {}).aborted;
+          if (!_endturnSaveStillCurrent() || (ctx.signal || ctx.meta.signal || {}).aborted) return false;
+          if (ctx.meta.transaction?.refereeTrial) {
+            try {
+              TM.Referee.Turn.assertNoDrafts(_endturnSaveGM);
+              TM.Referee.Turn.assertCommit(ctx);
+            } catch (error) { ctx.meta.refereePreWriteError=error;return false; }
+          }
+          return true;
         },
         onCommitted: _acceptCommit,
         turnPublishReceipt: ctx.meta.stagedTurnData || null
@@ -310,7 +317,7 @@ function _endTurn_saveSnapshot(ctx) {
         { id: 'autosave', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta },
         { id: 'slot_0', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta }
       ], Object.assign({ transactionId: String(ctx.meta.transactionId || '') }, _autoWriteOptions));
-      if (_writeOk !== true && !_canonicalCommitted) throw new Error('canonical 回合存档未原子落库');
+      if (_writeOk !== true && !_canonicalCommitted) throw ctx.meta.refereePreWriteError || new Error('canonical 回合存档未原子落库');
       if (!_canonicalCommitted) _acceptCommit({ state: 'committed', transactionId: String(ctx.meta.transactionId || ''), slots: ['autosave', 'slot_0'].map(function(id) {
         return { id: id, turn: _endturnSaveTurn, campaignId: _canonicalIdentity.campaignId, timelineId: _canonicalIdentity.timelineId };
       }) });
@@ -338,6 +345,7 @@ function _endTurn_saveSnapshot(ctx) {
       }
       if (!_canonicalCommitted) {
         try { await _endTurn_discardStagedTurnData(ctx); } catch (_discardE) { console.warn('[AutoSave] discard staged turn-data failed:', _discardE); }
+        if (ctx.meta.refereePreWriteError && e===ctx.meta.refereePreWriteError) throw e;
       } else {
         _saveWarning('post-commit', e);
         await _snapshotTask;
@@ -561,6 +569,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   // 收集本回合玩家下的诏令（edicts 参数存的是按分类的原文）
   var _thisTurnEdicts = edicts || {};
   var _lineageBasisRefs = [];
+  var _refereeRefs = recordLineage && recordLineage.source === 'referee-receipts' &&
+    Array.isArray(recordLineage.refereeReceipts) ? recordLineage.refereeReceipts : null;
   try {
     if (recordLineage && Array.isArray(recordLineage.basis_refs)) _lineageBasisRefs = recordLineage.basis_refs;
     else if (recordLineage && Array.isArray(recordLineage.basisRefs)) _lineageBasisRefs = recordLineage.basisRefs;
@@ -620,7 +630,10 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     evidenceRefs: _evidenceRefs,
     contentHash: _recordMeta && _recordMeta.contentHash,
     basisMaxAuthorityRank: _recordMeta && _recordMeta.basisMaxAuthorityRank,
-    generatedBy: 'endturn.sc1d',
+    generatedBy: _refereeRefs ? 'endturn.referee-receipts' : 'endturn.sc1d',
+    ...(_refereeRefs ? {refereeReceipts:_refereeRefs.map(function (r) {
+      return {receipt:r.receipt,actionId:r.actionId};
+    })} : {}),
     factStatus: 'recorded_turn',
     edictReports: TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
     edictAudit: GM._edictEfficacyReport && GM._edictEfficacyReport.turn===GM.turn-1 ? deepClone(GM._edictEfficacyReport) : null,
@@ -738,7 +751,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   GM._pendingToasts = [];
   var turnData = null;
   if (window.tianming && window.tianming.isDesktop && GM.saveName) {
-    if (window.TM && TM.MemoryTrace && typeof TM.MemoryTrace.finalizeTurnTrace === 'function') {
+    if (!_refereeRefs && window.TM && TM.MemoryTrace && typeof TM.MemoryTrace.finalizeTurnTrace === 'function') {
       var _mtTrace = TM.MemoryTrace.finalizeTurnTrace(GM);
       if (_mtTrace && _mtTrace.summary && typeof recordMemoryDiagnostic === 'function') {
         recordMemoryDiagnostic('trace', { status: 'finalized', summary: _mtTrace.summary });
@@ -746,7 +759,11 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     }
     var turnCtx={turn:GM.turn-1,time:getTSText(GM.turn-1),shizhengji:shizhengji,zhengwen:zhengwen,playerStatus:playerStatus,playerInner:playerInner,vars:deepClone(GM.vars),rels:deepClone(GM.rels),chars:deepClone(GM.chars),officeTree:deepClone(GM.officeTree||[]),families:GM.families?deepClone(GM.families):null,harem:GM.harem?deepClone(GM.harem):null};
     var playerInput={edicts:edicts,xinglu:xinglu,memorialResponses:(GM.memorials||[]).map(function(m){return{from:m.from,type:m.type,status:m.status,reply:m.reply};}),tyrantActivities:GM._turnTyrantActivities||[]};
-    var aiResults=GM._turnAiResults||{};
+    if (_refereeRefs) {
+      var aiResults={refereeReceipts:_refereeRefs.map(function(r){return {receipt:r.receipt,actionId:r.actionId};})};
+    } else {
+      var aiResults=GM._turnAiResults||{};
+    }
     var varChanges={_timeScale: P.time ? P.time.perTurn : '1m', _customDays: P.time ? P.time.customDays : null};
     Object.entries(GM.vars || {}).forEach(function(e){
       var oldValue = oldVars && oldVars[e[0]] != null ? oldVars[e[0]] : 0;
@@ -771,7 +788,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   }
 
   var _aiDiagnosticSummary = '';
-  var _aiDiag = GM._lastAIDiagnostics;
+  var _aiDiag = _refereeRefs ? null : GM._lastAIDiagnostics;
   if (_aiDiag && !_aiDiag._announced) {
     var _fw = Array.isArray(_aiDiag.failedWrites) ? _aiDiag.failedWrites.length : 0;
     var _warn = Array.isArray(_aiDiag.warnings) ? _aiDiag.warnings.length : 0;
@@ -785,7 +802,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   return {
     shijiHtml: shijiHtml,
     reportError: reportError,
-    shijiIndex: GM.shijiHistory.length - 1,
+    shijiIndex: _refereeRefs && _isNonSovRec ? -1 : GM.shijiHistory.length - 1,
     pendingToasts: _pendingToasts,
     turnData: turnData,
     aiDiagnosticSummary: _aiDiagnosticSummary

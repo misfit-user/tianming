@@ -10,9 +10,9 @@
     var contract = TM.Endturn.ModeContract;
     return contract ? contract.selectedMode(p) : (typeof root.agentModeOn === 'function' && root.agentModeOn() ? 'agent' : 'llm');
   }
-  function preflight(p) {
+  function preflight(p, modeOverride) {
     p = p || root.P || {};
-    var missing = [], mode = selectedMode(p);
+    var missing = [], mode = modeOverride === 'referee' ? 'referee' : selectedMode(p);
     function need(name, value) { if (typeof value !== 'function') missing.push(name); }
     need('Pipeline.run', TM.Endturn.Pipeline && TM.Endturn.Pipeline.run);
     need('Pipeline.buildCtx', TM.Endturn.Pipeline && TM.Endturn.Pipeline.buildCtx);
@@ -23,6 +23,10 @@
       if (mode === 'agent') {
         need('AgentMode.run', TM.Endturn.AgentMode && TM.Endturn.AgentMode.run);
         need('AgentIntentPlan.commitSpecialistProposal', TM.Endturn.AgentIntentPlan && TM.Endturn.AgentIntentPlan.commitSpecialistProposal);
+      } else if (mode === 'referee') {
+        need('Referee.Turn.run', TM.Referee && TM.Referee.Turn && TM.Referee.Turn.run);
+        need('Referee.Intake.prepare', TM.Referee && TM.Referee.Intake && TM.Referee.Intake.prepare);
+        need('callAIConversation', root.callAIConversation);
       } else need('_endTurn_aiInfer', root._endTurn_aiInfer);
     }
     return { ok: !missing.length, mode: mode, missing: missing };
@@ -43,10 +47,10 @@
     if (/^AI_MOBILE_/.test(code)) return 'mobile_transport';
     return status >= 400 ? 'request_rejected' : 'runtime';
   }
-  function begin() {
+  function begin(modeOverride) {
     var gm = root.GM, p = root.P, generation = root._tmLoadGen;
     var identity = [gm && gm._campaignId, gm && gm._timelineId].join('|');
-    var scope = { id: 'turn-' + Date.now().toString(36) + '-' + (++sequence), mode: selectedMode(p), turn: gm && gm.turn, startedAt: Date.now(), status: 'running', requests: [], stages: [] };
+    var scope = { id: 'turn-' + Date.now().toString(36) + '-' + (++sequence), mode: modeOverride === 'referee' ? 'referee' : selectedMode(p), turn: gm && gm.turn, startedAt: Date.now(), status: 'running', requests: [], stages: [] };
     scope.current = function() { return root.GM === gm && root.P === p && root._tmLoadGen === generation && identity === [gm && gm._campaignId, gm && gm._timelineId].join('|'); };
     scope.controllers = new Set();
     active = scope;
@@ -157,5 +161,5 @@
   function snapshot() { return JSON.parse(JSON.stringify(history)); }
   TM.Endturn.Reliability = { preflight: preflight, classify: classify, begin: begin, mark: mark, finish: finish, requestStart: requestStart, requestPhase: requestPhase, requestEnd: requestEnd, bindRequest: bindRequest, unbindRequest: unbindRequest, snapshot: snapshot,
     callTurnBridge: callTurnBridge, bridgeDiagnostics: bridgeDiagnostics,
-    assertReady: function(p) { var result = preflight(p); if (!result.ok) { var e = error('TURN_DEPENDENCY_MISSING', '过回合依赖未加载：' + result.missing.join('、') + '。未发送 AI 请求。'); e.missing = result.missing; throw e; } return result; } };
+    assertReady: function(p, modeOverride) { var result = preflight(p, modeOverride); if (!result.ok) { var e = error('TURN_DEPENDENCY_MISSING', '过回合依赖未加载：' + result.missing.join('、') + '。未发送 AI 请求。'); e.missing = result.missing; throw e; } return result; } };
 })(typeof window !== 'undefined' ? window : globalThis);

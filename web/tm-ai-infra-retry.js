@@ -450,20 +450,23 @@ function _tmBuildCorsRelayInit(targetHref, options) {
   return init;
 }
 async function _tmFetchWebWithCorsRelay(resource, options) {
-  if (!_tmIsWebBrowserContext()) return fetch(resource, options);
+  var beforeWire=options && options._beforeWire;
+  if (beforeWire) { options=Object.assign({},options);delete options._beforeWire; }
+  function send(url,init) { if(typeof beforeWire==='function')beforeWire();return fetch(url,init); }
+  if (!_tmIsWebBrowserContext()) return send(resource, options);
   var proxyUrl = _tmGetWebCorsProxyUrl();
-  if (!proxyUrl) return fetch(resource, options);
+  if (!proxyUrl) return send(resource, options);
   var target, proxyObj;
   try {
     target = new URL(String(resource), window.location.href);
     proxyObj = new URL(proxyUrl);
-  } catch (_u) { return fetch(resource, options); }
+  } catch (_u) { return send(resource, options); }
   var allowTarget = target.protocol === 'https:' || (target.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(target.hostname));
-  if (!allowTarget || target.origin === window.location.origin || target.origin === proxyObj.origin) return fetch(resource, options);
+  if (!allowTarget || target.origin === window.location.origin || target.origin === proxyObj.origin) return send(resource, options);
   var cacheKey = proxyUrl + '\0' + target.origin;
   var runRelay = async function() {
     try {
-      return await fetch(proxyUrl, _tmBuildCorsRelayInit(target.href, options));
+      return await send(proxyUrl, _tmBuildCorsRelayInit(target.href, options));
     } catch (relayErr) {
       if (!(options && options.signal && options.signal.aborted) && relayErr && typeof relayErr === 'object') {
         try { relayErr._tmCorsRelayFailed = true; relayErr._tmCorsProxyUrl = proxyUrl; } catch (_t) {}
@@ -473,9 +476,9 @@ async function _tmFetchWebWithCorsRelay(resource, options) {
   };
   if (_tmWebCorsRelayOrigins[cacheKey]) return runRelay();
   try {
-    return await fetch(resource, options);
+    return await send(resource, options);
   } catch (directErr) {
-    if ((options && options.signal && options.signal.aborted) || !_tmAiLikelyWebCors(target.href, directErr)) throw directErr;
+    if (directErr && directErr.code==='AI_STALE_WORLD' || (options && options.signal && options.signal.aborted) || !_tmAiLikelyWebCors(target.href, directErr)) throw directErr;
     var relayed = await runRelay();
     if (Object.keys(_tmWebCorsRelayOrigins).length >= 64) _tmWebCorsRelayOrigins = Object.create(null);
     _tmWebCorsRelayOrigins[cacheKey] = true;
@@ -541,7 +544,12 @@ async function _tmAIFetch(resource, options) {
     if (signal) { signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) { abort(); return; } }
     // The plugin has no cancel API: reject locally, ignore late results, and bound
     // native connect/read waits. Never retry via browser fetch after sending a POST.
-    Promise.resolve().then(function() { if (!settled) return request(nativeOptions); }).then(function(result) {
+    Promise.resolve().then(function() {
+      if (!settled) {
+        if (typeof options._beforeWire==='function')options._beforeWire();
+        return request(nativeOptions);
+      }
+    }).then(function(result) {
       if (settled) return;
       if (!result || !Number.isInteger(result.status) || result.status < 200 || result.status > 599) {
         throw failure('AI_MOBILE_RESPONSE', '手机端联网组件返回了无效的 HTTP 响应');

@@ -3,6 +3,7 @@
   'use strict';
   const TM=global.TM,R=TM.Referee,W=R.Writes;
   const plans=new WeakMap(),tickets=new WeakMap();
+  const trialOwner='referee-turn/1';
   const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
   const obj=o=>o!=null&&typeof o==='object'&&!Array.isArray(o);
   const only=(o,keys)=>obj(o)&&Object.keys(o).every(k=>keys.includes(k));
@@ -14,8 +15,13 @@
     const matches=Array.isArray(xs)&&xs.filter(v=>obj(v)&&pred(v));
     return matches&&matches.length===1?matches[0]:null;
   }
-  function publicEntity(a){
-    return obj(a)&&!a.hidden&&!a.isHidden&&!a._hidden&&!a.private&&!a._private&&!a.secret&&!a._secret&&!a.screened&&
+  function publicEntity(a, treasuryRegion){
+    // 户籍结算在正式州叶上同时记 hiddenCount / hidden（隐口数量），不等于隐私旗。
+    // 只在财政已锁定的州叶认两份相等且有明确类型的数，不在原件、人物、官席、库或账户配置通用。
+    if(!obj(a))return false;
+    const censusAlias=treasuryRegion===true&&Number.isSafeInteger(a.hidden)&&a.hidden>=0&&a.hidden===a.hiddenCount;
+    const visible=treasuryRegion===true?(a.hidden==null||a.hidden===false||censusAlias):!a.hidden;
+    return visible&&a.public!==false&&!a.isHidden&&!a._hidden&&!a.private&&!a._private&&!a.secret&&!a._secret&&!a.screened&&
       (a.visibility===undefined||a.visibility==='public')&&(a.audience===undefined||a.audience==='public');
   }
   function affiliated(a,f){
@@ -45,6 +51,7 @@
   }
   // PublicTreasury.transact / sync / rollPeriod 会改本期流水、三种资源盒和 fiscal 影本，非只改银额。
   const round=x=>Math.round((x+Number.EPSILON)*10000)/10000;
+  const sameAmount=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&round(a)===round(b);
   const resources=['money','grain','cloth'];
   function boxes(root,visit){
     if(!obj(root))return;
@@ -69,7 +76,7 @@
     const id=def.source.id;
     if(!line(id)||one(defs,x=>x.source&&x.source.kind==='region'&&x.source.id===id)!==def)return null;
     const d=W.find('place',id).it;
-    if(!publicEntity(d)||d.id!==id||W.placeOwner(d)!==f||!W.placeOwnership(d,f))return null;
+    if(!publicEntity(d,true)||d.id!==id||W.placeOwner(d)!==f||!W.placeOwnership(d,f))return null;
     const book=d.publicTreasury, money=book&&book.money;
     if(!publicEntity(book)||!publicEntity(money)||!Number.isFinite(money.stock)||money.stock<0||
         !Number.isFinite(money.available)||money.available<0||money.available>money.stock||
@@ -83,7 +90,7 @@
     for(const k of resources){
       const original=book[k],mirror=legacy&&legacy[k];
       if(mirror!=null&&(!obj(mirror)||!obj(original)||
-          ['stock','available'].some(key=>mirror[key]!=null&&mirror[key]!==original[key])))return null;
+          ['stock','available'].some(key=>mirror[key]!=null&&!sameAmount(mirror[key],original[key]))))return null;
       if(original!=null&&!obj(original))return null;
       // 同一库的银粮绢和旧影本也不得共用资源盒、收支分目或其余可变子表。
       for(const part of [original,mirror]){
@@ -102,7 +109,7 @@
     const q=TM.PublicTreasury.getAccountView({game:g,ref}), m=q.resources.money;
     const b=TM.FactionBooks.statement(g,{id:f.id},'province:'+id,'money');
     if(!q.exists||q.kind!=='physical'||q.factionId!==f.id||!b.ok||b.source!=='region.publicTreasury'||
-        b.stock!==money.stock||m.stock!==b.stock||m.available!==money.available)return null;
+        !sameAmount(b.stock,money.stock)||!sameAmount(m.stock,b.stock)||!sameAmount(m.available,money.available))return null;
     return {def,id,ref,d,m,book,path};
   }
   function transfer(g,p,f,a,auth){
@@ -110,14 +117,15 @@
         !line(a.fromAccount)||!line(a.toAccount)||a.fromAccount===a.toAccount||!line(a.purpose,120)||
         !only(a.amounts,['money'])||!Number.isSafeInteger(a.amounts.money)||a.amounts.money<1)return null;
     const n=a.amounts.money,x=account(g,f,a.fromAccount),y=account(g,f,a.toAccount);
-    const b=auth.pos.treasuryBinding,scope=auth.pos.authorityScope||{};
+    const b=auth.pos.treasuryBinding,scope=auth.pos.authorityScope||{},raw=x&&x.book.money;
     if(!x||!y||x.id===y.id||x.book===y.book||x.book.money===y.book.money||
         !b||b.role!=='custodian'||!listOf(b.accountRefs||[b.accountRef],x.ref)||
-        !listOf(scope.accountRefs,y.ref)||n>x.m.available||y.m.stock+n>Number.MAX_SAFE_INTEGER||
-        (x.m.quota==null?b.allowUnbudgetedInternalTransfer!==true:
-          x.m.used==null||n>x.m.quota-x.m.used))return null;
+        !listOf(scope.accountRefs,y.ref)||n>raw.available||y.book.money.stock+n>Number.MAX_SAFE_INTEGER||
+        (raw.quota==null?b.allowUnbudgetedInternalTransfer!==true:
+          raw.used==null||n>Math.max(0,raw.quota-raw.used)))return null;
     const rest=signature([nonSilver(x.d),nonSilver(y.d)]);
-    const after=[round(x.m.stock-n),round(y.m.stock+n)],before=[x.m.stock,y.m.stock];
+    const sourceAvailable=raw.available,destAvailable=y.book.money.available;
+    const after=[round(raw.stock-n),round(y.book.money.stock+n)],before=[x.m.stock,y.m.stock];
     const label=f.name+'公库 '+x.ref+' → '+y.ref+' 银'+n;
     return {
       text:label+'；原存 '+before.join('、')+'；可用 '+x.m.available,
@@ -131,7 +139,7 @@
           z&&z.ok&&z.transactionId===op.id&&equal(r.transfer,z)&&z.paid.money===n&&!z.shortfall.money&&
           z.debits.length===1&&z.credits.length===1&&z.debits[0].accountId===x.ref&&z.credits[0].accountId===y.ref&&
           xx&&yy&&xx.m.stock===after[0]&&yy.m.stock===after[1]&&
-          xx.m.available===round(x.m.available-n)&&yy.m.available===round(y.m.available+n)&&
+          xx.m.available===round(sourceAvailable-n)&&yy.m.available===round(destAvailable+n)&&
           signature([nonSilver(xx.d),nonSilver(yy.d)])===rest;
       }
     };
@@ -187,7 +195,8 @@
     const st=g&&g._npcActionState;
     if(!st||st.version!==2||!obj(st.receipts)||!obj(st.schedule)||
         !obj(p)||!only(p,['sourceId','actorId','organizationId','actingPositionId','authorityRef','knownProposals',
-                          'turn','readyTurn','status','decision','worldId','_reviewProof'])||
+                          'turn','readyTurn','status','decision','worldId','_reviewProof','_refereeCustody'])||
+        own(p,'_refereeCustody')&&p._refereeCustody!==trialOwner||
         !/^[A-Za-z0-9_.:/-]{1,180}$/.test(p.sourceId)||!line(p.sourceId,180)||/^(npcact|npccard|political-plan):/.test(p.sourceId)||
         one(st.politicalPending,x=>x.sourceId===p.sourceId)!==p||p.status!=='waiting'||p.authorityRef||
         !line(p.actorId)||!line(p.actingPositionId)||!line(p.organizationId)||
@@ -234,17 +243,30 @@
       !!P.authority(a,p,'treasurySpend'),!!P.authority(a,p,'appointment')]);
   }
   function bindPlan(token,g,ctx){
-    if(!plans.has(token)||plans.get(token)!==null)return;
-    try{plans.set(token,{g,initial:positionProof(g,ctx)});}catch(_){plans.delete(token);}
+    const saved=plans.get(token);
+    if(!saved||saved.bound)return;
+    saved.bound=true;saved.g=g;
+    try{saved.initial=positionProof(g,ctx);}catch(_){saved.initial=null;}
   }
-  async function plan(name,opts){
-    const token={};plans.set(token,null);
-    try{return await TM.FactionNpcLlmDecision.decideFor(name,Object.assign({},opts,{refereePlan:token}));}
-    finally{plans.delete(token);}
+  async function planWithCustody(name,opts,trial){
+    const token={}, enrollment={trial,bound:false};plans.set(token,enrollment);
+    try{
+      const result=await TM.FactionNpcLlmDecision.decideFor(name,Object.assign({},opts,{refereePlan:token}));
+      if(trial&&result?.queued&&!enrollment.captured)
+        return {...result,queued:false,reason:'原号已经存在，未移交裁判'};
+      if(trial&&enrollment.captured)
+        return {...result,trialOwner:enrollment.captured.sourceId,reviewReady:!!enrollment.captured._reviewProof};
+      return result;
+    }finally{plans.delete(token);}
   }
+  function plan(name,opts){return planWithCustody(name,opts,false);}
+  function planForTrial(name,opts){return planWithCustody(name,opts,true);}
   function capture(token,p){
     const saved=plans.get(token);plans.delete(token);
-    if(!saved||!saved.initial||saved.g!==global.GM)return;
+    if(!saved)return;
+    // 同原件一起落档，再取签名。换权或证据不足时仍封住旧写主，不可转成普通候选。
+    if(saved.trial){p._refereeCustody=trialOwner;saved.captured=p;}
+    if(!saved.initial||saved.g!==global.GM)return;
     try{
       if(positionProof(saved.g,p)!==saved.initial)return;
       const v=inspect(saved.g,p,true);
@@ -314,5 +336,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,plan,bindPlan,capture,take,kinds,verify};
+  R.Pending={view,plan,planForTrial,bindPlan,capture,take,kinds,verify,
+    trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

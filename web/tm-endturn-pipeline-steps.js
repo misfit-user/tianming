@@ -186,6 +186,7 @@
         _assertSettlementOwner(ctx);
       }
     } catch(_dxE) { _rethrowCriticalFinalizeFailure('faction-derived-ledgers', _dxE, ctx); }
+    if (_isRefereeTurn(ctx)) return ctx; // The old NPC producers have not been adapted to this receipt input.
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcMemorial && TM.FactionNpcMemorial.generate) {
         await Promise.resolve(TM.FactionNpcMemorial.generate());
@@ -225,6 +226,10 @@
     return ctx;
   }
 
+  function _isRefereeTurn(ctx) {
+    return !!(TM.Referee && TM.Referee.Turn && TM.Referee.Turn.isTrial(ctx));
+  }
+
   /** @type {PipelineStep[]} */
   var list = [
     {
@@ -244,7 +249,7 @@
           if (typeof ensureCharArcsBeforeEndturn === 'function') ensureCharArcsBeforeEndturn();
         });
 
-        _runPhase('0-0a', function(){
+        if (!_isRefereeTurn(ctx)) _runPhase('0-0a', function(){
           (function _clearPE(nodes){
             (nodes||[]).forEach(function(n){
               (n.positions||[]).forEach(function(p){ if (p && p._pendingEdict) { try { delete p._pendingEdict; } catch(_){} } });
@@ -269,7 +274,7 @@
           }
         });
 
-        _runPhase('0-0c', function(){
+        if (!_isRefereeTurn(ctx)) _runPhase('0-0c', function(){
           if (typeof _npcAutoAppointVacancies !== 'function') return;
           var _napR = _npcAutoAppointVacancies();
           if (_napR && _napR.appointed && _napR.appointed.length > 0) {
@@ -285,7 +290,7 @@
           }
         });
 
-        _runPhase('0-0commit', function(){
+        if (!_isRefereeTurn(ctx)) _runPhase('0-0commit', function(){
           if (typeof _commitMemorialDecisions === 'function') _commitMemorialDecisions();
         });
 
@@ -293,7 +298,7 @@
         if (typeof _endTurn_init === 'function' && typeof _endTurn_collectInput === 'function') {
           try {
             var npcContext = _endTurn_init();
-            var input = _endTurn_collectInput();
+            var input = _endTurn_collectInput(ctx);
             if (input && typeof input === 'object') {
               Object.keys(input).forEach(function(k){ ctx.input[k] = input[k]; });
             }
@@ -335,12 +340,12 @@
         // 另一模式的模型调用。标成 kicked-off 是为了阻止任何 legacy 路径补启动。
         var _mc = TM.Endturn && TM.Endturn.ModeContract;
         var _selectedMode = (_mc && typeof _mc.selectedMode === 'function')
-          ? _mc.selectedMode(typeof P !== 'undefined' ? P : null)
+          ? _mc.selectedMode(typeof P !== 'undefined' ? P : null, ctx)
           : ((typeof agentModeOn === 'function' && agentModeOn()) ? 'agent' : 'llm');
-        if (_selectedMode === 'agent') {
+        if (_selectedMode === 'agent' || _selectedMode === 'referee') {
           ctx.meta = ctx.meta || {};
-          ctx.meta.aiMode = 'agent';
-          ctx.input._agentPlanPrefetchSkipped = true;
+          ctx.meta.aiMode = _selectedMode;
+          if (_selectedMode === 'agent') ctx.input._agentPlanPrefetchSkipped = true;
           ctx.input._planPrefetchKickedOff = true;
           return ctx;
         }
@@ -390,10 +395,17 @@
         // 两条支路只在共同 aiResult 契约处汇合；Agent 失败由其快照回滚后向外抛，本回合中止并让玩家重试/切模式。
         var _mc = TM.Endturn && TM.Endturn.ModeContract;
         var _selectedMode = (_mc && typeof _mc.selectedMode === 'function')
-          ? _mc.selectedMode(typeof P !== 'undefined' ? P : null)
+          ? _mc.selectedMode(typeof P !== 'undefined' ? P : null, ctx)
           : ((typeof agentModeOn === 'function' && agentModeOn()) ? 'agent' : 'llm');
         ctx.meta = ctx.meta || {};
         ctx.meta.aiMode = _selectedMode;
+        if (_selectedMode === 'referee') {
+          await TM.Referee.Turn.run(ctx);
+          var _trialValidity = TM.Endturn.Validity.validateBeforeCommit(ctx);
+          ctx.meta.endturnValidity = _trialValidity;
+          if (!_trialValidity.ok) throw new TM.Endturn.Validity.EndturnInvalidResultError(_trialValidity);
+          return ctx;
+        }
         if (_selectedMode === 'agent') {
           ctx.input._agentModeSelected = true;
           if (!(TM.Endturn && TM.Endturn.AgentMode && typeof TM.Endturn.AgentMode.run === 'function')) {
@@ -472,7 +484,8 @@
           if (ctx.meta && ctx.meta.transaction && typeof _tmEndTurnTransactionCurrent === 'function' &&
               !_tmEndTurnTransactionCurrent(ctx.meta.transaction)) throw new Error('待裁处理期间世界已切换');
         }
-        if (!ctx.input._agentEdictActionsApplied && typeof applyEdictActions === 'function') {
+        var _referee = _isRefereeTurn(ctx);
+        if (!_referee && !ctx.input._agentEdictActionsApplied && typeof applyEdictActions === 'function') {
           var ea = ctx.input.edictActions;
           if (ea && ((ea.appointments && ea.appointments.length) || (ea.dismissals && ea.dismissals.length) || (ea.deaths && ea.deaths.length) || (ea.armyBuilds && ea.armyBuilds.length) || (ea.rewards && ea.rewards.length) || (ea.payArrears && ea.payArrears.length))) {
             applyEdictActions(ea);
@@ -482,7 +495,7 @@
           }
         }
         // G2·step 0a·Path C·扫 ctx.input.edicts 文本·识别 enke keyword → 路由到 _kjG2OnEnkeApproved (或 pending queue)
-        if (!ctx.input._agentEdictKeywordActionsApplied) {
+        if (!_referee && !ctx.input._agentEdictKeywordActionsApplied) {
           if (typeof _kjG2ScanCtxInputEdictsForEnke === 'function' && ctx.input && ctx.input.edicts) {
             var enkeActions = _kjG2ScanCtxInputEdictsForEnke(ctx.input.edicts);
             if (enkeActions && enkeActions.length && typeof _kjG2OnEnkeApprovedViaEdict === 'function') {
@@ -493,7 +506,7 @@
           }
         }
         // G3·RAA·C1·扫 ctx.input.edicts 识别 wuju keyword (跟 G2 同 paradigm)
-        if (!ctx.input._agentEdictKeywordActionsApplied) {
+        if (!_referee && !ctx.input._agentEdictKeywordActionsApplied) {
           if (typeof _kjG3ScanCtxInputEdictsForWuju === 'function' && ctx.input && ctx.input.edicts) {
             var wujuActions = _kjG3ScanCtxInputEdictsForWuju(ctx.input.edicts);
             if (wujuActions && wujuActions.length && typeof _kjG3OnWujuApprovedViaEdict === 'function') {
@@ -504,7 +517,7 @@
           }
         }
         // G5·扫 tongzi keyword
-        if (!ctx.input._agentEdictKeywordActionsApplied) {
+        if (!_referee && !ctx.input._agentEdictKeywordActionsApplied) {
           if (typeof _kjG5ScanCtxInputEdictsForTongzi === 'function' && ctx.input && ctx.input.edicts) {
             var tongziActions = _kjG5ScanCtxInputEdictsForTongzi(ctx.input.edicts);
             if (tongziActions && tongziActions.length && typeof _kjG5OnTongziApprovedViaEdict === 'function') {
@@ -517,7 +530,7 @@
         // F6·扫时政记 (AI 推演输出)·覆盖"诏书未明写但 AI 在叙事中体现开恩科"的情况
         // 复用 3 个 ScanCtxInputEdictsForX·passing string (parser 已加 negative gate 防"罢/未/搁置"误识别)
         var _ar = ctx.results && ctx.results.aiResult;
-        if (_ar && !ctx.input._agentModeRan) {
+        if (_ar && !_referee && !ctx.input._agentModeRan) {
             var _shizhengTxt = [_ar.shizhengji || '', _ar.zhengwen || '', _ar.shilu || ''].join('\n');
             if (_shizhengTxt.trim()) {
               if (typeof _kjG2ScanCtxInputEdictsForEnke === 'function' && typeof _kjG2OnEnkeApprovedViaEdict === 'function') {
@@ -551,7 +564,7 @@
           }
         }
         // 时钟·时3（总纲 5.5）：AI 推演写回的未来排期与未兑现事项改判/撤销（至多 30 日，不得快于路程）
-        if (typeof TM !== 'undefined' && TM.Timeline && typeof TM.Timeline.applyInferenceDirectives === 'function') {
+        if (!_referee && typeof TM !== 'undefined' && TM.Timeline && typeof TM.Timeline.applyInferenceDirectives === 'function') {
           var _sc1Tl = ctx.results && ctx.results.sc1;
           var _arTl = ctx.results && ctx.results.aiResult;
           var _tlDirs = (_sc1Tl && (_sc1Tl.timeline_schedules || _sc1Tl.scheduled_events))
@@ -568,7 +581,7 @@
         // 换人·换3（总纲 2.7/2.8）：非元首视角下朝廷粗办回执、邸报与限知本人年谱落账（皇帝局无副作用）
         if (typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.applyPerspectiveOutcome === 'function') {
           var _perspCfg = ctx.prompt && ctx.prompt.perspective;
-          var _sc1Persp = (ctx.results && ctx.results.sc1) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1) || null;
+          var _sc1Persp = _referee ? null : (ctx.results && ctx.results.sc1) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1) || null;
           var _arPersp = ctx.results && ctx.results.aiResult;
           ctx.results.perspectiveOutcome = TM.PerspectiveInfer.applyPerspectiveOutcome(
             typeof GM !== 'undefined' ? GM : null,
@@ -577,7 +590,7 @@
               seat: _perspCfg && _perspCfg.seat,
               cast: _perspCfg && _perspCfg.cast,
               aiResult: _arPersp,
-              sc1d: (ctx.results && ctx.results.sc1d) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1d) || null,
+              sc1d: _referee ? null : (ctx.results && ctx.results.sc1d) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1d) || null,
               turn: typeof GM !== 'undefined' && GM ? GM.turn : 1,
               inferenceSeq: typeof GM !== 'undefined' && GM && GM.clock ? GM.clock.inferenceSeq : undefined
             }
@@ -597,7 +610,7 @@
       fn: async function(ctx) {
         var ar = ctx.results.aiResult || {};
         var timeRatio = (ar.timeRatio != null) ? ar.timeRatio : (typeof getTimeRatio === 'function' ? getTimeRatio() : 0);
-        var zhengwen = ar.zhengwen || '';
+        var zhengwen = _isRefereeTurn(ctx) ? '' : (ar.zhengwen || '');
         // 【模式 b · S5 甲案 engine-first】agent 分支可能已在 agent 之前提前跑过引擎(给硬核基线)并置 ctx.input._systemsRan·
         //   此处**幂等跳过引擎 tick**(防 _endTurn_updateSystems 的 GM.turn++ 与 50 tick 双跑)。
         //   mode a:_systemsRan 恒 undefined → 正常跑引擎(零回归)。下方御批回听审计照常(不受幂等影响)。
@@ -609,7 +622,7 @@
         // Phase 3.5·御批回听 enqueue 后台 job·依赖 aiResult+edicts·两者都已在 ctx
         try {
           // Agent 模式拥有自己的诏令监察；平行模式不得再混入 LLM 的 efficacy audit。
-          if (!ctx.input._agentModeRan && typeof aiEdictEfficacyAudit === 'function' && typeof P !== 'undefined' && P.ai && P.ai.key) {
+          if (!_isRefereeTurn(ctx) && !ctx.input._agentModeRan && typeof aiEdictEfficacyAudit === 'function' && typeof P !== 'undefined' && P.ai && P.ai.key) {
             // 【诏令执行督查 agent·S2】开关开且未回落时·督查 agent 接管(追所有活诏令跨回合生命周期)·此写死审计跳；默认关/连失回落 → aiEdictEfficacyAudit 原样跑零回归
             var _gmEO = (typeof GM !== 'undefined') ? GM : (typeof window !== 'undefined' ? window.GM : null);
             var _edictResolutionTurn = _gmEO ? _gmEO.turn-1 : 0;
@@ -671,7 +684,7 @@
         }
         // 注：oldVars 在 ctx.input·edicts/xinglu 同；记录最终化在 core 的 commit barrier 前统一执行。
         try {
-          if (typeof window !== 'undefined' && window.TM && TM.SocialPoliticalSignals && typeof TM.SocialPoliticalSignals.recordTurnResult === 'function') {
+          if (!_isRefereeTurn(ctx) && typeof window !== 'undefined' && window.TM && TM.SocialPoliticalSignals && typeof TM.SocialPoliticalSignals.recordTurnResult === 'function') {
             ctx.results.turnResultSocialSignals = await Promise.resolve(TM.SocialPoliticalSignals.recordTurnResult(GM, ctx, {
               source: 'turn-result-ai',
               turn: GM && GM.turn
@@ -716,7 +729,8 @@
           ar.hourenXishuo || '',
           {
             basis_refs: ar.basis_refs || ar.basisRefs || [],
-            source: 'sc1d'
+            source: _isRefereeTurn(ctx) ? 'referee-receipts' : 'sc1d',
+            refereeReceipts: _isRefereeTurn(ctx) ? TM.Referee.Turn.publicRefs(ctx) : undefined
           }
         ];
         ctx.meta.turnRenderArgs = _renderArgs;

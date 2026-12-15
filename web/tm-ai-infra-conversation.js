@@ -465,6 +465,11 @@
     while (true) {
       if (scoped._streamGuard) scoped._streamGuard();
       if (_aiRateGate.delay(scoped.tier)) await _aiRateGate.resume(scoped, scoped.signal);
+      var beforeWire = typeof scoped._beforeWire === 'function' ? function() {
+        if (scoped._streamGuard) scoped._streamGuard();
+        scoped._beforeWire();
+      } : null;
+      if (beforeWire) beforeWire(); // 排队、限流、重试以后；原普通对话没有这个约束。
       _aiClaimRetryAttempt(scoped.retryBudget);
       var ctrl = new AbortController(), timedOut = false, reject, deadline = new Promise(function(_r, j) { reject = j; });
       deadline.catch(function() { return null; });
@@ -472,7 +477,10 @@
       var onAbort = function() { var e = _aiCancelledError(scoped.signal); reject(e); ctrl.abort(e); };
       if (scoped.signal) { if (scoped.signal.aborted) onAbort(); else scoped.signal.addEventListener('abort', onAbort, { once: true }); }
       try {
-        var resp = await Promise.race([fetchImpl(target.url, { method: 'POST', headers: target.headers, body: JSON.stringify(body), signal: ctrl.signal, timeoutMs: firstWait, waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(scoped) }), deadline]);
+        var init = { method:'POST', headers:target.headers, body:JSON.stringify(body), signal:ctrl.signal,
+          timeoutMs:firstWait, waitForCompleteResponse:true, totalResponseTimeoutMs:_aiTotalResponseTimeout(scoped) };
+        if (beforeWire) init._beforeWire=beforeWire;
+        var resp = await Promise.race([fetchImpl(target.url, init), deadline]);
         wait.headers(resp.ok, resp.status);
         if (resp.ok) {
           var data;

@@ -112,6 +112,42 @@ async function world(opts = {}) {
   };
   return {db,c,E,game,events,errors,nodes,fire,failed,committed,pending,saved,timers};
 }
+for (const kind of ['changed-original-receipt','late-new-ui-draft']) {
+  test('trial writeGuard checks '+kind+' after canonical serialization', async () => {
+    const x=await world(), {c,game,E}=x;
+    game.edict.clearDraft();game.docket.clearAll();
+    const normal=E.Pipeline.run;
+    E.Pipeline.run=async ctx=>{
+      await normal(ctx);
+      ctx.meta.transaction.refereeTrial=true;
+    };
+    let invalid=false,late=0;
+    c.TM.Referee={Turn:{
+      isTrial:()=>false,
+      assertCommit(){if(invalid)throw Error('original receipt changed after serialize');},
+      assertNoDrafts(){if(Object.values(game.edict.draft()).some(Boolean))throw Error('new UI editor was not consumed');},
+      captureDrafts(g){return {data:{
+        _savedEdictDrafts:c._tmNewUiEdictBridge.exportForSave(g),
+        _memorialDrafts:c._tmNewUiMemorialBridge.exportForSave(g)
+      },fields:{}};},
+      restoreDraftFields(){}
+    }};
+    const payload=c.TM_SaveDB.createCanonicalPayload;
+    c.TM_SaveDB.createCanonicalPayload=async function(data,identity){
+      const out=await payload.call(this,data,identity);
+      if(identity.turn===4){
+        late++;
+        if(kind==='changed-original-receipt')invalid=true;
+        else game.edict.setDraft({political:'later local draft'});
+      }
+      return out;
+    };
+    await game.advance();await x.failed();
+    assert.equal(late,1);
+    assert.equal(game.edict.draft().political,kind==='late-new-ui-draft'?'later local draft':'');
+    assert.equal(c.GM._lastEndTurnRollback.reason,kind==='late-new-ui-draft'?'new UI editor was not consumed':'original receipt changed after serialize');
+  });
+}
 test('valid SC1 writes exactly one history record and both slots', async () => {
   const x=await world(); await x.game.advance(); await x.committed();
 });

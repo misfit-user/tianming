@@ -338,12 +338,38 @@ function _reactToEdicts(actions) {
 // ═══════════════════════════════════════════════════════
 
 /** Step 1: 收集玩家输入 */
-function _endTurn_collectInput() {
-  try {
+function _endTurn_collectInput(ctx) {
+  // 原移动、财政改革、外交簿共用记录口，试验只清旧痕；一次性财政段保留独立写主。
+  function recordEdictBuffer(kind, rows) {
+    switch (kind) {
+      case 'movement': GM._turnMoveCommands = rows; break;
+      case 'reform': GM._turnFiscalReforms = rows; break;
+      case 'diplomacy': GM._turnDiploActions = rows; break;
+    }
+  }
+  var trial = typeof TM !== 'undefined' && TM.Referee && TM.Referee.Turn && TM.Referee.Turn.isTrial(ctx);
+  if (!trial) try {
     if (window.TMPhase8FormalBridge && typeof window.TMPhase8FormalBridge.syncEdictDraftsToLegacy === 'function') window.TMPhase8FormalBridge.syncEdictDraftsToLegacy();
     else if (typeof window.syncPhase8FormalEdictDrafts === 'function') window.syncPhase8FormalEdictDrafts();
   } catch(_) {}
   var edicts={political:(_$("edict-pol")?_$("edict-pol").value:"").trim(),military:(_$("edict-mil")?_$("edict-mil").value:"").trim(),diplomatic:(_$("edict-dip")?_$("edict-dip").value:"").trim(),economic:(_$("edict-eco")?_$("edict-eco").value:"").trim(),other:(_$("edict-oth")?_$("edict-oth").value:"").trim()};
+  if (trial) {
+    TM.Referee.Turn.current(ctx);
+    TM.Referee.Turn.assertNoDrafts(GM);
+    // 已在原公文账上的材料经案单调卷；绝不走下面旧文字落效、发信或复制批令。
+    if (TM.EdictEfficacy) {
+      TM.EdictEfficacy.tick(GM);
+      TM.EdictEfficacy.prune(GM, typeof turnsForMonths === 'function' ? turnsForMonths(24) : 24);
+    }
+    resetTurnChanges();
+    recordEdictBuffer('movement', []);
+    recordEdictBuffer('reform', []);
+    GM._turnFiscalActions = []; // Clear only the legacy one-turn record; never execute it here.
+    recordEdictBuffer('diplomacy', []);
+    var previous={};Object.entries(GM.vars).forEach(function(e){previous[e[0]]=e[1].value;});
+    if (TM.ImperialOrders) TM.ImperialOrders.tick(GM);
+    return {edicts:{},xinglu:'',memRes:[],oldVars:previous,edictActions:null,tyrantActivities:[]};
+  }
   // 记录玩家决策
   if (edicts.political) recordPlayerDecision('edict', '政令:' + edicts.political.substring(0, 80));
   if (edicts.military) recordPlayerDecision('edict', '军令:' + edicts.military.substring(0, 80));
@@ -620,26 +646,26 @@ function _endTurn_collectInput() {
       if (!_pFacMove) return true;                     // 剧本无玩家势力概念·全收
       return !ch.faction || ch.faction === _pFacMove;  // 仅本势力·敌方调动属外交·仍交 AI
     });
-    GM._turnMoveCommands = _moveCmds;
+    recordEdictBuffer('movement', _moveCmds);
     input.playerMoveCommands = _moveCmds;
     if (_moveCmds.length > 0) {
       _moveCmds.forEach(function(mc){ addEB('诏令意图', '欲移驻 ' + mc.char + ' → ' + mc.to); });
       _dbg('[移动对账] 捕获本势力移动令 ' + _moveCmds.length + ' 条', _moveCmds);
     }
-  } catch(_mvErr) { GM._turnMoveCommands = []; try { window.TM && TM.errors && TM.errors.captureSilent(_mvErr, 'prep·extractEdictMovements'); } catch(_){} }
+  } catch(_mvErr) { recordEdictBuffer('movement', []); try { window.TM && TM.errors && TM.errors.captureSilent(_mvErr, 'prep·extractEdictMovements'); } catch(_){} }
 
   // 财政改革对账层 P-VWF·2026-05-29·确定性捕获玩家开源/肃贪诏令→存 GM._turnFiscalReforms·
   // 供 AI 回合应用后 _reconcilePlayerFiscalReforms 兜底拨开关（根治"改革不进央地真账·月入死焊"）
   // 财政改革是国家级政策动作·不按人物势力过滤
   try {
     var _fiscalReforms = (typeof extractEdictFiscalReforms === 'function') ? extractEdictFiscalReforms(allEdictText) : [];
-    GM._turnFiscalReforms = _fiscalReforms;
+    recordEdictBuffer('reform', _fiscalReforms);
     input.playerFiscalReforms = _fiscalReforms;
     if (_fiscalReforms.length > 0) {
       _fiscalReforms.forEach(function(fr){ addEB('诏令意图', '财政改革·' + fr.type + '（' + fr.raw + '）'); });
       _dbg('[财政对账] 捕获改革诏令 ' + _fiscalReforms.length + ' 条', _fiscalReforms);
     }
-  } catch(_frErr) { GM._turnFiscalReforms = []; try { window.TM && TM.errors && TM.errors.captureSilent(_frErr, 'prep·extractEdictFiscalReforms'); } catch(_){} }
+  } catch(_frErr) { recordEdictBuffer('reform', []); try { window.TM && TM.errors && TM.errors.captureSilent(_frErr, 'prep·extractEdictFiscalReforms'); } catch(_){} }
 
   // 一次性财政动作（加派/开仓/借贷）·诏书驱动落效·P-RP3·2026-06-05
   // 国库面板"拟诏"→玩家发诏→本回合诏令文识别+即落 GuokuEngine.Actions（一回合一次·allEdictText 只本回合·不重复执行）
@@ -669,13 +695,13 @@ function _endTurn_collectInput() {
   //   点名势力的诏书确定性调既有外交后端（declareWar/endWar/applyFactionInteraction）·关闸时 extract 返回空零行为
   try {
     var _diploActs = (typeof extractEdictDiplomacy === 'function') ? extractEdictDiplomacy(allEdictText) : [];
-    GM._turnDiploActions = _diploActs;
+    recordEdictBuffer('diplomacy', _diploActs);
     if (_diploActs.length > 0) {
       if (typeof applyEdictDiplomacy === 'function') applyEdictDiplomacy(_diploActs);
       _diploActs.forEach(function(da) { addEB('诏令意图', '外交·' + da.raw + '·' + da.target); });
       _dbg('[外交动作] 诏令落效 ' + _diploActs.length + ' 条', _diploActs);
     }
-  } catch(_dpErr) { GM._turnDiploActions = []; try { window.TM && TM.errors && TM.errors.captureSilent(_dpErr, 'prep·extractEdictDiplomacy'); } catch(_){} }
+  } catch(_dpErr) { recordEdictBuffer('diplomacy', []); try { window.TM && TM.errors && TM.errors.captureSilent(_dpErr, 'prep·extractEdictDiplomacy'); } catch(_){} }
 
   // 收集昏君活动
   if (typeof TyrantActivitySystem !== 'undefined') {

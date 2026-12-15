@@ -1165,6 +1165,12 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // 聚落：各府州治所画几等城郭、四郊村舍多密（model/settlement.js 定档）。开局、读档、每回合推演之后各算一回；
   // settleMemo 记着上回的档（回差用：月月微动的数不让城郭来回换样），换剧本、读档时清掉
   let settleGen = 0;
+  let mapWorldGen = 0;
+  function releaseOwnershipView() {
+    mapWorldGen++;
+    settleGen++;
+    game.select.dropMapOwnershipView?.(mapRegionList);
+  }
   const settleMemo = new Map();
   let capitalSet = new Set();
   const areaOf = (r) => (r.rings || [r.poly]).reduce((sum, ring) => {
@@ -1225,10 +1231,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
 
   // 开局、读档后：一次性收齐府州、京城、要府与聚落等第，只建 1 遍城郭与林木并在墨幕内等着色器预编译与常用小景预热完成
   async function loadWorld() {
-    const gen = ++settleGen;
+    releaseOwnershipView();
+    const world = mapWorldGen, gen = settleGen;
     sceneCache.clear();
     placeMemo.clear();
-    const mr = game.select.mapRegions();
+    const mr = game.select.mapRegions(true);
     const safeMr = mr || { regions: [], factions: {} };
     factions = safeMr.factions || {};
     mapRegionList = safeMr.regions || [];
@@ -1249,6 +1256,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         if (gen === settleGen && settleData) settlementList = buildSettlementList(settleData, mapRegionList);
       } catch (err) { console.warn('[newui] 聚落等第读不到，舆图照旧画府城', err); }
     }
+    if (world !== mapWorldGen) return false;
     if (typeof map.setWorld === 'function') {
       await map.setWorld({ regions: safeMr, capitals: capIdxList, important: seatIdx, settlements: settlementList });
     } else {
@@ -1257,14 +1265,19 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       map.setImportant(seatIdx);
       if (settlementList) map.setSettlements(settlementList);
     }
+    if (world !== mapWorldGen) return false;
     replaceChildren(regionDl, mapRegionList.map((r) => h('option', { value: r.name }, [r.circuit, r.parent].filter(Boolean).join(' · '))));
     await applyFocus();
+    if (world !== mapWorldGen) return false;
     marks.refresh();
     await prewarmWorld();
+    if (world !== mapWorldGen) return false;
     bus.emit('world:ready', {});
+    return true;
   }
   // 回合过后：府州易主就重画疆界、设色与题名（只在真有变化时；同一套府州才比，换了剧本走 loadWorld）
   function syncOwnership() {
+    if (game.select.mapOwnershipUnchanged?.(mapRegionList, factions)) return;
     let mr = null;
     try { mr = game.select.mapRegions(); } catch (_e) { mr = null; }
     if (!mr || mr.regions.length !== mapRegionList.length) return;
@@ -1857,7 +1870,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     async show() {
       arrange();
       deskVisit = false;
-      await loadWorld();
+      if (!(await loadWorld())) return;
       game.clock.enable();
       refresh();
       el.classList.add('on');
@@ -1877,7 +1890,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('ui:help', () => { if (el.classList.contains('on')) helpPage.show(); }),
         bus.on('pins:changed', refresh),
         bus.on('settings:changed', ({ key }) => { if (key === 'home') { arrange(); refresh(); } else if (key === 'readout' && barModel) { quietChanges(barModel); paintBar(); } }),
-        game.on('game:entered', () => { game.clock.enable(); return loadWorld().then(refresh); }));
+        game.on('game:entered', () => { game.clock.enable(); return loadWorld().then((ready) => { if (ready) refresh(); }); }));
       gaizhiPage.inheritance();                      // 开局幕里就断下的新朝承前，落座后展
     },
     // 舆图为家：落座片刻后俯身入图（开局的升华：先在御案前坐定，再入天下）
@@ -1888,6 +1901,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       await dive.dive(focus && focus.center, prof.tier === 'sovereign' ? undefined : 460);
     },
     hide() {
+      releaseOwnershipView();
       game.clock.pause('hide');
       if (dive.mode === 'map') dive.toStudy();
       el.classList.remove('on');

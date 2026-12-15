@@ -928,10 +928,99 @@ export async function settlements() {
 }
 
 // ---------- 舆图府州：剧本地图坐标 → 舆图世界坐标（用内核山河境的同一套投影） ----------
-export function mapRegions() {
+// 只给御案载入的投影记录校验资料。弱键跟随视图和源世界释放；不在 GM/P 挂缓存。
+// 对比每个原始顶点（不是取样签名或取整后的投影）。主环常在 geometry 重复，
+// 完全一致才共用一份数值表；不缓存完整地图或另一份投影。
+const ownershipViews = new WeakMap();
+const sourceMap = (g, p) => (typeof w.peekMapSource === 'function' && w.peekMapSource()) || g.mapData || g.map || p.mapData || p.map;
+const ownerOf = (r) => r.factionId || r.owner || '';
+function factionOf(map, r, fid) {
+  const f = (map.factions || {})[fid] || {};
+  return { name: f.name || r.factionName || r.ownerName || fid, color: f.color || r.factionColor || r.color || '#999999', short: f.shortName || f.short || '' };
+}
+function viewStamp(g, p, map, m) {
+  if (!m || !m.is2D) return null;
+  return JSON.stringify([w._tmLoadGen, g.sid, g._campaignId, g._timelineId, map.id, map.width, map.height,
+    map.projection, m.a, m.b, m.c, m.d, m.e, m.f, g.playerInfo?.factionName, p.playerInfo?.factionName]);
+}
+function regionShape(r) {
+  // 非标准输入仍交给原选择器（包括无主环、非二维数组点、缺损几何）。
+  if (!Array.isArray(r.points) || r.points.length < 3) return null;
+  const geo = r.geometry, polys = !geo ? [] : geo.type === 'Polygon' ? [geo.coordinates] :
+    geo.type === 'MultiPolygon' ? geo.coordinates : null;
+  if (!polys || !polys.every((p) => Array.isArray(p) && p.length)) return null;
+  const stamp = JSON.stringify([geo?.type, polys.map((p) => p.length), r.referenceSeat, r.center, r.centroid,
+    r.holes, r.extraPolygons, r.extraPolygonHoles]);
+  return { stamp, rings: [r.points, ...polys.flat()] };
+}
+function sameRing(ring, coords) {
+  if (!Array.isArray(ring) || coords.length !== ring.length * 2) return false;
+  for (let j = 0; j < ring.length; j++) {
+    const p = ring[j];
+    if (!Array.isArray(p) || p.length !== 2 || p[0] !== coords[j * 2] || p[1] !== coords[j * 2 + 1]) return false;
+  }
+  return true;
+}
+function copyRing(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return null;
+  const coords = new Float64Array(ring.length * 2);
+  for (let j = 0; j < ring.length; j++) {
+    const p = ring[j];
+    if (!Array.isArray(p) || p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+    coords[j * 2] = p[0];
+    coords[j * 2 + 1] = p[1];
+  }
+  return coords;
+}
+function trackView(regions, g, p, map, m) {
+  if (regions.length !== map.regions.length) return;
+  const stamp = viewStamp(g, p, map, m);
+  if (!stamp) return;
+  const ids = new Set(), rows = new WeakMap();
+  for (const r of map.regions) {
+    const shape = regionShape(r);
+    if (!shape || r.id == null || ids.has(String(r.id))) return;
+    ids.add(String(r.id));
+    const main = copyRing(r.points);
+    if (!main) return;
+    const rings = shape.rings.map((ring, i) => i === 0 || sameRing(ring, main) ? main : copyRing(ring));
+    if (rings.includes(null)) return;
+    rows.set(r, { index: ids.size - 1, stamp: shape.stamp, rings, path: r.path, d: r.d });
+  }
+  ownershipViews.set(regions, { stamp, rows, sources: new WeakSet([g, p, map, map.regions, m]) });
+}
+export function dropMapOwnershipView(regions) { ownershipViews.delete(regions); }
+export function mapOwnershipUnchanged(regions, factions) {
+  try {
+    const view = ownershipViews.get(regions);
+    if (!view) return false;
+    const g = G(), p = w.P, map = sourceMap(g, p);
+    if (![g, p, map, map?.regions].every((s) => view.sources.has(s)) || regions.length !== map.regions.length) return false;
+    const m = w.TMShanheRuntime?.projection(map)?.world;
+    if (!view.sources.has(m) || view.stamp !== viewStamp(g, p, map, m)) return false;
+    const seen = new Set();
+    for (let i = 0; i < regions.length; i++) {
+      const r = map.regions[i], old = regions[i], row = view.rows.get(r);
+      if (!row || row.index !== i || r.id !== old.id || ownerOf(r) !== old.faction || r.path !== row.path || r.d !== row.d) return false;
+      const fid = old.faction;
+      if (fid && !seen.has(fid)) {
+        seen.add(fid);
+        const a = factionOf(map, r, fid), b = factions[fid];
+        if (!b || a.name !== b.name || a.color !== b.color || a.short !== b.short) return false;
+      }
+      const shape = regionShape(r);
+      if (!shape || shape.stamp !== row.stamp || shape.rings.length !== row.rings.length) return false;
+      for (let j = 0; j < row.rings.length; j++) if (!sameRing(shape.rings[j], row.rings[j])) return false;
+    }
+    return true;
+  } catch (_e) { return false; } // 不能证明相同就照常投影
+}
+
+
+export function mapRegions(watchOwnership = false) {
   const g = G();
   const P = w.P || {};
-  const map = (typeof w.peekMapSource === 'function' && w.peekMapSource()) || g.mapData || g.map || P.mapData || P.map;
+  const map = sourceMap(g, P);
   if (!map || !Array.isArray(map.regions) || !map.regions.length) return null;
   const rt = w.TMShanheRuntime;
   const prof = rt && typeof rt.projection === 'function' ? (() => { try { return rt.projection(map); } catch (err) { console.warn('[newui] 地图投影不可用', err); return null; } })() : null;
@@ -959,8 +1048,6 @@ export function mapRegions() {
     return list.filter((ring) => Array.isArray(ring) && ring.length >= 3);
   };
   const factions = {};
-  const ownerOf = (r) => r.factionId || r.owner || '';
-  const facInfo = map.factions || {};
   const regions = [];
   // 上级：府州的 parentId 多半就是所属省道（circuitId），那已在省道名里；真有上级府州的才取其名（不露内部 id）
   const nameById = new Map(map.regions.map((x) => [x.id, x.name]));
@@ -976,8 +1063,7 @@ export function mapRegions() {
     if (!ring || ring.length < 3) continue;
     const fid = ownerOf(r);
     if (fid && !factions[fid]) {
-      const f = facInfo[fid] || {};
-      factions[fid] = { name: f.name || r.factionName || r.ownerName || fid, color: f.color || r.factionColor || r.color || '#999999', short: f.shortName || f.short || '' };
+      factions[fid] = factionOf(map, r, fid);
     }
     const center = r.referenceSeat || r.center || r.centroid;
     const rings = allRings(r);
@@ -990,6 +1076,9 @@ export function mapRegions() {
   }
   // 主势力（玩家所属）：舆图上着缃黄（politics.js REALM_INKS[0]），不只天启的明朝廷
   const pi = { ...(P.playerInfo || {}), ...(g.playerInfo || {}) };
+  if (watchOwnership) {
+    try { trackView(regions, g, P, map, m); } catch (_e) { /* 保护资料不完整时仍用原路径 */ }
+  }
   return { mapId: map.id, regions, factions, primary: pi.factionName || '' };
 }
 

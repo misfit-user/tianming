@@ -1038,6 +1038,45 @@
     }
   }
   ns.landAffinityChange = _tmLandAffinityChange;
+  // 原回写仍发党争消息、可另带影响力；单笔只写议程不发邸报。
+  function _tmLandPartyAgenda(sh,silent) {
+    if (!sh || !sh.party) return;
+    var pObj = GM.parties.find(function(p){return p.name === sh.party;});
+    if (!pObj) return;
+    var old = pObj.currentAgenda || sh.oldAgenda || '';
+    pObj.currentAgenda = sh.newAgenda || pObj.currentAgenda;
+    if (sh.influence_delta) pObj.influence = Math.max(0, Math.min(100, (pObj.influence||50) + parseFloat(sh.influence_delta)));
+    if (!Array.isArray(pObj.agenda_history)) pObj.agenda_history = [];
+    pObj.agenda_history.push({ turn: GM.turn, agenda: sh.newAgenda || '', outcome: sh.reason || '', prev: old });
+    if (pObj.agenda_history.length > 20) pObj.agenda_history = pObj.agenda_history.slice(-20);
+    if (!silent) addEB('\u515A\u4E89', sh.party + '\u8BAE\u7A0B\u8F6C\u5411\u300C' + (sh.newAgenda || '') + '\u300D' + (sh.reason ? '\uFF08' + sh.reason + '\uFF09' : ''));
+    return true;
+  }
+  ns.landPartyAgenda = _tmLandPartyAgenda;
+  // 党派盟敌仍按旧回写的双方近账和 16 笔上限。裁判单笔由外层另验双方，不代发邸报。
+  function _tmLandPartyRelation(prc,silent) {
+    if (!prc || !prc.party || !prc.target || !GM.partyState) return;
+    var rel = String(prc.relation || '').toLowerCase();
+    var relCn = (rel === 'ally' || rel === '\u76DF') ? '\u7ED3\u76DF' : (rel === 'rival' || rel === '\u654C') ? '\u4EA4\u6076' : '\u5F52\u5E73';
+    function applyOne(selfName, otherName) {
+      var ps = GM.partyState[selfName];
+      if (!ps) return false;
+      function arr(k) { if (!Array.isArray(ps[k])) ps[k] = []; return ps[k]; }
+      function drop(k) { ps[k] = arr(k).filter(function(x) { return String(x) !== otherName; }); }
+      if (relCn === '\u7ED3\u76DF') { drop('conflictWith'); if (arr('alliedWith').indexOf(otherName) < 0) ps.alliedWith.push(otherName); }
+      else if (relCn === '\u4EA4\u6076') { drop('alliedWith'); if (arr('conflictWith').indexOf(otherName) < 0) ps.conflictWith.push(otherName); }
+      else { drop('alliedWith'); drop('conflictWith'); }
+      if (!Array.isArray(ps.historyLog)) ps.historyLog = [];
+      ps.historyLog.push({ turn: GM.turn, field: 'relation', delta: 0, reason: relCn + '\u00B7' + otherName + (prc.reason ? '\u00B7' + String(prc.reason).slice(0, 40) : '') });
+      if (ps.historyLog.length > 16) ps.historyLog = ps.historyLog.slice(-16);
+      return true;
+    }
+    var ok1 = applyOne(String(prc.party), String(prc.target));
+    var ok2 = applyOne(String(prc.target), String(prc.party));
+    if (ok1 && !silent) addEB('\u515A\u6D3E', String(prc.party) + '\u4E0E' + String(prc.target) + relCn + (prc.reason ? '\uFF1A' + String(prc.reason).slice(0, 40) : ''));
+    return ok1 && ok2;
+  }
+  ns.landPartyRelation = _tmLandPartyRelation;
   // 旧报逐条走原路；裁判只落已核过的单州驿路，复通与立账均不发消息。
   function _tmLandPostDisruption(rd,detail) {
     if (!rd.route && !rd.from) return;
@@ -2127,27 +2166,7 @@
 
         // 党派结盟/交恶（2026-06-12 backlog）：对称写入双方 partyState 盟敌名册 + 近账
         if (p1.party_relation_changes && Array.isArray(p1.party_relation_changes)) {
-          p1.party_relation_changes.forEach(function(prc) {
-            if (!prc || !prc.party || !prc.target || !GM.partyState) return;
-            var rel = String(prc.relation || '').toLowerCase();
-            var relCn = (rel === 'ally' || rel === '\u76DF') ? '\u7ED3\u76DF' : (rel === 'rival' || rel === '\u654C') ? '\u4EA4\u6076' : '\u5F52\u5E73';
-            function applyOne(selfName, otherName) {
-              var ps = GM.partyState[selfName];
-              if (!ps) return false;
-              function arr(k) { if (!Array.isArray(ps[k])) ps[k] = []; return ps[k]; }
-              function drop(k) { ps[k] = arr(k).filter(function(x) { return String(x) !== otherName; }); }
-              if (relCn === '\u7ED3\u76DF') { drop('conflictWith'); if (arr('alliedWith').indexOf(otherName) < 0) ps.alliedWith.push(otherName); }
-              else if (relCn === '\u4EA4\u6076') { drop('alliedWith'); if (arr('conflictWith').indexOf(otherName) < 0) ps.conflictWith.push(otherName); }
-              else { drop('alliedWith'); drop('conflictWith'); }
-              if (!Array.isArray(ps.historyLog)) ps.historyLog = [];
-              ps.historyLog.push({ turn: GM.turn, field: 'relation', delta: 0, reason: relCn + '\u00B7' + otherName + (prc.reason ? '\u00B7' + String(prc.reason).slice(0, 40) : '') });
-              if (ps.historyLog.length > 16) ps.historyLog = ps.historyLog.slice(-16);
-              return true;
-            }
-            var ok1 = applyOne(String(prc.party), String(prc.target));
-            applyOne(String(prc.target), String(prc.party));
-            if (ok1) addEB('\u515A\u6D3E', String(prc.party) + '\u4E0E' + String(prc.target) + relCn + (prc.reason ? '\uFF1A' + String(prc.reason).slice(0, 40) : ''));
-          });
+          p1.party_relation_changes.forEach(function(prc) { _tmLandPartyRelation(prc); });
         }
 
         // 处理阶层变化
@@ -2359,18 +2378,7 @@
 
         // ── 党派议程演进 ──
         if (p1.party_agenda_shift && Array.isArray(p1.party_agenda_shift) && GM.parties) {
-          p1.party_agenda_shift.forEach(function(sh) {
-            if (!sh || !sh.party) return;
-            var pObj = GM.parties.find(function(p){return p.name === sh.party;});
-            if (!pObj) return;
-            var old = pObj.currentAgenda || sh.oldAgenda || '';
-            pObj.currentAgenda = sh.newAgenda || pObj.currentAgenda;
-            if (sh.influence_delta) pObj.influence = Math.max(0, Math.min(100, (pObj.influence||50) + parseFloat(sh.influence_delta)));
-            if (!Array.isArray(pObj.agenda_history)) pObj.agenda_history = [];
-            pObj.agenda_history.push({ turn: GM.turn, agenda: sh.newAgenda || '', outcome: sh.reason || '', prev: old });
-            if (pObj.agenda_history.length > 20) pObj.agenda_history = pObj.agenda_history.slice(-20);
-            addEB('\u515A\u4E89', sh.party + '\u8BAE\u7A0B\u8F6C\u5411\u300C' + (sh.newAgenda || '') + '\u300D' + (sh.reason ? '\uFF08' + sh.reason + '\uFF09' : ''));
-          });
+          p1.party_agenda_shift.forEach(function(sh) { _tmLandPartyAgenda(sh); });
         }
 
         // ── 党派分裂 ──

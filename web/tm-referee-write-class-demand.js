@@ -9,7 +9,7 @@
   function entries(c){return c._agenda ? c._agenda.items : [];}
   function slot(c){return entries(c).find(function(v){return v.id==='ai:demand';});}
   function rest(c){return entries(c).filter(function(v){return v.id!=='ai:demand';});}
-  function view(id){
+  function classTarget(id){
     var G=global.GM,c=clean(id)&&W.find('class',id).it;
     if (!c||c.id!==id||!clean(c.name)||G.classes.filter(function(x){return x&&x.name===c.name;}).length!==1) return fail('只认在册唯一阶层编号，不猜同名');
     var idx=G._indices&&G._indices.classByName;
@@ -24,6 +24,12 @@
     var scope=G.nativeWorld && G.nativeWorld.scope;
     if (scope && (!Array.isArray(G.nativeWorld.classes)||G.nativeWorld.classes.filter(function(x){return x&&x.id===id;}).length!==1||
         G.nativeWorld.classes.indexOf(c)<0||scope.factionId!==fac.id||!Array.isArray(scope.classIds)||scope.classIds.indexOf(id)<0)) return fail('该方没有可写的本地阶层账');
+    return {c:c,fac:fac};
+  }
+  function view(id){
+    var t=classTarget(id);
+    if (t.error) return t;
+    var G=global.GM,c=t.c,fac=t.fac;
     if (c._agenda!=null&&(!record(c._agenda)||!Array.isArray(c._agenda.items))) return fail('诉求旧账损坏');
     if ((c._seedDemands!=null&&!Array.isArray(c._seedDemands))||!!c._agenda!==!!c._seedDemands) return fail('本位诉求与近账没有互证');
     var ids=new Set(), rows=entries(c);
@@ -89,6 +95,80 @@
     return {ok:true,changed:true,text:t.label+'补充槽：'+(t.old||'空')+' → '+after+'；当前首项：'+t.c.currentDemand,
       entry:{classId:input.classId,side:t.side,before:t.old,after:after,reason:input.reason}};
   }
+  // 只确认已有临界警报，不调用整批 applyAlertResponses（会给其余待答警报记漏答）。
+  function alertView(id) {
+    var t=classTarget(id);
+    if (t.error) return t;
+    var G=global.GM,m=G.minxin,c=t.c,fac=t.fac,state=c.revoltState,ref='class:'+c.name;
+    if (c._dissolvedTurn!=null||c.disposedTurn!=null||c.mergedWith||c.dissolved||/湮灭|解散|dissolved|消亡|解体|merged/.test(String(c.status||'')))
+      return fail('已解体或被兼并的阶层不能再答警');
+    if (W.localLedgerOwner()!==fac||!Number.isSafeInteger(G.turn)||G.turn<0||
+        !record(m)||!Array.isArray(m.alerts)||!record(state)) return fail('所属方没有现成警报或临界阶段');
+    var rows=m.alerts.filter(function(v){return v&&(v.id===ref||v.className===c.name);});
+    var a=rows[0],log=m.alertResponseLog;
+    if (rows.length!==1||!record(a)||a.id!==ref||a.className!==c.name||a.resolved||a.resolvedTurn!=null||
+        (a.phase!=='brewing'&&a.phase!=='uprising')||a.phase!==state.phase||a.note!==state.note||
+        a.turn!==state.lastTurn||!Number.isSafeInteger(a.turn)||a.turn<0||a.turn>G.turn||a.turn<G.turn-1||
+        !clean(a.text)||!clean(a.note)||!TM.ClassEngine||typeof TM.ClassEngine.alertText!=='function'||
+        TM.ClassEngine.alertText(c,state.phase,state.note)!==a.text||!Number.isSafeInteger(state.turns)||state.turns<1||
+        (a.missedCount!=null&&(!Number.isSafeInteger(a.missedCount)||a.missedCount<0))||
+        (a.lastMissedTurn!=null&&(!Number.isSafeInteger(a.lastMissedTurn)||a.lastMissedTurn<0||a.lastMissedTurn>G.turn))||
+        [m,a].some(function(v){return (v.factionId!=null&&v.factionId!==fac.id)||
+          (v.faction&&v.faction!==fac.id&&v.faction!==fac.name)||(v.factionName&&v.factionName!==fac.name);})||
+        (a.classId!=null&&a.classId!==id)) return fail('现存警报和本阶层实况不能互证');
+    if (log!==undefined&&(!Array.isArray(log)||log===m.alerts||log.length>120||
+        log.some(function(v){return !record(v)||v===a||!Number.isSafeInteger(v.turn)||v.turn<0||v.turn>G.turn;}))) return fail('警报回应近账损坏');
+    var prior=(log||[]).filter(function(v){return v.alertId===ref;});
+    var label=fac.name+'〔'+fac.id+'〕'+c.name+'〔'+id+'〕';
+    return {key:'classAlert:'+id,c:c,side:fac.id,a:a,prior:prior,label:label,
+      text:label+'，警报：'+a.text+'，原报第 '+a.turn+' 回合，'+(a.acknowledged?'已答：'+a.responseReason:'未答'),
+      signature:json([G.turn,fac.id,fac.name,id,c.name,c.factionId,c.factionName,c.faction,state,a,log])};
+  }
+  function alertCheck(v,row) {
+    if (v.error) return v.error;
+    if (row.side!==v.side) return '须写实际所属方的编号';
+    var a=v.a;
+    if (a.acknowledged||a.responseAction!=null||a.responseReason!=null||a.responseTurn!=null||a.status!=null||
+        v.prior.some(function(x){return x.action!=='missed'||x.turn===global.GM.turn;})) return '仅答首笔无回执的临界警报，不改既有答复';
+    if (row.action!=='defer'&&row.action!=='partial') return '只能搁置或部分回应；不能凭一条答复销警';
+    if (!clean(row.reason)||row.reason.length>120) return '须有 1 至 120 字处置依据';
+  }
+  function alertLand(row){
+    var G=global.GM,v=alertView(row.classId),why=alertCheck(v,row),ce=TM.ClassEngine;
+    if (why||v.signature!==row.expected) return why||'警报或当前阶段已改变';
+    if (!ce||typeof ce.answerOpenAlert!=='function') return '阶层警报落账未装上';
+    var guard=function(){return json([G.turn,G.classes,G.parties,G.partyState,G._classAlertPromptIds,
+      G.population&&G.population.byClass,G.evtLog,G.turnChanges,G._turnReport]);};
+    var m=G.minxin,index=m.alerts.indexOf(v.a),expected=JSON.parse(json(m)),before=guard();
+    var status=row.action==='partial'?'partial':'deferred',id=v.a.id;
+    Object.assign(expected.alerts[index],{acknowledged:true,responseAction:row.action,responseReason:row.reason,
+      responseTurn:G.turn,status:status});
+    var entry={turn:G.turn,alertId:id,className:v.c.name,action:row.action,reason:row.reason,status:status,
+      source:'referee-alert',classId:row.classId,alertTurn:v.a.turn,alertText:v.a.text,phase:v.a.phase};
+    expected.alertResponseLog=(expected.alertResponseLog||[]).concat(entry).slice(-120);
+    if (ce.answerOpenAlert(v.a,G,v.c,row.action,row.reason)!==true) return '警报近账未追加';
+    if (before!==guard()||json(G.minxin)!==json(expected)||alertView(row.classId).a!==v.a) return '警报回执、原警或旁账不符';
+    return true;
+  }
+  R.ClassAlert={view:alertView,land:alertLand};
+  W.define({name:'classAlert',field:'class_alert_responses',
+    description:'先看 classAlert:阶层编号。只答本方引擎生成的未答临界警报，说明搁置或部分处置理由。不销警，不动阶层阶段、民心和别条未答次数。',
+    parameters:{type:'object',additionalProperties:false,required:['classId','side','action','reason'],properties:{
+      classId:{type:'string'},side:{type:'string'},action:{type:'string',enum:['defer','partial']},
+      reason:{type:'string',minLength:1,maxLength:120},matter:{type:'string'},again:{type:'string'}}},
+    look:function(input){
+      var v=alertView(input.classId),why=alertCheck(v,input);
+      if (why||Object.keys(input).some(function(k){return ['classId','side','action','reason','matter','again'].indexOf(k)<0;}))
+        return {stop:{ok:false,reason:why||'只收阶层、所属、答复和理由'}};
+      return {v:v,keys:[v.key],moves:[{what:v.key,dir:1,text:v.label+'回应警报'}],
+        row:{classId:input.classId,side:input.side,action:input.action,reason:input.reason,expected:v.signature}};
+    },
+    run:function(input,kit,how){
+      var l=how.look,v=l.v,r=kit.applyField('class_alert_responses',l.row,{_landClassAlert:true});
+      if (!r.ok) return {ok:false,reason:r.failed.map(function(x){return x.reason||x.code;}).join('；')};
+      return {ok:true,changed:true,text:v.label+'警报'+(l.row.action==='partial'?'部分回应':'暂缓')+'，仍未销警',
+        entry:{classId:l.row.classId,side:v.side,alertId:v.a.id,action:l.row.action,reason:l.row.reason}};
+    }});
   R.ClassDemand={view:view,land:land};
   W.define({name:'classDemand',field:'class_changes',
     description:'阶层的补充诉求。先看 classDemand:阶层编号，写明所属方编号。仅增补或替换原系统唯一补充槽，未必排在首位，不动种子与结构性诉求、不替阶层行动，不改满意度、党派或民心。',

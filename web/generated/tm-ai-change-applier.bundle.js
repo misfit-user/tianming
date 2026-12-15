@@ -1701,6 +1701,19 @@
     function _runConsistencyValidator(applied, aiOutput, name, fn) {
       return _modules.reconcile._runConsistencyValidator.apply(this, arguments);
     }
+    function _recordProjectFields(G, existing, pu) {
+      Object.keys(pu).forEach(function(k) {
+        if (/^_/.test(k)) return;
+        existing[k] = pu[k];
+      });
+      existing._lastUpdated = G.turn || 0;
+    }
+    function advanceExistingProject(project, progress) {
+      var G = global.GM;
+      if (!G || !Array.isArray(G.activeProjects) || !project || G.activeProjects.indexOf(project) < 0 || project.status !== "active" || !Number.isInteger(progress) || !Number.isInteger(project.progress) || progress <= project.progress || progress >= 100 || project._lastUpdated === G.turn) return false;
+      _recordProjectFields(G, project, { progress });
+      return true;
+    }
     function _applyAITurnChangesUnsafe(aiOutput, submittedBattle) {
       var G = global.GM;
       if (!G) return { ok: false };
@@ -2701,11 +2714,7 @@
             if (typeof global.addEB === "function") global.addEB("工程", existing.name + "·进度倒退被拒（旧 " + existing.progress + "%→新 " + pu.progress + "%·缺 progressReason）");
             delete pu.progress;
           }
-          Object.keys(pu).forEach(function(k) {
-            if (/^_/.test(k)) return;
-            existing[k] = pu[k];
-          });
-          existing._lastUpdated = G.turn || 0;
+          _recordProjectFields(G, existing, pu);
         } else {
           G.activeProjects.push(Object.assign({
             id: "proj_" + (G.turn || 0) + "_" + Math.random().toString(36).slice(2, 6),
@@ -3622,6 +3631,7 @@
       G._turnReport.push({ type: "travel_arrived", char: ch.name, to: toLoc, assignPost, turn: G.turn || 0 });
     }
     var facade = {
+      advanceExistingProject,
       applyAITurnChanges,
       applyAIArmyChange,
       onAppointment,
@@ -7719,6 +7729,39 @@
         }
       },
       {
+        flag: "_landOrderProgress",
+        field: "commitment_update",
+        label: "交办自报进展",
+        code: "mixed-referee-order-batch",
+        fields: ["order", "actor", "side", "degree", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.OrderProgress;
+          return api && typeof api.land === "function" ? api.land(row) : "交办进度落账没装上";
+        }
+      },
+      {
+        flag: "_landProjectProgress",
+        field: "project_updates",
+        label: "在办项目进度",
+        code: "mixed-referee-project-batch",
+        fields: ["project", "side", "degree", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.ProjectProgress;
+          return api && typeof api.land === "function" ? api.land(row) : "在办项目落账没装上";
+        }
+      },
+      {
+        flag: "_landClassAlert",
+        field: "class_alert_responses",
+        label: "阶层警报答复",
+        code: "mixed-referee-class-alert-batch",
+        fields: ["classId", "side", "action", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.ClassAlert;
+          return api && typeof api.land === "function" ? api.land(row) : "阶层警报落账没装上";
+        }
+      },
+      {
         flag: "_landClassDemand",
         field: "class_changes",
         label: "阶层补充诉求",
@@ -7748,6 +7791,28 @@
         land: function(row) {
           var referee = global.TM && global.TM.Referee, writes = referee && referee.Writes;
           return writes && typeof writes.landRegionStatus === "function" ? writes.landRegionStatus(row) : "地块状态落账没装上";
+        }
+      },
+      {
+        flag: "_landPartyAgenda",
+        field: "party_agenda_shift",
+        label: "党派议程",
+        code: "mixed-referee-party-agenda-batch",
+        fields: ["party", "side", "agenda", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.PartyAgenda;
+          return api && typeof api.land === "function" ? api.land(row) : "党派议程落账没装上";
+        }
+      },
+      {
+        flag: "_landPartyBond",
+        field: "party_relation_changes",
+        label: "党派盟敌",
+        code: "mixed-referee-party-bond-batch",
+        fields: ["pair", "side", "relation", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.PartyBond;
+          return api && typeof api.land === "function" ? api.land(row) : "党派盟敌落账没装上";
         }
       },
       {

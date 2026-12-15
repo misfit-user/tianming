@@ -55,6 +55,7 @@ const LOAD_LIST = [
   'tm-char-economy-engine.js',
   // 放还被俘之人的那本：回写里俘还那段（缺了每行都落空）
   'tm-captive-court.js',
+  'tm-class-engine.js',
   'tm-endturn-apply.js',
   'tm-endturn-apply-stages.js'
 ];
@@ -140,12 +141,20 @@ function makeBaseGM() {
     factionRelations: [
       { from: '东林', to: '浙党', type: '敌对', value: -40, desc: '' }
     ],
+    minxin: { alerts: [
+      { id:'class:士绅', className:'士绅', phase:'brewing', turn:23 },
+      { id:'class:盐户', className:'盐户', phase:'brewing', turn:23 },
+      { id:'class:匠人', className:'匠人', phase:'brewing', turn:23 },
+      { id:'class:佃户', className:'佃户', phase:'uprising', turn:23 }
+    ] },
     classes: [
       { name: '士绅', population: 1200, satisfaction: 50 }
     ],
     parties: [
-      { name: '清流', members: ['韩旷'], agenda: '澄清吏治', strength: 55 }
+      { name: '清流', members: ['韩旷'], agenda: '澄清吏治', strength: 55 },
+      { name: '书院', members: ['张溥'], agenda: '讲学', strength: 49 }
     ],
+    partyState: { 清流: { alliedWith: [], conflictWith: [] }, 书院: { alliedWith: [], conflictWith: [] } },
     officeTree: [
       { name: '吏部', positions: [ { name: '尚书', holder: '韩旷' }, { name: '侍郎', holder: '' } ], subs: [] }
     ],
@@ -200,6 +209,15 @@ function makeP1() {
     office_assignments: [{ name: '周延儒', action: 'appoint', dept: '礼部', position: '侍郎' }],
     faction_updates: [{ name: '东林', strength_delta: 2 }],
     party_updates: [{ name: '清流', agenda: '澄清吏治' }],
+    party_agenda_shift: [
+      { party:'清流', oldAgenda:'前议', newAgenda:'分派河工', influence_delta:2, reason:'听取两岸呈报' },
+      { party:'清流', newAgenda:'清册', reason:'核实户籍' }
+    ],
+    party_relation_changes: [
+      { party:'清流', target:'书院', relation:'盟', reason:'合议' },
+      { party:'清流', target:'书院', relation:'rival', reason:'争执' },
+      { party:'清流', target:'书院', relation:'neutral', reason:'议和' }
+    ],
     personnel_changes: [{ name: '周延儒', change: '升礼部侍郎' }],
     directive_compliance: [],
     regent_decisions: [],
@@ -212,6 +230,12 @@ function makeP1() {
     faction_changes: [{ name: '东林', strength_delta: 1 }],
     faction_relation_changes: [{ from: '东林', to: '浙党', value_delta: -3 }],
     class_changes: [{ name: '士绅', satisfaction_delta: -2 }],
+    class_alert_responses: [
+      { alertId:'class:士绅', action:'partial', reason:'先查首批' },
+      { alertId:'class:盐户', action:'defer', reason:'待案至' },
+      { alertId:'class:匠人', action:'address', reason:'工款已核' },
+      { alertId:'class:未名', action:'不明', reason:'未证' }
+    ],
     revolt_precursor: [],
     reissue_topics: [{ topic: '盐课整顿', reason: '边饷吃紧' }],
     army_changes: [{ faction: '东林', strength_delta: 0 }],

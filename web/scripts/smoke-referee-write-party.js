@@ -210,6 +210,10 @@ async function saveProbe(){
   successful(d.act({party:id,side:'明朝廷',metric:'influence',direction:'升',degree:'轻',reason:'验证完整存读链'}));
   assert.equal(get().influence,before+2);assert.equal(c.GM.partyState[name]._synced_influence,before+2);
   const old=c.GM, roll=plain(get()._edictInfluenceBudget), hist=plain(c.GM.partyState[name].historyLog);
+  // 先按原次序开官卷和落账，再等明示不支持 IndexedDB 的夹具实际回执；勿让同步快照挤压回调。
+  // 不接受 SAVE_OPEN_TIMEOUT，也不替换 SaveDB.open 或正式存读流程。
+  await assert.rejects(c.TM_SaveDB.open(),e=>e&&e.message==='stub·no-idb'&&!e.code);
+  assert.equal(c.GM,old);
   const saved=plain(c._buildSaveState({format:'idb',detach:true}));
   await c.fullLoadGame({gameState:saved},{source:'w03-party-smoke'});
   assert.notEqual(c.GM,old);assert.equal(get().influence,before+2);

@@ -120,6 +120,14 @@
     var plan=d.sourcePlanId&&ledger().ensurePlans(g).find(function(p){return p.id===d.sourcePlanId&&p.kind==='political_candidate';});
     if(d.sourcePlanId&&(!plan||plan.actorId!==context.actorId||plan.organizationId!==context.organizationId))return null;
     var supplied=d.actionId,sourceKey=plan&&d.behaviorType!=='political_review'?'political-plan:'+plan.id:context.sourceId+':'+S(index==null?0:index),st=ledger().state(g);
+    // 裁判只领一张已到期的原决定。先不添索引；动作凭证与原队列回填同属 ActionLedger 的一次原子写。
+    var review=hearings.get(context);
+    if(review){
+      if(sourceKey!==review.id||plan||supplied)return null;
+      d.actionId=sourceKey;d.source=context.source;d.targetType='character';
+      hearings.set(d,review);
+      return d;
+    }
     if(!st.politicalSources)st.politicalSources={};
     if(!Object.prototype.hasOwnProperty.call(st.politicalSources,sourceKey))st.politicalSources[sourceKey]={actionId:supplied&&ledger().state(g).receipts[JSON.stringify([supplied,d.phase||'execute'])]?supplied:sourceKey};
     d.actionId=st.politicalSources[sourceKey].actionId;d.source=context.source;d.targetType=d.targetType||'character';d._politicalInputError=proposalInputError(context,d,g);
@@ -252,11 +260,13 @@
       proposals:TM.FactionDiplomacy&&TM.FactionDiplomacy.inputView?TM.FactionDiplomacy.inputView(actor,fac):[],
       captivesHeld:held.length?held:undefined};
   }
-  function defer(context,decision){
+  function defer(context,decision,refereePlan){
     if(!valid(context))return result('expired','world_changed');var st=ledger().state(G());if(!st.politicalPending)st.politicalPending=[];
     var prior=st.politicalPending.find(function(p){return p.sourceId===context.sourceId;});if(prior)return result('waiting','candidate_already_queued',[],{duplicate:true});
     st.politicalPending.push({sourceId:context.sourceId,actorId:context.actorId,organizationId:context.organizationId,actingPositionId:context.actingPositionId,authorityRef:context.authorityRef,knownProposals:JSON.parse(JSON.stringify(context.knownProposals)),
       turn:G().turn,readyTurn:G().turn+1,status:'waiting',decision:JSON.parse(JSON.stringify(decision)),worldId:S(G()._campaignId||G().sid)});
+    // 只有专用入口发的、尚未用过的凭单才存副证；普通队列形状不变。
+    if(refereePlan&&TM.Referee&&TM.Referee.Pending)TM.Referee.Pending.capture(refereePlan,st.politicalPending[st.politicalPending.length-1]);
     return result('waiting','候选已保存，待明确模拟边界复核');
   }
   function applyPacket(fac,decision,context){
@@ -287,7 +297,31 @@
       }else if(offer(f,selected.actor,{type:kind,intent:kind==='memorial'?'按本人所知决定是否提出文书':kind==='edict'?'评估本机构是否有需形成命令的具体事项':'评估是否需要与其他人员协商'},'local:'+kind+':'+S(f.id)+':'+G().turn))out.generated++;
     });return out;
   }
+  var hearings=new WeakMap();
+  function settleReviewed(ticket){
+    var api=TM.Referee&&TM.Referee.Pending,review=api&&api.take(ticket);
+    if(!review)return result('blocked','registered_packet_required');
+    var p=review.packet,org=resolve('organization',{id:p.organizationId});
+    var ctx=org&&bind(org,p.actorId,{sourceId:p.sourceId,actingPositionId:p.actingPositionId,source:'simulation-boundary'});
+    if(!ctx)return result('blocked','pending_authority_changed');
+    hearings.set(ctx,review);
+    try{return submit(org,p.decision.actions[0],{binding:ctx,index:0});}
+    finally{hearings.delete(ctx);}
+  }
   function onReceipt(d,r,g){
+    var review=hearings.get(d);
+    if(review){
+      hearings.delete(d);
+      // 原行为与操作凭证已经验过。这里再验单据、双边实账，出错一并回滚，不套第二层快照。
+      var st=ledger().state(g),p=review.packet;
+      if(!review.confirm(g,r)||st.politicalPending.indexOf(p)<0||r.actionId!==review.id)throw Error('review_receipt_mismatch');
+      if(!st.politicalSources)st.politicalSources={};
+      if(st.politicalSources[r.actionId])throw Error('review_duplicate_origin');
+      st.politicalSources[r.actionId]={actionId:r.actionId};
+      p.result={actions:1,attemptedActions:1,results:[r],review:{matter:review.matter,receipt:review.receipt}};
+      p.status='completed';
+      return;
+    }
     if(d.documentType&&r.planId){
       var org=resolve('organization',{id:d.organizationId},g),field=({memorial:'npcMemorials',edict:'npcEdicts',court_alignment:'npcChaoyi'})[d.documentType];
       if(!org||!field)throw Error('document_organization_changed');if(!Array.isArray(org[field]))org[field]=[];
@@ -412,5 +446,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,flush:flush,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,settleReviewed:settleReviewed,flush:flush,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

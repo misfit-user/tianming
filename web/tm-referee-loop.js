@@ -205,6 +205,8 @@
     if ((opts.journal || opts.resume) && !(Journal && typeof Journal.writer === 'function')) throw new Error('TM.Referee.Journal 未加载');
     if (opts.resume && !Array.isArray(opts.resume.entries)) throw new Error('续办的日志不对');
     var journal = opts.journal ? Journal.writer(opts.journal) : null;
+    var intakeGuard = Referee.Intake && Referee.Intake.replayGuard(docket);
+    if (intakeGuard && (delegation || sub)) throw new Error('本次试验案单不支持分办');
     var entries = [];
     // 主裁判的日志里也有子裁判的（标了 sub）：主裁判只放自己的；子裁判的按名留着（subs），放到分办那一轮交给开的那位
     var mine = opts.resume ? opts.resume.entries.filter(function(e) { return !e.sub; }) : [];
@@ -396,6 +398,11 @@
       var write = !!WRITE_EFFECTS[spec.effect];
       var tag = !rec.ok ? '未落' : write ? (rec.changed ? '已落' : '未变') : '';
       var extra = { tag: tag, write: write, matters: mattersOf(raw, movesBefore) };
+      // 只接专用工具实际签出的缺口单，不照抄工具或模型自称的元数据。
+      if (!rec.ok && spec.name === 'reportGap' && Referee.Intake) {
+        var gap = Referee.Intake.gap(raw);
+        if (gap && gap.receipt === rid) extra.gap = gap;
+      }
       return { result: keepReceipt(rec, call, receiptText(rec, raw, tag), extra), wrote: write && rec.ok && rec.changed };
     }
 
@@ -554,7 +561,14 @@
     async function callModel(conv, signal, purpose) {
       var req = state.requests + 1, res, how = Object.assign({ id: 'referee' }, callOpts);
       state.fromLog = false;
+      var intakeProof = intakeGuard && (journal || replay) ? await intakeGuard() : '';
+      // 现场新轮、压前情的摘要、接续三条路同闸。守住下一次发送，不声称可以撤回已发内容。
+      if (intakeGuard && !intakeGuard.visible()) throw new Error('原始案单或可见证据已变，不能续办；请从原快照重新核案');
       if (replay && !replay.ended) {
+        var first = replay.queue[0];
+        // 先核对再取日志中的回答。原案改密、撤权、已办或案单更换时，不放旧正文也不另调模型。
+        if (first && (intakeGuard || first.intakeProof != null) && (!intakeProof || first.intakeProof !== intakeProof))
+          throw new Error('原始案单或可见证据已变，不能续办；请从原快照重新核案');
         var next = replay.queue[0];
         if (next && next.purpose === purpose) {
           replay.queue.shift(); replay.used++;
@@ -575,7 +589,9 @@
       // 玩家喊停、没回来的那次不进日志：续办时不再停在那儿。回来了的照记（回答先到、喊停在后，也是花了钱的一轮；
       // 喊停时没办的那几条，续办时照回执的「未办」不办）
       if (!(res && res.error && res.error.code === 'aborted')) {
-        entries.push({ req: req, purpose: purpose, ms: Math.round(used('ms')), res: copy(res) }); // 时长记这次推演的总数，子裁判的也是
+        var entry = { req: req, purpose: purpose, ms: Math.round(used('ms')), res: copy(res) };
+        if (intakeGuard) entry.intakeProof = intakeProof;
+        entries.push(entry); // 时长记这次推演的总数，子裁判的也是
         await jsave();
       }
       return res;
@@ -606,7 +622,7 @@
       var was = replay.was[row.id];
       if (!was || (was.tool === row.tool && was.ok === row.ok && was.changed === row.changed && was.attempted === row.attempted && was.content === row.content)) return;
       var body = function(t) { return brief(str(t).replace(/^【回执[^】]*】/, '')); }; // 只留正文：抬头的编号两边一样
-      replay.diffs.push({ id: row.id, tool: row.tool, was: body(was.content), now: body(row.content) });
+      replay.diffs.push({ id: row.id, tool: row.tool, was: intakeGuard ? '旧回执不再展示' : body(was.content), now: body(row.content) });
       emit('resume-diff', { id: row.id, tool: row.tool });
     }
     // 写日志：只存回答和回执（不存系统词、玩家的令、工具清单）。子裁判的由主裁判一并写：回答标 sub，回执编号本就带它的名字。
@@ -622,7 +638,11 @@
       });
       return journal.save({ at: startedAt, entries: all, elapsed: Math.round(activeMs()), docket: docket.summary(), stop: state.stopped, receipts: rows });
     }
-    function slim(r) { return { id: r.id, tool: r.tool, ok: r.ok, changed: r.changed, attempted: r.attempted, paused: !!r.paused, content: r.content }; }
+    function slim(r) {
+      var row = { id: r.id, tool: r.tool, ok: r.ok, changed: r.changed, attempted: r.attempted, paused: !!r.paused, content: r.content };
+      if (r.gap) row.gap = copy(r.gap);
+      return row;
+    }
     function subsReplaying() {
       return !!(replay && Object.keys(replay.subs).length) || subs.some(function(r) { return r.logged().pending > 0; });
     }

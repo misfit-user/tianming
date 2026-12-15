@@ -312,6 +312,7 @@
         startedAt: Date.now(), endedAt: 0, outcome: '', endTurn: 0, snapshotId: '',
         calls: [], sites: [], dice: [], truncated: {}
       };
+      work.refereeDeveloper = meta.refereeDeveloper === true;
       mode = 'record';
       return true;
     } catch (error) {
@@ -435,9 +436,21 @@
         function(error) { report(error, 'load'); return null; });
   }
 
+  // 只给显式开启的开发录制。仅记案号、回执和固定词表，不含当事人、正文和汇总实值。
+  function refereeGap(reply) {
+    if (mode !== 'record' || !work || !work.refereeDeveloper || !tape) return false;
+    var gm=root.GM, api=TM.Referee && TM.Referee.Intake, row=api && api.gap(reply);
+    if (!row || !gm || tape.turn !== gm.turn || tape.sid !== String(gm.sid || '') ||
+        tape.campaignId !== String(gm._campaignId || '') || tape.timelineId !== String(gm._timelineId || '')) return false;
+    var rows=tape.refereeGaps || [];
+    if (rows.length>=80 || rows.some(function(r) { return r.receipt===row.receipt; })) return false;
+    rows.push(row); tape.refereeGaps=rows;
+    return true;
+  }
+
   TM.TurnRecorder = {
     format: FORMAT, version: VERSION, limits: LIMITS,
-    begin: begin, finish: finish, call: call,
+    begin: begin, finish: finish, call: call, refereeGap: refereeGap,
     active: function() { return !!work; },
     last: function() { return last; }, loadLast: loadLast,
     replay: replay, replayReport: replayReport, stopReplay: stopReplay

@@ -1963,12 +1963,13 @@
 
       // 一次问完（11-11）：原来「LLM 升级」总闸开着时先走「按需取数」（许模型查工具，再带结果问第二次）。政治行动那套接管后，
       //   工具查回来的都是提示词里已有的同一份「本人」资料，第二轮白多几万 token，这一路撤了。
+      if(opts.refereePlan&&TM.Referee&&TM.Referee.Pending)TM.Referee.Pending.bindPlan(opts.refereePlan,world,context);
       var callResult=await _callLLMDecision(_buildPrompt(fac),opts);
       if(!boundary.valid(context)||_isLedgerTokenStale(token)){_finishLedgerRun(token,'skipped','stale world or turn');return {skipped:true,expired:true,reason:'stale world or turn'};}
       var decision=callResult&&callResult.parsed&&_validateDecision(callResult.parsed);
       if(!decision){_finishLedgerRun(token,'failed','model_or_schema_failure',callResult&&callResult.diagnostics);return {failed:true,applied:false,reason:'model_or_schema_failure'};}
       // All wall-clock entry points only plan. The existing simulation writeback consumes the packet.
-      var queued=boundary.defer(context,decision);_finishLedgerRun(token,'generated',queued.reason,null,{generated:1,appliedActions:0});
+      var queued=boundary.defer(context,decision,opts.refereePlan);_finishLedgerRun(token,'generated',queued.reason,null,{generated:1,appliedActions:0});
       return {generated:true,queued:queued.outcome==='waiting',applied:false,summary:{actions:0,generated:1},rationale:decision.rationale};
     } catch(e) {
       if(boundary.valid(context))_finishLedgerRun(token,'failed',e.message,{kind:'generation',error:e.message});

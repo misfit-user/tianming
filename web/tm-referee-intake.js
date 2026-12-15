@@ -166,12 +166,17 @@
     const refs=group.decisions.length?group.decisions.map(x=>x.source):group.keys.slice();
     return 'p/'+turn+'/'+group.kind+'/'+refs.sort().map(encodeURIComponent).join('+');
   }
-  function create(previous){
+  function create(previous,trialCtx){
+    const trial=trialCtx!=null;
+    if(trial){
+      if(!R.Turn?.isTrial(trialCtx))throw Error('实际裁判事务未授权，不能直接开接管案单');
+      R.Turn.current(trialCtx);
+    }
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
     signals(g,add);
     (Array.isArray(pending)?pending:[]).forEach(p=>{
-      const v=p&&R.Pending.view(p.sourceId);
+      const v=p&&R.Pending.trialOwned(p)===(trial===true)&&R.Pending.view(p.sourceId);
       if(!v)return;
       add({title:'登记决定待核',from:'引擎',kind:'decision',keys:v.keys,important:true,
         decision:{source:p.sourceId,proof:v.proof,tool:v.tool}});
@@ -199,12 +204,32 @@
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,ids:new Set(items.map(x=>x.id)),gaps:[]});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
     const s=scopes.get(intake);
-    return s&&s.g===global.GM&&s.g.turn===s.turn&&s.world===world(s.g)&&s.docket===ctx.docket?s:null;
+    if(!s||s.g!==global.GM||s.g.turn!==s.turn||s.world!==world(s.g)||s.docket!==ctx.docket)return null;
+    if(s.trial){try{R.Turn.current(s.trialCtx);}catch(_){return null;}}
+    return s;
+  }
+  // 来自真实案单的已登记凭据才从普通政治队列分流。过期、串档或拒办的原凭据不猜、不偷交旧写主。
+  function reserved(intake,g){
+    const s=scopes.get(intake);
+    if(!s||!s.trial||g!==s.g||!scope(intake,{docket:s.docket}))throw Error('非这次有效的裁判分区');
+    const reservations=new Map();
+    for(const rows of s.selected.values())for(const r of rows){
+      if(reservations.has(r.source))throw Error('同一个原决定在案单里重复');
+      reservations.set(r.source,r.proof);
+    }
+    const pending=array(g._npcActionState&&g._npcActionState.politicalPending);
+    for(const p of pending){
+      if(!p||p.status!=='waiting'||!TM.PoliticalActions.hasRefereeCustody(p))continue;
+      if(!Number.isSafeInteger(p.readyTurn)||
+         p.readyTurn<=s.turn&&(!reservations.has(p.sourceId)||reservations.get(p.sourceId)!==p._reviewProof))
+        throw Error('有以前登记的原决定未能安全归入本案；未交旧队列代办');
+    }
+    return reservations;
   }
   function matches(intake,ctx,id,source,proof){
     const s=scope(intake,ctx),items=s&&s.selected.get(id);
@@ -225,6 +250,19 @@
       return null;
     return r;
   }
+  function facetProof(s,item){
+    if(!s.trial||item.kind!=='facet')return [];
+    const expected=item.keys.includes('facet:2')?'transferPublic':item.keys.includes('facet:4')?'fillVacancy':'';
+    if(!expected)return [];
+    const proof=[];
+    for(const [id,items] of s.selected)for(const d of items){
+      if(d.tool!==expected)continue;
+      const entry=s.book&&receipt(s,id,d,s.book.of(id)), p=s.docket.get(id);
+      if(!entry||!p||p.status!=='closed')return null;
+      proof.push(entry.receipt);
+    }
+    return proof.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
+  }
   function check(intake,ctx,item,done,rows){
     const s=scope(intake,ctx);
     if(!s||!s.ids.has(item.id))return '案单或回合已经变更';
@@ -234,6 +272,9 @@
     if(!items){
       if(s.gaps.some(x=>x.matter===item.id))return '存在未落缺口，须留案复核';
       if(item.kind!=='facet')return '此类只供调卷，不得当作已办；请留案';
+      const face=facetProof(s,item);
+      if(!face)return '此面有登记原决定尚未结，先办理并结实账';
+      if(face.length)return done.account==='本面以实账为准：'+face.join('、')?'':'本面有已办原账，用「本面以实账为准：'+face.join('、')+'」核面';
       return /^本期无事[，：；](?:因|据|缘由[：:]?).{4,180}$/u.test(done.account)?'':'本面若无事，按「本期无事，因……」说明依据；有事请留案';
     }
     const summary=[];
@@ -244,9 +285,9 @@
     }
     return done.account!==summary.join('；')?'请逐字用本件实账摘要结案：'+summary.join('；'):'';
   }
-  // 只供开发试验的最小装配。尚未接入推演方式、收工成史、叙事补录或跨档留案表。
-  function prepare(previous){
-    const intake=create(previous),writes=R.Writes.create({intake}),docket=intake.docket;
+  // 共用最小装配。trial 只从真实事务的封闭试验调用；尚无设置、心得/记要或跨档留案表。
+  function prepare(previous,trialCtx){
+    const intake=create(previous,trialCtx),writes=R.Writes.create({intake}),docket=intake.docket;
     scopes.get(intake).book=writes.book;
     function active(a,ctx){
       const s=scope(intake,ctx);
@@ -264,6 +305,9 @@
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
+        const face=facetProof(s,x);
+        if(!face)notes.push('此面有登记决定须先办理并结实账。');
+        else if(face.length)notes.push('本面以实账为准：'+face.join('、'));
         if(s.collisions.has(a.matter))notes.push('同一标的有多件，待辨；不能直接落。');
         else for(const d of s.selected.get(a.matter)||[]){
           const v=R.Pending.view(d.source);
@@ -284,6 +328,50 @@
     ];
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
+  function trialSummary(intake,ctx){
+    const s=scope(intake,ctx), seat=s&&TM.Seat&&TM.Seat.of(null,s.g);
+    if(!s||!s.trial||!seat||!seat.character||seat.isPlayer!==true||
+        seat.character.id!==String(s.g.playerCharacterId||'')||!seat.character.alive)
+      throw Error('不能核定这次推演的现任在局视角');
+    const rows=[], visible=[], items=s.docket.items();
+    for(const item of items){
+      const decisions=s.selected.get(item.id);
+      if(item.kind==='facet'){
+        const proof=facetProof(s,item);
+        if(item.status!=='closed'||!proof)throw Error('必审面尚无可核结论，本回合未提交');
+        continue;
+      }
+      if(!decisions){
+        if(item.status!=='deferred')throw Error('无写主件不能宣布办成，只能留案');
+        continue;
+      }
+      if(item.status!=='closed'||decisions.length!==1)throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
+      const x=decisions[0],r=receipt(s,item.id,x,s.book.of(item.id));
+      if(!r)throw Error('原行动号或实账没有核齐');
+      const p=unique(s.g._npcActionState.politicalPending,'sourceId',x.source);
+      rows.push({source:x.source, actionId:r.actionId, receipt:r.receipt, matter:item.id,
+        proof:x.proof, fact:r.fact, packet:TM.PoliticalActions.signature(p),
+        origin:TM.PoliticalActions.signature(s.g._npcActionState.politicalSources[r.actionId])});
+      // 本方在位元首能见原府库／官册。本刀不推断外方知情、地方官权限或私下意见。
+      if(seat.ruler===true&&seat.faction&&seat.faction.id===p.organizationId&&line(r.summary,380)&&
+          !/[<>\\\u0000-\u001f]/u.test(r.summary)){
+        visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
+      }
+    }
+    if(s.book.list().length!==rows.length)throw Error('有已落实账未正式结案');
+    return {rows,visible,counts:s.docket.summary()};
+  }
+  function coversOrders(intake,edicts){
+    const s=scopes.get(intake);
+    if(!s||!s.trial)return false;
+    return coversDrafts(s.g,edicts);
+  }
+  function coversDrafts(g,edicts){
+    const orders=publicInput(g)._edictTracker;
+    return Object.values(edicts||{}).every(text=>!text||typeof text==='string'&&
+      orders.filter(x=>x.content===text).length===1);
+  }
+
   // 续办只允许同一授权与同一组现时材料。日志仅加摘要；缺原凭据、无摘要能力均不自动恢复。
   function replayGuard(docket){
     const intake=byDocket.get(docket);
@@ -327,5 +415,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

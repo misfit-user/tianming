@@ -27,7 +27,8 @@
     { id: 'result', label: '共同交付', llm: 'aiResult', agent: 'aiResult(agentMode=true)' }
   ];
 
-  function selectedMode(P) {
+  function selectedMode(P, ctx) {
+    if (ctx && TM.Referee && TM.Referee.Turn && TM.Referee.Turn.isTrial(ctx)) return 'referee';
     P = P || root.P || {};
     var conf = P.conf || {}, ai = P.ai || {};
     var byMode = !!((conf.experimentalEnabled || ai.experimentalEnabled) && ((conf.experimentalMode || ai.experimentalMode) === 'agent'));
@@ -37,7 +38,7 @@
   function normalizeResult(result, mode) {
     var out = {};
     Object.keys(result || {}).forEach(function (k) { out[k] = result[k]; });
-    out.mode = mode === 'agent' ? 'agent' : 'llm';
+    out.mode = mode === 'agent' || mode === 'referee' ? mode : 'llm';
     out.agentMode = out.mode === 'agent';
     ['shizhengji', 'zhengwen', 'playerStatus', 'playerInner', 'turnSummary', 'szjTitle', 'szjSummary', 'shiluText', 'hourenXishuo'].forEach(function (k) {
       if (out[k] == null) out[k] = '';
@@ -53,6 +54,10 @@
     else {
       if (mode === 'agent' && result.agentMode !== true) problems.push('Agent 结果未标 agentMode=true');
       if (mode === 'llm' && result.agentMode === true) problems.push('LLM 结果误标 Agent');
+      if (mode === 'referee' && (result.mode !== 'referee' || result.agentMode !== false ||
+          !Array.isArray(result.basis_refs) || !String(result.shizhengji || '').trim() ||
+          ['changes','timeline_schedules','scheduled_events','sc1','personnel_changes'].some(function (k) { return k in result; })))
+        problems.push('裁判结果缺独立叙事凭据或混入旧式写回字段');
       if (!Array.isArray(result.personnelChanges)) problems.push('personnelChanges 非数组');
       if (!Array.isArray(result.suggestions)) problems.push('suggestions 非数组');
     }
@@ -77,6 +82,7 @@
 
   TM.Endturn.ModeContract = {
     MODES: ['llm', 'agent'],
+    TRIAL_MODES: ['referee'],
     CAPABILITIES: CAPABILITIES,
     selectedMode: selectedMode,
     normalizeResult: normalizeResult,

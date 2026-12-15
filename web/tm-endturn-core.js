@@ -652,8 +652,8 @@ async function _tmPrepareEndTurnBoundary(txn, clickState) {
   if (txn.gmRef && typeof _tmEndTurnTransactionCurrent === 'function' && !_tmEndTurnTransactionCurrent(txn)) throw new Error('回合准备期间世界已切换');
   // 回合录制：过回合前快照提交之后、校准之前开录（只读，不改推演）。校准属于本回合，党派阶层的 AI 校准会改世界，
   //   要录进去，重放时才照录下的回答走；存档阶段不录（12-02 起，避开存档时的峰值内存）
-  if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.begin({ transactionId: txn.transactionId, court: !!txn.postTurnCourt });
-  await _runPreSubmitPartyClassCalibration();
+  if (!txn.refereeTrial && globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.begin({ transactionId: txn.transactionId, court: !!txn.postTurnCourt });
+  if (!txn.refereeTrial) await _runPreSubmitPartyClassCalibration();
   return true;
 }
 
@@ -691,6 +691,8 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
       && receipt.slots.length === 2 && ['autosave', 'slot_0'].every(function(id) { return receipt.slots.some(function(slot) {
         return slot.id === id && slot.campaignId === txn.campaignId && slot.timelineId === txn.timelineId;
       }); })) return false;
+  var refereeDrafts=null;
+  if (txn.refereeTrial) try { refereeDrafts=TM.Referee.Turn.captureDrafts(GM); } catch (_) {}
   var rollbackLease = { kind: 'end-turn', transactionId: txn.transactionId || '', startedAt: Date.now() };
   if (typeof window !== 'undefined') window._tmWorldRollbackActive = rollbackLease;
   var rollbackSpan = (typeof TM !== 'undefined' && TM.perf && typeof TM.perf.beginSpan === 'function')
@@ -726,13 +728,21 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
     } catch (queueError) { _tmReportEndTurnBoundaryError(queueError, 'rebind deferred queue'); }
     // 代次变了，旧页面草稿缓存再不可读。用点击时快照重新挂接，空稿也不能回填旧角色残稿。
     var click = txn.captureSession && txn.captureSession.preEndturnState;
-    if (click && click.GM && typeof window !== 'undefined') {
+    var retainedDrafts=click && click.GM;
+    if (refereeDrafts) {
+      retainedDrafts=Object.assign({},retainedDrafts||{},refereeDrafts.data);
+      if (Object.prototype.hasOwnProperty.call(refereeDrafts.data,'_phase8FormalDrafts')) {
+        GM._phase8FormalDrafts=refereeDrafts.data._phase8FormalDrafts; // arch-ok: this rollback owner preserves later untouched inputs
+        try { window.TMPhase8FormalBridge?._restoreFormalDraftsFromGM?.(true); } catch (_) {}
+      }
+    }
+    if (retainedDrafts && typeof window !== 'undefined') {
       var drafts = Object.assign({}, GM._personDrafts);
       delete drafts[String(GM.playerCharacterId || GM.playerInfo && GM.playerInfo.characterId || '_default')];
       var target = Object.assign({}, GM, { _personDrafts: drafts });
       [[window._tmNewUiEdictBridge, '_savedEdictDrafts'], [window._tmNewUiLetterBridge, '_savedLetterDrafts'],
         [window._tmNewUiMemorialBridge, '_memorialDrafts']].forEach(function(pair) {
-        try { if (pair[0] && pair[0].restoreFromLoad) pair[0].restoreFromLoad(click.GM[pair[1]] || {}, target, { skipPhase8Fallback: true }); }
+        try { if (pair[0] && pair[0].restoreFromLoad) pair[0].restoreFromLoad(retainedDrafts[pair[1]] || {}, target, { skipPhase8Fallback: true }); }
         catch (draftError) { _tmReportEndTurnBoundaryError(draftError, 'restore rollback drafts'); }
       });
     }
@@ -744,6 +754,8 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
     _tmRestoreCommittedBaselineAfterRollback(txn);
     try { if (typeof renderGameState === 'function') renderGameState(); }
     catch (renderError) { _tmReportEndTurnBoundaryError(renderError, 'render restored world'); }
+    if (refereeDrafts) try { TM.Referee.Turn.restoreDraftFields(refereeDrafts.fields); }
+    catch (draftError) { _tmReportEndTurnBoundaryError(draftError, 'restore trial draft inputs'); }
     return true;
   } finally {
     if (rollbackSpan && typeof TM !== 'undefined' && TM.perf && typeof TM.perf.endSpan === 'function') {
@@ -806,6 +818,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     ctx.meta.clockInferenceMarked = true;
   }
   if (!ctx.meta.endTurnSavePromise && (ctx.signal || ctx.meta.signal || {}).aborted) throw Object.assign(new Error('推演已取消'), {code:'AI_ABORTED'});
+  if (txn && txn.refereeTrial && !ctx.meta.endTurnSavePromise) TM.Referee.Turn.assertCommit(ctx);
   if (!ctx.meta.endTurnSavePromise && typeof _endTurn_saveSnapshot === 'function') {
     ctx.meta.endTurnSavePromise = _endTurn_saveSnapshot(ctx);
   }
@@ -872,7 +885,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     ctx.meta.committedCaptureReleased = true;
   }
   if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('committed', { transactionId: txn.transactionId, snapshotId: txn.preEndTurnSnapshotId });
-  try { if (typeof _endTurn_clearCommittedInputs === 'function') _endTurn_clearCommittedInputs(); }
+  try { if (!txn.refereeTrial && typeof _endTurn_clearCommittedInputs === 'function') _endTurn_clearCommittedInputs(); }
   catch (draftError) { try { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(draftError, 'endTurn] clear committed drafts'); } catch (_) {} }
   try {
     if (typeof _endTurn_render === 'function') _endTurn_render(ctx.meta.turnPresentation);
@@ -918,12 +931,17 @@ async function _endTurnCore(options){
   var _obsCtx = null;
   var _turnTxn = null;
   var _reliability = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.Reliability;
-  var _turnScope = null;
+  var _turnScope = null, _refereeTrial = null;
   var _responseRecovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
   try{
   // 兼容新旧UI：老诏令面板按钮是btn-end，新UI右侧按钮是btn-end-turn
   var btn=_$("btn-end")||_$("btn-end-turn");
   if(GM.busy || GM._endTurnBusy || GM._endTurnCommitPending)return;
+  if (options && Object.prototype.hasOwnProperty.call(options, 'refereeTrial')) {
+    if (!(TM.Referee && TM.Referee.Turn) || options.clockDriven || options.postTurnCourt)
+      throw new Error('此入口不能运行裁判试验，不改走旧推演');
+    _refereeTrial = TM.Referee.Turn.claim(options.refereeTrial);
+  }
   if (typeof TM_SaveDB !== "undefined" && typeof TM_SaveDB.assertWritable === "function") TM_SaveDB.assertWritable();
   if (globalThis.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.pendingPlayerChoice()) {
     if (typeof toast === 'function') toast('现场交流正在等你作答，请先打开日常往来处理，或结束这次约见。');
@@ -936,8 +954,14 @@ async function _endTurnCore(options){
     TM.Clock.pause('inference');
     _clockWin = TM.Clock.getInferenceWindow(GM);
   }
-  if (_reliability) { _turnScope = _reliability.begin(); _reliability.assertReady(P); _reliability.mark(_turnScope, "prepare"); }
+  if (_reliability) {
+    var _trialMode = _refereeTrial ? 'referee' : undefined;
+    _turnScope = _reliability.begin(_trialMode);
+    _reliability.assertReady(P, _trialMode);
+    _reliability.mark(_turnScope, "prepare");
+  }
   _turnTxn = _tmCaptureEndTurnTransaction();
+  if (_refereeTrial) { _refereeTrial.txn = _turnTxn; _turnTxn.refereeTrial = true; }
   _turnTxn.onCommitted = options && options.onCommitted;
   _turnTxn.endings = [];
   if (typeof _tmSettlingTurns !== 'undefined') _tmSettlingTurns.set(GM, _turnTxn);
@@ -967,7 +991,7 @@ async function _endTurnCore(options){
   try {
     await _tmPrepareEndTurnBoundary(_turnTxn, _preCommittedState); // 里面在存档之后、校准之前开录
     if (!_tmEndTurnTransactionCurrent(_turnTxn)) return;
-    if (_responseRecovery) await _responseRecovery.begin(_turnTxn, options);
+    if (_responseRecovery && !_refereeTrial) await _responseRecovery.begin(_turnTxn, options);
     if (!_tmEndTurnTransactionCurrent(_turnTxn)) return;
   } catch(_psE) {
     (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(_psE, 'PreEndTurnSave outer') : console.warn('[PreEndTurnSave outer]', _psE);
@@ -988,6 +1012,7 @@ async function _endTurnCore(options){
   }
   _obsCtx = TM.Endturn.Pipeline.buildCtx();
   _obsCtx.meta.transaction = _turnTxn;
+  if (_refereeTrial) TM.Referee.Turn.bind(_obsCtx, _refereeTrial);
   if (_turnTxn.postTurnCourt) _obsCtx.meta.onCourtFailure = finishFailure;
   if (_clockDriven) {
     _obsCtx.meta.clockDriven = true;
@@ -1006,7 +1031,7 @@ async function _endTurnCore(options){
   // 仅辅助摘要和耗时诊断可降级，降级后仍须顺序跑完后面的确定性账本。
   try {
   // Phase 5.3: 跨回合记忆摘要（1.3）——每5回合压缩近期事件为200字摘要
-  (function _aiMemoryCompress() {
+  if (!_refereeTrial) (function _aiMemoryCompress() {
     var interval = 5; // 每5回合压缩一次
     if (GM.turn % interval !== 0 || !P.ai || !P.ai.key) return;
     if (!GM._aiMemorySummaries) GM._aiMemorySummaries = [];
@@ -1070,7 +1095,7 @@ async function _endTurnCore(options){
 
   // Phase 5.4: 月度纪事异步生成（3.2）
   // 用 turnsForDuration('month') 判断月边界，大回合剧本(>30天/回合)跳过月度层
-  (function _monthlyChronicle() {
+  if (!_refereeTrial) (function _monthlyChronicle() {
     var _monthTurns = (typeof turnsForDuration === 'function') ? turnsForDuration('month') : 0;
     var _dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
     // 月度层仅在一回合≤30天时有意义；大回合(季度/年度)跳过月度层直接走年度

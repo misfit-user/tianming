@@ -82,6 +82,8 @@
 
   // Completion is owned by the real main generation, never by auxiliary approval.
   ns.mainResult = function(ctx) {
+    var referee=global.TM&&TM.Referee&&TM.Referee.Turn;
+    if (ctx && referee && referee.isTrial(ctx)) return referee.mainResult(ctx);
     ctx=ctx||{};var results=ctx.results||{},record=ctx.record||{},output=results.aiResult||record;
     var sc1=results.sc1;
     if(!sc1&&ctx.input&&ctx.input._agentModeRan===true)sc1=results.aiResult;
@@ -94,6 +96,7 @@
   // 审阅用正文不属于世界状态，也不作为模型重试输入。只保留当页、同一角色、同一回合的一份。
   var uncommitted = new WeakMap();
   ns.stageNarrative = function(ctx) {
+    if (global.TM?.Referee?.Turn?.isTrial(ctx)) return; // 实账未提交，不留作未提交正文或下次输入。
     var txn = ctx.meta && ctx.meta.transaction, main = ns.mainResult(ctx);
     if (txn && main) txn.generatedNarrative = main.narrative;
   };
@@ -154,7 +157,9 @@
     Object.keys(arrays).forEach(function(key){var candidates=sources.concat([results.sc2]).filter(_isObject);for(var i=0;i<candidates.length;i++){var value=candidates[i][key]||candidates[i][arrays[key]];if(Array.isArray(value)&&value.length){record[key]=value;break;}}});
     return record;
   };
-  ns.renderArgs=function(ctx){var r=ns.preserveNarrative(ctx),i=ctx.input||{};return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,{basis_refs:r.basis_refs||[],source:'sc1d'}];};
+  ns.renderArgs=function(ctx){var r=ns.preserveNarrative(ctx),i=ctx.input||{};
+    var referee=global.TM&&TM.Referee&&TM.Referee.Turn,trial=referee&&referee.isTrial(ctx);
+    return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,{basis_refs:r.basis_refs||[],source:trial?'referee-receipts':'sc1d',refereeReceipts:trial?referee.publicRefs(ctx):undefined}];};
   ns.minimalPresentation=function(ctx){
     var r=ns.preserveNarrative(ctx),turn=Number(GM.turn)-1;
     var esc=function(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
@@ -167,6 +172,11 @@
 
   ns.validateBeforeCommit = function(ctx) {
     ctx = ctx || {};
+    var turn = global.TM?.Referee?.Turn;
+    if (turn?.isTrial(ctx)) {
+      var verified = !!turn.mainResult(ctx);
+      return _finish({status:verified?'ok':'failed', mode:'referee', reasons:verified?[]:['裁判没有同事务实账与核定史录'], warnings:[]});
+    }
     var aiEnabled = !!(global.P && P.ai && P.ai.key);
     var results = ctx.results || {};
     var record = ctx.record || {};

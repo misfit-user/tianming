@@ -1,0 +1,245 @@
+// 推3 接线：只存在于一次真实回合事务内的显式试验许可；不在 P、GM、设置或存档里保存。
+(function (global) {
+  'use strict';
+  const TM = global.TM, R = TM.Referee;
+  const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
+  const generation = () => Number(global._tmLoadGen || 0);
+  const message = (code, text) => Object.assign(new Error(text), { code });
+  const lease = s => global.GM === s.g && global.P === s.p && s.gen === generation() &&
+    s.sid === s.g.sid && s.campaign === s.g._campaignId && s.timeline === s.g._timelineId &&
+    s.actor === s.g.playerCharacterId;
+  const abort = () => message('AI_ABORTED', '裁判试验已取消，未提交本回合');
+  function claim(token) {
+    const control = offers.get(token);
+    offers.delete(token);
+    if (!control || !lease(control) || control.g.turn !== control.turn || control.signal && control.signal.aborted)
+      throw message('REFEREE_TRIAL_REQUIRED', '裁判试验许可缺失或已失效，不改跑旧推演');
+    claims.add(control);
+    return control;
+  }
+  function bind(ctx, control) {
+    const txn = ctx && ctx.meta && ctx.meta.transaction;
+    if (!claims.delete(control) || !txn || !txn.refereeTrial || control.txn !== txn ||
+        txn.gmRef !== control.g || txn.pRef !== control.p || txn.turn !== control.turn || !lease(control))
+      throw message('AI_STALE_WORLD', '裁判案单不是本回合事务');
+    controls.set(ctx, control);
+    if (control.signal) ctx.meta.signal = control.signal;
+  }
+  function isTrial(ctx) { return controls.has(ctx); }
+
+  const formIds=['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu','xinglu-pub','xinglu-prv'];
+  const draftPorts=[['_tmNewUiEdictBridge','_savedEdictDrafts'],['_tmNewUiLetterBridge','_savedLetterDrafts'],
+    ['_tmNewUiMemorialBridge','_memorialDrafts']];
+  function captureDrafts(g) {
+    const data={}, fields={};
+    // Formal bridge only snapshots editor text here; never sync it into the command executor.
+    const formalEditor=global.TMPhase8FormalBridge?.getEdictDraftSnapshot?.();
+    for(const [bridge,key] of draftPorts){
+      const x=global[bridge];
+      const live=x && typeof x.exportForSave==='function' ? x.exportForSave(g) : null;
+      if(live!=null || g[key]!=null)data[key]=JSON.parse(JSON.stringify(live==null?g[key]:live));
+    }
+    for(const id of formIds){
+      const el=typeof global._$==='function' && global._$(id);
+      if(el&&typeof el.value==='string')fields[id]=el.value;
+    }
+    if(g._phase8FormalDrafts!=null)data._phase8FormalDrafts=JSON.parse(JSON.stringify(g._phase8FormalDrafts));
+    return {data,fields,formalEditor};
+  }
+  function restoreDraftFields(fields){
+    for(const [id,text] of Object.entries(fields||{})){
+      const el=typeof global._$==='function'&&global._$(id);
+      if(el&&typeof el.value==='string')el.value=text;
+    }
+  }
+  function assertNoDrafts(g) {
+    let snapshot;
+    try{
+      snapshot=captureDrafts(g);
+    }catch(_){
+      throw message('REFEREE_OPEN_DRAFT','不能核定有无未提交草稿，本次裁判未执行');
+    }
+    const present=x=>typeof x==='string'?!!x.trim():x!==null&&typeof x==='object'?Object.values(x).some(present):!!x;
+    const formal=snapshot.data._phase8FormalDrafts||{};
+    if(present(snapshot.fields)||present(snapshot.formalEditor)||present(g._savedTyrantSelected)||
+       draftPorts.some(([,k])=>present(snapshot.data[k]))||
+       ['edictDraft','edictDrafts','playerAction','memorialReplies','letterDraft'].some(k=>present(formal[k]))||
+       global.TyrantActivitySystem?.selectedActivities?.length)
+      throw message('REFEREE_OPEN_DRAFT','裁判试验不核办未提交诏书、行止、信件或批语；草稿保留');
+  }
+  function current(ctx, settling) {
+    const s = controls.get(ctx), txn = ctx && ctx.meta && ctx.meta.transaction;
+    if (s && s.signal && s.signal.aborted) throw abort();
+    if (!s || !lease(s) || txn !== s.txn || !global._tmEndTurnTransactionCurrent(txn) ||
+        !settling && s.g.turn !== s.turn || txn.saveWriteUnconfirmed || txn.canonicalSaveReceipt)
+      throw message('AI_STALE_WORLD', '裁判凭据不再属于当前世界、身份或回合');
+    const seat=TM.Seat?.of(null,s.g);
+    if (!seat?.isPlayer || !seat.character?.alive || seat.character.id!==String(s.actor) ||
+        seat.faction?.id!==s.faction || (seat.ruler===true)!==s.ruler)
+      throw message('AI_STALE_WORLD','裁判办案或成史时的视角身份已改变');
+    return s;
+  }
+  // 可供隔离验收显式调用；设置、时钟自动推演、恢复旧响应、普通按钮均不启用它。
+  async function start(options) {
+    options = options || {};
+    const g = global.GM, p = global.P, signal = options.signal, existing = global.endTurn;
+    if (!g || g.running !== true || !p || !p.ai || !String(p.ai.key || '').trim() ||
+        !TM.Endturn || !TM.Endturn.ModeContract || TM.Endturn.ModeContract.selectedMode(p) !== 'llm')
+      return { ok:false, state:'blocked', reason:'裁判试验须在正常传统回合与已配置 AI 的世界单独发起' };
+    if ((g.clock && g.clock.enabled !== false) || g.busy || g._endTurnBusy || g._endTurnCommitPending || existing && existing._preSubmitInFlight ||
+        g._pendingShijiModal && g._pendingShijiModal.courtDone === false ||
+        TM.TurnRecorder?.active() || TM.TurnRecorder?.replayReport() ||
+        signal && (signal.aborted || typeof signal.addEventListener !== 'function'))
+      return { ok:false, state:'blocked', reason:'该世界已有推演、后朝或无效取消信号，未发问' };
+    try { assertNoDrafts(g); }
+    catch(e){ return {ok:false,state:'blocked',reason:e.message}; }
+    const seat = TM.Seat?.of(null,g);
+    if (!seat?.isPlayer || !seat.character?.alive || !seat.character.id || !seat.faction?.id)
+      return {ok:false,state:'blocked',reason:'裁判尚不能核定当前在局角色'};
+    const s = { g, p, signal, gen:generation(), sid:g.sid, campaign:g._campaignId, timeline:g._timelineId,
+      actor:g.playerCharacterId, faction:seat.faction.id, ruler:seat.ruler===true, turn:g.turn }, token = {};
+    offers.set(token, s);
+    try {
+      await global._endTurnInternal({refereeTrial:token});
+    } finally { offers.delete(token); }
+    const txn = s.txn;
+    if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn};
+    if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn};
+    // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
+    if (txn && txn.rolledBack) return {ok:false, state:'rolled-back', turn:s.turn};
+    if (!lease(s)) return {ok:false, state:'world-changed', turn:s.turn};
+    return {ok:false, state:'blocked', turn:s.turn};
+  }
+
+
+  function summaryFor(ref, summary) {
+    // 独立史官只得见限知后的官方实账。它可以安排篇次，不能写新事实或盖过原行动回执。
+    const rows = summary.visible;
+    if (rows.length > 64) throw message('REFEREE_STORY_LIMIT', '可核材料超过此试验史官的上限');
+    const material = {turn:ref.turn, rows:rows.map(x => ({id:x.id, fact:x.text}))};
+    const system = '你是本回合另一位史官。你只收到此人物能见的实账。不能添加情节、人物、数字或结论。' +
+      '只返回 JSON：{"order":["原编号"],"style":"annal"}。依叙事顺序列出所有编号，每号恰一次；没有编号则给空数组。' +
+      'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。';
+    return { system, tools:[], transport:'native', messages:[{role:'user',text:JSON.stringify(material)}] };
+  }
+  function parseOrder(response, rows) {
+    const txt = response && (response.text || response.assistant && response.assistant.text);
+    if (!response || !response.ok || typeof txt !== 'string' || txt.length > 1400 ||
+        response.toolCalls && response.toolCalls.length || response.assistant && response.assistant.toolCalls &&
+        response.assistant.toolCalls.length) return null;
+    let b;
+    try { b = JSON.parse(txt); } catch (_) { return null; }
+    if (!b || Object.keys(b).length !== 2 || !['annal','plain'].includes(b.style) ||
+        !Array.isArray(b.order) || b.order.length !== rows.length || new Set(b.order).size !== rows.length) return null;
+    const byId = new Map(rows.map(r => [r.id,r]));
+    return b.order.every(x => byId.has(x)) ? {style:b.style, ordered:b.order.map(k => byId.get(k))} : null;
+  }
+  async function run(ctx) {
+    const ref = current(ctx);
+    if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
+      throw message('REFEREE_TRIAL_SCOPE', '本次裁判不可重跑，不接日拍或后朝');
+    const tag = {phase:'running'};
+    turns.set(ctx, tag);
+    const apply = TM.Endturn.AI && TM.Endturn.AI.apply;
+    if (!apply || !apply.advancePoliticalLedger || !apply.settlePoliticalLedger)
+      throw message('REFEREE_PRELUDE_MISSING', '原政治与行动账入口未装载');
+    const acts = ctx.input.edictActions;
+    if (acts && Object.values(acts).some(x => !Array.isArray(x) || x.length))
+      throw message('REFEREE_UNSUPPORTED_ORDER', '本试验尚无此玩家批令的独立写口；未交原批写回补办');
+    const time = TM.SimTime && TM.SimTime.read(ref.g);
+    if (!time || !time.pending || time.pending.fromTurn !== ref.turn || time.pending.kind === 'monthly')
+      throw message('REFEREE_TRIAL_CLOCK', '未取得传统回合的原时段凭据');
+    apply.advancePoliticalLedger(true);
+    const staged = R.Intake.prepare(null,ctx), reserved = R.Intake.reserved(staged.intake,ref.g);
+    if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
+      throw message('REFEREE_UNSUPPORTED_ORDER', '现有令未全部获得公开原号，不能漏案收工');
+    apply.settlePoliticalLedger(staged.intake);
+    const a = R.Intake.prepare(null,ctx), finalReserved = R.Intake.reserved(a.intake,ref.g);
+    if (reserved.size !== finalReserved.size || [...reserved].some(([k,v]) => finalReserved.get(k) !== v) ||
+        !R.Intake.coversOrders(a.intake,ctx.input.edicts))
+      throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
+    const instructions = '你是本期的裁判，只能用具名工具办原案。不得虚构案件、金额、职权、官员、授意或效果。' +
+      '先通盘，再逐件调卷，动账前另轮先看；写后按真实回执逐字结账。' +
+      '五个面都要结：无实账时只说本面本期未见可核事务并按工具格式说明缘由；有回执照真回执核面。' +
+      '尚无写主的公文只调卷和留案，不冒充办妥；登记决定没结则不能收工。' +
+      '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。';
+    const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
+      '。先说明优先次序，再逐件核办。\n案单：\n'+a.docket.render();
+    const disclosure=R.Intake.replayGuard(a.docket),modelScope={docket:a.docket};
+    const guardedCall = async (conv, opts, expected) => {
+      function beforeWire(){
+        current(ctx);
+        if(!disclosure?.visible() || expected &&
+           JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope)))
+          throw message('AI_STALE_WORLD','原案或可见范围改变，本次不再发送历史回执');
+      }
+      beforeWire();
+      const reply = await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire});
+      if(reply?.error?.code!=='stale-world')beforeWire();
+      return reply;
+    };
+    const run = R.createRun({system:instructions,firstMessage:input,docket:a.docket,tools:a.tools,
+      call:guardedCall, callOptions:{id:'referee-turn',maxTokens:2400}, signal:ref.signal,
+      limits:{calls:60,tokens:70000,ms:12*60*1000},
+      gate:() => { current(ctx); return ''; }});
+    const got = await run.go();
+    current(ctx);
+    if (!got || !got.stop || got.stop.reason !== 'done')
+      throw message('REFEREE_INCOMPLETE','裁判未核完全部必审面与实账，本回合没有提交');
+    const summary = R.Intake.trialSummary(a.intake,modelScope);
+    const reply = await guardedCall(summaryFor(ref,summary),{id:'referee-chronicle',maxTokens:480,temperature:0,signal:ref.signal},summary);
+    const selected = parseOrder(reply,summary.visible);
+    if (!selected) throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
+    const again = R.Intake.trialSummary(a.intake,modelScope);
+    if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
+    const title = selected.style==='annal'?'裁判试录':'裁判实账';
+    const text = selected.ordered.map(x => '〔'+x.id+'〕'+x.text+'。').join('\n') ||
+      '本期裁判试录没有可向当前视角列出的已办回执，不据此认定天下无事。';
+    const out = TM.Endturn.ModeContract.normalizeResult({
+      shizhengji:text, zhengwen:text, shiluText:text, szjTitle:title,
+      szjSummary:text, turnSummary:text, basis_refs:[], personnelChanges:[], suggestions:[]
+    },'referee');
+    const proof = TM.Endturn.ModeContract.validateResult(out,'referee');
+    if (!proof.ok) throw message('REFEREE_RESULT_INVALID',proof.problems.join('；'));
+    ctx.results.aiResult = Object.freeze(out);
+    ctx.meta.aiModeContract = proof;
+    ctx.input._aiInferRan = true;
+    tag.phase = 'verified';
+    tag.result = ctx.results.aiResult;
+    tag.rows = summary.rows;
+    tag.publicRefs = selected.ordered.map(x => ({receipt:x.id,actionId:x.actionId}));
+    return ctx;
+  }
+  function attested(ctx) {
+    const a=turns.get(ctx);
+    return a&&isTrial(ctx)&&a.phase==='verified'&&ctx.results&&ctx.results.aiResult===a.result ? a : null;
+  }
+  function mainResult(ctx) {
+    const a=attested(ctx);
+    return a ? {referee:a.result,narrative:a.result.shizhengji} : null;
+  }
+  function publicRefs(ctx) {
+    const a=attested(ctx);
+    return a ? a.publicRefs.map(x=>({...x})) : [];
+  }
+  function assertCommit(ctx) {
+    const ref = current(ctx,true), a=attested(ctx);
+    if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
+    for(const x of a.rows) {
+      const state=ref.g._npcActionState, p=state&&Array.isArray(state.politicalPending)&&
+        state.politicalPending.filter(row=>row&&row.sourceId===x.source);
+      const rs=state&&state.receipts&&state.receipts[JSON.stringify([x.actionId,'execute'])];
+      const origin=state?.politicalSources?.[x.actionId],signature=TM.PoliticalActions.signature;
+      if(!p||p.length!==1||p[0].status!=='completed'||p[0]._reviewProof!==x.proof||
+         signature(p[0])!==x.packet||!origin||signature(origin)!==x.origin||
+         !p[0].result||p[0].result.review?.matter!==x.matter||p[0].result.review?.receipt!==x.receipt||
+         !rs||TM.PoliticalActions.signature(rs.result)!==x.fact||
+         TM.PoliticalActions.signature(p[0].result.results)!==TM.PoliticalActions.signature([rs.result])||
+         state.politicalSources?.[x.actionId]?.actionId!==x.actionId)
+        throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
+    }
+  }
+
+  R.Turn = {start, claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit,
+    captureDrafts, restoreDraftFields, assertNoDrafts};
+})(typeof window !== 'undefined' ? window : globalThis);

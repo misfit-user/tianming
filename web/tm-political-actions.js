@@ -128,6 +128,11 @@
       hearings.set(d,review);
       return d;
     }
+    // 已交裁判的原号只认上面的原事务审理票，不许从普通 submit/applyPacket 重用。
+    if(A(st.politicalPending).some(function(p){
+      return hasRefereeCustody(p)&&
+        (p.sourceId===context.sourceId||p.sourceId+':0'===sourceKey||p.sourceId+':0'===supplied);
+    }))return null;
     if(!st.politicalSources)st.politicalSources={};
     if(!Object.prototype.hasOwnProperty.call(st.politicalSources,sourceKey))st.politicalSources[sourceKey]={actionId:supplied&&ledger().state(g).receipts[JSON.stringify([supplied,d.phase||'execute'])]?supplied:sourceKey};
     d.actionId=st.politicalSources[sourceKey].actionId;d.source=context.source;d.targetType=d.targetType||'character';d._politicalInputError=proposalInputError(context,d,g);
@@ -336,11 +341,25 @@
     var p=ledger().ensurePlans(g).find(function(x){return x.id===ref.id;}),old=A(before._npcPlans).find(function(x){return x.id===ref.id;});
     return !!p&&!!old&&p.actorId===d.actorId&&p.lastReviewActionId===d.actionId&&old.lastReviewActionId!==d.actionId&&p.status===(d.decision==='reject'?'cancelled':'active');
   }
-  function flush(){
+  function hasRefereeCustody(p){
+    if(!p)return false;
+    if(Object.prototype.hasOwnProperty.call(p,'_refereeCustody'))return true;
+    // 两处证据有其一还在，就不能把损坏的试验案当普通旧待办。
+    if(typeof p._reviewProof!=='string'||p._reviewProof.indexOf('"_refereeCustody"')<0)return false;
+    try{var record=JSON.parse(p._reviewProof);return Array.isArray(record)&&record[0]===1&&record[1]&&record[1]._refereeCustody==='referee-turn/1';}
+    catch(_){return false;}
+  }
+  function flushUnreviewed(intake){
+    var i=TM.Referee&&TM.Referee.Intake;
+    if(!i)throw Error('裁判分区未加载');
+    return flushPending(i.reserved(intake,G()));
+  }
+  function flush(){return flushPending(null);}
+  function flushPending(reserved){
     var g=G();A(g.facs).forEach(function(f){['npcMemorials','npcEdicts','npcChaoyi'].forEach(function(k){A(f[k]).forEach(function(r){var p=r.planId&&ledger().ensurePlans(g).find(function(x){return x.id===r.planId;});if(p){r.status=p.status==='done'?'completed':p.status;r.ruling=p.status==='done'?'文书往返已核收':/^(rejected|cancelled)$/.test(p.status)?'交涉已结束':'等待后续送达或办理';}});});});ledger().ensurePlans(g).filter(function(p){return p.kind==='political_candidate'&&p.status==='waiting';}).forEach(function(p){
       var linked=p.linkedProposalId&&TM.FactionDiplomacy&&TM.FactionDiplomacy.get(p.linkedProposalId)||p.linkedPlanId&&ledger().ensurePlans(g).find(function(x){return x.id===p.linkedPlanId;});
       if(linked&&/^(done|effective|accepted|rejected|cancelled|failed)$/.test(linked.status))p.status=/^(effective|accepted)$/.test(linked.status)?'done':linked.status;
-    });var st=ledger().state(g),rows=A(st.politicalPending).filter(function(p){return p.status==='waiting'&&p.readyTurn<=g.turn;});
+    });var st=ledger().state(g),rows=A(st.politicalPending).filter(function(p){return p.status==='waiting'&&p.readyTurn<=g.turn&&!hasRefereeCustody(p)&&!(reserved&&reserved.has(p.sourceId)&&reserved.get(p.sourceId)===p._reviewProof);});
     rows.forEach(function(p){
       if(p.worldId!==S(g._campaignId||g.sid)){p.status='expired';return;}
       var org=resolve('organization',{id:p.organizationId},g),ctx=org&&bind(org,p.actorId,{sourceId:p.sourceId,actingPositionId:p.actingPositionId,authorityRef:p.authorityRef,knownProposals:p.knownProposals||{},source:'simulation-boundary'});
@@ -446,5 +465,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,settleReviewed:settleReviewed,flush:flush,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

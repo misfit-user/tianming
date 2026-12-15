@@ -1348,6 +1348,27 @@
     if (_act.indexOf('朝贡') >= 0) return 'tribute requires vassal_changes';
   }
   ns.routeFactionEventWar = _tmRouteFactionEventWar;
+  // 确定性到期任务的共同账头。旧模式用原先次序；试验先按同一事实立案，再把其余原待办交旧写主。
+  ns.advancePoliticalLedger = function(strict) {
+    var ledger = global.TM && global.TM.NPC && global.TM.NPC.ActionLedger;
+    if (strict && (!ledger || !TM.PoliticalActions)) throw Error('原行动账或政治账未装载');
+    if (ledger) {
+      var advanced = ledger.advance(GM);
+      if (strict && (!advanced || advanced.ok !== true)) throw Error(advanced && advanced.reason || '原行动账未能结转');
+      ledger.flushDeferred();
+    }
+    if (global.TM && TM.PoliticalActions) {
+      var migrated = TM.PoliticalActions.migrate(GM);
+      if (!migrated.ok) throw Error(migrated.reason || 'political-migration-failed');
+    }
+  };
+  ns.settlePoliticalLedger = function(intake) {
+    if (global.TM && TM.PoliticalActions) {
+      if (intake) TM.PoliticalActions.flushUnreviewed(intake);
+      else TM.PoliticalActions.flush();
+      if (TM.FactionDiplomacy) TM.FactionDiplomacy.advance();
+    }
+  };
   ns.writeBack = async function(ctx) {
     ensureGroups(ctx);
     var checkMain = TM.Endturn.Validity && TM.Endturn.Validity.assertMainOwner;
@@ -1355,9 +1376,8 @@
     var _applyStart = Date.now();
     var p1 = ctx.results.sc1 || null;
     var submittedBattle = p1 && p1.battleResult; // 即使预检剔掉战果，也不从同批改军偷扣。
-    var _npcLedger = global.TM && global.TM.NPC && global.TM.NPC.ActionLedger;
-    if (_npcLedger) { _npcLedger.advance(GM); _npcLedger.flushDeferred(); }
-    if(global.TM&&global.TM.PoliticalActions){var pm=global.TM.PoliticalActions.migrate(GM);if(!pm.ok)throw Error(pm.reason||'political-migration-failed');global.TM.PoliticalActions.flush();if(global.TM.FactionDiplomacy)global.TM.FactionDiplomacy.advance();}
+    ns.advancePoliticalLedger();
+    ns.settlePoliticalLedger();
     if (global.TM && TM.AIResultContract) { TM.AIResultContract.normalizeOutput(p1); TM.AIResultContract.normalizeRecord(ctx.record); }
     var sc = ctx.prompt.sc;
     var shizhengji = ctx.record.shizhengji || "";

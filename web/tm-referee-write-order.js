@@ -118,6 +118,190 @@
       return '交办实账、复命或旁账不符';
     return true;
   }
+
+  // 已有颁行稿、京内直达标记、原任务和执行回报才接续阶段。远件的在途标记不是签收证明。
+  function only(v,keys){return obj(v)&&Object.keys(v).every(function(k){return keys.indexOf(k)>=0;});}
+  function one(rows,key,id){
+    if (!Array.isArray(rows)||!rows.every(obj)) return null;
+    var found=rows.filter(function(v){return v[key]===id;});
+    return found.length===1?found[0]:null;
+  }
+  function blank(xs){return Array.isArray(xs)&&!xs.length;}
+
+  // 「未发现异地」不是「同地」。只在收件时有正式地图、双方在册、地点实落同一京城时留地证。
+  function audience(g,a){
+    var map=g.mapData,M=global.TMMapLocations,f=W.localLedgerOwner(),p=text(g.playerCharacterId)&&W.find('char',g.playerCharacterId).it;
+    if (!M||!map||!f||!p||p.id!==g.playerCharacterId||p===a||!text(p.name)||W.find('char',p.name).it!==p||
+        (global._tmFindPlayerCharRaw&&global._tmFindPlayerCharRaw()!==p)||
+        (map.locationBindingContract&&map.locationBindingContract.courtCharacterId&&map.locationBindingContract.courtCharacterId!==p.id)||
+        !text(g._capital)) return null;
+    var seats=M.placeRegionIds(g._capital,g),id=seats.length===1&&seats[0],tile=id&&one(map.regions,'id',id);
+    if (!W.mapAuthority(tile,map,f)) return null;
+    if (![p,a].every(function(x){
+      if (!x||!text(x.id)||!text(x.location)||x._travelTo||x._travelRemainingDays>0||x.dead||x.alive===false||x._fakeDeath||
+          !scoped(x,f)||x.regionId!==id||x.mapRegionId!==id) return false;
+      var b=x.mapLocationBinding,r=M.read(x,'character',g),loc=M.placeRegionIds(x.location,g);
+      return b&&b.schema===M.schema&&b.sourceText===x.location&&b.status==='resolved'&&b.regionId===id&&
+        r&&r.status==='resolved'&&r.regionId===id&&[loc,r.candidateRegionIds,b.candidateRegionIds].every(function(ids){
+          return Array.isArray(ids)&&ids.length===1&&ids[0]===id;
+        });
+    })) return null;
+    return {issuer:p.id,issuerName:p.name,actor:a.id,actorName:a.name,region:id,side:f.id,here:p.location,there:a.location};
+  }
+  function origin(g,t){
+    try{
+      if (!t||t._deliveryStatus!=='local'||t.category!=='诏书'||t.turn!==g.turn||!text(t.content)||
+          global.classifyEdict(t.content)!=='education_culture') return null;
+      var a=g.chars.filter(function(x){return x&&text(x.name)&&t.content.indexOf('令'+x.name)===0;});
+      var here=a.length===1&&audience(g,a[0]);
+      return here?Object.assign({edict:t.id,turn:t.turn,content:t.content},here):null;
+    }catch(_){return null;}
+  }
+  function witnessed(g,t,c,a){
+    var here=audience(g,a);
+    if (!here||json(t._localAudience)!==json(Object.assign({edict:t.id,turn:t.turn,content:t.content},here))||
+        !Array.isArray(g._memoryArchiveFull)) return null;
+    var me=W.find('char',here.issuer).it;
+    var originRows=g._memoryArchiveFull.filter(function(r){return r&&r.taskId===c.id;});
+    if (originRows.length!==2) return null;
+    var events=[a,me].map(function(who,i){
+      var other=i?a:me,line=i?'（与'+a.name+'）奉命：'+t.content:'奉命：'+t.content;
+      var m=one(who._memory,'taskId',c.id),raw=m&&one(originRows,'id',m.id);
+      if (!m||!text(m.id)||!raw||raw.char!==who.name||raw.archiveTurn!==t.turn) return null;
+      if (![m,raw].every(function(x){
+        return x.source==='witnessed'&&x.factStatus==='personal_experience'&&x.actorId===who.id&&
+          x.taskId===c.id&&x.turn===t.turn&&x.type==='commitment'&&x.who===other.name&&x.event===line&&
+          json(x.sourceRefs)===json(c.sourceRefs)&&!x.secret&&!x.private&&!x.hidden&&!x._secret&&!x._hidden&&
+          (!x.visibility||x.visibility==='public');
+      })) return null;
+      return [m.id,m.event,m.who,m.sourceRefs];
+    });
+    return events.every(Boolean)?events:null;
+  }
+  function localEdict(g,id){
+    var f=W.localLedgerOwner(),io=TM.ImperialOrders,stamp=whole(g.turn)&&g.turn-1;
+    if (!f||!io||!stamp||stamp<1||!text(id)||g._savedEdictLifecycle!=null||g._savedNpcCommitments!=null)
+      return fail('须有本方前一回合原册，不接未还原影本');
+    var p=one(g.edicts,'id',id),t=one(g._edictTracker,'id',id),e=one(g._edictLifecycle,'edictId',id);
+    if (!only(p,['id','turn','text','time','source','style','styleLabel','status','polishVersion','buildingOrderRefs','buildingBindingText','_chainEffects'])||
+        p.source!=='polish'||p.status!=='promulgated'||p.turn!==stamp||!whole(p.polishVersion)||!p.polishVersion||
+        !/^edict-\d+-\d+-\d+$/.test(id)||id.split('-')[1]!==String(stamp)||id.split('-')[3]!==String(p.polishVersion)||
+        !blank(p._chainEffects)||!blank(p.buildingOrderRefs)||p.buildingBindingText!==''||!text(p.text)||p.text.length>180||
+        /[密秘\u0000-\u001f<>；，;,\n]|[年月日天限]|回合/.test(p.text)||global.classifyEdict(p.text)!=='education_culture'||
+        g.edicts.some(function(x){return x!==p&&x.turn===stamp&&x.status==='promulgated';}))
+      return fail('只认上一轮有原号的公开文教诏，不接多稿、多款、密令或附带工程');
+    if (!only(t,['id','turn','category','status','content','assignee','feedback','progressPercent','lastSubmittedTurn',
+        '_crossFactionChecked','_deliveryChecked','_deliveryStatus','outcomes','_localAudience'])||t._deliveryChecked!==true||
+        t._crossFactionChecked!==true||t._deliveryStatus!=='local'||t.turn!==stamp||t.lastSubmittedTurn!==stamp||
+        t.content!==p.text||t.category!=='诏书'||t.status!=='executing'||!text(t.assignee)||!text(t.feedback)||t.progressPercent!==0||
+        g._edictTracker.some(function(x){return x!==t&&x.content===p.text;})||
+        (g.letters!=null&&(!Array.isArray(g.letters)||g.letters.some(function(x){return !obj(x)||x._edictId===id;}))))
+      return fail('只接本地直达、有唯一执行回报且未记进度的承办件');
+    var out=Array.isArray(t.outcomes)&&t.outcomes.length===1&&t.outcomes[0];
+    if (!only(out,['turn','edictId','content','category','status','reportedStatus','assignee','feedback','progressPercent',
+        'nextStep','note','clauses','effects','coverage'])||out.edictId!==id||out.coverage!=='reported'||out.reportedStatus!==t.status||
+        !blank(out.clauses)||!blank(out.effects)||out.note||out.nextStep||
+        ['turn','category','status','content','assignee','feedback','progressPercent'].some(function(k){return out[k]!==t[k];}))
+      return fail('未见同号同文的首份执行回报或已有结算');
+    if (!only(e,['edictId','edictType','edictContent','edictCategory','startTurn','stages','reformPhase','pilotRegion','expansionRegions',
+        'oppositionLeaders','supporters','totalEffects','isCompleted'])||e.isCompleted!==false||e.startTurn!==stamp||
+        e.edictType!=='education_culture'||e.edictContent!==p.text||e.edictCategory!==t.category||e.reformPhase!==null||e.pilotRegion!==''||
+        !blank(e.supporters)||!blank(e.oppositionLeaders)||!blank(e.expansionRegions)||!only(e.totalEffects,[])||
+        !Array.isArray(e.stages)||e.stages.length<1||e.stages.length>2||
+        g._edictLifecycle.some(function(x){return x!==e&&(x.stages===e.stages||x.edictContent===p.text);})||
+        !e.stages.every(function(x,i){
+          return only(x,['turn','stage','progress','executor','executorEffectiveness','resistanceDescription','narrativeSnippet'])&&
+            x.turn===stamp+i&&x.stage===(i===0?'interpretation':'execution')&&x.executor===t.assignee&&x.progress===0&&
+            Number.isFinite(x.executorEffectiveness)&&x.executorEffectiveness>0&&x.executorEffectiveness<=1&&
+            x.resistanceDescription===''&&typeof x.narrativeSnippet==='string';
+        })) return fail('原阶段、督办或效果账不符，不补建生命周期');
+    var source='edict:'+id,list=g._npcCommitments,linked=[],all=[];
+    if (!obj(list)||Object.keys(list).some(function(n){
+      if (!Array.isArray(list[n])||!list[n].every(obj)) return true;
+      list[n].forEach(function(x){
+        all.push(x);
+        if (x.sourceId===source||x.sourceText===p.text||x.task===p.text||
+            (Array.isArray(x.sourceRefs)&&x.sourceRefs.some(function(r){return r&&r.id===source;}))) linked.push({n:n,c:x});
+      });
+      return false;
+    })||linked.length!==1||linked[0].n!==t.assignee) return fail('须有唯一对应的原交办');
+    var c=linked[0].c,r=Array.isArray(c.sourceRefs)&&c.sourceRefs.length===1&&c.sourceRefs[0];
+    if (!only(c,['id','actorId','task','sourceText','sourceId','sourceType','assignedTurn','assignedDay','deadline','category',
+        'willingness','status','progress','attempts','feedback','responsibility','_source','schemaVersion','verificationStatus',
+        'reportState','dueDay','sourceRefs'])||!text(c.id)||!/^order-\d+-\d+$/.test(c.id)||c.id.split('-')[1]!==String(stamp)||
+        all.some(function(x){return x!==c&&x.id===c.id;})||c.assignedTurn!==stamp||c.category!=='query'||c.sourceType!=='edict'||
+        c._source!=='edict'||c.sourceId!==source||c.task!==p.text||c.sourceText!==p.text||c.status!=='pending'||c.verificationStatus!=='pending'||
+        c.progress!==0||c.feedback!==''||c.attempts!==0||c.responsibility!=='npc'||c.schemaVersion!==2||c.reportState!=='not_due'||
+        !only(r,['type','id','turn','authority'])||r.type!=='edict'||r.id!==source||r.turn!==stamp||r.authority!=='player_pin'||
+        (g._imperialReports!=null&&(!Array.isArray(g._imperialReports)||g._imperialReports.some(function(x){return !obj(x)||x.taskId===c.id;}))))
+      return fail('原交办不是同文、待核且未复命的查核件');
+    var a=text(c.actorId)&&W.find('char',c.actorId,f.id).it,idx=g._indices;
+    if (!a||!text(a.name)||a.name!==t.assignee||a.id!==c.actorId||W.find('char',a.id).it!==a||W.find('char',a.name).it!==a||
+        !scoped(a,f)||!(a.faction||a.factionId)||a.alive===false||a.dead||a._fakeDeath||a.isPlayer||a.id===g.playerCharacterId||
+        (global._tmFindPlayerCharRaw&&global._tmFindPlayerCharRaw()===a)||
+        [g.playerInfo,global.P&&global.P.playerInfo].some(function(x){return x&&(a.id===x.characterId||a.name===x.characterName);})||
+        idx&&[idx.charById,idx.charByName].some(function(m,i){return m&&(typeof m.get!=='function'||m.get(i?a.name:a.id)!==a);})||
+        p.text.indexOf('令'+a.name)!==0||!/^(?:核查|查核|稽核|审查)[^。！？!?]+。?$/.test(p.text.slice(1+a.name.length))||
+        g.chars.some(function(x){return x&&x!==a&&x.name&&p.text.indexOf(x.name)>=0;}))
+      return fail('只认明令一名在册本方承办人的单项查核');
+    var witnesses=witnessed(g,t,c,a);
+    if (!witnesses) return fail('无收件时与当前同地互证、双方受命亲历及原档，不能视作已达');
+    var unit=TM.TaxPolicy.turnDays(g),today=TM.TaxPolicy.now(g);
+    if (!Number.isFinite(today)||!Number.isFinite(unit)||unit<=0||c.deadline!==3||c.dueDay!==c.assignedDay+unit*3||
+        !Number.isFinite(c.assignedDay)||c.assignedDay<0||c.assignedDay>today||!assignedInTurn(g,c,unit,today)||
+        c.dueDay<=today||io.deadlineInfo(g,c).due||io.verified(g,c).ok||
+        !io.context(g,a.name).split('\n').some(function(s){return s.indexOf('['+c.id+'] ')===0;}))
+      return fail('交办已逾期、已核实、期限不明或不在承办摘要内');
+    var label=f.name+'〔'+f.id+'〕'+a.name+'〔'+a.id+'〕';
+    return {key:'edictExecution:'+id,label:label,e:e,a:a,side:f.id,c:c,
+      text:label+'，本地直达〔'+id+'〕'+p.text+'；原交办〔'+c.id+'〕，已报承办，未验；末段 '+e.stages[e.stages.length-1].stage,
+      signature:json([g.turn,today,unit,label,a.factionId,a.faction,a.factionName,p,t,e,c,witnesses])};
+  }
+  function edictView(id){
+    try{return localEdict(global.GM,id);}catch(_){return fail('未能核实文教诏原册、日钟和交办凭据');}
+  }
+  function edictCheck(v,row){
+    if (v.error) return v.error;
+    if (v.side!==row.side||v.a.id!==row.actor||v.c.id!==row.order) return '须给原所属、承办人及交办编号';
+    if (v.e.stages.length!==1) return '已经接续到执行，不重记';
+    if (!text(row.reason)||row.reason.length>80||/[\u0000-\u001f<>]/.test(row.reason)) return '须写一行八十字内的接续依据';
+  }
+  function edictLand(row){
+    var g=global.GM,v=edictView(row.edict),why=edictCheck(v,row),ai=TM.Endturn&&TM.Endturn.AI,api=ai&&ai.apply;
+    if (why||v.signature!==row.expected) return why||'原诏、回报或交办已变';
+    if (!api||typeof api.appendEdictStage!=='function') return '原诏令阶段落点未装上';
+    var more={stage:'execution',executor:v.a.name,executorEffectiveness:v.e.stages[0].executorEffectiveness,
+      narrativeSnippet:'【承办未验】'+row.reason};
+    var expected=JSON.parse(json(g._edictLifecycle));
+    expected[g._edictLifecycle.indexOf(v.e)].stages.push({turn:g.turn,stage:more.stage,progress:0,executor:more.executor,
+      executorEffectiveness:more.executorEffectiveness,resistanceDescription:'',narrativeSnippet:more.narrativeSnippet});
+    function guard(){return json([g.turn,g.edicts,g._edictTracker,g._npcCommitments,g._imperialReports,g.letters,
+      g.guoku,g.neitang,g._turnReport,g.evtLog,g.memorials,g.parties,g.classes]);}
+    var before=guard();
+    api.appendEdictStage(v.e,more);
+    if (before!==guard()||json(g._edictLifecycle)!==json(expected)||edictView(row.edict).e!==v.e)
+      return '原诏阶段、回报或旁账不符';
+    return true;
+  }
+  R.EdictExecution={view:edictView,land:edictLand,origin:origin};
+  W.define({name:'edictExecution',field:'edict_lifecycle_update',
+    description:'先看 edictExecution:颁行稿编号。上轮本地直达的公开文教查核，凭同号执行回报与待核交办由解读转入执行一次。只接阶段，进度仍零，不付钱或复命。',
+    parameters:{type:'object',additionalProperties:false,required:['edict','actor','order','side','reason'],properties:{
+      edict:{type:'string'},actor:{type:'string'},order:{type:'string'},side:{type:'string'},reason:{type:'string',minLength:1,maxLength:80},
+      matter:{type:'string'},again:{type:'string'}}},
+    look:function(input){
+      var v=edictView(input.edict),why=edictCheck(v,input);
+      if (why||Object.keys(input).some(function(k){return ['edict','order','actor','side','reason','matter','again'].indexOf(k)<0;}))
+        return {stop:{ok:false,reason:why||'只收诏号、承办人、交办号、所属和依据'}};
+      return {v:v,keys:[v.key],moves:[{what:v.key,dir:1,text:v.label+'接续文教查核'}],
+        row:{edict:input.edict,actor:v.a.id,order:v.c.id,side:v.side,reason:input.reason,expected:v.signature}};
+    },
+    run:function(input,kit,how){
+      var l=how.look,v=l.v,r=kit.applyField('edict_lifecycle_update',l.row,{_landEdictExecution:true});
+      if (!r.ok) return {ok:false,reason:r.failed.map(function(x){return x.reason||x.code;}).join('；')};
+      return {ok:true,changed:true,text:v.label+'文教查核：解读 → 执行，未验；进度仍零',
+        entry:{edict:l.row.edict,actor:v.a.id,order:v.c.id,side:v.side,reason:l.row.reason,verified:false}};
+    }});
   R.OrderProgress={view:view,land:land};
   W.define({name:'orderProgress',field:'commitment_update',
     description:'先看 orderProgress:交办编号。只记问对中明交本人且有原文互证的查办、撰拟自报进展，限期前每回合一次；不宣告办成，不发复命，不替玩家验收。',

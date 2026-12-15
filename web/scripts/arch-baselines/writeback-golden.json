@@ -14,6 +14,69 @@
           "type": "国变"
         }
       ],
+      "_courtResolutions": [
+        {
+          "decision": "查勘决口",
+          "followupNote": "汛水未退",
+          "id": "cr_23_0",
+          "lastUpdateTurn": 24,
+          "status": "stalled",
+          "topic": "黄河修堤",
+          "turn": 23
+        },
+        {
+          "decision": "核对乡仓",
+          "followupNote": "仓册已齐",
+          "id": "cr_22_0",
+          "resolvedTurn": 24,
+          "status": "resolved",
+          "topic": "请发赈粮",
+          "turn": 22
+        },
+        {
+          "decision": "此前议决",
+          "id": "cr_18_0",
+          "lapsedTurn": 24,
+          "status": "lapsed",
+          "topic": "旧案",
+          "turn": 18
+        }
+      ],
+      "_edictLifecycle": [
+        {
+          "edictId": "edict-zi",
+          "edictType": "culture",
+          "isCompleted": false,
+          "reformPhase": "pilot",
+          "stages": [
+            {
+              "executor": "韩旷",
+              "stage": "interpretation",
+              "turn": 23
+            },
+            {
+              "executor": "韩旷",
+              "executorEffectiveness": 0.5,
+              "narrativeSnippet": "勘核乡学",
+              "progress": 0.25,
+              "resistanceDescription": "",
+              "stage": "execution",
+              "turn": 24
+            },
+            {
+              "executor": "韩旷",
+              "executorEffectiveness": 0.7,
+              "narrativeSnippet": "",
+              "progress": 0.5,
+              "resistanceDescription": "",
+              "stage": "feedback",
+              "turn": 24
+            }
+          ],
+          "startTurn": 22,
+          "totalEffects": {}
+        }
+      ],
       "_memoryAccepted": [
         {
           "acceptedAtTurn": 24,
@@ -944,7 +1007,26 @@
           "turn": 24
         }
       ],
-      "_revoltPrecursors": [],
+      "_revoltPrecursors": [
+        {
+          "class": "士绅",
+          "couldLeadTo": "",
+          "detail": "乡谷涨价",
+          "indicator": "famine",
+          "region": "南乡",
+          "severity": "mild",
+          "turn": 24
+        },
+        {
+          "class": "士绅",
+          "couldLeadTo": "",
+          "detail": "额外加派",
+          "indicator": "heavyTax",
+          "region": "西乡",
+          "severity": "critical",
+          "turn": 24
+        }
+      ],
       "_routeDisruptions": [
         {
           "from": "晋阳",
@@ -1627,9 +1709,9 @@
           "satisfaction": 48,
           "supportingParties": [],
           "unrestLevels": {
-            "grievance": 58,
-            "petition": 68.6,
-            "revolt": 89.3,
+            "grievance": 46,
+            "petition": 61.599999999999994,
+            "revolt": 84.3,
             "strike": 79
           }
         }
@@ -2157,6 +2239,26 @@
         "【浙党】温体仁→周延儒(争立)"
       ],
       [
+        "朝议·梗阻",
+        "黄河修堤·汛水未退"
+      ],
+      [
+        "朝议·落实",
+        "请发赈粮·仓册已齐"
+      ],
+      [
+        "朝议·搁置",
+        "旧案·决而不行·束之高阁"
+      ],
+      [
+        "前兆",
+        "【南乡】士绅——饥荒(mild)：乡谷涨价"
+      ],
+      [
+        "前兆",
+        "【西乡】士绅——苛税(critical)：额外加派"
+      ],
+      [
         "⚠落地核对",
         "endturn-writeback·1 项 AI 声明未能落地(执者对不上（档里是「后金」）×1)·详见控制台 GM._unappliedChanges"
       ],
@@ -2215,6 +2317,18 @@
       [
         "继承",
         "张溥继承了朱纯臣的成国公头衔"
+      ],
+      [
+        "诏令",
+        " → execution(韩旷督办)：勘核乡学"
+      ],
+      [
+        "诏令",
+        " → feedback(韩旷督办)"
+      ],
+      [
+        "诏令",
+        "【过滤】AI 试图为不存在的诏令ID(edict-不存在)创建生命周期，已拒绝"
       ],
       [
         "功名",
@@ -2405,6 +2519,69 @@
           "text": "后金放还卢象升，归于宁远。",
           "turn": 24,
           "type": "国变"
+        }
+      ],
+      "_courtResolutions": [
+        {
+          "decision": "查勘决口",
+          "followupNote": "汛水未退",
+          "id": "cr_23_0",
+          "lastUpdateTurn": 24,
+          "status": "stalled",
+          "topic": "黄河修堤",
+          "turn": 23
+        },
+        {
+          "decision": "核对乡仓",
+          "followupNote": "仓册已齐",
+          "id": "cr_22_0",
+          "resolvedTurn": 24,
+          "status": "resolved",
+          "topic": "请发赈粮",
+          "turn": 22
+        },
+        {
+          "decision": "此前议决",
+          "id": "cr_18_0",
+          "lapsedTurn": 24,
+          "status": "lapsed",
+          "topic": "旧案",
+          "turn": 18
+        }
+      ],
+      "_edictLifecycle": [
+        {
+          "edictId": "edict-zi",
+          "edictType": "culture",
+          "isCompleted": false,
+          "reformPhase": "pilot",
+          "stages": [
+            {
+              "executor": "韩旷",
+              "stage": "interpretation",
+              "turn": 23
+            },
+            {
+              "executor": "韩旷",
+              "executorEffectiveness": 0.5,
+              "narrativeSnippet": "勘核乡学",
+              "progress": 0.25,
+              "resistanceDescription": "",
+              "stage": "execution",
+              "turn": 24
+            },
+            {
+              "executor": "韩旷",
+              "executorEffectiveness": 0.7,
+              "narrativeSnippet": "",
+              "progress": 0.5,
+              "resistanceDescription": "",
+              "stage": "feedback",
+              "turn": 24
+            }
+          ],
+          "startTurn": 22,
+          "totalEffects": {}
         }
       ],
       "_memoryAccepted": [
@@ -3338,7 +3515,26 @@
           "turn": 24
         }
       ],
-      "_revoltPrecursors": [],
+      "_revoltPrecursors": [
+        {
+          "class": "士绅",
+          "couldLeadTo": "",
+          "detail": "乡谷涨价",
+          "indicator": "famine",
+          "region": "南乡",
+          "severity": "mild",
+          "turn": 24
+        },
+        {
+          "class": "士绅",
+          "couldLeadTo": "",
+          "detail": "额外加派",
+          "indicator": "heavyTax",
+          "region": "西乡",
+          "severity": "critical",
+          "turn": 24
+        }
+      ],
       "_routeDisruptions": [
         {
           "from": "晋阳",
@@ -4021,9 +4217,9 @@
           "satisfaction": 48,
           "supportingParties": [],
           "unrestLevels": {
-            "grievance": 58,
-            "petition": 68.6,
-            "revolt": 89.3,
+            "grievance": 46,
+            "petition": 61.599999999999994,
+            "revolt": 84.3,
             "strike": 79
           }
         }
@@ -4553,6 +4749,26 @@
         "【浙党】温体仁→周延儒(争立)"
       ],
       [
+        "朝议·梗阻",
+        "黄河修堤·汛水未退"
+      ],
+      [
+        "朝议·落实",
+        "请发赈粮·仓册已齐"
+      ],
+      [
+        "朝议·搁置",
+        "旧案·决而不行·束之高阁"
+      ],
+      [
+        "前兆",
+        "【南乡】士绅——饥荒(mild)：乡谷涨价"
+      ],
+      [
+        "前兆",
+        "【西乡】士绅——苛税(critical)：额外加派"
+      ],
+      [
         "⚠落地核对",
         "endturn-writeback·1 项 AI 声明未能落地(执者对不上（档里是「后金」）×1)·详见控制台 GM._unappliedChanges"
       ],
@@ -4611,6 +4827,18 @@
       [
         "继承",
         "张溥继承了朱纯臣的成国公头衔"
+      ],
+      [
+        "诏令",
+        " → execution(韩旷督办)：勘核乡学"
+      ],
+      [
+        "诏令",
+        " → feedback(韩旷督办)"
+      ],
+      [
+        "诏令",
+        "【过滤】AI 试图为不存在的诏令ID(edict-不存在)创建生命周期，已拒绝"
       ],
       [
         "功名",
@@ -4785,7 +5013,7 @@
     }
   },
   "hashes": {
-    "A": "27faf29006ee59c6960bfb39b523c3713f55b294b034e881f9557037345173c9",
-    "B": "040c51b2b6cc1a4e8aec059aca575df0516800c2056211b0a801bdd4bee1b9c0"
+    "A": "56453fe2adf73262e36dec216d1616d72dbe8fbf2d353986461fd963729f9281",
+    "B": "b07d045facb8672f2d621cc845117e6909afa72c6b2824d7783a59596dee6e7c"
   }
 }

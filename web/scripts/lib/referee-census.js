@@ -90,7 +90,7 @@ const ROWS = [
 
   // —— 党派与阶层（认现局名册；党派近账仍以唯一名为键）——
   ['party_changes', '党派与阶层', { kind:'partyFortune', note:'裁判只接影响力与凝聚力；首领、状态等仍走旧路；议程单列' }],
-  ['party_updates', '党派与阶层'],
+  ['party_updates', '党派与阶层', { kind:'partyChief', note:'在局内形成、名册互证的本方党派改推一位成员为首，不改党籍' }],
   ['party_create', '党派与阶层'],
   ['party_dissolve', '党派与阶层'],
   ['party_merge', '党派与阶层'],
@@ -103,7 +103,7 @@ const ROWS = [
   ['class_dissolve', '党派与阶层'],
   ['class_revolt', '党派与阶层'],
   ['class_alert_responses', '党派与阶层', { kind:'classAlert', note:'只答一条现有未答临界警报，不销警、不跑整批漏答结算' }],
-  ['revolt_precursor', '党派与阶层'],
+  ['revolt_precursor', '党派与阶层', { kind:'famineSignal', note:'只据原州灾异、近账与阶层地域分账首记轻档饥荒，怨阈减二' }],
   ['revolt_suppress', '党派与阶层'],
   ['revolt_amnesty', '党派与阶层'],
   ['revolt_transform', '党派与阶层'],
@@ -118,11 +118,11 @@ const ROWS = [
 
   // —— 诏令 ——
   ['edict_feedback', '诏令'],
-  ['edict_lifecycle_update', '诏令'],
+  ['edict_lifecycle_update', '诏令', { kind:'edictExecution', note:'本地直达文教查核，核颁行稿、原交办及执行首报后只接下一阶段' }],
   ['directive_compliance', '诏令'],
   ['dialogue_commitment_feedback', '诏令', { note: '对话里许下的承诺' }],
   ['commitment_update', '诏令', { kind:'orderProgress', note:'只接面谕查办与撰拟的未核自报进度，不发复命或验收' }],
-  ['court_resolution_feedback', '诏令', { note: '朝议的决议' }],
+  ['court_resolution_feedback', '诏令', { kind:'courtStall', note:'只收原跟进摘要中的已采纳公开决议，不代结案' }],
   ['reissue_topics', '诏令', { note: '留中的议题起复再议' }],
   ['regent_decisions', '诏令', { note: '摄政时替君主决断' }],
   ['edict_relations', '诏令', { note: '诏令之间的关系，推演阶段收进 GM._edictRelations，回写不读' }],
@@ -130,7 +130,7 @@ const ROWS = [
   // —— 事件 ——
   ['events', '事件'],
   ['event', '事件', { note: '单个事件，推演阶段并进 events' }],
-  ['current_issues_update', '事件', { note: '时局要务' }],
+  ['current_issues_update', '事件', { kind:'issueAnalysis', note:'只给原 SC1 未核要务追加一段分析，不升格或结案' }],
 
   // —— 排未来、势、发消息、任意改 ——
   ['timeline_triggers', '排未来', { note: '触发剧本预设事件，不是未来排期' }],

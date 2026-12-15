@@ -162,6 +162,14 @@ function makeBaseGM() {
       { id: 'm1', type: '奏疏', subtype: '', from: '韩旷', title: '请修河工', text: '', status: 'pending' },
       { id: 'm2', type: '密折', from: '温体仁', title: '劾周延儒', text: '密陈周延儒结党', status: 'pending' }
     ],
+    // 推2b-3 · 第四批：先在未抽取前钉住旧批的原来行为。同轮落第一报、题名兜底及旧案自然出期。
+    _courtResolutions: [
+      {id:'cr_23_0',topic:'黄河修堤',turn:23,status:'pending',decision:'查勘决口'},
+      {id:'cr_22_0',topic:'请发赈粮',turn:22,status:'stalled',decision:'核对乡仓'},
+      {id:'cr_18_0',topic:'旧案',turn:18,status:'pending',decision:'此前议决'}
+    ],
+    _revoltPrecursors: [{turn:6,region:'东乡',class:'盐户',indicator:'corvee'}],
+    _edictLifecycle: [{edictId:'edict-zi',edictType:'culture',startTurn:22,stages:[{turn:23,stage:'interpretation',executor:'韩旷'}],isCompleted:false,totalEffects:{}}],
     currentIssues: [
       { id: 'issue-he', title: '河工待修', description: '黄河决口待修', status: 'pending' }
     ],
@@ -236,7 +244,20 @@ function makeP1() {
       { alertId:'class:匠人', action:'address', reason:'工款已核' },
       { alertId:'class:未名', action:'不明', reason:'未证' }
     ],
-    revolt_precursor: [],
+    court_resolution_feedback: [
+      {id:'cr_23_0',status:'stalled',note:'汛水未退'},
+      {id:'cr_unknown',topic:'请发赈粮，已议',status:'completed',note:'仓册已齐'},
+      {id:'cr_22_0',status:'blocked',note:'重复无效'}
+    ],
+    revolt_precursor: [
+      {region:'南乡',class:'士绅',indicator:'famine',severity:'mild',detail:'乡谷涨价'},
+      {region:'西乡',class:'士绅',indicator:'heavyTax',severity:'critical',detail:'额外加派'}
+    ],
+    edict_lifecycle_update: [
+      {edictId:'edict-zi',stage:'execution',stageProgress:0.25,executor:'韩旷',narrativeSnippet:'勘核乡学'},
+      {edictId:'edict-zi',stage:'feedback',stageProgress:0.5,executor:'韩旷',executorEffectiveness:0.7,reformPhase:'pilot'},
+      {edictId:'edict-不存在',stage:'execution'}
+    ],
     reissue_topics: [{ topic: '盐课整顿', reason: '边饷吃紧' }],
     army_changes: [{ faction: '东林', strength_delta: 0 }],
     dialogue_commitment_feedback: [{ npc: '韩旷', commitment: '三日复奏', status: 'progress' }],

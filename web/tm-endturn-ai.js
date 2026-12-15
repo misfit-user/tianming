@@ -1232,7 +1232,9 @@
             + '【输出严格 JSON·只包含 4 字段】\n'
             + '{\n'
             + '  "dialogue_commitments":[{"npc":"承诺NPC名","task":"具体动作 (40字内·必须有动词+对象·禁泛泛表态)","category":"query/finance/intel/dispatch/diplomacy/write/other 之一 (查办肃贪=query·财赋征税=finance·侦查密探=intel·出兵调度=dispatch·外交邦交=diplomacy·撰拟文书=write·其余=other·据 task 性质定·决定履成后的结构化后果)","deadline":"3回合内/秋季前等","source_type":"问对/朝议/常朝/廷议/御前/鸿雁/朱批 之一","source_conv_id":"jishiRecords[i] 的 turn-char-mode 联合标识·或 courtRecords[i].turn","willingness":0.5,"player_emphasis":"明命/暗示/试探","required_npc_action":"NPC 在 SC1 npc_actions 中必须出现的行动 (30字内)"}],\n'
-            + '  "collective_resolutions":[{"topic":"议题","forum":"朝议/常朝/廷议","decision":"决议内容","adopted_by_emperor":true,"required_actions":["承办者必做的 1-3 项"],"source_court_id":"courtRecords[i].turn"}],\n'
+            + (_court.some(function(r){return r.id && r.mode==='changchao' && r._secret===false;}) ?
+               '  "collective_resolutions":[{"topic":"议题","forum":"朝议/常朝/廷议","decision":"决议内容","adopted_by_emperor":true,"required_actions":["承办者必做的 1-3 项"],"source_court_id":"常朝单项准奏有 source_court_id 时照抄该号；topic 用原题，decision 与 required_actions 唯一一项照录采纳正文，不含标题；其余沿用 courtRecords[i].turn"}],\n' :
+               '  "collective_resolutions":[{"topic":"议题","forum":"朝议/常朝/廷议","decision":"决议内容","adopted_by_emperor":true,"required_actions":["承办者必做的 1-3 项"],"source_court_id":"courtRecords[i].turn"}],\n')
             + '  "npc_dialogue_intent":[{"npc":"NPC名","mood":"unenthused/eager/resentful/sincere/sycophant","subtext":"潜台词 (40字)","next_likely_move":"下一步可能动作 (40字)"}],\n'
             + '  "required_sc1_actions":["SC1 必须在 npc_actions/edict_feedback/char_updates 中出现的硬性条目 (每条 40字内·≤5 条)"]\n'
             + '}\n\n'

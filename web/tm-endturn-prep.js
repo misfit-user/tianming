@@ -508,6 +508,10 @@ function _endTurn_collectInput() {
     } else {
       // 诏令目标全部在京城，立即可执行
       et._deliveryStatus = 'local';
+      // 只给地点实际可核的一人文教查核留收件地证。地证缺失不改旧传递、不替任何人签收。
+      var _localCheck = typeof TM !== 'undefined' && TM.Referee && TM.Referee.EdictExecution;
+      var _hereProof = _localCheck && _localCheck.origin && _localCheck.origin(GM,et);
+      if (_hereProof) et._localAudience = _hereProof;
     }
   });
 

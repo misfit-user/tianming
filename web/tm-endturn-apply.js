@@ -1039,6 +1039,79 @@
   }
   ns.landAffinityChange = _tmLandAffinityChange;
   // 原回写仍发党争消息、可另带影响力；单笔只写议程不发邸报。
+  // 旧整批先按编号或题名找；单笔严核原号与现状后只借这一段，不能触发整册出期或发旁报。
+  function _tmLandCourtFeedback(_cr,fb,silent) {
+    var _st = fb.status;
+    if (_st === 'resolved' || _st === 'completed' || _st === 'done') {
+      _cr.status = 'resolved'; _cr.resolvedTurn = GM.turn;
+      if (fb.note) _cr.followupNote = String(fb.note).slice(0, 80);
+      if (!silent && typeof addEB === 'function') addEB('朝议·落实', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || _cr.decision || '').slice(0, 40));
+    } else if (_st === 'stalled' || _st === 'obstructed' || _st === 'blocked') {
+      _cr.status = 'stalled'; _cr.lastUpdateTurn = GM.turn;
+      if (fb.note) _cr.followupNote = String(fb.note).slice(0, 80);
+      if (!silent && typeof addEB === 'function') addEB('朝议·梗阻', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || '').slice(0, 40));
+    }
+  }
+  ns.landCourtFeedback = _tmLandCourtFeedback;
+
+  // 更新既有要务的字段段。旧批保留原归一与连边；单笔只带旧文和一段未核续析。
+  function _tmLandIssueUpdate(_ui,iu,_updatedMeta,supplement) {
+    // 专写把续析放到原文旁边。普通更新没有第四参，不能新建或重置已用的续析槽。
+    if (supplement) _ui._refereeAnalysis = supplement;
+    if (iu.description) _ui.description = iu.description;
+    if (iu.title) _ui.title = iu.title;
+    if (iu.category) _ui.category = iu.category;
+    _ui.sourceType = _updatedMeta.sourceType;
+    _ui.authorityLevel = _updatedMeta.authorityLevel;
+    _ui.confidence = _updatedMeta.confidence;
+    if (Array.isArray(iu.evidenceRefs) || Array.isArray(iu.basisRefs) || !_ui.evidenceRefs || !_ui.evidenceRefs.length) _ui.evidenceRefs = _updatedMeta.evidenceRefs;
+    _ui.basisRefs = _updatedMeta.basisRefs;
+    if (iu.factStatus || !_ui.factStatus || _updatedMeta.factStatus === 'advisory_unverified') _ui.factStatus = _updatedMeta.factStatus;
+  }
+  ns.landIssueUpdate = _tmLandIssueUpdate;
+
+  // 普通推演仍逐行清理十五轮旧账并发报；专写口只共享追加与本阶层的原阈值算法。
+  function _tmEnsurePrecursorBook(GM) {
+    if (!Array.isArray(GM._revoltPrecursors)) GM._revoltPrecursors = [];
+  }
+  function _tmAppendPrecursor(GM,pc) {
+    GM._revoltPrecursors.push({
+      turn: GM.turn, class: pc.class, region: pc.region || '',
+      indicator: pc.indicator, severity: pc.severity || 'mild',
+      detail: pc.detail || '', couldLeadTo: pc.couldLeadTo || ''
+    });
+  }
+  function _tmApplyPrecursorLevel(_cObj,pc) {
+    if (_cObj) {
+      if (!_cObj.unrestLevels) _cObj.unrestLevels = { grievance: 60, petition: 70, strike: 80, revolt: 90 };
+      var _drop = pc.severity === 'critical' ? 10 : pc.severity === 'severe' ? 5 : 2;
+      _cObj.unrestLevels.grievance = Math.max(0, (_cObj.unrestLevels.grievance||60) - _drop);
+      if (pc.severity !== 'mild') _cObj.unrestLevels.petition = Math.max(0, (_cObj.unrestLevels.petition||70) - _drop * 0.7);
+      if (pc.severity === 'critical') _cObj.unrestLevels.revolt = Math.max(0, (_cObj.unrestLevels.revolt||90) - _drop * 0.5);
+    }
+  }
+  ns.appendPrecursor = function(GM,pc) {
+    // 专写仍由本写主建缺册；旧册若有而不明，绝不借旧批清空。
+    if (GM._revoltPrecursors===undefined) _tmEnsurePrecursorBook(GM);
+    _tmAppendPrecursor(GM,pc);
+  };
+  ns.applyPrecursorLevel = _tmApplyPrecursorLevel;
+
+  // 只共享原有阶段追加。原有建档、改革、效果、完成核验与播报仍留在旧批。
+  function _tmAppendEdictStage(entry,u) {
+    var stageEntry = {
+      turn: GM.turn,
+      stage: u.stage || 'execution',
+      progress: u.stageProgress || 0,
+      executor: u.executor || '',
+      executorEffectiveness: u.executorEffectiveness || 0.5,
+      resistanceDescription: u.resistanceDescription || '',
+      narrativeSnippet: u.narrativeSnippet || ''
+    };
+    entry.stages.push(stageEntry);
+  }
+  ns.appendEdictStage = _tmAppendEdictStage;
+
   function _tmLandPartyAgenda(sh,silent) {
     if (!sh || !sh.party) return;
     var pObj = GM.parties.find(function(p){return p.name === sh.party;});
@@ -1983,15 +2056,7 @@
               var _ui = GM.currentIssues.find(function(i) { return i.id === iu.id; });
               if (_ui) {
                 var _updatedMeta = _normalizeIssueUpdate(iu, _ui);
-                if (iu.description) _ui.description = iu.description;
-                if (iu.title) _ui.title = iu.title;
-                if (iu.category) _ui.category = iu.category;
-                _ui.sourceType = _updatedMeta.sourceType;
-                _ui.authorityLevel = _updatedMeta.authorityLevel;
-                _ui.confidence = _updatedMeta.confidence;
-                if (Array.isArray(iu.evidenceRefs) || Array.isArray(iu.basisRefs) || !_ui.evidenceRefs || !_ui.evidenceRefs.length) _ui.evidenceRefs = _updatedMeta.evidenceRefs;
-                _ui.basisRefs = _updatedMeta.basisRefs;
-                if (iu.factStatus || !_ui.factStatus || _updatedMeta.factStatus === 'advisory_unverified') _ui.factStatus = _updatedMeta.factStatus;
+                _tmLandIssueUpdate(_ui,iu,_updatedMeta);
                 if (iu.supersedes || iu.replacesId) {
                   _recordIssueEdge({ type: 'supersedes', src: _ui.id, dst: iu.supersedes || iu.replacesId, reason: iu.reason || iu.edgeReason || 'current issue update' });
                 }
@@ -2510,7 +2575,7 @@
             _q2Res.forEach(function(r) {
               if (!r || !r.topic || !r.decision) return;
               if (GM._courtResolutions.some(function(e){ return e && e.turn === _q2T && e.topic === String(r.topic).slice(0, 60); })) return;   // 同回合同议题去重(Codex修·MED:比存储的截断版·否则>60字议题一回合重复入两条)
-              GM._courtResolutions.push({
+              var _projection = {
                 id: 'cr_' + _q2T + '_' + GM._courtResolutions.length,   // 【Q2闭环】稳定 id·供下回合 court_resolution_feedback 匹配
                 topic: String(r.topic).slice(0, 60),
                 forum: String(r.forum || '').slice(0, 12),
@@ -2519,7 +2584,15 @@
                 requiredActions: Array.isArray(r.required_actions) ? r.required_actions.slice(0, 6).map(function(a){ return String(a).slice(0, 60); }) : [],
                 turn: _q2T,
                 status: 'pending'
-              });
+              };
+              // 只为带正式号与真布尔的输入保存来源，旧摘要仍照旧；专写还须反查原公开议事正册。
+              if (r.adopted_by_emperor===true && r.topic===_projection.topic && r.forum===_projection.forum &&
+                  r.decision===_projection.decision && Array.isArray(r.required_actions) &&
+                  r.required_actions.length===1 && r.required_actions[0]===_projection.requiredActions[0] &&
+                  typeof r.source_court_id==='string' && /^cc3_[0-9]+_[0-9]+$/.test(r.source_court_id)) {
+                _projection.sourceCourtId=r.source_court_id;
+              }
+              GM._courtResolutions.push(_projection);
             });
             if (GM._courtResolutions.length > 40) GM._courtResolutions = GM._courtResolutions.slice(-40);
             _dbg('[sc1q·Q2] 持久化 ' + _q2Res.length + ' 条朝议决议进 GM._courtResolutions');
@@ -2538,16 +2611,7 @@
                 _cr = GM._courtResolutions.find(function(e){ return e && (e.status === 'pending' || e.status === 'stalled') && e.topic && (e.topic.indexOf(_ft) >= 0 || String(fb.topic).indexOf(e.topic.slice(0, 10)) >= 0); });
               }
               if (!_cr || (_cr.status !== 'pending' && _cr.status !== 'stalled')) return;
-              var _st = fb.status;
-              if (_st === 'resolved' || _st === 'completed' || _st === 'done') {
-                _cr.status = 'resolved'; _cr.resolvedTurn = GM.turn;
-                if (fb.note) _cr.followupNote = String(fb.note).slice(0, 80);
-                if (typeof addEB === 'function') addEB('朝议·落实', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || _cr.decision || '').slice(0, 40));
-              } else if (_st === 'stalled' || _st === 'obstructed' || _st === 'blocked') {
-                _cr.status = 'stalled'; _cr.lastUpdateTurn = GM.turn;
-                if (fb.note) _cr.followupNote = String(fb.note).slice(0, 80);
-                if (typeof addEB === 'function') addEB('朝议·梗阻', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || '').slice(0, 40));
-              }
+              _tmLandCourtFeedback(_cr,fb);
             });
           }
         } catch(_crfE) { _dbg('[sc1q·Q2 feedback] fail:', _crfE); }
@@ -2569,25 +2633,15 @@
 
         // ── 起义前兆（酝酿期） ──
         if (p1.revolt_precursor && Array.isArray(p1.revolt_precursor)) {
-          if (!Array.isArray(GM._revoltPrecursors)) GM._revoltPrecursors = [];
+          _tmEnsurePrecursorBook(GM);
           p1.revolt_precursor.forEach(function(pc) {
             if (!pc || !pc.class || !pc.indicator) return;
-            GM._revoltPrecursors.push({
-              turn: GM.turn, class: pc.class, region: pc.region || '',
-              indicator: pc.indicator, severity: pc.severity || 'mild',
-              detail: pc.detail || '', couldLeadTo: pc.couldLeadTo || ''
-            });
+            _tmAppendPrecursor(GM,pc);
             // 老前兆自动过期（>15 回合）
             GM._revoltPrecursors = GM._revoltPrecursors.filter(function(p){return GM.turn - p.turn < 15;});
             // 推动 unrestLevels 下降（对应阶层）
             var _cObj = (GM.classes||[]).find(function(c){return c.name === pc.class;});
-            if (_cObj) {
-              if (!_cObj.unrestLevels) _cObj.unrestLevels = { grievance: 60, petition: 70, strike: 80, revolt: 90 };
-              var _drop = pc.severity === 'critical' ? 10 : pc.severity === 'severe' ? 5 : 2;
-              _cObj.unrestLevels.grievance = Math.max(0, (_cObj.unrestLevels.grievance||60) - _drop);
-              if (pc.severity !== 'mild') _cObj.unrestLevels.petition = Math.max(0, (_cObj.unrestLevels.petition||70) - _drop * 0.7);
-              if (pc.severity === 'critical') _cObj.unrestLevels.revolt = Math.max(0, (_cObj.unrestLevels.revolt||90) - _drop * 0.5);
-            }
+            _tmApplyPrecursorLevel(_cObj,pc);
             var _indLbl = {famine:'饥荒',landConcentration:'土地兼并',heavyTax:'苛税',corvee:'繁役',officialCorruption:'吏治腐败',propheticOmen:'谶纬异象',secretSociety:'教门密谋'}[pc.indicator] || pc.indicator;
             addEB('\u524D\u5146', '\u3010' + (pc.region||'') + '\u3011' + pc.class + '——' + _indLbl + '(' + (pc.severity||'') + ')' + (pc.detail?'：' + pc.detail.slice(0,80):''));
           });
@@ -4229,16 +4283,7 @@
               GM._edictLifecycle.push(entry);
             }
             // 推进阶段
-            var stageEntry = {
-              turn: GM.turn,
-              stage: u.stage || 'execution',
-              progress: u.stageProgress || 0,
-              executor: u.executor || '',
-              executorEffectiveness: u.executorEffectiveness || 0.5,
-              resistanceDescription: u.resistanceDescription || '',
-              narrativeSnippet: u.narrativeSnippet || ''
-            };
-            entry.stages.push(stageEntry);
+            _tmAppendEdictStage(entry,u);
             if (u.reformPhase) entry.reformPhase = u.reformPhase;
             if (u.pilotRegion && !entry.pilotRegion) entry.pilotRegion = u.pilotRegion;
             if (Array.isArray(u.expansionRegions)) {

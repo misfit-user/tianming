@@ -1891,6 +1891,24 @@ export function createReconcile(deps) {
         var referee = global.TM && global.TM.Referee, api = referee && referee.PopulationLoss;
         return api && typeof api.land === 'function' ? api.land(row) : '减口落账没装上';
       } },
+    { flag:'_landOrderProgress', field:'commitment_update', label:'交办自报进展', code:'mixed-referee-order-batch',
+      fields:['order','actor','side','degree','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.OrderProgress;
+        return api && typeof api.land === 'function' ? api.land(row) : '交办进度落账没装上';
+      } },
+    { flag:'_landProjectProgress', field:'project_updates', label:'在办项目进度', code:'mixed-referee-project-batch',
+      fields:['project','side','degree','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.ProjectProgress;
+        return api && typeof api.land === 'function' ? api.land(row) : '在办项目落账没装上';
+      } },
+    { flag:'_landClassAlert', field:'class_alert_responses', label:'阶层警报答复', code:'mixed-referee-class-alert-batch',
+      fields:['classId','side','action','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.ClassAlert;
+        return api && typeof api.land === 'function' ? api.land(row) : '阶层警报落账没装上';
+      } },
     { flag:'_landClassDemand', field:'class_changes', label:'阶层补充诉求', code:'mixed-referee-class-demand-batch',
       fields:['classId','side','demand','reason','expected'],
       land:function(row) {
@@ -1908,6 +1926,18 @@ export function createReconcile(deps) {
       land:function(row) {
         var referee = global.TM && global.TM.Referee, writes = referee && referee.Writes;
         return writes && typeof writes.landRegionStatus === 'function' ? writes.landRegionStatus(row) : '地块状态落账没装上';
+      } },
+    { flag:'_landPartyAgenda', field:'party_agenda_shift', label:'党派议程', code:'mixed-referee-party-agenda-batch',
+      fields:['party','side','agenda','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.PartyAgenda;
+        return api && typeof api.land === 'function' ? api.land(row) : '党派议程落账没装上';
+      } },
+    { flag:'_landPartyBond', field:'party_relation_changes', label:'党派盟敌', code:'mixed-referee-party-bond-batch',
+      fields:['pair','side','relation','reason','expected'],
+      land:function(row) {
+        var referee = global.TM && global.TM.Referee, api = referee && referee.PartyBond;
+        return api && typeof api.land === 'function' ? api.land(row) : '党派盟敌落账没装上';
       } },
     { flag:'_landPartyFortune', field:'party_changes', label:'党派消长', code:'mixed-referee-party-fortune-batch',
       fields:['party','side','metric','direction','degree','reason','expected'],

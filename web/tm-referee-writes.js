@@ -591,6 +591,21 @@
     if (!p||p.error) return null;
     return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
   };
+  THINGS.orderProgress = function(ref) {
+    var api=Referee.OrderProgress, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.projectProgress = function(ref) {
+    var api=Referee.ProjectProgress, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.classAlert = function(ref) {
+    var api=Referee.ClassAlert, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
   THINGS.classDemand = function(ref) {
     var api=Referee.ClassDemand, p=api && api.view(ref);
     if (!p||p.error) return null;
@@ -606,6 +621,16 @@
     if (!p) return null;
     // 只供先看后写用；调卷回执仍是面向模型的文字，不输出内部实账。
     return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
+  };
+  THINGS.partyAgenda = function(ref) {
+    var api=Referee.PartyAgenda, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.partyBond = function(ref) {
+    var api=Referee.PartyBond, p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
   };
   THINGS.partyFortune = function(ref) {
     var api=Referee.PartyFortune, p=api && api.target(ref);

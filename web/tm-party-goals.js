@@ -440,7 +440,9 @@
     var status = obj.status || options.status || 'active';
     var linked = [];
     toArray(obj.linkedClasses || obj.classes || options.linkedClasses).forEach(function(v) { uniquePush(linked, typeof v === 'string' ? v : (v && (v.name || v.className || v.class))); });
-    linkedClassesForParty(source, party).forEach(function(v) { uniquePush(linked, v); });
+    // 裁判议程关联的是落笔当时已核过归属的阶层，不从后续读口静默追加别方的同名阶层。
+    if (!(obj.id && obj.source === 'referee-agenda' && obj.generatedFrom === 'referee-agenda' && kind === 'currentAgenda'))
+      linkedClassesForParty(source, party).forEach(function(v) { uniquePush(linked, v); });
     var goal = {
       id: obj.id || options.id || goalId(party && party.name, kind, text),
       party: (party && party.name) || options.party || '',
@@ -518,6 +520,11 @@
       toArray(slot.value).forEach(function(v) {
         var text = textOf(v);
         if (!text) return;
+        // 本条 currentAgenda 是裁判定期目标的镜像，不是新目标。否则每次读都会将期限顺延到「现在 + 6」。
+        if (slot.kind === 'currentAgenda' && rawGoals.some(function(g) {
+          return g && g.source === 'referee-agenda' && g.generatedFrom === 'referee-agenda' &&
+            g.kind === slot.kind && g.text === text;
+        })) return;
         rawGoals.push(Object.assign({}, (v && typeof v === 'object') ? v : { text: text }, { kind: slot.kind, source: 'legacy-' + slot.kind }));
       });
     });
@@ -1126,6 +1133,21 @@
   }
 
   TM.PartyGoals = {
+    // 只做同一套名号核对，不遍历来源不明的剧本后备册，也不触发目标正规化。
+    matchesPartyName: function(p, name) { return !!p && findParty({parties:[p]},name)===p; },
+    matchesClassName: function(c, name) { return !!c && classByName({classes:[c]},name)===c; },
+    // 只用于裁判核证。先认党册明列的社会基础；反查阶层的支持党时，本名优先，否则别名须唯一。
+    hasUniqueClassLink: function(root, party, cls) {
+      if (!party || !cls || !Array.isArray(root.parties)) return false;
+      if (linkedClassesForParty({classes:[],parties:[party]},party).indexOf(classNameOf(cls)) !== -1) return true;
+      return toArray(cls.supportingParties || cls.supporting_parties).some(function(entry) {
+        var name = partyNameFromSupportEntry(entry);
+        if (!name) return false;
+        var hits = root.parties.filter(function(p) { return p && p.name === name; });
+        if (!hits.length) hits = root.parties.filter(function(p) { return p && findParty({parties:[p]},name) === p; });
+        return hits.length === 1 && hits[0] === party;
+      });
+    },
     normalizeParty: normalizeParty,
     normalizeAll: normalizeAll,
     getActiveGoals: getActiveGoals,

@@ -2,10 +2,10 @@
   "version": 2,
   "source": "index.html",
   "generatedBy": "web/scripts/build-startup-phase-manifest.js",
-  "scriptCount": 516,
+  "scriptCount": 518,
   "phaseCounts": {
     "menu": 15,
-    "core": 140,
+    "core": 142,
     "world": 326,
     "optional": 35
   },
@@ -2205,7 +2205,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-referee-write-post-route.js",
+      "script": "tm-referee-write-project.js",
       "order": 100,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2220,8 +2220,38 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-ai-reply-retry.js",
+      "script": "tm-referee-write-order.js",
       "order": 101,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-referee-write-post-route.js",
+      "order": 102,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-ai-reply-retry.js",
+      "order": 103,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2238,7 +2268,7 @@
     },
     {
       "script": "tm-agent-flags.js",
-      "order": 102,
+      "order": 104,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2258,40 +2288,6 @@
     },
     {
       "script": "tm-memory-agent-tools.js",
-      "order": 103,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-memory-mode-bridge.js",
-      "order": 104,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-memory-steward.js",
       "order": 105,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2308,7 +2304,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-reflection-agent.js",
+      "script": "tm-memory-mode-bridge.js",
       "order": 106,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2325,7 +2321,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-edict-oversight.js",
+      "script": "tm-memory-steward.js",
       "order": 107,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2342,7 +2338,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-history-advisor.js",
+      "script": "tm-reflection-agent.js",
       "order": 108,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2359,8 +2355,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-change-queue.js",
+      "script": "tm-edict-oversight.js",
       "order": 109,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-history-advisor.js",
+      "order": 110,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-change-queue.js",
+      "order": 111,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2408,40 +2438,6 @@
     },
     {
       "script": "tm-start-world.js",
-      "order": 110,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-native-fiscal-adapter.js",
-      "order": 111,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-native-scope.js",
       "order": 112,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2458,7 +2454,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-native-fiscal-ui.js",
+      "script": "tm-native-fiscal-adapter.js",
       "order": 113,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2475,8 +2471,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-indices.js",
+      "script": "tm-native-scope.js",
       "order": 114,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-native-fiscal-ui.js",
+      "order": 115,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-indices.js",
+      "order": 116,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2534,7 +2564,7 @@
     },
     {
       "script": "tm-ai-result-contract.js",
-      "order": 115,
+      "order": 117,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2551,7 +2581,7 @@
     },
     {
       "script": "tm-world.js",
-      "order": 116,
+      "order": 118,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2581,7 +2611,7 @@
     },
     {
       "script": "tm-memorials.js",
-      "order": 117,
+      "order": 119,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2623,7 +2653,7 @@
     },
     {
       "script": "tm-person.js",
-      "order": 118,
+      "order": 120,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2640,7 +2670,7 @@
     },
     {
       "script": "tm-wendui.js",
-      "order": 119,
+      "order": 121,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2737,7 +2767,7 @@
     },
     {
       "script": "tm-wendui-persona-views.js",
-      "order": 120,
+      "order": 122,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2777,7 +2807,7 @@
     },
     {
       "script": "tm-wendui-prison.js",
-      "order": 121,
+      "order": 123,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2794,40 +2824,6 @@
     },
     {
       "script": "tm-power-lines.js",
-      "order": 122,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-office-holder-state.js",
-      "order": 123,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-faction-offices.js",
       "order": 124,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2844,7 +2840,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-office-action-evidence.js",
+      "script": "tm-office-holder-state.js",
       "order": 125,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -2861,8 +2857,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-office-system.js",
+      "script": "tm-faction-offices.js",
       "order": 126,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-office-action-evidence.js",
+      "order": 127,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-office-system.js",
+      "order": 128,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2977,7 +3007,7 @@
     },
     {
       "script": "tm-region-magnate.js",
-      "order": 127,
+      "order": 129,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -2997,7 +3027,7 @@
     },
     {
       "script": "tm-era-language-pack.js",
-      "order": 128,
+      "order": 130,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3016,7 +3046,7 @@
     },
     {
       "script": "tm-ai-narrative-guards.js",
-      "order": 129,
+      "order": 131,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3034,7 +3064,7 @@
     },
     {
       "script": "tm-office-fallback.js",
-      "order": 130,
+      "order": 132,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3051,7 +3081,7 @@
     },
     {
       "script": "tm-office-runtime.js",
-      "order": 131,
+      "order": 133,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3125,7 +3155,7 @@
     },
     {
       "script": "tm-office-runtime-summary-appoint.js",
-      "order": 132,
+      "order": 134,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3152,7 +3182,7 @@
     },
     {
       "script": "tm-office-panel.js",
-      "order": 133,
+      "order": 135,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3206,7 +3236,7 @@
     },
     {
       "script": "tm-office-flags.js",
-      "order": 134,
+      "order": 136,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3224,7 +3254,7 @@
     },
     {
       "script": "tm-office-powermap.js",
-      "order": 135,
+      "order": 137,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3243,7 +3273,7 @@
     },
     {
       "script": "tm-office-dutystate.js",
-      "order": 136,
+      "order": 138,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3263,7 +3293,7 @@
     },
     {
       "script": "tm-office-authority.js",
-      "order": 137,
+      "order": 139,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3280,7 +3310,7 @@
     },
     {
       "script": "tm-office-creation.js",
-      "order": 138,
+      "order": 140,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3297,7 +3327,7 @@
     },
     {
       "script": "tm-office-reform.js",
-      "order": 139,
+      "order": 141,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3318,7 +3348,7 @@
     },
     {
       "script": "tm-social-formation.js",
-      "order": 140,
+      "order": 142,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3335,7 +3365,7 @@
     },
     {
       "script": "tm-agent-world-editor.js",
-      "order": 141,
+      "order": 143,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3352,7 +3382,7 @@
     },
     {
       "script": "tm-office-charter.js",
-      "order": 142,
+      "order": 144,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3370,7 +3400,7 @@
     },
     {
       "script": "tm-office-recall-agent.js",
-      "order": 143,
+      "order": 145,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3388,7 +3418,7 @@
     },
     {
       "script": "tm-npc-engine.js",
-      "order": 144,
+      "order": 146,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3412,7 +3442,7 @@
     },
     {
       "script": "tm-npc-action-ledger.js",
-      "order": 145,
+      "order": 147,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3430,7 +3460,7 @@
     },
     {
       "script": "tm-npc-decision.js",
-      "order": 146,
+      "order": 148,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3550,7 +3580,7 @@
     },
     {
       "script": "tm-npc-decision-ai-driven.js",
-      "order": 147,
+      "order": 149,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3608,40 +3638,6 @@
     },
     {
       "script": "tm-office-tenure.js",
-      "order": 148,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-political-actions.js",
-      "order": 149,
-      "phase": "core",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-npc-daily-activities.js",
       "order": 150,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -3658,7 +3654,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-npc-local-ai.js",
+      "script": "tm-political-actions.js",
       "order": 151,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -3675,7 +3671,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-npc-daily-ui.js",
+      "script": "tm-npc-daily-activities.js",
       "order": 152,
       "phase": "core",
       "loadPolicy": "eager-ordered",
@@ -3692,8 +3688,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-promotion.js",
+      "script": "tm-npc-local-ai.js",
       "order": 153,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-npc-daily-ui.js",
+      "order": 154,
+      "phase": "core",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-promotion.js",
+      "order": 155,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3710,7 +3740,7 @@
     },
     {
       "script": "tm-gongming.js",
-      "order": 154,
+      "order": 156,
       "phase": "core",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3727,7 +3757,7 @@
     },
     {
       "script": "tm-launch.js",
-      "order": 155,
+      "order": 157,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3797,7 +3827,7 @@
     },
     {
       "script": "tm-player-settings.js",
-      "order": 156,
+      "order": 158,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3836,7 +3866,7 @@
     },
     {
       "script": "tm-player-core.js",
-      "order": 157,
+      "order": 159,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -3939,7 +3969,7 @@
     },
     {
       "script": "tm-hongyan-office.js",
-      "order": 158,
+      "order": 160,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4036,7 +4066,7 @@
     },
     {
       "script": "tm-game-ui-shell.js",
-      "order": 159,
+      "order": 161,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4054,7 +4084,7 @@
     },
     {
       "script": "tm-hongyan-edict-ui.js",
-      "order": 160,
+      "order": 162,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4080,7 +4110,7 @@
     },
     {
       "script": "tm-game-loop.js",
-      "order": 161,
+      "order": 163,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4123,7 +4153,7 @@
     },
     {
       "script": "tm-game-loop-wentian-hardchange.js",
-      "order": 162,
+      "order": 164,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4202,7 +4232,7 @@
     },
     {
       "script": "tm-map-system.js",
-      "order": 163,
+      "order": 165,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4292,7 +4322,7 @@
     },
     {
       "script": "tm-map-locations.js",
-      "order": 164,
+      "order": 166,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4309,7 +4339,7 @@
     },
     {
       "script": "tm-dynamic-systems.js",
-      "order": 165,
+      "order": 167,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4340,7 +4370,7 @@
     },
     {
       "script": "tm-save-manager.js",
-      "order": 166,
+      "order": 168,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4389,7 +4419,7 @@
     },
     {
       "script": "tm-resume-point.js",
-      "order": 167,
+      "order": 169,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4406,7 +4436,7 @@
     },
     {
       "script": "tm-help-social.js",
-      "order": 168,
+      "order": 170,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4445,7 +4475,7 @@
     },
     {
       "script": "tm-economy.js",
-      "order": 169,
+      "order": 171,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4478,7 +4508,7 @@
     },
     {
       "script": "tm-military.js",
-      "order": 170,
+      "order": 172,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4541,7 +4571,7 @@
     },
     {
       "script": "tm-battle-contract.js",
-      "order": 171,
+      "order": 173,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4558,7 +4588,7 @@
     },
     {
       "script": "tm-vassal-ledger.js",
-      "order": 172,
+      "order": 174,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4573,7 +4603,7 @@
     },
     {
       "script": "tm-feudal.js",
-      "order": 173,
+      "order": 175,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4625,7 +4655,7 @@
     },
     {
       "script": "tm-feudal-warfare.js",
-      "order": 174,
+      "order": 176,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4651,7 +4681,7 @@
     },
     {
       "script": "tm-event-system.js",
-      "order": 175,
+      "order": 177,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4669,7 +4699,7 @@
     },
     {
       "script": "tm-storage.js",
-      "order": 176,
+      "order": 178,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4687,7 +4717,7 @@
     },
     {
       "script": "tm-endturn-helpers.js",
-      "order": 177,
+      "order": 179,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4744,7 +4774,7 @@
     },
     {
       "script": "tm-border-risk.js",
-      "order": 178,
+      "order": 180,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4761,7 +4791,7 @@
     },
     {
       "script": "tm-border-invasion.js",
-      "order": 179,
+      "order": 181,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4778,7 +4808,7 @@
     },
     {
       "script": "tm-coastal-raid.js",
-      "order": 180,
+      "order": 182,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4795,7 +4825,7 @@
     },
     {
       "script": "tm-office-vacancy.js",
-      "order": 181,
+      "order": 183,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4812,7 +4842,7 @@
     },
     {
       "script": "tm-custom-build-agent.js",
-      "order": 182,
+      "order": 184,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4830,7 +4860,7 @@
     },
     {
       "script": "tm-building-orders.js",
-      "order": 183,
+      "order": 185,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4845,7 +4875,7 @@
     },
     {
       "script": "tm-endturn-province.js",
-      "order": 184,
+      "order": 186,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4902,7 +4932,7 @@
     },
     {
       "script": "tm-endturn-qiaozhi.js",
-      "order": 185,
+      "order": 187,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4922,7 +4952,7 @@
     },
     {
       "script": "tm-ai-apply-deaths.js",
-      "order": 186,
+      "order": 188,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4940,7 +4970,7 @@
     },
     {
       "script": "tm-sidebar-ui.js",
-      "order": 187,
+      "order": 189,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -4975,7 +5005,7 @@
     },
     {
       "script": "tm-renwu-ui.js",
-      "order": 188,
+      "order": 190,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5017,7 +5047,7 @@
     },
     {
       "script": "tm-shiji-qiju-ui.js",
-      "order": 189,
+      "order": 191,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5065,7 +5095,7 @@
     },
     {
       "script": "tm-court-meter.js",
-      "order": 190,
+      "order": 192,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5091,7 +5121,7 @@
     },
     {
       "script": "tm-conspiracy.js",
-      "order": 191,
+      "order": 193,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5108,7 +5138,7 @@
     },
     {
       "script": "tm-globalrules.js",
-      "order": 192,
+      "order": 194,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5126,40 +5156,6 @@
     },
     {
       "script": "tm-dianzhang.js",
-      "order": 193,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-world-digest.js",
-      "order": 194,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "WorldDigest"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-benji.js",
       "order": 195,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5176,8 +5172,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-world-reactors.js",
+      "script": "tm-world-digest.js",
       "order": 196,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "WorldDigest"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-benji.js",
+      "order": 197,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-world-reactors.js",
+      "order": 198,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5194,7 +5224,7 @@
     },
     {
       "script": "tm-endturn-systems.js",
-      "order": 197,
+      "order": 199,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5211,7 +5241,7 @@
     },
     {
       "script": "tm-endturn-ai-helpers.js",
-      "order": 198,
+      "order": 200,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5239,7 +5269,7 @@
     },
     {
       "script": "tm-endturn-ai-context.js",
-      "order": 199,
+      "order": 201,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5256,7 +5286,7 @@
     },
     {
       "script": "tm-history-events.js",
-      "order": 200,
+      "order": 202,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5293,7 +5323,7 @@
     },
     {
       "script": "tm-tianji.js",
-      "order": 201,
+      "order": 203,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5310,7 +5340,7 @@
     },
     {
       "script": "tm-junqing-brief.js",
-      "order": 202,
+      "order": 204,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5327,7 +5357,7 @@
     },
     {
       "script": "tm-xinjun-observe.js",
-      "order": 203,
+      "order": 205,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5344,7 +5374,7 @@
     },
     {
       "script": "tm-post-turn-jobs.js",
-      "order": 204,
+      "order": 206,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5386,7 +5416,7 @@
     },
     {
       "script": "tm-arcs.js",
-      "order": 205,
+      "order": 207,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5407,7 +5437,7 @@
     },
     {
       "script": "tm-memory-anchors.js",
-      "order": 206,
+      "order": 208,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5431,7 +5461,7 @@
     },
     {
       "script": "tm-chronicle-system.js",
-      "order": 207,
+      "order": 209,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5459,7 +5489,7 @@
     },
     {
       "script": "tm-number-parser.js",
-      "order": 208,
+      "order": 210,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5476,7 +5506,7 @@
     },
     {
       "script": "tm-endturn-edict.js",
-      "order": 209,
+      "order": 211,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5510,7 +5540,7 @@
     },
     {
       "script": "tm-ai-planning.js",
-      "order": 210,
+      "order": 212,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5534,7 +5564,7 @@
     },
     {
       "script": "tm-endturn-prep.js",
-      "order": 211,
+      "order": 213,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5561,7 +5591,7 @@
     },
     {
       "script": "tm-class-engine.js",
-      "order": 212,
+      "order": 214,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5579,7 +5609,7 @@
     },
     {
       "script": "tm-minxin-ledger.js",
-      "order": 213,
+      "order": 215,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5597,7 +5627,7 @@
     },
     {
       "script": "tm-class-minxin-bridge.js",
-      "order": 214,
+      "order": 216,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5614,7 +5644,7 @@
     },
     {
       "script": "tm-party-goals.js",
-      "order": 215,
+      "order": 217,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5631,7 +5661,7 @@
     },
     {
       "script": "tm-party-class-tuning.js",
-      "order": 216,
+      "order": 218,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5649,7 +5679,7 @@
     },
     {
       "script": "tm-party-class-ecology.js",
-      "order": 217,
+      "order": 219,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5667,7 +5697,7 @@
     },
     {
       "script": "tm-social-political-signals.js",
-      "order": 218,
+      "order": 220,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5685,7 +5715,7 @@
     },
     {
       "script": "tm-player-action-signals.js",
-      "order": 219,
+      "order": 221,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5702,7 +5732,7 @@
     },
     {
       "script": "tm-class-character-relations.js",
-      "order": 220,
+      "order": 222,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5719,7 +5749,7 @@
     },
     {
       "script": "tm-minxin-pressure-actions.js",
-      "order": 221,
+      "order": 223,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5737,7 +5767,7 @@
     },
     {
       "script": "tm-minxin-commitment-tracker.js",
-      "order": 222,
+      "order": 224,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5755,7 +5785,7 @@
     },
     {
       "script": "tm-minxin-responsibility-chain.js",
-      "order": 223,
+      "order": 225,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5773,7 +5803,7 @@
     },
     {
       "script": "tm-minxin-hard-links.js",
-      "order": 224,
+      "order": 226,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5791,7 +5821,7 @@
     },
     {
       "script": "tm-minxin-hard-link-consumers.js",
-      "order": 225,
+      "order": 227,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -5809,40 +5839,6 @@
     },
     {
       "script": "tm-party-class-actors.js",
-      "order": 226,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-party-class-action-scheduler.js",
-      "order": 227,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-party-class-llm-calibrator.js",
       "order": 228,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5859,7 +5855,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-record-specs.js",
+      "script": "tm-party-class-action-scheduler.js",
       "order": 229,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5876,7 +5872,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-prompt.js",
+      "script": "tm-party-class-llm-calibrator.js",
       "order": 230,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5893,13 +5889,15 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-ai-sc1-budget.js",
+      "script": "tm-endturn-record-specs.js",
       "order": 231,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
-      "provides": [],
+      "provides": [
+        "TM"
+      ],
       "consumes": [],
       "dependsOn": [],
       "mustLoadBefore": [],
@@ -5908,7 +5906,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-ai.js",
+      "script": "tm-endturn-prompt.js",
       "order": 232,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5925,15 +5923,13 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-war-events.js",
+      "script": "tm-endturn-ai-sc1-budget.js",
       "order": 233,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
+      "provides": [],
       "consumes": [],
       "dependsOn": [],
       "mustLoadBefore": [],
@@ -5942,7 +5938,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-apply.js",
+      "script": "tm-endturn-ai.js",
       "order": 234,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5959,7 +5955,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-apply-stages.js",
+      "script": "tm-faction-war-events.js",
       "order": 235,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5976,7 +5972,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-followup-helpers.js",
+      "script": "tm-endturn-apply.js",
       "order": 236,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -5993,7 +5989,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-followup.js",
+      "script": "tm-endturn-apply-stages.js",
       "order": 237,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6010,7 +6006,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-record.js",
+      "script": "tm-endturn-followup-helpers.js",
       "order": 238,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6027,14 +6023,14 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-ai-infer.js",
+      "script": "tm-endturn-followup.js",
       "order": 239,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
-        "_endTurn_aiInfer"
+        "TM"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -6044,7 +6040,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-reliability.js",
+      "script": "tm-endturn-record.js",
       "order": 240,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6061,14 +6057,14 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-recovery-vault.js",
+      "script": "tm-endturn-ai-infer.js",
       "order": 241,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
-        "TM"
+        "_endTurn_aiInfer"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -6078,7 +6074,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-response-recovery.js",
+      "script": "tm-endturn-reliability.js",
       "order": 242,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6095,7 +6091,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-turn-recorder.js",
+      "script": "tm-endturn-recovery-vault.js",
       "order": 243,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6112,7 +6108,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-save-reconcile.js",
+      "script": "tm-endturn-response-recovery.js",
       "order": 244,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6129,8 +6125,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-core.js",
+      "script": "tm-turn-recorder.js",
       "order": 245,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-endturn-save-reconcile.js",
+      "order": 246,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-endturn-core.js",
+      "order": 247,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6174,7 +6204,7 @@
     },
     {
       "script": "tm-endturn-pipeline-types.js",
-      "order": 246,
+      "order": 248,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6189,7 +6219,7 @@
     },
     {
       "script": "tm-endturn-mode-contract.js",
-      "order": 247,
+      "order": 249,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6206,7 +6236,7 @@
     },
     {
       "script": "tm-endturn-timing-ledger.js",
-      "order": 248,
+      "order": 250,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6224,40 +6254,6 @@
     },
     {
       "script": "tm-endturn-pipeline-executor.js",
-      "order": 249,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-endturn-validity.js",
-      "order": 250,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-endturn-pipeline-steps.js",
       "order": 251,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6274,7 +6270,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-agent-mode.js",
+      "script": "tm-endturn-validity.js",
       "order": 252,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6291,7 +6287,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-agent-read-tools.js",
+      "script": "tm-endturn-pipeline-steps.js",
       "order": 253,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6308,7 +6304,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-wentian-agent.js",
+      "script": "tm-endturn-agent-mode.js",
       "order": 254,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6325,7 +6321,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-agent-write-tools.js",
+      "script": "tm-endturn-agent-read-tools.js",
       "order": 255,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6342,7 +6338,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-agent-depth-tools.js",
+      "script": "tm-wentian-agent.js",
       "order": 256,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6359,7 +6355,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-agent-intent-plan.js",
+      "script": "tm-endturn-agent-write-tools.js",
       "order": 257,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6376,8 +6372,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-endturn-shiji-compose.js",
+      "script": "tm-endturn-agent-depth-tools.js",
       "order": 258,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-endturn-agent-intent-plan.js",
+      "order": 259,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-endturn-shiji-compose.js",
+      "order": 260,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6400,7 +6430,7 @@
     },
     {
       "script": "tm-endturn-render.js",
-      "order": 259,
+      "order": 261,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6430,7 +6460,7 @@
     },
     {
       "script": "tm-endturn-progress.js",
-      "order": 260,
+      "order": 262,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6450,7 +6480,7 @@
     },
     {
       "script": "tm-endturn-loading.js",
-      "order": 261,
+      "order": 263,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6465,7 +6495,7 @@
     },
     {
       "script": "tm-theme-font.js",
-      "order": 262,
+      "order": 264,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6490,7 +6520,7 @@
     },
     {
       "script": "libs/polygon-clipping-0.15.7.min.js",
-      "order": 263,
+      "order": 265,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6505,40 +6535,6 @@
     },
     {
       "script": "tm-map-workbench.js",
-      "order": 264,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-map-workbench-client.js",
-      "order": 265,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-start-compiler.js",
       "order": 266,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6555,13 +6551,15 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-start-preparation-document.js",
+      "script": "tm-map-workbench-client.js",
       "order": 267,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
-      "provides": [],
+      "provides": [
+        "TM"
+      ],
       "consumes": [],
       "dependsOn": [],
       "mustLoadBefore": [],
@@ -6570,7 +6568,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-start-preparation.js",
+      "script": "tm-start-compiler.js",
       "order": 268,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6587,15 +6585,13 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-start-commit.js",
+      "script": "tm-start-preparation-document.js",
       "order": 269,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
+      "provides": [],
       "consumes": [],
       "dependsOn": [],
       "mustLoadBefore": [],
@@ -6604,7 +6600,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-start-selector.js",
+      "script": "tm-start-preparation.js",
       "order": 270,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -6621,8 +6617,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-patches.js",
+      "script": "tm-start-commit.js",
       "order": 271,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-start-selector.js",
+      "order": 272,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-patches.js",
+      "order": 273,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6698,7 +6728,7 @@
     },
     {
       "script": "tm-patches-start.js",
-      "order": 272,
+      "order": 274,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6759,7 +6789,7 @@
     },
     {
       "script": "tm-military-ui.js",
-      "order": 273,
+      "order": 275,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6781,7 +6811,7 @@
     },
     {
       "script": "tm-world-view.js",
-      "order": 274,
+      "order": 276,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6802,7 +6832,7 @@
     },
     {
       "script": "editor-details.js",
-      "order": 275,
+      "order": 277,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6836,7 +6866,7 @@
     },
     {
       "script": "tm-three-systems-ext.js",
-      "order": 276,
+      "order": 278,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6858,7 +6888,7 @@
     },
     {
       "script": "tm-army-units.js",
-      "order": 277,
+      "order": 279,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6875,7 +6905,7 @@
     },
     {
       "script": "tm-armory.js",
-      "order": 278,
+      "order": 280,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6892,7 +6922,7 @@
     },
     {
       "script": "tm-battle-adapter.js",
-      "order": 279,
+      "order": 281,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6909,7 +6939,7 @@
     },
     {
       "script": "tm-battle-embed.js",
-      "order": 280,
+      "order": 282,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6926,7 +6956,7 @@
     },
     {
       "script": "tm-battle-resolve.js",
-      "order": 281,
+      "order": 283,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6943,7 +6973,7 @@
     },
     {
       "script": "tm-battle-turn.js",
-      "order": 282,
+      "order": 284,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -6962,40 +6992,6 @@
     },
     {
       "script": "tm-faction-paradigm.js",
-      "order": 283,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-faction-personality.js",
-      "order": 284,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-faction-npc-settings.js",
       "order": 285,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7012,7 +7008,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-news-bridge.js",
+      "script": "tm-faction-personality.js",
       "order": 286,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7029,8 +7025,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-action-engine.js",
+      "script": "tm-faction-npc-settings.js",
       "order": 287,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-faction-npc-news-bridge.js",
+      "order": 288,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-faction-action-engine.js",
+      "order": 289,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7048,40 +7078,6 @@
     },
     {
       "script": "tm-faction-goal-stack.js",
-      "order": 288,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-faction-npc-intervention.js",
-      "order": 289,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-faction-npc-llm-enrich.js",
       "order": 290,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7098,7 +7094,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-llm-decision.js",
+      "script": "tm-faction-npc-intervention.js",
       "order": 291,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7115,7 +7111,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-diplomacy.js",
+      "script": "tm-faction-npc-llm-enrich.js",
       "order": 292,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7132,7 +7128,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-negotiation.js",
+      "script": "tm-faction-npc-llm-decision.js",
       "order": 293,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7149,7 +7145,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-in-turn-driver.js",
+      "script": "tm-faction-diplomacy.js",
       "order": 294,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7166,7 +7162,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-dispatcher.js",
+      "script": "tm-negotiation.js",
       "order": 295,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7183,7 +7179,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-index.js",
+      "script": "tm-faction-npc-in-turn-driver.js",
       "order": 296,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7200,7 +7196,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-derived-health.js",
+      "script": "tm-faction-npc-dispatcher.js",
       "order": 297,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7217,7 +7213,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-derived-economy.js",
+      "script": "tm-faction-index.js",
       "order": 298,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7234,7 +7230,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-derived-cohesion.js",
+      "script": "tm-faction-derived-health.js",
       "order": 299,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7251,7 +7247,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-derived-strength.js",
+      "script": "tm-faction-derived-economy.js",
       "order": 300,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7268,7 +7264,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-memorial.js",
+      "script": "tm-faction-derived-cohesion.js",
       "order": 301,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7285,7 +7281,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-edict.js",
+      "script": "tm-faction-derived-strength.js",
       "order": 302,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7302,7 +7298,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-chaoyi.js",
+      "script": "tm-faction-npc-memorial.js",
       "order": 303,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7319,7 +7315,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-office.js",
+      "script": "tm-faction-npc-edict.js",
       "order": 304,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7336,7 +7332,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-npc-guoku.js",
+      "script": "tm-faction-npc-chaoyi.js",
       "order": 305,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7353,7 +7349,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-faction-membership.js",
+      "script": "tm-faction-npc-office.js",
       "order": 306,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -7370,8 +7366,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-three-systems-ui.js",
+      "script": "tm-faction-npc-guoku.js",
       "order": 307,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-faction-membership.js",
+      "order": 308,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-three-systems-ui.js",
+      "order": 309,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7417,7 +7447,7 @@
     },
     {
       "script": "tm-char-arcs.js",
-      "order": 308,
+      "order": 310,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7437,7 +7467,7 @@
     },
     {
       "script": "tm-keju-learning-traits.js",
-      "order": 309,
+      "order": 311,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7454,7 +7484,7 @@
     },
     {
       "script": "tm-keju-tier.js",
-      "order": 310,
+      "order": 312,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7479,7 +7509,7 @@
     },
     {
       "script": "tm-keju-presets.js",
-      "order": 311,
+      "order": 313,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7499,7 +7529,7 @@
     },
     {
       "script": "tm-keju-paradigm-presets.js",
-      "order": 312,
+      "order": 314,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7518,7 +7548,7 @@
     },
     {
       "script": "tm-keju-paradigm.js",
-      "order": 313,
+      "order": 315,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7546,7 +7576,7 @@
     },
     {
       "script": "tm-keju-reform-llm.js",
-      "order": 314,
+      "order": 316,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7602,7 +7632,7 @@
     },
     {
       "script": "tm-keju-paradigm-panel-render.js",
-      "order": 315,
+      "order": 317,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7623,7 +7653,7 @@
     },
     {
       "script": "tm-keju-paradigm-panel.js",
-      "order": 316,
+      "order": 318,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7680,7 +7710,7 @@
     },
     {
       "script": "tm-keju-topic-router.js",
-      "order": 317,
+      "order": 319,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7700,7 +7730,7 @@
     },
     {
       "script": "tm-keju-examiner-view.js",
-      "order": 318,
+      "order": 320,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7718,7 +7748,7 @@
     },
     {
       "script": "tm-keju-tension.js",
-      "order": 319,
+      "order": 321,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7740,7 +7770,7 @@
     },
     {
       "script": "tm-keju-corruption.js",
-      "order": 320,
+      "order": 322,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7759,7 +7789,7 @@
     },
     {
       "script": "tm-keju-question-ui.js",
-      "order": 321,
+      "order": 323,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7782,7 +7812,7 @@
     },
     {
       "script": "tm-keju-budget-ui.js",
-      "order": 322,
+      "order": 324,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7799,7 +7829,7 @@
     },
     {
       "script": "tm-keju-dianshi-events.js",
-      "order": 323,
+      "order": 325,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7821,7 +7851,7 @@
     },
     {
       "script": "tm-keju-mentor.js",
-      "order": 324,
+      "order": 326,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7843,7 +7873,7 @@
     },
     {
       "script": "tm-keju-disciple-graph.js",
-      "order": 325,
+      "order": 327,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7867,7 +7897,7 @@
     },
     {
       "script": "tm-keju-disciple-memorial.js",
-      "order": 326,
+      "order": 328,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7888,7 +7918,7 @@
     },
     {
       "script": "tm-keju-cohort-meet.js",
-      "order": 327,
+      "order": 329,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7907,7 +7937,7 @@
     },
     {
       "script": "tm-keju-yanguan-attribution.js",
-      "order": 328,
+      "order": 330,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7926,7 +7956,7 @@
     },
     {
       "script": "tm-keju-yanguan-qingyi.js",
-      "order": 329,
+      "order": 331,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7945,7 +7975,7 @@
     },
     {
       "script": "tm-keju-reform-memorial.js",
-      "order": 330,
+      "order": 332,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -7965,7 +7995,7 @@
     },
     {
       "script": "tm-keju-reform-evolution.js",
-      "order": 331,
+      "order": 333,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8006,7 +8036,7 @@
     },
     {
       "script": "tm-keju-reform-presets-history.js",
-      "order": 332,
+      "order": 334,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8027,7 +8057,7 @@
     },
     {
       "script": "tm-keju-special-exams.js",
-      "order": 333,
+      "order": 335,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8051,7 +8081,7 @@
     },
     {
       "script": "tm-keju-scandal.js",
-      "order": 334,
+      "order": 336,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8074,7 +8104,7 @@
     },
     {
       "script": "tm-keju-event-hooks.js",
-      "order": 335,
+      "order": 337,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8099,7 +8129,7 @@
     },
     {
       "script": "tm-keju-enke-player-initiative.js",
-      "order": 336,
+      "order": 338,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8129,7 +8159,7 @@
     },
     {
       "script": "tm-keju-enke.js",
-      "order": 337,
+      "order": 339,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8185,7 +8215,7 @@
     },
     {
       "script": "tm-keju-wuju.js",
-      "order": 338,
+      "order": 340,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8252,7 +8282,7 @@
     },
     {
       "script": "tm-keju-tongzi.js",
-      "order": 339,
+      "order": 341,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8308,7 +8338,7 @@
     },
     {
       "script": "tm-keju-school-network.js",
-      "order": 340,
+      "order": 342,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8372,7 +8402,7 @@
     },
     {
       "script": "tm-keju-reform-rollback.js",
-      "order": 341,
+      "order": 343,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8399,7 +8429,7 @@
     },
     {
       "script": "tm-keju-reformer-bio.js",
-      "order": 342,
+      "order": 344,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8433,7 +8463,7 @@
     },
     {
       "script": "tm-keju-reform-apply.js",
-      "order": 343,
+      "order": 345,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8473,7 +8503,7 @@
     },
     {
       "script": "tm-keju-allocation.js",
-      "order": 344,
+      "order": 346,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8496,7 +8526,7 @@
     },
     {
       "script": "tm-keju-activation.js",
-      "order": 345,
+      "order": 347,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8516,7 +8546,7 @@
     },
     {
       "script": "tm-keju-indicators.js",
-      "order": 346,
+      "order": 348,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8539,7 +8569,7 @@
     },
     {
       "script": "tm-keju.js",
-      "order": 347,
+      "order": 349,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8596,7 +8626,7 @@
     },
     {
       "script": "tm-chaoyi.js",
-      "order": 348,
+      "order": 350,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8645,7 +8675,7 @@
     },
     {
       "script": "tm-official-scenario-seeder.js",
-      "order": 349,
+      "order": 351,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8662,7 +8692,7 @@
     },
     {
       "script": "tm-electron.js",
-      "order": 350,
+      "order": 352,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8700,7 +8730,7 @@
     },
     {
       "script": "tm-keju-runtime.js",
-      "order": 351,
+      "order": 353,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8763,7 +8793,7 @@
     },
     {
       "script": "tm-keju-runtime-keyi.js",
-      "order": 352,
+      "order": 354,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8835,7 +8865,7 @@
     },
     {
       "script": "tm-chaoyi-tinyi.js",
-      "order": 353,
+      "order": 355,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8883,7 +8913,7 @@
     },
     {
       "script": "tm-chaoyi-yuqian.js",
-      "order": 354,
+      "order": 356,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8922,7 +8952,7 @@
     },
     {
       "script": "tm-chaoyi-changchao-adapter.js",
-      "order": 355,
+      "order": 357,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -8968,7 +8998,7 @@
     },
     {
       "script": "tm-chaoyi-changchao.js",
-      "order": 356,
+      "order": 358,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9072,7 +9102,7 @@
     },
     {
       "script": "tm-chaoyi-changchao-flows.js",
-      "order": 357,
+      "order": 359,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9120,7 +9150,7 @@
     },
     {
       "script": "tm-tinyi-v3-persona.js",
-      "order": 358,
+      "order": 360,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9209,7 +9239,7 @@
     },
     {
       "script": "tm-tinyi-v3.js",
-      "order": 359,
+      "order": 361,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9349,7 +9379,7 @@
     },
     {
       "script": "tm-tinyi-v3-edict-personnel.js",
-      "order": 360,
+      "order": 362,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9418,7 +9448,7 @@
     },
     {
       "script": "tm-tinyi-v3-parties.js",
-      "order": 361,
+      "order": 363,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9504,7 +9534,7 @@
     },
     {
       "script": "tm-char-autogen.js",
-      "order": 362,
+      "order": 364,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9534,7 +9564,7 @@
     },
     {
       "script": "tm-bgm-config.js",
-      "order": 363,
+      "order": 365,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9554,7 +9584,7 @@
     },
     {
       "script": "tm-audio-theme.js",
-      "order": 364,
+      "order": 366,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9585,7 +9615,7 @@
     },
     {
       "script": "tm-save-stable-id-migration.js",
-      "order": 365,
+      "order": 367,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9610,7 +9640,7 @@
     },
     {
       "script": "tm-save-world-validation.js",
-      "order": 366,
+      "order": 368,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9634,7 +9664,7 @@
     },
     {
       "script": "tm-save-lifecycle.js",
-      "order": 367,
+      "order": 369,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9759,7 +9789,7 @@
     },
     {
       "script": "tm-save-close-flush.js",
-      "order": 368,
+      "order": 370,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9778,7 +9808,7 @@
     },
     {
       "script": "tm-office-editor.js",
-      "order": 369,
+      "order": 371,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9855,7 +9885,7 @@
     },
     {
       "script": "tm-topbar-vars.js",
-      "order": 370,
+      "order": 372,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9926,7 +9956,7 @@
     },
     {
       "script": "tm-shell-extras.js",
-      "order": 371,
+      "order": 373,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9949,7 +9979,7 @@
     },
     {
       "script": "tm-houguong.js",
-      "order": 372,
+      "order": 374,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -9967,7 +9997,7 @@
     },
     {
       "script": "tm-shizheng-panel.js",
-      "order": 373,
+      "order": 375,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10012,7 +10042,7 @@
     },
     {
       "script": "tm-corruption-engine.js",
-      "order": 374,
+      "order": 376,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10029,7 +10059,7 @@
     },
     {
       "script": "tm-corruption-cases.js",
-      "order": 375,
+      "order": 377,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10044,7 +10074,7 @@
     },
     {
       "script": "tm-corruption-extras.js",
-      "order": 376,
+      "order": 378,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10062,7 +10092,7 @@
     },
     {
       "script": "tm-lizhi-panel.js",
-      "order": 377,
+      "order": 379,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10111,7 +10141,7 @@
     },
     {
       "script": "tm-guoku-engine.js",
-      "order": 378,
+      "order": 380,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10128,7 +10158,7 @@
     },
     {
       "script": "tm-guoku-panel.js",
-      "order": 379,
+      "order": 381,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10184,7 +10214,7 @@
     },
     {
       "script": "tm-neitang-engine.js",
-      "order": 380,
+      "order": 382,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10201,7 +10231,7 @@
     },
     {
       "script": "tm-neitang-panel.js",
-      "order": 381,
+      "order": 383,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10234,7 +10264,7 @@
     },
     {
       "script": "tm-char-economy-engine.js",
-      "order": 382,
+      "order": 384,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10251,7 +10281,7 @@
     },
     {
       "script": "tm-char-historical-profiles.js",
-      "order": 383,
+      "order": 385,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10272,40 +10302,6 @@
     },
     {
       "script": "tm-char-historical-wave-01.js",
-      "order": 384,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "HISTORICAL_CHAR_PROFILES"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-char-historical-wave-02.js",
-      "order": 385,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "HISTORICAL_CHAR_PROFILES"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-char-historical-wave-03.js",
       "order": 386,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10322,7 +10318,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-04.js",
+      "script": "tm-char-historical-wave-02.js",
       "order": 387,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10339,7 +10335,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-05.js",
+      "script": "tm-char-historical-wave-03.js",
       "order": 388,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10356,7 +10352,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-06.js",
+      "script": "tm-char-historical-wave-04.js",
       "order": 389,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10373,7 +10369,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-07.js",
+      "script": "tm-char-historical-wave-05.js",
       "order": 390,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10390,7 +10386,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-08.js",
+      "script": "tm-char-historical-wave-06.js",
       "order": 391,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10407,7 +10403,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-09.js",
+      "script": "tm-char-historical-wave-07.js",
       "order": 392,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10424,7 +10420,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-10.js",
+      "script": "tm-char-historical-wave-08.js",
       "order": 393,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10441,7 +10437,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-11.js",
+      "script": "tm-char-historical-wave-09.js",
       "order": 394,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10458,7 +10454,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-historical-wave-12.js",
+      "script": "tm-char-historical-wave-10.js",
       "order": 395,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10475,8 +10471,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-ceming.js",
+      "script": "tm-char-historical-wave-11.js",
       "order": 396,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "HISTORICAL_CHAR_PROFILES"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-char-historical-wave-12.js",
+      "order": 397,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "HISTORICAL_CHAR_PROFILES"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-ceming.js",
+      "order": 398,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10493,7 +10523,7 @@
     },
     {
       "script": "tm-char-economy-ui.js",
-      "order": 397,
+      "order": 399,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10512,7 +10542,7 @@
     },
     {
       "script": "tm-char-full-schema.js",
-      "order": 398,
+      "order": 400,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10529,7 +10559,7 @@
     },
     {
       "script": "tm-economy-engine-currency.js",
-      "order": 399,
+      "order": 401,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10547,7 +10577,7 @@
     },
     {
       "script": "tm-economy-engine.js",
-      "order": 400,
+      "order": 402,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10568,7 +10598,7 @@
     },
     {
       "script": "tm-central-local-engine.js",
-      "order": 401,
+      "order": 403,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10585,7 +10615,7 @@
     },
     {
       "script": "tm-huji-engine.js",
-      "order": 402,
+      "order": 404,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10603,7 +10633,7 @@
     },
     {
       "script": "tm-edict-parser.js",
-      "order": 403,
+      "order": 405,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10622,7 +10652,7 @@
     },
     {
       "script": "tm-huji-deep-fill.js",
-      "order": 404,
+      "order": 406,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10639,7 +10669,7 @@
     },
     {
       "script": "tm-huji-runtime-bridge.js",
-      "order": 405,
+      "order": 407,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10657,7 +10687,7 @@
     },
     {
       "script": "tm-huji-governance-loop.js",
-      "order": 406,
+      "order": 408,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10675,7 +10705,7 @@
     },
     {
       "script": "tm-edict-complete.js",
-      "order": 407,
+      "order": 409,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10695,7 +10725,7 @@
     },
     {
       "script": "tm-env-recovery-fill.js",
-      "order": 408,
+      "order": 410,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10712,7 +10742,7 @@
     },
     {
       "script": "tm-authority-engines.js",
-      "order": 409,
+      "order": 411,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -10734,40 +10764,6 @@
     },
     {
       "script": "tm-building-works.js",
-      "order": 410,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-talent-cohorts.js",
-      "order": 411,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-talent-bottlenecks.js",
       "order": 412,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10784,7 +10780,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-talent-building-bridge.js",
+      "script": "tm-talent-cohorts.js",
       "order": 413,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10801,7 +10797,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-talent-backlash.js",
+      "script": "tm-talent-bottlenecks.js",
       "order": 414,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10818,7 +10814,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-field-pipelines.js",
+      "script": "tm-talent-building-bridge.js",
       "order": 415,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10835,7 +10831,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-region-status.js",
+      "script": "tm-talent-backlash.js",
       "order": 416,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10852,7 +10848,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-renli.js",
+      "script": "tm-field-pipelines.js",
       "order": 417,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10869,7 +10865,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-reported-view.js",
+      "script": "tm-region-status.js",
       "order": 418,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10886,7 +10882,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-social-foundation.js",
+      "script": "tm-renli.js",
       "order": 419,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10903,14 +10899,14 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-authority-complete.js",
+      "script": "tm-reported-view.js",
       "order": 420,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
-        "AuthorityComplete"
+        "TM"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -10920,7 +10916,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-revolt-cases.js",
+      "script": "tm-social-foundation.js",
       "order": 421,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10937,14 +10933,14 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-revolt-rising.js",
+      "script": "tm-authority-complete.js",
       "order": 422,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
-        "TM"
+        "AuthorityComplete"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -10954,7 +10950,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-revolt-guerrilla.js",
+      "script": "tm-revolt-cases.js",
       "order": 423,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10971,7 +10967,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-revolt-band.js",
+      "script": "tm-revolt-rising.js",
       "order": 424,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -10988,7 +10984,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-capital-fall.js",
+      "script": "tm-revolt-guerrilla.js",
       "order": 425,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11005,7 +11001,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-party-inference.js",
+      "script": "tm-revolt-band.js",
       "order": 426,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11022,7 +11018,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-captive-court.js",
+      "script": "tm-capital-fall.js",
       "order": 427,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11039,8 +11035,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-historical-presets.js",
+      "script": "tm-party-inference.js",
       "order": 428,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-captive-court.js",
+      "order": 429,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-historical-presets.js",
+      "order": 430,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11057,7 +11087,7 @@
     },
     {
       "script": "tm-prophecy.js",
-      "order": 429,
+      "order": 431,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11074,7 +11104,7 @@
     },
     {
       "script": "tm-region-enrich.js",
-      "order": 430,
+      "order": 432,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11091,7 +11121,7 @@
     },
     {
       "script": "tm-audit.js",
-      "order": 431,
+      "order": 433,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11108,7 +11138,7 @@
     },
     {
       "script": "tm-feedback-loops.js",
-      "order": 432,
+      "order": 434,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11126,7 +11156,7 @@
     },
     {
       "script": "tm-event-bus.js",
-      "order": 433,
+      "order": 435,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11145,7 +11175,7 @@
     },
     {
       "script": "tm-class-mobility.js",
-      "order": 434,
+      "order": 436,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11162,7 +11192,7 @@
     },
     {
       "script": "tm-authority-deep.js",
-      "order": 435,
+      "order": 437,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11179,7 +11209,7 @@
     },
     {
       "script": "tm-player-tools.js",
-      "order": 436,
+      "order": 438,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11200,7 +11230,7 @@
     },
     {
       "script": "tm-ledger-paper.js",
-      "order": 437,
+      "order": 439,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11217,7 +11247,7 @@
     },
     {
       "script": "tm-authority-ui.js",
-      "order": 438,
+      "order": 440,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11239,7 +11269,7 @@
     },
     {
       "script": "tm-ethnic-religion.js",
-      "order": 439,
+      "order": 441,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11256,7 +11286,7 @@
     },
     {
       "script": "tm-edict-thresholds.js",
-      "order": 440,
+      "order": 442,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11275,7 +11305,7 @@
     },
     {
       "script": "tm-fiscal-ui.js",
-      "order": 441,
+      "order": 443,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11294,7 +11324,7 @@
     },
     {
       "script": "tm-integration-bridge.js",
-      "order": 442,
+      "order": 444,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11312,40 +11342,6 @@
     },
     {
       "script": "tm-public-treasury.js",
-      "order": 443,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-military-arrears.js",
-      "order": 444,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-command-authority.js",
       "order": 445,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11362,7 +11358,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-char-economy-ledger.js",
+      "script": "tm-military-arrears.js",
       "order": 446,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11379,8 +11375,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-fiscal-statements.js",
+      "script": "tm-command-authority.js",
       "order": 447,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-char-economy-ledger.js",
+      "order": 448,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-fiscal-statements.js",
+      "order": 449,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11397,7 +11427,7 @@
     },
     {
       "script": "tm-fiscal-engine.js",
-      "order": 448,
+      "order": 450,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11418,7 +11448,7 @@
     },
     {
       "script": "tm-fiscal-army-pay.js",
-      "order": 449,
+      "order": 451,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11433,7 +11463,7 @@
     },
     {
       "script": "tm-fiscal-local-expense.js",
-      "order": 450,
+      "order": 452,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11448,7 +11478,7 @@
     },
     {
       "script": "tm-tax-policy.js",
-      "order": 451,
+      "order": 453,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11465,7 +11495,7 @@
     },
     {
       "script": "tm-imperial-orders.js",
-      "order": 452,
+      "order": 454,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11483,40 +11513,6 @@
     },
     {
       "script": "tm-personal-memory-recall.js",
-      "order": 453,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-live-context.js",
-      "order": 454,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-invariants.js",
       "order": 455,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11533,7 +11529,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-namespaces.js",
+      "script": "tm-live-context.js",
       "order": 456,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11550,7 +11546,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-state.js",
+      "script": "tm-invariants.js",
       "order": 457,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11567,7 +11563,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-diff.js",
+      "script": "tm-namespaces.js",
       "order": 458,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11584,7 +11580,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-hooks-tracker.js",
+      "script": "tm-state.js",
       "order": 459,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11601,8 +11597,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-diagnostics-panel.js",
+      "script": "tm-diff.js",
       "order": 460,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-hooks-tracker.js",
+      "order": 461,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-diagnostics-panel.js",
+      "order": 462,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11620,7 +11650,7 @@
     },
     {
       "script": "tm-checklist.js",
-      "order": 461,
+      "order": 463,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11637,40 +11667,6 @@
     },
     {
       "script": "tm-onboard-tools.js",
-      "order": 462,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-ai-schema.js",
-      "order": 463,
-      "phase": "world",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM_AI_SCHEMA"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-ai-output-validator.js",
       "order": 464,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11687,14 +11683,14 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-data-access.js",
+      "script": "tm-ai-schema.js",
       "order": 465,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
-        "DA"
+        "TM_AI_SCHEMA"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -11704,7 +11700,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-ai-change-pathutils.js",
+      "script": "tm-ai-output-validator.js",
       "order": 466,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11721,14 +11717,14 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-ai-change-army.js",
+      "script": "tm-data-access.js",
       "order": 467,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
-        "TM"
+        "DA"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -11738,7 +11734,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-ai-change-narrative.js",
+      "script": "tm-ai-change-pathutils.js",
       "order": 468,
       "phase": "world",
       "loadPolicy": "eager-ordered",
@@ -11755,8 +11751,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "generated/tm-ai-change-applier.bundle.js",
+      "script": "tm-ai-change-army.js",
       "order": 469,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-ai-change-narrative.js",
+      "order": 470,
+      "phase": "world",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "generated/tm-ai-change-applier.bundle.js",
+      "order": 471,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11773,7 +11803,7 @@
     },
     {
       "script": "tm-ai-npc-memorials.js",
-      "order": 470,
+      "order": 472,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11792,7 +11822,7 @@
     },
     {
       "script": "tm-var-drawers.js",
-      "order": 471,
+      "order": 473,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11822,7 +11852,7 @@
     },
     {
       "script": "editor-division-deep.js",
-      "order": 472,
+      "order": 474,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11843,7 +11873,7 @@
     },
     {
       "script": "editor-office-deep.js",
-      "order": 473,
+      "order": 475,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11860,7 +11890,7 @@
     },
     {
       "script": "editor-presets.js",
-      "order": 474,
+      "order": 476,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11880,7 +11910,7 @@
     },
     {
       "script": "bundled-scenarios/manifest.js",
-      "order": 475,
+      "order": 477,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11895,7 +11925,7 @@
     },
     {
       "script": "tm-official-scenario-loader.js",
-      "order": 476,
+      "order": 478,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11912,7 +11942,7 @@
     },
     {
       "script": "tm-changelog.js",
-      "order": 477,
+      "order": 479,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11929,7 +11959,7 @@
     },
     {
       "script": "tm-online-client.js",
-      "order": 478,
+      "order": 480,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11946,7 +11976,7 @@
     },
     {
       "script": "tm-workshop-covers.js",
-      "order": 479,
+      "order": 481,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11963,7 +11993,7 @@
     },
     {
       "script": "tm-zip-store.js",
-      "order": 480,
+      "order": 482,
       "phase": "world",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -11980,7 +12010,7 @@
     },
     {
       "script": "tm-content-manager.js",
-      "order": 481,
+      "order": 483,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12001,40 +12031,6 @@
     },
     {
       "script": "tm-content-manager-community.js",
-      "order": 482,
-      "phase": "optional",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "preview/img/east-asia-basemap-data.js",
-      "order": 483,
-      "phase": "optional",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "EAST_ASIA_BASEMAP"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "phase8-formal-bridge-styles.js",
       "order": 484,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12051,8 +12047,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "phase8-formal-bridge.js",
+      "script": "preview/img/east-asia-basemap-data.js",
       "order": 485,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "EAST_ASIA_BASEMAP"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "phase8-formal-bridge-styles.js",
+      "order": 486,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "phase8-formal-bridge.js",
+      "order": 487,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12080,7 +12110,7 @@
     },
     {
       "script": "phase8-formal-topbar.js",
-      "order": 486,
+      "order": 488,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12095,40 +12125,6 @@
     },
     {
       "script": "tm-map-circuits.js",
-      "order": 487,
-      "phase": "optional",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-division-reassign.js",
-      "order": 488,
-      "phase": "optional",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [
-        "TM"
-      ],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "tm-map-route-days.js",
       "order": 489,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12145,7 +12141,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-npc-travel.js",
+      "script": "tm-division-reassign.js",
       "order": 490,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12162,7 +12158,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-army-march.js",
+      "script": "tm-map-route-days.js",
       "order": 491,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12179,7 +12175,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-timeline.js",
+      "script": "tm-npc-travel.js",
       "order": 492,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12196,7 +12192,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-clock.js",
+      "script": "tm-army-march.js",
       "order": 493,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12213,7 +12209,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-player-possess.js",
+      "script": "tm-timeline.js",
       "order": 494,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12230,7 +12226,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-seat.js",
+      "script": "tm-clock.js",
       "order": 495,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12247,7 +12243,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-perspective-infer.js",
+      "script": "tm-player-possess.js",
       "order": 496,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12264,7 +12260,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-circuit-governance.js",
+      "script": "tm-seat.js",
       "order": 497,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12281,7 +12277,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-circuit-governor-effects.js",
+      "script": "tm-perspective-infer.js",
       "order": 498,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12298,8 +12294,42 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-shanhe-runtime.js",
+      "script": "tm-circuit-governance.js",
       "order": 499,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-circuit-governor-effects.js",
+      "order": 500,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-shanhe-runtime.js",
+      "order": 501,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12316,7 +12346,7 @@
     },
     {
       "script": "phase8-formal-map.js",
-      "order": 500,
+      "order": 502,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12331,7 +12361,7 @@
     },
     {
       "script": "phase8-formal-map-dossier.js",
-      "order": 501,
+      "order": 503,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12346,7 +12376,7 @@
     },
     {
       "script": "phase8-formal-modules.js",
-      "order": 502,
+      "order": 504,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12363,7 +12393,7 @@
     },
     {
       "script": "phase8-formal-drafts.js",
-      "order": 503,
+      "order": 505,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12389,7 +12419,7 @@
     },
     {
       "script": "phase8-formal-drafts-message-panels.js",
-      "order": 504,
+      "order": 506,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12407,7 +12437,7 @@
     },
     {
       "script": "phase8-formal-records.js",
-      "order": 505,
+      "order": 507,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12422,7 +12452,7 @@
     },
     {
       "script": "tm-renwu-tuzhi.js",
-      "order": 506,
+      "order": 508,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12443,7 +12473,7 @@
     },
     {
       "script": "phase8-formal-rightrail.js",
-      "order": 507,
+      "order": 509,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12460,7 +12490,7 @@
     },
     {
       "script": "phase8-formal-rightrail-social.js",
-      "order": 508,
+      "order": 510,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12478,7 +12508,7 @@
     },
     {
       "script": "preview/scenario-editor-sandbox-bridge.js",
-      "order": 509,
+      "order": 511,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12495,7 +12525,7 @@
     },
     {
       "script": "tm-pause-fab.js",
-      "order": 510,
+      "order": 512,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12513,7 +12543,7 @@
     },
     {
       "script": "tm-capacitor-boot.js",
-      "order": 511,
+      "order": 513,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12530,7 +12560,7 @@
     },
     {
       "script": "tm-touch-gestures.js",
-      "order": 512,
+      "order": 514,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12545,7 +12575,7 @@
     },
     {
       "script": "tm-pinch-pan.js",
-      "order": 513,
+      "order": 515,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12563,7 +12593,7 @@
     },
     {
       "script": "tm-hover-fulltext.js",
-      "order": 514,
+      "order": 516,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12581,7 +12611,7 @@
     },
     {
       "script": "tm-startup-contract.js",
-      "order": 515,
+      "order": 517,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",

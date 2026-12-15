@@ -989,6 +989,23 @@ export function createCore(deps) {
   function _collectValidatorFailures(G, baseline){ return _modules.reconcile._collectValidatorFailures.apply(this, arguments); }
   function _runConsistencyValidator(applied, aiOutput, name, fn){ return _modules.reconcile._runConsistencyValidator.apply(this, arguments); }
 
+  // 保留旧回写更新字段的语义；裁判只交一个经验证的进度数，不创建项目也不转状态。
+  function _recordProjectFields(G, existing, pu) {
+    Object.keys(pu).forEach(function(k){
+      if (/^_/.test(k)) return;
+      existing[k] = pu[k];
+    });
+    existing._lastUpdated = G.turn || 0;
+  }
+  function advanceExistingProject(project, progress) {
+    var G=global.GM;
+    if (!G||!Array.isArray(G.activeProjects)||!project||G.activeProjects.indexOf(project)<0||
+        project.status!=='active'||!Number.isInteger(progress)||!Number.isInteger(project.progress)||
+        progress<=project.progress||progress>=100||project._lastUpdated===G.turn) return false;
+    _recordProjectFields(G,project,{progress:progress});
+    return true;
+  }
+
   function _applyAITurnChangesUnsafe(aiOutput, submittedBattle) {
     var G = global.GM;
     if (!G) return { ok: false };
@@ -2018,11 +2035,7 @@ export function createCore(deps) {
           if (typeof global.addEB === 'function') global.addEB('工程', existing.name + '·进度倒退被拒（旧 ' + existing.progress + '%→新 ' + pu.progress + '%·缺 progressReason）');
           delete pu.progress; // 保留旧 progress·其他字段照写
         }
-        Object.keys(pu).forEach(function(k){
-          if (/^_/.test(k)) return;
-          existing[k] = pu[k];
-        });
-        existing._lastUpdated = G.turn || 0;
+        _recordProjectFields(G,existing,pu);
       } else {
         G.activeProjects.push(Object.assign({
           id: 'proj_' + (G.turn||0) + '_' + Math.random().toString(36).slice(2,6),
@@ -2866,6 +2879,7 @@ export function createCore(deps) {
   // ═══════════════════════════════════════════════════════════════════
 
   var facade = {
+    advanceExistingProject: advanceExistingProject,
     applyAITurnChanges: applyAITurnChanges,
     applyAIArmyChange: applyAIArmyChange,
     onAppointment: onAppointment,

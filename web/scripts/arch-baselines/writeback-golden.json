@@ -1550,9 +1550,88 @@
       ],
       "classes": [
         {
+          "_lastClassChange": {
+            "after": {
+              "influence": 50,
+              "satisfaction": 48
+            },
+            "ai": {
+              "influence": 0,
+              "satisfaction": -2
+            },
+            "applied": {
+              "influence": 0,
+              "satisfaction": -2
+            },
+            "baseline": {
+              "influence": 0,
+              "satisfaction": 0
+            },
+            "before": {
+              "influence": 50,
+              "satisfaction": 50
+            },
+            "clamp": {
+              "influence": 8,
+              "satisfaction": 12
+            },
+            "classKey": "gentry_high",
+            "className": "士绅",
+            "direction": 0,
+            "gateCapped": false,
+            "ok": true,
+            "partyCoupling": {
+              "applied": [],
+              "className": "士绅",
+              "ok": false,
+              "totalDelta": 0
+            },
+            "tags": [],
+            "turn": 24
+          },
+          "_lastClassUpdateTurn": 24,
+          "_populationBridgeMode": "population",
+          "_satBudget": {
+            "net": -2,
+            "turn": 24,
+            "uncertainty": 0,
+            "used": 2,
+            "version": 2
+          },
+          "_satLedger": [
+            {
+              "d": -2,
+              "src": "endturn-ai-infer",
+              "t": 24,
+              "why": ""
+            }
+          ],
+          "economicIndicators": {
+            "landHolding": 20,
+            "taxBurden": 40,
+            "wealth": 40
+          },
+          "influence": 50,
+          "internalFaction": [],
+          "leaders": [],
           "name": "士绅",
           "population": 1200,
-          "satisfaction": 48
+          "regionalVariants": [],
+          "representativeNpcs": [],
+          "revoltState": {
+            "lastTurn": 24,
+            "note": "",
+            "phase": "calm",
+            "turns": 0
+          },
+          "satisfaction": 48,
+          "supportingParties": [],
+          "unrestLevels": {
+            "grievance": 58,
+            "petition": 68.6,
+            "revolt": 89.3,
+            "strike": 79
+          }
         }
       ],
       "currentIssues": [
@@ -1791,6 +1870,94 @@
           "type": "密折"
         }
       ],
+      "minxin": {
+        "alertResponseLog": [
+          {
+            "action": "partial",
+            "alertId": "class:士绅",
+            "className": "士绅",
+            "reason": "先查首批",
+            "status": "partial",
+            "turn": 24
+          },
+          {
+            "action": "defer",
+            "alertId": "class:盐户",
+            "className": "盐户",
+            "reason": "待案至",
+            "status": "deferred",
+            "turn": 24
+          },
+          {
+            "action": "address",
+            "alertId": "class:匠人",
+            "className": "匠人",
+            "reason": "工款已核",
+            "status": "addressed",
+            "turn": 24
+          },
+          {
+            "action": "defer",
+            "alertId": "class:未名",
+            "reason": "未证",
+            "status": "unknown",
+            "turn": 24
+          },
+          {
+            "action": "missed",
+            "alertId": "class:佃户",
+            "className": "佃户",
+            "reason": "AI未回应阶层临界警报",
+            "status": "missed",
+            "turn": 24
+          }
+        ],
+        "alerts": [
+          {
+            "acknowledged": true,
+            "className": "士绅",
+            "id": "class:士绅",
+            "phase": "brewing",
+            "responseAction": "partial",
+            "responseReason": "先查首批",
+            "responseTurn": 24,
+            "status": "partial",
+            "turn": 23
+          },
+          {
+            "acknowledged": true,
+            "className": "盐户",
+            "id": "class:盐户",
+            "phase": "brewing",
+            "responseAction": "defer",
+            "responseReason": "待案至",
+            "responseTurn": 24,
+            "status": "deferred",
+            "turn": 23
+          },
+          {
+            "acknowledged": true,
+            "className": "匠人",
+            "id": "class:匠人",
+            "phase": "brewing",
+            "resolved": true,
+            "resolvedTurn": 24,
+            "responseAction": "address",
+            "responseReason": "工款已核",
+            "responseTurn": 24,
+            "status": "addressed",
+            "turn": 23
+          },
+          {
+            "className": "佃户",
+            "id": "class:佃户",
+            "lastMissedTurn": 24,
+            "missedCount": 1,
+            "phase": "uprising",
+            "turn": 23
+          }
+        ]
+      },
       "officeTree": [
         {
           "name": "吏部",
@@ -1810,13 +1977,91 @@
       "parties": [
         {
           "agenda": "澄清吏治",
+          "agenda_history": [
+            {
+              "agenda": "分派河工",
+              "outcome": "听取两岸呈报",
+              "prev": "前议",
+              "turn": 24
+            },
+            {
+              "agenda": "清册",
+              "outcome": "核实户籍",
+              "prev": "分派河工",
+              "turn": 24
+            }
+          ],
+          "currentAgenda": "清册",
+          "influence": 52,
           "members": [
             "韩旷"
           ],
           "name": "清流",
           "strength": 55
+        },
+        {
+          "agenda": "讲学",
+          "members": [
+            "张溥"
+          ],
+          "name": "书院",
+          "strength": 49
         }
       ],
+      "partyState": {
+        "书院": {
+          "alliedWith": [],
+          "conflictWith": [],
+          "historyLog": [
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "结盟·清流·合议",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "交恶·清流·争执",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "归平·清流·议和",
+              "turn": 24
+            }
+          ]
+        },
+        "清流": {
+          "alliedWith": [],
+          "conflictWith": [],
+          "historyLog": [
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "结盟·书院·合议",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "交恶·书院·争执",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "归平·书院·议和",
+              "turn": 24
+            }
+          ]
+        }
+      },
+      "population": {
+        "byClass": {},
+        "national": {}
+      },
       "religions": {},
       "sid": "golden-writeback",
       "treaties": [],
@@ -1880,12 +2125,32 @@
         "亓诗教达成：投浙党自保"
       ],
       [
+        "党派",
+        "清流与书院结盟：合议"
+      ],
+      [
+        "党派",
+        "清流与书院交恶：争执"
+      ],
+      [
+        "党派",
+        "清流与书院归平：议和"
+      ],
+      [
         "物品",
         "获得尚方宝剑：收回御赐"
       ],
       [
         "物品",
         "失去传国玉玺：城破"
+      ],
+      [
+        "党争",
+        "清流议程转向「分派河工」（听取两岸呈报）"
+      ],
+      [
+        "党争",
+        "清流议程转向「清册」（核实户籍）"
       ],
       [
         "继承",
@@ -3679,9 +3944,88 @@
       ],
       "classes": [
         {
+          "_lastClassChange": {
+            "after": {
+              "influence": 50,
+              "satisfaction": 48
+            },
+            "ai": {
+              "influence": 0,
+              "satisfaction": -2
+            },
+            "applied": {
+              "influence": 0,
+              "satisfaction": -2
+            },
+            "baseline": {
+              "influence": 0,
+              "satisfaction": 0
+            },
+            "before": {
+              "influence": 50,
+              "satisfaction": 50
+            },
+            "clamp": {
+              "influence": 8,
+              "satisfaction": 12
+            },
+            "classKey": "gentry_high",
+            "className": "士绅",
+            "direction": 0,
+            "gateCapped": false,
+            "ok": true,
+            "partyCoupling": {
+              "applied": [],
+              "className": "士绅",
+              "ok": false,
+              "totalDelta": 0
+            },
+            "tags": [],
+            "turn": 24
+          },
+          "_lastClassUpdateTurn": 24,
+          "_populationBridgeMode": "population",
+          "_satBudget": {
+            "net": -2,
+            "turn": 24,
+            "uncertainty": 0,
+            "used": 2,
+            "version": 2
+          },
+          "_satLedger": [
+            {
+              "d": -2,
+              "src": "endturn-ai-infer",
+              "t": 24,
+              "why": ""
+            }
+          ],
+          "economicIndicators": {
+            "landHolding": 20,
+            "taxBurden": 40,
+            "wealth": 40
+          },
+          "influence": 50,
+          "internalFaction": [],
+          "leaders": [],
           "name": "士绅",
           "population": 1200,
-          "satisfaction": 48
+          "regionalVariants": [],
+          "representativeNpcs": [],
+          "revoltState": {
+            "lastTurn": 24,
+            "note": "",
+            "phase": "calm",
+            "turns": 0
+          },
+          "satisfaction": 48,
+          "supportingParties": [],
+          "unrestLevels": {
+            "grievance": 58,
+            "petition": 68.6,
+            "revolt": 89.3,
+            "strike": 79
+          }
         }
       ],
       "currentIssues": [
@@ -3922,6 +4266,94 @@
           "type": "密折"
         }
       ],
+      "minxin": {
+        "alertResponseLog": [
+          {
+            "action": "partial",
+            "alertId": "class:士绅",
+            "className": "士绅",
+            "reason": "先查首批",
+            "status": "partial",
+            "turn": 24
+          },
+          {
+            "action": "defer",
+            "alertId": "class:盐户",
+            "className": "盐户",
+            "reason": "待案至",
+            "status": "deferred",
+            "turn": 24
+          },
+          {
+            "action": "address",
+            "alertId": "class:匠人",
+            "className": "匠人",
+            "reason": "工款已核",
+            "status": "addressed",
+            "turn": 24
+          },
+          {
+            "action": "defer",
+            "alertId": "class:未名",
+            "reason": "未证",
+            "status": "unknown",
+            "turn": 24
+          },
+          {
+            "action": "missed",
+            "alertId": "class:佃户",
+            "className": "佃户",
+            "reason": "AI未回应阶层临界警报",
+            "status": "missed",
+            "turn": 24
+          }
+        ],
+        "alerts": [
+          {
+            "acknowledged": true,
+            "className": "士绅",
+            "id": "class:士绅",
+            "phase": "brewing",
+            "responseAction": "partial",
+            "responseReason": "先查首批",
+            "responseTurn": 24,
+            "status": "partial",
+            "turn": 23
+          },
+          {
+            "acknowledged": true,
+            "className": "盐户",
+            "id": "class:盐户",
+            "phase": "brewing",
+            "responseAction": "defer",
+            "responseReason": "待案至",
+            "responseTurn": 24,
+            "status": "deferred",
+            "turn": 23
+          },
+          {
+            "acknowledged": true,
+            "className": "匠人",
+            "id": "class:匠人",
+            "phase": "brewing",
+            "resolved": true,
+            "resolvedTurn": 24,
+            "responseAction": "address",
+            "responseReason": "工款已核",
+            "responseTurn": 24,
+            "status": "addressed",
+            "turn": 23
+          },
+          {
+            "className": "佃户",
+            "id": "class:佃户",
+            "lastMissedTurn": 24,
+            "missedCount": 1,
+            "phase": "uprising",
+            "turn": 23
+          }
+        ]
+      },
       "officeTree": [
         {
           "name": "吏部",
@@ -3941,13 +4373,91 @@
       "parties": [
         {
           "agenda": "澄清吏治",
+          "agenda_history": [
+            {
+              "agenda": "分派河工",
+              "outcome": "听取两岸呈报",
+              "prev": "前议",
+              "turn": 24
+            },
+            {
+              "agenda": "清册",
+              "outcome": "核实户籍",
+              "prev": "分派河工",
+              "turn": 24
+            }
+          ],
+          "currentAgenda": "清册",
+          "influence": 52,
           "members": [
             "韩旷"
           ],
           "name": "清流",
           "strength": 55
+        },
+        {
+          "agenda": "讲学",
+          "members": [
+            "张溥"
+          ],
+          "name": "书院",
+          "strength": 49
         }
       ],
+      "partyState": {
+        "书院": {
+          "alliedWith": [],
+          "conflictWith": [],
+          "historyLog": [
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "结盟·清流·合议",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "交恶·清流·争执",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "归平·清流·议和",
+              "turn": 24
+            }
+          ]
+        },
+        "清流": {
+          "alliedWith": [],
+          "conflictWith": [],
+          "historyLog": [
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "结盟·书院·合议",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "交恶·书院·争执",
+              "turn": 24
+            },
+            {
+              "delta": 0,
+              "field": "relation",
+              "reason": "归平·书院·议和",
+              "turn": 24
+            }
+          ]
+        }
+      },
+      "population": {
+        "byClass": {},
+        "national": {}
+      },
       "religions": {},
       "sid": "golden-writeback",
       "treaties": [],
@@ -4011,12 +4521,32 @@
         "亓诗教达成：投浙党自保"
       ],
       [
+        "党派",
+        "清流与书院结盟：合议"
+      ],
+      [
+        "党派",
+        "清流与书院交恶：争执"
+      ],
+      [
+        "党派",
+        "清流与书院归平：议和"
+      ],
+      [
         "物品",
         "获得尚方宝剑：收回御赐"
       ],
       [
         "物品",
         "失去传国玉玺：城破"
+      ],
+      [
+        "党争",
+        "清流议程转向「分派河工」（听取两岸呈报）"
+      ],
+      [
+        "党争",
+        "清流议程转向「清册」（核实户籍）"
       ],
       [
         "继承",
@@ -4255,7 +4785,7 @@
     }
   },
   "hashes": {
-    "A": "7a43a15f74d42fcaa6ae0933c2eb966996c1651c5c154fdf8a332c6406f14948",
-    "B": "69a37c708d6fa64686306aee0374169e299161f3ebef211e03286e56a2faf125"
+    "A": "27faf29006ee59c6960bfb39b523c3713f55b294b034e881f9557037345173c9",
+    "B": "040c51b2b6cc1a4e8aec059aca575df0516800c2056211b0a801bdd4bee1b9c0"
   }
 }

@@ -7708,6 +7708,39 @@
         }
       },
       {
+        flag: "_landPopulationLoss",
+        field: "population_adjustments",
+        label: "减口",
+        code: "mixed-referee-population-batch",
+        fields: ["region", "side", "mouths", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.PopulationLoss;
+          return api && typeof api.land === "function" ? api.land(row) : "减口落账没装上";
+        }
+      },
+      {
+        flag: "_landClassDemand",
+        field: "class_changes",
+        label: "阶层补充诉求",
+        code: "mixed-referee-class-demand-batch",
+        fields: ["classId", "side", "demand", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.ClassDemand;
+          return api && typeof api.land === "function" ? api.land(row) : "阶层补充诉求落账没装上";
+        }
+      },
+      {
+        flag: "_landPostDisruption",
+        field: "route_disruptions",
+        label: "驿路通阻",
+        code: "mixed-referee-post-route-batch",
+        fields: ["region", "side", "action", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.PostRoute;
+          return api && typeof api.land === "function" ? api.land(row) : "驿路通阻落账没装上";
+        }
+      },
+      {
         flag: "_landRegionStatusChanges",
         field: "region_status_changes",
         label: "地块状态",
@@ -7715,6 +7748,17 @@
         land: function(row) {
           var referee = global.TM && global.TM.Referee, writes = referee && referee.Writes;
           return writes && typeof writes.landRegionStatus === "function" ? writes.landRegionStatus(row) : "地块状态落账没装上";
+        }
+      },
+      {
+        flag: "_landPartyFortune",
+        field: "party_changes",
+        label: "党派消长",
+        code: "mixed-referee-party-fortune-batch",
+        fields: ["party", "side", "metric", "direction", "degree", "reason", "expected"],
+        land: function(row) {
+          var referee = global.TM && global.TM.Referee, api = referee && referee.PartyFortune;
+          return api && typeof api.land === "function" ? api.land(row) : "党派消长落账没装上";
         }
       },
       {
@@ -7764,7 +7808,7 @@
           preflightRejected: true,
           applied: { failed: [{
             field: single.field,
-            code: single.field === "affinity_changes" ? "mixed-referee-affinity-batch" : single.field === "admin_division_updates" ? "mixed-referee-territory-batch" : "mixed-referee-region-status-batch",
+            code: single.code || (single.field === "affinity_changes" ? "mixed-referee-affinity-batch" : single.field === "admin_division_updates" ? "mixed-referee-territory-batch" : "mixed-referee-region-status-batch"),
             reason: "裁判" + single.label + "只收一条专用字段，不收混合批"
           }] }
         };

@@ -945,6 +945,24 @@
         }
       ],
       "_revoltPrecursors": [],
+      "_routeDisruptions": [
+        {
+          "from": "晋阳",
+          "reason": "桥坏",
+          "resolved": true,
+          "route": "晋阳-汴京",
+          "to": "汴京",
+          "turn": 24
+        },
+        {
+          "from": "",
+          "reason": "水阻",
+          "resolved": false,
+          "route": "开封道",
+          "to": "",
+          "turn": 24
+        }
+      ],
       "_turnMemoryArchive": [
         {
           "characterEvents": [
@@ -1844,6 +1862,14 @@
       [
         "NPC自主",
         "不存在的幽灵：密谋"
+      ],
+      [
+        "传书",
+        "⚠ 驿路阻断：晋阳-汴京（桥坏）"
+      ],
+      [
+        "传书",
+        "⚠ 驿路阻断：开封道（水阻）"
       ],
       [
         "目标",
@@ -3048,6 +3074,24 @@
         }
       ],
       "_revoltPrecursors": [],
+      "_routeDisruptions": [
+        {
+          "from": "晋阳",
+          "reason": "桥坏",
+          "resolved": true,
+          "route": "晋阳-汴京",
+          "to": "汴京",
+          "turn": 24
+        },
+        {
+          "from": "",
+          "reason": "水阻",
+          "resolved": false,
+          "route": "开封道",
+          "to": "",
+          "turn": 24
+        }
+      ],
       "_turnMemoryArchive": [
         {
           "characterEvents": [
@@ -3951,6 +3995,14 @@
         "不存在的幽灵：密谋"
       ],
       [
+        "传书",
+        "⚠ 驿路阻断：晋阳-汴京（桥坏）"
+      ],
+      [
+        "传书",
+        "⚠ 驿路阻断：开封道（水阻）"
+      ],
+      [
         "目标",
         "温体仁达成：报东林之仇"
       ],
@@ -4203,7 +4255,7 @@
     }
   },
   "hashes": {
-    "A": "10e8fb7cbc7ef4f916d0d73df7f350ad3537cb8688996adf78cca2bfbc68ac4b",
-    "B": "250b8afc71504da04506b7c9ec3a89f53d9eb4bc3fd7a003c09063a33823d73e"
+    "A": "7a43a15f74d42fcaa6ae0933c2eb966996c1651c5c154fdf8a332c6406f14948",
+    "B": "69a37c708d6fa64686306aee0374169e299161f3ebef211e03286e56a2faf125"
   }
 }

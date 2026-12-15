@@ -245,6 +245,16 @@
     return { ok: applied.length > 0, applied: applied, totalDelta: total, weight: options.weight };
   }
   root.TM = root.TM || {};
+  // 原子回滚会换掉 nativeWorld 的克隆，快照保留的 getter 却仍闭包指向旧册。
+  // 只接回本模块确实绑过、仍有原生视图的局，不把旧档迁成新模型。
+  root.TM.WorldRestoreViews = root.TM.WorldRestoreViews || {};
+  root.TM.WorldRestoreViews.nativeScope = function (g) {
+    if (!g || !installed.has(g) || !g.nativeWorld || !g.nativeWorld.scope) return;
+    var desc = Object.getOwnPropertyDescriptor(g, 'parties');
+    if (!desc || typeof desc.get !== 'function') return;
+    bind(g);
+    if (root.TM.Indices && typeof root.TM.Indices.invalidate === 'function') root.TM.Indices.invalidate(g, null);
+  };
   root.TM.NativeScope = { bind: bind, coupleClass: coupleClass, coupleParty: coupleParty };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TM.NativeScope;
 })(typeof window !== 'undefined' ? window : globalThis);

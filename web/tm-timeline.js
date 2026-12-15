@@ -20,6 +20,7 @@
   var REVIEW_LIMIT = 100;
   var PROMPT_CAP = 30;
   var MAX_HORIZON_DAYS = 30;
+  var CASE_REVIEW_PREFIX = 'case-review:';
   var ROUTE_KM_STANDARD = 100;
   var ROUTE_KM_URGENT = 300;
   var VALID_KINDS = { arrival: 1, due: 1, deadline: 1 };
@@ -397,9 +398,94 @@
 
   // ───────────────────────── 排期 / 改判 / 撤销 / 查询 ─────────────────────────
 
+  function _reservedReviewId(id) {
+    return typeof id === 'string' && id.trim().indexOf(CASE_REVIEW_PREFIX) === 0;
+  }
+
+  function _privateCaseRecord(row) {
+    return row.private === true || row.hidden === true || row.public === false ||
+      (row.visibility != null && row.visibility !== 'public');
+  }
+
+  // 「待决弹章」的正式案源是吏治系统的 activeCases，不认风闻、标题或模型补的案。
+  // 还须在玩家看得见的录事里找同编号、同回合的「告状」；案文润色可改录事正文，
+  // 无须正文逐字等于原案，但任一边发生变化都要重新看，旧的依据不可兑现。
+  function caseReviewView(G, caseId) {
+    G = _gm(G);
+    if (!G || typeof caseId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(caseId)) return null;
+    var rows = G.corruption && G.corruption.activeCases;
+    var matches = Array.isArray(rows) ? rows.filter(function(row) { return row && row.id === caseId; }) : [];
+    var row = matches[0];
+    var turn = Number(G.turn);
+    if (matches.length !== 1 || row.status !== 'pending' || _privateCaseRecord(row) ||
+        !Number.isSafeInteger(row.turn) || !Number.isSafeInteger(row.expireTurn) ||
+        !Number.isSafeInteger(turn) || row.expireTurn < row.turn || turn < row.turn || turn > row.expireTurn ||
+        typeof row.text !== 'string' || !row.text.trim()) return null;
+    var library = global.CorruptionEngine && global.CorruptionEngine.EXPOSURE_CASES;
+    var template = Array.isArray(library) && library.find(function(t) { return t && t.id === row.templateId; });
+    if (!template || !row.name || template.name !== row.name || template.dept !== row.dept || template.severity !== row.severity) return null;
+    var notices = Array.isArray(G.evtLog) ? G.evtLog.filter(function(e) { return e && e.type === '告状' && e.ref === caseId; }) : [];
+    var notice = notices[0];
+    if (notices.length !== 1 || notice.turn !== row.turn || _privateCaseRecord(notice) ||
+        typeof notice.text !== 'string' || !notice.text.trim()) return null;
+    // 比对同号变动用完整事实；可见文字另取（不透出案底或处置选项）。
+    var signature;
+    try {
+      signature = JSON.stringify([row.templateId, row.name, row.dept, row.severity, row.turn, row.expireTurn,
+        row.amount, row.text, row.evidence, row.suspects, row.options, notice.turn, notice.text, notice.credibility, notice.subject, notice.source]);
+    } catch (_e) {
+      return null; // 不可存档的数据不能作为事实依据，日拍仍可推进别的期限。
+    }
+    return { id: caseId, title: _clip(row.name, 68), text: _clip(notice.text, 300), signature: signature, expireTurn: row.expireTurn };
+  }
+
+  function _caseStillPublic(G,entry) {
+    var settled = G.timeline.caseReviewOnce && G.timeline.caseReviewOnce[entry.id];
+    var curCase = caseReviewView(G, entry.id.slice(CASE_REVIEW_PREFIX.length));
+    return settled && settled.day === entry.day && entry.source && settled.matterId === entry.source.matterId &&
+      curCase && settled.signature === curCase.signature && entry.kind === 'deadline' &&
+      entry.visibility === 'public' && entry.payload === null && entry.autoPause === true &&
+      Array.isArray(entry.basis) && entry.basis.length === 0 &&
+      entry.title === '限期复核·' + curCase.title && entry.summary === curCase.text && entry.source.volume === 'corruption.activeCases';
+  }
+
+  function _reviewStoreIntact(tl) {
+    if (tl==null) return true;
+    if (typeof tl!=='object'||Array.isArray(tl)||
+        ('version' in tl&&tl.version!==VERSION)||
+        ('seq' in tl&&(!Number.isSafeInteger(tl.seq)||tl.seq<0||tl.seq===Number.MAX_SAFE_INTEGER))) return false;
+    if (['entries','history','pendingReview'].some(function(k){return k in tl&&!Array.isArray(tl[k]);})) return false;
+    return !('caseReviewOnce' in tl)||(!!tl.caseReviewOnce&&typeof tl.caseReviewOnce==='object'&&!Array.isArray(tl.caseReviewOnce));
+  }
+
+  function scheduleCaseReview(G, caseId, signature, afterDays, matterId) {
+    G = _gm(G);
+    if (!Number.isSafeInteger(afterDays) || afterDays < 1 || afterDays > MAX_HORIZON_DAYS ||
+        typeof matterId !== 'string' || !matterId.trim()) return { ok: false, reason: '复核须归入案单，并定在 1 至 ' + MAX_HORIZON_DAYS + ' 日后' };
+    var cur = caseReviewView(G, caseId);
+    if (!cur || cur.signature !== signature) return { ok: false, reason: '待决弹章或公开案源已变，须重新核对' };
+    var id = CASE_REVIEW_PREFIX + cur.id;
+    var tl = G.timeline;
+    if (!_reviewStoreIntact(tl)) return { ok:false, reason:'旧时间线结构不明，不以立限覆盖旧账' };
+    if (tl && ((tl.caseReviewOnce && Object.prototype.hasOwnProperty.call(tl.caseReviewOnce, id)) ||
+        [tl.entries, tl.history, tl.pendingReview].some(function(rows) {
+          return Array.isArray(rows) && rows.some(function(e) { return e && e.id === id; });
+        }))) return { ok: false, reason: '此弹章已有复核排期记录，不重复立限' };
+    return _schedule(G, {
+      id: id, kind: 'deadline', afterDays: afterDays, title: '限期复核·' + cur.title, summary: cur.text,
+      source: { matterId: matterId, volume: 'corruption.activeCases' }, visibility: 'public'
+    }, cur.signature);
+  }
+
   function schedule(G, spec) {
+    return _schedule(G, spec, null);
+  }
+
+  function _schedule(G, spec, caseEvidence) {
     G = _gm(G);
     if (!G || !spec || typeof spec !== 'object') return { ok: false, reason: 'invalid-spec' };
+    var requestedId = (spec.id && String(spec.id).trim()) || '';
+    if (_reservedReviewId(requestedId) && caseEvidence === null) return { ok: false, reason: '待决弹章的复核期限不可由普通排期写入' };
     var tl = ensure(G);
     var kind = String(spec.kind || 'due');
     if (!VALID_KINDS[kind]) return { ok: false, reason: 'invalid-kind:' + kind };
@@ -411,6 +497,7 @@
       targetDay = curDay + afterDays;
     }
     if (targetDay < curDay) targetDay = curDay;
+    if (caseEvidence !== null) targetDay = Math.floor(targetDay); // 日拍按绝对整日比较；有小数的存档也按约定拍数到期
     // 总纲 5.5：日子不能比路程快
     var minTravel = Number(spec.minTravelDays);
     if (isFinite(minTravel) && minTravel > 0) {
@@ -419,7 +506,7 @@
     }
 
     tl.seq += 1; // arch-ok TM.Timeline advances monotonic entry sequence
-    var id = (spec.id && String(spec.id).trim()) || ('tl-' + tl.seq);
+    var id = requestedId || ('tl-' + tl.seq);
     for (var i = 0; i < tl.entries.length; i++) {
       if (tl.entries[i] && tl.entries[i].id === id) {
         id = id + '-' + tl.seq;
@@ -454,10 +541,16 @@
       receipt: null
     };
 
+    if (caseEvidence !== null) {
+      // 一案只排一次，滚动裁判案单、回案、历史都不是真相。存档内保留不随它们淘汰的标记；
+      // 到期移除完整证据，缩成一个占位。先登记再发总线消息，重入也不会重复立限。
+      if (!tl.caseReviewOnce || typeof tl.caseReviewOnce !== 'object' || Array.isArray(tl.caseReviewOnce)) tl.caseReviewOnce = {};
+      tl.caseReviewOnce[id] = { day: entry.day, matterId: entry.source.matterId, signature: caseEvidence };
+    }
     tl.entries.push(entry);
     _sortEntries(tl.entries);
     _emit('timeline:scheduled', { entry: _clone(entry) });
-    return { ok: true, id: entry.id, entry: entry };
+    return { ok: true, id: entry.id, entry: caseEvidence !== null ? _clone(entry) : entry };
   }
 
   function _findPendingIndex(tl, id) {
@@ -471,6 +564,7 @@
   function reschedule(G, id, patch) {
     G = _gm(G);
     if (!G || !patch || typeof patch !== 'object') return { ok: false, reason: 'invalid-args' };
+    if (_reservedReviewId(String(id || ''))) return { ok: false, reason: '待决弹章的复核期限不可由普通排期改判' };
     var tl = ensure(G);
     var idx = _findPendingIndex(tl, id);
     if (idx < 0) return { ok: false, reason: 'not-pending' };
@@ -499,6 +593,7 @@
   function cancel(G, id, reason) {
     G = _gm(G);
     if (!G) return { ok: false, reason: 'no-game' };
+    if (_reservedReviewId(String(id || ''))) return { ok: false, reason: '待决弹章的复核期限不可由普通排期撤销' };
     var tl = ensure(G);
     var idx = _findPendingIndex(tl, id);
     if (idx < 0) return { ok: false, reason: 'not-pending' };
@@ -596,7 +691,25 @@
 
     for (var j = 0; j < dueEntries.length; j++) {
       var entry = dueEntries[j];
-      var basisRes = checkBasis(G, entry.basis);
+      var isCaseReview = _reservedReviewId(entry.id);
+      var basisRes;
+      if (isCaseReview) {
+        var settled = tl.caseReviewOnce && tl.caseReviewOnce[entry.id];
+        var valid = _caseStillPublic(G,entry);
+        if (settled) tl.caseReviewOnce[entry.id] = true;
+        basisRes = valid ? { ok: true } : { ok: false, reason: '待决弹章或公开案源已变，原复核排期无效' };
+        if (!valid) {
+          // 失效只留通用的作废回案，不复制可能已改密的案文或无凭据的预埋负载。
+          entry.title = '待决弹章复核排期';
+          entry.summary = '';
+          entry.payload = null;
+          entry.basis = [];
+          entry.source = settled && typeof settled.matterId === 'string' ? { matterId: settled.matterId } : null;
+          entry.visibility = 'hidden';
+        }
+      } else {
+        basisRes = checkBasis(G, entry.basis);
+      }
 
       if (!basisRes.ok) {
         entry.status = 'invalidated';
@@ -628,7 +741,8 @@
 
       var execRes;
       try {
-        execRes = _executeEntry(G, entry, day, opts);
+        // 复核只是进入待办，连注册到 deadline 的旧处理器也不调用。
+        execRes = isCaseReview ? { ok: true, receipt: null } : _executeEntry(G, entry, day, opts);
       } catch (err) {
         execRes = { ok: false, reason: String((err && err.message) || err) };
       }
@@ -676,7 +790,7 @@
           status: 'overdue',
           title: entry.title,
           summary: entry.summary,
-          reason: (entry.payload && entry.payload.overdueNote) || '期限已至',
+          reason: isCaseReview ? '限期已至，待复核；未作原案处置' : ((entry.payload && entry.payload.overdueNote) || '期限已至'),
           autoPause: !!entry.autoPause,
           source: entry.source
         };
@@ -720,13 +834,14 @@
     for (var i = 0; i < G.timeline.entries.length; i++) {
       var e = G.timeline.entries[i];
       if (!e || e.status !== 'pending') continue;
+      if (_reservedReviewId(e.id) && !_caseStillPublic(G,e)) continue;
       if (f) {
         if (f.kind && e.kind !== f.kind) continue;
         if (f.visibility && e.visibility !== f.visibility) continue;
         if (f.matterId && (!e.source || e.source.matterId !== String(f.matterId))) continue;
         if (typeof f.maxDay === 'number' && (Number(e.day) || 0) > f.maxDay) continue;
       }
-      out.push(e);
+      out.push(_reservedReviewId(e.id) ? _clone(e) : e);
     }
     return out;
   }
@@ -763,7 +878,7 @@
     for (var i = 0; i < entries.length; i++) {
       if (entries[i] && entries[i].status === 'pending') {
         pending++;
-        if (entries[i].visibility === 'public') pub++;
+        if (entries[i].visibility === 'public' && (!_reservedReviewId(entries[i].id)||_caseStillPublic(G,entries[i]))) pub++;
       }
     }
     return {
@@ -795,6 +910,7 @@
       lines.push('【已排未兑现的后续事项（未到日者可留、可改、可撤；已兑现者不再改动）】');
       pending.slice(0, PROMPT_CAP).forEach(function (e) {
         lines.push('  [' + e.id + ' · 第 ' + e.day + ' 日 · ' + e.kind + '] ' + e.title +
+        (_reservedReviewId(e.id) ? '（只候复核，不可改判或撤销）' : '') +
           (e.summary && e.summary !== e.title ? '：' + e.summary : ''));
       });
       if (pending.length > PROMPT_CAP) lines.push('  （另有 ' + (pending.length - PROMPT_CAP) + ' 条待兑现，从略）');
@@ -925,6 +1041,8 @@
     MAX_HORIZON_DAYS: MAX_HORIZON_DAYS,
     ensure: ensure,
     schedule: schedule,
+    caseReviewView: caseReviewView,
+    scheduleCaseReview: scheduleCaseReview,
     reschedule: reschedule,
     cancel: cancel,
     checkBasis: checkBasis,

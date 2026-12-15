@@ -268,12 +268,20 @@
     var state={turn:turn,descriptors:descs,auxiliary:aux,ctx:ctx};sessions.set(G,state);
     ctx.apply=ctx.apply||{};ctx.apply.edictEffectState=state;return state;
   }
-  function partyNumeric(G,p,field,delta,reason,sourceRow){
+  // 与落账共用同一份夹幅、净额与舍入规则；预演不建预算、不写近账。
+  function previewPartyNumeric(G,p,field,delta){
     if(!p||!num(p[field]))return {ok:false,reason:'党派字段未定义'};
     var old=p[field],budgetKey=field==='cohesion'?'_cohesionCalibrationBudget':'_edictInfluenceBudget',budget=p[budgetKey];
-    if(!budget||budget.turn!==G.turn||!num(budget.net))budget=p[budgetKey]={turn:G.turn,net:0};
-    var applied=clamp(clamp(delta,-15,15),-Math.max(0,15+budget.net),Math.max(0,15-budget.net));
-    p[field]=Math.round(clamp(old+applied,0,100)*100)/100;budget.net+=p[field]-old;
+    var reset=!budget||budget.turn!==G.turn||!num(budget.net),net=reset?0:budget.net;
+    var applied=clamp(clamp(delta,-15,15),-Math.max(0,15+net),Math.max(0,15-net));
+    var next=Math.round(clamp(old+applied,0,100)*100)/100;
+    return {ok:true,old:old,new:next,delta:next-old,budgetKey:budgetKey,reset:reset,net:net+(next-old)};
+  }
+  function partyNumeric(G,p,field,delta,reason,sourceRow){
+    var plan=previewPartyNumeric(G,p,field,delta);
+    if(!plan.ok)return plan;
+    var old=plan.old,budget=plan.reset?p[plan.budgetKey]={turn:G.turn,net:0}:p[plan.budgetKey];
+    p[field]=plan.new;budget.net=plan.net;
     var ps=G.partyState&&G.partyState[p.name];if(ps){ps[field]=p[field];ps['_synced_'+field]=p[field];if(!Array.isArray(ps.historyLog))ps.historyLog=[];ps.historyLog.push({turn:G.turn,field:field,delta:p[field]-old,reason:reason});if(ps.historyLog.length>16)ps.historyLog=ps.historyLog.slice(-16);}
     if(typeof root.recordChange==='function')root.recordChange('parties',p.name,field,old,p[field],reason);
     var result={ok:true,old:old,new:p[field],delta:p[field]-old};recordApplied(G,sourceRow,result,'parties.'+(p.id||p.name)+'.'+field);return result;
@@ -344,5 +352,5 @@
   function route(G,path,value,op,reason){return sessions.has(G)?applyNumeric(G,path,value,op,reason):null;}
   function fail(G,ctx){var receipts=finish(G,ctx,null,true);if(ctx.apply&&ctx.apply.edictOriginalOutput)ctx.results.sc1=ctx.apply.edictOriginalOutput;return receipts;}
   function catalog(G){return {variables:Object.keys(G.vars||{}).filter(function(k){return G.vars[k]&&num(G.vars[k].value);}).map(function(k){var v=G.vars[k];return {name:k,value:v.value,unit:v.unit||'',min:v.min,max:v.max,derived:!!(v.derived||v.formula||v.readonly||v.readOnly)};}),core:Object.keys(CORE).map(function(k){return {name:k,path:CORE[k],value:read(G,CORE[k])};}),classes:list(G.classes).map(function(c){return {id:c.id,name:c.name,satisfaction:c.satisfaction,influence:c.influence};}),parties:list(G.parties).map(function(p){return {id:p.id,name:p.name,influence:p.influence,cohesion:p.cohesion,status:p.status};})};}
-  TM.EdictEffects={agentRelief:agentRelief,begin:begin,finish:finish,fail:fail,cancel:function(G){sessions.delete(G);},applyAuxiliary:applyAuxiliary,applyNumeric:applyNumeric,route:route,recordApplied:recordApplied,partyNumeric:partyNumeric,entity:entity,normalizePath:norm,read:read,descriptors:descriptors,catalog:catalog};
+  TM.EdictEffects={agentRelief:agentRelief,begin:begin,finish:finish,fail:fail,cancel:function(G){sessions.delete(G);},applyAuxiliary:applyAuxiliary,applyNumeric:applyNumeric,route:route,recordApplied:recordApplied,partyNumeric:partyNumeric,previewPartyNumeric:previewPartyNumeric,entity:entity,normalizePath:norm,read:read,descriptors:descriptors,catalog:catalog};
 })(typeof window!=='undefined'?window:globalThis);

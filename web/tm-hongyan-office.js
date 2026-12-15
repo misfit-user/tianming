@@ -671,6 +671,8 @@ function renderLetterPanel() {
           if (l.status === 'intercepted' || (l.status === 'traveling' && GM.turn > l.deliveryTurn + _lateTh)) ct.lost++;
         }
       });
+      // 只限本次同步绘制，切换视角、读档或复通后重新核对。
+      var _postScan = {}, _letterFrom = _ltHerePlace();
       var cardsHtml = '';
       _grpOrder.forEach(function(g) {
         if (!_groups[g] || _groups[g].length === 0) return;
@@ -685,7 +687,7 @@ function renderLetterPanel() {
           var transitCount = _cc.transit;
           var lostCount = _cc.lost;
           var npcNewCount = _cc.npcNew;
-          var _isRouteBlocked = _ltIsRouteBlocked(_ltHerePlace(), ch.location);
+          var _isRouteBlocked = _ltIsRouteBlocked(_letterFrom, ch.location, _postScan);
           var _inds = '';
           if (unreadCount > 0) _inds += '<div class="hy-ind hy-ind-unread" title="' + unreadCount + ' \u5C01\u672A\u8BFB">' + unreadCount + '</div>';
           if (npcNewCount > 0) _inds += '<div class="hy-ind hy-ind-new" title="' + npcNewCount + ' \u5C01\u6765\u51FD">' + npcNewCount + '</div>';
@@ -982,7 +984,7 @@ function _ltCountNpcNew(name) {
 }
 
 /** 检查驿路是否阻断 */
-function _ltIsRouteBlocked(from, to) {
+function _ltIsRouteBlocked(from, to, scan) {
   var disruptions = GM._routeDisruptions || [];
   // 民变盘踞记的阻断（民变重做·民2c，tm-revolt-guerrilla.js）带州编号，认州不认字面：人物所在地是「陕西·延安」
   //   「陕西延安府·延绥镇军营」这类写法，与州名字面对不上；落到那一州（只认点名到州的，只说到省的不算）就算阻断。
@@ -1000,6 +1002,13 @@ function _ltIsRouteBlocked(from, to) {
   }
   return disruptions.some(function(d) {
     if (!d || d.resolved) return false;
+    if (d.source === 'referee-post-v1') {
+      var post = typeof TM !== 'undefined' && TM.Referee && TM.Referee.PostRoute;
+      if (!post || !post.matcher) return false;
+      if (!scan) scan = {};
+      if (!scan.byPost) scan.byPost = post.matcher(GM);
+      return scan.byPost(d,from) || scan.byPost(d,to);
+    }
     if (d.divisionId != null) { var id = String(d.divisionId); return divOf(from) === id || divOf(to) === id; }
     // 检查方向是否匹配（任一端点匹配即视为阻断）
     return (d.from === from || d.to === from || d.from === to || d.to === to || d.route === from + '-' + to || d.route === to + '-' + from);

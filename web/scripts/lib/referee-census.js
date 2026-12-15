@@ -6,7 +6,7 @@
 //   · 字段登记表（TM_AI_SCHEMA.listFields()）里有的；
 //   · 模型被要求出的：OpenAI 严格模式的字段表（主推演、书信 sc1b、势力 sc1c 三份）和主推演分档字段
 //     （SC1_SCHEMA_TIERS）——12-07 补，登记表里没有的这里有几个；
-//   · 过回合回写实际按名读的；
+//   · 过回合回写实际按名读的；post-ai-edict 交时间线落账时实际读的（W08）；
 //   · 推演阶段（runMain）实际按名读的：主推演和并进来的三支专项（sc1b、sc1c、成史 sc1d）的解析结果——
 //     12-07 补。推演阶段会把几样重字段逐个数一遍看空不空，这种读只说明表里要有这一行，不说明有人落。
 //   下划线开头的是管线自己打的标记，不算。推演前那支对话承诺预判（sc1q）出的是给主推演看的材料，不在此列。
@@ -68,13 +68,13 @@ const ROWS = [
   ['admin_division_updates', '地方', { kind:'territory', note:'裁判只接可互证、正式分账的单格易主；结构改制等仍不收' }],
   ['map_changes', '地方'],
   ['province_changes', '地方', { note: '回写读了，但没有落账的代码，只记进落空清单' }],
-  ['population_adjustments', '地方'],
+  ['population_adjustments', '地方', { kind:'populationLoss', note:'仅限正式叶账减口；旧户籍政令仍走政策桥' }],
   ['environment_actions', '地方'],
   ['project_updates', '地方'],
   ['building_changes', '地方'],
   ['building_decisions', '地方', { why: '只在玩家下了营造令时读（营造案逐案裁定）' }],
   ['palace_changes', '地方', { note: '皇城宫殿，挂在剧本的宫殿系统上，只有一份' }],
-  ['route_disruptions', '地方', { note: '驿路阻断' }],
+  ['route_disruptions', '地方', { kind:'postRoute', note:'本方确管的单州驿路；不改旧报或民变自有阻断' }],
   ['autonomy_changes', '地方', { note: '宗主写死是玩家那一方' }],
 
   // —— 势力 ——
@@ -88,8 +88,8 @@ const ROWS = [
   ['faction_succession', '势力', { kind: 'succession' }],
   ['vassal_changes', '势力', { note: '势力之间的封臣、朝贡；裁判的写口和战（diplomacy 的称臣、脱离、改贡）也经落账器落这个字段' }],
 
-  // —— 党派与阶层（名字跨势力重了现在就认不出，那一条静静丢掉，如绍宋）——
-  ['party_changes', '党派与阶层'],
+  // —— 党派与阶层（认现局名册；党派近账仍以唯一名为键）——
+  ['party_changes', '党派与阶层', { kind:'partyFortune', note:'裁判只接影响力与凝聚力；首领、状态、议程等保留旧路、未接裁判' }],
   ['party_updates', '党派与阶层'],
   ['party_create', '党派与阶层'],
   ['party_dissolve', '党派与阶层'],
@@ -97,7 +97,7 @@ const ROWS = [
   ['party_splinter', '党派与阶层'],
   ['party_agenda_shift', '党派与阶层'],
   ['party_relation_changes', '党派与阶层'],
-  ['class_changes', '党派与阶层'],
+  ['class_changes', '党派与阶层', { kind:'classDemand', note:'只接原 new_demands 补充槽，不动阶层数值、状态与联动' }],
   ['class_updates', '党派与阶层'],
   ['class_emerge', '党派与阶层'],
   ['class_dissolve', '党派与阶层'],
@@ -133,7 +133,8 @@ const ROWS = [
   ['current_issues_update', '事件', { note: '时局要务' }],
 
   // —— 排未来、势、发消息、任意改 ——
-  ['timeline_triggers', '排未来'],
+  ['timeline_triggers', '排未来', { note: '触发剧本预设事件，不是未来排期' }],
+  ['timeline_schedules', '排未来', { kind: 'case_review', note: '时钟管线读通用排期；裁判写口只接真实待决弹章的复核期限' }],
   ['era_state_delta', '势'],
   ['global_state_delta', '势'],
   ['fengwen_snippets', '发消息', { why: '只收专项推演（sc1c）那份，推演阶段就进了风闻录事' }],
@@ -179,6 +180,7 @@ const ROWS = [
   ['localActions', '演员线', { note: '地方官自己办的（花地方公库）' }],
 
   // —— 别名（推演阶段、回写、记忆各处兼容的旧名、驼峰名）——
+  ['scheduled_events', '别名', { of: 'timeline_schedules' }],
   ['shizheng', '别名', { of: 'shizhengji' }],
   ['szj', '别名', { of: 'shizhengji' }],
   ['shilu', '别名', { of: 'shilu_text' }],

@@ -630,9 +630,8 @@
     return out;
   }
 
-  function syncHukou(root, aggregate, options) {
-    root.population = root.population || {};
-    root.hukou = root.hukou || {};
+  // 只算户籍显示口径，不动财政、征役、军务和事件。修镜像时与正式桥共用这一步。
+  function populationReadout(aggregate) {
     var national = aggregate.national;
     var hiddenHouseholds = estimateHiddenHouseholds(aggregate.hiddenCount, national);
     var fugitiveHouseholds = estimateHiddenHouseholds(aggregate.fugitives, national);
@@ -643,6 +642,30 @@
     var registeredHouseholds = v2 ? round(national.registeredHouseholds) : national.households;
     var registeredMouths = v2 ? round(national.registeredMouths) : national.mouths;
     var registeredDing = v2 ? round(national.registeredDing) : national.ding;
+    var h = {};
+    h.registeredHouseholds = registeredHouseholds;
+    h.registeredMouths = registeredMouths;
+    h.registeredDing = registeredDing;
+    h.registeredTotal = registeredMouths;
+    h.ding = registeredDing;
+    if (v2) { h.mouths = registeredMouths; h.actualMouths = national.mouths; h.taxableMouths = national.taxableMouths; h.taxableHouseholds = effectiveTaxHouseholds; }
+    h.estimatedHidden = aggregate.hiddenCount;
+    h.hiddenHouseholds = hiddenHouseholds;
+    h.refugees = aggregate.fugitives;
+    h.fugitives = aggregate.fugitives;
+    h.fugitiveHouseholds = fugitiveHouseholds;
+    h.effectiveTaxHouseholds = effectiveTaxHouseholds;
+    h.taxBaseRatio = registeredHouseholds ? Number((effectiveTaxHouseholds / Math.max(1,registeredHouseholds)).toFixed(3)) : 0;
+    return h;
+  }
+
+  function syncHukou(root, aggregate, options) {
+    root.population = root.population || {};
+    root.hukou = root.hukou || {};
+    var national = aggregate.national, v2 = aggregate.ledgerV2, h = populationReadout(aggregate);
+    var hiddenHouseholds = h.hiddenHouseholds, fugitiveHouseholds = h.fugitiveHouseholds;
+    var registeredHouseholds = h.registeredHouseholds, registeredMouths = h.registeredMouths;
+    var registeredDing = h.registeredDing, effectiveTaxHouseholds = h.effectiveTaxHouseholds;
     if (v2) root.population.accounting = Object.assign({},getPopulationConfig(root,options).accounting || {schema:'tm-population-ledger/2',displayBasis:'registered'});
     root.population.national = Object.assign({}, root.population.national || {}, national, {
       hiddenCount: aggregate.hiddenCount,
@@ -670,19 +693,7 @@
     });
     root.population.byCategory = materializeCategories(root, getPopulationConfig(root, options), aggregate);
     root.population.byLegalStatus = materializeLegalStatus(root, aggregate);
-    root.hukou.registeredHouseholds = registeredHouseholds;
-    root.hukou.registeredMouths = registeredMouths;
-    root.hukou.registeredDing = registeredDing;
-    root.hukou.registeredTotal = registeredMouths;
-    root.hukou.ding = registeredDing;
-    if (v2) { root.hukou.mouths = registeredMouths; root.hukou.actualMouths = national.mouths; root.hukou.taxableMouths = national.taxableMouths; root.hukou.taxableHouseholds = effectiveTaxHouseholds; }
-    root.hukou.estimatedHidden = aggregate.hiddenCount;
-    root.hukou.hiddenHouseholds = hiddenHouseholds;
-    root.hukou.refugees = aggregate.fugitives;
-    root.hukou.fugitives = aggregate.fugitives;
-    root.hukou.fugitiveHouseholds = fugitiveHouseholds;
-    root.hukou.effectiveTaxHouseholds = effectiveTaxHouseholds;
-    root.hukou.taxBaseRatio = registeredHouseholds ? Number((effectiveTaxHouseholds / Math.max(1,registeredHouseholds)).toFixed(3)) : 0;
+    Object.assign(root.hukou, h);
     return {
       registeredHouseholds: registeredHouseholds,
       registeredMouths: registeredMouths,
@@ -1618,6 +1629,7 @@
   }
 
   TM.HujiRuntimeBridge = {
+    populationReadout: populationReadout,
     maintain: maintain,
     maintainAfterHardLinks: maintainAfterHardLinks,
     applyHardEffects: applyHardEffects,

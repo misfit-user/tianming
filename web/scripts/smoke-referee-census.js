@@ -7,6 +7,7 @@
 //     主推演输出一份空的、一份写回金样的夹具——输出对象挂探针记下来（整份克隆不算按名读）；
 //   · 推演阶段（runMain）实际按名读了哪些键：借 runmain 金样的罐装世界、上下文、调用桩跑一遍真的推演阶段，
 //     主推演和并进来的三支专项（sc1b 书信、sc1c 势力、sc1d 成史）的解析结果挂探针（12-07 补）；
+//   · post-ai-edict 实际交时间线落账的字段（主名和旧名都实跑一遍）；
 //   · 字段登记表 TM_AI_SCHEMA.listFields()；
 //   · 模型被要求出的字段：严格模式的三份字段表和主推演分档字段（12-07 补）；
 //   · 登记了的写口 TM.Referee.Writes.kinds()。
@@ -111,6 +112,27 @@ async function aiPhaseReads() {
   return { seen, per, calls: calls.map((c) => c.id), errors: ctx.meta.errors };
 }
 
+// 不从测试样本写死读名：让既有 post-ai-edict 实际读取输出并排下两条普通期限。
+async function postTimelineReads(sandbox) {
+  const step = sandbox.TM.Endturn.PipelineSteps.list.find((s) => s.name === 'post-ai-edict');
+  if (!step) throw new Error('未来排期的 post-ai-edict 未装上');
+  const seen = new Set(), watch = makeWatch(seen);
+  for (const [key, bucket] of [['timeline_schedules', 'sc1'], ['scheduled_events', 'aiResult']]) {
+    const id = 'census-probe-' + key;
+    const ctx = {
+      meta: { clockDriven: true },
+      input: { edictActions: null, tyrantActivities: [] },
+      results: { sc1: {}, aiResult: {} }
+    };
+    ctx.results[bucket] = watch({ [key]: [{ id, afterDays: 2, kind: 'deadline', title: '未来排期普查' }] });
+    await step.fn(ctx);
+    const landed = (ctx.results.timelineDirectives && ctx.results.timelineDirectives.applied || [])
+      .some((r) => r.id === id);
+    if (!landed || !seen.has(key)) throw new Error('时间线管线未实读并落下 ' + key);
+  }
+  return seen;
+}
+
 // 模型被要求出的字段：严格模式的三份字段表（主推演、书信、势力），主推演分档字段
 function askedOf(sandbox) {
   const ns = sandbox.TM.Endturn.AI.subcalls;
@@ -178,6 +200,8 @@ function audit(rows, src) {
   const reads = new Set([...empty.seen, ...fixture.seen]);
   const ai = await aiPhaseReads();
   const sandbox = fixture.sandbox;
+  const postTimeline = await postTimelineReads(sandbox);
+  postTimeline.forEach((k) => reads.add(k));
   const schema = new Set(sandbox.TM_AI_SCHEMA.listFields());
   const asked = askedOf(sandbox);
   const kinds = sandbox.TM.Referee.Writes.kinds();
@@ -213,7 +237,7 @@ function audit(rows, src) {
   for (const e of census.values()) count[e.to] = (count[e.to] || 0) + 1;
   const withKind = [...census.values()].filter((e) => e.kind).length;
   const unread = [...census.entries()].filter(([f, e]) => (schema.has(f) || asked.has(f)) && !reads.has(f) && e.to !== '不要了').length;
-  console.log('PASS 普查 ' + census.size + ' 个字段（回写读 ' + reads.size + '、推演阶段读 ' + ai.seen.size + '、登记表 ' + schema.size +
+  console.log('PASS 普查 ' + census.size + ' 个字段（回写/后置排期读 ' + reads.size + '、推演阶段读 ' + ai.seen.size + '、登记表 ' + schema.size +
     '、模型被要求出 ' + asked.size + '）：已有写口 ' + withKind +
     '；写口' + WRITE_GROUPS.filter((g) => count[g]).map((g) => g + ' ' + count[g]).join('、') +
     '；' + OTHER.map((g) => g + ' ' + (count[g] || 0)).join('、') + '；别名 ' + (count['别名'] || 0) + '；不要了 ' + (count['不要了'] || 0) +

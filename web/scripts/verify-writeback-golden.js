@@ -182,6 +182,8 @@ function makeP1() {
     appointments: [{ name: '周延儒', office: '礼部侍郎' }],
     institutions: [],
     regions: [{ name: '河南', note: '受灾' }],
+    route_disruptions: [{ from:'晋阳', to:'汴京', reason:'桥坏' }, { route:'晋阳-汴京', reason:'重复' },
+      { route:'晋阳-汴京', resolved:true }, { route:'没有这条', resolved:true }, { route:'开封道', reason:'水阻' }, {}],
     events: [{ title: '黄河小决', desc: '开封段小决口' }],
     npc_actions: [
       { name: '温体仁', behaviorType: 'impeach', action: '劾周延儒', target: '周延儒' },

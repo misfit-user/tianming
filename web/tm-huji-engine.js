@@ -1260,20 +1260,24 @@
     return entry;
   }
 
-  function _refreshWorldPopulationSummary(G, groups) {
+  function _refreshWorldPopulationSummary(G, groups, strictGroup) {
     var world = _ensureWorldPopulationSummary(G);
     var aliveKeys = Object.create(null);
     var total = { mouths:0, households:0, ding:0 };
     if (isPopulationLedgerV2(G)) POPULATION_LEDGER_FIELDS.forEach(function(key) { total[key] = 0; });
     (groups || []).forEach(function(group) {
-      var entry = _factionPopulationEntry(G, group);
+      var key = _factionSummaryKey(group);
       var national = _leafPopulationTotals(group.leaves);
-      var demographic = _leafDemographicTotals(group.leaves);
-      entry.national = national;
-      entry.byAge = demographic.byAge;
-      entry.byGender = demographic.byGender;
-      entry.isPlayer = !!group.isPlayer;
-      aliveKeys[_factionSummaryKey(group)] = true;
+      // 裁判减口只刷新目标方；初建汇总时仍可补齐缺席分方。其它现成账连对象都不替换。
+      if (!strictGroup || strictGroup === group || !world.byFaction[key]) {
+        var entry = _factionPopulationEntry(G, group);
+        var demographic = _leafDemographicTotals(group.leaves, !!strictGroup);
+        entry.national = national;
+        entry.byAge = demographic.byAge;
+        entry.byGender = demographic.byGender;
+        entry.isPlayer = !!group.isPlayer;
+      }
+      aliveKeys[key] = true;
       total.mouths += national.mouths;
       total.households += national.households;
       total.ding += national.ding;
@@ -1379,7 +1383,7 @@
     return null;
   }
 
-  function _ensureLeafDemographicBuckets(leaf, detail) {
+  function _ensureLeafDemographicBuckets(leaf, detail, readOnly) {
     detail = detail || (leaf && leaf.populationDetail);
     if (!leaf || !detail) return { byAge:{}, byGender:{} };
     var mouths = Math.max(0, Math.round(Number(detail.mouths) || 0));
@@ -1394,6 +1398,8 @@
       mouths,
       GENDER_BUCKET_TEMPLATE
     );
+    // 裁判的一笔减口不应顺道初始化或重写其它地区的年龄、性别与旧户籍。
+    if (readOnly) return { byAge:byAge, byGender:byGender };
     detail.byAge = byAge;
     detail.byGender = byGender;
     leaf.byAge = byAge;
@@ -1462,11 +1468,11 @@
     }
   }
 
-  function _leafDemographicTotals(leaves) {
+  function _leafDemographicTotals(leaves, readOnlyLeaves) {
     var out = { byAge:{}, byGender:{}, newlyAdult:0, leavingDing:0 };
     (leaves || []).forEach(function(leaf) {
       if (!leaf || !leaf.populationDetail) return;
-      var buckets = _ensureLeafDemographicBuckets(leaf, leaf.populationDetail);
+      var buckets = _ensureLeafDemographicBuckets(leaf, leaf.populationDetail, readOnlyLeaves);
       Object.keys(buckets.byAge).forEach(function(key) {
         out.byAge[key] = (Number(out.byAge[key]) || 0) + (Number(buckets.byAge[key]) || 0);
       });
@@ -1479,7 +1485,7 @@
     return out;
   }
 
-  function syncDemographicViews(precomputedGroups, skipWorldRefresh) {
+  function syncDemographicViews(precomputedGroups, skipWorldRefresh, readOnlyLeaves) {
     var G = global.GM;
     var P = G && G.population;
     if (!P) return { ok:false, reason:'population-unavailable' };
@@ -1500,7 +1506,7 @@
       return { ok:true, national:{ mouths:0, households:0, ding:0 }, byAge:{}, byGender:{}, territorialExtinction:true };
     }
     var totals = _leafPopulationTotals(playerGroup.leaves);
-    var demographic = _leafDemographicTotals(playerGroup.leaves);
+    var demographic = _leafDemographicTotals(playerGroup.leaves, readOnlyLeaves);
     P.national.mouths = totals.mouths; // arch-ok: 叶级人口结构聚合玩家全国人口
     P.national.households = totals.households; // arch-ok: 叶级人口结构聚合玩家全国户数
     P.national.ding = totals.ding; // arch-ok: 叶级人口结构聚合玩家全国丁口
@@ -1893,6 +1899,10 @@
     if (!target.ok) return { ok:false, reason:target.reason || 'population-target-not-found', mouths:0, ding:0 };
     var group = target.group;
     var regionLeaf = target.leaf;
+    if (options.strictLeaf && (regionLeaf !== options.strictLeaf || group.factionId !== options.factionId ||
+        group.leaves.filter(function(l){return _normPopulationName(l.id) === _normPopulationName(options.regionId);}).length !== 1)) {
+      return { ok:false, reason:'population-leaf-mismatch', mouths:0, ding:0 };
+    }
     var requestedMouths = options.mouths;
     if (!(Number(requestedMouths) >= 0) && Number(options.mortalityRate) >= 0) {
       var baseMouths = regionLeaf && regionLeaf.populationDetail
@@ -1919,8 +1929,8 @@
           P.national.households = totals.households; // arch-ok: 死亡账本由玩家叶级真值聚合全国户数
           P.national.ding = totals.ding; // arch-ok: 死亡账本由玩家叶级真值聚合全国丁口
         }
-        _refreshWorldPopulationSummary(G, groups);
-        syncDemographicViews();
+        _refreshWorldPopulationSummary(G, groups, options.strictLeaf ? group : null);
+        if (!options.strictLeaf || group.isPlayer) syncDemographicViews(options.strictLeaf ? groups : undefined, !!options.strictLeaf, !!options.strictLeaf);
       }
     } else {
       applied = _applyPopulationLossLegacy(P, requestedMouths, options.ding);

@@ -1038,6 +1038,31 @@
     }
   }
   ns.landAffinityChange = _tmLandAffinityChange;
+  // 旧报逐条走原路；裁判只落已核过的单州驿路，复通与立账均不发消息。
+  function _tmLandPostDisruption(rd,detail) {
+    if (!rd.route && !rd.from) return;
+    var route = rd.route || (rd.from + '-' + rd.to);
+    if (!GM._routeDisruptions) GM._routeDisruptions = [];
+    var existing = GM._routeDisruptions.find(function(d) { return d.route === route && !d.resolved; });
+    if (rd.resolved) {
+      if (existing) {
+        existing.resolved = true;
+        if (detail) { existing.resolvedTurn = GM.turn; existing.resolution = rd.reason; }
+      }
+      if (!detail) _dbg('[route_disruptions] 驿路恢复：' + route);
+      return !!existing;
+    }
+    if (existing) return false;
+    var row = { route:route, from:rd.from||'', to:rd.to||'', reason:rd.reason||'', resolved:false, turn:GM.turn };
+    if (detail) Object.assign(row,detail);
+    GM._routeDisruptions.push(row);
+    if (!detail) {
+      _dbg('[route_disruptions] 驿路阻断：' + route + '（' + (rd.reason||'') + '）');
+      if (typeof addEB === 'function') addEB('传书', '⚠ 驿路阻断：' + route + (rd.reason ? '（' + rd.reason + '）' : ''));
+    }
+    return true;
+  }
+  ns.landPostDisruption = _tmLandPostDisruption;
   // 被俘之人放还（推演两分·推2b-3 人物八，从回写里原样抽出 captive_release 那段，同志 11-22「按你推荐来」甲）：过回合的回写照旧逐条调它；
   //   裁判的写口「人物」（俘还）经落账器在一次原子写里调它（设 _landCaptiveReleases，web/modules/ai-change-applier/reconcile.js）。
   //   落账只走 TM.CaptiveCourt.release（全游戏解除被俘的唯一写口：验在俘、执者对得上、赎金付得起；人即刻到去处）。落了回 true，没落回一句话。
@@ -1743,24 +1768,7 @@
         // 处理驿路阻断
         if (p1.route_disruptions && Array.isArray(p1.route_disruptions)) {
           if (!GM._routeDisruptions) GM._routeDisruptions = [];
-          p1.route_disruptions.forEach(function(rd) {
-            if (!rd.route && !rd.from) return;
-            var route = rd.route || (rd.from + '-' + rd.to);
-            // 检查是否已有该路线的阻断记录
-            var existing = GM._routeDisruptions.find(function(d) { return d.route === route && !d.resolved; });
-            if (rd.resolved) {
-              // 恢复驿路
-              if (existing) existing.resolved = true;
-              _dbg('[route_disruptions] 驿路恢复：' + route);
-            } else if (!existing) {
-              GM._routeDisruptions.push({
-                route: route, from: rd.from||'', to: rd.to||'',
-                reason: rd.reason||'', resolved: false, turn: GM.turn
-              });
-              _dbg('[route_disruptions] 驿路阻断：' + route + '（' + (rd.reason||'') + '）');
-              if (typeof addEB === 'function') addEB('传书', '⚠ 驿路阻断：' + route + (rd.reason ? '（' + rd.reason + '）' : ''));
-            }
-          });
+          p1.route_disruptions.forEach(function(rd) { _tmLandPostDisruption(rd); });
         }
 
         // 处理 NPC 间亲疏变化（AI 推演的人际关系变动）

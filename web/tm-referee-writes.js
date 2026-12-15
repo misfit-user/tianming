@@ -586,16 +586,44 @@
     return { id:id, div:d, key:'regionStatus:'+id, label:label, signature:JSON.stringify(rows),
       text:label+'：'+(status.length ? status.join('；') : '无持续境况')+(api.tracks(world(),d) ? '' : '（状态引擎不结算此处，不能写）') };
   }
+  THINGS.population = function(ref) {
+    var api=Referee.PopulationLoss, p=api && api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.classDemand = function(ref) {
+    var api=Referee.ClassDemand, p=api && api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.postRoute = function(ref) {
+    var api=Referee.PostRoute, p=api && api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
   THINGS.regionStatus = function(ref) {
     var p=regionStatusTarget(ref);
     if (!p) return null;
     // 只供先看后写用；调卷回执仍是面向模型的文字，不输出内部实账。
     return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
   };
+  THINGS.partyFortune = function(ref) {
+    var api=Referee.PartyFortune, p=api && api.target(ref);
+    if (!p || p.error) return null;
+    return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
+  };
   THINGS.territory = function(ref) {
     var api=Referee.Territory, p=api && api.view(ref);
     if (!p || p.error) return null;
     return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
+  };
+  THINGS.caseReview = function(ref) {
+    var api = TM.Timeline;
+    var p = api && api.caseReviewView && api.caseReviewView(world(), ref);
+    if (!p) return null;
+    return Object.defineProperty({ key: 'caseReview:' + p.id,
+      text: '待决弹章「' + p.title + '」〔' + p.id + '〕，原案有效至第 ' + p.expireTurn + ' 回合：' + p.text },
+    'fact', { value: p.signature });
   };
   /**
    * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
@@ -748,6 +776,14 @@
       }
       return r;
     };
+    // 时间线是 timeline_schedules 的既有落账器，不伪装成 applyAITurnChanges 批，也不让正式写口自报落下。
+    kit.scheduleCaseReview = function(caseId, signature, afterDays, matterId) {
+      var api = TM.Timeline;
+      if (!api || typeof api.scheduleCaseReview !== 'function') return { ok: false, reason: '复核期限落账器未装上' };
+      var r = api.scheduleCaseReview(world(), caseId, signature, afterDays, matterId);
+      if (r.ok) landed.push({ field: 'timeline_schedules', row: { id: r.id, caseId: caseId, kind: 'deadline', day: r.entry.day } });
+      return r;
+    };
     return kit;
   }
   // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因。gate：closed 写前闸关的，book 账簿；
@@ -786,7 +822,7 @@
   }
 
   // 一笔写口调用：过写前闸、交写口落；落了回执写记在哪一件，账簿记一笔。
-  // 世界动没动以落账器真落下的批为准（写必须走账：写口改世界只经 kit.applyField）。正式写口只自报落了、落账器没落下什么的，
+  // 世界动没动以所属落账器真的写入为准（普通批经 kit.applyField，复核期限经 kit.scheduleCaseReview）。正式写口只自报落了、落账器没落下什么的，
   // 照没落算、账上不记，回执说是写口的毛病；登记了自己报（writes: 'self'，测试的假写口）的才认它自己报的。动了的一律回「已落」、
   // 账簿记一笔，免得模型当没落再写一次（重落）。写口报得不对的——报没落、落了以后出错、没给明细——照落了记，账上标出毛病
   // （slip，连同真落下的批），回执叫模型别再写；这件结案时标未成，以回执为准（closeMatter）
@@ -918,6 +954,85 @@
     return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
   }
 
-  Referee.Writes = { regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, DEGREES: Object.keys(DEGREE),
+  // 只认现局能互证的旧本方。换扮后不能把未署名的开局账直接改贴给新方。
+  function localLedgerOwner() {
+    var g=world(), f=playerFac(), cfg=global.P, tree=g.adminHierarchy&&g.adminHierarchy.player;
+    if (!f||!f.id||find('fac',f.id).it!==f||find('fac',f.name).it!==f) return null;
+    var marks=factions().filter(function(v){return v&&v.isPlayer;});
+    if (marks.some(function(v){return v!==f;})||
+        (g.startContext&&g.startContext.playerFactionId&&g.startContext.playerFactionId!==f.id)) return null;
+    var scope=g.nativeWorld&&g.nativeWorld.scope;
+    if (!marks.length&&!(scope&&scope.factionId)&&!(tree&&tree.factionId)) return null;
+    if ([g.playerInfo,cfg&&cfg.playerInfo,tree,scope].some(function(v) {
+      return v&&((v.factionId&&v.factionId!==f.id)||(v.factionName&&v.factionName!==f.name));
+    })) return null;
+    return f;
+  }
+  // 对齐易主写口的七项归属标记。空白从分账认方，冲突或另有占据一律留案。
+  // 同一次同步渲染只扫一次树。与 find 同序：先编号再全名，重名返回 null，未命中才给地图。
+  function placeLookup() {
+    var ids=new Map(),names=new Map();
+    function add(dict,key,d) { if (key) dict.set(key,dict.has(key)?null:d); }
+    places().forEach(function(d){add(ids,str(d.id),d);add(names,str(d.name),d);});
+    return function(key){return ids.has(key)?ids.get(key):names.get(key);};
+  }
+  function onePath(d) {
+    var ah=world().adminHierarchy,count=0,cycle=false,ancestors=new Set();
+    // 不能用 places() 的按引用去重视图来证明挂载唯一。同一祖树挂在两方也要拒绝。
+    function walk(list) {
+      if (!Array.isArray(list)||count>1||cycle) return;
+      list.forEach(function(n){
+        if (!n||typeof n!=='object') return;
+        if (ancestors.has(n)) { cycle=true; return; }
+        if (n===d||n.id===d.id) count++;
+        ancestors.add(n);
+        [n.children,n.divisions,n.subRegions,n.subdivisions,n.subs].filter(function(a,i,rows){
+          return Array.isArray(a)&&rows.indexOf(a)===i;
+        }).forEach(walk);
+        ancestors.delete(n);
+      });
+    }
+    if (Array.isArray(ah)) walk(ah);
+    else Object.keys(ah||{}).forEach(function(k){var root=ah[k];if(root)walk(root.divisions||root.children);});
+    return !cycle&&count===1;
+  }
+  function placeOwnership(d,f) {
+    if (!d||!f||d.occupiedBy||!f.id||!f.name||find('fac',f.id).it!==f||find('fac',f.name).it!==f||
+        f.extinct||f._extinct||f.dissolved||f.destroyed||f.status==='extinct'||f.status==='dissolved') return null;
+    if (!onePath(d)||[d.children,d.divisions,d.subRegions,d.subdivisions,d.subs].some(function(a){return a!=null&&(!Array.isArray(a)||a.length);})) return null;
+    var refs=[d.owner,d.currentOwner,d.controller,d.factionId,d.ownerFactionId,d.controllerFactionId,d.sovereignFactionId];
+    var acct=d.mapAccounting, map=world().mapData, aliases=[], regionId=d.mapRegionId;
+    if (acct||regionId||map&&map.runtimeContract&&map.runtimeContract.ownershipMutable) {
+      if (!map||!Array.isArray(map.regions)) return null;
+      if (acct) {
+        if (acct.schema!=='source-partition-v1'||map.sourceBudgetModel!==acct.schema||!acct.logicalRegionId||
+            (regionId&&regionId!==acct.logicalRegionId)||acct.sourceAccountId!==d.id) return null;
+        regionId=acct.logicalRegionId;
+      } else if (!regionId||map.sourceBudgetModel==='source-partition-v1') return null;
+      var cells=map.regions.filter(function(r){return r&&r.id===regionId;}), tile=cells[0];
+      if (cells.length!==1||tile.occupiedBy||!tile.owner||!tile.currentOwner||!tile.controller) return null;
+      if (acct) {
+        if (!Array.isArray(tile.accountingLeafIds)||tile.accountingLeafIds.filter(function(id){return id===d.id;}).length!==1) return null;
+      } else {
+        // 晚唐无源分表：只凭行政叶与地图格互指的一对一编号，不按名称猜辖地。
+        if (tile.adminBinding!==d.id||map.regions.some(function(r){return r&&r!==tile&&r.adminBinding===d.id;})||
+            places().some(function(n){return n!==d&&n.mapRegionId===regionId;})) return null;
+      }
+      var api=Referee.Territory;
+      if (!api||typeof api.conflictingMapAlias!=='function'||api.conflictingMapAlias(tile,world(),map,f)) return null;
+      aliases=[tile.ownerKey,tile.currentOwnerKey,tile.controllerKey,tile.stableFactionId,
+        tile.stableOwnerKey,tile.factionName,tile.ownerName];
+      var valid=[f.id,f.name,f.key];
+      // 兼容天启的稳定短码；易主后初始方的短码不再证明现属。
+      if (tile.initialOwner===f.id||tile.initialOwner===f.name) valid.push(tile.initialOwnerKey);
+      if (aliases.some(function(v){return v!=null&&v!==''&&valid.indexOf(v)<0;})) return null;
+      refs.push(tile.owner,tile.currentOwner,tile.controller,tile.factionId,tile.ownerFactionId,
+        tile.controllerFactionId,tile.sovereignFactionId);
+    }
+    if (!refs.every(function(v){return v==null||v===''||v===f.id||v===f.name;})) return null;
+    return refs.concat([regionId,acct&&acct.schema],aliases);
+  }
+
+  Referee.Writes = { placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

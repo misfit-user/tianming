@@ -175,7 +175,13 @@
     var rows = toArray(root && (root._routeDisruptions || root.routeDisruptions || root.blockedRoutes));
     var max = 0;
     rows.forEach(function(r) {
-      var hay = normalizeName([r && r.region, r && r.regionName, r && r.name, r && r.route, r].map(textOf).join(' '));
+      if (r && r.resolved) return; // 与传书和案簿同口径：复通的路不能继续扣执行分。
+      var scoped = r && r.source === 'referee-post-v1';
+      if (scoped) {
+        var post = TM.Referee && TM.Referee.PostRoute;
+        if (!post || !post.matches || !post.matches(root,r,regionName)) return;
+      }
+      var hay = scoped ? '' : normalizeName([r && r.region, r && r.regionName, r && r.name, r && r.route, r].map(textOf).join(' '));
       if (!regionN || !hay || hay.indexOf(regionN) >= 0 || regionN.indexOf(hay) >= 0) {
         var s = Number(r && (r.severity != null ? r.severity : r.level));
         if (!isFinite(s)) s = 0.6;

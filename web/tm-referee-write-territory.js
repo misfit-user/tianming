@@ -256,7 +256,7 @@
     verify();
     return {ok:true, afterCommit:result.afterCommit};
   }
-  Referee.Territory={view:view,land:land};
+  Referee.Territory={view:view,land:land,conflictingMapAlias:conflictingMapAlias};
   function look(input,kit) {
     var keys=['region','from','to','reason','again','matter'];
     var extra=Object.keys(input).find(function(k){return keys.indexOf(k)<0;});

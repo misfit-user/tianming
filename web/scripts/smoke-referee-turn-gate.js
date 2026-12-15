@@ -9,7 +9,9 @@ async function main(){
   c.load('tm-endturn-validity.js');
   c.load('tm-endturn-apply.js');
   c.TM.SimTime={read:()=>({pending:{fromTurn:g.turn,fromDay:30,toDay:60,kind:'turn'}})};
-  c.TM.Seat={of:()=>({isPlayer:true,ruler:true,character:{id:'fixture-ruler',alive:true},faction:{id:'fa'}})};
+  const ruler={id:'fixture-ruler',name:'甲君',factionId:'fa',faction:'甲国',alive:true,isPlayer:true,role:'headOfState'};
+  g.chars.push(ruler);c.fa.leaderId=ruler.id;c.fa.leader=ruler.name;
+  c.TM.Seat={of:()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:{id:ruler.id,alive:true},faction:{id:'fa'}})};
   g.playerCharacterId='fixture-ruler';g.running=true;
   c.P.ai={key:'offline-only'};
   c.P.conf.experimentalEnabled=true;
@@ -66,7 +68,10 @@ async function main(){
   assert.deepEqual(balances(c),[100,70,80]);
   assert.equal(R.Pending.view(o),null);
   const model=scripted(c,{source:s,tool:'transferPublic',rejectFacet:true,own:true});
-  c.callAIConversation=model.judge;
+  c.callAIConversation=(conv,opt)=>{
+    if(opt.id==='referee-chronicle')assert.match(JSON.parse(conv.messages[0].text).rows[0].fact,/实存 100→40、70→130/);
+    return model.judge(conv,opt);
+  };
   // The shell is synthetic here; the separate official tests enter the real
   // transaction, systems and canonical autosave. All action writers are real.
   let txn,current;
@@ -85,9 +90,10 @@ async function main(){
     assert.equal(c.TM.Endturn.Validity.validateBeforeCommit(current).mode,'referee');
     const p=current.results.aiResult;
     assert.equal(p.mode,'referee');assert.equal(p.agentMode,false);
-    assert.match(p.shizhengji,/实存 100→40、70→130/);
+    assert.equal(p.shizhengji,R.PublicHistory.text);
+    assert.doesNotMatch(p.shizhengji,/实存|100→40|audit:/);
     assert(!p.shizhengji.includes(o));
-    assert.deepEqual(JSON.parse(JSON.stringify(R.Turn.publicRefs(current))),[{receipt:'r2',actionId:s+':0'}]);
+    assert.deepEqual(JSON.parse(JSON.stringify(R.Turn.publicRefs(current))),[]);
     assert.throws(()=>R.Turn.assertCommit(current),/唯一进位/);
     g.turn++;
     R.Turn.assertCommit(current);

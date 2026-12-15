@@ -1,0 +1,106 @@
+'use strict';
+// Invoke the actual issues-screen UI with minimal DOM/juan and a counting UI port.
+const assert=require('node:assert/strict');
+const path=require('node:path'),vm=require('node:vm'),esbuild=require('esbuild');
+function h(tag,props,...children){
+  if(typeof props!=='object'||props instanceof Array||props===null||props?.tag){children.unshift(props);props={};}
+  return {tag,props,children:children.flat(Infinity).filter(x=>x!=null)};
+}
+function scan(node,match){
+  if(typeof node==='string')return match(node)?[node]:[];
+  if(!node||!node.children)return [];
+  return (match(node)?[node]:[]).concat(node.children.flatMap(n=>scan(n,match)));
+}
+const opened=[],toasts=[];
+function juan(options){
+  let done;const closed=new Promise(resolve=>{done=resolve;});
+  const dialog={closed,options,closedWith:null,close(why){dialog.closedWith=why;done(why);}};
+  opened.push(dialog);return dialog;
+}
+async function actualUi(w){
+  const built=await esbuild.build({
+    stdin:{sourcefile:'custody-fixture.js',resolveDir:path.join(__dirname,'..'),contents:[
+      "export { createIssues } from './ui/screens/issues.js';",
+      "export { game } from './ui/adapter/game.js';",
+      "export { bus } from './ui/core/bus.js';"
+    ].join('\n')},platform:'browser',format:'cjs',bundle:true,write:false,
+    plugins:[{name:'custody-screen-test-ports',setup(build){
+      // Only replace the browser drawing and modal presentation ports in the
+      // screen under test. Its routing, game adapter and event bus are original.
+      build.onResolve({filter:/^\.\.\/(?:core\/dom|kit\/index)\.js$/},args=>
+        args.importer===path.join(__dirname,'../ui/screens/issues.js')?{path:args.path,namespace:'fixture'}:null);
+      build.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:
+        args.path==='../core/dom.js'
+          ?'export const {h,replaceChildren}=custodyFixturePorts;'
+          :'export const {juan}=custodyFixturePorts;'}));
+    }}]
+  });
+  const module={exports:{}};
+  const custodyFixturePorts={h,replaceChildren(node,...children){node.children=children.flat(Infinity).filter(x=>x!=null);},juan};
+  vm.runInNewContext(built.outputFiles[0].text,{module,window:w,console,custodyFixturePorts});
+  return module.exports;
+}
+let preview=false,applied=0,issued=0;
+const game={
+  perspective:()=>({previewing:preview}),
+  on:(name,fn)=>bus.on(name,fn),
+  select:{issueList:()=>[]},
+  act:{issue(){issued++;throw Error('custody cannot call legacy AI choice');}},
+  custody:{list:()=>preview?[]:[{registeredTurn:1,reason:'已过原复核期',receipt:null,token:{},actions:['hold','cancel']}],
+    async apply(token,choice){
+      assert(token);assert.equal(choice,'hold');
+      applied++;return {ok:true,receipt:'referee-custody:1',scheduled:true,mayShow:()=>!preview};
+    }
+  }
+};
+let bus,create;
+async function run(){
+  const panel=create({game,profile:()=>({issues:{title:'御案时政',empty:'无事'}})});
+  const j=panel.open(),body=j.options.content;
+  const click=(text)=>scan(body,n=>n.tag==='button.iss-choice'&&n.children[0]===text)[0].props.onclick();
+  assert.equal(scan(body,n=>n==='裁判接管待办').length,1);
+  click('留置');assert.equal(applied,0,'first click only explains');
+  const first=opened.at(-1);
+  preview=true;bus.emit('view:changed');assert.equal(first.closedWith,'changed');
+  assert.equal(scan(body,n=>n==='裁判接管待办').length,0);
+  preview=false;bus.emit('view:changed');click('留置');
+  const next=opened.at(-1),yes=next.options.actions[0];
+  await yes.onclick({close:why=>next.close(why)});
+  assert.equal(applied,1);assert.equal(issued,0);
+  assert.match(toasts.at(-1),/referee-custody:1.*尚未确认落盘/);
+  assert.equal(next.closedWith,'ok');j.close('done');await j.closed;
+  console.log('PASS original issue screen exposes a separate scoped confirmation and truthful storage status');
+}
+async function delayedAdapter(w,realGame){
+  let player='first',faction='fa',worldOpen=true,isVisible=true,release;
+  w.GM={turn:1,playerCharacterId:player};
+  w.TM={
+    NPC:{ActionLedger:{capture:()=>({id:'world-1'}),current:()=>worldOpen}},
+    Seat:{of:()=>({character:{id:w.GM.playerCharacterId},isPlayer:true,offices:[],charges:{regions:[]},location:{},faction:{id:faction}})},
+    Referee:{Custody:{
+      apply:()=>{applied++;return {ok:true,receipt:'referee-custody:2'};},
+      canSeeReceipt:()=>isVisible
+    }}
+  };
+  w.requestBackgroundAutosave=()=>new Promise(r=>{release=r;});
+  const custody=realGame.custody;
+  const one=custody.apply({},'cancel');release({scheduled:true});
+  assert.equal((await one).mayShow(),true,'its own game:changed does not expire the current person');
+  const pending=custody.apply({},'cancel');
+  player='second';w.GM.playerCharacterId=player;faction='fb';bus.emit('view:changed');
+  release({scheduled:true});const result=await pending;
+  assert.equal(result.ok,true);assert.equal(result.mayShow(),false,'already committed, but do not show to new person');
+  w.GM.playerCharacterId='first';faction='fa';bus.emit('view:changed');
+  assert.equal(result.mayShow(),false,'switching back cannot revive a previous in-flight toast');
+  const another=custody.apply({},'cancel');release({scheduled:true});const done=await another;
+  isVisible=false;assert.equal(done.mayShow(),false,'checked immediately before presentation');
+  isVisible=true;worldOpen=false;assert.equal(done.mayShow(),false,'a new load invalidates the old receipt notification');
+}
+(async()=>{
+  const win={addEventListener(){}};
+  const ui=await actualUi(win);bus=ui.bus;create=ui.createIssues;
+  bus.on('kernel:toast',data=>toasts.push(data.text));
+  await run();await delayedAdapter(win,ui.game);
+  console.log('PASS actual game adapter visibility lease on deferred receipt presentation');
+})()
+  .catch(e=>{console.error(e.stack);process.exitCode=1;});

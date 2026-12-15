@@ -433,6 +433,14 @@ function buildWorldChangeDigest() {
 }
 
 function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInner, edicts, xinglu, oldVars, changeReportHtml, queueResult, suggestions, tyrantResult, turnSummary, shiluText, szjTitle, szjSummary, personnelChanges, hourenXishuo, recordLineage) {
+  var _refereePublic = recordLineage && recordLineage.source==='referee-receipts' && TM.Referee?.PublicHistory;
+  if(recordLineage && recordLineage.source==='referee-receipts'){
+    if(!_refereePublic)throw Error('裁判公开史写口未装载');
+    shizhengji=zhengwen=turnSummary=shiluText=szjSummary=_refereePublic.text;
+    szjTitle=_refereePublic.title;
+    playerStatus=playerInner=hourenXishuo=xinglu='';
+    personnelChanges=suggestions=[];edicts={};
+  }
   // 默认参数兼容（旧版调用者未传新参数时不崩）
   shiluText = shiluText || '';
   szjTitle = szjTitle || '';
@@ -548,7 +556,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   var reportError = null, shijiHtml;
   var reportData = {
         turn: GM.turn-1,
-        edictReports: TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
+        edictReports: !_refereePublic && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
         shizhengji: shizhengji,
         playerStatus: playerStatus,
         playerInner: playerInner,
@@ -569,8 +577,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   // 收集本回合玩家下的诏令（edicts 参数存的是按分类的原文）
   var _thisTurnEdicts = edicts || {};
   var _lineageBasisRefs = [];
-  var _refereeRefs = recordLineage && recordLineage.source === 'referee-receipts' &&
-    Array.isArray(recordLineage.refereeReceipts) ? recordLineage.refereeReceipts : null;
+  var _refereeRefs = _refereePublic ? [] : null;
   try {
     if (recordLineage && Array.isArray(recordLineage.basis_refs)) _lineageBasisRefs = recordLineage.basis_refs;
     else if (recordLineage && Array.isArray(recordLineage.basisRefs)) _lineageBasisRefs = recordLineage.basisRefs;
@@ -631,12 +638,10 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     contentHash: _recordMeta && _recordMeta.contentHash,
     basisMaxAuthorityRank: _recordMeta && _recordMeta.basisMaxAuthorityRank,
     generatedBy: _refereeRefs ? 'endturn.referee-receipts' : 'endturn.sc1d',
-    ...(_refereeRefs ? {refereeReceipts:_refereeRefs.map(function (r) {
-      return {receipt:r.receipt,actionId:r.actionId};
-    })} : {}),
+    ...(_refereePublic ? {refereeHistory:_refereePublic.copyTag} : {}),
     factStatus: 'recorded_turn',
-    edictReports: TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
-    edictAudit: GM._edictEfficacyReport && GM._edictEfficacyReport.turn===GM.turn-1 ? deepClone(GM._edictEfficacyReport) : null,
+    edictReports: !_refereePublic && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
+    edictAudit: !_refereePublic && GM._edictEfficacyReport && GM._edictEfficacyReport.turn===GM.turn-1 ? deepClone(GM._edictEfficacyReport) : null,
     edicts: _thisTurnEdicts,  // 保留玩家诏令全文以便史记回顾+下回合 AI 上下文
     html: _fullHtml
   });
@@ -691,7 +696,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     evidenceRefs: _qijuMeta ? _qijuMeta.basisRefs : [],
     contentHash: _qijuMeta && _qijuMeta.contentHash,
     factStatus: 'recorded_narrative',
-    generatedBy: 'endturn.finalize'
+    generatedBy: _refereePublic ? _refereePublic.tag : 'endturn.finalize'
   });
   // 9. 新回合奏疏；属于记录最终化，异常必须触发整回合回滚。
   generateMemorials();

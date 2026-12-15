@@ -682,6 +682,7 @@ var ChronicleSystem = {
         var incoming = record.chronicle;
         if (!Number.isSafeInteger(year) || !incoming || typeof incoming !== 'object' || Array.isArray(incoming)) continue;
         if (typeof incoming.content !== 'string' || !incoming.content) continue;
+        if (globalThis.TM?.Referee?.PublicHistory?.blockedYear(targetGM, year)) continue;
         var currentBasis = targetState.yearBases[year] || _chronicleBuildYearBasis(targetGM, targetState, year);
         if (String(record.migrationState || '') === 'legacy-unassigned') {
           // v4 checkpoint 没有 sourceTurn/historyBasisHash，无法证明它属于哪个旧存档分支。

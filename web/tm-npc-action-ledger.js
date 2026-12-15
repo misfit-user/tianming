@@ -483,6 +483,7 @@
     if(['march','command','army_operation'].indexOf(ref.kind)>=0)return !!(TM.PoliticalActions&&TM.PoliticalActions.verifyEvidence(ref,d,g,before));
     if(ref.kind==='diplomacy_step'||ref.kind==='treaty'||ref.kind==='treaty_termination')return !!(TM.FactionDiplomacy&&TM.FactionDiplomacy.verifyEvidence(ref,d,g,before));
     if(ref.kind==='political_review')return !!(TM.PoliticalActions&&TM.PoliticalActions.verifyReview(ref,d,g,before));
+    if(ref.kind==='referee_custody')return !!TM.Referee?.Custody?.verifyEvidence(ref,d,actor,g,before);
     if(ref.kind==='plan')return ensurePlans(g).some(function(p){return p.id===ref.id;});
     if(ref.kind==='npc_message')return ensurePlans(g).some(function(p){return _arr(p.messages).some(function(m){return m.id===ref.id;});});
     if(ref.kind==='memorial')return _arr(g.memorials).some(function(m){return m.id===ref.id&&m._actionId===d.actionId;});

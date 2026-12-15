@@ -73,9 +73,8 @@
     if (!s || !lease(s) || txn !== s.txn || !global._tmEndTurnTransactionCurrent(txn) ||
         !settling && s.g.turn !== s.turn || txn.saveWriteUnconfirmed || txn.canonicalSaveReceipt)
       throw message('AI_STALE_WORLD', '裁判凭据不再属于当前世界、身份或回合');
-    const seat=TM.Seat?.of(null,s.g);
-    if (!seat?.isPlayer || !seat.character?.alive || seat.character.id!==String(s.actor) ||
-        seat.faction?.id!==s.faction || (seat.ruler===true)!==s.ruler)
+    const live=R.Pending.playerSeat(s.g);
+    if (!live || live.a.id!==s.actor || live.f.id!==s.faction || live.ruler!==s.ruler)
       throw message('AI_STALE_WORLD','裁判办案或成史时的视角身份已改变');
     return s;
   }
@@ -93,11 +92,10 @@
       return { ok:false, state:'blocked', reason:'该世界已有推演、后朝或无效取消信号，未发问' };
     try { assertNoDrafts(g); }
     catch(e){ return {ok:false,state:'blocked',reason:e.message}; }
-    const seat = TM.Seat?.of(null,g);
-    if (!seat?.isPlayer || !seat.character?.alive || !seat.character.id || !seat.faction?.id)
-      return {ok:false,state:'blocked',reason:'裁判尚不能核定当前在局角色'};
+    const live = R.Pending.playerSeat(g);
+    if (!live) return {ok:false,state:'blocked',reason:'裁判尚不能核定当前在局角色'};
     const s = { g, p, signal, gen:generation(), sid:g.sid, campaign:g._campaignId, timeline:g._timelineId,
-      actor:g.playerCharacterId, faction:seat.faction.id, ruler:seat.ruler===true, turn:g.turn }, token = {};
+      actor:live.a.id, faction:live.f.id, ruler:live.ruler, turn:g.turn }, token = {};
     offers.set(token, s);
     try {
       await global._endTurnInternal({refereeTrial:token});
@@ -192,9 +190,9 @@
     if (!selected) throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
     const again = R.Intake.trialSummary(a.intake,modelScope);
     if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
-    const title = selected.style==='annal'?'裁判试录':'裁判实账';
-    const text = selected.ordered.map(x => '〔'+x.id+'〕'+x.text+'。').join('\n') ||
-      '本期裁判试录没有可向当前视角列出的已办回执，不据此认定天下无事。';
+    // The separate narrator checked the exact authorized receipts. Its private
+    // input and receipt ids are not a source for persistent public history.
+    const {title,text}=R.PublicHistory;
     const out = TM.Endturn.ModeContract.normalizeResult({
       shizhengji:text, zhengwen:text, shiluText:text, szjTitle:title,
       szjSummary:text, turnSummary:text, basis_refs:[], personnelChanges:[], suggestions:[]
@@ -207,7 +205,7 @@
     tag.phase = 'verified';
     tag.result = ctx.results.aiResult;
     tag.rows = summary.rows;
-    tag.publicRefs = selected.ordered.map(x => ({receipt:x.id,actionId:x.actionId}));
+    tag.publicRefs = [];
     return ctx;
   }
   function attested(ctx) {

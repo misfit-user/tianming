@@ -191,14 +191,91 @@
     return {actor,f,money,auth,proof:[f.name,actor.name,s,auth.pos.powers,auth.pos.authorityScope,
       auth.pos.treasuryBinding,auth.pos.expiresTurn]};
   }
-  function inspect(g,p,register){
+  // Authorization for disposing of a case is separate from proof that it can execute.
+  // The capsule binds only the already registered original; it never supplies new terms.
+  function originOf(p){
+    return [p.sourceId,p.actorId,p.organizationId,p.actingPositionId,p.authorityRef,p.worldId,p.turn,p.readyTurn,p.decision,p.knownProposals];
+  }
+  function originWitness(p){
+    if(!obj(p))return null;
+    const facts=originOf(p);
+    if(!line(facts[0],180)||!/^[A-Za-z0-9_.:/-]+$/.test(facts[0])||/^(npcact|npccard|political-plan):/.test(facts[0])||
+       ['__proto__','constructor','prototype'].includes(facts[0])||
+       ![facts[1],facts[2],facts[3],facts[5]].every(k=>line(k,512))||facts[4]||
+       !Number.isSafeInteger(facts[6])||facts[6]<1||facts[7]!==facts[6]+1||
+       !obj(p.decision)||!Array.isArray(p.decision.actions)||p.decision.actions.length!==1||
+       !obj(p.decision.actions[0])||!own(tools,p.decision.actions[0].type))return null;
+    const packed=signature(['referee-origin/1',facts]);
+    if(own(p,'_refereeOrigin'))return p._refereeOrigin===packed?packed:null;
+    // The previous release bound the same facts inside its original execution proof.
+    // A lone marker proves custody, but never proves a particular person's jurisdiction.
+    if(typeof p._reviewProof!=='string'||!p._reviewProof)return null;
+    try{
+      const x=JSON.parse(p._reviewProof),original=x&&x[1];
+      return Array.isArray(x)&&x[0]===1&&obj(original)&&
+        original._refereeCustody===trialOwner&&original.status==='waiting'&&equal(originOf(original),facts)?packed:null;
+    }catch(_){return null;}
+  }
+  // Same live viewpoint for human custody and the closed trial, including while the real transaction is busy.
+  function playerSeat(g){
+    if(!g||g!==global.GM||!Number.isSafeInteger(g.turn)||g.turn<1)return null;
+    const P=TM.PoliticalActions,s=TM.Seat?.of(null,g),id=g.playerCharacterId;
+    const a=one(g.chars,x=>x.id===id),f=one(g.facs,x=>x.id===s?.faction?.id);
+    if(!a||!f||!s?.isPlayer||s.character?.id!==id||s.character.alive!==true||!P.live(a)||!P.controlled(a,g)||
+       ['_extinct','extinct','_destroyed','destroyed','_dissolved','dissolved'].some(k=>f[k])||
+       f._dissolvedTurn!=null||['extinct','destroyed','dissolved','abolished'].includes(f.status)||
+       a.factionId!==f.id||(a.faction&&![f.id,f.name].includes(a.faction))||(a.factionName&&a.factionName!==f.name)||
+       typeof TM.Player?.getCharacter==='function'&&TM.Player.getCharacter(g)!==a||
+       (g.currentPlayerCharacterId&&g.currentPlayerCharacterId!==id)||
+       (Array.isArray(s.constraints)?s.constraints:[]).some(why=>['dead','deposed','captive','captured','prisoner','imprisoned','mourning','exiled','fled','retired','deposed-ruler','puppet'].includes(why?.id||why?.type||why?.kind||why))||
+       ['_dead','_captured','captured','capturedBy','_captive','_retired','retired','_banished','banished','_fled','fled',
+         '_fakeDeath','_mourning','_exiled','exiled','_deposed','deposed'].some(k=>a[k]))return null;
+    const revoked=g.nativeWorld?.revokedAuthorityCharacters;
+    if(revoked!=null&&(!Array.isArray(revoked)||revoked.includes(id)))return null;
+    // Seat's sovereign inference has legacy fallbacks; require the same actual faction's named leader as well.
+    const heads=[f.leaderId,f.leaderCharacterId].filter(x=>x!=null&&x!=='');
+    const ruler=s.ruler===true&&s.channels?.pi?.open===true&&s.channels.pi.level==='full'&&
+      (heads.length?heads.every(x=>x===a.id):f.leader===a.name&&one(g.chars,c=>c.name===f.leader)===a)&&
+      (!f.leader||f.leader===a.name||f.leader===a.id)&&!f._extinct&&!f.extinct&&!f.dissolved;
+    return {g,a,f,ruler,seat:s};
+  }
+  function noOfficeAppointment(g,p,id){
+    const a=p.decision?.actions?.[0];
+    if(a?.type!=='office_change')return true;
+    if(a.kind!=='appoint'||!line(a.positionId,512)||!line(a.targetId))return false;
+    const seat=TM.OfficeHolderState.positions(g,{positionId:a.positionId});
+    if(seat.length!==1||seat[0].organizationId!==p.organizationId)return false;
+    const pos=seat[0].pos;
+    if(pos.appointmentId===id)return false;
+    for(const rows of [pos.actualHolders,pos.holderHistory]){
+      if(rows==null)continue;
+      if(!Array.isArray(rows)||rows.some(h=>!obj(h)||h.appointmentId===id||h.sourceActionId===id))return false;
+    }
+    // Different, independently identified appointments are not this case. Unidentified
+    // later history for the exact candidate does not prove the original was never executed.
+    return !(pos.holderHistory||[]).some(h=>
+      h.characterId===a.targetId&&!h.appointmentId&&
+      (!Number.isSafeInteger(h.until)||h.until>=p.readyTurn));
+  }
+  function neverExecuted(g,p){
+    const st=g&&g._npcActionState,id=p.sourceId+':0';
+    if(!st||!obj(st.receipts)||own(st.receipts,JSON.stringify([id,'execute']))||
+       Object.values(st.receipts).some(x=>x&&x.result&&x.result.actionId===id)||
+       [g._npcActionLedger,g._npcExecutionResults].some(xs=>xs!=null&&(!Array.isArray(xs)||xs.some(x=>x&&x.actionId===id)))||
+       st.politicalSources!=null&&(!obj(st.politicalSources)||own(st.politicalSources,id)||
+          Object.values(st.politicalSources).some(x=>x&&x.actionId===id)))return false;
+    return noOfficeAppointment(g,p,id)&&(g._publicTreasuryTransfers==null||Array.isArray(g._publicTreasuryTransfers)&&
+      !g._publicTreasuryTransfers.some(t=>!obj(t)||t.id===id+':execute'));
+  }
+  function inspect(g,p,register,parked){
     const st=g&&g._npcActionState;
     if(!st||st.version!==2||!obj(st.receipts)||!obj(st.schedule)||
+        (p&&p._refereeCustody===trialOwner&&st.refereeDispositions!=null&&!obj(st.refereeDispositions))||
         !obj(p)||!only(p,['sourceId','actorId','organizationId','actingPositionId','authorityRef','knownProposals',
-                          'turn','readyTurn','status','decision','worldId','_reviewProof','_refereeCustody'])||
+                          'turn','readyTurn','status','decision','worldId','_reviewProof','_refereeCustody','_refereeOrigin'])||
         own(p,'_refereeCustody')&&p._refereeCustody!==trialOwner||
         !/^[A-Za-z0-9_.:/-]{1,180}$/.test(p.sourceId)||!line(p.sourceId,180)||/^(npcact|npccard|political-plan):/.test(p.sourceId)||
-        one(st.politicalPending,x=>x.sourceId===p.sourceId)!==p||p.status!=='waiting'||p.authorityRef||
+        one(st.politicalPending,x=>x.sourceId===p.sourceId)!==p||p.status!==(parked?'referee_held':'waiting')||p.authorityRef||
         !line(p.actorId)||!line(p.actingPositionId)||!line(p.organizationId)||
         !line(p.worldId)||p.worldId!==(g._campaignId||g.sid)||!Number.isSafeInteger(p.turn)||p.turn<1||
         p.readyTurn!==p.turn+1||g.turn!==(register?p.turn:p.readyTurn))return null;
@@ -206,12 +283,11 @@
     if(!only(d,['actions','rationale','office','memorials','edict','chaoyi','proposals','proposalResponses'])||
         !Array.isArray(d.actions)||d.actions.length!==1||d.edict!==null||d.chaoyi!==null||
         !['memorials','office','proposals','proposalResponses'].every(k=>!own(d,k)||Array.isArray(d[k])&&!d[k].length)||
-        own(st.receipts,JSON.stringify([id,'execute']))||Object.values(st.receipts).some(x=>x&&x.result&&x.result.actionId===id)||
-        [g._npcActionLedger,g._npcExecutionResults].some(xs=>Array.isArray(xs)&&xs.some(x=>x&&x.actionId===id))||
-        st.politicalSources!=null&&
-          (!obj(st.politicalSources)||own(st.politicalSources,id)||Object.values(st.politicalSources).some(x=>x&&x.actionId===id)))return null;
-    if(g._publicTreasuryTransfers!=null&&(!Array.isArray(g._publicTreasuryTransfers)||
-        g._publicTreasuryTransfers.some(t=>!obj(t)||t.id===id+':execute')))return null;
+        !neverExecuted(g,p)||own(p,'_refereeOrigin')&&!originWitness(p))return null;
+    if(own(st.refereeDispositions||{},p.sourceId)){
+      const disposition=R.Custody?.stored(g,p);
+      if(!disposition||disposition.decision!==(parked?'hold':'resume'))return null;
+    }else if(parked)return null;
     const a=d.actions[0],idCard=issuer(g,p,a);
     if(!idCard)return null;
     const {actor,f,money,auth}=idCard;
@@ -219,6 +295,7 @@
     if(!v)return null;
     // 登记的原决定、世界、经办人及职权、实体对象不可换。钱余可变，须在动笔前重新调卷。
     const { _reviewProof, ...record }=p;
+    if(parked) record.status='waiting'; // Compare the exact original, not a new signature or deadline.
     const proof=signature([1,record,...idCard.proof,v.scope]);
     if(!register&&_reviewProof!==proof)return null;
     return Object.assign(v,{id,proof,tool:tools[a.type],key:'queuedAction:'+p.sourceId,
@@ -227,6 +304,10 @@
   function view(ref){
     const g=global.GM,p=one(g&&g._npcActionState&&g._npcActionState.politicalPending,x=>x.sourceId===ref);
     try{return p&&p._reviewProof?inspect(g,p,false):null;}catch(_){return null;}
+  }
+  function canResume(ref){
+    const g=global.GM,p=one(g&&g._npcActionState&&g._npcActionState.politicalPending,x=>x.sourceId===ref);
+    try{return !!(p&&p._reviewProof&&inspect(g,p,false,true));}catch(_){return false;}
   }
   // 不从旧提案、字符串职名或裁判传来的金额补登。必须走原 decideFor → defer，使用一次性标记。
   // 计划发问前与答复到达时必须是同一经办席、任职和授权。只在原管线已迁移职位后取证。
@@ -269,6 +350,11 @@
     if(!saved.initial||saved.g!==global.GM)return;
     try{
       if(positionProof(saved.g,p)!==saved.initial)return;
+      if(saved.trial&&p.decision&&p.decision.actions&&p.decision.actions.length===1&&issuer(saved.g,p,p.decision.actions[0])) {
+        const seal=signature(['referee-origin/1',originOf(p)]);
+        p._refereeOrigin=seal;
+        if(originWitness(p)!==seal)delete p._refereeOrigin;
+      }
       const v=inspect(saved.g,p,true);
       if(v)p._reviewProof=v.proof;
     }catch(_){/* 不明仍归旧入口 */}
@@ -336,6 +422,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,plan,planForTrial,bindPlan,capture,take,kinds,verify,
+  R.Pending={view,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,canResume,playerSeat,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

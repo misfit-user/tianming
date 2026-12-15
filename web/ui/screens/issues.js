@@ -10,6 +10,53 @@ const GROUPS = [['open', '待决'], ['info', '省览'], ['done', '已决']];
 
 export function createIssues({ game, profile, onConvene, onSecret }) {
   let listBody = null;
+  let custodyConfirmation = null;
+  const custodyActions = {
+    hold: ['留置', '只把这份原案留在处置册，不执行，也不交回旧推演。'],
+    cancel: ['撤案', '原号留在账上供查，不执行且不能恢复；需另办时须从原入口重新登记。'],
+    resume: ['复核原案', '原据现可再核；回到本期裁判案单，不在此处执行，不改原款、原人或期限。']
+  };
+
+  function inspectCustody(it, choice) {
+    const rule = custodyActions[choice];
+    if (!rule || !it.actions.includes(choice)) return;
+    custodyConfirmation?.close('changed');
+    let submitted = false;
+    const j = juan({
+      title: rule[0]+'接管原案', note: '原号留档 · 仅限本人现时授权',
+      content: h('div.iss-detail', h('p', it.reason), h('p', rule[1])),
+      actions: [{ label: '确认'+rule[0], onclick: async ({ close }) => {
+        if (submitted) return;
+        submitted = true;
+        const r = await game.custody.apply(it.token, choice);
+        close(r?.ok ? 'ok' : 'changed');
+        if (game.perspective?.().previewing || (r?.ok && r.mayShow?.() !== true)) return;
+        const text = r?.ok
+          ? '已记处置回执 '+r.receipt+'。'+(r.scheduled ? '自动存档已排队，尚未确认落盘。' : '自动存档未确认，请手动存档。')
+          : (r?.reason || '处置未获原行动账核验。');
+        bus.emit('kernel:toast', { text });
+        renderList();
+      } }]
+    });
+    custodyConfirmation = j;
+    j.closed.then(() => { if (custodyConfirmation === j) custodyConfirmation = null; });
+  }
+
+  function custodySection(rows) {
+    if (!rows.length) return null;
+    return h('section.iss-group.custody-cases',
+      h('h4', '裁判接管待办'),
+      h('p.iss-desc', '这里只处置归本人授权范围内的接管案；不会在此拨款、任官或交回旧推演。'),
+      rows.map((it,i) => h('article.iss-sec',
+        h('b', `卷内第${num(i + 1)}件 · 第${num(it.registeredTurn)}回合登记`),
+        h('p', it.reason),
+        it.receipt ? h('small', '处置回执 '+it.receipt) : null,
+        h('div.iss-choices', it.actions.map(choice => h('button.iss-choice', {
+          type: 'button', onclick: () => inspectCustody(it, choice)
+        }, custodyActions[choice][0])))
+      ))
+    );
+  }
 
   function card(it) {
     const stamp = it.group === 'open' ? '待决' : it.group === 'info' ? '省览' : '已决';
@@ -25,11 +72,12 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     if (!listBody) return;
     const all = game.select.issueList();
     const by = Object.fromEntries(GROUPS.map(([g]) => [g, all.filter((i) => i.group === g)]));
-    if (!all.length) {
+    const held = custodySection(game.custody?.list() || []);
+    if (!all.length && !held) {
       replaceChildren(listBody, h('div.iss-empty', profile().issues.empty));
       return;
     }
-    replaceChildren(listBody,
+    replaceChildren(listBody, held,
       h('div.iss-count', GROUPS.filter(([g]) => by[g].length).map(([g, label]) => `${label}${num(by[g].length)}`).join(' · ')),
       GROUPS.filter(([g]) => by[g].length).map(([g, label]) => h('section.iss-group',
         h('h4', label),
@@ -40,8 +88,17 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     listBody = h('div.iss-list');
     renderList();
     const j = juan({ title: profile().issues.title, note: '案头花笺', width: '62rem', height: 'min(46rem, 84vh)', content: listBody });
-    const off = game.on('game:changed', (e) => { if (!e || e.what === 'issue') renderList(); });
-    j.closed.then(() => { off(); listBody = null; });
+    const body = listBody;
+    const refresh = () => {
+      custodyConfirmation?.close('changed');
+      renderList();
+    };
+    const off = game.on('game:changed', refresh);
+    const offView = game.on('view:changed', refresh);
+    j.closed.then(() => {
+      off(); offView();
+      if (listBody === body) { custodyConfirmation?.close('changed'); listBody = null; }
+    });
     return j;
   }
 

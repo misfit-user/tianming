@@ -129,7 +129,9 @@
       return d;
     }
     // 已交裁判的原号只认上面的原事务审理票，不许从普通 submit/applyPacket 重用。
-    if(A(st.politicalPending).some(function(p){
+    if(custodyTombstone(st,context.sourceId)||
+       [sourceKey,supplied].some(function(k){return typeof k==='string'&&k.endsWith(':0')&&custodyTombstone(st,k.slice(0,-2));})||
+       A(st.politicalPending).some(function(p){
       return hasRefereeCustody(p)&&
         (p.sourceId===context.sourceId||p.sourceId+':0'===sourceKey||p.sourceId+':0'===supplied);
     }))return null;
@@ -343,11 +345,16 @@
   }
   function hasRefereeCustody(p){
     if(!p)return false;
-    if(Object.prototype.hasOwnProperty.call(p,'_refereeCustody'))return true;
+    if(Object.prototype.hasOwnProperty.call(p,'_refereeCustody')||Object.prototype.hasOwnProperty.call(p,'_refereeOrigin'))return true;
     // 两处证据有其一还在，就不能把损坏的试验案当普通旧待办。
     if(typeof p._reviewProof!=='string'||p._reviewProof.indexOf('"_refereeCustody"')<0)return false;
     try{var record=JSON.parse(p._reviewProof);return Array.isArray(record)&&record[0]===1&&record[1]&&record[1]._refereeCustody==='referee-turn/1';}
     catch(_){return false;}
+  }
+  // A saved disposition is a second independent custody tombstone, not an execution license.
+  function custodyTombstone(st,source){
+    return typeof source==='string'&&!!st&&st.refereeDispositions!=null&&
+      Object.prototype.hasOwnProperty.call(st.refereeDispositions,source);
   }
   function flushUnreviewed(intake){
     var i=TM.Referee&&TM.Referee.Intake;
@@ -359,7 +366,7 @@
     var g=G();A(g.facs).forEach(function(f){['npcMemorials','npcEdicts','npcChaoyi'].forEach(function(k){A(f[k]).forEach(function(r){var p=r.planId&&ledger().ensurePlans(g).find(function(x){return x.id===r.planId;});if(p){r.status=p.status==='done'?'completed':p.status;r.ruling=p.status==='done'?'文书往返已核收':/^(rejected|cancelled)$/.test(p.status)?'交涉已结束':'等待后续送达或办理';}});});});ledger().ensurePlans(g).filter(function(p){return p.kind==='political_candidate'&&p.status==='waiting';}).forEach(function(p){
       var linked=p.linkedProposalId&&TM.FactionDiplomacy&&TM.FactionDiplomacy.get(p.linkedProposalId)||p.linkedPlanId&&ledger().ensurePlans(g).find(function(x){return x.id===p.linkedPlanId;});
       if(linked&&/^(done|effective|accepted|rejected|cancelled|failed)$/.test(linked.status))p.status=/^(effective|accepted)$/.test(linked.status)?'done':linked.status;
-    });var st=ledger().state(g),rows=A(st.politicalPending).filter(function(p){return p.status==='waiting'&&p.readyTurn<=g.turn&&!hasRefereeCustody(p)&&!(reserved&&reserved.has(p.sourceId)&&reserved.get(p.sourceId)===p._reviewProof);});
+    });var st=ledger().state(g),rows=A(st.politicalPending).filter(function(p){return p.status==='waiting'&&p.readyTurn<=g.turn&&!hasRefereeCustody(p)&&!custodyTombstone(st,p.sourceId)&&!(reserved&&reserved.has(p.sourceId)&&reserved.get(p.sourceId)===p._reviewProof);});
     rows.forEach(function(p){
       if(p.worldId!==S(g._campaignId||g.sid)){p.status='expired';return;}
       var org=resolve('organization',{id:p.organizationId},g),ctx=org&&bind(org,p.actorId,{sourceId:p.sourceId,actingPositionId:p.actingPositionId,authorityRef:p.authorityRef,knownProposals:p.knownProposals||{},source:'simulation-boundary'});

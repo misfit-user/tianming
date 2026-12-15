@@ -987,7 +987,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     countTag('letterbox', fresh);
     // 时政：托盘上的花笺换成此刻待决的几件；牙牌记待决之数
     const open = per.previewing ? [] : s.issueList().filter((i) => i.group === 'open');
-    countTag('tray', open.length);
+    const custody = per.previewing ? 0 : game.custody?.count() || 0;
+    countTag('tray', open.length + custody);
     const notes = open.slice(0, 3).map(noteOf);
     const sig = JSON.stringify(notes);
     if (sig !== notesSig) { notesSig = sig; study.setNotes(notes); }
@@ -1001,7 +1002,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       if (!due && tagEl) tagEl.remove();
       kw.title = due ? `${kb[1]} · ${game.keju.STAGES_NEED[due] || '待定夺'}` : '';
     }
-    if (homeMap()) paintHome({ me, en, docket, fresh, open, due: kw && !per.previewing ? game.keju.pending() : '' });
+    if (homeMap()) paintHome({ me, en, docket, fresh, open, custody, due: kw && !per.previewing ? game.keju.pending() : '' });
     gaizhiPage.inheritance();                        // 新朝承前一卷若被换场收掉而未阅，回到书案再展
   }
   let standing = null;
@@ -1043,7 +1044,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     });
   }
   // 舆图为家：立像（本人）、印（元首是国号，余者是姓）、职衔、精力；圆钮上记待批之数、来函之数；左上待办
-  function paintHome({ me, en, docket, fresh, open, due }) {
+  function paintHome({ me, en, docket, fresh, open, custody = 0, due }) {
     const initial = () => h('i', [...(per.name || '？')][0]);
     if (selfFace.dataset.src !== String((me && me.portrait) || '')) {
       selfFace.dataset.src = String((me && me.portrait) || '');
@@ -1079,7 +1080,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     // 每枚：[字, 题, 件数, 点了做什么, 色, 说明, 签条]；说明给了就不记件数（科举待定、所掌警讯是一件事不是几件）
     const items = [
       ['批', `${prof.docket.name}待批`, docket, () => readOnly() || openDocket(), 'zhu', '', docketTip],
-      ['政', prof.issues.title, open.length, () => readOnly() || issues.open(), 'qing'],
+      ['政', prof.issues.title, open.length + custody, () => readOnly() || issues.open(), 'qing'],
       ['函', '新到来函', fresh, () => openLetters(), 'lv', '', freshTip],
       ['科', game.keju.STAGES_NEED[due] || '科举待定夺', due ? 1 : 0, () => readOnly() || kejuPage.show(), 'jin', '点开科举册定夺']
     ].filter((x) => x[2]);

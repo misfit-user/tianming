@@ -822,7 +822,8 @@
   function pushNarrativeEnvelopes(out, GM) {
     if (!GM) return;
     if (Array.isArray(GM.shijiHistory)) {
-      GM.shijiHistory.slice(-60).forEach(function(sh, i) {
+      GM.shijiHistory.slice(-60).forEach(function(row, i) {
+        var sh=globalThis.TM?.Referee?.PublicHistory?.publicTurn(row)||row;
         if (!sh) return;
         var body = sh.shilu || sh.shizhengji || sh.zhengwen || sh.text || '';
         if (!body) return;

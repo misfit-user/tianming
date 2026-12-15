@@ -10,7 +10,9 @@ function world(){
   c.load('tm-referee-turn.js');
   g.running=true;g.playerCharacterId='fixture-ruler';c.P.ai={key:'offline'};
   let side='fb',work;
-  c.TM.Seat={of:()=>({isPlayer:true,ruler:true,character:{id:'fixture-ruler',alive:true},faction:{id:side}})};
+  const ruler={id:'fixture-ruler',name:'乙君',factionId:'fb',faction:'乙国',alive:true,isPlayer:true,role:'headOfState'};
+  g.chars.push(ruler);c.fb.leaderId=ruler.id;c.fb.leader=ruler.name;
+  c.TM.Seat={of:()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:{id:ruler.id,alive:true},faction:{id:side}})};
   c.TM.SimTime={read:()=>({pending:{fromTurn:g.turn,toTurn:g.turn+1,fromDay:30,toDay:60,kind:'turn'}})};
   c._tmEndTurnTransactionCurrent=t=>t===work;
   function run(body){
@@ -105,6 +107,40 @@ async function changeView(){
   assert.equal(model.writes(),1);
   assert.equal(chronicles,0,'do not send newly eligible material after viewpoint changes');
 }
+async function liveRulerAndRevocation(){
+  for(const fault of ['leadership','revoked','ordinary']){
+    const {c,g,R,run,register}=world(),source='fixture:live:seat:'+fault;
+    assert.equal((await register(source)).queued,true);g.turn++;
+    const ruler=g.chars.find(ch=>ch.id===g.playerCharacterId);
+    const replacement=g.chars.find(ch=>ch.id==='b');
+    // Nominal head-of-state label and Seat.ruler stay true after replacement.
+    if(fault==='ordinary'){c.fb.leaderId=replacement.id;c.fb.leader=replacement.name;}
+    const model=scripted(c,{source,tool:'transferPublic',own:false});
+    let chronicles=0;
+    c.callAIConversation=async(conv,opt)=>{
+      if(opt.id==='referee-chronicle'){
+        chronicles++;
+        assert.equal(JSON.parse(conv.messages[0].text).rows.length,0);
+      }
+      const out=model.judge(conv,opt);
+      if(opt.id==='referee-turn'&&out.stop==='end_turn'){
+        if(fault==='leadership'){
+          const change=c.TM.AIChange.Narrative?.setFactionLeader;
+          if(typeof change==='function')assert.ok(change(c.fb,replacement.id,g,'独立换位'));
+          else {c.fb.leaderId=replacement.id;c.fb.leader=replacement.name;}
+          assert.equal(ruler.role,'headOfState');
+        }else if(fault==='revoked')g.nativeWorld={revokedAuthorityCharacters:[ruler.id]};
+      }
+      return out;
+    };
+    if(fault==='ordinary'){
+      assert.equal((await run(ctx=>R.Turn.run(ctx))).state,'committed');assert.equal(chronicles,1);
+    }else{
+      await assert.rejects(run(ctx=>R.Turn.run(ctx)),/视角身份已改变/);
+      assert.equal(chronicles,0);
+    }
+  }
+}
 async function publicEdict(){
   const {c,g,R,run}=world();
   for(const mod of ['tm-endturn-pipeline-steps','tm-endturn-edict','tm-endturn-prep','tm-guoku-engine'])
@@ -170,7 +206,9 @@ function desktop(){
   function out(line){return c._endTurn_finalizeRecords('审','','','',{},'',{},'',null,[],null,'述','录','题','提',[],'',line);}
   const one={receipt:'r2',actionId:'world:0',other:'not for desktop'};
   const trial=out({source:'referee-receipts',refereeReceipts:[one]});
-  assert.deepEqual(JSON.parse(JSON.stringify(trial.turnData.aiResults)),{refereeReceipts:[{receipt:'r2',actionId:'world:0'}]});
+  assert.deepEqual(JSON.parse(JSON.stringify(trial.turnData.aiResults)),{refereeReceipts:[]});
+  assert.equal(g.shijiHistory.at(-1).shizhengji,c.TM.Referee.PublicHistory.text);
+  assert(!JSON.stringify(g.shijiHistory.at(-1)).includes('world:0'));
   assert.equal(trial.aiDiagnosticSummary,'');assert.equal(g._lastAIDiagnostics._announced,undefined);
   assert(!trace.completedAt);assert.equal(legacyReads,0,'trial does not even read or complete the old AI trace');
   const ordinary=out();
@@ -182,6 +220,6 @@ function desktop(){
   assert.equal(out({source:'referee-receipts',refereeReceipts:[]}).shijiIndex,-1);
 }
 (async()=>{
-  await custody();await noUnbudgetedAuthority();await changeView();await publicEdict();desktop();
+  await custody();await noUnbudgetedAuthority();await changeView();await liveRulerAndRevocation();await publicEdict();desktop();
   console.log('PASS explicit custody, current viewpoint, actual legacy/readonly prep, and desktop history separation');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

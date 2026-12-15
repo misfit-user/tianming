@@ -505,6 +505,14 @@ function _endTurn_collectInput() {
         (_court ? et._noticeLetterIds : et._letterIds).push(letter.id);
         if (typeof addEB === 'function') addEB('诏令传书', '诏令「' + et.content.slice(0,20) + '…」已遣使致' + ch.name + '（' + toLoc + '）');
       });
+      // 实际交驿时封存原信号、目的地和日限；旧信不按事后状态追补。
+      if (_ltType==='formal_edict' && _remoteTargets.length===1 && /^令.{2,6}核查乡学账册。$/.test(et.content)) {
+        try {
+          var _civicProof=typeof TM!=='undefined'&&TM.Referee&&TM.Referee.Civic;
+          var _dispatchProof=_civicProof&&_civicProof.edictTransit&&_civicProof.edictTransit.dispatch(GM,et);
+          if (_dispatchProof) et._dispatchOrigin=_dispatchProof;
+        } catch (_) { /* 缺证照原交驿 */ }
+      }
     } else {
       // 诏令目标全部在京城，立即可执行
       et._deliveryStatus = 'local';
@@ -586,6 +594,13 @@ function _endTurn_collectInput() {
   // 从诏令中提取并存储自定义国策
   var customPols = extractCustomPolicies(allEdictText);
   if (customPols.length > 0) applyCustomPolicies(customPols);
+  // 只在本次新对象确已入册时留号。旧册重名、并诏、分类栏另有指令均不补挂。
+  if (customPols.length===1 && _thisTurnPromulgated.length===1) {
+    try {
+      var _policyRuling=typeof TM!=='undefined'&&TM.Referee&&TM.Referee.Civic&&TM.Referee.Civic.policyRepeal;
+      if (_policyRuling) _policyRuling.admitted(GM,_thisTurnPromulgated[0],edicts,customPols[0]);
+    } catch (_) { /* 证不全不改变旧入册 */ }
+  }
 
   // NPC 对玩家诏令的即时反应（在 AI 推演前执行，让 AI 看到反应）
   if (edictActions.appointments.length > 0 || edictActions.dismissals.length > 0 || edictActions.deaths.length > 0) {

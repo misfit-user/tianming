@@ -447,6 +447,14 @@ function _applyPolishedEdict(mode) {
       if (origin) rec._examPlacesOrigin = origin;
     } catch (_) { /* 未取到明证不碍原颁行，只是不准按单笔改额 */ }
   }
+  // 只给能核对颁行当事人的窄类公开文教诏留原号，不在此代办。
+  if (status === 'promulgated') {
+    try {
+      var governance=window.TM && TM.Referee && TM.Referee.Civic;
+      var issued=governance && governance.declaration && governance.declaration(GM,rec);
+      if (issued) rec._governanceOrigin=issued;
+    } catch (_) { /* 缺证不改原颁行 */ }
+  }
   GM.edicts.push(rec);
 
   // 诏书入起居注（"诏令"分类·即时可见）

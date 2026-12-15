@@ -1931,6 +1931,36 @@ export function createReconcile(deps) {
         var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.taxPressure;
         return api&&typeof api.land==='function'?api.land(row):'全局税压落账未就绪';
       } },
+    { flag:'_landregionProsperity', field:'region_updates', label:'州县繁荣度', code:'mixed-referee-regionProsperity-batch',
+      fields:['ref','reason','expected','side','direction','degree'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.regionProsperity;
+        return api&&typeof api.land==='function'?api.land(row):'州县繁荣度落账未就绪';
+      } },
+    { flag:'_landclassInfluence', field:'class_updates', label:'阶层影响力', code:'mixed-referee-classInfluence-batch',
+      fields:['ref','reason','expected','side','direction','degree'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.classInfluence;
+        return api&&typeof api.land==='function'?api.land(row):'阶层影响力落账未就绪';
+      } },
+    { flag:'_landedictTransit', field:'edict_feedback', label:'异地乡学诏在途', code:'mixed-referee-edictTransit-batch',
+      fields:['ref','reason','expected','side'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.edictTransit;
+        return api&&typeof api.land==='function'?api.land(row):'异地乡学诏在途落账未就绪';
+      } },
+    { flag:'_landheldReissue', field:'reissue_topics', label:'公议封驳重提', code:'mixed-referee-heldReissue-batch',
+      fields:['ref','reason','expected','side'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.heldReissue;
+        return api&&typeof api.land==='function'?api.land(row):'公议封驳重提落账未就绪';
+      } },
+    { flag:'_landpolicyRepeal', field:'policy_changes', label:'文教国策勾销', code:'mixed-referee-policyRepeal-batch',
+      fields:['ref','reason','expected','side'],
+      land:function(row) {
+        var r=global.TM&&global.TM.Referee, api=r&&r.Civic&&r.Civic.policyRepeal;
+        return api&&typeof api.land==='function'?api.land(row):'文教国策勾销落账未就绪';
+      } },
     { flag:'_landCourtStall', field:'court_resolution_feedback', label:'朝议首报梗阻', code:'mixed-referee-courtStall-batch',
       fields:['resolution','note','expected'],
       land:function(row) {

@@ -62,6 +62,9 @@
       }});
   }
   R.Civic=Object.create(null);
+  R.Civic.register=register;
+  R.Civic.canReport=canReport;
+  R.Civic.sovereign=quotaPerson;
 
   // 问天的已确认叙事规则。只承认本轮未遵守，不能借此标成功、写世界变量或清除别条。
   function ruleView(g,id){

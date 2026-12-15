@@ -147,6 +147,7 @@ function makeBaseGM() {
       { id:'class:匠人', className:'匠人', phase:'brewing', turn:23 },
       { id:'class:佃户', className:'佃户', phase:'uprising', turn:23 }
     ] },
+    customPolicies:[{id:'custom_1',name:'崇文兴学',turn:18},{id:'custom_2',name:'考核地方',turn:19}],
     classes: [
       { name: '士绅', population: 1200, satisfaction: 50 }
     ],
@@ -246,6 +247,9 @@ function makeP1() {
       {id:'dir_A',status:'partial',reason:'补报',evidence:'开封'},
       {id:'旧号',status:'followed'}
     ],
+    policy_changes:[{action:'remove',name:'崇文兴学',reason:'有新议'},{action:'remove',name:'无此策'}],
+    region_updates:[{id:'local_1',updates:{prosperity:53}}],
+    class_updates:[{name:'士绅',updates:{influence:50}}],
     keju_quota_change: {delta:20,reason:'广开取士'},
     era_state_delta:{socialStability_delta:-.25,economicProsperity_delta:.08,culturalVibrancy_delta:.2,dynastyPhase:'平承'},
     global_state_delta:{taxPressure_delta:-5},
@@ -478,6 +482,7 @@ async function runPath(kind) {
   };
 
   await sandbox.TM.Endturn.AI.apply.writeBack(ctx);
+  assert.deepEqual(GM.customPolicies.map(x=>x.name),['考核地方']);
 
   return {
     gm: canonical(GM),

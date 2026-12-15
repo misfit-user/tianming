@@ -1,0 +1,477 @@
+// 推演两分·地方与政务。逐笔认凭，不续跑整轮旧结算。
+(function(global){
+  'use strict';
+  var TM=global.TM,R=TM.Referee,W=R.Writes,register=R.Civic.register;
+  function obj(v){return v!=null&&typeof v==='object'&&!Array.isArray(v);}
+  function line(s,n){return typeof s==='string'&&s&&s.length<=n&&s===s.trim()&&!/[<>\u0000-\u001f]/.test(s);}
+  function list(v){return Array.isArray(v)&&v.every(obj);}
+  function only(v,keys){return obj(v)&&Object.keys(v).every(function(k){return keys.includes(k);});}
+  function json(v){return JSON.stringify(v);}
+  function fail(error){return {error:error};}
+  function turn(t){return Number.isSafeInteger(t)&&t>=1;}
+
+  var side={type:'string'}, bounded={side:side,direction:{type:'string',enum:['升','降']},
+    degree:{type:'string',enum:W.DEGREES.slice()}};
+  function movement(v,row){
+    var d=typeof row.degree==='string'&&W.DEGREES.includes(row.degree)&&W.degree(row.degree);
+    if (!d||!['升','降'].includes(row.direction)||row.side!==v.f.id)
+      return fail('请核所属方编号，并用升降、轻中重极');
+    var dir=row.direction==='升'?1:-1;
+    var next=Math.max(v.floor,Math.min(v.ceil,v.before+dir*Math.min(d,v.maxStep)));
+    var after=Math.round(next*100)/100;
+    if ((after-v.before)*dir<=0) return fail('已到界或数值不明');
+    return {after:after,dir:dir,text:v.label+' '+v.before+' → '+after};
+  }
+  function noMerge(g,type,e,field){
+    return g._turnReport===undefined||list(g._turnReport)&&!g._turnReport.some(function(r){
+      return r.type===type&&r.entity===e.name&&r.field===field&&r.turn===g.turn;
+    });
+  }
+  function merge(g,v,t,row){
+    var entity=v.entity,changes={},failed=[],prior=g._turnReport&&g._turnReport.length;
+    changes[v.field]=t.after;
+    var count=TM.AIChange.Narrative.mergeUpdatesToEntity(entity,changes,v.type,entity.name,row.reason,failed);
+    if (count!==1||failed.length||entity[v.field]!==t.after) return false;
+    if (prior!==undefined) {
+      var a=g._turnReport[prior];
+      if (g._turnReport.length!==prior+1||!a||a.type!==v.type||a.entity!==entity.name||a.field!==v.field||
+          a.old!==v.before||a.new!==t.after||a.turn!==g.turn) return false;
+    }
+    entity[v.stamp]=g.turn;
+    return entity[v.stamp]===g.turn;
+  }
+
+  // 只动正式行政叶的原繁荣度；经济与税册仍由本身下一次读取，不在此提前结算。
+  function prosperity(g,ref){
+    var d=W.find('place',ref).it,f=d&&W.placeOwner(d),own=f&&W.placeOwnership(d,f);
+    if (!own||d.id!==ref||!line(d.name,96)||W.find('place',ref,f.id).it!==d||
+        !Number.isFinite(d.prosperity)||d.prosperity<5||d.prosperity>95||
+        !R.Civic.canReport(d,'_lastProsperityRuling',g.turn)||!noMerge(g,'region_update',d,'prosperity'))
+      return fail('须有唯一、现辖且本轮未判的州县繁荣度实账');
+    var ledger=d._fieldLedger,ring=ledger&&ledger.prosperity,bad=false;
+    if (ledger!==undefined&&!obj(ledger)||ring!==undefined&&(!list(ring)||ring.length>8||ring===g._turnReport||
+        ring.some(function(x){return !Number.isSafeInteger(x.turn)||x.turn<0||x.turn>g.turn||!Number.isFinite(x.delta)||typeof x.why!=='string';})))
+      return fail('繁荣近账损坏');
+    var path=R.ProjectProgress.pathProof(g,d,f,ref,function(x){
+      var l=x._fieldLedger;
+      if (ledger&&x!==d&&l===ledger||ring&&l&&Object.keys(l).some(function(k){
+        return l[k]===ring&&(x!==d||k!=='prosperity');
+      })) bad=true;
+      if (x!==d&&x.id===ref&&x.prosperity!=null) bad=true;
+    });
+    if (!path||bad) return fail('区划或近账归属不唯一');
+    return {entity:d,f:f,field:'prosperity',type:'region_update',stamp:'_lastProsperityRuling',
+      before:d.prosperity,floor:5,ceil:95,maxStep:18,proof:[ref,d.name,d.prosperity,d._lastProsperityRuling,own,path,f.id,f.name,ring],
+      text:d.name+'（'+f.name+'，'+f.id+'）繁荣度 '+d.prosperity,label:d.name+'繁荣度'};
+  }
+  register('regionProsperity','region_updates',
+    '先看 regionProsperity:州县编号。仅报所属方编号、繁荣度升降与轻中重极（2/5/10/18，止于5～95）。不动税册。',
+    bounded,prosperity,movement,function(g,v,t,row){
+      var d=v.entity,why=row.reason.slice(0,60),delta=Math.round((t.after-v.before)*100)/100;
+      var ring=(d._fieldLedger&&d._fieldLedger.prosperity||[]).slice(-7);
+      if (!merge(g,v,t,row)) return '原州册未记繁荣变动';
+      TM.FieldPipes.ledgerPush(d,'prosperity',delta,why,g);
+      ring.push({turn:g.turn,delta:delta,why:why});
+      return json(d._fieldLedger.prosperity)===json(ring)||'近账与实际变动不符';
+    });
+
+  // influence 是既有阶层影响力，不是满意度。桥的既有投影跟一格，不刷新其他阶层的民心或诉求。
+  function influence(g,ref){
+    var result=R.ClassDemand.target(ref);
+    if (result.error) return result;
+    var h=result.c,f=result.fac,bridge=TM.ClassMinxinBridge;
+    if (!bridge||!line(h.name,80)||W.find('fac',f.name).it!==f||f.dissolved||f.extinct||f.destroyed||f._extinct||
+        h.dissolved||h._dissolvedTurn!=null||h.mergedWith||h.extinct||['dissolved','merged','extinct','已解体','已解散','已合并'].includes(h.status)||
+        !Number.isFinite(h.influence)||!(h.influence>=1&&h.influence<=100)||h.power!=null||h.classInfluence!=null||
+        !R.Civic.canReport(h,'_lastInfluenceRuling',g.turn)||!noMerge(g,'class_update',h,'influence'))
+      return fail('只认在册、未解体、影响力单一且本轮未判的阶层');
+    var key=bridge._classKeyOf(h),by=g.minxin&&g.minxin.byClass,m=by&&by[key];
+    if (!line(key,130)||key in Object.prototype||g.classes.some(function(a){return a!==h&&bridge._classKeyOf(a)===key;})||
+        by!==undefined&&(!obj(by)||Object.keys(by).some(function(k){
+          return k!==key&&by[k]&&(by[k]===m||by[k].className===h.name);
+        }))||m!==undefined&&(!obj(m)||g.classes.includes(m)||m.id!=null&&m.id!==h.id||m.className!==h.name||m.influence!==h.influence||
+          m.classId!=null&&m.classId!==h.id||m.factionId!=null&&m.factionId!==f.id))
+      return fail('民心分账与阶层原账不唯一或影响力不符');
+    return {entity:h,f:f,field:'influence',type:'class_update',stamp:'_lastInfluenceRuling',mirror:m,mirrorKey:key,
+      before:h.influence,floor:1,ceil:100,maxStep:8,proof:[ref,h.name,h.influence,h.status,h._lastInfluenceRuling,
+        h.faction,h.factionId,h.factionName,f.id,f.name,key,m],
+      text:h.name+'（'+f.name+'，'+f.id+'）影响力 '+h.influence,label:h.name+'影响力'};
+  }
+  register('classInfluence','class_updates',
+    '先看 classInfluence:阶层编号。仅归属明确的阶层影响力升降一步（轻2、中5、重极8，1～100），不改满意度或诉求。',
+    bounded,influence,movement,function(g,v,t,row){
+      var mx=g.minxin,next=mx&&JSON.parse(json(mx)),other=function(){
+        return json(g.classes.filter(function(x){return x!==v.entity;}));
+      },prior=other();
+      if (!merge(g,v,t,row)) return '原阶层册未记影响力变动';
+      if (v.mirror) {
+        // 与原桥相同，替换单行投影，不原地改动可能被其他旧册共用的行。
+        next.byClass[v.mirrorKey].influence=t.after;
+        mx.byClass[v.mirrorKey]=Object.assign({},v.mirror,{influence:t.after});
+      }
+      return prior===other()&&json(next)===json(g.minxin)&&R.ClassDemand.target(row.ref).c===v.entity||
+        '阶层与分账未同落或旁账被改';
+    });
+
+  // 唯一颁行原稿、当时的身份、原起居注、收诏册四者互证；旧档不靠同文追认原件。
+  function subject(text){
+    var m=/^令([\u3400-\u9fff]{2,6})核查乡学账册。$/.exec(text);
+    if (m&&m[0]===text) return {kind:'dispatch',name:m[1]};
+    var policy=/^(?:将「([^」]+)」定为国策|废止国策「([^」]+)」)。$/.exec(text);
+    if (!policy||policy[0]!==text) return null;
+    var name=policy[1]||policy[2];
+    return /^(?:崇文兴学|(?:复兴|振兴|整饬|兴办|修复)(?:乡学|府学|书院))$/.test(name)?
+      {kind:policy[1]?'enact':'repeal',name:name}:null;
+  }
+  function declaration(g,e){
+    if (!e||e.source!=='polish'||e.status!=='promulgated'||!turn(e.turn)||!line(e.text,80)||!line(e.time,80)||
+        !line(e.id,96)||!/^edict-\d+-\d+-[1-9]\d*$/.test(e.id)||e.id.split('-')[1]!==String(e.turn)||
+        !turn(e.polishVersion)||e.id.split('-')[3]!==String(e.polishVersion)||
+        !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||
+        json(e._chainEffects)!=='[]'||json(e.buildingOrderRefs)!=='[]'||e.buildingBindingText!=='') return null;
+    var sub=subject(e.text),p=sub&&R.Civic.sovereign(g);
+    if (!p) return null;
+    var origin={actor:p.actor,side:p.side,id:e.id,turn:e.turn,time:e.time,kind:sub.kind,name:sub.name};
+    if (sub.kind==='dispatch'){
+      var who=W.find('char',sub.name).it;
+      if (!who||who.name!==sub.name||!line(who.id,96)||W.find('char',who.id).it!==who||who.isPlayer||
+          !who.alive||who.dead||who._fakeDeath||who.crossFaction||who.factionId!==p.side||
+          !line(who.location,120)||W.find('char',who.id,p.side).it!==who) return null;
+      origin.toId=who.id;
+      origin.location=who.location;
+    }
+    return origin;
+  }
+  function original(g,id,confirmed){
+    if (!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)) return null;
+    var rows=g.edicts.filter(function(e){return e.id===id;}),e=rows[0];
+    if (rows.length!==1||!only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
+        'source','style','styleLabel','polishVersion','_chainEffects','_governanceOrigin'])||
+        g.edicts.some(function(x){return x!==e&&x.turn===e.turn&&(x.status==='promulgated'||x.polishVersion===e.polishVersion);})) return null;
+    var p=declaration(g,e);
+    if (!p||json(p)!==json(e._governanceOrigin)) return null;
+    var records=g.qijuHistory.filter(function(x){return x._edictRef===id;}),q=records[0];
+    if (records.length!==1||!only(q,['turn','time','category','content','_edictRef'])||q.turn!==e.turn||
+        q.time!==e.time||q.category!=='诏令'||
+        q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text) return null;
+    var matches=g._edictTracker.filter(function(x){return x.id===id||x.turn===e.turn&&x.category==='诏书';}),t=matches[0];
+    var fields=['id','content','category','turn','status','assignee','feedback','progressPercent',
+      'lastSubmittedTurn','_crossFactionChecked','_deliveryChecked','_deliveryStatus'];
+    if (confirmed) fields=fields.concat(['efficacy','outcomes']);
+    if (p.kind==='dispatch') fields=fields.concat(['_remoteTargets','_letterIds','_dispatchOrigin']);
+    if (matches.length!==1||!only(t,fields)||t.id!==id||t.content!==e.text||t.category!=='诏书'||
+        t.turn!==e.turn||t.assignee!==''||
+        (confirmed?!completedPolicy(t,p):t.status!=='pending'||t.feedback!==''||t.progressPercent!==0)||
+        t.lastSubmittedTurn!==e.turn||t._crossFactionChecked!==true||t._deliveryChecked!==true||
+        t._deliveryStatus!==(p.kind==='dispatch'?'sending':'local')) return null;
+    return {p:p,t:t,proof:[e,q,t]};
+  }
+  function province(g,loc,f){
+    var map=g.mapData,m=global.TMMapLocations;
+    if (!line(loc,120)||!map||!list(map.regions)||!m||!m.placeRegionIds) return null;
+    var ids=m.placeRegionIds(loc,g);
+    if (!Array.isArray(ids)||ids.length!==1) return null;
+    var cells=map.regions.filter(function(x){return x.id===ids[0];});
+    return cells.length===1&&W.mapAuthority(cells[0],map,f)?ids[0]:null;
+  }
+  function dispatch(g,t){
+    var proof=t&&original(g,t.id);
+    if (!proof||proof.p.kind!=='dispatch'||proof.t!==t||t.turn!==g.turn||
+        typeof global._ltHerePlace!=='function'||typeof global.getCurrentGameDay!=='function'||
+        json(t._remoteTargets)!==json([proof.p.name])||!Array.isArray(t._letterIds)||t._letterIds.length!==1||
+        !list(g.letters)||!line(t._letterIds[0],96)||g._edictTracker.some(function(other){
+          return other!==t&&[other._letterIds,other._noticeLetterIds].some(function(ids){
+            return ids!=null&&(!Array.isArray(ids)||ids.includes(t._letterIds[0]));
+          });
+        })) return null;
+    var p=proof.p,rows=g.letters.filter(function(l){return l.id===t._letterIds[0]||l._edictId===t.id;}),l=rows[0];
+    var me=W.find('char',p.actor).it,f=W.localLedgerOwner(),who=W.find('char',p.toId).it;
+    if (rows.length!==1||!only(l,['id','from','to','fromLocation','toLocation','content','sentTurn','deliveryTurn',
+        'replyTurn','_sentDay','_deliveryDay','_replyDay','_travelDays','reply','status','urgency','letterType',
+        '_edictId','_autoFromEdict','_sendMode','_replyExpected','fromId','_senderSovereign','toId'])||
+        l.id!==t._letterIds[0]||l.status!=='traveling'||l.letterType!=='formal_edict'||l._autoFromEdict!==true||
+        l._edictId!==t.id||l.content!=='【诏书】'+t.content||l.from!==me.name||l.fromId!==p.actor||
+        l.to!==p.name||l.toId!==p.toId||l._senderSovereign!==true||l.sentTurn!==t.turn||l.urgency!=='urgent'||
+        l.toLocation!==p.location||l.fromLocation!==global._ltHerePlace()||l._sendMode!=='multi_courier'||
+        l._replyExpected!==true||l.reply!==''||[who.faction,who.factionName].some(function(x){return x&&x!==f.name&&x!==f.id;})) return null;
+    var from=province(g,l.fromLocation,f),to=province(g,l.toLocation,f),now=global.getCurrentGameDay();
+    if (!from||!to||from===to||province(g,me.location,f)!==from||!Number.isFinite(now)||!turn(l._travelDays)||
+        !Number.isSafeInteger(l._sentDay)||l._sentDay<0||now<l._sentDay||now>=l._deliveryDay||
+        l._deliveryDay!==l._sentDay+l._travelDays||l._replyDay!==l._deliveryDay+l._travelDays+3||
+        !turn(l.deliveryTurn)||l.deliveryTurn<=t.turn||l.replyTurn!==2*l.deliveryTurn-t.turn) return null;
+    return [t.id,l.id,p.actor,p.toId,from,to,l._sentDay,l._deliveryDay,l.deliveryTurn];
+  }
+  function transit(g,id){
+    var proof=original(g,id),out=proof&&dispatch(g,proof.t);
+    if (!out||json(out)!==json(proof.t._dispatchOrigin)||
+        TM.EdictOutcomes.forTurn(g,g.turn).some(function(r){return r.edictId===id;}))
+      return fail('须有公开乡学原诏、异地实寄凭据和同号未到期在途信，不能代报复命');
+    return {p:proof.p,t:proof.t,before:'pending',proof:proof.proof.concat(out,global.getCurrentGameDay()),
+      text:'本方〔'+proof.p.side+'〕乡学核查诏〔'+id+'〕已发在途，尚未送达'};
+  }
+  register('edictTransit','edict_feedback',
+    '先看 edictTransit:本轮诏号。核对异地乡学诏在途，只落传递中，不填执行人、进度或办结。',
+    {side:side},transit,function(v,row){
+      return row.side===v.p.side?{after:'pending_delivery',text:'乡学核查诏在途，未送达、未执行'}:fail('请核本方');
+    },function(g,v,t,row){
+      var prior=json([g.letters,g.edicts,g.qijuHistory,g._edictTracker.filter(function(r){return r!==v.t;})]);
+      TM.EdictOutcomes.recordTransit(g,v.t);
+      var out=TM.EdictOutcomes.forTurn(g,g.turn).filter(function(r){return r.edictId===row.ref;});
+      return out.length===1&&out[0].coverage==='reported'&&out[0].status===t.after&&v.t.status===t.after&&
+        v.t.progressPercent===0&&v.t.feedback===out[0].feedback&&out[0].effects.length===0&&
+        prior===json([g.letters,g.edicts,g.qijuHistory,g._edictTracker.filter(function(r){return r!==v.t;})])||
+        '传递回报与原件不符';
+    });
+  R.Civic.declaration=function(g,e){return e.turn===g.turn?declaration(g,e):null;};
+  R.Civic.edictTransit.dispatch=dispatch;
+
+  // 只有议前明确选公议、新开席、原封驳、未起复的题名可移到待议册。
+  // 本批不复制草诏、发言、席次、站队、模型理由；非新公议、旧留中无证均不接。
+  var seats=new WeakMap();
+  function localParty(g,name,f){
+    var x=line(name,60)&&W.find('party',name,f.id).it;
+    if (!x||x.name!==name||!line(x.id,100)||W.find('party',x.id).it!==x||W.find('party',name).it!==x||
+        x.dissolved||x._dissolvedTurn!=null||x.mergedWith||x.crossFaction||['已解散','dissolved','merged'].includes(x.status)||
+        x.factionId&&x.factionId!==f.id||x.factionName&&x.factionName!==f.name||
+        x.faction&&x.faction!==f.id&&x.faction!==f.name) return null;
+    return x.id;
+  }
+  function seating(g,cy,topic){
+    var p=R.Civic.sovereign(g),f=W.localLedgerOwner();
+    if (!p||!f||!line(topic,24)||/\s/.test(topic)||cy.topic!==topic||cy.meta!=null||
+        !Array.isArray(cy.attendees)||!cy.attendees.length||cy.isReissue) return;
+    var proposer=localParty(g,cy.proposerParty,f);
+    if (proposer) seats.set(cy,{g:g,p:p,topic:topic,proposer:proposer,speaker:cy.proposer,turn:g.turn});
+  }
+  function opened(g,cy,session){
+    var a=seats.get(cy),m=session._publicMeta;
+    if (!a) return;
+    if (a.session||a.g!==g||a.turn!==g.turn||a.topic!==session.topic||cy.topic!==a.topic||cy.meta!=null||
+        !only(m,['proposer','proposerParty'])||m.proposer!==a.speaker||m.proposerParty!==cy.proposerParty||
+        !line(a.speaker,80)||cy.proposer!==a.speaker||json(cy.attendees)!==json(session.attendees)||
+        !session.attendees.includes(a.speaker)||json(a.p)!==json(R.Civic.sovereign(g))){
+      seats.delete(cy);return;
+    }
+    a.session=session;a.meta=m;
+  }
+  // 从众议的原记录先入册，议毕封驳紧随。只认这对记录，不用同题推定另案。
+  function minutes(r,h,peer,speaker){
+    var meta=h.meta,seal=meta&&meta.sealedEdict,decision=h.decision&&h.decision.decision;
+    return only(peer,['turn','targetTurn','phase','topic','mode','topicType','participants','stances','decision','stanceHistory'])&&
+      peer.turn===r.turn&&peer.targetTurn===r.turn&&peer.phase==='in-turn'&&peer.topic===r.topic&&
+      peer.mode==='tinyi'&&peer.topicType==='other'&&Array.isArray(peer.participants)&&peer.participants.includes(speaker)&&
+      json(peer.participants)===json(h.attendees)&&obj(decision)&&decision.mode==='majority'&&decision.followedMajority===true&&
+      json(decision)===json(peer.decision)&&only(meta,['proposer','proposerParty','sealStatus','sealedEdict'])&&
+      line(speaker,80)&&meta.proposer===speaker&&meta.proposerParty===r.sourceParty&&meta.sealStatus==='blocked'&&
+      only(seal,['id','topic','grade','sealStatus','status','body','sealTurn','chaoyiTrackId','sourceParty','opposingParties',
+        'blockerParty','forced','isReissue','reissuedCount','sourceType','sourceClass','className','demandText','origin','relationEvidence'])&&
+      seal.id===r.id&&seal.topic===r.topic&&seal.grade===r.grade&&seal.sealStatus==='blocked'&&seal.status==='blocked'&&
+      seal.body===''&&seal.sealTurn===r.turn&&seal.chaoyiTrackId===r.chaoyiTrackId&&seal.sourceParty===r.sourceParty&&
+      json(seal.opposingParties)===json(r.opposingParties)&&seal.blockerParty===r.blockerParty&&seal.forced===false&&
+      seal.isReissue===false&&seal.reissuedCount===0&&!seal.sourceType&&!seal.sourceClass&&!seal.className&&
+      !seal.demandText&&seal.origin===null&&json(seal.relationEvidence)==='[]';
+  }
+  // v2 从众议时另立一条廷议诏令，v3 之后的封驳不会撤销它。
+  // 封驳当场凭同一票数对象绑定原号；存读后只认该号、对应原文和未执行的原回报册。
+  function pendingDecision(g,r,peer,originalId){
+    if (g._savedEdictTracker!=null||!list(g._edictTracker)||!peer||!obj(peer.decision)) return null;
+    var prefix='廷议议定「'+r.topic+'」，裁决：',d=peer.decision;
+    var matches=g._edictTracker.filter(function(t){
+      return originalId&&t.id===originalId||typeof t.content==='string'&&t.content.startsWith(prefix);
+    }),t=matches[0];
+    if (matches.length!==1||!only(t,['id','content','category','turn','status','assignee','feedback','progressPercent',
+        'source','topicType','followedMajority','stanceCounts','minorityDissent','outcomes',
+        '_crossFactionChecked','_deliveryChecked','_deliveryStatus'])||
+        !line(t.id,96)||t.turn!==r.turn||t.source!=='tinyi2'||t.category!=='廷议诏令'||t.topicType!=='other'||
+        t.content!==prefix+d.direction||!['允行','否决','折中观望'].includes(d.direction)||
+        t.status!=='pending'||t.progressPercent!==0||t.assignee!==''||t.followedMajority!==true||
+        json(t.minorityDissent)!=='[]'||!obj(d.counts)||json(t.stanceCounts)!==json(d.counts)||
+        g._edictTracker.some(function(x){return x!==t&&x.id===t.id;})||
+        (originalId===undefined?t.stanceCounts!==d.counts:t.id!==originalId)) return null;
+    if (t._deliveryChecked!==undefined||t._deliveryStatus!==undefined||t._crossFactionChecked!==undefined){
+      if (t._crossFactionChecked!==true||t._deliveryChecked!==true||t._deliveryStatus!=='local') return null;
+    }
+    var outcomes=t.outcomes===undefined?[]:t.outcomes;
+    if (!list(outcomes)||outcomes.length>24) return null;
+    var reported='',prev=0;
+    for (var i=0;i<outcomes.length;i++) {
+      var row=outcomes[i];
+      if (!only(row,['turn','edictId','content','category','status','reportedStatus','assignee','feedback',
+          'progressPercent','nextStep','note','clauses','effects','coverage'])||
+          !turn(row.turn)||row.turn<t.turn||row.turn>g.turn||row.turn<=prev||row.edictId!==t.id||
+          row.category!==t.category||row.content!==t.content||row.status!=='pending'||row.assignee!==''||
+          json(row.effects)!=='[]'||row.clauses!==undefined&&json(row.clauses)!=='[]') return null;
+      if (row.coverage==='reported'&&row.reportedStatus==='pending'&&row.progressPercent===0&&line(row.feedback,160))
+        reported=row.feedback;
+      else if (row.coverage!=='missing'||row.progressPercent!==undefined||row.reportedStatus!==undefined) return null;
+      prev=row.turn;
+    }
+    return t.feedback===reported?t:null;
+  }
+  function blocked(g,cy,r,h){
+    var a=seats.get(cy);
+    seats.delete(cy);
+    var peer=g._courtRecords[g._courtRecords.indexOf(r)-1];
+    if (!a||a.g!==g||a.turn!==g.turn||a.topic!==r.topic||r.topic!==cy.topic||cy.meta!=null||
+        !a.session||a.session!==global.CY._ty2||a.meta!==a.session._publicMeta||a.meta.sealedEdict!==cy.sealedEdict||
+        !minutes(r,h,peer,a.speaker)||peer.decision!==a.session.decision||peer.participants!==a.session.attendees||
+        json(a.p)!==json(R.Civic.sovereign(g))||r.status!=='blocked'||r.decisionMode!=='majority'||
+        h.reissuedCount!==0||!line(r.id,96)) return;
+    var f=W.localLedgerOwner(),b=localParty(g,r.blockerParty,f);
+    if (!b||b===a.proposer||localParty(g,r.sourceParty,f)!==a.proposer) return;
+    var t=pendingDecision(g,r,peer);
+    if (!t) return;
+    h._publicHeld={ref:r.id,tracker:t.id,p:a.p,turn:a.turn,topic:a.topic,proposer:a.proposer,speaker:a.speaker,blocker:b,track:r.chaoyiTrackId};
+  }
+  function openMeeting(){
+    var cy=global.CY;
+    return !cy||cy.open!==false||cy.speaking||cy._ty3_settleCtx||cy._ty3_seal_ctx||
+      global.document&&global.document.getElementById&&['ty3-preaudit-bg','ty3-seating-bg','ty3-draft-bg','ty3-seal-bg'].some(function(id){
+        var el=global.document.getElementById(id);return el&&(el.isConnected||el.parentNode);
+      });
+  }
+  function held(g,ref){
+    var records=g._courtRecords,items=g._ccHeldItems,queue=g._pendingTinyiTopics===undefined?[]:g._pendingTinyiTopics;
+    var ended=g._ccFinalBlockedItems===undefined?[]:g._ccFinalBlockedItems,res=g._courtResolutions===undefined?[]:g._courtResolutions;
+    var p=R.Civic.sovereign(g),f=W.localLedgerOwner();
+    if (!p||!f||openMeeting()||typeof global._ty3_buildChaoyiTrackId!=='function'||
+        typeof global._ty3_heldTopicText!=='function'||typeof global._ty3_reissueLimit!=='function'||
+        !list(records)||g._savedCourtRecords!=null||!list(items)||!list(queue)||queue.length>=4||
+        [g.edicts,g.letters,g.qijuHistory,g.parties,g.classes,g.chars,g._edictTracker,g._turnReport,g.customPolicies].some(function(x){
+          return x===items||x===queue;
+        })||
+        !list(ended)||!list(res)||new Set([items,records,ended,res,queue]).size!==5) return fail('须有本方散朝后的公议原册、留中和待议空位');
+    var rows=records.filter(function(r){return r.id===ref;}),r=rows[0];
+    if (rows.length!==1||!only(r,['id','turn','source','topic','status','sealStatus','grade','sourceParty','party',
+        'opposingParties','blockerParty','sourceClass','className','demandText','sourceType','issueId','chaoyiTrackId',
+        'decisionMode','at'])||!/^seal_\d+_\d+$/.test(ref)||!turn(r.turn)||r.turn>=g.turn||r.source!=='tinyi-stage6'||
+        r.status!=='blocked'||r.sealStatus!=='blocked'||r.decisionMode!=='majority'||!line(r.topic,24)||/\s/.test(r.topic)||
+        r.sourceParty!==r.party||r.sourceClass||r.className||r.demandText||r.sourceType||
+        r.issueId!==r.chaoyiTrackId||r.chaoyiTrackId!==global._ty3_buildChaoyiTrackId(r.topic,r.party,r.grade,r.decisionMode,r.turn)||
+        !Array.isArray(r.opposingParties)||!r.opposingParties.includes(r.blockerParty)) return fail('只认前轮公开提议后明确被封驳的原号');
+    var src=localParty(g,r.party,f),opp=localParty(g,r.blockerParty,f);
+    if (!src||!opp||src===opp||r.opposingParties.some(function(x){return x===r.party||!localParty(g,x,f);}))
+      return fail('原两党现属不明');
+    function same(x){
+      return x.id===ref||x.sourceCourtId===ref||x.chaoyiTrackId===r.chaoyiTrackId||x.issueId===r.chaoyiTrackId||
+        x._publicHeld&&x._publicHeld.ref===ref||x.reissuePayload&&samePayload(x.reissuePayload)||samePayload(x);
+    }
+    function samePayload(x){
+      return x.chaoyiTrackId===r.chaoyiTrackId||[x.title,x.topic].some(function(t){
+        return typeof t==='string'&&t.replace(/\s/g,'')===r.topic;
+      });
+    }
+    var hits=items.filter(same),h=hits[0],limit=global._ty3_reissueLimit();
+    var peer=records[records.indexOf(r)-1],origin=h&&h._publicHeld,speaker=origin&&origin.speaker;
+    var t=origin&&line(origin.tracker,96)&&pendingDecision(g,r,peer,origin.tracker);
+    if (!t) return fail('原廷议诏号缺失、归属不一或已有处置');
+    if (hits.length!==1||items.indexOf(h)>=5||!minutes(r,h,peer,speaker)||
+        records.filter(same).length!==2||records.some(function(x){return x!==r&&x!==peer&&same(x);})||
+        queue.concat(res,ended).some(same)||!turn(limit)||h.reissuedCount!==0||h.finalBlocked!==false||
+        !only(h,['topic','from','turn','blockedBy','sourceParty','opposingParties','decision','opts','meta','draftEdict',
+          'grade','attendees','bench','tide','stances','chaoyiTrackId','reissuedCount','finalBlocked','_publicHeld'])||
+        h.topic!==r.topic||h.chaoyiTrackId!==r.chaoyiTrackId||h.from!=='seal-blocked'||h.turn!==r.turn||
+        h.sourceParty!==r.party||h.blockedBy!==r.blockerParty||h.grade!==r.grade||
+        !obj(h.decision)||h.decision.mode!==r.decisionMode||!obj(h.opts)||h.opts.topic!==r.topic||
+        h.opts.proposerParty&&h.opts.proposerParty!==r.party||h.opts.isReissue||h.opts.reissuedCount||
+        json(h.opposingParties)!==json(r.opposingParties)||json(h.opts.opposingParties)!==json(r.opposingParties)||
+        [h.opts,h.decision,h.draftEdict].some(function(x){return x&&(x.hidden||x.secret||x.private||x._secret||x.visibility&&x.visibility!=='public');})||
+        json(h._publicHeld)!==json({ref:ref,tracker:t.id,p:p,turn:r.turn,topic:r.topic,proposer:src,speaker:speaker,blocker:opp,track:r.chaoyiTrackId})||
+        global._ty3_heldTopicText(h)!==h.topic) return fail('留中与公议不符、已重提、已决或题名重复');
+    return {before:'held',p:p,topic:h.topic,h:h,proof:[r,peer.decision,t,h._publicHeld,h.meta,limit,queue.length],
+      text:'本方〔'+p.side+'〕公议封驳「'+h.topic+'」，尚在留中，仅可提上待议册一次'};
+  }
+  register('heldReissue','reissue_topics',
+    '先看 heldReissue:前轮封驳号。只将本方首度公议留中题名重列待议，不开会、不采纳、不发诏。',
+    {side:side},held,function(v,row){
+      return row.side===v.p.side?{after:'queued',text:'留中「'+v.topic+'」重列待议，尚未复议'}:fail('请核本方');
+    },function(g,v,t,row){
+      var h=v.h,rest=g._ccHeldItems.filter(function(x){return x!==h;}),expected=(g._pendingTinyiTopics||[]).slice();
+      var payload={topic:h.topic,isReissue:true,previousSealStatus:'blocked',reissuedFromTurn:h.turn,
+        reissuedCount:1,chaoyiTrackId:h.chaoyiTrackId,sourceCourtId:row.ref};
+      expected.push({topic:h.topic,isReissue:true,reissuePayload:payload,reissuedCount:1,source:'referee'});
+      var result=json([rest,expected]);
+      g._ccHeldItems.splice(g._ccHeldItems.indexOf(h),1);
+      global._ty3_queueReissue(h.topic,payload,1,'referee');
+      return json([g._ccHeldItems,g._pendingTinyiTopics])===result||'留中与待议未同时移案';
+    });
+  R.Civic.heldReissue.seated=seating;
+  R.Civic.heldReissue.opened=opened;
+  R.Civic.heldReissue.blocked=blocked;
+
+  // 国策与诏效是两本账。只在原效力引擎已按本轮废止明诏撤销旧诏时，移除该原令确实立过的国策。
+  function completedPolicy(t,p){
+    var x=t.efficacy,rows=t.outcomes;
+    if (p.kind==='dispatch'||t.status!=='completed'||t.progressPercent!==100||!line(t.feedback,160)||
+        !list(rows)||rows.length!==1||!only(x,['judgedTurn','judgedBy','state','history','digest','endedTurn','endedBy','endedReason'])||
+        x.judgedBy!=='ai'||x.judgedTurn!==t.turn||json(x.history)!=='[]') return false;
+    var r=rows[0];
+    if (r.turn!==t.turn||r.edictId!==t.id||r.content!==t.content||r.category!==t.category||r.coverage!=='reported'||
+        r.reportedStatus!=='completed'||r.status!==t.status||r.feedback!==t.feedback||r.progressPercent!==100||
+        r.assignee!==''||json(r.effects)!=='[]'||json(r.clauses)!=='[]'||r.unmatched) return false;
+    return p.kind==='enact'?x.state==='revoked'&&x.endedReason==='新诏废止'&&line(x.endedBy,96):
+      x.state==='one_off'&&x.endedTurn==null&&x.endedBy==null&&x.endedReason==null;
+  }
+  function singlePolicy(g,item){
+    return list(g.customPolicies)&&g.customPolicies.length<=30&&g.customPolicies.includes(item)&&
+      line(item.id,100)&&/^custom_[A-Za-z0-9_-]+$/.test(item.id)&&item.category==='general'&&
+      !g.customPolicies.some(function(x,i,rows){
+        return rows.indexOf(x)!==i||!line(x.name,80)||!line(x.id,100)||x!==item&&
+          [x.name,x.id].some(function(key){return key===item.name||key===item.id;});
+      });
+  }
+  function policyLink(cp,p){
+    return {id:cp.id,edictId:p.id,actor:p.actor,side:p.side,policy:p.name,turn:p.turn};
+  }
+  function admitted(g,e,edicts,cp){
+    if (!obj(e)||!e._governanceOrigin||e._governanceOrigin.kind!=='enact'||e.turn!==g.turn||
+        !obj(edicts)||edicts.decree!==e.text||['political','military','diplomatic','economic','other'].some(function(k){return !!edicts[k];})||
+        !obj(cp)||!only(cp,['id','name','category','turn'])||!singlePolicy(g,cp)||cp.turn!==g.turn) return;
+    var a=original(g,e.id);
+    if (a&&a.p.kind==='enact'&&a.p.name===cp.name&&g.edicts.includes(e)) cp._admission=policyLink(cp,a.p);
+  }
+  function independent(tree,cp){
+    return list(tree)&&!tree.some(function(rule){
+      if ([rule.name,rule.id].includes(cp.name)||[rule.name,rule.id].includes(cp.id)) return true;
+      return rule.prerequisites!=null&&(!Array.isArray(rule.prerequisites)||rule.prerequisites.some(function(k){
+        return typeof k!=='string'||k===cp.name||k===cp.id;
+      }));
+    });
+  }
+  function repeal(g,ref){
+    var b=original(g,ref,true),tree=global.P.mechanicsConfig&&global.P.mechanicsConfig.policyTree;
+    if (!b||b.p.turn!==g.turn||b.p.kind!=='repeal'||!list(g.customPolicies)||g._savedCustomPolicies!=null||
+        g._savedEdictTracker!=null||!R.Civic.canReport(g,'_lastPolicyRemoval',g.turn))
+      return fail('只据本轮单独颁行的废止文教国策原诏及其实际效力账');
+    var cp=g.customPolicies.find(function(x){return x.name===b.p.name;});
+    if (!cp||!only(cp,['id','name','category','turn','_admission'])||!singlePolicy(g,cp)||!obj(cp._admission)||
+        !turn(cp.turn)||cp.turn>=g.turn||!independent(tree,cp)||!Array.isArray(g.edicts)||
+        g.edicts.some(function(e){return e.turn>=cp.turn&&e.id!==ref&&e.id!==cp._admission.edictId&&
+          typeof e.text==='string'&&e.text.includes(cp.name)&&
+          (e.status!=='draft'||g._edictTracker.some(function(t){return t.id===e.id;}));}))
+      return fail('原国策来源、名称或制度依赖不能确证');
+    var a=original(g,cp._admission.edictId,true),engine=TM.EdictEfficacy;
+    if (!a||!engine||a.p.kind!=='enact'||a.p.turn!==cp.turn||a.p.name!==cp.name||a.p.actor!==b.p.actor||
+        a.p.side!==b.p.side||json(cp._admission)!==json(policyLink(cp,a.p))||a.t.efficacy.endedTurn!==g.turn||
+        a.t.efficacy.endedBy!==ref||engine.stateOf(a.t)!=='revoked'||engine.isCurrent(a.t,g.turn)||
+        engine.stateOf(b.t)!=='one_off'||g._edictTracker.some(function(t){
+          return t!==a.t&&t.efficacy&&t.efficacy.endedBy===ref;
+        })) return fail('立策与撤销没有一一对应的原诏和效力核证');
+    return {cp:cp,p:b.p,before:cp.name,proof:[cp,a.proof,b.proof,tree,g._lastPolicyRemoval],
+      text:'本方〔'+b.p.side+'〕废止原诏已生效，国策册尚列「'+cp.name+'」，仅可勾销本项'};
+  }
+  register('policyRepeal','policy_changes',
+    '先看 policyRepeal:本轮废止诏号。只注销已有双诏、入册和原效力撤销记录的单项文教国策，不代作废止决定。',
+    {side:side},repeal,function(v,row){
+      return row.side===v.p.side?{after:'removed',dir:-1,text:'国策册勾销「'+v.cp.name+'」'}:fail('请核原颁行方');
+    },function(g,v){
+      var next=json(g.customPolicies.filter(function(x){return x!==v.cp;}));
+      var prior=json([g.edicts,g._edictTracker,g.qijuHistory,g.guoku,g._turnReport]);
+      if (!TM.Endturn.AI.apply.landPolicyRemoval(g,v.cp.name,v.cp)) return '原国策未移除';
+      g._lastPolicyRemoval=g.turn;
+      return next===json(g.customPolicies)&&prior===json([g.edicts,g._edictTracker,g.qijuHistory,g.guoku,g._turnReport])||
+        '国策与效力账不一致';
+    });
+  R.Civic.policyRepeal.admitted=admitted;
+
+})(typeof window!=='undefined'?window:globalThis);

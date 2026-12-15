@@ -123,6 +123,14 @@
     list(extra.edict_feedback).forEach(function(f){if(!f||allowedIds.length&&allowedIds.indexOf(f.edictId)<0)return;var row=copy(f);row.effectRefs=list(row.effectRefs).map(shift).filter(Boolean);list(row.clauses).forEach(function(c){c.effectRefs=list(c.effectRefs).map(shift).filter(Boolean);});base.edict_feedback=list(base.edict_feedback).concat([row]);});
     return base;
   }
+  var TRANSIT_NOTE='信使尚在途中，执行结果须待送达后核实。';
+  // 单条在途只进本件的原回报册；不做 receive 的补缺、效力裁判或其他诏令结算。
+  function recordTransit(G,t) {
+    t.status='pending_delivery';t.progressPercent=0;t.feedback=TRANSIT_NOTE;
+    record(G,t,{turn:G.turn,edictId:t.id,content:t.content,category:t.category,status:t.status,
+      reportedStatus:t.status,assignee:'',feedback:TRANSIT_NOTE,progressPercent:0,nextStep:'',
+      note:TRANSIT_NOTE,clauses:[],effects:[],coverage:'reported'});
+  }
   function record(G,t,entry) {
     if(!Array.isArray(t.outcomes))t.outcomes=[];
     var i=t.outcomes.findIndex(function(r){return r.turn===entry.turn;});
@@ -164,7 +172,7 @@
       var previous=list(t.outcomes).find(function(r){return r.turn===turn;});
       if(!actual.length&&previous)actual=copy(previous.effects||[]);
       var unverified=actual.some(function(e){return e.status==='unverified';}),limited=actual.some(function(e){return e.status==='blocked'||e.status==='partial';}),unresolved=unverified||limited;
-      var note=inTransit?'信使尚在途中，执行结果须待送达后核实。':unverified?'部分效果尚未核实，请见对应事项。':limited?'部分事项受阻或仅部分落实，请见实际执行记录。':status==='completed'&&!actual.length?'报称办结，尚无可核验的落地记录。':'';
+      var note=inTransit?TRANSIT_NOTE:unverified?'部分效果尚未核实，请见对应事项。':limited?'部分事项受阻或仅部分落实，请见实际执行记录。':status==='completed'&&!actual.length?'报称办结，尚无可核验的落地记录。':'';
       if(status==='completed'&&unresolved)status='partial';
       if(raw.status==='completed'&&status!=='completed'&&!inTransit){var payments=actual.filter(function(e){return e.shortfall&&Number(e.requested)>0;});progress=payments.length===actual.length&&payments.length?Math.round(payments.reduce(function(n,e){return n+Math.abs(e.after-e.before);},0)/payments.reduce(function(n,e){return n+Number(e.requested);},0)*100):previous&&Number(previous.progressPercent)<100?Number(previous.progressPercent):0;}
       t.status=status;t.assignee=str(f.assignee)||t.assignee||'';t.feedback=str(f.feedback);
@@ -290,5 +298,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
 })(typeof window!=='undefined'?window:globalThis);

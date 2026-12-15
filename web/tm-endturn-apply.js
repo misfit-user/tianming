@@ -1053,6 +1053,14 @@
     }
   }
   ns.landCourtFeedback = _tmLandCourtFeedback;
+  // 两条管线共用原国策移除动作；消息、记忆、事件仍由旧批负责。
+  function _tmLandPolicyRemoval(g,name,expected) {
+    var i=g.customPolicies.findIndex(function(cp){return cp.name===name||cp.id===name;});
+    if (i<0||expected&&g.customPolicies[i]!==expected) return false;
+    g.customPolicies.splice(i,1);
+    return true;
+  }
+  ns.landPolicyRemoval = _tmLandPolicyRemoval;
   // 每科取士名额。沿用绝对值优先、旧增减与原上下限；单笔落账期间不发报。
   function _tmLandExamPlaces(p1, silent) {
     if (p1.keju_quota_change && typeof p1.keju_quota_change === 'object' && typeof P !== 'undefined' && P && P.keju) {
@@ -4884,9 +4892,7 @@
                 if (typeof GameEventBus !== 'undefined') GameEventBus.emit('policy:enacted', { name: pc.name, reason: pc.reason });
               }
             } else if (pc.action === 'remove') {
-              var _idx = GM.customPolicies.findIndex(function(cp) { return cp.name === pc.name || cp.id === pc.name; });
-              if (_idx >= 0) {
-                GM.customPolicies.splice(_idx, 1);
+              if (_tmLandPolicyRemoval(GM, pc.name)) {
                 addEB('国策', '废除国策：' + pc.name + (pc.reason ? '（' + pc.reason + '）' : ''));
                 // NPC记忆：在朝NPC记住国策废除
                 if (typeof NpcMemorySystem !== 'undefined') {

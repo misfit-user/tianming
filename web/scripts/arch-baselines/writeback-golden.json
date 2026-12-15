@@ -1828,6 +1828,13 @@
         }
       ],
       "currentYear": 1627,
+      "customPolicies": [
+        {
+          "id": "custom_2",
+          "name": "考核地方",
+          "turn": 19
+        }
+      ],
       "eraState": {
         "culturalVibrancy": 1,
         "dynastyPhase": "平承",
@@ -2458,6 +2465,10 @@
       [
         "功名",
         "温体仁 因「京察冤狱」失功名 300"
+      ],
+      [
+        "国策",
+        "废除国策：崇文兴学（有新议）"
       ]
     ],
     "memory": [
@@ -2516,6 +2527,12 @@
         "齐党亡国：absorbed——",
         "悲",
         8
+      ],
+      [
+        "周延儒",
+        "朝廷废除国策：崇文兴学",
+        "平",
+        4
       ]
     ],
     "ctxRecord": {
@@ -4445,6 +4462,13 @@
         }
       ],
       "currentYear": 1627,
+      "customPolicies": [
+        {
+          "id": "custom_2",
+          "name": "考核地方",
+          "turn": 19
+        }
+      ],
       "eraState": {
         "culturalVibrancy": 1,
         "dynastyPhase": "平承",
@@ -5077,6 +5101,10 @@
       [
         "功名",
         "温体仁 因「京察冤狱」失功名 300"
+      ],
+      [
+        "国策",
+        "废除国策：崇文兴学（有新议）"
       ]
     ],
     "memory": [
@@ -5135,6 +5163,12 @@
         "齐党亡国：absorbed——",
         "悲",
         8
+      ],
+      [
+        "周延儒",
+        "朝廷废除国策：崇文兴学",
+        "平",
+        4
       ]
     ],
     "ctxRecord": {
@@ -5231,7 +5265,7 @@
     }
   },
   "hashes": {
-    "A": "99c963f03f9d0b2616cee248937cb2fdffdafb35edec5b92c6da2675cc8370fd",
-    "B": "838760fa10b71cf9439276adaaacfe0490d0cb03b03dd9cffb7c43565dacdf7c"
+    "A": "be5dab65ccbfd25e5188ac9cd26fa1b23732f27cbf4443d9c32e5c289cc1b389",
+    "B": "0a546838d5e92d2066ae7ffa82222368d3b3896513f4faee7989a18724c445f1"
   }
 }

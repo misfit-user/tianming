@@ -616,6 +616,31 @@
     if (!p||p.error) return null;
     return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
   };
+  THINGS.regionProsperity = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.regionProsperity,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.classInfluence = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.classInfluence,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.edictTransit = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.edictTransit,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.heldReissue = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.heldReissue,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.policyRepeal = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.policyRepeal,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
   THINGS.courtStall = function(ref) {
     var api=Referee.CourtStall, p=api&&api.view(ref);
     if (!p||p.error) return null;
@@ -1117,6 +1142,6 @@
     return refs.concat([regionId,acct&&acct.schema],aliases);
   }
 
-  Referee.Writes = { placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { placeOwner:function(d){return placeOf(d).fac;}, placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -684,7 +684,9 @@ function _wdAddConfronter(nm) {
 }
 // E2·屏退左右：本次问对内容不外泄（费精力·但密谈本身外廷可知）
 var _wdScreened = false;
+var _wdScreenEpoch = 0;
 function _wdToggleScreen() {
+  _wdScreenEpoch++;
   _wdScreened = !_wdScreened;
   var _scBtn = (typeof _$ === 'function') ? _$('wd-screen-btn') : null;
   if (_scBtn) { _scBtn.textContent = _wdScreened ? '已屏退' : '屏退'; _scBtn.style.color = _wdScreened ? 'var(--gold-400)' : ''; }
@@ -2435,6 +2437,24 @@ async function sendWendui(){
   chat.scrollTop=chat.scrollHeight;
 
   var ch=findCharByName(name);
+  // 只有发问到记档都处在同一次未屏退的正式问对，才给两册留下不含原话的参与凭据。
+  // “formal”单独不能证明没有屏退，旁听摘要也可能被周转掉。异步等待中换档、换人、切屏均不作证。
+  var _wdProofStart = {
+    world: GM, turn: GM.turn, player: GM.playerCharacterId, actor: ch && ch.id,
+    side: ch && ch.factionId, load: (typeof window !== 'undefined' && window._tmLoadGen) || 0, session: _wdSessionEpoch,
+    target: _wdTargetEpoch, screen: _wdScreenEpoch,
+    open: _wenduiMode === 'formal' && _wdScreened === false && Array.isArray(_wdConfronters) && !_wdConfronters.length
+  };
+  function publicPair() {
+    var p = _wdProofStart;
+    if (!p.open || _wenduiMode !== 'formal' || _wdScreened !== false || !Array.isArray(_wdConfronters) || _wdConfronters.length ||
+        p.screen !== _wdScreenEpoch || p.session !== _wdSessionEpoch || p.target !== _wdTargetEpoch ||
+        p.load !== ((typeof window !== 'undefined' && window._tmLoadGen) || 0) || p.world !== GM || p.turn !== GM.turn ||
+        !p.player || !p.actor || p.actor === p.player || p.player !== GM.playerCharacterId ||
+        p.actor !== ch.id || name !== ch.name || name !== GM.wenduiTarget || !p.side || p.side !== ch.factionId ||
+        ch.alive === false || ch.dead || ch.isPlayer) return null;
+    return {visibility:'public',turn:p.turn,player:p.player,actor:p.actor,side:p.side};
+  }
   if(P.ai.key&&ch){
     _wenduiSending = true;
     var sendBtn = _$('wd-send-btn');
@@ -2616,6 +2636,8 @@ async function sendWendui(){
         if (_wenduiMode === 'cedui' && typeof window !== 'undefined' && window._kjpCurrentCeduiDigest) {
           _wdEntry.ceduiParadigmDigest = window._kjpCurrentCeduiDigest;
         }
+        var _wdWitness = publicPair();
+        if (_wdWitness) _wdEntry._publicAudience = _wdWitness;
         GM.wenduiHistory[name].push(_wdFlagVitalConflict(_wdEntry));
         // 性能·2026-06-10·写入端封顶:单人 400 条(AI 上下文只用 slice(-10)·UI 只渲最近 60·起居注/纪事另有完整留痕)·防长局单人史无界膨胀存档
         if (GM.wenduiHistory[name].length > 400) GM.wenduiHistory[name] = GM.wenduiHistory[name].slice(-400);
@@ -2687,7 +2709,9 @@ async function sendWendui(){
             + '<div class="wendui-npc-bubble wd-selectable">' + escHtml(replyText) + '</div>' + _toneHtml + _sugHtml + '</div>';
         }
         chat.scrollTop = chat.scrollHeight;
-        GM.jishiRecords.push({turn:GM.turn,char:name,playerSaid:msg,npcSaid:replyText,loyaltyDelta:loyaltyDelta,mode:_wenduiMode});
+        var _wdRecord = {turn:GM.turn,char:name,playerSaid:msg,npcSaid:replyText,loyaltyDelta:loyaltyDelta,mode:_wenduiMode};
+        if (_wdWitness && publicPair()) _wdRecord._publicAudience = Object.assign({}, _wdWitness);
+        GM.jishiRecords.push(_wdRecord);
         if (typeof renderJishi === 'function') renderJishi();
 
         // L4·f1·对质者发声——渲染在场对质者各自的当庭回应

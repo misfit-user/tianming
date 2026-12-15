@@ -181,7 +181,21 @@ function makeBaseGM() {
     ],
     turnChanges: { variables: [] },
     religions: {},
-    _npcCommitments: {},
+    // 推2b-3 第五批：旧回写原样跑一次。含未报规则、一次性处理、同轮多报、原问答所许；
+    // 时代的 0 回落到 0.5、税压的 0 回落到 50 都是旧兼容行为，不在普通写回里顺手改。
+    eraState: { socialStability: 0, economicProsperity:.57, culturalVibrancy:.92 },
+    taxPressure: 0,
+    _turnReport: [],
+    _playerDirectives:[
+      {id:'dir_A',content:'核河道',type:'rule',turn:22,_lastStatus:'pending'},
+      {id:'dir_B',content:'核粮仓',type:'rule',turn:23,_lastStatus:'pending'},
+      {id:'dir_C',content:'旧一次纠正',type:'correction',turn:22,_pendingRemovalAfterApply:true}
+    ],
+    _npcCommitments: {'韩旷':[{
+      id:'task-gold',task:'查勘河道',sourceId:'dialogue:q-22',sourceType:'dialogue',
+      status:'pending',progress:0,assignedTurn:22,assignedDay:630,deadline:4,dueDay:750,category:'查办',
+      verificationStatus:'pending',sourceRefs:[{type:'dialogueCommitment',id:'q-22',turn:22}]
+    }]},
     events: []
   };
 }
@@ -227,7 +241,14 @@ function makeP1() {
       { party:'清流', target:'书院', relation:'neutral', reason:'议和' }
     ],
     personnel_changes: [{ name: '周延儒', change: '升礼部侍郎' }],
-    directive_compliance: [],
+    directive_compliance: [
+      {id:'dir_A',status:'ignored',reason:'尚未查明',evidence:''},
+      {id:'dir_A',status:'partial',reason:'补报',evidence:'开封'},
+      {id:'旧号',status:'followed'}
+    ],
+    keju_quota_change: {delta:20,reason:'广开取士'},
+    era_state_delta:{socialStability_delta:-.25,economicProsperity_delta:.08,culturalVibrancy_delta:.2,dynastyPhase:'平承'},
+    global_state_delta:{taxPressure_delta:-5},
     regent_decisions: [],
     // §3-§11 代表字段族（多为无 handler/typeof 守卫路径·确定性 surface 或跳过）
     province_changes: [
@@ -260,7 +281,8 @@ function makeP1() {
     ],
     reissue_topics: [{ topic: '盐课整顿', reason: '边饷吃紧' }],
     army_changes: [{ faction: '东林', strength_delta: 0 }],
-    dialogue_commitment_feedback: [{ npc: '韩旷', commitment: '三日复奏', status: 'progress' }],
+    dialogue_commitment_feedback: [{ npc: '韩旷', commitment: '三日复奏', status: 'progress' },
+      {npc:'韩旷',source_conv_id:'q-22',task:'查勘河道',status:'delayed'}],
     collective_resolutions: [],
     npc_interactions: [{ from: '温体仁', to: '周延儒', type: 'impeach', summary: '当廷相劾' }],
     office_changes: [{ action: 'appoint', person: '周延儒', dept: '礼部', position: '侍郎', reason: '资序当迁' }],
@@ -368,7 +390,13 @@ function installCommonStubs(sandbox, ebLog, memLog) {
   sandbox.preflightAIWriteBack = function() {};
   // 严格预检器：原样放行（金样锁的是写回的架子，预检另有 smoke）
   sandbox.validateAIWriteBackBatch = function(batch) { return { ok: true, output: JSON.parse(JSON.stringify(batch)), failures: [] }; };
+  // 全批落账器在金样中本来是桩；只接入这一段现有消费器，连同旧清理与漏报对拍。
+  const reconcile=fs.readFileSync(path.join(ROOT,'modules/ai-change-applier/reconcile.js'),'utf8');
+  const from=reconcile.indexOf('  function _applyDirectiveCompliance('), to=reconcile.indexOf('  function _applyRegentDecisions(');
+  assert(from>0&&to>from);
+  const checkRules=vm.runInContext(reconcile.slice(from,to)+'\n_applyDirectiveCompliance;',sandbox);
   sandbox.applyAITurnChanges = function(payload) {
+    if (payload.directive_compliance) checkRules(sandbox.GM,payload);
     // 确定性返回：整批提交、其中一条"目标对不上"没落（逐条落账的回执；触发 _surfaceUnappliedChanges + reconcile 修复喂料路径）
     return { ok: true, partial: true, applied: { failed: [{ reason: 'target not found: 幽灵', target: '幽灵' }] } };
   };
@@ -395,7 +423,7 @@ function installCommonStubs(sandbox, ebLog, memLog) {
     // 另一个口子（放还被俘之人那本用它）：谁、记什么、轻重、哪类
     addMemory(name, text, weight, kind) { memLog.push(['addMemory', String(name), String(text), Number(weight), String(kind)]); }
   };
-  sandbox.P = { playerInfo: { characterName: '崇祯' } };
+  sandbox.P = { playerInfo: { characterName: '崇祯' }, keju:{enabled:true,quotaPerExam:350} };
   // 中段（AP-2..AP-5·本刀不动）触及的未守卫全局·确定性 stub（不影响金样有效性·前后一致）
   sandbox._dbg = function() {};
   sandbox._enforceFormulas = function() {};
@@ -453,6 +481,7 @@ async function runPath(kind) {
 
   return {
     gm: canonical(GM),
+    quota: sandbox.P.keju.quotaPerExam,
     eb: ebLog,
     memory: memLog,
     ctxRecord: canonical(ctx.record),

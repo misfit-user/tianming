@@ -439,6 +439,14 @@ function _applyPolishedEdict(mode) {
     polishVersion: polishVersion,
     _chainEffects: []
   };
+  // 仅此种明列原数、新数的诏令，颁行时留下取士制度的原始归属；不在这里执行或代改旧诏。
+  if (status === 'promulgated' && text.indexOf('诏准下科取士名额由') === 0) {
+    try {
+      var civic = window.TM && TM.Referee && TM.Referee.Civic;
+      var origin = civic && civic.examPlaces && civic.examPlaces.origin(GM, rec);
+      if (origin) rec._examPlacesOrigin = origin;
+    } catch (_) { /* 未取到明证不碍原颁行，只是不准按单笔改额 */ }
+  }
   GM.edicts.push(rec);
 
   // 诏书入起居注（"诏令"分类·即时可见）

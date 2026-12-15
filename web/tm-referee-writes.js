@@ -591,6 +591,31 @@
     if (!p||p.error) return null;
     return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
   };
+  THINGS.ruleMiss = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.ruleMiss,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.dialogueDelay = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.dialogueDelay,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.examPlaces = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.examPlaces,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.eraStability = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.eraStability,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
+  THINGS.taxPressure = function(ref) {
+    var api=Referee.Civic&&Referee.Civic.taxPressure,p=api&&api.view(ref);
+    if (!p||p.error) return null;
+    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
+  };
   THINGS.courtStall = function(ref) {
     var api=Referee.CourtStall, p=api&&api.view(ref);
     if (!p||p.error) return null;

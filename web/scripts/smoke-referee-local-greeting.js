@@ -13,7 +13,7 @@ function world(receive=true) {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
   if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
@@ -161,6 +161,35 @@ for(const terminal of ['answered','declined','undelivered','expired']){
   assert(c.TM.Player.possess(other.id).ok);assert.equal(status(),undefined);
   assert.equal(c.apiAttempts.length,0);
 }
+for(const route of ['pending','undelivered','just-arrived','already-informed']) {
+  const {c,D,L,sender,me,other}=world(false);
+  c.TM.NPC.LocalAI.wake=()=>({waiting:true});
+  assert(L.startNearbyGreeting(L.offerNearbyGreeting(L.nearbyGreetings().find(x=>x.id===sender.id))));
+  const plan=()=>D.plans()[0], row=()=>L.sentGreetings()[0], offer=()=>L.offerGreetingWithdrawal(row());
+  if(route==='undelivered'){sender.location='别处';c.deliver();}
+  if(route==='already-informed'){c.deliver();assert(!offer());continue;}
+  assert(row().canWithdraw);const token=offer(),duplicate=offer();assert(token&&duplicate);
+  if(route==='just-arrived'){
+    c.deliver();assert(!L.withdrawGreeting(token));assert(!offer());
+    assert.equal(plan().messages.length,1);assert.equal(plan().status,'awaiting_response');
+    continue;
+  }
+  const away=offer();
+  assert(c.TM.Player.possess(other.id).ok);assert(!L.withdrawGreeting(away));
+  assert(c.TM.Player.possess(me.id).ok);
+  const live=offer();assert(live);
+  assert(L.withdrawGreeting(live));
+  assert(!L.withdrawGreeting(duplicate)&&!L.withdrawGreeting(live)&&!offer());
+  assert.equal(row().status,'withdrawing');
+  assert.equal(plan().messages[0].status,'withdrawn');
+  assert(plan().messages.every(m=>m.toId!==sender.id || m.status!=='delivered'),'no recipient saw a cancelled request');
+  assert.equal(plan().messages.filter(m=>m.kind==='cancel').length,1);
+  c.deliver();
+  assert.equal(row().status,'withdrawn');
+  assert.equal(plan().status,'cancelled');
+  c.GM=JSON.parse(JSON.stringify(c.GM));assert.equal(row().status,'withdrawn');assert(!offer());
+  assert.equal(c.apiAttempts.length,0);
+}
 async function screen(){
   const {c,L,plan,sender,other,me}=world();
   const events=new Map();
@@ -169,6 +198,7 @@ async function screen(){
     if(!props || typeof props!=='object'||props.tag||Array.isArray(props)){children.unshift(props);props={};}
     const node={tag,props,value:'',dataset:{},style:{},textContent:'',scrollWidth:500,clientWidth:500,
       classList:{toggle(){},add(){},remove(){}},children:[],addEventListener(){},scrollIntoView(){},focus(){},
+      contains(x){return node===x||node.children.some(y=>typeof y==='object'&&y.contains?.(x));},
       querySelector(key){return node.children.find(x=>typeof x==='object'&&(x.tag===key||x.tag.split('.')[0]===key))||null;},
       append(...rows){node.children.push(...rows.flat(Infinity).filter(x=>x!=null&&x!==false));}};
     node.append(...children);
@@ -224,6 +254,20 @@ async function screen(){
   assert.equal(L.thread(other.name).length,1,'original local reply arrived in the actual letter screen');
   assert(nodes(root).some(n=>n.tag==='span.ex'&&n.children.some(x=>String(x).includes('已收到回书'))),'history reports only the native delivered reply');
   assert.equal(L.draft(other.name),'别替我改自由信稿');
+  c.TM.NPC.LocalAI.wake=()=>({waiting:true});
+  const btn=label=>nodes(root).find(n=>n.tag==='button.slip'&&n.children.includes(label));
+  const third=c.add('local-third','同乡可退');
+  c.GM.turn++;
+  events.get('game:advanced')();
+  nodes(root).find(n=>n.tag==='button.lt-li.bare'&&nodes(n).some(x=>x.tag==='b'&&x.children.includes(third.name))).props.onclick();
+  btn('撤回未达递问').props.onclick();
+  const oldConfirm=btn('确认撤回');btn('不撤回').props.onclick();
+  oldConfirm.props.onclick();
+  const own=c.TM.NPC.DailyActivities.plans().find(p=>p.targetId===third.id);
+  assert.equal(own.messages.length,1,'收起确认后不能用旧按钮撤回');
+  btn('撤回未达递问').props.onclick();
+  const confirm=btn('确认撤回');confirm.props.onclick();confirm.props.onclick();
+  assert.equal(own.messages.filter(m=>m.kind==='cancel').length,1);
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }

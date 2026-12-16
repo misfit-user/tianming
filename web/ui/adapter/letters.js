@@ -512,7 +512,22 @@ function sentGreeting(s,p,target) {
   }
   if (['submitted','arrived','undelivered'].includes(status) && p.status==='expired' &&
       p.knowledge?.[me.id]?.stage==='expired' && Number.isFinite(a.expiresDay) && a.expiresDay<=s.day && p.createdTurn<s.turn) status='expired';
-  return {id:p.id,name:target.name,turn:request.sentTurn,day:request.sentDay,status};
+  const noDispatch=!Object.hasOwn(p.knowledge,target.id) && !request.deliveryRef &&
+    p.messages.every(m=>m===request || (m?.kind==='transport' && m.sourceId===p.id && m.sourceMessageId===request.id));
+  const canWithdraw=noDispatch && !a.cancelSenderId &&
+    ((status==='submitted' && request.status==='in_transit' && p.status==='in_transit') ||
+      (status==='undelivered' && p.status==='waiting_contact')) && !!d.exactLocation(me,g) &&
+    d.budget(me,g).steps<d.config.dailySteps;
+  if (a.cancelSenderId===me.id && !Object.hasOwn(p.knowledge,target.id) &&
+      request.status==='withdrawn' && !request.deliveryRef) {
+    const cancellations=p.messages.filter(m=>m?.kind==='cancel');
+    const m=cancellations[0];
+    if (cancellations.length===1 && m.fromId===me.id && m.toId===me.id && greetingTime(m,s) &&
+        m.termsVersion===a.termsVersion && greetingStep(g,p,m,me.id,'cancel')?.receipt.source==='daily-human') {
+      status=p.status==='cancelled' && greetingDelivery(m,s) ? 'withdrawn' : 'withdrawing';
+    }
+  }
+  return {p,request,target,view:{id:p.id,name:target.name,turn:request.sentTurn,day:request.sentDay,status,canWithdraw}};
 }
 export function sentGreetings() {
   const s=greetingWorld();
@@ -526,8 +541,40 @@ export function sentGreetings() {
   for (const p of s.g._npcPlans) if (p) ids.set(p.id,(ids.get(p.id)||0)+1);
   return s.d.plans(s.g).filter(p=>p.actorId===s.me.id && p.localActivity.kind==='greeting' &&
       ids.get(p.id)===1 && names.get(people.get(p.targetId)?.name)===1)
-    .map(p=>sentGreeting(s,p,people.get(p.targetId))).filter(Boolean)
+    .map(p=>sentGreeting(s,p,people.get(p.targetId))?.view).filter(Boolean)
     .sort((a,b)=>b.day-a.day || b.turn-a.turn).slice(0,8);
+}
+const greetingWithdrawals=new WeakMap();
+function currentWithdrawal(s,displayed) {
+  if (!s || !displayed || !Array.isArray(s.g._npcPlans)) return null;
+  const plans=s.g._npcPlans.filter(p=>p?.id===displayed.id),p=plans[0];
+  if (plans.length!==1) return null;
+  const people=s.g.chars.filter(c=>c?.id===p.targetId || c?.name===p.target);
+  const fact=people.length===1 && sentGreeting(s,p,people[0]);
+  if (!fact?.view.canWithdraw || fact.view.name!==displayed.name || fact.view.status!==displayed.status ||
+      fact.view.turn!==displayed.turn || fact.view.day!==displayed.day) return null;
+  return {...fact,revision:p.localActivity.revision,status:fact.request.status,here:s.d.exactLocation(s.me,s.g)};
+}
+export function offerGreetingWithdrawal(displayed) {
+  const world=greetingWorld(),fact=currentWithdrawal(world,displayed);
+  if (!fact) return null;
+  const token=Object.freeze({});
+  greetingWithdrawals.set(token,{world,fact});
+  return token;
+}
+export function withdrawGreeting(token) {
+  const before=greetingWithdrawals.get(token);
+  greetingWithdrawals.delete(token);
+  const world=before && greetingWorld();
+  if (!world || Object.keys(world).some(k=>world[k]!==before.world[k])) return false;
+  const fact=currentWithdrawal(world,before.fact.view);
+  if (!fact || ['p','request','target','revision','status','here'].some(k=>fact[k]!==before.fact[k])) return false;
+  const key=world.d.ticket(world.me,{planId:fact.p.id,phase:'cancel'});
+  if (!key) return false;
+  const receipt=world.d.submitHuman(key);
+  if (receipt?.outcome!=='submitted' || receipt.planId!==fact.p.id) return false;
+  try { w.TM?.NPC?.LocalAI?.wake?.('response',receipt); } catch (_) { /* Original withdrawal is already filed. */ }
+  return true;
 }
 function localGreeting(row,g=G()) {
   const l=row?.l,d=w.TM?.NPC?.DailyActivities,me=w.TM?.Player?.getCharacter?.(g);

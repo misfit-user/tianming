@@ -131,7 +131,28 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const contacts = valid() ? L.nearbyGreetings?.() || [] : [];
     const history = valid() ? L.sentGreetings?.() || [] : [];
     const stages = {submitted:'已提出，未核实送达',arrived:'已送达，未见答复',answered:'已收到回书',
-      declined:'对方已婉拒',undelivered:'未能送达',expired:'已到期'};
+      declined:'对方已婉拒',undelivered:'未能送达',expired:'已到期',withdrawn:'已撤回',withdrawing:'已交撤回，待原账核实'};
+    function historyRow(v) {
+      const actions=h('span.tags');
+      const rollback=v.canWithdraw ? h('button.slip',{type:'button',onclick:()=>{
+        if (!valid() || !actions.contains(rollback)) return;
+        const ticket=L.offerGreetingWithdrawal?.(v);
+        if (!ticket) { refreshAll();return; }
+        const commit=h('button.slip',{type:'button',onclick:()=>{
+          if (!valid() || !actions.contains(commit)) return;
+          const ok=L.withdrawGreeting?.(ticket);
+          if (!valid()) return;
+          toast(ok?'撤回已提交，请看原往来状态。':'原件已变化，没有撤回。');
+          refreshAll();
+        }},'确认撤回');
+        replaceChildren(actions,commit,h('button.slip',{type:'button',onclick:()=>{
+          if (valid()) replaceChildren(actions,rollback);
+        }},'不撤回'));
+      }},'撤回未达递问') : null;
+      replaceChildren(actions,rollback);
+      return h('div.lt-li.bare',h('span.who',h('b',v.name)),
+        h('span.ex',`第${num(v.turn)}回合　${stages[v.status]}`),actions);
+    }
     replaceChildren(list, h('p.lt-none','只向同地可核的已知人物递固定问候，不动书札草稿，不用模型。'),
       contacts.length ? contacts.map(c=>h('button.lt-li.bare',{type:'button',onclick:()=>{
         if (!valid()) return;
@@ -142,8 +163,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
         refreshAll();
       }},h('span.who',h('b',c.name)),h('span.ex','递一声问候')))
       : h('p.lt-none','眼下无可通问之人。'),
-      history.length ? section('本人近来递问',null,history.map(v=>h('div.lt-li.bare',
-        h('span.who',h('b',v.name)), h('span.ex',`第${num(v.turn)}回合　${stages[v.status]}`)))) : null);
+      history.length ? section('本人近来递问',null,history.map(historyRow)) : null);
   }
   // 一封信一行：像、谁、什么信、标记；第二行是信首几句或还要几日
   function letterRow(v, { line, tag, tagCls = '.fresh', cls = '' } = {}) {

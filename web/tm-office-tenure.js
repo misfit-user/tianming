@@ -580,7 +580,7 @@
   function uiReport(positionId, leaveId) { var g = G(), ch = player(g), r = submit(ch, { actionId: 'ui:report:' + leaveId + ':' + g.turn, behaviorType: 'office_tenure', phase: 'report', actorId: ch.id, positionId: positionId, leaveId: leaveId, content: '已归任并交代在途事务' }, true); if (root.toast) root.toast(r.reason); if (root.renderOfficeTree) root.renderOfficeTree(true); return r; }
 
   var API = { version: VERSION, config: cfg, state: state, view: view, presence: presence, canAct: canAct, authorityTarget: authorityTarget,
-    privateTravelDuties: privateTravelDuties, privateTravelPermission: privateTravelPermission,
+    privateTravelDuties: privateTravelDuties, privateTravelPermission: privateTravelPermission, isCurrentAppointment: currentAppointment,
     requestLeave: function (actor, d, human) { return submit(actor, Object.assign({}, d, { behaviorType: 'office_tenure', phase: 'request', actorId: actor && actor.id, leaveKind: d && d.kind }), human === true); },
     decideLeave: function (actor, d, human) { return submit(actor, Object.assign({}, d, { behaviorType: 'office_tenure', phase: 'decide', actorId: actor && actor.id }), human === true); },
     appointDelegate: function (actor, d, human) { return submit(actor, Object.assign({}, d, { behaviorType: 'office_tenure', phase: 'delegate', actorId: actor && actor.id }), human === true); },

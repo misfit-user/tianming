@@ -47,7 +47,7 @@
     const target=money?null:seats.length===1&&seats[0];
     if(!money&&(!activeOffice(target)||target.organizationId!==w.f.id))return false;
     const right=TM.PoliticalActions.authority(w.a,p,power,target,w.g);
-    if(!right||right.delegated||right.pos?.id!==p.actingPositionId||!activeOffice(right))return false;
+    if(!right||right.pos?.id!==p.actingPositionId||!R.Pending.liveOfficeEvidence(w.g,w.a,w.f,right))return false;
     if(!money)return true;
     const binding=right.pos.treasuryBinding,scope=right.pos.authorityScope;
     return binding?.role==='custodian'&&arr(binding.accountRefs||[binding.accountRef]).includes(a.fromAccount)&&

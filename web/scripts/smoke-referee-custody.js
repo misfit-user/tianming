@@ -149,6 +149,34 @@ async function officerCaseJurisdiction(){
   assert.equal(R.Custody.apply(d.token,'cancel').ok,true,'jurisdiction does not depend on ability to spend or disclose');
   assert.deepEqual(balances(c),[100,70,80]);
 }
+async function currentOfficerEvidence(){
+  const {c,g,R,p,enroll}=world();await enroll();g.turn+=2;
+  c.load('tm-player-possess.js');
+  assert.equal(c.TM.Player.possess('a').ok,true);
+  assert.equal(c.TM.Seat.of(null,g).ruler,false);
+  const node=c.fa.officeTree[0],post=node.positions[0],a=g.chars.find(ch=>ch.id==='a');
+  assert.equal(R.Custody.needsReview(),true,'ordinary legacy holderId needs no synthetic appointment number');
+  post.actualHolders=[{characterId:'a',appointmentId:'fixture:tenure'}];
+  const h=post.actualHolders[0],state=()=>JSON.stringify(g);
+  for(const [row,key,value] of [
+    [h,'enabled',false],[h,'disabled',true],[h,'hidden',true],[h,'private',true],[h,'status','revoked'],
+    [h,'appointedTurn',g.turn+1],[h,'appointedTurn','unknown'],[h,'expiresTurn',g.turn],
+    [h,'expiresTurn','unknown'],[post,'appointedTurn',g.turn+1],[post,'appointedTurn','unknown'],
+    [node,'expiresTurn',g.turn],[a,'status','retired'],[a,'status','captured']
+  ]){
+    const granted=R.Custody.list();assert.equal(granted.length,1,key);
+    row[key]=value;const unchanged=state();
+    assert.equal(R.Custody.needsReview(),false,key);
+    assert.equal(R.Custody.count(),0,key);assert.equal(R.Custody.list().length,0,key);
+    assert.equal(R.Custody.apply(granted[0].token,'hold').ok,false,key);
+    assert.equal(state(),unchanged,key);assert.equal(p().status,'waiting',key);
+    delete row[key];
+  }
+  const accepted=R.Custody.apply(R.Custody.list()[0].token,'hold');
+  assert.equal(accepted.ok,true);assert.equal(p().status,'referee_held');
+  assert.equal(R.Custody.stored(g,p()).receiptId,accepted.receipt);
+  assert.deepEqual(balances(c),[100,70,80]);
+}
 async function oldDeskCost(){
   const {c,g,R,enroll,p}=world();await enroll();g.turn++;
   const real=c.TM.Seat.of;
@@ -201,4 +229,4 @@ async function originalOfficeEvidenceSurvives(){
   assert.equal(R.Pending.neverExecuted(g,paper),false,'uncertain authoritative later history cannot attest no action');
   assert.equal(paper.status,'waiting');
 }
-(async()=>{await oldDeskCost();await originalOfficeEvidenceSurvives();await holdThenCancel();await visibilityAndAuthority();await exactRecheck();await officerCaseJurisdiction();console.log('PASS referee custody human original hold/withdraw with durable, scoped, idempotent receipts');})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{await oldDeskCost();await originalOfficeEvidenceSurvives();await holdThenCancel();await visibilityAndAuthority();await exactRecheck();await officerCaseJurisdiction();await currentOfficerEvidence();console.log('PASS referee custody human original hold/withdraw with durable, scoped, idempotent receipts');})().catch(e=>{console.error(e.stack);process.exitCode=1;});

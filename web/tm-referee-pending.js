@@ -230,6 +230,7 @@
        a.factionId!==f.id||(a.faction&&![f.id,f.name].includes(a.faction))||(a.factionName&&a.factionName!==f.name)||
        typeof TM.Player?.getCharacter==='function'&&TM.Player.getCharacter(g)!==a||
        (g.currentPlayerCharacterId&&g.currentPlayerCharacterId!==id)||
+       [a.status,a._status].some(v=>['dead','missing','fled','captured','captive','exiled','imprisoned','retired','banished','mourning','deposed'].includes(v))||
        (Array.isArray(s.constraints)?s.constraints:[]).some(why=>['dead','deposed','captive','captured','prisoner','imprisoned','mourning','exiled','fled','retired','deposed-ruler','puppet'].includes(why?.id||why?.type||why?.kind||why))||
        ['_dead','_captured','captured','capturedBy','_captive','_retired','retired','_banished','banished','_fled','fled',
          '_fakeDeath','_mourning','_exiled','exiled','_deposed','deposed'].some(k=>a[k]))return null;
@@ -242,23 +243,33 @@
       (!f.leader||f.leader===a.name||f.leader===a.id)&&!f._extinct&&!f.extinct&&!f.dissolved;
     return {g,a,f,ruler,seat:s};
   }
+  function evidenceActive(x){
+    return publicEntity(x)&&x.enabled!==false&&x.disabled!==true&&!['abolished','disabled','destroyed','retired','captured','revoked'].includes(x.status);
+  }
+  function publicOfficeEffective(g,row,f){
+    return !!row&&openSeat(row.pos,row.node,f)&&[row.pos,row.node].every(x=>
+      evidenceActive(x)&&(x.expiresTurn==null||Number.isSafeInteger(x.expiresTurn)&&g.turn<x.expiresTurn))&&
+      TM.OfficeTenure?.isCurrentAppointment?.(g,{pos:row.pos})===true;
+  }
+  // 同一份当前任职证给本人处置及任命前读；旧实名 holderId 可供处置，任命新入口另要求稳定任职号。
+  function liveOfficeEvidence(g,a,f,auth){
+    const id=auth?.pos?.id,h=auth?.holder;
+    if(!line(id,512)||!affiliated(a,f)||!auth||auth.delegated||auth.organizationId!==f.id||auth.principalCharacterId!==a.id||
+        !publicOfficeEffective(g,auth,f)||!evidenceActive(h)||
+        !TM.OfficeTenure?.isCurrentAppointment?.(g,auth)||TM.OfficeHolderState.positions(g,{positionId:id}).length!==1)return false;
+    const seat=readSeat(g,f,id);
+    return !!seat&&seat.status==='occupied'&&seat.holders.length===1&&!seat.delegates.length&&
+      seat.holders[0].characterId===a.id&&seat.holders[0].appointmentId===(auth.appointmentId||null)&&seat.holders[0].canPerform===true;
+  }
   // 只核本人的在任实证与辖内正式空缺。不发票、不检查或显示任何候选人，不为真人借用 NPC 写口。
   function appointmentPreflight(g){
     const live=playerSeat(g),H=TM.OfficeHolderState,O=TM.FactionOffices,P=TM.PoliticalActions;
     if(!live||!H||!O||!TM.PublicTreasury||!publicEntity(live.f)||!affiliated(live.a,live.f))return 'unverified';
     const {a,f}=live,organizationId=f.id;
-    // This is a proof of a current grant, stricter than legacy writes to old ledgers.
-    const usable=row=>openSeat(row.pos,row.node,f)&&[row.pos,row.node].every(x=>
-      x.disabled!==true&&!['disabled','destroyed'].includes(x.status)&&
-      (x.expiresTurn==null||Number.isSafeInteger(x.expiresTurn)&&g.turn<x.expiresTurn));
     const grants=[];
     for(const x of H.activeAssignments(g,a,{organizationId})){
       const positionId=x.pos.id,appointmentId=x.appointmentId;
-      if(x.delegated||!line(positionId,512)||!line(appointmentId,512)||!usable(x)||
-          H.positions(g,{positionId}).length!==1)continue;
-      const seat=readSeat(g,f,positionId);
-      if(!seat||seat.status!=='occupied'||seat.holders.length!==1||seat.delegates.length||
-          seat.holders[0].characterId!==a.id||seat.holders[0].appointmentId!==appointmentId||!seat.holders[0].canPerform)continue;
+      if(!line(appointmentId,512)||!liveOfficeEvidence(g,a,f,x))continue;
       const ref={organizationId,actingPositionId:positionId,appointmentId};
       const auth=P.authority(a,ref,'appointment',null,g);
       if(auth&&!auth.delegated&&auth.pos===x.pos&&auth.node===x.node&&auth.appointmentId===appointmentId)grants.push(ref);
@@ -269,7 +280,7 @@
     return group.positions.some(seat=>{
       if(!line(seat.positionId,512))return false;
       const subject=vacantPosition(g,f,seat.positionId,seat);
-      return subject&&usable(subject)&&!!P.authority(a,grants[0],'appointment',subject,g);
+      return subject&&publicOfficeEffective(g,subject,f)&&!!P.authority(a,grants[0],'appointment',subject,g);
     })?'scope-and-vacancy':'no-proven-vacancy';
   }
   function noOfficeAppointment(g,p,id){
@@ -455,6 +466,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,canResume,playerSeat,appointmentPreflight,
+  R.Pending={view,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

@@ -98,6 +98,21 @@ function appointmentPreflight(){
   pure('scope-and-vacancy');
   delete post.actualHolders[0].appointmentId;pure('no-proven-authority');
   post.actualHolders[0].appointmentId='fixture:original-tenure';
+  const holder=post.actualHolders[0],player=g.chars.find(ch=>ch.id===g.playerCharacterId);
+  for(const row of [post,holder]){
+    for(const [key,value] of [['appointedTurn',g.turn+1],['appointedTurn','unknown'],['expiresTurn',g.turn],['expiresTurn','unknown']]){
+      row[key]=value;pure('no-proven-authority');delete row[key];
+    }
+  }
+  post.appointedTurn=g.turn+1;holder.appointedTurn=g.turn;pure('no-proven-authority');
+  delete post.appointedTurn;delete holder.appointedTurn;
+  for(const [key,value] of [['hidden',true],['private',true],['disabled',true],['enabled',false],['status','revoked']]){
+    holder[key]=value;pure('no-proven-authority');delete holder[key];
+  }
+  for(const status of ['retired','captured']){
+    for(const key of ['status','_status']){player[key]=status;pure('unverified');delete player[key];}
+  }
+  pure('scope-and-vacancy');
   post.authorityScope={positionIds:['a-different-seat']};pure('no-proven-vacancy');delete post.authorityScope;
   post.powers.appointment=false;pure('no-proven-authority');post.powers.appointment=true;
   c.fa.officeTree[0].enabled=false;pure('no-proven-authority');delete c.fa.officeTree[0].enabled;

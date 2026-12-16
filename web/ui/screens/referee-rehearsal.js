@@ -42,7 +42,13 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,dialog,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,dialog,report,waitingNote,off=[];
+  const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
+  const acknowledged='原回合的双槽存档已核对确认，无需重办。';
+  const onCommitted=()=>{
+    settledOnDisk=true;
+    if(!invalidated&&waitingNote&&report&&!report.closing)waitingNote.textContent=acknowledged;
+  };
   const screen=()=>{
     const stop=h('button',{type:'button',onclick:()=>{
       if(!invalidated&&!dialog?.closing&&!stopAsked&&port.cancel(prep.ticket)){
@@ -54,31 +60,41 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
     dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:h('div',note,stop),closable:false});
     return dialog;
   };
-  const confirm=juan({title:'离线裁判预演',note:'隔离本卷 · 本回合',content:body,onClosing:()=>replaceChildren(body),
+  const confirm=juan({title:'离线裁判预演',note:'隔离本卷 · 本回合',content:body,onClosing:()=>{
+    replaceChildren(body);
+    if(!confirmed)stopListening();
+  },
     actions:prep.ready?[{label:'确认预演本回合',onclick:async({close})=>{
       if(confirmed||invalidated||confirm.closing)return;
       confirmed=true;close('ok');screen();
-      const r=await port.advance(prep.ticket).catch(()=>({state:'blocked'}));
+      const r=await port.advance(prep.ticket,{onCommitted}).catch(()=>({state:'blocked'}));
       dialog.close('done');
-      if(invalidated||r.sameView!==true)return;
+      if(invalidated||r.sameView!==true){stopListening();return;}
       const text={
         committed:'本回合已按原回执核对，并写入预演存档。公开试录已入史记。',
         'rolled-back':'本回合没有提交，已还原至原回合。本次预演许可已结束。',
-        unconfirmed:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。',
+        unconfirmed:settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。',
         blocked:'目前未能开启裁判预演；没有自动改走普通推演。'
       }[r.state];
-      if(text)juan({title:'预演回报',content:h('p',text)});
+      if(text){
+        const note=h('p',text);
+        if(r.state==='unconfirmed'&&!settledOnDisk)waitingNote=note;
+        report=juan({title:'预演回报',content:note,onClosing:()=>{
+          waitingNote=null;
+          replaceChildren(note);
+          stopListening();
+        }});
+      }else stopListening();
       refresh();
     }}]:[]});
   const changed=()=>{
     invalidated=true;
     if(!confirmed)confirm.close('changed');
-    if(dialog)dialog.close('changed');
+    dialog?.close('changed');
+    report?.close('changed');
+    stopListening();
   };
+  // Keep the same audience bound through both the wait and any open receipt.
   off=['view:changed','game:entered','game:left'].map(e=>game.on(e,changed));
-  confirm.closed.then(()=>{if(!confirmed)off.forEach(unsub=>unsub());});
-  // Once started, leave the guard installed until the in-progress sheet closes.
-  const cleanup=()=>{if(dialog)dialog.closed.then(()=>off.forEach(unsub=>unsub()));};
-  confirm.closed.then(cleanup);
   return true;
 }

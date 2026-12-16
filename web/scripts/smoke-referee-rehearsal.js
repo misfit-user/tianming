@@ -241,9 +241,14 @@ async function stopAndSaveBoundary(){
   assert.equal(B.stop(),false,'settled unknown save is no longer cancellable by the rehearsal');
   g.turn++;txn.saveWriteUnconfirmed=false;onCommitted();onCommitted();
   assert.equal(callbacks,1);assert(B.state().ready);assert(!signal.aborted);
-  const switched=B.request();
+  const next=B.request();
+  assert.equal((await B.run(next.ticket,{onCommitted:()=>{callbacks++;}})).state,'unconfirmed');
+  assert(!B.state().ready);
   B.retire();g.playerCharacterId='different-possession';
-  assert.equal((await B.run(switched.ticket)).state,'blocked');
+  g.turn++;txn.saveWriteUnconfirmed=false;
+  onCommitted();
+  assert.equal(callbacks,1,'a real late acknowledgement from the old lease cannot update the new player');
+  assert.equal((await B.run(next.ticket)).state,'blocked');
   assert.equal(a.wire(),0);
 }
 (async()=>{

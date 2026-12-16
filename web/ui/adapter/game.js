@@ -623,10 +623,16 @@ const refereeTrial = {
   isWorld() { return !!rehearse()?.partition(); },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   request() { return perspective().previewing ? {visible:this.isWorld(),ready:false,reason:'借观时不能启动裁判。'} : rehearse()?.request() || {visible:false}; },
-  async advance(ticket) {
+  async advance(ticket, { onCommitted } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};
     return await rehearse()?.run(ticket, {
-      onCommitted: turn => { if (!perspective().previewing) bus.emit('game:advanced', {turn}); }
+      onCommitted: turn => {
+        if (perspective().previewing) return;
+        bus.emit('game:advanced', {turn});
+        if (!perspective().previewing && typeof onCommitted === 'function') {
+          try { onCommitted(turn); } catch (error) { console.warn('[referee-rehearsal] commit notice unavailable', error); }
+        }
+      }
     }) || {ok:false,state:'blocked'};
   },
   cancel(ticket) { return !!ticket && rehearse()?.stop(ticket) === true; }

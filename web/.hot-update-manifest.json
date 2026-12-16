@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "f93ab769e407650b1982cb1467ac02b65810dd706bc19b1f30c7671a84973299",
-      "size": 32631
+      "sha256": "d44aa2af56e6a82bef74b0a4bf2283d953e478243e529a703fdc7c78f6db6ced",
+      "size": 32895
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-rehearsal.js",
-      "sha256": "df18b1abd315897f8ace6ebe70a3b62f70c22a828c175a8ca6f93cc26bc2bc51",
-      "size": 4835
+      "sha256": "3556a99af77d6e150eaa879eeae0a040b002e3ad5c3bc99d11b791309e749b10",
+      "size": 5379
     },
     {
       "path": "ui/screens/renwu.css",

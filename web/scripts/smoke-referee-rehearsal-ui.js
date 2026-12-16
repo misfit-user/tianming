@@ -58,11 +58,11 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
+  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
   const ticket={};
   const game={on,refereeTrial:{
     isWorld:()=>visible,request:()=>{requests++;return {ready,ticket,appointment,custodyReview,draftKinds};},
-    advance(t){assert.equal(t,ticket);advances++;return new Promise(r=>{resolve=r;});},
+    advance(t,{onCommitted}){assert.equal(t,ticket);onDisk=onCommitted;advances++;return new Promise(r=>{resolve=r;});},
     cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
@@ -128,5 +128,23 @@ async function transportAndSettings(){
   const result=sheets.at(-1);
   assert.equal(result.opts.title,'预演回报');
   assert.match(result.opts.content.textContent,/不得再办同一回合/);
+  const noReplay=advances,sheetCount=sheets.length;
+  onDisk(2);
+  assert.match(result.opts.content.textContent,/双槽存档已核对确认.*无需重办/);
+  assert.equal(advances,noReplay);assert.equal(sheets.length,sheetCount);
+  result.close('dismiss');
+  open(game);
+  const race=sheets.at(-1),starting=race.opts.actions[0].onclick({close:race.close});
+  onDisk(3);resolve({ok:false,state:'unconfirmed',sameView:true});await starting;
+  assert.match(sheets.at(-1).opts.content.textContent,/已核对确认/,'terminal notice before the result callback never shows pending');
+  sheets.at(-1).close('dismiss');
+  open(game);
+  const wait=sheets.at(-1),waiting=wait.opts.actions[0].onclick({close:wait.close});
+  resolve({ok:false,state:'unconfirmed',sameView:true});await waiting;
+  const stale=sheets.at(-1);
+  emit('view:changed');
+  assert.equal(stale.why,'changed');
+  onDisk(4);
+  assert.equal(stale.opts.content.textContent,'','a receipt closed or crossing viewpoint cannot be revived');
   console.log('PASS actual rehearsal sheet: default hidden, explicit action, one invocation, truthful stop and no cross-view receipt');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

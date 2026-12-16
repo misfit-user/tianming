@@ -25,7 +25,11 @@ async function holdThenCancel(){
   assert.equal(start.reviewReady,true,JSON.stringify(start));
   assert.ok(R.Pending.originWitness(p()));
   assert.equal(R.Custody.list().length,0);
+  assert.equal(R.Custody.needsReview(),false,'new draft is not a due case');
   g.turn+=2;
+  const beforeReminder=JSON.stringify(g);
+  assert.equal(R.Custody.needsReview(),true,'original expired case is visible to the holder');
+  assert.equal(JSON.stringify(g),beforeReminder,'reminder issues no ticket and touches no book');
   const all=R.Custody.list();
   assert.equal(all.length,1);
   assert.match(all[0].reason,/过原复核期/);
@@ -35,6 +39,7 @@ async function holdThenCancel(){
   const h=R.Custody.apply(R.Custody.list()[0].token,'hold');
   assert.equal(h.ok,true,JSON.stringify(h));
   assert.equal(p().status,'referee_held');assert.equal(p()._refereeCustody,'referee-turn/1');
+  assert.equal(R.Custody.needsReview(),false);
   assert.equal(R.Custody.stored(g,p()).receiptId,h.receipt);
   assert.equal(c.TM.PoliticalActions.flush(),0);assert.deepEqual(balances(c),[100,70,80]);
   g._npcActionState=cp(g._npcActionState);
@@ -59,6 +64,7 @@ async function holdThenCancel(){
 async function visibilityAndAuthority(){
   const {c,g,R,p,current,other,enroll}=world();
   await enroll();g.turn++;
+  assert.equal(R.Custody.needsReview(),false,'healthy due case is ready to review, not a warning');
   const busy=R.Custody.list()[0].token;
   c.isWorldTransactionActive=()=>true;
   assert.equal(R.Custody.list().length,0);assert.equal(R.Custody.apply(busy,'cancel').ok,false);
@@ -68,8 +74,9 @@ async function visibilityAndAuthority(){
   delete current._captured;
   const turn=R.Custody.list()[0].token;g.turn++;
   assert.equal(R.Custody.apply(turn,'hold').ok,false);assert.equal(p().status,'waiting');
+  assert.equal(R.Custody.needsReview(),true);
   current.isPlayer=false;other.isPlayer=true;g.playerCharacterId=other.id;g.playerInfo={characterId:other.id,factionId:'fb'};
-  assert.equal(R.Custody.list().length,0);
+  assert.equal(R.Custody.list().length,0);assert.equal(R.Custody.needsReview(),false,'no hint to another office or faction');
   current.isPlayer=true;other.isPlayer=false;g.playerCharacterId=current.id;g.playerInfo={characterId:current.id,factionId:'fa'};
   const fromSave=R.Custody.list()[0].token;c._tmLoadGen=3;
   assert.equal(R.Custody.apply(fromSave,'hold').ok,false);

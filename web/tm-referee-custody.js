@@ -97,10 +97,11 @@
       actions:options(g,p)
     };
   }
-  function visible(details=true){
+  function visible(details=true,waitingDue=false){
     const g=global.GM,st=state(g),pending=st?.politicalPending;
     if(!Array.isArray(pending)||table(g)!=null&&!obj(table(g)))return [];
-    const candidates=pending.filter(p=>obj(p)&&TM.PoliticalActions.hasRefereeCustody(p));
+    const candidates=pending.filter(p=>obj(p)&&TM.PoliticalActions.hasRefereeCustody(p)&&
+      (!waitingDue||p.status==='waiting'&&Number.isSafeInteger(p.readyTurn)&&p.readyTurn<=g.turn));
     if(!candidates.length)return [];
     const w=player(g);
     if(!w)return [];
@@ -112,6 +113,11 @@
     });
   }
   function count(){return visible(false).filter(x=>x.d.actions.length).length;}
+  // A reminder is not a decision, a disposition ticket or the whole turn gate.
+  // Check only originals this exact person may dispose of. Return no case data.
+  function needsReview(){
+    return visible(false,true).some(({d,p})=>d.actions.length>0&&!R.Pending.view(p.sourceId));
+  }
   function list(){
     const lease=TM.NPC.ActionLedger.capture();
     return visible().map(({w,p,d})=>{
@@ -169,5 +175,5 @@
   function canSeeReceipt(id){
     return typeof id==='string'&&visible().some(q=>q.d.receipt===id);
   }
-  R.Custody={list,count,apply,verifyEvidence,stored,canSeeReceipt};
+  R.Custody={list,count,apply,verifyEvidence,stored,canSeeReceipt,needsReview};
 })(typeof window!=='undefined'?window:globalThis);

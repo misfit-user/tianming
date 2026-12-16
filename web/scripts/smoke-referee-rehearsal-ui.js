@@ -57,10 +57,10 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve,appointment='no-proven-authority';
+  let visible=false,requests=0,advances=0,cancels=0,resolve,appointment='no-proven-authority',custodyReview=false;
   const ticket={};
   const game={on,refereeTrial:{
-    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket,appointment};},
+    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket,appointment,custodyReview};},
     advance(t){assert.equal(t,ticket);advances++;return new Promise(r=>{resolve=r;});},
     cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
@@ -78,6 +78,13 @@ async function transportAndSettings(){
   emit('view:changed');
   await oldView.opts.actions[0].onclick({close:oldView.close});
   assert.equal(advances,0,'a stale-view click never starts a transaction');
+  custodyReview=true;let shelf=0;
+  open(game,()=>{},()=>{shelf++;});
+  const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button')[0];
+  assert.match(link.textContent,/查看接管待办/);
+  link.props.onclick();link.props.onclick();assert.equal(shelf,1);
+  assert.equal(advances,0,'opening the original desk cannot start a turn or dispose of a case');
+  custodyReview=false;
   appointment='scope-and-vacancy';open(game);
   const consent=sheets.at(-1);
   assert.match(find(consent.opts.content,x=>x.tag==='p').at(-1).textContent,/辖内实缺.*尚未核人选.*不任命/);

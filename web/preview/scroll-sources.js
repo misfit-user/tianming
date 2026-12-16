@@ -37,6 +37,7 @@
   // 线程只做静态资源读取。取消 / 超时即销毁，不持有草稿，也不在后台提交文档。
   function readAlone(key,signal) {
     const [id,tag] = sources[key], url = new URL(tag.getAttribute('src'), document.baseURI);
+    const largeOfficial = key === 'tang840' || key === 'shaosong';
     return new Promise((resolve,reject) => {
       let reader;
       try { reader = new Worker('scroll-archive-worker.js?v=2'); }
@@ -49,7 +50,12 @@
         signal?.removeEventListener('abort',cancel);
         clearTimeout(timer);
         if (aborted) reject(Object.assign(Error('已取消打开，原卷未变。'),{code:'project-cancelled'}));
-        else resolve(scenario);
+        else if (!scenario && largeOfficial) {
+          // 已启动独立读卷但失败了：不要再把巨型脚本塞给仍保有当前卷的主页面。
+          // 未支持 Worker / 文件协议仍走原兼容路径，取消开卷的处理也不变。
+          reject(Object.assign(Error('大卷后台读取未完成。当前案卷保留，可重试；如重复失败，可先保存、合卷，再打开。'),
+            {code:'official-worker-failed'}));
+        } else resolve(scenario);
       }
       reader.onmessage = ({data}) => stop(data.source?.id === id ? data.source : null);
       reader.onmessageerror = () => stop(null);

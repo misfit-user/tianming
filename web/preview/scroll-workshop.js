@@ -725,7 +725,7 @@
   sheetLink.rel = 'stylesheet';
   sheetLink.href = 'scroll-workshop.css?v=20261215-w5';
   let layoutLayers=0;
-  const readyLayout=()=>{if(++layoutLayers===2){cssReady=true;show();}};
+  const readyLayout=()=>{if(++layoutLayers===3){cssReady=true;show();}};
   sheetLink.onload=readyLayout;
   sheetLink.onerror = () => fallback('书卷样式未加载');
   root.append(sheetLink);
@@ -766,6 +766,10 @@
   inkCSS.rel='stylesheet';inkCSS.href='scroll-desk-ink.css?v=workshop-r16';root.append(inkCSS);
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
+  const finishCSS=document.createElement('link');
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-r17b';
+  finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
+  root.append(finishCSS);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;

@@ -1,0 +1,1098 @@
+/* R17 · 著卷桌面。共同排印与纸张材质；正文、国师与案校保留本来的结构。 */
+:host {
+  --r17-ink:#2a231f;
+  --r17-quiet-ink:#68564a;
+  --r17-paper:#f3ecdf;
+  --r17-recess:#eee3d3;
+  --r17-rule:#cbb9a5;
+  --r17-accent:#84392d;
+  --r17-selection:#efe0d5;
+  --r17-leaf:#f8f1e5;
+  --r17-stock:var(--r17-recess);
+  --r17-muted:var(--r17-quiet-ink);
+  --r17-selected:var(--r17-selection);
+  --r17-text:#32271f;
+  --r17-texture:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='152' height='152' viewBox='0 0 152 152'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' seed='92' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 .32 0 0 0 0 .2 0 0 0 0 .13 .113 0 0 0 -.040'/%3E%3C/filter%3E%3Cpath d='M0 0h152v152H0z' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+#sheet[data-tm-layout=desktop] {
+  accent-color:var(--r17-accent);
+  scrollbar-color:#a3917d transparent;
+  color:var(--r17-ink);
+}
+#sheet[data-tm-layout=desktop] :is(#bar,#catalog,#work,#adviser,#modal,.gsNativeBar) {
+  font-variant-numeric:tabular-nums;
+}
+#sheet[data-tm-layout=desktop] .r10Titlebar .brand .seal {
+  color:#f9e8d6;
+  background:#713529;
+  border:1px solid #ab7463;
+  box-shadow:inset 0 0 0 1.5px #f3dbbf8a;
+  border-radius:2px;
+}
+#sheet[data-tm-layout=desktop] #work .r10Writer {
+  background:var(--r17-texture),linear-gradient(170deg,#f6eee0 0%,#f4ecdd 70%,#f1e7d8 100%);
+}
+#sheet[data-tm-layout=desktop] #work .r10Writer .r10Paper {
+  background:transparent;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead > i {
+  background:linear-gradient(90deg,#853b31 0%,#a05a49 94%,transparent);
+  width:3.4rem;
+  height:2px;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperFoot {
+  border-color:#cdbca8;
+  color:#695747;
+}
+#sheet[data-tm-layout=desktop] #work .r10Writer textarea:focus-visible {
+  outline:1px solid #936454;
+  outline-offset:3px;
+}
+#sheet[data-tm-layout=desktop] .r10Titlebar :is(.docketPending,.docketState) {
+  box-shadow:none;
+  font-variant-numeric:tabular-nums;
+}
+#sheet[data-tm-layout=desktop] #toast {
+  border:1px solid #845846;
+  color:#faecda;
+  background:#473229;
+  box-shadow:0 6px 20px #2a1b1436;
+  border-radius:4px;
+}
+@media (forced-colors:active) {
+  #sheet[data-tm-layout=desktop] #work .r10Writer {background:Canvas;}
+  #sheet[data-tm-layout=desktop] #work .r10Writer textarea:focus-visible {outline-color:Highlight;}
+}
+
+
+/* R17 · 编辑案桌. Desktop visual layer; no changes to R16a chapter grids, scroll owners or actions. */
+#sheet[data-tm-layout=desktop]{
+  --ed-paper:var(--r17-paper,#f3ecdf);--ed-page:var(--r17-leaf,#f8f1e5);
+  --ed-layer:var(--r17-stock,#eee3d3);--ed-well:#fbf5eb;
+  --ed-text:var(--r17-text,#32271f);--ed-muted:var(--r17-muted,#68564a);
+  --ed-rule:var(--r17-rule,#cbb9a5);--ed-hair:#dbcebd;--ed-field-rule:#b09b85;
+  --ed-ink:var(--r17-ink,#2a231f);--ed-dark:#282321;--ed-dark-raised:#372d28;
+  --ed-ivory:#f3e9dd;--ed-ivory-quiet:#d4c3b2;--ed-dark-rule:#51443b;
+  --ed-sign:var(--r17-accent,#84392d);--ed-picked:var(--r17-selected,#efe0d5);
+  --ed-hover:#e9dccb;--ed-focus:#8d4232;--ed-focus-halo:#8d423224;--ed-radius:5px;
+  --ed-serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif;
+  --ed-sans:system-ui,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  --ed-num:ui-monospace,"Cascadia Mono",Consolas,monospace;
+}
+#sheet[data-tm-layout=desktop] :is(#bar,#chapters,#r11NavRail,#catalog,#work,#modal,#r14DocketCover){
+  --ink:var(--ed-text);--sub:var(--ed-text);--muted:var(--ed-muted);--grey:var(--ed-muted);
+  --surface:var(--ed-paper);--canvas:var(--ed-layer);--chrome:var(--ed-layer);
+  --line9:var(--ed-rule);--rule9:var(--ed-hair);--hover9:var(--ed-hover);--selected9:var(--ed-picked);
+  --rubric:var(--ed-sign);--accent9:var(--ed-sign);--song:var(--ed-serif);--appui:var(--ed-sans);
+  --title:var(--ed-serif);--kai:var(--ed-serif);--ui:var(--ed-sans);
+  color:var(--ed-text);scrollbar-color:#9b8069a8 transparent;
+}
+#sheet[data-tm-layout=desktop] :is(#bar,#catalog,#work,#modal,#r14DocketCover) :is(button,input,textarea,select,summary):focus-visible{
+  outline:2px solid var(--ed-focus);outline-offset:2px;
+}
+#sheet[data-tm-layout=desktop] :is(#catalog,#work,#modal) :is(input,textarea,select){caret-color:var(--ed-sign);accent-color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] :is(#bar,#catalog,#work,#modal) ::selection{background:#d9b6a5;color:#32241d}
+
+/* Compact editorial toolbar: labels are not replaced by icons. */
+#sheet[data-tm-layout=desktop] #bar{background:var(--ed-paper);color:var(--ed-ink);border-block-end-color:var(--ed-field-rule)}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar{background:var(--ed-page);border-color:var(--ed-hair)}
+#sheet[data-tm-layout=desktop] #bar :is(.r10Titlebar,.r10Commandbar){padding-inline:clamp(12px,1.62vw,24px)}
+#sheet[data-tm-layout=desktop] #bar .brand .seal{
+  min-width:34px;height:26px;margin:0;border:1px solid var(--ed-sign);border-radius:3px;
+  background:var(--ed-sign);box-shadow:none;color:#fff3e5;font:700 12px/1 var(--ed-serif);letter-spacing:.065em;
+}
+#sheet[data-tm-layout=desktop] #bar .brand h1{
+  color:var(--ed-ink);font:700 19px/1.4 var(--ed-serif);letter-spacing:.035em;text-shadow:none;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop] #bar .switch{border-color:var(--ed-rule);max-width:min(53vw,670px)}
+#sheet[data-tm-layout=desktop] #bar .switch b{font:650 15px/1.45 var(--ed-sans);color:var(--ed-text);letter-spacing:0}
+#sheet[data-tm-layout=desktop] #bar .switch svg{flex:none;color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #bar :is(.stateOrigin,.saveState){color:var(--ed-muted);font-size:12px;letter-spacing:.015em}
+#sheet[data-tm-layout=desktop] #bar .stateOrigin{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#sheet[data-tm-layout=desktop] #bar .saveState:not([hidden]){flex:none}
+#sheet[data-tm-layout=desktop] #bar .r10CmdSet>i{height:18px;background:var(--ed-rule)}
+#sheet[data-tm-layout=desktop] #bar :is(.cmd,.r10Mode){
+  min-height:34px;border-radius:var(--ed-radius);font:590 14px/1.42 var(--ed-sans);letter-spacing:.015em;
+  color:var(--ed-text);padding-inline:9px;
+}
+#sheet[data-tm-layout=desktop] #bar :is(.cmd,.r10Mode) svg{width:16px;height:16px;stroke-width:1.65;flex:none}
+#sheet[data-tm-layout=desktop] #bar :is(.cmd,.r10Mode):hover:not(:disabled){background:var(--ed-hover);color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #bar :is(.cmd,.r10Mode):disabled{color:#8c7c6e;background:none;opacity:.65}
+#sheet[data-tm-layout=desktop] #bar .r10Mode.current{color:var(--ed-sign);background:var(--ed-picked)}
+#sheet[data-tm-layout=desktop] #bar .r10Mode.current::after{background:var(--ed-sign);height:2px;left:8px;right:8px}
+#sheet[data-tm-layout=desktop] #bar .r10Guoshi{color:var(--ed-sign);background:var(--ed-picked);box-shadow:inset 0 0 0 1px #d7b9a9}
+#sheet[data-tm-layout=desktop] #bar .r10Guoshi:hover{color:#fff3e5;background:var(--ed-sign);box-shadow:none}
+
+/* Ink index. Project identity, group labels and leaf links have distinct typography. */
+#sheet[data-tm-layout=desktop] :is(#desk > #chapters,#r11NavRail){background:var(--ed-dark);border-color:var(--ed-dark-rule);color:var(--ed-ivory)}
+#sheet[data-tm-layout=desktop] #desk > #chapters::after{display:none}
+#sheet[data-tm-layout=desktop] #chapters .r10NavTop{
+  padding-inline:18px 14px;border-color:var(--ed-dark-rule);background:#2e2824;color:var(--ed-ivory);
+}
+#sheet[data-tm-layout=desktop] #chapters .r10NavTop strong{font:650 14px/1.45 var(--ed-sans);letter-spacing:.11em}
+#sheet[data-tm-layout=desktop] #chapters .r10NavTop>svg{color:var(--ed-ivory-quiet);width:17px;height:17px}
+#sheet[data-tm-layout=desktop] #chapters .r10NavScroll{padding-top:13px;scrollbar-color:#91796995 transparent}
+#sheet[data-tm-layout=desktop] #chapters .r10CurrentBook{
+  margin:0 12px 9px;width:calc(100% - 24px);padding:8px 10px 9px;
+  color:#fff5e9;background:var(--ed-dark-raised);border:1px solid var(--ed-dark-rule);border-radius:var(--ed-radius);
+  font:680 16px/1.45 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #chapters .r10CurrentBook small{color:var(--ed-ivory-quiet);font-size:11px;letter-spacing:.015em}
+#sheet[data-tm-layout=desktop] #chapters .r10NavGroup h2{color:var(--ed-ivory-quiet);font:560 12px/1.45 var(--ed-sans);letter-spacing:.045em}
+#sheet[data-tm-layout=desktop] #chapters .r11NavGroupButton{padding-inline:0 5px}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow{
+  margin:1px 12px;width:calc(100% - 24px);padding-inline:15px 7px;border-radius:var(--ed-radius);
+  font:550 14px/1.5 var(--ed-sans);letter-spacing:.015em;color:var(--ed-ivory);
+}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow svg{width:15px;height:15px;color:var(--ed-ivory-quiet)}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen{background:#593a31;color:#fff6eb;box-shadow:inset 2px 0 #cf8b74}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen::before,
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen::after{display:none}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow:not(.chosen):hover,
+#sheet[data-tm-layout=desktop] #chapters .r10CurrentBook:hover{background:#483932;color:#fff7ed}
+#sheet[data-tm-layout=desktop] #chapters .r10NavFooter{background:#251f1d;border-color:var(--ed-dark-rule)}
+#sheet[data-tm-layout=desktop] :is(#chapters,#r11NavRail) button:focus-visible{outline:2px solid #e2aa92;outline-offset:-2px}
+
+/* A matte supporting stock and a lighter leaf distinguish writing from navigation. */
+#sheet[data-tm-layout=desktop] :is(#desk > #book,#book > #work){background:var(--ed-paper);color:var(--ed-text)}
+#sheet[data-tm-layout=desktop] #work .r10Crumbs{
+  min-height:46px;margin:0;padding-inline:clamp(17px,2.05vw,35px);background:var(--ed-paper);
+  border-color:var(--ed-hair);color:var(--ed-muted);font:540 13px/1.45 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .r10Crumbs :is(.r10Tally,svg){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #work .r10Crumbs strong{color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work .r10Writer{background:var(--ed-layer);padding:clamp(13px,2.2vh,21px) clamp(12px,1.8vw,27px) 0}
+#sheet[data-tm-layout=desktop] #work .r10Paper{
+  width:100%;min-height:calc(100% - 18px);max-width:950px;margin:0 auto 18px;
+  padding:clamp(28px,5.1vh,55px) clamp(25px,4.15vw,66px) clamp(28px,4vh,45px);
+  border:1px solid var(--ed-rule);border-radius:2px;background:var(--ed-page);
+  box-shadow:0 2px 5px #47312210,0 10px 26px #4731220a;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead p{margin:0 0 9px;color:var(--ed-muted);font:600 12px/1.5 var(--ed-sans);letter-spacing:.12em}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead h1{
+  color:var(--ed-ink);font:700 clamp(34px,3.55vw,52px)/1.23 var(--ed-serif);letter-spacing:.035em;text-shadow:none;text-wrap:balance;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead i{width:auto;height:1px;background:var(--ed-rule);margin:18px 0 22px;position:relative}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead i::before{
+  content:"";display:block;width:38px;height:2px;background:var(--ed-sign);position:absolute;inset:0 auto auto 0;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text{
+  font:450 clamp(18px,1.51vw,22px)/1.92 var(--ed-serif);color:var(--ed-text);letter-spacing:.019em;overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus-visible{outline:1px solid var(--ed-focus);outline-offset:7px}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text::placeholder{color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #work .r10PaperFoot{border-color:var(--ed-rule);color:var(--ed-muted);font-size:12px;row-gap:4px;column-gap:13px}
+#sheet[data-tm-layout=desktop] #work .r10Inline{color:var(--ed-text);border-radius:3px}
+#sheet[data-tm-layout=desktop] #work .r10Inline:hover{color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work .r10PaperStatus{background:var(--ed-layer);border-color:var(--ed-rule);color:var(--ed-muted)}
+
+/* Register rows behave like one ruled ledger rather than repeated cards. */
+#sheet[data-tm-layout=desktop]:is([data-folio=people],[data-folio=register]) #desk #book > #catalog{
+  background:var(--ed-layer);padding-inline:9px;border-right-color:var(--ed-rule);
+}
+#sheet[data-tm-layout=desktop] #catalog .listHeading h2{font:700 18px/1.4 var(--ed-serif);color:var(--ed-ink);text-shadow:none}
+#sheet[data-tm-layout=desktop] #catalog .listHeading h2::before{display:none}
+#sheet[data-tm-layout=desktop] #catalog .listHeading #rowCount{font-family:var(--ed-num);color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #catalog .listHeading .flListAdd{
+  background:var(--ed-paper);color:var(--ed-sign);border:1px solid var(--ed-rule);border-radius:4px;padding-inline:5px;font-size:11px;
+}
+#sheet[data-tm-layout=desktop] #catalog .flListAdd:hover{background:var(--ed-picked);border-color:var(--ed-focus)}
+#sheet[data-tm-layout=desktop]:is([data-folio=people],[data-folio=register]) #catalog :is(#bucket,.finder),
+#sheet[data-tm-layout=desktop] #modal .finder{
+  background:var(--ed-well);color:var(--ed-text);border:1px solid var(--ed-field-rule);border-radius:var(--ed-radius);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] :is(#catalog,#modal) .finder:focus-within{border-color:var(--ed-focus);box-shadow:0 0 0 2px var(--ed-focus-halo)}
+#sheet[data-tm-layout=desktop] :is(#catalog,#modal) .finder input:focus-visible{outline:none}
+#sheet[data-tm-layout=desktop] :is(#catalog,#modal) .finder input::placeholder{color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #catalog .finder input{padding-inline:1px;font-size:13px}
+#sheet[data-tm-layout=desktop] #catalog .finder svg{color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #catalog .svPicks button{color:var(--ed-muted);font-size:12px}
+#sheet[data-tm-layout=desktop] #catalog .svPicks button[aria-pressed=true]{color:var(--ed-sign);border-color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #catalog .flRosterColumns{
+  border-block:1px solid var(--ed-rule);background:#e9ddcc;color:var(--ed-muted);
+  padding-block:5px;font:620 11px/1.45 var(--ed-sans);letter-spacing:.06em;
+}
+#sheet[data-tm-layout=desktop]:is([data-folio=people],[data-folio=register]) #catalog #rows .row{
+  border-radius:0;border-bottom:1px solid var(--ed-hair);border-left-width:2px;background:transparent;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop]:is([data-folio=people],[data-folio=register]) #catalog #rows .row:nth-child(even){background:transparent}
+#sheet[data-tm-layout=desktop]:is([data-folio=people],[data-folio=register]) #catalog #rows .row:not(.sel):hover{background:var(--ed-hover)}
+#sheet[data-tm-layout=desktop]:is([data-folio=people],[data-folio=register]) #catalog #rows .row.sel{border-left-color:var(--ed-sign);background:#e9d6ca}
+#sheet[data-tm-layout=desktop] #catalog #rows .row :is(.flSeq,.rowTxt small){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #catalog #rows .row .flSeq{font-family:var(--ed-num)}
+#sheet[data-tm-layout=desktop] #catalog #rows .row .rowTxt b{color:var(--ed-text);font:640 14px/1.4 var(--ed-sans)}
+#sheet[data-tm-layout=desktop] #catalog #rows .row.sel .rowTxt b{color:#773328}
+#sheet[data-tm-layout=desktop] #catalog #rows .row .medal:not(.face){color:#634836;background:#e8daca;border-radius:3px;border-color:#c8b299}
+#sheet[data-tm-layout=desktop] #catalog .catalogEnd{border-color:var(--ed-rule);padding-top:6px}
+#sheet[data-tm-layout=desktop] #catalog .catalogEnd button{color:var(--ed-text);border-color:var(--ed-rule);background:var(--ed-paper)}
+#sheet[data-tm-layout=desktop] #catalog .catalogEnd button:hover{background:var(--ed-hover)}
+
+#sheet[data-tm-layout=desktop] #work .flFileTrail{
+  background:var(--ed-paper);border-color:var(--ed-hair);color:var(--ed-muted);font:540 12px/1.5 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .flFileTrail button{color:var(--ed-text);background:transparent}
+#sheet[data-tm-layout=desktop] #work .flFileTrail button:hover{background:var(--ed-hover);color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero{
+  background:var(--ed-page);color:var(--ed-text);min-height:94px;height:auto;border-bottom:1px solid var(--ed-hair);
+}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero .heroTxt{max-width:none;min-width:0}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero h2{
+  color:var(--ed-ink);text-shadow:none;letter-spacing:.015em;font:700 clamp(26px,2.55vw,38px)/1.25 var(--ed-serif);overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero :is(.jrOverline,p){color:var(--ed-muted);font-family:var(--ed-sans);text-shadow:none;letter-spacing:.03em}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero .jrOverline{font-size:11px;font-weight:630}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero :is(.heroFace,.mini,.stamp){border-color:var(--ed-rule);box-shadow:none}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero .mini{background:var(--ed-paper);color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero .mini:hover{background:var(--ed-hover);color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work .jrReferences{background:var(--ed-paper);border-color:var(--ed-hair);color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #work .jrReferences :is(.jrRefEdit,.jrRefMore){color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work .jrReference .jrRefName{min-width:0;text-align:start;overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #work .tabStrip{background:var(--ed-paper);border-color:var(--ed-rule);box-shadow:none}
+#sheet[data-tm-layout=desktop] #work .tabStrip .tabs button{font:550 13px/1.45 var(--ed-sans);color:var(--ed-muted);white-space:nowrap}
+#sheet[data-tm-layout=desktop] #work .tabStrip .tabs button:is([aria-selected=true],.chosen,.sel,.on){
+  color:var(--ed-sign);font-weight:650;background:var(--ed-page);border-bottom-color:var(--ed-sign);
+}
+#sheet[data-tm-layout=desktop] #work .tabStrip .tabs button:not([aria-selected=true]):hover{background:var(--ed-hover)}
+#sheet[data-tm-layout=desktop] #work .tabStrip .tabs button::after{background:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work .fieldsWrap:not(.r10Writer){background:var(--ed-paper);color:var(--ed-text)}
+#sheet[data-tm-layout=desktop] #work .fieldsWrap:not(.r10Writer) .fields{gap:17px clamp(12px,1.25vw,21px)}
+#sheet[data-tm-layout=desktop] #work .foot:not(.r10PaperStatus){background:var(--ed-layer);border-color:var(--ed-rule)}
+
+/* Field primitives, used across the populated and empty editor variations. */
+#sheet[data-tm-layout=desktop] #work .fieldGroup{
+  background:none;border:0;border-bottom:1px solid var(--ed-rule);padding:7px 0;color:var(--ed-ink);font:700 16px/1.5 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #work .fieldGroup::before{display:none}
+#sheet[data-tm-layout=desktop] #work .flLeafBand h3{font:700 15px/1.45 var(--ed-serif);color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #work .flLeafBand span{background:var(--ed-rule);border-color:var(--ed-rule)}
+#sheet[data-tm-layout=desktop] :is(#work,#modal) .field,
+#sheet[data-tm-layout=desktop] #work .field :is(.fieldCaption,.fieldCaption > span){color:var(--ed-text)}
+#sheet[data-tm-layout=desktop] #work .field .fieldCaption{font:620 13px/1.5 var(--ed-sans)}
+#sheet[data-tm-layout=desktop] :is(#work,#modal) .field :is(.previewHint,.fieldHint){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] :is(#work,#modal) .field :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select,.linkPick,.lockedLink),
+#sheet[data-tm-layout=desktop] #modal.goalDialog input:not([type=checkbox],[type=radio],[type=range]){
+  border:1px solid var(--ed-field-rule);border-radius:var(--ed-radius);background-color:var(--ed-well);color:var(--ed-text);
+  font-family:var(--ed-sans);box-shadow:none;max-width:100%;font-size:14px;
+}
+#sheet[data-tm-layout=desktop] #work .field :is(textarea:not(.r10Text),.linkPick,.lockedLink){overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #work .field :is(.linkPick,.lockedLink){white-space:normal;text-align:start}
+#sheet[data-tm-layout=desktop] #work .fields .field .linkPick:not(.orphan){background:var(--ed-well);color:var(--ed-text);border-color:var(--ed-field-rule)}
+#sheet[data-tm-layout=desktop] #work .fields .field .linkPick.orphan{color:var(--ed-sign);border-color:#a96e5b;background:var(--ed-picked)}
+#sheet[data-tm-layout=desktop] :is(#work,#modal) .field :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select,.linkPick):not(:disabled):hover{border-color:#8a705c}
+#sheet[data-tm-layout=desktop] :is(#work,#modal) .field :is(input,textarea,select,.linkPick):focus-visible{border-color:var(--ed-focus)}
+#sheet[data-tm-layout=desktop] #work .field.prose textarea:not(.r10Text){font-family:var(--ed-serif);font-size:16px;line-height:1.75}
+#sheet[data-tm-layout=desktop] #work .field :is(.flag,.flag:has(input:checked)){color:var(--ed-text);border-color:var(--ed-rule);background:var(--ed-layer)}
+#sheet[data-tm-layout=desktop] #work .field .flag:has(input:checked){border-color:var(--ed-field-rule);background:var(--ed-picked)}
+#sheet[data-tm-layout=desktop] :is(#work,#modal) :is(.note,.flPartCue,.enrollOrigin){
+  background:var(--ed-layer);color:var(--ed-muted);border-color:var(--ed-rule);box-shadow:none;border-radius:3px;
+}
+#sheet[data-tm-layout=desktop] #work :is(.flPartCue,.note) :is(p,dl,dd,dt){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #work :is(.flPartCue small,.note strong){color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work :is(#atlasAdmin,.atAdminNote,.adminCard,.adminRibbon){background:var(--ed-page);color:var(--ed-text);border-color:var(--ed-rule);box-shadow:none}
+#sheet[data-tm-layout=desktop] #work #atlasAdmin :is(b,summary,small){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #work #atlasAdmin button{background:var(--ed-paper);color:var(--ed-text);border-color:var(--ed-field-rule);border-radius:4px}
+#sheet[data-tm-layout=desktop] #work #atlasAdmin button:hover{background:var(--ed-hover);color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #work :is(.blank,.emptyOffice){background:var(--ed-paper);color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #work .blankInner{max-width:27rem;padding:27px 23px 22px;border-top:1px solid var(--ed-rule)}
+#sheet[data-tm-layout=desktop] #work .blankBadge{background:var(--ed-layer);color:var(--ed-sign);border-color:var(--ed-rule);box-shadow:none}
+#sheet[data-tm-layout=desktop] #work :is(.blankInner,.emptyOffice) :is(h2,h3,b){color:var(--ed-ink);text-shadow:none}
+#sheet[data-tm-layout=desktop] #work :is(.blankInner,.emptyOffice) p{color:var(--ed-muted);font:500 14px/1.65 var(--ed-sans)}
+#sheet[data-tm-layout=desktop] #work .blankInner button:not(.vermilion){background:var(--ed-page);color:var(--ed-text);border-color:var(--ed-field-rule)}
+#sheet[data-tm-layout=desktop] #work .blankInner button.vermilion{background:var(--ed-sign);color:#fff3e5;box-shadow:none}
+#sheet[data-tm-layout=desktop] #catalog :is(.noRows,.rosterEmpty,.nothing),
+#sheet[data-tm-layout=desktop] #modal :is(.changeEmpty,.refEmpty,.finderEmpty,.registryLoading){color:var(--ed-muted)}
+
+/* Shared dialog: a small quiet header, brighter working surface, no simulated scenic paper. */
+#sheet[data-tm-layout=desktop] #modal{
+  --sup-rule:var(--ed-rule);--sup-sheet:var(--ed-page);--sup-note:var(--ed-muted);--sup-sign:var(--ed-sign);
+  background:var(--ed-paper);color:var(--ed-text);border:1px solid var(--ed-field-rule);border-radius:9px;
+  box-shadow:0 24px 64px #2819133d,0 3px 16px #28191315;
+}
+#sheet[data-tm-layout=desktop] #modal::backdrop{background:#291e1b70;backdrop-filter:blur(1px)}
+#sheet[data-tm-layout=desktop] #modal .modalTitle{
+  min-height:56px;padding-inline:19px;background:var(--ed-page);border-bottom:1px solid var(--ed-rule);color:var(--ed-ink);
+}
+#sheet[data-tm-layout=desktop] #modal .modalTitle h2{
+  color:var(--ed-ink);font:700 23px/1.35 var(--ed-serif);letter-spacing:.015em;text-shadow:none;
+  min-width:0;overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal .modalTitle .mini{
+  flex:none;min-height:33px;min-width:33px;height:33px;width:33px;
+  background:transparent;border:1px solid var(--ed-hair);color:var(--ed-muted);box-shadow:none;border-radius:4px;
+}
+#sheet[data-tm-layout=desktop] #modal .modalTitle .mini:hover{background:var(--ed-hover);border-color:var(--ed-rule);color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #modal .inside{color:var(--ed-text);font-family:var(--ed-sans)}
+#sheet[data-tm-layout=desktop] #modal .inside>.actions{
+  background:var(--ed-paper);border-color:var(--ed-rule);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal :is(.inkBtn,.jrSecondaryBtn){
+  color:var(--ed-text);background:var(--ed-page);border:1px solid var(--ed-field-rule);
+  font:590 13px/1.45 var(--ed-sans);border-radius:var(--ed-radius);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal :is(.inkBtn,.jrSecondaryBtn):hover:not(:disabled){
+  color:var(--ed-ink);background:var(--ed-hover);border-color:#947860;
+}
+#sheet[data-tm-layout=desktop] #modal :is(.vermilion,.jrPrimaryBtn){
+  color:#fff5e8;background:var(--ed-sign);border:1px solid var(--ed-sign);
+  font:620 13px/1.45 var(--ed-sans);border-radius:var(--ed-radius);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal :is(.vermilion,.jrPrimaryBtn):hover:not(:disabled){background:#6f2d22;border-color:#6f2d22}
+#sheet[data-tm-layout=desktop] #modal button:disabled{opacity:.56}
+#sheet[data-tm-layout=desktop] #modal :is(.goalLead,.goalTerms p,.goalFields .field,.registerName small){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #modal :is(.registerName,.goalRequest,.supportHold,.linkChosen){
+  background:var(--ed-layer);border-color:var(--ed-rule);color:var(--ed-text);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal :is(.registerName h3,.supportLead h3,.shelfWelcome h3){color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #modal :is(.supportLead,.shelfWelcome){border-color:var(--ed-rule)}
+#sheet[data-tm-layout=desktop] #modal :is(.supportKicker,.supportHold b,.goalTerms b){color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #modal :is(.supportBlock,.supportTimeline li,.checkPositions li){
+  background:var(--ed-page);border-color:var(--ed-rule);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal :is(.supportBlock,.supportTimeline) h3{color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #modal.linkDialog #linkRows .linkRow:is(.sel,.active){
+  background:var(--ed-picked);border-color:#c1a08d;color:var(--ed-text);
+}
+#sheet[data-tm-layout=desktop] #modal :is(.message,.linkEmpty,.checkWhere,.shelfHelp){overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #modal .message:not(:empty){
+  background:var(--ed-picked);color:#753428;border-color:#b4816e;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal :is(progress,meter){accent-color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #toast{
+  color:var(--ed-ivory);background:var(--ed-dark);border-color:#7b6557;border-radius:var(--ed-radius);
+  box-shadow:0 4px 15px #26191435;
+}
+#sheet[data-tm-layout=desktop] #toast[data-tone=error]{background:#76362b;border-color:#a86a59}
+
+/* The dossier keeps the open manuscript separate from two searchable shelves. */
+#sheet[data-tm-layout=desktop] #r14DocketCover{background:var(--ed-layer)}
+#sheet[data-tm-layout=desktop] #r14DocketCover .r14CoverPaper{
+  background:var(--ed-page);border-color:var(--ed-rule);border-top:2px solid var(--ed-sign);
+  border-radius:4px;box-shadow:0 8px 23px #402a1b15;
+}
+#sheet[data-tm-layout=desktop] #r14DocketCover .r14CoverPaper>svg{color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #r14DocketCover .r14CoverPaper h2{color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #r14DocketCover .r14CoverPaper :is(p,small){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop][data-docket=closed] #r14DocketCover .r14CoverActions button{
+  border-color:var(--ed-field-rule);background:var(--ed-paper);color:var(--ed-text);
+}
+#sheet[data-tm-layout=desktop][data-docket=closed] #r14DocketCover .r14CoverActions .jrPrimaryBtn{
+  border-color:var(--ed-sign);background:var(--ed-sign);color:#fff5e8;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .inside{padding-inline:19px}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .r14ShelfHead{
+  background:var(--ed-layer);border:1px solid var(--ed-rule);border-inline-start:2px solid var(--ed-sign);
+  border-radius:var(--ed-radius);padding:13px 14px;margin-bottom:14px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .jrShelfCurrent{color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .jrShelfCurrent small{color:var(--ed-sign);font-size:11px;letter-spacing:.09em}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .jrShelfCurrent strong{color:var(--ed-ink);font:700 23px/1.38 var(--ed-serif)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .shelfCurrentActions{border-color:var(--ed-rule)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf #shelfControls{border-color:var(--ed-rule);margin-bottom:10px}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf .shelfScopes span{background:var(--ed-page);border-color:var(--ed-rule);color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf .shelfScopes :checked+span{background:var(--ed-picked);border-color:#aa7d67;color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf .shelfScopes :focus-visible+span{outline-color:var(--ed-focus)}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf .shelfFind input{background:transparent;color:var(--ed-text);box-shadow:none}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf #shelfResults{color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf .r14ShelfGroup>p{color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .r14ShelfGroup h3{font:700 16px/1.45 var(--ed-serif);color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .r14ShelfGroup h3 small{
+  font:570 11px/1.5 var(--ed-num);background:var(--ed-layer);border:1px solid var(--ed-rule);color:var(--ed-muted);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin){
+  min-height:45px;border-radius:0;border-bottom-color:var(--ed-hair);padding-block:8px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin) :is(em,small){color:var(--ed-muted);overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin) b{color:var(--ed-ink)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin)[aria-current=true]{
+  background:var(--ed-picked);border-inline-start-color:var(--ed-sign);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .shelfHelp{background:var(--ed-layer);border-radius:var(--ed-radius)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .shelfEnd{border-top:1px solid var(--ed-hair);margin-top:6px;padding-top:5px}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .shelfEnd button{color:var(--ed-muted);font-size:13px;border-radius:4px}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .shelfEnd button:hover{background:var(--ed-hover);color:var(--ed-sign)}
+
+/* Proofreading: summary is one band; rows and calls-to-action do the rest. */
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkSummary{
+  background:var(--ed-layer);border:1px solid var(--ed-rule);border-inline-start:2px solid #8d6c51;
+  border-radius:4px;padding:12px 12px 12px 13px;margin-bottom:12px;gap:10px;
+}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkSummary.hasErrors{background:var(--ed-picked);border-inline-start-color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkSummary b{color:var(--ed-ink);font:700 24px/1.4 var(--ed-serif)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkSummary.hasErrors b{color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkSummary small{
+  color:var(--ed-muted);font:620 11px/1.45 var(--ed-sans);text-align:start;letter-spacing:.09em;
+}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkSummary dl>div{
+  background:var(--ed-paper);border-color:var(--ed-rule);border-radius:4px;color:var(--ed-muted);
+}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkSummary dd{font-family:var(--ed-num);color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkDocket{gap:13px}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper{
+  background:transparent;border:0;border-top:1px solid var(--ed-rule);padding:8px 4px 8px;
+}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper h3{
+  color:var(--ed-ink);border-color:var(--ed-hair);font:700 17px/1.45 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper h3 i{
+  border-color:var(--ed-rule);border-radius:4px;box-shadow:none;background:var(--ed-layer);color:var(--ed-sign);
+}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper .checkRow{
+  border:1px solid var(--ed-hair);border-inline-start:2px solid #b59777;background:var(--ed-page);
+  border-radius:4px;padding:8px 9px;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper .checkErrors .checkRow{border-inline-start-color:var(--ed-sign)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper .checkRow.openingCheck{background:var(--ed-layer);border-color:var(--ed-rule)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper button.checkRow:hover{background:var(--ed-hover);border-color:#ae9079}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkPaper .checkRow > span{min-width:0;overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkRow b{font:650 15px/1.52 var(--ed-sans);color:var(--ed-text)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkRow strong{color:var(--ed-sign);font:620 13px/1.45 var(--ed-sans)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog :is(.checkRow small,.checkClear,.checkWhere,.checkScope){color:var(--ed-muted)}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkIssueActions .checkSecondary{color:var(--ed-muted);border-radius:4px}
+#sheet[data-tm-layout=desktop] #modal.checkDialog .checkIssueActions .checkSecondary:hover{background:var(--ed-hover);color:var(--ed-sign)}
+
+@media(max-width:1340px){
+  #sheet[data-tm-layout=desktop] #bar :is(.cmd,.r10Mode){padding-inline:7px}
+  #sheet[data-tm-layout=desktop] #work .r10Paper{padding-inline:clamp(23px,3.4vw,46px)}
+}
+@media(max-height:780px){
+  #sheet[data-tm-layout=desktop] #work .r10Crumbs{min-height:42px}
+  #sheet[data-tm-layout=desktop] #work .r10Paper{padding-block-start:30px}
+}
+@media(forced-colors:active){
+  #sheet[data-tm-layout=desktop] #work .r10PaperHead i,
+  #sheet[data-tm-layout=desktop] #catalog .row.sel{border-block-end:1px solid CanvasText}
+  #sheet[data-tm-layout=desktop] :is(#bar,#chapters,#catalog,#work,#modal) :is(button,input,textarea,select,summary):focus-visible{
+    outline:2px solid Highlight;
+  }
+}
+
+/* The active I/O veil is still the native status and cancellation control. */
+#sheet[data-tm-layout=desktop] > .busy,
+#sheet[data-tm-layout=desktop] #modal > .busy{
+  background:#29211dec;color:#f8ecdf;font:570 16px/1.55 var(--ed-sans);letter-spacing:.025em;
+}
+#sheet[data-tm-layout=desktop] .busy::before{
+  content:"";box-sizing:border-box;width:21px;height:21px;margin:0 auto 15px;border:2px solid #ad9080;
+  border-top-color:#f4e1d3;border-radius:50%;background:transparent;animation:r17-editor-busy 1s linear infinite;
+}
+#sheet[data-tm-layout=desktop] :is(.busy,.registerOperations) button.outline{
+  background:transparent;color:#f4e4d4;border:1px solid #ae9181;border-radius:5px;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] .busy button.outline:hover:not(:disabled){background:#514036}
+#sheet[data-tm-layout=desktop] .busy .outline:focus-visible{outline-color:#f4dad1}
+@keyframes r17-editor-busy{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){
+  #sheet[data-tm-layout=desktop] .busy::before{animation:none}
+}
+/* In the combined sheet the page stock remains lighter than the mat. */
+#sheet[data-tm-layout=desktop] #work .r10Writer .r10Paper{
+  background:var(--r17-texture,none),var(--ed-page);
+}
+
+/* Size the actual ledger header by content. R16a hid affiliation cells on desktop
+   but left their heading visible, and could cut off even the three-character title. */
+#sheet[data-tm-layout=desktop][data-folio] #catalog .listHeading{
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding-inline:2px;
+}
+#sheet[data-tm-layout=desktop][data-folio] #catalog .listHeading h2{
+  margin:0;white-space:normal;overflow:visible;text-overflow:clip;letter-spacing:0;word-break:normal;
+}
+#sheet[data-tm-layout=desktop][data-folio] #catalog .listHeading #rowCount{
+  max-width:8ch;white-space:normal;overflow-wrap:anywhere;text-align:end;font-size:10.5px;
+}
+#sheet[data-tm-layout=desktop][data-folio] #catalog .listHeading .flListAdd{gap:3px;padding-inline:4px}
+#sheet[data-tm-layout=desktop] #catalog .flRosterColumns{grid-template-columns:2em minmax(0,1fr)}
+#sheet[data-tm-layout=desktop] #catalog .flRosterColumns.flPersonCols{grid-template-columns:calc(1.1em + 25px) minmax(0,1fr)}
+#sheet[data-tm-layout=desktop] #catalog .flRosterColumns.flPersonCols > span:last-child{display:none}
+#sheet[data-tm-layout=desktop] #catalog #rows .nothing{
+  margin:10px 0 8px;padding:10px 8px;background:var(--ed-paper);border-radius:4px;
+  color:var(--ed-muted);font:500 13px/1.6 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.supportProblem .supportHold{
+  background:var(--ed-picked);border-inline-start:2px solid var(--ed-sign);color:var(--ed-text);
+}
+#sheet[data-tm-layout=desktop] #modal.supportProblem .supportHold h3{color:var(--ed-sign)}
+
+
+/* R17 atlas & its administrative register. Loaded after the existing shadow-root sheets.
+   The canvas, its view model and geographic data are left untouched. */
+#sheet #atlasStudio[data-level] {
+  --atInk:#2a231f;
+  --atDark:#2a231f;
+  --atMuted:#68564a;
+  --atGold:#87715f;
+  --atPaper:#f3ecdf;
+  --atPaperLight:#faf4e9;
+  --atEdge:#cbb9a5;
+  --atLine:#cbb9a5;
+  --atRed:#84392d;
+  --atGreen:var(--atMuted); /* Legacy name: atlas secondary controls are ink, not green. */
+  --atSurface:#eee3d3;
+  --atTint:#ead9ca;
+  --atRuleWeak:#ded0be;
+  color:var(--atInk);
+  background:var(--atPaper);
+}
+#sheet #atlasStudio[data-level] #atlasTop {
+  background:var(--atPaperLight);
+  border-color:var(--atEdge);
+  color:var(--atInk);
+}
+#sheet #atlasStudio[data-level] .atBrand b {color:var(--atInk);letter-spacing:.08em}
+#sheet #atlasStudio[data-level] .atBrand small,
+#sheet #atlasStudio[data-level] #atlasStatus:not([data-dirty=yes]) {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] #atlasStatus[data-dirty=yes] {color:var(--atRed)}
+#sheet #atlasStudio[data-level] .atBack {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] .atSeal {
+  color:var(--atRed);border-color:var(--atRed);outline:0;
+  font:650 15px/1 var(--title);width:23px;height:25px;
+}
+#sheet #atlasStudio[data-level] :is(button.atAccept,#atlasTop button.atSave),
+#sheet #atlasStudio[data-level] #atlasTop button.atSave:hover:not(:disabled) {
+  border:1px solid var(--atRed);border-radius:2px;
+  background:var(--atRed);color:var(--atPaperLight);box-shadow:none;
+}
+#sheet #atlasStudio[data-level].isSaved #atlasTop button.atSave {
+  border-color:var(--atRuleWeak);background:var(--atSurface);color:var(--atMuted);
+}
+#sheet #atlasStudio[data-level] #atlasBar {
+  background:var(--atSurface);border-color:var(--atEdge);
+}
+#sheet #atlasStudio[data-level] #atlasBar :is(.atBarIntro,.atBarEnd) {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] .atBarEnd i {display:none}
+#sheet #atlasStudio[data-level] #atlasTrail {border-color:var(--atEdge)}
+#sheet #atlasStudio[data-level] #atlasTrail button {color:var(--atInk);border-color:var(--atEdge)}
+#sheet #atlasStudio[data-level] #atlasTrail button.current {
+  background:var(--atTint);color:var(--atRed);
+}
+#sheet #atlasStudio[data-level] #atlasTrail button small {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] #atlasSearch {
+  background:var(--atPaperLight);color:var(--atMuted);border-color:var(--atEdge);
+}
+#sheet #atlasStudio[data-level] #atlasSearch:focus-within {border-color:var(--atRed);outline:1px solid var(--atRed)}
+#sheet #atlasStudio[data-level] #atlasFind {color:var(--atInk)}
+#sheet #atlasStudio[data-level] #atlasFind:focus-visible {outline:0}
+#sheet #atlasStudio[data-level] #atlasFind::placeholder {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] #atlasResults {
+  border-color:var(--atEdge);border-radius:2px;background:var(--atPaperLight);
+  box-shadow:0 9px 24px #2a231f22;
+}
+#sheet #atlasStudio[data-level] .atResultHead {
+  background:var(--atSurface);border-color:var(--atEdge);color:var(--atMuted);
+}
+#sheet #atlasStudio[data-level] .atResult {border-color:var(--atRuleWeak)}
+#sheet #atlasStudio[data-level] .atResult small {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button {
+  color:var(--atInk);border-color:var(--atEdge);
+}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button:is([aria-expanded=true],.atAgent) {color:var(--atRed)}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button[aria-expanded=true] {
+  background:var(--atTint);box-shadow:inset 2px 0 var(--atRed)
+}
+
+#sheet #atlasStudio[data-level] #atlasTerritory,
+#sheet #atlasStudio[data-level] #atlasMapDeck {background:var(--atPaper)}
+#sheet #atlasStudio[data-level] .atAtlasLeaf {
+  background:var(--atPaperLight);border:1px solid #9f8773;
+  box-shadow:0 1px 2px #2a231f16;
+}
+#sheet #atlasStudio[data-level] #atlasSurface {
+  background:var(--atPaper);
+}
+#sheet #atlasStudio[data-level] #atlasSurface::before {content:none}
+#sheet #atlasStudio[data-level] #atlasSurface::after {
+  inset:6px;outline:0;border:1px solid #a78b7159;
+}
+#sheet #atlasStudio[data-level] #atlasSurface canvas:focus-visible {
+  outline:2px solid var(--atRed);outline-offset:-8px;
+}
+#sheet #atlasStudio[data-level] .atCardinal b {
+  border:0;border-radius:0;background:var(--atPaper);color:var(--atMuted);
+  font:650 12px/1.2 var(--title);padding:1px 4px;
+}
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(1) {top:1px}
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(2) {right:1px}
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(3) {bottom:1px}
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(4) {left:1px}
+#sheet #atlasStudio[data-level] #atlasPlate {
+  flex-basis:clamp(112px,9.2vw,133px);border-color:var(--atEdge);
+  background:var(--atPaperLight);color:var(--atInk);
+}
+#sheet #atlasStudio[data-level] .atLeafNo {
+  align-self:stretch;text-align:center;color:var(--atRed);
+  font:600 13px/1.5 var(--title);letter-spacing:.15em;
+  padding-bottom:10px;border-bottom:1px solid var(--atEdge);
+}
+#sheet #atlasStudio[data-level] .atPlateTitle {
+  border:0;border-inline-start:1px solid var(--atEdge);
+  margin:17px 0 12px;padding:7px 7px 5px;
+  color:var(--atInk);font-size:clamp(25px,2.45vw,35px);letter-spacing:.18em;
+}
+#sheet #atlasStudio[data-level] .atPlateScript {
+  font:600 13px/1.55 var(--title);max-width:11em;color:var(--atMuted);
+}
+#sheet #atlasStudio[data-level] .atPlateSeal {display:none}
+#sheet #atlasStudio[data-level] #atPlateCount {
+  text-align:start;gap:5px;padding-block:8px;border-color:var(--atEdge);
+  color:var(--atInk);font:500 13px/1.35 var(--ui);font-variant-numeric:tabular-nums;
+}
+#sheet #atlasStudio[data-level] #atPlateWater {
+  margin-top:7px;text-align:start;font-size:12px;line-height:1.45;color:var(--atMuted);
+}
+#sheet #atlasStudio[data-level] #atlasHover {
+  background:var(--atInk);border-color:var(--atMuted);color:var(--atPaperLight);
+}
+#sheet #atlasStudio[data-level] .atMapRuler {
+  color:var(--atInk);background:var(--atSurface);border-color:var(--atEdge);
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atLayers button {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] .atMapRuler #atLayers button[aria-pressed=true] {
+  background:var(--atTint);color:var(--atRed);box-shadow:inset 0 -2px var(--atRed);
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atDrawButton {
+  background:var(--atPaperLight);color:var(--atRed);
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasHint {
+  color:var(--atMuted);font-size:12px;line-height:1.4;
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasHint b {color:var(--atInk)}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom {
+  border-color:var(--atEdge);background:var(--atPaperLight);color:var(--atInk);
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button {color:var(--atInk)}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atFit {
+  gap:0;min-width:50px;font-variant-numeric:tabular-nums;
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atFit small {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] .atReadKey summary {
+  border-color:var(--atEdge);background:var(--atPaperLight);color:var(--atInk);
+}
+#sheet #atlasStudio[data-level] .atReadKey[open] summary {border-color:var(--atRed);color:var(--atRed)}
+#sheet #atlasStudio[data-level] .atReadKey>div,
+#sheet #atlasStudio[data-level] :is(#atlasLegendSheet,.atLegendBar) {
+  background:var(--atPaperLight);border-color:var(--atEdge);color:var(--atInk);
+  border-radius:1px;box-shadow:0 5px 14px #2a231f1c;
+}
+#sheet #atlasStudio[data-level] .atReadKey>div {font-size:13px}
+#sheet #atlasStudio[data-level] :is(.atLegendHead,.atLegendButton) b {color:var(--atInk)}
+#sheet #atlasStudio[data-level] #atlasLegend .atLegendRow {
+  background:none;border-color:var(--atRuleWeak);color:var(--atInk);
+}
+#sheet #atlasStudio[data-level] #atlasLegend .atLegendRow[aria-pressed=true] {
+  background:var(--atTint);border-color:var(--atRed);color:var(--atRed);
+}
+#sheet #atlasStudio[data-level] #atlasQuick .atOverviewKicker {color:var(--atRed)}
+#sheet #atlasStudio[data-level] #atlasQuick .atQuickList button span {color:var(--atInk)}
+#sheet #atlasStudio[data-level] #atlasQuick .atQuickList button small {color:var(--atMuted)}
+
+#sheet #atlasStudio[data-level] #atlasPane {
+  background:var(--atPaperLight);border-color:var(--atEdge);box-shadow:none;
+  scrollbar-color:var(--atEdge) transparent;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atPanelHeading {border-color:var(--atEdge)}
+#sheet #atlasStudio[data-level] #atlasPane .atPanelHeading h2 {color:var(--atInk)}
+#sheet #atlasStudio[data-level] #atlasPane .atKicker {
+  color:var(--atRed);font:650 13px/1.4 var(--title);letter-spacing:.12em;
+}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atSubhead,.atField,.atOwnership,.atNote,.atAuto,.atFileLead,.atTopology summary) {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atOwnership,.atField,.atMultiInputs) :is(input,select) {
+  color:var(--atInk);background-color:var(--atPaperLight);border-color:var(--atEdge);
+}
+#sheet #atlasStudio[data-level] #atlasPane .atFacts {
+  border-color:var(--atEdge);color:var(--atMuted);grid-template-columns:3.5em minmax(0,1fr);
+}
+#sheet #atlasStudio[data-level] #atlasPane .atFacts b {color:var(--atInk)}
+#sheet #atlasStudio[data-level] #atlasPane .atListItem {border-color:var(--atRuleWeak);color:var(--atInk)}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atListItem,.atSubhead,.atRoadLink) small {color:var(--atMuted)}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atModes,.atActions) button:not(.atAccept),
+#sheet #atlasStudio[data-level] #atlasPane .atScopeAsk {
+  background:var(--atSurface);border-color:var(--atEdge);color:var(--atInk);border-radius:2px;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atScopeAsk {color:var(--atRed);background:transparent}
+#sheet #atlasStudio[data-level] #atlasPane .gsAtFoot {background:var(--atPaperLight);box-shadow:0 -5px 7px var(--atPaperLight)}
+#sheet #atlasStudio[data-level] :is(button,select,summary):focus-visible {
+  outline:2px solid var(--atRed);outline-offset:-2px;
+}
+
+@media(min-width:851px) {
+  #sheet #atlasStudio[data-level] {grid-template-columns:clamp(164px,12.2vw,184px) minmax(0,1fr)}
+  #sheet #atlasStudio[data-level] #atlasTop {min-height:61px}
+  #sheet #atlasStudio[data-level] #atlasBar {padding:17px 13px 14px;gap:13px}
+  #sheet #atlasStudio[data-level] #atlasTrail button {
+    padding:6px 8px;grid-template-columns:minmax(0,1fr);row-gap:3px;justify-items:start;
+  }
+  #sheet #atlasStudio[data-level] #atlasTrail button b {font-size:16px}
+  #sheet #atlasStudio[data-level] #atlasTrail button small {padding-inline-start:1.2em;font-size:12px}
+  #sheet #atlasStudio[data-level] #atlasFind {font-size:14px}
+  #sheet #atlasStudio[data-level] #atlasMapDeck {padding-top:16px}
+  #sheet #atlasStudio[data-level] .atMapRuler {margin-top:9px;gap:9px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button {width:33px;min-height:35px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atIcon {flex-basis:33px}
+  #sheet #atlasStudio[data-level] #atlasPane {padding:18px}
+  #sheet #atlasStudio[data-level] #atlasPane .atPanelHeading h2 {font-size:28px}
+  #sheet #atlasStudio[data-level] #atlasPane .atListItem {min-height:43px}
+}
+@media(max-width:850px) {
+  #sheet #atlasStudio[data-level] .atSeal {width:18px;height:21px;font-size:12px}
+}
+@media(max-height:580px) {
+  #sheet #atlasStudio[data-level] .atPlateTitle {margin-block:8px;padding-block:3px;font-size:24px}
+}
+
+/* The civil register uses the same ruled-polity header, fields and drawer as the atlas. */
+#sheet #work :is(#atlasAdmin.adminBridge,.adminBridge.adminCity) {
+  --abPaper:#f3ecdf;--abField:#faf4e9;--abSurface:#eee3d3;--abInk:#2a231f;
+  --abMuted:#68564a;--abRule:#cbb9a5;--abRust:#84392d;
+  background:var(--abPaper);color:var(--abInk);
+  border:0;border-block:1px solid var(--abRule);border-radius:0;margin-block:0 17px;
+  padding:12px 14px 10px;box-shadow:none;
+}
+#sheet #work #atlasAdmin.adminBridge .abHeading {align-items:start}
+#sheet #work #atlasAdmin.adminBridge .abHeading b {font:650 18px/1.3 var(--title);color:var(--abInk)}
+#sheet #work :is(#atlasAdmin.adminBridge,.adminBridge.adminCity) small {
+  color:var(--abMuted);font:500 13px/1.55 var(--ui);
+}
+#sheet #work #atlasAdmin.adminBridge button.abParent {
+  color:var(--abRust);border:0;font:650 17px/1.4 var(--title);gap:5px;
+  min-height:29px;
+}
+#sheet #work #atlasAdmin.adminBridge .abParent svg {width:14px}
+#sheet #work #atlasAdmin.adminBridge .abActions :is(.abMap,.abCounsel),#sheet #work .adminBridge.adminCity button {
+  box-shadow:none;background:var(--abField);border:1px solid var(--abRule);
+  color:var(--abInk);border-radius:2px;min-height:36px;font-size:14px;
+}
+#sheet #work #atlasAdmin.adminBridge .abActions :is(.abMap,.abCounsel):hover {border-color:var(--abRust);color:var(--abRust)}
+#sheet #work #atlasAdmin.adminBridge .abActions .abCounsel {color:var(--abRust)}
+#sheet #work #atlasAdmin.adminBridge .abFields {
+  gap:8px 11px;padding-top:9px;border-top:1px solid var(--abRule);
+}
+#sheet #work #atlasAdmin.adminBridge .abFields label {font:550 13px/1.5 var(--ui);color:var(--abMuted)}
+#sheet #work #atlasAdmin.adminBridge .abFields select {
+  font:500 15px/1.4 var(--ui);border-radius:2px;
+  background-color:var(--abField);color:var(--abInk);border-color:var(--abRule);height:38px;
+}
+#sheet #work #atlasAdmin.adminBridge .abFields select:disabled {color:var(--abMuted);background:var(--abSurface)}
+#sheet #work #atlasAdmin.adminBridge p {color:var(--abMuted)}
+#sheet #work #atlasAdmin.adminBridge .abIdentity {margin-top:9px;border-top:1px solid var(--abRule);color:var(--abMuted)}
+#sheet #work #atlasAdmin.adminBridge .abIdentity summary {
+  font:550 13px/1.4 var(--ui);min-height:32px;padding-block:6px;
+}
+#sheet #work #atlasAdmin.adminBridge .abIdentity[open] summary {color:var(--abRust)}
+#sheet #work #atlasAdmin.adminBridge .abIdentity code {
+  display:block;width:fit-content;padding:3px 7px;margin-bottom:5px;
+  background:var(--abSurface);border-inline-start:2px solid var(--abRust);
+  color:var(--abInk);font-size:13px;
+}
+#sheet #work #atlasAdmin.adminBridge .abChildren {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,122px),1fr));
+  gap:0 11px;margin-top:5px;border-top:1px solid var(--abRule);padding:0;
+  scrollbar-color:var(--abRule) transparent;scrollbar-width:thin;
+}
+#sheet #work #atlasAdmin.adminBridge .abChildren button {
+  min-height:37px;padding:4px 3px;justify-content:space-between;text-align:start;
+  border:0;border-bottom:1px solid var(--abRule);background:none;border-radius:0;
+  box-shadow:none;font:550 14px/1.3 var(--ui);color:var(--abInk);
+}
+#sheet #work #atlasAdmin.adminBridge .abChildren button:hover {background:var(--abSurface);color:var(--abRust)}
+#sheet #work #atlasAdmin.adminBridge :is(button,summary,select):focus-visible,
+#sheet #catalog #rows .row[data-admin-search]:focus-visible {
+  outline:2px solid #84392d;outline-offset:-2px;
+}
+#sheet #catalog #rows .row[data-admin-search][aria-current=true] {
+  background:#ead9ca;color:#2a231f;box-shadow:inset 2px 0 #84392d;
+}
+#sheet #catalog #rows .row[data-admin-search] .rowTxt small {color:#68564a}
+#sheet #modal .abReview {
+  background:#f3ecdf;border:0;border-block:1px solid #cbb9a5;color:#2a231f;
+}
+#sheet #modal .abReview :is(del,ins) {font-weight:650}
+#sheet #modal .abReview del {color:#68564a}
+#sheet #modal .abReview ins {color:#84392d}
+
+
+/* R17: the desk's shadow tree owns the header chrome and the B proof-reading tray. */
+@media (min-width: 1150px) {
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser {
+    --r10-dock-paper:#f1e7d9;
+    --r10-dock-band:#eee3d3;
+    --r10-dock-line:#cbb9a5;
+    --r10-dock-ink:#2a231f;
+    --r10-dock-dim:#68564a;
+    --r10-dock-red:#84392d;
+    --r17-ash:#efe0d5;
+    background:var(--r10-dock-paper);
+    border-inline-start-color:var(--r10-dock-line);
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #desk > #adviser {
+    --r10-dock-paper:#f3ecdf;
+    background:var(--r10-dock-paper);
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop {
+    color:var(--r10-dock-ink)!important;
+    background:#eee3d3!important;
+    border-bottom-color:var(--r10-dock-line);
+    min-height:59px;
+    padding:5px 10px 6px 15px;
+    gap:8px;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open]:not([data-counsel-focus=full]) #adviser .r10DeskTop .flDeskTitle > div {
+    display:flex;
+    flex-direction:column-reverse;
+    align-items:flex-start;
+    justify-content:center;
+    min-width:0;max-width:100%;
+    gap:3px;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop .flDeskTitle h2 {
+    color:var(--r10-dock-ink)!important;
+    font:700 23px/1.15 var(--title,serif);
+    letter-spacing:.075em;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop .flDeskTitle .r13CounselVolume {
+    color:var(--r10-dock-dim)!important;
+    letter-spacing:.005em;
+    font:510 11px/1.35 var(--ui,system-ui);
+    min-width:0;max-width:100%;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .flDeskActions {
+    gap:2px;min-width:max-content;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop :is(.r9Route,.r10DockClose,.r11Settings,.r11GoalStart,.r13FocusButton) {
+    color:var(--r10-dock-dim)!important;
+    text-shadow:none;
+    background:transparent;
+    border-color:transparent;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop :is(.r10DockClose,.r11Settings,.r11GoalStart,.r13FocusButton):is(:hover,:focus-visible) {
+    color:var(--r10-dock-red)!important;
+    background:var(--r17-ash);
+    border-color:var(--r10-dock-line);
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop .r10DockClose {
+    width:26px;min-height:29px;justify-content:center;
+    padding:0;font-size:0;gap:0;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop .r13FocusButton {
+    margin-inline-start:2px;
+    color:var(--r10-dock-red)!important;
+    background:#e9dbcc;
+    border:1px solid #d8c5b1;
+    border-radius:4px;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(button,h2):focus-visible {
+    outline:2px solid var(--r10-dock-red);
+    outline-offset:1px;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r10DeskTop slot::slotted(button) {
+    color:var(--r10-dock-dim);
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r10DeskTop slot::slotted(button:is(:hover,.on,:focus-visible)) {
+    color:var(--r10-dock-red);
+    background:var(--r17-ash);
+    border-color:var(--r10-dock-line);
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #desk > #adviser .r10DeskTop {
+    padding-inline:clamp(18px,3vw,42px);
+    gap:10px;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #desk > #adviser .r10DeskTop .flDeskTitle .r13CounselVolume {
+    border-color:var(--r10-dock-line);font-size:13px;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #desk > #adviser .r13FocusButton .r13FocusLabel {
+    color:inherit;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History) {
+    padding-inline:11px;
+    min-height:33px;
+    gap:7px;
+    background:#f3eadc!important;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full].fullAgent #adviser .gsNativeBar:has(.r11History) {
+    padding-inline:clamp(16px,3vw,40px);
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History) button:not(:disabled):is(:hover,:focus-visible) {
+    color:var(--r10-dock-red)!important;outline-color:var(--r10-dock-red);
+  }
+
+  /* Two uncoloured paper columns; colour is reserved for the exact marked fragments. */
+  #sheet[data-tm-layout=desktop] #r10-review {
+    --rev-ink:#2a231f;--rev-soft:#68564a;--rev-red:#84392d;
+    --rev-paper:#f3ecdf;--rev-tint:#eee3d3;--rev-line:#cbb9a5;
+    --rev-column:#f7f0e4;--rev-line-soft:#dfd0be;
+    --r12-review-removed:#edc9c1;--r12-review-added:#ceddc3;
+    border-width:1px 0 0;
+    border-top-color:#a78470;
+    box-shadow:0 -6px 16px #50372610;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewHeader {
+    min-height:43px;
+    padding:4px 15px 4px 17px;
+    background:var(--rev-tint);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewHeader h3 {
+    align-self:center;
+    display:flex;align-items:center;gap:8px;
+    font:700 19px/1.35 var(--title,serif);
+    letter-spacing:.06em;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewHeader h3::before {
+    content:"";
+    width:3px;height:13px;flex:none;
+    background:var(--rev-red);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewCount {
+    color:var(--rev-soft);font:620 12px/1.45 var(--ui,system-ui);
+    font-variant-numeric:tabular-nums;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewBack {
+    border-color:transparent;background:transparent;color:var(--rev-soft);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewMain {
+    grid-template-columns:clamp(145px,22%,200px) minmax(0,1fr);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review[data-single-change] .r10ReviewMain {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewIndex {
+    background:#f0e6d7;
+    padding:5px 8px 10px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewIndex h4 {
+    background:none;
+    margin:5px 0 1px;padding:2px 0 0;
+    border-bottom-color:var(--rev-line-soft);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewIndex .r14ReviewSelect {
+    min-height:26px;padding:3px 4px;gap:6px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r14ReviewSelect small {
+    color:var(--rev-soft);font-size:11px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewItem {
+    gap:2px;
+    margin-block:0;padding:2px 0;
+    align-items:center;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewItem input {
+    width:14px;height:14px;margin:0 2px 0 4px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewInspect {
+    font:520 13px/1.45 var(--ui,system-ui);
+    min-height:32px;
+    padding:4px 7px;
+    border:0;
+    border-radius:2px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewInspect[aria-current=true] {
+    color:var(--rev-red);background:#efe0d5;
+    box-shadow:inset 2px 0 var(--rev-red);
+    font-weight:660;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review :is(.r10ReviewInspect,.r10ReviewBack,.r14ReviewReveal,.r10ReviewRaw):hover {
+    color:var(--rev-red);background:#efe0d5;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewValues {
+    padding:13px 17px 4px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewField {
+    padding-bottom:10px;gap:5px 7px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r15ReviewWhere strong {
+    font:700 19px/1.35 var(--title,serif);
+    color:var(--rev-ink);
+    overflow-wrap:anywhere;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r15ReviewWhere .r15ReviewLocation {
+    color:var(--rev-soft);font-size:12px;line-height:1.45;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewPair {
+    gap:1px;
+    border:0;
+    border-block:1px solid var(--rev-line);
+    border-radius:0;
+    background:var(--rev-line-soft);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewPair .r10ReviewCol {
+    padding:10px 13px 12px;
+    min-height:112px;
+    background:var(--rev-column);
+    border-radius:0;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewCol .r12ReviewDiffHeading {
+    margin-block:0 8px;
+    padding-bottom:7px;
+    border-color:var(--rev-line-soft);
+    color:var(--rev-ink);
+    font:680 13px/1.35 var(--ui,system-ui);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r12ReviewDiffKey {
+    color:var(--rev-soft);font-size:11px;font-weight:480;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r12ReviewDiffKey::before {
+    width:8px;height:8px;border-radius:1px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewCol pre {
+    color:var(--rev-ink);
+    font:450 14px/1.66 var(--ui,system-ui);
+    white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewCol mark.r10ReviewMark[data-diff] {
+    color:inherit;border-radius:1px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r15ReviewValueField {
+    color:var(--rev-soft);font-size:11px;margin:7px 0 2px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review :is(.r12ReviewDiffNotice,.r15ReviewTechnical,.r14ReviewGoals) {
+    color:var(--rev-soft);
+    font-size:12px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r15ReviewTechnical summary {
+    width:fit-content;
+    color:var(--rev-soft);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r15ReviewTechnical summary:hover {
+    color:var(--rev-red);
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewFoot {
+    padding:5px 13px 5px 17px;
+    background:var(--rev-tint);
+    min-height:46px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewStatus {
+    color:var(--rev-soft);min-width:0;line-height:1.45;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewDiscard {
+    color:var(--rev-soft);padding-inline:4px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewApply {
+    min-width:98px;
+    padding-inline:12px;
+    border-radius:3px;
+  }
+  #sheet[data-tm-layout=desktop] #r10-review .r10ReviewApply:not(:disabled):hover {
+    background:#6e2f26;border-color:#6e2f26;
+  }
+}
+
+
+/* Atlas tools use the common ink palette; preserve the map's separate historical data. */
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] #atlasBar .atPanelTools .atVerifyKey {
+  color:#614b3c;
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] #atlasSurface #atlasHint .atLine {
+  border-top-color:#655345;
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] :is(.atFileStats,.atFileDone,.atMultiBar b,.gsAtMore summary,.atTopology summary,.atFiles summary) {
+  color:#614b3c;
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] :is(.atFileDone,.gsAtSequence,.atMultiStart) {
+  background:#efe0d5;
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] :is(.gsAtSequence,button.atMultiStart,button.atMultiFromCell) {
+  color:#614b3c;
+  border-color:#cbb9a5;
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] .gsAtDiff ins {
+  color:inherit;
+  background:#ceddc3;
+}

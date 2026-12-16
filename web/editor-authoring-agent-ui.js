@@ -5009,11 +5009,31 @@
   function _renderEmpty() {
     if (!ui.els || !ui.els.empty || ui._emptyBuilt) return;
     ui._emptyBuilt = true;
-    var chips = _EMPTY_CHIPS.map(function(c, i) { return '<button type="button" class="emp-chip" data-i="' + i + '">' + _icon(c.ic || 'chevron', 13) + esc(c.label) + '</button>'; }).join('');
     var workshop=!!_wsRailHost();
+    // The dock gets an editorial quick-start; default labels remain unchanged outside it.
+    var dockWords = {
+      0: ['体检本卷','检查是否缺少运行所需字段','免 API'],
+      1: ['补齐缺失字段','查找缺项，并拟定补齐方案'],
+      5: ['审阅剧本','按轻重列出问题和建议'],
+      6: ['讲解剧本','梳理时代、势力和游玩切入点']
+    };
+    var chips = _EMPTY_CHIPS.map(function(c, i) {
+      var words = workshop && dockWords[i];
+      var group = workshop && i === 1
+        ? '<div class="emp-dock-group" hidden>预填委托 <small>按发送后才调用模型</small></div>' : '';
+      return group + '<button type="button" class="emp-chip" data-i="' + i + '">' + _icon(c.ic || 'chevron', 13)
+        + (words ? '<span class="emp-dock-legacy">'+esc(c.label)+'</span><span class="emp-dock-action" hidden><strong>'+esc(words[0])
+          + '</strong><small>'+esc(words[1])+'</small></span>'
+          + (words[2] ? '<span class="emp-dock-badge" hidden>'+esc(words[2])+'</span>' : '<span class="emp-dock-arrow" hidden aria-hidden="true">›</span>')
+          : esc(c.label)) + '</button>';
+    }).join('');
+    if (workshop) ui.els.empty.setAttribute('data-dock-start','');
     ui.els.empty.innerHTML = '<div class="emp-seal" aria-hidden="true">師</div><div class="emp-title">'+(workshop?'国师在此':'想从哪里开始？')+'</div>'
-      + '<div class="emp-sub">'+(workshop?'可以体检、查缺或讲解。需要模型的委托先填好，按发送才开始。':'可以请国师一起核对史实、理顺官制，或先看看这份剧本哪里需要补齐。')+'</div>'
-      + '<div class="emp-chips">' + chips + '</div><div class="emp-recent" hidden></div>';
+      + '<div class="emp-sub">'+(workshop
+        ? '<span class="emp-dock-legacy">可以体检、查缺或讲解。需要模型的委托先填好，按发送才开始。</span><span class="emp-dock-welcome" hidden>先检查本卷，也可以选一项，或直接写下你要查、要改的事。</span>'
+        : '可以请国师一起核对史实、理顺官制，或先看看这份剧本哪里需要补齐。')+'</div>'
+      + '<div class="emp-chips">' + chips + '</div><div class="emp-recent" hidden></div>'
+      + (workshop ? '<div class="emp-dock-compose" hidden>直接交办</div>' : '');
     ui.els.empty.addEventListener('click', function(ev) {
       var rec = ev.target && ev.target.closest ? ev.target.closest('.emp-rec') : null;
       if (rec) { switchSession(rec.getAttribute('data-sess')); return; }

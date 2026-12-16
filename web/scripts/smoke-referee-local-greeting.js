@@ -198,7 +198,7 @@ for(const changes of [
   assert.equal(past.by,'模拟执方');assert.equal(past.fromTurn,1);assert.equal(past.toTurn,2);assert.equal(past.battleId,'fixture-capture');
   assert(letter().localGreeting);assert(L.nearbyGreetings().some(x=>x.id===sender.id));
   past.fromTurn=2;assert(!offer());past.fromTurn=1;
-  past.by='与旧记录无关';assert(!offer());past.by='模拟执方';
+  past.battleCaptorKey='wrong-stable-faction';assert(!offer());past.battleCaptorKey='fake-captor';
   delete past.battleId;assert(!offer(),'legacy vague release without a battle identity is not guessed');
   past.battleId='fixture-capture';
   me._captivityHistory.push({...past});assert(!offer(),'two contradictory proofs for the same battle fail closed');me._captivityHistory.pop();
@@ -228,29 +228,61 @@ for(const changes of [
   assert(L.replyLocalGreeting(offer(),'warm'),'the legitimate formally returned player can answer after a later non-captive battle');
   assert.equal(plan().messages.filter(m=>m.kind==='response').length,1);
 }
+function contractualBattle(c,me) {
+  c.initDataListeners=()=>{}; // No browser document/event registry in this fixture.
+  c.SettlementPipeline={register(){}};c.load('tm-military.js');c.load('tm-battle-contract.js');c.load('tm-captive-court.js');
+  c.GM.facs=[{id:'same-captor',name:'同执方'},{id:'defender',name:'本方'}];
+  c.GM.armies=['a1','d1','a2','d2'].map(id=>({id,name:id,faction:id[0]==='a'?'同执方':'本方',soldiers:300,morale:65,
+    ...(id[0]==='d'?{commander:me.name,commanderId:me.id}:{})}));
+  return (battleId,pair)=>{
+    const battle={battleId,winnerFactionId:'same-captor',loserFactionId:'defender',
+      attackerArmyId:'a'+pair,defenderArmyId:'d'+pair,casualties:{attacker:0,defender:0},
+      commanderFate:{characterId:me.id,name:me.name,outcome:'captured'}};
+    assert(c.MilitarySystems.validateBattleResult(battle,c.GM).ok);
+    const row=c.MilitarySystems.consumeBattleResults({battleResults:[battle]},c.GM);
+    assert.equal(row.accepted.length,1);assert.equal(row.rejected.length,0);
+    assert(row.accepted[0].receipt.ok && !row.accepted[0].receipt.duplicate);
+  };
+}
 {
   const {c,L,me,other,offer}=world();
-  c.initDataListeners=()=>{}; // No live browser document/event registry in this fixture.
-  c.SettlementPipeline={register(){}};c.load('tm-military.js');c.load('tm-captive-court.js');
-  c.GM.facs=[{id:'same-captor',name:'同执方'},{id:'defender',name:'本方'}];
-  const capture=battleId=>c.MilitarySystems.applyBattleResult({
-    battleId,winnerFactionId:'same-captor',loserFactionId:'defender',
-    commanderFate:{characterId:me.id,name:me.name,outcome:'captured'},
-  },c.GM);
-  assert(capture('first-conflict-fixture').ok);
+  const capture=contractualBattle(c,me),key='battle-owner-round-1';
+  capture(key,1);
   assert(c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'escape',by:'同执方',to:'城内'},{ch:me}).ok);
   const actualTick=c.GM.turn;assert(offer());
   assert(c.TM.Player.possess(other.id).ok);
   const prior=L.offerNearbyGreeting({id:me.id,name:me.name});assert(prior);
-  assert(capture('second-conflict-fixture').ok);assert.equal(c.GM.turn,actualTick);
+  capture(key+' ',2);assert.equal(c.GM.turn,actualTick);
   assert.equal(me._captured,undefined,'old NPC military branch does not install a player custody flag');
-  assert.equal(me._battleCapture.battleId,'second-conflict-fixture');
+  assert.equal(me._battleCapture.battleId,key+' ');
+  assert.deepEqual(Array.from(c.GM.battleHistory,x=>x.battleId),[key,key+' ']);
   assert(!L.nearbyGreetings().some(x=>x.id===me.id),'distinct same-day re-capture denied');
   const before=JSON.stringify(c.GM);
   assert(!L.offerNearbyGreeting({id:me.id,name:me.name}));assert(!L.startNearbyGreeting(prior));
   assert.equal(JSON.stringify(c.GM),before);
   assert(c.TM.Player.possess(me.id).ok);
   assert(!offer(),'re-possessing a re-captured NPC cannot revive the old release');
+}
+{
+  const {c,L,me,offer}=world();
+  const capture=contractualBattle(c,me),key='same-id-different-turn';
+  c.load('tm-faction-membership.js');
+  for(const pair of [1,2]){
+    capture(key,pair);assert(!offer());
+    const currentName=c.GM.facs.find(f=>f.id==='same-captor').name;
+    const receipt=c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'escape',by:currentName,to:'城内'},{ch:me});
+    assert(receipt.ok);assert(offer(),'a previous turn using the same raw id does not hide this verified return');
+    const original=me._captivityHistory.at(-1);
+    assert.equal(original.by,currentName);assert.equal(original.battleCaptorKey,'same-captor');
+    if(pair===1){
+      c.TM.FactionMembership.renameFaction('同执方','后来国号');
+      assert.equal(c.GM.facs.find(f=>f.id==='same-captor').name,'后来国号');
+      assert.equal(original.by,'同执方');
+      assert(offer(),'renaming the same faction does not invalidate its original stable release identity');
+    }
+    c.GM.turn++;
+  }
+  assert.deepEqual(Array.from(me._captivityHistory,x=>[x.battleId,x.fromTurn]),[[key,1],[key,2]]);
 }
 // A suspended local worker is ordinary pending work, not an invented success.
 for(const terminal of ['answered','declined','undelivered','expired']){

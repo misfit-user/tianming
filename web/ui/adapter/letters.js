@@ -400,15 +400,16 @@ function formerGreetingCaptor(c,g) {
   // Military retains capturedBy after return. Only the formal release of the
   // same battle is proof; a turn and captor name alone can refer to two events.
   const battle=c._battleCapture,history=c._captivityHistory,captor=stableGreetingKey(c.capturedBy);
-  if (!battle || !stableGreetingKey(battle.battleId) || battle.by!==captor ||
+  if (!battle || typeof battle.battleId!=='string' || !battle.battleId || battle.by!==captor ||
+      typeof battle.captorKey!=='string' || !battle.captorKey ||
       !Number.isSafeInteger(battle.turn) || battle.turn<1 || battle.turn>g.turn || c._capturedBattleId ||
       !Array.isArray(history) || !Number.isSafeInteger(c._releasedTurn) || c._releasedTurn>g.turn ||
       history.at(-1)?.toTurn!==c._releasedTurn) return false;
-  const matches=history.filter(entry=>entry?.battleId===battle.battleId),record=matches[0];
-  const alias=w.TM?.PoliticalActions?.resolve?.('organization',captor,g),name=stableGreetingKey(record?.by);
-  return matches.length===1 && record.fromTurn===battle.turn && Number.isSafeInteger(record.toTurn) &&
-    record.toTurn>=record.fromTurn && record.toTurn<=c._releasedTurn && !!name &&
-    (name===captor || name===stableGreetingKey(alias?.name)) &&
+  // BattleContract compares String(raw id) at the same turn. Do not trim
+  // identifiers or treat a battle in another turn with the same id as this one.
+  const matches=history.filter(entry=>entry?.battleId===battle.battleId && entry.fromTurn===battle.turn),record=matches[0];
+  return matches.length===1 && record.battleCaptorKey===battle.captorKey && Number.isSafeInteger(record.toTurn) &&
+    record.toTurn>=record.fromTurn && record.toTurn<=c._releasedTurn &&
     ['ransom','release','escape','rescue','captorGone'].includes(record.how);
 }
 function availableForGreeting(c,g,isCurrent=false) {

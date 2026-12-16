@@ -228,7 +228,11 @@
     };
     var battle = ch._battleCapture;
     if (battle && typeof battle.battleId === 'string' && battle.battleId && battle.battleId === ch._capturedBattleId &&
-        battle.turn === release.fromTurn && battle.by && _sameCaptor(battle.by, captorRaw)) release.battleId = battle.battleId;
+        battle.turn === release.fromTurn && battle.by && battle.by === captorRaw &&
+        typeof battle.captorKey === 'string' && battle.captorKey) {
+      release.battleId = battle.battleId;
+      release.battleCaptorKey = battle.captorKey;
+    }
     ch._captivityHistory.push(release);
     delete ch._captured; delete ch._capturedBy; delete ch._capturedLocation; delete ch._capturedTurn; delete ch._capturedSince;
     delete ch._capturedBattleId;

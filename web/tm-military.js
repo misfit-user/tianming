@@ -653,7 +653,11 @@ var MilitarySystems = (function(global) {
   // 摄政/监国兜政务为后续刀）。通用字段写(alive/capturedBy/军队士气冲击)保持原样·本岔口纯追加。
   function _recordBattleCapture(ch, winner, G, battleId) {
     ch.capturedBy = winner;
-    ch._battleCapture = { battleId: String(battleId || "").trim(), turn: G.turn || 0, by: String(winner || "").trim() };
+    var raw = String(winner || "").trim(), factions = Array.isArray(G.facs) ? G.facs : [];
+    var candidates = factions.filter(function(f) { return f && (String(f.id || "") === raw || f.name === raw); });
+    var key = candidates.length === 1 ? String(candidates[0].id || "") : "";
+    if (key && factions.filter(function(f) { return f && String(f.id || "") === key; }).length !== 1) key = "";
+    ch._battleCapture = { battleId: String(battleId || ""), turn: G.turn || 0, by: raw, captorKey: key };
   }
 
   function _routePlayerCommanderFate(ch, outcome, winner, G, battleId) {
@@ -675,7 +679,7 @@ var MilitarySystems = (function(global) {
       ch._captured = true;
       ch._capturedBy = winner || '';
       ch._capturedTurn = (G && G.turn) || 0;
-      ch._capturedBattleId = String(battleId || "").trim();
+      ch._capturedBattleId = String(battleId || "");
       G._playerCaptive = { name: ch.name, by: winner || '', turn: (G && G.turn) || 0 }; // arch-ok: 北狩态全局信号·R1b 新子树(摄政/赎归后续刀读)
       if (typeof addEB === 'function') { try { addEB('国难', ch.name + '为' + (winner || '敌军') + '所俘·乘舆蒙尘，朝野震动', { credibility: 'high' }); } catch (_e2) {} }
       if (G && Array.isArray(G.currentIssues)) {

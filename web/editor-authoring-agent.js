@@ -4063,6 +4063,24 @@
       binding.allowedDraftRoots.length===1&&binding.allowedDraftRoots[0]===path&&
       world&&typeof world==='object'&&!Array.isArray(world)&&_hasOwn(world,path)&&_validManuscriptText(world[path]));
   }
+  // A runtime request/checkpoint callback must not change the authorized
+  // brief while an edit is waiting. This copy contains only the small
+  // envelope, not the manuscript/world. The orchestrator holds it once.
+  function _workbookBriefRunCopy(brief) {
+    if (!brief || typeof brief !== 'object' || _runBriefs.has(brief)) return brief;
+    var copy=Object.assign({},brief);
+    function ownAddress(v) { return v && typeof v==='object' ? Object.freeze(Object.assign({},v)) : v; }
+    function ownRoots(v) { return Array.isArray(v) ? Object.freeze(v.slice()) : v; }
+    copy.roots=ownRoots(brief.roots);
+    if (brief.binding && typeof brief.binding==='object')
+      copy.binding=Object.freeze(Object.assign({},brief.binding,{record:ownAddress(brief.binding.record),allowedDraftRoots:ownRoots(brief.binding.allowedDraftRoots)}));
+    if (Array.isArray(brief.exactFields))
+      copy.exactFields=Object.freeze(brief.exactFields.map(function(e){
+        return e && Object.freeze(Object.assign({},e,{record:ownAddress(e.record),reference:ownAddress(e.reference)}));
+      }));
+    Object.freeze(copy);_runBriefs.add(copy);return copy;
+  }
+  var _runBriefs=new WeakSet();
   function _briefToolDenied(brief,name,input,draft){
     if(!brief||name!=='applyEdit')return null;
     if(brief.manuscriptPath!=null){
@@ -4282,12 +4300,20 @@
     var worldKind = (opts.worldKind || (draft && draft.worldKind) || 'historical') === 'fictional' ? 'fictional' : 'historical';
     if (planOnly || reviewOnly || qaOnly || explainOnly) tools=tools.concat(AGENT_TOOLS.filter(function(t){return t.name==='requestTools';}));
     if (!_webReady(opts)) tools = tools.filter(function(t) { return !t || t.name !== 'webFetch'; });
-    var workbookBrief=opts.workshopBrief;
+    var workbookBrief=_workbookBriefRunCopy(opts.workshopBrief);
     if(workbookBrief)tools=tools.filter(function(t){
       return _BRIEF_READ_CONTROL.has(t.name)||t.name==='applyEdit'&&workbookBrief.mode==='orchestrate'&&!planOnly&&!reviewOnly;
     });
     var allModeTools = tools.slice();
     var readOnlyMode = planOnly || reviewOnly || qaOnly || explainOnly;
+    // Scoped briefs can only mutate their original named roots. There is
+    // nothing to fingerprint during their read-only plan/review. Atlas pairs
+    // and every general run keep the old full-root freshness policy.
+    var briefFreshRoots = null;
+    if (workbookBrief && readOnlyMode) briefFreshRoots = new Set();
+    else if (workbookBrief?.mode === 'orchestrate' && Array.isArray(workbookBrief.roots) &&
+        !workbookBrief.roots.some(function(root) { return root === 'map' || root === 'mapData'; }))
+      briefFreshRoots = new Set(workbookBrief.roots);
     tools = _runTools(tools, userRequest, opts, readOnlyMode, worldKind);
     var selectableTools = opts.tools || opts.toolPacks === false || Array.isArray(opts.toolPacks) ? tools.slice() : allModeTools;
     if (resume && Array.isArray(resume.selectedTools) && (readOnlyMode || opts.toolPacks != null)) tools = selectableTools.filter(function(t) { return resume.selectedTools.indexOf(t.name) >= 0; });
@@ -4304,7 +4330,12 @@
       var spec = AUTHORING_TOOL_REGISTRY && AUTHORING_TOOL_REGISTRY.get ? AUTHORING_TOOL_REGISTRY.get(name) : null;
       if (!spec) spec = AUTHORING_TOOL_SPECS.filter(function(s) { return s.name === name; })[0];
       if (readOnlyRun && spec && spec.effect !== 'read' && spec.effect !== 'control') return '只读模式禁止 ' + spec.effect + ' 操作：' + name;
-      return _briefToolDenied(workbookBrief,name,input,draft);
+      var denied = _briefToolDenied(workbookBrief,name,input,draft);
+      if (denied || !briefFreshRoots || !_MUT_TOOLS[name]) return denied;
+      var targets = _mutRoots(name, input);
+      if (!targets || !targets.length || targets.some(function(root) { return !briefFreshRoots.has(root); }))
+        return '交办的可写范围在本轮开始后变化，未写入。请回到原条目核对范围。';
+      return null;
     }
     var system = explainOnly ? _buildExplainSystemPrompt(conventions) : (qaOnly ? _buildQaSystemPrompt(conventions) : (reviewOnly ? _buildReviewSystemPrompt(conventions, opts.reviewFocus, worldKind) : (planOnly ? _buildPlanSystemPrompt(conventions) : _buildSystemPrompt(conventions, worldKind, opts.microPlanConfirm !== false))));   // 刀③D1·微计划规则默认注入(opts.microPlanConfirm=false 关)
     var surfaces = _getFieldSurfaces(opts);   // 刀A · 规格（游戏运行时要什么）
@@ -4442,13 +4473,18 @@
       control.todoState.list = initialTodos.filter(function (t0) { return t0 && t0.content && /^(pending|in_progress|completed)$/.test(t0.status || ''); }).slice(0, 20).map(function (t0) { return { content: String(t0.content).slice(0, 200), status: t0.status }; });
     }
     var _todoLastRound = 0, _todoRemindedAt = 0;
-    // 刀G4 · 外部修改防护:起跑对全部顶层区段留指纹·agent 读/写都刷新·写前对照揪外部改动
-    var _extSnap = {};
-    try { Object.keys(draft || {}).forEach(function (rk) { _extSnap[rk] = _fpOf(draft[rk]); }); } catch (eSn) {}
+    // 刀G4 · 写前新鲜度：对真正可写的区段仍做完全相同的指纹校验。
+    // 限定交办读到其他章时，不需要序列化无法写入的整张舆图。
+    var _extSnap = Object.create(null);
     function _refreshSnap(roots) {
-      if (!roots) { try { Object.keys(draft || {}).forEach(function (rk2) { _extSnap[rk2] = _fpOf(draft[rk2]); }); } catch (eR) {} return; }
-      roots.forEach(function (r0) { if (r0) { try { _extSnap[r0] = _fpOf(draft[r0]); } catch (eR2) {} } });
+      var list = roots || (briefFreshRoots ? Array.from(briefFreshRoots) : Object.keys(draft || {}));
+      list.forEach(function(root) {
+        if (root && (!briefFreshRoots || briefFreshRoots.has(root))) {
+          try { _extSnap[root] = _fpOf(draft[root]); } catch (e) {}
+        }
+      });
     }
+    _refreshSnap(null);
     // 刀G8(CC autocompact 对照) · 宏压缩:微压缩不够(预算高水位)或上下文超窗时·让模型把旧对话写成
     //   七段结构化前情摘要·替换旧对话(保留近尾原文)·续跑对话(priorConversation 无限增长)与小窗口模型最受益。
     //   熔断:每次运行最多 2 次尝试·失败不重试不阻断(继续不压)。对话太小(压了也救不了)不尝试。
@@ -5035,6 +5071,7 @@
    */
   function runOrchestrated(draft, userRequest, opts) {
     opts = opts || {};
+    if (opts.workshopBrief) opts=Object.assign({},opts,{workshopBrief:_workbookBriefRunCopy(opts.workshopBrief)});
     var state = _readResume(opts.resumeState, 'orchestrated', draft, true) || { request: userRequest, plan: null, steps: null, subResults: [], index: 0, pending: null };
     // 目标与批准进度属于同一份草稿，不接受恢复时替换目标或模型自报完成。
     if (!opts.resumeState && opts.authorGoal) state.goal = _agentClone(opts.authorGoal);

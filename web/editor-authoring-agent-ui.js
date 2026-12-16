@@ -4433,15 +4433,6 @@
     return { ok: added.length === 0, violations: added, results: {}, stats: { checked: groups.length, failed: added.length ? 1 : 0 } };
   }
 
-  // 元素级归一（onApply 用·2026-08-10 堵双编码洞）：数组集合内混入的字符串条目多为 LLM 双编码的
-  //   实体 JSON（偶套 ```json 围栏）→ parse 回对象/数组；无法解析返回 null → 丢弃计数。
-  //   与 editor-authoring-agent.js 的 _coerceEntityValue 同规：写入侧拦新，这里兜存量草稿。
-  function _coerceArrElem(s) {
-    var t = String(s).trim(), m = t.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
-    if (m) t = m[1].trim();
-    try { var p = JSON.parse(t); return (p && typeof p === 'object') ? p : null; } catch (e) { return null; }
-  }
-
   function _commitPendingSideEffects() {
     var effects = ui._pendingSideEffects || [];
     if (!effects.length) return 0;
@@ -4497,27 +4488,9 @@
           unfinished=true;
         }
       }
-      var _fixN = 0, _dropN = 0;   // 元素级归一计数：字符串条目 parse 修复 / 无法解析丢弃
-      ['characters', 'factions', 'parties', 'classes', 'items', 'events', 'families', 'relations', 'factionRelations', 'rigidHistoryEvents', 'timeline', 'openingLetters', 'goals'].forEach(function (f) {
-        if (!_finalSc || _finalSc[f] == null) return;
-        if (!Array.isArray(_finalSc[f])) {
-          var _v = _finalSc[f];
-          if (typeof _v === 'object') {
-            var _ks = Object.keys(_v);
-            // 数字键对象→还原数组；命名对象（单条漏包数组）→包成 [实体]
-            _finalSc[f] = (_ks.length && _ks.every(function (k) { return /^\d+$/.test(k); })) ? _ks.map(function (k) { return _v[k]; }) : [_v];
-          } else { _finalSc[f] = [_v]; }
-        }
-        // 元素级归一：数组内字符串条目（LLM 双编码 JSON）parse 回对象；无法解析的丢弃·防污染写回链
-        _finalSc[f] = _finalSc[f].reduce(function (acc, it) {
-          if (typeof it !== 'string') { acc.push(it); return acc; }
-          var _c = _coerceArrElem(it);
-          if (_c === null) { _dropN++; return acc; }
-          _fixN++;
-          acc.push(_c);
-          return acc;
-        }, []);
-      });
+      // 应用的是作者实际看见并采纳的差异。元素输入由拟稿工具在审稿前解析。
+      // 不在这里修整卷容器：旧卷的 timeline 可合法分为 past / future，
+      // 同根未采纳的条目也必须原样留下。只重新验证，不改写候选。
       var _selectedValidation = _validateSelectedScenario(_liveBefore, _finalSc);
       if (!_selectedValidation.ok) {
         renderValidation(_selectedValidation);
@@ -4555,7 +4528,7 @@
       var _accN = diffs.length - rej.size;
       if (partial) _noteState('上次只采纳了 ' + _accN + ' 处。以下候选未写入，不要重做或按它们推断现状：' +
         excluded);
-      setStatus('已应用到剧本：' + _accN + ' 处' + (partial ? '（没要的 ' + rej.size + ' 处留在外面）' : '') + (unfinished ? '，任务仍有未完成项' : '') + (_fxN ? '，另存了 ' + _fxN + ' 条记忆/技能' : '') + ((_fixN || _dropN) ? '，已自动修复 ' + _fixN + ' 条格式不对的条目' + (_dropN ? '、丢弃 ' + _dropN + ' 条读不懂的' : '') : '') + '。接着说就在同一段对话里');
+      setStatus('已应用到剧本：' + _accN + ' 处' + (partial ? '（没要的 ' + rej.size + ' 处留在外面）' : '') + (unfinished ? '，任务仍有未完成项' : '') + (_fxN ? '，另存了 ' + _fxN + ' 条记忆/技能' : ''));
       if (ui._reply) {
         ui._reply.classList.add('applied');
         var _atag = ui._reply.querySelector('.reply-tag');

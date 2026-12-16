@@ -233,7 +233,7 @@
        [a.status,a._status].some(v=>['dead','missing','fled','captured','captive','exiled','imprisoned','retired','banished','mourning','deposed'].includes(v))||
        (Array.isArray(s.constraints)?s.constraints:[]).some(why=>['dead','deposed','captive','captured','prisoner','imprisoned','mourning','exiled','fled','retired','deposed-ruler','puppet'].includes(why?.id||why?.type||why?.kind||why))||
        ['_dead','_captured','captured','capturedBy','_captive','_retired','retired','_banished','banished','_fled','fled',
-         '_fakeDeath','_mourning','_exiled','exiled','_deposed','deposed'].some(k=>a[k]))return null;
+         '_fakeDeath','_mourning','_exiled','exiled','missing','_deposed','deposed'].some(k=>a[k]))return null;
     const revoked=g.nativeWorld?.revokedAuthorityCharacters;
     if(revoked!=null&&(!Array.isArray(revoked)||revoked.includes(id)))return null;
     // Seat's sovereign inference has legacy fallbacks; require the same actual faction's named leader as well.

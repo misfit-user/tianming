@@ -162,7 +162,7 @@ async function currentOfficerEvidence(){
     [h,'enabled',false],[h,'disabled',true],[h,'hidden',true],[h,'private',true],[h,'status','revoked'],
     [h,'appointedTurn',g.turn+1],[h,'appointedTurn','unknown'],[h,'expiresTurn',g.turn],
     [h,'expiresTurn','unknown'],[post,'appointedTurn',g.turn+1],[post,'appointedTurn','unknown'],
-    [node,'expiresTurn',g.turn],[a,'status','retired'],[a,'status','captured']
+    [node,'expiresTurn',g.turn],[a,'status','retired'],[a,'status','captured'],[a,'missing',true]
   ]){
     const granted=R.Custody.list();assert.equal(granted.length,1,key);
     row[key]=value;const unchanged=state();

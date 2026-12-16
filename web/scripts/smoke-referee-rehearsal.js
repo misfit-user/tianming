@@ -112,6 +112,7 @@ function appointmentPreflight(){
   for(const status of ['retired','captured']){
     for(const key of ['status','_status']){player[key]=status;pure('unverified');delete player[key];}
   }
+  player.missing=true;pure('unverified');delete player.missing;
   pure('scope-and-vacancy');
   post.authorityScope={positionIds:['a-different-seat']};pure('no-proven-vacancy');delete post.authorityScope;
   post.powers.appointment=false;pure('no-proven-authority');post.powers.appointment=true;

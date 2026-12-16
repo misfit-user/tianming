@@ -92,14 +92,45 @@
     const possible=people.filter(p=>p&&p.name===who.characterName&&(!who.characterId||p.id===who.characterId));
     return possible.length===1?possible[0]:null;
   }
+  // 卷首也是稿面：初访可直接阅读原卷，开始写作不必从海报跳去表单。
   function drawOverview(){
     if(!folio || sheet.dataset.folio!=='overview')return;
-    const opening=startSummary(sc());
-    const person=protagonist(opening);
-    overviewPane.innerHTML=folio.overview({E,btn,icon,chapterNames:dict,book:sc(),portrait:person?faceId(person):-1,demo:offline,
-      activeGoal:!!window.TM_AuthoringAgentUI?._ui?._goal,title:shortName(sc()),era:str('era'),date:dateOf(sc()),origin:origin(),
-      status:summary(),start:{person,ok:!opening.issue&&opening.total>0},opening:openingName(sc()),hasStart:fields.groups(sc(),0,'',0).some(([n])=>n==='开局身份'),counts:{1:recordsOf('characters'),2:recordsOf('factions'),
-      3:recordsOf('officeTree'),6:recordsOf('military.initialTroops'),7:recordsOf('events')}});
+    const b=sc(), opening=startSummary(b), person=protagonist(opening);
+    const title=titleOf(b), clean=scalar(b.overview).trim(), ready=!!person;
+    const activeGoal=!!window.TM_AuthoringAgentUI?._ui?._goal;
+    const meta=(name,html)=>'<div class="jrMetaRow"><dt>'+name+'</dt><dd>'+html+'</dd></div>';
+    const link=(act,label)=>btn(act,label,'right','jrTextAction');
+    const outline=[['人物',1,'characters'],['势力',2,'factions'],['朝廷制度',3,'officeTree'],['军务',6,'military.initialTroops'],['事件',7,'events']];
+    // 让原卷段落标题先进入视觉主次，保留全文和实际字句，无截短或模型重写。
+    const subtitle=title.match(/——\s*(.+)$/)?.[1]||'';
+    const paragraphs=clean.split(/\n+|(?=【[^】\\n]{1,22}】)/u).filter(Boolean);
+    const note=clean?paragraphs.map(p=>{
+      const section=p.match(/^【([^】]{1,22})】(.*)$/s);
+      return section?'<div class="jrProsePart"><h3>'+E(section[1])+'</h3><p>'+E(section[2])+'</p></div>':'<p>'+E(p)+'</p>';
+    }).join(''):'<p class="jrBlank">概述还没写。可以从时代、开局局势和玩家要面对的问题写起。</p>';
+    const identity=ready?btn('openProtagonist','<strong>'+E(person.name)+'</strong><small>'+E(person.officialTitle||person.title||'未署身份')+'</small>'+icon('right'),'','jrIdentity'):
+      '<div class="jrIdentity jrMissing">'+E(opening.issue || '开局人物尚未指定')+'</div>';
+    const related=outline.map(([label,idx,k])=>btn('ch:'+idx,'<span>'+label+'</span><b>'+recordsOf(k).toLocaleString('zh-CN')+'</b>'+icon('right'),'','jrOutlineRow')).join('');
+    const isOfficial=origin()==='官方原卷副本';
+    overviewPane.innerHTML='<div class="jrSheet"><article class="jrPage"><div class="jrHeading">'+
+      '<div class="jrEdition"><span class="jrNumber">卷首</span><span>'+E(origin())+'</span></div>'+
+      '<h1>'+E(shortName(b))+'</h1>'+(subtitle?'<p class="jrSubtitle">'+E(subtitle)+'</p>':'')+'<div class="jrByline">'+E(str('era')||str('dynasty')||'时代待设')+' <i></i> '+E(dateOf(b))+'</div>'+
+      '<div class="jrPrimary">'+btn('folioEdit:0','编辑卷首','brush','jrPrimaryBtn')+
+      btn('preview','试读开篇','book','jrSecondaryBtn')+
+      (isOfficial?'<span>正在编辑副本，官方原卷不变。</span>':'')+'</div></div>'+
+      '<section class="jrOverviewText"><div class="jrSectionHead"><h2>剧本概述</h2>'+link('folioEdit:0','编辑')+'</div>'+
+      '<div class="jrProse">'+note+'</div></section>'+
+      '<section class="jrOutline"><div class="jrSectionHead"><h2>案卷索引</h2><span>按章编辑</span></div>'+related+'</section></article>'+
+      '<aside class="jrMargins" aria-label="卷首资料与工坊工具">'+
+      '<div class="jrSideHead">本卷资料</div><dl class="jrMeta">'+meta('所属时代',E(str('dynasty')||'待设'))+
+      meta('开局日期',btn('folioEdit:1',E(dateOf(b)),'','jrMetaLink'))+
+      meta('存卷状态',btn('status',E(summary()),'','jrMetaLink'))+'</dl>'+
+      '<section class="jrAsidePart"><div class="jrSideHead">开局人物</div>'+identity+
+      btn('openIdentity',ready?'更换开局人物':'指定开局人物','','jrMetaLink')+'</section>'+
+      '<section class="jrAsidePart"><div class="jrSideHead">工坊工具</div>'+
+      btn('goalNew',activeGoal?'回到国师目标':'设立目标','fan','jrCommand jrGoal')+
+      btn('showAI','与国师商议','','jrCommand')+btn('map','打开本卷舆图','','jrCommand')+
+      btn('check','校验本卷','','jrCommand')+'</section></aside></div>';
   }
   const style = document.createElement('style');
   style.textContent = [
@@ -495,12 +526,14 @@
   const sheetLink = document.createElement('link');
   sheetLink.rel = 'stylesheet';
   sheetLink.href = 'scroll-workshop.css?v=20261215-w5';
-  sheetLink.onload = () => { cssReady = true; show(); };
+  let layoutLayers=0;
+  const readyLayout=()=>{if(++layoutLayers===2){cssReady=true;show();}};
+  sheetLink.onload=readyLayout;
   sheetLink.onerror = () => fallback('书卷样式未加载');
   root.append(sheetLink);
   const adviserStyle=document.createElement('link');
   adviserStyle.rel='stylesheet';
-  adviserStyle.href='scroll-adviser.css?v=20261215-w5';
+  adviserStyle.href='scroll-adviser.css?v=workshop-r9';
   root.append(adviserStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
@@ -518,7 +551,10 @@
   supportCss.rel='stylesheet';supportCss.href='scroll-support.css?v=r7-workflows';
   root.append(supportCss);
   const shanhai=document.createElement('link');
-  shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r8b';root.append(shanhai);
+  shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r9';root.append(shanhai);
+  const journal=document.createElement('link');
+  journal.rel='stylesheet';journal.href='journal.css?v=workshop-r9';
+  journal.onload=readyLayout;journal.onerror=()=>fallback('墨案工作台样式未加载');root.append(journal);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -552,8 +588,8 @@
 
   function renderBar() {
     const selected = '<span><b>' + E(shortName(sc())) + '</b><small><em class="stateCompact">' + E(summary()) + '</em><em class="stateOrigin">' + E(dateOf(sc())) + '</em><span class="switchHint"> · 切换剧本</span></small></span>' + icon('down');
-    $('#bar').innerHTML = '<div class="brand"><span class="seal">天命</span><h1>剧本工坊</h1></div>' +
-      btn('switch', selected, '', 'switch', 'aria-haspopup="dialog" title="切换、新建或导入剧本"') +
+    $('#bar').innerHTML = '<div class="brand"><span class="seal" aria-hidden="true">天</span><h1><span>天命</span><em>剧本工坊</em></h1></div>' +
+      btn('switch', selected, '', 'switch', 'aria-haspopup="dialog" aria-label="案卷库：切换、新建或导入" title="打开案卷库 · 新建 / 导入"') +
       '<div class="barBtns">'+btn('status',E(summary()),'','saveState','aria-live="polite" title="查看草稿与案卷库状态"') +
       btn('undo', '', 'undo', 'mini', 'aria-label="撤销" title="撤销 · Ctrl+Z" ' + (!state.undoStack.length ? 'disabled' : '')) +
       btn('redo', '', 'redo', 'mini', 'aria-label="重做" title="重做 · Ctrl+Y" ' + (!state.redoStack.length ? 'disabled' : '')) +
@@ -567,13 +603,17 @@
       changedControl || state.dirty ? 'changed' : state.currentProjectId ? 'saved' : 'clean';
   }
   function renderNav() {
-    $('#chapters').innerHTML = '<div class="navName"><i></i>剧本目录<i></i></div><div class="navItems">' +
-      dict.map(([label, , ic], i) => btn('ch:' + i, '<span class="svChapter">'+label+'</span>' + '<span class="folioNo" aria-hidden="true">' + '一二三四五六七八九'[i] + '</span>', ic, i === m ? 'chosen' : '', 'title="' + label + ' · Alt+' + (i + 1) +
-        '" ' + (i === m ? 'aria-current="page"' : ''))).join('') + '</div>' +
-      '<div class="navBottom">'+btn('goalNew','国师目标','fan','svNavGoal') + btn('find', '卷内查找', 'search', '', 'title="查找 · Ctrl+K"') +
-      btn('tools', '工坊与返回', 'menu') + '</div>';
-    $('#mobile').innerHTML = btn('showNav', '章目', 'menu') + btn('showList', listTitle(), group()[2]) + btn('map','舆图','map') +
-      btn('save', '保存', 'save') + btn('check', '校验', 'inspect') + btn('showAI', '国师', 'fan');
+    const chapter=(i,label=dict[i][0])=>btn('ch:'+i,'<span class="folioNo" aria-hidden="true">'+String(i+1).padStart(2,'0')+
+       '</span><span class="svChapter">'+E(label)+'</span>', '',(m===i?'chosen':''),m===i?'aria-current="page"':'');
+    const navGroup=(name,children)=>'<section class="jrNavGroup" aria-label="'+name+'"><p>'+name+'</p>'+children+'</section>';
+    $('#chapters').innerHTML='<div class="jrCollection">'+btn('switch','<span>案卷库</span><small>打开 / 新建</small>','book','jrCollectionBtn')+'</div>'+
+      '<div class="navItems" aria-label="剧本目录">'+navGroup('卷首',chapter(0))+
+      navGroup('构建',chapter(1)+chapter(2)+chapter(3)+chapter(4))+
+      navGroup('推演',chapter(5)+chapter(6)+chapter(7)+chapter(8))+'</div>'+
+      '<div class="navBottom">'+btn('goalNew','国师目标','fan','svNavGoal')+btn('find','查找字段','search','','title="查找 · Ctrl+K"')+
+      btn('tools','编辑工具','menu')+'</div>';
+    $('#mobile').innerHTML = btn('showNav','章目','menu')+btn('showList',listTitle(),group()[2])+btn('map','舆图','map')+
+      btn('save','保存','save')+btn('check','校验','inspect')+btn('showAI','国师','fan');
   }
   // 六幅画只属于天启卷中的六个原始角色，其他同名条目用字章。
   const faceKeys=['char_mp3yvbcaxn5gf','char_mp3yvbcal6op0','char_mp3yvbca4b5xh',
@@ -1086,16 +1126,72 @@
         btn('register:'+(key==='relations'?1:2),key==='relations'?'前往人物簿':'前往势力谱','right','vermilion'):
         btn('add',E(action),'plus','vermilion'))+(m===4?btn('map','打开舆图','map','inkBtn'):'')+'</div></div></div>';
   }
+  // 稳定引用由同一数据解析器解析。快览既不猜归属，也不复制条目。
+  function dossierEdges(){
+    const key=listPath(), p=base();
+    const keys=key==='characters'?[['所属势力','faction']]:key==='factions'?[['首领','leader']]:
+      key==='military.initialTroops'?[['归属势力','faction'],['统帅','commander']]:
+      key==='cities'?[['所属势力','faction']]:p.startsWith('adminHierarchy')?[['属势力','factionName'],['长官','governor']]:[];
+    return keys.map(([label,field])=>{
+      const link=p&&viewTable.describe(p+'.'+field);
+      const found=link&&!link.lock&&!link.multi?links.lookup(link):null;
+      const target=found?.warning?null:links.destination(sc(),link,found?.row);
+      return {label,link,found,target};
+    });
+  }
+  function dossierStrip(){
+    const refs=dossierEdges(), isPerson=listPath()==='characters', isFaction=listPath()==='factions';
+    if(!refs.length&&!isPerson&&!isFaction)return '';
+    return '<div class="jrReferences" aria-label="此条目的跨章关系">'+refs.map(({label,link,found,target},i)=>{
+      const name=found?.warning?scalar(found.raw??link.raw??found.value):found?.row?.title;
+      return '<div class="jrReference"><span class="jrRefKey">'+E(label)+'</span>'+
+        (target?btn('refPeek:'+i,E(name),'right','jrRefName','aria-haspopup="dialog" title="在此快览，不离开档案"'):
+        '<b class="jrRefValue">'+E(name||'待选')+'</b>')+
+        (link&&!link.lock?btn('refChoose:'+i,name?'改选':'选择','','jrRefEdit','aria-label="改选'+E(label)+'" aria-haspopup="dialog"'):'')+'</div>';
+    }).join('')+(isPerson||isFaction?btn('allRefs','何处引用','pin','jrRefMore'):'')+'</div>';
+  }
+  function dossierPeek(i){
+    const edge=dossierEdges()[i];
+    if(!edge?.target)return toast('这条关联已变动，请重新核对。','warn');
+    const {link,found}=edge,x=found.row.source, isFaction=link.kind==='faction',peer=isFaction?'首领':'所属势力';
+    const key=edge.target.path.slice(0,-5), peerPath=key+(isFaction?'.leader':'.faction');
+    const other=viewTable.describe(peerPath);
+    const resolved=other&&!other.lock?links.lookup(other):null;
+    const peerName=resolved?.warning?scalar(resolved.raw??other.raw??resolved.value):resolved?.row?.title;
+    const group=isFaction?'势力':'人物档案';
+    const lines=[['由此打开',E(fullName())+' 的 '+E(edge.label)], [peer,E(peerName||'未填写')],
+      ...(isFaction?[['治所',E(x.capital||x.capitalCity||x.location||'未填写')]]:
+       [['职衔',E(x.officialTitle||x.title||'未填写')],['任地 / 居所',E(x.location||'未填写')]])];
+    dialog('关联快览','<div class="jrPeekHead"><small>'+group+'</small><h3>'+E(found.row.title)+'</h3></div>'+
+      '<dl class="jrPeekDetails">'+lines.map(([label,text],n)=>'<div><dt>'+label+'</dt><dd>'+text+
+      (n===1&&other&&!other.lock?btn('refPeer:'+i,'在此改选'+peer,'','jrRefEdit','aria-haspopup="dialog"'):'')+'</dd></div>').join('')+
+      '</dl><p class="jrPeekNote">查看或更改此处关联，不离开'+E(bucketName())+'。要编辑其余字段，可打开关联条目。</p>'+
+      '<div class="actions">'+btn('close','返回当前档案','','inkBtn')+btn('refGo:'+i,'打开'+group,'right','inkBtn')+'</div>','dossierPeek');
+  }
+  function dossierAction(cmd,i){
+    const x=dossierEdges()[i];
+    if(!x?.link)return toast('没有可选的卷内引用。','warn');
+    if(cmd==='refPeek')return dossierPeek(i);
+    if(cmd==='refChoose')return !x.link.lock&&picker.open(x.link,x.label);
+    if(!x.target)return toast('引用已变动，请重新核对。','warn');
+    if(cmd==='refGo')return inspectBinding(x.target,x.link.path);
+    const faction=x.link.kind==='faction', key=x.target.path.slice(0,-5);
+    const peer=viewTable.describe(key+(faction?'.leader':'.faction'));
+    if(!peer||peer.lock)return toast('此处关联不能无损改选，请用标准档案核对。','warn');
+    return picker.open(peer,x.found.row.title+' 的 '+(faction?'首领':'所属势力'));
+  }
+  function recordStatus(x){
+    const onlyType=persons()?(x.isHistorical===true?'史实人物':x.isHistorical===false?'虚构人物':'人物档案'):listPath()?bucketName():group()[0];
+    const sub=persons()?[x.officialTitle||x.title,x.lifeStage].map(scalar).filter(Boolean).join(' · '):listPath()?rowNote(x):str('era');
+    return {onlyType,sub};
+  }
   function hero() {
-    const x = entry(), portrait = persons() ? faceId(x) : -1;
-    const sub = persons() ? [x.faction,x.title].map(scalar).filter(Boolean).join('　·　') :
-      listPath() ? rowNote(x) : [str('era'),str('role')].filter(Boolean).join('  ·  ');
-    return '<div class="hero ' + (portrait >= 0 ? 'pictured' : '') + '">' +
-      (persons() && portrait<0?'<div class="svMonogram" aria-hidden="true">'+E(glyph(fullName()))+'</div>':'') +
-      (portrait >= 0 ? '<div class="heroFace face p' + portrait + '"></div>' : '') +
-      '<div class="heroTxt"><div class="heroHead">' + tag(sealName()) + '<h2>' + E(fullName()) +
-      '</h2></div><p title="'+E(sub)+'">' + E(sub || (listPath()?bucketName()+' · 第 '+(r+1)+' 条':group()[0])) +
-      '</p></div>' + mini('find','查找字段 · Ctrl+K','search') + '</div>';
+    const x=entry(), portrait=persons()?faceId(x):-1,{onlyType,sub}=recordStatus(x);
+    return '<div class="hero jrRecord '+(portrait>=0?'pictured':'')+'">'+
+      (portrait>=0?'<div class="heroFace face p'+portrait+'"></div>':'')+
+      '<div class="heroTxt"><span class="jrOverline">'+E(onlyType)+'</span><div class="heroHead"><h2>'+E(fullName())+
+      '</h2></div><p '+(!sub||sub===fullName()?'hidden ':'')+'title="'+E(sub)+'">'+E(sub)+'</p></div>'+
+      mini('find','查找字段 · Ctrl+K','search')+'</div>'+dossierStrip();
   }
   // 长名单不要求记住行号。逐项跳转只改变视图，不写入选择或改动数据顺序。
   function groupTools(items) {
@@ -1263,8 +1359,9 @@
     const previous=trail.at(-1);
     const returnButton=previous ? btn('returnEntry',previous.check?'回到校验':previous.audit?'返回核对':previous.changes?'返回改动':previous.references?'返回关联':'回到'+E(previous.chapter),'undo','returnEntry',
       'aria-label="返回'+E(previous.label)+'" title="返回'+E(previous.label)+'"') : btn('audit','字段对照','scroll');
-    const fileLink=folio&&registerView()?'<div class="flFileTrail">'+btn('folioList','返回'+E(listTitle()),'back','flRosterBack')+
-      '<span>'+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
+    const fileLink=folio&&registerView()?'<div class="flFileTrail">'+(previous?btn('returnEntry','返回'+E(previous.label),'back','jrTrailBack'):
+      btn('folioList','回到'+E(listTitle()),'back','flRosterBack'))+
+      '<span>'+E(group()[0])+' <i>/</i> '+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
       (inRegister()?'<div class="svFileActions">'+btn('showAI','请国师拟稿','fan','flFileTool')+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
       folio&&m===0&&!folioHome?'<div class="flFileTrail">'+btn('folioHome','回卷首','back','flRosterBack')+'<span>剧本总览 <i>/</i> '+E(title)+'</span></div>':'';
     $('#work').innerHTML = fileLink + content + '<div class="foot">' + returnButton +
@@ -1399,11 +1496,16 @@
     // 不能在普通输入框失焦时替换正在被按下的“查找”按钮。
     if (old && old.querySelector('h2')) {
       old.querySelector('h2').textContent = fullName();
-      const sub = persons() ? [entry().faction,entry().title].map(scalar).filter(Boolean).join('　·　') :
-        listPath() ? rowNote(entry()) : [str('era'),str('role')].filter(Boolean).join('  ·  ');
-      old.querySelector('p').title=sub;
-      old.querySelector('p').textContent=sub || (listPath()?bucketName()+' · 第 '+(r+1)+' 条':group()[0]);
-      old.querySelector('.stamp').textContent=sealName();
+      const {onlyType,sub}=recordStatus(entry()), note=old.querySelector('p');
+      if(note){note.title=sub;note.textContent=sub;note.hidden=!sub||sub===fullName();}
+      const rubric=old.querySelector('.jrOverline');
+      if(rubric)rubric.textContent=onlyType;
+      const side=$('#work .jrReferences');
+      if(side){
+        viewTable=links.create(sc());
+        const html=dossierStrip();
+        if(html&&side.outerHTML!==html)side.outerHTML=html;
+      }
       const portrait=persons() ? faceId(entry()) : -1;
       const last=old.querySelector('.heroFace');
       if (last && !last.classList.contains('p'+portrait)) last.remove();
@@ -2602,10 +2704,9 @@
       const available=books[id] || window.TM.ScrollSources?.has(id);
       const selected=state.documentOrigin?.key===id && !state.currentProjectId;
       const [period,hook]=detail.split(' · ');
-      return btn('open:'+i,'<span class="thread" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'+
-        '<span class="clothName"><strong>'+E(title.replace('（官方）',''))+'</strong>'+tag(dynasty)+'</span>'+
-        '<span class="clothInfo">'+(available?'<span>'+E(period)+'</span><span>'+E(hook)+'</span>':'请检查原卷文件')+'</span>'+
-        (selected?'<span class="shelfSource">'+icon('check')+'底本</span>':''),'','cloth v'+i+(selected?' selected':''),
+      return btn('open:'+i,icon('book')+'<span><b>'+E(title.replace('（官方）',''))+'</b><small>'+
+        (available?[period,hook].filter(Boolean).map(E).join(' · '):'未找到原卷文件')+
+        '</small></span><em>'+E(selected?'原卷已开':dynasty)+'</em>'+icon('right'),'','shelfOrigin'+(selected?' selected':''),
         available?'':'disabled');
     }).join('');
     const finder=listedProjects.length<2 ? '' : '<label class="finder shelfFind">'+icon('search')+
@@ -2613,19 +2714,17 @@
     const byShelf=local?finder+'<div class="localShelf" id="shelfList">'+local+'</div>'+
       '<div hidden id="shelfNone">找不到匹配的案卷。'+btn('shelfReset','清空筛选','search','')+'</div>':
       '<div class="shelfHelp"><b>还没有存卷</b><p>首次点击「保存」，案卷就会出现在这里。</p></div>';
-    dialog('选卷','<div class="shelfWelcome"><div><small class="supportKicker">工坊 · 卷库</small><h3>从哪里续写？</h3></div>'+
-      '<p>续写本机案卷、从官方底本另起，或开始一份新稿。</p></div>'+
-      '<div class="shelfSpread">'+
-      '<section class="shelfLedger" aria-labelledby="localShelfTitle"><h3 class="shelfHeading" id="localShelfTitle">本机案卷库 '+
-        (local?'<small id="shelfTotal" role="status">'+listedProjects.length+'</small>':'')+'</h3>'+
-        '<p class="shelfCaption">本浏览器内的存卷，按最近修改排列。</p>'+byShelf+'</section>'+
-      '<section class="shelfCanon" aria-labelledby="officialShelfTitle"><h3 class="shelfHeading" id="officialShelfTitle">官方剧本</h3>'+
-      '<p class="shelfCaption">以原卷为底稿，不改官方原卷。</p><div class="volumes">'+volumes+'</div></section></div>'+
-      '<footer class="shelfTray"><div class="shelfActions">'+btn('new','<span><b>新建剧本</b><small>定卷名与开局年份</small></span>','plus','vermilion')+
-      btn('import','<span><b>导入剧本文件</b><small>选择本机 .json 文件</small></span>','into','inkBtn')+'</div>'+
-      '<div class="shelfEnd">'+btn('tools','工坊与返回','menu','')+(canArchive()&&local?btn('archive','轻量备份','out',''):'')+
-      btn('status','存卷说明','help','')+'</div></footer>','shelfDialog');
+    dialog('案卷库','<div class="jrShelfHead"><div class="jrShelfCurrent"><small>当前案卷</small><strong>'+E(shortName(sc()))+'</strong><span>'+
+      E(summary())+'</span></div><div class="shelfActions">'+btn('new','新建剧本','plus','jrPrimaryBtn')+
+      btn('import','导入 JSON','into','jrSecondaryBtn')+'</div></div>'+
+      '<section class="jrShelfGroup" aria-labelledby="localShelfTitle"><h3 id="localShelfTitle">本机案卷 '+
+        (local?'<small id="shelfTotal" role="status">'+listedProjects.length+'</small>':'')+'</h3>'+byShelf+'</section>'+
+      '<section class="jrShelfGroup" aria-labelledby="officialShelfTitle"><h3 id="officialShelfTitle">官方原卷 · 打开后编辑副本</h3>'+
+        '<div class="jrShelfRows">'+volumes+'</div></section>'+
+      '<div class="shelfEnd">'+btn('tools','更多编辑工具','menu','')+(canArchive()&&local?btn('archive','轻量备份','out',''):'')+
+      btn('status','存卷说明','help','')+'</div>','shelfDialog jrShelf');
   }
+
   function tools() {
     dialog('工坊与返回', '<p>' + E(titleOf(sc())) + ' · ' + E(summary()) + '</p>' +
       '<div class="actions">' + btn('classic','专业编辑','book','inkBtn') +
@@ -3295,6 +3394,7 @@
     if (cmd === 'restore' && active && !busy) return restoreField(changedControl);
     if (!active || busy || !booted || !flush()) return;
     if (writer.active()) return writer.command(cmd);
+    if (['refPeek','refChoose','refGo','refPeer'].includes(cmd)) return dossierAction(cmd,i);
     if (cmd.startsWith('read')) return reader.command(cmd,i);
     if (cmd.startsWith('rule')) return ruleAct(cmd,i);
     if (cmd.startsWith('post')) return officeAct(cmd,i);

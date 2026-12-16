@@ -233,7 +233,7 @@
       target.replaceChildren();
       if (!small) {
         const title=document.createElement('h3'),hint=document.createElement('small');
-        title.textContent='国师拟稿';hint.textContent='点章目核对';
+        title.textContent='逐笔核对';hint.textContent='索引';
         title.append(hint);target.append(title);
       }
       for (const {label,text,chosen,key} of entries) {

@@ -11,8 +11,8 @@
     const inside=event=>!!panel && panel.contains(event.target);
     const mounted=()=>!!panel && panel.parentNode===host && !!root.querySelector('slot[name="full-agent"]');
     function header(head) {
-      return head+'<div class="gsNativeBar">'+btn('agentBack','交办','back','gsReturn','title="返回当前条目交办"')+
-        '<b>'+(demo?'预录示范':'整卷委托')+'</b>'+btn('agentSave','保存','save','gsNativeSave','title="保存当前案卷"')+btn('agentMore','高级','down','gsMore','aria-expanded="'+advanced+'"')+'</div>'+
+      return head+'<div class="gsNativeBar">'+btn('agentBack','交办入口','back','gsReturn','title="返回当前条目交办"')+
+        '<b>'+(demo?'本机预录':'范围：整卷')+'</b>'+btn('agentSave','保存案卷','save','gsNativeSave','title="保存当前案卷"')+btn('agentMore','权限与设置','down','gsMore','aria-expanded="'+advanced+'"')+'</div>'+
         '<div class="gsNativeMore"'+(advanced?'':' hidden')+'>'+
           (demo?'':btn('agentSetup','设置','fan','outline'))+btn('agentHistory','改动史','scroll','outline')+
           (demo?'':btn('agentClassic','专业编辑','book','outline'))+'</div>'+
@@ -152,11 +152,11 @@
           !diff.childElementCount || card.querySelector('.gs-diff-toggle')) return;
       const inspect=document.createElement('button');
       inspect.type='button';inspect.className='gs-diff-toggle';
-      inspect.setAttribute('aria-expanded','false');inspect.textContent='看改前改后';
+      inspect.setAttribute('aria-expanded','false');inspect.textContent='逐笔查看改动';
       inspect.addEventListener('click',()=>{
         const open=inspect.getAttribute('aria-expanded')!=='true';
         inspect.setAttribute('aria-expanded',String(open));
-        inspect.textContent=open?'收起对照':'看改前改后';
+        inspect.textContent=open?'收起逐笔改动':'逐笔查看改动';
       });
       diff.before(inspect);
       // 应用会把长折子收成一行。旧滚动位置已无意义，须让作者直接看到撤销与保存结果。

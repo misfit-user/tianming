@@ -353,62 +353,7 @@
 
 
 /* 国师：委托正文与可执行目标并列，窄屏把两种入口放到第一次输入附近。 */
-#sheet[data-folio=counsel] #adviser{background:#17302f;border:none;box-shadow:none;grid-template-columns:minmax(240px,31%) minmax(0,1fr);}
-#sheet #adviser .flDeskTop{background:#173634;border-bottom:1px solid #b2a26b77;padding:8px clamp(14px,2.2vw,38px);min-height:62px;}
-#sheet #adviser .flDeskTitle{gap:17px;}
-#sheet #adviser .flDeskTitle>div{display:flex;flex-direction:row-reverse;align-items:baseline;gap:13px;}
-#sheet #adviser .flDeskTitle>div h2{font:620 24px/1.3 var(--title);letter-spacing:.12em;white-space:nowrap;}
-#sheet #adviser .flDeskTitle small{font:500 14px/1.4 var(--ui);color:#c7cfbf;max-width:25vw;}
-#sheet #adviser .flDeskReturn{border-color:#d0ad7566;padding-right:19px;}
-#sheet #adviser .flDeskActions span{color:#c0cec1;}
-#sheet #adviser .flDeskActions button{min-height:38px;padding:6px 13px;font-size:15px;}
-#sheet #adviser .flDeskActions button.goalNew{display:none;}
-#sheet #adviser .flDocketSide{padding:0 clamp(20px,2.7vw,45px) 22px;overflow:auto;background:
- linear-gradient(165deg,#1b4341ec,#172e2ff8),url("img/r6/loom.svg") center/90px;
- border-right:1px solid #bea56e55;color:#e6e0c6;}
-#sheet #adviser .svMasterArt{height:clamp(140px,27vh,290px);margin-inline:clamp(-45px,-2.7vw,-20px);margin-bottom:21px;
- background:linear-gradient(180deg,#1a343390,transparent 34%,transparent 65%,#193c3a),url("img/scroll-palace.webp") 66% 50%/auto 144% no-repeat;
- mask-image:linear-gradient(transparent,#000 12%,#000 68%,transparent);}
-#sheet #adviser .flDocketSide .svLabel{letter-spacing:.14em;font:500 14px/1.4 var(--kai);color:#e1bd81;}
-#sheet #adviser .flDocketSide h3{font:610 clamp(22px,1.95vw,36px)/1.4 var(--title);letter-spacing:.05em;margin:10px 0 14px;}
-#sheet #adviser .flDocketSide p{font:400 15px/1.8 var(--ui);color:#d1dacc;}
-#sheet #adviser .flDocketSide .goalNew{margin:21px 0 0;}
-#sheet #adviser .flDocketSide .svMargin{margin-top:clamp(24px,6vh,60px);padding-top:19px;border-top:1px solid #c8aa775e;}
-#sheet #adviser .flDocketSide .svMargin b{font:580 17px/1.5 var(--kai);color:#ecce92;}
-#sheet #adviser .flDocketSide .svMargin p{font-size:13px;color:#baccc1;margin-top:7px;}
-#sheet[data-folio=counsel] #adviser .gsScroll{background:linear-gradient(140deg,#172e2ffd,#132629fa),url("img/r6/loom.svg");color:#e9e6d0;padding:clamp(22px,3.6vh,56px) clamp(24px,4.5vw,104px) 25px;}
-#sheet #adviser .gsAssign{padding:0;max-width:850px;}
-#sheet[data-folio=counsel] #adviser .gsAssign .gsTitle{color:#e9d6aa;min-height:88px;padding:0 120px 0 0;margin:0 0 15px;}
-#sheet #adviser .gsAssign .gsTitle h3{font:610 clamp(26px,2.28vw,40px)/1.44 var(--title);letter-spacing:.09em;color:#fff2d6;}
-#sheet #adviser .gsAssign .gsTitle small{max-width:none;letter-spacing:.03em;font-size:14px;color:#c2cfc0;}
-#sheet #adviser .gsAssign .gsTarget{background:#2848446b;padding:7px 13px;border:1px solid #c9b27355;min-height:53px;margin:0 0 14px;}
-#sheet #adviser .gsAssign .gsTarget :is(b,select){font-size:15px;letter-spacing:.02em;}
-#sheet #adviser .gsAssign .gsTarget option{background:#183535;}
-#sheet #adviser .gsAssign .gsPrompt{background:#faf7ec;box-shadow:0 7px 28px #06191449;border:1px solid #c6ae78;padding:clamp(15px,1.5vw,26px);}
-#sheet #adviser .gsAssign #instructions{min-height:clamp(108px,18vh,221px);font-size:17px;line-height:1.8;
- background:repeating-linear-gradient(transparent 0 calc(1.8em - 1px),#b695602f calc(1.8em - 1px) 1.8em);}
-#sheet #adviser .gsAssign .gsPrompt .gsLabel{color:#7e3424;}
-#sheet #adviser .gsAssign .gsTrial:not([hidden]){display:flex;flex-direction:row;align-items:center;gap:19px;padding:18px 0;border-top:0;border-bottom:1px solid #ddc99f44;margin:0;}
-#sheet #adviser .gsAssign .gsTrial .gsTry{white-space:nowrap;flex:none;background:#204b47;color:#fbe5b4;border-color:#d3b17aab;border-radius:1px;}
-#sheet #adviser .gsAssign .gsTrial .gsTry:hover{background:#315d57;}
-#sheet #adviser .gsAssign .gsExamples button,#sheet #adviser .gsAssign .svRelated button{
- min-height:40px;color:#e4d8b3;gap:7px;background:none;border:1px solid #a5a78688;box-shadow:none;padding:5px 13px;
- border-radius:1px;font:500 14px/1.35 var(--ui);
-}
-#sheet #adviser .gsAssign .gsExamples button:hover,#sheet #adviser .svRelated button:hover{background:#ffffff13;}
-.svRelated{display:flex;gap:15px;margin:12px 0 0;flex-wrap:wrap;}
-#sheet #adviser .gsAssign .svRelated button{padding-inline:0;border:none;}
-#sheet #adviser .svRelated svg{width:18px;height:18px;color:#c8ac71;}
-#sheet #adviser .gsAdvanced{border-block-start:1px solid #d4c99c4d;margin-top:7px;}
-#sheet #adviser .gsAdvanced>summary{color:#cabf9c;letter-spacing:.12em;}
-#sheet #adviser .gsGrid :is(button[data-act="adviserMap"],button[data-act="adviserTab:materials"],button[data-act="agent"]){display:none;}
-#sheet[data-folio=counsel] #adviser .gsNativeBar{background:#1e403c;border-bottom:1px solid #b5a87770;padding-inline:clamp(12px,2vw,33px);}
-#sheet #adviser .gsNativeBar b,#sheet #adviser .gsNativeBar button{color:#efe1bc;}
-#sheet[data-folio=counsel] #adviser .gsNativeState,#sheet #adviser .gsNativeNote,#sheet #adviser .gsNativeMore{background:#244a46;color:#f0ddb1;border-color:#bcaa775e;}
-#sheet #adviser .gsNativeMore button{background:#20403e;}
-#sheet[data-folio=counsel] #adviser .gsReviewGap{background:#faead0;color:#752d20;}
-#sheet #adviser .gsReviewGap button{color:#f7edd0;background:var(--ruby);}
-#sheet #adviser .gsProposal{color:#f3e9cd;}
+
 /* 案卷库、编辑对话与目标确认沿用同一纸张。 */
 #sheet #modal{background:#f6f1e4;color:var(--ink);border:1px solid #a69773;border-radius:2px;box-shadow:0 18px 64px #06191669;}
 #sheet #modal::backdrop{background:#071d1da1;backdrop-filter:blur(2px);}
@@ -416,7 +361,7 @@
  border-color:#b59e6c;padding-inline:20px;}
 #sheet #modal .modalTitle h2{letter-spacing:.09em;color:#f8e8be;}
 #sheet #modal .modalTitle button{color:#efdeac;}
-#sheet #modal .inside>.actions{background:#f6f1e4;border-color:var(--rule);}
+#sheet #modal .inside>.actions{background:#f6f4f0;border-color:#dedad3;}
 #sheet #modal button.inkBtn{color:#234b44;background:#fffcf3;border:1px solid #839285;box-shadow:none;}
 #sheet #modal button.inkBtn:hover{color:#7f2b1e;background:#f7efd6;}
 #sheet #modal button.vermilion{background:#973d2a;border:1px solid #822e1e;color:#fff3da;box-shadow:none;}
@@ -428,7 +373,7 @@
 #sheet #modal.goalDialog .goalFields .field{margin:0;color:#24473d;}
 #sheet #modal.goalDialog input{background:#fffefa;color:#2b423b;border:1px solid #adb29e;border-radius:2px;box-shadow:none;}
 #sheet #modal.goalDialog input:focus-visible{outline-color:#1d6258;}
-.goalRequest{font:560 17px/1.7 var(--kai);background:#e2e8d9;border-left:3px solid #34665e;padding:11px 15px;margin:11px 0;}
+.goalRequest{font:560 17px/1.7 var(--kai);background:#f5efe9;border-left:3px solid #9c5346;padding:11px 15px;margin:11px 0;}
 .goalTerms{margin:15px 0 0;}
 .goalTerms b{font:600 16px/1.35 var(--kai);color:#863b29;}
 .goalTerms p{font-size:13px;margin-top:4px;}
@@ -482,4 +427,3 @@
 @media(forced-colors:active){
  #sheet *{forced-color-adjust:auto;}
 }
-

@@ -294,3 +294,118 @@
 
 .gsNativeNote {max-height:15vh;overflow:auto;overflow-wrap:anywhere;}
 .gsNativeNote button {text-decoration:underline;text-underline-offset:3px;color:#f2cc86;min-height:32px;padding-inline:7px;font-size:14px;}
+
+/* R9 shadow-root 国师外壳。窄范围覆盖案侧布局，不改舆图或卷首页。 */
+#sheet[data-folio=counsel] #adviser {
+  --r9-paper:#faf8f3;--r9-ground:#f3efe7;--r9-rule:#d9d0c3;--r9-ink:#282421;--r9-faint:#65564a;--r9-verm:#963a2d;
+  background:var(--r9-paper);color:var(--r9-ink);
+}
+#sheet[data-folio=counsel] #adviser .r9DeskTop{
+  background:var(--r9-paper)!important;color:var(--r9-ink)!important;border:0;border-bottom:1px solid var(--r9-rule);
+  box-shadow:none;padding-block:7px;min-height:58px;
+}
+#sheet[data-folio=counsel] #adviser .r9DeskTop :is(.flDeskTitle small,.flDeskReturn,.r9Route) {
+  color:var(--r9-faint)!important;
+}
+#sheet[data-folio=counsel] #adviser .r9DeskTop .flDeskReturn{border-color:var(--r9-rule);}
+#sheet[data-folio=counsel] #adviser .r9DeskTop .flDeskTitle h2{
+  color:var(--r9-ink)!important;font-size:23px;letter-spacing:.045em;white-space:nowrap;
+}
+#sheet[data-folio=counsel] #adviser .r9DeskTop .flDeskTitle h2 span{
+  color:var(--r9-verm);font:550 12px/1.6 var(--ui);margin-left:8px;letter-spacing:.03em;
+}
+#sheet[data-folio=counsel] #adviser :is(.r9DeskTop,.r9LocalAside) .goalNew{
+  color:#fff9f2;background:var(--r9-verm);border:1px solid var(--r9-verm);box-shadow:none;text-shadow:none;border-radius:2px;
+}
+#sheet[data-folio=counsel] #adviser .r9DeskTop .outline{color:var(--r9-ink)!important;background:none;border-color:var(--r9-rule);}
+#sheet[data-folio=counsel] #adviser .gsNativeBar{
+  color:var(--r9-faint)!important;background:var(--r9-ground)!important;border-color:var(--r9-rule)!important;
+  min-height:42px;box-shadow:none;border-radius:0;
+}
+#sheet[data-folio=counsel] #adviser .gsNativeBar :is(button,b){color:var(--r9-ink)!important;box-shadow:none;text-shadow:none;}
+#sheet[data-folio=counsel] #adviser .gsNativeBar button{background:none!important;border:1px solid var(--r9-rule);border-radius:2px;}
+#sheet[data-folio=counsel] #adviser :is(.gsNativeNote,.gsNativeState,.gsNativeMore,.gsReviewGap){
+  color:var(--r9-ink)!important;background:var(--r9-ground)!important;border-color:var(--r9-rule)!important;
+}
+#sheet[data-folio=counsel] #adviser :is(.gsNativeNote,.gsNativeState,.gsNativeMore,.gsReviewGap) button{
+  color:var(--r9-verm)!important;background:none!important;
+}
+#sheet[data-folio=counsel] #adviser .r9LocalAside{
+  background:var(--r9-ground)!important;color:var(--r9-ink);border:0;border-inline-end:1px solid var(--r9-rule);
+  box-shadow:none;align-self:stretch;
+}
+#sheet[data-folio=counsel] #adviser .r9LocalAside .r9Marginalia{
+  display:flex;align-items:center;gap:10px;color:var(--r9-verm);margin-bottom:16px;
+}
+#sheet[data-folio=counsel] #adviser .r9LocalAside .r9Marginalia>span{
+  border-block:1px solid currentColor;font:650 26px/1.45 var(--title);width:38px;text-align:center;
+}
+#sheet[data-folio=counsel] #adviser .r9LocalAside .r9Marginalia small{color:var(--r9-faint);font:600 11px/1.45 var(--ui);letter-spacing:.1em;}
+#sheet[data-folio=counsel] #adviser .r9LocalAside :is(h3,dd){color:var(--r9-ink)!important;}
+#sheet[data-folio=counsel] #adviser .r9LocalAside :is(p,dt){color:var(--r9-faint)!important;}
+#sheet[data-folio=counsel] #adviser .r9LocalAside dl{
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 10px;border-block:1px solid var(--r9-rule);padding:12px 0;
+}
+#sheet[data-folio=counsel] #adviser .r9LocalAside dl dd{margin:0;overflow-wrap:anywhere;}
+#sheet[data-folio=counsel] #adviser .r9LocalAside .r9SideNote{font-size:12px!important;}
+#sheet[data-folio=counsel] #adviser .gsAssign{
+  background:var(--r9-paper)!important;color:var(--r9-ink);border-color:var(--r9-rule)!important;box-shadow:none;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign :is(.gsTitle h3,.gsTitle small,.gsTarget b,.gsTarget strong,.gsLabel,.gsAdvanced summary,.gsAdvanced p,.gsRunStrip p){
+  color:var(--r9-ink)!important;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign :is(.gsPrompt,.gsAdvanced,.gsTarget,.gsTrial,.gsRunStrip){
+  background:none!important;border-color:var(--r9-rule)!important;box-shadow:none;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign :is(textarea,select){
+  border-color:var(--r9-rule)!important;color:var(--r9-ink)!important;background:#fdfbf7!important;box-shadow:none;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign textarea::placeholder{color:var(--r9-faint)!important;}
+#sheet[data-folio=counsel] #adviser .gsAssign :is(.gsExamples,.svRelated,.gsGrid,.gsAdvanced,.gsTrial,.gsRunStrip) button{
+  border-color:var(--r9-rule)!important;box-shadow:none;text-shadow:none;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign :is(.gsExamples,.svRelated,.gsGrid,.gsAdvanced) button{
+  color:var(--r9-ink)!important;background:var(--r9-ground)!important;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign .gsSeal{
+  color:var(--r9-verm);background:none!important;border-color:var(--r9-verm);box-shadow:none;
+}
+@media(max-width:730px){
+  #sheet[data-folio=counsel] #adviser .r9DeskTop .flDeskTitle h2{font-size:21px;}
+  #sheet[data-folio=counsel] #adviser .r9DeskTop .flDeskTitle h2 span,
+  #sheet[data-folio=counsel] #adviser .r9LocalAside :is(.r9Marginalia,dl,.r9SideNote){display:none;}
+  #sheet[data-folio=counsel] #adviser .r9DeskTop .r9Route{font-size:11px;white-space:nowrap;}
+}
+#sheet[data-folio=counsel] #adviser .gsScroll{
+  background:var(--r9-paper)!important;box-shadow:none;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign .gsTitle{
+  background:none!important;border:0!important;box-shadow:none!important;min-height:0!important;
+  padding:4px 0 14px!important;margin:0 0 9px!important;border-bottom:1px solid var(--r9-rule)!important;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign .gsTitle::before,
+#sheet[data-folio=counsel] #adviser .gsAssign .gsTitle::after{content:none!important;}
+#sheet[data-folio=counsel] #adviser .gsAssign .gsTitle small{
+  display:block;max-width:none!important;font:450 14px/1.65 var(--ui);color:var(--r9-faint)!important;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign .gsPrompt:focus-within{
+  outline:1px solid var(--r9-verm)!important;outline-offset:0!important;box-shadow:none!important;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign .svRelated{
+  display:flex;flex-wrap:wrap;gap:7px 11px;margin:11px 0;padding:0 0 5px;
+}
+#sheet[data-folio=counsel] #adviser .gsAssign .svRelated button{
+  display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 9px;white-space:nowrap;
+  border:1px solid var(--r9-rule);border-radius:2px;font:500 13px/1.45 var(--ui);
+}
+#sheet[data-folio=counsel] #adviser .gsAssign .svRelated button svg{width:15px;height:15px;}
+#sheet[data-folio=counsel] #adviser .gsAssign .gsAdvanced{border-top:1px solid var(--r9-rule)!important;}
+#sheet[data-folio=counsel] #adviser .gsAssign .gsTrial small{color:var(--r9-faint)!important;}
+@media(max-width:440px){
+  #sheet[data-folio=counsel] #adviser .gsNativeBar{
+    grid-template-columns:auto minmax(0,1fr) auto;gap:6px;padding-inline:6px;
+  }
+  #sheet[data-folio=counsel] #adviser .gsNativeBar b{display:none;}
+  #sheet[data-folio=counsel] #adviser .gsNativeBar button{min-height:39px;}
+  #sheet[data-folio=counsel] #adviser .gsNativeBar .gsNativeSave{justify-self:end;}
+}

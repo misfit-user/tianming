@@ -264,7 +264,50 @@ function memMatchesLive(targetGM) {
   if (memCharKey(targetGM) !== memCharKey(live)) return false;
   return true;
 }
+// An opening memorial can have an explicit addressee without being a public
+// referee source. Check the existing scenario and current record without
+// repairing indices, naming other recipients, opening a write or marking read.
+function namedOpeningMemorial(id) {
+  const g = w.GM, a = w.TM?.Referee?.Pending?.playerSeat?.(g);
+  if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
+      !/^[A-Za-z0-9_.:/-]{1,200}$/.test(id)) return false;
+  const mine = a.a, org = a.f;
+  const one = (xs, filter) => {
+    const rows = Array.isArray(xs) ? xs.filter(x => x && filter(x)) : [];
+    return rows.length === 1 ? rows[0] : null;
+  };
+  const current = one(g.memorials, x => x.id === id);
+  const scenario = one(w.P?.scenarios, sc => sc.id === g.sid);
+  const source = one(scenario?.memorials, x => x.id === id);
+  if (!current || !source || current._sid !== g.sid || current.turn !== 1 ||
+      current.status !== 'pending' || source.turn != null && source.turn !== 1 ||
+      source.status != null && source.status !== 'pending' ||
+      current.to !== mine.name || source.to !== mine.name ||
+      !mine.name || /^(陛下|皇帝|天子|君上|玩家|有司)$/.test(mine.name) ||
+      one(g.chars, ch => ch.name === mine.name) !== mine) return false;
+  const sender = one(g.chars, ch => ch.name === source.from);
+  if (!sender || sender === mine || typeof sender.id !== 'string' || !sender.id ||
+      one(g.chars, ch => ch.id === sender.id) !== sender || !w.TM.PoliticalActions.live(sender) ||
+      sender.factionId !== org.id || sender.faction && ![org.id,org.name].includes(sender.faction) ||
+      sender.factionName && sender.factionName !== org.name) return false;
+  function sameRoute(x) {
+    return x.from === sender.name && !x._invalidPresenter && !x._taskReportId && !x._remoteFrom &&
+      !['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret','screened','_screened'].some(k => x[k]) &&
+      x.public !== false && [x.visibility,x.access,x.accessPolicy,x.audience].every(v => v == null || v === 'public') &&
+      [x.toId,x.recipientId].every(v => v == null || v === mine.id) &&
+      [x.fromId,x.senderId].every(v => v == null || v === sender.id) &&
+      [x.factionId,x.organizationId].every(v => v == null || v === org.id) &&
+      ![x.knownTo,x.recipientIds,x.audienceIds,x.visibleTo].some(v => v != null &&
+        (!Array.isArray(v) || !v.includes(mine.id)));
+  }
+  return sameRoute(source) && sameRoute(current) && typeof source.content === 'string' &&
+    !!source.content && source.content === current.content &&
+    (source.title || '') === (current.title || '') && (source.subjectLine || '') === (current.subjectLine || '');
+}
 const docket = {
+  namedOpeningOriginal(id) {
+    return perspective().previewing === false && !rehearse()?.partition?.() && namedOpeningMemorial(id);
+  },
   draft(id) {
     if (id == null) return null;
     const by = readMemStore().byChar[memCharKey()];

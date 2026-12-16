@@ -76,4 +76,58 @@ let threw = false;
 try { ctx._approveMemorial('gone'); } catch (e) { threw = true; }
 assert(!threw, '④ 对已移除奏疏批复不抛错(优雅 no-op·待重渲清理)');
 
+// A named opening document is material for the actual current recipient only;
+// the label does not stage a decision, discover another person's item, or mark read.
+ctx.TM={Referee:{Writes:{}}};
+for(const f of ['tm-seat.js','tm-political-actions.js','tm-referee-pending.js']){
+ vm.runInContext(fs.readFileSync(path.join(ROOT,f),'utf8'),ctx,{filename:f});
+}
+const draft={id:'initial-petition',turn:1,to:'在位者',from:'本朝具名呈者',title:'合成首折',content:'合成首折正文',status:'pending'};
+const named={id:'head',name:'在位者',factionId:'court',faction:'朝廷',isPlayer:true,alive:true};
+const sender={id:'author',name:draft.from,factionId:'court',faction:'朝廷',alive:true};
+const other={id:'other',name:'另一任者',factionId:'court',faction:'朝廷',alive:true};
+const faction={id:'court',name:'朝廷',isPlayer:true,leaderId:named.id,leader:named.name};
+const scene={id:'sc-fixed-test',memorials:[draft]};
+const m={...draft,_sid:scene.id};
+Object.assign(G,{running:true,turn:1,sid:scene.id,playerCharacterId:named.id,playerInfo:{characterId:named.id,factionId:faction.id},
+ chars:[named,sender,other],facs:[faction],memorials:[m]});
+ctx.P.scenarios=[scene];
+ctx.bus={on(){},emit(){}};
+ctx.select={perspective(as){return {previewing:!!as};}};
+const source=fs.readFileSync(path.join(ROOT,'ui/adapter/game.js'),'utf8').split('export const game =')[0].replace(/^import .*$/gm,'');
+const app=vm.runInContext('(()=>{'+source+'\nreturn {docket,setViewAs};})()',ctx,{filename:'actual-ui-game-adapter'});
+const proof=()=>app.docket.namedOpeningOriginal(draft.id);
+const original=JSON.stringify([G,ctx.P]);
+assert(proof(),'⑤ existing named opening document is independently proved on the true current seat');
+assert(JSON.stringify([G,ctx.P])===original,'⑥ projection does not mark read, mutate indices, or change the original standing/book');
+for(const [label,patch,undo] of [
+ ['no supplied ordinal',()=>{},()=>{}],
+ ['holding not pending',()=>m.status='pending_review',()=>m.status='pending'],
+ ['missing source ID',()=>ctx.P.scenarios=[],()=>ctx.P.scenarios=[scene]],
+ ['duplicate registry',()=>ctx.P.scenarios.push(scene),()=>ctx.P.scenarios.pop()],
+ ['duplicate live ID',()=>G.memorials.push({...m}),()=>G.memorials.pop()],
+ ['duplicate sender name',()=>G.chars.push({...sender,id:'wrong'}),()=>G.chars.pop()],
+ ['wrong world',()=>m._sid='other',()=>m._sid=scene.id],
+ ['changed actual text',()=>m.content='different',()=>m.content=draft.content],
+ ['contradictory privacy',()=>Object.assign(m,{public:true,visibility:'secret'}),()=>{delete m.visibility;delete m.public;}],
+ ['original was restricted',()=>draft.private=true,()=>delete draft.private],
+ ['legacy secrecy alias',()=>m.isPrivate=true,()=>delete m.isPrivate],
+ ['other declared organization',()=>m.organizationId='elsewhere',()=>delete m.organizationId],
+ ['title only, not recipient',()=>m.to=draft.to='陛下',()=>m.to=draft.to=named.name],
+ ['contradictory receiving ID',()=>m.toId=other.id,()=>delete m.toId],
+ ['wrong original sender ID',()=>draft.fromId=other.id,()=>delete draft.fromId],
+ ['sender turned other faction',()=>sender.factionId='other',()=>sender.factionId=faction.id],
+ ['office turned over',()=>Object.assign(faction,{leaderId:other.id,leader:other.name}),()=>Object.assign(faction,{leaderId:named.id,leader:named.name})],
+ ['retired holder',()=>named._retired=true,()=>delete named._retired],
+ ['unknown ordinary role',()=>named.factionId='other',()=>named.factionId=faction.id],
+ ['borrowed viewpoint',()=>app.setViewAs(other.id),()=>app.setViewAs(null)],
+ ['isolated rehearsal',()=>ctx.TM.Referee.Rehearsal={partition:()=>true},()=>delete ctx.TM.Referee.Rehearsal],
+]){
+ if(label==='no supplied ordinal'){assert(!app.docket.namedOpeningOriginal(0),label);continue;}
+ patch();assert(!proof(),label);undo();assert(proof(),'recover a currently valid source after '+label);
+}
+ctx.GM=JSON.parse(JSON.stringify(G));
+assert(proof(),'⑦ original named document and current seat survive ordinary JSON save shape without additional access grants');
+assert(!G.memorials[0]._playerRead && G.memorials[0].status==='pending','⑧ read-only proof leaves the existing disposition path untouched');
+
 console.log('\nPASS · ' + A + ' assertions');

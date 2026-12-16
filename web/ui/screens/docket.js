@@ -99,7 +99,9 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       hdrUrg.hidden = !m.urgent;
       hdrType.textContent = m.type || '';
       hdrType.hidden = !m.type;
-      hdrNote.textContent = [m.reliability === 'low' ? '存疑' : m.reliability === 'medium' ? '待证' : '', m.remoteFrom ? '驿递自' + m.remoteFrom : ''].filter(Boolean).join(' · ');
+      const namedOpening = game.docket.namedOpeningOriginal?.(m.id) === true;
+      hdrNote.textContent = [namedOpening ? '开卷具名原折' : '',
+        m.reliability === 'low' ? '存疑' : m.reliability === 'medium' ? '待证' : '', m.remoteFrom ? '驿递自' + m.remoteFrom : ''].filter(Boolean).join(' · ');
       hdrNote.hidden = !hdrNote.textContent;
       hdrDate.textContent = m.date || '';
       subject.textContent = m.title || '';
@@ -109,6 +111,9 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       const v = d.verdicts.find(([k]) => k === m.status);
       mark.textContent = v && m.status !== 'pending' ? v[1] : '';
       mark.hidden = !mark.textContent;
+    } else {
+      hdrNote.textContent = '';
+      hdrNote.hidden = true;
     }
     renderWho(m);
     layoutPages();

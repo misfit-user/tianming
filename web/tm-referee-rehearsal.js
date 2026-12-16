@@ -117,7 +117,10 @@
     if(!st.ready)return st;
     const ticket={};
     turnLeases.set(ticket,{session,turn:session.g.turn});
-    return {...st,ticket};
+    // 此结果只供当前玩家的确认卷展示；不随回合许可、案单、模型或存档发出。
+    let appointment='unverified';
+    try{appointment=R.Pending.appointmentPreflight(session.g);}catch(_){/* read-only evidence may be incomplete */}
+    return {...st,ticket,appointment};
   }
   async function run(ticket,{onCommitted}={}){
     const check=turnLeases.get(ticket);turnLeases.delete(ticket);

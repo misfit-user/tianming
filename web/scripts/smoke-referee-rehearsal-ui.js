@@ -57,21 +57,25 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve;
+  let visible=false,requests=0,advances=0,cancels=0,resolve,appointment='no-proven-authority';
   const ticket={};
   const game={on,refereeTrial:{
-    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket};},
+    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket,appointment};},
     advance(t){assert.equal(t,ticket);advances++;return new Promise(r=>{resolve=r;});},
     cancel(){cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
   visible=true;
   assert.equal(open(game),true);assert.equal(advances,0);
+  const ownLine=find(sheets.at(-1).opts.content,x=>x.tag==='p').at(-1);
+  assert.match(ownLine.textContent,/未查到本位有可核验的原任命权.*不接真人送审/);
   sheets.at(-1).close('dismiss');
   await Promise.resolve();
   assert.equal(advances,0,'closing a real confirmation never opens a transaction');
-  open(game);
+  appointment='scope-and-vacancy';open(game);
   const consent=sheets.at(-1);
+  assert.match(find(consent.opts.content,x=>x.tag==='p').at(-1).textContent,/辖内实缺.*尚未核人选.*不任命/);
+  assert.equal(consent.opts.actions.length,1,'the only action is still the ordinary rehearsal confirmation');
   const action=consent.opts.actions[0].onclick;
   const done=action({close:consent.close});
   action({close:consent.close});

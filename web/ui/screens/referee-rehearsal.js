@@ -7,10 +7,17 @@ export function openRehearsalTurn(game,refresh=()=>{}){
   const port=game.refereeTrial;
   if(!port?.isWorld())return false;
   const prep=port.request();
+  const appointment={
+    unverified:'本位的原任职或官册尚不能核定。',
+    'no-proven-authority':'未查到本位有可核验的原任命权。',
+    'no-proven-vacancy':'本位有原任命权，但未查到辖内适用的正式空缺。',
+    'scope-and-vacancy':'已核到本位原任命权及辖内实缺；尚未核人选。'
+  }[prep.appointment];
   const body=h('div.referee-rehearsal',
     h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
     h('p','核对原案、回执和史记后才提交本回合；公开史不展示限知细账。不会改走普通推演。'),
-    prep.ready?null:h('p',prep.reason||'此时不能启动。'));
+    prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
+      :h('p',prep.reason||'此时不能启动。'));
   let confirmed=false,stopAsked=false,dialog,off=[];
   const screen=()=>{
     const stop=h('button',{type:'button',onclick:()=>{

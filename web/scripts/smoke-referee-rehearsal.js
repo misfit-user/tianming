@@ -128,7 +128,7 @@ async function originalPort(){
   assert.equal((await R.Turn.start()).state,'blocked');
   const before=JSON.stringify(g);
   const pick=B.request();
-  assert(pick.ready&&pick.ticket);assert.equal(JSON.stringify(g),before);assert.equal(factoryCalls,0);
+  assert(pick.ready&&pick.ticket);assert.equal(pick.appointment,'no-proven-authority');assert.equal(JSON.stringify(g),before);assert.equal(factoryCalls,0);
   g._savedEdictDrafts={xinglu:'保留此稿'};
   assert.equal((await B.run(pick.ticket)).state,'blocked');assert.equal(g._savedEdictDrafts.xinglu,'保留此稿');
   delete g._savedEdictDrafts;
@@ -140,6 +140,7 @@ async function originalPort(){
   const stale=B.request();
   c.GM=JSON.parse(persisted);c._tmLoadGen=1;B.changed();
   assert.equal(B.isWorld(),false);assert.equal((await B.run(stale.ticket)).state,'blocked');
+  assert.equal(B.request().appointment,undefined,'loaded saves acquire no aptitude display or eligibility');
   assert.equal(R.Turn.readiness(c.GM,c.P,false).ok,false);
   assert.equal(R.Turn.readiness(c.GM,{...c.P,conf:{agentModeEnabled:true}},true).ok,false);
 }

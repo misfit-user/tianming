@@ -368,9 +368,25 @@
     const row=rows[0];
     return {row,value:text(row.id),originalText:text(raw),geographic:true};
   }
+  // Only start-of-game postings. A death flag does not invalidate old
+  // written titles, genealogies, events or already recorded appointments.
+  function assignmentRole(link) {
+    if(link?.kind!=='person')return '';
+    if(link.key==='commander'&&/^military\.initialTroops\.\d+$/.test(link.group))return '统帅';
+    if(['holder','additionalHolders'].includes(link.key)&&
+      /^officeTree\.\d+(?:\.subs\.\d+)*(?:\.positions\.\d+)?$/.test(link.group))return '任职者';
+    return '';
+  }
+  function isDeceased(row) {
+    // Use the same start-state check as the game's own identity picker.
+    const alive=global.TM.StartContracts?.isAlive;
+    return !!row?.source&&(alive?!alive(row.source):row.source.alive===false);
+  }
   function unavailable(link, row) {
     const {table,storedId,ids,owner,key} = link;
     if (link.lock) return link.lock;
+    const role=assignmentRole(link);
+    if(role&&isDeceased(row))return '此人在本卷开局时已殁，不能新选为'+role+'。';
     if (key==='linkedFaction' && (storedId ? table.byName.get(text(row.id)) : table.byId.get(text(row.name)))?.some(v=>v!==row))
       return '此标记既是编号又是其他势力的名称';
     if (link.legacy) {
@@ -988,5 +1004,5 @@
     }
     return {checked,issues:extra.concat(issues),outside,roster:roster.length};
   }
-  global.TM.ScrollLinks = {recordNames,officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
+  global.TM.ScrollLinks = {recordNames,officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, assignmentRole, isDeceased, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
 })(window);

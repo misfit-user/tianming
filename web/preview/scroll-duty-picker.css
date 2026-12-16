@@ -1,0 +1,103 @@
+/* Nomination desk: reference candidates and the unsaved decision stay in view
+   together. Scoped to actual opening assignments; map and library unaffected. */
+#sheet[data-tm-layout=desktop] #modal.linkDialog.r20DutyPicker[open]:not(.placeMode,.linkAdding) {
+  width:min(760px,95vw);max-width:min(760px,95vw);max-height:calc(100dvh - 110px);
+}
+#sheet #modal.r20DutyPicker .r20DutyScope {
+  display:flex;gap:9px 12px;align-items:baseline;flex-wrap:wrap;
+  margin-bottom:14px;padding:8px 2px 11px;border-bottom:1px solid var(--ed-rule,#cbb9a5);
+  color:var(--ed-muted,#68564a);font:530 12px/1.5 var(--ed-sans,system-ui);
+}
+#sheet #modal.r20DutyPicker .r20DutyScope>span:first-child {color:var(--ed-sign,#84392d);font-weight:710}
+#sheet #modal.r20DutyPicker .r20DutyScope strong {color:var(--ed-text,#32271f);font-size:15px}
+#sheet #modal.r20DutyPicker .r20DutyScope>span:last-child {margin-inline-start:auto}
+#sheet #modal.r20DutyPicker .r20DutyGrid {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(224px,34%);
+  gap:16px;min-width:0;height:clamp(271px,calc(100dvh - 325px),368px);
+}
+#sheet #modal.r20DutyPicker .r20DutyCatalog {
+  min-width:0;min-height:0;display:grid;grid-template-rows:auto auto minmax(0,1fr);
+}
+#sheet #modal.r20DutyPicker .r20DutyTools {
+  display:flex;align-items:center;gap:8px;min-width:0;padding:0;margin:0;
+}
+#sheet #modal.r20DutyPicker .r20DutyTools .finder {
+  flex:1 1 62%;min-width:0;max-width:none;margin:0;
+}
+#sheet #modal.r20DutyPicker .r20DutyTools #linkScope {
+  min-width:110px;width:auto;max-width:38%;flex:0 0 auto;margin:0;
+}
+#sheet #modal.r20DutyPicker .r20DutyMeta {
+  display:flex;min-width:0;justify-content:space-between;align-items:center;gap:4px;
+  padding:6px 0 5px;border-bottom:1px solid var(--ed-rule,#cbb9a5);
+  min-height:33px;color:var(--ed-muted,#68564a);font:530 12px/1.45 var(--ed-sans,system-ui);
+}
+#sheet #modal.r20DutyPicker .r20DutyToggle {
+  min-height:27px;border:0;background:transparent;color:var(--ed-muted,#68564a);
+  padding-inline:5px;font:inherit;text-align:center;
+}
+#sheet #modal.r20DutyPicker .r20DutyToggle[aria-pressed=true] {
+  background:#eaded0;color:var(--ed-sign,#84392d);
+}
+#sheet[data-tm-layout=desktop] #modal.r20DutyPicker[open]:not(.placeMode,.linkAdding) #linkRows {
+  height:100%;max-height:none;min-height:0;overflow-y:auto;padding:1px 3px 1px 1px;margin:0;
+  overscroll-behavior:contain;
+}
+#sheet #modal.r20DutyPicker .linkRow {margin:0;padding-inline:8px}
+#sheet #modal.r20DutyPicker .linkRow:disabled {opacity:.78;cursor:not-allowed}
+#sheet #modal.r20DutyPicker .linkRow:disabled .orphanNote {color:#6f3329}
+#sheet #modal.r20DutyPicker .r20DutyCurrent {
+  display:inline;font:600 11px/1.2 var(--ed-sans,system-ui);font-style:normal;color:#6d5b47;
+  margin-inline-start:4px;white-space:nowrap;
+}
+#sheet #modal.r20DutyPicker #linkRows .linkBlank {
+  height:100%;min-height:140px;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  color:var(--ed-muted,#68564a);padding:18px 9px;gap:6px;
+}
+#sheet #modal.r20DutyPicker #linkRows .linkBlank :is(b,p) {margin:0}
+#sheet #modal.r20DutyPicker .r20DutyReview {
+  min-width:0;overflow:auto;border-inline-start:1px solid #cbb8a2;
+  background:#eee4d6;border-radius:2px;padding:12px 13px 8px;
+}
+#sheet #modal.linkDialog.r20DutyPicker #linkChosen {
+  padding:0;display:block;margin:0;background:transparent;border:0;
+  max-height:none;overflow:visible;min-width:0;
+}
+#sheet #modal.r20DutyPicker #linkChosen>section {
+  padding:0 1px 11px;margin:0 0 11px;border-bottom:1px solid #cbb8a2;min-width:0;
+}
+#sheet #modal.r20DutyPicker #linkChosen h3 {
+  margin:0 0 8px;color:var(--ed-muted,#68564a);font:690 12px/1.35 var(--ed-sans,system-ui);
+}
+#sheet #modal.r20DutyPicker #linkChosen[data-pending=true] .r20DutyNext h3 {
+  color:var(--ed-sign,#84392d);
+}
+#sheet #modal.r20DutyPicker .r20DutyPerson {
+  display:flex;gap:7px;align-items:start;min-width:0;
+}
+#sheet #modal.r20DutyPicker .r20DutyPerson :is(strong,small) {display:block;white-space:normal;overflow-wrap:anywhere;}
+#sheet #modal.r20DutyPicker .r20DutyPerson strong {
+  color:var(--ed-text,#32271f);font:620 16px/1.3 var(--ed-serif,serif);margin:0 0 4px;
+}
+#sheet #modal.r20DutyPicker .r20DutyPerson small,
+#sheet #modal.r20DutyPicker .r20Unfilled {
+  color:var(--ed-muted,#68564a);font:500 12px/1.48 var(--ed-sans,system-ui);margin:0;
+}
+#sheet #modal.r20DutyPicker .r20DutyLookup {display:flex;flex-wrap:wrap;gap:3px 5px;margin-top:7px}
+#sheet #modal.r20DutyPicker .r20DutyLookup button {min-height:25px;margin:0}
+#sheet #modal.r20DutyPicker .r20DutyStaged {display:block;margin-top:6px;color:var(--ed-sign,#84392d);font-size:11px}
+#sheet #modal.r20DutyPicker .r18BindingDetails {max-width:none;margin:0}
+#sheet #modal.r20DutyPicker .r20DutyActions {
+  display:flex;justify-content:space-between;align-items:center;gap:4px 12px;margin:12px 0 0;padding:9px 0 0;
+  border-top:1px solid #cbb8a2;
+}
+#sheet #modal.r20DutyPicker .r20DutyActions>div {display:flex;align-items:center;gap:7px}
+#sheet #modal.r20DutyPicker .r20DutyActions :is(.r20DutyAdd,.r20DutyNone) {
+  min-height:32px;white-space:nowrap;border:0;background:transparent;color:var(--ed-muted,#68564a);font-size:12px;
+}
+#sheet #modal.r20DutyPicker .r20DutyActions :is(.r20DutyAdd,.r20DutyNone):not(:disabled):hover {
+  color:var(--ed-sign,#84392d);background:#eaded0;
+}
+#sheet #modal.r20DutyPicker.linkAdding :is(.r20DutyScope,.r20DutyGrid,.r20DutyActions) {
+  display:none;
+}

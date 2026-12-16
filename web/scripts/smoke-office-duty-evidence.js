@@ -125,10 +125,14 @@ function request(c, actor, extra = {}, human = false) {
     const src=fs.readFileSync(path.join(__dirname,'../ui',name+'.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
     return vm.runInContext('(()=>{'+src+String.fromCharCode(10)+'return {'+exports+'};})()',c,{filename:name});
   }
-  const event=new Map(), elements=[];
+  const event=new Map(), elements=[], sheets=[];
   let previewing=false;
   Object.assign(c,{
     h(tag,props,...children){const node={tag,props,children,hidden:false,textContent:'',classList:{add(){},remove(){}},addEventListener(){}};elements.push(node);return node;},
+    juan(opts){
+      const j={opts,closing:false,close(reason){if(j.closing)return;j.closing=true;opts.onClosing?.(reason);}};
+      sheets.push(j);return j;
+    },
     replaceChildren(){}, qianzi(){return {setValue(){}};}, bus:{emit(){}}, num:n=>n,
   });
   const O=loadUi('adapter/offices','COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation');
@@ -136,7 +140,7 @@ function request(c, actor, extra = {}, human = false) {
   const raw=O.ownPublicTransferRequests;
   O.ownPublicTransferRequests=()=>{reads++;return raw();};
   const view=loadUi('screens/offices','createOffices').createOffices({
-    root:{append(){}},game:{offices:O,perspective:()=>({previewing}),on:(e,f)=>event.set(e,f)},profile:()=>({})
+    root:{append(){}},game:{offices:O,perspective:()=>({previewing}),on:(e,f)=>event.set(e,f),act:ledger},profile:()=>({})
   });
   const badge=elements.find(el=>el.props?.role==='status');
   assert(badge.hidden);
@@ -158,6 +162,23 @@ function request(c, actor, extra = {}, human = false) {
   for(let i=0;i<12&&!raw().paidReceipts;i++)advance(c);
   event.get('game:changed')();
   assert.match(badge.textContent,/1件已收可核实付凭据，可能只拨了部分/);
+  const ack=elements.find(el=>el.children?.includes('确认收到实付回执'));
+  const saved=JSON.stringify(c.GM);
+  assert(!ack.hidden);
+  ack.props.onclick();
+  let ask=sheets.at(-1);
+  ask.close('dismiss');ask.opts.actions[0].onclick({close:ask.close});
+  assert.equal(JSON.stringify(c.GM),saved,'dismiss and lingering confirmation do nothing');
+  ack.props.onclick();ask=sheets.at(-1);
+  previewing=true;event.get('view:changed')();previewing=false;event.get('view:changed')();
+  ask.opts.actions[0].onclick({close:ask.close});
+  assert.equal(JSON.stringify(c.GM),saved,'old confirmation does not revive on return from observation');
+  ack.props.onclick();ask=sheets.at(-1);
+  ask.opts.actions[0].onclick({close:ask.close});ask.opts.actions[0].onclick({close:ask.close});
+  const ownerPlan = c.GM._npcPlans.find(p=>p.actorId==='p');
+  assert.equal(ownerPlan.messages.filter(m=>m.kind==='feedback').length,1);
+  assert.equal(ownerPlan.messages.at(-1).status,'in_transit','the acknowledgement itself still has to travel');
+  assert.equal(c.GM._publicTreasuryTransfers.filter(r=>r.id.startsWith('local-duty:'+ownerPlan.id+':')).length,1);
   for(const name of ['game:left','game:entered']){
     event.get(name)();assert(badge.hidden);assert.equal(badge.textContent,'');view.show();
   }
@@ -175,7 +196,7 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   const progress=c.TM.NPC.ActionLedger.playerOfficeRequestProgress;
   const plan=()=>c.GM._npcPlans.find(x=>x.id===r.planId);
   const reply=()=>plan().messages.find(x=>x.kind==='response');
-  const waiting={submitted:1,accepted:0,conditional:0,deferred:0,rejected:0,paidReceipts:0};
+  const waiting={submitted:1,accepted:0,conditional:0,deferred:0,rejected:0,paidReceipts:0,canAcknowledge:0};
   const compare=(data)=>assert.deepEqual(JSON.parse(JSON.stringify(progress())),data);
   compare(waiting);
   advance(c);advance(c);
@@ -250,6 +271,42 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   }
   c.GM.officeTree[0].publicTreasury.money.stock=60;
   assert.equal(status().paidReceipts,1,'a later physical balance is not asked to replay the original subtraction');
+  const L=c.TM.NPC.ActionLedger;
+  for(const change of [
+    ()=>{c.GM.turn++;},
+    ()=>{c.GM=JSON.parse(JSON.stringify(c.GM));},
+    ()=>{plan().knowledge.p.lastMessageId='wrong-receipt';},
+    ()=>{plan().revision++;},
+    ()=>{c.GM._endTurnCommitPending=true;},
+    ()=>{c.GM.playerCharacterId='b';c.GM.playerInfo.characterId='b';},
+    ()=>{c.TM.Referee={Rehearsal:{partition:()=>true}};},
+  ]){
+    const token=L.offerOfficeReceiptAcknowledgement();assert(token);change();
+    const state=JSON.stringify(c.GM);
+    assert.equal(L.acknowledgeOfficeReceipt(token),null);
+    assert.equal(JSON.stringify(c.GM),state);
+    c.GM=JSON.parse(saved);delete c.TM.Referee;
+    assert.equal(L.acknowledgeOfficeReceipt(token),null,'old offer is never revived');
+  }
+  assert.equal(L.acknowledgeOfficeReceipt({}),null);
+  const valid=L.offerOfficeReceiptAcknowledgement();
+  assert.equal(L.acknowledgeOfficeReceipt(valid),'sent');
+  assert.equal(L.acknowledgeOfficeReceipt(valid),null);
+  assert.equal(L.offerOfficeReceiptAcknowledgement(),null);
+  assert.equal(plan().messages.filter(m=>m.kind==='feedback').length,1);
+  c.GM=JSON.parse(JSON.stringify(c.GM));
+  assert.equal(L.offerOfficeReceiptAcknowledgement(),null,'resuming cannot acknowledge the already-sent original feedback twice');
+  assert.equal(c.GM._publicTreasuryTransfers.length,1);
+}
+{
+  const c=world(), player=c.actor('p','两件都已到的原请求人',{isPlayer:true});
+  c.GM.playerCharacterId=player.id;c.GM.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  const L=c.TM.NPC.ActionLedger;
+  for(const id of ['two-requests-a','two-requests-b'])assert.equal(request(c,player,{actionId:id},true).outcome,'submitted');
+  for(let i=0;i<18&&L.playerOfficeRequestProgress().canAcknowledge!==2;i++)advance(c);
+  assert.equal(L.playerOfficeRequestProgress().canAcknowledge,2);
+  assert.equal(L.offerOfficeReceiptAcknowledgement(),null,'do not pick a plan by display order');
 }
 {
   const c=world(), player=c.actor('p','无官本位申请者',{isPlayer:true});

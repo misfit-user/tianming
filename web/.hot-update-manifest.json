@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "fb8fdd0608f0b4b85c441850fc3c2818c1894d7362910781b6564715a52b26c4",
-      "size": 69836
+      "sha256": "60c9df50269e6b61ab3fab5951eccdaddc24932abf9f9cf73e24b6a6d4aca207",
+      "size": 72335
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f55a1f7a298522fc00229d7c173889cee8d265685cbe894e851b3025cbcede1f",
+      "sha256": "2fbc32402aa04f5597c83607e3d90ccb38563f406681a5848fa58239354a5a1b",
       "size": 180100
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "2577189ade35f1dda0b4cf5ec2a366e4c3fbc93eefe0ae0f4753387215687cc8",
-      "size": 34197
+      "sha256": "9d739a494f152917d9989f2c977b7a407ea0504adbc2eaf9196ad4f7451b7a4c",
+      "size": 35258
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7436,8 +7436,8 @@
     },
     {
       "path": "ui/screens/offices.js",
-      "sha256": "00f6b2e6c8323de6274029af94d33ae5c2a41772d1a13a398ae5251e942a543a",
-      "size": 14865
+      "sha256": "0a03af138078e2c92ac1366446d366b6a039e77e171e84e7928d7f4faa58b2bc",
+      "size": 16005
     },
     {
       "path": "ui/screens/presenter.js",

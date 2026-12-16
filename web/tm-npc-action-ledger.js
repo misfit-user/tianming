@@ -519,7 +519,7 @@
     });
     return byId;
   }
-  function receivedOfficePayment(p, actor, g, accrual, indexed, original) {
+  function receivedOfficePayment(p, actor, g, accrual, indexed, original, requiredDelivery) {
     var messages = officeReceiptIndex(p.messages);
     var steps = officeReceiptIndex(p.steps);
     function onlyRef(k, refs) {
@@ -534,7 +534,7 @@
       if (!step || step.kind !== 'public_transfer' || !Number.isSafeInteger(step.turn) ||
           step.turn < original.deliveredTurn || step.turn >= g.turn) return false;
       var op = onlyRef('public_transfer',step.operationRefs), delivery = onlyRef('npc_message',step.operationRefs);
-      if (!op || !delivery || op.id !== step.id+':perform') return false;
+      if (!op || !delivery || op.id !== step.id+':perform' || requiredDelivery && delivery.id !== requiredDelivery) return false;
       var message = messages.get(delivery.id), sign = onlyRef('public_transfer',message?.data?.operationRefs);
       if (!message || message.kind !== 'delivery' || message.status !== 'delivered' || message.sourceId !== p.id ||
           message.fromId !== p.targetId || message.toId !== actor.id || message.sentTurn !== step.turn ||
@@ -568,8 +568,8 @@
       return oneFlow(value.debits,spec.fromAccount) && oneFlow(value.credits,spec.toAccount);
     });
   }
-  function playerOfficeRequestProgress() {
-    var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0 };
+  function scanPlayerOfficeRequests(onOpenReceipt) {
+    var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0, canAcknowledge: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
     if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
     var plans = _arr(g._npcPlans), seen = new Map(), treasury = null;
@@ -598,14 +598,55 @@
           if (stage) out[stage]++;
           if (_arr(p.steps).length) {
             treasury = treasury || officeReceiptIndex(g._publicTreasuryTransfers);
-            if (receivedOfficePayment(p, actor, g, st.receipts, treasury, m)) out.paidReceipts++;
+            if (receivedOfficePayment(p, actor, g, st.receipts, treasury, m)) {
+              out.paidReceipts++;
+              var known = p.knowledge[actor.id], last = known?.lastMessageId;
+              if (!g.busy && !g._endTurnBusy && !g._endTurnCommitPending && !g._loadHydrationPending &&
+                  p.status === 'awaiting_feedback' && !p.cancelRequested && p.nextActorId === actor.id &&
+                  Number.isSafeInteger(p.nextTurn) && p.nextTurn <= g.turn && known?.stage === 'awaiting_feedback' &&
+                  Number.isSafeInteger(p.revision) && p.revision >= 1 &&
+                  Number.isSafeInteger(p.termsVersion) && p.termsVersion >= 1 &&
+                  safeId(last) && receivedOfficePayment(p,actor,g,st.receipts,treasury,m,last)) {
+                out.canAcknowledge++;
+                onOpenReceipt?.(actor,p,last);
+              }
+            }
           }
         }
       }
     });
     return out;
   }
-  function playerOfficeRequestCount() { return playerOfficeRequestProgress().submitted; }
+  function playerOfficeRequestProgress() { return scanPlayerOfficeRequests(); }
+  function playerOfficeRequestCount() { return scanPlayerOfficeRequests().submitted; }
+
+  var officeAcknowledgements = new WeakMap();
+  function acknowledgeableOfficeReceipt() {
+    if (TM.Referee?.Rehearsal?.partition?.()) return null;
+    var choice = null;
+    var report = scanPlayerOfficeRequests(function(actor,plan,messageId){
+      choice = { actor:actor, plan:plan, messageId:messageId, revision:plan.revision, termsVersion:plan.termsVersion };
+    });
+    return report.canAcknowledge === 1 ? choice : null;
+  }
+  function offerOfficeReceiptAcknowledgement() {
+    var choice = acknowledgeableOfficeReceipt();
+    if (!choice) return null;
+    var token = Object.freeze({});
+    officeAcknowledgements.set(token,{ choice:choice, lease:capture() });
+    return token;
+  }
+  function acknowledgeOfficeReceipt(token) {
+    var entry = officeAcknowledgements.get(token);
+    officeAcknowledgements.delete(token);
+    if (!entry || !current(entry.lease)) return null;
+    var next = acknowledgeableOfficeReceipt(), old = entry.choice;
+    if (!next || next.actor !== old.actor || next.plan !== old.plan || next.messageId !== old.messageId ||
+        next.revision !== old.revision || next.termsVersion !== old.termsVersion) return null;
+    var sent = playerRespond(next.plan.id,'ack','已收到本次实付回执；不作足额或满意确认。',
+      { expectedRevision:next.revision, termsVersion:next.termsVersion });
+    return sent?.outcome === 'completed' ? 'sent' : null;
+  }
 
   function verifyEvidence(ref,d,actor,g,before) {
     if(!ref||!ref.kind)return false;
@@ -984,6 +1025,7 @@
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, planView: planView, playerRespond: playerRespond,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
+    offerOfficeReceiptAcknowledgement: offerOfficeReceiptAcknowledgement, acknowledgeOfficeReceipt: acknowledgeOfficeReceipt,
     state: state,
     migrate: migrate,
     prepare: prepare,

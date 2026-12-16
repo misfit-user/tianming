@@ -16,7 +16,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   let court = 'central';
   let group = 'all';
   let picked = null;           // 选中的衙署路径
-  let opened = false;
+  let opened = false, receiptAsk = null;
 
   const sum = h('small');
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
@@ -27,7 +27,9 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   const readiness = h('small', { role: 'status' });
   const prep = h('div.of-groups', h('button.q-yapai', { type:'button', onclick: checkPreparation }, '核对公库请示'), readiness);
   prep.hidden = true;
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, prep, h('div.of-courts', courts), groupBox, deptList);
+  const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
+  acknowledge.hidden = true;
+  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, h('div.of-courts', courts), groupBox, deptList);
   const right = h('section.ce-leaf.right.of-right');
   const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
   const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
@@ -53,11 +55,27 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     };
     readiness.textContent = Object.hasOwn(notes,status) ? notes[status] : '当前本位或账册不能核对。';
   }
+  function confirmReceipt() {
+    if (!opened || !prepareHere() || receiptAsk || acknowledge.hidden) return;
+    const token = game.act?.offerOfficeReceiptAcknowledgement?.();
+    if (!token) { renderRequests(true); return; }
+    const body = h('p', '只告诉原承办人，这张实付回执已经收到。不确认足额或满意，也不会再拨款。');
+    const ask = juan({ title:'确认收悉？', width:'30rem', content:body,
+      onClosing() { receiptAsk = null; replaceChildren(body); },
+      actions:[{label:'确认收悉',onclick:({close})=>{
+        if (receiptAsk !== ask || ask.closing || !opened || !prepareHere()) return;
+        close('ok');
+        if (game.act?.acknowledgeOfficeReceipt?.(token) === 'sent' && opened && prepareHere()) toast('收悉回复已递出。');
+      }}] });
+    receiptAsk = ask;
+  }
   function renderRequests(show) {
+    if (receiptAsk) receiptAsk.close('changed');
     prep.hidden = !show || !prepareHere();
     readiness.textContent = '';
     const data = show && game.perspective?.()?.previewing === false ? O.ownPublicTransferRequests?.() : null;
     const n = data?.submitted;
+    acknowledge.hidden = !show || !prepareHere() || data?.canAcknowledge !== 1;
     requestCount.hidden = !n;
     const replies = data ? [['accepted','受理'],['conditional','有条件'],['deferred','暂缓'],['rejected','退回']]
       .flatMap(([key,label]) => data[key] ? [`${label}${num(data[key])}件`] : []) : [];

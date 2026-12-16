@@ -102,6 +102,21 @@ function appointmentPreflight(){
   post.powers.appointment=false;pure('no-proven-authority');post.powers.appointment=true;
   c.fa.officeTree[0].enabled=false;pure('no-proven-authority');delete c.fa.officeTree[0].enabled;
   post.expiresTurn=g.turn;pure('no-proven-authority');delete post.expiresTurn;
+  for(const [field,val] of [['disabled',true],['status','disabled'],['status','destroyed'],['expiresTurn',g.turn],['expiresTurn',String(g.turn+1)]]){
+    for(const ref of [c.fa.officeTree[0],post]){
+      ref[field]=val;pure('no-proven-authority');delete ref[field];
+    }
+  }
+  const from=c.fa.officeTree[0], targetDept={id:'target-dept',name:'另署',positions:[vacancy]};
+  from.positions.pop();c.fa.officeTree.push(targetDept);
+  post.authorityScope={departmentIds:[targetDept.id]};
+  pure('scope-and-vacancy');
+  for(const ref of [targetDept,vacancy]){
+    ref.disabled=true;pure('no-proven-vacancy');delete ref.disabled;
+    ref.status='destroyed';pure('no-proven-vacancy');delete ref.status;
+    ref.expiresTurn=g.turn;pure('no-proven-vacancy');delete ref.expiresTurn;
+  }
+  c.fa.officeTree.pop();from.positions.push(vacancy);delete post.authorityScope;
   vacancy.private=true;pure('no-proven-vacancy');delete vacancy.private;
   vacancy.treasuryBinding={role:'custodian',accountRefs:['region:甲州']};pure('no-proven-vacancy');delete vacancy.treasuryBinding;
   vacancy.vacantByRule=true;pure('no-proven-vacancy');delete vacancy.vacantByRule;

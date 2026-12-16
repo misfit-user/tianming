@@ -247,10 +247,14 @@
     const live=playerSeat(g),H=TM.OfficeHolderState,O=TM.FactionOffices,P=TM.PoliticalActions;
     if(!live||!H||!O||!TM.PublicTreasury||!publicEntity(live.f)||!affiliated(live.a,live.f))return 'unverified';
     const {a,f}=live,organizationId=f.id;
+    // This is a proof of a current grant, stricter than legacy writes to old ledgers.
+    const usable=row=>openSeat(row.pos,row.node,f)&&[row.pos,row.node].every(x=>
+      x.disabled!==true&&!['disabled','destroyed'].includes(x.status)&&
+      (x.expiresTurn==null||Number.isSafeInteger(x.expiresTurn)&&g.turn<x.expiresTurn));
     const grants=[];
     for(const x of H.activeAssignments(g,a,{organizationId})){
       const positionId=x.pos.id,appointmentId=x.appointmentId;
-      if(x.delegated||!line(positionId,512)||!line(appointmentId,512)||!openSeat(x.pos,x.node,f)||
+      if(x.delegated||!line(positionId,512)||!line(appointmentId,512)||!usable(x)||
           H.positions(g,{positionId}).length!==1)continue;
       const seat=readSeat(g,f,positionId);
       if(!seat||seat.status!=='occupied'||seat.holders.length!==1||seat.delegates.length||
@@ -265,7 +269,7 @@
     return group.positions.some(seat=>{
       if(!line(seat.positionId,512))return false;
       const subject=vacantPosition(g,f,seat.positionId,seat);
-      return subject&&!!P.authority(a,grants[0],'appointment',subject,g);
+      return subject&&usable(subject)&&!!P.authority(a,grants[0],'appointment',subject,g);
     })?'scope-and-vacancy':'no-proven-vacancy';
   }
   function noOfficeAppointment(g,p,id){

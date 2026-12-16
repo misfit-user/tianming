@@ -6,6 +6,22 @@
     let session = null;
     const str = v => v == null ? '' : String(v);
     const pageSize = 50;
+    const exactOffice=link=>link?.kind==='office'&&!link.multi&&!link.suggest&&(link.officeBinding||link.idOnly);
+    const sameOfficeName=(link,row)=>(link.table.byName.get(row.name)?.length||0)>1;
+    function officeHolder(seat){
+      return seat?.holder?(seat.holderUnverified?'原记 '+seat.holder+'（待核对）':'现任 '+seat.holder)+
+        (seat.hasOtherHolders?' 等':'') : seat?.holderUnverified?'任职编号待核对':seat?.hasOtherHolders?'有其他任职者':'未登记现任';
+    }
+    function officeLabel(link,row) {
+      if(!row?.seat)return '';
+      const o=row.seat,duplicate=sameOfficeName(link,row);
+      return [o.department,officeHolder(o),duplicate&&o.slot?'原册第 '+o.slot+' 席':''].filter(Boolean).join(' · ');
+    }
+    function officeSummary(link,row){
+      let info=officeLabel(link,row);
+      if(!info)return '';
+      return '<small>'+E(info)+'</small>';
+    }
     function field(link, label, index, primary=false) {
       if (!link || link.suggest && !link.table.rows.length) return '';
       const attrs = 'aria-haspopup="dialog" data-ref-path="' + E(link.path) + '" ';
@@ -25,8 +41,13 @@
       const note = count ? link.multi ? count+' 项旧值待核对' : found[0].warning :
         retired?link.multi?retired+' 名当前任职者已殁':'当前登记者在本卷开局时已殁':'';
       const hint = label+'：'+caption+(note?' · '+note:'')+'，从'+link.label+'中选择';
-      return btn(action,'<span>'+E(caption)+'</span>'+icon('down'),'',
-        'linkPick' + (!captions.length ? ' empty':'') + (note ? ' orphan':''),attrs+(primary?'id="primary-'+index+'" ':'')+'title="'+E(hint)+'" aria-label="'+E(hint)+'"') +
+      const office=exactOffice(link)&&!note&&found[0]?.row;
+      const longHint=office?hint+'；'+officeLabel(link,office):hint;
+      const display=office?'<span class="r21OfficeField"><span>'+E(caption)+'</span>'+officeSummary(link,office)+'</span>':
+        '<span>'+E(caption)+'</span>';
+      return btn(action,display+icon('down'),'',
+        'linkPick' + (office?' r21OfficePickField':'') + (!captions.length ? ' empty':'') + (note ? ' orphan':''),attrs+
+        (primary?'id="primary-'+index+'" ':'')+'title="'+E(longHint)+'" aria-label="'+E(longHint)+'"') +
         (note ? '<small class="orphanNote">'+E(note)+' · 已保留</small>':'');
     }
     function canMap(link) {
@@ -104,7 +125,29 @@
       session.addPath=!onSelect && create?.quickPath(sc(),link);
       session.affinity=links.affinity(sc(),link);
       session.origin=session.affinity?.item;
+      session.office=exactOffice(link)&&!onSelect;
       session.duty=!link.multi&&!onSelect?links.assignmentRole(link):'';
+      if(session.office){
+        const subject=str(link.owner.name||link.owner.title||label);
+        const format=link.qualified?'按官署／官名保存':'按唯一官位编号保存';
+        const clearable=!link.required&&!(link.storedId&&typeof link.raw==='number')&&
+          !link.ids.some(key=>typeof link.owner[key]==='number');
+        dialog(label+' · 选择官位','<div class="r20DutyScope"><span>'+E(link.officeBinding?'辖区绑定':'精确引用')+'</span>'+
+          '<strong>'+E(subject)+'</strong><span>'+E(format)+'，不会给人物另授官职</span></div>'+
+          '<div class="r20DutyGrid"><section class="r20DutyCatalog" aria-label="检索和选择官位">'+
+          '<div class="linkTools r20DutyTools"><label class="finder">'+icon('search')+
+          '<input type="search" autofocus autocomplete="off" id="linkSearch" aria-label="检索官位" aria-controls="linkRows" placeholder="官名、官署、任职者或任地"></label>'+
+          filter+'</div><div class="r20DutyMeta"><span id="linkCount" role="status"></span>'+
+          '<span class="r21OfficeMode">'+E(link.qualified?'沿用官署／官名':'精确匹配官位')+'</span></div>'+
+          '<div id="linkRows" role="group" aria-label="候选官位"></div></section>'+
+          '<aside class="r20DutyReview" aria-label="官位绑定核对"><div id="linkChosen" aria-live="polite"></div></aside></div>'+
+          '<div class="linkActions r20DutyActions"><span>'+ (clearable?
+            btn('linkClear',link.officeBinding?'清空明确绑定':'清空引用','','r20DutyNone','title="'+
+              (link.officeBinding?'只清除这条关联，不等于免职':'不改变官位或人物档案')+'"'):'')+
+          '</span><div>'+btn('close','取消','','inkBtn')+btn('linkApply','应用关联','check','vermilion','disabled')+'</div></div>',
+          'linkDialog r20DutyPicker r21OfficePicker');
+        renderRows(true);renderChosen();return;
+      }
       if(session.duty) {
         const dead=link.table.rows.reduce((n,r)=>n+Number(links.isDeceased(r)),0);
         const subject=str(link.owner.name||link.owner.title||label);
@@ -175,8 +218,8 @@
         tokens.every(q=>row.search.includes(q)) &&
         (!s.duty||s.withRetired||!links.isDeceased(row)||matchExact(row)));
       const preferred=s.affinity?.key;
-      if (preferred || tokens.length || s.duty) {
-        const first=s.duty&&!tokens.length?s.original[0]?.row:null;
+      if (preferred || tokens.length || s.duty || s.office) {
+        const first=(s.duty||s.office)&&!tokens.length?s.original[0]?.row:null;
         const rank=r=>(first===r?18:0)+(matchExact(r)?8:0)+
           (preferred&&r.scope?.key===preferred?4:0)+(r.source.alive===false?0:1);
         rows.sort((a,b)=>rank(b)-rank(a));
@@ -188,15 +231,30 @@
       const prefer=s.affinity, record=s.original[0]?.row;
       const offscreen=!s.link.multi&&record&&!rows.slice(0,s.limit).includes(record);
       const scoped=prefer && !s.scope && rows.some(row=>row.scope?.key===prefer.key);
-      $('#linkCount').textContent=(s.duty?rows.length+' 位'+(scoped?' · 同势力优先':''):
+      const duplicated=s.office&&s.query.trim()&&rows.some(r=>sameOfficeName(s.link,r));
+      $('#linkCount').textContent=(s.office?rows.length+' 席'+(duplicated?' · 有同名官位，按现任与官署区分':''):
+        s.duty?rows.length+' 位'+(scoped?' · 同势力优先':''):
         rows.length+' / '+s.link.table.rows.length+' 项'+(scoped?' · 优先 '+prefer.title+(prefer.duplicate?'（'+prefer.item.id+'）':''):'')+
         (offscreen?' · 现有对象不在本页':''));
       const retired=$('#modal [data-act="linkRetired"]');
       if(retired){retired.setAttribute('aria-pressed',String(s.withRetired));
         retired.textContent=(s.withRetired?'隐藏已殁':'显示已殁')+'（'+s.dead+'）';}
       area.innerHTML = rows.slice(0,s.limit).map(row => {
-        const chosen = selected(row.index)>=0, reason = links.unavailable(s.link,row);
-        const duplicate=s.link.table.byName.get(row.name)?.length>1;
+        const chosen = selected(row.index)>=0;
+        const duplicate=sameOfficeName(s.link,row);
+        let reason=links.unavailable(s.link,row);
+        if(s.office&&row.seat){
+          const seat=row.seat, current=s.original[0]?.row===row;
+          if(reason==='官署与官名不唯一')reason='本格按官署与官名保存，不能安全地区分这两席。';
+          return btn('linkPick:'+row.index,'<span class="r21OfficeChoice"><span class="r21OfficeTitle"><b>'+E(row.title)+'</b>'+
+            (current?'<em>当前</em>':duplicate?'<em>同名</em>':'')+'</span>'+
+            '<span class="r21OfficeIncumbent"><strong>'+E(officeHolder(seat))+'</strong>'+
+            (duplicate&&seat.slot?'<span>原册第 '+seat.slot+' 席</span>':'')+'</span>'+
+            '<small>'+E([seat.department,seat.rank,seat.place?'任地 '+seat.place:''].filter(Boolean).join(' · '))+'</small>'+
+            (reason?'<small class="orphanNote">'+E(reason)+'</small>':'')+'</span>'+
+            (chosen?icon('check'):'<i class="pickMark" aria-hidden="true"></i>'),'','linkRow r21OfficeRow'+(chosen?' sel':''),
+            'data-index="'+row.index+'" aria-pressed="'+chosen+'" '+(reason?'disabled':''));
+        }
         const sub = [row.detail, duplicate||!row.name?(str(row.id)||'名单第 '+(row.index+1)+' 项'):''].filter(Boolean).join('  ·  ');
         const current=s.duty&&s.original[0]?.row===row;
         const description=s.link.kind==='trait' || s.link.kind==='system' ? str(row.source.desc || row.source.description || '').slice(0,80) : '';
@@ -209,7 +267,8 @@
           'data-index="'+row.index+'" aria-pressed="'+chosen+'" '+(reason?'disabled':''));
       }).join('') + (rows.length>s.limit ? btn('linkMore','继续显示（余 '+(rows.length-s.limit)+' 项）','down','linkMore') : '') ||
         '<div class="linkBlank">'+(s.link.table.rows.length ?
-          (s.duty?'<b>没有符合条件的人物</b><p>试试姓名中的一两个字、表字，或切换所属势力。</p>':'没有符合条件的'+s.link.label+'。')+
+          (s.office?'<b>没有符合条件的官位</b><p>可以直接搜任职者，也可搜官名或官署。</p>':
+            s.duty?'<b>没有符合条件的人物</b><p>试试姓名中的一两个字、表字，或切换所属势力。</p>':'没有符合条件的'+s.link.label+'。')+
           btn('linkReset','清除筛选','','inkBtn') :
           '卷中暂无'+s.link.label+'。'+(s.addPath?'':'请先在相应章目添加。'))+
         (!s.duty&&s.addPath?btn('linkNew','补录'+s.link.label,'plus','inkBtn'):'')+'</div>';
@@ -217,6 +276,32 @@
     }
     function renderChosen() {
       const s = session;
+      if(s.office){
+        const old=s.original[0],next=s.picked[0],panel=$('#linkChosen');
+        const block=(entry,empty)=>{
+          if(!entry)return '<p class="r20Unfilled">'+empty+'</p>';
+          if(entry.warning||!entry.row?.seat)return '<p class="r20Unfilled">'+E(entry.warning||'未找到原官位')+
+            '，仍保留原记录。</p>';
+          const row=entry.row,o=row.seat;
+          const facts=[['官署',o.department],['身份',officeHolder(o)],['品秩',o.rank],
+            ['任地',o.place|| (o.placeUnverified?'待核对':'')],['区分',sameOfficeName(s.link,row)&&o.slot?'原册第 '+o.slot+' 席':'']];
+          const key=s.link.qualified?row.qualified:row.id;
+          return '<div class="r21OfficeFacts"><strong>'+E(row.title)+'</strong><dl>'+
+            facts.filter(x=>x[1]).map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+E(value)+'</dd></div>').join('')+
+            '</dl>'+(o.conflictingName?'<small>原任职称谓与编号所指人物不同。</small>':'')+
+            (key?'<details class="r18BindingDetails"><summary>核对保存值</summary><code>'+E(key)+'</code></details>':'')+'</div>';
+        };
+        panel.dataset.pending=String(s.touched);
+        panel.innerHTML='<section><h3>当前绑定</h3>'+block(old,'未设置明确官位')+
+          (s.target&&!s.touched?'<div class="r20DutyLookup">'+btn('linkInspect','查看原官位','','linkInspect')+'</div>':'')+
+          '</section><section class="r20DutyNext"><h3>拟绑定官位</h3>'+
+          (s.touched?block(next,s.link.officeBinding?'只移除明确关联，仍可能按原官衔匹配，不等于免职。':'移除这一格的关联。'):
+            '<p class="r20Unfilled">点击左侧官位，先核对是哪一席。</p>')+
+          (s.touched?'<small class="r20DutyStaged">尚未写入</small>':'')+'</section>';
+        const clear=$('#modal [data-act="linkClear"]');if(clear)clear.disabled=!s.picked.length;
+        $('#modal [data-act="linkApply"]').disabled=!s.touched;
+        return;
+      }
       if(s.duty) {
         const old=s.original[0], next=s.picked[0];
         const person=(entry,blank)=>{
@@ -346,12 +431,12 @@
       else if (cmd==='linkClear') s.picked=[];
       else return;
       const original=s.original[0];
-      s.touched=!s.duty||!!original?.warning||s.picked[0]?.row?.source!==original?.row?.source;
+      s.touched=!(s.duty||s.office)||!!original?.warning||s.picked[0]?.row?.source!==original?.row?.source;
       mark();
       renderRows(false);
       renderChosen();
       if (cmd==='linkPick') {
-        if (s.link.multi||s.duty&&!s.touched) $('#linkRows [data-index="'+index+'"]')?.focus({preventScroll:true});
+        if (s.link.multi||(s.duty||s.office)&&!s.touched) $('#linkRows [data-index="'+index+'"]')?.focus({preventScroll:true});
         else $('#modal [data-act="linkApply"]').focus({preventScroll:true});
       } else if (cmd==='linkRemove' && s.picked.length) $$('#linkChosen button')[Math.min(index,s.picked.length-1)]?.focus();
       else if (s.map) s.map.svg.focus({preventScroll:true});

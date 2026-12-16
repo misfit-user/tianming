@@ -756,7 +756,7 @@
   const supportCss=document.createElement('link');
   supportCss.rel='stylesheet';supportCss.href='scroll-support.css?v=workshop-r16';
   root.append(supportCss);
-  const dutyCss=document.createElement('link');dutyCss.rel='stylesheet';dutyCss.href='scroll-duty-picker.css?v=workshop-r20';root.append(dutyCss);
+  const dutyCss=document.createElement('link');dutyCss.rel='stylesheet';dutyCss.href='scroll-duty-picker.css?v=workshop-r21-office';root.append(dutyCss);
   const shanhai=document.createElement('link');
   shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r9';root.append(shanhai);
   const journal=document.createElement('link');

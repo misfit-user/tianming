@@ -15,8 +15,8 @@
     if (!node || typeof node !== 'object') return [];
     const where = [parent, text(node.name)].filter(Boolean).join(' / ');
     const subject = has(node.factionId) || has(node.faction || node.factionName) ? node : inherited;
-    return (includeNodes ? [{node, where:parent, subject:inherited}] : arr(node.positions).map(row =>
-      ({node:row, where, department:text(node.name), subject})))
+    return (includeNodes ? [{node, where:parent, subject:inherited}] : arr(node.positions).map((row,positionIndex) =>
+      ({node:row, where, department:text(node.name), subject, positionIndex})))
       .concat(offices(node.subs, includeNodes, where, subject));
   });
   function sources(sc, kind, owner) {
@@ -93,6 +93,13 @@
     const nested = kind === 'office' || kind === 'department';
     const cityRows=kind==='seat'?new Set(arr(sc.cities)):null;
     const resolver=factionResolver(sc);
+    // These are display indexes only. The editor's existing storage contract
+    // (ID, qualified officer name, or free-text title) is deliberately unchanged.
+    const officePeople=new Map(), officePlaces=new Map();
+    if(kind==='office'){
+      for(const item of arr(sc.characters))add(officePeople,item?.id,item);
+      for(const item of arr(sources(sc,'region')))add(officePlaces,item?.id,item);
+    }
     for (const v of arr(sources(sc, kind, owner))) {
       const obj = nested ? v.node : v;
       if (!obj || typeof obj !== 'object' || !has(obj.name) && !has(obj.id)) continue;
@@ -113,9 +120,23 @@
         obj.alive === false ? '已殁' : '',...context].map(text).filter(Boolean);
       const detail = [...new Set(parts)].join(' · ');
       const qualified = kind === 'office' && v.department && name ? v.department+'/'+name : '';
+      let seat;
+      if(kind==='office'){
+        const holders=officePeople.get(text(obj.holderId)), regions=officePlaces.get(text(obj.regionId));
+        const rawHolder=text(obj.holder), rawPlace=text(obj.regionName);
+        const named=holders?.length===1?text(holders[0].name):rawHolder;
+        seat={
+          department:v.where||v.department, directDepartment:v.department, place:regions?.length===1?text(regions[0].name):rawPlace,
+          placeUnverified:has(obj.regionId)&&regions?.length!==1&&!rawPlace,
+          holder:named, holderUnverified:has(obj.holderId)&&holders?.length!==1,
+          conflictingName:!!rawHolder&&!!named&&rawHolder!==named,
+          slot:Number.isInteger(v.positionIndex)?v.positionIndex+1:0, rank:text(obj.rank),
+          hasOtherHolders:arr(obj.additionalHolders).length>0||arr(obj.actualHolders).length>0
+        };
+      }
       const row = {name, id, qualified, title:name || text(id), detail, faction, scope, index:rows.length,
-        source:obj,
-        search:searchText(name,id,detail,scope?.item.id,obj.zi,obj.haoName,obj.displayName,obj.party,obj.leader,obj.commander,obj.garrison,
+        source:obj,seat,
+        search:searchText(name,id,detail,seat?.holder,seat?.department,seat?.place,scope?.item.id,obj.zi,obj.haoName,obj.displayName,obj.party,obj.leader,obj.commander,obj.garrison,
           obj.location,obj.rank,obj.type,obj.category,obj.commanderId,obj.commanderCharacterId,obj.garrisonRegionId,obj.locationId,arr(obj.aliases))};
       rows.push(row);
       add(byId,id,row);

@@ -20,7 +20,7 @@ assert.equal(c.TM.Player.getCharacter(c.GM).id,b.id);
 assert(!b.role && !b.officialTitle,'no seat or grant is needed to answer a personal note');
 const src=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
   .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-const letters=vm.runInContext('(()=>{'+src+'\nreturn {letter,send,planChoices,draft,setDraft,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES};})()',c,{filename:'actual-letter-adapter'});
+const letters=vm.runInContext('(()=>{'+src+'\nreturn {letter,send,offerDocumentReply,retireDocumentReply,planChoices,draft,setDraft,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES};})()',c,{filename:'actual-letter-adapter'});
 const ledger=c.TM.NPC.ActionLedger;
 const req=ledger.ingest({actionId:'test:private-letter',actorId:a.id,targetId:b.id,name:a.name,target:b.name,
   behaviorType:'private_correspondence',intent:'请帮忙核对旧书名目',task:{kind:'document'}},'main_ai:npc_actions');
@@ -34,6 +34,7 @@ const l=()=>c.GM.letters.find(x=>x.id===key);
 const yes=()=>letters.letter(key);
 const opts={content:'已见请书，明日可核',targets:[a.name],planChoice:'accept',replyingTo:key};
 const snapshot=JSON.stringify(c.GM);
+const offer=()=>letters.offerDocumentReply(key,yes());
 assert.equal(yes().documentRequest,'ready');
 assert.equal(yes().can.reply,true);
 assert.equal(letters.planChoices(key)[0][0],'accept');
@@ -75,7 +76,32 @@ assert.equal(letters.letter(key),null,'ordinary mailbox direction remains partic
 assert.equal(letters.send(opts).ok,false);
 assert(c.TM.Player.possess(b.id).ok);
 assert.equal(yes().documentRequest,'ready');
-assert.equal(letters.send(opts).ok,true,'use the actual old sendLetter and playerRespond, not a parallel writer');
+assert.equal(letters.send(opts).ok,false,'the new route requires the selection made on the present paper');
+for(const [name,disturb] of [
+ ['close retired the selection',token=>letters.retireDocumentReply(token)],
+ ['a newer draft from both mirrors',()=>{l().content=p().messages[0].content='改后的真书';}],
+ ['a newer task from both mirrors',()=>{p().task.basis=p().messages[0].data.task.basis={note:'补条款'};}],
+ ['even identical rows replaced',()=>{c.GM=JSON.parse(snapshot);}],
+ ['old campaign',()=>{c.GM._campaignId='other';}],
+ ['old timeline',()=>{c.GM._timelineId='tml_other';}],
+ ['new load generation',()=>{c._tmLoadGen=1;}],
+ ['later turn',()=>{c.GM.turn++;}],
+ ['the action switched phase',()=>{p().status='ready';}],
+ ['the active turn cannot accept a new response',()=>{c.GM.busy=true;}],
+]) {
+  c.GM=JSON.parse(snapshot);delete c._tmLoadGen;
+  const ticket=offer();
+  assert(ticket,name);
+  disturb(ticket);
+  const unchanged=JSON.stringify(c.GM);
+  assert.equal(letters.send({...opts,documentReplyTicket:ticket}).ok,false,name);
+  assert.equal(letters.send({...opts,documentReplyTicket:ticket}).ok,false,'no fallback on repeat: '+name);
+  assert.equal(JSON.stringify(c.GM),unchanged,name);
+}
+c.GM=JSON.parse(snapshot);delete c._tmLoadGen;
+assert.equal(letters.offerDocumentReply(key,{...yes(),content:'不是屏上原书'}),null);
+assert.equal(letters.send({...opts,documentReplyTicket:offer()}).ok,true,
+  'use the actual old sendLetter and playerRespond, not a parallel writer');
 assert.equal(p().messages.length,2);
 assert.equal(p().messages[1].kind,'response');
 assert.equal(p().messages[1].status,'in_transit');
@@ -130,8 +156,37 @@ async function screen() {
   l().content=p().messages[0].content;
   await book.open(a.name);
   assert(response(),'valid original reply returns after a fresh ordinary open');
+  const oldButton=response();
+  const sendButton=()=>nodes(root).find(n=>n.tag==='button.slip.go'&&n.children.includes(t.send));
+  const box=()=>nodes(root).find(n=>n.tag==='textarea.lt-ta');
+  oldButton.props.onclick();assert(sendButton(),'real reply enters the matching composer');
+  box().value='尚未寄出的私人草稿';box().props.oninput();
+  const oldSend=sendButton();
+  const close=book.close();
+  oldSend.props.onclick();
+  assert.equal(p().messages.length,1,'an animation-period old send does not fall through into ordinary outgoing mail');
+  assert.equal(c.GM.letters.length,1);
+  assert.equal(letters.draft(a.name),'尚未寄出的私人草稿');
+  await close;await book.open(a.name);
+  oldButton.props.onclick();
+  assert(!sendButton(),'an old reply control cannot open a confirmation for the new paint with the same ID');
+  response().props.onclick();
+  const beforeBorrow=sendButton();
+  borrowed=true;events.get('view:changed')();
+  borrowed=false;events.get('view:changed')();await book.open(a.name);
+  beforeBorrow.props.onclick();
+  assert.equal(p().messages.length,1,'borrowing and returning also retires the first composer action');
+  response().props.onclick();
+  const pending=sendButton();
+  c.GM.turn++;events.get('game:advanced')();
+  pending.props.onclick();
+  assert.equal(p().messages.length,1,'a new world turn discards the old send action, while the draft stays');
+  assert.equal(letters.draft(a.name),'尚未寄出的私人草稿');
+  response().props.onclick();sendButton().props.onclick();
+  assert.equal(p().messages.length,2,'a fresh game-screen send takes the same original branch exactly once');
+  assert.equal(l()._playerReplied,true);
   await book.close();
 }
-screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, old reply and next phase, restore, actual screen'),err=>{
+screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, one actual screen reply, next phase and restore'),err=>{
   console.error(err);process.exitCode=1;
 });

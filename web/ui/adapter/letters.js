@@ -273,7 +273,8 @@ function documentRequest(row, g = G()) {
       m.data?.task?.kind !== 'document') return 'unverified';
   // Both snapshots come from the same original document request writer.
   try {
-    return JSON.stringify(m.data.task) === JSON.stringify(p.task) ? 'ready' : 'unverified';
+    const task = JSON.stringify(p.task);
+    return JSON.stringify(m.data.task) === task ? {g,l,p,m,me,task} : 'unverified';
   } catch (_) { return 'unverified'; }
 }
 export function letter(id) {
@@ -281,8 +282,8 @@ export function letter(id) {
   if (!row) return null;
   const v = view(row), checked = documentRequest(row);
   if (checked) {
-    v.documentRequest = checked;
-    if (checked !== 'ready') v.can.reply = v.awaiting = false;
+    v.documentRequest = checked === 'unverified' ? 'unverified' : 'ready';
+    if (checked === 'unverified') v.can.reply = v.awaiting = false;
   }
   return v;
 }
@@ -517,6 +518,36 @@ export function installBridge() {
   };
 }
 
+// A first private reply is an explicit response to the paper that opened
+// its composer, not to whatever currently occupies this ID or phase.
+const documentReplyOffers = new WeakMap();
+function replySnapshot(check) {
+  if (!check || check === 'unverified') return null;
+  const {g,l,p,m,me,task}=check;
+  return {g,l,p,m,me,task,turn:g.turn,campaign:g._campaignId,line:g._timelineId,
+    sid:g.sid,load:w._tmLoadGen,body:l.content,subject:l.subjectLine,sender:l.from,
+    revision:p.revision,termsVersion:p.termsVersion};
+}
+export function offerDocumentReply(id, displayed) {
+  const row = byId(id);
+  const check = documentRequest(row);
+  if (!check || check === 'unverified' || !displayed || displayed.out || displayed.id !== id ||
+      displayed.documentRequest !== 'ready' || displayed.content !== row.l.content ||
+      displayed.from !== row.l.from || displayed.status !== row.l.status ||
+      !check.g._campaignId || !check.g._timelineId || check.g.busy || check.g._endTurnCommitPending) return null;
+  const ticket = Object.freeze({});
+  documentReplyOffers.set(ticket, replySnapshot(check));
+  return ticket;
+}
+export function retireDocumentReply(ticket) { documentReplyOffers.delete(ticket); }
+function takeDocumentReply(ticket, check) {
+  const before=documentReplyOffers.get(ticket);
+  retireDocumentReply(ticket);
+  const now=replySnapshot(check);
+  return !!before && !!now && !now.g.busy && !now.g._endTurnCommitPending &&
+    Object.keys(now).every(key => now[key] === before[key]);
+}
+
 // ---------- 遣使 ----------
 // opts：{ content, targets, urgency, letterType, cipher, sendMode, agent, replyingTo, planChoice }。
 // 内核成败都以 toast 告知（总线 kernel:toast）；这里按 GM.letters 是否新增（计划来函则看原函是否已回应）判成败
@@ -526,12 +557,15 @@ export function send(opts) {
   const g = G();
   const before = (g.letters || []).length;
   const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
-  if (opts.replyingTo && (!orig || !view(orig).can.reply)) return { ok: false, count: 0 };
-  if (orig && documentRequest(orig,g)==='unverified') {
-    fn('toast')?.('这封请托已不是本位当前待答的原函；草稿未寄。');
+  const check = documentRequest(orig,g);
+  const { documentReplyTicket, ...originalOptions } = opts;
+  // A retired ticket must not fall through into another phase or older path.
+  if ((documentReplyTicket || check) && !takeDocumentReply(documentReplyTicket,check)) {
+    fn('toast')?.('请重新展开当前原请书再回；草稿未寄。');
     return { ok: false, count: 0 };
   }
-  f({ ...opts });
+  if (opts.replyingTo && (!orig || !view(orig).can.reply)) return { ok: false, count: 0 };
+  f(originalOptions);
   const added = (G().letters || []).length - before;
   const ok = added > 0 || !!(orig && orig.l.npcPlanId && orig.l._playerReplied);
   if (ok) for (const t of opts.targets || []) setDraft(t, '');

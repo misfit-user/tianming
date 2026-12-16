@@ -37,7 +37,7 @@ function snapColumns(el) {
 export function createLetters({ root, study, game, profile, onClose, onPerson }) {
   const L = game.letters;
   let prof = profile();
-  let opened = false;
+  let opened = false, closing = false;
   let person = null;              // 选中的人（名册里的一条，或写过信而不在名册的人）
   let multi = false;              // 群发
   const picked = new Set();       // 群发选中的人名
@@ -46,6 +46,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   let current = null;             // 正摊着读的那封（id）
   let intcAt = -1;                // 正摊着读的截获密函（第几件）
   let replyTo = null;             // 正在回的那封（id）
+  let documentReplyTicket = null, replyPaint = 0;
   let query = '';
   let roster = [];
   let keep = new Set();           // 这一趟进来时新到的：读过了也留在列表原处，不让列表跳
@@ -206,7 +207,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     multi = true;
     picked.clear();
     mode = 'compose';
-    replyTo = null;
+    clearReply();
     render();
   }
   function choose(c) {
@@ -216,7 +217,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       return;
     }
     person = c;
-    replyTo = null;
+    clearReply();
     const th = L.thread(c.name);
     if (th.length) {
       const fresh = [...th].reverse().find((v) => (v.unread && !v.inFlight) || v.replyNew);
@@ -234,7 +235,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     picked.clear();
     person = L.person(v.out ? v.to : v.from);
     current = v.id;
-    replyTo = null;
+    clearReply();
     mode = 'read';
     render();
   }
@@ -243,7 +244,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     picked.clear();
     person = null;
     current = null;
-    replyTo = null;
+    clearReply();
     intcAt = i;
     mode = 'intc';
     render();
@@ -287,10 +288,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       avatar('av', person, onPerson),
       h('div', h('b', person.name), h('small', person.title), h('small', person.travel ? `${person.location} → ${person.travel}${person.travelDays ? `（${num(person.travelDays)}日）` : ''}` : person.location),
         note ? h('small.reach' + (person.away || person.blocked ? '.bad' : ''), note) : null));
-    const newBtn = person.away ? null : h('button.q-yapai.lt-new', { type: 'button', onclick: () => { replyTo = null; mode = 'compose'; render(); } }, t.compose);
+    const newBtn = person.away ? null : h('button.q-yapai.lt-new', { type: 'button', onclick: () => { clearReply(); mode = 'compose'; render(); } }, t.compose);
     replaceChildren(right, head, h('div.lt-rbtn', newBtn, h('small', th.length ? `往来${num(th.length)}封` : t.empty)),
       h('div.lt-thread.q-scroll', [...th].reverse().map((v) => h('button.lt-mi' + (mode === 'read' && v.id === current ? '.on' : '') + (v.out ? '.out' : '.in'), {
-        type: 'button', onclick: () => { current = v.id; replyTo = null; mode = 'read'; render(); }
+        type: 'button', onclick: () => { current = v.id; clearReply(); mode = 'read'; render(); }
       }, h('i.dir', v.out ? '去' : '来'),
       h('span.ttl', h('b', v.type), h('small', v.date)),
       h('span.tags', v.starred ? h('i.star', '★') : null, markOf(v) ? h('em' + (isNew(v) ? '.fresh' : ''), markOf(v)) : null),
@@ -389,14 +390,37 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     modePick = qianzi(L.SEND_MODES.map(([value, label, title]) => ({ value, label, title })), { value: 'multi_courier', onchange: () => { renderBar(); renderMeta(); } });
   }
   function slip(label, onclick, cls = '') { return h('button.slip' + cls, { type: 'button', onclick }, label); }
+  function clearReply() {
+    if (documentReplyTicket) L.retireDocumentReply?.(documentReplyTicket);
+    documentReplyTicket = null;
+    replyTo = null;
+    replyPaint++;
+  }
+  function startReply(v, paint) {
+    if (v.documentRequest && (paint !== replyPaint || !opened || closing || mode !== 'read' || current !== v.id ||
+        game.perspective?.()?.previewing)) return;
+    const token = v.documentRequest ? L.offerDocumentReply?.(v.id,v) : null;
+    if (v.documentRequest && !token) return;
+    clearReply();
+    documentReplyTicket = token;
+    replyTo = v.id;
+    mode = 'compose';
+    render();
+  }
   function renderBar() {
+    const paint = ++replyPaint;
     const t = prof.letters;
     if (mode === 'idle' || mode === 'intc') { replaceChildren(bar); return; }
     if (mode === 'compose') {
       const plan = replyTo ? L.planChoices(replyTo) : null;
+      if (documentReplyTicket && !plan) {
+        replaceChildren(bar,h('small','原请书已变，请重新展开；草稿仍在。'));
+        return;
+      }
       if (plan) {
+        const ticket = documentReplyTicket;
         if (!planPick || planPick.dataset.for !== replyTo) { planPick = qianzi(plan.map(([value, label]) => ({ value, label })), { value: plan[0][0] }); planPick.dataset.for = replyTo; }
-        replaceChildren(bar, group('回应', planPick), slip(t.send, () => send(), '.go'));
+        replaceChildren(bar, group('回应', planPick), slip(t.send, () => send(ticket,paint), '.go'));
         return;
       }
       const type = L.types(prof.letters.types).find((x) => x.key === typePick.getValue());
@@ -412,7 +436,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
     const rest = L.inbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
-      v.can.reply && !(v.documentRequest && game.perspective?.()?.previewing) && !(person && person.away) ? slip(t.reply, () => { replyTo = v.id; mode = 'compose'; render(); }, '.go') : null,
+      v.can.reply && !(v.documentRequest && game.perspective?.()?.previewing) && !(person && person.away) ? slip(t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
       v.can.suspect ? slip('存疑', run(L.act.suspect, v.id)) : null,
       v.can.verify ? slip('遣使核实', run(L.act.verify, v.id)) : null,
@@ -434,8 +458,9 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     clearTimeout(sealTimer);
     sealTimer = setTimeout(() => fold.classList.remove('sent'), 1500);
   }
-  function send() {
-    if (replyTo && game.perspective?.()?.previewing && L.letter(replyTo)?.documentRequest) return;
+  function send(expected = null, paint = null) {
+    if (expected && (expected !== documentReplyTicket || paint !== replyPaint)) return;
+    if (documentReplyTicket && (!opened || closing || game.perspective?.()?.previewing)) return;
     const names = multi ? [...picked] : person ? [person.name] : [];
     if (!names.length) { toast('请先在左列择定收信人'); return; }
     const plan = replyTo ? L.planChoices(replyTo) : null;
@@ -445,13 +470,14 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       ? { content, targets: names, replyingTo: replyTo, planChoice: planPick.getValue() }
       : { content, targets: names, replyingTo: replyTo || undefined, letterType: typePick.getValue(), urgency: urgPick.getValue(), cipher: cipherPick.getValue(),
         sendMode: modePick.getValue(), agent: modePick.getValue() === 'secret_agent' ? agentSel.value : '' };
+    if (documentReplyTicket) opts.documentReplyTicket = documentReplyTicket;
     let r;
     try { r = L.send(opts); } catch (e) { toast(e.message); return; }
     if (!r.ok) return;                                    // 内核已以 toast 说明缘故
     stampSent();
     L.setDraft(draftKey(), '');
     ta.value = '';
-    replyTo = null;
+    clearReply();
     if (multi) { multi = false; picked.clear(); mode = person ? 'read' : 'idle'; }
     if (person) {
       const th = L.thread(person.name);
@@ -511,7 +537,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     person = name ? L.person(name) : null;
     mode = 'idle';
     current = null;
-    replyTo = null;
+    clearReply();
     fill();
     // 点名来的就看这个人；否则有新信直接摊开最要紧的一封，有待复的先看来函一页，都没有就是名册
     tab = !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
@@ -534,8 +560,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     await fade(false);
   }
   async function close() {
-    if (!opened) return;
+    if (!opened || closing) return;
+    closing = true;
     if (mode === 'compose') L.setDraft(draftKey(), ta.value);
+    clearReply();
     await fade(true);
     opened = false;
     keep = new Set();
@@ -543,8 +571,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     el.classList.remove('on');
     study.setMemorialPaper(null);
     study.setShot('desk');
+    const reveal = fade(false);
+    closing = false;
     onClose?.();
-    await fade(false);
+    await reveal;
   }
   window.addEventListener('keydown', (e) => {
     if (!opened || document.querySelector('.q-juan-veil')) return;
@@ -556,7 +586,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     picked.clear();
     mode = 'idle';
     current = null;
-    replyTo = null;
+    clearReply();
     keep = new Set();
   }
   function syncWorld() {
@@ -574,5 +604,12 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   game.on('game:entered', syncWorld);
   game.on('view:changed', syncWorld);
   game.on('game:left', resetState);
+  game.on('game:advanced', () => {
+    if (!documentReplyTicket) return;
+    if (mode === 'compose') L.setDraft(draftKey(),ta.value);
+    clearReply();
+    mode = current ? 'read' : 'idle';
+    if (opened && !closing) render();
+  });
   return { open, close, get opened() { return opened; } };
 }

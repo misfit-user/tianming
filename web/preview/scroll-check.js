@@ -124,27 +124,63 @@
       {checkKind:'roster',counsel:{targetRoots:isOpening?['playerInfo','characters','factions']:[route.list.split('.')[0],other],
         canPropose:!isOpening&&route.choose&&!!route.boundId}});
   }
+  // Only group an actual character-to-faction issue and that same faction's
+  // leader-name issue. Both names must disagree with uniquely resolved old IDs.
+  // Do not invent missing IDs, select a namesake, or change the user's opening.
+  function oneRepair(sc,table,row,root,leaf,targetRoot){
+    const path=row.hit?.path, hit=new RegExp('^'+root+'\\.(0|[1-9][0-9]*)\\.'+leaf+'$').exec(path||'');
+    if(!hit||row.checkKind!=='roster'||!row.route.boundId||!row.route.hasControl||row.route.locked)return null;
+    const link=table.describe(path), binder=link?.table.byId.get(row.route.boundId), match=link&&links.lookup(link);
+    if(!link||link.multi||link.lock||link.storedId||binder?.length!==1||
+       match?.row!==binder[0]||match.warning!=='名称与编号不符')return null;
+    const ref=binder[0].source, index=sc[targetRoot].indexOf(ref);
+    if(index<0||!ref||typeof ref.name!=='string'||!ref.name.trim()||ref.name.length>180)return null;
+    const origin=global.TM.ScrollHandoff.inspect(sc,path), destination=global.TM.ScrollHandoff.inspect(sc,targetRoot+'.'+index);
+    if(!origin?.owner?.unique||!destination?.owner?.unique||![origin.owner.idKey,destination.owner.idKey].every(k=>k==='id'||k==='stableId'))return null;
+    let diffs;
+    try{diffs=links.changes(sc,link,binder[0]);}catch(_){return null;}
+    if(diffs.length!==1||diffs[0].path!==path||diffs[0].to!==ref.name||typeof diffs[0].from!=='string')return null;
+    return {path,root,owner:origin.owner,linked:destination.owner,companion:leaf+'Id',
+      from:diffs[0].from,to:ref.name,label:row.title+' · '+row.label};
+  }
+  function cluster(sc,table,rows){
+    if(!global.TM.ScrollHandoff||!Array.isArray(sc.characters)||!Array.isArray(sc.factions))return null;
+    const all=new Map(rows.map((row,i)=>[row.hit?.path,{row,i}]));
+    for(const [aid,row] of rows.entries()){
+      if(!row.hit?.path?.startsWith('characters.'))continue;
+      const primary=oneRepair(sc,table,row,'characters','faction','factions');
+      if(!primary)continue;
+      const pair=all.get(primary.linked.path+'.leader');
+      const related=pair&&oneRepair(sc,table,pair.row,'factions','leader','characters');
+      if(related){
+        return {aid,bid:pair.i,primary,related};
+      }
+    }
+    return null;
+  }
   function create({btn,icon,E}) {
-    function review(sc,issues,report,start,canPlan,previous=null,canStage=false) {
-      const errors=[],warnings=[],surface=[],rosterRows=[],rows=[],table=links.create(sc);
+    function review(sc,issues,report,start,canPlan,previous=null,canStage=false,resumingExport=false){
+      const errors=[],warnings=[],surface=[],rosterRows=[],rows=[],table=links.create(sc),roster=links.rosterChecks(sc);
+      const rosterPaths=new Set(roster.map(problem=>problem.path));
       function add(item,list,field) {
         const i=rows.push(item)-1;
+        if(field!=='roster'&&list!==errors&&item.hit?.path&&rosterPaths.has(item.hit.path))return;
         const inner='<span><b>'+E(item.caption)+'</b>'+(item.tip?'<small>'+E(item.tip)+'</small>':'')+
-          (item.detail?'<small class="checkWhere">'+E(item.detail)+'</small>':'')+'</span>';
+          (item.detail&&!item.route?.hasControl?'<small class="checkWhere">'+E(item.detail)+'</small>':'')+'</span>';
         const attrs=' data-check-field="'+E(field||'')+'"'+(item.hit?' data-check-path="'+E(item.hit.path)+'"':'');
         const main=item.action?btn('fixCheck:'+i,inner+'<strong>'+E(item.action)+icon('right')+'</strong>','','checkRow',attrs):
           '<p class="checkRow"'+attrs+'>'+inner+'</p>';
         const actions=item.route?.hasControl&&!item.route.locked&&!item.colliding?
-          btn('checkDetail:'+i,'查看依据','','checkSecondary','aria-label="查看该项依据及技术位置"')+
-          (canStage&&item.counsel?btn('checkCounsel:'+i,'交国师核查','fan','checkSecondary','title="只带入范围与要求，不会自动发送"'):''):'';
+          btn('checkDetail:'+i,'依据','','checkSecondary','aria-label="查看该项依据及技术位置"')+
+          (canStage&&item.counsel?btn('checkCounsel:'+i,'交国师核查','fan','checkSecondary r18SecondaryCounsel','title="也可以从依据中准备交办，不会发送"'):''):'';
         list.push(actions?'<div class="checkIssueGroup">'+main+'<div class="checkIssueActions">'+actions+'</div></div>':main);
       }
       for (const issue of issues) {
         const list=issue.level==='error'?errors:issue.location?.kind==='surface'?surface:warnings;
         add(explain(sc,issue,report,table),list,issue.location?.field);
       }
-      const roster=links.rosterChecks(sc);
-      for (const problem of roster) add(explainRoster(sc,problem,table),rosterRows,'roster');
+      for(const problem of roster)add(explainRoster(sc,problem,table),rosterRows,'roster');
+      const selected=canStage&&cluster(sc,table,rows);
       const canPick=fields.groups(sc,0,'',0).some(([title])=>title==='开局身份');
       const needsPeople=!size(sc,'characters')||!size(sc,'factions');
       const starter=fresh(sc);
@@ -162,32 +198,35 @@
         (warnings.length+surface.length)+' 项提示，另有 '+rosterRows.length+' 项名册冲突。请区分要修的问题和可以保留的旧称，逐项列出影响范围。'+
         (start.issue?'开局身份也待核对，不能替我选人。':'不要改变开局身份。')+
         '先给我修订计划，等我批准再改；不要凭空编造人物、编号或史料。':'';
-      const counts={errors:errors.length,warnings:warnings.length+surface.length,roster:rosterRows.length};
+      const counts={errors:issues.filter(issue=>issue.level==='error').length,warnings:issues.filter(issue=>issue.level!=='error').length,roster:roster.length};
+      const batch=selected?'<section class="r18CheckBatch"><div><small>国师 · 一次核对两章</small><h3>把同一势力的两处关联一起核对</h3><p>'+
+        E(selected.primary.owner.name)+'的所属势力、'+E(selected.related.owner.name)+'的首领，两处都能用本卷现有编号核对。</p></div>'+
+        btn('checkCluster','预览交办','fan','inkBtn','aria-describedby="r18CheckBatchNote"')+
+        '<small id="r18CheckBatchNote">先定范围，不会发送或写入。</small></section>':'';
       const change=previous?'<p class="note checkRecheck" role="status">已按当前正文重新校验。错误 '+previous.errors+' → '+counts.errors+
         '，提示 '+previous.warnings+' → '+counts.warnings+'，名册冲突 '+previous.roster+' → '+counts.roster+'。本次校验没有保存正文。</p>':'';
       const html='<div class="checkSummary '+(errors.length?'hasErrors':'')+'"><div><small class="supportKicker">工坊 · 朱批校样</small><b>'+
-        (errors.length?'先处理阻断项':'基础校验无阻断项')+'</b></div><dl><div><dt>错误</dt><dd>'+errors.length+'</dd></div>'+
-        '<div><dt>提示</dt><dd>'+counts.warnings+'</dd></div><div><dt>名册冲突</dt><dd>'+counts.roster+'</dd></div></dl></div>'+change+
-        '<div class="checkBody"><div class="checkDocket">'+
-        '<section class="checkPaper checkIssues"><h3><i>一</i> 先处理</h3>'+
-        (errors.length?'<div class="checkErrors">'+errors.join('')+'</div>':
-          '<p class="checkClear">基础校验未发现会阻断的错误。</p>')+'</section>'+
+        (errors.length?'先改会挡住制作的项':roster.length?'基础检查通过，还有关联待核对':'基础检查未见错误')+'</b><p>这是书卷的资料检查，不是实际开局测试。</p></div><dl><div><dt>基础错误</dt><dd>'+counts.errors+'</dd></div>'+
+        '<div><dt>提示</dt><dd>'+counts.warnings+'</dd></div><div><dt>名册冲突</dt><dd>'+counts.roster+'</dd></div></dl></div>'+change+batch+
+        '<div class="checkBody"><div class="checkDocket'+(errors.length?'':' r18CheckSingle')+'">'+
+        (errors.length?'<section class="checkPaper checkIssues"><h3>先处理会挡住开局的问题</h3>'+
+          '<div class="checkErrors">'+errors.join('')+'</div></section>':'')+
         '<div class="checkMargin">'+(rosterRows.length?'<section class="checkPaper checkRoster"><h3><i>名</i> 核对名册</h3>'+
           '<p class="checkClear">名称和编号可能指向不同条目。既有旧称不一定是错；按每条提示核对。</p>'+rosterRows.join('')+'</section>':'')+
-        '<section class="checkPaper"><h3><i>二</i> 核对开局</h3>'+
+        '<section class="checkPaper"><h3>核对开局</h3>'+
         ((needsPeople&&starter)?'<div class="checkRow openingCheck">'+openingRow+'</div>':
          btn(action,openingRow+'<strong>'+(canPick&&start.issue?'指定身份':'核对开局')+icon('right')+'</strong>','','checkRow openingCheck'))+'</section>'+
-        '<section class="checkPaper"><h3><i>三</i> 查看提示</h3>'+
-        (warnings.length?'<div class="checkWarnings">'+warnings.join('')+'</div>':'')+
-        (surface.length?'<details class="checkMissing"><summary>剧本缺项 · '+surface.length+'</summary>'+
-          '<p>请按剧本实际设置逐项核对；不会自动填入占位资料。</p>'+surface.join('')+'</details>':'')+
-        (!warnings.length&&!surface.length?'<p class="checkClear">本次没有其他提示。</p>':'')+'</section></div></div>'+
+        (warnings.length||surface.length?'<section class="checkPaper"><h3>可以晚些核对</h3>'+
+          (warnings.length?'<details class="checkMissing"><summary>一般提示 · '+warnings.length+'</summary><div class="checkWarnings">'+warnings.join('')+'</div></details>':'')+
+          (surface.length?'<details class="checkMissing"><summary>剧本缺项 · '+surface.length+'</summary>'+
+            '<p>请按剧本实际设置逐项核对；不会自动填入占位资料。</p>'+surface.join('')+'</details>':'')+'</section>':'')+'</div></div>'+
         '<div class="checkColophon"><p class="checkScope">已登记资料 '+report.summary.present+' / '+report.summary.total+'，必需项缺 '+report.summary.requiredMissing+
          '。基础校验不等于实际开局通过。</p>'+
-        (task?btn('checkPlan','请国师拟修订计划'+icon('right'),'fan','checkPlan','title="只带入要求，不会自动发送"'):'')+'</div></div>'+
+        (!selected&&task?'<details class="r18CheckMore"><summary>更多核对方式</summary>'+btn('checkPlan','整卷拟检查计划','fan','checkPlan','title="只带入要求，不会自动发送"')+'</details>':'')+'</div></div>'+
         '<div class="actions">'+btn('recheck','重新校验','undo','inkBtn')+btn('auditRefs','核对关联','search','inkBtn')+btn('audit','字段对照','scroll','inkBtn')+
-        btn('sandbox','沙盒预检','inspect','inkBtn',errors.length?'disabled':'')+'</div>';
-      return {html,rows,task,counts};
+        btn('sandbox','预检开局','inspect',resumingExport||errors.length?'inkBtn':'vermilion',errors.length?'disabled':'')+
+        (resumingExport?btn('checkResumeExport','回到导出','out','vermilion'):'')+'</div>';
+      return {html,rows,task,counts,cluster:selected||null};
     }
     function detail(row,index,canStage) {
       const route=row.route, colliding=row.colliding||[];
@@ -206,7 +245,7 @@
         (colliding.length?'<ol class="checkPositions">'+positions.join('')+'</ol>':'')+technical+'</div>'+
         '<div class="actions">'+btn('check','回到校验','','inkBtn')+
         (!colliding.length&&exact(scope)?btn('checkProfessional:'+index,'打开专业表单','book','inkBtn'):'')+
-        (canStage?btn('checkCounsel:'+index,row.counsel?.canPropose?'交国师拟稿':'交国师解释','fan','inkBtn','title="只带入范围与要求，不会自动发送"'):'')+'</div>';
+        (canStage&&row.counsel?btn('checkCounsel:'+index,row.counsel?.canPropose?'交国师拟稿':'交国师解释','fan','inkBtn','title="只带入范围与要求，不会自动发送"'):'')+'</div>';
     }
     // 只给自建小卷显示。每项都是直达入口，不增加必经步骤或擅自指定玩家身份。
     function guide(sc,m,t,section,startSummary) {

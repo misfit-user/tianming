@@ -1096,3 +1096,561 @@
   color:inherit;
   background:#ceddc3;
 }
+
+
+/* 案卷库：当前工作与可打开的剧本分栏。只影响编辑器中的案卷、新建和另存。 */
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 {
+  width:min(950px,calc(100vw - 72px));height:min(660px,calc(100dvh - 74px));
+  max-width:none;max-height:92dvh;border-radius:9px;
+  border-color:var(--ed-field-rule);background:var(--ed-page);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2>.modalTitle {
+  min-height:58px;padding:10px 22px 10px 24px;
+  color:var(--ed-ink);background:var(--ed-paper);border-block-end:1px solid var(--ed-rule);
+  box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2>.modalTitle h2 {
+  margin:0;font:700 22px/1.36 var(--ed-serif);letter-spacing:.045em;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2>.inside {
+  flex:1;display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2>.inside>.message:not(:empty) {margin:9px 16px 0;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfLayout {
+  flex:1;min-height:0;display:grid;grid-template-columns:minmax(200px,25%) minmax(0,1fr);
+  width:100%;align-items:stretch;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk {
+  display:flex;min-height:0;flex-direction:column;gap:17px;padding:26px 18px 15px 21px;
+  overflow:auto;overscroll-behavior:contain;
+  background:#ebe2d6;border-inline-end:1px solid var(--ed-rule);
+  color:var(--ed-text);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk .jrShelfCurrent {
+  min-width:0;flex:0 0 auto;display:grid;align-content:start;gap:8px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk .jrShelfCurrent small {
+  color:var(--ed-muted);font:620 12px/1.5 var(--ed-sans);letter-spacing:.075em;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk .jrShelfCurrent strong {
+  margin-block:1px 2px;color:var(--ed-ink);font:700 20px/1.4 var(--ed-serif);
+  overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk .jrShelfCurrent span {
+  font:465 13px/1.55 var(--ed-sans);overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfContinue>button {
+  display:inline-flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;
+  width:100%;padding-inline:11px;min-height:37px;
+  border:1px solid var(--ed-field-rule);border-radius:5px;
+  color:var(--ed-ink);background:var(--ed-page);font:660 13px/1.38 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.docketShelfUtilities,.docketShelfDesk .shelfEnd) {
+  min-width:0;display:grid;gap:2px;margin:0;padding:11px 0 0;
+  border:0;border-block-start:1px solid var(--ed-rule);align-content:start;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk .shelfEnd:empty {display:none;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk .shelfEnd {margin-block-start:auto;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.docketShelfUtilities,.shelfEnd)>button {
+  display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:33px;width:100%;
+  min-width:0;padding:4px 6px;border:1px solid transparent;border-radius:5px;box-shadow:none;
+  background:transparent;color:var(--ed-text);font:500 13px/1.42 var(--ed-sans);text-align:start;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk .shelfEnd>button {color:var(--ed-muted);}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfDesk button:hover {background:var(--ed-hover);color:var(--ed-sign);}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.docketShelfDesk,.docketShelfHeader) button svg {width:15px;height:15px;flex:none;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfBooks {
+  display:flex;flex-direction:column;min-width:0;min-height:0;gap:0;
+  padding:25px 25px 11px 26px;overflow:hidden;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader {
+  flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:15px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader h3 {
+  margin:0;color:var(--ed-ink);font:700 23px/1.42 var(--ed-serif);letter-spacing:.01em;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader p {
+  margin:4px 0 0;color:var(--ed-muted);font:460 13px/1.5 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader .shelfActions {flex:none;gap:7px;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader .shelfActions button {
+  white-space:nowrap;min-height:36px;padding:3px 10px;border-radius:5px;
+  font:620 13px/1.4 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader .jrPrimaryBtn {
+  background:var(--ed-sign);border-color:var(--ed-sign);color:#fff6ec;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader .jrPrimaryBtn:hover {background:#6d3328;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader .jrSecondaryBtn {
+  border-color:var(--ed-field-rule);background:transparent;color:var(--ed-text);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfHeader .jrSecondaryBtn:hover {background:var(--ed-hover);}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 #shelfControls {
+  flex:none;display:grid;gap:6px;padding:0 0 2px;margin:0;
+  border:0;border-block-end:1px solid var(--ed-rule);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfFind {
+  display:flex;align-items:center;min-height:39px;gap:8px;margin:0;padding:0 9px;
+  color:var(--ed-muted);background:var(--ed-well);border:1px solid var(--ed-field-rule);border-radius:5px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfFind:focus-within {
+  border-color:var(--ed-focus);box-shadow:0 0 0 2px var(--ed-focus-halo);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfFind input {
+  min-width:0;flex:1;min-height:35px;margin:0;font:500 14px/1.35 var(--ed-sans);
+  background:transparent;border:0;box-shadow:none;outline:none;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfFilterLine {
+  display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfScopes {gap:3px;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfScopes span {
+  display:inline-flex;align-items:center;min-height:34px;padding:4px 8px;
+  color:var(--ed-muted);background:transparent;border:1px solid transparent;border-radius:5px;
+  white-space:nowrap;font:590 13px/1.3 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfScopes :checked+span {
+  color:var(--ed-sign);background:var(--ed-picked);border-color:transparent;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfFilterState {font-variant-numeric:tabular-nums;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 #shelfClear {padding:4px 6px;text-decoration:none;color:var(--ed-sign);}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 #shelfClear:hover {background:var(--ed-hover);}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .docketShelfList {
+  flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
+  padding:12px 4px 9px 0;scroll-padding-block:7px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .r14ShelfGroup {margin:0;padding-block:4px 15px;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .r14ShelfGroup:last-child {padding-block-end:6px;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .r14ShelfGroup h3 {
+  margin:0;display:flex;align-items:baseline;gap:8px;
+  color:var(--ed-ink);font:700 17px/1.45 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .r14ShelfGroup h3 small {
+  color:var(--ed-muted);border:0;background:transparent;padding:0;
+  font:510 12px/1.4 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .r14ShelfGroup>p {
+  margin:3px 0 7px;color:var(--ed-muted);font:460 12px/1.55 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.localShelf,.jrShelfRows) {max-height:none;min-height:0;overflow:visible;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.shelfRow,.shelfOrigin) {
+  min-height:54px;padding:7px 9px;background:transparent;border-radius:0;
+  grid-template-columns:20px minmax(0,1fr) auto 15px;gap:5px 9px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.shelfRow,.shelfOrigin):is(:hover,:focus-visible) {background:#efe4d9;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.shelfRow,.shelfOrigin)[aria-current=true] {
+  background:var(--ed-picked);border-inline-start-color:var(--ed-sign);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.shelfRow,.shelfOrigin)>span>b {
+  font:670 15px/1.4 var(--ed-sans);color:var(--ed-ink);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.shelfRow,.shelfOrigin)>em {
+  color:var(--ed-text);font:590 12px/1.4 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 :is(.shelfRow,.shelfOrigin):disabled {
+  color:var(--ed-muted);opacity:.65;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfHelp {
+  margin:2px 0 0;padding:6px 0 0;color:var(--ed-muted);background:transparent;
+  font:450 13px/1.6 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfBrowse {display:none;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2[data-shelf-scope=local] .shelfBrowse {
+  display:flex;gap:5px;align-items:center;margin-top:9px;padding:4px 8px;
+  color:var(--ed-sign);background:transparent;border:1px solid var(--ed-rule);border-radius:4px;min-height:32px;
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 .shelfBrowse svg {width:14px;height:14px;}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 #shelfNone:not([hidden]) {
+  display:block;margin:5px 0 9px;padding:13px 12px;border:0;border-inline-start:2px solid var(--ed-field-rule);
+  background:#eee5d8;color:var(--ed-muted);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 #shelfNone p {
+  margin:0 0 4px;font:650 15px/1.45 var(--ed-sans);color:var(--ed-ink);
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 #shelfNone small {font:465 12px/1.5 var(--ed-sans);}
+
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk {width:min(545px,calc(100vw - 72px));border-radius:8px;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk>.inside {padding:16px 23px 0;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm {max-width:45rem;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewGuide {
+  color:var(--ed-muted);font:470 14px/1.55 var(--ed-sans);margin:0 0 15px;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm label.field {
+  display:grid;gap:6px;color:var(--ed-ink);font:620 13px/1.45 var(--ed-sans);margin:0 0 12px;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm :is(input,select) {
+  width:100%;min-height:40px;margin:0;font:490 14px/1.38 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm #starterNote {padding:0;margin:-5px 0 15px;border:0;background:transparent;color:var(--ed-muted);}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote p {margin:0 0 3px;color:var(--ed-muted);font:470 13px/1.55 var(--ed-sans);}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm select {
+  appearance:auto;padding-inline-end:8px;cursor:pointer;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional {
+  margin:0 0 12px;padding:6px 0;
+  border-block:1px solid var(--ed-hair);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional summary {
+  min-height:30px;padding:5px 0;cursor:pointer;color:var(--ed-ink);font:630 13px/1.45 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional summary small {
+  margin-inline-start:4px;font:465 11px/1.45 var(--ed-sans);color:var(--ed-muted);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional[open] .newPeriod {
+  margin-top:8px;display:grid;gap:11px;grid-template-columns:1fr 1fr;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #yearIssue:not([hidden]) {color:var(--ed-sign);margin-top:4px;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewFoot {
+  display:flex;align-items:center;gap:8px;margin-top:8px;background:var(--ed-paper);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewFoot button {
+  flex:0 0 auto;min-height:35px;padding-inline:11px;font:610 13px/1.42 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewFoot button[data-act=close] {
+  background:transparent;border-color:transparent;color:var(--ed-muted);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewFoot button[data-act=close]:hover {background:var(--ed-hover);}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #draftCreateFoot {
+  flex:1 1 9.2em;min-width:0;margin:0;color:var(--ed-muted);font:460 12px/1.45 var(--ed-sans);
+}
+/* 写与核对 · same desktop shell. The editing surface is deliberately not a dashboard. */
+#sheet[data-tm-layout=desktop] #work .r10Paper{padding-block-start:clamp(24px,4.3vh,48px)}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead p{
+  color:var(--ed-muted,#68564a);font-size:12px;letter-spacing:.085em;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead h1{
+  font-size:clamp(35px,3.25vw,49px);letter-spacing:.025em;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead i{margin:13px 0 0}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools{
+  display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;min-height:42px;margin:0 0 13px;
+  border-bottom:1px solid var(--ed-hair,#dbcebd);
+  color:var(--ed-muted,#68564a);font:500 12px/1.5 var(--ed-sans,system-ui);
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools button{
+  min-height:30px;padding:3px 5px;color:var(--ed-text,#32271f);gap:5px;
+  border-radius:4px;font:620 12px/1.45 var(--ed-sans,system-ui);
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools button svg{width:15px;height:15px;color:var(--ed-sign,#84392d)}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools button:hover{
+  background:var(--ed-hover,#e9dccb);color:var(--ed-sign,#84392d);
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools .r18WriteCounsel{margin-inline-start:auto;color:var(--ed-sign,#84392d)}
+#sheet[data-tm-layout=desktop] #work .r10Paper:focus-within .r18WriteFocus{
+  color:var(--ed-sign,#84392d);
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text{
+  line-height:1.83;cursor:text;scroll-margin-block:14px;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus{
+  outline:1px solid var(--ed-focus,#8d4232);outline-offset:6px;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperFoot{padding-top:10px;margin-top:20px}
+#sheet[data-tm-layout=desktop] #work .r10PaperStatus #pathLabel{color:var(--ed-muted,#68564a)}
+
+/* Cross-references are readable facts first. Names open a preview; the adjacent verb changes the link. */
+#sheet[data-tm-layout=desktop] #work .jrReferences:has(.r18Relation){
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:start;column-gap:12px;
+  min-height:0;padding-block:9px 10px;border-bottom:1px solid var(--ed-rule,#cbb9a5);
+  background:var(--ed-layer,#eee3d3);
+}
+#sheet[data-tm-layout=desktop] #work .jrReferences:has(.r18Relation:only-child){
+  grid-template-columns:minmax(0,1fr);
+}
+#sheet[data-tm-layout=desktop] #work .jrReferences:has(.r18Relation + .jrRefMore):not(:has(.r18Relation + .r18Relation)){
+  grid-template-columns:minmax(0,1fr) auto;
+}
+#sheet[data-tm-layout=desktop] #work .r18Relation{
+  display:grid;align-items:start;gap:1px;min-width:0;
+}
+#sheet[data-tm-layout=desktop] #work .r18Relation + .r18Relation{
+  border-inline-start:1px solid var(--ed-rule,#cbb9a5);padding-inline-start:12px;
+}
+#sheet[data-tm-layout=desktop] #work .r18Relation .jrRefKey{
+  font:590 11px/1.45 var(--ed-sans,system-ui);color:var(--ed-muted,#68564a);letter-spacing:.04em;
+}
+#sheet[data-tm-layout=desktop] #work .r18RelationValue{
+  display:flex;align-items:baseline;gap:1px 6px;flex-wrap:wrap;min-width:0;
+}
+#sheet[data-tm-layout=desktop] #work .r18RelationValue :is(.jrRefName,.jrRefValue){
+  color:var(--ed-text,#32271f);font:660 14px/1.45 var(--ed-sans,system-ui);overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #work .r18RelationValue .jrRefName{
+  display:inline-flex;min-height:25px;max-width:100%;gap:3px;padding:0;flex-direction:row-reverse;
+  white-space:normal;text-align:start;border-radius:3px;
+}
+#sheet[data-tm-layout=desktop] #work .r18RelationValue .jrRefName svg{
+  flex:none;width:12px;height:12px;color:var(--ed-sign,#84392d);
+}
+#sheet[data-tm-layout=desktop] #work .r18RelationValue .jrRefName:hover{color:var(--ed-sign,#84392d)}
+#sheet[data-tm-layout=desktop] #work .r18RelationValue .jrRefEdit{
+  min-height:25px;padding-inline:4px;border-radius:4px;font:620 12px/1.45 var(--ed-sans,system-ui);
+}
+#sheet[data-tm-layout=desktop] #work .r18RelationValue .jrRefEdit:hover{background:var(--ed-picked,#efe0d5)}
+#sheet[data-tm-layout=desktop] #work .r18Unbound{font-weight:500;color:var(--ed-muted,#68564a)}
+#sheet[data-tm-layout=desktop] #work .r18RefIssue{
+  font:620 11px/1.5 var(--ed-sans,system-ui);color:var(--ed-sign,#84392d);
+}
+#sheet[data-tm-layout=desktop] #work .jrReferences .jrRefMore{
+  align-self:center;white-space:nowrap;padding:3px 5px;border-radius:4px;
+}
+#sheet[data-tm-layout=desktop] #work .jrReferences .jrRefMore:hover{background:var(--ed-hover,#e9dccb)}
+#sheet[data-tm-layout=desktop] #work .flFileTrail .svFileActions [data-act="handoffHere"]{
+  color:var(--ed-sign,#84392d);
+}
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero:has(+.jrReferences .r18Relation){
+  min-height:90px;padding-block:10px 11px;border-bottom:0;
+}
+
+/* The picker still uses the native guarded transaction. Technical behavior is one disclosure. */
+#sheet[data-tm-layout=desktop] #modal.linkDialog[open]:not(.placeMode){
+  width:min(600px,94vw);
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .linkMeta{
+  font:530 12px/1.48 var(--ed-sans,system-ui);color:var(--ed-muted,#68564a);
+  border-bottom:1px solid var(--ed-rule,#cbb9a5);align-items:start;
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18BindingDetails{
+  flex:none;max-width:60%;margin-inline-start:auto;color:var(--ed-muted,#68564a);
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18BindingDetails summary{
+  color:var(--ed-sign,#84392d);cursor:pointer;padding-inline:3px;border-radius:3px;
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18BindingDetails small{
+  display:block;padding:4px 3px;font-size:11px;overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog #linkRows .linkRow{
+  border-block-end:1px solid var(--ed-hair,#dbcebd);border-radius:3px;min-height:44px;
+  color:var(--ed-text,#32271f);
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog #linkRows .linkRow:not(.sel):hover{
+  background:var(--ed-hover,#e9dccb);
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog #linkRows .linkRow .linkText small{
+  color:var(--ed-muted,#68564a);font-size:12px;line-height:1.45;overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18ChoiceReceipt{
+  background:var(--ed-layer,#eee3d3);border-color:var(--ed-rule,#cbb9a5);border-radius:4px;
+  padding:7px 10px;margin-bottom:8px;font:500 13px/1.5 var(--ed-sans,system-ui);
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18ChoicePending{
+  background:var(--ed-picked,#efe0d5);border-inline-start:2px solid var(--ed-sign,#84392d);
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18ChoiceValue{
+  display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;min-width:0;overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog :is(.r18ChoiceValue>b,.r18Previous>b){
+  color:var(--ed-muted,#68564a);font-size:11px;letter-spacing:.035em;
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18ChoicePending .r18ChoiceValue>b{color:var(--ed-sign,#84392d)}
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18ChoiceArrow{color:var(--ed-muted,#68564a)}
+@media (max-width:1340px){
+  #sheet[data-tm-layout=desktop] #work .jrReferences:has(.r18Relation){column-gap:8px}
+  #sheet[data-tm-layout=desktop] #work .r18Relation + .r18Relation{padding-inline-start:8px}
+  #sheet[data-tm-layout=desktop] #work .r18RelationValue :is(.jrRefName,.jrRefValue){font-size:13px}
+}
+/* Keep the summary on the same baseline as the result count and use one list rule. */
+#sheet[data-tm-layout=desktop] #modal.linkDialog .r18BindingDetails{margin:0 0 0 auto;padding:0;border:0}
+#sheet[data-tm-layout=desktop] #modal.linkDialog #linkRows{border-block:0;border-block-end:1px solid var(--ed-rule,#cbb9a5)}
+/* R18 / desktop atlas usability. Retain the original atlas geometry and parchment. */
+#sheet #atlasStudio[data-level] {
+  --atWorkPaper:#faf5ed;
+  --atWorkTone:#efe4d5;
+  --atWorkRule:#d6c7b4;
+  --atWorkInk:#2a231f;
+  --atWorkMuted:#68564a;
+  --atWorkRust:#84392d;
+}
+#sheet #atlasStudio[data-level] .atFormTitle {
+  margin:14px 0 4px;color:var(--atWorkInk);font:650 18px/1.4 var(--title);
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordFacts {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;
+  margin:10px 0 14px;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordFacts>div {
+  min-width:0;border-bottom:1px solid var(--atWorkRule);padding:7px 0;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordFacts dt {
+  font:500 12px/1.42 var(--ui);color:var(--atWorkMuted);margin:0 0 2px;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordFacts dd {
+  font:600 16px/1.45 var(--title);color:var(--atWorkInk);margin:0;overflow-wrap:anywhere;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordActions {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordActions button {
+  justify-content:center;gap:6px;min-height:42px;min-width:0;padding:4px 6px;white-space:normal;
+  border:1px solid var(--atWorkRule);border-radius:2px;
+  color:var(--atWorkInk);background:var(--atWorkPaper);font:600 14px/1.35 var(--ui);
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordActions .atRecordPrimary {
+  background:var(--atWorkTone);border-color:#bd9e8a;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordActions button:hover {border-color:var(--atWorkRust)}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordHelp,
+#sheet #atlasStudio[data-level] #atlasPane .atHandoff small {
+  display:block;margin:7px 0 0;font:500 12px/1.5 var(--ui);color:var(--atWorkMuted);
+}
+#sheet #atlasStudio[data-level] #atlasPane .atHandoff {
+  margin-block:14px 10px;padding:0 9px 8px;
+  border-inline-start:2px solid #b77c6b;background:#f2e7dd;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atHandoff:focus-within {border-color:var(--atWorkRust)}
+#sheet #atlasStudio[data-level] #atlasPane .atHandoff .atScopeAsk {
+  width:100%;height:auto;min-height:35px;border:0;background:none;
+  margin:0;padding-inline:1px;font:650 14px/1.4 var(--ui);color:var(--atWorkRust);
+}
+#sheet #atlasStudio[data-level] #atlasPane .atHandoff small {margin:0}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atRecordMore,.atRecordIdentity,.atTopology) {
+  border-top:1px solid var(--atWorkRule);margin:0;
+}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atRecordMore,.atRecordIdentity,.atTopology)>summary {
+  padding:8px 2px;cursor:pointer;color:var(--atWorkMuted);font:500 13px/1.5 var(--ui);
+}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atRecordMore,.atRecordIdentity,.atTopology)[open]>summary {color:var(--atWorkRust)}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordMinor {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 7px;
+  padding-bottom:7px;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordMinor .atRoadLink {
+  width:100%;text-align:start;justify-content:start;border:0;margin:0;white-space:normal;
+  min-height:40px;padding-inline:4px;font:500 13px/1.42 var(--ui);color:var(--atWorkInk);
+}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordMinor svg {width:15px;height:15px}
+#sheet #atlasStudio[data-level] #atlasPane .atRecordIdentity code {
+  display:block;width:fit-content;padding:3px 7px;margin-block:0 7px;
+  border-inline-start:2px solid var(--atWorkRust);background:var(--atWorkTone);
+  color:var(--atWorkInk);font-size:13px;overflow-wrap:anywhere;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atFiles .atFileLedger section {
+  padding:10px 0 12px;background:none;border:0;border-block-start:1px solid var(--atWorkRule);
+  border-radius:0;
+}
+#sheet #atlasStudio[data-level] #atlasPane .atFiles .atFileLedger h3 {font:650 17px/1.35 var(--title);color:var(--atWorkInk)}
+#sheet #atlasStudio[data-level] #atlasPane .atFiles .atFileLedger p {font:500 13px/1.5 var(--ui);color:var(--atWorkMuted)}
+#sheet #atlasStudio[data-level] #atlasPane .atFiles .atFileLedger button {justify-content:flex-start;min-height:36px}
+#sheet #atlasStudio[data-level] #atlasPane .atFiles details>summary {color:var(--atWorkMuted)}
+
+#sheet #work #atlasAdmin.adminBridge .abHeadingText {min-width:0}
+#sheet #work #atlasAdmin.adminBridge .abHeadingText b {display:block;font:650 19px/1.4 var(--title)}
+#sheet #work #atlasAdmin.adminBridge .abKicker {margin:0 0 2px;font:600 12px/1.45 var(--ui);color:#84392d}
+#sheet #work #atlasAdmin.adminBridge .abAncestor {
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:7px 3px;
+  font:500 13px/1.45 var(--ui);color:#68564a;
+}
+#sheet #work #atlasAdmin.adminBridge .abAncestor button.abParent {
+  color:#84392d;font:600 15px/1.32 var(--title);background:transparent;border:0;
+}
+#sheet #work #atlasAdmin.adminBridge .abChildrenTitle {
+  display:flex;gap:8px;align-items:baseline;color:#2a231f;margin:10px 0 3px;
+  font:650 16px/1.4 var(--title);
+}
+#sheet #work #atlasAdmin.adminBridge .abChildrenTitle small {display:inline;color:#68564a}
+
+#sheet #atlasStudio[data-level] .atReadName,
+#sheet #atlasStudio[data-level] #atlasNext {display:none}
+@media(min-width:1051px) {
+ #sheet #atlasStudio[data-level] {
+   grid-template-columns:clamp(176px,13.8vw,202px) minmax(0,1fr);
+ }
+ #sheet #atlasStudio[data-level] #atlasBar {background:var(--atWorkTone);padding:15px 13px;gap:12px}
+ #sheet #atlasStudio[data-level] .atBarIntro>span {
+   margin:0;color:var(--atWorkInk);font:650 16px/1.3 var(--title);letter-spacing:.03em;
+ }
+ #sheet #atlasStudio[data-level] #atlasSearch {min-height:37px;margin-block:0 4px}
+ #sheet #atlasStudio[data-level] #atlasTrail {border:0;margin-top:2px}
+ #sheet #atlasStudio[data-level] #atlasTrail button {
+   min-height:43px;padding-inline:8px;border-bottom:1px solid var(--atWorkRule);
+ }
+ #sheet #atlasStudio[data-level] #atlasTrail button b::before {display:none}
+ #sheet #atlasStudio[data-level] #atlasTrail button small {padding-inline:0}
+ #sheet #atlasStudio[data-level] #atlasNext {
+   display:block;margin:-3px 3px 6px;font:500 13px/1.52 var(--ui);color:var(--atWorkMuted);
+   min-height:2.7em;
+ }
+ #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button {color:var(--atWorkInk);min-height:40px}
+ #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button.atAgent {color:var(--atWorkRust)}
+ #sheet #atlasStudio[data-level] #atlasMapDeck {padding-top:0}
+ #sheet #atlasStudio[data-level] #atlasMapDeck:has(#atlasQuick[hidden]) .atAtlasLeaf {margin-bottom:13px}
+ #sheet #atlasStudio[data-level] .atMapRuler {
+   margin:0 -16px 12px;padding:5px 16px;gap:10px;
+   min-height:48px;border-top:0;background:var(--atPaperLight);align-items:center;
+ }
+ #sheet #atlasStudio[data-level] .atReadName {
+   display:block;color:var(--atWorkMuted);white-space:nowrap;margin-inline-end:8px;
+   font:600 13px/1.35 var(--ui);
+ }
+ #sheet #atlasStudio[data-level] .atMapModes {gap:0;align-items:center}
+ #sheet #atlasStudio[data-level] .atMapRuler #atlasHint {
+   display:flex;flex:1;min-width:0;gap:6px;justify-content:flex-start;
+   margin-inline:6px;white-space:normal;
+ }
+ #sheet #atlasStudio[data-level] .atMapRuler #atlasHint[hidden] {display:none}
+ #sheet #atlasStudio[data-level] .atMapRuler #atlasHint b {flex:none}
+ #sheet #atlasStudio[data-level] .atMapRuler #atLayers button {min-height:34px;padding-inline:8px}
+ #sheet #atlasStudio[data-level] .atReadKey>div {bottom:auto;top:calc(100% + 5px);z-index:11}
+ #sheet #atlasStudio[data-level] .atMapRuler .atReadKey {margin-inline-start:auto}
+ #sheet #atlasStudio[data-level] #atlasQuick {min-height:41px}
+ #sheet #atlasStudio[data-level] #atlasPane {padding:19px 18px}
+ #sheet #atlasStudio[data-level] #atlasPane .atPanelHeading {margin-bottom:11px;padding-bottom:12px}
+ #sheet #atlasStudio[data-level] #atlasPane .atKicker {letter-spacing:.04em}
+ #sheet #atlasStudio[data-level] #atlasPane .atPanelHeading h2 {font-size:30px}
+ #sheet #atlasStudio[data-level] #atlasPane .atPanelHeading h2 .atSwatch {display:none}
+}
+@media(min-width:1051px) and (max-width:1300px) {
+ #sheet #atlasStudio[data-level] .atReadName {display:none}
+}
+@media(max-width:1050px) {
+ #sheet #atlasStudio[data-level] .atAtlasLeaf {order:0}
+ #sheet #atlasStudio[data-level] .atMapRuler {order:1}
+ #sheet #atlasStudio[data-level] #atlasQuick {order:2}
+}
+#sheet #atlasStudio[data-level] #atlasPane .gsAtlas[data-registration=true] #atTask {
+  min-height:57px;height:57px;
+}
+#sheet #atlasStudio[data-level] #atlasPane .gsAtlas[data-registration=true] .gsAtAuto {
+  display:none;
+}
+
+/* One reading rhythm for the manuscript, not a presentation slide. */
+#sheet[data-tm-layout=desktop] #work .r10Writer {
+  background:#ece2d4;
+}
+#sheet[data-tm-layout=desktop] #work .r10Writer .r10Paper {
+  padding-block-start:clamp(22px,3.15vh,31px);
+  padding-inline:clamp(24px,3.7vw,56px);
+  background:#f7f0e4;
+  border-color:#d5c5b1;
+  box-shadow:0 1px 3px #47312213;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead h1 {
+  font-size:clamp(32px,2.95vw,44px);line-height:1.19;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead p {
+  margin-block-end:7px;letter-spacing:.07em;
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools {
+  min-height:36px;margin-block-end:10px;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text {
+  font-size:clamp(18px,1.42vw,21px);line-height:1.76;letter-spacing:.019em;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Export.supportExport>.inside>.actions>button {
+  flex:0 0 auto;min-height:36px;padding-inline:13px;
+  font:620 13px/1.48 var(--ed-sans);border-radius:5px;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Export.supportExport>.inside>.actions>button[data-act=checkFromExport] {
+  background:transparent;border-color:var(--ed-field-rule);
+}
+
+/* Keep the search bar still while the results contract around an exact match. */
+#sheet[data-tm-layout=desktop] #modal.linkDialog[open]:not(.placeMode,.linkAdding) {
+  inset-block-start:clamp(53px,10dvh,89px);inset-block-end:auto;margin:0 auto;
+  height:auto;max-height:min(685px,calc(100dvh - 106px));
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog[open]:not(.placeMode,.linkAdding)>.inside {min-height:0;flex:0 1 auto;}
+#sheet[data-tm-layout=desktop] #modal.linkDialog[open]:not(.placeMode,.linkAdding) #linkRows {
+  flex:0 1 auto;max-height:min(424px,calc(100dvh - 278px));
+}

@@ -241,7 +241,15 @@
         (scoped.mode==='review' && !options.reviewOnly)){
         ui._activeUiRun=null;return Promise.reject(new Error('原委托需要原范围、模式和共审权限；未发送。'));
       }
+      if(scoped.exactFields!=null && (!deskExact(scoped)||bounded.length!==scoped.roots.length)){
+        ui._activeUiRun=null;return Promise.reject(new Error('校验交办的所选字段已无法核对，没有发送。'));
+      }
+      if(!deskManuscript(scoped,bounded)){
+        ui._activeUiRun=null;return Promise.reject(new Error('本篇范围或正文已变化，未发送。'));
+      }
       scopedRun={mode:scoped.mode,roots:bounded,context:scoped.context,binding:scoped.binding||null};
+      if(scoped.exactFields!=null)scopedRun.exactFields=scoped.exactFields;
+      if(scoped.manuscriptPath!=null)scopedRun.manuscriptPath=scoped.manuscriptPath;
     }
     if(staged) {ui._deskBrief=null;_refreshCtxChip();}
     // Preserve the user's control-mode metadata. The execution envelope below is narrower for this request only.
@@ -3034,6 +3042,20 @@
 
   var DESK_BRIEF='【工坊交办】';
   function deskRoots(allowed,roots) { return roots.filter(function(x){return !Array.isArray(allowed)||allowed.length===0||allowed.indexOf(x)>=0;}); }
+  // A validation docket can narrow, never broaden, the existing chapter grant.
+  function deskExact(b){
+    if(b.exactFields==null)return true;
+    if(b.mode!=='orchestrate'||!Array.isArray(b.roots)||!Array.isArray(b.exactFields)||!b.exactFields.length||b.exactFields.length>2)return false;
+    var fields=new Set(),world=ui.adapter?.getScenario?.();
+    return b.exactFields.every(function(row){
+      if(!row||fields.has(row.path)||!AA.checkWorkbookExactField?.(row,world,b.roots))return false;
+      fields.add(row.path);return true;
+    });
+  }
+  function deskManuscript(b,bounded){
+    return b.manuscriptPath==null||Array.isArray(bounded)&&bounded.length===1&&
+      bounded[0]===b.manuscriptPath&&!!AA.checkWorkbookManuscript?.(b,ui.adapter?.getScenario?.());
+  }
   function stageEditorBrief(brief) {
     if(!_wsRailHost()||!brief||!['review','orchestrate'].includes(brief.mode)||
       typeof brief.text!=='string'||!brief.text.startsWith(DESK_BRIEF)||typeof brief.label!=='string'||typeof brief.context!=='string'||
@@ -3042,7 +3064,15 @@
       ui.els.req.value.trim()||ui.draft||ui._pendingPlan||ui._pendingClarify||ui._recovery||ui._att?.pending||
       ui._att?.files?.length||ui._att?.images?.length||_loadPerm().mode!=='review'||ui.autonomy==='auto')return false;
     if(brief.mode==='orchestrate'&&!deskRoots(ui.allowedCollections,brief.roots).length){setStatus('当前允许的范围与此委托不相交。没有发送。');return false;}
+    if(!deskExact(brief)||brief.exactFields!=null&&deskRoots(ui.allowedCollections,brief.roots).length!==brief.roots.length){
+      setStatus('所选字段或章节已变化。没有带入，请回到校验核对。');return false;
+    }
+    if(!deskManuscript(brief,deskRoots(ui.allowedCollections,brief.roots))){
+      setStatus('本篇范围或正文已变化。没有带入，请回到正文。');return false;
+    }
     ui._deskBrief=Object.assign({},brief,{adapter:ui.adapter});
+    if(brief.manuscriptPath!=null)ui._deskBrief.binding=JSON.parse(JSON.stringify(brief.binding));
+    if(brief.exactFields!=null)ui._deskBrief.exactFields=JSON.parse(JSON.stringify(brief.exactFields));
     if(_WS&&!ui._workSession)_wsCreate('未发送 · '+brief.label,'交办');
     askGuoshi(brief.text,{run:false,status:'已带入原条目和范围，未发送。'});_refreshCtxChip();_wsSchedule();return true;
   }
@@ -3058,6 +3088,12 @@
     if(_loadPerm().mode!=='review'||ui.autonomy==='auto'||ui.planMode||
       (b.mode==='orchestrate'&&!deskRoots(ui.allowedCollections,b.roots).length)){
       setStatus('此委托需保持共审与原范围。未发送，也没有改权限。');return true;
+    }
+    if(!deskExact(b)||b.exactFields!=null&&deskRoots(ui.allowedCollections,b.roots).length!==b.roots.length){
+      setStatus('所选条目、显示名或章节已变化。未发送，请重新校验。');return true;
+    }
+    if(!deskManuscript(b,deskRoots(ui.allowedCollections,b.roots))){
+      setStatus('本篇范围或正文已变化。未发送，请回到正文。');return true;
     }
     ui._scopeBriefDispatch=true;
     try {if(b.mode==='review')runReview();else runOrchestratedUI();}
@@ -5010,30 +5046,24 @@
     if (!ui.els || !ui.els.empty || ui._emptyBuilt) return;
     ui._emptyBuilt = true;
     var workshop=!!_wsRailHost();
-    // The dock gets an editorial quick-start; default labels remain unchanged outside it.
-    var dockWords = {
-      0: ['体检本卷','检查是否缺少运行所需字段','免 API'],
-      1: ['补齐缺失字段','查找缺项，并拟定补齐方案'],
-      5: ['审阅剧本','按轻重列出问题和建议'],
-      6: ['讲解剧本','梳理时代、势力和游玩切入点']
-    };
+    var dockLabels = ['体检','补齐缺失字段','校验并列问题','加 3 个人物','生成人物立绘','审阅出报告','讲解剧本','三堂会审'];
     var chips = _EMPTY_CHIPS.map(function(c, i) {
-      var words = workshop && dockWords[i];
-      var group = workshop && i === 1
-        ? '<div class="emp-dock-group" hidden>预填委托 <small>按发送后才调用模型</small></div>' : '';
-      return group + '<button type="button" class="emp-chip" data-i="' + i + '">' + _icon(c.ic || 'chevron', 13)
-        + (words ? '<span class="emp-dock-legacy">'+esc(c.label)+'</span><span class="emp-dock-action" hidden><strong>'+esc(words[0])
-          + '</strong><small>'+esc(words[1])+'</small></span>'
-          + (words[2] ? '<span class="emp-dock-badge" hidden>'+esc(words[2])+'</span>' : '<span class="emp-dock-arrow" hidden aria-hidden="true">›</span>')
-          : esc(c.label)) + '</button>';
+      var hint = i === 0 ? '在本机运行，免 API'
+        : i === 7 ? '只切换会审模式，写好要求并发送才调用模型'
+        : '只预填要求，按发送才调用模型';
+      return '<button type="button" class="emp-chip" data-i="' + i + '"' +
+        (workshop ? ' title="' + esc(dockLabels[i] + '：' + hint) + '"' : '') + '>'
+        + _icon(c.ic || 'chevron', 13)
+        + (workshop ? '<span class="emp-welcome-default">'+esc(c.label)+'</span>'
+          + '<span class="emp-welcome-dock" hidden>'+esc(dockLabels[i])+'</span>'
+          + '<span class="emp-welcome-hint" hidden>（'+esc(hint)+'）</span>' : esc(c.label)) + '</button>';
     }).join('');
-    if (workshop) ui.els.empty.setAttribute('data-dock-start','');
+    if (workshop) ui.els.empty.setAttribute('data-dock-welcome','');
     ui.els.empty.innerHTML = '<div class="emp-seal" aria-hidden="true">師</div><div class="emp-title">'+(workshop?'国师在此':'想从哪里开始？')+'</div>'
       + '<div class="emp-sub">'+(workshop
-        ? '<span class="emp-dock-legacy">可以体检、查缺或讲解。需要模型的委托先填好，按发送才开始。</span><span class="emp-dock-welcome" hidden>先检查本卷，也可以选一项，或直接写下你要查、要改的事。</span>'
+        ? '<span class="emp-welcome-default">可以体检、查缺或讲解。需要模型的委托先填好，按发送才开始。</span><span class="emp-welcome-dock" hidden><span class="emp-greet">'+esc(_greeting())+'</span>。想查什么、改什么？</span>'
         : '可以请国师一起核对史实、理顺官制，或先看看这份剧本哪里需要补齐。')+'</div>'
-      + '<div class="emp-chips">' + chips + '</div><div class="emp-recent" hidden></div>'
-      + (workshop ? '<div class="emp-dock-compose" hidden>直接交办</div>' : '');
+      + '<div class="emp-chips">' + chips + '</div><div class="emp-recent" hidden></div>';
     ui.els.empty.addEventListener('click', function(ev) {
       var rec = ev.target && ev.target.closest ? ev.target.closest('.emp-rec') : null;
       if (rec) { switchSession(rec.getAttribute('data-sess')); return; }
@@ -5893,8 +5923,9 @@
     if (!_ownerCurrent(ui._draftOwner)) throw _ownerError();
     var diffs = ui._lastDiffs || [], rej = ui._diffRejected || new Set();
     if (AA && typeof AA.applySelectedDiffs === 'function') {
+      var brief=_wsRailHost()&&ui._workSession?.run?.workshopBrief;
       return AA.applySelectedDiffs(ui.adapter.getScenario(),ui.draft,diffs,function(d){return !rej.has(d.__idx);},
-        {reviewedReferences:!!(_wsRailHost()&&ui._workSession?.run?.workshopBrief)});
+        {reviewedReferences:!!brief,reviewedManuscript:brief?.manuscriptPath!=null?brief:null});
     }
     throw new Error('缺少安全的逐项应用器，已拒绝覆盖当前剧本');
   }

@@ -16,14 +16,14 @@
     const eIcon=(k,t,ic,cl='')=>button(k,icon(ic)+'<span>'+E(t)+'</span>',cl);
     const fx=()=>doc.owners.filter(o=>!o.match);
     const menu=()=>'<div class="atFileMenu"><p class="atFileLead">'+(choosing?'先看差异，再决定是否导入本卷。':
-        '地图随剧本保存；要在其他剧本中复用时，才需单独交换。')+'</p>'+
-      '<div class="atFileLedger"><section><h3><i aria-hidden="true">入</i> 导入地图</h3><p>先对照同编号地块的差异，再决定是否写入。</p>'+
-      eIcon('choose','选择地图文件','map','atAccept')+
+        '保存剧本会一起保存地图。只有要把地图带到另一份剧本时，才需要单独导入或导出。')+'</p>'+
+      '<div class="atFileLedger"><section><h3>从文件导入</h3><p>选择地图 JSON，先看与本卷的差异，再确认是否应用。</p>'+
+      eIcon('choose','选文件并核对差异','map','atAccept')+
       '<input hidden id="atMapFile" type="file" accept=".json,application/json" aria-label="选择地图文件">'+
-      '</section>'+(idx.cells.length?'<section><h3><i aria-hidden="true">出</i> 导出地图</h3><p>生成可在别卷复用的地图 JSON，不改动本卷。</p>'+
-        eIcon('download','单独导出地图','out')+'</section>':'')+'</div>'+
+      '</section>'+(idx.cells.length?'<section><h3>另存地图</h3><p>下载本卷地图的 JSON 副本，不改动本卷。</p>'+
+        eIcon('download','下载地图 JSON','out')+'</section>':'')+'</div>'+
       '<div class="atFileCheck">'+eIcon('check','校验本卷地图','inspect')+'<small>只核对地图；不保存或导出。</small></div>'+
-      '<small>交换内容仅限地图轮廓、省道、州县、归属图例、地形和接壤；不含人物、国库、事件、剧本原文或历史。</small>'+
+      '<small>仅含地图与行政地理：边界、省道、州县、归属、地形及通路。不含人物、国库、事件或剧本正文。</small>'+
       '<details><summary>旧版文件与兼容范围</summary><small>支持单独舆图及带省道、归属和轮廓的旧版 divisions 文件。正式卷按相同编号核对差异；空白卷可接收三份正式底图和简单自绘图。复杂图层的几何若已变化，请先在对应原卷中校验导入。</small>'+
       (idx.cells.length?text('legacy','导出旧版地图 JSON'):'')+'</details>'+
       (app?.readLegacyAtlas?'<details class="atOldMaps"><summary>找回旧图</summary>'+
@@ -61,7 +61,7 @@
     function render(stay=false) {
       if(!body)return;
       const pos=pane.scrollTop;
-      const title=stage==='review'?'导入差异':stage==='links'?'对应势力':['report','checking'].includes(stage)?'地图校验':'地图文件';
+      const title=stage==='review'?'导入差异':stage==='links'?'对应势力':['report','checking'].includes(stage)?'地图校验':'导入／导出地图';
       body.dataset.stage=stage;
       const trail=stage==='home'?'舆图 · 图幅档案':stage==='report'?'验图 · 核对结果':
         stage==='review'?'收图 · 比对差异':stage==='links'?'收图 · 对应归属':stage==='checking'?'验图 · 核对中':'图幅档案 · 读取中';

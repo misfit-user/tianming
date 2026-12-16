@@ -110,7 +110,7 @@
       const placeholder=examples.find(x=>x[0]===(canSeed?'从零制图':'多笔同改'))?.[1]||examples[0]?.[1]||'先在剧本里添加势力，再生成起始地图';
       const provider=offline?'<span class="gsAtLocal">本机指令 · 不联网</span>':
         '<select id="atTaskMode" aria-label="处理方式"><option value="local">本机指令</option><option value="model"'+(mode==='model'?' selected':'')+'>模型工具</option></select>';
-      return '<div class="gsAtCaption"><label for="atTask">要改哪里？</label>'+provider+'</div>'+
+      return '<div class="gsAtCaption"><label for="atTask">要核对或修改什么？</label>'+provider+'</div>'+
         '<textarea id="atTask" maxlength="1200" rows="3" placeholder="'+E(placeholder)+'" aria-describedby="atTaskHelp">'+E(task)+'</textarea>'+
         (examples.length?'<div class="gsAtSamples" aria-label="填入示例，不会执行">'+samples(0,exampleCount)+'</div>':'')+scopeDetails()+
         feedback()+
@@ -182,6 +182,7 @@
       if(!box)return;
       const running=phase==='running';
       box.dataset.phase=phase;
+      box.dataset.registration=String(isRegistration());
       box.innerHTML=heading()+(phase==='edit'?edit():phase==='approve'?confirmation():phase==='review'?preview():phase==='report'?reportView():
         '<div class="gsAtWaiting"><b>正在处理</b><p role="status" id="atTaskProgress">'+E(progress)+'</p>'+textButton('stop','停止任务')+'</div>');
       box.setAttribute('aria-busy',running?'true':'false');
@@ -286,6 +287,7 @@
           const read=isRegistration(),button=q('#atTaskRun'),toggle=q('#atTaskAuto');
           if(read){auto=false;toggle.checked=false;}
           toggle.disabled=read;
+          box.dataset.registration=String(read);
           q('#gsAtRegistration').hidden=!read;
           button.disabled=!task.trim();button.textContent=runLabel();
           if(q('#atTaskError'))q('#atTaskError').hidden=true;

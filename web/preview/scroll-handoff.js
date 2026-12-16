@@ -45,20 +45,29 @@
     const description=scalar(source.description).slice(0,320);
     const candidates=Array.isArray(source.targetRoots)?source.targetRoots:defaultLinkRoots[target.top]||[];
     const scopes=[...new Set([target.top,...candidates].filter(x=>Object.hasOwn(roots,x)))];
-    return {label:human,description,target,scopes,scopeNames:scopes.map(x=>roots[x]).join('、'),
-      editable: target.canIdentify && source.canPropose!==false && candidates.length>0};
+    const intent=source.intent==='manuscript' && target.path===target.top &&
+      ['overview','background','opening','openingText'].includes(target.top)?'manuscript':'';
+    const manuscriptPath=intent==='manuscript'?target.path:null;
+    const editableManuscript=!manuscriptPath||!!TM.AuthoringAgent?.checkWorkbookManuscript?.(
+      {mode:'orchestrate',manuscriptPath,roots:scopes,binding:{path:target.path,record:null,allowedDraftRoots:scopes}},scenario);
+    return {label:human,description,target,scopes,scopeNames:scopes.map(x=>roots[x]).join('、'),intent,manuscriptPath,
+      editable: target.canIdentify && source.canPropose!==false && candidates.length>0 && editableManuscript};
   }
   function compose(brief,kind) {
     if(kind!=='review'&&(kind!=='orchestrate'||!brief.editable))return null;
     const {target,label,description,scopes,scopeNames}=brief;
     const marker='【工坊交办】';
     const edit=kind==='orchestrate';
-    const instructions=edit?'先核对卷内现有条目与对应关系，再逐步拟补唯一能确认的关联。保留其他字段和已有史实；若名字或归属有歧义，先向我确认，不要猜或新建条目。改动只留草稿，等我审。':
-      '只读核查这处内容及它引用的条目。用中文说清哪里有问题、怎么定位、怎样改；不要改正文，不确定就指出。';
+    const instructions=brief.intent==='manuscript'?
+      (edit?'先读本篇，只给这一篇拟改。保留已有事实与人物称谓；发现史实不明时标注疑点，不补造事实。不触碰其他章节，改动只留草稿，等我审。':
+      '只读审阅本篇。说明哪里不清楚、可怎样调整；核对发现不确定的史实请标明。不修改正文。'):
+      (edit?'先核对卷内现有条目与对应关系，再逐步拟补唯一能确认的关联。保留其他字段和已有史实；若名字或归属有歧义，先向我确认，不要猜或新建条目。改动只留草稿，等我审。':
+      '只读核查这处内容及它引用的条目。用中文说清哪里有问题、怎么定位、怎样改；不要改正文，不确定就指出。');
     const text=marker+label+'\n'+(description?'待核：'+description+'\n':'')+(edit?'拟改范围：'+scopeNames+'。\n':'')+instructions;
     const binding={path:target.path,field:target.field,record:target.owner?{path:target.owner.path,idKey:target.owner.idKey,id:target.owner.id,
         disambiguated:target.owner.unique}:null,allowedDraftRoots:edit?scopes:[]};
     return {text, label, binding, scopeNames:edit?scopeNames:'只读',mode:kind,roots:edit?scopes:[],
+      ...(edit&&brief.manuscriptPath?{manuscriptPath:brief.manuscriptPath}:{}),
       context:'【工坊发起处 · 该范围只对本次委托】'+JSON.stringify(binding)+'。请先读卷内真实记录核对，不从名称或行号猜其他实体。'};
   }
   TM.ScrollHandoff={prepare,compose,inspect};

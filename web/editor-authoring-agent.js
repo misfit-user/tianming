@@ -4024,13 +4024,63 @@
     'seatCity','city','owner','origin','location','capital','capitalCity','controller','holder','office','region','liege',
     'initialFaction','startCity','factionName','leaderName','character','characterName','governor','garrison','garrisonName',
     'from','to','partner','partnerName','manager','department','overlord','suzerain']);
+  // Contextual validation repairs only the displayed name of these two
+  // reference types, against actual, uniquely identified records in this draft.
+  function checkWorkbookExactField(spec,world,roots) {
+    if(!spec||!world||!Array.isArray(roots))return false;
+    var m=/^(characters|factions)\.(0|[1-9][0-9]*)\.(faction|leader)$/.exec(spec.path||'');
+    if(!m||!roots.includes(m[1])||m[3]!==({characters:'faction',factions:'leader'})[m[1]]||
+      spec.record?.path!==m[1]+'.'+m[2]||spec.companion!==m[3]+'Id')return false;
+    var other=m[1]==='characters'?'factions':'characters';
+    function unique(expected,root) {
+      var match=new RegExp('^'+root+'\\.(0|[1-9][0-9]*)$').exec(expected?.path||'');
+      if(!match||!Array.isArray(world[root])||!['id','stableId'].includes(expected.idKey)||
+        typeof expected.id!=='string'||!expected.id.trim()||expected.id.length>180)return null;
+      var row=world[root][match[1]],same=x=>x&&_hasOwn(x,expected.idKey)&&
+        ['string','number'].includes(typeof x[expected.idKey])&&String(x[expected.idKey])===expected.id;
+      if(!same(row))return null;
+      return world[root].filter(same).length===1?row:null;
+    }
+    var owner=unique(spec.record,m[1]),referent=unique(spec.reference,other);
+    if(!owner||!referent||!_hasOwn(owner,spec.companion)||!_hasOwn(owner,m[3])||
+      typeof owner[m[3]]!=='string'||typeof referent.name!=='string'||!referent.name.trim()||referent.name.length>180||
+      !['string','number'].includes(typeof owner[spec.companion])||
+      String(owner[spec.companion])!==spec.reference.id||referent.name!==spec.expected)return false;
+    return true;
+  }
+  // A manuscript handoff is issued only by the visible writing desk, and
+  // reaches a single existing top-level string, never the reference gate.
+  var _BRIEF_MANUSCRIPT_ROOTS = new Set(['overview','background','opening','openingText']);
+  var _BRIEF_MANUSCRIPT_MAX = 16000; // Same boundary as the desk's self-authored draft.
+  function _validManuscriptText(text){
+    return typeof text==='string'&&text.length<=_BRIEF_MANUSCRIPT_MAX&&!!text.trim();
+  }
+  function checkWorkbookManuscript(brief,world){
+    var path=brief?.manuscriptPath, binding=brief?.binding;
+    return !!(brief?.mode==='orchestrate'&&brief.exactFields==null&&_BRIEF_MANUSCRIPT_ROOTS.has(path)&&
+      Array.isArray(brief.roots)&&brief.roots.length===1&&brief.roots[0]===path&&
+      binding?.path===path&&binding.record===null&&Array.isArray(binding.allowedDraftRoots)&&
+      binding.allowedDraftRoots.length===1&&binding.allowedDraftRoots[0]===path&&
+      world&&typeof world==='object'&&!Array.isArray(world)&&_hasOwn(world,path)&&_validManuscriptText(world[path]));
+  }
   function _briefToolDenied(brief,name,input,draft){
     if(!brief||name!=='applyEdit')return null;
+    if(brief.manuscriptPath!=null){
+      if(!checkWorkbookManuscript(brief,draft)||input?.path!==brief.manuscriptPath||
+        (input?.op!=null&&input.op!=='set')||!_validManuscriptText(input?.value))
+        return '本篇委托只允许给原有正文写一份非空纯文本候选（最多 16,000 字）；其它字段和空值没有写入。';
+      return null;
+    }
     var parts=String(input&&input.path||'').split('.'), key=parts.pop()||'', value=input&&input.value,parent=draft;
     if(brief.mode!=='orchestrate'||!Array.isArray(brief.roots)||brief.roots.indexOf(parts[0])<0||
       !_BRIEF_LINKS.has(key.replace(/Id$/,''))||(typeof value!=='string'&&typeof value!=='number')||
       (typeof value==='string'&&(!value.trim()||value.length>180))||(typeof value==='number'&&!Number.isFinite(value))){
       return '这次委托只拟补已选卷目中的单个引用名称或编号；不能新建或改写正文。';
+    }
+    if(brief.exactFields!=null){
+      var exact=Array.isArray(brief.exactFields)&&brief.exactFields.find(function(row){return row&&row.path===input.path;});
+      if(!exact||!checkWorkbookExactField(exact,draft,brief.roots)||value!==exact.expected)
+        return '校验交办仅允许勾选且编号仍相符的显示名；这一格或拟写值不在许可内，没有写入。';
     }
     for(var i=0;i<parts.length;i++){
       var part=parts[i];
@@ -5347,8 +5397,14 @@
       conflictErr.conflicts = conflicts;
       throw conflictErr;
     }
+    // Even a restored candidate must still project only the explicitly bound manuscript.
+    var mb=opts.reviewedManuscript, manuscript=!!mb&&accepted.length>0;
+    if(manuscript&&(!checkWorkbookManuscript(mb,current)||opts.allowConflicts||accepted.length!==1||
+      accepted[0].path!==mb.manuscriptPath||accepted[0].type!=='changed'||
+      !_validManuscriptText(accepted[0].before)||!_validManuscriptText(accepted[0].after)))
+      throw Error('本篇核稿候选不再只对应原正文，没有写入。');
     // The internal reviewed projection is read-only until app commit; unknown tools use fully detached drafts.
-    var reviewed=!!opts.reviewedReferences&&!opts.allowConflicts&&accepted.length>0&&accepted.every(function(d){
+    var reviewed=manuscript||!!opts.reviewedReferences&&!opts.allowConflicts&&accepted.length>0&&accepted.every(function(d){
       var path=String(d.path||''),root=_pathRoot(path);
       var scalar=function(x){return x==null||typeof x==='string'||typeof x==='number'||typeof x==='boolean';};
       return _referencePaths.test(path)&&path.split('.').length>1&&_hasOwn(current,root)&&
@@ -5588,6 +5644,8 @@
     applySelectedDiffs: applySelectedDiffs,
     getReviewedApplyRoots:getReviewedApplyRoots,
     makeReviewedReferenceDraft:makeReviewedReferenceDraft,
+    checkWorkbookExactField:checkWorkbookExactField,
+    checkWorkbookManuscript:checkWorkbookManuscript,
     captureReviewedApplySource:captureReviewedApplySource,
     isReviewedApplySourceCurrent:isReviewedApplySourceCurrent,
     runAuthoringLoop: runAuthoringLoop,

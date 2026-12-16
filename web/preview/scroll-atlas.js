@@ -68,7 +68,7 @@
     }
     function bars() {
       updateBar();
-      const names=['天下','省道','州县'],labels=[
+      const names=['天下 · 势力','省道','州县'],labels=[
         level===0?idx.realms.size+' 势力':realm?.label||'全图',
         level===1?(realm?.slices?.length??idx.slices.size)+' 省道':slice?.label||'',
         multi?'已选 '+multi.ids.size+' 处':selected?.label||''];
@@ -78,10 +78,15 @@
           'aria-label="'+name+'" title="'+name+(labels[i]?' · '+E(labels[i]):'')+'" '+(i===level?'aria-current="step"':''))).join('');
       $('[data-atlas="up"]').disabled=!level&&!selected&&!['ask','files'].includes(mode);
       fileButtons();
-      $('[data-atlas="ask"]').setAttribute('aria-expanded',String(mode==='ask'));
+      const wholeMapCounsel=$('[data-atlas="ask"]');
+      wholeMapCounsel.setAttribute('aria-expanded',String(mode==='ask'));
+      wholeMapCounsel.hidden=!!(selected||slice);
       el.dataset.mode=mode||'read';
+      const next=$('#atlasNext');
+      next.hidden=!['','routes'].includes(mode);
+      next.textContent=selected?'已选地块。可在右侧编辑，或查看行政登记。':level===0?'点势力看省道，也可直接搜地名。':level===1?'点省道看辖下州县。':'点一个州县，右侧查看资料。';
       $('#atlasPhase').textContent=selected?selected.label:level===2?(slice?.label||'各州县'):level===1?(realm?.label||'各省道'):'天下';
-      $('#atlasGuide').textContent=mode==='boundary'?'拖动白色界点，或点选后在图上落点':selected?'可改归属、地名、地形及边界':level===0?'点题签或疆域，下查省道':level===1?'点省道，下查州县':'点州县，打开编辑登记';
+      $('#atlasGuide').textContent=mode==='boundary'?'拖动白色界点，或点选后在图上落点':selected?'右侧显示地块资料':level===0?'点势力，查看省道':level===1?'点省道，查看州县':'点州县，查看地块资料';
       const empty=$('#atlasEmpty'),mayDraw=M.canDraw(state.scenario),missing=mayDraw&&idx.cells.find(c=>!M.shape.polygons(c.r).length);
       const canStart=[...idx.factions.values()].some(t=>!t.why);
       const noGeometry=!idx.cells.some(c=>M.shape.polygons(c.r).length);
@@ -301,6 +306,7 @@
       counselor=TM.ScrollAtlasCounsel.create({state,adapter,lease,E,icon,idx,selected,slice,point,close:dismissCounsel,apply:applyTask,locate:locateTask,prefill,registration,review,picked:multi?[...multi.ids]:null,registry:adminIndex,offerFile:()=>openFiles(true)});
       mode='ask';render(false);
       if(review&&multi)counselor.previewPicked();
+      else $('#atTask')?.focus({preventScroll:true});
     }
     let activeList=null,adminCache=null;
     function adminIndex(){
@@ -463,27 +469,36 @@
         else if(mode==='boundary') {
           body+='<div class="atSubhead">微调边界</div><p class="atNote" id="atPointHint">拖动图上白点，或点选白点后再点新位置。共边会随相邻地块一起移动。</p>'+
             '<div class="atNudges">'+['←','↑','↓','→'].map((a,i)=>button('nudge:'+i,a,'','','disabled aria-label="向'+['左','上','下','右'][i]+'微移"')).join('')+button('resetPoint','重选','','','disabled')+'</div>'+formButtons();
+        } else if(mode==='owner') {
+          const choices=[...idx.factions.values()],hasOwner=idx.factions.has(c.owner);
+          body+='<h3 class="atFormTitle">更改归属势力</h3><p class="atNote">当前归属：'+E(c.realm.label)+'。选择后须按「应用」；可以撤销。</p>'+
+            '<label class="atOwnership"><span>新的归属</span><select id="atlasOwner" aria-label="新的归属势力"'+(!choices.length?' disabled':'')+'>'+
+            (!hasOwner?'<option value="" disabled selected>'+E(c.realm.label)+'</option>':'')+
+            choices.map(t=>'<option value="'+E(t.id)+'"'+(t.id===c.owner?' selected':'')+(t.why?' disabled':'')+'>'+E(distinctFaction(t))+(t.why?' · '+E(t.why):'')+'</option>').join('')+
+            '</select></label>'+formButtons();
         } else if(mode==='edit') {
           const t=String(c.r.terrain||''),terrainOptions=M.terrainOptions(idx);
-          body+='<label class="atField">地名<input id="regionName" maxlength="100" value="'+E(c.label)+'"></label>'+
+          body+='<h3 class="atFormTitle">编辑州县资料</h3><label class="atField">地名<input id="regionName" maxlength="100" value="'+E(c.label)+'"></label>'+
             '<label class="atField">地形<select id="regionTerrain">'+(!t?'<option value="">未设定</option>':'')+
             terrainOptions.map(v=>'<option value="'+E(v)+'"'+(v===t?' selected':'')+'>'+E(M.terrainLabel(v))+'</option>').join('')+'</select></label>'+circuitField(c)+formButtons();
         } else {
-          const choices=[...idx.factions.values()];
-          const hasOwner=idx.factions.has(c.owner),hint='选择即更改，可撤销';
-          body+='<label class="atOwnership"><span>归属势力</span><select id="atlasOwner" aria-label="归属势力" title="'+hint+'"'+(!choices.length?' disabled':'')+'>'+
-            (!hasOwner?'<option value="" disabled selected>'+E(c.realm.label)+'</option>':'')+
-            choices.map(t=>'<option value="'+E(t.id)+'"'+(t.id===c.owner?' selected':'')+(t.why?' disabled':'')+'>'+E(distinctFaction(t))+(t.why?' · '+E(t.why):'')+'</option>').join('')+
-            '</select></label><p class="atAuto">'+(!choices.length?'请先在剧本中登记势力':hint)+'</p>'+
-            '<div class="atModes">'+button('edit','编辑州县','brush','','title="修改地名、地形和上级省道"')+
-            (adminIndex().cells.has(c.id)?button('admin','查看行政登记','court'):'')+(!M.shape.polygons(c.r).length&&M.canDraw(state.scenario)?button('trace:'+c.i,'勾绘轮廓','map'):button('boundary','微调边界','map','','title="调整相邻地块的共同界点"'))+'</div>'+
-            button('askScope','问国师 · 当前州县','fan','atScopeAsk','title="带上当前州县编号；先核对登记，或改写任务"')+
-            '<div class="atBranchLinks">'+
-            (c.r.neighbors?.length?button('routes','相邻通路 <span class="roadN">'+c.r.neighbors.length+' 条</span>','right','atRoadLink','title="修改路名、开通或取消驿道"'):'')+
-            (c.slice.cells.length>1?button('multi','多选州县','right','atRoadLink atMultiFromCell','title="在本段多选州县，统一改归属或地形"'):'')+'</div>'+
-            '<div class="atFacts">'+(c.r.terrain?'<span>地形</span><b>'+E(M.terrainLabel(c.r.terrain))+'</b>':'')+
-            (c.r.data?.governor?'<span>长官</span><b>'+E(c.r.data.governor)+'</b>':'')+
-            '<span>编号</span><b>'+E(c.id)+'</b></div>'+
+          const linked=adminIndex().cells.has(c.id);
+          body+='<dl class="atRecordFacts"><div><dt>归属势力</dt><dd>'+E(c.realm.label)+'</dd></div>'+
+            '<div><dt>所属省道</dt><dd>'+E(c.slice.label)+'</dd></div>'+
+            '<div><dt>地形</dt><dd>'+E(M.terrainLabel(c.r.terrain)||'未登记')+'</dd></div>'+
+            (c.r.data?.governor?'<div><dt>长官</dt><dd>'+E(c.r.data.governor)+'</dd></div>':'')+'</dl>'+
+            '<div class="atRecordActions">'+button('edit','编辑州县资料','brush','atRecordPrimary','title="修改地名、地形和上级省道"')+
+            (linked?button('admin','查看行政登记','court','atRegisterJump','title="切换到本州县的行政记录，仍可返回地图原位"'):'')+'</div>'+
+            '<small class="atRecordHelp">舆图与行政登记同步，应用后可以撤销。</small>'+
+            '<div class="atHandoff">'+button('askScope','交办给国师','fan','atScopeAsk','title="只带入当前州县的范围，不会自动发送或修改"')+
+            '<small>范围：'+E(c.label)+'。先核对本处登记，不会自动发送。</small></div>'+
+            '<details class="atRecordMore"><summary>更多地图操作</summary><div class="atRecordMinor">'+
+             button('owner','更改归属势力','flag','atRoadLink')+
+             (!M.shape.polygons(c.r).length&&M.canDraw(state.scenario)?button('trace:'+c.i,'勾绘轮廓','map','atRoadLink'):button('boundary','微调边界','map','atRoadLink','title="调整相邻地块的共同界点"'))+
+             (c.r.neighbors?.length?button('routes','相邻通路 <span class="roadN">'+c.r.neighbors.length+' 条</span>','right','atRoadLink','title="修改路名、开通或取消驿道"'):'')+
+             (c.slice.cells.length>1?button('multi','多选州县','right','atRoadLink atMultiFromCell','title="在本段多选州县，统一改归属或地形"'):'')+
+            '</div></details>'+
+            '<details class="atRecordIdentity"><summary>查看地块编号</summary><code>'+E(c.id)+'</code></details>'+
             (M.canReshape(state.scenario)?'<details class="atTopology"><summary>分设、合并与撤除</summary>'+
             '<p class="atNote">先在国师面板核对行政和边界变化，整组可以撤销。</p>'+
             button('split','分设州县','plus')+button('merge','并入邻地')+button('remove','撤除州县')+'</details>':'');
@@ -499,7 +514,8 @@
           body+='<div class="atSubhead">'+count(slice.cells.length,'州县')+
             (adminIndex().slices.has(slice.key)?button('admin','查看行政登记','court'):'')+
             (slice.registered?button('circuit','省道更名','brush'):'')+'</div>'+
-            button('askScope','问国师 · 当前省道','fan','atScopeAsk','title="带上当前省道编号和归属；先核对本段登记，或改写任务"')+
+            '<div class="atHandoff">'+button('askScope','交办给国师','fan','atScopeAsk','title="只带入当前省道和归属，不会自动发送或修改"')+
+            '<small>范围：'+E(slice.realm.label)+' / '+E(slice.label)+'。不会自动发送。</small></div>'+
             (slice.cells.length>1?button('multi','多选州县 <span>调整归属或地形</span>','right','atRoadLink atMultiStart'):'')+
             list(slice.cells,'cell');
         }
@@ -566,7 +582,7 @@
     }
     function up() {
       if(mode==='route'||mode==='routes'){mode=mode==='route'?'routes':'';render(true);return;}
-      if(['edit','circuit','boundary','draw'].includes(mode)) {const reset=mode==='draw';mode='';render(reset);return;}
+      if(['edit','owner','circuit','boundary','draw'].includes(mode)) {const reset=mode==='draw';mode='';render(reset);return;}
       if(mode==='list'&&!selected) {mode='';render(false);return;}
       if(selected) {selectSlice(slice);return;}
       if(level>0) goLevel(level-1); else leave();
@@ -600,6 +616,10 @@
       if(mode==='boundary') {
         const p=view.selection();
         return p.to?{kind:'boundary',id:selected.id,from:p.from,to:p.to}:null;
+      }
+      if(mode==='owner') {
+        const ownerId=$('#atlasOwner')?.value;
+        return ownerId&&ownerId!==selected?.owner?{kind:'cell',id:selected.id,values:{ownerId}}:null;
       }
       if(mode==='edit') {
         const name=$('#regionName').value.trim(),terrain=$('#regionTerrain').value,values={};
@@ -786,11 +806,11 @@
         case 'routes':return guard(()=>{mode='routes';render(true);});
         case 'route':return chooseRoad(i);
         case 'routeBack':return selectCell(selected);
-        case 'edit':case 'circuit':case 'boundary':
+        case 'edit':case 'owner':case 'circuit':case 'boundary':
           if(cmd==='boundary'&&!view.hasShape(selected)) throw Error('该地无可用轮廓，不能调整边界。');
           mode=cmd;render(cmd==='boundary');
           if(cmd==='boundary') focusMap();
-          else $('#atlasPane input')?.focus({preventScroll:true});
+          else $('#atlasPane input, #atlasPane select')?.focus({preventScroll:true});
           return;
         case 'cancelDraft':{if(mode==='route')return up();const reset=mode==='draw';mode='';render(reset);return;}
         case 'apply':return apply();
@@ -855,15 +875,29 @@
         '<div class="atBrand"><span class="atSeal" aria-hidden="true">圖</span><span><b>舆地册</b><small id="atlasStudioTitle"></small></span></div>'+
         '<div class="atHistory"><span id="atlasStatus"></span>'+button('undo','<span class="atToolText">撤销</span>','undo','','aria-label="撤销"')+button('redo','<span class="atToolText">重做</span>','redo','','aria-label="重做"')+
         button('save','保存','save','atSave','aria-label="保存"')+'</div></header>'+
-        '<div id="atlasBar"><div class="atBarIntro"><span>翻 检</span>'+ip('up','返回上一级','back')+'</div><nav id="atlasTrail" aria-label="地图层级"></nav>'+
+        '<div id="atlasBar"><div class="atBarIntro"><span>查找地区</span>'+ip('up','返回上一级','back')+'</div>'+
         '<div id="atlasSearch">'+icon('search')+'<input id="atlasFind" type="search" placeholder="搜地名或编号" aria-label="查找地名、省道、势力或编号" autocomplete="off" aria-controls="atlasResults" aria-expanded="false">'+
         button('clear','','close','atIcon','id="atlasClear" hidden aria-label="清空搜索"')+'<div id="atlasResults" hidden></div></div>'+
-        '<span class="atPanelTools">'+button('menu','名录','menu','atBrowse')+
-        button('files','<span><span class="atToolLong">地图</span>文件</span>','out','atFileKey','aria-label="地图文件" title="单独导入或导出地图" aria-controls="atlasPane"')+
-        button('verify','验图','inspect','atVerifyKey','aria-label="校验本卷地图" title="核对地图并定位异常，不改动原卷" aria-controls="atlasPane"')+
-        button('ask','国师','fan','atAgent','aria-label="舆图国师" title="请国师修图" aria-controls="atlasPane"')+'</span>'+
-        '<div class="atBarEnd"><i>地<br>理</i><span>拖动画幅<br>滚轮缩放<br><kbd>Ctrl K</kbd> 查找</span></div></div>'+
-        '<div id="atlasTerritory"><div id="atlasMapDeck"><div class="atAtlasLeaf"><div id="atlasSurface">'+
+        '<nav id="atlasTrail" aria-label="地图层级"></nav><p id="atlasNext"></p>'+
+        '<span class="atPanelTools">'+button('menu','地区名录','menu','atBrowse')+
+        button('files','<span>导入<span class="atToolLong">／</span>导出地图</span>','out','atFileKey','aria-label="导入或导出地图" title="仅导入或导出地图，不含人物与剧本正文" aria-controls="atlasPane"')+
+        button('verify','校验地图','inspect','atVerifyKey','aria-label="校验本卷地图" title="核对地图并定位异常，不改动原卷" aria-controls="atlasPane"')+
+        button('ask','交办给国师','fan','atAgent','aria-label="交办当前地图给国师" title="打开本地图的交办，不会自动发送" aria-controls="atlasPane"')+'</span>'+
+        '<div class="atBarEnd"><span>拖动地图 · 滚轮缩放<br><kbd>Ctrl K</kbd> 搜地名</span></div></div>'+
+        '<div id="atlasTerritory"><div id="atlasMapDeck">'+
+        '<div class="atMapRuler" role="group" aria-label="读图方式与缩放"><div class="atMapModes"><b class="atReadName">读图方式</b>'+
+        '<div id="atLayers" role="group" aria-label="读图方式">'+
+          button('layer:land','政区','','','title="以墨线、题签区分势力和省道"')+
+          button('layer:terrain','地形','','','title="按本卷登记地形着色"')+
+          button('layer:roads','交通','','','title="显示相邻州县的通路示意，选州县可查看或修订通路"')+'</div>'+
+        button('draw','绘地','brush','', 'id="atDrawButton" hidden')+'</div>'+
+        '<div id="atlasHint"><b id="atlasPhase"></b><span id="atlasGuide"></span></div>'+
+        '<details class="atReadKey"><summary>图例与说明</summary><div><b>本卷读法</b>'+
+        '<p><i class="atInkLine"></i>重墨分势力，细墨分省道、州县。同色不代表同一政区，以图签为准。</p><p><i class="atCinnabar"></i>朱线标记当前选区。地形据本卷登记作图符。</p>'+
+        '<p><i class="atHydro"></i>河线、海域只绘卷内已有记录。交通图为邻接示意。</p></div></details>'+
+        '<div id="atlasZoom" role="group" aria-label="缩放画幅">'+button('minus','−','','atIcon','title="缩小" aria-label="缩小"')+
+        button('fit','<span id="atlasScale">100%</span><small>复位</small>','','atFit','title="恢复当前范围的默认缩放和中心"')+ip('plus','放大','plus')+'</div></div>'+
+        '<div class="atAtlasLeaf"><div id="atlasSurface">'+
         '<canvas tabindex="0" aria-label="舆图画幅，可拖动、缩放、点选；也可按 Ctrl+K 查找或从名录选地。"></canvas>'+
         '<div aria-hidden="true" class="atCardinal"><b>北</b><b>东</b><b>南</b><b>西</b></div>'+
         '<div class="atCartouche"><small>壹 · 总图</small><b id="atCartoucheTitle"></b><span id="atCartoucheCounts"></span></div>'+
@@ -871,18 +905,6 @@
         '<div id="atlasEmpty" hidden><h2>这卷还没有地块</h2><p>返回剧本，选择一份带底图的剧本或导入已有地图的剧本。</p>'+button('back','返回剧本','back','atAccept')+'</div></div>'+
         '<aside id="atlasPlate" aria-label="题签与图说"><span class="atLeafNo">第一折</span><span class="atPlateTitle">天下舆地图</span><span class="atPlateScript" id="atPlateScript"></span>'+
         '<i class="atPlateSeal" aria-hidden="true">天命<br>舆志</i><div id="atPlateCount"></div><p id="atPlateWater"></p></aside></div>'+
-        '<div class="atMapRuler" role="group" aria-label="地图读法与缩放"><div class="atMapModes">'+
-        '<div id="atLayers" role="group" aria-label="读图方式">'+
-          button('layer:land','政区','','','title="以墨线、题签区分势力和省道"')+
-          button('layer:terrain','地形','','','title="按本卷登记地形着色"')+
-          button('layer:roads','交通','','','title="显示相邻州县的通路示意，选州县可查看或修订通路"')+'</div>'+
-        button('draw','绘地','brush','', 'id="atDrawButton" hidden')+'</div>'+
-        '<div id="atlasHint"><b id="atlasPhase"></b><span id="atlasGuide"></span></div>'+
-        '<details class="atReadKey"><summary>图说</summary><div><b>本卷读法</b>'+
-        '<p><i class="atInkLine"></i>重墨分势力，细墨分省道、州县。同色不代表同一政区，以图签为准。</p><p><i class="atCinnabar"></i>朱线标记当前选区。地形据本卷登记作图符。</p>'+
-        '<p><i class="atHydro"></i>河线、海域只绘卷内已有记录。交通图为邻接示意。</p></div></details>'+
-        '<div id="atlasZoom" role="group" aria-label="缩放画幅">'+button('minus','−','','atIcon','title="缩小" aria-label="缩小"')+
-        button('fit','<span id="atlasScale">100%</span><small>复位</small>','','atFit','title="居中当前选区"')+ip('plus','放大','plus')+'</div></div>'+
         '<aside id="atlasQuick" hidden aria-label="按势力翻检"></aside></div>'+
         '<aside id="atlasPane" hidden aria-label="当前选区"></aside></div><div id="atlasMessage" role="status" aria-live="polite" hidden></div><div id="atlasGuard" hidden></div>';
       sheet.append(el);sheet.dataset.atlas='open';
@@ -907,11 +929,6 @@
             multi.owner=$('#atBulkOwner').value;multi.terrain=$('#atBulkTerrain').value;multiSync();return;
           }
           if(mode==='draw'&&e.target.id==='atDrawParent') {$('#atParentNameField').hidden=!!e.target.value;return;}
-          if(e.target.id!=='atlasOwner'||blocked()||guardNext) return;
-          if(e.target.value&&e.target.value!==selected.owner) {
-            try{transact({kind:'cell',id:selected.id,values:{ownerId:e.target.value}});}
-            catch(err){e.target.value=selected.owner;status(err.message,true);}
-          }
         });
         const scope=regionId?.scope&&idx.slices.get(JSON.stringify([regionId.owner,regionId.scope]));
         const boundCells=regionId&&idx.byId.get(regionId);

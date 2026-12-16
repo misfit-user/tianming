@@ -242,7 +242,7 @@
   let auditSheet,checkSheet,startPair;
   const checkView=window.TM.ScrollCheck.create({btn,icon,E});
   let replacement = null, results = [], returnFocus, uploadLease, changedControl;
-  let activeIo = null, saveProblem = false, listedProjects = [];
+  let activeIo = null, saveProblem = false, listedProjects = [], shelfDraftBack = null;
   const sc = () => state.scenario;
   const val = p => at(sc(), p);
   const str = p => scalar(val(p));
@@ -408,16 +408,17 @@
     const children=a.children.filter(k=>k.cell||k.slice),split=s&&s.cells.length!==s.circuit.members.length;
     const parent=a.parent;
     return '<section class="adminBridge" id="atlasAdmin" aria-label="辖区与舆图" data-admin-id="'+E(a.node.id||'')+'" data-region-id="'+E(c?.id||'')+'">'+
-      '<div class="abHeading"><div>'+(parent?btn('adminOpen:'+parent.i,E(titleOf(parent.node)),'back','abParent')+'<span> / </span>':'')+
-      '<b>'+title+'</b><small>'+E(c?.realm.label||s?.realm.label||bucketName())+'</small></div>'+
-      (known?'<div class="abActions">'+btn('mapHere',mapReturn(j.link(a))?'回到原图':'在舆图定位','pin','inkBtn abMap')+
-        btn('adminCounsel','问国师 · 核对本辖区','fan','inkBtn abCounsel','title="带上此处编号，先查登记；不自动发送或改动"')+'</div>':'')+'</div>'+
-      (controls.length?'<div class="abFields">'+controls.join('')+'</div><small>每次先核对一项；应用后同步至舆图，可撤销。</small>':'')+
+      '<div class="abHeading"><div class="abHeadingText"><small class="abKicker">舆图绑定 · '+title+'</small>'+
+      '<b>地图关联</b><small>'+E(c?.realm.label||s?.realm.label||bucketName())+'</small></div>'+
+      (known?'<div class="abActions">'+btn('mapHere',mapReturn(j.link(a))?'返回舆图原位':'在舆图上定位','pin','inkBtn abMap')+
+        btn('adminCounsel','交办给国师','fan','inkBtn abCounsel','title="带入当前辖区，预填核对登记；不会自动发送或改动"')+'</div>':'')+'</div>'+
+      (parent?'<div class="abAncestor"><span>上一级</span>'+btn('adminOpen:'+parent.i,E(titleOf(parent.node)),'back','abParent')+'</div>':'')+
+      (controls.length?'<div class="abFields">'+controls.join('')+'</div><small>更改会先弹出核对；确认应用后，舆图也会更新。</small>':'')+
       (s?'<p>辖下 '+s.cells.length+' 州县'+(split?'。本省道跨势力，更名影响同编号的 '+s.circuit.members.length+' 个州县。':'。省道名称与舆图同步。')+'</p>':'')+
       ((known||a.node.id)?'<details class="abIdentity"><summary>查看辖区编号</summary><code>'+E(known||a.node.id)+'</code></details>':'')+
       (c?.why?'<p>'+E(c.why)+'</p>':'')+
       (!known?'<p>这条记录没有唯一的地块或省道绑定，不会按名称推断。</p>':'')+
-      (children.length?'<div class="abChildren" aria-label="下辖地区">'+children.map(o=>btn('adminOpen:'+o.i,E(titleOf(o.node)),'right','','data-admin-child="'+E(o.cell?.id||o.node.id)+'" title="'+E(o.node.id)+'"')).join('')+'</div>':'')+'</section>';
+      (children.length?'<h3 class="abChildrenTitle">下辖州县 <small>'+children.length+' 处</small></h3><div class="abChildren" aria-label="下辖地区">'+children.map(o=>btn('adminOpen:'+o.i,E(titleOf(o.node)),'right','','data-admin-child="'+E(o.cell?.id||o.node.id)+'" title="'+E(o.node.id)+'"')).join('')+'</div>':'')+'</section>';
   }
   function writeAdmin(command){
     const lease=adapter.captureLease();
@@ -615,7 +616,7 @@
       deskSerial++;
       doc = next;
       pending = replacement = changedControl = null;
-      saveProblem = false;
+      saveProblem = false; exportIntent=null;
       drafts.clear(); instructions.clear(); askPlans.clear(); taskLog.length=0; adviserReceipt=''; textDraft = reviewNote = '';
       // 正式工坊直接停靠已有国师会话与附件/权限；离线包仍从本机交办／演练进入，不开放模型发送。
       if(takingSession){folioDesk=true;folded=false;}
@@ -723,7 +724,7 @@
   }
   const sheetLink = document.createElement('link');
   sheetLink.rel = 'stylesheet';
-  sheetLink.href = 'scroll-workshop.css?v=20261215-w5';
+  sheetLink.href = 'scroll-workshop.css?v=workshop-r18-desktop-review';
   let layoutLayers=0;
   const readyLayout=()=>{if(++layoutLayers===3){cssReady=true;show();}};
   sheetLink.onload=readyLayout;
@@ -742,7 +743,7 @@
   root.append(telemetryStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
-  atlasStyle.href='scroll-atlas.css?v=workshop-r14';
+  atlasStyle.href='scroll-atlas.css?v=workshop-r18-desktop-review';
   root.append(atlasStyle);
   // 青缃：材质与插图独立于编辑和地图；装饰样式缺失仍保留书卷交互。
   const folioStyle=document.createElement('link');
@@ -767,9 +768,12 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-r17b';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-r18-desktop-review';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
+  const checkExportCSS=document.createElement('link');
+  checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r18-desktop-review';
+  root.append(checkExportCSS);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -1424,14 +1428,16 @@
     const name=appointment?appointment.department+' / '+appointment.name:'';
     return '<div class="jrReferences" aria-label="此条目的跨章关系">'+refs.map(({label,link,found,target},i)=>{
       const name=found?.warning?scalar(found.raw??link.raw??found.value):found?.row?.title;
-      return '<div class="jrReference"><span class="jrRefKey">'+E(label)+'</span>'+
-        (target?btn('refPeek:'+i,E(name),'right','jrRefName','aria-haspopup="dialog" title="在此快览，不离开档案"'):
-        '<b class="jrRefValue">'+E(name||'待选')+'</b>')+
-        (link&&!link.lock?btn('refChoose:'+i,name?'改选':'选择','','jrRefEdit','aria-label="改选'+E(label)+'" aria-haspopup="dialog"'):'')+'</div>';
-    }).join('')+(appointment?'<div class="jrReference"><span class="jrRefKey">实际任职</span>'+
-      btn('refPost:0',E(name),'right','jrRefName','title="'+E('到官署查看任职者 · '+name+(appointment.officeId?' · '+appointment.officeId:''))+'"')+
-      (posts.length>1?btn('refPosts','另有 '+(posts.length-1)+' 职','','jrRefEdit','aria-haspopup="dialog"'):'')+'</div>':'')+
-      (isPerson||isFaction?btn('allRefs','何处引用','pin','jrRefMore'):'')+'</div>';
+      const warning=!!found?.warning && !!name;
+      return '<div class="jrReference r18Relation"><span class="jrRefKey">'+E(label)+'</span><div class="r18RelationValue">'+
+        (target?btn('refPeek:'+i,'<span>'+E(name)+'</span>','right','jrRefName','aria-haspopup="dialog" aria-label="查看'+E(label+'：'+name)+'" title="在此快览，不离开档案"'):
+        '<b class="jrRefValue">'+E(name||'未关联')+'</b>')+
+        (warning?'<small class="r18RefIssue" title="'+E(found.warning)+'">待核对</small>':'')+
+        (link&&!link.lock?btn('refChoose:'+i,warning?'核对':name?'改选':'从名册选择','','jrRefEdit','aria-label="'+E((warning?'核对':name?'改选':'从名册选择')+label)+'" aria-haspopup="dialog"'):'')+'</div></div>';
+    }).join('')+(isPerson?'<div class="jrReference r18Relation"><span class="jrRefKey" title="来自典制官署的任职登记，不等于人物档案中的文献称谓">官署任职</span>'+
+      '<div class="r18RelationValue">'+(appointment?btn('refPost:0','<span>'+E(name)+'</span>','right','jrRefName','title="'+E('到官署查看任职者 · '+name)+'"'):'<b class="jrRefValue r18Unbound">无已核对记录</b>')+
+      (posts.length>1?btn('refPosts','另有 '+(posts.length-1)+' 职','','jrRefEdit','aria-haspopup="dialog"'):'')+'</div></div>':'')+
+      (isPerson||isFaction?btn('allRefs','引用记录','pin','jrRefMore','title="查看哪些条目引用了当前档案"'):'')+'</div>';
   }
   function dossierPosts(index) {
     const rows=persons()?links.appointments(sc(),entry(),viewTable):[];
@@ -1632,6 +1638,7 @@
   }
   function renderManuscript(spec){
     const [p,label]=spec, raw=str(p);
+    const counsel=window.TM.ScrollHandoff?.inspect(sc(),p);
     sheet.dataset.part='0';sheet.dataset.genre='manuscript';sheet.dataset.leaf=String(t);
     viewTable=links.create(sc());startPair=null;tabObserver?.disconnect();
     // 仍是原有字段控件，编辑、键盘撤销、存盘与导出只操作当前案卷。
@@ -1640,11 +1647,15 @@
       '<span class="r10Tally">正文 <b data-count="0">'+E(window.TM.ScrollWriting.tally(raw))+'</b></span></div>'+
       '<div class="fieldsWrap r10Writer"><article class="r10Paper" aria-label="'+E(label)+'正文">'+
       '<header class="r10PaperHead"><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
+      '<div class="r18WriteTools" role="group" aria-label="本篇操作">'+
+        btn('editManuscript','编辑正文','brush','r18WriteFocus','aria-controls="entry-0"')+
+        '<span id="r18WriteHint">可直接点击正文修改</span>'+
+        (counsel?btn('manuscriptCounsel','请国师看本篇','fan','r18WriteCounsel','aria-haspopup="dialog"'):'')+'</div>'+
       '<div class="r10ProseField field"><label for="entry-0" class="srOnly">'+E(label)+'</label>'+
       '<textarea id="entry-0" class="r10Text" rows="9" data-path="'+E(p)+'" aria-label="'+E(label)+'" '+
-      'aria-describedby="r10EditHelp r10FieldError" spellcheck="false" placeholder="在此写下正文。">'+E(raw)+'</textarea>'+
+      'aria-describedby="r18WriteHint r10EditHelp r10FieldError" spellcheck="false" placeholder="在此写下正文。">'+E(raw)+'</textarea>'+
       '<div id="r10FieldError" class="fieldError" role="alert" hidden></div></div>'+
-      '<footer class="r10PaperFoot" id="r10EditHelp"><span>直接编辑本卷 · 可撤销</span>'+btn('folioEdit:'+t,'字段设置','inspect','r10Inline')+
+      '<footer class="r10PaperFoot" id="r10EditHelp"><span>修改可撤销，保存后入库。</span>'+btn('folioEdit:'+t,'更多字段设置','inspect','r10Inline')+
       (protagonist(startSummary(sc()))?btn('openProtagonist','开局人物','man','r10Inline'):'')+'</footer></article></div>'+
       '<div class="foot r10PaperStatus"><span id="pathLabel" data-source="'+E(p)+'">'+E(label)+'</span>'+btn('review','修订记录','brush','r10Inline')+
       btn('showAI','国师','fan','r10Inline')+'</div>';
@@ -2489,17 +2500,46 @@
     },onReveal:revealAgent,
   });
   let handoffTicket=null;
+  function openCheckCluster(){
+    const pair=checkSheet?.cluster,lease=checkSheet?.lease;
+    if(!pair||!lease||!adapter.isLeaseCurrent(lease,true))return toast('原卷有变化，请重新校验。','warn');
+    const items=[pair.primary,pair.related],canDraft=!offline&&typeof window.TM.AuthoringAgent?.checkWorkbookExactField==='function';
+    const row=(item,i)=>'<label class="r18ScopeRow"><input type="checkbox" name="r18CheckScope" value="'+i+'"'+(i?(offline?' disabled':''):' checked disabled')+
+      '><span><b>'+E(item.label)+'</b><small>卷内现有编号指向：'+E(item.to)+'</small></span></label>';
+    dialog('交办国师 · 核对两章','<div class="r18BatchIntro"><small>来自校验 · '+E(activeCounselTitle())+'</small><h3>两处显示名和编号不一致</h3>'+
+      '<p>这里选主项和相关项。不补新人物，不重排开局；正文只有在你审改确认后才会更动。</p></div>'+
+      '<fieldset class="r18Scope" id="r18CheckScope"><legend>要一起核对什么</legend>'+items.map(row).join('')+'</fieldset>'+
+      '<fieldset class="handoffModes"><legend>国师要做到哪一步</legend>'+
+      '<label><input type="radio" name="handoffMode" value="review" checked><span><b>只读核查</b><small>说明哪一格为何不符，不拟改动。</small></span></label>'+
+      (canDraft?'<label><input type="radio" name="handoffMode" value="orchestrate"><span><b>拟好改法，等我审</b><small>只拟补选中的关联显示名，编号不动。</small></span></label>':'')+'</fieldset>'+
+      '<p class="handoffHelp">'+(offline?'本机预览仅演练主项定位；另一项可从校验列表打开。不调用模型。':'只先填入要求，发送仍由你确认。')+'</p>'+
+      '<div class="actions">'+btn('check','返回校验','','inkBtn')+btn('stageHandoff','带到输入框','fan','vermilion')+'</div>','handoffDialog r18Batch');
+    handoffTicket={pair,lease};
+  }
+  function composeCheckCluster(pair,selected,mode){
+    const rows=[pair.primary,...(selected?[pair.related]:[])];
+    const roots=[...new Set(rows.map(r=>r.root))],scopeNames=selected?'人物、势力':'人物';
+    const label=selected?pair.primary.owner.name+'与'+pair.related.owner.name+'的两处关联':pair.primary.label;
+    const edit=mode==='orchestrate';
+    const own=o=>({path:o.path,idKey:o.idKey,id:o.id});
+    const specs=rows.map(r=>({path:r.path,record:own(r.owner),reference:own(r.linked),companion:r.companion,expected:r.to}));
+    return {label,text:'【工坊交办】'+label+'\n'+(edit?'逐项核对已登记的关联编号，同意时只把勾选的显示名对齐到卷内实值。各项分别拟稿，等待我逐项审改。':'只读核查勾选的卷内条目和关联编号，解释如何手工核对，不产生任何拟稿。'),
+      mode,roots:edit?roots:[],scopeNames:edit?scopeNames:'只读',exactFields:edit?specs:null,
+      binding:{path:rows[0].path,field:rows[0].label,record:{...own(rows[0].owner),disambiguated:true},allowedDraftRoots:edit?roots:[]},
+      context:'【工坊发起处 · 本次勾选的卷内关联】'+JSON.stringify({path:rows[0].path,field:rows[0].label,record:{...own(rows[0].owner),disambiguated:true},allowedDraftRoots:edit?roots:[],selected:specs})+'。按实际编号核对，不增删条目，不改开局。'};
+  }
   function openHandoff(path,source={},lease=null) {
     if(!active||busy||!flush())return;
     if(lease&&!adapter.isLeaseCurrent(lease,true))return toast('原卷有变化，请先重新校验。未带入。','warn');
     const brief=window.TM.ScrollHandoff?.prepare(sc(),path,offline?{...source,canPropose:false}:source);
     if(!brief)return toast('没有可明确定位的字段，请先打开要核对的条目。','warn');
     handoffTicket={brief,lease:adapter.captureLease()};
+    const writing=brief.intent==='manuscript';
     dialog('交办国师','<p class="handoffPlace"><small>发起处 · '+E(activeCounselTitle())+'</small><b>'+E(brief.label)+'</b></p>'+
       (brief.description?'<p class="handoffIssue">'+E(brief.description)+'</p>':'')+
       '<fieldset class="handoffModes"><legend>想让国师做什么</legend>'+
-      '<label><input type="radio" name="handoffMode" value="review" checked><span><b>只读核查</b><small>解释疑点和修法，不改正文。</small></span></label>'+
-      (brief.editable?'<label><input type="radio" name="handoffMode" value="orchestrate"><span><b>拟补关联</b><small>只在 '+E(brief.scopeNames)+' 内拟改，逐项审后才写入。</small></span></label>':'')+
+      '<label><input type="radio" name="handoffMode" value="review" checked><span><b>'+(writing?'只读审阅本篇':'只读核查')+'</b><small>'+(writing?'指出哪里不清楚、如何调整，不改正文。':'解释疑点和修法，不改正文。')+'</small></span></label>'+
+      (brief.editable?'<label><input type="radio" name="handoffMode" value="orchestrate"><span><b>'+(writing?'只给本篇拟稿':'拟补关联')+'</b><small>'+(writing?'只拟本篇文字，审改后才写入。':'只在 '+E(brief.scopeNames)+' 内拟改，逐项审后才写入。')+'</small></span></label>':'')+
       '</fieldset><p class="handoffHelp">'+(offline?'这条交办可以做本机只读定位核对，不调用模型，不改正文。':'这里先准备输入，核对模型和范围后由你按发送。不会自动发送或写入。')+'</p>'+
       '<div class="actions">'+btn('close','取消','','inkBtn')+btn('stageHandoff','带到输入框','fan','vermilion')+'</div>','handoffDialog');
   }
@@ -2515,7 +2555,9 @@
     const ticket=handoffTicket,mode=$('#modal input[name="handoffMode"]:checked')?.value;
     if(!ticket||!mode)return;
     scrollDoc.requireCurrent(ticket.lease);
-    const brief=window.TM.ScrollHandoff.compose(ticket.brief,mode);
+    if(ticket.pair&&mode==='orchestrate'&&typeof window.TM.AuthoringAgent?.checkWorkbookExactField!=='function')return toast('本地版本无法锁定选中的字段。没有带入。','warn');
+    const brief=ticket.pair?composeCheckCluster(ticket.pair,!!$('#r18CheckScope input[value="1"]:checked'),mode):
+      window.TM.ScrollHandoff.compose(ticket.brief,mode);
     if(!brief)return;
     const before=window.TM_AuthoringAgentUI?._ui;
     if(!before||before.running||before._sessionSwitch||before.els?.req?.value?.trim()||agentDesk.pending()||pending)
@@ -3038,6 +3080,7 @@
       return back();
     }
     if (modal.classList.contains('docketImport') && importTicket?.from) return switcher(importTicket.from);
+    if (modal.matches('.docketNewDesk,.docketCopyDesk') && shelfDraftBack) return switcher(shelfDraftBack);
     if (writer.active()) return writer.leave();
     if (relation && modal.classList.contains('linkDialog')) {
       const end=relation.end;
@@ -3047,6 +3090,23 @@
     } else close();
   }
   let exportTask = null, importTicket = null;
+  let exportIntent=null;
+  const exportReturn=()=>exportIntent?.document===adapter.captureLease().document?exportIntent:null;
+  function checkFromExport(){
+    const asCopy=$('#exportVersion')?.value==='copy';
+    exportIntent={asCopy,document:adapter.captureLease().document};
+    check();
+  }
+  function finishExportCheck(){
+    const intent=exportReturn();
+    if(!intent)return toast('这次导出的案卷已变化，请重新打开导出。','warn');
+    exportPage(intent.asCopy);
+  }
+  function saveFromExport(){
+    const asCopy=$('#exportVersion')?.value==='copy';
+    exportTask=null;
+    return save(false,()=>exportPage(asCopy));
+  }
   function close() {
     inspector=difference=null;reader.clear();writer.clear();officeTicket=flagTicket=ruleTicket=null;
     exportTask = null;
@@ -3054,7 +3114,7 @@
     picker.clear(); enroll.clear();
     if (modal.open) modal.close();
     replacement = modelTarget = relation = adding = null;
-    recordTicket=openingTicket=draftFocus=importTicket=null;
+    recordTicket=openingTicket=draftFocus=importTicket=shelfDraftBack=null;
     modal.replaceChildren();
   }
   function dialog(title, body, cl = '') {
@@ -3092,7 +3152,8 @@
     if (!box) return;
     const parts=shelfFold(box.value).trim().split(/\s+/).map(shelfToken).filter(Boolean);
     const scope=$('#shelfControls input:checked')?.value||'all';
-    let shown=0;
+    let shown=0, openable=0;
+    modal.dataset.shelfScope=scope;
     for (const [kind,list,group,total] of [
       ['local','#shelfList','#localShelfGroup','#shelfTotal'],['official','#shelfOfficial','#officialShelfGroup','#shelfOfficialTotal']]) {
       let matched=0;
@@ -3105,10 +3166,13 @@
       $(group).hidden=!included || (!!parts.length && !matched);
       $(total).textContent=parts.length ? matched+' / '+rows.length : rows.length;
       $(list).scrollTop=0;
-      if (included) shown+=matched;
+      if (included) {
+        shown+=matched;
+        openable+=rows.filter(row=>!row.hidden&&!row.disabled).length;
+      }
     }
     const active=!!parts.length||scope!=='all';
-    $('#shelfResults').textContent=active ? '找到 '+shown+' 份案卷' : '可按剧本名、年代、修订或编号检索。';
+    $('#shelfResults').textContent=(active?'找到 ':'共 ')+shown+' 份'+(parts.length&&shown===1&&openable===1?' · 回车打开':'');
     $('#shelfNone').hidden=!parts.length||!!shown;
     $('#shelfClear').hidden=!active;
   }
@@ -3121,7 +3185,14 @@
       e.preventDefault();e.stopImmediatePropagation();search.value='';filterShelf();return true;
     }
     if (x===search && (key==='enter' || key==='arrowdown')) {
-      e.preventDefault();list[0]?.focus();return true;
+      e.preventDefault();
+      if ((e.repeat || e.keyCode===229) && key==='enter') return true;
+      // IME commits are handled by the outer guard; a single visible result can be opened deliberately.
+      const only=list[0], oneVisible=list.length===1 && $$('#shelfList button:not([hidden]),#shelfOfficial button:not([hidden])')
+        .filter(row=>!row.closest('section[hidden]')).length===1;
+      if (key==='enter' && search.value.trim() && oneVisible && !e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey) only.click();
+      else only?.focus();
+      return true;
     }
     if (index<0 || !['arrowdown','arrowup','home','end'].includes(key)) return false;
     e.preventDefault();
@@ -3130,14 +3201,18 @@
     return true;
   }
   function shelfStateLabel() {
-    return summary()+(sideDraft()?' · 有案侧内容待处理':'');
+    const stateText=summary().replaceAll('官方原卷副本','从官方底稿打开').replaceAll('未入库','尚未保存')
+      .replaceAll('已入库','已保存到本机案卷').replaceAll('保存回执待核对','上次保存待核对');
+    return stateText+(sideDraft()?' · 有拟稿或委托待处理':'');
   }
   function syncShelfCurrent() {
     const status=$('#r14ShelfStatus');
     if(status && !docketClosed())status.textContent=shelfStateLabel();
   }
   function switcher(view={}) {
+    shelfDraftBack=null;
     const books = window.TM_OFFICIAL_SCENARIOS || {};
+    const closed=docketClosed();
     // 库的恢复可能改变排序。按钮只引用本次呈现的项目 ID，不按最新列表重算。
     const shelf=state.projectLibrary.slice().sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0));
     listedProjects=shelf.map(x=>x.id);
@@ -3150,10 +3225,10 @@
       const data=[x.name,x.scenarioName,x.id,revision,src.label,src.searchable,byClock(x.updatedAt,true)];
       return btn('project:'+i,icon('scroll')+'<span><b>'+E(x.name)+'</b>'+
         '<small>'+E([revision,byClock(x.updatedAt,true),shelfStats(x.stats)].filter(Boolean).join(' · '))+'</small>'+
-        ([title,src.label,sameName?'同名编号 '+x.id:''].some(Boolean)?
-          '<small class="shelfProvenance">'+E([title,src.label,sameName?'同名编号 '+x.id:''].filter(Boolean).join(' · '))+'</small>':'')+
-        '</span><em>'+(current?'返回当前':'打开存卷')+'</em>'+icon(current?'check':'right'),'',
-        'shelfRow'+(current?' selected':''),'title="'+E(x.id)+'" data-shelf-key="'+E(shelfToken(data.join(' ')))+'"'+(current?' aria-current="true"':''));
+        ([title,src.label,sameName?'同名 · 末尾 '+String(x.id).slice(-6):''].some(Boolean)?
+          '<small class="shelfProvenance">'+E([title,src.label,sameName?'同名 · 末尾 '+String(x.id).slice(-6):''].filter(Boolean).join(' · '))+'</small>':'')+
+        '</span><em>'+(current?'正在编辑':'打开草稿')+'</em>'+icon(current?'check':'right'),'',
+        'shelfRow'+(current?' selected':''),'data-shelf-key="'+E(shelfToken(data.join(' ')))+'"'+(current?' aria-current="true"':''));
     }).join('');
     const volumes=app.officialScenarios.map(({id,dynasty,title,detail,era},i)=>{
       const available=books[id] || window.TM.ScrollSources?.has(id);
@@ -3161,36 +3236,40 @@
       const [period,hook]=detail.split(' · ');
       return btn('open:'+i,icon('book')+'<span><b>'+E(officialTitle(id))+'</b><small>'+
         (available?[period,hook].filter(Boolean).map(E).join(' · '):'未找到原卷文件')+
-        '</small></span><em>'+E(selected?(state.dirty||sideDraft()||saveProblem?'重开官方底稿':'返回当前'):'打开草稿')+'</em>'+
+        '</small></span><em>'+E(selected?(state.dirty||sideDraft()||saveProblem?'重开底稿':'正在编辑'):'以此开稿')+'</em>'+
         icon(selected&&!state.dirty?'check':'right'),'','shelfOrigin'+(selected?' selected':''),
         'data-shelf-key="'+E(shelfToken([title,dynasty,detail,era,id].join(' ')))+'" '+(available?(selected?'aria-current="true"':''):'disabled'));
     }).join('');
     const finder='<div id="shelfControls"><label class="finder shelfFind">'+icon('search')+
-      '<input id="shelfFind" autofocus aria-label="检索案卷库" aria-controls="shelfList shelfOfficial" type="search" autocomplete="off" placeholder="卷名、年代、修订或编号" value="'+
-      E(view.query||'')+'"></label><fieldset class="shelfScopes"><legend class="shelfScopeLegend">搜索范围</legend>'+
-      [['all','全部'],['local','本机存卷'],['official','官方原卷']].map(([id,label])=>
+      '<input id="shelfFind" autofocus aria-label="搜索案卷库" aria-controls="shelfList shelfOfficial" type="search" autocomplete="off" placeholder="搜索剧本名、朝代或年代" value="'+
+      E(view.query||'')+'"></label><div class="shelfFilterLine"><fieldset class="shelfScopes"><legend class="shelfScopeLegend">搜索范围</legend>'+
+      [['all','全部'],['local','本机案卷'],['official','官方底稿']].map(([id,label])=>
         '<label><input name="shelfScope" type="radio" value="'+id+'"'+((view.scope||'all')===id?' checked':'')+'><span>'+label+'</span></label>').join('')+
       '</fieldset><div class="shelfFilterState"><p id="shelfResults" role="status"></p>'+
-        btn('shelfReset','清除筛选','','','id="shelfClear" hidden')+'</div></div>';
-    const byShelf=local?'':'<div class="shelfHelp"><b>还没有本机存卷</b><p>打开一份剧本后按 Ctrl/⌘+S 保存，才会在这里出现。</p></div>';
-    dialog('案卷库','<div class="jrShelfHead r14ShelfHead"><div class="jrShelfCurrent"><small>'+
-      (docketClosed()?'此刻案头':E(origin()))+'</small><strong>'+E(docketClosed()?'未打开案卷':docketTitle())+'</strong><span id="r14ShelfStatus">'+
-      E(docketClosed()?'从下方选择案卷，或新建、导入。':shelfStateLabel())+'</span>'+
-      (!docketClosed() && docketTitle()!==titleOf(sc())?'<span>剧本名：'+E(titleOf(sc()))+'</span>':'')+
-      '</div><div class="shelfActions">'+btn('new','新建剧本','plus',docketClosed()?'jrPrimaryBtn':'jrSecondaryBtn')+
-      btn('import','导入 JSON','into','jrSecondaryBtn')+'</div>'+
-      (!docketClosed()?'<div class="shelfActions shelfCurrentActions">'+btn('resumeDocket','回到当前稿','back','jrPrimaryBtn')+
-        btn('saveCopy','另存为','copy','jrSecondaryBtn')+btn('export','导出 JSON','out','jrSecondaryBtn')+
-        btn('closeDocket','合卷','close','jrSecondaryBtn')+'</div>':'')+'</div>'+finder+
-      '<div id="shelfNone" hidden>没有匹配的案卷，试试别的名称或搜索范围。</div>'+
-      '<section class="jrShelfGroup r14ShelfGroup" id="localShelfGroup" aria-labelledby="localShelfTitle"><h3 id="localShelfTitle">本机存卷 '+
-        '<small id="shelfTotal">'+listedProjects.length+'</small></h3>'+
-      '<p>保存入库的修订；只在当前浏览器的工坊里。</p>'+byShelf+'<div class="localShelf" id="shelfList">'+local+'</div></section>'+
-      '<section class="jrShelfGroup r14ShelfGroup" id="officialShelfGroup" aria-labelledby="officialShelfTitle"><h3 id="officialShelfTitle">官方原卷 '+
-        '<small id="shelfOfficialTotal">'+app.officialScenarios.length+'</small></h3>'+
-      '<p>从底稿打开草稿。编辑与保存不会覆盖官方原卷。</p><div class="jrShelfRows" id="shelfOfficial">'+volumes+'</div></section>'+
-      '<div class="shelfEnd">'+(!docketClosed()?btn('tools','更多编辑工具','menu',''):'')+(canArchive()&&local?btn('archive','轻量备份','out',''):'')+
-      (!docketClosed()?btn('status','查看案卷状态','help',''):'')+'</div>','shelfDialog jrShelf r14Shelf');
+        btn('shelfReset','清除','','','id="shelfClear" hidden')+'</div></div></div>';
+    const byShelf=local?'':'<div class="shelfHelp">还没有本机案卷。编辑后点顶部「保存」，就能在这里找到。'+
+      btn('shelfBrowseOfficial','浏览官方底稿','right','shelfBrowse')+'</div>';
+    const localGroup='<section class="jrShelfGroup r14ShelfGroup" id="localShelfGroup" aria-labelledby="localShelfTitle">'+
+      '<h3 id="localShelfTitle">本机案卷 <small id="shelfTotal">'+listedProjects.length+'</small></h3>'+
+      (local?'<p>保存在当前浏览器，可继续编辑。</p>':'')+byShelf+'<div class="localShelf" id="shelfList">'+local+'</div></section>';
+    const officialGroup='<section class="jrShelfGroup r14ShelfGroup" id="officialShelfGroup" aria-labelledby="officialShelfTitle">'+
+      '<h3 id="officialShelfTitle">官方底稿 <small id="shelfOfficialTotal">'+app.officialScenarios.length+'</small></h3>'+
+      '<p>打开的是独立草稿，修改不会覆盖底稿。</p><div class="jrShelfRows" id="shelfOfficial">'+volumes+'</div></section>';
+    dialog('案卷库','<div class="docketShelfLayout"><aside class="docketShelfDesk" aria-label="当前工作">'+
+      '<div class="jrShelfCurrent"><small>当前工作</small><strong>'+E(closed?'未打开剧本':docketTitle())+'</strong><span id="r14ShelfStatus">'+
+      E(closed?'从右侧开卷，或新建自己的剧本。':shelfStateLabel())+'</span>'+
+      (!closed && state.currentProjectId && docketTitle()!==titleOf(sc())?'<span>原剧本名：'+E(titleOf(sc()))+'</span>':'')+'</div>'+
+      (!closed?'<div class="docketShelfContinue">'+btn('resumeDocket','继续编辑','right','jrSecondaryBtn')+'</div>'+
+        '<div class="docketShelfUtilities" aria-label="当前剧本操作">'+btn('saveCopy','另存一份','copy')+
+        btn('export','导出文件','out')+btn('closeDocket','关闭本卷','close')+'</div>':'')+
+      '<div class="shelfEnd">'+(!closed?btn('status','查看保存状态','help'):'')+
+        (canArchive()&&local?btn('archive','备份已保存的版本','out'):'')+(!closed?btn('tools','更多工具','menu'):'')+'</div></aside>'+
+      '<div class="docketShelfBooks"><div class="docketShelfHeader"><div><h3>打开一份剧本</h3><p>接着写本机案卷，或从官方底稿开稿。</p></div>'+
+      '<div class="shelfActions">'+btn('new','新建剧本','plus','jrPrimaryBtn')+
+      btn('import','导入文件','into','jrSecondaryBtn','title="打开本机的 .json 剧本文件"')+'</div></div>'+finder+
+      '<div class="docketShelfList" aria-label="搜索结果">'+
+      '<div id="shelfNone" hidden><p>没有匹配的案卷。</p><small>可以换个关键词，或在上方切换搜索范围。</small></div>'+
+      (local ? localGroup+officialGroup : officialGroup+localGroup)+'</div></div></div>','shelfDialog jrShelf r14Shelf docketDeskV2');
     filterShelf();
   }
 
@@ -3323,6 +3402,7 @@
     }
   }
   function newCopy() {
+    shelfDraftBack=shelfView();
     const base=docketTitle(), names=new Set(state.projectLibrary.map(x=>shelfFold(x.name)));
     const suggest = i => {
       const suffix=' · 副本'+(i>1?' '+i:'');
@@ -3331,10 +3411,11 @@
     let n=1;
     while(names.has(shelfFold(suggest(n))))n++;
     dialog('另存为新案卷','<div class="supportLead"><small class="supportKicker">工坊 · 另立存卷</small>'+
-      '<h3>从「'+E(base)+'」另存一份</h3><p>新案卷从修订 1 开始，采用当前可保存的正文。不会覆盖原案卷，也不改变文件里的剧本名或剧本编号。</p></div>'+
+      '<h3>从「'+E(base)+'」另存一份</h3><p>保存为另一份本机案卷，不覆盖原案卷，也不改变剧本本身的名称或编号。</p></div>'+
       '<div class="supportBlock"><label class="field">新案卷名<input autofocus id="copyName" maxlength="120" aria-describedby="copyTargetNote" value="'+
       E(suggest(n))+'"></label><p id="copyTargetNote" role="status"></p></div>'+
-      '<div class="actions">'+btn('close','取消','','inkBtn')+btn('confirmCopy','另存为新案卷','save','vermilion')+'</div>','supportTransfer');
+      '<div class="actions">'+btn('close',shelfDraftBack?'返回案卷库':'取消','','inkBtn')+
+      btn('confirmCopy','另存一份','save','vermilion')+'</div>','supportTransfer docketCopyDesk');
     updateCopyTarget();
     $('#copyName')?.select?.();
   }
@@ -3415,10 +3496,10 @@
     const value=$('#starter')?.value;
     const template=app.starterTemplates.find(obj=>obj.id===value);
     if (!template) return;
-    const details=template.id==='blank'?'先写剧本名。建卷后可请国师起草，也可从势力、人物开始手写。':template.detail;
+    const details=template.id==='blank'?'只有基本字段，适合从头写。创建后可先写背景、建势力和人物。':template.detail;
     const totals=[['characters','人物'],['factions','势力'],['events','事件'],['regions','地块']];
-    $('#starterNote').innerHTML='<p>'+E(details)+'</p><small>'+totals.map(([key,title])=>
-      title+' '+(template[key]?.length || 0)).join('　·　')+'</small>';
+    const counts=totals.filter(([key])=>template[key]?.length).map(([key,title])=>template[key].length+' '+title);
+    $('#starterNote').innerHTML='<p>'+E(details)+'</p>'+(counts.length?'<small>模板自带 · '+E(counts.join(' · '))+'</small>':'');
     const dynasty=$('#newDyn');if(dynasty) dynasty.placeholder=template.dynasty || '可稍后填写';
     const year=$('#newYear'), defaultYear=template.startYear||1;
     if (year) year.placeholder='留空使用 '+defaultYear;
@@ -3429,6 +3510,7 @@
     const template = $('#starter').value;
     const year=$('#newYear'), raw=year.value.trim();
     if (raw && (!/^-?\d+$/.test(raw) || Math.abs(Number(raw))>9999)) {
+      const optional=year.closest('details');if(optional)optional.open=true;
       $('#yearIssue').hidden=false;year.setAttribute('aria-invalid','true');year.focus();return;
     }
     $('#yearIssue').hidden=true;year.removeAttribute('aria-invalid');
@@ -3656,32 +3738,39 @@
     const bodySource=state.dirty || titledDraft() ? '包含当前未入库的正文' :
       revision ? '来自当前案卷的修订 '+revision : '来自当前打开的草稿';
     const prepare = report.ok && large && window.TM.fileExport?.saveJsonParts && !window.TM.fileExport.isNative();
-    dialog('导出剧本','<div class="supportLead"><small class="supportKicker">工坊 · 剧本出库</small><h3>'+E(titleOf(sc()))+
-      '</h3><p>'+origin()+' · '+recordsOf('characters')+' 人物 · '+recordsOf('factions')+' 势力</p>'+
-      '<p class="docketExportReceipt"><strong>'+E(bodySource)+'</strong>。导出不是入库。'+
-      (docketTitle()!==titleOf(sc())?' 案卷名「'+E(docketTitle())+'」不改变文件内的剧本名。':'')+'</p></div>'+
-      '<div class="supportExportGrid"><section class="supportBlock"><h3><i>一</i> 选择用途</h3>'+
-      '<label class="field">导出用途<select id="exportVersion">'+
-        '<option value="copy"'+(asCopy?' selected':'')+'>另作游戏副本 · 独立编号</option>'+
-        '<option value="original"'+(!asCopy?' selected':'')+'>原样备份 · 保留编号</option></select></label>'+
-      '<p>'+(asCopy?'副本另起编号，卷名前加「【改编】」，不会替换本卷。适合与原剧本并存。':
-        '保留原卷编号。导入游戏如提示同号，请取消并另作游戏副本，避免覆盖。')+'</p>'+
-      (sc().id!=null?'<p class="docketExportId">当前剧本编号：<code>'+E(sc().id)+'</code></p>':'')+'</section>'+
-      '<section class="supportBlock"><h3><i>二</i> 核对出库内容</h3>'+
-      '<p>写出完整剧本文件（.json），不含未采纳的拟稿、未发送的委托、插画和编辑历史。</p>'+
-      ((report.errors.length||report.warnings.length)?'<details class="supportExportIssues"><summary>'+E(report.ok?'有提示 · 查看具体项':'尚不能导出 · 查看原因')+'</summary>'+
-        [...report.errors,...report.warnings].map(s => '<p class="issue">' + E(locale.validation(s)) + '</p>').join('')+'</details>':'')+
-      (prepare ? '<p id="exportProgress" role="status">正在核对本卷… 关闭即可停止。</p>' : '') +
-      (large && canArchive() ? '<p class="archiveTip">内存紧张时，先保存到案卷库，再单独打开'+
-        btn('archive','轻量备份','out','archiveLink')+'。那里只读取已保存的修订。</p>' : '') +
-      '</section></div><div class="actions">' + btn('check','校验','inspect','inkBtn') +
-      (large||asCopy ? btn('close','返回编辑','','inkBtn') : btn('raw','查看原文','scroll','inkBtn')) +
-      btn('download','下载剧本文件','out','vermilion',report.ok && !prepare ? '' : 'disabled') + '</div>','supportTransfer supportExport');
+    const stored=!!revision&&!state.dirty&&!titledDraft();
+    const title=asCopy?'游戏副本（新编号）':'剧本备份（保留编号）';
+    dialog('导出剧本 JSON','<div class="r18ExportHead"><small>当前正文 · 文件导出</small><h3>'+E(titleOf(sc()))+'</h3>'+
+      '<p>输出完整剧本，不带未采纳的拟稿、未发送的要求或案卷编辑历史。</p></div>'+
+      '<dl class="r18ExportFacts"><div><dt>本次产物</dt><dd>'+title+'</dd></div><div><dt>正文状态</dt><dd>'+E(bodySource)+'</dd></div>'+
+      '<div data-r18-valid="'+(report.ok?'yes':'no')+'"><dt>文件格式</dt><dd>'+(report.ok?'已通过格式核对':'有 '+report.errors.length+' 项格式问题')+'</dd></div></dl>'+
+      '<div class="r18ExportCommand"><label for="exportVersion">导出用途</label><select id="exportVersion"><option value="copy"'+
+      (asCopy?' selected':'')+'>作为另一剧本游玩</option><option value="original"'+(!asCopy?' selected':'')+'>保留原编号备份</option></select>'+
+      '<p>'+(asCopy?'文件用新剧本编号，可与原剧本并存。不会替换当前案卷。':'文件保留原编号。导入游戏若提示重号，请取消并选游戏副本。')+'</p>'+
+      (!stored?'<p class="r18Unstored">下载不等于保存到案卷库。'+(state.dirty?'当前正文修改会进入文件。':'当前没有已核实的存卷修订。')+'</p>':'')+
+      '<p>格式通过不代表可正式开局；开局身份和名册请另做校验。</p>'+
+      (prepare?'<p id="exportProgress" class="r18ExportProgress" role="status">大卷仅在点击「准备下载」后整理文件。</p>':'')+'</div>'+
+      ((report.errors.length||report.warnings.length)?'<details class="r18ExportMore"'+(!report.ok?' open':'')+'><summary>'+
+      E(report.ok?'查看 '+report.warnings.length+' 条格式提示':'查看阻止下载的格式问题')+'</summary>'+
+      [...report.errors,...report.warnings].map(text=>'<p class="issue">'+E(locale.validation(text))+'</p>').join('')+'</details>':'')+
+      '<details class="r18ExportMore"><summary>文件详情与备份方式</summary>'+
+      (sc().id!=null?'<p>当前编号：<code>'+E(sc().id)+'</code></p>':'')+
+      (docketTitle()!==titleOf(sc())?'<p>案卷名「'+E(docketTitle())+'」不改变文件内的剧本名。</p>':'')+
+      (large&&canArchive()?'<p>如需只备份已保存的修订，可使用 '+btn('archive','轻量备份','out','archiveLink')+'。</p>':'')+
+      (!large&&!asCopy?'<p>'+btn('raw','查看原文','scroll','inkBtn')+'</p>':'')+'</details>'+
+      '<div class="actions">'+btn('checkFromExport',report.ok?'检查剧本':'去校验并修正','inspect','inkBtn')+
+      (!stored?btn('saveFromExport','保存到案卷库','save','inkBtn'):'')+
+      btn(prepare?'prepareExport':'download',prepare?'准备下载':'下载 JSON','out','vermilion',report.ok?'':'disabled')+'</div>','supportTransfer supportExport r18Export');
     const selector=$('#exportVersion');
     selector.addEventListener('change',()=>{exportPage(selector.value==='copy');$('#exportVersion')?.focus({preventScroll:true});});
-    if (!prepare) return;
-    const task = exportTask = {asCopy};
-    const progress = $('#exportProgress'), button = $('#modal [data-act="download"]');
+  }
+  function prepareExport(){
+    const progress=$('#exportProgress'),button=$('#modal [data-act="prepareExport"]');
+    if(!progress||!button||exportTask||!app.validateImportedScenario(sc()).ok)return;
+    const asCopy=$('#exportVersion')?.value==='copy';
+    const task=exportTask={asCopy};
+    button.disabled=true;
+    progress.textContent='正在整理当前正文；关闭可以停止。';
     const size = n => (n / 1048576).toFixed(1) + ' MiB';
     const guard = () => { if (task !== exportTask) throw Error('已取消准备。'); };
     requestAnimationFrame(() => requestAnimationFrame(async () => {
@@ -3691,8 +3780,10 @@
           if (task === exportTask) progress.textContent = '已整理 ' + size(n) + '，关闭即可停止。';
         },asCopy);
         guard();
-        progress.textContent = '原生 JSON 已就绪 · ' + size(task.ready.size);
-        button.disabled = false;
+        progress.textContent='JSON 已就绪 · '+size(task.ready.size);
+        button.dataset.act='download';
+        button.innerHTML=icon('out')+'下载 JSON';
+        button.disabled=false;
       } catch (error) {
         if (task === exportTask) operationError(error, 'export');
       }
@@ -3712,6 +3803,7 @@
     return run('正在导出…',async () => {
       const result = await promise;
       close();
+      if(result.mode!=='canceled')exportIntent=null;
       toast(result.mode === 'canceled' ? '已取消导出。' : result.mode === 'native' ? '已导出：' + (result.fileName || name) : '已请求下载：' + name);
     },{kind:'export'});
   }
@@ -3794,9 +3886,9 @@
   const canStageCheck=()=>typeof openValidationHandoff==='function';
   function check(prior=null) {
     const issues=app.validateScenario();
-    const page=checkView.review(sc(),issues,app.buildRuntimeFieldAudit(),startSummary(sc()),canPlanCheck(),prior,canStageCheck());
-    checkSheet={lease:adapter.captureLease(),rows:page.rows,task:page.task,counts:page.counts,detail:-1};
-    dialog('校验剧本',page.html,'checkDialog');
+    const page=checkView.review(sc(),issues,app.buildRuntimeFieldAudit(),startSummary(sc()),canPlanCheck(),prior,canStageCheck(),!!exportReturn());
+    checkSheet={lease:adapter.captureLease(),rows:page.rows,task:page.task,counts:page.counts,cluster:page.cluster,detail:-1};
+    dialog('校验剧本',page.html,'checkDialog r18Check');
     if (prior) $('#modal [data-act="recheck"]')?.focus({preventScroll:true});
   }
   function checkDetail(i) {
@@ -4029,6 +4121,15 @@
     if (writer.active()) return writer.command(cmd);
     if (['refPeek','refChoose','refGo','refPeer'].includes(cmd)) return dossierAction(cmd,i);
     if(cmd==='refPost'||cmd==='refPosts')return dossierPosts(cmd==='refPost'?i:undefined);
+    if(cmd==='editManuscript') {
+      if(!modal.open&&writingSpec()) $('#work .r10Text')?.focus();
+      return;
+    }
+    if(cmd==='manuscriptCounsel') {
+      const page=writingSpec();
+      if(!modal.open&&page) return openHandoff(page[0],{intent:'manuscript',label:'剧本文字 · '+page[1],targetRoots:[page[0]],canPropose:true});
+      return;
+    }
     if (cmd.startsWith('read')) return reader.command(cmd,i);
     if (cmd.startsWith('rule')) return ruleAct(cmd,i);
     if (cmd.startsWith('post')) return officeAct(cmd,i);
@@ -4152,9 +4253,11 @@
         currentTab?.focus({preventScroll:true}); currentTab?.scrollIntoView({block:'nearest',inline:'nearest'}); recordDeskPlace();break;
       case 'clear': query = ''; renderList(); $('#search')?.focus(); break;
       case 'focus': editPoint().focus(); break;
-      case 'shelfReset': {
+      case 'shelfReset':
+      case 'shelfBrowseOfficial': {
         const box=$('#shelfFind');if(!box) return;
-        box.value='';$('#shelfControls input[value="all"]').checked=true;filterShelf();box.focus();break;
+        box.value='';$('#shelfControls input[value="'+(cmd==='shelfReset'?'all':'official')+'"]').checked=true;
+        filterShelf();box.focus();break;
       }
       case 'switch': switcher(); break;
       case 'resumeDocket': return returnDocket();
@@ -4212,19 +4315,21 @@
       case 'selectall': $('#raw').focus(); $('#raw').select(); break;
       case 'import': uploadLease = {lease:adapter.captureLease(),from:shelfView()}; $('#file').click(); break;
       case 'new':
-        dialog('新建剧本','<div class="supportLead"><small class="supportKicker">工坊 · 新卷立档</small>'+
-          '<h3>题名与纪年</h3><p>先立一份草稿；保存后才会进入本机案卷库。</p></div>'+
-          '<div class="supportNewGrid"><section class="supportBlock"><h3><i>一</i> 卷首</h3>'+
-          '<label class="field">剧本名<input id="newName" autofocus maxlength="100" required placeholder="为这部剧本起个名字"></label>'+
+        shelfDraftBack=shelfView();
+        dialog('新建剧本','<div class="docketNewForm">'+
+          '<p class="docketNewGuide">先给剧本起个名字。创建后是可编辑的草稿，不会覆盖任何剧本。</p>'+
+          '<label class="field">剧本名<input id="newName" aria-describedby="draftCreateFoot" autofocus maxlength="100" required placeholder="输入剧本名"></label>'+
+          '<label class="field">从哪里开始<select id="starter" aria-describedby="starterNote">'+
+          app.starterTemplates.map(x => '<option value="' + E(x.id) + '">' + E(x.id==='blank'?'从空白开始':x.title+'模板') + '</option>').join('') +
+          '</select></label><div id="starterNote" aria-live="polite"></div>'+
+          '<details class="docketNewOptional"><summary>朝代和开局年份 <small>可稍后设置</small></summary>'+
           '<div class="newPeriod"><label class="field">朝代<input id="newDyn" maxlength="24"></label>'+
           '<label class="field">开局年份<input id="newYear" type="text" maxlength="12" aria-describedby="yearHint yearIssue"></label></div>'+
-          '<small id="yearHint">公元前用负数。填写后，历法和顶层年份一同设定。</small>'+
-          '<div id="yearIssue" hidden role="alert">请填 −9999 到 9999 的整数，例如 -221。</div></section>'+
-          '<section class="supportBlock"><h3><i>二</i> 底稿</h3>'+
-          '<label class="field">起始模板<select id="starter">' +
-          app.starterTemplates.map(x => '<option value="' + E(x.id) + '">' + E(x.title) + '</option>').join('') +
-          '</select></label><div id="starterNote" aria-live="polite"></div></section></div><div class="actions">' +
-          btn('switch','返回选卷','','inkBtn') + btn('create','创建草稿','plus','vermilion') + '</div>','newDialog supportTransfer');starterNote(); break;
+          '<small id="yearHint">公元前用负数，例如 -221。留空会沿用模板年份。</small>'+
+          '<div id="yearIssue" hidden role="alert">用 −9999 到 9999 的整数填写开局年份。</div></details></div>'+
+          '<div class="actions docketNewFoot"><p id="draftCreateFoot">编辑后按「保存」，剧本才会出现在本机案卷库。</p>'+
+          btn('close',shelfDraftBack?'返回案卷库':'取消','','inkBtn')+btn('create','创建草稿','plus','vermilion')+
+          '</div>','newDialog supportTransfer docketNewDesk');starterNote(); break;
       case 'create': createBook(); break;
       case 'add':
         if (!listPath()) return classic(group()[3]);
@@ -4259,6 +4364,11 @@
       case 'checkStart': return fixCheck(-1);
       case 'reviewStart': return reviewStart();
       case 'fixCheck': return fixCheck(i);
+      case 'checkCluster': return openCheckCluster();
+      case 'prepareExport': return prepareExport();
+      case 'checkFromExport': return checkFromExport();
+      case 'checkResumeExport': return finishExportCheck();
+      case 'saveFromExport': return saveFromExport();
       case 'checkCounsel': return checkCounsel(i);
       case 'checkDetail': return checkDetail(i);
       case 'checkOccurrence': return checkOccurrence(i);

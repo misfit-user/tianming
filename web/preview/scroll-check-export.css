@@ -1,0 +1,87 @@
+/* r18: Keep the validation and outbox surfaces calm. No effects outside these dialogs. */
+#modal.r18Check,#modal.r18Export,#modal.r18Batch{
+ --r18-ink: var(--ed-ink,#292a21);--r18-soft:var(--ed-muted,#686759);
+ --r18-line:var(--ed-rule,#d9cebc);--r18-paper:var(--ed-paper,#f9f5ea);--r18-accent:var(--ed-sign,#963f2d);
+ --r18-serif:var(--ed-serif,Georgia,"Noto Serif SC",serif);
+}
+#modal.r18Check .checkSummary p{margin:.35rem 0 0;font-size:12px;color:var(--r18-soft)}
+#modal.r18Check .checkSummary dl{flex-shrink:0}
+#modal.r18Check .checkIssueGroup{position:relative;min-width:0}
+#modal.r18Check .checkIssueGroup .checkIssueActions{margin:0;padding:0 6px 5px;border:none;justify-content:flex-end}
+#modal.r18Check .checkIssueGroup .checkSecondary{color:var(--r18-soft);font-size:11px}
+#modal.r18Check .checkIssueGroup .r18SecondaryCounsel{display:none}
+#modal.r18Check .checkPaper h3{font-family:var(--r18-serif)}
+#modal.r18Check .checkScope{color:var(--r18-soft)}
+#modal.r18Check .r18CheckMore{flex:0 1 auto;font-size:12px;color:var(--r18-soft)}
+#modal .r18CheckBatch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:16px;
+ margin:12px 0;padding:11px 14px;border-block:1px solid var(--r18-line);border-inline-start:2px solid var(--r18-accent);background:var(--r18-paper)}
+#modal .r18CheckBatch h3,#modal.r18Batch .r18BatchIntro h3,#modal.r18Export .r18ExportHead h3{
+ margin:.2rem 0 .25rem;font:700 19px/1.4 var(--r18-serif);color:var(--r18-ink)}
+#modal .r18CheckBatch p,#modal.r18Batch .r18BatchIntro p,#modal.r18Batch .handoffHelp{margin:0;color:var(--r18-soft);font-size:13px;line-height:1.55}
+#modal .r18CheckBatch small,#modal.r18Batch .r18BatchIntro small,#modal.r18Export .r18ExportHead small{
+ color:var(--r18-accent);font-size:11px;letter-spacing:.06em}
+#modal .r18CheckBatch #r18CheckBatchNote{grid-column:2;justify-self:end;color:var(--r18-soft);letter-spacing:0;margin-top:3px}
+#modal.r18Batch .r18BatchIntro{padding:4px 0 13px;border-bottom:1px solid var(--r18-line)}
+#modal.r18Batch .r18Scope{border:0;margin:10px 0;padding:0}
+#modal.r18Batch .r18Scope legend{font:700 13px/1.5 var(--r18-serif);padding:0 0 3px;color:var(--r18-ink)}
+#modal.r18Batch .r18ScopeRow{display:flex;align-items:flex-start;gap:9px;padding:7px 3px;cursor:pointer;border-bottom:1px solid var(--r18-line)}
+#modal.r18Batch .r18ScopeRow span{display:grid;gap:2px;min-width:0}
+#modal.r18Batch .r18ScopeRow small{color:var(--r18-soft);font-size:12px}
+#modal.r18Export .r18ExportHead{border-bottom:1px solid var(--r18-line);padding:5px 0 12px}
+#modal.r18Export .r18ExportHead h3{font-size:23px}
+#modal.r18Export .r18ExportHead p,#modal.r18Export .r18ExportCommand p{color:var(--r18-soft);line-height:1.55;font-size:13px;margin:.4rem 0 0}
+#modal.r18Export .r18ExportFacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:10px 0;margin:0 0 8px;border-bottom:1px solid var(--r18-line)}
+#modal.r18Export .r18ExportFacts div{padding:2px 10px;border-inline-end:1px solid var(--r18-line)}
+#modal.r18Export .r18ExportFacts div:first-child{padding-inline-start:0}
+#modal.r18Export .r18ExportFacts div:last-child{border:0}
+#modal.r18Export .r18ExportFacts dt{color:var(--r18-soft);font-size:11px}
+#modal.r18Export .r18ExportFacts dd{margin:3px 0 0;color:var(--r18-ink);font:700 14px/1.5 var(--r18-serif)}
+#modal.r18Export [data-r18-valid=no] dd{color:var(--r18-accent)}
+#modal.r18Export .r18ExportCommand{margin-bottom:10px}
+#modal.r18Export .r18ExportCommand label{display:block;font-size:13px;color:var(--r18-ink);font-weight:700;margin-bottom:5px}
+#modal.r18Export #exportVersion{min-height:33px;max-width:100%;width:min(100%,310px)}
+#modal.r18Export .r18Unstored,#modal.r18Export .r18ExportProgress{padding-inline-start:10px;border-inline-start:2px solid var(--r18-line)}
+#modal.r18Export .r18ExportMore{border-top:1px solid var(--r18-line);padding:7px 0;font-size:12px;color:var(--r18-soft)}
+#modal.r18Export .r18ExportMore summary{cursor:pointer}
+#modal.r18Export .r18ExportMore[open] summary{color:var(--r18-accent)}
+#modal.r18Export .r18ExportMore code{overflow-wrap:anywhere}
+@media (max-width:520px){
+ #modal .r18CheckBatch{grid-template-columns:minmax(0,1fr);gap:8px}
+ #modal .r18CheckBatch #r18CheckBatchNote{grid-column:1;justify-self:start}
+ #modal.r18Export .r18ExportFacts div{padding-inline:5px}
+ #modal.r18Export .r18ExportFacts dd{font-size:12px}
+}
+
+/* Skip empty sections; visual weight goes to resolving an issue or checking the opening. */
+#sheet[data-tm-layout=desktop] #modal.r18Check .r18CheckSingle {
+  grid-template-columns:minmax(0,1fr);
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check .checkSummary {
+  border-width:0 0 1px;border-color:var(--ed-hair);border-radius:0;
+  background:var(--ed-paper);padding-inline:0;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check .checkSummary.hasErrors {
+  border-inline-start:2px solid var(--ed-sign);padding-inline:10px;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check .checkSummary dl>div {
+  border-width:0 0 0 1px;border-radius:0;background:none;padding-inline:9px;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check .checkPaper h3 {
+  margin-block-end:7px;font-size:16px;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check .r18CheckSingle .openingCheck {
+  max-width:34rem;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check>.inside>.actions {
+  justify-content:flex-end;gap:6px;padding-block:9px;
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check>.inside>.actions>button {
+  flex:0 0 auto;min-height:35px;min-width:0;padding-inline:9px;
+  border-radius:5px;font:610 13px/1.46 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check>.inside>.actions>button.inkBtn:not(:disabled) {
+  background:transparent;border-color:transparent;color:var(--ed-muted);
+}
+#sheet[data-tm-layout=desktop] #modal.r18Check>.inside>.actions>button.inkBtn:not(:disabled):hover {
+  background:var(--ed-hover);color:var(--ed-ink);
+}

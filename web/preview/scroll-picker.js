@@ -102,16 +102,17 @@
       session.addPath=!onSelect && create?.quickPath(sc(),link);
       session.affinity=links.affinity(sc(),link);
       session.origin=session.affinity?.item;
-      dialog(label + ' · 选' + link.label + (link.multi?'（多选）':''), '<div class="linkTools"><label class="finder">'+icon('search')+
-        '<input type="search" autofocus autocomplete="off" id="linkSearch" aria-label="检索'+link.label+'" aria-controls="linkRows" placeholder="'+search+'"></label>'+
-        filter+(session.addPath?btn('linkNew','补录'+link.label,'plus','inkBtn linkNew'):'')+'</div><div class="linkMeta'+(geographic?' geoTools':'')+'"><span id="linkCount" role="status"></span><span>' +
-        (link.legacy ? link.flagged ? '选后复核主角标记' : '选后复核开局身份' : link.roster ? '同步人物与党派名册' : link.qualified ? '按官署 / 官名保存' :
+      const writeRule=(link.legacy ? link.flagged ? '选后复核主角标记' : '选后复核开局身份' : link.roster ? '同步人物与党派名册' : link.qualified ? '按官署 / 官名保存' :
         link.place && link.suggest ? '同步原有地点绑定' : link.suggest ? '取用名称，原文也可手填' :
         link.multi ? (link.storedId ? '按编号及点选顺序保存' : '按点选顺序保留名单') :
-        link.idOnly ? '按编号保存' : link.ids.length ? '名称与编号一并保存' : link.storedId ? '按编号保存' : '按原卷名称保存') +
-        '</span>'+(geographic ? btn('linkMap','图选','map','inkBtn','title="在全图点选地块" aria-controls="linkAtlas"') : '')+'</div>' +
+        link.idOnly ? '按编号保存' : link.ids.length ? '名称与编号一并保存' : link.storedId ? '按编号保存' : '按原卷名称保存');
+      dialog(label + ' · 选' + link.label + (link.multi?'（多选）':''), '<div class="linkTools"><label class="finder">'+icon('search')+
+        '<input type="search" autofocus autocomplete="off" id="linkSearch" aria-label="检索'+E(link.label)+'" aria-controls="linkRows" placeholder="'+E(search)+'"></label>'+
+        filter+(session.addPath?btn('linkNew','补录'+link.label,'plus','inkBtn linkNew'):'')+'</div><div class="linkMeta'+(geographic?' geoTools':'')+'"><span id="linkCount" role="status"></span>'+
+        '<details class="r18BindingDetails"><summary>写入规则</summary><small>'+E(writeRule)+'<br><code>'+E(link.path)+'</code></small></details>'+
+        (geographic ? btn('linkMap','图选','map','inkBtn','title="在全图点选地块" aria-controls="linkAtlas"') : '')+'</div>' +
         (geographic ? '<section id="linkAtlas" hidden aria-label="点图选取"></section>' : '')+'<div id="linkRows" role="group" aria-label="可选'+link.label+'"></div>'+
-        '<div id="linkQuick" hidden></div><div id="linkChosen" aria-live="polite"></div><div class="linkActions">'+
+        '<div id="linkQuick" hidden></div><div id="linkChosen" class="r18ChoiceReceipt" aria-live="polite"></div><div class="linkActions">'+
         (!link.suggest && !link.required ? btn('linkClear','清空','','inkBtn') : '')+btn('close','取消','','inkBtn')+
         btn('linkApply','确认选择','check','vermilion','disabled')+'</div>', 'linkDialog');
       renderRows(true);
@@ -190,10 +191,12 @@
       }).join('');
       const original=s.original[0], retained=s.touched&&!s.link.multi&&original;
       const prev=original?.warning ? str(s.link.raw)||str(original.value) : original?.row?.title;
-      $('#linkChosen').innerHTML = (retained?'<span class="linkCurrent"><b>现有</b> '+E(prev||'留空')+
-        '</span><span aria-hidden="true">→</span>':'')+
-        '<b>'+(s.touched?'待写':original?.geographic?'已绑定':'现有')+(s.link.multi?' '+s.picked.length+' 项':'')+'</b>'+
-        (chips || '<span>'+(s.touched ? '留空' : '尚未选择')+'</span>') +
+      const target=$('#linkChosen');
+      target.classList.toggle('r18ChoicePending',s.touched);
+      target.innerHTML = (retained?'<span class="linkCurrent r18Previous"><b>当前</b> '+E(prev||'留空')+
+        '</span><span class="r18ChoiceArrow" aria-hidden="true">→</span>':'')+
+        '<span class="r18ChoiceValue"><b>'+(s.touched?'待写入':original?.geographic?'已绑定':'当前')+(s.link.multi?' '+s.picked.length+' 项':'')+'</b>'+
+        (chips || '<span>'+(s.touched ? '留空' : '尚未选择')+'</span>') + '</span>' +
         (!s.link.multi&&original?.row&&!s.map?btn('linkCurrent','定位现有','','linkInspect','title="清除筛选并定位现有对象，不改正文"'):'')+
         (s.target && !s.touched ? btn('linkInspect','查看档案','','linkInspect','title="转到原条目，可从下方返回"') : '');
       const clear = $('#modal [data-act="linkClear"]');

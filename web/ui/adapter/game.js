@@ -623,7 +623,7 @@ const refereeTrial = {
   isWorld() { return !!rehearse()?.partition(); },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   request() { return perspective().previewing ? {visible:this.isWorld(),ready:false,reason:'借观时不能启动裁判。'} : rehearse()?.request() || {visible:false}; },
-  async advance(ticket, { onCommitted } = {}) {
+  async advance(ticket, { onCommitted, onRestored } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};
     return await rehearse()?.run(ticket, {
       onCommitted: turn => {
@@ -632,6 +632,12 @@ const refereeTrial = {
         if (!perspective().previewing && typeof onCommitted === 'function') {
           try { onCommitted(turn); } catch (error) { console.warn('[referee-rehearsal] commit notice unavailable', error); }
         }
+      },
+      onRestored: kind => {
+        if (perspective().previewing) return true; // no old-world fallback toast in an observing view
+        if (typeof onRestored !== 'function') return false;
+        onRestored(kind);
+        return true;
       }
     }) || {ok:false,state:'blocked'};
   },

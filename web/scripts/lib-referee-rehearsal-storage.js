@@ -17,12 +17,13 @@ function pages(){
  const script=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
  const src=script('tm-storage.js').split('// 页面加载时立即打开数据库并迁移旧存档')[0];
  function tab(shelf,disabled=false){
-  const cx={...backing().c,location:new URL('http://'+(shelf?'tm-referee-'+shelf+'.localhost':'127.0.0.1')+':8410'),__tmRefereeOfflineShelf:shelf,
+  const scheduler=backing();
+  const cx={...scheduler.c,location:new URL('http://'+(shelf?'tm-referee-'+shelf+'.localhost':'127.0.0.1')+':8410'),__tmRefereeOfflineShelf:shelf,
    localStorage:storage,indexedDB:disabled?undefined:simulatedOrigin};
   cx.window=cx;vm.createContext(cx);
   vm.runInContext(script('tm-referee-rehearsal-storage.js'),cx);
   vm.runInContext(src,cx);
-  return {c:cx,api:cx.TM_SaveDB};
+  return {c:cx,api:cx.TM_SaveDB,fire:scheduler.fire};
  }
  return {tab,storage,names,backings};
 }
@@ -242,4 +243,45 @@ async function staleTicketOnShelfWait(){
  assert.equal(game.turn,3);
  assert.deepEqual((await Promise.all(gameKeys.map(key=>db.api.load(key)))).map(row=>row.turn),[3,3,2]);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait};
+async function restoredLate(){
+ const cases=[
+  {pre:true,commit:true,label:'prepared-only'},
+  {pre:true,commit:false,label:'prepared-only'},
+  {pre:false,commit:false,label:'aborted'},
+  {pre:false,commit:false,label:'aborted',retire:true},
+  {pre:false,commit:false,label:'aborted',fallback:true}
+ ];
+ for(const test of cases){
+  const w=await enter(),{B,c,game,db}=w, seen=[];
+  const ledger=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+  assert(ledger);
+  ledger.options.holdWrites=true;
+  ledger.options.abortThrows=true;
+  const pending=()=>ledger.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+  const options=test.fallback?{}:{onCommitted:()=>assert.fail('restoring an uncommitted turn cannot report success'),onRestored:kind=>seen.push(kind)};
+  const run=B.run(B.request().ticket,options);
+  await tick();assert(pending(),'the original prepare writes a recovery checkpoint');
+  if(!test.pre){ pending().complete();await tick(); }
+  const tx=pending();assert(tx);
+  assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+  assert.equal((await run).state,'unconfirmed',w.errors.join('\n'));
+  assert.deepEqual(seen,[]);assert.equal(game.busy,true);
+  assert.equal(B.request().ready,false);
+  const before=w.asks();
+  if(test.retire)B.retire();
+  if(test.commit)tx.complete();else {ledger.options.abortThrows=false;tx.abort();}
+  await tick();await c.TM.Endturn.SaveReconcile.check();
+  assert.equal(c.TM.Endturn.SaveReconcile.status().state,test.label,w.errors.join('\n'));
+  assert.deepEqual(seen,test.retire||test.fallback?[]:[test.label],JSON.stringify(w.notices));
+  assert.equal(c.GM,game);assert.equal(game.turn,1);assert.equal(game.busy,false);
+  assert.equal(w.asks(),before);assert.equal(w.online(),0);
+  assert(test.pre?before===0:before>0);
+  assert(B.isWorld());assert.equal(B.request().ready,false);
+  assert.equal(await db.api.load('autosave'),null);assert.equal(await db.api.load('slot_0'),null);
+  assert.equal((await db.api.load('pre_endturn'))?.turn,test.commit||!test.pre?1:undefined);
+  assert(w.notices.every(n=>!n.includes('可以重试')&&!n.includes('可重新发起回合')));
+  assert.equal(w.notices.filter(n=>n.includes('当前预演资格已结束')).length,test.fallback?1:0);
+  await c.TM.Endturn.SaveReconcile.check();assert.equal(seen.length,test.retire||test.fallback?0:1);
+ }
+}
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate};

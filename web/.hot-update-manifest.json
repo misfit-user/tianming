@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "ddd9a61bbbfa4888c87086305a714bb7cdce1cce604d2eec59dc04a68454f2a3",
-      "size": 124222
+      "sha256": "f7f924f9111b2d5b0589661af3a988de6fc9ce516038d6ef1446bc008c492668",
+      "size": 124344
     },
     {
       "path": "tm-endturn-edict.js",
@@ -4781,8 +4781,8 @@
     },
     {
       "path": "tm-endturn-save-reconcile.js",
-      "sha256": "4b8ccf0df4b0fbbc02bd94d79535a6a4fd212618a0df2b3f94d603c680982523",
-      "size": 6468
+      "sha256": "4e8684141939ff2b39121e9053a1190c24819320a299ed36e8cb9f43bbada133",
+      "size": 7080
     },
     {
       "path": "tm-endturn-shiji-compose.js",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "ef97962de41bc58e010829c03c13c1b27f8a8e8f017f6116d62f9db6b7bf7fb7",
-      "size": 9744
+      "sha256": "54cc84251bf83df348c35496d30d1e8e04cab5f81cae24328a05e7dffa424a89",
+      "size": 10452
     },
     {
       "path": "tm-referee-turn.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "c6f4b18fdc38e32a47ae150c1b85abaa457b9f4b42c64bb115f5b8f706537290",
-      "size": 180099
+      "sha256": "2982f43015c9e192a0a71e20b0c358914f38de0d61a2fe08754d5a25afebf33f",
+      "size": 180100
     },
     {
       "path": "tm-start-selector.js",
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "d44aa2af56e6a82bef74b0a4bf2283d953e478243e529a703fdc7c78f6db6ced",
-      "size": 32895
+      "sha256": "b3c63ead175e75d295b7a694b427f194af8cf238081dfaaff42db14104eb1812",
+      "size": 33154
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-rehearsal.js",
-      "sha256": "3556a99af77d6e150eaa879eeae0a040b002e3ad5c3bc99d11b791309e749b10",
-      "size": 5379
+      "sha256": "f023663cb6f9f147a807c6ee5fefc0486fe0bbef9aa5825af71774d838d2e4b3",
+      "size": 5840
     },
     {
       "path": "ui/screens/renwu.css",

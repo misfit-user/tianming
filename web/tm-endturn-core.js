@@ -966,6 +966,7 @@ async function _endTurnCore(options){
   _turnTxn = _tmCaptureEndTurnTransaction();
   if (_refereeTrial) { _refereeTrial.txn = _turnTxn; _turnTxn.refereeTrial = true; }
   _turnTxn.onCommitted = options && options.onCommitted;
+  if (typeof _refereeTrial?.offline?.restored === 'function') _turnTxn.onRefereeRestore = _refereeTrial.offline.restored;
   _turnTxn.endings = [];
   if (typeof _tmSettlingTurns !== 'undefined') _tmSettlingTurns.set(GM, _turnTxn);
   _turnTxn.postTurnCourt = !!(options && options.postTurnCourt); // 回合录制记下这一回合是不是后朝

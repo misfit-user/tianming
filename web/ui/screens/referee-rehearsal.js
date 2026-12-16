@@ -42,12 +42,19 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,dialog,report,waitingNote,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,waitingNote,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
   const onCommitted=()=>{
     settledOnDisk=true;
     if(!invalidated&&waitingNote&&report&&!report.closing)waitingNote.textContent=acknowledged;
+  };
+  const onRestored=kind=>{
+    restoredText={
+      'prepared-only':'已核清原预恢复点写入，本回合尚未推演；当前预演资格已结束。',
+      aborted:'原写盘已确认中止，本回合没有提交；当前预演资格已结束。'
+    }[kind]||'';
+    if(!invalidated&&restoredText&&waitingNote&&report&&!report.closing)waitingNote.textContent=restoredText;
   };
   const screen=()=>{
     const stop=h('button',{type:'button',onclick:()=>{
@@ -67,18 +74,18 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
     actions:prep.ready?[{label:'确认预演本回合',onclick:async({close})=>{
       if(confirmed||invalidated||confirm.closing)return;
       confirmed=true;close('ok');screen();
-      const r=await port.advance(prep.ticket,{onCommitted}).catch(()=>({state:'blocked'}));
+      const r=await port.advance(prep.ticket,{onCommitted,onRestored}).catch(()=>({state:'blocked'}));
       dialog.close('done');
       if(invalidated||r.sameView!==true){stopListening();return;}
       const text={
         committed:'本回合已按原回执核对，并写入预演存档。公开试录已入史记。',
-        'rolled-back':'本回合没有提交，已还原至原回合。本次预演许可已结束。',
-        unconfirmed:settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。',
+        'rolled-back':restoredText||'本回合没有提交，已还原至原回合。本次预演许可已结束。',
+        unconfirmed:restoredText||(settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。'),
         blocked:'目前未能开启裁判预演；没有自动改走普通推演。'
       }[r.state];
       if(text){
         const note=h('p',text);
-        if(r.state==='unconfirmed'&&!settledOnDisk)waitingNote=note;
+        if(r.state==='unconfirmed'&&!settledOnDisk&&!restoredText)waitingNote=note;
         report=juan({title:'预演回报',content:note,onClosing:()=>{
           waitingNote=null;
           replaceChildren(note);

@@ -54,6 +54,18 @@
     var request = key == null ? source.getAll() : source.getAll(key);
     request.onsuccess = function () { done(request.result || []); };
   }
+  var BRIEF_DRAFT_PREFIX = '未发送 · ';
+  function stagedBrief(row) {
+    return row && row.kind === '交办' && (!row.titleKind || row.titleKind === 'auto') &&
+      typeof row.title === 'string' && (row.title.startsWith(BRIEF_DRAFT_PREFIX) || row.title === BRIEF_DRAFT_PREFIX.trim());
+  }
+  function requestBoundary(event) { return !!event && event.type === 'request'; }
+  function neutralBrief(row) {
+    return stagedBrief(row) ? Object.assign({}, row, {
+      title: row.title.slice(BRIEF_DRAFT_PREFIX.length).trim() || '工坊交办',
+      hasRequestCheckpoint: true
+    }) : row;
+  }
   function read(id) {
     return txn(['sessions', 'state', 'events'], 'readonly', function (tx, done) {
       var record = { meta: null, state: null, events: [] };
@@ -63,10 +75,39 @@
         record.events = v.sort(function (a, b) { return a.seq - b.seq; }).map(function (entry) { return entry.event; });
       });
       done(record);
+    }).then(function (record) {
+      if (stagedBrief(record.meta) && (record.meta.hasRequestCheckpoint || record.events.some(requestBoundary)))
+        record.meta = neutralBrief(record.meta);
+      return record;
     });
   }
   function list() {
-    return txn(['sessions'], 'readonly', function (tx, done) { readAll(tx, tx.objectStore('sessions'), null, done); });
+    return txn(['sessions', 'events'], 'readonly', function (tx, done) {
+      readAll(tx, tx.objectStore('sessions'), null, function (rows) {
+        // Only old provisional titles need a cursor; stop at the first real
+        // request checkpoint. Opening the drawer never rewrites old sessions.
+        var i = 0;
+        function next() {
+          while (i < rows.length) {
+            var at = i++, row = rows[at];
+            if (!stagedBrief(row)) continue;
+            if (row.hasRequestCheckpoint) { rows[at] = neutralBrief(row); continue; }
+            if (!row.seq) continue;
+            var scan = tx.objectStore('events').index('session').openCursor(row.id);
+            scan.onsuccess = function () {
+              var c = scan.result;
+              if (!c) return next();
+              if (!requestBoundary(c.value.event)) { c.continue(); return; }
+              rows[at] = neutralBrief(row);
+              next();
+            };
+            return;
+          }
+          done(rows);
+        }
+        next();
+      });
+    });
   }
   function active(projectKey) {
     return txn(['active'], 'readonly', function (tx, done) { readOne(tx, 'active', projectKey, done); });
@@ -93,6 +134,13 @@
           events.forEach(function (event) { tx.objectStore('events').add({ id: meta.id, seq: ++seq, event: event }); });
           var row = Object.assign({}, meta, { rev: revision + 1, seq: seq, format: 1 });
           if (prev && prev.titleKind === 'custom') { row.title = prev.title; row.titleKind = 'custom'; }
+          // A durable request means this is no longer just a staged brief, but
+          // it does not prove a response or even actual network transmission.
+          // Preserve this fact even when a queued write carries an old title.
+          if (row.hasRequestCheckpoint || prev && prev.hasRequestCheckpoint || stagedBrief(row) && events.some(requestBoundary)) {
+            row.hasRequestCheckpoint = true;
+            row = neutralBrief(row);
+          }
           tx.objectStore('sessions').put(row);
           if (snapshot !== undefined) tx.objectStore('state').put({ id: meta.id, snapshot: snapshot, seq: seq });
           if (activate) tx.objectStore('active').put({ projectKey: meta.fileKey, id: meta.id });
@@ -122,8 +170,9 @@
               events.push(ev);
               tx.objectStore('events').add({id:info.id,seq:++seq,event:ev});
             });
+            var titled = source.hasRequestCheckpoint || all.some(function (entry) { return requestBoundary(entry.event); }) ? neutralBrief(source) : source;
             var row={id:info.id,fileKey:source.fileKey,projectId:info.projectId,fileLabel:info.fileLabel,
-              title:String(source.title || '会话').slice(0,52)+' · 分支',titleKind:'custom',kind:'分支',
+              title:String(titled.title || '会话').slice(0,52)+' · 分支',titleKind:'custom',kind:'分支',
               ts:info.ts,created:info.ts,format:1,rev:1,seq:seq,msgs:source.msgs};
             tx.objectStore('sessions').add(row);
             tx.objectStore('state').add({id:row.id,snapshot:snapshot,seq:seq});

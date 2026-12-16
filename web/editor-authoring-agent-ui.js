@@ -3464,9 +3464,9 @@
       if (a.error) throw a.error;
       return _WS.put(meta, a.meta.rev || 0, events, snapshot, !a.background);
     }).then(function (row) {
-      var first = !a.meta.rev;
+      var first = !a.meta.rev, retitled = a.meta.title !== row.title;
       a.meta = row; _wsMeta[row.id] = row;
-      if (first || events.some(function (e) { return e.type === 'user' || e.type === 'result' || e.type === 'decision'; })) _wsNotify();
+      if (first || retitled || events.some(function (e) { return e.type === 'user' || e.type === 'result' || e.type === 'decision'; })) _wsNotify();
       if (ui._workSession === a && a.ready === pendingWrite) _wsState('saved', '完整会话已保存在此浏览器', a);
     }, function (e) {
       a.unsaved = (a.unsaved || []).concat(events);

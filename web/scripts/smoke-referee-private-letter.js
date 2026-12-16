@@ -112,9 +112,37 @@ c.GM=JSON.parse(JSON.stringify(c.GM));
 assert.equal(letters.send(opts).ok,false,'an ordinary restored mail state does not resend');
 c.GM.turn++;assert(ledger.advance(c.GM).ok);
 assert.equal(p().status,'ready','normal delivery still advances the original case');
-assert.equal(yes().documentRequest,undefined,'later phases remain old, not asserted as a new initial request');
-c.GM.turn++;assert(ledger.advance(c.GM).ok);
-assert.equal(letters.planChoices(key)[0][0],'deliver','original later delivery choice is untouched');
+assert.equal(yes().documentRequest,undefined,'the original reply is not shown as an unanswered initial request');
+assert.equal(yes().documentDelivery,'waiting');
+assert.equal(yes().documentDeliveryDue,p().nextTurn);
+assert.equal(letters.planChoices(key),null,'original due date matters, even after the acceptance has arrived');
+while(c.GM.turn<p().nextTurn){c.GM.turn++;assert(ledger.advance(c.GM).ok);}
+assert.equal(letters.planChoices(key)[0][0],'deliver');
+const directReady=JSON.stringify(c.GM), deliver=(id,content,ticket)=>letters.send({
+  content,targets:[a.name],replyingTo:id,planChoice:'deliver',documentReplyTicket:ticket
+});
+for(const [name,disturb] of [
+ ['actual acceptance still in transit',()=>p().messages[1].status='in_transit'],
+ ['role did not actually accept',()=>p().messages[1].data.response='reject'],
+ ['promoted board due alone',()=>p().nextTurn--],
+ ['hidden extra source material',()=>p().messages[1].data.sourceRefs={id:'invisible'}],
+ ['the current actor last received something else',()=>p().knowledge[b.id].lastMessageId='other'],
+]) {
+  c.GM=JSON.parse(directReady);
+  disturb();
+  assert.equal(yes().documentDelivery,'unverified',name);
+  assert.equal(offer(),null,name);
+  assert.equal(deliver(key,'正文',null).ok,false,name);
+}
+c.GM=JSON.parse(directReady);
+const directTicket=offer();
+assert.equal(deliver(key,'   ',directTicket).ok,false,'a blank document does not make a stock reply');
+assert.equal(p().steps.length,0);
+assert.equal(deliver(key,'乡志书目：甲、乙两卷。',directTicket).ok,true);
+assert.equal(deliver(key,'不要重寄',directTicket).ok,false);
+assert.equal(p().messages.at(-1).kind,'delivery');
+assert.equal(p().messages.at(-1).status,'in_transit','actual submission is not yet a received document');
+assert.equal(p().steps.length,1);
 // Use the original NPC response and its arrival to the player, not a staged
 // 'awaiting_agreement' flag or an official authority.
 c.GM=JSON.parse(snapshot);
@@ -169,6 +197,20 @@ for(const [key,status] of [['accept','ready'],['reject','rejected']]) {
   c.GM.turn++;assert(ledger.advance(c.GM).ok);
   assert.equal(p().status,status,'the original receiver updates the state only upon delivery');
 }
+c.GM=JSON.parse(proposed);
+assert.equal(letters.send(offerChoice(chooseAgreement(),'accept')).ok,true);
+const acceptedAgreement=p().messages.at(-1);
+assert(c.TM.Player.possess(b.id).ok);
+c.GM.turn++;assert(ledger.advance(c.GM).ok);
+const agreementPaper=()=>letters.letter(acceptedAgreement.id);
+assert.equal(yes().documentDelivery,'unverified','an old request is not the vehicle for delivery under changed terms');
+assert(['waiting','ready'].includes(agreementPaper().documentDelivery),'received agreement is the actual current paper');
+while(c.GM.turn<p().nextTurn){c.GM.turn++;assert(ledger.advance(c.GM).ok);}
+const agreedTicket=letters.offerDocumentReply(acceptedAgreement.id,agreementPaper());
+assert(agreedTicket);
+assert.equal(deliver(acceptedAgreement.id,'首卷书目按新约写妥。',agreedTicket).ok,true);
+assert.equal(p().steps.length,1);
+assert.equal(p().messages.at(-1).status,'in_transit');
 async function screen() {
   c.GM=JSON.parse(snapshot);
   const events=new Map();
@@ -253,7 +295,20 @@ async function screen() {
   assert.equal(p().messages.at(-1).data.response,'reject');
   assert.equal(p().messages.at(-1).status,'in_transit');
   await book.close();
+  c.GM=JSON.parse(directReady);
+  await book.open(a.name);
+  assert.match(meta(),/原约已成 · 可亲写交付/);
+  const deliverControl=nodes(root).find(n=>n.tag==='button.slip.go'&&n.children.includes('交付文书'));
+  assert(deliverControl);deliverControl.props.onclick();
+  box().value='';
+  sendButton().props.onclick();
+  assert.equal(p().steps.length,0,'the real delivery form never sends a placeholder');
+  box().value='真实填写的文书草案。';
+  sendButton().props.onclick();
+  assert.equal(p().steps.length,1,'the original writer sends one actual composed document');
+  assert.equal(p().messages.at(-1).content,'真实填写的文书草案。');
+  await book.close();
 }
-screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, actual screen reply and counteroffer, next phase and restore'),err=>{
+screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, actual screen initial reply, agreement and due authored document'),err=>{
   console.error(err);process.exitCode=1;
 });

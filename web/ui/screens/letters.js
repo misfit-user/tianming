@@ -321,7 +321,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       replaceChildren(quote, orig ? [col('qh', `来函　${orig.from}`), ...paragraphs(orig.content, 'q')] : []);
       quote.scrollLeft = 0;
       signCol.textContent = t.mine;
-      ta.placeholder = plan ? '附言（可略）……' : t.hint;
+      ta.placeholder = orig?.documentDelivery==='ready' ? '写下要交付的文书……' : plan ? '附言（可略）……' : t.hint;
       const key = draftKey();
       if (ta.dataset.key !== key) { ta.value = L.draft(key); ta.dataset.key = key; }
       paintMore();
@@ -364,7 +364,9 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const v = current && L.letter(current);
     if (!v) { meta.textContent = ''; return; }
     const ready = opened && !game.perspective?.()?.previewing ?
-      (v.documentAgreement==='ready' ? '改约回书已到 · 待本人明定（第'+num(v.documentAgreementDue)+'回合）' :
+      (v.documentDelivery==='waiting' ? '原约已成 · 第'+num(v.documentDeliveryDue)+'回合可交' :
+       v.documentDelivery==='ready' ? '原约已成 · 可亲写交付' :
+       v.documentAgreement==='ready' ? '改约回书已到 · 待本人明定（第'+num(v.documentAgreementDue)+'回合）' :
        v.documentRequest==='ready' ? '请书已到 · 轮到本人回书' : '') : '';
     meta.textContent = [v.type, v.urgency, v.cipher, v.token, v.mode, v.multi ? `群发${num(v.multi)}人` : '', v.statusText, ready].filter(Boolean).join('　·　');
   }
@@ -398,7 +400,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     replyTo = null;
     replyPaint++;
   }
-  const boundReply = v => v.documentRequest || v.documentAgreement;
+  const boundReply = v => v.documentRequest || v.documentAgreement || v.documentDelivery;
   function startReply(v, paint) {
     if (boundReply(v) && (paint !== replyPaint || !opened || closing || mode !== 'read' || current !== v.id ||
         game.perspective?.()?.previewing)) return;
@@ -446,7 +448,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
     const rest = L.inbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
-      v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(t.reply, () => startReply(v,paint), '.go') : null,
+      v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
       v.can.suspect ? slip('存疑', run(L.act.suspect, v.id)) : null,
       v.can.verify ? slip('遣使核实', run(L.act.verify, v.id)) : null,
@@ -474,7 +476,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const names = multi ? [...picked] : person ? [person.name] : [];
     if (!names.length) { toast('请先在左列择定收信人'); return; }
     const plan = replyTo ? L.planChoices(replyTo) : null;
-    const content = ta.value.trim() || (plan ? '谨复。' : '');
+    const isDelivery = documentReplyTicket && L.letter(replyTo)?.documentDelivery==='ready';
+    const content = ta.value.trim() || (plan && !isDelivery ? '谨复。' : '');
     if (!content) { toast('请写下信函内容'); ta.focus(); return; }
     const opts = plan
       ? { content, targets: names, replyingTo: replyTo, planChoice: planPick.getValue() }

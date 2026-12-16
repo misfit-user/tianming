@@ -243,30 +243,33 @@ function documentReplyProof(row, g = G()) {
   const l = row.l;
   const plans = Array.isArray(g._npcPlans) ? g._npcPlans.filter(p => p?.id === l.npcPlanId) : [];
   const p = plans.find(p => p.version === 2 && p.type === 'private_correspondence' &&
-    p.task?.kind === 'document' && ['awaiting_response','awaiting_agreement'].includes(p.status) && !p.localActivity);
+    p.task?.kind === 'document' && ['awaiting_response','awaiting_agreement','ready'].includes(p.status) && !p.localActivity);
   if (!p) return null; // Legacy, official duty, and later phases retain their old path.
-  const agreement = p.status === 'awaiting_agreement';
+  const agreement = p.status === 'awaiting_agreement', delivery = p.status === 'ready';
   const recipient = agreement ? p.actorId : p.targetId, sender = agreement ? p.targetId : p.actorId;
-  const denied = {kind:agreement?'agreement':'request',ready:false};
+  const kind = delivery ? 'delivery' : agreement ? 'agreement' : 'request';
+  const denied = {kind,ready:false};
   const me = w.TM?.Player?.getCharacter?.(g);
   const activeIds = [g.playerCharacterId,g.playerInfo?.characterId].filter(id => id != null && id !== '');
   if (plans.length !== 1 || !me || me.isPlayer !== true || me.alive === false || me.dead ||
       me._missing || me.missing || me._captured || me.captured || me._fled || me.fled ||
       !activeIds.length || activeIds.some(id => id !== me.id) ||
       p.cancelRequested || !Number.isSafeInteger(p.nextTurn) || !Number.isSafeInteger(g.turn) ||
-      p.nextTurn < 1 || p.nextTurn > g.turn || recipient !== me.id || p.nextActorId !== me.id ||
+      p.nextTurn < 1 || (!delivery && p.nextTurn > g.turn) || recipient !== me.id || p.nextActorId !== me.id ||
       !Array.isArray(g.chars) || g.chars.filter(c => c?.isPlayer === true || c?.id === me.id).length !== 1 ||
       !Array.isArray(g.letters) || g.letters.filter(x => x?.id === l.id).length !== 1) return denied;
   const received = p.knowledge?.[me.id];
-  if (received?.stage !== p.status || received?.lastMessageId !== l.id ||
+  if ((!delivery && (received?.stage !== p.status || received?.lastMessageId !== l.id)) ||
       typeof l.id !== 'string' || !l.id || l.npcMessageId !== l.id || l.toId !== me.id ||
       l.fromId !== sender || sender === me.id || l.status !== 'delivered' || l.subjectLine !== p.intent ||
-      l._npcInitiated !== true || l._replyExpected !== true || l._playerReplied) return denied;
+      l._npcInitiated !== true || l._playerReplied) return denied;
   const senders = g.chars.filter(c => c?.id === sender);
   const messages = Array.isArray(p.messages) ? p.messages.filter(m => m?.id === l.id) : [];
   const m = messages[0];
   if (senders.length !== 1 || senders[0].alive === false || senders[0].dead ||
-      messages.length !== 1 || m.kind !== (agreement?'response':'request') || m.sourceId !== p.id || m.status !== 'delivered' ||
+      messages.length !== 1 || (!delivery && m.kind !== (agreement?'response':'request')) ||
+      l._replyExpected !== (m.kind!=='agreement') ||
+      m.sourceId !== p.id || m.status !== 'delivered' ||
       m.toId !== me.id || m.fromId !== sender || typeof m.content !== 'string' || m.content !== l.content ||
       !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
       m.sentTurn < 1 || m.deliveredTurn <= m.sentTurn || m.deliveredTurn > g.turn ||
@@ -276,6 +279,10 @@ function documentReplyProof(row, g = G()) {
       !Number.isSafeInteger(p.termsVersion) || p.termsVersion < 1) return denied;
   try {
     const task = JSON.stringify(p.task);
+    if (delivery) {
+      const witness = documentDelivery(p,m,received,task,g.turn);
+      return witness ? {kind,ready:p.nextTurn<=g.turn,due:p.nextTurn,witness,g,l,p,m,me,task} : denied;
+    }
     if (!agreement) {
       return JSON.stringify(m.data.task) === task ? {kind:'request',ready:true,g,l,p,m,me,task} : denied;
     }
@@ -291,13 +298,53 @@ function documentReplyProof(row, g = G()) {
     return {kind:'agreement',ready:true,g,l,p,m,me,task,counter:offer.response,due:offer.dueTurn};
   } catch (_) { return denied; }
 }
+function documentDelivery(p, paper, knowledge, task, turn) {
+  // The due performance concerns the original request, or the original
+  // received agreement when the conditions were counteroffered. No other
+  // old letter gets to send a document merely because the plan is ready.
+  const {messages,actorId,targetId}=p, [request,response,agreed]=messages;
+  const hasSources = data => data?.sourceRefs != null &&
+    (!Array.isArray(data.sourceRefs) || data.sourceRefs.length > 0);
+  const delivered = (m,kind,from,to) => m?.kind===kind && m.sourceId===p.id &&
+    typeof m.id==='string' && !!m.id && m.fromId===from && m.toId===to && m.status==='delivered' &&
+    Number.isSafeInteger(m.sentTurn) && Number.isSafeInteger(m.deliveredTurn) &&
+    m.sentTurn>=1 && m.deliveredTurn>m.sentTurn && m.deliveredTurn<=turn &&
+    m.data?.revision===p.revision && m.data?.termsVersion===p.termsVersion;
+  if (![2,3].includes(messages.length) || new Set(messages.map(m=>m?.id)).size!==messages.length ||
+      !delivered(request,'request',actorId,targetId) || !delivered(response,'response',targetId,actorId) ||
+      response.sentTurn<request.deliveredTurn || request.data.task?.kind!=='document' ||
+      response.data.revisedTask!=null || response.data.basis!=null || hasSources(response.data)) return null;
+  const r=response.data;
+  if (!Number.isSafeInteger(r.dueTurn) || r.dueTurn<1) return null;
+  if (!agreed) {
+    const work=r.workTurns;
+    if (paper!==request || JSON.stringify(request.data.task)!==task || r.response!=='accept' ||
+        knowledge?.stage!=='responded' || knowledge?.lastMessageId!==response.id ||
+        !Number.isSafeInteger(work) || work<1 || work>3 || p.nextTurn!==Math.max(response.deliveredTurn+work,r.dueTurn)) return null;
+  } else {
+    if (paper!==agreed || !['conditions','partial'].includes(r.response) || r.terms!==response.content ||
+        !delivered(agreed,'agreement',actorId,targetId) || agreed.sentTurn<response.deliveredTurn ||
+        agreed.data.response!=='accept' || agreed.data.task!=null || agreed.data.basis!=null || hasSources(agreed.data) ||
+        p.terms!==r.terms || p.agreedDueTurn!==r.dueTurn || p.nextTurn!==Math.max(agreed.deliveredTurn,r.dueTurn) ||
+        knowledge?.stage!=='ready' || knowledge?.lastMessageId!==agreed.id) return null;
+    // The original accept writer materializes exactly an empty source list
+    // on delivery, even if the initial plain request did not have a basis.
+    const expected = {...request.data.task};
+    if (Array.isArray(agreed.data.sourceRefs)) expected.basis = {...expected.basis,sourceRefs:[]};
+    if (JSON.stringify(expected)!==task) return null;
+  }
+  return JSON.stringify([request.id,response.id,response.content,r.response,r.dueTurn,r.terms,r.workTurns,
+    response.sentTurn,response.deliveredTurn,agreed?.id,agreed?.sentTurn,agreed?.deliveredTurn]);
+}
+const documentField = kind => ({request:'documentRequest',agreement:'documentAgreement',delivery:'documentDelivery'})[kind];
 export function letter(id) {
   const row = byId(id);
   if (!row) return null;
   const v = view(row), checked = documentReplyProof(row);
   if (checked) {
-    v[checked.kind==='agreement'?'documentAgreement':'documentRequest'] = checked.ready ? 'ready' : 'unverified';
-    if (checked.ready && checked.kind==='agreement') v.documentAgreementDue = checked.due;
+    v[documentField(checked.kind)] = checked.ready ? 'ready' : checked.due ? 'waiting' : 'unverified';
+    if (checked.due && checked.kind==='agreement') v.documentAgreementDue = checked.due;
+    if (checked.due && checked.kind==='delivery') v.documentDeliveryDue = checked.due;
     if (!checked.ready) v.can.reply = v.awaiting = false;
   }
   return v;
@@ -383,6 +430,7 @@ export function planChoices(id) {
   const checked = documentReplyProof(row,g);
   if (checked && !checked.ready) return null;
   if (checked?.kind==='agreement') return [['','请选是否改约'],['accept','接受改约'],['reject','不接受改约']];
+  if (checked?.kind==='delivery') return [['deliver','提交所写文书']];
   const ledger = w.TM && w.TM.NPC && w.TM.NPC.ActionLedger;
   const plan = (g._npcPlans || []).find((p) => p && p.id === l.npcPlanId);
   const me = player(g);
@@ -540,8 +588,8 @@ export function installBridge() {
 const documentReplyOffers = new WeakMap();
 function replySnapshot(check) {
   if (!check?.ready) return null;
-  const {g,l,p,m,me,task,kind,counter,due}=check;
-  return {g,l,p,m,me,task,kind,counter,due,turn:g.turn,campaign:g._campaignId,line:g._timelineId,
+  const {g,l,p,m,me,task,kind,counter,due,witness}=check;
+  return {g,l,p,m,me,task,kind,counter,due,witness,turn:g.turn,campaign:g._campaignId,line:g._timelineId,
     sid:g.sid,load:w._tmLoadGen,body:l.content,subject:l.subjectLine,sender:l.from,
     revision:p.revision,termsVersion:p.termsVersion};
 }
@@ -549,9 +597,10 @@ export function offerDocumentReply(id, displayed) {
   const row = byId(id);
   const check = documentReplyProof(row);
   if (!check?.ready || !displayed || displayed.out || displayed.id !== id ||
-      displayed[check.kind==='agreement'?'documentAgreement':'documentRequest'] !== 'ready' || displayed.content !== row.l.content ||
+      displayed[documentField(check.kind)] !== 'ready' || displayed.content !== row.l.content ||
       displayed.from !== row.l.from || displayed.status !== row.l.status ||
       (check.kind==='agreement' && displayed.documentAgreementDue !== check.due) ||
+      (check.kind==='delivery' && displayed.documentDeliveryDue !== check.due) ||
       !check.g._campaignId || !check.g._timelineId || check.g.busy || check.g._endTurnCommitPending) return null;
   const ticket = Object.freeze({});
   documentReplyOffers.set(ticket, replySnapshot(check));
@@ -580,6 +629,11 @@ export function send(opts) {
   if (check?.ready && check.kind==='agreement' && !['accept','reject'].includes(opts.planChoice)) {
     fn('toast')?.('请明确选择是否改约；尚未寄出。');
     return { ok: false, count: 0 };
+  }
+  if (check?.ready && check.kind==='delivery' &&
+      (opts.planChoice!=='deliver' || typeof opts.content!=='string' || !opts.content.trim())) {
+    fn('toast')?.('请写好要交付的文书；尚未寄出。');
+    return {ok:false,count:0};
   }
   // A retired ticket must not fall through into another phase or older path.
   if ((documentReplyTicket || check) && !takeDocumentReply(documentReplyTicket,check)) {

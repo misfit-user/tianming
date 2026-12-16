@@ -410,8 +410,9 @@
     prepare(d, g);
     if(d._npcInvalidActionId)return result('blocked','invalid_action_id');
     var actor = findChar({ id: d.actorId || d.characterId || npc && npc.id, name: d.name || npc && npc.name }, g);
+    var human = !!context && humanContexts.has(context);
     var pf = preflight({ actor: actor && actor.name, characterId: actor && actor.id, target: d.target, behaviorType: d.behaviorType }, g);
-    if(context&&humanContexts.has(context)){pf.errors=pf.errors.filter(function(e){return e!=='player_actor';});pf.ok=!pf.errors.length;}
+    if(human){pf.errors=pf.errors.filter(function(e){return e!=='player_actor';});pf.ok=!pf.errors.length;}
     if (!actor || !pf.ok) return result('blocked', pf.errors.join(',') || 'unknown_actor');
     if(!_str(actor.id))return result('blocked','stable_actor_id_required');
     if(d.behaviorType!=='declare_war'&&(!d.targetType||d.targetType==='character')) {
@@ -463,7 +464,13 @@
       receipt = Object.assign({}, receipt, { actionId: d.actionId, phase: d.phase, actorId: _str(actor.id), actor: actor.name,
         targetId: _str(d.targetId), target: d.target || '', behaviorType: d.behaviorType, turn: _turn(g), schemaVersion: 2 });
       if(TM.PoliticalActions&&TM.PoliticalActions.onReceipt)TM.PoliticalActions.onReceipt(d,receipt,g);
+      var financialRequest = human && exactPlayer(g) === actor && sourcedOfficeDuty(d.task) &&
+        d.phase === 'execute' && d.behaviorType === 'office_duty' && receipt.outcome === 'submitted' &&
+        receipt.planId === 'plan:' + d.actionId;
       st.receipts[key] = { signature: signature, result: receipt };
+      // Keep the provenance on the private idempotency record, not on the
+      // public activity projection or in the message body from the requester.
+      if (financialRequest) st.receipts[key].playerOfficeRequest = 1;
       record(Object.assign({}, receipt, { characterId: actor.id, status: receipt.outcome, source: d.source || 'npc-autonomy',
         action: d.intent || d.action || d.behaviorType, stateEffects: { executionResult: receipt } }), { GM: g, markHandled: false });
       if (!Array.isArray(g._npcExecutionResults)) g._npcExecutionResults = [];
@@ -474,6 +481,44 @@
     });
     if (!tx.ok) return receipt && /^(noop|blocked|failed|expired)$/.test(receipt.outcome) ? receipt : result('failed', tx.reason || 'transaction_failed');
     return receipt;
+  }
+
+  function sourcedOfficeDuty(task) {
+    return !!task && task.kind === 'public_transfer' && task.dutyRequest === true && task.requestKind === 'sourced-duty';
+  }
+  function exactPlayer(g) {
+    if (!g || g !== _gm() || g.running !== true || typeof g.playerCharacterId !== 'string' ||
+        !safeId(g.playerCharacterId) || g.playerCharacterId !== _str(g.playerCharacterId)) return null;
+    var matches = _arr(g.chars).filter(function(ch){return ch && ch.id === g.playerCharacterId;});
+    var actor = matches.length === 1 ? matches[0] : null;
+    if (!alive(actor) || !TM.PoliticalActions?.controlled?.(actor,g) ||
+        (TM.Player?.getCharacter && TM.Player.getCharacter(g) !== actor)) return null;
+    return actor;
+  }
+  function playerOfficeRequestCount() {
+    var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
+    if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return 0;
+    var plans = _arr(g._npcPlans), seen = new Map(), count = 0;
+    plans.forEach(function(p){if(p?.id)seen.set(p.id,(seen.get(p.id)||0)+1);});
+    plans.forEach(function(p){
+      if (!p || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
+          typeof p.id !== 'string' || !p.id.startsWith('plan:') || seen.get(p.id) !== 1) return;
+      var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
+      if (!safeId(actionId) || !Object.hasOwn(st.receipts,slot)) return;
+      var proof = st.receipts[slot], r = proof?.result;
+      if (proof?.playerOfficeRequest !== 1 || !r || r.schemaVersion !== 2 || r.phase !== 'execute' ||
+          r.outcome !== 'submitted' || r.behaviorType !== 'office_duty' || r.actionId !== actionId ||
+          r.planId !== p.id || r.actorId !== actor.id || r.targetId !== p.targetId ||
+          r.turn !== p.createdTurn || !Number.isSafeInteger(r.turn) || r.turn < 1 || r.turn > g.turn) return;
+      var refs = _arr(r.operationRefs), ref = refs.length === 1 ? refs[0] : null;
+      if (!ref || ref.kind !== 'npc_message' || ref.planId !== p.id || !safeId(ref.id) ||
+          !Object.hasOwn(p.knowledge || {}, actor.id)) return;
+      var rows = _arr(p.messages).filter(function(m){return m && m.id === ref.id;});
+      var m = rows.length === 1 ? rows[0] : null;
+      if (m && m.kind === 'request' && m.fromId === actor.id && m.toId === p.targetId && m.sourceId === p.id &&
+          m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty') count++;
+    });
+    return count;
   }
 
   function verifyEvidence(ref,d,actor,g,before) {
@@ -851,7 +896,7 @@
   TM.NPC.ActionLedger = {
     commitments: commitments,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
-    social: social, advance: advance, planView: planView, playerRespond: playerRespond,
+    social: social, advance: advance, planView: planView, playerRespond: playerRespond, playerOfficeRequestCount: playerOfficeRequestCount,
     state: state,
     migrate: migrate,
     prepare: prepare,

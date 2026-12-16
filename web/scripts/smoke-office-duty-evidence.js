@@ -77,4 +77,79 @@ function request(c, actor, extra = {}, human = false) {
   assert.equal(restored._publicTreasuryTransfers.length, 1);
 }
 
-console.log('PASS office-duty-evidence: stable matter/material → role-aware NPC choice → player supplement with revision guard → real payment → feedback/save');
+{
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const c = world(), npc = c.actor('a','旧经办人'), player = c.actor('p','玩家请示人',{isPlayer:true});
+  c.GM.playerCharacterId = player.id;
+  c.GM.playerInfo = { characterId: player.id, factionId: 'court' };
+  c.load('tm-player-possess.js');
+  c.P.ai.key = '';
+  const ledger = c.TM.NPC.ActionLedger, count = ledger.playerOfficeRequestCount;
+  const blank = JSON.stringify(c.GM);
+  assert.equal(count(),0);
+  assert.equal(JSON.stringify(c.GM),blank,'a read does not initialize or migrate books');
+  const legacy = request(c,npc,{actionId:'npc-sent-request',playerOfficeRequest:1},false);
+  assert.equal(legacy.outcome,'submitted');
+  assert.equal(count(),0);
+  const source = 'human-officer-request';
+  const r = request(c,player,{actionId:source,purpose:'合成请示内容'},true);
+  assert.equal(r.outcome,'submitted');
+  assert.equal(r.playerOfficeRequest,undefined,'marker remains in the original private receipt index');
+  assert.equal(count(),1);
+  const book = () => c.GM._npcActionState.receipts[JSON.stringify([source,'execute'])];
+  assert.equal(book().playerOfficeRequest,1);
+  assert.equal(request(c,player,{actionId:source,purpose:'合成请示内容'},true).duplicate,true);
+  assert.equal(count(),1);
+  assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+  assert.deepEqual(c.GM.officeTree.map(x=>x.publicTreasury.money.stock),[80,0]);
+  c.GM = JSON.parse(JSON.stringify(c.GM));
+  assert.equal(count(),1,'the actual request provenance and entry cross serialization');
+  const canonical = JSON.stringify(c.GM);
+  for(const bad of [
+    g=>delete book().playerOfficeRequest,
+    g=>book().result.operationRefs[0].id='other-message',
+    g=>book().result.turn++,
+    g=>g._npcPlans.push({...g._npcPlans[1],actorId:'a'}),
+    g=>g._npcPlans[1].messages.push({...g._npcPlans[1].messages[0]}),
+    g=>g.chars.push({...g.chars.find(x=>x.id==='p')}),
+    g=>{g.playerCharacterId='a';g.playerInfo.characterId='a';g.chars.find(x=>x.id==='p').isPlayer=false;g.chars.find(x=>x.id==='a').isPlayer=true;},
+  ]){
+    bad(c.GM);
+    const snap=JSON.stringify(c.GM);
+    assert.equal(count(),0,'uncertain, duplicate, foreign or NPC-origin proof does not get a public projection');
+    assert.equal(JSON.stringify(c.GM),snap);
+    c.GM = JSON.parse(canonical);
+  }
+
+  function loadUi(name, exports) {
+    const src=fs.readFileSync(path.join(__dirname,'../ui',name+'.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+    return vm.runInContext('(()=>{'+src+String.fromCharCode(10)+'return {'+exports+'};})()',c,{filename:name});
+  }
+  const event=new Map(), elements=[];
+  let previewing=false;
+  Object.assign(c,{
+    h(tag,props){const node={tag,props,hidden:false,textContent:'',classList:{add(){},remove(){}},addEventListener(){}};elements.push(node);return node;},
+    replaceChildren(){}, qianzi(){return {setValue(){}};}, bus:{emit(){}}, num:n=>n,
+  });
+  const O=loadUi('adapter/offices','COURTS,groups,departments,department,ownPublicTransferRequests');
+  let reads=0;
+  const raw=O.ownPublicTransferRequests;
+  O.ownPublicTransferRequests=()=>{reads++;return raw();};
+  const view=loadUi('screens/offices','createOffices').createOffices({
+    root:{append(){}},game:{offices:O,perspective:()=>({previewing}),on:(e,f)=>event.set(e,f)},profile:()=>({})
+  });
+  const badge=elements.find(el=>el.props?.role==='status');
+  assert(badge.hidden);
+  view.show();assert.match(badge.textContent,/提出1件.*不代表准拨或实付/);
+  assert.doesNotMatch(badge.textContent,/合成请示内容|玩家请示人|human-officer-request/);
+  const readBefore=reads;previewing=true;event.get('view:changed')();
+  assert.equal(reads,readBefore,'borrowed view does not even read the private receipt index');
+  assert(badge.hidden);assert.equal(badge.textContent,'');
+  previewing=false;event.get('view:changed')();assert(!badge.hidden);
+  for(const name of ['game:left','game:entered']){
+    event.get(name)();assert(badge.hidden);assert.equal(badge.textContent,'');view.show();
+  }
+  view.hide();assert(badge.hidden);assert.equal(badge.textContent,'');
+}
+
+console.log('PASS office-duty-evidence: stable matter/material → role-aware NPC choice, original player request badge, no payment without the original perform stage, feedback/save');

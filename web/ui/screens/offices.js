@@ -22,7 +22,9 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
   const groupBox = h('div.of-groups');
   const deptList = h('div.of-depts.q-scroll.ink');
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), h('div.of-courts', courts), groupBox, deptList);
+  const requestCount = h('small', { role: 'status' });
+  requestCount.hidden = true;
+  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, h('div.of-courts', courts), groupBox, deptList);
   const right = h('section.ce-leaf.right.of-right');
   const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
   const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
@@ -30,8 +32,15 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
   root.append(ov);
 
+  function renderRequests(show) {
+    const n = show && game.perspective?.()?.previewing === false ? O.ownPublicTransferRequests?.() : 0;
+    requestCount.hidden = !n;
+    requestCount.textContent = n ? `本位已提出${num(n)}件公库请示。只核原送件，不代表准拨或实付。` : '';
+  }
+
   // ---------- 左页 ----------
   function renderLeft() {
+    renderRequests(true);
     const gs = O.groups(court);
     replaceChildren(groupBox, gs.map((g) => h('button' + (g.key === group ? '.on' : ''), { type: 'button', title: g.note, onclick: () => { group = g.key; picked = null; renderLeft(); } }, g.name)));
     const ds = O.departments(court, group);
@@ -159,6 +168,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     opened = true;
   }
   function hide() {
+    renderRequests(false);
     ov.classList.remove('on');
     opened = false;
   }
@@ -167,5 +177,8 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', (x) => { if (opened && (!x || x.what !== 'office')) renderLeft(); });
+  game.on('view:changed', () => renderRequests(opened));
+  game.on('game:entered', () => renderRequests(false));
+  game.on('game:left', () => renderRequests(false));
   return { show, hide, get opened() { return opened; } };
 }

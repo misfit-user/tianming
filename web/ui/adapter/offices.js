@@ -73,6 +73,12 @@ export function department(path) {
   return d ? deptView(d, [path[0]]) : null;
 }
 
+// A neutral receipt count, never a projection of another person's plan or
+// any statement that cash has been authorized or transferred.
+export function ownPublicTransferRequests() {
+  return w.TM?.NPC?.ActionLedger?.playerOfficeRequestCount?.() || 0;
+}
+
 // ---------- 任官参考 ----------
 // 照老图志 officeRecommendations（TM.OfficeFit.list）：按此人基础能力六成、五常四成，对官制树各职打适配分，取前三十。
 // 分数只作参考，不是任命资格或履职保证；每职附 pos（与官制册同形），任命仍走 candidates / appoint

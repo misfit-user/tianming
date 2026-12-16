@@ -438,6 +438,9 @@
     }).then(function () {
       if (!current()) throw _ownerError();
       if (ui._stopping) { var stopped = new Error('已停止。尚未发送模型请求。'); stopped.aborted = true; throw stopped; }
+      if (staged?.restoredScope && (!ui.adapter.isLeaseCurrent(owner.lease,true) ||
+          !sameDeskScope(staged.restoredScope,_wsScope()) || staged.archiveGrant!==deskGrant() || ui.autonomy==='auto' || ui.planMode))
+        throw new Error('案卷、正文或共审范围已变化，未发送本次交办。');
       return AA[method](draft, request, options);
     }).then(function(res) { return settle(res); }, function(err) { return settle(null, err); });
   }
@@ -944,7 +947,7 @@
       if (_isEnter && !ev.isComposing && !ui._atActive && !ui._cmdActive && (!ev.shiftKey || ev.metaKey || ev.ctrlKey)) {
         ev.preventDefault();
         _pushPromptHistory(ta.value);
-        if (!ui.running && typeof onGoClick === 'function') onGoClick();
+        if (!ui.running && typeof onGoClick === 'function') onGoClick(ev);
         else if (ui.running && typeof onSteer === 'function') onSteer();   // 刀G9 · 运行中回车=插话(排队注入下一轮·不打断)
         return;
       }
@@ -973,14 +976,15 @@
   function _pushPromptHistory(v) {
     v = String(v || '').trim();
     ui._histNav = -1;
-    if (!v || v.charAt(0) === '/') return;
+    if (!v || v.charAt(0) === '/' || ui._deskBrief || ui._deskBriefBlocked || v.startsWith(DESK_BRIEF)) return;
     var h = _loadPromptHistory();
     if (h[h.length - 1] !== v) { h.push(v); try { localStorage.setItem(PROMPT_HIST_KEY, JSON.stringify(h.slice(-30))); } catch (e) {} }
   }
   function _historyNav(ev, ta) {
+    if (ui._deskBrief || ui._deskBriefBlocked || ta.value.trim().startsWith(DESK_BRIEF)) return;
     var nav = ui._histNav == null ? -1 : ui._histNav;
     var empty = !ta.value, atStart = ta.selectionStart === 0 && ta.selectionEnd === 0;
-    var h = _loadPromptHistory(); if (!h.length) return;
+    var h = _loadPromptHistory().filter(function(text){return typeof text==='string' && !text.trim().startsWith(DESK_BRIEF);}); if (!h.length) return;
     if (ev.key === 'ArrowUp' && (empty || (atStart && nav >= 0))) {
       ev.preventDefault();
       if (nav === -1) { ui._histDraft = ta.value || ''; nav = h.length - 1; } else if (nav > 0) nav--;
@@ -1016,9 +1020,9 @@
   }
   function _refreshCtxChip() {
     if (!ui.els || !ui.els.ctx) return;
-    var brief=ui._deskBrief, current=!!brief||ui.els.req.value.trim().startsWith(DESK_BRIEF);
+    var brief=ui._deskBrief, current=!!brief||ui._deskBriefBlocked||ui.els.req.value.trim().startsWith(DESK_BRIEF);
     if (current) {
-      var surface=ui.els.ctx,shown=brief?brief.label+' · '+brief.scopeNames:'原处待核对 · 不会重发';
+      var surface=ui.els.ctx,shown=brief?brief.label+' · '+brief.scopeNames:'原范围待核对 · 未发送';
       if(surface.dataset.deskBrief!==shown){
         surface.dataset.deskBrief=shown;surface.hidden=false;
         surface.innerHTML='<span class="tm-aa-ctx-ico" aria-hidden="true">'+_icon('flag',13)+'</span><span class="tm-aa-ctx-txt" title="'+esc(shown)+'">'+esc(brief?'来自 '+shown:shown)+'</span><button type="button" class="tm-aa-ctx-pin" data-clear-desk-brief>'+ (brief?'移除范围':'移除旧范围')+'</button>';
@@ -1045,7 +1049,7 @@
     if (!ui._ctx) ui._ctx = { pinned: false, value: '', _sig: null };
     if (ui.els && ui.els.ctx) ui.els.ctx.addEventListener('click', function (ev) {
       if(ev.target.closest?.('[data-clear-desk-brief]')){
-        ui._deskBrief=null;ui.els.req.value=ui.els.req.value.replace(/^【工坊交办】[^\n]*\n?/, '');
+        ui._deskBrief=null;ui._deskBriefBlocked=false;ui._deskBriefCheck=null;ui.els.req.value=ui.els.req.value.replace(/^【工坊交办】[^\n]*\n?/, '');
         ui.els.req.dispatchEvent(new Event('input',{bubbles:true}));_refreshCtxChip();ui.els.req.focus();
         setStatus('已移除原范围和标题，余下文字未发送。');return;
       }
@@ -3029,6 +3033,9 @@
     opts = opts || {};
     _openPanel();
     if (!ui.els || !ui.els.req) return false;
+    if (ui._deskBrief?.restoredScope || ui._deskBriefBlocked) {
+      setStatus('先处理恢复的交办，或明确移除它的范围。没有替换输入或发送。'); return false;
+    }
     if (ui.running && opts.run) { setStatus('国师还在忙，先停下或等这一轮做完'); return false; }
     ui.els.req.value = String(text == null ? '' : text);
     try { ui.els.req.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
@@ -3041,7 +3048,15 @@
   }
 
   var DESK_BRIEF='【工坊交办】';
-  function deskRoots(allowed,roots) { return roots.filter(function(x){return !Array.isArray(allowed)||allowed.length===0||allowed.indexOf(x)>=0;}); }
+  function deskRoots(allowed,roots) { return roots.filter(function(x){return !Array.isArray(allowed)||allowed.indexOf(x)>=0;}); }
+  function deskGrant() {
+    var p=_loadPerm();
+    return JSON.stringify([p.mode,p.allowDestructive,ui.allowedCollections || null]);
+  }
+  function sameDeskScope(a,b) {
+    return !!(a?.durable && b?.durable && typeof a.key==='string' && a.key.startsWith('work:') &&
+      a.key===b.key && a.revision!=null && a.revision===b.revision && (a.projectId || null)===(b.projectId || null));
+  }
   // A validation docket can narrow, never broaden, the existing chapter grant.
   function deskExact(b){
     if(b.exactFields==null)return true;
@@ -3070,34 +3085,61 @@
     if(!deskManuscript(brief,deskRoots(ui.allowedCollections,brief.roots))){
       setStatus('本篇范围或正文已变化。没有带入，请回到正文。');return false;
     }
-    ui._deskBrief=Object.assign({},brief,{adapter:ui.adapter});
+    ui._deskBrief=Object.assign({},brief,{adapter:ui.adapter,archiveGrant:deskGrant()});
     if(brief.manuscriptPath!=null)ui._deskBrief.binding=JSON.parse(JSON.stringify(brief.binding));
     if(brief.exactFields!=null)ui._deskBrief.exactFields=JSON.parse(JSON.stringify(brief.exactFields));
     if(_WS&&!ui._workSession)_wsCreate('未发送 · '+brief.label,'交办');
     askGuoshi(brief.text,{run:false,status:'已带入原条目和范围，未发送。'});_refreshCtxChip();_wsSchedule();return true;
   }
-  function routeDeskBrief() {
-    var b=ui._deskBrief,request=ui.els.req.value.trim();
-    if(!b&&!request.startsWith(DESK_BRIEF))return false;
-    if(!request){setStatus('请先填写要核对的内容，或移除范围。未发送。');return true;}
-    if(!b||b.adapter!==ui.adapter||!ui.adapter.isLeaseCurrent(b.lease,true)){
-      setStatus('已不能核对交办来源，请清掉旧标题，从原处重新准备。未发送。');return true;
+  function deskSendReady(b,request) {
+    if (!request) { setStatus('请先填写要核对的内容，或移除范围。未发送。'); return false; }
+    if (!b || b.adapter!==ui.adapter || !ui.adapter.isLeaseCurrent(b.lease,true)) {
+      setStatus('原范围未能核对。请从原条目重新交办，或明确移除范围。未发送。'); return false;
     }
-    if(document.documentElement.hasAttribute('data-tm-offline')&&(b.mode!=='review'||!global.TM.ScrollRehearsal?.localBriefReview)){setStatus('本机预览不连接模型。没有发送。');return true;}
-    if(_attState().pending||_attState().files.length||_attState().images?.length){setStatus('请先移除附件，或移除此处的范围后另发。未发送。');return true;}
-    if(_loadPerm().mode!=='review'||ui.autonomy==='auto'||ui.planMode||
-      (b.mode==='orchestrate'&&!deskRoots(ui.allowedCollections,b.roots).length)){
-      setStatus('此委托需保持共审与原范围。未发送，也没有改权限。');return true;
+    if (ui.running || ui._sessionSwitch || ui._wsReadOnly) { setStatus('先等当前工作或会话切换结束。未发送。'); return false; }
+    if (document.documentElement.hasAttribute('data-tm-offline')&&(b.mode!=='review'||!global.TM.ScrollRehearsal?.localBriefReview)) {
+      setStatus('本机预览不连接模型。没有发送。'); return false;
     }
-    if(!deskExact(b)||b.exactFields!=null&&deskRoots(ui.allowedCollections,b.roots).length!==b.roots.length){
-      setStatus('所选条目、显示名或章节已变化。未发送，请重新校验。');return true;
+    var at=_attState(), bounded=deskRoots(ui.allowedCollections,b.roots);
+    if (at.pending || at.files.length || at.images?.length) { setStatus('请先移除附件，或移除此处的范围后另发。未发送。'); return false; }
+    if (_loadPerm().mode!=='review'||ui.autonomy==='auto'||ui.planMode || (b.mode==='orchestrate'&&!bounded.length) ||
+        b.restoredScope && (!sameDeskScope(b.restoredScope,_wsScope()) || b.archiveGrant!==deskGrant() || ui.draft ||
+          ui._recovery || ui._goal || ui._pendingPlan || ui._pendingClarify)) {
+      setStatus('此委托需保持共审与原范围。未发送，也没有改权限。'); return false;
     }
-    if(!deskManuscript(b,deskRoots(ui.allowedCollections,b.roots))){
-      setStatus('本篇范围或正文已变化。未发送，请回到正文。');return true;
+    if (!deskExact(b) || b.exactFields!=null&&bounded.length!==b.roots.length) {
+      setStatus('所选条目、显示名或章节已变化。未发送，请重新校验。'); return false;
     }
+    if (!deskManuscript(b,bounded)) { setStatus('本篇范围或正文已变化。没有发送，请回到正文。'); return false; }
+    return true;
+  }
+  function dispatchDeskBrief(b) {
+    // Keep a scope marker in the recorded request even when its human title
+    // was edited away. A later ordinary retry must never send it unscoped.
+    if (!ui.els.req.value.trim().startsWith(DESK_BRIEF))
+      ui.els.req.value=DESK_BRIEF+b.label+'\n'+ui.els.req.value;
     ui._scopeBriefDispatch=true;
-    try {if(b.mode==='review')runReview();else runOrchestratedUI();}
-    finally{ui._scopeBriefDispatch=false;}
+    try { if (b.mode==='review') runReview(); else runOrchestratedUI(); }
+    finally { ui._scopeBriefDispatch=false; }
+  }
+  function routeDeskBrief(gesture) {
+    var b=ui._deskBrief, request=ui.els.req.value.trim();
+    if (!b && !ui._deskBriefBlocked && !request.startsWith(DESK_BRIEF)) return false;
+    if (!deskSendReady(b,request)) return true;
+    if (!b.restoredScope) { dispatchDeskBrief(b); return true; }
+    if (gesture!==true) { setStatus('已恢复的交办只从输入框发送。没有发送。'); return true; }
+    if (ui._deskBriefCheck) return true;
+    var app=_wsRailHost(), source=_wsRailCapture(), checking={};
+    ui._deskBriefCheck=checking;
+    setStatus('正在核对本卷的保存与交办范围…');
+    Promise.resolve().then(function(){return app?.verifyAuthoringSessionHead();}).then(function(ok) {
+      if (ui._deskBriefCheck!==checking || ui._deskBrief!==b) return;
+      if (!ok) { setStatus('案卷保存未能核对。请从原条目重新交办。没有发送。'); return; }
+      if (!_wsRailSame(source)) { setStatus('输入、案卷或权限已变化。请重新核对后再发送。'); return; }
+      if (deskSendReady(b,request)) dispatchDeskBrief(b);
+    }).catch(function() {
+      if (ui._deskBriefCheck===checking && ui._deskBrief===b) setStatus('案卷保存未能核对。没有发送。');
+    }).finally(function(){if (ui._deskBriefCheck===checking) ui._deskBriefCheck=null;});
     return true;
   }
   // Recovery can only prepare a fresh request. Its old approval/checkpoint
@@ -3116,7 +3158,11 @@
         (record.meta.projectId || snap.scope?.projectId || null)!==(scope.projectId || null) ||
         !_wsMatches(snap) || !_wsPermissionMatches(run) || _loadPerm().mode!=='review' || ui.autonomy==='auto' || ui.planMode)
       return null;
-    var roots=b.roots, binding=b.binding, handoff=global.TM.ScrollHandoff, world=ui.adapter.getScenario(), text=interruptedBriefText(record);
+    return rebindDeskBrief(b,interruptedBriefText(record));
+  }
+  // Reuse recorded scope, never let the current section add a new write root.
+  function rebindDeskBrief(b,text) {
+    var roots=b.roots, binding=b.binding, handoff=global.TM.ScrollHandoff, world=ui.adapter.getScenario();
     if (!text || !handoff?.inspect || typeof b.context!=='string' || !Array.isArray(roots) || new Set(roots).size!==roots.length ||
         !Array.isArray(binding?.allowedDraftRoots) || roots.some(function(r){return !binding.allowedDraftRoots.includes(r);}) ||
         (b.mode==='review' ? roots.length || binding.allowedDraftRoots.length : b.mode!=='orchestrate' || !roots.length || deskRoots(ui.allowedCollections,roots).length!==roots.length)) return null;
@@ -3126,7 +3172,8 @@
     if (names.some(function(name){return !name;}) || !deskExact(b) || !deskManuscript(b,roots)) return null;
     var lease=ui.adapter.captureLease?.();
     if (!lease || !ui.adapter.isLeaseCurrent(lease,true)) return null;
-    var label=(text.startsWith(DESK_BRIEF) ? text.slice(DESK_BRIEF.length).split('\n')[0].trim() : '') || original.label;
+    var label=(typeof b.label==='string' && b.label.trim()) ||
+      (text.startsWith(DESK_BRIEF) ? text.slice(DESK_BRIEF.length).split('\n')[0].trim() : '') || original.label;
     var next={mode:b.mode, roots:roots.slice(), binding:binding, context:b.context, lease:lease,
       label:String(label).slice(0,115), scopeNames:names.length ? names.join('、') : '只读',
       text:text.startsWith(DESK_BRIEF) ? text : DESK_BRIEF+label+'\n'+text};
@@ -3153,7 +3200,7 @@
     });
   }
   function unapprovedDeskRoute() {
-    if(!ui._scopeBriefDispatch&&!(ui._resumeNext&&ui._recovery?.workshopBrief)&&(ui._deskBrief||ui.els?.req?.value?.trim().startsWith(DESK_BRIEF))){
+    if(!ui._scopeBriefDispatch&&!(ui._resumeNext&&ui._recovery?.workshopBrief)&&(ui._deskBrief||ui._deskBriefBlocked||ui.els?.req?.value?.trim().startsWith(DESK_BRIEF))){
       setStatus('请用输入框的发送来确认这条工坊交办，或先移除它的范围。');return true;
     }
     return false;
@@ -3463,15 +3510,50 @@
       }, function () { return null; });
     } catch (_) { return Promise.resolve(null); }
   }
-  // Preserve typed text even if the editable brief heading was removed.
-  // Its expired origin is not reauthorized by reading from the archive.
+  // Unsent composer metadata is separate from run/checkpoint/review state.
+  // Do not serialize the host, live lease, scenario, or any approval token.
   function deskInputForArchive() {
-    var text=ui.els?.req?.value||'',b=ui._deskBrief;
-    return b&&text.trim()&&!text.trim().startsWith(DESK_BRIEF)?DESK_BRIEF+b.label+'\n'+text:text;
+    var text=ui.els?.req?.value||'', b=ui._deskBrief;
+    return (b||ui._deskBriefBlocked)&&text.trim()&&!text.trim().startsWith(DESK_BRIEF) ?
+      DESK_BRIEF+(b?.label || '原交办')+'\n'+text:text;
+  }
+  function deskComposerForArchive(a,hasDraft,input) {
+    var b=ui._deskBrief;
+    if (a!==ui._workSession || !_wsRailHost() || !b && !ui._deskBriefBlocked && !input.trim().startsWith(DESK_BRIEF)) return null;
+    var stopped={version:1,blocked:true};
+    if (!b || !input.trim() || hasDraft || ui.running || ui._recovery || ui._goal || ui._pendingPlan ||
+        ui._pendingClarify || ui._wsReadOnly || !sameDeskScope(a.scope,_wsScope()) || b.adapter!==ui.adapter ||
+        !ui.adapter.isLeaseCurrent(b.lease,true) || b.archiveGrant!==deskGrant() ||
+        _loadPerm().mode!=='review' || ui.autonomy==='auto' || ui.planMode) return stopped;
+    var roots=deskRoots(ui.allowedCollections,b.roots);
+    if (b.mode==='orchestrate' && (!roots.length || (b.exactFields!=null || b.manuscriptPath!=null) && roots.length!==b.roots.length)) return stopped;
+    return {version:1, mode:b.mode, roots:roots, label:b.label, context:b.context, binding:b.binding,
+      exactFields:b.exactFields, manuscriptPath:b.manuscriptPath, grant:b.archiveGrant};
+  }
+  function restoreDeskComposer(record,input,oldInput,hasDraft,inFlight) {
+    // Existing text typed during hydration belongs to the active composer, not to a different saved input.
+    if (oldInput || !_wsRailHost()) return false;
+    var snap=record.state, saved=snap.composerBrief;
+    if (!saved && !input.trim().startsWith(DESK_BRIEF)) return false;
+    ui._deskBriefBlocked=true;
+    var scope=_wsScope(), a=ui._workSession;
+    if (!saved || saved.version!==1 || saved.blocked || !input.trim().startsWith(DESK_BRIEF) ||
+        hasDraft || inFlight || ui._wsReadOnly || !a || a.meta.id!==record.meta.id || a.meta.fileKey!==scope.key ||
+        (a.meta.projectId || null)!==(scope.projectId || null) || !sameDeskScope(snap.scope,scope) ||
+        saved.grant!==deskGrant() || _loadPerm().mode!=='review' || ui.autonomy==='auto' || ui.planMode ||
+        (record.events || []).slice(record.stateSeq || 0).some(function(e){return /^(run-start|request|tool-start|decision)$/.test(e.type);})) return false;
+    // _wsRestoreChecked already checked the durable host head. Rebind only to
+    // its current lease and the actual current entries, without invoking Send.
+    var b=rebindDeskBrief(saved,input);
+    if (!b) return false;
+    ui._deskBrief=Object.assign(b,{adapter:ui.adapter,archiveGrant:saved.grant,restoredScope:scope});
+    ui._deskBriefBlocked=false;
+    return true;
   }
   function _wsSnapshot(a) {
     var owner = ui._draftOwner, hasDraft = ui._workSession === a && ui.draft && owner && _ownerCurrent(owner);
     var goal = ui._goal && Object.assign({}, ui._goal), result = a.result;
+    var input=deskInputForArchive(), composerBrief=deskComposerForArchive(a,hasDraft,input);
     if (goal) {
       delete goal.sameEndpoint; delete goal.partial;
       // Result data can become durable before the caller renders native chips.
@@ -3504,7 +3586,7 @@
       focus: ui._ctx ? { pinned: !!ui._ctx.pinned, value: ui._ctx.pinned ? ui._ctx.value : '',
         mentions:_wsRailHost() ? ui._mentions || [] : [] } : null,
       status: ui.els && ui.els.status ? ui.els.status.textContent : '',
-      application: a.application || null, input: deskInputForArchive(),
+      application: a.application || null, input: input, composerBrief:composerBrief,
       composerAttachments: _wsRailHost() && ui._att ? {files:ui._att.files,images:ui._att.images} : null
     });
   }
@@ -3612,7 +3694,8 @@
     ui._workSession = null; ui._wsReadOnly = false; ui._wsRestored = false; ui._wsViewingId=null;
     if (ui.els && ui.els.req) ui.els.req.readOnly=false;
     if (setPointer) ui._wsAutoScope = _wsScope().key;
-    ui._wsExpected = null; ui._emptySendMode = null; ui._goalResumeConsent = null;ui._deskBrief=null;
+    ui._wsExpected = null; ui._emptySendMode = null; ui._goalResumeConsent = null;
+    ui._deskBrief=null;ui._deskBriefBlocked=false;ui._deskBriefCheck=null;
     if (_WS && setPointer) {
       var oldReady = a ? a.ready.catch(function () {}) : Promise.resolve();
       _wsPointerBarrier = Promise.all([_wsPointerBarrier, oldReady]).then(function () { return _WS.setActive(scope.key, null); })
@@ -3878,7 +3961,12 @@
         ui._contextSource = { adapter: ui.adapter, lease: ui.adapter.captureLease && ui.adapter.captureLease() };
         _refreshCtxChip();
       }
-      if (oldInput || same && !ui._wsReadOnly && snap.input) { ui.els.req.value = oldInput || snap.input; _autoGrowReq(); _refreshCtxChip(); }
+      var archivedInput=typeof snap.input==='string' ? snap.input : '', deskRestored=false;
+      if (same && !ui._wsReadOnly) deskRestored=restoreDeskComposer(record,archivedInput,oldInput,hasDraft,inFlight);
+      if (oldInput || same && !ui._wsReadOnly && archivedInput) { ui.els.req.value = oldInput || archivedInput; _autoGrowReq(); }
+      if (workshop && ui._wsReadOnly && archivedInput && (snap.composerBrief || archivedInput.trim().startsWith(DESK_BRIEF)))
+        _wsDetail(ui.els.log,'未发送的交办草稿（只读）',archivedInput);
+      if (deskRestored || ui._deskBriefBlocked || oldInput || archivedInput) _refreshCtxChip();
       if (workshop && same && !ui._wsReadOnly && snap.composerAttachments) {
         var composerAttachments=snap.composerAttachments, att=_attState();
         att.files=_mergeTextAttachments(att.files,composerAttachments.files);
@@ -3896,7 +3984,10 @@
       setStatus(ui._wsReadOnly ? notice :
         confirmedScenario ? '已核实上次应用成功；没有重复写入。' :
         unapplied ? '上次应用中断，没有写入。原选择已保留，可再次审阅。' :
-        inFlight ? '上次工作已中断。不会自动重发或应用。' : '已恢复会话「' + meta.title + '」。未发送、未应用。');
+        inFlight ? '上次工作已中断。不会自动重发或应用。' :
+        deskRestored ? '已恢复原范围和未发送的草稿。由你决定是否发送。' :
+        ui._deskBriefBlocked ? '原范围未能核对，文字仍保留。请从原条目重新交办，或明确移除范围。没有发送。' :
+        '已恢复会话「' + meta.title + '」。未发送、未应用。');
       _wsNotify();
     } finally { ui._wsRestoring = false; }
     return true;
@@ -3946,6 +4037,7 @@
     // A dock can mount before IndexedDB hydration of the app's project slot.
     // A transient placeholder ID must not mark that document as checked.
     if (!scope.durable || ui._wsAutoScope === scope.key) return;
+    var composer = _wsRailHost() ? _wsRailCapture() : null;
     ui._sessionSwitch = token; _syncEmpty();
     _wsList().then(function () { return _WS.active(scope.key); }).then(function (ptr) {
       if (!ptr) return null;
@@ -3954,7 +4046,15 @@
     }).then(function (record) {
       if (ui._sessionSwitch !== token || scope.key !== _wsScope().key || !_wsScope().durable) return;
       ui._wsAutoScope = scope.key;
-      if (record && record.meta && record.meta.fileKey === scope.key) return _wsRestoreChecked(record, false, token);
+      if (record && record.meta && record.meta.fileKey === scope.key) {
+        if (composer && (_wsRailPending(composer) || !_wsRailSame(composer))) {
+          setStatus('保留本页的新输入。上次会话可从会话簿打开。'); return false;
+        }
+        return _wsRestoreChecked(record, false, token, composer ? {guard:function(){
+          if (_wsRailSame(composer)) return true;
+          setStatus('保留本页的新输入。上次会话可从会话簿打开。'); return false;
+        }} : null);
+      }
       if (!record) _migrateLegacyThread();
     }).catch(function (e) { _wsError(e); }).finally(function () { _wsEndSwitch(token); });
   }
@@ -5450,6 +5550,12 @@
       setStatus(err.message);
       return;
     }
+    if (err?.code==='archive-conflict' && ui._workSession?.run?.workshopBrief) {
+      ui._lastErr=null;
+      if (ui.els?.actions) ui.els.actions.style.display='none';
+      setStatus('另一页已更新本会话。这页没有覆盖保存记录，请从会话簿重新打开核对，不要重复发送。');
+      return;
+    }
     ui._lastErr = { kind: kind, request: request || '', message: (err && err.message) || String(err || '未知错误'), owner: ui._draftOwner };
     if (!ui.els) { setStatus('失败：' + ui._lastErr.message); return; }
     _beginReplyCard(kind);   // 错误也作为对话流里一张卡
@@ -5798,9 +5904,9 @@
     setStatus(stopped ? '正在停下…（已撤回在途请求，没做完的改动不会落下）' : '眼下没有在跑的');
   }
   // 「生成」键的统一入口：运行中→停止，空闲→生成
-  function onGoClick() {
+  function onGoClick(event) {
     if (ui.running) { onStop(); return; }
-    if (routeDeskBrief())return;
+    if (routeDeskBrief(event?.isTrusted===true))return;
     var mode = ui._emptySendMode; ui._emptySendMode = null;
     _pushPromptHistory(ui.els.req.value);
     if (mode === 'review') runReview();

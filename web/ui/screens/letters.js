@@ -362,7 +362,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (mode !== 'read') { meta.textContent = ''; return; }
     const v = current && L.letter(current);
     if (!v) { meta.textContent = ''; return; }
-    meta.textContent = [v.type, v.urgency, v.cipher, v.token, v.mode, v.multi ? `群发${num(v.multi)}人` : '', v.statusText].filter(Boolean).join('　·　');
+    const ready = opened && v.documentRequest === 'ready' && !game.perspective?.()?.previewing ? '请书已到 · 轮到本人回书' : '';
+    meta.textContent = [v.type, v.urgency, v.cipher, v.token, v.mode, v.multi ? `群发${num(v.multi)}人` : '', v.statusText, ready].filter(Boolean).join('　·　');
   }
   // 拟书时笺下写明这封信的路程，缓急、递送一换就跟着变
   function composeNote() {
@@ -411,7 +412,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
     const rest = L.inbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
-      v.can.reply && !(person && person.away) ? slip(t.reply, () => { replyTo = v.id; mode = 'compose'; render(); }, '.go') : null,
+      v.can.reply && !(v.documentRequest && game.perspective?.()?.previewing) && !(person && person.away) ? slip(t.reply, () => { replyTo = v.id; mode = 'compose'; render(); }, '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
       v.can.suspect ? slip('存疑', run(L.act.suspect, v.id)) : null,
       v.can.verify ? slip('遣使核实', run(L.act.verify, v.id)) : null,
@@ -434,6 +435,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     sealTimer = setTimeout(() => fold.classList.remove('sent'), 1500);
   }
   function send() {
+    if (replyTo && game.perspective?.()?.previewing && L.letter(replyTo)?.documentRequest) return;
     const names = multi ? [...picked] : person ? [person.name] : [];
     if (!names.length) { toast('请先在左列择定收信人'); return; }
     const plan = replyTo ? L.planChoices(replyTo) : null;
@@ -523,6 +525,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const t = prof.letters;
     await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
     opened = true;
+    renderMeta();
+    renderBar();
     fold.classList.add('on');
     el.classList.add('on');
     paintMore();

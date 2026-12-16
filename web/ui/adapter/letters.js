@@ -236,9 +236,55 @@ export function thread(name) {
   }
   return rows.sort((a, b) => a.day - b.day);
 }
+// Original private documentary requests can be answered without any official
+// power. For this one phase only, distinguish the actual delivered question
+// from a retained, duplicated or ambiguous letter row with the same plan ID.
+function documentRequest(row, g = G()) {
+  if (!row || row.out || !row.l.npcPlanId || w.TM?.Referee?.Rehearsal?.partition?.()) return null;
+  const l = row.l;
+  const plans = Array.isArray(g._npcPlans) ? g._npcPlans.filter(p => p?.id === l.npcPlanId) : [];
+  const p = plans.find(p => p.version === 2 && p.type === 'private_correspondence' &&
+    p.task?.kind === 'document' && p.status === 'awaiting_response' && !p.localActivity);
+  if (!p) return null; // Legacy, official duty, and later phases retain their old path.
+  const me = w.TM?.Player?.getCharacter?.(g);
+  const activeIds = [g.playerCharacterId,g.playerInfo?.characterId].filter(id => id != null && id !== '');
+  if (plans.length !== 1 || !me || me.isPlayer !== true || me.alive === false || me.dead ||
+      me._missing || me.missing || me._captured || me.captured || me._fled || me.fled ||
+      !activeIds.length || activeIds.some(id => id !== me.id) ||
+      p.cancelRequested || !Number.isSafeInteger(p.nextTurn) || !Number.isSafeInteger(g.turn) ||
+      p.nextTurn < 1 || p.nextTurn > g.turn || p.targetId !== me.id || p.nextActorId !== me.id ||
+      !Array.isArray(g.chars) || g.chars.filter(c => c?.isPlayer === true || c?.id === me.id).length !== 1 ||
+      !Array.isArray(g.letters) || g.letters.filter(x => x?.id === l.id).length !== 1) return 'unverified';
+  const received = p.knowledge?.[me.id];
+  if (received?.stage !== 'awaiting_response' || received?.lastMessageId !== l.id ||
+      typeof l.id !== 'string' || !l.id || l.npcMessageId !== l.id || l.toId !== me.id ||
+      l.fromId !== p.actorId || p.actorId === me.id || l.status !== 'delivered' || l.subjectLine !== p.intent ||
+      l._npcInitiated !== true || l._replyExpected !== true || l._playerReplied) return 'unverified';
+  const senders = g.chars.filter(c => c?.id === p.actorId);
+  const messages = Array.isArray(p.messages) ? p.messages.filter(m => m?.id === l.id) : [];
+  const m = messages[0];
+  if (senders.length !== 1 || senders[0].alive === false || senders[0].dead ||
+      messages.length !== 1 || m.kind !== 'request' || m.sourceId !== p.id || m.status !== 'delivered' ||
+      m.toId !== me.id || m.fromId !== p.actorId || typeof m.content !== 'string' || m.content !== l.content ||
+      !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
+      m.sentTurn < 1 || m.deliveredTurn <= m.sentTurn || m.deliveredTurn > g.turn ||
+      l.sentTurn !== m.sentTurn || l.deliveryTurn !== m.deliveredTurn ||
+      m.data?.revision !== p.revision || m.data?.termsVersion !== p.termsVersion ||
+      m.data?.task?.kind !== 'document') return 'unverified';
+  // Both snapshots come from the same original document request writer.
+  try {
+    return JSON.stringify(m.data.task) === JSON.stringify(p.task) ? 'ready' : 'unverified';
+  } catch (_) { return 'unverified'; }
+}
 export function letter(id) {
   const row = byId(id);
-  return row ? view(row) : null;
+  if (!row) return null;
+  const v = view(row), checked = documentRequest(row);
+  if (checked) {
+    v.documentRequest = checked;
+    if (checked !== 'ready') v.can.reply = v.awaiting = false;
+  }
+  return v;
 }
 // 截获的他人密函（内核在推演里记的 NPC 私下往来），近五个月
 export function intercepted() {
@@ -318,6 +364,7 @@ export function planChoices(id) {
   const row = byId(id);
   if (!row || row.out || !row.l.npcPlanId) return null;
   const { l } = row;
+  if (documentRequest(row,g)==='unverified') return null;
   const ledger = w.TM && w.TM.NPC && w.TM.NPC.ActionLedger;
   const plan = (g._npcPlans || []).find((p) => p && p.id === l.npcPlanId);
   const me = player(g);
@@ -480,6 +527,10 @@ export function send(opts) {
   const before = (g.letters || []).length;
   const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
   if (opts.replyingTo && (!orig || !view(orig).can.reply)) return { ok: false, count: 0 };
+  if (orig && documentRequest(orig,g)==='unverified') {
+    fn('toast')?.('这封请托已不是本位当前待答的原函；草稿未寄。');
+    return { ok: false, count: 0 };
+  }
   f({ ...opts });
   const added = (G().letters || []).length - before;
   const ok = added > 0 || !!(orig && orig.l.npcPlanId && orig.l._playerReplied);

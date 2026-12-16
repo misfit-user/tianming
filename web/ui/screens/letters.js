@@ -100,6 +100,16 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
 
   // ---------- 左列 ----------
   const isNew = (v) => v.unread || v.replyNew;
+  const previewing=()=>!!game.perspective?.()?.previewing;
+  const readable=v=>!!v && (!previewing() || !v.localGreetingLetter);
+  const readableInbox=(keep)=> {
+    const box=L.inbox(keep);
+    if (!previewing()) return box;
+    return {...box,...Object.fromEntries(['fresh','waiting','transit','trouble','recent','starred'].map(k=>[k,box[k].filter(readable)]))};
+  };
+  const readableThread=name=>L.thread(name).filter(readable);
+  const readableLetter=id=>{const v=L.letter(id);return readable(v)?v:null;};
+
   function setTab(key) {
     tab = key;
     if (key !== 'roster' && multi) leaveMulti();
@@ -107,7 +117,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     list.scrollTop = 0;
   }
   function renderLeft() {
-    const box = L.inbox(keep);
+    const box = readableInbox(keep);
     const got = L.intercepted();
     const fresh = box.fresh.filter(isNew).length;
     const item = (key, label, n, hot) => h('button.lt-tab' + (tab === key ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': tab === key ? 'true' : 'false', onclick: () => setTab(key) },
@@ -186,7 +196,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const fresh = box.fresh.filter(isNew).length;
     const secs = [];
     if (box.fresh.length) {
-      secs.push(section('新到', fresh > 1 ? h('button.lt-allread', { type: 'button', onclick: () => { L.markAllRead(); refreshAll(); } }, '全部阅讫') : h('small', fresh ? `${num(fresh)}封` : '已阅'),
+      secs.push(section('新到', fresh > 1 ? h('button.lt-allread', { type: 'button', onclick: () => { L.markAllRead({skipLocalGreetings:previewing()}); refreshAll(); } }, '全部阅讫') : h('small', fresh ? `${num(fresh)}封` : '已阅'),
         box.fresh.map((v) => letterRow(v, { tag: v.replyNew ? '回书' : v.unread ? '新' : '', cls: isNew(v) ? '.new' : '.read' }))));
     }
     if (box.waiting.length) {
@@ -248,7 +258,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   function leaveMulti() {
     multi = false;
     picked.clear();
-    mode = person ? (L.thread(person.name).length ? 'read' : 'compose') : 'idle';
+    mode = person ? (readableThread(person.name).length ? 'read' : 'compose') : 'idle';
     render();
   }
   function toggleMulti() {
@@ -267,7 +277,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     }
     person = c;
     clearReply();
-    const th = L.thread(c.name);
+    const th = readableThread(c.name);
     if (th.length) {
       const fresh = [...th].reverse().find((v) => (v.unread && !v.inFlight) || v.replyNew);
       current = (fresh || th[th.length - 1]).id;
@@ -280,6 +290,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   }
   // 从来函、在途点一封：连人带信一起摊开
   function openLetter(v) {
+    if (!readable(v)) return;
     multi = false;
     picked.clear();
     person = L.person(v.out ? v.to : v.from);
@@ -324,14 +335,14 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       return;
     }
     if (!person) {
-      const box = L.inbox(keep);
+      const box = readableInbox(keep);
       const stat = (label, n, go, hot) => h('button.lt-stat' + (hot && n ? '.hot' : ''), { type: 'button', onclick: () => setTab(go) }, h('b', n ? num(n) : '无'), h('small', label));
       replaceChildren(right, h('h3.q-ti', h('span.q-gold', '案头')),
         h('div.lt-stats', stat('新到', box.fresh.filter(isNew).length, 'inbox', true), stat('待复', box.waiting.length, 'inbox'), stat('在途', box.transit.length, 'transit'), stat('告急', box.trouble.length, 'transit', true)),
         h('p.lt-none', t.idle));
       return;
     }
-    const th = L.thread(person.name);
+    const th = readableThread(person.name);
     const note = reachNote(person);
     const head = h('div.lt-who',
       avatar('av', person, onPerson),
@@ -365,7 +376,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       const names = multi ? [...picked] : person ? [person.name] : [];
       toCol.textContent = !names.length ? t.to('……') : names.length > 3 ? t.to(`群发${num(names.length)}人`) : t.to(names.join('、'));
       if (replyTo) toCol.textContent = `${t.reply}　${names[0] || ''}`;
-      const orig = replyTo ? L.letter(replyTo) : null;
+      const orig = replyTo ? readableLetter(replyTo) : null;
       compose.classList.toggle('replying', !!orig);
       replaceChildren(quote, orig ? [col('qh', `来函　${orig.from}`), ...paragraphs(orig.content, 'q')] : []);
       quote.scrollLeft = 0;
@@ -385,7 +396,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       return;
     }
     // 读信
-    const v = current && L.letter(current);
+    const v = current && readableLetter(current);
     if (!v) { mode = person && !person.away ? 'compose' : 'idle'; renderPaper(); return; }
     const foreign = !!(person && person.foreign);
     const blocks = [];
@@ -410,7 +421,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     el.dataset.mode = mode;
     if (mode === 'compose') { meta.textContent = composeNote(); return; }
     if (mode !== 'read') { meta.textContent = ''; return; }
-    const v = current && L.letter(current);
+    const v = current && readableLetter(current);
     if (!v) { meta.textContent = ''; return; }
     const ready = opened && !game.perspective?.()?.previewing ?
       (v.localGreeting ? '日常通问已到 · 此处答复不用模型' :
@@ -482,7 +493,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
           planPick.dataset.for = replyTo;
           planPick.dataset.choices = pickerKey;
         }
-        const currentOffer = ticket && L.letter(replyTo);
+        const currentOffer = ticket && readableLetter(replyTo);
         const label = currentOffer?.documentAgreement==='ready' ? '改约：第'+num(currentOffer.documentAgreementDue)+'回合' : '回应';
         replaceChildren(bar, group(label, planPick), slip(t.send, () => send(ticket,paint), '.go'));
         return;
@@ -495,7 +506,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
         slip(t.send, () => send(), '.go'));
       return;
     }
-    const v = current && L.letter(current);
+    const v = current && readableLetter(current);
     if (!v) { replaceChildren(bar); return; }
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
     const greeting = opened && !closing && v.localGreeting && !game.perspective?.()?.previewing
@@ -509,7 +520,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       else toast('这封通问当前不能回应，请重新核对原信。');
       refreshAll();
     });
-    const rest = L.inbox(keep).fresh.filter(isNew);
+    const rest = readableInbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
       greeting ? [greet('关切答复','warm'),greet('简短答复','brief'),greet('婉拒','reject')] : null,
       v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(v.documentFeedback==='ready'?'回示文书':v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
@@ -540,7 +551,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const names = multi ? [...picked] : person ? [person.name] : [];
     if (!names.length) { toast('请先在左列择定收信人'); return; }
     const plan = replyTo ? L.planChoices(replyTo) : null;
-    const isDelivery = documentReplyTicket && L.letter(replyTo)?.documentDelivery==='ready';
+    const isDelivery = documentReplyTicket && readableLetter(replyTo)?.documentDelivery==='ready';
     const content = ta.value.trim() || (plan && !isDelivery ? '谨复。' : '');
     if (!content) { toast('请写下信函内容'); ta.focus(); return; }
     const opts = plan
@@ -557,7 +568,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     clearReply();
     if (multi) { multi = false; picked.clear(); mode = person ? 'read' : 'idle'; }
     if (person) {
-      const th = L.thread(person.name);
+      const th = readableThread(person.name);
       current = th.length ? th[th.length - 1].id : null;
       mode = current ? 'read' : 'compose';
     }
@@ -566,7 +577,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
 
   // ---------- 总绘 ----------
   function render() {
-    if (mode === 'read' && current) L.markRead(current);  // 先记已读，各处的数才对得上
+    if (mode === 'read' && current && (!previewing() || readableLetter(current))) L.markRead(current);  // 先记已读，各处的数才对得上
     renderLeft();
     renderRight();
     renderPaper();
@@ -611,11 +622,11 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       await fade(true);
       if (opening !== op) return;
       const warmProfile = profile();
-      const warmBox = L.inbox();
+      const warmBox = readableInbox();
       const rows = [...warmBox.fresh, ...warmBox.waiting, ...warmBox.transit, ...warmBox.trouble];
       const text = L.contacts().map((c) => c.name + c.title + c.location + c.group).join('')
         + rows.map((v) => v.who.name + v.who.title + v.content + v.reply + v.type + v.date).join('')
-        + (name ? L.thread(name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
+        + (name ? readableThread(name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
       const t = warmProfile.letters;
       // Fonts may wait, but neither the old sheet nor its quote or compose
       // controls may be painted before this specific opening survives.
@@ -630,7 +641,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       query = '';
       search.value = '';
       resetState();
-      const box = L.inbox();
+      const box = readableInbox();
       keep = new Set(box.fresh.map((v) => v.id));
       person = name ? L.person(name) : null;
       fill();
@@ -704,7 +715,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (!opened || closing) return;
     prof = profile();
     roster = L.contacts();
-    const box = L.inbox();
+    const box = readableInbox();
     keep = new Set(box.fresh.map((v) => v.id));
     fill();
     tab = box.fresh.length || box.waiting.length ? 'inbox' : 'roster';

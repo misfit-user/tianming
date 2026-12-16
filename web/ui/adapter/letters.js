@@ -194,6 +194,7 @@ function etaOf(l) {
   }
   return '';
 }
+const isLocalGreetingLetter=l=>l._localActivity===true && l.subjectLine==='通问与答复';
 function view({ l, out }) {
   const g = G();
   const inFlight = !out && l.status === 'traveling';
@@ -216,7 +217,7 @@ function view({ l, out }) {
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
     status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
-    unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
+    unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity, localGreetingLetter:isLocalGreetingLetter(l),
     can: {
       bypass: l.status === 'blocked' && out,
       recall: l.status === 'traveling' && out && !l._recallSent,
@@ -380,24 +381,44 @@ function greetingWorld(g=G()) {
   const d=w.TM?.NPC?.DailyActivities,me=w.TM?.Player?.getCharacter?.(g);
   if (g.running!==true || !d?.controlled?.(me,g) || me.isPlayer!==true || g.playerCharacterId!==me.id ||
       (g.playerInfo?.characterId && g.playerInfo.characterId!==me.id) || !Array.isArray(g.chars) ||
-      g.chars.filter(x=>x?.isPlayer===true || x?.id===me.id).length!==1 ||
+      typeof me.id!=='string' || !me.id || me.id!==me.id.trim() ||
+      g.chars.filter(x=>x?.isPlayer===true || stableGreetingKey(x?.id)===me.id).length!==1 ||
+      !greetingNameKey(me.name) || g.chars.filter(x=>greetingNameKey(x?.name)===greetingNameKey(me.name)).length!==1 ||
       typeof g._timelineId!=='string' || !g._timelineId || typeof g._campaignId!=='string' || !g._campaignId ||
       g.busy || g._endTurnBusy || g._endTurnCommitPending || g._loadHydrationPending ||
       w.TM?.Referee?.Rehearsal?.partition?.() || w.isWorldTransactionActive?.() ||
-      !availableForGreeting(me) || !Number.isSafeInteger(g.turn) || g.turn<1) return null;
+      !availableForGreeting(me,g,true) || !Number.isSafeInteger(g.turn) || g.turn<1) return null;
   const day=d.day(g);
   if (!Number.isFinite(day) || day<0) return null;
   return {g,d,me,p:w.P,line:g._timelineId,campaign:g._campaignId,sid:g.sid,load:w._tmLoadGen,
     turn:g.turn,day,playerInfo:g.playerInfo,possession:g._possessMeta?.activeEnergyBaseline};
 }
-function availableForGreeting(c) {
-  return c && c.alive!==false && !c.dead && !c.missing && !c._missing && !c.captured && !c._captured &&
-    !c._imprisoned && !c.imprisoned && !c.fled && !c._fled &&
-    !/^(?:dead|missing|captured|imprisoned|fled)$/i.test(c._status || c.status || '');
+const stableGreetingKey=value=>typeof value==='string' ? value.trim() : '';
+const greetingNameKey=value=>typeof value==='string' ? value.normalize('NFKC').trim().replace(/\s+/gu,' ') : '';
+function availableForGreeting(c,g,isCurrent=false) {
+  if (!c) return false;
+  // Keep the new ordinary greeting separate from the game's captive channels.
+  // The original seat also recognises the player-specific captive marker and presence state.
+  const captive=isCurrent && g?._playerCaptive;
+  const tiedCaptivity=captive===true || (captive && (
+    captive.characterId ? stableGreetingKey(captive.characterId)===c.id :
+      !!captive.name && greetingNameKey(captive.name)===greetingNameKey(c.name)));
+  const blocked=/^(?:dead|missing|captured|captive|imprisoned|fled)$/i;
+  return c.alive!==false && !c.dead && !c._dead && !c.missing && !c._missing &&
+    !c.captured && !c._captured && !c._captive && !c.capturedBy &&
+    !c._imprisoned && !c.imprisoned && !c.fled && !c._fled && !tiedCaptivity &&
+    !/^(北狩|被俘|被掳|陷虏|没蕃)/.test(stableGreetingKey(c.presenceState)) &&
+    ![c._status,c.status].some(v=>blocked.test(stableGreetingKey(v)));
 }
 function greetingIdentityVisible(c) {
-  return c && !c.hidden && !c._hidden && !c.isHidden && !c.private && !c._private &&
-    !c.secret && !c._secret && (!c.visibility || c.visibility==='public');
+  const limited=['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret','screened'];
+  return c && c.public!==false && !limited.some(k=>c[k]) &&
+    ['visibility','audience','access','accessPolicy'].every(k=>c[k]==null || c[k]==='' ||
+      /^(public|open|published)$/i.test(stableGreetingKey(c[k])));
+}
+function greetingLocationVisible(c) {
+  return !['locationHidden','hiddenLocation','_locationHidden','privateLocation','locationPrivate','_locationPrivate'].some(k=>c[k]) &&
+    ['locationVisibility','locationAudience'].every(k=>c[k]==null || c[k]==='' || stableGreetingKey(c[k])==='public');
 }
 function greetingTargets(s) {
   const {g,d,me}=s,b=d.budget(me,g),here=d.exactLocation(me,g);
@@ -405,13 +426,15 @@ function greetingTargets(s) {
   const known=d.knownIds(me,g),idCount=new Map(),nameCount=new Map(),previous=d.readState(g)?.cooldowns;
   const active=new Set(d.plans(g).filter(p=>p.actorId===me.id && p.localActivity.kind==='greeting' && !d.terminal(p)).map(p=>p.targetId));
   for (const c of g.chars) if (c) {
-    idCount.set(c.id,(idCount.get(c.id)||0)+1);
-    nameCount.set(c.name,(nameCount.get(c.name)||0)+1);
+    const id=stableGreetingKey(c.id),name=greetingNameKey(c.name);
+    idCount.set(id,(idCount.get(id)||0)+1);
+    nameCount.set(name,(nameCount.get(name)||0)+1);
   }
   return g.chars.filter(c=>{
-    if (!availableForGreeting(c) || c.id===me.id || c.isPlayer || typeof c.id!=='string' || !c.id || !c.name ||
-        idCount.get(c.id)!==1 || nameCount.get(c.name)!==1 || !greetingIdentityVisible(c) ||
-        c.locationHidden || c.privateLocation || active.has(c.id) ||
+    if (!availableForGreeting(c,g) || c.id===me.id || c.isPlayer || !stableGreetingKey(c.id) ||
+        c.id!==stableGreetingKey(c.id) || !greetingNameKey(c.name) || c.name!==c.name.trim() ||
+        idCount.get(c.id)!==1 || nameCount.get(greetingNameKey(c.name))!==1 || !greetingIdentityVisible(c) ||
+        !greetingLocationVisible(c) || active.has(c.id) ||
         !(known.has(c.id) || c.publicIdentity===true || c.visibility==='public')) return false;
     const last=previous?.[me.id+':'+c.id+':greeting'];
     return (!last || (last.turn!==s.turn && Number.isFinite(last.day) && s.day>=last.day+d.config.contactCooldownDays)) &&
@@ -471,6 +494,17 @@ function greetingDelivery(m,s) {
     m.deliveredDay>=m.sentDay && m.deliveredDay<=s.day && ref?.id==='daily-delivery:'+m.id &&
     ref.sourceMessageId===m.id && ref.fromId===m.fromId && ref.toId===m.toId && ref.termsVersion===m.termsVersion;
 }
+function greetingTransport(s,p,request) {
+  const key=request.id+':transport';
+  const candidates=p.messages.filter(m=>m?.id===key || (m?.kind==='transport' && m.sourceMessageId===request.id));
+  const m=candidates[0],turn=request.failedTurn;
+  const receipt=candidates.length===1 && m.id===key && m.kind==='transport' && m.sourceId===p.id &&
+    m.sourceMessageId===request.id && m.fromId==='' && m.toId===request.fromId && m.status==='delivered' &&
+    m.termsVersion===request.termsVersion && Number.isSafeInteger(turn) && turn>=request.sentTurn && turn<=s.turn &&
+    m.sentTurn===turn && m.deliveredTurn===turn && Number.isFinite(m.sentDay) &&
+    m.sentDay>=request.sentDay && m.sentDay<=s.day && m.deliveredDay===m.sentDay;
+  return {exists:candidates.length>0,receipt};
+}
 function sentGreeting(s,p,target) {
   const {g,d,me}=s,a=p?.localActivity;
   if (!d.isPlan(p) || a.kind!=='greeting' || a.definitionVersion!==1 || a.termsVersion!==1 ||
@@ -487,8 +521,18 @@ function sentGreeting(s,p,target) {
       !signature || action.slot.signature!==signature({activityKind:'greeting',actorId:me.id,behaviorType:'ordinary_interaction',targetId:target.id}) ||
       action.step.inputHash!==signature({activityKind:'greeting',actorId:me.id,phase:'execute',targetId:target.id}) ||
       !p.knowledge?.[me.id]) return null;
+  const transport=greetingTransport(s,p,request),delivered=greetingDelivery(request,s);
+  // A coincident original letter is independent delivery evidence. Check it
+  // without reading its prose, recipient or audience into the sender's view.
+  const letters=g.letters;
+  const deliveryConflict=!delivered && (request.deliveryRef || request.deliveredTurn!=null ||
+    request.deliveredDay!=null || (Array.isArray(letters) ?
+      letters.some(l=>l?.id===request.id || l?.npcMessageId===request.id) : letters!=null));
+  if (deliveryConflict || (!delivered && request.status==='delivered') ||
+      (transport.exists && (!transport.receipt || !['withdrawn','undeliverable'].includes(request.status))) ||
+      (request.status==='undeliverable' && !transport.receipt)) return null;
   let status='submitted',answer=null;
-  if (greetingDelivery(request,s)) {
+  if (delivered) {
     status='arrived';
     const response=p.messages.find(m=>m?.kind==='response' && m.toId===me.id && m.fromId===target.id &&
       m.id===p.knowledge?.[me.id]?.lastMessageId);
@@ -506,11 +550,7 @@ function sentGreeting(s,p,target) {
         if (status==='answered' || status==='declined') answer=response;
       }
     }
-  } else if (request.status==='undeliverable' && Number.isSafeInteger(request.failedTurn) && request.failedTurn>=request.sentTurn &&
-             request.failedTurn<=s.turn && p.messages.some(m=>m?.id===request.id+':transport' && m.sourceId===p.id &&
-               m.sourceMessageId===request.id && m.kind==='transport' && m.toId===me.id && m.status==='delivered')) {
-    status='undelivered';
-  }
+  } else if (request.status==='undeliverable' && transport.receipt) status='undelivered';
   if (['submitted','arrived','undelivered'].includes(status) && p.status==='expired' &&
       p.knowledge?.[me.id]?.stage==='expired' && Number.isFinite(a.expiresDay) && a.expiresDay<=s.day && p.createdTurn<s.turn) status='expired';
   const noDispatch=!Object.hasOwn(p.knowledge,target.id) && !request.deliveryRef &&
@@ -549,7 +589,7 @@ function sentGreetingAt(s,displayed) {
   if (!s || !displayed || !Array.isArray(s.g._npcPlans)) return null;
   const plans=s.g._npcPlans.filter(p=>p?.id===displayed.id),p=plans[0];
   if (plans.length!==1) return null;
-  const people=s.g.chars.filter(c=>c?.id===p.targetId || c?.name===p.target);
+  const people=s.g.chars.filter(c=>stableGreetingKey(c?.id)===p.targetId || greetingNameKey(c?.name)===greetingNameKey(p.target));
   const fact=people.length===1 && sentGreeting(s,p,people[0]);
   return fact && ['name','status','turn','day'].every(k=>fact.view[k]===displayed[k]) ? fact : null;
 }
@@ -564,13 +604,14 @@ export function sentGreetings() {
   if (!s) return [];
   const people=new Map(),names=new Map(),ids=new Map();
   for (const c of s.g.chars) if (c) {
-    people.set(c.id,people.has(c.id)?null:c);
-    names.set(c.name,(names.get(c.name)||0)+1);
+    const id=stableGreetingKey(c.id),name=greetingNameKey(c.name);
+    people.set(id,people.has(id)?null:c);
+    names.set(name,(names.get(name)||0)+1);
   }
   if (!Array.isArray(s.g._npcPlans)) return [];
   for (const p of s.g._npcPlans) if (p) ids.set(p.id,(ids.get(p.id)||0)+1);
   return s.d.plans(s.g).filter(p=>p.actorId===s.me.id && p.localActivity.kind==='greeting' &&
-      ids.get(p.id)===1 && names.get(people.get(p.targetId)?.name)===1)
+      ids.get(p.id)===1 && names.get(greetingNameKey(people.get(p.targetId)?.name))===1)
     .map(p=>sentGreeting(s,p,people.get(p.targetId))).filter(Boolean)
     .sort((a,b)=>b.view.day-a.view.day || b.view.turn-a.view.turn).slice(0,8)
     .map(fact=>({...fact.view,canReadAnswer:!!originalGreetingAnswer(s,fact)}));
@@ -603,30 +644,26 @@ export function withdrawGreeting(token) {
   return true;
 }
 function localGreeting(row,g=G()) {
-  const l=row?.l,d=w.TM?.NPC?.DailyActivities,me=w.TM?.Player?.getCharacter?.(g);
-  if (!l || row.out || l._localActivity!==true || typeof l.id!=='string' || !l.id || l.id!==l.npcMessageId ||
-      l.status!=='returned' || l._npcInitiated!==true || l._replyExpected!==false || g.running!==true ||
-      !d?.controlled?.(me) || me.isPlayer!==true || g.playerCharacterId!==me.id || l.toId!==me.id ||
-      (g.playerInfo?.characterId && g.playerInfo.characterId!==me.id) || l.to!==me.name ||
-      me.alive===false || me.dead || me.missing || me._missing || me.captured || me._captured || me.fled || me._fled ||
-      typeof g._timelineId!=='string' || !g._timelineId || typeof g._campaignId!=='string' || !g._campaignId ||
-      g.busy || g._endTurnCommitPending || g._loadHydrationPending || w.TM?.Referee?.Rehearsal?.partition?.() ||
-      w.isWorldTransactionActive?.()) return null;
-  if (g.chars.filter(x=>x?.isPlayer===true || x?.id===me.id).length!==1 ||
-      g.letters.filter(x=>x?.id===l.id).length!==1 || !Array.isArray(g._npcPlans)) return null;
+  const world=greetingWorld(g),l=row?.l;
+  if (!world || !l || row.out || l._localActivity!==true || typeof l.id!=='string' || !l.id || l.id!==l.npcMessageId ||
+      l.status!=='returned' || l._npcInitiated!==true || l._replyExpected!==false || l.toId!==world.me.id ||
+      l.to!==world.me.name || !Array.isArray(g.letters) || g.letters.filter(x=>x?.id===l.id).length!==1 ||
+      !Array.isArray(g._npcPlans)) return null;
+  const {d,me,day}=world;
   const matches=g._npcPlans.filter(x=>x?.id===l.npcPlanId),p=matches[0],a=p?.localActivity;
   if (matches.length!==1 || !d.isPlan(p) || a.kind!=='greeting' || a.cancelSenderId || p.targetId!==me.id ||
       p.status!=='awaiting_response' || p.nextActorId!==me.id || p.actorId!==l.fromId ||
       p.actorId===me.id || p.intent!==l.subjectLine) return null;
-  const authors=g.chars.filter(x=>x?.id===p.actorId),author=authors[0];
-  if (authors.length!==1 || !author?.name || author.name!==l.from || author.alive===false || author.dead ||
-      g.chars.filter(x=>x?.name===l.from).length!==1) return null;
-  const v=d.view(p,me),known=p.knowledge?.[me.id];
+  const authors=g.chars.filter(x=>stableGreetingKey(x?.id)===p.actorId),author=authors[0];
+  if (authors.length!==1 || author?.id!==p.actorId || !greetingNameKey(author.name) || author.name!==l.from ||
+      author.name!==author.name.trim() || author.alive===false || author.dead ||
+      g.chars.filter(x=>greetingNameKey(x?.name)===greetingNameKey(l.from)).length!==1) return null;
+  const known=p.knowledge?.[me.id],v=known && Array.isArray(p.messages) && d.view(p,me);
   if (v?.nextPhase!=='respond' || v.kind!=='greeting' || known?.stage!=='awaiting_response' ||
       known.lastMessageId!==l.id || !Number.isSafeInteger(v.revision) || v.revision<1 ||
       !Number.isSafeInteger(v.termsVersion) || v.termsVersion<1 ||
       !Array.isArray(p.messages)) return null;
-  const messages=p.messages.filter(m=>m?.id===l.id),m=messages[0],proof=m?.deliveryRef,day=d.day();
+  const messages=p.messages.filter(m=>m?.id===l.id),m=messages[0],proof=m?.deliveryRef;
   if (messages.length!==1 || m.kind!=='request' || m.status!=='delivered' || m.sourceId!==p.id ||
       m.fromId!==author.id || m.toId!==me.id || m.content!==l.content || !m.content ||
       m.termsVersion!==v.termsVersion || known.termsVersion!==v.termsVersion ||
@@ -636,8 +673,7 @@ function localGreeting(row,g=G()) {
       !Number.isFinite(m.sentDay) || !Number.isFinite(m.deliveredDay) || m.sentDay>m.deliveredDay || m.deliveredDay>day ||
       proof?.id!=='daily-delivery:'+m.id || proof.sourceMessageId!==m.id || proof.fromId!==author.id ||
       proof.toId!==me.id || proof.termsVersion!==v.termsVersion) return null;
-  return {g,d,p,m,me,l,author,turn:g.turn,day,line:g._timelineId,campaign:g._campaignId,
-    sid:g.sid,load:w._tmLoadGen,revision:v.revision,terms:v.termsVersion,body:m.content,
+  return {...world,plan:p,m,l,author,revision:v.revision,terms:v.termsVersion,body:m.content,
     from:l.from,to:l.to,subject:l.subjectLine};
 }
 const greetingOffers = new WeakMap();
@@ -655,10 +691,10 @@ export function replyLocalGreeting(token,response) {
   if (!before || !['warm','brief','reject'].includes(response)) return false;
   const now=localGreeting(byId(before.l.id));
   if (!now || Object.keys(now).some(k=>now[k]!==before[k])) return false;
-  const key=now.d.ticket(now.me,{planId:now.p.id,phase:'respond'});
+  const key=now.d.ticket(now.me,{planId:now.plan.id,phase:'respond'});
   if (!key) return false;
   const receipt=now.d.submitHuman(key,{response});
-  if (!['submitted','completed'].includes(receipt?.outcome) || receipt.planId!==now.p.id) return false;
+  if (!['submitted','completed'].includes(receipt?.outcome) || receipt.planId!==now.plan.id) return false;
   try { w.TM?.NPC?.LocalAI?.wake?.('response',receipt); } catch (_) { /* The received original choice is already submitted. */ }
   return true;
 }
@@ -733,8 +769,8 @@ export function markRead(id) {
   const row = byId(id);
   if (row) read(row);
 }
-export function markAllRead() {
-  for (const row of correspondence()) if (isFresh(row)) read(row);
+export function markAllRead({skipLocalGreetings=false}={}) {
+  for (const row of correspondence()) if (isFresh(row) && (!skipLocalGreetings || !isLocalGreetingLetter(row.l))) read(row);
 }
 // 这封信几日能到、回书几日可望：同内核 sendLetter 的算法（密使一倍半，回书路程两倍加三日）
 export function reach(name, urgency, sendMode) {

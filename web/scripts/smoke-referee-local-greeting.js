@@ -13,7 +13,7 @@ function world(receive=true) {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
   if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
@@ -131,6 +131,54 @@ for(const choice of ['warm','brief','reject']) {
   assert(!offer(),'round-trip cannot create another request within the original cooldown');
   assert.equal(c.apiAttempts.length,0);
 }
+// Restraint invalidates the new ordinary choice, not the original private paper.
+for(const restrain of [
+  (g,me)=>me._imprisoned=true,(g,me)=>me.imprisoned=true,
+  (g,me)=>me._captured=true,(g,me)=>me.status='captured',
+  (g,me)=>me._status='imprisoned',(g,me)=>{me._status='active';me.status='imprisoned';},
+  (g,me)=>me.presenceState='被俘在外',(g,me)=>g._playerCaptive={characterId:me.id},
+]) {
+  const {c,D,L,me,plan,offer,letter}=world();
+  const held=offer();assert(held);
+  restrain(c.GM,me);
+  const baseline=JSON.stringify(c.GM),steps=D.budget(me).steps;
+  assert(!!letter(),'old received paper remains readable');
+  assert(!letter().localGreeting);assert(!offer());
+  assert(!L.replyLocalGreeting(held,'warm'));
+  assert.equal(D.budget(me).steps,steps);assert.equal(plan().messages.length,1);
+  assert.equal(JSON.stringify(c.GM),baseline);
+}
+{
+  const {c,L,me,offer}=world();
+  c.GM._playerCaptive={characterId:'other'};
+  assert(offer(),'another player-specific captive record does not restrict this actor');
+  c.add('greeting-homonym','　邻里友人');
+  assert(!offer(),'an equivalent display name cannot authorise a reply to a different current identity');
+}
+for(const changes of [
+  {isSecret:true},{isPrivate:true},{screened:true},{public:false},{access:'secret'},{accessPolicy:'participants'},
+  {audience:'office'},{visibility:'private'},{locationVisibility:'private'},{locationAudience:'secret'},
+]) {
+  const {c,L,sender}=world(false),offer=()=>L.offerNearbyGreeting({id:sender.id,name:sender.name});
+  assert(L.nearbyGreetings().some(x=>x.id===sender.id),'unrestricted control before applying the conflict');
+  const ticket=offer();assert(ticket);
+  Object.assign(sender,changes);
+  const baseline=JSON.stringify(c.GM);
+  assert(!L.nearbyGreetings().some(x=>x.id===sender.id));assert(!offer());assert(!L.startNearbyGreeting(ticket));
+  assert.equal(JSON.stringify(c.GM),baseline);
+}
+{
+  const {c,L,sender}=world(false);
+  const ticket=L.offerNearbyGreeting({id:sender.id,name:sender.name});assert(ticket);
+  const alias=c.add('personAlias','   '+sender.name);
+  for (const contact of [sender,alias]) {
+    assert(!L.nearbyGreetings().some(x=>x.id===contact.id));
+    assert(!L.offerNearbyGreeting({id:contact.id,name:contact.name}));
+  }
+  const baseline=JSON.stringify(c.GM);
+  assert(!L.startNearbyGreeting(ticket));assert.equal(JSON.stringify(c.GM),baseline);
+}
+
 // A suspended local worker is ordinary pending work, not an invented success.
 for(const terminal of ['answered','declined','undelivered','expired']){
   const {c,D,L,sender,me,other}=world(false);
@@ -203,6 +251,44 @@ for(const route of ['pending','undelivered','just-arrived','already-informed']) 
   assert.equal(plan().status,'cancelled');
   c.GM=JSON.parse(JSON.stringify(c.GM));assert.equal(row().status,'withdrawn');assert(!offer());
   assert.equal(c.apiAttempts.length,0);
+}
+// Genuine delivery into the recipient's original post remains authoritative
+// even if a damaged old copy rewinds only the plan, with no details exposed here.
+{
+  const {c,D,L,sender,me}=world(false);
+  c.TM.NPC.LocalAI.wake=()=>({waiting:true});
+  assert(L.startNearbyGreeting(L.offerNearbyGreeting(L.nearbyGreetings().find(x=>x.id===sender.id))));
+  const before=JSON.parse(JSON.stringify(D.plans()[0]));
+  const m=before.messages[0];
+  assert(c.TM.Player.possess(sender.id).ok);c.deliver();
+  assert(L.letter(m.id)?.localGreeting);
+  assert(c.TM.Player.possess(me.id).ok);assert(L.letter(m.id).out,'old route still shows only the sender own text');
+  assert(!L.sentGreetings()[0].canWithdraw);
+  c.GM._npcPlans=[before];
+  const untouched=JSON.stringify(c.GM);
+  assert(!L.sentGreetings().length,'inconsistent historical evidence produces no status/withdrawal');
+  assert(!L.offerGreetingWithdrawal({id:before.id,name:sender.name,turn:m.sentTurn,day:m.sentDay,status:'submitted'}));
+  assert.equal(JSON.stringify(c.GM),untouched);
+}
+{
+  const {c,D,L,sender}=world(false);
+  c.TM.NPC.LocalAI.wake=()=>({waiting:true});
+  assert(L.startNearbyGreeting(L.offerNearbyGreeting(L.nearbyGreetings().find(x=>x.id===sender.id))));
+  sender.location='别处';c.deliver();
+  const original=D.plans()[0],view=L.sentGreetings()[0],transport=original.messages[1];
+  assert.equal(view.status,'undelivered');
+  const ticket=L.offerGreetingWithdrawal(view);assert(ticket);
+  original.messages.push({...transport,status:'in_transit',termsVersion:999});
+  const unchanged=JSON.stringify(c.GM);
+  assert(!L.sentGreetings().length);assert(!L.offerGreetingWithdrawal(view));assert(!L.withdrawGreeting(ticket));
+  assert.equal(JSON.stringify(c.GM),unchanged);
+  original.messages.pop();
+  for(const [field,value] of [['sourceId','other'],['toId',sender.id],['fromId',sender.id],
+    ['termsVersion',999],['sentDay',33],['deliveredTurn',0],['sentTurn',7]]) {
+    const prior=transport[field];transport[field]=value;
+    assert(!L.sentGreetings().length);assert(!L.offerGreetingWithdrawal(view));transport[field]=prior;
+  }
+  assert.equal(L.sentGreetings()[0].status,'undelivered');
 }
 async function screen(){
   const {c,L,plan,sender,other,me}=world();
@@ -290,6 +376,22 @@ async function screen(){
   btn('撤回未达递问').props.onclick();
   const confirm=btn('确认撤回');confirm.props.onclick();confirm.props.onclick();
   assert.equal(own.messages.filter(m=>m.kind==='cancel').length,1);
+  const incoming=c.GM.letters.find(l=>l.id===answer.id);incoming._playerRead=false;
+  borrow=true;events.get('view:changed')();
+  assert(!nodes(root).some(n=>n.tag.startsWith('p.body')&&n.children.includes(answer.content)));
+  assert.equal(incoming._playerRead,false,'borrowing while the original local letter is fresh cannot read it');
+  await page.close();await page.open();
+  assert.equal(incoming._playerRead,false,'even a cold borrowed opening skips the local original');
+  assert(!nodes(root).some(n=>n.tag.startsWith('p.body')&&n.children.includes(answer.content)));
+  borrow=false;events.get('view:changed')();
+  assert.equal(incoming._playerRead,true,'returning to the owner keeps their original fresh-letter reading flow');
+  assert(nodes(root).some(n=>n.tag.startsWith('p.body')&&n.children.includes(answer.content)));
+  const ordinary={id:'normal-inbox',fromId:sender.id,toId:me.id,from:sender.name,to:me.name,
+    content:'普通旧信照旧',sentTurn:c.GM.turn,deliveryTurn:c.GM.turn,status:'returned',letterType:'personal',
+    _npcInitiated:true,_replyExpected:false,_playerRead:false};
+  c.GM.letters.push(ordinary);incoming._playerRead=false;
+  L.markAllRead({skipLocalGreetings:true});
+  assert(ordinary._playerRead&&!incoming._playerRead,'non-local old bulk read path stayed in place');
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }

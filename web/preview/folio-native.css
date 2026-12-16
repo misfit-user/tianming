@@ -263,3 +263,90 @@ html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="fu
   #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .ch-field:has(.cf-old):has(.cf-new):not(:has(button)) .cf-old::before{content:'原稿';}
   #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .ch-field:has(.cf-old):has(.cf-new):not(:has(button)) .cf-new::before{content:'拟稿';color:var(--r9-red);}
 }
+
+/* R10：原生内容改为报告式单栏，正文仍在伴随的主工作区。 */
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="full-agent"]{
+  display:flex!important;flex-direction:column!important;align-items:stretch;overflow:hidden!important;
+  flex:1 1 0!important;min-height:0!important;min-width:0!important;
+}
+#tm-scroll-editor:not([data-folio-counsel]) .r10GoalFocus{display:none!important;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus{
+ margin:10px 12px 7px;padding:9px 11px;background:var(--bg2);border:1px solid var(--line2);
+ border-radius:4px;min-width:0;flex:0 0 auto;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus h3{
+ margin:0 0 4px;color:var(--r9-red);font:650 14px/1.4 var(--r9-kai);letter-spacing:.04em;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus p{
+ margin:0;color:var(--tx);font:465 13px/1.58 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;
+ max-height:7.4em;overflow:auto;scrollbar-width:thin;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flCaseRead{
+ margin-inline:12px;background:transparent;border-inline:0;border-bottom:1px solid var(--line);
+ max-height:23vh;flex:0 0 auto;min-height:0;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flCaseRead>summary{
+ padding:4px 1px;min-height:32px;border-bottom:0;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flCaseRead>summary span{font-size:14px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flCaseText{padding:5px 4px 8px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flCaseText h4:first-child,
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flCaseText>p:first-of-type{display:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flCaseText .r9Scope{display:block;}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] #tm-aa-body{
+ flex:1 1 auto;padding:3px 12px 0!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flDecisionHead{
+ grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:6px 0 7px;margin-bottom:3px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flDecisionHead .flPhaseNo,
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .flDecisionHead .r9Lead small{display:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r9Lead h3{font-size:18px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r9Lead p{font-size:11px;line-height:1.5;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r9Tools{min-height:30px;padding:0 5px;font-size:11px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] #tm-aa-loglist{gap:11px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .tm-aa-msg-user{
+ padding:5px 8px 6px;background:transparent;border-inline-start:1px solid var(--line2);font-size:13px;line-height:1.6;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .tm-aa-msg-user .mu-who{display:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .tm-aa-msg-ai{font-size:13px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .tm-aa-msg-ai .ai-q{font-size:14px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .tm-aa-reply{padding:9px 8px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .tm-aa-reply[data-r10-reviewable] :is(.tm-aa-diff,.reply-actions,.tm-aa-val){
+ display:none!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10ReviewEntry{
+ background:var(--r9-wash);color:var(--r9-red);border:1px solid #c5a399;border-radius:3px;
+ min-height:36px;padding:4px 10px;margin-top:8px;width:100%;text-align:left;font-weight:650;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10ReviewEntry::after{content:'⌄';float:right;margin-left:10px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10ReviewEntry[aria-expanded=true]::after{content:'⌃';}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .goalBoard{
+ max-height:min(30vh,255px);padding:6px 7px;font-size:12px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .goalOps{gap:5px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .goalOps button{min-height:34px;padding:3px 7px;font-size:12px;}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] #tm-aa-composer{
+ flex:0 0 auto;padding:7px 11px 9px!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] #tm-aa-req{
+ min-height:53px!important;font-size:13px!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .tm-aa-fieldbar{gap:4px;flex-wrap:wrap;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-stale] #tm-aa-composer{display:none!important;}
+/* 同一帧的按下 / 释放不可因输入失焦改高度，避免较窄右栏的待审按钮移开鼠标命中区。 */
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-req:placeholder-shown{
+ height:48px!important;min-height:48px!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-clarify] #tm-aa-req:placeholder-shown{
+ height:55px!important;min-height:55px!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] :is(.tm-aa-composer-in,.tm-aa-fieldbar,.tm-aa-statusrow,.tm-aa-logwrap){
+ min-width:0!important;max-width:100%!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-statusrow #tm-aa-status{
+ min-width:0;white-space:normal;overflow-wrap:anywhere;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] > .r10ReviewEntry{
+ flex:0 0 auto;min-height:36px;width:auto;margin:5px 12px 7px;
+}

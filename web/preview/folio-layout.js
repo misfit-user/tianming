@@ -38,10 +38,10 @@
     '</div></div>';
  }
  function deskHeader({E,btn,demo,title,native,exitLabel}) {
-   return '<header class="flDeskTop r9DeskTop"><div class="flDeskTitle">'+btn('fold',E(exitLabel),'back','flDeskReturn')+
-     '<div><small>编修 / '+E(title)+'</small><h2 tabindex="-1" id="flCounselTitle">国师 <span>议事簿</span></h2></div></div>'+
-     '<div class="flDeskActions"><span class="r9Route">'+E(demo?'本机演练':'模型委托')+'</span>'+
-     (native?'':btn('goalNew','立目标','fan','goalNew')+btn('showDesk','当前条目','inspect','outline'))+'</div></header>';
+   return '<header class="flDeskTop r9DeskTop r10DeskTop"><div class="flDeskTitle"><div><small title="'+E(title)+'">'+E(title)+'</small>'+
+     '<h2 tabindex="-1" id="flCounselTitle">国师</h2></div></div><div class="flDeskActions">'+
+     (native?'':btn('goalNew','立目标','fan','goalNew'))+
+     '<span class="r9Route">'+E(demo?'本机演练':'模型委托')+'</span>'+btn('fold','收起','close','r10DockClose','aria-label="收起国师"')+'</div></header>';
  }
  function localHeader({E,btn,icon,demo,name}) {
    return '<aside class="flDocketSide r9LocalAside"><div class="r9Marginalia"><span>案</span><small>01 / 作者</small></div>'+
@@ -62,7 +62,7 @@
    return ['compose','写委托','以本卷为范围；发送前核对权限'];
  }
  function paintGoal(n,panel,ui){
-   const goal=ui._goal;
+   const goal=panel.hasAttribute('data-r10-stale')?null:ui._goal;
    const old=n.board?.isConnected?n.board:null;
    if(!goal){delete panel.dataset.goal;old?.remove();n.goalKey='';return;}
    const state=goal.phase,checks=goal.checks||[],gap=checks.filter(x=>!x.ok).map(x=>x.label),count=checks.length-gap.length;
@@ -130,13 +130,15 @@
    let n=nodes.get(panel);
    if(!n) {
      const block=document.createElement('details');
-     block.className='flCaseRead';block.open=matchMedia('(min-width:920px)').matches;
-     block.innerHTML='<summary><span>卷证</span><b></b></summary><div class="flCaseText"><h4>作者委托</h4><p></p><h4>执行步骤</h4><ol class="flCaseProgress"></ol><nav class="flCaseIndex" aria-label="待审条目索引" hidden></nav><p class="r9Scope">当前案卷 · 拟稿须由作者应用</p></div>';
+     block.className='flCaseRead';block.open=false;
+     block.innerHTML='<summary><span>任务进展</span><b></b></summary><div class="flCaseText"><h4>作者委托</h4><p></p><h4>执行步骤</h4><ol class="flCaseProgress"></ol><nav class="flCaseIndex" aria-label="待审条目索引" hidden></nav><p class="r9Scope">当前案卷 · 拟稿须由作者应用</p></div>';
      const head=document.createElement('header');head.className='flDecisionHead';
      head.innerHTML='<span class="flPhaseNo" aria-hidden="true"></span><div class="r9Lead"><small>议事往来</small><h3></h3><p></p></div><button type="button" class="r9Tools" aria-pressed="false">展开回执</button>';
      const el=ui.els,body=el.body;
-     // 仅添加只读案首。原来的日志、确认、回复、输入、权限、附件仍是原节点。
-     body.before(block);body.prepend(head);
+     const focus=document.createElement('section');focus.className='r10GoalFocus';
+     focus.innerHTML='<h3>本次目标</h3><p></p>';
+     // 仅附加目标、步骤与回执。输入、回复、审批按钮和会话归属仍由原面板管理。
+     body.before(focus,block);body.prepend(head);
      const action=head.querySelector('.r9Tools');
      action.onclick=()=>{
        const receipts=[...el.log.querySelectorAll('details.tm-aa-think')];
@@ -147,7 +149,7 @@
        action.textContent=all?'收起回执':'展开回执';
        if(all)receipts.at(-1)?.scrollIntoView({block:'nearest',behavior:'instant'});
      };
-     n={el,block,head,action,key:'',rowKey:'',first:null,bar:null,raf:0,seen:new WeakSet()};
+     n={el,block,head,focus,action,key:'',rowKey:'',first:null,bar:null,raf:0,seen:new WeakSet()};
      const queue=()=>{
        if(!n.raf) n.raf=requestAnimationFrame(()=>{n.raf=0;if(panel.slot==='full-agent')paintCase(panel,ui);});
      };
@@ -195,7 +197,13 @@
    syncTools();
    panel.removeAttribute('data-fl-transcript');
    paintGoal(n,panel,ui);
-   const text=ui._goal?.spec.request||first?.querySelector('.mu-text')?.textContent || '尚未发送委托。可以先写要改的事，再核对发送范围。';
+   const goalText=(ui._goal?.spec.request||first?._msgText||first?.querySelector('.mu-text')?.textContent||'').trim();
+   const stale=panel.hasAttribute('data-r10-stale');
+   const text=stale?'上一卷的会话不会写入当前卷。新开对话后再交办。':goalText || '从当前卷开始。写下要改什么，以及应保留的范围。';
+   const focusText=n.focus.querySelector('p');
+   if (focusText.textContent!==text)focusText.textContent=text;
+   const focusLabel=stale?'上一卷会话':ui._goal?'本次目标':goalText?'会话委托':'当前卷 · 还未交办';
+   const focusTitle=n.focus.querySelector('h3');if(focusTitle.textContent!==focusLabel)focusTitle.textContent=focusLabel;
    // 暂停后继续、批准与补缺会在原对话保留同一份委托。只压缩重复展示，不改历史文本和发送记录。
    const original=ui._goal?.spec.request||first?.querySelector('.mu-text')?.textContent;
    let originalSeen=false;

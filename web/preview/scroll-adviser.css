@@ -409,3 +409,181 @@
   #sheet[data-folio=counsel] #adviser .gsNativeBar button{min-height:39px;}
   #sheet[data-folio=counsel] #adviser .gsNativeBar .gsNativeSave{justify-self:end;}
 }
+
+/* R10：单栏国师与 B 式审改台。几何位置由桌面壳定位，只在当前真实稿件有差异时生成。 */
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser{
+ display:flex!important;flex-direction:column;min-width:0;min-height:0;padding:0!important;
+ background:#faf8f3!important;border:0;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop{
+ display:flex;justify-content:space-between;padding:8px 10px;min-height:52px;flex:0 0 auto;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .flDeskActions{gap:6px;justify-content:flex-end;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .flDeskTitle{flex:1 1 auto;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .r10DockClose{
+ display:inline-flex;gap:4px;align-items:center;white-space:nowrap;min-height:32px;flex:none;padding:0 5px;
+ color:#5d5247;background:transparent;border:0;font:500 12px/1.4 var(--ui);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .r10DockClose svg{width:15px;height:15px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .flDeskTitle h2{font-size:21px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .goalNew{min-height:32px;padding:0 6px;font-size:12px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .goalNew svg{display:none;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r9LocalAside{display:none;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsScroll{padding:9px 11px 14px;flex:1 1 auto;min-height:0;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsAssign .gsTitle h3{font-size:22px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsAssign .gsTitle small{font-size:12px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsAssign .gsPrompt{
+ padding:7px 9px;min-height:0;border:1px solid #d9d0c3!important;border-radius:4px;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsAssign #instructions{font-size:14px;min-height:96px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsAssign .gsTarget{
+ min-height:32px;gap:5px;width:100%;font-size:12px;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsAssign .gsTarget select{min-width:0;max-width:56%;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar{
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:5px;padding:3px 7px;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar b{display:none!important;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar button{
+ min-height:32px;padding-inline:5px;font-size:12px;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar .gsNativeSave{justify-self:end;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar button svg{width:14px;height:14px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeState{min-height:27px;padding:3px 9px;font-size:12px;}
+#sheet #r10-review[hidden]{display:none!important;}
+#sheet #r10-review{
+ --rev-ink:#27231f;--rev-soft:#634f44;--rev-line:#d8cfc0;--rev-red:#883829;--rev-paper:#fbf9f4;--rev-tint:#f4eee3;
+ display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;
+ background:var(--rev-paper);color:var(--rev-ink);border:1px solid var(--rev-line);border-top:2px solid var(--rev-red);
+ box-shadow:0 -4px 12px #3c2c1c12;padding:0;
+ font:400 13px/1.5 var(--ui);
+}
+#r10-review .r10ReviewHeader{
+ flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;
+ padding:6px 12px;border-bottom:1px solid var(--rev-line);background:var(--rev-paper);
+}
+#r10-review .r10ReviewHeader small{display:block;color:var(--rev-red);font-size:10px;letter-spacing:.1em;}
+#r10-review .r10ReviewHeader h3{margin:0;font:650 20px/1.25 var(--title);}
+#r10-review .r10ReviewCount{margin:0;color:var(--rev-soft);font-weight:650;}
+#r10-review .r10ReviewMain{display:grid;grid-template-columns:clamp(115px,18%,190px) minmax(0,1fr);flex:1 1 auto;min-height:0;overflow:hidden;}
+#r10-review .r10ReviewIndex{overflow:auto;overscroll-behavior:contain;background:#f4efe7;border-right:1px solid var(--rev-line);padding:1px 7px 6px;min-width:0;}
+#r10-review .r10ReviewIndex h4{
+ padding:5px 4px 2px;margin:2px 0;color:var(--rev-soft);font:650 11px/1.4 var(--ui);
+ border-bottom:1px solid var(--rev-line);
+}
+#r10-review .r10ReviewItem{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:3px;padding:1px 0;}
+#r10-review .r10ReviewItem input{width:15px;height:15px;margin:9px 2px 7px 3px;accent-color:var(--rev-red);cursor:pointer;}
+#r10-review .r10ReviewInspect{
+ min-width:0;min-height:34px;padding:4px 4px;text-align:left;background:transparent;border:1px solid transparent;
+ color:var(--rev-ink);white-space:normal;overflow-wrap:anywhere;
+}
+#r10-review .r10ReviewInspect[aria-current=true]{
+ color:var(--rev-red);background:#ede2d8;border-color:#ddd0c2;font-weight:650;
+}
+#r10-review .r10ReviewValues{min-width:0;overflow:auto;min-height:0;overscroll-behavior:contain;padding:5px 10px;}
+#r10-review .r10ReviewField{
+ min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 9px;padding:0 0 4px;color:var(--rev-ink);
+}
+#r10-review .r10ReviewField span{color:var(--rev-soft);font-size:11px;overflow-wrap:anywhere;}
+#r10-review .r10ReviewField button{margin-left:auto;}
+#r10-review .r10ReviewPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0;}
+#r10-review .r10ReviewCol{background:#f5f0e6;border:1px solid var(--rev-line);border-radius:2px;min-width:0;padding:6px 8px 8px;}
+#r10-review .r10ReviewCol.r10After{background:#f4e8e1;border-color:#dbc4b7;}
+#r10-review .r10ReviewCol h4{margin:0 0 5px;font:650 12px/1.35 var(--ui);color:var(--rev-soft);}
+#r10-review .r10ReviewCol.r10After h4{color:var(--rev-red);}
+#r10-review .r10ReviewCol pre{
+ margin:0;color:var(--rev-ink);font:450 13px/1.6 var(--ui);word-break:break-word;overflow-wrap:anywhere;white-space:pre-wrap;
+}
+#r10-review .r10ReviewCol small{display:block;color:var(--rev-soft);margin-top:4px;font-size:10px;}
+#r10-review .r10ReviewWarn{margin:2px 0 6px;color:var(--rev-red);}
+#r10-review .r10ReviewFoot{
+ flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;align-items:center;
+ padding:5px 10px;border-top:1px solid var(--rev-line);background:var(--rev-paper);
+}
+#r10-review .r10ReviewStatus{margin:0;color:var(--rev-soft);font-size:11px;line-height:1.45;overflow-wrap:anywhere;}
+#r10-review :is(.r10ReviewBack,.r10ReviewRaw,.r10ReviewDiscard,.r10ReviewApply){
+ min-height:32px;border:1px solid var(--rev-line);border-radius:2px;padding:3px 7px;
+ white-space:nowrap;background:var(--rev-paper);color:var(--rev-soft);font:550 12px/1.35 var(--ui);cursor:pointer;
+}
+#r10-review .r10ReviewRaw{min-height:27px;}
+#r10-review .r10ReviewApply:not(:disabled){border-color:var(--rev-red);background:var(--rev-red);color:#fffaf4;}
+#r10-review .r10ReviewApply:disabled{opacity:.6;cursor:not-allowed;}
+#r10-review :is(button,input):focus-visible{outline:2px solid var(--rev-red);outline-offset:1px;}
+#r10-review[data-single-change] .r10ReviewMain{grid-template-columns:minmax(0,1fr);}
+#r10-review[data-single-change] .r10ReviewIndex{display:none;}
+#r10-review .r10ReviewOne{margin-left:auto;display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;}
+#r10-review .r10ReviewOne input{accent-color:var(--rev-red);}
+#r10-review .r10ReviewMark{background:#e9d0c4;color:#703326;border-radius:2px;}
+#r10-review .r10Before .r10ReviewMark{background:#e9dfd5;color:#684936;}
+/* 写作页并列的国师不再借用旧全屏 counsel 的颜色。 */
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser{
+ --r10-dock-paper:#faf7f1;--r10-dock-band:#f2ece2;--r10-dock-line:#d7cbbf;
+ --r10-dock-ink:#2d251f;--r10-dock-dim:#5c4c40;--r10-dock-red:#893729;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop{
+ background:var(--r10-dock-paper)!important;color:var(--r10-dock-ink)!important;
+ border:0;border-bottom:1px solid var(--r10-dock-line);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .flDeskTitle h2{
+ color:var(--r10-dock-ink)!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(.r9Route,.flDeskTitle small,.r10DockClose){
+ color:var(--r10-dock-dim)!important;background:none;box-shadow:none;text-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .goalNew{
+ color:#fffaf5;background:var(--r10-dock-red);border:1px solid var(--r10-dock-red);border-radius:3px;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser :is(.gsNativeBar,.gsNativeNote,.gsNativeState,.gsNativeMore,.gsReviewGap){
+ background:var(--r10-dock-band)!important;color:var(--r10-dock-ink)!important;
+ border-color:var(--r10-dock-line)!important;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser :is(.gsNativeBar,.gsNativeNote,.gsNativeState,.gsNativeMore,.gsReviewGap) button{
+ color:var(--r10-dock-dim)!important;background:var(--r10-dock-paper)!important;border:1px solid var(--r10-dock-line);
+ border-radius:2px;box-shadow:none;text-shadow:none;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar button:disabled{opacity:.52;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeState>span{
+ color:var(--r10-dock-dim)!important;text-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsReviewGap:not([hidden]){color:var(--r10-dock-red)!important;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign{
+ display:flex;flex-direction:column;min-height:100%;background:var(--r10-dock-paper)!important;
+ color:var(--r10-dock-ink);padding:0;box-shadow:none;border:0;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsTitle{
+ display:block;background:none!important;min-height:0;padding:0 0 7px!important;
+ margin:0 0 5px!important;border:0;border-bottom:1px solid var(--r10-dock-line);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsTitle .gsSeal{display:none;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsTitle::before,
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsTitle::after{content:none!important;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign :is(.gsTitle h3,.gsTarget b,.gsTarget strong,.gsLabel,.gsAdvanced summary){
+ color:var(--r10-dock-ink)!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign :is(.gsTitle small,.gsTrial small,.gsAdvanced p,.gsAdvanced label,.gsBar small){
+ color:var(--r10-dock-dim)!important;font-weight:500;max-width:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign :is(.gsTarget,.gsAdvanced,.gsTrial){
+ color:var(--r10-dock-dim);background:transparent!important;border-color:var(--r10-dock-line);box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsPrompt{
+ margin: auto 0 0;color:var(--r10-dock-ink);background:#fcfaf5!important;border-color:var(--r10-dock-line)!important;
+ outline:none;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsPrompt:focus-within{
+ border-color:var(--r10-dock-red)!important;outline:0!important;box-shadow:none!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign :is(textarea,select){
+ color:var(--r10-dock-ink)!important;background:#fdfbf7!important;border-color:var(--r10-dock-line)!important;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign textarea::placeholder{color:var(--r10-dock-dim);}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .svRelated{
+ display:flex;flex-wrap:wrap;gap:5px;margin:5px 0;padding-bottom:4px;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign :is(.svRelated,.gsExamples,.gsGrid) button{
+ display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:1px 6px;font-size:11px;
+ color:var(--r10-dock-dim)!important;background:var(--r10-dock-band);border:1px solid var(--r10-dock-line);
+ border-radius:2px;text-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .svRelated svg{width:13px;height:13px;}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsAdvanced{margin:0 0 8px;}

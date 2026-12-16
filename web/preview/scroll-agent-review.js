@@ -278,5 +278,235 @@
     for (const el of panel.querySelectorAll('.gs-pair-source')) el.classList.remove('gs-pair-source');
     for (const el of panel.querySelectorAll('.gs-short')) el.classList.remove('gs-short');
   }
-  global.TM.ScrollAgentReview={validate,check,annotate,contents,release};
+
+  // R10 审改台只是当前国师回执的一个视口；选择、关联、权限、应用和放弃仍委托给原生 UI。
+  function tray({root,sheet,host,panel:getPanel,state,belongs,blocked}) {
+    let surface,entry,active,shown,parts=[],selected='',raw=false,lastKey='',updateQueued=false;
+    const cursors=new WeakMap();
+    const make=(tag,cl,text)=>{const n=document.createElement(tag);n.className=cl;if(text!==undefined)n.textContent=text;return n;};
+    const valid=(ui, reply)=>!!ui?.draft && !!reply && reply.isConnected && ui._reply===reply &&
+      !reply.classList.contains('frozen') && !ui.running && !ui._sessionSwitch &&
+      !ui._pendingPlan && !ui._pendingClarify && !!ui._lastDiffs?.length &&
+      ui.els.actions?.style.display!=='none' && belongs();
+    function close(focus=false) {
+      if(!active)return;
+      const old=active;if(selected)cursors.set(old.reply,selected);active=null;selected='';raw=false;lastKey='';parts=[];delete sheet.dataset.r10Review;
+      if(surface){surface.hidden=true;surface.querySelector('.r10ReviewIndex').replaceChildren();surface.querySelector('.r10ReviewValues').replaceChildren();}
+      getPanel()?.removeAttribute('data-r10-tray-open');
+      entry?.setAttribute('aria-expanded','false');
+      if(focus) requestAnimationFrame(()=>{
+        const ui=state(),target=valid(ui,old.reply)&&entry?.isConnected?entry:
+          (old.hold?.isConnected && !old.hold.disabled && !old.hold.hidden ? old.hold : ui?.els?.req);
+        if(target?.isConnected&&target.getClientRects().length)target.focus({preventScroll:true});
+      });
+    }
+    function forTicket() {
+      const ui=state(),reply=ui?._reply;
+      if (!active || !valid(ui,reply) || active.reply!==reply || active.draft!==ui.draft ||
+          active.owner!==ui._draftOwner || active.diffs!==ui._lastDiffs) {
+        close(false);return null;
+      }
+      return ui;
+    }
+    function start(button) {
+      const ui=state(),reply=ui?._reply;
+      if(!valid(ui,reply) || shown!==reply || button!==entry)return;
+      if(active){close(true);return;}
+      if (ui._diffFilter && ui._diffFilter!=='all') ui.els.diff.querySelector('.ch-flt[data-flt="all"]')?.click();
+      annotate(ui.els.diff,ui);
+      if(!surface) {
+        surface=make('section','r10ReviewTray');surface.id='r10-review';surface.hidden=true;
+        surface.setAttribute('aria-labelledby','r10-review-title');
+        surface.innerHTML='<header class="r10ReviewHeader"><div><small>当前卷 · 国师拟稿</small><h3 id="r10-review-title" tabindex="-1">审阅改动</h3></div><p class="r10ReviewCount" aria-live="polite"></p><button type="button" class="r10ReviewBack">收起审改台</button></header><div class="r10ReviewMain"><div class="r10ReviewIndex" aria-label="待审项目"></div><section class="r10ReviewValues" aria-label="原稿与拟稿"></section></div><footer class="r10ReviewFoot"><p class="r10ReviewStatus" role="status"></p><button type="button" class="r10ReviewDiscard">放弃本轮草稿</button><button type="button" class="r10ReviewApply"></button></footer>';
+        surface.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}});
+        surface.querySelector('.r10ReviewBack').onclick=()=>close(true);
+        surface.querySelector('.r10ReviewApply').onclick=()=>{
+          const now=forTicket();if(!now)return;
+          const native=now.els.apply;if(!native||native.disabled)return;
+          if(blocked()){render();return;}
+          native.click(); // 从原生捕获监听起，依次通过关联、权限、冲突、任务验收与确认闸。
+          schedule();
+        };
+        surface.querySelector('.r10ReviewDiscard').onclick=()=>{
+          const now=forTicket();if(!now)return;
+          now.els.discard?.click();
+          schedule();
+        };
+        sheet.append(surface);
+      }
+      const hold=state().els.req;
+      active={reply,draft:ui.draft,owner:ui._draftOwner,diffs:ui._lastDiffs,hold};
+      selected=cursors.get(reply)||'';surface.hidden=false;sheet.dataset.r10Review='open';
+      getPanel()?.setAttribute('data-r10-tray-open','');
+      button.setAttribute('aria-expanded','true');
+      render();
+      surface.querySelector('h3').focus({preventScroll:true});
+    }
+    const trimmed=x=>String(x||'').trim();
+    function rows(ui) {
+      const result=[], seen=new Set();
+      for (const group of ui.els.diff.querySelectorAll('.tm-aa-diff-group')) {
+        const bucket=trimmed(group.querySelector('.tm-aa-diff-head b')?.textContent)||'改动';
+        for(const row of group.querySelectorAll('.ch-ent')){
+          const label=trimmed(row.querySelector('.ch-name')?.textContent)||bucket;
+          const warning=trimmed(row.querySelector('.ch-unc')?.textContent);
+          const buttons=[...row.querySelectorAll('.ch-field .hunk-tog')].filter(b=>!b.closest('.gs-pair-source'));
+          if(!buttons.length && row.firstElementChild?.matches('.hunk-tog'))buttons.push(row.firstElementChild);
+          for(const button of buttons){
+            const key=button.dataset.diffIdx;
+            if(!/^\d+(,\d+)*$/.test(key)||seen.has(key))continue;
+            const ds=key.split(',').map(i=>ui._lastDiffs[Number(i)]);
+            if(ds.some(d=>!d))continue;
+            seen.add(key);
+            const field=trimmed(button.closest('.ch-field')?.querySelector('.cf-k')?.textContent);
+            result.push({key,bucket,label:field&&field!==label?label+' · '+field:label,warning,ds,button});
+          }
+        }
+      }
+      return result;
+    }
+    function shownValue(v,expand) {
+      if(typeof v==='undefined')return '（原无此项）';
+      if(v===null)return '（空值）';
+      if(typeof v==='string') return v===''?'（空白）':(!expand&&v.length>3600?v.slice(0,3600)+'\n…（可展开原值）':v);
+      if(typeof v!=='object')return String(v);
+      if(!expand) {
+        const keys=Object.keys(v);
+        const describe=x=>{
+          if(typeof x==='string')return x.length>225?x.slice(0,225)+'…':x;
+          if(x===null)return '空值';
+          if(Array.isArray(x))return '列表 · '+x.length+' 项';
+          if(typeof x==='object')return '结构 · '+Object.keys(x).length+' 项';
+          return String(x);
+        };
+        return keys.slice(0,28).map(k=>k+'：'+describe(v[k])).join('\n')+
+          (keys.length>28?'\n…（可展开原值）':'')|| (Array.isArray(v)?'（空列表）':'（空结构）');
+      }
+      // JSON 是同一已经存在的前/后值；详览处理真实值，不再请求模型也不变更草稿。
+      try{return JSON.stringify(v,null,2);}catch(_){return '这一项无法显示为文本，请使用专业审阅。';}
+    }
+    function valueRows(piece,head,side) {
+      const section=make('article','r10ReviewCol '+(side==='before'?'r10Before':'r10After'));
+      section.append(make('h4','',head));
+      for(const d of piece.ds) {
+        if(piece.ds.length>1)section.append(make('small','',String(d.path).split('.').at(-1)));
+        const display=shownValue(d[side],raw), pre=make('pre','',display);
+        if(d.type==='changed' && typeof d.before==='string' && typeof d.after==='string' &&
+            d.before.length<=3600 && d.after.length<=3600 && display===d[side]){
+          const old=[...d.before],next=[...d.after],current=side==='before'?old:next;
+          let start=0,end=0;
+          while(start<old.length&&start<next.length&&old[start]===next[start])start++;
+          while(end<old.length-start&&end<next.length-start&&old[old.length-1-end]===next[next.length-1-end])end++;
+          const changed=current.slice(start,current.length-end).join('');
+          if(changed)pre.replaceChildren(document.createTextNode(current.slice(0,start).join('')),
+            make('mark','r10ReviewMark',changed),document.createTextNode(end?current.slice(-end).join(''):''));
+        }
+        section.append(pre);
+      }
+      return section;
+    }
+    function details() {
+      const values=surface.querySelector('.r10ReviewValues'),piece=parts.find(p=>p.key===selected);
+      if(!piece){values.replaceChildren(make('p','','暂无可核对的项目。返回会话后可用原审阅。'));return;}
+      const title=make('div','r10ReviewField');
+      title.append(make('strong','',piece.label),make('span','',piece.ds.map(d=>d.path).join(' / ')));
+      if(parts.length===1){
+        const single=make('label','r10ReviewOne');const check=make('input','');check.type='checkbox';check.dataset.r10Focus='single:'+piece.key;
+        const ui=state(),picked=piece.ds.filter(d=>!ui._diffRejected?.has(d.__idx)).length;
+        check.checked=picked===piece.ds.length;check.indeterminate=picked>0&&picked<piece.ds.length;
+        check.onchange=()=>{
+          const now=forTicket();if(!now)return;
+          if(now.els.diff.contains(piece.button))piece.button.click();
+          render();surface.querySelector('.r10ReviewOne input')?.focus({preventScroll:true});
+        };
+        single.append(check,document.createTextNode('采纳此项'));
+        title.append(single);
+      }
+      if(piece.ds.some(d=>[d.before,d.after].some(v=>v&&typeof v==='object'||typeof v==='string'&&v.length>3600))){
+        const b=make('button','r10ReviewRaw',raw?'收起原值':'展开原值');b.type='button';b.setAttribute('aria-expanded',String(raw));
+        b.onclick=()=>{raw=!raw;details();surface.querySelector('.r10ReviewRaw')?.focus({preventScroll:true});};
+        title.append(b);
+      }
+      const pair=make('div','r10ReviewPair');
+      pair.append(valueRows(piece,'原稿','before'),valueRows(piece,'拟稿','after'));
+      values.replaceChildren(title,...(piece.warning?[make('p','r10ReviewWarn',piece.warning)]:[]),pair);
+      for(const button of surface.querySelectorAll('.r10ReviewInspect')){
+        if(button.dataset.r10Key===selected)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
+      }
+    }
+    function render() {
+      const ui=forTicket();if(!ui||!surface)return;
+      annotate(ui.els.diff,ui);
+      const issue=blocked();
+      const rejected=ui._diffRejected||new Set(), total=ui._lastDiffs.length, accepted=total-rejected.size;
+      const status=trimmed(issue?.message||ui._goal?.warning&&(ui._goal.warning+'。再次应用只写入已选项。')||
+        ui.els.status?.textContent||ui.els.val?.textContent||'当前拟稿尚未应用');
+      const counts=surface.querySelector('.r10ReviewCount');counts.textContent='已选 '+accepted+' / '+total+' 处';
+      const action=surface.querySelector('.r10ReviewApply');action.disabled=!!issue||accepted<1||!!ui.els.apply?.disabled;
+      action.textContent=ui._goal?.warning?'仍要应用 '+accepted+' 处':trimmed(ui.els.apply?.textContent)||('应用 '+accepted+' 处');
+      surface.querySelector('.r10ReviewStatus').textContent=status;
+      const view=rows(ui),covered=new Set(view.flatMap(p=>p.ds.map(d=>d.__idx)));
+      if(covered.size!==total){
+        // 新增原生行类型或结果被筛选时，不把没有展示的项悄悄提交。
+        action.disabled=true;
+        surface.querySelector('.r10ReviewStatus').textContent='有改动未能列出。收起后请展开权限与设置，在原国师回执中核对。';
+      }
+      const signature=JSON.stringify([view.map(p=>p.key),[...rejected].sort()]);
+      const old=parts;parts=view;
+      surface.toggleAttribute('data-single-change',parts.length===1);
+      if(!parts.some(p=>p.key===selected)){selected=parts[0]?.key||'';raw=false;}
+      if(lastKey!==signature||!old.length) {
+        lastKey=signature;
+        const nav=surface.querySelector('.r10ReviewIndex'),y=nav.scrollTop,focused=root.activeElement?.dataset.r10Focus;
+        const body=document.createDocumentFragment();let last='';
+        for(const piece of parts) {
+          if(piece.bucket!==last){last=piece.bucket;body.append(make('h4','',last));}
+          const row=make('div','r10ReviewItem');
+          const check=make('input','');check.type='checkbox';check.dataset.r10Focus='check:'+piece.key;
+          check.setAttribute('aria-label','采纳 '+piece.label);
+          const n=piece.ds.filter(d=>!rejected.has(d.__idx)).length;
+          check.checked=n===piece.ds.length;check.indeterminate=n>0&&n<piece.ds.length;
+          check.onchange=()=>{
+            const now=forTicket();if(!now)return;
+            const b=piece.button;
+            selected=piece.key;raw=false;
+            if(now.els.diff.contains(b)&&b.dataset.diffIdx===piece.key)b.click();
+            else {lastKey='';}
+            render();
+          };
+          const inspect=make('button','r10ReviewInspect',piece.label);
+          inspect.type='button';inspect.dataset.r10Key=piece.key;inspect.dataset.r10Focus='item:'+piece.key;
+          inspect.onclick=()=>{selected=piece.key;raw=false;details();};
+          row.append(check,inspect);body.append(row);
+        }
+        nav.replaceChildren(body);nav.scrollTop=y;
+        const again=focused&&[...nav.querySelectorAll('[data-r10-focus]')].find(e=>e.dataset.r10Focus===focused);
+        again?.focus({preventScroll:true});
+        details();
+      }
+    }
+    function schedule(){if(!updateQueued){updateQueued=true;requestAnimationFrame(()=>{updateQueued=false;render();});}}
+    function sync(candidate) {
+      const ui=state(),reply=ui?._reply,panel=getPanel();
+      if (!candidate || !valid(ui,reply)) {
+        if(active)close(true);
+        if(shown)shown.removeAttribute('data-r10-reviewable');
+        entry?.remove();shown=entry=null;panel?.removeAttribute('data-r10-tray-fallback');return;
+      }
+      if(shown!==reply){
+        close(false);if(shown)shown.removeAttribute('data-r10-reviewable');
+        entry?.remove();shown=reply;
+        entry=make('button','r10ReviewEntry');entry.type='button';entry.setAttribute('aria-controls','r10-review');
+        entry.setAttribute('aria-expanded','false');entry.onclick=()=>start(entry);
+        // 唯一审阅入口固定在会话滚动区之外。日志跟随、输入失焦、长回复不会移动鼠标目标。
+        ui.els.body.after(entry);
+      }
+      const total=ui._lastDiffs.length, label='审阅改动 · '+total+' 处';
+      if(entry.textContent!==label)entry.textContent=label;
+      shown.setAttribute('data-r10-reviewable','');
+      if(active)schedule();
+    }
+    return {sync,close,isOpen:()=>!!active,owns:event=>!!active&&event.composedPath?.().includes(surface)};
+  }
+  global.TM.ScrollAgentReview={validate,check,annotate,contents,release,tray};
 })(window);

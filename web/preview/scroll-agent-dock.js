@@ -8,7 +8,10 @@
     let restoreIndex=null,placeholder='',queued=null;
     const api=()=>(!offline||demo)&&global.TM_AuthoringAgentUI;
     const state=()=>api()?._ui;
-    const inside=event=>!!panel && panel.contains(event.target);
+    const reviewTray=guard.tray({root,sheet,host,panel:()=>panel,state,
+      belongs:()=>mounted()&&!stale()&&sheet.getAttribute('data-dock')==='open',
+      blocked:()=>updateSelection()});
+    const inside=event=>!!panel && panel.contains(event.target) || reviewTray.owns(event);
     const mounted=()=>!!panel && panel.parentNode===host && !!root.querySelector('slot[name="full-agent"]');
     function header(head) {
       return head+'<div class="gsNativeBar">'+btn('agentBack','交办入口','back','gsReturn','title="返回当前条目交办"')+
@@ -179,10 +182,14 @@
       panel.toggleAttribute('data-has-result',!!ui?._reply || !!ui?.draft);
       if (!ui.running) formatReply(ui._reply || state().els.log.querySelector('.tm-aa-reply:last-child'));
       const old=stale(), reviewing=!old && needsReview(ui);
+      panel.toggleAttribute('data-r10-stale',old);
       if(host.hasAttribute('data-folio-counsel')) global.TM.FolioLayout?.paintCase(panel,ui);
-      guard.contents(root,ui,mounted() && reviewing && !advanced);
+      const desktop=sheet.getAttribute('data-tm-layout')==='desktop';
+      panel.toggleAttribute('data-r10-dock',desktop);
+      reviewTray.sync(desktop && !advanced && (reviewing || reviewTray.isOpen()));
+      guard.contents(root,ui,mounted() && reviewing && !advanced && !desktop);
       if (!reviewing) composing=false;
-      const collapse=reviewing && !composing && !advanced && !attachments() && !ui.els.req.value.trim();
+      const collapse=!desktop && reviewing && !composing && !advanced && !attachments() && !ui.els.req.value.trim();
       panel.toggleAttribute('data-review-only',collapse);
       const bar=root.querySelector('#gsNativeState');
       if (!bar) return;
@@ -215,7 +222,7 @@
       bar.hidden=!status;
       if (bar.querySelector('span').textContent!==status) bar.querySelector('span').textContent=status;
       const change=bar.querySelector('.gsResume');
-      change.hidden=!reviewing || advanced || attachments() || !!ui.els.req.value.trim();
+      change.hidden=desktop || !reviewing || advanced || attachments() || !!ui.els.req.value.trim();
       change.setAttribute('aria-expanded',String(!collapse));
       change.lastChild.textContent=collapse?'继续交办':'收起输入';
       bar.querySelector('.gsReset').hidden=!old || !!ui.running || !!ui._sessionSwitch;
@@ -319,6 +326,7 @@
       return true;
     }
     function hide() {
+      reviewTray.close(false);
       sheet.classList.remove('fullAgent');
       if (panel) {
         panel.querySelector('.tm-aa-sheet:not([hidden]) .sh-x')?.click();
@@ -326,6 +334,7 @@
       }
     }
     function documentChanged() {
+      reviewTray.close(false);
       if (!panel) return;
       const ui=state();
       // 只有已明确放弃上卷输入或保存并继续后，才会实际换卷。附件不得跟随新会话。
@@ -352,13 +361,14 @@
       panel.removeEventListener('click',beforeClick,true);
       panel.removeEventListener('click',click);
       panel.removeEventListener('input',mark);
-      for (const k of ['slot','data-tools','data-in-progress','data-has-result','data-review-only']) panel.removeAttribute(k);
+      reviewTray.sync(false);
+      for (const k of ['slot','data-r10-stale','data-r10-dock','data-tools','data-in-progress','data-has-result','data-review-only']) panel.removeAttribute(k);
       if (anchor?.isConnected) anchor.replaceWith(panel);
       else document.body.append(panel);
       panel=anchor=queued=carry=observer=null;
       advanced=false;
     }
-    return {inside,present,hide,release,note,canSave,fresh,documentChanged,compose,reset,restoreHunk,more:()=>toggle(!advanced),mounted,
+    return {inside,present,hide,release,note,canSave,fresh,documentChanged,compose,reset,restoreHunk,more:()=>toggle(!advanced),mounted,closeReview:()=>reviewTray.close(false),refreshReview:mark,
       busy:()=>!!panel && !!(state()?.running || state()?._att?.pending || state()?._sessionSwitch),
       pending:()=>!!panel && !stale() && !!(pendingDraft(state()) || state()?.running || attachments() || state()?.els?.req?.value?.trim()),
       active:()=>!!panel && !stale() && (state()?.running?'执行中':state()?._pendingClarify?'等你回复':state()?._pendingPlan?'等你批示':state()?._lastErr?'可继续处理':needsReview(state())?'有待审稿':state()?.els?.req?.value?.trim()?'有未发送的要求':'')};

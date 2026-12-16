@@ -59,7 +59,8 @@
     '<button class="skip" data-act="focus">跳到编辑区</button><header id="bar"></header>' +
     '<div id="desk"><nav id="chapters" aria-label="剧本章目"></nav><main id="book">' +
     '<aside id="catalog" tabindex="-1" aria-label="卷内目录"></aside><section id="work" tabindex="-1" aria-label="编辑区"></section></main>' +
-    '<aside id="adviser" aria-label="国师委托与卷内关联"></aside></div><nav id="mobile" aria-label="快捷操作"></nav>' +
+    '<div id="dockGrip" role="separator" aria-label="调整国师栏宽度" aria-orientation="vertical" aria-controls="adviser" tabindex="0" hidden></div>'+
+    '<aside id="adviser" aria-label="国师工作台"></aside></div><nav id="mobile" hidden aria-label="历史快捷操作"></nav>' +
     '<button id="shade" aria-label="关闭侧栏" data-act="shut"></button><dialog id="modal" aria-labelledby="modalTitle"></dialog>' +
     '<div id="toast" role="status" aria-live="polite"></div><input type="file" hidden id="file" accept=".json,application/json"></div>';
   const sheet = $('#sheet'), modal = $('#modal');
@@ -70,67 +71,83 @@
   overviewPane.setAttribute('aria-label','案卷总览');
   overviewPane.hidden=true;
   $('#book').prepend(overviewPane);
-  // 三个视图只持有路由、筛选和滚动，不复制编辑器正文或国师会话。
-  let folioHome=true,folioDesk=false,folioPerson='list',folioEntryReturn=null;
-  const rosterWidth=()=>innerWidth<=660;
+  // 文档工作台只有一套桌面结构。状态属于同一份卷，开关/拖动从不重建国师会话。
+  const writePages=[['overview','剧本概述'],['background','时代背景'],['opening','开场叙事']];
+  let folioHome=true,folioDesk=true,folioPerson='detail',folioEntryReturn=null,navTucked=false,dockRequestWidth=0;
+  sheet.dataset.tmLayout='desktop';
+  const rosterWidth=()=>false;
   const registerView=()=>!!group()[3];
-  const faceShown=()=>folio && registerView() && rosterWidth() && folioPerson==='list';
+  const faceShown=()=>false;
+  function writingSpec(){
+    return folio && m===0 && folioHome ? groups()[t]?.[1].find(([key])=>writePages.some(([name])=>name===key)) : null;
+  }
+  function displayDockWidth(w){
+    if(!Number.isFinite(w))return;
+    const max=Math.max(310,Math.min(520,sheet.clientWidth-790));
+    dockRequestWidth=Math.round(Math.max(286,Math.min(max,w)));
+    sheet.style.setProperty('--r10-user-dock',dockRequestWidth+'px');
+    const grip=$('#dockGrip');
+    grip.setAttribute('aria-valuemin','286');grip.setAttribute('aria-valuemax',String(max));
+    grip.setAttribute('aria-valuenow',String(dockRequestWidth));
+  }
   function layoutMode(){
     if(!folio)return;
-    const pane=folioDesk&&deskTab==='review'?'counsel':m===0&&folioHome&&t===0?'overview':registerView()?(m===1?'people':'register'):'chapter';
-    sheet.dataset.folioPart=String(m);sheet.dataset.folioKind=listPath()||'chapter';
-    if(pane)sheet.dataset.folio=pane;else delete sheet.dataset.folio;
-    sheet.dataset.folioPerson=folioPerson;
-    overviewPane.hidden=pane!=='overview';
-    host.toggleAttribute('data-folio-counsel',pane==='counsel');
+    const pane=writingSpec()?'writing':registerView()?(m===1?'people':'register'):'chapter';
+    sheet.dataset.folioPart=String(m);sheet.dataset.folioKind=listPath()||'chapter';sheet.dataset.folio=pane;
+    sheet.dataset.folioPerson='detail';
+    sheet.dataset.dock=folioDesk?'open':'closed';
+    sheet.dataset.sidebar=navTucked?'closed':'open';
+    overviewPane.hidden=true;
+    host.toggleAttribute('data-folio-counsel',deskTab==='review');
+    const grip=$('#dockGrip');
+    grip.hidden=!folioDesk;
+    if(folioDesk && !grip.hasAttribute('aria-valuenow')){
+      grip.setAttribute('aria-valuemin','286');grip.setAttribute('aria-valuemax','520');
+      requestAnimationFrame(()=>{if(folioDesk)grip.setAttribute('aria-valuenow',String(Math.round($('#adviser').getBoundingClientRect().width)));});
+    }
   }
-  function editPoint(){return sheet.dataset.folio==='counsel'?($('#flCounselTitle')||$('#adviser')):faceShown()?$('#catalog'):sheet.dataset.folio==='overview'?overviewPane:$('#work');}
-  function clearDesk(){if(!folioDesk)return;folioDesk=false;$('#toast').classList.remove('show');layoutMode();}
+  function editPoint(){return $('#work');}
+  function clearDesk(){
+    // 旧布局离开整页国师时会关面板；新布局的卷目、地图往返与代理会话互不销毁。
+    $('#toast').classList.remove('show');
+  }
+  function toggleDock(open,focus=true){
+    folioDesk=open;folded=!open;
+    if (!open) agentDesk.closeReview?.();
+    sheet.classList.toggle('folded',folded);layoutMode();renderBar();
+    if (open) renderAI();
+    if (focus) (open?$('#adviser .flDeskTitle h2')||$('#adviser button'):$('#bar [data-act="showAI"]'))?.focus({preventScroll:true});
+  }
+  function wireDockGrip(){
+    let drag=null,grip=$('#dockGrip');
+    grip.addEventListener('pointerdown',e=>{
+      if(e.button!==0||!folioDesk||modal.open)return;
+      drag={id:e.pointerId,x:e.clientX,w:$('#adviser').getBoundingClientRect().width,before:dockRequestWidth};
+      grip.setPointerCapture(e.pointerId);sheet.dataset.sizing='true';
+      e.preventDefault();
+    });
+    grip.addEventListener('pointermove',e=>{if(drag&&drag.id===e.pointerId)displayDockWidth(drag.w+drag.x-e.clientX);});
+    function end(e){
+      if(!drag || drag.id!==e.pointerId)return;
+      if(e.type==='pointercancel'){
+        if(drag.before)displayDockWidth(drag.before);else{dockRequestWidth=0;sheet.style.removeProperty('--r10-user-dock');}
+      }
+      drag=null;delete sheet.dataset.sizing;
+    }
+    grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',end);grip.addEventListener('lostpointercapture',end);
+    grip.addEventListener('keydown',e=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      e.preventDefault();e.stopPropagation();
+      const w=$('#adviser').getBoundingClientRect().width;
+      displayDockWidth(e.key==='Home'?286:e.key==='End'?520:w+(e.key==='ArrowLeft'?1:-1)*(e.shiftKey?42:12));
+    });
+  }
+  wireDockGrip();
   function protagonist(opening){
     const who=opening.summary, people=Array.isArray(sc().characters)?sc().characters:[];
     if(!who || opening.issue) return null;
     const possible=people.filter(p=>p&&p.name===who.characterName&&(!who.characterId||p.id===who.characterId));
     return possible.length===1?possible[0]:null;
-  }
-  // 卷首也是稿面：初访可直接阅读原卷，开始写作不必从海报跳去表单。
-  function drawOverview(){
-    if(!folio || sheet.dataset.folio!=='overview')return;
-    const b=sc(), opening=startSummary(b), person=protagonist(opening);
-    const title=titleOf(b), clean=scalar(b.overview).trim(), ready=!!person;
-    const activeGoal=!!window.TM_AuthoringAgentUI?._ui?._goal;
-    const meta=(name,html)=>'<div class="jrMetaRow"><dt>'+name+'</dt><dd>'+html+'</dd></div>';
-    const link=(act,label)=>btn(act,label,'right','jrTextAction');
-    const outline=[['人物',1,'characters'],['势力',2,'factions'],['朝廷制度',3,'officeTree'],['军务',6,'military.initialTroops'],['事件',7,'events']];
-    // 让原卷段落标题先进入视觉主次，保留全文和实际字句，无截短或模型重写。
-    const subtitle=title.match(/——\s*(.+)$/)?.[1]||'';
-    const paragraphs=clean.split(/\n+|(?=【[^】\n]{1,22}】)/u).filter(Boolean);
-    const note=clean?paragraphs.map(p=>{
-      const section=p.match(/^【([^】]{1,22})】(.*)$/s);
-      return section?'<div class="jrProsePart"><h3>'+E(section[1])+'</h3><p>'+E(section[2])+'</p></div>':'<p>'+E(p)+'</p>';
-    }).join(''):'<p class="jrBlank">概述还没写。可以从时代、开局局势和玩家要面对的问题写起。</p>';
-    const identity=ready?btn('openProtagonist','<strong>'+E(person.name)+'</strong><small>'+E(person.officialTitle||person.title||'未署身份')+'</small>'+icon('right'),'','jrIdentity'):
-      '<div class="jrIdentity jrMissing">'+E(opening.issue || '开局人物尚未指定')+'</div>';
-    const related=outline.map(([label,idx,k])=>btn('ch:'+idx,'<span>'+label+'</span><b>'+recordsOf(k).toLocaleString('zh-CN')+'</b>'+icon('right'),'','jrOutlineRow')).join('');
-    const isOfficial=origin()==='官方原卷副本';
-    overviewPane.innerHTML='<div class="jrSheet"><article class="jrPage"><div class="jrHeading">'+
-      '<div class="jrEdition"><span class="jrNumber">卷首</span><span>'+E(origin())+'</span></div>'+
-      '<h1>'+E(shortName(b))+'</h1>'+(subtitle?'<p class="jrSubtitle">'+E(subtitle)+'</p>':'')+'<div class="jrByline">'+E(str('era')||str('dynasty')||'时代待设')+' <i></i> '+E(dateOf(b))+'</div>'+
-      '<div class="jrPrimary">'+btn('folioEdit:0','编辑卷首','brush','jrPrimaryBtn')+
-      btn('preview','试读开篇','book','jrSecondaryBtn')+
-      (isOfficial?'<span>正在编辑副本，官方原卷不变。</span>':'')+'</div></div>'+
-      '<section class="jrOverviewText"><div class="jrSectionHead"><h2>剧本概述</h2>'+link('folioEdit:0','编辑')+'</div>'+
-      '<div class="jrProse">'+note+'</div></section>'+
-      '<section class="jrOutline"><div class="jrSectionHead"><h2>案卷索引</h2><span>按章编辑</span></div>'+related+'</section></article>'+
-      '<aside class="jrMargins" aria-label="卷首资料与工坊工具">'+
-      '<div class="jrSideHead">本卷资料</div><dl class="jrMeta">'+meta('所属时代',E(str('dynasty')||'待设'))+
-      meta('开局日期',btn('folioEdit:1',E(dateOf(b)),'','jrMetaLink'))+
-      meta('存卷状态',btn('status',E(summary()),'','jrMetaLink'))+'</dl>'+
-      '<section class="jrAsidePart"><div class="jrSideHead">开局人物</div>'+identity+
-      btn('openIdentity',ready?'更换开局人物':'指定开局人物','','jrMetaLink')+'</section>'+
-      '<section class="jrAsidePart"><div class="jrSideHead">工坊工具</div>'+
-      btn('goalNew',activeGoal?'回到国师目标':'设立目标','fan','jrCommand jrGoal')+
-      btn('showAI','与国师商议','','jrCommand')+btn('map','打开本卷舆图','','jrCommand')+
-      btn('check','校验本卷','','jrCommand')+'</section></aside></div>';
   }
   const style = document.createElement('style');
   style.textContent = [
@@ -165,7 +182,7 @@
       catch (e) { toast(e.message,'error'); }
     });
   }
-  let doc, m = 1, r = 0, t = 0, section = 0, query = '', folded = false;
+  let doc, m = 0, r = 0, t = 0, section = 0, query = '', folded = false;
   let pending, manual = '', textDraft = '', reviewNote = '', busy = '', auto = {}, timer;
   let modelTarget, activeModel, atlasStudio, relation, adding;
   let adviserPage='task', adviserMaterials=[], adviserChosen=null, adviserCompact=false, adviserLastMutation=null;
@@ -417,8 +434,6 @@
   }
   function setPosition(i, index = 0, tab = 0, bucket = 0) {
     if (m!==i || index!==r || bucket!==section) {
-      if (!m && i && deskTab==='review' && adviserPage==='task' && !pending && !instructions.size && !drafts.size &&
-          !adviserMaterials.length && !agentDesk.active()) deskTab='record';
       // 自动校阅仅属于当前人物，不把别人的结局建议带到下一项；人手拟稿另外保存。
       if (pending?.partial) pending=null;
       reviewNote='';
@@ -439,7 +454,7 @@
       agentDesk.documentChanged();
       positions.clear(); trail.length=0; auditSheet=null;
       registry.invalidate();
-      deskTab=state.documentOrigin?.kind==='import'?'record':'review';
+      deskTab='review';
       adviserScope=offline?'local':'agent';
       deskSerial++;
       doc = next;
@@ -533,7 +548,7 @@
   root.append(sheetLink);
   const adviserStyle=document.createElement('link');
   adviserStyle.rel='stylesheet';
-  adviserStyle.href='scroll-adviser.css?v=workshop-r9';
+  adviserStyle.href='scroll-adviser.css?v=workshop-r10';
   root.append(adviserStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
@@ -553,7 +568,7 @@
   const shanhai=document.createElement('link');
   shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r9';root.append(shanhai);
   const journal=document.createElement('link');
-  journal.rel='stylesheet';journal.href='journal.css?v=workshop-r9';
+  journal.rel='stylesheet';journal.href='journal.css?v=workshop-r10';
   journal.onload=readyLayout;journal.onerror=()=>fallback('墨案工作台样式未加载');root.append(journal);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
@@ -587,15 +602,23 @@
   }
 
   function renderBar() {
-    const selected = '<span><b>' + E(shortName(sc())) + '</b><small><em class="stateCompact">' + E(summary()) + '</em><em class="stateOrigin">' + E(dateOf(sc())) + '</em><span class="switchHint"> · 切换剧本</span></small></span>' + icon('down');
-    $('#bar').innerHTML = '<div class="brand"><span class="seal" aria-hidden="true">天</span><h1><span>天命</span><em>剧本工坊</em></h1></div>' +
-      btn('switch', selected, '', 'switch', 'aria-haspopup="dialog" aria-label="案卷库：切换、新建或导入" title="打开案卷库 · 新建 / 导入"') +
-      '<div class="barBtns">'+btn('status',E(summary()),'','saveState','aria-live="polite" title="查看草稿与案卷库状态"') +
-      btn('undo', '', 'undo', 'mini', 'aria-label="撤销" title="撤销 · Ctrl+Z" ' + (!state.undoStack.length ? 'disabled' : '')) +
-      btn('redo', '', 'redo', 'mini', 'aria-label="重做" title="重做 · Ctrl+Y" ' + (!state.redoStack.length ? 'disabled' : '')) +
-      '<span class="divider"></span>' + btn('map','舆图','map','plain atJump','title="编辑舆图：天下、省道、州县"') + btn('preview','试读','book','plain preview') + btn('check', '校验', 'inspect', 'plain') +
-      btn('save', '保存', 'save', 'plain', 'title="保存到案卷库 · Ctrl+S"') + btn('export', '导出', 'out', 'vermilion') +
-      btn('showAI', '国师', 'fan', 'aiOpen'+(folio?' folioTopAI':'')) + '</div>';
+    const title=shortName(sc()), status=summary();
+    const selected='<b>'+E(title)+'</b>'+icon('down')+'<small class="stateCompact">'+E(status)+'</small>';
+    const mode=(act,name,ic,current)=>btn(act,name,ic,'r10Mode'+(current?' current':''),current?'aria-current="page"':'');
+    $('#bar').innerHTML='<div class="r10Titlebar"><div class="brand"><span class="seal" aria-hidden="true">天命</span><h1>剧本工坊</h1></div>'+
+      btn('switch',selected,'','switch','aria-haspopup="dialog" aria-label="打开案卷库：切换、新建或导入"')+
+      '<span class="stateOrigin">'+E(dateOf(sc()))+'</span>'+btn('status',E(status),'','saveState','aria-live="polite" title="查看案卷状态"')+'</div>'+
+      '<div class="r10Commandbar" role="toolbar" aria-label="编辑操作"><div class="r10CmdSet">'+
+      btn('save','保存','save','cmd','title="保存到案卷库 · Ctrl+S"')+'<i></i>'+
+      btn('undo','','undo','cmd iconOnly','aria-label="撤销" title="撤销" '+(!state.undoStack.length?'disabled':''))+
+      btn('redo','','redo','cmd iconOnly','aria-label="重做" title="重做" '+(!state.redoStack.length?'disabled':''))+'<i></i>'+
+      btn('navToggle','目录','book','cmd','aria-expanded="'+(!navTucked)+'" aria-controls="chapters"')+
+      btn('find','检索','search','cmd','title="查找字段 · Ctrl+K"')+
+      '</div><div class="r10CmdSet modes">'+
+      mode('ch:0','写作','brush',!!writingSpec())+mode('folioEdit:0','卷设','book',!writingSpec()&&m===0)+
+      mode('map','舆图','map',false)+mode('preview','试读','scroll',false)+
+      btn('check','校验','inspect','cmd')+btn('export','导出','out','cmd')+'<i></i>'+
+      btn('showAI','国师','fan','cmd r10Guoshi','aria-label="打开国师工作台" aria-expanded="'+folioDesk+'"')+'</div></div>';
     indicatePassiveState();
   }
   function indicatePassiveState() {
@@ -603,17 +626,19 @@
       changedControl || state.dirty ? 'changed' : state.currentProjectId ? 'saved' : 'clean';
   }
   function renderNav() {
-    const chapter=(i,label=dict[i][0])=>btn('ch:'+i,'<span class="folioNo" aria-hidden="true">'+String(i+1).padStart(2,'0')+
-       '</span><span class="svChapter">'+E(label)+'</span>', '',(m===i?'chosen':''),m===i?'aria-current="page"':'');
-    const navGroup=(name,children)=>'<section class="jrNavGroup" aria-label="'+name+'"><p>'+name+'</p>'+children+'</section>';
-    $('#chapters').innerHTML='<div class="jrCollection">'+btn('switch','<span>案卷库</span><small>打开 / 新建</small>','book','jrCollectionBtn')+'</div>'+
-      '<div class="navItems" aria-label="剧本目录">'+navGroup('卷首',chapter(0))+
-      navGroup('构建',chapter(1)+chapter(2)+chapter(3)+chapter(4))+
-      navGroup('推演',chapter(5)+chapter(6)+chapter(7)+chapter(8))+'</div>'+
-      '<div class="navBottom">'+btn('goalNew','国师目标','fan','svNavGoal')+btn('find','查找字段','search','','title="查找 · Ctrl+K"')+
-      btn('tools','编辑工具','menu')+'</div>';
-    $('#mobile').innerHTML = btn('showNav','章目','menu')+btn('showList',listTitle(),group()[2])+btn('map','舆图','map')+
-      btn('save','保存','save')+btn('check','校验','inspect')+btn('showAI','国师','fan');
+    const text=writingSpec()?.[0];
+    const navGroup=(label,icons,content)=>'<section class="r10NavGroup" aria-label="'+label+'"><h2>'+icon(icons)+E(label)+'</h2>'+content+'</section>';
+    const nav=(act,label,ic,on)=>btn(act,'<span>'+E(label)+'</span>',ic,'r10NavRow'+(on?' chosen':''),on?'aria-current="page"':'');
+    const include=(indices)=>indices.map(i=>nav('ch:'+i,dict[i][0],dict[i][2],m===i)).join('');
+    $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>项目</strong>'+
+      btn('navToggle','','back','r10NavFold','aria-label="收起卷目" title="收起卷目"')+'</div>'+
+      '<div class="r10NavScroll">'+btn('switch','<span>'+E(shortName(sc()))+'</span><small>'+E(origin())+'</small>','down','r10CurrentBook',
+        'aria-haspopup="dialog" title="切换、新建或导入剧本"')+
+      navGroup('剧本文字','scroll',writePages.map(([key,label],i)=>nav('writePage:'+i,label,'scroll',key===text)).join('')+
+        nav('folioEdit:0','卷首资料','book',m===0&&!text))+
+      navGroup('设定与档案','book',include([1,2,3,4]))+
+      navGroup('推演与记录','cal',include([5,6,7,8]))+'</div>'+
+      '<div class="r10NavFooter">'+btn('map','编辑舆图','map','r10NavRow')+btn('tools','更多工具','menu','r10NavRow')+'</div>';
   }
   // 六幅画只属于天启卷中的六个原始角色，其他同名条目用字章。
   const faceKeys=['char_mp3yvbcaxn5gf','char_mp3yvbcal6op0','char_mp3yvbca4b5xh',
@@ -1327,7 +1352,37 @@
       return head+renderField(row,i);
     }).join('');
   }
+  function setWriterHeight(el){
+    if(!el?.isConnected)return;
+    const wrap=$('.r10Writer'), old=wrap?.scrollTop||0;
+    el.style.height='1px';
+    el.style.height=Math.min(2500,Math.max(224,el.scrollHeight+3))+'px';
+    if(wrap&&Math.abs(old-wrap.scrollTop)>2)wrap.scrollTop=old;
+  }
+  function renderManuscript(spec){
+    const [p,label]=spec, raw=str(p);
+    sheet.dataset.part='0';sheet.dataset.genre='manuscript';sheet.dataset.leaf=String(t);
+    viewTable=links.create(sc());startPair=null;tabObserver?.disconnect();
+    // 仍是原有字段控件，编辑、键盘撤销、存盘与导出只操作当前案卷。
+    $('#work').innerHTML='<div class="r10Crumbs"><span>'+E(shortName(sc()))+'</span>'+icon('right')+
+      '<span>剧本文字</span>'+icon('right')+'<strong>'+E(label)+'</strong>'+
+      '<span class="r10Tally">正文 <b data-count="0">'+E(window.TM.ScrollWriting.tally(raw))+'</b></span></div>'+
+      '<div class="fieldsWrap r10Writer"><article class="r10Paper" aria-label="'+E(label)+'正文">'+
+      '<header class="r10PaperHead"><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
+      '<div class="r10ProseField field"><label for="entry-0" class="srOnly">'+E(label)+'</label>'+
+      '<textarea id="entry-0" class="r10Text" rows="9" data-path="'+E(p)+'" aria-label="'+E(label)+'" '+
+      'aria-describedby="r10EditHelp r10FieldError" spellcheck="false" placeholder="在此写下正文。">'+E(raw)+'</textarea>'+
+      '<div id="r10FieldError" class="fieldError" role="alert" hidden></div></div>'+
+      '<footer class="r10PaperFoot" id="r10EditHelp"><span>直接编辑本卷 · 可撤销</span>'+btn('folioEdit:'+t,'字段设置','inspect','r10Inline')+
+      (protagonist(startSummary(sc()))?btn('openProtagonist','开局人物','man','r10Inline'):'')+'</footer></article></div>'+
+      '<div class="foot r10PaperStatus"><span id="pathLabel" data-source="'+E(p)+'">'+E(label)+'</span>'+btn('review','修订记录','brush','r10Inline')+
+      btn('showAI','国师','fan','r10Inline')+'</div>';
+    const el=$('#work .r10Text');el._source=raw;el._original=raw;
+    requestAnimationFrame(()=>setWriterHeight(el));
+  }
   function renderWork() {
+    const write=writingSpec();
+    if(write)return renderManuscript(write);
     sheet.dataset.part=String(m);
     // 只接受原有章目；不把剧本内部标识拼接到图片地址。
     sheet.dataset.genre=(listPath() || '').split('.')[0];
@@ -1432,7 +1487,7 @@
       if(!groups()[t])t=0;
     }
     layoutMode();
-    renderBar(); renderNav(); renderList(); renderWork(); renderAI();drawOverview();
+    renderBar(); renderNav(); renderList(); renderWork(); renderAI();
     sheet.classList.toggle('folded', folded);
     restoreView(v);
     if (!v && !(folioEntryReturn&&faceShown())) revealSelection();
@@ -1742,7 +1797,7 @@
     if (scroll) scroll.scrollTop=before;
     if (!ticket) return;
     // 避免每次打字都扫描整卷。抽屉收起时只呈现眼前的正文，打开时再读反向目录。
-    if (innerWidth<=1140 && sheet.dataset.open!=='ai' || folded) return;
+    if (folded) return;
     setTimeout(()=>{
       if (serial!==deskSerial || deskTab!=='record' || !active || !adapter.isLeaseCurrent(ticket.lease,true)) return;
       const box=$('#deskReferences');
@@ -1764,15 +1819,11 @@
     },175);
   }
   function openDesk(tab) {
-    let wasDrawer=sheet.dataset.open==='ai';
-    if(folio && tab==='review') {shut();wasDrawer=false;folioDesk=true;}
-    else if(folioDesk) clearDesk();
-    deskTab=tab; folded=false; sheet.classList.remove('folded');layoutMode();
+    shut();deskTab=tab;
     if (tab==='review' && pending && adviserPage==='task') adviserPage='review';
-    if (innerWidth<=1140 && !wasDrawer && !folioDesk) showPanel('ai');
-    renderAI();
-    const first=tab==='review' && !pending && !matchMedia('(pointer: coarse)').matches && $('#instructions');
-    (first || $('#flCounselTitle') || $('#adviser .deskActive'))?.focus({preventScroll:true});
+    toggleDock(true,false);
+    const first=tab==='review' && !pending && $('#instructions');
+    (first||$('#flCounselTitle')||$('#adviser .deskActive'))?.focus({preventScroll:true});
   }
   // 同一势力常被数百条目引用。只展开当前一页，不缓存整卷或把筛选序号当作真实下标。
   let inspector=null;
@@ -2593,28 +2644,10 @@
   }
 
   function showPanel(name) {
-    if (name === 'ai') { folded = false; sheet.classList.remove('folded'); }
-    const pane = $(({ai:'#adviser',list:'#catalog',nav:'#chapters'})[name]);
-    const drawer = innerWidth <= ({ai:1140,list:660,nav:795})[name];
-    if (drawer) {
-      overviewPane.inert=true;
-      returnFocus = root.activeElement;
-      sheet.dataset.open = name;
-      const status=$('#toast');
-      if (!status.dataset.tone || status.dataset.tone==='good') status.classList.remove('show');
-      for (const id of ['#bar','#chapters','#catalog','#work','#adviser','#mobile']) $(id).inert = $(id) !== pane;
-      pane.setAttribute('role','dialog'); pane.setAttribute('aria-modal','true');
-    }
-    if (name==='list') {
-      revealSelection();
-      // 触屏先让人看清目录，不主动呼出虚拟键盘遮挡下半页。
-      if (drawer && window.matchMedia?.('(pointer: coarse)').matches) {
-        pane.tabIndex=-1;
-        (pane.querySelector('#rows .sel') || pane).focus({preventScroll:true});
-        return;
-      }
-    }
-    (pane.querySelector('input[type=search], .chosen') || pane.querySelector('button'))?.focus();
+    if (name==='ai') return openDesk('review');
+    if(name==='nav'){navTucked=false;layoutMode();$('#chapters .chosen')?.focus();return;}
+    if(name==='list'){revealSelection();$('#catalog input[type=search]')?.focus();return;}
+
   }
   function shut() {
     if (!sheet.dataset.open) return;
@@ -3402,6 +3435,18 @@
     if (cmd.startsWith('post')) return officeAct(cmd,i);
     if (cmd.startsWith('link') && cmd!=='link') return picker.action(cmd,i);
     switch (cmd) {
+      case 'writePage': {
+        const page=writePages[i];
+        if(!page)return;
+        const tab=fields.groups(sc(),0,'',0).findIndex(group=>group[1].some(([p])=>p===page[0]));
+        if(tab<0)return toast('这卷没有可无损编辑的「'+page[1]+'」。','warn');
+        close();shut();folioHome=true;setPosition(0,0,tab);render();$('#work').focus({preventScroll:true});break;
+      }
+      case 'navToggle': {
+        navTucked=!navTucked;layoutMode();renderBar();
+        if(navTucked)$('#bar [data-act="navToggle"]')?.focus({preventScroll:true});
+        break;
+      }
       case 'folioEdit': {
         clearDesk();shut();folioHome=false;setPosition(0,0,i);render();$('#work').focus({preventScroll:true});break;
       }
@@ -3685,10 +3730,8 @@
         else propose();
         break;
       case 'replace': close(); propose(); break;
-      case 'fold': shut();
-        if(folioDesk) {clearDesk();renderAI();editPoint().focus({preventScroll:true});}
-        else if (innerWidth > 1140) { folded = true; sheet.classList.add('folded'); } break;
-      case 'showDesk': if(folioDesk){clearDesk();renderAI();if(inRegister())recordMenu();else statusPage();}else openDesk('record'); break;
+      case 'fold': shut();toggleDock(false);break;
+      case 'showDesk': if(inRegister())recordMenu();else statusPage();break;
       case 'showAI': openDesk('review'); break;
       case 'showNav': showPanel('nav'); break;
       case 'showList':
@@ -3757,6 +3800,11 @@
     else if (x.dataset.path) {
       if (changedControl && changedControl !== x && !flush()) { restoreFieldValue(x); return; }
       changedControl = readControl(x) !== x._original || x.validity.badInput ? x : null;
+      if(x.matches('.r10Text')){
+        setWriterHeight(x);
+        const tally=$('#work .r10Tally b');
+        if(tally)tally.textContent=window.TM.ScrollWriting.tally(x.value);
+      }
       clearIssue(x);
       refreshScale(x);
       indicate(auto);
@@ -3932,8 +3980,9 @@
       measureTabs();
       revealSelection();
       placeReceipt();
+      const body=$('#work .r10Text');if(body)setWriterHeight(body);
       if (modal.open) requestAnimationFrame(fitEditFocus);
-      if (deskTab==='record' && innerWidth>1140 && !folded && $('#deskReferences')?.textContent?.includes('正在核对'))
+      if (deskTab==='record' && !folded && $('#deskReferences')?.textContent?.includes('正在核对'))
         renderDesk();
     }
   });
@@ -3970,7 +4019,7 @@
   });
   function mapPage(regionId='',invite=false,pack='') {
     if (!window.TM.ScrollAtlas) throw Error('舆图资源未载入，请重新打开工坊。');
-    close(); shut();clearDesk();$('#toast').classList.remove('show');
+    close(); shut();clearDesk();agentDesk.closeReview?.();$('#toast').classList.remove('show');
     if (!atlasStudio) atlasStudio=window.TM.ScrollAtlas.create({
       sheet,app,state,adapter,E,icon,name:()=>shortName(sc()),busy:()=>!!busy,
       history:restoreRevision,save:next=>save(false,next),back:()=>{syncSummary();measureTabs();revealSelection();},

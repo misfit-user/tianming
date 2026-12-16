@@ -40,7 +40,7 @@ html[data-tm-scroll] #tm-scroll-editor #tm-aa-panel[slot="full-agent"] {
 }
 #tm-scroll-editor #tm-aa-panel[slot]:not([data-tools]) #tm-aa-ctx {display:none!important;}
 /* 触屏点快捷答复时会先让输入框失焦。空白输入框不能在按下和抬起之间收缩、挤走候选人。 */
-#tm-scroll-editor #tm-aa-panel[slot][data-has-result]:not([data-in-progress]):not([data-tools]):not([data-clarify]) #tm-aa-req:placeholder-shown:not(:focus) {
+#tm-scroll-editor #tm-aa-panel[slot][data-has-result]:not([data-r10-dock],[data-in-progress],[data-tools],[data-clarify]) #tm-aa-req:placeholder-shown:not(:focus) {
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:35px!important;height:35px!important;
 }
 #tm-scroll-editor #tm-aa-panel[slot][data-has-result] .tm-aa-reply .reply-actions {padding-bottom:6px;}

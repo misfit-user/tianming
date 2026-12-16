@@ -85,3 +85,36 @@
 #sheet[data-tm-layout=desktop] #modal.r18Check>.inside>.actions>button.inkBtn:not(:disabled):hover {
   background:var(--ed-hover);color:var(--ed-ink);
 }
+
+
+/* File-format repair: a narrow layer inside the existing audit/outbox, not a second editor. */
+#modal .r22FormatSection,#modal .r22ExportBlocked {
+  border-inline-start:2px solid var(--ed-sign,#963f2d);padding:9px 12px;margin:10px 0 14px;
+  background:var(--ed-paper,#f8f3e9);
+}
+#modal .r22FormatSection h3,#modal .r22FormatLead h3 {
+  margin:0 0 5px;color:var(--ed-ink,#29251e);font:700 18px/1.4 var(--ed-serif,Georgia,serif);
+}
+#modal .r22FormatSection>p,#modal .r22ExportBlocked>p,#modal .r22FormatNote,#modal .r22FormatLead p,#modal .r22ManualFormat p {
+  color:var(--ed-muted,#625a50);margin:0 0 8px;font-size:13px;line-height:1.55;
+}
+#modal .r22ExportBlocked>p{margin:3px 0 0}
+#modal .r22FormatRow{border-block-start:1px solid var(--ed-hair,#dfd3c3);width:100%}
+#modal .r22FormatRow:focus-visible,#modal #r22BlockedTitle:focus-visible {
+  outline:2px solid var(--ed-sign,#963f2d);outline-offset:2px;
+}
+#modal .r22FormatLead,#modal .r22KnownSource {
+  border-bottom:1px solid var(--ed-hair,#dfd3c3);margin-bottom:10px;padding:0 0 10px;
+}
+#modal .r22FormatLead small,#modal .r22KnownSource small,#modal .r22FormatCompare small {
+  display:block;color:var(--ed-muted,#625a50);font-size:12px;margin-bottom:4px;
+}
+#modal .r22KnownSource {display:grid;align-items:center;gap:8px 18px;grid-template-columns:minmax(0,1fr) auto}
+#modal .r22KnownSource p,#modal .r22FormatCompare p {margin:4px 0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#modal .r22ManualFormat {padding:.45rem 0 .65rem;border-bottom:1px solid var(--ed-hair,#dfd3c3)}
+#modal .r22ManualFormat summary {cursor:pointer;font-weight:600}
+#modal .r22ManualFormat label {margin:8px 0 5px;}
+#modal .r22ManualFormat textarea {min-height:6rem}
+#modal .r22FormatCompare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0 12px;}
+#modal .r22FormatCompare section{padding:8px 10px;border-top:1px solid var(--ed-hair,#dfd3c3)}
+#modal .r22FormatCompare section:last-child{border-top-color:var(--ed-sign,#963f2d);background:var(--ed-paper,#f8f3e9)}

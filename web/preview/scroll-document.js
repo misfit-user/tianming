@@ -143,6 +143,22 @@
     return diffs.length;
   }
 
+  // 仅修正现有导出校验器实报的顶层格式错误，不能作为通用 JSON 写入口。
+  function validFormatValue(field,value) {
+    if (value==null || !fields.safePart(field) || !fields.canPatch(field) || agent.isBlocked(field)) return false;
+    const report=app.validateImportedScenario({...sc(),[field]:value},{locate:true});
+    return !report.locations.some(issue=>issue.kind==='shape' && issue.field===field);
+  }
+  function restoreFormat(field,from,to,lease) {
+    requireCurrent(lease);
+    const live=sc();
+    if (!Object.hasOwn(live,field) || !Object.is(live[field],from) ||
+        !app.validateImportedScenario(live,{locate:true}).locations.some(issue=>issue.kind==='shape'&&issue.field===field) ||
+        !validFormatValue(field,to)) throw Error('这一栏或文件格式已变化，原文未改。请重新校验。');
+    TM.StartCompiler.assertData(to);
+    return app.commitScenarioEdit({[field]:to},'修复导出格式 · '+field,lease,{root:field});
+  }
+
   // 离线多段交办仅接收作者逐项指名的开卷文字。逐格走原始字段许可和差异校验，合为一笔历史。
   function commitNarrative(items,lease) {
     requireCurrent(lease);
@@ -369,5 +385,5 @@
       throw Error('没有收到完整、可审阅的单段拟文，原文未变。');
     return { plan:prepare(path, text), label, from, to:text, name, reason:'国师拟文 · 仅为候选，请核对史实和原文后决定。' };
   }
-  TM.ScrollDocument = { adapter, prepare, commit, commitFields, commitNarrative, commitOpening, readFile, download, prepareDownload, proposeModel, requireCurrent };
+  TM.ScrollDocument = { adapter, prepare, commit, commitFields, commitNarrative, commitOpening, validFormatValue, restoreFormat, readFile, download, prepareDownload, proposeModel, requireCurrent };
 })(window);

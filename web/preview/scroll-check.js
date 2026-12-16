@@ -6,6 +6,14 @@
   const targets={characters:1,factions:2,factionRelations:2,events:7,'military.initialTroops':6};
   const names={characters:'人物',factions:'势力',factionRelations:'势力关系',events:'事件',
     'military.initialTroops':'军队',id:'剧本编号',name:'剧本名'};
+  const formatFields={
+    characters:['人物名册','人物 · 名册','人物列表'],
+    factions:['势力名册','势力 · 名册','势力列表'],
+    events:['事件档案','事件 · 档案','事件列表，或按类别分组的事件档案'],
+    variables:['推演变量','推演规则 · 推演变量','变量列表，或按类别分组的变量档案'],
+    globalRules:['全局规则','推演规则 · 全局规则','一段规则正文，或规则列表'],
+    adminHierarchy:['行政登记','行政区划 · 行政登记','辖区列表，或按势力分组的行政档案']
+  };
   const fresh=sc=>sc.map?.source==='scenario-editor-reset-starter' && !Object.hasOwn(sc,'nativeStart');
   const value=v=>typeof v==='string'||typeof v==='number'?String(v):'';
   const clip=v=>value(v).slice(0,120);
@@ -158,8 +166,18 @@
     }
     return null;
   }
+  function formatIssues(report) {
+    return (report.locations||[]).map(issue=>{
+      const p=issue.kind==='shape'&&Object.hasOwn(formatFields,issue.field)?formatFields[issue.field]:null;
+      if (p) return {...issue,label:p[0],place:p[1],expected:p[2],repair:true};
+      if (issue.kind==='identity') return {...issue,label:'缺少可识别的剧本名称',place:'剧本总览 · 卷首',
+        guidance:'先在基础错误中补上剧本名，再回来下载。'};
+      return {...issue,label:locale.validation(issue.text),place:'当前文件',
+        guidance:'请从案卷库打开可读原稿；不会自动重建或覆盖正文。'};
+    });
+  }
   function create({btn,icon,E}) {
-    function review(sc,issues,report,start,canPlan,previous=null,canStage=false,resumingExport=false){
+    function review(sc,issues,report,start,canPlan,previous=null,canStage=false,resumingExport=false,{formats=[],formatFixed=''}={}){
       const errors=[],warnings=[],surface=[],rosterRows=[],rows=[],table=links.create(sc),roster=links.rosterChecks(sc);
       const rosterPaths=new Set(roster.map(problem=>problem.path));
       function add(item,list,field) {
@@ -203,11 +221,22 @@
         E(selected.primary.owner.name)+'的所属势力、'+E(selected.related.owner.name)+'的首领，两处都能用本卷现有编号核对。</p></div>'+
         btn('checkCluster','预览交办','fan','inkBtn','aria-describedby="r18CheckBatchNote"')+
         '<small id="r18CheckBatchNote">先定范围，不会发送或写入。</small></section>':'';
-      const change=previous?'<p class="note checkRecheck" role="status">已按当前正文重新校验。错误 '+previous.errors+' → '+counts.errors+
+      const formatSection=formats.length?'<section class="r22FormatSection" aria-labelledby="r22BlockedTitle">'+
+        '<h3 id="r22BlockedTitle" tabindex="-1">阻止下载的格式问题</h3><p>只处理有问题的栏目；不会清空原文，也不会新建或覆盖案卷。</p>'+
+        formats.map((row,i)=>{
+          const label='<span><b>'+E(row.label)+'</b><small>'+E(row.place)+(row.expected?' · 应为'+E(row.expected):'')+'</small>'+
+            (row.guidance?'<small>'+E(row.guidance)+'</small>':'')+'</span>';
+          return row.repair?btn('checkFormat:'+i,label+'<strong>恢复格式'+icon('right')+'</strong>','','checkRow r22FormatRow'):
+            '<div class="checkRow r22FormatRow">'+label+'</div>';
+        }).join('')+'</section>':'';
+      const change=previous?'<p class="note checkRecheck" role="status">'+
+        (formatFixed?'已处理「'+E(formatFixed)+'」。改动未入案卷库，可撤销。':'已按当前正文重新校验。')+
+        ' 错误 '+previous.errors+' → '+counts.errors+
         '，提示 '+previous.warnings+' → '+counts.warnings+'，名册冲突 '+previous.roster+' → '+counts.roster+'。本次校验没有保存正文。</p>':'';
-      const html='<div class="checkSummary '+(errors.length?'hasErrors':'')+'"><div><small class="supportKicker">工坊 · 朱批校样</small><b>'+
-        (errors.length?'先改会挡住制作的项':roster.length?'基础检查通过，还有关联待核对':'基础检查未见错误')+'</b><p>这是书卷的资料检查，不是实际开局测试。</p></div><dl><div><dt>基础错误</dt><dd>'+counts.errors+'</dd></div>'+
-        '<div><dt>提示</dt><dd>'+counts.warnings+'</dd></div><div><dt>名册冲突</dt><dd>'+counts.roster+'</dd></div></dl></div>'+change+batch+
+      const html='<div class="checkSummary '+(errors.length||formats.length?'hasErrors':'')+'"><div><small class="supportKicker">工坊 · 朱批校样</small><b>'+
+        (formats.length?'先修复阻止下载的格式':errors.length?'先改会挡住制作的项':roster.length?'基础检查通过，还有关联待核对':'基础检查未见错误')+'</b><p>这是书卷的资料检查，不是实际开局测试。</p></div><dl><div><dt>基础错误</dt><dd>'+counts.errors+'</dd></div>'+
+        (formats.length?'<div><dt>下载阻断</dt><dd>'+formats.length+'</dd></div>':'')+
+        '<div><dt>提示</dt><dd>'+counts.warnings+'</dd></div><div><dt>名册冲突</dt><dd>'+counts.roster+'</dd></div></dl></div>'+change+formatSection+batch+
         '<div class="checkBody"><div class="checkDocket'+(errors.length?'':' r18CheckSingle')+'">'+
         (errors.length?'<section class="checkPaper checkIssues"><h3>先处理会挡住开局的问题</h3>'+
           '<div class="checkErrors">'+errors.join('')+'</div></section>':'')+
@@ -224,7 +253,7 @@
          '。基础校验不等于实际开局通过。</p>'+
         (!selected&&task?'<details class="r18CheckMore"><summary>更多核对方式</summary>'+btn('checkPlan','整卷拟检查计划','fan','checkPlan','title="只带入要求，不会自动发送"')+'</details>':'')+'</div></div>'+
         '<div class="actions">'+btn('recheck','重新校验','undo','inkBtn')+btn('auditRefs','核对关联','search','inkBtn')+btn('audit','字段对照','scroll','inkBtn')+
-        btn('sandbox','预检开局','inspect',resumingExport||errors.length?'inkBtn':'vermilion',errors.length?'disabled':'')+
+        btn('sandbox','预检开局','inspect',resumingExport||errors.length||formats.length?'inkBtn':'vermilion',errors.length?'disabled':'')+
         (resumingExport?btn('checkResumeExport','回到导出','out','vermilion'):'')+'</div>';
       return {html,rows,task,counts,cluster:selected||null};
     }
@@ -285,5 +314,5 @@
     }
     return {guide,review,pair,detail};
   }
-  global.TM.ScrollCheck={create};
+  global.TM.ScrollCheck={create,formatIssues};
 })(window);

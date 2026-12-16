@@ -773,7 +773,7 @@
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
-  checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r18-desktop-review';
+  checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r22-format';
   root.append(checkExportCSS);
   const eventCSS=document.createElement('link');
   eventCSS.rel='stylesheet';eventCSS.href='scroll-event-desk.css?v=event-desk-1';
@@ -3195,6 +3195,7 @@
     }
     if (modal.classList.contains('docketImport') && importTicket?.from) return switcher(importTicket.from);
     if (modal.matches('.docketNewDesk,.docketCopyDesk') && shelfDraftBack) return switcher(shelfDraftBack);
+    if (modal.classList.contains('r22FormatFix')) return check();
     if (writer.active()) return writer.leave();
     if (relation && modal.classList.contains('linkDialog')) {
       const end=relation.end;
@@ -3204,7 +3205,7 @@
     } else close();
   }
   let exportTask = null, importTicket = null;
-  let exportIntent=null;
+  let exportIntent=null, formatTicket=null;
   const exportReturn=()=>exportIntent?.document===adapter.captureLease().document?exportIntent:null;
   function checkFromExport(){
     const asCopy=$('#exportVersion')?.value==='copy';
@@ -3224,7 +3225,7 @@
   function close() {
     inspector=difference=null;reader.clear();writer.clear();officeTicket=flagTicket=ruleTicket=null;
     exportTask = null;
-    auditSheet=checkSheet=null;adminMapStage=null;handoffTicket=null;
+    auditSheet=checkSheet=formatTicket=null;adminMapStage=null;handoffTicket=null;
     picker.clear(); enroll.clear();
     if (modal.open) modal.close();
     replacement = modelTarget = relation = adding = null;
@@ -3846,7 +3847,8 @@
   }
   const isBuiltIn=()=>!!window.TM.ScrollSources?.builtInId?.(sc().id);
   function exportPage(asCopy=isBuiltIn()) {
-    const report = app.validateImportedScenario(sc());
+    const report=app.validateImportedScenario(sc(),{locate:true});
+    const formats=window.TM.ScrollCheck.formatIssues(report);
     const large = !!(sc().mapData || recordsOf('map.regions') >= 100);
     const item=currentDocket(), revision=docketRevision(item);
     const bodySource=state.dirty || titledDraft() ? '包含当前未入库的正文' :
@@ -3864,9 +3866,10 @@
       (!stored?'<p class="r18Unstored">下载不等于保存到案卷库。'+(state.dirty?'当前正文修改会进入文件。':'当前没有已核实的存卷修订。')+'</p>':'')+
       '<p>格式通过不代表可正式开局；开局身份和名册请另做校验。</p>'+
       (prepare?'<p id="exportProgress" class="r18ExportProgress" role="status">大卷仅在点击「准备下载」后整理文件。</p>':'')+'</div>'+
-      ((report.errors.length||report.warnings.length)?'<details class="r18ExportMore"'+(!report.ok?' open':'')+'><summary>'+
-      E(report.ok?'查看 '+report.warnings.length+' 条格式提示':'查看阻止下载的格式问题')+'</summary>'+
-      [...report.errors,...report.warnings].map(text=>'<p class="issue">'+E(locale.validation(text))+'</p>').join('')+'</details>':'')+
+      (formats.length?'<div class="r22ExportBlocked"><b>还不能下载：</b>'+E(formats.map(row=>row.label).join('、'))+
+      '<p>去校验可逐项处理。切换导出用途不能跳过格式问题。</p></div>':'')+
+      (report.warnings.length?'<details class="r18ExportMore"><summary>查看 '+report.warnings.length+' 条格式提示</summary>'+
+      report.warnings.map(text=>'<p class="issue">'+E(locale.validation(text))+'</p>').join('')+'</details>':'')+
       '<details class="r18ExportMore"><summary>文件详情与备份方式</summary>'+
       (sc().id!=null?'<p>当前编号：<code>'+E(sc().id)+'</code></p>':'')+
       (docketTitle()!==titleOf(sc())?'<p>案卷名「'+E(docketTitle())+'」不改变文件内的剧本名。</p>':'')+
@@ -3998,12 +4001,96 @@
     updateTaskBar(true);box.focus({preventScroll:true});
   }
   const canStageCheck=()=>typeof openValidationHandoff==='function';
-  function check(prior=null) {
-    const issues=app.validateScenario();
-    const page=checkView.review(sc(),issues,app.buildRuntimeFieldAudit(),startSummary(sc()),canPlanCheck(),prior,canStageCheck(),!!exportReturn());
-    checkSheet={lease:adapter.captureLease(),rows:page.rows,task:page.task,counts:page.counts,cluster:page.cluster,detail:-1};
+  function check(prior=null,formatFixed='') {
+    formatTicket=null;
+    const issues=app.validateScenario(),formats=window.TM.ScrollCheck.formatIssues(app.validateImportedScenario(sc(),{locate:true}));
+    const page=checkView.review(sc(),issues,app.buildRuntimeFieldAudit(),startSummary(sc()),canPlanCheck(),prior,canStageCheck(),!!exportReturn(),{formats,formatFixed});
+    checkSheet={lease:adapter.captureLease(),rows:page.rows,task:page.task,counts:page.counts,cluster:page.cluster,formats,detail:-1};
     dialog('校验剧本',page.html,'checkDialog r18Check');
-    if (prior) $('#modal [data-act="recheck"]')?.focus({preventScroll:true});
+    if (formats.length) $('#r22BlockedTitle')?.focus({preventScroll:true});
+    else if (formatFixed) $('#modal [data-act="checkResumeExport"]')?.focus({preventScroll:true});
+    else if (prior) $('#modal [data-act="recheck"]')?.focus({preventScroll:true});
+  }
+  // 首选同卷的有效原稿，不加载其它案卷。手动恢复只解析一栏，而不是把作者要求当模型输入。
+  function openFormatFix(i) {
+    const row=checkSheet?.formats[i];
+    if (!row?.repair) return;
+    scrollDoc.requireCurrent(checkSheet.lease);
+    const from=val(row.field), base=state.original;
+    const known=typeof sc().id==='string'&&sc().id&&sc().id===base?.id ? fields.at(base,row.field) : undefined;
+    formatTicket={row,from,lease:checkSheet.lease,known:scrollDoc.validFormatValue(row.field,known)?known:undefined,
+      manual:'',kind:row.field==='globalRules'?'text':'json',candidate:undefined};
+    renderFormatFix();
+  }
+  function currentFormatFix() {
+    if (!formatTicket || !modal.classList.contains('r22FormatFix')) return null;
+    scrollDoc.requireCurrent(formatTicket.lease);
+    if (!Object.is(val(formatTicket.row.field),formatTicket.from)) throw Error('这栏原文已变化，请从校验重新打开。');
+    return formatTicket;
+  }
+  function formatSummary(v) {
+    if (Array.isArray(v)) {
+      const names=v.slice(0,3).map(x=>typeof x==='string'?x:scalar(x?.name??x?.title)).filter(Boolean);
+      return '列表 · '+v.length+' 条'+(names.length?' · '+names.map(k=>k.slice(0,42)).join('、'):'');
+    }
+    if (v && typeof v==='object') {
+      const keys=[];
+      for(const key in v) if(Object.hasOwn(v,key)) {keys.push(key);if(keys.length===4)break;}
+      return keys.length?'分组资料 · '+keys.slice(0,3).map(k=>locale.bucket(k,0)).join('、')+(keys.length>3?'等':''):'空的分组资料';
+    }
+    if (typeof v==='string') return '文字 · '+(v.slice(0,170)||'空白')+(v.length>170?'…':'');
+    if (typeof v==='boolean') return '是非值 · '+(v?'是':'否');
+    return typeof v==='number'?'数字 · '+String(v):'空值';
+  }
+  function renderFormatFix() {
+    const f=formatTicket;if(!f)return;
+    const {row,from,known}=f, rules=row.field==='globalRules';
+    dialog('恢复这一栏的格式','<div class="r22FormatLead"><small>'+E(row.place)+'</small><h3>'+E(row.label)+'</h3>'+
+      '<p>应为'+E(row.expected)+'。当前是'+E(formatSummary(from))+'。</p></div>'+
+      (known!==undefined?'<div class="r22KnownSource"><div><b>取回本卷原有资料</b><p>'+E(formatSummary(known))+'</p>'+
+      '<small>来自本卷打开或上次保存时的版本，只取这一栏。</small></div>'+
+      btn('formatUseKnown','预览取回','right','vermilion','autofocus')+'</div>':'<p class="r22FormatNote">本卷没有可取回的有效原稿。请从自己的源文件找出这一栏；这里不会用空列表代替原文。</p>')+
+      '<details class="r22ManualFormat"'+(known===undefined||f.manual?' open':'')+'><summary>自行提供这一栏的原稿</summary>'+
+      (rules?'<label class="field">原稿形式<select id="formatInputKind"><option value="text">整段规则正文</option>'+
+      '<option value="json"'+(f.kind==='json'?' selected':'')+'>规则列表（JSON）</option></select></label>':'')+
+      '<label class="field">此栏原稿<textarea id="formatInput" spellcheck="false" rows="6" aria-describedby="formatInputHint">'+E(f.manual)+'</textarea></label>'+
+      '<p id="formatInputHint">只粘贴这一栏的内容，不要粘贴整个剧本文件。预览不会写入。</p>'+
+      btn('formatUseManual','核对原稿','inspect','inkBtn')+'</details>'+
+      '<div class="actions">'+btn('check','返回校验','back','inkBtn')+'</div>','r22FormatFix');
+  }
+  function reviewFormatFix(useKnown) {
+    const f=currentFormatFix();if(!f)return;
+    const raw=f.manual=$('#formatInput')?.value||'';
+    const kind=f.kind=$('#formatInputKind')?.value||'json';
+    let replacement=f.known;
+    if (!useKnown) {
+      if (!raw.trim()) throw Error('请先提供这一栏的原稿，原文未改。');
+      if (raw.length>2*1024*1024) throw Error('这段原稿太长，请只复制这一栏；原文未改。');
+      if (kind==='text' && f.row.field==='globalRules') replacement=raw;
+      else try { replacement=JSON.parse(raw); } catch (_) { throw Error('没有读到完整的 JSON 列表或档案；请核对括号和引号。原文未改。'); }
+      if (replacement && typeof replacement==='object' && !Array.isArray(replacement) &&
+          Object.hasOwn(replacement,'id') && Object.hasOwn(replacement,'name') &&
+          (Object.hasOwn(replacement,'characters') || Object.hasOwn(replacement,'factions')))
+        throw Error('这看起来是整个剧本。请只粘贴要修正的这一栏；原文未改。');
+    }
+    if (!scrollDoc.validFormatValue(f.row.field,replacement)) throw Error('这一栏应为'+f.row.expected+'，原文未改。');
+    window.TM.StartCompiler.assertData(replacement);
+    f.candidate=replacement;
+    dialog('核对格式修复','<div class="r22FormatLead"><small>'+E(f.row.place)+'</small><h3>'+E(f.row.label)+'</h3>'+
+      '<p>来源：'+(useKnown?'本卷原有资料':'你提供的原稿')+'。这一步尚未写入。</p></div>'+
+      '<div class="r22FormatCompare"><section><small>当前内容</small><p>'+E(formatSummary(f.from))+'</p></section>'+
+      '<section><small>修复后</small><p>'+E(formatSummary(replacement))+'</p></section></div>'+
+      '<p class="r22FormatNote">仅替换这一栏，不自动改动关联栏目或保存到案卷库。格式通过不等于实际开局通过。</p>'+
+      '<div class="actions">'+btn('formatBack','返回修改','back','inkBtn','autofocus')+
+      btn('formatApply','应用到正文','check','vermilion')+'</div>','r22FormatFix r22FormatProof');
+  }
+  function applyFormatFix() {
+    const f=currentFormatFix();if(!f||f.candidate===undefined||!modal.classList.contains('r22FormatProof'))return;
+    scrollDoc.restoreFormat(f.row.field,f.from,f.candidate,f.lease);
+    const prior=checkSheet?.counts;
+    formatTicket=null;
+    render(captureView());
+    return check(prior,f.row.label);
   }
   function checkDetail(i) {
     if (!checkSheet?.rows[i]) return;
@@ -4488,6 +4575,11 @@
       case 'checkCluster': return openCheckCluster();
       case 'prepareExport': return prepareExport();
       case 'checkFromExport': return checkFromExport();
+      case 'checkFormat': return openFormatFix(i);
+      case 'formatUseKnown': return reviewFormatFix(true);
+      case 'formatUseManual': return reviewFormatFix(false);
+      case 'formatBack': if(currentFormatFix())return renderFormatFix(); break;
+      case 'formatApply': return applyFormatFix();
       case 'checkResumeExport': return finishExportCheck();
       case 'saveFromExport': return saveFromExport();
       case 'checkCounsel': return checkCounsel(i);

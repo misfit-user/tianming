@@ -21875,15 +21875,26 @@
   // Pre-import validation. Stops broken / clearly non-scenario JSON from
   // clobbering the working draft. Returns { ok, errors[], warnings[] }; the
   // caller decides whether to force-load on validation failure.
-  function validateImportedScenario(parsed) {
+  function validateImportedScenario(parsed, options) {
     var errors = [];
     var warnings = [];
+    // 原导入、导出与开局调用的返回结构不变。工坊可选附带机器可定位的字段，不从中文错误反推。
+    var locations = options && options.locate === true ? [] : null;
+    function problem(text, field, kind) {
+      errors.push(text);
+      if (locations) locations.push({ text: text, field: field, kind: kind });
+    }
+    function result() {
+      var report = { ok: errors.length === 0, errors: errors, warnings: warnings };
+      if (locations) report.locations = locations;
+      return report;
+    }
     if (!isObject(parsed)) {
-      errors.push('顶层不是对象（' + (Array.isArray(parsed) ? '数组' : typeof parsed) + '）');
-      return { ok: false, errors: errors, warnings: warnings };
+      problem('顶层不是对象（' + (Array.isArray(parsed) ? '数组' : typeof parsed) + '）', null, 'file');
+      return result();
     }
     if (!parsed.name && !parsed.id) {
-      errors.push('缺少 name 或 id，无法识别为剧本');
+      problem('缺少 name 或 id，无法识别为剧本', 'name', 'identity');
     } else if (!parsed.name) {
       warnings.push('缺少 name 字段，列表里会显示为「未命名」');
     } else if (!parsed.id) {
@@ -21893,26 +21904,26 @@
       warnings.push('既无 characters 也无 factions，正式运行时会缺人物势力');
     }
     if (parsed.characters != null && !Array.isArray(parsed.characters)) {
-      errors.push('characters 不是数组（' + typeof parsed.characters + '）');
+      problem('characters 不是数组（' + typeof parsed.characters + '）', 'characters', 'shape');
     }
     if (parsed.factions != null && !Array.isArray(parsed.factions)) {
-      errors.push('factions 不是数组（' + typeof parsed.factions + '）');
+      problem('factions 不是数组（' + typeof parsed.factions + '）', 'factions', 'shape');
     }
     // events 支持两种形态:扁平数组·或按类目分组的对象(官方剧本 buildCategorizedEvents 返回 {historical:[...],upcoming:[...]} 等)·二者皆游戏可载·勿误判为错。
     if (parsed.events != null && !Array.isArray(parsed.events) && !isObject(parsed.events)) {
-      errors.push('events 既不是数组也不是对象（' + typeof parsed.events + '）');
+      problem('events 既不是数组也不是对象（' + typeof parsed.events + '）', 'events', 'shape');
     }
     // Polymorphic-shape fields: warn (not error) if the shape is unusual.
     if (parsed.variables != null && !Array.isArray(parsed.variables) && !isObject(parsed.variables)) {
-      errors.push('variables 既不是数组也不是对象（' + typeof parsed.variables + '）');
+      problem('variables 既不是数组也不是对象（' + typeof parsed.variables + '）', 'variables', 'shape');
     }
     if (parsed.globalRules != null && typeof parsed.globalRules !== 'string' && !Array.isArray(parsed.globalRules)) {
-      errors.push('globalRules 既不是字符串也不是数组（' + typeof parsed.globalRules + '）');
+      problem('globalRules 既不是字符串也不是数组（' + typeof parsed.globalRules + '）', 'globalRules', 'shape');
     }
     if (parsed.adminHierarchy != null && !isObject(parsed.adminHierarchy) && !Array.isArray(parsed.adminHierarchy)) {
-      errors.push('adminHierarchy 既不是对象也不是数组（' + typeof parsed.adminHierarchy + '）');
+      problem('adminHierarchy 既不是对象也不是数组（' + typeof parsed.adminHierarchy + '）', 'adminHierarchy', 'shape');
     }
-    return { ok: errors.length === 0, errors: errors, warnings: warnings };
+    return result();
   }
 
   // 修崩溃：数据包加载失败时 state.modules 可能为空，导入/载入直接 state.modules[0].id 解引用会崩。

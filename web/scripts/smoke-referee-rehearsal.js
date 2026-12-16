@@ -96,6 +96,14 @@ function appointmentPreflight(){
   delete post.holderId;delete post.holder;
   post.actualHolders=[{characterId:g.playerCharacterId,appointmentId:'fixture:original-tenure'}];
   pure('scope-and-vacancy');
+  const other=structuredClone(post);
+  other.id='fixture-second-office';other.name='合成兼任';other.actualHolders[0].appointmentId='fixture:second-tenure';
+  c.fa.officeTree[0].positions.push(other);
+  pure('ambiguous-authority');
+  other.actualHolders[0].enabled=false;pure('scope-and-vacancy');
+  delete other.actualHolders[0].enabled;
+  other.id=post.id;pure('no-proven-authority');
+  assert.equal(c.fa.officeTree[0].positions.pop(),other);
   delete post.actualHolders[0].appointmentId;pure('no-proven-authority');
   post.actualHolders[0].appointmentId='fixture:original-tenure';
   const holder=post.actualHolders[0],player=g.chars.find(ch=>ch.id===g.playerCharacterId);

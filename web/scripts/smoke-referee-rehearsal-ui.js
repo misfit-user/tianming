@@ -74,6 +74,17 @@ async function transportAndSettings(){
   dismissed.close('dismiss');
   await dismissed.opts.actions[0].onclick({close:dismissed.close});
   assert.equal(advances,0,'a fading, already closed confirmation never opens a transaction');
+  appointment='ambiguous-authority';open(game);
+  const unclear=sheets.at(-1);
+  assert.match(find(unclear.opts.content,x=>x.tag==='p').at(-1).textContent,/不止一项有效.*不能确定.*不任命/);
+  const verify=find(unclear.opts.content,x=>x.tag==='button')[0];
+  assert.equal(verify.textContent,'重新核对本位');
+  appointment='no-proven-vacancy';
+  verify.props.onclick();verify.props.onclick();
+  assert.equal(unclear.why,'recheck');assert.equal(advances,0);
+  const clear=sheets.at(-1);
+  assert.match(find(clear.opts.content,x=>x.tag==='p').at(-1).textContent,/未查到辖内适用的正式空缺/);
+  clear.close('dismiss');
   appointment='scope-and-vacancy';custodyReview=true;open(game);
   const oldView=sheets.at(-1);
   assert.match(find(oldView.opts.content,x=>x.tag==='p').at(-1).textContent,/有你可处置/);

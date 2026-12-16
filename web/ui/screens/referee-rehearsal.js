@@ -42,7 +42,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,waitingNote,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,progressNote,waitingNote,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
   const onCommitted=()=>{
@@ -56,15 +56,27 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
     }[kind]||'';
     if(!invalidated&&restoredText&&waitingNote&&report&&!report.closing)waitingNote.textContent=restoredText;
   };
+  const onProgress=stage=>{
+    if(invalidated||stopAsked||!progressNote||!dialog||dialog.closing)return;
+    const text={
+      judge:'裁判正在逐案核对。',
+      chronicle:'史官正在按原回执编排试录。',
+      settling:'史官编次已核对，等待原结算与双槽存档确认。'
+    };
+    if(Object.hasOwn(text,stage))progressNote.textContent=text[stage];
+  };
   const screen=()=>{
     const stop=h('button',{type:'button',onclick:()=>{
-      if(!invalidated&&!dialog?.closing&&!stopAsked&&port.cancel(prep.ticket)){
+      if(!invalidated&&progressNote&&!dialog?.closing&&!stopAsked&&port.cancel(prep.ticket)){
         stopAsked=true;stop.disabled=true;
-        note.textContent='已请求停止。若存盘已经发出，只能等原存档核对，不能重新办理。';
+        progressNote.textContent='已请求停止。若存盘已经发出，只能等原存档核对，不能重新办理。';
       }
     }},'请求停止');
-    const note=h('p','正在按原账核对并编排试录。');
-    dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:h('div',note,stop),closable:false});
+    progressNote=h('p',{role:'status'},'等待原回合开办。');
+    const progress=h('div',progressNote,stop);
+    dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:progress,closable:false,onClosing:()=>{
+      replaceChildren(progressNote);progressNote=null;replaceChildren(progress);
+    }});
     return dialog;
   };
   const confirm=juan({title:'离线裁判预演',note:'隔离本卷 · 本回合',content:body,onClosing:()=>{
@@ -74,7 +86,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
     actions:prep.ready?[{label:'确认预演本回合',onclick:async({close})=>{
       if(confirmed||invalidated||confirm.closing)return;
       confirmed=true;close('ok');screen();
-      const r=await port.advance(prep.ticket,{onCommitted,onRestored}).catch(()=>({state:'blocked'}));
+      const r=await port.advance(prep.ticket,{onCommitted,onRestored,onProgress}).catch(()=>({state:'blocked'}));
       dialog.close('done');
       if(invalidated||r.sameView!==true){stopListening();return;}
       const text={

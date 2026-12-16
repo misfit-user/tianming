@@ -208,6 +208,7 @@
           throw message('AI_STALE_WORLD','原案或可见范围改变，本次不再发送历史回执');
       }
       beforeWire();
+      ref.offline?.progress?.(expected ? 'chronicle' : 'judge');
       const reply = ref.offline ? await ref.offline.model(conv,opts) :
         await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire});
       if(reply?.error?.code!=='stale-world')beforeWire();
@@ -243,6 +244,7 @@
     tag.result = ctx.results.aiResult;
     tag.rows = summary.rows;
     tag.publicRefs = [];
+    ref.offline?.progress?.('settling');
     return ctx;
   }
   function attested(ctx) {

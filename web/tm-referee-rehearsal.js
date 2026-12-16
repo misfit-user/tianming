@@ -125,7 +125,7 @@
     try{custodyReview=R.Custody?.needsReview()===true;}catch(_){/* no reminder if the current viewer cannot be confirmed */}
     return {...st,ticket,appointment,custodyReview};
   }
-  async function run(ticket,{onCommitted,onRestored}={}){
+  async function run(ticket,{onCommitted,onRestored,onProgress}={}){
     const check=turnLeases.get(ticket);turnLeases.delete(ticket);
     const s=check?.session;
     if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
@@ -135,7 +135,7 @@
     // Use the requested turn only before entering inference. The canonical
     // commit advances that turn, so the in-transaction view lease stays separate.
     const currentStart=()=>busy===job&&!controller.signal.aborted&&same(s)&&s.g.turn===turn;
-    let stopNotice=false,restoredView=false;
+    let stopNotice=false,restoredView=false,progressStage=-1;
     try{
       if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!currentStart())
         return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
@@ -148,6 +148,13 @@
           return waitReply(()=>reply(conv,opt),controller.signal);
         },
         valid:()=>same(s),
+        progress:stage=>{
+          const n=['judge','chronicle','settling'].indexOf(stage);
+          if(n!==progressStage+1||!currentStart())return;
+          progressStage=n;
+          // Presentation is never part of the commit or cancellation decision.
+          try{onProgress?.(stage);}catch(_){/* no visible progress if the UI port fails */}
+        },
         committed:()=>{
           if(stopNotice||!same(s)||s.g.turn!==turn+1)return;
           s.pendingCommit=false;stopNotice=true;onCommitted?.(s.g.turn);

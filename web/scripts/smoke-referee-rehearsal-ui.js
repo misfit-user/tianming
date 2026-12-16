@@ -58,11 +58,11 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
+  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,onPhase,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
   const ticket={};
   const game={on,refereeTrial:{
     isWorld:()=>visible,request:()=>{requests++;return {ready,ticket,appointment,custodyReview,draftKinds};},
-    advance(t,{onCommitted,onRestored}){assert.equal(t,ticket);onDisk=onCommitted;onRestore=onRestored;advances++;return new Promise(r=>{resolve=r;});},
+    advance(t,{onCommitted,onRestored,onProgress}){assert.equal(t,ticket);onDisk=onCommitted;onRestore=onRestored;onPhase=onProgress;advances++;return new Promise(r=>{resolve=r;});},
     cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
@@ -114,11 +114,18 @@ async function transportAndSettings(){
   assert.equal(advances,1);
   const progress=sheets.at(-1);
   const stop=find(progress.opts.content,x=>x.tag==='button')[0];
-  stop.props.onclick();stop.props.onclick();assert.equal(cancels,1);
   const note=find(progress.opts.content,x=>x.tag==='p')[0];
-  assert.match(note.textContent,/只能等原存档核对/);
+  assert.equal(note.props.role,'status');
+  assert.match(note.textContent,/等待原回合/);
+  onPhase('judge');assert.match(note.textContent,/逐案核对/);
+  onPhase('secret-synthetic-contents');assert.doesNotMatch(note.textContent,/synthetic/);
+  onPhase('chronicle');assert.match(note.textContent,/史官正在/);
+  onPhase('settling');assert.match(note.textContent,/等待原结算与双槽存档确认/);
+  stop.props.onclick();stop.props.onclick();assert.equal(cancels,1);
+  onPhase('settling');assert.match(note.textContent,/只能等原存档核对/);
   emit('view:changed');
   assert.equal(progress.why,'changed');
+  onPhase('judge');assert.equal(note.textContent,'');
   stop.props.onclick();assert.equal(cancels,1,'a closed progress sheet no longer has a stop control');
   resolve({ok:true,state:'committed',sameView:true});await done;
   assert.equal(progress,sheets.at(-1),'a new viewer does not receive the old success sheet');
@@ -129,6 +136,7 @@ async function transportAndSettings(){
   assert.equal(result.opts.title,'预演回报');
   assert.match(result.opts.content.textContent,/不得再办同一回合/);
   const noReplay=advances,sheetCount=sheets.length;
+  onPhase('settling');assert.match(result.opts.content.textContent,/不得再办同一回合/);
   onDisk(2);
   assert.match(result.opts.content.textContent,/双槽存档已核对确认.*无需重办/);
   assert.equal(advances,noReplay);assert.equal(sheets.length,sheetCount);

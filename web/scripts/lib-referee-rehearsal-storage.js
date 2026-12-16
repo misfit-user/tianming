@@ -155,7 +155,6 @@ async function isolatedArchive(){
   for(const k of keys)worldBooks.storage.setItem(k,'ordinary:'+k);
   let concurrent;
   if(phase==='after-bind')concurrent=await ownSave(sameOrigin,8);
-  else w.hook(async(_cv,_opt,n)=>{if(n===1)concurrent=await ownSave(sameOrigin,8);});
   const vault=w.c.TM.Endturn.RecoveryVault;
   assert(!vault.enabled());assert(!await vault.clear());assert(!vault.setEnabled(true));
   w.c.TM.Endturn.ResponseRecovery.clear();
@@ -163,8 +162,18 @@ async function isolatedArchive(){
   assert.throws(()=>w.c.TM.TurnRecorder.replay({}),/离线预演/);
   const journal=w.R.Journal.writer({fingerprint:'trial',world:'trial'});
   await journal.save({entries:[{synthetic:true}]});
-  const result=await w.B.run(w.B.request().ticket);
+  const stages=[];
+  w.hook(async(_conv,opts,n)=>{
+   assert.equal(stages.at(-1),opts.id==='referee-chronicle'?'chronicle':'judge');
+   if(phase==='during-offline-model'&&n===1)concurrent=await ownSave(sameOrigin,8);
+  });
+  const result=await w.B.run(w.B.request().ticket,{onProgress:stage=>{
+   stages.push(stage);
+   if(stage==='judge')throw Error('fixture progress presenter failed');
+  }});
   assert.equal(result.state,'committed',w.errors.join('\n'));
+  assert(w.asks()>3,'multiple judge calls still announce the stage once');
+  assert.deepEqual(stages,['judge','chronicle','settling']);
   assert.equal(w.game.turn,2);assert.equal(w.online(),0);
   const standard=worldBooks.backings.get('tianming_snapshots');
   const privateSnapshots=worldBooks.backings.get('tianming_snapshots_referee_'+id);
@@ -210,13 +219,17 @@ async function cancelled(){
   logs.setItem('tm_endturn_failures',JSON.stringify([{turn:7,message:'normal fixture'}]));
   let signal,unblock;const asked=new Promise(r=>{signal=r;});const slow=new Promise(r=>{unblock=r;});
   w.hook(async(_c,o)=>{if(o.id===protocol){signal();await slow;}});
-  const outcome=B.run(B.request().ticket);await asked;
+  const stages=[];
+  const outcome=B.run(B.request().ticket,{onProgress:stage=>stages.push(stage)});await asked;
+  const expected=protocol==='referee-turn'?['judge']:['judge','chronicle'];
+  assert.deepEqual(stages,expected);
   if(kind==='stop')assert(B.stop());else B.retire();
   let timeout;const deadline=new Promise(res=>{timeout=setTimeout(()=>res({state:'still busy'}),1000);});
   assert.equal((await Promise.race([outcome,deadline])).state,'rolled-back',w.errors.join('\n'));clearTimeout(timeout);
   assert.equal(game.turn,1);assert.equal(c.GM,game);assert.equal(c.P,oldP);assert.equal(c.GM.busy,false);assert(c._tmLoadGen>gen);
   assert(B.isWorld());assert(!B.state().ready);assert.equal(w.online(),0);assert.equal(await db.api.load('autosave'),null);
   unblock();await tick();assert.equal(await db.api.load('autosave'),null);assert.equal(game.turn,1);
+  assert.deepEqual(stages,expected,'a late or stopped answer never reports verified history or settlement');
   assert.deepEqual(JSON.parse(logs.getItem('tm_endturn_failures')),[{turn:7,message:'normal fixture'}]);
   assert.equal(JSON.parse(logs.getItem('tm_referee_'+id+'_tm_endturn_failures')).length,1);
  }

@@ -401,7 +401,7 @@
       const old=active;if(selected)cursors.set(old.reply,selected);active=null;selected='';raw=false;lastKey='';parts=[];goalMemo=null;delete sheet.dataset.r10Review;
       if(surface){surface.hidden=true;surface.querySelector('.r10ReviewIndex').replaceChildren();surface.querySelector('.r10ReviewValues').replaceChildren();}
       getPanel()?.removeAttribute('data-r10-tray-open');
-      entry?.setAttribute('aria-expanded','false');
+      updateEntry(state());
       if(focus) requestAnimationFrame(()=>{
         const ui=state(),target=valid(ui,old.reply)&&entry?.isConnected?entry:
           (old.hold?.isConnected && !old.hold.disabled && !old.hold.hidden ? old.hold : ui?.els?.req);
@@ -419,13 +419,13 @@
     function start(button) {
       const ui=state(),reply=ui?._reply;
       if(!valid(ui,reply) || shown!==reply || button!==entry)return;
-      if(active){close(true);return;}
+      if(active){surface.querySelector('h3').focus({preventScroll:true});return;}
       if (ui._diffFilter && ui._diffFilter!=='all') ui.els.diff.querySelector('.ch-flt[data-flt="all"]')?.click();
       annotate(ui.els.diff,ui);
       if(!surface) {
         surface=make('section','r10ReviewTray');surface.id='r10-review';surface.hidden=true;
         surface.setAttribute('aria-labelledby','r10-review-title');
-        surface.innerHTML='<header class="r10ReviewHeader"><div><small>当前卷 · 国师拟稿</small><h3 id="r10-review-title" tabindex="-1">审阅改动</h3></div><p class="r10ReviewCount" aria-live="polite"></p><button type="button" class="r10ReviewBack">收起审改台</button></header><details class="r14ReviewGoals" hidden><summary></summary><ul></ul></details><div class="r10ReviewMain"><div class="r10ReviewIndex" aria-label="待审项目"></div><section class="r10ReviewValues" aria-label="原稿与拟稿"></section></div><footer class="r10ReviewFoot"><div class="r14ReviewOutcome"><p class="r10ReviewStatus" role="status"></p><button type="button" class="r14ReviewRepair" hidden></button></div><button type="button" class="r10ReviewDiscard">放弃本轮草稿</button><button type="button" class="r10ReviewApply"></button></footer>';
+        surface.innerHTML='<header class="r10ReviewHeader"><h3 id="r10-review-title" tabindex="-1">审改</h3><p class="r10ReviewCount" aria-live="polite"></p><button type="button" class="r10ReviewBack" title="收起审改台（Esc）" aria-label="收起审改台">收起</button></header><div class="r10ReviewMain"><div class="r10ReviewIndex" aria-label="待审项目"></div><div class="r15ReviewCanvas"><section class="r10ReviewValues" aria-label="原稿与拟稿"></section><details class="r14ReviewGoals" hidden><summary></summary><ul></ul></details></div></div><footer class="r10ReviewFoot"><div class="r14ReviewOutcome"><p class="r10ReviewStatus" role="status"></p><button type="button" class="r14ReviewRepair" hidden></button></div><button type="button" class="r10ReviewDiscard">放弃本轮草稿</button><button type="button" class="r10ReviewApply"></button></footer>';
         surface.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}});
         surface.querySelector('.r10ReviewBack').onclick=()=>close(true);
         surface.querySelector('.r14ReviewRepair').onclick=()=>{
@@ -454,17 +454,36 @@
       active={reply,draft:ui.draft,owner:ui._draftOwner,diffs:ui._lastDiffs,hold};
       selected=cursors.get(reply)||'';surface.querySelector('.r14ReviewGoals').open=false;surface.hidden=false;sheet.dataset.r10Review='open';
       getPanel()?.setAttribute('data-r10-tray-open','');
-      button.setAttribute('aria-expanded','true');
+      updateEntry(ui);
+      surface.querySelector('.r15ReviewCanvas').scrollTop=0;
       render();
       surface.querySelector('h3').focus({preventScroll:true});
     }
     const trimmed=x=>String(x||'').trim();
+    const word=(key,root=false)=>Object.hasOwn(words,key)?words[key]:locale.field(key,{root});
+    function reviewCaption(ui,ds){
+      const p=String(ds[0]?.path??'').replace(/\[(\d+)\]/g,'.$1').split('.').filter(Boolean);
+      const path=p.map((k,i)=>word(k,i===0));
+      const leaf=path.at(-1)||'正文', parents=path.slice(0,-1);
+      // 用卷内原名作为上下文；数字位置只有在没有名称时才出现在卷目路径里。
+      const fieldApi=global.TM.ScrollFields;
+      for(let i=p.length-1;i>0;i--){
+        if(!/^\d+$/.test(p[i])||!fieldApi||!p.slice(0,i+1).every(fieldApi.safePart)) continue;
+        const prefix=p.slice(0,i+1).join('.');
+        const before=fieldApi.at(ui.baseScenario,prefix),after=fieldApi.at(ui.draft,prefix);
+        const row=ds[0].type==='added'&&i===p.length-1?after:before||after;
+        const named=row&&[row.name,row.title,row.displayName,row.label].find(s=>typeof s==='string'&&s.trim());
+        if(!named)continue;
+        const context=[...path.slice(0,i),...parents.slice(i+1)].join(' / ');
+        return {label:named.slice(0,90)+(i===p.length-1?'':' · '+leaf),context};
+      }
+      return {label:leaf,context:parents.join(' / ')};
+    }
     function rows(ui) {
       const result=[], seen=new Set();
       for (const group of ui.els.diff.querySelectorAll('.tm-aa-diff-group')) {
-        const bucket=trimmed(group.querySelector('.tm-aa-diff-head b')?.textContent)||'改动',bucketKey=group.dataset.group;
+        const bucketKey=group.dataset.group,bucket=word(bucketKey,true)||'改动';
         for(const row of group.querySelectorAll('.ch-ent')){
-          const label=trimmed(row.querySelector('.ch-name')?.textContent)||bucket;
           const warning=trimmed(row.querySelector('.ch-unc')?.textContent);
           const buttons=[...row.querySelectorAll('.ch-field .hunk-tog')].filter(b=>!b.closest('.gs-pair-source'));
           if(!buttons.length && row.firstElementChild?.matches('.hunk-tog'))buttons.push(row.firstElementChild);
@@ -474,8 +493,8 @@
             const ds=key.split(',').map(i=>ui._lastDiffs[Number(i)]);
             if(ds.some(d=>!d))continue;
             seen.add(key);
-            const field=trimmed(button.closest('.ch-field')?.querySelector('.cf-k')?.textContent);
-            result.push({key,bucket,bucketKey,label:field&&field!==label?label+' · '+field:label,warning,ds});
+            const caption=reviewCaption(ui,ds);
+            result.push({key,bucket,bucketKey,warning,ds,...caption});
           }
         }
       }
@@ -504,7 +523,7 @@
           if(typeof x==='object')return '结构 · '+Object.keys(x).length+' 项';
           return String(x);
         };
-        return keys.slice(0,28).map(k=>k+'：'+describe(v[k])).join('\n')+
+        return keys.slice(0,28).map(k=>word(k)+'：'+describe(v[k])).join('\n')+
           (keys.length>28?'\n…（可展开原值）':'')|| (Array.isArray(v)?'（空列表）':'（空结构）');
       }
       // JSON 是同一已经存在的前/后值；详览处理真实值，不再请求模型也不变更草稿。
@@ -547,7 +566,7 @@
       heading.append(legend);section.append(heading);
       for(let i=0;i<comparisons.length;i++) {
         const {d,display,diff}=comparisons[i];
-        if(piece.ds.length>1)section.append(make('small','',String(d.path).split('.').at(-1)));
+        if(piece.ds.length>1)section.append(make('small','r15ReviewValueField',word(String(d.path).split('.').at(-1))));
         const pre=make('pre','',display[side]),runs=diff?.[side];
         if(runs?.some(r=>r.changed) && runs.map(r=>r.text).join('')===display[side]) {
           const ink=document.createDocumentFragment(),changed=[];
@@ -635,7 +654,10 @@
       const values=surface.querySelector('.r10ReviewValues'),piece=parts.find(p=>p.key===selected);
       if(!piece){values.replaceChildren(make('p','','暂无可核对的项目。返回会话后可用原审阅。'));return;}
       const title=make('div','r10ReviewField');
-      title.append(make('strong','',piece.label),make('span','',piece.ds.map(d=>d.path).join(' / ')));
+      const heading=make('div','r15ReviewWhere');
+      if(piece.context)heading.append(make('span','r15ReviewLocation',piece.context));
+      heading.append(make('strong','',piece.label));
+      title.append(heading);
       if(parts.length===1){
         const single=make('label','r10ReviewOne');const check=make('input','');check.type='checkbox';check.dataset.r10Focus='single:'+piece.key;
         const ui=state(),picked=piece.ds.filter(d=>!ui._diffRejected?.has(d.__idx)).length;
@@ -668,8 +690,13 @@
       const pair=make('div','r10ReviewPair'),comparisons=piece.ds.map(describeDifference);
       const hints=[...new Set(comparisons.map(row=>row.hint).filter(Boolean))];
       pair.append(valueRows(piece,comparisons,'原稿','before'),valueRows(piece,comparisons,'拟稿','after'));
+      const tech=make('details','r15ReviewTechnical');
+      tech.append(make('summary','','字段详情'));
+      const list=make('ul','');
+      for(const d of piece.ds){const li=make('li','');li.append(make('code','',String(d.path)));list.append(li);}
+      tech.append(list);
       values.replaceChildren(title,...(piece.warning?[make('p','r10ReviewWarn',piece.warning)]:[]),
-        ...hints.map(hint=>make('p','r12ReviewDiffNotice',hint)),pair);
+        pair,...hints.map(hint=>make('p','r12ReviewDiffNotice',hint)),tech);
       for(const button of surface.querySelectorAll('.r10ReviewInspect')){
         if(button.dataset.r10Key===selected)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
       }
@@ -681,16 +708,16 @@
       const rejected=ui._diffRejected||new Set(), total=ui._lastDiffs.length, accepted=total-rejected.size;
       const missing=goalPreview(ui,rejected), armed=!!ui._goal?.warning;
       const unknown=!!ui._goal && !goalMemo?.checks, excluded=total-accepted, effects=ui._pendingSideEffects?.length||0;
-      const count=excluded?'仅应用已选 '+accepted+' 处，未选 '+excluded+' 处保持原样。':'所有改动均已选；确认后才写入。';
+      const count=excluded?'不改未选项。':'确认后才写入案卷。';
       const nativeStatus=trimmed(ui.els.status?.textContent);
       const denied=active.attempt===[...rejected].sort((a,b)=>a-b).join(',')&&
-        /并行冲突|已拒绝|权限|未应用任何|没有写入|不再有效|未确认持久化/.test(nativeStatus)?nativeStatus:'';
+        /冲突|已拒绝|权限|未应用|没有写入|不再有效|未确认持久化|没应用成|一致性问题/.test(nativeStatus)?nativeStatus:'';
       const status=trimmed(issue?.message||denied||armed&&(ui._goal.warning+'。再次确认只写入已选项。')||
         (missing.length?'所选结果未达成全部目标。先核对，确认部分结果后才写入。':
           accepted===0?'未选改动，不会写入。':unknown?'无法预先核对目标，确认时仍由原审改程序检查。':count));
       const counts=surface.querySelector('.r10ReviewCount');counts.textContent='已选 '+accepted+' / '+total+' 处';
       const action=surface.querySelector('.r10ReviewApply');action.disabled=!!issue||accepted<1||!!ui.els.apply?.disabled;
-      action.textContent=accepted<1?'未选改动':armed?'仍要应用 '+accepted+' 处':missing.length?'核对部分应用':
+      action.textContent=accepted<1?'未选改动':armed?'仍要应用 '+accepted+' 处':missing.length?'复核所选改动':
         excluded?'仅应用 '+accepted+' 处':trimmed(ui.els.apply?.textContent)||('应用 '+accepted+' 处');
       const outcome=surface.querySelector('.r10ReviewStatus');
       const fullStatus=status+(effects?' 另有 '+effects+' 项记忆／技能随本次应用提交。':'');
@@ -742,7 +769,7 @@
           };
           const inspect=make('button','r10ReviewInspect',piece.label);
           inspect.type='button';inspect.dataset.r10Key=piece.key;inspect.dataset.r10Focus='item:'+piece.key;
-          inspect.onclick=()=>{selected=piece.key;raw=false;details();};
+          inspect.onclick=()=>{selected=piece.key;raw=false;details();surface.querySelector('.r15ReviewCanvas').scrollTop=0;};
           row.append(check,inspect);body.append(row);
         }
         nav.replaceChildren(body);nav.scrollTop=y;
@@ -752,12 +779,22 @@
       }
     }
     function schedule(){if(!updateQueued){updateQueued=true;requestAnimationFrame(()=>{updateQueued=false;render();});}}
+    function updateEntry(ui) {
+      if(!entry)return;
+      const total=ui?._lastDiffs?.length||0, open=!!active;
+      const label=open?'定位审改台':'审阅改动 · '+total+' 处';
+      if(entry.textContent!==label)entry.textContent=label;
+      entry.title=open?'移到已经打开的原稿与拟稿':'查看尚未写入案卷的改动';
+      entry.setAttribute('aria-expanded',String(open));
+    }
     function sync(candidate) {
       const ui=state(),reply=ui?._reply,panel=getPanel();
       if (!candidate || !valid(ui,reply)) {
         if(active)close(true);
         if(shown)shown.removeAttribute('data-r10-reviewable');
-        entry?.remove();shown=entry=null;panel?.removeAttribute('data-r10-tray-fallback');return;
+        entry?.remove();shown=entry=null;
+        delete sheet.dataset.r14ReviewReady;
+        panel?.removeAttribute('data-r14-review-ready');panel?.removeAttribute('data-r10-tray-fallback');return;
       }
       if(shown!==reply){
         close(false);if(shown)shown.removeAttribute('data-r10-reviewable');
@@ -767,8 +804,8 @@
         // 唯一审阅入口固定在会话滚动区之外。日志跟随、输入失焦、长回复不会移动鼠标目标。
         ui.els.body.after(entry);
       }
-      const total=ui._lastDiffs.length, label='审阅改动 · '+total+' 处';
-      if(entry.textContent!==label)entry.textContent=label;
+      sheet.dataset.r14ReviewReady='';panel?.setAttribute('data-r14-review-ready','');
+      updateEntry(ui);
       shown.setAttribute('data-r10-reviewable','');
       if(active)schedule();
     }

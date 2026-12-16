@@ -702,7 +702,7 @@
   adviserStyle.href='scroll-adviser.css?v=workshop-r11';
   root.append(adviserStyle);
   const diffStyle=document.createElement('link');
-  diffStyle.rel='stylesheet';diffStyle.href='scroll-agent-diff.css?v=workshop-r14';
+  diffStyle.rel='stylesheet';diffStyle.href='scroll-agent-diff.css?v=workshop-r14-review';
   root.append(diffStyle);
   const telemetryStyle=document.createElement('link');
   telemetryStyle.rel='stylesheet';

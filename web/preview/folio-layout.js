@@ -137,7 +137,7 @@
    if(!n) {
      const block=document.createElement('details');
      block.className='flCaseRead';block.open=false;
-     block.innerHTML='<summary><span>任务进展</span><b></b></summary><div class="flCaseText"><h4>作者委托</h4><p></p><h4>执行步骤</h4><ol class="flCaseProgress"></ol><nav class="flCaseIndex" aria-label="待审条目索引" hidden></nav><p class="r9Scope">当前案卷 · 拟稿须由作者应用</p></div>';
+     block.innerHTML='<summary><span>任务进展</span><b></b></summary><div class="flCaseText"><h4>作者委托</h4><p></p><h4>执行步骤</h4><ol class="flCaseProgress"></ol><div class="r15ReceiptHome"></div><nav class="flCaseIndex" aria-label="待审条目索引" hidden></nav><p class="r9Scope">当前案卷 · 拟稿须由作者应用</p></div>';
      const head=document.createElement('header');head.className='flDecisionHead';
      head.innerHTML='<span class="flPhaseNo" aria-hidden="true"></span><div class="r9Lead"><small>议事往来</small><h3></h3><p></p></div><button type="button" class="r9Tools" aria-pressed="false">展开回执</button>';
      const el=ui.els,body=el.body;
@@ -199,6 +199,9 @@
        n.action.setAttribute('aria-pressed',String(open));n.action.textContent=open?'收起回执':'展开回执';
      },{signal:n.listeners.signal});
    }
+   const ready=panel.hasAttribute('data-r14-review-ready');
+   const toolHome=ready?n.block.querySelector('.r15ReceiptHome'):n.head;
+   if(n.action.parentNode!==toolHome)toolHome.append(n.action);
    n.action.hidden=!receipts.length;
    syncTools();
    panel.removeAttribute('data-fl-transcript');
@@ -240,7 +243,7 @@
    if(out.textContent!==text)out.textContent=text;
    const count=bar?.querySelector('.tb-cnt')?.textContent;
    const cap=n.block.querySelector('summary>b');
-   const status=ui._goal?({goalPlan:'核定计划',working:'拟稿中',goalPaused:'已暂停',question:'等你答复',goalMissing:'待补缺',goalBlocked:'未达标',review:'待验收'}[ui._goal.phase]||'目标'):[label,count].filter(Boolean).join(' · ');
+   const status=ui._goal?({goalPlan:'核定计划',working:'拟稿中',goalPaused:'已暂停',question:'等你答复',goalMissing:'待补缺',goalBlocked:'未达标',review:ready?'拟稿已就绪':'待验收'}[ui._goal.phase]||'目标'):ready?'拟稿已就绪':[label,count].filter(Boolean).join(' · ');
    const sideTitle=n.block.querySelector('.flCaseText>h4:nth-of-type(2)'), caption=ui._goal?'验收条件':'执行步骤';
    if(sideTitle.textContent!==caption)sideTitle.textContent=caption;
    if(cap.textContent!==status)cap.textContent=status;

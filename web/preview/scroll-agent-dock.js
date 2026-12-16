@@ -373,10 +373,10 @@
       if (!ui.running) formatReply(ui._reply || state().els.log.querySelector('.tm-aa-reply:last-child'));
       const old=stale(), reviewing=!old && needsReview(ui);
       panel.toggleAttribute('data-r10-stale',old);
-      if(host.hasAttribute('data-folio-counsel')) global.TM.FolioLayout?.paintCase(panel,ui);
       const wide=desktop();
       panel.toggleAttribute('data-r10-dock',wide);
       reviewTray.sync(wide && !expanded && (reviewing || reviewTray.isOpen()));
+      if(host.hasAttribute('data-folio-counsel')) global.TM.FolioLayout?.paintCase(panel,ui);
       guard.contents(root,ui,mounted() && reviewing && !expanded && !wide);
       if (!reviewing) composing=false;
       const collapse=!wide && reviewing && !composing && !expanded && !attachments() && !ui.els.req.value.trim();

@@ -165,3 +165,23 @@ html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="fu
 html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel][data-counsel-focus] #tm-aa-panel[slot="full-agent"][data-r10-dock]:not([data-theme="dark"]){
   --bg:#f6efe4;--bg2:#eae0d2;--field:#fcf7ef;--line:#dbcebd;
 }
+
+/* 编辑器底台拥有唯一的审改与确认入口；侧栏只允许回到对照，不复读审批。 */
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[data-r10-dock][data-r14-review-ready] .flDecisionHead,
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[data-r10-dock][data-r14-review-ready][data-goal=review] .goalBoard{
+  display:none!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[data-r10-dock][data-r14-review-ready] .r15ReceiptHome .r9Tools[hidden]{display:none!important;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-r14-review-ready] > .r10ReviewEntry{
+  background:transparent;border:0;border-top:1px solid var(--line2);border-radius:0;
+  padding:5px 3px;margin-block:3px 5px;min-height:31px;box-shadow:none;color:var(--r9-red);font-size:12px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-r14-review-ready] > .r10ReviewEntry[aria-expanded=true]{
+  color:var(--tx2);font-weight:500;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-r14-review-ready] > .r10ReviewEntry:is(:hover,:focus-visible){
+  color:var(--r9-red);text-decoration:underline;text-underline-offset:3px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-r14-review-ready] > .r10ReviewEntry::after{
+  content:'↙';font-size:13px;margin-right:3px;
+}

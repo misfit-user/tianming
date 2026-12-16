@@ -914,6 +914,7 @@
       if(global.innerWidth<=450)$('#atlasFind').placeholder=global.innerWidth<=350?'搜地名':'搜地名或编号';
       try {
         view=TM.ScrollAtlasView.create($('canvas'),{choose,point,notice:status,addCorner,disabled:()=>blocked()||!!guardNext,hideMenu,hover,
+          titleScenario:()=>state.scenario,
           zoomed:(k,fitted)=>{if(el){const stage=$('#atlasSurface');stage.dataset.zoom=String(k);stage.dataset.fit=String(fitted);}}});
         el.addEventListener('click',e=>{
           e.stopPropagation();

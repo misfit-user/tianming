@@ -264,9 +264,9 @@
   let lastMesh=new WeakMap();
   function create(canvas,api) {
     const g=canvas.getContext('2d',{alpha:true}),coords=new Map();
-    const activeTouches=new Map();
+    const activeTouches=new Map(),titles=TM.ScrollAtlasTitles?.create(canvas,schedule);
     let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,lastHit=-1;
-    let width=0,height=0,dpr=1,scale=1,base=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
+    let width=0,height=0,dpr=1,scale=1,base=1,scopeFit=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
     let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastMap=null,artWatched=false,layered=false;
     const cloth=TM.ScrollAtlasRelief;
@@ -298,7 +298,7 @@
       const world=scene.drawing?plotArea():worldBounds;
       base=Math.min(w/Math.max(1,world[2]-world[0]),h/Math.max(1,world[3]-world[1]));
       scale=clamp(Math.min(w/Math.max(.01,b[2]-b[0]),h/Math.max(.01,b[3]-b[1]))*extra,minZoom(),maxZoom());
-      tx=width/2-center[0]*scale;ty=height/2-center[1]*scale;auto=true;firstFit=false;schedule();
+      scopeFit=scale;tx=width/2-center[0]*scale;ty=height/2-center[1]*scale;auto=true;firstFit=false;schedule();
     }
     function resize() {
       if(disposed) return;
@@ -448,6 +448,7 @@
       }
       if(!paint||!shade)shade=paintOf(idx,topology,items,byIndex,memo);
       worldBounds=bounds(idx.cells);
+      titles?.update(idx,items,artwork,worldBounds,api.titleScenario?.());
       canvas.dataset.features=String(items.length);
     }
     function set(idx,next,refit=true) {
@@ -487,13 +488,14 @@
       if(refit||firstFit) fit();else schedule();
     }
     function stroke(p,color,weight) {g.strokeStyle=color;g.lineWidth=weight/scale;g.stroke(p);}
-    function labels(visible) {
+    function drawNames(visible) {
       coords.clear();
       const occupied=[],groups=new Map(),level=scene.level;
       for(const it of visible) {
         const c=it.cell;
         if(!it.active && scene.selected!==c) continue;
-        const group=level===0?c.realm:level===1?c.slice:c;
+        if(level!==2||!scene.multi?.has(c.id))continue;
+        const group=c;
         if(!groups.has(group)) groups.set(group,{label:group.label,items:[],area:0,box:blank(),group});
         const row=groups.get(group);row.items.push(it);row.area+=it.area;row.box=unite(row.box,it.box);
       }
@@ -504,8 +506,6 @@
       for(const group of grouped) {
         const selected=group.group===scene.selected,pick=level===2&&order?.get(group.group.id);
         if(selected&&scene.boundary) continue;
-        const pixels=group.area*scale*scale;
-        if(!pick&&!selected&&pixels<(level===0?550:level===1?360:190)) continue;
         const center=mid(group.box);
         let best=-Infinity,pt;
         for(const it of group.items) {
@@ -536,51 +536,9 @@
           g.beginPath();g.arc(px,py,radius,0,Math.PI*2);g.fill();g.stroke();
           g.font='bold '+(radius<9?10:12)+'px Georgia,serif';g.fillStyle='#fff7dc';g.fillText(String(pick),px,py+.5);
           coords.set(group.group,{rect,cell:group.items[0].cell});
-          // 宽屏保留地名；窄屏或重叠时只保留编号，右侧名册与清单仍可逐一核对。
-          if(width>=610&&pixels>=7300&&px===x&&py===y){
-            const name=group.label||'未命名',title=name.length>8?name.slice(0,7)+'…':name;
-            g.font='600 17px "Noto Serif CJK SC","Songti SC","SimSun",serif';
-            const half=g.measureText(title).width/2+5,dy=y+radius+14,tag=[x-half,dy-11,x+half,dy+11];
-            const largeEnough=half*2<Math.sqrt(pixels)*1.1;
-            const hit=occupied.some(r=>tag[2]>r[0]&&tag[0]<r[2]&&tag[3]>r[1]&&tag[1]<r[3]);
-            if(largeEnough&&!hit&&tag[0]>5&&tag[2]<width-5&&tag[3]<height-6){
-              g.lineWidth=3.4;g.strokeStyle='#fff1c6';g.strokeText(title,x,dy);
-              g.fillStyle='#652316';g.fillText(title,x,dy);
-              occupied.push(tag);coords.set(group,{rect:tag,cell:group.items[0].cell});
-            }
-          }
-          continue;
         }
-        const label=group.label||'未命名';
-        const f=selected?17:clamp(Math.round(8+Math.pow(pixels,.25)),level?11:14,level===0?(width<540?20:29):level===1?20:15);
-        g.font=(level===0?'700 ':'600 ')+f+'px "Noto Serif CJK SC","Songti SC","SimSun",serif';
-        // Same reading hierarchy as the game: larger horizontal polity names,
-        // then province names, then compact named seats. The editor's one
-        // cinnabar tab is only for the unambiguously selected record.
-        const land=level===2&&scene.layer==='terrain'?TM.ScrollAtlasModel.terrainLabel(group.group.r.terrain):'';
-        const max=Math.max(5,Math.floor((width-45)/f)),chars=Array.from(label);
-        const sub=land&&label.length+land.length+2<=max&&(selected||pixels>5500)?' · '+land:'';
-        const text=(chars.length>max?chars.slice(0,max-1).join('')+'…':label)+sub;
-        const [px,py]=[x,y],w=g.measureText(text).width/2+(selected?9:6),h=f*.62+(selected?4:2);
-        if(!selected && (px<w+1||px>width-w-1||py<h||py>height-h||w*2>Math.max(50,Math.sqrt(pixels)*2.8))) continue;
-        const rect=[px-w,py-h,px+w,py+h];
-        if(!selected&&occupied.some(b=>rect[2]>b[0]&&rect[0]<b[2]&&rect[3]>b[1]&&rect[1]<b[3])) continue;
-        occupied.push(rect);
-        if(selected){
-          const left=px-w,top=py-h;
-          g.fillStyle='#873323';g.fillRect(left,top,2*w,2*h);
-          g.strokeStyle='#ffeecc';g.lineWidth=.8;g.strokeRect(left+.4,top+.4,2*w-.8,2*h-.8);
-          g.fillStyle='#fff0d2';g.fillText(text,px,py);
-        }else{
-          g.lineWidth=level===0?4:level===1?3:2.3;g.strokeStyle='#fff0cff0';g.strokeText(text,px,py);
-          g.fillStyle=darkInk;g.fillText(text,px,py);
-          if(level===2&&scene.layer!=='roads'&&pixels>3900){
-            g.fillStyle='#4b372b';g.fillRect(px-1.7,py+h+.7,3.4,3.4);
-            g.strokeStyle='#f9e7b7e8';g.lineWidth=.8;g.strokeRect(px-1.7,py+h+.7,3.4,3.4);
-          }
-        }
-        coords.set(group.group,{rect,cell:group.items[0].cell});
       }
+      if(!scene.drawing)titles?.draw(g,visible,scene,{width,height,scale,scopeFit,toScreen},occupied);
       if(!scene.boundary&&!scene.drawing&&scene.layer!=='roads'&&water){
         const inkLabels=water.rivers.slice(0,10).map(({name,center,length})=>({name,center,length})).concat(water.seas.map(s=>({...s,length:80/scale})));
         g.font='500 12px "Noto Serif CJK SC","Songti SC","SimSun",serif';
@@ -758,7 +716,7 @@
       }
       drawNetwork();engraveSelected(selected);
       if(selected) {stroke(selected.path,'#fff1c0',5);stroke(selected.path,'#8c2815',2.6);}
-      drawRoutes(selected);labels(visible);drawHandles();drawWorkingShape();
+      drawRoutes(selected);drawNames(visible);drawHandles();drawWorkingShape();
       g.setTransform(1,0,0,1,0,0);
       api.zoomed?.(scale/base,auto);
     }
@@ -841,7 +799,7 @@
       realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{auto=false;tx+=x;ty+=y;limit();schedule();},
-      dispose:()=>{disposed=true;events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
+      dispose:()=>{disposed=true;titles?.dispose();events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
         activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
         index=scene=topology=lines=chosen=target=hover=gesture=lastMap=artwork=shade=null;memo.realm.clear();memo.circuit.clear();
         canvas.width=1;canvas.height=1;}

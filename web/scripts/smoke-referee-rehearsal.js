@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {setup}=require('./smoke-referee-intake');
-const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings}=require('./lib-referee-rehearsal-storage');
+const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,draftAndCustody}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
 const sid='sc-tang840-840';
 function world(){
@@ -260,6 +260,6 @@ async function stopAndSaveBoundary(){
   assert.equal(a.wire(),0);
 }
 (async()=>{
-  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await draftPreparation();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await restoredLate();await committedLateRecord();await nonSovereign();await softEndings();await isolatedArchive();await cancelled();await ordinaryHandoffs();
+  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await draftPreparation();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await restoredLate();await committedLateRecord();await nonSovereign();await softEndings();await draftAndCustody();await isolatedArchive();await cancelled();await ordinaryHandoffs();
   console.log('PASS isolated official rehearsal lease, original referee call and actual commit notification boundary without existing credentials');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

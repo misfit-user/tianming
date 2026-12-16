@@ -108,13 +108,14 @@ async function transportAndSettings(){
   retry.props.onclick();assert.equal(sheets.at(-1),fresh);
   assert.equal(advances,0);
   fresh.close('dismiss');
-  custodyReview=true;let shelf=0;
+  custodyReview=true;ready=false;draftKinds=['letter'];let shelf=0;
   open(game,()=>{},()=>{shelf++;});
-  const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button')[0];
+  const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button'&&x.textContent==='查看接管待办')[0];
+  assert.equal(reminder.opts.actions.length,0,'the draft prevents confirmation even with an authorized due case');
   assert.match(link.textContent,/查看接管待办/);
   link.props.onclick();link.props.onclick();assert.equal(shelf,1);
   assert.equal(advances,0,'opening the original desk cannot start a turn or dispose of a case');
-  custodyReview=false;
+  custodyReview=false;ready=true;draftKinds=[];
   appointment='scope-and-vacancy';open(game);
   const consent=sheets.at(-1);
   assert.match(find(consent.opts.content,x=>x.tag==='p').at(-1).textContent,/辖内实缺.*尚未核人选.*不任命/);

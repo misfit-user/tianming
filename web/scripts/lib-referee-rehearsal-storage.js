@@ -2,7 +2,7 @@
 // No actual player data: synthetic IDB pages sharing one local origin and real original turn.
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const assert=require('node:assert/strict');
-const {setup}=require('./smoke-referee-intake');
+const {setup,cash,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
 const {fixture,tick}=require('./lib-storage-read-deadlines');
 const sid='sc-tang840-840', gameKeys=['autosave','slot_0','pre_endturn'], noop=()=>{};
@@ -425,4 +425,30 @@ async function softEndings(){
   assert(saved.every(row=>row.turn===2&&row.gameState.GM._gameOver._shown===true));
  }
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,originalFeedback};
+async function draftAndCustody(){
+ const w=await enter(),{B,c,R,game}=w;
+ c.load('tm-referee-custody.js');
+ const previous=c.callAI,priorProfile=c.P.ai.key;
+ // The original NPC registration checks for a configured port. Use a fake
+ // marker only in this VM, and only with the offline stub replacing callAI.
+ c.P.ai.key='not-a-credential-fixture';c.callAI=async()=>JSON.stringify({actions:[cash]});
+ try{
+  const q=await R.Pending.planForTrial('甲国',{actorId:'a',actingPositionId:'pa',sourceId:'fixture:while-drafting',maxAttempts:1});
+  assert.equal(q.reviewReady,true,JSON.stringify(q));
+ }finally{c.callAI=previous;c.P.ai.key=priorProfile;}
+ assert.equal(c.P.ai.key,'');
+ const original=JSON.stringify(game._npcActionState);
+ assert.equal(B.request().custodyReview,false);
+ game.turn+=2;
+ game._savedEdictDrafts={'edict-pol':'unsubmitted test draft'};
+ const offer=B.request();
+ assert.equal(offer.ready,false);assert.equal(offer.ticket,undefined);
+ assert.deepEqual([...offer.draftKinds],['order']);assert.equal(offer.custodyReview,true);
+ assert.doesNotMatch(JSON.stringify(offer),/while-drafting|unsubmitted|甲州/);
+ assert.equal(R.Custody.needsReview(),true);
+ assert.equal(JSON.stringify(game._npcActionState),original);
+ assert.deepEqual(balances(c),[100,70,80]);assert.equal(w.factories(),0);assert.equal(w.online(),0);
+ game.chars.find(x=>x.id===game.playerCharacterId)._captured=true;
+ assert.equal(B.request().custodyReview,undefined);
+}
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,draftAndCustody,originalFeedback};

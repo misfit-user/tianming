@@ -13,7 +13,7 @@ const emitModal = () => {
   bus.emit('ui:modal', { open: count > 0, count });
 };
 
-export function juan({ title, note, content, actions = [], width = '46rem', height, closable = true, onclose, side = false } = {}) {
+export function juan({ title, note, content, actions = [], width = '46rem', height, closable = true, onClosing, onclose, side = false } = {}) {
   const foot = [
     ...actions.map((a) => yapai(a.label, { onclick: () => a.onclick?.({ close }) })),
     closable ? h('span.close', yapai('收卷', { onclick: () => close('dismiss') })) : null
@@ -33,9 +33,13 @@ export function juan({ title, note, content, actions = [], width = '46rem', heig
     veil.classList.remove('open');
     const i = stack.indexOf(api);
     if (i >= 0) stack.splice(i, 1);
-    if (!side) emitModal();
-    const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-4')) || 800;
-    setTimeout(() => { veil.remove(); onclose?.(reason); resolveClosed(reason); }, ms);
+    // Clear protected content before broadcasting or awaiting the visual animation.
+    try { onClosing?.(reason); }
+    finally {
+      if (!side) emitModal();
+      const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-4')) || 800;
+      setTimeout(() => { veil.remove(); onclose?.(reason); resolveClosed(reason); }, ms);
+    }
   }
 
   veil.addEventListener('pointerdown', (e) => { if (e.target === veil && closable) close('dismiss'); });

@@ -629,7 +629,7 @@ const refereeTrial = {
       onCommitted: turn => { if (!perspective().previewing) bus.emit('game:advanced', {turn}); }
     }) || {ok:false,state:'blocked'};
   },
-  cancel() { return rehearse()?.stop() === true; }
+  cancel(ticket) { return !!ticket && rehearse()?.stop(ticket) === true; }
 };
 
 export const game = {

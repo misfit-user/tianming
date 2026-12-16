@@ -10,7 +10,7 @@ function find(x,match){
 }
 const sheets=[],subs=new Map();
 function juan(opts){
-  const s={opts,why:null,close(why){if(s.why)return;s.why=why;s.finish(why);}};
+  const s={opts,why:null,get closing(){return !!s.why;},close(why){if(s.why)return;s.why=why;s.finish(why);}};
   s.closed=new Promise(r=>{s.finish=r;});sheets.push(s);return s;
 }
 const emit=ev=>{for(const f of subs.get(ev)||[])f();};
@@ -62,16 +62,22 @@ async function transportAndSettings(){
   const game={on,refereeTrial:{
     isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket,appointment};},
     advance(t){assert.equal(t,ticket);advances++;return new Promise(r=>{resolve=r;});},
-    cancel(){cancels++;return true;}
+    cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
   visible=true;
   assert.equal(open(game),true);assert.equal(advances,0);
   const ownLine=find(sheets.at(-1).opts.content,x=>x.tag==='p').at(-1);
   assert.match(ownLine.textContent,/未查到本位有可核验的原任命权.*不接真人送审/);
-  sheets.at(-1).close('dismiss');
-  await Promise.resolve();
-  assert.equal(advances,0,'closing a real confirmation never opens a transaction');
+  const dismissed=sheets.at(-1);
+  dismissed.close('dismiss');
+  await dismissed.opts.actions[0].onclick({close:dismissed.close});
+  assert.equal(advances,0,'a fading, already closed confirmation never opens a transaction');
+  open(game);
+  const oldView=sheets.at(-1);
+  emit('view:changed');
+  await oldView.opts.actions[0].onclick({close:oldView.close});
+  assert.equal(advances,0,'a stale-view click never starts a transaction');
   appointment='scope-and-vacancy';open(game);
   const consent=sheets.at(-1);
   assert.match(find(consent.opts.content,x=>x.tag==='p').at(-1).textContent,/辖内实缺.*尚未核人选.*不任命/);
@@ -87,7 +93,8 @@ async function transportAndSettings(){
   assert.match(note.textContent,/只能等原存档核对/);
   emit('view:changed');
   assert.equal(progress.why,'changed');
-  resolve({ok:true,state:'committed',sameView:false});await done;
+  stop.props.onclick();assert.equal(cancels,1,'a closed progress sheet no longer has a stop control');
+  resolve({ok:true,state:'committed',sameView:true});await done;
   assert.equal(progress,sheets.at(-1),'a new viewer does not receive the old success sheet');
   open(game);
   const next=sheets.at(-1),settling=next.opts.actions[0].onclick({close:next.close});

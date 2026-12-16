@@ -144,6 +144,24 @@ async function originalPort(){
   assert.equal(R.Turn.readiness(c.GM,c.P,false).ok,false);
   assert.equal(R.Turn.readiness(c.GM,{...c.P,conf:{agentModeEnabled:true}},true).ok,false);
 }
+async function stopOnlyOwnWait(){
+  const a=world(),{c,R,B}=a;
+  await grant(a,()=>()=>new Promise(()=>{}));
+  const switcher=B.request(), active=B.request();
+  let enter, finish;
+  const started=new Promise(r=>{enter=r;});
+  const mayFinish=new Promise(r=>{finish=r;});
+  c._endTurnInternal=async opts=>{
+    const ctrl=R.Turn.claim(opts.refereeTrial);
+    enter(ctrl.signal);await mayFinish;
+  };
+  const run=B.run(active.ticket),signal=await started;
+  assert(!B.stop(switcher.ticket),'another confirmation cannot stop this wait');
+  assert(!B.stop({}));assert(!signal.aborted);
+  assert(B.stop(active.ticket));assert(signal.aborted);
+  finish();await run;
+  assert(!B.stop(active.ticket));
+}
 async function stopAndSaveBoundary(){
   const a=world(),{c,R,B}=a;
   await grant(a,()=>()=>new Promise(()=>{}));
@@ -165,6 +183,6 @@ async function stopAndSaveBoundary(){
   assert.equal(a.wire(),0);
 }
 (async()=>{
-  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await originalPort();await stopAndSaveBoundary();await isolatedArchive();await cancelled();await ordinaryHandoffs();
+  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await isolatedArchive();await cancelled();await ordinaryHandoffs();
   console.log('PASS isolated official rehearsal lease, original referee call and actual commit notification boundary without existing credentials');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

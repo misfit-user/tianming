@@ -18,10 +18,10 @@ export function openRehearsalTurn(game,refresh=()=>{}){
     h('p','核对原案、回执和史记后才提交本回合；公开史不展示限知细账。不会改走普通推演。'),
     prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
       :h('p',prep.reason||'此时不能启动。'));
-  let confirmed=false,stopAsked=false,dialog,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,dialog,off=[];
   const screen=()=>{
     const stop=h('button',{type:'button',onclick:()=>{
-      if(!stopAsked&&port.cancel()){
+      if(!invalidated&&!dialog?.closing&&!stopAsked&&port.cancel(prep.ticket)){
         stopAsked=true;stop.disabled=true;
         note.textContent='已请求停止。若存盘已经发出，只能等原存档核对，不能重新办理。';
       }
@@ -32,11 +32,11 @@ export function openRehearsalTurn(game,refresh=()=>{}){
   };
   const confirm=juan({title:'离线裁判预演',note:'隔离本卷 · 本回合',content:body,
     actions:prep.ready?[{label:'确认预演本回合',onclick:async({close})=>{
-      if(confirmed)return;
+      if(confirmed||invalidated||confirm.closing)return;
       confirmed=true;close('ok');screen();
       const r=await port.advance(prep.ticket).catch(()=>({state:'blocked'}));
       dialog.close('done');
-      if(r.sameView!==true)return;
+      if(invalidated||r.sameView!==true)return;
       const text={
         committed:'本回合已按原回执核对，并写入预演存档。公开试录已入史记。',
         'rolled-back':'本回合没有提交，已还原至原回合。本次预演许可已结束。',
@@ -47,6 +47,7 @@ export function openRehearsalTurn(game,refresh=()=>{}){
       refresh();
     }}]:[]});
   const changed=()=>{
+    invalidated=true;
     if(!confirmed)confirm.close('changed');
     if(dialog)dialog.close('changed');
   };

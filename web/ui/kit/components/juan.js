@@ -44,7 +44,7 @@ export function juan({ title, note, content, actions = [], width = '46rem', heig
   scroll.style.setProperty('--juan-half', `${body.getBoundingClientRect().width / 2}px`);
   requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.add('open')));
 
-  const api = { el: veil, body, close, closed, closable, side };
+  const api = { el: veil, body, close, closed, closable, side, get closing() { return done; } };
   stack.push(api);
   if (!side) emitModal();
   return api;

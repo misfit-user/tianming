@@ -128,7 +128,7 @@
     if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
     const r=state();if(!r.ready)return {ok:false,state:'blocked',sameView:same(s)};
     const controller=new AbortController(), turn=check.turn;
-    const job={controller};busy=job;
+    const job={controller,ticket};busy=job;
     let stopNotice=false;
     try{
       if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!same(s)||controller.signal.aborted)
@@ -160,8 +160,10 @@
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
     finally{if(busy===job)busy=null;}
   }
-  function stop(){
-    if(!busy)return false;
+  function stop(ticket){
+    // Explicit presentation controls can only stop their own wait.
+    // The original no-argument developer cleanup remains internal to the runtime.
+    if(!busy||(arguments.length&&busy.ticket!==ticket))return false;
     busy.controller.abort();return true;
   }
   const authorized=port=>driverPorts.delete(port)&&!!busy&&same(session);

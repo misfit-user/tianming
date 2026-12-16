@@ -3,45 +3,54 @@
  'use strict';
  const phases=['交办','执行','请教','共审','回执'];
  const nodes=new WeakMap();
- function overview({E,btn,icon,chapterNames,title,era,date,origin,status,start,opening,counts,hasStart}) {
-   const primary=start.ok ? btn('check','校验这份剧本','inspect','flPrimary vermilion') : counts[1] ? btn('openIdentity',hasStart?'指定开局人物':'核对开局资料','man','flPrimary vermilion') : btn('ch:1','录入第一位人物','man','flPrimary vermilion');
-   const startLabel=start.ok ? opening : (counts[1] ? '卷中有人物，开局身份待指定。' : '名册是空的。先录人物，再指定开局身份。');
-   const editions=[['身份与时代',0],['时间与设置',1],['系统开关',2],['时代背景',3],['开场叙事',4],...(hasStart?[['开局身份',5]]:[])];
-   const names=chapterNames.map(([a,b,k],i)=>btn(i?'ch:'+i:'folioEdit:0',
-     '<span class="flVolMark">'+['卷首','一','二','三','四','五','六','七','八'][i]+'</span><span class="flRegName"><b>'+E(a)+'</b><small>'+
-     E(['名称、纪年、开局等',counts[1]+' 人 · 生平与关系',counts[2]+' 势力 · 党派与阶层',counts[3]+' 官署 · 编制与任职','辖区 · 城邑与舆图','国库 · 人口和赋税',counts[6]+' 支军队 · 隶属和兵额',counts[7]+' 则事件 · 纪事与触发','模拟规则与变量'][i])+'</small></span>'+icon('right'),k,'flDocEntry'
-   )).join('');
-   return '<div class="flOverviewMain"><header class="flDocHero"><div class="flTrail"><span>案卷</span><i></i><span>'+E(origin)+'</span></div>'+
-    '<h2 tabindex="-1" id="flOverviewTitle">'+E(title)+'</h2><p>'+E([era,date].filter(Boolean).join(' · '))+'</p></header>'+
-    '<section class="flGuoshiCall"><div class="flGuoshiSeal" aria-hidden="true">'+icon('fan')+'</div><div><small>工坊的核心</small><h3>国师</h3><p>交给国师一件事，看它如何查卷、请教和提出改动。正文是否采用，由你决定。</p></div>'+
-    btn('showAI','进入委托台','right','flOutline')+'</section>'+
-    '<section class="flNext" aria-labelledby="flWorkTitle"><div class="flSectionHead"><small>案首</small><h3 id="flWorkTitle">从这里继续</h3>'+
-    btn('status','<span class="flSaveStamp">'+E(status)+'</span>','','flStatus','title="查看保存状态"')+'</div>'+
-    '<ol class="flWorkList"><li><span class="flStepNo">01</span><div><h4>核定开局</h4><p>'+E(startLabel)+'</p></div>'+
-    btn('openIdentity',hasStart&&start.ok?'改开局身份':'查看开局资料','right','flQuietBtn')+'</li>'+
-    '<li><span class="flStepNo">02</span><div><h4>核对名册和必填项</h4><p>校验后可直接跳到待补字段；校验不替你改稿。</p></div>'+
-    (start.ok?'':btn('check','校验','inspect','flQuietBtn'))+'</li>'+
-    '<li><span class="flStepNo">03</span><div><h4>留底与交卷</h4><p>保存在本机案卷库，或导出完整剧本文件。</p></div>'+
-    btn('save','保存','save','flQuietBtn')+'</li></ol>'+
-    '<div class="flLaunch">'+primary+btn('preview','试读开篇','book','flOutline')+'</div></section>'+
-    '</div>'+
-    '<aside class="flContents" aria-labelledby="flContentsTitle"><header><small>目录</small><h3 id="flContentsTitle">案卷索引</h3>'+btn('find','查找','search','flQuietBtn','title="卷内查找 · Ctrl+K"')+'</header>'+
-    '<div class="flDocEntries">'+names+'</div><details class="flSubindex"><summary>单独编辑开卷字段</summary><div>'+
-    editions.map(([n,i])=>btn('folioEdit:'+i,E(n),'','flQuietBtn')).join('')+'</div></details>'+
-    '<div class="flContentsEnd">'+btn('switch','切换 / 新建 / 导入','book','flOutline')+'</div></aside>';
+ function overview({E,btn,icon,chapterNames,title,era,date,origin,status,start,opening,counts,hasStart,book,portrait,demo,activeGoal}) {
+   const person=start.person;
+   const lead=person?.name||(!start.ok?'人选待定':opening);
+   const sub=person?[person.faction,person.officialTitle||person.title].filter(Boolean).join(' · '):opening;
+   const intro=String(person?.desc||person?.bio||'').replace(/[\n\r【].*$/s,'').slice(0,116);
+   const maker=demo?'预录答复 · 本机演练':'调用已配置的模型';
+   const indices=[['时间与设置',1],['系统开关',2],['时代背景',3],['开场叙事',4],...(hasStart?[['开局身份',5]]:[])];
+   const link=(id,title,ic)=>btn(id,'<span>'+E(title)+'</span>',ic,'svLink');
+   const nav=[[1,'人物','位'],[2,'势力','方'],[3,'官署','署'],[6,'军队','支'],[7,'事件','则']];
+   const num=n=>Number(n).toLocaleString('zh-CN');
+   const action=activeGoal?'继续目标':'设立目标';
+   return '<div class="svFront">'+
+    '<header class="svScene"><div class="svStory">'+
+      '<div class="svVolume"><em>卷首</em><i></i><span>'+E(origin)+'</span></div>'+
+      '<h2 id="flOverviewTitle" tabindex="-1">'+E(title)+'</h2>'+
+      '<p>'+E([era,date].filter(Boolean).join('　·　'))+'</p>'+
+      '<div class="svLaunch">'+btn('folioEdit:0','编辑剧本','brush','flPrimary vermilion')+
+       btn('preview','试读开篇','book','svOutline')+'</div>'+
+    '</div><div class="svSceneLink">'+btn('map','展开舆图'+icon('right'),'map','svMap')+'</div></header>'+
+    '<div class="svBelow"><div class="svProfiles">'+
+       '<section class="svOpening"><div class="svSection"><h3>开局人物</h3><i></i>'+link('openIdentity',start.ok?'更换身份':'指定身份','man')+'</div>'+
+       '<div class="svPerson"><div class="svPortrait '+(portrait>=0?'face p'+portrait:'svLetter')+'" aria-hidden="true">'+(portrait>=0?'':E((lead||'卷')[0]))+'</div>'+
+       '<div class="svLife"><h4>'+E(lead)+'</h4><div class="svCaption">'+E(sub)+'</div>'+
+       '<p>'+(intro?E(intro):start.ok?'从名册核对人物履历、官职与亲族关系。':counts[1]?'先指定一个开局人选，再核对其归属。':'名册尚空。先录入人物，或让国师协助起稿。')+'</p>'+
+       btn(person?'openProtagonist':'ch:1',(person?'查看人物档案':'打开人物簿')+icon('right'),'','svGo')+
+       '</div></div></section>'+
+       '<section class="svAdvisor"><div class="svCrest">'+icon('fan')+'<span>国师</span><small>'+maker+'</small></div>'+
+       '<h3>'+(activeGoal?'目标还在本案中':'想做一部怎样的剧本？')+'</h3><p>'+(demo?'从立国、录人到开局，先看计划，随时暂停。':'交代目标与验收条件。批准计划后，国师逐步拟稿。')+'</p>'+
+       '<div class="svLaunch">'+btn('goalNew',action+icon('right'),'','goalNew')+btn('showAI','与国师商议','fan','svConsult')+'</div></section>'+
+    '</div><div class="svIndex">'+nav.map(([i,name,unit])=>btn('ch:'+i,'<span>'+name+'</span><strong>'+num(counts[i])+'</strong>',chapterNames[i][2],'svStat','aria-label="'+E(name+' '+counts[i]+unit)+'"')).join('')+'</div>'+
+    '<div class="svBottom"><details class="flSubindex"><summary>开篇与规则</summary><div>'+indices.map(([n,i])=>link('folioEdit:'+i,n,'scroll')).join('')+'</div></details>'+
+      '<div class="svActions">'+link('check','校验剧本','inspect')+link('switch','新建或导入','book')+link('status',status,'save')+'</div></div>'+
+    '</div></div>';
  }
  function deskHeader({E,btn,demo,title,native,exitLabel}) {
    return '<header class="flDeskTop"><div class="flDeskTitle">'+btn('fold',E(exitLabel),'back','flDeskReturn')+
-     '<div><small>委托台 <i>/</i> '+E(title)+'</small><h2 tabindex="-1" id="flCounselTitle">国师</h2></div></div>'+
-     '<div class="flDeskActions"><span>'+E(demo?'本机 · 不联网':'本卷委托')+'</span>'+
-     (native?'':btn('showDesk','看当前条目','inspect','outline'))+'</div></header>';
+     '<div><small>'+E(title)+'</small><h2 tabindex="-1" id="flCounselTitle">国师</h2></div></div>'+
+     '<div class="flDeskActions"><span>'+E(demo?'本机演练 · 不联网':'本卷委托')+'</span>'+
+     (native?'':btn('goalNew','目标','fan','goalNew')+btn('showDesk','当前条目','inspect','outline'))+'</div></header>';
  }
  function localHeader({E,btn,icon,demo,name}) {
-   return '<div class="flDocketSide"><span class="flApt">委托案 · 起草</span><h3>先写要办的事</h3><p>说明要改什么、不许改什么。你可以先读拟稿，再决定写不写进正文。</p>'+
-    '<dl><div><dt>当前案卷</dt><dd>'+E(name)+'</dd></div><div><dt>使用方式</dt><dd>'+E(demo?'本机指令、预录委托':'本卷交办与原国师共审')+'</dd></div></dl>'+
-    '<ol class="flGuideRail">'+phases.map((x,i)=>'<li'+(!i?' aria-current="step"':'')+'><i>'+String(i+1).padStart(2,'0')+'</i>'+x+'</li>').join('')+'</ol>'+
-    '<p class="flDocketFoot">收到问题，可以在案内回复。未采纳的稿件不会写入正文。</p></div>';
+   return '<aside class="flDocketSide"><div class="svMasterArt" aria-hidden="true"></div>'+
+     '<p class="svLabel">国师 · 目标</p><h3>从一件大事开始</h3>'+
+     '<p>先核定计划。国师会逐步查卷、拟稿，遇到拿不准的人选再请你定夺。</p>'+
+     btn('goalNew','设立目标'+icon('right'),'','goalNew')+
+     '<div class="svMargin"><b>'+E(name)+'</b><p>'+(demo?'离线包只用预录答复演练，不接入真实模型。':'批准前可先核对模型与委托范围。')+'</p></div></aside>';
  }
+
  function stage(ui,el) {
    if(ui.running) return ['running','正在执行','查看实际任务步骤'];
    if(ui._pendingClarify) return ['clarify','等你答复','点候选只会填入答复，再按「回复」继续'];
@@ -51,6 +60,64 @@
    if(el.log.children.length && !ui.draft) return ['done','执行回执','核对实际结果与保存状态'];
    return ['compose','写委托','以本卷为范围；发送前核对权限'];
  }
+ function paintGoal(n,panel,ui){
+   const goal=ui._goal;
+   const old=n.head.nextElementSibling?.classList.contains('goalBoard')?n.head.nextElementSibling:null;
+   if(!goal){delete panel.dataset.goal;old?.remove();n.goalKey='';return;}
+   const state=goal.phase,checks=goal.checks||[],gap=checks.filter(x=>!x.ok).map(x=>x.label),count=checks.length-gap.length;
+   const key=JSON.stringify([state,goal.steps,goal.index,checks,goal.pause,goal.warning,goal.problem,ui.running]);
+   if(key===n.goalKey&&old)return;
+   n.goalKey=key;
+   panel.dataset.goal=state;
+   const view={
+     goalPlan:['核定计划','只读规划 · 尚未落笔','approve','批准计划，开始拟稿'],
+     working:[goal.index<0?'查阅全卷，拆解目标':'正在拟稿',goal.pause?'本步完成后暂停':'改动先留在草稿','pause','本步后暂停'],
+     question:['请你决定','答复后接着做，不重建已有条目。'],
+     goalPaused:['目标已暂停','本页保留草稿，刷新后无法续做。','resume','继续目标'],
+     goalMissing:['还差 '+gap.length+' 项','计划已走完，但草稿还没达到目标。','repair','批准补缺'],
+     goalBlocked:['目标未达成','请核对实际回执，未自动应用。'],
+     review:['请验收','草稿核对 '+count+' / '+checks.length+' · 逐项取舍后再应用']
+   }[state]||['准备中',''];
+   const [title,note,action,call]=view;
+   n.head.querySelector('h3').textContent=title;
+   n.head.querySelector('p').textContent=note;
+   n.head.querySelector('.flPhaseNo').textContent=goal.steps.length?Math.min(goal.steps.length,Math.max(0,goal.index)+(state==='working'||state==='question'?1:0))+'/'+goal.steps.length:'策';
+   const node=old||document.createElement('section');
+   node.className='goalBoard';node.replaceChildren();
+   if(!old)n.head.after(node);
+   const add=(tag,text,cl,parent=node)=>{const el=document.createElement(tag);el.className=cl;el.textContent=text;parent.append(el);return el};
+   if(['goalPlan','working','goalPaused','goalMissing','goalBlocked'].includes(state)) {
+     if(!goal.steps.length)add('p','正在读取人物、势力和开局记录…','goalReading');
+     if(goal.steps.length&&state!=='goalMissing'){
+       const ol=add('ol','','goalTimeline');
+       goal.steps.forEach((x,i)=>{
+         const done=i<goal.index,now=goal.index===i&&state!=='goalPlan';
+         const row=add('li','',done?'done':now?'now':'later',ol);
+         add('span',done?'✓':String(i+1).padStart(2,'0'),'no',row);
+         add('span',x,'label',row);
+       });
+     }
+     if(checks.length&&state!=='goalPlan'){
+       add('h4','草稿实测 · '+count+' / '+checks.length+' 项符合','goalReading');
+       if(state==='goalMissing'||state==='goalBlocked')for (const c of checks)add('p',(c.ok?'✓  ':'待补 · ')+c.label,c.ok?'goalPass':'goalGap');
+     }
+     if(goal.problem)add('p',goal.problem,'goalGap');
+     if(state==='goalPlan')add('p','批准后会按以上步骤连续拟稿。可随时暂停，只有你能应用。','goalReading');
+   }
+   if(goal.warning)add('p','所选内容未达标：'+goal.warning+'。再次点应用，只写入已选项。','goalGap');
+   if(action||state==='goalBlocked'||state==='question'){
+     const nav=add('div','','goalOps');
+     function button(name,label){
+       const b=add('button',label,'goalButton',nav);
+       b.type='button';b.dataset.goalAction=name;
+       b.onclick=()=>{if(ui._goal===goal && goal.phase===state)global.TM_AuthoringAgentUI.controlGoal(name);};
+       return b;
+     }
+     if(action){const primary=button(action,call);primary.disabled=!!(goal.pause&&state==='working');}
+     if(!ui.running)button('cancel','放弃目标');
+   }
+ }
+
  function paintCase(panel,ui) {
    if (!panel || !ui?.els?.log) return;
    let n=nodes.get(panel);
@@ -100,14 +167,17 @@
      n.first=first;n.bar=bar;
    }
    if (!first && phase==='compose') panel.removeAttribute('data-fl-transcript');
-   const text=first?.querySelector('.mu-text')?.textContent || '尚未发送委托。';
+   paintGoal(n,panel,ui);
+   const text=ui._goal?.spec.request||first?.querySelector('.mu-text')?.textContent || '尚未发送委托。';
    const out=n.block.querySelector('.flCaseText>p');
    if(out.textContent!==text)out.textContent=text;
    const count=bar?.querySelector('.tb-cnt')?.textContent;
    const cap=n.block.querySelector('summary>b');
-   const status=[label,count].filter(Boolean).join(' · ');
+   const status=ui._goal?({goalPlan:'核定计划',working:'拟稿中',goalPaused:'已暂停',question:'等你答复',goalMissing:'待补缺',goalBlocked:'未达标',review:'待验收'}[ui._goal.phase]||'目标'):[label,count].filter(Boolean).join(' · ');
+   const sideTitle=n.block.querySelector('.flCaseText>h4:nth-of-type(2)'), caption=ui._goal?'验收条件':'执行步骤';
+   if(sideTitle.textContent!==caption)sideTitle.textContent=caption;
    if(cap.textContent!==status)cap.textContent=status;
-   const stepRows=bar?[...bar.querySelectorAll('.tb-row')].map(row=>[row.classList.contains('done')?'done':row.classList.contains('active')?'active':'pending',row.lastElementChild.textContent]):[];
+   const stepRows=ui._goal?(ui._goal.checks.length?ui._goal.checks.map(x=>[x.ok?'done':'pending',x.label]):ui._goal.steps.map(x=>['pending',x])):bar?[...bar.querySelectorAll('.tb-row')].map(row=>[row.classList.contains('done')?'done':row.classList.contains('active')?'active':'pending',row.lastElementChild.textContent]):[];
    const key=JSON.stringify(stepRows);
    if(key!==n.rowKey) {
      const dest=n.block.querySelector('.flCaseProgress');

@@ -4728,12 +4728,24 @@
   function runOrchestrated(draft, userRequest, opts) {
     opts = opts || {};
     var state = _readResume(opts.resumeState, 'orchestrated', draft, true) || { request: userRequest, plan: null, steps: null, subResults: [], index: 0, pending: null };
+    // 目标与批准进度属于同一份草稿，不接受恢复时替换目标或模型自报完成。
+    if (!opts.resumeState && opts.authorGoal) state.goal = _agentClone(opts.authorGoal);
+    var goals = state.goal && global.TM && global.TM.ScrollGoal;
+    if (state.goal && (!goals || !goals.check)) throw Error('未载入目标核验器，未执行');
     var followUp = userRequest !== state.request ? ('\n【玩家补充指示】' + userRequest) : '';
     var notify = function(p) { if (typeof opts.onSubtask === 'function') { try { opts.onSubtask(p); } catch (e) {} } };
     function parts() { return [state.plan].concat(state.subResults.map(function(s) { return s.result; }), state.pending ? [state.pending] : []); }
     function wrap(done, last) {
       var steps = state.steps || [], summary = '已分解为 ' + steps.length + ' 个子任务，完成 ' + state.index + ' 个' + (done ? '' : '（流程未完成）');
-      return _pipelineResult('orchestrated', draft, state, parts(), done, last, { orchestrated: steps.length > 1, steps: steps, subResults: state.subResults.slice(), summary: summary });
+      var result = _pipelineResult('orchestrated', draft, state, parts(), done, last, { orchestrated: steps.length > 1, steps: steps.slice(), subResults: state.subResults.slice(), summary: summary });
+      if (state.goal) {
+        result.goalChecks = goals.check(draft, state.goal, state.decision);
+        result.goalIndex = state.index;
+        result.goalApproved = !!state.approved;
+        result.completion.openingDecision = state.decision || null;
+        result.completion.missing = result.goalChecks.filter(function(row){return !row.ok;}).map(function(row){return row.label;});
+      }
+      return result;
     }
     function fail(error, phase) {
       if (phase === 'plan') state.plan = error.partial || null; else state.pending = error.partial || null;
@@ -4753,8 +4765,30 @@
       state.steps = state.steps || (steps.length > 1 ? steps : [state.request]);
       steps = state.steps;
       notify({ phase: steps.length > 1 ? 'plan' : 'single', steps: steps });
+      if (state.goal && !state.approved) {
+        if (!state.offered || opts.goalApprove !== true) {
+          state.offered = true;
+          return wrap(false,{stopReason:'goalPlan',completion:{status:'planned'}});
+        }
+        state.approved = true;
+      }
       function next() {
-        if (state.index >= steps.length) return Promise.resolve(wrap(true));
+        if (state.index >= steps.length) {
+          var missing = state.goal && goals.check(draft, state.goal, state.decision).filter(function(row){return !row.ok;});
+          if (!missing || !missing.length) return Promise.resolve(wrap(true));
+          // 补缺须重新批准。不悄悄消费额外轮次，也不让 todoWrite 清零代替达标。
+          if ((state.repairs || 0) >= 2) return Promise.resolve(wrap(false,{stopReason:'goalBlocked'}));
+          if (!state.repairOffered || opts.goalRepair !== true) {
+            state.repairOffered = true;
+            return Promise.resolve(wrap(false,{stopReason:'goalMissing'}));
+          }
+          state.repairOffered = false;
+          state.repairs = (state.repairs || 0) + 1;
+          steps.push('补缺：' + missing.map(function(row){return row.label;}).join('；') + '。核验已有引用，不要重复新增。');
+          notify({phase:'plan',steps:steps.slice()});
+        }
+        if (state.goal && typeof opts.pauseRequested === 'function' && opts.pauseRequested())
+          return Promise.resolve(wrap(false,{stopReason:'goalPaused',completion:{status:'paused'}}));
         var idx = state.index, task = String(steps[idx]);
         notify({ phase: 'subtask', index: idx + 1, total: steps.length, task: task });
         var subOpts = Object.assign({}, opts, {
@@ -4766,7 +4800,10 @@
         });
         var prompt = '【子任务 ' + (idx + 1) + '/' + steps.length + '】' + task
           + '\n（这是大任务的一步，只完成这一步、别越界做其它步骤；完成后用 validateDraft 自查并 finish。整体目标："' + state.request + '"）';
-        return runAuthoringLoop(draft, prompt + followUp, subOpts).then(function(r) {
+        if (state.goal && state.decision) prompt += '\n保留作者已确认的开局人物：' + JSON.stringify(state.decision);
+        var answer = state.goal && state.pending && state.pending.clarification && followUp ? userRequest : prompt + followUp;
+        return runAuthoringLoop(draft, answer, subOpts).then(function(r) {
+          if (state.goal && r.completion && r.completion.openingDecision) state.decision = r.completion.openingDecision;
           state.pending = r;
           if (!_editFinished(r)) return wrap(false, r);
           state.subResults.push({ task: task, result: r }); state.index++; state.pending = null;

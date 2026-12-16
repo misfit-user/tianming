@@ -86,11 +86,19 @@
   }
   function editPoint(){return sheet.dataset.folio==='counsel'?($('#flCounselTitle')||$('#adviser')):faceShown()?$('#catalog'):sheet.dataset.folio==='overview'?overviewPane:$('#work');}
   function clearDesk(){if(!folioDesk)return;folioDesk=false;$('#toast').classList.remove('show');layoutMode();}
+  function protagonist(opening){
+    const who=opening.summary, people=Array.isArray(sc().characters)?sc().characters:[];
+    if(!who || opening.issue) return null;
+    const possible=people.filter(p=>p&&p.name===who.characterName&&(!who.characterId||p.id===who.characterId));
+    return possible.length===1?possible[0]:null;
+  }
   function drawOverview(){
     if(!folio || sheet.dataset.folio!=='overview')return;
     const opening=startSummary(sc());
-    overviewPane.innerHTML=folio.overview({E,btn,icon,chapterNames:dict,title:shortName(sc()),era:str('era'),date:dateOf(sc()),origin:origin(),
-      status:summary(),start:{ok:!opening.issue&&opening.total>0},opening:openingName(sc()),hasStart:fields.groups(sc(),0,'',0).some(([n])=>n==='开局身份'),counts:{1:recordsOf('characters'),2:recordsOf('factions'),
+    const person=protagonist(opening);
+    overviewPane.innerHTML=folio.overview({E,btn,icon,chapterNames:dict,book:sc(),portrait:person?faceId(person):-1,demo:offline,
+      activeGoal:!!window.TM_AuthoringAgentUI?._ui?._goal,title:shortName(sc()),era:str('era'),date:dateOf(sc()),origin:origin(),
+      status:summary(),start:{person,ok:!opening.issue&&opening.total>0},opening:openingName(sc()),hasStart:fields.groups(sc(),0,'',0).some(([n])=>n==='开局身份'),counts:{1:recordsOf('characters'),2:recordsOf('factions'),
       3:recordsOf('officeTree'),6:recordsOf('military.initialTroops'),7:recordsOf('events')}});
   }
   const style = document.createElement('style');
@@ -496,7 +504,7 @@
   root.append(adviserStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
-  atlasStyle.href='scroll-atlas.css?v=20261215-p24b';
+  atlasStyle.href='scroll-atlas.css?v=workshop-r8';
   root.append(atlasStyle);
   // 青缃：材质与插图独立于编辑和地图；装饰样式缺失仍保留书卷交互。
   const folioStyle=document.createElement('link');
@@ -509,6 +517,8 @@
   const supportCss=document.createElement('link');
   supportCss.rel='stylesheet';supportCss.href='scroll-support.css?v=r7-workflows';
   root.append(supportCss);
+  const shanhai=document.createElement('link');
+  shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r8';root.append(shanhai);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -557,10 +567,10 @@
       changedControl || state.dirty ? 'changed' : state.currentProjectId ? 'saved' : 'clean';
   }
   function renderNav() {
-    $('#chapters').innerHTML = '<div class="navName"><i></i>卷内章目<i></i></div><div class="navItems">' +
-      dict.map(([label, , ic], i) => btn('ch:' + i, label + '<span class="folioNo" aria-hidden="true">' + '一二三四五六七八九'[i] + '</span>', ic, i === m ? 'chosen' : '', 'title="' + label + ' · Alt+' + (i + 1) +
+    $('#chapters').innerHTML = '<div class="navName"><i></i>剧本目录<i></i></div><div class="navItems">' +
+      dict.map(([label, , ic], i) => btn('ch:' + i, '<span class="svChapter">'+label+'</span>' + '<span class="folioNo" aria-hidden="true">' + '一二三四五六七八九'[i] + '</span>', ic, i === m ? 'chosen' : '', 'title="' + label + ' · Alt+' + (i + 1) +
         '" ' + (i === m ? 'aria-current="page"' : ''))).join('') + '</div>' +
-      '<div class="navBottom">' + btn('find', '卷内查找', 'search', '', 'title="查找 · Ctrl+K"') +
+      '<div class="navBottom">'+btn('goalNew','国师目标','fan','svNavGoal') + btn('find', '卷内查找', 'search', '', 'title="查找 · Ctrl+K"') +
       btn('tools', '工坊与返回', 'menu') + '</div>';
     $('#mobile').innerHTML = btn('showNav', '章目', 'menu') + btn('showList', listTitle(), group()[2]) + btn('map','舆图','map') +
       btn('save', '保存', 'save') + btn('check', '校验', 'inspect') + btn('showAI', '国师', 'fan');
@@ -1079,6 +1089,7 @@
     const sub = persons() ? [x.faction,x.title].map(scalar).filter(Boolean).join('　·　') :
       listPath() ? rowNote(x) : [str('era'),str('role')].filter(Boolean).join('  ·  ');
     return '<div class="hero ' + (portrait >= 0 ? 'pictured' : '') + '">' +
+      (persons() && portrait<0?'<div class="svMonogram" aria-hidden="true">'+E(glyph(fullName()))+'</div>':'') +
       (portrait >= 0 ? '<div class="heroFace face p' + portrait + '"></div>' : '') +
       '<div class="heroTxt"><div class="heroHead">' + tag(sealName()) + '<h2>' + E(fullName()) +
       '</h2></div><p title="'+E(sub)+'">' + E(sub || (listPath()?bucketName()+' · 第 '+(r+1)+' 条':group()[0])) +
@@ -2820,6 +2831,56 @@
       setPosition(0);render();
     }));
   }
+  let goalConsent=null;
+  function goalDialog(){
+    const api=window.TM_AuthoringAgentUI, ui=api?._ui;
+    if(ui?._goal){adviserPage='full';openDesk('review');return;}
+    if(!api?.beginGoal||!window.TM.ScrollGoal)return toast('目标组件尚未就绪。','warn');
+    if(agentDesk.busy()||agentDesk.pending()||pending||ui?.draft||ui?._workbenchTask||ui?.els?.req?.value.trim())
+      return toast('请先完成或放弃现有委托、草稿和待发送内容。','warn');
+    if(api.permMode()!=='review'||ui.planMode||ui.autonomy==='auto')
+      return toast('目标采用共审。请先切换为共审，未自动更改权限。','warn');
+    const endpoint=modelConnection()?.endpoint;
+    goalConsent={endpoint,lease:adapter.captureLease()};
+    dialog('国师 · 设立目标',window.TM.ScrollGoal.form({E,btn,demo:!!rehearsal,endpoint}),'goalDialog');
+    if(rehearsal){
+      const sync=()=>{try{$('.goalRequest').textContent=window.TM.ScrollGoal.read(modal,true,sc()).request;}catch(err){$('.goalRequest').textContent=err.message;}};
+      for(const input of $$('.goalFields input'))input.addEventListener('input',sync);
+      sync();
+    }
+  }
+  function startGoal(){
+    const consent=goalConsent;
+    if(!modal.open||!consent||!adapter.isLeaseCurrent(consent.lease,true)||!modal.classList.contains('goalDialog'))return;
+    let spec;
+    try{spec=window.TM.ScrollGoal.read(modal,!!rehearsal,sc());}catch(e){$('#modal .message').textContent=e.message;return;}
+    const endpoint=consent.endpoint,sameEndpoint=()=>{
+      if(offline)return !!rehearsal;
+      const check=modelConnection()?.endpoint;
+      return !!check&&check.address===endpoint?.address&&check.model===endpoint?.model;
+    };
+    if(!sameEndpoint()){$('#modal .message').textContent='模型连接已变，请重新核对。';return;}
+    const api=window.TM_AuthoringAgentUI;
+    if(!rehearsal&&!agentDesk.fresh()){$('#modal .message').textContent='请在国师中另开空白共审会话，未发送。';return;}
+    goalConsent=null;close();shut();
+    function begin(){
+      adviserPage='full';openDesk('review');
+      if(rehearsal&&!api._ui.running&&!api._ui.draft&&!api._ui._sessionSwitch)api.newConversation();
+      if(!agentDesk.mounted()||!agentDesk.fresh()||!api.beginGoal(spec,sameEndpoint))return toast('请核对会话和共审权限。计划尚未发出。','warn');
+    }
+    if(!rehearsal)return begin();
+    return replace(async()=>{
+      let created;
+      await load(()=>{
+        const copy=app.buildStarterScenario('blank');
+        copy.name=spec.realm+'初立';copy.dynasty=spec.realm.replace(/国$/,'')||spec.realm;
+        app.openScrollDocument(copy,{kind:'new',label:copy.name});
+        created=adapter.captureLease();
+      });
+      if(!active||!created||!adapter.isLeaseCurrent(created,true)||!canRehearse())return;
+      begin();
+    });
+  }
   function startTrial() {
     if (!rehearsal || agentDesk.pending() || pending || m!==0) return;
     if (canRehearse()) return go('rehearse');
@@ -3473,6 +3534,17 @@
         if (box.value.trim()) return toast('已保留当前要求。清空后可带回旧指令。');
         box.value=item.text;keepTask(item.text);updateTaskBar(true);box.focus();break;
       }
+      case 'openProtagonist': {
+        const person=protagonist(startSummary(sc()));
+        if(!person)return toast('请重新核定开局人选。');
+        const index=sc().characters.indexOf(person);
+        if(index<0)return;
+        clearDesk();shut();folioPerson='detail';folioEntryReturn=null;
+        setPosition(1,index,0,0);render();$('#work').focus({preventScroll:true});break;
+      }
+      case 'goalNew': return goalDialog();
+      case 'goalStart': return startGoal();
+      case 'goalSetup': close();return openAgent('settings');
       case 'startTrial': return startTrial();
       case 'rehearse': {
         const box=$('#instructions');

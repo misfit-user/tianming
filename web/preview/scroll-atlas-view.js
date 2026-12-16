@@ -29,7 +29,7 @@
     sand:'M-21 5 Q-9 4 -2 -3 Q2 -8 8 -4 Q16 3 24 4 M1 1 Q3 -2 5 -4 M-14 9 Q-6 9 5 5 Q12 2 18 7 M-19 -1 L-17 -1 M-13 -5 L-10 -5',
     field:'M-20 3 L-10 -4 H16 L5 3 Z M-10 3 L0 -4 M-1 3 L9 -4 M-15 0 H10 M-9 7 H8'
   };
-  const symbols=new Map();
+  const symbols=new Map(),paperTone=[242,230,198];
   function mix(hex,other,k) {
     const h=hex.length===4?Array.from(hex.slice(1)).map(x=>x+x).join(''):hex.slice(1),n=parseInt(h,16);
     return 'rgb('+[16,8,0].map((v,i)=>Math.round(((n>>v)&255)*(1-k)+other[i]*k)).join(',')+')';
@@ -357,15 +357,15 @@
       if(scene.roads)focusCells=focusCells.concat(scene.roads.map(r=>idx.byId.get(r.to)?.[0]).filter(Boolean));
       nodes=scene.boundary&&scene.selected ? (byIndex.get(scene.selected.i)?.polys||[]).flatMap(p=>p.flatMap(r=>r.slice(0,S.size(r)))) : [];
       if(resetPoint) {chosen=null;target=null;visibleNodes=[];}
-      const palette=[246,232,195],light=[216,215,190],ink=[45,65,59];
+      const palette=paperTone,light=[214,219,195],ink=[39,65,57];
       for(const it of items) {
         const c=it.cell;
         it.active=scene.roads?focusCells.includes(c):(!scene.realm||scene.realm.key===c.owner) && (!scene.slice||scene.slice.key===c.slice.key);
         const variant=(keyHash(c.slice.key)%41)/100;
         const selected=scene.selected===c;
         it.ink=selected?mix(c.color,palette,.16):it.active?
-          scene.level===0?mix(c.color,palette,.30):variant>.30?mix(c.color,ink,(variant-.30)*1.35):mix(c.color,palette,.12+variant):
-          mix(c.color,light,.73);
+          scene.level===0?mix(c.color,palette,.43):variant>.30?mix(c.color,ink,(variant-.30)*1.35):mix(c.color,palette,.12+variant):
+          mix(c.color,light,.82);
         const kind=TM.ScrollAtlasModel.terrainLabel(c.r.terrain);
         const physicalStyle=Object.hasOwn(physical,kind)?physical[kind]:null;
         it.relief=physicalStyle?.[1];
@@ -456,7 +456,8 @@
         const w=g.measureText(text).width/2+5,h=f*.65+1;
         if(!selected && (x<w+1||x>width-w-1||y<h||y>height-h||w*2>Math.max(46,Math.sqrt(pixels)*2.9))) continue;
         const rect=[x-w,y-h,x+w,y+h];
-        if(!selected&&!scene.boundary&&!scene.drawing&&rect[1]<(width<620?55:67)&&rect[0]<(width<620?152:212))continue;
+        // 工具随尺边放在画幅外；这里只给右上方的指北针留白。
+        if(!selected&&rect[1]<66&&rect[2]>width-70)continue;
         if(!selected&&occupied.some(b=>rect[2]>b[0]&&rect[0]<b[2]&&rect[3]>b[1]&&rect[1]<b[3])) continue;
         occupied.push(rect);
         if(selected) {
@@ -465,8 +466,11 @@
         } else {
           // 取古图贴签笔意；纸签不超出现有文字占位，不给编辑中的点或线路加底。
           if (level===0 && !scene.boundary && !scene.drawing && !scene.roads && scene.layer==='land') {
-            g.fillStyle='rgba(255,248,220,.91)';g.fillRect(x-w+1,y-h+1,2*w-2,2*h-2);
-            g.lineWidth=.85;g.strokeStyle='#887045';g.strokeRect(x-w+1,y-h+1,2*w-2,2*h-2);
+            const left=x-w+1,top=y-h+1,right=x+w-1,bottom=y+h-1,q=f<18?2:3;
+            g.beginPath();g.moveTo(left+q,top);g.lineTo(right-q,top);g.lineTo(right,top+q);
+            g.lineTo(right,bottom-q);g.lineTo(right-q,bottom);g.lineTo(left+q,bottom);
+            g.lineTo(left,bottom-q);g.lineTo(left,top+q);g.closePath();
+            g.fillStyle='#fffae2e9';g.fill();g.lineWidth=.85;g.strokeStyle='#6e6a4ec7';g.stroke();
           } else {
             g.lineWidth=level===0?3.5:2.7;g.strokeStyle='rgba(255,249,226,.88)';g.strokeText(text,x,y);
           }
@@ -480,9 +484,9 @@
     function drawRelief(visible){
       if(scene.boundary||scene.drawing||scene.roads||scene.layer==='roads')return;
       const detailed=scene.layer==='terrain';
-      let count=0;
+      const stamps=[],spacing=detailed?39:50;
       for(const it of visible){
-        if(!it.active||!it.relief||it.area*scale*scale<(detailed?1600:3550))continue;
+        if(!it.active||!it.relief||it.area*scale*scale<(detailed?1000:2400))continue;
         const [x,y]=toScreen(it.center),w=(it.box[2]-it.box[0])*scale,h=(it.box[3]-it.box[1])*scale;
         const k=clamp(Math.min(w,h)/120,.62,1.3),offset=20+10*k;
         if(x<0||x>width||y+offset<0||y-offset>height)continue;
@@ -491,11 +495,14 @@
         for(const dy of [-offset,offset]){
           if([0,-16*k,16*k].every(dx=>g.isPointInPath(it.path,dpr*(x+dx),dpr*(y+dy),'evenodd'))){pos=y+dy;break;}
         }
-        if(!pos)continue;
+        if(!pos||stamps.some(([u,v])=>Math.abs(u-x)<spacing&&Math.abs(v-pos)<27))continue;
         g.save();g.clip(it.path,'evenodd');
         g.setTransform(dpr*k,0,0,dpr*k,dpr*x,dpr*pos);
-        g.strokeStyle=detailed?'#173e39b8':'#314a405c';g.lineWidth=1.1/k;g.stroke(symbols.get(it.relief));g.restore();
-        if(++count>=130)break;
+        const mark=symbols.get(it.relief);
+        g.translate(.45,.4);g.strokeStyle=detailed?'#f6e8bd99':'#fbefcd69';g.lineWidth=1.8/k;g.stroke(mark);
+        g.translate(-.45,-.4);g.strokeStyle=detailed?'#285044c7':'#23423663';g.lineWidth=1.05/k;g.stroke(mark);g.restore();
+        stamps.push([x,pos]);
+        if(stamps.length>=100)break;
       }
     }
     function engraveSelected(it){
@@ -560,18 +567,25 @@
       const ink=draft?.lines||lines,trace=it=>draft?.paths.get(it.cell.i)||it.path;
       canvas.dataset.detail=draft?'overview':'exact';
       canvas.dataset.displayed=draft?draft.retained+'/'+draft.total:'original';
-      stroke(ink.coast,'#2557451e',8);stroke(ink.coast,'#fff7d491',4.6);
+      stroke(ink.coast,'#22534a26',10);stroke(ink.coast,'#f8edc7b8',4.8);
       const b=viewport(),visible=items.filter(({box:v})=>!(v[0]>b[2]||v[2]<b[0]||v[1]>b[3]||v[3]<b[1]));
       for(const it of visible) {
         g.fillStyle=it.ink;g.fill(trace(it),'evenodd');
         if(scene.level<2 && topology) stroke(trace(it),it.ink,.85);
       }
+      // 一次叠印纸色，只落在已有的着色区域内，不画额外的山水、海岸或边界。
+      if(!scene.boundary&&!scene.drawing&&!gesture?.moved&&!gesture?.pinch){
+        g.save();g.setTransform(dpr,0,0,dpr,0,0);g.globalCompositeOperation='source-atop';
+        const wash=g.createLinearGradient(0,0,width,height);
+        wash.addColorStop(0,'#fff6cc4b');wash.addColorStop(.47,'#fbf1cb04');wash.addColorStop(1,'#244b4218');
+        g.fillStyle=wash;g.fillRect(0,0,width,height);g.restore();
+      }
       drawRelief(visible);
-      if(scene.level===2||!topology) for(const it of visible) stroke(trace(it),it.active?'#594830a6':'#7a684d5c',it.active?.95:.58);
-      if(scene.level>0) stroke(ink.circuit,'#5e432ace',1.45);
-      stroke(ink.coast,'#59452bc9',1.1);
-      if(scene.litTerrain)stroke(ink.realm,'#55351b5a',1);
-      else {stroke(ink.realm,'#f5e5c499',3.8);stroke(ink.realm,'#402c23e8',1.7);}
+      if(scene.level===2||!topology) for(const it of visible) stroke(trace(it),it.active?'#3b5042b9':'#66745f68',it.active?.96:.55);
+      if(scene.level>0) stroke(ink.circuit,'#435344cc',1.45);
+      stroke(ink.coast,'#35493bd0',1.14);
+      if(scene.litTerrain)stroke(ink.realm,'#3a534843',1);
+      else {stroke(ink.realm,'#f6eacca8',3.5);stroke(ink.realm,'#2f4239e9',1.55);}
       for(const it of visible) {
         const c=it.cell;
         if((scene.level===0&&hover?.owner===c.owner)||(scene.level===1&&hover?.slice===c.slice)||(scene.level===2&&hover===c)) {
@@ -589,7 +603,7 @@
       if(selected) {stroke(selected.path,'#fff1c0',5);stroke(selected.path,'#8c2815',2.6);}
       drawRoutes(selected);labels(visible);drawHandles();drawWorkingShape();
       g.setTransform(1,0,0,1,0,0);
-      api.zoomed?.(scale/base);
+      api.zoomed?.(scale/base,auto);
     }
     function schedule() {if(!frame&&!disposed) frame=requestAnimationFrame(draw);}
     function hit(x,y) {
@@ -648,6 +662,7 @@
       if(!activeTouches.has(e.pointerId)) return;
       activeTouches.delete(e.pointerId);
       const old=gesture;gesture=null;drag=false;canvas.style.cursor='';
+      if(old?.moved||old?.pinch)schedule(); // 拖放结束后恢复纸面叠印。
       if(e.type!=='pointerup'||!old||old.pinch||old.moved||api.disabled()) return;
       const p=local(e);
       if(scene.boundary) {
@@ -676,7 +691,7 @@
   }
   function terrainKey(name) {
     const spec=Object.hasOwn(physical,name)?physical[name]:null;
-    return {color:mix(spec?.[0]||'#bfb49a',[246,232,195],.08),path:spec?relief[spec[1]]:''};
+    return {color:mix(spec?.[0]||'#bfb49a',paperTone,.08),path:spec?relief[spec[1]]:''};
   }
   TM.ScrollAtlasView=Object.freeze({create,terrainKey});
 })(window);

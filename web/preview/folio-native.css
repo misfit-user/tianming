@@ -105,3 +105,33 @@ html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][da
 @media(min-width:796px){
  html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot]:has(.flCaseRead[open] .flCaseIndex:not([hidden])) .tm-aa-reply:not(.frozen) .gs-folio {display:none!important;}
 }
+/* R8 掌案。状态显示与工具日志各持一份职责；不会从日志推测达标。 */
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-goal] .flDecisionHead .flPhaseNo{width:48px;}
+#tm-aa-panel .goalBoard{display:block;min-width:0;flex:none;overflow:auto;padding:10px 22px 16px;text-align:left;font:400 15px/1.7 system-ui,sans-serif;}
+#tm-aa-panel .goalBoard:empty{display:none;}
+#tm-aa-panel .goalTimeline{padding:0;list-style:none;margin:2px 0 11px;}
+#tm-aa-panel .goalTimeline li{display:flex;gap:16px;align-items:center;padding:10px 3px;border-bottom:1px solid var(--line2);overflow-wrap:anywhere;}
+#tm-aa-panel .goalTimeline .no{color:var(--gold);font:16px/1.2 Georgia,serif;}
+#tm-aa-panel .goalTimeline .done .no,#tm-aa-panel .goalPass{color:var(--ok);}
+#tm-aa-panel .goalTimeline .now{background:#e6c48c15;color:var(--gold-hi);font-weight:700;}
+#tm-aa-panel .goalGap{color:var(--gold-hi);padding:9px 12px;background:#b9583536;margin:6px 0;}
+#tm-aa-panel .goalReading{margin:5px 0;color:var(--tx2);font-size:14px;}
+#tm-aa-panel .goalOps{display:flex;gap:10px;margin:14px 0 0;flex-wrap:wrap;}
+#tm-aa-panel .goalOps button{padding:10px 18px;border:1px solid #cb915d;background:#923722;color:#fff8de;font:600 16px/1.35 var(--f-kai);min-height:42px;cursor:pointer;}
+#tm-aa-panel .goalOps [data-goal-action="cancel"]{font-size:14px;border-color:var(--line3);background:none;color:var(--tx2);}
+#tm-aa-panel .goalOps button:hover{filter:brightness(1.2);}
+#tm-aa-panel[data-goal][slot]:not([data-fl-transcript]):not([data-clarify]):not([data-goal="review"]):not([data-goal="goalBlocked"]) #tm-aa-logwrap{display:none!important}
+#tm-aa-panel[data-goal][slot]:not([data-clarify]):not([data-fl-transcript]):not([data-in-progress]) #tm-aa-composer{display:none!important}
+#tm-aa-panel[data-goal][slot]:not([data-fl-transcript]) #tm-aa-loglist>.tm-aa-checklist,#tm-aa-panel[data-goal][slot]:not([data-fl-transcript]) #tm-aa-loglist>.tm-aa-msg-user{display:none!important}
+#tm-aa-panel[data-goal][slot]:not([data-fl-transcript]):not([data-clarify]) #tm-aa-loglist>.tm-aa-msg-ai:has(.ai-qs){display:none!important}
+#tm-aa-panel[data-goal][slot] #tm-aa-body .goalBoard{max-height:100%;flex:0 1 auto;}
+#tm-aa-panel[data-goal][slot][data-clarify] .goalOps{margin:0;}
+#tm-aa-panel[data-goal][slot][data-clarify] .goalBoard{padding:2px 8px;}
+#tm-aa-panel[data-goal][slot][data-fl-transcript] .goalBoard{display:none;}
+@media(max-width:795px){
+ #tm-aa-panel .goalBoard{font-size:14px;padding:6px 10px;}
+ #tm-aa-panel .goalTimeline li{padding:6px 1px;}
+ #tm-aa-panel .goalOps button{font-size:14px;padding:7px 11px;}
+ #tm-aa-panel .goalReading{font-size:13px;}
+}
+

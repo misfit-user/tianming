@@ -253,6 +253,7 @@
     return result;
   }
   function _startDraft(source) {
+    ui._goal = null;
     ui._recovery = null; ui._completion = null; ui._partialApplyConfirmed = false;
     var live = source || (ui.adapter && ui.adapter.getScenario ? ui.adapter.getScenario() : {});
     ui.baseScenario = AA.makeDraft(live);
@@ -272,7 +273,7 @@
   function _draftDiff() {
     return AA.computeDiff(ui.baseScenario || (ui.adapter && ui.adapter.getScenario ? ui.adapter.getScenario() : {}), ui.draft || {});
   }
-  function _clearDraft() { ui.draft = null; ui.baseScenario = null; ui._draftOwner = null; ui._staleResult = null; ui._pendingSideEffects = []; ui._recovery = null; ui._resumeNext = false; ui._completion = null; ui._lastErr = null; ui._partialApplyConfirmed = false; ui._planAttachments = null; ui._baseValCache = null; if (typeof _refreshPending === 'function') _refreshPending(); }
+  function _clearDraft() { ui._goal = null; ui.draft = null; ui.baseScenario = null; ui._draftOwner = null; ui._staleResult = null; ui._pendingSideEffects = []; ui._recovery = null; ui._resumeNext = false; ui._completion = null; ui._lastErr = null; ui._partialApplyConfirmed = false; ui._planAttachments = null; ui._baseValCache = null; if (typeof _refreshPending === 'function') _refreshPending(); }
   function _captureSideEffects(res, append) {
     var fx = (res && Array.isArray(res.sideEffects)) ? res.sideEffects : [];
     if (!append) ui._pendingSideEffects = [];
@@ -3984,8 +3985,41 @@
   }
 
   // 方向H · 子代理/任务分解：大需求先分解、再逐步在同一草稿上聚焦执行（共享草稿即合并）
-  function runOrchestratedUI() {
+  // 独立验收、同卷续做。批准只对刚展示的计划和当前的一次性恢复材料生效。
+  function beginGoal(spec, sameEndpoint) {
+    if (!spec || !spec.request || ui.running || ui._sessionSwitch || ui.draft || ui._recovery ||
+        ui._workbenchTask || ui._workbenchCheckpoint || ui._pendingPlan || ui._pendingClarify ||
+        ui.els.req.value.trim() || _loadPerm().mode !== 'review' || ui.autonomy === 'auto' || ui.planMode ||
+        _attState().pending || _attState().files.length || (_attState().images || []).length || !_contextReady()) return false;
+    if (sameEndpoint && !sameEndpoint()) return false;
+    ui.els.req.value=spec.request;
+    runOrchestratedUI({spec:spec,phase:'starting',index:0,steps:[],checks:[],sameEndpoint:sameEndpoint});
+    return !!ui.running;
+  }
+  function controlGoal(action) {
+    var goal=ui._goal;
+    if (!goal) return;
+    if (ui.running) {
+      if (action==='pause') {goal.pause=true;setStatus('本步完成后暂停。当前仍是草稿。');}
+      return;
+    }
+    if (action==='cancel') {onDiscard();return;}
+    if (!ui._recovery || !_recoveryReady(ui._recovery)) {setStatus(_recoveryError().message);return;}
+    if ((action==='approve' && goal.phase==='goalPlan') || (action==='repair' && goal.phase==='goalMissing') ||
+        (action==='resume' && goal.phase==='goalPaused')) {
+      ui._resumeNext=true;
+      ui.els.req.value=goal.spec.request;
+      runOrchestratedUI(null,action);
+    }
+  }
+  function runOrchestratedUI(start, action) {
     if (ui.running) return;
+    var goal=(start && start.spec ? start : ui._goal);
+    if (goal && (_loadPerm().mode!=='review' || ui.autonomy==='auto' || (goal.sameEndpoint && !goal.sameEndpoint()))) {
+      setStatus('模型或权限已变化。请恢复原来的连接与共审模式，未继续。'); return;
+    }
+    if (goal && goal===ui._goal && (!ui._resumeNext || !ui._recovery || !_recoveryReady(ui._recovery) ||
+       (!action && goal.phase!=='question' && goal.phase!=='goalPaused'))) { setStatus('请先核定当前计划或审阅草稿。');return; }
     if (!_contextReady()) return;
     if (ui.planMode) { setStatus('问策仅规划；分解执行前请切换为共审/放行，或先生成并批准计划。'); return; }
     var request = (ui.els.req.value || '').trim();
@@ -3999,6 +4033,7 @@
     _stampUserMsg(_appendUserMsg(request, { kind: 'orchestrate', input: request }), 'orchestrate');   // 会话流 + 重试/改了重发派发
     ui._lastRequest = request;
     _prepareRunDraft('runOrchestrated');
+    if (goal) {ui._goal=goal;goal.phase='working';goal.pause=false;ui._pendingClarify=false;ui._lastRequest=goal.spec.request;}
     ui.conversation = null; ui._pendingPlan = false;
     setRunning(true);
     setStatus('正在分解任务…（先拆子任务，再逐步执行）');
@@ -4019,16 +4054,26 @@
     }
     _clearAttach();
     _runOwned('runOrchestrated', ui.draft, request + _attTxt, {
+      authorGoal:goal && goal.spec,goalApprove:action==='approve',goalRepair:action==='repair',
+      pauseRequested:function(){return !!(goal && goal.pause);},
       conventions: _convForRun(),   /* S9 · 两层约定注入(全局+本剧本) */
       attachments: _textAttachments,
       editorContext: _editorContext(),
       allowedCollections: ui.allowedCollections || null,
-      allowDestructive: ui.allowDestructive !== false,
+      allowDestructive: !goal && ui.allowDestructive !== false,
       exemplars: _exemplars(),                              // 方向J · 从剧本已有实体学丰满度（治空内容）
       memory: _buildMemory(),                               // 跨会话记忆：注入近期已做的事
-      onStep: function(step) { appendLog(step); },
+      onStep: function(step) {
+        appendLog(step);
+        if (goal) {goal.checks=global.TM.ScrollGoal.check(ui.draft,goal.spec,goal.decision);}
+      },
       onText: function(text, iter) { appendText(text, iter); },
       onSubtask: function(p) {
+        if (goal) {
+          if (p.steps) goal.steps=p.steps.slice();
+          if (p.phase==='subtask') goal.index=p.index-1;
+          if (p.phase==='decompose') goal.index=-1;
+        }
         if (p.phase === 'decompose') setStatus('正在分解任务…');
         else if (p.phase === 'plan') { _clSteps = p.steps || []; _renderChecklist(-1, false); setStatus('已分解为 ' + _clSteps.length + ' 个子任务'); }
         else if (p.phase === 'single') setStatus('任务较简单，直接执行…');
@@ -4037,6 +4082,26 @@
     }).then(function(res) {
       setRunning(false);
       _captureSideEffects(res, false);
+      if (goal) {
+        goal.index=res.goalIndex || 0;
+        goal.steps=res.steps || [];
+        goal.checks=res.goalChecks || [];
+        goal.decision=res.completion.openingDecision;
+        goal.phase=res.finished?'review':(res.clarification||res.remonstrance?'question':
+          (/^goal/.test(res.stopReason)?res.stopReason:'goalPaused'));
+        if (goal.phase==='question') {
+          ui._pendingClarify=true;
+          if(res.clarification)renderClarify(res.clarification.questions,res.clarification.choices);
+          else renderRemonstrance(res.remonstrance);
+          setStatus('请答复后继续。尚未应用。');return;
+        }
+        if (!res.finished) {
+          _renderChecklist(goal.index-1,false);
+          setStatus(goal.phase==='goalPlan'?'只读计划已拟定，未编辑。':goal.phase==='goalMissing'?'仍有缺项，等待批准。':
+            goal.phase==='goalBlocked'?'补缺次数已用完，请调整目标。':'已暂停，保留当前草稿。');
+          return;
+        }
+      }
       if (!res.finished) { _renderIncomplete(res, 'orchestrate', request); return; }
       if (_clSteps.length) _renderChecklist(_clSteps.length, true);   // 全部 ✓
       _logRun('分解执行', request, res);   // 方向M
@@ -4047,8 +4112,11 @@
       renderDiff(diffs);
       var _vdOr = _finishReplyActions(res.finalValidation, diffs);
       setStatus(_doneStatus(res, res.orchestrated ? '分成 ' + res.steps.length + ' 步完成了' : '完成了'));
-      _autoApplyFinished(res, _vdOr);
-    }).catch(function(err) { renderError('orchestrate', request, err); });   // UI·AC · 错误卡+重试
+      if (!goal) _autoApplyFinished(res, _vdOr);
+    }).catch(function(err) {
+      if (goal && ui._goal===goal) {goal.phase=ui._recovery?'goalPaused':'goalBlocked';goal.problem=String(err.message||err);}
+      renderError('orchestrate', request, err);
+    });   // UI·AC · 错误卡+重试
   }
 
   // ───────────────────────────────────────────────
@@ -4384,6 +4452,9 @@
   }
   async function onApply() {
     if (ui.running || !_contextReady()) return;
+    if (ui._goal && (ui._goal.phase!=='review' || _loadPerm().mode!=='review' || ui.autonomy==='auto')) {
+      setStatus('目标尚未交付，或已离开共审模式。没有写入。');return;
+    }
     var unfinished = !!(!ui._pendingClarify && !ui._pendingPlan && ui._completion && !/^(completed|unchanged|planned)$/.test(ui._completion.status));
     if (unfinished && !ui._partialApplyConfirmed) {
       ui._partialApplyConfirmed = true;
@@ -4415,6 +4486,17 @@
       if (diffs.length && rej.size >= diffs.length) { setStatus('已拒绝全部改动，未应用'); return; }
       var _liveBefore = ui.adapter.getScenario();
       var _finalSc = _applyScenario();
+      if (ui._goal) {
+        var missingGoals=global.TM.ScrollGoal.check(_finalSc,ui._goal.spec,ui._goal.decision).filter(function(c){return !c.ok;});
+        if (missingGoals.length) {
+          var confirmKey=JSON.stringify(Array.from(rej).sort());
+          if (ui._goal.partial!==confirmKey) {
+            ui._goal.partial=confirmKey;ui._goal.warning=missingGoals.map(function(c){return c.label;}).join('；');
+            setStatus('未达到全部目标。再次应用只写入已选项。');return;
+          }
+          unfinished=true;
+        }
+      }
       var _fixN = 0, _dropN = 0;   // 元素级归一计数：字符串条目 parse 修复 / 无法解析丢弃
       ['characters', 'factions', 'parties', 'classes', 'items', 'events', 'families', 'relations', 'factionRelations', 'rigidHistoryEvents', 'timeline', 'openingLetters', 'goals'].forEach(function (f) {
         if (!_finalSc || _finalSc[f] == null) return;
@@ -4611,5 +4693,5 @@
   global.TM_AuthoringAgentUI = { init: init, _ui: ui, _commitUserWrite: _commitUserWrite, undo: undoLastApply, stop: onStop, review: runReview, orchestrate: runOrchestratedUI, preflight: runPreflightUI, qa: runQaUI, explain: runExplainUI, autoMode: _armAutoMode, checkpoint: manualCheckpoint, checkpoints: listCheckpoints, restore: restoreCheckpoint, history: listHistory, clearHistory: clearHistory, changelog: buildChangelog, runChangelog: runChangelogUI, macros: listMacros, saveMacro: saveMacro, deleteMacro: deleteMacro, applyMacro: applyMacro, exportBundle: exportBundle, importBundle: importBundle, detectModels: _detectModels, saveApiCfg: _saveApiCfg, permMode: function (m) { if (m && _PM_LABEL[m]) { var p = _loadPerm(); p.mode = m; _applyPerm(p); } return _loadPerm().mode; }, attachIngest: _ingestFiles, showMemories: showMemoriesUI, showSkills: showSkillsUI, showPacks: showPacksUI, showUsage: showUsageUI,
     listSessions: listSessions, switchSession: switchSession, deleteSession: deleteSession, renameSession: renameSession, forkSession: forkSession, rememberConvention: rememberConvention,
     // 宿主接口（2026-10-15）：工坊各处的「问国师」「AI 生成」按钮走这里，不再直接改 ui.els
-    ask: askGuoshi, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette, newConversation: newConversation };
+    beginGoal: beginGoal, controlGoal: controlGoal, ask: askGuoshi, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette, newConversation: newConversation };
 })(typeof window !== 'undefined' ? window : this);

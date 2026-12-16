@@ -487,7 +487,7 @@ function sentGreeting(s,p,target) {
       !signature || action.slot.signature!==signature({activityKind:'greeting',actorId:me.id,behaviorType:'ordinary_interaction',targetId:target.id}) ||
       action.step.inputHash!==signature({activityKind:'greeting',actorId:me.id,phase:'execute',targetId:target.id}) ||
       !p.knowledge?.[me.id]) return null;
-  let status='submitted';
+  let status='submitted',answer=null;
   if (greetingDelivery(request,s)) {
     status='arrived';
     const response=p.messages.find(m=>m?.kind==='response' && m.toId===me.id && m.fromId===target.id &&
@@ -503,6 +503,7 @@ function sentGreeting(s,p,target) {
           reply.step.inputHash===signature({...observed,phase:'respond'})) {
         if (choice==='reject' && p.status==='rejected') status='declined';
         else if (choice!=='reject' && p.status==='done') status='answered';
+        if (status==='answered' || status==='declined') answer=response;
       }
     }
   } else if (request.status==='undeliverable' && Number.isSafeInteger(request.failedTurn) && request.failedTurn>=request.sentTurn &&
@@ -527,7 +528,36 @@ function sentGreeting(s,p,target) {
       status=p.status==='cancelled' && greetingDelivery(m,s) ? 'withdrawn' : 'withdrawing';
     }
   }
-  return {p,request,target,view:{id:p.id,name:target.name,turn:request.sentTurn,day:request.sentDay,status,canWithdraw}};
+  return {p,request,target,answer,view:{id:p.id,name:target.name,turn:request.sentTurn,day:request.sentDay,status,canWithdraw}};
+}
+function originalGreetingAnswer(s,fact) {
+  const answer=fact.answer;
+  if (!answer || !Array.isArray(s.g.letters)) return null;
+  const rows=s.g.letters.filter(l=>l?.id===answer.id);
+  if (rows.length!==1) return null;
+  const l=rows[0],row=byId(answer.id);
+  if (!row || row.out || row.l!==l || l.status!=='returned' || l._localActivity!==true ||
+      l._npcInitiated!==true || l._replyExpected!==false || l.letterType!=='personal' ||
+      l.npcPlanId!==fact.p.id || l.npcMessageId!==answer.id || l.fromId!==fact.target.id ||
+      l.from!==fact.view.name || l.toId!==s.me.id || l.to!==s.me.name ||
+      typeof answer.content!=='string' || !answer.content || l.content!==answer.content ||
+      l.sentTurn!==answer.sentTurn || l.deliveryTurn!==answer.deliveredTurn ||
+      l.subjectLine!==fact.p.intent) return null;
+  return {l,row};
+}
+function sentGreetingAt(s,displayed) {
+  if (!s || !displayed || !Array.isArray(s.g._npcPlans)) return null;
+  const plans=s.g._npcPlans.filter(p=>p?.id===displayed.id),p=plans[0];
+  if (plans.length!==1) return null;
+  const people=s.g.chars.filter(c=>c?.id===p.targetId || c?.name===p.target);
+  const fact=people.length===1 && sentGreeting(s,p,people[0]);
+  return fact && ['name','status','turn','day'].every(k=>fact.view[k]===displayed[k]) ? fact : null;
+}
+export function readGreetingAnswer(displayed) {
+  if (!displayed?.canReadAnswer) return null;
+  const s=greetingWorld(),fact=sentGreetingAt(s,displayed);
+  const paper=fact && originalGreetingAnswer(s,fact);
+  return paper ? view(paper.row) : null;
 }
 export function sentGreetings() {
   const s=greetingWorld();
@@ -541,19 +571,15 @@ export function sentGreetings() {
   for (const p of s.g._npcPlans) if (p) ids.set(p.id,(ids.get(p.id)||0)+1);
   return s.d.plans(s.g).filter(p=>p.actorId===s.me.id && p.localActivity.kind==='greeting' &&
       ids.get(p.id)===1 && names.get(people.get(p.targetId)?.name)===1)
-    .map(p=>sentGreeting(s,p,people.get(p.targetId))?.view).filter(Boolean)
-    .sort((a,b)=>b.day-a.day || b.turn-a.turn).slice(0,8);
+    .map(p=>sentGreeting(s,p,people.get(p.targetId))).filter(Boolean)
+    .sort((a,b)=>b.view.day-a.view.day || b.view.turn-a.view.turn).slice(0,8)
+    .map(fact=>({...fact.view,canReadAnswer:!!originalGreetingAnswer(s,fact)}));
 }
 const greetingWithdrawals=new WeakMap();
 function currentWithdrawal(s,displayed) {
-  if (!s || !displayed || !Array.isArray(s.g._npcPlans)) return null;
-  const plans=s.g._npcPlans.filter(p=>p?.id===displayed.id),p=plans[0];
-  if (plans.length!==1) return null;
-  const people=s.g.chars.filter(c=>c?.id===p.targetId || c?.name===p.target);
-  const fact=people.length===1 && sentGreeting(s,p,people[0]);
-  if (!fact?.view.canWithdraw || fact.view.name!==displayed.name || fact.view.status!==displayed.status ||
-      fact.view.turn!==displayed.turn || fact.view.day!==displayed.day) return null;
-  return {...fact,revision:p.localActivity.revision,status:fact.request.status,here:s.d.exactLocation(s.me,s.g)};
+  const fact=sentGreetingAt(s,displayed);
+  if (!fact?.view.canWithdraw) return null;
+  return {...fact,revision:fact.p.localActivity.revision,status:fact.request.status,here:s.d.exactLocation(s.me,s.g)};
 }
 export function offerGreetingWithdrawal(displayed) {
   const world=greetingWorld(),fact=currentWithdrawal(world,displayed);

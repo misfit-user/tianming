@@ -149,7 +149,13 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
           if (valid()) replaceChildren(actions,rollback);
         }},'不撤回'));
       }},'撤回未达递问') : null;
-      replaceChildren(actions,rollback);
+      const source=v.canReadAnswer ? h('button.slip',{type:'button',onclick:()=>{
+        if (!valid() || !actions.contains(source)) return;
+        const paper=L.readGreetingAnswer?.(v);
+        if (!paper) { refreshAll();return; }
+        openLetter(paper);
+      }},'展原回书') : null;
+      replaceChildren(actions,rollback,source);
       return h('div.lt-li.bare',h('span.who',h('b',v.name)),
         h('span.ex',`第${num(v.turn)}回合　${stages[v.status]}`),actions);
     }

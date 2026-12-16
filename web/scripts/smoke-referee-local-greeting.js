@@ -13,7 +13,7 @@ function world(receive=true) {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
   if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
@@ -153,10 +153,24 @@ for(const terminal of ['answered','declined','undelivered','expired']){
   const recovered=D.plans()[0],m=recovered.messages[0],r=c.GM._npcActionState.receipts[JSON.stringify([m.actionId,m.phase])];
   r.result.targetId=other.id;assert.equal(status(),undefined);r.result.targetId=sender.id;
   recovered.messages.push({...m});assert.equal(status(),undefined);recovered.messages.pop();
-  if(terminal==='answered') {
+  if(['answered','declined'].includes(terminal)) {
     const actual=recovered.messages.find(x=>x.kind==='response');
+    const projected=c.GM.letters.find(x=>x.id===actual.id), row=L.sentGreetings()[0];
+    assert(row.canReadAnswer);
+    const before=JSON.stringify(c.GM),paper=L.readGreetingAnswer(row);
+    assert.equal(paper?.id,actual.id);assert.equal(paper?.content,actual.content);
+    assert.equal(JSON.stringify(c.GM),before,'source lookup is read-only');
+    for(const [name,bad] of [['fromId',other.id],['toId',other.id],['npcPlanId','different-plan'],
+      ['npcMessageId','wrong-message'],['content','不同于原回书'],['deliveryTurn',99],['status','blocked']]) {
+      const good=projected[name];projected[name]=bad;
+      assert(!L.readGreetingAnswer(row));assert(!L.sentGreetings()[0].canReadAnswer);projected[name]=good;
+    }
+    c.GM.letters.push({...projected});
+    assert(!L.readGreetingAnswer(row));assert.equal(status(),terminal,'verified delivery is not lost if visual projection conflicts');
+    c.GM.letters.pop();
     actual.deliveryRef={...actual.deliveryRef,toId:other.id};assert.equal(status(),'arrived');
-  }
+    assert(!L.readGreetingAnswer(row));
+  } else {assert(!L.sentGreetings()[0].canReadAnswer);assert(!L.readGreetingAnswer(L.sentGreetings()[0]));}
   c.GM.chars.find(x=>x.id===sender.id).private=true;assert.equal(status(),undefined);
   assert(c.TM.Player.possess(other.id).ok);assert.equal(status(),undefined);
   assert.equal(c.apiAttempts.length,0);
@@ -253,9 +267,17 @@ async function screen(){
   start.props.onclick();start.props.onclick();
   assert.equal(L.thread(other.name).length,1,'original local reply arrived in the actual letter screen');
   assert(nodes(root).some(n=>n.tag==='span.ex'&&n.children.some(x=>String(x).includes('已收到回书'))),'history reports only the native delivered reply');
+  const btn=label=>nodes(root).find(n=>n.tag==='button.slip'&&n.children.includes(label));
+  const oldRead=btn('展原回书'),answer=L.thread(other.name)[0];
+  assert(oldRead&&answer.unread);
+  events.get('game:advanced')();
+  oldRead.props.onclick();assert(L.letter(answer.id).unread,'old history surface does not mark a current message read');
+  const rightRead=btn('展原回书');
+  rightRead.props.onclick();
+  assert(!L.letter(answer.id).unread,'opens and reads the exact original received Hongyan projection');
+  assert(nodes(root).some(n=>n.tag.startsWith('p.body')&&n.children.includes(answer.content)),'native paper is displayed');
   assert.equal(L.draft(other.name),'别替我改自由信稿');
   c.TM.NPC.LocalAI.wake=()=>({waiting:true});
-  const btn=label=>nodes(root).find(n=>n.tag==='button.slip'&&n.children.includes(label));
   const third=c.add('local-third','同乡可退');
   c.GM.turn++;
   events.get('game:advanced')();

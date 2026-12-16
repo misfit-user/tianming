@@ -512,11 +512,67 @@
     return response === 'accept' ? 'accepted' : response === 'conditions' || response === 'partial' ? 'conditional'
       : response === 'defer' ? 'deferred' : response === 'reject' ? 'rejected' : null;
   }
+  function officeReceiptIndex(rows) {
+    var byId = new Map();
+    _arr(rows).forEach(function(row){
+      if (row && safeId(row.id)) byId.set(row.id,byId.has(row.id) ? null : row);
+    });
+    return byId;
+  }
+  function receivedOfficePayment(p, actor, g, accrual, indexed, original) {
+    var messages = officeReceiptIndex(p.messages);
+    var steps = officeReceiptIndex(p.steps);
+    function onlyRef(k, refs) {
+      var rows = _arr(refs).filter(function(ref){return ref && ref.kind === k && safeId(ref.id);});
+      return rows.length === 1 ? rows[0] : null;
+    }
+    function sameMatter(a,b) {
+      return !!a && !!b && typeof a.kind === 'string' && a.kind === b.kind && safeId(a.id) &&
+        a.id === b.id && Number.isSafeInteger(a.version) && a.version > 0 && a.version === b.version;
+    }
+    return Array.from(steps.values()).some(function(step){
+      if (!step || step.kind !== 'public_transfer' || !Number.isSafeInteger(step.turn) ||
+          step.turn < original.deliveredTurn || step.turn >= g.turn) return false;
+      var op = onlyRef('public_transfer',step.operationRefs), delivery = onlyRef('npc_message',step.operationRefs);
+      if (!op || !delivery || op.id !== step.id+':perform') return false;
+      var message = messages.get(delivery.id), sign = onlyRef('public_transfer',message?.data?.operationRefs);
+      if (!message || message.kind !== 'delivery' || message.status !== 'delivered' || message.sourceId !== p.id ||
+          message.fromId !== p.targetId || message.toId !== actor.id || message.sentTurn !== step.turn ||
+          !Number.isSafeInteger(message.deliveredTurn) || message.deliveredTurn <= step.turn || message.deliveredTurn > g.turn ||
+          !sign || sign.id !== op.id) return false;
+
+      var key = JSON.stringify([step.id,'perform']);
+      var receipt = Object.hasOwn(accrual,key) ? accrual[key]?.result : null;
+      var signedOp = onlyRef('public_transfer',receipt?.operationRefs), signedMessage = onlyRef('npc_message',receipt?.operationRefs);
+      if (!receipt || receipt.schemaVersion !== 2 || receipt.phase !== 'perform' ||
+          !/^(partial|completed)$/.test(receipt.outcome) || receipt.behaviorType !== 'office_duty' ||
+          receipt.actionId !== step.id || receipt.turn !== step.turn || receipt.planId !== p.id ||
+          receipt.actorId !== p.targetId || receipt.targetId !== actor.id ||
+          signedOp?.id !== op.id || signedMessage?.id !== delivery.id) return false;
+
+      var t = indexed.get(op.id), value = t?.result, facts = t?.dutyEvidence, spec = facts?.executionSpec;
+      var expected = step.requestedTask, ref = original.data?.task?.basis?.matterRef;
+      if (!t || t.opening !== false || t.turn !== step.turn || value?.ok !== true || value.transactionId !== op.id ||
+          !facts || facts.actorId !== p.targetId || facts.organizationId !== p.organizationId ||
+          !sameMatter(facts.matterRef,ref) || !sameMatter(expected?.basis?.matterRef,ref) ||
+          !sameMatter(spec?.basis?.matterRef,ref) || !_arr(facts.materialRefs).length) return false;
+      if (!safeId(spec.fromAccount) || !safeId(spec.toAccount) || spec.fromAccount === spec.toAccount ||
+          spec.fromAccount !== expected.fromAccount || spec.toAccount !== expected.toAccount) return false;
+      var paid = value.paid?.money, requested = expected.amounts?.money;
+      if (!Number.isFinite(paid) || paid <= 0 || !Number.isFinite(requested) || paid > requested ||
+          paid !== step.paid?.money || requested !== spec.amounts?.money || value.paid.grain !== 0 || value.paid.cloth !== 0) return false;
+      function oneFlow(rows,id) {
+        return Array.isArray(rows) && rows.length === 1 && rows[0]?.accountId === id &&
+          rows[0].resource === 'money' && rows[0].amount === paid;
+      }
+      return oneFlow(value.debits,spec.fromAccount) && oneFlow(value.credits,spec.toAccount);
+    });
+  }
   function playerOfficeRequestProgress() {
-    var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0 };
+    var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
     if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
-    var plans = _arr(g._npcPlans), seen = new Map();
+    var plans = _arr(g._npcPlans), seen = new Map(), treasury = null;
     plans.forEach(function(p){if(p?.id)seen.set(p.id,(seen.get(p.id)||0)+1);});
     plans.forEach(function(p){
       if (!p || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
@@ -540,6 +596,10 @@
             m.deliveredTurn > m.sentTurn && m.deliveredTurn <= g.turn) {
           var stage = readDeliveredOfficeReply(p, actor, g, m.deliveredTurn);
           if (stage) out[stage]++;
+          if (_arr(p.steps).length) {
+            treasury = treasury || officeReceiptIndex(g._publicTreasuryTransfers);
+            if (receivedOfficePayment(p, actor, g, st.receipts, treasury, m)) out.paidReceipts++;
+          }
         }
       }
     });

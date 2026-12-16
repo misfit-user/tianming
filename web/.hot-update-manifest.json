@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "41cb7bb39f58afc13994abc3b57ef820e5dd508586d2114f36947e1914b8d176",
-      "size": 65684
+      "sha256": "fb8fdd0608f0b4b85c441850fc3c2818c1894d7362910781b6564715a52b26c4",
+      "size": 69836
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "d9bd36f053388faa267cb4196b347d7412a7cd8d0985191a7207003b43e785e2",
+      "sha256": "864692f0079b39dd895093dee3075948e424fc603174599e314864d070a7befd",
       "size": 180100
     },
     {
@@ -7436,8 +7436,8 @@
     },
     {
       "path": "ui/screens/offices.js",
-      "sha256": "483f3e657e6d2c5654a3122880619fde99b6cac44a895a8773e4e9a3587e68b4",
-      "size": 13346
+      "sha256": "31e79c8235d82c599aefa14effb7eb98fce2cff25e268f229d28c0551fe6a9b3",
+      "size": 13500
     },
     {
       "path": "ui/screens/presenter.js",

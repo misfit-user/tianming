@@ -39,7 +39,8 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     const replies = data ? [['accepted','受理'],['conditional','有条件'],['deferred','暂缓'],['rejected','退回']]
       .flatMap(([key,label]) => data[key] ? [`${label}${num(data[key])}件`] : []) : [];
     const received = replies.length ? `已收回函：${replies.join('、')}。` : '';
-    requestCount.textContent = n ? `本位已提出${num(n)}件公库请示。${received}不代表准拨或实付。` : '';
+    const paid = data?.paidReceipts ? `其中${num(data.paidReceipts)}件已收可核实付凭据，可能只拨了部分。` : '';
+    requestCount.textContent = n ? `本位已提出${num(n)}件公库请示。${received}提出与回函不代表准拨或实付。${paid}` : '';
   }
 
   // ---------- 左页 ----------

@@ -150,6 +150,10 @@ function request(c, actor, extra = {}, human = false) {
   for(let i=0;i<5&&!raw().accepted;i++)advance(c);
   event.get('game:changed')();
   assert.match(badge.textContent,/已收回函：受理1件.*不代表准拨或实付/);
+  assert.doesNotMatch(badge.textContent,/实付凭据/);
+  for(let i=0;i<12&&!raw().paidReceipts;i++)advance(c);
+  event.get('game:changed')();
+  assert.match(badge.textContent,/1件已收可核实付凭据，可能只拨了部分/);
   for(const name of ['game:left','game:entered']){
     event.get(name)();assert(badge.hidden);assert.equal(badge.textContent,'');view.show();
   }
@@ -167,7 +171,7 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   const progress=c.TM.NPC.ActionLedger.playerOfficeRequestProgress;
   const plan=()=>c.GM._npcPlans.find(x=>x.id===r.planId);
   const reply=()=>plan().messages.find(x=>x.kind==='response');
-  const waiting={submitted:1,accepted:0,conditional:0,deferred:0,rejected:0};
+  const waiting={submitted:1,accepted:0,conditional:0,deferred:0,rejected:0,paidReceipts:0};
   const compare=(data)=>assert.deepEqual(JSON.parse(JSON.stringify(progress())),data);
   compare(waiting);
   advance(c);advance(c);
@@ -195,4 +199,52 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
     assert.equal(JSON.stringify(c.GM),before);c.GM=JSON.parse(saved);
   }
 }
-console.log('PASS office-duty-evidence: stable matter/material → role-aware NPC choice, original player request, four delivered-only replies, no payment without perform, feedback/save');
+{
+  const c=world(), player=c.actor('p','实付回证收件人',{isPlayer:true});
+  c.GM.playerCharacterId=player.id;c.GM.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  const r=request(c,player,{actionId:'owned-disbursement'},true);
+  assert.equal(r.outcome,'submitted');
+  const status=c.TM.NPC.ActionLedger.playerOfficeRequestProgress;
+  const plan=()=>c.GM._npcPlans.find(x=>x.id===r.planId);
+  const delivery=()=>plan().messages.find(x=>x.kind==='delivery');
+  const paid=()=>c.GM._publicTreasuryTransfers[0];
+  const proof=()=>c.GM._npcActionState.receipts[JSON.stringify([plan().steps[0].id,'perform'])];
+  for(let i=0;i<12&&!delivery();i++)advance(c);
+  assert.equal(delivery().status,'in_transit');
+  assert.equal(status().paidReceipts,0,'actual payment is not yet known to the requester');
+  assert.equal(c.GM._publicTreasuryTransfers.length,1);
+  assert.deepEqual(c.GM.officeTree.map(x=>x.publicTreasury.money.stock),[70,10]);
+  assert.equal(proof().result.phase,'perform');
+  advance(c);
+  assert.equal(delivery().status,'delivered');
+  assert.equal(status().paidReceipts,1,'original matched payment and delivery, seen by the original requester');
+  const saved=JSON.stringify(c.GM);c.GM=JSON.parse(saved);
+  const before=JSON.stringify(c.GM);
+  assert.equal(status().paidReceipts,1);
+  assert.equal(JSON.stringify(c.GM),before);
+  for(const bad of [
+    ()=>{c.GM._publicTreasuryTransfers=[];},
+    ()=>{c.GM._publicTreasuryTransfers.push({...paid()});},
+    ()=>{paid().dutyEvidence.matterRef.version++;},
+    ()=>{paid().dutyEvidence.executionSpec.toAccount='other';},
+    ()=>{paid().result.credits[0].amount--;},
+    ()=>{paid().result.debits[0].resource='grain';},
+    ()=>{delivery().data.operationRefs=[];},
+    ()=>{delivery().toId='b';},
+    ()=>{delivery().deliveredTurn=c.GM.turn+1;},
+    ()=>{plan().steps.push({...plan().steps[0]});},
+    ()=>{proof().result.planId='other-plan';},
+    ()=>{proof().result.outcome='submitted';},
+  ]){
+    bad();
+    const raw=JSON.stringify(c.GM);
+    assert.equal(status().paidReceipts,0);
+    assert.equal(status().submitted,1,'an intact sending receipt does not get rewritten or disappear');
+    assert.equal(JSON.stringify(c.GM),raw);
+    c.GM=JSON.parse(saved);
+  }
+  c.GM.officeTree[0].publicTreasury.money.stock=60;
+  assert.equal(status().paidReceipts,1,'a later physical balance is not asked to replay the original subtraction');
+}
+console.log('PASS office-duty-evidence: source, authority, receipt-only player views, delivered replies and physical payment trace, feedback/save');

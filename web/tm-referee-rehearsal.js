@@ -179,8 +179,7 @@
           const live=R.Pending.playerSeat(s.g);
           if(!live||live.a.id!==s.actor||live.f.id!==s.faction||live.ruler!==s.ruler)return;
           session=null;s.pendingCommit=false;restoredView=true;
-          if(typeof onRestored!=='function')return 'fallback';
-          return onRestored(kind)===false?'fallback':'handled';
+          onRestored?.(kind);
         }
       };
       driverPorts.set(port,currentStart);

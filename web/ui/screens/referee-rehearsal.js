@@ -77,8 +77,9 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     }},'请求停止');
     progressNote=h('p',{role:'status'},'等待原回合开办。');
     const progress=h('div',progressNote,stop);
-    dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:progress,closable:false,onClosing:()=>{
+    dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:progress,closable:false,onClosing:reason=>{
       replaceChildren(progressNote);progressNote=null;replaceChildren(progress);
+      if(reason!=='done'){invalidated=true;stopListening();}
     }});
     return dialog;
   };
@@ -93,7 +94,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       dialog.close('done');
       if(invalidated||r.sameView!==true){stopListening();return;}
       const text={
-        committed:'本回合已按原回执核对，并写入预演存档。公开试录已入史记。',
+        committed:'本回合已按原回执核对，并写入预演存档。',
         'rolled-back':restoredText||'本回合没有提交，已还原至原回合。本次预演许可已结束。',
         unconfirmed:restoredText||(settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。'),
         blocked:'目前未能开启裁判预演；没有自动改走普通推演。'

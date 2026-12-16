@@ -235,6 +235,9 @@ for(const source of ['tail','marker','role']) test('retain click drafts and repe
 const flush=async()=>{ for(let i=0;i<4;i++)await tick(); };
 async function late(pre=false){
   const x=await world({holdWrites:true,abortThrows:true});
+  require('./lib-referee-rehearsal-storage').originalFeedback(x.c,x.c.bus);
+  x.c.bus.on('game:turn-result',()=>x.events.push('bridge:turn-result'));
+  x.c.bus.on('kernel:toast',notice=>x.events.push('bridge:toast:'+notice.text));
   const run=x.game.advance();await flush();
   if(!pre){ x.pending().complete();await flush(); }
   const tx=x.pending();assert(tx);assert.equal(x.db.fire(60000),1);assert.equal(x.db.fire(5000),1);
@@ -264,6 +267,10 @@ for(const pre of [false,true])for(const commit of [true,false]){
       assert.equal(x.events.filter(e=>e.startsWith('flush:')).length,1);
     }
     assert.equal(x.events.filter(e=>e==='model').length,pre?0:1);
+    if(commit&&!pre)assert.equal(x.events.filter(e=>e==='bridge:turn-result').length,1);
+    else assert.equal(x.events.filter(e=>e==='bridge:turn-result').length,0);
+    assert(x.events.some(e=>e.startsWith('bridge:toast:')&&e.includes(
+      commit&&!pre?'已核对完整双槽':pre?'已核对恢复点':'已确认写事务中止并恢复原世界')));
     x.db.options.holdWrites=false;
     await x.game.advance();assert.equal(x.c.GM.turn,commit&&!pre?5:4);
   });

@@ -172,6 +172,17 @@ async function transportAndSettings(){
     assert.doesNotMatch(reportNote(report).textContent,/重试|重新发起/);
     report.close('dismiss');
   }
+  for(const state of ['unconfirmed','committed','rolled-back']){
+    open(game);
+    const x=sheets.at(-1),pending=x.opts.actions[0].onclick({close:x.close});
+    const progress=sheets.at(-1),note=find(progress.opts.content,n=>n.tag==='p')[0];
+    const source=fs.readFileSync(path.join(__dirname,'../ui/kit/components/juan.js'),'utf8').split('export function closeScrolls')[1];
+    vm.runInNewContext('function closeScrolls'+source+'\ncloseScrolls();',{stack:[progress]});
+    assert.equal(progress.why,'sync');assert.equal(note.textContent,'');
+    onPhase('settling');onDisk(9,()=>0);
+    resolve({ok:state==='committed',state,sameView:true});await pending;
+    assert.equal(sheets.at(-1),progress,'synchronized closing cannot reopen a terminal report');
+  }
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){
     open(game,()=>{},null,i=>opened.push(i));
@@ -182,6 +193,10 @@ async function transportAndSettings(){
     await done;
     const sheet=sheets.at(-1);
     assert.equal(!!publicButton(sheet),['early','unavailable','changed'].includes(variant),variant);
+    if(variant==='no-callback'){
+      assert.match(reportNote(sheet).textContent,/已按原回执核对，并写入预演存档/);
+      assert.doesNotMatch(reportNote(sheet).textContent,/已入史记/);
+    }
     if(variant==='late')onDisk(6,()=>locator);
     if(variant==='rolled-back')onRestore('aborted');
     const link=publicButton(sheet);

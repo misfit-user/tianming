@@ -517,7 +517,7 @@ function _tmCommitEndTurnTransaction(txn) {
   GM._endTurnCommitPending = false; // arch-ok end-turn transaction owns its commit barrier
   var pendingResult = GM._pendingCommittedTurnResult;
   try { delete GM._pendingCommittedTurnResult; } catch (_) {} // arch-ok end-turn transaction owns its staged result
-  if (pendingResult && typeof showTurnResult === 'function') {
+  if (pendingResult && !txn.offlineRefereePresentation && typeof showTurnResult === 'function') {
     try { showTurnResult(pendingResult.html, pendingResult.idx); }
     catch (displayError) { txn.presentationError = displayError; try { _tmReportEndTurnBoundaryError(displayError, 'committed result display'); } catch (_) {} }
   }
@@ -860,7 +860,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     ctx.results = ctx.results || {};
     ctx.results.turnDataPublishError = publishError;
     try { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(publishError, 'endTurn] turn-data publish'); } catch (_) {}
-    try { if (typeof toast === 'function') toast('回合已安全保存；分卷将在下次读档时自动补发。'); } catch (_) {}
+    try { if (!txn.offlineRefereePresentation && typeof toast === 'function') toast('回合已安全保存；分卷将在下次读档时自动补发。'); } catch (_) {}
   }
   if (!ownsCommit()) return true;
   // A settled canonical commit has a new immutable autosave owner. Retire only
@@ -891,17 +891,17 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
   try { if (!txn.refereeTrial && typeof _endTurn_clearCommittedInputs === 'function') _endTurn_clearCommittedInputs(); }
   catch (draftError) { try { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(draftError, 'endTurn] clear committed drafts'); } catch (_) {} }
   try {
-    if (typeof _endTurn_render === 'function') _endTurn_render(ctx.meta.turnPresentation);
+    if (typeof _endTurn_render === 'function') _endTurn_render(ctx.meta.turnPresentation, txn.offlineRefereePresentation === true);
   } catch (renderError) {
     ctx.results = ctx.results || {};
     ctx.results.renderError = renderError;
     try { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(renderError, 'endTurn] post-commit render'); } catch (_) {}
-    try { if (typeof _endTurn_showRenderFallback === 'function') _endTurn_showRenderFallback(renderError); } catch (_) {}
+    try { if (typeof _endTurn_showRenderFallback === 'function') _endTurn_showRenderFallback(renderError, txn.offlineRefereePresentation === true); } catch (_) {}
   }
   var saveWarnings = ctx.meta.turnSaveWarnings || [];
   if (saveWarnings.length) {
     ctx.results = ctx.results || {}; ctx.results.turnSaveWarnings = saveWarnings;
-    try { if (typeof toast === 'function') toast('回合已完整保存；附加快照或存档后处理发生错误，详情见控制台。请勿为此重新推演本回合。'); } catch (_) {}
+    try { if (!txn.offlineRefereePresentation && typeof toast === 'function') toast('回合已完整保存；附加快照或存档后处理发生错误，详情见控制台。请勿为此重新推演本回合。'); } catch (_) {}
   }
   if (reliability) reliability.finish(ctx.meta.reliabilityScope, ctx.results && ctx.results.renderError ? "committed_display_pending" : "committed");
   return true;
@@ -966,7 +966,10 @@ async function _endTurnCore(options){
   _turnTxn = _tmCaptureEndTurnTransaction();
   if (_refereeTrial) { _refereeTrial.txn = _turnTxn; _turnTxn.refereeTrial = true; }
   _turnTxn.onCommitted = options && options.onCommitted;
-  if (typeof _refereeTrial?.offline?.restored === 'function') _turnTxn.onRefereeRestore = _refereeTrial.offline.restored;
+  if (_refereeTrial?.offline) {
+    _turnTxn.offlineRefereePresentation = true;
+    if (typeof _refereeTrial.offline.restored === 'function') _turnTxn.onRefereeRestore = _refereeTrial.offline.restored;
+  }
   _turnTxn.endings = [];
   if (typeof _tmSettlingTurns !== 'undefined') _tmSettlingTurns.set(GM, _turnTxn);
   _turnTxn.postTurnCourt = !!(options && options.postTurnCourt); // 回合录制记下这一回合是不是后朝
@@ -1297,7 +1300,8 @@ async function _endTurnCore(options){
         GM._endTurnBusy = false; // arch-ok end-turn owner ends spinner without claiming a rollback
         var pausedButton = _$("btn-end") || _$("btn-end-turn");
         if (pausedButton) { pausedButton.textContent = '存档待核对'; pausedButton.style.opacity = '0.6'; }
-        toast(error.message); hideLoading();
+        if (!_refereeTrial?.offline) toast(error.message);
+        hideLoading();
       }
       if (globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.SaveReconcile) globalThis.TM.Endturn.SaveReconcile.watch(_obsCtx, _turnTxn, error);
       return; // Never re-run the turn or flush a desktop autosave over an unconfirmed write.
@@ -1334,7 +1338,7 @@ async function _endTurnCore(options){
     // 两个助手是本文件顶层函数；只抽 _endTurnCore 单函数装载的测试夹具里没有它们，按 typeof 守卫退回旧提示。
     var _errWhere = (typeof _tmEndTurnErrorLocation === 'function') ? _tmEndTurnErrorLocation(error) : '';
     try { if (typeof _tmRememberEndTurnFailure === 'function') _tmRememberEndTurnFailure(error, _errWhere); } catch (_remErr) {}
-    toast((_ehuman ? ('回合中断 · ' + _ehuman) : ('回合处理出错: ' + error.message + (_errWhere ? '（出错处：' + _errWhere + '，详情见回合耗时诊断）' : ''))) + _recoveryHint);
+    if (!_refereeTrial?.offline) toast((_ehuman ? ('回合中断 · ' + _ehuman) : ('回合处理出错: ' + error.message + (_errWhere ? '（出错处：' + _errWhere + '，详情见回合耗时诊断）' : ''))) + _recoveryHint);
     GM.busy = false;
     GM._endTurnBusy=false;
     if (typeof _tmRefreshEndTurnButtonState === 'function') _tmRefreshEndTurnButtonState();

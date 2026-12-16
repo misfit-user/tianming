@@ -638,10 +638,7 @@ const refereeTrial = {
         if (!perspective().previewing && typeof onProgress === 'function') onProgress(stage);
       },
       onRestored: kind => {
-        if (perspective().previewing) return true; // no old-world fallback toast in an observing view
-        if (typeof onRestored !== 'function') return false;
-        onRestored(kind);
-        return true;
+        if (!perspective().previewing && typeof onRestored === 'function') onRestored(kind);
       }
     }) || {ok:false,state:'blocked'};
   },

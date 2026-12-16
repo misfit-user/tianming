@@ -60,11 +60,9 @@
       }
       if (job.dispose) job.dispose(); active = null;
       try {
-        if (last.restored && typeof job.txn.onRefereeRestore === 'function') {
-          // An isolated preview cannot reuse the lease retired by the original restore.
-          // Its port checks the actual still-visible restored world before reporting.
-          if (job.txn.onRefereeRestore(last.state) === 'fallback' && typeof root.toast === 'function')
-            root.toast(job.pre ? '已核清原预恢复点写入，本回合尚未推演；当前预演资格已结束。' : '原写盘已确认中止，本回合没有提交；当前预演资格已结束。');
+        if (job.txn.offlineRefereePresentation) {
+          // The active preview sheet owns presentation; never fall back to a global toast.
+          if (last.restored && typeof job.txn.onRefereeRestore === 'function') job.txn.onRefereeRestore(last.state);
         } else if (typeof root.toast === 'function') {
           root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。');
         }

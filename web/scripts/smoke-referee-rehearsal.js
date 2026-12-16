@@ -82,6 +82,33 @@ async function cancelBeforeBind(){
     assert.equal(B.isWorld(),phase==='bind');
   }
 }
+function appointmentPreflight(){
+  // 合成官簿只测试原权限读口；不代表任何官卷自带这条人事授权。
+  const {c,g,R}=world(),check=R.Pending.appointmentPreflight;
+  g.playerInfo={characterId:g.playerCharacterId,factionId:'fa'};
+  const pure=expected=>{
+    const snapshot=JSON.stringify([c.GM,c.P]);
+    assert.equal(check(g),expected);
+    assert.equal(JSON.stringify([c.GM,c.P]),snapshot,'preflight neither records nor appoints');
+  };
+  pure('no-proven-authority'); // 实在位也不等于有明授原任职。
+  const post=c.fa.officeTree[0].positions[0],vacancy=c.fa.officeTree[0].positions[1];
+  delete post.holderId;delete post.holder;
+  post.actualHolders=[{characterId:g.playerCharacterId,appointmentId:'fixture:original-tenure'}];
+  pure('scope-and-vacancy');
+  delete post.actualHolders[0].appointmentId;pure('no-proven-authority');
+  post.actualHolders[0].appointmentId='fixture:original-tenure';
+  post.authorityScope={positionIds:['a-different-seat']};pure('no-proven-vacancy');delete post.authorityScope;
+  post.powers.appointment=false;pure('no-proven-authority');post.powers.appointment=true;
+  c.fa.officeTree[0].enabled=false;pure('no-proven-authority');delete c.fa.officeTree[0].enabled;
+  post.expiresTurn=g.turn;pure('no-proven-authority');delete post.expiresTurn;
+  vacancy.private=true;pure('no-proven-vacancy');delete vacancy.private;
+  vacancy.treasuryBinding={role:'custodian',accountRefs:['region:甲州']};pure('no-proven-vacancy');delete vacancy.treasuryBinding;
+  vacancy.vacantByRule=true;pure('no-proven-vacancy');delete vacancy.vacantByRule;
+  c.fb.officeTree[0].positions.push({...vacancy});pure('no-proven-vacancy');c.fb.officeTree[0].positions.pop();
+  c.GM={...g};assert.equal(check(g),'unverified');c.GM=g;
+  g.nativeWorld={revokedAuthorityCharacters:[g.playerCharacterId]};pure('unverified');
+}
 async function originalPort(){
   const a=world(),{c,R,B}=a;
   let factoryCalls=0;
@@ -137,6 +164,6 @@ async function stopAndSaveBoundary(){
   assert.equal(a.wire(),0);
 }
 (async()=>{
-  startupProfile();await isolation();await cancelBeforeBind();await originalPort();await stopAndSaveBoundary();await isolatedArchive();await cancelled();await ordinaryHandoffs();
+  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await originalPort();await stopAndSaveBoundary();await isolatedArchive();await cancelled();await ordinaryHandoffs();
   console.log('PASS isolated official rehearsal lease, original referee call and actual commit notification boundary without existing credentials');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

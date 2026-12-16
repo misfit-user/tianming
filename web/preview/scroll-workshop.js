@@ -103,7 +103,7 @@
     const outline=[['人物',1,'characters'],['势力',2,'factions'],['朝廷制度',3,'officeTree'],['军务',6,'military.initialTroops'],['事件',7,'events']];
     // 让原卷段落标题先进入视觉主次，保留全文和实际字句，无截短或模型重写。
     const subtitle=title.match(/——\s*(.+)$/)?.[1]||'';
-    const paragraphs=clean.split(/\n+|(?=【[^】\\n]{1,22}】)/u).filter(Boolean);
+    const paragraphs=clean.split(/\n+|(?=【[^】\n]{1,22}】)/u).filter(Boolean);
     const note=clean?paragraphs.map(p=>{
       const section=p.match(/^【([^】]{1,22})】(.*)$/s);
       return section?'<div class="jrProsePart"><h3>'+E(section[1])+'</h3><p>'+E(section[2])+'</p></div>':'<p>'+E(p)+'</p>';
@@ -537,7 +537,7 @@
   root.append(adviserStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
-  atlasStyle.href='scroll-atlas.css?v=workshop-r8';
+  atlasStyle.href='scroll-atlas.css?v=workshop-r9';
   root.append(atlasStyle);
   // 青缃：材质与插图独立于编辑和地图；装饰样式缺失仍保留书卷交互。
   const folioStyle=document.createElement('link');
@@ -1178,7 +1178,7 @@
     const faction=x.link.kind==='faction', key=x.target.path.slice(0,-5);
     const peer=viewTable.describe(key+(faction?'.leader':'.faction'));
     if(!peer||peer.lock)return toast('此处关联不能无损改选，请用标准档案核对。','warn');
-    return picker.open(peer,x.found.row.title+' 的 '+(faction?'首领':'所属势力'));
+    return picker.open(peer,x.found.row.title+'的'+(faction?'首领':'所属势力'));
   }
   function recordStatus(x){
     const onlyType=persons()?(x.isHistorical===true?'史实人物':x.isHistorical===false?'虚构人物':'人物档案'):listPath()?bucketName():group()[0];
@@ -1449,7 +1449,9 @@
     close();
     render({...view,path});
     nodeFor(path)?.scrollIntoView({block:'nearest'});
-    toast(extra?'已补录「'+extra.item.name+'」并关联'+label+'，可一并撤销。':edits.length ? '已更新'+label+'，可撤销。' : '选择与原卷相同，未修改。');
+    const namedRef=/(?:的首领|的所属势力)$/.test(label)&&scalar(val(path));
+    toast(extra?'已补录「'+extra.item.name+'」并关联'+label+'，可一并撤销。':edits.length ?
+      (namedRef?label+'已改为「'+namedRef+'」，可撤销。':'已更新'+label+'，可撤销。') : '选择与原卷相同，未修改。');
   }
   function changeChapter(i) {
     if (m !== i) positions.set(m,captureView());

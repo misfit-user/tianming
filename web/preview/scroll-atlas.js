@@ -11,7 +11,7 @@
     const blocked=()=>working || api.busy();
     const button=(k,label,ic='',cl='',attrs='')=>'<button type="button" data-atlas="'+k+'" class="'+cl+'" '+attrs+'>'+(ic?icon(ic):'')+label+'</button>';
     const ip=(k,label,ic,cl='')=>button(k,'',ic,'atIcon '+cl,'title="'+E(label)+'" aria-label="'+E(label)+'"');
-    const swatch=color=>'<i class="atSwatch" style="--swatch:'+color+'"></i>';
+    const swatch=color=>'<i class="atSwatch" aria-hidden="true" style="--swatch:'+TM.ScrollAtlasView.ownershipKey(color)+'"></i>';
     const count=(n,what)=>'<span class="atCount">'+n+' '+what+'</span>';
     const nameOf=c=>E(c.label)+(c.sameName?'<small class="atId">'+E(c.id)+'</small>':'');
     const stateLine=()=>state.dirty?'有改动 · 未入库':state.currentProjectId?'已入案卷库':'尚未入库';
@@ -77,7 +77,7 @@
       $('[data-atlas="ask"]').setAttribute('aria-expanded',String(mode==='ask'));
       el.dataset.mode=mode||'read';
       $('#atlasPhase').textContent=selected?selected.label:level===2?(slice?.label||'各州县'):level===1?(realm?.label||'各省道'):'天下';
-      $('#atlasGuide').textContent=mode==='boundary'?'选中界点后拖动，或点新位置':selected?'点邻地切换 · 拖动平移':level===0?'点势力，查看省道':level===1?'点省道，查看州县':'点州县，编辑归属';
+      $('#atlasGuide').textContent=mode==='boundary'?'拖动白色界点，或点选后在图上落点':selected?'可改归属、地名、地形及边界':level===0?'点题签或疆域，下查省道':level===1?'点省道，下查州县':'点州县，打开编辑登记';
       const empty=$('#atlasEmpty'),mayDraw=M.canDraw(state.scenario),missing=mayDraw&&idx.cells.find(c=>!M.shape.polygons(c.r).length);
       const canStart=[...idx.factions.values()].some(t=>!t.why);
       const noGeometry=!idx.cells.some(c=>M.shape.polygons(c.r).length);
@@ -103,20 +103,18 @@
       }else if(mode==='routes'||mode==='route')$('#atlasGuide').textContent='邻接示意 · 点邻地选路';
       if(mode==='draw') $('#atlasGuide').textContent='点选界点 · 拖动画幅';
       if(mode==='ask') $('#atlasGuide').textContent=multi?'编号对应所选州县':'国师修图 · 改动可整组撤销';
-      const quick=$('#atlasQuick');
+      const quick=$('#atlasQuick'),atlasPlate=$('#atlasPlate');
       quick.hidden=!!(level||mode||!idx.cells.length||noGeometry);
+      atlasPlate.hidden=quick.hidden;
+      $('#atPlateScript').textContent=api.name();
+      const lore=$('#atPlateWater');
+      lore.textContent=idx.map.rivers?.length?'据卷内河线入图，非测绘古河道。':idx.map.oceans?.length?'据卷内海域入图；未登记的河线不补绘。':'本卷未载河线，仅绘地貌示意。';
       if(!quick.hidden) {
         const realms=[...idx.realms.values()].sort((a,b)=>b.cells.length-a.cells.length);
-        const metric=(n,name)=>'<div><strong>'+n+'</strong><span>'+name+'</span></div>';
-        quick.innerHTML='<header class="atOverviewHead"><div><span class="atOverviewKicker">卷首 · 天下</span>'+
-          '<h2>山河总览</h2></div><span class="atOverviewSeal" aria-hidden="true">圖<br>志</span></header>'+
-          '<div class="atOverviewStats" aria-label="当前剧本的地图统计">'+metric(idx.realms.size,'势力')+metric(idx.circuits.size,'省道')+metric(idx.cells.length,'州县')+'</div>'+
-          '<p class="atOverviewGuide"><b>从哪里开始？</b><span>先选势力，再进入省道与州县。也可以直接搜索地名或编号。</span></p>'+
-          '<div class="atOverviewListHead"><strong>按势力查看</strong><span>州县数</span></div>'+
-          '<div class="atQuickList">'+realms.slice(0,4).map(r=>
-            button('realm:'+r.cells[0].i,swatch(r.color)+'<span>'+E(r.label)+'</span><small>'+r.cells.length+'</small><i class="atListArrow" aria-hidden="true">›</i>','','','title="查看'+E(r.label)+'辖下省道 · '+r.cells.length+' 州县"')).join('')+'</div>'+
-          button('menu','查看全部势力','right','atOverviewAll')+
-          '<div class="atOverviewFoot"><span>本卷实录</span><span>天下 / 省道 / 州县</span></div>';
+        $('#atPlateCount').innerHTML='<span>'+idx.realms.size+' 势力</span><span>'+idx.circuits.size+' 省道</span><span>'+idx.cells.length+' 州县</span>';
+        quick.innerHTML='<span class="atOverviewKicker">查属</span><div class="atQuickList">'+realms.slice(0,4).map(r=>
+            button('realm:'+r.cells[0].i,'<span>'+E(r.label)+'</span><small>'+r.cells.length+'</small>','','','title="查看'+E(r.label)+'辖下省道 · '+r.cells.length+' 州县"')).join('')+'</div>'+
+          button('menu','全录','right','atOverviewAll');
       }
     }
     function focusMap() {$('canvas')?.focus({preventScroll:true});}
@@ -824,32 +822,38 @@
       level=0;realm=slice=selected=null;mode='';layer='land';legendShown=false;litTerrain='';terrainRows=[];
       el=document.createElement('section');el.id='atlasStudio';el.setAttribute('aria-label','舆图编辑器');
       el.innerHTML='<header id="atlasTop">'+button('back','<span>返回<span class="atBackFull">剧本</span></span>','back','atBack','aria-label="返回剧本"')+
-        '<div class="atBrand"><span class="atSeal" aria-hidden="true">圖</span><span><b>舆图</b><small id="atlasStudioTitle"></small></span></div>'+
+        '<div class="atBrand"><span class="atSeal" aria-hidden="true">圖</span><span><b>舆地册</b><small id="atlasStudioTitle"></small></span></div>'+
         '<div class="atHistory"><span id="atlasStatus"></span>'+button('undo','<span class="atToolText">撤销</span>','undo','','aria-label="撤销"')+button('redo','<span class="atToolText">重做</span>','redo','','aria-label="重做"')+
         button('save','保存','save','atSave','aria-label="保存"')+'</div></header>'+
-        '<div id="atlasBar">'+ip('up','返回上一级','back')+'<nav id="atlasTrail" aria-label="地图层级"></nav>'+
-        '<div id="atlasSearch">'+icon('search')+'<input id="atlasFind" type="search" placeholder="搜地名、省道、势力或编号" aria-label="查找地名、省道、势力或编号" autocomplete="off" aria-controls="atlasResults" aria-expanded="false">'+
+        '<div id="atlasBar"><div class="atBarIntro"><span>翻 检</span>'+ip('up','返回上一级','back')+'</div><nav id="atlasTrail" aria-label="地图层级"></nav>'+
+        '<div id="atlasSearch">'+icon('search')+'<input id="atlasFind" type="search" placeholder="搜地名或编号" aria-label="查找地名、省道、势力或编号" autocomplete="off" aria-controls="atlasResults" aria-expanded="false">'+
         button('clear','','close','atIcon','id="atlasClear" hidden aria-label="清空搜索"')+'<div id="atlasResults" hidden></div></div>'+
         '<span class="atPanelTools">'+button('menu','名录','menu','atBrowse')+
         button('files','文件','out','atFileKey','aria-label="地图文件" aria-controls="atlasPane"')+
-        button('ask','国师','fan','atAgent','aria-label="舆图国师" title="请国师修图" aria-controls="atlasPane"')+'</span></div>'+
-        '<div id="atlasTerritory"><div id="atlasMapDeck"><div id="atlasSurface">'+
+        button('ask','国师','fan','atAgent','aria-label="舆图国师" title="请国师修图" aria-controls="atlasPane"')+'</span>'+
+        '<div class="atBarEnd"><i>地<br>理</i><span>拖动画幅<br>滚轮缩放<br><kbd>Ctrl K</kbd> 查找</span></div></div>'+
+        '<div id="atlasTerritory"><div id="atlasMapDeck"><div class="atAtlasLeaf"><div id="atlasSurface">'+
         '<canvas tabindex="0" aria-label="舆图画幅，可拖动、缩放、点选；也可按 Ctrl+K 查找或从名录选地。"></canvas>'+
-        '<div aria-hidden="true" class="atNorth"><b>北</b><i></i></div>'+
-        '<div class="atCartouche"><small>卷首 · 天下图</small><b id="atCartoucheTitle"></b><span id="atCartoucheCounts"></span></div>'+
+        '<div aria-hidden="true" class="atCardinal"><b>北</b><b>东</b><b>南</b><b>西</b></div>'+
+        '<div class="atCartouche"><small>壹 · 总图</small><b id="atCartoucheTitle"></b><span id="atCartoucheCounts"></span></div>'+
         '<div id="atlasLegend" aria-label="地形图例" role="group" hidden></div><div id="atlasHover" hidden></div>'+
         '<div id="atlasEmpty" hidden><h2>这卷还没有地块</h2><p>返回剧本，选择一份带底图的剧本或导入已有地图的剧本。</p>'+button('back','返回剧本','back','atAccept')+'</div></div>'+
+        '<aside id="atlasPlate" aria-label="题签与图说"><span class="atLeafNo">第一折</span><span class="atPlateTitle">天下舆地图</span><span class="atPlateScript" id="atPlateScript"></span>'+
+        '<i class="atPlateSeal" aria-hidden="true">天命<br>舆志</i><div id="atPlateCount"></div><p id="atPlateWater"></p></aside></div>'+
         '<div class="atMapRuler" role="group" aria-label="地图读法与缩放"><div class="atMapModes">'+
         '<div id="atLayers" role="group" aria-label="读图方式">'+
-          button('layer:land','政区','','','title="按势力和省道着色"')+
+          button('layer:land','政区','','','title="以墨线、题签区分势力和省道"')+
           button('layer:terrain','地形','','','title="按本卷登记地形着色"')+
           button('layer:roads','交通','','','title="显示相邻州县的通路示意，选州县可查看或修订通路"')+'</div>'+
         button('draw','绘地','brush','', 'id="atDrawButton" hidden')+'</div>'+
         '<div id="atlasHint"><b id="atlasPhase"></b><span id="atlasGuide"></span></div>'+
+        '<details class="atReadKey"><summary>图说</summary><div><b>本卷读法</b>'+
+        '<p><i class="atInkLine"></i>墨线分界，随天下、省道、州县切换。</p><p><i class="atCinnabar"></i>朱线标记所选。地貌据本卷登记作图符。</p>'+
+        '<p><i class="atHydro"></i>河线、海域只绘卷内已有记录。交通图为邻接示意。</p></div></details>'+
         '<div id="atlasZoom" role="group" aria-label="缩放画幅">'+button('minus','−','','atIcon','title="缩小" aria-label="缩小"')+
-        button('fit','<span id="atlasScale">100%</span><small>复位</small>','','atFit','title="居中当前选区"')+ip('plus','放大','plus')+'</div></div></div>'+
-        '<aside id="atlasPane" hidden aria-label="当前选区"></aside>'+
-        '<aside id="atlasQuick" hidden aria-label="天下总览"></aside></div><div id="atlasMessage" role="status" aria-live="polite" hidden></div><div id="atlasGuard" hidden></div>';
+        button('fit','<span id="atlasScale">100%</span><small>复位</small>','','atFit','title="居中当前选区"')+ip('plus','放大','plus')+'</div></div>'+
+        '<aside id="atlasQuick" hidden aria-label="按势力翻检"></aside></div>'+
+        '<aside id="atlasPane" hidden aria-label="当前选区"></aside></div><div id="atlasMessage" role="status" aria-live="polite" hidden></div><div id="atlasGuard" hidden></div>';
       sheet.append(el);sheet.dataset.atlas='open';
       if(global.innerWidth<=450)$('#atlasFind').placeholder=global.innerWidth<=350?'搜地名':'搜地名或编号';
       try {

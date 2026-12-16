@@ -643,276 +643,316 @@
  #atlasStudio #atlasResults {width:min(74vw,392px)}
 }
 
-/* R8 / 舆图案：同一张图、同一份案卷。图幅是主角，名录与操作都在画框外。 */
+
+/* R9 / 舆地册。借北大藏《巩昌分属图说》的折页与方缘，取《禹迹图》墨线层次；
+   不嵌入古图原像，不按格网声称里程。台面只作装裱，一切形状取活动剧本。 */
 #sheet #atlasStudio[data-level] {
-  --atInk:#152e30;--atDark:#102526;--atMuted:#4d6258;--atGold:#aa8d51;--atPaper:#f5eedb;
-  --atEdge:#806b453f;--atRed:#923c30;--atGreen:#315b53;--atRule:#b39b6e66;
-  --atSurface:#dddcc7;--atGround:#e8e2ce;--atLight:#fff9ea;
-  --atGrain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='173' height='137'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.47 .71' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath d='M0 0H173V137H0z' fill='%237c725b' filter='url(%23n)'/%3E%3C/svg%3E");
-  color:var(--atInk);background:var(--atPaper);
+  --atInk:#2d2928;--atDark:#2d2524;--atMuted:#65574d;--atGold:#9e7d59;--atPaper:#f4ead6;
+  --atEdge:#795a433b;--atRed:#8b3e32;--atGreen:#5f534b;--atLine:#7f5c4680;--atPaperLight:#f8efdd;
+  display:grid;grid-template-columns:156px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+  background:#ede0cb;color:var(--atInk);font-family:var(--ui);
 }
 #sheet #atlasStudio[data-level] #atlasTop {
-  min-height:64px;gap:18px;padding:calc(9px + env(safe-area-inset-top)) clamp(16px,2.3vw,36px) 9px;
-  background:radial-gradient(ellipse at 30% -140%,#4f6d59 0%,transparent 73%),var(--atInk);
-  border-bottom:1px solid #988754;box-shadow:inset 0 -3px #102829;
+  grid-column:1/-1;min-height:54px;padding:calc(7px + env(safe-area-inset-top)) 20px 7px;
+  gap:16px;color:var(--atInk);background:#f3e9d6;border:0;border-bottom:1px solid #81705c80;box-shadow:none;
 }
-#sheet #atlasStudio[data-level] .atBack {border:1px solid #d7c78a49;color:#f2e4bf;font-size:15px;padding-inline:12px;white-space:nowrap}
-#sheet #atlasStudio[data-level] .atBack svg {width:16px}
-#sheet #atlasStudio[data-level] .atBrand {min-width:0;gap:12px}
-#sheet #atlasStudio[data-level] .atBrand>span:nth-child(2) {min-width:0;gap:15px}
-#sheet #atlasStudio[data-level] .atBrand b {font-size:27px;letter-spacing:.14em;color:#fff2d5}
-#sheet #atlasStudio[data-level] .atBrand small {font-family:var(--ui);font-size:13px;padding-inline-start:13px;border-inline-start:1px solid #ab935856;color:#d2d9c0}
+#sheet #atlasStudio[data-level] #atlasTop button:hover:not(:disabled) {background:#95724a19}
+#sheet #atlasStudio[data-level] .atBack {color:#5b4238;border:none;border-right:1px solid var(--atEdge);padding:3px 16px 3px 0;border-radius:0;white-space:nowrap;min-height:37px}
+#sheet #atlasStudio[data-level] .atBack svg {width:15px}
+#sheet #atlasStudio[data-level] .atBrand {min-width:0;display:flex;gap:10px}
+#sheet #atlasStudio[data-level] .atBrand>span:nth-child(2) {min-width:0;gap:14px}
+#sheet #atlasStudio[data-level] .atBrand b {font:600 22px/1.25 var(--title);letter-spacing:.09em;color:#332822}
+#sheet #atlasStudio[data-level] .atBrand small {font:500 13px/1.3 var(--ui);color:#69574d}
 #sheet #atlasStudio[data-level] .atSeal {
-  display:grid;place-items:center;flex:none;width:30px;height:32px;padding:0;
-  background:#934437;color:#f6dbad;border:1px solid #c28b65;outline:0;border-radius:2px;
-  box-shadow:inset 0 0 0 2px #6e3328;font-size:20px;transform:rotate(-3deg);
+  display:grid;place-items:center;flex:none;width:21px;height:23px;padding:0;
+  background:none;color:#8d422f;border:1px solid #935240;border-radius:1px;outline:1px solid #94524164;outline-offset:2px;
+  font:600 14px/1 var(--title)
 }
-#sheet #atlasStudio[data-level] .atHistory {color:#f0e1b8}
-#sheet #atlasStudio[data-level] #atlasStatus {color:#b9d2c5;font:500 12px/1.4 var(--ui);margin-right:8px;white-space:nowrap}
-#sheet #atlasStudio[data-level] #atlasStatus::before {
-  content:"";display:inline-block;width:5px;height:5px;border-radius:50%;margin:0 7px 2px 0;background:currentColor
+#sheet #atlasStudio[data-level] .atHistory {gap:4px;color:#5a4437}
+#sheet #atlasStudio[data-level] .atHistory button {border-radius:1px;white-space:nowrap;font-size:14px;min-height:36px}
+#sheet #atlasStudio[data-level] .atHistory button:disabled {opacity:.43}
+#sheet #atlasStudio[data-level] #atlasStatus,#sheet #atlasStudio[data-level] #atlasStatus:not([data-dirty=yes]) {
+  color:#66554a;white-space:nowrap;font:500 12px/1.3 var(--ui);margin:0 12px 0 0
 }
-#sheet #atlasStudio[data-level] #atlasStatus[data-dirty=yes] {color:#f1ca82}
-#sheet #atlasStudio[data-level] .atHistory button:disabled {opacity:.48}
-#sheet #atlasStudio[data-level] button.atSave,#sheet #atlasStudio[data-level] button.atAccept {
-  background:#923e31;border:1px solid #bf9772;color:#fff5dc;box-shadow:inset 0 0 0 1px #cc9d5930
+#sheet #atlasStudio[data-level] #atlasStatus[data-dirty=yes] {color:#8d412f}
+#sheet #atlasStudio[data-level] button:is(.atAccept,.atSave),
+#sheet #atlasStudio[data-level] #atlasTop button.atSave:hover:not(:disabled) {
+  background:#8e4234;color:#fff1dd;box-shadow:none;border:1px solid #693426;border-radius:2px
 }
-#sheet #atlasStudio[data-level].isSaved button.atSave {background:#3d6051}
-#sheet #atlasStudio[data-level] #atlasTop button.atSave:hover:not(:disabled) {background:#a24c3d}
+#sheet #atlasStudio[data-level] #atlasTop .atSave {margin-left:8px;padding-inline:13px}
+#sheet #atlasStudio[data-level].isSaved #atlasTop .atSave {background:#544139;border-color:#47332b}
 #sheet #atlasStudio[data-level] #atlasBar {
-  min-height:58px;gap:12px;padding:7px clamp(16px,2.3vw,36px);
-  background:linear-gradient(105deg,#f9f4e6,#f2ebd8);border-color:var(--atRule);box-shadow:0 2px 7px #283c311a;
+  grid-column:1;grid-row:2;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:13px;
+  padding:15px 12px 14px;background:#eee1cc;border:0;border-right:1px solid #7a5e4777;box-shadow:none;z-index:4;
 }
-#sheet #atlasStudio[data-level] #atlasBar [data-atlas=up] {color:var(--atGreen);border-color:var(--atEdge);background:#fcf7e965}
-#sheet #atlasStudio[data-level] #atlasTrail {gap:4px;align-self:stretch;max-width:560px}
+#sheet #atlasStudio[data-level] .atBarIntro {display:flex;gap:8px;align-items:center;justify-content:space-between;color:#745143;font:650 13px/1.45 var(--title)}
+#sheet #atlasStudio[data-level] .atBarIntro>span {white-space:nowrap;letter-spacing:.14em;margin-left:5px}
+#sheet #atlasStudio[data-level] #atlasBar [data-atlas=up] {color:#704b3e;border:1px solid var(--atEdge);width:28px;min-height:28px;flex:0 0 28px}
+#sheet #atlasStudio[data-level] #atlasBar [data-atlas=up] svg {width:14px}
+#sheet #atlasStudio[data-level] #atlasTrail {min-width:0;flex:none;flex-direction:column;gap:0;overflow:visible;align-items:stretch;border-block:1px solid #7b614779;}
 #sheet #atlasStudio[data-level] #atlasTrail button {
-  min-width:0;flex:1;align-items:center;text-align:center;justify-content:center;
-  padding:3px clamp(4px,.85vw,12px);border:1px solid transparent;color:var(--atInk);border-radius:3px;
+  flex:none;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);justify-items:start;align-items:center;
+  min-height:47px;gap:4px;padding:1px 4px;text-align:left;border:0;border-bottom:1px solid var(--atEdge);border-radius:0;
+  background:none;color:#493a31;box-shadow:none;
 }
-#sheet #atlasStudio[data-level] #atlasTrail button+button {border-inline-start-color:var(--atEdge)}
-#sheet #atlasStudio[data-level] #atlasTrail button b {font-family:var(--title);font-weight:650;letter-spacing:.035em}
+#sheet #atlasStudio[data-level] #atlasTrail button:last-child {border-bottom:0}
+#sheet #atlasStudio[data-level] #atlasTrail button b {font:600 16px/1.2 var(--title);white-space:nowrap}
 #sheet #atlasStudio[data-level] #atlasTrail button b::before {
-  display:inline-block;margin:0 .5em 0 0;padding:0;vertical-align:.1em;
-  border:0;color:#827044;font:600 11px/1 var(--title);
+  content:counter(at-tab,cjk-ideographic);font:600 11px/1 var(--title);padding:0;margin-inline-end:5px;border:0;color:#795b4d
 }
-#sheet #atlasStudio[data-level] #atlasTrail button small {min-width:0;color:var(--atMuted);font:500 12px/1.27 var(--ui)}
-#sheet #atlasStudio[data-level] #atlasTrail button.current {
-  color:#254a44;background:#ced8c842;border-color:#79917a5c;border-bottom-color:#54816b;box-shadow:inset 0 -1px #689075;
+#sheet #atlasStudio[data-level] #atlasTrail button small {font:500 11px/1.22 var(--ui);color:var(--atMuted);min-width:0;width:100%;max-width:none}
+#sheet #atlasStudio[data-level] #atlasTrail button.current {background:#a7654112;color:#813a30;box-shadow:inset 2px 0 #96493a}
+#sheet #atlasStudio[data-level] #atlasTrail button.current b::before {color:#8f4337}
+#sheet #atlasStudio[data-level] #atlasSearch {width:100%;flex:none;padding:0 3px 0 6px;gap:3px;height:35px;background:#f9f0dd;color:#6d5245;border:1px solid #91735c70;border-radius:1px}
+#sheet #atlasStudio[data-level] #atlasSearch svg {width:13px}
+#sheet #atlasStudio[data-level] #atlasFind {min-width:0;height:33px;line-height:33px;font:500 13px/33px var(--ui);color:#3b2e27}
+#sheet #atlasStudio[data-level] #atlasFind::placeholder {color:#745f52}
+#sheet #atlasStudio[data-level] #atlasSearch #atlasClear {width:24px;min-height:26px;flex:0 0 24px}
+#sheet #atlasStudio[data-level] #atlasResults {
+  width:clamp(272px,29vw,400px);left:calc(100% + 9px);right:auto;top:0;background:var(--atPaperLight);
+  border:1px solid #916b50a1;border-radius:2px;box-shadow:4px 5px 18px #3c2d2726
 }
-#sheet #atlasStudio[data-level] #atlasTrail button.current b::before {color:#974330}
-#sheet #atlasStudio[data-level] #atlasSearch {margin-left:auto;color:var(--atGreen);background:#fffaf0;border-color:#947a5257;border-radius:4px}
-#sheet #atlasStudio[data-level] #atlasFind {font-family:var(--ui);color:var(--atInk);font-size:14px}
-#sheet #atlasStudio[data-level] #atlasFind::placeholder {color:#5a695e}
-#sheet #atlasStudio[data-level] #atlasResults {background:var(--atPaper);border-color:var(--atGold)}
-#sheet #atlasStudio[data-level] .atResultHead {background:#e7e6d1;color:var(--atInk)}
-#sheet #atlasStudio[data-level] .atPanelTools {gap:5px}
+#sheet #atlasStudio[data-level] .atResultHead {background:#eaddc6;border-color:var(--atEdge);color:#644c3e}
+#sheet #atlasStudio[data-level] .atPanelTools {display:grid;gap:0;width:100%;border-block:1px solid var(--atLine)}
 #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button {
-  min-height:40px;background:#fbf5e6aa;border:1px solid var(--atEdge);
-  color:var(--atInk);border-radius:4px;font-size:15px;white-space:nowrap
+  justify-content:flex-start;min-width:0;min-height:39px;padding:2px 8px;gap:8px;
+  color:#4f4035;background:transparent;border:0;border-bottom:1px solid var(--atEdge);border-radius:0;box-shadow:none;
+  font-size:14px;white-space:nowrap
 }
-#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button:hover:not(:disabled) {background:#e9e5d1}
-#sheet #atlasStudio[data-level] #atlasBar .atPanelTools .atAgent {color:#8c392c;border-color:#a85d426b;background:#f2e3d0}
-#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button[aria-expanded=true] {background:var(--atInk);color:#fbf1d1;border-color:var(--atInk)}
-#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button svg {width:15px;height:15px}
-#sheet #atlasStudio[data-level] #atlasTerritory {background:var(--atGround)}
-#sheet #atlasStudio[data-level] #atlasMapDeck {padding:clamp(8px,1.15vw,19px) clamp(8px,1.2vw,20px) 0;background:#e7e1cd}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button:last-child {border-bottom:0}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button:hover:not(:disabled) {background:#a9714e19}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button svg {display:block;width:14px;height:14px}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools .atAgent {color:#8a4335}
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools button[aria-expanded=true] {background:#f4e7d2;color:#82372d;box-shadow:inset 2px 0 #8b4536}
+#sheet #atlasStudio[data-level] .atBarEnd {margin-top:auto;padding:13px 4px 4px;display:flex;gap:8px;align-items:center;color:#6d5a4f;font:500 11px/1.56 var(--ui)}
+#sheet #atlasStudio[data-level] .atBarEnd i {display:block;border:1px solid #9b6752;color:#8c5542;padding:3px;font:600 13px/1.09 var(--title)}
+#sheet #atlasStudio[data-level] .atBarEnd kbd {font-family:var(--ui);color:inherit}
+#sheet #atlasStudio[data-level] #atlasTerritory {grid-column:2;grid-row:2;min-width:0;min-height:0;background:#d9cab4}
+#sheet #atlasStudio[data-level] #atlasMapDeck {padding:13px 16px 0;background:linear-gradient(100deg,#e8d9bd,#eadfc9 50%,#d9c6a9);overflow:hidden}
+#sheet #atlasStudio[data-level] .atAtlasLeaf {
+  flex:1 1 auto;min-height:0;min-width:0;display:flex;
+  background:#f4e7cc;border:1px solid #67483bad;box-shadow:0 0 0 3px #eee0c6,0 0 0 4px #70573c6e,0 4px 16px #4e372419
+}
 #sheet #atlasStudio[data-level] #atlasSurface {
-  background-color:var(--atSurface);background-size:100% 100%;background-repeat:no-repeat;
-  background-image:
-    radial-gradient(ellipse at 32% 33%,#fff3d695 0%,transparent 71%),
-    radial-gradient(ellipse at 82% 83%,#709a8a78 0%,transparent 74%),
-    repeating-linear-gradient(90deg,transparent 0 57px,#384e4521 57px 58px),
-    repeating-linear-gradient(0deg,transparent 0 57px,#384e4521 57px 58px),
-    linear-gradient(150deg,#d9d3b4 0%,#e2dfc7 45%,#afc2ac 100%);
-  border-color:#817344aa;box-shadow:0 0 0 3px #f6edce,0 0 0 4px #6d62474b,0 4px 17px #2b43322e;
+  position:relative;isolation:isolate;min-width:0;min-height:0;border:0;outline:0;box-shadow:none;
+  background-color:#efe3c9;
+  background-image:radial-gradient(ellipse at 50% 48%,#fff8e600 53%,#a2794d1a 100%),
+    repeating-linear-gradient(0deg,transparent 0 61px,#8d73501c 61px 62px),
+    repeating-linear-gradient(90deg,transparent 0 61px,#8d73501c 61px 62px),
+    linear-gradient(110deg,#f1e6d0,#f6edd8 43%,#e9dcc4);
+  background-size:100% 100%;background-repeat:no-repeat;
 }
-#sheet #atlasStudio[data-level] #atlasSurface::before {background:var(--atGrain);opacity:.25;mix-blend-mode:multiply}
+#sheet #atlasStudio[data-level] #atlasSurface::before {
+  z-index:1;content:"";background:linear-gradient(135deg,#4b35120f,transparent 55%);mix-blend-mode:multiply;opacity:.55
+}
 #sheet #atlasStudio[data-level] #atlasSurface::after {
-  inset:6px;border-color:#70634680;
-  background:
-    linear-gradient(#715940,#715940) top left/22px 2px no-repeat,
-    linear-gradient(#715940,#715940) top left/2px 22px no-repeat,
-    linear-gradient(#715940,#715940) top right/22px 2px no-repeat,
-    linear-gradient(#715940,#715940) top right/2px 22px no-repeat,
-    linear-gradient(#715940,#715940) bottom left/22px 2px no-repeat,
-    linear-gradient(#715940,#715940) bottom left/2px 22px no-repeat,
-    linear-gradient(#715940,#715940) bottom right/22px 2px no-repeat,
-    linear-gradient(#715940,#715940) bottom right/2px 22px no-repeat;
-  box-shadow:inset 0 0 32px #8d7b4a32;
+  inset:5px;border:1px solid #765b4373;outline:1px solid #8a6b4546;outline-offset:-5px;
+  background:none;box-shadow:none
 }
-#sheet #atlasStudio[data-level] .atNorth {right:24px;top:18px;color:#243e36;opacity:.92}
-#sheet #atlasStudio[data-level] .atNorth b {font-size:15px}
-#sheet #atlasStudio[data-level] .atNorth i {
-  width:42px;height:42px;border-color:#4f625264;background:radial-gradient(circle,#f5ebd5 12%,#f8eee0a0 44%,transparent 69%);
-  box-shadow:0 0 0 3px #f4edcf64,inset 0 0 0 2px #efe4c8;transform:rotate(0deg)
+#sheet #atlasStudio[data-level] #atlasSurface canvas:focus-visible {outline:2px solid #7f4c3930;outline-offset:-7px}
+#sheet #atlasStudio[data-level] #atlasSurface .atCardinal {position:absolute;pointer-events:none;inset:0;z-index:2;color:#614236}
+#sheet #atlasStudio[data-level] .atCardinal b {
+  position:absolute;border:1px solid #806147a6;padding:1px 4px;background:#efe3c9;
+  text-align:center;font:600 12px/1.22 var(--title)
 }
-#sheet #atlasStudio[data-level] .atNorth i::before,#sheet #atlasStudio[data-level] .atNorth i::after {left:13px;top:2px;border-width:0 7px 17px}
-#sheet #atlasStudio[data-level] .atNorth i::after {top:18px;border-bottom-color:#244d43}
-#sheet #atlasStudio[data-level] #atlasHover {background:#152e30ee;border-color:#a08b57;color:#fbf1d3}
-#sheet #atlasStudio[data-level] .atMapRuler {
-  gap:10px;margin:10px calc(-1 * clamp(8px,1.2vw,20px)) 0;padding:4px clamp(8px,1.2vw,20px) max(5px,env(safe-area-inset-bottom));
-  background:#eee8d7;border-top:1px solid #998a6557;box-shadow:none;
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(1) {left:50%;top:8px;transform:translateX(-50%)}
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(2) {right:8px;top:50%;transform:translateY(-50%)}
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(3) {left:50%;bottom:8px;transform:translateX(-50%)}
+#sheet #atlasStudio[data-level] .atCardinal b:nth-child(4) {left:8px;top:50%;transform:translateY(-50%)}
+#sheet #atlasStudio[data-level]:not([data-mode=read]) .atCardinal,#sheet #atlasStudio[data-level]:not([data-level="0"]) .atCardinal {display:none}
+#sheet #atlasStudio[data-level] #atlasPlate {
+  flex:0 0 clamp(125px,11.4vw,170px);position:relative;display:flex;flex-direction:column;align-items:center;min-width:0;
+  padding:15px 10px 12px;border-left:1px solid #73533cd0;background:linear-gradient(90deg,#76553712,transparent 10%),#f4e9d2;
+  color:#49362e
 }
-#sheet #atlasStudio[data-level] .atMapRuler #atLayers {gap:2px;padding:2px;border:1px solid var(--atRule);background:#fff9ebbd;border-radius:4px}
-#sheet #atlasStudio[data-level] .atMapRuler #atLayers button {
-  min-width:55px;min-height:36px;border-radius:2px;font-family:var(--ui);font-size:14px;color:var(--atInk)
+#sheet #atlasStudio[data-level] .atLeafNo {font:600 12px/1.44 var(--title);color:#8b5542;letter-spacing:.22em;margin-top:4px}
+#sheet #atlasStudio[data-level] .atPlateTitle {
+  font:600 clamp(24px,2.9vw,43px)/1 var(--title);writing-mode:vertical-rl;letter-spacing:.14em;margin:19px 0 11px;padding:11px 6px;
+  border:3px double #8b6d51a9;color:#372a23;white-space:nowrap
 }
-#sheet #atlasStudio[data-level] .atMapRuler #atLayers button[aria-pressed=true],
-#sheet #atlasStudio[data-level] .atMapRuler #atLayers button[aria-pressed=true]:hover {color:#fff5d9;background:var(--atInk);box-shadow:none}
-#sheet #atlasStudio[data-level] .atMapRuler #atDrawButton {color:var(--atGreen);background:#faf5e5;border-color:var(--atEdge);border-radius:4px}
-#sheet #atlasStudio[data-level] .atMapRuler #atlasHint {color:var(--atMuted);font:500 13px/1.4 var(--ui)}
-#sheet #atlasStudio[data-level] .atMapRuler #atlasHint b {color:var(--atInk);font-family:var(--title)}
-#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom {border-color:var(--atRule);border-radius:4px;background:#fcf5e3;color:var(--atInk)}
-#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atFit {border-color:var(--atRule);font-family:var(--ui)}
-#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atFit small {color:var(--atMuted);font-size:11px}
-#sheet #atlasStudio[data-level] #atlasLegendSheet,#sheet #atlasStudio[data-level] .atLegendBar {background:#fbf4e5f7;border-color:var(--atRule)}
-#sheet #atlasStudio[data-level] #atlasLegend .atLegendButton>b {color:var(--atInk)}
-#sheet #atlasStudio[data-level] #atlasLegend .atLegendHead {border-color:var(--atRule)}
-#sheet #atlasStudio[data-level] #atlasLegend .atLegendRow[aria-pressed=true] {color:var(--atInk);background:#d9e2cf;border-color:#68866b}
-#sheet #atlasStudio[data-level] #atlasPane,#sheet #atlasStudio[data-level] #atlasQuick {
-  flex:none;background:linear-gradient(132deg,#faf4e5,#f1ead3 82%);color:var(--atInk);
-  border-color:var(--atRule);scrollbar-color:#9a886279 transparent;scrollbar-width:thin;
+#sheet #atlasStudio[data-level] .atPlateScript {font:600 13px/1.35 var(--title);text-align:center;overflow-wrap:anywhere;margin:2px 0 12px}
+#sheet #atlasStudio[data-level] .atPlateSeal {
+  padding:5px;color:#8c4233;border:3px double #8c4233;line-height:1;font-family:var(--title);font-style:normal;font-size:15px;transform:rotate(-5deg)
 }
-#sheet #atlasStudio[data-level] #atlasPane {box-shadow:inset 3px 0 #aa965323}
-#sheet #atlasStudio[data-level] #atlasPane .atPanelHeading {border-bottom:1px solid var(--atRule)}
-#sheet #atlasStudio[data-level] :is(.atPanelHeading h2,#atlasEmpty h2) {color:var(--atInk)}
-#sheet #atlasStudio[data-level] :is(.atKicker,.atCount,.atAuto,.atNote) {color:var(--atMuted)}
-#sheet #atlasStudio[data-level] .atKicker {font-family:var(--ui);font-size:13px}
-#sheet #atlasStudio[data-level] .atSwatch {transform:none;border-radius:2px;box-shadow:none;border-color:#45514565}
-#sheet #atlasStudio[data-level] .atSubhead,#sheet #atlasStudio[data-level] .atOwnership,#sheet #atlasStudio[data-level] .atField {color:var(--atInk)}
-#sheet #atlasStudio[data-level] :is(.atOwnership,.atField) :is(select,input) {background-color:#fffaf0;color:var(--atInk);border-color:var(--atRule)}
-#sheet #atlasStudio[data-level] .atListItem {border-bottom-color:var(--atEdge)}
-#sheet #atlasStudio[data-level] .atModes button:first-child {background:#31574d15;color:var(--atInk);border-color:#66857561}
-#sheet #atlasStudio[data-level] .atRoadLink {border-block-color:var(--atEdge)}
-#sheet #atlasStudio[data-level] .gsAtKicker {color:var(--atInk)}
-#sheet #atlasStudio[data-level] .gsAtFoot {background:var(--atPaper);box-shadow:0 -5px 7px var(--atPaper)}
-#sheet #atlasStudio[data-level] #atlasPane .gsAtReviewPages {scrollbar-color:#9a886279 transparent}
-#sheet #atlasStudio[data-level] #atlasMessage {top:calc(134px + env(safe-area-inset-top));background:#152e30f0;color:#f7eed6;border-color:#958057}
-#sheet #atlasStudio[data-level] #atlasMessage[data-tone=error] {background:#863a2e}
-#sheet #atlasStudio[data-level] #atlasEmpty,#sheet #atlasStudio[data-level] #atlasGuard {color:var(--atInk);background:var(--atPaper)}
-#sheet #atlasStudio[data-level] #atlasQuick {
-  display:flex;flex-direction:column;min-height:0;width:clamp(238px,19.8vw,308px);padding:19px 18px 12px;
-  border-inline-start:1px solid var(--atRule);overflow:auto;overscroll-behavior:contain
+#sheet #atlasStudio[data-level] #atPlateCount {
+  margin-top:auto;display:grid;gap:3px;align-self:stretch;padding:6px 0;border-block:1px solid #815f4670;
+  text-align:center;font:500 12px/1.34 var(--ui);color:#5c4736
 }
-#sheet #atlasStudio[data-level] .atOverviewHead {display:flex;align-items:center;justify-content:space-between;gap:8px}
-#sheet #atlasStudio[data-level] .atOverviewHead h2 {font:600 32px/1.22 var(--title);letter-spacing:.085em;margin:3px 0 0;color:var(--atInk)}
-#sheet #atlasStudio[data-level] .atOverviewKicker {font:600 11px/1.6 var(--ui);letter-spacing:.15em;color:#795b39}
-#sheet #atlasStudio[data-level] .atOverviewSeal {
-  flex:none;padding:4px 5px;font:500 15px/.96 var(--title);text-align:center;
-  color:#944736;border:2px double #a45543;border-radius:1px;transform:rotate(-5deg)
-}
-#sheet #atlasStudio[data-level] .atOverviewStats {
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0 17px;padding:11px 0 10px;
-  border-block:1px solid var(--atRule);background:#aab39c14;text-align:center
-}
-#sheet #atlasStudio[data-level] .atOverviewStats>div {display:grid;gap:3px;min-width:0}
-#sheet #atlasStudio[data-level] .atOverviewStats>div+div {border-inline-start:1px solid var(--atEdge)}
-#sheet #atlasStudio[data-level] .atOverviewStats strong {font:500 clamp(21px,1.9vw,28px)/1 Georgia,serif;font-variant-numeric:lining-nums;letter-spacing:-.015em}
-#sheet #atlasStudio[data-level] .atOverviewStats span {font:500 12px/1.5 var(--ui);color:var(--atMuted)}
-#sheet #atlasStudio[data-level] .atOverviewGuide {display:grid;gap:5px;font:500 13px/1.65 var(--ui);color:var(--atMuted);margin:0 0 17px}
-#sheet #atlasStudio[data-level] .atOverviewGuide b {font-family:var(--title);font-size:15px;color:var(--atInk)}
-#sheet #atlasStudio[data-level] .atOverviewListHead {display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--atRule);padding:3px 2px 7px}
-#sheet #atlasStudio[data-level] .atOverviewListHead strong {font:650 15px var(--title)}
-#sheet #atlasStudio[data-level] .atOverviewListHead span {font:500 11px var(--ui);color:var(--atMuted);padding-right:15px}
-#sheet #atlasStudio[data-level] .atQuickList {display:grid;grid-template-columns:minmax(0,1fr);gap:0}
-#sheet #atlasStudio[data-level] .atQuickList button {
-  display:grid;grid-template-columns:10px minmax(0,1fr) auto 8px;align-items:center;
-  min-width:0;width:100%;min-height:46px;gap:9px;padding:4px 3px;
-  border:0;border-bottom:1px solid var(--atEdge);border-radius:0;color:var(--atInk);text-align:left
-}
-#sheet #atlasStudio[data-level] .atQuickList .atSwatch {margin:0}
-#sheet #atlasStudio[data-level] .atQuickList button span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#sheet #atlasStudio[data-level] .atQuickList button small {font:14px Georgia,serif;font-variant-numeric:tabular-nums;color:var(--atMuted)}
-#sheet #atlasStudio[data-level] .atQuickList .atListArrow {font:18px/1 Georgia,serif;color:#75634a}
-#sheet #atlasStudio[data-level] .atOverviewAll {margin:12px 0 5px;min-height:41px;border:1px solid #6c8c7661;border-radius:3px;background:#dce3ce6b;color:#264e42;}
-#sheet #atlasStudio[data-level] .atOverviewAll svg {order:1;width:15px;height:15px}
-#sheet #atlasStudio[data-level] .atOverviewFoot {
-  display:flex;justify-content:space-between;gap:7px;margin-top:auto;padding-top:22px;color:var(--atMuted);font:500 11px/1.5 var(--ui);letter-spacing:.04em
-}
-#sheet #atlasStudio[data-level] .atOverviewFoot span:first-child {color:#8c4738}
-@media(max-width:960px) and (min-width:796px) {
-  #sheet #atlasStudio[data-level] #atlasTrail button {gap:1px}
-  #sheet #atlasStudio[data-level] #atlasBar {gap:7px}
-}
-@media (max-width:795px) {
-  #sheet #atlasStudio[data-level] #atlasTop {min-height:51px;padding:calc(5px + env(safe-area-inset-top)) 10px 5px;gap:7px}
-  #sheet #atlasStudio[data-level] .atBack {border-color:#c6b27f42;padding-inline:8px;min-height:36px}
-  #sheet #atlasStudio[data-level] .atBackFull,#sheet #atlasStudio[data-level] .atToolText {display:none}
-  #sheet #atlasStudio[data-level] .atBrand {display:flex;gap:6px}
-  #sheet #atlasStudio[data-level] .atBrand b {font-size:21px}
-  #sheet #atlasStudio[data-level] .atSeal {width:21px;height:23px;border-width:1px;font-size:14px}
-  #sheet #atlasStudio[data-level] .atHistory button {width:36px;min-height:38px;padding:0;justify-content:center}
-  #sheet #atlasStudio[data-level] .atHistory button.atSave {width:auto;padding-inline:10px;font-size:14px}
-  #sheet #atlasStudio[data-level] #atlasBar {gap:4px 6px;padding:3px 8px 6px;grid-template-columns:32px minmax(0,1fr) auto}
-  #sheet #atlasStudio[data-level] #atlasTrail {max-width:none;gap:2px}
-  #sheet #atlasStudio[data-level] #atlasTrail button {min-height:35px;padding-block:0;gap:1px}
-  #sheet #atlasStudio[data-level] #atlasTrail button b {font-size:15px}
-  #sheet #atlasStudio[data-level] #atlasTrail button small {font-size:10px}
-  #sheet #atlasStudio[data-level] #atlasBar [data-atlas=up] {width:32px;min-height:35px}
-  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools {gap:3px}
-  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button {min-height:36px;padding-inline:6px;font-size:14px}
-  #sheet #atlasStudio[data-level] #atlasSearch {height:36px;min-height:36px;padding-inline:8px 2px;gap:4px}
-  #sheet #atlasStudio[data-level] #atlasFind {height:34px;line-height:34px}
-  #sheet #atlasStudio[data-level] #atlasSearch #atlasClear {width:31px;min-height:30px;flex:0 0 31px}
-  #sheet #atlasStudio[data-level] #atlasMapDeck {padding:8px 8px 0}
-  #sheet #atlasStudio[data-level] #atlasSurface::after {inset:4px}
-  #sheet #atlasStudio[data-level] .atNorth {right:12px;top:10px;scale:.74}
-  #sheet #atlasStudio[data-level] .atMapRuler {margin:6px -8px 0;padding:3px 8px;gap:2px 5px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button {min-width:42px;font-size:13px;padding-inline:4px;min-height:34px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atDrawButton {font-size:13px;min-height:38px;padding-inline:5px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atlasHint {font-size:12px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button {min-height:38px}
-  #sheet #atlasStudio[data-level] #atlasPane {box-shadow:inset 0 2px #aa965322}
-  #sheet #atlasStudio[data-level] #atlasPane .atFacts {display:grid;gap:6px 10px;margin:10px 0 5px;padding-top:8px}
-
-  #sheet #atlasStudio[data-level] #atlasQuick {
-    width:100%;padding:7px 10px max(7px,env(safe-area-inset-bottom));border:0;border-top:1px solid var(--atRule)
-  }
-  #sheet #atlasStudio[data-level] .atOverviewHead,#sheet #atlasStudio[data-level] .atOverviewGuide,#sheet #atlasStudio[data-level] .atOverviewStats,#sheet #atlasStudio[data-level] .atOverviewFoot,
-  #sheet #atlasStudio[data-level] .atOverviewAll {display:none}
-  #sheet #atlasStudio[data-level] .atOverviewListHead {border:0;padding:0 0 3px}
-  #sheet #atlasStudio[data-level] .atOverviewListHead strong {font-size:13px}
-  #sheet #atlasStudio[data-level] .atOverviewListHead span {font-size:11px;padding-right:0}
-  #sheet #atlasStudio[data-level] .atQuickList {grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-  #sheet #atlasStudio[data-level] .atQuickList button {min-height:35px;padding:1px 5px;border:1px solid var(--atEdge);border-radius:3px;font-size:14px;gap:5px}
-}
-@media (max-width:380px) {
-  #sheet #atlasStudio[data-level] .atBrand {gap:4px}
-  #sheet #atlasStudio[data-level] .atBrand b {font-size:19px}
-  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button svg {display:none}
-  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button {min-width:34px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button {width:32px;min-height:36px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atIcon {flex-basis:32px}
-}
-@media (max-width:795px) and (max-height:680px) and (orientation:portrait) {
-  #sheet #atlasStudio[data-level] #atlasQuick {display:none}
-}
-@media (min-width:540px) and (max-height:560px) {
-  #sheet #atlasStudio[data-level] #atlasTop {min-height:45px;padding-block:4px}
-  #sheet #atlasStudio[data-level] #atlasBar {min-height:43px;padding-block:3px;gap:5px}
-  #sheet #atlasStudio[data-level] #atlasTrail {flex:1 1 0;min-width:0}
-  #sheet #atlasStudio[data-level] #atlasSearch {width:23vw;min-width:82px}
-  #sheet #atlasStudio[data-level] #atlasMapDeck {padding:6px 7px 0}
-  #sheet #atlasStudio[data-level] .atMapRuler {margin:5px -7px 0;padding:2px 7px;gap:4px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button {min-width:36px;padding-inline:4px;min-height:31px}
-  #sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button,#sheet #atlasStudio[data-level] .atMapRuler #atDrawButton {min-height:34px}
-  #sheet #atlasStudio[data-level] #atlasMessage {top:99px}
-  #sheet #atlasStudio[data-level] #atlasQuick {display:none}
-  #sheet #atlasStudio[data-level] #atlasPane {box-shadow:inset 2px 0 #aa965322}
-}
-@media (min-width:796px) and (max-height:720px) {
-  #sheet #atlasStudio[data-level] .atOverviewFoot {padding-top:7px}
-  #sheet #atlasStudio[data-level] .atOverviewStats {margin:10px 0 8px;padding-block:8px}
-  #sheet #atlasStudio[data-level] .atOverviewGuide {margin-bottom:8px}
-}
-
+#sheet #atlasStudio[data-level] #atPlateWater {margin:7px 0 1px;text-align:center;color:#655448;font:500 11px/1.42 var(--ui)}
 #sheet #atlasStudio[data-level] .atCartouche {display:none}
-@media (max-width:560px) and (min-height:735px) and (orientation:portrait) {
-  #sheet #atlasStudio[data-level="0"][data-mode="read"] #atlasTerritory:has(#atlasQuick:not([hidden])) #atlasSurface[data-fit=true] .atCartouche {
-    display:grid;gap:2px;position:absolute;z-index:2;top:21px;left:22px;pointer-events:none;max-width:68%;
-    color:var(--atInk);padding:2px 0 4px 9px;border-inline-start:1px solid #775b39aa;text-shadow:0 1px 1px #f5eedbc7;
+#sheet #atlasStudio[data-level] #atlasHover {color:#fff0da;background:#3b2c27ed;border-color:#a0805f;box-shadow:none}
+#sheet #atlasStudio[data-level] .atMapRuler {
+  display:flex;position:relative;flex:none;gap:8px;margin:7px -16px 0;padding:4px 16px;
+  color:#57463a;background:#ede0c9;border:0;border-block:1px solid #79573755;box-shadow:none;z-index:2
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atLayers {
+  display:flex;position:static;padding:0;gap:0;min-width:0;border:0;border-inline-end:1px solid var(--atEdge);background:transparent;box-shadow:none
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atLayers button {
+  min-width:48px;min-height:33px;padding:2px 8px;border-radius:0;background:none;color:#5b493c;border:0;border-inline-start:1px solid var(--atEdge);
+  font:500 14px/1.25 var(--ui);letter-spacing:.04em;white-space:nowrap
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atLayers button[aria-pressed=true] {
+  background:#a86e4120;color:#853929;box-shadow:inset 0 -2px #8c4836
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atDrawButton {
+  color:#743d32;background:#f4e7ce;border-color:var(--atEdge);border-radius:0;min-height:34px;white-space:nowrap
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasHint {
+  position:static;color:#6d5143;font:500 12px/1.34 var(--ui);
+}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasHint b {color:#4c3930;font:650 14px/1.25 var(--title)}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom {border-color:#775a414f;border-radius:0;background:#f6ebd6;color:#47392f}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button {min-height:31px;width:29px;color:#4b3931}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atIcon {flex-basis:29px}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atFit {border-color:var(--atEdge);font-family:var(--ui);min-width:42px}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button.atFit small {font-size:10px}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasHint .atLine {border-top-color:#6b5149}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasHint .atLine.water {border-top-color:#555063}
+#sheet #atlasStudio[data-level] .atMapRuler #atlasHint .atLine.post {border-top-color:#963c33}
+#sheet #atlasStudio[data-level] .atReadKey {position:relative;flex:none;}
+#sheet #atlasStudio[data-level] .atReadKey summary {
+  list-style:none;cursor:pointer;min-height:34px;display:flex;align-items:center;padding:0 7px;border:1px solid var(--atEdge);font:500 13px/1.2 var(--ui);white-space:nowrap;color:#674a3e
+}
+#sheet #atlasStudio[data-level] .atReadKey summary::-webkit-details-marker {display:none}
+#sheet #atlasStudio[data-level] .atReadKey[open] summary {color:#8d4234;border-color:#8d4234}
+#sheet #atlasStudio[data-level] .atReadKey>div {
+  position:absolute;right:0;bottom:calc(100% + 5px);width:min(245px,73vw);padding:10px 11px;
+  background:#faf0dc;color:#514038;border:1px solid #8b664c;box-shadow:2px 4px 13px #4934262c;
+  font:500 12px/1.53 var(--ui)
+}
+#sheet #atlasStudio[data-level] .atReadKey>div p {margin:6px 0}
+#sheet #atlasStudio[data-level] .atReadKey>div i {display:inline-block;width:13px;margin-right:4px;border-top:2px solid #604638;vertical-align:.23em}
+#sheet #atlasStudio[data-level] .atReadKey>div .atCinnabar {border-color:#a24a40}
+#sheet #atlasStudio[data-level] .atReadKey>div .atHydro {border-color:#59536a}
+#sheet #atlasStudio[data-level] #atlasQuick {
+  display:flex;flex:none;align-items:center;gap:9px;padding:2px 0;color:#674b3e;margin:0;
+  border:0;box-shadow:none;min-width:0;background:none
+}
+#sheet #atlasStudio[data-level] #atlasQuick .atOverviewKicker {
+  padding-inline:2px;white-space:nowrap;font:600 12px/1.5 var(--title);letter-spacing:.1em;color:#894f3f
+}
+#sheet #atlasStudio[data-level] .atQuickList {display:flex;min-width:0;flex:1;gap:1px;align-items:stretch;overflow:auto;scrollbar-width:thin}
+#sheet #atlasStudio[data-level] .atQuickList button {
+  display:flex;flex:none;align-items:center;gap:7px;min-height:32px;border:0;border-inline-start:1px solid var(--atEdge);border-radius:0;
+  color:#584437;font-size:13px;padding:3px 9px
+}
+#sheet #atlasStudio[data-level] .atQuickList button small {color:#745947;font:12px/1 Georgia,serif}
+#sheet #atlasStudio[data-level] .atOverviewAll {min-height:30px;flex:none;font-size:13px;padding:2px 0 2px 6px;color:#714638;white-space:nowrap}
+#sheet #atlasStudio[data-level] .atOverviewAll svg {order:1;width:12px}
+#sheet #atlasStudio[data-level] :is(#atlasPane,#atlasResults) {color:var(--atInk)}
+#sheet #atlasStudio[data-level] #atlasPane {
+  width:clamp(264px,26vw,394px);padding:16px 15px;background:linear-gradient(100deg,#97754f12,transparent 10%),#f2e7d2;
+  border-color:#7958378c;box-shadow:inset 3px 0 #8563481b;scrollbar-color:#9e7c5b79 transparent;scrollbar-width:thin
+}
+#sheet #atlasStudio[data-level] #atlasPane[data-mode=ask] {width:clamp(340px,33vw,440px)}
+#sheet #atlasStudio[data-level] #atlasPane .atPanelHeading {border-bottom:1px solid #85674e8f}
+#sheet #atlasStudio[data-level] #atlasPane .atPanelHeading h2 {color:#4d332b}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atKicker,.atSubhead,.atField,.atOwnership,.atNote,.atAuto,.atFileLead) {color:#675145}
+#sheet #atlasStudio[data-level] :is(.atOwnership,.atField,.atMultiInputs) :is(input,select) {
+  color:#432e28;background-color:#f8efdf;border-color:#89695374;border-radius:1px
+}
+#sheet #atlasStudio[data-level] .gsAtFoot {background:#f3e7d1;box-shadow:0 -5px 7px #f3e7d1}
+#sheet #atlasStudio[data-level] .atSwatch {transform:none;border-radius:1px;box-shadow:none;border-color:#775a4b82}
+#sheet #atlasStudio[data-level] #atlasPane button:hover:not(:disabled) {background-color:#93674413}
+#sheet #atlasStudio[data-level] #atlasLegend {left:12px;bottom:12px;}
+#sheet #atlasStudio[data-level] #atlasLegendSheet,#sheet #atlasStudio[data-level] .atLegendBar {
+  background:#f7ebd4;border-color:#7d5a417a;border-radius:1px;box-shadow:1px 2px 5px #432e2822
+}
+#sheet #atlasStudio[data-level] #atlasLegend .atLegendHead {border-color:#7d5a4166}
+#sheet #atlasStudio[data-level] #atlasLegend .atLegendButton>b {color:#704e3b}
+#sheet #atlasStudio[data-level] #atlasLegend .atLegendRow[aria-pressed=true] {background:#a7694b26;color:#793f32;border-color:#92533d92}
+#sheet #atlasStudio[data-level] #atlasMessage {top:calc(66px + env(safe-area-inset-top));background:#40312be8;color:#f5e8d2;border-color:#987354}
+#sheet #atlasStudio[data-level] #atlasMessage[data-tone=error] {background:#873b32}
+#sheet #atlasStudio[data-level] #atlasEmpty,#sheet #atlasStudio[data-level] #atlasGuard {color:var(--atInk);background:#f5e9d3}
+#sheet #atlasStudio[data-level] :is(button,select,input,summary):focus-visible {outline:2px solid #9e4b39;outline-offset:-2px}
+@media (max-width:850px) {
+  #sheet #atlasStudio[data-level] {display:flex}
+  #sheet #atlasStudio[data-level] #atlasTop {min-height:45px;padding:calc(4px + env(safe-area-inset-top)) 9px 4px;gap:8px}
+  #sheet #atlasStudio[data-level] .atBack {padding:2px 7px 2px 0;min-height:34px}
+  #sheet #atlasStudio[data-level] .atBackFull,#sheet #atlasStudio[data-level] .atToolText,#sheet #atlasStudio[data-level] .atBrand small {display:none}
+  #sheet #atlasStudio[data-level] .atBrand {gap:6px}
+  #sheet #atlasStudio[data-level] .atBrand b {font-size:18px}
+  #sheet #atlasStudio[data-level] .atSeal {width:17px;height:19px;font-size:12px}
+  #sheet #atlasStudio[data-level] .atHistory {margin-left:auto}
+  #sheet #atlasStudio[data-level] .atHistory button {width:30px;min-height:34px;padding:0;justify-content:center}
+  #sheet #atlasStudio[data-level] #atlasTop .atSave {width:auto;margin-left:2px;padding-inline:7px}
+  #sheet #atlasStudio[data-level] #atlasStatus {display:none}
+  #sheet #atlasStudio[data-level] #atlasBar {
+    display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:2px 5px;
+    padding:3px 7px 5px;border-right:0;border-bottom:1px solid #795f4974;
   }
-  #atlasStudio .atCartouche small {color:#704b34;letter-spacing:.12em;font:600 11px/1.45 var(--ui)}
-  #atlasStudio .atCartouche b {font:600 21px/1.35 var(--title);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-  #atlasStudio .atCartouche span {color:#405950;font:500 11px/1.5 var(--ui);white-space:nowrap}
+  #sheet #atlasStudio[data-level] .atBarIntro {grid-column:1}
+  #sheet #atlasStudio[data-level] .atBarIntro>span,#sheet #atlasStudio[data-level] .atBarEnd {display:none}
+  #sheet #atlasStudio[data-level] #atlasTrail {grid-column:2/4;flex-direction:row;border-block:0}
+  #sheet #atlasStudio[data-level] #atlasTrail button {
+    flex:1;grid-template-columns:minmax(0,1fr);gap:0;justify-items:center;align-content:center;
+    min-height:34px;padding:1px 5px;border-bottom:0;border-inline-end:1px solid var(--atEdge)
+  }
+  #sheet #atlasStudio[data-level] #atlasTrail button.current {box-shadow:inset 0 -2px #96493a}
+  #sheet #atlasStudio[data-level] #atlasTrail button b {font-size:14px}
+  #sheet #atlasStudio[data-level] #atlasTrail button small {font-size:10px;text-align:center}
+  #sheet #atlasStudio[data-level] #atlasSearch {grid-column:1/3;width:auto;height:33px;min-height:33px}
+  #sheet #atlasStudio[data-level] #atlasResults {left:0;top:calc(100% + 4px);width:min(92vw,405px)}
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools {grid-column:3;width:auto;display:flex;border:0;gap:3px}
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button {min-height:33px;padding:2px 5px;gap:3px;border:1px solid var(--atEdge);font-size:13px}
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button:last-child {border-bottom:1px solid var(--atEdge)}
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button svg {width:12px;height:12px}
+  #sheet #atlasStudio[data-level] #atlasTerritory {flex-direction:column}
+  #sheet #atlasStudio[data-level] #atlasMapDeck {padding:7px 7px 0}
+  #sheet #atlasStudio[data-level] #atlasSurface::after {inset:4px;outline-offset:-3px}
+  #sheet #atlasStudio[data-level] .atCardinal b {font-size:11px;padding:1px 2px}
+  #sheet #atlasStudio[data-level] #atlasPlate {display:none}
+  #sheet #atlasStudio[data-level] #atlasPane {width:100%;padding:9px 11px;box-shadow:inset 0 2px #896e4e23}
+  #sheet #atlasStudio[data-level] #atlasPane[data-mode=ask] {width:100%}
+  #sheet #atlasStudio[data-level] #atlasPane .atFacts {display:grid;gap:5px 10px;padding-top:8px;margin:9px 0}
+  #sheet #atlasStudio[data-level] .atMapRuler {margin:5px -7px 0;padding:3px 7px;gap:3px 4px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasHint {justify-content:flex-start;flex:1 1 100%;order:-1;min-height:0;font-size:11px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasHint b {font-size:12px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button {min-width:38px;min-height:31px;padding-inline:4px;font-size:13px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasZoom button {min-height:32px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atDrawButton {min-height:32px;font-size:13px;padding-inline:4px}
+  #sheet #atlasStudio[data-level] #atlasTerritory:is([data-pane=files],[data-pane=ask]) .atMapRuler {display:none}
+  #sheet #atlasStudio[data-level] #atlasQuick {padding:2px 0;gap:4px}
+  #sheet #atlasStudio[data-level] .atQuickList button {font-size:12px;padding-inline:7px;gap:4px}
+  #sheet #atlasStudio[data-level] #atlasMessage {top:calc(125px + env(safe-area-inset-top));}
+}
+@media(max-width:365px) {
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button svg {display:none}
+  #sheet #atlasStudio[data-level] .atHistory {gap:1px}
+  #sheet #atlasStudio[data-level] .atReadKey summary {padding-inline:5px}
+}
+@media (max-width:595px) and (min-height:730px) and (orientation:portrait) {
+  #sheet #atlasStudio[data-level="0"][data-mode="read"] #atlasTerritory:has(#atlasQuick:not([hidden])) #atlasSurface[data-fit=true] .atCartouche {
+    display:grid;gap:4px;position:absolute;z-index:2;right:17px;top:31px;pointer-events:none;
+    color:#43312a;text-align:right;max-width:72%;padding:0 6px 4px 0;border-inline-end:1px solid #8a5945a8
+  }
+  #atlasStudio .atCartouche small {font:600 11px/1.25 var(--ui);letter-spacing:.12em;color:#89523d}
+  #atlasStudio .atCartouche b {font:600 19px/1.28 var(--title);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #atlasStudio .atCartouche span {font:500 11px/1.3 var(--ui);color:#725746}
+}
+@media (min-width:540px) and (max-width:850px) and (max-height:560px) {
+  #sheet #atlasStudio[data-level] #atlasTerritory {flex-direction:row}
+  #sheet #atlasStudio[data-level] #atlasBar {display:flex;flex-direction:row;gap:5px;align-items:center}
+  #sheet #atlasStudio[data-level] #atlasTrail {flex:1 1 auto}
+  #sheet #atlasStudio[data-level] #atlasSearch {width:25vw}
+  #sheet #atlasStudio[data-level] #atlasPane,#sheet #atlasStudio[data-level] #atlasPane[data-mode=ask] {width:min(315px,44vw)}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasHint {display:none}
+  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button {min-width:34px}
+}
+@media (min-width:851px) and (max-height:640px) {
+  #sheet #atlasStudio[data-level] #atlasBar {padding-block:8px;gap:8px}
+  #sheet #atlasStudio[data-level] #atlasPlate {padding-block:7px}
+  #sheet #atlasStudio[data-level] .atPlateTitle {font-size:25px;margin:7px 0;padding:4px}
+  #sheet #atlasStudio[data-level] .atPlateScript {margin-bottom:6px}
+  #sheet #atlasStudio[data-level] .atPlateSeal {font-size:12px}
+}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atMultiStart,.gsAtSequence,.atFileDone,.gsAtSketch,.atFileStats) {
+  color:#604639;background:#b68c6320;border-color:#8e695272
+}
+#sheet #atlasStudio[data-level] #atlasPane :is(.atMultiFromCell,.atMultiBar b,.gsAtReview,.gsAtReviewPages .gsAtVerified,.gsAtDiff ins,.gsAtHelp) {color:#624b42}
+#sheet #atlasStudio[data-level] #atlasPane .gsAtSketch svg {filter:grayscale(1) sepia(.35)}
+#sheet #atlasStudio[data-level] #atlasPane .gsAtSamples button {background:#f5e9d3;border-color:var(--atLine);color:#694a3e}
+#sheet #atlasStudio[data-level] #atlasPane .atFileMenu .atAccept,#sheet #atlasStudio[data-level] #atlasEmpty .atWelcome .atAccept {
+  color:#fff0da;background:#8e4234;border-color:#693426
 }

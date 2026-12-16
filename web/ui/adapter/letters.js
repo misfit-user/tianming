@@ -379,7 +379,7 @@ const documentField = kind => ({request:'documentRequest',agreement:'documentAgr
 function greetingWorld(g=G()) {
   const d=w.TM?.NPC?.DailyActivities,me=w.TM?.Player?.getCharacter?.(g);
   if (g.running!==true || !d?.controlled?.(me,g) || me.isPlayer!==true || g.playerCharacterId!==me.id ||
-      (g.playerInfo?.characterId && g.playerInfo.characterId!==me.id) || !g.chars ||
+      (g.playerInfo?.characterId && g.playerInfo.characterId!==me.id) || !Array.isArray(g.chars) ||
       g.chars.filter(x=>x?.isPlayer===true || x?.id===me.id).length!==1 ||
       typeof g._timelineId!=='string' || !g._timelineId || typeof g._campaignId!=='string' || !g._campaignId ||
       g.busy || g._endTurnBusy || g._endTurnCommitPending || g._loadHydrationPending ||
@@ -395,6 +395,10 @@ function availableForGreeting(c) {
     !c._imprisoned && !c.imprisoned && !c.fled && !c._fled &&
     !/^(?:dead|missing|captured|imprisoned|fled)$/i.test(c._status || c.status || '');
 }
+function greetingIdentityVisible(c) {
+  return c && !c.hidden && !c._hidden && !c.isHidden && !c.private && !c._private &&
+    !c.secret && !c._secret && (!c.visibility || c.visibility==='public');
+}
 function greetingTargets(s) {
   const {g,d,me}=s,b=d.budget(me,g),here=d.exactLocation(me,g);
   if (!here || b.starts>=d.config.dailyStarts || b.steps>=d.config.dailySteps) return [];
@@ -406,9 +410,8 @@ function greetingTargets(s) {
   }
   return g.chars.filter(c=>{
     if (!availableForGreeting(c) || c.id===me.id || c.isPlayer || typeof c.id!=='string' || !c.id || !c.name ||
-        idCount.get(c.id)!==1 || nameCount.get(c.name)!==1 || c.hidden || c._hidden || c.isHidden || c.private ||
-        c._private || c.secret || c._secret || c.locationHidden || c.privateLocation ||
-        (c.visibility && c.visibility!=='public') || active.has(c.id) ||
+        idCount.get(c.id)!==1 || nameCount.get(c.name)!==1 || !greetingIdentityVisible(c) ||
+        c.locationHidden || c.privateLocation || active.has(c.id) ||
         !(known.has(c.id) || c.publicIdentity===true || c.visibility==='public')) return false;
     const last=previous?.[me.id+':'+c.id+':greeting'];
     return (!last || (last.turn!==s.turn && Number.isFinite(last.day) && s.day>=last.day+d.config.contactCooldownDays)) &&
@@ -441,6 +444,90 @@ export function startNearbyGreeting(token) {
   if (receipt?.outcome!=='submitted' || !receipt.planId) return false;
   try { w.TM?.NPC?.LocalAI?.wake?.('response',receipt); } catch (_) { /* The original plan already exists. */ }
   return true;
+}
+// Read only the sender's original local plan, ledger and physical delivery.
+function greetingStep(g,p,m,actor,phase) {
+  if (typeof m.actionId!=='string' || !m.actionId || m.phase!==phase || m.sourceId!==p.id) return null;
+  const steps=p.steps.filter(x=>x?.actionId===m.actionId && x.phase===phase),step=steps[0];
+  const book=g._npcActionState?.receipts,key=JSON.stringify([m.actionId,phase]);
+  const slot=book && Object.hasOwn(book,key) && book[key],receipt=slot?.result;
+  if (steps.length!==1 || step.id!==m.actionId+':'+phase || step.actorId!==actor ||
+      step.day!==m.sentDay || step.termsVersion!==m.termsVersion ||
+      receipt?.schemaVersion!==2 || receipt.phase!==phase || receipt.actionId!==m.actionId ||
+      receipt.planId!==p.id || receipt.actorId!==actor || receipt.turn!==m.sentTurn ||
+      receipt.activityKind!=='greeting' || receipt.outcome!=='submitted' ||
+      receipt.behaviorType!=='ordinary_interaction' || receipt.operationRefs?.length!==1) return null;
+  const ref=receipt.operationRefs[0];
+  return ref?.kind==='daily_step' && ref.id===step.id && ref.planId===p.id ? {slot,receipt,step} : null;
+}
+function greetingTime(m,s) {
+  return m && Number.isSafeInteger(m.sentTurn) && m.sentTurn>=1 && m.sentTurn<=s.turn &&
+    Number.isFinite(m.sentDay) && m.sentDay>=0 && m.sentDay<=s.day;
+}
+function greetingDelivery(m,s) {
+  const ref=m?.deliveryRef;
+  return greetingTime(m,s) && m.status==='delivered' && Number.isSafeInteger(m.deliveredTurn) &&
+    m.deliveredTurn>=m.sentTurn && m.deliveredTurn<=s.turn && Number.isFinite(m.deliveredDay) &&
+    m.deliveredDay>=m.sentDay && m.deliveredDay<=s.day && ref?.id==='daily-delivery:'+m.id &&
+    ref.sourceMessageId===m.id && ref.fromId===m.fromId && ref.toId===m.toId && ref.termsVersion===m.termsVersion;
+}
+function sentGreeting(s,p,target) {
+  const {g,d,me}=s,a=p?.localActivity;
+  if (!d.isPlan(p) || a.kind!=='greeting' || a.definitionVersion!==1 || a.termsVersion!==1 ||
+      p.actorId!==me.id || p.actor!==me.name || !greetingIdentityVisible(target) || target.id!==p.targetId ||
+      target.name!==p.target || !Array.isArray(p.steps) || !Array.isArray(p.messages)) return null;
+  const requests=p.messages.filter(m=>m?.kind==='request'),request=requests[0];
+  const action=request && greetingStep(g,p,request,me.id,'execute');
+  const signature=w.TM?.PoliticalActions?.signature;
+  if (requests.length!==1 || !greetingTime(request,s) || request.sentTurn!==p.createdTurn ||
+      typeof request.id!=='string' || !request.id || request.fromId!==me.id || request.toId!==target.id ||
+      p.messages.filter(m=>m?.id===request.id).length!==1 || p.id!=='plan:'+request.actionId ||
+      request.termsVersion!==a.termsVersion || action?.receipt.source!=='daily-human' ||
+      action.receipt.targetId!==target.id || action.receipt.target!==target.name ||
+      !signature || action.slot.signature!==signature({activityKind:'greeting',actorId:me.id,behaviorType:'ordinary_interaction',targetId:target.id}) ||
+      action.step.inputHash!==signature({activityKind:'greeting',actorId:me.id,phase:'execute',targetId:target.id}) ||
+      !p.knowledge?.[me.id]) return null;
+  let status='submitted';
+  if (greetingDelivery(request,s)) {
+    status='arrived';
+    const response=p.messages.find(m=>m?.kind==='response' && m.toId===me.id && m.fromId===target.id &&
+      m.id===p.knowledge?.[me.id]?.lastMessageId);
+    if (response && p.messages.filter(m=>m?.id===response.id).length===1 && response.termsVersion===a.termsVersion &&
+        greetingDelivery(response,s) && response.sentDay>=request.deliveredDay && response.sentTurn>=request.deliveredTurn) {
+      const reply=greetingStep(g,p,response,target.id,'respond'),choice=response.data?.response;
+      const observed={activityKind:'greeting',actorId:target.id,expectedRevision:reply?.step.beforeRevision,
+        planId:p.id,response:choice,termsVersion:a.termsVersion};
+      if (reply && Number.isSafeInteger(observed.expectedRevision) && observed.expectedRevision>=2 &&
+          ['brief','warm','accept','reject'].includes(choice) &&
+          reply.slot.signature===signature({...observed,behaviorType:'ordinary_interaction'}) &&
+          reply.step.inputHash===signature({...observed,phase:'respond'})) {
+        if (choice==='reject' && p.status==='rejected') status='declined';
+        else if (choice!=='reject' && p.status==='done') status='answered';
+      }
+    }
+  } else if (request.status==='undeliverable' && Number.isSafeInteger(request.failedTurn) && request.failedTurn>=request.sentTurn &&
+             request.failedTurn<=s.turn && p.messages.some(m=>m?.id===request.id+':transport' && m.sourceId===p.id &&
+               m.sourceMessageId===request.id && m.kind==='transport' && m.toId===me.id && m.status==='delivered')) {
+    status='undelivered';
+  }
+  if (['submitted','arrived','undelivered'].includes(status) && p.status==='expired' &&
+      p.knowledge?.[me.id]?.stage==='expired' && Number.isFinite(a.expiresDay) && a.expiresDay<=s.day && p.createdTurn<s.turn) status='expired';
+  return {id:p.id,name:target.name,turn:request.sentTurn,day:request.sentDay,status};
+}
+export function sentGreetings() {
+  const s=greetingWorld();
+  if (!s) return [];
+  const people=new Map(),names=new Map(),ids=new Map();
+  for (const c of s.g.chars) if (c) {
+    people.set(c.id,people.has(c.id)?null:c);
+    names.set(c.name,(names.get(c.name)||0)+1);
+  }
+  if (!Array.isArray(s.g._npcPlans)) return [];
+  for (const p of s.g._npcPlans) if (p) ids.set(p.id,(ids.get(p.id)||0)+1);
+  return s.d.plans(s.g).filter(p=>p.actorId===s.me.id && p.localActivity.kind==='greeting' &&
+      ids.get(p.id)===1 && names.get(people.get(p.targetId)?.name)===1)
+    .map(p=>sentGreeting(s,p,people.get(p.targetId))).filter(Boolean)
+    .sort((a,b)=>b.day-a.day || b.turn-a.turn).slice(0,8);
 }
 function localGreeting(row,g=G()) {
   const l=row?.l,d=w.TM?.NPC?.DailyActivities,me=w.TM?.Player?.getCharacter?.(g);

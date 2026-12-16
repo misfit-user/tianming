@@ -13,7 +13,7 @@ function world(receive=true) {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
   if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
@@ -131,6 +131,36 @@ for(const choice of ['warm','brief','reject']) {
   assert(!offer(),'round-trip cannot create another request within the original cooldown');
   assert.equal(c.apiAttempts.length,0);
 }
+// A suspended local worker is ordinary pending work, not an invented success.
+for(const terminal of ['answered','declined','undelivered','expired']){
+  const {c,D,L,sender,me,other}=world(false);
+  const wake=c.TM.NPC.LocalAI.wake;c.TM.NPC.LocalAI.wake=()=>({waiting:true});
+  const start=L.offerNearbyGreeting(L.nearbyGreetings().find(x=>x.id===sender.id));
+  assert(L.startNearbyGreeting(start));
+  const status=()=>L.sentGreetings()[0]?.status,p=D.plans()[0];
+  const json=()=>JSON.stringify(c.GM);
+  assert.equal(status(),'submitted');
+  assert(!L.thread(sender.name).length,'current note did not synthesize a legacy letter');
+  if(terminal==='undelivered') {sender.location='别处';c.deliver();}
+  else {
+    c.deliver();assert.equal(status(),'arrived');
+    if(terminal==='answered')wake('response',{planId:p.id,actionId:p.messages[0].actionId});
+    if(terminal==='declined') {assert.equal(c.step(sender,p,'respond','reject').outcome,'submitted');c.deliver();}
+    if(terminal==='expired') {c.GM.turn=34;c.deliver();}
+  }
+  const exact=json();assert.equal(status(),terminal);assert.equal(json(),exact);
+  c.GM=JSON.parse(exact);assert.equal(status(),terminal,'read after JSON save/load');
+  const recovered=D.plans()[0],m=recovered.messages[0],r=c.GM._npcActionState.receipts[JSON.stringify([m.actionId,m.phase])];
+  r.result.targetId=other.id;assert.equal(status(),undefined);r.result.targetId=sender.id;
+  recovered.messages.push({...m});assert.equal(status(),undefined);recovered.messages.pop();
+  if(terminal==='answered') {
+    const actual=recovered.messages.find(x=>x.kind==='response');
+    actual.deliveryRef={...actual.deliveryRef,toId:other.id};assert.equal(status(),'arrived');
+  }
+  c.GM.chars.find(x=>x.id===sender.id).private=true;assert.equal(status(),undefined);
+  assert(c.TM.Player.possess(other.id).ok);assert.equal(status(),undefined);
+  assert.equal(c.apiAttempts.length,0);
+}
 async function screen(){
   const {c,L,plan,sender,other,me}=world();
   const events=new Map();
@@ -192,6 +222,7 @@ async function screen(){
   nearbyTab().props.onclick();const start=toOther();assert(start);
   start.props.onclick();start.props.onclick();
   assert.equal(L.thread(other.name).length,1,'original local reply arrived in the actual letter screen');
+  assert(nodes(root).some(n=>n.tag==='span.ex'&&n.children.some(x=>String(x).includes('已收到回书'))),'history reports only the native delivered reply');
   assert.equal(L.draft(other.name),'别替我改自由信稿');
   assert.equal(c.apiAttempts.length,0);
   await page.close();

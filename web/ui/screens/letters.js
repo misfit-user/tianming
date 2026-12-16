@@ -363,7 +363,9 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (mode !== 'read') { meta.textContent = ''; return; }
     const v = current && L.letter(current);
     if (!v) { meta.textContent = ''; return; }
-    const ready = opened && v.documentRequest === 'ready' && !game.perspective?.()?.previewing ? '请书已到 · 轮到本人回书' : '';
+    const ready = opened && !game.perspective?.()?.previewing ?
+      (v.documentAgreement==='ready' ? '改约回书已到 · 待本人明定（第'+num(v.documentAgreementDue)+'回合）' :
+       v.documentRequest==='ready' ? '请书已到 · 轮到本人回书' : '') : '';
     meta.textContent = [v.type, v.urgency, v.cipher, v.token, v.mode, v.multi ? `群发${num(v.multi)}人` : '', v.statusText, ready].filter(Boolean).join('　·　');
   }
   // 拟书时笺下写明这封信的路程，缓急、递送一换就跟着变
@@ -396,11 +398,12 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     replyTo = null;
     replyPaint++;
   }
+  const boundReply = v => v.documentRequest || v.documentAgreement;
   function startReply(v, paint) {
-    if (v.documentRequest && (paint !== replyPaint || !opened || closing || mode !== 'read' || current !== v.id ||
+    if (boundReply(v) && (paint !== replyPaint || !opened || closing || mode !== 'read' || current !== v.id ||
         game.perspective?.()?.previewing)) return;
-    const token = v.documentRequest ? L.offerDocumentReply?.(v.id,v) : null;
-    if (v.documentRequest && !token) return;
+    const token = boundReply(v) ? L.offerDocumentReply?.(v.id,v) : null;
+    if (boundReply(v) && !token) return;
     clearReply();
     documentReplyTicket = token;
     replyTo = v.id;
@@ -419,8 +422,15 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       }
       if (plan) {
         const ticket = documentReplyTicket;
-        if (!planPick || planPick.dataset.for !== replyTo) { planPick = qianzi(plan.map(([value, label]) => ({ value, label })), { value: plan[0][0] }); planPick.dataset.for = replyTo; }
-        replaceChildren(bar, group('回应', planPick), slip(t.send, () => send(ticket,paint), '.go'));
+        const pickerKey = plan.map(([value])=>value).join('/');
+        if (!planPick || planPick.dataset.for !== replyTo || planPick.dataset.choices !== pickerKey) {
+          planPick = qianzi(plan.map(([value,label]) => ({value,label})),{value:plan[0][0]});
+          planPick.dataset.for = replyTo;
+          planPick.dataset.choices = pickerKey;
+        }
+        const currentOffer = ticket && L.letter(replyTo);
+        const label = currentOffer?.documentAgreement==='ready' ? '改约：第'+num(currentOffer.documentAgreementDue)+'回合' : '回应';
+        replaceChildren(bar, group(label, planPick), slip(t.send, () => send(ticket,paint), '.go'));
         return;
       }
       const type = L.types(prof.letters.types).find((x) => x.key === typePick.getValue());
@@ -436,7 +446,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
     const rest = L.inbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
-      v.can.reply && !(v.documentRequest && game.perspective?.()?.previewing) && !(person && person.away) ? slip(t.reply, () => startReply(v,paint), '.go') : null,
+      v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
       v.can.suspect ? slip('存疑', run(L.act.suspect, v.id)) : null,
       v.can.verify ? slip('遣使核实', run(L.act.verify, v.id)) : null,

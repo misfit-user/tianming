@@ -236,54 +236,69 @@ export function thread(name) {
   }
   return rows.sort((a, b) => a.day - b.day);
 }
-// Original private documentary requests can be answered without any official
-// power. For this one phase only, distinguish the actual delivered question
-// from a retained, duplicated or ambiguous letter row with the same plan ID.
-function documentRequest(row, g = G()) {
+// First ask and counteroffer for an ordinary private documentary plan.
+// Only a real delivered paper may expose the owner's current response.
+function documentReplyProof(row, g = G()) {
   if (!row || row.out || !row.l.npcPlanId || w.TM?.Referee?.Rehearsal?.partition?.()) return null;
   const l = row.l;
   const plans = Array.isArray(g._npcPlans) ? g._npcPlans.filter(p => p?.id === l.npcPlanId) : [];
   const p = plans.find(p => p.version === 2 && p.type === 'private_correspondence' &&
-    p.task?.kind === 'document' && p.status === 'awaiting_response' && !p.localActivity);
+    p.task?.kind === 'document' && ['awaiting_response','awaiting_agreement'].includes(p.status) && !p.localActivity);
   if (!p) return null; // Legacy, official duty, and later phases retain their old path.
+  const agreement = p.status === 'awaiting_agreement';
+  const recipient = agreement ? p.actorId : p.targetId, sender = agreement ? p.targetId : p.actorId;
+  const denied = {kind:agreement?'agreement':'request',ready:false};
   const me = w.TM?.Player?.getCharacter?.(g);
   const activeIds = [g.playerCharacterId,g.playerInfo?.characterId].filter(id => id != null && id !== '');
   if (plans.length !== 1 || !me || me.isPlayer !== true || me.alive === false || me.dead ||
       me._missing || me.missing || me._captured || me.captured || me._fled || me.fled ||
       !activeIds.length || activeIds.some(id => id !== me.id) ||
       p.cancelRequested || !Number.isSafeInteger(p.nextTurn) || !Number.isSafeInteger(g.turn) ||
-      p.nextTurn < 1 || p.nextTurn > g.turn || p.targetId !== me.id || p.nextActorId !== me.id ||
+      p.nextTurn < 1 || p.nextTurn > g.turn || recipient !== me.id || p.nextActorId !== me.id ||
       !Array.isArray(g.chars) || g.chars.filter(c => c?.isPlayer === true || c?.id === me.id).length !== 1 ||
-      !Array.isArray(g.letters) || g.letters.filter(x => x?.id === l.id).length !== 1) return 'unverified';
+      !Array.isArray(g.letters) || g.letters.filter(x => x?.id === l.id).length !== 1) return denied;
   const received = p.knowledge?.[me.id];
-  if (received?.stage !== 'awaiting_response' || received?.lastMessageId !== l.id ||
+  if (received?.stage !== p.status || received?.lastMessageId !== l.id ||
       typeof l.id !== 'string' || !l.id || l.npcMessageId !== l.id || l.toId !== me.id ||
-      l.fromId !== p.actorId || p.actorId === me.id || l.status !== 'delivered' || l.subjectLine !== p.intent ||
-      l._npcInitiated !== true || l._replyExpected !== true || l._playerReplied) return 'unverified';
-  const senders = g.chars.filter(c => c?.id === p.actorId);
+      l.fromId !== sender || sender === me.id || l.status !== 'delivered' || l.subjectLine !== p.intent ||
+      l._npcInitiated !== true || l._replyExpected !== true || l._playerReplied) return denied;
+  const senders = g.chars.filter(c => c?.id === sender);
   const messages = Array.isArray(p.messages) ? p.messages.filter(m => m?.id === l.id) : [];
   const m = messages[0];
   if (senders.length !== 1 || senders[0].alive === false || senders[0].dead ||
-      messages.length !== 1 || m.kind !== 'request' || m.sourceId !== p.id || m.status !== 'delivered' ||
-      m.toId !== me.id || m.fromId !== p.actorId || typeof m.content !== 'string' || m.content !== l.content ||
+      messages.length !== 1 || m.kind !== (agreement?'response':'request') || m.sourceId !== p.id || m.status !== 'delivered' ||
+      m.toId !== me.id || m.fromId !== sender || typeof m.content !== 'string' || m.content !== l.content ||
       !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
       m.sentTurn < 1 || m.deliveredTurn <= m.sentTurn || m.deliveredTurn > g.turn ||
       l.sentTurn !== m.sentTurn || l.deliveryTurn !== m.deliveredTurn ||
       m.data?.revision !== p.revision || m.data?.termsVersion !== p.termsVersion ||
-      m.data?.task?.kind !== 'document') return 'unverified';
-  // Both snapshots come from the same original document request writer.
+      !Number.isSafeInteger(p.revision) || p.revision < 1 ||
+      !Number.isSafeInteger(p.termsVersion) || p.termsVersion < 1) return denied;
   try {
     const task = JSON.stringify(p.task);
-    return JSON.stringify(m.data.task) === task ? {g,l,p,m,me,task} : 'unverified';
-  } catch (_) { return 'unverified'; }
+    if (!agreement) {
+      return JSON.stringify(m.data.task) === task ? {kind:'request',ready:true,g,l,p,m,me,task} : denied;
+    }
+    // The visible counteroffer may change dates/conditions but not silently
+    // replace the paper's underlying task or introduce undisplayed materials.
+    const offer=m.data;
+    if (!['conditions','partial'].includes(offer.response) || !m.content ||
+        offer.terms !== m.content || p.terms !== offer.terms ||
+        !Number.isSafeInteger(offer.dueTurn) || offer.dueTurn < 1 || p.agreedDueTurn !== offer.dueTurn ||
+        p.proposedTask != null || p.pendingAgreement != null || p.requiresRevisedTask ||
+        offer.revisedTask != null || offer.basis != null || p.proposedBasis != null ||
+        (offer.sourceRefs != null && (!Array.isArray(offer.sourceRefs) || offer.sourceRefs.length))) return denied;
+    return {kind:'agreement',ready:true,g,l,p,m,me,task,counter:offer.response,due:offer.dueTurn};
+  } catch (_) { return denied; }
 }
 export function letter(id) {
   const row = byId(id);
   if (!row) return null;
-  const v = view(row), checked = documentRequest(row);
+  const v = view(row), checked = documentReplyProof(row);
   if (checked) {
-    v.documentRequest = checked === 'unverified' ? 'unverified' : 'ready';
-    if (checked === 'unverified') v.can.reply = v.awaiting = false;
+    v[checked.kind==='agreement'?'documentAgreement':'documentRequest'] = checked.ready ? 'ready' : 'unverified';
+    if (checked.ready && checked.kind==='agreement') v.documentAgreementDue = checked.due;
+    if (!checked.ready) v.can.reply = v.awaiting = false;
   }
   return v;
 }
@@ -365,7 +380,9 @@ export function planChoices(id) {
   const row = byId(id);
   if (!row || row.out || !row.l.npcPlanId) return null;
   const { l } = row;
-  if (documentRequest(row,g)==='unverified') return null;
+  const checked = documentReplyProof(row,g);
+  if (checked && !checked.ready) return null;
+  if (checked?.kind==='agreement') return [['','请选是否改约'],['accept','接受改约'],['reject','不接受改约']];
   const ledger = w.TM && w.TM.NPC && w.TM.NPC.ActionLedger;
   const plan = (g._npcPlans || []).find((p) => p && p.id === l.npcPlanId);
   const me = player(g);
@@ -522,18 +539,19 @@ export function installBridge() {
 // its composer, not to whatever currently occupies this ID or phase.
 const documentReplyOffers = new WeakMap();
 function replySnapshot(check) {
-  if (!check || check === 'unverified') return null;
-  const {g,l,p,m,me,task}=check;
-  return {g,l,p,m,me,task,turn:g.turn,campaign:g._campaignId,line:g._timelineId,
+  if (!check?.ready) return null;
+  const {g,l,p,m,me,task,kind,counter,due}=check;
+  return {g,l,p,m,me,task,kind,counter,due,turn:g.turn,campaign:g._campaignId,line:g._timelineId,
     sid:g.sid,load:w._tmLoadGen,body:l.content,subject:l.subjectLine,sender:l.from,
     revision:p.revision,termsVersion:p.termsVersion};
 }
 export function offerDocumentReply(id, displayed) {
   const row = byId(id);
-  const check = documentRequest(row);
-  if (!check || check === 'unverified' || !displayed || displayed.out || displayed.id !== id ||
-      displayed.documentRequest !== 'ready' || displayed.content !== row.l.content ||
+  const check = documentReplyProof(row);
+  if (!check?.ready || !displayed || displayed.out || displayed.id !== id ||
+      displayed[check.kind==='agreement'?'documentAgreement':'documentRequest'] !== 'ready' || displayed.content !== row.l.content ||
       displayed.from !== row.l.from || displayed.status !== row.l.status ||
+      (check.kind==='agreement' && displayed.documentAgreementDue !== check.due) ||
       !check.g._campaignId || !check.g._timelineId || check.g.busy || check.g._endTurnCommitPending) return null;
   const ticket = Object.freeze({});
   documentReplyOffers.set(ticket, replySnapshot(check));
@@ -557,8 +575,12 @@ export function send(opts) {
   const g = G();
   const before = (g.letters || []).length;
   const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
-  const check = documentRequest(orig,g);
+  const check = documentReplyProof(orig,g);
   const { documentReplyTicket, ...originalOptions } = opts;
+  if (check?.ready && check.kind==='agreement' && !['accept','reject'].includes(opts.planChoice)) {
+    fn('toast')?.('请明确选择是否改约；尚未寄出。');
+    return { ok: false, count: 0 };
+  }
   // A retired ticket must not fall through into another phase or older path.
   if ((documentReplyTicket || check) && !takeDocumentReply(documentReplyTicket,check)) {
     fn('toast')?.('请重新展开当前原请书再回；草稿未寄。');

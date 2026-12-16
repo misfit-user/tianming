@@ -115,6 +115,60 @@ assert.equal(p().status,'ready','normal delivery still advances the original cas
 assert.equal(yes().documentRequest,undefined,'later phases remain old, not asserted as a new initial request');
 c.GM.turn++;assert(ledger.advance(c.GM).ok);
 assert.equal(letters.planChoices(key)[0][0],'deliver','original later delivery choice is untouched');
+// Use the original NPC response and its arrival to the player, not a staged
+// 'awaiting_agreement' flag or an official authority.
+c.GM=JSON.parse(snapshot);
+assert(c.TM.Player.possess(a.id).ok);
+const counter=ledger.ingest({actionId:'test:counteroffer',actorId:b.id,name:b.name,behaviorType:'private_correspondence',
+  planId:p().id,phase:'respond',intent:'答复旧书请托',response:'conditions',content:'只抄首卷，后天送',terms:'只抄首卷，后天送'},'main_ai:npc_actions');
+assert.equal(counter.outcome,'submitted',counter.reason);
+const counterId=p().messages[1].id;
+assert.equal(letters.letter(counterId),null,'the proposal still travelling offers no agreement');
+c.GM.turn++;assert(ledger.advance(c.GM).ok);
+const proposed=JSON.stringify(c.GM);
+const offerRow=()=>c.GM.letters.find(x=>x.id===counterId);
+const offerMessage=()=>p().messages.find(x=>x.id===counterId);
+const offerChoice=(ticket,planChoice)=>({content:'回你所议',targets:[b.name],replyingTo:counterId,planChoice,documentReplyTicket:ticket});
+const chooseAgreement=()=>letters.offerDocumentReply(counterId,letters.letter(counterId));
+assert.equal(letters.letter(counterId).documentAgreement,'ready');
+assert.equal(letters.letter(counterId).documentAgreementDue,offerMessage().data.dueTurn);
+const oldDuePaper=letters.letter(counterId);
+p().agreedDueTurn=++offerMessage().data.dueTurn;
+assert.equal(letters.offerDocumentReply(counterId,oldDuePaper),null,'a coedited deadline cannot reuse the old visible offer');
+c.GM=JSON.parse(proposed);
+assert.equal(JSON.stringify(letters.planChoices(counterId).map(x=>x[0])), '["","accept","reject"]');
+for(const [label,disturb] of [
+ ['terms known to plan differ from the letter',()=>{p().terms='未展出的新条件';offerMessage().data.terms=p().terms;}],
+ ['same ID but proposed replacement task is not on the paper',()=>{p().proposedTask=offerMessage().data.revisedTask={kind:'document',sources:['另册']};}],
+ ['needs a source supplement',()=>{offerMessage().data.sourceRefs=[{id:'not-visible'}];}],
+ ['two competing proposed due turns',()=>p().agreedDueTurn++],
+ ['does not match the original knowledge',()=>p().knowledge[a.id].lastMessageId='other'],
+ ['original received sheet changed',()=>offerRow().content='未收到的正文'],
+]) {
+  c.GM=JSON.parse(proposed);
+  disturb();
+  const damaged=JSON.stringify(c.GM);
+  assert.equal(letters.letter(counterId).documentAgreement,'unverified',label);
+  assert.equal(chooseAgreement(),null,label);
+  assert.equal(letters.planChoices(counterId),null,label);
+  assert.equal(letters.send(offerChoice(null,'accept')).ok,false,label);
+  assert.equal(JSON.stringify(c.GM),damaged,label);
+}
+for(const [key,status] of [['accept','ready'],['reject','rejected']]) {
+  c.GM=JSON.parse(proposed);
+  const ticket=chooseAgreement();
+  assert(ticket,'stored actual receive evidence still permits choosing the counteroffer');
+  assert.equal(letters.send(offerChoice(ticket,'')).ok,false,'a blank choice does not accidentally consent');
+  assert.equal(letters.send(offerChoice(ticket,'conditions')).ok,false,'the negotiation menu cannot recursively start the wrong phase');
+  assert.equal(JSON.stringify(c.GM),proposed);
+  assert.equal(letters.send(offerChoice(ticket,key)).ok,true,'the original code sends only the chosen agreement decision');
+  assert.equal(p().messages.at(-1).kind,'agreement');
+  assert.equal(p().messages.at(-1).status,'in_transit');
+  assert.equal(p().progress,0);
+  assert.equal(letters.send(offerChoice(ticket,key)).ok,false);
+  c.GM.turn++;assert(ledger.advance(c.GM).ok);
+  assert.equal(p().status,status,'the original receiver updates the state only upon delivery');
+}
 async function screen() {
   c.GM=JSON.parse(snapshot);
   const events=new Map();
@@ -130,7 +184,7 @@ async function screen() {
   };
   Object.assign(c,{h:el,replaceChildren(node,...rows){node.children=[];node.append(...rows);},bus:{emit(){}},
     num:String,homography:()=>'',faceDot:()=>null,avatar:()=>null,loadFonts:async()=>{},setTimeout(fn){setImmediate(fn);},
-    qianzi(_rows,opts){return Object.assign(el('picker'),{getValue:()=>opts.value});}});
+    qianzi(_rows,opts){let chosen=opts.value;return Object.assign(el('picker'),{getValue:()=>chosen,setValue:v=>chosen=v});}});
   c.document.querySelector=()=>null;
   const screenJs=fs.readFileSync(path.join(__dirname,'../ui/screens/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
@@ -186,7 +240,20 @@ async function screen() {
   assert.equal(p().messages.length,2,'a fresh game-screen send takes the same original branch exactly once');
   assert.equal(l()._playerReplied,true);
   await book.close();
+  c.GM=JSON.parse(proposed);
+  await book.open(b.name);
+  assert.match(meta(),/改约回书已到 · 待本人明定/);
+  response().props.onclick();
+  const agreement=()=>nodes(root).find(n=>n.tag==='picker'&&n.dataset.choices==='/accept/reject');
+  assert(agreement(),'same production composer offers the correct two choices, not the old response options');
+  sendButton().props.onclick();
+  assert.equal(p().messages.length,2,'pressing send without choosing does not consent');
+  agreement().setValue('reject');
+  sendButton().props.onclick();
+  assert.equal(p().messages.at(-1).data.response,'reject');
+  assert.equal(p().messages.at(-1).status,'in_transit');
+  await book.close();
 }
-screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, one actual screen reply, next phase and restore'),err=>{
+screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, actual screen reply and counteroffer, next phase and restore'),err=>{
   console.error(err);process.exitCode=1;
 });

@@ -9,8 +9,9 @@ function find(x,match){
   return [...(match(x)?[x]:[]),...(x.children||[]).flatMap(y=>find(y,match))];
 }
 const sheets=[],subs=new Map();
+const replaceChildren=node=>{node.children=[];node.textContent='';};
 function juan(opts){
-  const s={opts,why:null,get closing(){return !!s.why;},close(why){if(s.why)return;s.why=why;s.finish(why);}};
+  const s={opts,why:null,get closing(){return !!s.why;},close(why){if(s.why)return;s.why=why;opts.onClosing?.(why);s.finish(why);}};
   s.closed=new Promise(r=>{s.finish=r;});sheets.push(s);return s;
 }
 const emit=ev=>{for(const f of subs.get(ev)||[])f();};
@@ -20,11 +21,11 @@ async function load(){
     entryPoints:[path.join(__dirname,'../ui/screens/referee-rehearsal.js')],bundle:true,write:false,platform:'browser',format:'cjs',
     plugins:[{name:'minimal-visible-dialog',setup(b){
       b.onResolve({filter:/^\.\.\/(core\/dom|kit\/index)\.js$/},a=>({path:a.path,namespace:'test-ui'}));
-      b.onLoad({filter:/.*/,namespace:'test-ui'},a=>({contents:a.path.endsWith('dom.js')?'export const {h}=uiPorts;':'export const {juan}=uiPorts;'}));
+      b.onLoad({filter:/.*/,namespace:'test-ui'},a=>({contents:a.path.endsWith('dom.js')?'export const {h,replaceChildren}=uiPorts;':'export const {juan}=uiPorts;'}));
     }}]
   });
   const module={exports:{}};
-  vm.runInNewContext(built.outputFiles[0].text,{module,uiPorts:{juan,h}});
+  vm.runInNewContext(built.outputFiles[0].text,{module,uiPorts:{juan,h,replaceChildren}});
   return module.exports.openRehearsalTurn;
 }
 async function transportAndSettings(){
@@ -73,10 +74,13 @@ async function transportAndSettings(){
   dismissed.close('dismiss');
   await dismissed.opts.actions[0].onclick({close:dismissed.close});
   assert.equal(advances,0,'a fading, already closed confirmation never opens a transaction');
-  open(game);
+  appointment='scope-and-vacancy';custodyReview=true;open(game);
   const oldView=sheets.at(-1);
+  assert.match(find(oldView.opts.content,x=>x.tag==='p').at(-1).textContent,/有你可处置/);
   emit('view:changed');
+  assert.deepEqual(oldView.opts.content.children,[],'the fading sheet cannot retain proof or custody details');
   await oldView.opts.actions[0].onclick({close:oldView.close});
+  custodyReview=false;
   assert.equal(advances,0,'a stale-view click never starts a transaction');
   custodyReview=true;let shelf=0;
   open(game,()=>{},()=>{shelf++;});

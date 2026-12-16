@@ -5,7 +5,7 @@
   const official=new Set(['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong']);
   const worlds=new WeakMap(), launchLeases=new WeakMap(), turnLeases=new WeakMap();
   let staged=null,session=null,busy=null,opening=false,launching=null,epochId=0;
-  const driverPorts=new WeakSet();
+  const driverPorts=new WeakMap();
   const gen=()=>Number(w._tmLoadGen||0);
   const startEpoch=()=>Number(w._tmStartRequestEpoch||0);
   const emptyShelf=async db=>(await db?.isolationShelf?.())===true;
@@ -131,12 +131,15 @@
     const r=state();if(!r.ready)return {ok:false,state:'blocked',sameView:same(s)};
     const controller=new AbortController(), turn=check.turn;
     const job={controller,ticket};busy=job;
+    // Use the requested turn only before entering inference. The canonical
+    // commit advances that turn, so the in-transaction view lease stays separate.
+    const currentStart=()=>busy===job&&!controller.signal.aborted&&same(s)&&s.g.turn===turn;
     let stopNotice=false;
     try{
-      if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!same(s)||controller.signal.aborted)
+      if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!currentStart())
         return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
       const reply=s.factory({turn,sid:s.sid});
-      if(typeof reply!=='function'||!same(s))return {ok:false,state:'blocked',sameView:same(s)};
+      if(typeof reply!=='function'||!currentStart())return {ok:false,state:'blocked',sameView:same(s)};
       const port={
         model:(conv,opt)=>{
           if(!same(s)||controller.signal.aborted||s.g.turn!==turn)
@@ -149,7 +152,7 @@
           s.pendingCommit=false;stopNotice=true;onCommitted?.(s.g.turn);
         }
       };
-      driverPorts.add(port);
+      driverPorts.set(port,currentStart);
       const result=await R.Turn.startOffline(controller.signal,port);
       if(result.state==='unconfirmed'&&!stopNotice)s.pendingCommit=true;
       // The original rollback restores GM in place, revokes its old load generation,
@@ -168,7 +171,10 @@
     if(!busy||(arguments.length&&busy.ticket!==ticket))return false;
     busy.controller.abort();return true;
   }
-  const authorized=port=>driverPorts.delete(port)&&!!busy&&same(session);
+  function authorized(port){
+    const current=driverPorts.get(port);driverPorts.delete(port);
+    return typeof current==='function'&&current();
+  }
   const changed=()=>{if(session&&!same(session))retire();};
   R.Rehearsal={authorized,changed,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

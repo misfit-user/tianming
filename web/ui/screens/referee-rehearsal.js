@@ -1,6 +1,6 @@
 // The normal turn sheet is not a referee-mode chooser. This sheet exists only
 // inside the explicitly opened, non-clock offline rehearsal volume.
-import { h } from '../core/dom.js';
+import { h, replaceChildren } from '../core/dom.js';
 import { juan } from '../kit/index.js';
 
 export function openRehearsalTurn(game,refresh=()=>{},openCustody){
@@ -36,7 +36,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
     dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:h('div',note,stop),closable:false});
     return dialog;
   };
-  const confirm=juan({title:'离线裁判预演',note:'隔离本卷 · 本回合',content:body,
+  const confirm=juan({title:'离线裁判预演',note:'隔离本卷 · 本回合',content:body,onClosing:()=>replaceChildren(body),
     actions:prep.ready?[{label:'确认预演本回合',onclick:async({close})=>{
       if(confirmed||invalidated||confirm.closing)return;
       confirmed=true;close('ok');screen();

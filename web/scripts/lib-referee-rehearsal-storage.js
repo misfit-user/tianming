@@ -36,7 +36,7 @@ async function enter({worldBooks=pages(),shelf=id}={}){
  g.chars.push(ch);g.facs.forEach(o=>o.isPlayer=o.id==='fa');c.fa.leaderId=ch.id;c.fa.leader=ch.name;
  g.playerCharacterId=ch.id;g.playerInfo={characterId:ch.id,factionId:'fa'};
  const hooks={register:noop,registerFragment:noop,execute:async()=>{}};
- let online=0, fixtureRequests=0;
+ let online=0, fixtureRequests=0, factories=0;
  Object.assign(c,{AbortController,Blob,structuredClone,deepClone:structuredClone,_safeClone:structuredClone,localStorage:db.c.localStorage,TM_SaveDB:db.api,indexedDB:db.c.indexedDB,
   location:{protocol:'http:',hostname:'tm-referee-'+shelf+'.localhost',port:'18407'},__tmRefereeOfflineShelf:shelf,SettlementPipeline:hooks,EndTurnHooks:hooks,GameHooks:{on:noop},
   getTimeRatio:()=>1,_tmLoadGen:0,_$:id=>id==='launch'||id==='btn-end'?{style:{}}:null,
@@ -62,6 +62,7 @@ async function enter({worldBooks=pages(),shelf=id}={}){
  let replyHook=null;
  const B=R.Rehearsal;
  assert.equal((await B.stage(sid,()=>{
+   factories++;
    const workload=scripted(c,{own:false});
    return async(conv,opts)=>{
      fixtureRequests++;
@@ -73,7 +74,7 @@ async function enter({worldBooks=pages(),shelf=id}={}){
  assert(grant&&B.expect(grant));c._tmStartRequestEpoch=1; const game={...g,running:true,_isFreshNewGame:true,_campaignId:'tmc-isolated-test',_timelineId:'tml_isolated_branch'};
  c.GM=game;B.constructed(sid,1,game);
  assert(await B.bind(grant));
- return {c,game,B,R,db,errors,notices,worldBooks,online:()=>online,asks:()=>fixtureRequests,hook:f=>{replyHook=f;}};
+ return {c,game,B,R,db,errors,notices,worldBooks,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
 }
 
 async function ownSave(tab,turn){
@@ -219,4 +220,26 @@ async function cancelled(){
   assert.equal(JSON.parse(logs.getItem('tm_referee_'+id+'_tm_endturn_failures')).length,1);
  }
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs};
+async function staleTicketOnShelfWait(){
+ const w=await enter(),{B,game,db}=w;
+ const open=db.api.isolationShelf;let release,entered;
+ const waitForShelf=new Promise(r=>{entered=r;});
+ db.api.isolationShelf=()=>new Promise(r=>{release=r;entered();});
+ const offer=B.request();
+ const pending=B.run(offer.ticket);
+ await waitForShelf;
+ // Only the isolated fixture clock advances while the real storage port waits.
+ game.turn++;
+ db.api.isolationShelf=open;release(true);
+ assert.equal((await pending).state,'blocked',w.errors.join('\n'));
+ assert.equal(w.factories(),0);assert.equal(w.asks(),0);assert.equal(w.online(),0);
+ assert.equal(game.turn,2);assert.equal(game.busy,false);
+ assert.deepEqual(await Promise.all(gameKeys.map(key=>db.api.load(key))),[null,null,null]);
+ assert.equal((await B.run(offer.ticket)).state,'blocked');
+ const fresh=B.request();
+ assert(fresh.ready);
+ assert.equal((await B.run(fresh.ticket)).state,'committed',w.errors.join('\n'));
+ assert.equal(game.turn,3);
+ assert.deepEqual((await Promise.all(gameKeys.map(key=>db.api.load(key)))).map(row=>row.turn),[3,3,2]);
+}
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait};

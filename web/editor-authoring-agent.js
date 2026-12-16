@@ -34,7 +34,7 @@
   // ═══ 巨石拆分(20260706)：Provider 簇(D·原992-1343)迁出 editor-authoring-agent-provider.js·须紧接【前】装载 ═══
   if (typeof require === 'function' && typeof module !== 'undefined') { try { require('./editor-authoring-agent-provider.js'); } catch (e) {} }
   var __aaP = ((global.TM = global.TM || {}).__aaParts = global.TM.__aaParts || {}),
-      callWithTools = __aaP.callWithTools, testConnection = __aaP.testConnection,
+      callWithTools = __aaP.callWithTools, testConnection = __aaP.testConnection, requestTelemetry = __aaP.requestTelemetry,
       _delay = __aaP._delay, _fetchJSON = __aaP._fetchJSON, _OVERFLOW_RE = __aaP._OVERFLOW_RE,
       _parseOpenAI = __aaP._parseOpenAI, _parseAnthropic = __aaP._parseAnthropic, _parseGemini = __aaP._parseGemini,
       _toOpenAI = __aaP._toOpenAI, _toAnthropic = __aaP._toAnthropic, _toGemini = __aaP._toGemini;
@@ -3727,6 +3727,17 @@
     return Math.ceil(cjk * 1.3 + other * 0.25);
   }
 
+  function _transmittedConversationJSON(messages) {
+    try { return JSON.stringify(messages, function(k,v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; }); }
+    catch (_) { return ''; }
+  }
+  // Reopened/compacted threads only have retained messages, not the next request's system, tools or user input.
+  function estimateRetainedConversation(messages) {
+    if (!Array.isArray(messages) || !messages.length || messages.some(function(m) { return m && m.images && m.images.length; })) return null;
+    var wire = _transmittedConversationJSON(messages);
+    return wire ? _estimateTokens(wire) : null;
+  }
+
   // 跑前估算：按和 runAuthoringLoop 完全相同的构建路径，算「首发请求」与「整轮范围」的 token 粗估。
   // 仅供玩家心里有数（像 Claude code 跑前看上下文体量）；实际取决于改动复杂度与轮数，标注为估算。
   function estimateRun(draft, userRequest, opts) {
@@ -3913,14 +3924,32 @@
     return out;
   }
 
+  var DEFAULT_AUTHORING_CONTEXT_BUDGET = 260000;
   function runAuthoringLoop(draft, userRequest, opts) {
     opts = opts || {};
     var resume = _readResume(opts.resumeState, 'loop', draft, false);
     var actualCaller = opts.caller || callWithTools;
-    var metrics = { logicalRequests:0,httpRequests:0,retries:0,responses:0,usageResponses:0,inputTokens:0,outputTokens:0,totalTokens:0,cacheReadTokens:0,cacheWriteTokens:0,cacheReports:0,cacheHitRate:null,inputReports:0,outputReports:0,totalReports:0,incompleteUsage:false,requestElapsedMs:0 };
+    var observeComposer = typeof opts.onComposerTelemetry === 'function';
+    var composerAnchor = null;
+    function composeEvent(event) {
+      if (observeComposer) try { opts.onComposerTelemetry(event); } catch (_) {}
+    }
+    function composerContext() {
+      var anchored = composerAnchor && composerAnchor.convIndex <= conversation.length;
+      var pending = anchored ? conversation.slice(composerAnchor.convIndex) : conversation;
+      // Base64 is an image representation, not a model token count; wait for a provider anchor for multimodal prefixes.
+      var used = pending.some(function(m) { return m && m.images && m.images.length; }) ? null
+        : (anchored ? composerAnchor.promptTokens : _sysTok + _toolsTok) + (pending.length ? _estimateTokens(_serializeConvSlice(pending)) : 0);
+      return { usedTokens: used, limitTokens: maxTokens, source: used === null ? null : (anchored ? 'provider-anchored' : 'estimated') };
+    }
+    function composeContext() {
+      if (observeComposer) composeEvent({ type: 'context', context: composerContext() });
+    }
+    var metrics = { logicalRequests:0,httpRequests:0,retries:0,responses:0,usageResponses:0,inputTokens:0,outputTokens:0,totalTokens:0,cacheReadTokens:0,cacheWriteTokens:0,cacheReports:0,cacheHitRate:null,cacheReadReports:0,cacheWriteReports:0,cacheRateHits:0,cacheRatePromptTokens:0,inputReports:0,outputReports:0,totalReports:0,incompleteUsage:false,requestElapsedMs:0 };
     if (resume && resume.metrics) Object.assign(metrics,resume.metrics);
     var _pendingApiContextTokens = null;
-    var _cacheTotalInputDenom = 0;
+    // Legacy recovery records did not retain the matching denominator; don't revive their partial percentages.
+    metrics.cacheHitRate = metrics.cacheRatePromptTokens > 0 ? metrics.cacheRateHits / metrics.cacheRatePromptTokens : null;
     function addUsage(u) {
       if (!u) { metrics.incompleteUsage = true; return; }
       metrics.usageResponses++;
@@ -3929,13 +3958,13 @@
       var cWrite = (typeof u.cacheWriteTokens === 'number' && Number.isFinite(u.cacheWriteTokens) && u.cacheWriteTokens >= 0) ? u.cacheWriteTokens : null;
       if (cRead !== null || cWrite !== null) {
         metrics.cacheReports++;
-        if (cRead !== null) metrics.cacheReadTokens += cRead;
-        if (cWrite !== null) metrics.cacheWriteTokens += cWrite;
-        var inTok = (typeof u.inputTokens === 'number' && Number.isFinite(u.inputTokens) && u.inputTokens >= 0) ? u.inputTokens : 0;
-        var denomStep = u.inputIncludesCache ? Math.max(inTok, cRead || 0) : (inTok + (cRead || 0) + (cWrite || 0));
-        if (denomStep > 0) {
-          _cacheTotalInputDenom += denomStep;
-          metrics.cacheHitRate = Math.min(1, Math.round((metrics.cacheReadTokens / _cacheTotalInputDenom) * 1000) / 1000);
+        if (cRead !== null) { metrics.cacheReadTokens += cRead; metrics.cacheReadReports++; }
+        if (cWrite !== null) { metrics.cacheWriteTokens += cWrite; metrics.cacheWriteReports++; }
+        var cache = requestTelemetry({ usage: u }).cache;
+        if (cache.rate !== null) {
+          metrics.cacheRatePromptTokens += cache.promptTokens;
+          metrics.cacheRateHits += cache.hitTokens;
+          metrics.cacheHitRate = metrics.cacheRateHits / metrics.cacheRatePromptTokens;
         }
       }
       if (typeof u.inputTokens === 'number' && Number.isFinite(u.inputTokens) && u.inputTokens >= 0) {
@@ -3945,15 +3974,33 @@
       }
     }
     function caller(conv, offered, options) {
-      metrics.logicalRequests++; var began = Date.now(), responses = 0;
-      var tracked = Object.assign({}, options, { onTelemetry: function(e) {
+      var requestNumber = ++metrics.logicalRequests, began = Date.now(), responses = 0;
+      var foreground = observeComposer && options._composerForeground === true;
+      var requestId = null;
+      var tracked = Object.assign({}, options, { observeOutput: foreground, onTelemetry: function(e) {
         if(e.type==='request'){metrics.httpRequests++;if(e.retry)metrics.retries++;}
         else if(e.type==='response'){responses++;metrics.responses++;addUsage(e.usage);}
         else if(e.type==='response-retry') {
           metrics.incompleteUsage = true; // 损坏响应仍可能计费，不能声称统计完整。
           if(typeof opts.onText==='function') opts.onText('（响应格式异常或事件流断开，本轮未执行工具；正在重试完整响应 1/1，已完成草稿保留…）', iterations);
         }
+        if (!foreground) return;
+        if (e.type === 'request') {
+          requestId = control.effectPrefix + ':' + requestNumber + ':' + e.attempt;
+          composeEvent({ type: 'request', requestId: requestId, context: composerContext() });
+        } else if (requestId && e.type === 'output') {
+          composeEvent({ type: 'output', requestId: requestId, tps: requestTelemetry(e).tps });
+        } else if (requestId && e.type === 'response') {
+          var measured = requestTelemetry(e), cache = measured.cache;
+          // Only anchor traffic carrying the actual continuing conversation, never memory recall, summaries or flattened tool fallback.
+          if (!e.transformedPrompt && cache.promptTokens !== null && (cache.hitTokens === null || cache.hitTokens <= cache.promptTokens))
+            composerAnchor = { promptTokens: cache.promptTokens, convIndex: conversation.length };
+          composeEvent({ type: 'response', requestId: requestId, cache: cache, tps: measured.tps, context: composerContext() });
+        } else if (requestId && e.type === 'request-error') {
+          composeEvent({ type: 'request-error', requestId: requestId });
+        }
       } });
+      delete tracked._composerForeground;
       if(opts.workbenchTask&&control.workbench){tracked.beforeRequest=function(info){return _WORKBENCH.reserveCall(control.workbench,info.bodyBytes);};}
       return Promise.resolve().then(function(){return actualCaller(conv,offered,tracked);}).then(function(r){if(!responses){metrics.responses++;addUsage(r && r.usage);}return r;}).finally(function(){
         metrics.requestElapsedMs+=Date.now()-began;
@@ -3961,7 +4008,7 @@
       });
     }
     var maxIterations = opts.maxIterations || 48;     // 刀D · 自主度：放宽到 48 轮·持续调用直到完成（UI 还会自动续接）
-    var maxTokens = opts.maxTokens || 260000;         // 刀D · 自主度：token 预算放宽·覆盖长任务一次跑完
+    var maxTokens = opts.maxTokens || DEFAULT_AUTHORING_CONTEXT_BUDGET;         // 刀D · 自主度：token 预算放宽·覆盖长任务一次跑完
     var maxFinishAttempts = opts.maxFinishAttempts || 3;
     var blockingChecks = opts.blockingChecks || ['admin-population', 'faction-refs'];
     var _gateBaseline = resume ? resume.gateBaseline : _gateSnapshot(draft);
@@ -4048,7 +4095,7 @@
     var _convTok = 0;
     var _apiContextAnchor = null;   // 对照 tovarish-code tokens.ts：锚定最近一次真实 API 用量，仅对之后新增消息做增量估算
     function _serializeConvSlice(arr) {
-      try { return JSON.stringify(arr, function(k,v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; }); } catch (e) { return ''; }
+      return _transmittedConversationJSON(arr);
     }
     function _convRecount() { _convTok = _estimateTokens(_serializeConvSlice(conversation)); }
     function _reqTokens() {
@@ -4178,7 +4225,9 @@
       for (var ti = 0; ti < compacted.length; ti++) conversation.push(compacted[ti]);
       _seenReads = {};   // "与第N轮相同"的轮次引用随压缩失效·全部作废
       _apiContextAnchor = null;   // 历史已重写，清掉旧 API 锚点
+      composerAnchor = null;
       _convRecount(); tokensUsed = _reqTokens();
+      composeContext();
       _macroDone++;
       record('macroCompact', { trigger: reasonTag, attempt: _macroTries }, { ok: true, summaryChars: summary.length, keptTail: tail.length, tokensAfter: tokensUsed });
       return true;
@@ -4204,6 +4253,7 @@
     }
     // 刀G8 · 终局失败保留已完成工作(CC「错误不炸掉会话」对照):reject 前把过程状态挂上错误对象·调用方可续
     function _fail(e) {
+      composeContext();
       try { e.partial = { conversation: conversation, transcript: transcript, todos: control.todoState.list.slice(), draft: draft, tokensUsed: tokensUsed, iterations: iterations,
         sideEffects: control.sideEffects.slice(), toolReceipts: control.toolReceipts.slice(), metrics: Object.assign({},metrics), apiDiagnostics: _agentClone(apiDiagnostics), completion: completion('blocked'), resumeState: checkpoint() }; } catch (eP) {}
       throw e;
@@ -4242,11 +4292,12 @@
           var _mcRes = _compactOldToolResults(conversation, 6, 200, { minTotalSavingsChars: _mcMinSave });
           if (_mcRes && _mcRes.folded > 0) {
             _lastMicroCompactTools = _toolTurnCount;
-            _apiContextAnchor = null;
+            _apiContextAnchor = null; composerAnchor = null;
             _convRecount(); tokensUsed = _reqTokens();
           }
         } catch (e) {}
       }
+      composeContext();
       // 刀G8 · 预算高水位主动宏压缩:微压缩后仍超水位 → 压成前情摘要后重入本轮(硬撞 tokenBudget 前自救)。
       //   条件与 _macroCompact 内部守卫严格一致(压必推进 _macroTries)·不会无限重入。
       if (tokensUsed >= maxTokens * _macroAt && _macroTries < 2 && _convTok >= 6000) {
@@ -4257,7 +4308,7 @@
       var issuedTools = Object.assign({},executableTools);
       var liveStream = opts.stream === true && !streamOff;
       return Promise.resolve(caller(conversation, tools, { maxTok: _curMaxTok || opts.maxTok, cfg: opts.cfg, system: system, signal: control.signal, textToolFallback: textToolFallback, explicitStream: explicitStream,
-        stream: liveStream, onDelta: liveStream && typeof opts.onDelta === 'function' ? opts.onDelta : undefined }))
+        _composerForeground: true, stream: liveStream, onDelta: liveStream && typeof opts.onDelta === 'function' ? opts.onDelta : undefined }))
         .then(function(resp) {
           stepRetries = 0;   // 成功一轮即重置：每个停顿点各容忍 maxStepRetries 次抖动
           var text = (resp && resp.text) || '';
@@ -4579,6 +4630,7 @@
             }
             conversation.push({ role: 'tool', toolResults: toolResults });
             _convRecount(); tokensUsed = _reqTokens();   // 刀G1 · 本轮消息已入对话·重算真实体量(70/90%提醒按真口径)
+            composeContext();
             // 刀G9 · 运行中插话:本轮工具结果落定后注入(下一轮模型即见)。finish 刚被接受的瞬间来了新话
             //   → 撤回收尾继续处理(收尾后的新指示等价"追问"·同一循环内直接续·不丢话)
             if (control.steers.length && !control.aborted) {
@@ -4652,6 +4704,7 @@
         });
     }
 
+    composeContext();
     return Promise.resolve().then(function(){
       if(control.workbench&&opts.workbenchTask)return _WORKBENCH.taskPermissions(control.workbench).then(function(scope){if(Array.isArray(scope))perms.allowedRegionIds=Array.isArray(perms.allowedRegionIds)?perms.allowedRegionIds.filter(function(id){return scope.indexOf(id)>=0;}):scope;});
     }).then(function () {
@@ -4678,6 +4731,7 @@
         _convRecount(); tokensUsed = _reqTokens();
       }
     }).then(step).then(async function() {
+      composeContext();
       _releaseRun(control);   // 刀E · 成功/正常中止均注销本运行，不影响并行会审的其他句柄
       if(opts.workbenchTask&&control.workbench)await _WORKBENCH.settleTask(control.workbench,finished?(readOnlyRun?'paused':'awaitingApproval'):stopReason==='taskBudget'?'partial':stopReason==='aborted'?'paused':'blocked');
       var state = finished ? (stopReason === 'finish' ? (_writeCount || control.sideEffects.length ? 'completed' : 'unchanged') : stopReason) : (finishOutcome || (stopReason === 'aborted' ? 'cancelled' : 'blocked'));
@@ -4822,8 +4876,9 @@
       (r.sideEffects || []).forEach(function(f) { if (!f.id || !seenEffects[f.id]) { effects.push(f); if (f.id) seenEffects[f.id] = true; } });
       (r.toolReceipts || []).forEach(function(f) { if (!f.id || !seenReceipts[f.id]) { receipts.push(f); if (f.id) seenReceipts[f.id] = true; } });
       failures = failures.concat(r.completion && r.completion.unresolved || []);
-      Object.keys(r.metrics || {}).forEach(function(k){if(typeof r.metrics[k]==='number')metrics[k]=(metrics[k]||0)+r.metrics[k];else if(k==='incompleteUsage')metrics[k]=!!metrics[k]||r.metrics[k];});
+      Object.keys(r.metrics || {}).forEach(function(k){if(k!=='cacheHitRate'&&typeof r.metrics[k]==='number')metrics[k]=(metrics[k]||0)+r.metrics[k];else if(k==='incompleteUsage')metrics[k]=!!metrics[k]||r.metrics[k];});
     });
+    metrics.cacheHitRate = metrics.cacheRatePromptTokens > 0 ? metrics.cacheRateHits / metrics.cacheRatePromptTokens : null;
     var changed = receipts.filter(function(r) { return r.ok && r.changed && _MUT_TOOLS[r.tool]; }).length;
     var completion = { status: done ? (changed || effects.length ? 'completed' : 'unchanged') : (last && last.completion && last.completion.status || 'blocked'), changedWrites: changed, stagedEffects: effects.length,
       unresolved: done ? [] : failures, pendingTodos: last && last.completion && last.completion.pendingTodos || [] };
@@ -4868,7 +4923,7 @@
     function runStage(key, request, extra) {
       var previous = state[key], review = key === 'history' || key === 'balance';
       if (previous && (review ? previous.finished && previous.review : _editFinished(previous))) return Promise.resolve(previous);
-      var quiet = review ? { stream: false, onDelta: undefined } : {};   // 史官、谏官并行审：两路字混在一起没法看，不实时显示
+      var quiet = review ? { stream: false, onDelta: undefined, onComposerTelemetry: undefined } : {};   // 史官、谏官并行审：两路字混在一起没法看，不实时显示
       return runAuthoringLoop(draft, request + followUp, baseClean(Object.assign({}, extra || {}, quiet, { resumeState: previous && previous.resumeState })))
         .then(function(r) { state[key] = r; return r; }, function(e) { state[key] = e.partial || null; throw e; });
     }
@@ -5260,7 +5315,7 @@
     loadEditorApiConfig: loadEditorApiConfig,
     loadConventions: loadConventions,
     saveConventions: saveConventions,
-    callWithTools: callWithTools,
+    callWithTools: callWithTools, requestTelemetry: requestTelemetry,
     // CC 对照三件套（2026-07-03）：记忆/技能/能力包——启停装卸=玩家权限走此 API(非 agent 工具)
     memories: { list: _loadMemories, save: saveMemoryEntry, remove: deleteMemory, recall: _recallMemories },
     skills: { list: listAllSkills, save: saveSkillEntry, remove: deleteSkill, builtin: BUILTIN_SKILLS },
@@ -5270,7 +5325,7 @@
     abort: abort,
     canResume: canResume,
     steer: steer,   // 刀G9 · 运行中插话(排队·下一轮注入·无活跃运行返回 false)
-    estimateRun: estimateRun,
+    estimateRun: estimateRun, estimateRetainedConversation: estimateRetainedConversation, defaultContextBudget: DEFAULT_AUTHORING_CONTEXT_BUDGET,
     AGENT_TOOLS: AGENT_TOOLS,
     TOOL_SPECS: AUTHORING_TOOL_SPECS,
     toolRegistry: AUTHORING_TOOL_REGISTRY,

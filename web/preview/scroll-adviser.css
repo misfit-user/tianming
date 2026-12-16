@@ -587,3 +587,64 @@
 }
 #sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .svRelated svg{width:13px;height:13px;}
 #sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DockAssign .gsAdvanced{margin:0 0 8px;}
+
+/* 桌面正式版直接打开原国师设置，保留一行案卷操作；非桌面和离线沿用各自的既有入口。 */
+#sheet #adviser :is(.r11Settings,.r11History){display:none;}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11Settings{
+ display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 8px;
+ border:1px solid var(--r10-dock-line);border-radius:4px;
+ background:var(--r10-dock-paper);color:var(--r10-dock-ink);font-size:12px;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r10DeskTop:has(.r11Settings) .r9Route{display:none;}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser:has(.r11History) :is(.gsMore,.gsNativeMore){display:none!important;}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History){
+ display:flex;min-height:31px;justify-content:flex-start;gap:7px;padding:2px 8px;
+ background:var(--r10-dock-paper)!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History) button{
+ min-height:26px;padding:1px 5px;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar .r11History{display:inline-flex;}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History) .gsNativeSave{margin-left:auto;}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11Settings:hover,
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar .r11History:hover{
+ border-color:var(--r10-dock-red);color:var(--r10-dock-red)!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11Settings,
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History) button{
+ border-color:transparent;background:transparent!important;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11Settings:hover,
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History) button:not(:disabled):hover{
+ border-color:var(--r10-dock-line);background:var(--r10-dock-band)!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser:has(.r11History) .gsNativeNote:not([hidden]){
+ padding:4px 10px;background:transparent!important;color:var(--r10-dock-dim)!important;
+ font-size:11px;line-height:1.5;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11Settings{
+ width:29px;min-height:29px;padding:0;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11Settings svg{width:16px;height:16px;}
+#sheet #adviser :is(slot[name="r11-agent-sessions"],slot[name="r11-agent-new-chat"]){display:none;}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser :is(slot[name="r11-agent-sessions"],slot[name="r11-agent-new-chat"]){display:contents;}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser slot::slotted(#tm-aa-rail-tg),
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser slot::slotted(#tm-aa-newchat){
+ display:inline-flex;align-items:center;justify-content:center;width:27px;height:29px;min-height:29px;padding:0;
+ border:1px solid transparent;border-radius:4px;box-shadow:none;background:transparent;color:var(--r10-dock-dim);
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser slot::slotted(#tm-aa-rail-tg:is(:hover,.on)),
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser slot::slotted(#tm-aa-newchat:not(:disabled):hover){
+ background:var(--r10-dock-band);color:var(--r10-dock-red);
+}
+/* 已挂接完整国师时，直接保留真实目标入口，不必先退回交办说明。 */
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11GoalStart{
+ display:inline-grid;place-items:center;min-width:27px;min-height:29px;width:27px;padding:0;
+ color:#70483b;border:0;border-radius:4px;background:transparent;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11GoalStart svg{
+ width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;
+}
+#sheet[data-tm-layout=desktop][data-dock=open].fullAgent #adviser .r11GoalStart:is(:hover,:focus-visible){
+ background:#ebdfd2;color:#7a382c;
+}

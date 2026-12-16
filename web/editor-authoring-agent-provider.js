@@ -581,7 +581,7 @@
       }
     };
   }
-  function _readResponse(r, signal, onDelta) {
+  function _readResponse(r, signal, onDelta, observeOutput) {
     // 原有模拟/桥接 Response 可只提供 json()；真实 Fetch Response 走受控正文读取。
     if (typeof r.text !== 'function') return Promise.resolve().then(function() { return r.json(); });
     var maxBytes = 64 * 1024 * 1024; // 兼容图像工具响应；避免损坏/无界中转把整个编辑器撑满。
@@ -591,7 +591,11 @@
       return _decodeResponse(text);
     });
     var reader = r.body.getReader(), decoder = new TextDecoder(), chunks = [], bytes = 0, tail = '';
-    var peek = typeof onDelta === 'function' ? _deltaPeeker(onDelta) : null;
+    var sampleAt = null;
+    var peek = typeof onDelta === 'function' || typeof observeOutput === 'function' ? _deltaPeeker(function(ev) {
+      if (observeOutput) try { observeOutput(ev, sampleAt); } catch (_) {}
+      if (typeof onDelta === 'function') onDelta(ev);
+    }) : null;
     function terminal(text) {
       if (!/\[DONE\]|message_stop/.test(text)) return false;
       // 漏空行中转的 DONE 行也须完整收到换行；完整响应仍由解码器逐项校验。
@@ -621,7 +625,7 @@
             bytes += row.value.byteLength;
             if (bytes > maxBytes) throw _responseError('too-large', 'API 返回内容过大，本轮工具未执行。');
             var piece = decoder.decode(row.value, { stream: true }); chunks.push(piece);
-            if (peek) peek.feed(piece);
+            if (peek) { sampleAt = observeOutput ? _observationClock() : null; peek.feed(piece); }
             var probe = tail + piece;
             if (terminal(probe)) { end(null, _decodeResponse(chunks.join('')), true); return; }
             tail = probe.slice(-2048); read();
@@ -634,24 +638,72 @@
     });
   }
 
-  function _reportedUsage(data) {
+  function _reportedUsage(data, family) {
     var u = data && (data.usage || data.usageMetadata);
     if (!u) return null;
-    function value(v) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null; }
+    function value(v) { return Number.isSafeInteger(v) && v >= 0 ? v : null; }
     var input = value(u.prompt_tokens != null ? u.prompt_tokens : (u.input_tokens != null ? u.input_tokens : u.promptTokenCount));
     var output = value(u.completion_tokens != null ? u.completion_tokens : (u.output_tokens != null ? u.output_tokens : u.candidatesTokenCount));
     var total = value(u.total_tokens != null ? u.total_tokens : u.totalTokenCount);
-    if (input === null && output === null && total === null) return null;
     var cacheRead = value(u.cache_read_input_tokens != null ? u.cache_read_input_tokens
       : (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens != null ? u.prompt_tokens_details.cached_tokens
       : (u.input_tokens_details && u.input_tokens_details.cached_tokens != null ? u.input_tokens_details.cached_tokens
       : (u.prompt_cache_hit_tokens != null ? u.prompt_cache_hit_tokens
       : (u.cached_tokens != null ? u.cached_tokens : u.cachedContentTokenCount)))));
     var cacheWrite = value(u.cache_creation_input_tokens);
-    var out = { inputTokens: input, outputTokens: output, totalTokens: total, source: 'provider', inputIncludesCache: (u.prompt_tokens != null || u.promptTokenCount != null) };
+    var cacheMiss = value(u.prompt_cache_miss_tokens);
+    if (input === null && output === null && total === null && cacheRead === null && cacheWrite === null && cacheMiss === null) return null;
+    // OpenAI-compatible prompt_tokens / Gemini promptTokenCount already count cached input.
+    // Anthropic input_tokens are only the uncached portion; never assume an omitted cache field is zero.
+    var inclusive = family !== 'anthropic' && (value(u.prompt_tokens) !== null || value(u.promptTokenCount) !== null ||
+      family === 'openai' && u.cache_read_input_tokens == null && u.cache_creation_input_tokens == null);
+    var prompt = inclusive ? input : (input !== null && cacheRead !== null && cacheWrite !== null ? value(input + cacheRead + cacheWrite) : null);
+    if (prompt === null && cacheRead !== null && cacheMiss !== null) prompt = value(cacheRead + cacheMiss);
+    var out = { inputTokens: input, promptTokens: prompt, outputTokens: output, totalTokens: total, source: 'provider', inputIncludesCache: (u.prompt_tokens != null || u.promptTokenCount != null) };
     if (cacheRead !== null) out.cacheReadTokens = cacheRead;
     if (cacheWrite !== null) out.cacheWriteTokens = cacheWrite;
     return out;
+  }
+  // Normalize measurements for both the conversation loop and confirmed, detached authoring requests.
+  // A response event is produced by the existing transport; this helper never makes a request.
+  function requestTelemetry(event) {
+    event = event || {};
+    var usage = event.usage || {};
+    function reported(v) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null; }
+    var hit = reported(usage.cacheReadTokens), prompt = reported(usage.promptTokens), count = reported(usage.outputTokens);
+    var cache = { hitTokens: hit, promptTokens: prompt, rate: hit !== null && prompt > 0 && hit <= prompt ? hit / prompt : null };
+    var generation = reported(event.generationMs), elapsed = reported(event.elapsedMs), approx = reported(event.estimatedTps);
+    var tps = count !== null && generation > 0 ? { value: count * 1000 / generation, source: 'provider-stream' }
+      : (count !== null && elapsed > 0 ? { value: count * 1000 / elapsed, source: 'provider-request-average' }
+        : { value: approx, source: approx === null ? null : 'estimated-stream' });
+    if (!Number.isFinite(tps.value)) tps = { value: null, source: null };
+    return { cache: cache, tps: tps };
+  }
+  function _observationClock() {
+    return global.performance && typeof global.performance.now === 'function' ? global.performance.now() : Date.now();
+  }
+  function _outputObservation(opts, attemptNo) {
+    var first = null, last = null, estimatedAfterFirst = 0, sent = null;
+    function snapshot() {
+      var span = first !== null ? last - first : 0;
+      return { generationMs: span >= 250 ? span : null,
+        estimatedTps: span >= 250 ? estimatedAfterFirst * 1000 / span : null };
+    }
+    function observe(ev, now) {
+      if (!ev || !/^(think|text|args)$/.test(ev.kind) || typeof ev.text !== 'string' || !ev.text.length) return;
+      if (first === null) first = now;
+      last = now;
+      // Exclude all fragments received with the first timing sample. Batched SSE/JSON is not a measurable generation interval.
+      if (now > first) for (var i = 0; i < ev.text.length; i++) {
+        var cp = ev.text.charCodeAt(i);
+        estimatedAfterFirst += (cp >= 0x4E00 && cp <= 0x9FFF || cp >= 0x3040 && cp <= 0x30FF) ? 1.3 : 0.25;
+      }
+      if (sent === null || now - sent >= 250) {
+        sent = now;
+        _telemetry(opts, Object.assign({ type: 'output', attempt: attemptNo }, snapshot()));
+      }
+    }
+    return { observe: observe, snapshot: snapshot };
   }
   function _telemetry(opts, event) { if (typeof opts.onTelemetry === 'function') { try { opts.onTelemetry(event); } catch (_) {} } }
   // 带重试/超时的 fetch（429 Retry-After·5xx/网络错误指数退避·AbortController 超时）
@@ -665,7 +717,7 @@
     function attempt(n) {
       if (outerSignal && outerSignal.aborted) return Promise.reject(_abortError(outerSignal.reason));
       var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      var timedOut = false;
+      var timedOut = false, requestedAt = null, attemptNo = null, observed = null;
       var timer = ctrl ? setTimeout(function() { timedOut = true; ctrl.abort('timeout'); }, timeoutMs) : null;
       var onOuterAbort = null;
       if (ctrl && outerSignal && outerSignal.addEventListener) {
@@ -682,7 +734,11 @@
       return Promise.resolve().then(function() {
         if(typeof opts.beforeRequest==='function')return opts.beforeRequest({bodyBytes:new TextEncoder().encode(String(fopt.body||'')).length,retry:recovery.attempts>0});
       }).then(function() {
-        if(outerSignal&&outerSignal.aborted)throw _abortError(outerSignal.reason); _telemetry(opts, { type: 'request', retry: recovery.attempts++ > 0 });
+        if(outerSignal&&outerSignal.aborted)throw _abortError(outerSignal.reason);
+        attemptNo = ++recovery.attempts;
+        if (opts.observeOutput === true) observed = _outputObservation(opts, attemptNo);
+        requestedAt = _observationClock();
+        _telemetry(opts, { type: 'request', attempt: attemptNo, retry: attemptNo > 1, transformedPrompt: opts._transformedPrompt === true });
         if (typeof opts.onDelta === 'function') { try { opts.onDelta({ kind: 'reset' }); } catch (_) {} }   // 重取：界面上旁听到的半截作废
         return global.fetch(url, fopt);
       }).then(function(r) {
@@ -695,16 +751,18 @@
             throw err;
           });
         }
-        return _readResponse(r, fopt.signal, opts.onDelta);
+        return _readResponse(r, fopt.signal, opts.onDelta, observed && observed.observe);
       }).then(function(data) {
         cleanup();
         if (outerSignal && outerSignal.aborted) throw _abortError(outerSignal.reason);
         if (timedOut) throw _abortError('timeout');
-        _telemetry(opts, { type: 'response', usage: _reportedUsage(data) });
+        _telemetry(opts, Object.assign({ type: 'response', attempt: attemptNo, usage: _reportedUsage(data, opts._usageFamily),
+          elapsedMs: _observationClock() - requestedAt, transformedPrompt: opts._transformedPrompt === true }, observed && observed.snapshot()));
         return data;
       }).catch(function(e) {
         cleanup();
         if (outerSignal && outerSignal.aborted) throw _abortError(outerSignal.reason);
+        if (attemptNo !== null && opts.observeOutput === true) _telemetry(opts, { type: 'request-error', attempt: attemptNo });
         if (timedOut) { e = new Error('API 请求超时，完整响应未收到，请稍后重试。'); e.name = 'TimeoutError'; e.transient = true; }
         if (e && /^authoring-response-/.test(e.code || '')) {
           if (/^authoring-response-(invalid-json|incomplete-stream)$/.test(e.code)) {
@@ -749,6 +807,7 @@
     // 三路 provider：gemini 原生 / anthropic 原生(api.anthropic.com) / openai-compat（含一切第三方中转）
     var gemini = _isGeminiNative(cfg.url);
     var anthropic = !gemini && _isAnthropic(cfg.url);
+    opts._usageFamily = gemini ? 'gemini' : (anthropic ? 'anthropic' : 'openai');
     // S4 · 实时显示：请求真流式，边收边旁听（Gemini 原生要换端点，不开）；中转不认就自动关掉整段重取
     var wantStream = opts.stream === true && !gemini, streamOff = false;
     var endpoint, headers, body;
@@ -774,7 +833,7 @@
     catch (optionError) { return Promise.reject(optionError); }
     function _parseResp(data) {
       var parsed = gemini ? _parseGemini(data) : (anthropic ? _parseAnthropic(data) : _parseOpenAI(data));
-      parsed.usage = _reportedUsage(data);
+      parsed.usage = _reportedUsage(data, opts._usageFamily);
       parsed.responseInfo = _responseInfo(data, parsed);
       parsed.interrupted = parsed.responseInfo.kind === 'interrupted';
       if (parsed.truncated || parsed.badToolJson || parsed.interrupted) parsed.toolCalls = []; // 整轮丢弃；不得执行截断/中断响应的完整前缀。
@@ -803,7 +862,7 @@
       if (!anthropic && !gemini && (streamRepaired || opts.explicitStream === true)) fbBody.stream = true;
       // 文本兜底的正文是工具调用 JSON，不该当成国师的话实时显示
       if (typeof opts.onDelta === 'function') { try { opts.onDelta({ kind: 'reset' }); } catch (_) {} }
-      return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(fbBody) }, Object.assign({}, opts, { onDelta: null })).then(function(data) {
+      return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(fbBody) }, Object.assign({}, opts, { onDelta: null, _transformedPrompt: true })).then(function(data) {
         var parsed = _parseResp(data);
         parsed.fallback = true; parsed.responseInfo.format = 'json-compat';
         if (parsed.truncated || parsed.badToolJson || parsed.interrupted) { parsed.fallback = true; return parsed; }
@@ -913,6 +972,6 @@
   P._toAnthropic=_toAnthropic; P._toOpenAI=_toOpenAI; P._toGemini=_toGemini;
   P._parseAnthropic=_parseAnthropic; P._parseOpenAI=_parseOpenAI; P._parseGemini=_parseGemini;
   P._OVERFLOW_RE=_OVERFLOW_RE; P._delay=_delay; P._fetchJSON=_fetchJSON;
-  P.callWithTools=callWithTools; P.testConnection=testConnection;
+  P.callWithTools=callWithTools; P.testConnection=testConnection; P.requestTelemetry=requestTelemetry;
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));

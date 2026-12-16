@@ -33,7 +33,7 @@
     close: "M5 5l14 14M5 19L19 5",
     brush: "M9 12L18 3q4-2 3 2l-9 10M9 12l3 3c-2 6-6 6-10 6 4-3 1-8 7-9zM15 6l3 3",
     menu: "M3 5h18M3 12h18M3 19h18",
-    side: "M3 4h18v16H3zM15 4v16M7 9l3 3-3 3",
+    side: "M3 4h18v16H3zM9 4v16M12 9l3 3-3 3",
     help: "M22 12A10 10 0 112 12a10 10 0 1120 0zm-13-3a3 3 0 116 0c0 3-3 3-3 5m0 3v.3",
     fan: "M12 20Q6 11 1 10q11-16 22 0-5 1-11 10zm0 0L6 6m6 14V3m0 17 6-14M9 17l6 5m0-5-6 5",
     inspect: "M8 3H5v18h14V3h-3M9 2h6v4H9zM8 13l3 3 5-6",
@@ -57,7 +57,9 @@
   document.body.append(host);
   root.innerHTML = '<div id="sheet">' +
     '<button class="skip" data-act="focus">跳到编辑区</button><header id="bar"></header>' +
-    '<div id="desk"><nav id="chapters" aria-label="剧本章目"></nav><main id="book">' +
+    '<div id="desk"><nav id="chapters" aria-label="剧本章目"></nav>'+
+    '<div id="r11NavRail" aria-label="卷目已收起" hidden>'+
+    '<button id="r11NavRestore" type="button" data-act="navToggle" aria-controls="chapters" aria-expanded="false" aria-label="展开卷目" title="展开卷目">'+icon('side')+'<span aria-hidden="true">卷目</span></button></div><main id="book">' +
     '<aside id="catalog" tabindex="-1" aria-label="卷内目录"></aside><section id="work" tabindex="-1" aria-label="编辑区"></section></main>' +
     '<div id="dockGrip" role="separator" aria-label="调整国师栏宽度" aria-orientation="vertical" aria-controls="adviser" tabindex="0" hidden></div>'+
     '<aside id="adviser" aria-label="国师工作台"></aside></div><nav id="mobile" hidden aria-label="历史快捷操作"></nav>' +
@@ -74,6 +76,39 @@
   // 文档工作台只有一套桌面结构。状态属于同一份卷，开关/拖动从不重建国师会话。
   const writePages=[['overview','剧本概述'],['background','时代背景'],['opening','开场叙事']];
   let folioHome=true,folioDesk=true,folioPerson='detail',folioEntryReturn=null,navTucked=false,dockRequestWidth=0;
+  const navClosedGroups=new Set(),navGroupKeys=['writing','records','simulation'];
+  let navScrollTop=0;
+  function syncSidebar(){
+    sheet.dataset.sidebar=navTucked?'closed':'open';
+    const tree=$('#chapters'),rail=$('#r11NavRail');
+    tree.inert=navTucked;rail.hidden=!navTucked;
+    const command=$('#bar [data-act="navToggle"]');
+    if(command){
+      command.setAttribute('aria-expanded',String(!navTucked));
+      command.title=navTucked?'展开卷目':'收起卷目';
+      command.setAttribute('aria-label',command.title);
+      command.querySelector('.r11NavCmdLabel').textContent=navTucked?'展开卷目':'卷目';
+    }
+  }
+  function setSidebar(closed){
+    if(navTucked===closed)return;
+    const prior=root.activeElement,tree=$('#chapters'),old=$('.r10NavScroll');
+    if(closed&&old)navScrollTop=old.scrollTop;
+    const move=prior=== $('#r11NavRestore') || prior=== $('#bar [data-act="navToggle"]') || tree.contains(prior);
+    navTucked=closed;syncSidebar();
+    if(!closed&&old)old.scrollTop=navScrollTop;
+    if(move) {
+      const visibleButton=closed ? $('#r11NavRestore') : tree.querySelector('.r10NavFold');
+      visibleButton?.focus({preventScroll:true});
+    }
+  }
+  function toggleNavGroup(key){
+    if(!navGroupKeys.includes(key))return;
+    const choice=$('#chapters [data-act="navGroup:'+key+'"]'), list=$('#r11NavGroup-'+key);
+    if(!choice||!list)return;
+    if(navClosedGroups.has(key))navClosedGroups.delete(key);else navClosedGroups.add(key);
+    list.hidden=navClosedGroups.has(key);choice.setAttribute('aria-expanded',String(!list.hidden));
+  }
   sheet.dataset.tmLayout='desktop';
   const rosterWidth=()=>false;
   const registerView=()=>!!group()[3];
@@ -96,7 +131,7 @@
     sheet.dataset.folioPart=String(m);sheet.dataset.folioKind=listPath()||'chapter';sheet.dataset.folio=pane;
     sheet.dataset.folioPerson='detail';
     sheet.dataset.dock=folioDesk?'open':'closed';
-    sheet.dataset.sidebar=navTucked?'closed':'open';
+    syncSidebar();
     overviewPane.hidden=true;
     host.toggleAttribute('data-folio-counsel',deskTab==='review');
     const grip=$('#dockGrip');
@@ -185,7 +220,17 @@
   let doc, m = 0, r = 0, t = 0, section = 0, query = '', folded = false;
   let pending, manual = '', textDraft = '', reviewNote = '', busy = '', auto = {}, timer;
   let modelTarget, activeModel, atlasStudio, relation, adding;
-  let adviserPage='task', adviserMaterials=[], adviserChosen=null, adviserCompact=false, adviserLastMutation=null;
+  let adviserPage=offline?'task':'full', adviserMaterials=[], adviserChosen=null, adviserCompact=false, adviserLastMutation=null;
+  let fieldTelemetry=null, fieldRequestId=0;
+  function syncLocalTelemetry(){
+    const single=!offline&&adviserScope==='field';
+    const receipt=pending?.source==='model' && !offline;
+    const surface=$('#adviser .gsPrompt') || (receipt?$('#adviser .gsProposal'):null);
+    const ticket=fieldTelemetry;
+    const current=(single||receipt) && ticket &&
+      ticket.path===(receipt?(pending?.plan?.path||pending?.path):manual) && adapter.isLeaseCurrent(ticket.lease);
+    window.TM.ScrollComposerTelemetry?.attachLocal(surface,offline,current?ticket.snapshot:null,single||receipt);
+  }
   const drafts = new Map(), positions = new Map(), trail=[];
   let auditSheet,checkSheet,startPair;
   const checkView=window.TM.ScrollCheck.create({btn,icon,E});
@@ -461,7 +506,8 @@
       pending = replacement = changedControl = null;
       saveProblem = false;
       drafts.clear(); instructions.clear(); askPlans.clear(); taskLog.length=0; adviserReceipt=''; textDraft = reviewNote = '';
-      adviserPage='task';adviserMaterials=[];adviserChosen=null;adviserLastMutation=null;
+      // 正式工坊直接停靠已有国师会话与附件/权限；离线包仍从本机交办／演练进入，不开放模型发送。
+      adviserPage=offline?'task':'full';adviserMaterials=[];adviserChosen=null;adviserLastMutation=null;fieldTelemetry=null;
       // 新卷从总览起笔，不再写死某位人物或预塞一份改文。
       setPosition(state.documentOrigin?.kind==='import' && Array.isArray(sc().characters) && sc().characters.length ? 1 : 0,0);
     }
@@ -548,8 +594,12 @@
   root.append(sheetLink);
   const adviserStyle=document.createElement('link');
   adviserStyle.rel='stylesheet';
-  adviserStyle.href='scroll-adviser.css?v=workshop-r10';
+  adviserStyle.href='scroll-adviser.css?v=workshop-r11';
   root.append(adviserStyle);
+  const telemetryStyle=document.createElement('link');
+  telemetryStyle.rel='stylesheet';
+  telemetryStyle.href='scroll-composer-telemetry.css?v=workshop-r11';
+  root.append(telemetryStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
   atlasStyle.href='scroll-atlas.css?v=workshop-r9';
@@ -568,7 +618,7 @@
   const shanhai=document.createElement('link');
   shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r9';root.append(shanhai);
   const journal=document.createElement('link');
-  journal.rel='stylesheet';journal.href='journal.css?v=workshop-r10';
+  journal.rel='stylesheet';journal.href='journal.css?v=workshop-r11';
   journal.onload=readyLayout;journal.onerror=()=>fallback('墨案工作台样式未加载');root.append(journal);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
@@ -612,13 +662,14 @@
       btn('save','保存','save','cmd','title="保存到案卷库 · Ctrl+S"')+'<i></i>'+
       btn('undo','','undo','cmd iconOnly','aria-label="撤销" title="撤销" '+(!state.undoStack.length?'disabled':''))+
       btn('redo','','redo','cmd iconOnly','aria-label="重做" title="重做" '+(!state.redoStack.length?'disabled':''))+'<i></i>'+
-      btn('navToggle','目录','book','cmd','aria-expanded="'+(!navTucked)+'" aria-controls="chapters"')+
+      btn('navToggle','<span class="r11NavCmdLabel"></span>','side','cmd','aria-controls="chapters"')+
       btn('find','检索','search','cmd','title="查找字段 · Ctrl+K"')+
       '</div><div class="r10CmdSet modes">'+
       mode('ch:0','写作','brush',!!writingSpec())+mode('folioEdit:0','卷设','book',!writingSpec()&&m===0)+
       mode('map','舆图','map',false)+mode('preview','试读','scroll',false)+
       btn('check','校验','inspect','cmd')+btn('export','导出','out','cmd')+'<i></i>'+
       btn('showAI','国师','fan','cmd r10Guoshi','aria-label="打开国师工作台" aria-expanded="'+folioDesk+'"')+'</div></div>';
+    syncSidebar();
     indicatePassiveState();
   }
   function indicatePassiveState() {
@@ -627,18 +678,26 @@
   }
   function renderNav() {
     const text=writingSpec()?.[0];
-    const navGroup=(label,icons,content)=>'<section class="r10NavGroup" aria-label="'+label+'"><h2>'+icon(icons)+E(label)+'</h2>'+content+'</section>';
+    const prior=$('.r10NavScroll');if(prior&&!navTucked)navScrollTop=prior.scrollTop;
+    const navGroup=(key,label,icons,content)=>{
+      const folded=navClosedGroups.has(key), id='r11NavGroup-'+key;
+      return '<section class="r10NavGroup" aria-label="'+E(label)+'"><h2>'+
+        btn('navGroup:'+key,'<span>'+E(label)+'</span>'+icon('down'),icons,'r11NavGroupButton',
+          'aria-controls="'+id+'" aria-expanded="'+(!folded)+'"')+'</h2>'+
+        '<div id="'+id+'"'+(folded?' hidden':'')+'>'+content+'</div></section>';
+    };
     const nav=(act,label,ic,on)=>btn(act,'<span>'+E(label)+'</span>',ic,'r10NavRow'+(on?' chosen':''),on?'aria-current="page"':'');
     const include=(indices)=>indices.map(i=>nav('ch:'+i,dict[i][0],dict[i][2],m===i)).join('');
     $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>项目</strong>'+
-      btn('navToggle','','back','r10NavFold','aria-label="收起卷目" title="收起卷目"')+'</div>'+
+      btn('navToggle','','side','r10NavFold','aria-controls="chapters" aria-expanded="true" aria-label="收起卷目" title="收起卷目"')+'</div>'+
       '<div class="r10NavScroll">'+btn('switch','<span>'+E(shortName(sc()))+'</span><small>'+E(origin())+'</small>','down','r10CurrentBook',
         'aria-haspopup="dialog" title="切换、新建或导入剧本"')+
-      navGroup('剧本文字','scroll',writePages.map(([key,label],i)=>nav('writePage:'+i,label,'scroll',key===text)).join('')+
+      navGroup('writing','剧本文字','scroll',writePages.map(([key,label],i)=>nav('writePage:'+i,label,'scroll',key===text)).join('')+
         nav('folioEdit:0','卷首资料','book',m===0&&!text))+
-      navGroup('设定与档案','book',include([1,2,3,4]))+
-      navGroup('推演与记录','cal',include([5,6,7,8]))+'</div>'+
+      navGroup('records','设定与档案','book',include([1,2,3,4]))+
+      navGroup('simulation','推演与记录','cal',include([5,6,7,8]))+'</div>'+
       '<div class="r10NavFooter">'+btn('map','编辑舆图','map','r10NavRow')+btn('tools','更多工具','menu','r10NavRow')+'</div>';
+    if(!navTucked) $('.r10NavScroll').scrollTop=navScrollTop;
   }
   // 六幅画只属于天启卷中的六个原始角色，其他同名条目用字章。
   const faceKeys=['char_mp3yvbcaxn5gf','char_mp3yvbcal6op0','char_mp3yvbca4b5xh',
@@ -2431,6 +2490,7 @@
       undoLast:!!adviserLastMutation && state.undoStack[0]===adviserLastMutation
     });
     updateTaskBar(true);
+    syncLocalTelemetry();
     $('#adviser .gsScroll').scrollTop=top;
     if(folio && folioDesk) $('#adviser .gsScroll').insertAdjacentHTML('beforebegin',folio.localHeader({E,btn,icon,
       demo:offline,name:shortName(sc())}));
@@ -2564,11 +2624,34 @@
     scrollDoc.requireCurrent(target.lease);
     const controller=new AbortController();
     activeModel=controller;
+    const track=fieldTelemetry={id:++fieldRequestId,path:target.path,lease:target.lease,snapshot:{
+      requestId:null,sessionId:null,phase:'waiting',tps:null,cache:null,context:null
+    }};
+    const tracked=ev=>{
+      if(fieldTelemetry!==track||activeModel!==controller||controller.signal.aborted||
+         !adapter.isLeaseCurrent(track.lease,true))return;
+      const view=track.snapshot,key='field:'+track.id+':'+ev.attempt;
+      if(ev.type==='request'){
+        view.requestId=key;view.phase='waiting';view.tps=view.cache=view.context=null;
+      }else if(view.requestId===key&&ev.type==='output'){
+        view.phase='streaming';view.tps=agent.requestTelemetry?.(ev)?.tps||null;
+      }else if(view.requestId===key&&ev.type==='response'){
+        const reading=agent.requestTelemetry?.(ev);
+        view.phase='settled';view.tps=reading?.tps||null;view.cache=reading?.cache||null;
+        view.context=reading?.cache?.promptTokens!=null?{usedTokens:reading.cache.promptTokens,limitTokens:null,source:'provider-request'}:null;
+      }else if(view.requestId===key&&ev.type==='request-error'){
+        view.phase='settled';view.tps=view.cache=view.context=null;
+      }
+      syncLocalTelemetry();
+    };
+    syncLocalTelemetry();
     try {
       await run('正在准备模型请求…',async ({onProgress})=>{
         try {
           onProgress('已发送，等待国师拟文…');
-          const q=await window.TM.ScrollAdviser.abortable(()=>scrollDoc.proposeModel({...target,signal:controller.signal},instruction),controller.signal);
+          const q=await window.TM.ScrollAdviser.abortable(()=>scrollDoc.proposeModel({...target,signal:controller.signal},instruction,{
+            caller:(messages,tools,options)=>agent.callWithTools(messages,tools,{...options,observeOutput:true,onTelemetry:tracked})
+          }),controller.signal);
           if (controller.signal.aborted || modelTarget!==target || !active) return;
           scrollDoc.requireCurrent(target.lease);
           publishAdviserCandidate({...q,m:target.m,r:target.r,t:target.t,section:target.section,source:'model'});
@@ -2584,6 +2667,10 @@
         }
       });
     } finally {
+      if(fieldTelemetry===track && track.snapshot.phase!=='settled'){
+        track.snapshot.phase='settled';track.snapshot.tps=track.snapshot.cache=track.snapshot.context=null;
+        syncLocalTelemetry();
+      }
       if (activeModel===controller) activeModel=null;
       if (modelTarget===target) modelTarget=null;
     }
@@ -2645,7 +2732,7 @@
 
   function showPanel(name) {
     if (name==='ai') return openDesk('review');
-    if(name==='nav'){navTucked=false;layoutMode();$('#chapters .chosen')?.focus();return;}
+    if(name==='nav'){setSidebar(false);$('#chapters .chosen')?.focus({preventScroll:true});return;}
     if(name==='list'){revealSelection();$('#catalog input[type=search]')?.focus();return;}
 
   }
@@ -3427,6 +3514,10 @@
     if (cmd==='stopIo') return stopIo();
     if (cmd==='stopModel' && activeModel) { activeModel.abort(); return; }
     if (cmd === 'restore' && active && !busy) return restoreField(changedControl);
+    if(active&&booted&&!modal.open){
+      if(cmd==='navToggle')return setSidebar(!navTucked);
+      if(cmd==='navGroup')return toggleNavGroup(arg);
+    }
     if (!active || busy || !booted || !flush()) return;
     if (writer.active()) return writer.command(cmd);
     if (['refPeek','refChoose','refGo','refPeer'].includes(cmd)) return dossierAction(cmd,i);
@@ -3441,11 +3532,6 @@
         const tab=fields.groups(sc(),0,'',0).findIndex(group=>group[1].some(([p])=>p===page[0]));
         if(tab<0)return toast('这卷没有可无损编辑的「'+page[1]+'」。','warn');
         close();shut();folioHome=true;setPosition(0,0,tab);render();$('#work').focus({preventScroll:true});break;
-      }
-      case 'navToggle': {
-        navTucked=!navTucked;layoutMode();renderBar();
-        if(navTucked)$('#bar [data-act="navToggle"]')?.focus({preventScroll:true});
-        break;
       }
       case 'folioEdit': {
         clearDesk();shut();folioHome=false;setPosition(0,0,i);render();$('#work').focus({preventScroll:true});break;
@@ -3677,7 +3763,9 @@
       case 'adviserRun': return runTask();
       case 'adviserPreset': taskPreset(arg);break;
       case 'adviserSave':
-        return save(false,()=>{if (deskTab==='review') {renderAI();$('#adviser .gsScroll').scrollTop=0;}});
+        return save(false,()=>{if (deskTab==='review') {
+          renderAI();const rail=$('#adviser .gsScroll');if(rail)rail.scrollTop=0;
+        }});
       case 'adviserRecall': {
         const item=taskLog[i], box=$('#instructions');
         if (!box || !item?.text) return;
@@ -3754,6 +3842,12 @@
     try { Promise.resolve(go(name)).catch(err => toast(err.message,'error')); }
     catch (err) { toast(err.message,'error'); }
   }
+  // Clicking a layout switch while composing must not blur/commit the field or discard IME/caret state.
+  root.addEventListener('pointerdown',event=>{
+    const control=event.target.closest?.('[data-act="navToggle"],[data-act^="navGroup:"]');
+    const input=root.activeElement||document.activeElement;
+    if(event.button===0&&control&&input?.matches?.('textarea,input,[contenteditable=true]')&&!modal.open)event.preventDefault();
+  });
   root.addEventListener('click', event => {
     if (agentDesk.inside(event)) return;
     event.stopPropagation();

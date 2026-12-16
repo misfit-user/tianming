@@ -350,3 +350,244 @@ html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][da
 #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] > .r10ReviewEntry{
  flex:0 0 auto;min-height:36px;width:auto;margin:5px 12px 7px;
 }
+
+/* R11: restore the native desktop controls; the offline demo deliberately keeps its service controls hidden. */
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="full-agent"][data-r10-dock] :is(#tm-aa-plus,#tm-aa-attach-btn,#tm-aa-worldkind,#tm-aa-model){
+ display:inline-flex!important;
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="full-agent"][data-r10-dock] #tm-aa-ctx:not([hidden]){
+ display:flex!important;gap:5px;margin-bottom:5px;font-size:11px;
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="full-agent"][data-r10-dock] #tm-aa-ctx-pin{
+ display:inline-block!important;color:var(--tx2);
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="full-agent"][data-r10-dock]{
+ --gold-lo:#e8d3c7;--warn:#873929;--plan:#6b5b4a;--verm-hi:#963a2d;
+ --pop:0 8px 26px #3324192e,0 2px 5px #33241910;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-composer{
+ background:var(--bg);padding:8px 10px 8px!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-field{
+ border-radius:6px;background:var(--field);border-color:var(--line3);
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-field:focus-within{
+ border-color:var(--r9-red);box-shadow:0 0 0 2px var(--r9-wash);
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-req{
+ min-height:64px!important;max-height:146px;font-size:14px!important;padding:8px 10px 3px;box-sizing:border-box;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-req:placeholder-shown{
+ height:64px!important;min-height:64px!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-clarify] #tm-aa-req:placeholder-shown{
+ height:64px!important;min-height:64px!important;white-space:normal;overflow:auto;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar{
+ min-height:34px;flex-wrap:nowrap;gap:4px!important;padding:2px 6px 6px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar>.tm-aa-flex{flex:1 1 0;min-width:0;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar .tm-aa-ib{
+ width:28px;height:28px;border:1px solid var(--line);border-radius:4px;color:var(--tx2);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar .tm-aa-ib:is(:hover,.on){
+ border-color:var(--line3);background:var(--bg3);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar .tm-aa-chip{
+ height:28px;border-radius:4px;padding:0 6px;gap:4px;font-size:11.5px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-model{
+ flex:0 1 auto;min-width:42px;max-width:115px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-model svg{flex:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-worldkind{height:28px;border-radius:4px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-wk-opt{padding-inline:5px;border-radius:3px;}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-go{
+ min-height:32px!important;min-width:55px!important;gap:4px;padding-inline:6px!important;border-radius:4px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-go::after{font-size:12px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-go.armed{max-width:114px;overflow:hidden;text-overflow:ellipsis;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-go.armed::after{content:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-attach{
+ max-height:82px;overflow:auto;scrollbar-width:thin;align-items:center;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-attach .att-nm{min-width:0;max-width:min(13ch,25vw);}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-attach .att-x{min-width:22px;min-height:22px;flex:none;}
+
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-pop{
+ max-height:min(54dvh,430px)!important;padding:5px;
+ border:1px solid var(--line3);border-radius:6px;background:var(--field);
+ overscroll-behavior:contain;scrollbar-width:thin;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-modelpop{padding:10px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-plusmenu .mi-h{
+ margin:3px 3px 0;padding:4px 5px;border-bottom:1px solid var(--line);
+ color:var(--r9-red);font:650 11px/1.4 system-ui,sans-serif;letter-spacing:.02em;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-pop :is(.tm-aa-mi,.tm-aa-pm){
+ padding:6px 8px;gap:7px;border-radius:4px;color:var(--tx);font-size:13px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-pop :is(.mi-d,.pm-d,.mp-hint){
+ font-size:11px;line-height:1.4;
+}
+
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet{
+ overflow:hidden;border-top:1px solid var(--line3);background:var(--bg);min-height:0;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet :is(.sh-hd,.sh-tabs,.sh-ft){flex-shrink:0;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-hd{
+ padding:5px 10px 5px 13px;background:var(--bg);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-tt{
+ font:650 18px/1.25 var(--r9-kai);letter-spacing:.03em;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-x{border-radius:4px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-tabs:not([hidden]){
+ display:grid;grid-template-columns:1.5fr repeat(4,minmax(0,1fr));gap:2px;padding:0 9px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-tab{
+ min-width:0;min-height:36px;padding:3px 2px;font-size:12px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-tab.on{
+ color:var(--r9-red);background:var(--bg2);font-weight:650;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-body{
+ padding:12px 13px 15px;min-width:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-sec{margin:0 0 14px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-sec-h{
+ font:650 13px/1.5 system-ui,sans-serif;letter-spacing:0;margin-bottom:5px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .sh-hint{margin-bottom:7px;font-size:12px;line-height:1.55;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-kv{grid-template-columns:max-content minmax(0,1fr);}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-kv .v{overflow-wrap:anywhere;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-row{padding:6px 0;gap:7px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .rw-d{font-size:11.5px;line-height:1.5;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-form textarea{min-height:74px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .reply-actions{flex-wrap:wrap;min-width:0;gap:6px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet :is(.tm-aa-seg,.tm-aa-seg button,.tm-aa-btn){border-radius:4px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-seg button.on{
+ background:var(--r9-wash);color:var(--r9-red);font-weight:650;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-scope label{
+ min-height:27px;gap:4px;padding:2px 6px;background:var(--field);border-radius:4px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-scope label.on{
+ background:var(--r9-wash);color:var(--r9-red);border-color:var(--line3);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-sheet .tm-aa-scope input{
+ display:block;margin:0;width:11px;height:11px;accent-color:var(--r9-red);
+}
+
+/* 原有偏好中的漆案只改变国师这一个表面，不改正文和 B 式审改台。 */
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="full-agent"][data-r10-dock][data-theme="dark"]{
+ --bg:#24201d;--bg2:#2c2621;--bg3:#37302a;--bg4:#443930;
+ --field:#28231f;--bubble:#352d26;--code:#211c19;--panel:#24201d;
+ --line:#493f36;--line2:#55483d;--line3:#7e6958;
+ --tx:#f3e9dc;--tx2:#ded0bf;--tx3:#c0ad98;--tx4:#ad9982;
+ --gold:#e4a38e;--gold-hi:#f7e9dc;--gold-lo:#574239;
+ --warn:#f3ae99;--plan:#c5b198;--ok:#e2d3c2;--bad:#f1a38d;
+ --add:#e0c1a6;--add-bg:#473a32;--chg:#e6be97;--chg-bg:#423830;--rm:#f0a28c;--rm-bg:#4a342f;
+ --r9-red:#efaf9b;--r9-wash:#47332d;--pop:0 8px 26px #0f0b09bb;
+ color-scheme:dark;background:var(--bg);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-theme="dark"] .tm-aa-sheet .tm-aa-scope input{
+ accent-color:#b46451;
+}
+
+/* 右栏留给对话，只用细线收起委托与进展；空会话不堆叠示意卡。 */
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] :is(.r10GoalFocus,.flCaseRead)[hidden]{display:none!important;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus{
+ margin:1px 12px 0;padding:0;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus>summary{
+ display:flex;align-items:center;gap:6px;min-height:28px;padding:3px 1px;cursor:pointer;list-style:none;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus>summary::-webkit-details-marker{display:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus>summary::before{
+ content:'›';color:var(--r9-red);display:inline-block;flex:none;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus[open]>summary::before{transform:rotate(90deg);}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus>summary strong{
+ color:var(--tx2);font:625 12px/1.4 system-ui,sans-serif;flex:none;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r11GoalSnippet{
+ font:400 11.5px/1.4 system-ui,sans-serif;color:var(--tx3);
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus[open] .r11GoalSnippet{display:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot] .r10GoalFocus p{padding:0 0 7px 10px;}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty{
+ display:none!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-body:has(.tm-aa-pop:not([hidden])){
+ overflow:visible!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-composer{
+ margin-top:auto;border-top-color:transparent;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-field{
+ border-color:var(--line2);
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-field:focus-within{
+ border-color:var(--line3);box-shadow:none;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-req{
+ border:0;border-radius:0;background:transparent;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar .tm-aa-ib{border-color:transparent;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-theme="dark"] :is(#tm-aa-go,.reply-apply):not(:disabled){
+ color:#291b16!important;
+}
+
+/* 工具平时仅为图标；权能模式/模型名用原生标题及可聚焦的说明，不另设一份控制。 */
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-field{
+ --r11-shield:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2 4 5v5c0 5.2 3.6 9.3 8 12 4.4-2.7 8-6.8 8-12V5l-8-3Zm-3 9.5 2 2 4-4'/%3E%3C/svg%3E");
+ --r11-chip:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='13' height='13' rx='2'/%3E%3Cpath d='M10 2.5v3m4-3v3m-4 13v3m4-3v3m4.5-11.5h3m-3 4h3m-19-4h3m-3 4h3m4 0v-4h5v4z'/%3E%3C/svg%3E");
+ --r11-archive:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 20h11a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Zm1.5-13h8m-8 5h8m-8 4h5'/%3E%3C/svg%3E");
+ --r11-spark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 2.5c0 5.5-2 7.5-7.5 7.5 5.5 0 7.5 2 7.5 7.5 0-5.5 2-7.5 7.5-7.5-5.5 0-7.5-2-7.5-7.5ZM19 14v7m-3.5-3.5h7'/%3E%3C/svg%3E");
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar :is(#tm-aa-perm,#tm-aa-model,.tm-aa-wk-opt){
+ display:inline-flex;align-items:center;justify-content:center;width:30px;height:28px;min-width:0;max-width:none;
+ padding:0;font-size:0!important;gap:2px;overflow:visible;border-color:transparent;border-radius:4px;color:var(--tx2);
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar #tm-aa-model{flex:none;}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-model :is(.mc-tx,svg){display:none;}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-fieldbar :is(#tm-aa-perm,#tm-aa-model,.tm-aa-wk-opt,#tm-aa-go.armed)::before{
+ content:'';display:block;width:16px;height:16px;flex:none;background:currentColor;
+ mask:var(--r11-icon) center / contain no-repeat;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-perm{--r11-icon:var(--r11-shield);}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-model{--r11-icon:var(--r11-chip);}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-wk-opt[data-wk=historical]{--r11-icon:var(--r11-archive);}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] :is(.tm-aa-wk-opt[data-wk=fictional],#tm-aa-go.armed){--r11-icon:var(--r11-spark);}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-perm .dot{
+ order:1;width:5px;height:5px;background:var(--r9-red);border-radius:50%;
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-perm.pm-plan .dot{
+ background:transparent;border:1px solid var(--tx2);
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-perm.pm-auto .dot{
+ background:var(--r9-red);border-radius:1px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-model.warn::before{background:var(--warn);}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-worldkind{
+ gap:1px;height:27px;padding:1px;border-color:var(--line);
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-worldkind .tm-aa-wk-opt{
+ width:25px;height:23px;border-radius:3px;
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-worldkind .tm-aa-wk-opt.on{
+ color:var(--r9-red);background:var(--r9-wash);
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-go{
+ width:34px!important;min-width:34px!important;min-height:32px!important;font-size:0!important;overflow:visible;
+}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-go::after{content:none;}
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-composer-in:not(:has(.tm-aa-pop:not([hidden]))) .tm-aa-fieldbar button[title]:focus-visible::after{
+ content:attr(title);display:block;position:absolute;z-index:65;inset-inline-start:0;bottom:calc(100% + 7px);
+ max-width:100%;padding:5px 8px;background:var(--field);color:var(--tx);border:1px solid var(--line3);
+ border-radius:4px;box-shadow:var(--pop);text-align:left;pointer-events:none;text-wrap:wrap;
+ font:400 11.5px/1.5 system-ui,sans-serif;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-rail{top:0;}

@@ -88,6 +88,85 @@
     setStatus(_ownerError().message);
     return false;
   }
+  // Composer telemetry is only for the currently owned conversation. Stored session lifetime totals are never read here.
+  var _composerState = null;
+  function _emptyComposerTelemetry() {
+    return { requestId: null, sessionId: null, phase: 'idle',
+      tps: { value: null, source: null }, cache: { hitTokens: null, promptTokens: null, rate: null },
+      context: { usedTokens: null, limitTokens: AA && AA.defaultContextBudget || null, source: null } };
+  }
+  function getComposerTelemetry() {
+    var state = _composerState;
+    var valid = state && _ownerCurrent(state.owner);
+    var snapshot = valid && !ui._sessionSwitch ? state.snapshot : _emptyComposerTelemetry();
+    var bound = !ui._conversationOwner || _ownerCurrent(ui._conversationOwner);
+    return { requestId: snapshot.requestId, sessionId: !ui._sessionSwitch && (!state || valid) && bound ? ui._sessId || null : null,
+      phase: snapshot.phase, tps: Object.assign({}, snapshot.tps), cache: Object.assign({}, snapshot.cache),
+      context: Object.assign({}, snapshot.context) };
+  }
+  function _notifyComposerTelemetry() {
+    try {
+      var now = getComposerTelemetry();
+      _updateCtxRing(now.context.usedTokens, now.context.limitTokens, now.cache.rate);
+    } catch (_) {} // A legacy indicator can fail independently of the workshop observer.
+    try { document.dispatchEvent(new global.Event('tm-aa-composer-telemetry')); } catch (_) {}
+  }
+  function _retainedContext(conversation, limit) {
+    var used = AA && AA.estimateRetainedConversation ? AA.estimateRetainedConversation(conversation) : null;
+    return { usedTokens: used, limitTokens: limit, source: used === null ? null : 'estimated-thread' };
+  }
+  function _resetComposerTelemetry(owner, conversation) {
+    _composerState = null;
+    if (owner && _ownerCurrent(owner)) {
+      var snapshot = _emptyComposerTelemetry();
+      snapshot.context = _retainedContext(conversation, snapshot.context.limitTokens);
+      _composerState = { owner: owner, snapshot: snapshot };
+    }
+    ui._lastRunMeta = null;
+    _notifyComposerTelemetry();
+  }
+  function _startComposerTelemetry(owner) {
+    var snapshot = _emptyComposerTelemetry();
+    snapshot.phase = 'waiting';
+    var state = { owner: owner, snapshot: snapshot };
+    _composerState = state;
+    _notifyComposerTelemetry();
+    return state;
+  }
+  function _receiveComposerTelemetry(state, event) {
+    if (!event || _composerState !== state || !_ownerCurrent(state.owner)) return;
+    var s = state.snapshot;
+    if (event.type === 'request') {
+      s.requestId = event.requestId;
+      s.phase = 'waiting';
+      s.tps = { value: null, source: null };
+      s.cache = { hitTokens: null, promptTokens: null, rate: null };
+    } else if (event.type !== 'context') {
+      if (!s.requestId || event.requestId !== s.requestId) return;
+      if (event.type === 'output' && (s.phase === 'waiting' || s.phase === 'streaming')) {
+        s.phase = 'streaming';
+        s.tps = event.tps;
+      } else if (event.type === 'response' && (s.phase === 'waiting' || s.phase === 'streaming')) {
+        s.phase = 'between';
+        s.tps = event.tps;
+        s.cache = event.cache;
+      } else if (event.type === 'request-error') {
+        s.phase = 'between';
+        s.tps = { value: null, source: null };
+        s.cache = { hitTokens: null, promptTokens: null, rate: null };
+      } else return;
+    }
+    if (event.context) s.context = event.context;
+    _notifyComposerTelemetry();
+  }
+  function _settleComposerTelemetry(state) {
+    if (_composerState !== state) return;
+    var s = state.snapshot;
+    // The request did not produce a validated response (e.g. stopping mid-stream): no final rate.
+    if (s.phase === 'waiting' || s.phase === 'streaming') s.tps = { value: null, source: null };
+    s.phase = 'settled';
+    _notifyComposerTelemetry();
+  }
   function _runOwned(method, draft, request, options) {
     ui._lastErr = null; ui._partialApplyConfirmed = false; // 旧恢复按钮/部分应用确认不能授权新一轮结果。
     var owner = ui._draftOwner, run = { owner: owner, draft: draft };
@@ -107,6 +186,8 @@
       options.resumeState = recovery.state;
     }
     function current() { return ui._activeUiRun === run && draft === ui.draft && _ownerCurrent(owner); }
+    var composer = _startComposerTelemetry(owner);
+    options.onComposerTelemetry = function (event) { if (current()) _receiveComposerTelemetry(composer, event); };
     if (options.stream == null && _streamOn()) {   // S4 · 实时显示（设置·偏好可关）
       // 只管显示：案卷换了就不画，但不像下面那些回调去中断国师——中断时机留给真正的步骤回调
       options.stream = true; options.onDelta = function (ev) { if (current()) _onDelta(ev); };
@@ -129,17 +210,18 @@
       var valid = current();
       if (ui._activeUiRun === run) ui._activeUiRun = null;
       if (!valid) {
+        if (_composerState === composer) _resetComposerTelemetry();
         // 单个内存恢复材料，不挂到新案卷会话，不自动续跑/应用，不复制正文到日志。
         ui._staleResult = { owner: owner, result: result || (error && error.partial) || null, draft: draft };
         throw _ownerError();
       }
+      _settleComposerTelemetry(composer);
       var data = result || (error && error.partial);
       if (data) {
         ui._completion = data.completion || null;
         if (data.metrics || data.tokensUsed != null) {
           var _cpN = Array.isArray(data.checkpoints) ? data.checkpoints.filter(function(c) { return c && !c.undone; }).length : 0;
           ui._lastRunMeta = { kind: method, metrics: data.metrics || null, tokensUsed: data.tokensUsed || 0, tokensBreakdown: data.tokensBreakdown || null, iterations: data.iterations || 0, macroCompactions: data.macroCompactions || 0, steered: data.steered || 0, diagnosticsCount: data.diagnosticsCount || 0, checkpointCount: _cpN, elapsedMs: ui._runStart ? (Date.now() - ui._runStart) : (data.metrics && data.metrics.requestElapsedMs || 0), ts: Date.now() };
-          try { _updateCtxRing(data.tokensUsed || 0, ui._budget || 260000, data.metrics && data.metrics.cacheHitRate); } catch (_) {}
         }
         _captureSideEffects(data, true);
         ui._recovery = data.resumeState ? { method: method, state: data.resumeState, draft: draft, owner: owner, request: request,
@@ -541,6 +623,7 @@
     if (source && source.adapter === adapter && adapter.isLeaseCurrent(source.lease)) return;
     ui._contextSource = { adapter: adapter, lease: adapter.captureLease() };
     if (!source) return;
+    if (_composerState && !_ownerCurrent(_composerState.owner)) _resetComposerTelemetry();
     ui._ctx = { pinned: false, value: '', _sig: null };
     ui._mentions = []; ui._stateNotes = [];
     ui._exemplarsCache = ui._exemplarsSc = null;
@@ -1581,20 +1664,22 @@
   function _updateCtxRing(tokens, budget, cacheHitRate) {
     var ring = ui.els && ui.els.ctxRing;
     if (!ring) return;
-    var cap = budget || ui._budget || 260000;
-    if (!tokens || tokens <= 0) { ring.hidden = true; return; }
-    var pct = Math.min(100, Math.max(1, Math.round(tokens * 100 / cap)));
-    var circ = 40.84;
+    var known = typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0;
+    var cap = typeof budget === 'number' && Number.isFinite(budget) && budget > 0 ? budget : null;
+    var hasProgress = known && cap !== null;
+    var pct = hasProgress ? Math.min(100, Math.max(0, tokens * 100 / cap)) : null;
     var fg = ring.querySelector('.cr-fg');
-    if (fg) fg.setAttribute('stroke-dashoffset', String((circ * (1 - pct / 100)).toFixed(2)));
+    if (fg) fg.setAttribute('stroke-dashoffset', (40.84 * (pct === null ? 1 : 1 - pct / 100)).toFixed(2));
     var lb = ring.querySelector('.cr-pct');
-    if (lb) lb.textContent = pct + '%';
-    ring.classList.toggle('bad', pct >= 85);
-    ring.classList.toggle('warn', pct >= 70 && pct < 85);
-    ring.title = '上下文已用约 ' + _fmtTok(tokens) + ' / ' + _fmtTok(cap) + '（' + pct + '%）'
+    if (lb) lb.textContent = pct === null ? '' : Math.round(pct) + '%';
+    ring.classList.toggle('bad', pct !== null && pct >= 85);
+    ring.classList.toggle('warn', pct !== null && pct >= 70 && pct < 85);
+    var newDock = ring.dataset.r11Metric === 'context';
+    if (!newDock) ring.title = (!known ? '上下文暂未计量' :
+      '上下文已用约 ' + _fmtTok(tokens) + (cap !== null ? ' / ' + _fmtTok(cap) + ' 本机预算（' + Math.round(pct) + '%）' : ' · 上限未知'))
       + (typeof cacheHitRate === 'number' ? ' · 缓存命中 ' + Math.round(cacheHitRate * 100) + '%' : '')
       + ' · 点击查看详情';
-    ring.hidden = false;
+    ring.hidden = !newDock && !known;
   }
   __aaU._updateCtxRing = _updateCtxRing;
   function _renderMeter(done) {
@@ -1606,7 +1691,6 @@
     var left = (ui._budget && tok) ? Math.max(0, 100 - Math.round(tok * 100 / ui._budget)) : null;
     ui.els.meter.textContent = _fmtDur(sec) + (iter ? ' · 第 ' + iter + ' 轮' : '') + (tok ? ' · 约 ' + _fmtTok(tok) + ' token' : '') + (left != null && left <= 60 ? ' · 上下文余 ' + left + '%' : '');
     ui.els.meter.style.color = (left != null && left <= 15) ? 'var(--bad)' : ((left != null && left <= 30) ? 'var(--warn)' : '');
-    if (tok) _updateCtxRing(tok, ui._budget);
   }
   // 收尾状态行：说人话（改了几处 / 用了多久 / 多少 token）
   function _doneStatus(res, head) {
@@ -1616,7 +1700,7 @@
     if (sec) tail.push('用时 ' + _fmtDur(sec));
     if (res && res.tokensUsed) tail.push('约 ' + _fmtTok(res.tokensUsed) + ' token');
     if (res && res.metrics && typeof res.metrics.cacheHitRate === 'number' && res.metrics.cacheReports) {
-      tail.push('缓存命中 ' + Math.round(res.metrics.cacheHitRate * 100) + '%');
+      tail.push('本任务累计缓存命中 ' + Math.round(res.metrics.cacheHitRate * 100) + '%');
     }
     var body = head || '完成了';
     if (n) body = '拟稿 ' + n + ' 处，尚未写入正文';
@@ -2648,8 +2732,10 @@
       copy.forEach(function (m) { if (m && m.images && m.images.length) { m.text = '【曾附图 ' + m.images.length + ' 张】' + (m.text || ''); delete m.images; } });   // S2 · 像素不进 localStorage(体量)
       try { AA._compactOldToolResults(copy, 4); } catch (e0) {}
       ui._sessSeq = (ui._sessSeq || 0) + 1;
+      var hadSession = !!ui._sessId;
       var id = ui._sessId || ('s' + Date.now() + '-' + ui._sessSeq);
       ui._sessId = id;
+      if (!hadSession) _notifyComposerTelemetry();
       var body = { id: id, ts: Date.now(), todos: (res.todos || []).slice(0, 20), conversation: copy };
       var s = JSON.stringify(body);
       if (s.length > 900000) { try { AA._compactOldToolResults(copy, 1); } catch (e1) {} s = JSON.stringify(body); }
@@ -2723,7 +2809,7 @@
       var fk = _fileKey(), ptr = _sessPtr(), idx = _sessIndex();
       if (ptr && ptr.fileKey === fk && !ptr.sessId && Date.now() - (ptr.ts || 0) < SESS_FRESH_MS) return false;
       var cand = null;
-      if (ptr && ptr.fileKey === fk && ptr.sessId) idx.forEach(function (m) { if (!cand && m && m.id === ptr.sessId) cand = m; });
+      if (ptr && ptr.fileKey === fk && ptr.sessId) idx.forEach(function (m) { if (!cand && m && m.id === ptr.sessId && m.fileKey === fk) cand = m; });
       if (!cand) idx.forEach(function (m) { if (!cand && m && m.fileKey === fk) cand = m; });
       if (!cand || Date.now() - (cand.ts || 0) > SESS_FRESH_MS) return false;
       var body = _sessBody(cand.id); if (!body) return false;
@@ -2731,6 +2817,7 @@
       ui._conversationOwner = _captureOwner();
       ui._restoredTodos = Array.isArray(body.todos) ? body.todos : null;
       ui._sessId = cand.id;
+      _resetComposerTelemetry(ui._conversationOwner, body.conversation);
       _renderConversation(body.conversation, cand);
       var pend = (ui._restoredTodos || []).filter(function (t) { return t && t.status !== 'completed'; }).length;
       setStatus('已续上会话「' + (cand.title || '') + '」（' + body.conversation.length + ' 条消息' + (pend ? '·' + pend + ' 项任务未完' : '') + '）· 直接输入续接；不需要就点「＋ 新对话」');
@@ -2755,6 +2842,7 @@
     if (!meta) { setStatus('该会话已不存在'); return; }
     var body = _sessBody(id), fk = _fileKey(), switchOwner = {};
     ui._sessionSwitch = switchOwner;
+    _resetComposerTelemetry();
     function bind(viewOnly) {
       if (ui._sessionSwitch !== switchOwner) return;
       ui._sessionSwitch = null;
@@ -2782,6 +2870,7 @@
         if (!viewOnly) _sessPtrSet(meta.fileKey, id);
         setStatus('该会话正文已按容量清理（只余档卡）' + (viewOnly ? '·且其剧本打不开' : ' · 已就位，直接输入开新一轮'));
       }
+      _resetComposerTelemetry(ui._conversationOwner, ui.conversation);
       if (typeof ui._onSessionsChange === 'function') { try { ui._onSessionsChange(); } catch (e) {} }
     }
     if (meta.fileKey && meta.fileKey !== fk && ui.adapter && typeof ui.adapter.openFile === 'function') {
@@ -2801,7 +2890,7 @@
     idx.forEach(function (m) { if (!meta && m && m.id === id) meta = m; });
     _sessIndexSave(idx.filter(function (m) { return m && m.id !== id; }));
     try { localStorage.removeItem(SESS_BODY + id); } catch (e) {}
-    if (ui._sessId === id) { ui._sessId = null; ui.conversation = null; ui._restoredTodos = null; }
+    if (ui._sessId === id) { ui._sessId = null; ui.conversation = null; ui._restoredTodos = null; _resetComposerTelemetry(); }
     var p = _sessPtr(); if (p && p.sessId === id) _sessPtrSet(p.fileKey, null);
     setStatus('已删除会话' + (meta && meta.title ? '「' + String(meta.title).slice(0, 24) + '」' : ''));
     if (typeof ui._onSessionsChange === 'function') { try { ui._onSessionsChange(); } catch (e2) {} }
@@ -2866,6 +2955,7 @@
   function clearSessions() {
     try { _sessIndex().forEach(function (m) { if (m && m.id) { try { localStorage.removeItem(SESS_BODY + m.id); } catch (e0) {} } }); localStorage.removeItem(SESS_KEY); } catch (e) {}
     ui._sessId = null;
+    _resetComposerTelemetry();
     if (typeof ui._onSessionsChange === 'function') { try { ui._onSessionsChange(); } catch (e2) {} }
   }
 
@@ -2924,6 +3014,12 @@
       if (!_ownerCurrent(compactOwner) || ui.conversation !== compactConversation || ui.running) { setStatus('案卷或会话已变化，未替换当前前情'); return; }
       if (!r || !r.ok) { setStatus(r && r.reason === 'too-small' ? '对话太短 · 无需压缩' : (r && r.reason === 'no-reduction' ? '摘要未缩小上下文 · 原对话和草稿已保留，请拆分剩余任务' : '压缩失败（模型没给出可信摘要）· 原对话未动')); return; }
       ui.conversation = r.conversation;
+      // Re-estimate the compacted thread, not the invalidated pre-compaction request prefix.
+      if (_composerState && _ownerCurrent(_composerState.owner)) {
+        _composerState.snapshot.context = _retainedContext(r.conversation, _composerState.snapshot.context.limitTokens);
+        ui._lastRunMeta = null;
+        _notifyComposerTelemetry();
+      }
       _saveSession({ conversation: r.conversation, todos: ui._restoredTodos || [], tokensUsed: 0 }, '压缩前情', null);
       _infoCard('压缩前情', function () {
         if (ui.els.summary) { ui.els.summary.innerHTML = '<b>前情压好了</b><span class="tm-aa-stream">' + beforeN + ' 条 → ' + r.after + ' 条（摘要约 ' + Math.round(r.summaryChars / 100) / 10 + 'k 字，最近几条原话照留）。接着聊不断片，往后每轮也省上下文。</span>'; ui.els.summary.style.display = ''; }
@@ -3113,35 +3209,43 @@
         + '<span style="flex:1;height:8px;background:var(--sunken);border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;background:' + color + '"></i></span>'
         + '<span style="flex:0 0 88px;text-align:right;color:var(--tx3)">' + fmt(part) + ' · ' + pct + '%</span></div>';
     }
-    var m = ui._lastRunMeta, budget = ui._budget || 260000;
+    var active = getComposerTelemetry(), m = ui._lastRunMeta, context = active.context;
+    var budget = context.limitTokens;
     var est = function (o) { try { return Math.ceil(((JSON.stringify(o) || '').replace(/[^一-鿿]/g, '').length) * 1.3 + ((JSON.stringify(o) || '').replace(/[一-鿿]/g, '').length) * 0.25); } catch (e) { return 0; } };
-    var convTok = ui.conversation && ui.conversation.length ? est(ui.conversation) : 0;
+    var convTok = ui.conversation && ui.conversation.length ? AA.estimateRetainedConversation(ui.conversation) : 0;
     var memTok = 0, skillTok = 0;
     try { memTok = est((AA.memories.list() || []).map(function (x) { return x.name + x.description; })); } catch (e) {}
     try { skillTok = est((AA.skills.list() || []).map(function (x) { return x.name + (x.whenToUse || ''); })); } catch (e) {}
-    var body = '';
+    var body = '<div style="font-size:12px;color:var(--tx2);margin:4px 0 10px">' +
+      (context.source === 'estimated-thread' ? '当前会话前情：<b>' : '当前请求上下文：<b>') +
+      (context.usedTokens === null ? '暂未测得' : '约 ' + fmt(context.usedTokens) + ' tokens') + '</b>' +
+      (context.source === 'provider-anchored' ? '（据最近的服务商输入用量及后续消息估算）' :
+        (context.source === 'estimated-thread' ? '（估算；尚未计入下次请求的系统词和工具）' : '')) +
+      (budget ? ' · 工坊预算上限 ' + fmt(budget) + ' tokens（不是模型窗口上限）' : '') + '</div>';
     if (m && m.tokensBreakdown) {
-      var b = m.tokensBreakdown, tot = m.tokensUsed || (b.system + b.tools + b.conversation);
+      var b = m.tokensBreakdown, tot = b.system + b.tools + b.conversation;
       body += '<b style="font-size:12px">最近一轮（' + esc(m.kind || '') + ' · ' + m.iterations + ' 轮迭代' + (m.macroCompactions ? ' · 宏压缩×' + m.macroCompactions : '') + (m.steered ? ' · 插话×' + m.steered : '') + '）</b>'
         + bar(b.system, tot, 'var(--ac)', '系统词')
         + bar(b.tools, tot, 'var(--warn)', '工具schema')
         + bar(b.conversation, tot, 'var(--ok)', '对话与结果')
-        + '<div style="font-size:12px;color:var(--tx2);margin:4px 0 10px">下次请求体量' + (b.contextSource === 'api' ? '（真实 API 锚定）' : '估算') + '：<b>' + fmt(tot) + '</b> tokens · 占预算上限 ' + Math.round(tot * 100 / budget) + '%（上限 ' + fmt(budget) + '·撞 85% 会自动宏压缩）</div>';
+        + '<div style="font-size:12px;color:var(--tx2);margin:4px 0 10px">上方三项为最近一轮的构成估算。</div>';
     } else {
       body += '<div style="color:var(--tx3);font-size:12px;margin-bottom:8px">（本会话还没跑过——跑一轮后这里显示真口径构成）</div>';
     }
     if (m && m.metrics) {
       var measured=m.metrics;
-      var cacheLine = measured.cacheReports ? ('<br>Prompt Cache：命中读 ' + fmt(measured.cacheReadTokens || 0) + ' / 写入 ' + fmt(measured.cacheWriteTokens || 0) + ' tokens' + (typeof measured.cacheHitRate === 'number' ? '（命中率 ' + Math.round(measured.cacheHitRate * 100) + '%）' : '')) : '';
+      var cacheLine = measured.cacheReports ? ('<br>Prompt Cache：命中读 ' + (measured.cacheReadReports ? fmt(measured.cacheReadTokens) : '未知') + ' / 写入 ' + (measured.cacheWriteReports ? fmt(measured.cacheWriteTokens) : '未知') + ' tokens' + (typeof measured.cacheHitRate === 'number' ? '（命中率 ' + Math.round(measured.cacheHitRate * 100) + '%）' : '')) : '';
       body += '<div class="tm-aa-request-metrics" style="font-size:12px;margin:8px 0">本任务累计：逻辑请求 '+fmt(measured.logicalRequests)+' · HTTP尝试 '+fmt(measured.httpRequests)+' · 传输重试 '+fmt(measured.retries)
         + '<br>服务商已报告：'+(measured.usageResponses ? ('输入 '+(measured.inputReports?fmt(measured.inputTokens):'未知')+' / 输出 '+(measured.outputReports?fmt(measured.outputTokens):'未知')+' tokens') : '未提供 usage（未知，不记为零消耗）')
         + (measured.incompleteUsage ? ' · 数据不完整，仅统计已报告部分' : '') + cacheLine + '<br>请求累计经过时间 '+((measured.requestElapsedMs || 0)/1000).toFixed(1)+' 秒（含等待/并行，不是主线程阻塞时间或计费金额）</div>';
     }
     body += '<b style="font-size:12px">当前会话线程</b>'
-      + '<div style="font-size:12px;color:var(--tx2)">消息 ' + ((ui.conversation && ui.conversation.length) || 0) + ' 条 · 线程体量约 ' + fmt(convTok) + ' tokens（续跑时计入下轮请求）</div>'
+      + '<div style="font-size:12px;color:var(--tx2)">消息 ' + ((ui.conversation && ui.conversation.length) || 0) + ' 条 · ' + (convTok === null ? '线程体量暂未测得' : '线程体量约 ' + fmt(convTok) + ' tokens') + '（续跑时计入下轮请求）</div>'
       + '<b style="font-size:12px;display:block;margin-top:8px">常驻注入面（每轮都发）</b>'
       + '<div style="font-size:12px;color:var(--tx2)">记忆清单候选 ~' + fmt(memTok) + ' · 技能清单 ~' + fmt(skillTok) + ' tokens（记忆正文只在被召回时注入·技能全文只在 useSkill 时展开）</div>';
-    _mgmtCard('用量 · 上下文（估算与服务商报告分列）', body, m ? ('最近一轮约 ' + fmt(m.tokensUsed) + ' tokens · 占上限 ' + Math.round((m.tokensUsed || 0) * 100 / budget) + '%') : '暂无运行数据');
+    _mgmtCard('用量 · 上下文（估算与服务商报告分列）', body, context.usedTokens !== null
+      ? ((context.source === 'estimated-thread' ? '会话前情约 ' : '当前约 ') + fmt(context.usedTokens) + ' tokens' +
+        (budget && context.source !== 'estimated-thread' ? ' · 占工坊预算 ' + Math.round(context.usedTokens * 100 / budget) + '%' : '')) : '暂无当前请求的上下文数据');
   }
 
   // 方向M · 运行历史/审计日志（持久·可搜·跨刷新存活·不存大快照避 quota·cap 50）
@@ -4555,6 +4659,7 @@
     ui._attachmentCarry = null;
     ui._conversationOwner = null;
     ui.conversation = null;   // 维度1 · 放弃后结束会话
+    _resetComposerTelemetry();
     ui._pendingPlan = false;
     ui._pendingClarify = false;
     if (ui._reply) { ui._reply.classList.add('discarded'); var _dtag = ui._reply.querySelector('.reply-tag'); if (_dtag) _dtag.textContent = '这一轮的改动放弃了'; }
@@ -4571,7 +4676,7 @@
     _clearDraft(); ui.conversation = null; ui._pendingPlan = false; ui._pendingClarify = false;
     ui._attachmentCarry = null;
     ui._conversationOwner = null;
-    ui._restoredTodos = null; ui._sessId = null; _sessPtrSet(_fileKey(), null);   // S5 · 新对话=新会话·旧会话留侧栏可切回·指针置空(开面板不再拉回)
+    ui._restoredTodos = null; ui._sessId = null; _resetComposerTelemetry(); _sessPtrSet(_fileKey(), null);   // S5 · 新对话=新会话·旧会话留侧栏可切回·指针置空(开面板不再拉回)
     if (ui._criticsArmed) _disarmCriticsVisual();   // 刀3 · 新对话清掉未用的会审武装
     if (ui._autoModeArmed) _disarmAutoVisual();
     resetResults(false);
@@ -4598,7 +4703,7 @@
       var cp = ui._checkpoints[ui._checkpoints.length - 1];
       _commitCurrent(cp.snapshot, cp.owner);
       ui._checkpoints.pop();
-      _clearDraft(); ui.conversation = null; ui._sessId = null; _sessPtrSet(_fileKey(), null);   // S5 · 剧本已回退·脱离当前会话(旧会话留档不删)
+      _clearDraft(); ui.conversation = null; ui._sessId = null; _resetComposerTelemetry(); _sessPtrSet(_fileKey(), null);   // S5 · 剧本已回退·脱离当前会话(旧会话留档不删)
       ui._conversationOwner = null;
       if (typeof ui._onCheckpointsChange === 'function') { try { ui._onCheckpointsChange(); } catch (e) {} }
       setStatus('已撤销，回到「' + cp.label + '」(' + cp.when + ') ↩');
@@ -4621,7 +4726,7 @@
       if (!_ownerCurrent(cp.owner)) throw _ownerError();
       _pushCheckpoint('回退前 ' + _ckptTime());
       _commitCurrent(AA.makeDraft(cp.snapshot), cp.owner);
-      _clearDraft(); ui.conversation = null; ui._sessId = null; _sessPtrSet(_fileKey(), null);   // S5 · 同上·回退后脱离会话(留档)
+      _clearDraft(); ui.conversation = null; ui._sessId = null; _resetComposerTelemetry(); _sessPtrSet(_fileKey(), null);   // S5 · 同上·回退后脱离会话(留档)
       ui._conversationOwner = null;
       setStatus('已回到检查点「' + cp.label + '」(' + cp.when + ')');
       return true;
@@ -4666,5 +4771,6 @@
   global.TM_AuthoringAgentUI = { init: init, _ui: ui, _commitUserWrite: _commitUserWrite, undo: undoLastApply, stop: onStop, review: runReview, orchestrate: runOrchestratedUI, preflight: runPreflightUI, qa: runQaUI, explain: runExplainUI, autoMode: _armAutoMode, checkpoint: manualCheckpoint, checkpoints: listCheckpoints, restore: restoreCheckpoint, history: listHistory, clearHistory: clearHistory, changelog: buildChangelog, runChangelog: runChangelogUI, macros: listMacros, saveMacro: saveMacro, deleteMacro: deleteMacro, applyMacro: applyMacro, exportBundle: exportBundle, importBundle: importBundle, detectModels: _detectModels, saveApiCfg: _saveApiCfg, permMode: function (m) { if (m && _PM_LABEL[m]) { var p = _loadPerm(); p.mode = m; _applyPerm(p); } return _loadPerm().mode; }, attachIngest: _ingestFiles, showMemories: showMemoriesUI, showSkills: showSkillsUI, showPacks: showPacksUI, showUsage: showUsageUI,
     listSessions: listSessions, switchSession: switchSession, deleteSession: deleteSession, renameSession: renameSession, forkSession: forkSession, rememberConvention: rememberConvention,
     // 宿主接口（2026-10-15）：工坊各处的「问国师」「AI 生成」按钮走这里，不再直接改 ui.els
+    getComposerTelemetry: getComposerTelemetry,
     beginGoal: beginGoal, controlGoal: controlGoal, ask: askGuoshi, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette, newConversation: newConversation };
 })(typeof window !== 'undefined' ? window : this);

@@ -510,3 +510,33 @@
 @media(forced-colors:active){
  #sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen{outline:2px solid Highlight;outline-offset:-2px}
 }
+
+/* 卷目与国师互不联动。折叠时只保留一个可恢复的窄栏，编辑区和审改台随之拓宽。 */
+#sheet[data-tm-layout=desktop][data-sidebar=closed]{--r10-left:42px}
+#sheet[data-tm-layout=desktop] #r11NavRail{
+  grid-column:1;grid-row:1;min-width:0;min-height:0;padding:9px 3px;
+  background:#2a2622;border-right:1px solid #5a4b40;box-shadow:none;
+}
+#r11NavRail[hidden]{display:none!important}
+#sheet #r11NavRestore{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  width:34px;height:56px;padding:5px 0;min-height:0;min-width:0;border:0;
+  color:#f5e8d9;background:transparent;border-radius:3px;
+  font:550 11px/1.4 var(--appui);white-space:nowrap;
+}
+#sheet #r11NavRestore svg{width:19px;height:19px;stroke-width:1.6}
+#sheet #r11NavRestore:is(:hover,:focus-visible){background:#f0e1d826;color:#fff6e9}
+#sheet #chapters .r10NavFold svg{transform:scaleX(-1)}
+#sheet[data-tm-layout=desktop] #chapters .r10NavGroup h2{padding:3px 8px 2px 19px}
+#sheet #chapters .r11NavGroupButton{
+  display:grid;grid-template-columns:16px minmax(0,1fr) 12px;align-items:center;
+  min-width:0;width:100%;min-height:27px;margin:0;padding:3px 6px 3px 3px;
+  text-align:left;line-height:1.45;font:inherit;color:inherit;background:transparent;
+  gap:7px;border:0;border-radius:3px;box-shadow:none;white-space:nowrap;
+}
+#sheet #chapters .r11NavGroupButton svg{width:14px;height:14px;fill:none;stroke:currentColor;opacity:.9}
+#sheet #chapters .r11NavGroupButton svg:last-child{width:12px;height:12px;opacity:.77}
+#sheet #chapters .r11NavGroupButton[aria-expanded=false] svg:last-child{transform:rotate(-90deg)}
+#sheet #chapters .r11NavGroupButton:hover{background:#deccba16}
+#sheet #chapters .r11NavGroupButton:focus-visible{outline:1px solid #e5c8b4;outline-offset:1px}
+

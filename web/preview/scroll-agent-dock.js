@@ -6,16 +6,52 @@
     const demo=offline && global.TM.ScrollRehearsal?.isDemo;
     const guard=global.TM.ScrollAgentReview;
     let restoreIndex=null,placeholder='',queued=null;
+    let settingsWatch=null, originalTheme=null, shortcuts=[];
     const api=()=>(!offline||demo)&&global.TM_AuthoringAgentUI;
     const state=()=>api()?._ui;
+    const desktop=()=>sheet.getAttribute('data-tm-layout')==='desktop';
+    const desktopControls=()=>!offline&&desktop()&&host.hasAttribute('data-folio-counsel');
+    function savedTheme() {
+      try { return global.localStorage.getItem('tm_aa_theme'); } catch (_) { return null; }
+    }
     const reviewTray=guard.tray({root,sheet,host,panel:()=>panel,state,
       belongs:()=>mounted()&&!stale()&&sheet.getAttribute('data-dock')==='open',
       blocked:()=>updateSelection()});
-    const inside=event=>!!panel && panel.contains(event.target) || reviewTray.owns(event);
+    const inside=event=>!!panel && (panel.contains(event.target) || shortcuts.some(x=>x.node.contains(event.target))) || reviewTray.owns(event);
     const mounted=()=>!!panel && panel.parentNode===host && !!root.querySelector('slot[name="full-agent"]');
+    function restoreShortcuts() {
+      for (const {node,placeholder,title,disabled} of shortcuts) {
+        node.removeAttribute('slot');node.title=title;node.disabled=disabled;
+        placeholder.replaceWith(node);
+      }
+      shortcuts=[];
+    }
+    function syncShortcuts(ui) {
+      if (!desktopControls() || !root.querySelector('slot[name="r11-agent-sessions"]')) {
+        restoreShortcuts();return;
+      }
+      if (!shortcuts.length) {
+        const pairs=[['#tm-aa-rail-tg','r11-agent-sessions'],['#tm-aa-newchat','r11-agent-new-chat']];
+        for (const [sel,slot] of pairs) {
+          const node=panel.querySelector(sel);
+          if (!node) continue;
+          const placeholder=document.createComment('原会话控件停靠点');
+          shortcuts.push({node,placeholder,title:node.title,disabled:node.disabled});
+          node.before(placeholder);node.slot=slot;host.append(node);
+        }
+      }
+      // 原来的切换/新对话会清掉当前草稿；桌面停靠时先让 B 台完成审改，避免误丢稿。
+      const blocked=!!(ui.running || ui._sessionSwitch || pendingDraft(ui) || ui._goal);
+      for (const {node,title} of shortcuts) {
+        node.disabled=blocked;
+        node.title=blocked?'先完成国师当前任务或处理待审拟稿。':title;
+      }
+    }
     function header(head) {
       return head+'<div class="gsNativeBar">'+btn('agentBack','交办入口','back','gsReturn','title="返回当前条目交办"')+
-        '<b>'+(demo?'本机预录':'范围：整卷')+'</b>'+btn('agentSave','保存案卷','save','gsNativeSave','title="保存当前案卷"')+btn('agentMore','权限与设置','down','gsMore','aria-expanded="'+advanced+'"')+'</div>'+
+        '<b>'+(demo?'本机预录':'范围：整卷')+'</b>'+btn('agentSave','保存案卷','save','gsNativeSave','title="保存当前案卷"')+
+        (offline?'':btn('agentHistory','改动史','scroll','r11History','type="button" aria-haspopup="dialog"'))+
+        btn('agentMore','权限与设置','down','gsMore','aria-expanded="'+advanced+'"')+'</div>'+
         '<div class="gsNativeMore"'+(advanced?'':' hidden')+'>'+
           (demo?'':btn('agentSetup','设置','fan','outline'))+btn('agentHistory','改动史','scroll','outline')+
           (demo?'':btn('agentClassic','专业编辑','book','outline'))+'</div>'+
@@ -50,12 +86,31 @@
     }
     function toggle(value) {
       advanced=!!value;
-      if (panel) panel.toggleAttribute('data-tools',advanced);
       const trigger=root.querySelector('.gsMore');
       if (trigger) trigger.setAttribute('aria-expanded',String(advanced));
       const more=root.querySelector('.gsNativeMore');
       if (more) more.hidden=!advanced;
       mark();
+    }
+    function focusSettings(ui) {
+      if (!desktopControls()) return;
+      const nativeSheet=panel.querySelector('.tm-aa-sheet');
+      if (!nativeSheet || nativeSheet.hidden) return;
+      settingsWatch?.disconnect();
+      requestAnimationFrame(()=>{
+        if (mounted() && !nativeSheet.hidden && ui._sheetKind==='settings') nativeSheet.querySelector('.sh-tab.on')?.focus({preventScroll:true});
+      });
+      settingsWatch=new MutationObserver(()=>{
+        if (!nativeSheet.hidden) return;
+        settingsWatch?.disconnect();settingsWatch=null;
+        requestAnimationFrame(()=>{
+          if (!mounted() || !panel.classList.contains('open') || !nativeSheet.hidden) return;
+          const dest=ui.els.panel.querySelector('#tm-aa-modelpop:not([hidden]) #tm-aa-api-url') ||
+            root.querySelector('.r11Settings');
+          dest?.focus({preventScroll:true});
+        });
+      });
+      settingsWatch.observe(nativeSheet,{attributes:true,attributeFilter:['hidden']});
     }
     function attachments() {
       const a=state()?._att;
@@ -174,27 +229,45 @@
     function mark() {
       if (!panel) return;
       const ui=state();
+      syncShortcuts(ui);
+      const expanded=advanced&&!desktopControls();
+      panel.toggleAttribute('data-tools',expanded);
       if (carry && !ui.els.req.value && ui._lastRequest===carry.text.trim() &&
           (ui.running||ui._lastRequest!==carry.prior)) {
         onSent(carry.key,carry.text);carry=null;note('');
       }
       panel.toggleAttribute('data-in-progress',!!ui?.running);
       panel.toggleAttribute('data-has-result',!!ui?._reply || !!ui?.draft);
+      if (desktopControls()) {
+        const {model,perm,worldkind}=ui.els;
+        const modelLabel=model?.querySelector('.mc-tx')?.textContent?.trim(), mode=perm?.textContent?.trim();
+        if (modelLabel) model.setAttribute('aria-label','连接与模型：'+modelLabel);
+        if (mode) perm.setAttribute('aria-label','权限模式：'+mode);
+        for (const b of worldkind.querySelectorAll('.tm-aa-wk-opt')) b.setAttribute('aria-pressed',String(b.classList.contains('on')));
+      }
       if (!ui.running) formatReply(ui._reply || state().els.log.querySelector('.tm-aa-reply:last-child'));
       const old=stale(), reviewing=!old && needsReview(ui);
       panel.toggleAttribute('data-r10-stale',old);
       if(host.hasAttribute('data-folio-counsel')) global.TM.FolioLayout?.paintCase(panel,ui);
-      const desktop=sheet.getAttribute('data-tm-layout')==='desktop';
-      panel.toggleAttribute('data-r10-dock',desktop);
-      reviewTray.sync(desktop && !advanced && (reviewing || reviewTray.isOpen()));
-      guard.contents(root,ui,mounted() && reviewing && !advanced && !desktop);
+      const wide=desktop();
+      panel.toggleAttribute('data-r10-dock',wide);
+      reviewTray.sync(wide && !expanded && (reviewing || reviewTray.isOpen()));
+      guard.contents(root,ui,mounted() && reviewing && !expanded && !wide);
       if (!reviewing) composing=false;
-      const collapse=!desktop && reviewing && !composing && !advanced && !attachments() && !ui.els.req.value.trim();
+      const collapse=!wide && reviewing && !composing && !expanded && !attachments() && !ui.els.req.value.trim();
       panel.toggleAttribute('data-review-only',collapse);
       const bar=root.querySelector('#gsNativeState');
       if (!bar) return;
       if (!reviewing && root.querySelector('#gsReviewGap')) root.querySelector('#gsReviewGap').hidden=true;
       const awaiting=!!ui._pendingClarify;
+      if (desktopControls()) {
+        const go=ui.els.go;
+        if (awaiting&&!ui.running&&go.getAttribute('aria-label')!=='回复') {
+          go.setAttribute('aria-label','回复');go.title='回复（Enter）· 换行（Shift+Enter）';
+        } else if (!awaiting&&go.getAttribute('aria-label')==='回复') {
+          go.setAttribute('aria-label','发送');go.title='发送（Enter）· 换行（Shift+Enter）';
+        }
+      }
       panel.toggleAttribute('data-demo-complete',!!(demo && !ui.running && !ui.draft && !awaiting && ui.els.log.children.length));
       panel.toggleAttribute('data-plan-review',!!(ui._pendingPlan && !ui.running));
       if (awaiting || demo) {
@@ -222,7 +295,7 @@
       bar.hidden=!status;
       if (bar.querySelector('span').textContent!==status) bar.querySelector('span').textContent=status;
       const change=bar.querySelector('.gsResume');
-      change.hidden=desktop || !reviewing || advanced || attachments() || !!ui.els.req.value.trim();
+      change.hidden=wide || !reviewing || expanded || attachments() || !!ui.els.req.value.trim();
       change.setAttribute('aria-expanded',String(!collapse));
       change.lastChild.textContent=collapse?'继续交办':'收起输入';
       bar.querySelector('.gsReset').hidden=!old || !!ui.running || !!ui._sessionSwitch;
@@ -234,6 +307,9 @@
     }
     function click(event) {
       const link=event.target.closest('.tm-aa-diff-jump,.je-entity-ref,[data-reveal-path]');
+      if (desktopControls() && event.target.closest('.sh-tab') && state()?._sheetKind==='settings') {
+        panel.querySelector('.tm-aa-sheet:not([hidden]) .sh-tab.on')?.focus({preventScroll:true});
+      }
       if (!link || !mounted()) return;
       const group=link.closest('.tm-aa-diff-group');
       const row=link.closest('.ch-ent') || group?.querySelector('.ch-ent');
@@ -276,6 +352,7 @@
         panel.before(anchor);
         panel.slot='full-agent';
         host.append(panel);
+        global.TM.ScrollComposerTelemetry?.attachNative(panel);
         panel.addEventListener('click',beforeClick,true);
         panel.addEventListener('click',click);
         observer=new MutationObserver(mark);
@@ -283,9 +360,16 @@
         observer.observe(state().els.status,{childList:true});
         observer.observe(state().els.log,{childList:true});
         observer.observe(state().els.attach,{childList:true});
+        observer.observe(state().els.model,{childList:true});
+        observer.observe(state().els.perm,{childList:true});
+        observer.observe(state().els.worldkind,{attributes:true,attributeFilter:['class'],subtree:true});
         panel.addEventListener('input',mark);
       }
       const adviser=root.querySelector('#adviser');
+      if (desktopControls() && originalTheme===null && panel.getAttribute('data-theme')==='dark' && !savedTheme()) {
+        // 只有未选过外观的新会话默认与写作页同纸色；原生偏好页仍管理真正的、持久的主题切换。
+        originalTheme='dark';panel.setAttribute('data-theme','light');
+      }
       if (!mounted()) {
         adviser.innerHTML=header(head);
         toggle(false);
@@ -294,7 +378,8 @@
       sheet.classList.add('fullAgent');
       if (settings) {
         service.sheet(settings);
-        note('');
+        if (settings==='settings') focusSettings(state());
+        mark();
         return true;
       }
       const ui=state();
@@ -321,7 +406,7 @@
         } else if (ui.els.req.value!==source.text) {
           note('此处还有上次的输入或待审稿。新要求留在原条目，未覆盖、未发送。');
         }
-      } else if (source) note(ui.running?'国师正在处理上一项委托。':'可在此交办跨条目的任务。发送前请核对权限，调用模型可能计费。');
+      } else if (source) note(ui.running?'国师正在处理上一项委托。':'发送前请核对权限。调用模型可能计费。');
       mark();
       return true;
     }
@@ -330,6 +415,10 @@
       sheet.classList.remove('fullAgent');
       if (panel) {
         panel.querySelector('.tm-aa-sheet:not([hidden]) .sh-x')?.click();
+        if (panel.classList.contains('railon')) {
+          panel.classList.remove('railon');state()?.els?.railTg?.classList.remove('on');
+        }
+        restoreShortcuts();
         panel.classList.remove('open');
       }
     }
@@ -352,6 +441,10 @@
     function release() {
       hide();
       if (!panel) return;
+      settingsWatch?.disconnect();settingsWatch=null;
+      global.TM.ScrollComposerTelemetry?.detachNative(panel);
+      if (originalTheme && !savedTheme()) panel.setAttribute('data-theme',originalTheme);
+      originalTheme=null;
       observer.disconnect();
       for (const b of panel.querySelectorAll('.gs-diff-toggle')) b.remove();
       for (const el of panel.querySelectorAll('.gs-repeated')) el.classList.remove('gs-repeated');
@@ -362,6 +455,7 @@
       panel.removeEventListener('click',click);
       panel.removeEventListener('input',mark);
       reviewTray.sync(false);
+      global.TM.FolioLayout?.release(panel);
       for (const k of ['slot','data-r10-stale','data-r10-dock','data-tools','data-in-progress','data-has-result','data-review-only']) panel.removeAttribute(k);
       if (anchor?.isConnected) anchor.replaceWith(panel);
       else document.body.append(panel);

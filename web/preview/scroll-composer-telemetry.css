@@ -1,0 +1,58 @@
+/* 本区只有三个状态图标。数值、口径和数据缺失在聚焦、悬停或点击时展开。 */
+.r11-metrics{
+  --r11-metric-ink:#65564d;--r11-metric-rule:#d8cbbd;
+  --r11-tip-background:#fcf8f1;--r11-tip-ink:#3b2b24;
+  display:flex;align-items:center;justify-content:flex-start;gap:6px;position:relative;
+  flex:none;width:auto;margin:0;min-width:0;min-height:30px;
+  padding:2px 7px 0;border-top:1px solid var(--r11-metric-rule);
+  font:500 12px/1.48 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  color:var(--r11-metric-ink);background:transparent;text-align:left;
+}
+#tm-aa-panel[data-theme=dark][data-r10-dock] .r11-metrics{
+  --r11-metric-ink:#ddcdbd;--r11-metric-rule:#67564c;
+  --r11-tip-background:#352c26;--r11-tip-ink:#f3e9dc;
+}
+.gsPrompt>.r11-metrics{margin-top:7px;}
+.r11-metrics .r11-metric,#tm-aa-panel #tm-aa-composer .r11-metric{
+  display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;min-width:24px;min-height:24px;
+  margin:0;padding:0;border:1px solid transparent;border-radius:4px;cursor:help;color:inherit;
+  background:transparent;box-shadow:none;
+}
+.r11-metric svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.55;fill:none;stroke-linecap:round;stroke-linejoin:round;}
+.r11-metric:hover,.r11-metric:focus-visible,.r11-metric[aria-describedby]{
+  border-color:var(--r11-metric-rule)!important;outline:1px solid transparent;
+  box-shadow:inset 0 0 0 1px #8c716d27!important;
+}
+.r11-metric-tip{
+  display:grid;position:absolute;z-index:16;inset-inline-start:6px;bottom:calc(100% + 5px);
+  gap:5px;max-width:min(255px,calc(100% - 12px));padding:9px 10px;
+  border:1px solid var(--r11-metric-rule);border-radius:5px;overflow-wrap:anywhere;
+  background:var(--r11-tip-background);color:var(--r11-tip-ink);box-shadow:0 4px 14px #1c100310;
+}
+.r11-metric-tip[hidden]{display:none!important}
+.r11-tip-title{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;white-space:normal;}
+.r11-tip-detail{font-size:11px;line-height:1.55;}
+@media(forced-colors:active){
+  .r11-metrics,.r11-metric-tip{background:Canvas;color:CanvasText;border-color:CanvasText;}
+  .r11-metric:focus-visible{outline:1px solid Highlight;}
+}
+
+/* 正式停靠输入底端已经有反馈行：让三个状态与它共用一个角，不再叠整条工具栏。 */
+#tm-aa-panel[data-r11-metrics] #tm-aa-composer{position:relative;}
+#tm-aa-panel[data-r11-metrics] #tm-aa-composer>.r11-metrics{
+  position:absolute;inset-inline-end:9px;bottom:4px;z-index:4;
+  min-height:26px;padding:0;gap:3px;border:0;
+}
+#tm-aa-panel[data-r11-metrics] #tm-aa-composer .tm-aa-statusrow{
+  min-height:28px;padding-inline-end:88px;
+}
+#tm-aa-panel[data-r11-metrics] #tm-aa-composer .r11-metric-tip{
+  inset-inline-start:auto;inset-inline-end:0;width:226px;max-width:226px;
+}
+#tm-aa-panel[data-r11-metrics] #tm-aa-ctxring .cr-pct{display:none;}
+#tm-aa-panel[data-r11-metrics] #tm-aa-ctxring svg{width:16px;height:16px;}
+#tm-aa-panel[data-r11-metrics] #tm-aa-ctxring .cr-bg{stroke:var(--r11-metric-ink);stroke-opacity:.60}
+#tm-aa-panel[data-r11-metrics] #tm-aa-ctxring .cr-fg{stroke-width:2.2;}
+/* B 台是唯一的桌面审改入口。有待审台时不重放原版快捷-pill。 */
+#tm-aa-panel[data-r11-metrics][data-r10-dock]:has(.r10ReviewEntry) #tm-aa-pending{display:none!important;}
+#tm-aa-panel[data-r11-metrics][data-r10-dock][data-fl-phase=review]:has(.r10ReviewEntry) #tm-aa-status{display:none!important;}

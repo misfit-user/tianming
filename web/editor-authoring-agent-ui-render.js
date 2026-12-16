@@ -249,7 +249,6 @@
     if (step && step.tokensUsed != null) ui._lastTokens = step.tokensUsed;
     if (step && step.budget) ui._budget = step.budget;
     if (step && step.iteration != null) ui._lastIter = step.iteration;
-    if (typeof __aaU._updateCtxRing === 'function') { try { __aaU._updateCtxRing(ui._lastTokens, ui._budget); } catch (e) {} }
     var execBlk = _ensureExecBlock();
     var r = step.result || {};
     if (step.name === 'todoWrite' && r.ok !== false && step.input && Array.isArray(step.input.todos)) {
@@ -685,7 +684,7 @@
     }
     var m = meta.metrics;
     if (m && m.cacheReports && typeof m.cacheHitRate === 'number') {
-      parts.push('<span class="rm-pill cache" title="提示词缓存命中率">缓存 ' + Math.round(m.cacheHitRate * 100) + '%</span>');
+      parts.push('<span class="rm-pill cache" title="本任务已报告请求的累计提示词缓存命中率">累计缓存 ' + Math.round(m.cacheHitRate * 100) + '%</span>');
     }
     if (meta.diagnosticsCount > 0) {
       parts.push('<span class="rm-pill diag" title="写后轻量自检捕捉并回喂修复的问题数">自检 ' + meta.diagnosticsCount + ' 处</span>');

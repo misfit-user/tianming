@@ -8,7 +8,7 @@ html[data-tm-scroll] #tm-scroll-editor #tm-aa-panel[slot="full-agent"] {
   margin:0!important;overflow:hidden;box-sizing:border-box;
 }
 #tm-scroll-editor #tm-aa-panel[slot] :is(#tm-aa-resize,#tm-aa-fs,#tm-aa-x) {display:none!important;}
-#tm-scroll-editor #tm-aa-panel[slot]:not([data-tools]) :is(#tm-aa-hd,#tm-aa-worldkind,#tm-aa-attach-btn,#tm-aa-plus,#tm-aa-model,#tm-aa-ctxring,#tm-aa-meter) {display:none!important;}
+#tm-scroll-editor #tm-aa-panel[slot]:not([data-tools]) :is(#tm-aa-hd,#tm-aa-worldkind,#tm-aa-attach-btn,#tm-aa-plus,#tm-aa-model,#tm-aa-ctxring:not([data-r11-metric]),#tm-aa-meter) {display:none!important;}
 #tm-scroll-editor #tm-aa-panel[slot] #tm-aa-hd {display:flex!important;padding:4px 6px!important;min-height:34px!important;height:auto!important;justify-content:space-between;}
 #tm-scroll-editor #tm-aa-panel[slot] #tm-aa-hd .tm-aa-ava,#tm-scroll-editor #tm-aa-panel[slot] #tm-aa-hd .hd-tt b {display:none;}
 #tm-scroll-editor #tm-aa-panel[slot] #tm-aa-body {padding:7px 8px!important;min-height:0!important;}
@@ -80,7 +80,7 @@ html[data-tm-scroll] #tm-scroll-editor #tm-aa-panel[slot="full-agent"] {
  #tm-scroll-editor #tm-aa-panel[slot] .tm-aa-reply {padding-inline:5px;}
 }
 /* 离线试玩不开放服务或密钥入口；高级仍能展开真实执行过程。 */
-html[data-tm-offline] #tm-scroll-editor #tm-aa-panel[slot] :is(#tm-aa-hd,#tm-aa-plus,#tm-aa-model,#tm-aa-attach-btn,#tm-aa-perm,#tm-aa-worldkind,#tm-aa-ctxring,#tm-aa-meter,#tm-aa-modelpop,#tm-aa-permpop){display:none!important;}
+html[data-tm-offline] #tm-scroll-editor #tm-aa-panel[slot] :is(#tm-aa-hd,#tm-aa-plus,#tm-aa-model,#tm-aa-attach-btn,#tm-aa-perm,#tm-aa-worldkind,#tm-aa-ctxring:not([data-r11-metric]),#tm-aa-meter,#tm-aa-modelpop,#tm-aa-permpop){display:none!important;}
 #tm-scroll-editor #tm-aa-panel[slot] [data-opening-choice]{font-size:15px!important;padding:8px 20px!important;min-height:42px;}
 #tm-scroll-editor #tm-aa-panel[slot][data-clarify]:not([data-in-progress]) #tm-aa-go::after {content:'回复';}
 #tm-scroll-editor #tm-aa-panel[slot] .gs-blocked {opacity:.5;cursor:not-allowed!important;}

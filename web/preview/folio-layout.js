@@ -40,8 +40,11 @@
  function deskHeader({E,btn,demo,title,native,exitLabel}) {
    return '<header class="flDeskTop r9DeskTop r10DeskTop"><div class="flDeskTitle"><div><small title="'+E(title)+'">'+E(title)+'</small>'+
      '<h2 tabindex="-1" id="flCounselTitle">国师</h2></div></div><div class="flDeskActions">'+
-     (native?'':btn('goalNew','立目标','fan','goalNew'))+
-     '<span class="r9Route">'+E(demo?'本机演练':'模型委托')+'</span>'+btn('fold','收起','close','r10DockClose','aria-label="收起国师"')+'</div></header>';
+     (native&&!demo?btn('goalNew','<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3m10 7h-3m-7 10v-3M2 12h3"/></svg>','','r11GoalStart','type="button" aria-label="立目标" title="立目标 · 制订计划与验收条件"'):(native?'':btn('goalNew','立目标','fan','goalNew')))+
+     '<span class="r9Route">'+E(demo?'本机演练':'模型委托')+'</span>'+
+     (native&&!demo?'<slot name="r11-agent-sessions"></slot><slot name="r11-agent-new-chat"></slot>':'')+
+     (native&&!demo?btn('agentSetup','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM10 3h4l.6 2.6 1.5.8 2.5-.8 2 3.4-1.9 1.8v1.8l1.9 1.8-2 3.5-2.5-.8-1.5.8-.6 2.6h-4l-.6-2.6-1.5-.8-2.5.8-2-3.5 1.9-1.8v-1.8L3.4 9l2-3.4 2.5.8 1.5-.8L10 3Z"/></svg>','','r11Settings','type="button" aria-label="设置" aria-haspopup="dialog" title="设置：连接与模型、权限、约定、偏好、资料"'):'')+
+     btn('fold','收起','close','r10DockClose','aria-label="收起国师"')+'</div></header>';
  }
  function localHeader({E,btn,icon,demo,name}) {
    return '<aside class="flDocketSide r9LocalAside"><div class="r9Marginalia"><span>案</span><small>01 / 作者</small></div>'+
@@ -135,8 +138,8 @@
      const head=document.createElement('header');head.className='flDecisionHead';
      head.innerHTML='<span class="flPhaseNo" aria-hidden="true"></span><div class="r9Lead"><small>议事往来</small><h3></h3><p></p></div><button type="button" class="r9Tools" aria-pressed="false">展开回执</button>';
      const el=ui.els,body=el.body;
-     const focus=document.createElement('section');focus.className='r10GoalFocus';
-     focus.innerHTML='<h3>本次目标</h3><p></p>';
+     const focus=document.createElement('details');focus.className='r10GoalFocus';
+     focus.innerHTML='<summary><strong>本次目标</strong><span class="r11GoalSnippet" aria-hidden="true"></span></summary><p></p>';
      // 仅附加目标、步骤与回执。输入、回复、审批按钮和会话归属仍由原面板管理。
      body.before(focus,block);body.prepend(head);
      const action=head.querySelector('.r9Tools');
@@ -149,7 +152,7 @@
        action.textContent=all?'收起回执':'展开回执';
        if(all)receipts.at(-1)?.scrollIntoView({block:'nearest',behavior:'instant'});
      };
-     n={el,block,head,focus,action,key:'',rowKey:'',first:null,bar:null,raf:0,seen:new WeakSet()};
+     n={el,block,head,focus,action,key:'',rowKey:'',first:null,bar:null,raf:0,seen:new WeakSet(),listeners:new AbortController()};
      const queue=()=>{
        if(!n.raf) n.raf=requestAnimationFrame(()=>{n.raf=0;if(panel.slot==='full-agent')paintCase(panel,ui);});
      };
@@ -191,7 +194,7 @@
        const all=[...el.log.querySelectorAll('details.tm-aa-think')];
        const open=all.length>0&&all.every(r=>r.open);
        n.action.setAttribute('aria-pressed',String(open));n.action.textContent=open?'收起回执':'展开回执';
-     });
+     },{signal:n.listeners.signal});
    }
    n.action.hidden=!receipts.length;
    syncTools();
@@ -202,8 +205,12 @@
    const text=stale?'上一卷的会话不会写入当前卷。新开对话后再交办。':goalText || '从当前卷开始。写下要改什么，以及应保留的范围。';
    const focusText=n.focus.querySelector('p');
    if (focusText.textContent!==text)focusText.textContent=text;
+   const focusSnippet=n.focus.querySelector('.r11GoalSnippet');
+   if (focusSnippet.textContent!==text)focusSnippet.textContent=text;
    const focusLabel=stale?'上一卷会话':ui._goal?'本次目标':goalText?'会话委托':'当前卷 · 还未交办';
-   const focusTitle=n.focus.querySelector('h3');if(focusTitle.textContent!==focusLabel)focusTitle.textContent=focusLabel;
+   const focusTitle=n.focus.querySelector('summary strong');if(focusTitle.textContent!==focusLabel)focusTitle.textContent=focusLabel;
+   n.focus.hidden=!stale&&!goalText;
+   n.block.hidden=phase==='compose'&&!ui._goal&&!el.log.children.length;
    // 暂停后继续、批准与补缺会在原对话保留同一份委托。只压缩重复展示，不改历史文本和发送记录。
    const original=ui._goal?.spec.request||first?.querySelector('.mu-text')?.textContent;
    let originalSeen=false;
@@ -246,5 +253,17 @@
      n.rowKey=key;
    }
  }
- global.TM.FolioLayout={overview,deskHeader,localHeader,paintCase};
+ function release(panel) {
+   const n=nodes.get(panel);
+   if(!n)return;
+   n.ob.disconnect();n.listeners.abort();if(n.raf)cancelAnimationFrame(n.raf);
+   for(const item of [n.first,n.bar])item?.removeAttribute('data-fl-dual');
+   for(const item of [n.block,n.focus,n.head,n.board])item?.remove();
+   for(const row of panel.querySelectorAll('[data-r9-echo]')){
+     row.removeAttribute('data-r9-echo');row.removeAttribute('data-r9-echo-open');row.querySelector('.r9EchoCtrl')?.remove();
+   }
+   for(const key of ['data-goal','data-fl-phase','data-fl-transcript'])panel.removeAttribute(key);
+   nodes.delete(panel);
+ }
+ global.TM.FolioLayout={overview,deskHeader,localHeader,paintCase,release};
 })(window);

@@ -19,7 +19,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   let cur = 0;
   let page = 0, pages = 1;
   let opened = false, closing = false, departed = false;
-  let openingRead = null;
+  let opening = null, openingRead = null;
   let prof = profile();
 
   // ---------- 字层：贴在纸上 ----------
@@ -111,8 +111,10 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       mark.textContent = v && m.status !== 'pending' ? v[1] : '';
       mark.hidden = !mark.textContent;
     } else {
-      hdrNote.textContent = '';
+      for (const n of [hdrFrom,hdrUrg,hdrType,hdrDate,hdrNote,subject,mark]) n.textContent = '';
       hdrNote.hidden = true;
+      replaceChildren(flow);
+      reply.value = '';
     }
     renderWho(m);
     layoutPages();
@@ -123,7 +125,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   // 奏者小牌：决断时要看的是谁上的折——职衔、人在哪、哪一党、忠不忠
   function renderWho(m) {
     whoBox.hidden = !m;
-    if (!m) return;
+    if (!m) { replaceChildren(whoBox); return; }
     const low = m.loyalty != null && m.loyalty < 34;
     replaceChildren(whoBox,
       faceDot('av', { name: m.from, portrait: m.portrait }, m.system ? null : onPerson),
@@ -208,7 +210,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     paintLine();
   }
   function renderOpeningNote(m,allow=true) {
-    const openingState = !allow || closing || departed ? null : game.docket.openingReadState?.(m.id);
+    const openingState = !allow || !opened || closing || departed ? null : game.docket.openingReadState?.(m.id,m);
     const openingTag = openingState==='held' ? '开卷具名原折 · 本位留中' :
       openingState==='read' ? '开卷具名原折 · 已阅未批' : openingState ? '开卷具名原折' : '';
     hdrNote.textContent = [openingTag,
@@ -224,7 +226,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   function openingReadSlip(m) {
     retireOpeningRead();
     if (!opened || closing || departed || !m) return null;
-    const state=game.docket.openingReadState?.(m.id);
+    const state=game.docket.openingReadState?.(m.id,m);
     const kind=state==='held'?'reopen':state==='read'?'held':'read';
     const token=game.docket.offerOpeningRead?.(m.id,m,kind);
     if (!token) return null;
@@ -376,13 +378,17 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     if (reply.value) game.docket.setDraft(m.id, reply.value);
     else game.docket.clearDraft(m.id);
   }
-  function reload(keepId) {
-    items = game.select.docket().sort((a, b) => ORDER.indexOf(a.group === 'done' ? 'done' : a.group) - ORDER.indexOf(b.group === 'done' ? 'done' : b.group));
-    for (const m of items) {
+  function readItems() {
+    const rows = game.select.docket().sort((a, b) => ORDER.indexOf(a.group === 'done' ? 'done' : a.group) - ORDER.indexOf(b.group === 'done' ? 'done' : b.group));
+    for (const m of rows) {
       if (m.status !== 'pending') continue;
       const d = game.docket.draft(m.id);
       if (d != null) m.reply = d;
     }
+    return rows;
+  }
+  function reload(keepId) {
+    items = readItems();
     const at = keepId ? items.findIndex((m) => m.id === keepId) : -1;
     cur = at >= 0 ? at : Math.min(cur, Math.max(0, items.length - 1));
     render();
@@ -402,25 +408,44 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   root.append(veil);
   const fade = (on) => new Promise((r) => { veil.classList.toggle('on', on); setTimeout(r, on ? 280 : 360); });
 
+  function cancelOpening(returnToDesk) {
+    if (!opening) return;
+    opening = null;
+    veil.classList.remove('on');
+    if (returnToDesk) onClose?.();
+  }
   async function open(id) {
-    if (opened) return;
-    prof = profile();
+    if (opened || opening || closing) return;
+    const first = opening = {};
     departed = false;
-    items = [];
-    await fade(true);
-    study.setMemorialPaper(PAPER);
-    study.setShot('memorial');
-    reload();
-    // 左手那摞是今日的折子：一件也没有时不摆（原先纸上写「百官无事启奏」，旁边仍堆着一摞）
-    study.setPropVisible?.('memorials', items.length > 0);
-    if (id) { const i = items.findIndex((m) => m.id === id); if (i >= 0) cur = i; }
-    else { const i = items.findIndex((m) => m.group === 'urgent' || m.group === 'pending'); cur = i >= 0 ? i : 0; }
-    await loadFonts({ 'TM-WenKai': items.map((m) => m.from + m.title + m.body + m.date).join('') + prof.docket.empty, 'TM-Xing': items.map((m) => m.reply).join('') + prof.docket.hint });
-    opened = true;
-    render();
-    fold.classList.add('on');
-    el.classList.add('on');
-    await fade(false);
+    try {
+      await fade(true);
+      if (opening !== first) return;
+      const prepared = readItems();
+      const d = profile().docket;
+      // Preparing fonts does not paint the paper or grant it any actions.
+      await loadFonts({ 'TM-WenKai': prepared.map((m) => m.from + m.title + m.body + m.date).join('') + d.empty,
+        'TM-Xing': prepared.map((m) => m.reply).join('') + d.hint });
+      if (opening !== first) return;
+      prof = profile();
+      items = readItems();
+      const i = id ? items.findIndex((m) => m.id === id) : items.findIndex((m) => m.group === 'urgent' || m.group === 'pending');
+      cur = i >= 0 ? i : 0;
+      page = 0;
+      slipHint = '';
+      opening = null;
+      study.setMemorialPaper(PAPER);
+      study.setShot('memorial');
+      // 左手那摞是今日的折子；无折就不摆。
+      study.setPropVisible?.('memorials', items.length > 0);
+      opened = true;
+      render();
+      fold.classList.add('on');
+      el.classList.add('on');
+      await fade(false);
+    } finally {
+      if (opening === first) cancelOpening(true);
+    }
   }
   async function close() {
     if (!opened || closing) return;
@@ -438,20 +463,34 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     study.setMemorialPaper(null);
     study.setPropVisible?.('memorials', true);
     study.setShot('desk');
-    onClose?.();
-    await fade(false);
+    const reveal = fade(false);
     closing = false;
+    onClose?.();
+    await reveal;
   }
 
   game.on('game:left', () => {
     departed = true;
+    cancelOpening(false);
     retireOpeningRead();
-    if (items[cur]) renderOpeningNote(items[cur],false);
-    paintLine();
+    items = [];
+    cur = page = 0;
+    slipHint = '';
+    render();
   });
-  game.on('game:entered', () => { departed = false; if (opened) { prof = profile(); reload(); } });
-  game.on('view:changed', () => { if (opened) { prof = profile(); reload(); } });
-  game.on('game:advanced', () => { if (opened) reload(); });
+  game.on('game:entered', () => {
+    departed = false;
+    cancelOpening(true);
+    if (opened && !closing) { prof = profile(); reload(); }
+  });
+  game.on('view:changed', () => {
+    cancelOpening(!departed);
+    if (opened && !closing && !departed) { prof = profile(); reload(); }
+  });
+  game.on('game:advanced', () => {
+    cancelOpening(!departed);
+    if (opened && !closing && !departed) reload();
+  });
 
   return { open, close, get opened() { return opened; } };
 }

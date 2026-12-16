@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const {createHash}=require('node:crypto');
 const ROOT = path.resolve(__dirname, '..');
 let A = 0;
 function assert(c, m) { if (!c) throw new Error('FAIL: ' + m); A++; console.log('  ✓ ' + m); }
@@ -14,7 +15,7 @@ function assert(c, m) { if (!c) throw new Error('FAIL: ' + m); A++; console.log(
 const dom = {};
 let _uid = 0;
 const ctx = {
-  console, Math, JSON, RegExp, Array, Object, String, Number, Boolean, parseInt, parseFloat, isNaN, isFinite, Date,
+  console, Math, JSON, RegExp, Array, Object, String, Number, Boolean, TextEncoder, parseInt, parseFloat, isNaN, isFinite, Date,
   GM: { turn: 5, memorials: [] },
   P: { conf: {} },
   _$: (id) => dom[id] || null,
@@ -169,6 +170,10 @@ assert(first&&mirror,'two painted offers refer to one original');
 assert(D.acknowledgeOpeningRead(first),'ordinary holder explicitly acknowledges once');
 assert(!D.acknowledgeOpeningRead(mirror)&&!D.acknowledgeOpeningRead(first)&&!offer(),'only one mark, even with a second same-case ticket');
 const read=ctx.GM.memorials[0]._namedOpeningRead;
+const originalEdition=source=>'sha256:'+createHash('sha256')
+  .update(JSON.stringify([source.title??'',source.subjectLine??'',source.content])).digest('hex');
+assert(read.edition===originalEdition(draft)&&!JSON.stringify(read).includes(draft.content),
+  'v2 receipt seals the exact title, subtitle and body without duplicating the paper');
 assert(read.actor===named.id&&read.id===draft.id&&read.campaign===ctx.GM._campaignId&&read.turn===ctx.GM.turn,'stored marker is tied to the original holder and action');
 const projection=JSON.parse(JSON.stringify(ctx.GM));delete projection.memorials[0]._namedOpeningRead;
 assert(JSON.stringify(projection)===beforeRead,'the marker does not add, change or deliver any old disposition, message or other book');
@@ -185,6 +190,8 @@ ctx.GM.memorials[0]._namedOpeningRead.actor=other.id;
 assert(readState()==='original'&&!offer(),'wrong owner stamp does not turn into a new writable receipt');
 
 assert(!D.offerOpeningRead(draft.id,{...shown(draft),body:'not displayed'}),'a ticket belongs to the actual displayed body');
+assert(D.openingReadState(draft.id,{...shown(draft),body:'a previous view'})===null,
+  'the paper label cannot certify a displayed projection of a different edition even before any gesture');
 
 // Directly exercise the original hold fields and original submit collector.
 const offerHold=()=>D.offerOpeningRead(draft.id,shown(ctx.GM.memorials[0]),'held');
@@ -280,6 +287,56 @@ for(const [label,alter] of [
  assert(JSON.stringify(history())==='{"readTurn":1}',label+' never turns into a verified longer history');
  assert(JSON.stringify(ctx.GM)===raw,'proof projection neither repairs nor rewrites the rejected histories');
 }
+// Coedited original and live rows still agree on appearance and ID, but the
+// previously saved witness is evidence of an older edition, not this paper.
+for(const [label,snapshot] of [['already read',savedRead],['held',heldWorld],['reopened',later]]) {
+  for(const field of ['title','subjectLine','content']) {
+    ctx.GM=JSON.parse(snapshot);
+    const value=draft[field], had=Object.hasOwn(draft,field);
+    try {
+      draft[field]=ctx.GM.memorials[0][field]=(value??'')+'（另一版）';
+      const edited=JSON.stringify(ctx.GM);
+      assert(history()===null&&!offer()&&!offerHold()&&!offerReopen(),
+        label+' / changed '+field+' cannot inherit private history or issue a stale edition action');
+      assert(JSON.stringify(ctx.GM)===edited,label+' / '+field+' leaves original hold, reply, and old proof byte-for-byte');
+    } finally { if(had) draft[field]=value; else delete draft[field]; }
+  }
+  ctx.GM=JSON.parse(snapshot);
+  const old=ctx.GM.memorials[0];
+  for(const key of ['_namedOpeningRead','_namedOpeningHold','_namedOpeningReopened']) {
+    if(old[key]){delete old[key].edition;old[key].schema=old[key].schema.replace('/2','/1');}
+  }
+  const previous=JSON.stringify(old);
+  assert(history()===null&&!offer()&&!offerHold()&&!offerReopen()&&JSON.stringify(old)===previous,
+    'unversioned '+label+' remains an ordinary paper: its saved flags are not promoted or rewritten');
+}
+for(const key of ['_namedOpeningRead','_namedOpeningHold','_namedOpeningReopened']) {
+  ctx.GM=JSON.parse(later);
+  ctx.GM.memorials[0][key].edition='sha256:'+'0'.repeat(64);
+  const visible=history();
+  assert(key==='_namedOpeningRead'?visible===null:JSON.stringify(visible)==='{"readTurn":1}',
+    'each later receipt must independently agree on version: '+key);
+}
+for(const [title,subtitle,body] of [
+  ['题','副题','甲'.repeat(400)+'🪶'], ['',undefined,'a'.repeat(51)], ['',undefined,'a'.repeat(60)],
+  ['𠀋',null,'同字\u0000原行\n第二行含生僻字 '],
+]) {
+  ctx.GM=JSON.parse(beforeRead);
+  const prior={...draft};
+  try {
+    Object.assign(ctx.GM.memorials[0],{title,subjectLine:subtitle,content:body});
+    Object.assign(draft,{title,subjectLine:subtitle,content:body});
+    assert(D.acknowledgeOpeningRead(offer())&&ctx.GM.memorials[0]._namedOpeningRead.edition===originalEdition(draft),
+      'receipt is standard SHA-256 across Unicode, padding and multiple-block paper');
+  } finally {
+    Object.assign(draft,prior);
+    if(!Object.hasOwn(prior,'subjectLine')) delete draft.subjectLine;
+  }
+}
+ctx.GM=JSON.parse(beforeRead);
+ctx.TextEncoder=undefined;
+assert(!offer()&&!ctx.GM.memorials[0]._namedOpeningRead,'missing edition capability never makes an unverified mark');
+ctx.TextEncoder=TextEncoder;
 ctx.GM=JSON.parse(heldWorld);
 assert(JSON.stringify(history())==='{"readTurn":1,"holdTurn":1}','an actual still-held paper has no invented future receipt');
 ctx._holdMemorial(draft.id);
@@ -349,7 +406,9 @@ async function checkDocketScreen(){
  };
  const prof={docket:{title:'折目',name:'折目',empty:'暂无',reply:'批语',hint:'写批语',sign:'{name}',signBare:'{name}',
    verdicts:[['approved','准','准批']],groups:{pending:'待批',held:'留中'}},channels:[],desk:'案头'};
- const screen=create({root,study:{onFrame(){},setMemorialPaper(){},setShot(){}},game,profile:()=>prof});
+ let deskReturns=0,papers=0;
+ const screen=create({root,study:{onFrame(){},setMemorialPaper(p){if(p)papers++;},setShot(){}},
+   game,profile:()=>prof,onClose(){deskReturns++;}});
  async function settle(promise){
   for(let i=0;i<5;i++){while(timers.length)timers.shift()();await new Promise(resolve=>setImmediate(resolve));}
   return promise;
@@ -363,7 +422,17 @@ async function checkDocketScreen(){
  assert(old&&caption()==='开卷具名原折','actual docket offered an explicit, separate read gesture');
  const closing=screen.close();old.props.onclick();
  assert(!button()&&!caption()&&readState()==='unread','close removes the real control immediately; its late callback does not mark');
- await settle(closing);await open();old=button();
+ // Release the real dark-close timer, then reopen while its reveal
+ // animation is still pending. No extra screen/view event may rescue it.
+ timers.shift()();
+ await Promise.resolve();
+ assert(!screen.opened&&deskReturns===1&&timers.length===1,'closing has returned the desk while its reveal animation is pending');
+ const quickly=screen.open(draft.id);
+ await settle(Promise.all([closing,quickly]));
+ assert(screen.opened&&button()&&caption()==='开卷具名原折','a quick ordinary reopen paints the new valid receipt without an external refresh');
+ old.props.onclick();
+ assert(readState()==='unread','the old click discarded by close cannot mark the reopened paper');
+ old=button();
  app.setViewAs(other.id);
  assert(!button()&&!caption(),'borrow resets the actual docket just before repaint');
  app.setViewAs(null);old.props.onclick();
@@ -403,5 +472,47 @@ async function checkDocketScreen(){
  assert(line().includes('回合收回'),'the original holder may read the still-verifiable witness');
  const closed=screen.close();assert(!line().includes('回合收回'),'private history disappears synchronously during close animation');
  await settle(closed);
+ const body=()=>tree(root).find(n=>n.tag==='div.flow').children.flatMap(n=>n.children).join('');
+ const paintCount=papers;
+ const expectedWorld=JSON.parse(beforeRead);
+ const profileBefore=ctx.P;
+ const heldFonts=()=>{
+   let release,called=false;
+   ctx.loadFonts=()=>{called=true;return new Promise(r=>{release=r;});};
+   return {wasCalled:()=>called,release:()=>{ctx.loadFonts=async()=>{};release();}};
+ };
+ let font=heldFonts();
+ const oldWorldOpen=screen.open(draft.id);
+ timers.shift()();
+ await Promise.resolve();
+ assert(font.wasCalled()&&!screen.opened&&papers===paintCount,'waiting for fonts has not staged the old sheet or granted its controls');
+ ctx.GM={...expectedWorld,_campaignId:'another-campaign',_timelineId:'tml_another_line',
+   memorials:[{...expectedWorld.memorials[0],title:'新局题名',content:'新局当前正文'}]};
+ ctx.P={...profileBefore,scenarios:[{...scene,memorials:[{...draft,title:'新局题名',content:'新局当前正文'}]}]};
+ ctx.bus.emit('game:left');ctx.bus.emit('game:entered');
+ font.release();
+ await settle(oldWorldOpen);
+ assert(!screen.opened&&!button()&&!caption()&&papers===paintCount&&!body().includes(draft.content),
+   'a previous font result cannot show or certify the older original in a new campaign with the same ID');
+ await open();
+ assert(screen.opened&&button()&&body()==='新局当前正文','fresh opening now paints and certifies only the replacement world paper');
+ await settle(screen.close());
+ font=heldFonts();
+ const oldViewOpen=screen.open(draft.id);
+ timers.shift()();await Promise.resolve();
+ assert(font.wasCalled(),'view change is exercised only after the prepared font request');
+ app.setViewAs(other.id);app.setViewAs(null);
+ font.release();
+ await settle(oldViewOpen);
+ assert(!screen.opened&&!button()&&!caption(),'borrowing and returning cannot resume an earlier opening operation');
+ font=heldFonts();
+ const changedPaperOpen=screen.open(draft.id);
+ timers.shift()();await Promise.resolve();
+ ctx.GM.memorials[0].content=ctx.P.scenarios[0].memorials[0].content='等字时正文已换';
+ font.release();
+ await settle(changedPaperOpen);
+ assert(screen.opened&&button()&&body()==='等字时正文已换','even without a lifecycle notice the final sheet is the reread live projection, not the font request copy');
+ await settle(screen.close());
+ ctx.P=profileBefore;
 }
 checkDocketScreen().then(()=>console.log('\nPASS · ' + A + ' assertions'),err=>{console.error(err);process.exitCode=1;});

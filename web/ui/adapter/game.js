@@ -268,8 +268,8 @@ const openingReadViews = new WeakMap();
 function ordinaryDocketView() { return perspective().previewing === false && !rehearse()?.partition?.(); }
 const docket = {
   namedOpeningOriginal(id) { return docket.openingReadState(id) !== null; },
-  openingReadState(id) {
-    return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id) ?? null : null;
+  openingReadState(id,displayed) {
+    return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id,displayed) ?? null : null;
   },
   openingReadHistory(id,displayed) {
     return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.history(id,displayed) ?? null : null;

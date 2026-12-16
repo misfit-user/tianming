@@ -3100,6 +3100,58 @@
     finally{ui._scopeBriefDispatch=false;}
     return true;
   }
+  // Recovery can only prepare a fresh request. Its old approval/checkpoint
+  // never moves to the new thread; the editor must validate the original scope.
+  function interruptedBriefText(record) {
+    var run=record.state?.run, events=record.events || [];
+    var first=run?.taskOrigin && events.find(function(e){return e.type==='user' && e.value?.workMessageId===run.taskOrigin;});
+    var text=first?.value?.input || run?.request;
+    return typeof text==='string' ? text.trim() : '';
+  }
+  function prepareInterruptedBrief(record) {
+    var snap=record.state, run=snap?.run, b=run?.workshopBrief, scope=_wsScope();
+    if (!_wsRailHost() || !ui._wsRestored || ui._wsReadOnly || !ui.draft || ui._recovery || snap?.goal ||
+        (snap?.phase!=='running' && snap?.phase!=='requesting') || !b || !record.meta || ui._wsExpected!==snap ||
+        ui._workSession?.meta.id!==record.meta?.id || record.meta.fileKey!==scope.key ||
+        (record.meta.projectId || snap.scope?.projectId || null)!==(scope.projectId || null) ||
+        !_wsMatches(snap) || !_wsPermissionMatches(run) || _loadPerm().mode!=='review' || ui.autonomy==='auto' || ui.planMode)
+      return null;
+    var roots=b.roots, binding=b.binding, handoff=global.TM.ScrollHandoff, world=ui.adapter.getScenario(), text=interruptedBriefText(record);
+    if (!text || !handoff?.inspect || typeof b.context!=='string' || !Array.isArray(roots) || new Set(roots).size!==roots.length ||
+        !Array.isArray(binding?.allowedDraftRoots) || roots.some(function(r){return !binding.allowedDraftRoots.includes(r);}) ||
+        (b.mode==='review' ? roots.length || binding.allowedDraftRoots.length : b.mode!=='orchestrate' || !roots.length || deskRoots(ui.allowedCollections,roots).length!==roots.length)) return null;
+    var original=handoff.inspect(world,binding.path), saved=binding.record, owner=original?.owner;
+    if (!original || (owner ? !owner.unique || !saved?.disambiguated || saved.path!==owner.path || saved.idKey!==owner.idKey || saved.id!==owner.id : saved!==null)) return null;
+    var names=roots.map(function(r){return handoff.inspect(world,r)?.label;});
+    if (names.some(function(name){return !name;}) || !deskExact(b) || !deskManuscript(b,roots)) return null;
+    var lease=ui.adapter.captureLease?.();
+    if (!lease || !ui.adapter.isLeaseCurrent(lease,true)) return null;
+    var label=(text.startsWith(DESK_BRIEF) ? text.slice(DESK_BRIEF.length).split('\n')[0].trim() : '') || original.label;
+    var next={mode:b.mode, roots:roots.slice(), binding:binding, context:b.context, lease:lease,
+      label:String(label).slice(0,115), scopeNames:names.length ? names.join('、') : '只读',
+      text:text.startsWith(DESK_BRIEF) ? text : DESK_BRIEF+label+'\n'+text};
+    if (b.exactFields!=null) next.exactFields=b.exactFields;
+    if (b.manuscriptPath!=null) next.manuscriptPath=b.manuscriptPath;
+    return next;
+  }
+  function interruptedBriefChanged() {
+    return _wsRailMessage('原案卷、字段或共审权限已变化，或记录没有完整范围。原会话仍保留；请从校验或正文的原条目重新交办。',false);
+  }
+  function bindInterruptedRedo(button,record) {
+    var scoped=!!record.state?.run?.workshopBrief || interruptedBriefText(record).startsWith(DESK_BRIEF);
+    button.textContent=scoped?'按原范围重开交办':'在新对话准备重做';
+    button.addEventListener('click',function(){
+      if (ui.running || !ui._wsRestored || ui._sessionSwitch) return;
+      if (scoped) return _wsRailAction('new',null,null,record);
+      var lastUser=(record.events || []).slice().reverse().find(function(e){return e.type==='user';});
+      // An older archive may have lost the envelope; never turn a marked
+      // handoff into an ordinary unscoped request.
+      var input=lastUser?.value?.input;
+      if (typeof input==='string' && input.trim().startsWith(DESK_BRIEF)) return interruptedBriefChanged();
+      newConversation();
+      if (typeof input==='string' && input.trim()) askGuoshi(input,{run:false,status:'原话已填到新对话。尚未发送。'});
+    });
+  }
   function unapprovedDeskRoute() {
     if(!ui._scopeBriefDispatch&&!(ui._resumeNext&&ui._recovery?.workshopBrief)&&(ui._deskBrief||ui.els?.req?.value?.trim().startsWith(DESK_BRIEF))){
       setStatus('请用输入框的发送来确认这条工坊交办，或先移除它的范围。');return true;
@@ -3185,13 +3237,15 @@
   function _wsProjectHints(record) {
     return { key: record.meta.fileKey, projectId: record.meta.projectId || record.state && record.state.scope && record.state.scope.projectId || null };
   }
-  async function _wsRailAction(kind, id, approved) {
+  async function _wsRailAction(kind, id, approved, redo) {
     var app = _wsRailHost();
     if (!app) return false;
     if (_wsRailBusy()) return _wsRailMessage('请先停止国师、等附件读完，或等当前切换结束。未切换。',true);
     if (kind==='select' && (id===ui._sessId || id===ui._wsViewingId)) { _railClose(true); return true; }
     if (approved && !_wsRailSame(approved.source))
       return _wsRailMessage('当前编辑或会话已变化，请重新选择。未切换。',true);
+    var redoRecord=kind==='new' && (approved ? approved.redoRecord : redo);
+    if (redoRecord && !prepareInterruptedBrief(redoRecord)) return interruptedBriefChanged();
     var source = _wsRailCapture(), token = {}, record = null, target = null;
     var actualSwitch = false, save = false;
     ui._sessionSwitch = token; ui.els.req.readOnly=true; _syncEmpty();
@@ -3223,12 +3277,12 @@
       if ((actualSwitch || kind==='fork') && host.blocked) return _wsRailMessage(host.blocked,true);
       save = actualSwitch && host.dirty || kind==='fork' && (host.dirty || !source.scope.projectId);
       var pending=_wsRailPending(source);
-      var destination=actualSwitch?'打开「'+target.name+'」':kind==='new'?'新开对话':kind==='fork'?'建立独立分支':
+      var destination=actualSwitch?'打开「'+target.name+'」':kind==='new'?(redoRecord?'新开对话并带入原交办':'新开对话'):kind==='fork'?'建立独立分支':
         cross||record.legacy?'查看归档（只读）':'打开所选会话';
       var proofKey=JSON.stringify([id || null, actualSwitch && target.id, actualSwitch && target.revision,
         actualSwitch && target.worldHash, record && record.meta && record.meta.rev]);
       if ((save || pending) && (!approved || approved.key!==proofKey || approved.save!==save)) {
-        return _wsRailConfirm({kind:kind,id:id,source:source,key:proofKey,save:save,message:
+        return _wsRailConfirm({kind:kind,id:id,source:source,key:proofKey,save:save,redoRecord:redoRecord,message:
           (save?'本卷正文未入库。先确认保存本卷，再':'')+destination+'。'+
           (pending?'当前未发送的输入、附件和待审选择会留在原会话，不会发送或应用。':'不会发送或应用。')});
       }
@@ -3242,14 +3296,22 @@
       }
       if (ui._sessionSwitch!==token || !_wsRailSame(source)) return _wsRailMessage('当前工作已变化，未切换。',true);
       if (kind==='new') {
-        var a = ui._workSession;
+        var a = ui._workSession, nextBrief=null;
+        if (redoRecord && (!await app.verifyAuthoringSessionHead() || !_wsRailSame(source) || ui._sessionSwitch!==token ||
+            !prepareInterruptedBrief(redoRecord))) return interruptedBriefChanged();
         await _WS.setActive(source.scope.key,null);
-        if (!_wsRailSame(source) || ui._sessionSwitch!==token) {
+        if (!_wsRailSame(source) || ui._sessionSwitch!==token || redoRecord && !(nextBrief=prepareInterruptedBrief(redoRecord))) {
           if (a) await _WS.setActive(source.scope.key,a.meta.id);
-          return _wsRailMessage('当前工作已变化，未另开会话。',true);
+          return redoRecord ? interruptedBriefChanged() : _wsRailMessage('当前工作已变化，未另开会话。',true);
         }
         newConversation(token);
-        _railClose(false); ui.els.req.focus({preventScroll:true}); return true;
+        _railClose(false);
+        if (nextBrief) {
+          _wsEndSwitch(token);
+          if (!stageEditorBrief(nextBrief)) return interruptedBriefChanged();
+          setStatus('已在新对话带入原交办和核对后的范围。旧会话仍保留，未发送或应用。');
+        } else ui.els.req.focus({preventScroll:true});
+        return true;
       }
       if (kind==='fork') {
         if (!await app.verifyAuthoringSessionHead() || !_wsRailSame(source))
@@ -3793,13 +3855,7 @@
             _recoveryButtons(ui.els.summary, ui._lastErr);
           } else if (!finished && bindDraft && !ui._recovery && inFlight) {
             var fresh = document.createElement('button'); fresh.type = 'button'; fresh.className = 'ec-restart';
-            fresh.textContent = '在新对话准备重做';
-            fresh.addEventListener('click', function () {
-              if (ui.running || !ui._wsRestored) return;
-              var lastUser = (record.events || []).slice().reverse().find(function (e) { return e.type === 'user'; });
-              newConversation();
-              if (lastUser && lastUser.value && lastUser.value.input) askGuoshi(lastUser.value.input, { run: false, status: '原话已填到新对话。尚未发送。' });
-            });
+            bindInterruptedRedo(fresh,record);
             ui.els.summary.appendChild(fresh);
           } else if (!finished && ui._recovery && ui._goal) {
             var actions = { goalPaused: ['resume', '继续目标'], goalPlan: ['approve', '批准目标计划'], goalMissing: ['repair', '批准补缺'] };

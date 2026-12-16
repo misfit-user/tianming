@@ -5,11 +5,14 @@
 const assert = require('assert/strict'), fs = require('fs'), path = require('path'), vm = require('vm'), acorn = require('acorn');
 const source = fs.readFileSync(path.join(__dirname, '../preview/scenario-editor-reset-app.js'), 'utf8');
 const nodes = acorn.parse(source, { ecmaVersion: 'latest' }).body[0].expression.callee.body.body;
-const names = ['clone', 'stableString', 'uniqueId', 'beginEditorDocument', 'captureDocumentLease', 'isDocumentLeaseCurrent', 'recordHistory', 'pushHistoryLog', 'resetEditTimeline', 'commitScenarioEdit', 'applyImportedScenario', 'buildProjectSnapshot', 'saveProjectSnapshot', 'loadProjectSnapshot'];
-const extracted = nodes.filter(n => n.type === 'FunctionDeclaration' && names.includes(n.id.name) || n.type === 'VariableDeclaration' && n.declarations.some(d => d.id.name === 'editorDocument'));
+// Include the real save finalizer, cancellation and copy helpers used by both views.
+const names = ['finishProjectSave', 'checkScrollAction', 'pendingMatches', 'detachScenario',
+  'copyScenarioNode', 'isObject', 'clone', 'stableString', 'uniqueId', 'beginEditorDocument', 'captureDocumentLease', 'isDocumentLeaseCurrent', 'recordHistory', 'pushHistoryLog', 'resetEditTimeline', 'commitScenarioEdit', 'applyImportedScenario', 'buildProjectSnapshot', 'saveProjectSnapshot', 'loadProjectSnapshot'];
+const extracted = nodes.filter(n => n.type === 'FunctionDeclaration' && names.includes(n.id.name) || n.type === 'VariableDeclaration' && n.declarations.some(d => ['editorDocument', 'scrollView', 'pendingScrollReceipt', 'draftWriteGeneration', 'draftWriteTimer'].includes(d.id.name)));
 assert.equal(extracted.filter(n => n.type === 'FunctionDeclaration').length, names.length, 'actual host functions are present');
 function fixture() {
-  const bodies = new Map(), pending = {}, c = { console, Math, Date, JSON, Promise, Object,
+  const bodies = new Map(), pending = {}, cancelledTimers=[], c = { console, Math, Date, JSON, Promise, Object,
+    clearTimeout: timer => cancelledTimers.push(timer),
     state: { scenario: { id: 'A', name: '同名', fiscalConfig: { treasury: 100 } }, original: { id: 'A', name: '同名', fiscalConfig: { treasury: 100 } }, projectLibrary: [], modules: [{ id: 'opening', topLevelKeys: ['name'] }], selectedModuleId: 'opening', selectedField: 'name', history: [], undoStack: [], redoStack: [], drafts: [{ text: '草稿保留' }] },
     DATA: {}, AI_REFERENCES_PERSIST_MAX: 20, projectStats: () => ({}), compactProjectMeta: s => ({ id: s.id, name: s.name }),
     putProjectBody: async s => { bodies.set(s.id, JSON.parse(JSON.stringify(s))); if (pending.write) await pending.write; return true; },
@@ -18,7 +21,7 @@ function fixture() {
     findModule: () => ({ id: 'opening', topLevelKeys: ['name'] }), moduleHomeForField: () => 'opening' };
   for (const k of ['absorbOrphanScenarioKeys', 'ensureModulesPopulated', 'writeStoredDraft', 'writeProjectLibrary', 'renderWorkspaceMeta', 'renderEditHistory', 'renderReleaseNotes', 'renderProjectLibrary', 'renderDiffInspector', 'renderAll', 'setStatus', 'markAgentTouched']) c[k] = () => {};
   vm.createContext(c); vm.runInContext(extracted.map(n => source.slice(n.start, n.end)).join('\n'), c, { filename: 'actual-host-excerpts.js' });
-  c.resetEditTimeline(); return { c, bodies, pending };
+  c.resetEditTimeline(); return { c, bodies, pending, cancelledTimers };
 }
 let pass = 0, fail = 0;
 async function test(name, fn) { try { await fn(); pass++; console.log('PASS ' + name); } catch (e) { fail++; console.error('FAIL ' + name + '\n' + e.stack); } }
@@ -33,6 +36,13 @@ async function test(name, fn) { try { await fn(); pass++; console.log('PASS ' + 
     const { c } = fixture(), lease = c.captureDocumentLease(), draft = c.clone(c.state.scenario);
     c.applyImportedScenario({ id: 'A', name: '同名', fiscalConfig: { treasury: 777 } }, '另一个加载'); const before = JSON.stringify(c.state.scenario);
     assert.throws(() => c.commitScenarioEdit(draft, '旧草稿', lease), e => e.code === 'editor-document-changed'); assert.equal(JSON.stringify(c.state.scenario), before); assert.equal(c.state.currentProjectId, null);
+  });
+  await test('changing document invalidates existing scheduled draft without writing it', () => {
+    const { c, cancelledTimers } = fixture(); const oldGeneration = c.draftWriteGeneration;
+    c.draftWriteTimer = 930;
+    c.applyImportedScenario({name:'换卷'}, '另一个加载');
+    assert.equal(c.draftWriteGeneration, oldGeneration + 1);
+    assert.deepEqual(cancelledTimers,[930]);
   });
   await test('ordinary first save retains lease; explicit save-as copy starts another document', async () => {
     const { c } = fixture(), lease = c.captureDocumentLease(); const first = await c.saveProjectSnapshot('A');
@@ -63,6 +73,14 @@ async function test(name, fn) { try { await fn(); pass++; console.log('PASS ' + 
     const { c, bodies, pending } = fixture(); bodies.set('A', { id: 'A', scenario: { name: 'A' } }); let release; pending.A = new Promise(r => { release = r; });
     const first = c.loadProjectSnapshot('A'); c.applyImportedScenario({ name: 'B' }, 'B'); const lease = c.captureDocumentLease(); release(); assert.equal(await first, null);
     assert.equal(await c.loadProjectSnapshot('missing'), null); assert.equal(c.state.scenario.name, 'B'); assert(c.isDocumentLeaseCurrent(lease));
+  });
+  await test('cancelled save or read cannot claim the document or publish stale content', async () => {
+    const { c, bodies } = fixture(), lease = c.captureDocumentLease(), before = JSON.stringify(c.state);
+    bodies.set('late', { id: 'late', scenario: { name: 'late' } });
+    const cancelled = { scrollReceipt: true, signal: { aborted: true } };
+    await assert.rejects(c.saveProjectSnapshot('A', cancelled), e => e.code === 'project-cancelled');
+    await assert.rejects(c.loadProjectSnapshot('late', cancelled), e => e.code === 'project-cancelled');
+    assert.equal(bodies.size, 1); assert.equal(JSON.stringify(c.state), before); assert(c.isDocumentLeaseCurrent(lease));
   });
   console.log(JSON.stringify({ pass, fail, skip: 0, waived: 0 })); process.exitCode = fail ? 1 : 0;
 })();

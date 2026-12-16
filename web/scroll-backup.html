@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>轻量备份 · 天命剧本工坊</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="preview/scroll-backup.css?v=20261215-r7">
+</head>
+<body>
+<header><div><span class="seal">天命</span><span>剧本工坊</span></div><a href="preview/scenario-editor-reset-preview.html?tmWorkshop=scroll">返回工坊</a></header>
+<main>
+  <div class="title"><div><small>本机案卷库 / 只读副本</small><h1>轻量备份</h1>
+    <p>不打开编辑器。下载的是已入库的正文，不含未入库的改动和编辑记录。</p></div>
+    <ol class="trail" aria-label="备份流程"><li><b>一</b> 选卷</li><li><b>二</b> 核对修订</li><li><b>三</b> 下载</li></ol>
+  </div>
+  <div class="archiveSpread">
+    <section class="archiveList" aria-label="本机案卷">
+      <div class="bar"><h2>本机案卷 <span id="count"></span></h2><button id="reload" type="button">重新查找</button></div>
+      <div id="hint" role="status" aria-live="polite">正在读取本机索引…</div>
+      <div id="list"></div>
+    </section>
+    <div class="archiveReceipt">
+      <section aria-label="核对回执">
+        <h2 class="receiptTitle">核对回执</h2>
+        <p class="receiptEmpty">选择一份案卷后，这里会显示核对结果与下载入口。</p>
+        <div id="card" hidden>
+          <div id="reading" hidden><p>正在读取本机正文、核对修订与摘要。大卷需要稍等片刻。</p><button id="cancel" type="button">停止核对</button></div>
+          <div id="ok" hidden>
+            <h3 id="title"></h3>
+            <p id="revision"></p>
+            <details><summary>查看案卷编号与校验摘要</summary><code id="identity"></code><code id="digest"></code></details>
+            <div class="actions"><button id="release" type="button">收起结果</button><button id="save" type="button">下载剧本文件</button></div>
+            <p id="outcome" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <p class="note">其他标签页的后续修改不会进入这份副本。如有变动，请重新核对后再下载。</p>
+      </section>
+      <aside><details><summary>找不到案卷？</summary>
+        <p>请用保存时的浏览器、用户资料和本机端口。只保存过自动草稿，请回原工坊打开。旧卷若无可核验的摘要，请在工坊核对后另存。</p>
+        <p>大卷建议一次只开一页。如内存不足，先关闭其他工坊标签页，再回这里选卷。</p>
+      </details></aside>
+    </div>
+  </div>
+</main>
+<noscript>请启用本地脚本后打开。不会上传案卷。</noscript>
+<script src="tm-start-contracts.js?v=20260928-release1353"></script>
+<script src="tm-start-compiler.js?v=20260928-release1353"></script>
+<script src="tm-project-assets.js?v=20261215-p24"></script>
+<script src="tm-file-export.js?v=20260928-release1353"></script>
+<script src="preview/scroll-backup.js?v=20261215-p24"></script>
+</body>
+</html>

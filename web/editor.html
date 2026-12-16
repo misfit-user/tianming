@@ -654,7 +654,7 @@
       <div class="sidebar-group-title">行政与地图</div>
       <div class="sidebar-item" data-panel="administration">行政区划 <span class="badge" id="badge-administration">0</span></div>
       <div class="sidebar-item" data-panel="mapSystem">地图系统 <span class="badge">🗺️</span></div>
-      <div class="sidebar-item" id="map-editor-link" style="cursor:pointer;" onclick="window.open('map-editor.html', '_blank')">地图编辑器 <span class="badge">🗺️</span></div>
+      <div class="sidebar-item" id="map-editor-link" style="cursor:pointer;" onclick="window.toggleMapEditor()">著卷 · 舆图 <span class="badge">图</span></div>
       <div class="sidebar-group-title">工具</div>
       <div class="sidebar-item" onclick="toggleEditorPreview()" style="cursor:pointer;">实时预览 <span class="badge">👁</span></div>
     </div>
@@ -1942,9 +1942,9 @@
         <div style="margin-bottom: 20px; padding: 16px; background: linear-gradient(135deg, #2a2a35 0%, #1a1a25 100%); border-radius: 8px; border: 2px solid #c9a96e;">
           <div style="color: #c9a96e; font-size: 15px; margin-bottom: 10px; font-weight: bold;">🗺️ 地图编辑器</div>
           <div style="font-size: 12px; color: #9a9590; line-height: 1.6; margin-bottom: 10px;">
-            完整地图编辑器为独立页面（map-editor.html）·支持多朝代 timeline、polygon 拆分 / 合并、底图参考、字注、GeoJSON / Shapefile 导入·导出 JSON 后可从此处导入剧本。
+            舆图已并入著卷，随剧本一同保存。这里的旧稿会留在原页，如需迁移，请先导出整卷。
           </div>
-          <button class="btn" onclick="window.open('map-editor.html', '_blank')" style="width: 100%; background: #ffd700; color: #1a1a1a; font-weight: 600;">🚀 打开地图编辑器</button>
+          <button class="btn" onclick="window.toggleMapEditor()" style="width:100%">前往著卷 · 舆图</button>
         </div>
 
         <div style="margin-bottom: 20px; padding: 12px; background: #2a2a35; border-radius: 6px; color: #9a9590; font-size: 13px; line-height: 1.8;">
@@ -2732,18 +2732,22 @@
   <script src="tm-authoring-extensions.js?v=20260928-release1353" defer=""></script>
   <script src="tm-ai-request-options.js?v=20260928-release1353" defer=""></script>
   <script src="editor-authoring-agent-provider.js?v=20260928-release1353" defer=""></script>
-  <script src="editor-authoring-agent.js?v=20260928-release1353" defer=""></script>
+  <script src="editor-authoring-agent.js?v=workshop-p24-r5" defer=""></script>
   <script src="editor-authoring-agent-ledger.js?v=20260928-release1353" defer=""></script>
   <script src="editor-authoring-agent-web.js?v=20260928-release1353" defer=""></script>
   <!-- 第十八拆(20260706)：ui 巨石→icons(前)+origin+render(后)·装载序 icons→origin→render·契约见 lint-split-contracts -->
   <script src="editor-authoring-agent-ui-icons.js?v=20260928-release1353" defer=""></script>
-  <script src="editor-authoring-agent-ui.js?v=20260928-release1353" defer=""></script>
-  <script src="editor-authoring-agent-ui-render.js?v=20260928-release1353" defer=""></script>
-  <!-- editor-map.js archived 2026-05-06·new editor at web/map-editor.html -->
+  <script src="editor-authoring-agent-ui.js?v=workshop-p24-r5" defer=""></script>
+  <script src="editor-authoring-agent-ui-render.js?v=workshop-p24-r5" defer=""></script>
+  <!-- 历史页不替换未导出的旧稿，只引导到当前剧本工坊。 -->
   <script>
-    // legacy stub·old embedded editor archived·redirect to new editor
-    window.toggleMapEditor = function(){ window.open('map-editor.html', '_blank'); };
-    window.importMapFromEditor = function(){ alert('旧编辑器已停用·请使用新地图编辑器 (web/map-editor.html)·导出 JSON 后从此处导入剧本·'); };
+    window.toggleMapEditor = function() {
+      if (!confirm('当前旧稿会留在此页，不会被替换。新页打开著卷内的舆图，不会自动带入旧稿。\n若要继续编辑此旧稿，请先取消并导出整卷，再去著卷导入。\n\n仍要前往著卷吗？')) return;
+      var next = window.open('preview/scenario-editor-reset-preview.html?tmWorkshop=scroll&tmAtlas=1&from=legacy', '_blank');
+      if (!next) return alert('未能打开新页，原稿仍在此处。请允许本次打开窗口。');
+      try { next.opener = null; } catch (_) {}
+    };
+    window.importMapFromEditor = window.toggleMapEditor;
   </script>
   <script src="editor-administration.js" defer=""></script>
   <!-- 官方剧本 -->

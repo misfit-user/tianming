@@ -1,0 +1,530 @@
+/* 天命 · 案牍 | only the book shadow root. No hidden controls, pseudo-data or UI labels in drawings. */
+:host {
+ --i:#2e1e15;--iv:#fff4d8;--g:#d5b376;--gh:#f5d795;--l:#d4b57665;--red:#972d20;--vermilion:var(--red);--verm:var(--red);
+ --ink:#39281e;--ink-soft:#515c54;--editor-ink:#2c1b12;--soft-ink:#4f5a55;--grey:#585b4f;--line:#7b785d55;--paper-edge:#a89468;
+ --pine:#784829;--seal:#ac3926;--silk:#f3e9cf;--leaf:#faf5e6;--edge:#c8ac70;--pale:#f8e4ae;
+ --paper:linear-gradient(112deg,#fcf7eb,#f8f1df 78%,#f1e7d0);
+ --shade:linear-gradient(124deg,#3d2a1b,#342214 76%,#37291d);
+ --loom:url("img/r6/loom.svg");--mist:url("img/r6/mist.svg");
+ --study:url("img/r6/study.svg");--sprig:url("img/r6/leaf.svg");--river:url("img/r6/river.svg");
+ --top:72px;
+}
+/* The register, not the entity name, picks the illustration. */
+#sheet {--picture:url("img/r6/books.svg");--sky:#73563f;--night:#3e2c1d;
+ background:linear-gradient(110deg,#321f15,#2d1a12 42%,#1d110b); text-rendering:optimizeLegibility;}
+#sheet[data-part="1"] {--picture:url("img/r6/brush.svg");--sky:#6e533d;--night:#3e2f22;}
+#sheet[data-part="2"] {--picture:url("img/r6/flag.svg");--sky:#885f42;--night:#462c29;}
+#sheet[data-part="3"] {--picture:url("img/r6/hall.svg");--sky:#7a583d;--night:#423033;}
+#sheet[data-part="4"] {--picture:var(--river);--sky:#83735a;--night:#3e2715;}
+#sheet[data-part="5"] {--picture:url("img/r6/abacus.svg");--sky:#8b713f;--night:#2e3e34;}
+#sheet[data-part="6"] {--picture:url("img/r6/drum.svg");--sky:#815449;--night:#402532;}
+#sheet[data-part="7"] {--picture:url("img/r6/annals.svg");--sky:#67566e;--night:#483627;}
+#sheet[data-part="8"] {--picture:url("img/r6/stars.svg");--sky:#7b593d;--night:#3d2816;}
+#sheet[data-genre="families"] {--picture:url("img/r6/plum.svg");--sky:#a17162;--night:#563737;}
+#sheet[data-genre="items"] {--picture:url("img/r6/seal.svg");--sky:#775941;--night:#37281b;}
+#sheet:is([data-genre="relations"],[data-genre="factionRelations"]) {--picture:url("img/r6/knot.svg");--night:#45313e;--sky:#846662;}
+#sheet[data-genre="parties"] {--picture:url("img/r6/brush.svg");--night:#443325;--sky:#7e6e48;}
+#sheet[data-genre="classes"] {--picture:url("img/r6/books.svg");--night:#433225;--sky:#755840;}
+#sheet[data-genre="adminHierarchy"] {--picture:var(--river);--night:#382617;--sky:#755841;}
+#sheet[data-genre="timeline"] {--picture:url("img/r6/stars.svg");--night:#443326;--sky:#69516c;}
+#sheet * {scrollbar-color:#8d845e7d transparent;}
+#sheet :is(#bar,#chapters,#adviser,#mobile,.modalTitle) {--ring:#ffe2a0;}
+#sheet :is(button,select,input,textarea,summary,[tabindex]):focus-visible,
+#sheet #work .fields .field :is(input,select,textarea,.linkPick,.linkSuggest):focus-visible {outline:2px solid var(--ring,#803616);outline-offset:1px;}
+#sheet button:focus-visible {z-index:1;}
+#sheet .skip:focus {z-index:100;inset:calc(var(--top) + 6px) auto auto 50%;transform:translateX(-50%);white-space:nowrap;min-height:44px;padding:8px 14px;background:#fff6dc;color:#5b2e18;
+ border:1px solid #72532c;box-shadow:0 3px 9px #1d130a99;--ring:#ffdb84;}
+#sheet :is(.tabStrip,.tabs,#rows,.navItems,.gsScroll,.deskBody) button:focus-visible {outline-offset:-3px;}
+#sheet button:disabled {opacity:.51;}
+#sheet .seal,#sheet .stamp,.atSeal {border:1px solid #dd825b;box-shadow:0 2px 3px #110b0640,inset 0 0 0 2px #ac3527,inset 0 0 0 3px #f7c48f; background:linear-gradient(120deg,#c1472d,#942a22);color:#fff0d4;}
+#sheet .vermilion,#atlasStudio button.atSave,#atlasStudio button.atAccept,#sheet .gsTrial .gsTry {
+ color:#fff7de;background:linear-gradient(170deg,#b84932,#992d20);border:1px solid #c5824e;border-radius:2px;
+ box-shadow:inset 0 0 0 2px #952b21,inset 0 0 0 3px #f5ca8f70,0 1px 3px #4c150e29; font-weight:600;
+}
+#sheet .inkBtn {color:#492f19;border:1px solid #8e7c60;background:linear-gradient(150deg,#fffaf0,#edf1df);box-shadow:inset 0 0 0 2px #fff7e6;}
+#sheet .inkBtn:hover:not(:disabled) {border-color:var(--pine);background:#f0ebe0;filter:none;}
+/* 装帧与扉签 */
+#bar,#atlasStudio #atlasTop {
+ background:linear-gradient(102deg,#492c1fed,#372319ee 39%,#24160ef0),var(--loom),var(--shade);
+ border-bottom:1px solid var(--edge); box-shadow:inset 0 -3px #21130b,inset 0 -4px #d1b16d76,0 2px 5px #0002;
+}
+#bar .brand h1 {color:#ffefc8;letter-spacing:.12em;text-shadow:0 2px 2px #170f08;}
+#bar .switch {color:#fff5db;}
+#bar .switch b {font-weight:650;letter-spacing:.045em;}
+#bar .switch small,#bar .saveState {color:#ddd9ba;}
+#bar button:hover:not(:disabled,.vermilion) {background-color:#cebd8d24;}
+#bar .plain {color:#f5e7cb;font-weight:500;}
+#bar .plain svg {color:#edc57c;}
+#bar .plain[data-act=save] {color:#e2d9c4;}
+#bar .plain[data-act=save] svg {color:#ccbea8;}
+#bar .aiOpen,#sheet #mobile [data-act=showAI] {background:linear-gradient(120deg,#704733,#4c2d20);border:1px solid #c5aa74;color:#ffe4a3;box-shadow:inset 0 0 0 2px #5a3627;}
+#sheet #mobile [data-act=showAI] svg {color:#ffdf9f;}
+#chapters {background:linear-gradient(#432b1edb,#27170ef2 86%),var(--loom),#362319;
+ border-right:1px solid #bd9b6470;box-shadow:inset -3px 0 #20140b90;}
+#chapters .navName {font:500 14px/1.6 var(--kai);color:#e7c787;}
+#chapters .navName i {background:#cfb17873;}
+#chapters .navItems button {font-weight:550;letter-spacing:.04em;gap:10px;padding-inline:clamp(14px,1.48vw,28px) 15px;color:#f1e7c9; border-bottom:1px solid #f8d4901f;}
+#chapters .navItems button svg {color:#dec285;flex:none;}
+#chapters .folioNo {margin-left:auto;flex:none; font:500 13px/1.4 var(--kai);opacity:.72;color:#efd39b;}
+#chapters .navItems .chosen {background:linear-gradient(110deg,#9e3828f2,#852c22e8),var(--loom),#992b20;
+ border-block:1px solid #c89258;box-shadow:inset 0 0 0 3px #8b3124,inset 0 0 0 4px #f1be778a,0 2px 5px #140e0960;color:#fff7e2;}
+#chapters .chosen .folioNo {color:#fff0bf;opacity:1;}
+#chapters .chosen:after {right:2px;transform:none;clip-path:polygon(100% 0,100% 100%,0 50%);width:8px;height:16px;}
+#chapters .navBottom button {color:#e7d7b2;}
+#chapters .navBottom button:hover {color:#fff1c9;background:#d5c39711;}
+@media(min-width:796px) and (max-width:1290px){#chapters .folioNo{display:none;}}
+@media(min-width:796px){
+ #desk {padding-block:12px 16px;padding-right:14px;gap:13px;}
+ #chapters {margin-block:-12px -16px;padding-block:21px 14px;}
+}
+@media(min-width:1291px){
+ :host {--a:clamp(164px,12.25vw,197px);--b:clamp(214px,15.8vw,265px);--c:clamp(337px,24vw,403px);}
+}
+@media(max-height:805px){#chapters {padding-block:10px;}}
+/* 卷内名册、鱼尾和页边 */
+#sheet #book {border-color:#ac9566;box-shadow:0 2px #675641,0 4px #e0cc98,0 5px #322c21,0 6px #a89161,0 12px 22px #130c0770;}
+#sheet #catalog {
+ border-color:#988763; background:linear-gradient(90deg,#e5dcc1,#f1ebd7 8%,#ece4cc 92%,#d7cdb0 98%,#bda980);
+ box-shadow:inset 4px 0 #89775d8f,inset 6px 0 #fff8df8a;
+}
+#catalog .listHeading {padding-block:0 9px;border-bottom:3px double #b8a477;}
+#catalog .listHeading h2 {display:flex;align-items:center;gap:8px;color:#453426;}
+#catalog .listHeading h2:before,#sheet .fieldGroup:before,#modal .shelfHeading:before {
+ content:""; flex:none;width:9px;height:16px;display:inline-block;vertical-align:middle;background:#983d2a;
+ clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%);
+}
+#catalog .listHeading small,#rows .rowTxt small {font-variant-numeric:tabular-nums;color:#565b4d;}
+#catalog .listHeading .mini {color:#faf1d5;background:#523c2a;border:1px solid #59402b;box-shadow:inset 0 0 0 2px #60432b,inset 0 0 0 3px #ddc78099;}
+#catalog #bucket,#catalog .finder,#modal .finder {border:1px solid #8b9079; background-color:#fcf9ed;}
+#sheet #catalog #bucket,#sheet #catalog .finder input,#catalog .finder input::placeholder {color:#624a36;}
+#sheet #catalog .catalogEnd button {min-height:41px;}
+#sheet #rows :is(.row,.subRow) {border-bottom-color:#b9ac8a82;background-color:#faf8ea2e;color:#3a291b;}
+#sheet #rows .rowTxt b {font-size:16px;letter-spacing:.02em;}
+#sheet #rows .rowTxt small {line-height:1.5;color:#515746;}
+#sheet #rows .rowTxt .identity {color:#883922;letter-spacing:.025em;}
+#sheet #rows .row:hover,#sheet #rows .subRow:hover {background:#fffdf3;filter:none;}
+#sheet #rows .row.sel,#sheet #rows .subRow.sel {
+ background:linear-gradient(115deg,#fff7e7,#fffdf1ad);box-shadow:inset 4px 0 var(--seal),inset 0 0 0 1px #b3653f8a,0 2px 5px #7459331c;
+}
+#sheet #rows .sel .rowTxt b {color:#8d281d;}
+#sheet .medal.word {background:linear-gradient(135deg,#f0edd3,#d4dfcb);color:#4f3927;text-shadow:none;box-shadow:inset 0 0 0 2px #e8e5cd;border-color:#9b886b;}
+#sheet .medal.face {border:1px solid #ac884b;box-shadow:0 0 0 2px #fff4d8,0 1px 3px #38271955;}
+#sheet #rows .sel .diamond {background:#ab4028;}
+#sheet #work {background:linear-gradient(90deg,#7f6a4718,transparent 2.2%),var(--paper); border-color:#e5dbc1;outline-color:#927f59;}
+#sheet #work .hero {
+ background:linear-gradient(112deg,var(--night) 7%,var(--sky));
+ box-shadow:inset 0 0 0 1px #20291c44;isolation:isolate;
+}
+#sheet #work .hero:after {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.19;background:var(--mist) 30% 12%/auto 42% repeat-x;}
+#sheet:not([data-part="0"]) #work .hero:not(.pictured):after {
+ inset:0 0 0 auto;height:100%;width:auto;aspect-ratio:400/138;opacity:.94;
+ background:var(--picture) right bottom/auto 100% no-repeat;
+ mask-image:linear-gradient(to right,transparent 1%,#000 37%);
+}
+#sheet #work .hero:before {border-color:#edd89c8c;inset:6px;}
+#sheet[data-part="0"] #work .hero {
+ background:linear-gradient(90deg,#2f1f12e8,#32231694 34%,#89532504 73%),var(--pan) center 52%/cover,#886441;
+}
+#sheet[data-part="0"] .hero:after {display:none;}
+#sheet #work .hero.pictured {background:linear-gradient(99deg,#362619f5,#413124c5 26%,#5d463322 69%),url("img/r6/brush.svg") right 82px bottom/auto 100% no-repeat,linear-gradient(95deg,#3a2c20,#806441);}
+#sheet .hero h2 {font-weight:650;color:#fff6d8;letter-spacing:.075em;text-shadow:0 2px 4px #221912d6;}
+#sheet .hero p {font:400 15px/1.55 var(--ui);color:#f9e7be;text-shadow:0 1px 2px #2a1e15;letter-spacing:.03em;}
+#sheet .hero .mini {right:14px;top:14px;color:#fff3ca;background:#2c1e12cc;border-color:#eacf9299;}
+#sheet .hero .mini:hover {background:#3b291a;}
+#sheet .hero .heroTxt {max-width:min(75%,calc(100% - 48px));}
+#sheet .hero.pictured .heroTxt {max-width:63%;}
+#sheet #work .hero .stamp {height:36px;min-width:26px;color:#fff1d8;}
+#sheet .tabs,#sheet #work .tabStrip {background:#f0e9d3;border-color:#a6a48999;}
+#sheet .tabs button {font-weight:600;color:#614936;}
+#sheet .tabs button.focused,#sheet .tabs button:hover {color:#8d2a1d;}
+#work .tabStrip.condensed .tabIndex {background:#e4e9d8;color:#4a321e;border-color:#8aa28a71;}
+#work .tabs .focused:after,#work .tabs .focused:before {background:#ab3927;}
+#sheet #work .foot {border-top:3px double #b8a78999;background:#ede7d6;color:#533f2e;}
+#sheet #work .foot button {color:#533f2e;font-weight:500;}
+#sheet #work .foot [data-act=recordMenu],#sheet #work .foot .returnEntry {color:var(--red);}
+#sheet #work .foot #pathLabel {font:500 13px/1.4 var(--kai);color:#655b42;}
+/* 各簿不共用一张无差别的白表：名格、选录、长文、金额、编额、谱系各有标志。 */
+#sheet #work .fieldsWrap {background:linear-gradient(90deg,transparent 10px,#c7886350 10px,#c7886350 11px,transparent 11px);}
+#sheet #work .fields .field {color:#503c2c;}
+#sheet #work .fields .fieldCaption,#sheet #work .fields .field>span:first-child {font-weight:550;}
+#sheet #work .fields :is(.fieldHint,.fieldError) {line-height:1.6;}
+#sheet #work .fieldHint {color:#60543d;}
+#sheet :is(#work,#modal) .field :is(input:not([type=checkbox],[type=range],[type=color]),textarea,select,.linkPick:not(.orphan)),
+#sheet #modal .newPeriod input,#sheet .fields .startOptions select {
+ color:#31251b;border-color:#b4a789;border-bottom:1px solid #8b8064; background-color:#fffdf6;box-shadow:0 1px 0 #9e875415;
+}
+#sheet #work .fields .field :is(input,textarea)::placeholder {color:#716852;}
+#sheet #work .fields .field .linkPick:not(.orphan),#sheet .fields .startOptions select {color:#4c3624;background:linear-gradient(105deg,#fbfaeb,#e8f0e3);border-color:#829e88;}
+#sheet #work .fields .field :is(input,select,textarea,.linkPick)[aria-invalid=true],#sheet #work .linkPick.orphan {border-color:#ab3425;box-shadow:0 0 0 1px #9b2e1e64;background-color:#fff4ec;}
+#sheet #work .fields .field :is(input:not([type=range],[type=checkbox]),textarea,select,.linkPick):focus {background-color:#fffef9;border-color:var(--pine);box-shadow:0 0 0 2px #55361c1f;}
+#sheet #work .fields .field :is(input[type=number],input[inputmode=numeric],input[inputmode=decimal]) {font-variant-numeric:tabular-nums;}
+#sheet #work .fields .prose textarea {
+ background:repeating-linear-gradient(transparent 0 calc(1.85em - 1px),#bca3704f calc(1.85em - 1px) 1.85em) 0 8px/100% 1.85em local,#fffcf2;
+ color:#34271d;line-height:1.85;letter-spacing:.025em;
+}
+#sheet #work .fieldGroup {display:flex;gap:10px;align-items:center; background:linear-gradient(90deg,#d9e3d2c2,transparent);color:#423123;border:0;border-bottom:1px solid #8891816e;padding:7px 10px;}
+#sheet :is(.note,.adminCard,.starterGuide,.fields .startPair) {background:#e5ecdc88;color:#47503d;border-color:#b6baa0;}
+#sheet .field .flag {background:#fffdf1;border-color:#afa881;}
+#sheet .field .flag:has(input:checked) {background:#e3ebdc;border-color:#80a18c;}
+#sheet .field .flag input:checked {background:#5d4028;border-color:#664d38;}
+#sheet .field .flag input:checked ~ small:before {color:#4a311c;}
+#sheet .fields .startPair {border-left:3px solid #604631;}
+#sheet .starterGuide .ready {color:var(--pine);font-weight:600;}
+#sheet .starterGuide small {color:#5d4633;}
+#sheet .fieldCaption :is(button,a),#sheet .linkSuggest {color:#942c1c;}
+#sheet[data-part="5"] .field input {box-shadow:inset 3px 0 #9585534d;font-variant-numeric:tabular-nums;}
+#sheet[data-genre="families"] .fieldGroup,#sheet[data-part="6"] .fieldGroup {background:linear-gradient(90deg,#edddc4,#fff6e828);color:#743524;}
+#sheet[data-part="8"] .fieldGroup {background:linear-gradient(90deg,#e4dbc7,#fff6e828);color:#4e3724;}
+#sheet #work .blank {background:linear-gradient(0deg,#f9f2dfa9,#faf5e7f0),var(--sprig) bottom left/160px auto no-repeat;}
+#sheet .blankInner {width:min(100%,448px);padding-top:8px;}
+#sheet .blankBadge {height:98px;width:min(264px,100%);background:var(--picture) right center/cover,linear-gradient(110deg,var(--night),var(--sky));
+ border:3px double #d9c594;box-shadow:0 3px 5px #7b654426;transform:none;position:relative;overflow:hidden;margin-bottom:16px;}
+#sheet .blankBadge svg {position:absolute;left:18px;top:30px;transform:none;color:#fff1c9;}
+#sheet .blankInner h2 {color:#39281a;}
+#sheet .blankInner small {color:#8c432b;}
+
+/* 国师以青绿案几衬信笺；委托笺与执行回执各有等级，未发送状态不称完成。 */
+#sheet #adviser {
+ border:1px solid #bca26d;outline:1px solid #bfa46b70;outline-offset:-5px;
+ background:linear-gradient(147deg,#453324f7,#2f2013fa 49%,#2d1e12ee),var(--loom),#362415;
+ box-shadow:0 5px 9px #150e0844,inset 0 0 0 2px #26180c;
+}
+#sheet #adviser .deskHead {border-bottom:1px solid #c8b7837a;min-height:53px;}
+#sheet #adviser .deskHead button {color:#e1d8c2;}
+#sheet #adviser .deskHead [data-act=showAI] {color:#ffe2a7;font:600 19px/1.6 var(--kai);letter-spacing:.04em;}
+#sheet #adviser .deskHead [data-act=showAI] svg {width:22px;height:22px;color:#f5c97b;}
+#sheet .deskHead .deskActive:after {background:#f0c17a;}
+#sheet #adviser .gsAssign {padding-top:9px;}
+#sheet .gsTitle {position:relative;isolation:isolate;min-height:104px;margin-bottom:10px;gap:9px;padding-right:90px;}
+#sheet .gsTitle:before {content:"";position:absolute;z-index:-1;inset:0 0 0 auto;width:140px;
+ background:var(--study) right center/contain no-repeat;pointer-events:none;}
+#sheet .gsTitle h3 {font-size:22px;letter-spacing:.04em;white-space:nowrap;}
+#sheet .gsTitle small {font-size:13px;line-height:1.6;color:#dfdfc8;display:block;max-width:10em;text-shadow:0 1px 1px #251b12;}
+#sheet .gsSeal {width:30px;height:40px;font-size:20px;background:#ac3827;box-shadow:inset 0 0 0 2px #ac3827,inset 0 0 0 3px #efc783;}
+#sheet .gsTrial small,#sheet .gsAdvanced p,#sheet .gsTarget b {color:#e7dfcd;}
+#sheet .gsPrompt {--ring:#803616;color:#3f2f22;background:#fbf6e7;border:1px solid #e1c78c;box-shadow:inset 0 0 0 3px #efe4ce,inset 0 0 0 4px #cdbc8c;}
+#sheet .gsPrompt:focus-within {outline:2px solid #fad88d;outline-offset:2px;}
+#sheet .gsPrompt .gsLabel {color:#94301d;font:600 16px/1.5 var(--kai);}
+#sheet #adviser #instructions {color:#38281a;background:repeating-linear-gradient(transparent 0 calc(1.65em - 1px),#b695602f calc(1.65em - 1px) 1.65em);line-height:1.65;}
+#sheet #adviser #instructions::placeholder {color:#636958;}
+#sheet .gsPrompt :is(.gsDisclosure,.gsBar small,.gsScope summary,.gsScope p,#gsRun .gsMode) {color:#455140;font-size:13px;}
+#sheet .gsPrompt .gsBar button:disabled {opacity:1;color:#635c4b;background:#eee6d3;border-color:#bbac87;box-shadow:none;}
+#sheet #adviser .gsAdvanced>summary,#sheet .deskLine small,#adviser .deskId summary {color:#d2dcca;}
+#sheet #adviser .deskLegend {color:#f3d289;border-left:3px solid #dfb15f;padding-left:9px;}
+#sheet #adviser .deskEntry h3 {color:#fff4d2;}
+#sheet #adviser .deskLine {border-color:#e3d7b731;}
+#sheet #adviser .deskLine:hover {background-color:#98856848;}
+#sheet #adviser .deskFoot button,#sheet #adviser .outline {color:#f0dca7;border-color:#c1af7d85;background:#e6d09b0a;}
+@media(max-width:1320px){#sheet .gsTitle:before{width:114px;}#sheet .gsTitle {padding-right:83px;}#sheet .gsTitle small{max-width:9em;}}
+@media(max-width:360px){#sheet .gsTitle:before{width:96px;}#sheet .gsTitle {padding-right:71px;min-height:81px;}#sheet .gsTitle small{max-width:9em;font-size:12px;}}
+@media(max-height:610px){#sheet #adviser .deskHead{min-height:35px;}#sheet .gsTitle{min-height:70px;}}
+#sheet #mobile {background:linear-gradient(90deg,#3e2b1c,#322317);border-top:1px solid #d4ba7c;}
+#sheet #mobile button {color:#f5e8c6;}
+#sheet #mobile button svg {color:#d6bb79;}
+@media(max-width:660px){
+ #sheet #work .fieldsWrap {background:none;}
+ #sheet #mobile [data-act=showAI] {border-width:0 0 0 1px;box-shadow:inset 0 3px #e4c47b;}
+ #sheet #work .hero p {font-size:13px;}
+ #sheet #work .hero .mini {width:40px;height:40px;top:calc(50% - 20px);right:10px;}
+ #sheet #work .hero .heroTxt {max-width:calc(100% - 38px);}
+ #sheet #work .hero.pictured .heroTxt {max-width:58%;}
+ #sheet #work .hero.pictured .mini {top:7px;right:7px;}
+}
+#sheet #modal {border-color:#b29558;background:var(--paper);}
+#modal .modalTitle {background:linear-gradient(97deg,#342214f7,#3b291bee),var(--loom),#403023;color:#fff2c8;border-color:#bea06b;}
+#modal::backdrop,#sheet #shade {background:#20140ba8;}
+#sheet .cloth.v0 {--cloth:#49301c;--clothLight:#70543e;}
+#sheet .cloth.v1 {--cloth:#3a281a;--clothLight:#6e533c;}
+#sheet .cloth.v2 {--cloth:#552935;--clothLight:#924236;}
+#sheet .cloth {overflow:hidden;isolation:isolate;}
+#sheet .cloth:after {position:absolute;content:"";pointer-events:none;inset:13% -16% -11% 22%;background:var(--cover) right bottom/auto 75% no-repeat;opacity:.52;z-index:-1;}
+#sheet .cloth.v0 {--cover:url("img/r6/hall.svg");}
+#sheet .cloth.v1 {--cover:var(--river);}
+#sheet .cloth.v2 {--cover:url("img/r6/plum.svg");}
+#sheet .clothInfo {color:#fff5da;text-shadow:0 1px 2px #281e16;}
+#atlasStudio {--atRed:#93261a;--atGreen:#4b3019;--atInk:#3c2d21;}
+#atlasStudio #atlasBar {background:#f6f0dc;}
+#atlasStudio #atlasSurface {outline:3px double #70624d;outline-offset:-6px;}
+#atlasStudio #atlasSurface::before {background:linear-gradient(155deg,#eee8d911,#ffffee00 52%,#402a180e);}
+#atlasStudio #atlasTrail button.current {background:#513722;color:#fff5d8;box-shadow:inset 0 0 0 2px #4a3321,inset 0 0 0 3px #ddc48a;}
+
+/* 人名、除授、谱系、属地与分条章程，分别用品评线、职格、层次缩进和墨栏。 */
+#sheet #work .ratingRows .field {border-bottom:1px dotted #8f85646b;padding-bottom:3px;}
+#sheet #work .ratingRows .fieldGroup {padding-block:7px;}
+#sheet #work .scaleInk {--scale-color:#a93726;}
+#sheet #work .scaleInk.negative {--scale-color:#67472c;}
+#sheet #work .scaleInk .valueBar:focus-visible {outline-color:#5d3b1f;}
+#sheet #work .officeTools {border-bottom:3px double #a6976d8c;}
+#sheet #work .officeTools span,#sheet #work .seatCount:not(.seatWarning) {color:#415443;}
+#sheet #work .postHeading,#sheet #work .variableTitle {
+ padding:7px 9px 6px 12px;background:linear-gradient(100deg,#f0e4c4,#f5ebd652);
+ box-shadow:inset 3px 0 #9b5034,inset 5px 0 #faf3df,inset 6px 0 #aa835b;
+}
+#sheet #work .postHeading h4 {color:#623223;}
+#sheet #work .postHeading .postDelete,#sheet .ruleOrder button[data-act^=ruleDelete] {color:#932b1d;}
+#sheet #work .postHeading .postTurn,#sheet #work .postFill {color:#472e1a;}
+#sheet #work .postFill {background:#fffae7;border-color:#7a947c;}
+#sheet #work .seatWarning {color:#96291a;background:#f9dfcd;padding-inline:4px;}
+#sheet #work .emptyOffice {color:#584230;border-block:3px double #ad9a6959;background:linear-gradient(90deg,#f1efddc0,#f5f0e2dd),var(--sprig) -5px center/auto 100% no-repeat;}
+#sheet #work .variableTitle {color:#45301e;background:linear-gradient(93deg,#e8e0cf,#ede7da1c);box-shadow:inset 3px 0 #634b37;}
+#sheet #work .variableTitle small {color:#505641;}
+#sheet #work .ruleOrder {border-bottom:1px solid #bab38f70;}
+#sheet #work .adminBridge {color:#433225;background:linear-gradient(100deg,#e0eadb 0%,#f0edda);border:1px solid #a9b6a1;border-left:3px solid #795b42;}
+#sheet #work .adminBridge small {color:#415748;}
+#sheet #work .adminBridge select {background-color:#fffcf0;color:#433225;border-color:#acc1a9;}
+#sheet #work .adminBridge label {color:#513d2c;}
+#sheet #work .adminBar .sel {color:#462f1c;background:#eee8db;box-shadow:inset 0 -2px #6c503a;}
+#sheet #work .fieldsWrap .groupTools {border-color:#bcac8b;background-color:#f5f1df;}
+#sheet #adviser .gsNativeBar {border-bottom:1px solid #c3a36d55;background:linear-gradient(110deg,#57423070,#4131242e);}
+#sheet #adviser .gsNativeBar b {color:#ffe5a5;}
+#sheet #adviser .gsNativeBar button {color:#efe2c9;}
+#sheet #adviser .gsNativeMore {background:#36271b;color:#ede4c8;border-color:#75866b;}
+#sheet #adviser .gsNativeMore button {color:#f8ebc5;}
+#sheet #adviser .gsNativeBar button:disabled {color:#d5c8a8;opacity:.78;}
+#sheet #adviser .gsTarget {border-color:#87a78c63;}
+#sheet #adviser .gsTarget strong {color:#f5d081;}
+#sheet #adviser .gsTarget option {background:#362619;color:#fff1cd;}
+#sheet #adviser .gsHistory {border-color:#bda26c70;}
+#sheet #adviser .gsHistory small,#sheet #adviser .gsTarget small {color:#ced9c8;}
+#sheet #adviser .gsSaved p {color:#dfe7d4;}
+#sheet #adviser .gsBusy {background:#5c4533;border-left:3px solid #e5cb8d;}
+#sheet #adviser .gsPrompt .gsModeChoice {color:#5f4835;}
+#sheet #adviser .gsPrompt .gsModeChoice button {color:#4a2f19;}
+#sheet #adviser .gsPrompt .gsDisclosure {color:#4e5749;}
+#sheet #adviser .gsPrompt .gsModeChoice button[aria-pressed=true] {color:#fff5d9;background:#513b29;}
+#sheet #adviser .gsPrompt .gsModeChoice button:disabled {background:#ede6d1;color:#635732;opacity:.9;}
+#sheet #adviser .gsPrompt .gsModeChoice button:focus-visible {outline-color:#573e29;}
+
+/* 校勘以朱笔旁线分出有误、待补和开局；结论和计数一律取原报告。 */
+#sheet #modal {box-shadow:0 14px 42px #1c120a8a,0 0 0 2px #604c37,0 0 0 3px #ddc59066;}
+#sheet #modal .modalTitle {--motif:var(--mist);background:linear-gradient(98deg,#332315fa,#3e2f22a8 66%,#403124c9),var(--motif) 90% center/auto 80% no-repeat,var(--loom),#443121;}
+#sheet #modal.checkDialog .modalTitle {--motif:url("img/r6/seal.svg");}
+#sheet #modal.linkDialog .modalTitle {--motif:url("img/r6/knot.svg");}
+#sheet #modal.changeDialog .modalTitle,#sheet #modal:has(#newName) .modalTitle {--motif:url("img/r6/books.svg");}
+#sheet #modal.writeDialog .modalTitle,#sheet #modal:has(.readCover) .modalTitle {--motif:url("img/r6/brush.svg");}
+#sheet #modal .inside {color:#34271c;}
+#sheet #modal .modalTitle h2 {color:#fff1c6;text-shadow:0 1px 2px #22160d;}
+#sheet #modal .modalTitle .mini {color:#fae5b8;background:#2f2014a6;border-color:#bca87461;}
+#sheet #modal .actions button.inkBtn:not(.danger) {color:#3e2a19;}
+#sheet #modal .inside .field :is(input,select,textarea) {color:#36281d;border-color:#9d9e7e;}
+#sheet #modal .inside .field [aria-invalid=true] {border-color:#a83422;box-shadow:inset 3px 0 #9a311f;}
+#sheet #modal .inside .message:not(:empty),#sheet #starterNote {
+ background:#e4ecdb;color:#3c291a;border-left:3px solid #654b35;padding:8px 12px;line-height:1.65;
+}
+#sheet #modal .inside .message[data-tone=error]:not(:empty),#sheet #modal #yearIssue:not([hidden]):not(:empty){
+ color:#882516;background:#f7dfce;border-left:3px solid #a32b1e;padding:6px 12px;
+}
+#sheet #starterNote p,#sheet #starterNote small,#sheet #modal .statusRow p {color:#5d4633;}
+#sheet #toast:not([data-tone=error]) {background:linear-gradient(90deg,#362517,#3f2d1e);color:#ffedbc;border-color:#daba78;}
+#sheet #toast[data-tone=error] {background:#7a251c;color:#fff8de;border-left:3px solid #ffc390;}
+#sheet #modal.checkDialog .checkSummary {background:#ede7da;border-left:4px solid #634933;align-items:center;gap:8px;padding:9px 12px;margin-bottom:9px;}
+#sheet #modal.checkDialog .checkSummary b {color:#432b17;font:650 23px/1.5 var(--kai);}
+#sheet #modal.checkDialog .checkSummary.hasErrors {background:#f5dfd0;border-left-color:var(--red);}
+#sheet #modal.checkDialog .checkSummary.hasErrors b {color:var(--red);}
+#sheet #modal.checkDialog .checkSummary small {color:#5b523d;text-align:right;font-variant-numeric:tabular-nums;}
+#sheet #modal.checkDialog .checkPlan {border-color:#ac955e;color:#5a4226;background:#fbf2d8;}
+#sheet #modal.checkDialog .checkRow {background:#fffaf0;border:1px solid #c1b08d8a;border-left:3px solid #a98947;}
+#sheet #modal.checkDialog .openingCheck {background:#efeadd;border-color:#91a593;border-left-color:#705036;color:#433225;}
+#sheet #modal.checkDialog .checkErrors .checkRow {border-left:3px solid #a23222;background:#ffefe6;}
+#sheet #modal.checkDialog .checkRow small {color:#584e3f;}
+#sheet #modal.checkDialog button.checkRow:hover {background:#fffef3;outline:1px solid #77664c;outline-offset:-1px;}
+#sheet #modal.checkDialog .checkMissing summary {color:#87411e;min-height:41px;}
+#sheet #modal.checkDialog .checkScope {border-top:3px double #a696745e;padding-top:7px;line-height:1.7;color:#535443;font-variant-numeric:tabular-nums;}
+/* 出卷、展笺、案卷对读与人地选录。 */
+#sheet #modal .readCover {background:linear-gradient(95deg,#311f11fa,#38291cba 42%,#54412904),var(--pan) center 52%/cover,#443326;
+ border:1px solid #bc9f68;outline:1px solid #f3d9969d;outline-offset:-6px;}
+#sheet #modal .readHeading h3,#sheet #modal .writeMeta {color:#4a3728;}
+#sheet #modal .readHeading::after {height:3px;background:linear-gradient(90deg,#87988266,transparent);}
+#sheet #modal #writeBody,#sheet #modal #writeReference {border-color:#ad9e75;background-color:#fffbed;color:#34261a;}
+#sheet #modal #writeReference {background-color:#e8eddf;}
+#sheet #modal .compareBtns [aria-pressed=true] {color:#fdf2cd;background:#503927;border-color:#5a4331;}
+#sheet #changeRows .changeHead b {color:#34271c;}
+#sheet #changeRows .changeRow {border-color:#bbad8655;box-shadow:inset 3px 0 #b8a06b88;padding-inline-start:14px;}
+#sheet #changeRows .changeRow:has(.changeKind.add) {box-shadow:inset 3px 0 #715136;}
+#sheet #changeRows .changeRow:has(.changeKind.delete) {box-shadow:inset 3px 0 #a83c28;}
+#sheet #changeRows .changeLine {color:#5b594e;}
+#sheet #changeRows .changeLine.now,#sheet #changeRows .changeLine.now small {color:#4a301b;}
+#sheet #changeRows .changeLine.now {background:#ece6d8a6;}
+#sheet #modal .linkMeta,#sheet #modal .statusRow small {color:#4d5e4c;}
+#sheet #modal #linkRows {border-block:3px double #a79976;}
+#sheet #linkRows .linkRow {border-bottom:1px solid #b7a57355;}
+#sheet #linkRows .linkRow:not(:disabled):hover {background:#fffff7;}
+#sheet #linkRows .linkRow.sel {background:#e0eadb;box-shadow:inset 3px 0 #664b35;}
+#sheet #linkRows .linkRow.sel :is(b,svg) {color:#472d18;}
+#sheet #linkRows .linkRow small:not(.orphanNote) {color:#505849;}
+#sheet #modal .enrollQuick {background:#e8edde;border-left:3px solid #785a42;}
+#sheet #modal .enrollQuick small,#sheet #modal .enrollAffiliation {color:#55402f;}
+#sheet #modal .linkBlank,#sheet #modal .changeEmpty {color:#594331;}
+#sheet #modal .linkTools select {border:1px solid #8d946f;background-color:#fffcf2;}
+#sheet #modal #linkRows button:focus-visible,#sheet #modal .checkRow:focus-visible {outline-offset:-2px;}
+@media(max-width:660px){
+ #sheet #modal.checkDialog .checkSummary b {font-size:19px;}
+ #sheet #modal.checkDialog .checkSummary small {font-size:13px;}
+ #sheet #modal.checkDialog .checkSummary {padding:5px 9px;}
+ #sheet #modal .modalTitle .mini {min-width:42px;min-height:42px;}
+ #sheet #modal .actions button {min-height:44px;}
+}
+@media(max-height:510px){
+ #sheet #modal.checkDialog .checkSummary {padding:3px 7px;margin-bottom:4px;}
+ #sheet #modal.checkDialog .checkSummary b {font-size:16px;}
+ #sheet #modal .modalTitle .mini,#sheet #modal .actions button {min-height:34px;}
+}
+
+/* 读图不压色：框线与指北处在画布外，图内色票始终由原始地理数据提供。 */
+#sheet #atlasStudio {--atEdge:#76877787;--atMuted:#4f5c4d;--atPaper:#f7f0dd;--atDark:#372618;}
+#atlasStudio #atlasTop {--ring:#ffde9b;}
+#atlasStudio #atlasTop .atBrand small,#atlasStudio #atlasStatus:not([data-dirty=yes]) {color:#d5decc;}
+#sheet #atlasStudio #atlasBar {border-bottom:3px double #9a905d9e;box-shadow:0 2px 6px #36281d25;}
+#sheet #atlasStudio #atlasSearch {border-radius:2px;border-color:#748d72;background:#fffdf3;color:#564130;}
+#sheet #atlasStudio #atlasFind {color:#322214;}
+#sheet #atlasStudio #atlasFind::placeholder {color:#5e6658;}
+#sheet #atlasStudio #atlasFind:focus-visible {outline:none;}
+#sheet #atlasStudio #atlasSearch:focus-within {outline:2px solid #53351c;outline-offset:1px;}
+#sheet #atlasStudio #atlasResults {border-color:#7c8a6d;border-radius:1px;}
+#sheet #atlasResults .atResultHead {background:#ece5d6;}
+#sheet #atlasResults .atResult:hover {background:#fffdf3;}
+#sheet #atlasSurface {
+ background-image:linear-gradient(#6e533c10 1px,transparent 1px),linear-gradient(90deg,#6e533c10 1px,transparent 1px),radial-gradient(ellipse at 49% 53%,#f4eedcb0,#e5dcc8d6 61%,#d5c7a7c7);
+ background-size:62px 62px,62px 62px,auto;
+}
+#sheet #atlasSurface::after {border-color:#8b7647ad;box-shadow:0 0 0 3px #baa9743b,inset 0 0 16px #5a443221;}
+#sheet #atlasSurface::before {mix-blend-mode:normal;}
+#sheet #atlasSurface .atNorth {color:#3a2718;text-shadow:0 1px 2px #ffffe7;}
+#sheet #atlasSurface .atNorth i {
+ background:radial-gradient(circle,#fff9e6 50%,transparent 53%),repeating-conic-gradient(#a69366 0deg 1deg,#f8edcd 2deg 15deg);
+ border-color:#967e56;outline:3px double #506651;outline-offset:2px;
+}
+#sheet #atlasSurface .atNorth i::after {border-bottom-color:#4e3b2b;}
+#sheet #atlasSurface :is(#atLayers,#atlasHint,#atlasZoom,#atlasLegendSheet,.atLegendBar) {
+ border-radius:1px;border-color:#9a8b5e;background:#fdf7e7f7;color:#423021;box-shadow:inset 0 0 0 2px #fdf6e7,inset 0 0 0 3px #bcac8166,0 2px 7px #261b1233;
+}
+#sheet #atlasStudio #atLayers button,#sheet #atlasStudio #atlasZoom button {border-radius:1px;color:#493627;}
+#sheet #atlasStudio #atLayers button[aria-pressed=true] {color:#fff5d3;background:#4f3a28;box-shadow:inset 0 -2px #d0ac6e;}
+#sheet #atlasStudio #atlasLegend .atLegendHead {border-bottom:3px double #ac966578;}
+#sheet #atlasStudio #atlasLegend .atLegendHead b {color:#3f2f22;}
+#sheet #atlasStudio #atlasLegend .atLegendRow {border-color:#b0a78377;border-radius:2px;}
+#sheet #atlasStudio #atlasLegend .atLegendRow[aria-pressed=true] {border-color:#a7412c;box-shadow:inset 2px 0 #963222;}
+#sheet #atlasHover,#sheet #atlasMessage:not([data-tone=error]) {background:#36271af5;box-shadow:0 1px 4px #271b123d;color:#fff8df;}
+#sheet #atlasStudio #atlasPane {background:linear-gradient(90deg,#aa9d7033,transparent 5%),var(--paper);border-color:#918464;}
+#sheet #atlasPane .atPanelHeading {border-bottom:3px double #a69366a6;}
+#sheet #atlasPane .atPanelHeading h2 {color:#453223;}
+#sheet #atlasPane :is(.atKicker,.atSubhead,.atField,.atOwnership,.atNote,.atAuto,.atFileLead) {color:#5f4835;}
+#sheet #atlasPane .atListItem {border-radius:0;border-color:#ae9a634f;}
+#sheet #atlasPane .atListItem:hover {background:#eee9dc;}
+#sheet #atlasStudio :is(.atOwnership,.atField,.atMultiInputs) :is(input,select) {background-color:#fffef5;color:#342417;border-color:#99a68b;border-radius:2px;}
+#sheet #atlasStudio :is(.atModes,.atActions,.atNudges) button {border-radius:2px;}
+#sheet #atlasStudio :is(.gsAtSequence,.gsAtSketch,.atFileStats,.atFileDone) {background-color:#eee9dc;color:#443020;border-color:#9aac84;border-radius:2px;}
+#sheet #atlasStudio .gsAtKicker {color:#843123;}
+#sheet #atlasStudio .gsAtOrder {border-radius:1px;}
+#sheet #atlasStudio .gsAtFoot {border-top:1px solid #b1a67655;}
+#sheet #atlasStudio .atMultiRows {border-block:3px double #a0957277;}
+#sheet #atlasStudio #atlasGuard {background:#fff4d8;box-shadow:inset 3px 0 #b54832,0 3px 15px #36271a44;}
+#sheet #atlasStudio #atlasPane button:focus-visible {outline-offset:-3px;}
+#sheet #atlasStudio #atlasSurface canvas:focus-visible {outline:2px solid #784125;outline-offset:-4px;}
+
+/* 窄屏先见书名、纪年与角色；不用缩小字号换版面。 */
+@media(max-width:660px){
+ #sheet #work .hero .mini {transform:none;}
+ #sheet #work .hero:not(.pictured) .heroTxt {max-width:calc(100% - 45px);}
+ #sheet #work .hero.pictured .heroTxt {max-width:62%;}
+ #sheet #work .hero.pictured .mini {top:10px;}
+ #sheet #work .hero h2 {letter-spacing:.03em;}
+ #sheet #work .hero:not(.pictured) .heroHead {max-width:100%;}
+ #sheet #catalog {box-shadow:inset 4px 0 #8d7b608c,12px 0 34px #1910084f;}
+ #sheet #chapters .navItems button {padding-inline:19px;}
+ #sheet #chapters .navItems button:focus-visible {outline-offset:-3px;}
+ #sheet #chapters .navItems .folioNo {margin-left:auto;}
+ #sheet #adviser {border-right-width:0;}
+ #sheet #adviser .gsTitle {padding-right:95px;}
+ #sheet #adviser .gsTitle small {max-width:none;}
+ #sheet #adviser .gsPrompt .gsBar button,#sheet #adviser .gsTrial button {min-height:44px;}
+ #sheet #adviser .gsNativeBar button {min-height:40px;}
+ #sheet #adviser .deskHead [data-act=showAI] {font-size:18px;}
+ #sheet #work .foot button {min-height:42px;}
+ #sheet #work .fields :is(input:not([type=checkbox],[type=range],[type=color]),select,.linkPick){min-height:44px;}
+ #sheet #modal .inside .field :is(input:not([type=checkbox],[type=range],[type=color]),select,.linkPick){min-height:44px;}
+ #sheet #mobile button[data-act=showAI] {color:#ffecbe;font-weight:650;}
+ #sheet #work .fieldCaption .linkSuggest,#sheet #work .fieldCaption .writeLaunch,#sheet #work .fieldCaption .literalEntry {min-height:34px;}
+ #sheet #mobile button:focus-visible {outline-offset:-4px;}
+}
+@media(min-width:362px) and (max-width:660px){
+ #sheet[data-part="0"][data-leaf="0"] #work .fields {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:12px;row-gap:11px;}
+ #sheet[data-part="0"][data-leaf="0"] #work .fields .field:has([data-path="dynasty"],[data-path="era"],[data-path="role"],[data-path="emperor"]) {grid-column:span 1;}
+ #sheet[data-part="0"][data-leaf="0"] #work .fields .field:has([data-path="name"],[data-path="overview"]) {grid-column:1/-1;}
+ #sheet[data-part="0"][data-leaf="0"] #work .fields .fieldCaption {min-height:34px;margin-bottom:3px;}
+ #sheet[data-part="0"][data-leaf="0"] #work .fields .field input {padding-inline:8px;}
+}
+@media(max-width:361px){
+ #sheet #adviser .gsTitle {padding-right:76px;min-height:82px;}
+ #sheet #adviser .gsTitle h3 {font-size:20px;}
+ #sheet #adviser .gsTitle small {font-size:13px;}
+ #sheet #work .hero p {letter-spacing:0;}
+ #sheet #work .foot button {letter-spacing:0;}
+ #sheet #work .hero:not(.pictured) .heroHead {gap:4px;}
+ #sheet #work .hero .mini {width:37px;height:39px;}
+ #sheet #work .field .fieldCaption:has(.linkSuggest) {flex-wrap:wrap;}
+}
+@media(max-height:510px) {
+ #sheet #adviser .deskHead {min-height:33px;}
+ #sheet #adviser .gsTitle {min-height:57px;margin-bottom:2px;padding-right:66px;}
+ #sheet #adviser .gsTitle::before {width:76px;}
+ #sheet #adviser .gsTitle h3 {font-size:18px;}
+ #sheet #adviser .gsTitle small {max-width:none;}
+ #sheet #adviser .gsNativeBar button {min-height:32px;}
+ #sheet #work .foot button {min-height:34px;}
+ #sheet #work .hero .mini {top:calc(50% - 18px);height:36px;transform:none;}
+ #sheet #work .hero.pictured .mini {top:7px;}
+ #sheet #chapters {padding-block:6px;}
+ #sheet #work .fields .fieldCaption {min-height:24px;}
+ #sheet #work .hero .stamp {height:29px;}
+}
+
+@media (max-width:795px) {
+ #sheet:not([data-part="0"]) #work .hero:not(.pictured):after {mask-image:linear-gradient(to right,transparent 14%,#000b 54%,#000 96%);}
+}
+#sheet #adviser .relatedAdd small {color:#ddcda3;opacity:1;}
+#sheet #adviser .gsReviewGap {background:#70281e;color:#fff5e2;border:1px solid #dd8861;border-left:4px solid #ffbe78;}
+#sheet #adviser .gsReviewGap .gsFill {background:#762d21;border:1px solid #fec988;color:#fff1cb;}
+#sheet #gsIndex {border-color:#baad85;}
+#sheet #gsIndex h3 {color:#463324;}
+#sheet #gsIndex .gs-jump {border-bottom:1px solid #a6927140;color:#3d2e21;}
+#sheet #gsIndex .gs-jump span+span {color:#5f543f;}
+#sheet #gsIndex .gs-jump.off {box-shadow:inset 2px 0 var(--red);}
+#sheet #gsIndex .gs-jump.off span:first-child {opacity:.95;color:var(--red);}
+#sheet #adviser .gsModeChoice select {color:#4e341f;border-color:#819b82;background:#f4f5e8;}
+#sheet #adviser .gsModeChoice option {background:#fff9ec;color:#3f2d1e;}
+
+@media (min-height:535px) {
+ #sheet #work .hero.pictured .mini {top:auto;bottom:10px;}
+}
+@media (max-width:660px) {
+ #sheet #work .hero.pictured .mini {right:8px;bottom:7px;}
+ #sheet #work .hero.pictured .heroTxt {max-width:68%;}
+ #sheet #work .hero.pictured .heroTxt p {max-width:100%;letter-spacing:0;}
+}
+/* 行履不同于才德：留足本名、地名与长衔，不挤成三排截字。 */
+@media (max-width:540px) {
+ #sheet[data-genre="characters"][data-leaf="0"] #work .fields.personGrid {grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 9px;}
+ #sheet[data-genre="characters"][data-leaf="0"] #work .fields.personGrid>.field {grid-column:span 3;}
+ #sheet[data-genre="characters"][data-leaf="0"] #work .fields.personGrid>.field:nth-child(-n+3) {grid-column:span 2;}
+ #sheet[data-genre="characters"][data-leaf="0"] #work .fields.personGrid>.field:nth-child(n+8) {grid-column:1/-1;}
+ #sheet[data-genre="characters"][data-leaf="0"] #work .fields.personGrid .fieldCaption {min-height:32px;margin-bottom:2px;}
+ #sheet[data-genre="characters"][data-leaf="0"] #work .fields.personGrid input {padding-inline:8px;}
+}
+@media (max-width:340px) {
+ #sheet[data-genre="characters"][data-leaf="0"] #work .fields.personGrid>.field:nth-child(n+6) {grid-column:1/-1;}
+}
+
+/* 仅在用户允许时让标题、折页轻显；输入、地图绘制和布局不插帧。 */
+@keyframes folioReveal {from{opacity:.76}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference) {
+ #sheet #work .hero,#sheet #modal[open] .modalTitle {animation:folioReveal .16s ease-out both;}
+ #sheet #chapters button,#sheet .inkBtn {transition:background-color .14s ease-out,border-color .14s ease-out;}
+}
+@media(prefers-reduced-motion:reduce) {
+ :host, #sheet, #sheet *, #sheet *::before, #sheet *::after {animation:none!important;scroll-behavior:auto!important;transition:none!important;}
+}
+@media(forced-colors:active){
+ #sheet :is(button,select,input,textarea,summary):focus-visible {outline:2px solid Highlight!important;}
+ #sheet :is(.chosen,.sel,.focused,[aria-pressed=true],[aria-selected=true]) {outline:2px solid Highlight;outline-offset:-3px;}
+}

@@ -20,7 +20,7 @@
 // ============================================================
 //  剧本编辑器桥接：打开 editor.html
 // ============================================================
-var SCENARIO_RESET_EDITOR_DRAFT_KEY = 'tm.scenarioEditorReset.previewDraft.v1';
+var SCENARIO_RESET_EDITOR_DRAFT_KEY = 'tm.scenarioEditorReset.previewDraft.v1.runtime';
 
 function _tmEditorBridgeClone(value) {
   return JSON.parse(JSON.stringify(value == null ? null : value));
@@ -53,7 +53,7 @@ function buildScenarioResetEditorSnapshot(scnId) {
   return scenario;
 }
 
-// 治 quota：把超大草稿写进与预览 app 同一 IndexedDB(DB tm-scenario-editor-reset-projects·store projectBodies·key __autosaveDraft__)
+// 治 quota：把超大草稿写进与预览 app 同一 IndexedDB(DB tm-scenario-editor-reset-projects·store projectBodies·key __runtimeEditorDraft__)
 // 预览 app init() 在 localStorage(STORAGE_KEY) 为空时会 getDraftBody() 读此草稿(形状 {id, draft})·故入口落此处即可被读到。
 // 版本/库名/store/keyPath 必须与 scenario-editor-reset-app.js openProjectDb() 完全一致。
 function _tmResetEditorPutDraftToIdb(payload) {
@@ -70,7 +70,7 @@ function _tmResetEditorPutDraftToIdb(payload) {
         try {
           if (!db.objectStoreNames.contains('projectBodies')) { db.close(); resolve(false); return; }
           var tx = db.transaction('projectBodies', 'readwrite');
-          tx.objectStore('projectBodies').put({ id: '__autosaveDraft__', draft: payload });
+          tx.objectStore('projectBodies').put({ id: '__runtimeEditorDraft__', draft: payload });
           tx.oncomplete = function () { db.close(); resolve(true); };
           tx.onerror = function () { db.close(); resolve(false); };
           tx.onabort = function () { db.close(); resolve(false); };
@@ -91,7 +91,9 @@ function openScenarioResetEditor(scnId) {
   var payload = {
     savedAt: new Date().toISOString(),
     scenario: scenario,
-    original: _tmEditorBridgeClone(scenario),
+    original: scenario, // 小卷随 JSON 分离；IDB 共享只读来源，宿主恢复时另取活动副本。
+    dirty: false,
+    documentOrigin: { kind: 'runtime', key: scnId, label: scenario.name },
     currentProjectId: null,
     history: [{
       time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
@@ -108,17 +110,23 @@ function openScenarioResetEditor(scnId) {
   };
   function _gotoResetEditor() {
     console.log('[openScenarioResetEditor] 打开新版剧本工坊, scnId=' + scnId);
-    window.location.href = 'preview/scenario-editor-reset-preview.html?tmScenarioEditorSource=runtime&scnId=' + encodeURIComponent(scnId);
+    window.location.href = 'preview/scenario-editor-reset-preview.html?tmWorkshop=scroll&tmScenarioEditorSource=runtime&scnId=' + encodeURIComponent(scnId);
   }
   try {
+    var regionMap = scenario.map || scenario.mapData;
+    if (scenario.mapData || (regionMap && Array.isArray(regionMap.regions) && regionMap.regions.length >= 100))
+      throw Error('大卷直接交给本地库');
     localStorage.setItem(SCENARIO_RESET_EDITOR_DRAFT_KEY, JSON.stringify(payload));
   } catch (e) {
     // quota：大剧本(天启含 ~7MB 地图·payload 又含 scenario+original 双份)超 localStorage 配额。
     // 不再静默失败·改落 IndexedDB(配额远大)·清掉陈旧 localStorage key 逼预览 app 读 IndexedDB 草稿·写完再导航(IDB 异步)。
     console.warn('[openScenarioResetEditor] localStorage 写入失败，转存 IndexedDB', e && e.message || e);
-    try { localStorage.removeItem(SCENARIO_RESET_EDITOR_DRAFT_KEY); } catch (_) {}
     _tmResetEditorPutDraftToIdb(payload).then(function (ok) {
-      if (ok) { _gotoResetEditor(); }
+      if (ok) {
+        try { localStorage.removeItem(SCENARIO_RESET_EDITOR_DRAFT_KEY); }
+        catch (_) { toast('旧入口草稿无法切换，未跳转。'); return; }
+        _gotoResetEditor();
+      }
       else { toast('剧本过大且本地库不可用·无法打开工坊·请改用导出 JSON'); }
     });
     return scenario;

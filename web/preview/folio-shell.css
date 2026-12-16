@@ -1,0 +1,338 @@
+/* R5 原朱漆、纸色与字色。差异来自页签、目录、表册与办案位置，不替换全局主题。 */
+#folioOverview[hidden],#sheet [hidden].flOptional {display:none!important;}
+.flQuietBtn,.flOutline,.flPrimary,.flRosterBack,.flFileTool{min-height:42px;line-height:1.35;font:500 14px/1.35 var(--ui);padding:6px 11px;gap:6px;}
+.flOutline{border:1px solid #9e794a;background:#fff5dc;color:#5b3b20;}
+.flOutline:hover,.flQuietBtn:hover,.flRosterBack:hover,.flFileTool:hover{background:#e6d1a9;color:#842818;}
+.flQuietBtn{color:#713521;text-align:left;}
+.flQuietBtn svg,.flRosterBack svg,.flFileTool svg{width:16px;height:16px;}
+#sheet .skip:focus {top:calc(var(--top) + 6px);left:50%;transform:translateX(-50%);background:#fff5dc;color:#341a0d;white-space:nowrap;}
+#sheet :is(#folioOverview,#work,#catalog,#adviser):focus {outline-offset:-4px;}
+#sheet .barBtns .folioTopAI {display:inline-flex;border-color:#b7935f;background:#482b1a;font-weight:650;min-width:84px;}
+#sheet .barBtns .folioTopAI:hover{background:#682a19;}
+#sheet[data-folio=overview] #book {display:block;min-height:0;min-width:0;}
+#sheet[data-folio=overview] #catalog,#sheet[data-folio=overview] #work,
+#sheet[data-folio=overview] #adviser:not([role=dialog]){display:none!important;}
+#folioOverview {
+ display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,.94fr);gap:clamp(22px,3.15vw,56px);
+ padding:clamp(19px,3vw,50px);height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;
+ color:#25160e;background:#f6edd9;border:1px solid #dfc598;text-align:left;
+}
+.flDocHero {padding:1px 0 22px;border-bottom:3px double #aa8759;}
+.flTrail,.flLoc,.flDeskTitle small {display:flex;align-items:center;gap:9px;color:#755737;line-height:1.55;font:500 13px/1.55 var(--ui);}
+.flTrail i {width:16px;height:1px;background:#b79056;}
+.flDocHero h2{font:650 clamp(26px,3.15vw,54px)/1.24 var(--title);letter-spacing:.02em;margin:12px 0 9px;color:#2d1a10;overflow-wrap:anywhere;}
+.flDocHero p{font:400 15px/1.65 var(--ui);color:#604528;}
+.flNext{margin:23px 0 20px;}
+.flSectionHead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #a28054;padding-bottom:9px;}
+.flSectionHead>small,.flApt{color:#8b311e;font:600 13px/1.55 var(--ui);letter-spacing:.08em;}
+.flSectionHead h3,.flContents h3,.flGuoshiCall h3 {font:650 23px/1.35 var(--title);color:#3b2718;}
+.flStatus {margin-inline-start:auto;padding:0;min-height:37px;}
+.flSaveStamp{background:#f1e1c3;border:1px solid #916a40;color:#633f22;padding:4px 8px;font:500 12px/1.5 var(--ui);white-space:normal;text-align:left;}
+#sheet[data-status=changed] .flSaveStamp{border-color:#9a4c34;color:#762e1c;}
+#sheet[data-status=error] .flSaveStamp{border-color:#a13820;color:#8b2012;}
+#sheet[data-status=saved] .flSaveStamp{border-color:#708362;color:#355337;}
+.flWorkList {margin:0;padding:0;list-style:none;}
+.flWorkList li {padding:12px 0;display:grid;grid-template-columns:37px minmax(0,1fr) max-content;gap:9px;align-items:center;border-bottom:1px solid #b7996b70;}
+.flStepNo{font:600 16px/1.4 Georgia,serif;color:#8f5a2e;align-self:start;padding-top:3px;}
+.flWorkList h4{font:650 17px/1.5 var(--kai);margin:0 0 2px;color:#3c2415;}
+.flWorkList p,.flGuoshiCall p {font:400 14px/1.65 var(--ui);color:#62482c;overflow-wrap:anywhere;}
+.flLaunch {display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;}
+.flGuoshiCall{display:flex;gap:13px;align-items:center;padding:13px 0;border-block:1px solid #997448;}
+.flGuoshiCall>div:nth-child(2){flex:1 1 auto;}
+.flGuoshiCall .flOutline{flex:none;}
+.flGuoshiSeal{align-self:start;display:grid;place-items:center;width:41px;height:41px;color:#ffe6ae;background:#81291b;border:3px double #d6a775;flex:none;}
+.flGuoshiSeal svg{width:22px;height:22px;}
+.flContents{align-self:start;min-width:0;border-left:1px solid #c3a67a;padding-left:clamp(18px,2.3vw,38px);}
+.flContents header{display:flex;align-items:center;gap:9px;border-bottom:3px double #aa8759;padding-bottom:6px;}
+.flContents header>small{color:#867052;font:500 13px/1.5 var(--ui);}
+.flContents header button{margin-left:auto;}
+.flDocEntries{padding-bottom:4px;}
+.flDocEntry{width:100%;display:grid;grid-template-columns:21px 38px minmax(0,1fr) 16px;gap:8px;align-items:center;justify-items:start;text-align:left;
+ padding:7px 0;min-height:49px;border-bottom:1px solid #b99b716e;color:#443122;white-space:normal;}
+.flDocEntry:hover,.flDocEntry:focus-visible{background:#ebdab8;color:#7f2517;}
+.flDocEntry>svg:first-child{width:19px;height:19px;color:#805a32;}
+.flDocEntry>svg:last-child{width:15px;height:15px;color:#805a32;}
+.flVolMark{color:#8f5d32;font:500 12px/1.3 var(--ui);}
+.flRegName{min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 9px;}
+.flRegName b{font:650 17px/1.37 var(--kai);color:#4e2b18;}
+.flRegName small{font:400 12px/1.45 var(--ui);color:#684e33;}
+.flSubindex{border-block-end:1px solid #a07d4d65;padding:8px 0;}
+.flSubindex summary{cursor:pointer;min-height:35px;line-height:35px;font:500 13px/2.4 var(--ui);color:#653e26;}
+.flSubindex>div{display:flex;flex-wrap:wrap;}
+.flContentsEnd{margin-top:12px;}
+.flFileTrail{display:flex;flex-wrap:nowrap;align-items:center;gap:9px;padding-inline:14px;min-height:42px;border-bottom:1px solid #b99663;background:#f2e5c9;
+ color:#65482e;font:400 13px/1.35 var(--ui);}
+.flFileTrail i,.flDeskTitle i{font-style:normal;margin-inline:5px;color:#9a6d3d;}
+.flRosterBack,.flFileTool{font-size:13px;color:#7d301b;padding-inline:7px;}
+.flFileTool{margin-inline-start:auto;}
+.flLoc{margin-bottom:9px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.flLoc span{margin:0 4px;color:#996936;}
+.flRosterColumns {display:grid;grid-template-columns:2em minmax(0,1fr) minmax(64px,.6fr);gap:9px;align-items:center;
+ min-height:31px;padding-inline:9px;border-block:1px solid #977044ad;background:#efdfbf;color:#614121;font:650 12px/1.35 var(--ui);}
+.flRosterColumns.flPersonCols span:last-child{text-align:right;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog :is(#bucket,.finder){margin-bottom:9px;padding-inline:10px;min-height:42px;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog :is(#bucket,.finder input){font-size:15px;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .catalogEnd{padding:9px 0 0;border-top:1px solid #a58454;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog #rows {padding:0;margin:0;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .listHeading{display:flex;justify-content:start;align-items:center;margin:0 0 11px;min-height:45px;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .listHeading h2{font-size:26px;letter-spacing:.03em;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .flListAdd{margin-inline-start:auto;color:#73391f;font:600 14px/1.35 var(--ui);white-space:nowrap;min-height:42px;padding-inline:8px;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row{padding:6px 9px;min-height:49px;border-bottom:1px solid #aa8d6256;border-left:3px solid transparent;
+ position:relative;margin:0;gap:7px;box-shadow:none;background:none;border-radius:0;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row:has(.flSeq){display:grid;grid-template-columns:2em 29px minmax(0,1fr) minmax(64px,.85fr);}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row:nth-child(even){background:#c19c6c15;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row:hover{background:#fff1cf;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row.sel{background:#fff5db;border-left-color:#9e3222;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row .diamond{display:none;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .flSeq{color:#795b3a;font:400 12px/1.4 Georgia,serif;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .medal{width:28px;height:29px;margin:0;font-size:15px;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .rowTxt b{line-height:1.4;font-size:16px;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .rowTxt small,#sheet:is([data-folio=people],[data-folio=register]) #catalog .flFaction{font:400 12px/1.4 var(--ui);letter-spacing:0;margin:1px 0 0;color:#5f482e;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .flFaction{text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero{height:81px;background:#f7eddb;color:#24190f;box-shadow:none;overflow:hidden;border:0;display:flex;
+ position:relative;gap:13px;padding:6px 58px 6px 17px;align-items:center;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero:before,#sheet:is([data-folio=people],[data-folio=register]) #work .hero:after{content:none;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero .heroTxt{padding:0;position:static;max-width:100%;z-index:auto;min-width:0;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .heroHead{gap:10px;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .heroHead .stamp{order:2;width:23px;height:28px;font-size:14px;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero h2{font-size:clamp(24px,2.3vw,34px);color:#321d11;text-shadow:none;letter-spacing:.04em;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero p{margin:3px 0 0;color:#654626;font-size:14px;text-shadow:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero .mini{right:13px;top:50%;bottom:auto;transform:translateY(-50%);border:1px solid #a17b4d;color:#693b20;background:#f5e5c5;width:36px;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .heroFace{position:static;inset:auto;width:49px;height:60px;border:1px solid #b48b53;flex:none;mask:none;opacity:1;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .tabStrip{border-top:1px solid #b8925e;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .tabStrip .tabs button{height:44px;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .fieldsWrap {padding-inline:clamp(14px,2.5vw,40px);padding-top:16px;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .fieldCaption{min-height:21px;}
+#sheet:is([data-folio=people],[data-folio=register]) #adviser:not([role=dialog]){display:none!important;}
+#sheet[data-folio=counsel] #book,#sheet[data-folio=counsel] #mobile{display:none!important;}
+#sheet[data-folio=counsel] #adviser {
+ position:relative;display:grid!important;grid-template-columns:260px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:0;
+ inset:auto;width:100%;max-width:none;height:auto;min-height:0;min-width:0;outline:0;padding:0;overflow:hidden;z-index:1;
+ border:1px solid #a57b4d;background:#21140d;
+}
+#sheet[data-folio=counsel].fullAgent #adviser {display:flex!important;flex-direction:column;}
+#sheet[data-folio=counsel] #adviser :is(.gsNativeBar,.gsNativeState,.gsNativeNote,.gsNativeMore,.gsReviewGap){margin:0;flex:none;}
+#sheet[data-folio=counsel] #adviser .gsNativeBar{padding-inline:14px;border-bottom:1px solid #745433;gap:11px;}
+#sheet[data-folio=counsel] #adviser .gsNativeBar b{letter-spacing:0;}
+#sheet[data-folio=counsel] #adviser .gsNativeBar button{min-height:39px;}
+.flDeskTop {grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:67px;padding:6px 17px;
+ border-bottom:1px solid #ad8555;background:#342014;min-width:0;flex:none;}
+.flDeskTitle,.flDeskActions,.flDeskReturn{display:flex;align-items:center;gap:12px;min-width:0;}
+.flDeskTitle>div{min-width:0;}
+.flDeskTitle small{color:#ddc293;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;font-size:12px;}
+.flDeskTitle h2{font-size:29px;color:#f5dfb0;line-height:1.25;}
+.flDeskReturn{font:500 14px/1.35 var(--ui);min-height:42px;white-space:nowrap;color:#f1daab;border-inline-end:1px solid #926e43;
+ padding-right:12px;gap:5px;}
+.flDeskReturn svg{width:17px;}
+.flDeskActions span{font:400 13px/1.35 var(--ui);color:#e1c79a;white-space:nowrap;}
+.flDocketSide {grid-column:1;grid-row:2;min-height:0;overflow:auto;background:#392517;padding:23px 20px;color:#f6e6ca;border-right:1px solid #89643c;}
+.flDocketSide h3{font-size:24px;color:#ffe8b7;margin:7px 0 10px;}
+.flDocketSide .flApt{color:#e5ba77;}
+.flDocketSide p,.flDocketSide dl{font:400 14px/1.65 var(--ui);color:#dec9a6;}
+.flDocketSide dl{border-block:1px solid #987048;padding:9px 0;margin:15px 0;}
+.flDocketSide dl div{margin-bottom:5px;}
+.flDocketSide dt{color:#d3aa74;font-size:12px;}
+.flDocketSide dd{margin:0;overflow-wrap:anywhere;}
+.flGuideRail{list-style:none;padding:0;margin:0 0 15px;}
+.flGuideRail li{padding:6px 0;border-bottom:1px dotted #8a633b;color:#dbc4a3;font:500 14px/1.55 var(--ui);}
+.flGuideRail i{font:500 13px/1.5 Georgia,serif;font-style:normal;margin-inline-end:10px;color:#bfa479;}
+.flGuideRail li[aria-current=step]{color:#ffe1a1;font-weight:650;}
+#sheet[data-folio=counsel] #adviser .gsScroll{grid-column:2;grid-row:2;width:100%;min-width:0;padding:18px clamp(15px,4vw,60px) 22px;
+ overflow:auto;overscroll-behavior:contain;background:#271a12;}
+#sheet[data-folio=counsel] #adviser .gsAssign{max-width:910px;margin:0 auto;}
+#sheet[data-folio=counsel] #adviser .gsTitle{margin:0 0 12px;text-align:left;display:block;}
+#sheet[data-folio=counsel] #adviser .gsTitle .gsSeal{display:none;}
+#sheet[data-folio=counsel] #adviser .gsTitle h3{font-size:29px;line-height:1.3;}
+#sheet[data-folio=counsel] #adviser .gsTarget{gap:10px;min-height:39px;margin-bottom:10px;}
+#sheet[data-folio=counsel] #adviser .gsPrompt{padding:14px 15px;min-height:143px;}
+#sheet[data-folio=counsel] #adviser #instructions{min-height:clamp(88px,15vh,143px);padding:7px 0;font-size:16px;}
+#sheet[data-folio=counsel] #adviser .gsTrial{padding:11px 0 8px;margin:11px 0 0;border-top:1px solid #886941;}
+#sheet[data-folio=counsel] #adviser .gsTrial .gsTry{width:auto;padding-inline:13px;}
+#sheet[data-folio=counsel] #adviser:has(.gsProposal) .flDocketSide{display:none;}
+#sheet[data-folio=counsel] #adviser:has(.gsProposal) .gsScroll{grid-column:1/-1;}
+#sheet[data-folio=counsel] #adviser .gsProposal{margin-inline:auto;max-width:1020px;}
+#sheet[data-folio=counsel] #adviser .gsAdvanced{margin-top:9px;}
+@media(min-width:796px){
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) #desk{
+   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:47px minmax(0,1fr);gap:11px;
+   padding:0 clamp(12px,2.7vw,43px) 18px;min-height:0;
+ }
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) #chapters{
+  position:relative;inset:auto;display:flex;flex-direction:row;grid-column:1;grid-row:1;min-height:0;background:none;
+  border:0;border-bottom:1px solid #b38a5c65;padding:1px 0 0;overflow-x:auto;overflow-y:hidden;
+ }
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navName{display:none;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navItems{display:flex;gap:0;align-items:center;flex:1;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navItems button{height:43px;padding:7px clamp(5px,.7vw,12px);gap:6px;min-width:max-content;
+  justify-content:center;letter-spacing:0;font-size:clamp(13px,1.11vw,16px);flex:1 0 auto;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navItems button svg{height:17px;width:17px;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navItems .chosen{box-shadow:inset 0 -3px 0 #c38b54;border:0;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .chosen:after{content:none;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navBottom{display:flex;padding:0;margin:0 0 0 11px;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navBottom:before{display:none;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navBottom button{font-size:13px;padding:4px 7px;gap:4px;min-width:max-content;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter]) #book,#sheet[data-folio=counsel] #adviser{grid-column:1;grid-row:2;}
+ #sheet:is([data-folio=people],[data-folio=register]) #book{grid-template-columns:minmax(308px,.72fr) minmax(0,1fr);}
+ #sheet:is([data-folio=people],[data-folio=register]) #catalog{padding:17px clamp(12px,1.6vw,23px) 12px 18px;border-right:1px solid #a18256;background:#eadabb;}
+ #sheet:is([data-folio=people],[data-folio=register]) .flRosterBack{display:none;}
+ #sheet:is([data-folio=people],[data-folio=register]) .flFileTrail>span{display:block;}
+ #sheet:not([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .folioTopAI{display:none;}
+}
+@media(min-width:796px) and (max-width:1140px){
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navBottom button{font-size:0;}
+ #sheet:is([data-folio=overview],[data-folio=people],[data-folio=register],[data-folio=chapter],[data-folio=counsel]) .navBottom button svg{height:17px;width:17px;}
+ #folioOverview{grid-template-columns:minmax(0,1.13fr) minmax(246px,1fr);gap:19px;padding:20px;}
+ #sheet:is([data-folio=people],[data-folio=register]) #book{grid-template-columns:minmax(254px,.65fr) minmax(0,1fr);}
+ #sheet:is([data-folio=people],[data-folio=register]) #catalog .flFaction,#sheet:is([data-folio=people],[data-folio=register]) .flRosterColumns.flPersonCols>span:last-child{display:none;}
+ #sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row:has(.flSeq){grid-template-columns:2em 28px minmax(0,1fr);}
+ .flRosterColumns.flPersonCols{grid-template-columns:2em minmax(0,1fr);}
+}
+@media(max-width:795px){
+ #sheet .barBtns .folioTopAI{display:none;}
+ #sheet[data-folio=counsel] #desk{display:flex;padding:6px;min-height:0;}
+ #sheet[data-folio=counsel] #adviser{flex:1 1 auto;grid-template-columns:minmax(0,1fr);}
+ #sheet[data-folio=counsel] #adviser .gsScroll{grid-column:1;padding:13px 12px;}
+ .flDocketSide{display:none;}
+ .flDeskTop{min-height:59px;padding:5px 9px;}
+ .flDeskTitle{gap:8px;}
+ .flDeskTitle h2{font-size:23px;}
+ .flDeskReturn{min-height:44px;padding-right:8px;font-size:13px;}
+ .flDeskActions .outline{display:none;}
+ .flDeskActions span{font-size:11px;}
+ #sheet[data-folio=counsel] #adviser .gsPrompt{padding:10px 11px;}
+ #sheet[data-folio=counsel] #adviser .gsTitle h3{font-size:25px;}
+ #sheet[data-folio=counsel] #adviser .gsTarget{margin-bottom:7px;}
+ #sheet[data-folio=counsel] #adviser #instructions{min-height:104px;}
+ #folioOverview{display:block;padding:15px 16px 23px;}
+ .flDocHero{padding-bottom:12px;}
+ .flNext{margin:17px 0 13px;}
+ .flSectionHead h3,.flContents h3,.flGuoshiCall h3{font-size:20px;}
+ .flWorkList li{padding:9px 0;grid-template-columns:28px minmax(0,1fr);gap:0 6px;}
+ .flWorkList li>.flQuietBtn{grid-column:2;justify-content:start;padding-inline:0;min-height:39px;}
+ .flWorkList p,.flGuoshiCall p{font-size:13px;}
+ .flGuoshiCall{flex-wrap:wrap;gap:7px 10px;}
+ .flGuoshiCall .flOutline{margin-left:47px;}
+ .flGuoshiSeal{width:37px;height:37px;}
+ .flContents{margin-top:20px;padding:0;border-left:0;}
+ .flDocEntry{min-height:49px;}
+}
+@media(max-width:660px){
+ #sheet:is([data-folio=people],[data-folio=register]) #book{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;overflow:hidden;}
+ #sheet:is([data-folio=people],[data-folio=register])[data-folio-person=list] #work,
+ #sheet:is([data-folio=people],[data-folio=register])[data-folio-person=detail] #catalog:not([role=dialog]){display:none!important;}
+ #sheet:is([data-folio=people],[data-folio=register])[data-folio-person=list] #catalog{
+  position:relative;inset:auto;z-index:auto;width:100%;height:100%;max-height:none;max-width:none;visibility:visible;transform:none;display:flex;
+  padding:13px 12px 8px;border-right:0;background:#efdfc1;min-height:0;box-shadow:none;
+ }
+ #sheet:is([data-folio=people],[data-folio=register]) #catalog .flLoc{margin-bottom:4px;}
+ #sheet:is([data-folio=people],[data-folio=register]) #catalog .finder input,#sheet:is([data-folio=people],[data-folio=register]) #catalog #bucket{font-size:16px;}
+ #sheet:is([data-folio=people],[data-folio=register]) .flRosterColumns{grid-template-columns:1.65em minmax(0,1fr) minmax(69px,.67fr);}
+ #sheet:is([data-folio=people],[data-folio=register]) #catalog #rows .row:has(.flSeq){grid-template-columns:1.65em 25px minmax(0,1fr) minmax(69px,.8fr);min-height:51px;gap:6px;}
+ #sheet:is([data-folio=people],[data-folio=register]) #catalog .medal{width:24px;height:28px;}
+ #sheet:is([data-folio=people],[data-folio=register]) .flFileTrail{padding-inline:5px;gap:5px;}
+ #sheet:is([data-folio=people],[data-folio=register]) .flFileTrail>span{display:none;}
+ #sheet:is([data-folio=people],[data-folio=register]) #work .hero{height:77px;padding-left:11px;gap:8px;}
+ #sheet:is([data-folio=people],[data-folio=register]) #work .hero .heroFace{height:48px;width:39px;}
+ #sheet:is([data-folio=people],[data-folio=register]) #work .hero h2{font-size:25px;}
+ #sheet:is([data-folio=people],[data-folio=register]) #work .foot [data-act=recordMenu]{display:none;}
+ #sheet:is([data-folio=people],[data-folio=register]) #work .fieldsWrap {padding-inline:13px;}
+}
+@media(max-width:370px){.flDeskActions span{display:none;} #sheet:is([data-folio=people],[data-folio=register]) .flLoc{font-size:12px;}}
+@media(prefers-reduced-motion:reduce){#sheet :is(#folioOverview,[class^=fl]){scroll-behavior:auto;animation:none;}}
+@media(forced-colors:active){#sheet :is(#folioOverview,[class^=fl]){forced-color-adjust:auto;}}
+
+/* 从 R6 保留卷首器物的画意，但退到题签旁，正文不用横幅占据。 */
+#sheet .flGuoshiCall {
+ margin:17px 0 20px;padding:12px 15px;color:#ffeaca;border:1px solid #a5764e;
+ background:linear-gradient(90deg,#4a2619 20%,#3b2317df 56%,#3c2817d9 100%),url('img/r6/study.svg') right 64px center/auto 105% no-repeat,#412719;
+ box-shadow:inset 0 0 0 3px #2b160d,inset 0 0 0 4px #b3824a63;
+}
+.flGuoshiCall h3,.flGuoshiCall p{color:#f7e4c4;}
+.flGuoshiCall h3{font-size:25px;}
+.flGuoshiCall p{max-width:39em;color:#ead7b2;}
+.flGuoshiCall small{font:500 11px/1.4 var(--ui);color:#efc994;letter-spacing:.09em;}
+.flGuoshiSeal{margin-top:5px;}
+.flGuoshiCall .flOutline{color:#fff0d0;border:1px solid #d4a975;background:#783121;min-height:44px;}
+.flGuoshiCall .flOutline:hover{background:#982f1e;color:#fff0d0;}
+#sheet #adviser .flDeskTop .outline{color:#eed0a3;}
+#sheet #adviser .flDeskTitle h2{color:#fff0cf;}
+#sheet[data-folio=counsel] #adviser .gsNativeBar{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;}
+#sheet[data-folio=counsel] #adviser .gsNativeBar b{justify-self:start;}
+#sheet[data-folio=counsel] #adviser .gsPrompt #gsRun {margin-top:5px;}
+#sheet[data-folio=counsel] #adviser .gsPrompt:focus-within {outline:2px solid #dbb581;outline-offset:2px;}
+#sheet :is([data-act=showAI],[data-act=folioHome],[data-act=folioList]):focus-visible {outline:2px solid #a13924;}
+#sheet #catalog :is(#bucket,.finder) {border-radius:1px;}
+#sheet:is([data-folio=people],[data-folio=register]) #catalog .listHeading{padding-bottom:8px;}
+#sheet[data-folio=register] #catalog #rows .row:has(.flSeq){grid-template-columns:2em minmax(0,1fr);}
+#sheet[data-folio=register] #catalog #rows .rowTxt small{font-size:13px;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .foot [data-act=recordMenu]{display:none;}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero .heroTxt {max-width:calc(100% - 65px);}
+#sheet:is([data-folio=people],[data-folio=register]) #work .hero.pictured .mini{inset:50% 11px auto auto;transform:translateY(-50%);}
+#sheet[data-folio=register] #work .hero:after,#sheet[data-folio=people]:not([data-genre=characters]) #work .hero:after {
+ content:'';position:absolute;inset:0 48px 0 auto;width:min(36%,220px);height:100%;aspect-ratio:auto;z-index:-1;opacity:.9;
+ background:linear-gradient(90deg,#f7eddb 0%,#f7eddb00 35%),var(--picture) right center/auto 100% no-repeat,#765141;
+ mask-image:linear-gradient(90deg,transparent,#000 28%,#000 81%,transparent);
+}
+#sheet[data-folio=chapter] #adviser:not([role=dialog]){display:none;}
+#sheet[data-folio=chapter] #book{grid-template-columns:minmax(175px,22.5%) minmax(0,1fr);}
+#sheet[data-folio=chapter] #work .hero{height:87px;}
+#sheet .flPartCue{
+ display:flex;flex:0 0 auto;align-items:center;gap:8px 13px;padding:7px clamp(10px,2vw,23px);border-bottom:1px solid #b58a5670;background:#f6ead2;
+ color:#54402e;font:400 13px/1.4 var(--ui);
+}
+#sheet .flPartCue small{font-weight:650;color:#814028;font-size:13px;white-space:nowrap;}
+#sheet .flPartCue p{flex:auto;min-width:0;}
+#sheet .flPartCue dl,#sheet .flPartCue dl div{display:flex;gap:6px;margin:0;align-items:baseline;}
+#sheet .flPartCue dl div{font-size:12px;white-space:nowrap;}
+#sheet .flPartCue dt{color:#715337;}
+#sheet .flPartCue dd{color:#62402a;font-weight:650;margin:0;}
+#sheet .scrollDisplayChoice > select,#sheet .scrollChoiceRaw > input{width:100%;}
+#sheet .scrollChoiceRaw[hidden]{display:none!important;}
+@media(min-width:796px){
+ #sheet:is([data-folio=overview],[data-folio=chapter],[data-folio=people],[data-folio=register],[data-folio=counsel]) #chapters{margin-block:0;}
+ #sheet:is([data-folio=overview],[data-folio=chapter],[data-folio=people],[data-folio=register],[data-folio=counsel]) #chapters .navItems button {padding-inline:clamp(6px,.7vw,12px);}
+ #sheet:is([data-folio=overview],[data-folio=chapter],[data-folio=people],[data-folio=register],[data-folio=counsel]) #chapters .folioNo{display:none;}
+ #sheet[data-folio=chapter] #catalog {padding:16px 16px 10px;border-right:1px solid #ae8b59;}
+}
+@media(max-width:660px){
+ #sheet[data-folio=chapter] #book{display:block;}
+ #sheet[data-folio=chapter] #catalog[role=dialog]{z-index:22;display:flex;position:fixed;width:min(90vw,324px);height:100%;}
+ #sheet .flPartCue {padding-block:6px;gap:5px;flex-wrap:wrap;}
+ #sheet .flPartCue p {min-width:65%;}
+ #sheet .flPartCue dl {display:none;}
+ #sheet .flGuoshiCall{display:grid;grid-template-columns:33px 1fr;gap:7px 12px;background-position:center, right bottom;}
+ #sheet .flGuoshiCall>div:nth-child(2){min-width:0;}
+ #sheet .flGuoshiCall .flOutline{grid-column:2;margin:0;justify-self:start;padding-inline:9px;}
+ #sheet .flGuoshiSeal{width:32px;height:33px;}
+ #sheet .flDocHero h2{font-size:clamp(25px,7.8vw,36px);}
+ #sheet[data-folio=counsel] #adviser .gsTitle{padding-inline-end:0;}
+}
+@media(max-height:480px) and (orientation:landscape){
+ #sheet[data-folio=counsel] #adviser .flDeskTop{min-height:42px;}
+ #sheet[data-folio=counsel] .flDeskTitle h2{font-size:21px;}
+ #sheet[data-folio=counsel] .flDeskTitle small{display:none;}
+ #sheet[data-folio=chapter] #work .hero {height:53px;}
+ #sheet:is([data-folio=register],[data-folio=people]) #work .hero {height:56px;}
+ #sheet:is([data-folio=register],[data-folio=people]) #work .hero .heroFace{height:44px;width:36px;}
+ #sheet .flPartCue {padding:4px 10px;}
+}
+
+#sheet #work .flLeafBand {grid-column:1/-1;display:flex;align-items:center;gap:8px;min-height:28px;margin:5px 0 -5px;color:#7b3722;}
+#sheet #work .flLeafBand.flLeafFirst {margin-top:0;}
+#sheet #work .flLeafBand h3{font:650 16px/1.4 var(--kai);color:#7b3722;margin:0;}
+#sheet #work .flLeafBand span{flex:1;border-top:1px solid #b68e5f80;}
+@media(max-width:660px){#sheet #work .flLeafBand{min-height:23px;margin:4px 0 -4px;}}
+
+/* 人物章里另有家族、物品和关系：它们没有肖像列，不可把姓名塞进肖像格。 */
+#sheet[data-folio=people]:not([data-genre=characters]) #catalog #rows .row:has(.flSeq) {grid-template-columns:2em minmax(0,1fr);}
+#sheet #atlasAdmin .abIdentity {margin-top:6px;color:#654c36;font:400 13px/1.5 var(--ui);}
+#sheet #atlasAdmin .abIdentity summary {width:fit-content;min-height:31px;display:list-item;cursor:pointer;padding:5px 0;}
+#sheet #atlasAdmin .abIdentity code {font-size:12px;overflow-wrap:anywhere;}
+@media(max-width:660px){
+ #sheet:is([data-folio=register],[data-folio=people]:not([data-genre=characters])) #work .hero .heroTxt{max-width:calc(100% - 28px);}
+ #sheet:is([data-folio=register],[data-folio=people]:not([data-genre=characters])) #work .hero h2{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow:hidden;
+  font-size:clamp(19px,5.65vw,24px);line-height:1.12;overflow-wrap:anywhere;
+ }
+ #sheet[data-folio=register] #work .hero:after,#sheet[data-folio=people]:not([data-genre=characters]) #work .hero:after{width:30%;opacity:.76;}
+}

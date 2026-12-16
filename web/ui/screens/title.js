@@ -73,7 +73,8 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     else if (key === 'classic') switchUiMode('old');
     else if (key === 'fullscreen') toggleBrowserFullscreen();
     else if (key === 'quit') game.config.quit();
-    else juan({ title: '著卷', note: '剧本工坊', width: '34rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, '剧本工坊不在这一版里。') });
+    // 在工坊自己的页面恢复上次案卷，不用运行中的玩家状态覆盖创作草稿。
+    else if (key === 'author') location.href = 'preview/scenario-editor-reset-preview.html?tmWorkshop=scroll&from=title';
   }
 
   // ---------- 開卷：选卷 ----------

@@ -1,0 +1,296 @@
+/* 御案气质沿用书卷工坊；案侧内的任务、材料、审稿用不同题签区分。 */
+.gsTabs,.gsScroll,.gsCompose {font-family:var(--ui);}
+.gsTabs {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;flex:none;
+  margin:10px 0 6px;padding:3px;border:1px solid #af80504a;
+  background:#10090574;border-radius:3px;
+}
+.gsTabs button {
+  min-height:34px;padding-inline:4px;font-size:13px;font-weight:550;
+  color:#d9c497;border:1px solid transparent;letter-spacing:.04em;
+}
+.gsTabs button[aria-pressed=true] {
+  color:#ffdfa1;background:#9d6a3033;border-color:#ae7c4d80;
+}
+.gsScroll { padding-bottom:6px;overscroll-behavior:contain; }
+.gsBrief { margin:9px 0 10px; padding:10px 11px 11px;border-top:1px solid #b17e475c;border-bottom:1px solid #b17e475c;background:linear-gradient(110deg,#98603721,#1b100900); }
+.gsKicker,.gsMatter,.gsTask>div,.gsReceipt,.gsMaterials summary {
+  display:flex;align-items:center;gap:6px;
+}
+.gsKicker {
+  color:#dda65c;letter-spacing:.12em;font-size:12px;font-weight:650;
+}
+.gsKicker svg {width:16px;height:16px;}
+.gsKicker small,.gsTask small,.gsMaterials small {
+  color:#d2b084;font-size:11px;letter-spacing:0;margin-left:auto;flex:none;
+}
+.gsKicker small {padding:2px 6px;border:1px solid #b17e4780;}
+.gsBrief h3 {color:#ffe3ac; font:600 20px/1.45 var(--title);margin:5px 0 1px;}
+.gsBrief p,.gsTask p,.gsPrivacy,.gsRemote p,.gsNotice,.gsEmpty p {font-size:12px;line-height:1.65;color:#d7c3a4;}
+.gsMatter {flex-wrap:wrap;color:#f1d5a3;font-size:13px;margin:10px 0;gap:3px 7px;}
+.gsMatter small {font-size:11px;color:#c5a477;}
+.gsMatter b,.gsMatter span {overflow-wrap:anywhere;}
+.gsMatter span {flex:1 1 100%;color:#d1ba97;font-size:12px;}
+.gsWorkflow {
+  list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  padding:0;margin:0 0 10px;border-block:1px solid #bb844740;color:#c4a879;
+  gap:2px;font-size:11px;
+}
+.gsWorkflow li {padding:5px 2px;white-space:normal;text-align:center;}
+.gsWorkflow li[aria-current=step] {color:#ffe1a2;background:#bf8e4319;}
+.gsWorkflow b {font:600 10px/1 var(--ui);color:#d0a968;}
+.gsTask {
+  padding:8px 10px;margin:0 0 7px;background:#25140988;border:1px solid #ae7c493a;
+}
+.gsTask b {font-size:13px;color:#f4d8a7;}
+.gsTask p {margin:3px 0 6px;}
+.gsTask button,.gsRemote button,.gsEmpty button,.gsMaterials button {
+  padding:3px 8px;min-height:33px;font-size:12px;gap:5px;
+}
+.gsTask button svg,.gsRemote button svg,.gsEmpty button svg,.gsMaterials button svg {
+  width:15px;height:15px;
+}
+.gsRemote,.gsPrivacy { margin:9px 0 4px;color:#cfae7f;}
+.gsRemote summary {cursor:pointer;color:#ddb57e;font-size:12px;padding-block:5px;}
+.gsRemote p {margin:2px 0 6px;}
+.gsNotice {
+  margin:7px 0;padding:6px 8px;border-left:2px solid #bc9758;background:#a77b4020;color:#f7dfaa;
+}
+.gsEmpty {padding:20px 11px 16px;text-align:center;color:#e7c892;}
+.gsEmpty h4 {margin:7px 0 3px;font:600 16px var(--ui);}
+.gsEmpty p {margin:0 0 11px;}
+.gsProposal .aiPath {margin:8px 0 6px;font:600 13px/1.45 var(--ui);}
+.gsProposal .aiPath button {min-height:33px;overflow-wrap:anywhere;}
+.gsProposal .aiPath .gsReviewStatus {
+  margin-left:auto;padding:2px 5px;font-size:11px;font-weight:500;color:#cbe2b2;
+  border:1px solid #88ab7272;background:#5e824336;white-space:nowrap;
+}
+.gsProposal .aiPath .gsReviewStatus[data-stale=true] {color:#f0a693;border-color:#ef9c7588;background:#933a262c;}
+.gsReceipt {
+  flex-wrap:wrap;font-size:11px;color:#d0ae7a;padding-bottom:5px;
+}
+.gsReceipt b {padding:2px 5px;color:#f0d4a3;background:#b380352a;border:1px solid #a977475a;}
+.gsReceipt span {overflow-wrap:anywhere;}
+.gsProposal .advice {font-size:12px;line-height:1.65;margin:0 0 7px;color:#e0c6a2;}
+.gsVariants {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+.gsVariants button {
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;
+  text-align:left;white-space:normal;min-height:42px;padding:6px 8px;font-size:12px;line-height:1.35;
+  border:1px solid #b9834c50;background:#3f251a;color:#e3c598;
+}
+.gsVariants button small {font-size:10px;color:#d2ab70;}
+.gsVariants button[aria-pressed=true] {border-color:#d3a463;background:#85603a42;color:#ffeac1;}
+.gsProposal .diff {margin:7px 0;padding:5px 8px;font:400 13px/1.55 var(--ui);}
+.gsProposal .diff b {display:flex;justify-content:space-between;align-items:center;font:600 12px/1.7 var(--ui);letter-spacing:.02em;}
+.gsProposal .diff b small {font-size:10px;font-weight:450;}
+.gsProposal .diff p {max-height:118px;line-height:1.55;outline-offset:1px;}
+.gsProposal .diff :is(del,ins) {padding:0 1px;}
+.gsProposal .original p {text-decoration:none;}
+.gsProposal .original del {background:#c14d433b;text-decoration:line-through;color:#ffd0bf;}
+.gsProposal .revised ins {background:#6fba7a38;color:#e3f4d1;text-decoration-color:#a6de9a;text-underline-offset:2px;}
+.gsProposal .same,.gsProposal .warn {font-size:11px;line-height:1.55;}
+.gsProposal .actions,.gsMaterials .actions,.gsScroll[data-page=materials]>.actions {margin:7px 0;gap:7px;}
+.gsProposal .actions button,.gsScroll[data-page=materials]>.actions button {min-height:36px;font-size:13px;flex:initial;padding:4px 9px;}
+.gsProposal [data-act=adopt] {margin-left:auto;}
+.gsCompose {padding-top:7px;}
+.gsCompose .composeHead label,.gsCompose .composeHead select {font-size:12px;}
+.gsCompose .composeHead select {max-width:70%;text-overflow:ellipsis;}
+.gsCompose textarea {font:400 14px/1.45 var(--ui);max-height:81px;padding:6px 8px;resize:vertical;}
+.gsCompose .composeFoot {justify-content:flex-end;}
+.gsCompose .composeFoot .outline {font-size:12px;}
+.gsMaterials article {padding:6px 9px;background:#372417b7;border:1px solid #b5814663;margin-bottom:7px;}
+.gsMaterials summary {cursor:pointer;color:#edcea0;font-size:13px;overflow-wrap:anywhere;}
+.gsMaterials summary::before {content:"›";color:#d9a968;}
+.gsMaterials details[open] summary::before {transform:rotate(90deg);}
+.gsMaterials details p {max-height:120px;overflow:auto;white-space:pre-wrap;color:#dac5a9;font-size:13px;margin-top:6px;}
+.gsMaterials [aria-pressed=true] {color:#e1f3ca;border-color:#9cb288;background:#5e784743;}
+@media (max-width:660px) {
+  .gsTabs button,.gsTask button,.gsRemote button,.gsEmpty button,.gsMaterials button,.gsProposal .actions button,.gsScroll[data-page=materials]>.actions button {min-height:44px;}
+  .gsCompose .composeFoot .outline {min-height:44px;}
+  .gsCompose textarea {font-size:16px;}
+}
+@media (max-height:580px) {
+  .gsTabs {margin:4px 0;}
+  .gsCompose textarea {max-height:47px;margin:4px 0;}
+  .gsBrief {margin:5px 0 7px;}
+  .gsProposal .diff p {max-height:88px;}
+}
+.gsDiffMode { margin-top:7px;display:flex;justify-content:flex-end; }
+.gsDiffMode button,.gsNotice button {min-height:29px;font-size:11px;padding:3px 7px;gap:4px;}
+.gsNotice button {margin-top:4px;}
+.gsNotice button svg {width:14px;height:14px;}
+.gsOmitted {color:#bda684;}
+@media (max-width:660px) {
+  .gsDiffMode button,.gsNotice button {min-height:40px;}
+}
+
+/* 一张案签，先交办再核对。正文、指令、待审稿互不混用。 */
+.gsAssign { min-width:0; padding:clamp(14px,4vh,38px) 0 8px; }
+.gsTitle { display:flex; align-items:center; gap:14px; margin:0 0 20px; }
+.gsSeal {
+  flex:none; display:grid; place-items:center; width:41px; height:45px;
+  color:#f9dfac; font:normal 27px/1 var(--title);
+  background:var(--lac-grain,none),linear-gradient(130deg,#af451d,#742719);
+  border:1px solid #d2995f; box-shadow:inset 0 0 0 2px #7f2718,inset 0 0 0 3px #d79a65aa,0 3px 5px #11060070;
+  transform:rotate(-4deg); margin-left:2px; border-radius:3px;
+}
+.gsTitle h3,.gsProposal h3 { font:600 22px/1.4 var(--title); color:#f9dfab; letter-spacing:.07em; margin:0 0 3px; }
+.gsTitle small,.gsBar small,.gsTarget small,.gsHistory small { font:400 12px/1.55 var(--ui); color:#ceb28c; }
+.gsTarget { border-block:1px solid #a8774d63; display:flex; align-items:center; min-height:44px; gap:7px; margin-bottom:14px; }
+.gsTarget b,.gsTarget select { font:500 14px/1.5 var(--ui); text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.gsTarget b { flex:1; min-width:0; color:#e7d2ac; }
+.gsTarget svg { color:#ab8856; width:14px; height:14px; flex:none; }
+.gsTarget select { padding:5px 0; max-width:61%; border:0; color:#ffe0a5; background:transparent; box-shadow:none; }
+.gsTarget option { background:#241508; }
+.gsPrompt { background:#120b07a8; border:1px solid #9a724c9c; box-shadow:0 3px 8px #0b050427; padding:13px 12px 10px; }
+.gsPrompt:focus-within { border-color:#e4b576; box-shadow:0 0 0 2px #d5a7621a; }
+.gsLabel { letter-spacing:.08em; font:500 14px/1.5 var(--ui); color:#d7b273; display:block; }
+#adviser #instructions {
+  display:block; width:100%; min-height:80px; max-height:30vh; resize:vertical;
+  margin:8px 0; padding:0; border:none; outline:none; box-shadow:none;
+  color:#faecd5; background:transparent; font:400 16px/1.65 var(--ui);
+}
+#adviser #instructions::placeholder { color:#bca991; }
+.gsBar,.gsBusy {display:flex;align-items:center;justify-content:space-between;gap:7px;}
+.gsBar button,.gsBusy button,.gsSaved button,#adviser .gsProposal .actions button {min-height:40px;padding:6px 13px;font-size:14px;gap:7px;}
+.gsBar button svg,.gsBusy button svg,.gsSaved button svg,.gsProposal .actions button svg {width:16px;height:16px;}
+.gsBar button[disabled] {opacity:.66;}
+.gsBusy {font-size:13px;line-height:1.65;color:#efdaa9;}
+.gsBusy button {flex:none;}
+.gsDisclosure:not(:empty) {border-top:1px solid #96714666;margin-bottom:10px;padding-top:8px;}
+.gsDisclosure,.gsAdvanced p,.gsHistory p,.gsSaved p {font:400 12px/1.65 var(--ui);color:#d3bd9e;overflow-wrap:anywhere;}
+.gsDisclosure p {margin:0;}
+.gsScope summary,.gsAdvanced summary,.gsHistory summary {cursor:pointer;color:#e7c282;}
+.gsScope p,.gsHistory p {white-space:pre-wrap;max-height:120px;overflow:auto;padding:5px 0;color:#f2dcc1;}
+.gsExamples {display:flex;flex-wrap:wrap;gap:7px;margin:12px 0 0;}
+.gsExamples button {
+  color:#ddc59c;border:1px solid #ad82564a; background:#8d603122; border-radius:2px;
+  font-size:12px;line-height:1.4;min-height:32px;padding:4px 9px;letter-spacing:0;
+}
+.gsExamples button:hover,.gsGrid button:hover {background-color:#ae754341;color:#ffe3aa;}
+.gsAdvanced {border-top:1px solid #ac795044;margin-top:22px;padding-bottom:10px;}
+.gsAdvanced>summary,.gsLiteral>summary,.gsHistory>summary {padding:12px 0;font-size:13px;line-height:1.55;}
+.gsAdvanced>summary {color:#c6af8a;letter-spacing:.1em;}
+.gsAdvanced p {margin:0 0 10px;}
+.gsGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+.gsGrid button,.gsHistory button,.gsScroll[data-page=materials]>button {min-height:36px;padding:4px 7px;font-size:13px;gap:5px;}
+.gsGrid button svg {width:15px;height:15px;}
+.gsLiteral,.gsHistory {border-top:1px solid #ad805142;margin-top:9px;}
+.gsHistory div {padding:6px 0 10px; border-top:1px solid #83603854;}
+.gsScroll[data-page=materials]>button {margin:12px 0 2px;}
+#adviser .gsProposal {margin-top:clamp(12px,3vh,27px);padding:0 0 8px;outline:none;}
+.gsProposal .aiPath {margin:10px 0;}
+.gsProposal .aiPath button {max-width:73%; white-space:normal; text-align:left;}
+.gsProposal .gsDiffGrid .diff {padding:11px 12px; margin:10px 0;}
+.gsProposal .gsDiffGrid .diff p {font-size:15px;line-height:1.7;max-height:22vh;white-space:pre-wrap;overflow-wrap:anywhere;}
+.gsProposal .gsDiffGrid .diff b {margin:0 0 5px;}
+.gsProposal .actions {position:sticky;bottom:-1px;background:linear-gradient(#21130c15,#20120af5 24%);padding:15px 0 4px;}
+.gsSaved {border-left:2px solid #9fbd87;padding:10px 12px;background:#59704425;color:#d8ecbb;font-size:15px;margin:15px 0 0;}
+.gsSaved b {font-weight:550;display:flex;align-items:center;gap:8px;}
+.gsSaved svg {width:16px;height:16px;}
+.gsSaved p {margin:5px 0;color:#e0caa7;}
+.gsSaved .actions {margin-top:10px;gap:10px;}
+.gsNotice {font-size:13px;margin:15px 0 0;}
+.gsNotice p {margin:0;}
+.gsSaved+.gsAssign,.gsNotice+.gsAssign {padding-top:15px;}
+.gsSaved+.gsAssign .gsTitle,.gsNotice+.gsAssign .gsTitle {display:none;}
+@media (max-width:660px) {
+  .gsBar button,.gsSaved button,.gsBusy button,.gsTarget select,.gsGrid button,.gsExamples button,#adviser .gsProposal .actions button {min-height:44px;}
+  .gsExamples {gap:6px;}
+  .gsExamples button {font-size:13px;}
+}
+@media (max-height:600px) {
+  .gsAssign {padding-top:8px;}
+  .gsTitle {display:none;}
+  .gsTarget {margin-bottom:6px;}
+  #adviser #instructions {height:62px;min-height:58px;margin-block:5px;}
+  .gsAdvanced {margin-top:10px;}
+}
+
+
+/* 完整国师使用同一栏的真实面板；仅此时为长回复多留一些宽度。 */
+#sheet.fullAgent #adviser {padding-inline:9px;padding-bottom:9px;min-width:0;}
+#sheet.fullAgent .deskHead {margin-inline:0;min-height:42px;}
+#sheet.fullAgent #adviser slot[name="full-agent"] {display:contents;}
+.gsNativeBar {display:flex;gap:6px;align-items:center;justify-content:space-between;min-height:43px;flex:none;}
+.gsNativeBar b {font-size:15px;color:#f3dcaf;letter-spacing:.09em;}
+.gsNativeBar button {display:inline-flex;gap:5px;align-items:center;min-height:37px;padding:4px;font-size:14px;color:#e0ca9e;}
+.gsNativeBar button svg,.gsNativeMore button svg {width:15px;height:15px;}
+.gsNativeBar button:hover,.gsNativeBar [aria-expanded=true] {color:#fff1c8;}
+.gsNativeMore:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:6px;padding-bottom:6px;flex:none;}
+.gsNativeMore .outline {flex:1;min-width:0;min-height:35px;padding:3px;font-size:13px;white-space:nowrap;}
+.gsNativeNote {font-size:13px;color:#eed8af;line-height:1.6;padding-bottom:8px;flex:none;}
+@media(min-width:1141px) {
+ #sheet.fullAgent:not(.folded) #desk {--c:clamp(364px,31vw,520px);}
+}
+@media(min-width:1350px) {
+ #sheet.fullAgent:not(.folded) #desk {--c:clamp(416px,calc(40vw - 100px),610px);}
+}
+@media(max-width:1140px) {
+ #sheet.fullAgent[data-open=ai] #adviser {inset:5px 5px 5px auto;width:min(480px,calc(100vw - 10px));}
+}
+@media(max-height:610px) {
+ #sheet.fullAgent .deskHead {min-height:32px;padding:0;}
+ .gsNativeBar {min-height:32px;}
+ .gsNativeBar button {min-height:32px;}
+ .gsNativeNote {max-height:35px;overflow:auto;}
+}
+#gsRun .gsMode {font:inherit;min-height:34px;text-decoration:underline;text-underline-offset:4px;color:#e4c785;padding:0 4px;}
+.gsTarget [hidden],.gsExamples[hidden] {display:none!important;}
+.gsTarget strong {font-size:14px;font-weight:540;color:#f4cd85;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gsBatchRow {margin-top:20px;}
+.gsBatchRow label {display:flex;align-items:center;gap:10px;color:#f0d09c;font-size:15px;line-height:1.5;cursor:pointer;min-height:32px;}
+.gsBatchRow label input {width:18px;height:18px;accent-color:#567652;}
+.gsBatchRow:has(input:not(:checked)) .gsDiffGrid {opacity:.55;}
+.gsNativeState:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:5px;margin:0 0 6px;padding:3px 7px 3px 10px;
+  color:#f5db9b;border-block:1px solid #c5a26d68;background:#976e3533;line-height:1.45;font-size:14px;flex:none;}
+.gsNativeState button,.gsReturnTo {font-size:14px;color:#f3dfb1;gap:6px;min-height:36px;}
+.gsNativeState button svg,.gsReturnTo svg {height:14px;width:14px;}
+.gsNativeState button {flex:none;}
+.gsReturnTo {border-bottom:1px dashed #d3ab6470;padding:5px 0;min-height:40px;margin-bottom:10px;}
+.gsNativeBar .gsNativeSave:disabled {opacity:.42;cursor:default;}
+@media(max-width:365px) {
+ .gsNativeBar b {font-size:14px;letter-spacing:0;}
+ .gsNativeBar button {font-size:14px;gap:3px;padding:3px;}
+ .gsNativeBar .gsReturn svg {display:none;}
+ .gsNativeState:not([hidden]) {font-size:13px;padding:1px 3px 1px 6px;}
+}
+.gsNativeState [hidden],.gsNativeState[hidden],.gsNativeNote[hidden],.gsTarget [hidden],.gsExamples[hidden] {display:none!important;}
+.gsModeChoice {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 9px;font-size:14px;color:#ecd5b0;}
+.gsModeChoice select {max-width:70%;min-width:0;color:#f8e5c2;background:#211308;padding:6px 8px;border:1px solid #ac79506b;}
+.gsModeChoice option {background:#221609;}
+.gsTrial {display:flex;align-items:flex-start;gap:8px;flex-direction:column;padding:0 0 14px;}
+.gsAssign:has(.gsTrial:not([hidden])) .gsTitle {margin-bottom:13px;}
+.gsTrial .gsTry {letter-spacing:.05em;}
+#sheet .gsTrial .gsTry {background:linear-gradient(#99402a,#722615);border-color:#cc9560;color:#fff0ca;}
+.gsTrial[hidden] {display:none;}
+.gsTrial small {font:400 13px/1.6 var(--ui);color:#ceb28c;}
+.gsTrial .gsTry {font-size:15px;min-height:41px;display:flex;align-items:center;justify-content:center;gap:7px;width:100%;border:1px solid #b7884e8c;color:#f0d5a6;background:#82572a47;}
+.gsTrial .gsTry svg {width:18px;height:18px;}
+.gsTrial .gsTry:hover {background-color:#a0642d66;}
+@media(max-width:440px){.gsTrial .gsTry{min-height:44px;}}
+.gsReviewGap[hidden],.gsReviewGap button[hidden]{display:none!important;}
+.gsReviewGap {display:flex;align-items:center;gap:8px;padding:8px 9px;margin:0 0 6px;max-height:25vh;overflow:auto;flex:none;background:#62291e7a;color:#ffcead;border-left:3px solid #cc7045;font:400 14px/1.55 var(--ui);}
+.gsReviewGap span{overflow-wrap:anywhere;flex:1;min-width:0;}
+.gsReviewGap .gsFill{flex:none;min-height:40px;max-width:48%;font-size:14px;color:#ffdfa8;padding:4px 9px;border:1px solid #f1ac75a3;overflow-wrap:anywhere;}
+
+/* 有三章以上待审稿时，用原目录下方的空白做书签，不遮挡正文，也不另开窗口。 */
+#gsIndex {display:none;}
+@media(min-width:1141px) and (min-height:620px) {
+ #sheet.fullAgent:not(.folded) #gsIndex:not([hidden]) {
+   display:block;flex:none;max-height:min(32vh,300px);overflow:auto;border-top:1px solid #aa875f77;
+   padding:7px 0 1px;margin-top:9px;overscroll-behavior:contain;
+ }
+ #gsIndex h3 {display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 3px 5px;font:600 17px/1.7 var(--serif);color:#842d1e;}
+ #gsIndex h3 small {font:13px/1.45 var(--ui);color:#785735;}
+ #gsIndex .gs-jump {display:flex;width:100%;align-items:center;gap:9px;min-height:33px;
+   color:#4c3320;text-align:left;padding:5px 4px;border-top:1px dotted #a8875d60;font-size:15px;}
+ #gsIndex .gs-jump:hover,#gsIndex .gs-jump:focus-visible {background:#fff6dc70;color:var(--red);}
+ #gsIndex .gs-jump span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+ #gsIndex .gs-jump span:first-child {flex:0 0 auto;max-width:5.5em;font-weight:600;}
+ #gsIndex .gs-jump span+span {flex:auto;text-align:right;font-size:13px;color:#79512e;}
+ #gsIndex .off span:first-child {text-decoration:line-through;opacity:.63;}
+}
+
+.gsNativeNote {max-height:15vh;overflow:auto;overflow-wrap:anywhere;}
+.gsNativeNote button {text-decoration:underline;text-underline-offset:3px;color:#f2cc86;min-height:32px;padding-inline:7px;font-size:14px;}

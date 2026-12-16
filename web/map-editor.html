@@ -2,8 +2,14 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>地图编辑器·tianming</title>
+<title>天命 · 转至剧本工坊</title>
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+</head><body>
+  <main><p>地图已并入当前剧本。<a href="preview/scenario-editor-reset-preview.html?tmWorkshop=scroll&tmAtlas=1&from=bookmark">前往剧本工坊的舆图</a></p>
+  <p>如有旧版暂存图，打开“文件”再点“找回旧图”。未确认前不会导入。</p></main>
+  <script>location.replace(document.querySelector('main a').href);</script>
+  <!-- 历史布局与样式仅供迁移对照，不下载、不初始化、不提供另一套地图界面。 -->
+  <template id="archived-atlas-markup">
 <!-- 移动端「固定分辨率 contain 缩放」适配（仅 capacitor/?fit=1 生效·桌面 no-op）：1280×800 虚拟舞台·配 tools.js _csf 抗缩放补丁 -->
 <script src="tm-mapeditor-fit.js?v=20260928-release1353"></script>
 <style>
@@ -2816,5 +2822,6 @@ body.me-player-mode #map-canvas {
 })();
 </script>
 
+  </template>
 </body>
 </html>

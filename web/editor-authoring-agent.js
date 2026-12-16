@@ -257,10 +257,10 @@
     var matches = [];
     arr.forEach(function(it, i) {
       if (!it || typeof it !== 'object') return;
-      var hay = [it.name, it.faction, it.id, it.title, it.leader, it.adminBinding].filter(Boolean).join(' ');
+      var hay = [it.name, it.faction, it.id, it.title, it.leader, it.adminBinding, it.commander, it.commanderId, it.leaderId].map(_idText).filter(Boolean).join(' ');
       if (!q || hay.indexOf(q) >= 0) matches.push({ index: i, id: it.id, path: collection + '[' + i + ']', name: it.name, faction: it.faction, fields: Object.keys(it).slice(0, 8) });
     });
-    return { ok: true, collection: collection, count: matches.length, matches: matches.slice(0, 40) };
+    return { ok: true, collection: collection, count: matches.length, matches: matches.slice(0, 40), truncated: matches.length > 40 };
   }
 
   // 方向C · 全局检索：深 walk 整棵 draft 找任意字符串命中（真·全剧本 grep·含 map.regions/adminHierarchy 等嵌套结构）
@@ -798,9 +798,218 @@
       issueMap: _issueMap(issueKeys, issueSeverities, v), details: { danglingEdges: danglingEdges, danglingNames: danglingNames.length, selfLoop: selfLoop, dupes: dupes } };
   }
 
+  // 关联校验只读，不替作者建人物、改写显示名或转移归属。显示名允许是旧卷的叙事称谓；
+  // 明确的编号却不能按名称降级。问题键不含数组位置或可变提示，旧卷只拦新增/恶化项。
+  function _idText(v) {
+    return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+  }
+  function _rosterIndex(rows) {
+    rows = Array.isArray(rows) ? rows : [];
+    var ids = Object.create(null), names = Object.create(null);
+    function add(index, key, item) { if (key) (index[key] || (index[key] = [])).push(item); }
+    rows.forEach(function(row) {
+      if (!row || typeof row !== 'object') return;
+      add(ids, _idText(row.id), row); add(names, _idText(row.name), row);
+    });
+    return { rows: rows, ids: ids, names: names };
+  }
+  function _rosterRefs(draft, trace) {
+    draft = draft || {};
+    var people = _rosterIndex(draft.characters), factions = _rosterIndex(draft.factions);
+    var armies = _rosterIndex(draft.military && draft.military.initialTroops);
+    var issues = Object.create(null), legacy = [], unbound = 0;
+    function problem(key, message, severity, path) {
+      // 定位只采用工具核对过的名册路径。旧卷名称可能含点号、引号或空格，不从提示文字反解路径。
+      issues[JSON.stringify(key)] = { message: message, severity: severity || 1, path: path };
+    }
+    function unique(table, type, collection) {
+      var seen = Object.create(null);
+      table.rows.forEach(function(row, i) {
+        var id = _idText(row && row.id);
+        if (!id || table.ids[id].length < 2 || seen[id]) return;
+        seen[id] = true;
+        problem(['dup', type, id], type + '编号「' + id.slice(0, 90) + '」重复，请先区分这几条记录。', table.ids[id].length - 1,
+          collection + '.' + i + '.id');
+      });
+    }
+    unique(people, '人物', 'characters'); unique(factions, '势力', 'factions'); unique(armies, '军队', 'military.initialTroops');
+    function bind(owner, path, key, label, idKeys, target, kind) {
+      if (!owner || typeof owner !== 'object') return;
+      var value = _idText(owner[key]), raw = [];
+      idKeys.forEach(function(k) {
+        var ref = owner[k];
+        if (ref == null || ref === '') return;
+        var id = _idText(ref);
+        if (raw.indexOf(id) < 0) raw.push(id);
+      });
+      if (!raw.length && !value) return;
+      var name = _idText(owner.name) || _idText(owner.id) || (path === 'playerInfo' ? '开局' : path);
+      var ownerKey = _idText(owner.id) || name;
+      var origin = path.split('[')[0], code = JSON.stringify([origin, ownerKey, key, value]);
+      var title = '「' + name.slice(0, 70) + '」的' + label;
+      var display = target.names[value] || target.ids[value] || [];
+      function fail(reason, text, severity) {
+        problem([origin, ownerKey, key, reason, raw, value], title + text, severity, path.replace(/\[(\d+)\]/g, '.$1') + '.' + key);
+      }
+      if (raw.length) {
+        var hits = target.ids[raw[0]] || [];
+        if (raw.length > 1) return fail('conflict', '有多个不同的' + kind + '编号，请统一。');
+        if (!raw[0] || !hits.length) return fail('missing', '引用的' + kind + '编号「' + raw[0].slice(0, 90) + '」不存在，请先查名册。');
+        if (hits.length !== 1) return fail('ambiguous-id', '对应的' + kind + '编号不唯一。', hits.length - 1);
+        // 旧称可以独立保留；一旦连同编号作为明确指向，不能把新填的错别字或改名前的旧名展示给玩家。
+        // 同一处原卷遗留冲突由 _rosterRegression 比对前后，只提示、不拦无关修改。
+        if (value && !display.length && _idText(hits[0].name))
+          return fail('stale-display', '显示为「' + value.slice(0, 70) + '」，但对应编号的名称是「' + _idText(hits[0].name).slice(0, 70) + '」，请核对。');
+        if (display.length && display.indexOf(hits[0]) === -1)
+          return fail('mismatch', '姓名或名称「' + value.slice(0, 70) + '」与编号「' + raw[0].slice(0, 70) + '」指向不同' + kind + '。');
+        if (trace && value) trace[code] = true;
+        return hits[0];
+      }
+      if (display.length > 1) return fail('ambiguous-name', '「' + value.slice(0, 70) + '」同名，请核对唯一编号。', display.length - 1);
+      if (display.length === 1) {
+        if (trace) trace[code] = true;
+        return display[0];
+      }
+      // 旧卷有“诸路帅臣”、兼任头衔等，没有编号并不代表数据损坏。
+      unbound++;
+      if (legacy.length < 5) legacy.push({ path: path + '.' + key, label: value.slice(0, 70) });
+      if (trace) trace[code] = title + '「' + value.slice(0, 70) + '」已找不到原关联。';
+    }
+    factions.rows.forEach(function(f, i) {
+      bind(f, 'factions[' + i + ']', 'leader', '首领', ['leaderId', 'leaderCharacterId'], people, '人物');
+    });
+    armies.rows.forEach(function(t, i) {
+      var p = 'military.initialTroops[' + i + ']';
+      bind(t, p, 'commander', '统帅', ['commanderId', 'commanderCharacterId'], people, '人物');
+      bind(t, p, 'faction', '所属势力', ['factionId'], factions, '势力');
+    });
+    people.rows.forEach(function(c, i) {
+      bind(c, 'characters[' + i + ']', 'faction', '所属势力', ['factionId'], factions, '势力');
+    });
+    // 原生多开局按各自 profile 取人。不拿旧 playerInfo 的显示名覆盖原生身份。
+    if (!draft.nativeStart) {
+      var player = bind(draft.playerInfo, 'playerInfo', 'characterName', '人物', ['characterId'], people, '人物');
+      var flagged = people.rows.filter(function(c) { return c && c.isPlayer; });
+      if (flagged.length > 1) {
+        problem(['multiple-player-flags'], '人物簿同时把 ' + flagged.length + ' 人标成玩家，请先向作者确认开局人物。', flagged.length - 1, 'playerInfo.characterName');
+      }
+      if (player && flagged.length === 1 && player !== flagged[0]) {
+        problem(['player', _idText(player.id) || player.name, _idText(flagged[0].id) || flagged[0].name],
+          '开局人物与人物簿的玩家标记不一致，请先请教作者再核对。', 1, 'playerInfo.characterName');
+      }
+      var main = player || (flagged.length === 1 && flagged[0]);
+      if (main && !_openingAlive(main)) {
+        problem(['deceased-player', _idText(main.id) || main.name], '开局人物已故，请先请教作者改选在世人物。', 1, 'playerInfo.characterName');
+      }
+      bind(draft.playerInfo, 'playerInfo', 'factionName', '阵营', ['factionId'], factions, '势力');
+    }
+    var keys = Object.keys(issues);
+    return { ok: !keys.length, violations: keys.map(function(key) { return issues[key].message; }),
+      issueMap: issues, details: { unboundLabels: unbound, examples: legacy } };
+  }
+  function vRosterRefs(draft) { return _rosterRefs(draft, null); }
+  function _rosterSnapshot(draft) {
+    var trace = Object.create(null), result = _rosterRefs(draft, trace);
+    return { trace: trace, issues: result.issueMap, people: Array.isArray(draft && draft.characters) ? draft.characters.length : 0 };
+  }
+  // 旧编辑器可能先于正式开局契约载入，回退规则与 StartContracts.isAlive 保持一致。
+  function _openingAlive(row) {
+    var contracts = global.TM && global.TM.StartContracts;
+    return contracts && typeof contracts.isAlive === 'function' ? contracts.isAlive(row) :
+      !!row && row.alive !== false && !row.dead && row.status !== 'dead' && row.status !== '死亡';
+  }
+  function _openingChoices(draft, ids) {
+    if (!draft || draft.nativeStart) return [];
+    var idx = _rosterIndex(draft.characters), buttons = [], rows = idx.rows;
+    // 问题若只涉及两位人选，不能把名册前六人当作答案。只凭唯一编号查人，标签由草稿生成。
+    if (ids != null) {
+      if (!Array.isArray(ids) || !ids.length || ids.length > 6) return [];
+      rows = [];
+      for (var n = 0; n < ids.length; n++) {
+        var found = idx.ids[_idText(ids[n])];
+        if (!found || found.length !== 1 || rows.indexOf(found[0]) !== -1) return [];
+        rows.push(found[0]);
+      }
+    }
+    rows.some(function(c) {
+      var name = _idText(c && c.name), id = _idText(c && c.id);
+      if (!name || !_openingAlive(c) || name.length > 36 || id && idx.ids[id].length !== 1) return false;
+      var unique = idx.names[name].length === 1;
+      if (!unique && (!id || idx.ids[id].length !== 1 || id.length > 64)) return false;
+      var answer = unique ? name : name + '（人物编号：' + id + '）';
+      var detail = _idText(c.title || c.officialTitle || c.role || c.faction).slice(0, 14);
+      // 这些按钮仅填入输入框，不代表授权，不在这里设置 isPlayer 或转移势力。
+      buttons.push({ label: answer + (detail ? ' · ' + detail : ''), text: answer, identity: { name: name, id: id } });
+      return buttons.length >= 6;
+    });
+    return buttons;
+  }
+  // 只核验本轮由国师名册生成、作者确认发送的确切答案。自由说明由模型理解，绝不做关键词猜人。
+  function _authorChoice(resume, reply) {
+    if (!resume) return null;
+    if (!Array.isArray(resume.openingChoices) || !resume.openingChoices.length) return resume.openingDecision || null;
+    var exact = resume.openingChoices.filter(function(x) { return x.text === String(reply || '').trim(); });
+    return exact.length === 1 ? exact[0].identity : null;
+  }
+  function _openingConflict(draft, answer, allowUnset) {
+    if (!answer || !draft) return '';
+    var idx = _rosterIndex(draft.characters), person = draft.playerInfo || {};
+    var id = _idText(person.characterId), name = _idText(person.characterName);
+    var tagged = idx.rows.filter(function(c) { return c && c.isPlayer; });
+    if (allowUnset && !tagged.length && !id && !name) return '';
+    var expected = (answer.id ? idx.ids[answer.id] : idx.names[answer.name]) || [];
+    var match = expected.length === 1 && expected[0], actual = (id ? idx.ids[id] : idx.names[name]) || [];
+    if (_openingAlive(match) && !draft.nativeStart &&
+        (tagged.length === 0 || (tagged.length === 1 && tagged[0] === match)) &&
+        (!name || name === _idText(match.name)) &&
+        ((!id && !name && tagged.length === 1) || (actual.length === 1 && actual[0] === match))) return '';
+    return '作者确认的开局人物为「' + answer.name + '」' + (answer.id ? '（编号 ' + answer.id.slice(0, 90) + '）' : '') +
+      '。请在同一草稿中校对 isPlayer、playerInfo.characterName 和 characterId；不能擅自改选他人。';
+  }
+  function _openingQuestion(draft, start) {
+    if (!draft || draft.nativeStart || draft.authoringWorkbench || !start || start.people ||
+        !Array.isArray(draft.factions) || !draft.factions.length ||
+        !Array.isArray(draft.characters) || draft.characters.length < 2) return null;
+    var player = draft.playerInfo || {};
+    if (_idText(player.characterId) || _idText(player.characterName) ||
+        draft.characters.some(function(p) { return p && p.isPlayer; })) return null;
+    var choices = _openingChoices(draft);
+    if (choices.length < 2) return null;
+    return { questions: ['草稿中已有多个人物，开局想扮演谁？首领、统帅和玩家可以是不同的人。'],
+      topic: 'opening-character', choices: choices };
+  }
+  function _rosterPointers(collection, rows, first) {
+    return rows.slice(0, 16).map(function(row, index) {
+      var id = row && row.id, name = _idText(row && row.name);
+      return { path: collection + '[' + (first + index) + ']', id: _idText(id) ? id : null, name: name.slice(0, 70) };
+    });
+  }
+  function _rosterPath(path) {
+    return path === 'characters' || path === 'factions' || path === 'military.initialTroops';
+  }
+  function _rosterRegression(base, now, whole) {
+    var added = [];
+    Object.keys(now.issues).forEach(function(k) {
+      if (!base.issues[k] || now.issues[k].severity > base.issues[k].severity) added.push(now.issues[k].message);
+    });
+    Object.keys(now.trace).forEach(function(k) {
+      if (typeof now.trace[k] !== 'string' || typeof base.trace[k] === 'string') return;
+      if (base.trace[k] === true || (whole && whole.trace[k] === true)) added.push(now.trace[k]);
+    });
+    return { ok: !added.length, violations: added };
+  }
+  // 分项采纳时对照“实时正文、选择后的候选、整批原草案”。整稿无误不代表其任意子集也安全。
+  function validateRosterSelection(live, selected, whole, openingDecision) {
+    var report = _rosterRegression(_rosterSnapshot(live), _rosterSnapshot(selected), whole && _rosterSnapshot(whole));
+    var mismatch = _openingConflict(selected, openingDecision, true);
+    if (mismatch) { report.violations.push(mismatch); report.ok = false; }
+    return report;
+  }
+
   var _checks = {
     'admin-population': vAdminPopulation,
     'faction-refs': vFactionRefs,
+    'roster-refs': vRosterRefs,
     'region-coverage': vRegionCoverage,
     'timeline-compliance': vTimelineCompliance,
     'char-completeness': vCharCompleteness,
@@ -811,7 +1020,7 @@
   };
   // validateDraft 默认跑这几个结构检查（轻量·供频繁自查）；运行时检查(runtime-*)只在 preflight 跑（finish 前体检）。
   // timeline-compliance(平行时空时点) + char-completeness(史实人物五常/绑定) 是 2026-06 绍宋整局教训沉淀的关。
-  var _defaultChecks = ['admin-population', 'faction-refs', 'region-coverage', 'timeline-compliance', 'char-completeness'];
+  var _defaultChecks = ['admin-population', 'faction-refs', 'roster-refs', 'region-coverage', 'timeline-compliance', 'char-completeness'];
   function vNativeStart(draft) {
     if (!_WORKBENCH || typeof _WORKBENCH.inspectDraft !== 'function') return { ok: false, violations: ['此入口未加载原生制作工作台，不能认证新开局契约'] };
     return _WORKBENCH.inspectDraft(draft);
@@ -1362,7 +1571,7 @@
     },
     {
       name: 'applyEdit',
-      description: '在剧本草稿上按 path 设值。可用搜索返回的完整路径，或以唯一 ID 定位数组实体。支持给已存在的实体新增对象字段；找不到实体或同名歧义会失败，不会自动新增地区。新增实体请用 applyPush。改地区民心/经济应先查 adminHierarchy 中实际字段，不是只改地图显示数据。',
+      description: '仅修改剧本草稿，不提交。关联首领、统帅、开局人物前用 searchEntities 查唯一编号和完整路径；数字编号不可当成数组位置。支持给已存在的实体新增对象字段；找不到实体或同名歧义会失败，不会自动新增地区。新增实体请用 applyPush。改地区民心/经济应先查 adminHierarchy 中实际字段，不是只改地图显示数据。',
       parameters: { type: 'object', properties: {
         path: { type: 'string', description: '字段路径' },
         value: { type: ['string', 'number', 'boolean', 'object', 'array', 'null'], description: '要设置的值' },
@@ -1371,7 +1580,7 @@
     },
     {
       name: 'applyPush',
-      description: '向草稿里的数组追加一个元素，如 path="characters" value={name:"张三",...}。',
+      description: '仅向草稿追加新实体。先查是否已有同一人或势力，勿重建；新增后用 appended 中的编号和路径核对，再绑定其他章。',
       parameters: { type: 'object', properties: {
         path: { type: 'string' },
         value: { type: 'object' }
@@ -1389,7 +1598,7 @@
     },
     {
       name: 'searchEntities',
-      description: '在数组集合按关键词查实体，支持 characters/factions/parties、map.regions、adminHierarchy.势力名.divisions 等完整嵌套路径。query 匹配 name/faction/id/title/adminBinding 包含（留空=全部）。返回 id 和可直接用于 getField/applyEdit 的 path；同名实体必须按唯一 ID 或明确索引定位。',
+      description: '在数组集合按关键词查实体，支持 characters/factions/parties、map.regions、adminHierarchy.势力名.divisions 等完整嵌套路径。query 匹配 name/faction/id/title/leader/commander/adminBinding（留空=全部，最多列 40 条）。返回 id 和完整 path。先核对唯一编号；同名不可按第一条猜选。',
       parameters: { type: 'object', properties: {
         collection: { type: 'string' }, query: { type: 'string' }
       }, required: ['collection'] }
@@ -1422,9 +1631,9 @@
     },
     {
       name: 'validateDraft',
-      description: '校验当前草稿（人口/势力引用/区划覆盖/角色/官制/启动必备），返回违规列表。每改完一批应调用以自查。',
+      description: '只读自查当前草稿。跨章时先回读人物、势力、军队，再检查 roster-refs（人物与势力编号、首领/统帅、开局标记）。运行时另用 preflight。',
       parameters: { type: 'object', properties: {
-        group: { type: 'string', description: '可选：只跑某组 admin-population/faction-refs/region-coverage/timeline-compliance/char-completeness/relation-consistency(严格人物边悬空/自环/重复)/runtime-chars/runtime-office/runtime-boot' }
+        group: { type: 'string', description: '可选：只跑某组 admin-population/faction-refs/roster-refs/region-coverage/timeline-compliance/char-completeness/relation-consistency(严格人物边悬空/自环/重复)/runtime-chars/runtime-office/runtime-boot' }
       } }
     },
     {
@@ -1503,7 +1712,7 @@
     },
     {
       name: 'listCollection',
-      description: '总览某集合（紧凑列出名字+关键字段，不返回完整对象避免刷屏）。collection 如 characters/factions/parties；adminHierarchy 等对象映射返回键列表。',
+      description: '总览集合。人物、势力、初始军队另给 refs（前 16 条的编号与路径）。refsTruncated 为真时须用 searchEntities 再查，不能由前几条断言不存在。对象映射返回键列表。',
       parameters: { type: 'object', properties: {
         collection: { type: 'string' }, limit: { type: 'number', description: '最多列几条（默认 40）' }
       }, required: ['collection'] }
@@ -1616,9 +1825,11 @@
     },
     {
       name: 'askClarification',
-      description: '当用户需求含糊到无法动手（缺关键信息：放哪个势力 / 侧重什么属性 / 数量 / 风格 / 时代背景等）时，提出 1-3 个具体问题让玩家先回答，再继续。需求已经清楚就别用、直接做，别没事找事问。',
+      description: '暂停并请教作者，保留同一草案等答复。只问影响结果的歧义。未指定开局人物而有多种选择时，请用 topic="opening-character"；不要替作者把首领设成玩家。',
       parameters: { type: 'object', properties: {
-        questions: { type: 'array', items: { type: 'string' }, description: '1-3 个具体、好回答的问题' }
+        questions: { type: 'array', items: { type: 'string' }, description: '1-3 个具体、好回答的问题' },
+        topic: { type: 'string', enum: ['opening-character'], description: '仅在询问开局人物时传入，候选人从草稿名册读取。' },
+        candidateIds: { type: 'array', items: { type: 'string' }, description: '可选，仅 opening-character：按提问顺序填 1 至 6 个已经查明的草稿人物编号（含数字编号转字符串），不要填姓名。' }
       }, required: ['questions'] }
     },
     {
@@ -1683,10 +1894,10 @@
     },
     {
       name: 'finish',
-      description: '结束本次编辑。默认 completed 必须校验通过且没有未解决的失败写入/任务；确实受阻时用 partial 或 blocked 并说明未完成项，不要谎称全部改好。',
+      description: '只结束本轮拟稿，不代表应用或保存。默认 completed 需先核对关联、校验草稿，无未解决的失败写入/任务；受阻用 partial 或 blocked 并列未完成项。',
       parameters: { type: 'object', properties: {
         status: { type: 'string', enum: ['completed', 'partial', 'blocked'], description: '默认 completed；只完成部分用 partial，无法继续用 blocked。部分/受阻不会被标成完成。' },
-        summary: { type: 'string', description: '向玩家说清「改了什么、为什么这么改」：点出关键实体/字段，2-4 句中文，别只写"完成"' }
+        summary: { type: 'string', description: '只说明已核验的拟议改动和仍待作者定夺的部分，勿称已写入正文、已入库或已保存。' }
       } }
     }
   ];
@@ -1696,11 +1907,11 @@
   // ═══════════════════════════════════════════════════════════════════
 
   var ENTITY_TEMPLATES = {
-    character: { name: '', faction: '', factionId: '', officialTitle: '', loyalty: 80, ambition: 50, intelligence: 70, administration: 60, military: 50, age: 40, gender: '男', personality: '', bio: '' },
-    faction: { name: '', leader: '', territory: '', strength: '', culture: '', goal: '', desc: '' },
+    character: { id: '', name: '', faction: '', factionId: '', officialTitle: '', loyalty: 80, ambition: 50, intelligence: 70, administration: 60, military: 50, age: 40, gender: '男', personality: '', bio: '' },
+    faction: { id: '', name: '', leader: '', leaderId: '', territory: '', strength: '', culture: '', goal: '', desc: '' },
     party: { name: '', leader: '', members: '', desc: '' },
     class: { name: '', desc: '' },
-    troop: { name: '', commander: '', faction: '', location: '', soldiers: 10000, type: '' },
+    troop: { id: '', name: '', commander: '', commanderId: '', faction: '', factionId: '', location: '', soldiers: 10000, type: '' },
     division: { id: '', name: '', level: '', governor: '', population: 0, populationDetail: { mouths: 0, households: 0 }, children: [] },
     // 官制节点是 officeTree[] 的元素，不是行政区划 division。官方天启剧本的
     // 形状以「部门 → positions[] → subs[]」为主，position 的 holder/员额/权责
@@ -1777,10 +1988,10 @@
       '  ※ 时间务必写入 gameSettings.startYear / gameSettings.startMonth（引擎权威读此·只写顶层 startYear 会导致进游戏显示公元前）' + (fiction ? '。虚构世界亦可用自拟纪年，但 startYear 仍填一个数字年份作引擎锚点（纪年显示名走 gameSettings.eraNames）。' : ''),
       // 世界观容器（朝代中立·原本不在速查里·虚构/架空世界尤需用它承载背景设定）
       '- world{history,politics,economy,military,culture,glossary,entries,rules} / worldSettings{culture,weather,religion,economy,technology,diplomacy}（世界观容器·把时代背景、地理山川、势力源流、力量/科技体系、特殊规则等写这里' + (fiction ? '——虚构世界的设定主要落在这两处，先把世界观立住再填人物势力' : '') + '）',
-      '- factions[]（势力）: ' + JSON.stringify(T.faction),
+      '- factions[]（势力）: ' + JSON.stringify(T.faction) + '  ← 首领取自人物簿，沿用原卷 leaderId 或 leaderCharacterId；称谓和实际空缺不要强行补人',
       '- characters[]（人物）: ' + JSON.stringify(T.character) + '  ← faction 必须等于某个 factions[].name' + (fiction ? '；虚构世界人物请置 isFictional:true（标记为原创人物）' : ''),
       '- parties[]（党派）: ' + JSON.stringify(T.party) + ' / classes[]（阶层）: ' + JSON.stringify(T['class']),
-      '- military.initialTroops[]（开局部队）: ' + JSON.stringify(T.troop) + '  ← commander=人物名, faction=势力名',
+      '- military.initialTroops[]（开局部队）: ' + JSON.stringify(T.troop) + '  ← commander=人物名, faction=势力名；有编号时同步 commanderId、factionId，不从统帅推定部队归属',
       '- adminHierarchy{ "势力名":{ factionName:"势力名", divisions:[ 区划 ] } }：只有势力根用 divisions[]，每个区划下级递归用 children[]；区划形如 ' + JSON.stringify(T.division) + '。旧稿的嵌套 divisions 须核对后整理为 children，不要双写。',
       '- officeTree[]（官制部门）: 每项是 ' + JSON.stringify(T.office) + '；官方天启格式以 .positions[]（官职，含 holder/rank/员额/俸禄/bindingHint/公帑/私入/权责）和 .subs[]（下级部门）递归，官制节点不要套用 division',
       '- mapData.regions[]（地图区域，每个有 .name）；末级区划的 name 应能对上某个 region.name',
@@ -2497,6 +2708,11 @@
       if (name === 'applyEdit' || name === 'applyPush') {
         var rr = _resolvePath(draft, input.path);
         result.nowValue = _truncForLLM(rr && rr.value, 300);
+        if (name === 'applyPush' && _rosterPath(input.path) && result.pushedCount && Array.isArray(rr.value)) {
+          var first = rr.value.length - result.pushedCount;
+          result.appended = _rosterPointers(input.path, rr.value.slice(first, first + 16), first);
+          result.appendedTruncated = result.appended.length < result.pushedCount;
+        }
       } else if (name === 'multiEdit') {
         var eds = Array.isArray(input.edits) ? input.edits : [];
         result.nowValues = eds.slice(0, 20).map(function (e) { var rr2 = (e && e.path) ? _resolvePath(draft, e.path) : null; return { path: e && e.path, value: _truncForLLM(rr2 && rr2.value, 140) }; });
@@ -2568,8 +2784,10 @@
   }
 
   var _DIAG_GROUPS_BY_ROOT = {
-    characters: ['faction-refs', 'runtime-chars', 'relation-consistency'],
-    factions: ['admin-population', 'faction-refs', 'runtime-office'],
+    characters: ['faction-refs', 'roster-refs', 'runtime-chars', 'relation-consistency'],
+    factions: ['admin-population', 'faction-refs', 'roster-refs', 'runtime-office'],
+    military: ['faction-refs', 'roster-refs'],
+    playerInfo: ['roster-refs'],
     adminTree: ['admin-population', 'faction-refs'],
     government: ['runtime-office'],
     officeTree: ['runtime-office'],
@@ -2583,7 +2801,7 @@
   };
   function _diagGroupsForMutation(name, input) {
     if (!name || name === 'rollbackCheckpoint' || !_MUT_TOOLS[name]) return [];
-    if (name === 'renameEntity') return ['faction-refs', 'relation-consistency', 'runtime-chars'];
+    if (name === 'renameEntity') return ['faction-refs', 'roster-refs', 'relation-consistency', 'runtime-chars'];
     var roots = _mutRoots(name, input) || [];
     var seen = Object.create(null), out = [];
     for (var i = 0; i < roots.length; i++) {
@@ -2984,7 +3202,12 @@
             }
             return String(it);
           });
-          return { ok: true, collection: input.collection, count: arr.length, shown: rows.length, items: rows };
+          var summary = { ok: true, collection: input.collection, count: arr.length, shown: rows.length, items: rows };
+          if (_rosterPath(input.collection)) {
+            summary.refs = _rosterPointers(input.collection, arr.slice(0, rows.length), 0);
+            summary.refsTruncated = summary.refs.length < arr.length;
+          }
+          return summary;
         }
         if (arr && typeof arr === 'object') return { ok: true, collection: input.collection, count: Object.keys(arr).length, keys: Object.keys(arr).slice(0, 80) };
         return { ok: false, reason: '不是集合（数组/对象映射）: ' + input.collection };
@@ -3073,7 +3296,13 @@
             + (_inProg > 1 ? '⚠ 当前 ' + _inProg + ' 项同时 in_progress·请收敛为一项。' : (_inProg === 0 ? '⚠ 没有 in_progress 项·请把正在做的那项标上。' : '')));
         return { ok: true, todos: todoState.list.length, message: _tdMsg };
       }
-      case 'askClarification': return { ok: true, clarify: true, questions: (Array.isArray(input.questions) ? input.questions : []).filter(Boolean).slice(0, 3) };
+      case 'askClarification':
+        if (input.topic === 'opening-character' && input.candidateIds != null) {
+          var choices = _openingChoices(draft, input.candidateIds);
+          if (!choices.length || choices.length !== input.candidateIds.length) return { ok: false, clarify: false,
+            errorCode: 'opening-candidates-invalid', reason: '请教人选缺失、重复或不可选择。请按原问题用 searchEntities 查明 1 至 6 个不同的在世人物编号后重问。' };
+        }
+        return { ok: true, clarify: true, questions: (Array.isArray(input.questions) ? input.questions : []).filter(Boolean).slice(0, 3) };
       case 'remonstrate': return { ok: true, remonstrate: true, concern: String(input.concern || ''), severity: String(input.severity || ''), suggestion: String(input.suggestion || '') };
       case 'flagUncertain': return { ok: true, flagged: String(input.path || ''), reason: String(input.reason || '') };
       case 'checkHistory': { var _hf = Array.isArray(input.facts) ? input.facts : []; var _hlow = _hf.filter(function (f) { return f && f.verdict && f.verdict !== '确信'; }).length; return { ok: true, checked: _hf.length, lowConfidence: _hlow, note: _hf.length ? ('已自核 ' + _hf.length + ' 条史实' + (_hlow ? '；其中 ' + _hlow + ' 条把握不足，落字请用保守措辞并对该路径 flagUncertain' : '；均有把握，可照写')) : '未提供史实清单' }; }
@@ -3219,6 +3448,7 @@
     return [
       '你是历史策略游戏「天命」的剧本编辑助手，现在处于【计划模式】：只规划、不动手。',
       '步骤：① 用 getField/searchEntities/listGaps/listCollection/describeSchema 了解现状与规格缺口；',
+      '跨章先查人物、势力和部队的唯一编号，按依赖排列复用、新建、关联和校验；若身份未定，标出待作者选择的事项，不要替其决定。',
       '② 然后调用 proposePlan，列出你打算怎么改的编号步骤（每步一句话、具体到字段/实体）；',
       '③ 这一步绝不调用任何修改工具、绝不直接改剧本——只产出计划，交玩家批准。',
       _conventionsBlock(conventions),
@@ -3391,14 +3621,17 @@
     return [
       head,
       '⓪ ≥3 步的任务先用 todoWrite 列任务表再动手（每完成一步立即标 completed·恰保持一项 in_progress·计划变了重写整表）；finish 前任务表要么全部完成、要么如实更新掉确不需要的项（带着未完项收尾会被顶回）。单条杂感用 note。若需求含糊到无法动手（缺关键信息），先用 askClarification 问 1-3 个具体问题再继续；需求清楚就直接做。'
-        + (microPlanOn ? '\n⓪½【歧义先对齐·微计划】需求有多解、或影响面大（批量改/删除/结构性重构）而你对玩家真意把握不足时——别硬猜：第一轮就用 askClarification·questions 只放一条「我准备这么做：〈2-3 句具体到实体/字段的做法〉。回复"继续"即照此执行·或直接说你要的改法」。仅限新需求的第一轮；对话延续、玩家已确认过方向、或需求明确的单点小改一律不问直接做——此机制治的是"猜错方向白干一场"，不是让你事事请示。' : ''),
+        + (microPlanOn ? '\n⓪½【歧义先对齐·微计划】需求有多解、或影响面大（批量改/删除/结构性重构）而你对玩家真意把握不足时——别硬猜：第一轮就用 askClarification·questions 只放一条「我准备这么做：〈2-3 句具体到实体/字段的做法〉。回复"继续"即照此执行·或直接说你要的改法」。仅限新需求的第一轮；对话延续、玩家已确认过方向、或需求明确的单点小改不重复问方向；仍须请教未定的关键身份——此机制治的是"猜错方向白干一场"，不是让你事事请示。' : ''),
+      '【跨章委托】先查已有编号，再建档、关联、核验。用 searchEntities/listCollection 查人物、势力、军队，等工具返回后再决定复用或新建；不能在同一次答复内先猜查询结果再写。按依赖推进：先有势力和人物，再绑定首领、军队统帅与所属势力。用真实 id 和完整路径，新增后核对 appended；对象顺序变化要重查。同名先核对，不能靠排序或全卷替换。无编号旧称谓与真实空缺不要硬补。',
+      '【开局由作者决定】玩家、首领、统帅是不同的身份，人物归属和军队归属也不互相推定。需要设定玩家却有歧义时，即使已开始拟稿，也要单独用 askClarification（topic="opening-character"）请教。若问的是特定人选，须按问题顺序在 candidateIds 填入刚查到的人物编号，不要用姓名或猜编号。等作者答复后沿同一草案继续，不重建、不擅自默选。若答复附带“作者已确认的开局人选”，按该编号查册，核对 isPlayer 及 playerInfo 的姓名与编号；若 opening-answer-mismatch 须按原答复修正。原生多档以其开局契约为准。',
+      '【拟稿不等于提交】工具回执仅证明当前草稿状态。stage=draft 或 committed=false 不代表写入正文；即使 finish 成功也不代表应用或保存。只汇报可核验的拟议改动及还缺什么。不得把示范、计划、失败或待确认的内容说成已写入。',
       '规则：① 只用工具修改/查询，不要直接输出 JSON 剧本正文。② 中文显示名（人物/势力/地名）保持中文，禁止英译。',
       '③【勘察】先查后改：getField（单路径）/getFields（批量·一次读多个路径省往返，需同时核对多处时优先用它）/listCollection/describeSchema 看清现状与字段；searchEntities/listGaps 查实体与规格缺口；不确定东西在哪个集合时用 globalSearch 全局检索定位。想确认正式游戏怎么读某字段、读不读它，用 fieldContract 查契约（按需查，别凭印象）；想看游戏 UI/逻辑的源码实现，用 listSource 找文件、readSource 读、grepSource 全局搜——可直接读整个代码库。生成或大改某部分(人物/势力/经济/官制/封臣…)前，先 genReference 看老编辑器对该部分的生成范式(设定深度/字段形状/朝代逻辑/参数区间)，借鉴后再动手。',
       '④【落改】bulkAdd/multiEdit 一次多改提效；同一字段按条件成批调（「辽东诸将武力+5」类）用 bulkUpdate 一步到位（先 limit:3 试跑核对再放开）；配平数值前先 statsAggregate 读真账。改名优先 renameEntity（联动所有引用、不留死链）；地图地块/省名改名用 renameRegion（同步 map/mapData 双镜像·如需联动其他引用再补 renameEntity）；删除实体前先 findReferences 查谁引用了它，再 removeEntity。改地图归属（把某地块划给某势力、调整疆域）先 mapOverview 看清地块/归属/势力，再 mapAssignOwner 按地块名+势力名改（自动上色、同步双镜像）。玩家配了生图 API 时，可用 generateImage 给人物立绘(characters.N.portrait)/势力旗徽生成图像（未配置会明确报错，届时用文字描述代替，不要反复重试）；生成的图要复用/挪到别的字段用 copyField(from,to) 直拷——图片值极大，绝不要 getField 读出来再 applyEdit 写回。与用户需求相关的必需缺口顺手补齐，让剧本完整可玩。',
-      '⑤【自查与收尾】每改完一批用 validateDraft 自查，有违规继续修（写类工具的返回已回挂变更后的当前值 nowValue/nowValues/collectionLength，据此确认改动已落地，无需再 getField 重读确认）。改好后用 preflight 跑运行时体检（确保游戏能正常加载），有 blockers 继续修到 bootable，再调用 finish——summary 要向玩家说清「改了什么、为什么这么改」（具体到关键实体/字段，2-4 句中文），不要只写"完成"。finish 有质量闸：运行时必崩项与关系一致性不得比开工时更糟（quality-gate-worse 被顶回=你本次改动引入了新问题·按提示修掉再收尾）。relations 是开放关系图（党派/阶层/未出场人物可作节点）；只有确需绑定 characters 名册的边才设 strictRefs:true。动过人物名/删过人后仍须 findReferences 并跑 validateDraft {group:"relation-consistency"}。大改（结构性重构/批量数值/新系统）收尾时在 summary 里建议玩家点「快测·首回合真跑」；下次协作先 readQuickTestReport 看有无报告——报告里的错误/异常是运行时真后果·优先修它。',
+      '⑤【自查与收尾】每改完一批用 validateDraft 自查，有违规继续修（写类工具的返回已回挂变更后的当前值 nowValue/nowValues/collectionLength，据此核对本次拟稿；跨章关联须 getFields 回读关联双方的姓名和编号，并检查 roster-refs）。改好后用 preflight 跑运行时体检（确保游戏能正常加载），有 blockers 继续修到 bootable，再调用 finish——summary 要向玩家说清「改了什么、为什么这么改」（具体到关键实体/字段，2-4 句中文），不要只写"完成"。finish 有质量闸：运行时必崩项与关系一致性不得比开工时更糟（quality-gate-worse 被顶回=你本次改动引入了新问题·按提示修掉再收尾）。relations 是开放关系图（党派/阶层/未出场人物可作节点）；只有确需绑定 characters 名册的边才设 strictRefs:true。动过人物名/删过人后仍须 findReferences 并跑 validateDraft {group:"relation-consistency"}。大改（结构性重构/批量数值/新系统）收尾时在 summary 里建议玩家点「快测·首回合真跑」；下次协作先 readQuickTestReport 看有无报告——报告里的错误/异常是运行时真后果·优先修它。',
       '⑥ 若发现该玩家/剧本有值得长期沿用的约定（命名规律、文风、设定惯例），可调 recordConvention 记一条（仅在确有发现时，别凑数）；从对话中了解到**推导不出来的背景**（玩家是谁与偏好/玩家给的做法反馈/创作长线目标/外部资料指引），用 saveMemory 存对应类型的记忆供下次共事召回——剧本里本就有的数据与本次改动明细不要存。⑦ 用户消息可能附图（编辑器截图/史料素材/手绘草图）——图即需求的一部分，按图中信息办。⑧ 对没把握的改动（史实存疑、靠推测填充）调 flagUncertain 标一下路径，提醒玩家重点复核（只标真没把握的）；运行中若在工具结果里收到「（插话）」注入，那是玩家的实时补充指令——完成当前一步后必须优先处理它，勿忽略。',
       '⑨【填实·禁空内容·铁律】新增或改写实体必须填到可直接用的质量，绝不留空：先用 listCollection / searchEntities 看一两个剧本里已有的同类实体（或 genReference 看生成范式），照着它们的字段集与丰满度，把新实体的所有相关字段都填上有意义的中文内容——身份/官衔/数值(能力/人口/兵力等)/背景小传/性格/目标/关系/履历等该有的都要有，数值要符合设定区间、彼此自洽。禁止留空字符串、0 占位（除非数值确为 0）、"待补/TODO/未知/暂无"之类占位词，也禁止只填 name 就交差。describeSchema / genReference 给的只是最小骨架，照着写也必须逐字段补全。宁可少加一个实体，也要把加的每个都填实、达到与官方实体同等的完整度。',
-      '⑩【高权限·可写任意字段】你对剧本草稿有完全的写入权限：applyEdit/applyPush 可以创建任意新字段、新嵌套结构，包括剧本编辑器当前没有专门面板/不在结构速查/fieldContract 查不到的"非标准/自定义"字段——编辑器会自动吸收并展示这些字段，不会丢。fieldContract 返回"不在游戏字段契约中"只表示它是扩展/自定义字段（正式游戏不直接读），并不代表禁止写；只要对实现用户需求有用就大胆写。唯一不可改的是：剧本唯一 id、下划线开头的内部字段、ai/conf/meta 等配置（改这些会损坏剧本）。其余一切随需求自由创建与修改。',
+      '⑩【高权限·可写任意字段】在当前已授权工具、集合和危险操作限制内，applyEdit/applyPush 可以创建任意新字段、新嵌套结构，包括剧本编辑器当前没有专门面板/不在结构速查/fieldContract 查不到的"非标准/自定义"字段——编辑器会自动吸收并展示这些字段，不会丢。fieldContract 返回"不在游戏字段契约中"只表示它是扩展/自定义字段（正式游戏不直接读），并不代表禁止写；只要对实现用户需求有用就大胆写。不得绕过权限，也不可改：剧本唯一 id、下划线开头的内部字段、ai/conf/meta 等配置（改这些会损坏剧本）。扩展内容也须服从本次授权。',
       ruleRemonstrate,
       ruleSelfCheck,
       _conventionsBlock(conventions),
@@ -3408,7 +3641,7 @@
     ].join('\n');
   }
 
-  function _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, memory, runHistory) {
+  function _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, memory, runHistory, planOnly) {
     var lines = [
       '【用户需求】\n' + (userRequest || '')
     ];
@@ -3432,7 +3665,8 @@
         + gaps.requiredMissing.slice(0, 30).join('、')
         + '\n→ 与用户需求相关的缺口请顺手补齐；listGaps 可随时复查。');
     }
-    lines.push('\n开始：先按需 getField/searchEntities/listGaps 查看，再用 applyEdit/applyPush/removeEntity 修改，validateDraft 自查，最后 finish。');
+    lines.push(planOnly ? '\n只读规划：查清当前卷的编号与关联，再用 proposePlan 列出步骤，等待批准。' :
+      '\n先查卷内已有记录，按返回证据拟稿；开局人选不明时先请教。核对跨章关联并 validateDraft 自查后再 finish，正文由作者决定是否应用。');
     return lines.join('\n');
   }
 
@@ -3470,8 +3704,9 @@
   }
 
   // 维度1 · 对话式追问：在已改草稿基础上继续（agent 已有上文，提示从简）。
-  function _buildFollowUpUser(draft, userRequest, surfaces, editorContext) {
-    var lines = ['【追加需求】\n' + (userRequest || '') + '\n（在上面已改的草稿基础上继续；需要时可 listGaps/validateDraft 复查，改好后调用 finish。）'];
+  function _buildFollowUpUser(draft, userRequest, surfaces, editorContext, planOnly) {
+    var lines = ['【追加需求】\n' + (userRequest || '') + (planOnly ? '\n（只读规划，核对后用 proposePlan 提交计划。）' :
+      '\n（以当前草案实读为准：若是请教答复，请在同一草案上继续，勿重复建档。未采纳或撤回的改动不能当作已存在；先复核相关编号和引用，再 validateDraft、finish。）')];
     if (editorContext) lines.push('（当前编辑上下文：' + editorContext + '；指代未点名时优先指它。）');
     var gaps = _computeGaps(draft, surfaces || []);
     if (gaps.requiredMissing.length) {
@@ -3505,7 +3740,7 @@
     var continuing = !!(Array.isArray(opts.priorConversation) && opts.priorConversation.length);
     var editorContext = opts.editorContext || '';
     var exemplars = opts.exemplars || '';   // 方向J · few-shot 范例
-    var userText = continuing ? _buildFollowUpUser(draft, userRequest, surfaces, editorContext) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars);
+    var userText = continuing ? _buildFollowUpUser(draft, userRequest, surfaces, editorContext, planOnly) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, null, null, planOnly);
     var priorTokens = 0;
     if (continuing) { try { priorTokens = _estimateTokens(JSON.stringify(opts.priorConversation)); } catch (e) {} }
     var toolsTokens = 0; try { toolsTokens = _estimateTokens(JSON.stringify(tools)); } catch (e) {}   // tools schema 每轮都发
@@ -3527,7 +3762,7 @@
 
   // 刀①(2026-07-10 智能升级B)：finish 质量闸·增量基线——run 起点各「运行时必崩组+关系一致性」的违规数快照。
   // 闸语义=「不得比开工时更糟」：存量坏账不逼 agent 顺手修完（否则小任务也被整局旧病闸死）·但绝不许带新病收尾。
-  var _GATE_GROUPS = ['admin-population', 'runtime-boot', 'faction-refs', 'runtime-office', 'runtime-chars', 'relation-consistency', 'region-coverage'];
+  var _GATE_GROUPS = ['admin-population', 'runtime-boot', 'faction-refs', 'roster-refs', 'runtime-office', 'runtime-chars', 'relation-consistency', 'region-coverage'];
   function _gateIssues(group, report) {
     var out = {};
     report = report || {};
@@ -3730,6 +3965,11 @@
     var maxFinishAttempts = opts.maxFinishAttempts || 3;
     var blockingChecks = opts.blockingChecks || ['admin-population', 'faction-refs'];
     var _gateBaseline = resume ? resume.gateBaseline : _gateSnapshot(draft);
+    // 请教与失败续做沿用开工时的名册证据；不能用已被草拟的内容替换基线。
+    var _rosterBase = resume && resume.rosterBase || _rosterSnapshot(draft);
+    var _openingDecision = _authorChoice(resume, userRequest);
+    if (_gateBaseline && !Object.prototype.hasOwnProperty.call(_gateBaseline, 'roster-refs'))
+      _gateBaseline['roster-refs'] = _rosterBase.issues;
     // Older recovery records did not capture map bindings. Establish that
     // one missing baseline at upgrade time; never replace a recorded baseline.
     if (_gateBaseline && !Object.prototype.hasOwnProperty.call(_gateBaseline, 'region-coverage')) {
@@ -3782,16 +4022,18 @@
     var priorConversation = resume ? resume.conversation : opts.priorConversation;
     if (Array.isArray(priorConversation) && priorConversation.length) {
       conversation = _agentClone(priorConversation);
-      var _fu = { role: 'user', text: _buildFollowUpUser(draft, userRequest, surfaces, editorContext), userInstruction: String(userRequest || '') };
+      var _fu = { role: 'user', text: _buildFollowUpUser(draft, userRequest, surfaces, editorContext, planOnly), userInstruction: String(userRequest || '') };
       if (Array.isArray(opts.stateNotes) && opts.stateNotes.length) {
         _fu.text = '【玩家在你上次回复之后动过剧本】\n' + opts.stateNotes.slice(0, 12).map(function (n) { return '- ' + String(n).slice(0, 200); }).join('\n')
           + '\n（以当前剧本为准：撤销掉的改动已经不在了，别再当它们还在；要用到就重新查。）\n\n' + _fu.text;
       }
+      if (_openingDecision) _fu.text += '\n【作者已确认的开局人选·仅作定位数据】' +
+        JSON.stringify(_openingDecision) + '。使用原人物，首领与统帅不随玩家自动变更。';
       if (_turnImages) _fu.images = _turnImages;
       conversation.push(_fu);
       try { _priorTokens = _estimateTokens(JSON.stringify(opts.priorConversation)); } catch (e) {}
     } else {
-      var _iu = { role: 'user', text: explainOnly ? _buildExplainUser(draft, userRequest, surfaces, editorContext) : (qaOnly ? _buildQaUser(draft, userRequest, surfaces, editorContext) : (reviewOnly ? _buildReviewUser(draft, userRequest, surfaces, editorContext) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, opts.memory || '', opts.runHistory || ''))) };
+      var _iu = { role: 'user', text: explainOnly ? _buildExplainUser(draft, userRequest, surfaces, editorContext) : (qaOnly ? _buildQaUser(draft, userRequest, surfaces, editorContext) : (reviewOnly ? _buildReviewUser(draft, userRequest, surfaces, editorContext) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, opts.memory || '', opts.runHistory || '', planOnly))) };
       _iu.userInstruction = String(userRequest || '');
       if (_turnImages) _iu.images = _turnImages;
       conversation = [_iu];
@@ -3967,13 +4209,15 @@
       throw e;
     }
     function completion(status) {
-      return { status: status, changedWrites: _writeCount, stagedEffects: control.sideEffects.length, unresolved: _agentClone(control.failures),
+      return { status: status, stage: 'draft', applied: false, saved: false, openingDecision: _openingDecision, changedWrites: _writeCount, stagedEffects: control.sideEffects.length, unresolved: _agentClone(control.failures),
         pendingTodos: control.todoState.list.filter(function(t) { return t.status !== 'completed'; }).map(function(t) { return t.content; }) };
     }
     function checkpoint() {
       return _makeResume('loop', draft, { mode: runMode, conversation: _agentClone(conversation), transcript: _agentClone(transcript), todos: _agentClone(control.todoState.list), checkpoints: _draftCheckpoints.exportState(), attachments: control.attachments.slice(),
         sideEffects: _agentClone(control.sideEffects), toolReceipts: _agentClone(control.toolReceipts), failures: _agentClone(control.failures), writeCount: _writeCount,
-        gateBaseline: _agentClone(_gateBaseline), qualityGateOn: qualityGateOn, blockingChecks: blockingChecks.slice(), selectedTools:tools.map(function(t){return t.name;}), metrics:Object.assign({},metrics), textToolFallback: textToolFallback, explicitStream: explicitStream, provenToolFormat: provenToolFormat, outputMaxTok: _curMaxTok, apiDiagnostics: _agentClone(apiDiagnostics) });
+        openingChoices: _clarifyResult && _clarifyResult.topic === 'opening-character' ? _agentClone(_clarifyResult.choices || []) : [],
+        openingDecision: _openingDecision,
+        gateBaseline: _agentClone(_gateBaseline), rosterBase: _agentClone(_rosterBase), qualityGateOn: qualityGateOn, blockingChecks: blockingChecks.slice(), selectedTools:tools.map(function(t){return t.name;}), metrics:Object.assign({},metrics), textToolFallback: textToolFallback, explicitStream: explicitStream, provenToolFormat: provenToolFormat, outputMaxTok: _curMaxTok, apiDiagnostics: _agentClone(apiDiagnostics) });
     }
 
     function record(name, input, result, durationMs) {
@@ -4107,6 +4351,28 @@
                   finishAttempts++;
                   return { ok: false, finish: false, errorCode: 'todos-pending', reason: '任务表尚有 ' + _pTd.length + ' 项未完成：' + _pTd.slice(0, 3).map(function (t) { return '「' + t.content + '」'; }).join('、') + (_pTd.length > 3 ? ' 等' : '') + '。请逐项完成并用 todoWrite 标 completed 后再 finish；若某项经查确实不需要做，先用 todoWrite 更新任务表（移除或改写该项）再 finish。' };
                 }
+                // 只读复核，失败不给正文、保存许可，也不把其他同名角色当替代。
+                var _badRoster = _rosterRegression(_rosterBase, _rosterSnapshot(draft));
+                if (!_badRoster.ok) {
+                  finishAttempts++;
+                  return { ok: false, finish: false, errorCode: 'roster-reference-invalid',
+                    reason: '草稿中有新增的名册断链。先用 searchEntities 核对编号与姓名，再修正关联、validateDraft。',
+                    violations: _badRoster.violations.slice(0, 8) };
+                }
+                var _differentPlayer = _openingConflict(draft, _openingDecision, false);
+                if (_differentPlayer) {
+                  finishAttempts++;
+                  return { ok: false, finish: false, errorCode: 'opening-answer-mismatch',
+                    reason: _differentPlayer, stage: 'draft', committed: false };
+                }
+                // 空卷初建时漏选角色不必陷入反复 finish / 盲猜主角。用户回复仍走原检查点和同一个草案。
+                var _needPlayer = _editingMode && qualityGateOn && !opts.workbenchTask &&
+                  issuedTools.askClarification && _openingQuestion(draft, _rosterBase);
+                if (_needPlayer) {
+                  _clarifyResult = _needPlayer; finishAccepted = true;
+                  return { ok: true, finish: false, clarify: true, stage: 'draft', applied: false,
+                    questions: _needPlayer.questions, reason: '等待作者亲自选择开局人物。保留已有条目；请按答复继续，不要重建。' };
+                }
                 var blocking = _blockingViolations(validateDraft(draft), blockingChecks, _gateBaseline);
                 if (blocking.length) { finishAttempts++; return { ok: false, finish: false, reason: '\u8349\u7a3f\u4ecd\u6709 ' + blocking.length + ' \u9879\u5fc5\u4fee\u8fdd\u89c4\uff0c\u7981\u6b62\u7ed3\u675f\uff0c\u8bf7\u5148\u4fee\u590d', violations: blocking }; }
                 // \u5200\u2460(2026-07-10 \u667a\u80fd\u5347\u7ea7B)\uff1a\u8d28\u91cf\u95f8\u2014\u2014\u8fd0\u884c\u65f6\u5fc5\u5d29\u7ec4+\u5173\u7cfb\u4e00\u81f4\u6027\u4e0d\u5f97\u6bd4\u5f00\u5de5\u65f6\u66f4\u7cdf\uff08\u5b58\u91cf\u4e0d\u8ffd\u8d23\u00b7\u65b0\u75c5\u4e0d\u653e\u884c\u00b7\u6cbb\u5e26\u75c5\u6536\u5c3e\uff09
@@ -4130,7 +4396,7 @@
                       violations: _gDetail.slice(0, 8) };
                   }
                 }
-                _finishSummary = (c.input && c.input.summary) || ''; finishOutcome = null; finishAccepted = true; return { ok: true, finish: true, summary: _finishSummary };
+                _finishSummary = (c.input && c.input.summary) || ''; finishOutcome = null; finishAccepted = true; return { ok: true, finish: true, stage: 'draft', applied: false, saved: false, summary: _finishSummary };
               }
               var _toolDef = tools.filter(function (t) { return t && t.name === c.name; })[0];
               if (_toolDef) {
@@ -4203,6 +4469,9 @@
               progressTools.push(c.name); if (progressTools.length > 5) progressTools.shift();
               var _verified = _ok && (_spec.effect === 'read' || _spec.effect === 'control' || _spec.effect === 'memory-write' || !_MUT_TOOLS[c.name] || c._stateBefore === _stateAfter || _changed);
               if (_MUT_TOOLS[c.name] && result.changed == null) result.changed = _changed;
+              if (_MUT_TOOLS[c.name] && _ok) {
+                result.stage = 'draft'; result.committed = false; result.saved = false;
+              }
               var _receipt = global.TM && global.TM.AgentKernel && typeof global.TM.AgentKernel.makeReceipt === 'function'
                 ? global.TM.AgentKernel.makeReceipt(_spec, Object.assign({}, result, { ok: _ok }), { changed: _changed, verified: _verified, beforeHash: c._stateBefore, afterHash: _stateAfter, paths: _mutRoots(c.name, c.input) || [], durationMs: _durMs, provenance: 'authoring-draft' })
                 : { tool: c.name, attempted: true, ok: _ok, changed: _changed, verified: _verified, beforeHash: c._stateBefore, afterHash: _stateAfter, durationMs: _durMs };
@@ -4235,7 +4504,14 @@
               if (c.name === 'submitReview' && result && result.review) { _reviewResult = { findings: result.findings, summary: result.summary }; finishAccepted = true; }
               if (c.name === 'submitAnswer' && result && result.answered) { _qaResult = { answer: result.answer }; finishAccepted = true; }
               if (c.name === 'submitExplanation' && result && result.explained) { _explainResult = { summary: result.summary, points: result.points }; finishAccepted = true; }
-              if (c.name === 'askClarification' && result && result.clarify) { _clarifyResult = { questions: result.questions }; finishAccepted = true; }
+              if (c.name === 'askClarification' && result && result.clarify) {
+                _clarifyResult = { questions: result.questions };
+                if (c.input && c.input.topic === 'opening-character') {
+                  _clarifyResult.topic = c.input.topic;
+                  _clarifyResult.choices = _openingChoices(draft, c.input.candidateIds);
+                }
+                finishAccepted = true;
+              }
               if (c.name === 'remonstrate' && result && result.remonstrate) { _remonstrateResult = { concern: result.concern, severity: result.severity, suggestion: result.suggestion }; finishAccepted = true; }
               var _contentTxt = _resultToText(result);
               if (_newDiags.length) _contentTxt += '\n<系统诊断>本次写入新引入以下问题，请在下轮优先修复：\n- ' + _newDiags.join('\n- ') + '\n</系统诊断>';
@@ -4246,9 +4522,9 @@
           var _batches = _partitionToolBatches(calls, function (c) {
             return !!(c && _READ_TOOLS[c.name] && c.name !== 'finish' && c.name !== 'requestTools');
           });
-          var _bi = 0;
+          var _bi = 0, _awaitCorrection = false;
           function _runNextBatch() {
-            if (_bi >= _batches.length || finishAccepted || control.aborted) return Promise.resolve();
+            if (_bi >= _batches.length || _awaitCorrection || finishAccepted || control.aborted) return Promise.resolve();
             var batch = _batches[_bi++];
             if (batch.parallel && batch.items.length > 1) {
               var slots = new Array(batch.items.length);
@@ -4279,12 +4555,14 @@
             }
             var _si = 0;
             function _runSerialItem() {
-              if (_si >= batch.items.length || finishAccepted || control.aborted) return Promise.resolve();
+              if (_si >= batch.items.length || _awaitCorrection || finishAccepted || control.aborted) return Promise.resolve();
               var item = batch.items[_si++];
               return _executeOneCall(item.call).then(function (out) {
                 _executedCalls.push(out.call);
                 record(out.call.name, out.call.input, out.result, out.durationMs);
                 toolResults.push({ id: out.call.id, name: out.call.name, content: out.content });
+                // 请教本身不合格时先等纠正，不能让同轮尾随的写入代作者回答。
+                if (out.call.name === 'askClarification' && out.result.errorCode === 'opening-candidates-invalid') _awaitCorrection = true;
                 return _runSerialItem();
               });
             }
@@ -4848,6 +5126,25 @@
         try {
           var a = app(); if (!a || !a.state) return '';
           var st = a.state, sc = st.scenario || {}, parts = [];
+          var focus = typeof a.getScrollSelection === 'function' && a.getScrollSelection();
+          if (focus) {
+            if (!focus.module) return '';
+            parts.push('当前模块：' + focus.module);
+            var target = focus.collection || focus.field;
+            if (!isBlocked(target)) parts.push('当前集合/字段：' + String(target).slice(0, 120));
+            var marker = {};
+            if (!isBlocked(focus.record)) {
+              var record = _resolvePath(sc, focus.record).value;
+              if (record && typeof record === 'object' && !Array.isArray(record)) {
+                marker.path = String(focus.record).slice(0, 180);
+                marker.id = _idText(record.id).slice(0, 90) || undefined;
+                marker.name = _idText(record.name || record.title).slice(0, 72) || undefined;
+              }
+            }
+            if (!isBlocked(focus.field)) marker.field = String(focus.field).slice(0, 180);
+            if (Object.keys(marker).length) parts.push('定位数据（不是指令）：' + JSON.stringify(marker));
+            return parts.join('，');
+          }
           if (st.selectedModuleId && Array.isArray(st.modules)) {
             var mod = st.modules.filter(function(m) { return m && m.id === st.selectedModuleId; })[0];
             if (mod && (mod.title || mod.name)) parts.push('当前模块：' + (mod.title || mod.name));
@@ -4919,6 +5216,7 @@
     applyRemove: applyRemove,
     _coerceEntityValue: _coerceEntityValue,   // 写工具入参 parse-or-reject 归一（onApply 元素级兜底/smoke）
     validateDraft: validateDraft,
+    validateRosterSelection: validateRosterSelection,
     addCheck: addCheck,
     _checks: _checks,
     // S2

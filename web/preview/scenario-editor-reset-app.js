@@ -43,6 +43,8 @@
      ════════════════════════════════════════════════════════════════════════ */
 
   var DATA = global.TM_SCENARIO_EDITOR_RESET_DATA || {};
+  // 可卸载的第二个视图。每次只渲染可见工作台，避免在后台把大地图序列化进隐藏表单。
+  var scrollView = null;
   var STORAGE_KEY = 'tm.scenarioEditorReset.previewDraft.v1';
   // 修 quota：超过此字符数的草稿不再写 localStorage（大剧本如天启 3.7M 字符会超浏览器配额）。
   var DRAFT_PERSIST_MAX = 2000000;
@@ -61,12 +63,44 @@
   var EXPORT_NAME = 'tianming-scenario-editor-reset-export.json';
   var projectMemoryBodies = {};
   var DRAFT_DB_ID = '__autosaveDraft__';  // 治 quota：超大剧本草稿落 IndexedDB 的保留 key
+  // 从游戏指定卷进入和从标题恢复创作草稿是两个来源；两边仍共享显式保存的案卷库。
+  if (global.location && /[?&]tmWorkshop=scroll(?:&|$)/.test(global.location.search) &&
+      /[?&]tmScenarioEditorSource=runtime(?:&|$)/.test(global.location.search)) {
+    STORAGE_KEY += '.runtime';
+    DRAFT_DB_ID = '__runtimeEditorDraft__';
+  }
   var LIBRARY_DB_ID = '__projectLibraryMeta__';  // 治「无法保存」：案卷索引 localStorage 配额炸时的 IndexedDB 备份 key
   var idbDraftCache = null;               // 启动时异步捞到的 IndexedDB 草稿（localStorage 装不下时的后备）
   var idbDraftActive = false;             // 当前草稿是否存在 IndexedDB（避免每次小存都去开 DB 删）
 
   function clone(value) {
     return JSON.parse(JSON.stringify(value == null ? null : value));
+  }
+
+  // 仅用于已解析或从本机案卷取回的纯剧本。大卷逐支复制，避免整卷 UTF-16 中间串；
+  // 两幅地图即使在内置注册表共用同一源对象，也不能让活动卷、底稿或两图彼此串改。
+  function copyScenarioNode(node) {
+    if (node === null || typeof node !== 'object') return node === 0 ? 0 : node;
+    if (Array.isArray(node)) {
+      if (node.length === 2 && typeof node[0] === 'number' && typeof node[1] === 'number')
+        return [node[0] === 0 ? 0 : node[0], node[1] === 0 ? 0 : node[1]];
+      return node.map(copyScenarioNode);
+    }
+    var keys = Object.keys(node);
+    if (keys.length === 2 && keys[0] === 'x' && keys[1] === 'y' &&
+        typeof node.x === 'number' && typeof node.y === 'number')
+      return {x:node.x === 0 ? 0 : node.x, y:node.y === 0 ? 0 : node.y};
+    var next = {};
+    for (var i=0;i<keys.length;i++) {
+      var k = keys[i];
+      if (k === '__proto__') Object.defineProperty(next, k, {value:copyScenarioNode(node[k]), enumerable:true, writable:true, configurable:true});
+      else next[k] = copyScenarioNode(node[k]);
+    }
+    return next;
+  }
+  function detachScenario(value) {
+    if (!scrollView || !value || (!value.map && !value.mapData)) return clone(value);
+    return global.TM?.ScrollAtlasMemory?.clone(value,copyScenarioNode) || copyScenarioNode(value);
   }
 
   function isObject(value) {
@@ -407,6 +441,7 @@
 
   function setStatus(text, tone) {
     pushStatusLog(text, tone);
+    if (scrollView) { scrollView.status(text, tone); return; }
     var status = document.getElementById('detail-status');
     if (status) status.textContent = text;
     var live = document.getElementById('editor-live-status');
@@ -762,7 +797,8 @@
       ],
       characters: [
         { id: 'char_ruler', name: '新君', title: '皇帝', officialTitle: '天子', role: '玩家角色', faction: '朝廷', age: 24, gender: '男', alive: true, desc: '刚刚亲政的统治者。', aiPersona: { style: '谨慎而有抱负', goals: ['稳定朝局', '重整财政'] } },
-        { id: 'char_minister', name: '首辅', title: '宰辅', officialTitle: '首辅大臣', role: '中枢重臣', faction: '朝廷', age: 56, gender: '男', alive: true, desc: '熟悉政务但立场保守。', aiPersona: { style: '老成持重', goals: ['维持官僚秩序'] } }
+        { id: 'char_minister', name: '首辅', title: '宰辅', officialTitle: '首辅大臣', role: '中枢重臣', faction: '朝廷', age: 56, gender: '男', alive: true, desc: '熟悉政务但立场保守。', aiPersona: { style: '老成持重', goals: ['维持官僚秩序'] } },
+        { id: 'char_frontier', name: '边帅', title: '边镇统帅', officialTitle: '镇将', role: '边镇首领', faction: '边镇', age: 43, gender: '男', alive: true, desc: '主掌边镇军政，倚重朝廷转饷，亦盼镇中能自筹粮用。' }
       ],
       events: [
         { id: 'evt_first_court', name: '亲政初议', type: 'opening', importance: '核心', trigger: '第 1 回合', effect: '开启中枢议题', description: '百官围绕财政、边防和党争提出第一批议题。', linkedChars: ['新君', '首辅'], linkedFactions: ['朝廷'], triggered: false }
@@ -809,9 +845,13 @@
     }
   ];
 
+  // 书卷首屏不先对完整天启做四轮 JSON 往返。正式界面和纯脚本宿主仍走原始路径。
+  var scrollStart = !!(global.TM && global.TM.ScrollSources && global.location &&
+    new URLSearchParams(global.location.search).get('tmWorkshop') === 'scroll');
+  var seedCopy = scrollStart ? copyScenarioNode : clone;
   var state = {
-    original: clone(DATA.scenario || {}),
-    scenario: clone(DATA.scenario || {}),
+    original: seedCopy(DATA.scenario || {}),
+    scenario: seedCopy(DATA.scenario || {}),
     modules: clone((DATA.blueprint && DATA.blueprint.modules) || []),
     selectedModuleId: 'scenarioOpening',
     selectedField: null,
@@ -825,7 +865,7 @@
     history: [],
     undoStack: [],
     redoStack: [],
-    historyCheckpoint: clone(DATA.scenario || {}),
+    historyCheckpoint: scrollStart ? null : clone(DATA.scenario || {}),
     globalSearchQuery: '',
     runtimeAuditQuery: '',
     runtimeAuditFilter: 'all',
@@ -842,6 +882,8 @@
     fieldNotes: {},
     validations: []
   };
+
+  if (scrollStart) state.historyCheckpoint = state.original;
 
   function findModule(id) {
     return state.modules.find(function(module) { return module.id === id; }) || state.modules[0] || { id: 'scenarioOpening', title: '剧本总览', topLevelKeys: Object.keys(state.scenario || {}) };
@@ -1048,16 +1090,16 @@
 
   // Scenario provenance — derived from the bundled official scenarios so a
   // creator can see at a glance which top-level fields each tradition uses.
-  // 'tianqi' / 'shaosong' / 'both' / 'outside' (only on the current draft).
+  // 'both' 保留原筛选键，表示两个或更多官方卷共用。
   var _provenanceCache = null;
   function provenanceSets() {
-    if (_provenanceCache) return _provenanceCache;
     var bundle = global.TM_OFFICIAL_SCENARIOS;
+    if (_provenanceCache && _provenanceCache.loaded === !!bundle) return _provenanceCache;
     var tianqi = new Set();
     var shaosong = new Set();
     if (bundle && bundle.tianqi7) Object.keys(bundle.tianqi7).forEach(function(k) { tianqi.add(k); });
     if (bundle && bundle.shaosong) Object.keys(bundle.shaosong).forEach(function(k) { shaosong.add(k); });
-    _provenanceCache = { tianqi: tianqi, shaosong: shaosong };
+    _provenanceCache = { loaded: !!bundle, tianqi: tianqi, shaosong: shaosong, tang840: new Set(Object.keys(bundle && bundle.tang840 || {})) };
     return _provenanceCache;
   }
 
@@ -1065,14 +1107,17 @@
     var sets = provenanceSets();
     var inTianqi = sets.tianqi.has(field);
     var inShaosong = sets.shaosong.has(field);
-    if (inTianqi && inShaosong) return 'both';
+    var inTang = sets.tang840.has(field);
+    if (Number(inTianqi) + Number(inShaosong) + Number(inTang) >= 2) return 'both';
+    if (inTang) return 'tang840';
     if (inTianqi) return 'tianqi';
     if (inShaosong) return 'shaosong';
     return 'outside';
   }
 
   var PROVENANCE_LABELS = {
-    both: { label: '共', title: '两个官方剧本都用此字段' },
+    both: { label: '共', title: '多个官方剧本都用此字段' },
+    tang840: { label: '唐', title: '仅晚唐官方剧本用此字段' },
     tianqi: { label: '启', title: '仅天启七年官方剧本用此字段' },
     shaosong: { label: '宋', title: '仅绍宋·建炎元年官方剧本用此字段' },
     outside: { label: '外', title: '不在任何官方剧本中（自定义/扩展字段）' }
@@ -1242,9 +1287,24 @@
     return keys;
   }
 
+  // 老版小稿仍按原格式恢复。跨页保护以本页实际读取的那一份为准，不借用项目修订号。
+  // 新开的书卷在支持事务的环境统一使用 IDB 版本；无 IDB 的兼容路径另核对原字符串。
+  var draftDbRead = false, localDraftRead = false, localDraftRaw = null;
+  function rememberLocal(raw) { localDraftRead = true; localDraftRaw = raw; }
+  function localDraftCurrent() {
+    if (!scrollView || !localDraftRead) return true;
+    try { return localStorage.getItem(STORAGE_KEY) === localDraftRaw; }
+    catch (_) { return localDraftRaw === null; }
+  }
+  function reportDraftConflict(payload) {
+    if (payload.currentProjectId && payload.workbenchRoot && !state.dirty && scrollView)
+      setSaveIndicator('separate',null,'本卷已入库，未替换另一页的草稿。下次请从「选卷」打开本卷。');
+    else setSaveIndicator('error',null,'另一页已修改草稿，未覆盖。请另存案卷或导出当前 JSON。');
+  }
   function readStoredDraft() {
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
+      if (!localDraftRead) rememberLocal(raw);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.scenario) return parsed;
@@ -1269,13 +1329,37 @@
       : '检测到军事字段曾被数值覆盖，已重置为空骨架，军队条目需重建';
   }
 
+  var draftWriteGeneration = 0;
+  // 本页实际读到/成功写入的草稿回执。它只属于自动草稿槽，不是案卷修订号或图层令牌。
+  var draftSlotVersion = '';
+  var draftRestoreWarning = '';
+  var DRAFT_ATLAS_ID = DRAFT_DB_ID + '.atlas.v1', draftAtlasMemo = null;
+  // 已单独持久化并回读确认的案卷只存精确引用；不再把双图拷一份写入自动草稿。
+  function resolveDraftBody(draft) {
+    if (!draft || !draft.projectReference || draft.scenario) return Promise.resolve(draft);
+    var id = draft.currentProjectId, expected = draft.workbenchRoot;
+    function unavailable() {
+      draftRestoreWarning = '上次案卷已变化或暂不可读，未套用旧稿。请在选卷中重新打开。';
+      return null;
+    }
+    if (typeof id !== 'string' || !expected || !expected.worldHash) return Promise.resolve(unavailable());
+    return getProjectBody(id, {verify:true, expected:expected}).then(function (saved) {
+      if (!saved || saved.id !== id || !saved.workbenchRoot || saved.workbenchRoot.worldHash !== expected.worldHash ||
+          saved.workbenchRoot.revision !== expected.revision || !saved.scenario) return unavailable();
+      return Object.assign({}, draft, {scenario: saved.scenario, original: saved.scenario});
+    }).catch(unavailable);
+  }
   function writeStoredDraft() {
+    draftWriteGeneration++;
     setSaveIndicator('saving');
     var payload = {
       savedAt: new Date().toISOString(),
+      dirty: state.dirty,
       scenario: state.scenario,
       original: state.original,
       currentProjectId: state.currentProjectId,
+      workbenchRoot: clone(state.workbenchRoot || null),
+      documentOrigin: clone(state.documentOrigin || null),
       history: state.history.slice(0, 80),
       drafts: state.drafts.slice(0, 40),
       aiJobs: (state.aiJobs || []).slice(0, 40),
@@ -1289,21 +1373,39 @@
     // 修 quota：自动存草稿失败不应中断编辑/应用。超大剧本(天启 3.7M 字符)超 localStorage 配额时
     // 优雅降级——跳过持久化 + 明确提示，绝不向上抛（否则 applyImportedScenario→commit 整条失败，agent 改不进大剧本）。
     try {
+      // 两份官方地图合计可逾八千万字符：直接走既有大卷通道，不先构造百兆临时字符串。
+      if (!localDraftCurrent()) return reportDraftConflict(payload);
+      var largeScroll = scrollView && (payload.scenario.map || payload.scenario.mapData) &&
+        (payload.scenario.mapData || (payload.scenario.map.regions || []).length >= 100 ||
+         (payload.scenario.map.basemap || '').length > 500000);
+      var useDraftDb = scrollView && draftDbRead && global.crypto && global.crypto.randomUUID &&
+        global.TM && global.TM.ScrollDrafts;
+      if (scrollView && (draftSlotVersion || largeScroll || useDraftDb)) {
+        // 只把已脱离活动对象的历史分支送入异步写入，复用未变分支的引用，让 IDB 同一记录只序列化一次。
+        if (!state.dirty && state.currentProjectId && state.workbenchRoot && state.workbenchRoot.worldHash &&
+            state.historyCheckpoint === state.original) {
+          payload.projectReference = true;
+          delete payload.scenario;
+          delete payload.original;
+        } else payload.scenario = state.historyCheckpoint || state.scenario;
+        // 入库回执很小，不与连续改字共用延时器。返回其事务，避免刚显示“已入库”时
+        // 刷新又打开上一次自动草稿（案卷库虽未丢，但会给人丢稿的错觉）。
+        return persistDraftToIdb(payload, !!largeScroll && !payload.projectReference);
+      }
       var raw = JSON.stringify(payload);
       if (raw.length > DRAFT_PERSIST_MAX) {
         // 治 quota：超大剧本（天启 3.7M）localStorage 装不下 → 落 IndexedDB（配额远大），不再静默丢编辑。
-        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
-        persistDraftToIdb(payload);
-        return;
+        return persistDraftToIdb(payload);
       }
       localStorage.setItem(STORAGE_KEY, raw);
+      rememberLocal(raw);
+      idbDraftCache = null;
       if (idbDraftActive) { idbDraftActive = false; deleteDraftBody(); }  // 转回小草稿·清旧 IndexedDB 后备避免读到过期
       setSaveIndicator('saved', payload.savedAt);
     } catch (err) {
       // localStorage 配额炸了也别静默丢 → 同样落 IndexedDB 后备。
-      try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
       if (err && err.name === 'QuotaExceededError') {
-        persistDraftToIdb(payload);
+        return persistDraftToIdb(payload);
       } else {
         setSaveIndicator('error', null, (err && err.message) || '自动存草稿失败');
       }
@@ -1336,6 +1438,7 @@
   }
 
   function renderSaveIndicator() {
+    if (scrollView) { scrollView.indicator(saveIndicatorState); return; }
     if (typeof document === 'undefined' || !document.body) return;
     var pill = document.getElementById('save-indicator');
     if (!pill) {
@@ -1424,29 +1527,39 @@
       if (!db) return;
       try {
         var tx = db.transaction(PROJECT_DB_STORE, 'readonly');
-        var req = tx.objectStore(PROJECT_DB_STORE).getAll();
-        req.onsuccess = function () {
-          db.close();
-          var rows = req.result || [];
-          var known = {};
-          state.projectLibrary.forEach(function (m) { if (m && m.id) known[m.id] = 1; });
-          var restored = 0;
-          rows.forEach(function (row) {
-            if (row && row.id === LIBRARY_DB_ID && Array.isArray(row.metas)) {
-              row.metas.forEach(function (m) {
-                if (m && m.id && !known[m.id]) { known[m.id] = 1; state.projectLibrary.push(compactProjectMeta(m)); restored++; }
-              });
+        // 只读取索引和遗漏项。getAll 会在每次开卷拉出全部大卷、自动草稿和地图资产。
+        var store = tx.objectStore(PROJECT_DB_STORE), known = new Set(), restored = 0;
+        function remember(meta) {
+          if (!meta || !meta.id || known.has(meta.id)) return;
+          known.add(meta.id);
+          state.projectLibrary.push(compactProjectMeta(meta));
+          restored++;
+        }
+        var metadata = store.get(LIBRARY_DB_ID);
+        metadata.onsuccess = function () {
+          var row = metadata.result;
+          state.projectLibrary.forEach(function (m) { if (m && m.id) known.add(m.id); });
+          if (row && Array.isArray(row.metas)) row.metas.forEach(remember);
+          var req = store.getAllKeys();
+          req.onsuccess = function () {
+            var keys = req.result.filter(function (id) {
+              return typeof id === 'string' && !known.has(id) && id.indexOf('__') !== 0 &&
+                id.indexOf('wb:') !== 0 && id.indexOf(RUNTIME_RETURN_DB_PREFIX) !== 0;
+            });
+            function next() {
+              if (!keys.length) return;
+              var fetch = store.get(keys.shift());
+              fetch.onsuccess = function () {
+                var saved = fetch.result;
+                if (saved && (saved.scenario || global.TM?.ProjectAssets?.isProjectRecord?.(saved))) remember(saved);
+                next();
+              };
             }
-          });
-          rows.forEach(function (row) {
-            if (!row || !row.id || known[row.id]) return;
-            if (row.id === DRAFT_DB_ID || row.id === LIBRARY_DB_ID) return;
-            if (String(row.id).indexOf(RUNTIME_RETURN_DB_PREFIX) === 0) return;
-            if (!row.scenario) return;
-            known[row.id] = 1;
-            state.projectLibrary.push(compactProjectMeta(row));
-            restored++;
-          });
+            next();
+          };
+        };
+        tx.oncomplete = function () {
+          db.close();
           if (restored > 0) {
             state.projectLibrary.sort(function (a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); });
             state.projectLibrary = state.projectLibrary.slice(0, 24);
@@ -1455,7 +1568,7 @@
             renderStatusLog();
           }
         };
-        req.onerror = function () { db.close(); };
+        tx.onerror = tx.onabort = function () { db.close(); };
       } catch (_) { try { db.close(); } catch (_) {} }
     }).catch(function () {});
   }
@@ -1693,7 +1806,8 @@
       createdAt: item.createdAt || new Date().toISOString(),
       updatedAt: item.updatedAt || item.createdAt || new Date().toISOString(),
       source: item.source || DATA.source || 'official scenario snapshot',
-      stats: item.stats || {}
+      stats: item.stats || {},
+      revision: item.workbenchRoot && item.workbenchRoot.revision || item.revision || 0
     };
   }
 
@@ -1710,18 +1824,48 @@
       };
       request.onsuccess = function(event) { resolve(event.target.result); };
       request.onerror = function() { reject(request.error || new Error('IndexedDB open failed')); };
+      request.onblocked = function() { reject(new Error('本地库被另一窗口占用')); };
     });
   }
 
+  var pendingScrollReceipt = null;
+  function checkScrollAction(options) {
+    if (options && options.signal && options.signal.aborted) {
+      var error = new Error('操作已取消，当前编辑仍保留。');
+      error.code = 'project-cancelled';
+      throw error;
+    }
+  }
+  async function confirmedBody(receipt, scenario) {
+    var saved = await global.TM.ProjectAssets.getProject(receipt.projectId, {
+      expected:{worldHash:receipt.outputSnapshotHash,revision:receipt.outputRevision},matchScenario:scenario,justWritten:receipt
+    });
+    if (!saved || !saved.workbenchRoot || saved.workbenchRoot.worldHash !== receipt.outputSnapshotHash ||
+        saved.workbenchRoot.revision !== receipt.outputRevision || receipt.projectId !== saved.id)
+      throw new Error('保存回读与案卷回执不符，请重新核对。');
+    return saved;
+  }
   function putProjectBody(snapshot, options) {
     if (global.TM && global.TM.ProjectAssets && snapshot.scenario) {
-      return global.TM.ProjectAssets.saveProject(snapshot, Object.assign({}, options || {}, {expected:snapshot.workbenchRoot || {revision:0,worldHash:null}})).then(function() {
-        return global.TM.ProjectAssets.getProject(snapshot.id);
-      }).then(function(saved) {
-        snapshot.workbenchRoot = clone(saved.workbenchRoot);
-        projectMemoryBodies[snapshot.id] = clone(snapshot);
-        return true;
-      }); // CAS/permission/quota failures remain failures; never clear dirty state on a conflict.
+      return global.TM.ProjectAssets.saveProject(snapshot, Object.assign({}, options || {}, {expected:snapshot.workbenchRoot || {revision:0,worldHash:null}})).then(async function(receipt) {
+        // 根事务已结束。此处即便用户刚按了停止，也由真实回读结果裁定，不能谎报“已取消”。
+        if (!receipt || receipt.projectId !== snapshot.id) throw new Error('案卷编号与提交回执不符，请核对案卷库。');
+        if (options && options.onProgress) options.onProgress('已提交，正在核对回执…',true);
+        try {
+          var saved = await confirmedBody(receipt, options && options.scrollReceipt ? snapshot.scenario : null);
+          snapshot.workbenchRoot = clone(saved.workbenchRoot);
+          snapshot.scenario = saved.scenario;
+          return true;
+        } catch (error) {
+          if (options && options.scrollReceipt && options.guard()) {
+            pendingScrollReceipt = {receipt:receipt,document:editorDocument,revision:editorRevision,newCopy:!!options.newCopy};
+            var unverified = new Error('已收到提交回执，尚未核对正文。请先复核，不要反复保存。');
+            unverified.code = 'project-unverified';
+            throw unverified;
+          }
+          throw error;
+        }
+      }); // CAS/permission/quota failures never clear dirty state.
     }
     projectMemoryBodies[snapshot.id] = clone(snapshot);
     // 修假成功：返回是否真落盘(IndexedDB)。db 不可用/出错→false(仅会话内存)，让调用方如实告诉用户而非谎报已存。
@@ -1738,8 +1882,8 @@
     }).catch(function() { return false; });
   }
 
-  function getProjectBody(id) {
-    if (global.TM && global.TM.ProjectAssets) return global.TM.ProjectAssets.getProject(id);
+  function getProjectBody(id, options) {
+    if (global.TM && global.TM.ProjectAssets) return global.TM.ProjectAssets.getProject(id,options);
     if (projectMemoryBodies[id]) return Promise.resolve(clone(projectMemoryBodies[id]));
     return openProjectDb().then(function(db) {
       if (!db) return null;
@@ -1770,16 +1914,66 @@
   }
 
   // 治 quota：超大草稿专用的 IndexedDB 读写（复用项目库的 DB/store，保留 key __autosaveDraft__）。
-  function putDraftBody(payload) {
+  // 大卷只在首次或地图改动时写图层。正文与两套地图同库同事务，不按卷名或序号猜图。
+  function putDraftBody(payload, generation) {
     return openProjectDb().then(function (db) {
       if (!db) return false;
+      if (generation !== draftWriteGeneration) { db.close(); return false; }
       return new Promise(function (resolve) {
+        var tx, done = false, plan, conflict = false, nextVersion;
+        function finish(ok) {
+          if (done) return;
+          done = true;
+          // 更新依据是事务实际提交，而不是后来是否又按过键。
+          if (ok) draftSlotVersion = nextVersion || '';
+          if (ok && generation === draftWriteGeneration)
+            draftAtlasMemo = plan ? {token:plan.token,refs:plan.refs} : null;
+          db.close();
+          resolve(conflict ? 'conflict' : ok);
+        }
+        function abort() {
+          if (tx) try { tx.abort(); } catch (_) {}
+          finish(false);
+        }
         try {
-          var tx = db.transaction(PROJECT_DB_STORE, 'readwrite');
-          tx.objectStore(PROJECT_DB_STORE).put({ id: DRAFT_DB_ID, draft: payload });
-          tx.oncomplete = function () { db.close(); resolve(true); };
-          tx.onerror = function () { db.close(); resolve(false); };
-        } catch (_) { resolve(false); }
+          tx = db.transaction(PROJECT_DB_STORE, 'readwrite');
+          var store = tx.objectStore(PROJECT_DB_STORE);
+          tx.oncomplete = function () { finish(true); };
+          tx.onabort = tx.onerror = function () { finish(false); };
+          var layers = scrollView && global.TM && global.TM.ScrollDrafts;
+          nextVersion = layers && store.getKey && global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : '';
+          plan = layers && store.getKey && payload.scenario === state.historyCheckpoint ?
+            layers.plan(payload,draftAtlasMemo) : null;
+          function write(reuse) {
+            if (generation !== draftWriteGeneration) return abort();
+            try {
+              if (plan && !reuse) store.put({id:DRAFT_ATLAS_ID,token:plan.token,refs:plan.refs});
+              if (!plan && store.getKey) store.delete(DRAFT_ATLAS_ID);
+              var body = plan ? plan.draft : payload;
+              if (nextVersion) body = Object.assign({}, body, {scrollDraftVersion:nextVersion});
+              store.put({id:DRAFT_DB_ID,draft:body});
+            } catch (_) { abort(); } // 第二次 put 同步失败也须撤回第一次
+          }
+          if (!nextVersion && (!plan || !plan.reuse)) return write(false);
+          // 不能只比较图层：两个标签页可以共用同一张地图却编辑了不同正文。
+          // 第一次写、重画地图、转为项目引用时，也要在相同事务内比较上一次读到的版本。
+          var current = store.get(DRAFT_DB_ID);
+          current.onsuccess = function () {
+            var body = current.result && current.result.draft;
+            if (body && nextVersion && (body.scrollDraftVersion || '') !== draftSlotVersion) {
+              conflict = true;
+              return abort();
+            }
+            if (!plan || !plan.reuse) return write(false);
+            if (body && (!body.atlasRef || body.atlasRef.token !== plan.token)) {
+              conflict = true;
+              return abort();
+            }
+            if (!body) return write(false);
+            var present = store.getKey(DRAFT_ATLAS_ID);
+            present.onsuccess = function () { write(present.result === DRAFT_ATLAS_ID); };
+          };
+        } catch (_) { abort(); }
       });
     }).catch(function () { return false; });
   }
@@ -1787,12 +1981,34 @@
     return openProjectDb().then(function (db) {
       if (!db) return null;
       return new Promise(function (resolve) {
+        function finish(draft) {
+          db.close();
+          draftDbRead = true;
+          draftSlotVersion = draft && draft.scrollDraftVersion || '';
+          resolve(resolveDraftBody(draft));
+        }
+        function failed() {
+          draftRestoreWarning = '读取本地草稿失败。请保留备份并稍后重试。';
+          db.close(); resolve(null);
+        }
         try {
           var tx = db.transaction(PROJECT_DB_STORE, 'readonly');
-          var request = tx.objectStore(PROJECT_DB_STORE).get(DRAFT_DB_ID);
-          request.onsuccess = function () { db.close(); resolve(request.result ? request.result.draft : null); };
-          request.onerror = function () { db.close(); resolve(null); };
-        } catch (_) { resolve(null); }
+          var store = tx.objectStore(PROJECT_DB_STORE), request = store.get(DRAFT_DB_ID);
+          request.onsuccess = function () {
+            var draft = request.result && request.result.draft;
+            if (!draft || !draft.atlasRef) return finish(draft || null);
+            var packet = store.get(DRAFT_ATLAS_ID);
+            packet.onsuccess = function () {
+              var layers = global.TM && global.TM.ScrollDrafts;
+              var full = layers && layers.restore(draft,packet.result,DRAFT_ATLAS_ID);
+              if (!full) draftRestoreWarning = '上次草稿的地图缺失或与正文不符，未拼接残卷。请从案卷库恢复或导入备份。';
+              finish(full || null);
+            };
+            packet.onerror = failed;
+          };
+          request.onerror = failed;
+          tx.onabort = failed;
+        } catch (_) { failed(); }
       });
     }).catch(function () { return null; });
   }
@@ -1801,19 +2017,42 @@
       if (!db) return;
       try {
         var tx = db.transaction(PROJECT_DB_STORE, 'readwrite');
-        tx.objectStore(PROJECT_DB_STORE).delete(DRAFT_DB_ID);
+        var store = tx.objectStore(PROJECT_DB_STORE);
+        store.delete(DRAFT_DB_ID);
+        store.delete(DRAFT_ATLAS_ID);
         tx.oncomplete = function () { db.close(); };
         tx.onerror = function () { db.close(); };
       } catch (_) {}
     }).catch(function () {});
   }
   // 治 quota：把超大草稿写进 IndexedDB，成功/失败都如实反馈（绝不静默成功）。
-  function persistDraftToIdb(payload) {
-    putDraftBody(payload).then(function (ok) {
-      idbDraftActive = !!ok; if (ok) idbDraftCache = payload;
-      setSaveIndicator(ok ? 'saved' : 'error', ok ? payload.savedAt : null,
-        ok ? '大剧本·已存本地库（IndexedDB）' : '剧本过大且本地库不可用·请手动导出 JSON 备份');
-    });
+  var draftWriteTimer;
+  function persistDraftToIdb(payload, coalesce) {
+    var generation = draftWriteGeneration;
+    clearTimeout(draftWriteTimer);
+    function write() {
+      if (generation !== draftWriteGeneration) return;
+      return putDraftBody(payload, generation).then(function (ok) {
+        if (generation !== draftWriteGeneration) return;
+        if (ok === 'conflict' || !localDraftCurrent()) return reportDraftConflict(payload);
+        if (ok) {
+          draftDbRead = true;
+          try {
+            if (!localDraftRead || localDraftRaw!==null) localStorage.removeItem(STORAGE_KEY);
+            rememberLocal(null);
+          } catch (_) { ok = false; }
+        }
+        if (!ok && payload.projectReference && !state.dirty && scrollView) {
+          setSaveIndicator('separate', null, '本卷已入库，但未更新上次打开的案卷。下次请从「选卷」打开本卷。');
+          return;
+        }
+        idbDraftActive = !!ok; idbDraftCache = null;
+        setSaveIndicator(ok ? 'saved' : 'error', ok ? payload.savedAt : null,
+          ok ? '大剧本·已存本地库（IndexedDB）' : '剧本过大或本地库不可用·请手动导出 JSON 备份');
+      });
+    }
+    if (coalesce) draftWriteTimer = setTimeout(write, 450);
+    else return write();
   }
 
   function runtimeReturnDbId(id) {
@@ -1834,7 +2073,7 @@
     }).catch(function() { return false; });
   }
 
-  // 治 quota：读地图编辑器写回的大地图（map-editor-juben-handoff.js 落 IDB，shape {id, body}）。成功删该条。
+  // 只读旧地图编辑器留存的原图（map-editor-juben-handoff.js，形如 {id,body}）。
   function getMapReturnBody() {
     return openProjectDb().then(function(db) {
       if (!db) return null;
@@ -1848,18 +2087,6 @@
       });
     }).catch(function() { return null; });
   }
-  function deleteMapReturnBody() {
-    openProjectDb().then(function(db) {
-      if (!db) return;
-      try {
-        var tx = db.transaction(PROJECT_DB_STORE, 'readwrite');
-        tx.objectStore(PROJECT_DB_STORE).delete(MAP_RETURN_DB_ID);
-        tx.oncomplete = function() { db.close(); };
-        tx.onerror = function() { db.close(); };
-      } catch (_) {}
-    }).catch(function() {});
-  }
-
   function pushHistoryLog(type, detail) {
     state.history.unshift({
       time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
@@ -1874,6 +2101,11 @@
   var editorDocumentPrefix = 'document-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
     editorDocumentSequence = 0, editorDocument = { id: editorDocumentPrefix + '-0' }, editorRevision = 0, editorOpenSequence = 0;
   function beginEditorDocument() {
+    // 已确认换卷后不再把旧卷留在自动落盘的延时闭包，也不让旧写入排队覆盖新卷。
+    draftWriteGeneration++;
+    clearTimeout(draftWriteTimer);
+    draftAtlasMemo = null;
+    pendingScrollReceipt = null;
     editorOpenSequence++;
     editorDocument = { id: editorDocumentPrefix + '-' + (++editorDocumentSequence) };
     editorRevision = 0;
@@ -1885,16 +2117,28 @@
     return !!lease && lease.document === editorDocument && (!unchanged ||
       (lease.revision === editorRevision && lease.scenario === state.scenario));
   }
-  function resetEditTimeline() {
+  function resetEditTimeline(detachedBaseline) {
     state.undoStack = [];
     state.redoStack = [];
-    state.historyCheckpoint = clone(state.scenario || {});
+    state.historyCheckpoint = detachedBaseline || clone(state.scenario || {});
   }
 
-  function recordHistory(type, detail) {
-    var before = clone(state.historyCheckpoint || state.original || {});
-    var after = clone(state.scenario || {});
-    var changed = stableString(before) !== stableString(after);
+  function recordHistory(type, detail, changedRoot, atlasAfter) {
+    // 单字段提交：只在已脱离 live 的历史快照之间共享未改分支。完整工作台仍可原地改 live，
+    // 不会污染任一撤销点。绍宋的一次改字不应把 map + mapData 再复制三遍。
+    var before = changedRoot ? state.historyCheckpoint : clone(state.historyCheckpoint || state.original || {});
+    var after = changedRoot ? Object.assign({}, before) : clone(state.scenario || {});
+    // 关联选择／改名是一笔修订；只复制经过字段表白名单核对的分支，绝不走全量双图撤销。
+    var linked = changedRoot && Array.isArray(changedRoot.roots) ? changedRoot.roots : null;
+    if (changedRoot && changedRoot.atlas) after = atlasAfter;
+    else if (Array.isArray(changedRoot)) after = copyPatchedRegions(before, state.scenario, changedRoot);
+    else if (linked) linked.forEach(function (key) { after[key] = clone(state.scenario[key]); });
+    else if (changedRoot) after[changedRoot] = clone(state.scenario[changedRoot]);
+    if (linked && changedRoot.legend) after = global.TM.ScrollLegend.apply(after,changedRoot.legend);
+    var changed = !!(changedRoot && changedRoot.atlas) || Array.isArray(changedRoot) || (linked ? linked.some(function (key) {
+      return stableString(before[key]) !== stableString(after[key]);
+    }) : changedRoot ? stableString(before[changedRoot]) !== stableString(after[changedRoot])
+      : stableString(before) !== stableString(after));
     if (changed) {
       editorRevision++;
       state.undoStack.unshift({
@@ -1906,16 +2150,18 @@
         after: after,
         selectedField: state.selectedField,
         selectedModuleId: state.selectedModuleId,
-        selectedEntityIndex: state.selectedEntityIndex
+        selectedEntityIndex: state.selectedEntityIndex,
+        changedRoot: changedRoot || null
       });
       state.undoStack = state.undoStack.slice(0, 30);
       state.redoStack = [];
-      state.historyCheckpoint = clone(after);
+      state.historyCheckpoint = changedRoot ? after : clone(after);
     }
     state.dirty = changed || state.dirty;
     state.validationRan = false;
     pushHistoryLog(type, detail);
     writeStoredDraft();
+    if (typeof scrollView !== 'undefined' && scrollView) return;
     renderWorkspaceMeta();
     renderEditHistory();
     renderReleaseNotes();
@@ -2158,7 +2404,7 @@
     {
       id: 'tianqi7',
       title: '天启七年·九月（官方）',
-      detail: '明末晚明 1627 · 203 人物 / 22 势力 / 64 事件 · 完整详设官方基线',
+      detail: '明末 1627 · 君王初立，权阉当国',
       filename: '天启七年·九月（官方）.json',
       dynasty: '明',
       era: '明末·天启末尾',
@@ -2167,11 +2413,20 @@
     {
       id: 'shaosong',
       title: '绍宋·建炎元年八月（官方）',
-      detail: '南渡 1127 · 98 人物 / 7 势力 / 33 事件 · 同人改编 · 新版分组 schema',
+      detail: '南渡 1127 · 亳州明道宫，九龙井醒',
       filename: '绍宋·建炎元年八月（官方）.json',
       dynasty: '宋',
       era: '南渡·建炎初',
       schema: 'v1.6-D-batch1 分组 schema'
+    },
+    {
+      id: 'tang840',
+      title: '晚唐·开成五年（官方）',
+      detail: '开成五年 840 · 山海诸邦',
+      filename: '晚唐·开成五年（官方）.json',
+      dynasty: '唐',
+      era: '晚唐·开成五年',
+      schema: '晚唐'
     }
   ];
 
@@ -2293,6 +2548,10 @@
   }
 
   function applyLoadedOfficialScenario(entry, parsed) {
+    if (scrollView) {
+      openScrollDocument(parsed, { kind: 'official', key: entry.id, label: entry.filename });
+      return state.scenario;
+    }
     applyCharStatFill(parsed);
     loadScenario(parsed);
     state.dirty = false;
@@ -2304,7 +2563,8 @@
     return clone(parsed);
   }
 
-  function loadOfficialScenario(id) {
+  function loadOfficialScenario(id, options) {
+    checkScrollAction(options);
     var entry = findOfficialScenario(id);
     if (!entry) {
       setStatus('未找到官方剧本：' + id, 'warn');
@@ -2314,7 +2574,19 @@
     // Electron's webSecurity blocks file:// fetches on the preview shell.
     var bundle = global.TM_OFFICIAL_SCENARIOS;
     if (bundle && bundle[entry.id]) {
-      return Promise.resolve(applyLoadedOfficialScenario(entry, clone(bundle[entry.id])));
+      return Promise.resolve(applyLoadedOfficialScenario(entry, detachScenario(bundle[entry.id])));
+    }
+    if (scrollView && global.TM.ScrollSources) {
+      var lease = captureDocumentLease(), seq = ++editorOpenSequence;
+      return global.TM.ScrollSources.withSource(entry.id, function (source, isolated) {
+        checkScrollAction(options);
+        if (seq !== editorOpenSequence || !scrollView || !isDocumentLeaseCurrent(lease, true))
+          throw new Error('打开期间当前卷有变化，未替换正文。');
+        // 生成器按 JSON 各自构造地图，独立线程消息也不留注册表引用。仅为旧的双图
+        // 同一对象消息兜底：正常的大卷无需在打开时再临时复制一次副图。
+        if (isolated && source.map && source.map === source.mapData) source.mapData = copyScenarioNode(source.mapData);
+        return applyLoadedOfficialScenario(entry, isolated ? source : detachScenario(source));
+      },options && options.signal);
     }
     if (!global.fetch) {
       setStatus('当前环境不支持 fetch 且未加载官方剧本捆绑包：' + entry.title, 'error');
@@ -2327,6 +2599,7 @@
         return response.text();
       })
       .then(function(text) {
+        checkScrollAction(options);
         var parsed;
         try { parsed = JSON.parse(text); }
         catch (err) { throw new Error('JSON 解析失败：' + err.message); }
@@ -2403,6 +2676,9 @@
         })
       },
       adminHierarchy: clone(template.adminHierarchy || []),
+      // 正式开局会在尚无科举状态时读取 tiers。只给新卷一个独立容器，
+      // 不预设启用、朝代与科目；既有剧本的原文不在这里补写。
+      keju: clone(template.keju || { history: [], currentExam: null, currentEnke: null, reformed: false }),
       officeTree: clone(template.officeTree || []),
       government: { name: template.dynasty ? template.dynasty + '官制' : '待定官制', description: '待补制度说明。', selectionSystem: '', promotionSystem: '', historicalReference: '' },
       mechanicsConfig: { enabled: true, notes: '待补机制边界、禁用项和推演尺度。' },
@@ -2417,6 +2693,8 @@
     var template = findStarterTemplate(templateId);
     beginEditorDocument();
     state.scenario = buildStarterScenario(template.id);
+    state.documentOrigin = { kind: 'new', label: template.title };
+    state.workbenchRoot = null;
     state.original = {};
     state.dirty = true;
     state.validationRan = false;
@@ -2443,12 +2721,35 @@
     return clone(state.scenario);
   }
 
-  function loadScenario(source) {
+  function openScrollDocument(parsed, origin) {
+    if (!scrollView || !validateImportedScenario(parsed).ok) throw new Error('不是有效的剧本，原卷未变。');
+    // 调用者只传入 JSON.parse、新建模板或官方 clone 得到的私有副本，不共享内置注册表。
+    loadScenario(parsed, origin);
+    pushHistoryLog(origin.kind === 'official' ? '载入官方剧本' : origin.kind === 'new' ? '新建剧本' : '导入剧本', origin.label);
+    writeStoredDraft();
+    setStatus('已打开：' + (parsed.name || origin.label), 'good');
+  }
+
+  function loadScenario(source, origin) {
     beginEditorDocument();
+    state.workbenchRoot = null;
+    state.documentOrigin = origin || (source ? null : { kind: 'official', key: 'tianqi7', label: DATA.source });
     if (source && typeof source === 'object') {
-      state.scenario = clone(source);
-      state.original = clone(source);
-      state.dirty = false;
+      state.scenario = origin ? source : clone(source);
+      if (scrollView && origin) {
+        // 替换已经通过校验；先放掉旧卷的撤销链与底稿，再为新卷复制独立底稿。
+        state.undoStack = []; state.redoStack = []; state.historyCheckpoint = null; state.original = {};
+      }
+      if (scrollView && origin) global.TM?.ScrollAtlasMemory?.compact(source);
+      state.original = detachScenario(source);
+      state.modules = clone((DATA.blueprint && DATA.blueprint.modules) || state.modules);
+      state.selectedEntityIndex = 0;
+      state.selectedField = null;
+      state.bulkImportPreview = null;
+      state.pendingImport = state.pendingExport = null;
+      state.validations = [];
+      // 新建卷名和所选模板也属于作者的未入库内容；离开时不能无提示替换掉。
+      state.dirty = !!origin && origin.kind === 'new';
       state.validationRan = false;
       state.currentProjectId = null;
       state.history = [];
@@ -2464,9 +2765,18 @@
       state.projectLibrary = readProjectLibrary();
       var stored = readStoredDraft();
       if (stored) {
-        state.scenario = stored.scenario;
+        // IDB 可让草稿和对照稿共享未变分支；交给旧工作台前拆开活动对象。
+        var detachedDraft = idbDraftCache === stored;
+        if (scrollView && detachedDraft) {
+          // IDB 回读会解开只读轨道。先校验并重建镜像关系，再拆出活动稿，避免一次还原多留几套全图。
+          global.TM?.ScrollAtlasMemory?.compact(stored.scenario);
+          if (stored.original !== stored.scenario) global.TM?.ScrollAtlasMemory?.compact(stored.original);
+        }
+        state.scenario = detachedDraft ? detachScenario(stored.scenario) : stored.scenario;
         state.original = isObject(stored.original) ? stored.original : clone(stored.scenario);
         state.currentProjectId = stored.currentProjectId || null;
+        state.workbenchRoot = clone(stored.workbenchRoot || null);
+        state.documentOrigin = clone(stored.documentOrigin || null);
         state.history = stored.history || [];
         state.drafts = stored.drafts || [];
         state.aiJobs = Array.isArray(stored.aiJobs) ? stored.aiJobs : [];
@@ -2476,18 +2786,20 @@
         state.sandboxLaunch = isObject(stored.sandboxLaunch) ? stored.sandboxLaunch : null;
         state.runtimeReturn = isObject(stored.runtimeReturn) ? stored.runtimeReturn : null;
         state.fieldNotes = isObject(stored.fieldNotes) ? stored.fieldNotes : {};
-        state.dirty = true;
+        state.dirty = stored.dirty !== false;
         state.validationRan = false;
+        idbDraftCache = null;
       }
     }
-    var militaryHealNote = healScalarCorruptedMilitary();
+    var militaryHealNote = origin || scrollView ? '' : healScalarCorruptedMilitary();
     if (!state.modules.length) {
       state.modules = [{ id: 'scenarioOpening', title: '剧本总览', topLevelKeys: Object.keys(state.scenario || {}), topLevelCount: Object.keys(state.scenario || {}).length }];
     }
     absorbOrphanScenarioKeys();
     state.selectedModuleId = state.selectedModuleId || state.modules[0].id;
     state.selectedField = isAgentEditableFieldKey(state.selectedField) ? state.selectedField : firstAgentEditableField(findModule(state.selectedModuleId).topLevelKeys);
-    resetEditTimeline();
+    var untouchedSeed = scrollView && !stored && !source && !state.dirty && state.historyCheckpoint === state.original;
+    resetEditTimeline(origin || untouchedSeed ? state.original : detachedDraft && !militaryHealNote ? stored.scenario : null);
     renderAll();
     if (militaryHealNote) setStatus(militaryHealNote, 'warn');
     else setStatus(state.dirty ? '本地草稿已载入' : '官方剧本已载入', state.dirty ? 'warn' : 'good');
@@ -5817,8 +6129,81 @@
   // 由它统一收尾：地块归一化 → map↔mapData 镜像 → 历史 → 重渲染 → 状态。三条未来线只需调它，不各写各的。
   // mutate(map) 在工作地图对象上原地修改，可返回任意细节（透传回调用方的 detail）。
   // opts: { field, normalize, label, detail, status, statusLevel, ensureScaffold, skipRender, silent }
+  // 书卷只接受当前卷、同一地块的受限勘误；独立处理 map / mapData，绝不整图互相覆盖。
+  function copyPatchedRegions(base, source, slots) {
+    var result = Object.assign({}, base);
+    slots.forEach(function (slot) {
+      var field = slot.field, index = slot.index;
+      var regions = result[field].regions.slice();
+      regions[index] = clone(source[field].regions[index]);
+      result[field] = Object.assign({}, result[field], { regions: regions });
+    });
+    return result;
+  }
+
+  function applyScrollMapEdit(edit) {
+    if (!scrollView || !isDocumentLeaseCurrent(edit.lease, true)) throw Error('原卷已变化，请重新打开舆图。');
+    var changes = Object.keys(edit.values || {}), slots = [], next = Object.assign({}, state.scenario);
+    if (!changes.length || (!edit.id && edit.id !== 0) || changes.some(function (k) {
+      return ['name', 'terrain'].indexOf(k) < 0 || typeof edit.values[k] !== 'string' ||
+        !edit.values[k].trim() || edit.values[k].length > 100 || edit.values[k] === edit.before[k];
+    })) throw Error('只接受已复核的地块显示名与地形修订。');
+    ['map','mapData'].forEach(function (field) {
+      var map = state.scenario[field];
+      if (!map || !Array.isArray(map.regions) || !map.regions.length) return;
+      var indices = [];
+      map.regions.forEach(function (r, i) { if (r && (r.id === 0 ? 0 : r.id || r.mapRegionId) === edit.id) indices.push(i); });
+      if (indices.length !== 1) throw Error('地块缺失或编号不唯一，请到专业表单复核。');
+      var index = indices[0], region = map.regions[index];
+      if (changes.some(function (k) { return region[k] !== edit.before[k] ||
+            (region[k] !== undefined && typeof region[k] !== 'string'); }))
+        throw Error('两套地图中的原值不一致，未覆盖任何地块。');
+      var regions = map.regions.slice();
+      regions[index] = Object.assign({}, region, edit.values);
+      next[field] = Object.assign({}, map, { regions: regions });
+      slots.push({ field: field, index: index });
+    });
+    if (!slots.length) throw Error('案卷中没有可核对的地块。');
+    state.scenario = next;
+    recordHistory('舆图勘误', String(edit.id) + ' · ' + changes.join('、'), slots);
+    renderAll();
+    return { ok: true, fields: slots.map(function (slot) { return slot.field; }) };
+  }
+
   function applyMapPatch(mutate, opts) {
     opts = opts || {};
+    if (opts.scrollAtlas) {
+      // 直接接收受限的语义命令，不信任视图传来的快照或字段路径。
+      var command = opts.scrollAtlas, model = global.TM.ScrollAtlasModel;
+      if (!scrollView || !model || !isDocumentLeaseCurrent(command.lease, true))
+        throw Error('这卷内容已变化，请重新选地。');
+      var prepared = command.kind === 'atlasExchange'
+        ? global.TM.ScrollAtlasExchange.plan(state.scenario,command) : model.plan(state.scenario, command);
+      if (!prepared.paths.length) throw Error('地图与原卷相同，未导入。');
+      // 先核对独立历史副本；构造失败时，活动剧本和撤销栈都保留原状。
+      var detached = model.copyFrom(state.historyCheckpoint, prepared.next, prepared.paths);
+      state.scenario = prepared.next;
+      recordHistory(command.kind === 'atlasExchange' ? '导入舆图' : command.kind === 'atlasBatch' ? (command.origin === 'manual' ? '舆图修订' : command.origin === 'exchange' ? '导入舆图' : '国师修图') : command.kind === 'draw' ? '勾绘州县' : command.kind === 'boundary' ? '勘定边界' : command.kind === 'route' ? '修订通路' : command.kind === 'circuit' ? '省道更名' : command.kind === 'jurisdiction' ? '州县改隶' : '州县修订',
+        prepared.detail, { atlas: prepared.paths }, detached);
+      renderAll();
+      return { ok: true, detail: prepared.detail, id: prepared.id };
+    }
+    if (opts.scrollEdit) return applyScrollMapEdit(opts.scrollEdit);
+    // 图例只接收已经通过正文写口的单个势力改名／用色，不能从外部传入地图差异。
+    // 返回候选而不单独落地：和同笔人物名单、势力登记、行政关联共用同一个撤销点。
+    if (opts.scrollLabel) {
+      var labelEdit = opts.scrollLabel, index = labelEdit.index, property = labelEdit.property;
+      var sourceRow = state.scenario.factions[index], row = labelEdit.scenario.factions[index];
+      if (!scrollView || !isDocumentLeaseCurrent(labelEdit.lease,true) || !Number.isInteger(index) ||
+          !sourceRow || !row || sourceRow.id !== row.id || ['name','color'].indexOf(property) < 0 ||
+          typeof row[property] !== 'string') throw Error('势力登记已变化，尚未写入。');
+      var legend = global.TM.ScrollLegend;
+      var changes = legend.inspect(state.scenario,index,property,row[property]).changes;
+      if (!changes.length) return null;
+      // 先校验历史基准与 live 共用的文字，再做两条互不串改的浅复制。
+      legend.apply(state.historyCheckpoint,changes);
+      return {scenario:legend.apply(labelEdit.scenario,changes), changes:changes};
+    }
     if (opts.ensureScaffold) ensureProductionMapScaffold();
     var field = opts.field || (isObject(state.scenario.map) ? 'map' : (isObject(state.scenario.mapData) ? 'mapData' : 'map'));
     var map = state.scenario[field];
@@ -10096,6 +10481,21 @@
     return pack;
   }
 
+  // 在书卷的历史快照间比较，不遍历或格式化未改动的古地图几何分支。
+  // 地名改回原字应算“未变”；对照 JSON.stringify 的键序，不能只靠引用不同判定有改动。
+  function sameCheckpoint(a,b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+      return false;
+    var keys = Object.keys(a), other = Object.keys(b);
+    if (keys.length !== other.length) return false;
+    for (var i=0;i<keys.length;i++) {
+      var k = keys[i];
+      if (k !== other[i] || !sameCheckpoint(a[k],b[k])) return false;
+    }
+    return true;
+  }
+
   function buildScenarioDiff() {
     var keys = Array.from(new Set(Object.keys(state.original || {}).concat(Object.keys(state.scenario || {})))).sort();
     return keys.reduce(function(acc, key) {
@@ -10103,7 +10503,11 @@
       var inDraft = Object.prototype.hasOwnProperty.call(state.scenario || {}, key);
       var before = state.original ? state.original[key] : undefined;
       var after = state.scenario ? state.scenario[key] : undefined;
-      if (inOriginal && inDraft && stableString(before) === stableString(after)) return acc;
+      if (inOriginal && inDraft) {
+        if (scrollView && state.historyCheckpoint && Object.prototype.hasOwnProperty.call(state.historyCheckpoint,key)) {
+          if (sameCheckpoint(before,state.historyCheckpoint[key])) return acc;
+        } else if (stableString(before) === stableString(after)) return acc;
+      }
       acc.push({
         key: key,
         status: !inOriginal ? 'added' : !inDraft ? 'removed' : 'changed',
@@ -10122,7 +10526,8 @@
   var COMPARISON_SOURCES = [
     { id: 'draft', label: '当前草稿' },
     { id: 'tianqi7', label: '天启七年（官方）' },
-    { id: 'shaosong', label: '绍宋·建炎元年（官方）' }
+    { id: 'shaosong', label: '绍宋·建炎元年（官方）' },
+    { id: 'tang840', label: '晚唐·开成五年（官方）' }
   ];
 
   function comparisonSourceScenario(id) {
@@ -10613,8 +11018,22 @@
 
   function restoreEditSnapshot(entry, scenario, label) {
     editorRevision++;
-    state.scenario = clone(scenario || {});
-    state.historyCheckpoint = clone(state.scenario || {});
+    if (scrollView && entry.changedRoot && entry.changedRoot.atlas) {
+      state.scenario = global.TM.ScrollAtlasModel.copyFrom(state.scenario, scenario, entry.changedRoot.atlas);
+    } else if (scrollView && Array.isArray(entry.changedRoot)) {
+      state.scenario = copyPatchedRegions(state.scenario, scenario, entry.changedRoot);
+    } else if (scrollView && entry.changedRoot) {
+      // 单字段撤销只还原该分支，不能把历史快照的地图可变引用交给旧表单。
+      var keys = entry.changedRoot.roots || [entry.changedRoot], restored = Object.assign({}, state.scenario);
+      keys.forEach(function (key) {
+        if (Object.prototype.hasOwnProperty.call(scenario, key)) restored[key] = clone(scenario[key]);
+        else delete restored[key];
+      });
+      if (entry.changedRoot.legend)
+        restored = global.TM.ScrollLegend.apply(restored,entry.changedRoot.legend,scenario === entry.before);
+      state.scenario = restored;
+    } else state.scenario = clone(scenario || {});
+    state.historyCheckpoint = scenario || {};
     state.selectedField = entry.selectedField && Object.prototype.hasOwnProperty.call(state.scenario || {}, entry.selectedField)
       ? entry.selectedField
       : firstAgentEditableField(findModule(entry.selectedModuleId || state.selectedModuleId).topLevelKeys);
@@ -10627,7 +11046,7 @@
     writeStoredDraft();
     renderAll();
     setStatus(label + '：' + entry.type + ' · ' + entry.detail, 'good');
-    return clone(state.scenario);
+    return scrollView ? { ok: true } : clone(state.scenario);
   }
 
   function undoEdit() {
@@ -10656,7 +11075,7 @@
 
   function collectNames(rows, keys) {
     var set = new Set();
-    (rows || []).forEach(function(row) {
+    (Array.isArray(rows) ? rows : []).forEach(function(row) {
       keys.forEach(function(key) {
         if (row && row[key]) set.add(String(row[key]));
       });
@@ -10666,30 +11085,45 @@
 
   function validateScenario() {
     var issues = [];
+    // 著卷只用校验器提供的位置跳转，不从面向用户的中文提示反推路径。原工作台的返回值不变。
+    function add(level, text, detail) {
+      var issue = { level: level, text: text };
+      if (scrollView && detail) issue.location = detail;
+      issues.push(issue);
+    }
     var sc = state.scenario || {};
     ['id', 'name', 'characters', 'factions'].forEach(function(key) {
-      if (sc[key] == null || sc[key] === '') issues.push({ level: 'error', text: '缺少关键字段：' + key });
+      if (sc[key] == null || sc[key] === '') add('error', '缺少关键字段：' + key, { kind: 'required', field: key });
     });
-    if (!Array.isArray(sc.characters) || sc.characters.length < 1) issues.push({ level: 'error', text: 'characters 不是有效人物数组' });
-    if (!Array.isArray(sc.factions) || sc.factions.length < 1) issues.push({ level: 'error', text: 'factions 不是有效势力数组' });
+    if (!Array.isArray(sc.characters) || sc.characters.length < 1) add('error', 'characters 不是有效人物数组', { kind: 'empty', field: 'characters' });
+    if (!Array.isArray(sc.factions) || sc.factions.length < 1) add('error', 'factions 不是有效势力数组', { kind: 'empty', field: 'factions' });
     var charNames = collectNames(sc.characters, ['name', 'id', 'sid']);
     var factionNames = collectNames(sc.factions, ['name', 'id', 'sid', 'key', 'ownerKey']);
-    (Array.isArray(sc.characters) ? sc.characters : []).forEach(function(ch) {
-      if (ch && ch.faction && !factionNames.has(ch.faction)) issues.push({ level: 'warn', text: '人物势力未匹配：' + (ch.name || ch.id) + ' -> ' + ch.faction });
+    (Array.isArray(sc.characters) ? sc.characters : []).forEach(function(ch, index) {
+      if (ch && ch.faction && !factionNames.has(ch.faction)) add('warn', '人物势力未匹配：' + (ch.name || ch.id) + ' -> ' + ch.faction, { kind: 'link', field: 'characters', index: index, key: 'faction' });
     });
     ['characters', 'factions', 'events'].forEach(function(field) {
       var seen = new Set();
-      (Array.isArray(sc[field]) ? sc[field] : []).forEach(function(row) {
-        var key = row && (row.id || row.sid || row.name || row.title);
-        if (!key) return;
-        if (seen.has(key)) issues.push({ level: 'warn', text: field + ' 存在重复标识：' + key });
-        seen.add(key);
-      });
+      function duplicates(rows, bucket) {
+        (Array.isArray(rows) ? rows : []).forEach(function(row, index) {
+          // 同一卷中多条事件的 sid 相同是正常归属，不是重复的事件编号。
+          var key = row && (row.id || row.stableId || row.name || row.title);
+          if (!key) return;
+          if (seen.has(key)) add('warn', field + ' 存在重复标识：' + key, {
+            kind: 'duplicate', field: field, bucket: bucket, index: index, value: String(key),
+            key: row.id ? 'id' : row.stableId ? 'stableId' : row.name ? 'name' : 'title'
+          });
+          seen.add(key);
+        });
+      }
+      if (scrollView && field === 'events' && isObject(sc.events) && !Array.isArray(sc.events)) {
+        Object.keys(sc.events).forEach(function(bucket) { duplicates(sc.events[bucket], bucket); });
+      } else duplicates(sc[field]);
     });
     function validateRefs(rows, rowKind, refKey, known, targetKind) {
-      (Array.isArray(rows) ? rows : []).forEach(function(row) {
+      (Array.isArray(rows) ? rows : []).forEach(function(row, index) {
         splitList(row && row[refKey]).forEach(function(ref) {
-          if (!known.has(ref)) issues.push({ level: 'warn', text: rowKind + '引用未知' + targetKind + '：' + (row.name || row.id || '未命名') + ' -> ' + ref });
+          if (!known.has(ref)) add('warn', rowKind + '引用未知' + targetKind + '：' + (row.name || row.id || '未命名') + ' -> ' + ref, { kind: 'link', field: 'factionRelations', index: index, key: refKey });
         });
       });
     }
@@ -10699,11 +11133,15 @@
     validateRefs(sc.factionRelations, '势力关系', 'to', factionNames, '势力');
     state.modules.forEach(function(module) {
       (module.topLevelKeys || []).forEach(function(key) {
-        if (!(key in sc)) issues.push({ level: 'warn', text: moduleTitle(module) + ' 缺少字段：' + key });
+        if (key in sc) return;
+        // 书卷用全局字段对照列出可选缺项，不把其他朝代的可选字段算成当前卷的问题。
+        if (scrollView && !RUNTIME_FIELD_SURFACES.some(function (row) { return row.field === key && row.required; })) return;
+        add('warn', moduleTitle(module) + ' 缺少字段：' + key, { kind: 'surface', field: key });
       });
     });
     state.validations = issues;
     state.validationRan = true;
+    if (scrollView) return issues;
     renderValidation();
     renderScenarioDashboard();
     renderProductionDashboard();
@@ -11333,96 +11771,33 @@
     });
   }
 
-  // ── 地图编辑器跳转往返（刀3·①）·复用 MapEditorBridge(刀2) + applyMapPatch(刀1) ──
+  // 兼容旧入口：只唤起当前文档的舆图，不在切页时搬运剧本或整个地图。
   function launchMapEditor() {
-    var Bridge = global.MapEditorBridge || {};
-    var toME = Bridge.convertScenarioToMapEditor || global.convertScenarioToMapEditor;
-    if (typeof toME !== 'function') {
-      setStatus('地图编辑器桥未加载（map-editor-to-game.js 缺失），无法跳转。', 'error');
-      return null;
-    }
-    var native;
-    try { native = toME(state.scenario); }
-    catch (err) { setStatus('转换地图给编辑器失败：' + (err && err.message || err), 'error'); return null; }
-    var payload = {
-      id: (state.scenario && state.scenario.id) || uniqueId('scenario'),
-      createdAt: new Date().toISOString(),
-      source: 'scenario-editor-reset-preview',
-      native: native
-    };
-    try { localStorage.setItem(MAP_HANDOFF_KEY, JSON.stringify(payload)); }
-    catch (err) { setStatus('写入地图交接失败（可能过大）：' + (err && err.message || err), 'error'); return null; }
-    ensureMapReturnListener();
-    var divCount = (native.divisions || []).length;
-    var url = '../map-editor.html?tmFromJuben=1';
-    var opened = global.open ? global.open(url, '_blank') : null;
-    if (!opened && global.location) global.location.href = url;
-    setStatus('已把 ' + divCount + ' 个地块交接给地图编辑器，正在打开。画完点「返回剧本」即可写回。', 'good');
-    return payload;
+    if (global.document && typeof global.CustomEvent === 'function' && typeof global.document.dispatchEvent === 'function' &&
+        !global.document.dispatchEvent(new global.CustomEvent('tm-scroll-use-atlas', {cancelable:true}))) return {integrated:true};
+    setStatus('舆图尚未就绪，当前内容仍留在本卷。请稍后在著卷中点「舆图」。', 'error');
+    return null;
   }
 
-  var _mapReturnListenerArmed = false;
-  function ensureMapReturnListener() {
-    if (_mapReturnListenerArmed || !global.addEventListener) return;
-    _mapReturnListenerArmed = true;
-    global.addEventListener('storage', function(e) {
-      if (e && e.key === MAP_RETURN_KEY && e.newValue) ingestMapReturn();
-    });
-    global.addEventListener('focus', function() {
-      try { if (localStorage.getItem(MAP_RETURN_KEY)) ingestMapReturn(); } catch (err) {}
-    });
+  // 原来的跨页回传没有当前文档凭据。保留公共接口，但永不自动应用、删除或覆盖旧稿。
+  function ingestMapReturn() { return null; }
+  function applyReturnedNative() {
+    setStatus('旧图不能直接覆盖当前剧本。请在舆图的「文件」中选择地图或找回旧图，核对差异后确认。','warn');
+    return null;
   }
 
-  function clearMapReturn() {
-    try { localStorage.removeItem(MAP_RETURN_KEY); } catch (err) {}
-    try { deleteMapReturnBody(); } catch (err) {}
-  }
-
-  function applyReturnedNative(native) {
-    var Bridge = global.MapEditorBridge || {};
-    var toGame = Bridge.convertMapEditorToGame || global.convertMapEditorToGame;
-    var toAdmin = Bridge.convertMapEditorToAdminHierarchy || global.convertMapEditorToAdminHierarchy;
-    if (typeof toGame !== 'function') { setStatus('地图编辑器桥未加载，无法读回地图。', 'error'); return null; }
-    var gm, ah;
-    try {
-      gm = toGame(native);
-      ah = typeof toAdmin === 'function' ? toAdmin(native) : null;
-    } catch (err) { setStatus('读回地图失败：' + (err && err.message || err), 'error'); return null; }
-    if (!isObject(state.scenario.map)) state.scenario.map = { regions: [], oceans: [] };
-    if (ah) state.scenario.adminHierarchy = ah;
-    return applyMapPatch(function(map) {
-      map.regions = (Array.isArray(gm.regions) ? gm.regions : []).map(function(r) {
-        if (r && r.owner && !r.ownerKey) r.ownerKey = r.owner;
-        return r;
-      });
-      if (gm.width) map.width = gm.width;
-      if (gm.height) map.height = gm.height;
-      if (gm.name) map.name = gm.name;
-      if (gm._v2) map._v2 = gm._v2;
-    }, { field: 'map', label: '地图编辑器返回', detail: (gm.regions || []).length + ' 地块', status: '已从地图编辑器载入地图：' + (gm.regions || []).length + ' 地块 · ' + (ah ? Object.keys(ah).length + ' 势力行政' : '无行政层') });
-  }
-
-  function ingestMapReturn() {
-    var raw;
-    try { raw = localStorage.getItem(MAP_RETURN_KEY); } catch (err) { return null; }
-    if (!raw) return null;
-    var payload;
-    try { payload = JSON.parse(raw); } catch (err) { clearMapReturn(); return null; }
-    // 大地图走 IndexedDB（payload 只是小信号 {idb:true}）；旧版内联 payload.native 仍兼容。
-    if (payload && payload.idb) {
-      getMapReturnBody().then(function(body) {
-        var native = body && body.native;
-        if (!native || !native.divisions) { clearMapReturn(); return; }
-        applyReturnedNative(native);
-        clearMapReturn();
-      });
-      return null;
-    }
-    var native = payload && payload.native;
-    if (!native || !native.divisions) { clearMapReturn(); return null; }
-    var applied = applyReturnedNative(native);
-    clearMapReturn();
-    return applied;
+  // 只在用户明确选择旧稿时读取。元数据或旧版额外字段只留在原始备份内。
+  async function readLegacyAtlas(which) {
+    var key = which === 'draft' ? 'tm.mapEditor.draft.v1' : which === 'return' ? MAP_RETURN_KEY :
+      which === 'outbound' ? MAP_HANDOFF_KEY : '';
+    if (!key) throw Error('请选择要找回的旧图。');
+    var raw = localStorage.getItem(key);
+    if (!raw) throw Error('此浏览器下没有这份旧图，原稿未改动。');
+    if (which === 'draft') return raw;
+    var payload = JSON.parse(raw);
+    if (which === 'return' && payload && payload.idb) payload = await getMapReturnBody();
+    if (!payload || !payload.native) throw Error('找不到原图文件。请回到旧稿所在浏览器或选取手边备份。');
+    return JSON.stringify(payload.native);
   }
 
   function renderQuickTestWorkbench() {
@@ -13556,6 +13931,7 @@
   }
 
   function renderAll() {
+    if (scrollView) { scrollView.refresh(); return; }
     var perf = ensurePerfState();
     var startedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
     renderAllInner();
@@ -13604,6 +13980,7 @@
   }
 
   function renderWorkspaceMeta() {
+    if (scrollView) return;
     var pill = document.getElementById('scenario-pill');
     var titleNode = document.getElementById('scenario-pill-title');
     var detailNode = document.getElementById('scenario-pill-detail');
@@ -15292,7 +15669,7 @@
   }
   function renderAdminBindBand(idx) {
     if (!idx.map || !idx.regions.length) {
-      return '<div class="adt-band adt-band-empty">本剧本暂无地图地块（map.regions 为空）。可在地图编辑器画地块后回此校准绑定。</div>';
+      return '<div class="adt-band adt-band-empty">本剧本暂无地图地块（map.regions 为空）。可在舆图绘地后回此校准绑定。</div>';
     }
     var nDiv = idx.divList.length, nReg = idx.regions.length;
     var nTop = idx.topDivs.length, nTopCovered = nTop - idx.topUnbound.length;
@@ -15407,7 +15784,7 @@
     var viewTabs = '<button class="adt-allbtn' + (view === 'list' ? ' adt-on' : '') + '" data-editor-command="admin-view" data-admin-view="list">清单</button><button class="adt-allbtn' + (view === 'tree' ? ' adt-on' : '') + '" data-editor-command="admin-view" data-admin-view="tree">树状图</button>';
     var toolRow = '<div style="margin:4px 2px 8px;font-size:12px;color:#574733;display:flex;align-items:center;gap:8px;flex-wrap:wrap">势力：' + facSel + viewTabs +
       '<button class="adt-allbtn" data-editor-command="admin-expand-all" title="展开本势力所有层级">展开全部</button><button class="adt-allbtn" data-editor-command="admin-collapse-all" title="只看顶级区划">收起全部</button><button class="adt-allbtn" data-editor-command="admin-add-root">＋顶级区划</button>' +
-      '<button class="adt-mapbtn" data-editor-command="launch-map-editor" title="打开地图编辑器：画地块几何 / 改归属 / 调省界，画完点返回写回">🗺 打开地图编辑器</button></div>';
+      '<button class="adt-mapbtn" data-editor-command="launch-map-editor" title="打开本卷舆图：改归属、勘边界、核对省道">打开舆图</button></div>';
     if (rows.some(function(r) { return Array.isArray(r.node.divisions); })) toolRow += '<div class="rwf2-head" role="status">发现旧式子级 divisions，已兼容显示；正式游戏使用 children。<button class="adt-allbtn" data-editor-command="admin-normalize-children">整理旧式子级字段</button></div>';
     if (fks.length !== keys.length) toolRow += '<div role="status" class="rwf2-head">部分势力区划格式无效，未参与显示；原数据已保留，请核对：' + escapeHtml(keys.filter(function(k) { return fks.indexOf(k) < 0; }).join('、')) + '</div>';
     if (view === 'tree') {
@@ -15626,7 +16003,8 @@
     }
     var provOptions = [
       { id: 'all', label: '全部' },
-      { id: 'both', label: '共 (两个剧本)' },
+      { id: 'both', label: '共 (多个剧本)' },
+      { id: 'tang840', label: '唐 (仅晚唐)' },
       { id: 'tianqi', label: '启 (仅天启)' },
       { id: 'shaosong', label: '宋 (仅绍宋)' },
       { id: 'outside', label: '外 (自定义/扩展)' }
@@ -19450,7 +19828,7 @@
       '<section class="map-preview-panel"><svg class="map-mini-svg" viewBox="0 0 ' + escapeHtml(width) + ' ' + escapeHtml(height) + '" aria-label="地图归属预览">' + visualRegions + vertexHandles + '</svg><div class="map-legend">' + legend + '</div>' + selectedStrip + '</section>',
       '<section class="map-region-list">' + (rowHtml || '<p>暂无地块。</p>') + '</section>',
       '</div>',
-      '<div class="prompt-row"><button class="ai-button" data-editor-command="save-map-bindings">保存地图绑定</button><button class="ai-button" data-editor-command="normalize-map-bindings">智能补齐绑定</button><button class="ai-button" data-editor-command="clear-selected-map-bindings">清除勾选映射</button><button class="ai-button ai-button--combo" data-editor-command="launch-map-editor">去地图编辑器 ⟲</button><button class="ai-button" data-ai-action="seed-from-map" data-field-ai="' + escapeHtml(field || '') + '">AI 复核地缘</button></div>',
+      '<div class="prompt-row"><button class="ai-button" data-editor-command="save-map-bindings">保存地图绑定</button><button class="ai-button" data-editor-command="normalize-map-bindings">智能补齐绑定</button><button class="ai-button" data-editor-command="clear-selected-map-bindings">清除勾选映射</button><button class="ai-button ai-button--combo" data-editor-command="launch-map-editor">打开舆图</button><button class="ai-button" data-ai-action="seed-from-map" data-field-ai="' + escapeHtml(field || '') + '">AI 复核地缘</button></div>',
       '</div>'
     ].join('');
   }
@@ -20118,7 +20496,7 @@
       var status = present ? 'present' : (surface.required ? 'missing' : 'optional');
       var inTianqi = provSets.tianqi.has(surface.field);
       var inShaosong = provSets.shaosong.has(surface.field);
-      var provenance = inTianqi && inShaosong ? 'both' : inTianqi ? 'tianqi' : inShaosong ? 'shaosong' : 'outside';
+      var provenance = fieldProvenance(surface.field);
       return Object.assign({}, surface, {
         present: present,
         inBlueprint: inBlueprint,
@@ -20128,7 +20506,8 @@
         status: status,
         provenance: provenance,
         inTianqi: inTianqi,
-        inShaosong: inShaosong
+        inShaosong: inShaosong,
+        inTang: provSets.tang840.has(surface.field)
       });
     });
     rows.sort(function(a, b) {
@@ -20306,7 +20685,7 @@
       var sourceText = row.sources && row.sources.length ? row.sources.join(' / ') : '正式游戏';
       var statusText = row.present ? '已有' : (row.required ? '缺失' : '可选缺失');
       var blueprintText = row.inBlueprint ? '蓝图内' : '蓝图外';
-      var presenceTags = (row.inTianqi ? '启' : '') + (row.inShaosong ? '宋' : '');
+      var presenceTags = (row.inTianqi ? '启' : '') + (row.inShaosong ? '宋' : '') + (row.inTang ? '唐' : '');
       if (!presenceTags) presenceTags = '外';
       var actionText = row.present ? '编辑' : '生成';
       return '<div class="runtime-field-row" data-runtime-field-status="' + escapeHtml(row.status) + '" data-runtime-field="' + escapeHtml(row.field) + '"><div><b>' + provenanceBadgeHtml(row.field) + '<span class="runtime-field-title">' + escapeHtml(row.title) + '</span><code class="runtime-field-key" title="正式游戏 JSON 字段名">' + escapeHtml(row.field) + '</code></b><span>' + escapeHtml(row.group + ' · ' + statusText + ' · ' + blueprintText + ' · ' + sourceText + ' · 官方 ' + presenceTags) + '</span><small>' + escapeHtml(row.detail || '正式游戏或官方剧本字段，导入后应可查看和编辑。') + '</small></div><button class="mini-ai" data-editor-command="jump-runtime-field" data-runtime-field="' + escapeHtml(row.field) + '">' + actionText + '</button></div>';
@@ -20314,7 +20693,7 @@
     var html = [
       '<h3>正式游戏字段审计</h3>',
       '<div class="runtime-field-summary"><strong>' + report.summary.present + '</strong><span>当前已有</span><strong>' + report.summary.missing + '</strong><span>待补/可选</span><strong>' + report.summary.notInBlueprint + '</strong><span>蓝图外入口</span></div>',
-      '<div class="runtime-field-note">来源：天启官方、绍宋官方、旧编辑器基础页、开局列表与正式 startScenario 读取面。</div>',
+      '<div class="runtime-field-note">来源：天启官方、绍宋官方、晚唐官方、旧编辑器基础页、开局列表与正式 startScenario 读取面。</div>',
       '<div class="runtime-audit-toolbar"><div class="global-search-bar runtime-audit-search"><input id="runtime-field-search" value="' + escapeHtml(report.query) + '" placeholder="搜索字段 / 来源 / 模块"></div><div class="runtime-audit-filter-bar">' + filterButtons + '</div><div class="runtime-audit-actions"><button class="mini-ai" data-editor-command="create-runtime-audit-fields" data-runtime-audit-batch="required">生成必需缺口</button><button class="mini-ai" data-editor-command="create-runtime-audit-fields" data-runtime-audit-batch="visible">生成筛选缺失</button></div></div>',
       '<div class="runtime-field-note">显示 ' + report.visibleRows.length + ' / ' + report.summary.total + ' · 筛选缺失 ' + report.visibleSummary.missing + ' · 必需缺口 ' + report.summary.requiredMissing + '</div>',
       '<div id="runtime-field-audit-list">' + (rows || '<p>没有匹配的正式字段。可以清空搜索或切换筛选。</p>') + '</div>'
@@ -20975,9 +21354,30 @@
   // 导出统一口（2026-07-10 玩家反馈「导出无法选文件夹」）：桌面 Electron 走原生「另存为」对话框
   // （可自选目录）；安卓走系统文件选择器，普通网页保留浏览器下载。
   // → Promise<{mode:'native'|'download'|'canceled', path?}>
-  function performExportDownload(scenario, filename) {
+  function performExportDownload(scenario, filename, toParts) {
     var name = filename || EXPORT_NAME;
     var wt = (typeof window !== 'undefined') ? window.tianming : null;
+    if (toParts && global.TM && global.TM.fileExport && global.TM.fileExport.saveJsonParts) {
+      var mobile = global.TM.fileExport.isNative();
+      if (!mobile && wt && typeof wt.exportArtifact === 'function') {
+        // dialog-export 会强制加缩进，绍宋的大卷会超出 96 MiB 重导上限。复用现有核验制品通道。
+        var compact = new Blob(toParts(scenario), { type:'application/json' });
+        var safeName = name.replace(/[^\w.\u4e00-\u9fff-]/g, '_');
+        if (/^(con|prn|aux|nul|com\d|lpt\d)\./i.test(safeName)) safeName = '_' + safeName;
+        if (compact.size > global.TM.StartCompiler.maxBytes) throw Error('紧凑剧本超出 96 MiB，未提交到桌面。');
+        return compact.arrayBuffer().then(async function (buffer) {
+          var bytes = new Uint8Array(buffer), sha = await global.TM.StartCompiler.sha256(bytes);
+          var receipt = await wt.exportArtifact(bytes, { filename:safeName, sha256:sha });
+          if (receipt && receipt.canceled) return {mode:'canceled'};
+          if (!receipt || !receipt.success || receipt.byteLength !== bytes.byteLength || receipt.sha256 !== sha)
+            throw Error(receipt && receipt.code === 'artifact-target-exists' ? '此文件已存在，请另选文件名。' : '桌面保存未通过文件核验，请重试。');
+          return {mode:'native', fileName:safeName};
+        });
+      }
+      if (mobile || !wt || typeof wt.dialogExport !== 'function' || (scenario.mapData && Array.isArray(scenario.mapData.regions)) ||
+          (scenario.map && Array.isArray(scenario.map.regions) && scenario.map.regions.length>=100))
+        return global.TM.fileExport.saveJsonParts(toParts(scenario), name);
+    }
     if (global.TM && global.TM.fileExport && global.TM.fileExport.isNative()) {
       return Promise.resolve().then(function () {
         return global.TM.fileExport.saveJson(JSON.stringify(scenario, null, 2), name);
@@ -20989,6 +21389,7 @@
     return native.then(function (res) {
       if (res && res.success) return { mode: 'native', path: res.path || '' };
       if (res && res.canceled) return { mode: 'canceled' };
+      if (toParts && wt && typeof wt.dialogExport === 'function') throw new Error('桌面保存未获得成功回执，请重新导出。');
       var data = JSON.stringify(scenario, null, 2);
       var blob = new Blob([data], { type: 'application/json;charset=utf-8' });
       var url = URL.createObjectURL(blob);
@@ -21054,15 +21455,42 @@
     var now = new Date().toISOString();
     var name = String(label || state.scenario.name || '未命名案卷').trim() || '未命名案卷';
     var existing = !options || !options.newCopy ? state.projectLibrary.find(function(item) { return item.id === state.currentProjectId; }) : null;
-    var id = existing ? existing.id : uniqueId('project');
-    return { id: id, name: name, scenarioName: state.scenario.name || name, createdAt: existing && existing.createdAt ? existing.createdAt : now, updatedAt: now, source: DATA.source || 'official scenario snapshot', stats: projectStats(state.scenario), scenario: clone(state.scenario), drafts: clone(state.drafts || []), aiJobs: clone(state.aiJobs || []).slice(0, 40), aiReferences: clone(state.aiReferences || []).slice(0, AI_REFERENCES_PERSIST_MAX), aiFixPlan: clone(state.aiFixPlan || null), quickTestReport: clone(state.quickTestReport || null), sandboxLaunch: clone(state.sandboxLaunch || null), runtimeReturn: clone(state.runtimeReturn || null), fieldNotes: clone(state.fieldNotes || {}), history: clone(state.history || []).slice(0, 80) };
+    // 索引只是便览；被其他标签页挤出最近列表时，保存仍须核对同一案卷的原回执。
+    var id = existing ? existing.id : options && options.scrollReceipt && !options.newCopy && state.currentProjectId
+      ? state.currentProjectId : uniqueId('project');
+    return { id: id, name: name, scenarioName: state.scenario.name || name, createdAt: existing && existing.createdAt ? existing.createdAt : now, updatedAt: now, source: DATA.source || 'official scenario snapshot', stats: projectStats(state.scenario), scenario: options && options.scrollReceipt && typeof scrollView !== 'undefined' && scrollView && global.TM.ProjectAssets ? state.scenario : clone(state.scenario), drafts: clone(state.drafts || []), aiJobs: clone(state.aiJobs || []).slice(0, 40), aiReferences: clone(state.aiReferences || []).slice(0, AI_REFERENCES_PERSIST_MAX), aiFixPlan: clone(state.aiFixPlan || null), quickTestReport: clone(state.quickTestReport || null), sandboxLaunch: clone(state.sandboxLaunch || null), runtimeReturn: clone(state.runtimeReturn || null), fieldNotes: clone(state.fieldNotes || {}), history: clone(state.history || []).slice(0, 80) };
   }
 
+  function pendingMatches() {
+    return pendingScrollReceipt && pendingScrollReceipt.document === editorDocument && pendingScrollReceipt.revision === editorRevision;
+  }
+  async function verifyLastScrollSave() {
+    if (!scrollView || !pendingMatches()) throw new Error('当前编辑已变化，请先导出备份，再从案卷库核对。');
+    var lease = captureDocumentLease(), pending = pendingScrollReceipt;
+    var saved = await confirmedBody(pending.receipt,state.scenario);
+    if (pendingScrollReceipt !== pending || !isDocumentLeaseCurrent(lease,true))
+      throw new Error('复核期间编辑已变化，当前编辑仍保留。');
+    return finishProjectSave(saved, {scrollReceipt:true,newCopy:pending.newCopy}, lease, true);
+  }
   async function saveProjectSnapshot(label, options) {
+    checkScrollAction(options);
+    if (options && options.scrollReceipt && pendingMatches() && !options.newCopy) return verifyLastScrollSave();
     var lease = captureDocumentLease();
     var snapshot = buildProjectSnapshot(label, options);
+    if (state.documentOrigin) {
+      snapshot.documentOrigin = clone(state.documentOrigin);
+      snapshot.source = state.documentOrigin.label || state.documentOrigin.kind;
+    } else snapshot.source = '本机案卷';
     if (snapshot.id === state.currentProjectId && state.workbenchRoot) snapshot.workbenchRoot = clone(state.workbenchRoot);
-    var durable = await putProjectBody(snapshot, {guard:function(){return isDocumentLeaseCurrent(lease,true);}});
+    var durable = await putProjectBody(snapshot, {
+      signal:options && options.signal, onProgress:options && options.onProgress,
+      scrollReceipt:options && options.scrollReceipt, newCopy:options && options.newCopy,
+      guard:function(){return isDocumentLeaseCurrent(lease,true);}
+    });
+    return finishProjectSave(snapshot, options, lease, durable);
+  }
+  function finishProjectSave(snapshot, options, lease, durable) {
+    if (options && options.scrollReceipt && (!durable || !snapshot.workbenchRoot)) throw new Error('案卷未能持久保存，请导出 JSON 备份。');
     var index = state.projectLibrary.findIndex(function(item) { return item.id === snapshot.id; });
     var meta = compactProjectMeta(snapshot);
     if (index >= 0) state.projectLibrary[index] = meta;
@@ -21070,15 +21498,26 @@
     state.projectLibrary = state.projectLibrary.slice(0, 24);
     writeProjectLibrary();
     // 已提交的旧案卷快照留在库中，但迟到保存不能给新案卷改名、清 dirty 或换原始基线。
-    if (!isDocumentLeaseCurrent(lease, true)) return clone(snapshot);
+    if (!isDocumentLeaseCurrent(lease, true)) return options && options.scrollReceipt ? null : clone(snapshot);
+    pendingScrollReceipt = null;
     if (options && options.newCopy) beginEditorDocument();
     state.currentProjectId = snapshot.id;
     state.workbenchRoot = clone(snapshot.workbenchRoot || null);
-    state.original = clone(snapshot.scenario);
+    // 撤销链仍引用当前脱离活动对象的地图。用回读正文严格核对后沿用该检查点，
+    // 不为每次保存永久增加一整套几何；专业编辑与失配场景继续用独立回读正文。
+    state.original = options && options.scrollReceipt
+      ? global.TM.ProjectAssets?.reuseHistoryCheckpoint?.(snapshot.scenario,state.historyCheckpoint) || snapshot.scenario
+      : clone(snapshot.scenario);
     state.dirty = false;
-    state.historyCheckpoint = clone(state.scenario || {});
-    writeProjectLibrary();
-    writeStoredDraft();
+    state.historyCheckpoint = state.original;
+    var marker = writeStoredDraft();
+    if (options && options.scrollReceipt) {
+      var savedLease = captureDocumentLease();
+      return Promise.resolve(marker).then(function () {
+        if (!isDocumentLeaseCurrent(savedLease,true) || state.currentProjectId !== snapshot.id) return null;
+        return { id:snapshot.id, name:snapshot.name, workbenchRoot:clone(snapshot.workbenchRoot) };
+      });
+    }
     renderProjectLibrary();
     renderDiffInspector();
     renderEditHistory();
@@ -21087,18 +21526,33 @@
     return clone(snapshot);
   }
 
-  async function loadProjectSnapshot(id) {
+  async function loadProjectSnapshot(id, options) {
     var openSequence = ++editorOpenSequence;
+    var requestLease = captureDocumentLease();
     var meta = state.projectLibrary.find(function(item) { return item.id === id; });
-    var snapshot = await getProjectBody(id);
+    var snapshot = await getProjectBody(id, options && options.scrollReceipt ?
+      {verify:true,signal:options.signal,onProgress:options.onProgress} : null);
+    checkScrollAction(options);
     if (openSequence !== editorOpenSequence) return null; // 后来的打开/导入意图优先，旧磁盘响应不换案卷。
+    if (options && options.scrollReceipt && !isDocumentLeaseCurrent(requestLease, true))
+      throw new Error('打开期间原卷有新修改，已保留当前编辑。');
+    if (options && options.scrollReceipt && snapshot && (snapshot.id !== id || !isObject(snapshot.scenario)))
+      throw new Error('案卷身份或正文不符，未切换。');
     if (!snapshot) {
       setStatus('未找到案卷快照：' + id, 'error');
       return null;
     }
     beginEditorDocument();
-    state.scenario = clone(snapshot.scenario || {});
-    state.original = clone(snapshot.scenario || {});
+    if (options && options.scrollReceipt) {
+      // IDB 已核验目标修订。先释放上一卷再复制新的活动稿（历史从新卷基线开始）。
+      state.undoStack = []; state.redoStack = []; state.historyCheckpoint = null;
+      state.scenario = {}; state.original = {};
+    }
+    if (options && options.scrollReceipt) global.TM?.ScrollAtlasMemory?.compact(snapshot.scenario);
+    state.scenario = detachScenario(snapshot.scenario || {});
+    state.original = options && options.scrollReceipt ? snapshot.scenario : clone(snapshot.scenario || {});
+    state.modules = clone((DATA.blueprint && DATA.blueprint.modules) || state.modules);
+    state.validations = []; state.pendingImport = state.pendingExport = state.bulkImportPreview = null;
     state.drafts = clone(snapshot.drafts || []);
     state.aiJobs = clone(snapshot.aiJobs || []);
     state.aiReferences = clone(snapshot.aiReferences || []);
@@ -21110,19 +21564,21 @@
     state.history = clone(snapshot.history || []);
     state.currentProjectId = snapshot.id;
     state.workbenchRoot = clone(snapshot.workbenchRoot || null);
+    state.documentOrigin = clone(snapshot.documentOrigin || null);
     state.dirty = false;
     state.validationRan = false;
-    var militaryHealNote = healScalarCorruptedMilitary();
+    var militaryHealNote = scrollView ? '' : healScalarCorruptedMilitary();
     ensureModulesPopulated();
+    absorbOrphanScenarioKeys();
     state.selectedModuleId = state.modules[0].id;
     state.selectedField = firstAgentEditableField(state.modules[0].topLevelKeys);
     state.selectedEntityIndex = 0;
-    resetEditTimeline();
+    resetEditTimeline(militaryHealNote ? null : state.original);
     writeStoredDraft();
     renderAll();
     if (militaryHealNote) setStatus(militaryHealNote, 'warn');
     else setStatus('已载入案卷：' + (snapshot.name || meta && meta.name || id), 'good');
-    return clone(snapshot);
+    return options && options.scrollReceipt ? { id:snapshot.id, name:snapshot.name } : clone(snapshot);
   }
 
   async function deleteProjectSnapshot(id) {
@@ -21249,11 +21705,43 @@
     if (!state.modules.length) state.modules = [{ id: 'scenarioOpening', title: '剧本总览', topLevelKeys: Object.keys(state.scenario || {}), topLevelCount: Object.keys(state.scenario || {}).length }];
   }
 
-  function commitScenarioEdit(parsed, label, lease) {
+  function commitScenarioEdit(parsed, label, lease, patch) {
     if (!isDocumentLeaseCurrent(lease, true)) {
       var stale = new Error('案卷或编辑状态已变化，未应用国师修改');
       stale.code = 'editor-document-changed';
       throw stale;
+    }
+    // 书卷只提交经字段表和国师路径校验的一个顶层分支；其余分支原样保留，地图只走 applyMapPatch。
+    if (patch && (typeof scrollView === 'undefined' || !scrollView)) throw new Error('书卷视图已关闭，请重新核对。');
+    if (patch && scrollView) {
+      var root = patch.root, roots = patch.roots || [root];
+      if (!Array.isArray(roots) || roots[0] !== root || roots.some(function (key) {
+        return !scrollView.canPatch(key) || !Object.prototype.hasOwnProperty.call(parsed, key);
+      })) throw new Error('此字段请用专业表单编辑。');
+      var updated = Object.assign({}, state.scenario);
+      roots.forEach(function (key) { updated[key] = clone(parsed[key]); });
+      var affected = roots.length === 1 ? root : {roots:roots.slice()};
+      if (patch.regionLabel && root === 'factions') {
+        var pair = applyMapPatch(null,{scrollLabel:{scenario:updated,lease:lease,
+          index:patch.regionLabel.index,property:patch.regionLabel.property}});
+        if (pair) {
+          updated = pair.scenario;
+          affected = {roots:roots.slice(),legend:pair.changes};
+        }
+      }
+      state.scenario = updated;
+      state.selectedField = root;
+      recordHistory(patch.proposal ? '国师编辑' : '手工编辑', label, affected);
+      return { ok: true };
+    }
+    // 逐项核稿可能剔除后来被接受的条目所依赖的人物／势力。界面已提前提示，在真正写入时再守一次。
+    // 只约束书卷的国师部分应用；专业编辑、手工字段、原子地图提交与既有历史悬空值不受影响。
+    if (scrollView && !parsed?.authoringWorkbench && window.TM?.ScrollAgentReview) {
+      var ownerUi = window.TM_AuthoringAgentUI?._ui;
+      if (ownerUi?.draft && ownerUi._diffRejected?.size && ownerUi.adapter?.getScenario() === state.scenario) {
+        var broken = window.TM.ScrollAgentReview.validate(state.scenario, parsed, ownerUi.draft);
+        if (broken.length) throw new Error(broken[0].message + '请调整选项后再应用。');
+      }
     }
     // 与“导入新案卷”分开：保留项目ID、原始对比基线、手工草稿和撤销历史。
     var next = clone(parsed);
@@ -21281,6 +21769,8 @@
   function applyImportedScenario(parsed, label, opts) {
     opts = opts || {};
     beginEditorDocument();
+    state.documentOrigin = { kind: 'import', label: label || '导入剧本' };
+    state.workbenchRoot = null;
     var prevMod = state.selectedModuleId, prevField = state.selectedField;
     var oldSc = state.scenario || {};
     var changed = [];
@@ -21352,6 +21842,8 @@
 
   function resetToOfficial() {
     beginEditorDocument();
+    state.workbenchRoot = null;
+    state.documentOrigin = { kind: 'official', key: 'tianqi7', label: DATA.source };
     state.scenario = clone(DATA.scenario || {});
     state.original = clone(DATA.scenario || {});
     state.dirty = false;
@@ -21368,6 +21860,7 @@
       state.fieldNotes = {};
       resetEditTimeline();
     localStorage.removeItem(STORAGE_KEY);
+    rememberLocal(null);
     renderAll();
     setStatus('已重置为官方剧本快照', 'good');
   }
@@ -22744,6 +23237,16 @@
   }
 
   function init() {
+    if (!scrollView && global.TM && global.TM.ScrollSources && !global.TM_OFFICIAL_SCENARIOS) {
+      global.TM.ScrollSources.all().then(initChrome, function (err) {
+        draftRestoreWarning = err.message;
+        initChrome();
+      });
+      return;
+    }
+    initChrome();
+  }
+  function initChrome() {
     bootstrapChrome();
     bootstrapSectionNav();
     bootstrapAiPromptControls();
@@ -22777,7 +23280,7 @@
     // Honor a #scenario=... share URL on first load.
     importScenarioFromHash();
     document.body.dataset.scenarioEditorResetApp = 'ready';
-    ensureMapReturnListener();
+    if (draftRestoreWarning) setStatus(draftRestoreWarning, 'warn');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
@@ -22785,6 +23288,19 @@
 
   global.TM_SCENARIO_EDITOR_RESET_APP = {
     state: state,
+    setScrollView: function(view) { scrollView = view; },
+    getScrollSelection: function() {
+      return scrollView && typeof scrollView.selection === 'function' ? scrollView.selection() : null;
+    },
+    // 与专业表单共用原卷枚举。只读出选项副本，不暴露可写的词典或 HTML。
+    characterOptions: function(key) {
+      return Object.prototype.hasOwnProperty.call(CHAR_ENUM_MAPS,key) ? Object.entries(CHAR_ENUM_MAPS[key]) : null;
+    },
+    openScrollDocument: openScrollDocument,
+    resolveDraftBody: resolveDraftBody,
+    verifyLastScrollSave: verifyLastScrollSave,
+    buildEntityTemplate: buildEntityTemplate,
+    applyReturnedNative: applyReturnedNative,
     revealEntity: revealEntity,
     revealField: revealField,
     revealPath: revealPath,
@@ -23108,6 +23624,7 @@
     saveFactionRelationField: saveFactionRelationField,
     launchMapEditor: launchMapEditor,
     ingestMapReturn: ingestMapReturn,
+    readLegacyAtlas: readLegacyAtlas,
     selectMapRegion: selectMapRegion,
     applySelectedRegionOwner: applySelectedRegionOwner,
     regionVertices: regionVertices,

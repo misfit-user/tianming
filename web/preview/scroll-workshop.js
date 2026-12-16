@@ -1,0 +1,3836 @@
+// 著卷与专业工作台共享同一个案卷。此视图只持有导航、待审文本和短时交互状态。
+(function () {
+  'use strict';
+  const app = window.TM_SCENARIO_EDITOR_RESET_APP, fields = window.TM?.ScrollFields, agent = window.TM?.AuthoringAgent;
+  if (!app || !agent || !fields || !HTMLElement.prototype.attachShadow) return;
+  const { dict, groupIds, faces, at } = fields;
+  const locale=window.TM.ScrollLocale;
+  const E = v => String(v ?? '').replace(/[&<>"']/g, k => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[k]);
+  const icons = {
+    back:"M20 12H4m7-7-7 7 7 7",
+    right:"M9 5l7 7-7 7",
+    trash:"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    copy:"M8 8h12v13H8zM4 16H3V3h12v1",
+    more:"M4 12h.15M12 12h.15M20 12h.15",
+    book: "M12 6C8 4 5 4 2 5v14q5-2 10 0 5-2 10 0V5q-5-1-10 1v13M5 9l4 .5M15 9.5l4-.5M5 13l4 .5M15 13.5l4-.5",
+    man: "M8 8V4q4-3 8 0v4M3 6l5 1h8l5-1M8 7v3a4 4 0 008 0V7M8 14l6 7M16 14l-5 5M3 21l1-5 4-2M16 14l4 2 1 5",
+    flag: "M5 22V2M6 5q3-3 8-1t7-1l-3 5 3 5q-3 2-7 0t-8 1M2 22h6",
+    court: "M2 10q7-1 10-7 3 6 10 7H2zm0 0-1-2m21 2 1-2M12 2v1M5 11v7m4-7v7m6-7v7m4-7v7M4 18h16M2 21h20",
+    map: "M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6 3V5M4 14l2-4 2 3m8 0 2-4 2 5",
+    grain: "M12 22V9M12 9q-5-5 0-8 5 3 0 8zm0 6Q4 14 4 7q6 0 8 8zm0 0q8-1 8-8-6 0-8 8zm0 6Q4 20 3 14q7 0 9 7zm0 0q8-1 9-7-7 0-9 7z",
+    shield: "M3 5l9-3 9 3v6q0 7-9 11-9-4-9-11zM12 5v14M6 9l6-2 6 2",
+    cal: "M5 4h14v17H5zM8 2v4M16 2v4M5 9h14M8 13h8m-8 4h5",
+    yin: "M22 12a10 10 0 11-20 0 10 10 0 1120 0zM12 2a5 5 0 100 10 5 5 0 110 10M12 7h.1m-.1 10h.1",
+    plus: "M12 4v16M4 12h16",
+    down: "M6 9l6 6 6-6",
+    check: "M4 12l5 5 11-11",
+    search: "M17 10a7 7 0 11-14 0 7 7 0 1114 0zm-2 5 6 6",
+    save: "M3 3h14l4 4v14H3zm5 0v6h8V3M7 21v-8h10v8",
+    out: "M3 15v5h18v-5M12 3v12M7 10l5 5 5-5",
+    into: "M3 15v5h18v-5M12 15V3M7 8l5-5 5 5",
+    undo: "M9 5l-6 6 6 6M3 11h11q7 0 7 8",
+    redo: "M15 5l6 6-6 6M21 11H10q-7 0-7 8",
+    close: "M5 5l14 14M5 19L19 5",
+    brush: "M9 12L18 3q4-2 3 2l-9 10M9 12l3 3c-2 6-6 6-10 6 4-3 1-8 7-9zM15 6l3 3",
+    menu: "M3 5h18M3 12h18M3 19h18",
+    side: "M3 4h18v16H3zM15 4v16M7 9l3 3-3 3",
+    help: "M22 12A10 10 0 112 12a10 10 0 1120 0zm-13-3a3 3 0 116 0c0 3-3 3-3 5m0 3v.3",
+    fan: "M12 20Q6 11 1 10q11-16 22 0-5 1-11 10zm0 0L6 6m6 14V3m0 17 6-14M9 17l6 5m0-5-6 5",
+    inspect: "M8 3H5v18h14V3h-3M9 2h6v4H9zM8 13l3 3 5-6",
+    pin: "M19 10q0 5-7 12-7-7-7-12a7 7 0 1114 0zm-4 0a3 3 0 11-6 0 3 3 0 116 0z",
+    scroll: "M6 3a3 3 0 00-3 3v3h5m0 9V6a3 3 0 00-3-3h12a3 3 0 013 3v12a3 3 0 01-3 3H7a3 3 0 01-3-3h10a3 3 0 003 3M11 8h6m-6 4h5"
+  };
+  const icon = (k) => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + icons[k] + '"/></svg>', btn = (act, label, ic = "", cl = "", attrs = "") => '<button data-act="' + act + '" class="' + cl + '" ' + attrs + ">" + (ic ? icon(ic) : "") + label + "</button>", mini = (act, t, k) => btn(act, "", k, "mini", 'title="' + t + '" aria-label="' + t + '"'), tag = (t) => '<span class="stamp">' + E(t) + "</span>";
+
+  const params = new URLSearchParams(location.search);
+  // 由单独的本机验收包标注；完整游戏和原工作台不设置此属性。
+  const offline = document.documentElement.hasAttribute?.('data-tm-offline') === true;
+  const scrollDoc = window.TM.ScrollDocument;
+  const links = window.TM.ScrollLinks, registry=window.TM.ScrollRecords;
+  if (!scrollDoc || !links || !registry || !window.TM.ScrollPicker || !window.TM.ScrollWriting || !app.setScrollView) return;
+  const { adapter, prepare, commit } = scrollDoc, state = app.state;
+  const host = document.createElement('div');
+  host.id = 'tm-scroll-editor';
+  host.hidden = true;
+  const root = host.attachShadow({ mode: 'open' });
+  const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
+  document.body.append(host);
+  root.innerHTML = '<div id="sheet">' +
+    '<button class="skip" data-act="focus">跳到编辑区</button><header id="bar"></header>' +
+    '<div id="desk"><nav id="chapters" aria-label="剧本章目"></nav><main id="book">' +
+    '<aside id="catalog" tabindex="-1" aria-label="卷内目录"></aside><section id="work" tabindex="-1" aria-label="编辑区"></section></main>' +
+    '<aside id="adviser" aria-label="国师委托与卷内关联"></aside></div><nav id="mobile" aria-label="快捷操作"></nav>' +
+    '<button id="shade" aria-label="关闭侧栏" data-act="shut"></button><dialog id="modal" aria-labelledby="modalTitle"></dialog>' +
+    '<div id="toast" role="status" aria-live="polite"></div><input type="file" hidden id="file" accept=".json,application/json"></div>';
+  const sheet = $('#sheet'), modal = $('#modal');
+  const folio=window.TM.FolioLayout;
+  const overviewPane=document.createElement('section');
+  overviewPane.id='folioOverview';
+  overviewPane.tabIndex=-1;
+  overviewPane.setAttribute('aria-label','案卷总览');
+  overviewPane.hidden=true;
+  $('#book').prepend(overviewPane);
+  // 三个视图只持有路由、筛选和滚动，不复制编辑器正文或国师会话。
+  let folioHome=true,folioDesk=false,folioPerson='list',folioEntryReturn=null;
+  const rosterWidth=()=>innerWidth<=660;
+  const registerView=()=>!!group()[3];
+  const faceShown=()=>folio && registerView() && rosterWidth() && folioPerson==='list';
+  function layoutMode(){
+    if(!folio)return;
+    const pane=folioDesk&&deskTab==='review'?'counsel':m===0&&folioHome&&t===0?'overview':registerView()?(m===1?'people':'register'):'chapter';
+    sheet.dataset.folioPart=String(m);sheet.dataset.folioKind=listPath()||'chapter';
+    if(pane)sheet.dataset.folio=pane;else delete sheet.dataset.folio;
+    sheet.dataset.folioPerson=folioPerson;
+    overviewPane.hidden=pane!=='overview';
+    host.toggleAttribute('data-folio-counsel',pane==='counsel');
+  }
+  function editPoint(){return sheet.dataset.folio==='counsel'?($('#flCounselTitle')||$('#adviser')):faceShown()?$('#catalog'):sheet.dataset.folio==='overview'?overviewPane:$('#work');}
+  function clearDesk(){if(!folioDesk)return;folioDesk=false;$('#toast').classList.remove('show');layoutMode();}
+  function drawOverview(){
+    if(!folio || sheet.dataset.folio!=='overview')return;
+    const opening=startSummary(sc());
+    overviewPane.innerHTML=folio.overview({E,btn,icon,chapterNames:dict,title:shortName(sc()),era:str('era'),date:dateOf(sc()),origin:origin(),
+      status:summary(),start:{ok:!opening.issue&&opening.total>0},opening:openingName(sc()),hasStart:fields.groups(sc(),0,'',0).some(([n])=>n==='开局身份'),counts:{1:recordsOf('characters'),2:recordsOf('factions'),
+      3:recordsOf('officeTree'),6:recordsOf('military.initialTroops'),7:recordsOf('events')}});
+  }
+  const style = document.createElement('style');
+  style.textContent = [
+    'html[data-tm-scroll] body > :not(#tm-scroll-editor):not(script):not(style):not(link){display:none!important}',
+    'html[data-tm-scroll],html[data-tm-scroll] body{margin:0!important;padding:0!important;overflow:hidden!important;width:100%!important;zoom:1!important}',
+    '#tm-scroll-editor:not([hidden]){display:block;position:fixed;inset:0;z-index:2147483600}',
+    '#tm-scroll-editor[hidden]{display:none!important}',
+    '#tm-scroll-resume{margin-inline:8px;background:#5b2516;color:#f9e4b1;border:1px solid #c6a278;padding:6px 10px;cursor:pointer;white-space:nowrap}',
+    '#tm-scroll-resume:focus-visible{outline:2px solid #daaa65}'
+  ].join('');
+  document.head.append(style);
+  const resume = document.createElement('button');
+  resume.type = 'button';
+  resume.id = 'tm-scroll-resume';
+  resume.textContent = '书卷视图';
+  resume.title = '回到书卷视图（同一案卷）';
+  resume.onclick = () => activate(true);
+
+  let active = false, booted = false, cssReady = false, failed = false;
+  let atlasArrived = false;
+  function openAtlasEntry() {
+    if (atlasArrived || !active || !booted || !cssReady || failed || params.get('tmAtlas') !== '1') return;
+    atlasArrived = true;
+    // 旧书签没有项目写入权限。图幅包必须有本次选择的一次性通道，仅进入核对页。
+    const pack = params.get('from') === 'pack' && /^#atlas-pack=([0-9a-f]{32})$/.exec(location.hash);
+    if (pack) {
+      try { history.replaceState(history.state,'',location.pathname+location.search); } catch (_) {}
+    }
+    requestAnimationFrame(()=>{
+      if (!active || failed || busy || modal.open || atlasStudio?.active()) return;
+      try { mapPage('',false,pack?.[1] || ''); }
+      catch (e) { toast(e.message,'error'); }
+    });
+  }
+  let doc, m = 1, r = 0, t = 0, section = 0, query = '', folded = false;
+  let pending, manual = '', textDraft = '', reviewNote = '', busy = '', auto = {}, timer;
+  let modelTarget, activeModel, atlasStudio, relation, adding;
+  let adviserPage='task', adviserMaterials=[], adviserChosen=null, adviserCompact=false, adviserLastMutation=null;
+  const drafts = new Map(), positions = new Map(), trail=[];
+  let auditSheet,checkSheet,startPair;
+  const checkView=window.TM.ScrollCheck.create({btn,icon,E});
+  let replacement = null, results = [], returnFocus, uploadLease, changedControl;
+  let activeIo = null, saveProblem = false, listedProjects = [];
+  const sc = () => state.scenario;
+  const val = p => at(sc(), p);
+  const str = p => scalar(val(p));
+  const scalar = v => ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : '';
+  const titleOf = v => scalar(v?.name) || scalar(v?.title) || '未命名';
+  const relational = p => p==='relations' || p==='factionRelations';
+  const persons = () => m===1 && section===0;
+  const bucketName = () => buckets()[section]?.[1] || group()[1];
+  const listTitle = () => ({relations:'人物关系',families:'家族录',items:'物品簿',parties:'党派录',classes:'阶层志',
+    factionRelations:'势力关系',rigidHistoryEvents:'历史节点'})[listPath()] || (m===4&&section?'辖区志':m===7 && listPath()?.startsWith('timeline') ? '编年录' : group()[1]);
+  let relationNames;
+  const rowTitle = (x,key=listPath()) => {
+    if (key?.startsWith('timeline')) return scalar(x?.name || x?.title || x?.event) || '无题记事';
+    if (!relational(key)) return titleOf(x);
+    const label = end => {
+      const id = scalar(x?.[end+'Id'] ?? x?.[end]), row = relationNames?.get(id);
+      return row || scalar(x?.[end]) || '待选';
+    };
+    return label('from')+' → '+label('to');
+  };
+  const glyph=(v,n=1)=>Array.from(String(v||'').trim()).slice(0,n).join('');
+  const sealName = () => {
+    const node=currentAdmin();
+    return glyph(node?.cell?.realm.label||node?.slice?.realm.label||str('dynasty'),2) || '卷';
+  };
+  const shortName = s => titleOf(s).split('——')[0];
+  const group = () => dict[m];
+  const buckets = () => fields.buckets(sc(), m);
+  const listPath = () => buckets()[section]?.[0];
+  const records = () => listPath() && Array.isArray(val(listPath())) ? val(listPath()) : [];
+  const base = () => m===4&&section&&adminPath ? adminPath : listPath() ? listPath() + '.' + r : '';
+  const entry = () => (m===4&&section&&adminPath ? val(adminPath) : records()[r]) || {};
+  const groups = () => {
+    const g=fields.groups(sc(),m,base(),section);
+    if(m===4&&section) {
+      const a=currentAdmin();
+      if(a?.cell||a?.slice) {
+        for(const b of g){
+          b[1]=b[1].filter(([p])=>!a.cell||p!==base()+'.factionName');
+          for(const spec of b[1])if(spec[0]===base()+'.name')spec[1]=a.cell?'州县名称':'省道名称';
+        }
+      }
+    }
+    return g;
+  };
+  const fullName = () => listPath() ? rowTitle(entry()) : m === 0 ? shortName(sc()) : group()[0];
+  const origin = () => state.currentProjectId ? '案卷库' :
+    ({ official: '官方原卷副本', import: '导入副本', new: '新建剧本', runtime:'游戏指定卷副本' })[state.documentOrigin?.kind] || '本机草稿';
+  const hasDraft = () => state.dirty || agentDesk.pending() || (pending && !pending.partial) || drafts.size || instructions.size || adviserMaterials.length || !!changedControl;
+  const activePath = () => $('#pathLabel')?.dataset?.source || base() || groups()[t]?.[1]?.[0]?.[0] || 'name';
+
+  // The selection is an address in this scenario, not a copied administrative record.
+  // Resolve its stable ID again after an undo/transfer, since the array index may change.
+  let adminPath='',adminId='';
+  const adminTables=new WeakMap();
+  function adminIndex(){
+    const s=sc(),M=window.TM.ScrollAtlasModel;
+    if(!M?.jurisdictions||!s)return null;
+    let a=adminTables.get(s);
+    if(!a||a.h!==s.adminHierarchy||a.map!==(s.map||s.mapData)||a.f!==s.factions){
+      a={h:s.adminHierarchy,map:s.map||s.mapData,f:s.factions,tree:M.jurisdictions(s)};
+      adminTables.set(s,a);
+    }
+    return a.tree;
+  }
+  const currentAdmin=()=>m===4&&section>0?adminIndex()?.byPath.get(base()):null;
+  function selectAdminNode(slot,reset=false){
+    if(!slot)return false;
+    const roots=fields.buckets(sc(),4),root=slot.rootKey?'adminHierarchy.'+slot.rootKey+'.divisions':'adminHierarchy';
+    const n=roots.findIndex(x=>x[0]===root),pos=slot.path[slot.rootKey?3:1];
+    if(n<1||!Number.isInteger(pos)||!val(slot.pathKey))return false;
+    if(reset)setPosition(4,pos,0,n);
+    r=pos;section=n;adminPath=slot.pathKey;adminId=scalar(slot.node.id);
+    state.selectedModuleId=groupIds[4];state.selectedField='adminHierarchy';state.selectedEntityIndex=pos;
+    return true;
+  }
+  function focusAdmin(slot) {
+    if(!slot||!selectAdminNode(slot,true))throw Error('这条行政登记已变化，请重新定位。');
+    // 从图面或辖区目录直达登记时，手机必须落在详情，而不是隐藏详情的名单。
+    if(folio){folioPerson='detail';folioEntryReturn=null;clearDesk();}
+    shut();close();render();$('#work').focus({preventScroll:true});
+  }
+  function adminSearch(){
+    const tree=adminIndex(),q=query.trim().toLowerCase().split(/\s+/);
+    if(!tree)return null;
+    const rows=tree.slots.filter(slot=>slot.pathKey.startsWith(listPath()+'.')&&q.every(word=>
+      [slot.node.id,slot.node.name,slot.parent?.node.name,slot.cell?.id,slot.slice?.id,slot.node.governor,slot.node.divisionType]
+      .map(scalar).join(' ').toLowerCase().includes(word)));
+    $('#rowCount').textContent=rows.length;
+    return rows.map(slot=>btn('adminOpen:'+slot.i,
+      '<span class="rowTxt"><b>'+E(titleOf(slot.node))+'</b><small>'+E(slot.parent?.node.name||bucketName())+' · '+E(slot.cell?.id||slot.node.id||'辖区')+'</small></span>',
+      '',slot.pathKey===base()?'row sel':'row','data-admin-search="'+E(slot.cell?.id||slot.node.id||'')+'"')).join('')||'<p class="nothing">未找到辖区。试试地名或编号。</p>';
+  }
+  function adminPanel(){
+    if(m!==4)return '';
+    const j=adminIndex(),a=currentAdmin();
+    if(!j)return '';
+    if(!section) {
+      const first=j.slots.find(o=>o.slice||o.cell);
+      return first?'<div class="adminBridge adminCity">'+btn('adminOpen:'+first.i,'查看辖区与舆图','map','inkBtn')+
+        '<small>'+j.idx.circuits.size+' 省道 · '+j.idx.cells.length+' 地块</small></div>':'';
+    }
+    if(!a)return '';
+    const M=window.TM.ScrollAtlasModel,c=a.cell,s=a.slice;
+    const title=c?'州县':s?'省道':'行政登记',known=c?.id||s?.id;
+    const controls=[];
+    const opt=(v,label,selected,disabled='')=>'<option value="'+E(v)+'"'+(selected?' selected':'')+(disabled?' disabled':'')+'>'+E(label)+'</option>';
+    if(c&&!c.why) {
+      const available=M.circuitOptions(sc(),j.idx,c,j);
+      controls.push('<label>归属势力<select id="adminOwner" data-admin-change="ownerId" aria-label="归属势力">'+
+        (!j.idx.factions.has(c.owner)?opt('',c.realm.label,true,true):'')+[...j.idx.factions.values()].map(f=>opt(f.id,f.name,f.id===c.owner,f.why)).join('')+'</select></label>');
+      controls.push('<label>上级省道<select id="adminCircuit" data-admin-change="circuitId" aria-label="上级省道"'+(available.why?' disabled':'')+'>'+
+        opt(c.slice.id,c.slice.label,true)+available.rows.map(p=>opt(p.id,p.label+(available.rows.some(x=>x!==p&&x.label===p.label)?' · '+p.id:''),false)).join('')+'</select></label>');
+      controls.push('<label>地形<select id="adminTerrain" data-admin-change="terrain" aria-label="地形">'+
+        (!c.r.terrain?opt('','未设定',true,true):'')+M.terrainOptions(j.idx).map(x=>opt(x,M.terrainLabel(x),x===c.r.terrain)).join('')+'</select></label>');
+      if(available.why)controls.push('<p>'+E(available.why)+'</p>');
+    }
+    const children=a.children.filter(k=>k.cell||k.slice),split=s&&s.cells.length!==s.circuit.members.length;
+    const parent=a.parent;
+    return '<section class="adminBridge" id="atlasAdmin" aria-label="辖区与舆图" data-admin-id="'+E(a.node.id||'')+'" data-region-id="'+E(c?.id||'')+'">'+
+      '<div class="abHeading"><div>'+(parent?btn('adminOpen:'+parent.i,E(titleOf(parent.node)),'back','abParent')+'<span> / </span>':'')+
+      '<b>'+title+'</b><small>'+E(c?.realm.label||s?.realm.label||bucketName())+'</small></div>'+
+      (known?btn('mapHere','在舆图定位','pin','inkBtn abMap'):'')+'</div>'+
+      (controls.length?'<div class="abFields">'+controls.join('')+'</div><small>选择即同步到舆图，可撤销。</small>':'')+
+      (s?'<p>辖下 '+s.cells.length+' 州县'+(split?'。本省道跨势力，更名影响同编号的 '+s.circuit.members.length+' 个州县。':'。省道名称与舆图同步。')+'</p>':'')+
+      ((known||a.node.id)?'<details class="abIdentity"><summary>查看辖区编号</summary><code>'+E(known||a.node.id)+'</code></details>':'')+
+      (c?.why?'<p>'+E(c.why)+'</p>':'')+
+      (!known?'<p>这条记录没有唯一的地块或省道绑定，不会按名称推断。</p>':'')+
+      (children.length?'<div class="abChildren" aria-label="下辖地区">'+children.map(o=>btn('adminOpen:'+o.i,E(titleOf(o.node)),'right','','data-admin-child="'+E(o.cell?.id||o.node.id)+'" title="'+E(o.node.id)+'"')).join('')+'</div>':'')+'</section>';
+  }
+  function writeAdmin(command){
+    const lease=adapter.captureLease();
+    const result=app.applyMapPatch(null,{scrollAtlas:{...command,lease}});
+    if(!result?.ok)throw Error('未能更新这处登记，原卷未变。');
+    return result;
+  }
+  function changeAdminControl(control) {
+    if(!flush())return;
+    const a=currentAdmin(),c=a?.cell,key=control.dataset.adminChange;
+    if(!c||!['ownerId','circuitId','terrain'].includes(key)||!control.isConnected)return;
+    try {
+      const command=key==='circuitId'?{kind:'jurisdiction',id:c.id,circuitId:control.value}:
+        {kind:'cell',id:c.id,values:{[key]:control.value}};
+      const result=writeAdmin(command);
+      toast(result.detail+' · 已同步到舆图，可撤销。');
+    } catch(err) {control.value=key==='circuitId'?c.slice.id:key==='ownerId'?c.owner:c.r.terrain;toast(err.message,'error');}
+  }
+  function boundAdminName(path,value) {
+    if(m!==4||!section||!path.endsWith('.name'))return null;
+    const slot=adminIndex()?.byPath.get(path.slice(0,-5));
+    if(!slot)return null;
+    if(slot.conflict)throw Error('对应的地块或省道编号有冲突，不能安全改名。');
+    if(!slot.cell&&!slot.slice){
+      if(slot.node.mapAccounting?.logicalRegionId)throw Error('该条目的地块登记不唯一，请先核对编号。');
+      return null;
+    }
+    if(value!==value.trim())throw Error('地名前后不能有空格。');
+    return slot.cell?{kind:'cell',id:slot.cell.id,values:{name:value}}:{kind:'circuit',id:slot.slice.id,name:value};
+  }
+
+  const enroll=window.TM.ScrollEnroll.form({$,btn,icon,E,sc});
+  const additions=new WeakMap();
+  const picker = window.TM.ScrollPicker.create({$, $$, btn, icon, E, face, dialog, sc, confirm:commitChoice, inspect:inspectBinding});
+  const writer = window.TM.ScrollWriting.create({$,btn,E,dialog,close,val,save,toast,
+    restore(path,edited) {
+      if (edited) render({...captureView(),path});
+      else nodeFor(path)?.focus({preventScroll:true});
+      nodeFor(path)?.scrollIntoView?.({block:'nearest'});
+    }});
+  const reader = window.TM.ScrollWriting.reader({$,btn,E,dialog,field:val,
+    write(path,label) {
+      locate({m:0,section:0,r:0,t:0,path});
+      if (!nodeFor(path)?.matches?.('textarea')) return;
+      writer.open(path,label,fullName());
+    }});
+  let viewTable, earlyStatus;
+  function toast(text, tone) {
+    if (!active) return;
+    if (!booted) { if (tone === 'warn' || tone === 'error') earlyStatus = {text,tone}; return; }
+    if (atlasStudio?.active() && !modal.open) {
+      if (tone==='warn'||tone==='error'||/^已入库/.test(String(text||''))) atlasStudio.notify?.(String(text||''),tone==='error');
+      return;
+    }
+    const n = $('#toast');
+    n.dataset.inline='false';
+    if (modal.open) {
+      const note = $('#modal .message');
+      if (note) {
+        note.textContent=text;note.dataset.tone=tone||'';
+        if (tone==='error' && modal.classList.contains('editForm')) modal.querySelector('.inside').scrollTop=0;
+        return;
+      }
+    }
+    const message=String(text || "");
+    n.title=message;
+    n.textContent=/^已(?:撤销|重做)：/.test(message) ?
+      message.replace("手工编辑 · ","").replace(/ · [a-zA-Z][\w]*(?:\.[\w-]+)+$/,"") : message;
+    n.dataset.tone = tone || '';
+    n.classList.add('show');
+    // 反馈固定占用卷首的说明行，不遮字段、校验提示与手机的操作栏。
+    if (!tone || tone==='good' || tone==='ok' || tone==='success') {
+      n.dataset.tone='';
+      placeReceipt();
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => n.classList.remove('show'), tone === 'error' ? 6500 : 3000);
+  }
+  function placeReceipt() {
+    const n=$('#toast'), title=$('#work .hero'), note=$('#work .hero p');
+    if (!n || n.dataset.tone || !n.classList.contains?.('show') || !n.style) return;
+    const box=title?.getBoundingClientRect?.(), line=note?.getBoundingClientRect?.();
+    const present=!!(box && line && box.width && box.height);
+    n.dataset.inline=present?'true':'false';
+    if (present) {
+      n.style.setProperty('--receipt-left',Math.round(box.left+9)+'px');
+      n.style.setProperty('--receipt-width',Math.max(80,Math.round(box.width-62))+'px');
+      n.style.setProperty('--receipt-top',Math.round(line.height ? Math.min(box.bottom-35,line.top-3) : box.top+10)+'px');
+    }
+  }
+  function summary() {
+    if (busy) return busy;
+    if (saveProblem) return '保存待核对';
+    if (auto.mode === 'error') return '草稿未能落盘';
+    if (auto.mode === 'saving') return '正在存草稿…';
+    if (changedControl) return changedControl.getAttribute?.('aria-invalid') ? '有待纠正的输入' : '编辑中';
+    if (state.dirty) return auto.mode==='saved' ? '已存草稿 · 未入库' : '有改动 · 未入库';
+    if (auto.mode === 'separate') return '已入库 · 从选卷打开';
+    if (state.currentProjectId) return '已入案卷库';
+    return origin();
+  }
+  function indicate(v) {
+    auto = { ...v };
+    const s = $('.saveState');
+    if (s) { s.textContent = summary(); s.title = v.message || '查看草稿与案卷库状态'; }
+    indicatePassiveState();
+    const compact = $('.stateCompact');
+    if (compact) compact.textContent=summary();
+    const stamp=$('#folioOverview .flSaveStamp');if(stamp)stamp.textContent=summary();
+    if (v.mode === 'separate') toast(v.message,'warn');
+    if (v.mode === 'error') toast(v.message || '自动保存失败，请导出 JSON。', 'error');
+  }
+  function setPosition(i, index = 0, tab = 0, bucket = 0) {
+    if (m!==i || index!==r || bucket!==section) {
+      if (!m && i && deskTab==='review' && adviserPage==='task' && !pending && !instructions.size && !drafts.size &&
+          !adviserMaterials.length && !agentDesk.active()) deskTab='record';
+      // 自动校阅仅属于当前人物，不把别人的结局建议带到下一项；人手拟稿另外保存。
+      if (pending?.partial) pending=null;
+      reviewNote='';
+    }
+    adminPath=adminId='';
+    m = i; r = index; t = tab; section = bucket; query = ''; manual = '';
+    const p = base() || groups()[t]?.[1]?.[0]?.[0] || group()[3] || 'name';
+    state.selectedModuleId = groupIds[m];
+    state.selectedField = p.split('.')[0];
+    state.selectedEntityIndex = r;
+  }
+  function refresh() {
+    if (!active) return;
+    const next = adapter.captureLease().document;
+    const restore = next === doc ? captureView() : null;
+    if (next !== doc) {
+      folioHome=true;folioPerson='list';folioEntryReturn=null;clearDesk();
+      agentDesk.documentChanged();
+      positions.clear(); trail.length=0; auditSheet=null;
+      registry.invalidate();
+      deskTab=state.documentOrigin?.kind==='import'?'record':'review';
+      adviserScope=offline?'local':'agent';
+      deskSerial++;
+      doc = next;
+      pending = replacement = changedControl = null;
+      saveProblem = false;
+      drafts.clear(); instructions.clear(); askPlans.clear(); taskLog.length=0; adviserReceipt=''; textDraft = reviewNote = '';
+      adviserPage='task';adviserMaterials=[];adviserChosen=null;adviserLastMutation=null;
+      // 新卷从总览起笔，不再写死某位人物或预塞一份改文。
+      setPosition(state.documentOrigin?.kind==='import' && Array.isArray(sc().characters) && sc().characters.length ? 1 : 0,0);
+    }
+    if (!buckets()[section]) section = 0;
+    r = Math.max(0, Math.min(r, records().length - 1));
+    if (!groups()[t]) t = 0;
+    render(restore);
+  }
+  // 专业表单仅有顶层字段和行号，无法表示诸如军务 / 初始军队 / 第 2 行的上下文。
+  // 只交给正式适配器白名单路径，不传正文、材料、搜索词或待审稿；换卷时按本卷重新求值。
+  function selection() {
+    if (!active || failed || atlasStudio?.active() || adapter.captureLease().document!==doc) return {};
+    const collection=listPath()||'',record=base();
+    const target=$('#pathLabel')?.dataset.source||'';
+    const field=target && groups().some(([,rows])=>rows.some(([path])=>target===path))?target:'';
+    const selected=record && val(record) && typeof val(record)==='object'?record:'';
+    return {module:group()[0],collection,record:selected,field:collection&&!selected?'':field};
+  }
+  const view = { refresh, indicator: indicate, status: toast, canPatch: fields.canPatch, selection };
+  function activate(fromOld) {
+    if (failed || active) return;
+    active = true;
+    host.setAttribute('data-view','scroll');
+    app.setScrollView(view);
+    if (fromOld && doc === adapter.captureLease().document) {
+      const j = groupIds.indexOf(state.selectedModuleId);
+      if (j >= 0) {
+        const idx = [0, state._folioSel, state._facFolioSel, 0, 0, 0, state._genSel?.troops, state._genSel?.events][j];
+        setPosition(j, Number(idx ?? state.selectedEntityIndex) || 0, j === m ? t : 0, j === m ? section : 0);
+      }
+    }
+    if (cssReady) show();
+    if (fromOld) { refresh(); sheet.dataset.ready='true'; }
+  }
+  function show() {
+    if (!active || !cssReady) return;
+    host.hidden = false;
+    document.documentElement.setAttribute('data-tm-scroll', '');
+    revealSelection();
+    openAtlasEntry();
+    if (!$('#bar').childElementCount) $('#bar').textContent = '正在开卷，查找本机草稿…';
+  }
+  function classic(path = activePath(), guoshi = false) {
+    if (window.TM.ScrollSources && !window.TM_OFFICIAL_SCENARIOS) {
+      return run('正在装入专业表单与原卷对照…',async()=> {
+        await window.TM.ScrollSources.all();
+        classic(path,guoshi);
+      });
+    }
+    close(); shut(); trail.length=0;
+    agentDesk.release();
+    if (adviserPage==='full') adviserPage='task';
+    active = false;
+    registry.invalidate();deskSerial++;
+    app.setScrollView(null);
+    document.documentElement.removeAttribute('data-tm-scroll');
+    host.hidden = true;
+    host.removeAttribute('data-view');
+    document.dispatchEvent(new Event('tm-scroll-professional'));
+    app.revealPath(path);
+    if (guoshi && !offline) {
+      const ui=window.TM_AuthoringAgentUI;
+      ui?.open();
+      const text=instructions.get(taskKey());
+      if (text && !ui?._ui?.running && !ui?._ui?.els?.req?.value)
+        ui?.ask?.(text,{run:false,status:'已带入案侧要求，尚未发送。'});
+      if (guoshi==='settings') ui?.sheet?.('settings');
+    }
+    else resume.focus({ preventScroll: true });
+  }
+  function fallback(error) {
+    console.error('[著卷] 已保留原工作台', error);
+    failed = true;
+    resume.remove();
+    if (active) classic('name');
+  }
+  const sheetLink = document.createElement('link');
+  sheetLink.rel = 'stylesheet';
+  sheetLink.href = 'scroll-workshop.css?v=20261215-w5';
+  sheetLink.onload = () => { cssReady = true; show(); };
+  sheetLink.onerror = () => fallback('书卷样式未加载');
+  root.append(sheetLink);
+  const adviserStyle=document.createElement('link');
+  adviserStyle.rel='stylesheet';
+  adviserStyle.href='scroll-adviser.css?v=20261215-w5';
+  root.append(adviserStyle);
+  const atlasStyle=document.createElement('link');
+  atlasStyle.rel='stylesheet';
+  atlasStyle.href='scroll-atlas.css?v=20261215-p24b';
+  root.append(atlasStyle);
+  // 青缃：材质与插图独立于编辑和地图；装饰样式缺失仍保留书卷交互。
+  const folioStyle=document.createElement('link');
+  folioStyle.rel='stylesheet';
+  folioStyle.href='scroll-folio.css?v=20261215-r7';
+  root.append(folioStyle);
+  const folioCSS=document.createElement('link');
+  folioCSS.rel='stylesheet';folioCSS.href='folio-shell.css?v=20261215-r7';
+  root.append(folioCSS);
+  const supportCss=document.createElement('link');
+  supportCss.rel='stylesheet';supportCss.href='scroll-support.css?v=r7-workflows';
+  root.append(supportCss);
+  if (params.get('tmWorkshop') === 'scroll') activate(false);
+  document.addEventListener('DOMContentLoaded', () => {
+    if (failed) return;
+    const ribbon = document.querySelector('.top-ribbon');
+    if (ribbon) {
+      const actions = ribbon.querySelector('.top-actions');
+      if (actions) actions.before(resume); else ribbon.append(resume);
+    }
+    if (location.protocol !== 'file:') import('../ui/kit/ornaments.js').then(o => o.installOrnaments()).catch(() => {});
+    if (document.body.dataset.scenarioEditorResetApp === 'ready') onReady();
+    else {
+      const obs = new MutationObserver(() => {
+        if (document.body.dataset.scenarioEditorResetApp === 'ready') { obs.disconnect(); onReady(); }
+      });
+      obs.observe(document.body, { attributes: true, attributeFilter: ['data-scenario-editor-reset-app'] });
+    }
+  });
+  function onReady() {
+    booted = true;
+    if (!active) return;
+    if (!doc) refresh();
+    sheet.dataset.ready = 'true';
+    openAtlasEntry();
+    if (offline && window.parent !== window) {
+      // 仅向随包的宽窄预览器通知就绪，不携带剧本内容、编号或用户数据。
+      window.parent.postMessage('tm-scroll-ready-v2',location.protocol==='file:'?'*':location.origin);
+    }
+    if (earlyStatus) { toast(earlyStatus.text,earlyStatus.tone); earlyStatus=null; }
+    if (auto.mode === 'error') toast(auto.message || '草稿无法保存，请用导出。', 'error');
+  }
+
+  function renderBar() {
+    const selected = '<span><b>' + E(shortName(sc())) + '</b><small><em class="stateCompact">' + E(summary()) + '</em><em class="stateOrigin">' + E(dateOf(sc())) + '</em><span class="switchHint"> · 切换剧本</span></small></span>' + icon('down');
+    $('#bar').innerHTML = '<div class="brand"><span class="seal">天命</span><h1>剧本工坊</h1></div>' +
+      btn('switch', selected, '', 'switch', 'aria-haspopup="dialog" title="切换、新建或导入剧本"') +
+      '<div class="barBtns">'+btn('status',E(summary()),'','saveState','aria-live="polite" title="查看草稿与案卷库状态"') +
+      btn('undo', '', 'undo', 'mini', 'aria-label="撤销" title="撤销 · Ctrl+Z" ' + (!state.undoStack.length ? 'disabled' : '')) +
+      btn('redo', '', 'redo', 'mini', 'aria-label="重做" title="重做 · Ctrl+Y" ' + (!state.redoStack.length ? 'disabled' : '')) +
+      '<span class="divider"></span>' + btn('map','舆图','map','plain atJump','title="编辑舆图：天下、省道、州县"') + btn('preview','试读','book','plain preview') + btn('check', '校验', 'inspect', 'plain') +
+      btn('save', '保存', 'save', 'plain', 'title="保存到案卷库 · Ctrl+S"') + btn('export', '导出', 'out', 'vermilion') +
+      btn('showAI', '国师', 'fan', 'aiOpen'+(folio?' folioTopAI':'')) + '</div>';
+    indicatePassiveState();
+  }
+  function indicatePassiveState() {
+    sheet.dataset.status=saveProblem || auto.mode==='error' ? 'error' :
+      changedControl || state.dirty ? 'changed' : state.currentProjectId ? 'saved' : 'clean';
+  }
+  function renderNav() {
+    $('#chapters').innerHTML = '<div class="navName"><i></i>卷内章目<i></i></div><div class="navItems">' +
+      dict.map(([label, , ic], i) => btn('ch:' + i, label + '<span class="folioNo" aria-hidden="true">' + '一二三四五六七八九'[i] + '</span>', ic, i === m ? 'chosen' : '', 'title="' + label + ' · Alt+' + (i + 1) +
+        '" ' + (i === m ? 'aria-current="page"' : ''))).join('') + '</div>' +
+      '<div class="navBottom">' + btn('find', '卷内查找', 'search', '', 'title="查找 · Ctrl+K"') +
+      btn('tools', '工坊与返回', 'menu') + '</div>';
+    $('#mobile').innerHTML = btn('showNav', '章目', 'menu') + btn('showList', listTitle(), group()[2]) + btn('map','舆图','map') +
+      btn('save', '保存', 'save') + btn('check', '校验', 'inspect') + btn('showAI', '国师', 'fan');
+  }
+  // 六幅画只属于天启卷中的六个原始角色，其他同名条目用字章。
+  const faceKeys=['char_mp3yvbcaxn5gf','char_mp3yvbcal6op0','char_mp3yvbca4b5xh',
+    'char_mp3yvbcaj0azv','char_mp3yvbcap2bp5','char_mp3yvbca6nrfb'];
+  const faceId = x => sc().dynasty === '明' && Object.hasOwn(faces,x?.name) && x.id===faceKeys[faces[x.name]] ? faces[x.name] : -1;
+  function face(x) {
+    const i = faceId(x);
+    return i < 0 ? '<span class="medal word">' + E(glyph(titleOf(x))) + '</span>' :
+      '<span aria-hidden="true" class="medal face p' + i + '"></span>';
+  }
+  function rowNote(x) {
+    const p=listPath(), en=(key,v)=>locale.enumLabel(p+'.'+key,v)||scalar(v);
+    if (relational(listPath())) return [en('type',x.type),scalar(x.value)].filter(Boolean).join(' · ');
+    if (listPath()==='items') return [x.owner || x.holder || x.currentOwner || x.ownerName || x.keeper,en('rarity',x.rarity)||en('type',x.type)].map(scalar).filter(Boolean).join(' · ');
+    if (listPath()?.startsWith('timeline')) return [x.year != null ? scalar(x.year)+' 年' : x.date,en('status',x.status) || en('category',x.category) || x.description].map(scalar).filter(Boolean).join(' · ');
+    if (listPath()==='families') return scalar(x.currentHead || x.ancestralSeat || x.tier);
+    if (m===6) return [scalar(x.commander)||scalar(x.commanderName),
+      scalar(x.garrisonName)||scalar(x.locationName)||scalar(x.garrison)||scalar(x.location)].filter(Boolean).join(' · ');
+    if (listPath()==='classes') return scalar(x.faction || x.status || x.description);
+    return scalar([null, x.title || x.officialTitle || x.location, x.leader, x.faction || x.desc,
+      section ? x.governor || en('terrain',x.terrain) || x.level : en('type',x.type) || x.faction || x.region,
+      null, null, x.trigger || en('category',x.category)][m]);
+  }
+  function fieldMetrics(items) {
+    const count=items.reduce((sum,row)=>sum+(row[4]?1:0),0);
+    return count ? count+' 组 · '+items.length+' 格' : items.length+' 项';
+  }
+  function listRows() {
+    if (!group()[3]) return groups().map(([title,items],i)=>btn('tab:'+i,
+      '<span class="rowTxt"><b>'+E(title)+'</b><small>'+fieldMetrics(items)+'</small></span>'+(t===i?icon('right'):''),
+      (m===0?['book','cal','yin','scroll','brush','man'][i]:null) || ['book','cal','scroll','yin'][i%4],
+      'subRow '+(t===i?'sel':''),'aria-current="'+(t===i?'page':'false')+'"')).join('');
+    const key = listPath();
+    if(m===4&&section&&query.trim()) {
+      const rows=adminSearch();if(rows!==null)return rows;
+    }
+    relationNames = null;
+    if (relational(key)) {
+      relationNames = new Map();
+      const data = (key==='relations' ? sc().characters : sc().factions) || [];
+      if (Array.isArray(data)) for (const item of data) {
+        const id=scalar(item?.id);
+        if (id) relationNames.set(id,relationNames.has(id) ? '' : scalar(item.name));
+      }
+    }
+    const folioRows=folio&&registerView();
+    const rows = records().map((x, i) => ({x, i})).filter(({x}) => x && typeof x === 'object' &&
+      (!query || [rowTitle(x,key), x.zi, x.haoName, x.faction, x.title, x.officialTitle, rowNote(x), x.location, x.garrison, x.commanderId, x.leaderId, x.factionId, x.party, x.type, x.id, x.from, x.to, x.owner, x.event, x.year, ...(Array.isArray(x.aliases)?x.aliases:[])]
+        .map(scalar).join(' ').toLowerCase().includes(query.toLowerCase())));
+    // 名册与原卷顺序一致；插画不是排序依据。重名者露出编号，绝不以姓名代替选中下标。
+    const labels=new Set(),namesakes=new Set();
+    for (const {x} of rows) { const name=rowTitle(x,key);if (labels.has(name)) namesakes.add(name);labels.add(name); }
+    $('#rowCount').textContent = query ? rows.length+' / '+records().length : rows.length;
+    return rows.map(({x, i}) => '<button class="row ' + (i === r ? 'sel' : '') + '" data-act="pick:' + i + '" ' +
+      (i === r ? 'aria-current="true"' : '') + '>' +
+      (folioRows ? '<small aria-hidden="true" class="flSeq">'+String(i+1).padStart(2,'0')+'</small>' : '') + (persons() ? face(x) : '') +
+      '<span class="rowTxt"><b>' + E(rowTitle(x,key)) + '</b><small>' + E(rowNote(x) || '第 '+(i+1)+' 条') + '</small>' +
+      (namesakes.has(rowTitle(x,key))?'<small class="identity" title="'+E(x.id)+'">第 '+(i+1)+' 条'+
+        (scalar(x.id)?' · '+E(x.id):'')+'</small>':'')+'</span>' +
+      (folioRows&&persons()?'<span class="flFaction" title="'+E(scalar(x.faction))+'">'+E(scalar(x.faction)||'—')+'</span>':'')+
+      (i === r ? '<i class="diamond"></i>' : '') + '</button>').join('') ||
+      '<p class="nothing">' + (query ? '没有匹配的条目。' : records().length ? '这一组需要使用专业表单。' : '还没有收录条目。') + '</p>' +
+      (query ? btn('clear','清空查找','search','inkBtn') : records().length ?
+        btn('classic','专业编辑','scroll','inkBtn') : btn('add','新建第一条','plus','inkBtn'));
+  }
+  function renderList() {
+    const paths = buckets();
+    const personList=folio&&registerView();
+    $('#catalog').tabIndex=personList?-1:0;
+    const folioIndexTitle=personList && m===4?'区划索引':personList && m===7?'编年索引':'卷内名册';
+    $('#catalog').innerHTML = (personList?'<div class="flLoc">'+folioIndexTitle+' <span>/</span> '+E(shortName(sc()))+'</div>':'')+
+      '<div class="listHeading"><h2>' + E(listTitle()) + '</h2>' +
+      (group()[3] ? '<small id="rowCount"></small>' + (personList?btn('add',persons()?'新增人物':'新增条目','plus','inkBtn flListAdd'):mini('add', '新增条目', 'plus')) : '') + '</div>' +
+      (paths.length > 1 ? '<select id="bucket" aria-label="选择分组">' +
+        paths.map(([, n], i) => '<option value="' + i + '" ' + (i === section ? 'selected' : '') + '>' + E(n) + '</option>').join('') + '</select>' : '') +
+      (group()[3] ? '<label class="finder">' + icon('search') +
+        '<input id="search" type="search" autocomplete="off" placeholder="' + (persons() ? '姓名、表字、官职' : relational(listPath()) ? '双方或关系性质' : '查找条目') +
+        '" aria-label="查找条目" value="' + E(query) + '"></label>' : '') +
+      (personList?'<div class="flRosterColumns'+(persons()?' flPersonCols':'')+'" aria-hidden="true"><span>序</span><span>'+
+        E(persons()?'姓名与身份':listTitle())+'</span>'+(persons()?'<span>所属势力</span>':'')+'</div>':'')+
+      '<div id="rows" aria-label="'+E(listTitle())+'条目"></div><nav id="gsIndex" aria-label="跳到国师改动" hidden></nav><div class="catalogEnd">' + (m === 4 ? btn('map', '编辑舆图', 'map','inkBtn') :
+        btn('switch', '新建 / 导入', 'book', 'inkBtn')) + '</div>';
+    $('#rows').innerHTML = listRows();
+    if (!personList || !folioEntryReturn) revealSelection();
+  }
+  function revealSelection() {
+    // 只滚动条目栏与页签本身。末行可能只露出几像素；窄屏抽屉收起时还没有尺寸。
+    const rows=$('#rows'), item=$('#rows .sel');
+    if (item && rows?.clientHeight) {
+      const y=item.offsetTop, end=y+item.offsetHeight;
+      if (y<rows.scrollTop || end>rows.scrollTop+rows.clientHeight)
+        rows.scrollTop=Math.max(0,y-(rows.clientHeight-item.offsetHeight)/2);
+    }
+    revealTab();
+  }
+  function revealTab() {
+    const tabs=$('.tabs'), tab=$('.tabs .focused');
+    if (tab && tabs?.clientWidth && tabs.scrollWidth>tabs.clientWidth) {
+      const box=tabs.getBoundingClientRect(), hit=tab.getBoundingClientRect();
+      if (hit.left<box.left+10 || hit.right>box.right-10)
+        tabs.scrollLeft+=(hit.left+hit.right-box.left-box.right)/2;
+    }
+  }
+  // 正文仍由带 data-path 的原始输入框读写。拖动时只同步一次临时值，抬手才提交。
+  const amounts = new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:15});
+  function scaleExtras(p,label,type,id) {
+    if (!Array.isArray(type)) return '';
+    const [low,high]=type;
+    const ratio=high===1 && low===0 && /^economyConfig\.(taxRate|tributeRatio)$/.test(p);
+    if (ratio || low===0 && high>=1e12)
+      return '<small class="numberReadout" data-unit="'+(ratio?'ratio':'count')+'" hidden></small>';
+    if (high!==100 || ![0,-100].includes(low)) return '';
+    const bar='<input class="valueBar" type="range" data-for="'+id+'" min="'+low+'" max="100" step="any"'+
+      ' aria-label="调节'+E(label)+'" title="拖动取整数，也可以直接输入数值" disabled>';
+    return '<div class="scaleInk" data-start="'+(low<0?'50':'0')+'">'+bar+'</div>';
+  }
+  function refreshScale(x) {
+    if (!x || x.type!=='number') return;
+    const wrap=x.closest('.field');
+    const rail=wrap?.querySelector('.valueBar');
+    const readout=wrap?.querySelector('.numberReadout');
+    if (!rail && !readout) return;
+    const valid=x.validity.valid && x.value!=='' && Number.isFinite(x.valueAsNumber);
+    const n=x.valueAsNumber;
+    if (readout) {
+      const ratio=readout.dataset.unit==='ratio';
+      readout.hidden=!valid || !ratio && n<10000;
+      readout.textContent=readout.hidden ? '' : ratio ? amounts.format(n*100)+'%' :
+        amounts.format(n>=1e8?n/1e8:n/1e4)+(n>=1e8?' 亿':' 万');
+      return;
+    }
+    const track=rail.parentElement;
+    rail.disabled=!valid;
+    track.classList.toggle('empty',!valid);
+    if (valid) {
+      rail.value=String(n);
+      rail.setAttribute('aria-valuetext',x.value);
+      const start=Number(track.dataset.start), end=(n-Number(rail.min))/(100-Number(rail.min))*100;
+      track.style.setProperty('--from',Math.min(start,end)+'%');
+      track.style.setProperty('--to',Math.max(start,end)+'%');
+      track.classList.toggle('negative',n<0);
+    } else rail.removeAttribute('aria-valuetext');
+  }
+  function tune(rail,commit) {
+    const x=$('#'+rail.dataset.for);
+    if (!x || x.disabled || rail.disabled) return;
+    if (!commit) {
+      x.value=String(Math.round(rail.valueAsNumber));
+      x.dispatchEvent(new Event('input',{bubbles:true}));
+      refreshScale(x);
+    } else if (changedControl===x) flush(x);
+  }
+  const offices=window.TM.ScrollOffice;
+  let officeTicket;
+  function officePath(index) {
+    if (m!==3 || ![1,3].includes(t)) return '';
+    const item=groups()[t][1][index];
+    if (!item?.[4]) return '';
+    return item[0].slice(0,item[0].lastIndexOf('.'));
+  }
+  function seatNotice(row,index) {
+    const status=offices.explain(row);
+    return '<small class="seatCount'+(status.warning?' seatWarning':'')+'">'+E(status.label)+'</small>'+
+      (status.fix===0?btn('postFill:'+index,'空缺改为 0','','postFill','title="只改本职的空缺数，不更改任职者"'):'');
+  }
+  function sectionHead(heading,path,index) {
+    if (!heading) return '';
+    if (m===8 && t===2) return variableHead(heading,path,index);
+    const usual='<h4 class="fieldGroup w3">'+E(heading)+'</h4>';
+    if (m!==3 || ![1,3].includes(t)) return usual;
+    const pos=path.slice(0,path.lastIndexOf('.')), row=val(pos);
+    if (!row) return usual;
+    return '<div class="fieldGroup w3 postHeading"><div class="postTitle"><h4>'+E(heading)+'</h4>'+
+      btn('postTurn:'+index,t===1?'编制职权':'任职名单','right','postTurn')+
+      btn('postDelete:'+index,'','trash','postDelete','title="撤去空职" aria-label="撤去空职 '+E(heading)+'"')+'</div>'+
+      '<div class="seatLine" data-seat="'+index+'">'+seatNotice(row,index)+'</div></div>';
+  }
+  function officeToolbar() {
+    if (m!==3 || ![0,1,3].includes(t) || !records()[r]) return '';
+    const depts=offices.departments(base());
+    if (!depts.length) return '';
+    const size=depts.reduce((n,d)=>n+(d.node.positions?.length||0),0);
+    return '<div class="officeTools"><span>'+E(depts.length>1?'本署及下属':'本署')+' · <b>'+size+'</b> 官职</span>'+
+      (t===0 && size ? btn('tab:1','查看属官','right','postTurn'):'')+
+      btn('postNew','增设官职','plus','inkBtn')+'</div>';
+  }
+  function officeView(pos,index) {
+    close();shut();
+    t=index;renderWork();
+    const key=pos+(index===1?'.name':'.establishedCount');
+    const slot=groups()[index][1].findIndex(item=>item[0]===key);
+    revealSelection();
+    if (slot>=0) jumpTo(slot);
+    else $('#work').focus();
+  }
+  function officeAct(cmd,index) {
+    if (m!==3 || !records()[r]) return;
+    if (cmd==='postNew') {
+      officeTicket=offices.ticket(base());
+      const items=officeTicket.options;
+      dialog('增设官职','<label class="field">隶属官署<select id="postDept"'+(items.length===1?' disabled':'')+'>'+
+        items.map((dept,i)=>'<option value="'+i+'">'+E(dept.label)+'</option>').join('')+'</select></label>'+
+        '<label class="field">官名<input id="postName" autocomplete="off" autofocus placeholder="填写官名"></label>'+
+        '<label class="field">品秩<input id="postRank" autocomplete="off" placeholder="可稍后补充"></label>'+
+        '<div id="newPostLink">'+enroll.begin(items[0].path+'.positions',offices.blank(items[0]))+'</div>'+
+        '<p class="note">设一席，不选任职者则留空。选择后只登记此职，不改人物职衔或身份。</p>'+
+        '<div class="actions">'+btn('close','取消','','inkBtn')+btn('postCreate','增设官职','plus','vermilion')+'</div>','enrollDialog');
+      return;
+    }
+    if (cmd==='postCreate' && officeTicket?.options) {
+      let extras;
+      const assign=(path,entity)=>extras=enroll.finish(path,entity);
+      const pos=offices.add(officeTicket,Number($('#postDept').value),$('#postName').value,$('#postRank').value,assign);
+      if (extras?.length && state.undoStack[0]) additions.set(state.undoStack[0],extras.map(e=>e.path));
+      const holder=links.lookup(links.create(sc()).describe(pos+'.holder')).row;
+      officeView(pos,1);toast(holder?'已设「'+val(pos).name+'」 · 任职者 '+holder.title+'。':'已设空职，可选择任职者。');return;
+    }
+    if (cmd==='postRemove' && officeTicket?.path) {
+      offices.remove(officeTicket);
+      close();render();toast('已撤去空职，可撤销。');return;
+    }
+    const pos=officePath(index);
+    if (!pos) throw Error('未找到这一官职。');
+    if (cmd==='postTurn') return officeView(pos,t===1?3:1);
+    if (cmd==='postFill') {
+      const row=val(pos);
+      if (offices.explain(row).fix!==0) throw Error('任职与空缺已变化，请重新核对。');
+      commit(prepare(pos+'.vacancyCount',typeof row.vacancyCount==='string' ? '0' : 0),'核定空缺 · '+row.name);
+      render({...captureView(),path:pos+(t===1?'.holder':'.vacancyCount')});
+      toast('此职空缺已改为 0，可撤销。');return;
+    }
+    if (cmd==='postDelete') {
+      officeTicket=offices.removal(pos);
+      const ticket=officeTicket, blocked=ticket.reason;
+      dialog(blocked?'请先核对官职':'撤去空职？','<h3>'+E(ticket.label)+'</h3>'+
+        '<p>'+E(blocked || '将移除该职位的编制、职权和职责，不会删除官署或人物。可在本次编辑中撤销。')+
+        '</p><div class="actions">'+btn('close',blocked?'返回核对':'取消','','inkBtn')+
+        (blocked?'':btn('postRemove','撤去空职','trash','vermilion'))+'</div>');
+    }
+  }
+
+  const heraldry=window.TM.ScrollLegend;
+  let flagTicket;
+  const isFaction=()=>m===2 && section===0 && t===0 && listPath()==='factions' && !!records()[r];
+  function flagLine() {
+    if (!isFaction()) return '';
+    const mark=heraldry.inspect(sc(),r,'name'), raw=entry().color;
+    const colour=heraldry.solid(raw)?raw:mark.colour;
+    const tint=heraldry.solid(colour)?'<i class="flagChip" aria-hidden="true" style="--flag:'+colour+'"></i>':icon('flag');
+    return btn('flagEdit',tint+E(heraldry.solid(raw)?'势力用色':mark.linked?'舆图登记':'用色与舆图')+
+      icon('right'),'','flagEdit','aria-label="核对势力用色与舆图登记"');
+  }
+  function inspectColour() {
+    if (!isFaction()) return;
+    const mark=heraldry.inspect(sc(),r,'name'), colour=heraldry.inspect(sc(),r,'color'), raw=entry().color;
+    const selected=heraldry.solid(raw);
+    flagTicket={lease:adapter.captureLease(),index:r,original:raw};
+    const legend=mark.linked ? (mark.starter ?
+      '这份模板用势力名标记地块。改名时同步更新匹配的模板键和归属文字，不会转移领地。' :
+      '改名只更新按编号核对、且文字与原名相同的图例和地块显示名。编号、地块归属与边界不变。') :
+      '没有能按编号核实的舆图登记。改动只写入势力档案和明确的卷内关联。';
+    const palette=['#9d3827','#cc8338','#c9a84c','#8f8e3b','#516339','#30705e','#32616d','#3c5784',
+      '#6a4c93','#914c5d','#724730','#51463e'];
+    const names=['朱砂','赭黄','赤金','草绿','松烟','石绿','碧青','花青','黛紫','绛红','栗褐','墨灰'];
+    const body=selected ?
+      '<label class="flagPreview"><input type="color" id="flagHue" aria-label="自选颜色" value="'+raw+'">'+
+        '<b>'+E(entry().name)+'</b><span>自选颜色</span></label>'+
+      '<div id="flagColours" aria-label="常用色">'+palette.map((shade,i)=>
+        btn('flagPick:'+i,'','','flagOption','style="--flag:'+shade+'" data-shade="'+shade+
+          '" title="'+names[i]+' '+shade+'" aria-label="'+names[i]+' '+shade+'"')).join('')+'</div>'+
+      '<label class="field">色号<input id="flagNumber" aria-label="色号" autocomplete="off" spellcheck="false" maxlength="7" value="'+raw+'"></label>'+
+      '<p id="flagPlan">'+(colour.linked?'将随势力主色同步 '+colour.legends+' 处图例、'+colour.regions+
+        ' 条地块记录。自定义异色和边线保留。':'仅更改原卷的势力主色。')+'</p>' :
+      '<h3>'+E(entry().name)+'</h3><p>势力档案中'+(raw==null?'未设置独立色号':'使用特殊色值：'+E(scalar(raw)))+
+        (mark.colour ? '；舆图主色 '+E(mark.colour):'')+'。本页不会新增字段或覆盖原格式。</p>';
+    dialog('用色与舆图',body+'<div class="legendRule">'+E(legend)+
+      (mark.unmatched?' 有 '+mark.unmatched+' 处登记需在专业编辑中核对。':'')+'</div>'+
+      '<div class="actions">'+btn('close','返回','','inkBtn')+(selected?btn('flagApply','写入主色','check','vermilion'):'')+
+      '</div>','flagDialog');
+    if (selected) flagPreview(raw);
+  }
+  function flagPreview(value) {
+    const input=$('#flagNumber'), ok=heraldry.solid(value);
+    if (!input) return;
+    if (input.value!==value) input.value=value;
+    $('#modal [data-act="flagApply"]').disabled=!ok || value.toLowerCase()===flagTicket.original.toLowerCase();
+    $('#modal .message').textContent=ok ? '' : '色号为 # 加六位数字或 A 至 F 字母，例如 #9D3827。';
+    if (ok) {
+      input.removeAttribute('aria-invalid');
+      $('#flagHue').value=value;
+      $('.flagPreview').style.setProperty('--flag',value);
+    } else input.setAttribute('aria-invalid','true');
+    for (const button of $$('#flagColours [data-shade]'))
+      button.setAttribute('aria-pressed',String(ok && button.dataset.shade===value.toLowerCase()));
+  }
+  function writeColour() {
+    const input=$('#flagNumber');
+    if (!input || !flagTicket || !isFaction() || flagTicket.index!==r) throw Error('所选势力已改变。');
+    const to=input.value, from=flagTicket.original;
+    if (!heraldry.solid(from) || !heraldry.solid(to)) return flagPreview(to);
+    scrollDoc.requireCurrent(flagTicket.lease);
+    if (from.toLowerCase()===to.toLowerCase()) return close();
+    const path=base()+'.color';
+    scrollDoc.commitFields([{path,from,to}],'调整主色 · '+entry().name,flagTicket.lease);
+    close();render({...captureView(),action:'flagEdit',path:null});
+    toast('主色已更新，可撤销。');
+  }
+
+  const rules=window.TM.ScrollRules;
+  let ruleTicket;
+  const freeRules=()=>{
+    const list=m===8 && t<2 ? sc()[['globalRules','rules'][t]] : null;
+    return Array.isArray(list) && list.every(x=>typeof x==='string') ? list : null;
+  };
+  function ruleToolbar() {
+    if (m!==8) return '';
+    const lines=freeRules();
+    const addVar=t===2 && rules.variableLists(sc()).length;
+    if (!lines && !addVar) return '';
+    return '<div class="officeTools"><span>'+(addVar?'区间、初值可一并调整':lines.length+' 条 · 按原顺序记录')+'</span>'+
+      (addVar ? btn('ruleNewValue','新增变量','plus','inkBtn') : btn('ruleNew','新增规则','plus','inkBtn'))+'</div>';
+  }
+  function ruleHeader(path,index) {
+    const list=freeRules();
+    if (!list || !/^(?:rules|globalRules)\.\d+$/.test(path)) return '';
+    const number=index+1;
+    return '<div class="ruleOrder">'+
+      btn('ruleUp:'+index,'上移','','','aria-label="上移第 '+number+' 条"'+(index===0?' disabled':''))+
+      btn('ruleDown:'+index,'下移','','','aria-label="下移第 '+number+' 条"'+(number===list.length?' disabled':''))+
+      btn('ruleDelete:'+index,'删除','','','aria-label="删除第 '+number+' 条"')+'</div>';
+  }
+  function variableHead(heading,path,index) {
+    const parent=path.slice(0,path.lastIndexOf('.')), item=val(parent);
+    const limits=fields.boundsOf(item);
+    const rangeText=limits?.single?fields.rangeText([limits.min,limits.max]):limits?'范围 '+limits.min+' 至 '+limits.max:'';
+    const adjustable=limits?.keys && rules.variableLists(sc()).some(([k])=>parent.slice(0,parent.lastIndexOf('.'))===k);
+    return '<div class="fieldGroup w3 variableTitle"><h4>'+E(heading)+'</h4>'+
+      (limits?'<small>'+E(rangeText)+'</small>':'')+
+      (adjustable?btn('ruleLimits:'+index,'调整区间','right','postTurn'):'')+'</div>';
+  }
+  function ruleDestination(path) {
+    close();shut();render();
+    const slot=groups()[t][1].findIndex(([p])=>p===path);
+    if (slot!==-1) jumpTo(slot);
+    else $('#work [data-act="ruleNew"]')?.focus();
+  }
+  function commitRules(op,body) {
+    const i=rules.editRule(ruleTicket,op,body);
+    ruleDestination(ruleTicket.key+'.'+i);
+    toast(op==='remove'?'已删除规则，可撤销。':op==='insert'?'已加入规则。':'顺序已调整，可撤销。');
+  }
+  function valueWindow(ticket) {
+    const add=!ticket.path;
+    const fieldsArray=add ? [0,50,100] : [ticket.info.min,ticket.row[ticket.info.main],ticket.info.max];
+    const lists=ticket.lists;
+    const prefix=add ? '<label class="field">变量名<input id="variableName" autofocus autocomplete="off" placeholder="例如 河工进度"></label>'+
+      (lists.length>1?'<label class="field">变量表<select id="variableList">'+
+        lists.map((row,i)=>'<option value="'+i+'">'+E(row[1])+'</option>').join('')+'</select></label>':'') :
+      '<h3>'+E(ticket.row.name||'未命名变量')+'</h3>';
+    const extras=add ? '<div class="variableNote"><label class="field">类别<input id="variableType" placeholder="自定义"></label>'+
+      '<label class="field">单位<input id="variableUnit" placeholder="可留空"></label></div>' : '';
+    dialog(add?'新增变量':'调整变量区间',prefix+
+      '<div class="interval">'+fieldsArray.map((value,i)=>'<label class="field">'+['最小值','初始值','最大值'][i]+
+        '<input type="number" step="any" required id="limit'+i+'" value="'+E(value)+'"></label>').join('')+'</div>'+
+      extras+'<p>'+ (add?'按原表格式创建，不自动写入公式或绑定势力。':'三项一并写回，不会重新计算其他变量。')+'</p>'+
+      '<div class="actions">'+btn('close','取消','','inkBtn')+btn('ruleTypeApply',add?'新增变量':'写入区间','check','vermilion')+'</div>','ruleDialog');
+  }
+  function ruleAct(cmd,index) {
+    if (m!==8) return;
+    if (cmd==='ruleNew') {
+      ruleTicket=rules.ruleTarget(t);
+      dialog('新增规则','<label class="field">规则正文<textarea id="newRule" autofocus rows="6" placeholder="写下这条规则…"></textarea></label>'+
+        '<p>加入当前规则的末尾。之后可逐条调整顺序。</p><div class="actions">'+
+        btn('close','取消','','inkBtn')+btn('ruleInsert','加入规则','plus','vermilion')+'</div>','ruleDialog');
+    } else if (cmd==='ruleInsert' && ruleTicket?.list) {
+      commitRules('insert',$('#newRule').value);
+    } else if (cmd==='ruleDelete') {
+      ruleTicket=rules.ruleTarget(t,index);
+      dialog('删除第 '+(index+1)+' 条规则？','<p>'+E(ruleTicket.list[index].slice(0,380))+
+        (ruleTicket.list[index].length>380?'…':'')+'</p><p>其余规则保留原来的相对顺序。可以撤销。</p><div class="actions">'+
+        btn('close','取消','','inkBtn')+btn('ruleRemove','删除规则','trash','vermilion')+'</div>','ruleDialog');
+    } else if (cmd==='ruleRemove' && ruleTicket?.list) commitRules('remove');
+    else if (cmd==='ruleUp' || cmd==='ruleDown') {
+      ruleTicket=rules.ruleTarget(t,index);
+      commitRules(cmd==='ruleUp'?'up':'down');
+    } else if (cmd==='ruleNewValue' || cmd==='ruleLimits') {
+      const field=cmd==='ruleLimits'?groups()[t][1][index][0]:'';
+      ruleTicket=rules.target(field?field.slice(0,field.lastIndexOf('.')):undefined);
+      valueWindow(ruleTicket);
+    } else if (cmd==='ruleTypeApply' && ruleTicket?.lists) {
+      const input=[0,1,2].map(i=>$('#limit'+i).valueAsNumber);
+      if (ruleTicket.path) {
+        const changed=rules.adjust(ruleTicket,input);
+        ruleDestination(ruleTicket.path+'.'+ruleTicket.info.main);
+        toast(changed?'区间与初值已核定，可撤销。':'区间与原卷相同，未改动。');return;
+      }
+      const path=rules.create(ruleTicket,Number($('#variableList')?.value??0),$('#variableName').value,input,
+        $('#variableType').value,$('#variableUnit').value);
+      ruleDestination(path+'.name');toast('已加入变量，可继续填写说明。');
+    }
+  }
+
+  function fieldHTML([p, l, type, w, heading], count, index) {
+    const raw = val(p), v = E(scalar(raw)), cls = 'w' + w;
+    const a = p.split('.'), blocked = agent.isBlocked(p) || !fields.canPatch(a[0]) ||
+      a.slice(0,-1).some((_,i) => {
+        const parent = val(a.slice(0,i+1).join('.'));
+        return parent !== undefined && (!parent || typeof parent !== 'object');
+      });
+    const link = !blocked && viewTable.describe(p);
+    const head=sectionHead(heading,p,index);
+    const id = 'entry-'+index;
+    const mark = '<span>' + E(l) + (p.endsWith('.name') || p === 'name' ? '<i class="required"> *</i>' : '') + '</span>';
+    const line = head + '<div class="field ' + cls + (type === 'a' ? ' prose' : '') + '" title="' + E(l) + '">';
+    if (link?.lock) return line+mark+'<div class="lockedLink">'+E(links.lookup(link).row?.title || link.raw || link.derived || '待核对')+'</div>'+
+        '<small class="lockNote">'+E(link.lock)+'</small></div>';
+    if (link && !link.suggest) return line + mark + picker.field(link,l,index) + '</div>';
+    if (blocked || type==='power' && raw!==undefined && typeof raw!=='boolean' || raw !== undefined && typeof raw !== 'string' && typeof raw !== 'number' &&
+        !(['bool','power'].includes(type) && typeof raw === 'boolean')) {
+      return line + mark + (raw===null?'<small class="fieldHint">未填写（原卷空值）</small>':'') + btn('special:' + index, '打开专业表单', 'scroll', 'inkBtn','data-special-path="'+E(p)+'"') + '</div>';
+    }
+    const att = ' data-path="' + E(p) + '" aria-label="' + E(l) + '" id="'+id+'" aria-describedby="err-'+index+'" ';
+    const options = type==='power' ? [...(raw===undefined ? [['','未设']] : []),['true','授予'],['false','不授予']] : fields.options(p,raw);
+    const suggestions = !options && type==='s' ? fields.suggestions(sc(),p) : [];
+    const languageChoice=!link&&!options&&type==='s'?locale.choices(p,raw,suggestions):null;
+    const list = suggestions.length ? '<datalist id="presets-'+index+'">'+suggestions.map(s=>'<option value="'+E(s)+'"'+(locale.enumLabel(p,s)?' label="'+E(locale.enumLabel(p,s))+'"':'')+'></option>').join('')+'</datalist>' : '';
+    const legacy=fields.rawNumber(raw,type);
+    const num = !legacy && (Array.isArray(type) || typeof raw==='number'), step = fields.integer(p) ? '1' : 'any';
+    const range=fields.rangeText(type);
+    const personType=/^characters\.\d+\.type$/.test(p) && typeof entry().isHistorical==='boolean';
+    const hint = legacy ? '原卷按文字记载。如需替换，请填数值。' : link?.place && link.suggest && (link.owner.mapLocationBinding || link.owner.regionId || link.owner.mapRegionId) ?
+      '点选地块同步绑定；手填只改原文。' : '';
+    const attrs = num ? 'type="number" step="'+step+'" required ' +
+      (range ? 'title="'+E(range)+'" ':'')+
+      (Array.isArray(type) && type[0]>=0 ? 'inputmode="'+(step==='1'?'numeric':'decimal')+'" ' : '') +
+      (Array.isArray(type) ? 'min="'+type[0]+'" max="'+type[1]+'"' : '') :
+      'type="text"'+ (list ? ' list="presets-'+index+'"' : '');
+    const preserved=typeof raw==='string' && !!raw && options?.some(([k,n])=>k===raw && n===raw+'（原值）');
+    const html = type === 'bool' ?
+      '<label class="flag"><input '+att+' type="checkbox" role="switch" '+(raw?'checked':'')+'><span>'+E(l)+'</span><small></small></label>' :
+      options ? '<select ' + att + '>' + options.map(([k,n]) =>
+        '<option ' + (k === scalar(raw) ? 'selected' : '') + (preserved && k===raw ? ' data-preserved' : '')+
+          ' value="' + E(k) + '">' + E(locale.enumLabel(p,k) || (preserved&&k===raw&&locale.machineKey(raw)?'沿用原有类别':n)) + '</option>').join('') + '</select>' +
+          (preserved&&locale.machineKey(raw)&&!locale.enumLabel(p,raw)?'<details class="fieldHint preservedChoice"><summary>查看原值</summary>'+E(raw)+'</details>':'')+
+          (personType?'<small id="historyMatch" hidden role="status">类别与「史实人物」开关不符，请核对。两者分别保存。</small>':'') :
+      type === 'a' ? '<textarea ' + att + ' placeholder="未填写" rows="' + (m===8 && t<2 && freeRules() ? 4 : count <= 2 ? 9 : 4) + '">' + v + '</textarea>' :
+      '<input ' + att + attrs + ' placeholder="'+(list?'选择或填写':'未填写')+'" value="' + v + '">' + list;
+    const prose=type==='a' && (raw===undefined || typeof raw==='string');
+    const expand=prose ? '<small data-count="'+index+'">'+window.TM.ScrollWriting.tally(scalar(raw))+'</small>'+
+      btn('write:'+index,'展笺','brush','writeLaunch','aria-label="展开撰写'+E(l)+'" title="大幅撰写 · 对照原稿"') : '';
+    // 称谓、旧地名等允许史料原文；新填或能唯一识别的记录先选名册，不把自由文本强改成编号。
+    if (link?.suggest && link.table.rows.length && type==='s' && !options && !num &&
+        !link.storedId && !links.lookup(link).warning && !link.legacy) {
+      const rawAction=btn('literal:'+index,'手填','','linkSuggest literalEntry',
+        'aria-label="改用手填'+E(l)+'" title="保留史料称谓或其他原文"');
+      return line+'<div class="fieldCaption"><label for="primary-'+index+'">'+mark+'</label>'+rawAction+'</div>'+
+        picker.field(link,l,index,true)+'<div class="literalValue" hidden>'+html+
+        (hint?'<small class="fieldHint">'+E(hint)+'</small>':'')+'</div>'+
+        '<div id="err-'+index+'" class="fieldError" hidden><span role="alert"></span>'+
+        btn('restore:'+index,'还原此格','undo','')+'</div></div>';
+    }
+    const label = type === 'bool' ? '' : '<div class="fieldCaption"><label for="'+id+(languageChoice?'-display':'')+'">'+mark+'</label>'+
+      (link ? picker.field(link,l,index) : '') + (isFaction() && p===base()+'.name' ? flagLine() : '') + expand+'</div>';
+    const sameYear=p==='startYear' && (raw==null || raw==='') ?
+      btn('useYear','沿用开局年 '+E(str('gameSettings.startYear')),'','sameYear','id="useYear"'+(copyableYear()?'':' hidden')):'';
+    const extra=(num ? scaleExtras(p,l,type,id) : '')+sameYear;
+    return line+label+(m===8 && t<2 ? ruleHeader(p,index):'')+locale.choiceHTML({id,label:l,choices:languageChoice,content:html,E,p})+extra+(hint ? '<small class="fieldHint">'+E(hint)+'</small>' : '')+
+      '<div id="err-'+index+'" class="fieldError" hidden><span role="alert"></span>'+
+      btn('restore:'+index,'还原此格','undo','')+'</div></div>';
+  }
+  function copyableYear() {
+    const year=val('gameSettings.startYear');
+    if (val('startYear')!=null && val('startYear')!=='') return false;
+    return /^-?\d+$/.test(scalar(year)) && Math.abs(Number(year))<=9999;
+  }
+  function useYear() {
+    if (m || !copyableYear()) return;
+    const input=nodeFor('startYear');
+    if (!input || input.value) return;
+    input.value=str('gameSettings.startYear');
+    if (!flush(input)) return;
+    input.focus();toast('已填入顶层年份，可撤销。');
+  }
+  function blankPage() {
+    const info={
+      characters:['写下第一位人物','先记姓名，再补履历与归属。有了人物，便能从名册中指定首领、统帅与开局人选。','新增人物'],
+      relations:['从两个人开始','先把双方录入人物簿，再选定关系方向和性质。','新增关系'],
+      factionRelations:['设定双方往来','先在势力谱中录入双方。这里记录的是一方指向另一方的关系。','新增关系'],
+      families:['立一家之谱','写下家族名，再从人物中选定家主。','新增家族'],
+      items:['收录第一件物品','先写物品名，再补充持有者、来历与效用。','新增物品'],
+      factions:['写下第一支势力','填写势力名，直接从人物簿选首领。名册里还没有的人，点「补录人物」一起加入。','新增势力'],
+      parties:['新建一个党派','先记党派名，再选择领袖与成员。名册会与人物归属一起核对。','新增党派'],
+      classes:['记录一个阶层','先写名称，再填写现状和影响。不同剧本可以沿用自己的分类。','新增阶层'],
+      officeTree:['从一个官署开始','填写官署名与职掌。在属官页增设职位，核定编制与职权。','新增官署'],
+      cities:['收录一处城邑','先记名称，再补充当地情况与归属。城邑记录和地图地块彼此独立。','新增城邑'],
+      military:['编立第一支军队','输入军名后即可选择统帅、所属势力与驻地，登记兵额。未定的项目可稍后再补。','新增军队'],
+      events:['落笔第一桩事','先写事件名，再补充起因、相关人物与势力。','新增事件'],
+      adminHierarchy:['写下一处辖区','使用原卷的区划层次；新增记录不会自动划分地图。','新增辖区']
+    };
+    const path=listPath(), key=path?.split('.')[0], title=bucketName();
+    const [heading,body,action]=info[key] || ['尚未收录'+title,'请在专业编辑中核对本组结构。','专业编辑'];
+    const special=!path || records().length>0 && !records()[r] || !info[key];
+    const need=relational(path) && recordsOf(key==='relations'?'characters':'factions')<2;
+    return '<div class="blank"><div class="blankInner"><div class="blankBadge">'+icon(group()[2])+'</div>'+
+      '<small>'+E(listTitle())+'</small><h2>'+E(special?'本组需核对原结构':heading)+'</h2>'+
+      '<p>'+E(special?'没有找到可直接编辑的记录。原卷内容仍保留，请在专业编辑中查看。':body)+'</p>'+
+      '<div class="actions">'+(special?btn('classic','查看原结构','book','inkBtn'):need ?
+        btn('register:'+(key==='relations'?1:2),key==='relations'?'前往人物簿':'前往势力谱','right','vermilion'):
+        btn('add',E(action),'plus','vermilion'))+(m===4?btn('map','打开舆图','map','inkBtn'):'')+'</div></div></div>';
+  }
+  function hero() {
+    const x = entry(), portrait = persons() ? faceId(x) : -1;
+    const sub = persons() ? [x.faction,x.title].map(scalar).filter(Boolean).join('　·　') :
+      listPath() ? rowNote(x) : [str('era'),str('role')].filter(Boolean).join('  ·  ');
+    return '<div class="hero ' + (portrait >= 0 ? 'pictured' : '') + '">' +
+      (portrait >= 0 ? '<div class="heroFace face p' + portrait + '"></div>' : '') +
+      '<div class="heroTxt"><div class="heroHead">' + tag(sealName()) + '<h2>' + E(fullName()) +
+      '</h2></div><p title="'+E(sub)+'">' + E(sub || (listPath()?bucketName()+' · 第 '+(r+1)+' 条':group()[0])) +
+      '</p></div>' + mini('find','查找字段 · Ctrl+K','search') + '</div>';
+  }
+  // 长名单不要求记住行号。逐项跳转只改变视图，不写入选择或改动数据顺序。
+  function groupTools(items) {
+    if (items.filter(row=>row[4]).length < 4) return "";
+    return '<div class="groupTools"><label class="finder">'+icon('search')+
+      '<input id="groupSearch" aria-label="查找本页条目" placeholder="本页检索" type="search" autocomplete="off" aria-controls="groupJump"></label>'+
+      '<select id="groupJump" aria-label="定位本页条目"></select></div>';
+  }
+  function groupOptions(items) {
+    const box=$('#groupJump');
+    if (!box) return;
+    const q=$('#groupSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const list=[];
+    for (const [index,[path,label,,,title]] of items.entries()) {
+      if (!title) continue;
+      const row=val(path.slice(0,path.lastIndexOf('.'))) || {};
+      const ident=[row.name,row.title,row.relation,row.holder || row.governor,scalar(val(path)).slice(0,25)].map(scalar).filter(Boolean);
+      const heading=[...new Set(ident)].join(' · ') || label;
+      const haystack=[heading,title,row.rank,row.commander,row.id,row.characterId,row.mapRegionId].map(scalar).join(' ').toLowerCase();
+      if (q.every(word=>haystack.includes(word))) list.push([index,heading+'  ·  '+title]);
+    }
+    box.disabled=!list.length;
+    box.innerHTML='<option value="">'+(list.length ? '定位条目 · '+list.length+' 项' : '没有匹配项')+'</option>'+
+      list.map(([index,heading])=>'<option value="'+index+'">'+E(heading)+'</option>').join('');
+  }
+  function jumpTo(index) {
+    if (!flush() || index==="") return;
+    const path=groups()[t][1][Number(index)]?.[0], field=path && nodeFor(path);
+    if (!field) return;
+    const heading=field.closest('.field')?.previousElementSibling;
+    field.focus({preventScroll:true});
+    (heading?.classList.contains('fieldGroup') ? heading : field).scrollIntoView({block:'start'});
+  }
+  function openingStatus() {
+    if (typeof val('openingText')!=='string' || typeof val('opening')!=='string') return '';
+    const differ=val('openingText')!==val('opening');
+    return '<div class="openingStatus '+(differ?'distinct':'')+'"><b>'+(differ?'两份开场文字不同':'两份开场一致')+
+      '</b><span>普通编辑只改当前一格。点「展笺」可对照并同步，原稿不会自动覆盖。</span></div>';
+  }
+  // 手指可横滑；只在分栏确实放不下时出现页码和直达目录，避免窄屏只露半个标题。
+  function tabStrip(g,title) {
+    if (!group()[3]) return '<div class="tabs single">'+btn('showList',E(title),'down','focused')+'</div>';
+    const wide=g.some(([name])=>name.length>4);
+    return '<div class="tabStrip'+(wide?' longTitles':'')+'"><div class="tabs" role="group" aria-label="条目分栏">'+g.map(([n],i)=>
+      btn('tab:'+i,E(n),'',i===t?'focused':'','aria-pressed="'+(t===i)+'"')).join('')+
+      '</div>'+btn('tabIndex',(t+1)+' / '+g.length,'down','tabIndex',
+        'aria-haspopup="dialog" aria-label="全部分栏，当前第 '+(t+1)+' 栏，共 '+g.length+' 栏" title="查看全部分栏"')+'</div>';
+  }
+  function measureTabs() {
+    const strip=$('.tabStrip'), tabs=$('.tabStrip .tabs');
+    if (!strip?.clientWidth || !tabs) return;
+    // 始终按未折叠的宽度量，旋转临界处不受上一次间距影响。
+    const x=tabs.scrollLeft;
+    strip.classList.remove('condensed');
+    if (tabs.scrollWidth>strip.clientWidth+1) {
+      strip.classList.add('condensed');
+      tabs.scrollLeft=x;
+    }
+    revealTab();
+    shadeTabs(tabs);
+  }
+  function shadeTabs(tabs) {
+    const end=tabs.scrollWidth-tabs.clientWidth;
+    tabs.classList.toggle('moreLeft',tabs.scrollLeft>2);
+    tabs.classList.toggle('moreRight',tabs.scrollLeft<end-2);
+  }
+  function tabMenu() {
+    const g=groups();
+    dialog('全部分栏','<div class="tabBook"><p>'+E(fullName())+'</p>'+g.map(([name,rows],i)=>
+      btn('goTab:'+i,'<small>'+String(i+1).padStart(2,'0')+'</small><span>'+E(name)+'</span>'+
+        (i===t?icon('check'):'<em>'+E(rows.slice(0,2).map(x=>x[1]).join(' · '))+'</em>'),'',i===t?'picked':'',
+        i===t?'autofocus aria-current="page"':'')).join('')+'</div>','tabMenu');
+  }
+  const tabObserver=typeof ResizeObserver==='function' ? new ResizeObserver(measureTabs) : null;
+  function folioPartCue(title) {
+    const x=entry(), note={
+      families:'家主、成员和人物登记可分别校对。',items:'所有者可以从本卷选择。复制条目不会转移物品。',
+      parties:'政见和议程与人员归属分开登记。',classes:'阶层有自己的成员、利益和代表。',
+      officeTree:'先看官署，再看官职的权限和任职者。',cities:'城邑原文和舆图的地块绑定分别存放。',
+      factions:'成员、首领与开局玩家不必是同一人。','military.initialTroops':'军队归属、统帅及驻地是不同登记。'
+    };
+    const mapKey=listPath()||'';
+    const hint=note[mapKey]||(
+      m===0?'查看或修订当前开局底稿。':
+      m===5?'人数、粮饷和比例依原卷取值。':
+      m===7?'触发与后续结果分栏查看。':
+      m===8?'仍按本卷的开关、规则和变量组保存。':'');
+    if (persons() || !hint) return '';
+    const facts=[
+      mapKey==='factions'&&scalar(x.leader)?['首领',scalar(x.leader)]:null,
+      mapKey==='officeTree'&&Array.isArray(x.positions)?['本署官职',x.positions.length+' 项']:null,
+      mapKey==='military.initialTroops'&&typeof x.soldiers==='number'?['登记兵额',amounts.format(x.soldiers)+' 人']:null
+    ].filter(Boolean);
+    return '<div class="flPartCue" aria-label="本页提示"><small>'+E(title)+'</small><p>'+E(hint)+'</p>'+
+      (facts.length?'<dl>'+facts.map(([a,b])=>'<div><dt>'+E(a)+'</dt><dd>'+E(b)+'</dd></div>').join('')+'</dl>':'')+'</div>';
+  }
+  // 把已有字段按用途分段。顺序、字段值、校验路径与提交入口保持不变。
+  const folioCuts={
+    '0:0':[['name','卷首识别'],['role','开局身份'],['overview','给玩家的剧本说明']],
+    '0:1':[['gameSettings.startYear','历法与纪年'],['gameSettings.daysPerTurn','时间推进'],['startYear','原卷兼容纪年']],
+    '1:1':[['officialTitle','现有职衔与家世'],['alive','在世与史实标记']],
+    '2:0':[['name','势力登记'],['desc|stateDescription|description','对形势的叙述']],
+    '3:2':[['name','制度名称'],['selectionSystem','选才与调用']],
+    '4:1':[['walls','城防'],['region','地名与地图绑定']],
+    '5:0':[['guoku.initialMoney','开局库存'],['guoku.quotaMoney','定额'],['guoku.description|guoku.note','补充说明']],
+    '5:1':[['populationConfig.initial.nationalHouseholds','编户与计口'],['populationConfig.initial.note','人口说明']],
+    '5:2':[['economyConfig.unit|economyConfig.currency|economyConfig.unit.money','收支与计价'],['economyConfig.taxRate','赋税与上缴'],['economyConfig.tradeSystem|economyConfig.description','贸易与经济记述']],
+    '6:0':[['name','部伍与主将'],['commanderTitle|payingFactionId|ownerFactionId|loyaltyAttribution','实际隶属与军纪'],['description|desc|activity','部伍记述']],
+    '6:1':[['morale','军心与训练'],['quality|equipmentCondition','部伍与装备']],
+    '7:0':[['name','题名与分类'],['description|desc','史事正文']],
+    '7:1':[['triggerTurn|triggered|historical|isOpeningEvent|trigger','何时触发'],['effect','触发后发生什么']]
+  };
+  function folioFields(items,renderField) {
+    const key=listPath()||'';
+    const main=[m===0, key==='characters',key==='factions',key==='officeTree',key==='cities',m===5,key==='military.initialTroops',key.startsWith('events')][m];
+    const defs=main && folioCuts[m+':'+t];
+    if(!defs || items.length<4 || items.some(x=>x[4]))return items.map(renderField).join('');
+    const cut=new Map();
+    for(const [keys,label] of defs) {
+      const names=keys.split('|');
+      const stem=base();
+      const i=items.findIndex(([p])=>{
+        const local=p.startsWith('@')?p.slice(1):p;
+        return names.includes(local) || !!stem && names.includes(local.slice(stem.length+1)) || names.includes(local.split('.').at(-1));
+      });
+      if(i>=0&&!cut.has(i))cut.set(i,label);
+    }
+    if(cut.size<2)return items.map(renderField).join('');
+    let first=true;return items.map((row,i)=>{
+      const title=cut.get(i);
+      const head=title?'<div class="flLeafBand'+(first?' flLeafFirst':'')+'"><h3>'+E(title)+'</h3><span></span></div>':'';
+      if(title)first=false;
+      return head+renderField(row,i);
+    }).join('');
+  }
+  function renderWork() {
+    sheet.dataset.part=String(m);
+    // 只接受原有章目；不把剧本内部标识拼接到图片地址。
+    sheet.dataset.genre=(listPath() || '').split('.')[0];
+    viewTable = links.create(sc());
+    const g = groups();
+    if (!g[t]) t = 0;
+    sheet.dataset.leaf=String(t);
+    const [title, items, note] = g[t];
+    const pair=m===0 && title==='开局身份' && checkView.pair(sc(),viewTable);
+    startPair=pair?{refs:pair.refs,lease:adapter.captureLease()}:null;
+    const openingChoice=(item,index)=>{
+      if (pair && item[0]==='playerInfo.characterName') return pair.html;
+      if (pair && item[0]==='playerInfo.factionName') return '';
+      return fieldHTML(item,items.length,index);
+    };
+    const blank = group()[3] && (!records()[r] || typeof records()[r] !== 'object');
+    const cues = folio?folioPartCue(title):'';
+    const content = blank ? blankPage() : hero() +
+      tabStrip(g,title) + cues +
+      '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + officeToolbar() + ruleToolbar() + groupTools(items) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
+        '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') + (persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? folioFields(items,openingChoice) :
+          (m===8 && (freeRules() || t===2 && rules.variableLists(sc()).length) ?
+          '<div class="emptyOffice w3"><b>'+(t===2?'尚无变量':'尚未列出规则')+'</b><p>'+
+           (t===2?'为本卷设置带初始值和变化区间的指标。':'每条规则各自成段，新增后可排序、展笺或删除。')+'</p></div>' :
+           m===3 && [1,3].includes(t) && offices.departments(base()).length ?
+          '<div class="emptyOffice w3"><b>本署尚未设职</b><p>点上方「增设官职」写下第一份职掌，再从人物簿选任职者。</p></div>' :
+          '<p class="w3">尚无条目。可用专业编辑添加。</p>')) + '</div>' +
+        (m===4&&section?'':boundPlace() ? btn('mapHere','在舆图定位','pin','inkBtn') : m === 4 ? btn('map','编辑舆图','map','inkBtn') : '') + '</div>';
+    const previous=trail.at(-1);
+    const returnButton=previous ? btn('returnEntry',previous.check?'回到校验':previous.audit?'返回核对':previous.changes?'返回改动':previous.references?'返回关联':'回到'+E(previous.chapter),'undo','returnEntry',
+      'aria-label="返回'+E(previous.label)+'" title="返回'+E(previous.label)+'"') : btn('audit','字段对照','scroll');
+    const fileLink=folio&&registerView()?'<div class="flFileTrail">'+btn('folioList','返回'+E(listTitle()),'back','flRosterBack')+
+      '<span>'+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
+      (inRegister()?btn('recordMenu','条目操作','side','flFileTool'):'')+'</div>':
+      folio&&m===0&&!folioHome?'<div class="flFileTrail">'+btn('folioHome','回卷首','back','flRosterBack')+'<span>剧本总览 <i>/</i> '+E(title)+'</span></div>':'';
+    $('#work').innerHTML = fileLink + content + '<div class="foot">' + returnButton +
+      (inRegister() ? btn('recordMenu','条目操作','side') : btn('preview','试读','book')) +
+      '<span id="pathLabel" aria-hidden="true" data-source="'+E(base() || items[0]?.[0] || group()[3] || 'name')+'">' +
+        E(blank?'':listPath() ? (r+1)+' / '+records().length : title) + '</span>' +
+      btn('classic','专业编辑','book') + btn('review','修订记录','brush') + '</div>';
+    tabObserver?.disconnect();
+    const strip=$('.tabStrip');
+    if (strip) {
+      tabObserver?.observe(strip);
+      const tabs=$('.tabStrip .tabs');
+      tabs?.addEventListener('scroll',()=>shadeTabs(tabs),{passive:true});
+      measureTabs();
+    }
+    // 两列窄屏连续单格遇到通栏时，用剩余空白显示长姓名，不打乱键盘次序。
+    let orphan=null;
+    for (const cell of $$('#work .fields:not(.personGrid) > *')) {
+      if (cell.classList.contains('w1')) orphan=orphan?null:cell;
+      else {orphan?.classList.add('narrowFill');orphan=null;}
+    }
+    orphan?.classList.add('narrowFill');
+    groupOptions(items);
+    identityHint();
+    for (const el of $$('[data-path]')) {
+      if (el.type === 'checkbox') el.checked = val(el.dataset.path) === true;
+      else el.value = str(el.dataset.path);
+      el._original = readControl(el);
+      el._source = str(el.dataset.path);
+      locale.reset(el);
+      refreshScale(el);
+    }
+  }
+  function identityHint() {
+    const node=$('#historyMatch');
+    if (!node) return;
+    const {type,isHistorical}=entry();
+    node.hidden=!(typeof isHistorical==='boolean' && ['fictional','historical'].includes(type) &&
+      (type==='historical')!==isHistorical);
+  }
+  function captureView() {
+    const node = root.activeElement;
+    return {r,t,section,query,adminId, groupQuery:$('#groupSearch')?.value, list:$('#rows')?.scrollTop || 0, scroll:$('.fieldsWrap')?.scrollTop || 0,
+      tab:$('.tabs')?.scrollLeft || 0, path:node?.dataset?.path || node?.dataset?.refPath || node?.dataset?.choiceFor, action:node?.dataset?.act};
+  }
+  function nodeFor(p) {
+    return $$('[data-path], [data-ref-path], [data-special-path]').find(x=>
+      x.dataset.path === p || x.dataset.refPath === p || x.dataset.specialPath === p);
+  }
+  function restoreView(v) {
+    if (!v) return;
+    if (v.groupQuery && $('#groupSearch')) {
+      $('#groupSearch').value = v.groupQuery;
+      groupOptions(groups()[t][1]);
+    }
+    if ($('#rows')) $('#rows').scrollTop = v.list;
+    if ($('.fieldsWrap')) $('.fieldsWrap').scrollTop = v.scroll;
+    if ($('.tabs')) $('.tabs').scrollLeft = v.tab;
+    const target = v.path ? nodeFor(v.path) : v.action && $$('[data-act]').find(n=>n.dataset.act === v.action && n.offsetWidth);
+    if (!modal.open && target) (target.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling||target).focus({preventScroll:true});
+  }
+  function render(v) {
+    if(m===4&&section){
+      const j=adminIndex();
+      if(adminId&&!selectAdminNode(j?.unique(adminId)))adminPath=adminId='';
+      const a=currentAdmin();
+      if(a?.node.id)adminId=scalar(a.node.id);
+      if(!groups()[t])t=0;
+    }
+    layoutMode();
+    renderBar(); renderNav(); renderList(); renderWork(); renderAI();drawOverview();
+    sheet.classList.toggle('folded', folded);
+    restoreView(v);
+    if (!v && !(folioEntryReturn&&faceShown())) revealSelection();
+    placeReceipt();
+  }
+  function commitChoice(edits,label,lease,path,reviewed=false,extra=null) {
+    scrollDoc.requireCurrent(lease);
+    if (!reviewed && edits.length && path.startsWith('playerInfo.')) return reviewIdentity(edits,label,lease,path);
+    if (edits.length === 1 && !edits[0].path.includes('.')) commit(prepare(path,edits[0].to),label);
+    else if (extra && !edits.length) commit(prepare(extra.path,extra.item,true),'补录'+extra.item.name);
+    else scrollDoc.commitFields(edits,label,lease,extra);
+    if (extra && state.undoStack[0]) additions.set(state.undoStack[0],extra.path);
+    const view = captureView();
+    close();
+    render({...view,path});
+    nodeFor(path)?.scrollIntoView({block:'nearest'});
+    toast(extra?'已补录「'+extra.item.name+'」并关联'+label+'，可一并撤销。':edits.length ? '已更新'+label+'，可撤销。' : '选择与原卷相同，未修改。');
+  }
+  function changeChapter(i) {
+    if (m !== i) positions.set(m,captureView());
+    const saved = folio && i===0 ? null : positions.get(i);
+    shut();clearDesk();
+    if(i===0)folioHome=true;
+    if(dict[i]?.[3]){folioPerson='list';folioEntryReturn=null;}
+    const defaultSection=i===4&&fields.buckets(sc(),4).length>1&&adminIndex()?.cells.size?1:0;
+    setPosition(i,saved?.r || 0,saved?.t || 0,saved?.section??defaultSection);
+    if(i===4&&saved?.adminId)adminId=saved.adminId;
+    if (!buckets()[section]) section = 0;
+    r = Math.max(0, Math.min(r,records().length-1));
+    if (!groups()[t]) t=0;
+    query = saved?.query || '';
+    render(saved && {...saved,path:null,action:null});
+    editPoint().focus({preventScroll:true});
+  }
+  function syncSummary() {
+    for (const undo of ['undo','redo']) $('#bar [data-act=' + undo + ']').disabled = !state[undo + 'Stack'].length;
+    indicatePassiveState();
+    $('.saveState').textContent = summary();
+    $('.stateCompact').textContent = summary();
+    identityHint();
+    const year=$('#useYear');
+    if (year) {year.hidden=!copyableYear();year.textContent='沿用开局年 '+str('gameSettings.startYear');}
+    $('.switch b').textContent = shortName(sc());
+    if ($('.stateOrigin')) $('.stateOrigin').textContent=dateOf(sc());
+    if ($('#openingStatus')) $('#openingStatus').innerHTML=openingStatus();
+    for (const amount of $$('#work [data-count]')) {
+      const field=$('#entry-'+amount.dataset.count);
+      if (field) amount.textContent=window.TM.ScrollWriting.tally(field.value);
+    }
+    if (m===3 && [1,3].includes(t)) {
+      const items=groups()[t][1];
+      for (const target of $$('[data-seat]')) {
+        const index=+target.dataset.seat, path=items[index]?.[0];
+        if (path) {
+          const html=seatNotice(val(path.slice(0,path.lastIndexOf('.'))),index);
+          if (target.innerHTML!==html) target.innerHTML=html;
+        }
+      }
+    }
+    const old = $('#work .hero');
+    // 不能在普通输入框失焦时替换正在被按下的“查找”按钮。
+    if (old && old.querySelector('h2')) {
+      old.querySelector('h2').textContent = fullName();
+      const sub = persons() ? [entry().faction,entry().title].map(scalar).filter(Boolean).join('　·　') :
+        listPath() ? rowNote(entry()) : [str('era'),str('role')].filter(Boolean).join('  ·  ');
+      old.querySelector('p').title=sub;
+      old.querySelector('p').textContent=sub || (listPath()?bucketName()+' · 第 '+(r+1)+' 条':group()[0]);
+      old.querySelector('.stamp').textContent=sealName();
+      const portrait=persons() ? faceId(entry()) : -1;
+      const last=old.querySelector('.heroFace');
+      if (last && !last.classList.contains('p'+portrait)) last.remove();
+      old.classList.toggle('pictured',portrait>=0);
+      if (portrait>=0 && !old.querySelector('.heroFace'))
+        old.insertAdjacentHTML('afterbegin','<div class="heroFace face p'+portrait+'"></div>');
+    }
+    const chosen = $('#rows .row.sel');
+    if (chosen) {
+      chosen.querySelector('b').textContent = rowTitle(entry());
+      chosen.querySelector('.rowTxt>small').textContent=rowNote(entry()) || '第 '+(r+1)+' 条';
+      const unit=chosen.querySelector('.flFaction');
+      if(unit)unit.title=unit.textContent=scalar(entry().faction)||'—';
+      if (persons()) {
+        const f=chosen.querySelector('.medal');
+        if (f) f.outerHTML=face(entry());
+      }
+    }
+  }
+
+
+  const readControl = x => x.type === 'checkbox' ? x.checked : x.value;
+  function clearIssue(x) {
+    x.removeAttribute('aria-invalid');
+    const err = x.closest('.field')?.querySelector('.fieldError');
+    if (err) err.hidden = true;
+  }
+  function restoreFieldValue(control) {
+    if (control.type === 'checkbox') control.checked = control._original;
+    else control.value = control._original;
+    locale.reset(control);
+    refreshScale(control);
+  }
+  function restoreField(control) {
+    if (!control) return;
+    restoreFieldValue(control);
+    changedControl = null;
+    clearIssue(control);
+    syncSummary();
+    control.focus();
+  }
+  function flush(control = changedControl) {
+    if (!control || !control.dataset.path) return true;
+    const p = control.dataset.path;
+    const input = readControl(control);
+    if (input === control._original && !control.validity.badInput) {
+      if (changedControl === control) changedControl = null;
+      clearIssue(control); return true;
+    }
+    try {
+      const spec = groups()[t][1].find(([key]) => key === p);
+      if (!spec || str(p) !== control._source) throw Error('此格已变化，请重新打开。');
+      if ((p === 'name' || p.endsWith('.name')) && !String(input).trim()) throw Error('名称不能为空。');
+      if (!control.checkValidity()) {
+        if (control.validity.stepMismatch) throw Error('请填写整数。');
+        if (control.validity.valueMissing || control.validity.badInput) throw Error('请填写有效数值，空白不等于零。');
+        const range=fields.rangeText(spec[2]);
+        throw Error(range ? '数值范围：'+range+'。' : '请填写有效数值。');
+      }
+      const value = fields.checkedValue(val(p),input,spec[2],p);
+      offices.check(p,value);
+      rules.checkName(p,value);
+      const geographical=boundAdminName(p,value);
+      if(geographical) {
+        changedControl=null;
+        const result=writeAdmin(geographical);
+        toast(result.detail+' · 已同步到舆图，可撤销。');return true;
+      }
+      const linked = links.rename(sc(),p,value);
+      if (linked) {
+        const legend=isFaction() && p===base()+'.name' ? heraldry.inspect(sc(),r,'name') : null;
+        scrollDoc.commitFields(linked.edits,'改名 · '+spec[1],adapter.captureLease());
+        if (legend?.linked && (legend.legends || legend.regions))
+          toast('已改名，联动 '+(linked.edits.length-1)+' 处关联、'+legend.legends+' 处图例和 '+legend.regions+' 条地块记录。可一并撤销。');
+        else
+        if (linked.edits.length > 1 || linked.skipped) toast('名称已改，同步 '+(linked.edits.length-1)+' 处明确关联。' +
+          (linked.skipped ? '另有 '+linked.skipped+' 处需核对。':'')+'可一并撤销。');
+      } else if (value !== val(p)) commit(prepare(p,value), spec[1]);
+      changedControl = null;
+      control._original = input;
+      control._source = str(p);
+      locale.reset(control);
+      if ($('#groupJump')) groupOptions(groups()[t][1]);
+      clearIssue(control);
+      syncSummary();
+      if (pending && !adapter.isLeaseCurrent(pending.plan.lease,true)) renderAI();
+      else if (deskTab==='record') queueDesk();
+      return true;
+    } catch (err) {
+      changedControl = control;
+      control.setAttribute('aria-invalid','true');
+      const note = control.closest('.field')?.querySelector('.fieldError');
+      if (note) {
+        note.hidden = false;
+        note.querySelector('span').textContent = locale.validation(err.message);
+      } else toast(err.message + ' 按 Esc 可还原此格。','error');
+      requestAnimationFrame(() => {
+        if (changedControl === control && control.isConnected !== false) {
+          control.focus({preventScroll:true});
+          (note || control).scrollIntoView({block:'nearest'});
+        }
+      });
+      return false;
+    }
+  }
+  function candidates() {
+    if (group()[3] && !records()[r]) return [];
+    return groups().flatMap(([title, items]) => {
+      let section='';
+      return items.flatMap(item=>{
+        const [p,label,kind,,heading]=item;
+        if (heading) section=heading;
+        // 引文是校勘对象，不作为自动拟写素材。长表采用行标题，避免同名「记述」串行。
+        if (kind!=='a' || p.includes('.historicalSources.') ||
+          (val(p)!==undefined && typeof val(p)!=='string') || agent.isBlocked(p)) return [];
+        const option=[...item,title];
+        if (section) option[1]=section+' · '+label;
+        return [option];
+      });
+    });
+  }
+  // 案侧常驻的是条目关系与卷内状态。拟文单独一页，关合侧栏也保留编辑中的文字。
+  let deskTab='record', deskRows=[], reverseRows=[], recordTicket=null, openingTicket=null;
+  let deskSerial=0, queuedDesk;
+  const structure=new WeakMap();
+  const inRegister = () => !(m===4&&section&&currentAdmin()?.parent) && !!listPath() && !!registry.sectionAt(sc(),listPath()) && !!records()[r] && typeof records()[r]==='object' && !Array.isArray(records()[r]);
+  const labelCount=(n,label)=>Number(n||0).toLocaleString('zh-CN')+' '+label;
+  const byClock=(value,day=false)=>{
+    if (!value) return '';
+    const date=new Date(value);
+    return Number.isFinite(date.getTime()) ? (day ? date.toLocaleDateString('zh-CN')+' ' : '')+
+      date.toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit'}) : '';
+  };
+  function startSummary(book) {
+    try {
+      const result=window.TM.StartContracts.inspect(book);
+      const choices=(result.profiles || []).filter(item=>item.enabled!==false && item.valid!==false && item.summary);
+      const summary=choices.length===1 ? choices[0].summary : null;
+      return {summary,total:choices.length,legacy:result.mode==='legacy',
+        issue:result.errors?.[0]?.message || (!choices.length ? '没有能唯一识别的开局人选。' : '')};
+    } catch (_) { return {issue:'原卷的开局结构较特殊，请在专业表单核对。'}; }
+  }
+  function openingName(book) {
+    const {summary,total,legacy,issue}=startSummary(book);
+    if (issue) return book.map?.source==='scenario-editor-reset-starter' && !Object.hasOwn(book,'nativeStart') && !book.playerInfo?.characterName && !book.playerInfo?.characterId ? '尚未指定开局人选' : locale.validation(issue);
+    return summary ? [summary.characterName,summary.factionName].filter(Boolean).join(' · ') :
+      total ? total+' 个开局方案' : legacy ? '开局人选待核对' : '尚未指定';
+  }
+  function dateOf(book) {
+    const gs=book.gameSettings || {}, year=gs.startYear ?? book.startYear;
+    return [year ? year+' 年' : '', gs.startMonth ? gs.startMonth+' 月' : '',
+      gs.startDay ? gs.startDay+' 日' : ''].filter(Boolean).join(' ') || '纪年未定';
+  }
+  function deskHeader() {
+    if(folio && folioDesk && deskTab==='review') return folio.deskHeader({E,btn,demo:offline,title:shortName(sc()),native:adviserPage==='full',
+      exitLabel:m===0&&folioHome?'回卷首':registerView()&&faceShown()?'回名册':'回编辑'});
+    const tab=(act,label,k,on)=>btn(act,label,k,on?'deskActive':'','aria-pressed="'+on+'"');
+    const active=agentDesk.active();
+    const cue=pending && !pending.partial?'待核对':active==='执行中'?'执行中':active==='有待审稿'?'待核对':'';
+    return '<div class="deskHead">'+tab('showAI','国师'+(cue?' · '+cue:''),'fan',deskTab==='review')+
+      tab('showDesk',inRegister()?'条目':'卷览','inspect',deskTab==='record')+
+      mini('fold','收起案侧','side')+'</div>';
+  }
+  function deskSection(label,total) {
+    return '<h3 class="deskLegend">'+E(label)+(Number.isFinite(total)?'<small>'+total+'</small>':'')+'</h3>';
+  }
+  function deskLine(act,label,subject,warning=false) {
+    return btn(act,'<small>'+E(label)+'</small><b>'+E(subject)+'</b>'+icon('right'),'','deskLine'+(warning?' warned':''),
+      'title="'+E(label+' · '+subject)+'"');
+  }
+  function deskCounts() {
+    return '<div class="deskCounts">'+[['characters','人物',1],['factions','势力',2],['officeTree','官署',3],['military.initialTroops','军队',6]]
+      .map(([k,label,id])=>btn('chapter:'+id,'<b>'+recordsOf(k).toLocaleString('zh-CN')+'</b><small>'+label+'</small>','','')).join('')+'</div>';
+  }
+  function deskOverview() {
+    const summary=openingName(sc());
+    const head='<div class="deskBook"><div>'+tag(sealName())+
+      '<h3>'+E(shortName(sc()))+'</h3></div><p>'+E(dateOf(sc()))+'</p></div>';
+    const empty=!!group()[3] && !inRegister();
+    const next=empty ? deskSection('新卷起笔')+
+      deskLine('register:1','人物',recordsOf('characters')?'查看人物簿':'先录入人物')+
+      deskLine('register:2','势力',recordsOf('factions')?'查看势力谱':'设立势力')+
+      deskLine('openIdentity','开局','核对开局身份') :
+      m===0 ? deskSection('开局资料')+deskLine('preview','人选',summary)+
+      deskLine('openIdentity','设置',str('playerInfo.playerRole') || str('role') || '查看开局身份') :
+      deskSection('本章分目',groups().length)+groups().map(([title,rows],i)=>
+        deskLine('deskJump:'+i,i===t?'当前':String(i+1).padStart(2,'0'),title+' · '+fieldMetrics(rows))).join('');
+    return head+deskCounts()+next+deskSection('卷内工具')+
+      deskLine('map','舆图',recordsOf('map.regions')||recordsOf('mapData.regions') ?
+        labelCount(recordsOf('map.regions')||recordsOf('mapData.regions'),'地块'):'查看地图绑定')+
+      deskLine('changes','校样','查看本次改动')+deskLine('auditRefs','核对','全卷关联');
+  }
+  function relatedChoices() {
+    if (!inRegister()) return [];
+    // 只在发起条目能明确充当目标角色时，给出可更换的单项预选。绝不从势力推断首领兼任统帅。
+    const rows=listPath()==='factions'?
+      [['characters','faction','人物'],['military.initialTroops','faction','军队'],['officeTree','faction','官署']]:
+      listPath()==='characters'?
+      [['military.initialTroops','commander','统军'],['items','owner','物品'],['events','linkedChars','事件']]:[];
+    return rows.filter(([path])=>Array.isArray(val(path)));
+  }
+  function relatedButtons() {
+    const rows=relatedChoices();
+    return rows.length?'<div class="relatedAdd" aria-label="关联新建"><small>关联新建</small>'+
+      rows.map(([path,key,name],i)=>btn('related:'+i,E(name),'plus','','title="新增'+
+        E(enroll.caption(path))+'，带入'+E(fullName())+'，可改选"')).join('')+'</div>':'';
+  }
+  function deskTools(ticket) {
+    const model=registry.model(ticket);
+    return '<div class="entryTools">'+
+      (model ? btn('duplicate','复制为新条','copy','outline') : btn('add','新增条目','plus','outline'))+
+      btn('remove','删除…','trash','quietDanger')+'</div>';
+  }
+  function renderDesk() {
+    const serial=++deskSerial, record=inRegister(), prior=$('#adviser .deskScroll');
+    const target=record?base():'chapter:'+m;
+    const before=prior?.dataset?.owner===target ? prior.scrollTop : 0;
+    const ticket=record ? registry.target(listPath(),r) : null;
+    deskRows=record ? registry.outgoing(sc(),m,r,section) : [];
+    reverseRows=[];
+    $('#adviser').innerHTML=deskHeader()+'<div class="deskScroll" data-owner="'+E(target)+'">'+(record ?
+      '<div class="deskEntry"><small>'+E(bucketName())+' · 第 '+(r+1)+' / '+records().length+' 条</small>'+
+      '<h3 id="deskName">'+E(fullName())+'</h3></div>'+deskTools(ticket)+relatedButtons()+
+      deskSection('本条关联',deskRows.length)+(deskRows.slice(0,4).map((x,i)=>deskLine('outgoing:'+i,x.label,x.title,x.warning)).join('') ||
+        '<p class="deskEmpty">没有已选的跨表对象。</p>')+
+      (deskRows.length>4 ? btn('moreLinks','另有 '+(deskRows.length-4)+' 项，查看全部','down','deskMore'):'')+
+      '<div id="deskReferences">'+deskSection('何处引用')+'<p class="deskEmpty">正在核对卷内条目…</p></div>'+
+      (scalar(ticket.row.id) ? '<details class="deskId"><summary>条目编号</summary><code>'+E(ticket.row.id)+'</code></details>' : '') :
+      deskOverview())+'</div><div class="deskFoot">'+
+      btn('preview','试读开篇','book','outline')+btn('status','存卷详情','save','outline')+'</div>';
+    const scroll=$('#adviser .deskScroll');
+    if (scroll) scroll.scrollTop=before;
+    if (!ticket) return;
+    // 避免每次打字都扫描整卷。抽屉收起时只呈现眼前的正文，打开时再读反向目录。
+    if (innerWidth<=1140 && sheet.dataset.open!=='ai' || folded) return;
+    setTimeout(()=>{
+      if (serial!==deskSerial || deskTab!=='record' || !active || !adapter.isLeaseCurrent(ticket.lease,true)) return;
+      const box=$('#deskReferences');
+      if (!box) return;
+      try {
+        reverseRows=registry.incoming(sc(),ticket.path,ticket.r);
+        box.innerHTML=deskSection('何处引用',reverseRows.length)+(reverseRows.slice(0,4).map((item,i)=>
+          deskLine('incoming:'+i,item.label,item.title,!!item.warning)).join('') ||
+          '<p class="deskEmpty">尚无其他条目在可编辑字段中引用本条。</p>')+
+          (reverseRows.length>4 ? btn('allRefs','查看全部引用','down','deskMore') : '');
+      } catch (_) { box.innerHTML=deskSection('何处引用')+'<p class="deskEmpty">有特殊字段，请用专业编辑核对。</p>'; }
+    },80);
+  }
+  function queueDesk() {
+    clearTimeout(queuedDesk);
+    queuedDesk=setTimeout(()=>{
+      if (active && deskTab==='record' && !busy && !changedControl && !modal.open && !$('#adviser').contains?.(root.activeElement))
+        renderDesk();
+    },175);
+  }
+  function openDesk(tab) {
+    let wasDrawer=sheet.dataset.open==='ai';
+    if(folio && tab==='review') {shut();wasDrawer=false;folioDesk=true;}
+    else if(folioDesk) clearDesk();
+    deskTab=tab; folded=false; sheet.classList.remove('folded');layoutMode();
+    if (tab==='review' && pending && adviserPage==='task') adviserPage='review';
+    if (innerWidth<=1140 && !wasDrawer && !folioDesk) showPanel('ai');
+    renderAI();
+    const first=tab==='review' && !pending && !matchMedia('(pointer: coarse)').matches && $('#instructions');
+    (first || $('#flCounselTitle') || $('#adviser .deskActive'))?.focus({preventScroll:true});
+  }
+  // 同一势力常被数百条目引用。只展开当前一页，不缓存整卷或把筛选序号当作真实下标。
+  let inspector=null;
+  function moreLinks(reverse,previous={}) {
+    if (!inRegister()) return;
+    const current=registry.target(listPath(),r);
+    const source=reverse ? registry.incoming(sc(),current.path,r,true) : registry.outgoing(sc(),m,r,section);
+    const rows=source.map((row,i)=>{
+      const target=reverse ? row : row.dest || row.focus, chapter=target.m;
+      const path=(target.base || (target.path||'').replace(/\.name$/,''));
+      const owner=path && /\.\d+$/.test(path) ? val(path) : null;
+      const sub=[owner?.faction, owner?.title, owner?.id].map(scalar).filter(Boolean);
+      const level=dict[chapter]?.[0] || '其他';
+      const detail=[...new Set([level,...sub,row.warning?'待核对':''])].filter(v=>v && v!==row.title && v!==fullName()).join(' · ');
+      const words=[row.label,row.title,detail,row.path,owner?.zi,owner?.haoName].map(scalar).join(' ').toLowerCase();
+      return {i,row,chapter,words,detail};
+    });
+    const chapters=[...new Set(rows.map(row=>row.chapter))].sort((a,b)=>a-b);
+    const choices=chapters.length>1 ? '<select id="refChapter" aria-label="按章目筛选"><option value="">全部章目</option>'+
+      chapters.map(ch=>'<option value="'+ch+'">'+E(dict[ch]?.[0])+'</option>').join('')+'</select>' : '';
+    const head=reverse?'何处引用':'本条关联';
+    const body='<div class="refSource"><b>'+E(fullName())+'</b><small id="refCount" role="status"></small></div>'+
+      (rows.length ? '<div class="linkTools"><label class="finder">'+icon('search')+
+        '<input autofocus id="refFind" type="search" placeholder="查名称或编号" aria-label="查找条目、编号与字段" aria-controls="referenceRows"></label>'+
+        choices+'</div><div id="referenceRows"></div>' :
+        '<div class="linkBlank">'+(reverse?'未发现当前可编辑字段对本条的引用。':'还没有选定跨表对象。')+'</div>')+
+      '<div class="actions">'+btn('close','回到条目','undo','inkBtn')+'</div>';
+    dialog(head,body,'refDialog'+(rows.length?'':' empty'));
+    inspector={current,rows,reverse,limit:Math.max(40,Number(previous.limit)||40)};
+    if (!rows.length) return;
+    if ($('#refChapter') && chapters.some(ch=>String(ch)===previous.chapter)) $('#refChapter').value=previous.chapter;
+    $('#refFind').value=previous.query || '';
+    showReferences('open');
+    if (previous.path) {
+      const target=rows.find(({row})=>row.path===previous.path);
+      const button=target && $('#referenceRows [data-act="inspectRef:'+target.i+'"]');
+      $('#referenceRows').scrollTop=previous.top || 0;
+      if (button) { button.focus({preventScroll:true}); button.scrollIntoView({block:'nearest'}); }
+    }
+  }
+  function showReferences(mode) {
+    if (!inspector || !$('#refFind')) return;
+    const query=$('#refFind').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const chapter=$('#refChapter')?.value;
+    const selected=inspector.rows.filter(x=>(!chapter||String(x.chapter)===chapter) && query.every(word=>x.words.includes(word)));
+    const list=$('#referenceRows');
+    if (mode==='more') inspector.limit+=40;
+    else if (!mode) inspector.limit=40;
+    const last=Math.min(selected.length,inspector.limit);
+    $('#refCount').textContent=selected.length+' / '+inspector.rows.length+' 项';
+    list.innerHTML=selected.slice(0,last).map(({row,i,detail})=>btn('inspectRef:'+i,
+      '<b>'+E(row.title)+'</b><em>'+E(row.label)+'</em>'+icon('right')+
+        (detail?'<small>'+E(detail)+'</small>':''),
+      '','finderRow'+(row.warning?' uncertain':''))).join('')+
+      (last<selected.length ? btn('refMore','继续查看 · 余 '+(selected.length-last)+' 项','down','linkMore'):'') ||
+      '<div class="linkBlank">没有匹配的条目。'+btn('refReset','清除筛选','','inkBtn')+'</div>';
+    if (mode==='more') $$('#referenceRows .finderRow')[inspector.limit-40]?.focus();
+    else list.scrollTop=0;
+  }
+  function inspectReference(i) {
+    if (!inspector) return;
+    const {current,rows,reverse,limit}=inspector;
+    scrollDoc.requireCurrent(current.lease);
+    const row=rows[i]?.row;
+    if (!row || current.path!==listPath() || current.r!==r || current.row!==entry()) throw Error('条目已变化，请重新核对。');
+    const previous={reverse,limit,path:row.path,query:$('#refFind').value,chapter:$('#refChapter')?.value,top:$('#referenceRows').scrollTop};
+    inspectBinding(reverse ? row : row.dest || row.focus,reverse ? base()+'.name' : row.path,previous);
+  }
+  function jumpLink(reverse,i) {
+    const row=(reverse ? reverseRows : deskRows)[i];
+    if (!row) throw Error('条目已变化，请重新查看。');
+    if (reverse || row.dest) inspectBinding(reverse ? row : row.dest,reverse ? base()+'.name' : row.path);
+    else locate(row.focus);
+  }
+  function recordMenu() {
+    if (!inRegister()) return previewPage();
+    const ticket=registry.target(listPath(),r);
+    reverseRows=registry.incoming(sc(),ticket.path,r);
+    deskRows=registry.outgoing(sc(),m,r,section);
+    dialog('条目操作','<div class="registerName"><small>'+E(bucketName())+' · 第 '+(r+1)+' 条</small><h3>'+E(ticket.title)+'</h3></div>'+
+      '<div class="actions">'+btn('add','新增同类','plus','inkBtn')+
+      (registry.model(ticket)?btn('duplicate','复制为新条','copy','inkBtn'):'')+btn('remove','删除…','trash','inkBtn danger')+'</div>'+
+      relatedButtons()+'<div class="entryLinks">'+btn('moreLinks','本条关联 · '+deskRows.length,'side','inkBtn')+
+      btn('allRefs','何处引用 · '+reverseRows.length,'pin','inkBtn')+'</div>'+
+      (scalar(ticket.row.id)?'<p class="note mono">编号：'+E(ticket.row.id)+'</p>':'')+
+      '<p class="note">删除前会再检查开局、地图和其他编号。不会连带移除别的条目。</p>');
+  }
+  function copyEntry() {
+    const ticket=registry.target(listPath(),r), spec=registry.model(ticket);
+    if (!spec) return toast('这类条目请从新增入口填写。','warn');
+    const prefix=ticket.title.slice(0,78)+' · 副本', existing=new Set(records().map(x=>x?.name));
+    let name=prefix, n=2;
+    while (existing.has(name)) name=prefix+' '+n++;
+    recordTicket=ticket;
+    dialog('复制为新条目','<p>以「'+E(ticket.title)+'」为底稿，另起一个编号。</p>'+
+      '<label class="field">新名称<input id="duplicateName" value="'+E(name)+'" autofocus maxlength="90" required></label>'+
+      '<p class="note">'+(spec.values.length ? '带入：'+E(spec.values.map(x=>x.label).join('、'))+'。' : '使用本类条目的初始值。')+'</p>'+
+      (spec.prose.length ? '<label class="copyProse"><input id="copyProse" type="checkbox">同时复制'+E(spec.prose.map(x=>x.label).join('、'))+'</label>' : '')+
+      '<p>只带入上面列出的内容。人物归属、任职、名册、下属条目与扩展数据不复制，原条目不变。</p>'+
+      '<div class="actions">'+btn('close','取消','','inkBtn')+btn('copyConfirm','创建副本','copy','vermilion')+'</div>');
+    $('#duplicateName')?.select?.();
+  }
+  function focusRecord(ticket,index) {
+    positions.delete(ticket.m);trail.length=0;
+    const match=fields.buckets(sc(),ticket.m).findIndex(([key])=>key===ticket.path);
+    const slot=match>=0 ? match : 0;
+    const length=match>=0 ? (val(ticket.path)?.length || 0) : 0;
+    close(); shut();
+    if(dict[ticket.m]?.[3])folioPerson='detail';
+    setPosition(ticket.m,Math.max(0,Math.min(index,length-1)),0,slot);
+    render();
+    (nodeFor(base()+'.name') || $('#work')).focus({preventScroll:true});
+  }
+  function trackRecord(path,before,after) {
+    const ticket=registry.sectionAt(sc(),path) || {m,path,section};
+    const mutation=state.undoStack[0];
+    if (mutation) structure.set(mutation,{...ticket,before,after});
+  }
+  function finishCopy() {
+    if (!recordTicket) return;
+    const ticket=recordTicket;
+    const item=registry.duplicate(ticket,$('#duplicateName').value,$('#copyProse')?.checked);
+    const next=val(ticket.path).length-1;
+    trackRecord(ticket.path,ticket.r,next);
+    focusRecord(ticket,next);
+    toast('已创建「'+item.name+'」，可继续补齐关联。');
+  }
+  function draftAtRisk(path,index) {
+    const paths=[...drafts.keys(),...instructions.keys()];
+    if (pending && !pending.partial) paths.push(pending.plan.path);
+    return paths.find(key=>key.startsWith(path+'.') && Number(key.slice(path.length+1).split('.')[0])>=index);
+  }
+  function protectDraft(path,index) {
+    const conflict=draftAtRisk(path,index);
+    if (!conflict) return true;
+    const ticket=registry.sectionAt(sc(),path);
+    const focus={...ticket,r:Number(conflict.slice(path.length+1).split('.')[0]),t:0,path:conflict};
+    dialog('此操作会移动待审文字','<p>请先处理「'+E(rowTitle(val(path)?.[focus.r],path))+'」的国师待审稿或自拟文字。可采纳、退回或清空输入后再试。</p>'+
+      '<div class="actions">'+btn('close','返回','','inkBtn')+btn('goDraft','查看拟稿','fan','vermilion')+'</div>');
+    draftFocus=focus;
+    return false;
+  }
+  let draftFocus;
+  function findDraft() {
+    if (!draftFocus) return;
+    const focus=draftFocus;
+    locate(focus);manual=focus.path;
+    openDesk('review');
+    if (drafts.has(focus.path)) {
+      adviserTab('task',false);openLiteral();
+    } else if (pending?.plan.path===focus.path) adviserTab('review');
+    else if (instructions.has(focus.path)) {adviserTab('task',false);$('#instructions')?.focus();}
+  }
+  function removeEntry() {
+    const ticket=registry.target(listPath(),r);
+    if (!protectDraft(ticket.path,r)) return;
+    if (ticket.root==='rigidHistoryEvents' || ticket.root==='timeline') {
+      return dialog('保留原卷节点','<p>此类节点可能由情节条件、分支或次序引用。请在专业编辑中核对。</p>'+
+        '<div class="actions">'+btn('close','取消','','inkBtn')+btn('classic','检查原结构','book','vermilion')+'</div>');
+    }
+    const report=registry.examine(ticket);
+    recordTicket=ticket;
+    reverseRows=report.refs;
+    const title='「'+E(ticket.title)+'」';
+    if (report.blocked) {
+      dialog('暂不能删除','<p>'+title+'仍被引用，或有不能自动判断的资料。请先逐项更正，再回来删除。</p>'+
+        (reverseRows.length ? '<h3>可定位的引用 · '+reverseRows.length+'</h3>'+
+          reverseRows.slice(0,30).map((hit,i)=>btn('incoming:'+i,'<b>'+E(hit.title)+'</b><small>'+E(dict[hit.m][0]+' · '+hit.label)+
+            (hit.warning?' · '+E(hit.warning):'')+'</small>','','finderRow')).join('') : '')+
+        (reverseRows.length>30 ? btn('allRefs','展开全部引用','down','inkBtn'):'')+
+        (report.caution.length ? '<h3>另需核对</h3>'+report.caution.map(x=>'<div class="checkLine"><b>'+E(x.label)+' · '+E(x.title)+'</b><small>'+E(locale.path(x.path,sc()))+'</small></div>').join(''):'')+
+        (report.extra ? '<p>另有 '+report.extra+' 处。请核对专业表单。</p>':'')+
+        '<div class="actions">'+btn('close','保留条目','','vermilion')+'</div>');
+      return;
+    }
+    dialog('确认删除此条？','<div class="deleteTitle">'+title+'</div><p>仅移除这条'+E(ticket.label)+'。未发现其他可识别的引用，史料原文和自定义规则仍需自行核对。</p>'+
+      '<p class="note">在当前编辑中可撤销。换卷或重载后不能再撤销。</p>'+
+      '<div class="actions">'+btn('close','保留条目','','inkBtn','autofocus')+
+      btn('removeConfirm','确认删除','trash','vermilion')+'</div>');
+  }
+  function finishRemoval() {
+    if (!recordTicket) return;
+    const ticket=recordTicket;
+    if (!protectDraft(ticket.path,ticket.r)) return;
+    registry.remove(ticket);
+    const next=Math.min(ticket.r,val(ticket.path).length-1);
+    trackRecord(ticket.path,ticket.r,next);
+    focusRecord(ticket,next);
+    toast('已删除「'+ticket.title+'」，可撤销。');
+  }
+  function restoreRevision(cmd) {
+    const undo=cmd==='undo', modification=(undo ? state.undoStack : state.redoStack)[0];
+    const added=additions.get(modification);
+    if (undo && added) for (const path of [].concat(added)) {
+      if (!protectDraft(path,Math.max(0,recordsOf(path)-1))) return;
+    }
+    const item=structure.get(modification);
+    if (item) {
+      const from=val(item.path)?.length, to=at(undo ? modification.before : modification.after,item.path)?.length || 0;
+      if (from>to && !protectDraft(item.path,Math.min(item.before,item.after,to))) return;
+    }
+    reviewNote='';
+    if (undo) app.undoEdit(); else app.redoEdit();
+    if (item) {
+      focusRecord(item,undo ? item.before : item.after);
+      toast((undo?'已撤销':'已重做')+' · '+locale.revision(modification.label || modification.detail || bucketName()+'调整'));
+    } else if (modal.open) revisions();
+  }
+  function reviewIdentity(edits,label,lease,path) {
+    scrollDoc.requireCurrent(lease);
+    const before=sc(), after={...before,characters:[...(before.characters || [])],playerInfo:{...before.playerInfo}};
+    for (const edit of edits) {
+      const [group,key,detail]=edit.path.split('.');
+      if (group==='playerInfo') after.playerInfo[key]=edit.to;
+      else if (group==='characters' && detail==='isPlayer') after.characters[key]={...after.characters[key],isPlayer:edit.to};
+      else throw Error('开局选项包含不应修改的字段。');
+    }
+    const result=startSummary(after);
+    const actor=after.characters.find(c=>c?.id && c.id===after.playerInfo.characterId);
+    const apart=actor?.factionId && after.playerInfo.factionId && actor.factionId!==after.playerInfo.factionId;
+    openingTicket={edits,label,lease,path};
+    picker.clear();
+    dialog('核对开局身份','<div class="compare"><section><small>原开局</small><h3>'+E(openingName(before))+'</h3></section>'+
+      '<section><small>改选后</small><h3>'+E(openingName(after))+'</h3></section></div>'+
+      (edits.some(x=>x.path.endsWith('.isPlayer')) ? '<p>同时移交人物簿中的唯一主角标记。</p>' : '')+
+      edits.filter(x=>x.path.endsWith('Name') && x.from).map(x=>'<p>原称「'+E(x.from)+'」改为「'+E(x.to)+'」。</p>').join('')+
+      (apart ? '<p>所选势力与「'+E(actor.name)+'」的归属不同。开局采用所选势力，人物档案归属不变。</p>' : '')+
+      '<p class="note">不移交官职、君主头衔或军权。势力与身份称谓仍须单独核对。'+
+      (result.issue ? '仍有开局信息待补，可继续编辑。':'')+'</p>'+
+      '<div class="actions">'+btn('close','取消','','inkBtn')+btn('confirmIdentity','确认改选','check','vermilion')+'</div>');
+  }
+  function confirmIdentity() {
+    if (!openingTicket) return;
+    const {edits,label,lease,path}=openingTicket;
+    openingTicket=null;
+    commitChoice(edits,label,lease,path,true);
+  }
+  function openIdentity() {
+    const i=fields.groups(sc(),0,'',0).findIndex(([label])=>label==='开局身份');
+    if (i<0) return previewPage();
+    locate({m:0,r:0,t:i,section:0});
+  }
+  function previewPage() {
+    const data=sc(), result=startSummary(data);
+    reader.open('<div class="readCover"><small>'+E(dateOf(data))+'</small><h3>'+E(titleOf(data))+'</h3></div>'+
+      '<div class="readData"><div><small>'+E(result.legacy?'单主角入口':'开局方案')+'</small><b>'+E(openingName(data))+'</b></div>'+
+      (result.legacy && fields.groups(data,0,'',0).some(([name])=>name==='开局身份') ?
+        btn('openIdentity','核对身份','man','inkBtn') : '')+'</div>');
+  }
+  let difference=null;
+  function changesPage(previous={}) {
+    const roots=app.buildScenarioDiff();
+    const report=window.TM.ScrollChanges.collect(state.original,state.historyCheckpoint || sc(),roots);
+    const rows=report.rows, chapters=[...new Set(rows.map(r=>r.m))].sort((a,b)=>a-b);
+    const base=state.currentProjectId?'相对已保存的修订 '+E(state.workbenchRoot?.revision || ''):'相对开卷时的底稿';
+    const options=chapters.length>1 ? '<select id="changeSection" aria-label="按章目筛选"><option value="">全部章目</option>'+
+      chapters.map(m=>'<option value="'+m+'">'+E(dict[m]?.[0] || '其他资料')+'</option>').join('')+'</select>' : '';
+    dialog('本次改动','<p class="changeLead">'+base+(roots.length?'，涉及 '+roots.length+' 组资料。':'，正文没有变化。')+
+      (roots.some(x=>['map','mapData'].includes(x.key))?' 地图不展开坐标。':'')+
+      (report.truncated?' 改动较多，仅展示部分条目。':'')+'</p>'+
+      (rows.length?'<div class="linkTools"><label class="finder">'+icon('search')+
+        '<input type="search" id="changeFind" placeholder="查改动" aria-label="检索本次改动" aria-controls="changeRows" value="'+
+        E(previous.query||'')+'"></label>'+options+'</div><div id="changeCount" aria-live="polite"></div>'+
+        '<div id="changeRows" role="list" aria-label="相对底稿的变动"></div>' :
+        '<div class="changeEmpty">'+icon('check')+'<p>新增、移除或改写正文后，可在这里逐项查看。<br>拟稿要先采纳，才会计入改动。</p></div>')+
+      '<div class="actions">'+btn('review','修订记录','undo','inkBtn')+btn('close','回到编辑','','vermilion')+'</div>','changeDialog');
+    if (!rows.length) return;
+    difference={rows,lease:adapter.captureLease(),limit:previous.limit||40};
+    if (options && chapters.some(m=>String(m)===previous.section)) $('#changeSection').value=previous.section;
+    showChanges('resume');
+    $('#changeRows').scrollTop=previous.top||0;
+    if (previous.path) {
+      const k=rows.findIndex(row=>row.path===previous.path&&row.hit);
+      $('#changeRows [data-act="changeGo:'+k+'"]')?.focus({preventScroll:true});
+    } else if (!window.matchMedia?.('(pointer: coarse)').matches) $('#changeFind').focus();
+  }
+  function showChanges(mode) {
+    const list=difference;
+    if (!list || !$('#changeRows')) return;
+    if (mode==='more') list.limit+=40;
+    else if (mode!=='resume') list.limit=40;
+    const terms=$('#changeFind').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const section=$('#changeSection')?.value || '';
+    const names={add:'新增',delete:'移除',edit:'修改',summary:'整组'};
+    const matches=list.rows.map((row,i)=>({row,i})).filter(({row})=>
+      (!section||section===String(row.m))&&terms.every(term=>
+        [row.path,row.title,row.table,row.label,names[row.kind],row.prior,row.next,dict[row.m]?.[0]].join(' ').toLowerCase().includes(term)));
+    $('#changeCount').textContent=matches.length+' / '+list.rows.length+' 项 · 带箭头的改动可回到原处';
+    const was=$('#changeRows').scrollTop;
+    $('#changeRows').innerHTML=matches.slice(0,list.limit).map(({row,i})=>{
+      const {kind,table,title,label,detail,hit}=row;
+      const name=[title,label].filter((v,n,all)=>n===all.indexOf(v)).join(' · ');
+      const region=dict[row.m]?.[0] || '其他';
+      const origin=table!==region && title!==table ? region+' / '+table : region;
+      const heading='<span class="changeHead"><small class="changeKind '+kind+'">'+names[kind]+'</small>'+
+        '<b>'+E(name)+'</b><small>'+E(origin)+'</small>'+(hit?icon('right'):'')+'</span>';
+      const changes=(kind==='add'?'':'<span class="changeLine"><small>原</small><span>'+E(row.prior)+'</span></span>')+
+        (kind==='delete'?'':'<span class="changeLine now"><small>现</small><span>'+E(row.next)+'</span></span>')+
+        (detail?'<small class="changeDetail">'+E(detail)+'</small>':'');
+      return '<div role="listitem">'+(hit?btn('changeGo:'+i,heading+changes,'','changeRow finderRow','title="回到 '+E(name)+'"'):
+        '<div class="changeRow">'+heading+changes+'</div>')+'</div>';
+    }).join('')+(matches.length>list.limit?btn('changeMore','再看 '+Math.min(40,matches.length-list.limit)+' 项','down','linkMore'):'') ||
+      '<div class="linkBlank">没有符合条件的改动。'+btn('changeReset','清除筛选','','inkBtn')+'</div>';
+    $('#changeRows').scrollTop=mode==='more'?was:0;
+    if (mode==='more') $$('#changeRows [role=listitem]')[list.limit-40]?.scrollIntoView({block:'start'});
+  }
+  function inspectChange(i) {
+    if (!difference) return;
+    scrollDoc.requireCurrent(difference.lease);
+    const row=difference.rows[i];
+    if (!row?.hit) return;
+    trail.push({doc,m,label:'改动清单',changes:{path:row.path,query:$('#changeFind').value,
+      section:$('#changeSection')?.value,top:$('#changeRows').scrollTop,limit:difference.limit}});
+    if (trail.length>8) trail.shift();
+    locate(row.hit);
+  }
+  const canArchive=()=>/^https?:$/.test(location.protocol) && window.TM.ProjectAssets?.archiveIndex &&
+    !window.TM.fileExport?.isNative?.() && !window.tianming;
+  function recoveryPage() {
+    const clean=!hasDraft() && !saveProblem && !['saving','error'].includes(auto.mode);
+    const instructions=clean?'这里只下载已入库的剧本。先选卷、核对实际修订，再下载原生 JSON。':
+      '备份页不含这里未入库的正文、待审稿和输入。先在这里保存或导出，再离开。';
+    dialog('轻量备份','<div class="supportLead"><small class="supportKicker">工坊 · 备份通道</small><h3>'+
+      (clean?'下载已入库的存卷':'先留住当前稿')+'</h3><p>'+instructions+'</p></div>'+
+      '<div class="supportBlock"><h3><i>览</i> 离开前须知</h3>'+
+      (clean?'<p>前往备份页会离开工坊，撤销记录不随之保留。内存紧张时，可先关闭工坊，再单独打开这个地址。</p>':
+        '<p>导出当前稿仅包含已确认的正文。未采纳的拟文和案侧输入不会写入文件。</p>')+
+      (clean?'<details><summary>查看本机备份页地址</summary><code class="archiveAddress">'+E(new URL('../scroll-backup.html',location.href).href)+'</code></details>':'')+'</div>'+
+      '<div class="actions">'+btn('close','返回编辑','','inkBtn')+
+      (clean?btn('goArchive','前往备份页','out','vermilion'):btn('export','导出当前稿','out','vermilion'))+'</div>','supportTransfer');
+  }
+  function statusPage() {
+    const item=state.projectLibrary.find(x=>x.id===state.currentProjectId);
+    const receipt=item ? (item.name+' · 修订 '+(state.workbenchRoot?.revision || item.revision)) :
+      state.currentProjectId ? '已入案卷库 · 修订 '+(state.workbenchRoot?.revision || '') : '尚未入库';
+    const info=auto.mode==='saved' ? '浏览器已保存临时恢复点。' :
+      auto.mode==='saving' ? '正在写入，暂勿关页。' : auto.mode==='error' || auto.mode==='separate' ?
+        auto.message : '本次还没有新恢复点。';
+    const activeDraft=agentDesk.pending() || drafts.size || instructions.size || adviserMaterials.length || pending && !pending.partial;
+    dialog('存卷详情','<div class="supportLead"><small class="supportKicker">工坊 · 存卷流水</small><h3>'+E(titleOf(sc()))+'</h3><p>'+E(summary())+'</p></div>'+
+      '<ol class="supportTimeline"><li class="statusRow"><h3><i>一</i> 自动草稿</h3><small>'+E(byClock(auto.at))+'</small><p>'+E(info)+' 同一入口只有一个自动草稿，换卷会替换它。</p></li>'+
+      '<li class="statusRow"><h3><i>二</i> 本机案卷库</h3><small>'+E(byClock(item?.updatedAt,true))+'</small><p>'+E(receipt)+
+      (state.dirty && item?'。还有未入库的修改。':'')+'</p></li>'+
+      '<li class="statusRow"><h3><i>三</i> 导出备份</h3><p>下载一份可跨设备导入的剧本文件。请在浏览器的下载列表中核对。</p>'+
+      (canArchive()?btn('archive','轻量备份已入库的剧本','out','archiveLink'):'')+'</li></ol>'+
+      (activeDraft ? '<p class="issue">案侧待审稿、自拟文字与临时材料只在本页保留，未采纳内容不会写入案卷。</p>' : '')+
+      '<div class="actions">'+btn('switch','选卷','book','inkBtn')+btn('saveCopy','另存','copy','inkBtn')+
+      btn('export','导出','out','inkBtn')+btn('save','保存','save','vermilion')+'</div>','supportTransfer');
+  }
+  // 要求和正文分开保存。它们只留在这一卷、这一个页面；换人、换卷不能串稿。
+  const instructions=new Map(), askPlans=new Set(), taskLog=[];
+  // 正式工程没有此包内示范。仅离线包装器可显式提供预录响应，绝不据此判定在线模型可用。
+  const rehearsal=offline && window.TM.ScrollRehearsal?.isDemo?window.TM.ScrollRehearsal:null;
+  const canRehearse=()=>!!rehearsal && !pending && rehearsal.empty(sc()) && !agentDesk.pending();
+  const agentDesk=window.TM.ScrollAgentDock.create({host,root,sheet,btn,icon,E,offline,
+    onSent(key,text){
+      if (instructions.get(key)===text) {instructions.delete(key);askPlans.delete(key);}
+      logTask('整卷委托','已交给完整国师，详见会话。',text);
+    },onReveal:revealAgent,
+  });
+  function revealAgent(path) {
+    if (!active || busy || modal.open || !flush()) return false;
+    const parts=String(path).split(/[.\[\]]+/).filter(Boolean);
+    if (!parts.length || !parts.every(fields.safePart)) return false;
+    const full=parts.join('.');
+    for (const i of [1,2,3,4,6,7]) {
+      const paths=fields.buckets(sc(),i);
+      const j=paths.findIndex(([base])=>base && (full===base||full.startsWith(base+'.')));
+      if (j<0) continue;
+      const base=paths[j][0],index=parts[base.split('.').length];
+      if (index!==undefined && !/^\d+$/.test(index)) return false;
+      const row=Number(index||0);
+      if (!val(base)?.[row]) return false;
+      locate({m:i,section:j,r:row,t:0,path:full});
+      return true;
+    }
+    for (const i of [0,5,8]) {
+      const groups=fields.groups(sc(),i,'',0);
+      if (!groups.some(([,items])=>items.some(([p])=>p===full))) continue;
+      locate({m:i,section:0,r:0,t:0,path:full});return true;
+    }
+    return false;
+  }
+  function openAgent(settings,confirm=false,sample=false,plan=false) {
+    const text=instructions.get(taskKey())||'';
+    if (offline) {
+      if (rehearsal && settings==='ledger' && agentDesk.mounted()) return agentDesk.present(deskHeader(),settings);
+      if (!rehearsal || !sample || settings || !confirm) return;
+      if (!canRehearse() || rehearsal.exercise!==text || text!==$('#instructions')?.value || adviserRoute!=='exercise' ||
+          !adviserDisclosure || !adapter.isLeaseCurrent(adviserDisclosure.lease,true))
+        return taskHint('这份示范需要一部空白剧本。已保留你的输入。');
+    } else if (confirm) {
+      const endpoint=modelConnection()?.endpoint;
+      if (!endpoint || endpoint.address!==adviserEndpoint?.address || endpoint.model!==adviserEndpoint?.model ||
+          adviserRoute!=='whole' || plan!==askPlans.has(taskKey()) || !agentDesk.fresh() || !adviserDisclosure || pending ||
+          !adapter.isLeaseCurrent(adviserDisclosure.lease,true) || !text.trim() || text!==$('#instructions')?.value)
+        return taskHint('委托、会话或连接有变化，请核对后再发。');
+    }
+    // 问策只在明确的“确认问策”下发出，不将尚未批准的计划默默带到普通改稿输入框。
+    const source=settings?null:{text:!plan&&askPlans.has(taskKey())?'':text,key:taskKey(),plan,confirm,lease:adapter.captureLease()};
+    if (modal.open) close();
+    if (sheet.dataset.open && sheet.dataset.open!=='ai') shut();
+    deskTab='review';folded=false;sheet.classList.remove('folded');
+    if(folio) {shut();folioDesk=true;layoutMode();}
+    else if (innerWidth<=1140 && sheet.dataset.open!=='ai') showPanel('ai');
+    adviserPage='full';
+    if (!agentDesk.present(deskHeader(),settings,source)) {
+      adviserPage='task';
+      if (offline) return taskHint('未能打开示范，原卷未改动。');
+      return classic(activePath(),settings==='settings'?'settings':true);
+    }
+  }
+  let adviserScope=offline?'local':'agent';
+  let adviserDisclosure=null,adviserRoute=null,adviserReceipt='',adviserEndpoint=null,adviserExample=null;
+  const taskKey=()=>manual || base() || 'chapter:'+m+':'+section;
+  function keepTask(text) {
+    if (text.trim()) instructions.set(taskKey(),text);
+    else instructions.delete(taskKey());
+  }
+  function logTask(caption,summary,text='') {
+    taskLog.unshift({caption,summary,text});
+    if (taskLog.length>12) taskLog.pop();
+  }
+  function modelConnection() {
+    if (offline) return null;
+    try {
+      const cfg=agent.loadEditorApiConfig(),url=new URL(cfg.url);
+      if (!cfg.key || !['https:','http:'].includes(url.protocol) || url.username || url.password) return null;
+      return {cfg,endpoint:{origin:url.origin,address:url.href,model:String(cfg.model||'默认模型')}};
+    } catch (_) { return null; }
+  }
+  function taskLinkExample() {
+    const label=({factions:'首领',parties:'领袖',classes:'代表','military.initialTroops':'统帅'})[listPath()];
+    if (!label || !records()[r]) return null;
+    const person=sc().characters?.find?.(p=>typeof p?.name==='string' && p.name && p.name.length<24)?.name;
+    return person?{label,person}:null;
+  }
+  function updateTaskBar(force=false) {
+    const area=$('#gsRun'), box=$('#instructions');
+    if (!area || !box) return;
+    const label=$('#target')?.selectedOptions[0]?.textContent;
+    // 自由交办始终经过原国师，不能用关键词将整卷任务截成一格拟文。
+    // 只有明确选择“本机”或“只拟当前段落”时才启用受限的原有路径。
+    const task=adviserScope==='agent'?{kind:box.value.trim()?'whole':'idle'}:
+      rehearsal && box.value===rehearsal.exercise?{kind:'exercise'}:window.TM.ScrollAdviser.parseTask(box.value,label);
+    const trial=$('#adviser .gsTrial');
+    if (trial) trial.hidden=task.kind!=='idle';
+    const prompt=$('#adviser .gsPrompt>.gsLabel');
+    if (offline && prompt) prompt.textContent=task.kind==='exercise'?'国师委托 · 预录示范':'本机改文或选人';
+    // 长委托先展示完整要求；仅长于可用高度时才让输入框内滚动。
+    if (box.clientWidth) {
+      box.style.height='auto';
+      const rows=Math.min(box.scrollHeight,Math.max(90,innerHeight*.28));
+      if (box.scrollHeight>box.clientHeight) box.style.height=rows+'px';
+    }
+    const examples=$('#adviser .gsExamples');
+    const plan=adviserScope==='agent' && askPlans.has(taskKey());
+    if (examples) {
+      examples.hidden=task.kind!=='idle';
+      const toggle=examples.querySelector('[data-act="adviserPreset:plan"]');
+      if (toggle) {
+        toggle.textContent=plan?'改用共审':'先拟计划';
+        toggle.setAttribute('aria-pressed',String(plan));
+        toggle.hidden=!plan && (!agentDesk.fresh() || !!pending);
+      }
+    }
+    const hint=plan?'只拟计划':adviserScope==='agent' || task.kind==='exercise'?'整卷交办':task.kind==='whole'?'整卷 · 多条目':task.kind==='batch'?'开卷文字':
+      task.kind==='bind'?[task.subject,task.field].filter(Boolean).join(' · '):task.kind==='atlas'?'舆图':'';
+    const scope=$('#gsTaskScope');
+    if (scope) {scope.hidden=!hint;scope.textContent=hint;}
+    if ($('#target')) $('#target').hidden=!!hint;
+    if (!force && task.kind===adviserRoute) return;
+    adviserRoute=task.kind;
+    if (!offline) adviserEndpoint=modelConnection()?.endpoint;
+    adviserDisclosure={lease:adapter.captureLease(),path:manual,from:manual?str(manual):'',name:fullName(),model:adviserEndpoint?.model};
+    area.innerHTML=window.TM.ScrollAdviser.runStrip({E,btn,kind:task.kind,plan,endpoint:adviserEndpoint,offline,scope:adviserScope,
+      from:manual?str(manual):'',hasText:!!manual,common:!pending && !offline && agentDesk.fresh()});
+  }
+  function taskHint(text) {
+    reviewNote=text;renderAI();
+    const pane=$('#adviser .gsScroll');
+    if (pane) pane.scrollTop=0;
+    $('#instructions')?.focus({preventScroll:true});
+  }
+  function taskPreset(kind) {
+    const box=$('#instructions');
+    if (!box) return;
+    if (kind==='plan' && !offline && adviserScope==='agent') {
+      const key=taskKey();
+      if (askPlans.has(key)) askPlans.delete(key);
+      else if (agentDesk.fresh() && !pending) askPlans.add(key);
+      else return taskHint('请先处理上一项委托；也可在「会话与权限」里选问策。');
+      updateTaskBar(true);box.focus();return;
+    }
+    const samples={check:'核对「'+fullName()+'」涉及的人物、势力和军队，列出失配的关联与修正建议，先不要改动。',
+      link:adviserExample?'任命'+adviserExample.person+'为'+adviserExample.label:'',
+      batch:'剧本概述改为：\n时代背景改为：',replace:'改为：',append:'追加：',polish:'不增补史实，保留原意和专名，把这段文字写得更简练。'};
+    const prefix=samples[kind];
+    if (!prefix) return;
+    if (box.value.trim()) {
+      if (!['replace','append'].includes(kind)) return toast('已保留输入，请先清空再用示例。');
+      box.value=prefix+box.value.replace(/^(?:改为|追加)[：:]\s*/u,'');
+    } else box.value=prefix;
+    keepTask(box.value);updateTaskBar();box.focus();
+    const at=kind==='batch'?box.value.indexOf('\n'):box.value.length;
+    box.setSelectionRange(at,at);
+  }
+  function batchProposal(task) {
+    if (m!==0) return taskHint('要改开卷文字，请先切到「剧本总览」。');
+    const seen=new Set(),items=[];
+    for (const line of task.lines) {
+      if (!line.value) return taskHint('请写明「'+line.label+'」的改后正文。');
+      if (seen.has(line.path)) return taskHint('同一段只能改一次，请合并「'+line.label+'」的要求。');
+      seen.add(line.path);
+      const from=val(line.path);
+      if (typeof from!=='string') return taskHint('本卷没有可改的「'+line.label+'」。');
+      const to=line.append && from.trim()?from.trimEnd()+'\n\n'+line.value:line.value;
+      if (to.length>window.TM.ScrollAdviser.MAX_TEXT) return taskHint('「'+line.label+'」太长，请分段处理。');
+      if (to!==from) items.push({label:line.label,path:line.path,from,to,selected:true});
+    }
+    if (!items.length) return taskHint('内容未变，不必修改。');
+    const path=items[0].path;
+    publishAdviserCandidate({items,path,m,r,t,section,name:fullName(),label:'开卷文字',
+      source:'batch',plan:{path,lease:adapter.captureLease()}});
+  }
+  function bindingProposal(task) {
+    if (!task.value) return taskHint('请补全'+task.field+'的名称。');
+    const wanted=({'势力':'所属势力','都城':'首都'})[task.field]||task.field;
+    if (task.subject && !['当前','本条','当前条目','这个势力','本势力','本军','这支军队'].includes(task.subject)) {
+      const [chapter,path]=({'首领':[2,'factions'],'统帅':[6,'military.initialTroops'],'领袖':[2,'parties'],'代表':[2,'classes']})[wanted]||[];
+      const rows=path&&val(path);
+      const hits=Array.isArray(rows)?rows.map((x,i)=>x?.name===task.subject?i:-1).filter(i=>i>=0):[];
+      if (hits.length!==1) return taskHint('「'+task.subject+'」没有唯一匹配的条目，请从章目核对。');
+      const target=fields.buckets(sc(),chapter).findIndex(([p])=>p===path);
+      if (target<0) return taskHint('未找到本卷中的对应章目。');
+      // 输入当前条目的任务不因定位至目标而被抹掉，退回时仍可继续编辑。
+      task.dest={m:chapter,section:target,r:hits[0],t:0,owner:path+'.'+hits[0]};
+    }
+    const dest=task.dest||{m,section,r,t,owner:base()};
+    const groupRows=task.dest?fields.groups(sc(),dest.m,dest.owner,dest.section):groups();
+    const rows=groupRows.flatMap(([,items])=>items).filter(([p,label])=>dest.owner && p.startsWith(dest.owner+'.') &&
+      (label===wanted || wanted==='首都' && ['都城','都城（原文）','国都'].includes(label)));
+    if (rows.length!==1) return taskHint('这一条中没有唯一的「'+task.field+'」，请打开对应条目选择。');
+    const [path,label]=rows[0],link=links.create(sc()).describe(path);
+    if (!link || link.multi || link.legacy || link.roster) return taskHint('这项关联请在正文中选择。');
+    const matches=link.table.byName.get(task.value)||[];
+    if (matches.length!==1) return taskHint(matches.length?'卷内有多条同名记录，请在正文中核对后选择。':
+      '未在'+link.label+'中找到「'+task.value+'」，请先补录。');
+    const person=matches[0], reason=links.unavailable(link,person);
+    if (reason) return taskHint(reason);
+    const old=links.lookup(link),edits=links.changes(sc(),link,person);
+    if (!edits.length) return taskHint('已是该项选择，无需改动。');
+    if (old.warning) return taskHint('原值未能唯一匹配，请在正文中核对后选择。');
+    if (!edits.every(e=>e.path.startsWith(dest.owner+'.'))) return taskHint('关联涉及其他条目，请在正文中确认。');
+    const lease=adapter.captureLease();
+    const originKey=taskKey(),instruction=instructions.get(originKey)||'';
+    if (dest.m!==m||dest.section!==section||dest.r!==r) {
+      positions.set(m,captureView());setPosition(dest.m,dest.r,dest.t,dest.section);render();
+    }
+    publishAdviserCandidate({name:fullName(),label,path,m,r,t,section,from:old.row?.title||'',to:person.title,
+      plan:{path,lease},source:'binding',edits,originKey,originInstruction:instruction});
+  }
+  function runTask() {
+    const box=$('#instructions');
+    if (!box || pending) return;
+    const label=$('#target')?.selectedOptions[0]?.textContent;
+    const task=window.TM.ScrollAdviser.parseTask(box.value,label);
+    if (task.kind==='tidy' || task.kind==='material') return requestLocal(task.kind==='material');
+    if (task.kind==='batch') return batchProposal(task);
+    if (task.kind==='invalidBatch') return taskHint('请每行指明一段，例如「剧本概述改为：新正文」。');
+    if (task.kind==='bind') return bindingProposal(task);
+    if (task.kind==='mismatch') return taskHint('当前指向「'+(label||'本条')+'」，请切到「'+task.field+'」再交办。');
+    if (!['replace','append'].includes(task.kind)) return taskHint(offline?
+      '离线包不能自由改写。用「改为：新正文」「追加：文字」，也可在势力或军队中交办「任命某人为首领／统帅」。':
+      '请先说明具体改动。');
+    const target=newAdviserTarget();
+    if (!target) return taskHint('当前没有可写的文字，请先选择有正文的条目。');
+    if (!task.value) return taskHint('请在冒号后写上要放入正文的内容。');
+    const to=task.kind==='append' && target.from.trim()?target.from.trimEnd()+'\n\n'+task.value:task.value;
+    if (to===target.from) return taskHint('与原文相同，无需改动。');
+    if (to.length>window.TM.ScrollAdviser.MAX_TEXT) return taskHint('正文将超过 16,000 字，请分段处理。');
+    publishAdviserCandidate({...target,plan:prepare(target.path,to),to,source:'command'});
+  }
+
+  function renderAI() {
+    if (adviserPage==='full' && (!offline || rehearsal) && deskTab==='review' && agentDesk.present(deskHeader())) return;
+    agentDesk.hide();
+    if (deskTab==='record') { renderDesk();return; }
+    deskSerial++;
+    const opts=candidates(), current=activePath();
+    const selected=opts.find(([p])=>p===manual)?.[0] || opts.find(([p])=>p===current)?.[0] || opts[0]?.[0];
+    chooseDraft(selected);
+    const q=pending, prior=$('#adviser .gsScroll');
+    const top=prior?.dataset.page===adviserPage ? prior.scrollTop : 0;
+    const elsewhere=q && (q.m!==m || q.r!==r || q.section!==section);
+    const stale=q && !adapter.isLeaseCurrent(q.plan.lease,true);
+    adviserEndpoint=modelConnection()?.endpoint;
+    adviserExample=taskLinkExample();
+    const advanced=!!prior?.querySelector('.gsAdvanced[open]') && prior.dataset.page===adviserPage;
+    $('#adviser').innerHTML=deskHeader()+window.TM.ScrollAdviser.render({
+      endpoint:adviserEndpoint,scope:adviserScope,folio:folioDesk,exercise:{available:canRehearse(),offer:!!rehearsal&&!pending&&!agentDesk.pending()&&m===0},native:agentDesk.active(),linkExample:adviserExample,history:taskLog,advanced,receipt:adviserReceipt,
+      instruction:instructions.get(taskKey())||'',dirty:state.dirty,
+      E,btn,icon,offline,q,stale,elsewhere,overview:m===0,page:adviserPage,note:reviewNote,name:fullName(),
+      options:opts,selected,textDraft,materials:adviserMaterials,chosen:adviserChosen,compact:adviserCompact,
+      undoLast:!!adviserLastMutation && state.undoStack[0]===adviserLastMutation
+    });
+    updateTaskBar(true);
+    $('#adviser .gsScroll').scrollTop=top;
+    if(folio && folioDesk) $('#adviser .gsScroll').insertAdjacentHTML('beforebegin',folio.localHeader({E,btn,icon,
+      demo:offline,name:shortName(sc())}));
+  }
+  function adviserTab(page,focus=true) {
+    if (!['task','review','materials'].includes(page)) return;
+    adviserPage=page;renderAI();
+    if (focus) (page==='task'?$('#instructions'):page==='materials'?$('[data-act="adviserAdd"]'):$('.gsProposal'))?.focus({preventScroll:true});
+  }
+  function newAdviserTarget() {
+    const path=$('#target')?.value, opt=candidates().find(([p])=>p===path);
+    return opt && {path,label:opt[1],name:fullName(),from:str(path),lease:adapter.captureLease(),m,r,t,section};
+  }
+  function publishAdviserCandidate(candidate) {
+    const fromTask=['command','binding','model','batch'].includes(candidate.source);
+    pending={...candidate,taskKey:candidate.originKey||taskKey(),instruction:fromTask?candidate.originInstruction??instructions.get(taskKey()):''};
+    adviserCompact=false;reviewNote='';
+    if (modal.open) close();
+    adviserTab('review',false);
+    $('#adviser .gsScroll').scrollTop=0;
+    $('.gsProposal')?.focus({preventScroll:true});
+  }
+  function propose() {
+    const target=newAdviserTarget();
+    if (!target || !textDraft.trim() || textDraft===target.from) return toast('请拟写不同于原文的内容。','error');
+    if (textDraft.length>window.TM.ScrollAdviser.MAX_TEXT) return toast('拟稿超过 16,000 字，请分段编辑。','error');
+    const candidate={...target,plan:prepare(target.path,textDraft),to:textDraft,source:'manual',
+      reason:'自拟全文替换。请核对前后差异，采纳前不会改动正文。'};
+    drafts.delete(target.path);chooseDraft(target.path);
+    publishAdviserCandidate(candidate);
+  }
+  function chooseDraft(p) {
+    manual=p || '';
+    textDraft=drafts.get(manual) || '';
+  }
+  function addAdviserMaterial() {
+    const {MAX_MATERIALS,MAX_MATERIAL_LENGTH}=window.TM.ScrollAdviser;
+    if (adviserMaterials.length>=MAX_MATERIALS) return;
+    dialog('添加文字材料','<p class="note">仅存于当前案卷的临时材料案匣。不会随正文保存，也不会交给模型。</p>'+
+      '<label class="field">材料名或出处<input id="adviserMaterialName" maxlength="100" autofocus></label>'+
+      '<label class="field">摘录或自备稿<textarea id="adviserMaterialText" maxlength="'+MAX_MATERIAL_LENGTH+
+      '" rows="6" placeholder="在此粘贴文字…"></textarea></label>'+
+      '<div class="actions">'+btn('close','取消','','inkBtn')+
+      btn('adviserSaveMaterial','加入并选用','plus','vermilion')+'</div>');
+  }
+  function saveAdviserMaterial() {
+    const name=$('#adviserMaterialName')?.value.trim(),text=$('#adviserMaterialText')?.value.trim();
+    const {MAX_MATERIALS,MAX_MATERIAL_LENGTH}=window.TM.ScrollAdviser;
+    if (!name || !text || name.length>100 || text.length>MAX_MATERIAL_LENGTH || adviserMaterials.length>=MAX_MATERIALS)
+      return toast('请填写材料名及正文。名称最多 100 字，正文最多 '+MAX_MATERIAL_LENGTH+' 字。','error');
+    adviserChosen={name,text};adviserMaterials.push(adviserChosen);
+    close();adviserTab('materials');
+  }
+  function sourceAdviserMaterial(i,remove) {
+    const item=adviserMaterials[i];
+    if (!item) return;
+    if (adviserChosen===item) adviserChosen=null; else if (!remove) adviserChosen=item;
+    if (remove) adviserMaterials.splice(i,1);
+    adviserTab('materials',false);
+    (remove ? $('[data-act="adviserTab:materials"]') : $('[data-act="adviserChoose:'+i+'"]'))?.focus({preventScroll:true});
+  }
+  function adviserOption(i) {
+    if (!pending?.options?.[i]) return;
+    pending.index=i;pending.to=pending.options[i].to;
+    renderAI();
+    $('[data-act="adviserOption:'+i+'"]')?.focus({preventScroll:true});
+  }
+  function requestLocal(useMaterial) {
+    const target=newAdviserTarget();
+    if (!target) return toast('请先选择可拟改的文字字段。','error');
+    if (target.from.length>window.TM.ScrollAdviser.MAX_TEXT)
+      return toast('当前字段超过 16,000 字，请在正文分段编辑。','error');
+    const material=useMaterial?adviserChosen:null;
+    if (useMaterial && !material) return toast('请先在材料案匣中选用一份材料。','error');
+    modelTarget={...target,material,method:'local'};
+    if (!pending) return sendLocal();
+    dialog('替换待审稿？','<p>生成新稿后才替换现有待审稿。停止或没有可用候选时，保留原待审稿。</p>'+
+      '<div class="actions">'+btn('close','保留旧稿','','inkBtn')+btn('adviserSendLocal','生成新稿','fan','vermilion')+'</div>');
+  }
+  async function sendLocal() {
+    const target=modelTarget;
+    if (!target || target.method!=='local') return;
+    scrollDoc.requireCurrent(target.lease);
+    const controller=new AbortController();
+    activeModel=controller;
+    try {
+      await run('正在准备本机案稿…',async ({onProgress})=>{
+        try {
+          const options=await window.TM.ScrollAdviser.localReview(target,controller.signal,onProgress);
+          if (controller.signal.aborted) return;
+          scrollDoc.requireCurrent(target.lease);
+          if (modelTarget!==target || !active) return;
+          if (!options.length) {
+            if (modal.open) close(); else modelTarget=null;
+            reviewNote=target.material?'材料与正文相同，或组合超出字数上限，没有产生新稿。':
+              '原文无需整理。此处只检查空白，不会自动改写叙事。';
+            renderAI();
+            if (!pending) $('[data-act="adviserTab:task"]')?.focus({preventScroll:true});
+            return toast(reviewNote);
+          }
+          publishAdviserCandidate({...target,material:target.material?.name,plan:{path:target.path,lease:target.lease},
+            options,index:0,to:options[0].to,source:target.material?'material':'local',
+            reason:target.material ? '用作者选定的文字组稿，未做史实校勘。仅供比对，采纳前不会改动正文。' :
+              '只整理空白与换行，不重写事实。采纳前不会改动正文。'});
+          if (modelTarget===target) modelTarget=null;
+        } catch (err) {
+          if (controller.signal.aborted) {
+            if (modal.open) close(); else modelTarget=null;
+            reviewNote='已停止本机拟稿。正文与原待审稿均未改动。';
+            renderAI();
+            $('[data-act="adviserTab:'+adviserPage+'"]')?.focus({preventScroll:true});
+            toast(reviewNote);
+          } else toast('原卷已变化，未保留旧候选。','error');
+        }
+      });
+    } finally { if (activeModel===controller) activeModel=null; }
+  }
+  async function sendModel() {
+    if (offline || pending) return;
+    const current=newAdviserTarget(), instruction=$('#instructions')?.value.trim();
+    const connection=modelConnection();
+    if (!current || !connection || !adviserEndpoint || connection.endpoint.address!==adviserEndpoint.address ||
+        connection.endpoint.model!==adviserEndpoint.model || adviserRoute!=='request')
+      return taskHint('模型或指向已变化，请核对后再发送。');
+    if (!adviserDisclosure || current.path!==adviserDisclosure.path || current.from!==adviserDisclosure.from ||
+        current.name!==adviserDisclosure.name || !adapter.isLeaseCurrent(adviserDisclosure.lease,true))
+      return taskHint('原稿刚刚有改动，已刷新待发送内容。请核对后再发。');
+    if (!instruction || instruction.length>1500) return taskHint('请填写 1 至 1,500 字的拟文要求。');
+    if (current.from.length>12000) return taskHint('原文超过 12,000 字，请到高级里的完整国师分段处理。');
+    const target=modelTarget={...current,cfg:connection.cfg,method:'model'};
+    scrollDoc.requireCurrent(target.lease);
+    const controller=new AbortController();
+    activeModel=controller;
+    try {
+      await run('正在准备模型请求…',async ({onProgress})=>{
+        try {
+          onProgress('已发送，等待国师拟文…');
+          const q=await window.TM.ScrollAdviser.abortable(()=>scrollDoc.proposeModel({...target,signal:controller.signal},instruction),controller.signal);
+          if (controller.signal.aborted || modelTarget!==target || !active) return;
+          scrollDoc.requireCurrent(target.lease);
+          publishAdviserCandidate({...q,m:target.m,r:target.r,t:target.t,section:target.section,source:'model'});
+        } catch (_) {
+          // 不把第三方错误正文、请求头或 URL 回显到编辑器。
+          const note=controller.signal.aborted?'已停止，正文未改。已发出的请求可能仍计费。':
+            !adapter.isLeaseCurrent(target.lease,true)?'原卷已变化，已丢弃过时的答复。':
+            '未收到可采用的拟文，正文未改。核对设置或网络后可重新发送。';
+          if (active && modelTarget===target) {
+            logTask(target.label,note,instruction);
+            taskHint(note);
+          }
+        }
+      });
+    } finally {
+      if (activeModel===controller) activeModel=null;
+      if (modelTarget===target) modelTarget=null;
+    }
+  }
+  function resolve(yes) {
+    const q=pending;
+    if (!q) return;
+    const text=q.instruction || '';
+    if (yes) {
+      scrollDoc.requireCurrent(q.plan.lease);
+      if (q.m!==m || q.r!==r || q.section!==section) return locate(q);
+      if (q.source==='batch') {
+        const items=q.items.filter(item=>item.selected);
+        scrollDoc.commitNarrative(items,q.plan.lease);
+        q.plan.path=items[0].path;
+        q.label=items.map(item=>item.label).join('、');
+      } else if (q.source==='binding') scrollDoc.commitFields(q.edits,'国师 · '+q.label,q.plan.lease,null,true);
+      else {
+        if (q.from!==str(q.plan.path)) return toast('原文已变化，请重新拟稿。','error');
+        const plan=q.plan.draft ? q.plan : prepare(q.plan.path,q.to);
+        commit(plan,q.label,true);
+      }
+      adviserLastMutation=state.undoStack[0];
+      adviserReceipt=q.name+' · '+q.label;
+      if (text && instructions.get(q.taskKey)===text) instructions.delete(q.taskKey);
+    } else if (q.source==='manual') drafts.set(q.plan.path,q.to);
+    pending=null;adviserPage='task';
+    const note=yes?'已采纳':'已退回，原文未改。';
+    logTask(q.name+' · '+q.label,note,text);
+    reviewNote=yes?'':note;
+    if (yes) {
+      const tab=groups().findIndex(([,items])=>items.some(([k])=>k===q.plan.path));
+      if (tab>=0) t=tab;
+      render({...captureView(),t,path:null,action:null});
+      nodeFor(q.plan.path)?.scrollIntoView({block:'nearest'});
+      $('#adviser .gsScroll').scrollTop=0;
+      $('[data-act="adviserSave"]')?.focus({preventScroll:true});
+    } else {
+      renderAI();
+      if (q.source==='manual') openLiteral(); else $('#instructions')?.focus({preventScroll:true});
+    }
+  }
+  function openLiteral() {
+    for (const el of $$('#adviser .gsAdvanced,#adviser .gsLiteral')) el.open=true;
+    $('#compose')?.focus();
+  }
+
+  function locate(hit) {
+    close(); shut();clearDesk();
+    if(hit.m===0)folioHome=false;
+    if(dict[hit.m]?.[3])folioPerson='detail';
+    setPosition(hit.m,hit.r,hit.t,hit.section);
+    const p = hit.path || hit.plan?.path;
+    if (p) t = Math.max(0,groups().findIndex(([,rows]) => rows.some(([k]) => p === k)));
+    render();
+    const node = (p && nodeFor(p)) || $('#work');
+    node.focus(); node.scrollIntoView({block:'nearest'});
+  }
+
+  function showPanel(name) {
+    if (name === 'ai') { folded = false; sheet.classList.remove('folded'); }
+    const pane = $(({ai:'#adviser',list:'#catalog',nav:'#chapters'})[name]);
+    const drawer = innerWidth <= ({ai:1140,list:660,nav:795})[name];
+    if (drawer) {
+      overviewPane.inert=true;
+      returnFocus = root.activeElement;
+      sheet.dataset.open = name;
+      const status=$('#toast');
+      if (!status.dataset.tone || status.dataset.tone==='good') status.classList.remove('show');
+      for (const id of ['#bar','#chapters','#catalog','#work','#adviser','#mobile']) $(id).inert = $(id) !== pane;
+      pane.setAttribute('role','dialog'); pane.setAttribute('aria-modal','true');
+    }
+    if (name==='list') {
+      revealSelection();
+      // 触屏先让人看清目录，不主动呼出虚拟键盘遮挡下半页。
+      if (drawer && window.matchMedia?.('(pointer: coarse)').matches) {
+        pane.tabIndex=-1;
+        (pane.querySelector('#rows .sel') || pane).focus({preventScroll:true});
+        return;
+      }
+    }
+    (pane.querySelector('input[type=search], .chosen') || pane.querySelector('button'))?.focus();
+  }
+  function shut() {
+    if (!sheet.dataset.open) return;
+    delete sheet.dataset.open;
+    overviewPane.inert=false;
+    for (const id of ['#bar','#chapters','#catalog','#work','#adviser','#mobile']) {
+      $(id).inert = false;
+      $(id).removeAttribute('role'); $(id).removeAttribute('aria-modal');
+    }
+    returnFocus?.focus(); returnFocus = null;
+  }
+  function dismiss() {
+    if (writer.active()) return writer.leave();
+    if (relation && modal.classList.contains('linkDialog')) {
+      const end=relation.end;
+      picker.clear();
+      relationForm();
+      $('#modal [data-act="endpoint:'+end+'"]')?.focus();
+    } else close();
+  }
+  let exportTask = null;
+  function close() {
+    inspector=difference=null;reader.clear();writer.clear();officeTicket=flagTicket=ruleTicket=null;
+    exportTask = null;
+    auditSheet=checkSheet=null;
+    picker.clear(); enroll.clear();
+    if (modal.open) modal.close();
+    replacement = modelTarget = relation = adding = null;
+    recordTicket=openingTicket=draftFocus=null;
+    modal.replaceChildren();
+  }
+  function dialog(title, body, cl = '') {
+    inspector=difference=null;reader.clear();
+    exportTask = null;
+    $('#toast').classList.remove('show');
+    modal.className = cl;
+    modal.innerHTML = '<div class="modalTitle"><h2 id="modalTitle">' + E(title) + '</h2>' + mini('close','关闭','close') +
+      '</div><div class="inside"><div class="message" aria-live="polite"></div>' + body + '</div>';
+    // 录入与校验同处一层，窄屏提交按钮不随内容卷走。
+    if (modal.querySelector('.inside .field') && modal.querySelector('.inside > .actions') && !/flagDialog|writeDialog|linkDialog/.test(cl))
+      modal.classList.add('editForm');
+    if (!modal.open) modal.showModal();
+    modal.scrollTop = 0;
+    (modal.querySelector('[autofocus]') || modal.querySelector('button'))?.focus();
+  }
+  function filterShelf() {
+    const box=$('#shelfFind');
+    if (!box) return;
+    const parts=box.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    let shown=0;
+    for (const r of $$('#shelfList .shelfRow')) {
+      const data=(r.title+' '+r.textContent).toLowerCase();
+      r.hidden=!parts.every(word=>data.includes(word));
+      if (!r.hidden) shown++;
+    }
+    $('#shelfTotal').textContent=parts.length ? shown+' / '+listedProjects.length : listedProjects.length;
+    $('#shelfNone').hidden=!!shown;
+    $('#shelfList').hidden=!shown;
+    $('#shelfList').scrollTop=0;
+  }
+  function shelfKey(e,x,key) {
+    const search=$('#shelfFind');
+    if (!search) return false;
+    const list=$$('#shelfList .shelfRow:not([hidden])'),index=list.indexOf(x);
+    if (x===search && key==='escape' && search.value) {
+      e.preventDefault();e.stopImmediatePropagation();search.value='';filterShelf();return true;
+    }
+    if (x===search && (key==='enter' || key==='arrowdown')) {
+      e.preventDefault();list[0]?.focus();return true;
+    }
+    if (index<0 || !['arrowdown','arrowup','home','end'].includes(key)) return false;
+    e.preventDefault();
+    const i=key==='home'?0:key==='end'?list.length-1:index+(key==='arrowup'?-1:1);
+    (list[i] || (i<0?search:null))?.focus();
+    return true;
+  }
+  function switcher() {
+    const books = window.TM_OFFICIAL_SCENARIOS || {};
+    // 后台可能正在恢复遗漏索引。点击必须对应打开弹窗时看见的案卷，而非后来插入的同序号条目。
+    const shelf=state.projectLibrary.slice().sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0));
+    listedProjects=shelf.map(x=>x.id);
+    const local=shelf.map((x,i)=>{
+      const current=state.currentProjectId===x.id;
+      return btn('project:'+i, icon('scroll')+'<span><b>'+E(x.name)+'</b><small>'+E(byClock(x.updatedAt,true))+
+        (x.revision?' · 修订 '+E(x.revision):'')+' · '+E(String(x.id).slice(-10))+'</small></span>'+
+        (current?'<em>当前</em>':icon('right')),'','shelfRow'+(current?' selected':''),'title="'+E(x.id)+'"');
+    }).join('');
+    const volumes=app.officialScenarios.map(({id,dynasty,title,detail},i)=>{
+      const available=books[id] || window.TM.ScrollSources?.has(id);
+      const selected=state.documentOrigin?.key===id && !state.currentProjectId;
+      const [period,hook]=detail.split(' · ');
+      return btn('open:'+i,'<span class="thread" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'+
+        '<span class="clothName"><strong>'+E(title.replace('（官方）',''))+'</strong>'+tag(dynasty)+'</span>'+
+        '<span class="clothInfo">'+(available?'<span>'+E(period)+'</span><span>'+E(hook)+'</span>':'请检查原卷文件')+'</span>'+
+        (selected?'<span class="shelfSource">'+icon('check')+'底本</span>':''),'','cloth v'+i+(selected?' selected':''),
+        available?'':'disabled');
+    }).join('');
+    const finder=listedProjects.length<2 ? '' : '<label class="finder shelfFind">'+icon('search')+
+      '<input id="shelfFind" aria-label="筛选本机案卷" aria-controls="shelfList" type="search" autocomplete="off" placeholder="卷名、编号或日期"></label>';
+    const byShelf=local?finder+'<div class="localShelf" id="shelfList">'+local+'</div>'+
+      '<div hidden id="shelfNone">找不到匹配的案卷。'+btn('shelfReset','清空筛选','search','')+'</div>':
+      '<div class="shelfHelp"><b>还没有存卷</b><p>首次点击「保存」，案卷就会出现在这里。</p></div>';
+    dialog('选卷','<div class="shelfWelcome"><div><small class="supportKicker">工坊 · 卷库</small><h3>从哪里续写？</h3></div>'+
+      '<p>续写本机案卷、从官方底本另起，或开始一份新稿。</p></div>'+
+      '<div class="shelfSpread">'+
+      '<section class="shelfLedger" aria-labelledby="localShelfTitle"><h3 class="shelfHeading" id="localShelfTitle">本机案卷库 '+
+        (local?'<small id="shelfTotal" role="status">'+listedProjects.length+'</small>':'')+'</h3>'+
+        '<p class="shelfCaption">本浏览器内的存卷，按最近修改排列。</p>'+byShelf+'</section>'+
+      '<section class="shelfCanon" aria-labelledby="officialShelfTitle"><h3 class="shelfHeading" id="officialShelfTitle">官方剧本</h3>'+
+      '<p class="shelfCaption">以原卷为底稿，不改官方原卷。</p><div class="volumes">'+volumes+'</div></section></div>'+
+      '<footer class="shelfTray"><div class="shelfActions">'+btn('new','<span><b>新建剧本</b><small>定卷名与开局年份</small></span>','plus','vermilion')+
+      btn('import','<span><b>导入剧本文件</b><small>选择本机 .json 文件</small></span>','into','inkBtn')+'</div>'+
+      '<div class="shelfEnd">'+btn('tools','工坊与返回','menu','')+(canArchive()&&local?btn('archive','轻量备份','out',''):'')+
+      btn('status','存卷说明','help','')+'</div></footer>','shelfDialog');
+  }
+  function tools() {
+    dialog('工坊与返回', '<p>' + E(titleOf(sc())) + ' · ' + E(summary()) + '</p>' +
+      '<div class="actions">' + btn('classic','专业编辑','book','inkBtn') +
+      btn('auditRefs','核对关联','search','inkBtn') + '</div>' +
+      '<div class="actions">' + btn('switch','选卷 / 导入','into','inkBtn') + btn('saveCopy','另存为新案卷','save','inkBtn') + '</div>' +
+      '<div class="actions">' + btn('map','编辑舆图','map','inkBtn') + btn('check','校验与预检','inspect','inkBtn') + '</div>' +
+      (offline ? '<p class="note">这是离线工坊，不会写回正式游戏。导出 JSON 后可在完整工程中导入。专业编辑与本页共用案卷，请勿填写密钥。</p>' :
+        '<div class="actions">' + btn('agent','完整国师','fan','inkBtn') + btn('home','返回游戏首页','book','vermilion') + '</div>' +
+        '<p class="note">首页不会写入剧本。若要交回游戏，请先保存，再到专业编辑使用“写回正式页”。' +
+        '专业编辑保留完整九章、关系图、批量导入、史料和国师设置。两种视图共用同一案卷。</p>') +
+      '<details><summary>快捷键与说明</summary><p>Alt + 1 至 9 换章，Ctrl + K 查找，Ctrl + S 保存，Ctrl + Z 撤销，Ctrl + Y 重做。' +
+      '输入框内保留系统撤销，Esc 取消本格或关闭弹窗。插画仅作艺术示意。自拟改文只在本机比对。' +
+      (offline ? '' : '国师拟文须确认发送，采纳后才写入。') + '</p></details>');
+  }
+  function replace(action) {
+    if (agentDesk.busy()) return toast('国师正在处理委托、会话或附件，请先停止或等它完成，再切换案卷。','warn');
+    if (!hasDraft()) return action();
+    replacement = action;
+    dialog('切换前保存？', '<div class="supportLead"><small class="supportKicker">工坊 · 切换案卷</small>'+
+      '<h3>本卷还有未带走的内容</h3><p>换卷或离开后，当前未入库的正文可能丢失。</p></div>'+
+      '<div class="supportBlock"><h3><i>注</i> 不随正文保存</h3><p>国师待审稿、未发送的要求与临时材料不会带入新卷。</p></div>'+
+      '<div class="actions">' + btn('close','取消','','inkBtn') + btn('discard','不保存，继续','','inkBtn') +
+      btn('saveNext','保存并继续','save','vermilion') + '</div>','supportTransfer');
+  }
+  // 只允许撤销尚未提交的操作。根事务提交后必须等权威库回读，不得把已写入的结果显示为取消。
+  function stopIo() {
+    if (!activeIo || activeIo.locked || activeIo.controller.signal.aborted) return;
+    activeIo.progress('正在停止，等待确认…',true);
+    activeIo.controller.abort();
+  }
+  function operationError(error, kind, copy) {
+    if (error.code==='project-cancelled') {
+      if (modal.open && kind!=='import') close();
+      toast(kind==='save' ? '已停止保存，修改仍在，可重试。' : '已取消，当前卷未换。');
+      return;
+    }
+    const back=btn('close','返回编辑','','inkBtn');
+    const backup=btn('export','导出备份','out','inkBtn');
+    const fork=btn('saveCopy','另存为新案卷','save','vermilion');
+    const preserve=(title,receipt,next,actions,detail='')=>dialog(title,
+      '<div class="supportLead supportHold" role="status"><small class="supportKicker">工坊 · 操作回执</small><h3>'+E(receipt)+'</h3></div>'+
+      '<section class="supportBlock"><h3><i>续</i> 现在可以怎么做</h3><p>'+E(next)+'</p>'+
+      (detail?'<details><summary>展开报错详情</summary><p class="supportDetail">'+E(detail)+'</p></details>':'')+
+      '</section><div class="actions">'+actions+'</div>','supportTransfer supportProblem');
+    if (kind==='save' || kind==='verify') {
+      saveProblem = true;
+      if (error.code==='project-conflict') {
+        preserve('本机案卷已变化','本次未覆盖库中的新版本',
+          '当前修改仍在。可先另存为独立案卷，再打开库中的新版本核对。',back+backup+fork);
+      } else if (error.code==='project-unverified' || kind==='verify') {
+        preserve('保存结果待核对','收到入库回执，尚未核实正文',
+          '重新核对只读库中案卷，不会再次写入。当前编辑仍保留。',back+backup+btn('verifySave','重新核对','check','vermilion'));
+      } else {
+        const quota=error.name==='QuotaExceededError';
+        preserve('未能确认保存',quota?'本机剩余空间不足':'本次尚未确认入库',
+          '当前编辑仍在，建议先导出备份。排除问题后可重试。',
+          back+backup+btn(copy?'saveCopy':'save','重试保存','save','vermilion'),quota?'':locale.validation(error.message||'本地库暂时不可用。'));
+      }
+      return;
+    }
+    const known = ['import','open','export'].includes(kind);
+    const title = kind==='import' ? '未能导入' : kind==='open' ? '未能打开' : kind==='export' ? '未能导出' : '操作未完成';
+    const retry = kind==='import' ? btn('import','重新选文件','into','vermilion') :
+      kind==='open' ? btn('switch','返回选卷','book','vermilion') :
+      kind==='export' ? btn('export','重新导出','out','vermilion') : '';
+    const next=kind==='import'?'确认选中的是完整的剧本文件，再重新选择。':
+      kind==='open'?'可返回卷库，重新选择案卷。':
+      kind==='export'?'请先核对本卷，再重试下载。':'请核对当前卷。可先导出备份。';
+    preserve(title,known?'当前编辑仍保留':'本次操作没有正常完成',next,back+retry,locale.validation(error.message||String(error)));
+  }
+  async function run(label, action, options = {}) {
+    if (busy) return;
+    busy = label; sheet.setAttribute('aria-busy','true'); indicate(auto);
+    const veil = document.createElement('div'), previous=root.activeElement;
+    veil.className = 'busy'; veil.setAttribute('role','status');
+    const message=document.createElement('span'); message.textContent=label; veil.append(message);
+    const controller=options.cancel && typeof AbortController==='function' ? new AbortController() : null;
+    if (activeModel || controller) {
+      veil.insertAdjacentHTML('beforeend',activeModel ? btn('stopModel','停止拟文','close','outline') :
+        btn('stopIo',options.cancel,'close','outline'));
+      if (modal.open) modal.scrollTop=0;
+    }
+    // 等待国师时只替换交办栏，不用全屏遮罩挡住作者正在核对的正文。
+    const inline=!!activeModel && !modal.open && $('#gsRun');
+    const lock=inline?['#bar','#chapters','#catalog','#work','#mobile','.deskHead','.gsTarget','.gsAdvanced',
+      '.gsSaved','.gsExamples','#instructions'].map($).filter(el=>el&&!el.inert):[];
+    if (inline) {
+      lock.forEach(el=>el.inert=true);
+      veil.className='gsBusy';
+      inline.replaceChildren(veil);
+      veil.scrollIntoView({block:'nearest'});
+    } else (modal.open ? modal : sheet).append(veil);
+    const stop=veil.querySelector('button'), model=activeModel;
+    const progress=(text,locked=false)=>{
+      if (controller ? activeIo?.controller!==controller : !model || activeModel!==model) return;
+      busy=text;message.textContent=text;indicate(auto);
+      if (controller) activeIo.locked=locked;
+      if (stop) stop.disabled=locked;
+    };
+    if (controller) activeIo={controller,progress,locked:false};
+    if (controller || activeModel) stop?.focus({preventScroll:true});
+    try {
+      await new Promise(next => requestAnimationFrame(() => requestAnimationFrame(next)));
+      if (controller?.signal.aborted) throw Object.assign(Error('已取消。'),{code:'project-cancelled'});
+      return await action({signal:controller?.signal,onProgress:progress});
+    } catch (err) {
+      operationError(err,options.kind,options.copy);
+    } finally {
+      const focusBack=root.activeElement===stop && previous?.isConnected;
+      lock.forEach(el=>el.inert=false);
+      if (inline && inline.isConnected) updateTaskBar(true);
+      busy = ''; activeIo=null; veil.remove(); sheet.removeAttribute('aria-busy'); indicate(auto);
+      if (focusBack && !modal.open) previous.focus({preventScroll:true});
+    }
+  }
+  function newCopy() {
+    dialog('另存为新案卷','<div class="supportLead"><small class="supportKicker">工坊 · 另立存卷</small>'+
+      '<h3>保留原卷，另立一份</h3><p>只新增一份本机案卷，不改剧本名，也不覆盖原案卷。</p></div>'+
+      '<div class="supportBlock"><label class="field">案卷名<input autofocus id="copyName" maxlength="120" value="'+
+      E((shortName(sc())+' · 副本').slice(0,120))+'"></label></div>'+
+      '<div class="actions">'+btn('close','取消','','inkBtn')+btn('confirmCopy','另存','save','vermilion')+'</div>','supportTransfer');
+    $('#copyName')?.select?.();
+  }
+  // 从国师原处保存也要重读实时正文。之前完整稿校验通过，不能替后续选择或手动变更背书。
+  // 只复核，不写提案。普通存卷仍可保留未完成的创作，不能把保存草稿称为开局验收成功。
+  function saveReviewed() {
+    if (!agentDesk.canSave()) return agentDesk.note('有未处理的委托或已换卷，未保存。');
+    const draft=sc(),lease=adapter.captureLease();
+    const report=window.TM.AuthoringAgent?.preflight?.(draft);
+    const roster=report?.results?.['roster-refs'];
+    if (!roster || !Array.isArray(report?.blockers)) return agentDesk.note('未能复核关联，尚未保存。可先从顶部保存草稿。','check');
+    if (!roster.ok) return agentDesk.note('尚未保存。'+(roster.violations?.[0]||'名册存在关联冲突。')+'可从顶部单独存草稿。','auditRefs');
+    const errors=app.validateScenario().filter(issue=>issue.level==='error');
+    const incomplete=errors.length || report.blockers.length;
+    scrollDoc.requireCurrent(lease);
+    return save(false,()=>{
+      if (incomplete) agentDesk.note('草稿已保存 · 名册已复核，仍有开局必填项待补。','check');
+      else agentDesk.note('已保存到案卷库 · 名册关联已复核。');
+    });
+  }
+  async function save(copy, next, verify = false) {
+    const existing = state.projectLibrary.find(x=>x.id===state.currentProjectId);
+    const title = copy ? $('#copyName')?.value.trim() :
+      existing?.name && existing.name!==existing.scenarioName ? existing.name : titleOf(sc());
+    if (copy && !title) return toast('请填写案卷名。','error');
+    const position={m,...captureView()};
+    await run(verify?'正在核对上次保存…':'正在整理案卷…',async io => {
+      const lease = adapter.captureLease();
+      const snap = await (verify ? app.verifyLastScrollSave() : app.saveProjectSnapshot(title,{...io,newCopy:copy,scrollReceipt:true}));
+      if (!snap || state.currentProjectId !== snap.id)
+        throw Error('保存期间案卷已变化，请核对后重试。');
+      if (!snap.workbenchRoot && window.TM.ProjectAssets) throw Error('没有收到案卷保存回执。');
+      close(); saveProblem=false;
+      if (!adapter.isLeaseCurrent(lease,true)) {
+        refresh();setPosition(position.m,position.r,position.t,position.section);query=position.query;render(position);
+      } else syncSummary();
+      if (auto.mode==='separate') toast(auto.message || '已入库，请从选卷打开本卷。','warn');
+      else if (auto.mode==='error') toast('已入库，但上次打开记录未写入。请从选卷打开本卷。','warn');
+      else if (agentDesk.pending() || pending && !pending.partial) toast('已保存已确认的正文。待审稿和未发送的要求不在本次存卷中。');
+      else toast('已入库 · 修订 '+snap.workbenchRoot.revision+' · '+snap.name);
+      return true;
+    }, {kind:verify?'verify':'save',copy,cancel:verify?'':'停止保存'}).then(ok => { if (ok && next) return next(); });
+  }
+  async function load(action) {
+    close(); shut();
+    return run('正在开卷…', async io => {
+      const result = await action(io);
+      if (result === null) throw Error('没有找到此卷，请重新打开案卷库。');
+      refresh();
+      $('#work').focus({preventScroll:true});
+    },{kind:'open',cancel:'取消打开'});
+  }
+  function starterNote() {
+    const value=$('#starter')?.value;
+    const template=app.starterTemplates.find(obj=>obj.id===value);
+    if (!template) return;
+    const details=template.id==='blank'?'先写剧本名。建卷后可请国师起草，也可从势力、人物开始手写。':template.detail;
+    const totals=[['characters','人物'],['factions','势力'],['events','事件'],['regions','地块']];
+    $('#starterNote').innerHTML='<p>'+E(details)+'</p><small>'+totals.map(([key,title])=>
+      title+' '+(template[key]?.length || 0)).join('　·　')+'</small>';
+    const dynasty=$('#newDyn');if(dynasty) dynasty.placeholder=template.dynasty || '可稍后填写';
+    const year=$('#newYear');if (year) year.placeholder='可选，留空沿用模板';
+  }
+  function createBook() {
+    const name = $('#newName').value.trim(), dynasty = $('#newDyn').value.trim();
+    if (!name) { $('#newName').focus();return toast('请填写剧本名。','error'); }
+    const template = $('#starter').value;
+    const year=$('#newYear'), raw=year.value.trim();
+    if (raw && (!/^-?\d+$/.test(raw) || Math.abs(Number(raw))>9999)) {
+      $('#yearIssue').hidden=false;year.setAttribute('aria-invalid','true');year.focus();return;
+    }
+    $('#yearIssue').hidden=true;year.removeAttribute('aria-invalid');
+    replace(() => load(() => {
+      const copy = app.buildStarterScenario(template);
+      copy.name = name;
+      if (dynasty) copy.dynasty = dynasty;
+      // 仅在新建且作者明确填写时同步两个年份；旧卷、导入卷以及模板留空时绝不改写。
+      if (raw) {
+        copy.startYear=Number(raw);
+        if (copy.gameSettings && typeof copy.gameSettings!=='object' || Array.isArray(copy.gameSettings))
+          throw Error('此模板的历法格式不同，请在专业表单核对年份。');
+        (copy.gameSettings ||= {}).startYear=Number(raw);
+      }
+      app.openScrollDocument(copy,{kind:'new',label:name});
+      setPosition(0);render();
+    }));
+  }
+  function startTrial() {
+    if (!rehearsal || agentDesk.pending() || pending || m!==0) return;
+    if (canRehearse()) return go('rehearse');
+    // 离线包的试玩入口。不在官方原卷、导入卷或用户旧稿里植入演示数据；换卷仍走原保存确认。
+    return replace(async()=>{
+      let created;
+      await load(()=>{
+        const copy=app.buildStarterScenario('blank');
+        copy.name='青州初定';copy.dynasty='齐';
+        app.openScrollDocument(copy,{kind:'new',label:copy.name});
+        created=adapter.captureLease();
+      });
+      if (!active || !created || !adapter.isLeaseCurrent(created,true) || !canRehearse()) return;
+      openDesk('review');go('rehearse');
+    });
+  }
+  function newRelation() {
+    const path=listPath();
+    if (!relational(path)) return;
+    const people=path==='relations';
+    if (recordsOf(people?'characters':'factions')<2)
+      return dialog('还需要关系双方','<p>请先在'+(people?'人物簿':'势力谱')+'中录入两个不同的条目。</p>'+
+        '<div class="actions">'+btn('close','返回','','inkBtn')+btn('register:'+(people?1:2),people?'前往人物簿':'前往势力谱','right','vermilion')+'</div>');
+    const draft=links.relationDraft(sc(),path,app.buildEntityTemplate(path));
+    relation={draft,path,lease:adapter.captureLease(),type:''};
+    relationForm();
+  }
+  function relationForm() {
+    const {draft,path,type}=relation;
+    const end = (key,label) => {
+      const link=draft.describe(key), row=links.lookup(link).row;
+      return '<div class="field"><span>'+label+'</span>'+
+        btn('endpoint:'+key,'<span>'+E(row ? row.title : '选择'+link.label)+'</span>'+icon('down'),'','linkPick')+'</div>';
+    };
+    const hint=draft.describe('from');
+    dialog('新增'+(path==='relations'?'人物关系':'势力关系'),end('from','关系起点')+end('to','关系对象')+
+      '<label class="field">关系性质<input id="relationKind" maxlength="90" value="'+E(type)+'" placeholder="填写原卷使用的称谓或类别"></label>'+
+      '<p class="note">选择两个不同的条目。'+(hint.ids.length?'名称与编号一并保存。':hint.storedId?'按编号保存。':'沿用名称保存。')+
+      '确认前不写入案卷。</p><div class="actions">'+btn('close','取消','','inkBtn')+
+      btn('addRelation','加入本卷','plus','vermilion')+'</div>');
+  }
+  function chooseEndpoint(end) {
+    if (!relation || !['from','to'].includes(end)) return;
+    scrollDoc.requireCurrent(relation.lease);
+    relation.type=$('#relationKind').value;
+    relation.end=end;
+    const draft=relation.draft;
+    picker.open(draft.describe(end),end==='from'?'关系起点':'关系对象',row=>{
+      scrollDoc.requireCurrent(relation.lease);
+      draft.set(end,row);picker.clear();relationForm();
+    });
+  }
+  function addRelation() {
+    if (!relation) return;
+    scrollDoc.requireCurrent(relation.lease);
+    const item=relation.draft.finish(), kind=$('#relationKind').value.trim();
+    if (!kind) throw Error('请填写关系性质。');
+    item.type=kind;
+    commit(prepare(relation.path,item,true),'新增'+bucketName());
+    trackRecord(relation.path,r,records().length-1);
+    if(registerView())folioPerson='detail';
+    close();shut();setPosition(m,records().length-1,0,section);render();
+    toast('已加入关系，可继续填写缘由与关系值。');
+  }
+  function beginItem(path,related) {
+    const destination=registry.sectionAt(sc(),path);
+    if (!destination || !fields.canPatch(destination.root)) return classic(path);
+    const label=destination.m===4 && destination.section?'辖区名':
+      destination.section && [1,2].includes(destination.m)?destination.label+'名':dict[destination.m][4];
+    const defaults=related?{[related.key]:related.row}:{};
+    adding={lease:adapter.captureLease(),path,related,destination};
+    dialog('新增'+enroll.caption(path),(related?'<p id="enrollOrigin" class="enrollOrigin"></p>':'')+
+      '<label class="field">'+E(label)+'<input autofocus id="itemName" maxlength="90" required></label>'+
+      '<div id="duplicateItem" role="status"></div>'+enroll.begin(path,null,defaults)+
+      '<div class="actions">'+btn('close','取消','','inkBtn')+btn('createItem','加入本卷','plus','vermilion')+'</div>','enrollDialog');
+    if (related) {
+      const values=enroll.prefill();
+      $('#enrollOrigin').textContent=values.length?'已带入'+values.join('、')+'，可改选。':'未能唯一匹配原条目，请核对后选择。';
+    }
+  }
+  function beginRelated(i) {
+    const option=relatedChoices()[i];
+    if (!option) throw Error('原条目已变化，请重新打开。');
+    const [path,key]=option;
+    const view={doc,m,label:fullName(),chapter:group()[0].slice(0,2),id:entry().id,
+      sourcePath:listPath(),...captureView(),path:base()+'.name',action:null};
+    beginItem(path,{key,row:entry(),view});
+  }
+  function createItem(duplicate=false) {
+    if (!adding) return;
+    scrollDoc.requireCurrent(adding.lease);
+    const name = $('#itemName').value.trim();
+    if (!name) { $('#itemName').focus(); return toast('请填写名称。','error'); }
+    const {path,related,destination}=adding;
+    if (related ? entry()!==related.row || listPath()!==related.view.sourcePath : path!==listPath())
+      throw Error('条目位置已改变，请重新打开。');
+    if (!path || !fields.canPatch(path.split('.')[0])) return classic();
+    const rows=val(path);
+    if (Array.isArray(rows) && rows.some(x=>x?.name===name) && (!duplicate || adding.duplicate!==name)) {
+      adding.duplicate=name;
+      $('#duplicateItem').innerHTML='<p class="issue">已有同名条目。只存名称的关联将无法唯一匹配，建议补充区别。</p>'+
+        btn('createDuplicate','仍以同名加入','','inkBtn');
+      $('#itemName').focus();return;
+    }
+    const entity=registry.draft(sc(),path,name);
+    const extras=enroll.finish(path,entity);
+    scrollDoc.requireCurrent(adding.lease);
+    const createdRows=extras.filter(e=>e.path), registered=extras.find(e=>e.kind==='affiliation');
+    const detail=(createdRows.length?' · 补录'+createdRows.map(e=>e.item.name).join('、'):'')+
+      (registered?' · 登记'+registered.person.name+'的归属':'');
+    commit(prepare(path,entity,true),'新增'+name+detail,false,extras);
+    if (createdRows.length && state.undoStack[0]) additions.set(state.undoStack[0],createdRows.map(e=>e.path));
+    const created=val(path).length-1;
+    trackRecord(path,related?Math.max(0,created-1):r,created);
+    if (related) {
+      trail.push(related.view);
+      if (trail.length>8) trail.shift();
+      positions.set(m,related.view);deskTab='record';
+    }
+    if(dict[destination.m]?.[3])folioPerson='detail';
+    close();shut();setPosition(destination.m,created,0,destination.section);render();
+    const kind = {factions:['leader','首领'],parties:['leader','领袖'],'military.initialTroops':['commander','统帅']}[path];
+    const chosen=kind && links.lookup(links.create(sc()).describe(base()+'.'+kind[0])).row;
+    const target=kind && !chosen && nodeFor(base()+'.'+kind[0]);
+    if (chosen) {
+      toast('已加入「'+name+'」 · '+kind[1]+' '+chosen.title+(extras.length?'，可一并撤销。':'。'));
+    } else if (target) {
+      target.focus();target.scrollIntoView({block:'nearest'});
+      toast('已加入「'+name+'」，可从人物簿选择'+kind[1]+'。');
+    } else { nodeFor(base()+'.name')?.focus(); toast('已加入「'+name+'」，可继续补充资料。'); }
+  }
+  async function importFile(file) {
+    const lease = uploadLease;
+    if (!file || !lease) return;
+    uploadLease = null;
+    await run('正在读取并核对…', io => scrollDoc.readFile(file, lease,io),{kind:'import',cancel:'取消导入'})
+      .then(open => { if (open) replace(() => load(open)); });
+  }
+  const isBuiltIn=()=>!!window.TM.ScrollSources?.builtInId?.(sc().id);
+  function exportPage(asCopy=isBuiltIn()) {
+    const report = app.validateImportedScenario(sc());
+    const large = !!(sc().mapData || recordsOf('map.regions') >= 100);
+    const prepare = report.ok && large && window.TM.fileExport?.saveJsonParts && !window.TM.fileExport.isNative();
+    dialog('导出剧本','<div class="supportLead"><small class="supportKicker">工坊 · 剧本出库</small><h3>'+E(titleOf(sc()))+
+      '</h3><p>'+origin()+' · '+recordsOf('characters')+' 人物 · '+recordsOf('factions')+' 势力</p></div>'+
+      '<div class="supportExportGrid"><section class="supportBlock"><h3><i>一</i> 选择用途</h3>'+
+      '<label class="field">导出用途<select id="exportVersion">'+
+        '<option value="copy"'+(asCopy?' selected':'')+'>另作游戏副本 · 独立编号</option>'+
+        '<option value="original"'+(!asCopy?' selected':'')+'>原样备份 · 保留编号</option></select></label>'+
+      '<p>'+(asCopy?'副本另起编号，卷名前加「【改编】」，不会替换本卷。适合与原剧本并存。':
+        '保留原卷编号。导入游戏如提示同号，请取消并另作游戏副本，避免覆盖。')+'</p></section>'+
+      '<section class="supportBlock"><h3><i>二</i> 核对出库内容</h3>'+
+      '<p>写出完整剧本文件（.json），不含未采纳的拟稿、未发送的委托、插画和编辑历史。</p>'+
+      ((report.errors.length||report.warnings.length)?'<details class="supportExportIssues"><summary>'+E(report.ok?'有提示 · 查看具体项':'尚不能导出 · 查看原因')+'</summary>'+
+        [...report.errors,...report.warnings].map(s => '<p class="issue">' + E(locale.validation(s)) + '</p>').join('')+'</details>':'')+
+      (prepare ? '<p id="exportProgress" role="status">正在核对本卷… 关闭即可停止。</p>' : '') +
+      (large && canArchive() ? '<p class="archiveTip">内存紧张时，先保存到案卷库，再单独打开'+
+        btn('archive','轻量备份','out','archiveLink')+'。那里只读取已保存的修订。</p>' : '') +
+      '</section></div><div class="actions">' + btn('check','校验','inspect','inkBtn') +
+      (large||asCopy ? btn('close','返回编辑','','inkBtn') : btn('raw','查看原文','scroll','inkBtn')) +
+      btn('download','下载剧本文件','out','vermilion',report.ok && !prepare ? '' : 'disabled') + '</div>','supportTransfer supportExport');
+    const selector=$('#exportVersion');
+    selector.addEventListener('change',()=>{exportPage(selector.value==='copy');$('#exportVersion')?.focus({preventScroll:true});});
+    if (!prepare) return;
+    const task = exportTask = {asCopy};
+    const progress = $('#exportProgress'), button = $('#modal [data-act="download"]');
+    const size = n => (n / 1048576).toFixed(1) + ' MiB';
+    const guard = () => { if (task !== exportTask) throw Error('已取消准备。'); };
+    requestAnimationFrame(() => requestAnimationFrame(async () => {
+      if (task !== exportTask) return;
+      try {
+        task.ready = await scrollDoc.prepareDownload(guard, n => {
+          if (task === exportTask) progress.textContent = '已整理 ' + size(n) + '，关闭即可停止。';
+        },asCopy);
+        guard();
+        progress.textContent = '原生 JSON 已就绪 · ' + size(task.ready.size);
+        button.disabled = false;
+      } catch (error) {
+        if (task === exportTask) operationError(error, 'export');
+      }
+    }));
+  }
+  const recordsOf = k => Array.isArray(val(k)) ? val(k).length : 0;
+  function download() {
+    if (!app.validateImportedScenario(sc()).ok) return exportPage();
+    // 保留原生文件对话框及安卓文件选择器所需的用户手势。
+    const asCopy=exportTask?exportTask.asCopy:$('#exportVersion')?.value==='copy';
+    const name = (asCopy?'改编-':'') + shortName(sc()).slice(0,60).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_') + '.json';
+    if (exportTask && !exportTask.ready) return;
+    let promise;
+    try { promise = exportTask ? exportTask.ready.start(name) : scrollDoc.download(name,asCopy); }
+    catch (error) { return operationError(error, 'export'); }
+    promise.catch(() => {}); // run 等待绘制忙碌状态，先订阅同步拒绝。
+    return run('正在导出…',async () => {
+      const result = await promise;
+      close();
+      toast(result.mode === 'canceled' ? '已取消导出。' : result.mode === 'native' ? '已导出：' + (result.fileName || name) : '已请求下载：' + name);
+    },{kind:'export'});
+  }
+
+
+  // 回到发起处自动恢复那一格及滚动位置；跨文档和进入专业表单时清空导航，不带出旧卷。
+  function inspectBinding(hit,path,references) {
+    trail.push({doc, m, references, label:fullName(), chapter:group()[0].slice(0,2), id:entry().id,
+      sourcePath:listPath(), ...captureView(), action:null, path});
+    if (trail.length>8) trail.shift();
+    locate(hit);
+  }
+  function returnEntry() {
+    const old=trail.pop();
+    if (!old || old.doc!==doc) return;
+    if (old.check) { render(); return check(); }
+    if (old.audit) { render(); return showLinkAudit(old.audit); }
+    if (old.changes) { render(); return changesPage(old.changes); }
+    if (old.sourcePath && old.id!=null && old.id!=='' && val(old.sourcePath)?.[old.r]?.id!==old.id) {
+      render(); return toast('原条目已变动，请从目录重新定位。','warn');
+    }
+    shut();setPosition(old.m,old.r,old.t,old.section);query=old.query;
+    render(old);
+    nodeFor(old.path)?.scrollIntoView({block:'nearest',inline:'nearest'});
+    if (old.references && inRegister()) moreLinks(old.references.reverse,old.references);
+  }
+  function showLinkAudit(previous={}) {
+    const report=links.audit(sc());
+    const rows=report.issues, conflicts=rows.filter(x=>x.level==='identity').length;
+    auditSheet={rows,lease:adapter.captureLease(),limit:60};
+    dialog('核对关联','<p class="note">核对 '+report.checked+' 项选择，'+rows.length+
+      ' 格待核。'+(report.roster?('其中有 '+report.roster+' 项名册冲突，修正前请用顶部保存草稿。'):'')+
+      '旧称、批注或未录人物可原样保留，不会自动改文。'+
+      (report.outside ? '未附定义的 '+report.outside+' 项特质不在核对范围。' : '')+'</p>'+
+      (rows.length ? '<div class="linkTools"><label class="finder">'+icon('search')+
+        '<input type="search" id="auditSearch" autofocus aria-label="查找待核关联" aria-controls="auditResults" placeholder="条目、字段、旧值" value="'+E(previous.query||'')+'"></label>'+
+        '<select id="auditLevel" aria-label="按原因筛选"><option value="">全部 · '+rows.length+'</option>'+
+        '<option value="identity">重名、编号或缺项 · '+conflicts+'</option>'+
+        '<option value="legacy">其他待核 · '+(rows.length-conflicts)+'</option></select></div>'+
+        '<div id="auditResults"></div>':'<p>可识别的关联未发现冲突。</p>')+
+      '<div class="actions">'+btn('check','回到校验','undo','inkBtn')+btn('close','收起','','inkBtn')+'</div>');
+    if (rows.length) {
+      $('#auditLevel').value=previous.level||'';
+      auditResults();
+    }
+  }
+  function auditResults(more=false) {
+    const audit=auditSheet;
+    if (!audit) return;
+    const word=$('#auditSearch').value.trim().toLowerCase(), level=$('#auditLevel').value;
+    audit.limit=more ? audit.limit+60 : 60;
+    const matches=audit.rows.map((row,i)=>({row,i})).filter(({row})=>
+      (!level || row.level===level) && [dict[row.m][0],row.path,row.label,row.kind,row.title,...row.messages]
+        .join(' ').toLowerCase().includes(word));
+    const max=audit.limit;
+    $('#auditResults').innerHTML='<p class="auditCount" role="status">'+(matches.length ? matches.length+' 格 · 点按定位原条目' : '未查到相符的关联。')+'</p>'+
+      matches.slice(0,max).map(({row,i})=>btn('auditHit:'+i,
+        '<b>'+E(row.title)+' · '+E(row.label)+'</b><small>'+E(dict[row.m][0])+' · '+E(row.messages.slice(0,2).join('；'))+
+        (row.messages.length>2?' 等 '+row.messages.length+' 项':'')+'</small>','','finderRow')).join('')+
+      (matches.length>max?btn('auditMore','继续查看（另 '+(matches.length-max)+' 格）','down','linkMore'):'');
+    if (more) $$('#auditResults .finderRow')[max-60]?.focus();
+  }
+  function canPlanCheck() {
+    return !offline && !pending && !instructions.size && !drafts.size && !adviserMaterials.length && agentDesk.fresh();
+  }
+  function requestCheckPlan() {
+    if (!checkSheet?.task) return;
+    scrollDoc.requireCurrent(checkSheet.lease);
+    if (!canPlanCheck()) return toast('请先处理上次委托。未覆盖输入，也未发送。','warn');
+    const task=checkSheet.task;
+    close();shut();adviserPage='task';adviserScope='agent';openDesk('review');
+    const box=$('#instructions');
+    if (!box || box.value.trim()) return toast('上次委托仍在，未覆盖。','warn');
+    askPlans.add(taskKey());box.value=task;keepTask(task);
+    updateTaskBar(true);box.focus({preventScroll:true});
+  }
+  function check() {
+    const issues=app.validateScenario();
+    const page=checkView.review(sc(),issues,app.buildRuntimeFieldAudit(),startSummary(sc()),canPlanCheck());
+    checkSheet={lease:adapter.captureLease(),rows:page.rows,task:page.task};
+    dialog('校验剧本',page.html,'checkDialog');
+  }
+  function guide(i) {
+    if (i===0) return openIdentity();
+    if (![1,2,3,6].includes(i)) return;
+    const path=dict[i][3];
+    if (!modal.open && !recordsOf(path)) {
+      const match=relatedChoices().findIndex(([target])=>target===path);
+      if (match>=0) return beginRelated(match);
+    }
+    close();shut();setPosition(i);render();
+    if (!records().length) return go('add');
+    $('#work').focus({preventScroll:true});
+  }
+  function fixCheck(i) {
+    if (!checkSheet) return;
+    scrollDoc.requireCurrent(checkSheet.lease);
+    const action=i===-1?{start:true}:checkSheet.rows[i];
+    if (!action) return;
+    if (action.field) return classic(action.field);
+    if (!trail.at(-1)?.check) trail.push({doc,label:'剧本校验',check:true});
+    if (trail.length>8) trail.shift();
+    if (action.start) return openIdentity();
+    if (action.add) return guide(action.add);
+    if (!action.hit) return;
+    locate(action.hit);
+    if (action.choose) {
+      const path=action.hit.path;
+      const spec=groups()[t]?.[1]?.find(row=>row[0]===path);
+      const link=links.create(sc()).describe(path);
+      if (spec && link && !link.lock) picker.open(link,spec[1]);
+    }
+  }
+  function reviewStart() {
+    if (!startPair) return;
+    const {lease,refs}=startPair;
+    scrollDoc.requireCurrent(lease);
+    const edits=refs.flatMap((ref,i)=>{
+      const select=$('#start-'+i);
+      if (!select || select.value==='') {
+        select?.focus();
+        throw Error(i?'请从名册中选择开局势力。':'请从名册中选择开局人物。');
+      }
+      const row=ref.table.rows[Number(select.value)];
+      if (!row) throw Error('人选已变化，请重新选择。');
+      const changes=links.changes(sc(),ref,row);
+      // 新卷初选时必须明确记录两个独立编号。仅写势力名会被人物档案的 factionId 静默覆盖。
+      const key=i?'factionId':'characterId';
+      if (typeof row.source?.id!=='string'||!row.source.id.trim()) throw Error('开局条目须有有效文本编号，请在专业编辑核对。');
+      if (!Object.hasOwn(sc().playerInfo,key)) changes.push({path:'playerInfo.'+key,from:undefined,to:row.source.id});
+      return changes;
+    });
+    if (edits.length) reviewIdentity(edits,'开局身份',lease,'playerInfo.characterName');
+  }
+  function auditPage() {
+    const rows = app.buildRuntimeFieldAudit().rows.filter(a => a.moduleId === groupIds[m]);
+    const keys = new Set(rows.map(a => a.field));
+    const module = state.modules.find(a => a.id === groupIds[m]);
+    for (const k of module?.topLevelKeys || []) {
+      if (!keys.has(k)) rows.push({ field:k, present:Object.hasOwn(sc(), k), title:locale.path(k,sc()), detail:'剧本蓝图字段' });
+    }
+    results = rows;
+    const deferred = window.TM.ScrollSources && !window.TM_OFFICIAL_SCENARIOS;
+    const traditions = field => deferred ? '尚未对照三卷' : app.officialScenarios.filter(o =>
+      Object.hasOwn(window.TM_OFFICIAL_SCENARIOS?.[o.id] || {},field)).map(o =>
+        ({ tianqi7:'启', shaosong:'宋', tang840:'唐' })[o.id]).join('') || '扩展';
+    dialog('字段对照 · ' + group()[0],'<p>本章已收录 ' + rows.filter(a => a.present).length + ' / ' + rows.length +
+      ' 项。点选字段进入专业表单。</p>' + (deferred ?
+        btn('auditAll','装入三份原卷对照（较占内存）','book','inkBtn') : '') + rows.map(({field,title,detail,present,required},i) =>
+        btn('field:' + i, '<b>' + E(title===field?locale.path(field,sc()):title) + '</b><small>' +
+          (present ? '已收录' : required ? '必需 · 缺项' : '可选 · 未收录') + ' · ' + traditions(field) + '</small><p>' + E(detail) + '</p>', '', 'auditRow')
+      ).join(''));
+  }
+  function findRows(word) {
+    const q = word.trim().toLowerCase(), found = [];
+    const has = (...s) => s.map(scalar).join(' ').toLowerCase().includes(q);
+    const local = groups();
+    local.forEach(([title,items],i) => {
+      let context="";
+      for (const [p,label,,,heading] of items) {
+        if (heading) context=[str(p).slice(0,28),heading].filter(Boolean).join(" · ");
+        if (has(p,label,title,str(p),context)) found.push({title,label:context ? label+" · "+context : label,path:p,m,r,t:i,section});
+      }
+    });
+    if (q) {
+      dict.forEach(([name],i) => fields.buckets(sc(),i).forEach(([path,category],index) => {
+        const array = path && val(path);
+        if (!Array.isArray(array)) return;
+        array.forEach((item,j) => {
+          if (path==="adminHierarchy" || path.startsWith("adminHierarchy.") || path==="officeTree") {
+            const offices=path==="officeTree", nodes=offices?["positions","subs"]:["children"];
+            function children(parent,branch) {
+              for (const key of nodes) {
+                const rows=parent?.[key];
+                if (!Array.isArray(rows)) continue;
+                rows.forEach((row,n) => {
+                  if (!row || typeof row!=="object") return;
+                  const endpoint=branch+"."+key+"."+n;
+                  if (key!=="subs" && has(row.name,row.id,row.holder,row.mapRegionId,row.governor,row.rank,row.commander))
+                    found.push({title:name+" · "+titleOf(parent),label:titleOf(row),m:i,r:j,t:1,section:index,path:endpoint+".name"});
+                  children(row,endpoint);
+                });
+              }
+            }
+            children(item,path+"."+j);
+          }
+          if (item && has(item.name,item.id,item.title,item.zi,item.haoName,item.location,item.leader,item.officialTitle,
+            item.description,item.desc,item.bio,item.commander,item.garrison,item.from,item.to,item.currentHead,item.type,item.owner,item.event,item.year,item.governor))
+            found.push({title:name + ' · ' + category,label:relational(path) ? [item.from,item.to].map(scalar).join(' → ') : rowTitle(item,path),m:i,r:j,t:0,section:index});
+        });
+      }));
+      app.buildRuntimeFieldAudit().rows.forEach(({title,field}) => {
+        if (has(title,field)) found.push({title:'专业编辑',label:title,field});
+      });
+    }
+    results = found;
+    $('#found').innerHTML = found.slice(0,120).map(({title,label,path,field},i) =>
+      btn('result:' + i,'<b>' + E(label) + '</b><small>' + E(title) + (path || field ? ' · ' + E(locale.path(path || field,sc())) : '') +
+        '</small>','','finderRow')).join('') || '<p>没有匹配的字段或条目。</p>';
+    if (found.length > 120) $('#found').insertAdjacentHTML('beforeend','<p class="note">命中 ' + found.length + ' 条，显示前 120 条。请缩小范围。</p>');
+  }
+  function revisions() {
+    dialog('修订记录', '<p class="note">撤销、重做与专业编辑共用。重新打开案卷后，历史仍可查阅，不能跨卷撤销。</p>' +
+      '<div class="actions">' + btn('undo','撤销','undo','inkBtn',state.undoStack.length?'':'disabled') +
+      btn('redo','重做','redo','inkBtn',state.redoStack.length?'':'disabled') + btn('changes','查看改动','inspect','inkBtn') + '</div>' +
+      state.history.map(x => '<div class="auditRow"><b>' + E(x.type) + '</b><small>' + E(x.time) + '</small><p>' +
+        E(locale.revision(x.detail)) + '</p></div>').join(''));
+  }
+  function go(action) {
+    const [cmd,arg] = action.split(':'), i = Number(arg);
+    if (cmd==='stopIo') return stopIo();
+    if (cmd==='stopModel' && activeModel) { activeModel.abort(); return; }
+    if (cmd === 'restore' && active && !busy) return restoreField(changedControl);
+    if (!active || busy || !booted || !flush()) return;
+    if (writer.active()) return writer.command(cmd);
+    if (cmd.startsWith('read')) return reader.command(cmd,i);
+    if (cmd.startsWith('rule')) return ruleAct(cmd,i);
+    if (cmd.startsWith('post')) return officeAct(cmd,i);
+    if (cmd.startsWith('link') && cmd!=='link') return picker.action(cmd,i);
+    switch (cmd) {
+      case 'folioEdit': {
+        clearDesk();shut();folioHome=false;setPosition(0,0,i);render();$('#work').focus({preventScroll:true});break;
+      }
+      case 'folioHome': {
+        close();shut();clearDesk();folioHome=true;setPosition(0);render();editPoint().focus({preventScroll:true});break;
+      }
+      case 'folioList': {
+        if(!registerView())return;
+        clearDesk();shut();
+        const keep=folioEntryReturn;folioPerson='list';layoutMode();
+        requestAnimationFrame(()=>{
+          if(!registerView() || folioPerson!=='list') return;
+          const row=$('#rows [data-act="pick:'+r+'"]');
+          if(keep && keep.section===section && keep.q===query) $('#rows').scrollTop=keep.top;
+          else if (row) revealSelection();
+          (row || $('#catalog')).focus({preventScroll:true});
+          folioEntryReturn=null;
+        });break;
+      }
+      case 'chapter': close(); changeChapter(i); break;
+      case 'register': close(); shut();clearDesk();if(dict[i]?.[3]){folioPerson='list';folioEntryReturn=null;}setPosition(i); render();editPoint().focus();break;
+      case 'deskJump': locate({m,section,r,t:i}); break;
+      case 'openIdentity': openIdentity();break;
+      case 'confirmIdentity': confirmIdentity();break;
+      case 'write': {
+        const spec=groups()[t]?.[1]?.[i];
+        if (!spec || spec[2]!=='a' || !nodeFor(spec[0])?.matches?.('textarea')) throw Error('没有找到这份文稿，请重开。');
+        writer.open(spec[0],spec[1],fullName());break;
+      }
+      case 'writeOpening': locate({m:0,section:0,r:0,t:4,path:'opening'});break;
+      case 'preview': previewPage();break;
+      case 'changes': changesPage();break;
+      case 'changeGo': inspectChange(i);break;
+      case 'changeMore': showChanges('more');break;
+      case 'changeReset': {
+        $('#changeFind').value='';
+        if ($('#changeSection')) $('#changeSection').value='';
+        showChanges(); $('#changeFind').focus();break;
+      }
+      case 'status': statusPage();break;
+      case 'archive': recoveryPage();break;
+      case 'goArchive':
+        if (canArchive() && !hasDraft() && !saveProblem && !['saving','error'].includes(auto.mode))
+          location.href='../scroll-backup.html';
+        else recoveryPage();
+        break;
+      case 'recordMenu': recordMenu();break;
+      case 'outgoing': jumpLink(false,i);break;
+      case 'incoming': jumpLink(true,i);break;
+      case 'moreLinks': moreLinks(false);break;
+      case 'allRefs': moreLinks(true);break;
+      case 'inspectRef': inspectReference(i);break;
+      case 'refMore': showReferences('more');break;
+      case 'refReset':
+        $('#refFind').value='';
+        if ($('#refChapter')) $('#refChapter').value='';
+        showReferences();$('#refFind').focus();break;
+      case 'duplicate': copyEntry();break;
+      case 'flagEdit': inspectColour();break;
+      case 'flagPick': {
+        const choice=$$('#flagColours [data-shade]')[i];
+        if (choice) flagPreview(choice.dataset.shade);break;
+      }
+      case 'flagApply': writeColour();break;
+      case 'copyConfirm': finishCopy();break;
+      case 'remove': removeEntry();break;
+      case 'removeConfirm': finishRemoval();break;
+      case 'goDraft': findDraft();break;
+      case 'ch': changeChapter(i); break;
+      case 'pick': {
+        const view = captureView();
+        if (folio && registerView()) {
+          if(faceShown())folioEntryReturn={top:view.list,section,q:query};
+          folioPerson='detail';
+        }
+        shut(); setPosition(m,i,t,section); query = view.query;
+        render({...view,scroll:0,action:null,path:null}); $('#work').focus({preventScroll:true}); break;
+      }
+      case 'literal': {
+        const entry=$('#entry-'+i), main=$('#primary-'+i), block=entry?.closest('.field');
+        if (!entry || !block || !main) return;
+        const link=links.create(sc()).describe(entry.dataset.path);
+        if (!link?.suggest || link.lock || link.storedId) return;
+        const trigger=block.querySelector('.literalEntry');
+        block.querySelector('.literalValue').hidden=false;
+        block.querySelector('label').htmlFor=entry.id;
+        trigger.dataset.act='link:'+i;
+        trigger.dataset.refPath=entry.dataset.path;
+        trigger.textContent='选'+link.label;
+        trigger.title='从卷内选取';
+        trigger.setAttribute('aria-label','从'+link.label+'中选取'+entry.getAttribute('aria-label'));
+        trigger.setAttribute('aria-haspopup','dialog');
+        main.remove();
+        entry.focus();entry.select();break;
+      }
+      case 'link': {
+        const spec = groups()[t]?.[1]?.[i];
+        if (spec) picker.open(links.create(sc()).describe(spec[0]),spec[1]);
+        break;
+      }
+      case 'special': return classic(groups()[t]?.[1]?.[i]?.[0] || activePath());
+      case 'tabIndex': tabMenu();break;
+      case 'goTab':
+      case 'tab':
+        if (cmd==='goTab') close();
+        shut(); if(folio&&m===0)folioHome=false;
+        t = i;layoutMode();renderWork(); if (!group()[3]) {renderList();renderAI();}
+        const currentTab = $('#work [data-act="tab:' + i + '"]') || $('[data-act="tab:' + i + '"]');
+        currentTab?.focus({preventScroll:true}); currentTab?.scrollIntoView({block:'nearest',inline:'nearest'}); break;
+      case 'clear': query = ''; renderList(); $('#search')?.focus(); break;
+      case 'focus': editPoint().focus(); break;
+      case 'shelfReset': $('#shelfFind').value='';filterShelf();$('#shelfFind').focus();break;
+      case 'switch': switcher(); break;
+      case 'tools': tools(); break;
+      case 'open': return replace(() => load(io => app.loadOfficialScenario(app.officialScenarios[i].id,io)));
+      case 'project': {
+        const id = listedProjects[i];
+        if (!id) throw Error('案卷列表有变化，请重新打开选卷。');
+        return replace(() => load(io => app.loadProjectSnapshot(id,{...io,scrollReceipt:true})));
+      }
+      case 'home': return replace(() => {
+        active = false;
+        location.href = params.get('from') === 'title' ? '../index.html?ui=new' : '../index.html';
+      });
+      case 'save': return save(false);
+      case 'saveCopy': return newCopy();
+      case 'confirmCopy': return save(true);
+      case 'verifySave': return save(false,null,true);
+      case 'saveNext': {
+        const next = replacement; replacement = null;
+        return save(false, next);
+      }
+      case 'discard': {
+        const next = replacement; replacement = null;
+        return next?.();
+      }
+      case 'export': exportPage(); break;
+      case 'download': return download();
+      case 'raw':
+        if (sc().mapData || recordsOf('map.regions')>=100) {
+          dialog('大卷原文','<p>为避免将数千万字一次写入文本框，大卷请下载完整 JSON 后查看。</p>' +
+            '<div class="actions">'+btn('export','返回导出','','inkBtn')+btn('download','下载 JSON','out','vermilion')+'</div>');
+          break;
+        }
+        dialog('导出原文','<p class="note">可复制原文并另存为 .json 文件。</p><label class="field">当前剧本 JSON' +
+          '<textarea id="raw" spellcheck="false" readonly rows="12"></textarea></label><div class="actions">' +
+          btn('export','返回导出','','inkBtn') + btn('selectall','全选原文','scroll','vermilion') + '</div>');
+        $('#raw').value = JSON.stringify(sc()); break;
+      case 'selectall': $('#raw').focus(); $('#raw').select(); break;
+      case 'import': uploadLease = adapter.captureLease(); $('#file').click(); break;
+      case 'new':
+        dialog('新建剧本','<div class="supportLead"><small class="supportKicker">工坊 · 新卷立档</small>'+
+          '<h3>题名与纪年</h3><p>先立一份草稿；保存后才会进入本机案卷库。</p></div>'+
+          '<div class="supportNewGrid"><section class="supportBlock"><h3><i>一</i> 卷首</h3>'+
+          '<label class="field">剧本名<input id="newName" autofocus maxlength="100" required placeholder="为这部剧本起个名字"></label>'+
+          '<div class="newPeriod"><label class="field">朝代<input id="newDyn" maxlength="24"></label>'+
+          '<label class="field">开局年份<input id="newYear" type="text" maxlength="12" aria-describedby="yearHint yearIssue"></label></div>'+
+          '<small id="yearHint">公元前用负数。填写后，历法和顶层年份一同设定。</small>'+
+          '<div id="yearIssue" hidden role="alert">请填 −9999 到 9999 的整数，例如 -221。</div></section>'+
+          '<section class="supportBlock"><h3><i>二</i> 底稿</h3>'+
+          '<label class="field">起始模板<select id="starter">' +
+          app.starterTemplates.map(x => '<option value="' + E(x.id) + '">' + E(x.title) + '</option>').join('') +
+          '</select></label><div id="starterNote" aria-live="polite"></div></section></div><div class="actions">' +
+          btn('switch','返回选卷','','inkBtn') + btn('create','创建草稿','plus','vermilion') + '</div>','newDialog supportTransfer');starterNote(); break;
+      case 'create': createBook(); break;
+      case 'add':
+        if (!listPath()) return classic(group()[3]);
+        if (relational(listPath())) return newRelation();
+        if (listPath()==='rigidHistoryEvents' || listPath()?.startsWith('timeline')) return classic(listPath());
+        return beginItem(listPath());
+      case 'related': return beginRelated(i);
+      case 'enrollNew': return enroll.action(arg);
+      case 'enrollUseFaction': return enroll.useFaction();
+      case 'enrollDrop': return enroll.drop(arg);
+      case 'createItem': createItem(); break;
+      case 'createDuplicate': createItem(true); break;
+      case 'endpoint': return chooseEndpoint(arg);
+      case 'addRelation': return addRelation();
+      case 'returnEntry': return returnEntry();
+      case 'auditRefs': return showLinkAudit();
+      case 'auditMore': return auditResults(true);
+      case 'auditHit': {
+        if (!auditSheet) return;
+        scrollDoc.requireCurrent(auditSheet.lease);
+        const row=auditSheet.rows[i];
+        if (!row) return;
+        trail.push({doc,label:'关联核对',audit:{query:$('#auditSearch').value,level:$('#auditLevel').value}});
+        if (trail.length>8) trail.shift();
+        locate(row);break;
+      }
+      case 'checkPlan': return requestCheckPlan();
+      case 'useYear': return useYear();
+      case 'guide': return guide(i);
+      case 'checkStart': return fixCheck(-1);
+      case 'reviewStart': return reviewStart();
+      case 'fixCheck': return fixCheck(i);
+      case 'check': check(); break;
+      case 'audit': auditPage(); break;
+      case 'auditAll': return run('正在对照三份原卷…',async()=> { await window.TM.ScrollSources.all(); auditPage(); });
+      case 'review': revisions(); break;
+      case 'undo': case 'redo': restoreRevision(cmd); break;
+      case 'find':
+        dialog('卷内查找','<label class="field">当前字段、全卷条目与专业表单<input type="search" id="findInput" autofocus ' +
+          'placeholder="输入字段、人物、官署或事件"></label><div id="found"></div>'); findRows(''); break;
+      case 'field': case 'result': {
+        const hit = results[i];
+        if (hit?.field) classic(hit.field); else if (hit) locate(hit); break;
+      }
+      case 'adopt': case 'reject': resolve(cmd === 'adopt'); break;
+      case 'locate': if (pending) locate(pending); break;
+      case 'adviserTab': adviserTab(arg); break;
+      case 'adviserAdd': addAdviserMaterial(); break;
+      case 'adviserSaveMaterial': saveAdviserMaterial(); break;
+      case 'adviserChoose': case 'adviserRemove': sourceAdviserMaterial(i,cmd==='adviserRemove'); break;
+      case 'adviserOption': adviserOption(i); break;
+      case 'adviserDiff':
+        adviserCompact=!adviserCompact;renderAI();$('[data-act="adviserDiff"]')?.focus({preventScroll:true});break;
+      case 'adviserUndo':
+        if (adviserLastMutation && state.undoStack[0]===adviserLastMutation) {
+          adviserLastMutation=null;restoreRevision('undo');
+          logTask(adviserReceipt,'已撤销');
+          reviewNote='已撤销本次采纳。可用「重做」恢复。';renderAI();
+          $('[data-act="adviserTab:'+adviserPage+'"]')?.focus({preventScroll:true});
+        } else { adviserLastMutation=null;renderAI();toast('之后已有其他修改，请从修订记录按顺序撤销。'); }
+        break;
+      case 'adviserLocal': case 'adviserMaterial': return requestLocal(cmd==='adviserMaterial');
+      case 'adviserSendLocal': return sendLocal();
+      case 'adviserRun': return runTask();
+      case 'adviserPreset': taskPreset(arg);break;
+      case 'adviserSave':
+        return save(false,()=>{if (deskTab==='review') {renderAI();$('#adviser .gsScroll').scrollTop=0;}});
+      case 'adviserRecall': {
+        const item=taskLog[i], box=$('#instructions');
+        if (!box || !item?.text) return;
+        if (box.value.trim()) return toast('已保留当前要求。清空后可带回旧指令。');
+        box.value=item.text;keepTask(item.text);updateTaskBar(true);box.focus();break;
+      }
+      case 'startTrial': return startTrial();
+      case 'rehearse': {
+        const box=$('#instructions');
+        if (!box || !canRehearse() || box.value.trim()) return;
+        box.value=rehearsal.exercise;keepTask(box.value);updateTaskBar(true);
+        $('[data-act="sendExercise"]')?.focus();break;
+      }
+      case 'sendExercise': return openAgent(null,true,true);
+      case 'sendWhole': return openAgent(null,true);
+      case 'sendPlan': return openAgent(null,true,false,true);
+      case 'agentSetup': return openAgent('settings');
+      case 'agentHistory': return openAgent('ledger');
+      case 'agentMore': return agentDesk.more();
+      case 'agentCompose': return agentDesk.compose();
+      case 'agentReset': return agentDesk.reset();
+      case 'restoreHunk': return agentDesk.restoreHunk();
+      case 'agentResume': adviserPage='full';return renderAI();
+      case 'agentClassic': if (!offline) return classic(activePath(),true);break;
+      case 'agentBack': return adviserTab(pending?'review':'task');
+      case 'agentSave': return saveReviewed();
+      case 'sendModel': return sendModel();
+      case 'propose':
+        if (pending) dialog('替换待审稿？','<p>只替换待审建议，不会改变正文。</p><div class="actions">' +
+          btn('close','保留建议','','inkBtn') + btn('replace','替换待审稿','','vermilion') + '</div>');
+        else propose();
+        break;
+      case 'replace': close(); propose(); break;
+      case 'fold': shut();
+        if(folioDesk) {clearDesk();renderAI();editPoint().focus({preventScroll:true});}
+        else if (innerWidth > 1140) { folded = true; sheet.classList.add('folded'); } break;
+      case 'showDesk': if(folioDesk){clearDesk();renderAI();if(inRegister())recordMenu();else statusPage();}else openDesk('record'); break;
+      case 'showAI': openDesk('review'); break;
+      case 'showNav': showPanel('nav'); break;
+      case 'showList':
+        if(folio && registerView() && rosterWidth()) return go('folioList');
+        if(folio && m===0 && sheet.dataset.folio==='overview') return go('folioEdit:0');
+        showPanel('list'); break;
+      case 'shut': shut(); break;
+      case 'close': dismiss(); break;
+      case 'agent': return openAgent();
+      case 'classic': return classic(activePath());
+      case 'map': return mapPage();
+      case 'adminOpen':return focusAdmin(adminIndex()?.slots[i]);
+      case 'mapHere': return mapPage(boundPlace());
+      case 'adviserMap': return mapPage(boundPlace(),true);
+      case 'sandbox': return checkSandbox();
+    }
+  }
+
+  function act(name) {
+    try { Promise.resolve(go(name)).catch(err => toast(err.message,'error')); }
+    catch (err) { toast(err.message,'error'); }
+  }
+  root.addEventListener('click', event => {
+    if (agentDesk.inside(event)) return;
+    event.stopPropagation();
+    const b = event.target.closest('[data-act]');
+    if (b) act(b.dataset.act);
+    else if (event.target === modal && !busy) {
+      const rect = modal.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss();
+    }
+  });
+  root.addEventListener('input', e => {
+    if (agentDesk.inside(e)) return;
+    e.stopPropagation();
+    const x = e.target;
+    if (modal.open && modal.classList.contains('editForm') && modal.contains(x)) {
+      const note=modal.querySelector('.message[data-tone=error]');
+      if (note) note.textContent='';
+    }
+    if (x.id==='newYear') {
+      $('#yearIssue').hidden=true;x.removeAttribute('aria-invalid');return;
+    }
+    if (x.id==='shelfFind') {if (!e.isComposing) filterShelf();return;}
+    if (x.id==='flagHue' || x.id==='flagNumber') {flagPreview(x.value);return;}
+    if (x.dataset.for) {tune(x,false);return;}
+    if (x.id==='writeBody' || x.id==='writeBoth') { writer.refresh();return; }
+    if (x.dataset.filter) {enroll.input(x);return;}
+    if (x.id === 'itemName' && adding) { adding.duplicate=''; $('#duplicateItem').replaceChildren(); return; }
+    if (x.id === 'refFind') { if (!e.isComposing) showReferences(); return; }
+    if (x.id === 'changeFind') { if (!e.isComposing) showChanges(); return; }
+    if (x.id === 'auditSearch') { if (!e.isComposing) auditResults(); return; }
+    if (x.id === 'groupSearch') { if (!e.isComposing) groupOptions(groups()[t][1]); return; }
+    if (x.id === 'linkSearch') { if (!e.isComposing) picker.search(x); return; }
+    if (x.id === 'search') { query = x.value.trim(); $('#rows').innerHTML = listRows(); $('#rows').scrollTop = 0; }
+    else if (x.id === 'findInput') findRows(x.value);
+    else if (x.id==='instructions') {
+      keepTask(x.value);
+      updateTaskBar();
+      const note=$('#adviser .gsNotice');if (note) {reviewNote='';note.remove();}
+    }
+    else if (x.id === 'compose') {
+      textDraft = x.value;
+      if (textDraft.trim()) drafts.set(manual,textDraft); else drafts.delete(manual);
+    }
+    else if (x.dataset.path) {
+      if (changedControl && changedControl !== x && !flush()) { restoreFieldValue(x); return; }
+      changedControl = readControl(x) !== x._original || x.validity.badInput ? x : null;
+      clearIssue(x);
+      refreshScale(x);
+      indicate(auto);
+    }
+  });
+  root.addEventListener('change', e => {
+    if (agentDesk.inside(e)) return;
+    e.stopPropagation();
+    const x = e.target;
+    if (locale.choose(x,raw=>{
+      if (changedControl&&changedControl!==raw&&!flush()) {restoreFieldValue(raw);return false;}
+      return flush(raw);
+    })) return;
+    if (x.dataset.for) {tune(x,true);return;}
+    if (x.dataset.batch!==undefined && pending?.source==='batch') {
+      const item=pending.items[Number(x.dataset.batch)];
+      if (!item) return;
+      item.selected=x.checked;
+      const selected=pending.items.filter(item=>item.selected).length;
+      $('#batchLabel').textContent='采纳 '+selected+' 处';
+      $('.gsBatch [data-act="adopt"]').disabled=!selected||!adapter.isLeaseCurrent(pending.plan.lease,true);
+      return;
+    }
+    if (x.id==='starter') { starterNote();return; }
+    if (x.id==='gsMode' && !offline && ['agent','field','local'].includes(x.value)) {
+      adviserScope=x.value;askPlans.delete(taskKey());renderAI();$('#instructions')?.focus();return;
+    }
+    if (x.dataset.enroll) return enroll.change(x);
+    if (x.id==='postDept' && officeTicket?.options) {
+      const dept=officeTicket.options[Number(x.value)];
+      if (dept) $('#newPostLink').innerHTML=enroll.begin(dept.path+'.positions',offices.blank(dept));
+      return;
+    }
+    if (x.id === 'file') { const f = x.files[0]; x.value = ''; importFile(f).catch(err => toast(err.message,'error')); }
+    else if (x.id === 'target') { if(x.value==='@full') return act('agent'); chooseDraft(x.value);renderAI();$('#target')?.focus({preventScroll:true}); }
+    else if (x.id === 'refChapter') showReferences();
+    else if (x.id === 'changeSection') showChanges();
+    else if (x.id === 'auditLevel') auditResults();
+    else if (x.id === 'groupJump') { jumpTo(x.value); x.value=''; }
+    else if (x.id === 'linkScope') picker.search(x);
+    else if (x.dataset.adminChange) return changeAdminControl(x);
+    else if (x.id === 'bucket') {
+      if (!flush()) { x.value=String(section);return; }
+      if (registerView()){folioPerson='list';folioEntryReturn=null;}
+      setPosition(m,0,0,Number(x.value)); render(); $('#bucket')?.focus(); }
+    else if (x.dataset.path) flush(x);
+  });
+  // 旋转屏幕后，键盘在用的那格不能藏在固定操作栏下面。不会抢走焦点。
+  function fitEditFocus() {
+    const x=root.activeElement;
+    if (!x || !modal.open || !modal.classList.contains('editForm') || !x.matches('input,select,textarea')) return;
+    const inner=modal.querySelector('.inside');
+    if (!inner?.contains(x) || inner.scrollHeight<=inner.clientHeight) return;
+    if (inner.querySelector('.message[data-tone=error]:not(:empty)')) return;
+    const top=inner.getBoundingClientRect().top+6,bottom=inner.querySelector(':scope>.actions')?.getBoundingClientRect().top-5;
+    const box=x.getBoundingClientRect();
+    if (box.top<top) inner.scrollTop+=box.top-top;
+    else if (bottom>top && box.bottom>bottom) inner.scrollTop+=Math.min(box.top-top,box.bottom-bottom);
+  }
+  root.addEventListener('focusin',e => {
+    if (agentDesk.inside(e)) return;
+    if (modal.open) requestAnimationFrame(fitEditFocus);
+    const p = e.target.dataset.path || e.target.dataset.refPath || e.target.dataset.specialPath || e.target.dataset.choiceFor ||
+      (e.target.dataset.for && $('#'+e.target.dataset.for)?.dataset.path);
+    if (p) {
+      const label=$('#pathLabel'), caption=e.target.getAttribute('aria-label') || e.target.closest('.field')?.querySelector('span')?.textContent;
+      label.dataset.source=p;
+      label.textContent=caption ? caption.replace(/ *\*$/,'') : groups()[t]?.[0] || '';
+      label.title=p;
+      state.selectedField=p.split('.')[0];
+    }
+  });
+  modal.addEventListener('cancel',e => { e.preventDefault(); if (!busy) dismiss(); });
+  root.addEventListener('keydown', e => { if (!agentDesk.inside(e)) e.stopPropagation(); });
+  window.addEventListener('keydown', e => {
+    if (!active || e.isComposing) return;
+    if (agentDesk.inside(e) && !busy) {
+      if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s') {
+        e.preventDefault();e.stopImmediatePropagation();act('agentSave');
+      }
+      return;
+    }
+    if (busy) {
+      if (e.key==='Escape') { if (activeModel) activeModel.abort(); else stopIo(); }
+      if (['Enter',' '].includes(e.key) && ['stopIo','stopModel'].includes(root.activeElement?.dataset?.act))
+        act(root.activeElement.dataset.act);
+      e.preventDefault(); e.stopImmediatePropagation(); return;
+    }
+    const x = root.activeElement, key = e.key.toLowerCase();
+    if (atlasStudio?.active() && !modal.open) return atlasStudio.key(e,x);
+    if (modal.open) {
+      // 原生 dialog 连按 Esc 可能触发不可取消的 close；先拦截有临时改稿的退出。
+      if (modal.classList.contains('shelfDialog') && shelfKey(e,x,key)) return;
+      if (key==='escape' && writer.active()) {
+        e.preventDefault();e.stopImmediatePropagation();if (!e.repeat) dismiss();return;
+      }
+      if (writer.active() && (e.ctrlKey || e.metaKey) && ['enter','s'].includes(key)) {
+        e.preventDefault();e.stopImmediatePropagation();act(key==='s'?'writeSave':'writeApply');return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key==='s') { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (['auditSearch','findInput','changeFind','refFind'].includes(x?.id) && ['arrowdown','enter'].includes(key)) {
+        e.preventDefault();$('#modal .finderRow')?.focus();return;
+      }
+      if (x?.classList?.contains('finderRow') && ['arrowdown','arrowup'].includes(key)) {
+        const list=$$('#modal .finderRow'), idx=list.indexOf(x);
+        e.preventDefault();
+        (list[idx+(key==='arrowdown'?1:-1)] || (key==='arrowup' ? $('#modal input[type=search]') : $('#modal .linkMore')))?.focus();
+        return;
+      }
+      if (key==='escape' && ['linkSearch','refFind','changeFind','auditSearch','findInput'].includes(x?.id)) {
+        e.preventDefault(); e.stopImmediatePropagation(); dismiss(); return;
+      }
+      try { if (picker.keydown(e,x) || reader.keydown(e)) return; } catch(err) { toast(err.message,'error'); return; }
+      if (key==='enter' && x?.id==='newRule' && (e.ctrlKey || e.metaKey)) {e.preventDefault();act('ruleInsert');return;}
+      if (key==='enter' && /^(?:variableName|variableType|variableUnit|limit[012])$/.test(x?.id)) {e.preventDefault();act('ruleTypeApply');return;}
+      if (key==='enter' && x?.id==='flagNumber') {e.preventDefault();act('flagApply');return;}
+      if (key==='enter' && (x?.dataset?.quick || x?.id==='enrollCount')) {
+        e.preventDefault();act($('#postName')?'postCreate':'createItem');return;
+      }
+      if (key==='enter' && ['postName','postRank'].includes(x?.id)) {e.preventDefault();act('postCreate');return;}
+      if (key==='enter' && x?.id==='duplicateName') { e.preventDefault();act('copyConfirm');return; }
+      if (key==='enter' && x?.id==='copyName') { e.preventDefault();act('confirmCopy');return; }
+      if (key === 'enter' && ['itemName','newName','newDyn','newYear'].includes(x?.id)) {
+        e.preventDefault(); act(x.id === 'itemName' ? 'createItem' : 'create');
+      }
+      return;
+    }
+    if (x?.id==='instructions' && key==='enter' && !e.shiftKey && e.keyCode!==229) {
+      e.preventDefault();e.stopImmediatePropagation();
+      const run=$('#gsRun .gsBar > button');
+      // 回车可直接处理本机请求；外发前仍需确认地址及范围。
+      if (!e.repeat && run && !run.disabled) {
+        if (run.dataset.act==='adviserRun') act(run.dataset.act); else run.focus();
+      }
+      return;
+    }
+    if (x?.id==='groupSearch' && (key==='enter' || key==='arrowdown')) {
+      e.preventDefault();
+      const box=$('#groupJump');
+      if (box?.options.length===2 && key==='enter') jumpTo(box.options[1].value);
+      else if (!box.disabled) box.focus();
+      return;
+    }
+    if (x?.id==='search' || x?.matches?.('#rows .row')) {
+      const rows=$$('#rows .row'), idx=rows.indexOf(x);
+      if ((key==='arrowdown' || key==='enter' && x.id==='search') && rows.length) {
+        e.preventDefault();(rows[idx+1] || rows[idx])?.focus(); return;
+      }
+      if (key==='arrowup') {e.preventDefault();(rows[idx-1] || $('#search'))?.focus();return;}
+    }
+    if (x?.matches?.('.tabs [data-act^="tab:"]') && ['arrowleft','arrowright','home','end'].includes(key)) {
+      const len=groups().length;
+      const index=key==='home'?0:key==='end'?len-1:(t+(key==='arrowright'?1:len-1))%len;
+      e.preventDefault();act('tab:'+index);return;
+    }
+    const isInput = x?.matches('input,textarea,select');
+    if (key === 'escape') {
+      e.stopImmediatePropagation();
+      if (changedControl) { e.preventDefault(); restoreField(changedControl); }
+      else if (sheet.dataset.open) shut();
+      else if(folioDesk) act('fold');
+      else if(folio && registerView() && rosterWidth() && folioPerson==='detail')act('folioList');
+      return;
+    }
+    const command = e.altKey && /^[1-9]$/.test(key) ? 'ch:' + (+key - 1) :
+      (e.ctrlKey || e.metaKey) ? ({s:'save',k:'find',z:!isInput ? e.shiftKey?'redo':'undo' : '',y:!isInput?'redo':''})[key] : '';
+    if (command) { e.preventDefault(); e.stopImmediatePropagation(); act(command); }
+  },true);
+  window.addEventListener('resize', () => {
+    const type = sheet.dataset.open;
+    if (type && innerWidth > ({ai:1140,list:660,nav:795})[type]) shut();
+    if (active && booted) {
+      measureTabs();
+      revealSelection();
+      placeReceipt();
+      if (modal.open) requestAnimationFrame(fitEditFocus);
+      if (deskTab==='record' && innerWidth>1140 && !folded && $('#deskReferences')?.textContent?.includes('正在核对'))
+        renderDesk();
+    }
+  });
+  window.addEventListener('beforeunload', e => {
+    if (active && (busy || saveProblem || agentDesk.pending() || changedControl || writer.dirty() || atlasStudio?.dirty() || auto.mode === 'error' || auto.mode === 'saving' || drafts.size || instructions.size || adviserMaterials.length || pending && !pending.partial)) {
+      e.preventDefault(); e.returnValue = '';
+    }
+  });
+
+  // Use identifiers, never an old place name, to move from a record into the same atlas.
+  function boundPlace() {
+    if(![4,6].includes(m)) return '';
+    if(m===4&&section) {
+      const j=adminIndex(),target=j?.link(currentAdmin());
+      return target?.id||target||'';
+    }
+    const row=entry();
+    if(!row||row.dispersed) return '';
+    const ids=[row.regionId,row.mapRegionId,row.garrisonRegionId,row.mapLocationBinding?.regionId]
+      .map(scalar).filter(Boolean);
+    if(m===6&&row.garrison && row.garrison===row.location&&row.garrisonName&&row.garrisonName===row.locationName)
+      ids.push(String(row.garrison));
+    if(!ids.length||new Set(ids).size!==1) return '';
+    const map=sc().map?.regions?.length?sc().map:sc().mapData;
+    return Array.isArray(map?.regions)&&map.regions.filter(o=>o&&String(o.id??o.mapRegionId)===ids[0]).length===1?ids[0]:'';
+  }
+  // The professional form is another view of this document. A hand-off through
+  // localStorage both lost the edit history and duplicated large maps.
+  document.addEventListener('tm-scroll-use-atlas',event=>{
+    if(failed||!booted||!cssReady||!window.TM.ScrollAtlas) return;
+    event.preventDefault();
+    if(!active) activate(true);
+    act('map');
+  });
+  function mapPage(regionId='',invite=false,pack='') {
+    if (!window.TM.ScrollAtlas) throw Error('舆图资源未载入，请重新打开工坊。');
+    close(); shut();clearDesk();$('#toast').classList.remove('show');
+    if (!atlasStudio) atlasStudio=window.TM.ScrollAtlas.create({
+      sheet,app,state,adapter,E,icon,name:()=>shortName(sc()),busy:()=>!!busy,
+      history:restoreRevision,save:next=>save(false,next),back:()=>{syncSummary();measureTabs();revealSelection();},
+      exportProject:async ()=>{
+        const asCopy=isBuiltIn();
+        const title=(asCopy?'改编-':'')+shortName(sc()).slice(0,60).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'.json';
+        const report=app.validateImportedScenario(sc());
+        if(!report.ok)throw Error(report.errors.slice(0,2).join('；')||'剧本尚未通过校验。');
+        const lease=adapter.captureLease();
+        const guard=()=>scrollDoc.requireCurrent(lease);
+        const files=window.TM.fileExport;
+        const ready=files?.saveJsonParts&&!files.isNative()?await scrollDoc.prepareDownload(guard,()=>{},asCopy):null;
+        guard();
+        const receipt=await(ready?ready.start(title):scrollDoc.download(title,asCopy));
+        return receipt?.mode==='canceled'?'已取消导出':receipt?.mode==='native'?'已导出剧本':asCopy?'已请求下载独立副本':'已请求下载剧本';
+      },
+      admin:target=>{
+        const j=adminIndex();
+        const slot=target.scope?j.slices.get(JSON.stringify([target.owner,target.scope])):j.cells.get(target.id);
+        if(!slot)throw Error('当前地块没有唯一的正式行政登记。');
+        atlasStudio.leave(true);focusAdmin(slot);
+      },
+      faction:index=>{setPosition(2,index);render();$('#work').focus({preventScroll:true});},
+      addFaction:()=>{setPosition(2,0);render();act('add');}
+    });
+    atlasStudio.open(regionId,invite,pack);
+  }
+  async function checkSandbox() {
+    return run('本机预检中…',async () => {
+      const lease = adapter.captureLease();
+      const report = app.buildQuickTestReport({silent:true});
+      const compiler = window.TM.StartCompiler;
+      const source = await compiler.createSource(sc());
+      try {
+        scrollDoc.requireCurrent(lease);
+        const previews = compiler.previews(source);
+        dialog('沙盒预检','<div class="supportLead"><small class="supportKicker">工坊 · 本机预演</small><h3>'+E(titleOf(sc()))+
+          '</h3><p>错误 '+report.errors+' 项 · 提示 '+report.warnings+' 项 · 原生开局方案 '+previews.length+' 项</p></div>'+
+          '<div class="supportBlock"><h3><i>验</i> 已做的检查</h3><p>开局准备器已核对源卷，共 '+
+          source.byteLength.toLocaleString('zh-CN')+' 字节。旧版剧本可使用原流程，不要求包含原生身份。</p>'+
+          '<p class="note">只做本机预检，不启动游戏，也不使用模型。结果不代表实际开局通过。</p></div>'+
+          (report.issues.length?'<div class="supportBlock supportFindings"><h3><i>录</i> 预检发现</h3>'+
+            report.issues.map(v=>'<p class="'+(v.level==='error'?'issue':'note')+'">'+E(v.text)+'</p>').join('')+'</div>':'')+
+          '<div class="actions">' + btn('close','返回编辑','','inkBtn') + btn('export','导出剧本','out','vermilion') + '</div>','supportTransfer');
+      } finally { compiler.cancel(source); }
+    });
+  }
+})();

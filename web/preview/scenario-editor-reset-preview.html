@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>天命 · 剧本工坊</title>
   <link rel="icon" href="data:,">
   <!-- 移动端「固定宽度缩放」适配（仅 capacitor/?fit=1 生效·桌面 no-op）：1280 画布宽·zoom 缩到设备宽·纵向滚 -->
-  <script src="../tm-editor-fit.js?v=20260928-release1353"></script>
+  <script src="../tm-editor-fit.js?v=20261214-scroll2"></script>
   <link rel="stylesheet" href="scenario-editor-reset-style.css?v=20260928-release1353">
 </head>
 <body>
@@ -572,15 +572,18 @@
   </script>
   <script src="../tm-file-export.js?v=20260928-release1353"></script>
   <script src="scenario-editor-reset-data.js"></script>
-  <!-- 官方剧本三个内建脚本：页面没有 P，它们只进 TMOfficialScenarioBuiltins 注册表，下一行适配器按 id 换 key -->
+  <!-- 书卷按需装入，专业表单及三卷对照仍使用原生成脚本和适配器。 -->
+  <template id="tm-official-sources">
   <script src="../scenarios/tianqi7-1627.js?v=20260928-release1353"></script>
   <script src="../scenarios/shaosong-jianyan-1127.js?v=20260928-release1353"></script>
   <script src="../scenarios/tang840-840.js?v=20260928-release1353"></script>
   <script src="official-scenarios-bundle.js?v=20260928-release1353"></script>
+  </template>
+  <script src="scroll-sources.js?v=20261214-scroll2"></script>
   <script src="../map-editor-to-game.js?v=20260928-release1353"></script>
   <script src="../tm-start-contracts.js?v=20260928-release1353"></script>
   <script src="../tm-start-compiler.js?v=20260928-release1353"></script>
-  <script src="../tm-project-assets.js?v=20260928-release1353"></script>
+  <script src="../tm-project-assets.js?v=20261215-p24"></script>
   <script src="../tm-authoring-extensions.js?v=20260928-release1353"></script>
   <script src="../libs/polygon-clipping-0.15.7.min.js?v=20260928-release1353"></script>
   <script src="../tm-map-workbench.js?v=20260928-release1353"></script>
@@ -597,19 +600,55 @@
   <script src="../tm-workbench-artifacts.js?v=20260928-release1353"></script>
   <script src="../tm-workbench-service.js?v=20260928-release1353"></script>
   <script src="../tm-power-lines.js?v=20261123-power-lines"></script>
-  <script src="scenario-editor-reset-app.js?v=20260928-release1353"></script>
+  <script src="scroll-atlas-memory.js?v=20261215-p24b"></script>
+  <script src="scenario-editor-reset-app.js?v=20261215-w5"></script>
   <script src="../tm-agent-kernel.js?v=20260928-release1353"></script>
   <script src="../tm-ai-request-options.js?v=20260928-release1353"></script>
   <script src="../editor-authoring-agent-provider.js?v=20260928-release1353"></script>
-  <script src="../editor-authoring-agent.js?v=20260928-release1353"></script>
+  <script src="../editor-authoring-agent.js?v=workshop-p24-r5"></script>
   <script src="../editor-authoring-agent-ledger.js?v=20260928-release1353"></script>
   <script src="../editor-authoring-agent-web.js?v=20260928-release1353"></script>
   <!-- 第十八拆(20260706)：ui 巨石→icons(前)+origin+render(后)·装载序契约见 lint-split-contracts -->
   <script src="../editor-authoring-agent-ui-icons.js?v=20260928-release1353"></script>
-  <script src="../editor-authoring-agent-ui.js?v=20260928-release1353"></script>
-  <script src="../editor-authoring-agent-ui-render.js?v=20260928-release1353"></script>
-  <script src="scenario-editor-reset-adapters.js?v=20260928-release1353"></script>
+  <script src="../editor-authoring-agent-ui.js?v=workshop-p24-r5"></script>
+  <script src="../editor-authoring-agent-ui-render.js?v=20261215-r7"></script>
+  <script src="scenario-editor-reset-adapters.js?v=20261214-scroll2"></script>
   <script src="../tm-workbench-ui.js?v=20260928-release1353"></script>
+  <!-- 著卷：共用原工坊的案卷、文档租约、历史、国师和校验；直开旧网址仍可用原工作台。 -->
+  <script src="../tm-map-locations.js?v=20260928-release1353"></script>
+  <script src="scroll-drafts.js?v=20261214-scroll2"></script>
+  <script src="scroll-locale.js?v=20261215-r7"></script>
+  <script src="scroll-fields.js?v=20261215-r7"></script>
+  <script src="scroll-links.js?v=20261215-w5"></script>
+  <script src="scroll-document.js?v=20261215-w5"></script>
+  <script src="scroll-records.js?v=20261215-w5"></script>
+  <script src="../tm-map-realm-layout.js?v=20261215-p24"></script>
+  <script src="../tm-map-circuits.js?v=20261215-p24"></script>
+  <script src="scroll-atlas-shape.js?v=20261215-p24"></script>
+  <script src="scroll-atlas-model.js?v=20261215-p24b"></script>
+  <script src="scroll-atlas-view.js?v=20261215-r6"></script>
+  <script src="scroll-atlas-agent.js?v=20261215-p24b"></script>
+  <script src="scroll-atlas-counsel.js?v=20261215-p24b"></script>
+  <script src="scroll-atlas-exchange.js?v=20261215-p24c"></script>
+  <script src="scroll-atlas-files.js?v=20261215-r7"></script>
+  <script src="scroll-atlas.js?v=20261215-r7"></script>
+  <script src="scroll-map.js?v=20261215-p24"></script>
+  <script src="scroll-picker.js?v=20261215-w5"></script>
+  <script src="scroll-writing.js?v=20261214-scroll2"></script>
+  <script src="scroll-legend.js?v=20261214-scroll2"></script>
+  <script src="scroll-rules.js?v=20261214-scroll2"></script>
+  <script src="scroll-office.js?v=20261215-w5"></script>
+  <script src="scroll-changes.js?v=20261215-r7"></script>
+  <script src="scroll-check.js?v=20261215-r7"></script>
+  <script src="scroll-enroll.js?v=20261215-w5"></script>
+  <script src="scroll-adviser.js?v=20261215-r7"></script>
+  <link rel="stylesheet" href="scroll-agent-dock.css?v=20261215-r7">
+  <link rel="stylesheet" href="scroll-ink.css?v=20261215-r7">
+  <script src="scroll-agent-review.js?v=20261215-r7"></script>
+  <script src="scroll-agent-dock.js?v=20261215-r7"></script>
+  <link rel="stylesheet" href="folio-native.css?v=20261215-r7">
+  <script src="folio-layout.js?v=20261215-r7"></script>
+  <script src="scroll-workshop.js?v=20261215-r7"></script>
 
 
 

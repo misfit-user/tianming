@@ -20,6 +20,8 @@
   var VW = 1280, VH = 720;   // 画布宽（桌面基线·实测 1280 三列布局正常）；VH 仅供 vh→px 换算
 
   function shouldFit() {
+    // 著卷自带窄屏布局，不能被旧版的 1280px 画布和 CSSOM 改写二次缩放。
+    if (/[?&]tmWorkshop=scroll(?:&|$)/.test(location.search)) return false;
     try {
       if (location.search.indexOf('fit=1') >= 0) return true;            // 测试强制
       if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return true; // APK

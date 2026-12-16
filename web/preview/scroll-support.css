@@ -1,0 +1,324 @@
+/* 辅助工作流：卷册目录、朱批校样和图幅案台共用纸缘、栏线与朱签。
+ * 此表不接管编辑字段、地图画布或国师的内部状态。 */
+#modal:is(.shelfDialog,.checkDialog,.supportTransfer) {
+  --sup-rule:#8b603c43;
+  --sup-faint:#8b603c14;
+  --sup-note:#6b5038;
+  --sup-sheet:#fff9e985;
+  --sup-sign:#8b3827;
+}
+#modal .supportKicker {
+  display:block;color:var(--sup-sign);font:600 13px/1.45 var(--ui);letter-spacing:.13em;
+}
+#modal .supportLead,#modal .shelfWelcome {
+  border-bottom:1px double var(--sup-rule);padding:0 0 13px;margin:0 0 13px;
+}
+#modal :is(.supportLead,.shelfWelcome) h3 {
+  font:650 clamp(21px,3.2vw,30px)/1.26 var(--title);margin:4px 0 0;
+  letter-spacing:.035em;color:#382316;overflow-wrap:anywhere;
+}
+#modal :is(.supportLead,.shelfWelcome) p {
+  margin:5px 0 0;color:var(--sup-note);font:400 14px/1.55 var(--ui);text-wrap:pretty;
+}
+#modal.shelfDialog {
+  width:min(900px,calc(100vw - 24px));max-width:none;max-height:92dvh;
+}
+#modal.shelfDialog>.inside {
+  display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:18px 21px 11px;
+}
+#modal:is(.shelfDialog,.checkDialog,.supportTransfer)>.inside>.message:empty {display:none}
+#modal .shelfWelcome {display:flex;gap:17px;align-items:end;justify-content:space-between;flex:none}
+#modal .shelfWelcome p {max-width:25em;text-align:right}
+#modal .shelfSpread {
+  flex:1 1 auto;min-height:0;display:grid;align-items:start;grid-template-columns:minmax(0,1.07fr) minmax(0,1fr);
+  gap:16px;overflow:auto;overscroll-behavior:contain;padding:0 3px 4px 0;
+}
+#modal .shelfSpread>section {
+  min-width:0;border:1px solid var(--sup-rule);padding:12px 13px;background:var(--sup-sheet);
+  box-shadow:inset 0 2px var(--sup-faint);
+}
+#modal .shelfSpread .shelfHeading {margin:0;justify-content:space-between;align-items:center;line-height:1.4}
+#modal .shelfHeading small {color:var(--sup-sign);border:1px solid var(--sup-rule);padding:0 5px;}
+#modal .shelfCaption {font:400 13px/1.55 var(--ui);color:var(--sup-note);margin:3px 0 9px}
+#modal .shelfCanon .volumes {display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+#modal .shelfCanon .cloth {
+  --cloth:#293f53;--clothLight:#4d586b;
+  display:grid;gap:4px;padding:7px 10px 7px 25px;margin:1px 3px 2px 1px;min-height:0;border-radius:0;
+  grid-template-columns:minmax(0,1fr) auto;box-shadow:1px 1px 0 #ad9a71,2px 2px 0 #f4e9cf,3px 3px 0 #866f46;
+}
+#modal .shelfCanon .v1 {--cloth:#303e4b;--clothLight:#4d5964}
+#modal .shelfCanon .v2 {--cloth:#333d50;--clothLight:#566177}
+#modal .shelfCanon .thread {left:9px;padding-block:7px}
+#modal .shelfCanon .thread i:before {width:11px}
+#modal .shelfCanon .clothName {
+  min-width:0;grid-column:1;display:flex;flex-direction:row;justify-content:flex-start;
+  gap:7px;margin:0;padding:2px 5px;min-height:29px;box-shadow:none;border:0;width:fit-content;max-width:100%;
+}
+#modal .shelfCanon .clothName strong {padding-right:0;font:650 16px/1.35 var(--title);text-align:left}
+#modal .shelfCanon .clothName .stamp {display:none}
+#modal .shelfCanon .clothInfo {grid-column:1/-1;line-height:1.4;font-size:13px}
+#modal .shelfCanon .clothInfo>span {display:inline}
+#modal .shelfCanon .clothInfo>span+span::before {content:" · "}
+#modal .shelfCanon .shelfSource {grid-row:1;grid-column:2;position:static;margin:0;color:#f9ddb1;align-self:center;font-size:12px}
+#modal .shelfCanon .shelfSource svg {width:13px;height:13px}
+#modal .shelfLedger .shelfHelp {min-height:100px;margin:0;padding:15px 11px;border:1px dashed var(--sup-rule);text-align:center}
+#modal .shelfLedger .shelfHelp b {font:650 17px/1.5 var(--title);color:#583d29}
+#modal .shelfLedger .shelfHelp p {margin:3px 0 0;color:var(--sup-note);font:14px/1.55 var(--ui)}
+#modal .shelfLedger .localShelf {border-top:1px solid var(--sup-rule);max-height:min(39dvh,380px)}
+#modal .shelfLedger .shelfRow {min-height:48px}
+#modal .shelfTray {flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px 16px;padding-top:12px;border-top:1px solid var(--sup-rule)}
+#modal .shelfTray .shelfActions {display:flex;gap:7px;flex:1 1 auto}
+#modal .shelfTray .shelfActions button {min-height:49px;padding:4px 10px;justify-content:flex-start;white-space:normal;text-align:left;flex:1 1 0}
+#modal .shelfTray .shelfActions b,#modal .shelfTray .shelfActions small {display:block}
+#modal .shelfTray .shelfActions b {font:650 15px/1.4 var(--title)}
+#modal .shelfTray .shelfActions small {font:400 12px/1.3 var(--ui);margin-top:1px;opacity:.94}
+#modal .shelfTray .shelfEnd {border:0;padding:0;gap:5px}
+#modal .shelfTray .shelfEnd button {min-height:35px;padding:4px 7px}
+
+/* 回执的正文与下一动作分开，既能扫视状态，也能在需要时查原错误。 */
+#modal.supportTransfer {max-width:min(720px,calc(100vw - 24px))}
+#modal.supportTransfer.supportProblem {max-width:min(580px,calc(100vw - 24px))}
+#modal.supportTransfer[open] {display:flex;flex-direction:column;overflow:hidden}
+#modal.supportTransfer>.inside {
+  min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:8px 70px;padding:16px 19px 0;
+}
+#modal.supportTransfer>.inside>.actions {
+  position:sticky;bottom:0;z-index:2;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;
+  background:#f4ead6;padding:10px 0;margin-top:11px;box-shadow:0 -1px 0 var(--sup-rule);
+}
+#modal .supportBlock {
+  min-width:0;border:1px solid var(--sup-rule);padding:12px;background:var(--sup-sheet);
+}
+#modal .supportBlock h3,#modal .supportTimeline h3,#modal .checkPaper h3 {
+  margin:0 0 6px;font:650 17px/1.45 var(--title);color:#4b3121;display:flex;align-items:center;gap:7px;
+}
+#modal :is(.supportBlock,.supportTimeline,.checkPaper) h3 i {
+  flex:none;min-width:22px;min-height:22px;display:inline-grid;place-items:center;border:1px solid #985b4392;
+  color:var(--sup-sign);padding:0 3px;font:650 13px/1 var(--title);box-shadow:inset 0 0 0 1px #f6edda;
+}
+#modal .supportBlock p {font:400 14px/1.6 var(--ui);margin:4px 0 0}
+#modal .supportBlock label.field {margin-block:5px 8px}
+#modal .supportBlock details {margin:9px 0 0;padding:4px 0 0;border-top:1px solid var(--sup-rule)}
+#modal .supportBlock .supportDetail {white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sup-note)}
+#modal .supportHold {margin-top:0;border-left:3px solid var(--sup-sign);padding:8px 12px;background:#a5462a10}
+#modal .supportNewGrid,#modal .supportExportGrid {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#modal .supportNewGrid {grid-template-columns:1.12fr 1fr}
+#modal .supportExportGrid select {max-width:100%;width:100%}
+#modal .supportExportIssues summary {color:var(--sup-sign);line-height:1.5;padding:4px 0}
+#modal .supportTransfer .archiveAddress {display:block;overflow-wrap:anywhere;white-space:normal;padding-top:5px}
+#modal .supportFindings {margin-top:9px}
+#modal .supportTimeline {list-style:none;padding:0;margin:0;display:grid;gap:8px}
+#modal .supportTimeline li {
+  display:grid;grid-template-columns:minmax(120px,.38fr) minmax(0,1fr);gap:2px 11px;align-items:baseline;
+  border:1px solid var(--sup-rule);padding:9px 11px;margin:0;background:var(--sup-sheet);
+}
+#modal .supportTimeline h3 {margin:0}
+#modal .supportTimeline .statusRow small {
+  grid-column:1;grid-row:2;color:var(--sup-note);margin:0;padding-left:29px;overflow-wrap:anywhere;font:400 12px/1.5 var(--ui);
+}
+#modal .supportTimeline .statusRow small:empty {display:none}
+#modal .supportTimeline p {grid-column:2;grid-row:1;margin:0}
+#modal .supportTimeline button {grid-column:2;justify-self:start}
+
+/* 朱批校样：左页先处理阻断项，右页核开局、看提示。底部工具不随清单滚出。 */
+#modal.checkDialog {width:min(840px,calc(100vw - 24px));max-width:none}
+#modal.checkDialog .inside {padding:16px 18px 12px}
+#modal.checkDialog .checkSummary {
+  align-items:center;border-bottom:1px solid var(--sup-rule);padding-bottom:9px;margin-bottom:10px;
+}
+#modal.checkDialog .checkSummary b {font:650 clamp(19px,3vw,26px)/1.45 var(--title)}
+#modal.checkDialog .checkSummary dl {display:flex;gap:5px;margin:0}
+#modal.checkDialog .checkSummary dl>div {
+  display:grid;grid-template-columns:auto auto;gap:6px;align-items:baseline;min-height:29px;padding:3px 6px;
+  border:1px solid var(--sup-rule);background:var(--sup-sheet);color:var(--sup-note);font:500 13px/1.55 var(--ui);
+}
+#modal.checkDialog .checkSummary dd {margin:0;color:var(--sup-sign);font-weight:700;font-variant-numeric:tabular-nums}
+#modal.checkDialog .checkDocket {display:grid;grid-template-columns:1.06fr 1fr;gap:9px;align-items:start;padding-right:3px}
+#modal .checkMargin {display:grid;gap:8px;min-width:0}
+#modal .checkPaper {min-width:0;padding:9px 10px;border:1px solid var(--sup-rule);background:var(--sup-sheet)}
+#modal .checkPaper h3 {border-bottom:1px solid var(--sup-rule);padding-bottom:5px}
+#modal .checkPaper .checkClear {margin:5px 0;color:var(--sup-note);font:400 14px/1.5 var(--ui)}
+#modal.checkDialog .checkPaper .checkRow {
+  background:transparent;border:0;border-radius:0;border-bottom:1px solid var(--sup-rule);
+  margin:0;min-height:50px;padding:8px 4px;gap:7px;
+}
+#modal.checkDialog .checkPaper .checkErrors .checkRow {border-left:2px solid #98331f;padding-left:7px}
+#modal.checkDialog .checkPaper .checkRow:last-child {border-bottom:0}
+#modal.checkDialog .checkPaper button.checkRow:hover {background:#fdf4dd}
+#modal.checkDialog .checkPaper .checkRow strong {white-space:normal;max-width:7em;flex-shrink:0;}
+#modal.checkDialog .checkPaper details.checkMissing {margin:3px 0 0}
+#modal.checkDialog .checkColophon {
+  display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;margin:7px 2px 0;
+}
+#modal.checkDialog .checkColophon .checkScope {margin:0}
+#modal.checkDialog .checkColophon .checkPlan {width:auto;margin:0;padding-inline:9px;font-size:14px}
+#modal.checkDialog .checkColophon .checkPlan svg {width:15px}
+
+@media(max-width:650px) {
+  #modal.shelfDialog>.inside,#modal.checkDialog .inside {padding:10px 10px 8px}
+  #modal .shelfWelcome {display:block;padding-bottom:8px;margin-bottom:8px}
+  #modal .shelfWelcome p {text-align:left;margin-top:3px}
+  #modal .shelfSpread {grid-template-columns:1fr;gap:8px;padding-right:1px}
+  #modal .shelfSpread>section {padding:7px 8px}
+  #modal .shelfLedger .localShelf {max-height:none;overflow:visible}
+  #modal .shelfLedger .shelfHelp {min-height:0;padding:8px 6px}
+  #modal .shelfTray {padding-top:8px;gap:4px}
+  #modal .shelfTray .shelfActions {flex:1 0 100%;gap:5px}
+  #modal .shelfTray .shelfEnd {width:100%;justify-content:flex-start}
+  #modal .shelfTray .shelfActions button {min-height:44px;padding-inline:5px;gap:5px}
+  #modal .shelfTray .shelfActions small {font-size:11.5px}
+  #modal .shelfTray .shelfEnd button {font-size:13px;padding-inline:4px}
+  #modal.supportTransfer>.inside {padding:10px 10px 0}
+  #modal.supportTransfer>.inside>.actions {justify-content:stretch;gap:5px}
+  #modal.supportTransfer>.inside>.actions button {min-height:42px;padding-inline:6px}
+  #modal .supportNewGrid,#modal .supportExportGrid,#modal.checkDialog .checkDocket {grid-template-columns:minmax(0,1fr);gap:7px}
+  #modal .supportBlock,#modal .checkPaper {padding:8px}
+  #modal .supportTimeline li {grid-template-columns:minmax(0,1fr) auto;gap:5px;padding:8px}
+  #modal .supportTimeline .statusRow small {grid-column:2;grid-row:1;padding:0}
+  #modal .supportTimeline p,#modal .supportTimeline button {grid-column:1/-1;grid-row:auto}
+  #modal .checkPaper h3 {font-size:16px}
+}
+@media(max-height:510px) {
+  #modal .shelfWelcome,#modal .supportLead {padding-bottom:5px;margin-bottom:6px}
+  #modal .shelfWelcome h3,#modal .supportLead h3 {font-size:19px}
+  #modal .shelfWelcome p,#modal .supportLead p {line-height:1.35}
+  #modal .shelfTray {padding-top:6px}
+}
+@media(max-height:470px) and (min-width:515px) {
+  #modal.shelfDialog>.inside,#modal.checkDialog .inside {padding:7px 10px}
+  #modal .shelfTray .shelfActions button {min-height:39px}
+  #modal .shelfTray .shelfActions small {display:none}
+  #modal .shelfCanon .cloth {padding-block:4px}
+}
+
+/* 绘图案台：画幅、尺边工具和勘图案分占空间，不再把按钮扎在画布主要区域。 */
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasMapDeck {
+  display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;position:relative;overflow:hidden;
+  padding:9px 10px 0;background:#d9c6a9;
+  background-image:linear-gradient(90deg,#ad835721,#ede0c950 31%,#ad835721);
+}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasSurface {
+  min-width:0;min-height:0;border:1px solid #8d704bc2;
+  box-shadow:0 0 0 2px #f5e8cc90,0 0 0 3px #99774446;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasSurface::after {
+  z-index:1;inset:4px;border:1px solid #805f3b61;
+  box-shadow:none;
+  background:linear-gradient(#9b764c64,#9b764c64) left top/18px 1px no-repeat,
+    linear-gradient(#9b764c64,#9b764c64) left top/1px 18px no-repeat,
+    linear-gradient(#9b764c64,#9b764c64) right bottom/18px 1px no-repeat,
+    linear-gradient(#9b764c64,#9b764c64) right bottom/1px 18px no-repeat;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasSurface canvas:focus-visible {outline:2px solid #7a3427;outline-offset:-3px}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasLegend {left:14px;bottom:14px;max-width:calc(100% - 28px)}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler {
+  display:flex;flex:none;align-items:center;justify-content:space-between;gap:9px;margin:5px -10px 0;
+  padding:4px 10px max(4px,env(safe-area-inset-bottom));background:#f1e5ce;
+  border-top:1px solid #9f805ebb;box-shadow:0 -1px 0 #f6ead387;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapModes {display:flex;align-items:center;gap:5px;flex:0 0 auto;}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atLayers {
+  display:flex;gap:2px;padding:2px;border:1px solid #8d6a4668;border-radius:2px;background:#fff6e1b8;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atLayers button {
+  min-width:41px;min-height:37px;border-radius:0;padding-inline:7px;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atLayers button[aria-pressed=true] {
+  color:#7d2d20;background:#a5462712;box-shadow:inset 0 -2px #a13c28;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atDrawButton {
+  position:static;min-height:40px;border-radius:2px;box-shadow:none;padding-inline:8px;color:#5d3a25;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint {
+  position:static;display:flex;align-items:center;justify-content:center;flex:1 1 auto;
+  min-width:0;max-width:none;padding:0;margin:0;background:none;box-shadow:none;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint span {min-width:0;white-space:normal;text-wrap:pretty}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint b {
+  font-family:var(--title);font-weight:650;color:#802c20;min-width:0;max-width:15em;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint .atLine {
+  display:inline-block;width:14px;vertical-align:middle;border-top:2px solid #354837;margin:0 3px 3px 6px;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint .atLine:first-child {margin-left:0}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint .atLine.post {border-color:#a52d1a}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint .atLine.water {border-color:#0d567c;border-top-style:dashed}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom {
+  position:static;display:inline-flex;flex-direction:row;margin-left:auto;flex:none;
+  border-radius:2px;box-shadow:none;background:#fff8e7;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button {
+  min-height:40px;width:39px;padding:0;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button.atFit {
+  border-block:0;border-inline:1px solid #986a3c47;min-width:45px;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button.atIcon {flex:0 0 39px}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasTrail {counter-reset:at-tab}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasTrail button {counter-increment:at-tab}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasTrail button b::before {
+  content:counter(at-tab,cjk-ideographic);font:600 11px/1 var(--title);color:#88543c;
+  border-top:1px solid #ab7e6277;border-bottom:1px solid #ab7e6277;margin:0 5px 0 0;padding:2px;
+}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasPane {box-shadow:inset 3px 0 #aa8a6138}
+#atlasStudio:where(:has(#atlasMapDeck)) #atlasPane .atPanelHeading {border-bottom-style:double}
+#atlasStudio .atArchiveLabel {font:600 12px/1.4 var(--ui);color:#8a3827;letter-spacing:.09em}
+#atlasStudio .atFiles [role=alert] {border-left:3px solid #943822}
+#atlasStudio .atFileLedger {display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+#atlasStudio .atFileLedger>section {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:2px 6px;
+  align-items:center;padding:7px;border:1px solid #8c674547;background:#fff8e785;min-width:0;
+}
+#atlasStudio .atFileLedger h3 {margin:0;grid-column:1;font:650 16px/1.3 var(--title);color:#59351d}
+#atlasStudio .atFileLedger h3 i {
+  font:600 12px/1.1 var(--title);display:inline-grid;place-items:center;color:#89372a;border:1px solid #a16755;
+  width:21px;height:21px;margin-right:3px;
+}
+#atlasStudio .atFileLedger p {margin:0;grid-column:1;font:400 12px/1.35 var(--ui);color:#6c5239}
+#atlasStudio .atFileLedger button {
+  grid-column:2;grid-row:1/3;min-width:0;min-height:42px;padding:3px 7px;white-space:normal;font-size:14px;
+}
+#atlasStudio .atFileLedger svg {width:14px;height:14px}
+#atlasStudio .atFileLedger .atAccept {background:linear-gradient(#a74838,#862d1c)}
+#atlasStudio .atFileFindings {
+  margin:9px 0 4px;padding-bottom:5px;border-bottom:1px solid var(--atEdge);font:650 16px/1.5 var(--title);color:#6d3e29;
+}
+@media(max-width:795px) {
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasMapDeck {padding:5px 6px 0}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler {flex-wrap:wrap;margin:4px -6px 0;padding:3px 6px;gap:2px 3px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint {
+    order:-1;justify-content:flex-start;min-height:0;flex:1 0 100%;font-size:12px;line-height:1.3;padding-left:2px;
+  }
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint b {max-width:11em;font-size:13px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button {min-height:38px;width:36px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button.atIcon {flex-basis:36px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atLayers button {min-width:40px;min-height:35px;padding-inline:5px;}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atDrawButton {min-height:39px;font-size:14px}
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasTerritory :is(#atlasHint,#atlasZoom,#atDrawButton) {position:static}
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasTerritory:is([data-pane="files"],[data-pane="ask"]) .atMapRuler {display:none}
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasPane {box-shadow:inset 0 3px #aa8a6138}
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasPane[data-mode=files] {max-height:min(53dvh,492px)}
+  #atlasStudio .atFileLedger>section {padding:5px}
+}
+@media(max-width:390px) {
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint b {display:block;max-width:8.5em}
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasTrail button b::before {margin-inline-end:2px;font-size:10px;padding:1px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atLayers button {min-width:37px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atDrawButton {padding-inline:5px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button {width:34px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button.atIcon {flex-basis:34px}
+}
+@media (min-width:540px) and (max-height:560px) {
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasMapDeck {padding:4px 5px 0}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler {flex-wrap:nowrap;margin:3px -5px 0;padding:2px 5px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasHint {display:none}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atlasZoom button,#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atLayers button,#atlasStudio:where(:has(#atlasMapDeck)) .atMapRuler #atDrawButton {min-height:34px}
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasPane[data-mode=files] {max-height:100%}
+}
+@media (max-width:650px) and (min-height:700px) and (orientation:portrait) {
+  #atlasStudio:where(:has(#atlasMapDeck)) #atlasQuick {padding:4px 8px max(5px,env(safe-area-inset-bottom));box-shadow:none}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atSummary {margin-bottom:3px;font-size:12px;}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atSummary b {font-size:14px;margin-inline-end:7px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atQuickList {gap:3px 6px}
+  #atlasStudio:where(:has(#atlasMapDeck)) .atQuickList button {min-height:37px;padding:2px 7px}
+}

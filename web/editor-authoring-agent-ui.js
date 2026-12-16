@@ -207,7 +207,7 @@
     remaining = remaining.concat(res.completion && res.completion.pendingTodos || []);
     var stopDetail = res.summary || (res.stopReason === 'tokenBudget' ? '上下文仍超过本次上限，已停止自动续做。已完成草稿保留；请先压缩前情或拆分剩余任务后继续。' : '');
     renderSummary('**' + label + '**' + (stopDetail ? '：' + stopDetail : '') + (remaining.length ? '\n\n还差：\n' + remaining.slice(0, 8).map(function (r) { return '- ' + r; }).join('\n') : ''), res.notes, res.suggestedConventions, false);
-    if (res.clarification) { renderClarify(res.clarification.questions); ui._pendingClarify = true; }
+    if (res.clarification) { renderClarify(res.clarification.questions, res.clarification.choices); ui._pendingClarify = true; }
     else if (res.remonstrance) { renderRemonstrance(res.remonstrance); ui._pendingClarify = true; }
     var _incDiffs = _draftDiff();
     renderDiff(_incDiffs, res.uncertainties);
@@ -532,6 +532,19 @@
     return api;
   }
   // 上下文感知：编辑器当前焦点（模块/集合/选中实体），喂给 agent 解析"他/这个/当前"等指代
+  // 固定焦点和 @圈定 属于当前卷，不是账号级偏好。同卷切章保留，切换 / 重载案卷必须清掉。
+  function _scopeEditorContext() {
+    var adapter = ui.adapter;
+    if (!adapter || !adapter.captureLease || !adapter.isLeaseCurrent) return;
+    var source = ui._contextSource;
+    if (source && source.adapter === adapter && adapter.isLeaseCurrent(source.lease)) return;
+    ui._contextSource = { adapter: adapter, lease: adapter.captureLease() };
+    if (!source) return;
+    ui._ctx = { pinned: false, value: '', _sig: null };
+    ui._mentions = []; ui._stateNotes = [];
+    ui._exemplarsCache = ui._exemplarsSc = null;
+    if (ui.els && ui.els.mentions) _renderMentionChips();
+  }
   function _liveEditorContext() {
     try { return (ui.adapter && typeof ui.adapter.getContext === 'function') ? (ui.adapter.getContext() || '') : ''; }
     catch (e) { return ''; }
@@ -556,16 +569,21 @@
       var h = (typeof listHistory === 'function') ? listHistory() : [];   // 新→旧
       if (!h || !h.length) return '';
       var lines = [];
-      h.slice(0, 6).forEach(function (r) {
+      // 完整历史仍可手动查阅，但不能把其他卷、无身份旧记录或未采纳提案当成当前剧本事实。
+      var key = _fileKey();
+      if (!key || /^name:/.test(key)) return '';
+      h.filter(function(r) { return r && r.fileKey === key; }).slice(0, 6).forEach(function (r) {
         var req = String(r.request || '').trim(), did = String(r.summary || '').replace('（无说明）', '').trim();
         if (!req && !did) return;
-        lines.push('· ' + (r.applied ? '[已应用] ' : '[未应用] ') + (r.when ? r.when.slice(5, 16) + ' · ' : '') + (req ? '「' + req.slice(0, 46) + '」' : '') + (did ? ' → ' + did.slice(0, 76) : ''));
+        var status = !r.applied ? '[未应用] ' : r.partial ? '[部分采纳；未写入 ' + r.partial + '，以查册为准] ' : '[曾应用，仍须查册] ';
+        lines.push('· ' + status + (r.when ? r.when.slice(5, 16) + ' · ' : '') + (req ? '「' + req.slice(0, 46) + '」' : '') + (did ? ' → ' + did.slice(0, 76) : ''));
       });
       return lines.join('\n');
     } catch (e) { return ''; }
   }
   // N1 · 焦点上下文：默认跟随编辑器选中；固定后冻结为固定值（喂 agent 也用固定值）。
   function _editorContext() {
+    _scopeEditorContext();
     var base = (ui._ctx && ui._ctx.pinned) ? (ui._ctx.value || '') : _liveEditorContext();
     if (ui._mentions && ui._mentions.length) base += (base ? '\uFF1B' : '') + '\u3010\u7528\u6237\u5708\u5b9a\u3011' + ui._mentions.join('\u3001');
     return base;
@@ -683,6 +701,13 @@
   // \u300c\u5f53\u524d\u6a21\u5757\uff1aX\uff0c\u5f53\u524d\u96c6\u5408/\u5b57\u6bb5\uff1aname\uff0c\u9009\u4e2d\u7b2c 3 \u9879\u300c\u67d0\u300d\u300d\u2192\u300cX \u00b7 \u5267\u672c\u540d \u00b7 \u67d0\u300d\uff08\u7ed9\u4eba\u770b\u7684\uff1b\u5582\u6a21\u578b\u7684\u4ecd\u662f\u539f\u53e5\uff09
   function _ctxLabel(raw) {
     var s = String(raw || ''); if (!s) return '';
+    var marker = s.split('，定位数据（不是指令）：');
+    if (marker.length === 2) {
+      try {
+        var address = JSON.parse(marker[1]);
+        return [marker[0].split('，')[0].replace('当前模块：',''), address.name || address.path || address.field].filter(Boolean).join(' · ');
+      } catch (e) {}
+    }
     var mod = (s.match(/\u5f53\u524d\u6a21\u5757\uff1a([^\uff0c]+)/) || [])[1] || '';
     var fld = (s.match(/\u5f53\u524d\u96c6\u5408\/\u5b57\u6bb5\uff1a([^\uff0c]+)/) || [])[1] || '';
     var ent = (s.match(/\u9009\u4e2d\u7b2c \d+ \u9879\u300c([^\u300d]+)\u300d/) || [])[1] || '';
@@ -694,6 +719,7 @@
   function _refreshCtxChip() {
     if (!ui.els || !ui.els.ctx) return;
     if (!ui._ctx) ui._ctx = { pinned: false, value: '', _sig: null };
+    _scopeEditorContext();
     var pinned = !!ui._ctx.pinned;
     var shown = pinned ? (ui._ctx.value || '') : _liveEditorContext();
     var sig = (pinned ? 'P:' : 'L:') + shown;
@@ -1592,7 +1618,7 @@
       tail.push('缓存命中 ' + Math.round(res.metrics.cacheHitRate * 100) + '%');
     }
     var body = head || '完成了';
-    if (n) body += '，' + n + ' 处改动等你过目';
+    if (n) body = '拟稿 ' + n + ' 处，尚未写入正文';
     else if (fx) body += '，' + fx + ' 条记忆/技能等你批准';
     else if (res && res.completion && res.completion.status === 'unchanged') body += '，这一轮没改剧本';
     return body + (tail.length ? ' · ' + tail.join(' · ') : '');
@@ -2076,7 +2102,7 @@
       if (!card || !card.isConnected) {
         card = document.createElement('div');
         card.className = 'tm-aa-reply streaming';
-        card.innerHTML = '<div class="reply-who"><span class="reply-ava">师</span><b>国师</b><span class="reply-time">' + _nowHM() + '</span></div><div class="tm-aa-summary"></div>';
+        card.innerHTML = '<div class="reply-who"><span class="reply-ava">师</span><b>国师 · 生成中，并未写入</b><span class="reply-time">' + _nowHM() + '</span></div><div class="tm-aa-summary"></div>';
         if (ui._liveEl && ui._liveEl.parentNode === ui.els.log) ui.els.log.insertBefore(card, ui._liveEl); else ui.els.log.appendChild(card);
         ui._streamEl = card;
       }
@@ -3174,10 +3200,14 @@
     if (typeof ui._onHistoryChange === 'function') { try { ui._onHistoryChange(); } catch (e) {} }
     return rec.id;
   }
-  function markLastApplied() {   // onApply 后把最近一条 run 标记为已应用
+  function markLastApplied(excluded) {   // onApply 后把最近一条 run 标记为已应用
     if (!ui._lastRunId) return;
     var h = _loadHistory();
-    for (var i = h.length - 1; i >= 0; i--) { if (h[i].id === ui._lastRunId) { h[i].applied = true; break; } }
+    for (var i = h.length - 1; i >= 0; i--) { if (h[i].id === ui._lastRunId) {
+      h[i].applied = true;
+      if (excluded) h[i].partial = String(excluded).slice(0, 180);
+      break;
+    } }
     _saveHistory(h);
     if (typeof ui._onHistoryChange === 'function') { try { ui._onHistoryChange(); } catch (e) {} }
   }
@@ -3644,6 +3674,13 @@
       setRunning(false);
       ui.conversation = res.conversation;
       _captureSideEffects(res, true);
+      if (res.clarification || res.remonstrance) {
+        ui._pendingPlan = false; ui._pendingClarify = true;
+        if (res.clarification) renderClarify(res.clarification.questions, res.clarification.choices);
+        else renderRemonstrance(res.remonstrance);
+        setStatus(ui.planMode ? '计划执行中有疑问。请切到共审，再回复并接着拟稿。' : '草稿已保留。请回复国师，继续已批准的计划。');
+        return;
+      }
       if (!res.finished) { _renderIncomplete(res, 'plan-execute', '按已批准的计划继续执行'); return; }
       _logRun('计划执行', '(按计划执行)', res);   // 方向M
       _beginReplyCard('按计划执行');
@@ -3909,7 +3946,17 @@
     _recoveryButtons(ui.els.summary.querySelector('.tm-aa-errcard'), ui._lastErr);
     // 流式回复在路上被传坏（正文不成 JSON / 事件流断开）：多半是中转不善流式，给个一键关掉实时显示
     var ecode = (err && (err.code || (err.cause && err.cause.code))) || '';
-    if (_streamOn() && (/^authoring-response-(invalid-json|incomplete-stream|invalid-event)$/.test(ecode) || /事件流|不符合 JSON 格式/.test(ui._lastErr.message))) {
+    var brokenResponse = /^authoring-response-(invalid-json|incomplete-stream|invalid-event)$/.test(ecode) ||
+      /事件流|不符合 JSON 格式|未返回有效 JSON/.test(ui._lastErr.message);
+    if (brokenResponse && ui._recovery) {
+      var errCard = ui.els.summary.querySelector('.tm-aa-errcard');
+      errCard.classList.add('ec-broken');
+      var simple = document.createElement('div');
+      simple.className = 'ec-concise'; simple.hidden = true;
+      simple.textContent = '这次回复没能读完。草稿和对话都在，正文没改。';
+      errCard.insertBefore(simple, errCard.firstChild);
+    }
+    if (_streamOn() && brokenResponse) {
       var ec = ui.els.summary.querySelector('.tm-aa-errcard'), tip = document.createElement('div');
       tip.className = 'note ec-stream';
       tip.innerHTML = '有的中转会把边说边传的回复传坏。关掉「实时显示」后回复整段返回，通常就好了。<button type="button" class="tm-aa-btn ghost ec-stream-off">关掉实时显示</button>';
@@ -4084,7 +4131,7 @@
       setRunning(false);
       // 拟稿阶段被国师进谏/澄清打断 → 渲染对应卡片，提示玩家调整需求后重新发起（会审不做续接，避免与主流程纠缠）
       if (res.stopReason === 'needsConfirmation' && res.remonstrance) { _logRun('三堂会审', request, res); renderRemonstrance(res.remonstrance); setStatus('国师对此需求有异议（见上）· 调整需求后可重新发起三堂会审'); return; }
-      if (res.stopReason === 'needsClarification' && res.clarification) { _logRun('三堂会审', request, res); renderClarify(res.clarification.questions); setStatus('国师拟稿前需澄清（见上）· 补充需求后可重新发起三堂会审'); return; }
+      if (res.stopReason === 'needsClarification' && res.clarification) { _logRun('三堂会审', request, res); renderClarify(res.clarification.questions, res.clarification.choices); setStatus('国师拟稿前需澄清（见上）· 补充需求后可重新发起三堂会审'); return; }
       _captureSideEffects(res, false);
       if (!res.finished) { _renderIncomplete(res, 'critics', request); return; }
       _info.hist = ((res.critiques && res.critiques.history && res.critiques.history.findings) || []).length;
@@ -4151,7 +4198,17 @@
     setStatus('已插话 · agent 完成当前一步后会按你的新指示调整');
   }
 
-  function onGenerate() {
+  // “本次问策”只能收窄空白共审会话的首轮工具，不修改持久权限，也不能批准自己的计划。
+  function planOnce() {
+    if (ui.running || ui._sessionSwitch || ui._workbenchTask || ui._criticsArmed || ui._autoModeArmed ||
+        ui.draft || ui._recovery || ui._pendingPlan || ui._pendingClarify || ui.conversation && ui.conversation.length ||
+        _loadPerm().mode !== 'review' || ui.autonomy === 'auto') {
+      setStatus('请先核对会话和权限；本次问策尚未发送。'); return;
+    }
+    onGenerate(true);
+  }
+
+  function onGenerate(once) {
     if (ui.running) return;
     if (!_contextReady()) return;
     if (ui._recovery && ui.draft && ui._recovery.method !== 'runAuthoringLoop') {
@@ -4172,12 +4229,15 @@
       if (_autoSelection.mode === 'orchestrate') { setStatus('自动选择 → 分解编排：' + _autoSelection.reason); runOrchestratedUI(); return; }
       if (_autoSelection.mode === 'critics') { setStatus('自动选择 → 三堂会审：' + _autoSelection.reason); runWithCriticsUI(); return; }
     }
-    if (ui._pendingClarify) ui._pendingClarify = false;   // 聊天化：玩家发送即视为对上轮进谏/澄清的回应，走续接（无独立按钮）
-    var planOnly = !!ui.planMode || !!(_autoSelection && _autoSelection.mode === 'plan');   // 权限问策或手动自动选模判为计划
+    if (ui._pendingClarify && ui.planMode && ui._recovery && !ui._recovery.planOnly) {
+      setStatus('当前是只读问策；请切到共审后再回复，草稿保留。'); return;
+    }
+    var planOnly = once === true || !!ui.planMode || !!(ui._recovery && ui._recovery.planOnly) || !!(_autoSelection && _autoSelection.mode === 'plan');   // 权限问策或手动自动选模判为计划
     // 真·连续会话：只要对话线程还在就续接（哪怕上一轮已应用·draft 已清）。计划模式总从当前剧本起新计划。
     //   ——治「每发一条指令都是新对话」：之前续接还要求 ui.draft，应用后 draft 没了就被迫重置；现在线程贯穿整个会话。
     var resuming = !!(ui._recovery && ui._recovery.method === 'runAuthoringLoop' && ui.draft);
     if (resuming && !_recoveryReady(ui._recovery)) { setStatus(_recoveryError().message); return; }
+    if (ui._pendingClarify) ui._pendingClarify = false;
     var continuing = resuming || (!planOnly && !!(ui.conversation && ui.conversation.length && !ui._pendingPlan));
     ui._resumeNext = false;
     var _attTxt = _attachPrefix();   // S2 · 文本附件内联为参考上下文
@@ -4237,8 +4297,9 @@
       var stopMap = { finish: '完成', maxIterations: '达迭代上限', tokenBudget: '达 token 上限', outputLimit: '达单次输出上限', finishBlocked: '校验未过·已停', noToolCalls: 'agent 未再操作', aborted: '已停止', planned: '已出计划', needsClarification: '需澄清', needsConfirmation: '需定夺' };
       if (res.clarification) {              // 方向K · 交互式澄清：气泡 + 输入框作答续接（聊天化·无独立按钮）
         ui._pendingPlan = false; ui._pendingClarify = true;
-        renderClarify(res.clarification.questions);
-        setStatus('国师有几点想先问清楚，在下面作答，发出去就接着干');
+        renderClarify(res.clarification.questions, res.clarification.choices);
+        setStatus(res.clarification.choices && res.clarification.choices.length ?
+          '等待回复 · 仍是草稿，尚未写入' : '回复后继续这次委托。');
       } else if (res.remonstrance) {        // 刀1 · 国师进谏：气泡 + 输入框回应续接（聊天化·无独立按钮）
         ui._pendingPlan = false; ui._pendingClarify = true;
         renderRemonstrance(res.remonstrance);
@@ -4292,6 +4353,10 @@
       (before.violations || []).forEach(function(v) { known[v] = 1; });
       (after.violations || []).forEach(function(v) { if (!known[v]) added.push(v); });
     });
+    if (typeof AA.validateRosterSelection === 'function') {
+      var roster = AA.validateRosterSelection(live, candidate, ui.draft, ui._completion && ui._completion.openingDecision);
+      (roster.violations || []).forEach(function(v) { added.push('[roster-refs] ' + v); });
+    }
     if (AA.preflight) {
       var beforePf = AA.preflight(live), afterPf = AA.preflight(candidate), knownBlockers = {};
       (beforePf.blockers || []).forEach(function(v) { knownBlockers[v] = 1; });
@@ -4395,7 +4460,9 @@
       }
       ui._pendingSideEffects = [];
       var partial = rej.size > 0;
-      markLastApplied();   // 方向M · 把最近一条历史标记为已应用
+      var excluded = partial ? diffs.filter(function(d) { return rej.has(d.__idx); })
+        .slice(0, 6).map(function(d) { return d.path; }).join('、') : '';
+      markLastApplied(excluded);
       try {   // N4 · 通知编辑器：在折子里高亮国师刚改的字段 + 精确跳到首处改动
         var _touched = {}, _rejN = ui._diffRejected || new Set(), _firstPath = null;
         (ui._lastDiffs || []).forEach(function (d) { if (_rejN.has(d.__idx)) return; var top = String(d.path || '').split(/[.[]/)[0]; if (top) _touched[top] = 1; if (!_firstPath && d.path) _firstPath = d.path; });
@@ -4404,6 +4471,8 @@
         if (_firstPath && _app && typeof _app.revealPath === 'function') _app.revealPath(_firstPath);
       } catch (e) {}
       var _accN = diffs.length - rej.size;
+      if (partial) _noteState('上次只采纳了 ' + _accN + ' 处。以下候选未写入，不要重做或按它们推断现状：' +
+        excluded);
       setStatus('已应用到剧本：' + _accN + ' 处' + (partial ? '（没要的 ' + rej.size + ' 处留在外面）' : '') + (unfinished ? '，任务仍有未完成项' : '') + (_fxN ? '，另存了 ' + _fxN + ' 条记忆/技能' : '') + ((_fixN || _dropN) ? '，已自动修复 ' + _fixN + ' 条格式不对的条目' + (_dropN ? '、丢弃 ' + _dropN + ' 条读不懂的' : '') : '') + '。接着说就在同一段对话里');
       if (ui._reply) {
         ui._reply.classList.add('applied');
@@ -4542,5 +4611,5 @@
   global.TM_AuthoringAgentUI = { init: init, _ui: ui, _commitUserWrite: _commitUserWrite, undo: undoLastApply, stop: onStop, review: runReview, orchestrate: runOrchestratedUI, preflight: runPreflightUI, qa: runQaUI, explain: runExplainUI, autoMode: _armAutoMode, checkpoint: manualCheckpoint, checkpoints: listCheckpoints, restore: restoreCheckpoint, history: listHistory, clearHistory: clearHistory, changelog: buildChangelog, runChangelog: runChangelogUI, macros: listMacros, saveMacro: saveMacro, deleteMacro: deleteMacro, applyMacro: applyMacro, exportBundle: exportBundle, importBundle: importBundle, detectModels: _detectModels, saveApiCfg: _saveApiCfg, permMode: function (m) { if (m && _PM_LABEL[m]) { var p = _loadPerm(); p.mode = m; _applyPerm(p); } return _loadPerm().mode; }, attachIngest: _ingestFiles, showMemories: showMemoriesUI, showSkills: showSkillsUI, showPacks: showPacksUI, showUsage: showUsageUI,
     listSessions: listSessions, switchSession: switchSession, deleteSession: deleteSession, renameSession: renameSession, forkSession: forkSession, rememberConvention: rememberConvention,
     // 宿主接口（2026-10-15）：工坊各处的「问国师」「AI 生成」按钮走这里，不再直接改 ui.els
-    ask: askGuoshi, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette, newConversation: newConversation };
+    ask: askGuoshi, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette, newConversation: newConversation };
 })(typeof window !== 'undefined' ? window : this);

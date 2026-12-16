@@ -59,6 +59,14 @@
             }, 0);
           });
         }
+        // 从著卷切往窄屏专业表单时不自动弹出遮住当前字段。
+        // 用户点「完整国师」或悬浮按钮仍按原逻辑打开；已经展开的会话不强制关闭。
+        if (window.matchMedia && window.matchMedia('(max-width: 780px)').matches &&
+            new URLSearchParams(location.search).get('tmWorkshop') === 'scroll' &&
+            !document.getElementById('tm-aa-panel')?.classList.contains('open')) {
+          installGuard();
+          return true;
+        }
         document.body.classList.add('je-guoshi-docked');   // 先声明坞态·再开面板（面板首开的自动展开据此让位于坞）
         var panel = document.getElementById('tm-aa-panel');
         if (!panel) { fab.click(); panel = document.getElementById('tm-aa-panel'); }
@@ -854,7 +862,12 @@
       : pubSec;
     box.innerHTML = acctBar + mid + mineSec + msg + foot;
   }
-  function render() { renderBrowse(); renderDesk(); maybeAutoCat(); maybeAutoMine(); maybeAutoFavs(); }
+  function render() {
+    renderBrowse(); renderDesk();
+    // 从著卷切到专业表单仍是本地编辑；玩家点击「刷新」时才读取在线目录。
+    if (new URLSearchParams(location.search).get('tmWorkshop') === 'scroll') return;
+    maybeAutoCat(); maybeAutoMine(); maybeAutoFavs();
+  }
 
   // ── 动作 ──────────────────────────────────────────────────────────────
   function doLogin(isRegister) {
@@ -1292,6 +1305,14 @@
     }
     render();
   }
-  function boot() { setTimeout(injectPanel, 600); setTimeout(injectPanel, 1800); }
+  function boot() {
+    // 书卷视图不显示线上目录，勿为隐藏的柜台加载账号客户端或请求目录。
+    // 用户进入原工作台后仍按原先路径启动；独立离线包没有线上柜台。
+    if (document.documentElement.hasAttribute('data-tm-offline')) return;
+    var start = function () { setTimeout(injectPanel, 600); setTimeout(injectPanel, 1800); };
+    if (document.querySelector('#tm-scroll-editor[data-view="scroll"]'))
+      document.addEventListener('tm-scroll-professional', start, { once: true });
+    else start();
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

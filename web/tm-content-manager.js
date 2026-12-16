@@ -820,7 +820,7 @@
                 (isResumePack(p)
                   ? '<button class="btn primary"' + (disabled ? ' disabled' : '') + ' onclick="TMContentManager.resumePlay(' + jsArg(p.packageUrl || '') + ',' + jsArg(p.id || '') + ')" title="载入这局推演进度，从此接演续写">从此接演</button>'
                   : '<button class="btn primary"' + (disabled ? ' disabled' : '') + ' onclick="TMContentManager.installCatalogPack(' + jsArg(p.packageUrl || '') + ',' + jsArg(p.sha256 || '') + ',' + jsArg(p.id || '') + ')">' + esc(packInstallLabel(ptype)) + '</button>') +
-                (ptype === 'map' ? '<button class="btn" onclick="TMContentManager.openMapPackInEditor(' + jsArg(p.id || '') + ')" title="已安装后取包内图幅 JSON 递交地图编辑器">在地图编辑器中打开</button>' : '') +
+                (ptype === 'map' ? '<button class="btn" onclick="TMContentManager.openMapPackInEditor(' + jsArg(p.id || '') + ')" title="在当前剧本中先核对图幅，再决定是否导入">在著卷中预览地图</button>' : '') +
                 (loggedIn ? '<span style="font-size:12px;color:var(--ink-dim);">评分 ' + rateStars + '</span>' : '') +
               '</div>' +
               '<div class="dacts" style="margin-top:8px;">' +
@@ -1619,7 +1619,7 @@
         await refreshWebInstalled();
         try { if (TM.WorkshopAssets && TM.WorkshopAssets.warmup) TM.WorkshopAssets.warmup(); } catch (eW) {}
         state.catalogMessage = '已安装' + packTypeNoun(aType) + '：' + (meta.title || mfObj.title || aId) +
-          (aType === 'music' ? '（曲目已并入声乐曲库）' : aType === 'portrait' ? '（同名人物立绘自动启用）' : aType === 'map' ? '（详情里可「在地图编辑器中打开」）' : aType === 'mod' ? '（组合包已装载：包内立绘 / 音乐将自动生效）' : '') + '。';
+          (aType === 'music' ? '（曲目已并入声乐曲库）' : aType === 'portrait' ? '（同名人物立绘自动启用）' : aType === 'map' ? '（详情里可「在著卷中预览地图」）' : aType === 'mod' ? '（组合包已装载：包内立绘 / 音乐将自动生效）' : '') + '。';
         say('已安装工坊' + packTypeNoun(aType) + '：' + (meta.title || mfObj.title || aId));
         render();
         return;
@@ -1778,26 +1778,50 @@
       });
     }).catch(function(){});
   }
-  // 图幅包进地图编辑器：取 entry JSON→IDB 交接件(__me_import)→开编辑器页（editor 就绪自取自删）
+  // 在同一工坊打开用户指定的图幅。只传这一个包的 Blob，不设全局接收槽，也不接触剧本。
   async function openMapPackInEditor(packId) {
+    var channel, timer, delivered = false, waiting = false, reply = null;
+    function close() { if (timer) clearTimeout(timer); if (channel) channel.close(); channel = reply = null; }
+    function send() {
+      if (!channel || !waiting || !reply || delivered) return;
+      delivered = true;
+      channel.postMessage(reply);
+      reply = null;
+    }
     try {
+      if (!window.BroadcastChannel || !window.crypto || !window.crypto.getRandomValues)
+        throw Error('当前浏览器不能在本机传递图幅。请在著卷的舆图里点「文件」选择地图。');
+      var token = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), function(x) {return x.toString(16).padStart(2, '0');}).join('');
+      channel = new BroadcastChannel('tm-scroll-map:' + token);
+      channel.onmessage = function(e) {
+        if (e.data === 'ready') {waiting = true; send();}
+        if (e.data === 'receipt' && delivered) close();
+      };
+      var tab = window.open('preview/scenario-editor-reset-preview.html?tmWorkshop=scroll&tmAtlas=1&from=pack#atlas-pack=' + token, '_blank');
+      if (!tab) { close(); throw Error('浏览器未打开著卷，图幅未传递。请允许本次打开窗口或在舆图中选择文件。'); }
+      try { tab.opener = null; } catch (_) {}
+      timer = setTimeout(close, 95000);
       var list = await waListAssetPacks();
       var pk = (list || []).find(function(p){ return p && p.id === packId && p.type === 'map'; });
-      if (!pk) { state.catalogMessage = '先安装此图幅包，再在编辑器中打开。'; render(); return; }
+      if (!pk) throw Error('请先启用已安装的图幅包。');
       var mf = await waGetManifest(pk);
       var entryName = (mf && mf.entry && /\.(geo)?json$/i.test(mf.entry)) ? mf.entry
         : ((mf && Array.isArray(mf.files)) ? mf.files.find(function(f){ return /\.(geo)?json$/i.test(String(f || '')); }) : '');
-      if (!entryName) { state.catalogMessage = '包内没有可用的图幅 JSON。'; render(); return; }
+      if (!entryName) throw Error('包内没有可用的图幅 JSON。');
       if (pk.source === 'idb') await waHydrate(pk);
       var url = waFileUrl(pk, String(entryName));
-      if (!url) { state.catalogMessage = '取件失败：图幅文件不可读。'; render(); return; }
-      var jsonText = await (await fetch(url)).text();
-      await wsPut({ packId: '__me_import', kind: 'handoff', title: pk.title || packId, json: jsonText, at: new Date().toISOString() });
-      window.open('map-editor.html', '_blank');
-      state.catalogMessage = '已递交图幅「' + (pk.title || packId) + '」——编辑器窗口就绪后自动载入。';
+      if (!url) throw Error('图幅文件不可读。');
+      var response = await fetch(url);
+      if (!response.ok) throw Error('图幅文件读取失败。');
+      var blob = await response.blob();
+      if (!blob.size || blob.size > 80 * 1024 * 1024) throw Error('请选择非空且不超过 80 MiB 的地图。');
+      if (!channel) throw Error('本次预览已过期，请重新选择。');
+      reply = { file: blob }; send();
+      state.catalogMessage = '请在著卷窗口核对图幅「' + (pk.title || packId) + '」和当前剧本的差异。确认前不会写入。';
       render();
     } catch (e) {
       state.catalogMessage = '打开图幅失败：' + (e && e.message || '未知错误');
+      if (channel) {reply = { error: state.catalogMessage }; send();}
       render();
     }
   }

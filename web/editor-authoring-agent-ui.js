@@ -182,6 +182,48 @@
     s.phase = 'settled';
     _notifyComposerTelemetry();
   }
+  // Task cards are a read-only projection of the archive, not part of the provider context.
+  function _wsTaskCards() { return _wsRailHost() && TM.AuthoringTaskCards; }
+  function _wsTaskFor(a) {
+    return a && a.run && a.taskViews && a.taskViews[a.run.taskOrigin] || null;
+  }
+  function _wsTaskChange(a, origin, event, defer, leaving) {
+    var cards=_wsTaskCards();
+    if (!cards || !origin || !a || !a.run || origin!==a.run.taskOrigin || ui._workSession!==a ||
+        ui._wsRestoring || ui._wsReadOnly || (!leaving && _wsScope().key!==a.meta.fileKey)) return;
+    var tasks=a.taskViews || (a.taskViews=Object.create(null));
+    var previous=tasks[origin] || cards.create(origin,a.run.taskKind || 'todo');
+    var next=cards.reduce(previous,event);
+    if (!next || next===previous) return;
+    if(event.type==='todo' && !next.phase) next=cards.reduce(next,{type:'phase',phase:'working'});
+    tasks[origin]=next;
+    _wsEvent('task-progress',{version:1,origin:origin,state:next},a);
+    if (!leaving) {
+      cards.paint(ui.els.log,next);
+      if (ui.running && a.taskFollow!==false) _logScrollMaybe();
+    }
+    if (!defer) _wsSchedule(a);
+  }
+  function _wsTaskPhase(phase, reason, defer, a) {
+    a=a||ui._workSession;
+    if (!_wsTaskFor(a)) return;
+    _wsTaskChange(a,a.run.taskOrigin,{type:'phase',phase:phase,reason:reason||''},defer);
+  }
+  function _wsTaskOutcome(data, error) {
+    var why=data&&data.stopReason || '', finish=data&&data.completion && data.completion.status || '';
+    if (error && (error.aborted || error.name==='AbortError') || why==='aborted' || finish==='cancelled')
+      return ['interrupted','已停止，未执行的步骤没有计为完成。'];
+    if (error) return ['failed','本轮执行未成功；详情见下面的会话回执。'];
+    if (data && data.clarification) return ['question','等你答复后再继续。'];
+    if (data && data.remonstrance) return ['question','等你定夺后再继续。'];
+    if (why==='goalPlan' || data && data.plan) return ['goalPlan','计划已经列出，批准前不执行。'];
+    if (why==='goalMissing') return ['goalMissing','已有步骤已结束，验收仍有缺项。'];
+    if (why==='goalPaused') return ['goalPaused','进度停在上一个已完成步骤。'];
+    if (why==='goalBlocked' || why==='blocked' || why==='partial' || why==='finishBlocked')
+      return ['blocked','仍有未完成项；没有当作全部完成。'];
+    if (data && data.finished) return ['completed','本轮执行结束；拟稿不等于写入案卷。'];
+    return ['interrupted','本轮未完成，保留了已确认的步骤。'];
+  }
   function _runOwned(method, draft, request, options) {
     ui._lastErr = null; ui._partialApplyConfirmed = false; // 旧恢复按钮/部分应用确认不能授权新一轮结果。
     var owner = ui._draftOwner, run = { owner: owner, draft: draft };
@@ -189,6 +231,21 @@
     ui._conversationOwner = owner;
     options = Object.assign({}, options);
     var archive = _WS && (ui._workSession || _wsCreate(ui._lastRequest || request, '编辑'));
+    var cards=_wsTaskCards(), recovery=ui._recovery, taskOrigin, taskKind, previousTask, messageId, inheritedTask;
+    if (cards && archive) {
+      var previousRun=archive.run;
+      previousTask=_wsTaskFor(archive);
+      messageId=archive.taskMessage;archive.taskMessage=null;
+      inheritedTask = recovery && recovery.method === method && recovery.draft === draft ? recovery.taskOrigin : null;
+      if (!inheritedTask && ui._wsUserKind==='plan-execute' && previousRun && previousRun.planOnly && archive.result && archive.result.plan)
+        inheritedTask=previousRun.taskOrigin;
+      if (inheritedTask && (!previousRun || previousRun.taskOrigin!==inheritedTask)) inheritedTask=null;
+      if (previousTask && !inheritedTask && messageId && previousTask.origin!==messageId &&
+          /^(review|goalPlan|goalMissing|question)$/.test(previousTask.phase))
+        _wsTaskPhase('superseded','后续委托取代了本轮，不会把旧方案自动应用。',true,archive);
+      taskOrigin=inheritedTask||messageId;
+      taskKind=method==='runOrchestrated'?'orchestrate':inheritedTask && previousTask ? previousTask.kind : 'todo';
+    }
     if (archive) {
       archive.phase = 'running'; archive.result = null; archive.checkpoint = null; archive.activeSideEffects = null;
       archive.context = Array.isArray(options.priorConversation) ? options.priorConversation : null;
@@ -199,6 +256,9 @@
       if (archive.run.kind === 'generate' && options.reviewOnly) archive.run.kind = 'review';
       if (options.qaOnly) archive.run.kind = 'qa';
       if (options.explainOnly) archive.run.kind = 'explain';
+      if (taskOrigin) {
+        archive.run.taskOrigin=taskOrigin;archive.run.taskKind=taskKind;archive.taskFollow=true;
+      }
       ui._wsUserKind = null;
       _wsEvent('run-start', { kind: archive.run.kind, request: request, permission: archive.run.permission, attachments: options.attachments, images: options.images }, archive);
     }
@@ -209,12 +269,13 @@
       if(ui._workbenchCheckpoint){var savedCheckpoint=ui._workbenchCheckpoint;Object.keys(draft).forEach(function(k){delete draft[k];});Object.assign(draft,AA.makeDraft(savedCheckpoint.draft));options.initialTodos=savedCheckpoint.todos||[];if(Array.isArray(savedCheckpoint.conversation))options.priorConversation=savedCheckpoint.conversation;options.editorContext=(options.editorContext||'')+'；从已校验的持久检查点继续，已完成的操作不要重放。';ui._workbenchCheckpoint=null;}
     }
     if(options.workbenchTask)ui._budgetedRun=true;
-    var recovery = ui._recovery;
     if (recovery && recovery.method === method && recovery.draft === draft) {
       if (!_recoveryReady(recovery)) { ui._activeUiRun = null; return Promise.reject(_recoveryError()); }
       options.resumeState = recovery.state;
     }
     function current() { return ui._activeUiRun === run && draft === ui.draft && _ownerCurrent(owner); }
+    if (inheritedTask && _wsTaskFor(archive))
+      _wsTaskPhase('working','按你的操作继续同一任务。',true,archive);
     var composer = _startComposerTelemetry(owner);
     options.onComposerTelemetry = function (event) { if (current()) _receiveComposerTelemetry(composer, event); };
     if (options.stream == null && _streamOn()) {   // S4 · 实时显示（设置·偏好可关）
@@ -252,7 +313,9 @@
       if (type === 'tool') {
         archive.todos = _clone(data.todos || []);
         archive.activeSideEffects = _clone(data.sideEffects || []);
-        var t = Object.assign({}, data); delete t.todos; delete t.sideEffects;
+        if (taskOrigin && data.name==='todoWrite' && data.result && data.result.ok===true && Array.isArray(data.todoView))
+          _wsTaskChange(archive,taskOrigin,{type:'todo',items:data.todoView,scope:data.todoScope || 'turn'},true);
+        var t = Object.assign({}, data); delete t.todos; delete t.sideEffects;delete t.todoView;delete t.todoScope;
         return _wsBoundary(archive, 'tool', t, false);
       }
       return _wsBoundary(archive, type, data, type === 'request');
@@ -265,6 +328,15 @@
         var returned = callback.apply(null, arguments);
         if (archive && key === 'onText') _wsEvent('text', { text: arguments[0], iteration: arguments[1] }, archive);
         if (archive && (key === 'onSubtask' || key === 'onCritique')) {
+          if (taskOrigin && key==='onSubtask') {
+            var p=arguments[0]||{};
+            if(p.phase==='decompose')_wsTaskChange(archive,taskOrigin,{type:'phase',phase:'decompose'},true);
+            else if(p.phase==='plan')_wsTaskChange(archive,taskOrigin,{type:'plan',steps:p.steps,awaitingApproval:p.awaitingApproval===true},true);
+            // Core uses the original request for a single-step fallback. Do not print a fictitious macro plan.
+            else if(p.phase==='single')_wsTaskChange(archive,taskOrigin,{type:'phase',phase:p.awaitingApproval?'goalPlan':'working',reason:'未拆成多步；若有实际任务回执，会继续记在这里。'},true);
+            else if(p.phase==='subtask')_wsTaskChange(archive,taskOrigin,{type:'start',index:p.index},true);
+            else if(p.phase==='subtask-completed')_wsTaskChange(archive,taskOrigin,{type:'finish',index:p.index},true);
+          }
           _wsEvent('phase', { label: key === 'onSubtask' ? '分解执行' : '会审阶段', data: arguments[0] }, archive);
           _wsSchedule(archive);
         }
@@ -290,7 +362,7 @@
         }
         _captureSideEffects(data, true);
         ui._recovery = data.resumeState ? { method: method, state: data.resumeState, draft: draft, owner: owner, request: request,
-          planOnly: !!options.planOnly, reviewOnly: !!options.reviewOnly, qaOnly: !!options.qaOnly, explainOnly: !!options.explainOnly } : null;
+          planOnly: !!options.planOnly, reviewOnly: !!options.reviewOnly, qaOnly: !!options.qaOnly, explainOnly: !!options.explainOnly, taskOrigin: taskOrigin || null } : null;
         if (data.resumeState && Array.isArray(data.conversation) && data.conversation.length) ui.conversation = data.conversation;
       }
       if (archive) {
@@ -304,6 +376,10 @@
         else if (data && data.finished) archive.checkpoint = null;
         if (data && Array.isArray(data.todos)) archive.todos = data.todos;
         archive.meta.summary = _wsCopy(String(data && _runSummaryOf(data) || '')).slice(0, 240);
+        if (taskOrigin && _wsTaskFor(archive)) {
+          var outcome=_wsTaskOutcome(data,error);
+          _wsTaskPhase(outcome[0],outcome[1],true,archive);
+        }
         _wsEvent('result', { kind: archive.run.kind, data: archive.result, error: error && error.message }, archive);
         _wsSchedule(archive);
       }
@@ -374,6 +450,8 @@
     ui.els.apply.textContent = _applyLabel(vd.ok, diffs || []);
     ui.els.discard.textContent = '放弃';
     ui._applyValid = vd.ok;
+    if ((diffs || []).length || (ui._pendingSideEffects || []).length)
+      _wsTaskPhase('review','拟稿待审，尚未写入。');
     if (ui._reply && ui._lastRunMeta && typeof __aaU.renderReplyMeta === 'function') {
       try { __aaU.renderReplyMeta(ui._reply, ui._lastRunMeta); } catch (_) {}
     }
@@ -3323,6 +3401,8 @@
     // archive. Flush only queued old events; never attach B's UI state to A.
     if (a && ui.running) {
       if (AA && AA.abort) AA.abort();
+      var task=_wsTaskFor(a);
+      if (task) _wsTaskChange(a,task.origin,{type:'phase',phase:'interrupted',reason:'已离开原案卷，未在另一卷继续。'},true,true);
       _wsEvent('phase', { label: '已离开原案卷', data: '旧案卷上的工作中断，未转入新案卷' }, a);
       _wsPersist(a, false, false);
     }
@@ -3376,6 +3456,7 @@
   }
   function _wsReplay(events, viewOnly) {
     var log = ui.els.log, stream = '', thinking = '', previews = {}, process = null;
+    var taskViews=Object.create(null), cards=_wsTaskCards();
     function showStream() {
       if (stream) _wsDetail(log, '中断前已接收的回复片段', stream, 'tm-aa-archive-stream');
       if (thinking) _wsDetail(group(), '实时显示过的片段', thinking);
@@ -3395,10 +3476,13 @@
       var v = ev.value || {};
       if (ev.type === 'user') {
         showStream(); process = null;
-        var b = _appendUserMsg(v.display, { input: v.input, kind: v.kind });
+        var b = _appendUserMsg(v.display, { input: v.input, kind: v.kind, workMessageId:v.workMessageId });
         // Archived edit/retry would branch model context that may already have
         // been compacted; preserve copy/expand, not a fabricated rollback.
         if (b) Array.prototype.forEach.call(b.querySelectorAll('.mu-act:not([data-act="copy"])'), function (button) { button.remove(); });
+      } else if (ev.type === 'task-progress') {
+        var saved=cards && v.version===1 && cards.hydrate(v.state,v.origin);
+        if(saved)taskViews[saved.origin]=saved;
       } else if (ev.type === 'stream') {
         if (v.kind === 'reset') showStream();
         else if (v.kind === 'text') stream += v.text || '';
@@ -3428,7 +3512,11 @@
       } else if (ev.type === 'result') {
         showStream();
         _beginReplyCard(v.kind || ''); ui._reply.classList.add('tm-aa-archive-result');
-        var info = v.data || {}, rows = [v.error || _runSummaryOf(info) || info.summary || ''];
+        var info = v.data || {};
+        // Planning receipts are historical facts, not a competing current progress count.
+        // Keep the entire original result in the visible, expandable full receipt.
+        var phaseReceipt=cards && v.kind==='orchestrate' && info.stopReason==='goalPlan' ? '计划已列出。当时还未获准执行。' : '';
+        var rows = [v.error || phaseReceipt || _runSummaryOf(info) || info.summary || ''];
         if (info.plan) rows.push('计划：\n' + (info.plan.steps || []).map(function (x) { return typeof x === 'string' ? x : JSON.stringify(x); }).join('\n'));
         if (info.clarification) rows.push('请教：\n' + (info.clarification.questions || []).map(function (x) { return typeof x === 'string' ? x : JSON.stringify(x); }).join('\n'));
         if (info.remonstrance) rows.push('进谏：' + (info.remonstrance.concern || '') + '\n' + (info.remonstrance.suggestion || ''));
@@ -3447,6 +3535,7 @@
     else log.removeAttribute('data-archive-read-only');
     ui._logPinned = true;
     _logScrollMaybe(true);
+    return taskViews;
   }
   function _wsRestore(record, viewOnly, options) {
     var workshop = !!_wsRailHost(), explicit=!!(options && options.explicit);
@@ -3495,9 +3584,29 @@
         _clearAttach();ui.els.req.value='';_autoGrowReq();
       }
       ui._wsRestored = true;
-      _wsReplay(record.events, ui._wsReadOnly);
+      var taskViews=_wsReplay(record.events, ui._wsReadOnly), cards=_wsTaskCards();
+      if(cards){
+        var liveTask=snap.run&&taskViews[snap.run.taskOrigin];
+        var awaitingReview=snap.phase==='review' && snap.result && snap.result.finished && hasDraft &&
+          ((snap.draftPatch || []).length || (snap.stagedEffects || []).length);
+        if(liveTask && (confirmedScenario || unapplied || awaitingReview || inFlight || /^(working|decompose|applying)$/.test(liveTask.phase))){
+          var revivedPhase=confirmedScenario?'applied':unapplied||awaitingReview?'review':'interrupted';
+          var reason=confirmedScenario?'案卷回执已核实，没有重复写入。':
+            unapplied?'未写入案卷；原选择保留。':awaitingReview?'已恢复保存的拟稿，未自动应用。':'已恢复最后保存的任务进度，没有自动重发或写入。';
+          taskViews[liveTask.origin]=cards.reduce(liveTask,{type:'phase',phase:revivedPhase,reason:reason});
+        }
+        Object.keys(taskViews).forEach(function(id){
+          var view=taskViews[id];
+          // Forks have no active run. A copied running snapshot is a read-only historical interruption.
+          if(/^(working|decompose|applying)$/.test(view.phase)){
+            view=cards.reduce(view,{type:'phase',phase:'interrupted',reason:'保留的历史进度，没有自动续做。'});
+            taskViews[id]=view;
+          }
+          cards.paint(ui.els.log,view);
+        });
+      }
       if (same && (!workshop || !ui._wsReadOnly)) {
-        var a = { meta: meta, scope: confirmedScenario && workshop ? scope : snap.scope, phase: confirmedScenario ? 'applied' : unapplied ? 'review' : inFlight ? 'interrupted' : snap.phase, ready: Promise.resolve(), pending: [], result: snap.result, checkpoint: checkpointDirty ? null : snap.checkpoint, run: snap.run, context: snap.context, baseDigest: snap.baseDigest || snap._verifiedDigest };
+        var a = { meta: meta, scope: confirmedScenario && workshop ? scope : snap.scope, phase: confirmedScenario ? 'applied' : unapplied ? 'review' : inFlight ? 'interrupted' : snap.phase, ready: Promise.resolve(), pending: [], result: snap.result, checkpoint: checkpointDirty ? null : snap.checkpoint, run: snap.run, context: snap.context, baseDigest: snap.baseDigest || snap._verifiedDigest, taskViews:taskViews };
         ui._workSession = a; ui._sessId = meta.id;
         ui._conversationOwner = _captureOwner();
         ui.conversation = snap.context;
@@ -4563,18 +4672,23 @@
     var b = document.createElement('div');
     b.className = 'tm-aa-msg-user' + (opts.kind === 'steer' ? ' steer' : '');
     var input = (opts.input != null ? opts.input : text) || '';
+    var workMessageId = ui._wsRestoring && typeof opts.workMessageId==='string' ? opts.workMessageId : null;
     if (_WS && !ui._wsRestoring && !ui._wsReadOnly) {
       var a = ui._workSession;
       if (!a) a = _wsCreate(input || text, opts.kind);
       if (_wsScope().key === a.meta.fileKey) {
-        if (opts.kind !== 'steer') ui._wsUserKind = opts.kind || 'generate';
-        _wsEvent('user', { display: text, input: input, kind: opts.kind || 'generate' }, a);
+        if (_wsTaskCards()) workMessageId=_WS.newId();
+        if (opts.kind !== 'steer') {ui._wsUserKind = opts.kind || 'generate';a.taskMessage=workMessageId;}
+        var event={display:text,input:input,kind:opts.kind || 'generate'};
+        if(workMessageId)event.workMessageId=workMessageId;
+        _wsEvent('user', event, a);
         if (opts.kind === 'steer') _wsPersist(a, false, false);
       }
     }
     b._msgText = String(input);   // 完整原话（复制/编辑/重试用，不截断）
     b.setAttribute('data-msg', String(input).slice(0, 2000));
     b.setAttribute('data-kind', opts.kind || 'generate');
+    if (workMessageId) b.setAttribute('data-work-message-id',workMessageId);
     if (opts.convLen != null) b.setAttribute('data-conv', String(opts.convLen));
     var shown = String(text || ''), long = shown.length > _MSG_FOLD;
     b.innerHTML = '<span class="mu-who">你</span><span class="mu-text">' + esc(long ? shown.slice(0, _MSG_FOLD) + '…' : shown) + '</span>'
@@ -4638,7 +4752,18 @@
   function _logScrollMaybe(force) {
     var el = ui.els && ui.els.logWrap; if (!el) return;   // 聊天化：logwrap 是对话流滚动容器
     if (force) ui._logPinned = true;
-    if (ui._logPinned) { el.scrollTop = el.scrollHeight; ui._autoScrollAt = el.scrollTop; if (ui.els.toBottom) ui.els.toBottom.hidden = true; }
+    if (ui._logPinned) {
+      var a=ui._workSession,t=_wsTaskFor(a),card;
+      if(ui.running && a && a.taskFollow!==false && t && /^(decompose|working)$/.test(t.phase))
+        card=Array.prototype.find.call(ui.els.log.querySelectorAll('[data-task-progress]'),function(n){return n.dataset.taskId===t.id;});
+      if(card && card.getClientRects().length){
+        var gap=card.querySelector('summary').getBoundingClientRect().top-card.parentElement.getBoundingClientRect().top;
+        var anchor=gap<el.clientHeight-53?card.parentElement:card;
+        el.scrollTop=Math.max(0,el.scrollTop+anchor.getBoundingClientRect().top-el.getBoundingClientRect().top-6);
+      }else el.scrollTop = el.scrollHeight;
+      ui._autoScrollAt = el.scrollTop;
+      if (ui.els.toBottom) ui.els.toBottom.hidden = !card || el.scrollHeight-el.scrollTop-el.clientHeight<24;
+    }
   }
   function _ensureLogFollow() {
     if (!ui.els || !ui.els.logWrap || ui._logFollowBound) return;
@@ -4649,11 +4774,13 @@
       // 程序自己滚的那一下（贴底/停卡头）晚一拍才触发 scroll：别把它当成人往上翻，否则跟随会被误关
       if (ui._autoScrollAt != null && Math.abs(el.scrollTop - ui._autoScrollAt) < 4) return;
       ui._autoScrollAt = null;
+      if (ui._workSession && ui.running && _wsTaskFor(ui._workSession)) ui._workSession.taskFollow=false;
       var nearBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 24;
       ui._logPinned = nearBottom;
       if (ui.els.toBottom) ui.els.toBottom.hidden = nearBottom || (el.scrollHeight <= el.clientHeight + 2);   // 没溢出也不显
     });
     if (ui.els.toBottom) ui.els.toBottom.addEventListener('click', function() {
+      if (ui._workSession) ui._workSession.taskFollow=false;
       ui._logPinned = true; el.scrollTop = el.scrollHeight; ui.els.toBottom.hidden = true;
     });
   }
@@ -5268,7 +5395,7 @@
     // UI·D · 步骤清单 + 实时勾：分解任务渲染成清单，子任务 待办○/进行中⟳/完成✓ 实时更新
     var _clSteps = [], _clEl = null;
     function _renderChecklist(currentIdx, allDone) {
-      if (!_clSteps.length || !ui.els) return;
+      if (_wsTaskCards() || !_clSteps.length || !ui.els) return;
       if (!_clEl) {
         _clEl = document.createElement('div'); _clEl.className = 'tm-aa-checklist';
         ui.els.logWrap.style.display = '';
@@ -5571,7 +5698,7 @@
     if (!continuing) { _startDraft(); if (!planOnly) ui.conversation = null; }
     else if (!ui.draft) { ui._wsRestored = false; _startDraft(); }   // 续接但上轮已应用 → 从当前(已更新)剧本新建 draft，对话线程保留
 
-    var _rtd = (continuing && ui._restoredTodos && ui._restoredTodos.length) ? ui._restoredTodos : null;   // 刀H3 · 恢复的任务表一次性回灌
+    var _rtd = ((resuming || (!_wsTaskCards() && continuing)) && ui._restoredTodos && ui._restoredTodos.length) ? ui._restoredTodos : null;   // 刀H3 · 恢复的任务表一次性回灌
     ui._restoredTodos = null;
     ui._planAttachments = planOnly ? _textAttachments.slice() : null;
     _clearAttach();   // S2 · 附件随本轮发出·签行清空
@@ -5722,6 +5849,7 @@
       archive.application = { id: appId, sideEffects: !!(ui._pendingSideEffects || []).length,
         map: !!(_finalSc && _finalSc.authoringWorkbench), priorPhase: archive.phase };
       archive.phase = 'applying';
+      _wsTaskPhase('applying','已明确确认，正在核验并保存所选改动。',true,archive);
       setRunning(true);
       try {
         if (app && ui.adapter.id === 'scenario-editor-reset' && typeof app.verifyAuthoringSessionHead === 'function') {
@@ -5741,6 +5869,7 @@
       archive.phase = 'applied'; archive.checkpoint = null;
       var scope = _wsScope();
       if (_wsRailHost() && scope.key===archive.meta.fileKey && scope.durable) archive.scope=scope;
+      _wsTaskPhase('applied','所选改动已确认写入；未选项不写入。',true,archive);
       _wsEvent('decision', { label: '已应用／已提交', data: detail }, archive);
       _wsSchedule(archive);
     }
@@ -5839,7 +5968,10 @@
     } catch (e) {
       if (archive && appId && !writeConfirmed && !touchedExternal) {
         archive.phase = 'review'; archive.application = null;
+        _wsTaskPhase('review','这次没有写入，请看具体回执。',true,archive);
         _wsEvent('decision', { label: '未应用', data: e && e.message || String(e) }, archive); _wsSchedule(archive);
+      } else if (appId && !writeConfirmed) {
+        _wsTaskPhase('interrupted','应用结果尚未核实，请查看案卷与原回执。',false,archive);
       }
       if (e && e.code === 'edit-conflict') {
         var paths = (e.conflicts || []).slice(0, 3).map(function(c) { return __aaU._friendlyPath ? __aaU._friendlyPath(c.path) : c.path; }).join('、');
@@ -5852,6 +5984,7 @@
     if (ui.running) return;
     if (ui._workSession) {
       ui._workSession.phase = 'discarded'; ui._workSession.checkpoint = null; ui._workSession.context = null;
+      _wsTaskPhase('discarded','本轮拟稿已被放弃，没有写入。',true);
       _wsEvent('decision', { label: '已放弃本轮草稿', data: '未应用' });
     }
     ui._wsExpected = null;

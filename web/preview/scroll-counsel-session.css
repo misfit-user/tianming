@@ -185,3 +185,43 @@ html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel][data-counsel-focus] #
 #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-r14-review-ready] > .r10ReviewEntry::after{
   content:'↙';font-size:13px;margin-right:3px;
 }
+
+/* 任务属于发起消息。进度不占国师工具眉，也不盖住对话、审批或输入。 */
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist .tm-aa-task-card{
+  --task-rule:#d6c8b9;--task-quiet:#66584b;--task-red:#87392b;--task-ground:#f5eee3;
+  margin:8px 0 2px;padding:0;border-top:1px solid var(--task-rule);border-bottom:1px solid var(--task-rule);
+  color:var(--task-quiet);background:var(--task-ground);white-space:normal;min-width:0;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-theme=dark] .tm-aa-task-card{
+  --task-rule:#5e4d44;--task-quiet:#dccbbb;--task-red:#e7a186;--task-ground:#352c26;
+}
+.tm-aa-task-card .tm-aa-task-summary{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;
+  padding:5px 7px 5px 9px;min-height:33px;line-height:1.35;list-style:none;
+}
+.tm-aa-task-card .tm-aa-task-summary::-webkit-details-marker{display:none;}
+.tm-aa-task-card .tm-aa-task-summary::after{content:'›';justify-self:end;color:var(--task-quiet);font-size:15px;}
+.tm-aa-task-card[open] .tm-aa-task-summary::after{transform:rotate(90deg);}
+.tm-aa-task-card .tm-aa-task-summary:focus-visible{outline:1px solid var(--task-red);outline-offset:1px;}
+.tm-aa-task-title{font:640 12px/1.4 system-ui,sans-serif;color:var(--tx);white-space:nowrap;}
+.tm-aa-task-summary-meta{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:2px 7px;min-width:0;align-items:baseline;}
+.tm-aa-task-status,.tm-aa-task-count{font:540 11px/1.38 system-ui,sans-serif;}
+.tm-aa-task-status[data-task-status=working],.tm-aa-task-status[data-task-status=decompose]{color:var(--task-red);font-weight:670;}
+.tm-aa-task-count{font-variant-numeric:tabular-nums;white-space:nowrap;}
+.tm-aa-task-body{border-top:1px solid var(--task-rule);margin:0;padding:3px 9px 6px;max-height:min(31vh,275px);overflow:auto;scrollbar-width:thin;}
+.tm-aa-task-reason{font:490 11px/1.5 system-ui,sans-serif;padding:4px 0 5px;}
+.tm-aa-task-body :is(.tm-aa-task-reason,.tm-aa-task-list,.tm-aa-task-todos,.tm-aa-task-removed)[hidden]{display:none!important;}
+.tm-aa-task-list{list-style:none;margin:0;padding:0;min-width:0;}
+.tm-aa-task-row{
+  display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;align-items:baseline;gap:4px;
+  padding:2px 0;color:var(--task-quiet);font:510 12px/1.47 system-ui,sans-serif;min-width:0;
+}
+.tm-aa-task-row+.tm-aa-task-row{border-top:1px solid color-mix(in srgb,var(--task-rule) 54%,transparent);}
+.tm-aa-task-order{font-variant-numeric:tabular-nums;color:var(--task-quiet);}
+.tm-aa-task-label{overflow-wrap:anywhere;color:var(--tx);}
+.tm-aa-task-row-status{font-size:10.5px;white-space:nowrap;text-align:end;}
+.tm-aa-task-row[data-task-state=running] :is(.tm-aa-task-label,.tm-aa-task-row-status){color:var(--task-red);font-weight:680;}
+.tm-aa-task-row[data-task-state=completed] .tm-aa-task-row-status::before{content:'✓ ';}
+.tm-aa-task-todos,.tm-aa-task-removed{border-top:1px solid var(--task-rule);margin-top:6px;padding-top:5px;}
+.tm-aa-task-todo-label,.tm-aa-task-removed-label{font:630 11px/1.5 system-ui,sans-serif;margin-bottom:2px;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-inline-work-tasks] .flCaseProgress{display:none!important;}

@@ -114,7 +114,7 @@
             var seq=0, events=[];
             all.sort(function(a,b){return a.seq-b.seq;}).forEach(function(entry) {
               var ev=entry.event;
-              if (!/^(user|stream|text|run-start|result|tool|tool-start|draft-diff)$/.test(ev.type)) return;
+              if (!/^(user|stream|text|run-start|result|tool|tool-start|draft-diff|task-progress)$/.test(ev.type)) return;
               if (ev.type==='result' && ev.value && ev.value.data) {
                 var values=Object.assign({},ev.value.data); delete values.goalApproved;
                 ev=Object.assign({},ev,{value:Object.assign({},ev.value,{data:values})});

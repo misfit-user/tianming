@@ -54,7 +54,7 @@
    const inputs=demo?'<div class="goalFields">'+fields.map(([k,n,v])=>'<label class="field">'+n+'<input id="goal-'+k+'" value="'+E(v)+'" '+(k==='count'?'type="number" min="1" max="999999"':'maxlength="18"')+'></label>').join('')+'</div><p class="goalRequest" aria-live="polite"></p>':
     '<label class="field">总目标<textarea id="goal-request" rows="4" maxlength="1800" placeholder="例如：为本卷补齐南境三州的地方官，核对任地，改写开篇。"></textarea></label>'+
     '<div class="goalTargets">'+Object.entries(criteria).map(([k,v])=>'<label><input type="checkbox" name="goal-target" value="'+k+'"> '+v+'</label>').join('')+'</div>';
-   const send=demo?'仅本机演练，离开或刷新本页会丢失未完成的目标。':endpoint?'将向 '+E(endpoint.origin)+' 的 '+E(endpoint.model)+' 发送总目标、当前剧本上下文与已启用的国师资料。批准规划、执行或续做会多次调用，可能计费。刷新后不能续做。':'请先在国师设置里配置模型。';
+   const send=demo?'仅本机演练。已确认保存的检查点可恢复，重开不会自动执行。':endpoint?'将向 '+E(endpoint.origin)+' 的 '+E(endpoint.model)+' 发送总目标、当前剧本上下文与已启用的国师资料。批准规划、执行或续做会多次调用，可能计费。重开保留已确认保存的记录；续做前仍需核对案卷、权限和模型。':'请先在国师设置里配置模型。';
    return '<p class="goalLead">'+lead+'</p>'+inputs+'<div class="goalTerms"><b>先出计划，再授权拟稿</b><p>共审模式 · 不允许删除 · 不自动应用。'+send+'</p></div>'+
     '<div class="actions">'+btn('close','取消','','inkBtn')+(!demo&&!endpoint?btn('goalSetup','配置模型','fan','vermilion'):btn('goalStart',demo?'另起空卷，拟定计划':'确认发送，只读规划','fan','vermilion'))+'</div>';
  }

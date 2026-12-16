@@ -251,7 +251,8 @@
     if (step && step.iteration != null) ui._lastIter = step.iteration;
     var execBlk = _ensureExecBlock();
     var r = step.result || {};
-    if (step.name === 'todoWrite' && r.ok !== false && step.input && Array.isArray(step.input.todos)) {
+    if (step.name === 'todoWrite' && r.ok !== false && step.input && Array.isArray(step.input.todos) &&
+        !(global.TM.AuthoringTaskCards && ui._workSession && ui._workSession.run && ui._workSession.run.taskOrigin)) {
       try { _renderTodoBar(step.input.todos); } catch (eTd) {}
     }
     // 国师自查（validateDraft）按开工时的剧本比：只把这次改出来的新问题算「没成」，剧本原有的不吓人

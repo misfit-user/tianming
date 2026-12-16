@@ -69,10 +69,13 @@
  }
  function paintGoal(n,panel,ui){
    const goal=panel.hasAttribute('data-r10-stale')?null:ui._goal;
+   const inline=panel.hasAttribute('data-inline-work-tasks');
    const old=n.board?.isConnected?n.board:null;
    if(!goal){delete panel.dataset.goal;old?.remove();n.goalKey='';return;}
    const state=goal.phase,checks=goal.checks||[],gap=checks.filter(x=>!x.ok).map(x=>x.label),count=checks.length-gap.length;
-   const key=JSON.stringify([state,goal.steps,goal.index,checks,goal.pause,goal.warning,goal.problem,ui.running]);
+   const archive=ui._workSession, task=archive?.taskViews?.[archive.run?.taskOrigin];
+   const interrupted=state==='goalPaused'&&task?.phase==='interrupted';
+   const key=JSON.stringify([state,goal.steps,goal.index,checks,goal.pause,goal.warning,goal.problem,ui.running,interrupted]);
    if(key===n.goalKey&&old)return;
    n.goalKey=key;
    panel.dataset.goal=state;
@@ -80,7 +83,7 @@
      goalPlan:['核定计划','只读规划 · 尚未落笔','approve','批准计划，开始拟稿'],
      working:[goal.index<0?'查阅全卷，拆解目标':'正在拟稿',goal.pause?'本步完成后暂停':'改动先留在草稿','pause','本步后暂停'],
      question:['请你决定','答复后接着做，不重建已有条目。'],
-     goalPaused:['目标已暂停','本页保留草稿，刷新后无法续做。','resume','继续目标'],
+     goalPaused:[interrupted?'上次执行已中断':'目标已暂停','可续做时，会先核对原案卷、保存的检查点与权限。','resume','继续目标'],
      goalMissing:['还差 '+gap.length+' 项','计划已走完，但草稿还没达到目标。','repair','批准补缺'],
      goalBlocked:['目标未达成','请核对实际回执，未自动应用。'],
      review:['请验收','草稿核对 '+count+' / '+checks.length+' · 逐项取舍后再应用']
@@ -97,7 +100,7 @@
    const add=(tag,text,cl,parent=node)=>{const el=document.createElement(tag);el.className=cl;el.textContent=text;parent.append(el);return el};
    if(['goalPlan','working','goalPaused','goalMissing','goalBlocked'].includes(state)) {
      if(!goal.steps.length)add('p','正在读取人物、势力和开局记录…','goalReading');
-     if(goal.steps.length&&state!=='goalMissing'){
+     if(!inline&&goal.steps.length&&state!=='goalMissing'){
        const drawer=add('details','','r9GoalSteps');drawer.open=openSteps;
        add('summary','计划步骤 · '+goal.steps.length,'r9GoalSum',drawer);
        const ol=add('ol','','goalTimeline',drawer);
@@ -108,7 +111,7 @@
          add('span',x,'label',row);
        });
      }
-     if(checks.length&&state!=='goalPlan'){
+     if(checks.length&&state!=='goalPlan'&&(!inline||state==='goalMissing'||state==='goalBlocked')){
        add('h4','草稿实测 · '+count+' / '+checks.length+' 项符合','goalReading');
        const progress=add('progress','','goalProgress');
        progress.setAttribute('aria-label','草稿已达成的验收项');progress.max=checks.length;progress.value=count;
@@ -165,6 +168,8 @@
      nodes.set(panel,n);
    }
    const el=ui.els;
+   const inline=!!global.TM.AuthoringTaskCards;
+   panel.toggleAttribute('data-inline-work-tasks',inline);
    const [phase,label,explain]=stage(ui,el);
    if(phase!==panel.dataset.flPhase) {
      panel.dataset.flPhase=phase;
@@ -200,7 +205,7 @@
      },{signal:n.listeners.signal});
    }
    const ready=panel.hasAttribute('data-r14-review-ready');
-   const toolHome=ready?n.block.querySelector('.r15ReceiptHome'):n.head;
+   const toolHome=ready||inline?n.block.querySelector('.r15ReceiptHome'):n.head;
    if(n.action.parentNode!==toolHome)toolHome.append(n.action);
    n.action.hidden=!receipts.length;
    syncTools();
@@ -215,8 +220,10 @@
    if (focusSnippet.textContent!==text)focusSnippet.textContent=text;
    const focusLabel=stale?'上一卷会话':ui._goal?'本次目标':goalText?'会话委托':'当前卷 · 还未交办';
    const focusTitle=n.focus.querySelector('summary strong');if(focusTitle.textContent!==focusLabel)focusTitle.textContent=focusLabel;
-   n.focus.hidden=!stale&&!goalText;
-   n.block.hidden=phase==='compose'&&!ui._goal&&!el.log.children.length;
+   n.focus.hidden=!stale&&(inline||!goalText);
+   n.block.hidden=inline?!receipts.length:phase==='compose'&&!ui._goal&&!el.log.children.length;
+   const reportLabel=n.block.querySelector('summary > span');
+   if (inline&&reportLabel.textContent!=='工具回执')reportLabel.textContent='工具回执';
    // 暂停后继续、批准与补缺会在原对话保留同一份委托。只压缩重复展示，不改历史文本和发送记录。
    const original=ui._goal?.spec.request||first?.querySelector('.mu-text')?.textContent;
    let originalSeen=false;
@@ -246,12 +253,12 @@
    const status=ui._goal?({goalPlan:'核定计划',working:'拟稿中',goalPaused:'已暂停',question:'等你答复',goalMissing:'待补缺',goalBlocked:'未达标',review:ready?'拟稿已就绪':'待验收'}[ui._goal.phase]||'目标'):ready?'拟稿已就绪':[label,count].filter(Boolean).join(' · ');
    const sideTitle=n.block.querySelector('.flCaseText>h4:nth-of-type(2)'), caption=ui._goal?'验收条件':'执行步骤';
    if(sideTitle.textContent!==caption)sideTitle.textContent=caption;
-   if(cap.textContent!==status)cap.textContent=status;
+   if(cap.textContent!==(inline?'':status))cap.textContent=inline?'':status;
    const stepRows=ui._goal?(ui._goal.checks.length?ui._goal.checks.map(x=>[x.ok?'done':'pending',x.label]):ui._goal.steps.map(x=>['pending',x])):bar?[...bar.querySelectorAll('.tb-row')].map(row=>[row.classList.contains('done')?'done':row.classList.contains('active')?'active':'pending',row.lastElementChild.textContent]):[];
-   const key=JSON.stringify(stepRows);
+   const key=inline?'inline':JSON.stringify(stepRows);
    if(key!==n.rowKey) {
      const dest=n.block.querySelector('.flCaseProgress');
-     dest.replaceChildren(...(stepRows.length?stepRows:[['pending','尚没有步骤回报']]).map(([kind,label],i)=>{
+     dest.replaceChildren(...(inline?[]:stepRows.length?stepRows:[['pending','尚没有步骤回报']]).map(([kind,label],i)=>{
        const li=document.createElement('li');li.className=kind;
        const mark=document.createElement('span');mark.textContent=kind==='done'?'完成':kind==='active'?'当前':String(i+1).padStart(2,'0');
        li.append(mark,document.createTextNode(label));return li;
@@ -268,7 +275,7 @@
    for(const row of panel.querySelectorAll('[data-r9-echo]')){
      row.removeAttribute('data-r9-echo');row.removeAttribute('data-r9-echo-open');row.querySelector('.r9EchoCtrl')?.remove();
    }
-   for(const key of ['data-goal','data-fl-phase','data-fl-transcript'])panel.removeAttribute(key);
+   for(const key of ['data-goal','data-fl-phase','data-fl-transcript','data-inline-work-tasks'])panel.removeAttribute(key);
    nodes.delete(panel);
  }
  global.TM.FolioLayout={overview,deskHeader,localHeader,paintCase,release};

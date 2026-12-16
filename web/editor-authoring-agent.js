@@ -3326,6 +3326,8 @@
         var _allDone = _norm.length > 0 && _norm.every(function (t) { return t.status === 'completed'; });
         var todoState = runCtx && runCtx.todoState || _todoState;
         todoState.list = _allDone ? [] : _norm;
+        // 可见回执保留已完成快照；模型的工作任务表／完成闸仍按原规则清空。
+        todoState.display = _norm;
         var _tdMsg = _allDone
           ? '任务表全部完成·已自动清空。'
           : ('任务表已更新(' + _norm.length + ' 项·' + _inProg + ' 项进行中)。继续用它跟踪进度：每完成一步立即标 completed(勿囤批)·恰保持一项 in_progress。'
@@ -4611,7 +4613,9 @@
               if (_newDiags.length) _contentTxt += '\n<系统诊断>本次写入新引入以下问题，请在下轮优先修复：\n- ' + _newDiags.join('\n- ') + '\n</系统诊断>';
               var output = { call: c, result: result, content: _contentTxt, durationMs: _durMs };
               return workBoundary('tool', { id: c.id, name: c.name, input: c.input, result: result, durationMs: _durMs, iteration: iterations,
-                todos: control.todoState.list, sideEffects: control.sideEffects }).then(function () { return output; });
+                todos: control.todoState.list, sideEffects: control.sideEffects,
+                todoView: c.name === 'todoWrite' && result.ok === true ? control.todoState.display : undefined,
+                todoScope: opts.todoViewScope }).then(function () { return output; });
             });
           }
 
@@ -4871,7 +4875,8 @@
       if (steps.length > maxSub) steps = steps.slice(0, maxSub);
       state.steps = state.steps || (steps.length > 1 ? steps : [state.request]);
       steps = state.steps;
-      notify({ phase: steps.length > 1 ? 'plan' : 'single', steps: steps });
+      notify({ phase: steps.length > 1 ? 'plan' : 'single', steps: steps.slice(),
+        awaitingApproval: !!(state.goal && !state.approved && (!state.offered || opts.goalApprove !== true)) });
       if (state.goal && !state.approved) {
         if (!state.offered || opts.goalApprove !== true) {
           state.offered = true;
@@ -4892,7 +4897,7 @@
           state.repairOffered = false;
           state.repairs = (state.repairs || 0) + 1;
           steps.push('补缺：' + missing.map(function(row){return row.label;}).join('；') + '。核验已有引用，不要重复新增。');
-          notify({phase:'plan',steps:steps.slice()});
+          notify({phase:'plan',steps:steps.slice(),awaitingApproval:false});
         }
         if (state.goal && typeof opts.pauseRequested === 'function' && opts.pauseRequested())
           return Promise.resolve(wrap(false,{stopReason:'goalPaused',completion:{status:'paused'}}));
@@ -4902,7 +4907,7 @@
           planOnly: false, reviewOnly: false,
           maxIterations: steps.length > 1 ? (opts.subMaxIterations || 10) : opts.maxIterations,
           onSubtask: undefined,
-          priorConversation: null,
+          priorConversation: null, todoViewScope: 'step-' + (idx + 1),
           resumeState: state.pending && state.pending.resumeState
         });
         var prompt = '【子任务 ' + (idx + 1) + '/' + steps.length + '】' + task
@@ -4914,6 +4919,8 @@
           state.pending = r;
           if (!_editFinished(r)) return wrap(false, r);
           state.subResults.push({ task: task, result: r }); state.index++; state.pending = null;
+          // 完成以校验通过后的编排回执为准，不从下一步序号或模型宣告反推。
+          notify({phase:'subtask-completed',index:idx+1,total:steps.length,task:task});
           return durablePipeline(r).then(next);
         }, function(e) { return fail(e, 'subtask'); });
       }
@@ -4977,7 +4984,7 @@
       var previous = state[key], review = key === 'history' || key === 'balance';
       if (previous && (review ? previous.finished && previous.review : _editFinished(previous))) return Promise.resolve(previous);
       var quiet = review ? { stream: false, onDelta: undefined, onComposerTelemetry: undefined } : {};   // 史官、谏官并行审：两路字混在一起没法看，不实时显示
-      return runAuthoringLoop(draft, request + followUp, baseClean(Object.assign({}, extra || {}, quiet, { resumeState: previous && previous.resumeState })))
+      return runAuthoringLoop(draft, request + followUp, baseClean(Object.assign({}, extra || {}, quiet, { resumeState: previous && previous.resumeState, todoViewScope:'critics-'+key })))
         .then(function(r) { state[key] = r; return r; }, function(e) { state[key] = e.partial || null; throw e; });
     }
     function fail(error) { error.partial = wrap(false, error.partial); throw error; }

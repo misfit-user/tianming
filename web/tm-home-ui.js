@@ -72,7 +72,7 @@
 
   function readPreference() {
     try {
-      var saved = localStorage.getItem(STORAGE_KEY);
+      var saved = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem(STORAGE_KEY);
       return validTheme(saved) ? saved : DEFAULT_THEME;
     } catch (_) {
       return DEFAULT_THEME;
@@ -80,7 +80,7 @@
   }
 
   function writePreference(theme) {
-    try { localStorage.setItem(STORAGE_KEY, theme); } catch (_) {}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem(STORAGE_KEY, theme); } catch (_) {}
   }
 
   function setRect(el, rect) {
@@ -93,7 +93,7 @@
 
   function recentRecords() {
     try {
-      var index = JSON.parse(localStorage.getItem('tm_save_index') || '{}');
+      var index = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_save_index') || '{}');
       return Object.keys(index).map(function (slot) {
         var record = index[slot];
         return record && typeof record === 'object' ? { slot: slot, record: record } : null;

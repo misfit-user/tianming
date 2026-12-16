@@ -604,6 +604,7 @@
    *   round：第几轮，用来给没有原生编号的调用编号；不给就按对话里模型说过几次算。对话压过前情的，由调用方给一个一直往上数的。
    */
   function callAIConversation(conversation, opts) {
+    if (global.TM?.RefereeRehearsalStorage?.name) return Promise.reject(Object.assign(new Error('Offline rehearsal does not use the configured conversation transport'),{code:'REFEREE_OFFLINE_ONLY'}));
     opts = opts || {};
     return recorded(conversation, opts, function() { return converse(conversation, opts); });
   }

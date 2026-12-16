@@ -81,7 +81,8 @@ var SaveCompression = {
 var TM_SaveDB = (function() {
   'use strict';
 
-  var DB_NAME = 'tianming_db'; // 统一数据库名
+  var rehearsalPartition=window.TM?.RefereeRehearsalStorage?.name||'';
+  var DB_NAME = rehearsalPartition ? 'tianming_referee_rehearsal_v1_'+rehearsalPartition : 'tianming_db';
   var DB_VERSION = 6; // v6: 将 v4/v5 的无 timeline 辅助记录原子迁入确定性 legacy 时间线
   var SAVE_STORE = 'saves';
   var SAVE_META_STORE = 'saveMetadata';
@@ -92,6 +93,7 @@ var TM_SaveDB = (function() {
   var _available = false;
   var _openFailure = null, _storageBannerPending = false;
   function _isDesktopStorage(){return !!(window.tianming && window.tianming.isDesktop);}
+  function _requiresIndexedDB(){return _isDesktopStorage()||!!rehearsalPartition;}
   function _desktopStorageError(cause){
     var error=new Error('本机存储暂时无法读取；现有存档和配置未按空数据处理。请完全退出天命后重开，并确认磁盘空间充足。');
     error.code='SAVE_DATABASE_UNAVAILABLE';error.causeName=cause&&cause.name||'NotReady';return error;
@@ -189,7 +191,7 @@ var TM_SaveDB = (function() {
   }
   function _assertStorageWritable() {
     if (_writeSafety) throw _unconfirmedWriteError(_writeSafety.stage);
-    if (_isDesktopStorage() && (!_db || !_available || _openFailure)) throw _openFailure || _desktopStorageError();
+    if ((_isDesktopStorage()||typeof rehearsalPartition!=='undefined'&&rehearsalPartition) && (!_db || !_available || _openFailure)) throw _openFailure || _desktopStorageError();
   }
   function _runStorageWrite(stores, stage, writer) {
     var connection = _db;
@@ -258,7 +260,7 @@ var TM_SaveDB = (function() {
     return function() { live = false; };
   }
   function _retryStorageQuota(error, enabled, retryCount, guard, ids, retry) {
-    if (!enabled || retryCount || !error || error.name !== 'QuotaExceededError' || error.storageOutcome !== 'aborted') throw error;
+    if (typeof rehearsalPartition!=='undefined'&&rehearsalPartition || !enabled || retryCount || !error || error.name !== 'QuotaExceededError' || error.storageOutcome !== 'aborted') throw error;
     if (!_writeGuardAllows(guard)) return false;
     var excluded = Object.create(null); ids.forEach(function(id) { excluded[String(id)] = true; });
     return _dropOldestAutoSave(guard, excluded).then(function(dropped) {
@@ -409,7 +411,7 @@ var TM_SaveDB = (function() {
 
   // ── 打开数据库 ──
   function open() {
-    if (!_isDesktopStorage()) {
+    if (!_requiresIndexedDB()) {
     try { _recoverLocalSaveBatchJournal(); }
     catch (journalError) { var recoveryError = new Error('localStorage 批量存档恢复失败：' + (journalError && journalError.message || journalError)); recoveryError.code = 'SAVE_LOCAL_RECOVERY_FAILED'; return Promise.reject(recoveryError); }
     try { _migrateLocalAuxiliaryRecords(); }
@@ -436,7 +438,7 @@ var TM_SaveDB = (function() {
     }
     try {
       if (!window.indexedDB) {
-        if(_isDesktopStorage()){failOpen(new Error('IndexedDB API unavailable'));return owner.promise;}
+        if(_requiresIndexedDB()){failOpen(new Error('IndexedDB API unavailable'));return owner.promise;}
         console.warn('[SaveDB] IndexedDB不可用，回退localStorage');
         _available = false; owner.settled = true; releasePending(); resolveOpen(null); return owner.promise;
       }
@@ -919,7 +921,7 @@ var TM_SaveDB = (function() {
   function _ensureOpen() {
     if (_db) return Promise.resolve();
     return open().catch(function(error) {
-      if (_isDesktopStorage() || error && (error.code === 'SAVE_OPEN_TIMEOUT' || error.code === 'SAVE_LOCAL_RECOVERY_FAILED')) throw error;
+      if (_requiresIndexedDB() || error && (error.code === 'SAVE_OPEN_TIMEOUT' || error.code === 'SAVE_LOCAL_RECOVERY_FAILED')) throw error;
       if (_db && _available) return _db;
       if (_openPromise) return _openPromise;
       // IndexedDB 被禁用、打开失败或升级被阻塞时，公开 API 仍应兑现
@@ -1623,6 +1625,7 @@ var TM_SaveDB = (function() {
   }
 
   async function _migrateFromLocalStorage() {
+    if (rehearsalPartition) return 0;
     if (!_available || !_db) return Promise.resolve(0);
     var candidates = [];
     for (var i = 0; i < 10; i++) {
@@ -1647,6 +1650,7 @@ var TM_SaveDB = (function() {
 
   /** 从旧数据库名(tianming_saves)迁移到当前数据库(tianming_db) */
   function _migrateFromOldDB() {
+    if (rehearsalPartition) return Promise.resolve(0);
     if (!_available || !_db) return Promise.resolve(0);
     var OLD_DB = 'tianming_saves';
     if (OLD_DB === DB_NAME) return Promise.resolve(0); // 同名，无需迁移
@@ -1731,8 +1735,18 @@ var TM_SaveDB = (function() {
     });
   }
 
+  async function isolationShelf(identity) {
+    if(!rehearsalPartition)return false;
+    await _ensureOpen();_assertStorageWritable();
+    var rows=await _listSaveMetadata();
+    if(!Array.isArray(rows))return false;
+    if(!identity)return rows.length===0;
+    return rows.every(function(row){return row&&row.campaignId===identity.campaignId&&row.timelineId===identity.timelineId;});
+  }
+
   return {
     open: open,
+    isolationShelf: isolationShelf,
     assertWritable: _assertStorageWritable,
     writeOutcome: _writeOutcome, acknowledgeWriteOutcome: _acknowledgeWriteOutcome, whenWriteSettled: _whenWriteSettled,
     writeStatus: function() { return _writeSafety ? Object.assign({ blocked: true }, _writeSafety) : _isDesktopStorage() && (!_db || !_available || _openFailure) ? {blocked:true,code:'SAVE_DATABASE_UNAVAILABLE',message:(_openFailure||_desktopStorageError()).message} : { blocked: false }; },
@@ -1768,7 +1782,7 @@ var TM_SaveDB = (function() {
 
 // 页面加载时立即打开数据库并迁移旧存档
 TM_SaveDB.open().then(function() {
-  if (TM_SaveDB.isAvailable()) {
+  if (TM_SaveDB.isAvailable() && !window.TM?.RefereeRehearsalStorage?.name) {
     TM_SaveDB.migrateFromLocalStorage()
       .then(function() { return TM_SaveDB.migrateFromOldDB(); }) // 从旧数据库名(tianming_saves)迁移
       .catch(function(e) {

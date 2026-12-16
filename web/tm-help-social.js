@@ -504,6 +504,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 // 天命以 AI 为引擎(P.ai.key)·没 key 过回合只空转(世界无反应·非故障)·但开局完全不提示→新手误以为游戏坏了。
 // 开局(enterGame:after)若未配 key·弹一条可关提示条·一键直达「如何配置」帮助。配了 key 即不打扰。
 function _tmCheckApiKeyOnStart() {
+  if(globalThis.TM?.RefereeRehearsalStorage?.name)return;
   try {
     var _P = (typeof window !== 'undefined' && window.P) || (typeof P !== 'undefined' ? P : null);
     if (_P && _P.ai && _P.ai.key) return;                 // 已配置→不打扰
@@ -537,6 +538,7 @@ if (typeof GameHooks !== 'undefined' && GameHooks && GameHooks.on) {
 // 新手落地后面对 ~21 栏按钮+6 FAB·无"从这开始"·开场白纯氛围不讲机制。开局首回合弹一次"临朝第一日"四步引导
 // (时政→拟诏→朝议→诏付有司)·一次性(localStorage 记忆·看过不再扰)·一键直达完整玩法帮助。
 function _tmFirstTurnGuide() {
+  if(globalThis.TM?.RefereeRehearsalStorage?.name)return;
   try {
     var _GM = (typeof window !== 'undefined' && window.GM) || (typeof GM !== 'undefined' ? GM : null);
     if (!_GM || (_GM.turn || 1) !== 1) return;            // 仅开局首回合

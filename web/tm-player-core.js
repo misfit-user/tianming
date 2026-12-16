@@ -283,10 +283,10 @@ function _shijiDownload(txt){
   if(window.tianming&&window.tianming.isDesktop){
     // Key 真源在设备 tm_api；项目恢复由 tm-utils 统一负责并回灌设备配置。
     // 不再为 API 字段额外反序列化整份桌面自动存档。
-    try{var _tmApiRaw=localStorage.getItem("tm_api");if(_tmApiRaw){_applyAiCfg(JSON.parse(_tmApiRaw));}}catch(_e){ console.warn("[catch] tm_api 回落主 key:", _e.message||_e); }
+    try{var _tmApiRaw=(globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem("tm_api");if(_tmApiRaw){_applyAiCfg(JSON.parse(_tmApiRaw));}}catch(_e){ console.warn("[catch] tm_api 回落主 key:", _e.message||_e); }
     return;
   }
-  try{var s=localStorage.getItem("tm_api");if(s){_applyAiCfg(JSON.parse(s));}}
+  try{var s=(globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem("tm_api");if(s){_applyAiCfg(JSON.parse(s));}}
   catch(e){ console.warn("[catch] 静默异常:", e.message || e); }
 })();
 

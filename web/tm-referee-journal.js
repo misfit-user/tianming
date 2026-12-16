@@ -44,6 +44,7 @@
   }
   // 本机 IndexedDB：只留一份；没有 IndexedDB 回 null
   function browserStore() {
+    if(global.TM.RefereeRehearsalStorage?.name)return null;
     var idb = global.indexedDB;
     if (!idb) return null;
     function run(mode, action) {

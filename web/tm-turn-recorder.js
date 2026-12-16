@@ -26,6 +26,7 @@
   var LIMITS = Object.freeze({ calls: 400, callChars: 2000000, totalChars: 24000000, dice: 300000, diceSites: 4000 });
   var KINDS = { json: true, tools: true, stream: true, conversation: true };
 
+  var offline=!!TM.RefereeRehearsalStorage?.name;
   var mode = 'off';   // off：不录；record：正在录；replay：正在照着放
   var tape = null;    // 正在录的这一盘
   var work = null;    // 这一盘的计数（不进录制）
@@ -293,6 +294,7 @@
 
   // 点「过回合」冻结世界之后调用：开始录（重放时则从头照着放）
   function begin(meta) {
+    if(offline)return false;
     try {
       meta = meta || {};
       if (mode === 'record' && tape) finish('superseded');
@@ -348,6 +350,7 @@
 
   // 开发侧：照这一盘重放。dice = site（按调用处，默认）| seq（按总顺序）| off（不照放随机数）
   function replay(recording, options) {
+    if(offline)throw new Error('离线预演不读取或重放普通回合录制');
     if (!recording || recording.format !== FORMAT || recording.version !== VERSION) throw new Error('不是可重放的回合录制（要 ' + FORMAT + ' v' + VERSION + (recording && recording.format === FORMAT ? '，这一盘是 v' + recording.version : '') + '）');
     options = options || {};
     var index = new Map(), siteIndex = new Map(), bySite = [], unsited = [], seq = [];
@@ -430,6 +433,7 @@
   }
   // 最近一盘：这次开游戏以来录过的；没有就读上次存下的
   function loadLast() {
+    if(offline)return Promise.resolve(null);
     if (last) return Promise.resolve(last);
     return storeDo('readonly', function(store, set) { var request = store.get(STORE_KEY); request.onsuccess = function() { set(request.result || null); }; })
       .then(function(row) { return row && row.format === FORMAT && row.version === VERSION ? row : null; },

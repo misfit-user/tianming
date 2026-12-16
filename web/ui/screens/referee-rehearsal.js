@@ -1,0 +1,52 @@
+// The normal turn sheet is not a referee-mode chooser. This sheet exists only
+// inside the explicitly opened, non-clock offline rehearsal volume.
+import { h } from '../core/dom.js';
+import { juan } from '../kit/index.js';
+
+export function openRehearsalTurn(game,refresh=()=>{}){
+  const port=game.refereeTrial;
+  if(!port?.isWorld())return false;
+  const prep=port.request();
+  const body=h('div.referee-rehearsal',
+    h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
+    h('p','核对原案、回执和史记后才提交本回合；公开史不展示限知细账。不会改走普通推演。'),
+    prep.ready?null:h('p',prep.reason||'此时不能启动。'));
+  let confirmed=false,stopAsked=false,dialog,off=[];
+  const screen=()=>{
+    const stop=h('button',{type:'button',onclick:()=>{
+      if(!stopAsked&&port.cancel()){
+        stopAsked=true;stop.disabled=true;
+        note.textContent='已请求停止。若存盘已经发出，只能等原存档核对，不能重新办理。';
+      }
+    }},'请求停止');
+    const note=h('p','正在按原账核对并编排试录。');
+    dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:h('div',note,stop),closable:false});
+    return dialog;
+  };
+  const confirm=juan({title:'离线裁判预演',note:'隔离本卷 · 本回合',content:body,
+    actions:prep.ready?[{label:'确认预演本回合',onclick:async({close})=>{
+      if(confirmed)return;
+      confirmed=true;close('ok');screen();
+      const r=await port.advance(prep.ticket).catch(()=>({state:'blocked'}));
+      dialog.close('done');
+      if(r.sameView!==true)return;
+      const text={
+        committed:'本回合已按原回执核对，并写入预演存档。公开试录已入史记。',
+        'rolled-back':'本回合没有提交，已还原至原回合。本次预演许可已结束。',
+        unconfirmed:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。',
+        blocked:'目前未能开启裁判预演；没有自动改走普通推演。'
+      }[r.state];
+      if(text)juan({title:'预演回报',content:h('p',text)});
+      refresh();
+    }}]:[]});
+  const changed=()=>{
+    if(!confirmed)confirm.close('changed');
+    if(dialog)dialog.close('changed');
+  };
+  off=['view:changed','game:entered','game:left'].map(e=>game.on(e,changed));
+  confirm.closed.then(()=>{if(!confirmed)off.forEach(unsub=>unsub());});
+  // Once started, leave the guard installed until the in-progress sheet closes.
+  const cleanup=()=>{if(dialog)dialog.closed.then(()=>off.forEach(unsub=>unsub()));};
+  confirm.closed.then(cleanup);
+  return true;
+}

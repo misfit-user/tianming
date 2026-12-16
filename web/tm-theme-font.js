@@ -23,14 +23,14 @@
   }
   function readStore(key, fallback) {
     try {
-      var v = localStorage.getItem(key);
+      var v = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem(key);
       return v == null || v === '' ? fallback : v;
     } catch(_) {
       return fallback;
     }
   }
   function writeStore(key, value) {
-    try { localStorage.setItem(key, value); } catch(_){}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem(key, value); } catch(_){}
   }
   function getStyle(id) {
     var st = document.getElementById(id);
@@ -138,7 +138,7 @@
   }
   function loadScopeSizes() {
     try {
-      var raw = localStorage.getItem('tm.fontSizeScopes');
+      var raw = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm.fontSizeScopes');
       var parsed = raw ? JSON.parse(raw) : {};
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch(_) {
@@ -146,7 +146,7 @@
     }
   }
   function saveScopeSizes(obj) {
-    try { localStorage.setItem('tm.fontSizeScopes', JSON.stringify(obj || {})); } catch(_){}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm.fontSizeScopes', JSON.stringify(obj || {})); } catch(_){}
   }
 
   function renderControls(opts) {

@@ -623,7 +623,7 @@ window.sProvPreset = function(v, sec){
     + (p.modelHint ? '<br>' + p.modelHint : '');
 };
 
-openSettings=function(){
+openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   var bg=_$("settings-bg");
   // 2026-07-03 \u8BBE\u7F6E\u9762\u677F\u5347\u7EA7\uFF1A\u5934\u90E8\u52A0\u5168\u6587\u641C\u7D22\uFF08\u6309\u9875\u7B7E\u540D/\u8BF4\u660E\u6587\u5B57\u8FC7\u6EE4\u5DE6\u680F\u00B7\u9996\u4E2A\u547D\u4E2D\u81EA\u52A8\u5207\u5165\uFF09
   // 2026-07-04 \u8BBE\u7F6E\u91CD\u505A\u300C\u5178\u7AE0\u300D\u5168\u5C4F\u9875\uFF1A\u9898\u5934=\u73BA\u5370\u5927\u9898+\u68C0\u7D22+\u8FD4\u56DE\u00B7\u7ED3\u6784\u8D70 .settings-head \u7C7B\uFF08\u64A4 inline style\uFF09
@@ -718,9 +718,9 @@ openSettings=function(){
     "<div style=\"margin-top:0.6rem;padding-top:0.5rem;border-top:1px solid var(--bdr);\"><div style=\"font-size:0.75rem;color:var(--gold-d);margin-bottom:0.3rem;\">\u667A\u80FD\u751F\u56FE API\uFF08\u72EC\u7ACB\u914D\u7F6E\uFF0C\u7528\u4E8E\u7ACB\u7ED8\u7B49\u56FE\u7247\u751F\u6210\uFF09</div>"+
     // 2026-07-10 \u65B0\u624B\u6307\u5F15 + \u6392\u7248\u653E\u5BBD\uFF1AURL/\u6A21\u578B\u5404\u5360\u6574\u884C\uFF08\u539F\u300CURL+80px \u6A21\u578B\u6846\u300D\u6324\u4E00\u884C\u00B7\u751F\u56FE\u6A21\u578B\u540D\u666E\u904D\u5F88\u957F\uFF09
     '<div style="font-size:0.72rem;color:var(--txt-d);line-height:1.6;margin:0 0 0.4rem;">\u7ED9\u4EBA\u7269\u7ACB\u7ED8\u7B49\u914D\u56FE\u7528\uFF0C\u4E0E\u4E0A\u65B9\u6587\u5B57 API \u4E92\u4E0D\u5F71\u54CD\uFF0C<b>\u4E0D\u60F3\u914D\u53EF\u6574\u6BB5\u7559\u7A7A</b>\uFF08Key \u7559\u7A7A\u65F6\u81EA\u52A8\u590D\u7528\u4E3B API \u7684 Key\uFF09\u3002URL \u586B\u670D\u52A1\u5546\u57FA\u5740\u6216\u5B8C\u6574\u751F\u56FE\u7AEF\u70B9\u7686\u53EF\uFF08\u57FA\u5740\u81EA\u52A8\u8865\u5168 /v1/images/generations\uFF09\uFF1B\u6A21\u578B\u586B\u670D\u52A1\u5546\u7684\u751F\u56FE\u6A21\u578B\u540D\u3002\u586B\u5B8C\u70B9\u300C\u6D4B\u8BD5\u8FDE\u63A5\u300D\u6216\u300C\u68C0\u6D4B\u751F\u56FE\u529F\u80FD\u300D\u9A8C\u8BC1\uFF0C\u518D\u70B9\u300C\u4FDD\u5B58\u300D\u3002</div>'+
-    "<div class=\"rw\"><div class=\"fd\"><label style=\"font-size:0.72rem;\">Key\uFF08\u751F\u56FE\u5BC6\u94A5\u00B7\u53EF\u7559\u7A7A\uFF09</label><input type=\"password\" id=\"s-img-key\" value=\""+(function(){try{return JSON.parse(localStorage.getItem('tm_api_image')||'{}').key||'';}catch(e){return '';}})()+"\" placeholder=\"\u7559\u7A7A\u5219\u590D\u7528\u4E3B API \u7684 Key\" style=\"font-size:0.8rem;\"></div></div>"+
-    "<div class=\"rw\"><div class=\"fd\"><label style=\"font-size:0.72rem;\">URL\uFF08\u751F\u56FE\u63A5\u53E3\u00B7\u57FA\u5740\u6216\u5B8C\u6574\u7AEF\u70B9\u7686\u53EF\uFF09</label><input id=\"s-img-url\" value=\""+(function(){try{return JSON.parse(localStorage.getItem('tm_api_image')||'{}').url||'';}catch(e){return '';}})()+"\" placeholder=\"\u5982 https://api.openai.com/v1/images/generations\" style=\"font-size:0.8rem;\"></div></div>"+
-    "<div class=\"rw\"><div class=\"fd\"><label style=\"font-size:0.72rem;\">Model_ID</label><input id=\"s-img-model\" value=\""+(function(){try{return JSON.parse(localStorage.getItem('tm_api_image')||'{}').model||'';}catch(e){return '';}})()+"\" placeholder=\"ep-......\u4E0D\u662FLLM\u540D\u79F0\" style=\"font-size:0.8rem;\"></div></div>"+
+    "<div class=\"rw\"><div class=\"fd\"><label style=\"font-size:0.72rem;\">Key\uFF08\u751F\u56FE\u5BC6\u94A5\u00B7\u53EF\u7559\u7A7A\uFF09</label><input type=\"password\" id=\"s-img-key\" value=\""+(function(){try{return JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api_image')||'{}').key||'';}catch(e){return '';}})()+"\" placeholder=\"\u7559\u7A7A\u5219\u590D\u7528\u4E3B API \u7684 Key\" style=\"font-size:0.8rem;\"></div></div>"+
+    "<div class=\"rw\"><div class=\"fd\"><label style=\"font-size:0.72rem;\">URL\uFF08\u751F\u56FE\u63A5\u53E3\u00B7\u57FA\u5740\u6216\u5B8C\u6574\u7AEF\u70B9\u7686\u53EF\uFF09</label><input id=\"s-img-url\" value=\""+(function(){try{return JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api_image')||'{}').url||'';}catch(e){return '';}})()+"\" placeholder=\"\u5982 https://api.openai.com/v1/images/generations\" style=\"font-size:0.8rem;\"></div></div>"+
+    "<div class=\"rw\"><div class=\"fd\"><label style=\"font-size:0.72rem;\">Model_ID</label><input id=\"s-img-model\" value=\""+(function(){try{return JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api_image')||'{}').model||'';}catch(e){return '';}})()+"\" placeholder=\"ep-......\u4E0D\u662FLLM\u540D\u79F0\" style=\"font-size:0.8rem;\"></div></div>"+
     "<div style=\"display:flex;gap:0.3rem;margin-top:0.3rem;\"><button class=\"bt bs bsm\" onclick=\"_sTestImgConn()\">\u6D4B\u8BD5\u8FDE\u63A5</button><button class=\"bt bs bsm\" onclick=\"_sDetectImgCap()\">\u68C0\u6D4B\u751F\u56FE\u529F\u80FD</button><button class=\"bt bp bsm\" onclick=\"_sSaveImgAPI()\">\u4FDD\u5B58</button></div>"+
     "<div id=\"s-img-status\" style=\"font-size:0.72rem;color:var(--txt-d);margin-top:0.3rem;\"></div></div></div>"+
 
@@ -1550,7 +1550,7 @@ function _sDeviceSettingsReady(){
   try{if(typeof TM_SaveDB!=='undefined'&&TM_SaveDB.assertWritable)TM_SaveDB.assertWritable();return true;}
   catch(error){toast('未保存：'+error.message);return false;}
 }
-function sSaveAPI(){
+function sSaveAPI(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   if(!_sDeviceSettingsReady())return false;
   try { if (window.TM && TM.CallBudgetSettings) TM.CallBudgetSettings.validate(); } catch(e) { toast(e.message); return false; }
   if (_$("s-cors-proxy") && typeof _tmSetWebCorsProxyUrl === 'function') {
@@ -1562,12 +1562,12 @@ function sSaveAPI(){
   // ★2026-07-01·修「桌面端保存主 API key·关游戏再进就丢」:key 真源在 localStorage.tm_api(启动时 tm-player-core.js:257
   //   从此水合 P.ai)·桌面 autoSave 走 _tmStripAiKeyView 故意剥掉 key(不进可分享存档·安全)。原实现桌面分支只 autoSave、
   //   漏写 localStorage.tm_api → 主 key 只活内存·重启即失。改为两端都写 localStorage.tm_api(与 sSaveSecondaryAPI 同范式)·桌面再 autoSave。
-  try{localStorage.setItem("tm_api",JSON.stringify(P.ai));if(localStorage.getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
+  try{(globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem("tm_api",JSON.stringify(P.ai));if((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
   // 统一交给 saveP：对局中只写 IDB/lite，绝不以纯 P 覆盖桌面崩溃恢复档；非对局再由 saveP 写 Electron。
   if(typeof saveP==='function') saveP();
   toast("\u2705 API\u5DF2\u4FDD\u5B58");
 }
-function sSaveAll(){
+function sSaveAll(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   if(!_sDeviceSettingsReady())return false;
   try { if (window.TM && TM.CallBudgetSettings) TM.CallBudgetSettings.validate(); } catch(e) { toast(e.message); return false; }
   if (_$("s-cors-proxy") && typeof _tmSetWebCorsProxyUrl === 'function') {
@@ -1639,7 +1639,7 @@ function sSaveAll(){
   P.conf.customStyle=_$("s-cstyle")?_$("s-cstyle").value:"";P.conf.gameMode=_$("s-mode")?_$("s-mode").value:"yanyi";P.conf.aiCallDepth=_$("s-aidepth")?_$("s-aidepth").value:"full";
   P.ai.prompt=_$("s-prompt")?_$("s-prompt").value:"";P.ai.rules=_$("s-rules")?_$("s-rules").value:"";
   try{ if(typeof tmApplyInsecureTlsConfig==='function') tmApplyInsecureTlsConfig(); }catch(_){}
-  try{localStorage.setItem("tm_api",JSON.stringify(P.ai));if(localStorage.getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
+  try{(globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem("tm_api",JSON.stringify(P.ai));if((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
   saveP(); // 持久化所有设置（含记忆容量配置）
   toast("\u2705 \u5168\u90E8\u5DF2\u4FDD\u5B58");
 }
@@ -1650,7 +1650,7 @@ async function sDetectModels(){
 function sPickModel(m,el){var inp=_$("s-model");if(inp)inp.value=m;document.querySelectorAll("#s-models .model-chip").forEach(function(c){c.classList.remove("active");});if(el)el.classList.add("active");}
 
 // ══ 次要 API·M3 快模型路由 ══════════════════════════════════════
-function sSaveSecondaryAPI(){
+function sSaveSecondaryAPI(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   if(!_sDeviceSettingsReady())return false;
   var sk=_$("s-sec-key")?_$("s-sec-key").value.trim():"";
   var su=_$("s-sec-url")?_$("s-sec-url").value.trim():"";
@@ -1665,7 +1665,7 @@ function sSaveSecondaryAPI(){
     delete P.ai.secondary;
     // 清除成功提示在写后回读通过后发出。
   }
-  try{localStorage.setItem("tm_api",JSON.stringify(P.ai));if(localStorage.getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
+  try{(globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem("tm_api",JSON.stringify(P.ai));if((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
   try{ if(typeof tmApplyInsecureTlsConfig==='function') tmApplyInsecureTlsConfig(); }catch(_){}  // 次 API 地址变了·刷新放行白名单
   saveP();
   toast(sk||su||sm ? "次 API 已保存" : "已清空次 API，回退主 API");
@@ -1677,7 +1677,7 @@ function sClearSecondaryAPI(){
   if(!_sDeviceSettingsReady())return false;
   if(!confirm("\u786E\u5B9A\u6E05\u9664\u6B21 API \u914D\u7F6E\uFF1F"))return;
   if(P.ai)delete P.ai.secondary;
-  try{localStorage.setItem("tm_api",JSON.stringify(P.ai));if(localStorage.getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
+  try{(globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem("tm_api",JSON.stringify(P.ai));if((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem("tm_api")!==JSON.stringify(P.ai))throw new Error("配置写后回读不一致");}catch(e){toast("API 配置未保存，请检查本机存储");return false;}
   saveP();
   toast("\u5DF2\u6E05\u9664\u6B21 API");
   try{closeSettings();openSettings();}catch(_){}
@@ -1746,7 +1746,7 @@ function _sRenderConnReport(qr, ctxK, ctxSrc, outTok, outSrc, tier) {
     + '</div></div>';
   return h;
 }
-async function sTestSecondaryConn(){
+async function sTestSecondaryConn(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   var key=_$("s-sec-key")?_$("s-sec-key").value.trim():"";
   var url=_$("s-sec-url")?_$("s-sec-url").value.trim():"";
   var model=_$("s-sec-model")?_$("s-sec-model").value.trim():"gpt-4o-mini";
@@ -1774,7 +1774,7 @@ async function sTestSecondaryConn(){
   if(_had){P.ai.secondary.key=_orig.key;P.ai.secondary.url=_orig.url;P.ai.secondary.model=_orig.model;} // arch-ok 体检收尾恢复原值
   else{try{delete P.ai.secondary;}catch(_){}} // arch-ok 体检收尾·本无次API则拆除临时对象
 }
-async function sTestConn(){
+async function sTestConn(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   var key=_$("s-key")?_$("s-key").value.trim():"";var url=_$("s-url")?_$("s-url").value.trim():"";
   if(!key||!url){toast("填写");return;}var st=_$("s-status");if(st)st.textContent="正在体检…";
   // 临时更新P.ai以便体检与探测能使用未保存值·结束后恢复
@@ -1818,20 +1818,20 @@ async function sTestConn(){
 }
 
 // 生图API——保存
-function _sSaveImgAPI() {
+function _sSaveImgAPI() { if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   var ik = (_$('s-img-key')||{}).value || '';
   var iu = (_$('s-img-url')||{}).value || '';
   var im = (_$('s-img-model')||{}).value || 'dall-e-3';
   if (ik || iu) {
-    try { localStorage.setItem('tm_api_image', JSON.stringify({key:ik.trim(), url:iu.trim(), model:im.trim()})); } catch(_){}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_api_image', JSON.stringify({key:ik.trim(), url:iu.trim(), model:im.trim()})); } catch(_){}
   } else {
-    try { localStorage.removeItem('tm_api_image'); } catch(_){}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_api_image'); } catch(_){}
   }
   toast('\u751F\u56FEAPI\u5DF2\u4FDD\u5B58');
 }
 
 // 生图API——测试连接
-async function _sTestImgConn() {
+async function _sTestImgConn() { if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   var st = _$('s-img-status');
   if (st) st.innerHTML = '<span style="color:var(--gold);">\u6D4B\u8BD5\u4E2D\u2026</span>';
   // 2026-07-11 \u4FEE\u300C\u586B\u4E86\u6CA1\u4FDD\u5B58\u5C31\u6D4B\u2192\u6D4B\u5230\u65E7\u914D\u7F6E\u300D\uFF1A\u5148\u628A\u680F\u4F4D\u843D\u76D8\u00B7\u6D4B\u7684\u5C31\u662F\u773C\u524D\u586B\u7684
@@ -1870,7 +1870,7 @@ async function _sTestImgConn() {
 }
 
 // 生图API——检测是否支持生图功能
-async function _sDetectImgCap() {
+async function _sDetectImgCap() { if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   var st = _$('s-img-status');
   if (st) st.innerHTML = '<span style="color:var(--gold);">\u68C0\u6D4B\u4E2D\u2026\u6B63\u5728\u5C1D\u8BD5\u751F\u6210\u6D4B\u8BD5\u56FE\u7247</span>';
   try { _sSaveImgAPI(); } catch(_){} // 同测试连接：先把栏位落盘再测

@@ -18,7 +18,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   let items = [];
   let cur = 0;
   let page = 0, pages = 1;
-  let opened = false, closing = false;
+  let opened = false, closing = false, departed = false;
   let openingRead = null;
   let prof = profile();
 
@@ -140,7 +140,14 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     const d = prof.docket;
     const v = d.verdicts.find(([k]) => k === m.status);
     const staged = ['approved', 'rejected', 'annotated'].includes(m.status);
+    const steps = opened && !closing && !departed ? game.docket.openingReadHistory?.(m.id,m) : null;
+    const proof = steps ? [
+      Number.isSafeInteger(steps.readTurn)?'第'+num(steps.readTurn)+'回合阅悉':'',
+      Number.isSafeInteger(steps.holdTurn)?'第'+num(steps.holdTurn)+'回合留中':'',
+      Number.isSafeInteger(steps.reopenTurn)?'第'+num(steps.reopenTurn)+'回合收回':'',
+    ].filter(Boolean).join(' · ') : '';
     line.textContent = [
+      proof,
       m.group === 'held' ? `${d.groups.held}未发` : v && m.status !== 'pending' ? `已${v[1]}` : '',
       m.referredTo ? `交${m.referredTo}议处` : '',
       m.remoteFrom && m.replySent ? (m.replyArrived ? `${d.reply}已送达` : `${d.reply}回传中`) : '',
@@ -201,7 +208,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     paintLine();
   }
   function renderOpeningNote(m,allow=true) {
-    const openingState = !allow || closing ? null : game.docket.openingReadState?.(m.id);
+    const openingState = !allow || closing || departed ? null : game.docket.openingReadState?.(m.id);
     const openingTag = openingState==='held' ? '开卷具名原折 · 本位留中' :
       openingState==='read' ? '开卷具名原折 · 已阅未批' : openingState ? '开卷具名原折' : '';
     hdrNote.textContent = [openingTag,
@@ -216,7 +223,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   }
   function openingReadSlip(m) {
     retireOpeningRead();
-    if (!opened || closing || !m) return null;
+    if (!opened || closing || departed || !m) return null;
     const state=game.docket.openingReadState?.(m.id);
     const kind=state==='held'?'reopen':state==='read'?'held':'read';
     const token=game.docket.offerOpeningRead?.(m.id,m,kind);
@@ -236,7 +243,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       }
       else {
         renderOpeningNote(m,marked===true);
-        if (marked) renderSlips();
+        if (marked) { renderSlips(); paintLine(); }
       }
       // A stale or failed choice does not repaint the original form or mint
       // another ticket from the same displayed sheet.
@@ -398,6 +405,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   async function open(id) {
     if (opened) return;
     prof = profile();
+    departed = false;
     items = [];
     await fade(true);
     study.setMemorialPaper(PAPER);
@@ -420,6 +428,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     retireOpeningRead();
     // Drop the private reading label before the paper's closing animation.
     if (items[cur]) renderOpeningNote(items[cur],false);
+    paintLine();
     saveDraft();
     await fade(true);
     opened = false;
@@ -435,10 +444,12 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   }
 
   game.on('game:left', () => {
+    departed = true;
     retireOpeningRead();
     if (items[cur]) renderOpeningNote(items[cur],false);
+    paintLine();
   });
-  game.on('game:entered', () => { if (opened) { prof = profile(); reload(); } });
+  game.on('game:entered', () => { departed = false; if (opened) { prof = profile(); reload(); } });
   game.on('view:changed', () => { if (opened) { prof = profile(); reload(); } });
   game.on('game:advanced', () => { if (opened) reload(); });
 

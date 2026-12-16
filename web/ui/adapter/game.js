@@ -271,6 +271,9 @@ const docket = {
   openingReadState(id) {
     return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id) ?? null : null;
   },
+  openingReadHistory(id,displayed) {
+    return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.history(id,displayed) ?? null : null;
+  },
   offerOpeningRead(id,displayed,kind='read') {
     const owner=w.TM?.OpeningMemorialReceipt;
     const token=ordinaryDocketView() ? owner?.offer(id,displayed,kind) : null;

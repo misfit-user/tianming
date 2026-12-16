@@ -89,7 +89,7 @@ const other={id:'other',name:'另一任者',factionId:'court',faction:'朝廷',a
 const faction={id:'court',name:'朝廷',isPlayer:true,leaderId:named.id,leader:named.name};
 const scene={id:'sc-fixed-test',memorials:[draft]};
 const m={...draft,_sid:scene.id};
-Object.assign(G,{running:true,turn:1,sid:scene.id,_campaignId:"draft-campaign",_timelineId:"draft-line",playerCharacterId:named.id,playerInfo:{characterId:named.id,factionId:faction.id},
+Object.assign(G,{running:true,turn:1,sid:scene.id,_campaignId:"draft-campaign",_timelineId:"tml_draft_line",playerCharacterId:named.id,playerInfo:{characterId:named.id,factionId:faction.id},
  chars:[named,sender,other],facs:[faction],memorials:[m]});
 ctx.P.scenarios=[scene];
 const subs=new Map();
@@ -263,6 +263,60 @@ ctx._commitMemorialDecisions();
 assert(JSON.stringify(ctx.GM)===later,'actual later collector does not mistake reopening for a verdict');
 ctx.GM=JSON.parse(later);
 assert(readState()==='read'&&!offerReopen()&&!offerHold(),'ordinary saved shape restores the receipt but never a new hold ticket');
+const history=()=>D.openingReadHistory(draft.id,shown(ctx.GM.memorials[0]));
+const chain=JSON.stringify({readTurn:1,holdTurn:1,reopenTurn:2});
+assert(JSON.stringify(history())===chain,'history exposes exactly three reciprocally corroborated timestamps, not the paper or participant');
+for(const [label,alter] of [
+ ['fake held turn',m=>{m._namedOpeningHold.turn=0;}],
+ ['fake earlier resume',m=>{m._namedOpeningReopened.turn=0;}],
+ ['wrong linked hold turn',m=>{m._namedOpeningReopened.heldTurn=9;}],
+ ['unknown receipt fields',m=>{m._namedOpeningHold.extra=true;}],
+ ['other archive',m=>{m._namedOpeningReopened.campaign='elsewhere';}],
+ ['no original hold',m=>{delete m._namedOpeningHold;}],
+ ['later ordinary hold superseded ours',m=>{m._namedOpeningHoldSuperseded=true;}],
+]){
+ ctx.GM=JSON.parse(later);alter(ctx.GM.memorials[0]);
+ const raw=JSON.stringify(ctx.GM);
+ assert(JSON.stringify(history())==='{"readTurn":1}',label+' never turns into a verified longer history');
+ assert(JSON.stringify(ctx.GM)===raw,'proof projection neither repairs nor rewrites the rejected histories');
+}
+ctx.GM=JSON.parse(heldWorld);
+assert(JSON.stringify(history())==='{"readTurn":1,"holdTurn":1}','an actual still-held paper has no invented future receipt');
+ctx._holdMemorial(draft.id);
+assert(history()===null,'ordinary replacement hold carries no borrowed special receipt');
+ctx.GM=JSON.parse(later);
+assert(!D.openingReadHistory(draft.id,{...shown(draft),title:'stale title'}),'proof cannot change the contents displayed by an old paper');
+app.setViewAs(other.id);assert(history()===null,'borrowed view cannot access receipt metadata');app.setViewAs(null);
+ctx.TM.Referee.Rehearsal={partition:()=>true};assert(history()===null,'public/offline rehearsal surfaces do not consume the proof');delete ctx.TM.Referee.Rehearsal;
+
+// Use the actual original world snapshot producer and the original load-side
+// defaults on both canonical save shells. This intentionally does not start a
+// large official world, run fullLoadGame lifecycle, or use a player's disk.
+ctx.deepClone=structuredClone;
+ctx.setInterval=()=>0;ctx.addEventListener=()=>{};ctx.document.addEventListener=()=>{};
+for(const file of ['tm-huji-engine.js','tm-save-stable-id-migration.js','tm-save-lifecycle.js'])
+ vm.runInContext(fs.readFileSync(path.join(ROOT,file),'utf8'),ctx,{filename:file});
+const utils=fs.readFileSync(path.join(ROOT,'tm-utils.js'),'utf8');
+const stripStart=utils.indexOf('function _tmStripAiKeyInPlace('), stripEnd=utils.indexOf('function _tmStripAiKeyView(');
+assert(stripStart>=0&&stripEnd>stripStart,'original snapshot stripper found without starting profile or network code');
+vm.runInContext(utils.slice(stripStart,stripEnd),ctx,{filename:'tm-utils snapshot sanitizer'});
+for(const format of ['idb','project']){
+ ctx.GM=JSON.parse(later);
+ ctx.P.ai={key:'synthetic-save-sanitizer-fixture'};
+ const save=ctx._buildSaveState({format,detach:true});
+ const bytes=JSON.stringify(save);
+ assert(!bytes.includes('synthetic-save-sanitizer-fixture'),format+' actual snapshot sanitizes its synthetic key');
+ const shell=JSON.parse(bytes), g=format==='project'?shell.gameState:shell.GM;
+ const project=format==='project'?shell:shell.P;
+ assert(g&&project&&g!==ctx.GM&&g.memorials[0].status==='pending','actual '+format+' snapshot preserves original pending state');
+ assert(g.memorials[0]._namedOpeningReopened.turn===2,'actual '+format+' snapshot includes the proof only on the original paper');
+ ctx._ensureGMDefaults(g,project);
+ ctx.GM=g;
+ ctx.P=project;
+ assert(JSON.stringify(history())===chain,'actual '+format+' load defaults retain the three exact timestamps');
+ assert(!offerReopen()&&!offerHold(),format+' snapshot cannot restore obsolete action eligibility');
+}
+
 
 async function checkDocketScreen(){
  ctx.GM=JSON.parse(beforeRead);
@@ -302,6 +356,7 @@ async function checkDocketScreen(){
  }
  const button=()=>tree(root).find(n=>n.tag==='button.slip.dk-read-opening');
  const caption=()=>tree(root).find(n=>n.tag==='span.note').textContent;
+ const line=()=>tree(root).find(n=>n.tag==='div.dk-line').textContent;
  const open=()=>settle(screen.open(draft.id));
  await open();
  let old=button();
@@ -340,6 +395,13 @@ async function checkDocketScreen(){
  backToPending().props.onclick();
  assert(!backToPending()&&!keep()&&readState()==='read'&&box.value==='本位另写的未提交批语',
    'an explicit reopen returns to pending and retrieves the already-existing private draft');
- await settle(screen.close());
+ assert(/第1回合阅悉.*第1回合留中.*第1回合收回/.test(line())&&!line().includes(m.title),
+   'the actual docket displays just the three proven timestamps on the current original');
+ app.setViewAs(other.id);
+ assert(!line().includes('回合阅悉')&&!line().includes('回合留中'),'receipt history is cleared from the visible paper on borrow');
+ app.setViewAs(null);
+ assert(line().includes('回合收回'),'the original holder may read the still-verifiable witness');
+ const closed=screen.close();assert(!line().includes('回合收回'),'private history disappears synchronously during close animation');
+ await settle(closed);
 }
 checkDocketScreen().then(()=>console.log('\nPASS · ' + A + ' assertions'),err=>{console.error(err);process.exitCode=1;});

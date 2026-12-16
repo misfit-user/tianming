@@ -996,16 +996,44 @@ function _memResolve(ref) {
     return !Object.hasOwn(m,'_namedOpeningHold') && (m.reply==null||m.reply==='') &&
       (m._commitApplied==null||m._commitApplied===false) && !m._referredTo && !m._tinyiQueuedId;
   }
+  function sameDatedStamp(stamp,known,min,max) {
+    return !!stamp && typeof stamp==='object' && !Array.isArray(stamp) &&
+      Object.keys(stamp).length===Object.keys(known).length+1 &&
+      Object.entries(known).every(([k,v])=>Object.hasOwn(stamp,k)&&stamp[k]===v) &&
+      Object.hasOwn(stamp,'turn') && Number.isSafeInteger(stamp.turn) && stamp.turn>=min && stamp.turn<=max;
+  }
+  function witnessedHold(p) {
+    const m=p.current,old=m._namedOpeningHold;
+    return !m._referredTo && !m._tinyiQueuedId && !Object.hasOwn(m,'_namedOpeningHoldSuperseded') &&
+      sameDatedStamp(old,{...scope(p),schema:'opening-memorial-hold/1',action:'held'},
+        m._namedOpeningRead.turn,p.g.turn);
+  }
   function canReopen(p) {
     if (status(p)!=='read' || !canMark(p)) return false;
-    const m=p.current,old=m._namedOpeningHold;
-    if (m.status!=='pending_review' || m.reply!=='再议' || m._commitApplied!==false ||
-        m._referredTo || m._tinyiQueuedId || Object.hasOwn(m,'_namedOpeningHoldSuperseded') ||
-        Object.hasOwn(m,'_namedOpeningReopened') || !old || typeof old!=='object' || Array.isArray(old)) return false;
-    const known={...scope(p),schema:'opening-memorial-hold/1',action:'held'};
-    return Object.keys(old).length===Object.keys(known).length+1 &&
-      Object.entries(known).every(([k,v])=>Object.hasOwn(old,k)&&old[k]===v) &&
-      Number.isSafeInteger(old.turn) && old.turn>=m._namedOpeningRead.turn && old.turn<=p.g.turn;
+    const m=p.current;
+    return m.status==='pending_review' && m.reply==='再议' && m._commitApplied===false &&
+      !Object.hasOwn(m,'_namedOpeningReopened') && witnessedHold(p);
+  }
+  function matchesDisplay(p,displayed) {
+    return !!p && !!displayed && displayed.id===p.current.id && displayed.from===p.current.from &&
+      displayed.body===p.current.content && displayed.title===(p.current.title||p.current.subjectLine||'');
+  }
+  function history(id,displayed) {
+    if (TM.Referee?.Rehearsal?.partition?.()) return null;
+    const p=namedOpeningMemorial(id,true);
+    if (!matchesDisplay(p,displayed) || status(p)!=='read') return null;
+    const m=p.current,readTurn=m._namedOpeningRead.turn;
+    // An ordinary or edited hold has no personal provenance. Do not attach
+    // someone else's receipts to it; show only the recoverable verified chain.
+    if (m.status==='pending_review') return canReopen(p) ?
+      {readTurn,holdTurn:m._namedOpeningHold.turn} : null;
+    if (witnessedHold(p) && m.reply==='' && m._commitApplied===false) {
+      const holdTurn=m._namedOpeningHold.turn, resumed=m._namedOpeningReopened;
+      if (sameDatedStamp(resumed,{...scope(p),schema:'opening-memorial-reopen/1',action:'reopen',heldTurn:holdTurn},holdTurn,p.g.turn)) {
+        return {readTurn,holdTurn,reopenTurn:resumed.turn};
+      }
+    }
+    return {readTurn};
   }
   function available(p,kind) {
     if (kind==='read') return status(p)==='unread';
@@ -1015,9 +1043,7 @@ function _memResolve(ref) {
   }
   function offer(id,displayed,kind='read') {
     const p=namedOpeningMemorial(id,kind==='reopen');
-    if (!available(p,kind) ||
-        !displayed || displayed.id!==id || displayed.from!==p.current.from ||
-        displayed.body!==p.current.content || displayed.title!==(p.current.title||p.current.subjectLine||'')) return null;
+    if (!available(p,kind) || !matchesDisplay(p,displayed)) return null;
     const token=Object.freeze({});
     const {g,source}=p;
     tickets.set(token,{p,kind,scope:scope(p),profile:global.P,turn:g.turn,line:g._timelineId,
@@ -1079,7 +1105,7 @@ function _memResolve(ref) {
     try { Object.defineProperties(m,descriptors); } catch (_) { return false; }
     return Object.entries(values).every(([k,v])=>m[k]===v);
   }
-  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge,hold,reopen};
+  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge,hold,reopen,history};
 })(typeof window!=='undefined'?window:globalThis);
 
 /** 奏疏划选摘入建议库（同问对流程） */

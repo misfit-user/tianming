@@ -224,10 +224,23 @@
     }
     const pending=array(g._npcActionState&&g._npcActionState.politicalPending);
     for(const p of pending){
-      if(!p||p.status!=='waiting'||!TM.PoliticalActions.hasRefereeCustody(p))continue;
+      if(!p||!TM.PoliticalActions.hasRefereeCustody(p)&&
+          !Object.prototype.hasOwnProperty.call(g._npcActionState?.refereeDispositions||{},p.sourceId))continue;
+      if(p.status==='referee_held'||p.status==='referee_cancelled'){
+        if(!R.Custody?.stored(g,p))throw Error('以前接管的处置凭证有异，未交旧队列代办');
+        continue;
+      }
+      if(p.status==='completed'){
+        const id=p.sourceId+':0',done=g._npcActionState.receipts[JSON.stringify([id,'execute'])]?.result;
+        if(!done||done.actionId!==id||done.actorId!==p.actorId||done.phase!=='execute'||done.outcome!=='completed'||
+           p.result?.results?.length!==1||TM.PoliticalActions.signature(p.result.results[0])!==TM.PoliticalActions.signature(done))
+          throw Error('以前接管的原行动缺少完案凭证，未交旧队列代办');
+        continue;
+      }
+      if(p.status!=='waiting')throw Error('以前接管的原决定状态有异，未交旧队列代办');
       if(!Number.isSafeInteger(p.readyTurn)||
          p.readyTurn<=s.turn&&(!reservations.has(p.sourceId)||reservations.get(p.sourceId)!==p._reviewProof))
-        throw Error('有以前登记的原决定未能安全归入本案；未交旧队列代办');
+        throw Error('有以前登记的原决定未能安全归入本案；未交旧队列代办。有授权者可在「政 → 裁判接管待办」处置。');
     }
     return reservations;
   }
@@ -329,9 +342,8 @@
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
   function trialSummary(intake,ctx){
-    const s=scope(intake,ctx), seat=s&&TM.Seat&&TM.Seat.of(null,s.g);
-    if(!s||!s.trial||!seat||!seat.character||seat.isPlayer!==true||
-        seat.character.id!==String(s.g.playerCharacterId||'')||!seat.character.alive)
+    const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
+    if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
     const rows=[], visible=[], items=s.docket.items();
     for(const item of items){
@@ -353,7 +365,7 @@
         proof:x.proof, fact:r.fact, packet:TM.PoliticalActions.signature(p),
         origin:TM.PoliticalActions.signature(s.g._npcActionState.politicalSources[r.actionId])});
       // 本方在位元首能见原府库／官册。本刀不推断外方知情、地方官权限或私下意见。
-      if(seat.ruler===true&&seat.faction&&seat.faction.id===p.organizationId&&line(r.summary,380)&&
+      if(live.ruler&&live.f.id===p.organizationId&&line(r.summary,380)&&
           !/[<>\\\u0000-\u001f]/u.test(r.summary)){
         visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
       }

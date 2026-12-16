@@ -130,7 +130,8 @@ export function catalog() {
   const out = [];
   const push = (e) => out.push(Object.assign({ factions: [], regions: [], persons: [], starred: false, note: '', auth: 'faith' }, e));
 
-  (Array.isArray(g.shijiHistory) ? g.shijiHistory : []).forEach((s, i) => {
+  (Array.isArray(g.shijiHistory) ? g.shijiHistory : []).forEach((row, i) => {
+    const s=w.TM?.Referee?.PublicHistory?.publicTurn(row)||row;
     if (!s) return;
     const turn = Number(s.turn || i + 1);
     const personnel = (Array.isArray(s.personnel) ? s.personnel : []);

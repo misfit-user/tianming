@@ -1776,6 +1776,7 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
   _tmStripSaveTransportMetadata(_incomingGM);
   // 迁移和默认值先在尚未发布的 incoming 对象上完成；失败时 live P/GM 保持原局，
   // 且版本戳不会前移，下一次仍可安全重试。
+  window.TM?.Referee?.PublicHistory?.cleanIncoming(_incomingGM, _incomingP);
   _ensurePDefaults(_incomingP, _incomingGM);
   _ensureGMDefaults(_incomingGM, _incomingP);
   P = _incomingP;

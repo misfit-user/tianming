@@ -514,12 +514,15 @@ function lineOf(x) {
   return [who, what, tail].filter(Boolean).join('　') || '';
 }
 export function annals() {
-  return (G().shijiHistory || []).map((s, i) => ({ idx: i, turn: s.turn, time: txt(s.time), title: txt(s.szjTitle), summary: txt(s.turnSummary) }));
+  return (G().shijiHistory || []).map((row, i) => {
+    const s=w.TM?.Referee?.PublicHistory?.publicTurn(row)||row;
+    return { idx: i, turn: s.turn, time: txt(s.time), title: txt(s.szjTitle), summary: txt(s.turnSummary) };
+  });
 }
 export function annal(idx) {
   const list = G().shijiHistory || [];
   const i = idx == null ? list.length - 1 : idx;
-  const s = list[i];
+  const s = w.TM?.Referee?.PublicHistory?.publicTurn(list[i])||list[i];
   if (!s) return null;
   return {
     idx: i, total: list.length, turn: s.turn, time: txt(s.time), title: txt(s.szjTitle), summary: txt(s.turnSummary), szjSummary: txt(s.szjSummary),

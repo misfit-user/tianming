@@ -1067,7 +1067,9 @@ var _DT_TONE_HOSTILE={impeach:1,slander:1,frame_up:1,expose_secret:1,conspire:1,
 var _DT_TONE_FRIENDLY={recommend:1,guarantee:1,gift_present:1,invite_banquet:1,private_visit:1,correspond_secret:1,marriage_alliance:1,master_disciple:1,mentor:1,reconcile:1,mediate:1,duel_poetry:1,mourn_together:1,mourn:1,reward:1,request_loyalty:1,petition_jointly:1,share_intelligence:1,recruit:1,condole:1,celebrate_birthday:1,propose_match:1,entrust_orphan:1,seek_instruction:1,gift_medicine:1,farewell_feast:1,welcome_feast:1,express_gratitude:1,intercede:1,petition_retire:1};
 function _dtTone(bt){var k=String(bt||'').toLowerCase().trim();return _DT_TONE_HOSTILE[k]?'h':(_DT_TONE_FRIENDLY[k]?'f':'n');}
 function _dtVerb(bt){try{if(window.TM&&TM.NPC&&typeof TM.NPC.behaviorVerbCN==='function')return TM.NPC.behaviorVerbCN(bt);}catch(e){}var k=String(bt==null?'':bt).toLowerCase().trim();return _DT_BEHAVIOR_CN[k]||(/[a-z]/i.test(k)?'举动':(bt||'举动'));}
-function _dtLedger(){var L=(_g()&&_g()._npcActionLedger);return Array.isArray(L)?L:[];}
+function _dtLedger(){var g=_g(),L=g&&g._npcActionLedger;if(!Array.isArray(L))return [];
+  var withheld=window.TM?.Referee?.PublicHistory?.restrictedActions(g);
+  return withheld&&withheld.size?L.filter(function(e){return !withheld.has(e&&e.actionId);}):L;}
 function _dtRows(){var now=_g().turn||0,win=(state.dtWin==null?6:state.dtWin);return _dtLedger().filter(function(e){return e&&e.actor&&e.status!=='blocked'&&(!e.preflight||e.preflight.ok!==false)&&(win<=0||(now-(e.turn||0))<win);}).slice().sort(function(a,b){return (b.turn||0)-(a.turn||0)||(b.createdAt||0)-(a.createdAt||0);});}
 /* NPC 前瞻计划（_npcPlans·结党/构陷等跨回合谋划·此前算了存了零消费端）→ 图谋前瞻段。读单一真源 TM.NPC.ActionLedger.ensurePlans。 */
 var _DT_STAGE_CN={preparing:'筹备',plotting:'谋划',building:'经营',escalating:'升势',ready:'待发',waiting:'蛰伏'};

@@ -95,6 +95,42 @@
 
   // ────── 1. 回合 → 绝对日期 ──────
   // 把 turn=N 转为 {year, month, day, gan, zhi, season, monthLabel}
+  // Read a committed historical date from an incoming save, never from the
+  // still-active world's P/GM, defaults, or the approximate legacy prefix.
+  function exactSavedTurnDate(g, p, turn) {
+    var sim = global.TM && global.TM.SimTime, clock;
+    if (!g || !p || !sim || !Number.isSafeInteger(turn) || turn < 1 ||
+        !Number.isSafeInteger(g.turn) || turn >= g.turn) return null;
+    try { clock = sim.read(g); } catch (_) { return null; }
+    if (!clock || clock.turn !== g.turn || !clock.legacy ||
+        !Number.isSafeInteger(clock.legacy.throughTurn) || turn < clock.legacy.throughTurn ||
+        !clock.segments.length || !clock.receipts || Array.isArray(clock.receipts)) return null;
+    var time = p.time || {}, year = time.startYear == null ? time.year : time.startYear;
+    var month = time.startMonth, day = time.startDay;
+    if (!Number.isSafeInteger(year) || !Number.isSafeInteger(month) || month < 1 || month > 12 ||
+        !Number.isSafeInteger(day) || day < 1 || day > _daysInMonth(year, month)) return null;
+    if ((g._startYear != null && g._startYear !== year) ||
+        (g._startMonth != null && g._startMonth !== month) || (g._startDay != null && g._startDay !== day)) return null;
+    var segment = null;
+    for (var i = 0; i < clock.segments.length; i++) {
+      var next = clock.segments[i];
+      if (!next || !Number.isSafeInteger(next.startTurn) || next.startTurn > clock.turn ||
+          !Number.isFinite(next.startDay) || next.startDay < 0 || !(next.daysPerTurn > 0) ||
+          !Number.isFinite(next.daysPerTurn) || (i && next.startTurn < clock.segments[i - 1].startTurn)) return null;
+      if (next.startTurn <= turn) segment = next;
+    }
+    if (!segment) return null;
+    var receipts = Object.values(clock.receipts).filter(function(row) { return row && row.fromTurn === turn; });
+    var r = receipts[0];
+    if (receipts.length !== 1 || r.toTurn !== turn + 1 || !Number.isFinite(r.fromDay) ||
+        !Number.isFinite(r.toDay) || r.fromDay < 0 || r.toDay < r.fromDay || r.toDay > clock.currentDay) return null;
+    var elapsed = sim.dayAtTurn(g, turn);
+    // Day-clock monthly receipts can be emitted at the end of their cycle.
+    // The canonical segment can start before receipt.fromDay, but not after it.
+    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > r.fromDay) return null;
+    return _civilFromDays(_daysFromCivil(year, month, day) + Math.floor(elapsed));
+  }
+
   function turnToDate(turn) {
     if (turn == null) turn = (typeof GM !== 'undefined' && GM && GM.turn) || 1;
     var dpv = _getDaysPerTurn_();
@@ -246,6 +282,7 @@
     SEASONS: SEASONS,
     MONTH_CN: MONTH_CN,
     turnToDate: turnToDate,
+    exactSavedTurnDate: exactSavedTurnDate,
     formatRelativeTime: formatRelativeTime,
     getShichen: getShichen,
     describeCurrentTurn: describeCurrentTurn,

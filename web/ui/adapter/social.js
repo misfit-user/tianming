@@ -384,7 +384,8 @@ export function dongtai(win = 6) {
   const g = G();
   const now = n0(g.turn, 0);
   const L = Array.isArray(g._npcActionLedger) ? g._npcActionLedger : [];
-  return L.filter((e) => e && e.actor && e.status !== 'blocked' && (!e.preflight || e.preflight.ok !== false) && (win <= 0 || now - n0(e.turn, 0) < win))
+  const withheld = w.TM?.Referee?.PublicHistory?.restrictedActions(g);
+  return L.filter((e) => e && !withheld?.has(e.actionId) && e.actor && e.status !== 'blocked' && (!e.preflight || e.preflight.ok !== false) && (win <= 0 || now - n0(e.turn, 0) < win))
     .slice().sort((a, b) => n0(b.turn) - n0(a.turn) || n0(b.createdAt) - n0(a.createdAt))
     .map((e, i) => ({
       key: `dt${i}`, turn: n0(e.turn), when: whenOf(n0(e.turn), now), actor: String(e.actor), verb: verbOf(e.behaviorType), tone: toneOf(e.behaviorType),

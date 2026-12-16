@@ -30,7 +30,9 @@ async function world(opts={}){
     'tm-endturn-edict','tm-endturn-prep','tm-guoku-engine'])c.load(f+'.js');
   let sid='fa',ruler=true;
   c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:30,toDay:60,kind:'turn'}})};
-  c.TM.Seat={of:()=>({isPlayer:true,ruler,character:{id:'fixture-ruler',alive:true},faction:{id:sid}})};
+  const player={id:'fixture-ruler',name:'甲君',factionId:'fa',faction:'甲国',alive:true,isPlayer:true,role:'headOfState'};
+  g.chars.push(player);c.fa.leaderId=player.id;c.fa.leader=player.name;
+  c.TM.Seat={of:()=>({isPlayer:true,ruler,channels:{pi:{open:true,level:'full'}},character:{id:player.id,alive:true},faction:{id:sid}})};
   c.TM.ImperialOrders={tick:()=>events.push('orders')};
   Object.assign(c,{
     _ensureGMDefaults:no,_ensurePDefaults:no,_tmHasOwn:(o,k)=>o&&Object.hasOwn(o,k),

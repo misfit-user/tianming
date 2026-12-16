@@ -568,8 +568,39 @@ function possess(target, opts) {
   return res;
 }
 
+// 现有时政卷内独立处置口：不走普通 issue/AI 裁断，不把观察对象当作本人。
+let custodyViewEpoch = 0;
+bus.on('view:changed', () => { custodyViewEpoch++; });
+const custody = {
+  list() {
+    return perspective().previewing ? [] : w.TM?.Referee?.Custody?.list() || [];
+  },
+  count() {
+    return perspective().previewing ? 0 : w.TM?.Referee?.Custody?.count() || 0;
+  },
+  async apply(token, decision) {
+    if (perspective().previewing) return { ok: false, reason: '借观不能代人处置。' };
+    const ledger = w.TM?.NPC?.ActionLedger, app = w.TM?.Referee?.Custody;
+    const g = w.GM, lease = ledger?.capture(), actor = g?.playerCharacterId;
+    const org = w.TM?.Seat?.of(null, g)?.faction?.id, epoch = custodyViewEpoch;
+    const turn = g?.turn;
+    const result = app?.apply(token, decision);
+    if (!result?.ok) return result || { ok: false, reason: '原处置入口未就绪。' };
+    bus.emit('game:changed', { what: 'custody' });
+    let scheduled = false;
+    try {
+      const saved = await w.requestBackgroundAutosave?.({ reason: 'referee-custody', expectedTurn: turn, immediate: true });
+      scheduled = saved?.scheduled === true;
+    } catch (_) { /* Receipt stays in the live original ledger; do not claim storage. */ }
+    const mayShow = () => custodyViewEpoch === epoch && w.GM === g && !!lease && !!ledger?.current(lease) &&
+      g?.playerCharacterId === actor && w.TM?.Seat?.of(null, g)?.faction?.id === org &&
+      !perspective().previewing && app?.canSeeReceipt(result.receipt) === true;
+    return { ...result, scheduled, mayShow };
+  }
+};
+
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
+  boot, scenarios, newGame, advance, leave, saves, act, select, custody, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

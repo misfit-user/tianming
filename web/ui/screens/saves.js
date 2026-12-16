@@ -10,13 +10,18 @@ const toast = (text) => bus.emit('kernel:toast', { text });
 const when = (t) => (t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '');
 const short = (name) => String(name || '').split(/[·—（(\s]/)[0].slice(0, 6) || '案卷';
 
-function confirmScroll({ title, text, ok, danger, onShow }) {
+function confirmScroll({ title, text, ok, danger, onShow, requireCurrent = false }) {
   return new Promise((resolve) => {
     let yes = false;
     const j = juan({ title, width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2, color: danger ? '#8a2a1c' : '' } }, text),
-      actions: [{ label: ok, onclick: ({ close }) => { yes = true; close('ok'); } }] });
+      actions: [{ label: ok, onclick: ({ close }) => {
+        if (requireCurrent && j.closing) return;
+        yes = true; close('ok');
+      } }] });
     onShow?.(j);
-    j.closed.then(() => resolve(yes));
+    // Isolated loads require acceptance of this scroll, not a button
+    // callback from the animation after it has already been dismissed.
+    j.closed.then(reason => resolve(yes && (!requireCurrent || reason === 'ok')));
   });
 }
 function askName(defaultName) {
@@ -81,7 +86,7 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     if (inGame) {
       const approved = await confirmScroll({ title: '启封此卷？', text: rehearsal
         ? '启封会放弃未封存的进度，回到所存世界。读回不恢复本窗的裁判预演资格。'
-        : '一经启封，当前推演进度将被覆盖（若未封存）。', ok: '启封',
+        : '一经启封，当前推演进度将被覆盖（若未封存）。', ok: '启封', requireCurrent: rehearsal,
         onShow: rehearsal ? dialog => { loadAsk = dialog; } : undefined });
       loadAsk = null;
       if (!approved || !canReadHere()) { if (rehearsal) busy = false; return; }

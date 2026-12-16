@@ -9,15 +9,18 @@ const h=(tag,attrs,...children)=>{
  return {tag,attrs,children:children.flat(Infinity).filter(x=>x!=null&&x!==false)};
 };
 const wait=()=>new Promise(r=>setImmediate(r));
-async function fixture(preview,inGame,delayRead){
+async function fixture(preview,inGame,delayRead,deferConfirmClose=false){
  const sheets=[],subs=new Map(),loads=[],warnings=[],covers=[];
  let transitioned=0;
  const on=(e,f)=>{if(!subs.has(e))subs.set(e,new Set());subs.get(e).add(f);return()=>subs.get(e).delete(f);};
  const emit=e=>{for(const f of subs.get(e)||[])f();};
  const ports={h,replaceChildren(x,...children){x.children=children.flat(Infinity).filter(x=>x!=null&&x!==false);},
    juan(opts){
-    let done;
-    const j={opts,why:null,get closing(){return !!j.why;},close(reason){if(j.why)return;j.why=reason;opts.onClosing?.(reason);done(reason);}};
+    let done,queued=false;
+    const j={opts,why:null,get closing(){return !!j.why;},close(reason){
+      if(j.why)return;j.why=reason;opts.onClosing?.(reason);
+      if(deferConfirmClose&&opts.title==='启封此卷？')queued=true;else done(reason);
+    },finishClose(){assert(queued);queued=false;done(j.why);}};
     j.closed=new Promise(r=>{done=r;});sheets.push(j);return j;
    },
    num:n=>n,toast:s=>warnings.push(s),bus:{on},cover(){
@@ -78,6 +81,24 @@ async function fixture(preview,inGame,delayRead){
   assert.deepEqual(x.loads,choice==='success'?['pre']:[]);
   assert.equal(x.transitioned,choice==='success'?1:0);
   assert.equal(x.sheet.why,choice==='success'?'ok':'changed');
+ }
+ // Original juan marks it closing synchronously, but resolves .closed only
+ // after the fold animation. A callback retained during that animation is not consent.
+ for(const reason of ['dismiss','sync','ok']){
+  const x=await fixture(true,true,undefined,true);
+  const pending=x.button('读恢复点').attrs.onclick();
+  const ask=x.sheets.at(-1),confirm=()=>ask.opts.actions[0].onclick({close:ask.close});
+  if(reason==='ok')confirm();else ask.close(reason);
+  assert(ask.closing);
+  confirm(); // The original button can still exist until the veil is gone.
+  assert.equal(ask.why,reason);
+  ask.finishClose();
+  await wait();
+  assert.equal(x.covers.length,reason==='ok'?1:0,'only an actual confirmation may begin loading');
+  if(reason==='ok')x.covers[0].reveal();
+  await pending;
+  assert.deepEqual(x.loads,reason==='ok'?['pre']:[]);
+  assert.equal(x.transitioned,reason==='ok'?1:0);
  }
  for(const decline of [false,true]){
   let release,fail;

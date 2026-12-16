@@ -37,13 +37,16 @@
       '<div class="svActions">'+link('check','校验剧本','inspect')+link('switch','新建或导入','book')+link('status',status,'save')+'</div></div>'+
     '</div></div>';
  }
- function deskHeader({E,btn,demo,title,native,exitLabel}) {
-   return '<header class="flDeskTop r9DeskTop r10DeskTop"><div class="flDeskTitle"><div><small title="'+E(title)+'">'+E(title)+'</small>'+
+ function deskHeader({E,btn,demo,title,native,focusable,exitLabel}) {
+   return '<header class="flDeskTop r9DeskTop r10DeskTop">'+
+     (native?'<span class="r13SessionSlot"><slot name="r13-focus-sessions"></slot></span>':'')+
+     '<div class="flDeskTitle"><div><small class="r13CounselVolume" title="'+E(title)+'">'+E(title)+'</small>'+
      '<h2 tabindex="-1" id="flCounselTitle">国师</h2></div></div><div class="flDeskActions">'+
-     (native&&!demo?btn('goalNew','<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3m10 7h-3m-7 10v-3M2 12h3"/></svg>','','r11GoalStart','type="button" aria-label="立目标" title="立目标 · 制订计划与验收条件"'):(native?'':btn('goalNew','立目标','fan','goalNew')))+
+     (native?btn('goalNew','<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3m10 7h-3m-7 10v-3M2 12h3"/></svg>','','r11GoalStart','type="button" aria-label="立目标" title="立目标 · 制订计划与验收条件"'):btn('goalNew','立目标','fan','goalNew'))+
      '<span class="r9Route">'+E(demo?'本机演练':'模型委托')+'</span>'+
-     (native&&!demo?'<slot name="r11-agent-sessions"></slot><slot name="r11-agent-new-chat"></slot>':'')+
+     (native?'<slot name="r11-agent-sessions"></slot><slot name="r11-agent-new-chat"></slot>':'')+
      (native&&!demo?btn('agentSetup','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM10 3h4l.6 2.6 1.5.8 2.5-.8 2 3.4-1.9 1.8v1.8l1.9 1.8-2 3.5-2.5-.8-1.5.8-.6 2.6h-4l-.6-2.6-1.5-.8-2.5.8-2-3.5 1.9-1.8v-1.8L3.4 9l2-3.4 2.5.8 1.5-.8L10 3Z"/></svg>','','r11Settings','type="button" aria-label="设置" aria-haspopup="dialog" title="设置：连接与模型、权限、约定、偏好、资料"'):'')+
+     (focusable?btn('counselFocus','<svg class="r13FocusEnterIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg><svg class="r13FocusExitIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/></svg><span class="r13FocusLabel"></span>','','r13FocusButton','id="r13CounselFocus" type="button" aria-label="展开国师" title="展开国师" aria-pressed="false"'):'')+
      btn('fold','收起','close','r10DockClose','aria-label="收起国师"')+'</div></header>';
  }
  function localHeader({E,btn,icon,demo,name}) {

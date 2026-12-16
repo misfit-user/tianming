@@ -131,7 +131,7 @@
     sheet.dataset.folioPart=String(m);sheet.dataset.folioKind=listPath()||'chapter';sheet.dataset.folio=pane;
     sheet.dataset.folioPerson='detail';
     sheet.dataset.dock=folioDesk?'open':'closed';
-    syncSidebar();
+    syncSidebar();agentDesk.syncFocus();
     overviewPane.hidden=true;
     host.toggleAttribute('data-folio-counsel',deskTab==='review');
     const grip=$('#dockGrip');
@@ -148,7 +148,7 @@
   }
   function toggleDock(open,focus=true){
     folioDesk=open;folded=!open;
-    if (!open) agentDesk.closeReview?.();
+    if(!open){agentDesk.setFocus(false,false);agentDesk.closeReview?.();}
     sheet.classList.toggle('folded',folded);layoutMode();renderBar();
     if (open) renderAI();
     if (focus) (open?$('#adviser .flDeskTitle h2')||$('#adviser button'):$('#bar [data-act="showAI"]'))?.focus({preventScroll:true});
@@ -495,7 +495,9 @@
     const next = adapter.captureLease().document;
     const restore = next === doc ? captureView() : null;
     if (next !== doc) {
+      const takingSession=app.isAuthoringSessionOpening?.()===true;
       folioHome=true;folioPerson='list';folioEntryReturn=null;clearDesk();
+      if(!takingSession && agentDesk.focused())agentDesk.setFocus(false,false);
       agentDesk.documentChanged();
       positions.clear(); trail.length=0; auditSheet=null;
       registry.invalidate();
@@ -507,7 +509,8 @@
       saveProblem = false;
       drafts.clear(); instructions.clear(); askPlans.clear(); taskLog.length=0; adviserReceipt=''; textDraft = reviewNote = '';
       // 正式工坊直接停靠已有国师会话与附件/权限；离线包仍从本机交办／演练进入，不开放模型发送。
-      adviserPage=offline?'task':'full';adviserMaterials=[];adviserChosen=null;adviserLastMutation=null;fieldTelemetry=null;
+      if(takingSession){folioDesk=true;folded=false;}
+      adviserPage=offline&&!takingSession?'task':'full';adviserMaterials=[];adviserChosen=null;adviserLastMutation=null;fieldTelemetry=null;
       // 新卷从总览起笔，不再写死某位人物或预塞一份改文。
       setPosition(state.documentOrigin?.kind==='import' && Array.isArray(sc().characters) && sc().characters.length ? 1 : 0,0);
     }
@@ -543,7 +546,14 @@
     const selected=record && val(record) && typeof val(record)==='object'?record:'';
     return {module:group()[0],collection,record:selected,field:collection&&!selected?'':field};
   }
-  const view = { refresh, indicator: indicate, status: toast, canPatch: fields.canPatch, selection };
+  function authoringSwitchStatus(){
+    if(!active||!booted||atlasStudio?.active())return '请先回到剧本编辑台。';
+    if(busy||modal.open||writer.active())return '请先关闭正在编辑的窗口，或等当前操作结束。';
+    if(changedControl||drafts.size||instructions.size||adviserMaterials.length||pending&&!pending.partial)
+      return '正文或交办入口还有未处理的编辑。请先应用、保存或放弃，再切换案卷。';
+    return '';
+  }
+  const view = { refresh, indicator: indicate, status: toast, canPatch: fields.canPatch, selection, authoringSwitchStatus };
   function activate(fromOld) {
     if (failed || active) return;
     active = true;
@@ -640,6 +650,8 @@
   const journal=document.createElement('link');
   journal.rel='stylesheet';journal.href='journal.css?v=workshop-r11';
   journal.onload=readyLayout;journal.onerror=()=>fallback('墨案工作台样式未加载');root.append(journal);
+  const focusCSS=document.createElement('link');
+  focusCSS.rel='stylesheet';focusCSS.href='scroll-counsel-focus.css?v=workshop-r13';root.append(focusCSS);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -1796,7 +1808,7 @@
       gs.startDay ? gs.startDay+' 日' : ''].filter(Boolean).join(' ') || '纪年未定';
   }
   function deskHeader() {
-    if(folio && folioDesk && deskTab==='review') return folio.deskHeader({E,btn,demo:offline,title:shortName(sc()),native:adviserPage==='full',
+    if(folio && folioDesk && deskTab==='review') return folio.deskHeader({E,btn,demo:offline,title:activeCounselTitle(),native:adviserPage==='full',focusable:!offline||!!rehearsal,
       exitLabel:m===0&&folioHome?'回卷首':registerView()&&faceShown()?'回名册':'回编辑'});
     const tab=(act,label,k,on)=>btn(act,label,k,on?'deskActive':'','aria-pressed="'+on+'"');
     const active=agentDesk.active();
@@ -2257,7 +2269,11 @@
   // 正式工程没有此包内示范。仅离线包装器可显式提供预录响应，绝不据此判定在线模型可用。
   const rehearsal=offline && window.TM.ScrollRehearsal?.isDemo?window.TM.ScrollRehearsal:null;
   const canRehearse=()=>!!rehearsal && !pending && rehearsal.empty(sc()) && !agentDesk.pending();
-  const agentDesk=window.TM.ScrollAgentDock.create({host,root,sheet,btn,icon,E,offline,
+  function activeCounselTitle(){
+    const project=state.currentProjectId&&state.projectLibrary.find(x=>x.id===state.currentProjectId);
+    return project?.name||shortName(sc());
+  }
+  const agentDesk=window.TM.ScrollAgentDock.create({host,root,sheet,btn,icon,E,offline,counselTitle:activeCounselTitle,
     onSent(key,text){
       if (instructions.get(key)===text) {instructions.delete(key);askPlans.delete(key);}
       logTask('整卷委托','已交给完整国师，详见会话。',text);
@@ -2517,6 +2533,7 @@
   }
   function adviserTab(page,focus=true) {
     if (!['task','review','materials'].includes(page)) return;
+    if(agentDesk.focused())agentDesk.setFocus(false,false);
     adviserPage=page;renderAI();
     if (focus) (page==='task'?$('#instructions'):page==='materials'?$('[data-act="adviserAdd"]'):$('.gsProposal'))?.focus({preventScroll:true});
   }
@@ -3537,6 +3554,15 @@
     if(active&&booted&&!modal.open){
       if(cmd==='navToggle')return setSidebar(!navTucked);
       if(cmd==='navGroup')return toggleNavGroup(arg);
+      if(cmd==='counselFocus'&&!busy){
+        if(agentDesk.focused())return agentDesk.setFocus(false);
+        if(!agentDesk.mounted()){
+          if(!offline)openAgent();
+          else if(rehearsal){deskTab='review';adviserPage='full';toggleDock(true,false);}
+          else return;
+        }
+        return agentDesk.setFocus(true);
+      }
     }
     if (!active || busy || !booted || !flush()) return;
     if (writer.active()) return writer.command(cmd);
@@ -3995,7 +4021,8 @@
   root.addEventListener('keydown', e => { if (!agentDesk.inside(e)) e.stopPropagation(); });
   window.addEventListener('keydown', e => {
     if (!active || e.isComposing) return;
-    if (agentDesk.inside(e) && !busy) {
+    if(!busy&&!modal.open&&agentDesk.focusKey(e))return;
+    if ((agentDesk.inside(e) || agentDesk.focused()&&!modal.open) && !busy) {
       if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s') {
         e.preventDefault();e.stopImmediatePropagation();act('agentSave');
       }
@@ -4133,7 +4160,7 @@
   });
   function mapPage(regionId='',invite=false,pack='') {
     if (!window.TM.ScrollAtlas) throw Error('舆图资源未载入，请重新打开工坊。');
-    close(); shut();clearDesk();agentDesk.closeReview?.();$('#toast').classList.remove('show');
+    close(); shut();clearDesk();agentDesk.setFocus(false,false);agentDesk.closeReview?.();$('#toast').classList.remove('show');
     if (!atlasStudio) atlasStudio=window.TM.ScrollAtlas.create({
       sheet,app,state,adapter,E,icon,name:()=>shortName(sc()),busy:()=>!!busy,
       history:restoreRevision,save:next=>save(false,next),back:()=>{syncSummary();measureTabs();revealSelection();},

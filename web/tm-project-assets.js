@@ -309,6 +309,10 @@
   function opKey(project, operation) {
     return 'wb:op:' + id(project) + ':' + id(operation);
   }
+  function authoringVolumeKey(workId) {
+    return typeof workId === 'string' && /^work-[A-Za-z0-9_-]{7,115}$/.test(workId)
+      ? 'wb:authoring-volume:' + workId : null;
+  }
   function rootMeta(snapshot) {
     return (snapshot && snapshot.workbenchRoot) || { schemaVersion: 1, revision: 0, worldHash: null, assets: [] };
   }
@@ -618,9 +622,10 @@
       data=null; // keep no encoding buffer while IDB commits the root
     }
     var taskKey = options.taskId ? 'wb:task:' + project + ':' + id(options.taskId) : null;
+    var workKey = authoringVolumeKey(input.authoringWork && input.authoringWork.id);
     await progress(options, '核对版本并提交案卷…');
     var committed=await atomic(
-      [project, key].concat(taskKey ? [taskKey] : []),
+      [project, key].concat(taskKey ? [taskKey] : [], workKey ? [workKey] : []),
       function (v) {
         var replay = operation(v[key], fingerprint);
         if (replay) return { result: replay };
@@ -633,6 +638,8 @@
           )
             fail('task-not-running', '取消、失败或换代的任务不能提交旧候选');
         }
+        if (workKey && v[workKey] && v[workKey].projectId !== project)
+          fail('project-identity', '工作案卷已绑定其他案卷编号，未覆盖');
         var meta = expect(v[project], expected),
           unchanged = meta.worldHash === worldHash && (compactRoot(v[project])
             ? meta.worldBlob === worldHash && meta.worldBytes === encodedSize
@@ -665,7 +672,7 @@
             next,
             { id: key, fingerprint: fingerprint, receipt: r },
             { id: blob.prepareId, projectId: project, hash: blob.hash, status: 'committed' },
-          ],
+          ].concat(workKey ? [{ id: workKey, projectId: project }] : []),
           result: r,
         };
       },
@@ -970,6 +977,7 @@
     isProjectRecord: hasProject,
     saveProject: saveProject,
     rootMeta: rootMeta,
+    authoringVolumeKey: authoringVolumeKey,
     putAsset: putAsset,
     getAsset: getAsset,
     listAssets: listAssets,

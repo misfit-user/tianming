@@ -72,7 +72,14 @@
     return txn(['active'], 'readonly', function (tx, done) { readOne(tx, 'active', projectKey, done); });
   }
   function setActive(projectKey, id) {
-    return txn(['active'], 'readwrite', function (tx) { tx.objectStore('active').put({ projectKey: projectKey, id: id }); });
+    return txn(['active', 'sessions'], 'readwrite', function (tx, done, fail) {
+      function put() { tx.objectStore('active').put({ projectKey: projectKey, id: id }); }
+      if (!id) return put();
+      readOne(tx,'sessions',id,function (row) {
+        if (!row || row.fileKey!==projectKey) return fail(err('archive-conflict', '会话已删除或案卷身份不符，未设为当前会话'));
+        put();
+      });
+    });
   }
   function put(meta, expected, events, snapshot, activate) {
     return txn(['sessions', 'state', 'events', 'active'], 'readwrite', function (tx, done, fail) {
@@ -91,6 +98,38 @@
           if (activate) tx.objectStore('active').put({ projectKey: meta.fileKey, id: meta.id });
           done(row);
         } catch (e) { fail(e); }
+      });
+    });
+  }
+  // In one transaction verify the source has not changed and create an
+  // inactive, independently owned fork. Only archival-visible events are copied.
+  function fork(sourceId, expected, info, snapshot) {
+    return txn(['sessions','events','state'], 'readwrite', function (tx, done, fail) {
+      readOne(tx,'sessions',sourceId,function (source) {
+        if (!source || source.rev!==expected || source.fileKey!==snapshot.scope.key) {
+          fail(err('archive-conflict','原会话已有变化，未建立分支')); return;
+        }
+        readAll(tx, tx.objectStore('events').index('session'),sourceId,function (all) {
+          try {
+            var seq=0, events=[];
+            all.sort(function(a,b){return a.seq-b.seq;}).forEach(function(entry) {
+              var ev=entry.event;
+              if (!/^(user|stream|text|run-start|result|tool|tool-start|draft-diff)$/.test(ev.type)) return;
+              if (ev.type==='result' && ev.value && ev.value.data) {
+                var values=Object.assign({},ev.value.data); delete values.goalApproved;
+                ev=Object.assign({},ev,{value:Object.assign({},ev.value,{data:values})});
+              }
+              events.push(ev);
+              tx.objectStore('events').add({id:info.id,seq:++seq,event:ev});
+            });
+            var row={id:info.id,fileKey:source.fileKey,projectId:info.projectId,fileLabel:info.fileLabel,
+              title:String(source.title || '会话').slice(0,52)+' · 分支',titleKind:'custom',kind:'分支',
+              ts:info.ts,created:info.ts,format:1,rev:1,seq:seq,msgs:source.msgs};
+            tx.objectStore('sessions').add(row);
+            tx.objectStore('state').add({id:row.id,snapshot:snapshot,seq:seq});
+            done({meta:row,state:snapshot,stateSeq:seq,events:events});
+          } catch (e) { fail(e); }
+        });
       });
     });
   }
@@ -122,5 +161,5 @@
     if (global.crypto && global.crypto.randomUUID) return global.crypto.randomUUID();
     return 'ws-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   }
-  TM.AuthoringWorkSessions = { list: list, read: read, put: put, active: active, setActive: setActive, rename: rename, remove: remove, newId: newId };
+  TM.AuthoringWorkSessions = { list: list, read: read, put: put, active: active, setActive: setActive, fork: fork, rename: rename, remove: remove, newId: newId };
 })(typeof window !== 'undefined' ? window : this);

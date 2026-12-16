@@ -1,16 +1,19 @@
 // 完整国师仍由原本的 AuthoringAgentUI 持有。借用真实节点和宿主适配器，不复制密钥、工具或权限，也不擅自提交请求。
 (function(global){
   'use strict';
-  function create({host,root,sheet,btn,icon,E,offline,onSent,onClose,onReveal}) {
+  function create({host,root,sheet,btn,icon,E,offline,onSent,onClose,onReveal,counselTitle}) {
     let panel,anchor,advanced=false,carry,observer,composing=false;
     const demo=offline && global.TM.ScrollRehearsal?.isDemo;
     const guard=global.TM.ScrollAgentReview;
     let restoreIndex=null,placeholder='',queued=null;
     let settingsWatch=null, originalTheme=null, shortcuts=[];
+    let full=false, originFocus=null, behind=new Map();
     const api=()=>(!offline||demo)&&global.TM_AuthoringAgentUI;
     const state=()=>api()?._ui;
     const desktop=()=>sheet.getAttribute('data-tm-layout')==='desktop';
-    const desktopControls=()=>!offline&&desktop()&&host.hasAttribute('data-folio-counsel');
+    const dockControls=()=>desktop()&&host.hasAttribute('data-folio-counsel');
+    const desktopControls=()=>!offline&&dockControls();
+    const adviser=()=>root.querySelector('#adviser');
     function savedTheme() {
       try { return global.localStorage.getItem('tm_aa_theme'); } catch (_) { return null; }
     }
@@ -27,7 +30,7 @@
       shortcuts=[];
     }
     function syncShortcuts(ui) {
-      if (!desktopControls() || !root.querySelector('slot[name="r11-agent-sessions"]')) {
+      if (!dockControls() || !root.querySelector('slot[name="r11-agent-sessions"]')) {
         restoreShortcuts();return;
       }
       if (!shortcuts.length) {
@@ -40,12 +43,126 @@
           node.before(placeholder);node.slot=slot;host.append(node);
         }
       }
-      // 原来的切换/新对话会清掉当前草稿；桌面停靠时先让 B 台完成审改，避免误丢稿。
-      const blocked=!!(ui.running || ui._sessionSwitch || pendingDraft(ui) || ui._goal);
-      for (const {node,title} of shortcuts) {
-        node.disabled=blocked;
-        node.title=blocked?'先完成国师当前任务或处理待审拟稿。':title;
+      for (const {node,title,disabled} of shortcuts) {
+        if (node===ui.els.railTg) {
+          node.slot=full?'r13-focus-sessions':'r11-agent-sessions';
+          // 打开抽屉可只读浏览。真正换卷、换会话和新建由原生保存闸门决定。
+          node.disabled=disabled;
+        } else node.disabled=!!(disabled || ui.running || ui._sessionSwitch);
+        node.title=title;
       }
+    }
+    function syncHeading() {
+      const pane=adviser(),t=pane?.querySelector('.r13CounselVolume'),toggle=pane?.querySelector('#r13CounselFocus');
+      const title=counselTitle?.()||'当前案卷';
+      if(t && t.textContent!==title){t.textContent=title;t.title=title;}
+      if(!toggle)return;
+      toggle.setAttribute('aria-pressed',String(full));
+      toggle.setAttribute('aria-label',full?'退出专注':'展开国师');
+      toggle.title=full?'退出专注，回到侧栏（Esc）':'在工坊内展开国师';
+      toggle.querySelector('.r13FocusLabel').textContent=full?'退出专注':'';
+    }
+    function syncFocus() {
+      if(!full)return;
+      for(const name of ['.skip','#bar','#chapters','#r11NavRail','#book','#dockGrip','#mobile','#shade']){
+        const element=root.querySelector(name); if(!element)continue;
+        if(!behind.has(element))behind.set(element,element.inert);
+        element.inert=true;
+      }
+      syncHeading();
+    }
+    function readAnchor() {
+      const ui=state(),wrap=ui?.els?.logWrap;
+      if(!wrap||!wrap.getClientRects().length||!ui.els.log.children.length)return null;
+      const top=wrap.getBoundingClientRect().top;
+      const first=[...ui.els.log.children].find(el=>el.getBoundingClientRect().bottom>top+2);
+      return {wrap,el:first,offset:first?first.getBoundingClientRect().top-top:0,
+        newest:wrap.scrollHeight-wrap.clientHeight-wrap.scrollTop<24,owner:ui._workSession};
+    }
+    function setFocus(enabled,moveFocus=true) {
+      const pane=adviser();
+      if(enabled===full)return full;
+      if(enabled && (!pane||!mounted()||!dockControls()||sheet.dataset.dock!=='open'))return false;
+      const scroll=readAnchor();
+      full=enabled;
+      if(full){
+        originFocus=root.activeElement||document.activeElement;
+        sheet.dataset.counselFocus='full';host.setAttribute('data-counsel-focus','');
+        pane.setAttribute('role','dialog');pane.setAttribute('aria-modal','true');
+        pane.setAttribute('aria-labelledby','flCounselTitle');
+        panel.setAttribute('data-counsel-focus','');
+        syncFocus();reviewTray.place(pane);
+      }else{
+        delete sheet.dataset.counselFocus;host.removeAttribute('data-counsel-focus');
+        pane?.removeAttribute('role');pane?.removeAttribute('aria-modal');pane?.removeAttribute('aria-labelledby');
+        panel?.removeAttribute('data-counsel-focus');
+        reviewTray.place(sheet);
+        for(const [el,was] of behind)el.inert=was;
+        behind.clear();
+      }
+      syncShortcuts(state());syncHeading();
+      if(scroll)requestAnimationFrame(()=>{
+        const ui=state(),wrap=scroll.wrap;
+        if(full!==enabled||!mounted()||ui._workSession!==scroll.owner||wrap!==ui.els.logWrap)return;
+        if(scroll.newest){wrap.scrollTop=wrap.scrollHeight;ui._autoScrollAt=wrap.scrollTop;ui._logPinned=true;}
+        else if(scroll.el?.isConnected){
+          wrap.scrollTop+=scroll.el.getBoundingClientRect().top-wrap.getBoundingClientRect().top-scroll.offset;
+          ui._autoScrollAt=wrap.scrollTop;ui._logPinned=false;
+        }
+      });
+      if(moveFocus)requestAnimationFrame(()=>{
+        if(full!==enabled||!mounted())return;
+        const dest=enabled?pane.querySelector('#flCounselTitle'):
+          (originFocus&&originFocus.getClientRects().length?originFocus:pane.querySelector('#r13CounselFocus'));
+        dest?.focus({preventScroll:true});
+        if(!enabled)originFocus=null;
+      });
+      else if(!full)originFocus=null;
+      return full;
+    }
+    function visualFocusables(home) {
+      const order=[], selectors='button:not(:disabled),a[href],input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex="-1"])';
+      function visit(n) {
+        if(n.hidden||n.inert||n.getAttribute('aria-hidden')==='true')return;
+        if(n.localName==='slot'){
+          const assigned=n.assignedElements({flatten:true});
+          for(const el of (assigned.length?assigned:n.children))visit(el);
+          return;
+        }
+        if(n.matches(selectors)&&n.getClientRects().length&&getComputedStyle(n).visibility==='visible')order.push(n);
+        if(n.localName!=='details'||n.open)for(const el of n.children)visit(el);
+        else if(n.firstElementChild?.localName==='summary')visit(n.firstElementChild);
+      }
+      visit(home);return order;
+    }
+    function focusKey(event) {
+      if(!full || event.isComposing || event.defaultPrevented)return false;
+      if(event.key==='Escape'){
+        // Preserve the native keyboard handler for its own open menus, results search and settings.
+        if(panel?.querySelector('.tm-aa-pop:not([hidden]),.tm-aa-sheet:not([hidden]),#tm-aa-search:not([hidden])'))return false;
+        event.preventDefault();event.stopImmediatePropagation();
+        if(panel?.classList.contains('railon')){
+          const service=api();
+          if(service?.closeSessionDrawer)service.closeSessionDrawer(true);
+          else {
+            panel.classList.remove('railon');state()?.els?.railTg?.classList.remove('on');
+            state()?.els?.railTg?.focus({preventScroll:true});
+          }
+          return true;
+        }
+        if(reviewTray.isOpen()){reviewTray.close(true);return true;}
+        setFocus(false,true);return true;
+      }
+      if(event.key==='Tab'){
+        const targets=visualFocusables(adviser());
+        if(!targets.length)return false;
+        const focus=root.activeElement||document.activeElement,idx=targets.indexOf(focus);
+        if(idx===-1||event.shiftKey&&idx===0||!event.shiftKey&&idx===targets.length-1){
+          event.preventDefault();event.stopImmediatePropagation();
+          targets[event.shiftKey?targets.length-1:0].focus({preventScroll:true});return true;
+        }
+      }
+      return false;
     }
     function header(head) {
       return head+'<div class="gsNativeBar">'+btn('agentBack','交办入口','back','gsReturn','title="返回当前条目交办"')+
@@ -229,7 +346,7 @@
     function mark() {
       if (!panel) return;
       const ui=state();
-      syncShortcuts(ui);
+      syncShortcuts(ui);syncHeading();syncFocus();
       const expanded=advanced&&!desktopControls();
       panel.toggleAttribute('data-tools',expanded);
       if (carry && !ui.els.req.value && ui._lastRequest===carry.text.trim() &&
@@ -372,7 +489,7 @@
         document.addEventListener('tm-aa-worksession-state',workSessionChanged);
       }
       const adviser=root.querySelector('#adviser');
-      if (desktopControls() && originalTheme===null && panel.getAttribute('data-theme')==='dark' && !savedTheme()) {
+      if (dockControls() && originalTheme===null && panel.getAttribute('data-theme')==='dark' && !savedTheme()) {
         // 只有未选过外观的新会话默认与写作页同纸色；原生偏好页仍管理真正的、持久的主题切换。
         originalTheme='dark';panel.setAttribute('data-theme','light');
       }
@@ -417,12 +534,16 @@
       return true;
     }
     function hide() {
+      setFocus(false,false);
       reviewTray.close(false);
       sheet.classList.remove('fullAgent');
       if (panel) {
         panel.querySelector('.tm-aa-sheet:not([hidden]) .sh-x')?.click();
-        if (panel.classList.contains('railon')) {
-          panel.classList.remove('railon');state()?.els?.railTg?.classList.remove('on');
+        if(panel.classList.contains('railon')){
+          if(api()?.closeSessionDrawer)api().closeSessionDrawer(false);
+          else {
+            panel.classList.remove('railon');state()?.els?.railTg?.classList.remove('on');
+          }
         }
         restoreShortcuts();
         panel.classList.remove('open');
@@ -473,7 +594,7 @@
       panel=anchor=queued=carry=observer=null;
       advanced=false;
     }
-    return {inside,present,hide,release,note,canSave,fresh,documentChanged,compose,reset,restoreHunk,more:()=>toggle(!advanced),mounted,closeReview:()=>reviewTray.close(false),refreshReview:mark,
+    return {inside,present,hide,release,note,canSave,fresh,documentChanged,compose,reset,restoreHunk,more:()=>toggle(!advanced),mounted,setFocus,focusKey,focused:()=>full,syncFocus,closeReview:()=>reviewTray.close(false),refreshReview:mark,
       busy:()=>!!panel && !!(state()?.running || state()?._att?.pending || state()?._sessionSwitch),
       pending:()=>!!panel && !stale() && !!(pendingDraft(state()) || state()?.running || attachments() || state()?.els?.req?.value?.trim()),
       active:()=>!!panel && !stale() && (state()?.running?'执行中':state()?._pendingClarify?'等你回复':state()?._pendingPlan?'等你批示':state()?._lastErr?'可继续处理':needsReview(state())?'有待审稿':state()?.els?.req?.value?.trim()?'有未发送的要求':'')};

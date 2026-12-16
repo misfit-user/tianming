@@ -2168,7 +2168,9 @@
   function getAuthoringSessionScope() {
     if (!activeAuthoringWork) activeAuthoringWork = freshAuthoringWork();
     var w = activeAuthoringWork, saved = authoringDurable;
+    var project=state.projectLibrary.find(function(row){return row.id===state.currentProjectId;});
     return {key:'work:'+w.id,revision:w.revision,projectId:state.currentProjectId || null,
+      projectLabel:project && project.name || state.scenario && state.scenario.name || '',
       durable:!!saved && saved.id===w.id && saved.revision===w.revision};
   }
   function hasAuthoringApplication(id) {
@@ -2205,8 +2207,10 @@
       if (!id) return isDocumentLeaseCurrent(lease,true) && localDraftCurrent();
       if (!root || !service?.read || !service.rootMeta) return false;
       var saved=await service.read(id), actual=service.rootMeta(saved);
+      var work=tidyAuthoringWork(saved && saved.authoringWork);
       return !!saved && saved.id===id && state.currentProjectId===id && isDocumentLeaseCurrent(lease,true) &&
-        localDraftCurrent() && root.revision===actual.revision && (root.worldHash||null)===(actual.worldHash||null);
+        localDraftCurrent() && root.revision===actual.revision && (root.worldHash||null)===(actual.worldHash||null) &&
+        (!scrollView || !work || scope.key==='work:'+work.id);
     } catch (_) { return false; }
   }
   function beginEditorDocument() {
@@ -21649,6 +21653,74 @@
     return clone(snapshot);
   }
 
+  // A session row contains no path or loadable world. Only the actual local
+  // project's root and exact work identity can authorize changing the editor.
+  var verifiedAuthoringVolumes = new WeakMap(), openingAuthoringVolume = false;
+  function getAuthoringSwitchStatus() {
+    if (!scrollView) return null;
+    return { dirty: !!(state.dirty || pendingScrollReceipt),
+      blocked: typeof scrollView.authoringSwitchStatus === 'function' ? scrollView.authoringSwitchStatus() : '' };
+  }
+  async function resolveAuthoringSessionProject(scope) {
+    var service=global.TM?.ProjectAssets, key=scope && scope.key;
+    if (!scrollView || typeof key!=='string' || key.indexOf('work:')!==0 || !service?.authoringVolumeKey) return null;
+    var workId=key.slice(5), linkKey=service.authoringVolumeKey(workId);
+    if (!linkKey) return null;
+    var link=await service.read(linkKey), hinted=scope.projectId || null, id=link && link.projectId || hinted;
+    if (link && (!link.projectId || hinted && hinted!==id)) return null;
+    function matches(row, candidate) {
+      var work=tidyAuthoringWork(row && row.authoringWork);
+      return !!(row && row.id===candidate && work && work.id===workId && service.isProjectRecord(row));
+    }
+    var row;
+    if (id) {
+      row=await service.read(id);
+      // A bound (including deleted) project never falls through to another copy.
+      if (!matches(row,id)) return null;
+    } else {
+      // R12 archives written before their first save did not carry a project
+      // number. Read actual roots, not the recent-limit shelf or scenario name.
+      var index=await service.archiveIndex();
+      for (var candidate of index.keys) {
+        var other=await service.read(candidate);
+        if (!matches(other,candidate)) continue;
+        if (row) return null; // ambiguous legacy records: do not guess
+        row=other; id=candidate;
+      }
+      if (!row) return null;
+    }
+    var root=service.rootMeta(row);
+    if (!root.worldHash || !Number.isSafeInteger(root.revision) || root.revision<1) return null;
+    var expected={revision:root.revision,worldHash:root.worldHash}, work=tidyAuthoringWork(row.authoringWork);
+    row=null;
+    var snapshot=await getProjectBody(id,{verify:true,expected:expected});
+    if (!matches(snapshot,id) || snapshot.authoringWork.revision!==work.revision || !isObject(snapshot.scenario)) return null;
+    var ticket={id:id, key:key, name:snapshot.name || snapshot.scenario.name || '未命名案卷',
+      revision:root.revision,worldHash:root.worldHash};
+    verifiedAuthoringVolumes.set(ticket,{snapshot:snapshot,expected:expected,work:work,linkKey:linkKey});
+    return ticket;
+  }
+  async function openAuthoringSessionProject(ticket, guard) {
+    var proof=verifiedAuthoringVolumes.get(ticket), service=global.TM?.ProjectAssets;
+    if (!scrollView || !proof || !service) return null;
+    verifiedAuthoringVolumes.delete(ticket);
+    var lease=captureDocumentLease(), sequence=editorOpenSequence, id=proof.snapshot.id;
+    function current() {
+      return isDocumentLeaseCurrent(lease,true) && editorOpenSequence===sequence && guard();
+    }
+    if (!current()) return null;
+    // Do not apply a readback if either its root or exact work binding changed
+    // during confirmation, source save, or another window's edit.
+    var link=await service.read(proof.linkKey), newest=await service.read(id);
+    var root=service.rootMeta(newest), work=tidyAuthoringWork(newest && newest.authoringWork);
+    if (!current() || !localDraftCurrent() || link && link.projectId!==id || !newest || newest.id!==id ||
+        !work || work.id!==proof.work.id || work.revision!==proof.work.revision ||
+        root.revision!==proof.expected.revision || root.worldHash!==proof.expected.worldHash) return null;
+    openingAuthoringVolume=true;
+    try { return installProjectSnapshot(proof.snapshot,{scrollReceipt:true},null); }
+    finally { openingAuthoringVolume=false; }
+  }
+
   async function loadProjectSnapshot(id, options) {
     var openSequence = ++editorOpenSequence;
     var requestLease = captureDocumentLease();
@@ -21665,6 +21737,11 @@
       setStatus('未找到案卷快照：' + id, 'error');
       return null;
     }
+    return installProjectSnapshot(snapshot,options,meta);
+  }
+
+  function installProjectSnapshot(snapshot, options, meta) {
+    var id=snapshot.id;
     beginEditorDocument();
     if (options && options.scrollReceipt) {
       // IDB 已核验目标修订。先释放上一卷再复制新的活动稿（历史从新卷基线开始）。
@@ -21698,10 +21775,13 @@
     state.selectedField = firstAgentEditableField(state.modules[0].topLevelKeys);
     state.selectedEntityIndex = 0;
     resetEditTimeline(militaryHealNote ? null : state.original);
-    writeStoredDraft();
+    var marker = writeStoredDraft();
     renderAll();
     if (militaryHealNote) setStatus(militaryHealNote, 'warn');
     else setStatus('已载入案卷：' + (snapshot.name || meta && meta.name || id), 'good');
+    if (openingAuthoringVolume) return Promise.resolve(marker).then(function () {
+      return {id:snapshot.id, name:snapshot.name};
+    });
     return options && options.scrollReceipt ? { id:snapshot.id, name:snapshot.name } : clone(snapshot);
   }
 
@@ -23703,6 +23783,10 @@
     getAuthoringSessionScope: getAuthoringSessionScope,
     ensureAuthoringSessionBase: ensureAuthoringSessionBase,
     verifyAuthoringSessionHead: verifyAuthoringSessionHead,
+    getAuthoringSwitchStatus: getAuthoringSwitchStatus,
+    resolveAuthoringSessionProject: resolveAuthoringSessionProject,
+    openAuthoringSessionProject: openAuthoringSessionProject,
+    isAuthoringSessionOpening: function() { return openingAuthoringVolume; },
     hasAuthoringApplication: hasAuthoringApplication,
     commitScenarioEdit: commitScenarioEdit,
     commitWorkbenchDraft: commitWorkbenchDraft,

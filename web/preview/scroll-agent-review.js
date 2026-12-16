@@ -354,7 +354,15 @@
   }
   // R10 审改台只是当前国师回执的一个视口；选择、关联、权限、应用和放弃仍委托给原生 UI。
   function tray({root,sheet,host,panel:getPanel,state,belongs,blocked}) {
-    let surface,entry,active,shown,parts=[],selected='',raw=false,lastKey='',updateQueued=false;
+    let surface,entry,active,shown,parts=[],selected='',raw=false,lastKey='',updateQueued=false,target=sheet;
+    // 尺寸切换移动现有审改台，原生拟稿、按钮、选择以及各自滚动位置不重建。
+    function place(where) {
+      target=where||sheet;
+      if(!surface||surface.parentNode===target)return;
+      const focused=root.activeElement,inside=surface.contains(focused);
+      target.append(surface);
+      if(inside&&!surface.hidden)focused.focus({preventScroll:true});
+    }
     const cursors=new WeakMap();
     const make=(tag,cl,text)=>{const n=document.createElement(tag);n.className=cl;if(text!==undefined)n.textContent=text;return n;};
     const valid=(ui, reply)=>!!ui?.draft && !!reply && reply.isConnected && ui._reply===reply &&
@@ -405,7 +413,7 @@
           now.els.discard?.click();
           schedule();
         };
-        sheet.append(surface);
+        target.append(surface);
       }
       const hold=state().els.req;
       active={reply,draft:ui.draft,owner:ui._draftOwner,diffs:ui._lastDiffs,hold};
@@ -633,7 +641,7 @@
       shown.setAttribute('data-r10-reviewable','');
       if(active)schedule();
     }
-    return {sync,close,isOpen:()=>!!active,owns:event=>!!active&&event.composedPath?.().includes(surface)};
+    return {sync,close,place,isOpen:()=>!!active,owns:event=>!!active&&event.composedPath?.().includes(surface)};
   }
   global.TM.ScrollAgentReview={validate,check,annotate,contents,release,tray,compareText};
 })(window);

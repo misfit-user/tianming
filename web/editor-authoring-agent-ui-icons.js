@@ -90,8 +90,8 @@
     var P = '#' + PANEL_ID;
     var css = [
       // ── 自带美术字（随游戏分发）：马善政=朱印「师」与题头；正文用系统雅黑，题签小标用楷 ──
-      '@font-face{font-family:"GS-XiaoWei";src:url("' + FONT_BASE + 'assets/fonts/ZCOOLXiaoWei-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}',
-      '@font-face{font-family:"GS-MaShanZheng";src:url("' + FONT_BASE + 'assets/fonts/MaShanZheng-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}',
+      '@font-face{font-family:"GS-XiaoWei";src:local("KaiTi"),local("STKaiti"),local("楷体");font-weight:400;font-style:normal;font-display:swap}',
+      '@font-face{font-family:"GS-MaShanZheng";src:local("KaiTi"),local("STKaiti"),local("楷体");font-weight:400;font-style:normal;font-display:swap}',
       P + ',' + P + ' *,' + P + ' *::before,' + P + ' *::after{box-sizing:border-box}',
       P + ' button,' + P + ' input,' + P + ' textarea,' + P + ' select{font-family:inherit;font-size:inherit;line-height:inherit;color:inherit}',
       '#tm-aa-fab,#tm-aa-fab *{box-sizing:border-box}',
@@ -535,6 +535,27 @@
       '.rail-item .ri-fork:hover,.rail-item .ri-ren:hover{color:var(--gold-hi);background:var(--bg4)}.rail-item .ri-del:hover{color:var(--bad);background:var(--bg4)}',
       '#tm-aa-railclear{align-self:flex-start;background:none;border:none;color:var(--tx3);font-size:12px;cursor:pointer;padding:4px 2px}',
       '#tm-aa-railclear:hover{color:var(--bad)}',
+      // R13 preview only: keyboard-operable controls in the real session drawer.
+      P + '[data-r13-archive] #tm-aa-rail{gap:9px;padding:12px;overflow:hidden}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-drawer-head{display:flex;align-items:center;justify-content:space-between;color:var(--tx);font-weight:650;font-size:15px}',
+      P + '[data-r13-archive] #tm-aa-rail-close,' + P + '[data-r13-archive] #tm-aa-rail .ri-actions button{background:none;border:1px solid transparent;color:var(--tx3);border-radius:5px;cursor:pointer;min-width:25px;min-height:25px}',
+      P + '[data-r13-archive] #tm-aa-rail .rail-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;padding:2px 3px;cursor:default}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-open{display:block;width:100%;min-width:0;text-align:left;background:none;border:none;color:inherit;padding:5px 6px;border-radius:5px;cursor:pointer}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-req{display:block;padding-right:0;white-space:normal;overflow-wrap:anywhere;line-height:1.45}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-meta{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap;white-space:normal}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-file{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx3)}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-meta time{white-space:nowrap}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-current{color:var(--gold);font-weight:650}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-actions{display:flex;align-items:center;gap:1px}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-actions button{position:static;display:inline-flex;align-items:center;justify-content:center}',
+      P + '[data-r13-archive] #tm-aa-rail button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-rename{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding:4px}',
+      P + '[data-r13-archive] #tm-aa-rail .ri-rename input{min-width:0;background:var(--field);color:var(--tx);border:1px solid var(--line2);border-radius:4px;padding:3px 6px}',
+      P + '[data-r13-archive] #tm-aa-railconfirm,'+P+'[data-r13-archive] #tm-aa-railstatus{padding:7px 9px;border:1px solid var(--line2);background:var(--bg3);border-radius:5px;font-size:11.5px;line-height:1.55;color:var(--tx);margin:0}',
+      P + '[data-r13-archive] #tm-aa-railconfirm p{margin:0 0 6px}',
+      P + '[data-r13-archive] #tm-aa-railconfirm button,'+P+'[data-r13-archive] #tm-aa-rail .ri-rename button{padding:4px 7px;cursor:pointer;border:1px solid var(--line2);background:var(--bg2);color:var(--tx);border-radius:4px;font-size:11px;margin-right:3px}',
+      P + '[data-r13-archive] #tm-aa-railconfirm [data-railconfirm]{border-color:var(--gold)}',
+      P + '[data-r13-archive][data-work-session-status="readonly"] #tm-aa-composer{display:none!important}',
 
       // ── 结果区内查找 ──
       '.tm-aa-search{position:absolute;top:8px;right:14px;z-index:40;display:flex;align-items:center;gap:4px;padding:4px;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--pop)}',

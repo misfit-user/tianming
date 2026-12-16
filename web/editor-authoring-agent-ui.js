@@ -92,7 +92,10 @@
     if (_WS) _wsDocumentChanged();
     if (ui._sessionSwitch) { setStatus('正在切换案卷，请等待载入完成'); return false; }
     if (ui._wsReadOnly) { setStatus('这是只读会话。请先新开对话，或打开它原来的案卷。'); return false; }
-    if (ui._wsExpected && ui.draft && !_wsMatches(ui._wsExpected)) { setStatus('案卷已在恢复后变化，原草稿不可直接续做或应用。请新开对话。'); return false; }
+    if (ui._wsExpected && ui.draft && (!_wsMatches(ui._wsExpected) ||
+        _wsRailHost() && ui._wsRestored && !_wsPermissionMatches(ui._workSession && ui._workSession.run,true))) {
+      setStatus('案卷、正文或权限已在恢复后变化，原草稿不可直接续做或应用。'); return false;
+    }
     var owner = ui._draftOwner || (ui.conversation && ui.conversation.length ? ui._conversationOwner : null);
     if (!owner || _ownerCurrent(owner)) return true;
     ui._attachmentCarry = null;
@@ -912,7 +915,7 @@
     if (!shown) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
     el.innerHTML = '<span class="tm-aa-ctx-ico" title="\u56fd\u5e08\u4f1a\u628a\u8fd9\u91cc\u5f53\u4f5c\u300c\u8fd9\u4e2a\u300d\u300c\u4ed6\u300d\u6240\u6307">' + _icon('flag', 13) + '</span><span class="tm-aa-ctx-txt" title="' + esc(shown) + '">' + esc((pinned ? '\u56fa\u5b9a\u5728 ' : '\u773c\u4e0b\u5728 ') + _ctxLabel(shown)) + '</span>' +
-      '<button type="button" class="tm-aa-ctx-pin' + (pinned ? ' on' : '') + '" title="' + (pinned ? '\u53d6\u6d88\u56fa\u5b9a\uff08\u8ddf\u7740\u7f16\u8f91\u5668\u7684\u9009\u4e2d\u8d70\uff09' : '\u56fa\u5b9a\u773c\u4e0b\u8fd9\u4e00\u5904\uff0c\u6362\u9875\u4e5f\u4e0d\u8ddf\u7740\u53d8') + '">' + (pinned ? '\u5df2\u56fa\u5b9a' : '\u56fa\u5b9a') + '</button>';
+      '<button type="button" class="tm-aa-ctx-pin' + (pinned ? ' on' : '') + '" aria-pressed="' + pinned + '" title="' + (pinned ? '\u53d6\u6d88\u56fa\u5b9a\uff08\u8ddf\u7740\u7f16\u8f91\u5668\u7684\u9009\u4e2d\u8d70\uff09' : '\u56fa\u5b9a\u773c\u4e0b\u8fd9\u4e00\u5904\uff0c\u6362\u9875\u4e5f\u4e0d\u8ddf\u7740\u53d8') + '">' + (pinned ? '\u5df2\u56fa\u5b9a' : '\u56fa\u5b9a') + '</button>';
   }
   function _ensureCtxChip() {
     if (ui._ctxWired) return; ui._ctxWired = true;
@@ -920,6 +923,8 @@
     if (ui.els && ui.els.ctx) ui.els.ctx.addEventListener('click', function (ev) {
       var b = ev.target && ev.target.closest ? ev.target.closest('.tm-aa-ctx-pin') : null;
       if (!b) return;
+      if (_wsRailHost()) _scopeEditorContext(); // Resolve a newly opened volume before toggling its pin.
+      if (!ui._ctx.pinned && _wsRailHost() && !_liveEditorContext()) { _refreshCtxChip(); return; }
       ui._ctx.pinned = !ui._ctx.pinned;
       if (ui._ctx.pinned) ui._ctx.value = _liveEditorContext();
       ui._ctx._sig = null; _refreshCtxChip(); _wsSchedule();
@@ -932,15 +937,23 @@
     _refreshCtxChip();
   }
 
+  function _railHeader() {
+    return '<div class="ri-drawer-head"><span id="tm-aa-rail-title">会话簿</span><button id="tm-aa-rail-close" type="button" aria-label="关闭会话簿" title="关闭会话簿">'+_icon('close',16)+'</button></div>';
+  }
+  function _railFeedback() {
+    return '<p id="tm-aa-railstatus" role="status" hidden></p><div id="tm-aa-railconfirm" hidden><p></p><button type="button" data-railcancel>取消</button><button type="button" data-railconfirm>继续</button></div>';
+  }
   function buildPanel() {
     var panel = document.createElement('div');
+    var archive = !!_wsRailHost();
     panel.id = PANEL_ID;
+    if (archive) panel.setAttribute('data-r13-archive','');
     panel.setAttribute('role', 'complementary');
     panel.setAttribute('aria-label', '国师 · AI 剧本助手');
     panel.innerHTML = [
       '<div class="tm-aa-resize" id="tm-aa-resize" title="拖动调整宽度"></div>',   // 左缘拖拽调宽
       '<div id="tm-aa-hd">',
-      '<button id="tm-aa-rail-tg" aria-label="会话" title="会话（按剧本分开，可切回、改名、分叉）">' + _icon('bars', 16) + '</button>',
+      '<button id="tm-aa-rail-tg" aria-label="会话"'+(archive?' aria-controls="tm-aa-rail" aria-expanded="false"':'')+' title="会话（按剧本分开，可切回、改名、分叉）">' + _icon('bars', 16) + '</button>',
       '<span class="tm-aa-ava" aria-hidden="true">师</span>',
       '<span class="hd-tt"><b>国师</b><span class="sub">' + esc(ui.adapter.label || '') + '</span></span>',
       '<span class="tm-aa-hdbtns">',
@@ -952,7 +965,11 @@
       '<button id="tm-aa-x" aria-label="收起" title="收起">' + _icon('close', 16) + '</button>',
       '</span></div>',
       '<div id="tm-aa-progress" aria-hidden="true"></div>',
-      '<div id="tm-aa-rail"><button id="tm-aa-railnew" type="button">' + _icon('plus', 14) + '新对话</button><input id="tm-aa-railq" type="text" placeholder="搜索会话…" aria-label="搜索会话"><div id="tm-aa-raillist"></div><button id="tm-aa-railclear" type="button" title="清空全部会话（运行记录与版本说明不受影响）">清空会话</button></div>',
+      '<div id="tm-aa-rail"'+(archive?' role="region" aria-labelledby="tm-aa-rail-title"':'')+'>'+
+      (archive?_railHeader():'')+
+      '<button id="tm-aa-railnew" type="button">' + _icon('plus', 14) + '新对话</button><input id="tm-aa-railq" type="text" placeholder="搜索会话…" aria-label="搜索会话">'+
+      (archive?_railFeedback():'')+
+      '<div id="tm-aa-raillist"></div>'+(archive?'':'<button id="tm-aa-railclear" type="button" title="清空全部会话（运行记录与版本说明不受影响）">清空会话</button>')+'</div>',
       '<div id="tm-aa-body">',
       '<div class="tm-aa-search" id="tm-aa-search" hidden><input type="text" id="tm-aa-search-in" placeholder="在对话里查找…"><span class="tm-aa-search-n" id="tm-aa-search-n">0/0</span><button type="button" id="tm-aa-search-prev" title="上一个">↑</button><button type="button" id="tm-aa-search-next" title="下一个">↓</button><button type="button" id="tm-aa-search-x" title="关闭 (Esc)">×</button></div>',
       '<div class="tm-aa-empty" id="tm-aa-empty" style="display:none"></div>',
@@ -1060,7 +1077,7 @@
       // 剧本工坊停靠态也必须真正关闭并归还正文宽度；此前 CSS 强制 display:flex 导致 × 形同虚设。
       try { document.body.classList.remove('je-guoshi-docked', 'je-guoshi-settings-open'); } catch (e) {}
     });
-    var _nc = panel.querySelector('#tm-aa-newchat'); if (_nc) _nc.addEventListener('click', newConversation);   // 真·连续会话：另起新对话
+    var _nc = panel.querySelector('#tm-aa-newchat'); if (_nc) _nc.addEventListener('click', requestNewConversation);   // 真·连续会话：另起新对话
     var _pf = panel.querySelector('#tm-aa-preflight'); if (_pf) _pf.addEventListener('click', function () { runPreflightUI(); });   // 运行时体检(确定性免API)：宿主若自带按钮也接到这里
     if (ui.els.fs) ui.els.fs.addEventListener('click', function () { _toggleFullscreen('user'); });
     if (ui.els.settings) ui.els.settings.addEventListener('click', function () { _toggleSheet('settings'); });
@@ -1113,6 +1130,16 @@
   function ensurePanel() {
     var p = document.getElementById(PANEL_ID);
     if (!p) p = buildPanel();
+    if (_wsRailHost() && !p.hasAttribute('data-r13-archive')) {
+      var rail=ui.els.rail;
+      p.setAttribute('data-r13-archive','');
+      rail.setAttribute('role','region');rail.setAttribute('aria-labelledby','tm-aa-rail-title');
+      ui.els.railTg.setAttribute('aria-controls','tm-aa-rail');
+      ui.els.railTg.setAttribute('aria-expanded',String(p.classList.contains('railon')));
+      rail.querySelector('#tm-aa-railclear')?.remove();
+      rail.insertAdjacentHTML('afterbegin',_railHeader());
+      ui.els.raillist.insertAdjacentHTML('beforebegin',_railFeedback());
+    }
     return p;
   }
 
@@ -1215,7 +1242,7 @@
   // ── / 命令面板：行首敲 / 即出，边敲边筛，↑↓ 选，Enter 执行；「/审阅 平衡性」式参数回填输入框。Ctrl+K 亦可唤起。 ──
   function _cmdDefs() {
     return [
-      { k: 'new', t: '新对话', d: '另起新会话（旧的留在会话侧栏，可切回）', ic: 'plus', run: function () { newConversation(); } },
+      { k: 'new', t: '新对话', d: '另起新会话（旧的留在会话侧栏，可切回）', ic: 'plus', run: function () { requestNewConversation(); } },
       { k: 'sessions', t: '会话', d: '打开会话侧栏', ic: 'bars', run: function () { if (ui.els.railTg) ui.els.railTg.click(); } },
       { k: 'ledger', t: '改动史', d: '国师应用过的改动，逐次可撤销', ic: 'history', run: function () { _plusAct('ledger'); } },
       { k: 'review', t: '审阅出报告', d: '全面体检，可带重点：/审阅 平衡性', ic: 'search', run: function () { _plusAct('review'); } },
@@ -1383,6 +1410,39 @@
   function _renderRail(query) {
     var list = ui.els && ui.els.raillist; if (!list) return;
     var l = listSessions(query), fk = _WS ? _wsScope().key : _fileKey();
+    var archive=ui.els.panel.hasAttribute('data-r13-archive'), focused=document.activeElement;
+    if (archive) {
+      var count = Object.create(null);
+      listSessions('').forEach(function (m) {
+        var label=_wsRailLabel(m), bucket=count[label] || (count[label]=new Set());
+        if (m.fileKey) bucket.add(m.fileKey);
+      });
+      var outArchive=[], group=null;
+      l.forEach(function(m) {
+        if (!m || !m.id) return;
+        var heading=_railGroupOf(m.ts || 0), current=m.id===ui._sessId || m.id===ui._wsViewingId;
+        if (heading!==group) { outArchive.push('<div class="rail-sec">'+heading+'</div>'); group=heading; }
+        var rid=esc(m.id), label=_wsRailLabel(m), suffix=count[label] && count[label].size>1 ? ' · '+String(m.fileKey || '').slice(-6) : '';
+        var d=new Date(m.ts || m.created || 0), when=Number.isFinite(d.getTime()) && (m.ts || m.created) ?
+          '<time datetime="'+d.toISOString()+'">'+esc(d.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})+' '+d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}))+'</time>' : '';
+        outArchive.push('<div class="rail-item'+(current?' on':'')+'" data-sess="'+rid+'"'+(current?' data-current="true"':'')+'>'+
+          '<button class="ri-open" type="button" data-open="'+rid+'"'+(current?' aria-current="true"':'')+'>'+
+          '<span class="ri-req" title="'+esc(m.title || '（未命名会话）')+'">'+esc(m.title || '（未命名会话）')+'</span>'+
+          '<span class="ri-meta"><span class="ri-file">'+esc(label+suffix)+'</span>'+when+
+          (current?'<span class="ri-current">'+(ui._wsReadOnly?'只读':'当前')+'</span>':!m.format?'<span>旧档</span>':'')+
+          '</span></button><span class="ri-actions">'+
+          (m.format && m.fileKey===fk?'<button type="button" class="ri-fork" data-fork="'+rid+'" aria-label="分叉会话" title="分叉会话">'+_icon('branch',13)+'</button>':'')+
+          '<button type="button" class="ri-ren" data-ren="'+rid+'" aria-label="改名" title="改名">'+_icon('pen',13)+'</button></span></div>');
+      });
+      if (outArchive.length) {
+        var focusId=focused && list.contains(focused) && (focused.getAttribute('data-open') || focused.getAttribute('data-ren') || focused.getAttribute('data-fork'));
+        var focusType=focusId && (focused.hasAttribute('data-open')?'data-open':focused.hasAttribute('data-ren')?'data-ren':'data-fork');
+        if (list.querySelector('.ri-rename')) return; // Keep the exact text while the author is typing a title.
+        list.innerHTML=outArchive.join('');
+        if (focusId) Array.from(list.querySelectorAll('['+focusType+']')).find(function(el){return el.getAttribute(focusType)===focusId;})?.focus({preventScroll:true});
+        return;
+      }
+    }
     if (!l.length) { list.innerHTML = '<div class="rail-empty">' + (query ? '没有与「' + esc(String(query).slice(0, 20)) + '」相符的会话。' : '还没有会话。发出第一句话以后，这里按日期列出会话，点一下就能切回去（连剧本一起切）。') + '</div>'; return; }
     var out = [], lastGrp = null;
     l.forEach(function (m) {
@@ -1403,15 +1463,60 @@
     });
     list.innerHTML = out.join('');
   }
-  function _railClose() { if (ui.els && ui.els.panel) ui.els.panel.classList.remove('railon'); if (ui.els && ui.els.railTg) ui.els.railTg.classList.remove('on'); }
+  function _wsRailLabel(meta) {
+    var scope=_wsScope(), id=meta && meta.projectId, app=global.TM_SCENARIO_EDITOR_RESET_APP;
+    var saved=id && app && app.state.projectLibrary.find(function(row){return row.id===id;});
+    return String(saved && saved.name || meta && meta.fileKey===scope.key && scope.projectLabel || meta && meta.fileLabel || '未命名案卷');
+  }
+  function _railOpen(focus) {
+    var panel=ui.els && ui.els.panel;
+    if (!panel) return;
+    _closeSheet();
+    panel.classList.add('railon');
+    ui.els.railTg.classList.add('on');
+    ui.els.railTg.setAttribute('aria-expanded','true');
+    _renderRail(ui._railQ || ''); _wsList();
+    if (focus) panel.querySelector('#tm-aa-railq')?.focus({preventScroll:true});
+  }
+  function _railClose(focus) {
+    if (!ui.els || !ui.els.panel) return;
+    ui.els.panel.classList.remove('railon');
+    if (ui.els.railTg) {
+      ui.els.railTg.classList.remove('on');
+      ui.els.railTg.setAttribute('aria-expanded','false');
+      if (focus) ui.els.railTg.focus({preventScroll:true});
+    }
+    _wsRailCancel();
+    var status=ui.els.panel.querySelector('#tm-aa-railstatus');
+    if (status) { status.hidden=true; status.textContent=''; }
+  }
+  function _wsRenameRail(button) {
+    var row=button.closest('.rail-item'), id=button.getAttribute('data-ren'), title=row && row.querySelector('.ri-req');
+    if (!row || !title || row.querySelector('form')) return;
+    var form=document.createElement('form'), input=document.createElement('input');
+    form.className='ri-rename'; input.maxLength=60; input.value=title.textContent;
+    input.setAttribute('aria-label','新会话名'); input.required=true;
+    var save=document.createElement('button'), cancel=document.createElement('button');
+    save.type='submit';save.textContent='保存';cancel.type='button';cancel.textContent='取消';
+    form.append(input,cancel,save);row.appendChild(form);input.select();input.focus({preventScroll:true});
+    function done() { form.remove(); _renderRail(ui._railQ || ''); }
+    cancel.addEventListener('click',done);
+    form.addEventListener('keydown',function(e){if(e.key==='Escape'){e.stopPropagation();e.preventDefault();done();}});
+    form.addEventListener('submit',async function(e) {
+      e.preventDefault(); save.disabled=true; cancel.disabled=true;
+      if (!await renameSession(id,input.value)) {
+        save.disabled=false; cancel.disabled=false;
+        _wsRailMessage('会话名未保存，请核对后重试。',true); return;
+      }
+      done();
+    });
+  }
   function _ensureRail() {
     if (!ui.els || !ui.els.railTg || ui._railBound) return;
     ui._railBound = true;
     ui.els.railTg.addEventListener('click', function () {
-      var p = ui.els.panel;
-      p.classList.toggle('railon');
-      ui.els.railTg.classList.toggle('on', p.classList.contains('railon'));
-      if (p.classList.contains('railon')) { _closeSheet(); _renderRail(ui._railQ || ''); var q = p.querySelector('#tm-aa-railq'); if (q) { try { q.focus(); } catch (e) {} } }
+      if (ui.els.panel.classList.contains('railon')) _railClose(true);
+      else _railOpen(true);
     });
     // 点抽屉外（遮罩）收起
     if (ui.els.body) ui.els.body.addEventListener('mousedown', function (ev) { if (ui.els.panel.classList.contains('railon') && ev.target === ui.els.body) _railClose(); });
@@ -1422,11 +1527,32 @@
     }, true);
     var _rq = ui.els.panel.querySelector('#tm-aa-railq');
     if (_rq) {
-      _rq.addEventListener('input', function () { ui._railQ = _rq.value.trim(); _renderRail(ui._railQ); });
-      _rq.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); _railClose(); } });
+      _rq.addEventListener('input', function () {
+        ui._railQ = _rq.value.trim(); _wsRailCancel();
+        ui.els.raillist.querySelector('.ri-rename')?.remove();
+        _renderRail(ui._railQ);
+      });
     }
     var _rn = ui.els.panel.querySelector('#tm-aa-railnew');
-    if (_rn) _rn.addEventListener('click', function () { newConversation(); _renderRail(ui._railQ || ''); _railClose(); });
+    if (_rn) _rn.addEventListener('click', function () {
+      if (ui.els.panel.hasAttribute('data-r13-archive')) requestNewConversation();
+      else { newConversation(); _renderRail(ui._railQ || ''); _railClose(); }
+    });
+    if (ui.els.rail) {
+      ui.els.rail.addEventListener('click',function(e){
+        if (e.target.closest('#tm-aa-rail-close')) { _railClose(true); return; }
+        if (e.target.closest('[data-railconfirm]')) {
+          var offer=ui._wsRailOffer;
+          _wsRailCancel();
+          if (offer) _wsRailAction(offer.kind,offer.id,offer);
+        } else if (e.target.closest('[data-railcancel]')) {
+          _wsRailCancel();ui.els.rail.querySelector('#tm-aa-railq')?.focus({preventScroll:true});
+        }
+      });
+      ui.els.rail.addEventListener('keydown',function(e){
+        if (e.key==='Escape') { e.stopPropagation(); e.preventDefault(); _railClose(true); }
+      });
+    }
     var _rc = ui.els.panel.querySelector('#tm-aa-railclear');
     if (_rc) _rc.addEventListener('click', function () {
       if (!_rc._armed) { _rc._armed = true; _rc.textContent = '再点一下，清空全部会话'; setTimeout(function () { _rc._armed = false; _rc.textContent = '清空会话'; }, 3000); return; }
@@ -1434,6 +1560,13 @@
       Promise.resolve(clearSessions()).then(function () { _renderRail(ui._railQ || ''); });
     });
     if (ui.els.raillist) ui.els.raillist.addEventListener('click', function (ev) {
+      if (ui.els.panel.hasAttribute('data-r13-archive')) {
+        var newOpen=ev.target.closest('[data-open]'), newRen=ev.target.closest('[data-ren]'), newFork=ev.target.closest('[data-fork]');
+        if (newOpen) { _wsRailCancel(); switchSession(newOpen.getAttribute('data-open')); }
+        else if (newRen) _wsRenameRail(newRen);
+        else if (newFork) { _wsRailCancel(); forkSession(newFork.getAttribute('data-fork')); }
+        return;
+      }
       var del = ev.target && ev.target.closest ? ev.target.closest('.ri-del') : null;
       if (del) { deleteSession(del.getAttribute('data-del')); _renderRail(ui._railQ || ''); return; }
       var fk8 = ev.target && ev.target.closest ? ev.target.closest('.ri-fork') : null;
@@ -1542,6 +1675,7 @@
     }).join('') + (a.pending ? '<span class="att-chip att-pending">附件读取中…</span>' : '');
   }
   function _ingestFiles(list) {
+    if (_wsRailHost() && (ui._sessionSwitch || ui._wsReadOnly)) return false;
     var a = _attState();
     Array.prototype.forEach.call(list || [], function (f) {
       if (!f) return;
@@ -1551,7 +1685,7 @@
         var rd = new FileReader(); a.pending++;
         rd.onload = function () { a.images.push(String(rd.result)); };
         rd.onerror = function () { setStatus('图片读取失败：' + f.name); };
-        rd.onloadend = function () { a.pending = Math.max(0, a.pending - 1); _renderAttach(); };
+        rd.onloadend = function () { a.pending = Math.max(0, a.pending - 1); _renderAttach(); if (ui._att===a && _wsRailHost()) _wsSchedule(); };
         _renderAttach();
         rd.readAsDataURL(f);
       } else if (_ATT_TEXT_RE.test(f.name) || /^text\//.test(f.type) || f.type === 'application/json') {
@@ -1561,11 +1695,12 @@
         var rt = new FileReader(); a.pending++; a.pendingNames[f.name] = true;
         rt.onload = function () { a.files.push({ name: f.name, text: String(rt.result || '') }); };
         rt.onerror = function () { setStatus('文本附件读取失败：' + f.name); };
-        rt.onloadend = function () { delete a.pendingNames[f.name]; a.pending = Math.max(0, a.pending - 1); _renderAttach(); };
+        rt.onloadend = function () { delete a.pendingNames[f.name]; a.pending = Math.max(0, a.pending - 1); _renderAttach(); if (ui._att===a && _wsRailHost()) _wsSchedule(); };
         _renderAttach();
         rt.readAsText(f);
       } else setStatus('暂不支持该类型附件：' + f.name + '（支持文本类与图片）');
     });
+    return true;
   }
   function _attachPrefix() {   // 发送时把文本附件内联进需求（完整正文保留在 readAttachment 分段工具）
     var a = _attState();
@@ -1592,17 +1727,18 @@
       var a = _attState();
       if (x.getAttribute('data-k') === 'img') a.images.splice(+x.getAttribute('data-i'), 1); else a.files.splice(+x.getAttribute('data-i'), 1);
       _renderAttach();
+      if (_wsRailHost()) _wsSchedule();
     });
     var p = ui.els.panel;
     p.addEventListener('dragover', function (ev) { ev.preventDefault(); p.classList.add('tm-aa-drag'); });
     p.addEventListener('dragleave', function (ev) { if (ev.target === p) p.classList.remove('tm-aa-drag'); });
     p.addEventListener('drop', function (ev) {
       ev.preventDefault(); p.classList.remove('tm-aa-drag');
-      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) { _ingestFiles(ev.dataTransfer.files); setStatus('附件已加入（发送时随需求一起交给国师）'); }
+      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length && _ingestFiles(ev.dataTransfer.files)) setStatus('附件已加入（发送时随需求一起交给国师）');
     });
     if (ui.els.req) ui.els.req.addEventListener('paste', function (ev) {
       var fs = ev.clipboardData && ev.clipboardData.files;
-      if (fs && fs.length) { ev.preventDefault(); _ingestFiles(fs); setStatus('截图已加入附件（发送时走视觉通道·需主模型支持）'); }
+      if (fs && fs.length) { ev.preventDefault(); if (_ingestFiles(fs)) setStatus('截图已加入附件（发送时走视觉通道·需主模型支持）'); }
     });
   }
 
@@ -2778,6 +2914,199 @@
 
   // Full work archive, separate from the bounded provider conversation. Only
   // explicit UI actions can continue a restored run, approve a plan or write.
+
+  function _wsRailHost() {
+    var app = global.TM_SCENARIO_EDITOR_RESET_APP;
+    return _WS && ui.adapter && ui.adapter.id === 'scenario-editor-reset' && app &&
+      typeof app.getAuthoringSwitchStatus === 'function' && app.getAuthoringSwitchStatus() !== null ? app : null;
+  }
+  function _wsRailBusy() {
+    return ui.running || ui._activeUiRun || ui._sessionSwitch || _attState().pending;
+  }
+  function _wsRailCapture() {
+    var scope = _wsScope(), a = _attState(), owner = _captureOwner();
+    return { owner: owner, scope: scope, archive: ui._workSession, draft: ui.draft, goal: ui._goal,
+      text: ui.els.req.value, files: a.files.slice(), images: a.images.slice(),
+      selected: Array.from(ui._diffRejected || []).join(','), plan: !!ui._pendingPlan, question: !!ui._pendingClarify,
+      perm: JSON.stringify([_loadPerm(),ui.allowedCollections || null]) };
+  }
+  function _wsRailSame(source, tolerateProjectSave) {
+    var now = _wsRailCapture();
+    function sameList(a,b) { return a.length===b.length && a.every(function(v,i){return v===b[i];}); }
+    return _ownerCurrent(source.owner) && (!ui.adapter.isLeaseCurrent || ui.adapter.isLeaseCurrent(source.owner.lease,true)) &&
+      now.scope.key===source.scope.key && now.scope.revision===source.scope.revision &&
+      (tolerateProjectSave || now.scope.projectId===source.scope.projectId) && now.archive===source.archive &&
+      now.draft===source.draft && now.goal===source.goal && now.text===source.text && now.selected===source.selected &&
+      now.plan===source.plan && now.question===source.question && now.perm===source.perm &&
+      sameList(now.files,source.files) && sameList(now.images,source.images) && !_attState().pending && !ui.running;
+  }
+  function _wsRailPending(s) {
+    return !ui._wsReadOnly && !!(s.text.trim() || s.files.length || s.images.length || s.goal || s.plan || s.question ||
+      s.draft && (ui._recovery || ui._lastErr || ui._pendingSideEffects && ui._pendingSideEffects.length || ui._lastDiffs && ui._lastDiffs.length));
+  }
+  function _wsRailMessage(message, expose) {
+    if (expose) _railOpen(false);
+    var status = ui.els.panel.querySelector('#tm-aa-railstatus');
+    if (status) { status.textContent = message || ''; status.hidden = !message; }
+    if (message) setStatus(message);
+    return false;
+  }
+  function _wsRailConfirm(offer) {
+    ui._wsRailOffer = offer;
+    _railOpen(false);
+    var box = ui.els.panel.querySelector('#tm-aa-railconfirm');
+    box.hidden = !offer;
+    if (offer) {
+      box.querySelector('p').textContent = offer.message;
+      var button = box.querySelector('[data-railconfirm]');
+      button.textContent = offer.save ? '保存本卷并继续' : '保留会话并继续';
+      button.focus({preventScroll:true});
+    }
+    return false;
+  }
+  function _wsRailCancel() {
+    ui._wsRailOffer = null;
+    var box = ui.els && ui.els.panel.querySelector('#tm-aa-railconfirm');
+    if (box) box.hidden = true;
+  }
+  async function _wsRailPreserve(source, app) {
+    if (ui._wsReadOnly) return source;
+    var a = source.archive, pending = _wsRailPending(source);
+    if (pending && !a) {
+      if (!await app.ensureAuthoringSessionBase() || !_wsRailSame(source))
+        throw new Error('本卷未确认保存，未切换。当前输入与附件仍在。');
+      a = _wsCreate('未发送的会话', '未发送');
+      source.archive = a;
+      source.scope = _wsScope();
+    }
+    if (a) {
+      // Preserve only the live old thread while it still owns this volume.
+      if (pending) { a.stateScheduled=false; await _wsPersist(a,true,true); }
+      else await _wsFlush(a);
+      if (a.error) throw new Error('本会话未确认保存，未切换。此页仍保留当前工作。');
+    }
+    return source;
+  }
+  function _wsProjectHints(record) {
+    return { key: record.meta.fileKey, projectId: record.meta.projectId || record.state && record.state.scope && record.state.scope.projectId || null };
+  }
+  async function _wsRailAction(kind, id, approved) {
+    var app = _wsRailHost();
+    if (!app) return false;
+    if (_wsRailBusy()) return _wsRailMessage('请先停止国师、等附件读完，或等当前切换结束。未切换。',true);
+    if (kind==='select' && (id===ui._sessId || id===ui._wsViewingId)) { _railClose(true); return true; }
+    if (approved && !_wsRailSame(approved.source))
+      return _wsRailMessage('当前编辑或会话已变化，请重新选择。未切换。',true);
+    var source = _wsRailCapture(), token = {}, record = null, target = null;
+    var actualSwitch = false, save = false;
+    ui._sessionSwitch = token; ui.els.req.readOnly=true; _syncEmpty();
+    try {
+      if (kind!=='new') {
+        if (_wsMeta[id]) record = await _WS.read(id);
+        if (kind==='select' && !record && !_wsMeta[id]) {
+          var legacy = _sessIndex().find(function(m){return m && m.id===id;});
+          if (legacy) record={legacy:legacy,body:_sessBody(id)};
+        }
+        if (!record || !record.legacy && (!record.meta || !record.state || !/^[12]$/.test(String(record.state.version))))
+          return _wsRailMessage('该会话已不存在，或没有完整的本地记录。未切换。',true);
+      }
+      if (ui._sessionSwitch!==token || !_wsRailSame(source)) return _wsRailMessage('当前工作已变化，未切换。',true);
+      var hint = record && record.meta && _wsProjectHints(record);
+      var cross = !!hint && (hint.key!==source.scope.key || !!hint.projectId && hint.projectId!==source.scope.projectId);
+      if (kind==='fork' && (!hint || cross || ui._wsReadOnly ||
+          !record.state.scope || !record.state.scope.durable || record.state.scope.revision!==source.scope.revision))
+        return _wsRailMessage('先打开原案卷中仍可续做的会话，再创建分支。未建立分支。',true);
+      if (kind==='select' && cross) {
+        try { target=await app.resolveAuthoringSessionProject(hint); }
+        catch (_) { target=null; } // Missing, conflicting or corrupt original: read only, never guess.
+        if (target && target.id===source.scope.projectId) target=null; // stale work identity must not reset the current volume
+        actualSwitch=!!target;
+      }
+      if (ui._sessionSwitch!==token || !_wsRailSame(source)) return _wsRailMessage('当前工作已变化，未切换。',true);
+      var host = app.getAuthoringSwitchStatus();
+      if (!host) return _wsRailMessage('工坊已关闭，未切换。',true);
+      if ((actualSwitch || kind==='fork') && host.blocked) return _wsRailMessage(host.blocked,true);
+      save = actualSwitch && host.dirty || kind==='fork' && (host.dirty || !source.scope.projectId);
+      var pending=_wsRailPending(source);
+      var destination=actualSwitch?'打开「'+target.name+'」':kind==='new'?'新开对话':kind==='fork'?'建立独立分支':
+        cross||record.legacy?'查看归档（只读）':'打开所选会话';
+      var proofKey=JSON.stringify([id || null, actualSwitch && target.id, actualSwitch && target.revision,
+        actualSwitch && target.worldHash, record && record.meta && record.meta.rev]);
+      if ((save || pending) && (!approved || approved.key!==proofKey || approved.save!==save)) {
+        return _wsRailConfirm({kind:kind,id:id,source:source,key:proofKey,save:save,message:
+          (save?'本卷正文未入库。先确认保存本卷，再':'')+destination+'。'+
+          (pending?'当前未发送的输入、附件和待审选择会留在原会话，不会发送或应用。':'不会发送或应用。')});
+      }
+      if (kind==='new' || kind==='fork' || kind==='select') await _wsRailPreserve(source,app);
+      if (ui._sessionSwitch!==token || !_wsRailSame(source)) return _wsRailMessage('当前工作已变化，未切换。',true);
+      if (save) {
+        var oldId=source.scope.projectId, saved=await app.saveProjectSnapshot(oldId && source.scope.projectLabel || _fileLabel(),{scrollReceipt:true});
+        if (!saved || !saved.workbenchRoot || (oldId && saved.id!==oldId) || !_wsRailSame(source,true) || !await app.verifyAuthoringSessionHead())
+          return _wsRailMessage('未能核对本卷的入库回执。未切换，当前工作仍在。',true);
+        source.scope=_wsScope();
+      }
+      if (ui._sessionSwitch!==token || !_wsRailSame(source)) return _wsRailMessage('当前工作已变化，未切换。',true);
+      if (kind==='new') {
+        var a = ui._workSession;
+        await _WS.setActive(source.scope.key,null);
+        if (!_wsRailSame(source) || ui._sessionSwitch!==token) {
+          if (a) await _WS.setActive(source.scope.key,a.meta.id);
+          return _wsRailMessage('当前工作已变化，未另开会话。',true);
+        }
+        newConversation(token);
+        _railClose(false); ui.els.req.focus({preventScroll:true}); return true;
+      }
+      if (kind==='fork') {
+        if (!await app.verifyAuthoringSessionHead() || !_wsRailSame(source))
+          return _wsRailMessage('原卷的保存或权限已变，未建立分支。',true);
+        var latest=await _WS.read(id), snap=latest.state;
+        if (!latest.meta || !snap || !snap.scope || snap.scope.key!==source.scope.key ||
+            snap.scope.revision!==source.scope.revision || !_wsRailSame(source) ||
+            snap.run && !_wsPermissionMatches(snap.run,true))
+          return _wsRailMessage('原会话或授权已变化，未建立分支。',true);
+        var branch = await _WS.fork(latest.meta.id, latest.meta.rev, {
+          id:_WS.newId(), ts:Date.now(), projectId:source.scope.projectId, fileLabel:_wsCopy(source.scope.projectLabel || _fileLabel())
+        }, _wsCopy({version:2,phase:'open',scope:source.scope,context:snap.context || null, permission:_loadPerm()}));
+        _wsMeta[branch.meta.id]=branch.meta;
+        if (!_wsRailSame(source) || ui._sessionSwitch!==token)
+          return _wsRailMessage('分支已保存在会话簿；当前工作已变化，未切换。',true);
+        record=branch;
+      }
+      if (actualSwitch) {
+        token.target=target.key;
+        var opened=await app.openAuthoringSessionProject(target,function() {
+          var status=app.getAuthoringSwitchStatus();
+          return ui._sessionSwitch===token && _wsRailSame(source) && status && !status.blocked && !status.dirty;
+        });
+        if (!opened || ui._sessionSwitch!==token || _wsScope().key!==target.key || _wsScope().projectId!==target.id)
+          return _wsRailMessage('目标原卷已变化或未能打开。没有切到其他案卷；请重新选择。',true);
+        ui._wsAutoScope=target.key;
+      }
+      if (record.legacy) {
+        _wsUnbind(false); _clearDraft(); _clearAttach(); ui.els.req.value=''; _autoGrowReq();
+        ui._sessId=null; ui.conversation=null; ui._conversationOwner=null;
+        ui._pendingPlan=false; ui._pendingClarify=false; ui._wsReadOnly=true; ui._wsRestoring=true;
+        try { if (record.body) _renderConversation(record.body.conversation,record.legacy); else resetResults(false); }
+        finally { ui._wsRestoring=false; }
+        ui._wsViewingId=id;ui.els.req.readOnly=true;
+        _wsState('readonly','旧版会话只读。当前案卷没有切换；不会续做或写入。');
+        setStatus('旧版会话只读。当前案卷没有切换；不会续做或写入。');
+      } else {
+        var unavailable=cross&&!actualSwitch;
+        var finalSource=actualSwitch ? _wsRailCapture() : source;
+        if (!await _wsRestoreChecked(record, unavailable, token, {
+          explicit:true, missing:unavailable, guard:function(){return _wsRailSame(finalSource);}
+        })) return _wsRailMessage('当前编辑或会话已变化，未替换对话。',true);
+      }
+      _railClose(false);
+      if (ui._wsReadOnly) {
+        ui.els.logWrap.setAttribute('tabindex','-1'); ui.els.logWrap.focus({preventScroll:true});
+      } else ui.els.req.focus({preventScroll:true});
+      return true;
+    } catch (e) { return _wsRailMessage(e && e.message || '本地会话暂不可用，未完成切换。',true); }
+    finally { ui.els.req.readOnly=!!ui._wsReadOnly; _wsEndSwitch(token); }
+  }
+
   var _WS = TM.AuthoringWorkSessions, _wsMeta = Object.create(null), _wsIndexRead = null, _wsPointerBarrier = Promise.resolve();
   var _wsStatus = { status: 'idle', detail: '', id: null, projectKey: null, phase: null };
   function getWorkSessionStatus() { return Object.assign({}, _wsStatus); }
@@ -2814,7 +3143,8 @@
     var fileKey = _fileKey(), app = global.TM_SCENARIO_EDITOR_RESET_APP;
     if (app && ui.adapter && ui.adapter.id === 'scenario-editor-reset' && typeof app.getAuthoringSessionScope === 'function') {
       var x = app.getAuthoringSessionScope();
-      if (x && typeof x.key === 'string' && x.key) return { key: x.key, revision: x.revision == null ? null : x.revision, durable: x.durable === true };
+      if (x && typeof x.key === 'string' && x.key) return { key: x.key, revision: x.revision == null ? null : x.revision,
+        projectId:x.projectId || null, projectLabel:x.projectLabel || '', durable: x.durable === true };
     }
     return { key: fileKey, revision: null, durable: /^proj:/.test(fileKey) };
   }
@@ -2840,7 +3170,7 @@
   }
   function _wsCreate(text, kind) {
     var scope = _wsScope(), now = Date.now();
-    var a = { meta: { id: _WS.newId(), fileKey: scope.key, fileLabel: _wsCopy(_fileLabel()), title: _wsCopy(String(text || '')).trim().slice(0, 60) || '（未命名会话）', ts: now, created: now, msgs: 0, kind: kind || '编辑', format: 1 }, scope: scope,
+    var a = { meta: { id: _WS.newId(), fileKey: scope.key, projectId:scope.projectId || null, fileLabel: _wsCopy(scope.projectLabel || _fileLabel()), title: _wsCopy(String(text || '')).trim().slice(0, 60) || '（未命名会话）', ts: now, created: now, msgs: 0, kind: kind || '编辑', format: 1 }, scope: scope,
       phase: 'open', ready: _wsPointerBarrier, pending: [], result: null, run: null, checkpoint: null };
     ui._workSession = a; ui._sessId = a.meta.id;
     ui._conversationOwner = _captureOwner();
@@ -2908,9 +3238,11 @@
       pendingPlan: !!ui._pendingPlan || !!(a.phase === 'plan' && result && result.plan),
       pendingClarify: !!ui._pendingClarify || !!(a.phase === 'clarify' && result && (result.clarification || result.remonstrance)),
       rejected: (ui._lastDiffs || []).filter(function (d) { return ui._diffRejected && ui._diffRejected.has(d.__idx); }).map(function (d) { return [d.type, d.path]; }),
-      focus: ui._ctx ? { pinned: !!ui._ctx.pinned, value: ui._ctx.pinned ? ui._ctx.value : '' } : null,
+      focus: ui._ctx ? { pinned: !!ui._ctx.pinned, value: ui._ctx.pinned ? ui._ctx.value : '',
+        mentions:_wsRailHost() ? ui._mentions || [] : [] } : null,
       status: ui.els && ui.els.status ? ui.els.status.textContent : '',
-      application: a.application || null, input: ui.els && ui.els.req ? ui.els.req.value : ''
+      application: a.application || null, input: ui.els && ui.els.req ? ui.els.req.value : '',
+      composerAttachments: _wsRailHost() && ui._att ? {files:ui._att.files,images:ui._att.images} : null
     });
   }
   function _wsPersist(a, state, necessary) {
@@ -2923,7 +3255,9 @@
       _wsError(e, a); return necessary ? Promise.reject(e) : Promise.resolve();
     }
     if (!events.length && snapshot === undefined) return a.ready;
-    var meta = Object.assign({}, a.meta, { ts: Date.now() });
+    var scope = _wsScope();
+    var meta = Object.assign({}, a.meta, { ts: Date.now() }, scope.key===a.meta.fileKey && scope.projectId ?
+      {projectId:scope.projectId,fileLabel:_wsCopy(scope.projectLabel || a.meta.fileLabel)} : null);
     _wsState('saving', '正在保存完整会话…', a);
     var pendingWrite = a.ready.then(function () {
       if (a.error) throw a.error;
@@ -2993,10 +3327,12 @@
       _wsPersist(a, false, false);
     }
     var autoLoad = ui._sessionSwitch;
-    if (autoLoad) ui._sessionSwitch = null;
+    if (autoLoad && autoLoad.target!==scope.key) ui._sessionSwitch = null;
     _wsUnbind(false);
+    ui._workbenchTask=null;ui._workbenchCheckpoint=null;ui._budgetedRun=false;
     ui._wsAutoScope = null; ui._conversationOwner = null; ui.conversation = null; ui._sessId = null;
     ui._restoredTodos = null; ui._attachmentCarry = null; ui._pendingPlan = false; ui._pendingClarify = false;
+    if (_wsRailHost()) { ui._mentions=[];_renderMentionChips(); }
     ui._lastDiffs = []; ui._diffRejected = new Set(); ui._lastRequest = ''; ui._lastErr = null;
     _clearDraft(); _clearAttach();
     if (ui.els.req) { ui.els.req.value = ''; _autoGrowReq(); }
@@ -3008,7 +3344,8 @@
   function _wsUnbind(setPointer) {
     var a = ui._workSession, scope = _wsScope();
     _wsFlush(a);
-    ui._workSession = null; ui._wsReadOnly = false; ui._wsRestored = false;
+    ui._workSession = null; ui._wsReadOnly = false; ui._wsRestored = false; ui._wsViewingId=null;
+    if (ui.els && ui.els.req) ui.els.req.readOnly=false;
     if (setPointer) ui._wsAutoScope = _wsScope().key;
     ui._wsExpected = null; ui._emptySendMode = null; ui._goalResumeConsent = null;
     if (_WS && setPointer) {
@@ -3111,7 +3448,8 @@
     ui._logPinned = true;
     _logScrollMaybe(true);
   }
-  function _wsRestore(record, viewOnly) {
+  function _wsRestore(record, viewOnly, options) {
+    var workshop = !!_wsRailHost(), explicit=!!(options && options.explicit);
     var meta = record.meta, snap = record.state;
     if (!meta || !snap || !/^[12]$/.test(String(snap.version))) { setStatus('这个会话缺少可读的保存记录。'); return false; }
     var hasDraft = snap.version === 2 ? !!snap.hasDraft : !!snap.draft;
@@ -3121,7 +3459,12 @@
       (!snap.draftPatch || !snap.draftPatch.length) && (!snap.stagedEffects || !snap.stagedEffects.length) && !snap.goal && !pendingPlan && !pendingClarify)
       hasDraft = false; // A completed read-only turn is ordinary chat, not a pending draft.
     var same = !viewOnly && _wsScope().key === meta.fileKey && snap.scope && snap.scope.durable && _wsScope().durable;
-    var eligible = same && _wsMatches(snap), inFlight = /^(running|applying|requesting)$/.test(snap.phase);
+    var scope=_wsScope(), archiveProject=(meta.projectId || snap.scope && snap.scope.projectId);
+    if (workshop && archiveProject && archiveProject!==scope.projectId) same=false;
+    var currentPerm=_loadPerm(), savedPerm=snap.permission;
+    var permOkay=!workshop || (snap.run ? _wsPermissionMatches(snap.run,true) :
+      !savedPerm || (savedPerm.mode===currentPerm.mode && savedPerm.allowDestructive===currentPerm.allowDestructive));
+    var eligible = same && permOkay && _wsMatches(snap), inFlight = /^(running|applying|requesting)$/.test(snap.phase);
     var app = global.TM_SCENARIO_EDITOR_RESET_APP;
     var canCheckApplication = same && snap.phase === 'applying' && snap.application && !snap.application.sideEffects &&
       app && typeof app.hasAuthoringApplication === 'function';
@@ -3132,17 +3475,29 @@
     var unapplied = !!(canCheckApplication && !confirmedScenario && eligible && !snap.application.map &&
       snap.application.priorPhase === 'review' && snap.result && snap.result.finished);
     var checkpointDirty = (record.events || []).slice(record.stateSeq || 0).some(function (event) { return event.type === 'tool-start'; });
-    var oldInput = ui.els.req.value;
+    var oldInput = explicit ? '' : ui.els.req.value;
     _wsUnbind(false);
     ui._wsRestoring = true;
     try {
       _clearDraft(); ui._pendingPlan = false; ui._pendingClarify = false; ui._restoredTodos = null;
       ui._conversationOwner = null; ui.conversation = null; ui._sessId = null;
-      ui._wsReadOnly = !same || (hasDraft && !confirmedScenario && (!eligible || snap.phase === 'applying' && !unapplied));
+      if (workshop) {
+        ui._lastDiffs=[];ui._diffRejected=new Set();ui._prevDiffPaths=null;ui._applyValid=null;
+        ui._lastRequest='';ui._lastSummary='';ui._stateNotes=[];
+      }
+      ui._wsReadOnly = !same || (hasDraft && !confirmedScenario && (!eligible || snap.phase === 'applying' && !unapplied)) ||
+        (workshop && !confirmedScenario && (!permOkay || snap.scope.revision!==scope.revision));
+      ui._wsViewingId=ui._wsReadOnly ? meta.id : null;
+      if (explicit) {
+        ui._workbenchTask=null;ui._workbenchCheckpoint=null;ui._budgetedRun=false;
+        ui._attachmentCarry=null;ui._ctx=null;ui._contextSource=null;
+        ui._mentions=[];_renderMentionChips();_refreshCtxChip();
+        _clearAttach();ui.els.req.value='';_autoGrowReq();
+      }
       ui._wsRestored = true;
       _wsReplay(record.events, ui._wsReadOnly);
-      if (same) {
-        var a = { meta: meta, scope: snap.scope, phase: confirmedScenario ? 'applied' : unapplied ? 'review' : inFlight ? 'interrupted' : snap.phase, ready: Promise.resolve(), pending: [], result: snap.result, checkpoint: checkpointDirty ? null : snap.checkpoint, run: snap.run, context: snap.context, baseDigest: snap.baseDigest || snap._verifiedDigest };
+      if (same && (!workshop || !ui._wsReadOnly)) {
+        var a = { meta: meta, scope: confirmedScenario && workshop ? scope : snap.scope, phase: confirmedScenario ? 'applied' : unapplied ? 'review' : inFlight ? 'interrupted' : snap.phase, ready: Promise.resolve(), pending: [], result: snap.result, checkpoint: checkpointDirty ? null : snap.checkpoint, run: snap.run, context: snap.context, baseDigest: snap.baseDigest || snap._verifiedDigest };
         ui._workSession = a; ui._sessId = meta.id;
         ui._conversationOwner = _captureOwner();
         ui.conversation = snap.context;
@@ -3155,7 +3510,7 @@
       } else if (hasDraft) {
         // A stale or interrupted commit exposes only the saved proposal, never
         // a live draft that another control could apply to the loaded project.
-        var bindDraft = eligible && (snap.phase !== 'applying' || unapplied);
+        var bindDraft = !ui._wsReadOnly && eligible && (snap.phase !== 'applying' || unapplied);
         var preview = snap.version === 2 ? (snap.draftPatch || []) : AA.computeDiff(snap.base, snap.draft);
         var restoredBase, restoredDraft;
         if (bindDraft) {
@@ -3226,15 +3581,31 @@
         }
         _refreshPending();
       }
-      if (same && snap.focus && snap.focus.pinned && typeof snap.focus.value === 'string') {
+      if (workshop && same && !ui._wsReadOnly && snap.focus && Array.isArray(snap.focus.mentions)) {
+        ui._mentions=snap.focus.mentions.filter(function(label){return typeof label==='string';});
+        _renderMentionChips();
+      }
+      if (same && !ui._wsReadOnly && snap.focus && snap.focus.pinned && typeof snap.focus.value === 'string') {
         ui._ctx = { pinned: true, value: snap.focus.value, _sig: null };
         ui._contextSource = { adapter: ui.adapter, lease: ui.adapter.captureLease && ui.adapter.captureLease() };
         _refreshCtxChip();
       }
-      if (oldInput || same && snap.input) { ui.els.req.value = oldInput || snap.input; _autoGrowReq(); }
+      if (oldInput || same && !ui._wsReadOnly && snap.input) { ui.els.req.value = oldInput || snap.input; _autoGrowReq(); }
+      if (workshop && same && !ui._wsReadOnly && snap.composerAttachments) {
+        var composerAttachments=snap.composerAttachments, att=_attState();
+        att.files=_mergeTextAttachments(att.files,composerAttachments.files);
+        att.images=(att.images || []).concat((composerAttachments.images || []).filter(function(url){
+          return typeof url==='string' && /^data:image\/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/.test(url);
+        })).slice(0,3);
+        _renderAttach();
+      }
+      _refreshFileSub();
       _resetComposerTelemetry(ui._conversationOwner, ui.conversation);
-      _wsState('saved', '完整会话从此浏览器恢复');
-      setStatus(ui._wsReadOnly ? '只读回看。案卷或提交状态未核对一致；未续做、未写入。' :
+      var notice = options && options.missing ? '只读回看：原案卷已删除、尚未入库或无法核验。当前案卷没有切换。' :
+        '只读回看：原案卷、正文或权限未核对一致。未续做、未写入。';
+      if (workshop && ui._wsReadOnly) { ui.els.req.readOnly=true; _wsState('readonly',notice); }
+      else _wsState('saved','完整会话从此浏览器恢复');
+      setStatus(ui._wsReadOnly ? notice :
         confirmedScenario ? '已核实上次应用成功；没有重复写入。' :
         unapplied ? '上次应用中断，没有写入。原选择已保留，可再次审阅。' :
         inFlight ? '上次工作已中断。不会自动重发或应用。' : '已恢复会话「' + meta.title + '」。未发送、未应用。');
@@ -3266,7 +3637,7 @@
     if (ui.els && ui.els.status && ui.els.status.textContent) ui.els.status.textContent = ui.els.status.textContent;
     try { document.dispatchEvent(new global.Event('tm-aa-worksession-state')); } catch (_) {}
   }
-  function _wsRestoreChecked(record, viewOnly, token) {
+  function _wsRestoreChecked(record, viewOnly, token, options) {
     var app = global.TM_SCENARIO_EDITOR_RESET_APP, owner = _captureOwner(), state = record.state;
     var verify = !viewOnly && app && typeof app.verifyAuthoringSessionHead === 'function' ? app.verifyAuthoringSessionHead() : Promise.resolve(!viewOnly);
     return Promise.resolve(verify).catch(function () { return false; }).then(function (ok) {
@@ -3274,10 +3645,10 @@
       var headOkay = !!ok && _ownerCurrent(owner);
       var needDigest = state && (state.base || state.baseDigest);
       return (headOkay && needDigest ? _wsDigest(ui.adapter.getScenario()) : Promise.resolve(null)).then(function (digest) {
-        if (ui._sessionSwitch !== token) return false;
+        if (ui._sessionSwitch !== token || options && options.guard && !options.guard()) return false;
         var stillSame = !ui.adapter.isLeaseCurrent || ui.adapter.isLeaseCurrent(owner.lease, true);
         if (state) state._verifiedDigest = stillSame ? digest : null;
-        return _wsRestore(record, viewOnly || !headOkay || !stillSame);
+        return _wsRestore(record, viewOnly || !headOkay || !stillSame, options);
       });
     });
   }
@@ -3486,6 +3857,7 @@
   // 切换会话（CC resume 对照）：绑定的剧本≠当前 → 先让宿主按键打开那个剧本（案卷库），成功才续接；
   //   打不开（已删/未入库/宿主不支持）→ 只读回看正文，不绑定，防止把 A 剧本的会话续在 B 剧本上。
   function switchSession(id) {
+    if (ui.els && ui.els.panel.hasAttribute('data-r13-archive') && _wsRailHost()) return _wsRailAction('select',id);
     if (_WS && _wsMeta[id]) {
       if (ui.running) { setStatus('运行中 · 先停止再切换会话'); return false; }
       return _wsSwitch(id);
@@ -3574,7 +3946,8 @@
     var l = _sessIndex().slice();
     if (_WS) l = Object.keys(_wsMeta).map(function (id) { return _wsMeta[id]; }).concat(l).sort(function (a, b) { return b.ts - a.ts; });
     var q = String(query || '').trim().toLowerCase();
-    if (q) l = l.filter(function (m) { return ((m.title || '') + ' ' + (m.fileLabel || '') + ' ' + (m.kind || '') + ' ' + (m.summary || '')).toLowerCase().indexOf(q) >= 0; });
+    if (q) l = l.filter(function (m) { return ((m.title || '') + ' ' + (m.fileLabel || '') + ' ' +
+      (_wsRailHost() ? _wsRailLabel(m) : '') + ' ' + (m.kind || '') + ' ' + (m.summary || '')).toLowerCase().indexOf(q) >= 0; });
     return l;
   }
   // CC custom-title 对照：玩家改名永远压过自动标题（titleKind=custom·AI 标题不再覆盖）
@@ -3597,6 +3970,7 @@
   // S8(CC /branch + --fork-session 对照) · 会话分叉：正文快照复制成新会话（新 id·同剧本绑定），
   //   从这一点分头演化——原会话不动，试两种改法/保底探索都不怕弄脏原线。
   function forkSession(id) {
+    if (ui.els && ui.els.panel.hasAttribute('data-r13-archive') && _wsRailHost()) return _wsRailAction('fork',id);
     if (_WS && _wsMeta[id]) {
       if (ui.running || ui._sessionSwitch) return null;
       return _wsFlush(ui._workSession).then(function () { return _WS.read(id); }).then(function (r) {
@@ -4422,8 +4796,9 @@
     if (!ui.els || !ui.els.empty || ui._emptyBuilt) return;
     ui._emptyBuilt = true;
     var chips = _EMPTY_CHIPS.map(function(c, i) { return '<button type="button" class="emp-chip" data-i="' + i + '">' + _icon(c.ic || 'chevron', 13) + esc(c.label) + '</button>'; }).join('');
-    ui.els.empty.innerHTML = '<div class="emp-seal" aria-hidden="true">師</div><div class="emp-title">想从哪里开始？</div>'
-      + '<div class="emp-sub">可以请国师一起核对史实、理顺官制，或先看看这份剧本哪里需要补齐。</div>'
+    var workshop=!!_wsRailHost();
+    ui.els.empty.innerHTML = '<div class="emp-seal" aria-hidden="true">師</div><div class="emp-title">'+(workshop?'国师在此':'想从哪里开始？')+'</div>'
+      + '<div class="emp-sub">'+(workshop?'可以体检、查缺或讲解。需要模型的委托先填好，按发送才开始。':'可以请国师一起核对史实、理顺官制，或先看看这份剧本哪里需要补齐。')+'</div>'
       + '<div class="emp-chips">' + chips + '</div><div class="emp-recent" hidden></div>';
     ui.els.empty.addEventListener('click', function(ev) {
       var rec = ev.target && ev.target.closest ? ev.target.closest('.emp-rec') : null;
@@ -5364,6 +5739,8 @@
     function applied(detail) {
       if (!archive) return;
       archive.phase = 'applied'; archive.checkpoint = null;
+      var scope = _wsScope();
+      if (_wsRailHost() && scope.key===archive.meta.fileKey && scope.durable) archive.scope=scope;
       _wsEvent('decision', { label: '已应用／已提交', data: detail }, archive);
       _wsSchedule(archive);
     }
@@ -5492,11 +5869,21 @@
     _syncEmpty();   // UI·AD · 回到干净状态则重现欢迎态
   }
   // 真·连续会话：另起新对话（清空当前线程+消息流；上一会话已存入历史·下次新对话会注入记忆延续）。
-  function newConversation() {
+  function requestNewConversation() {
+    if (ui.els && ui.els.panel.hasAttribute('data-r13-archive') && _wsRailHost()) return _wsRailAction('new');
+    return newConversation();
+  }
+  function newConversation(confirmedToken) {
     if (ui.running) { setStatus('国师还在忙，先停下再开新对话'); return; }
-    if (ui._sessionSwitch) { setStatus('正在切换案卷，等它载完'); return; }
+    if (ui._sessionSwitch && ui._sessionSwitch!==confirmedToken) { setStatus('正在切换案卷，等它载完'); return; }
     ui._workbenchTask=null;ui._workbenchCheckpoint=null;ui._budgetedRun=false;
-    _wsUnbind(true);
+    _wsUnbind(!confirmedToken);
+    if (confirmedToken) {
+      ui._wsAutoScope=_wsScope().key;
+      ui._lastDiffs=[];ui._diffRejected=new Set();ui._prevDiffPaths=null;ui._applyValid=null;
+      ui._lastRequest='';ui._lastSummary='';ui._stateNotes=[];ui._mentions=[];_renderMentionChips();
+      ui._ctx=null;ui._contextSource=null;_refreshCtxChip();
+    }
     if (_WS && ui.els && ui.els.req) { ui.els.req.value = ''; _autoGrowReq(); _clearAttach(); }
     _clearDraft(); ui.conversation = null; ui._pendingPlan = false; ui._pendingClarify = false;
     ui._attachmentCarry = null;
@@ -5604,5 +5991,6 @@
     listSessions: listSessions, switchSession: switchSession, deleteSession: deleteSession, renameSession: renameSession, forkSession: forkSession, rememberConvention: rememberConvention,
     // 宿主接口（2026-10-15）：工坊各处的「问国师」「AI 生成」按钮走这里，不再直接改 ui.els
     getComposerTelemetry: getComposerTelemetry, getWorkSessionStatus: getWorkSessionStatus, documentChanged: _wsDocumentChanged,
-    beginGoal: beginGoal, controlGoal: controlGoal, ask: askGuoshi, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette, newConversation: newConversation };
+    beginGoal: beginGoal, controlGoal: controlGoal, ask: askGuoshi, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette,
+    newConversation: newConversation, requestNewConversation: requestNewConversation, closeSessionDrawer: _railClose };
 })(typeof window !== 'undefined' ? window : this);

@@ -118,3 +118,18 @@
 #modal .r22FormatCompare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0 12px;}
 #modal .r22FormatCompare section{padding:8px 10px;border-top:1px solid var(--ed-hair,#dfd3c3)}
 #modal .r22FormatCompare section:last-child{border-top-color:var(--ed-sign,#963f2d);background:var(--ed-paper,#f8f3e9)}
+
+
+/* Readiness is an advisory beside the download facts, never a download gate. */
+#modal .r23Opening{margin:11px 0 14px;padding:8px 11px 7px;border-block:1px solid var(--ed-hair,#dfd3c3);
+ background:var(--ed-paper,#f8f3e9)}
+#modal .r23Opening[data-opening=needs]{border-inline-start:2px solid var(--ed-sign,#963f2d)}
+#modal .r23OpeningBody{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+#modal .r23OpeningBody small{color:var(--ed-muted,#625a50);font-size:11px}
+#modal .r23OpeningBody small span{margin-inline-start:.6em}
+#modal .r23OpeningBody h3{margin:.15rem 0 .2rem;font:700 16px/1.42 var(--ed-serif,Georgia,serif);color:var(--ed-ink,#29251e)}
+#modal .r23OpeningBody p,#modal .r23OpeningFoot{margin:0;font-size:13px;line-height:1.5;color:var(--ed-muted,#625a50);overflow-wrap:anywhere}
+#modal .r23OpeningFoot{margin-top:4px;font-size:12px}
+#modal .r23Opening details{font-size:12px;margin:5px 0 3px;color:var(--ed-muted,#625a50)}
+#modal .r23Opening details summary{cursor:pointer}
+#modal .r23Opening ul{margin:3px 0 3px;padding-inline-start:1.2rem}

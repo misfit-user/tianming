@@ -166,6 +166,62 @@
     }
     return null;
   }
+  const legacyOpeningHelp={
+    'legacy-character-id':'指定的人物没有唯一对应的名册条目，请重新核对开局人物。',
+    'legacy-player-ambiguous':'不止一人标作主角，请明确选定开局人物。',
+    'character-dead':'现有开局人选已死亡，请核对人物状态或改选。',
+    'legacy-player-id':'开局人物缺少可唯一识别的编号，请核对人物名册。',
+    'legacy-faction-unresolved':'开局势力没有唯一对应的名册条目，请核对势力。',
+    'legacy-player-unresolved':'请从名册指定开局人物和势力。'
+  };
+  // 只做同步资料核对。绝不读取地图资产、创建源快照、调用模型或运行开局。
+  // 游戏副本会产生新剧本编号；旧卷原编号有问题，不意味着副本也缺编号。
+  function copyReadiness(book) {
+    const missingPeople=!size(book,'characters'),missingFactions=!size(book,'factions');
+    const unresolved={state:'unverified',title:'尚未核实开局身份',detail:'可去校验核对开局资料。',action:'check'};
+    if (missingFactions||missingPeople) return {state:'needs',title:missingFactions&&missingPeople?'还缺势力与人物':missingFactions?'还缺开局势力名册':'还缺开局人物名册',
+      detail:(missingFactions&&missingPeople?'先建势力和人物，再自行指定开局身份。':
+        missingFactions?'当前没有可选的势力，先登记一个势力。':'当前没有可选的人物，先登记一人。'),action:missingFactions?'factions':'characters'};
+    const c=global.TM.StartContracts,world=global.TM.NativeWorld;
+    if (!c) return unresolved;
+    try {
+      const source=c.isId(book.id)?book:{...book,id:'workshop-copy-inspection'};
+      const capabilities=world?.capabilities,hasCaps=Array.isArray(capabilities);
+      const report=c.inspect(source,{capabilities});
+      const chosen=(report.profiles||[]).filter(profile=>profile.enabled===true&&profile.summary);
+      if (report.mode==='legacy') {
+        if(chosen.length===1) return {state:'known',title:'已识别开局身份',
+          detail:[chosen[0].summary.characterName,chosen[0].summary.factionName].filter(Boolean).join(' · ')};
+        const reason=report.errors?.find(row=>Object.hasOwn(legacyOpeningHelp,row.code));
+        return {state:'needs',title:'请核对开局身份',detail:reason?legacyOpeningHelp[reason.code]:unresolved.detail,action:'identity'};
+      }
+      if (report.mode!=='native') return unresolved;
+      const runtimeIssues=typeof world?.inspect==='function'?world.inspect(source):[];
+      const share=runtimeIssues[0]||report.errors?.[0];
+      if (share) return {state:'needs', title:'开局共用设置待核对',
+        detail:locale.validation(share.message).slice(0,180),action:'check'};
+      const sourceProfiles=Array.isArray(source.nativeStart?.profiles)?source.nativeStart.profiles:[];
+      const disabled=sourceProfiles.filter(row=>row?.enabled===false).length;
+      if (!hasCaps) {
+        const structurallyValid=report.profiles.filter((row,i)=>sourceProfiles[i]?.enabled===true&&row.valid&&row.summary).length;
+        return {state:'unverified',title:'尚未核实本机开局支持',
+          detail:(structurallyValid?'有 '+structurallyValid+' 个方案的基本资料可识别。':'当前没有通过基本资料核对的方案。')+
+            '未取得正式运行能力目录。',action:'check'};
+      }
+      const pending=sourceProfiles.length-disabled-chosen.length;
+      const notices=[disabled?disabled+' 个方案已停用':'',pending?pending+' 个方案待核对':''].filter(Boolean);
+      if (!chosen.length) {
+        const first=report.profiles.find((row,i)=>sourceProfiles[i]?.enabled!==false&&row.errors?.length)?.errors[0];
+        return {state:'needs',title:'尚无通过资料核对的开局方案',
+          detail:[first?.message&&locale.validation(first.message).slice(0,170),notices.join('，')].filter(Boolean).join('。')||'请核对本卷的开局设置。',action:'check'};
+      }
+      const roleNames={headOfState:'元首',regent:'摄政',delegatedRepresentative:'受托代表'};
+      const options=chosen.slice(0,6).map(({summary})=>[summary.factionName,summary.characterName,roleNames[summary.roleKind]].filter(Boolean).join(' · '));
+      return {state:'known',title:'已识别 '+chosen.length+' 个开局方案',
+        detail:notices.length?'另有 '+notices.join('、')+'；不影响其他已识别方案。':'在正式游戏中再由玩家选定身份。',
+        choices:options,total:chosen.length};
+    } catch (_) { return unresolved; }
+  }
   function formatIssues(report) {
     return (report.locations||[]).map(issue=>{
       const p=issue.kind==='shape'&&Object.hasOwn(formatFields,issue.field)?formatFields[issue.field]:null;
@@ -177,6 +233,15 @@
     });
   }
   function create({btn,icon,E}) {
+    function copyOpening(book) {
+      const info=copyReadiness(book), label={factions:'登记势力',characters:'登记人物',identity:'核对身份',check:'查看校验'}[info.action];
+      return '<section class="r23Opening" data-opening="'+info.state+'" aria-labelledby="r23OpeningTitle"><div class="r23OpeningBody">'+
+        '<div><small>开局资料 <span>不影响下载</span></small><h3 id="r23OpeningTitle">'+E(info.title)+'</h3><p>'+
+        E(info.detail)+'</p></div>'+(label?btn('exportOpening:'+info.action,label,'right','inkBtn r23OpeningAction'):'')+'</div>'+
+        (info.choices?.length?'<details><summary>查看已识别的身份</summary><ul>'+
+          info.choices.map(label=>'<li>'+E(label)+'</li>').join('')+(info.total>info.choices.length?'<li>另有 '+(info.total-info.choices.length)+' 项</li>':'')+'</ul></details>':'')+
+        '<p class="r23OpeningFoot">'+(info.state==='known'?'这里仅核对资料，没有启动游戏。':'仍可下载为未完成的改编稿。')+'</p></section>';
+    }
     function review(sc,issues,report,start,canPlan,previous=null,canStage=false,resumingExport=false,{formats=[],formatFixed=''}={}){
       const errors=[],warnings=[],surface=[],rosterRows=[],rows=[],table=links.create(sc),roster=links.rosterChecks(sc);
       const rosterPaths=new Set(roster.map(problem=>problem.path));
@@ -199,7 +264,7 @@
       }
       for(const problem of roster)add(explainRoster(sc,problem,table),rosterRows,'roster');
       const selected=canStage&&cluster(sc,table,rows);
-      const canPick=fields.groups(sc,0,'',0).some(([title])=>title==='开局身份');
+      const canPick=!Object.hasOwn(sc,'nativeStart')&&fields.groups(sc,0,'',0).some(([title])=>title==='开局身份');
       const needsPeople=!size(sc,'characters')||!size(sc,'factions');
       const starter=fresh(sc);
       const opening=start.issue ?
@@ -312,7 +377,7 @@
         btn('reviewStart','核对人选','right','inkBtn')+'</div></div>';
       return {html,refs};
     }
-    return {guide,review,pair,detail};
+    return {guide,review,pair,detail,copyOpening};
   }
-  global.TM.ScrollCheck={create,formatIssues};
+  global.TM.ScrollCheck={create,formatIssues,copyReadiness};
 })(window);

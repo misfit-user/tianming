@@ -773,7 +773,7 @@
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
-  checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r22-format';
+  checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r23-opening';
   root.append(checkExportCSS);
   const eventCSS=document.createElement('link');
   eventCSS.rel='stylesheet';eventCSS.href='scroll-event-desk.css?v=event-desk-1';
@@ -1807,13 +1807,14 @@
           '<p class="w3">尚无条目。可用专业编辑添加。</p>')) + '</div>' +
         (m===4&&section?'':boundPlace() ? btn('mapHere','在舆图定位','pin','inkBtn') : m === 4 ? btn('map','编辑舆图','map','inkBtn') : '') + '</div>';
     const previous=trail.at(-1);
-    const returnButton=previous ? btn('returnEntry',previous.check?'回到校验':previous.audit?'返回核对':previous.changes?'返回改动':previous.references?'返回关联':'回到'+E(previous.chapter),'undo','returnEntry',
+    const returnButton=previous ? btn('returnEntry',previous.exportStart?'回到导出':previous.check?'回到校验':previous.audit?'返回核对':previous.changes?'返回改动':previous.references?'返回关联':'回到'+E(previous.chapter),'undo','returnEntry',
       'aria-label="返回'+E(previous.label)+'" title="返回'+E(previous.label)+'"') : btn('audit','字段对照','scroll');
     const fileLink=folio&&registerView()?'<div class="flFileTrail">'+(previous?btn('returnEntry','返回'+E(previous.label),'back','jrTrailBack'):
       btn('folioList','回到'+E(listTitle()),'back','flRosterBack'))+
       '<span>'+E(group()[0])+' <i>/</i> '+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
       (inRegister()?'<div class="svFileActions">'+(eventDesk?'':btn('handoffHere','交办此处','fan','flFileTool','title="带当前条目或选中的字段给国师，先不发送"'))+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
-      folio&&m===0&&!folioHome?'<div class="flFileTrail">'+(previous?.check?
+      folio&&m===0&&!folioHome?'<div class="flFileTrail">'+(previous?.exportStart?
+        btn('returnEntry','回到导出','back','jrTrailBack'):previous?.check?
         btn('returnEntry','重新校验','back','jrTrailBack'):btn('folioHome','回卷首','back','flRosterBack'))+'<span>剧本总览 <i>/</i> '+E(title)+'</span></div>':'';
     $('#work').innerHTML = fileLink + content + '<div class="foot">' + returnButton +
       (inRegister() ? btn('recordMenu','条目操作','side') : btn('preview','试读','book')) +
@@ -2112,17 +2113,19 @@
     return Number.isFinite(date.getTime()) ? (day ? date.toLocaleDateString('zh-CN')+' ' : '')+
       date.toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit'}) : '';
   };
-  function startSummary(book) {
+  function startSummary(book,withWorld=false) {
     try {
-      const result=window.TM.StartContracts.inspect(book);
+      const result=window.TM.StartContracts.inspect(book,{capabilities:window.TM.NativeWorld?.capabilities});
+      const shared=withWorld&&result.mode==='native'?window.TM.NativeWorld?.inspect(book)?.[0]?.message:'';
       const choices=(result.profiles || []).filter(item=>item.enabled!==false && item.valid!==false && item.summary);
       const summary=choices.length===1 ? choices[0].summary : null;
       return {summary,total:choices.length,legacy:result.mode==='legacy',
-        issue:result.errors?.[0]?.message || (!choices.length ? '没有能唯一识别的开局人选。' : '')};
+        issue:shared || result.errors?.[0]?.message || (!choices.length ?
+          (result.mode==='native'?'尚无通过资料核对的开局方案。':'没有能唯一识别的开局人选。') : '')};
     } catch (_) { return {issue:'原卷的开局结构较特殊，请在专业表单核对。'}; }
   }
-  function openingName(book) {
-    const {summary,total,legacy,issue}=startSummary(book);
+  function openingName(book,result=startSummary(book)) {
+    const {summary,total,legacy,issue}=result;
     if (issue) return book.map?.source==='scenario-editor-reset-starter' && !Object.hasOwn(book,'nativeStart') && !book.playerInfo?.characterName && !book.playerInfo?.characterId ? '尚未指定开局人选' : locale.validation(issue);
     return summary ? [summary.characterName,summary.factionName].filter(Boolean).join(' · ') :
       total ? total+' 个开局方案' : legacy ? '开局人选待核对' : '尚未指定';
@@ -2483,9 +2486,9 @@
     locate({m:0,r:0,t:i,section:0});
   }
   function previewPage() {
-    const data=sc(), result=startSummary(data);
+    const data=sc(), result=startSummary(data,true);
     reader.open('<div class="readCover"><small>'+E(dateOf(data))+'</small><h3>'+E(titleOf(data))+'</h3></div>'+
-      '<div class="readData"><div><small>'+E(result.legacy?'单主角入口':'开局方案')+'</small><b>'+E(openingName(data))+'</b></div>'+
+      '<div class="readData"><div><small>'+E(result.legacy?'单主角入口':'开局方案')+'</small><b>'+E(openingName(data,result))+'</b></div>'+
       (result.legacy && fields.groups(data,0,'',0).some(([name])=>name==='开局身份') ?
         btn('openIdentity','核对身份','man','inkBtn') : '')+'</div>');
   }
@@ -3207,10 +3210,22 @@
   let exportTask = null, importTicket = null;
   let exportIntent=null, formatTicket=null;
   const exportReturn=()=>exportIntent?.document===adapter.captureLease().document?exportIntent:null;
-  function checkFromExport(){
-    const asCopy=$('#exportVersion')?.value==='copy';
-    exportIntent={asCopy,document:adapter.captureLease().document};
-    check();
+  function rememberExport() {
+    return exportIntent={asCopy:$('#exportVersion')?.value==='copy',document:adapter.captureLease().document};
+  }
+  function checkFromExport(){rememberExport();check();}
+  function guideCopyOpening(step) {
+    if (!modal.classList.contains('r18Export') || $('#exportVersion')?.value!=='copy' ||
+        !app.validateImportedScenario(sc()).ok) return;
+    const current=window.TM.ScrollCheck.copyReadiness(sc());
+    if (current.action!==step)return exportPage(true);
+    const back=rememberExport();
+    if (step==='check'||(step==='identity'&&
+        !fields.groups(sc(),0,'',0).some(([title])=>title==='开局身份'))) return check();
+    trail.push({doc,label:'导出',exportStart:back});
+    if (trail.length>8) trail.shift();
+    if (step==='identity')return openIdentity();
+    return guide(step==='factions'?2:1);
   }
   function finishExportCheck(){
     const intent=exportReturn();
@@ -3855,17 +3870,19 @@
       revision ? '来自当前案卷的修订 '+revision : '来自当前打开的草稿';
     const prepare = report.ok && large && window.TM.fileExport?.saveJsonParts && !window.TM.fileExport.isNative();
     const stored=!!revision&&!state.dirty&&!titledDraft();
-    const title=asCopy?'游戏副本（新编号）':'剧本备份（保留编号）';
+    const title=asCopy?'改编副本（新编号）':'剧本备份（保留编号）';
     dialog('导出剧本 JSON','<div class="r18ExportHead"><small>当前正文 · 文件导出</small><h3>'+E(titleOf(sc()))+'</h3>'+
       '<p>输出完整剧本，不带未采纳的拟稿、未发送的要求或案卷编辑历史。</p></div>'+
       '<dl class="r18ExportFacts"><div><dt>本次产物</dt><dd>'+title+'</dd></div><div><dt>正文状态</dt><dd>'+E(bodySource)+'</dd></div>'+
       '<div data-r18-valid="'+(report.ok?'yes':'no')+'"><dt>文件格式</dt><dd>'+(report.ok?'已通过格式核对':'有 '+report.errors.length+' 项格式问题')+'</dd></div></dl>'+
       '<div class="r18ExportCommand"><label for="exportVersion">导出用途</label><select id="exportVersion"><option value="copy"'+
-      (asCopy?' selected':'')+'>作为另一剧本游玩</option><option value="original"'+(!asCopy?' selected':'')+'>保留原编号备份</option></select>'+
-      '<p>'+(asCopy?'文件用新剧本编号，可与原剧本并存。不会替换当前案卷。':'文件保留原编号。导入游戏若提示重号，请取消并选游戏副本。')+'</p>'+
+      (asCopy?' selected':'')+'>另存为改编副本</option><option value="original"'+(!asCopy?' selected':'')+'>保留原编号备份</option></select>'+
+      '<p>'+(asCopy?'文件用新剧本编号，可与原剧本并存；导出不会替换案卷或启动游戏。':
+        '文件保留原编号。若要与原剧本并存，请另存为改编副本。')+'</p>'+
       (!stored?'<p class="r18Unstored">下载不等于保存到案卷库。'+(state.dirty?'当前正文修改会进入文件。':'当前没有已核实的存卷修订。')+'</p>':'')+
-      '<p>格式通过不代表可正式开局；开局身份和名册请另做校验。</p>'+
+      '<p>格式通过不代表可正式开局。</p>'+
       (prepare?'<p id="exportProgress" class="r18ExportProgress" role="status">大卷仅在点击「准备下载」后整理文件。</p>':'')+'</div>'+
+      (asCopy&&report.ok?checkView.copyOpening(sc()):'')+
       (formats.length?'<div class="r22ExportBlocked"><b>还不能下载：</b>'+E(formats.map(row=>row.label).join('、'))+
       '<p>去校验可逐项处理。切换导出用途不能跳过格式问题。</p></div>':'')+
       (report.warnings.length?'<details class="r18ExportMore"><summary>查看 '+report.warnings.length+' 条格式提示</summary>'+
@@ -3937,6 +3954,7 @@
   function returnEntry() {
     const old=trail.pop();
     if (!old || old.doc!==doc) return;
+    if (old.exportStart) {exportIntent=old.exportStart;render();return finishExportCheck();}
     if (old.check) { render(); return check(old.check.prior||null); }
     if (old.audit) { render(); return showLinkAudit(old.audit); }
     if (old.changes) { render(); return changesPage(old.changes); }
@@ -4004,7 +4022,7 @@
   function check(prior=null,formatFixed='') {
     formatTicket=null;
     const issues=app.validateScenario(),formats=window.TM.ScrollCheck.formatIssues(app.validateImportedScenario(sc(),{locate:true}));
-    const page=checkView.review(sc(),issues,app.buildRuntimeFieldAudit(),startSummary(sc()),canPlanCheck(),prior,canStageCheck(),!!exportReturn(),{formats,formatFixed});
+    const page=checkView.review(sc(),issues,app.buildRuntimeFieldAudit(),startSummary(sc(),true),canPlanCheck(),prior,canStageCheck(),!!exportReturn(),{formats,formatFixed});
     checkSheet={lease:adapter.captureLease(),rows:page.rows,task:page.task,counts:page.counts,cluster:page.cluster,formats,detail:-1};
     dialog('校验剧本',page.html,'checkDialog r18Check');
     if (formats.length) $('#r22BlockedTitle')?.focus({preventScroll:true});
@@ -4575,6 +4593,7 @@
       case 'checkCluster': return openCheckCluster();
       case 'prepareExport': return prepareExport();
       case 'checkFromExport': return checkFromExport();
+      case 'exportOpening': return guideCopyOpening(arg);
       case 'checkFormat': return openFormatFix(i);
       case 'formatUseKnown': return reviewFormatFix(true);
       case 'formatUseManual': return reviewFormatFix(false);
@@ -5061,18 +5080,22 @@
       const lease = adapter.captureLease();
       const report = app.buildQuickTestReport({silent:true});
       const compiler = window.TM.StartCompiler;
-      const source = await compiler.createSource(sc());
+      const source = await compiler.createSource(sc(),{capabilities:window.TM.NativeWorld?.capabilities});
       try {
         scrollDoc.requireCurrent(lease);
-        const previews = compiler.previews(source);
+        const previews = compiler.previews(source),enabled=previews.filter(row=>row.enabled===true).length;
+        const identity=source.catalog.mode==='native'?'原生开局配置 '+previews.length+' 项 · 核对识别 '+enabled+' 项':
+          enabled?'已识别旧版开局身份':'旧版开局身份待核对';
         dialog('沙盒预检','<div class="supportLead"><small class="supportKicker">工坊 · 本机预演</small><h3>'+E(titleOf(sc()))+
-          '</h3><p>错误 '+report.errors+' 项 · 提示 '+report.warnings+' 项 · 原生开局方案 '+previews.length+' 项</p></div>'+
+          '</h3><p>错误 '+report.errors+' 项 · 提示 '+report.warnings+' 项 · '+E(identity)+'</p></div>'+
           '<div class="supportBlock"><h3><i>验</i> 已做的检查</h3><p>开局准备器已核对源卷，共 '+
           source.byteLength.toLocaleString('zh-CN')+' 字节。旧版剧本可使用原流程，不要求包含原生身份。</p>'+
           '<p class="note">只做本机预检，不启动游戏，也不使用模型。结果不代表实际开局通过。</p></div>'+
           (report.issues.length?'<div class="supportBlock supportFindings"><h3><i>录</i> 预检发现</h3>'+
             report.issues.map(v=>'<p class="'+(v.level==='error'?'issue':'note')+'">'+E(v.text)+'</p>').join('')+'</div>':'')+
-          '<div class="actions">' + btn('close','返回编辑','','inkBtn') + btn('export','导出剧本','out','vermilion') + '</div>','supportTransfer');
+          '<div class="actions">'+btn('close','返回编辑','','inkBtn')+
+          (exportReturn()?btn('checkResumeExport','回到导出','out','vermilion'):btn('export','导出剧本','out','vermilion'))+
+          '</div>','supportTransfer');
       } finally { compiler.cancel(source); }
     });
   }

@@ -1,0 +1,126 @@
+// Work-session archive. UI history is append-only and never fed to a provider.
+// IndexedDB atomically records an immutable event batch + a replaceable checkpoint
+// + metadata; an optimistic revision prevents a second tab overwriting the archive.
+(function (global) {
+  'use strict';
+  var TM = global.TM = global.TM || {}, DB = 'tm-authoring-work-sessions', opening;
+  function err(code, message) { var e = new Error(message); e.code = code; return e; }
+  function open() {
+    if (opening) return opening;
+    opening = new Promise(function (resolve, reject) {
+      if (!global.indexedDB) { reject(err('archive-unavailable', '浏览器未开放本地会话存储')); return; }
+      var request = global.indexedDB.open(DB, 1);
+      request.onupgradeneeded = function () {
+        var db = request.result;
+        db.createObjectStore('sessions', { keyPath: 'id' });
+        db.createObjectStore('state', { keyPath: 'id' });
+        db.createObjectStore('events', { keyPath: ['id', 'seq'] }).createIndex('session', 'id', { unique: false });
+        db.createObjectStore('active', { keyPath: 'projectKey' });
+      };
+      request.onerror = function () { reject(request.error); };
+      request.onblocked = function () { reject(err('archive-unavailable', '本地会话存储被另一个页面阻塞')); };
+      request.onsuccess = function () {
+        var db = request.result;
+        db.onversionchange = function () { db.close(); opening = null; };
+        db.onclose = function () { opening = null; };
+        resolve(db);
+      };
+    }).catch(function (e) { opening = null; throw e; });
+    return opening;
+  }
+  function txn(names, mode, work) {
+    return open().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx, custom, value;
+        try {
+          // strict asks browsers supporting this option not to report completion
+          // before the write has been flushed. Older browsers may ignore it.
+          try { tx = mode === 'readwrite' ? db.transaction(names, mode, { durability: 'strict' }) : db.transaction(names, mode); }
+          catch (_) { tx = db.transaction(names, mode); }
+          tx.oncomplete = function () { resolve(value); };
+          tx.onabort = function () { reject(custom || tx.error || err('archive-unavailable', '会话事务未提交')); };
+          var finish = function (v) { value = v; };
+          var fail = function (e) { custom = e; try { tx.abort(); } catch (_) { reject(e); } };
+          work(tx, finish, fail);
+        } catch (e) { if (tx) { try { tx.abort(); } catch (_) {} } reject(e); }
+      });
+    });
+  }
+  function readOne(tx, store, key, done) {
+    var request = tx.objectStore(store).get(key);
+    request.onsuccess = function () { done(request.result || null); };
+  }
+  function readAll(tx, source, key, done) {
+    var request = key == null ? source.getAll() : source.getAll(key);
+    request.onsuccess = function () { done(request.result || []); };
+  }
+  function read(id) {
+    return txn(['sessions', 'state', 'events'], 'readonly', function (tx, done) {
+      var record = { meta: null, state: null, events: [] };
+      readOne(tx, 'sessions', id, function (v) { record.meta = v; });
+      readOne(tx, 'state', id, function (v) { record.state = v && v.snapshot; record.stateSeq = v ? v.seq || 0 : 0; });
+      readAll(tx, tx.objectStore('events').index('session'), id, function (v) {
+        record.events = v.sort(function (a, b) { return a.seq - b.seq; }).map(function (entry) { return entry.event; });
+      });
+      done(record);
+    });
+  }
+  function list() {
+    return txn(['sessions'], 'readonly', function (tx, done) { readAll(tx, tx.objectStore('sessions'), null, done); });
+  }
+  function active(projectKey) {
+    return txn(['active'], 'readonly', function (tx, done) { readOne(tx, 'active', projectKey, done); });
+  }
+  function setActive(projectKey, id) {
+    return txn(['active'], 'readwrite', function (tx) { tx.objectStore('active').put({ projectKey: projectKey, id: id }); });
+  }
+  function put(meta, expected, events, snapshot, activate) {
+    return txn(['sessions', 'state', 'events', 'active'], 'readwrite', function (tx, done, fail) {
+      readOne(tx, 'sessions', meta.id, function (prev) {
+        var revision = prev ? prev.rev : 0;
+        if (expected !== revision || (prev && prev.fileKey !== meta.fileKey)) {
+          fail(err('archive-conflict', '会话已在另一个页面更新或删除；这页没有覆盖已保存进度')); return;
+        }
+        try {
+          var seq = prev ? prev.seq : 0;
+          events.forEach(function (event) { tx.objectStore('events').add({ id: meta.id, seq: ++seq, event: event }); });
+          var row = Object.assign({}, meta, { rev: revision + 1, seq: seq, format: 1 });
+          if (prev && prev.titleKind === 'custom') { row.title = prev.title; row.titleKind = 'custom'; }
+          tx.objectStore('sessions').put(row);
+          if (snapshot !== undefined) tx.objectStore('state').put({ id: meta.id, snapshot: snapshot, seq: seq });
+          if (activate) tx.objectStore('active').put({ projectKey: meta.fileKey, id: meta.id });
+          done(row);
+        } catch (e) { fail(e); }
+      });
+    });
+  }
+  function rename(id, title) {
+    return txn(['sessions'], 'readwrite', function (tx, done) {
+      readOne(tx, 'sessions', id, function (row) {
+        if (!row) { done(null); return; }
+        row.title = title; row.titleKind = 'custom';
+        tx.objectStore('sessions').put(row); done(row);
+      });
+    });
+  }
+  function remove(id, expected) {
+    return txn(['sessions', 'state', 'events', 'active'], 'readwrite', function (tx, done, fail) {
+      readOne(tx, 'sessions', id, function (row) {
+        if (!row) { done(false); return; }
+        if (row.rev !== expected) { fail(err('archive-conflict', '会话已在另一页变化，未删除')); return; }
+        tx.objectStore('sessions').delete(id); tx.objectStore('state').delete(id);
+        var cursor = tx.objectStore('events').index('session').openCursor(id);
+        cursor.onsuccess = function () { var c = cursor.result; if (c) { c.delete(); c.continue(); } };
+        readOne(tx, 'active', row.fileKey, function (ptr) {
+          if (ptr && ptr.id === id) tx.objectStore('active').put({ projectKey: row.fileKey, id: null });
+        });
+        done(true);
+      });
+    });
+  }
+  function newId() {
+    if (global.crypto && global.crypto.randomUUID) return global.crypto.randomUUID();
+    return 'ws-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  }
+  TM.AuthoringWorkSessions = { list: list, read: read, put: put, active: active, setActive: setActive, rename: rename, remove: remove, newId: newId };
+})(typeof window !== 'undefined' ? window : this);

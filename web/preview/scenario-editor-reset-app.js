@@ -1289,7 +1289,7 @@
 
   // 老版小稿仍按原格式恢复。跨页保护以本页实际读取的那一份为准，不借用项目修订号。
   // 新开的书卷在支持事务的环境统一使用 IDB 版本；无 IDB 的兼容路径另核对原字符串。
-  var draftDbRead = false, localDraftRead = false, localDraftRaw = null;
+  var draftDbRead = false, localDraftRead = false, localDraftRaw = null, preferAuthoringIdb = false;
   function rememberLocal(raw) { localDraftRead = true; localDraftRaw = raw; }
   function localDraftCurrent() {
     if (!scrollView || !localDraftRead) return true;
@@ -1302,6 +1302,7 @@
     else setSaveIndicator('error',null,'另一页已修改草稿，未覆盖。请另存案卷或导出当前 JSON。');
   }
   function readStoredDraft() {
+    if (preferAuthoringIdb && idbDraftCache && idbDraftCache.scenario) return idbDraftCache;
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
       if (!localDraftRead) rememberLocal(raw);
@@ -1334,6 +1335,7 @@
   var draftSlotVersion = '';
   var draftRestoreWarning = '';
   var DRAFT_ATLAS_ID = DRAFT_DB_ID + '.atlas.v1', draftAtlasMemo = null;
+  var DRAFT_AUTHORING_HEAD = DRAFT_DB_ID + '.authoringHead.v1';
   // 已单独持久化并回读确认的案卷只存精确引用；不再把双图拷一份写入自动草稿。
   function resolveDraftBody(draft) {
     if (!draft || !draft.projectReference || draft.scenario) return Promise.resolve(draft);
@@ -1349,7 +1351,7 @@
       return Object.assign({}, draft, {scenario: saved.scenario, original: saved.scenario});
     }).catch(unavailable);
   }
-  function writeStoredDraft() {
+  function writeStoredDraft(options) {
     draftWriteGeneration++;
     setSaveIndicator('saving');
     var payload = {
@@ -1358,6 +1360,7 @@
       scenario: state.scenario,
       original: state.original,
       currentProjectId: state.currentProjectId,
+      authoringWork: authoringWorkCopy(),
       workbenchRoot: clone(state.workbenchRoot || null),
       documentOrigin: clone(state.documentOrigin || null),
       history: state.history.slice(0, 80),
@@ -1390,7 +1393,7 @@
         } else payload.scenario = state.historyCheckpoint || state.scenario;
         // 入库回执很小，不与连续改字共用延时器。返回其事务，避免刚显示“已入库”时
         // 刷新又打开上一次自动草稿（案卷库虽未丢，但会给人丢稿的错觉）。
-        return persistDraftToIdb(payload, !!largeScroll && !payload.projectReference);
+        return persistDraftToIdb(payload, !!largeScroll && !payload.projectReference && !(options && options.authoringNow));
       }
       var raw = JSON.stringify(payload);
       if (raw.length > DRAFT_PERSIST_MAX) {
@@ -1399,8 +1402,9 @@
       }
       localStorage.setItem(STORAGE_KEY, raw);
       rememberLocal(raw);
-      idbDraftCache = null;
+      idbDraftCache = null; preferAuthoringIdb = false;
       if (idbDraftActive) { idbDraftActive = false; deleteDraftBody(); }  // 转回小草稿·清旧 IndexedDB 后备避免读到过期
+      confirmAuthoringWork(payload.authoringWork);
       setSaveIndicator('saved', payload.savedAt);
     } catch (err) {
       // localStorage 配额炸了也别静默丢 → 同样落 IndexedDB 后备。
@@ -1952,6 +1956,9 @@
               var body = plan ? plan.draft : payload;
               if (nextVersion) body = Object.assign({}, body, {scrollDraftVersion:nextVersion});
               store.put({id:DRAFT_DB_ID,draft:body});
+              if (nextVersion && payload.authoringWork)
+                store.put({id:DRAFT_AUTHORING_HEAD,slot:nextVersion,uid:payload.authoringWork.id});
+              else store.delete(DRAFT_AUTHORING_HEAD);
             } catch (_) { abort(); } // 第二次 put 同步失败也须撤回第一次
           }
           if (!nextVersion && (!plan || !plan.reuse)) return write(false);
@@ -2020,6 +2027,7 @@
         var store = tx.objectStore(PROJECT_DB_STORE);
         store.delete(DRAFT_DB_ID);
         store.delete(DRAFT_ATLAS_ID);
+        store.delete(DRAFT_AUTHORING_HEAD);
         tx.oncomplete = function () { db.close(); };
         tx.onerror = function () { db.close(); };
       } catch (_) {}
@@ -2027,12 +2035,22 @@
   }
   // 治 quota：把超大草稿写进 IndexedDB，成功/失败都如实反馈（绝不静默成功）。
   var draftWriteTimer;
+  function authoringPriorLocalDigest(raw) {
+    if (typeof raw !== 'string' || !global.crypto?.subtle || !global.TextEncoder) return Promise.resolve(null);
+    return global.crypto.subtle.digest('SHA-256',new global.TextEncoder().encode(raw)).then(function(data) {
+      return Array.from(new Uint8Array(data)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');
+    }).catch(function(){return null;});
+  }
   function persistDraftToIdb(payload, coalesce) {
     var generation = draftWriteGeneration;
     clearTimeout(draftWriteTimer);
     function write() {
       if (generation !== draftWriteGeneration) return;
-      return putDraftBody(payload, generation).then(function (ok) {
+      return authoringPriorLocalDigest(localDraftRaw).then(function(prior) {
+        if (generation !== draftWriteGeneration || !localDraftCurrent()) return 'conflict';
+        if (prior) payload.authoringPriorLocal = prior;
+        return putDraftBody(payload, generation);
+      }).then(function (ok) {
         if (generation !== draftWriteGeneration) return;
         if (ok === 'conflict' || !localDraftCurrent()) return reportDraftConflict(payload);
         if (ok) {
@@ -2047,6 +2065,7 @@
           return;
         }
         idbDraftActive = !!ok; idbDraftCache = null;
+        if (ok) confirmAuthoringWork(payload.authoringWork);
         setSaveIndicator(ok ? 'saved' : 'error', ok ? payload.savedAt : null,
           ok ? '大剧本·已存本地库（IndexedDB）' : '剧本过大或本地库不可用·请手动导出 JSON 备份');
       });
@@ -2100,6 +2119,96 @@
   // 不持久化此租约，也不以剧本名/id（可复制、可同名）证明当前加载实例。
   var editorDocumentPrefix = 'document-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
     editorDocumentSequence = 0, editorDocument = { id: editorDocumentPrefix + '-0' }, editorRevision = 0, editorOpenSequence = 0;
+  // 工作会话绑定这份本地案卷的身份和正文版本，而不是可复制的剧本 ID、卷名、路径或本页租约。
+  // 与草稿正文/项目快照同事务落盘。元数据只含随机标识与应用回执，不接受提示词或模型凭据。
+  var activeAuthoringWork = null, authoringDurable = null, authoringBaseFlight = null;
+  function authoringToken(prefix) {
+    try {
+      if (global.crypto && typeof global.crypto.randomUUID === 'function') return prefix + global.crypto.randomUUID();
+      if (global.crypto && typeof global.crypto.getRandomValues === 'function') {
+        var random = global.crypto.getRandomValues(new Uint32Array(4));
+        return prefix + Array.from(random).map(function(n) { return n.toString(16).padStart(8, '0'); }).join('');
+      }
+    } catch (_) {}
+    return prefix + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2);
+  }
+  function validAuthoringToken(x) {
+    return typeof x === 'string' && /^[a-zA-Z0-9_-]{12,120}$/.test(x);
+  }
+  function freshAuthoringWork() {
+    return { id: authoringToken('work-'), revision: authoringToken('rev-'), applied: [] };
+  }
+  function tidyAuthoringWork(x) {
+    if (!x || !validAuthoringToken(x.id) || !validAuthoringToken(x.revision) || x.id.indexOf('work-') !== 0) return null;
+    var seen = new Set(), list = [];
+    (Array.isArray(x.applied) ? x.applied.slice(-128) : []).forEach(function(r) {
+      if (!r || !validAuthoringToken(r.id) || !validAuthoringToken(r.rev) || seen.has(r.id)) return;
+      list.push({ id:r.id, rev:r.rev });seen.add(r.id);
+    });
+    return { id:x.id, revision:x.revision, applied:list };
+  }
+  function authoringWorkCopy() {
+    if (!activeAuthoringWork) activeAuthoringWork = freshAuthoringWork();
+    return tidyAuthoringWork(activeAuthoringWork);
+  }
+  function confirmAuthoringWork(meta) {
+    if (meta && activeAuthoringWork && meta.id===activeAuthoringWork.id && meta.revision===activeAuthoringWork.revision)
+      authoringDurable = {id:meta.id, revision:meta.revision, applied:new Set(meta.applied.map(function(x) { return x.id; }))};
+  }
+  function restoreAuthoringWork(meta, durable) {
+    var valid = tidyAuthoringWork(meta);
+    activeAuthoringWork = valid || freshAuthoringWork();
+    authoringDurable = null; authoringBaseFlight = null;
+    if (valid && durable) confirmAuthoringWork(valid);
+  }
+  function bumpAuthoringWork() {
+    if (!activeAuthoringWork) activeAuthoringWork = freshAuthoringWork();
+    activeAuthoringWork.revision = authoringToken('rev-');
+  }
+  function getAuthoringSessionScope() {
+    if (!activeAuthoringWork) activeAuthoringWork = freshAuthoringWork();
+    var w = activeAuthoringWork, saved = authoringDurable;
+    return {key:'work:'+w.id,revision:w.revision,projectId:state.currentProjectId || null,
+      durable:!!saved && saved.id===w.id && saved.revision===w.revision};
+  }
+  function hasAuthoringApplication(id) {
+    return !!(validAuthoringToken(id) && authoringDurable && activeAuthoringWork &&
+      authoringDurable.id===activeAuthoringWork.id && authoringDurable.applied.has(id));
+  }
+  function ensureAuthoringSessionBase() {
+    var scope = getAuthoringSessionScope();
+    if (scope.durable) return Promise.resolve(true);
+    var lease = captureDocumentLease();
+    if (authoringBaseFlight && authoringBaseFlight.key===scope.key && authoringBaseFlight.revision===scope.revision)
+      return authoringBaseFlight.promise;
+    var pending = {key:scope.key,revision:scope.revision,promise:null};
+    authoringBaseFlight = pending;
+    pending.promise = Promise.resolve().then(function() {
+      if (isDocumentLeaseCurrent(lease,true)) return writeStoredDraft({authoringNow:true});
+    }).then(function() {
+      var current = getAuthoringSessionScope();
+      return isDocumentLeaseCurrent(lease,true) && current.key===scope.key && current.revision===scope.revision && current.durable;
+    }).catch(function(){ return false; }).finally(function() {
+      if (authoringBaseFlight===pending) authoringBaseFlight=null;
+    });
+    return pending.promise;
+  }
+  async function verifyAuthoringSessionHead() {
+    var id=state.currentProjectId, root=state.workbenchRoot, lease=captureDocumentLease();
+    var service=global.TM?.ProjectAssets, slot=draftSlotVersion, scope=getAuthoringSessionScope();
+    try {
+      if (!localDraftCurrent()) return false;
+      if (scrollView && slot && service?.read) {
+        var row=await service.read(DRAFT_AUTHORING_HEAD);
+        if (!row || row.slot!==slot || 'work:'+row.uid!==scope.key || !isDocumentLeaseCurrent(lease,true)) return false;
+      }
+      if (!id) return isDocumentLeaseCurrent(lease,true) && localDraftCurrent();
+      if (!root || !service?.read || !service.rootMeta) return false;
+      var saved=await service.read(id), actual=service.rootMeta(saved);
+      return !!saved && saved.id===id && state.currentProjectId===id && isDocumentLeaseCurrent(lease,true) &&
+        localDraftCurrent() && root.revision===actual.revision && (root.worldHash||null)===(actual.worldHash||null);
+    } catch (_) { return false; }
+  }
   function beginEditorDocument() {
     // 已确认换卷后不再把旧卷留在自动落盘的延时闭包，也不让旧写入排队覆盖新卷。
     draftWriteGeneration++;
@@ -2109,6 +2218,7 @@
     editorOpenSequence++;
     editorDocument = { id: editorDocumentPrefix + '-' + (++editorDocumentSequence) };
     editorRevision = 0;
+    restoreAuthoringWork(null, false);
   }
   function captureDocumentLease() {
     return { document: editorDocument, revision: editorRevision, scenario: state.scenario };
@@ -2123,7 +2233,7 @@
     state.historyCheckpoint = detachedBaseline || clone(state.scenario || {});
   }
 
-  function recordHistory(type, detail, changedRoot, atlasAfter) {
+  function recordHistory(type, detail, changedRoot, atlasAfter, applicationId) {
     // 单字段提交：只在已脱离 live 的历史快照之间共享未改分支。完整工作台仍可原地改 live，
     // 不会污染任一撤销点。绍宋的一次改字不应把 map + mapData 再复制三遍。
     var before = changedRoot ? state.historyCheckpoint : clone(state.historyCheckpoint || state.original || {});
@@ -2141,6 +2251,7 @@
       : stableString(before) !== stableString(after));
     if (changed) {
       editorRevision++;
+      bumpAuthoringWork();
       state.undoStack.unshift({
         id: uniqueId('edit'),
         type: type,
@@ -2160,6 +2271,12 @@
     state.dirty = changed || state.dirty;
     state.validationRan = false;
     pushHistoryLog(type, detail);
+    if (applicationId) {
+      activeAuthoringWork.applied.push({ id:applicationId, rev:activeAuthoringWork.revision });
+      activeAuthoringWork.applied=activeAuthoringWork.applied.slice(-128);
+      // 已明确点采纳：立即起真正的草稿事务；接受回执与正文进同一记录，不等打字的 450ms 定时器。
+      return writeStoredDraft({authoringNow:true});
+    }
     writeStoredDraft();
     if (typeof scrollView !== 'undefined' && scrollView) return;
     renderWorkspaceMeta();
@@ -2775,6 +2892,7 @@
         state.scenario = detachedDraft ? detachScenario(stored.scenario) : stored.scenario;
         state.original = isObject(stored.original) ? stored.original : clone(stored.scenario);
         state.currentProjectId = stored.currentProjectId || null;
+        restoreAuthoringWork(stored.authoringWork, true);
         state.workbenchRoot = clone(stored.workbenchRoot || null);
         state.documentOrigin = clone(stored.documentOrigin || null);
         state.history = stored.history || [];
@@ -11018,6 +11136,7 @@
 
   function restoreEditSnapshot(entry, scenario, label) {
     editorRevision++;
+    bumpAuthoringWork();
     if (scrollView && entry.changedRoot && entry.changedRoot.atlas) {
       state.scenario = global.TM.ScrollAtlasModel.copyFrom(state.scenario, scenario, entry.changedRoot.atlas);
     } else if (scrollView && Array.isArray(entry.changedRoot)) {
@@ -21477,6 +21596,7 @@
     if (options && options.scrollReceipt && pendingMatches() && !options.newCopy) return verifyLastScrollSave();
     var lease = captureDocumentLease();
     var snapshot = buildProjectSnapshot(label, options);
+    snapshot.authoringWork = options && options.newCopy ? freshAuthoringWork() : authoringWorkCopy();
     if (state.documentOrigin) {
       snapshot.documentOrigin = clone(state.documentOrigin);
       snapshot.source = state.documentOrigin.label || state.documentOrigin.kind;
@@ -21500,7 +21620,10 @@
     // 已提交的旧案卷快照留在库中，但迟到保存不能给新案卷改名、清 dirty 或换原始基线。
     if (!isDocumentLeaseCurrent(lease, true)) return options && options.scrollReceipt ? null : clone(snapshot);
     pendingScrollReceipt = null;
-    if (options && options.newCopy) beginEditorDocument();
+    if (options && options.newCopy) {
+      beginEditorDocument();
+      restoreAuthoringWork(snapshot.authoringWork, durable);
+    } else if (durable) confirmAuthoringWork(snapshot.authoringWork);
     state.currentProjectId = snapshot.id;
     state.workbenchRoot = clone(snapshot.workbenchRoot || null);
     // 撤销链仍引用当前脱离活动对象的地图。用回读正文严格核对后沿用该检查点，
@@ -21563,6 +21686,7 @@
     state.fieldNotes = clone(snapshot.fieldNotes || {});
     state.history = clone(snapshot.history || []);
     state.currentProjectId = snapshot.id;
+    restoreAuthoringWork(snapshot.authoringWork, true);
     state.workbenchRoot = clone(snapshot.workbenchRoot || null);
     state.documentOrigin = clone(snapshot.documentOrigin || null);
     state.dirty = false;
@@ -21705,7 +21829,15 @@
     if (!state.modules.length) state.modules = [{ id: 'scenarioOpening', title: '剧本总览', topLevelKeys: Object.keys(state.scenario || {}), topLevelCount: Object.keys(state.scenario || {}).length }];
   }
 
-  function commitScenarioEdit(parsed, label, lease, patch) {
+  function commitScenarioEdit(parsed, label, lease, patch, authoring) {
+    var applicationId = authoring && authoring.applicationId;
+    if (applicationId && (!validAuthoringToken(applicationId) || patch ||
+        !activeAuthoringWork || 'work:'+activeAuthoringWork.id !== authoring.workKey))
+      throw new Error('国师采纳回执与当前案卷不符，没有写入。');
+    if (applicationId && activeAuthoringWork.applied.some(function(r){return r.id===applicationId;})) {
+      var duplicate = new Error('这个国师改动已经应用过，不重复写入。');
+      duplicate.code = 'authoring-application-duplicate';throw duplicate;
+    }
     if (!isDocumentLeaseCurrent(lease, true)) {
       var stale = new Error('案卷或编辑状态已变化，未应用国师修改');
       stale.code = 'editor-document-changed';
@@ -21749,21 +21881,37 @@
     state.scenario = next;
     absorbOrphanScenarioKeys();
     ensureModulesPopulated();
-    recordHistory('国师编辑', label || '应用修改');
+    var receipt = recordHistory('国师编辑', label || '应用修改', null, null, applicationId);
     renderAll();
+    if (applicationId) return {ok:true,applicationId:applicationId,durable:Promise.resolve(receipt).then(function() {
+      return hasAuthoringApplication(applicationId);
+    }).catch(function(){return false;})};
     return { ok: true };
   }
 
-  async function commitWorkbenchDraft(parsed, label, lease, taskGuard) {
+  async function commitWorkbenchDraft(parsed, label, lease, taskGuard, authoring) {
     if(!state.currentProjectId || !isDocumentLeaseCurrent(lease,true)) throw new Error('案卷已变化，未提交地图操作包');
+    var applicationId=authoring&&authoring.applicationId, scope=getAuthoringSessionScope();
+    if(applicationId && (!validAuthoringToken(applicationId) || authoring.workKey!==scope.key ||
+       activeAuthoringWork.applied.some(function(row){return row.id===applicationId;})))
+      throw new Error('地图包采纳回执已存在或案卷身份有误，未提交。');
     var snapshot=buildProjectSnapshot(state.scenario.name||'当前案卷');
+    snapshot.authoringWork=authoringWorkCopy();snapshot.authoringWork.revision=authoringToken('rev-');
+    if(applicationId) {
+      snapshot.authoringWork.applied.push({id:applicationId,rev:snapshot.authoringWork.revision});
+      snapshot.authoringWork.applied=snapshot.authoringWork.applied.slice(-128);
+    }
     snapshot.scenario=clone(parsed);snapshot.workbenchRoot=clone(state.workbenchRoot||{revision:0,worldHash:null});
-    await putProjectBody(snapshot,Object.assign({},taskGuard||{},{guard:function(){return isDocumentLeaseCurrent(lease,true);}}));
+    await putProjectBody(snapshot,Object.assign({},taskGuard||{},applicationId?{operationId:applicationId}:{},
+      {guard:function(){return isDocumentLeaseCurrent(lease,true);}}));
     // IDB root is now durable; the synchronous owner below is the only live editor writer.
     try { commitScenarioEdit(parsed,label,lease); }
     catch(error) { state.workbenchRoot=clone(snapshot.workbenchRoot); throw new Error('案卷库已提交，但界面刷新失败，请重新载入案卷；不得重放操作：'+error.message); }
     state.workbenchRoot=clone(snapshot.workbenchRoot);state.original=clone(parsed);state.dirty=false;
-    writeStoredDraft();renderWorkspaceMeta();return{ok:true,revision:snapshot.workbenchRoot.revision,worldHash:snapshot.workbenchRoot.worldHash};
+    restoreAuthoringWork(snapshot.authoringWork,true);
+    writeStoredDraft({authoringNow:!!applicationId});renderWorkspaceMeta();
+    return {ok:true,revision:snapshot.workbenchRoot.revision,worldHash:snapshot.workbenchRoot.worldHash,
+      applicationId:applicationId||null,durable:!!applicationId&&hasAuthoringApplication(applicationId)};
   }
 
   function applyImportedScenario(parsed, label, opts) {
@@ -23252,12 +23400,17 @@
     bootstrapAiPromptControls();
     wireEvents();
     // 治 quota：localStorage 没草稿（大剧本可能存在 IndexedDB）时，先异步捞 IndexedDB 草稿再载入。
-    if (!readStoredDraft() && global.indexedDB) {
-      getDraftBody().then(function (idb) { idbDraftCache = idb || null; idbDraftActive = !!idb; finishInit(); })
-        .catch(function () { finishInit(); });
-    } else {
-      finishInit();
-    }
+    var local = readStoredDraft();
+    if (global.indexedDB && (!local || scrollView)) {
+      getDraftBody().then(async function (idb) {
+        idbDraftCache = idb || null; idbDraftActive = !!idb;
+        // 硬关闭可能发生在 IDB 提交后、清理先前 localStorage 之间。只有陈旧页与 IDB 的前置摘要
+        // 完全一致，才以正文+回执所在的 IDB 为准；不以时间猜测，也不覆盖不同页面的新稿。
+        preferAuthoringIdb = !!(local && idb && idb.scrollDraftVersion && idb.authoringWork &&
+          typeof idb.authoringPriorLocal === 'string' && idb.authoringPriorLocal === await authoringPriorLocalDigest(localDraftRaw));
+        finishInit();
+      }).catch(function () { finishInit(); });
+    } else finishInit();
   }
   function finishInit() {
     loadScenario();
@@ -23547,6 +23700,10 @@
     applyImportedScenario: applyImportedScenario,
     captureDocumentLease: captureDocumentLease,
     isDocumentLeaseCurrent: isDocumentLeaseCurrent,
+    getAuthoringSessionScope: getAuthoringSessionScope,
+    ensureAuthoringSessionBase: ensureAuthoringSessionBase,
+    verifyAuthoringSessionHead: verifyAuthoringSessionHead,
+    hasAuthoringApplication: hasAuthoringApplication,
     commitScenarioEdit: commitScenarioEdit,
     commitWorkbenchDraft: commitWorkbenchDraft,
     setRailCollapsed: setRailCollapsed,

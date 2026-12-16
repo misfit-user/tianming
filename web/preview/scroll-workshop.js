@@ -515,6 +515,23 @@
     r = Math.max(0, Math.min(r, records().length - 1));
     if (!groups()[t]) t = 0;
     render(restore);
+    if (!restore) recoverOfflineCounsel();
+  }
+  async function recoverOfflineCounsel(){
+    // 离线包起始仍不开放模型；只有此案卷有真实本机存续指针，才展示恢复的演练会话。
+    if(!offline||!rehearsal||!window.TM.AuthoringWorkSessions?.active)return;
+    const lease=adapter.captureLease(), scope=app.getAuthoringSessionScope?.();
+    if(!scope?.durable)return;
+    try{
+      const activeThread=await window.TM.AuthoringWorkSessions.active(scope.key);
+      if(!activeThread?.id||!active||busy||modal.open||pending||!folioDesk||deskTab!=='review'||
+           !adapter.isLeaseCurrent(lease)||app.getAuthoringSessionScope?.().key!==scope.key||adviserPage!=='task'||
+           ($('#instructions')?.value||'').trim())return;
+      adviserPage='full';
+      renderAI();
+    }catch(_){
+      // 会话存储不可读时，原有手工工坊、测试模式和保存导出仍可用。
+    }
   }
   // 专业表单仅有顶层字段和行号，无法表示诸如军务 / 初始军队 / 第 2 行的上下文。
   // 只交给正式适配器白名单路径，不传正文、材料、搜索词或待审稿；换卷时按本卷重新求值。
@@ -596,6 +613,9 @@
   adviserStyle.rel='stylesheet';
   adviserStyle.href='scroll-adviser.css?v=workshop-r11';
   root.append(adviserStyle);
+  const diffStyle=document.createElement('link');
+  diffStyle.rel='stylesheet';diffStyle.href='scroll-agent-diff.css?v=workshop-r12';
+  root.append(diffStyle);
   const telemetryStyle=document.createElement('link');
   telemetryStyle.rel='stylesheet';
   telemetryStyle.href='scroll-composer-telemetry.css?v=workshop-r11';

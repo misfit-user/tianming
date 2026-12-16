@@ -279,6 +279,79 @@
     for (const el of panel.querySelectorAll('.gs-short')) el.classList.remove('gs-short');
   }
 
+  // 审稿层只计算展示用差异。按字素匹配且保留原序，不按关键词给其他出现位置染色。
+  const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null;
+  const modifiers=/^[\p{Mark}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]$/u;
+  const regional=/^[\u{1F1E6}-\u{1F1FF}]$/u;
+  function graphemes(text) {
+    if(segmenter)return Array.from(segmenter.segment(text),part=>part.segment);
+    const result=[];
+    for(const ch of text){
+      const last=result.at(-1);
+      if(last && (modifiers.test(ch)||ch==='\u200d'||last.endsWith('\u200d')||
+        last==='\r'&&ch==='\n'||regional.test(ch)&&regional.test(last))) result[result.length-1]+=ch;
+      else result.push(ch);
+    }
+    return result;
+  }
+  function align(a,b,work,same,gap){
+    let start=0,endA=a.length,endB=b.length;
+    while(start<endA&&start<endB&&a[start]===b[start])start++;
+    while(endA>start&&endB>start&&a[endA-1]===b[endB-1]){endA--;endB--;}
+    if(start)same(a.slice(0,start).join(''));
+    const n=endA-start,m=endB-start,cols=m+1,cost=(n+1)*cols;
+    if(!n||!m){
+      if(n||m)gap(a.slice(start,endA),b.slice(start,endB),true);
+    }else if(cost>work.cells){
+      const aa=a.slice(start,endA),bb=b.slice(start,endB),seen=new Set(aa);
+      gap(aa,bb,!bb.some(x=>seen.has(x)));
+    }else{
+      work.cells-=cost;
+      const score=new Uint16Array(cost);
+      for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--){
+        const at=i*cols+j;
+        score[at]=a[start+i]===b[start+j]?score[at+cols+1]+1:Math.max(score[at+cols],score[at+1]);
+      }
+      let i=0,j=0,left=0,right=0;
+      while(i<n&&j<m){
+        if(a[start+i]===b[start+j]){
+          if(left<i||right<j)gap(a.slice(start+left,start+i),b.slice(start+right,start+j),true);
+          same(a[start+i]);left=++i;right=++j;
+        }else if(score[(i+1)*cols+j]>=score[i*cols+j+1])i++;
+        else j++;
+      }
+      if(left<n||right<m)gap(a.slice(start+left,endA),b.slice(start+right,endB),true);
+    }
+    if(endA<a.length)same(a.slice(endA).join(''));
+  }
+  function compareText(previous,next) {
+    const before=[],after=[];
+    const push=(runs,text,changed)=>{
+      if(!text)return;
+      if(runs.at(-1)?.changed===changed)runs.at(-1).text+=text;
+      else runs.push({text,changed});
+    };
+    const keep=t=>{push(before,t,false);push(after,t,false);};
+    const write=(a,b,change)=>{push(before,a,change);push(after,b,change);};
+    const budget={cells:400000}, lines={cells:100000};
+    let partial=false;
+    const rows=t=>t.match(/[^\r\n]*(?:\r\n|[\r\n])|[^\r\n]+$/g)||[];
+    function compare(a,b,allowLines) {
+      align(graphemes(a),graphemes(b),budget,keep,(left,right,exact)=>{
+        const x=left.join(''),y=right.join('');
+        if(exact){write(x,y,true);return;}
+        if(allowLines&&/[\r\n]/.test(x)&&/[\r\n]/.test(y)){
+          // 长段先找全同的行，再在各个间隔里找字素；超预算的间隔中绝不把共同文字猜成改动。
+          align(rows(x),rows(y),lines,keep,(aa,bb)=>compare(aa.join(''),bb.join(''),false));
+        }else{partial=true;write(x,y,false);}
+      });
+    }
+    if(previous===next)keep(previous);
+    else if(!previous||!next)write(previous,next,true);
+    else if(previous.length+next.length>32000){partial=true;write(previous,next,false);}
+    else compare(previous,next,true);
+    return {before,after,partial};
+  }
   // R10 审改台只是当前国师回执的一个视口；选择、关联、权限、应用和放弃仍委托给原生 UI。
   function tray({root,sheet,host,panel:getPanel,state,belongs,blocked}) {
     let surface,entry,active,shown,parts=[],selected='',raw=false,lastKey='',updateQueued=false;
@@ -365,10 +438,19 @@
       }
       return result;
     }
+    const textLimit=3600, ellipsis='\n…（可展开原值）';
+    const longText=v=>typeof v==='string'&&v.length>textLimit;
+    const excerpt=v=>{
+      if(segmenter){
+        const cut=segmenter.segment(v).containing(textLimit);
+        if(cut)return v.slice(0,cut.index);
+      }
+      return v.slice(0,textLimit).replace(/[\uD800-\uDBFF]$/,'');
+    };
     function shownValue(v,expand) {
       if(typeof v==='undefined')return '（原无此项）';
       if(v===null)return '（空值）';
-      if(typeof v==='string') return v===''?'（空白）':(!expand&&v.length>3600?v.slice(0,3600)+'\n…（可展开原值）':v);
+      if(typeof v==='string') return v===''?'（空白）':(!expand&&longText(v)?excerpt(v)+ellipsis:v);
       if(typeof v!=='object')return String(v);
       if(!expand) {
         const keys=Object.keys(v);
@@ -385,21 +467,64 @@
       // JSON 是同一已经存在的前/后值；详览处理真实值，不再请求模型也不变更草稿。
       try{return JSON.stringify(v,null,2);}catch(_){return '这一项无法显示为文本，请使用专业审阅。';}
     }
-    function valueRows(piece,head,side) {
-      const section=make('article','r10ReviewCol '+(side==='before'?'r10Before':'r10After'));
-      section.append(make('h4','',head));
-      for(const d of piece.ds) {
+    function describeDifference(d) {
+      const display={before:shownValue(d.before,raw),after:shownValue(d.after,raw)};
+      if(!raw && [d.before,d.after].some(v=>v&&typeof v==='object'))
+        return {d,display,hint:'当前仅显示结构摘要；展开原值可核对实际改动。'};
+      const actual=side=>{
+        const value=d[side];
+        if(typeof value==='string')return value;
+        return value===undefined||value===null?'':display[side];
+      };
+      const diff=compareText(actual('before'),actual('after'));
+      let shortened=false;
+      for(const side of ['before','after']){
+        if(raw||!longText(d[side]))continue;
+        shortened=true;
+        let remaining=display[side].length-ellipsis.length;
+        const visible=[];
+        for(const run of diff[side]){
+          if(remaining<=0)break;
+          const text=run.text.slice(0,remaining);
+          visible.push({text,changed:run.changed});remaining-=text.length;
+        }
+        visible.push({text:ellipsis,changed:false});diff[side]=visible;
+      }
+      const notice=diff.partial?'文本过长或差异过多，无法可靠定位的部分不加标记。':
+        shortened?'仅显示长文本开头；展开原值可核对其余正文。':'';
+      return {d,display,diff,hint:notice};
+    }
+    function valueRows(piece,comparisons,head,side) {
+      const removed=side==='before';
+      const section=make('article','r10ReviewCol '+(removed?'r10Before':'r10After'));
+      const heading=make('h4','r12ReviewDiffHeading',head);
+      const key=removed?'− 删去／替换前':'＋ 新增／替换后';
+      const legend=make('span','r12ReviewDiffKey',key);
+      legend.dataset.diff=removed?'removed':'added';
+      heading.append(legend);section.append(heading);
+      for(let i=0;i<comparisons.length;i++) {
+        const {d,display,diff}=comparisons[i];
         if(piece.ds.length>1)section.append(make('small','',String(d.path).split('.').at(-1)));
-        const display=shownValue(d[side],raw), pre=make('pre','',display);
-        if(d.type==='changed' && typeof d.before==='string' && typeof d.after==='string' &&
-            d.before.length<=3600 && d.after.length<=3600 && display===d[side]){
-          const old=[...d.before],next=[...d.after],current=side==='before'?old:next;
-          let start=0,end=0;
-          while(start<old.length&&start<next.length&&old[start]===next[start])start++;
-          while(end<old.length-start&&end<next.length-start&&old[old.length-1-end]===next[next.length-1-end])end++;
-          const changed=current.slice(start,current.length-end).join('');
-          if(changed)pre.replaceChildren(document.createTextNode(current.slice(0,start).join('')),
-            make('mark','r10ReviewMark',changed),document.createTextNode(end?current.slice(-end).join(''):''));
+        const pre=make('pre','',display[side]),runs=diff?.[side];
+        if(runs?.some(r=>r.changed) && runs.map(r=>r.text).join('')===display[side]) {
+          const ink=document.createDocumentFragment(),changed=[];
+          for(const run of runs){
+            if(run.changed){
+              const mark=make('mark','r10ReviewMark',run.text);
+              mark.dataset.diff=removed?'removed':'added';mark.title=key;
+              ink.append(mark);changed.push(run.text);
+            }else ink.append(document.createTextNode(run.text));
+          }
+          pre.replaceChildren(ink);
+          // 标记仍是可复制的原值；额外文字不混入正文，供读屏者核对具体增删。
+          const short=changed.slice(0,12).map(t=>t.trim()?
+            (t.length>128?Array.from(t).slice(0,104).join('')+'…':t):'空白或换行');
+          const more=changed.length>short.length?'（其余见正文）':'';
+          const label=make('span','r12ReviewDiffReadout',key+' '+changed.length+' 处：'+short.join('；')+more);
+          label.id='r12-review-'+side+'-'+i;
+          pre.setAttribute('aria-describedby',label.id);
+          section.append(label);
+          if(changed.every(t=>!t.trim()))section.append(make('small','r12ReviewDiffWhitespace',key+'：空白或换行'));
         }
         section.append(pre);
       }
@@ -422,14 +547,16 @@
         single.append(check,document.createTextNode('采纳此项'));
         title.append(single);
       }
-      if(piece.ds.some(d=>[d.before,d.after].some(v=>v&&typeof v==='object'||typeof v==='string'&&v.length>3600))){
+      if(piece.ds.some(d=>[d.before,d.after].some(v=>v&&typeof v==='object'||longText(v)))){
         const b=make('button','r10ReviewRaw',raw?'收起原值':'展开原值');b.type='button';b.setAttribute('aria-expanded',String(raw));
         b.onclick=()=>{raw=!raw;details();surface.querySelector('.r10ReviewRaw')?.focus({preventScroll:true});};
         title.append(b);
       }
-      const pair=make('div','r10ReviewPair');
-      pair.append(valueRows(piece,'原稿','before'),valueRows(piece,'拟稿','after'));
-      values.replaceChildren(title,...(piece.warning?[make('p','r10ReviewWarn',piece.warning)]:[]),pair);
+      const pair=make('div','r10ReviewPair'),comparisons=piece.ds.map(describeDifference);
+      const hints=[...new Set(comparisons.map(row=>row.hint).filter(Boolean))];
+      pair.append(valueRows(piece,comparisons,'原稿','before'),valueRows(piece,comparisons,'拟稿','after'));
+      values.replaceChildren(title,...(piece.warning?[make('p','r10ReviewWarn',piece.warning)]:[]),
+        ...hints.map(hint=>make('p','r12ReviewDiffNotice',hint)),pair);
       for(const button of surface.querySelectorAll('.r10ReviewInspect')){
         if(button.dataset.r10Key===selected)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
       }
@@ -508,5 +635,5 @@
     }
     return {sync,close,isOpen:()=>!!active,owns:event=>!!active&&event.composedPath?.().includes(surface)};
   }
-  global.TM.ScrollAgentReview={validate,check,annotate,contents,release,tray};
+  global.TM.ScrollAgentReview={validate,check,annotate,contents,release,tray,compareText};
 })(window);

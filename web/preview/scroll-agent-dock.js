@@ -239,6 +239,7 @@
       panel.toggleAttribute('data-in-progress',!!ui?.running);
       panel.toggleAttribute('data-has-result',!!ui?._reply || !!ui?.draft);
       if (desktopControls()) {
+        panel.dataset.r12Permission=api().permMode?.()||'review';
         const {model,perm,worldkind}=ui.els;
         const modelLabel=model?.querySelector('.mc-tx')?.textContent?.trim(), mode=perm?.textContent?.trim();
         if (modelLabel) model.setAttribute('aria-label','连接与模型：'+modelLabel);
@@ -305,6 +306,10 @@
         save.title=pendingDraft(ui)?'先应用或放弃拟稿，再保存正文。':'保存当前案卷';
       }
     }
+    // 恢复检验异步结束后，运行态和审稿资格可能都变了，但没有新增消息节点。
+    function workSessionChanged() {
+      if (mounted()) mark();
+    }
     function click(event) {
       const link=event.target.closest('.tm-aa-diff-jump,.je-entity-ref,[data-reveal-path]');
       if (desktopControls() && event.target.closest('.sh-tab') && state()?._sheetKind==='settings') {
@@ -364,6 +369,7 @@
         observer.observe(state().els.perm,{childList:true});
         observer.observe(state().els.worldkind,{attributes:true,attributeFilter:['class'],subtree:true});
         panel.addEventListener('input',mark);
+        document.addEventListener('tm-aa-worksession-state',workSessionChanged);
       }
       const adviser=root.querySelector('#adviser');
       if (desktopControls() && originalTheme===null && panel.getAttribute('data-theme')==='dark' && !savedTheme()) {
@@ -425,16 +431,20 @@
     function documentChanged() {
       reviewTray.close(false);
       if (!panel) return;
-      const ui=state();
-      // 只有已明确放弃上卷输入或保存并继续后，才会实际换卷。附件不得跟随新会话。
-      if (ui?.els?.req?.value) {
-        ui.els.req.value='';
-        ui.els.req.dispatchEvent(new Event('input',{bubbles:true}));
-      }
-      for (const selector of ['img','file']) {
-        const buttons=[...ui.els.attach.querySelectorAll('.att-x[data-k="'+selector+'"]')];
-        for (let i=buttons.length-1;i>=0;i--)
-          ui.els.attach.querySelector('.att-x[data-k="'+selector+'"][data-i="'+i+'"]')?.click();
+      // 原生会话先隔离案卷，再按安全检查点保存旧消息和附件；不要从新卷模拟输入事件。
+      const service=api();
+      if (typeof service?.documentChanged==='function') service.documentChanged();
+      else {
+        const ui=state();
+        if (ui?.els?.req?.value) {
+          ui.els.req.value='';
+          ui.els.req.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+        for (const selector of ['img','file']) {
+          const buttons=[...ui.els.attach.querySelectorAll('.att-x[data-k="'+selector+'"]')];
+          for (let i=buttons.length-1;i>=0;i--)
+            ui.els.attach.querySelector('.att-x[data-k="'+selector+'"][data-i="'+i+'"]')?.click();
+        }
       }
       queued=carry=null;composing=false;mark();
     }
@@ -454,6 +464,7 @@
       panel.removeEventListener('click',beforeClick,true);
       panel.removeEventListener('click',click);
       panel.removeEventListener('input',mark);
+      document.removeEventListener('tm-aa-worksession-state',workSessionChanged);
       reviewTray.sync(false);
       global.TM.FolioLayout?.release(panel);
       for (const k of ['slot','data-r10-stale','data-r10-dock','data-tools','data-in-progress','data-has-result','data-review-only']) panel.removeAttribute(k);

@@ -1,0 +1,37 @@
+/* 审阅改动：只给实际删改文字铺一层半透明衬色，前后正文的底纸和墨色相同。 */
+#r10-review{
+  --r12-review-removed:#c54b4336;
+  --r12-review-added:#5089393a;
+}
+#r10-review .r10ReviewCol.r10After{
+  background:#f5f0e6;border-color:var(--rev-line);
+}
+#r10-review .r12ReviewDiffHeading,
+#r10-review .r10ReviewCol.r10Before h4,
+#r10-review .r10ReviewCol.r10After h4{
+  display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;color:var(--rev-soft);
+}
+#r10-review .r12ReviewDiffKey{
+  display:inline-flex;align-items:center;gap:4px;font-weight:500;font-size:11px;
+}
+#r10-review .r12ReviewDiffKey::before{
+  content:'';display:inline-block;width:.72em;height:.66em;border-radius:2px;flex:none;
+}
+#r10-review .r12ReviewDiffKey[data-diff=removed]::before,
+#r10-review .r10ReviewCol mark[data-diff=removed]{background:var(--r12-review-removed);}
+#r10-review .r12ReviewDiffKey[data-diff=added]::before,
+#r10-review .r10ReviewCol mark[data-diff=added]{background:var(--r12-review-added);}
+#r10-review .r10ReviewCol pre mark.r10ReviewMark[data-diff]{
+  color:inherit;font:inherit;border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone;
+}
+#r10-review .r12ReviewDiffNotice{margin:2px 0 6px;color:var(--rev-soft);font-size:11px;}
+#r10-review .r12ReviewDiffReadout{
+  position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap;user-select:none;
+}
+@media(forced-colors:active){
+  #r10-review .r10ReviewCol mark[data-diff],
+  #r10-review .r12ReviewDiffKey::before{background:transparent;outline:1px solid currentColor;outline-offset:-1px;}
+  #r10-review .r10ReviewCol mark[data-diff=removed],
+  #r10-review .r12ReviewDiffKey[data-diff=removed]::before{outline-style:dashed;}
+}

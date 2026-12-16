@@ -578,7 +578,7 @@
       note: '已放入国师草稿；共审等待批准，放行在完成后走同一原子提交口',
     };
   }
-  async function commitDraft(scenario, owner) {
+  async function commitDraft(scenario, owner, application) {
     var a = app(),
       marker = scenario.authoringWorkbench;
     if (!marker || marker.projectId !== a.state.currentProjectId)
@@ -613,7 +613,9 @@
     var m = await mapInput(clean, ctx),
       checked = await checks(clean, ctx, {});
     if (!checked.ok) fail('workbench-commit-check', '候选整包未通过几何、引用和开局契约，未提交');
-    var committed = await a.commitWorkbenchDraft(clean, '应用国师地图操作包', lease, taskGuard);
+    var id=application&&application.authoringApplicationId;
+    var committed = await a.commitWorkbenchDraft(clean, '应用国师地图操作包', lease, taskGuard,
+      id&&a.getAuthoringSessionScope?{applicationId:id,workKey:a.getAuthoringSessionScope().key}:null);
     if (marker.taskId && commitTask && ['running', 'awaitingApproval'].indexOf(commitTask.status) >= 0) {
       try {
         await assets().taskChange(marker.projectId, marker.taskId, 'completed', { userApproved: true });

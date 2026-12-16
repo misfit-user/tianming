@@ -1,0 +1,77 @@
+/* R12: 书卷仍只管构图；会话显示真实消息与工具回执，不把历史换成摘要卡。 */
+html[data-tm-scroll]:not([data-tm-offline]) #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty:not([style*="display: none"]):not([style*="display:none"]){
+  display:flex!important;justify-content:flex-start;align-items:flex-start;text-align:left;
+  padding:clamp(22px,5vh,50px) 15px 14px;gap:7px;max-width:none;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty::after{content:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty .emp-seal{
+  width:33px;height:33px;border-radius:4px;font-size:21px;
+  color:#fff5e8;background:#965749;box-shadow:none;rotate:0;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty .emp-title{
+  font:670 22px/1.38 "Songti SC","Noto Serif CJK SC",SimSun,serif;
+  letter-spacing:.045em;color:var(--tx);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty .emp-sub{
+  font-size:12px;line-height:1.7;color:var(--tx3);text-align:left;max-width:27em;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty .emp-chips{
+  justify-content:flex-start;gap:5px 7px;margin-top:5px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty .emp-chip{
+  min-height:29px;max-width:100%;padding:4px 7px;font-size:11.5px;border-radius:3px;
+  color:var(--tx2);background:transparent;box-shadow:none;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-empty .emp-chip:hover{
+  color:var(--tx);background:var(--bg2);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock]:not([data-goal],[data-r10-stale]) .r10GoalFocus{display:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock]:not([data-goal],[data-clarify],[data-in-progress],[data-fl-phase="error"]) .flDecisionHead{display:none;}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist{
+  gap:8px;padding-block:2px 9px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist :is(.tm-aa-msg-user,.tm-aa-msg-ai,.tm-aa-reply){
+  box-shadow:none;border-radius:0;background:transparent;color:var(--tx);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist .tm-aa-msg-user{
+  border:0;border-block-end:1px solid var(--line);padding:8px 4px 9px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist .tm-aa-reply{
+  border:0;padding:8px 4px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist :is(.tm-aa-archive-process,.tm-aa-archive-stream,.tm-aa-archive-attachment){
+  margin:0 5px;padding:1px 6px;border-inline-start:1px solid var(--line2);color:var(--tx3);
+  font:520 11.5px/1.6 system-ui,sans-serif;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist details > summary{
+  cursor:pointer;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist pre{
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;margin:5px 0;color:var(--tx2);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-loglist .tm-aa-archive-assistant .tm-aa-summary{
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+/* 当前模块与作用域提示是一个独立于输入框的真实原生条，固定按钮沿用原案件处理器。 */
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-composer #tm-aa-ctx:not([hidden]){
+  display:flex;width:100%;min-height:29px;gap:5px;align-items:center;margin:0 0 6px;padding:2px 6px;
+  color:var(--tx2);background:var(--bg2);border:1px solid var(--line);border-radius:3px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-ctx .tm-aa-ctx-txt{
+  min-width:0;flex:1 1 auto;font:525 11.5px/1.5 system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx2);
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] #tm-aa-ctx .tm-aa-ctx-pin{
+  flex:none;white-space:nowrap;margin-left:auto;min-width:31px;padding:2px 4px;border-radius:3px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-r12-permission="auto"] #tm-aa-perm{
+  color:#873c2d!important;background:#f1d7cc!important;border-color:#b77d6c!important;box-shadow:inset 0 0 0 1px #a85b49!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock][data-r12-permission="plan"] #tm-aa-perm{
+  color:#514349!important;background:#e8e0e6!important;border-style:dashed!important;border-color:#80727f!important;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock] .tm-aa-work-session-status:not([hidden]){
+  flex:none;font:525 11px/1.5 system-ui,sans-serif;color:var(--tx3);padding:1px 7px 4px;
+}
+#tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][data-r10-dock]:is([data-work-session-status="conflict"],[data-work-session-status="unavailable"]) .tm-aa-work-session-status{
+  color:var(--r9-red);padding:6px 7px;border-block-start:1px solid var(--line2);
+}

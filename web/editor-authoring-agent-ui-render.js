@@ -413,7 +413,7 @@
     return '<div class="ch-ent' + (allRej ? ' rejected' : '') + '" data-ent="' + esc(e.key) + '">' + _togHtml(idxs) + '<div class="ch-main">' + head + body + '</div></div>';
   }
   // UI·X · 每条改动可单独采纳/不要；renderDiff 存 diffs+unc 并重置拒绝集，_paintDiff 负责画。
-  function renderDiff(diffs, uncertainties) {
+  function renderDiff(diffs, uncertainties, rejected) {
     if (!ui.els) return;
     ui.els.diffSec.style.display = ''; ui.els.diff.style.display = '';
     ui._lastDiffs = diffs || [];
@@ -421,7 +421,11 @@
     ui._diffFilter = 'all';
     if (!ui._diffRejected) ui._diffRejected = new Set();
     ui._diffRejected.clear();   // 新一批 diff 默认全采纳
-    (ui._lastDiffs).forEach(function(d, i) { d.__idx = i; });   // 稳定下标
+    var rejects = new Set((rejected || []).map(function (pair) { return JSON.stringify(pair); }));
+    (ui._lastDiffs).forEach(function(d, i) {
+      d.__idx = i;
+      if (rejects.has(JSON.stringify([d.type, d.path]))) ui._diffRejected.add(i);
+    });   // 稳定下标
     _paintDiff();
     ui.els.diff.onclick = function(ev) {   // 委托（每次重渲覆盖·不叠加）
       var t = ev.target;
@@ -501,6 +505,9 @@
     var anyRej = idxs.some(function(i) { return ui._diffRejected.has(i); });
     // 有不要的→这几处全部采纳；全采纳→全部不要
     idxs.forEach(function(i) { if (anyRej) ui._diffRejected.delete(i); else ui._diffRejected.add(i); });
+    if (typeof __aaU.workSessionDecision === 'function') __aaU.workSessionDecision({
+      selected: anyRej, paths: (ui._lastDiffs || []).filter(function (d) { return idxs.indexOf(d.__idx) >= 0; }).map(function (d) { return d.path; })
+    });
     _paintDiff();
   }
   // 上一轮还没应用的改动并入下一轮：老卡收成一行

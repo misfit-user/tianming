@@ -2638,6 +2638,42 @@
     return entry.state;
   }
   function canResume(handle, draft) { try { return !!_readResume(handle, handle && handle.kind, draft, false); } catch (_) { return false; } }
+  // Portable work-session checkpoints are a local continuation of model state,
+  // not tool callbacks/configuration/authorization. Recreate a fresh, one-use
+  // handle only after the UI has revalidated the actual document and permissions.
+  function exportWorkCheckpoint(handle, draft) {
+    if (!canResume(handle, draft)) return null;
+    function encode(value) {
+      var entry = value && typeof value === 'object' && _resumeEntries.get(value);
+      if (entry) {
+        if (!canResume(value, draft)) return null;
+        return { _workHandle: 1, kind: entry.kind, state: encode(entry.state) };
+      }
+      if (Array.isArray(value)) return value.map(encode);
+      if (!value || typeof value !== 'object') return value;
+      var out = Object.create(null);
+      Object.keys(value).forEach(function (k) {
+        if (!(k === 'draft' && value[k] === draft) && k !== 'cfg' && k !== 'cfg2' && typeof value[k] !== 'function') out[k] = encode(value[k]);
+      });
+      return out;
+    }
+    return { version: 1, fingerprint: _fpOf(draft), payload: encode(handle) };
+  }
+  function restoreWorkCheckpoint(saved, draft) {
+    if (!saved || saved.version !== 1 || saved.fingerprint !== _fpOf(draft)) return null;
+    function decode(value, depth) {
+      if (depth > 80) throw new Error('会话检查点结构过深');
+      if (Array.isArray(value)) return value.map(function (v) { return decode(v, depth + 1); });
+      if (!value || typeof value !== 'object') return value;
+      var out = Object.create(null);
+      Object.keys(value).forEach(function (k) { if (k !== '__proto__') out[k] = decode(value[k], depth + 1); });
+      if (value._workHandle !== 1) return out;
+      if (!/^(loop|orchestrated|critics)$/.test(value.kind) || !value.state || typeof value.state !== 'object') throw new Error('会话检查点格式未知');
+      if (value.kind === 'loop' && (!Array.isArray(value.state.conversation) || !Array.isArray(value.state.sideEffects) || !/^(edit|plan|review|qa|explain)$/.test(value.state.mode))) throw new Error('会话检查点不完整');
+      return _makeResume(value.kind, draft, out.state);
+    }
+    return decode(saved.payload, 0);
+  }
   function _writeTargets(name, input) {
     input = input || {};
     var workbenchTargets = _WORKBENCH && typeof _WORKBENCH.writeTargets === 'function' ? _WORKBENCH.writeTargets(name, input) : null;
@@ -4002,7 +4038,10 @@
       } });
       delete tracked._composerForeground;
       if(opts.workbenchTask&&control.workbench){tracked.beforeRequest=function(info){return _WORKBENCH.reserveCall(control.workbench,info.bodyBytes);};}
-      return Promise.resolve().then(function(){return actualCaller(conv,offered,tracked);}).then(function(r){if(!responses){metrics.responses++;addUsage(r && r.usage);}return r;}).finally(function(){
+      return workBoundary('request', { requestId: requestId, iteration: iterations, mode: runMode }).then(function(){
+        if (control.aborted) { var stopped = new Error('任务已停止'); stopped.aborted = true; throw stopped; }
+        return actualCaller(conv,offered,tracked);
+      }).then(function(r){if(!responses){metrics.responses++;addUsage(r && r.usage);}return r;}).finally(function(){
         metrics.requestElapsedMs+=Date.now()-began;
         if (typeof tracked.onDelta === 'function') { try { tracked.onDelta({ kind: 'done' }); } catch (_) {} }   // 这一问收完：界面上旁听的半截可以收起
       });
@@ -4270,6 +4309,9 @@
         gateBaseline: _agentClone(_gateBaseline), rosterBase: _agentClone(_rosterBase), qualityGateOn: qualityGateOn, blockingChecks: blockingChecks.slice(), selectedTools:tools.map(function(t){return t.name;}), metrics:Object.assign({},metrics), textToolFallback: textToolFallback, explicitStream: explicitStream, provenToolFormat: provenToolFormat, outputMaxTok: _curMaxTok, apiDiagnostics: _agentClone(apiDiagnostics) });
     }
 
+    function workBoundary(type, data) {
+      return typeof opts.onWorkSessionBoundary === 'function' ? Promise.resolve(opts.onWorkSessionBoundary(type, data)) : Promise.resolve();
+    }
     function record(name, input, result, durationMs) {
       transcript.push({ name: name, input: input, result: result, durationMs: durationMs });
       if (typeof opts.onStep === 'function') {
@@ -4369,7 +4411,8 @@
           function _executeOneCall(c) {
             var _t0 = Date.now();
             var _diagGroups = [], _diagBefore = null;
-            return Promise.resolve().then(function () {
+            return workBoundary('tool-start', { id: c.id, name: c.name, input: c.input, iteration: iterations }).then(function () {
+              if (control.aborted) return { ok: false, aborted: true, reason: '玩家已停止' };
               var modeDeny = toolExecutionDenied(c.name, issuedTools);
               if (modeDeny) return { ok: false, errorCode: 'tool-not-authorized', reason: modeDeny };
               if (c.name === 'requestTools') {
@@ -4566,7 +4609,9 @@
               if (c.name === 'remonstrate' && result && result.remonstrate) { _remonstrateResult = { concern: result.concern, severity: result.severity, suggestion: result.suggestion }; finishAccepted = true; }
               var _contentTxt = _resultToText(result);
               if (_newDiags.length) _contentTxt += '\n<系统诊断>本次写入新引入以下问题，请在下轮优先修复：\n- ' + _newDiags.join('\n- ') + '\n</系统诊断>';
-              return { call: c, result: result, content: _contentTxt, durationMs: _durMs };
+              var output = { call: c, result: result, content: _contentTxt, durationMs: _durMs };
+              return workBoundary('tool', { id: c.id, name: c.name, input: c.input, result: result, durationMs: _durMs, iteration: iterations,
+                todos: control.todoState.list, sideEffects: control.sideEffects }).then(function () { return output; });
             });
           }
 
@@ -4668,7 +4713,7 @@
               control._checkpointing=true;
               return _WORKBENCH.checkpoint(control.workbench,{draft:draft,todos:control.todoState.list,receipts:control.toolReceipts.slice(-12),conversation:_agentClone(conversation)}).then(function(){control._checkpointing=false;return _afterRound();});
             }
-            return _afterRound();
+            return workBoundary('checkpoint', { handle: typeof opts.onWorkSessionBoundary === 'function' && !finishAccepted ? checkpoint() : null, todos: control.todoState.list, context: conversation }).then(_afterRound);
             function _afterRound(){
             if (finishAccepted) { finished = !finishOutcome; stopReason = finishOutcome || (_clarifyResult ? 'needsClarification' : (_remonstrateResult ? 'needsConfirmation' : (_explainResult ? 'explained' : (_qaResult ? 'answered' : (_reviewResult ? 'reviewed' : (_planResult ? 'planned' : 'finish')))))); return; }
             if (finishAttempts >= maxFinishAttempts) { stopReason = 'finishBlocked'; return; }
@@ -4788,6 +4833,14 @@
     if (state.goal && (!goals || !goals.check)) throw Error('未载入目标核验器，未执行');
     var followUp = userRequest !== state.request ? ('\n【玩家补充指示】' + userRequest) : '';
     var notify = function(p) { if (typeof opts.onSubtask === 'function') { try { opts.onSubtask(p); } catch (e) {} } };
+    function durablePipeline(last) {
+      if (typeof opts.onWorkSessionBoundary !== 'function') return Promise.resolve();
+      return Promise.resolve(opts.onWorkSessionBoundary('pipeline-checkpoint', {
+        handle: _makeResume('orchestrated', draft, state), todos: last && last.todos,
+        context: last && last.conversation,
+        goal: state.goal ? { index: state.index, steps: (state.steps || []).slice(), decision: state.decision || null, checks: goals.check(draft,state.goal,state.decision) } : null
+      }));
+    }
     function parts() { return [state.plan].concat(state.subResults.map(function(s) { return s.result; }), state.pending ? [state.pending] : []); }
     function wrap(done, last) {
       var steps = state.steps || [], summary = '已分解为 ' + steps.length + ' 个子任务，完成 ' + state.index + ' 个' + (done ? '' : '（流程未完成）');
@@ -4861,10 +4914,10 @@
           state.pending = r;
           if (!_editFinished(r)) return wrap(false, r);
           state.subResults.push({ task: task, result: r }); state.index++; state.pending = null;
-          return next();
+          return durablePipeline(r).then(next);
         }, function(e) { return fail(e, 'subtask'); });
       }
-      return next();
+      return durablePipeline(state.plan).then(next);
     });
   }
 
@@ -4928,6 +4981,12 @@
         .then(function(r) { state[key] = r; return r; }, function(e) { state[key] = e.partial || null; throw e; });
     }
     function fail(error) { error.partial = wrap(false, error.partial); throw error; }
+    function durablePipeline(last) {
+      if (typeof opts.onWorkSessionBoundary !== 'function') return Promise.resolve();
+      return Promise.resolve(opts.onWorkSessionBoundary('pipeline-checkpoint', {
+        handle: _makeResume('critics', draft, state), todos: last && last.todos, context: last && last.conversation
+      }));
+    }
     // 1 · 国师拟稿（作者模式）
     notify({ phase: 'draft' });
     return runStage('author', state.request).then(function (authorRes) {
@@ -4946,10 +5005,10 @@
       var _c2 = opts.cfg2 || _secondaryCfg();   // S3 · 两官审阅=杂活·配了次要模型就分工给它(省主模型钱)
       // 两个在途评审都落定后才交还UI，防止一个失败、另一个仍写回旧回调。
       var reviewErrors = [];
-      return Promise.all([
+      return durablePipeline(authorRes).then(function () { return Promise.all([
         runStage('history', histReq, _c2 ? { reviewOnly: true, reviewFocus: 'history', cfg: _c2 } : { reviewOnly: true, reviewFocus: 'history' }),
         runStage('balance', state.request, _c2 ? { reviewOnly: true, reviewFocus: 'balance', cfg: _c2 } : { reviewOnly: true, reviewFocus: 'balance' })
-      ].map(function(p) { return p.catch(function(e) { reviewErrors.push(e); return null; }); })).then(function (revs) {
+      ].map(function(p) { return p.catch(function(e) { reviewErrors.push(e); return null; }); })); }).then(function (revs) {
         if (reviewErrors.length) return fail(reviewErrors[0]);
         var histR = revs[0], balR = revs[1];
         steps.push({ role: '史官·史实审', result: histR });
@@ -4968,7 +5027,7 @@
         var reviseReq = '【三堂会审·修订】史官与谏官对你的拟稿提了以下意见，请逐条复核并修订当前剧本：采纳合理的；某条你判断不该改可以保留，但要在 finish 说明里言之有据。\n\n'
           + _formatCritiques(histR.review, balR.review)
           + '\n\n（原始需求："' + state.request + '"）';
-        return runStage('revision', reviseReq).then(function (revRes) {
+        return durablePipeline(authorRes).then(function () { return runStage('revision', reviseReq); }).then(function (revRes) {
           steps.push({ role: '国师·修订', result: revRes });
           return wrap(_editFinished(revRes), revRes, { findings: findings, summary: '三堂会审：拟稿 → 史官查史(' + hf.length + '条)+谏官批平衡(' + bf.length + '条) → ' + (_editFinished(revRes) ? '修订完成' : '修订未完成') });
         });
@@ -5257,12 +5316,14 @@
           return parts.join('，');
         } catch (e) { return ''; }
       },
-      commit: function(draft, lease) {
+      commit: function(draft, lease, options) {
         var a = app();
         if (!a || typeof a.commitScenarioEdit !== 'function' || typeof a.captureDocumentLease !== 'function') {
           throw new Error('编辑器缺少安全案卷编辑协议，请刷新页面后重试（未回退到导入覆盖）');
         }
-        return a.commitScenarioEdit(draft, '应用国师修改', lease || a.captureDocumentLease());
+        var id = options && options.authoringApplicationId;
+        return a.commitScenarioEdit(draft, '应用国师修改', lease || a.captureDocumentLease(), null,
+          id && typeof a.getAuthoringSessionScope === 'function' ? {applicationId:id,workKey:a.getAuthoringSessionScope().key} : null);
       }
     };
   }
@@ -5323,7 +5384,7 @@
     commitSideEffects: commitSideEffects,
     testConnection: testConnection,
     abort: abort,
-    canResume: canResume,
+    canResume: canResume, exportWorkCheckpoint: exportWorkCheckpoint, restoreWorkCheckpoint: restoreWorkCheckpoint,
     steer: steer,   // 刀G9 · 运行中插话(排队·下一轮注入·无活跃运行返回 false)
     estimateRun: estimateRun, estimateRetainedConversation: estimateRetainedConversation, defaultContextBudget: DEFAULT_AUTHORING_CONTEXT_BUDGET,
     AGENT_TOOLS: AGENT_TOOLS,

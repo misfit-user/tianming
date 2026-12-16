@@ -3,7 +3,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { juan } from '../kit/index.js';
 
-export function openRehearsalTurn(game,refresh=()=>{},openCustody){
+export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicRecord){
   const port=game.refereeTrial;
   if(!port?.isWorld())return false;
   const prep=port.request();
@@ -34,7 +34,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
       h('button',{type:'button',onclick:()=>{
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('recheck');
-        openRehearsalTurn(game,refresh,openCustody);
+        openRehearsalTurn(game,refresh,openCustody,openPublicRecord);
       }},'重新核对')):null,
     prep.custodyReview===true?h('div',
       h('p','有你可处置的到期原案暂不能复核。可先去「政 → 裁判接管待办」查看；这里不自动撤案或代办。'),
@@ -42,12 +42,15 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,progressNote,waitingNote,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,progressNote,waitingNote,findRecord,renderLink,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
-  const onCommitted=()=>{
+  const onCommitted=(_turn,locate)=>{
+    if(invalidated)return;
     settledOnDisk=true;
-    if(!invalidated&&waitingNote&&report&&!report.closing)waitingNote.textContent=acknowledged;
+    findRecord=typeof locate==='function'?locate:null;
+    if(waitingNote&&report&&!report.closing)waitingNote.textContent=acknowledged;
+    renderLink?.();
   };
   const onRestored=kind=>{
     restoredText={
@@ -98,11 +101,28 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
       if(text){
         const note=h('p',text);
         if(r.state==='unconfirmed'&&!settledOnDisk&&!restoredText)waitingNote=note;
-        report=juan({title:'预演回报',content:note,onClosing:()=>{
-          waitingNote=null;
-          replaceChildren(note);
+        const response=h('div',note);
+        let linked=false;
+        renderLink=()=>{
+          if(linked||invalidated||!settledOnDisk||!report||report.closing||typeof openPublicRecord!=='function')return;
+          const i=findRecord?.();
+          if(!Number.isSafeInteger(i)||i<0)return;
+          linked=true;
+          const read=h('button',{type:'button',onclick:()=>{
+            if(invalidated||!report||report.closing)return;
+            const at=findRecord?.();
+            if(!Number.isSafeInteger(at)||at<0){read.disabled=true;return;}
+            report.close('public-record');
+            openPublicRecord(at);
+          }},'查看本回合公开试录');
+          replaceChildren(response,note,read);
+        };
+        report=juan({title:'预演回报',content:response,onClosing:()=>{
+          waitingNote=null;findRecord=null;renderLink=null;
+          replaceChildren(note);replaceChildren(response);
           stopListening();
         }});
+        if(r.state==='committed'||r.state==='unconfirmed')renderLink();
       }else stopListening();
       refresh();
     }}]:[]});

@@ -167,7 +167,10 @@ async function isolatedArchive(){
    assert.equal(stages.at(-1),opts.id==='referee-chronicle'?'chronicle':'judge');
    if(phase==='during-offline-model'&&n===1)concurrent=await ownSave(sameOrigin,8);
   });
-  const result=await w.B.run(w.B.request().ticket,{onProgress:stage=>{
+  let page=null;
+  const result=await w.B.run(w.B.request().ticket,{onCommitted:(advanced,locate)=>{
+   assert.equal(advanced,2);page=locate;
+  },onProgress:stage=>{
    stages.push(stage);
    if(stage==='judge')throw Error('fixture progress presenter failed');
   }});
@@ -175,6 +178,22 @@ async function isolatedArchive(){
   assert(w.asks()>3,'multiple judge calls still announce the stage once');
   assert.deepEqual(stages,['judge','chronicle','settling']);
   assert.equal(w.game.turn,2);assert.equal(w.online(),0);
+  const at=page(),found=w.game.shijiHistory[at];
+  assert.equal(found.turn,1);
+  assert.equal(found.generatedBy,w.R.PublicHistory.tag);
+  assert.equal(w.R.PublicHistory.publicTurn(found).shilu,w.R.PublicHistory.text);
+  const duplicate={...found};
+  w.game.shijiHistory.push(duplicate);
+  assert.equal(page(),null,'a second material for this turn makes the link unavailable');
+  w.game.shijiHistory.pop();
+  w.game.shijiHistory[at]=duplicate;
+  assert.equal(page(),null,'a different object does not inherit the locator for the original article');
+  w.game.shijiHistory[at]=found;
+  const savedTurn=w.game.turn;
+  w.game.turn++;
+  assert.equal(page(),null,'the old results link does not follow a new active turn');
+  w.game.turn=savedTurn;
+  assert.equal(page(),at);
   const standard=worldBooks.backings.get('tianming_snapshots');
   const privateSnapshots=worldBooks.backings.get('tianming_snapshots_referee_'+id);
   assert(standard&&privateSnapshots);
@@ -297,4 +316,30 @@ async function restoredLate(){
   await c.TM.Endturn.SaveReconcile.check();assert.equal(seen.length,test.retire||test.fallback?0:1);
  }
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate};
+async function committedLateRecord(){
+ const w=await enter(),{B,c,db,game}=w, receipts=[];
+ const ledger=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+ ledger.options.holdWrites=true;
+ ledger.options.abortThrows=true;
+ const pending=()=>ledger.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+ const run=B.run(B.request().ticket,{onCommitted:(turn,locate)=>receipts.push([turn,locate])});
+ await tick();pending().complete();await tick();
+ const tx=pending();assert(tx);
+ assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+ assert.equal((await run).state,'unconfirmed',w.errors.join('\n'));
+ assert.deepEqual(receipts,[]);
+ assert.equal(await db.api.load('autosave'),null);
+ assert.equal(await db.api.load('slot_0'),null);
+ const asks=w.asks();
+ tx.complete();await tick();await c.TM.Endturn.SaveReconcile.check();
+ assert.equal(c.TM.Endturn.SaveReconcile.status().state,'committed',w.errors.join('\n'));
+ assert.equal(receipts.length,1);
+ const [turn,locate]=receipts[0];
+ assert.equal(turn,2);assert.equal(game.shijiHistory[locate()].turn,1);
+ assert.equal(w.asks(),asks);
+ const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
+ assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.some(s=>s.turn===1&&s.refereeHistory===w.R.PublicHistory.copyTag)));
+ B.retire();assert.equal(locate(),null);
+ await c.TM.Endturn.SaveReconcile.check();assert.equal(receipts.length,1);
+}
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord};

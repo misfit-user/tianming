@@ -125,6 +125,12 @@
     try{custodyReview=R.Custody?.needsReview()===true;}catch(_){/* no reminder if the current viewer cannot be confirmed */}
     return {...st,ticket,appointment,custodyReview};
   }
+  function publicRecord(g,turn){
+    const rule=R.PublicHistory;
+    if(!rule||!Array.isArray(g.shijiHistory))return null;
+    const rows=g.shijiHistory.filter(row=>row?.turn===turn);
+    return rows.length===1&&rows[0].generatedBy===rule.tag&&rows[0].refereeHistory===rule.copyTag?rows[0]:null;
+  }
   async function run(ticket,{onCommitted,onRestored,onProgress}={}){
     const check=turnLeases.get(ticket);turnLeases.delete(ticket);
     const s=check?.session;
@@ -157,7 +163,14 @@
         },
         committed:()=>{
           if(stopNotice||!same(s)||s.g.turn!==turn+1)return;
-          s.pendingCommit=false;stopNotice=true;onCommitted?.(s.g.turn);
+          s.pendingCommit=false;stopNotice=true;
+          // Return a read-only locator, not a copy of a scroll or a reusable turn id.
+          const original=publicRecord(s.g,turn);
+          const locate=()=>{
+            if(!original||!same(s)||s.g.turn!==turn+1||publicRecord(s.g,turn)!==original)return null;
+            return s.g.shijiHistory.indexOf(original);
+          };
+          onCommitted?.(s.g.turn,locate);
         },
         restored:kind=>{
           if(restoredView||stopNotice||!['prepared-only','aborted'].includes(kind)||session!==s||

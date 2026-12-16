@@ -626,11 +626,12 @@ const refereeTrial = {
   async advance(ticket, { onCommitted, onRestored, onProgress } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};
     return await rehearse()?.run(ticket, {
-      onCommitted: turn => {
+      onCommitted: (turn, locate) => {
         if (perspective().previewing) return;
         bus.emit('game:advanced', {turn});
         if (!perspective().previewing && typeof onCommitted === 'function') {
-          try { onCommitted(turn); } catch (error) { console.warn('[referee-rehearsal] commit notice unavailable', error); }
+          const find = typeof locate === 'function' ? () => perspective().previewing ? null : locate() : null;
+          try { onCommitted(turn,find); } catch (error) { console.warn('[referee-rehearsal] commit notice unavailable', error); }
         }
       },
       onProgress: stage => {

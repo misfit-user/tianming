@@ -9,7 +9,7 @@ function find(x,match){
   return [...(match(x)?[x]:[]),...(x.children||[]).flatMap(y=>find(y,match))];
 }
 const sheets=[],subs=new Map();
-const replaceChildren=node=>{node.children=[];node.textContent='';};
+const replaceChildren=(node,...children)=>{node.children=children.flat(Infinity).filter(x=>x!=null&&x!==false);node.textContent=node.children.filter(x=>typeof x==='string').join('');};
 function juan(opts){
   const s={opts,why:null,get closing(){return !!s.why;},close(why){if(s.why)return;s.why=why;opts.onClosing?.(why);s.finish(why);}};
   s.closed=new Promise(r=>{s.finish=r;});sheets.push(s);return s;
@@ -133,27 +133,28 @@ async function transportAndSettings(){
   const next=sheets.at(-1),settling=next.opts.actions[0].onclick({close:next.close});
   resolve({ok:false,state:'unconfirmed',sameView:true});await settling;
   const result=sheets.at(-1);
+  const reportNote=x=>find(x.opts.content,n=>n.tag==='p')[0];
   assert.equal(result.opts.title,'预演回报');
-  assert.match(result.opts.content.textContent,/不得再办同一回合/);
+  assert.match(reportNote(result).textContent,/不得再办同一回合/);
   const noReplay=advances,sheetCount=sheets.length;
-  onPhase('settling');assert.match(result.opts.content.textContent,/不得再办同一回合/);
+  onPhase('settling');assert.match(reportNote(result).textContent,/不得再办同一回合/);
   onDisk(2);
-  assert.match(result.opts.content.textContent,/双槽存档已核对确认.*无需重办/);
+  assert.match(reportNote(result).textContent,/双槽存档已核对确认.*无需重办/);
   assert.equal(advances,noReplay);assert.equal(sheets.length,sheetCount);
   result.close('dismiss');
   open(game);
   const race=sheets.at(-1),starting=race.opts.actions[0].onclick({close:race.close});
   onDisk(3);resolve({ok:false,state:'unconfirmed',sameView:true});await starting;
-  assert.match(sheets.at(-1).opts.content.textContent,/已核对确认/,'terminal notice before the result callback never shows pending');
+  assert.match(reportNote(sheets.at(-1)).textContent,/已核对确认/,'terminal notice before the result callback never shows pending');
   sheets.at(-1).close('dismiss');
   open(game);
   const wait=sheets.at(-1),waiting=wait.opts.actions[0].onclick({close:wait.close});
   resolve({ok:false,state:'unconfirmed',sameView:true});await waiting;
-  const stale=sheets.at(-1);
+  const stale=sheets.at(-1),staleNote=reportNote(stale);
   emit('view:changed');
   assert.equal(stale.why,'changed');
   onDisk(4);onRestore('prepared-only');
-  assert.equal(stale.opts.content.textContent,'','a receipt closed or crossing viewpoint cannot be revived');
+  assert.equal(staleNote.textContent,'','a receipt closed or crossing viewpoint cannot be revived');
   for(const [kind,early,label] of [
     ['prepared-only',false,/本回合尚未推演/],['aborted',false,/本回合没有提交/],['aborted',true,/本回合没有提交/]
   ]){
@@ -163,13 +164,37 @@ async function transportAndSettings(){
     resolve({ok:false,state:'unconfirmed',sameView:true});await pending;
     const report=sheets.at(-1);
     if(!early){
-      assert.match(report.opts.content.textContent,/不得再办同一回合/);
+      assert.match(reportNote(report).textContent,/不得再办同一回合/);
       onRestore(kind);
     }
-    assert.match(report.opts.content.textContent,label);
-    assert.match(report.opts.content.textContent,/预演资格已结束/);
-    assert.doesNotMatch(report.opts.content.textContent,/重试|重新发起/);
+    assert.match(reportNote(report).textContent,label);
+    assert.match(reportNote(report).textContent,/预演资格已结束/);
+    assert.doesNotMatch(reportNote(report).textContent,/重试|重新发起/);
     report.close('dismiss');
   }
+  const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
+  for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){
+    open(game,()=>{},null,i=>opened.push(i));
+    const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
+    let locator=8;
+    if(variant==='early'||variant==='unavailable'||variant==='changed') onDisk(6,()=>locator);
+    resolve({ok:variant==='early',state:variant==='early'||variant==='no-callback'?'committed':variant==='rolled-back'?'rolled-back':'unconfirmed',sameView:true});
+    await done;
+    const sheet=sheets.at(-1);
+    assert.equal(!!publicButton(sheet),['early','unavailable','changed'].includes(variant),variant);
+    if(variant==='late')onDisk(6,()=>locator);
+    if(variant==='rolled-back')onRestore('aborted');
+    const link=publicButton(sheet);
+    if(link){
+      assert.match(link.textContent,/查看本回合公开试录/);
+      if(variant==='unavailable')locator=null;
+      if(variant==='changed')emit('view:changed');
+      const expected=opened.length+(['early','late'].includes(variant)?1:0);
+      link.props.onclick();link.props.onclick();
+      assert.equal(opened.length,expected,'the button never follows a stale, missing, or already opened result');
+    }
+    sheet.close('dismiss');
+  }
+  assert.deepEqual(opened,[8,8]);
   console.log('PASS actual rehearsal sheet: default hidden, explicit action, one invocation, truthful stop and no cross-view receipt');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

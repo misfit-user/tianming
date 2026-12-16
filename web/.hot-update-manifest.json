@@ -7501,8 +7501,8 @@
     },
     {
       "path": "ui/screens/title.js",
-      "sha256": "433aa32ebcfe03ef4dfa9002e08d262b90f1c544479d6079fcae961f677087e8",
-      "size": 10312
+      "sha256": "b74bd5a8e08261e9965ca78bd7eeb43b5c43de1a64c8f6cc34a51316fb835feb",
+      "size": 10953
     },
     {
       "path": "ui/screens/toast.js",

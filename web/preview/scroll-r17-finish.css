@@ -1654,3 +1654,18 @@
 #sheet[data-tm-layout=desktop] #modal.linkDialog[open]:not(.placeMode,.linkAdding) #linkRows {
   flex:0 1 auto;max-height:min(424px,calc(100dvh - 278px));
 }
+
+
+/* A short margin note belongs to the first manuscript, not a second cover screen. */
+#work .r24StartLine {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;
+  border-block:1px solid var(--ed-hair,#dfd3c3);border-inline-start:2px solid var(--ed-sign,#963f2d);
+  background:var(--ed-paper,#f8f3e9);margin:7px 0 12px;padding:7px 10px;
+}
+#work .r24StartLine small{font-size:11px;color:var(--ed-muted,#625a50)}
+#work .r24StartLine h3{
+  margin:.1rem 0 .12rem;color:var(--ed-ink,#29251e);font:700 15px/1.4 var(--ed-serif,Georgia,serif)
+}
+#work .r24StartLine p{margin:0;font-size:12px;line-height:1.5;color:var(--ed-muted,#625a50)}
+#work .r24StartLine .r24StartGo{min-height:34px;white-space:nowrap}
+#work .r24StartLine .r24StartGo:focus-visible{outline:2px solid var(--ed-sign,#963f2d);outline-offset:2px}

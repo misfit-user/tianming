@@ -769,7 +769,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-r18-desktop-review';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-r24-first-page';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1647,6 +1647,34 @@
     el.style.height=Math.min(2500,Math.max(224,el.scrollHeight+3))+'px';
     if(wrap&&Math.abs(old-wrap.scrollTop)>2)wrap.scrollTop=old;
   }
+  // 在真实首篇只提示一件可完成的事；已保存的新卷也沿用原始来源，不从地图风格猜。
+  function firstManuscriptStep(spec=writingSpec()) {
+    if (spec?.[0]!=='overview'||state.documentOrigin?.kind!=='new') return null;
+    const book=sc();
+    if (Object.hasOwn(book,'nativeStart')||!Array.isArray(book.factions)||!Array.isArray(book.characters)) return null;
+    if (!book.factions.length) return {chapter:2,title:'先登记一个势力',detail:'从一方势力起笔。正文可以边写边补。',action:'登记势力'};
+    if (!book.characters.length) return {chapter:1,title:'再录入一位人物',detail:'已有势力。先录一位可能登场的人，再决定从谁开局。',action:'登记人物'};
+    if (startSummary(book).issue&&fields.groups(book,0,'',0).some(([title])=>title==='开局身份'))
+      return {chapter:0,title:'选定开局身份',detail:'人物和势力都已入卷。由你选定开局人物和所属势力。',action:'核对身份'};
+    return null;
+  }
+  function firstManuscriptLine(spec) {
+    const step=firstManuscriptStep(spec);
+    return step?'<section class="r24StartLine" aria-labelledby="r24StartTitle"><div><small>新卷起笔</small>'+
+      '<h3 id="r24StartTitle">'+step.title+'</h3><p>'+step.detail+'</p></div>'+
+      btn('starterFromManuscript',step.action,'right','inkBtn r24StartGo')+'</section>':'';
+  }
+  function starterFromManuscript() {
+    const step=firstManuscriptStep(),editor=$('#work textarea[data-path="overview"]');
+    if (!step || !editor || modal.open) return;
+    const previous={...captureView(),doc,m,chapter:'剧本概述',label:'剧本概述',startManuscript:true,
+      path:'overview',action:null,caret:[editor.selectionStart,editor.selectionEnd]};
+    trail.push(previous);
+    if(trail.length>8)trail.shift();
+    const opened=guide(step.chapter);
+    if (adding&&modal.classList.contains('enrollDialog')) adding.fromFirstManuscript=previous;
+    return opened;
+  }
   function renderManuscript(spec){
     const [p,label]=spec, raw=str(p);
     const counsel=window.TM.ScrollHandoff?.inspect(sc(),p);
@@ -1662,6 +1690,7 @@
         btn('editManuscript','编辑正文','brush','r18WriteFocus','aria-controls="entry-0"')+
         '<span id="r18WriteHint">可直接点击正文修改</span>'+
         (counsel?btn('manuscriptCounsel','请国师看本篇','fan','r18WriteCounsel','aria-haspopup="dialog"'):'')+'</div>'+
+      firstManuscriptLine(spec)+
       '<div class="r10ProseField field"><label for="entry-0" class="srOnly">'+E(label)+'</label>'+
       '<textarea id="entry-0" class="r10Text" rows="9" data-path="'+E(p)+'" aria-label="'+E(label)+'" '+
       'aria-describedby="r18WriteHint r10EditHelp r10FieldError" spellcheck="false" placeholder="在此写下正文。">'+E(raw)+'</textarea>'+
@@ -1807,13 +1836,14 @@
           '<p class="w3">尚无条目。可用专业编辑添加。</p>')) + '</div>' +
         (m===4&&section?'':boundPlace() ? btn('mapHere','在舆图定位','pin','inkBtn') : m === 4 ? btn('map','编辑舆图','map','inkBtn') : '') + '</div>';
     const previous=trail.at(-1);
-    const returnButton=previous ? btn('returnEntry',previous.exportStart?'回到导出':previous.check?'回到校验':previous.audit?'返回核对':previous.changes?'返回改动':previous.references?'返回关联':'回到'+E(previous.chapter),'undo','returnEntry',
+    const returnButton=previous ? btn('returnEntry',previous.startManuscript?'回到概述':previous.exportStart?'回到导出':previous.check?'回到校验':previous.audit?'返回核对':previous.changes?'返回改动':previous.references?'返回关联':'回到'+E(previous.chapter),'undo','returnEntry',
       'aria-label="返回'+E(previous.label)+'" title="返回'+E(previous.label)+'"') : btn('audit','字段对照','scroll');
     const fileLink=folio&&registerView()?'<div class="flFileTrail">'+(previous?btn('returnEntry','返回'+E(previous.label),'back','jrTrailBack'):
       btn('folioList','回到'+E(listTitle()),'back','flRosterBack'))+
       '<span>'+E(group()[0])+' <i>/</i> '+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
       (inRegister()?'<div class="svFileActions">'+(eventDesk?'':btn('handoffHere','交办此处','fan','flFileTool','title="带当前条目或选中的字段给国师，先不发送"'))+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
-      folio&&m===0&&!folioHome?'<div class="flFileTrail">'+(previous?.exportStart?
+      folio&&m===0&&!folioHome?'<div class="flFileTrail">'+(previous?.startManuscript?
+        btn('returnEntry','回到概述','back','jrTrailBack'):previous?.exportStart?
         btn('returnEntry','回到导出','back','jrTrailBack'):previous?.check?
         btn('returnEntry','重新校验','back','jrTrailBack'):btn('folioHome','回卷首','back','flRosterBack'))+'<span>剧本总览 <i>/</i> '+E(title)+'</span></div>':'';
     $('#work').innerHTML = fileLink + content + '<div class="foot">' + returnButton +
@@ -3199,6 +3229,9 @@
     if (modal.classList.contains('docketImport') && importTicket?.from) return switcher(importTicket.from);
     if (modal.matches('.docketNewDesk,.docketCopyDesk') && shelfDraftBack) return switcher(shelfDraftBack);
     if (modal.classList.contains('r22FormatFix')) return check();
+    if (modal.classList.contains('enrollDialog') && adding?.fromFirstManuscript && adding.fromFirstManuscript===trail.at(-1)) {
+      close();return returnEntry();
+    }
     if (writer.active()) return writer.leave();
     if (relation && modal.classList.contains('linkDialog')) {
       const end=relation.end;
@@ -3955,6 +3988,17 @@
     const old=trail.pop();
     if (!old || old.doc!==doc) return;
     if (old.exportStart) {exportIntent=old.exportStart;render();return finishExportCheck();}
+    if (old.startManuscript) {
+      const tab=fields.groups(sc(),0,'',0).findIndex(([,rows])=>rows.some(([key])=>key==='overview'));
+      if (tab<0) return toast('这卷的概述字段已变化，请从卷目重新打开。','warn');
+      close();shut();folioHome=true;setPosition(0,0,tab,0);query=old.query;render(old);
+      const editor=nodeFor('overview');
+      if(editor?.matches('textarea')) {
+        editor.focus({preventScroll:true});
+        if(old.caret)editor.setSelectionRange(...old.caret);
+      }
+      return;
+    }
     if (old.check) { render(); return check(old.check.prior||null); }
     if (old.audit) { render(); return showLinkAudit(old.audit); }
     if (old.changes) { render(); return changesPage(old.changes); }
@@ -4344,6 +4388,7 @@
       if(!modal.open&&writingSpec()) $('#work .r10Text')?.focus();
       return;
     }
+    if(cmd==='starterFromManuscript') return starterFromManuscript();
     if(cmd==='eventCounsel') {
       if(!modal.open&&eventDeskActive()&&window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify)
         return openHandoff(base(),{label:'事件 · '+fullName(),

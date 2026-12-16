@@ -1737,7 +1737,7 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
   // 跨档保留 API 设置：localStorage 的 tm_api 是用户的"机器"配置·不应被存档覆盖
   var _preservedAi = null;
   try {
-    var _stored = localStorage.getItem('tm_api');
+    var _stored = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api');
     if (_stored) _preservedAi = JSON.parse(_stored);
   } catch(_) {}
   // 跨档保留机器级 AI 偏好(生成字数/推演深度/记忆容量等)·捕获当前内存中的玩家设置·读档后回填

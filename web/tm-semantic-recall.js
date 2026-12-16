@@ -18,6 +18,7 @@
 
 (function(global) {
   'use strict';
+  if(global.TM?.RefereeRehearsalStorage?.name)return;
 
   var _semanticScriptUrl = global.document && global.document.currentScript && global.document.currentScript.src;
   function semanticAssetURL(relative) {

@@ -342,7 +342,7 @@
     var live = root.TM && root.TM.Endturn && root.TM.Endturn.lastFailure;
     if (live && typeof live === 'object') return live;
     try {
-      var list = JSON.parse(root.localStorage.getItem('tm_endturn_failures') || '[]');
+      var list = JSON.parse((root.TM?.RefereeRehearsalStorage?.scopedStorage?.()||root.localStorage).getItem('tm_endturn_failures') || '[]');
       if (Array.isArray(list) && list.length) return list[list.length - 1];
     } catch (_) {}
     return null;

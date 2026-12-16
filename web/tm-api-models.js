@@ -16,6 +16,7 @@
     return { url: u, mode: mode };
   }
   async function list(cfg, options) {
+    if (globalThis.TM?.RefereeRehearsalStorage?.name) throw new Error('离线预演不请求模型列表');
     options = options || {};
     var key = String(cfg.key || '').trim();
     if (!key) throw fail('请先填写 API Key');

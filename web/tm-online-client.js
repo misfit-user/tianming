@@ -16,6 +16,7 @@
 // (the Electron side persists to userData/.../account-session.json instead).
 (function (root, factory) {
   'use strict';
+  if(root?.TM?.RefereeRehearsalStorage?.name)return;
   var api = factory();
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api; // node: require for tests

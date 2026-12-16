@@ -55,6 +55,7 @@
   }
 
   function hasInferenceKey() {
+    if (TM.RefereeRehearsalStorage?.name) return false;
     var api = global.P && global.P.api;
     if (api && typeof api === 'object') {
       if (String(api.key || api.apiKey || '').trim() && String(api.url || api.endpoint || api.baseUrl || '').trim()) return true;
@@ -151,6 +152,7 @@
   }
 
   function enable(G, opts) {
+    if (_gm(G) === global.GM && TM.Referee?.Rehearsal?.partition?.()) return getState(G);
     G = _gm(G);
     if (!G) return null;
     var c = ensure(G);
@@ -362,6 +364,7 @@
   }
 
   function setSpeed(speed, reason) {
+    if (TM.Referee?.Rehearsal?.partition?.()) return getState(global.GM);
     var sp = Number(speed);
     if (sp !== 0 && sp !== 1 && sp !== 2 && sp !== 3) sp = 0;
     var G = _gm();

@@ -10,6 +10,7 @@
 // ============================================================
 (function(){
   'use strict';
+  if(window.TM?.RefereeRehearsalStorage?.name)return;
 
   var state = {
     tab: 'online',

@@ -1,3 +1,4 @@
+import { openRehearsalTurn } from './referee-rehearsal.js';
 // 书案：俯看案面。顶栏一条账簿、四品读数、时间件与推演；左列案前诸人、舆图签、邸报刻本；右列瓦当书目；
 // 案底五渠道漆牌（令、批、书、见、行）与本档的印；案上器物各系牙牌。点案上绢图俯身入图（立体青绿舆图）。
 // 案上陈设、名目、读数、舆图视野一律从身份档取（ui/model/identity.js）：同一副骨架，看书案就知道你是谁。
@@ -1282,6 +1283,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // ---------- 推演（过回合 / 即时时钟随时推演） ----------
   function confirmAdvance() {
     if (readOnly()) return;
+    if (openRehearsalTurn(game,refresh)) return;
     const d = game.select.date();
     const cs = game.clock.state();
     const t = prof.ling;
@@ -1859,7 +1861,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       arrange();
       deskVisit = false;
       await loadWorld();
-      game.clock.enable();
+      if (!game.refereeTrial?.isWorld()) game.clock.enable();
       refresh();
       el.classList.add('on');
       game.setSurface(true);
@@ -1872,13 +1874,13 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('clock:reminder', (ev) => { if (ev && ev.kind === 'three-months') bus.emit('kernel:toast', { text: `距上次推演已满${num(ev.daysSinceInference || 90)}日（三个月结），可择机按「推演」收束朝政` }); }),
         game.on('clock:auto-infer', () => { if (!readOnly() && game.config.aiConfig('primary').configured) runAdvance(false); }),
         game.on('clock:error', () => { bus.emit('kernel:toast', { text: '时钟结算出错，已完整回滚并暂停' }); paintClockTime(); }),
-        bus.on('ui:modal', ({ open }) => { if (open) game.clock.suspendForModal('juan'); else game.clock.resumeFromModal('juan'); }),
+        bus.on('ui:modal', ({ open }) => { if (game.refereeTrial?.isWorld()) return; if (open) game.clock.suspendForModal('juan'); else game.clock.resumeFromModal('juan'); }),
         game.on('game:turn-result', (r) => annals(r && r.idx)),
         game.on('ui:pause', pause), game.on('ui:saves', () => { if (el.classList.contains('on')) openSaves({ game, inGame: true }); }),
         game.on('ui:help', () => { if (el.classList.contains('on')) helpPage.show(); }),
         bus.on('pins:changed', refresh),
         bus.on('settings:changed', ({ key }) => { if (key === 'home') { arrange(); refresh(); } else if (key === 'readout' && barModel) { quietChanges(barModel); paintBar(); } }),
-        game.on('game:entered', () => { game.clock.enable(); return loadWorld().then(refresh); }));
+        game.on('game:entered', () => { if (!game.refereeTrial?.isWorld()) game.clock.enable(); return loadWorld().then(refresh); }));
       gaizhiPage.inheritance();                      // 开局幕里就断下的新朝承前，落座后展
     },
     // 舆图为家：落座片刻后俯身入图（开局的升华：先在御案前坐定，再入天下）

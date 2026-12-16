@@ -146,13 +146,17 @@ function getBootScripts(selectedSid) {
   return bootScripts.get(selectedSid);
 }
 let disposeGame = function() {};
-function loadGame(selectedSid = SID, storage) {
+function loadGame(selectedSid = SID, storage, isolatedBoot) {
   // Each case owns a VM. Release its timers before the next complete game boots.
   disposeGame();
   const env = helpers.makeStubs();
   disposeGame = ownGameTimers(env.win);
   installNodeExtras(env.win);
   if (storage) { env.win.indexedDB=storage.indexedDB; env.win.localStorage=storage.localStorage; }
+  if (isolatedBoot) {
+    env.win.location=isolatedBoot.location;
+    env.win.__tmRefereeOfflineShelf=isolatedBoot.shelf;
+  }
   const sandbox = vm.createContext(env.win);
   const loadScripts = getBootScripts(selectedSid);
 

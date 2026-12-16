@@ -5,7 +5,8 @@
   if (TM.Endturn.RecoveryVault) return;
   var DB = 'tianming-response-recovery-v1', STORE = 'checkpoint', LIMIT = 8000000;
   var epoch = 0, last = { state: 'idle' }, WAIT = 3000;
-  function enabled() { try { return root.localStorage.getItem('tm_response_recovery_persist') !== 'off'; } catch (_) { return true; } }
+  var offline=!!TM.RefereeRehearsalStorage?.name;
+  function enabled() { if(offline)return false;try { return root.localStorage.getItem('tm_response_recovery_persist') !== 'off'; } catch (_) { return true; } }
   function timeout() { var e = new Error('本地恢复候选存储未及时回应'); e.code = 'RECOVERY_STORE_TIMEOUT'; return e; }
   function open() {
     return new Promise(function(resolve, reject) {
@@ -74,11 +75,12 @@
     } finally { clearTimeout(timer); }
   }
   async function clear(fingerprint) {
+    if(offline)return false;
     epoch++;
     try { await transact('readwrite', function(s) { var request = s.get('latest'); request.onsuccess = function() { if (!fingerprint || request.result && request.result.fingerprint === fingerprint) s.delete('latest'); }; }); last = { state: 'cleared' }; return true; }
     catch (_) { last = { state: 'unavailable' }; return false; }
   }
-  function setEnabled(value) { try { root.localStorage.setItem('tm_response_recovery_persist', value ? 'on' : 'off'); } catch (_) { return false; } if (!value) clear(); return true; }
+  function setEnabled(value) { if(offline)return false;try { root.localStorage.setItem('tm_response_recovery_persist', value ? 'on' : 'off'); } catch (_) { return false; } if (!value) clear(); return true; }
   TM.Endturn.RecoveryVault = { load: async function(f, w) { var mine = epoch, row = await read(f, w); if (!row || mine !== epoch || !enabled()) return null; try { var matches = row.checksum === await checksum(row); return matches && mine === epoch && enabled() ? row : null; } catch (_) { return null; } },
     save: write, clear: clear, enabled: enabled, setEnabled: setEnabled, status: function() { return Object.assign({ enabled: enabled() }, last); } };
 })(typeof window !== 'undefined' ? window : globalThis);

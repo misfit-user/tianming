@@ -2178,7 +2178,7 @@
   // A1·战绩·历代亲历：读本地 tm_playHistory(终局屏 _recordPlaythrough 写·一局一记)·渲染每局存续/疆域/结局/胜败·无则诚实空态
   function renderWarRecords() {
     var arr = [];
-    try { arr = JSON.parse(localStorage.getItem('tm_playHistory') || '[]'); if (!Array.isArray(arr)) arr = []; } catch (e) { arr = []; }
+    try { arr = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_playHistory') || '[]'); if (!Array.isArray(arr)) arr = []; } catch (e) { arr = []; }
     if (!arr.length) return '<div class="empty"><div class="glyph">史</div><div class="t">还没有战绩</div><div>通关后自动留痕：存续年数、疆域、结局。</div></div>';
     var rows = arr.slice(0, 30).map(function (r) {
       r = r || {};

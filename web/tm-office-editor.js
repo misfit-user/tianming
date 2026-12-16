@@ -130,12 +130,13 @@ window.openScenarioResetEditor = openScenarioResetEditor;
 window.buildScenarioResetEditorSnapshot = buildScenarioResetEditorSnapshot;
 
 function openEditorHtml(scnId){
+  if(globalThis.TM?.RefereeRehearsalStorage?.name)return;
   var scn=findScenarioById(scnId);
   if(!scn){toast('找不到剧本');return;}
 
   // 确保 API 配置同步到 localStorage
   try{
-    localStorage.setItem('tm_api',JSON.stringify(P.ai));
+    (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_api',JSON.stringify(P.ai));
   }catch(e){ console.warn("[catch] 静默异常:", e.message || e); }
 
   // 把 index.html 的剧本数据映射成 editor.js 的 scriptData 格式
@@ -228,6 +229,7 @@ function openEditorHtml(scnId){
 
 // 页面加载时：若从 editor.html 返回，同步数据回 P.scenarios
 (function syncFromEditor(){
+  if(globalThis.TM?.RefereeRehearsalStorage?.name)return;
   try{
     var metaRaw=localStorage.getItem('tianming_editor_meta');
     var scriptRaw=localStorage.getItem('tianming_script');
@@ -379,6 +381,7 @@ function openEditorHtml(scnId){
 // pre_endturn 优先：标记存在=上回合 AI 推演崩溃·本回合诏令/批复/对话/调动尚未保存
 // autosave 次之：上回合正常完成的快照
 (function _checkAutoRestore() {
+  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   try {
     var preMark = null;
     var preInfo = null;

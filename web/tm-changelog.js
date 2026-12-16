@@ -40,7 +40,7 @@
     var cacheV = window._TM_CACHE_V || Date.now();
     var remoteUrl = window.TM_REMOTE_CHANGELOG_URL || REMOTE_CHANGELOG_URL;
     _loading = Promise.all([
-      _fetchJson(remoteUrl + '?v=' + cacheV, { cache: 'no-store' }),
+      window.TM?.RefereeRehearsalStorage?.name ? null : _fetchJson(remoteUrl + '?v=' + cacheV, { cache: 'no-store' }),
       _fetchJson('changelog.json?v=' + cacheV)
     ]).then(function(list) {
         // 优先最新版本／日期，最后比较条数；旧服务器的长历史不能覆盖新版随包邸报。
@@ -65,12 +65,12 @@
   }
 
   function _getLastSeen() {
-    try { return localStorage.getItem(STORAGE_KEY) || ''; }
+    try { return (window.TM?.RefereeRehearsalStorage?.scopedStorage?.()||localStorage).getItem(STORAGE_KEY) || ''; }
     catch (e) { return ''; }
   }
 
   function _setLastSeen(sig) {
-    try { localStorage.setItem(STORAGE_KEY, sig); } catch (e) {}
+    try { (window.TM?.RefereeRehearsalStorage?.scopedStorage?.()||localStorage).setItem(STORAGE_KEY, sig); } catch (e) {}
   }
 
   function _formatDate(d) {
@@ -264,6 +264,7 @@
 
   // 启动时自动检查——等启动画面就绪
   function _init() {
+    if(window.TM?.RefereeRehearsalStorage?.name)return;
     _autoPopIfUnread();
     _updateDot();
   }

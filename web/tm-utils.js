@@ -2071,8 +2071,8 @@ function _tmPersistLiteSkeleton() {
       conf: _tmLiteSafeConf(P.conf),
       _hasFullData: true // 标记：完整数据在IndexedDB
     };
-    localStorage.setItem('tm_P_lite', JSON.stringify(lite));
-    localStorage.removeItem('tm_P');
+    (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_P_lite', JSON.stringify(lite));
+    (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_P');
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP] localStorage骨架写入失败:') : console.warn('[saveP] localStorage骨架写入失败:', e); }
 }
 
@@ -2128,13 +2128,13 @@ function saveP(options){
     if (typeof _tmPersistLiteSkeleton === 'function') _tmPersistLiteSkeleton();
     else {
       try {
-        localStorage.setItem('tm_P_lite', JSON.stringify({
+        (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_P_lite', JSON.stringify({
           scenarios: (P.scenarios || []).map(function(s) { return {id:s.id, name:s.name, era:s.era, role:s.role}; }),
           ai: _tmStripAiKeyView(P).ai,
           conf: _tmLiteSafeConf(P.conf),
           _hasFullData: true
         }));
-        localStorage.removeItem('tm_P');
+        (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_P');
       } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP] localStorage骨架写入失败:') : console.warn('[saveP] localStorage骨架写入失败:', e); }
     }
     try { if (typeof _tmProjectPersistSignatures === 'function') _tmLastSavePPrefsSig = _tmProjectPersistSignatures().prefs; } catch (_se) { /* 签名更新失败不碍保存 */ }
@@ -2166,8 +2166,8 @@ function saveP(options){
         conf: _tmLiteSafeConf(P.conf),
         _hasFullData: true
       };
-      localStorage.setItem('tm_P_lite', JSON.stringify(lite));
-      localStorage.removeItem('tm_P');
+      (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_P_lite', JSON.stringify(lite));
+      (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_P');
     } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'saveP] localStorage骨架写入失败:') : console.warn('[saveP] localStorage骨架写入失败:', e); }
   }
   try {
@@ -2213,7 +2213,7 @@ function _tmIsIncompleteOfficialProject(project) {
 function _tmRehydrateAiFromDevice() {
   try {
     if (typeof localStorage === 'undefined') return;
-    var raw = localStorage.getItem('tm_api');
+    var raw = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api');
     if (!raw) return;
     var dev = JSON.parse(raw);
     if (!dev || typeof dev !== 'object') return;
@@ -2230,7 +2230,7 @@ if (typeof window !== 'undefined') { window._tmRehydrateAiFromDevice = _tmRehydr
 function _tmRehydrateCallPreferences() {
   try {
     if (typeof P === 'undefined' || !P || typeof localStorage === 'undefined') return;
-    var text = localStorage.getItem('tm_P_lite');
+    var text = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_P_lite');
     if (!text) return;
     var lite = JSON.parse(text), conf = lite && lite.conf;
     if (!conf || typeof conf !== 'object' || Array.isArray(conf)) return;
@@ -2331,14 +2331,14 @@ function _tmEmitPRestored(source) {
   // 层1: localStorage 骨架（同步，秒级启动）
   try {
     // 尝试旧格式 tm_P
-    var s = localStorage.getItem('tm_P');
+    var s = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_P');
     if (s) {
       var saved = JSON.parse(s);
       if (_tmIsIncompleteOfficialProject(saved)) {
         _tmApplyMachinePrefsFromProject(saved);
         // 不整体丢弃：保留刚注册的官方剧本，仅把用户自建剧本合并回来
         var _mergedLite = _tmMergeCustomScenariosFromProject(saved);
-        try { localStorage.removeItem('tm_P'); } catch(_){}
+        try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_P'); } catch(_){}
         console.warn('[restoreP] incomplete official cache from tm_P·保留官方·合并自建剧本 ' + _mergedLite + ' 个');
       } else {
         for (var key in saved) {
@@ -2350,7 +2350,7 @@ function _tmEmitPRestored(source) {
         (function _tmMigrateTmPWhenReady(tries) {
           if (typeof TM_SaveDB === 'undefined') { if (tries < 100 && typeof setTimeout === 'function') setTimeout(function() { _tmMigrateTmPWhenReady(tries + 1); }, 100); return; }
           TM_SaveDB.saveProject(_tmStripAiKeyInPlace(deepClone(P))).then(function() {
-            try { localStorage.removeItem('tm_P'); } catch(e) {}
+            try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_P'); } catch(e) {}
             console.log('[restoreP] 已迁移tm_P到IndexedDB');
           });
         })(0);
@@ -2358,7 +2358,7 @@ function _tmEmitPRestored(source) {
     } else {
       // 新格式：从lite骨架恢复API配置 (R153 包内 try·防嵌套被外层 catch 误吞)
       var lite = null;
-      try { lite = localStorage.getItem('tm_P_lite'); } catch(_){}
+      try { lite = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_P_lite'); } catch(_){}
       if (lite) {
         var liteData = JSON.parse(lite);
         if (liteData.ai) { P.ai = liteData.ai; _tmRehydrateAiFromDevice(); } // lite.ai 无 key·覆盖后回灌

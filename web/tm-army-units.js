@@ -50,7 +50,7 @@
   }
   /* BYOK 就绪(读全局 localStorage.tm_api 的 key·无 key→不触发失败 LLM 调用) */
   function _aiReady() {
-    try { if (typeof localStorage === 'undefined') return false; var cfg = JSON.parse(localStorage.getItem('tm_api') || '{}'); return !!(cfg && (cfg.key || cfg.apiKey)); } catch (e) { return false; }
+    try { if (typeof localStorage === 'undefined') return false; var cfg = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api') || '{}'); return !!(cfg && (cfg.key || cfg.apiKey)); } catch (e) { return false; }
   }
 
   /* 兵种识别瀑布 → {arm(step/cav/bow/art/guard), sub, flags[], src} */

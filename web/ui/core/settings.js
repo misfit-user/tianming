@@ -25,7 +25,7 @@ let values = { ...DEFAULTS };
 function load() {
   let raw = null;
   try {
-    raw = localStorage.getItem(KEY);
+    raw = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem(KEY);
   } catch (_e) {
     raw = null;
   }
@@ -42,7 +42,7 @@ function load() {
 
 function save() {
   try {
-    localStorage.setItem(KEY, JSON.stringify(values));
+    (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem(KEY, JSON.stringify(values));
   } catch (_e) {
     // 存不下也照样生效，只是下次启动回到默认
   }
@@ -93,8 +93,8 @@ export function allSettings() {
 export function switchUiMode(mode) {
   const toNew = mode === 'new';
   try {
-    if (toNew) localStorage.setItem('tm_ui', 'new');
-    else localStorage.removeItem('tm_ui');
+    if (toNew) (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_ui', 'new');
+    else (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_ui');
   } catch (_e) { /* 隐私模式等写不了时只靠 URL 参数生效 */ }
   try {
     const u = new URL(location.href);

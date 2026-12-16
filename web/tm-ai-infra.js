@@ -771,7 +771,6 @@ function _aiEffectiveTierIsSecondary(tier) {
   try { if (typeof _getAITier === 'function') return _getAITier('secondary').tier === 'secondary'; } catch(_) {}
   return false;
 }
-
 /**
  * 基础 AI 调用
  * @param {string} prompt - 提示词
@@ -780,6 +779,7 @@ function _aiEffectiveTierIsSecondary(tier) {
  * @returns {Promise<string>} AI 响应文本
  */
 async function callAI(prompt,maxTok,signal,tier,opts){
+  if (globalThis.TM?.RefereeRehearsalStorage?.name) throw Object.assign(new Error('Offline rehearsal does not use the configured AI transport'),{code:'REFEREE_OFFLINE_ONLY'});
   if (tier && typeof tier === 'object') {
     opts = tier;
     tier = opts.tier;
@@ -2446,9 +2446,9 @@ var ImageAPI = {
   /** 获取生图API配置 */
   getConfig: function() {
     var imgCfg = {};
-    try { imgCfg = JSON.parse(localStorage.getItem('tm_api_image') || '{}'); } catch(e) {}
+    try { imgCfg = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api_image') || '{}'); } catch(e) {}
     var mainCfg = {};
-    try { mainCfg = JSON.parse(localStorage.getItem('tm_api') || '{}'); } catch(e) {}
+    try { mainCfg = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api') || '{}'); } catch(e) {}
     if (typeof P !== 'undefined' && P.ai) mainCfg = P.ai;
     // 填了生图 URL 就以它为准；Key 留空复用主 API 的 Key（设置页 2026-07-10 指引承诺·此前 Key 留空时 URL 被整个无视→落主API推断→404）
     if (imgCfg.url) {

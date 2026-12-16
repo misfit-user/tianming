@@ -110,7 +110,7 @@ function byId(id) {
 }
 
 // 远方人物：在世、非玩家、不在京（在京者内核会剔除，宜召对面陈）；附各人的未读、来函、在途、失踪之数
-export function contacts() {
+export function contacts({skipLocalGreetings=false}={}) {
   const g = G();
   const me = player(g);
   const myFaction = me ? me.faction : '';
@@ -119,6 +119,7 @@ export function contacts() {
   const cnt = Object.create(null);
   const bump = (name) => cnt[name] || (cnt[name] = { unread: 0, fresh: 0, transit: 0, lost: 0 });
   for (const { l, out } of correspondence(g)) {
+    if (skipLocalGreetings && isLocalGreetingLetter(l)) continue;
     if (l.from && !out && !l._playerRead && l.status !== 'traveling') { const c = bump(l.from); c.unread++; c.fresh++; }
     if (l.to && out) {
       const c = bump(l.to);
@@ -150,8 +151,8 @@ export function agents() {
 }
 
 // 一个写过信的人：在名册里就用名册那条；回了京、故去的不在名册，信照样要读得到（away 说明为何不能再传书）
-export function person(name) {
-  const hit = contacts().find((c) => c.name === name);
+export function person(name,options) {
+  const hit = contacts(options).find((c) => c.name === name);
   if (hit) return hit;
   const c = (G().chars || []).find((x) => x && x.name === name);
   return { id: c ? c.id : '', name, title: c ? c.officialTitle || c.title || c.role || '' : '', location: c ? c.location || '' : '', portrait: c ? c.portrait || '' : '',
@@ -395,6 +396,18 @@ function greetingWorld(g=G()) {
 }
 const stableGreetingKey=value=>typeof value==='string' ? value.trim() : '';
 const greetingNameKey=value=>typeof value==='string' ? value.normalize('NFKC').trim().replace(/\s+/gu,' ') : '';
+function formerGreetingCaptor(c,g) {
+  // Military retains capturedBy even after CaptiveCourt clears the live flags.
+  // Do not assume release: corroborate the most recent formal return and the
+  // exact recorded battle period (the captor can be stored as ID or name).
+  const last=Array.isArray(c._captivityHistory) && c._captivityHistory.at(-1);
+  const captor=stableGreetingKey(c.capturedBy),alias=w.TM?.PoliticalActions?.resolve?.('organization',captor,g);
+  return !!(last && captor && c._battleFate==='captured' && Number.isSafeInteger(c._battleFateTurn) &&
+    Number.isSafeInteger(c._releasedTurn) && c._battleFateTurn>=1 && c._battleFateTurn<=c._releasedTurn &&
+    c._releasedTurn<=g.turn && last.fromTurn===c._battleFateTurn && last.toTurn===c._releasedTurn &&
+    ['ransom','release','escape','rescue','captorGone'].includes(last.how) &&
+    (stableGreetingKey(last.by)===captor || (alias?.name && stableGreetingKey(last.by)===stableGreetingKey(alias.name))));
+}
 function availableForGreeting(c,g,isCurrent=false) {
   if (!c) return false;
   // Keep the new ordinary greeting separate from the game's captive channels.
@@ -405,7 +418,7 @@ function availableForGreeting(c,g,isCurrent=false) {
       !!captive.name && greetingNameKey(captive.name)===greetingNameKey(c.name)));
   const blocked=/^(?:dead|missing|captured|captive|imprisoned|fled)$/i;
   return c.alive!==false && !c.dead && !c._dead && !c.missing && !c._missing &&
-    !c.captured && !c._captured && !c._captive && !c.capturedBy &&
+    !c.captured && !c._captured && !c._captive && (!c.capturedBy || formerGreetingCaptor(c,g)) &&
     !c._imprisoned && !c.imprisoned && !c.fled && !c._fled && !tiedCaptivity &&
     !/^(北狩|被俘|被掳|陷虏|没蕃)/.test(stableGreetingKey(c.presenceState)) &&
     ![c._status,c.status].some(v=>blocked.test(stableGreetingKey(v)));

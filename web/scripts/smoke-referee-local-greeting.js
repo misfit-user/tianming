@@ -179,6 +179,35 @@ for(const changes of [
   assert(!L.startNearbyGreeting(ticket));assert.equal(JSON.stringify(c.GM),baseline);
 }
 
+// Real battle provenance and the original formal release, not a manually cleared flag.
+{
+  const {c,L,me,sender,offer,letter,plan}=world();
+  c.SettlementPipeline={register(){}};c.load('tm-military.js');c.load('tm-captive-court.js');
+  c.GM.facs=[{id:'fake-captor',name:'模拟执方'},{id:'fake-defender',name:'模拟本方'}];
+  const receiveCapture=id=>c.MilitarySystems.applyBattleResult({
+    battleId:id,winnerFactionId:'fake-captor',loserFactionId:'fake-defender',
+    commanderFate:{characterId:me.id,name:me.name,outcome:'captured'},
+  },c.GM);
+  assert(receiveCapture('fixture-capture').ok);
+  assert.equal(me.capturedBy,'fake-captor');assert(me._captured);
+  assert(!offer());assert(!L.nearbyGreetings().length);
+  c.GM.turn++;
+  const release=c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'escape',by:'模拟执方',to:'城内'},{ch:me});
+  assert(release.ok,release.why);assert.equal(me.capturedBy,'fake-captor','the official writer retained the distinct historical field');
+  const past=me._captivityHistory.at(-1);
+  assert.equal(past.by,'模拟执方');assert.equal(past.fromTurn,1);assert.equal(past.toTurn,2);
+  assert(letter().localGreeting);assert(L.nearbyGreetings().some(x=>x.id===sender.id));
+  past.fromTurn=2;assert(!offer());past.fromTurn=1;
+  past.by='与旧记录无关';assert(!offer());past.by='模拟执方';
+  const ready=offer();assert(ready);
+  assert(receiveCapture('fixture-capture-again').ok);
+  assert(!L.replyLocalGreeting(ready,'warm'),'past release cannot mask a new capture');
+  assert.equal(plan().messages.length,1);
+  const again=c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'escape',by:'模拟执方',to:'城内'},{ch:me});
+  assert(again.ok,again.why);
+  assert(L.replyLocalGreeting(offer(),'warm'),'the legitimate formally returned player can answer via the original writer');
+  assert.equal(plan().messages.filter(m=>m.kind==='response').length,1);
+}
 // A suspended local worker is ordinary pending work, not an invented success.
 for(const terminal of ['answered','declined','undelivered','expired']){
   const {c,D,L,sender,me,other}=world(false);
@@ -392,6 +421,30 @@ async function screen(){
   c.GM.letters.push(ordinary);incoming._playerRead=false;
   L.markAllRead({skipLocalGreetings:true});
   assert(ordinary._playerRead&&!incoming._playerRead,'non-local old bulk read path stayed in place');
+  // The original local answer remains fresh after its author travels.
+  // A separate eligible name precedes the author absent any fresh badges.
+  const peer=c.add('alphabetical-before','先列同道',{location:'别处'});
+  const traveller=c.GM.chars.find(x=>x.id===other.id);
+  c.GM.chars.splice(c.GM.chars.indexOf(peer),1);
+  c.GM.chars.splice(c.GM.chars.indexOf(traveller),0,peer);
+  traveller.location='别处';traveller._travelTo={toLocation:'外方'};
+  c.GM.chars.find(x=>x.id===sender.id).location='别处';
+  ordinary._playerRead=false;
+  borrow=true;events.get('view:changed')();
+  nodes(root).find(n=>n.tag.startsWith('button.lt-tab')&&n.children.includes('名册')).props.onclick();
+  const roster=()=>nodes(root).filter(n=>n.tag.startsWith('button.lt-pi'));
+  const names=()=>roster().map(n=>nodes(n).find(x=>x.tag==='b').children[0]);
+  const badges=name=>nodes(roster().find(n=>nodes(n).some(x=>x.tag==='b'&&x.children.includes(name))))
+    .filter(n=>n.tag==='em.fresh').length;
+  assert.equal(badges(other.name),0,'borrowed roster does not count the owner local answer');
+  assert.equal(badges(sender.name),1,'ordinary borrowed legacy badge is unchanged');
+  const order=names();
+  assert(order.indexOf(peer.name)<order.indexOf(other.name),'borrowed roster is not reordered by that hidden reply');
+  incoming._playerRead=true;ordinary._playerRead=false;events.get('view:changed')();
+  nodes(root).find(n=>n.tag.startsWith('button.lt-tab')&&n.children.includes('名册')).props.onclick();
+  assert.deepEqual(names(),order,'hidden read flag cannot influence borrowed order');
+  incoming._playerRead=false;
+  assert.equal(L.contacts().find(x=>x.id===other.id).fresh,1,'ordinary real owner still sees the genuine badge');
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }

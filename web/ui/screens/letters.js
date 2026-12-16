@@ -107,6 +107,9 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (!previewing()) return box;
     return {...box,...Object.fromEntries(['fresh','waiting','transit','trouble','recent','starred'].map(k=>[k,box[k].filter(readable)]))};
   };
+  const contactScope=()=>({skipLocalGreetings:previewing()});
+  const readableContacts=()=>L.contacts(contactScope());
+  const readablePerson=name=>L.person(name,contactScope());
   const readableThread=name=>L.thread(name).filter(readable);
   const readableLetter=id=>{const v=L.letter(id);return readable(v)?v:null;};
 
@@ -293,7 +296,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (!readable(v)) return;
     multi = false;
     picked.clear();
-    person = L.person(v.out ? v.to : v.from);
+    person = readablePerson(v.out ? v.to : v.from);
     current = v.id;
     clearReply();
     mode = 'read';
@@ -585,8 +588,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     renderBar();
   }
   function refreshAll() {
-    roster = L.contacts();
-    if (person) person = L.person(person.name);
+    roster = readableContacts();
+    if (person) person = readablePerson(person.name);
     render();
   }
   function fill() {
@@ -614,7 +617,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   async function open(name) {
     if (closing || opening) return;
     if (opened) {                                         // 书札开着时从人物窗、右键单点「传书」：换个人
-      if (name) { multi = false; picked.clear(); tab = 'roster'; choose(L.person(name)); }
+      if (name) { multi = false; picked.clear(); tab = 'roster'; choose(readablePerson(name)); }
       return;
     }
     const op = opening = {};
@@ -624,7 +627,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       const warmProfile = profile();
       const warmBox = readableInbox();
       const rows = [...warmBox.fresh, ...warmBox.waiting, ...warmBox.transit, ...warmBox.trouble];
-      const text = L.contacts().map((c) => c.name + c.title + c.location + c.group).join('')
+      const text = readableContacts().map((c) => c.name + c.title + c.location + c.group).join('')
         + rows.map((v) => v.who.name + v.who.title + v.content + v.reply + v.type + v.date).join('')
         + (name ? readableThread(name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
       const t = warmProfile.letters;
@@ -637,13 +640,13 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       study.setShot('memorial');
       buildPickers();
       replaceChildren(agentSel);
-      roster = L.contacts();
+      roster = readableContacts();
       query = '';
       search.value = '';
       resetState();
       const box = readableInbox();
       keep = new Set(box.fresh.map((v) => v.id));
-      person = name ? L.person(name) : null;
+      person = name ? readablePerson(name) : null;
       fill();
       opening = null;
       opened = true;
@@ -714,7 +717,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     clearDrawnLetter();
     if (!opened || closing) return;
     prof = profile();
-    roster = L.contacts();
+    roster = readableContacts();
     const box = readableInbox();
     keep = new Set(box.fresh.map((v) => v.id));
     fill();

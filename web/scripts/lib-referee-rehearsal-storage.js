@@ -373,4 +373,56 @@ async function nonSovereign(){
  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
  assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.length===0&&row.gameState.GM._personalAnnals[game.playerCharacterId].some(x=>x.turn===1)));
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,originalFeedback};
+async function softEndings(){
+ for(const settle of ['now','late'])for(const view of ['same','borrowed','returned']){
+  const w=await enter(),{B,c,db,game}=w,notices=[],after=[];
+  const app=file=>fs.readFileSync(path.join(__dirname,'../ui/adapter',file),'utf8');
+  const endgame=app('endgame.js').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  vm.runInContext('(function(bus,claimOverlays){'+endgame+'\n})',c)({
+   on:noop,emit:kind=>notices.push(kind)
+  },noop);
+  const setView=app('game.js').split('function setViewAs(ref)')[1].split('function observe(')[0];
+  const choose=vm.runInContext('(function(bus){let viewAs=null;const rehearse=()=>TM.Referee.Rehearsal;'+
+   'const perspective=()=>({previewing:!!viewAs});function setViewAs(ref)'+setView+'\nreturn setViewAs;})',c)({emit:noop});
+  const timer=c.setTimeout;
+  c.setTimeout=(f,ms,...args)=>{if(ms===600){after.push(()=>f(...args));return 0;}return timer(f,ms,...args);};
+  const ordinaryHistory=JSON.stringify([{sid:'ordinary-fixture',turns:8,notice:'ordinary shelf'}]);
+  w.worldBooks.storage.setItem('tm_playHistory',ordinaryHistory);
+  const archive=()=>JSON.parse(w.worldBooks.storage.getItem('tm_referee_'+id+'_tm_playHistory')||'[]');
+  game._gameOver={type:'dynasty_change',turn:1,region:'测试州',leader:'合成角色'};
+  if(settle==='late'){
+   const disk=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+   disk.options.holdWrites=true;disk.options.abortThrows=true;
+   const pending=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+   const run=B.run(B.request().ticket);
+   await tick();pending().complete();await tick();
+   const tx=pending();assert(tx);
+   assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+   assert.equal((await run).state,'unconfirmed',w.errors.join('\n'));
+   assert.deepEqual(archive(),[]);assert.equal(after.length,0);
+   if(view!=='same')choose('other-seat');
+   if(view==='returned')choose(null);
+   tx.complete();await tick();await c.TM.Endturn.SaveReconcile.check();
+   assert.equal(c.TM.Endturn.SaveReconcile.status().state,'committed',w.errors.join('\n'));
+  }else{
+   assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+   if(view!=='same')choose('other-seat');
+   if(view==='returned')choose(null);
+  }
+  assert.deepEqual(archive(),[]);assert.equal(after.length,1);
+  assert.equal(game._gameOver._shown,true);
+  assert.deepEqual(notices,[]);
+  const before=w.asks();
+  after[0]();await tick();
+  assert.deepEqual(notices,[],'the real endgame bridge is never invoked for an isolated ending');
+  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
+  assert.equal(w.asks(),before);assert.equal(w.online(),0);
+  assert.equal(w.worldBooks.storage.getItem('tm_playHistory'),ordinaryHistory);
+  const own=archive();assert.equal(own.length,1);
+  assert.equal(own[0].turns,2);assert.equal(own[0].outcome,'民变席卷 · 改朝换代');
+  after[0]();assert.deepEqual(archive(),own,'the original playthrough archive prevents a duplicate');
+  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
+  assert(saved.every(row=>row.turn===2&&row.gameState.GM._gameOver._shown===true));
+ }
+}
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,originalFeedback};

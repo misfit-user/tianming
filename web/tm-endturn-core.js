@@ -771,10 +771,21 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
 
 // 终局也是事务产物。回滚前、待核对时和读档切线后都不能启动旧终局。
 var _tmSettlingTurns = new WeakMap();
-function _tmPublishTurnEndings(queue, ownsCommit) {
+function _tmPublishTurnEndings(queue, ownsCommit, refereeReportOnly) {
   queue.forEach(function(entry) {
     setTimeout(function() {
       if (!ownsCommit() || GM._endTurnCommitPending) return;
+      if (refereeReportOnly) {
+        // Keep the original isolated playthrough archive, but do not open the
+        // ordinary ending page or run its optional historiography.
+        if (entry.goal && typeof _recordPlaythrough === 'function') {
+          try {
+            var sc = typeof findScenarioById === 'function' ? findScenarioById(GM.sid) : null;
+            _recordPlaythrough(false, [], entry.goal, sc);
+          } catch (error) { _tmReportEndTurnBoundaryError(error, 'archive isolated ending'); }
+        }
+        return;
+      }
       if (entry.html) showTurnResult(entry.html);
       else if (typeof _showEndgameScreen === 'function') _showEndgameScreen('defeat', entry.goal);
     }, entry.delay);
@@ -913,7 +924,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
       if (typeof _tmRefreshEndTurnButtonState === 'function') _tmRefreshEndTurnButtonState();
       if (typeof _tmRequestEndTurnDesktopAutoSaveFlush === 'function') _tmRequestEndTurnDesktopAutoSaveFlush('end-turn-commit');
       if (typeof _tmSettlingTurns !== 'undefined') _tmSettlingTurns.delete(GM);
-      if (txn.endings && txn.endings.length) _tmPublishTurnEndings(txn.endings, ownsCommit);
+      if (txn.endings && txn.endings.length) _tmPublishTurnEndings(txn.endings, ownsCommit, txn.offlineRefereePresentation === true);
       if (typeof txn.onCommitted === 'function') txn.onCommitted();
     }
   }

@@ -37,7 +37,7 @@ function snapColumns(el) {
 export function createLetters({ root, study, game, profile, onClose, onPerson }) {
   const L = game.letters;
   let prof = profile();
-  let opened = false, closing = false;
+  let opened = false, closing = false, opening = null;
   let person = null;              // 选中的人（名册里的一条，或写过信而不在名册的人）
   let multi = false;              // 群发
   const picked = new Set();       // 群发选中的人名
@@ -408,6 +408,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const token = boundReply(v) ? L.offerDocumentReply?.(v.id,v) : null;
     if (boundReply(v) && !token) return;
     clearReply();
+    if (token) planPick = null; // a new verified paper can keep the draft, never the old decision
     documentReplyTicket = token;
     replyTo = v.id;
     mode = 'compose';
@@ -530,50 +531,65 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   const veil = h('div.dk-veil');
   root.append(veil);
   const fade = (on) => new Promise((r) => { veil.classList.toggle('on', on); setTimeout(r, on ? 280 : 360); });
+  function cancelOpening(restoreDesk) {
+    if (!opening) return false;
+    opening = null;
+    veil.classList.remove('on');
+    if (restoreDesk) onClose?.();
+    return true;
+  }
   async function open(name) {
+    if (closing || opening) return;
     if (opened) {                                         // 书札开着时从人物窗、右键单点「传书」：换个人
       if (name) { multi = false; picked.clear(); tab = 'roster'; choose(L.person(name)); }
       return;
     }
-    prof = profile();
-    await fade(true);
-    study.setMemorialPaper(SHEET);
-    study.setShot('memorial');
-    buildPickers();
-    replaceChildren(agentSel);
-    roster = L.contacts();
-    multi = false;
-    picked.clear();
-    query = '';
-    search.value = '';
-    const box = L.inbox();
-    keep = new Set(box.fresh.map((v) => v.id));
-    person = name ? L.person(name) : null;
-    mode = 'idle';
-    current = null;
-    clearReply();
-    fill();
-    // 点名来的就看这个人；否则有新信直接摊开最要紧的一封，有待复的先看来函一页，都没有就是名册
-    tab = !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
-    if (person) choose(person);
-    else if (box.fresh.length) openLetter(box.fresh[0]);
-    else render();
-    const rows = [...box.fresh, ...box.waiting, ...box.transit, ...box.trouble];
-    const text = roster.map((c) => c.name + c.title + c.location + c.group).join('')
-      + rows.map((v) => v.who.name + v.who.title + v.content + v.reply + v.type + v.date).join('')
-      + (person ? L.thread(person.name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
-    const t = prof.letters;
-    await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
-    opened = true;
-    renderMeta();
-    renderBar();
-    fold.classList.add('on');
-    el.classList.add('on');
-    paintMore();
-    list.querySelector('.on')?.scrollIntoView({ block: 'center' });
-    await fade(false);
+    const op = opening = {};
+    try {
+      await fade(true);
+      if (opening !== op) return;
+      const warmProfile = profile();
+      const warmBox = L.inbox();
+      const rows = [...warmBox.fresh, ...warmBox.waiting, ...warmBox.transit, ...warmBox.trouble];
+      const text = L.contacts().map((c) => c.name + c.title + c.location + c.group).join('')
+        + rows.map((v) => v.who.name + v.who.title + v.content + v.reply + v.type + v.date).join('')
+        + (name ? L.thread(name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
+      const t = warmProfile.letters;
+      // Fonts may wait, but neither the old sheet nor its quote or compose
+      // controls may be painted before this specific opening survives.
+      await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
+      if (opening !== op) return;
+      prof = profile();
+      study.setMemorialPaper(SHEET);
+      study.setShot('memorial');
+      buildPickers();
+      replaceChildren(agentSel);
+      roster = L.contacts();
+      query = '';
+      search.value = '';
+      resetState();
+      const box = L.inbox();
+      keep = new Set(box.fresh.map((v) => v.id));
+      person = name ? L.person(name) : null;
+      fill();
+      opening = null;
+      opened = true;
+      // Always choose current rows, not the temporary collection for fonts.
+      tab = !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
+      if (person) choose(person);
+      else if (box.fresh.length) openLetter(box.fresh[0]);
+      else render();
+      fold.classList.add('on');
+      el.classList.add('on');
+      paintMore();
+      list.querySelector('.on')?.scrollIntoView({ block: 'center' });
+      await fade(false);
+    } finally {
+      if (opening === op) cancelOpening(true);
+    }
   }
   async function close() {
+    if (cancelOpening(true)) return;
     if (!opened || closing) return;
     closing = true;
     if (mode === 'compose') L.setDraft(draftKey(), ta.value);
@@ -583,6 +599,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     keep = new Set();
     fold.classList.remove('on');
     el.classList.remove('on');
+    clearDrawnLetter();
     study.setMemorialPaper(null);
     study.setShot('desk');
     const reveal = fade(false);
@@ -603,9 +620,25 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     clearReply();
     keep = new Set();
   }
+  function clearDrawnLetter() {
+    replaceChildren(flow);
+    replaceChildren(quote);
+    replaceChildren(list);
+    replaceChildren(right);
+    replaceChildren(bar);
+    replaceChildren(route);
+    fold.dataset.mode = el.dataset.mode = 'idle';
+    toCol.textContent = signCol.textContent = meta.textContent = '';
+    ta.value = '';
+    ta.dataset.key = '';
+    sentSeal.textContent = '';
+    fold.classList.remove('sent');
+  }
   function syncWorld() {
+    cancelOpening(true);
     resetState();
-    if (!opened) return;
+    clearDrawnLetter();
+    if (!opened || closing) return;
     prof = profile();
     roster = L.contacts();
     const box = L.inbox();
@@ -617,8 +650,13 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   }
   game.on('game:entered', syncWorld);
   game.on('view:changed', syncWorld);
-  game.on('game:left', resetState);
+  game.on('game:left', () => {
+    cancelOpening(false);
+    resetState();
+    clearDrawnLetter();
+  });
   game.on('game:advanced', () => {
+    if (cancelOpening(true)) { resetState(); clearDrawnLetter(); return; }
     if (!documentReplyTicket) return;
     if (mode === 'compose') L.setDraft(draftKey(),ta.value);
     clearReply();

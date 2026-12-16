@@ -377,6 +377,16 @@ async function screen() {
   response().props.onclick();
   const agreement=()=>nodes(root).find(n=>n.tag==='picker'&&n.dataset.choices==='/accept/reject');
   assert(agreement(),'same production composer offers the correct two choices, not the old response options');
+  agreement().setValue('accept');
+  box().value='保留之前写下的字句';box().props.oninput();
+  await book.close();
+  p().terms=offerMessage().data.terms=offerMessage().content=offerRow().content='改为三天以后送';
+  p().agreedDueTurn=++offerMessage().data.dueTurn;
+  await book.open(b.name);
+  assert.match(meta(),new RegExp('第'+p().agreedDueTurn+'回合'));
+  response().props.onclick();
+  assert.equal(agreement().getValue(),'','a fresh same-ID agreement cannot inherit the prior consent');
+  assert.equal(box().value,'保留之前写下的字句','the player can keep editing the old draft text');
   sendButton().props.onclick();
   assert.equal(p().messages.length,2,'pressing send without choosing does not consent');
   agreement().setValue('reject');
@@ -410,7 +420,34 @@ async function screen() {
   assert.equal(p().messages.at(-1).kind,'feedback');
   assert.equal(p().messages.at(-1).status,'in_transit');
   await book.close();
+
+  const visibleText=()=>nodes(root).map(n=>n.textContent+' '+n.children.filter(x=>typeof x==='string').join(' ')).join(' ');
+  for (const change of ['possess','change-world']) {
+    c.GM=JSON.parse(snapshot);
+    const oldText=l().content;
+    let release;
+    c.loadFonts=()=>new Promise(r=>{release=r;});
+    const opening=book.open(a.name);
+    for(let i=0;i<12&&!release;i++) await new Promise(r=>setImmediate(r));
+    assert(release,'wait inside the real screen font stage');
+    assert(!book.opened&&!visibleText().includes(oldText),'warming fonts does not paint the pending private paper');
+    if(change==='possess') {
+      assert(c.TM.Player.possess(other.id).ok);
+      assert.equal(letters.letter(key),null,'the stable native viewing actor actually changed');
+      events.get('view:changed')();
+    } else {
+      c.GM={...c.GM,_campaignId:'new-file',_timelineId:'tml_new_file',letters:[],_npcPlans:[]};
+      events.get('game:left')();events.get('game:entered')();
+    }
+    release();await opening;
+    assert(!book.opened&&!visibleText().includes(oldText),'a delayed font cannot show the prior private letter: '+change);
+    c.loadFonts=async()=>{};
+  }
+  c.GM=JSON.parse(snapshot);
+  await book.open(a.name);
+  assert(book.opened&&response()&&visibleText().includes(l().content),'correct recipient can still open the authentic mailbox after lost selections');
+  await book.close();
 }
-screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, actual screen reply, agreed and deferred paths, authored document and final private receipt · source, identity and old-ticket negatives'),err=>{
+screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, actual screen reply, agreed and deferred paths, authored document and final private receipt · source, identity, old-choice and late-open negatives'),err=>{
   console.error(err);process.exitCode=1;
 });

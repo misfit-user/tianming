@@ -495,10 +495,28 @@
         (TM.Player?.getCharacter && TM.Player.getCharacter(g) !== actor)) return null;
     return actor;
   }
-  function playerOfficeRequestCount() {
+  function readDeliveredOfficeReply(p, actor, g, first) {
+    var seen = new Map(), best = null, tied = false;
+    var rows = _arr(p.messages);
+    rows.forEach(function(m){if(m?.id)seen.set(m.id,(seen.get(m.id)||0)+1);});
+    rows.forEach(function(m){
+      if (!m || m.kind !== 'response' || m.status !== 'delivered' || m.fromId !== p.targetId ||
+          m.toId !== actor.id || m.sourceId !== p.id || !safeId(m.id) || seen.get(m.id) !== 1 ||
+          !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
+          m.sentTurn < first || m.deliveredTurn <= m.sentTurn || m.deliveredTurn > g.turn) return;
+      if (!best || m.deliveredTurn > best.deliveredTurn) { best = m; tied = false; }
+      else if (m.deliveredTurn === best.deliveredTurn) tied = true;
+    });
+    if (tied || !best) return null;
+    var response = best.data?.response;
+    return response === 'accept' ? 'accepted' : response === 'conditions' || response === 'partial' ? 'conditional'
+      : response === 'defer' ? 'deferred' : response === 'reject' ? 'rejected' : null;
+  }
+  function playerOfficeRequestProgress() {
+    var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
-    if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return 0;
-    var plans = _arr(g._npcPlans), seen = new Map(), count = 0;
+    if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
+    var plans = _arr(g._npcPlans), seen = new Map();
     plans.forEach(function(p){if(p?.id)seen.set(p.id,(seen.get(p.id)||0)+1);});
     plans.forEach(function(p){
       if (!p || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
@@ -516,10 +534,18 @@
       var rows = _arr(p.messages).filter(function(m){return m && m.id === ref.id;});
       var m = rows.length === 1 ? rows[0] : null;
       if (m && m.kind === 'request' && m.fromId === actor.id && m.toId === p.targetId && m.sourceId === p.id &&
-          m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty') count++;
+          m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty') {
+        out.submitted++;
+        if (m.status === 'delivered' && Number.isSafeInteger(m.deliveredTurn) &&
+            m.deliveredTurn > m.sentTurn && m.deliveredTurn <= g.turn) {
+          var stage = readDeliveredOfficeReply(p, actor, g, m.deliveredTurn);
+          if (stage) out[stage]++;
+        }
+      }
     });
-    return count;
+    return out;
   }
+  function playerOfficeRequestCount() { return playerOfficeRequestProgress().submitted; }
 
   function verifyEvidence(ref,d,actor,g,before) {
     if(!ref||!ref.kind)return false;
@@ -896,7 +922,8 @@
   TM.NPC.ActionLedger = {
     commitments: commitments,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
-    social: social, advance: advance, planView: planView, playerRespond: playerRespond, playerOfficeRequestCount: playerOfficeRequestCount,
+    social: social, advance: advance, planView: planView, playerRespond: playerRespond,
+    playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
     state: state,
     migrate: migrate,
     prepare: prepare,

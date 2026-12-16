@@ -73,10 +73,10 @@ export function department(path) {
   return d ? deptView(d, [path[0]]) : null;
 }
 
-// A neutral receipt count, never a projection of another person's plan or
+// A neutral receipt tally, never a projection of another person's plan or
 // any statement that cash has been authorized or transferred.
 export function ownPublicTransferRequests() {
-  return w.TM?.NPC?.ActionLedger?.playerOfficeRequestCount?.() || 0;
+  return w.TM?.NPC?.ActionLedger?.playerOfficeRequestProgress?.() || null;
 }
 
 // ---------- 任官参考 ----------

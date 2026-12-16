@@ -33,9 +33,13 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   root.append(ov);
 
   function renderRequests(show) {
-    const n = show && game.perspective?.()?.previewing === false ? O.ownPublicTransferRequests?.() : 0;
+    const data = show && game.perspective?.()?.previewing === false ? O.ownPublicTransferRequests?.() : null;
+    const n = data?.submitted;
     requestCount.hidden = !n;
-    requestCount.textContent = n ? `本位已提出${num(n)}件公库请示。只核原送件，不代表准拨或实付。` : '';
+    const replies = data ? [['accepted','受理'],['conditional','有条件'],['deferred','暂缓'],['rejected','退回']]
+      .flatMap(([key,label]) => data[key] ? [`${label}${num(data[key])}件`] : []) : [];
+    const received = replies.length ? `已收回函：${replies.join('、')}。` : '';
+    requestCount.textContent = n ? `本位已提出${num(n)}件公库请示。${received}不代表准拨或实付。` : '';
   }
 
   // ---------- 左页 ----------

@@ -146,10 +146,53 @@ function request(c, actor, extra = {}, human = false) {
   assert.equal(reads,readBefore,'borrowed view does not even read the private receipt index');
   assert(badge.hidden);assert.equal(badge.textContent,'');
   previewing=false;event.get('view:changed')();assert(!badge.hidden);
+  assert.doesNotMatch(badge.textContent,/已收回函/);
+  for(let i=0;i<5&&!raw().accepted;i++)advance(c);
+  event.get('game:changed')();
+  assert.match(badge.textContent,/已收回函：受理1件.*不代表准拨或实付/);
   for(const name of ['game:left','game:entered']){
     event.get(name)();assert(badge.hidden);assert.equal(badge.textContent,'');view.show();
   }
   view.hide();assert(badge.hidden);assert.equal(badge.textContent,'');
 }
 
-console.log('PASS office-duty-evidence: stable matter/material → role-aware NPC choice, original player request badge, no payment without the original perform stage, feedback/save');
+for (const [label,expected] of [['accept','accepted'],['conditions','conditional'],['defer','deferred'],['reject','rejected']]) {
+  const c = world({missing:label==='conditions'}), player=c.actor('p','当前请示人',{isPlayer:true});
+  c.GM.playerCharacterId=player.id;c.GM.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  if(label==='defer') c.GM.chars.find(x=>x.id==='b').stress=95;
+  if(label==='reject') c.GM.officeTree[0].positions[0].powers.treasurySpend=false;
+  const r=request(c,player,{actionId:'reply-path-'+label,sourceRefs:label==='conditions'?[]:[{kind:'document',id:'doc-water',version:1}]},true);
+  assert.equal(r.outcome,'submitted');
+  const progress=c.TM.NPC.ActionLedger.playerOfficeRequestProgress;
+  const plan=()=>c.GM._npcPlans.find(x=>x.id===r.planId);
+  const reply=()=>plan().messages.find(x=>x.kind==='response');
+  const waiting={submitted:1,accepted:0,conditional:0,deferred:0,rejected:0};
+  const compare=(data)=>assert.deepEqual(JSON.parse(JSON.stringify(progress())),data);
+  compare(waiting);
+  advance(c);advance(c);
+  assert.equal(reply().data.response,label);
+  assert.equal(reply().status,'in_transit');
+  compare(waiting);
+  advance(c);
+  assert.equal(reply().status,'delivered');
+  const received={...waiting,[expected]:1};
+  compare(received);
+  assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+  assert.deepEqual(c.GM.officeTree.map(x=>x.publicTreasury.money.stock),[80,0]);
+  const saved=JSON.stringify(c.GM);c.GM=JSON.parse(saved);compare(received);
+  for(const bad of [
+    m=>{m.toId='b';},
+    m=>{m.fromId='p';},
+    m=>{m.sourceId='unrelated-plan';},
+    m=>{m.deliveredTurn=c.GM.turn+1;},
+    m=>{m.deliveredTurn=m.sentTurn;},
+    m=>{plan().messages.push({...m});},
+    m=>{plan().messages.push({...m,id:'npcmsg:other-valid',data:{response:'accept'}});},
+    m=>{m.data.response='invented';},
+  ]){
+    bad(reply());const before=JSON.stringify(c.GM);compare(waiting);
+    assert.equal(JSON.stringify(c.GM),before);c.GM=JSON.parse(saved);
+  }
+}
+console.log('PASS office-duty-evidence: stable matter/material → role-aware NPC choice, original player request, four delivered-only replies, no payment without perform, feedback/save');

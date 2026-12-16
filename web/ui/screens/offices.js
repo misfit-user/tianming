@@ -22,13 +22,16 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
   const groupBox = h('div.of-groups');
   const deptList = h('div.of-depts.q-scroll.ink');
+  // Shared button/tab CSS sets its own display, overriding the browser's
+  // default [hidden] rule. Apply the hidden state on these nodes themselves.
+  const setVisible = (el, show) => { el.hidden = !show; el.style.display = show ? '' : 'none'; };
   const requestCount = h('small', { role: 'status' });
-  requestCount.hidden = true;
+  setVisible(requestCount,false);
   const readiness = h('small', { role: 'status' });
   const prep = h('div.of-groups', h('button.q-yapai', { type:'button', onclick: checkPreparation }, '核对公库请示'), readiness);
-  prep.hidden = true;
+  setVisible(prep,false);
   const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
-  acknowledge.hidden = true;
+  setVisible(acknowledge,false);
   const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, h('div.of-courts', courts), groupBox, deptList);
   const right = h('section.ce-leaf.right.of-right');
   const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
@@ -49,6 +52,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       'missing-terms':'事项缺明确用途、两库、金额或所属；不能按正文猜。',
       'unverified-material':'事项与原材料、版本或实体两库未能互证。',
       'no-recipient':'尚未核见在任并有对应辖权的承办席。',
+      'recipient-matter-unavailable':'原事项尚未证实可由承办人查阅；本人可读或附件公开不算送达。',
       'several-matters':'已有不止一件可能事项，应先明确哪一件。',
       'several-recipients':'有多个可能的承办席，不能代选。',
       'check-ready':'核得一件材料、两库及承办席；这不是送达或付款授权。',
@@ -71,12 +75,12 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   }
   function renderRequests(show) {
     if (receiptAsk) receiptAsk.close('changed');
-    prep.hidden = !show || !prepareHere();
+    setVisible(prep,show && prepareHere());
     readiness.textContent = '';
     const data = show && game.perspective?.()?.previewing === false ? O.ownPublicTransferRequests?.() : null;
     const n = data?.submitted;
-    acknowledge.hidden = !show || !prepareHere() || data?.canAcknowledge !== 1;
-    requestCount.hidden = !n;
+    setVisible(acknowledge,show && prepareHere() && data?.canAcknowledge === 1);
+    setVisible(requestCount,!!n);
     const replies = data ? [['accepted','受理'],['conditional','有条件'],['deferred','暂缓'],['rejected','退回']]
       .flatMap(([key,label]) => data[key] ? [`${label}${num(data[key])}件`] : []) : [];
     const received = replies.length ? `已收回函：${replies.join('、')}。` : '';

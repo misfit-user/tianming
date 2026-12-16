@@ -128,7 +128,7 @@ function request(c, actor, extra = {}, human = false) {
   const event=new Map(), elements=[], sheets=[];
   let previewing=false;
   Object.assign(c,{
-    h(tag,props,...children){const node={tag,props,children,hidden:false,textContent:'',classList:{add(){},remove(){}},addEventListener(){}};elements.push(node);return node;},
+    h(tag,props,...children){const node={tag,props,children,hidden:false,style:{},textContent:'',classList:{add(){},remove(){}},addEventListener(){}};elements.push(node);return node;},
     juan(opts){
       const j={opts,closing:false,close(reason){if(j.closing)return;j.closing=true;opts.onClosing?.(reason);}};
       sheets.push(j);return j;
@@ -151,7 +151,8 @@ function request(c, actor, extra = {}, human = false) {
   assert.doesNotMatch(badge.textContent,/合成请示内容|玩家请示人|human-officer-request/);
   const readBefore=reads;previewing=true;event.get('view:changed')();
   assert.equal(reads,readBefore,'borrowed view does not even read the private receipt index');
-  assert(badge.hidden);assert.equal(badge.textContent,'');
+  assert(badge.hidden);assert.equal(badge.textContent,'');assert.equal(badge.style.display,'none');
+  const prepRow=elements.find(el=>el.props===prep||el.children?.includes(prep));assert.equal(prepRow.style.display,'none');
   assert.equal(readiness.textContent,'');prep.props.onclick();assert.equal(readiness.textContent,'');
   previewing=false;event.get('view:changed')();assert(!badge.hidden);
   assert.doesNotMatch(badge.textContent,/已收回函/);
@@ -164,13 +165,14 @@ function request(c, actor, extra = {}, human = false) {
   assert.match(badge.textContent,/1件已收可核实付凭据，可能只拨了部分/);
   const ack=elements.find(el=>el.children?.includes('确认收到实付回执'));
   const saved=JSON.stringify(c.GM);
-  assert(!ack.hidden);
+  assert(!ack.hidden);assert.equal(ack.style.display,'');
   ack.props.onclick();
   let ask=sheets.at(-1);
   ask.close('dismiss');ask.opts.actions[0].onclick({close:ask.close});
   assert.equal(JSON.stringify(c.GM),saved,'dismiss and lingering confirmation do nothing');
   ack.props.onclick();ask=sheets.at(-1);
-  previewing=true;event.get('view:changed')();previewing=false;event.get('view:changed')();
+  previewing=true;event.get('view:changed')();assert.equal(ack.style.display,'none');
+  previewing=false;event.get('view:changed')();
   ask.opts.actions[0].onclick({close:ask.close});
   assert.equal(JSON.stringify(c.GM),saved,'old confirmation does not revive on return from observation');
   ack.props.onclick();ask=sheets.at(-1);
@@ -179,6 +181,8 @@ function request(c, actor, extra = {}, human = false) {
   assert.equal(ownerPlan.messages.filter(m=>m.kind==='feedback').length,1);
   assert.equal(ownerPlan.messages.at(-1).status,'in_transit','the acknowledgement itself still has to travel');
   assert.equal(c.GM._publicTreasuryTransfers.filter(r=>r.id.startsWith('local-duty:'+ownerPlan.id+':')).length,1);
+  const packet=c.GM.letters.find(x=>x.npcPlanId===ownerPlan.id&&x._playerReplied);
+  assert(packet&&packet.npcMessageId===packet.id,'the original Hongyan row also records the reply');
   for(const name of ['game:left','game:entered']){
     event.get(name)();assert(badge.hidden);assert.equal(badge.textContent,'');view.show();
   }
@@ -255,6 +259,16 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
     ()=>{paid().dutyEvidence.executionSpec.toAccount='other';},
     ()=>{paid().result.credits[0].amount--;},
     ()=>{paid().result.debits[0].resource='grain';},
+    ()=>{delete paid().result.debits[0].physicalKey;},
+    ()=>{paid().result.credits[0].physicalKey=paid().result.debits[0].physicalKey;},
+    ()=>{const t=paid(),s=JSON.parse(t.signature);s.to=s.from;t.signature=JSON.stringify(s);},
+    ()=>{const t=paid(),s=JSON.parse(t.signature);s.amounts.money++;t.signature=JSON.stringify(s);},
+    ()=>{paid().result.shortfall.money++;},
+    ()=>{paid().dutyEvidence.materialRefs=[null];},
+    ()=>{paid().dutyEvidence.materialRefs[0].id='other-legal-material';},
+    ()=>{plan().steps[0].evidence.materialRefs[0].version++;},
+    ()=>{proof().result.dutyEvidence.materialRefs=[];},
+    ()=>{const r=proof(),s=JSON.parse(r.signature);s.executionSpec.basis.sourceRefs[0].id='other-legal-material';r.signature=JSON.stringify(s);},
     ()=>{delivery().data.operationRefs=[];},
     ()=>{delivery().toId='b';},
     ()=>{delivery().deliveredTurn=c.GM.turn+1;},
@@ -265,6 +279,7 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
     bad();
     const raw=JSON.stringify(c.GM);
     assert.equal(status().paidReceipts,0);
+    assert.equal(c.TM.NPC.ActionLedger.offerOfficeReceiptAcknowledgement(),null);
     assert.equal(status().submitted,1,'an intact sending receipt does not get rewritten or disappear');
     assert.equal(JSON.stringify(c.GM),raw);
     c.GM=JSON.parse(saved);
@@ -278,6 +293,8 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
     ()=>{plan().knowledge.p.lastMessageId='wrong-receipt';},
     ()=>{plan().revision++;},
     ()=>{c.GM._endTurnCommitPending=true;},
+    ()=>{c.GM.letters.push({...c.GM.letters.find(x=>x.id===delivery().id)});},
+    ()=>{c.GM.letters.find(x=>x.id===delivery().id).toId='b';},
     ()=>{c.GM.playerCharacterId='b';c.GM.playerInfo.characterId='b';},
     ()=>{c.TM.Referee={Rehearsal:{partition:()=>true}};},
   ]){
@@ -297,6 +314,30 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   c.GM=JSON.parse(JSON.stringify(c.GM));
   assert.equal(L.offerOfficeReceiptAcknowledgement(),null,'resuming cannot acknowledge the already-sent original feedback twice');
   assert.equal(c.GM._publicTreasuryTransfers.length,1);
+}
+{
+  const c=world(), player=c.actor('p','本期仅部分实付的请示人',{isPlayer:true});
+  const g=c.GM,L=c.TM.NPC.ActionLedger;
+  g.playerCharacterId=player.id;g.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  const r=request(c,player,{actionId:'authorized-capped-disbursement',allowPartial:true},true);
+  assert.equal(r.outcome,'submitted');
+  const p=g._npcPlans.find(x=>x.id===r.planId);
+  for(let i=0;i<8&&p.status!=='ready';i++)advance(c);
+  assert.equal(p.status,'ready');
+  // The governing matter caps actual payment after it was accepted. Do not
+  // confuse the agreed ten with six actually authorized and delivered.
+  g.memorials[0].transferPolicy.maxMoney=6;
+  for(let i=0;i<10&&!L.playerOfficeRequestProgress().paidReceipts;i++)advance(c);
+  assert.equal(g._publicTreasuryTransfers.length,1);
+  const t=g._publicTreasuryTransfers[0];
+  assert.equal(JSON.parse(t.signature).amounts.money,6);
+  assert.equal(t.result.paid.money,6);
+  assert.equal(p.remainingTask.amounts.money,4);
+  assert.equal(L.playerOfficeRequestProgress().paidReceipts,1);
+  c.GM=JSON.parse(JSON.stringify(g));
+  assert.equal(L.playerOfficeRequestProgress().paidReceipts,1);
+  assert(L.offerOfficeReceiptAcknowledgement(),'a proven partial stage is receivable without claiming full payment');
 }
 {
   const c=world(), player=c.actor('p','两件都已到的原请求人',{isPlayer:true});
@@ -325,7 +366,7 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   const correct=JSON.stringify(g);
   function resume(){Object.assign(g,JSON.parse(correct));}
   const bad=[
-    ['missing-terms',()=>{g.memorials[0].private=true;}],
+    ['no-matter',()=>{g.memorials[0].private=true;}],
     ['unverified-material',()=>{g.documents[0].secret=true;}],
     ['unverified-material',()=>{g.documents[0].version++;}],
     ['unverified-material',()=>{g.officeTree[1].publicTreasury.money=g.officeTree[0].publicTreasury.money;}],
@@ -347,4 +388,92 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   assert.equal(inspect(),'several-matters');
   assert.equal(late,0,'prep stops after finding enough visible possible matters, no repeated full render scan');
 }
-console.log('PASS office-duty-evidence: original source, player receipt views, delivered replies, physical payment trace and read-only preparation; feedback/save intact');
+{
+  const c=world(), player=c.actor('p','真实申请人',{isPlayer:true});
+  c.GM.playerCharacterId=player.id;c.GM.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  const g=c.GM, L=c.TM.NPC.LocalAI, state=L.officeRequestPreparation;
+  const docs=g.documents, mem=g.memorials;
+  g.memorials=[];g.documents=[{id:'contradictory-doc',public:true,private:true,factStatus:'confirmed',status:'confirmed',ownerId:'b'}];
+  assert.equal(state(),'no-material');
+  g.documents=[];
+  for(let j=0;j<9;j++)g.memorials.push({id:'private-conflict-'+j,public:true,visibility:'private',ownerId:'b',status:'open',allowPublicTransfer:true});
+  assert.equal(state(),'no-material','hidden conflicts do not consume the candidate cap');
+  g.memorials=mem;g.documents=docs;
+  const base=JSON.stringify(g);
+  Object.assign(g.memorials[0],{requestedAmount:10,purpose:'合成核实用途',fromAccount:'source',toAccount:'dest',public:false,private:true,ownerId:player.id});
+  assert.equal(state(),'recipient-matter-unavailable','the public attachment does not let a recipient know an unrelated private petition');
+  Object.assign(g,JSON.parse(base));
+  const m=g.memorials[0], pos=g.officeTree[0].positions[0];
+  Object.assign(m,{requestedAmount:10,purpose:'合成核实用途',fromAccount:'source',toAccount:'dest'});
+  delete m.transferPolicy;m.allowPublicTransfer=false;m.requestedTransfer={resource:'grain',requestedAmount:10};
+  pos.publicTransferDecision={allowDecision:true,maxMoney:20,accountRefs:['dest']};
+  assert.equal(state(),'unverified-material');
+  m.requestedTransfer.resource='money';assert.equal(state(),'check-ready');
+  g.memorials=[];
+  const made=L.createDutyMatter(g.chars.find(x=>x.id===player.id),{actionId:'source-private-matter',purpose:'人员具名的合成请示',organizationId:'court',
+    subjectId:'water-1',amount:10,fromAccount:'source',toAccount:'dest',sourceRefs:[{kind:'document',id:'doc-water',version:1}]},true);
+  assert.equal(made.outcome,'submitted');
+  const sourced=g._npcDutyMatters[0];assert.equal(sourced.knownTo.includes('b'),false);
+  assert.equal(state(),'check-ready','only durably registered original private matters have a proven path to share on actual original delivery');
+  const rows=g._npcDutyMatterReceipts,registered=rows[0];
+  for(const corrupt of [{...registered,actorId:'b'},{...registered,turn:g.turn+1},{...registered,sourceRefs:[null]}]){
+    rows[0]=corrupt;assert.equal(state(),'recipient-matter-unavailable');
+  }
+  rows[0]=registered;rows.push({...registered});
+  assert.equal(state(),'recipient-matter-unavailable');
+  rows.pop();
+  assert.equal(sourced.knownTo.includes('b'),false);
+  const sent=request(c,g.chars.find(x=>x.id===player.id),{actionId:'true-private-dispatch',matter:{kind:'duty_matter',id:made.matterId,version:1}},true);
+  assert.equal(sent.outcome,'submitted');
+  advance(c);assert.equal(g._npcDutyMatters[0].knownTo.includes('b'),true,'only the real delivery records the additional reader');
+}
+{
+  const c=world(), player=c.actor('p','交接案申请者',{isPlayer:true});
+  c.GM.playerCharacterId=player.id;c.GM.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  const next=c.actor('new-cashier','新任库吏',{officialTitle:'库吏'});
+  const original=request(c,player,{actionId:'handover-keeps-source'},true);
+  assert.equal(original.outcome,'submitted');
+  const L=c.TM.NPC.ActionLedger, p=()=>c.GM._npcPlans.find(x=>x.id===original.planId);
+  for(let i=0;i<8&&p().status!=='ready';i++)advance(c);
+  assert.equal(p().status,'ready');
+  const pos=c.GM.officeTree[0].positions[0];
+  Object.assign(pos,{holderId:next.id,holder:next.name,actualHolders:[{characterId:next.id,name:next.name}]});
+  for(let i=0;i<20&&!L.playerOfficeRequestProgress().canAcknowledge;i++)advance(c);
+  assert.equal(p().targetId,next.id);
+  assert.equal(c.GM._publicTreasuryTransfers.length,1);
+  assert.equal(L.playerOfficeRequestProgress().submitted,1);
+  assert.equal(L.playerOfficeRequestProgress().paidReceipts,1);
+  assert.equal(L.playerOfficeRequestProgress().canAcknowledge,1);
+  const handoff=()=>p().messages.find(m=>m.data?.fromPlanId===p().id);
+  const book=()=>Object.entries(c.GM._npcActionState.receipts).find(([,row])=>row.result.phase==='handoff'&&row.result.operationRefs.some(x=>x.id===handoff().id));
+  assert.equal(book()[1].result.actorId,'b');
+  const saved=JSON.stringify(c.GM);
+  for (const mutate of [
+    ()=>{delete c.GM._npcActionState.receipts[book()[0]];},
+    ()=>{book()[1].signature=JSON.stringify({...JSON.parse(book()[1].signature),successorId:'someone-else'});},
+    ()=>{handoff().deliveredTurn=c.GM.turn+1;},
+  ]){
+    mutate();const info=L.playerOfficeRequestProgress();
+    assert.equal(info.submitted,1,'initial request stays proved without assuming the handoff');
+    assert.equal(info.paidReceipts,0);assert.equal(info.canAcknowledge,0);
+    c.GM=JSON.parse(saved);
+  }
+  const d=p().messages.find(m=>m.kind==='delivery');
+  const originalLetter=c.GM.letters.find(l=>l.id===d.id);
+  c.load('tm-hongyan-office.js');c.renderLetterPanel=()=>{};c.toast=()=>{};
+  const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
+  const source=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  const view=vm.runInContext('(()=>{'+source+String.fromCharCode(10)+'return {letter};})()',c).letter;
+  assert.equal(view(d.id).awaiting,true);
+  const token=L.offerOfficeReceiptAcknowledgement();assert(token);
+  assert.equal(L.acknowledgeOfficeReceipt(token),'sent');
+  assert.equal(originalLetter._playerReplied,true);
+  assert.equal(view(d.id).awaiting,false,'the original Hongyan adapter observes the same receipt as answered');
+  assert(!c.GM.letters.some(l=>l.id!==d.id&&l._playerReplied));
+  c.sendLetter({content:'不应再寄一份',replyingTo:d.id,planChoice:'ack'});
+  assert.equal(p().messages.filter(m=>m.kind==='feedback').length,1);
+  assert.equal(c.GM._publicTreasuryTransfers.length,1);
+}
+console.log('PASS office-duty-evidence: private-scope preparation, actual recipient handover, original letter acknowledgment and physical payment trace');

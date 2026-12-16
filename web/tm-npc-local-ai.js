@@ -319,10 +319,10 @@
       quota: { kind: quotaKind, limit: quotaKind === 'finite_total' ? max : null, used: quotaKind === 'finite_total' ? spent : null, remaining: remaining },
       facts: { matterRef: matter.ref, matterVersion: matter.version, materialRefs: checked, subjectId: matter.subjectId || '', checked: ['matter', 'materials', 'purpose_scope'], spentMoney: quotaKind === 'finite_total' ? spent : null, remainingMoney: remaining, quotaKind: quotaKind } };
   }
-  function dutyMatterOptions(ch,limit) {
+  function dutyMatterOptions(ch,limit,qualifies) {
     var out = [];
     dutyRecords(root.GM).some(function (bucket) { return bucket.rows.some(function (row) {
-      if (!row || !row.id || !dutyVisible(ch, { row: row, kind: bucket.kind }, { organizationId: row.organizationId })) return;
+      if (!row || !row.id || qualifies && !qualifies(row) || !dutyVisible(ch, { row: row, kind: bucket.kind }, { organizationId: row.organizationId })) return;
       var policy = row.transferPolicy || row.publicTransfer || {}, pending = row.requestedTransfer || row.transferRequest;
       if (row.allowPublicTransfer !== true && policy.allowMoney !== true && policy.allowPublicTransfer !== true && !pending) return;
       var ref = { kind: bucket.kind, id: key(row.id), version: finite(row.version || row.revision) ? Number(row.version || row.revision) : 1 };
@@ -332,10 +332,10 @@
     }); });
     return out.sort(function (a, b) { return order(a.id, b.id); });
   }
-  function dutyMaterialOptions(ch,limit) {
+  function dutyMaterialOptions(ch,limit,qualifies) {
     var out = [];
     dutyRecords(root.GM).some(function (bucket) { return bucket.rows.some(function (row) {
-      if (!row || !row.id || !dutyVisible(ch, { row: row, kind: bucket.kind }, { organizationId: row.organizationId || row.factionId })) return;
+      if (!row || !row.id || qualifies && !qualifies(row) || !dutyVisible(ch, { row: row, kind: bucket.kind }, { organizationId: row.organizationId || row.factionId })) return;
       var status = key(row.factStatus || row.status);
       if (!status || /^(claimed|alleged|rumor|unverified|planned|reported|unknown|draft|closed|cancelled)$/.test(status)) return;
       var ref = { kind: bucket.kind, id: key(row.id), version: finite(row.version || row.revision) ? Number(row.version || row.revision) : 1 };
@@ -624,20 +624,25 @@
     var ch = people.length === 1 ? people[0] : null;
     if (!ch || !D.controlled(ch,g) || ch.alive === false || ch.dead || ch._captured || ch._missing || ch.missing ||
         (TM.Player?.getCharacter && TM.Player.getCharacter(g) !== ch)) return 'unavailable';
-    function conflicted(row) {
-      var shown = row?.public === true || /^(public|open|published)$/.test(key(row?.visibility || row?.access));
-      return !!(shown && (row.private || row.secret || row.hidden || row._secret || row._private ||
-        /^(participants|private|secret|hidden)$/.test(key(row.visibility)) ||
-        /^(participants|private|secret|hidden)$/.test(key(row.access))));
+    function unambiguous(row) {
+      if (!row) return false;
+      var levels = [row.visibility,row.access,row.accessPolicy,row.audience].map(key);
+      var shown = row.public === true || levels.some(function(v){return /^(public|open|published)$/.test(v);});
+      var limited = row.public === false || row.private || row.secret || row.hidden || row.isPrivate || row.isSecret ||
+        row.isHidden || row._secret || row._private || row._hidden || row.screened ||
+        levels.some(function(v){return /^(participants|private|secret|hidden|screened|organization|members|office)$/.test(v);});
+      return !(shown && limited);
     }
-    var rows = dutyMatterOptions(ch,9);
-    if (!rows.length) return dutyMaterialOptions(ch,1).length ? 'no-matter' : 'no-material';
+    // Filter before even counting candidates: a contradictory public mark
+    // must not change a viewer's neutral preparation status.
+    var rows = dutyMatterOptions(ch,9,unambiguous);
+    if (!rows.length) return dutyMaterialOptions(ch,1,unambiguous).length ? 'no-matter' : 'no-material';
     // Do not pick from or scan the whole book when there are many candidates.
     if (rows.length > 8) return 'several-matters';
-    var terms = 0, proof = 0, ready = 0, ambiguous = false;
+    var terms = 0, proof = 0, ready = 0, ambiguous = false, restrictedRecipient = false;
     rows.forEach(function(m){
       var hit = dutyRecord(m,g), row = hit?.row, ref = dutyRef(m);
-      if (!row || conflicted(row) || !ref || !Number.isSafeInteger(ref.version) || ref.version < 1 ||
+      if (!unambiguous(row) || !ref || !Number.isSafeInteger(ref.version) || ref.version < 1 ||
           !dutyVisible(ch,hit,{organizationId:m.organizationId})) return;
       var requested = row.requestedTransfer?.requestedAmount ?? row.transferRequest?.requestedAmount ?? row.requestedAmount;
       var from = key(row.fromAccount || row.sourceAccount), to = key(row.toAccount || row.destinationAccount);
@@ -653,8 +658,22 @@
         amounts:{money:requested}, dutyRequest:true, requestKind:'sourced-duty',
         basis:{matterRef:ref,organizationId:org,subjectId:subject,sourceRefs:m.sourceRefs} };
       var evidence = dutyEvidence(task,ch,{allowPendingPolicy:true});
-      if (!evidence.ok || evidence.checked.some(function(v){return conflicted(dutyRecord(v,g)?.row);})) return;
+      if (!evidence.ok || evidence.checked.some(function(v){return !unambiguous(dutyRecord(v,g)?.row);}) ||
+          evidence.matter.pendingPolicy && evidence.matter.pendingTransfer?.resource &&
+          evidence.matter.pendingTransfer.resource !== 'money') return;
       proof++;
+      // Only the genuine sourced-duty matter created by this requester gets
+      // participant visibility from the original request delivery. A private
+      // memorial or document does not gain access by having a public attachment.
+      var held = arr(g._npcDutyMatterReceipts).filter(function(r){return r && r.id===row._requestActionId && r.matterId===row.id;});
+      var added=held.length===1 ? held[0] : null;
+      var originalRecipientDelivery = ref.kind === 'duty_matter' && !!row._requestActionId &&
+        row.public === false && row.visibility === 'participants' && row.requestedBy === ch.id &&
+        arr(row.knownTo).indexOf(ch.id)>=0 && added?.actorId===ch.id &&
+        Number.isSafeInteger(added.turn) && added.turn>=1 && added.turn<=g.turn &&
+        Array.isArray(added.sourceRefs) && added.sourceRefs.length>0 &&
+        JSON.stringify(added.sourceRefs.map(dutyRef))===JSON.stringify(arr(row.sourceRefs).map(dutyRef)) &&
+        added.sourceRefs.every(dutyRef);
       var recipients = [];
       dutyRecipients(task,ch.id).forEach(function(c){
         var recipient = c.actor;
@@ -674,12 +693,20 @@
             (!Array.isArray(policy.purposeKinds) || !policy.purposeKinds.length ||
                  policy.purposeKinds.indexOf(key(row.kind || row.purposeKind)) >= 0);
         });
-        if (matches.length) recipients.push(matches.length);
+        if (!matches.length) return;
+        // Knowing attachments is not knowing the matter itself. The original
+        // recipient must have the present ability to read that exact record.
+        // Do not predict future disclosure or promote a player's personal material.
+        var theirMatter = dutyMatter(task,recipient);
+        if ((!theirMatter.ok || !unambiguous(theirMatter.record)) &&
+            !(originalRecipientDelivery && theirMatter.reason === 'duty_matter_not_known')) { restrictedRecipient = true; return; }
+        recipients.push(matches.length);
       });
       if (recipients.length === 1 && recipients[0] === 1) ready++;
       else if (recipients.length) ambiguous = true;
     });
     return ready > 1 || ready && ambiguous ? 'several-matters' : ready === 1 ? 'check-ready' : ambiguous ? 'several-recipients'
+      : restrictedRecipient ? 'recipient-matter-unavailable'
       : proof ? 'no-recipient' : terms ? 'unverified-material' : 'missing-terms';
   }
   function renderDutyPanel() {

@@ -462,13 +462,13 @@
 #sheet #work .r10PaperHead h1{font:720 clamp(32px,3.35vw,49px)/1.28 var(--song);letter-spacing:.045em;color:#211c16;margin:0}
 .r10PaperHead i{display:block;width:50px;height:3px;margin:19px 0 30px;background:linear-gradient(90deg,#8f3829 68%,#a9644790 92%,#a9644700)}
 #sheet #work .r10ProseField{padding:0;margin:0;border:0;display:block;background:transparent}
-#sheet[data-tm-layout=desktop] #work .r10ProseField textarea.r10Text{
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text{
  display:block;width:100%;min-height:224px;line-height:1.89;outline:0;padding:0;margin:0;resize:none;
  letter-spacing:.015em;font:430 clamp(17px,1.43vw,21px)/1.93 var(--song);background:transparent;border:0!important;border-radius:0;
  color:#261f18;box-shadow:none;overflow:auto;caret-color:#873527
 }
-#sheet[data-tm-layout=desktop] #work .r10ProseField textarea.r10Text:focus-visible{outline:1px dashed #b69688;outline-offset:7px}
-#sheet[data-tm-layout=desktop] #work .r10ProseField textarea.r10Text::placeholder{color:#7e7063}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus-visible{outline:1px dashed #b69688;outline-offset:7px}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text::placeholder{color:#7e7063}
 .r10PaperFoot{margin:18px 0 0;padding:10px 0 2px;border-top:1px solid #d5c8bc;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;color:#736358;font:520 12px/1.5 var(--appui)}
 #sheet #work .r10Inline{color:#69584b;font:550 12px/1.5 var(--appui);min-height:24px;padding:3px 4px}
 #sheet #work .r10Inline svg{width:14px;height:14px}

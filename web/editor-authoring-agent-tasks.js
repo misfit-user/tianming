@@ -14,12 +14,14 @@
   var ROW_TEXT = {
     pending: '待处理', running: '进行中', completed: '已完成',
     waiting: '等待', paused: '已暂停', interrupted: '已中断',
-    failed: '失败', blocked: '受阻', removed: '已移除'
+    failed: '失败', blocked: '受阻', removed: '已移除', unfinished: '未完成',
+    discarded: '未完成，已放弃', superseded: '已交给后续委托'
   };
   var OVERLAY = {
     goalPlan: 'waiting', question: 'waiting', review: 'waiting',
     goalPaused: 'paused', goalMissing: 'waiting', interrupted: 'interrupted',
-    failed: 'failed', blocked: 'blocked'
+    failed: 'failed', blocked: 'blocked', applying: 'waiting', discarded: 'discarded',
+    superseded: 'superseded', completed: 'unfinished', applied: 'unfinished'
   };
   var OPEN_BY_DEFAULT = {
     decompose: true, goalPlan: true, working: true, goalPaused: true, goalMissing: true,
@@ -235,13 +237,28 @@
     owner.appendChild(card);
     return view;
   }
+  var DIAL_MARKS = Object.freeze({
+    running: 'M8 2.15a5.85 5.85 0 0 1 5.85 5.85',
+    completed: 'm5.25 8.1 1.8 1.85 3.75-3.9',
+    waiting: 'M8 5.1v3.1l2 1.15', paused: 'M6.5 5.55v4.9m3-4.9v4.9',
+    interrupted: 'm6 6 4 4m0-4L6 10', failed: 'M8 5.1v3.65m0 1.9v.15',
+    blocked: 'M6.6 7.65V6.5a1.4 1.4 0 1 1 2.8 0v1.15m-3.6 0h4.4v3.25H5.8z',
+    removed: 'M5.6 8h4.8', unfinished: 'M5.6 8h4.8', discarded: 'M5.6 8h4.8',
+    superseded: 'M5.3 8h5.4M8.55 5.85 10.7 8l-2.15 2.15'
+  });
   function rowView(doc) {
-    var el = doc.createElement('li');
+    var el = doc.createElement('li'), svgNs = 'http://www.w3.org/2000/svg';
     el.className = 'tm-aa-task-row';
-    var order = add(el, 'span', 'tm-aa-task-order');
-    order.setAttribute('aria-hidden', 'true');
+    var glyph = add(el, 'span', 'tm-aa-task-glyph');
+    glyph.setAttribute('aria-hidden', 'true');
+    var icon = doc.createElementNS(svgNs, 'svg');
+    icon.setAttribute('viewBox', '0 0 16 16');icon.setAttribute('focusable', 'false');
+    var dial = doc.createElementNS(svgNs, 'circle');
+    dial.setAttribute('class', 'tm-aa-task-dial');dial.setAttribute('cx', '8');dial.setAttribute('cy', '8');dial.setAttribute('r', '5.85');
+    var mark = doc.createElementNS(svgNs, 'path');mark.setAttribute('class', 'tm-aa-task-mark');
+    icon.appendChild(dial);icon.appendChild(mark);glyph.appendChild(icon);
     return {
-      el: el, order: order,
+      el: el, glyph: glyph, mark: mark,
       label: add(el, 'span', 'tm-aa-task-label'),
       status: add(el, 'span', 'tm-aa-task-row-status')
     };
@@ -309,9 +326,11 @@
         setAttr(n, 'data-task-todo-order', mode === 'secondary' ? order : null);
         setAttr(n, 'data-task-state', status);
         setAttr(n, 'data-task-native-state', source.status);
-        setText(row.order, mode === 'removed' ? '' : order + '.');
+        setAttr(row.mark, 'd', owns(DIAL_MARKS,status) ? DIAL_MARKS[status] : null);
+        setAttr(row.glyph, 'title', ROW_TEXT[status]);
         setText(row.label, source.label);
-        setAttr(row.label, 'title', status === 'running' && source.activeForm ? source.activeForm : null);
+        setAttr(row.label, 'title', status === 'running' && source.activeForm && source.activeForm !== source.label ?
+          source.label+'（'+source.activeForm+'）' : source.label);
         setText(row.status, ROW_TEXT[status]);
         // Minimal keyed reconciliation, keeps the summary and unchanged rows in place.
         if (n === cursor) cursor = cursor.nextSibling;

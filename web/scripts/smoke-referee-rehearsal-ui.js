@@ -195,6 +195,14 @@ async function transportAndSettings(){
     resolve({ok:state==='committed',state,sameView:true});await pending;
     assert.equal(sheets.at(-1),progress,'synchronized closing cannot reopen a terminal report');
   }
+  for(const [state,stopped,mentionsStop] of [['rolled-back',true,true],['rolled-back',undefined,false],['unconfirmed',true,false]]){
+    open(game);
+    const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
+    resolve({ok:false,state,stopped,sameView:true});await done;
+    const report=sheets.at(-1);
+    assert.equal(/已按停止请求还原/.test(reportNote(report).textContent),mentionsStop);
+    report.close('dismiss');
+  }
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){
     open(game,()=>{},null,i=>opened.push(i));

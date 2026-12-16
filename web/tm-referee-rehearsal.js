@@ -197,7 +197,8 @@
       const live=result.state==='rolled-back'&&w.GM===s.g&&w.P===s.p&&R.Pending.playerSeat(s.g);
       const restore=session===s&&live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
       if(result.state==='rolled-back'&&session===s)session=null;
-      return {...result,sameView:restoredView||!!restore||same(s)};
+      const {cancelled,...outcome}=result;
+      return {...outcome,...(cancelled&&job.stopRequested&&restore?{stopped:true}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
     finally{if(busy===job)busy=null;}
   }
@@ -205,6 +206,7 @@
     // Explicit presentation controls can only stop their own wait.
     // The original no-argument developer cleanup remains internal to the runtime.
     if(!busy||(arguments.length&&busy.ticket!==ticket))return false;
+    if(arguments.length)busy.stopRequested=true;
     busy.controller.abort();return true;
   }
   function authorized(port){

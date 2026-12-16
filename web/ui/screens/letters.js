@@ -364,7 +364,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const v = current && L.letter(current);
     if (!v) { meta.textContent = ''; return; }
     const ready = opened && !game.perspective?.()?.previewing ?
-      (v.documentFeedback==='ready' ? '原文书已送达 · 待本人回示' :
+      (v.localGreeting ? '日常通问已到 · 此处答复不用模型' :
+       v.documentFeedback==='ready' ? '原文书已送达 · 待本人回示' :
        v.documentDelivery==='waiting' ? '原约已成 · 第'+num(v.documentDeliveryDue)+'回合可交' :
        v.documentDelivery==='ready' ? '原约已成 · 可亲写交付' :
        v.documentAgreement==='ready' ? '改约回书已到 · 待本人明定（第'+num(v.documentAgreementDue)+'回合）' :
@@ -448,8 +449,20 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const v = current && L.letter(current);
     if (!v) { replaceChildren(bar); return; }
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
+    const greeting = opened && !closing && v.localGreeting && !game.perspective?.()?.previewing
+      ? L.offerLocalGreeting?.(v.id,v) : null;
+    const greet = (label,response) => slip(label, () => {
+      if (paint!==replyPaint || !opened || closing || mode!=='read' || current!==v.id ||
+          game.perspective?.()?.previewing) return;
+      const ok=L.replyLocalGreeting?.(greeting,response);
+      if (paint!==replyPaint || !opened || closing || current!==v.id || game.perspective?.()?.previewing) return;
+      if (ok) toast('通问答复已提交；实际送达仍照原事项。');
+      else toast('这封通问当前不能回应，请重新核对原信。');
+      refreshAll();
+    });
     const rest = L.inbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
+      greeting ? [greet('关切答复','warm'),greet('简短答复','brief'),greet('婉拒','reject')] : null,
       v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(v.documentFeedback==='ready'?'回示文书':v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
       v.can.suspect ? slip('存疑', run(L.act.suspect, v.id)) : null,

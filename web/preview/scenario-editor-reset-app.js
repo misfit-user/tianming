@@ -21921,6 +21921,35 @@
     if (!state.modules.length) state.modules = [{ id: 'scenarioOpening', title: '剧本总览', topLevelKeys: Object.keys(state.scenario || {}), topLevelCount: Object.keys(state.scenario || {}).length }];
   }
 
+  // 只接受国师原生逐项合并器登记的当前稿。未知适配器和整卷应用仍走全量路径。
+  function prepareReviewedScenarioCommit(parsed) {
+    var agent = global.TM && global.TM.AuthoringAgent;
+    if (!scrollView || !agent || typeof agent.getReviewedApplyRoots !== 'function') return null;
+    var live = state.scenario, roots = agent.getReviewedApplyRoots(parsed, live);
+    if (roots == null) return null;
+    var own = function (record, key) { return Object.prototype.hasOwnProperty.call(record, key); };
+    if (!Array.isArray(roots) || new Set(roots).size !== roots.length || roots.some(function (key) {
+      return typeof key !== 'string' || !scrollView.canPatch(key) || key === 'map' || key === 'mapData' ||
+        key === '__proto__' || key === 'constructor' || key === 'prototype' ||
+        !own(live,key) || !own(parsed,key);
+    })) throw new Error('国师采纳范围与案卷字段不符，没有写入。');
+
+    var scope = new Set(roots), keys = Object.keys(live), nextKeys = Object.keys(parsed);
+    if (keys.length !== nextKeys.length || keys.some(function (key,index) {
+      return key !== nextKeys[index] || (!scope.has(key) && live[key] !== parsed[key]);
+    })) throw new Error('国师采纳候选已变化，没有写入。');
+
+    // 历史属于已脱离活动对象的版本；不能把仍可原地修改的地图借给历史或 IndexedDB。
+    // 若某个旧入口绕过了历史而改了正文，退回整卷，不把不一致的旧历史写成最新正文。
+    var previous = state.historyCheckpoint, historyKeys = Object.keys(previous || {});
+    if (keys.length !== historyKeys.length || keys.some(function (key,index) {
+      return key !== historyKeys[index] || (!scope.has(key) && !sameCheckpoint(live[key],previous[key]));
+    })) return null;
+    var next = { ...live };
+    roots.forEach(function (key) { next[key] = clone(parsed[key]); });
+    return { next: next, history: { roots: roots.slice() } };
+  }
+
   function commitScenarioEdit(parsed, label, lease, patch, authoring) {
     var applicationId = authoring && authoring.applicationId;
     if (applicationId && (!validAuthoringToken(applicationId) || patch ||
@@ -21968,12 +21997,13 @@
       }
     }
     // 与“导入新案卷”分开：保留项目ID、原始对比基线、手工草稿和撤销历史。
-    var next = clone(parsed);
+    var scoped = applicationId && prepareReviewedScenarioCommit(parsed);
+    var next = scoped ? scoped.next : clone(parsed);
     if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error('国师草稿必须是剧本对象');
     state.scenario = next;
     absorbOrphanScenarioKeys();
     ensureModulesPopulated();
-    var receipt = recordHistory('国师编辑', label || '应用修改', null, null, applicationId);
+    var receipt = recordHistory('国师编辑', label || '应用修改', scoped ? scoped.history : null, null, applicationId);
     renderAll();
     if (applicationId) return {ok:true,applicationId:applicationId,durable:Promise.resolve(receipt).then(function() {
       return hasAuthoringApplication(applicationId);

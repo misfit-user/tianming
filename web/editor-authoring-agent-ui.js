@@ -537,8 +537,9 @@
     ui._goal = null; ui._wsExpected = null;
     ui._recovery = null; ui._completion = null; ui._partialApplyConfirmed = false;
     var live = source || (ui.adapter && ui.adapter.getScenario ? ui.adapter.getScenario() : {});
-    ui.baseScenario = AA.makeDraft(live);
-    ui.draft = AA.makeDraft(live);
+    var copy=ui._scopeBriefDispatch&&ui._deskBrief&&_wsRailHost()&&AA.makeReviewedReferenceDraft||AA.makeDraft;
+    ui.baseScenario=copy(live);
+    ui.draft=copy(live);
     ui._draftOwner = _captureOwner();
     ui._pendingSideEffects = [];
     return ui.draft;
@@ -5872,7 +5873,8 @@
     if (!_ownerCurrent(ui._draftOwner)) throw _ownerError();
     var diffs = ui._lastDiffs || [], rej = ui._diffRejected || new Set();
     if (AA && typeof AA.applySelectedDiffs === 'function') {
-      return AA.applySelectedDiffs(ui.adapter.getScenario(), ui.draft, diffs, function(d) { return !rej.has(d.__idx); });
+      return AA.applySelectedDiffs(ui.adapter.getScenario(),ui.draft,diffs,function(d){return !rej.has(d.__idx);},
+        {reviewedReferences:!!(_wsRailHost()&&ui._workSession?.run?.workshopBrief)});
     }
     throw new Error('缺少安全的逐项应用器，已拒绝覆盖当前剧本');
   }
@@ -5935,7 +5937,9 @@
     var appId = null, archive = ui._workSession, writeConfirmed = false, touchedExternal = false;
     async function startApplication() {
       if (!archive) return null;
-      var source = JSON.stringify(ui.adapter.getScenario()), app = global.TM_SCENARIO_EDITOR_RESET_APP;
+      var scoped=!!(archive.run?.workshopBrief&&AA.getReviewedApplyRoots?.(_finalSc,ui.adapter.getScenario()));
+      var source=scoped?AA.captureReviewedApplySource(ui.adapter.getScenario()):JSON.stringify(ui.adapter.getScenario()),
+        app=global.TM_SCENARIO_EDITOR_RESET_APP;
       var draft = ui.draft, owner = ui._draftOwner, selected = JSON.stringify(Array.from(ui._diffRejected || []).sort());
       appId = _WS.newId();
       archive.application = { id: appId, sideEffects: !!(ui._pendingSideEffects || []).length,
@@ -5952,7 +5956,7 @@
         await _wsBoundary(archive, 'decision', { label: '请求应用到案卷', data: { receipt: appId, rejected: Array.from(ui._diffRejected || []) } }, false);
         if (ui._stopping) throw new Error('已停止。尚未应用改动。');
       } finally { setRunning(false); }
-      if (!_contextReady() || !_ownerCurrent(owner) || draft !== ui.draft || source !== JSON.stringify(ui.adapter.getScenario()) ||
+      if (!_contextReady() || !_ownerCurrent(owner) || draft !== ui.draft || !(scoped?AA.isReviewedApplySourceCurrent(source,ui.adapter.getScenario()):source===JSON.stringify(ui.adapter.getScenario())) ||
         selected !== JSON.stringify(Array.from(ui._diffRejected || []).sort()) || !_wsPermissionMatches(archive.run, true) && ui._wsRestored) throw _ownerError();
       return { authoringApplicationId: appId };
     }
@@ -6003,7 +6007,7 @@
         return;
       }
       var application = archive ? await startApplication() : null;
-      _pushCheckpoint('应用前 ' + _ckptTime());   // 通过冲突与选择后校验后才建检查点
+      _pushCheckpoint('应用前 '+_ckptTime(),!!(archive?.run?.workshopBrief&&AA.getReviewedApplyRoots?.(_finalSc,_liveBefore)));   // 通过冲突与选择后校验后才建检查点
       var _workbench=global.TM&&global.TM.AuthoringExtensions&&global.TM.AuthoringExtensions.getWorkbench();
       if(_finalSc.authoringWorkbench&&_workbench){
         if(rej.size||(ui._pendingSideEffects||[]).length)throw new Error('地图、归属、引用属于同一操作包，不能部分应用或混合记忆写入；请整包审阅');
@@ -6124,9 +6128,10 @@
 
   // 方向G · 检查点栈：把"应用前快照"升级为可命名、多级回溯的检查点（session 内存态·不持久，避免大剧本撑爆 localStorage）。
   function _ckptTime() { try { var d = new Date(); function p(n) { return (n < 10 ? '0' : '') + n; } return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); } catch (e) { return ''; } }
-  function _pushCheckpoint(label) {
+  function _pushCheckpoint(label,scoped) {
     if (!ui.adapter || typeof ui.adapter.getScenario !== 'function') return null;
-    var cp = { id: ++ui._ckptSeq, label: label || '检查点', when: _ckptTime(), owner: _captureOwner(), snapshot: AA.makeDraft(ui.adapter.getScenario()) };
+    var copy=scoped&&AA.makeReviewedReferenceDraft||AA.makeDraft;
+    var cp={id:++ui._ckptSeq,label:label||'检查点',when:_ckptTime(),owner:_captureOwner(),snapshot:copy(ui.adapter.getScenario())};
     ui._checkpoints.push(cp);
     if (ui._checkpoints.length > MAX_CKPT) ui._checkpoints.shift();   // 淘汰最旧
     if (typeof ui._onCheckpointsChange === 'function') { try { ui._onCheckpointsChange(); } catch (e) {} }

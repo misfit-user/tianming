@@ -120,6 +120,123 @@
     return JSON.parse(JSON.stringify(src));
   }
 
+  // A scoped reference draft cannot change an atlas. Reuse only rails that
+  // the atlas helper has already recursively frozen; ordinary map authoring
+  // keeps its writable JSON draft. Keep the note/field objects detached.
+  var _referenceDrafts = new WeakSet(), _reviewCandidates = new WeakMap(), _sourceProofs = new WeakMap();
+  var _referencePaths = /^(?:characters|factions|officeTree|military|cities|adminHierarchy|parties|classes|families|items|events|relations|factionRelations|playerInfo)\./;
+  function _referenceCopy(v) {
+    if (v == null || typeof v !== 'object') {
+      if (typeof v === 'string'||typeof v === 'boolean'||v===null) return v;
+      if (typeof v==='number'&&Number.isFinite(v)) return v === 0 ? 0 : v;
+      throw new Error('不是可轻量复制的纯 JSON');
+    }
+    var keys=Object.keys(v), proto=Object.getPrototypeOf(v);
+    if (Array.isArray(v) ? proto!==Array.prototype||keys.length!==v.length : proto!==Object.prototype&&proto!==null||typeof v.toJSON==='function')
+      throw new Error('不是可轻量复制的纯 JSON');
+    if(Array.isArray(v)) return v.map(_referenceCopy);
+    var next={};
+    keys.forEach(function(k) {
+      var d=Object.getOwnPropertyDescriptor(v,k);
+      if(!d||!_hasOwn(d,'value'))throw new Error('不是可轻量复制的纯 JSON');
+      if(k==='__proto__')Object.defineProperty(next,k,{value:_referenceCopy(d.value),enumerable:true,configurable:true,writable:true});
+      else next[k]=_referenceCopy(d.value);
+    });
+    return next;
+  }
+  function _copyReferenceWorld(source) {
+    var helper=global.TM?.ScrollAtlasMemory;
+    return helper?.clone ? helper.clone(source,_referenceCopy) : _referenceCopy(source);
+  }
+  function _isLargeReferenceWorld(source) {
+    return !!(source && source.map && source.mapData && Array.isArray(source.map.regions) && source.map.regions.length>=100);
+  }
+  function makeReviewedReferenceDraft(source) {
+    if(!_isLargeReferenceWorld(source))return makeDraft(source);
+    try {
+      var draft=_copyReferenceWorld(source);
+      _referenceDrafts.add(draft);return draft;
+    } catch (_) {return makeDraft(source);}
+  }
+  function _samePlainJSON(a,b) {
+    if(a===b)return true;
+    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+    if(Array.isArray(a)) {
+      if(a.length!==b.length)return false;
+      for(var i=0;i<a.length;i++)if(!_samePlainJSON(a[i],b[i]))return false;
+      return true;
+    }
+    var left=Object.keys(a),right=Object.keys(b);
+    if(left.length!==right.length)return false;
+    for(var j=0;j<left.length;j++){
+      var k=left[j];
+      if(k!==right[j]||!_samePlainJSON(a[k],b[k]))return false;
+    }
+    return true;
+  }
+  function _portableReferenceFingerprint(value) {
+    // Preserve the byte-for-byte legacy JSON fingerprint without materializing
+    // one complete string for both atlas mirrors. Strings are encoded in
+    // bounded slices that never cut a valid UTF-16 surrogate pair.
+    var len=0,a=2166136261,b=5381,parents=new WeakSet();
+    function add(s){
+      len+=s.length;
+      for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;}
+    }
+    function quoted(s) {
+      add('"');
+      for(var start=0;start<s.length;){
+        var end=Math.min(start+16384,s.length);
+        if(end<s.length&&s.charCodeAt(end-1)>=0xD800&&s.charCodeAt(end-1)<=0xDBFF&&s.charCodeAt(end)>=0xDC00&&s.charCodeAt(end)<=0xDFFF)end++;
+        var block=s.slice(start,end);
+        // Long base64 raster strings are already JSON-safe ASCII.
+        if(/^[A-Za-z0-9+\/=]+$/.test(block))add(block);else add(JSON.stringify(block).slice(1,-1));
+        start=end;
+      }
+      add('"');
+    }
+    function walk(v){
+      if(typeof v==='string'){quoted(v);return;}
+      if(v===null||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v)){add(JSON.stringify(v));return;}
+      if(!v||typeof v!=='object'||typeof v.toJSON==='function'||parents.has(v))throw Error('不是纯 JSON');
+      parents.add(v);
+      if(Array.isArray(v)){
+        if(Object.keys(v).length!==v.length)throw Error('不是紧凑的 JSON 数组');
+        add('[');for(var i=0;i<v.length;i++){if(i)add(',');walk(v[i]);}add(']');
+      } else {
+        var proto=Object.getPrototypeOf(v);
+        if(proto!==Object.prototype&&proto!==null)throw Error('不是纯 JSON 对象');
+        add('{');
+        Object.keys(v).forEach(function(k,i){var d=Object.getOwnPropertyDescriptor(v,k);if(!d||!_hasOwn(d,'value'))throw Error('不是纯 JSON 属性');
+          if(i)add(',');quoted(k);add(':');walk(d.value);});
+        add('}');
+      }
+      parents.delete(v);
+    }
+    walk(value);
+    return 'json2:'+len+':'+(a>>>0).toString(16)+':'+(b>>>0).toString(16);
+  }
+  function captureReviewedApplySource(live) {
+    var proof={};
+    try {
+      if(_isLargeReferenceWorld(live)){_sourceProofs.set(proof,{world:_copyReferenceWorld(live)});return proof;}
+    } catch(_) {}
+    return JSON.stringify(live);
+  }
+  function isReviewedApplySourceCurrent(proof, live) {
+    var exact = typeof proof==='object'&&_sourceProofs.get(proof);
+    return exact?_samePlainJSON(exact.world,live):proof===JSON.stringify(live);
+  }
+  function getReviewedApplyRoots(candidate,live) {
+    var proof=_reviewCandidates.get(candidate);
+    if(!proof)return null;
+    if(proof.live!==live)throw Error('这不是当前案卷的核稿候选，未写入。');
+    var scope=new Set(proof.roots), keys=Object.keys(live), next=Object.keys(candidate);
+    if(keys.length!==next.length||keys.some(function(k,i){return k!==next[i]||!scope.has(k)&&live[k]!==candidate[k];}))
+      throw Error('核稿候选的未选字段有变化，未写入。');
+    return proof.roots.slice();
+  }
+
   // ═══════════════════════════════════════════════════════════════════
   //  draft 内编辑保护（within-draft blocklist，非安全边界——边界是 draft 本身）
   // ═══════════════════════════════════════════════════════════════════
@@ -2625,14 +2742,16 @@
   }
   var _resumeEntries = new WeakMap(), _authoringRunSequence = 0;
   function _makeResume(kind, draft, state) {
-    var serial = JSON.stringify(draft), handle = { version: 1, kind: kind };
-    _resumeEntries.set(handle, { kind: kind, draft: draft, serial: serial, state: state, used: false });
+    var handle={version:1,kind:kind}, held=null, serial=null;
+    if(_referenceDrafts.has(draft))try{held=_copyReferenceWorld(draft);}catch(_){}
+    if(!held)serial=JSON.stringify(draft);
+    _resumeEntries.set(handle,{kind:kind,draft:draft,serial:serial,held:held,state:state,used:false});
     return handle;
   }
   function _readResume(handle, kind, draft, consume) {
     if (!handle) return null;
     var entry = _resumeEntries.get(handle), matches = false;
-    try { matches = entry && !entry.used && entry.kind === kind && entry.draft === draft && entry.serial === JSON.stringify(draft); } catch (_) {}
+    try { matches = entry && !entry.used && entry.kind === kind && entry.draft === draft && (entry.held?_samePlainJSON(entry.held,draft):entry.serial===JSON.stringify(draft)); } catch (_) {}
     if (!matches) { var err = new Error('恢复材料已过期、已使用或不属于当前草稿，未执行任何操作'); err.code = 'authoring-resume-mismatch'; throw err; }
     if (consume) entry.used = true;
     return entry.state;
@@ -2657,10 +2776,15 @@
       });
       return out;
     }
-    return { version: 1, fingerprint: _fpOf(draft), payload: encode(handle) };
+    var fingerprint;
+    if(_referenceDrafts.has(draft))try{fingerprint=_portableReferenceFingerprint(draft);}catch(_){}
+    return {version:1,fingerprint:fingerprint||_fpOf(draft),payload:encode(handle)};
   }
   function restoreWorkCheckpoint(saved, draft) {
-    if (!saved || saved.version !== 1 || saved.fingerprint !== _fpOf(draft)) return null;
+    if(!saved||saved.version!==1)return null;
+    var fingerprint;
+    if(_isLargeReferenceWorld(draft))try{fingerprint=_portableReferenceFingerprint(draft);}catch(_){}
+    if(saved.fingerprint!==(fingerprint||_fpOf(draft)))return null;
     function decode(value, depth) {
       if (depth > 80) throw new Error('会话检查点结构过深');
       if (Array.isArray(value)) return value.map(function (v) { return decode(v, depth + 1); });
@@ -5223,7 +5347,20 @@
       conflictErr.conflicts = conflicts;
       throw conflictErr;
     }
-    var result = _agentClone(current);
+    // The internal reviewed projection is read-only until app commit; unknown tools use fully detached drafts.
+    var reviewed=!!opts.reviewedReferences&&!opts.allowConflicts&&accepted.length>0&&accepted.every(function(d){
+      var path=String(d.path||''),root=_pathRoot(path);
+      var scalar=function(x){return x==null||typeof x==='string'||typeof x==='number'||typeof x==='boolean';};
+      return _referencePaths.test(path)&&path.split('.').length>1&&_hasOwn(current,root)&&
+        current[root]&&typeof current[root]==='object'&&scalar(d.before)&&scalar(d.after);
+    });
+    var result = reviewed?{...current}:_agentClone(current), roots=[];
+    if(reviewed){
+      roots=Array.from(new Set(accepted.map(function(d){return _pathRoot(d.path);})));
+      // Invalid/cyclic input must fail before any write; _agentClone can return its input on error.
+      roots.forEach(function(root){result[root]=JSON.parse(JSON.stringify(current[root]));});
+      _reviewCandidates.set(result,{live:current,roots:roots});
+    }
     var touched = {};
     accepted.forEach(function(d) {
       var path = String(d.path || ''), pa = parentArrayPath(path);
@@ -5449,6 +5586,10 @@
     buildEntityBundle: buildEntityBundle,
     mergeEntityBundle: mergeEntityBundle,
     applySelectedDiffs: applySelectedDiffs,
+    getReviewedApplyRoots:getReviewedApplyRoots,
+    makeReviewedReferenceDraft:makeReviewedReferenceDraft,
+    captureReviewedApplySource:captureReviewedApplySource,
+    isReviewedApplySourceCurrent:isReviewedApplySourceCurrent,
     runAuthoringLoop: runAuthoringLoop,
     runOrchestrated: runOrchestrated,
     runWithCritics: runWithCritics,   // 刀3 · 对抗式三角色：拟稿→史官+谏官→修订

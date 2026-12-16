@@ -90,6 +90,7 @@
   }
   function _contextReady() {
     if (_WS) _wsDocumentChanged();
+    if (unapprovedDeskRoute()) return false;
     if (ui._sessionSwitch) { setStatus('正在切换案卷，请等待载入完成'); return false; }
     if (ui._wsReadOnly) { setStatus('这是只读会话。请先新开对话，或打开它原来的案卷。'); return false; }
     if (ui._wsExpected && ui.draft && (!_wsMatches(ui._wsExpected) ||
@@ -230,6 +231,20 @@
     ui._activeUiRun = run;
     ui._conversationOwner = owner;
     options = Object.assign({}, options);
+    var staged = ui._scopeBriefDispatch && ui._deskBrief, resumed = ui._recovery;
+    var scoped = staged || (resumed && resumed.draft===draft && resumed.method===method && resumed.workshopBrief);
+    var scopedRun=null, bounded=null;
+    if(scoped){
+      bounded=scoped.mode==='orchestrate'?deskRoots(options.allowedCollections,scoped.roots):[];
+      if(_loadPerm().mode!=='review'||ui.autonomy==='auto'||ui.planMode||
+        (scoped.mode==='orchestrate' && (!bounded.length || method!=='runOrchestrated'))||
+        (scoped.mode==='review' && !options.reviewOnly)){
+        ui._activeUiRun=null;return Promise.reject(new Error('原委托需要原范围、模式和共审权限；未发送。'));
+      }
+      scopedRun={mode:scoped.mode,roots:bounded,context:scoped.context,binding:scoped.binding||null};
+    }
+    if(staged) {ui._deskBrief=null;_refreshCtxChip();}
+    // Preserve the user's control-mode metadata. The execution envelope below is narrower for this request only.
     var archive = _WS && (ui._workSession || _wsCreate(ui._lastRequest || request, '编辑'));
     var cards=_wsTaskCards(), recovery=ui._recovery, taskOrigin, taskKind, previousTask, messageId, inheritedTask;
     if (cards && archive) {
@@ -256,6 +271,7 @@
       if (archive.run.kind === 'generate' && options.reviewOnly) archive.run.kind = 'review';
       if (options.qaOnly) archive.run.kind = 'qa';
       if (options.explainOnly) archive.run.kind = 'explain';
+      if (scopedRun) archive.run.workshopBrief=scopedRun;
       if (taskOrigin) {
         archive.run.taskOrigin=taskOrigin;archive.run.taskKind=taskKind;archive.taskFollow=true;
       }
@@ -272,6 +288,13 @@
     if (recovery && recovery.method === method && recovery.draft === draft) {
       if (!_recoveryReady(recovery)) { ui._activeUiRun = null; return Promise.reject(_recoveryError()); }
       options.resumeState = recovery.state;
+    }
+    if(scopedRun){
+      options.allowDestructive=false;
+      options.editorContext=scopedRun.context;
+      options.noMemoryRecall=true;
+      options.workshopBrief=scopedRun;
+      if(bounded.length) options.allowedCollections=bounded;
     }
     function current() { return ui._activeUiRun === run && draft === ui.draft && _ownerCurrent(owner); }
     if (inheritedTask && _wsTaskFor(archive))
@@ -297,7 +320,7 @@
     if (options.stateNotes == null && ui._stateNotes && ui._stateNotes.length) {   // 撤销/恢复过国师的改动：下一句告诉它
       options.stateNotes = ui._stateNotes.slice(); ui._stateNotes = [];
     }
-    if (options.webAsk == null && _webOn()) {   // S7 · 读网页：每个网站先问玩家一次（设置·权限可关）
+    if (!scopedRun && options.webAsk == null && _webOn()) {   // S7 · 读网页：每个网站先问玩家一次（设置·权限可关）
       options.webAsk = function (req) { return current() ? _webAsk(req) : Promise.resolve(false); };
     }
     if (archive) options.onWorkSessionBoundary = function (type, data) {
@@ -362,7 +385,7 @@
         }
         _captureSideEffects(data, true);
         ui._recovery = data.resumeState ? { method: method, state: data.resumeState, draft: draft, owner: owner, request: request,
-          planOnly: !!options.planOnly, reviewOnly: !!options.reviewOnly, qaOnly: !!options.qaOnly, explainOnly: !!options.explainOnly, taskOrigin: taskOrigin || null } : null;
+          planOnly: !!options.planOnly, reviewOnly: !!options.reviewOnly, qaOnly: !!options.qaOnly, explainOnly: !!options.explainOnly, taskOrigin: taskOrigin || null, workshopBrief:scopedRun || null } : null;
         if (data.resumeState && Array.isArray(data.conversation) && data.conversation.length) ui.conversation = data.conversation;
       }
       if (archive) {
@@ -844,6 +867,8 @@
   }
   // N1 · 焦点上下文：默认跟随编辑器选中；固定后冻结为固定值（喂 agent 也用固定值）。
   function _editorContext() {
+    var brief=ui._deskBrief;
+    if(brief && ui.adapter===brief.adapter && ui.adapter.isLeaseCurrent(brief.lease,true)) return brief.context;
     _scopeEditorContext();
     var base = (ui._ctx && ui._ctx.pinned) ? (ui._ctx.value || '') : _liveEditorContext();
     if (ui._mentions && ui._mentions.length) base += (base ? '\uFF1B' : '') + '\u3010\u7528\u6237\u5708\u5b9a\u3011' + ui._mentions.join('\u3001');
@@ -982,6 +1007,17 @@
   }
   function _refreshCtxChip() {
     if (!ui.els || !ui.els.ctx) return;
+    var brief=ui._deskBrief, current=!!brief||ui.els.req.value.trim().startsWith(DESK_BRIEF);
+    if (current) {
+      var surface=ui.els.ctx,shown=brief?brief.label+' · '+brief.scopeNames:'原处待核对 · 不会重发';
+      if(surface.dataset.deskBrief!==shown){
+        surface.dataset.deskBrief=shown;surface.hidden=false;
+        surface.innerHTML='<span class="tm-aa-ctx-ico" aria-hidden="true">'+_icon('flag',13)+'</span><span class="tm-aa-ctx-txt" title="'+esc(shown)+'">'+esc(brief?'来自 '+shown:shown)+'</span><button type="button" class="tm-aa-ctx-pin" data-clear-desk-brief>'+ (brief?'移除范围':'移除旧范围')+'</button>';
+      }
+      return;
+    }
+    if(ui.els.ctx.hasAttribute('data-desk-brief')){delete ui.els.ctx.dataset.deskBrief;if(ui._ctx)ui._ctx._sig=null;}
+
     if (!ui._ctx) ui._ctx = { pinned: false, value: '', _sig: null };
     _scopeEditorContext();
     var pinned = !!ui._ctx.pinned;
@@ -999,6 +1035,11 @@
     if (ui._ctxWired) return; ui._ctxWired = true;
     if (!ui._ctx) ui._ctx = { pinned: false, value: '', _sig: null };
     if (ui.els && ui.els.ctx) ui.els.ctx.addEventListener('click', function (ev) {
+      if(ev.target.closest?.('[data-clear-desk-brief]')){
+        ui._deskBrief=null;ui.els.req.value=ui.els.req.value.replace(/^【工坊交办】[^\n]*\n?/, '');
+        ui.els.req.dispatchEvent(new Event('input',{bubbles:true}));_refreshCtxChip();ui.els.req.focus();
+        setStatus('已移除原范围和标题，余下文字未发送。');return;
+      }
       var b = ev.target && ev.target.closest ? ev.target.closest('.tm-aa-ctx-pin') : null;
       if (!b) return;
       if (_wsRailHost()) _scopeEditorContext(); // Resolve a newly opened volume before toggling its pin.
@@ -2990,6 +3031,45 @@
     return true;
   }
 
+  var DESK_BRIEF='【工坊交办】';
+  function deskRoots(allowed,roots) { return roots.filter(function(x){return !Array.isArray(allowed)||allowed.length===0||allowed.indexOf(x)>=0;}); }
+  function stageEditorBrief(brief) {
+    if(!_wsRailHost()||!brief||!['review','orchestrate'].includes(brief.mode)||
+      typeof brief.text!=='string'||!brief.text.startsWith(DESK_BRIEF)||typeof brief.label!=='string'||typeof brief.context!=='string'||
+      typeof brief.scopeNames!=='string'||!Array.isArray(brief.roots)||brief.roots.some(function(root){return !/^[A-Za-z][A-Za-z0-9]*$/.test(root);})||
+      !ui.adapter.isLeaseCurrent(brief.lease,true)||!_contextReady()||ui.running||ui._scopeBriefDispatch||
+      ui.els.req.value.trim()||ui.draft||ui._pendingPlan||ui._pendingClarify||ui._recovery||ui._att?.pending||
+      ui._att?.files?.length||ui._att?.images?.length||_loadPerm().mode!=='review'||ui.autonomy==='auto')return false;
+    if(brief.mode==='orchestrate'&&!deskRoots(ui.allowedCollections,brief.roots).length){setStatus('当前允许的范围与此委托不相交。没有发送。');return false;}
+    ui._deskBrief=Object.assign({},brief,{adapter:ui.adapter});
+    if(_WS&&!ui._workSession)_wsCreate('未发送 · '+brief.label,'交办');
+    askGuoshi(brief.text,{run:false,status:'已带入原条目和范围，未发送。'});_refreshCtxChip();_wsSchedule();return true;
+  }
+  function routeDeskBrief() {
+    var b=ui._deskBrief,request=ui.els.req.value.trim();
+    if(!b&&!request.startsWith(DESK_BRIEF))return false;
+    if(!request){setStatus('请先填写要核对的内容，或移除范围。未发送。');return true;}
+    if(!b||b.adapter!==ui.adapter||!ui.adapter.isLeaseCurrent(b.lease,true)){
+      setStatus('已不能核对交办来源，请清掉旧标题，从原处重新准备。未发送。');return true;
+    }
+    if(document.documentElement.hasAttribute('data-tm-offline')&&(b.mode!=='review'||!global.TM.ScrollRehearsal?.localBriefReview)){setStatus('本机预览不连接模型。没有发送。');return true;}
+    if(_attState().pending||_attState().files.length||_attState().images?.length){setStatus('请先移除附件，或移除此处的范围后另发。未发送。');return true;}
+    if(_loadPerm().mode!=='review'||ui.autonomy==='auto'||ui.planMode||
+      (b.mode==='orchestrate'&&!deskRoots(ui.allowedCollections,b.roots).length)){
+      setStatus('此委托需保持共审与原范围。未发送，也没有改权限。');return true;
+    }
+    ui._scopeBriefDispatch=true;
+    try {if(b.mode==='review')runReview();else runOrchestratedUI();}
+    finally{ui._scopeBriefDispatch=false;}
+    return true;
+  }
+  function unapprovedDeskRoute() {
+    if(!ui._scopeBriefDispatch&&!(ui._resumeNext&&ui._recovery?.workshopBrief)&&(ui._deskBrief||ui.els?.req?.value?.trim().startsWith(DESK_BRIEF))){
+      setStatus('请用输入框的发送来确认这条工坊交办，或先移除它的范围。');return true;
+    }
+    return false;
+  }
+
   // Full work archive, separate from the bounded provider conversation. Only
   // explicit UI actions can continue a restored run, approve a plan or write.
 
@@ -3284,6 +3364,12 @@
       }, function () { return null; });
     } catch (_) { return Promise.resolve(null); }
   }
+  // Preserve typed text even if the editable brief heading was removed.
+  // Its expired origin is not reauthorized by reading from the archive.
+  function deskInputForArchive() {
+    var text=ui.els?.req?.value||'',b=ui._deskBrief;
+    return b&&text.trim()&&!text.trim().startsWith(DESK_BRIEF)?DESK_BRIEF+b.label+'\n'+text:text;
+  }
   function _wsSnapshot(a) {
     var owner = ui._draftOwner, hasDraft = ui._workSession === a && ui.draft && owner && _ownerCurrent(owner);
     var goal = ui._goal && Object.assign({}, ui._goal), result = a.result;
@@ -3319,7 +3405,7 @@
       focus: ui._ctx ? { pinned: !!ui._ctx.pinned, value: ui._ctx.pinned ? ui._ctx.value : '',
         mentions:_wsRailHost() ? ui._mentions || [] : [] } : null,
       status: ui.els && ui.els.status ? ui.els.status.textContent : '',
-      application: a.application || null, input: ui.els && ui.els.req ? ui.els.req.value : '',
+      application: a.application || null, input: deskInputForArchive(),
       composerAttachments: _wsRailHost() && ui._att ? {files:ui._att.files,images:ui._att.images} : null
     });
   }
@@ -3427,7 +3513,7 @@
     ui._workSession = null; ui._wsReadOnly = false; ui._wsRestored = false; ui._wsViewingId=null;
     if (ui.els && ui.els.req) ui.els.req.readOnly=false;
     if (setPointer) ui._wsAutoScope = _wsScope().key;
-    ui._wsExpected = null; ui._emptySendMode = null; ui._goalResumeConsent = null;
+    ui._wsExpected = null; ui._emptySendMode = null; ui._goalResumeConsent = null;ui._deskBrief=null;
     if (_WS && setPointer) {
       var oldReady = a ? a.ready.catch(function () {}) : Promise.resolve();
       _wsPointerBarrier = Promise.all([_wsPointerBarrier, oldReady]).then(function () { return _WS.setActive(scope.key, null); })
@@ -3699,7 +3785,7 @@
         ui._contextSource = { adapter: ui.adapter, lease: ui.adapter.captureLease && ui.adapter.captureLease() };
         _refreshCtxChip();
       }
-      if (oldInput || same && !ui._wsReadOnly && snap.input) { ui.els.req.value = oldInput || snap.input; _autoGrowReq(); }
+      if (oldInput || same && !ui._wsReadOnly && snap.input) { ui.els.req.value = oldInput || snap.input; _autoGrowReq(); _refreshCtxChip(); }
       if (workshop && same && !ui._wsReadOnly && snap.composerAttachments) {
         var composerAttachments=snap.composerAttachments, att=_attState();
         att.files=_mergeTextAttachments(att.files,composerAttachments.files);
@@ -3883,7 +3969,7 @@
       } else { try { localStorage.removeItem(SESS_BODY + id); } catch (e2) {} }   // 仍过大：留档卡·正文宁缺毋 quota 爆
       _evictSessBodies(0);
       _sessPtrSet(meta.fileKey, id);
-      if (!old) _autoTitle(id, request, meta.summary);   // S8 · 新会话首存后异步起短标题(CC ai-title)
+      if (!old && !ui._workSession?.run?.workshopBrief) _autoTitle(id, request, meta.summary);   // S8 · 新会话首存后异步起短标题(CC ai-title)
       if (typeof ui._onSessionsChange === 'function') { try { ui._onSessionsChange(); } catch (e3) {} }
     } catch (e) {}
   }
@@ -5467,7 +5553,7 @@
       renderDiff(diffs);
       var _vdOr = _finishReplyActions(res.finalValidation, diffs);
       setStatus(_doneStatus(res, res.orchestrated ? '分成 ' + res.steps.length + ' 步完成了' : '完成了'));
-      if (!goal) _autoApplyFinished(res, _vdOr);
+      if (!goal && !ui._workSession?.run?.workshopBrief) _autoApplyFinished(res, _vdOr);
     }).catch(function(err) {
       if (goal && ui._goal===goal) {goal.phase=ui._recovery?'goalPaused':'goalBlocked';goal.problem=String(err.message||err);}
       renderError('orchestrate', request, err);
@@ -5607,6 +5693,7 @@
   // 「生成」键的统一入口：运行中→停止，空闲→生成
   function onGoClick() {
     if (ui.running) { onStop(); return; }
+    if (routeDeskBrief())return;
     var mode = ui._emptySendMode; ui._emptySendMode = null;
     _pushPromptHistory(ui.els.req.value);
     if (mode === 'review') runReview();
@@ -5640,6 +5727,7 @@
 
   function onGenerate(once) {
     if (ui.running) return;
+    if (routeDeskBrief())return;
     if (!_contextReady()) return;
     // Native Enter and host Send share onGenerate, as do old editor controls.
     if (ui._emptySendMode) {
@@ -5652,6 +5740,10 @@
     }
     if (ui._wsRestored && ui._pendingClarify && ui._workSession && !_wsPermissionMatches(ui._workSession.run)) {
       setStatus('权限已变化：请恢复原权限再回复，未发送。'); return;
+    }
+    if (ui._recovery?.workshopBrief?.mode==='review' && ui.draft && ui._recovery.method==='runAuthoringLoop') {
+      if (!_recoveryReady(ui._recovery)) {setStatus(_recoveryError().message);return;}
+      ui._resumeNext=true;runReview();return;
     }
     if (ui._recovery && ui.draft && ui._recovery.method !== 'runAuthoringLoop') {
       if (!_recoveryReady(ui._recovery)) { setStatus(_recoveryError().message); return; }
@@ -6124,6 +6216,6 @@
     listSessions: listSessions, switchSession: switchSession, deleteSession: deleteSession, renameSession: renameSession, forkSession: forkSession, rememberConvention: rememberConvention,
     // 宿主接口（2026-10-15）：工坊各处的「问国师」「AI 生成」按钮走这里，不再直接改 ui.els
     getComposerTelemetry: getComposerTelemetry, getWorkSessionStatus: getWorkSessionStatus, documentChanged: _wsDocumentChanged,
-    beginGoal: beginGoal, controlGoal: controlGoal, ask: askGuoshi, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette,
+    beginGoal: beginGoal, controlGoal: controlGoal, ask: askGuoshi, stageEditorBrief: stageEditorBrief, planOnce: planOnce, open: _openPanel, sheet: function (kind) { _openPanel(); _toggleSheet(kind, true); }, palette: _openCmdPalette,
     newConversation: newConversation, requestNewConversation: requestNewConversation, closeSessionDrawer: _railClose };
 })(typeof window !== 'undefined' ? window : this);

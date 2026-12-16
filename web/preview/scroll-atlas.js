@@ -131,29 +131,43 @@
     }
     function match(input,keep=false) {
       if(!el) return;
-      const query=input.trim().toLowerCase(),parts=query.split(/\s+/).filter(Boolean);
+      const norm=v=>String(v??'').trim().toLowerCase();
+      const query=norm(input).replace(/^＃/,'#'),byNumber=query.startsWith('#');
+      const sections=byNumber?[]:query.replace(/／/g,'/').split('/').map(norm);
+      const qualified=sections.length>1&&sections.length<=3&&sections.every(Boolean);
+      const parts=query.split(/\s+/).filter(Boolean);
       if(!keep) shown=40;
       $('#atlasClear').hidden=!input;
       const rows=[];
-      const add=(type,item,title,id,detail,color)=>{
-        const hay=(title+' '+id+' '+detail).toLowerCase();
-        if(parts.length&&!parts.every(p=>hay.includes(p))) return;
-        const titleText=title.toLowerCase(),tier=type==='cell'?2:type==='slice'?1:0;
+      const add=(type,item,title,id,detail,color,address)=>{
+        const idText=norm(id),titleText=norm(title),tier=address.length-1;
+        let exact=false;
+        if(byNumber){
+          if(!id||idText!==query.slice(1).trim())return;
+          exact=true;
+        }else if(qualified){
+          if(sections.length>address.length||!address.slice(-sections.length).every((v,i)=>norm(v)===sections[i]))return;
+          exact=true;
+        }else{
+          const hay=norm(address.join(' ')+' '+id+' '+detail);
+          if(parts.length&&!parts.every(p=>hay.includes(p)))return;
+          exact=!!query&&(idText===query||titleText===query);
+        }
         const score=!query?Math.abs(level-tier)*10-(item.cells?.length||0)/500:
-          (id.toLowerCase()===query||titleText===query?-20:titleText.startsWith(query)?-10:titleText.includes(query)?-4:0)-tier;
-        rows.push({type,item,title,id,detail,color,score});
+          (exact?-20:titleText.startsWith(query)?-10:titleText.includes(query)?-4:0)-tier;
+        rows.push({type,item,title,id,detail,color,score,exact});
       };
-      for(const r of idx.realms.values()) add('realm',r,r.label,r.key,'势力 · '+r.slices.length+' 省道 · '+r.cells.length+' 州县',r.color);
-      for(const s of idx.slices.values()) add('slice',s,s.label,s.id,'省道 · '+s.realm.label+' · '+s.cells.length+' 州县',s.color);
-      for(const c of idx.cells) add('cell',c,c.label,c.id,c.realm.label+' / '+c.slice.label+' · '+(M.terrainLabel(c.r.terrain)||'州县'),c.color);
+      for(const r of idx.realms.values()) add('realm',r,r.label,r.key,'势力 · '+r.slices.length+' 省道 · '+r.cells.length+' 州县',r.color,[r.label]);
+      for(const s of idx.slices.values()) add('slice',s,s.label,s.id,'省道 · '+s.realm.label+' · '+s.cells.length+' 州县',s.color,[s.realm.label,s.label]);
+      for(const c of idx.cells) add('cell',c,c.label,c.id,'州县 · '+c.realm.label+' / '+c.slice.label+' · '+(M.terrainLabel(c.r.terrain)||'未设地形'),c.color,[c.realm.label,c.slice.label,c.label]);
       rows.sort((a,b)=>a.score-b.score);
-      const exactTitle=rows.filter(x=>x.title.toLowerCase()===query);
+      const exactCount=rows.filter(x=>x.exact).length;
       menu=rows.slice(0,shown);
       const box=$('#atlasResults');
       box.innerHTML='<div class="atResultHead">'+(query?'找到 '+rows.length+' 项':'按层级浏览')+ip('cancelSearch','关闭查找','close')+'</div>'+
         (menu.length?menu.map((x,i)=>button('result:'+i,swatch(x.color)+'<span><strong>'+E(x.title)+'</strong><small>'+E(x.detail)+'</small>'+
-          (x.item.sameName||exactTitle.length>1?'<em>'+E(x.id)+'</em>':'')+'</span>','','atResult','data-type="'+x.type+'" data-record="'+E(x.id)+'"')).join(''):
-          '<p>没有找到。试试地名的一部分、势力名或地块编号。</p>')+
+          (x.exact||x.item.sameName||exactCount>1?'<em>'+E(x.id)+'</em>':'')+'</span>','','atResult','data-type="'+x.type+'" data-record="'+E(x.id)+'"')).join(''):
+          '<p>没有找到。试试部分地名、上级/地名，或 #编号。</p>')+
         (rows.length>menu.length?button('more','更多结果','down','atMore'):'');
       box.hidden=false;$('#atlasFind').setAttribute('aria-expanded','true');
       if(!keep) box.scrollTop=0;
@@ -283,13 +297,14 @@
     function ask(prefill='',review=false) {
       clearSearch();
       const point=mode==='boundary'?view.selection():null;
-      counselor=TM.ScrollAtlasCounsel.create({state,adapter,lease,E,icon,idx,selected,slice,point,close:dismissCounsel,apply:applyTask,locate:locateTask,prefill,review,picked:multi?[...multi.ids]:null,offerFile:()=>openFiles(true)});
+      const registration=!prefill&&!multi&&!point?.from&&!!(selected?.id||slice?.id);
+      counselor=TM.ScrollAtlasCounsel.create({state,adapter,lease,E,icon,idx,selected,slice,point,close:dismissCounsel,apply:applyTask,locate:locateTask,prefill,registration,review,picked:multi?[...multi.ids]:null,registry:adminIndex,offerFile:()=>openFiles(true)});
       mode='ask';render(false);
       if(review&&multi)counselor.previewPicked();
     }
     let activeList=null,adminCache=null;
     function adminIndex(){
-      return adminCache?.idx===idx?adminCache:(adminCache=M.jurisdictions(state.scenario,idx));
+      return adminCache?.idx===idx?adminCache:(adminCache=api.atlasRegistry?.()||M.jurisdictions(state.scenario,idx));
     }
     function circuitField(c) {
       const available=M.circuitOptions(state.scenario,idx,c,adminIndex());
@@ -462,7 +477,7 @@
             '</select></label><p class="atAuto">'+(!choices.length?'请先在剧本中登记势力':hint)+'</p>'+
             '<div class="atModes">'+button('edit','编辑州县','brush','','title="修改地名、地形和上级省道"')+
             (adminIndex().cells.has(c.id)?button('admin','查看行政登记','court'):'')+(!M.shape.polygons(c.r).length&&M.canDraw(state.scenario)?button('trace:'+c.i,'勾绘轮廓','map'):button('boundary','微调边界','map','','title="调整相邻地块的共同界点"'))+'</div>'+
-            button('askScope','问国师 · 当前州县','fan','atScopeAsk','title="以当前州县为范围拟订地形、归属、邻路等改动；核对后再应用"')+
+            button('askScope','问国师 · 当前州县','fan','atScopeAsk','title="带上当前州县编号；先核对登记，或改写任务"')+
             '<div class="atBranchLinks">'+
             (c.r.neighbors?.length?button('routes','相邻通路 <span class="roadN">'+c.r.neighbors.length+' 条</span>','right','atRoadLink','title="修改路名、开通或取消驿道"'):'')+
             (c.slice.cells.length>1?button('multi','多选州县','right','atRoadLink atMultiFromCell','title="在本段多选州县，统一改归属或地形"'):'')+'</div>'+
@@ -484,7 +499,7 @@
           body+='<div class="atSubhead">'+count(slice.cells.length,'州县')+
             (adminIndex().slices.has(slice.key)?button('admin','查看行政登记','court'):'')+
             (slice.registered?button('circuit','省道更名','brush'):'')+'</div>'+
-            button('askScope','问国师 · 当前省道','fan','atScopeAsk','title="以当前省道为范围交办任务"')+
+            button('askScope','问国师 · 当前省道','fan','atScopeAsk','title="带上当前省道编号和归属；先核对本段登记，或改写任务"')+
             (slice.cells.length>1?button('multi','多选州县 <span>调整归属或地形</span>','right','atRoadLink atMultiStart'):'')+
             list(slice.cells,'cell');
         }
@@ -558,7 +573,7 @@
     }
     function preserve(refit=false) {
       const oldId=selected?.id,oldIndex=selected?.i,key=slice?.key,owner=realm?.key;
-      idx=M.index(state.scenario);lease=adapter.captureLease();
+      lease=adapter.captureLease();idx=api.atlasIndex?.(lease)||M.index(state.scenario);
       selected=(oldId&&idx.byId.get(oldId)?.find(x=>x.i===oldIndex))||idx.byId.get(oldId)?.[0]||null;
       slice=selected?.slice||idx.slices.get(key)||null;
       realm=selected?.realm||slice?.realm||idx.realms.get(owner)||null;
@@ -805,8 +820,8 @@
       if(x?.id==='atlasFind'&&!e.isComposing&&['enter','arrowdown'].includes(k)) {
         stop();
         if($('#atlasResults').hidden) match(x.value);
-        const duplicate=menu.length>1&&menu[0].title===menu[1].title;
-        if(k==='enter'&&menu.length&&!duplicate&&x.value.trim()) return act('result:0');
+        // A typed fragment or an ambiguous number never silently opens the first place.
+        if(k==='enter'&&menu[0]?.exact&&!menu[1]?.exact)return act('result:0');
         $('#atlasResults .atResult')?.focus();return;
       }
       if(x?.classList?.contains('atResult')&&['arrowup','arrowdown'].includes(k)) {
@@ -831,7 +846,7 @@
       if(el) return;
       if(!M||!TM.ScrollAtlasView) throw Error('舆图资源未载入，请重新打开工坊。');
       lastFocus=sheet.getRootNode().activeElement;
-      idx=M.index(state.scenario);lease=adapter.captureLease();
+      lease=adapter.captureLease();idx=api.atlasIndex?.(lease)||M.index(state.scenario);
       const origin=options.origin||'剧本',resume=options.resume;
       level=0;realm=slice=selected=null;mode='';
       layer=['land','terrain','roads'].includes(resume?.layer)?resume.layer:'land';legendShown=false;litTerrain='';terrainRows=[];

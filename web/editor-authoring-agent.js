@@ -3891,6 +3891,33 @@
    */
   // 方向F · 权限闸：所有 _MUT_TOOLS 都受 allowedCollections(范围沙箱) + allowDestructive(危险操作开关) 约束。
   var _DESTRUCTIVE_TOOLS = { removeEntity: 1, renameEntity: 1, renameRegion: 1 };
+  // A contextual workbook brief authorizes local reference repair, not the
+  // full catalog. Explicit broad editor sessions still have all native tools.
+  var _BRIEF_READ_CONTROL = new Set(['getField','getFields','searchEntities','globalSearch','listCollection',
+    'describeSchema','fieldContract','findReferences','validateDraft','validateScenario','proposePlan',
+    'submitReview','askClarification','remonstrate','note','flagUncertain','todoWrite','finish']);
+  var _BRIEF_LINKS = new Set(['faction','leader','ruler','commander','commanderName','superior','parent','seat',
+    'seatCity','city','owner','origin','location','capital','capitalCity','controller','holder','office','region','liege',
+    'initialFaction','startCity','factionName','leaderName','character','characterName','governor','garrison','garrisonName',
+    'from','to','partner','partnerName','manager','department','overlord','suzerain']);
+  function _briefToolDenied(brief,name,input,draft){
+    if(!brief||name!=='applyEdit')return null;
+    var parts=String(input&&input.path||'').split('.'), key=parts.pop()||'', value=input&&input.value,parent=draft;
+    if(brief.mode!=='orchestrate'||!Array.isArray(brief.roots)||brief.roots.indexOf(parts[0])<0||
+      !_BRIEF_LINKS.has(key.replace(/Id$/,''))||(typeof value!=='string'&&typeof value!=='number')||
+      (typeof value==='string'&&(!value.trim()||value.length>180))||(typeof value==='number'&&!Number.isFinite(value))){
+      return '这次委托只拟补已选卷目中的单个引用名称或编号；不能新建或改写正文。';
+    }
+    for(var i=0;i<parts.length;i++){
+      var part=parts[i];
+      if(!/^(?:[A-Za-z][A-Za-z0-9_]*|0|[1-9][0-9]*)$/.test(part)||['constructor','prototype','__proto__'].includes(part)||
+        !parent||typeof parent!=='object'||!Object.prototype.hasOwnProperty.call(parent,part))return '未找到目标条目；交办不会新建记录。';
+      parent=parent[part];
+    }
+    if(!parent||typeof parent!=='object'||Array.isArray(parent)||
+      (parent[key]!=null&&typeof parent[key]!=='string'&&typeof parent[key]!=='number'))return '目标不是可核对的单个引用。';
+    return null;
+  }
   function _topOf(path) { return String(path == null ? '' : path).split(/[.\[]/)[0]; }
   function _toolCollections(name, input) {   // 该工具会改的顶层集合；null=全局(无法限定·如 renameEntity 跨集合联动)
     input = input || {};
@@ -4081,6 +4108,10 @@
     var worldKind = (opts.worldKind || (draft && draft.worldKind) || 'historical') === 'fictional' ? 'fictional' : 'historical';
     if (planOnly || reviewOnly || qaOnly || explainOnly) tools=tools.concat(AGENT_TOOLS.filter(function(t){return t.name==='requestTools';}));
     if (!_webReady(opts)) tools = tools.filter(function(t) { return !t || t.name !== 'webFetch'; });
+    var workbookBrief=opts.workshopBrief;
+    if(workbookBrief)tools=tools.filter(function(t){
+      return _BRIEF_READ_CONTROL.has(t.name)||t.name==='applyEdit'&&workbookBrief.mode==='orchestrate'&&!planOnly&&!reviewOnly;
+    });
     var allModeTools = tools.slice();
     var readOnlyMode = planOnly || reviewOnly || qaOnly || explainOnly;
     tools = _runTools(tools, userRequest, opts, readOnlyMode, worldKind);
@@ -4094,12 +4125,12 @@
       names.forEach(function(n){var t=selectableTools.filter(function(x){return x.name===n;})[0];if(t&&!executableTools[n]){tools.push(t);executableTools[n]=true;added.push(n);}});
       _toolsTok = _estimateTokens(JSON.stringify(tools)); return added;
     }
-    function toolExecutionDenied(name, issued) {
+    function toolExecutionDenied(name, issued, input) {
       if (!Object.prototype.hasOwnProperty.call(issued, name)) return '本轮未提供工具 ' + name + '，如需该工具先用 requestTools 申请；只读和范围限制仍然有效。';
       var spec = AUTHORING_TOOL_REGISTRY && AUTHORING_TOOL_REGISTRY.get ? AUTHORING_TOOL_REGISTRY.get(name) : null;
       if (!spec) spec = AUTHORING_TOOL_SPECS.filter(function(s) { return s.name === name; })[0];
       if (readOnlyRun && spec && spec.effect !== 'read' && spec.effect !== 'control') return '只读模式禁止 ' + spec.effect + ' 操作：' + name;
-      return null;
+      return _briefToolDenied(workbookBrief,name,input,draft);
     }
     var system = explainOnly ? _buildExplainSystemPrompt(conventions) : (qaOnly ? _buildQaSystemPrompt(conventions) : (reviewOnly ? _buildReviewSystemPrompt(conventions, opts.reviewFocus, worldKind) : (planOnly ? _buildPlanSystemPrompt(conventions) : _buildSystemPrompt(conventions, worldKind, opts.microPlanConfirm !== false))));   // 刀③D1·微计划规则默认注入(opts.microPlanConfirm=false 关)
     var surfaces = _getFieldSurfaces(opts);   // 刀A · 规格（游戏运行时要什么）
@@ -4415,7 +4446,7 @@
             var _diagGroups = [], _diagBefore = null;
             return workBoundary('tool-start', { id: c.id, name: c.name, input: c.input, iteration: iterations }).then(function () {
               if (control.aborted) return { ok: false, aborted: true, reason: '玩家已停止' };
-              var modeDeny = toolExecutionDenied(c.name, issuedTools);
+              var modeDeny = toolExecutionDenied(c.name, issuedTools, c.input);
               if (modeDeny) return { ok: false, errorCode: 'tool-not-authorized', reason: modeDeny };
               if (c.name === 'requestTools') {
                 var names = c.input && c.input.names;

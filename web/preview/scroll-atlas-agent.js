@@ -348,7 +348,23 @@
     return {title:c.label+' · 相邻通路',count:items.length+' 条通路 · '+count,items};
   }
   function browse(sc,word,ctx={}) {
-    const idx=M.index(sc),project=administration(sc),key=clean(word);
+    const idx=M.index(sc),key=clean(word);
+    if(key==='本处登记'){
+      const j=M.jurisdictions(sc,idx),cell=ctx.id&&places(idx,'当前州县',ctx);
+      if(ctx.id){
+        const c=onlyOne(ctx.id,cell,'未找到当前州县');
+        const a=j.cells.get(c.id);
+        return {title:c.label+' · 本处登记',count:'只核对当前州县 · '+c.id,items:[{id:c.id,title:c.label,
+          text:[c.realm.label,c.slice.label,M.terrainLabel(c.r.terrain)||'未设地形',
+            a?(a.node.id?'行政绑定 '+a.node.id:'有对应登记，无行政编号'):'无唯一行政绑定',c.why].filter(Boolean).join(' · ')}]};
+      }
+      const s=ctx.circuitId&&idx.slices.get(JSON.stringify([ctx.circuitOwner,ctx.circuitId]));
+      if(!s)reject('请先选择一处州县或省道，再核对它的登记。');
+      const a=j.slices.get(s.key);
+      return {title:s.label+' · 本段登记',count:'只核对 '+s.realm.label+' 名下的 '+s.cells.length+' 州县',items:[
+        {scope:s.id,owner:s.owner,title:s.label,text:[s.realm.label,'省道编号 '+s.id,a?(a.node.id?'行政绑定 '+a.node.id:'有对应登记，无行政编号'):'无唯一行政绑定'].join(' · ')}]};
+    }
+    const project=administration(sc);
     const count=idx.cells.length+' 州县 · '+idx.circuits.size+' 省道 · '+idx.realms.size+' 势力';
     const links=/^(.*?)(?:的)?(?:通路|交通|道路|驿道|邻接路线|路线)$/.exec(key);
     if(links)return routesFor(idx,links[1],ctx,count);

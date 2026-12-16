@@ -322,3 +322,19 @@
   #atlasStudio:where(:has(#atlasMapDeck)) .atQuickList {gap:3px 6px}
   #atlasStudio:where(:has(#atlasMapDeck)) .atQuickList button {min-height:37px;padding:2px 7px}
 }
+
+/* 校验中的位置提示及核对单：技术路径只在作者主动查看依据时展开。 */
+#modal.checkDialog .checkSummary dl {flex-wrap:wrap}
+#modal.checkDialog .checkWhere {color:var(--sup-note);font-size:12px}
+#modal.checkDialog .checkIssueGroup {border-bottom:1px solid var(--sup-rule)}
+#modal.checkDialog .checkIssueGroup:last-child {border-bottom:0}
+#modal .checkIssueActions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;margin:1px 0 6px}
+#modal .checkIssueActions .checkSecondary {padding:4px 7px;min-height:32px;font:500 12px/1.45 var(--ui);display:inline-flex;align-items:center;gap:4px}
+#modal .checkSecondary svg {width:13px;height:13px}
+#modal .checkRecheck {margin:0 0 9px}
+#modal.checkDetail {width:min(690px,calc(100vw - 24px))}
+#modal .checkDetailBody {display:grid;gap:8px;min-width:0}
+#modal .checkDetailBody h3,#modal .checkDetailBody p {margin:0;overflow-wrap:anywhere}
+#modal .checkPositions {padding:0;list-style:none;display:grid;gap:6px;margin:2px 0}
+#modal .checkPositions li {padding:8px;border:1px solid var(--sup-rule);background:var(--sup-sheet);display:grid;gap:3px;justify-items:start;min-width:0}
+#modal .checkPositions :is(b,small,code),#modal .checkExact code {overflow-wrap:anywhere;white-space:normal}

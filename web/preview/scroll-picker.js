@@ -137,12 +137,15 @@
       return session.picked.findIndex(item=>item.row?.index === index);
     }
     function matching(s) {
-      const tokens = s.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      const {searchText,searchTokens}=global.TM.ScrollFields;
+      const tokens = searchTokens(s.query);
+      const exact=searchText(s.query).trim();
       const rows = s.link.table.rows.filter(row => (!s.scope || row.scope?.key===s.scope) &&
         tokens.every(q=>row.search.includes(q)));
       const preferred=s.affinity?.key;
       if (preferred || tokens.length) {
-        const rank=r=>(r.name===s.query.trim()?8:0)+(preferred&&r.scope?.key===preferred?4:0)+(r.source.alive===false?0:1);
+        const rank=r=>(exact&&(searchText(r.name)===exact||searchText(r.id)===exact)?8:0)+
+          (preferred&&r.scope?.key===preferred?4:0)+(r.source.alive===false?0:1);
         rows.sort((a,b)=>rank(b)-rank(a));
       }
       return rows;
@@ -178,7 +181,8 @@
         const caption = item.warning ? str(raw) || str(item.value) : item.row?.title;
         const info = item.warning ? [s.link.suggest && item.warning==='原值未匹配' ? '原文保留' : item.warning,
           !s.link.multi && s.link.oldIds.length && str(raw)!==str(item.value) ? '原编号 '+item.value : ''].filter(Boolean).join(' · ') :
-          item.row ? str(s.link.qualified ? item.row.qualified : item.row.id) : '';
+          item.row && s.link.table.byName.get(item.row.name)?.length>1 ?
+            str(s.link.qualified ? item.row.qualified : item.row.id) || '名单第 '+(item.row.index+1)+' 项' : '';
         const mark=item.geographic&&item.originalText&&item.originalText!==item.row.title?' · 原文：'+item.originalText:'';
         const summary = E(caption || '空项') + (info||mark ? ' <small>'+E(info+mark)+'</small>':'');
         return s.link.multi ? btn('linkRemove:'+i,summary+icon('close'),'','linkChip'+(item.warning?' orphan':''),

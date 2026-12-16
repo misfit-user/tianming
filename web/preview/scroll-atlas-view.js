@@ -110,18 +110,41 @@
     }
     return {xy,lhs,rhs,count,edges};
   }
+  const edgePaths=()=>({coast:new Path2D(),realm:new Path2D(),circuit:new Path2D()});
+  const edgeKinds=['','coast','realm','circuit'];
+  function appendEdge(p,xy,i){
+    const j=i*4;p.moveTo(xy[j]/10000,xy[j+1]/10000);p.lineTo(xy[j+2]/10000,xy[j+3]/10000);
+  }
   function borders(topology,byIndex) {
-    const paths={coast:new Path2D(),realm:new Path2D(),circuit:new Path2D()};
-    if(!topology) return paths;
-    const {xy,lhs,rhs,count}=topology;
+    const paths=edgePaths();
+    if(!topology)return paths;
+    const {xy,lhs,rhs,count}=topology,kind=new Uint8Array(count),next=new Uint32Array(count),head=new Map();
     for(let i=0;i<count;i++) {
       const a=byIndex.get(lhs[i])?.cell,b=byIndex.get(rhs[i])?.cell;
-      const p=!b?paths.coast:a.owner!==b.owner?paths.realm:a.slice.id!==b.slice.id?paths.circuit:null;
-      if(p) {
-        const j=i*4;p.moveTo(xy[j]/10000,xy[j+1]/10000);p.lineTo(xy[j+2]/10000,xy[j+3]/10000);
-      }
+      const k=!b?1:a.owner!==b.owner?2:a.slice.id!==b.slice.id?3:0;
+      if(!k)continue;
+      appendEdge(paths[edgeKinds[k]],xy,i);
+      kind[i]=k;
+      next[i]=head.get(lhs[i])||0;head.set(lhs[i],i+1);
     }
+    paths.local={xy,kind,next,head,key:'',paths:null};
     return paths;
+  }
+  function visibleBorders(lines,items,extent,scale){
+    const table=lines.local;
+    if(!table||items.length<64)return lines;
+    // An exact stroke is wider than its geometric bounds. Include the widest
+    // halo plus the 1e-4 mesh comparison margin, even at a clipped viewport edge.
+    const p=5/scale+.0001,b=[extent[0]-p,extent[1]-p,extent[2]+p,extent[3]+p];
+    const near=items.filter(({box})=>!(box[0]>b[2]||box[2]<b[0]||box[1]>b[3]||box[3]<b[1]));
+    if(near.length*2>=items.length)return lines;
+    const key=near.map(it=>it.cell.i).join(',');
+    if(table.paths&&table.key===key)return table.paths;
+    const paths=edgePaths(),{head,next,kind,xy}=table;
+    for(const it of near)for(let slot=head.get(it.cell.i)||0;slot;slot=next[slot-1]){
+      const i=slot-1;appendEdge(paths[edgeKinds[kind[i]]],xy,i);
+    }
+    table.key=key;table.paths=paths;return paths;
   }
   // 只精简小比例尺绘制。共用边以同一条折线计算，两端与岔口保留。
   // 选地、界点、比较、写回均继续读精确原图；缩放后最多偏离 0.4 个物理像素。
@@ -212,9 +235,9 @@
   function create(canvas,api) {
     const g=canvas.getContext('2d',{alpha:true}),coords=new Map();
     const activeTouches=new Map();
-    let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],frame=0,lastHit=-1;
+    let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,lastHit=-1;
     let width=0,height=0,dpr=1,scale=1,base=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
-    let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[];
+    let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
     const toMap=(x,y)=>[(x-tx)/scale,(y-ty)/scale];
     const toScreen=p=>[p[0]*scale+tx,p[1]*scale+ty];
     const minZoom=()=>Math.max(1e-5,base*.65);
@@ -228,7 +251,7 @@
       return [toMap(0,0),toMap(width,height)].flat();
     }
     function limit() {
-      const b=scene.drawing?plotArea():bounds(index.cells),p=clamp(Math.min(width,height)*.14,28,100);
+      const b=scene.drawing?plotArea():worldBounds,p=clamp(Math.min(width,height)*.14,28,100);
       tx=clamp(tx,p-b[2]*scale,width-p-b[0]*scale);ty=clamp(ty,p-b[3]*scale,height-p-b[1]*scale);
     }
     function zoom(k,x=width/2,y=height/2) {
@@ -237,10 +260,10 @@
     }
     function fit(cells=focusCells,margin=scene.boundary?.78:1) {
       if(!width || !height || !index) return;
-      const b=scene.drawing?plotArea():bounds(cells.length?cells:index.cells),center=mid(b);
+      const b=scene.drawing?plotArea():cells.length&&cells!==index.cells?bounds(cells):worldBounds,center=mid(b);
       const pad=width<=540?18:42,extra=scene.selected&&!scene.boundary&&!scene.drawing ? .75:margin;
       const w=Math.max(40,width-pad*2),h=Math.max(40,height-pad*2);
-      const world=scene.drawing?plotArea():bounds(index.cells);
+      const world=scene.drawing?plotArea():worldBounds;
       base=Math.min(w/Math.max(1,world[2]-world[0]),h/Math.max(1,world[3]-world[1]));
       scale=clamp(Math.min(w/Math.max(.01,b[2]-b[0]),h/Math.max(.01,b[3]-b[1]))*extra,minZoom(),maxZoom());
       tx=width/2-center[0]*scale;ty=height/2-center[1]*scale;auto=true;firstFit=false;schedule();
@@ -378,15 +401,16 @@
       const matches=prev=>references.length===prev?.length&&references.every((x,i)=>x===prev[i]);
       const same=saved&&matches(saved.references)&&items.every((it,i)=>it.cell.i===saved.slots[i]);
       if(same)topology=saved.topology;
-      else if(!matches(oldGeometry)||!topology)topology=mesh(items);
+      else if(!matches(oldGeometry)||!items.every((it,i)=>it.cell.i===oldSlots[i])||!topology)topology=mesh(items);
       const paint=same&&items.every(({cell},i)=>cell.owner===saved.owners[i]&&cell.slice.id===saved.circuits[i]);
-      oldGeometry=references;
+      oldGeometry=references;oldSlots=items.map(it=>it.cell.i);
       lines=paint?saved.lines:borders(topology,byIndex);
       if(!paint){
         lastMesh=new WeakMap();
-        lastMesh.set(idx.map,{topology,lines,references,slots:items.map(it=>it.cell.i),
+        lastMesh.set(idx.map,{topology,lines,references,slots:oldSlots,
           owners:items.map(it=>it.cell.owner),circuits:items.map(it=>it.cell.slice.id)});
       }
+      worldBounds=bounds(idx.cells);
       canvas.dataset.features=String(items.length);
     }
     function set(idx,next,refit=true) {
@@ -646,10 +670,10 @@
       g.setTransform(dpr*scale,0,0,dpr*scale,dpr*tx,dpr*ty);
       g.lineJoin='round';g.lineCap='round';
       const draft=scene.boundary||scene.drawing?null:overview(topology,lines,items,byIndex,scale*dpr);
-      const ink=draft?.lines||lines,trace=it=>draft?.paths.get(it.cell.i)||it.path;
+      const b=viewport(),visible=items.filter(({box})=>extentHits(box,b));
+      const ink=draft?.lines||visibleBorders(lines,items,b,scale),trace=it=>draft?.paths.get(it.cell.i)||it.path;
       canvas.dataset.detail=draft?'overview':'exact';
       canvas.dataset.displayed=draft?draft.retained+'/'+draft.total:'original';
-      const b=viewport(),visible=items.filter(({box})=>extentHits(box,b));
       drawSeas(b);
       stroke(ink.coast,'#59473919',4.7);
       for(const it of visible) {
@@ -760,7 +784,7 @@
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{auto=false;tx+=x;ty+=y;limit();schedule();},
       dispose:()=>{disposed=true;events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
-        activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];focusCells=[];nodes=[];visibleNodes=[];
+        activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
         index=scene=topology=lines=chosen=target=hover=gesture=null;
         canvas.width=1;canvas.height=1;}
     };

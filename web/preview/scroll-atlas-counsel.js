@@ -2,12 +2,13 @@
 (function(global){
   'use strict';
   const TM=global.TM=global.TM||{},A=TM.ScrollAtlasAgent,M=TM.ScrollAtlasModel;
-  function create({state,adapter,lease,E,icon,idx,selected,slice,point,close,apply,locate,offerFile,prefill,review,picked}) {
+  function create({state,adapter,lease,E,icon,idx,selected,slice,point,close,apply,locate,offerFile,prefill,registration,review,picked,registry}) {
     const offline=document.documentElement.hasAttribute('data-tm-offline');
     const engine=TM.AuthoringAgent;
-    const ctx={id:selected?.id||'',circuitId:slice?.id||'',from:point?.from?.slice(),step:point?.step};
+    const ctx={id:selected?.id||'',circuitId:slice?.id||'',circuitOwner:slice?.owner||'',from:point?.from?.slice(),step:point?.step};
     if(picked){ctx.picked=picked.slice();ctx.pickOwner=slice.owner;}
-    let pane=null,box=null,task=prefill||'',auto=false,mode='local',phase='edit',result=null,error=null,progress='',approval=null,controller=null,serial=0;
+    const readRegistration='查看本处登记';
+    let pane=null,box=null,task=prefill||(registration?readRegistration:''),auto=false,mode='local',phase='edit',result=null,error=null,progress='',approval=null,controller=null,serial=0;
     const current=()=>!!pane?.isConnected&&adapter.isLeaseCurrent(lease,true);
     const button=(k,label,style='',attrs='')=>'<button type="button" data-counsel="'+k+'" class="'+style+'" '+attrs+'>'+label+'</button>';
     const textButton=(k,label,style='',attrs='')=>button(k,E(label),style,attrs);
@@ -43,10 +44,11 @@
     }
     const other=[];
     if(activeCell&&!canSeed) {
-      const opt=M.circuitOptions(sc(),idx,activeCell);
+      const opt=M.circuitOptions(sc(),idx,activeCell,registry?.());
       if(opt.rows.length)other.push(['改隶省道','把'+(selected?'当前州县':shortName(activeCell))+'改隶「'+opt.rows[0].label+'」']);
     }
-    if(selected){
+    function addSelectedExamples(){
+      if(!selected)return;
       const neighbor=(selected.r.neighbors||[]).map(k=>idx.byId.get(k)?.[0]).find(c=>{
         if(!c||c.why)return false;
         try{return M.shape.seam(selected.r,c.r).chain.length>2;}catch(_){return false;}
@@ -74,8 +76,19 @@
     }
     const exampleCount=Math.min(examples.length,5);
     examples.push(...other);
+    let extrasReady=false;
+    const isRegistration=()=>registration&&task.trim()===readRegistration;
+    const runLabel=()=>isRegistration()?'核对本处登记':mode==='model'?'核对发送内容':auto?'校验并应用':'预览改动';
+    function loadScopeExtras(details){
+      if(extrasReady||!details.open)return;
+      extrasReady=true;
+      const i=other.length;
+      addSelectedExamples();
+      examples.push(...other.slice(i));
+      details.querySelector('.gsAtSamples')?.insertAdjacentHTML('beforeend',samples(exampleCount+i,examples.length));
+    }
     const scopeDetails=()=>picked?'<details class="gsAtScope gsAtMore"><summary>核对所选 '+picked.length+' 处州县</summary><ol class="atPickedLedger">'+
-      picked.map(id=>'<li>'+E(idx.byId.get(id)[0].label)+' <small>'+E(id)+'</small></li>').join('')+'</ol></details>':'<details class="gsAtScope gsAtMore"><summary>更多任务 · 查验、制图、文件</summary>'+
+      picked.map(id=>'<li>'+E(idx.byId.get(id)[0].label)+' <small>'+E(id)+'</small></li>').join('')+'</ol></details>':'<details class="gsAtScope gsAtMore" data-atlas-extras><summary>更多任务 · 查验、制图、文件</summary>'+
       '<div class="gsAtSamples">'+samples(exampleCount,examples.length)+'</div>'+
       '<p class="gsAtHelp">自绘图可分设、并入或撤除州县。合并、删除和导入一律先请你核对。正式分账地图仅能修订既有边界与登记。</p></details>';
     const samples=(start,end)=>examples.slice(start,end).map(([k,v],i)=>textButton('sample:'+(start+i),k,'','title="'+E(v)+'"')).join('');
@@ -106,9 +119,10 @@
           selected?'写“当前州县”即可指上方编号。也可点名其他州县；重名时用上级/地名或 #编号。':
           slice?'示例使用本段州县；若明确写其他地名，也可以改别处。写多笔时用分号隔开。':
           '可连写多笔，用分号隔开。重名请用上级/地名或 #编号。')+'</div>'+
-        '<label class="gsAtAuto"><input type="checkbox" id="atTaskAuto" '+(auto?'checked':'')+'><span>本次校验通过后自动应用</span></label>'+
+        '<p class="gsAtHelp" id="gsAtRegistration" '+(isRegistration()?'':'hidden')+'>先按上方编号核对行政登记，只读、不联网。要改地形或归属，可直接改写任务或点示例。</p>'+
+        '<label class="gsAtAuto"><input type="checkbox" id="atTaskAuto" '+(auto?'checked':'')+(isRegistration()?' disabled':'')+'><span>本次校验通过后自动应用</span></label>'+
         '<div class="atActions gsAtFoot">'+textButton('close','返回地图')+
-          textButton('run',mode==='model'?'核对发送内容':auto?'校验并应用':'预览改动','atAccept','id="atTaskRun"'+(task.trim()?'':' disabled'))+'</div>';
+          textButton('run',runLabel(),'atAccept','id="atTaskRun"'+(task.trim()?'':' disabled'))+'</div>';
     }
     function confirmation() {
       return '<p class="gsAtLead">仅向你设置的模型发送</p><p class="gsAtEndpoint">'+E(approval.endpoint)+' · '+E(approval.model)+'</p>'+
@@ -254,7 +268,7 @@
         if(entry&&error.term)return setDraft(task.replace(error.term,()=>entry.token));
       }
       if(k.startsWith('sample:'))return setDraft(examples[Number(k.slice(7))][1]);
-      if(k==='run'&&task.trim())return mode==='model'?showSend():execute(false);
+      if(k==='run'&&task.trim())return !isRegistration()&&mode==='model'?showSend():execute(false);
     }
     function mount(host) {
       if(box?.isConnected&&pane===host)return;
@@ -265,16 +279,21 @@
         const b=e.target.closest('[data-counsel]');if(!b||b.disabled)return;
         action(b.dataset.counsel).catch(err=>toEdit(err));
       });
+      box.addEventListener('toggle',e=>{if(e.target.matches?.('[data-atlas-extras]'))loadScopeExtras(e.target);},true);
       box.addEventListener('input',e=>{
         if(e.target.id==='atTask'){
           task=e.target.value;
-          q('#atTaskRun').disabled=!task.trim();
+          const read=isRegistration(),button=q('#atTaskRun'),toggle=q('#atTaskAuto');
+          if(read){auto=false;toggle.checked=false;}
+          toggle.disabled=read;
+          q('#gsAtRegistration').hidden=!read;
+          button.disabled=!task.trim();button.textContent=runLabel();
           if(q('#atTaskError'))q('#atTaskError').hidden=true;
         }
       });
       box.addEventListener('change',e=>{
         if(e.target.id==='atTaskAuto'){auto=e.target.checked;
-          q('#atTaskRun').textContent=mode==='model'?'核对发送内容':auto?'校验并应用':'预览改动';}
+          q('#atTaskRun').textContent=runLabel();}
         if(e.target.id==='atTaskMode'){mode=e.target.value==='model'&&!offline?'model':'local';toEdit();}
       });
       box.addEventListener('keydown',e=>{
@@ -286,7 +305,7 @@
       if(global.innerWidth>795)q('#atTask')?.focus({preventScroll:true});
     }
     function dispose(){serial++;controller?.abort();controller=null;approval=null;result=null;box=null;pane=null;}
-    return {mount,dispose,previewPicked:()=>{if(picked&&phase==='edit'&&mode==='local'&&task.trim())execute(false).catch(e=>toEdit(e));},holding:()=>phase!=='report'&&(phase!=='edit'||!!task.trim()),running:()=>phase==='running'};
+    return {mount,dispose,previewPicked:()=>{if(picked&&phase==='edit'&&mode==='local'&&task.trim())execute(false).catch(e=>toEdit(e));},holding:()=>phase!=='report'&&(phase!=='edit'||!!task.trim()&&!isRegistration()),running:()=>phase==='running'};
   }
   TM.ScrollAtlasCounsel=Object.freeze({create});
 })(window);

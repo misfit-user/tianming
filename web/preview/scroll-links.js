@@ -1,7 +1,7 @@
 // 著卷 · 关系字段。只有明确的跨表键可改写；史料中的绰号、职衔、地名原文不当作精确外键。
 (function (global) {
   'use strict';
-  const {at, safePart} = global.TM.ScrollFields;
+  const {at, safePart, searchText} = global.TM.ScrollFields;
   const own = (v, k) => !!v && Object.hasOwn(v, k);
   const arr = x => Array.isArray(x) ? x : [];
   const has = v => (typeof v === 'string' && v !== '') || typeof v === 'number';
@@ -115,8 +115,8 @@
       const qualified = kind === 'office' && v.department && name ? v.department+'/'+name : '';
       const row = {name, id, qualified, title:name || text(id), detail, faction, scope, index:rows.length,
         source:obj,
-        search:[name,id,detail,scope?.item.id,obj.zi,obj.haoName,obj.displayName,obj.party,obj.leader,obj.commander,obj.garrison,obj.location,
-          ...arr(obj.aliases)].map(text).join(' ').toLowerCase()};
+        search:searchText(name,id,detail,scope?.item.id,obj.zi,obj.haoName,obj.displayName,obj.party,obj.leader,obj.commander,obj.garrison,
+          obj.location,obj.rank,obj.type,obj.category,obj.commanderId,obj.commanderCharacterId,obj.garrisonRegionId,obj.locationId,arr(obj.aliases))};
       rows.push(row);
       add(byId,id,row);
       add(byName,name,row);
@@ -322,6 +322,15 @@
         conflictingIds:new Set(ids.map(text)).size > 1};
     }
     return {describe};
+  }
+  // 仅补充能通过原卷规则解析的关联名，不按近似字符串匹配或假造上级关系。
+  function recordNames(view, path, keys) {
+    return keys.map(key=>{
+      const link=view.describe(path+'.'+key);
+      if (!link || link.lock || link.multi) return '';
+      const match=locationChoice(link)||lookup(link);
+      return match.warning?'':match.row?.name || '';
+    });
   }
   function describeEnd(owner,key,table) {
     return {raw:owner[key],table,oldIds:[owner[key+'Id']].filter(has),storedId:false};
@@ -862,7 +871,8 @@
     if (link.kind==='office' || link.kind==='department') {
       function match(node,p,r) {
         if (!node) return null;
-        if (node===row.source && p==='officeTree.'+r) return {m:3,r,section:0,t:0,path:p+'.name'};
+        if (node===row.source && link.kind==='department')
+          return {m:3,r,section:0,t:0,path:p+'.name'};
         const pos=arr(node.positions).indexOf(row.source);
         if (pos>=0) return {m:3,r,section:0,t:1,path:p+'.positions.'+pos+'.name'};
         for (const [i,o] of arr(node.subs).entries()) {
@@ -978,5 +988,5 @@
     }
     return {checked,issues:extra.concat(issues),outside,roster:roster.length};
   }
-  global.TM.ScrollLinks = {officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
+  global.TM.ScrollLinks = {recordNames,officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
 })(window);

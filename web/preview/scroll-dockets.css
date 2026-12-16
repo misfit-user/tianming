@@ -68,3 +68,35 @@
   padding:2px 6px;font:550 11px/1.5 var(--appui)
 }
 #sheet[data-tm-layout=desktop] #bar .docketPending[hidden]{display:none}
+
+/* R16 desktop archive: search both shelves without making the editor or a second copy of a scenario. */
+#sheet #modal.jrShelf.r14Shelf :is(#localShelfGroup,#officialShelfGroup,.shelfOrigin,#shelfClear)[hidden]{display:none}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf{width:min(710px,95vw)}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf .shelfCurrentActions{
+  flex:1 0 100%;padding-top:8px;border-top:1px solid #dbcbbb
+}
+#sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf #shelfControls{
+  display:grid;gap:6px;margin:0 0 14px;padding-bottom:9px;border-bottom:1px solid #ded2c2
+}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf .shelfFind{margin:0;min-height:39px}
+#sheet #modal.r14Shelf .shelfScopes{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;border:0;min-width:0}
+#sheet #modal.r14Shelf .shelfScopeLegend{
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+#sheet #modal.r14Shelf .shelfScopes label{position:relative;display:inline-flex;cursor:pointer}
+#sheet #modal.r14Shelf .shelfScopes input{
+  position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0
+}
+#sheet #modal.r14Shelf .shelfScopes span{
+  padding:5px 10px;border:1px solid #d9c5b1;border-radius:4px;background:#fffbf4;color:#654a39;
+  font:590 12px/1.45 var(--appui)
+}
+#sheet #modal.r14Shelf .shelfScopes :checked + span{background:#efe1ce;border-color:#9e654e;color:#693322}
+#sheet #modal.r14Shelf .shelfScopes :focus-visible + span{outline:2px solid #843f32;outline-offset:2px}
+#sheet #modal.r14Shelf .shelfFilterState{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:25px}
+#sheet #modal.r14Shelf #shelfResults{margin:0;font:520 12px/1.5 var(--appui);color:#625142}
+#sheet #modal.r14Shelf #shelfClear{min-height:25px;font:620 12px/1.45 var(--appui);text-decoration:underline}
+#sheet[data-tm-layout=desktop] #modal.r14Shelf .localShelf{max-height:min(33dvh,300px)}
+#sheet #modal.r14Shelf .shelfProvenance{color:#685344}
+#sheet[data-tm-layout=desktop] #modal :is(.docketExportReceipt,.docketExportId) {overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #modal .docketExportReceipt strong{color:#743f30}

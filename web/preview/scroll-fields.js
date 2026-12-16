@@ -18,6 +18,10 @@
   const roots = new Set("name dynasty era role emperor playerInfo overview gameSettings startYear startMonth background opening openingText characters relations families items factions parties classes factionRelations officeTree government cities adminHierarchy guoku populationConfig economyConfig military events rigidHistoryEvents timeline globalRules rules variables imperialEdicts influenceGroups offendGroups".split(" "));
   const safePart = (k) => !!k && !/[.\[\]\x00-\x1f]/.test(k) && !["__proto__", "prototype", "constructor", "toJSON"].includes(k);
   const at = (obj, path) => !path ? obj : path.split(".").reduce((o, k) => o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : void 0, obj);
+  // 统一全卷检索、名单和选单的中文/全角输入口径；只折叠显示文字，不改原卷值。
+  const searchText = (...items) => items.flat().filter(v=>typeof v==="string" || typeof v==="number")
+    .join(" ").normalize("NFKC").toLowerCase();
+  const searchTokens = input => searchText(input).trim().split(/\s+/).filter(Boolean);
   const key = (o, ...args) => args.find((k) => o && Object.hasOwn(o, k)) || args[0];
   function buckets(sc, m) {
     const list = dict[m][3];
@@ -212,6 +216,16 @@
       return rows.concat(children.flatMap((node,i)=>positionRows(path+"subs."+i+".", node,
         [title,typeof node?.name==="string" ? node.name : "下属官署 "+(i+1)].filter(Boolean).join(" / "),controls)));
     }
+    function departmentRows(path,trail) {
+      return arr(k+"."+path+"subs").flatMap((node,i)=>{
+        if (!node || typeof node!=="object" || Array.isArray(node)) return [];
+        const p=path+"subs."+i+".", head=[...trail,node.name || "下属官署 "+(i+1)];
+        const dkey=["desc","description"].find(key=>typeof node[key]==="string");
+        return [[...field(p+"name","下属官署名",3),head.join(" / ")],
+          ...present(node,"faction") || present(node,"factionId") ? [field(p+"faction","所属势力",3)] : [],
+          ...dkey ? [text(p+dkey,"职掌")] : [],...departmentRows(p,head)];
+      });
+    }
     const named = (row, name, label, path = "", width = 2) =>
       present(row,name) || present(row,name+"Id") ? [field(path+name,label,width)] : [];
     const heading = (spec,name) => [...spec,name];
@@ -383,14 +397,16 @@
               field("leadership."+key,["摄政","执政","主将","耳目"][i],3))),
             ...(typeof x.members==="string" ? [text("members","成员记述")] : list("members","成员"))],
             "主事者可保留职衔、多人并列与史料原文。成员名单不代替人物档案中的所属势力。")] : [])];
-      case 3:
-        return [g("官署", [n, field("faction", "所属势力", 3), text(key(x, "desc", "description"), "职掌")]),
+      case 3: {
+        const depts=departmentRows("",[x.name].filter(Boolean));
+        return [g("官署", [n, field("faction", "所属势力", 3), text(key(x, "desc", "description"), "职掌"),...depts]),
           g("属官", positionRows(), "此处登记实际任职。普通单席同步调整空缺；多人同职请另核人数，不会改写人物职衔。"),
           g("选官制度", [field("@government.name", "制度名", 3),
           text("@government.description", "制度说明"),
           text("@government.selectionSystem", "选官"),
           text("@government.promotionSystem", "升迁")], "这组字段适用于整个剧本。"),
           g("编制职权",positionRows("",x,"",true),"空缺人数不能超过编制。月俸沿用本卷单位；俸禄记述和实际金额分开保存。")];
+      }
       case 4:
         return section ? [g("辖区概况", [n, field("regionType", "辖区类型"),
           field("governor", "长官"),
@@ -506,5 +522,5 @@
     }
   }
   window.TM = window.TM || {};
-  window.TM.ScrollFields = { boundsOf, dict, groupIds, faces, groups, buckets, at, checkedValue, safePart, options, suggestions, integer, rawNumber, rangeText, canPatch: (r) => roots.has(r) };
+  window.TM.ScrollFields = { searchText, searchTokens, boundsOf, dict, groupIds, faces, groups, buckets, at, checkedValue, safePart, options, suggestions, integer, rawNumber, rangeText, canPatch: (r) => roots.has(r) };
 })(window);

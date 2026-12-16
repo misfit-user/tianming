@@ -912,6 +912,111 @@ function _memResolve(ref) {
   return null;
 }
 
+// Opening memorial provenance and the recipient's own acknowledgement.
+// The optional mark resides on the original memorial only; it is not a
+// decision and cannot be consumed by the old task-report read path.
+(function(global) {
+  'use strict';
+  const TM = global.TM = global.TM || {};
+  const tickets = new WeakMap();
+  const schema = 'opening-memorial-read/1';
+  function namedOpeningMemorial(id) {
+    const g = global.GM, a = TM.Referee?.Pending?.playerSeat?.(g);
+    if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
+        !/^[A-Za-z0-9_.:/-]{1,200}$/.test(id)) return null;
+    const mine = a.a, org = a.f;
+    const one = (xs, filter) => {
+      const rows = Array.isArray(xs) ? xs.filter(x => x && filter(x)) : [];
+      return rows.length === 1 ? rows[0] : null;
+    };
+    const current = one(g.memorials, x => x.id === id);
+    const scenario = one(global.P?.scenarios, sc => sc.id === g.sid);
+    const source = one(scenario?.memorials, x => x.id === id);
+    if (!current || !source || current._sid !== g.sid || current.turn !== 1 ||
+        current.status !== 'pending' || source.turn != null && source.turn !== 1 ||
+        source.status != null && source.status !== 'pending' ||
+        current.to !== mine.name || source.to !== mine.name ||
+        !mine.name || /^(陛下|皇帝|天子|君上|玩家|有司)$/.test(mine.name) ||
+        one(g.chars, ch => ch.name === mine.name) !== mine) return null;
+    const sender = one(g.chars, ch => ch.name === source.from);
+    if (!sender || sender === mine || typeof sender.id !== 'string' || !sender.id ||
+        one(g.chars, ch => ch.id === sender.id) !== sender || !TM.PoliticalActions.live(sender) ||
+        sender.factionId !== org.id || sender.faction && ![org.id,org.name].includes(sender.faction) ||
+        sender.factionName && sender.factionName !== org.name) return null;
+    function sameRoute(x) {
+      return x.from === sender.name && !x._invalidPresenter && !x._taskReportId && !x._taskLedgerGenerated && !x._remoteFrom &&
+        !['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret','screened','_screened'].some(k => x[k]) &&
+        x.public !== false && [x.visibility,x.access,x.accessPolicy,x.audience].every(v => v == null || v === 'public') &&
+        [x.toId,x.recipientId].every(v => v == null || v === mine.id) &&
+        [x.fromId,x.senderId].every(v => v == null || v === sender.id) &&
+        [x.factionId,x.organizationId].every(v => v == null || v === org.id) &&
+        ![x.knownTo,x.recipientIds,x.audienceIds,x.visibleTo].some(v => v != null &&
+          (!Array.isArray(v) || !v.includes(mine.id)));
+    }
+    return sameRoute(source) && sameRoute(current) && typeof source.content === 'string' &&
+      !!source.content && source.content === current.content &&
+      (source.title || '') === (current.title || '') && (source.subjectLine || '') === (current.subjectLine || '')
+      ? { g, mine, org, current, source, sender } : null;
+  }
+
+  const stableId = s => typeof s === 'string' && /^[A-Za-z0-9_.:/-]{1,200}$/.test(s);
+  function scope(p) {
+    const {g,mine,org,current,sender} = p;
+    return {schema,id:current.id,actor:mine.id,organization:org.id,author:sender.id,
+      sid:g.sid,campaign:g._campaignId};
+  }
+  function canMark(p) {
+    const g=p.g;
+    return stableId(g._campaignId) && stableId(g._timelineId) &&
+      !g._endTurnBusy && !g._endTurnCommitPending && !g._loadHydrationPending &&
+      (typeof global.isWorldTransactionActive !== 'function' || !global.isWorldTransactionActive()) &&
+      !TM.Referee?.Rehearsal?.partition?.();
+  }
+  function status(p) {
+    if (!p) return null;
+    if (!Object.hasOwn(p.current,'_namedOpeningRead')) return canMark(p) ? 'unread' : 'original';
+    if (!stableId(p.g._campaignId) || !stableId(p.g._timelineId)) return 'original';
+    const stamp=p.current._namedOpeningRead,expected=scope(p);
+    if (stamp && typeof stamp==='object' && !Array.isArray(stamp) &&
+        Object.keys(stamp).length===Object.keys(expected).length+1 &&
+        Object.keys(expected).every(k=>Object.hasOwn(stamp,k)&&stamp[k]===expected[k]) &&
+        Number.isSafeInteger(stamp.turn) && stamp.turn>=1 && stamp.turn<=p.g.turn) return 'read';
+    return 'original'; // Do not replace or rely on an ambiguous older mark.
+  }
+  function state(id) {
+    if (TM.Referee?.Rehearsal?.partition?.()) return null;
+    return status(namedOpeningMemorial(id));
+  }
+  function offer(id,displayed) {
+    const p=namedOpeningMemorial(id);
+    if (status(p)!=='unread' || !displayed || displayed.id!==id || displayed.from!==p.current.from ||
+        displayed.body!==p.current.content || displayed.title!==(p.current.title||p.current.subjectLine||'')) return null;
+    const token=Object.freeze({});
+    const {g,source}=p;
+    tickets.set(token,{p,scope:scope(p),profile:global.P,turn:g.turn,line:g._timelineId,
+      loadGen:global._tmLoadGen,body:source.content,title:source.title,subject:source.subjectLine});
+    return token;
+  }
+  function retire(token) { tickets.delete(token); }
+  function acknowledge(token) {
+    const t=tickets.get(token);retire(token);
+    if (!t || t.profile!==global.P || t.loadGen!==global._tmLoadGen) return false;
+    const p=namedOpeningMemorial(t.scope.id);
+    if (status(p)!=='unread' || t.p.g!==p.g || t.p.source!==p.source ||
+        t.p.current!==p.current || t.p.mine!==p.mine || t.p.sender!==p.sender || t.p.org!==p.org ||
+        t.turn!==p.g.turn || t.line!==p.g._timelineId ||
+        !Object.entries(scope(p)).every(([k,v])=>t.scope[k]===v) ||
+        t.body!==p.source.content || t.title!==p.source.title || t.subject!==p.source.subjectLine) return false;
+    // Define a single data field so a frozen/legacy record cannot partly commit.
+    try {
+      Object.defineProperty(p.current,'_namedOpeningRead',{value: {...scope(p),turn:p.g.turn},
+        configurable:true,enumerable:true,writable:true});
+    } catch (_) { return false; }
+    return true;
+  }
+  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge};
+})(typeof window!=='undefined'?window:globalThis);
+
 /** 奏疏划选摘入建议库（同问对流程） */
 function _memExcerptToEdict(idx) {
   var sel = window.getSelection();

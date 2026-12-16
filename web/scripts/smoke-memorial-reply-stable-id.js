@@ -78,7 +78,7 @@ assert(!threw, '④ 对已移除奏疏批复不抛错(优雅 no-op·待重渲清
 
 // A named opening document is material for the actual current recipient only;
 // the label does not stage a decision, discover another person's item, or mark read.
-ctx.TM={Referee:{Writes:{}}};
+ctx.TM.Referee={Writes:{}};
 for(const f of ['tm-seat.js','tm-political-actions.js','tm-referee-pending.js']){
  vm.runInContext(fs.readFileSync(path.join(ROOT,f),'utf8'),ctx,{filename:f});
 }
@@ -89,10 +89,11 @@ const other={id:'other',name:'另一任者',factionId:'court',faction:'朝廷',a
 const faction={id:'court',name:'朝廷',isPlayer:true,leaderId:named.id,leader:named.name};
 const scene={id:'sc-fixed-test',memorials:[draft]};
 const m={...draft,_sid:scene.id};
-Object.assign(G,{running:true,turn:1,sid:scene.id,playerCharacterId:named.id,playerInfo:{characterId:named.id,factionId:faction.id},
+Object.assign(G,{running:true,turn:1,sid:scene.id,_campaignId:"draft-campaign",_timelineId:"draft-line",playerCharacterId:named.id,playerInfo:{characterId:named.id,factionId:faction.id},
  chars:[named,sender,other],facs:[faction],memorials:[m]});
 ctx.P.scenarios=[scene];
-ctx.bus={on(){},emit(){}};
+const subs=new Map();
+ctx.bus={on(e,fn){if(!subs.has(e))subs.set(e,[]);subs.get(e).push(fn);},emit(e){for(const fn of subs.get(e)||[])fn();}};
 ctx.select={perspective(as){return {previewing:!!as};}};
 const source=fs.readFileSync(path.join(ROOT,'ui/adapter/game.js'),'utf8').split('export const game =')[0].replace(/^import .*$/gm,'');
 const app=vm.runInContext('(()=>{'+source+'\nreturn {docket,setViewAs};})()',ctx,{filename:'actual-ui-game-adapter'});
@@ -130,4 +131,120 @@ ctx.GM=JSON.parse(JSON.stringify(G));
 assert(proof(),'⑦ original named document and current seat survive ordinary JSON save shape without additional access grants');
 assert(!G.memorials[0]._playerRead && G.memorials[0].status==='pending','⑧ read-only proof leaves the existing disposition path untouched');
 
-console.log('\nPASS · ' + A + ' assertions');
+const D=app.docket, readState=()=>D.openingReadState(draft.id);
+const shown=x=>({id:x.id,from:x.from,title:x.title||x.subjectLine||'',body:x.content});
+const offer=()=>D.offerOpeningRead(draft.id,shown(ctx.GM.memorials[0]));
+const beforeRead=JSON.stringify(ctx.GM);
+assert(readState()==='unread','⑨ exact original can enter the separate, optional reading action');
+assert(!D.acknowledgeOpeningRead({}),'bare choice cannot record acknowledgement');
+for (const scenario of [
+  ['ordinary cancel',token=>D.retireOpeningRead(token)],
+  ['borrow and return',()=>{app.setViewAs(other.id);app.setViewAs(null);}],
+  ['game load event',()=>ctx.bus.emit('game:entered')],
+  ['game leave event',()=>ctx.bus.emit('game:left')],
+  ['turn advanced',()=>ctx.GM.turn++],
+  ['same-turn real world replacement',()=>ctx.GM=JSON.parse(JSON.stringify(ctx.GM))],
+  ['same object, different campaign',()=>ctx.GM._campaignId='another-campaign'],
+  ['same object, different timeline',()=>ctx.GM._timelineId='another-line'],
+  ['load changed on same object',()=>ctx._tmLoadGen=2],
+  ['unresolved end-turn',()=>ctx.GM._endTurnCommitPending=true],
+  ['became private',()=>ctx.GM.memorials[0].secret=true],
+  ['different authority',()=>{ctx.GM.facs[0].leaderId=other.id;ctx.GM.facs[0].leader=other.name;}],
+  ['both texts changed',()=>{draft.content+='。';ctx.GM.memorials[0].content=draft.content;}],
+  ['both IDs changed',()=>{draft.id='amended';ctx.GM.memorials[0].id=draft.id;}],
+  ['original sheet replaced',()=>ctx.P.scenarios[0]={...scene,memorials:[{...draft}]}],
+  ['frozen original row',()=>Object.freeze(ctx.GM.memorials[0])],
+]){
+ const token=offer();assert(token,'issue a current ticket');
+ const seed=JSON.stringify(draft);
+ scenario[1](token);
+ const after=JSON.stringify(ctx.GM);
+ assert(!D.acknowledgeOpeningRead(token),scenario[0]+' invalidates the old ticket');
+ assert(JSON.stringify(ctx.GM)===after,scenario[0]+' causes no write, even behind the UI');
+ ctx.GM=JSON.parse(beforeRead);Object.assign(draft,JSON.parse(seed));
+ ctx.P.scenarios=[scene];delete ctx._tmLoadGen;
+}
+const first=offer(),mirror=offer();
+assert(first&&mirror,'two painted offers refer to one original');
+assert(D.acknowledgeOpeningRead(first),'ordinary holder explicitly acknowledges once');
+assert(!D.acknowledgeOpeningRead(mirror)&&!D.acknowledgeOpeningRead(first)&&!offer(),'only one mark, even with a second same-case ticket');
+const read=ctx.GM.memorials[0]._namedOpeningRead;
+assert(read.actor===named.id&&read.id===draft.id&&read.campaign===ctx.GM._campaignId&&read.turn===ctx.GM.turn,'stored marker is tied to the original holder and action');
+const projection=JSON.parse(JSON.stringify(ctx.GM));delete projection.memorials[0]._namedOpeningRead;
+assert(JSON.stringify(projection)===beforeRead,'the marker does not add, change or deliver any old disposition, message or other book');
+assert(readState()==='read','current owner sees acknowledgement and pending remains the original status');
+const savedRead=JSON.stringify(ctx.GM);ctx.GM=JSON.parse(savedRead);
+assert(readState()==='read'&&!offer(),'the exact marker survives ordinary serialization and stays idempotent');
+ctx.P.ai={key:''};ctx.random=()=>0;
+ctx.generateMemorials();
+assert(readState()==='read'&&!offer(),'actual original offline memorial refresh retains the same acknowledged opening row');
+app.setViewAs(other.id);assert(readState()===null,'borrowed viewpoint does not learn the marker');app.setViewAs(null);
+ctx.GM._campaignId='other';assert(readState()==='original'&&!offer(),'a contradictory campaign cannot assert or overwrite the old stamp');
+ctx.GM=JSON.parse(savedRead);
+ctx.GM.memorials[0]._namedOpeningRead.actor=other.id;
+assert(readState()==='original'&&!offer(),'wrong owner stamp does not turn into a new writable receipt');
+
+assert(!D.offerOpeningRead(draft.id,{...shown(draft),body:'not displayed'}),'a ticket belongs to the actual displayed body');
+
+async function checkDocketScreen(){
+ ctx.GM=JSON.parse(beforeRead);
+ ctx.document.addEventListener=()=>{};
+ class El {
+  constructor(tag,props){this.tag=tag;this.props=props;this.children=[];this.style={};this.hidden=false;this.textContent='';this.value='';
+   this.classList={add(){},remove(){},toggle(){}};this.clientWidth=this.scrollWidth=this.offsetWidth=500;}
+  append(...children){for(const x of children.flat(Infinity).filter(x=>x!=null&&x!==false)){
+    if(x instanceof El)x.parentElement=this;this.children.push(x);
+  }}
+  querySelector(tag){return this.children.find(x=>x instanceof El&&(x.tag===tag||x.tag.split('.')[0]===tag));}
+  addEventListener(){}
+  remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(x=>x!==this);}
+ }
+ function h(tag,props,...children){
+  if (!props || typeof props!=='object' || props instanceof El || Array.isArray(props)) {children.unshift(props);props={};}
+  const node=new El(tag,props);node.append(...children);return node;
+ }
+ const tree=node=>node instanceof El?[node,...node.children.flatMap(tree)]:[];
+ const root=h('root'),timers=[];
+ Object.assign(ctx,{h,replaceChildren(n,...v){n.children=[];n.append(...v);},num:n=>n,grade:n=>n,
+   faceDot:()=>h('face'),yapai:()=>h('button'),loadFonts:async()=>{},homography:()=>'',
+   addEventListener(){},setTimeout(fn){timers.push(fn);}});
+ const src=fs.readFileSync(path.join(ROOT,'ui/screens/docket.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+ const create=vm.runInContext('(()=>{'+src+'\nreturn createDocket;})()',ctx,{filename:'actual-docket-screen'});
+ let selected=0,disposition=0;
+ const game={
+   select:{docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:'pending',status:'pending'}));}},
+   docket:D,on:ctx.bus.on,act:{memorial(){disposition++;}}
+ };
+ const prof={docket:{title:'折目',name:'折目',empty:'暂无',reply:'批语',hint:'写批语',sign:'{name}',signBare:'{name}',
+   verdicts:[['approved','准','准批']],groups:{pending:'待批',held:'留中'}},channels:[],desk:'案头'};
+ const screen=create({root,study:{onFrame(){},setMemorialPaper(){},setShot(){}},game,profile:()=>prof});
+ async function settle(promise){
+  for(let i=0;i<5;i++){while(timers.length)timers.shift()();await new Promise(resolve=>setImmediate(resolve));}
+  return promise;
+ }
+ const button=()=>tree(root).find(n=>n.tag==='button.slip.dk-read-opening');
+ const caption=()=>tree(root).find(n=>n.tag==='span.note').textContent;
+ const open=()=>settle(screen.open(draft.id));
+ await open();
+ let old=button();
+ assert(old&&caption()==='开卷具名原折','actual docket offered an explicit, separate read gesture');
+ const closing=screen.close();old.props.onclick();
+ assert(!button()&&!caption()&&readState()==='unread','close removes the real control immediately; its late callback does not mark');
+ await settle(closing);await open();old=button();
+ app.setViewAs(other.id);
+ assert(!button()&&!caption(),'borrow resets the actual docket just before repaint');
+ app.setViewAs(null);old.props.onclick();
+ assert(button()&&readState()==='unread','returning cannot resurrect a previously painted control');
+ old=button();ctx.bus.emit('game:left');old.props.onclick();
+ assert(!button()&&!caption()&&readState()==='unread','leaving synchronously removes the real reading control');
+ // The actual game enters a fresh visible copy before it may offer again.
+ ctx.bus.emit('game:entered');
+ const box=tree(root).find(n=>n.tag==='textarea.ink');
+ box.value='还在写的批语';
+ const views=selected;
+ button().props.onclick();
+ assert(!button()&&/已阅未批/.test(caption())&&readState()==='read','ordinary explicit click marks, never stages approval');
+ assert(selected===views&&box.value==='还在写的批语'&&!disposition,'acknowledging neither reruns old selectors nor updates the existing draft');
+ await settle(screen.close());
+}
+checkDocketScreen().then(()=>console.log('\nPASS · ' + A + ' assertions'),err=>{console.error(err);process.exitCode=1;});

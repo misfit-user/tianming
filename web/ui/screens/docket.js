@@ -18,7 +18,8 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   let items = [];
   let cur = 0;
   let page = 0, pages = 1;
-  let opened = false;
+  let opened = false, closing = false;
+  let openingRead = null;
   let prof = profile();
 
   // ---------- 字层：贴在纸上 ----------
@@ -87,6 +88,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
 
   // ---------- 一件 ----------
   function render() {
+    retireOpeningRead();
     const d = prof.docket;
     const m = items[cur];
     fold.classList.toggle('none', !m);
@@ -99,10 +101,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       hdrUrg.hidden = !m.urgent;
       hdrType.textContent = m.type || '';
       hdrType.hidden = !m.type;
-      const namedOpening = game.docket.namedOpeningOriginal?.(m.id) === true;
-      hdrNote.textContent = [namedOpening ? '开卷具名原折' : '',
-        m.reliability === 'low' ? '存疑' : m.reliability === 'medium' ? '待证' : '', m.remoteFrom ? '驿递自' + m.remoteFrom : ''].filter(Boolean).join(' · ');
-      hdrNote.hidden = !hdrNote.textContent;
+      renderOpeningNote(m);
       hdrDate.textContent = m.date || '';
       subject.textContent = m.title || '';
       subject.hidden = !m.title;
@@ -201,6 +200,35 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     slipHint = text;
     paintLine();
   }
+  function renderOpeningNote(m,allow=true) {
+    const openingState = !allow || closing ? null : game.docket.openingReadState?.(m.id);
+    hdrNote.textContent = [openingState === 'read' ? '开卷具名原折 · 已阅未批' : openingState ? '开卷具名原折' : '',
+      m.reliability === 'low' ? '存疑' : m.reliability === 'medium' ? '待证' : '', m.remoteFrom ? '驿递自' + m.remoteFrom : ''].filter(Boolean).join(' · ');
+    hdrNote.hidden = !hdrNote.textContent;
+  }
+  function retireOpeningRead() {
+    if (!openingRead) return;
+    game.docket.retireOpeningRead?.(openingRead.token);
+    openingRead.button?.remove();
+    openingRead = null;
+  }
+  function openingReadSlip(m) {
+    retireOpeningRead();
+    if (!opened || closing || !m) return null;
+    const token = game.docket.offerOpeningRead?.(m.id,m);
+    if (!token) return null;
+    const lease={token,button:null};
+    openingRead=lease;
+    lease.button=h('button.slip.dk-read-opening',{type:'button',onclick:()=>{
+      if (!opened || closing || openingRead!==lease || items[cur]!==m) return;
+      const marked=game.docket.acknowledgeOpeningRead?.(token);
+      retireOpeningRead();
+      renderOpeningNote(m,marked===true);
+      // A stale or failed mark does not repaint the original form, touch a
+      // draft, or mint another ticket from the same displayed sheet.
+    }},'阅悉（不批复）');
+    return lease.button;
+  }
   function renderSlips() {
     const m = items[cur];
     slips.hidden = !m;            // 无折可批：一排灰签不挂
@@ -208,6 +236,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       h('button.slip' + (i === 0 ? '.go' : '') + (m && m.status === key ? '.on' : ''), {
         type: 'button', disabled: !m, onclick: () => decide(key, label), onpointerenter: () => hintOf(note), onpointerleave: () => hintOf('')
       }, label)),
+    openingReadSlip(m),
     m && m.qiaozhi ? h('button.slip.qz', { type: 'button', onclick: () => qiaozhi(m), onpointerenter: () => hintOf('失地之后，其建置撤销、存名或侨置于他处'), onpointerleave: () => hintOf('') }, '侨置') : null);
   }
 
@@ -372,7 +401,11 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     await fade(false);
   }
   async function close() {
-    if (!opened) return;
+    if (!opened || closing) return;
+    closing = true;
+    retireOpeningRead();
+    // Drop the private reading label before the paper's closing animation.
+    if (items[cur]) renderOpeningNote(items[cur],false);
     saveDraft();
     await fade(true);
     opened = false;
@@ -384,8 +417,13 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     study.setShot('desk');
     onClose?.();
     await fade(false);
+    closing = false;
   }
 
+  game.on('game:left', () => {
+    retireOpeningRead();
+    if (items[cur]) renderOpeningNote(items[cur],false);
+  });
   game.on('game:entered', () => { if (opened) { prof = profile(); reload(); } });
   game.on('view:changed', () => { if (opened) { prof = profile(); reload(); } });
   game.on('game:advanced', () => { if (opened) reload(); });

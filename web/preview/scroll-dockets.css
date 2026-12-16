@@ -1,0 +1,70 @@
+/* Workshop R14: quiet warm-paper dossier hierarchy; no changes to the R10 editor grid. */
+#sheet[data-docket=closed] {grid-template-rows:auto minmax(0,1fr)}
+#sheet[data-docket=closed] :is(#desk,.r10Commandbar,.skip,#mobile){display:none!important}
+#sheet[data-docket=closed] #bar .saveState[hidden]{display:none}
+#r14DocketCover[hidden]{display:none}
+#r14DocketCover{
+  overflow:auto;display:grid;place-items:start center;min-height:0;
+  padding:clamp(38px,10vh,110px) 24px;background:var(--canvas,#f2ede4)
+}
+.r14CoverPaper{
+  display:grid;justify-items:start;gap:11px;width:min(640px,100%);padding:29px 36px 35px;
+  border:1px solid #c9bcac;border-top:3px solid #8f3e2d;border-radius:4px;
+  background:#fcf8ef;box-shadow:0 10px 35px #38251812;font-family:var(--appui)
+}
+.r14CoverPaper>svg{width:35px;height:35px;color:#884132}
+.r14CoverPaper>small{color:#784b3d;font-size:12px;font-weight:630;letter-spacing:.10em}
+.r14CoverPaper>h2{margin:0;color:#32261e;font:690 30px/1.45 var(--song)}
+.r14CoverPaper>p{margin:0;color:#5f5247;font:500 14px/1.7 var(--appui)}
+.r14CoverActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+#sheet[data-docket=closed] #r14DocketCover .r14CoverActions button{
+  min-height:38px;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;
+  border:1px solid #c9b7a4;border-radius:4px;color:#583a2e;background:#fffaf1;font:600 13px/1.45 var(--appui)
+}
+#sheet[data-docket=closed] #r14DocketCover .r14CoverActions .jrPrimaryBtn{background:#8f3e2d;border-color:#8f3e2d;color:#fff8ed}
+.r14CoverActions svg{width:15px;height:15px}
+#sheet #modal.jrShelf.r14Shelf .r14ShelfHead{
+  padding:11px 12px;margin:0 0 16px;border:1px solid #d9cbbb;border-inline-start:3px solid #98503a;border-radius:4px;
+  background:#f5ede0
+}
+#sheet #modal.jrShelf.r14Shelf .jrShelfCurrent{
+  flex:1 1 215px;min-width:0;overflow-wrap:anywhere;color:#63564a
+}
+#sheet #modal.jrShelf.r14Shelf .jrShelfCurrent small{
+  color:#7e4a37;font-size:11px;font-weight:650;letter-spacing:.06em
+}
+#sheet #modal.jrShelf.r14Shelf .jrShelfCurrent strong{
+  color:#34281f;font-size:19px;line-height:1.37
+}
+#sheet #modal.jrShelf.r14Shelf #r14ShelfStatus{font-weight:580}
+#sheet #modal.jrShelf.r14Shelf .r14ShelfGroup{margin:15px 0}
+#sheet #modal.jrShelf.r14Shelf .r14ShelfGroup>p{
+  margin:-2px 0 7px;color:#64574b;font:500 12px/1.45 var(--appui)
+}
+#sheet #modal.jrShelf.r14Shelf .r14ShelfGroup h3 small{
+  margin-left:4px;border-radius:3px;background:#efe2d1;padding:0 5px;color:#633e30
+}
+#sheet #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin){min-height:43px}
+#sheet #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin) b{overflow-wrap:anywhere}
+#sheet #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin)[aria-current=true]{
+  background:#f1e5d6;border-inline-start-color:#8f4535
+}
+#sheet #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin)[aria-current=true] em{font-weight:650;color:#794435}
+#sheet #modal.jrShelf.r14Shelf .shelfRow[hidden]{display:none}
+#sheet #modal.jrShelf.r14Shelf :is(.shelfRow,.shelfOrigin):focus-visible,
+#sheet #r14DocketCover button:focus-visible{outline:2px solid #8e4533;outline-offset:-2px}
+#sheet[data-tm-layout=desktop] #bar .saveState:is(:not([hidden]))::before{
+  content:'';display:inline-block;box-sizing:border-box;width:7px;height:7px;
+  flex:none;border-radius:50%;margin-inline-end:6px;border:1px solid currentColor;background:transparent
+}
+#sheet[data-tm-layout=desktop][data-status=saved] #bar .saveState::before{
+  background:#715745;border-color:#715745
+}
+#sheet[data-tm-layout=desktop]:is([data-status=changed],[data-status=error]) #bar .saveState::before{background:#994c38}
+#sheet[data-tm-layout=desktop][data-status=pending] #bar .saveState::before{background:#aa7040}
+
+#sheet[data-tm-layout=desktop] #bar .docketPending{
+  flex:none;color:#765031;background:#f3e5d0;border:1px solid #dec5a5;border-radius:3px;
+  padding:2px 6px;font:550 11px/1.5 var(--appui)
+}
+#sheet[data-tm-layout=desktop] #bar .docketPending[hidden]{display:none}

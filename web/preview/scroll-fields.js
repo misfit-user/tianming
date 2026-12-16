@@ -329,7 +329,7 @@
           field("haoName", "别号"), d("gender", "性别", "gender"),
           num("age", "年龄", 0, 150),
           field("birthplace", "籍贯"), title, loc, text(key(x, "bio", "desc", "description"), "人物小传")]),
-          g("官职家世", [field("officialTitle", "职衔", 2), fac, field("role", "身份"),
+          g("官职家世", [field("officialTitle", "职衔（原文）", 2), fac, field("role", "身份"),
           ...has("concurrentTitle","兼任职衔",2), field("party", "党派"),
           field("family", "家族"), ...named(x,"mentor","师承"), ...has("superior","上司（原文）",3), ...bounded("birthYear","生年",-9999,9999),
           ...has("class","所属阶层"), ...list("studentsIds","门生"), ...list("mentees","受业者"),
@@ -337,7 +337,7 @@
           ...flag("isRoyal","宗室"), ...has("ethnicity","族属"),...has("culture","文化"),...has("faith","信仰"),
           ...has("familyTier","门第"),...has("familyRole","家中身份"),...has("partyRank","党内职分"),
           ...has("royalRelation","宗室关系"), ...has("spouseRank","配偶位分"), ...has("type","人物类别"),
-          field("stance", "立场", 3)], "职衔、家族等保留原文，也可从卷内取名。不会据此自动授官。"),
+          field("stance", "立场", 3)], "职衔是原文称谓。要调整实际任职者，请从档案上方打开已关联的官位，或到「典制官署」选任。"),
           g("才德数值", [["intelligence", "智谋"], ["valor", "勇武"], ["administration", "行政"], ["management", "经营"], ["charisma", "魅力"], ["diplomacy", "外交"], ["benevolence", "仁厚"], ["integrity", "操守"], ["loyalty", "忠诚"], ["ambition", "野心"], ["military", "统军"], ["wuchang.ren", "仁"], ["wuchang.yi", "义"], ["wuchang.li", "礼"], ["wuchang.zhi", "智"], ["wuchang.xin", "信"]].map(([n2, l],i) => {
             const line=num(n2,l), heading=["才具","","","","","","品行与统御","","","","","五常"][i];
             if (heading) line.push(heading);
@@ -385,7 +385,7 @@
             "主事者可保留职衔、多人并列与史料原文。成员名单不代替人物档案中的所属势力。")] : [])];
       case 3:
         return [g("官署", [n, field("faction", "所属势力", 3), text(key(x, "desc", "description"), "职掌")]),
-          g("属官", positionRows(), "从人物簿选任职者。普通单席同步调整空缺；多人同职请核对人数。"),
+          g("属官", positionRows(), "此处登记实际任职。普通单席同步调整空缺；多人同职请另核人数，不会改写人物职衔。"),
           g("选官制度", [field("@government.name", "制度名", 3),
           text("@government.description", "制度说明"),
           text("@government.selectionSystem", "选官"),
@@ -426,7 +426,8 @@
           ...bounded("payArrearsMonths","欠饷月数",0,Number.MAX_SAFE_INTEGER),
           ...has("militarySystemId","适用兵制",2), ...(!present(x,"militarySystemId") ? has("systemId","适用兵制",2) : []),
           ...has("loyaltyAttribution","效忠对象"),
-          text(key(x, "description", "desc", "activity"), "部伍记述")]),
+          text(key(x, "description", "desc", "activity"), "部伍记述")],
+          "统帅、驻地、建制归属与出饷分别核对。改任统帅不会同时改写头衔或人物档案。"),
           g("军心训练", [num("morale", "士气"),
           num("training", "训练"),
           num("loyalty", "忠诚"), ...extra(x,"control",num("control","掌控")),

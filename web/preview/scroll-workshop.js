@@ -57,7 +57,7 @@
   document.body.append(host);
   root.innerHTML = '<div id="sheet">' +
     '<button class="skip" data-act="focus">跳到编辑区</button><header id="bar"></header>' +
-    '<div id="desk"><nav id="chapters" aria-label="剧本章目"></nav>'+
+    '<section id="r14DocketCover" aria-label="未打开案卷" hidden></section><div id="desk"><nav id="chapters" aria-label="剧本章目"></nav>'+
     '<div id="r11NavRail" aria-label="卷目已收起" hidden>'+
     '<button id="r11NavRestore" type="button" data-act="navToggle" aria-controls="chapters" aria-expanded="false" aria-label="展开卷目" title="展开卷目">'+icon('side')+'<span aria-hidden="true">卷目</span></button></div><main id="book">' +
     '<aside id="catalog" tabindex="-1" aria-label="卷内目录"></aside><section id="work" tabindex="-1" aria-label="编辑区"></section></main>' +
@@ -66,7 +66,7 @@
     '<button id="shade" aria-label="关闭侧栏" data-act="shut"></button><dialog id="modal" aria-labelledby="modalTitle"></dialog>' +
     '<div id="toast" role="status" aria-live="polite"></div><input type="file" hidden id="file" accept=".json,application/json"></div>';
   const sheet = $('#sheet'), modal = $('#modal');
-  const folio=window.TM.FolioLayout;
+  const folio=window.TM.FolioLayout, deskState=window.TM.ScrollDeskState, deskPrefs=deskState?.readPrefs()||{};
   const overviewPane=document.createElement('section');
   overviewPane.id='folioOverview';
   overviewPane.tabIndex=-1;
@@ -75,8 +75,15 @@
   $('#book').prepend(overviewPane);
   // 文档工作台只有一套桌面结构。状态属于同一份卷，开关/拖动从不重建国师会话。
   const writePages=[['overview','剧本概述'],['background','时代背景'],['opening','开场叙事']];
-  let folioHome=true,folioDesk=true,folioPerson='detail',folioEntryReturn=null,navTucked=false,dockRequestWidth=0;
-  const navClosedGroups=new Set(),navGroupKeys=['writing','records','simulation'];
+  let folioHome=true,folioDesk=true,folioPerson='detail',folioEntryReturn=null,navTucked=!!deskPrefs.tucked,dockRequestWidth=deskPrefs.width||0;
+  const navClosedGroups=new Set(deskPrefs.closed||[]),navGroupKeys=['writing','records','simulation'];
+  if(dockRequestWidth)sheet.style.setProperty('--r10-user-dock',dockRequestWidth+'px');
+  let deskPrefsTimer=0,deskLocationTimer=0;
+  function saveDeskPrefs(delayed=false){
+    clearTimeout(deskPrefsTimer);
+    const save=()=>deskState?.savePrefs({tucked:navTucked,closed:[...navClosedGroups],width:dockRequestWidth});
+    if(delayed)deskPrefsTimer=setTimeout(save,150);else save();
+  }
   let navScrollTop=0;
   function syncSidebar(){
     sheet.dataset.sidebar=navTucked?'closed':'open';
@@ -95,7 +102,7 @@
     const prior=root.activeElement,tree=$('#chapters'),old=$('.r10NavScroll');
     if(closed&&old)navScrollTop=old.scrollTop;
     const move=prior=== $('#r11NavRestore') || prior=== $('#bar [data-act="navToggle"]') || tree.contains(prior);
-    navTucked=closed;syncSidebar();
+    navTucked=closed;syncSidebar();saveDeskPrefs();
     if(!closed&&old)old.scrollTop=navScrollTop;
     if(move) {
       const visibleButton=closed ? $('#r11NavRestore') : tree.querySelector('.r10NavFold');
@@ -107,7 +114,7 @@
     const choice=$('#chapters [data-act="navGroup:'+key+'"]'), list=$('#r11NavGroup-'+key);
     if(!choice||!list)return;
     if(navClosedGroups.has(key))navClosedGroups.delete(key);else navClosedGroups.add(key);
-    list.hidden=navClosedGroups.has(key);choice.setAttribute('aria-expanded',String(!list.hidden));
+    list.hidden=navClosedGroups.has(key);choice.setAttribute('aria-expanded',String(!list.hidden));saveDeskPrefs();
   }
   sheet.dataset.tmLayout='desktop';
   const rosterWidth=()=>false;
@@ -123,7 +130,7 @@
     sheet.style.setProperty('--r10-user-dock',dockRequestWidth+'px');
     const grip=$('#dockGrip');
     grip.setAttribute('aria-valuemin','286');grip.setAttribute('aria-valuemax',String(max));
-    grip.setAttribute('aria-valuenow',String(dockRequestWidth));
+    grip.setAttribute('aria-valuenow',String(dockRequestWidth));saveDeskPrefs(true);
   }
   function layoutMode(){
     if(!folio)return;
@@ -167,7 +174,7 @@
       if(e.type==='pointercancel'){
         if(drag.before)displayDockWidth(drag.before);else{dockRequestWidth=0;sheet.style.removeProperty('--r10-user-dock');}
       }
-      drag=null;delete sheet.dataset.sizing;
+      saveDeskPrefs();drag=null;delete sheet.dataset.sizing;
     }
     grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',end);grip.addEventListener('lostpointercapture',end);
     grip.addEventListener('keydown',e=>{
@@ -204,7 +211,7 @@
   let active = false, booted = false, cssReady = false, failed = false;
   let atlasArrived = false;
   function openAtlasEntry() {
-    if (atlasArrived || !active || !booted || !cssReady || failed || params.get('tmAtlas') !== '1') return;
+    if (atlasArrived || !active || !booted || !cssReady || failed || docketClosed() || params.get('tmAtlas') !== '1') return;
     atlasArrived = true;
     // 旧书签没有项目写入权限。图幅包必须有本次选择的一次性通道，仅进入核对页。
     const pack = params.get('from') === 'pack' && /^#atlas-pack=([0-9a-f]{32})$/.exec(location.hash);
@@ -282,14 +289,28 @@
     return g;
   };
   const fullName = () => listPath() ? rowTitle(entry()) : m === 0 ? shortName(sc()) : group()[0];
-  const origin = () => state.currentProjectId ? '案卷库' :
-    ({ official: '官方原卷副本', import: '导入副本', new: '新建剧本', runtime:'游戏指定卷副本' })[state.documentOrigin?.kind] || '本机草稿';
-  const hasDraft = () => state.dirty || agentDesk.pending() || (pending && !pending.partial) || drafts.size || instructions.size || adviserMaterials.length || !!changedControl;
+  const currentDocket = () => state.projectLibrary.find(x=>x.id===state.currentProjectId);
+  const docketClosed = () => state.documentOrigin?.kind==='closed' && !state.currentProjectId;
+  const sourceKind = () => ({
+    official:'官方原卷副本', import:'导入草稿', new:'新建草稿', runtime:'游戏指定卷副本', closed:'未打开案卷'
+  })[state.documentOrigin?.kind] || '本机草稿';
+  const origin = () => state.currentProjectId ? '本机存卷' : sourceKind();
+  const docketTitle = () => currentDocket()?.name || shortName(sc());
+  const docketRevision = (item=currentDocket()) => state.currentProjectId && (!item || item.id===state.currentProjectId) ?
+    state.workbenchRoot?.revision || item?.revision : item?.revision;
+  const sideDraft = () => !!(agentDesk.pending() || pending && !pending.partial || drafts.size || instructions.size || adviserMaterials.length);
+  const titledDraft = () => !state.currentProjectId && ['new','import'].includes(state.documentOrigin?.kind);
+  const hasDraft = () => !docketClosed() && (state.dirty || titledDraft() || sideDraft() || !!changedControl || saveProblem);
   const activePath = () => $('#pathLabel')?.dataset?.source || base() || groups()[t]?.[1]?.[0]?.[0] || 'name';
 
   // The selection is an address in this scenario, not a copied administrative record.
   // Resolve its stable ID again after an undo/transfer, since the array index may change.
-  let adminPath='',adminId='';
+  let adminPath='',adminId='',atlasBookmark=null,atlasOrigin=null,adminMapStage=null;
+  const atlasTargetKey=target=>typeof target==='string'?target:target?.id||(
+    target?.scope?JSON.stringify([target.owner,target.scope]):'');
+  function mapReturn(target) {
+    return atlasBookmark && atlasBookmark.document===doc && atlasTargetKey(target)===atlasBookmark.key ? atlasBookmark.view : null;
+  }
   const adminTables=new WeakMap();
   function adminIndex(){
     const s=sc(),M=window.TM.ScrollAtlasModel;
@@ -358,8 +379,9 @@
     return '<section class="adminBridge" id="atlasAdmin" aria-label="辖区与舆图" data-admin-id="'+E(a.node.id||'')+'" data-region-id="'+E(c?.id||'')+'">'+
       '<div class="abHeading"><div>'+(parent?btn('adminOpen:'+parent.i,E(titleOf(parent.node)),'back','abParent')+'<span> / </span>':'')+
       '<b>'+title+'</b><small>'+E(c?.realm.label||s?.realm.label||bucketName())+'</small></div>'+
-      (known?btn('mapHere','在舆图定位','pin','inkBtn abMap'):'')+'</div>'+
-      (controls.length?'<div class="abFields">'+controls.join('')+'</div><small>选择即同步到舆图，可撤销。</small>':'')+
+      (known?'<div class="abActions">'+btn('mapHere',mapReturn(j.link(a))?'回到原图':'在舆图定位','pin','inkBtn abMap')+
+        btn('adminCounsel','问国师 · 本辖区','fan','inkBtn abCounsel')+'</div>':'')+'</div>'+
+      (controls.length?'<div class="abFields">'+controls.join('')+'</div><small>每次先核对一项；应用后同步至舆图，可撤销。</small>':'')+
       (s?'<p>辖下 '+s.cells.length+' 州县'+(split?'。本省道跨势力，更名影响同编号的 '+s.circuit.members.length+' 个州县。':'。省道名称与舆图同步。')+'</p>':'')+
       ((known||a.node.id)?'<details class="abIdentity"><summary>查看辖区编号</summary><code>'+E(known||a.node.id)+'</code></details>':'')+
       (c?.why?'<p>'+E(c.why)+'</p>':'')+
@@ -376,12 +398,36 @@
     if(!flush())return;
     const a=currentAdmin(),c=a?.cell,key=control.dataset.adminChange;
     if(!c||!['ownerId','circuitId','terrain'].includes(key)||!control.isConnected)return;
+    const next=control.value,to=control.selectedOptions[0]?.textContent;
+    const from=key==='circuitId'?c.slice.id:key==='ownerId'?c.owner:c.r.terrain||'';
+    control.value=from;
+    if(!next||next===from||!to)return;
+    const was=control.selectedOptions[0]?.textContent||'未设定';
+    const label={ownerId:'归属势力',circuitId:'上级省道',terrain:'地形'}[key];
+    const scope=key==='ownerId'?'归属和对应行政登记随地块转移，不改地名或地理省道。':
+      key==='circuitId'?'同步改上级省道与行政绑定，不改归属或边界。':'同步修改地图地形与关联登记，不改边界。';
+    const command=key==='circuitId'?{kind:'jurisdiction',id:c.id,circuitId:next}:
+      {kind:'cell',id:c.id,values:{[key]:next}};
+    dialog('核对辖区改动','<div class="abReview"><p><b>'+E(c.label)+'</b> · '+E(c.id)+'</p>'+
+      '<p>'+E(label)+'：<del>'+E(was)+'</del> → <ins>'+E(to)+'</ins></p>'+
+      '<p>'+E(scope)+' 目前尚未写入。</p></div><div class="actions">'+
+      btn('close','不改','','inkBtn')+btn('applyAdminMap','应用并同步','check','vermilion')+'</div>');
+    adminMapStage={lease:adapter.captureLease(),command,focus:control.id};
+    $('#modal .actions [data-act="close"]')?.focus();
+  }
+  function applyAdminMap() {
+    const stage=adminMapStage;
+    if(!stage)return;
     try {
-      const command=key==='circuitId'?{kind:'jurisdiction',id:c.id,circuitId:control.value}:
-        {kind:'cell',id:c.id,values:{[key]:control.value}};
-      const result=writeAdmin(command);
+      scrollDoc.requireCurrent(stage.lease);
+      if(currentAdmin()?.cell?.id!==stage.command.id)throw Error('当前辖区已变化，请重新核对。');
+      const result=writeAdmin(stage.command);
+      close();$('#'+stage.focus)?.focus({preventScroll:true});
       toast(result.detail+' · 已同步到舆图，可撤销。');
-    } catch(err) {control.value=key==='circuitId'?c.slice.id:key==='ownerId'?c.owner:c.r.terrain;toast(err.message,'error');}
+    } catch(err){
+      const notice=$('#modal .message');
+      notice.dataset.tone='error';notice.textContent=err.message;
+    }
   }
   function boundAdminName(path,value) {
     if(m!==4||!section||!path.endsWith('.name'))return null;
@@ -398,7 +444,8 @@
 
   const enroll=window.TM.ScrollEnroll.form({$,btn,icon,E,sc});
   const additions=new WeakMap();
-  const picker = window.TM.ScrollPicker.create({$, $$, btn, icon, E, face, dialog, sc, confirm:commitChoice, inspect:inspectBinding});
+  const picker = window.TM.ScrollPicker.create({$, $$, btn, icon, E, face, dialog, sc, confirm:commitChoice,
+    inspect:inspectBinding,focused:()=>root.activeElement});
   const writer = window.TM.ScrollWriting.create({$,btn,E,dialog,close,val,save,toast,
     restore(path,edited) {
       if (edited) render({...captureView(),path});
@@ -457,19 +504,21 @@
   }
   function summary() {
     if (busy) return busy;
-    if (saveProblem) return '保存待核对';
-    if (auto.mode === 'error') return '草稿未能落盘';
-    if (auto.mode === 'saving') return '正在存草稿…';
-    if (changedControl) return changedControl.getAttribute?.('aria-invalid') ? '有待纠正的输入' : '编辑中';
-    if (state.dirty) return auto.mode==='saved' ? '已存草稿 · 未入库' : '有改动 · 未入库';
-    if (auto.mode === 'separate') return '已入库 · 从选卷打开';
-    if (state.currentProjectId) return '已入案卷库';
-    return origin();
+    if (docketClosed()) return auto.mode==='error' ? '合卷状态未记住' : '未打开案卷';
+    if (saveProblem) return saveProblem==='verify' ? '保存回执待核对' : '未确认入库';
+    if (changedControl) return changedControl.getAttribute?.('aria-invalid') ? '有待纠正的输入' : '编辑中 · 未入库';
+    if (auto.mode === 'error') return state.currentProjectId && !state.dirty ? '已入库 · 恢复点未更新' : '未入库 · 恢复点写入失败';
+    if (state.dirty || titledDraft()) return auto.mode==='saved' ? '已存恢复点 · 未入库' :
+      auto.mode==='saving' ? '正在写恢复点 · 未入库' : '未入库';
+    if (auto.mode === 'separate') return '已入库 · 请从库中打开';
+    if (state.currentProjectId) return '已入库'+(docketRevision()?' · 修订 '+docketRevision():'');
+    return sourceKind()+' · 未入库';
   }
   function indicate(v) {
     auto = { ...v };
     const s = $('.saveState');
     if (s) { s.textContent = summary(); s.title = v.message || '查看草稿与案卷库状态'; }
+    syncShelfCurrent();
     indicatePassiveState();
     const compact = $('.stateCompact');
     if (compact) compact.textContent=summary();
@@ -490,16 +539,44 @@
     state.selectedField = p.split('.')[0];
     state.selectedEntityIndex = r;
   }
+  const deskScrollBox=()=>$('#work .r10Writer')||$('#work .fieldsWrap');
+  function recordDeskPlace(){
+    if(!deskState||!active||!booted||failed||doc!==adapter.captureLease().document||atlasStudio?.active())return;
+    const owner=app.getAuthoringSessionScope?.();
+    if(!owner?.key)return;
+    deskState.remember(owner.key,{module:groupIds[m],bucket:listPath()||'',tab:t,row:r,
+      id:deskState.identity(entry()),admin:adminId||'',revision:owner.revision,
+      list:$('#rows')?.scrollTop||0,scroll:deskScrollBox()?.scrollTop||0,tabScroll:$('.tabs')?.scrollLeft||0});
+  }
+  function recoverDeskPlace(){
+    if(!deskState)return null;
+    const owner=app.getAuthoringSessionScope?.(), saved=deskState.recall(owner?.key);
+    const chapter=saved ? groupIds.indexOf(saved.module) : -1;
+    if(chapter<0)return null;
+    const bucket=fields.buckets(sc(),chapter).findIndex(row=>(row[0]||'')===saved.bucket);
+    // Paths may change alongside a revised scenario; never select an old numeric entity offset as a guess.
+    if(bucket<0)return null;
+    setPosition(chapter,0,0,bucket);
+    const rows=records(), match=deskState.recordIndex(rows,saved,owner.revision);
+    if(m===4&&section&&saved.admin)selectAdminNode(adminIndex()?.unique(saved.admin));
+    else if(match>=0)r=match;
+    if(groups()[saved.tab])t=saved.tab;
+    state.selectedEntityIndex=r;state.selectedField=(base()||groups()[t]?.[1]?.[0]?.[0]||'name').split('.')[0];
+    const exact=!listPath()||match>=0||adminId&&adminId===saved.admin;
+    return {list:exact?saved.list:0,scroll:exact?saved.scroll:0,tab:saved.tabScroll};
+  }
   function refresh() {
     if (!active) return;
     const next = adapter.captureLease().document;
     const restore = next === doc ? captureView() : null;
+    let reopened=null;
     if (next !== doc) {
       const takingSession=app.isAuthoringSessionOpening?.()===true;
       folioHome=true;folioPerson='list';folioEntryReturn=null;clearDesk();
       if(!takingSession && agentDesk.focused())agentDesk.setFocus(false,false);
       agentDesk.documentChanged();
       positions.clear(); trail.length=0; auditSheet=null;
+      atlasBookmark=atlasOrigin=adminMapStage=null;
       registry.invalidate();
       deskTab='review';
       adviserScope=offline?'local':'agent';
@@ -513,12 +590,13 @@
       adviserPage=offline&&!takingSession?'task':'full';adviserMaterials=[];adviserChosen=null;adviserLastMutation=null;fieldTelemetry=null;
       // 新卷从总览起笔，不再写死某位人物或预塞一份改文。
       setPosition(state.documentOrigin?.kind==='import' && Array.isArray(sc().characters) && sc().characters.length ? 1 : 0,0);
+      reopened=recoverDeskPlace();
     }
     if (!buckets()[section]) section = 0;
     r = Math.max(0, Math.min(r, records().length - 1));
     if (!groups()[t]) t = 0;
-    render(restore);
-    if (!restore) recoverOfflineCounsel();
+    render(restore||reopened);
+    if (!restore && !docketClosed()) recoverOfflineCounsel();
   }
   async function recoverOfflineCounsel(){
     // 离线包起始仍不开放模型；只有此案卷有真实本机存续指针，才展示恢复的演练会话。
@@ -547,7 +625,7 @@
     return {module:group()[0],collection,record:selected,field:collection&&!selected?'':field};
   }
   function authoringSwitchStatus(){
-    if(!active||!booted||atlasStudio?.active())return '请先回到剧本编辑台。';
+    if(!active||!booted||atlasStudio?.active()||docketClosed())return '请先打开案卷并回到剧本编辑台。';
     if(busy||modal.open||writer.active())return '请先关闭正在编辑的窗口，或等当前操作结束。';
     if(changedControl||drafts.size||instructions.size||adviserMaterials.length||pending&&!pending.partial)
       return '正文或交办入口还有未处理的编辑。请先应用、保存或放弃，再切换案卷。';
@@ -624,7 +702,7 @@
   adviserStyle.href='scroll-adviser.css?v=workshop-r11';
   root.append(adviserStyle);
   const diffStyle=document.createElement('link');
-  diffStyle.rel='stylesheet';diffStyle.href='scroll-agent-diff.css?v=workshop-r12';
+  diffStyle.rel='stylesheet';diffStyle.href='scroll-agent-diff.css?v=workshop-r14';
   root.append(diffStyle);
   const telemetryStyle=document.createElement('link');
   telemetryStyle.rel='stylesheet';
@@ -632,7 +710,7 @@
   root.append(telemetryStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
-  atlasStyle.href='scroll-atlas.css?v=workshop-r9';
+  atlasStyle.href='scroll-atlas.css?v=workshop-r14';
   root.append(atlasStyle);
   // 青缃：材质与插图独立于编辑和地图；装饰样式缺失仍保留书卷交互。
   const folioStyle=document.createElement('link');
@@ -652,6 +730,10 @@
   journal.onload=readyLayout;journal.onerror=()=>fallback('墨案工作台样式未加载');root.append(journal);
   const focusCSS=document.createElement('link');
   focusCSS.rel='stylesheet';focusCSS.href='scroll-counsel-focus.css?v=workshop-r13';root.append(focusCSS);
+  const inkCSS=document.createElement('link');
+  inkCSS.rel='stylesheet';inkCSS.href='scroll-desk-ink.css?v=workshop-r14';root.append(inkCSS);
+  const docketCSS=document.createElement('link');
+  docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r14';root.append(docketCSS);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -669,10 +751,20 @@
       obs.observe(document.body, { attributes: true, attributeFilter: ['data-scenario-editor-reset-app'] });
     }
   });
-  function onReady() {
+  async function onReady() {
+    // Wait a bounded interval for the tiny UI bookmark, not for a user event or a backend.
+    await deskState?.start();
+    const savedUI=deskState?.readPrefs();
+    if(savedUI){
+      navTucked=savedUI.tucked;navClosedGroups.clear();for(const key of savedUI.closed)navClosedGroups.add(key);
+      dockRequestWidth=savedUI.width;
+      if(dockRequestWidth)sheet.style.setProperty('--r10-user-dock',dockRequestWidth+'px');
+      else sheet.style.removeProperty('--r10-user-dock');
+    }
     booted = true;
     if (!active) return;
     if (!doc) refresh();
+    else render(recoverDeskPlace());
     sheet.dataset.ready = 'true';
     openAtlasEntry();
     if (offline && window.parent !== window) {
@@ -684,14 +776,15 @@
   }
 
   function renderBar() {
-    const title=shortName(sc()), status=summary();
+    const title=docketClosed()?'案卷库':docketTitle(), status=summary();
     const selected='<b>'+E(title)+'</b>'+icon('down')+'<small class="stateCompact">'+E(status)+'</small>';
     const mode=(act,name,ic,current)=>btn(act,name,ic,'r10Mode'+(current?' current':''),current?'aria-current="page"':'');
     $('#bar').innerHTML='<div class="r10Titlebar"><div class="brand"><span class="seal" aria-hidden="true">天命</span><h1>剧本工坊</h1></div>'+
       btn('switch',selected,'','switch','aria-haspopup="dialog" aria-label="打开案卷库：切换、新建或导入"')+
-      '<span class="stateOrigin">'+E(dateOf(sc()))+'</span>'+btn('status',E(status),'','saveState','aria-live="polite" title="查看案卷状态"')+'</div>'+
+      '<span class="stateOrigin">'+E(docketClosed()?'':origin()+' · '+dateOf(sc()))+'</span>'+
+      '<span class="docketPending" hidden>案侧待处理</span>'+btn('status',E(status),'','saveState','aria-live="polite" title="查看案卷状态"'+(docketClosed()?' hidden':''))+'</div>'+
       '<div class="r10Commandbar" role="toolbar" aria-label="编辑操作"><div class="r10CmdSet">'+
-      btn('save','保存','save','cmd','title="保存到案卷库 · Ctrl+S"')+'<i></i>'+
+      btn('save','保存','save','cmd','title="保存到本机案卷库 · Ctrl/⌘+S" aria-keyshortcuts="Control+s Meta+s"')+'<i></i>'+
       btn('undo','','undo','cmd iconOnly','aria-label="撤销" title="撤销" '+(!state.undoStack.length?'disabled':''))+
       btn('redo','','redo','cmd iconOnly','aria-label="重做" title="重做" '+(!state.redoStack.length?'disabled':''))+'<i></i>'+
       btn('navToggle','<span class="r11NavCmdLabel"></span>','side','cmd','aria-controls="chapters"')+
@@ -705,9 +798,18 @@
     indicatePassiveState();
   }
   function indicatePassiveState() {
-    sheet.dataset.status=saveProblem || auto.mode==='error' ? 'error' :
-      changedControl || state.dirty ? 'changed' : state.currentProjectId ? 'saved' : 'clean';
+    const waiting=!docketClosed() && sideDraft();
+    const mark=$('#bar .docketPending');if(mark)mark.hidden=!waiting;
+    sheet.dataset.status=saveProblem || auto.mode==='error' ? 'error' : busy ? 'busy' :
+      docketClosed() ? 'clean' : changedControl || state.dirty || titledDraft() ? 'changed' :
+      waiting ? 'pending' : state.currentProjectId ? 'saved' : 'clean';
   }
+  function syncDocketPending(){
+    if (!active || !booted) return;
+    indicatePassiveState();syncShelfCurrent();
+  }
+  document.addEventListener('tm-aa-worksession-state',syncDocketPending);
+  host.addEventListener('input',e=>{if(agentDesk.inside(e))syncDocketPending();});
   function renderNav() {
     const text=writingSpec()?.[0];
     const prior=$('.r10NavScroll');if(prior&&!navTucked)navScrollTop=prior.scrollTop;
@@ -776,12 +878,19 @@
       }
     }
     const folioRows=folio&&registerView();
-    const rows = records().map((x, i) => ({x, i})).filter(({x}) => x && typeof x === 'object' &&
-      (!query || [rowTitle(x,key), x.zi, x.haoName, x.faction, x.title, x.officialTitle, rowNote(x), x.location, x.garrison, x.commanderId, x.leaderId, x.factionId, x.party, x.type, x.id, x.from, x.to, x.owner, x.event, x.year, ...(Array.isArray(x.aliases)?x.aliases:[])]
-        .map(scalar).join(' ').toLowerCase().includes(query.toLowerCase())));
-    // 名册与原卷顺序一致；插画不是排序依据。重名者露出编号，绝不以姓名代替选中下标。
+    const all = records().map((x,i)=>({x,i})).filter(({x})=>x&&typeof x==='object');
+    const tokens=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = all.filter(({x})=>{
+      if(!tokens.length)return true;
+      const search=[rowTitle(x,key),x.zi,x.haoName,x.faction,x.title,x.officialTitle,rowNote(x),x.location,
+        x.garrison,x.garrisonName,x.locationName,x.commanderId,x.leaderId,x.factionId,x.ownerFactionId,x.payingFactionId,
+        x.officeId,x.party,x.type,x.id,x.from,x.to,x.fromId,x.toId,x.owner,x.event,x.year,...(Array.isArray(x.aliases)?x.aliases:[])]
+        .map(scalar).join(' ').toLowerCase();
+      return tokens.every(word=>search.includes(word));
+    });
+    // 过滤后仍标注全簿重名。编号只用于核对，目录定位沿用原卷下标。
     const labels=new Set(),namesakes=new Set();
-    for (const {x} of rows) { const name=rowTitle(x,key);if (labels.has(name)) namesakes.add(name);labels.add(name); }
+    for (const {x} of all) { const name=rowTitle(x,key);if (labels.has(name)) namesakes.add(name);labels.add(name); }
     $('#rowCount').textContent = query ? rows.length+' / '+records().length : rows.length;
     return rows.map(({x, i}) => '<button class="row ' + (i === r ? 'sel' : '') + '" data-act="pick:' + i + '" ' +
       (i === r ? 'aria-current="true"' : '') + '>' +
@@ -808,7 +917,8 @@
       (paths.length > 1 ? '<select id="bucket" '+(quick?'class="svMirror" ':'')+'aria-label="选择分组">' +
         paths.map(([, n], i) => '<option value="' + i + '" ' + (i === section ? 'selected' : '') + '>' + E(n) + '</option>').join('') + '</select>' : '') +
       (group()[3] ? '<label class="finder">' + icon('search') +
-        '<input id="search" type="search" autocomplete="off" placeholder="' + (persons() ? '姓名、表字、官职' : relational(listPath()) ? '双方或关系性质' : '查找条目') +
+        '<input id="search" type="search" autocomplete="off" placeholder="' + (persons() ? '姓名、表字、职衔、势力' : relational(listPath()) ? '双方、编号、关系' :
+          m===6?'军名、统帅、驻地':m===2?'名称、首领、编号':'名称或编号') +
         '" aria-label="查找条目" value="' + E(query) + '"></label>' : '') +
       (personList?'<div class="flRosterColumns'+(persons()?' flPersonCols':'')+'" aria-hidden="true"><span>序</span><span>'+
         E(persons()?'姓名与身份':listTitle())+'</span>'+(persons()?'<span>所属势力</span>':'')+'</div>':'')+
@@ -1258,13 +1368,32 @@
   function dossierStrip(){
     const refs=dossierEdges(), isPerson=listPath()==='characters', isFaction=listPath()==='factions';
     if(!refs.length&&!isPerson&&!isFaction)return '';
+    const posts=isPerson?links.appointments(sc(),entry(),viewTable):[];
+    const appointment=posts[0];
+    const name=appointment?appointment.department+' / '+appointment.name:'';
     return '<div class="jrReferences" aria-label="此条目的跨章关系">'+refs.map(({label,link,found,target},i)=>{
       const name=found?.warning?scalar(found.raw??link.raw??found.value):found?.row?.title;
       return '<div class="jrReference"><span class="jrRefKey">'+E(label)+'</span>'+
         (target?btn('refPeek:'+i,E(name),'right','jrRefName','aria-haspopup="dialog" title="在此快览，不离开档案"'):
         '<b class="jrRefValue">'+E(name||'待选')+'</b>')+
         (link&&!link.lock?btn('refChoose:'+i,name?'改选':'选择','','jrRefEdit','aria-label="改选'+E(label)+'" aria-haspopup="dialog"'):'')+'</div>';
-    }).join('')+(isPerson||isFaction?btn('allRefs','何处引用','pin','jrRefMore'):'')+'</div>';
+    }).join('')+(appointment?'<div class="jrReference"><span class="jrRefKey">实际任职</span>'+
+      btn('refPost:0',E(name),'right','jrRefName','title="'+E('到官署查看任职者 · '+name+(appointment.officeId?' · '+appointment.officeId:''))+'"')+
+      (posts.length>1?btn('refPosts','另有 '+(posts.length-1)+' 职','','jrRefEdit','aria-haspopup="dialog"'):'')+'</div>':'')+
+      (isPerson||isFaction?btn('allRefs','何处引用','pin','jrRefMore'):'')+'</div>';
+  }
+  function dossierPosts(index) {
+    const rows=persons()?links.appointments(sc(),entry(),viewTable):[];
+    if(!rows.length)return toast('未找到可唯一核对的官署任职。','warn');
+    if(index===undefined) {
+      return dialog('实际任职 · '+fullName(),
+        '<p class="note">只列卷内官署中能以编号或唯一姓名核对的任职记录。人物职衔原文不等于实际任职。</p>'+
+        '<div>'+rows.map((post,i)=>btn('refPost:'+i,'<b>'+E(post.name)+'</b><small>'+
+          E([post.department,post.label,post.officeId].filter(Boolean).join(' · '))+
+          '</small>','','finderRow')).join('')+'</div>');
+    }
+    if(!rows[index])return toast('本职已变化，请重新核对。','warn');
+    inspectBinding(rows[index],null,null,index===0&&!modal.open?'refPost:0':'refPosts');
   }
   function dossierPeek(i){
     const edge=dossierEdges()[i];
@@ -1290,7 +1419,7 @@
     if(cmd==='refPeek')return dossierPeek(i);
     if(cmd==='refChoose')return !x.link.lock&&picker.open(x.link,x.label);
     if(!x.target)return toast('引用已变动，请重新核对。','warn');
-    if(cmd==='refGo')return inspectBinding(x.target,x.link.path);
+    if(cmd==='refGo')return inspectBinding(x.target,x.link.path,null,'refPeek:'+i);
     const faction=x.link.kind==='faction', key=x.target.path.slice(0,-5);
     const peer=viewTable.describe(key+(faction?'.leader':'.faction'));
     if(!peer||peer.lock)return toast('此处关联不能无损改选，请用标准档案核对。','warn');
@@ -1550,7 +1679,7 @@
   }
   function captureView() {
     const node = root.activeElement;
-    return {r,t,section,query,adminId, groupQuery:$('#groupSearch')?.value, list:$('#rows')?.scrollTop || 0, scroll:$('.fieldsWrap')?.scrollTop || 0,
+    return {r,t,section,query,adminId, groupQuery:$('#groupSearch')?.value, list:$('#rows')?.scrollTop || 0, scroll:deskScrollBox()?.scrollTop || 0,
       tab:$('.tabs')?.scrollLeft || 0, path:node?.dataset?.path || node?.dataset?.refPath || node?.dataset?.choiceFor, action:node?.dataset?.act};
   }
   function nodeFor(p) {
@@ -1564,12 +1693,26 @@
       groupOptions(groups()[t][1]);
     }
     if ($('#rows')) $('#rows').scrollTop = v.list;
-    if ($('.fieldsWrap')) $('.fieldsWrap').scrollTop = v.scroll;
-    if ($('.tabs')) $('.tabs').scrollLeft = v.tab;
+    const scroll=deskScrollBox();
+    if(scroll)scroll.scrollTop=v.scroll||0;
+    if ($('.tabs')) $('.tabs').scrollLeft = v.tab||0;
     const target = v.path ? nodeFor(v.path) : v.action && $$('[data-act]').find(n=>n.dataset.act === v.action && n.offsetWidth);
     if (!modal.open && target) (target.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling||target).focus({preventScroll:true});
   }
   function render(v) {
+    const cover=$('#r14DocketCover'), closed=docketClosed();
+    sheet.dataset.docket=closed?'closed':'open';
+    cover.hidden=!closed;
+    $('#desk').inert=closed;
+    if (closed) {
+      agentDesk.hide();
+      for(const id of ['#chapters','#catalog','#work','#adviser']) $(id).replaceChildren();
+      cover.innerHTML='<div class="r14CoverPaper">'+icon('book')+'<small>天命 · 剧本工坊</small><h2>手边未打开案卷</h2>'+
+        '<p>已入库的修订仍在这台设备的浏览器里。可继续选卷、从模板新建，或核对一份 JSON 后导入。</p>'+
+        '<div class="r14CoverActions">'+btn('switch','打开案卷库','book','jrPrimaryBtn')+
+        btn('new','新建剧本','plus','jrSecondaryBtn')+btn('import','导入 JSON','into','jrSecondaryBtn')+'</div></div>';
+      renderBar();return;
+    }
     if(m===4&&section){
       const j=adminIndex();
       if(adminId&&!selectAdminNode(j?.unique(adminId)))adminPath=adminId='';
@@ -1577,14 +1720,15 @@
       if(a?.node.id)adminId=scalar(a.node.id);
       if(!groups()[t])t=0;
     }
+    cover.replaceChildren();
     layoutMode();
     renderBar(); renderNav(); renderList(); renderWork(); renderAI();
     sheet.classList.toggle('folded', folded);
     restoreView(v);
     if (!v && !(folioEntryReturn&&faceShown())) revealSelection();
-    placeReceipt();
+    placeReceipt();recordDeskPlace();
   }
-  function commitChoice(edits,label,lease,path,reviewed=false,extra=null) {
+  function commitChoice(edits,label,lease,path,reviewed=false,extra=null,trigger=null) {
     scrollDoc.requireCurrent(lease);
     if (!reviewed && edits.length && path.startsWith('playerInfo.')) return reviewIdentity(edits,label,lease,path);
     if (edits.length === 1 && !edits[0].path.includes('.')) commit(prepare(path,edits[0].to),label);
@@ -1594,7 +1738,9 @@
     const view = captureView();
     close();
     render({...view,path});
-    nodeFor(path)?.scrollIntoView({block:'nearest'});
+    const localTrigger=/^refChoose:\d+$/.test(trigger||'')?$('#work [data-act="'+trigger+'"]'):null;
+    if(localTrigger)localTrigger.focus({preventScroll:true});
+    else nodeFor(path)?.scrollIntoView({block:'nearest'});
     const namedRef=/(?:的首领|的所属势力)$/.test(label)&&scalar(val(path));
     toast(extra?'已补录「'+extra.item.name+'」并关联'+label+'，可一并撤销。':edits.length ?
       (namedRef?label+'已改为「'+namedRef+'」，可撤销。':'已更新'+label+'，可撤销。') : '选择与原卷相同，未修改。');
@@ -1623,8 +1769,8 @@
     identityHint();
     const year=$('#useYear');
     if (year) {year.hidden=!copyableYear();year.textContent='沿用开局年 '+str('gameSettings.startYear');}
-    $('.switch b').textContent = shortName(sc());
-    if ($('.stateOrigin')) $('.stateOrigin').textContent=dateOf(sc());
+    $('.switch b').textContent = docketTitle();
+    if ($('.stateOrigin')) $('.stateOrigin').textContent=origin()+' · '+dateOf(sc());
     if ($('#openingStatus')) $('#openingStatus').innerHTML=openingStatus();
     for (const amount of $$('#work [data-count]')) {
       const field=$('#entry-'+amount.dataset.count);
@@ -2247,22 +2393,30 @@
       (clean?btn('goArchive','前往备份页','out','vermilion'):btn('export','导出当前稿','out','vermilion'))+'</div>','supportTransfer');
   }
   function statusPage() {
-    const item=state.projectLibrary.find(x=>x.id===state.currentProjectId);
-    const receipt=item ? (item.name+' · 修订 '+(state.workbenchRoot?.revision || item.revision)) :
-      state.currentProjectId ? '已入案卷库 · 修订 '+(state.workbenchRoot?.revision || '') : '尚未入库';
-    const info=auto.mode==='saved' ? '浏览器已保存临时恢复点。' :
-      auto.mode==='saving' ? '正在写入，暂勿关页。' : auto.mode==='error' || auto.mode==='separate' ?
-        auto.message : '本次还没有新恢复点。';
-    const activeDraft=agentDesk.pending() || drafts.size || instructions.size || adviserMaterials.length || pending && !pending.partial;
-    dialog('存卷详情','<div class="supportLead"><small class="supportKicker">工坊 · 存卷流水</small><h3>'+E(titleOf(sc()))+'</h3><p>'+E(summary())+'</p></div>'+
-      '<ol class="supportTimeline"><li class="statusRow"><h3><i>一</i> 自动草稿</h3><small>'+E(byClock(auto.at))+'</small><p>'+E(info)+' 同一入口只有一个自动草稿，换卷会替换它。</p></li>'+
-      '<li class="statusRow"><h3><i>二</i> 本机案卷库</h3><small>'+E(byClock(item?.updatedAt,true))+'</small><p>'+E(receipt)+
-      (state.dirty && item?'。还有未入库的修改。':'')+'</p></li>'+
-      '<li class="statusRow"><h3><i>三</i> 导出备份</h3><p>下载一份可跨设备导入的剧本文件。请在浏览器的下载列表中核对。</p>'+
-      (canArchive()?btn('archive','轻量备份已入库的剧本','out','archiveLink'):'')+'</li></ol>'+
-      (activeDraft ? '<p class="issue">案侧待审稿、自拟文字与临时材料只在本页保留，未采纳内容不会写入案卷。</p>' : '')+
-      '<div class="actions">'+btn('switch','选卷','book','inkBtn')+btn('saveCopy','另存','copy','inkBtn')+
-      btn('export','导出','out','inkBtn')+btn('save','保存','save','vermilion')+'</div>','supportTransfer');
+    const item=currentDocket();
+    const receipt=item ? item.name+' · 修订 '+(docketRevision(item) || '待核对') :
+      state.currentProjectId ? '本机案卷'+(docketRevision()?' · 修订 '+docketRevision():'') : '尚未入库';
+    const hasEdits=state.dirty || !!changedControl || titledDraft();
+    const autoDetail=auto.mode==='saved' ? (!hasEdits && state.currentProjectId ? '浏览器已记住这份入库版本，重新打开时会尝试恢复。' :
+      '浏览器已写入临时恢复点；它不等于入库，也不是独立备份。') :
+      auto.mode==='saving' ? '正在写入临时恢复点。' : auto.mode==='error' || auto.mode==='separate' ?
+        auto.message : '本次还没有新的临时恢复点。';
+    dialog('案卷状态','<div class="supportLead"><small class="supportKicker">'+E(origin())+' · '+E(summary())+
+      '</small><h3>'+E(docketTitle())+'</h3>'+
+      (docketTitle()!==titleOf(sc())?'<p>剧本名：'+E(titleOf(sc()))+'</p>':'')+'</div>'+
+      '<ol class="supportTimeline"><li class="statusRow"><h3><i>一</i> 本机案卷库</h3><small>'+E(byClock(item?.updatedAt,true))+
+      '</small><p>'+E(receipt)+(hasEdits?'。目前的编辑尚未入库。':'。')+
+      (state.currentProjectId && state.documentOrigin ? ' 底稿：'+E(sourceKind())+'。':'')+'</p></li>'+
+      '<li class="statusRow"><h3><i>二</i> 自动恢复点</h3><small>'+E(auto.mode==='saved'?byClock(auto.at):'')+
+      '</small><p>'+E(autoDetail)+' 这个入口只保留最近一份恢复点。</p></li>'+
+      '<li class="statusRow"><h3><i>三</i> JSON 文件备份</h3><p>可导出当前正文，带去其他设备。导出不改变案卷库的修订。</p>'+
+      (canArchive()?btn('archive','下载库中的已存修订','out','archiveLink'):'')+'</li></ol>'+
+      (sideDraft() ? '<p class="issue">尚有待审稿、未发送的要求或临时材料；保存案卷不等于采纳这些内容。</p>' : '')+
+      '<div class="actions">'+btn('switch','案卷库','book','inkBtn')+
+      (state.currentProjectId && (hasEdits || saveProblem)?btn('reloadDocket','重开库中版本','back','inkBtn'):'')+
+      btn('closeDocket','合卷','close','inkBtn')+btn('saveCopy','另存','copy','inkBtn')+
+      btn('export','导出','out','inkBtn')+btn(saveProblem==='verify'?'verifySave':'save',saveProblem==='verify'?'核对保存':'保存','save','vermilion')+
+      '</div>','supportTransfer docketStatus');
   }
   // 要求和正文分开保存。它们只留在这一卷、这一个页面；换人、换卷不能串稿。
   const instructions=new Map(), askPlans=new Set(), taskLog=[];
@@ -2504,6 +2658,7 @@
   }
 
   function renderAI() {
+    syncDocketPending();
     if (adviserPage==='full' && (!offline || rehearsal) && deskTab==='review' && agentDesk.present(deskHeader())) return;
     agentDesk.hide();
     if (deskTab==='record') { renderDesk();return; }
@@ -2784,6 +2939,10 @@
     returnFocus?.focus(); returnFocus = null;
   }
   function dismiss() {
+    if (modal.classList.contains('docketReplace') && replacement) {
+      const {back}=replacement;replacement=null;
+      return back();
+    }
     if (writer.active()) return writer.leave();
     if (relation && modal.classList.contains('linkDialog')) {
       const end=relation.end;
@@ -2792,20 +2951,20 @@
       $('#modal [data-act="endpoint:'+end+'"]')?.focus();
     } else close();
   }
-  let exportTask = null;
+  let exportTask = null, importTicket = null;
   function close() {
     inspector=difference=null;reader.clear();writer.clear();officeTicket=flagTicket=ruleTicket=null;
     exportTask = null;
-    auditSheet=checkSheet=null;
+    auditSheet=checkSheet=null;adminMapStage=null;
     picker.clear(); enroll.clear();
     if (modal.open) modal.close();
     replacement = modelTarget = relation = adding = null;
-    recordTicket=openingTicket=draftFocus=null;
+    recordTicket=openingTicket=draftFocus=importTicket=null;
     modal.replaceChildren();
   }
   function dialog(title, body, cl = '') {
     inspector=difference=null;reader.clear();
-    exportTask = null;
+    exportTask = importTicket = null;
     $('#toast').classList.remove('show');
     modal.className = cl;
     modal.innerHTML = '<div class="modalTitle"><h2 id="modalTitle">' + E(title) + '</h2>' + mini('close','关闭','close') +
@@ -2848,40 +3007,56 @@
     (list[i] || (i<0?search:null))?.focus();
     return true;
   }
+  function shelfStateLabel() {
+    return summary()+(sideDraft()?' · 有案侧内容待处理':'');
+  }
+  function syncShelfCurrent() {
+    const status=$('#r14ShelfStatus');
+    if(status && !docketClosed())status.textContent=shelfStateLabel();
+  }
   function switcher() {
+    const query=$('#shelfFind')?.value || '';
     const books = window.TM_OFFICIAL_SCENARIOS || {};
-    // 后台可能正在恢复遗漏索引。点击必须对应打开弹窗时看见的案卷，而非后来插入的同序号条目。
+    // 库的恢复可能改变排序。按钮只引用本次呈现的项目 ID，不按最新列表重算。
     const shelf=state.projectLibrary.slice().sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0));
     listedProjects=shelf.map(x=>x.id);
     const local=shelf.map((x,i)=>{
       const current=state.currentProjectId===x.id;
-      return btn('project:'+i, icon('scroll')+'<span><b>'+E(x.name)+'</b><small>'+E(byClock(x.updatedAt,true))+
-        (x.revision?' · 修订 '+E(x.revision):'')+' · '+E(String(x.id).slice(-10))+'</small></span>'+
-        (current?'<em>当前</em>':icon('right')),'','shelfRow'+(current?' selected':''),'title="'+E(x.id)+'"');
+      const lines=(x.name!==x.scenarioName && x.scenarioName?'剧本：'+x.scenarioName+' · ':'')+
+        (x.revision?'修订 '+x.revision+' · ':'')+byClock(x.updatedAt,true);
+      return btn('project:'+i,icon('scroll')+'<span><b>'+E(x.name)+'</b><small>'+E(lines)+'</small></span>'+
+        '<em>'+E(current?(state.dirty?'返回当前稿':'当前存卷'):'打开')+'</em>'+icon(current?'check':'right'),'',
+        'shelfRow'+(current?' selected':''),'title="'+E(x.id)+'"'+(current?' aria-current="true"':''));
     }).join('');
     const volumes=app.officialScenarios.map(({id,dynasty,title,detail},i)=>{
       const available=books[id] || window.TM.ScrollSources?.has(id);
-      const selected=state.documentOrigin?.key===id && !state.currentProjectId;
+      const selected=state.documentOrigin?.kind==='official' && state.documentOrigin.key===id && !state.currentProjectId;
       const [period,hook]=detail.split(' · ');
       return btn('open:'+i,icon('book')+'<span><b>'+E(title.replace('（官方）',''))+'</b><small>'+
         (available?[period,hook].filter(Boolean).map(E).join(' · '):'未找到原卷文件')+
-        '</small></span><em>'+E(selected?'原卷已开':dynasty)+'</em>'+icon('right'),'','shelfOrigin'+(selected?' selected':''),
-        available?'':'disabled');
+        '</small></span><em>'+E(selected?(state.dirty?'重开原卷':'现开原卷'):'打开副本')+'</em>'+icon(selected&&!state.dirty?'check':'right'),'',
+        'shelfOrigin'+(selected?' selected':''), available?(selected?'aria-current="true"':''):'disabled');
     }).join('');
-    const finder=listedProjects.length<2 ? '' : '<label class="finder shelfFind">'+icon('search')+
-      '<input id="shelfFind" aria-label="筛选本机案卷" aria-controls="shelfList" type="search" autocomplete="off" placeholder="卷名、编号或日期"></label>';
+    const finder='<label class="finder shelfFind">'+icon('search')+
+      '<input id="shelfFind" '+(local?'autofocus ':'')+'aria-label="筛选本机案卷" aria-controls="shelfList" type="search" autocomplete="off" placeholder="卷名、剧本名、修订或编号"></label>';
     const byShelf=local?finder+'<div class="localShelf" id="shelfList">'+local+'</div>'+
       '<div hidden id="shelfNone">找不到匹配的案卷。'+btn('shelfReset','清空筛选','search','')+'</div>':
-      '<div class="shelfHelp"><b>还没有存卷</b><p>首次点击「保存」，案卷就会出现在这里。</p></div>';
-    dialog('案卷库','<div class="jrShelfHead"><div class="jrShelfCurrent"><small>当前案卷</small><strong>'+E(shortName(sc()))+'</strong><span>'+
-      E(summary())+'</span></div><div class="shelfActions">'+btn('new','新建剧本','plus','jrPrimaryBtn')+
-      btn('import','导入 JSON','into','jrSecondaryBtn')+'</div></div>'+
-      '<section class="jrShelfGroup" aria-labelledby="localShelfTitle"><h3 id="localShelfTitle">本机案卷 '+
-        (local?'<small id="shelfTotal" role="status">'+listedProjects.length+'</small>':'')+'</h3>'+byShelf+'</section>'+
-      '<section class="jrShelfGroup" aria-labelledby="officialShelfTitle"><h3 id="officialShelfTitle">官方原卷 · 打开后编辑副本</h3>'+
-        '<div class="jrShelfRows">'+volumes+'</div></section>'+
-      '<div class="shelfEnd">'+btn('tools','更多编辑工具','menu','')+(canArchive()&&local?btn('archive','轻量备份','out',''):'')+
-      btn('status','存卷说明','help','')+'</div>','shelfDialog jrShelf');
+      '<div class="shelfHelp"><b>还没有本机存卷</b><p>打开一份剧本后按 Ctrl/⌘+S 保存，才会在这里出现。</p></div>';
+    dialog('案卷库','<div class="jrShelfHead r14ShelfHead"><div class="jrShelfCurrent"><small>'+
+      (docketClosed()?'此刻案头':E(origin()))+'</small><strong>'+E(docketClosed()?'未打开案卷':docketTitle())+'</strong><span id="r14ShelfStatus">'+
+      E(docketClosed()?'从下方选择案卷，或新建、导入。':shelfStateLabel())+'</span>'+
+      (!docketClosed() && docketTitle()!==titleOf(sc())?'<span>剧本名：'+E(titleOf(sc()))+'</span>':'')+
+      '</div><div class="shelfActions">'+
+      (!docketClosed()?btn('closeDocket','合卷','close','jrSecondaryBtn'):'')+
+      btn('new','新建剧本','plus','jrPrimaryBtn')+btn('import','导入 JSON','into','jrSecondaryBtn')+'</div></div>'+
+      '<section class="jrShelfGroup r14ShelfGroup" aria-labelledby="localShelfTitle"><h3 id="localShelfTitle">本机存卷 '+
+        (local?'<small id="shelfTotal" role="status">'+listedProjects.length+'</small>':'')+'</h3>'+
+      '<p>只在此浏览器的工坊里。跨设备请导出 JSON。</p>'+byShelf+'</section>'+
+      '<section class="jrShelfGroup r14ShelfGroup" aria-labelledby="officialShelfTitle"><h3 id="officialShelfTitle">官方原卷</h3>'+
+      '<p>打开一份独立草稿，保存不会覆盖官方底稿。</p><div class="jrShelfRows">'+volumes+'</div></section>'+
+      '<div class="shelfEnd">'+(!docketClosed()?btn('tools','更多编辑工具','menu',''):'')+(canArchive()&&local?btn('archive','轻量备份','out',''):'')+
+      (!docketClosed()?btn('status','查看案卷状态','help',''):'')+'</div>','shelfDialog jrShelf r14Shelf');
+    if (query && $('#shelfFind')) {$('#shelfFind').value=query;filterShelf();}
   }
 
   function tools() {
@@ -2898,15 +3073,27 @@
       '输入框内保留系统撤销，Esc 取消本格或关闭弹窗。插画仅作艺术示意。自拟改文只在本机比对。' +
       (offline ? '' : '国师拟文须确认发送，采纳后才写入。') + '</p></details>');
   }
-  function replace(action) {
-    if (agentDesk.busy()) return toast('国师正在处理委托、会话或附件，请先停止或等它完成，再切换案卷。','warn');
+  function replace(action, target='另一份案卷', verb='打开') {
+    if (agentDesk.busy()) return toast('国师正在处理委托、会话或附件，请先停止或等待完成。','warn');
     if (!hasDraft()) return action();
-    replacement = action;
-    dialog('切换前保存？', '<div class="supportLead"><small class="supportKicker">工坊 · 切换案卷</small>'+
-      '<h3>本卷还有未带走的内容</h3><p>换卷或离开后，当前未入库的正文可能丢失。</p></div>'+
-      '<div class="supportBlock"><h3><i>注</i> 不随正文保存</h3><p>国师待审稿、未发送的要求与临时材料不会带入新卷。</p></div>'+
-      '<div class="actions">' + btn('close','取消','','inkBtn') + btn('discard','不保存，继续','','inkBtn') +
-      btn('saveNext','保存并继续','save','vermilion') + '</div>','supportTransfer');
+    const current=docketTitle(), contents=[...modal.childNodes], classes=modal.className, wasOpen=modal.open;
+    const ticket=importTicket, focus=root.activeElement, top=modal.querySelector('.inside')?.scrollTop;
+    const back=()=>{
+      if (!wasOpen) {close();focus?.focus({preventScroll:true});return;}
+      modal.className=classes;modal.replaceChildren(...contents);importTicket=ticket;
+      modal.querySelector('.inside').scrollTop=top||0;
+      (focus?.isConnected?focus:modal.querySelector('button'))?.focus({preventScroll:true});
+    };
+    const edits=state.dirty || changedControl || titledDraft() || saveProblem;
+    const note=edits?'当前正文尚未确认入库。自动恢复点会随换卷更新，不能代替独立存卷。':
+      '当前正文已入库；案侧还有未处理的内容。';
+    replacement = {action,back};
+    dialog('离开当前案卷前','<div class="supportLead"><small class="supportKicker">当前 · '+E(current)+
+      '</small><h3>'+E(verb==='合卷'?'合上「'+current+'」？':verb+'「'+target+'」？')+'</h3><p>'+E(note)+'</p></div>'+
+      (sideDraft()?'<div class="supportBlock"><h3><i>注</i> 待处理的案侧内容</h3><p>未采纳的拟稿、未发送的要求和临时材料不会写入剧本，也不会带到下一卷。</p></div>':'')+
+      '<div class="actions">'+btn('close','取消 · 保持当前','','inkBtn')+
+      btn('discard',edits?'不存正文，继续':verb+'，不带案侧内容','','inkBtn')+
+      (edits?btn('saveNext','保存正文并继续','save','vermilion'):'')+'</div>','supportTransfer docketReplace');
   }
   // 只允许撤销尚未提交的操作。根事务提交后必须等权威库回读，不得把已写入的结果显示为取消。
   function stopIo() {
@@ -2916,8 +3103,9 @@
   }
   function operationError(error, kind, copy) {
     if (error.code==='project-cancelled') {
-      if (modal.open && kind!=='import') close();
-      toast(kind==='save' ? '已停止保存，修改仍在，可重试。' : '已取消，当前卷未换。');
+      if (kind==='open' && replacement) {const {back}=replacement;replacement=null;back();}
+      toast(kind==='save' ? '已停止保存，修改仍在，可重试。' :
+        kind==='import' ? '已取消读取，当前卷未换。' : '已取消打开，当前卷未换。');
       return;
     }
     const back=btn('close','返回编辑','','inkBtn');
@@ -2929,10 +3117,10 @@
       (detail?'<details><summary>展开报错详情</summary><p class="supportDetail">'+E(detail)+'</p></details>':'')+
       '</section><div class="actions">'+actions+'</div>','supportTransfer supportProblem');
     if (kind==='save' || kind==='verify') {
-      saveProblem = true;
+      saveProblem = error.code==='project-unverified' || kind==='verify' ? 'verify' : 'failed';
       if (error.code==='project-conflict') {
         preserve('本机案卷已变化','本次未覆盖库中的新版本',
-          '当前修改仍在。可先另存为独立案卷，再打开库中的新版本核对。',back+backup+fork);
+          '当前修改仍在。可先另存为独立案卷，再打开库中的新版本核对。',back+backup+btn('reloadDocket','重开库中版本','back','inkBtn')+fork);
       } else if (error.code==='project-unverified' || kind==='verify') {
         preserve('保存结果待核对','收到入库回执，尚未核实正文',
           '重新核对只读库中案卷，不会再次写入。当前编辑仍保留。',back+backup+btn('verifySave','重新核对','check','vermilion'));
@@ -3025,7 +3213,13 @@
     });
   }
   async function save(copy, next, verify = false) {
-    const existing = state.projectLibrary.find(x=>x.id===state.currentProjectId);
+    if (docketClosed()) return;
+    const existing = currentDocket();
+    if (!copy && !next && !verify && !saveProblem && !state.dirty && state.currentProjectId && state.workbenchRoot?.revision) {
+      close();
+      toast('已是入库版本 · 修订 '+state.workbenchRoot.revision,'');
+      return;
+    }
     const title = copy ? $('#copyName')?.value.trim() :
       existing?.name && existing.name!==existing.scenarioName ? existing.name : titleOf(sc());
     if (copy && !title) return toast('请填写案卷名。','error');
@@ -3042,19 +3236,30 @@
       } else syncSummary();
       if (auto.mode==='separate') toast(auto.message || '已入库，请从选卷打开本卷。','warn');
       else if (auto.mode==='error') toast('已入库，但上次打开记录未写入。请从选卷打开本卷。','warn');
-      else if (agentDesk.pending() || pending && !pending.partial) toast('已保存已确认的正文。待审稿和未发送的要求不在本次存卷中。');
+      else if (sideDraft()) toast('已保存已确认的正文。案侧未处理内容不在本次存卷中。');
       else toast('已入库 · 修订 '+snap.workbenchRoot.revision+' · '+snap.name);
       return true;
     }, {kind:verify?'verify':'save',copy,cancel:verify?'':'停止保存'}).then(ok => { if (ok && next) return next(); });
   }
-  async function load(action) {
-    close(); shut();
-    return run('正在开卷…', async io => {
+  function returnDocket() {
+    close();$('#work').focus({preventScroll:true});
+  }
+  function load(action, target, kind='开卷') {
+    shut();
+    return run('正在'+kind+' · '+target+'…', async io => {
       const result = await action(io);
       if (result === null) throw Error('没有找到此卷，请重新打开案卷库。');
-      refresh();
-      $('#work').focus({preventScroll:true});
-    },{kind:'open',cancel:'取消打开'});
+      close();refresh();$('#work').focus({preventScroll:true});
+      toast(kind==='导入'?'已导入为独立草稿，尚未入库。':kind==='新建'?'已创建草稿，尚未入库。':
+        '已打开「'+docketTitle()+'」 · '+origin()+'。');
+    },{kind:'open',cancel:kind==='新建'?'取消创建':kind==='导入'?'取消导入':'取消打开'});
+  }
+  function returnCover() {
+    return replace(()=>run('正在合卷…',async ()=>{
+      close();shut();await app.closeScrollDocument();
+      refresh();$('#r14DocketCover [data-act="switch"]')?.focus({preventScroll:true});
+      if (auto.mode==='error') toast('本页已合卷，但未记住此状态；重开浏览器可能恢复上次案卷。','warn');
+    }),docketTitle(),'合卷');
   }
   function starterNote() {
     const value=$('#starter')?.value;
@@ -3088,8 +3293,7 @@
         (copy.gameSettings ||= {}).startYear=Number(raw);
       }
       app.openScrollDocument(copy,{kind:'new',label:name});
-      setPosition(0);render();
-    }));
+    },name,'新建'),name,'新建');
   }
   let goalConsent=null;
   function goalDialog(){
@@ -3275,10 +3479,20 @@
   }
   async function importFile(file) {
     const lease = uploadLease;
-    if (!file || !lease) return;
     uploadLease = null;
-    await run('正在读取并核对…', io => scrollDoc.readFile(file, lease,io),{kind:'import',cancel:'取消导入'})
-      .then(open => { if (open) replace(() => load(open)); });
+    if (!file || !lease) return;
+    await run('正在读取并核对文件…', io => scrollDoc.readFile(file, lease,io),{kind:'import',cancel:'取消读取'})
+      .then(open => {
+        if (!open) return;
+        const {title,characters,factions}=open.summary;
+        dialog('核对导入','<div class="supportLead"><small class="supportKicker">JSON · 已通过格式核对</small>'+
+          '<h3>'+E(title)+'</h3><p>文件：'+E(file.name)+' · '+characters+' 人物 · '+factions+' 势力</p></div>'+
+          '<div class="supportBlock"><h3><i>入</i> 作为独立草稿打开</h3>'+
+          '<p>不覆盖官方原卷或已有存卷。确认后打开；要留在本机案卷库，还需再保存。</p></div>'+
+          '<div class="actions">'+btn('switch','取消 · 返回案卷库','','inkBtn')+
+          btn('acceptImport','打开导入草稿','into','vermilion')+'</div>','supportTransfer docketImport');
+        importTicket={open,title};
+      });
   }
   const isBuiltIn=()=>!!window.TM.ScrollSources?.builtInId?.(sc().id);
   function exportPage(asCopy=isBuiltIn()) {
@@ -3286,7 +3500,9 @@
     const large = !!(sc().mapData || recordsOf('map.regions') >= 100);
     const prepare = report.ok && large && window.TM.fileExport?.saveJsonParts && !window.TM.fileExport.isNative();
     dialog('导出剧本','<div class="supportLead"><small class="supportKicker">工坊 · 剧本出库</small><h3>'+E(titleOf(sc()))+
-      '</h3><p>'+origin()+' · '+recordsOf('characters')+' 人物 · '+recordsOf('factions')+' 势力</p></div>'+
+      '</h3><p>'+origin()+' · '+recordsOf('characters')+' 人物 · '+recordsOf('factions')+' 势力</p>'+
+      '<p>'+(state.dirty || titledDraft()?'文件包含当前未入库的正文。':'文件取自当前打开的正文。')+' 导出不是入库。'+
+      (docketTitle()!==titleOf(sc())?' 案卷名「'+E(docketTitle())+'」不改变文件内的剧本名。':'')+'</p></div>'+
       '<div class="supportExportGrid"><section class="supportBlock"><h3><i>一</i> 选择用途</h3>'+
       '<label class="field">导出用途<select id="exportVersion">'+
         '<option value="copy"'+(asCopy?' selected':'')+'>另作游戏副本 · 独立编号</option>'+
@@ -3344,9 +3560,10 @@
 
 
   // 回到发起处自动恢复那一格及滚动位置；跨文档和进入专业表单时清空导航，不带出旧卷。
-  function inspectBinding(hit,path,references) {
+  function inspectBinding(hit,path,references,trigger) {
+    const samePage=trigger&&$$('#work [data-act]').find(el=>el.dataset.act===trigger&&el.offsetWidth);
     trail.push({doc, m, references, label:fullName(), chapter:group()[0].slice(0,2), id:entry().id,
-      sourcePath:listPath(), ...captureView(), action:null, path});
+      sourcePath:listPath(), ...captureView(), action:samePage?trigger:null, path:samePage?null:path});
     if (trail.length>8) trail.shift();
     locate(hit);
   }
@@ -3361,6 +3578,8 @@
     }
     shut();setPosition(old.m,old.r,old.t,old.section);query=old.query;
     render(old);
+    if(old.action&&!$$('#work [data-act]').some(el=>el.dataset.act===old.action&&el.offsetWidth))
+      editPoint().focus({preventScroll:true});
     nodeFor(old.path)?.scrollIntoView({block:'nearest',inline:'nearest'});
     if (old.references && inRegister()) moreLinks(old.references.reverse,old.references);
   }
@@ -3565,8 +3784,10 @@
       }
     }
     if (!active || busy || !booted || !flush()) return;
+    if (docketClosed() && !['switch','shelfReset','new','create','open','project','import','acceptImport','close','archive','goArchive'].includes(cmd)) return;
     if (writer.active()) return writer.command(cmd);
     if (['refPeek','refChoose','refGo','refPeer'].includes(cmd)) return dossierAction(cmd,i);
+    if(cmd==='refPost'||cmd==='refPosts')return dossierPosts(cmd==='refPost'?i:undefined);
     if (cmd.startsWith('read')) return reader.command(cmd,i);
     if (cmd.startsWith('rule')) return ruleAct(cmd,i);
     if (cmd.startsWith('post')) return officeAct(cmd,i);
@@ -3687,33 +3908,49 @@
         shut(); if(folio&&m===0)folioHome=false;
         t = i;layoutMode();renderWork(); if (!group()[3]) {renderList();renderAI();}
         const currentTab = $('#work [data-act="tab:' + i + '"]') || $('[data-act="tab:' + i + '"]');
-        currentTab?.focus({preventScroll:true}); currentTab?.scrollIntoView({block:'nearest',inline:'nearest'}); break;
+        currentTab?.focus({preventScroll:true}); currentTab?.scrollIntoView({block:'nearest',inline:'nearest'}); recordDeskPlace();break;
       case 'clear': query = ''; renderList(); $('#search')?.focus(); break;
       case 'focus': editPoint().focus(); break;
       case 'shelfReset': $('#shelfFind').value='';filterShelf();$('#shelfFind').focus();break;
       case 'switch': switcher(); break;
       case 'tools': tools(); break;
-      case 'open': return replace(() => load(io => app.loadOfficialScenario(app.officialScenarios[i].id,io)));
-      case 'project': {
-        const id = listedProjects[i];
-        if (!id) throw Error('案卷列表有变化，请重新打开选卷。');
-        return replace(() => load(io => app.loadProjectSnapshot(id,{...io,scrollReceipt:true})));
+      case 'open': {
+        const row=app.officialScenarios[i];
+        if (!row) return;
+        if (state.documentOrigin?.kind==='official' && state.documentOrigin.key===row.id &&
+            !state.currentProjectId && !state.dirty && !sideDraft() && !saveProblem) return returnDocket();
+        const label=row.title.replace('（官方）','');
+        return replace(()=>load(io=>app.loadOfficialScenario(row.id,io),label),label);
+      }
+      case 'project':
+      case 'reloadDocket': {
+        const id = cmd==='project'?listedProjects[i]:state.currentProjectId;
+        if (!id) throw Error('案卷列表有变化，请重新打开案卷库。');
+        if (cmd==='project' && id===state.currentProjectId) return returnDocket();
+        const label=state.projectLibrary.find(x=>x.id===id)?.name || '本机存卷';
+        return replace(()=>load(io=>app.loadProjectSnapshot(id,{...io,scrollReceipt:true}),label),label);
+      }
+      case 'closeDocket': return returnCover();
+      case 'acceptImport': {
+        const ticket=importTicket;
+        if(ticket) return replace(()=>load(ticket.open,ticket.title,'导入'),ticket.title,'导入');
+        break;
       }
       case 'home': return replace(() => {
         active = false;
         location.href = params.get('from') === 'title' ? '../index.html?ui=new' : '../index.html';
-      });
+      },'游戏首页','返回');
       case 'save': return save(false);
       case 'saveCopy': return newCopy();
       case 'confirmCopy': return save(true);
       case 'verifySave': return save(false,null,true);
       case 'saveNext': {
-        const next = replacement; replacement = null;
-        return save(false, next);
+        const next = replacement;
+        if(next) return save(false,next.action);
       }
       case 'discard': {
-        const next = replacement; replacement = null;
-        return next?.();
+        const next = replacement;
+        return next?.action();
       }
       case 'export': exportPage(); break;
       case 'download': return download();
@@ -3878,8 +4115,10 @@
       case 'classic': return classic(activePath());
       case 'map': return mapPage();
       case 'adminOpen':return focusAdmin(adminIndex()?.slots[i]);
-      case 'mapHere': return mapPage(boundPlace());
-      case 'adviserMap': return mapPage(boundPlace(),true);
+      case 'mapHere': return mapPage(boundPlace(),false,'',{returnToMap:true});
+      case 'adminCounsel': return mapPage(boundPlace(),true,'',{returnToMap:true});
+      case 'applyAdminMap': return applyAdminMap();
+      case 'adviserMap': return mapPage(boundPlace(),true,'',{returnToMap:true});
       case 'sandbox': return checkSandbox();
     }
   }
@@ -3930,12 +4169,13 @@
     else if (x.id === 'findInput') findRows(x.value);
     else if (x.id==='instructions') {
       keepTask(x.value);
-      updateTaskBar();
+      updateTaskBar();syncDocketPending();
       const note=$('#adviser .gsNotice');if (note) {reviewNote='';note.remove();}
     }
     else if (x.id === 'compose') {
       textDraft = x.value;
       if (textDraft.trim()) drafts.set(manual,textDraft); else drafts.delete(manual);
+      syncDocketPending();
     }
     else if (x.dataset.path) {
       if (changedControl && changedControl !== x && !flush()) { restoreFieldValue(x); return; }
@@ -4018,6 +4258,13 @@
     }
   });
   modal.addEventListener('cancel',e => { e.preventDefault(); if (!busy) dismiss(); });
+  $('#file').addEventListener('cancel',()=>{uploadLease=null;});
+  root.addEventListener('scroll',e=>{
+    if(!e.target.matches?.('#rows,#work .r10Writer,#work .fieldsWrap,.tabStrip .tabs'))return;
+    clearTimeout(deskLocationTimer);
+    const old=doc;
+    deskLocationTimer=setTimeout(()=>{if(doc===old)recordDeskPlace();},180);
+  },true);
   root.addEventListener('keydown', e => { if (!agentDesk.inside(e)) e.stopPropagation(); });
   window.addEventListener('keydown', e => {
     if (!active || e.isComposing) return;
@@ -4039,13 +4286,23 @@
     if (modal.open) {
       // 原生 dialog 连按 Esc 可能触发不可取消的 close；先拦截有临时改稿的退出。
       if (modal.classList.contains('shelfDialog') && shelfKey(e,x,key)) return;
+      if (key==='escape' && modal.classList.contains('docketReplace')) {
+        e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)dismiss();return;
+      }
       if (key==='escape' && writer.active()) {
         e.preventDefault();e.stopImmediatePropagation();if (!e.repeat) dismiss();return;
       }
       if (writer.active() && (e.ctrlKey || e.metaKey) && ['enter','s'].includes(key)) {
         e.preventDefault();e.stopImmediatePropagation();act(key==='s'?'writeSave':'writeApply');return;
       }
-      if ((e.ctrlKey || e.metaKey) && key==='s') { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if ((e.ctrlKey || e.metaKey) && key==='s') {
+        e.preventDefault();e.stopImmediatePropagation();
+        if (e.repeat) return;
+        const command=modal.classList.contains('docketStatus')?(saveProblem==='verify'?'verifySave':'save'):
+          x?.id==='copyName'?'confirmCopy':modal.classList.contains('docketReplace') && $('[data-act="saveNext"]')?'saveNext':'';
+        if (command) act(command);
+        return;
+      }
       if (['auditSearch','findInput','changeFind','refFind'].includes(x?.id) && ['arrowdown','enter'].includes(key)) {
         e.preventDefault();$('#modal .finderRow')?.focus();return;
       }
@@ -4112,7 +4369,7 @@
     }
     const command = e.altKey && /^[1-9]$/.test(key) ? 'ch:' + (+key - 1) :
       (e.ctrlKey || e.metaKey) ? ({s:'save',k:'find',z:!isInput ? e.shiftKey?'redo':'undo' : '',y:!isInput?'redo':''})[key] : '';
-    if (command) { e.preventDefault(); e.stopImmediatePropagation(); act(command); }
+    if (command) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat || command!=='save') act(command); }
   },true);
   window.addEventListener('resize', () => {
     const type = sheet.dataset.open;
@@ -4128,7 +4385,7 @@
     }
   });
   window.addEventListener('beforeunload', e => {
-    if (active && (busy || saveProblem || agentDesk.pending() || changedControl || writer.dirty() || atlasStudio?.dirty() || auto.mode === 'error' || auto.mode === 'saving' || drafts.size || instructions.size || adviserMaterials.length || pending && !pending.partial)) {
+    if (active && (busy || !docketClosed() && (saveProblem || agentDesk.pending() || changedControl || writer.dirty() || atlasStudio?.dirty() || auto.mode === 'error' || auto.mode === 'saving' || drafts.size || instructions.size || adviserMaterials.length || pending && !pending.partial))) {
       e.preventDefault(); e.returnValue = '';
     }
   });
@@ -4158,12 +4415,29 @@
     if(!active) activate(true);
     act('map');
   });
-  function mapPage(regionId='',invite=false,pack='') {
+  function mapPage(regionId='',invite=false,pack='',options={}) {
     if (!window.TM.ScrollAtlas) throw Error('舆图资源未载入，请重新打开工坊。');
+    if(atlasStudio?.active())return;
+    atlasOrigin={document:doc,m,view:captureView()};
+    const origin=currentAdmin()?'辖区':m===6&&regionId?'军队条目':'剧本';
+    const resume=options.returnToMap?mapReturn(regionId):null;
     close(); shut();clearDesk();agentDesk.setFocus(false,false);agentDesk.closeReview?.();$('#toast').classList.remove('show');
     if (!atlasStudio) atlasStudio=window.TM.ScrollAtlas.create({
       sheet,app,state,adapter,E,icon,name:()=>shortName(sc()),busy:()=>!!busy,
-      history:restoreRevision,save:next=>save(false,next),back:()=>{syncSummary();measureTabs();revealSelection();},
+      history:restoreRevision,save:next=>save(false,next),
+      back:lastFocus=>{
+        const origin=atlasOrigin;
+        atlasOrigin=null;syncSummary();measureTabs();
+        if(origin?.document===doc&&origin.m===m&&origin.view.section===section&&
+          (origin.view.adminId?origin.view.adminId===adminId:origin.view.r===r)){
+          const v=origin.view;
+          if (lastFocus?.isConnected&&lastFocus.offsetWidth) {restoreView({...v,path:null,action:null});return lastFocus;}
+          restoreView(v);
+          if(root.activeElement?.offsetWidth)return root.activeElement;
+          if(v.action==='adminCounsel'||v.action==='mapHere')return $('#atlasAdmin [data-act="'+v.action+'"]')||$('#work');
+        } else revealSelection();
+        return $('#work');
+      },
       exportProject:async ()=>{
         const asCopy=isBuiltIn();
         const title=(asCopy?'改编-':'')+shortName(sc()).slice(0,60).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'.json';
@@ -4177,16 +4451,17 @@
         const receipt=await(ready?ready.start(title):scrollDoc.download(title,asCopy));
         return receipt?.mode==='canceled'?'已取消导出':receipt?.mode==='native'?'已导出剧本':asCopy?'已请求下载独立副本':'已请求下载剧本';
       },
-      admin:target=>{
+      admin:(target,view)=>{
         const j=adminIndex();
         const slot=target.scope?j.slices.get(JSON.stringify([target.owner,target.scope])):j.cells.get(target.id);
         if(!slot)throw Error('当前地块没有唯一的正式行政登记。');
+        atlasBookmark={document:doc,key:atlasTargetKey(target),view};atlasOrigin=null;
         atlasStudio.leave(true);focusAdmin(slot);
       },
       faction:index=>{setPosition(2,index);render();$('#work').focus({preventScroll:true});},
       addFaction:()=>{setPosition(2,0);render();act('add');}
     });
-    atlasStudio.open(regionId,invite,pack);
+    atlasStudio.open(regionId,invite,pack,{origin,resume});
   }
   async function checkSandbox() {
     return run('本机预检中…',async () => {

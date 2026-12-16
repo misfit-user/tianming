@@ -253,6 +253,14 @@
       width=a;height=b;dpr=ratio;canvas.width=Math.round(a*dpr);canvas.height=Math.round(b*dpr);
       if(auto||firstFit) fit();else {tx=a/2-center[0]*scale;ty=b/2-center[1]*scale;limit();schedule();}
     }
+    function readCamera() {
+      return width&&height&&!auto ? {center:toMap(width/2,height/2),scale} : null;
+    }
+    function restoreCamera(camera) {
+      if(!camera||!width||!height||!Number.isFinite(camera.scale)||!camera.center?.every(Number.isFinite))return;
+      scale=clamp(camera.scale,minZoom(),maxZoom());auto=false;
+      tx=width/2-camera.center[0]*scale;ty=height/2-camera.center[1]*scale;limit();schedule();
+    }
     function notifyPoint() { api.point?.(chosen,target); }
     function clearPoint() {chosen=null;target=null;drag=false;notifyPoint();schedule();}
     function select(p) {
@@ -748,7 +756,7 @@
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
-      set,zoom,fit:()=>fit(),clearPoint,nudge,repaint:schedule,
+      set,zoom,fit:()=>fit(),clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{auto=false;tx+=x;ty+=y;limit();schedule();},
       dispose:()=>{disposed=true;events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);

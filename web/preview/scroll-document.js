@@ -245,12 +245,17 @@
     if (!report.ok) throw Error(report.errors.join('；'));
     TM.StartCompiler.assertData(data);
     guard();
-    return () => {
+    const open = () => {
+      // 丢弃/保存的确认仍针对发起时的编辑实例；既有代次及内容检查不放宽。
       requireCurrent(lease);
       if (!data) throw Error('此文件已处理，请重新选择。');
       app.openScrollDocument(data, { kind:'import', label:file.name });
       data = null;
     };
+    open.summary=Object.freeze({title:String(data.name||data.title||'未命名剧本'),
+      characters:Array.isArray(data.characters)?data.characters.length:0,
+      factions:Array.isArray(data.factions)?data.factions.length:0});
+    return open;
   }
 
   // 只拼完整 JSON 记号，不切断代理对；保留原键序，避免整张地图长成一个 UTF-16 字符串。

@@ -62,6 +62,10 @@
         '<div class="atLegendBar">'+button('legend','<b>图例</b>'+(legendShown?'<span>收起</span>':short),'right','atLegendButton','aria-expanded="'+legendShown+'" title="查看当前范围的地形统计，点选色标突出显示"')+
         (chosen&&!legendShown?button('light:all','显示全部','','atClearTone'):'')+'</div>';
     }
+    function fileButtons() {
+      $('[data-atlas="files"]').setAttribute('aria-expanded',String(mode==='files'&&!files?.direct()));
+      $('[data-atlas="verify"]').setAttribute('aria-expanded',String(mode==='files'&&files?.direct()));
+    }
     function bars() {
       updateBar();
       const names=['天下','省道','州县'],labels=[
@@ -73,7 +77,7 @@
         button('level:'+i,'<b>'+name+'</b>'+(labels[i]?'<small>'+E(labels[i])+'</small>':''),'',i===level?'current':'',
           'aria-label="'+name+'" title="'+name+(labels[i]?' · '+E(labels[i]):'')+'" '+(i===level?'aria-current="step"':''))).join('');
       $('[data-atlas="up"]').disabled=!level&&!selected&&!['ask','files'].includes(mode);
-      $('[data-atlas="files"]').setAttribute('aria-expanded',String(mode==='files'));
+      fileButtons();
       $('[data-atlas="ask"]').setAttribute('aria-expanded',String(mode==='ask'));
       el.dataset.mode=mode||'read';
       $('#atlasPhase').textContent=selected?selected.label:level===2?(slice?.label||'各州县'):level===1?(realm?.label||'各省道'):'天下';
@@ -96,7 +100,7 @@
       layers.hidden=noGeometry||!['','routes'].includes(mode);
       for(const b of layers.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.atlas==='layer:'+layer));
       if(layer==='roads'&&!mode) {
-        $('#atlasGuide').innerHTML='<i class="atLine"></i>陆路<i class="atLine post"></i>驿道<i class="atLine water"></i>水路';
+        $('#atlasGuide').innerHTML='<i class="atLine" aria-hidden="true"></i>陆路<i class="atLine post" aria-hidden="true"></i>驿道<i class="atLine water" aria-hidden="true"></i>水路／海路';
         $('#atlasPhase').textContent='交通示意';
       }else if(layer==='terrain'&&selected&&!mode){
         $('#atlasGuide').textContent=(M.terrainLabel(selected.r.terrain)||'未登记')+' · 点「编辑州县」可改';
@@ -226,10 +230,10 @@
       counselor?.dispose();counselor=null;mode=multi?'multi':'';
       render(false);focusMap();if(message)status(message);
     }
-    function openFiles(choosing=false,pack=''){
+    function openFiles(choosing=false,pack='',checking=false){
       if(!TM.ScrollAtlasExchange||!TM.ScrollAtlasFiles)throw Error('地图文件模块未载入。');
       clearSearch();files?.dispose();
-      files=TM.ScrollAtlasFiles.create({state,adapter,lease,idx,icon,E,choosing,locate:locateTask,pack,app,
+      files=TM.ScrollAtlasFiles.create({state,adapter,lease,idx,icon,E,choosing,checking,locate:locateTask,pack,app,onChange:fileButtons,
         close:()=>{mode='';render(false);focusMap();},
         confirm:(command,whole)=>{
           if(!adapter.isLeaseCurrent(lease,true)||blocked())throw Error('案卷已变化，请重新核对后再导入。');
@@ -457,7 +461,8 @@
             choices.map(t=>'<option value="'+E(t.id)+'"'+(t.id===c.owner?' selected':'')+(t.why?' disabled':'')+'>'+E(distinctFaction(t))+(t.why?' · '+E(t.why):'')+'</option>').join('')+
             '</select></label><p class="atAuto">'+(!choices.length?'请先在剧本中登记势力':hint)+'</p>'+
             '<div class="atModes">'+button('edit','编辑州县','brush','','title="修改地名、地形和上级省道"')+
-            (adminIndex().cells.has(c.id)?button('admin','行政区划','court'):'')+(!M.shape.polygons(c.r).length&&M.canDraw(state.scenario)?button('trace:'+c.i,'勾绘轮廓','map'):button('boundary','微调边界','map','','title="调整相邻地块的共同界点"'))+'</div>'+
+            (adminIndex().cells.has(c.id)?button('admin','查看行政登记','court'):'')+(!M.shape.polygons(c.r).length&&M.canDraw(state.scenario)?button('trace:'+c.i,'勾绘轮廓','map'):button('boundary','微调边界','map','','title="调整相邻地块的共同界点"'))+'</div>'+
+            button('askScope','问国师 · 当前州县','fan','atScopeAsk','title="以当前州县为范围拟订地形、归属、邻路等改动；核对后再应用"')+
             '<div class="atBranchLinks">'+
             (c.r.neighbors?.length?button('routes','相邻通路 <span class="roadN">'+c.r.neighbors.length+' 条</span>','right','atRoadLink','title="修改路名、开通或取消驿道"'):'')+
             (c.slice.cells.length>1?button('multi','多选州县','right','atRoadLink atMultiFromCell','title="在本段多选州县，统一改归属或地形"'):'')+'</div>'+
@@ -477,8 +482,9 @@
         } else {
           activeList={items:slice.cells,kind:'cell'};
           body+='<div class="atSubhead">'+count(slice.cells.length,'州县')+
-            (adminIndex().slices.has(slice.key)?button('admin','行政区划','court'):'')+
+            (adminIndex().slices.has(slice.key)?button('admin','查看行政登记','court'):'')+
             (slice.registered?button('circuit','省道更名','brush'):'')+'</div>'+
+            button('askScope','问国师 · 当前省道','fan','atScopeAsk','title="以当前省道为范围交办任务"')+
             (slice.cells.length>1?button('multi','多选州县 <span>调整归属或地形</span>','right','atRoadLink atMultiStart'):'')+
             list(slice.cells,'cell');
         }
@@ -648,8 +654,7 @@
       idx=realm=slice=selected=lease=activeList=guardNext=drawing=adminCache=multi=null;mode='';menu=[];
       clearTimeout(timer);clearTimeout(flashTimer);
       if(!silent) {
-        api.back();
-        const back=lastFocus?.isConnected&&lastFocus.offsetParent!==null?lastFocus:sheet.querySelector('[data-act="map"]');
+        const back=api.back(lastFocus);
         back?.focus({preventScroll:true});
       }
       lastFocus=null;
@@ -672,7 +677,12 @@
       if(mode==='multi'&&!['fit','plus','minus','clear','cancelSearch','more','keep','drop'].includes(cmd))return handleMulti(cmd,i);
       if(mode==='ask'&&multi&&!['ask','up','back','fit','plus','minus','clear','cancelSearch','more','keep','drop'].includes(cmd))
         return status('请先返回多选，或确认这组修改。',true);
-      if(mode==='files'&&['files','up'].includes(cmd)){mode='';render(false);focusMap();return;}
+      if(mode==='files'&&cmd==='up'){mode='';render(false);focusMap();return;}
+      if(mode==='files'&&!files.holding()&&['verify','files'].includes(cmd)){
+        if((cmd==='verify')===files.direct()){mode='';render(false);focusMap();}
+        else openFiles(false,'',cmd==='verify');
+        return;
+      }
       if(mode==='files'&&!['fit','plus','minus','clear','cancelSearch','more','keep','drop'].includes(cmd)){
         if(files.holding()){
           if(cmd!=='back')return status('请先核对或取消这次导入。',true);
@@ -713,6 +723,8 @@
         case 'ask':return guard(ask);
         case 'seed':return ask('按本卷势力生成起始地图');
         case 'files':return guard(()=>openFiles());
+        case 'verify':return guard(()=>openFiles(false,'',true));
+        case 'askScope':return guard(()=>ask());
         case 'fileIn':return guard(()=>openFiles(true));
         case 'split':return ask('从当前州县分出'+(idx.byName.has('临海县')?'安定县':'临海县'));
         case 'merge':{
@@ -734,7 +746,8 @@
         case 'result':return goResult(menu[i]);
         case 'list':return goResult({type:activeList.kind,item:activeList.items[i]});
         case 'realm':return selectRealm(idx.cells.find(c=>c.i===i).realm);
-        case 'admin':return guard(()=>api.admin(selected?{id:selected.id}:{scope:slice.id,owner:slice.owner}));
+        case 'admin':return guard(()=>api.admin(selected?{id:selected.id}:{scope:slice.id,owner:slice.owner},
+          {layer,camera:view.readCamera()}));
         case 'faction':return guard(()=>{const pos=realm.fac.i;leave(true);api.faction(pos);});
         case 'menu':return guard(()=>{
           if(mode==='list') {mode='';render(false);return;}
@@ -814,14 +827,16 @@
         }
       }
     }
-    function open(regionId='',invite=false,pack='') {
+    function open(regionId='',invite=false,pack='',options={}) {
       if(el) return;
       if(!M||!TM.ScrollAtlasView) throw Error('舆图资源未载入，请重新打开工坊。');
       lastFocus=sheet.getRootNode().activeElement;
       idx=M.index(state.scenario);lease=adapter.captureLease();
-      level=0;realm=slice=selected=null;mode='';layer='land';legendShown=false;litTerrain='';terrainRows=[];
+      const origin=options.origin||'剧本',resume=options.resume;
+      level=0;realm=slice=selected=null;mode='';
+      layer=['land','terrain','roads'].includes(resume?.layer)?resume.layer:'land';legendShown=false;litTerrain='';terrainRows=[];
       el=document.createElement('section');el.id='atlasStudio';el.setAttribute('aria-label','舆图编辑器');
-      el.innerHTML='<header id="atlasTop">'+button('back','<span>返回<span class="atBackFull">剧本</span></span>','back','atBack','aria-label="返回剧本"')+
+      el.innerHTML='<header id="atlasTop">'+button('back','<span>返回<span class="atBackFull">'+E(origin)+'</span></span>','back','atBack','aria-label="返回'+E(origin)+'"')+
         '<div class="atBrand"><span class="atSeal" aria-hidden="true">圖</span><span><b>舆地册</b><small id="atlasStudioTitle"></small></span></div>'+
         '<div class="atHistory"><span id="atlasStatus"></span>'+button('undo','<span class="atToolText">撤销</span>','undo','','aria-label="撤销"')+button('redo','<span class="atToolText">重做</span>','redo','','aria-label="重做"')+
         button('save','保存','save','atSave','aria-label="保存"')+'</div></header>'+
@@ -829,7 +844,8 @@
         '<div id="atlasSearch">'+icon('search')+'<input id="atlasFind" type="search" placeholder="搜地名或编号" aria-label="查找地名、省道、势力或编号" autocomplete="off" aria-controls="atlasResults" aria-expanded="false">'+
         button('clear','','close','atIcon','id="atlasClear" hidden aria-label="清空搜索"')+'<div id="atlasResults" hidden></div></div>'+
         '<span class="atPanelTools">'+button('menu','名录','menu','atBrowse')+
-        button('files','文件','out','atFileKey','aria-label="地图文件" aria-controls="atlasPane"')+
+        button('files','<span><span class="atToolLong">地图</span>文件</span>','out','atFileKey','aria-label="地图文件" title="单独导入或导出地图" aria-controls="atlasPane"')+
+        button('verify','验图','inspect','atVerifyKey','aria-label="校验本卷地图" title="核对地图并定位异常，不改动原卷" aria-controls="atlasPane"')+
         button('ask','国师','fan','atAgent','aria-label="舆图国师" title="请国师修图" aria-controls="atlasPane"')+'</span>'+
         '<div class="atBarEnd"><i>地<br>理</i><span>拖动画幅<br>滚轮缩放<br><kbd>Ctrl K</kbd> 查找</span></div></div>'+
         '<div id="atlasTerritory"><div id="atlasMapDeck"><div class="atAtlasLeaf"><div id="atlasSurface">'+
@@ -848,7 +864,7 @@
         button('draw','绘地','brush','', 'id="atDrawButton" hidden')+'</div>'+
         '<div id="atlasHint"><b id="atlasPhase"></b><span id="atlasGuide"></span></div>'+
         '<details class="atReadKey"><summary>图说</summary><div><b>本卷读法</b>'+
-        '<p><i class="atInkLine"></i>墨线分界，随天下、省道、州县切换。</p><p><i class="atCinnabar"></i>朱线标记所选。地貌据本卷登记作图符。</p>'+
+        '<p><i class="atInkLine"></i>重墨分势力，细墨分省道、州县。同色不代表同一政区，以图签为准。</p><p><i class="atCinnabar"></i>朱线标记当前选区。地形据本卷登记作图符。</p>'+
         '<p><i class="atHydro"></i>河线、海域只绘卷内已有记录。交通图为邻接示意。</p></div></details>'+
         '<div id="atlasZoom" role="group" aria-label="缩放画幅">'+button('minus','−','','atIcon','title="缩小" aria-label="缩小"')+
         button('fit','<span id="atlasScale">100%</span><small>复位</small>','','atFit','title="居中当前选区"')+ip('plus','放大','plus')+'</div></div>'+
@@ -885,8 +901,12 @@
         const scope=regionId?.scope&&idx.slices.get(JSON.stringify([regionId.owner,regionId.scope]));
         const boundCells=regionId&&idx.byId.get(regionId);
         if(scope)selectSlice(scope);
-        else if(boundCells?.length===1) selectCell(boundCells[0]);
+        else if(boundCells?.length===1) {
+          // Returning to a specific jurisdiction keeps its map view, not an old editing draft.
+          selectCell(boundCells[0]);
+        }
         else {render();if(regionId)status('此条目的地块绑定已变化，请重新选地。',true);}
+        if(resume&&((scope&&slice===scope)||boundCells?.length===1))view.restoreCamera(resume.camera);
         if(pack)openFiles(true,pack);else if(invite)ask();else focusMap();
       } catch(err) {leave(true);throw err;}
     }

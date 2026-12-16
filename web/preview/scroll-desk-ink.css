@@ -1,0 +1,115 @@
+/* 桌面工作区：左边是索引，暖纸承正文，墨色工具眉负责辨认编辑与国师状态。 */
+#sheet[data-tm-layout=desktop]{
+  --r14-ink:#2d2722;--r14-ink-raised:#3d342d;--r14-ink-line:#695848;
+  --r14-ivory:#f4eadd;--r14-ivory-quiet:#dbccbb;--r14-ash:#eee7db;--r14-rule:#cfc2b2;
+  --r14-red:#873d2f;--r14-paper:#f7f2e9;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop{
+  color:var(--r14-ivory)!important;background:var(--r14-ink)!important;border-bottom-color:var(--r14-ink-line);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .flDeskTitle h2{
+  color:var(--r14-ivory)!important;font-weight:700;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .flDeskTitle small,
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(.r9Route,.r10DockClose){
+  color:var(--r14-ivory-quiet)!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(button,.r13FocusButton){
+  color:var(--r14-ivory-quiet);background:transparent;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(button,.r13FocusButton):is(:hover,:focus-visible){
+  color:var(--r14-ivory);background:var(--r14-ink-raised);border-color:var(--r14-ink-line);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(
+ slot[name="r11-agent-sessions"],slot[name="r11-agent-new-chat"],slot[name="r13-focus-sessions"])::slotted(button){
+  color:var(--r14-ivory-quiet);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(
+ slot[name="r11-agent-sessions"],slot[name="r11-agent-new-chat"],slot[name="r13-focus-sessions"])::slotted(button:is(:hover,:focus-visible,.on)){
+  color:var(--r14-ivory);background:var(--r14-ink-raised);border-color:var(--r14-ink-line);
+}
+#sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #adviser .r10DeskTop{
+  color:var(--r14-ivory)!important;background:var(--r14-ink)!important;border-bottom-color:var(--r14-ink-line);
+}
+#sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #adviser .r10DeskTop .flDeskTitle .r13CounselVolume{
+  color:var(--r14-ivory-quiet);border-color:var(--r14-ink-line);
+}
+#sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #adviser .r10DeskTop .r13FocusButton{
+  color:var(--r14-ivory);background:var(--r14-ink-raised);border-color:var(--r14-ink-line);
+}
+#sheet[data-tm-layout=desktop][data-dock=open][data-counsel-focus=full] #adviser .r10DeskTop .r13FocusButton .r13FocusLabel{
+  color:var(--r14-ivory);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop :is(button,h2):focus-visible{
+  outline:2px solid #d6b49a;outline-offset:2px;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar{
+  color:#51473e;background:#efe8dc;border-color:var(--r14-rule);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser :is(.gsNativeNote,.gsNativeState):not([hidden]){
+  border-color:var(--r14-rule);
+}
+#sheet[data-tm-layout=desktop] #adviser .gsNativeState:not([hidden]){color:#653c2f;}
+#sheet[data-tm-layout=desktop][data-counsel-focus=full] #adviser .gsNativeBar{
+  background:#eee6d9;border-bottom-color:#d8cdbf;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperStatus{
+  color:#615448;background:#ece3d5;border-top-color:#d7c9b9;
+}
+#sheet[data-tm-layout=desktop] #work :is(.r10Inline,.r10PaperFoot) :focus-visible{
+  outline-color:#955340;
+}
+/* 中性色传达层级，朱砂只标当前、审批或错误；语义绿留给审稿中的新增底色。 */
+#sheet[data-tm-layout=desktop] #catalog #rows .row:not(.sel) .rowTxt b{color:#352c25;}
+#sheet[data-tm-layout=desktop] #catalog #rows .row .medal:not(.face){
+  border-color:#cbbb99;background:#e9e0d1;color:#675749;
+}
+#sheet[data-tm-layout=desktop] #catalog .catalogEnd button{color:#5c4a3d;border-color:#c5b5a2;}
+#sheet[data-tm-layout=desktop] #work .flLeafBand h3,#sheet[data-tm-layout=desktop] #work .field .fieldCaption{
+  color:#534338;
+}
+#sheet[data-tm-layout=desktop] #work .flLeafBand span{background:#dbccba;}
+#sheet[data-tm-layout=desktop] :is(#work,#modal) .note{
+  background:#eee5d7;color:#57483b;border-color:#d2c2ae;
+}
+#sheet[data-tm-layout=desktop] #work .fieldGroup{
+  background:linear-gradient(90deg,#eae0d2,transparent);color:#48392e;border-color:#d3c3b1;
+}
+#sheet[data-tm-layout=desktop] #work .fields .field .linkPick:not(.orphan){
+  background:#fbf6ee;color:#332b23;border-color:#c9bba9;
+}
+#sheet[data-tm-layout=desktop] #work .fields .field .flag:has(input:checked){background:#ece1d4;border-color:#c0ad99;}
+#sheet[data-tm-layout=desktop] #adviser .r10DeskTop button[aria-label="立目标"],#sheet[data-tm-layout=desktop] #adviser .r10DeskTop .goalNew{
+  color:#f0e2cf!important;border-color:#a08169;background:#49382f;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #adviser .r10DeskTop .r13FocusButton{
+  color:#e5d3c0!important;
+}
+/* 名册栏不因“三位数字 + 新增”而把两个字的真人书目挤成竖排。 */
+#sheet[data-tm-layout=desktop] #catalog .listHeading{gap:5px;justify-content:flex-start;}
+#sheet[data-tm-layout=desktop] #catalog .listHeading h2{
+  display:block;flex:1 1 4em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:18px;line-height:1.4;
+}
+#sheet[data-tm-layout=desktop] #catalog .listHeading h2::before{
+  display:inline-block;width:7px;height:12px;margin-inline-end:5px;
+}
+#sheet[data-tm-layout=desktop] #catalog .listHeading #rowCount{flex:none;white-space:nowrap;}
+#sheet[data-tm-layout=desktop] #catalog .listHeading :is(.mini,.flListAdd){
+  flex:none;white-space:nowrap;padding-inline:5px;min-width:0;
+}
+#sheet[data-tm-layout=desktop] #catalog .listHeading :is(.mini,.flListAdd) svg{width:12px;height:12px;}
+#sheet[data-tm-layout=desktop] #work .flPartCue{
+  background:#ece2d4;color:#554639;border-color:#d3c1ab;
+}
+#sheet[data-tm-layout=desktop] #work .flPartCue :is(p,dl,dd){color:#594638;}
+/* 收起、演练与菜单说明和工具眉用相同的可读前景，不继承旧浅底配色。 */
+#sheet[data-tm-layout=desktop][data-dock=open] #desk #adviser .r10DeskTop :is(.r9Route,.r10DockClose,.r11Settings,.r11GoalStart){
+  color:var(--r14-ivory-quiet)!important;
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #desk #adviser .r10DeskTop :is(.r10DockClose,.r11Settings,.r11GoalStart):is(:hover,:focus-visible){
+  color:var(--r14-ivory)!important;
+}
+#sheet[data-tm-layout=desktop] #modal.linkDialog #linkRows .linkRow.sel{
+  background:#efe1d5;border-color:#ccb2a2;color:#49352d;
+}

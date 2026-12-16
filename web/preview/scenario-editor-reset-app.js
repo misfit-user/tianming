@@ -2851,6 +2851,16 @@
     setStatus('已打开：' + (parsed.name || origin.label), 'good');
   }
 
+  function closeScrollDocument() {
+    if (!scrollView) throw new Error('请在书卷工坊中合卷。');
+    // 清空活动案卷和撤销链；库中的独立修订、会话及其验证凭据不改动。
+    // 用旧草稿协议保存很小的空台标记，沿用同源、代次和跨窗口所有权检查。
+    var cover = buildStarterScenario('blank');
+    cover.name = '未打开案卷';
+    loadScenario(cover, {kind:'closed',label:'未打开案卷'});
+    return writeStoredDraft({authoringNow:true});
+  }
+
   function loadScenario(source, origin) {
     beginEditorDocument();
     state.workbenchRoot = null;
@@ -2924,6 +2934,7 @@
     resetEditTimeline(origin || untouchedSeed ? state.original : detachedDraft && !militaryHealNote ? stored.scenario : null);
     renderAll();
     if (militaryHealNote) setStatus(militaryHealNote, 'warn');
+    else if (state.documentOrigin?.kind==='closed') setStatus('未打开案卷。', 'good');
     else setStatus(state.dirty ? '本地草稿已载入' : '官方剧本已载入', state.dirty ? 'warn' : 'good');
   }
 
@@ -21597,6 +21608,7 @@
   }
   async function saveProjectSnapshot(label, options) {
     checkScrollAction(options);
+    if (scrollView && state.documentOrigin?.kind==='closed') throw new Error('请先打开案卷。');
     if (options && options.scrollReceipt && pendingMatches() && !options.newCopy) return verifyLastScrollSave();
     var lease = captureDocumentLease();
     var snapshot = buildProjectSnapshot(label, options);
@@ -23530,6 +23542,7 @@
       return Object.prototype.hasOwnProperty.call(CHAR_ENUM_MAPS,key) ? Object.entries(CHAR_ENUM_MAPS[key]) : null;
     },
     openScrollDocument: openScrollDocument,
+    closeScrollDocument: closeScrollDocument,
     resolveDraftBody: resolveDraftBody,
     verifyLastScrollSave: verifyLastScrollSave,
     buildEntityTemplate: buildEntityTemplate,

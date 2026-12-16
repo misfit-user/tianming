@@ -35,3 +35,26 @@
   #r10-review .r10ReviewCol mark[data-diff=removed],
   #r10-review .r12ReviewDiffKey[data-diff=removed]::before{outline-style:dashed;}
 }
+/* 逐章及全卷选择仍只在桌面共审台；状态文字与索引不使用增删色。 */
+#r10-review .r14ReviewGoals{
+  flex:none;max-height:104px;overflow:auto;margin:0;padding:3px 12px;
+  border-bottom:1px solid var(--rev-line);color:var(--rev-soft);font:550 12px/1.5 var(--ui);
+}
+#r10-review .r14ReviewGoals[hidden],#r10-review .r14ReviewRepair[hidden]{display:none;}
+#r10-review .r14ReviewGoals summary{cursor:pointer;overflow-wrap:anywhere;}
+#r10-review .r14ReviewGoals ul{margin:4px 0 1px;padding-left:2em;font-weight:400;}
+#r10-review .r14ReviewGoalHint{list-style:none;}
+#r10-review .r14ReviewSelect{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-height:23px;
+  align-items:center;gap:4px;color:var(--rev-soft);font-weight:650;cursor:pointer;
+}
+#r10-review .r10ReviewIndex>.r14ReviewSelect{padding:3px 4px;border-bottom:1px solid var(--rev-line);}
+#r10-review .r14ReviewSelect span{overflow-wrap:anywhere;}
+#r10-review .r14ReviewSelect input{margin:1px 3px 1px 1px;accent-color:var(--rev-red);}
+#r10-review .r14ReviewSelect small{font-size:10px;font-variant-numeric:tabular-nums;}
+#r10-review .r14ReviewOutcome{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;min-width:0;}
+#r10-review :is(.r14ReviewReveal,.r14ReviewRepair){
+  min-height:27px;padding:3px 7px;border:1px solid var(--rev-line);border-radius:2px;
+  color:var(--rev-soft);background:var(--rev-paper);white-space:nowrap;font:550 12px/1.35 var(--ui);cursor:pointer;
+}
+#r10-review .r10ReviewField :is(.r14ReviewReveal,.r14ReviewReveal+.r10ReviewRaw){margin-left:0;}

@@ -2,19 +2,21 @@
 (function (global) {
   'use strict';
   const links = global.TM.ScrollLinks, doc = global.TM.ScrollDocument;
-  function picker({$, $$, btn, icon, E, face, dialog, sc, confirm, inspect}) {
+  function picker({$, $$, btn, icon, E, face, dialog, sc, confirm, inspect, focused}) {
     let session = null;
     const str = v => v == null ? '' : String(v);
     const pageSize = 50;
     function field(link, label, index, primary=false) {
       if (!link || link.suggest && !link.table.rows.length) return '';
       const attrs = 'aria-haspopup="dialog" data-ref-path="' + E(link.path) + '" ';
+      const place=links.locationChoice(link);
       const action = 'link:' + index;
       if (link.suggest && !primary) {
         const note = '从' + link.label + '中选取' + label;
-        return btn(action, '选' + link.label, '', 'linkSuggest',attrs+'aria-label="'+E(note)+'" title="'+E(note)+'"');
+        return btn(action, place?'已绑定 · '+E(place.row.title):'选'+link.label, '', 'linkSuggest',
+          attrs+'aria-label="'+E(place?label+'：已绑定 '+place.row.title+'，可更换地块':note)+'" title="'+E(note)+'"');
       }
-      const found = link.multi ? links.listEntries(link) : [links.lookup(link)];
+      const found = link.multi ? links.listEntries(link) : [place||links.lookup(link)];
       const captions = found.map(e => e.warning ? str(e.raw ?? link.raw ?? e.value) || str(e.value) : e.row?.title).filter(Boolean);
       const count = found.filter(e => e.warning).length;
       const caption = captions.length ? captions.slice(0,3).join('、') +
@@ -58,6 +60,7 @@
       s.map={svg,frame:atlas.viewport(svg,view,$('#linkScale'),'link')};
       $('#modal .message').textContent='';
       mark();
+      renderChosen();
       svg.focus({preventScroll:true});
     }
     function mark() {
@@ -76,24 +79,29 @@
       slot.hidden=true;slot.replaceChildren();session.map=null;
       $('#modal .message').textContent='';
       $('#modal').classList.remove('placeMode');
+      renderChosen();
       $('#modal [data-act="linkMap"]')?.focus({preventScroll:true});
     }
     function open(link, label, onSelect) {
       if (!link) throw Error('当前字段已改变，请重新打开。');
       if (link.lock) throw Error(link.lock);
-      const picked = link.multi ? links.listEntries(link) : [links.lookup(link)].filter(v=>!v.empty);
-      const facs = [...new Set(link.table.rows.map(v=>v.faction).filter(Boolean))];
-      const filter = facs.length > 1 ? '<select id="linkScope" aria-label="按所属势力筛选"><option value="">全部势力</option>' +
-        facs.map((x,i)=>'<option value="'+i+'">'+E(x)+'</option>').join('')+'</select>' : '';
-      session = {link, label, picked, facs, onSelect, query:'', scope:'', limit:pageSize, touched:false, lease:doc.adapter.captureLease()};
+      const picked = link.multi ? links.listEntries(link) : [links.locationChoice(link)||links.lookup(link)].filter(v=>!v.empty);
+      const scopes = [...new Map(link.table.rows.filter(v=>v.scope).map(v=>[v.scope.key,v.scope])).values()];
+      const showFilter=scopes.length>1 || scopes.length===1&&link.table.rows.some(v=>!v.scope);
+      const filter = showFilter ? '<select id="linkScope" aria-label="按所属势力筛选"><option value="">全部势力</option>' +
+        scopes.map(x=>'<option value="'+E(x.key)+'">'+E(x.title+(x.duplicate?' · '+x.item.id:''))+'</option>').join('')+'</select>' : '';
+      session = {link, label, picked, original:picked.slice(), onSelect, query:'', scope:'', limit:pageSize, touched:false,
+        lease:doc.adapter.captureLease(), trigger:focused?.()};
       if (!link.multi && !onSelect && picked[0]?.row && !picked[0].warning && inspect) {
         session.target=links.destination(sc(),link,picked[0].row);
       }
-      const search = link.kind === 'person' ? (global.innerWidth<420 ? '姓名或官职' : '姓名、表字、官职、编号') : '名称或编号';
+      const search = ({person:'姓名、表字、官职、编号',office:'官名、官署、任职者、编号',
+        troop:'军名、统帅、驻地、编号',region:'地名、省道、编号'})[link.kind]||'名称或编号';
       const geographic=canMap(link);
       const create=global.TM.ScrollEnroll;
       session.addPath=!onSelect && create?.quickPath(sc(),link);
-      session.origin=create?.origin(sc(),link);
+      session.affinity=links.affinity(sc(),link);
+      session.origin=session.affinity?.item;
       dialog(label + ' · 选' + link.label + (link.multi?'（多选）':''), '<div class="linkTools"><label class="finder">'+icon('search')+
         '<input type="search" autofocus autocomplete="off" id="linkSearch" aria-label="检索'+link.label+'" aria-controls="linkRows" placeholder="'+search+'"></label>'+
         filter+(session.addPath?btn('linkNew','补录'+link.label,'plus','inkBtn linkNew'):'')+'</div><div class="linkMeta'+(geographic?' geoTools':'')+'"><span id="linkCount" role="status"></span><span>' +
@@ -128,22 +136,28 @@
     function selected(index) {
       return session.picked.findIndex(item=>item.row?.index === index);
     }
-    function renderRows(reset) {
-      const s=session, area = $('#linkRows'), scroll = reset ? 0 : area.scrollTop;
+    function matching(s) {
       const tokens = s.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-      const rows = s.link.table.rows.filter(row => (!s.scope || row.faction === s.scope) &&
+      const rows = s.link.table.rows.filter(row => (!s.scope || row.scope?.key===s.scope) &&
         tokens.every(q=>row.search.includes(q)));
-      const preferred=s.origin?.name;
+      const preferred=s.affinity?.key;
       if (preferred || tokens.length) {
-        const rank=r=>(r.name===s.query.trim()?8:0)+(preferred&&r.faction===preferred?4:0)+(r.source.alive===false?0:1);
+        const rank=r=>(r.name===s.query.trim()?8:0)+(preferred&&r.scope?.key===preferred?4:0)+(r.source.alive===false?0:1);
         rows.sort((a,b)=>rank(b)-rank(a));
       }
+      return rows;
+    }
+    function renderRows(reset) {
+      const s=session, area = $('#linkRows'), scroll = reset ? 0 : area.scrollTop, rows=matching(s);
+      const prefer=s.affinity, record=s.original[0]?.row;
+      const offscreen=!s.link.multi&&record&&!rows.slice(0,s.limit).includes(record);
       $('#linkCount').textContent = rows.length+' / '+s.link.table.rows.length+' 项'+
-        (preferred && !s.scope && rows.some(row=>row.faction===preferred)?' · 同势力优先':'');
+        (prefer && !s.scope && rows.some(row=>row.scope?.key===prefer.key)?' · 优先 '+prefer.title+(prefer.duplicate?'（'+prefer.item.id+'）':''):'')+
+        (offscreen?' · 现有对象不在本页':'');
       area.innerHTML = rows.slice(0,s.limit).map(row => {
         const chosen = selected(row.index)>=0, reason = links.unavailable(s.link,row);
         const duplicate=s.link.table.byName.get(row.name)?.length>1;
-        const sub = [row.detail, duplicate||!row.name?str(row.id):''].filter(Boolean).join('  ·  ');
+        const sub = [row.detail, duplicate||!row.name?(str(row.id)||'名单第 '+(row.index+1)+' 项'):''].filter(Boolean).join('  ·  ');
         const description=s.link.kind==='trait' || s.link.kind==='system' ? str(row.source.desc || row.source.description || '').slice(0,80) : '';
         return btn('linkPick:'+row.index, (s.link.kind==='person'?face(row):'') +
           '<span class="linkText"><b>'+E(row.title)+'</b>' + (sub ? '<small>'+E(sub)+'</small>':'') +
@@ -165,12 +179,18 @@
         const info = item.warning ? [s.link.suggest && item.warning==='原值未匹配' ? '原文保留' : item.warning,
           !s.link.multi && s.link.oldIds.length && str(raw)!==str(item.value) ? '原编号 '+item.value : ''].filter(Boolean).join(' · ') :
           item.row ? str(s.link.qualified ? item.row.qualified : item.row.id) : '';
-        const summary = E(caption || '空项') + (info ? ' <small>'+E(info)+'</small>':'');
+        const mark=item.geographic&&item.originalText&&item.originalText!==item.row.title?' · 原文：'+item.originalText:'';
+        const summary = E(caption || '空项') + (info||mark ? ' <small>'+E(info+mark)+'</small>':'');
         return s.link.multi ? btn('linkRemove:'+i,summary+icon('close'),'','linkChip'+(item.warning?' orphan':''),
           'aria-label="移除 '+E(caption)+'"') : '<span class="linkCurrent">'+summary+'</span>';
       }).join('');
-      $('#linkChosen').innerHTML = '<b>'+(s.touched?'待写':'现有')+(s.link.multi?' '+s.picked.length+' 项':'')+'</b>'+
+      const original=s.original[0], retained=s.touched&&!s.link.multi&&original;
+      const prev=original?.warning ? str(s.link.raw)||str(original.value) : original?.row?.title;
+      $('#linkChosen').innerHTML = (retained?'<span class="linkCurrent"><b>现有</b> '+E(prev||'留空')+
+        '</span><span aria-hidden="true">→</span>':'')+
+        '<b>'+(s.touched?'待写':original?.geographic?'已绑定':'现有')+(s.link.multi?' '+s.picked.length+' 项':'')+'</b>'+
         (chips || '<span>'+(s.touched ? '留空' : '尚未选择')+'</span>') +
+        (!s.link.multi&&original?.row&&!s.map?btn('linkCurrent','定位现有','','linkInspect','title="清除筛选并定位现有对象，不改正文"'):'')+
         (s.target && !s.touched ? btn('linkInspect','查看档案','','linkInspect','title="转到原条目，可从下方返回"') : '');
       const clear = $('#modal [data-act="linkClear"]');
       if (clear) clear.disabled = !s.picked.length;
@@ -179,7 +199,7 @@
     function search(control) {
       if (!session) return;
       if (control.id === 'linkSearch') session.query = control.value;
-      else if (control.id === 'linkScope') session.scope = control.value === '' ? '' : session.facs[+control.value];
+      else if (control.id === 'linkScope') session.scope = control.value;
       else return;
       session.limit=pageSize;
       renderRows(true);
@@ -209,7 +229,7 @@
         }
       } else if (cmd==='linkPoint') return;
       if (cmd==='linkInspect') {
-        if (s.target && !s.touched) inspect(s.target,s.link.path);
+        if (s.target && !s.touched) inspect(s.target,s.link.path,null,s.trigger?.dataset.act);
         return;
       }
       if (cmd==='linkApply') {
@@ -217,13 +237,22 @@
         const selection = s.link.multi ? s.picked : s.picked[0]?.row || null;
         if (s.onSelect) return s.onSelect(selection);
         const edits = links.changes(sc(),s.link,selection);
-        confirm(edits,s.label,s.lease,s.link.path);
+        confirm(edits,s.label,s.lease,s.link.path,false,null,s.trigger?.dataset.act);
         return;
       }
-      if (cmd==='linkReset') {
+      if (cmd==='linkReset' || cmd==='linkCurrent') {
         s.scope = s.query = $('#linkSearch').value = '';
         if ($('#linkScope')) $('#linkScope').value='';
-        renderRows(true); $('#linkSearch').focus(); return;
+        s.limit=pageSize;
+        const index=cmd==='linkCurrent'?s.original[0]?.row?.index:null;
+        if(index!=null) {
+          const slot=matching(s).findIndex(o=>o.index===index);
+          if(slot>=0)s.limit=Math.max(pageSize,Math.ceil((slot+1)/pageSize)*pageSize);
+        }
+        renderRows(true);
+        const row=index==null?null:$('#linkRows [data-index="'+index+'"]');
+        if(row)row.scrollIntoView({block:'nearest'});
+        (row&&!row.disabled?row:$('#linkSearch')).focus({preventScroll:true}); return;
       }
       if (cmd==='linkMore') {
         const before = s.limit;

@@ -156,3 +156,12 @@ html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel][data-counsel-focus] #
 #tm-scroll-editor[data-folio-counsel][data-counsel-focus] #tm-aa-panel[slot][data-r10-dock] #tm-aa-composer>.r11-metrics{
   inset-inline-end:var(--r13-pad);bottom:6px;
 }
+
+/* 暖灰是案侧的底，非另一张白卡；明确选择的深色主题仍用原国师偏好。 */
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot="full-agent"][data-r10-dock]:not([data-theme="dark"]){
+  --bg:#f3ede2;--bg2:#eae0d2;--bg3:#e5d8c7;--field:#fcf7ee;--line:#d8cbb9;--line2:#d1c1ae;
+  --tx:#2e2823;--tx2:#51483f;--tx3:#635448;--line3:#ae9885;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel][data-counsel-focus] #tm-aa-panel[slot="full-agent"][data-r10-dock]:not([data-theme="dark"]){
+  --bg:#f6efe4;--bg2:#eae0d2;--field:#fcf7ef;--line:#dbcebd;
+}

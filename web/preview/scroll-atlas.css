@@ -956,3 +956,34 @@
 #sheet #atlasStudio[data-level] #atlasPane .atFileMenu .atAccept,#sheet #atlasStudio[data-level] #atlasEmpty .atWelcome .atAccept {
   color:#fff0da;background:#8e4234;border-color:#693426
 }
+
+/* Alternate windows into the current inventory; preserve the R9 atlas plate and geometry. */
+#sheet #atlasStudio[data-level] #atlasBar .atPanelTools .atVerifyKey {color:#506152}
+#sheet #atlasStudio[data-level] #atlasPane .atScopeAsk {
+  display:flex;width:100%;min-height:37px;gap:7px;justify-content:flex-start;padding-inline:9px;margin-block:9px;
+  border:1px solid var(--atEdge);color:#7b3d31;background:#f6e9d534;font-size:14px
+}
+#sheet #atlasStudio[data-level] #atlasPane .atScopeAsk:hover {background:#904d3415}
+#sheet #atlasStudio[data-level] #atlasPane .atScopeAsk svg {width:15px;height:15px;flex:none}
+#sheet #atlasStudio .gsAtScopeId {display:block;color:#6b5144;font:500 11px/1.4 var(--ui);overflow-wrap:anywhere;margin-top:2px}
+#sheet #atlasStudio .atFileLedger {display:grid;gap:9px}
+#sheet #atlasStudio .atFileLedger section {padding:10px 12px;background:#f8eedc8c;border:1px solid #856c525f;border-radius:2px}
+#sheet #atlasStudio .atFileLedger h3 {margin:0;font-size:16px;color:#584333}
+#sheet #atlasStudio .atFileLedger h3 i {font:600 12px/1 var(--title);padding:3px;border:1px solid #98625088;margin-right:4px;color:#8b4434}
+#sheet #atlasStudio .atFileLedger p {font-size:13px;color:#655345;margin:5px 0 8px;line-height:1.55}
+#sheet #atlasStudio .atFileCheck {display:flex;flex-wrap:wrap;align-items:center;gap:7px 10px}
+#sheet #atlasStudio .atFileCheck button {width:auto;min-height:34px;padding-inline:8px}
+#work .adminBridge .abActions {display:flex;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+#work .adminBridge .abCounsel {white-space:nowrap;min-height:40px;font-size:14px;color:#743d30;border-color:#8d513678}
+#modal .abReview {display:grid;gap:7px;padding:12px;border:1px solid #8d624c6b;background:#f5e9d773}
+#modal .abReview p {margin:0;overflow-wrap:anywhere}
+#modal .abReview del {color:#74584b}
+#modal .abReview ins {color:#8e3829;text-decoration:none;font-weight:700}
+@media(max-width:1000px) {
+  #atlasStudio .atToolLong {display:none}
+}
+@media(max-width:595px) {
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button svg {display:none}
+  #work .adminBridge .abHeading {flex-wrap:wrap}
+  #work .adminBridge .abActions {width:100%;justify-content:flex-start}
+}

@@ -11,11 +11,13 @@
     estate:'阶层', system:'兵制', trait:'卷内特质'};
   const atomic = v => v == null || typeof v === 'string' || typeof v === 'number';
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
-  const offices = (nodes, includeNodes, parent = '') => arr(nodes).flatMap(node => {
+  const offices = (nodes, includeNodes, parent = '', inherited = null) => arr(nodes).flatMap(node => {
     if (!node || typeof node !== 'object') return [];
     const where = [parent, text(node.name)].filter(Boolean).join(' / ');
-    return (includeNodes ? [{node, where:parent}] : arr(node.positions).map(row => ({node:row, where, department:text(node.name)})))
-      .concat(offices(node.subs, includeNodes, where));
+    const subject = has(node.factionId) || has(node.faction || node.factionName) ? node : inherited;
+    return (includeNodes ? [{node, where:parent, subject:inherited}] : arr(node.positions).map(row =>
+      ({node:row, where, department:text(node.name), subject})))
+      .concat(offices(node.subs, includeNodes, where, subject));
   });
   function sources(sc, kind, owner) {
     switch (kind) {
@@ -54,6 +56,33 @@
       case 'event': return Array.isArray(sc.events) ? sc.events : Object.values(sc.events || {}).flatMap(arr);
     }
   }
+  // Scope keys belong to verified faction rows, not to their display names. No write occurs while filtering.
+  function factionResolver(sc) {
+    const byId=new Map(), byName=new Map();
+    const input=arr(sc.factions).filter(v=>v&&typeof v==='object');
+    const append=(index,key,row)=>{if(key)index.set(key,index.has(key)?null:row);};
+    for(const item of input){append(byId,text(item.id),item);append(byName,text(item.name),item);}
+    const of=item=>{
+      const id=text(item?.id),name=text(item?.name);
+      if(!item)return null;
+      if(id)return byId.get(id)===item?{key:'id:'+id,title:name||id,item,duplicate:!!name&&byName.get(name)!==item}:null;
+      return name&&byName.get(name)===item?{key:'name:'+name,title:name,item,duplicate:false}:null;
+    };
+    const declared=(row)=>!!row && (has(row.factionId)||has(row.faction||row.factionName||row.ownerName));
+    return {of,declared,find(row,parent){
+      const source=declared(row)?row:parent;
+      const id=text(source?.factionId),name=text(source?.faction||source?.factionName||source?.ownerName);
+      const item=id?byId.get(id):byName.get(name);
+      return item && (!name||text(item.name)===name) ? of(item) : null;
+    }};
+  }
+  function affinity(sc,link) {
+    if(link?.kind!=='person')return null;
+    const resolver=factionResolver(sc), where=link.group;
+    if(/^factions[.]\d+$/.test(where)&&['leader','coLeader'].includes(link.key))return resolver.of(link.owner);
+    const candidate=where.startsWith('officeTree.')?at(sc,where.split('.positions.')[0]):null;
+    return resolver.find(link.owner,candidate);
+  }
   function catalog(sc, kind, owner) {
     const rows = [], byId = new Map(), byName = new Map(), byOffice = new Map();
     const add = (index, k, item) => {
@@ -63,18 +92,30 @@
     };
     const nested = kind === 'office' || kind === 'department';
     const cityRows=kind==='seat'?new Set(arr(sc.cities)):null;
+    const resolver=factionResolver(sc);
     for (const v of arr(sources(sc, kind, owner))) {
       const obj = nested ? v.node : v;
       if (!obj || typeof obj !== 'object' || !has(obj.name) && !has(obj.id)) continue;
-      const name = text(obj.name), id = obj.id, faction = text(obj.faction || obj.factionName || obj.ownerName);
+      const name = text(obj.name), id = obj.id;
+      const scope=kind==='faction'?null:resolver.find(obj,nested?v.subject:null);
+      const faction = scope?.title || text(obj.faction || obj.factionName || obj.ownerName);
+      const context=kind==='office'?[has(obj.holder)?'任职者 '+text(obj.holder):'',
+        has(obj.holderId)?'任职编号 '+text(obj.holderId):'',has(obj.regionId)?'任职地 '+text(obj.regionId):'']:
+        kind==='troop'?[obj.commander,obj.commanderName,obj.garrisonName||obj.locationName||obj.garrison||obj.location]:[];
+      const region=kind==='region'||cityRows&&!cityRows.has(obj), locale=global.TM.ScrollLocale;
+      const rawKind=obj.officialTitle||obj.title||obj.rank||obj.type||obj.regionType||obj.provinceName||obj.category||obj.recruitmentType;
+      // 几何类型 poly 是数据形状，不是区划或地形；不在选单上冒充地名说明。
+      const displayKind=region?locale?.enumLabel('map.regions.0.terrain',obj.terrain)||
+        text((sc.map?.terrains||sc.mapData?.terrains)?.[obj.terrain]?.name):
+        kind==='troop'?locale?.enumLabel('military.initialTroops.0.type',rawKind)||rawKind:rawKind;
       const parts = [nested ? v.where : '', cityRows?(cityRows.has(obj)?'城邑':'地块'):'',
-        kind==='region'||cityRows?obj.circuitName||obj.provinceName:'', faction, obj.officialTitle || obj.title || obj.rank || obj.type ||
-        obj.regionType || obj.garrison || obj.provinceName || obj.category || obj.recruitmentType, obj.alive === false ? '已殁' : ''].map(text).filter(Boolean);
+        region||cityRows?obj.circuitName||obj.provinceName:'', faction,displayKind,
+        obj.alive === false ? '已殁' : '',...context].map(text).filter(Boolean);
       const detail = [...new Set(parts)].join(' · ');
       const qualified = kind === 'office' && v.department && name ? v.department+'/'+name : '';
-      const row = {name, id, qualified, title:name || text(id), detail, faction, index:rows.length,
+      const row = {name, id, qualified, title:name || text(id), detail, faction, scope, index:rows.length,
         source:obj,
-        search:[name,id,detail,obj.zi,obj.haoName,obj.displayName,obj.party,obj.leader,obj.commander,
+        search:[name,id,detail,scope?.item.id,obj.zi,obj.haoName,obj.displayName,obj.party,obj.leader,obj.commander,obj.garrison,obj.location,
           ...arr(obj.aliases)].map(text).join(' ').toLowerCase()};
       rows.push(row);
       add(byId,id,row);
@@ -301,6 +342,23 @@
     const mismatch = paired && !link.idOnly && has(value) && row.name !== text(value);
     return {row,warning:mismatch ? (link.legacy && link.flagged ? '开局原称与人物名不同' : '名称与编号不符') : '',value:text(query)};
   }
+  // A legacy location may be historical wording and still have a valid explicit map binding.
+  // Only use verified, matching stable IDs and observations; moved/deleted/conflicting bindings stay visible as warnings.
+  function locationChoice(link) {
+    if(!link?.suggest||link.kind!=='region'||!link.place||link.owner.dispersed)return null;
+    const {owner,table,raw}=link, binding=owner.mapLocationBinding;
+    if(binding?.schema!==global.TMMapLocations?.schema||binding?.status!=='resolved'||!has(binding.regionId))return null;
+    const norm=v=>text(v).trim();
+    if(norm(owner.location)!==norm(binding.observedLocation) ||
+      link.place==='army'&&norm(owner.garrison)!==norm(binding.observedGarrison)) return null;
+    const ids=['regionId','mapRegionId',link.place==='army'?'garrisonRegionId':'locationId']
+      .map(k=>owner[k]).filter(has);
+    if(ids.some(id=>text(id)!==text(binding.regionId)))return null;
+    const rows=table.byId.get(text(binding.regionId));
+    if(rows?.length!==1)return null;
+    const row=rows[0];
+    return {row,value:text(row.id),originalText:text(raw),geographic:true};
+  }
   function unavailable(link, row) {
     const {table,storedId,ids,owner,key} = link;
     if (link.lock) return link.lock;
@@ -402,6 +460,7 @@
       return edits;
     }
     const row = selection == null ? null : validateRow(link,selection);
+    if(row && locationChoice(link)?.row===row)return [];
     if (link.legacy) {
       if (!row || link.lock) throw Error(link.lock || '开局身份不能留空。');
       // 同一选择保留赵构(穿越者赵玖)等旧称，不因“确认”而归一化。
@@ -819,6 +878,30 @@
     return null;
   }
 
+  // Actual appointments live on office records. A person's honorific is deliberately not evidence.
+  function appointments(sc,person,table=create(sc)) {
+    if(!person||typeof person!=='object')return [];
+    const hits=[];
+    function walk(nodes, path, caption, r) {
+      arr(nodes).forEach((node,i)=>{
+        if(!node||typeof node!=='object')return;
+        const p=path+'.'+i, trail=[caption,text(node.name)].filter(Boolean).join(' / '), root=path==='officeTree'?i:r;
+        arr(node.positions).forEach((post,j)=>{
+          if(!post||post.vacantByRule===true||arr(post.actualHolders).length)return;
+          const pos=p+'.positions.'+j, primary=table.describe(pos+'.holder'), extras=table.describe(pos+'.additionalHolders');
+          const holder=primary&&lookup(primary);
+          const found=holder?.row?.source===person&&!holder.warning;
+          const additional=extras&&listEntries(extras).some(o=>o.row?.source===person&&!o.warning);
+          if(!found&&!additional)return;
+          hits.push({m:3,r:root,section:0,t:1,path:pos+(found?'.holder':'.additionalHolders'),officeId:text(post.id),
+            name:text(post.name)||'未命名官职',department:trail,label:found?'任职者':'其他任职者'});
+        });
+        walk(node.subs,p+'.subs',trail,root);
+      });
+    }
+    walk(sc.officeTree,'officeTree','',0);
+    return hits;
+  }
   function rosterChecks(sc) {
     const result=global.TM.AuthoringAgent?.validateDraft?.(sc,'roster-refs')?.results?.['roster-refs'];
     if (!result || result.ok) return [];
@@ -895,5 +978,5 @@
     }
     return {checked,issues:extra.concat(issues),outside,roster:roster.length};
   }
-  global.TM.ScrollLinks = {officeIndex:sc=>catalog(sc,'office'),create, lookup, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
+  global.TM.ScrollLinks = {officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
 })(window);

@@ -15,7 +15,7 @@
     const sc=()=>state.scenario;
     const canSeed=M.canDraw(sc())&&!idx.cells.some(x=>M.shape.polygons(x.r).length)&&[...idx.factions.values()].some(f=>!f.why);
     const label=picked?slice.label+' · 已选 '+picked.length+' 处':selected?selected.slice.label+' / '+selected.label:slice?slice.label+' · '+slice.cells.length+' 州县':'全卷 · '+idx.cells.length+' 州县';
-    const activeCell=picked?idx.byId.get(picked[0])?.[0]:selected||idx.cells.find(c=>!c.why);
+    const activeCell=picked?idx.byId.get(picked[0])?.[0]:selected||slice?.cells.find(c=>!c.why)||(!slice&&idx.cells.find(c=>!c.why));
     const validFac=[...idx.factions.values()].find(f=>!f.why&&activeCell&&f.id!==activeCell.owner&&idx.realms.has(f.id))||
       [...idx.factions.values()].find(f=>!f.why&&activeCell&&f.id!==activeCell.owner);
     const shortName=c=>c.sameName?'#'+c.id:'「'+c.label+'」';
@@ -83,7 +83,9 @@
     function heading() {
       const manual=review&&picked&&phase==='review'&&mode==='local';
       return '<div class="atPanelHeading"><div><span class="gsAtKicker">'+(manual?icon('check')+' 批量核对':icon('fan')+' 舆图国师')+'</span>'+
-        '<small title="'+E(label)+'">'+E(label)+'</small></div>'+
+        '<small title="'+E(label)+'">'+E(label)+'</small>'+
+        (selected?'<span class="gsAtScopeId">州县编号 · '+E(selected.id)+'</span>':
+          slice&&!picked?'<span class="gsAtScopeId">'+E(slice.realm.label)+' · 省道编号 '+E(slice.id)+'</span>':'')+'</div>'+
         button('close',icon('close'),'atIcon','aria-label="关闭舆图国师"')+'</div>';
     }
     function feedback() {
@@ -101,6 +103,8 @@
         feedback()+
         '<div id="atTaskHelp" class="gsAtHelp">'+(picked?'限所选州县的归属和地形，写“所选州县”即可。未选地区不会被修改。':canSeed?'起始图仅铺设可改的示意轮廓，不还原史实疆界。':
           ctx.from?'已取用选中的界点。可写“向东微移”，共边同步校验。':
+          selected?'写“当前州县”即可指上方编号。也可点名其他州县；重名时用上级/地名或 #编号。':
+          slice?'示例使用本段州县；若明确写其他地名，也可以改别处。写多笔时用分号隔开。':
           '可连写多笔，用分号隔开。重名请用上级/地名或 #编号。')+'</div>'+
         '<label class="gsAtAuto"><input type="checkbox" id="atTaskAuto" '+(auto?'checked':'')+'><span>本次校验通过后自动应用</span></label>'+
         '<div class="atActions gsAtFoot">'+textButton('close','返回地图')+

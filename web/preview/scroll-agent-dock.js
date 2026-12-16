@@ -17,9 +17,16 @@
     function savedTheme() {
       try { return global.localStorage.getItem('tm_aa_theme'); } catch (_) { return null; }
     }
-    const reviewTray=guard.tray({root,sheet,host,panel:()=>panel,state,
+    const reviewTray=guard.tray({root,sheet,panel:()=>panel,state,
       belongs:()=>mounted()&&!stale()&&sheet.getAttribute('data-dock')==='open',
-      blocked:()=>updateSelection()});
+      blocked:()=>updateSelection(),repair:restoreHunk,reveal:path=>{
+        if(!mounted()||stale())return false;
+        const hadFocus=full;
+        if(hadFocus)setFocus(false,false);
+        const moved=onReveal(path);
+        if(!moved&&hadFocus)setFocus(true,false);
+        return moved;
+      }});
     const inside=event=>!!panel && (panel.contains(event.target) || shortcuts.some(x=>x.node.contains(event.target))) || reviewTray.owns(event);
     const mounted=()=>!!panel && panel.parentNode===host && !!root.querySelector('slot[name="full-agent"]');
     function restoreShortcuts() {
@@ -281,8 +288,8 @@
       }
       return issue;
     }
-    function restoreHunk() {
-      const ui=state(),old=restoreIndex;
+    function restoreHunk(expected=restoreIndex) {
+      const ui=state(),old=expected;
       const issue=updateSelection();
       if (!issue || issue.index==null || issue.index!==old || !ui._diffRejected.has(old)) return;
       // 过滤器可能隐藏目标；只操作原有选择按钮，不能代选同组其他字段。

@@ -59,15 +59,7 @@
     return registry.draft(sc,path,name);
   }
   function origin(sc,link) {
-    if (link.kind!=='person') return;
-    if (link.group.startsWith('factions.') && link.key==='leader') return link.owner;
-    const parent=link.group.startsWith('officeTree.')?at(sc,link.group.split('.positions.')[0]):null;
-    const has=x=>x!==undefined && x!==null && x!=='';
-    const subject=has(link.owner.factionId)||link.owner.faction||link.owner.factionName?link.owner:parent;
-    const id=subject?.factionId, name=subject?.faction||subject?.factionName;
-    if (!has(id) && !name) return;
-    const options=arr(sc.factions).filter(f=>f && (has(id)?String(f.id)===String(id):f.name===name));
-    if (options.length===1 && (!name || name===options[0].name)) return options[0];
+    return links.affinity(sc,link)?.item;
   }
   function giveFaction(view,base,faction) {
     const link=links.create(view).describe(base+'.faction');

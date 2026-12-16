@@ -123,6 +123,8 @@
       const b=e.target.closest('button');
       if (!b || !mounted()) return;
       if (b.matches('.hunk-tog,.ch-all,.grp-tog,.ch-flt')) {
+        const g=state()?._goal;
+        if(g && !b.matches('.ch-flt')) {g.partial=null;g.warning='';}
         setTimeout(()=>{if (mounted()) {mark();updateSelection();}},0);
       }
       if (b.matches('.reply-apply,#tm-aa-apply') && updateSelection()) {

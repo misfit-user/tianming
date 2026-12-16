@@ -184,14 +184,16 @@
       (offline&&x.overview?btn('adviserPreset:batch','多段…'):'')+
       (endpoint&&!linkExample?btn('adviserPreset:polish','润色此段'):'')+'</div>':'';
     return '<section class="gsAssign">'+
-      '<div class="gsTitle"><span class="gsSeal">师</span><div><h3>交给国师</h3><small>'+
-      (offline?'离线试玩 · 不联网，不用密钥。':agentMode?'交代要做的事，由国师查卷、起草、校验。':fieldMode?'仅改一段文字，先看前后对照。':'本机指令可直接预览。')+'</small></div></div>'+
+      '<div class="gsTitle"><span class="gsSeal">师</span><div><h3>'+(agentMode?'跨章交办':'修订本卷')+'</h3><small>'+
+      (offline?'选定一处原文，再告诉国师想怎么改。':agentMode?'交代要做的事，由国师查卷、起草、校验。':fieldMode?'仅改一段文字，先看前后对照。':'本机指令可直接预览。')+'</small></div></div>'+
       (x.folio?'':sample)+(x.native?btn('agentResume','整卷委托 · '+E(x.native),'right','gsReturnTo'):'')+
       '<div class="gsTarget"><b title="'+E(name)+'">'+E(name)+'</b>'+icon('right')+target+
         '<strong id="gsTaskScope" hidden></strong></div>'+
       '<div class="gsPrompt"><label class="gsLabel" for="instructions">'+(offline?'本机改文或选人':'对国师说')+'</label>'+
       '<textarea id="instructions" rows="4" aria-label="对国师说" maxlength="'+MAX_TEXT+'" enterkeyhint="send" placeholder="例如：'+E(example)+'">'+E(instruction)+'</textarea>'+
       '<div id="gsRun"></div></div>'+(x.folio?sample:'')+(sample?'':samples)+
+      '<div class="svRelated">'+btn('adviserTab:materials','整理材料','book','')+btn('adviserMap','修订舆图','map','')+
+      (!offline?btn('agent','会话与权限','fan',''):'')+'</div>'+
       '<details class="gsAdvanced"'+(x.advanced?' open':'')+'><summary>高级</summary>'+
       (offline?'<p>离线包不会联网。可用明确的改文、追加、选人指令，或按材料组稿。</p>'+(sample?samples:''):
         '<label class="gsModeChoice">交办范围<select id="gsMode">'+

@@ -518,7 +518,7 @@
   supportCss.rel='stylesheet';supportCss.href='scroll-support.css?v=r7-workflows';
   root.append(supportCss);
   const shanhai=document.createElement('link');
-  shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r8';root.append(shanhai);
+  shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r8b';root.append(shanhai);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -644,10 +644,12 @@
     const personList=folio&&registerView();
     $('#catalog').tabIndex=personList?-1:0;
     const folioIndexTitle=personList && m===4?'区划索引':personList && m===7?'编年索引':'卷内名册';
+    const quick=personList&&paths.length>=2&&paths.length<=4&&m!==4;
     $('#catalog').innerHTML = (personList?'<div class="flLoc">'+folioIndexTitle+' <span>/</span> '+E(shortName(sc()))+'</div>':'')+
       '<div class="listHeading"><h2>' + E(listTitle()) + '</h2>' +
       (group()[3] ? '<small id="rowCount"></small>' + (personList?btn('add',persons()?'新增人物':'新增条目','plus','inkBtn flListAdd'):mini('add', '新增条目', 'plus')) : '') + '</div>' +
-      (paths.length > 1 ? '<select id="bucket" aria-label="选择分组">' +
+      (quick?'<div class="svPicks" aria-label="分册">'+paths.map(([,name],ix)=>btn('subbook:'+ix,E(name),'','','aria-pressed="'+(ix===section)+'"')).join('')+'</div>':'')+
+      (paths.length > 1 ? '<select id="bucket" '+(quick?'class="svMirror" ':'')+'aria-label="选择分组">' +
         paths.map(([, n], i) => '<option value="' + i + '" ' + (i === section ? 'selected' : '') + '>' + E(n) + '</option>').join('') + '</select>' : '') +
       (group()[3] ? '<label class="finder">' + icon('search') +
         '<input id="search" type="search" autocomplete="off" placeholder="' + (persons() ? '姓名、表字、官职' : relational(listPath()) ? '双方或关系性质' : '查找条目') +
@@ -1263,7 +1265,7 @@
       'aria-label="返回'+E(previous.label)+'" title="返回'+E(previous.label)+'"') : btn('audit','字段对照','scroll');
     const fileLink=folio&&registerView()?'<div class="flFileTrail">'+btn('folioList','返回'+E(listTitle()),'back','flRosterBack')+
       '<span>'+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
-      (inRegister()?btn('recordMenu','条目操作','side','flFileTool'):'')+'</div>':
+      (inRegister()?'<div class="svFileActions">'+btn('showAI','请国师拟稿','fan','flFileTool')+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
       folio&&m===0&&!folioHome?'<div class="flFileTrail">'+btn('folioHome','回卷首','back','flRosterBack')+'<span>剧本总览 <i>/</i> '+E(title)+'</span></div>':'';
     $('#work').innerHTML = fileLink + content + '<div class="foot">' + returnButton +
       (inRegister() ? btn('recordMenu','条目操作','side') : btn('preview','试读','book')) +
@@ -2866,6 +2868,7 @@
     function begin(){
       adviserPage='full';openDesk('review');
       if(rehearsal&&!api._ui.running&&!api._ui.draft&&!api._ui._sessionSwitch)api.newConversation();
+      $('#toast').classList.remove('show');
       if(!agentDesk.mounted()||!agentDesk.fresh()||!api.beginGoal(spec,sameEndpoint))return toast('请核对会话和共审权限。计划尚未发出。','warn');
     }
     if(!rehearsal)return begin();
@@ -3533,6 +3536,14 @@
         if (!box || !item?.text) return;
         if (box.value.trim()) return toast('已保留当前要求。清空后可带回旧指令。');
         box.value=item.text;keepTask(item.text);updateTaskBar(true);box.focus();break;
+      }
+      case 'subbook': {
+        const chooser=$('#bucket');
+        if(chooser&&chooser.options[i]){
+          chooser.value=String(i);chooser.dispatchEvent(new Event('change',{bubbles:true}));
+          $('#catalog .svPicks [aria-pressed=true]')?.focus({preventScroll:true});
+        }
+        break;
       }
       case 'openProtagonist': {
         const person=protagonist(startSummary(sc()));

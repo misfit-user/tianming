@@ -135,3 +135,14 @@ html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot][da
  #tm-aa-panel .goalReading{font-size:13px;}
 }
 
+
+/* 海青案面只在工坊内生效，不覆盖用户选用的浅色模式。 */
+html[data-tm-scroll] #tm-scroll-editor[data-folio-counsel] #tm-aa-panel[slot]:not([data-theme=light]){
+  --bg:#112b2b;--bg2:#183835;--bg3:#234941;--bg4:#315950;--field:#0f2c2a;--bubble:#2b4e45;--code:#142829;
+  --line:#b5b17a38;--line2:#b7ad7858;--line3:#ceb878a8;--tx:#fbf6de;--tx2:#d4dfce;--tx3:#bdd1bf;
+  --tx4:#b1c7bb;--gold:#deb878;--gold-hi:#ffe1a6;--ok:#a4e5ba;--panel:var(--bg);
+}
+#tm-aa-panel .goalProgress{display:block;appearance:none;overflow:hidden;height:5px;width:100%;border:0;background:var(--line2);margin:0 0 8px;accent-color:var(--ok)}
+#tm-aa-panel .goalProgress::-webkit-progress-bar{background:var(--line2)}
+#tm-aa-panel .goalProgress::-webkit-progress-value{background:var(--ok)}
+#tm-aa-panel .goalProgress::-moz-progress-bar{background:var(--ok)}

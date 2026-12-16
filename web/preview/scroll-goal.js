@@ -49,7 +49,7 @@
    if(!demo) {
      const request=clean(root.querySelector('#goal-request').value),targets=[...root.querySelectorAll('[name="goal-target"]:checked')].map(x=>x.value).filter(k=>Object.hasOwn(criteria,k));
      if(!request||!targets.length)throw Error('请写下目标并选至少一项验收条件。');
-     return {kind:'custom',request:request+'\n验收项：'+targets.map(k=>criteria[k]).join('、')+'。先规划，不删除原稿；开局人选须征求作者意见。',targets,before:snapshot(sc)};
+     return {kind:'custom',request:request+'\n验收项：'+targets.map(k=>criteria[k]).join('、')+'。先规划，不删除原稿；开局人选须征求作者意见。若为空白卷且要建立人物，请把新增首领与所属势力、征求作者开局选择并绑定开局放在同一子任务中，再结束该步，以便通过启动校验。',targets,before:snapshot(sc)};
    }
    const d={kind:'founding'};
    for(const [k,label] of fields){

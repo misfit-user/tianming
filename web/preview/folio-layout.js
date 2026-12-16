@@ -99,6 +99,8 @@
      }
      if(checks.length&&state!=='goalPlan'){
        add('h4','草稿实测 · '+count+' / '+checks.length+' 项符合','goalReading');
+       const progress=add('progress','','goalProgress');
+       progress.setAttribute('aria-label','草稿已达成的验收项');progress.max=checks.length;progress.value=count;
        if(state==='goalMissing'||state==='goalBlocked')for (const c of checks)add('p',(c.ok?'✓  ':'待补 · ')+c.label,c.ok?'goalPass':'goalGap');
      }
      if(goal.problem)add('p',goal.problem,'goalGap');

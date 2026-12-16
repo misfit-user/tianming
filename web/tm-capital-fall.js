@@ -172,6 +172,7 @@
     }
     if (player && fate0 === 'captured') {
       player._captured = true; player._capturedBy = by;   // 被执：花名册、推演、社稷悬议既有消费
+      delete player._capturedBattleId;  // This is an independent non-battle custody origin.
       player._capturedLocation = by + '军中';
       fallInfo('captured');
       eb('君上蒙尘·为「' + by + '」所执·社稷存亡悬于一线');

@@ -651,7 +651,12 @@ var MilitarySystems = (function(global) {
   // 被俘只写 capturedBy 全无后果（勘察D静默杀漏洞①）。owner 铁律：终局=玩家角色被杀·
   // 有储君继统续玩（走 R1a 裁决器）；被俘=北狩特殊可玩态（不死不继承不终局·owner 裁定分叉①·
   // 摄政/监国兜政务为后续刀）。通用字段写(alive/capturedBy/军队士气冲击)保持原样·本岔口纯追加。
-  function _routePlayerCommanderFate(ch, outcome, winner, G) {
+  function _recordBattleCapture(ch, winner, G, battleId) {
+    ch.capturedBy = winner;
+    ch._battleCapture = { battleId: String(battleId || "").trim(), turn: G.turn || 0, by: String(winner || "").trim() };
+  }
+
+  function _routePlayerCommanderFate(ch, outcome, winner, G, battleId) {
     if (!ch || !ch.isPlayer) return false;
     if (outcome === 'killed' || outcome === 'dead') {
       ch.dead = true;
@@ -670,6 +675,7 @@ var MilitarySystems = (function(global) {
       ch._captured = true;
       ch._capturedBy = winner || '';
       ch._capturedTurn = (G && G.turn) || 0;
+      ch._capturedBattleId = String(battleId || "").trim();
       G._playerCaptive = { name: ch.name, by: winner || '', turn: (G && G.turn) || 0 }; // arch-ok: 北狩态全局信号·R1b 新子树(摄政/赎归后续刀读)
       if (typeof addEB === 'function') { try { addEB('国难', ch.name + '为' + (winner || '敌军') + '所俘·乘舆蒙尘，朝野震动', { credibility: 'high' }); } catch (_e2) {} }
       if (G && Array.isArray(G.currentIssues)) {
@@ -918,11 +924,11 @@ var MilitarySystems = (function(global) {
         commander._battleFate = outcome;
         commander._battleFateTurn = G.turn || 0;
         if (outcome === 'killed' || outcome === 'dead') commander.alive = false;
-        else if (outcome === 'captured') commander.capturedBy = winner;
+        else if (outcome === 'captured') _recordBattleCapture(commander, winner, G, result.battleId);
         else if (outcome === 'fled') commander._fledTurn = G.turn || 0;
         else if (outcome === 'surrendered') commander.surrenderedTo = winner;
         else if (outcome === 'injured') commander._battleInjured = true;
-        _routePlayerCommanderFate(commander, outcome, winner, G); // 鼎革R1b·玩家主将命运岔口(战殁→裁决器/被俘→北狩态)
+        _routePlayerCommanderFate(commander, outcome, winner, G, result.battleId); // 鼎革R1b·玩家主将命运岔口(战殁→裁决器/被俘→北狩态)
         army.commanderFate = outcome;
         if (outcome === 'killed' || outcome === 'dead' || outcome === 'captured' || outcome === 'surrendered' || outcome === 'fled') {
           army._commanderLost = true;
@@ -1026,10 +1032,10 @@ var MilitarySystems = (function(global) {
         ch._battleFate = outcome;
         ch._battleFateTurn = G.turn || 0;
         if (outcome === 'killed' || outcome === 'dead') ch.alive = false;
-        else if (outcome === 'captured') ch.capturedBy = winner;
+        else if (outcome === 'captured') _recordBattleCapture(ch, winner, G, result.battleId);
         else if (outcome === 'fled') ch._fledTurn = G.turn || 0;
         else if (outcome === 'surrendered') ch.surrenderedTo = winner;
-        _routePlayerCommanderFate(ch, outcome, winner, G); // 鼎革R1b·玩家主将命运岔口(顶层 commanderFate 路)
+        _routePlayerCommanderFate(ch, outcome, winner, G, result.battleId); // 鼎革R1b·玩家主将命运岔口(顶层 commanderFate 路)
         var fateArmy = null;
         if (attackerArmy && String(attackerArmy.commander || '') === fate.name) fateArmy = attackerArmy;
         else if (defenderArmy && String(defenderArmy.commander || '') === fate.name) fateArmy = defenderArmy;

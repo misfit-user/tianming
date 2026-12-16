@@ -182,11 +182,11 @@ for(const changes of [
 // Real battle provenance and the original formal release, not a manually cleared flag.
 {
   const {c,L,me,sender,offer,letter,plan}=world();
-  c.SettlementPipeline={register(){}};c.load('tm-military.js');c.load('tm-captive-court.js');
+  c.SettlementPipeline={register(){}};c.load('tm-military.js');c.load('tm-captive-court.js');c.load('tm-capital-fall.js');
   c.GM.facs=[{id:'fake-captor',name:'模拟执方'},{id:'fake-defender',name:'模拟本方'}];
-  const receiveCapture=id=>c.MilitarySystems.applyBattleResult({
+  const receiveCapture=(id,outcome='captured')=>c.MilitarySystems.applyBattleResult({
     battleId:id,winnerFactionId:'fake-captor',loserFactionId:'fake-defender',
-    commanderFate:{characterId:me.id,name:me.name,outcome:'captured'},
+    commanderFate:{characterId:me.id,name:me.name,outcome},
   },c.GM);
   assert(receiveCapture('fixture-capture').ok);
   assert.equal(me.capturedBy,'fake-captor');assert(me._captured);
@@ -195,18 +195,62 @@ for(const changes of [
   const release=c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'escape',by:'模拟执方',to:'城内'},{ch:me});
   assert(release.ok,release.why);assert.equal(me.capturedBy,'fake-captor','the official writer retained the distinct historical field');
   const past=me._captivityHistory.at(-1);
-  assert.equal(past.by,'模拟执方');assert.equal(past.fromTurn,1);assert.equal(past.toTurn,2);
+  assert.equal(past.by,'模拟执方');assert.equal(past.fromTurn,1);assert.equal(past.toTurn,2);assert.equal(past.battleId,'fixture-capture');
   assert(letter().localGreeting);assert(L.nearbyGreetings().some(x=>x.id===sender.id));
   past.fromTurn=2;assert(!offer());past.fromTurn=1;
   past.by='与旧记录无关';assert(!offer());past.by='模拟执方';
-  const ready=offer();assert(ready);
+  delete past.battleId;assert(!offer(),'legacy vague release without a battle identity is not guessed');
+  past.battleId='fixture-capture';
+  me._captivityHistory.push({...past});assert(!offer(),'two contradictory proofs for the same battle fail closed');me._captivityHistory.pop();
+  c.GM.turn++;
+  const city=c.TM.CapitalFall.applyOutcome(c.GM,{by:'模拟另方',regionName:'城内'},{fate:'captured'});
+  assert.equal(city.fate,'captured');assert(me._captured);assert(!offer());
+  const rescue=c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'rescue',by:'模拟另方',to:'城内'},{ch:me});
+  assert(rescue.ok,rescue.why);
+  assert.equal(me._captivityHistory.at(-1).fromTurn,null);
+  assert.equal(me._captivityHistory.at(-1).by,'模拟另方');
+  assert.equal(me._captivityHistory.at(-1).battleId,undefined,'independent city custody never receives an old battlefield ID');
+  assert.equal(me.capturedBy,'fake-captor');
+  const ready=offer();assert(ready,'a real second release can be newer than the corroborated military entry');
   assert(receiveCapture('fixture-capture-again').ok);
   assert(!L.replyLocalGreeting(ready,'warm'),'past release cannot mask a new capture');
   assert.equal(plan().messages.length,1);
   const again=c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'escape',by:'模拟执方',to:'城内'},{ch:me});
   assert(again.ok,again.why);
-  assert(L.replyLocalGreeting(offer(),'warm'),'the legitimate formally returned player can answer via the original writer');
+  c.GM.turn++;
+  assert(receiveCapture('fixture-later-survived','survived').ok);
+  assert.equal(me._battleFate,'survived');
+  assert.equal(me.capturedBy,'fake-captor','the next authentic battle does not erase the old annotation');
+  assert(L.nearbyGreetings().some(x=>x.id===sender.id));assert(offer());
+  const after=offer();
+  me.imprisoned=true;assert(!L.replyLocalGreeting(after,'warm'));delete me.imprisoned;
+  assert.equal(plan().messages.length,1);
+  assert(L.replyLocalGreeting(offer(),'warm'),'the legitimate formally returned player can answer after a later non-captive battle');
   assert.equal(plan().messages.filter(m=>m.kind==='response').length,1);
+}
+{
+  const {c,L,me,other,offer}=world();
+  c.initDataListeners=()=>{}; // No live browser document/event registry in this fixture.
+  c.SettlementPipeline={register(){}};c.load('tm-military.js');c.load('tm-captive-court.js');
+  c.GM.facs=[{id:'same-captor',name:'同执方'},{id:'defender',name:'本方'}];
+  const capture=battleId=>c.MilitarySystems.applyBattleResult({
+    battleId,winnerFactionId:'same-captor',loserFactionId:'defender',
+    commanderFate:{characterId:me.id,name:me.name,outcome:'captured'},
+  },c.GM);
+  assert(capture('first-conflict-fixture').ok);
+  assert(c.TM.CaptiveCourt.release(c.GM,{name:me.name,how:'escape',by:'同执方',to:'城内'},{ch:me}).ok);
+  const actualTick=c.GM.turn;assert(offer());
+  assert(c.TM.Player.possess(other.id).ok);
+  const prior=L.offerNearbyGreeting({id:me.id,name:me.name});assert(prior);
+  assert(capture('second-conflict-fixture').ok);assert.equal(c.GM.turn,actualTick);
+  assert.equal(me._captured,undefined,'old NPC military branch does not install a player custody flag');
+  assert.equal(me._battleCapture.battleId,'second-conflict-fixture');
+  assert(!L.nearbyGreetings().some(x=>x.id===me.id),'distinct same-day re-capture denied');
+  const before=JSON.stringify(c.GM);
+  assert(!L.offerNearbyGreeting({id:me.id,name:me.name}));assert(!L.startNearbyGreeting(prior));
+  assert.equal(JSON.stringify(c.GM),before);
+  assert(c.TM.Player.possess(me.id).ok);
+  assert(!offer(),'re-possessing a re-captured NPC cannot revive the old release');
 }
 // A suspended local worker is ordinary pending work, not an invented success.
 for(const terminal of ['answered','declined','undelivered','expired']){

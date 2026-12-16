@@ -221,12 +221,17 @@
     var to = String(opts.to || '').trim() || _courtSeat(G);
     var ransom = opts.ransom || _ransomOf(0), paidText = _ransomText(ransom);
     if (!Array.isArray(ch._captivityHistory)) ch._captivityHistory = [];
-    ch._captivityHistory.push({
+    var release = {
       by: captor, place: String(ch._capturedLocation || ''), how: how, ransom: ransom, ransomFrom: paidText ? (opts.from || 'guoku') : '',
       ransomTo: opts.paidTo || '', toTurn: turn,
       fromTurn: ch._capturedTurn != null ? ch._capturedTurn : (ch._capturedSince != null ? ch._capturedSince : null)
-    });
+    };
+    var battle = ch._battleCapture;
+    if (battle && typeof battle.battleId === 'string' && battle.battleId && battle.battleId === ch._capturedBattleId &&
+        battle.turn === release.fromTurn && battle.by && _sameCaptor(battle.by, captorRaw)) release.battleId = battle.battleId;
+    ch._captivityHistory.push(release);
     delete ch._captured; delete ch._capturedBy; delete ch._capturedLocation; delete ch._capturedTurn; delete ch._capturedSince;
+    delete ch._capturedBattleId;
     delete ch._captorSeen; delete ch._captorInferred;
     ch._releasedTurn = turn;
     if (CAPTIVE_TAG.test(String(ch.presenceState || ''))) ch.presenceState = 'present';

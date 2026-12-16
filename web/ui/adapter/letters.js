@@ -397,16 +397,19 @@ function greetingWorld(g=G()) {
 const stableGreetingKey=value=>typeof value==='string' ? value.trim() : '';
 const greetingNameKey=value=>typeof value==='string' ? value.normalize('NFKC').trim().replace(/\s+/gu,' ') : '';
 function formerGreetingCaptor(c,g) {
-  // Military retains capturedBy even after CaptiveCourt clears the live flags.
-  // Do not assume release: corroborate the most recent formal return and the
-  // exact recorded battle period (the captor can be stored as ID or name).
-  const last=Array.isArray(c._captivityHistory) && c._captivityHistory.at(-1);
-  const captor=stableGreetingKey(c.capturedBy),alias=w.TM?.PoliticalActions?.resolve?.('organization',captor,g);
-  return !!(last && captor && c._battleFate==='captured' && Number.isSafeInteger(c._battleFateTurn) &&
-    Number.isSafeInteger(c._releasedTurn) && c._battleFateTurn>=1 && c._battleFateTurn<=c._releasedTurn &&
-    c._releasedTurn<=g.turn && last.fromTurn===c._battleFateTurn && last.toTurn===c._releasedTurn &&
-    ['ransom','release','escape','rescue','captorGone'].includes(last.how) &&
-    (stableGreetingKey(last.by)===captor || (alias?.name && stableGreetingKey(last.by)===stableGreetingKey(alias.name))));
+  // Military retains capturedBy after return. Only the formal release of the
+  // same battle is proof; a turn and captor name alone can refer to two events.
+  const battle=c._battleCapture,history=c._captivityHistory,captor=stableGreetingKey(c.capturedBy);
+  if (!battle || !stableGreetingKey(battle.battleId) || battle.by!==captor ||
+      !Number.isSafeInteger(battle.turn) || battle.turn<1 || battle.turn>g.turn || c._capturedBattleId ||
+      !Array.isArray(history) || !Number.isSafeInteger(c._releasedTurn) || c._releasedTurn>g.turn ||
+      history.at(-1)?.toTurn!==c._releasedTurn) return false;
+  const matches=history.filter(entry=>entry?.battleId===battle.battleId),record=matches[0];
+  const alias=w.TM?.PoliticalActions?.resolve?.('organization',captor,g),name=stableGreetingKey(record?.by);
+  return matches.length===1 && record.fromTurn===battle.turn && Number.isSafeInteger(record.toTurn) &&
+    record.toTurn>=record.fromTurn && record.toTurn<=c._releasedTurn && !!name &&
+    (name===captor || name===stableGreetingKey(alias?.name)) &&
+    ['ransom','release','escape','rescue','captorGone'].includes(record.how);
 }
 function availableForGreeting(c,g,isCurrent=false) {
   if (!c) return false;

@@ -243,11 +243,12 @@ function documentReplyProof(row, g = G()) {
   const l = row.l;
   const plans = Array.isArray(g._npcPlans) ? g._npcPlans.filter(p => p?.id === l.npcPlanId) : [];
   const p = plans.find(p => p.version === 2 && p.type === 'private_correspondence' &&
-    p.task?.kind === 'document' && ['awaiting_response','awaiting_agreement','ready'].includes(p.status) && !p.localActivity);
+    p.task?.kind === 'document' && ['awaiting_response','awaiting_agreement','ready','awaiting_feedback'].includes(p.status) && !p.localActivity);
   if (!p) return null; // Legacy, official duty, and later phases retain their old path.
-  const agreement = p.status === 'awaiting_agreement', delivery = p.status === 'ready';
-  const recipient = agreement ? p.actorId : p.targetId, sender = agreement ? p.targetId : p.actorId;
-  const kind = delivery ? 'delivery' : agreement ? 'agreement' : 'request';
+  const agreement = p.status === 'awaiting_agreement', delivery = p.status === 'ready', feedback = p.status === 'awaiting_feedback';
+  const requesterTakingTurn = agreement || feedback;
+  const recipient = requesterTakingTurn ? p.actorId : p.targetId, sender = requesterTakingTurn ? p.targetId : p.actorId;
+  const kind = feedback ? 'feedback' : delivery ? 'delivery' : agreement ? 'agreement' : 'request';
   const denied = {kind,ready:false};
   const me = w.TM?.Player?.getCharacter?.(g);
   const activeIds = [g.playerCharacterId,g.playerInfo?.characterId].filter(id => id != null && id !== '');
@@ -267,18 +268,30 @@ function documentReplyProof(row, g = G()) {
   const messages = Array.isArray(p.messages) ? p.messages.filter(m => m?.id === l.id) : [];
   const m = messages[0];
   if (senders.length !== 1 || senders[0].alive === false || senders[0].dead ||
-      messages.length !== 1 || (!delivery && m.kind !== (agreement?'response':'request')) ||
+      messages.length !== 1 || (!delivery && m.kind !== (feedback?'delivery':agreement?'response':'request')) ||
       l._replyExpected !== (m.kind!=='agreement') ||
       m.sourceId !== p.id || m.status !== 'delivered' ||
       m.toId !== me.id || m.fromId !== sender || typeof m.content !== 'string' || m.content !== l.content ||
       !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
       m.sentTurn < 1 || m.deliveredTurn <= m.sentTurn || m.deliveredTurn > g.turn ||
       l.sentTurn !== m.sentTurn || l.deliveryTurn !== m.deliveredTurn ||
-      m.data?.revision !== p.revision || m.data?.termsVersion !== p.termsVersion ||
+      (!feedback && (m.data?.revision !== p.revision || m.data?.termsVersion !== p.termsVersion)) ||
       !Number.isSafeInteger(p.revision) || p.revision < 1 ||
       !Number.isSafeInteger(p.termsVersion) || p.termsVersion < 1) return denied;
   try {
     const task = JSON.stringify(p.task);
+    if (feedback) {
+      // The document inside the received actual envelope is the only thing
+      // this feedback certifies. No funding/appointment or report by itself.
+      const steps = Array.isArray(p.steps) ? p.steps : [], step = steps[0];
+      const refs = step?.operationRefs;
+      if (p.messages.at(-1)!==m || p.progress!==1 || steps.length!==1 || typeof step.id!=='string' || !step.id ||
+          step.turn!==m.sentTurn || step.kind!=='document' || JSON.stringify(step.requestedTask)!==task ||
+          !step.paid || Object.keys(step.paid).length || !Array.isArray(m.data?.operationRefs) || m.data.operationRefs.length ||
+          !Array.isArray(refs) || refs.length!==1 || refs[0]?.kind!=='npc_message' || refs[0]?.id!==m.id ||
+          !m.content.trim() || p.nextTurn!==m.deliveredTurn) return denied;
+      return {kind,ready:true,g,l,p,m,me,task,witness:JSON.stringify([step.id,step.turn,m.deliveredTurn])};
+    }
     if (delivery) {
       const witness = documentDelivery(p,m,received,task,g.turn);
       return witness ? {kind,ready:p.nextTurn<=g.turn,due:p.nextTurn,witness,g,l,p,m,me,task} : denied;
@@ -336,7 +349,7 @@ function documentDelivery(p, paper, knowledge, task, turn) {
   return JSON.stringify([request.id,response.id,response.content,r.response,r.dueTurn,r.terms,r.workTurns,
     response.sentTurn,response.deliveredTurn,agreed?.id,agreed?.sentTurn,agreed?.deliveredTurn]);
 }
-const documentField = kind => ({request:'documentRequest',agreement:'documentAgreement',delivery:'documentDelivery'})[kind];
+const documentField = kind => ({request:'documentRequest',agreement:'documentAgreement',delivery:'documentDelivery',feedback:'documentFeedback'})[kind];
 export function letter(id) {
   const row = byId(id);
   if (!row) return null;
@@ -431,6 +444,7 @@ export function planChoices(id) {
   if (checked && !checked.ready) return null;
   if (checked?.kind==='agreement') return [['','请选是否改约'],['accept','接受改约'],['reject','不接受改约']];
   if (checked?.kind==='delivery') return [['deliver','提交所写文书']];
+  if (checked?.kind==='feedback') return [['','请选择怎么回示'],['ack','仅确认收悉'],['satisfied','确有帮助'],['unsatisfied','还需改进']];
   const ledger = w.TM && w.TM.NPC && w.TM.NPC.ActionLedger;
   const plan = (g._npcPlans || []).find((p) => p && p.id === l.npcPlanId);
   const me = player(g);
@@ -629,6 +643,10 @@ export function send(opts) {
   if (check?.ready && check.kind==='agreement' && !['accept','reject'].includes(opts.planChoice)) {
     fn('toast')?.('请明确选择是否改约；尚未寄出。');
     return { ok: false, count: 0 };
+  }
+  if (check?.ready && check.kind==='feedback' && !['ack','satisfied','unsatisfied'].includes(opts.planChoice)) {
+    fn('toast')?.('请明确选择怎样回示；尚未寄出。');
+    return {ok:false,count:0};
   }
   if (check?.ready && check.kind==='delivery' &&
       (opts.planChoice!=='deliver' || typeof opts.content!=='string' || !opts.content.trim())) {

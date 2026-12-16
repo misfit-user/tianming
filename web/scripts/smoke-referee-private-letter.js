@@ -211,6 +211,47 @@ assert(agreedTicket);
 assert.equal(deliver(acceptedAgreement.id,'首卷书目按新约写妥。',agreedTicket).ok,true);
 assert.equal(p().steps.length,1);
 assert.equal(p().messages.at(-1).status,'in_transit');
+// The recorder is not the courier. Only the named actual receiver may
+// acknowledge the document, once its own original envelope has been delivered.
+const documentId=p().messages.at(-1).id;
+assert(c.TM.Player.possess(a.id).ok);
+assert.equal(letters.letter(documentId),null);
+c.GM.turn++;assert(ledger.advance(c.GM).ok);
+const receivedDocument=JSON.stringify(c.GM), chosenDocument=()=>letters.letter(documentId);
+const feedback=(ticket,planChoice='ack')=>letters.send({content:'此卷已经收到',targets:[b.name],
+  replyingTo:documentId,planChoice,documentReplyTicket:ticket});
+const chooseFeedback=()=>letters.offerDocumentReply(documentId,chosenDocument());
+assert.equal(chosenDocument().documentFeedback,'ready');
+assert.equal(JSON.stringify(letters.planChoices(documentId).map(o=>o[0])),'["","ack","satisfied","unsatisfied"]');
+for(const [label,disturb] of [
+ ['claimed material has no original step',()=>p().steps=[]],
+ ['mismatching original source operation',()=>p().steps[0].operationRefs[0].id='another-doc'],
+ ['original task identity changed',()=>p().steps[0].requestedTask.basis={sourceRefs:['another-doc']}],
+ ['false claim of a payment accompanying the paper',()=>p().steps[0].paid={money:5}],
+ ['fake extra proof on the delivered envelope',()=>p().messages.at(-1).data.operationRefs=[{kind:'another_operation'}]],
+ ['spoofed latest authorized paper',()=>p().knowledge[a.id].lastMessageId='another-doc'],
+]) {
+  c.GM=JSON.parse(receivedDocument);disturb();
+  const saved=JSON.stringify(c.GM);
+  assert.equal(chosenDocument().documentFeedback,'unverified',label);
+  assert.equal(chooseFeedback(),null,label);
+  assert.equal(feedback(null).ok,false,label);
+  assert.equal(JSON.stringify(c.GM),saved,label);
+}
+c.GM=JSON.parse(receivedDocument);
+const feedbackTicket=chooseFeedback();
+const opinionBefore=JSON.stringify(c.GM.chars.map(ch=>ch._eventOpinions||[]));
+assert.equal(feedback(feedbackTicket,'').ok,false,'leaving it blank never confirms receipt or rates the paper');
+assert.equal(JSON.stringify(c.GM),receivedDocument);
+assert.equal(feedback(feedbackTicket).ok,true);
+assert.equal(p().messages.at(-1).kind,'feedback');
+assert.equal(p().messages.at(-1).status,'in_transit');
+assert.equal(JSON.stringify(c.GM.chars.map(ch=>ch._eventOpinions||[])),opinionBefore,'ack is not satisfaction or dissatisfaction');
+c.GM=JSON.parse(JSON.stringify(c.GM));
+assert.equal(feedback(feedbackTicket).ok,false,'same acknowledgement cannot be issued again after restore');
+assert.equal(p().steps.length,1,'receiving it does not make, pay for, or send the document again');
+c.GM.turn++;assert(ledger.advance(c.GM).ok);
+assert.equal(p().status,'done','the existing receiver only closes after that confirmation arrives');
 async function screen() {
   c.GM=JSON.parse(snapshot);
   const events=new Map();
@@ -308,7 +349,20 @@ async function screen() {
   assert.equal(p().steps.length,1,'the original writer sends one actual composed document');
   assert.equal(p().messages.at(-1).content,'真实填写的文书草案。');
   await book.close();
+  c.GM=JSON.parse(receivedDocument);
+  await book.open(b.name);
+  assert.match(meta(),/原文书已送达 · 待本人回示/);
+  const received=nodes(root).find(n=>n.tag==='button.slip.go'&&n.children.includes('回示文书'));
+  assert(received);received.props.onclick();
+  sendButton().props.onclick();
+  assert.equal(p().status,'awaiting_feedback');
+  const picker=nodes(root).find(n=>n.tag==='picker'&&n.dataset.choices==='/ack/satisfied/unsatisfied');
+  assert(picker);picker.setValue('ack');
+  sendButton().props.onclick();
+  assert.equal(p().messages.at(-1).kind,'feedback');
+  assert.equal(p().messages.at(-1).status,'in_transit');
+  await book.close();
 }
-screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, actual screen initial reply, agreement and due authored document'),err=>{
+screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, actual screen reply, agreement, authored document and final private receipt'),err=>{
   console.error(err);process.exitCode=1;
 });

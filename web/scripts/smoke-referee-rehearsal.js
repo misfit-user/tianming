@@ -140,6 +140,39 @@ function appointmentPreflight(){
   c.GM={...g};assert.equal(check(g),'unverified');c.GM=g;
   g.nativeWorld={revokedAuthorityCharacters:[g.playerCharacterId]};pure('unverified');
 }
+async function draftPreparation(){
+  const a=world(),{c,R,B}=a;
+  let factories=0;
+  await grant(a,()=>{factories++;return ()=>{};});
+  const g=c.GM,marker='synthetic uninterpreted draft body';
+  const fields={'edict-pol':{value:marker},'xinglu-prv':{value:marker}};
+  c._$=id=>fields[id];
+  c.TMPhase8FormalBridge={getEdictDraftSnapshot:()=>({political:marker,xingluPub:marker})};
+  c._tmNewUiEdictBridge={exportForSave:()=>({'edict-eco':marker,'xinglu-pub':marker})};
+  c._tmNewUiLetterBridge={exportForSave:()=>({fixtureRecipient:marker})};
+  c._tmNewUiMemorialBridge={exportForSave:()=>({fixtureReply:marker})};
+  g._savedTyrantSelected=[{intent:marker}];
+  g._personDrafts={unrelatedViewer:{letters:{x:marker}}};
+  const before=JSON.stringify(g),blocked=B.request();
+  assert.equal(blocked.ready,false);assert.equal(blocked.ticket,undefined);
+  assert.deepEqual([...blocked.draftKinds],['order','conduct','letter','reply','activity']);
+  assert.doesNotMatch(JSON.stringify(blocked),/synthetic|fixtureRecipient|fixtureReply/);
+  assert.equal(JSON.stringify(g),before);assert.equal(factories,0);assert.equal(a.wire(),0);
+  delete c.TMPhase8FormalBridge;delete c._tmNewUiEdictBridge;delete c._tmNewUiLetterBridge;
+  delete c._tmNewUiMemorialBridge;delete g._savedTyrantSelected;delete fields['edict-pol'];delete fields['xinglu-prv'];
+  g._savedEdictDrafts={unexpectedOldForm:marker};
+  assert.deepEqual([...B.request().draftKinds],['other'],'unknown older draft blocks without a guessed channel');
+  delete g._savedEdictDrafts;
+  c._tmNewUiEdictBridge={exportForSave(){throw Error(marker);}};
+  const unknown=B.request();assert(!unknown.ready);assert.equal(unknown.draftKinds,undefined);
+  assert.doesNotMatch(unknown.reason,/synthetic/);
+  delete c._tmNewUiEdictBridge;
+  assert(B.request().ready,'after original editors are resolved, a new request can be confirmed');
+  assert.equal(factories,0);
+  g._memorialDrafts={fixtureReply:marker};B.retire();
+  assert.equal(B.request().draftKinds,undefined);
+  assert.equal(R.Turn.readiness(g,c.P,true).draftKinds,undefined,'unbranded/stale viewers get no draft types');
+}
 async function originalPort(){
   const a=world(),{c,R,B}=a;
   let factoryCalls=0;
@@ -214,6 +247,6 @@ async function stopAndSaveBoundary(){
   assert.equal(a.wire(),0);
 }
 (async()=>{
-  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await isolatedArchive();await cancelled();await ordinaryHandoffs();
+  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await draftPreparation();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await isolatedArchive();await cancelled();await ordinaryHandoffs();
   console.log('PASS isolated official rehearsal lease, original referee call and actual commit notification boundary without existing credentials');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

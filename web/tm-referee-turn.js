@@ -52,20 +52,38 @@
       if(el&&typeof el.value==='string')el.value=text;
     }
   }
-  function assertNoDrafts(g) {
-    let snapshot;
-    try{
-      snapshot=captureDrafts(g);
-    }catch(_){
-      throw message('REFEREE_OPEN_DRAFT','不能核定有无未提交草稿，本次裁判未执行');
-    }
+  const draftKinds=['order','conduct','letter','reply','activity','other'];
+  const legacyOrder=['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth'];
+  const legacyConduct=['xinglu','xinglu-pub','xinglu-prv'];
+  const formalOrder=['political','military','diplomatic','economic','other'];
+  function categories(g,snapshot){
+    const found=new Set();
     const present=x=>typeof x==='string'?!!x.trim():x!==null&&typeof x==='object'?Object.values(x).some(present):!!x;
-    const formal=snapshot.data._phase8FormalDrafts||{};
-    if(present(snapshot.fields)||present(snapshot.formalEditor)||present(g._savedTyrantSelected)||
-       draftPorts.some(([,k])=>present(snapshot.data[k]))||
-       ['edictDraft','edictDrafts','playerAction','memorialReplies','letterDraft'].some(k=>present(formal[k]))||
-       global.TyrantActivitySystem?.selectedActivities?.length)
-      throw message('REFEREE_OPEN_DRAFT','裁判试验不核办未提交诏书、行止、信件或批语；草稿保留');
+    function mixed(x,orders,conducts){
+      if(!present(x))return;
+      if(!x||typeof x!=='object'||Array.isArray(x)){found.add('other');return;}
+      for(const [k,value] of Object.entries(x))if(present(value))
+        found.add(orders.includes(k)?'order':conducts.includes(k)?'conduct':'other');
+    }
+    const data=snapshot.data,formal=data._phase8FormalDrafts||{};
+    mixed(snapshot.fields,legacyOrder,legacyConduct);
+    mixed(data._savedEdictDrafts,legacyOrder,legacyConduct);
+    mixed(snapshot.formalEditor,formalOrder,['xingluPub']);
+    if(present(formal.edictDraft)||present(formal.edictDrafts))found.add('order');
+    if(present(formal.playerAction))found.add('conduct');
+    if(present(data._savedLetterDrafts)||present(formal.letterDraft))found.add('letter');
+    if(present(data._memorialDrafts)||present(formal.memorialReplies))found.add('reply');
+    if(present(g._savedTyrantSelected)||global.TyrantActivitySystem?.selectedActivities?.length)found.add('activity');
+    return draftKinds.filter(k=>found.has(k));
+  }
+  function assertNoDrafts(g,includeKinds=false) {
+    let kinds;
+    try{kinds=categories(g,captureDrafts(g));}
+    catch(_){throw message('REFEREE_OPEN_DRAFT','不能核定有无未提交草稿，本次裁判未执行');}
+    if(!kinds.length)return;
+    const error=message('REFEREE_OPEN_DRAFT','裁判试验不核办未提交诏书、行止、信件或批语；草稿保留');
+    if(includeKinds)error.draftKinds=kinds;
+    throw error;
   }
   function current(ctx, settling) {
     const s = controls.get(ctx), txn = ctx && ctx.meta && ctx.meta.transaction;
@@ -89,12 +107,17 @@
         signal && (signal.aborted || typeof signal.addEventListener !== 'function'))
       return {ok:false,state:'blocked',reason:'该世界已有日钟、推演、后朝或无效取消信号，未发问'};
     try {
-      assertNoDrafts(g);
+      assertNoDrafts(g,offline===true);
       if(offline){
         if(TM.NPC?.Meetings?.pendingPlayerChoice?.())return {ok:false,state:'blocked',reason:'现场交流仍在等你作答。'};
         global.TM_SaveDB?.assertWritable();
       }
-    }catch(e){return {ok:false,state:'blocked',reason:offline&&e.code!=='REFEREE_OPEN_DRAFT'?'此窗口的存档架暂不可写。':e.message};}
+    }catch(e){
+      const result={ok:false,state:'blocked',reason:offline&&e.code!=='REFEREE_OPEN_DRAFT'?'此窗口的存档架暂不可写。':e.message};
+      // The category list belongs only to the live isolated viewpoint and is never an execution input.
+      if(offline===true&&e.draftKinds&&R.Rehearsal?.ownsView?.(g,p)===true)result.draftKinds=e.draftKinds;
+      return result;
+    }
     const live = R.Pending.playerSeat(g);
     if (!live) return {ok:false,state:'blocked',reason:'裁判尚不能核定当前在局角色'};
     return {ok:true};

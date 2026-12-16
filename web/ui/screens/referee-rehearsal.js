@@ -13,11 +13,29 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody){
     'no-proven-vacancy':'本位有原任命权，但未查到辖内适用的正式空缺。',
     'scope-and-vacancy':'已核到本位原任命权及辖内实缺；尚未核人选。'
   }[prep.appointment];
+  const draftHelp={
+    order:'令：仍有未提交的令稿，请回撰写页核对。',
+    conduct:'行：仍有未提交的行止，请回行止页核对。',
+    letter:'书：仍有未提交的书札，请回传书页核对。',
+    reply:'批：仍有未提交的批语，请回原来批阅处核对。',
+    activity:'活动：仍有未提交的选项，请在原活动入口核对。',
+    other:'另有不能归类的草稿，请核对原编辑处；不会替你清理。'
+  };
+  const toPrepare=prep.ready||!Array.isArray(prep.draftKinds)?[]:
+    [...new Set(prep.draftKinds)].filter(k=>Object.hasOwn(draftHelp,k));
   const body=h('div.referee-rehearsal',
     h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
     h('p','核对原案、回执和史记后才提交本回合；公开史不展示限知细账。不会改走普通推演。'),
     prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
       :h('p',prep.reason||'此时不能启动。'),
+    toPrepare.length?h('div.referee-draft-check',
+      h('p','只列需要核对的入口，不展示内容，不替你提交或清稿。'),
+      h('ul',toPrepare.map(k=>h('li',draftHelp[k]))),
+      h('button',{type:'button',onclick:()=>{
+        if(invalidated||confirmed||confirm.closing)return;
+        confirm.close('recheck');
+        openRehearsalTurn(game,refresh,openCustody);
+      }},'重新核对')):null,
     prep.custodyReview===true?h('div',
       h('p','有你可处置的到期原案暂不能复核。可先去「政 → 裁判接管待办」查看；这里不自动撤案或代办。'),
       typeof openCustody==='function'?h('button',{type:'button',onclick:()=>{

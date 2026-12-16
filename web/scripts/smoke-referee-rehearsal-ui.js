@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),esbuild=require('esbuild');
 function h(tag,props,...children){
-  if(typeof props!=='object'||props instanceof Array||props===null||props.tag){children.unshift(props);props={};}
+  if(typeof props!=='object'||Array.isArray(props)||props===null||props.tag){children.unshift(props);props={};}
   return{tag,props,children:children.flat(Infinity).filter(x=>x!=null),textContent:children.filter(x=>typeof x==='string').join('')};
 }
 function find(x,match){
@@ -58,10 +58,10 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve,appointment='no-proven-authority',custodyReview=false;
+  let visible=false,requests=0,advances=0,cancels=0,resolve,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
   const ticket={};
   const game={on,refereeTrial:{
-    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket,appointment,custodyReview};},
+    isWorld:()=>visible,request:()=>{requests++;return {ready,ticket,appointment,custodyReview,draftKinds};},
     advance(t){assert.equal(t,ticket);advances++;return new Promise(r=>{resolve=r;});},
     cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
@@ -82,6 +82,21 @@ async function transportAndSettings(){
   await oldView.opts.actions[0].onclick({close:oldView.close});
   custodyReview=false;
   assert.equal(advances,0,'a stale-view click never starts a transaction');
+  ready=false;draftKinds=['letter','conduct','letter','synthetic-not-a-field'];
+  open(game);
+  const blocked=sheets.at(-1),labels=find(blocked.opts.content,x=>x.tag==='li');
+  assert.deepEqual(labels.map(n=>n.textContent),['书：仍有未提交的书札，请回传书页核对。','行：仍有未提交的行止，请回行止页核对。']);
+  assert.equal(blocked.opts.actions.length,0);
+  const retry=find(blocked.opts.content,x=>x.tag==='button')[0];
+  assert.equal(retry.textContent,'重新核对');
+  ready=true;draftKinds=[];
+  retry.props.onclick();
+  const fresh=sheets.at(-1);
+  assert.equal(blocked.why,'recheck');
+  assert.equal(fresh.opts.actions.length,1,'recheck offers a new explicit confirmation only');
+  retry.props.onclick();assert.equal(sheets.at(-1),fresh);
+  assert.equal(advances,0);
+  fresh.close('dismiss');
   custodyReview=true;let shelf=0;
   open(game,()=>{},()=>{shelf++;});
   const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button')[0];

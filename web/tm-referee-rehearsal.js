@@ -96,6 +96,7 @@
     const live=R.Pending.playerSeat(s.g);
     return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
   }
+  const ownsView=(g,p)=>session?.g===g&&session?.p===p&&same(session);
   function cancelLaunch(token){
     const s=launchLeases.get(token);
     launchLeases.delete(token);
@@ -110,7 +111,7 @@
     if(!same(session))return {visible:true,ready:false,reason:'原预演资格已结束；不会代切普通推演。'};
     if(busy||session.pendingCommit)return {visible:true,ready:false,reason:'本回合仍在核账或等待存盘确认。'};
     const r=R.Turn.readiness(session.g,session.p,true);
-    return {visible:true,ready:r.ok,reason:r.reason||''};
+    return {visible:true,ready:r.ok,reason:r.reason||'',...(r.draftKinds?{draftKinds:r.draftKinds}:{})};
   }
   function request(){
     const st=state();
@@ -176,5 +177,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

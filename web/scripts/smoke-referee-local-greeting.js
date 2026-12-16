@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {dailyFixture}=require('./lib-npc-daily-fixture');
-function world() {
+function world(receive=true) {
   const c=dailyFixture();
   const original=c.add('initial','旧视角',{isPlayer:true});
   const sender=c.add('sender','邻里友人'),me=c.add('me','白身受书者'),other=c.add('other','旁人');
@@ -13,7 +13,8 @@ function world() {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
   const plan=()=>D.get(req.planId),msgId=plan().messages[0].id;
@@ -82,6 +83,54 @@ for(const choice of ['warm','brief','reject']) {
   }
   assert.equal(c.apiAttempts.length,0);
 }
+{
+  const {c,D,L,sender,me,other}=world(false);
+  const unknown=c.add('unknown','不认识',{publicIdentity:false});
+  const byRelation=c.add('neighbour','熟邻',{publicIdentity:false});
+  me.relations={'熟邻':{characterId:byRelation.id,known:true,_fromScenario:true}};
+  c.add('afar','在外地',{location:'别处'});
+  c.add('moving','在途中',{_travelTo:'别处'});
+  c.add('hidden','未公开行止',{privateLocation:true});
+  c.add('secret','私下人物',{publicIdentity:true,visibility:'private'});
+  c.add('duplicate-1','重名');c.add('duplicate-2','重名');
+  const readOnly=JSON.stringify(c.GM);
+  const offer=(id=sender.id)=>L.offerNearbyGreeting(L.nearbyGreetings().find(x=>x.id===id));
+  assert.deepEqual(Array.from(L.nearbyGreetings(),x=>x.id).sort(),['initial','neighbour','other','sender']);
+  assert(!offer(unknown.id));
+  assert.equal(JSON.stringify(c.GM),readOnly,'opening the actual list never initializes/writes the local ledger');
+  for(const change of [
+    ()=>{sender.location='别处';return()=>sender.location='城内';},
+    ()=>{sender._captured=true;return()=>delete sender._captured;},
+    ()=>{sender.name='另称';return()=>sender.name='邻里友人';},
+    ()=>{sender.private=true;return()=>delete sender.private;},
+    ()=>{c.GM._endTurnBusy=true;return()=>delete c.GM._endTurnBusy;},
+    ()=>{c.GM.turn++;return()=>c.GM.turn--;},
+    ()=>{const p=c.P;c.P={...p};return()=>{c.P=p;};},
+    ()=>{c.TM.Referee={Rehearsal:{partition:()=>true}};return()=>delete c.TM.Referee;},
+    ()=>{assert(c.TM.Player.possess(other.id).ok);return()=>assert(c.TM.Player.possess(me.id).ok);},
+  ]){
+    const ticket=offer();assert(ticket);
+    const restore=change(),before=JSON.stringify(c.GM);
+    assert(!L.startNearbyGreeting(ticket));
+    assert.equal(JSON.stringify(c.GM),before);
+    restore();
+  }
+  const ticket=offer(),double=offer();assert(ticket&&double);
+  assert(L.startNearbyGreeting(ticket),'real human local request');
+  assert(!L.startNearbyGreeting(ticket));assert(!L.startNearbyGreeting(double));
+  assert(!offer(),'real original cooldown after sending');
+  const plans=D.plans().filter(p=>p.actorId===me.id&&p.targetId===sender.id);
+  assert.equal(plans.length,1);
+  const p=plans[0],request=p.messages.find(m=>m.kind==='request'),response=p.messages.find(m=>m.kind==='response');
+  assert.equal(p.status,'done','actual LocalAI chooses and delivers a response without a model');
+  assert.equal(request.status,'delivered');assert.equal(response.status,'delivered');
+  assert.equal(response.fromId,sender.id);assert.equal(response.toId,me.id);
+  assert.equal(L.letter(response.id).from,sender.name);
+  assert.equal(c.GM.turn,1);
+  c.GM=JSON.parse(JSON.stringify(c.GM));
+  assert(!offer(),'round-trip cannot create another request within the original cooldown');
+  assert.equal(c.apiAttempts.length,0);
+}
 async function screen(){
   const {c,L,plan,sender,other,me}=world();
   const events=new Map();
@@ -109,6 +158,8 @@ async function screen(){
     game:{letters:L,select:{date:()=>({text:'今日'})},perspective:()=>({previewing:borrow}),on:(k,f)=>events.set(k,f)},
     profile:()=>({letters:t,desk:'案头',channels:[]})});
   const nodes=n=>n?.tag?[n,...n.children.flatMap(nodes)]:[];
+  const nearbyTab=()=>nodes(root).find(n=>n.tag.startsWith('button.lt-tab')&&n.children.includes('近处通问'));
+  const toOther=()=>nodes(root).find(n=>n.tag==='button.lt-li.bare'&&nodes(n).some(x=>x.tag==='b'&&x.children.includes(other.name)));
   const button=()=>nodes(root).find(n=>n.tag==='button.slip'&&n.children.includes('简短答复'));
   await page.open(sender.name);
   const old=button();assert(old,'actual new letter screen offers the authentic local choice');
@@ -128,6 +179,20 @@ async function screen(){
   fresh.props.onclick();fresh.props.onclick();
   assert.equal(plan().messages.filter(m=>m.kind==='response').length,1);
   assert.equal(plan().messages.find(m=>m.kind==='response').data.response,'brief');
+  assert.equal(c.apiAttempts.length,0);
+  L.setDraft(other.name,'别替我改自由信稿');
+  nearbyTab().props.onclick();
+  const stale=toOther();assert(stale);
+  events.get('game:advanced')();
+  stale.props.onclick();assert(!L.thread(other.name).length);
+  const refreshed=toOther();
+  borrow=true;events.get('view:changed')();
+  refreshed.props.onclick();assert(!L.thread(other.name).length);assert(!nearbyTab());
+  borrow=false;events.get('view:changed')();
+  nearbyTab().props.onclick();const start=toOther();assert(start);
+  start.props.onclick();start.props.onclick();
+  assert.equal(L.thread(other.name).length,1,'original local reply arrived in the actual letter screen');
+  assert.equal(L.draft(other.name),'别替我改自由信稿');
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }

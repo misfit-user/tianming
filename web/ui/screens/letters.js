@@ -47,6 +47,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   let intcAt = -1;                // 正摊着读的截获密函（第几件）
   let replyTo = null;             // 正在回的那封（id）
   let documentReplyTicket = null, replyPaint = 0;
+  let nearbyPaint = 0;
   let query = '';
   let roster = [];
   let keep = new Set();           // 这一趟进来时新到的：读过了也留在列表原处，不让列表跳
@@ -115,12 +116,29 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       item('inbox', '来函', fresh, true),
       item('transit', '在途', box.transit.length + box.trouble.length, box.trouble.length > 0),
       item('roster', '名册'),
+      !game.perspective?.()?.previewing && L.nearbyGreetings ? item('nearby', '近处通问') : null,
       item('intc', prof.letters.intercepted.slice(0, 2), got.length));
     tools.hidden = tab !== 'roster';
-    if (tab === 'roster') renderRoster();
+    const nearbyVersion=++nearbyPaint;
+    if (tab === 'nearby') renderNearby(nearbyVersion);
+    else if (tab === 'roster') renderRoster();
     else if (tab === 'inbox') renderInbox(box);
     else if (tab === 'transit') renderTransit(box);
     else renderIntc(got);
+  }
+  function renderNearby(generation) {
+    const valid = () => opened && !closing && tab==='nearby' && generation===nearbyPaint && !game.perspective?.()?.previewing;
+    const contacts = valid() ? L.nearbyGreetings?.() || [] : [];
+    replaceChildren(list, h('p.lt-none','只向同地可核的已知人物递固定问候，不动书札草稿，不用模型。'),
+      contacts.length ? contacts.map(c=>h('button.lt-li.bare',{type:'button',onclick:()=>{
+        if (!valid()) return;
+        const ticket=L.offerNearbyGreeting(c);
+        const ok=ticket && L.startNearbyGreeting(ticket);
+        if (!valid()) return;
+        toast(ok?'通问已提出，送达和答复照原往来。':'眼下不能再递此问候，请重新核对。');
+        refreshAll();
+      }},h('span.who',h('b',c.name)),h('span.ex','递一声问候')))
+      : h('p.lt-none','眼下无可通问之人。'));
   }
   // 一封信一行：像、谁、什么信、标记；第二行是信首几句或还要几日
   function letterRow(v, { line, tag, tagCls = '.fresh', cls = '' } = {}) {
@@ -634,6 +652,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     keep = new Set();
   }
   function clearDrawnLetter() {
+    nearbyPaint++;
     replaceChildren(flow);
     replaceChildren(quote);
     replaceChildren(list);
@@ -670,7 +689,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   });
   game.on('game:advanced', () => {
     if (cancelOpening(true)) { resetState(); clearDrawnLetter(); return; }
-    if (!documentReplyTicket) return;
+    if (!documentReplyTicket) { if (opened && !closing && tab==='nearby') refreshAll(); return; }
     if (mode === 'compose') L.setDraft(draftKey(),ta.value);
     clearReply();
     mode = current ? 'read' : 'idle';

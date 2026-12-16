@@ -319,26 +319,28 @@
       quota: { kind: quotaKind, limit: quotaKind === 'finite_total' ? max : null, used: quotaKind === 'finite_total' ? spent : null, remaining: remaining },
       facts: { matterRef: matter.ref, matterVersion: matter.version, materialRefs: checked, subjectId: matter.subjectId || '', checked: ['matter', 'materials', 'purpose_scope'], spentMoney: quotaKind === 'finite_total' ? spent : null, remainingMoney: remaining, quotaKind: quotaKind } };
   }
-  function dutyMatterOptions(ch) {
+  function dutyMatterOptions(ch,limit) {
     var out = [];
-    dutyRecords(root.GM).forEach(function (bucket) { bucket.rows.forEach(function (row) {
+    dutyRecords(root.GM).some(function (bucket) { return bucket.rows.some(function (row) {
       if (!row || !row.id || !dutyVisible(ch, { row: row, kind: bucket.kind }, { organizationId: row.organizationId })) return;
       var policy = row.transferPolicy || row.publicTransfer || {}, pending = row.requestedTransfer || row.transferRequest;
       if (row.allowPublicTransfer !== true && policy.allowMoney !== true && policy.allowPublicTransfer !== true && !pending) return;
       var ref = { kind: bucket.kind, id: key(row.id), version: finite(row.version || row.revision) ? Number(row.version || row.revision) : 1 };
       if (!out.some(function (x) { return x.id === ref.id && x.kind === ref.kind; })) out.push({ id: ref.id, kind: ref.kind, version: ref.version, title: row.title || row.name || row.subject || ref.id,
         purpose: row.purpose || row.description || '', organizationId: row.organizationId || row.factionId || '', fromAccount: row.fromAccount || row.sourceAccount || '', toAccount: row.toAccount || row.destinationAccount || '', amount: row.requestedAmount || row.amount || pending && pending.requestedAmount || '', sourceRefs: row.sourceRefs || row.materialRefs || row.materials || [], pendingPolicy: !!pending && !policy.allowMoney && !row.allowPublicTransfer });
+      return limit ? out.length >= limit : false;
     }); });
     return out.sort(function (a, b) { return order(a.id, b.id); });
   }
-  function dutyMaterialOptions(ch) {
+  function dutyMaterialOptions(ch,limit) {
     var out = [];
-    dutyRecords(root.GM).forEach(function (bucket) { bucket.rows.forEach(function (row) {
+    dutyRecords(root.GM).some(function (bucket) { return bucket.rows.some(function (row) {
       if (!row || !row.id || !dutyVisible(ch, { row: row, kind: bucket.kind }, { organizationId: row.organizationId || row.factionId })) return;
       var status = key(row.factStatus || row.status);
       if (!status || /^(claimed|alleged|rumor|unverified|planned|reported|unknown|draft|closed|cancelled)$/.test(status)) return;
       var ref = { kind: bucket.kind, id: key(row.id), version: finite(row.version || row.revision) ? Number(row.version || row.revision) : 1 };
       if (!out.some(function (x) { return x.kind === ref.kind && x.id === ref.id; })) out.push({ kind: ref.kind, id: ref.id, version: ref.version, title: row.title || row.name || row.subject || ref.id, organizationId: row.organizationId || row.factionId || '', subjectId: row.subjectId || row.objectId || row.beneficiaryId || '', fromAccount: row.fromAccount || row.sourceAccount || '', toAccount: row.toAccount || row.destinationAccount || '' });
+      return limit ? out.length >= limit : false;
     }); });
     return out.sort(function (a, b) { return order(a.id, b.id); });
   }
@@ -613,6 +615,73 @@
     if (!handler) return ledger().result('blocked', 'office_duty_handler_unavailable');
     return ledger().executeHuman(actor, action, { _npcLease: ledger().capture() }, handler);
   }
+  // Evidence preview for the player's existing route. No receipt, authorizing
+  // decision, chosen recipient or balance is written by this read.
+  function officeRequestPreparation() {
+    var g = root.GM, token = g?.playerCharacterId, D = TM.PoliticalActions;
+    if (!g || g.running !== true || g.busy || !D || typeof token !== 'string' || token !== key(token)) return 'unavailable';
+    var people = arr(g.chars).filter(function(c){return c && c.id === token;});
+    var ch = people.length === 1 ? people[0] : null;
+    if (!ch || !D.controlled(ch,g) || ch.alive === false || ch.dead || ch._captured || ch._missing || ch.missing ||
+        (TM.Player?.getCharacter && TM.Player.getCharacter(g) !== ch)) return 'unavailable';
+    function conflicted(row) {
+      var shown = row?.public === true || /^(public|open|published)$/.test(key(row?.visibility || row?.access));
+      return !!(shown && (row.private || row.secret || row.hidden || row._secret || row._private ||
+        /^(participants|private|secret|hidden)$/.test(key(row.visibility)) ||
+        /^(participants|private|secret|hidden)$/.test(key(row.access))));
+    }
+    var rows = dutyMatterOptions(ch,9);
+    if (!rows.length) return dutyMaterialOptions(ch,1).length ? 'no-matter' : 'no-material';
+    // Do not pick from or scan the whole book when there are many candidates.
+    if (rows.length > 8) return 'several-matters';
+    var terms = 0, proof = 0, ready = 0, ambiguous = false;
+    rows.forEach(function(m){
+      var hit = dutyRecord(m,g), row = hit?.row, ref = dutyRef(m);
+      if (!row || conflicted(row) || !ref || !Number.isSafeInteger(ref.version) || ref.version < 1 ||
+          !dutyVisible(ch,hit,{organizationId:m.organizationId})) return;
+      var requested = row.requestedTransfer?.requestedAmount ?? row.transferRequest?.requestedAmount ?? row.requestedAmount;
+      var from = key(row.fromAccount || row.sourceAccount), to = key(row.toAccount || row.destinationAccount);
+      var org = key(row.organizationId || row.factionId), subject = key(row.subjectId || row.objectId || row.beneficiaryId);
+      var purpose = key(row.purpose);
+      if (!org || !subject || !from || !to || from === to || !purpose || !Number.isSafeInteger(requested) || requested <= 0) return;
+      terms++;
+      var a = TM.PublicTreasury?.getAccountView?.({game:g,ref:from});
+      var b = TM.PublicTreasury?.getAccountView?.({game:g,ref:to});
+      if (!a?.exists || !b?.exists || a.factionId !== org || b.factionId !== org ||
+          !TM.PublicTreasury?.distinctPhysicalPair?.({game:g,from:from,to:to})) return;
+      var task = { kind:'public_transfer', organizationId:org, fromAccount:from, toAccount:to, purpose:purpose,
+        amounts:{money:requested}, dutyRequest:true, requestKind:'sourced-duty',
+        basis:{matterRef:ref,organizationId:org,subjectId:subject,sourceRefs:m.sourceRefs} };
+      var evidence = dutyEvidence(task,ch,{allowPendingPolicy:true});
+      if (!evidence.ok || evidence.checked.some(function(v){return conflicted(dutyRecord(v,g)?.row);})) return;
+      proof++;
+      var recipients = [];
+      dutyRecipients(task,ch.id).forEach(function(c){
+        var recipient = c.actor;
+        if (recipient._retired || recipient.retired || recipient._captured || recipient._imprisoned || recipient.imprisoned ||
+            recipient._missing || recipient.missing || recipient._fled || recipient._banished || recipient.banished ||
+            !evidence.checked.every(function(v){return dutyVisible(recipient,dutyRecord(v,g),task);})) return;
+        var matches = c.assignments.filter(function(s){
+          function unavailable(x){return x && (x.enabled===false || x.disabled===true || x.private===true ||
+            x.hidden===true || x.secret===true || /^(private|secret|hidden)$/.test(key(x.visibility)) || /^(abolished|closed)$/.test(key(x.status)));}
+          if (unavailable(s.pos) || unavailable(s.node) || unavailable(s.holder) ||
+              !TM.OfficeTenure?.isCurrentAppointment?.(g,s)) return false;
+          if (!evidence.matter.pendingPolicy) return true;
+          var choice = dutyDecisionScope(s,task), policy = choice?.policy;
+          return Number.isSafeInteger(policy?.maxMoney) && policy.maxMoney >= requested &&
+            (!Array.isArray(policy.accountRefs) || policy.accountRefs.indexOf(to) >= 0) &&
+            (!Array.isArray(policy.allowedSubjects) || policy.allowedSubjects.indexOf(subject) >= 0) &&
+            (!Array.isArray(policy.purposeKinds) || !policy.purposeKinds.length ||
+                 policy.purposeKinds.indexOf(key(row.kind || row.purposeKind)) >= 0);
+        });
+        if (matches.length) recipients.push(matches.length);
+      });
+      if (recipients.length === 1 && recipients[0] === 1) ready++;
+      else if (recipients.length) ambiguous = true;
+    });
+    return ready > 1 || ready && ambiguous ? 'several-matters' : ready === 1 ? 'check-ready' : ambiguous ? 'several-recipients'
+      : proof ? 'no-recipient' : terms ? 'unverified-material' : 'missing-terms';
+  }
   function renderDutyPanel() {
     var g = root.GM || {}, ch = arr(g.chars).find(function (c) { return player(c); }), hs = TM.OfficeHolderState, treasury = TM.PublicTreasury;
     if (!ch || !hs || !treasury) return '';
@@ -819,7 +888,8 @@
     return { ordinaryMode: 'local', localDue: localOnlyDue(ch), planningPending: pending.length, modelRequired: pending.length > 0, compatibilityPath: true };
   }
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
-    requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
+    officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

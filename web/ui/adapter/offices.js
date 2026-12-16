@@ -79,6 +79,10 @@ export function ownPublicTransferRequests() {
   return w.TM?.NPC?.ActionLedger?.playerOfficeRequestProgress?.() || null;
 }
 
+export function checkPublicTransferPreparation() {
+  return w.TM?.NPC?.LocalAI?.officeRequestPreparation?.() || 'unavailable';
+}
+
 // ---------- 任官参考 ----------
 // 照老图志 officeRecommendations（TM.OfficeFit.list）：按此人基础能力六成、五常四成，对官制树各职打适配分，取前三十。
 // 分数只作参考，不是任命资格或履职保证；每职附 pos（与官制册同形），任命仍走 candidates / appoint

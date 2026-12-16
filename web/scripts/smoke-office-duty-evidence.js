@@ -128,10 +128,10 @@ function request(c, actor, extra = {}, human = false) {
   const event=new Map(), elements=[];
   let previewing=false;
   Object.assign(c,{
-    h(tag,props){const node={tag,props,hidden:false,textContent:'',classList:{add(){},remove(){}},addEventListener(){}};elements.push(node);return node;},
+    h(tag,props,...children){const node={tag,props,children,hidden:false,textContent:'',classList:{add(){},remove(){}},addEventListener(){}};elements.push(node);return node;},
     replaceChildren(){}, qianzi(){return {setValue(){}};}, bus:{emit(){}}, num:n=>n,
   });
-  const O=loadUi('adapter/offices','COURTS,groups,departments,department,ownPublicTransferRequests');
+  const O=loadUi('adapter/offices','COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation');
   let reads=0;
   const raw=O.ownPublicTransferRequests;
   O.ownPublicTransferRequests=()=>{reads++;return raw();};
@@ -141,10 +141,14 @@ function request(c, actor, extra = {}, human = false) {
   const badge=elements.find(el=>el.props?.role==='status');
   assert(badge.hidden);
   view.show();assert.match(badge.textContent,/提出1件.*不代表准拨或实付/);
+  const prep=elements.find(el=>el.children?.includes('核对公库请示'));
+  const readiness=elements.filter(el=>el.props?.role==='status')[1];
+  prep.props.onclick();assert.match(readiness.textContent,/缺明确用途、两库、金额或所属/);
   assert.doesNotMatch(badge.textContent,/合成请示内容|玩家请示人|human-officer-request/);
   const readBefore=reads;previewing=true;event.get('view:changed')();
   assert.equal(reads,readBefore,'borrowed view does not even read the private receipt index');
   assert(badge.hidden);assert.equal(badge.textContent,'');
+  assert.equal(readiness.textContent,'');prep.props.onclick();assert.equal(readiness.textContent,'');
   previewing=false;event.get('view:changed')();assert(!badge.hidden);
   assert.doesNotMatch(badge.textContent,/已收回函/);
   for(let i=0;i<5&&!raw().accepted;i++)advance(c);
@@ -247,4 +251,43 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   c.GM.officeTree[0].publicTreasury.money.stock=60;
   assert.equal(status().paidReceipts,1,'a later physical balance is not asked to replay the original subtraction');
 }
-console.log('PASS office-duty-evidence: source, authority, receipt-only player views, delivered replies and physical payment trace, feedback/save');
+{
+  const c=world(), player=c.actor('p','无官本位申请者',{isPlayer:true});
+  c.GM.playerCharacterId=player.id;c.GM.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  const g=c.GM, inspect=c.TM.NPC.LocalAI.officeRequestPreparation;
+  const unchanged=(expected)=>{
+    const before=JSON.stringify(g);assert.equal(inspect(),expected);assert.equal(JSON.stringify(g),before);
+    assert.equal(g._npcPlans.length,0);assert.equal((g._publicTreasuryTransfers||[]).length,0);
+  };
+  const matters=g.memorials, docs=g.documents;
+  g.memorials=[];g.documents=[];unchanged('no-material');
+  g.documents=docs;unchanged('no-matter');g.memorials=matters;unchanged('missing-terms');
+  Object.assign(g.memorials[0],{requestedAmount:10,purpose:'合成核办用途',fromAccount:'source',toAccount:'dest'});
+  unchanged('check-ready');
+  const correct=JSON.stringify(g);
+  function resume(){Object.assign(g,JSON.parse(correct));}
+  const bad=[
+    ['missing-terms',()=>{g.memorials[0].private=true;}],
+    ['unverified-material',()=>{g.documents[0].secret=true;}],
+    ['unverified-material',()=>{g.documents[0].version++;}],
+    ['unverified-material',()=>{g.officeTree[1].publicTreasury.money=g.officeTree[0].publicTreasury.money;}],
+    ['unverified-material',()=>{g.publicTreasuryConfig.accounts[1].source.id='source';}],
+    ['unverified-material',()=>{g.publicTreasuryConfig.accounts[1].factionId='neighbor';}],
+    ['no-recipient',()=>{g.officeTree[0].positions[0].actualHolders[0].appointedTurn=g.turn+1;}],
+    ['no-recipient',()=>{g.officeTree[0].positions[0].treasuryBinding.accountRef='dest';}],
+    ['no-recipient',()=>{g.chars.find(x=>x.id==='b')._retired=true;}],
+    ['no-recipient',()=>{g.officeTree[0].positions[0].actualHolders[0].disabled=true;}],
+    ['no-recipient',()=>{const matter=g.memorials[0],pos=g.officeTree[0].positions[0];delete matter.transferPolicy;matter.allowPublicTransfer=false;
+      matter.requestedTransfer={resource:'money',requestedAmount:10};pos.publicTransferDecision={allowDecision:true,maxMoney:10,accountRefs:['other']};}],
+    ['several-recipients',()=>{const position=g.officeTree[0].positions[0],other=c.actor('c','同辖在任者',{officialTitle:'库吏副'});g.officeTree[0].positions.push({...position,id:'second-cashier',name:'库吏副',holderId:other.id,holder:other.name,actualHolders:[{characterId:other.id,name:other.name}]});}],
+    ['unavailable',()=>{g.chars.push({...g.chars.find(x=>x.id==='p')});}],
+  ];
+  for(const [expected,change] of bad){change();unchanged(expected);resume();}
+  let late=0;
+  for(let i=0;i<9;i++)g.memorials.push({...g.memorials[0],id:'other-material-'+i});
+  for(let i=0;i<1000;i++)g.memorials.push({get id(){late++;return 'late-matter-'+i;}});
+  assert.equal(inspect(),'several-matters');
+  assert.equal(late,0,'prep stops after finding enough visible possible matters, no repeated full render scan');
+}
+console.log('PASS office-duty-evidence: original source, player receipt views, delivered replies, physical payment trace and read-only preparation; feedback/save intact');

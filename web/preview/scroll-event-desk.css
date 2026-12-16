@@ -1,0 +1,111 @@
+/* Event desk. Matching stock and ink; continuous reading, separate from runtime status. */
+#sheet[data-tm-layout=desktop] #work:has(.evPage){
+  --ev-pad:clamp(14px,2.2vw,34px);
+  --ev-serif:var(--ed-serif,serif);
+  --ev-sans:var(--ed-sans,system-ui);
+  --ev-rule:var(--ed-rule,#cbb9a5);
+  --ev-hair:var(--ed-hair,#dbcebd);
+  --ev-ink:var(--ed-ink,#2a231f);
+  --ev-muted:var(--ed-muted,#68564a);
+  --ev-paper:var(--ed-paper,#f3ecdf);
+  --ev-page:var(--ed-page,#f8f1e5);
+  --ev-stock:var(--ed-layer,#eee3d3);
+  --ev-sign:var(--ed-sign,#84392d);
+  --ev-selection:var(--ed-picked,#efe0d5);
+}
+#sheet[data-tm-layout=desktop] #work .evHero.hero{
+  min-height:0;align-items:flex-start;gap:16px;padding:18px var(--ev-pad) 14px;
+  background:var(--ev-page);border-bottom:0;text-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #work .evHero .heroHead h2{
+  margin:4px 0 8px;color:var(--ev-ink);font:700 clamp(26px,2.47vw,39px)/1.22 var(--ev-serif);
+}
+#sheet[data-tm-layout=desktop] #work .evRubric{
+  color:var(--ev-sign);font:650 11px/1.4 var(--ev-sans);letter-spacing:.16em;text-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #work .evMeta{
+  min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;
+  color:var(--ev-muted);font:540 12px/1.5 var(--ev-sans);
+}
+#sheet[data-tm-layout=desktop] #work .evMeta>span{overflow-wrap:anywhere;text-shadow:none}
+#sheet[data-tm-layout=desktop] #work .evMeta>span+span{border-inline-start:1px solid var(--ev-rule);padding-inline-start:14px}
+#sheet[data-tm-layout=desktop] #work .evCounsel{
+  margin-top:4px;min-height:34px;display:inline-flex;align-items:center;gap:6px;flex:none;
+  padding:4px 9px;border:1px solid var(--ev-rule);border-radius:4px;background:transparent;
+  color:var(--ev-sign);font:610 12px/1.45 var(--ev-sans);
+}
+#sheet[data-tm-layout=desktop] #work .evCounsel:hover{background:var(--ev-selection);border-color:var(--ev-sign)}
+#sheet[data-tm-layout=desktop] #work .evCounsel svg{width:15px;height:15px;flex:none}
+#sheet[data-tm-layout=desktop] #work:has(.evPage) .tabStrip{
+  padding-inline:var(--ev-pad);background:var(--ev-page);
+}
+#sheet[data-tm-layout=desktop] #work:has(.evPage) .tabStrip .tabs{gap:16px}
+#sheet[data-tm-layout=desktop] #work:has(.evPage) .tabStrip .tabs button{
+  padding-inline:3px;min-height:41px;color:var(--ev-muted);
+}
+#sheet[data-tm-layout=desktop] #work:has(.evPage) .tabStrip .tabs button[aria-pressed=true]{
+  color:var(--ev-sign);font-weight:680;border-block-end-color:var(--ev-sign);
+}
+#sheet[data-tm-layout=desktop] #work .fieldsWrap.evPage{
+  padding:clamp(12px,1.65vh,20px) var(--ev-pad) 24px;background:var(--ev-stock);
+  container:evDesk / inline-size;
+}
+#sheet[data-tm-layout=desktop] #work .evSpread{
+  width:100%;max-width:970px;margin:0 auto;display:grid;align-items:start;
+  grid-template-columns:minmax(0,1fr) minmax(145px,30%);gap:clamp(13px,1.7vw,23px);
+}
+#sheet[data-tm-layout=desktop] #work .evPaper{
+  min-width:0;max-width:970px;margin:0 auto;width:100%;padding:clamp(14px,2.3vw,25px);
+  background:var(--ev-page);border:1px solid var(--ev-rule);border-radius:2px;box-shadow:0 3px 14px #4433230b;
+}
+#sheet[data-tm-layout=desktop] #work .evPaperHead{margin:0 0 15px}
+#sheet[data-tm-layout=desktop] #work :is(.evPaperHead,.evMargin) h3{
+  margin:0;color:var(--ev-ink);font:700 19px/1.35 var(--ev-serif);letter-spacing:.02em;
+}
+#sheet[data-tm-layout=desktop] #work .evPaperHead p{
+  color:var(--ev-muted);font:500 12px/1.6 var(--ev-sans);margin:5px 0 0;
+}
+#sheet[data-tm-layout=desktop] #work .fieldsWrap.evPage .evGrid.fields{
+  padding:0;background:none;gap:12px 14px;
+  grid-template-columns:repeat(6,minmax(0,1fr));max-width:none;margin:0;
+}
+#sheet[data-tm-layout=desktop] #work .evGrid>.field:is(.w1,.w2){grid-column:span 2}
+#sheet[data-tm-layout=desktop] #work .evGrid>.field.w3{grid-column:1/-1}
+#sheet[data-tm-layout=desktop] #work .evPaper textarea{
+  min-height:5.5em;height:clamp(85px,12vh,120px);max-height:58vh;resize:vertical;
+}
+#sheet[data-tm-layout=desktop] #work .evSpread .evPaper textarea{
+  min-height:9em;height:clamp(150px,22vh,250px);font-size:17px;line-height:1.8;
+}
+#sheet[data-tm-layout=desktop] #work .evSecondary{border-top:1px solid var(--ev-hair);margin-top:20px;padding-top:16px}
+#sheet[data-tm-layout=desktop] #work .evDetails{margin-top:17px;border-top:1px solid var(--ev-hair)}
+#sheet[data-tm-layout=desktop] #work .evDetails summary{
+  min-height:37px;padding:7px 0 5px;cursor:pointer;list-style:none;color:var(--ev-sign);
+  font:620 13px/1.6 var(--ev-sans);display:flex;align-items:center;gap:7px;
+}
+#sheet[data-tm-layout=desktop] #work .evDetails summary::-webkit-details-marker{display:none}
+#sheet[data-tm-layout=desktop] #work .evDetails summary::before{content:'›';font-size:16px;line-height:1;transition:transform .15s ease}
+#sheet[data-tm-layout=desktop] #work .evDetails[open] summary::before{transform:rotate(90deg)}
+#sheet[data-tm-layout=desktop] #work .evDetails .evGrid{margin-top:8px}
+#sheet[data-tm-layout=desktop] #work .evMargin{min-width:0;border-block-start:2px solid var(--ev-sign);padding:10px 2px}
+#sheet[data-tm-layout=desktop] #work .evMargin h3{font-size:16px}
+#sheet[data-tm-layout=desktop] #work .evMargin dl{margin:5px 0 0}
+#sheet[data-tm-layout=desktop] #work .evFact{padding:8px 0;border-bottom:1px solid var(--ev-rule)}
+#sheet[data-tm-layout=desktop] #work .evFact dt{font:610 11px/1.35 var(--ev-sans);color:var(--ev-muted);letter-spacing:.055em}
+#sheet[data-tm-layout=desktop] #work .evFact dd{margin:3px 0 0;font:570 13px/1.51 var(--ev-sans);color:var(--ev-ink);overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #work .evMarginLinks{display:flex;align-items:flex-start;flex-direction:column;gap:3px;margin-top:6px}
+#sheet[data-tm-layout=desktop] #work .evMargin .evTextButton{
+  padding:0 4px 0 0;min-height:29px;max-width:100%;display:flex;align-items:center;gap:4px;border:0;background:none;text-align:start;
+  color:var(--ev-sign);font:620 12px/1.45 var(--ev-sans);
+}
+#sheet[data-tm-layout=desktop] #work .evMargin .evTextButton:hover{text-decoration:underline;text-underline-offset:3px}
+#sheet[data-tm-layout=desktop] #work .evMargin .evTextButton svg{width:12px;height:12px;flex:none}
+@container evDesk (max-width:453px){
+  #sheet[data-tm-layout=desktop] #work .evSpread{grid-template-columns:minmax(0,1fr)}
+  #sheet[data-tm-layout=desktop] #work .evMargin dl{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
+  #sheet[data-tm-layout=desktop] #work .evMarginLinks{flex-direction:row;flex-wrap:wrap;gap:10px}
+}
+@container evDesk (max-width:370px){
+  #sheet[data-tm-layout=desktop] #work .evGrid>.field:is(.w1,.w2){grid-column:span 3}
+}
+@media (prefers-reduced-motion:reduce){#sheet[data-tm-layout=desktop] #work .evDetails summary::before{transition:none}}

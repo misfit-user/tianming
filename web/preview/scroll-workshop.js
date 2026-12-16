@@ -775,6 +775,9 @@
   const checkExportCSS=document.createElement('link');
   checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r18-desktop-review';
   root.append(checkExportCSS);
+  const eventCSS=document.createElement('link');
+  eventCSS.rel='stylesheet';eventCSS.href='scroll-event-desk.css?v=event-desk-1';
+  root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
@@ -1544,8 +1547,9 @@
   function tabStrip(g,title) {
     if (!group()[3]) return '<div class="tabs single">'+btn('showList',E(title),'down','focused')+'</div>';
     const wide=g.some(([name])=>name.length>4);
+    const eventNames=eventDeskActive()?['事件正文','触发与结果','涉及人物与势力']:null;
     return '<div class="tabStrip'+(wide?' longTitles':'')+'"><div class="tabs" role="group" aria-label="条目分栏">'+g.map(([n],i)=>
-      btn('tab:'+i,E(n),'',i===t?'focused':'','aria-pressed="'+(t===i)+'"')).join('')+
+      btn('tab:'+i,E(eventNames?.[i]||n),'',i===t?'focused':'','aria-pressed="'+(t===i)+'"')).join('')+
       '</div>'+btn('tabIndex',(t+1)+' / '+g.length,'down','tabIndex',
         'aria-haspopup="dialog" aria-label="全部分栏，当前第 '+(t+1)+' 栏，共 '+g.length+' 栏" title="查看全部分栏"')+'</div>';
   }
@@ -1669,6 +1673,106 @@
     const el=$('#work .r10Text');el._source=raw;el._original=raw;
     requestAnimationFrame(()=>setWriterHeight(el));
   }
+  // 事件仍指向单一原始条目；界面重排字段，不投影、不创建平行副本。
+  function eventDeskActive() {
+    return m===7 && /^events(?:\.|$)/.test(listPath()||'') && records()[r] &&
+      typeof records()[r]==='object' && !Array.isArray(records()[r]);
+  }
+  function eventSummary(x) {
+    const read=(key)=>scalar(x[key]).trim();
+    const pick=key=>locale.enumLabel(base()+'.'+key,x[key])||read(key);
+    const shorten=v=>v.length>94?v.slice(0,93)+'…':v;
+    const category=pick('category'),type=pick('type');
+    const timing=read('trigger') || (Number.isSafeInteger(x.triggerTurn)&&x.triggerTurn>=0?'第 '+x.triggerTurn+' 回合':'');
+    const reference=(...keys)=>{
+      const names=new Map();
+      for(const key of keys){
+        const link=viewTable?.describe(base()+'.'+key);
+        if(link?.multi){
+          for(const row of links.listEntries(link)){
+            const text=scalar(row.row?.title)||scalar(row.raw);
+            if(text&&!locale.machineKey(text))names.set(text,!!row.warning || !!names.get(text));
+          }
+        }else{
+          const raw=read(key);
+          if(raw&&!locale.machineKey(raw))names.set(raw,!!names.get(raw));
+        }
+      }
+      const show=[...names.keys()].slice(0,3);
+      return show.join('、')+(names.size>3?' 等 '+names.size+' 项':'')+(show.some(name=>names.get(name))?' · 有待核对':'');
+    };
+    return {type:[...new Set([category,type].filter(Boolean))].join(' · '),importance:pick('importance'),
+      cue:shorten(timing)||'未写条件',result:shorten(read('effect'))||'未写结果',
+      people:shorten(reference('linkedChars','actors'))||'未登记可显示的姓名',
+      factions:shorten(reference('linkedFactions'))||'未登记可显示的势力'};
+  }
+  function eventFacts() {
+    const z=eventSummary(entry());
+    const described=[
+      ['cue','何时发生',z.cue],['result','后续结果',z.result],
+      ['people','涉及人物',z.people],['factions','涉及势力',z.factions]
+    ];
+    return described.map(([key,label,text])=>'<div class="evFact"><dt>'+label+'</dt><dd data-event-fact="'+key+'">'+E(text)+'</dd></div>').join('');
+  }
+  function eventHero() {
+    const z=eventSummary(entry()), isStart=entry().isOpeningEvent===true;
+    const permits=window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify;
+    return '<header class="hero jrRecord evHero"><div class="heroTxt"><span class="evRubric">事件案头</span>'+
+      '<div class="heroHead"><h2>'+E(fullName())+'</h2></div>'+
+      '<div class="evMeta"><span data-event-fact="type">'+E(z.type||'类别未填')+'</span>'+
+      '<span data-event-fact="importance"'+(!z.importance?' hidden':'')+'>重要程度 · '+E(z.importance)+'</span>'+
+      '<span data-event-fact="start"'+(!isStart?' hidden':'')+'>开局事件</span></div></div>'+
+      (permits?btn('eventCounsel','请国师核对','fan','evCounsel','aria-haspopup="dialog" title="只读核对本条及卷内引用，不自动发送"'):'')+
+      '</header>';
+  }
+  function eventFields(items) {
+    const stem=base()+'.';
+    const selected=keys=>items.flatMap((row,i)=>keys.includes(row[0].slice(stem.length))?[i]:[]);
+    const groupItems=(indices,labels={})=>indices.map(i=>{
+      const spec=items[i], after=labels[spec[0].slice(stem.length)];
+      return fieldHTML(after?[spec[0],after,...spec.slice(2)]:spec,indices.length,i);
+    }).join('');
+    const fieldsBlock=(list,labels)=>'<div class="fields evGrid">'+groupItems(list,labels)+'</div>';
+    const disclosure=(label,list)=>list.length?'<details class="evDetails"><summary>'+label+'</summary>'+fieldsBlock(list)+'</details>':'';
+    const labels={description:'正文',desc:'正文',trigger:'触发条件原文',effect:'结果原文'};
+    const heading=(label,help)=>'<header class="evPaperHead"><h3>'+label+'</h3>'+(help?'<p>'+help+'</p>':'')+'</header>';
+    const article=content=>'<article class="evPaper">'+content+'</article>';
+    const other=list=>items.map((_,i)=>i).filter(i=>!list.includes(i));
+    if(t===0) {
+      const story=selected(['description','desc']);
+      return '<div class="evSpread">'+article(heading('写下发生了什么','点正文就能修改，离开该栏记入草稿，可撤销。')+
+          fieldsBlock(story,labels)+disclosure('编辑题名、类别与轻重',other(story)))+
+        '<aside class="evMargin" aria-label="这件事的线索"><h3>这件事的线索</h3><dl>'+eventFacts()+'</dl>'+
+        '<div class="evMarginLinks">'+btn('tab:1','改触发与结果','right','evTextButton')+
+        btn('tab:2','改涉及人物与势力','right','evTextButton')+'</div></aside></div>';
+    }
+    if(t===1) {
+      const cause=selected(['trigger','effect']), timing=selected(['triggerTurn']).filter(i=>!cause.includes(i)), voice=selected(['narrative','aiHint']);
+      const active=[...cause,...timing,...voice];
+      return article(heading('触发与结果','条件和结果按卷内原文修改。这里不会运行事件或验证条件。')+
+        fieldsBlock([...timing,...cause],labels)+(voice.length?'<section class="evSecondary">'+heading('叙事与推演提示','')+fieldsBlock(voice)+'</section>':'')+
+        disclosure('查看史实、触发状态及开局标记',other(active)));
+    }
+    const refs=selected(['linkedChars','linkedFactions','actors']);
+    return article(heading('涉及人物与势力','从当前案卷选取。变更先核对名单，确认后才写入；仅去掉关联，不会删掉人物或势力。')+
+      fieldsBlock(refs)+disclosure('地区、后续事件及其他精确引用',other(refs)));
+  }
+  function refreshEventMeta() {
+    if(!eventDeskActive())return;
+    const values=eventSummary(entry());
+    Object.assign(values,{type:values.type||'类别未填',importance:values.importance?'重要程度 · '+values.importance:'',
+      start:entry().isOpeningEvent===true?'开局事件':''});
+    for(const n of $$('#work [data-event-fact]')){
+      const value=values[n.dataset.eventFact]||'';
+      n.textContent=value;n.hidden=!value;
+    }
+  }
+  // 字段检索、审校定位和返回焦点保持可达，即使用户尚未展开低频设置。
+  function revealEventField(node){
+    const details=node?.closest('#work details.evDetails');
+    if(details)details.open=true;
+    return node;
+  }
   function renderWork() {
     const write=writingSpec();
     if(write)return renderManuscript(write);
@@ -1688,8 +1792,10 @@
       return fieldHTML(item,items.length,index);
     };
     const blank = group()[3] && (!records()[r] || typeof records()[r] !== 'object');
+    const eventDesk=!!eventDeskActive();
     const cues = folio?folioPartCue(title):'';
-    const content = blank ? blankPage() : hero() +
+    const eventBody=eventDesk?eventHero()+tabStrip(g,title)+'<div class="fieldsWrap evPage">'+eventFields(items)+'</div>':null;
+    const content = blank ? blankPage() : eventBody || hero() +
       tabStrip(g,title) + cues +
       '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + officeToolbar() + ruleToolbar() + groupTools(items) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
         '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') + (persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? folioFields(items,openingChoice) :
@@ -1706,7 +1812,7 @@
     const fileLink=folio&&registerView()?'<div class="flFileTrail">'+(previous?btn('returnEntry','返回'+E(previous.label),'back','jrTrailBack'):
       btn('folioList','回到'+E(listTitle()),'back','flRosterBack'))+
       '<span>'+E(group()[0])+' <i>/</i> '+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
-      (inRegister()?'<div class="svFileActions">'+btn('handoffHere','交办此处','fan','flFileTool','title="带当前条目或选中的字段给国师，先不发送"')+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
+      (inRegister()?'<div class="svFileActions">'+(eventDesk?'':btn('handoffHere','交办此处','fan','flFileTool','title="带当前条目或选中的字段给国师，先不发送"'))+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
       folio&&m===0&&!folioHome?'<div class="flFileTrail">'+(previous?.check?
         btn('returnEntry','重新校验','back','jrTrailBack'):btn('folioHome','回卷首','back','flRosterBack'))+'<span>剧本总览 <i>/</i> '+E(title)+'</span></div>':'';
     $('#work').innerHTML = fileLink + content + '<div class="foot">' + returnButton +
@@ -1768,7 +1874,7 @@
     if(scroll)scroll.scrollTop=v.scroll||0;
     if ($('.tabs')) $('.tabs').scrollLeft = v.tab||0;
     const target = v.path ? nodeFor(v.path) : v.action && $$('[data-act]').find(n=>n.dataset.act === v.action && n.offsetWidth);
-    if (!modal.open && target) (target.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling||target).focus({preventScroll:true});
+    if (!modal.open && target) revealEventField(target.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling||target).focus({preventScroll:true});
   }
   function render(v) {
     const cover=$('#r14DocketCover'), closed=docketClosed();
@@ -1858,6 +1964,7 @@
         }
       }
     }
+    refreshEventMeta();
     const old = $('#work .hero');
     // 不能在普通输入框失焦时替换正在被按下的“查找”按钮。
     if (old && old.querySelector('h2')) {
@@ -3060,7 +3167,7 @@
     const p = hit.path || hit.plan?.path;
     if (p) t = Math.max(0,groups().findIndex(([,rows]) => rows.some(([k]) => p === k)));
     render();
-    const field=p && nodeFor(p);
+    const field=p && revealEventField(nodeFor(p));
     const node = field?.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling || field || $('#work');
     node.focus({preventScroll:true}); node.scrollIntoView({block:'nearest'});
   }
@@ -4130,6 +4237,13 @@
     if(cmd==='refPost'||cmd==='refPosts')return dossierPosts(cmd==='refPost'?i:undefined);
     if(cmd==='editManuscript') {
       if(!modal.open&&writingSpec()) $('#work .r10Text')?.focus();
+      return;
+    }
+    if(cmd==='eventCounsel') {
+      if(!modal.open&&eventDeskActive()&&window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify)
+        return openHandoff(base(),{label:'事件 · '+fullName(),
+          description:'对照本条的记述、触发与结果及其直接引用，区分卷内原文、史实疑点与推演设定。不触发事件。',
+          canPropose:false});
       return;
     }
     if(cmd==='manuscriptCounsel') {

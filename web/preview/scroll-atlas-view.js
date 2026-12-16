@@ -19,8 +19,38 @@
     水乡:['#bcb6be','wave'],绿洲:['#c8b39c','grass'],盆地:['#d1ad8b','hill'],寒地:['#bcb1ad','peak'],
     湿地:['#b5a6ad','wave'],岛屿:['#c5acaa','wave'],水域:['#a9a7b1','wave']
   });
-  const washes=['#ddc59c','#efe4cc','#e3cca9','#e9d6b3','#d5b894','#e8d9bf','#ddc9b5','#d4bcab'];
-  const ownershipKey=id=>washes[keyHash(id)%washes.length];
+  // Use official game ink assignment on the same registered topology. For
+  // editor-only drawings, keep the same tier convention without inventing a
+  // geographic reference. The source colours/ownership IDs are never edited.
+  const chartTones=['#d6b25e','#c46f58','#5f88a8','#71a07f','#a690b6','#b27c50','#66728c','#a9a255','#a8566b','#4f8b8c','#c6a27e','#93695f','#9cb47a','#7568a0','#d99a6c','#7f9a86'];
+  const darkInk='#3b3025',softPaper=[239,220,178];
+  const ownershipKey=(color,key=color)=>{
+    const value=typeof color==='string'&&/^#(?:[0-9a-f]{6}|[0-9a-f]{3})$/i.test(color)?(color.length===4?'#'+color.slice(1).split('').map(c=>c+c).join(''):color):null;
+    return value?mix(value,softPaper,.22):chartTones[keyHash(key)%chartTones.length];
+  };
+  function paintOf(index,topology,items,byIndex,memo) {
+    if(!TM.ScrollAtlasInk||items.length>12000||index.realms.size>128) return null;
+    const realms=[...index.realms.values()],no=new Map(realms.map((realm,i)=>[realm.key,i]));
+    const slot=new Map(items.map(({cell},i)=>[cell.i,i])),seen=new Set(),pairs=[];
+    const realmList=realms.map(({key,label,color})=>({id:key,name:label,color,area:0}));
+    const regions=[],realmByRegion=new Int16Array(items.length);
+    for(let i=0;i<items.length;i++){
+      const it=items[i],c=it.cell,j=no.get(c.owner);
+      realmList[j].area+=it.area;realmByRegion[i]=c.owner==='unowned'?-1:j;
+      regions.push({circuit:c.slice.id||c.id,name:c.label});
+    }
+    if(topology)for(let k=0;k<topology.count;k++){
+      const a=slot.get(topology.lhs[k]),b=slot.get(topology.rhs[k]);
+      if(a==null||b==null||a===b)continue;
+      const left=byIndex.get(topology.lhs[k]).cell,right=byIndex.get(topology.rhs[k]).cell;
+      if(left.owner===right.owner&&left.slice===right.slice)continue;
+      const lo=Math.min(a,b),hi=Math.max(a,b),key=lo*16384+hi;
+      if(!seen.has(key)){seen.add(key);pairs.push([lo,hi]);}
+    }
+    const paint=TM.ScrollAtlasInk.politicsOf({regions,realmList,realmByRegion,pairs,memo});
+    return {realms:new Map(realms.map(({key},i)=>[key,key==='unowned'?'#a99e83':paint.realmColors[i]])),
+      circuits:new Map(items.map(({cell},i)=>[cell.slice.key,paint.circuits[paint.circuitOf[i]]?.color]))};
+  }
   // Sparse engraved terrain signs. They follow the scenario's own terrain;
   // no invented rivers or historical road courses.
   const relief={
@@ -238,6 +268,8 @@
     let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,lastHit=-1;
     let width=0,height=0,dpr=1,scale=1,base=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
+    let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastMap=null,artWatched=false,layered=false;
+    const cloth=TM.ScrollAtlasRelief;
     const toMap=(x,y)=>[(x-tx)/scale,(y-ty)/scale];
     const toScreen=p=>[p[0]*scale+tx,p[1]*scale+ty];
     const minZoom=()=>Math.max(1e-5,base*.65);
@@ -410,6 +442,11 @@
         lastMesh.set(idx.map,{topology,lines,references,slots:oldSlots,
           owners:items.map(it=>it.cell.owner),circuits:items.map(it=>it.cell.slice.id)});
       }
+      if(lastMap!==idx.map){
+        lastMap=idx.map;artwork=cloth?.frame(idx.map);
+        if(artwork&&!artWatched){artWatched=true;cloth.ready().then(()=>schedule());}
+      }
+      if(!paint||!shade)shade=paintOf(idx,topology,items,byIndex,memo);
       worldBounds=bounds(idx.cells);
       canvas.dataset.features=String(items.length);
     }
@@ -421,25 +458,30 @@
       if(scene.roads)focusCells=focusCells.concat(scene.roads.map(r=>idx.byId.get(r.to)?.[0]).filter(Boolean));
       nodes=scene.boundary&&scene.selected ? (byIndex.get(scene.selected.i)?.polys||[]).flatMap(p=>p.flatMap(r=>r.slice(0,S.size(r)))) : [];
       if(resetPoint) {chosen=null;target=null;visibleNodes=[];}
-      const palette=paperTone,light=[236,224,203];
       for(const it of items) {
         const c=it.cell;
         it.active=scene.roads?focusCells.includes(c):(!scene.realm||scene.realm.key===c.owner) && (!scene.slice||scene.slice.key===c.slice.key);
-        const owned=ownershipKey(c.color),shade=(keyHash(c.slice.key)%18)/100;
+        const royal=shade?.realms.get(c.owner)||chartTones[keyHash(c.owner)%chartTones.length];
+        const provincial=shade?.circuits.get(c.slice.key)||royal;
         const selected=scene.selected===c;
-        it.ink=selected?'#e5b991':it.active?
-          mix(owned,palette,scene.level===0?.44:.26+shade):mix(owned,light,.88);
+        const owned=scene.level===0?royal:provincial;
         const kind=TM.ScrollAtlasModel.terrainLabel(c.r.terrain);
         const physicalStyle=Object.hasOwn(physical,kind)?physical[kind]:null;
         it.relief=physicalStyle?.[1];
+        it.ink=selected?'#e5b080':mix(owned,softPaper,scene.level===2?.46:.13);
+        it.fallback=selected?'#dfab82':mix(owned,softPaper,it.active?(scene.level===2?.69:.25):.79);
+        it.weighted=it.active?(scene.level===0?.68:scene.level===1?.58:.13):(scene.level===2?.05:.17);
+        if(c.owner==='unowned')it.weighted*=.38;
         if(scene.layer==='terrain'){
           const tone=physicalStyle?.[0]||'#bfb49a';
-          it.ink=mix(tone,it.active?palette:light,it.active?.08:.56);
+          it.ink=mix(tone,softPaper,.04);it.fallback=mix(tone,softPaper,it.active?.04:.58);
+          it.weighted=it.active?.36:.10;
           if(scene.litTerrain&&(kind||'未登记')!==scene.litTerrain){
-            it.ink=mix(tone,palette,.89);it.active=false;
-          }else if(scene.litTerrain&&it.active)it.ink=mix(tone,[88,51,47],.20);
+            it.fallback=mix(tone,softPaper,.92);it.weighted=.07;it.active=false;
+          }else if(scene.litTerrain&&it.active){it.ink=mix(tone,[88,51,47],.20);it.weighted=.67;}
         }
-        if(scene.layer==='roads'&&!scene.roads) it.ink=mix(owned,palette,it.active?.63:.88);
+        if(scene.layer==='roads'&&!scene.roads){it.fallback=mix(owned,softPaper,it.active?.68:.87);it.weighted=it.active?.13:.08;}
+        if(selected)it.weighted=.35;
       }
       resize();
       if(refit||firstFit) fit();else schedule();
@@ -510,34 +552,31 @@
           continue;
         }
         const label=group.label||'未命名';
-        const f=selected?18:clamp(Math.round(9+Math.pow(pixels,.223)),level?12:12,level===0?(width<540?18:25):level===1?19:16);
+        const f=selected?17:clamp(Math.round(8+Math.pow(pixels,.25)),level?11:14,level===0?(width<540?20:29):level===1?20:15);
         g.font=(level===0?'700 ':'600 ')+f+'px "Noto Serif CJK SC","Songti SC","SimSun",serif';
+        // Same reading hierarchy as the game: larger horizontal polity names,
+        // then province names, then compact named seats. The editor's one
+        // cinnabar tab is only for the unambiguously selected record.
         const land=level===2&&scene.layer==='terrain'?TM.ScrollAtlasModel.terrainLabel(group.group.r.terrain):'';
         const max=Math.max(5,Math.floor((width-45)/f)),chars=Array.from(label);
         const sub=land&&label.length+land.length+2<=max&&(selected||pixels>5500)?' · '+land:'';
         const text=(chars.length>max?chars.slice(0,max-1).join('')+'…':label)+sub;
-        const vertical=!selected&&level===0&&scene.layer==='land'&&chars.length>=2&&chars.length<=6&&pixels>(width<540?3950:7600);
-        const step=f+1,w=vertical?f*.60+5:g.measureText(text).width/2+5,h=vertical?(step*chars.length)/2+5:f*.64+4;
-        const [px,py]=[x,y];
-        if(!selected && (px<w+1||px>width-w-1||py<h||py>height-h||w*2>Math.max(48,Math.sqrt(pixels)*2.85))) continue;
+        const [px,py]=[x,y],w=g.measureText(text).width/2+(selected?9:6),h=f*.62+(selected?4:2);
+        if(!selected && (px<w+1||px>width-w-1||py<h||py>height-h||w*2>Math.max(50,Math.sqrt(pixels)*2.8))) continue;
         const rect=[px-w,py-h,px+w,py+h];
-        if(!selected&&rect[1]<40&&rect[2]>width-34)continue;
         if(!selected&&occupied.some(b=>rect[2]>b[0]&&rect[0]<b[2]&&rect[3]>b[1]&&rect[1]<b[3])) continue;
         occupied.push(rect);
-        if(selected||vertical){
-          const left=px-w+1,top=py-h+1;
-          g.fillStyle=selected?'#9d3b29':'#f8ead0f5';g.fillRect(left,top,2*w-2,2*h-2);
-          g.strokeStyle=selected?'#6d2d21':'#95634d';g.lineWidth=1;g.strokeRect(left,top,2*w-2,2*h-2);
-          if(vertical){
-            g.strokeStyle='#8e634b8c';g.lineWidth=.55;g.strokeRect(left+2.5,top+2.5,2*w-7,2*h-7);
-            g.fillStyle='#50372d';
-            for(const [i,char] of chars.entries())g.fillText(char,px,py+(i-(chars.length-1)/2)*step);
-          }else {g.fillStyle='#fff1da';g.fillText(text,px,py);}
+        if(selected){
+          const left=px-w,top=py-h;
+          g.fillStyle='#873323';g.fillRect(left,top,2*w,2*h);
+          g.strokeStyle='#ffeecc';g.lineWidth=.8;g.strokeRect(left+.4,top+.4,2*w-.8,2*h-.8);
+          g.fillStyle='#fff0d2';g.fillText(text,px,py);
         }else{
-          g.lineWidth=level===0?3.5:2.7;g.strokeStyle='#f3e6cbe0';g.strokeText(text,px,py);
-          g.fillStyle=level===0?'#42332b':'#352c29';g.fillText(text,px,py);
-          if(level===2&&scene.layer!=='roads'&&pixels>4500){
-            g.strokeStyle='#754f3e';g.lineWidth=.85;g.strokeRect(px-2,py+h-1,4,4);
+          g.lineWidth=level===0?4:level===1?3:2.3;g.strokeStyle='#fff0cff0';g.strokeText(text,px,py);
+          g.fillStyle=darkInk;g.fillText(text,px,py);
+          if(level===2&&scene.layer!=='roads'&&pixels>3900){
+            g.fillStyle='#4b372b';g.fillRect(px-1.7,py+h+.7,3.4,3.4);
+            g.strokeStyle='#f9e7b7e8';g.lineWidth=.8;g.strokeRect(px-1.7,py+h+.7,3.4,3.4);
           }
         }
         coords.set(group.group,{rect,cell:group.items[0].cell});
@@ -550,7 +589,7 @@
           const [x,y]=toScreen(row.center),w=g.measureText(row.name).width/2+5,h=8,q=[x-w,y-h,x+w,y+h];
           if(x<w+11||x>width-w-11||y<h+10||y>height-h-10||occupied.some(b=>q[2]>b[0]&&q[0]<b[2]&&q[3]>b[1]&&q[1]<b[3]))continue;
           occupied.push(q);
-          g.strokeStyle='#f2e8d0e5';g.lineWidth=3;g.strokeText(row.name,x,y);g.fillStyle='#58525b';g.fillText(row.name,x,y);
+          g.strokeStyle=layered?'#e6e0c7dc':'#f2e8d0e5';g.lineWidth=3;g.strokeText(row.name,x,y);g.fillStyle=layered?'#254d5d':'#58525b';g.fillText(row.name,x,y);
         }
       }
       g.restore();
@@ -580,8 +619,8 @@
       for(const [i,row] of water.rivers.entries()){
         if(!extentHits(row.box,extent))continue;
         const wt=i<5?1.60:1.03;
-        stroke(row.path,'#f6eaccc0',wt+1.3);
-        stroke(row.path,i<5?'#524957b0':'#6158669c',wt);
+        stroke(row.path,layered?'#e6e4c5ac':'#f6eaccc0',wt+1.1);
+        stroke(row.path,layered?(i<5?'#284d60c5':'#355a6bb0'):(i<5?'#524957b0':'#6158669c'),wt);
       }
     }
     function drawRelief(visible){
@@ -674,18 +713,36 @@
       const ink=draft?.lines||visibleBorders(lines,items,b,scale),trace=it=>draft?.paths.get(it.cell.i)||it.path;
       canvas.dataset.detail=draft?'overview':'exact';
       canvas.dataset.displayed=draft?draft.retained+'/'+draft.total:'original';
-      drawSeas(b);
-      stroke(ink.coast,'#59473919',4.7);
+      layered=Boolean(cloth?.draw(g,artwork));
+      if(canvas.dataset.relief!==(layered?'real':'paper'))canvas.dataset.relief=layered?'real':'paper';
+      if(!layered)drawSeas(b);
+      stroke(ink.coast,'#4d342026',3.6);
       for(const it of visible) {
-        g.fillStyle=it.ink;g.fill(trace(it),'evenodd');
-        if(scene.level<2 && topology) stroke(trace(it),it.ink,.79);
+        const p=trace(it);
+        g.fillStyle=layered?it.ink:it.fallback;
+        g.globalAlpha=layered?it.weighted:1;
+        g.fill(p,'evenodd');
+        // Avoid the opaque hairline used for seam correction on paper when
+        // geographic relief is visible beneath translucent ownership fills.
+        if(!layered&&scene.level<2&&topology)stroke(p,it.fallback,.81);
       }
-      drawRelief(visible);drawRivers(b);
-      if(scene.level===2||!topology)for(const it of visible)stroke(trace(it),it.active?'#674b3b99':'#8f78604e',it.active?.78:.53);
-      if(scene.level>0) stroke(ink.circuit,'#705341be',scene.level===2?1.11:1.30);
-      stroke(ink.coast,'#65483ecd',1.10);
+      g.globalAlpha=1;
+      if(!layered)drawRelief(visible);
+      drawRivers(b);
+      if(scene.level===2||!topology)for(const it of visible)
+        stroke(trace(it),it.active?'#553d2a94':'#664f3d58',it.active?.91:.54);
+      if(scene.level>0) {
+        stroke(ink.circuit,'#f9e9c1a1',scene.level===2?2.1:2.9);
+        stroke(ink.circuit,'#68503bcb',scene.level===2?1.02:1.38);
+      }
+      stroke(ink.coast,'#fff0c99e',1.78);
+      stroke(ink.coast,'#654d38cd',.92);
       if(scene.litTerrain)stroke(ink.realm,'#684c425d',1.02);
-      else {stroke(ink.realm,'#f7e7c3b0',2.75);stroke(ink.realm,'#543729ed',1.38);}
+      else {
+        if(scene.level<2)stroke(ink.realm,'#553b2250',scene.level===0?7:5);
+        stroke(ink.realm,'#ffeac9bc',2.85);
+        stroke(ink.realm,'#4d3223f4',scene.level===0?1.56:1.29);
+      }
       for(const it of visible) {
         const c=it.cell;
         if((scene.level===0&&hover?.owner===c.owner)||(scene.level===1&&hover?.slice===c.slice)||(scene.level===2&&hover===c)) {
@@ -781,11 +838,12 @@
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
       set,zoom,fit:()=>fit(),clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
+      realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{auto=false;tx+=x;ty+=y;limit();schedule();},
       dispose:()=>{disposed=true;events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
         activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
-        index=scene=topology=lines=chosen=target=hover=gesture=null;
+        index=scene=topology=lines=chosen=target=hover=gesture=lastMap=artwork=shade=null;memo.realm.clear();memo.circuit.clear();
         canvas.width=1;canvas.height=1;}
     };
   }

@@ -774,6 +774,7 @@
   const checkExportCSS=document.createElement('link');
   checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r18-desktop-review';
   root.append(checkExportCSS);
+  const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -817,6 +818,11 @@
 
   function renderBar() {
     const title=docketClosed()?'案卷库':docketTitle(), status=summary();
+    const draft=docketClosed()?null:sc();
+    const map=draft?.map?.regions?.length?draft.map:draft?.mapData;
+    const mapDoor=map&&window.TM.ScrollAtlasRelief?.frame(map)?
+      btn('map','<span class="atDoorArt" aria-hidden="true"></span>舆图','','r10Mode atDoor','aria-label="舆图：直接进入本卷地图" title="点击地图进入"'):
+      btn('map','舆图','map','r10Mode');
     const selected='<b>'+E(title)+'</b>'+icon('down')+'<small class="stateCompact">'+E(status)+'</small>';
     const mode=(act,name,ic,current)=>btn(act,name,ic,'r10Mode'+(current?' current':''),current?'aria-current="page"':'');
     $('#bar').innerHTML='<div class="r10Titlebar"><div class="brand"><span class="seal" aria-hidden="true">天命</span><h1>剧本工坊</h1></div>'+
@@ -831,7 +837,7 @@
       btn('find','检索','search','cmd','title="查找字段 · Ctrl+K"')+
       '</div><div class="r10CmdSet modes">'+
       mode('ch:0','写作','brush',!!writingSpec())+mode('folioEdit:0','卷设','book',!writingSpec()&&m===0)+
-      mode('map','舆图','map',false)+mode('preview','试读','scroll',false)+
+      mapDoor+mode('preview','试读','scroll',false)+
       btn('check','校验','inspect','cmd')+btn('export','导出','out','cmd')+'<i></i>'+
       btn('showAI','国师','fan','cmd r10Guoshi','aria-label="打开国师工作台" aria-expanded="'+folioDesk+'"')+'</div></div>';
     syncSidebar();

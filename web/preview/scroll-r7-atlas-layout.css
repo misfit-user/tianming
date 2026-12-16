@@ -1,0 +1,174 @@
+/* Restore the documented R7 desktop map composition, not its old logic.
+   This owns map chrome, ruler layout and available viewport only. The
+   renderer, basemap, fills, borders, place names and scenario data are untouched. */
+@media (min-width:1051px) {
+  #sheet #atlasStudio[data-level] {
+    --atWideShell:#38271f;--atWidePaper:#f6eee1;--atWideEdge:#ae957b;
+    --atWideLine:#cbb9a5;--atWideMuted:#68564a;--atWideInk:#2a231f;
+    --atWideWhite:#f6e8d2;--atWideBrass:#cbb18c;
+    display:flex;flex-direction:column;background:var(--atWidePaper);
+  }
+  #sheet #atlasStudio[data-level] #atlasTop {
+    min-height:67px;padding:calc(7px + env(safe-area-inset-top)) clamp(17px,2.3vw,33px) 7px;
+    gap:17px;flex:none;justify-content:space-between;color:var(--atWideWhite);
+    background:var(--atWideShell);border-bottom:1px solid var(--atWideEdge);
+    box-shadow:inset 0 -3px #211812;
+  }
+  #sheet #atlasStudio[data-level] #atlasTop .atBrand {flex:1 1 auto;gap:10px;min-width:0}
+  #sheet #atlasStudio[data-level] #atlasTop .atBrand>span:nth-child(2) {
+    display:flex;gap:16px;align-items:baseline;min-width:0;
+  }
+  #sheet #atlasStudio[data-level] #atlasTop .atBrand b {
+    font:600 28px/1.2 var(--title);color:var(--atWideWhite);letter-spacing:.12em;
+  }
+  #sheet #atlasStudio[data-level] #atlasTop .atBrand small {font-size:14px;color:#e2c9ac}
+  #sheet #atlasStudio[data-level] #atlasTop .atSeal {
+    width:32px;height:34px;border-color:#bb7960;outline:1px solid #b18165;outline-offset:2px;
+    color:#fff0d4;background:#8c3b2b;font-size:20px;
+  }
+  #sheet #atlasStudio[data-level] #atlasTop .atBack {
+    color:var(--atWideWhite);border:1px solid #997a60;border-radius:2px;
+    padding:4px 12px;min-height:39px;
+  }
+  #sheet #atlasStudio[data-level] #atlasTop .atHistory {flex:none}
+  #sheet #atlasStudio[data-level] #atlasTop .atHistory button:not(.atSave) {color:var(--atWideWhite)}
+  #sheet #atlasStudio[data-level] #atlasTop #atlasStatus,
+  #sheet #atlasStudio[data-level] #atlasTop #atlasStatus:not([data-dirty=yes]) {color:#e2c9ac}
+  #sheet #atlasStudio[data-level] #atlasTop #atlasStatus[data-dirty=yes] {color:#f6c290}
+  #sheet #atlasStudio[data-level] #atlasTop .atSave {border-color:#bf7d63}
+  #sheet #atlasStudio[data-level] #atlasTop :is(button,.atBack):focus-visible {outline-color:#ecbc8a}
+
+  #sheet #atlasStudio[data-level] #atlasBar {
+    flex:none;position:relative;z-index:5;display:flex;flex-direction:row;align-items:center;
+    min-height:57px;padding:7px clamp(15px,2.02vw,29px);gap:9px;
+    background:var(--atWidePaper);border:0;border-bottom:1px solid var(--atWideEdge);
+    box-shadow:0 1px 3px #38271f15;
+  }
+  #sheet #atlasStudio[data-level] #atlasBar .atBarIntro {flex:none}
+  #sheet #atlasStudio[data-level] #atlasBar .atBarIntro>span,
+  #sheet #atlasStudio[data-level] #atlasBar .atBarEnd,
+  #sheet #atlasStudio[data-level] #atlasBar #atlasNext {display:none}
+  #sheet #atlasStudio[data-level] #atlasBar [data-atlas=up] {
+    width:37px;min-height:37px;flex:0 0 37px;background:#faf3e8;
+  }
+  #sheet #atlasStudio[data-level] #atlasTrail {
+    display:flex;flex:1 1 345px;min-width:0;flex-wrap:nowrap;flex-direction:row;
+    align-items:center;gap:5px;margin:0;border:0;overflow:auto;scrollbar-width:thin;
+  }
+  #sheet #atlasStudio[data-level] #atlasTrail button {
+    position:relative;display:flex;flex:none;align-items:center;gap:6px;justify-content:start;
+    min-height:38px;min-width:0;max-width:100%;margin:0;padding:3px clamp(7px,.8vw,12px);
+    border:1px solid transparent;border-bottom-color:var(--atWideLine);border-radius:2px;text-align:start;
+  }
+  #sheet #atlasStudio[data-level] #atlasTrail button.current {
+    border-color:#7c5a45;background:#50392a;color:var(--atWideWhite);box-shadow:none;
+  }
+  #sheet #atlasStudio[data-level] #atlasTrail button b {font-size:16px;flex:none}
+  #sheet #atlasStudio[data-level] #atlasTrail button small {
+    width:auto;max-width:9.2vw;padding-inline:0;font:500 12px/1.4 var(--ui);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #sheet #atlasStudio[data-level] #atlasTrail button.current small {color:#f0dac0}
+  #sheet #atlasStudio[data-level] #atlasSearch {
+    flex:0 1 clamp(205px,23vw,360px);width:auto;min-width:184px;
+    margin:0;padding:0 7px 0 10px;gap:6px;min-height:38px;height:38px;
+    background:#fcf8ee;
+  }
+  #sheet #atlasStudio[data-level] #atlasResults {
+    top:calc(100% + 7px);left:auto;right:0;max-width:min(95vw,410px);
+  }
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools {
+    flex:0 0 auto;display:flex;align-items:center;width:auto;border:0;gap:5px;
+  }
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button,
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button:last-child {
+    min-height:37px;border:1px solid var(--atWideLine);padding:3px 8px;gap:5px;
+    background:#faf2e5;border-radius:2px;
+  }
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button[aria-expanded=true] {
+    border-color:#aa7461;background:#efdfd2;color:#84392d;box-shadow:inset 0 -2px #84392d;
+  }
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button:hover:not(:disabled) {background:#f1e1d3}
+  #sheet #atlasStudio[data-level] #atlasTerritory {
+    display:flex;flex:1 1 auto;flex-direction:row;min-width:0;min-height:0;
+  }
+  #sheet #atlasStudio[data-level] #atlasMapDeck {
+    display:flex;flex:1 1 0;flex-direction:column;gap:0;overflow:hidden;
+    padding:7px 10px 0;min-width:0;min-height:0;
+  }
+  #sheet #atlasStudio[data-level] #atlasMapDeck .atAtlasLeaf,
+  #sheet #atlasStudio[data-level] #atlasMapDeck:has(#atlasQuick[hidden]) .atAtlasLeaf {
+    order:0;margin:0;flex:1 1 0;min-height:0;border-color:#a88b70;
+    box-shadow:0 0 0 2px #d9c9b79c;
+  }
+  #sheet #atlasStudio[data-level] #atlasSurface::after {
+    inset:5px;outline:1px solid #ad97786e;outline-offset:-3px;
+  }
+  #sheet #atlasStudio[data-level] #atlasPlate {display:none}
+  #sheet #atlasStudio[data-level] #atlasPane {
+    width:clamp(282px,23vw,356px);flex:none;border-left-color:var(--atWideEdge);
+  }
+  #sheet #atlasStudio[data-level] #atlasPane[data-mode=ask] {width:clamp(340px,30vw,436px)}
+
+  #sheet #atlasStudio[data-level] .atMapRuler {
+    order:1;flex:none;min-width:0;min-height:49px;margin:6px -10px 0;
+    padding:4px 10px;gap:9px;background:var(--atWidePaper);
+    border-top:1px solid var(--atWideLine);border-bottom:0;align-items:center;
+  }
+  #sheet #atlasStudio[data-level] .atMapRuler .atReadName {display:none}
+  #sheet #atlasStudio[data-level] .atMapRuler .atMapModes {flex:0 0 auto}
+  #sheet #atlasStudio[data-level] .atMapRuler #atLayers {
+    flex:none;border:1px solid var(--atWideLine);border-radius:2px;
+  }
+  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button {
+    color:var(--atWideMuted);min-width:46px;min-height:36px;white-space:nowrap;
+  }
+  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button:first-child {border-left:0}
+  #sheet #atlasStudio[data-level] .atMapRuler #atLayers button[aria-pressed=true] {
+    background:#50392a;color:var(--atWideWhite);box-shadow:none;border-color:#654833;
+  }
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasHint {
+    flex:1 1 auto;justify-content:center;margin:0;gap:6px;overflow:hidden;
+    min-width:6em;max-width:none;padding:0 3px;white-space:nowrap;background:none;box-shadow:none;
+  }
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasHint[hidden] {display:none}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasHint span {
+    min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasQuick:not([hidden]) {
+    flex:0 1 auto;min-width:0;max-width:48%;min-height:37px;padding:0;margin-inline-start:auto;
+    border-inline-start:1px solid var(--atWideLine);
+  }
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasQuick .atOverviewKicker {padding-inline:6px 1px}
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasQuick .atQuickList button {padding-inline:7px}
+  #sheet #atlasStudio[data-level] .atMapRuler .atReadKey {margin:0 0 0 auto}
+  #sheet #atlasStudio[data-level] .atMapRuler .atReadKey>div {
+    top:auto;right:0;bottom:calc(100% + 7px);
+  }
+}
+@media (max-width:1050px){
+  #sheet #atlasStudio[data-level] .atMapRuler #atlasQuick {flex:1 1 100%;order:6;min-height:24px}
+}
+@media (min-width:1051px) and (max-width:1200px) {
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button svg {display:none}
+  #sheet #atlasStudio[data-level] #atlasBar .atPanelTools button {padding-inline:6px}
+}
+
+/* Keep the local plate like a mounted map, not a second toolbar. The small
+   manuscript thumbnail and the top/left entrances all open the same route. */
+#sheet #atlasStudio #atlasSurface:has(>canvas[data-relief=real]) { background:#d7c5a0 }
+#sheet #atlasStudio #atlasSurface:has(>canvas[data-relief=real])::after {
+  box-shadow:inset 0 0 0 1px #e9d8ac66, 0 0 0 1px #4b3c2f95;
+  outline-color:#d8c59f90;
+}
+#sheet #atlasStudio[data-level] #atlasMapDeck .atAtlasLeaf:has(canvas[data-relief=real]){
+  border-color:#8a7157;box-shadow:0 0 0 2px #d6c6ab;
+}
+#sheet #bar .atDoorArt{
+  display:inline-block;flex:0 0 23px;width:23px;height:16px;border-radius:2px;
+  background:#b8b095 url("img/workshop-map-relief.webp?v=r19") 64% 48%/225% auto no-repeat;
+  box-shadow:inset 0 0 0 1px #6b543778;
+}
+#sheet #bar .atDoor:hover .atDoorArt,#sheet #bar .atDoor:focus-visible .atDoorArt{
+  box-shadow:inset 0 0 0 1px #8c3323,0 0 0 1px #b68564;
+}

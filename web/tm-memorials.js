@@ -920,7 +920,7 @@ function _memResolve(ref) {
   const TM = global.TM = global.TM || {};
   const tickets = new WeakMap();
   const schema = 'opening-memorial-read/1';
-  function namedOpeningMemorial(id) {
+  function namedOpeningMemorial(id,acceptingHold=false) {
     const g = global.GM, a = TM.Referee?.Pending?.playerSeat?.(g);
     if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
         !/^[A-Za-z0-9_.:/-]{1,200}$/.test(id)) return null;
@@ -933,7 +933,8 @@ function _memResolve(ref) {
     const scenario = one(global.P?.scenarios, sc => sc.id === g.sid);
     const source = one(scenario?.memorials, x => x.id === id);
     if (!current || !source || current._sid !== g.sid || current.turn !== 1 ||
-        current.status !== 'pending' || source.turn != null && source.turn !== 1 ||
+        (current.status !== 'pending' && !(acceptingHold && current.status==='pending_review')) ||
+        source.turn != null && source.turn !== 1 ||
         source.status != null && source.status !== 'pending' ||
         current.to !== mine.name || source.to !== mine.name ||
         !mine.name || /^(陛下|皇帝|天子|君上|玩家|有司)$/.test(mine.name) ||
@@ -985,7 +986,9 @@ function _memResolve(ref) {
   }
   function state(id) {
     if (TM.Referee?.Rehearsal?.partition?.()) return null;
-    return status(namedOpeningMemorial(id));
+    const p=namedOpeningMemorial(id,true);
+    if (p?.current.status==='pending_review') return canReopen(p) ? 'held' : null;
+    return status(p);
   }
   function canHold(p) {
     if (status(p)!=='read' || !canMark(p)) return false;
@@ -993,23 +996,43 @@ function _memResolve(ref) {
     return !Object.hasOwn(m,'_namedOpeningHold') && (m.reply==null||m.reply==='') &&
       (m._commitApplied==null||m._commitApplied===false) && !m._referredTo && !m._tinyiQueuedId;
   }
+  function canReopen(p) {
+    if (status(p)!=='read' || !canMark(p)) return false;
+    const m=p.current,old=m._namedOpeningHold;
+    if (m.status!=='pending_review' || m.reply!=='再议' || m._commitApplied!==false ||
+        m._referredTo || m._tinyiQueuedId || Object.hasOwn(m,'_namedOpeningHoldSuperseded') ||
+        Object.hasOwn(m,'_namedOpeningReopened') || !old || typeof old!=='object' || Array.isArray(old)) return false;
+    const known={...scope(p),schema:'opening-memorial-hold/1',action:'held'};
+    return Object.keys(old).length===Object.keys(known).length+1 &&
+      Object.entries(known).every(([k,v])=>Object.hasOwn(old,k)&&old[k]===v) &&
+      Number.isSafeInteger(old.turn) && old.turn>=m._namedOpeningRead.turn && old.turn<=p.g.turn;
+  }
+  function available(p,kind) {
+    if (kind==='read') return status(p)==='unread';
+    if (kind==='held') return canHold(p);
+    if (kind==='reopen') return canReopen(p);
+    return false;
+  }
   function offer(id,displayed,kind='read') {
-    const p=namedOpeningMemorial(id);
-    if ((kind==='read' ? status(p)!=='unread' : kind!=='held' || !canHold(p)) ||
+    const p=namedOpeningMemorial(id,kind==='reopen');
+    if (!available(p,kind) ||
         !displayed || displayed.id!==id || displayed.from!==p.current.from ||
         displayed.body!==p.current.content || displayed.title!==(p.current.title||p.current.subjectLine||'')) return null;
     const token=Object.freeze({});
     const {g,source}=p;
     tickets.set(token,{p,kind,scope:scope(p),profile:global.P,turn:g.turn,line:g._timelineId,
-      loadGen:global._tmLoadGen,body:source.content,title:source.title,subject:source.subjectLine});
+      loadGen:global._tmLoadGen,body:source.content,title:source.title,subject:source.subjectLine,
+      held:kind==='reopen'?p.current._namedOpeningHold:null,
+      heldTurn:kind==='reopen'?p.current._namedOpeningHold.turn:null});
     return token;
   }
   function retire(token) { tickets.delete(token); }
   function take(token,kind) {
     const t=tickets.get(token);retire(token);
     if (!t || t.kind!==kind || t.profile!==global.P || t.loadGen!==global._tmLoadGen) return null;
-    const p=namedOpeningMemorial(t.scope.id);
-    if ((kind==='read' ? status(p)!=='unread' : !canHold(p)) ||
+    const p=namedOpeningMemorial(t.scope.id,kind==='reopen');
+    if (!available(p,kind) ||
+        kind==='reopen'&&(t.held!==p.current._namedOpeningHold || t.heldTurn!==p.current._namedOpeningHold.turn) ||
         t.p.g!==p.g || t.p.source!==p.source ||
         t.p.current!==p.current || t.p.mine!==p.mine || t.p.sender!==p.sender || t.p.org!==p.org ||
         t.turn!==p.g.turn || t.line!==p.g._timelineId ||
@@ -1033,7 +1056,17 @@ function _memResolve(ref) {
     const m=p.current, values={..._memorialHoldFields('再议'),_namedOpeningHold:{
       ...scope(p),schema:'opening-memorial-hold/1',turn:p.g.turn,action:'held'
     }};
-    // These are the same three fields written by the original hold action.
+    return applyFields(m,values);
+  }
+  function reopen(token) {
+    const p=take(token,'reopen');
+    if (!p) return false;
+    // Restore a pending paper, not a reply, a new issue, or an execution.
+    return applyFields(p.current,{status:'pending',reply:'',_commitApplied:false,_namedOpeningReopened:{
+      ...scope(p),schema:'opening-memorial-reopen/1',action:'reopen',turn:p.g.turn,heldTurn:p.current._namedOpeningHold.turn
+    }});
+  }
+  function applyFields(m,values) {
     // Require ordinary own data descriptors before committing the narrow
     // delta, so a frozen or accessor-backed original never partly changes.
     if (!Object.isExtensible(m)) return false;
@@ -1044,9 +1077,9 @@ function _memResolve(ref) {
       descriptors[key]=existing ? {...existing,value} : {value,writable:true,configurable:true,enumerable:true};
     }
     try { Object.defineProperties(m,descriptors); } catch (_) { return false; }
-    return m.status==='pending_review' && m._namedOpeningHold===values._namedOpeningHold;
+    return Object.entries(values).every(([k,v])=>m[k]===v);
   }
-  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge,hold};
+  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge,hold,reopen};
 })(typeof window!=='undefined'?window:globalThis);
 
 /** 奏疏划选摘入建议库（同问对流程） */
@@ -1104,6 +1137,7 @@ function _memorialSendReply(m, actionLabel) {
 function _stageMemorialDecision(m, action, reply, extra) {
   if (!m) return;
   if (_memMarkIllegalPresenter(m, 'decision')) return;
+  _memorialSupersedeOpeningHold(m);
   m.status = action;
   if(m._taskReportId){m._playerRead=true;var report=(GM._imperialReports||[]).find(function(r){return r.id===m._taskReportId;});if(report)report.state='read';}
   m.reply = reply || '';
@@ -1230,6 +1264,12 @@ function _courtDebateMemorial(idx) {
   toast('已发交廷议（过回合时提交）');
 }
 
+// An ordinary verdict/hold remains ordinary: it can supersede a special
+// hold, but must never resurrect a private ticket to reverse the older one.
+function _memorialSupersedeOpeningHold(m) {
+  if (!Object.hasOwn(m,'_namedOpeningHold')) return;
+  try { m._namedOpeningHoldSuperseded = true; } catch (_) { /* Legacy writer keeps its existing behavior. */ }
+}
 function _memorialHoldFields(reply) {
   return {status:'pending_review',reply:reply,_commitApplied:false};
 }
@@ -1238,6 +1278,7 @@ function _holdMemorial(idx) {
   if (!m) return;
   // 新前端直接给批语：_holdMemorial(id, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[1] === 'string' ? arguments[1] : (_$('mem-reply-' + idx) || {}).value) || '\u518D\u8BAE';
+  _memorialSupersedeOpeningHold(m);
   Object.assign(m,_memorialHoldFields(reply));
   renderMemorials();
   toast('\u7559\u4E2D\u4E0D\u53D1\uFF08\u672A\u63D0\u4EA4\uFF09');

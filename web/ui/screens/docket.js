@@ -202,7 +202,9 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   }
   function renderOpeningNote(m,allow=true) {
     const openingState = !allow || closing ? null : game.docket.openingReadState?.(m.id);
-    hdrNote.textContent = [openingState === 'read' ? '开卷具名原折 · 已阅未批' : openingState ? '开卷具名原折' : '',
+    const openingTag = openingState==='held' ? '开卷具名原折 · 本位留中' :
+      openingState==='read' ? '开卷具名原折 · 已阅未批' : openingState ? '开卷具名原折' : '';
+    hdrNote.textContent = [openingTag,
       m.reliability === 'low' ? '存疑' : m.reliability === 'medium' ? '待证' : '', m.remoteFrom ? '驿递自' + m.remoteFrom : ''].filter(Boolean).join(' · ');
     hdrNote.hidden = !hdrNote.textContent;
   }
@@ -215,18 +217,21 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   function openingReadSlip(m) {
     retireOpeningRead();
     if (!opened || closing || !m) return null;
-    const kind=game.docket.openingReadState?.(m.id)==='read' ? 'held' : 'read';
+    const state=game.docket.openingReadState?.(m.id);
+    const kind=state==='held'?'reopen':state==='read'?'held':'read';
     const token=game.docket.offerOpeningRead?.(m.id,m,kind);
     if (!token) return null;
     const lease={token,button:null};
     openingRead=lease;
-    lease.button=h('button.slip'+(kind==='held'?'.dk-hold-opening':'.dk-read-opening'),{type:'button',onclick:()=>{
+    const seal=({held:['.dk-hold-opening','只留中（不送批语）'],
+      reopen:['.dk-reopen-opening','收回留中（回待批）'],read:['.dk-read-opening','阅悉（不批复）']})[kind];
+    lease.button=h('button.slip'+seal[0],{type:'button',onclick:()=>{
       if (!opened || closing || openingRead!==lease || items[cur]!==m) return;
       const marked=game.docket.acknowledgeOpeningRead?.(token,kind);
       if (!opened || closing || openingRead!==lease) return;
       retireOpeningRead();
-      if (marked && kind==='held') {
-        saveDraft();
+      if (marked && kind!=='read') {
+        if (kind==='held') saveDraft();
         reload(m.id);
       }
       else {
@@ -235,7 +240,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       }
       // A stale or failed choice does not repaint the original form or mint
       // another ticket from the same displayed sheet.
-    }},kind==='held'?'只留中（不送批语）':'阅悉（不批复）');
+    }},seal[1]);
     return lease.button;
   }
   function renderSlips() {

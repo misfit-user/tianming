@@ -223,6 +223,47 @@ assert(JSON.stringify(ctx.GM)===heldWorld,'actual old turn collector neither exe
 ctx.GM=JSON.parse(heldWorld);
 ctx.generateMemorials();
 assert(JSON.stringify(ctx.GM)===heldWorld,'actual offline original refresh retains the held row and evidence');
+
+const offerReopen=()=>D.offerOpeningRead(draft.id,shown(ctx.GM.memorials[0]),'reopen');
+assert(readState()==='held'&&offerReopen(),'same owner can select the exact still-held paper after load');
+for(const [label,disturb] of [
+ ['prior ordinary hold',()=>ctx._holdMemorial(draft.id)],
+ ['intervening ordinary verdict',()=>{ctx._stageMemorialDecision(ctx.GM.memorials[0],'annotated','另一条旧批语');ctx._holdMemorial(draft.id);}],
+ ['missing original receipt',()=>delete ctx.GM.memorials[0]._namedOpeningHold],
+ ['different original approver',()=>ctx.GM.memorials[0]._namedOpeningHold.actor=other.id],
+ ['later decision after the hold',()=>ctx.GM.memorials[0]._commitApplied=true],
+ ['legacy note conflicts',()=>ctx.GM.memorials[0].reply='另外的旧留中文字'],
+ ['already put on court agenda',()=>ctx.GM.memorials[0]._tinyiQueuedId='old-agenda'],
+ ['hold receipt was replaced',()=>ctx.GM.memorials[0]._namedOpeningHold={...ctx.GM.memorials[0]._namedOpeningHold}],
+ ['hold receipt dates changed',()=>ctx.GM.memorials[0]._namedOpeningHold.turn=ctx.GM.turn+1],
+ ['held paper became private',()=>ctx.GM.memorials[0].secret=true],
+ ['held in another file',()=>ctx.GM._timelineId='other-line'],
+ ['borrow and back',()=>{app.setViewAs(other.id);app.setViewAs(null);}],
+ ['sealed paper prevents storage',()=>Object.freeze(ctx.GM.memorials[0])],
+]){
+ const token=offerReopen();assert(token,'current private reopening authority');
+ disturb();const unsettled=JSON.stringify(ctx.GM);
+ assert(!D.acknowledgeOpeningRead(token,'reopen'),label+' denies a late reopen');
+ assert(JSON.stringify(ctx.GM)===unsettled,label+' leaves the underlying books and existing evidence untouched');
+ ctx.GM=JSON.parse(heldWorld);
+}
+const oldReopen=offerReopen();
+ctx.GM.turn+=1;
+assert(!D.acknowledgeOpeningRead(oldReopen,'reopen'),'old selection cannot cross a real change in authoritative turn');
+const resume=offerReopen(),resumeTwin=offerReopen();
+assert(resume&&D.acknowledgeOpeningRead(resume,'reopen'),'new same-owner proof may clear the original hold in a later turn');
+const resumed=ctx.GM.memorials[0];
+assert(resumed.status==='pending'&&resumed.reply===''&&resumed._commitApplied===false&&
+  resumed._namedOpeningReopened.heldTurn===held._namedOpeningHold.turn&&resumed._namedOpeningReopened.turn===ctx.GM.turn,
+  'return to pending preserves the original hold witness and records only a same-paper resolution');
+assert(!D.acknowledgeOpeningRead(resumeTwin,'reopen')&&!offerReopen()&&!offerHold(),
+  'already-cleared hold cannot be reused by either reopening or holding twice');
+const later=JSON.stringify(ctx.GM);
+ctx._commitMemorialDecisions();
+assert(JSON.stringify(ctx.GM)===later,'actual later collector does not mistake reopening for a verdict');
+ctx.GM=JSON.parse(later);
+assert(readState()==='read'&&!offerReopen()&&!offerHold(),'ordinary saved shape restores the receipt but never a new hold ticket');
+
 async function checkDocketScreen(){
  ctx.GM=JSON.parse(beforeRead);
  ctx.document.addEventListener=()=>{};
@@ -292,6 +333,13 @@ async function checkDocketScreen(){
  assert(ctx.GM.memorials[0].status==='pending_review'&&ctx.GM.memorials[0].reply==='再议'&&!disposition,
    'the explicit UI hold uses the original hold result and not batch approval');
  assert(D.draft(draft.id)==='本位另写的未提交批语','private working draft is kept separately, not adopted as a reply or removed');
+ const backToPending=()=>tree(root).find(n=>n.tag==='button.slip.dk-reopen-opening');
+ assert(backToPending()&&/本位留中/.test(caption()),'the original paper can clearly distinguish our hold and a separate reopen action');
+ const stale=backToPending();app.setViewAs(other.id);app.setViewAs(null);stale.props.onclick();
+ assert(ctx.GM.memorials[0].status==='pending_review'&&backToPending(),'retaining an old button while looking elsewhere cannot reopen a held file');
+ backToPending().props.onclick();
+ assert(!backToPending()&&!keep()&&readState()==='read'&&box.value==='本位另写的未提交批语',
+   'an explicit reopen returns to pending and retrieves the already-existing private draft');
  await settle(screen.close());
 }
 checkDocketScreen().then(()=>console.log('\nPASS · ' + A + ' assertions'),err=>{console.error(err);process.exitCode=1;});

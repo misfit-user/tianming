@@ -291,7 +291,7 @@ const docket = {
       return false;
     }
     if (kind==='read') return entry.owner.acknowledge(token)===true;
-    if (kind!=='held' || entry.owner.hold(token)!==true) return false;
+    if (kind==='held' ? entry.owner.hold(token)!==true : kind!=='reopen' || entry.owner.reopen(token)!==true) return false;
     bus.emit('game:changed',{what:'memorial'});
     return entry.epoch===officeReceiptEpoch && ordinaryDocketView();
   },

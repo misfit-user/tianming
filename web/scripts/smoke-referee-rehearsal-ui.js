@@ -1,0 +1,95 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),esbuild=require('esbuild');
+function h(tag,props,...children){
+  if(typeof props!=='object'||props instanceof Array||props===null||props.tag){children.unshift(props);props={};}
+  return{tag,props,children:children.flat(Infinity).filter(x=>x!=null),textContent:children.filter(x=>typeof x==='string').join('')};
+}
+function find(x,match){
+  if(!x||typeof x!=='object')return [];
+  return [...(match(x)?[x]:[]),...(x.children||[]).flatMap(y=>find(y,match))];
+}
+const sheets=[],subs=new Map();
+function juan(opts){
+  const s={opts,why:null,close(why){if(s.why)return;s.why=why;s.finish(why);}};
+  s.closed=new Promise(r=>{s.finish=r;});sheets.push(s);return s;
+}
+const emit=ev=>{for(const f of subs.get(ev)||[])f();};
+const on=(ev,f)=>{if(!subs.has(ev))subs.set(ev,new Set());subs.get(ev).add(f);return()=>subs.get(ev).delete(f);};
+async function load(){
+  const built=await esbuild.build({
+    entryPoints:[path.join(__dirname,'../ui/screens/referee-rehearsal.js')],bundle:true,write:false,platform:'browser',format:'cjs',
+    plugins:[{name:'minimal-visible-dialog',setup(b){
+      b.onResolve({filter:/^\.\.\/(core\/dom|kit\/index)\.js$/},a=>({path:a.path,namespace:'test-ui'}));
+      b.onLoad({filter:/.*/,namespace:'test-ui'},a=>({contents:a.path.endsWith('dom.js')?'export const {h}=uiPorts;':'export const {juan}=uiPorts;'}));
+    }}]
+  });
+  const module={exports:{}};
+  vm.runInNewContext(built.outputFiles[0].text,{module,uiPorts:{juan,h}});
+  return module.exports.openRehearsalTurn;
+}
+async function transportAndSettings(){
+  const dir=path.join(__dirname,'..');
+  const opts={key:'synthetic-example-not-a-key',url:'https://example.invalid/v1',model:'synthetic'};
+  for(const preview of [false,true]){
+    const changes=new Map(),calls=[];
+    const seed='8'.repeat(32),c={__tmRefereeOfflineShelf:preview?seed:undefined,P:{ai:{},conf:{}},
+      location:new URL('http://'+(preview?'tm-referee-'+seed+'.localhost':'127.0.0.1')+':8193'),
+      localStorage:{getItem:k=>changes.get(k)||null,setItem:(k,v)=>changes.set(k,v),removeItem:k=>changes.delete(k)},
+      fetch:()=>{calls.push('image');return Promise.resolve({ok:true});},saveP(){}};
+    c.window=c;vm.createContext(c);
+    vm.runInContext(fs.readFileSync(path.join(dir,'tm-referee-rehearsal-storage.js'),'utf8'),c);
+    c.ImageAPI={getConfig:()=>({...opts,supported:true})};
+    c.TM.APIModels={async list(){calls.push('models');return {models:[{id:'synthetic'}]};}};
+    c.probeModelQuickCheck=async()=>{calls.push('text');return {stream:{ok:true},json:{ok:true}};};
+    const src=fs.readFileSync(path.join(dir,'ui/adapter/config.js'),'utf8').replace(/^import .*;$/gm,'').replace(/\bexport (async function|function|const)\b/g,'$1');
+    vm.runInContext(src+'\nwindow.fixtureConfig={listModels,saveAi,saveImage,testAi,testImage,setWebCorsProxy};',c);
+    const x=c.fixtureConfig;
+    assert.equal(x.saveAi('primary',opts).ok,!preview);
+    assert.equal(x.saveAi('secondary',opts).ok,!preview);
+    assert.equal(x.saveImage(opts).ok,!preview);
+    assert.equal(x.setWebCorsProxy('https://example.invalid').ok,!preview);
+    assert.equal((await x.testAi('primary',opts)).ok,!preview);
+    assert.equal((await x.testImage(opts)).ok,!preview);
+    if(preview){await assert.rejects(x.listModels(opts),/离线预演/);assert.deepEqual(calls,[]);assert.equal(changes.size,0);assert.deepEqual(c.P.ai,{});}
+    else {assert.equal((await x.listModels(opts)).models[0],'synthetic');assert.deepEqual(calls,['text','image','models']);}
+  }
+}
+(async()=>{
+  await transportAndSettings();
+  const open=await load();
+  let visible=false,requests=0,advances=0,cancels=0,resolve;
+  const ticket={};
+  const game={on,refereeTrial:{
+    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket};},
+    advance(t){assert.equal(t,ticket);advances++;return new Promise(r=>{resolve=r;});},
+    cancel(){cancels++;return true;}
+  }};
+  assert.equal(open(game),false);assert.equal(requests,0);
+  visible=true;
+  assert.equal(open(game),true);assert.equal(advances,0);
+  sheets.at(-1).close('dismiss');
+  await Promise.resolve();
+  assert.equal(advances,0,'closing a real confirmation never opens a transaction');
+  open(game);
+  const consent=sheets.at(-1);
+  const action=consent.opts.actions[0].onclick;
+  const done=action({close:consent.close});
+  action({close:consent.close});
+  assert.equal(advances,1);
+  const progress=sheets.at(-1);
+  const stop=find(progress.opts.content,x=>x.tag==='button')[0];
+  stop.props.onclick();stop.props.onclick();assert.equal(cancels,1);
+  const note=find(progress.opts.content,x=>x.tag==='p')[0];
+  assert.match(note.textContent,/只能等原存档核对/);
+  emit('view:changed');
+  assert.equal(progress.why,'changed');
+  resolve({ok:true,state:'committed',sameView:false});await done;
+  assert.equal(progress,sheets.at(-1),'a new viewer does not receive the old success sheet');
+  open(game);
+  const next=sheets.at(-1),settling=next.opts.actions[0].onclick({close:next.close});
+  resolve({ok:false,state:'unconfirmed',sameView:true});await settling;
+  const result=sheets.at(-1);
+  assert.equal(result.opts.title,'预演回报');
+  assert.match(result.opts.content.textContent,/不得再办同一回合/);
+  console.log('PASS actual rehearsal sheet: default hidden, explicit action, one invocation, truthful stop and no cross-view receipt');
+})().catch(e=>{console.error(e.stack);process.exitCode=1;});

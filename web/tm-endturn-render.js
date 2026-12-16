@@ -18,6 +18,7 @@
 // ============================================================
 
 function _clearPreEndturnMarkerAfterSave(expectedId) {
+  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   try {
     if (expectedId == null) expectedId = (typeof window !== 'undefined') ? window._tmActivePreEndturnSnapshotId : '';
     var raw = localStorage.getItem('tm_pre_endturn_mark');
@@ -169,6 +170,7 @@ function _endTurn_startPostTurnMemorySave(ctx, stillCurrent, turn) {
 // 回合存档唯一入口：必须由 core 在全部状态写入和记录最终化后触发。
 // autosave/slot_0 共用一个数据库事务；桌面分卷只在该事务提交后发布。
 function _endTurn_saveSnapshot(ctx) {
+  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   if (typeof TM_SaveDB === 'undefined' || typeof TM_SaveDB.saveManyAtomic !== 'function' || typeof _buildSaveState !== 'function') return Promise.resolve(false);
   ctx = ctx || { meta: {} };
   ctx.meta = ctx.meta || {};

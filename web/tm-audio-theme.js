@@ -95,7 +95,7 @@ var AudioSystem = {
   init: function() {
     // 从本地存储加载设置 (R153 包 try·private 模式不崩)
     var savedSettings = null;
-    try { savedSettings = localStorage.getItem('tianming_audio_settings'); } catch(_){}
+    try { savedSettings = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tianming_audio_settings'); } catch(_){}
     if (savedSettings) {
       try {
         var settings = JSON.parse(savedSettings);
@@ -450,7 +450,7 @@ var AudioSystem = {
     if (self._userBgmDBPromise) return self._userBgmDBPromise;
     var p = new Promise(function(resolve, reject) {
       if (typeof indexedDB === 'undefined') { reject(new Error('indexedDB 不可用')); return; }
-      var req = indexedDB.open('tmUserBgm', 1);
+      var req = indexedDB.open(globalThis.TM?.RefereeRehearsalStorage?.database('tmUserBgm')||'tmUserBgm',1);
       req.onupgradeneeded = function(e) { var db = e.target.result; if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' }); };
       req.onsuccess = function(e) { resolve(e.target.result); };
       req.onerror = function() { reject(req.error || new Error('open failed')); };
@@ -587,7 +587,7 @@ var AudioSystem = {
       loopMode: this.loopMode,
       bgmPlaylistVersion: window.TM_BGM_PLAYLIST_VERSION || ''
     };
-    try { localStorage.setItem('tianming_audio_settings', JSON.stringify(settings)); } catch(_){}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tianming_audio_settings', JSON.stringify(settings)); } catch(_){}
   }
 };
 
@@ -764,11 +764,11 @@ var ThemeSystem = {
   init: function() {
     // 从本地存储加载主题 (R153 包 try)
     var savedTheme = null;
-    try { savedTheme = localStorage.getItem('tianming_theme'); } catch(_){}
+    try { savedTheme = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tianming_theme'); } catch(_){}
     // 历史残留清理：旧版本允许 light/paper·CSS 是白底·与游戏深色基调冲突·一律强制回 dark
     if (savedTheme === 'light' || savedTheme === 'paper') {
       savedTheme = 'dark';
-      try { localStorage.setItem('tianming_theme', 'dark'); } catch(_){}
+      try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tianming_theme', 'dark'); } catch(_){}
       try { document.documentElement.removeAttribute('data-theme'); } catch(_){}
     }
     if (savedTheme && this.themes[savedTheme]) {
@@ -784,7 +784,7 @@ var ThemeSystem = {
     } else {
       document.documentElement.setAttribute('data-theme', this.currentTheme);
     }
-    try { localStorage.setItem('tianming_theme', this.currentTheme); } catch(_){}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tianming_theme', this.currentTheme); } catch(_){}
   },
 
   // 切换主题
@@ -887,7 +887,7 @@ function adjustFontSize(delta) {
   root.style.fontSize = newSize + 'px';
   // 2026-07-10 字号双轨合一：统一写 tm.uiFontScale（设置面板·index.html 早期应用同款键）·
   // 并删旧键 tianming_font_size——旧键会在 startGame:after 回滚根字号，致「设置里调字号无用」
-  try { localStorage.setItem('tm.uiFontScale', String(newSize / 16)); localStorage.removeItem('tianming_font_size'); } catch(_){}
+  try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm.uiFontScale', String(newSize / 16)); (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tianming_font_size'); } catch(_){}
   if (typeof _tmSyncUiPx === 'function') _tmSyncUiPx();
   AudioSystem.playSfx('click');
 }
@@ -899,7 +899,7 @@ function toggleAnimation() {
   } else {
     document.documentElement.style.setProperty('--transition-speed', '0s');
   }
-  try { localStorage.setItem('tianming_animation', enabled); } catch(_){}
+  try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tianming_animation', enabled); } catch(_){}
 }
 
 // 在游戏启动时初始化主题系统
@@ -909,20 +909,20 @@ GameHooks.on('startGame:after', function() {
   // 恢复字体大小：旧键 tianming_font_size 一次性迁移到 tm.uiFontScale 后废弃（2026-07-10）。
   // 旧逻辑无条件按旧键重设根字号，会把设置面板「界面字号」刚设的档位在开局时回滚——即「全局字号调节无用」bug。
   try {
-    var legacyFs = parseFloat(localStorage.getItem('tianming_font_size'));
+    var legacyFs = parseFloat((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tianming_font_size'));
     if (legacyFs) {
-      if (!localStorage.getItem('tm.uiFontScale')) {
-        localStorage.setItem('tm.uiFontScale', String(legacyFs / 16));
+      if (!(globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm.uiFontScale')) {
+        (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm.uiFontScale', String(legacyFs / 16));
         document.documentElement.style.fontSize = legacyFs + 'px';
         if (typeof _tmSyncUiPx === 'function') _tmSyncUiPx();
       }
-      localStorage.removeItem('tianming_font_size');
+      (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tianming_font_size');
     }
   } catch(_){}
 
   // 恢复动画设置 (R153 包 try)
   var savedAnimation = null;
-  try { savedAnimation = localStorage.getItem('tianming_animation'); } catch(_){}
+  try { savedAnimation = (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tianming_animation'); } catch(_){}
   if (savedAnimation === 'false') {
     document.documentElement.style.setProperty('--transition-speed', '0s');
   }

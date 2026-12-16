@@ -353,7 +353,7 @@ function readStore(g = G()) {
     return memStore;
   }
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+    const raw = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem(KEY) || 'null');
     if (raw && raw.stamp === st) {
       if (raw.byChar && typeof raw.byChar === 'object') {
         memStore = raw;
@@ -372,8 +372,8 @@ function readStore(g = G()) {
 function writeStore(store) {
   memStore = store;
   try {
-    if (!store.byChar || Object.keys(store.byChar).length === 0) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify(store));
+    if (!store.byChar || Object.keys(store.byChar).length === 0) (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem(KEY);
+    else (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem(KEY, JSON.stringify(store));
   } catch (_e) { /* 存不下就留在 memStore 内存 */ }
 }
 

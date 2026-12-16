@@ -374,6 +374,7 @@ async function _runPreSubmitPartyClassCalibration() {
 }
 
 async function _endTurnInternal(options) {
+  if (globalThis.TM?.Referee?.Rehearsal?.partition?.() && !options?.refereeTrial) return;
   try {
     if (typeof _cancelNpcIdleAutonomyLoop === 'function') _cancelNpcIdleAutonomyLoop('endturn_start');
   } catch(_idleCancelE) {
@@ -384,6 +385,7 @@ async function _endTurnInternal(options) {
 }
 
 async function endTurn(){
+  if (globalThis.TM?.Referee?.Rehearsal?.partition?.()) return;
   // 入口：显示"是否例行朝会"弹窗
   if (GM.busy) return;
   // ★[无密钥前置守卫·2026-06-14] 天命以 AI 为引擎，未配 API 密钥则过回合纯空转——
@@ -570,6 +572,7 @@ function _tmCapturePreEndTurnCommittedState(txn) {
 }
 
 async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
+  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   if (!_tmEndTurnTransactionCurrent(txn)) throw new Error('pre_endturn transaction lease expired');
   if (!state || !state.GM || !state.P) throw new Error('pre_endturn click-state unavailable');
   if (typeof TM_SaveDB === 'undefined' || typeof TM_SaveDB.save !== 'function') {
@@ -1359,6 +1362,7 @@ function _tmEndTurnErrorLocation(error) {
 // 失败记录留在本机：TM.Endturn.lastFailure（本次会话）+ localStorage 最近 5 条（刷新后仍在），
 // 不含 API 密钥、请求正文；回合耗时诊断面板可查看、复制，玩家回报时不必再截一句话。
 function _tmRememberEndTurnFailure(error, where) {
+  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   var record = {
     at: new Date().toISOString(),
     turn: (typeof GM !== 'undefined' && GM) ? GM.turn : null,

@@ -153,7 +153,7 @@
   function attachToPlayHistory(GM) {
     var storage = null;
     try {
-      storage = (typeof global.localStorage !== 'undefined') ? global.localStorage : null;
+      storage = global.TM?.RefereeRehearsalStorage?.scopedStorage?.()||global.localStorage||null;
     } catch (error) {
       return _historyStorageError('storage-unavailable', error);
     }

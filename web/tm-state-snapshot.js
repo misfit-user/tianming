@@ -9,7 +9,7 @@
 (function(global) {
   'use strict';
 
-  var DB_NAME = 'tianming_snapshots';
+  var DB_NAME = global.TM?.RefereeRehearsalStorage?.database?.('tianming_snapshots') || 'tianming_snapshots';
   var LEGACY_STORE = 'snapshots';
   var STORE = 'snapshots_v2';
   var LINEAGE_STORE = 'timeline_graph';

@@ -3,6 +3,8 @@
 // 直接写 P.ai／P.conf，本机 localStorage「tm_api」「tm_api_image」，再 saveP()。写前先问存储可写否（TM_SaveDB.assertWritable）。
 import * as clock from './clock.js';
 const w = window;
+const rehearsal = () => !!w.TM?.RefereeRehearsalStorage?.name;
+const offlineError = () => ({ok:false,error:'离线预演不配置或调用联网模型。'});
 const Pj = () => w.P || {};
 const conf = () => { const p = Pj(); p.conf = p.conf || {}; return p.conf; };
 
@@ -11,37 +13,41 @@ function writableError() {
 }
 function persistAi() {
   const text = JSON.stringify(Pj().ai);
-  localStorage.setItem('tm_api', text);
-  if (localStorage.getItem('tm_api') !== text) throw new Error('配置写后回读不一致');
+  (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_api', text);
+  if ((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api') !== text) throw new Error('配置写后回读不一致');
   try { if (typeof w.tmApplyInsecureTlsConfig === 'function') w.tmApplyInsecureTlsConfig(); } catch (_e) { /* 放行白名单刷新失败不碍保存 */ }
   if (typeof w.saveP === 'function') w.saveP({ light: true });
 }
 
 // 服务商预设：选中只填地址（Model_ID 由玩家自填，示例仅作提示——方舟等家的 Model_ID 是接入点 ID）
 export function presets() {
+  if (rehearsal()) return [];
   return Object.entries(w.TM_PROVIDER_PRESETS || {}).map(([id, p]) => ({
     id, name: p.name, url: p.url || '', model: p.model || '', keyHint: p.keyHint || '', modelHint: String(p.modelHint || '').replace(/<[^>]+>/g, '')
   }));
 }
 
 export function getWebCorsProxy() {
+  if (rehearsal()) return '';
   if (typeof w._tmGetWebCorsProxyUrl === 'function') return w._tmGetWebCorsProxyUrl();
-  try { return String((conf().webCorsProxyUrl || localStorage.getItem('tm_web_cors_proxy') || '')).trim(); }
+  try { return String((conf().webCorsProxyUrl || (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_web_cors_proxy') || '')).trim(); }
   catch (_e) { return String(conf().webCorsProxyUrl || '').trim(); }
 }
 
 export function setWebCorsProxy(url, opts) {
+  if (rehearsal()) return offlineError();
   if (typeof w._tmSetWebCorsProxyUrl === 'function') return w._tmSetWebCorsProxyUrl(url, opts);
   const v = String(url == null ? '' : url).trim();
   if (v) conf().webCorsProxyUrl = v; else delete conf().webCorsProxyUrl;
   if (!(opts && opts.transient)) {
-    try { if (v) localStorage.setItem('tm_web_cors_proxy', v); else localStorage.removeItem('tm_web_cors_proxy'); } catch (_e) {}
+    try { if (v) (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_web_cors_proxy', v); else (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_web_cors_proxy'); } catch (_e) {}
   }
   return { ok: true, url: v };
 }
 
 // 某一路的现值。主 API 从未配过（无 Key 且地址、模型仍是出厂 OpenAI 默认）时各栏留空
 export function aiConfig(tier = 'primary') {
+  if (rehearsal()) return { key:'',url:'',model:'',configured:false };
   const ai = Pj().ai || {};
   const c = tier === 'secondary' ? ai.secondary || {} : ai;
   const virgin = tier === 'primary' && typeof w._sAiVirgin === 'function' && w._sAiVirgin();
@@ -57,6 +63,7 @@ export function aiConfig(tier = 'primary') {
 
 // 拉取此地址、此 Key 的模型列表（不经老 DOM）
 export async function listModels(d, signal) {
+  if (rehearsal()) throw new Error(offlineError().error);
   if (!w.TM || !w.TM.APIModels || typeof w.TM.APIModels.list !== 'function') throw new Error('内核缺 TM.APIModels');
   const hasProxyOverride = d && d.webCorsProxyUrl !== undefined;
   const prevProxy = hasProxyOverride ? getWebCorsProxy() : null;
@@ -97,6 +104,7 @@ function formatAiError(url, e) {
 
 // 保存一路。次 API 三栏全空即清除（回退主 API）
 export function saveAi(tier, d) {
+  if (rehearsal()) return offlineError();
   const bad = writableError();
   if (bad) return { ok: false, error: '未保存：' + bad };
   const p = Pj();
@@ -131,6 +139,7 @@ export function saveAi(tier, d) {
 // 体检：三小调用（连通、延迟、模型回声；流式；严格 JSON）＋主 API 再探上下文窗口，给评语。
 // 用未保存的值临时测，测完还原（与老面板 sTestConn 同法）
 export async function testAi(tier, d, onProgress = () => {}) {
+  if (rehearsal()) return offlineError();
   if (typeof w.probeModelQuickCheck !== 'function') return { ok: false, error: '内核缺 probeModelQuickCheck' };
   const p = Pj();
   p.ai = p.ai || {};
@@ -178,14 +187,16 @@ export async function testAi(tier, d, onProgress = () => {}) {
 
 // ---------- 生图 API（本机 localStorage「tm_api_image」；Key 空则沿用主 API 的 Key） ----------
 export function imageConfig() {
-  try { const c = JSON.parse(localStorage.getItem('tm_api_image') || 'null') || {}; return { key: c.key || '', url: c.url || '', model: c.model || 'dall-e-3' }; }
+  if (rehearsal()) return {key:'',url:'',model:''};
+  try { const c = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_api_image') || 'null') || {}; return { key: c.key || '', url: c.url || '', model: c.model || 'dall-e-3' }; }
   catch (_e) { return { key: '', url: '', model: 'dall-e-3' }; }
 }
 export function saveImage(d) {
+  if (rehearsal()) return offlineError();
   const key = (d.key || '').trim(), url = (d.url || '').trim(), model = (d.model || '').trim() || 'dall-e-3';
   try {
-    if (key || url) localStorage.setItem('tm_api_image', JSON.stringify({ key, url, model }));
-    else localStorage.removeItem('tm_api_image');
+    if (key || url) (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_api_image', JSON.stringify({ key, url, model }));
+    else (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_api_image');
     return { ok: true };
   } catch (_e) { return { ok: false, error: '生图配置未保存，请检查本机存储' }; }
 }

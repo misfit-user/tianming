@@ -15,17 +15,17 @@
 // 轻量索引（localStorage，<2KB，用于UI快速渲染卡片）
 function _updateSaveIndex(slotId, meta) {
   try {
-    var idx = JSON.parse(localStorage.getItem('tm_save_index') || '{}');
+    var idx = JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_save_index') || '{}');
     if (meta) {
       idx['slot_' + slotId] = { name: meta.name, turn: meta.turn, timestamp: Date.now(), scenarioName: meta.scenarioName || '', eraName: meta.eraName || '', dynastyPhase: meta.dynastyPhase || '', date: meta.date || '' };
     } else {
       delete idx['slot_' + slotId];
     }
-    try { localStorage.setItem('tm_save_index', JSON.stringify(idx)); } catch(_){}
+    try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_save_index', JSON.stringify(idx)); } catch(_){}
   } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-dynamic-systems');}catch(_){}}
 }
 function _getSaveIndex() {
-  try { return JSON.parse(localStorage.getItem('tm_save_index') || '{}'); } catch(e) { return {}; }
+  try { return JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_save_index') || '{}'); } catch(e) { return {}; }
 }
 
 // pre_endturn 恢复契约：IDB record、内嵌快照信封与（崩溃自动恢复时）localStorage marker
@@ -896,7 +896,7 @@ function loadPreEndturnSnapshot() {
         if (_preCheck.ok) {
           try {
             if (!read.claim() || await fullLoadGame({ gameState: record.gameState }, { source: 'pre-endturn' }) === false) return;
-            try { localStorage.removeItem('tm_pre_endturn_mark'); } catch(_){}
+            try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_pre_endturn_mark'); } catch(_){}
             toast('已恢复至过回合前·第' + _preCheck.turn + '回合');
             closeSaveManager();
           } catch (_e) {
@@ -960,7 +960,7 @@ function _tmTurnPackageSecrets() {
   try { if (typeof P !== 'undefined' && P) { take(P.ai, 0); take({ apiKey: P.conf && P.conf.apiKey, aiKey: P.conf && P.conf.aiKey }, 0); } }
   catch (_) { /* 读不到 P 就少这一处来源，下面本机存的照遮 */ }
   ['tm_api', 'tm_api_image'].forEach(function(name) {
-    try { take(JSON.parse(localStorage.getItem(name) || 'null'), 0); }
+    try { take(JSON.parse((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem(name) || 'null'), 0); }
     catch (_) { /* 这一项没存或不是 JSON，没有可遮的 */ }
   });
   return found;

@@ -15,6 +15,7 @@ const TIERS = [['primary', '主 API'], ['secondary', '次要 API'], ['image', '�
 const toast = (text) => bus.emit('kernel:toast', { text });
 
 export function openSettings({ tab = 'ai' } = {}) {
+  if (game.refereeTrial?.isWorld()) return juan({title:'离线预演', note:'本窗不联网', content:h('p', '离线预演不需要密钥，也不开放配置、模型测试或生图。普通游戏设置不会改变。')});
   const cfg = game.config;
   const body = h('div.st');
   const tabs = h('div.st-tabs');

@@ -21,13 +21,14 @@ const BOARD = [
 export function createTitle({ root, stage, study, game, onEnter }) {
   const board = h('nav.q-qi.board', { 'aria-label': '卷目' });
   const foot = h('div.foot', h('span', '传世诸卷'));
-  const demoNote = demoBuild() ? h('p.demo-note', '新界面试看版。只为看看界面，不是正式更新，存档与正式版各归各。') : null;
+  const preview = game.refereeTrial?.isWorld() === true;
+  const demoNote = preview ? h('p.demo-note', '隔离的离线预演窗。存档与普通游戏分开，读回不恢复预演资格。') : demoBuild() ? h('p.demo-note', '新界面试看版。只为看看界面，不是正式更新，存档与正式版各归各。') : null;
   const el = h('section.scr.scr-title', h('div.shade'), board, foot, demoNote);
   root.append(el);
   let busy = false;
 
-  const items = BOARD.filter((b) => !(demoBuild() && b.key === 'author'));
-  items.push({ key: 'classic', label: '舊版', note: '切回旧界面' });
+  const items = BOARD.filter((b) => !((preview||demoBuild()) && b.key === 'author') && !(preview && b.key === 'rules'));
+  if (!preview) items.push({ key: 'classic', label: '舊版', note: '切回旧界面' });
   if (fullscreenSupported()) items.push({ key: 'fullscreen', label: '全屏', note: '全屏显示' });
   if (game.config.canQuit()) items.push({ key: 'quit', label: '掩卷', note: '退出游戏' });
   let fsLabel = null;
@@ -91,13 +92,17 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     const j = juan({
       title: '開卷', note: '择一段时日入其世', width: '52rem', height: 'min(44rem, 80vh)',
       content: h('div', h('div.pick-list', items), h('div.pick-opts', h('span', '推演之法'), modes, h('small', { style: { color: 'var(--ink-faint)' } }, '演义任 AI 铺陈；史实依史料约束推演'))),
-      actions: [{ label: '展卷', onclick: ({ close }) => { close('ok'); startNew(chosen, mode); } }]
+      actions: [{ label: '展卷', onclick: ({ close }) => { close('ok'); startNew(chosen, mode); } },
+        ...(game.refereeTrial?.offered() ? [{label:'隔离的离线裁判预演',onclick:({close})=>{
+          if(!game.refereeTrial.offered(chosen))return;
+          close('ok');startNew(chosen,mode,true);
+        }}] : [])]
     });
     return j;
   }
 
   // 开新局：开场白由内核在开局途中交来（game:opening），演完调 begin() 继续
-  async function startNew(sid, gameMode) {
+  async function startNew(sid, gameMode, rehearsal = false) {
     if (!sid || busy) return;
     busy = true;
     el.classList.remove('on');
@@ -105,7 +110,7 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     await cov.painted;
     const off = game.once('game:opening', (o) => { cov.done(); showOpening(o, (v) => { cov = v; }); });
     try {
-      await game.newGame(sid, { gameMode });
+      await game.newGame(sid, { gameMode, rehearsal });
       await enterDesk(cov);
     } catch (err) {
       off();

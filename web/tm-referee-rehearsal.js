@@ -1,0 +1,167 @@
+// Developer-authorized, same-browser rehearsal. No preference, key or offer is saved.
+(function(w){
+  'use strict';
+  const TM=w.TM,R=TM.Referee;
+  const official=new Set(['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong']);
+  const worlds=new WeakMap(), launchLeases=new WeakMap(), turnLeases=new WeakMap();
+  let staged=null,session=null,busy=null,opening=false,launching=null,epochId=0;
+  const driverPorts=new WeakSet();
+  const gen=()=>Number(w._tmLoadGen||0);
+  const startEpoch=()=>Number(w._tmStartRequestEpoch||0);
+  const emptyShelf=async db=>(await db?.isolationShelf?.())===true;
+  const noKey=()=>!!w.P&&!String(w.P.ai?.key||'').trim()&&!String(w.P.ai?.secondary?.key||'').trim();
+  const fail=reason=>({ok:false,reason});
+  const off='本版不开放裁判设置。只可在隔离的离线预演窗试用。';
+  const partition=TM.RefereeRehearsalStorage?.name||'';
+  const isolated=()=>!!partition&&TM.RefereeRehearsalStorage?.local()&&noKey();
+  function waitReply(make,signal){
+    const aborted=()=>Object.assign(Error('已停止等待本回合离线答复'),{code:'AI_ABORTED'});
+    return new Promise((resolve,reject)=>{
+      if(signal.aborted){reject(aborted());return;}
+      const stop=()=>reject(aborted());
+      signal.addEventListener('abort',stop,{once:true});
+      Promise.resolve().then(()=>{
+        if(signal.aborted)throw aborted();
+        return make();
+      }).then(resolve,reject).finally(()=>signal.removeEventListener('abort',stop));
+    });
+  }
+  // The standalone fixture owns this initial grant. URL flags can never enable
+  // rehearsal, and even the developer bridge refuses occupied save shelves.
+  async function stage(sid,factory){
+    if(staged||launching||session||opening||busy||!isolated()||w.GM?.running||!official.has(sid)||typeof factory!=='function')return fail(off);
+    const oldG=w.GM,oldP=w.P,epoch=gen(),epochStart=startEpoch(),life=epochId,db=w.TM_SaveDB;
+    if(!db||typeof db.isolationShelf!=='function'||typeof db.assertWritable!=='function')return fail('未能核定独立存档架。');
+    opening=true;
+    try{
+      db.assertWritable();
+      if(!await emptyShelf(db))return fail('此窗口已有存档，不用于裁判预演。请用全新的隔离预演窗口。');
+      if(life!==epochId||w.GM!==oldG||w.P!==oldP||gen()!==epoch||startEpoch()!==epochStart||!isolated()||w.GM?.running)return fail(off);
+      staged={sid,factory,oldG,oldP,epoch,epochStart,life};
+      return {ok:true};
+    }catch(_){return fail('未能核定独立存档架。');}
+    finally{opening=false;}
+  }
+  function offered(sid){
+    return !!staged&&staged.oldG===w.GM&&staged.oldP===w.P&&staged.epoch===gen()&&staged.epochStart===startEpoch()&&staged.life===epochId&&!w.GM?.running&&
+      isolated()&&(!sid||sid===staged.sid);
+  }
+  async function begin(sid){
+    if(!offered(sid)||opening)return null;
+    const s=staged;opening=true;
+    try{
+      if(!await emptyShelf(w.TM_SaveDB)||s!==staged||!offered(sid))return null;
+      staged=null;
+      const token={};launchLeases.set(token,s);launching=s;return token;
+    }catch(_){return null;}
+    finally{opening=false;}
+  }
+  function expect(token){
+    const s=launchLeases.get(token);
+    if(!s||s!==launching||s.life!==epochId||s.oldG!==w.GM||s.oldP!==w.P||
+       s.epoch!==gen()||s.epochStart!==startEpoch()||s.start||!isolated())return false;
+    s.start=startEpoch()+1;
+    return true;
+  }
+  // Called only when the existing opening constructor actually creates its own GM.
+  function constructed(sid,id,g){
+    const s=launching;
+    if(!s||s.life!==epochId||!s.start||s.start!==id||id!==startEpoch()||s.sid!==sid||
+       g!==w.GM||g===s.oldG||w.P!==s.oldP||gen()!==s.epoch||s.world||!g._campaignId||!g._timelineId)return;
+    s.world=g;
+    worlds.set(g,Object.freeze({campaignId:g._campaignId,timelineId:g._timelineId}));
+  }
+  async function bind(token){
+    const s=launchLeases.get(token);launchLeases.delete(token);
+    const g=w.GM;
+    const valid=()=>s&&s===launching&&s.life===epochId&&s.world===g&&g===w.GM&&w.P===s.oldP&&
+      s.epoch===gen()&&s.start===startEpoch()&&g.sid===s.sid&&g.turn===1&&g.running===true&&
+      g._isFreshNewGame===true&&(!g.clock||g.clock.enabled===false)&&isolated();
+    try{
+      if(!valid()||!await emptyShelf(w.TM_SaveDB)||!valid())return false;
+      const live=R.Pending.playerSeat(g);
+      if(!live)return false;
+      session={g,p:w.P,gen:gen(),sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,
+        actor:live.a.id,faction:live.f.id,ruler:live.ruler,factory:s.factory};
+      return true;
+    }catch(_){return false;}
+    finally{if(s===launching)launching=null;}
+  }
+  function isWorld(){return !!w.GM&&worlds.has(w.GM);}
+  function storageIdentity(){return w.GM&&worlds.get(w.GM);}
+  function same(s){
+    if(!s||session!==s||s.g!==w.GM||s.p!==w.P||s.gen!==gen()||s.sid!==s.g.sid||
+      s.campaign!==s.g._campaignId||s.timeline!==s.g._timelineId||!isolated()||
+      s.g.playerCharacterId!==s.actor||s.g.clock&&s.g.clock.enabled!==false)return false;
+    const live=R.Pending.playerSeat(s.g);
+    return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
+  }
+  function cancelLaunch(token){
+    const s=launchLeases.get(token);
+    launchLeases.delete(token);
+    if(s&&s===launching)retire();
+  }
+  function retire(){
+    epochId++;staged=null;launching=null;session=null;
+    if(busy)busy.controller.abort();
+  }
+  function state(){
+    if(!partition)return {visible:false};
+    if(!same(session))return {visible:true,ready:false,reason:'原预演资格已结束；不会代切普通推演。'};
+    if(busy||session.pendingCommit)return {visible:true,ready:false,reason:'本回合仍在核账或等待存盘确认。'};
+    const r=R.Turn.readiness(session.g,session.p,true);
+    return {visible:true,ready:r.ok,reason:r.reason||''};
+  }
+  function request(){
+    const st=state();
+    if(!st.ready)return st;
+    const ticket={};
+    turnLeases.set(ticket,{session,turn:session.g.turn});
+    return {...st,ticket};
+  }
+  async function run(ticket,{onCommitted}={}){
+    const check=turnLeases.get(ticket);turnLeases.delete(ticket);
+    const s=check?.session;
+    if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
+    const r=state();if(!r.ready)return {ok:false,state:'blocked',sameView:same(s)};
+    const controller=new AbortController(), turn=check.turn;
+    const job={controller};busy=job;
+    let stopNotice=false;
+    try{
+      if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!same(s)||controller.signal.aborted)
+        return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
+      const reply=s.factory({turn,sid:s.sid});
+      if(typeof reply!=='function'||!same(s))return {ok:false,state:'blocked',sameView:same(s)};
+      const port={
+        model:(conv,opt)=>{
+          if(!same(s)||controller.signal.aborted||s.g.turn!==turn)
+            throw Object.assign(Error('本回合预演许可失效'),{code:'AI_ABORTED'});
+          return waitReply(()=>reply(conv,opt),controller.signal);
+        },
+        valid:()=>same(s),
+        committed:()=>{
+          if(stopNotice||!same(s)||s.g.turn!==turn+1)return;
+          s.pendingCommit=false;stopNotice=true;onCommitted?.(s.g.turn);
+        }
+      };
+      driverPorts.add(port);
+      const result=await R.Turn.startOffline(controller.signal,port);
+      if(result.state==='unconfirmed'&&!stopNotice)s.pendingCommit=true;
+      // The original rollback restores GM in place, revokes its old load generation,
+      // and never makes the branded volume eligible for ordinary play in this tab.
+      // Separate objects (including reads of the same timeline) inherit no grant.
+      const live=result.state==='rolled-back'&&w.GM===s.g&&w.P===s.p&&R.Pending.playerSeat(s.g);
+      const restore=session===s&&live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
+      if(result.state==='rolled-back'&&session===s)session=null;
+      return {...result,sameView:!!restore||same(s)};
+    }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
+    finally{if(busy===job)busy=null;}
+  }
+  function stop(){
+    if(!busy)return false;
+    busy.controller.abort();return true;
+  }
+  const authorized=port=>driverPorts.delete(port)&&!!busy&&same(session);
+  const changed=()=>{if(session&&!same(session))retire();};
+  R.Rehearsal={authorized,changed,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
+})(typeof window!=='undefined'?window:globalThis);

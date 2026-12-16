@@ -369,7 +369,7 @@ function _tmGetWebCorsProxyUrl() {
   if (_tmWebCorsProxyOverride !== undefined) return _tmWebCorsProxyOverride;
   try {
     if (typeof localStorage !== 'undefined' && localStorage) {
-      var fromLs = _tmNormalizeCorsProxyUrl(localStorage.getItem('tm_web_cors_proxy') || '');
+      var fromLs = _tmNormalizeCorsProxyUrl((globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).getItem('tm_web_cors_proxy') || '');
       if (fromLs) return fromLs;
     }
   } catch (_e) {}
@@ -391,8 +391,8 @@ function _tmSetWebCorsProxyUrl(raw, opts) {
   if (!opts.transient) {
     try {
       if (typeof localStorage !== 'undefined' && localStorage) {
-        if (normalized) localStorage.setItem('tm_web_cors_proxy', normalized);
-        else localStorage.removeItem('tm_web_cors_proxy');
+        if (normalized) (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).setItem('tm_web_cors_proxy', normalized);
+        else (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_web_cors_proxy');
       }
     } catch (_e) {}
   }

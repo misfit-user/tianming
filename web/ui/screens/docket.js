@@ -215,18 +215,27 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   function openingReadSlip(m) {
     retireOpeningRead();
     if (!opened || closing || !m) return null;
-    const token = game.docket.offerOpeningRead?.(m.id,m);
+    const kind=game.docket.openingReadState?.(m.id)==='read' ? 'held' : 'read';
+    const token=game.docket.offerOpeningRead?.(m.id,m,kind);
     if (!token) return null;
     const lease={token,button:null};
     openingRead=lease;
-    lease.button=h('button.slip.dk-read-opening',{type:'button',onclick:()=>{
+    lease.button=h('button.slip'+(kind==='held'?'.dk-hold-opening':'.dk-read-opening'),{type:'button',onclick:()=>{
       if (!opened || closing || openingRead!==lease || items[cur]!==m) return;
-      const marked=game.docket.acknowledgeOpeningRead?.(token);
+      const marked=game.docket.acknowledgeOpeningRead?.(token,kind);
+      if (!opened || closing || openingRead!==lease) return;
       retireOpeningRead();
-      renderOpeningNote(m,marked===true);
-      // A stale or failed mark does not repaint the original form, touch a
-      // draft, or mint another ticket from the same displayed sheet.
-    }},'阅悉（不批复）');
+      if (marked && kind==='held') {
+        saveDraft();
+        reload(m.id);
+      }
+      else {
+        renderOpeningNote(m,marked===true);
+        if (marked) renderSlips();
+      }
+      // A stale or failed choice does not repaint the original form or mint
+      // another ticket from the same displayed sheet.
+    }},kind==='held'?'只留中（不送批语）':'阅悉（不批复）');
     return lease.button;
   }
   function renderSlips() {

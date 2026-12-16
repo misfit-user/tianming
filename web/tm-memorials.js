@@ -987,26 +987,39 @@ function _memResolve(ref) {
     if (TM.Referee?.Rehearsal?.partition?.()) return null;
     return status(namedOpeningMemorial(id));
   }
-  function offer(id,displayed) {
+  function canHold(p) {
+    if (status(p)!=='read' || !canMark(p)) return false;
+    const m=p.current;
+    return !Object.hasOwn(m,'_namedOpeningHold') && (m.reply==null||m.reply==='') &&
+      (m._commitApplied==null||m._commitApplied===false) && !m._referredTo && !m._tinyiQueuedId;
+  }
+  function offer(id,displayed,kind='read') {
     const p=namedOpeningMemorial(id);
-    if (status(p)!=='unread' || !displayed || displayed.id!==id || displayed.from!==p.current.from ||
+    if ((kind==='read' ? status(p)!=='unread' : kind!=='held' || !canHold(p)) ||
+        !displayed || displayed.id!==id || displayed.from!==p.current.from ||
         displayed.body!==p.current.content || displayed.title!==(p.current.title||p.current.subjectLine||'')) return null;
     const token=Object.freeze({});
     const {g,source}=p;
-    tickets.set(token,{p,scope:scope(p),profile:global.P,turn:g.turn,line:g._timelineId,
+    tickets.set(token,{p,kind,scope:scope(p),profile:global.P,turn:g.turn,line:g._timelineId,
       loadGen:global._tmLoadGen,body:source.content,title:source.title,subject:source.subjectLine});
     return token;
   }
   function retire(token) { tickets.delete(token); }
-  function acknowledge(token) {
+  function take(token,kind) {
     const t=tickets.get(token);retire(token);
-    if (!t || t.profile!==global.P || t.loadGen!==global._tmLoadGen) return false;
+    if (!t || t.kind!==kind || t.profile!==global.P || t.loadGen!==global._tmLoadGen) return null;
     const p=namedOpeningMemorial(t.scope.id);
-    if (status(p)!=='unread' || t.p.g!==p.g || t.p.source!==p.source ||
+    if ((kind==='read' ? status(p)!=='unread' : !canHold(p)) ||
+        t.p.g!==p.g || t.p.source!==p.source ||
         t.p.current!==p.current || t.p.mine!==p.mine || t.p.sender!==p.sender || t.p.org!==p.org ||
         t.turn!==p.g.turn || t.line!==p.g._timelineId ||
         !Object.entries(scope(p)).every(([k,v])=>t.scope[k]===v) ||
-        t.body!==p.source.content || t.title!==p.source.title || t.subject!==p.source.subjectLine) return false;
+        t.body!==p.source.content || t.title!==p.source.title || t.subject!==p.source.subjectLine) return null;
+    return p;
+  }
+  function acknowledge(token) {
+    const p=take(token,'read');
+    if (!p) return false;
     // Define a single data field so a frozen/legacy record cannot partly commit.
     try {
       Object.defineProperty(p.current,'_namedOpeningRead',{value: {...scope(p),turn:p.g.turn},
@@ -1014,7 +1027,26 @@ function _memResolve(ref) {
     } catch (_) { return false; }
     return true;
   }
-  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge};
+  function hold(token) {
+    const p=take(token,'held');
+    if (!p) return false;
+    const m=p.current, values={..._memorialHoldFields('再议'),_namedOpeningHold:{
+      ...scope(p),schema:'opening-memorial-hold/1',turn:p.g.turn,action:'held'
+    }};
+    // These are the same three fields written by the original hold action.
+    // Require ordinary own data descriptors before committing the narrow
+    // delta, so a frozen or accessor-backed original never partly changes.
+    if (!Object.isExtensible(m)) return false;
+    const descriptors={};
+    for (const [key,value] of Object.entries(values)) {
+      const existing=Object.getOwnPropertyDescriptor(m,key);
+      if (existing && (!Object.hasOwn(existing,'value') || !existing.writable)) return false;
+      descriptors[key]=existing ? {...existing,value} : {value,writable:true,configurable:true,enumerable:true};
+    }
+    try { Object.defineProperties(m,descriptors); } catch (_) { return false; }
+    return m.status==='pending_review' && m._namedOpeningHold===values._namedOpeningHold;
+  }
+  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge,hold};
 })(typeof window!=='undefined'?window:globalThis);
 
 /** 奏疏划选摘入建议库（同问对流程） */
@@ -1198,14 +1230,15 @@ function _courtDebateMemorial(idx) {
   toast('已发交廷议（过回合时提交）');
 }
 
+function _memorialHoldFields(reply) {
+  return {status:'pending_review',reply:reply,_commitApplied:false};
+}
 function _holdMemorial(idx) {
   var m = _memResolve(idx);
   if (!m) return;
   // 新前端直接给批语：_holdMemorial(id, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[1] === 'string' ? arguments[1] : (_$('mem-reply-' + idx) || {}).value) || '\u518D\u8BAE';
-  m.status = 'pending_review';
-  m.reply = reply;
-  m._commitApplied = false;
+  Object.assign(m,_memorialHoldFields(reply));
   renderMemorials();
   toast('\u7559\u4E2D\u4E0D\u53D1\uFF08\u672A\u63D0\u4EA4\uFF09');
 }

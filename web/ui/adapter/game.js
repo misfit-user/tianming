@@ -271,10 +271,10 @@ const docket = {
   openingReadState(id) {
     return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id) ?? null : null;
   },
-  offerOpeningRead(id,displayed) {
+  offerOpeningRead(id,displayed,kind='read') {
     const owner=w.TM?.OpeningMemorialReceipt;
-    const token=ordinaryDocketView() ? owner?.offer(id,displayed) : null;
-    if (token) openingReadViews.set(token,{owner,epoch:officeReceiptEpoch});
+    const token=ordinaryDocketView() ? owner?.offer(id,displayed,kind) : null;
+    if (token) openingReadViews.set(token,{owner,epoch:officeReceiptEpoch,kind});
     return token || null;
   },
   retireOpeningRead(token) {
@@ -282,15 +282,18 @@ const docket = {
     openingReadViews.delete(token);
     entry?.owner.retire(token);
   },
-  acknowledgeOpeningRead(token) {
+  acknowledgeOpeningRead(token,kind='read') {
     const entry=openingReadViews.get(token);
     openingReadViews.delete(token);
     if (!entry) return false;
-    if (entry.owner!==w.TM?.OpeningMemorialReceipt || entry.epoch!==officeReceiptEpoch || !ordinaryDocketView()) {
+    if (entry.owner!==w.TM?.OpeningMemorialReceipt || entry.epoch!==officeReceiptEpoch || entry.kind!==kind || !ordinaryDocketView()) {
       entry.owner.retire(token);
       return false;
     }
-    return entry.owner.acknowledge(token)===true;
+    if (kind==='read') return entry.owner.acknowledge(token)===true;
+    if (kind!=='held' || entry.owner.hold(token)!==true) return false;
+    bus.emit('game:changed',{what:'memorial'});
+    return entry.epoch===officeReceiptEpoch && ordinaryDocketView();
   },
   draft(id) {
     if (id == null) return null;

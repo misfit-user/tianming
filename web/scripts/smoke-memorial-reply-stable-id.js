@@ -186,6 +186,43 @@ assert(readState()==='original'&&!offer(),'wrong owner stamp does not turn into 
 
 assert(!D.offerOpeningRead(draft.id,{...shown(draft),body:'not displayed'}),'a ticket belongs to the actual displayed body');
 
+// Directly exercise the original hold fields and original submit collector.
+const offerHold=()=>D.offerOpeningRead(draft.id,shown(ctx.GM.memorials[0]),'held');
+ctx.GM=JSON.parse(beforeRead);
+assert(!offerHold(),'the dedicated hold command never rings an unread or unproved item');
+const pendingRead=offer();
+assert(!D.acknowledgeOpeningRead(pendingRead,'held')&&!ctx.GM.memorials[0]._namedOpeningHold,'a read gesture cannot be interpreted as leave-pending');
+ctx.GM=JSON.parse(savedRead);
+for(const [label,disturb] of [
+ ['lost office',()=>{ctx.GM.facs[0].leader=other.name;ctx.GM.facs[0].leaderId=other.id;}],
+ ['other original text',()=>ctx.GM.memorials[0].content='different'],
+ ['other holder view',()=>{app.setViewAs(other.id);app.setViewAs(null);}],
+ ['unstamped read',()=>delete ctx.GM.memorials[0]._namedOpeningRead],
+ ['older approved drafting',()=>ctx.GM.memorials[0].reply='先前旧批语'],
+ ['frozen original',()=>Object.freeze(ctx.GM.memorials[0])],
+ ['non-writable actual hold field',()=>Object.defineProperty(ctx.GM.memorials[0],'_commitApplied',{value:false,enumerable:true,writable:false})],
+ ['prior decision exists',()=>ctx.GM.memorials[0]._commitApplied=true],
+ ['earlier held evidence',()=>ctx.GM.memorials[0]._namedOpeningHold={schema:'uncertain'}]
+]){
+ const token=offerHold();assert(token,'current owner may issue hold offer');
+ disturb();const snapshot=JSON.stringify(ctx.GM);
+ assert(!D.acknowledgeOpeningRead(token,'held'),label+' invalidates the hold offer');
+ assert(JSON.stringify(ctx.GM)===snapshot,label+' does not partially stage the original');
+ ctx.GM=JSON.parse(savedRead);
+}
+const hold=offerHold(),holdTwin=offerHold();
+assert(hold&&holdTwin&&D.acknowledgeOpeningRead(hold,'held'),'one deliberate hold updates the same already-read original');
+assert(!D.acknowledgeOpeningRead(holdTwin,'held')&&!offerHold(),'same original pending state cannot be held twice');
+const held=ctx.GM.memorials[0];
+assert(held.status==='pending_review'&&held.reply==='再议'&&held._commitApplied===false&&
+  held._namedOpeningHold.id===draft.id&&held._namedOpeningHold.actor===named.id&&held._namedOpeningHold.action==='held',
+  'the original hold fields and the original paper’s own private provenance agree');
+const heldWorld=JSON.stringify(ctx.GM);
+ctx._commitMemorialDecisions();
+assert(JSON.stringify(ctx.GM)===heldWorld,'actual old turn collector neither executes nor sends a held original');
+ctx.GM=JSON.parse(heldWorld);
+ctx.generateMemorials();
+assert(JSON.stringify(ctx.GM)===heldWorld,'actual offline original refresh retains the held row and evidence');
 async function checkDocketScreen(){
  ctx.GM=JSON.parse(beforeRead);
  ctx.document.addEventListener=()=>{};
@@ -212,7 +249,7 @@ async function checkDocketScreen(){
  const create=vm.runInContext('(()=>{'+src+'\nreturn createDocket;})()',ctx,{filename:'actual-docket-screen'});
  let selected=0,disposition=0;
  const game={
-   select:{docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:'pending',status:'pending'}));}},
+   select:{docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':'pending',status:m.status,reply:m.reply||''}));}},
    docket:D,on:ctx.bus.on,act:{memorial(){disposition++;}}
  };
  const prof={docket:{title:'折目',name:'折目',empty:'暂无',reply:'批语',hint:'写批语',sign:'{name}',signBare:'{name}',
@@ -245,6 +282,16 @@ async function checkDocketScreen(){
  button().props.onclick();
  assert(!button()&&/已阅未批/.test(caption())&&readState()==='read','ordinary explicit click marks, never stages approval');
  assert(selected===views&&box.value==='还在写的批语'&&!disposition,'acknowledging neither reruns old selectors nor updates the existing draft');
+ const keep=()=>tree(root).find(n=>n.tag==='button.slip.dk-hold-opening');
+ assert(keep(),'the same actual paper exposes a distinct leave-pending choice only after reading');
+ const late=keep();const leaving=screen.close();late.props.onclick();
+ assert(ctx.GM.memorials[0].status==='pending'&&!keep(),'a closed original paper cannot apply the held choice');
+ await settle(leaving);await open();
+ box.value='本位另写的未提交批语';
+ keep().props.onclick();
+ assert(ctx.GM.memorials[0].status==='pending_review'&&ctx.GM.memorials[0].reply==='再议'&&!disposition,
+   'the explicit UI hold uses the original hold result and not batch approval');
+ assert(D.draft(draft.id)==='本位另写的未提交批语','private working draft is kept separately, not adopted as a reply or removed');
  await settle(screen.close());
 }
 checkDocketScreen().then(()=>console.log('\nPASS · ' + A + ' assertions'),err=>{console.error(err);process.exitCode=1;});

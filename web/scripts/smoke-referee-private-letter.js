@@ -47,6 +47,9 @@ for(const [name,change] of [
  ['other round',()=>p().nextTurn++],
  ['different paper body',()=>l().content+='修订'],
  ['misrouted sender',()=>l().fromId=other.id],
+ ['name printed on otherwise valid original is another person',()=>l().from=other.name],
+ ['recipient printed as another person',()=>l().to=other.name],
+ ['same rendered recipient name belongs to two live people',()=>{c.GM.chars.find(ch=>ch.id===other.id).name=a.name;}],
  ['printed arrival mismatch',()=>l().deliveryTurn++],
  ['duplicate letter',()=>c.GM.letters.push({...l()})],
  ['duplicate plan',()=>c.GM._npcPlans.push({...p()})],
@@ -100,6 +103,15 @@ for(const [name,disturb] of [
 }
 c.GM=JSON.parse(snapshot);delete c._tmLoadGen;
 assert.equal(letters.offerDocumentReply(key,{...yes(),content:'不是屏上原书'}),null);
+const wrongTarget=offer(), beforeWrongTarget=JSON.stringify(c.GM);
+letters.setDraft(a.name,'原收件人草稿');
+letters.setDraft(other.name,'不能丢掉旁人草稿');
+assert(wrongTarget);
+assert.equal(letters.send({...opts,targets:[other.name],documentReplyTicket:wrongTarget}).ok,false);
+assert.equal(letters.send({...opts,documentReplyTicket:wrongTarget}).ok,false,'wrong addressing retires the stale gesture');
+assert.equal(letters.draft(a.name),'原收件人草稿');
+assert.equal(letters.draft(other.name),'不能丢掉旁人草稿');
+assert.equal(JSON.stringify(c.GM),beforeWrongTarget);
 assert.equal(letters.send({...opts,documentReplyTicket:offer()}).ok,true,
   'use the actual old sendLetter and playerRespond, not a parallel writer');
 assert.equal(p().messages.length,2);
@@ -169,6 +181,10 @@ for(const [label,disturb] of [
  ['terms known to plan differ from the letter',()=>{p().terms='未展出的新条件';offerMessage().data.terms=p().terms;}],
  ['same ID but proposed replacement task is not on the paper',()=>{p().proposedTask=offerMessage().data.revisedTask={kind:'document',sources:['另册']};}],
  ['needs a source supplement',()=>{offerMessage().data.sourceRefs=[{id:'not-visible'}];}],
+ ['live task swapped for an unshown original without any version change',()=>{
+   p().task={kind:'document',scope:'另一部案卷',basis:{sourceRefs:[{id:'unshown-book',kind:'document',version:2}]}};
+ }],
+ ['one extra unshown task field even without added source materials',()=>{p().task={...p().task,documentTitle:'另一部案卷'};}],
  ['two competing proposed due turns',()=>p().agreedDueTurn++],
  ['does not match the original knowledge',()=>p().knowledge[a.id].lastMessageId='other'],
  ['original received sheet changed',()=>offerRow().content='未收到的正文'],
@@ -252,6 +268,38 @@ assert.equal(feedback(feedbackTicket).ok,false,'same acknowledgement cannot be i
 assert.equal(p().steps.length,1,'receiving it does not make, pay for, or send the document again');
 c.GM.turn++;assert(ledger.advance(c.GM).ok);
 assert.equal(p().status,'done','the existing receiver only closes after that confirmation arrives');
+// A real defer is not a rejection, and does not lose the original once
+// the usual response and delivery dates have advanced.
+c.GM=JSON.parse(snapshot);
+assert.equal(letters.send({...opts,planChoice:'defer',documentReplyTicket:offer()}).ok,true);
+function passTurn(){c.GM.turn++;assert(ledger.advance(c.GM).ok);}
+passTurn();
+assert.equal(p().status,'deferred');
+while(c.GM.turn<p().nextTurn) passTurn();
+assert.equal(letters.send({...opts,planChoice:'defer'}).ok,true,'the old deferred reply remains available to the actor');
+passTurn();while(c.GM.turn<p().nextTurn) passTurn();
+assert.equal(letters.send({...opts,planChoice:'accept'}).ok,true);
+passTurn();
+assert.equal(p().status,'ready');
+assert.equal(yes().documentDelivery,'waiting');
+while(c.GM.turn<p().nextTurn) passTurn();
+const deferredDelivery=JSON.stringify(c.GM);
+assert.equal(yes().documentDelivery,'ready');
+for(const bad of [
+  ()=>p().messages[1].status='in_transit',
+  ()=>p().messages[2].sentTurn--,
+  ()=>p().messages[1].data.dueTurn=p().messages[2].sentTurn+5,
+  ()=>p().messages[2].data.sourceRefs=[{id:'other-paper'}],
+  ()=>p().messages[2].id=p().messages[1].id
+]) {
+  c.GM=JSON.parse(deferredDelivery);bad();
+  assert.equal(yes().documentDelivery,'unverified');
+  assert.equal(offer(),null);
+}
+c.GM=JSON.parse(deferredDelivery);
+assert.equal(deliver(key,'两次展期后亲写的原文书。',offer()).ok,true);
+assert.equal(p().steps.length,1);
+assert.equal(p().messages.at(-1).status,'in_transit');
 async function screen() {
   c.GM=JSON.parse(snapshot);
   const events=new Map();
@@ -363,6 +411,6 @@ async function screen() {
   assert.equal(p().messages.at(-1).status,'in_transit');
   await book.close();
 }
-screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, 17 source conflicts, 10 lost selections, actual screen reply, agreement, authored document and final private receipt'),err=>{
+screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, actual screen reply, agreed and deferred paths, authored document and final private receipt · source, identity and old-ticket negatives'),err=>{
   console.error(err);process.exitCode=1;
 });

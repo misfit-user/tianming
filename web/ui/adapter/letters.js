@@ -268,6 +268,8 @@ function documentReplyProof(row, g = G()) {
   const messages = Array.isArray(p.messages) ? p.messages.filter(m => m?.id === l.id) : [];
   const m = messages[0];
   if (senders.length !== 1 || senders[0].alive === false || senders[0].dead ||
+      !senders[0].name || senders[0].name !== l.from || !me.name || me.name !== l.to ||
+      g.chars.filter(c => c?.name === l.from).length !== 1 ||
       messages.length !== 1 || (!delivery && m.kind !== (feedback?'delivery':agreement?'response':'request')) ||
       l._replyExpected !== (m.kind!=='agreement') ||
       m.sourceId !== p.id || m.status !== 'delivered' ||
@@ -301,8 +303,10 @@ function documentReplyProof(row, g = G()) {
     }
     // The visible counteroffer may change dates/conditions but not silently
     // replace the paper's underlying task or introduce undisplayed materials.
-    const offer=m.data;
-    if (!['conditions','partial'].includes(offer.response) || !m.content ||
+    const offer=m.data, chain=originalDocumentThread(p,g.turn);
+    if (!chain || chain.tail.length!==1 || chain.tail[0]!==m || m.sentTurn<chain.due ||
+        JSON.stringify(chain.request.data.task)!==task ||
+        !['conditions','partial'].includes(offer.response) || !m.content ||
         offer.terms !== m.content || p.terms !== offer.terms ||
         !Number.isSafeInteger(offer.dueTurn) || offer.dueTurn < 1 || p.agreedDueTurn !== offer.dueTurn ||
         p.proposedTask != null || p.pendingAgreement != null || p.requiresRevisedTask ||
@@ -311,22 +315,42 @@ function documentReplyProof(row, g = G()) {
     return {kind:'agreement',ready:true,g,l,p,m,me,task,counter:offer.response,due:offer.dueTurn};
   } catch (_) { return denied; }
 }
-function documentDelivery(p, paper, knowledge, task, turn) {
-  // The due performance concerns the original request, or the original
-  // received agreement when the conditions were counteroffered. No other
-  // old letter gets to send a document merely because the plan is ready.
-  const {messages,actorId,targetId}=p, [request,response,agreed]=messages;
-  const hasSources = data => data?.sourceRefs != null &&
-    (!Array.isArray(data.sourceRefs) || data.sourceRefs.length > 0);
-  const delivered = (m,kind,from,to) => m?.kind===kind && m.sourceId===p.id &&
+function documentedMessage(m,p,kind,from,to,turn) {
+  return m?.kind===kind && m.sourceId===p.id &&
     typeof m.id==='string' && !!m.id && m.fromId===from && m.toId===to && m.status==='delivered' &&
     Number.isSafeInteger(m.sentTurn) && Number.isSafeInteger(m.deliveredTurn) &&
     m.sentTurn>=1 && m.deliveredTurn>m.sentTurn && m.deliveredTurn<=turn &&
     m.data?.revision===p.revision && m.data?.termsVersion===p.termsVersion;
-  if (![2,3].includes(messages.length) || new Set(messages.map(m=>m?.id)).size!==messages.length ||
-      !delivered(request,'request',actorId,targetId) || !delivered(response,'response',targetId,actorId) ||
-      response.sentTurn<request.deliveredTurn || request.data.task?.kind!=='document' ||
-      response.data.revisedTask!=null || response.data.basis!=null || hasSources(response.data)) return null;
+}
+const hasDocumentSources = data => data?.sourceRefs != null &&
+  (!Array.isArray(data.sourceRefs) || data.sourceRefs.length > 0);
+function originalDocumentThread(p,turn) {
+  const messages = p.messages;
+  if (!Array.isArray(messages) || messages.length<2 || new Set(messages.map(m=>m?.id)).size!==messages.length) return null;
+  const {actorId,targetId}=p, request=messages[0];
+  if (!documentedMessage(request,p,'request',actorId,targetId,turn) || request.data.task?.kind!=='document') return null;
+  let due=request.deliveredTurn, i=1;
+  const deferrals=[];
+  for (;i<messages.length && messages[i]?.data?.response==='defer';i++) {
+    const prior=messages[i], d=prior.data;
+    if (!documentedMessage(prior,p,'response',targetId,actorId,turn) || prior.sentTurn<due ||
+        !Number.isSafeInteger(d.dueTurn) || d.dueTurn<1 || d.revisedTask!=null ||
+        d.basis!=null || hasDocumentSources(d)) return null;
+    // This is the original deferred delivery rule, not a second clock.
+    due=Math.max(prior.deliveredTurn+1,d.dueTurn);
+    deferrals.push([prior.id,prior.sentTurn,prior.deliveredTurn,d.dueTurn]);
+  }
+  return {request,due,deferrals,tail:messages.slice(i)};
+}
+function documentDelivery(p, paper, knowledge, task, turn) {
+  // The due performance concerns the original request, or the original
+  // received agreement when the conditions were counteroffered. No other
+  // old letter gets to send a document merely because the plan is ready.
+  const chain=originalDocumentThread(p,turn);
+  if (!chain || ![1,2].includes(chain.tail.length)) return null;
+  const {actorId,targetId}=p, {request}=chain, [response,agreed]=chain.tail;
+  if (!documentedMessage(response,p,'response',targetId,actorId,turn) || response.sentTurn<chain.due ||
+      response.data.revisedTask!=null || response.data.basis!=null || hasDocumentSources(response.data)) return null;
   const r=response.data;
   if (!Number.isSafeInteger(r.dueTurn) || r.dueTurn<1) return null;
   if (!agreed) {
@@ -336,8 +360,8 @@ function documentDelivery(p, paper, knowledge, task, turn) {
         !Number.isSafeInteger(work) || work<1 || work>3 || p.nextTurn!==Math.max(response.deliveredTurn+work,r.dueTurn)) return null;
   } else {
     if (paper!==agreed || !['conditions','partial'].includes(r.response) || r.terms!==response.content ||
-        !delivered(agreed,'agreement',actorId,targetId) || agreed.sentTurn<response.deliveredTurn ||
-        agreed.data.response!=='accept' || agreed.data.task!=null || agreed.data.basis!=null || hasSources(agreed.data) ||
+        !documentedMessage(agreed,p,'agreement',actorId,targetId,turn) || agreed.sentTurn<response.deliveredTurn ||
+        agreed.data.response!=='accept' || agreed.data.task!=null || agreed.data.basis!=null || hasDocumentSources(agreed.data) ||
         p.terms!==r.terms || p.agreedDueTurn!==r.dueTurn || p.nextTurn!==Math.max(agreed.deliveredTurn,r.dueTurn) ||
         knowledge?.stage!=='ready' || knowledge?.lastMessageId!==agreed.id) return null;
     // The original accept writer materializes exactly an empty source list
@@ -346,7 +370,7 @@ function documentDelivery(p, paper, knowledge, task, turn) {
     if (Array.isArray(agreed.data.sourceRefs)) expected.basis = {...expected.basis,sourceRefs:[]};
     if (JSON.stringify(expected)!==task) return null;
   }
-  return JSON.stringify([request.id,response.id,response.content,r.response,r.dueTurn,r.terms,r.workTurns,
+  return JSON.stringify([request.id,chain.deferrals,response.id,response.content,r.response,r.dueTurn,r.terms,r.workTurns,
     response.sentTurn,response.deliveredTurn,agreed?.id,agreed?.sentTurn,agreed?.deliveredTurn]);
 }
 const documentField = kind => ({request:'documentRequest',agreement:'documentAgreement',delivery:'documentDelivery',feedback:'documentFeedback'})[kind];
@@ -612,7 +636,7 @@ export function offerDocumentReply(id, displayed) {
   const check = documentReplyProof(row);
   if (!check?.ready || !displayed || displayed.out || displayed.id !== id ||
       displayed[documentField(check.kind)] !== 'ready' || displayed.content !== row.l.content ||
-      displayed.from !== row.l.from || displayed.status !== row.l.status ||
+      displayed.from !== row.l.from || displayed.to !== row.l.to || displayed.status !== row.l.status ||
       (check.kind==='agreement' && displayed.documentAgreementDue !== check.due) ||
       (check.kind==='delivery' && displayed.documentDeliveryDue !== check.due) ||
       !check.g._campaignId || !check.g._timelineId || check.g.busy || check.g._endTurnCommitPending) return null;
@@ -640,6 +664,11 @@ export function send(opts) {
   const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
   const check = documentReplyProof(orig,g);
   const { documentReplyTicket, ...originalOptions } = opts;
+  if (check?.ready && (!Array.isArray(opts.targets) || opts.targets.length!==1 || opts.targets[0]!==check.l.from)) {
+    retireDocumentReply(documentReplyTicket);
+    fn('toast')?.('收件人不符，未寄；请核对原函。');
+    return {ok:false,count:0};
+  }
   if (check?.ready && check.kind==='agreement' && !['accept','reject'].includes(opts.planChoice)) {
     fn('toast')?.('请明确选择是否改约；尚未寄出。');
     return { ok: false, count: 0 };

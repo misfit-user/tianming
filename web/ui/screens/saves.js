@@ -39,7 +39,7 @@ function askName(defaultName) {
 export function openSaves({ game, inGame = false, onLoaded }) {
   const body = h('div.sv');
   let j = null;
-  let busy = false, reading = false, revoked = false, loadAsk = null, off = [];
+  let busy = false, revoked = false, loadAsk = null, ownsEntry = null, off = [];
   const rehearsal = game.refereeTrial?.isWorld() === true;
   const canReadHere = () => !rehearsal || !revoked && !j?.closing;
   const releaseView = () => {
@@ -95,7 +95,6 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     const cov = cover(document.getElementById('tm-newui-root') || document.body, game, '启 封', '史官正在抄录副本');
     await cov.painted;
     if (!canReadHere()) { cov.done(); busy = false; return; }
-    reading = true;
     // 局内启封时，等新局 loadWorld（合并建模+预编译+小景预热）全部落定后再撤墨幕
     let cancelWait = () => {};
     const waitWorld = !onLoaded ? new Promise((resolve) => {
@@ -105,7 +104,8 @@ export function openSaves({ game, inGame = false, onLoaded }) {
       off = bus.on('world:ready', () => { clearTimeout(t); off(); resolve(); });
     }) : null;
     try {
-      await game.saves.load(s.key);
+      if (rehearsal) await game.saves.load(s.key, { current: canReadHere, watch: owns => { ownsEntry = owns; } });
+      else await game.saves.load(s.key);
       if (!canReadHere()) { cancelWait(); cov.done(); return; }
       j && j.close('ok');
       // 从启幕调卷：墨幕交给进书房那一程，书案摆好再撤
@@ -115,7 +115,7 @@ export function openSaves({ game, inGame = false, onLoaded }) {
       cancelWait();
       cov.done();
       if (canReadHere()) toast(String(err && err.message || err));
-    } finally { reading = false; busy = false; }
+    } finally { ownsEntry = null; busy = false; }
   }
   async function resave(s) {
     const name = await askName(s.name || '案卷');
@@ -170,9 +170,9 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     actions: [...(inGame ? [{ label: '封存此卷', onclick: () => saveNew() }] : []), { label: '调入外卷', onclick: () => importFile() }]
   });
   if (rehearsal) off = ['view:changed','game:entered','game:left'].map(e=>game.on(e,()=>{
-    // The original read owner takes over once started; its own successful
-    // game:entered is not a reason to discard the actual loaded world.
-    if (e !== 'game:entered' || !reading) j.close('changed');
+    // While bytes are still loading, another original reader can supersede
+    // this one. Only this selection's own applying lease may keep it open.
+    if (e !== 'game:entered' || !ownsEntry?.()) j.close('changed');
   }));
   return j;
 }

@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "a56e500df980056b81be0e1d9ba8421d066b9e16d0a050ed590b159836d74c97",
-      "size": 33307
+      "sha256": "2577189ade35f1dda0b4cf5ec2a366e4c3fbc93eefe0ae0f4753387215687cc8",
+      "size": 34197
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7486,8 +7486,8 @@
     },
     {
       "path": "ui/screens/saves.js",
-      "sha256": "b1164c065981815edc7cec4cf4fe12a8525ba40dddcf380cbac11cbe1226217a",
-      "size": 9956
+      "sha256": "4c716b7a7ec356263b670d94c221203b6b80dd1e34623a92d3e4068d8a4679eb",
+      "size": 10069
     },
     {
       "path": "ui/screens/screens.css",

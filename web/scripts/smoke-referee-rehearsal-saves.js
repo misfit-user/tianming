@@ -41,7 +41,13 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false){
  vm.runInNewContext(built.outputFiles[0].text,{module,ports,document:{getElementById:()=>null,body:{}},setTimeout,clearTimeout});
  const game={refereeTrial:{isWorld:()=>preview},on,saves:{
   list:async()=>({slots:[{key:'slot:0',name:'本窗合成档',turn:4,slot:0,auto:true}],pre:{key:'pre',name:'恢复点',turn:4},desktop:[]}),
-  async load(key){loads.push(key);if(delayRead)await delayRead;emit('game:entered');return true;}
+  async load(key,entry){
+   if(entry&&!entry.current())throw Error('obsolete archive selection');
+   let ownEntry=false;
+   entry?.watch(()=>ownEntry);
+   loads.push(key);if(delayRead)await delayRead;
+   ownEntry=true;emit('game:entered');ownEntry=false;return true;
+  }
  }};
  const sheet=module.exports.openSaves({game,inGame,onLoaded:cov=>{transitioned++;cov.done();}});
  await wait();
@@ -115,6 +121,21 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false){
   assert.deepEqual(pending.warnings,[]);
   assert(pending.covers[0].closed);
  }
+ // The old reader is still in storage and has not claimed the actual
+ // replacement transaction. Another completed read must close this directory.
+ let supersede;
+ const old=await fixture(true,false,new Promise((_,reject)=>{supersede=reject;}));
+ const read=old.button('启封').attrs.onclick();
+ old.covers[0].reveal();await wait();
+ assert.deepEqual(old.loads,['slot:0']);
+ old.emit('game:entered');
+ assert.equal(old.sheet.why,'changed');
+ assert.equal(text(old.sheet.opts.content),'');
+ supersede(Error('synthetic superseded read'));
+ await read;
+ assert.deepEqual(old.warnings,[]);
+ assert.equal(old.transitioned,0);
+ assert(old.covers[0].closed);
  const shelved=await fixture(true,false);
  const start=shelved.button('启封').attrs.onclick();
  shelved.covers[0].reveal();await start;

@@ -69,7 +69,7 @@
     });
   }
   // 只接同方两个明确地区实体库间的一次足额银拨。逐一核行政叶、当前控制、配置、财政投影和可用额。
-  function account(g,f,ref){
+  function account(g,f,ref,forRead){
     const cfg=g.publicTreasuryConfig,defs=cfg&&cfg.schema==='tm-public-treasury/2'&&cfg.accounts;
     const def=one(defs,x=>x.id===ref);
     if(!publicEntity(def)||def.kind!=='physical'||def.factionId!==f.id||!def.source||def.source.kind!=='region')return null;
@@ -78,6 +78,7 @@
     const d=W.find('place',id).it;
     if(!publicEntity(d,true)||d.id!==id||W.placeOwner(d)!==f||!W.placeOwnership(d,f))return null;
     const book=d.publicTreasury, money=book&&book.money;
+    if(forRead&&![def,def.source,book,money].every(x=>fiscalPublic(x)))return null;
     if(!publicEntity(book)||!publicEntity(money)||!Number.isFinite(money.stock)||money.stock<0||
         !Number.isFinite(money.available)||money.available<0||money.available>money.stock||
         ['quota','used','thisTurnIn','thisTurnOut'].some(k=>money[k]!=null&&(!Number.isFinite(money[k])||money[k]<0)))return null;
@@ -102,7 +103,7 @@
       }
     }
     const other=n=>{if(n!==d)boxes(n,x=>{if(touched.has(x))shared=true;});};
-    const path=R.ProjectProgress.pathProof(g,d,f,id,other);
+    const path=R.ProjectProgress.pathProof(g,d,f,id,other,forRead?fiscalPublic:null);
     g.facs.forEach(other);
     for(const root of [g.guoku,g.neitang,g.neiku])if(root)other({treasury:root});
     if(!path||shared)return null;
@@ -111,6 +112,30 @@
     if(!q.exists||q.kind!=='physical'||q.factionId!==f.id||!b.ok||b.source!=='region.publicTreasury'||
         !sameAmount(b.stock,money.stock)||!sameAmount(m.stock,b.stock)||!sameAmount(m.available,money.available))return null;
     return {def,id,ref,d,m,book,path};
+  }
+  // 财计查卷不授理事权，不读取府中私账或别方账。先复用现有实库的归属、影本和唯一性核验。
+  function fiscalPublic(x,leaf){
+    return publicEntity(x,leaf===true)&&!x.isPrivate&&!x.isSecret&&!x.confidential;
+  }
+  function fiscalReader(g){
+    const seat=playerSeat(g);
+    return seat?.ruler&&fiscalPublic(seat.f)?seat.f:null;
+  }
+  function fiscalDossier(g,ref){
+    const f=fiscalReader(g), q=f&&line(ref)&&account(g,f,ref,true);
+    if(!q)return null;
+    const unit=global.CurrencyUnit?.unitOf?.('money');
+    return {id:q.ref,label:line(q.d.name,60)?q.d.name:q.id,unit:line(unit,12)?unit:null,
+      money:Object.fromEntries(['stock','available','quota','used','thisTurnIn','thisTurnOut'].map(k=>[k,q.m[k]]))};
+  }
+  function fiscalCatalogue(g,page){
+    const f=fiscalReader(g),cfg=g.publicTreasuryConfig;
+    if(!f||!Number.isSafeInteger(page)||page<1||page>9999)return null;
+    const refs=cfg?.schema==='tm-public-treasury/2'&&Array.isArray(cfg.accounts)?[...new Set(cfg.accounts.filter(a=>
+      fiscalPublic(a)&&a.factionId===f.id&&a.kind==='physical'&&a.source?.kind==='region'&&line(a.id)).map(a=>a.id))].sort():[];
+    const step=8, start=(page-1)*step;
+    return {rows:refs.slice(start,start+step).map(id=>fiscalDossier(g,id)).filter(Boolean).map(q=>({id:q.id,label:q.label})),
+      next:refs.length>start+step&&page<9999?page+1:null};
   }
   function transfer(g,p,f,a,auth,pilot,review){
     if(!only(a,['type','fromAccount','toAccount','amounts','purpose','actingPositionId'])||
@@ -547,6 +572,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,
+  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,fiscalDossier,fiscalCatalogue,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

@@ -8,7 +8,7 @@
   function json(x){return JSON.stringify(x);}
   // placeOwnership 验过地图与正式叶账；财政、地方库和税册还读数组式分方根和旧子表。
   // 跨表按号查重，名称定位还须查同名。不能只搜命中的那棵树，也不能用引用去重隐藏跨方挂载。
-  function pathProof(G,d,f,ref,onVisit){
+  function pathProof(G,d,f,ref,onVisit,allowRead){
     if (!obj(G.adminHierarchy)) return null;
     var slots=['divisions','children','subRegions','subdivisions','subs','prefectures','counties','districts'];
     var hits=[],bad=false;
@@ -41,6 +41,7 @@
         mirror.n===d||mirror.n.id!==d.id||mirror.n.name!==d.name||mirror.n.mapAccounting||mirror.n.mapRegionId||
         slots.some(function(k){return mirror.n[k]&&mirror.n[k].length;}))) return null;
     var chain=mirror?hit.chain.concat(mirror.n):hit.chain;
+    if (allowRead&&!chain.every(function(v){return allowRead(v,v===d);})) return null;
     var rows=chain.map(function(v){
       return [v.id,v.name,v.owner,v.currentOwner,v.controller,v.factionId,v.factionName,v.faction,
         v.ownerFactionId,v.controllerFactionId,v.sovereignFactionId,v.occupiedBy];

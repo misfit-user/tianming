@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-bookmark-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-roster-step-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1104,6 +1104,71 @@
       (query ? btn('clear','清空查找','search','inkBtn') : records().length ?
         btn('classic','专业编辑','scroll','inkBtn') : btn('add','新建第一条','plus','inkBtn'));
   }
+  function rosterStepperActive() {
+    return folio && registerView() && ['characters','factions','officeTree'].includes(listPath()) && records().length>1;
+  }
+  function rosterStepper() {
+    return '<nav class="r45RosterStep" aria-label="名册翻阅">'+
+      btn('rosterStep:-1','','back','r45StepButton','aria-label="上一条" title="上一条" disabled')+
+      '<div class="r45StepCount" role="status"><i aria-hidden="true"></i><b aria-hidden="true"></b><span class="srOnly"></span></div>'+
+      btn('rosterStep:1','','right','r45StepButton','aria-label="下一条" title="下一条" disabled')+'</nav>';
+  }
+  // 和当前目录使用同一批可选行，不复制查询条件，也不按同名或原卷顺序猜。
+  function rosterSteps() {
+    const order=$$('#rows button.row[data-act^="pick:"]').map(el=>Number(el.dataset.act.slice(5)));
+    const at=order.indexOf(r);
+    return {at,total:order.length,previous:at>0?order[at-1]:undefined,
+      next:at+1<order.length?order[at+1]:undefined,filtered:!!query.trim()};
+  }
+  function refreshRosterStepper() {
+    const el=$('#work .r45RosterStep');
+    if(!el || !rosterStepperActive())return;
+    const z=rosterSteps(), where=z.filtered?'筛选结果':'本组名册';
+    const labels=[['-1',z.previous,'上一条'],['1',z.next,z.at<0?'第一条匹配':'下一条']];
+    for(const [dir,index,label] of labels){
+      const control=el.querySelector('[data-act="rosterStep:'+dir+'"]');
+      control.disabled=index===undefined;
+      control.title=control.disabled?label+'不可用':label+' · '+rowTitle(records()[index]);
+      control.setAttribute('aria-label',control.disabled?label:label+'：'+rowTitle(records()[index]));
+    }
+    const count=el.querySelector('.r45StepCount');
+    count.querySelector('i').textContent=z.filtered?'筛':'';
+    count.querySelector('b').textContent=(z.at<0?(z.total?'—':'0'):z.at+1)+' / '+z.total;
+    count.querySelector('span').textContent=z.at<0
+      ? (z.total?'当前档案不在'+where+'中，共 '+z.total+' 条':'没有匹配条目')
+      : where+'第 '+(z.at+1)+' 条，共 '+z.total+' 条';
+    count.title=count.querySelector('span').textContent;
+  }
+  function plainRosterField(control) {
+    return control?.isConnected && control.getClientRects().length>0 &&
+      control.matches('textarea:not([readonly]):not([disabled]), input:not([readonly]):not([disabled]):is([type=text],[type=number],:not([type]))');
+  }
+  function pickRosterRecord(i) {
+    const view=captureView();
+    if (folio && registerView()) {
+      if(faceShown())folioEntryReturn={top:view.list,section,q:query};
+      folioPerson='detail';
+    }
+    shut();setPosition(m,i,t,section);query=view.query;
+    render({...view,scroll:0,action:null,path:null});editPoint().focus({preventScroll:true});
+  }
+  function stepRoster(dir) {
+    if(modal.open || atlasStudio?.active() || !rosterStepperActive() || ![-1,1].includes(dir))return;
+    const z=rosterSteps(), index=dir<0?z.previous:z.next;
+    if(index===undefined || !records()[index])return;
+    const prefix=base()+'.', p=$('#pathLabel')?.dataset.source, former=p&&nodeFor(p);
+    // 只沿用本条自己的同名直接文字/数值格。嵌套属官、关系、下拉与隐藏字段不猜对应格。
+    const key=p?.startsWith(prefix) && plainRosterField(former) ? p.slice(prefix.length) : '';
+    pickRosterRecord(index);revealSelection();
+    const current=/^[A-Za-z][A-Za-z0-9_]*$/.test(key) && nodeFor(base()+'.'+key);
+    if(plainRosterField(current)&&former.localName===current.localName&&former.type===current.type){
+      current.focus({preventScroll:true});current.scrollIntoView({block:'nearest',inline:'nearest'});
+    } else {
+      const button=$('#work [data-act="rosterStep:'+dir+'"]:not([disabled])') ||
+        $('#work .r45StepButton:not([disabled])');
+      (button||editPoint()).focus({preventScroll:true});
+    }
+  }
   function renderList() {
     const paths = buckets();
     const personList=folio&&registerView();
@@ -1119,12 +1184,13 @@
       (group()[3] ? '<label class="finder">' + icon('search') +
         '<input id="search" type="search" autocomplete="off" placeholder="' + (persons() ? '姓名、表字、职衔、势力' : relational(listPath()) ? '双方、编号、关系' :
           m===6?'军名、统帅、驻地':m===2?'名称、首领、编号':m===7?'名称、纪年、类别':m===4&&section?'地名、上级辖区、编号':'名称或编号') +
-        '" aria-label="查找条目" aria-controls="rows" value="' + E(query) + '"></label>' : '') +
+        '" aria-label="查找条目" aria-controls="rows" title="仅有一条匹配时，按回车打开" value="' + E(query) + '"></label>' : '') +
       (personList?'<div class="flRosterColumns'+(persons()?' flPersonCols':'')+'" aria-hidden="true"><span>序</span><span>'+
         E(persons()?'姓名与身份':listTitle())+'</span>'+(persons()?'<span>所属势力</span>':'')+'</div>':'')+
       '<div id="rows" aria-label="'+E(listTitle())+'条目"></div><nav id="gsIndex" aria-label="跳到国师改动" hidden></nav><div class="catalogEnd">' + (m === 4 ? btn('map', '编辑舆图', 'map','inkBtn') :
         btn('switch', '新建 / 导入', 'book', 'inkBtn')) + '</div>';
     $('#rows').innerHTML = listRows();
+    refreshRosterStepper();
     if (!personList || !folioEntryReturn) revealSelection();
   }
   function revealSelection() {
@@ -2001,12 +2067,14 @@
         btn('returnEntry','回到概述','back','jrTrailBack'):previous?.exportStart?
         btn('returnEntry','回到导出','back','jrTrailBack'):previous?.check?
         btn('returnEntry','重新校验','back','jrTrailBack'):btn('folioHome','回卷首','back','flRosterBack'))+'<span>剧本总览 <i>/</i> '+E(title)+'</span></div>':'';
-    $('#work').innerHTML = fileLink + content + '<div class="foot">' + returnButton +
+    const stepper=rosterStepperActive();
+    $('#work').innerHTML = fileLink + content + '<div class="foot'+(stepper?' r45HasStepper':'')+'">' + returnButton +
       (inRegister() ? btn('recordMenu','条目操作','side') : btn('preview','试读','book')) +
       '<span id="pathLabel" aria-hidden="true" data-source="'+E(base() || items[0]?.[0] || group()[3] || 'name')+'">' +
-        E(blank?'':listPath() ? (r+1)+' / '+records().length : title) + '</span>' +
+        E(blank?'':listPath() ? (r+1)+' / '+records().length : title) + '</span>' +(stepper?rosterStepper():'')+
       (!inRegister()&&window.TM.ScrollHandoff?.inspect(sc(),base() || items[0]?.[0] || group()[3] || 'name')?btn('handoffHere','交办此处','fan','flFileTool'):'') +
       btn('classic','专业编辑','book') + btn('review','修订记录','brush') + '</div>';
+    refreshRosterStepper();
     tabObserver?.disconnect();
     const strip=$('.tabStrip');
     if (strip) {
@@ -4839,15 +4907,8 @@
       case 'removeConfirm': finishRemoval();break;
       case 'goDraft': findDraft();break;
       case 'ch': changeChapter(i); break;
-      case 'pick': {
-        const view = captureView();
-        if (folio && registerView()) {
-          if(faceShown())folioEntryReturn={top:view.list,section,q:query};
-          folioPerson='detail';
-        }
-        shut(); setPosition(m,i,t,section); query = view.query;
-        render({...view,scroll:0,action:null,path:null}); $('#work').focus({preventScroll:true}); break;
-      }
+      case 'pick': return pickRosterRecord(i);
+      case 'rosterStep': return stepRoster(i);
       case 'literal': {
         const entry=$('#entry-'+i), main=$('#primary-'+i), block=entry?.closest('.field');
         if (!entry || !block || !main) return;
@@ -5187,7 +5248,7 @@
     }
   });
   function applyListSearch(x){
-    query=x.value.trim();$('#rows').innerHTML=listRows();$('#rows').scrollTop=0;
+    query=x.value.trim();$('#rows').innerHTML=listRows();$('#rows').scrollTop=0;refreshRosterStepper();
   }
   root.addEventListener('compositionend',e=>{
     const x=e.target;
@@ -5368,6 +5429,10 @@
     }
     if (x?.id==='search' || x?.matches?.('#rows .row')) {
       const rows=$$('#rows .row'), idx=rows.indexOf(x);
+      if(x.id==='search' && key==='enter' && e.keyCode===229)return;
+      if(x.id==='search' && key==='enter' && x.value.trim() && rows.length===1 && /^pick:\d+$/.test(rows[0].dataset.act)){
+        e.preventDefault();if(!e.repeat)act(rows[0].dataset.act);return;
+      }
       if ((key==='arrowdown' || key==='enter' && x.id==='search') && rows.length) {
         e.preventDefault();(rows[idx+1] || rows[idx])?.focus(); return;
       }

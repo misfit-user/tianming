@@ -787,6 +787,112 @@ async function testDeskBookmark(browser) {
     console.log('PASS 本卷案签：跨篇查档后复位、未发国师不丢、编号移位不跳同名、删除不误定位、撤销恢复、改夹事件和清除');
   } finally {await context.close();}
 }
+async function testRosterStepper(browser) {
+  const context=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:1060,height:650},serviceWorkers:'block'});
+  await context.route('**/*',routeAsset);
+  const page=await context.newPage();page.setDefaultTimeout(14000);
+  page.on('pageerror',e=>faults.push(e.message));
+  const q=selector=>page.locator('#tm-scroll-editor #sheet').locator(selector);
+  const command=(act,where='#work')=>q(where+' [data-act="'+act+'"]');
+  const key=cmd=>page.keyboard.press(cmd);
+  const search=q('#catalog #search');
+  const step=dir=>command('rosterStep:'+dir);
+  const focused=loc=>loc.evaluate(el=>el.getRootNode().activeElement===el);
+  const fieldAt=label=>q('#work input[data-path="'+label+'"]');
+  const row=index=>command('pick:'+index,'#rows');
+  const read=()=>page.evaluate(()=>{
+    const s=TM_SCENARIO_EDITOR_RESET_APP.state;
+    return {index:s.selectedEntityIndex, module:s.selectedModuleId, project:s.currentProjectId, dirty:s.dirty,
+      undo:s.undoStack.length,people:s.scenario.characters.map(p=>[p.id,p.name,p.zi])};
+  });
+  const shot=async name=>{
+    if(output)await page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
+  };
+  try {
+    await page.goto(url,{timeout:70000});await command('new:desk','#bar').waitFor({timeout:60000});
+    await page.evaluate(()=>{
+      const app=TM_SCENARIO_EDITOR_RESET_APP, book=app.buildStarterScenario('blank');
+      book.name='只供名册验收的本机稿';
+      book.overview='在名册替第三支商队核对登记。';
+      book.characters=[{id:'r45-p1',name:'陆衡',zi:'先一'},{id:'r45-p2',name:'闻川',zi:'仲二'},
+        {id:'r45-p3',name:'陆衡',zi:'叔三'}];
+      book.factions=[{id:'f1',name:'北地联社',capital:'北地'},{id:'f2',name:'田庄'},
+        {id:'f3',name:'南地联社',capital:'南地'}];
+      book.officeTree=[{id:'d1',name:'东府文署',desc:'理公牍',positions:[{id:'s1',name:'校书',rank:'九品'}]},
+        {id:'d2',name:'外局',desc:'不属东府',positions:[]},
+        {id:'d3',name:'东府武署',desc:'理军簿',positions:[{id:'s3',name:'典簿',rank:'八品'}]}];
+      app.openScrollDocument(book,{kind:'new',label:book.name});
+    });
+    await command('manuscriptCounsel').click();
+    await command('stageHandoff','#modal').click();
+    await page.waitForFunction(()=>!!TM_AuthoringAgentUI._ui._deskBrief);
+    const request=page.locator('#tm-aa-req'), brief=await request.inputValue();
+    assert.match(brief,/只读审阅本篇/);
+    await command('ch:1','#chapters').click();await row(1).click();
+    await search.fill('陆衡');
+    const base=await read();
+    assert.equal(base.index,1);
+    assert.equal(await q('#rows .row').count(),2);
+    assert.match(await q('#work .r45StepCount').getAttribute('title'),/当前档案不在筛选结果/);
+    await search.press('Enter');
+    assert(await focused(row(0)),'多结果只把焦点送到名册，不自动打开同名首条');
+    assert.deepEqual(await read(),base,'不同名册结果之间无自动导航、改动或保存');
+    assert.equal(await request.inputValue(),brief);
+    await step(1).click();assert.equal((await read()).index,0);
+    assert.equal(await step(-1).isDisabled(),true);
+
+    const invalid=fieldAt('characters.0.name');
+    await invalid.fill('');
+    await step(1).click();
+    await page.waitForFunction(()=>document.querySelector('#tm-scroll-editor').shadowRoot.querySelector('#work input[data-path="characters.0.name"]')?.getAttribute('aria-invalid')==='true');
+    assert.deepEqual(await read(),{...base,index:0},'上一个格的无效输入阻止换人和保存');
+    await invalid.press('Escape');assert.equal(await invalid.inputValue(),'陆衡');
+
+    const title=fieldAt('characters.0.zi');
+    await title.fill('季安');
+    await step(1).click();
+    const moved=await read();
+    assert.equal(moved.index,2);assert.equal(moved.undo,base.undo+1);
+    assert.equal(moved.project,null,'没有擅自入库');
+    assert.deepEqual(moved.people,[['r45-p1','陆衡','季安'],['r45-p2','闻川','仲二'],['r45-p3','陆衡','叔三']]);
+    assert(await focused(fieldAt('characters.2.zi')),'只把焦点移至对应字段，不把上一条的表字复制下来');
+    assert.equal(await search.inputValue(),'陆衡');
+    assert(await step(1).isDisabled());assert(!(await step(-1).isDisabled()));
+    assert.equal(await request.inputValue(),brief);
+    await shot('15-同名筛选与翻档');
+
+    await search.fill('r45-p1');
+    await search.evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{
+      key:'Enter',isComposing:true,bubbles:true,composed:true,cancelable:true
+    })));
+    assert.deepEqual(await read(),moved,'中文输入法提交不自动跳档');
+    await search.press('Enter');assert.equal((await read()).index,0);
+    await search.fill('没有此人');
+    assert(await step(-1).isDisabled());assert(await step(1).isDisabled());
+    assert.match(await q('#work .r45StepCount').getAttribute('title'),/没有匹配/);
+
+    await command('ch:2','#chapters').click();
+    await search.fill('联社');
+    assert.equal(await q('#rows .row').count(),2);
+    await step(1).click();assert.equal((await read()).index,2);
+    assert.match(await q('#work #pathLabel').getAttribute('data-source'),/^factions\.2/);
+    await command('ch:3','#chapters').click();
+    await search.fill('东府');
+    assert.equal(await q('#rows .row').count(),2);
+    await command('tab:1','#work .tabs').click();
+    const leaf=await page.locator('#tm-scroll-editor #sheet').getAttribute('data-leaf');
+    assert.equal(leaf,'1');
+    await step(1).click();
+    assert.equal((await read()).index,2);
+    assert.equal(await page.locator('#tm-scroll-editor #sheet').getAttribute('data-leaf'),leaf);
+    assert.match(await q('#work #pathLabel').getAttribute('data-source'),/^officeTree\.2/);
+    assert.equal(await request.inputValue(),brief);
+    assert.equal(await page.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief?.binding.path),'overview');
+    assert(!(await page.evaluate(()=>!!TM_AuthoringAgentUI._ui.running)));
+    assert.equal((await read()).project,null);
+    console.log('PASS 人物、势力、官署按筛选翻档，保留分栏/同类输入焦点；同名、输入法、无效输入和国师未发委托都受保护');
+  } finally {await context.close();}
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});
   try{
@@ -795,6 +901,7 @@ async function testDeskBookmark(browser) {
     await testExpandedManuscript(browser);
     await testDocketSlip(browser);
     await testDeskBookmark(browser);
+    await testRosterStepper(browser);
     assert.deepEqual(faults,[]);
     console.log('PASS 无脚本错误、无模型请求。已有未跟踪的字体路径：', [...oldFonts]);
   }finally{await browser.close();}

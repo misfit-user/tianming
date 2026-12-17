@@ -62,18 +62,30 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
     'tm-endturn-mode-contract','tm-endturn-validity','tm-endturn-record','tm-endturn-ai-infer','tm-endturn-apply','tm-referee-turn',
     'tm-endturn-pipeline-steps','tm-endturn-pipeline-executor','tm-endturn-save-reconcile','tm-endturn-render','tm-endturn-edict',
     'tm-endturn-prep','tm-guoku-engine','tm-post-turn-jobs','tm-indices','tm-player-possess','tm-state-snapshot','tm-endturn-recovery-vault','tm-endturn-response-recovery','tm-turn-recorder','tm-referee-rehearsal'])c.load(f+'.js');
- c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:0,toDay:30,kind:'turn'}})};
+ if(partial)c.load('tm-sim-time.js');
+ else c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:0,toDay:30,kind:'turn'}})};
  if(!sovereign)c.load('tm-perspective-infer.js');
  originalFeedback(c,{emit:(kind,data)=>feedback.push([kind,data])});
  c.TM.ImperialOrders={tick:noop};
  Object.assign(c,{initDataListeners:noop,findScenarioById:()=>null,_ensureGMDefaults:noop,_ensurePDefaults:noop,_tmHasOwn:(o,k)=>o&&Object.hasOwn(o,k),
     _tmStripAiKeyInPlace:p=>{delete p.ai;return p;},_tmAdoptCommittedWorldSnapshot:()=>true,_tmRequestEndTurnDesktopAutoSaveFlush:noop,
     _runPreSubmitPartyClassCalibration:()=>{throw Error('legacy calibration')},_endTurn_aiInfer:()=>{throw Error('legacy infer')},
-    _endTurn_updateSystems:async()=>{c.GM.turn++;},_endTurn_init:()=>({})});
+    _endTurn_updateSystems:async()=>{
+      const interval=partial?c.TM.SimTime.prepare(c.GM):null;
+      c.GM.turn++;
+      if(interval)c.TM.SimTime.commit(c.GM,interval);
+    },_endTurn_init:()=>({})});
  c.TM.Endturn.AgentMode={run:async()=>{throw Error('legacy agent')}};
  let replyHook=null;
  const B=R.Rehearsal;
  const source='fixture:own-execution';
+ const large=partial==='written';
+ if(large){
+  for(const [i,n] of [[0,1000],[1,700]]){
+   const cell=g.adminHierarchy.fa.divisions[i].publicTreasury.money;
+   Object.assign(cell,{stock:n,available:n,quota:n});
+  }
+ }
  assert.equal((await B.stage(sid,({turn})=>{
    factories++;
    const execute=accounting&&turn===2;
@@ -89,7 +101,7 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
  c.GM=game;B.constructed(sid,1,game);
  assert(await B.bind(grant));
  if(accounting){
-  const reply=c.callAI;c.callAI=async()=>JSON.stringify({actions:[cash]});
+  const reply=c.callAI;c.callAI=async()=>JSON.stringify({actions:[large?{...cash,amounts:{money:600}}:cash]});
   // Change only the fixture's planning-port availability for the original registration.
   const method=c.TM.FactionNpcSettings.isAiPrecisionEnabled;
   c.TM.FactionNpcSettings.isAiPrecisionEnabled=()=>true;
@@ -464,34 +476,43 @@ async function partialRound(){
   assert.equal((await run()).state,'committed',w.errors.join('\n'));
   const next=await run();
   const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
-  if(partial!=='public'){
-   assert.equal(next.state,'rolled-back',w.errors.join('\n'));
-   assert.match(w.errors.join('\n'),partial==='facet'?/必审面尚无可核结论/:/登记原决定未完成核账/);
-   assert.deepEqual(balances(c),[100,70,80]);
-   assert.equal(notes.length,1);
-   assert(saved.every(s=>s.turn===2&&!s.gameState.GM._publicTreasuryTransfers?.length));
-   assert.equal(c.TM.PoliticalActions.flush(),0,'the old path cannot consume the unverified act');
-   continue;
-  }
+  const expected=partial==='written'?[400,1300,80]:[40,130,80];
+  const facets=partial==='facet'?[0]:partial==='written'?[2]:[];
+  const pre=(await db.api.load('pre_endturn')).gameState.GM;
+  const oldDay=c.TM.SimTime.now(pre);
   assert.equal(next.state,'committed',w.errors.join('\n'));
   assert.equal(notes.length,2);assert.equal(notes[1].count(),1);
-  assert.equal(notes[1].outcome?.(),true,'verified public failure is distinct from the successful receipt');
-  game.currentIssues[0].visibility='private';assert.equal(notes[1].outcome?.(),null);
-  game.currentIssues[0].visibility='public';assert.equal(notes[1].outcome?.(),true);
-  assert.deepEqual(balances(c),[40,130,80]);
+  assert.equal(notes[1].outcome?.(),partial==='public','verified public failure is distinct from the successful receipt');
+  assert.deepEqual(balances(c),expected);
+  assert.equal(game.turn,pre.turn+1,'one original turn advances');
+  assert.equal(c.TM.SimTime.now(game),oldDay+30,'the native clock commits a single 30-day interval');
   for(const row of saved){
    const g=row.gameState.GM;
    assert.equal(g.turn,3);
    assert.equal(g._publicTreasuryTransfers.length,1);
+   assert.equal(g._publicTreasuryTransfers[0].result.paid.money,partial==='written'?600:60);
+   assert.equal(c.TM.SimTime.now(g),oldDay+30,'both ordinary save slots carry the advanced date');
+   assert.deepEqual(Array.from(g._refereeUnresolvedFacets?.facets||[]),facets);
    assert.equal(g.currentIssues.filter(x=>x.id===issue.id&&x.status==='pending').length,1);
    assert.doesNotMatch(JSON.stringify(R.PublicHistory.publicTurn(g.shijiHistory.at(-1))),/待核渠册|fixture-public-canal|已经办妥/);
   }
+  let reviewed=false;
+  const priorDisplay=partial==='facet'?'各方势力':partial==='written'?'财计':'';
+  w.hook((conv,opts)=>{
+   if(opts.id==='referee-turn'&&!reviewed){
+    reviewed=true;
+    if(priorDisplay)assert.match(conv.messages[0].text,new RegExp('上期未明·必审·'+priorDisplay));
+    else assert.doesNotMatch(conv.messages[0].text,/上期未明/);
+   }
+  });
   assert.equal((await run()).state,'committed',w.errors.join('\n'));
+  assert(reviewed);assert.equal(game._refereeUnresolvedFacets,undefined,'complete verification ages out the prior note');
+  assert.equal(c.TM.SimTime.now(game),oldDay+60,'next interval proceeds normally');
   assert.equal(game._publicTreasuryTransfers.length,1);
   assert.equal(notes.at(-1).outcome?.(),false,'the old failure is not a new failure on the next turn');
   assert.equal(w.online(),0);
  }
- console.log('PASS real turn preserves the unrelated verified payout after a public no-write case fails, not after a mandatory face or a written case fails');
+ console.log('PASS unresolved public matter or one unverified face does not block one settlement; 800 in prose never changes 600 in the verified original ledger');
 }
 async function nonSovereign(){
  const w=await enter({sovereign:false}),{B,c,game,db}=w,noticed=[];

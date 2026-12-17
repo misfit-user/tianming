@@ -316,6 +316,46 @@ async function rejectionTests(){
   }
   console.log('PASS 两种待办均拒绝换号/混批/过期/越权，原子写末端中断同退且可重办');
 }
+async function authoritativeShortfall(){
+ const c=setup(),g=c.GM,action={...cash,amounts:{money:800}};
+ const source='fixture:ruling-800',office='fixture:earlier-appointment';
+ const [x,y]=g.adminHierarchy.fa.divisions;
+ Object.assign(x.publicTreasury.money,{stock:1000,available:1000,quota:1000});
+ Object.assign(y.publicTreasury.money,{stock:700,available:700,quota:700});
+ await propose(c,action,source);await propose(c,seat,office);
+ g.turn++;
+ const first=review(c,office,'fillVacancy');first.show();assert(first.write().changed);
+ assert(first.close(first.w.book.list()[0].summary).ok);
+ const toReview=review(c,source,'transferPublic');toReview.show();
+ const treasury=c.TM.PublicTreasury,base=treasury.transfer;
+ let witnessed=false;
+ treasury.transfer=opts=>{
+   assert.equal(opts.transactionId,source+':0:execute');
+   assert.equal(opts.amounts.money,800);
+   // This writer has no official installment contract: use the real
+   // transfer to produce a provisional, unproved 600 effect.
+   const r=base({...opts,amounts:{money:600}});
+   assert.equal(r.paid.money,600);
+   assert.deepEqual(balances(c),[400,1300,80],'the unproved partial effect exists inside the atomic scope');
+   witnessed=true;
+   return r;
+ };
+ try{
+   const failed=toReview.write();
+   assert(witnessed);assert(!failed.ok&&!failed.changed);
+ }finally{treasury.transfer=base;}
+ const original=g._npcActionState.politicalPending.find(p=>p.sourceId===source);
+ assert.equal(original.status,'waiting');
+ assert.equal(original.decision.actions[0].amounts.money,800,'never rewrite the authoritative ruling to 600 or invent an outstanding duty');
+ assert.equal(toReview.w.book.list().length,0);
+ assert.deepEqual(balances(c),[1000,700,80]);
+ assert.equal(g._publicTreasuryTransfers?.length||0,0);
+ assert.equal(c.TM.FactionOffices.seat(g,{faction:'fb',positionId:'vb'}).seat.holders[0].appointmentId,office+':0',
+   'the failed mutation’s atomic writer leaves the earlier verified appointment intact');
+ assert(g._npcActionState.receipts[JSON.stringify([office+':0','execute'])]);
+ assert(!g._npcActionState.receipts[JSON.stringify([source+':0','execute'])]);
+ console.log('PASS formal ruling remains 800 when an unproved 600 report is rejected within its own atomic writer');
+}
 async function perimeter(){
   const source='edge:test',tool='transferPublic';
   for(const legacy of [false,true]){
@@ -440,7 +480,7 @@ async function liveChecks(){
   console.log('PASS 同一会话每次发问前复核原案，实办后仍验当事人与权属');
 }
 async function main(){
-  await liveChecks();await perimeter();
+  await liveChecks();await perimeter();await authoritativeShortfall();
   await replayTests();await rejectionTests();
   await docketTests();
   await gaps();

@@ -19,9 +19,9 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false,partia
       assert.deepEqual(Object.keys(input),['turn','rows']);
       assert(!conv.system.includes(source));
       assert.equal(input.rows.length,own?1:0);
-      if(partial==='public')assert.equal(returns,3);
-      assert.notEqual(partial,'facet','a failed mandatory face never goes to the narrator');
-      assert.notEqual(partial,'written','a written case without correct accounts never goes to the narrator');
+      if(partial)assert.equal(returns,3);
+      if(partial==='written')assert.match(input.rows[0].fact,/银600.*1000→400.*700→1300/);
+      assert.doesNotMatch(JSON.stringify(input),/实拨银800/);
       assert.doesNotMatch(JSON.stringify(input),/待核渠册|fixture-public-canal/);
       return answer(JSON.stringify({order:story==='bad'?['fabricated-ref']:input.rows.map(x=>x.id),style:'annal'}));
     }
@@ -39,7 +39,7 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false,partia
         queue.push(['inspectMatter',{matter}],[tool,{matter,source}]);
         if(partial==='written'){
           failedMatter=matter;
-          for(let i=0;i<3;i++)queue.push(['closeMatter',{matter,account:'尚无实际拨付'}]);
+          for(let i=0;i<3;i++)queue.push(['closeMatter',{matter,account:'实拨银800'}]);
         }else queue.push(['@close',{matter}]);
       }
       const remaining=cases.filter(([id])=>!id.includes('/facet/')&&!id.includes('/decision/'));

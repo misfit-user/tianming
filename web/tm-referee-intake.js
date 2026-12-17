@@ -193,7 +193,10 @@
         add({kind:'carry',keys,from:'留案',important:true,title:'上次留案·'+x.id,note:'尚无回奏，须重新调卷'});
       }
     }
-    facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,title:'必审·'+title}));
+    const prior=trial?unresolvedFacets(g):[];
+    facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,
+      title:(prior.includes(i)?'上期未明·':'')+'必审·'+title,
+      note:prior.includes(i)?'上期材料未核，按本期原卷查；不把旧推断当事实。':''}));
     const selected=new Map(),evidence=new Map(),collisions=new Set();
     const items=groups(rows).map(item=>{
       const id=matterId(g.turn,item);
@@ -255,7 +258,7 @@
     const p=list[0],r=hits[0],link=p&&p.result&&p.result.review;
     const saved=r&&state&&state.receipts&&state.receipts[JSON.stringify([r.actionId,'execute'])];
     const src=r&&state&&state.politicalSources&&state.politicalSources[r.actionId];
-    if(hits.length!==1||list.length!==1||p.status!=='completed'||p._reviewProof!==x.proof||
+    if(hits.length!==1||r.slip||list.length!==1||p.status!=='completed'||p._reviewProof!==x.proof||
         r.actionId!==x.source+':0'||!src||src.actionId!==r.actionId||r.tool!==x.tool||
         !link||link.matter!==id||link.receipt!==r.receipt||!saved||!saved.result||
         saved.result.outcome!=='completed'||saved.result.actionId!==r.actionId||
@@ -271,7 +274,7 @@
     for(const [id,items] of s.selected)for(const d of items){
       if(d.tool!==expected)continue;
       const entry=s.book&&receipt(s,id,d,s.book.of(id)), p=s.docket.get(id);
-      if(!entry||!p||p.status!=='closed')return null;
+      if(!entry||!p||p.status!=='closed'&&!wordingRejected(s,p))return null;
       proof.push(entry.receipt);
     }
     return proof.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
@@ -341,6 +344,18 @@
     ];
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
+  // Fixed informational facets can be carried without a fictitious 'no events'
+  // conclusion. No title, source data, proposed amount or model text is stored.
+  function unresolvedFacets(g){
+    const prev=g._refereeUnresolvedFacets;
+    return prev?.version===1&&prev.turn===g.turn-1&&Array.isArray(prev.facets)&&prev.facets.length<=facets.length&&
+      new Set(prev.facets).size===prev.facets.length&&prev.facets.every(x=>Number.isInteger(x)&&x>=0&&x<facets.length)
+      ?prev.facets:[];
+  }
+  function wordingRejected(s,item){
+    return item.status==='failed'&&item.by==='check'&&item.returns===s.docket.limits.returns;
+  }
+
   // An unactionable original public issue may fail its account check without
   // destroying a separate proved act. This never applies to an order, review,
   // merged case, official decision, facet, or any entry with a write receipt.
@@ -362,12 +377,17 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], publicFailures=[], items=s.docket.items();
+    const rows=[], visible=[], publicFailures=[], unresolved=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
         const proof=facetProof(s,item);
-        if(item.status!=='closed'||!proof)throw Error('必审面尚无可核结论，本回合未提交');
+        if(item.status==='closed'&&proof)continue;
+        if(item.keys.length!==1||s.book.of(item.id).length||
+           !['deferred','failed'].includes(item.status))throw Error('必审面状态或原账有异，不能确认本期实账');
+        const facet=facets.findIndex((_,i)=>item.keys[0]==='facet:'+i);
+        if(facet<0)throw Error('不能确认原必审面的纪要');
+        unresolved.push(facet);
         continue;
       }
       if(!decisions){
@@ -377,7 +397,10 @@
         publicFailures.push(failed);
         continue;
       }
-      if(item.status!=='closed'||decisions.length!==1)throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
+      // Model prose may fail even when the original writer proved its actual
+      // effect. Use only that proved effect, not the rejected wording.
+      if(decisions.length!==1||item.status!=='closed'&&!wordingRejected(s,item))
+        throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
       const x=decisions[0],r=receipt(s,item.id,x,s.book.of(item.id));
       if(!r)throw Error('原行动号或实账没有核齐');
       const p=unique(s.g._npcActionState.politicalPending,'sourceId',x.source);
@@ -391,7 +414,7 @@
       }
     }
     if(s.book.list().length!==rows.length)throw Error('有已落实账未正式结案');
-    return {rows,visible,publicFailures,counts:s.docket.summary()};
+    return {rows,visible,publicFailures,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);

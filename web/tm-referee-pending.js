@@ -460,7 +460,8 @@
       }
       const t=one(g._publicTreasuryTransfers,x=>x.id===id+':execute');
       const x=account(g,f,a.fromAccount),y=account(g,f,a.toAccount);
-      return publicEntity(t)&&t.turn===g.turn&&equal(t.result,r.transfer)&&x&&y&&
+      return publicEntity(t)&&t.turn===g.turn&&equal(t.result,r.transfer)&&
+        r.transfer?.paid?.money===a.amounts.money&&!r.transfer.shortfall?.money&&x&&y&&
         equal([x.def,y.def,x.path,y.path],scope)&&equal([x.m.stock,y.m.stock],row.stocks);
     }catch(_){return false;}
   }

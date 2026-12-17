@@ -199,8 +199,8 @@
       throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
     const instructions = '你是本期的裁判，只能用具名工具办原案。不得虚构案件、金额、职权、官员、授意或效果。' +
       '先通盘，再逐件调卷，动账前另轮先看；写后按真实回执逐字结账。' +
-      '五个面都要结：无实账时只说本面本期未见可核事务并按工具格式说明缘由；有回执照真回执核面。' +
-      '尚无写主的公文只调卷和留案，不冒充办妥；登记决定没结则不能收工。' +
+      '五个面都要审：证据不足就留面待核，不编造无事；有回执按真回执核面，不收未经核实的经过。' +
+      '尚无写主的公文只调卷和留案，不冒充办妥；登记决定的实际执行必须可核，未经核实的经过不作实账。' +
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。';
     const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
       '。先说明优先次序，再逐件核办。\n案单：\n'+a.docket.render();
@@ -249,7 +249,11 @@
     const storyRows = summary.rows.filter(row=>ordered.get(row.receipt)===row.actionId);
     if(storyRows.length!==ordered.size)
       throw message('REFEREE_STORY_UNVERIFIED','史官编次未能重新对照逐条执行回执');
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,publicFailures:summary.publicFailures,publicRefs:[]});
+    if(summary.unresolved.length)
+      ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
+    else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,
+      facets:JSON.stringify(ref.g._refereeUnresolvedFacets),publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
   }
@@ -268,6 +272,8 @@
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
+    if(JSON.stringify(ref.g._refereeUnresolvedFacets)!==a.facets)
+      throw message('REFEREE_RESULT_INVALID','未明面记号在提交前已变动');
     if(!a.rows.every(x=>receiptMatches(ref.g,x)))
       throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
     ref.verifiedStoryRows=a.storyRows;

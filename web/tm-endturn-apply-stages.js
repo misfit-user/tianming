@@ -293,7 +293,7 @@
     var current = _cloneWritebackValue(batch);
     var validation = global.validateAIWriteBackBatch(current, { source:opts.source || 'endturn-full-p1' });
     var attempts = 0;
-    var lastRepairFailureCode = '';
+    var lastRepairFailureCode = '', helperUnavailable = null;
     var retryPolicy = global.TM && TM.CallRetryPolicy ? TM.CallRetryPolicy.options({id:opts.id||'sc1',maxRetries:2}) : {maxRetries:2};
     var normalLimit = retryPolicy.maxRetries;
     while (!validation.ok && attempts < normalLimit) {
@@ -325,9 +325,20 @@
         '失败项：' + JSON.stringify(failures) + '\n' +
         '可用候选：' + JSON.stringify(_collectWritebackRepairCandidates()) + '\n' +
         '原叙事节选：' + String(current.shizhengji || current.narrative || '').slice(0, 1800);
-      var rawRepair = await callAI(prompt, 2200, opts.signal, 'secondary', {
-        id:(opts.id||'sc1')+':identity-normal', priority:'critical', timeoutMs:50000, maxRetries:0, temperature:0, signal:opts.signal, _turnRetriesResolved:true, _noSecFallback:true, totalResponseTimeoutMs:Number.isFinite(opts.deadlineAt)?Math.max(1,opts.deadlineAt-Date.now()):undefined
-      });
+      var rawRepair;
+      try {
+        rawRepair = await callAI(prompt, 2200, opts.signal, 'secondary', {
+          id:(opts.id||'sc1')+':identity-normal', priority:'critical', timeoutMs:50000, maxRetries:0, temperature:0, signal:opts.signal, _turnRetriesResolved:true, _noSecFallback:true, totalResponseTimeoutMs:Number.isFinite(opts.deadlineAt)?Math.max(1,opts.deadlineAt-Date.now()):undefined
+        });
+      } catch (error) {
+        if (opts.perItem !== true || !error || error.status !== 503 ||
+            error.name === 'AbortError' || /^(AI_ABORTED|AI_STALE_WORLD|AI_REQUEST_DEADLINE)$/.test(error.code || '')) throw error;
+        assertCurrent();
+        // Only the optional identity helper is unavailable. Don't resend the
+        // main response or guess an identity; try the existing local pruner.
+        helperUnavailable = error;
+        break;
+      }
       assertCurrent();
       var repair = _applyTargetedWritebackRepairs(current, _parseWritebackRepair(rawRepair), allowlist);
       if (!repair.ok) {
@@ -340,18 +351,26 @@
     // 逐条落账：修不好的坏条目单条剔掉（记账），其余照常进入写回；只有整批形状坏了才算预检失败。
     if (!validation.ok && opts.perItem === true) {
       var pruned = global.validateAIWriteBackBatch(current, { source:'endturn-writeback-prune', prune:true }).pruned;
-      if (pruned && pruned.ok) {
+      var exactItems = !helperUnavailable || pruned && pruned.dropped.length>0 &&
+        pruned.dropped.every(function(entry) {
+          return !entry.unlocated && entry.droppedBy === 'strict-preflight' && Array.isArray(current[entry.field]) &&
+            Number.isInteger(entry.index) && entry.index >= 0 && entry.index < current[entry.field].length;
+        });
+      if (pruned && pruned.ok && exactItems) {
         assertCurrent();
         return {
           ok:true,
           output:pruned.output,
           repairAttempts:attempts,
           dropped:pruned.dropped.map(function(failure) {
-            return Object.assign({ attempts:attempts, reason:failure.reason || failure.code }, failure);
+            var diagnostic = Object.assign({ attempts:attempts, reason:failure.reason || failure.code }, failure);
+            if (helperUnavailable) diagnostic.repairUnavailable = 'http-503';
+            return diagnostic;
           })
         };
       }
     }
+    if (helperUnavailable) throw helperUnavailable;
     if (!validation.ok) {
       var error = new Error('AI 主写回预检失败；本回合未修改世界状态，可重新生成本回合');
       error.code = 'ai-writeback-preflight-failed';

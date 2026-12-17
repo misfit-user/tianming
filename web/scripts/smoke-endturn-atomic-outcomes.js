@@ -151,6 +151,40 @@ for (const kind of ['changed-original-receipt','late-new-ui-draft']) {
 test('valid SC1 writes exactly one history record and both slots', async () => {
   const x=await world(); await x.game.advance(); await x.committed();
 });
+test('ordinary UI advance keeps confirmed items after one identity helper 503', async () => {
+  const x=await world(), {c,E,game}=x;
+  Object.assign(c.GM,{
+    chars:[{id:'char-a',name:'甲',alive:true,loyalty:50},{id:'char-b',name:'乙',alive:true,loyalty:50}],
+    custom:{score:40}
+  });
+  for(const file of ['tm-ai-change-pathutils.js','tm-ai-change-army.js','tm-ai-change-narrative.js',
+    'generated/tm-ai-change-applier.bundle.js','tm-endturn-apply-stages.js'])
+    vm.runInContext(read(file),c,{filename:file});
+  let helper=0;
+  c.callAI=async function(_prompt,_tokens,_signal,_tier,options){
+    helper++;assert.equal(options.id,'sc1:identity-normal');
+    throw Object.assign(Error('fixed identity helper unavailable'),{status:503});
+  };
+  E.AI.subcalls.runMain=async function(ctx,apply){
+    x.events.push('model');
+    ctx.results.sc1={shizhengji:story,zhengwen:story,changes:[{path:'custom.score',delta:3}],
+      char_updates:[{characterId:'fixture-stale-id',name:'甲',updates:{loyalty:60}},{name:'乙',updates:{loyalty:58}}]};
+    ctx.record.shizhengji=story;
+    return apply();
+  };
+  E.AI.apply.writeBack=ctx=>E.AI.apply.stages._applyCore_reconcile(ctx);
+  await game.advance();
+  assert.equal(c.GM.turn,4,x.errors.join('; '));
+  assert.equal(c.GM.busy,false);assert.equal(c.GM._lastEndTurnRollback,undefined);
+  assert.equal(helper,1);assert.equal(x.events.filter(e=>e==='model').length,1);
+  assert.equal(x.events.filter(e=>e==='advanced').length,1);
+  assert.equal(x.events.filter(e=>e.startsWith('result:')).length,1);
+  for(const {GM:g} of await x.saved()){
+    assert.equal(g.turn,4);assert.equal(g.shijiHistory.length,1);
+    assert.equal(g.custom.score,43);
+    assert.deepEqual(Array.from(g.chars,a=>a.loyalty),[50,58],'both slots keep the valid actor update, not the invalid one');
+  }
+});
 for (const system of ['BuildingWorks','TalentCohorts','TalentBacklash','RegionStatus','FieldPipes','SocialFoundation',
   'Renli','OfficeFallback','CircuitGovernorEffects','aggregate','commanders','ImperialOrders']) {
   test('partial write rolls back: '+system, async () => {

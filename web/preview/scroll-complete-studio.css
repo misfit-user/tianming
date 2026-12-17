@@ -517,28 +517,57 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer .r10Paper{
   background:var(--r5-paper-leaf);box-shadow:0 2px 9px #44270924;
 }
-/* Use the historical image only for setting, person, and office provenance.
-   Numerical books, long manuscript, and detached repair panels stay quiet. */
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice) > .sbMast {
-  position:relative;isolation:isolate;padding:.64rem .78rem .61rem;
-  border:1px solid #a6834c;border-bottom:1px solid #96723e;
-  box-shadow:inset 0 0 0 3px #24190d95;
-  background:linear-gradient(90deg,#21150eea 2%,#352315df 31%,#4831197a 64%,#3423165e),
-    var(--r5-palace) right 54%/cover no-repeat,#3e2a1b;
+/* Keep the title, supplementary text, and actions on unprinted paper.
+   The R5 picture is now a margin vignette, not the heading's backdrop. */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead)>.sbMast{
+  background:#f7eedc;color:var(--st-type-strong);box-shadow:none;
+  border:0;border-bottom:1px solid #b39a72;
+  padding:.42rem .6rem .55rem;gap:.38rem .7rem;align-items:end;
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice) > .sbMast::before{
-  content:"";position:absolute;inset:4px;z-index:-1;pointer-events:none;
-  background:var(--hp-c1,none) left top / 12px no-repeat,var(--hp-c2,none) right top / 12px no-repeat;
-  border-top:1px solid #c79f6266;
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead)>.sbMast>div:first-child{
+  flex:1 1 auto;min-inline-size:0;max-inline-size:100%;
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice) > .sbMast :is(h2,small,p){
-  color:#fdf0d3;text-shadow:0 1px 2px #1c110b,0 1px 5px #170e08b0;
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead)>.sbMast h2{
+  font-size:clamp(1.68rem,4.3cqi,2.08rem);
+  line-height:1.24;letter-spacing:.025em;color:var(--st-type-strong);
+  overflow-wrap:anywhere;word-break:normal;text-shadow:none;margin:.22rem 0 .12rem;
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice) > .sbMast :is(.sbAction,.inkFieldIndex) {
-  background:#251810ef;color:#f8dfb4;border:1px solid #c39d63;box-shadow:none;
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead)>.sbMast>div:first-child>small{
+  line-height:1.4;font-size:.78rem;letter-spacing:.06em;color:#774830;text-shadow:none;
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice) > .sbMast button:focus-visible{
-  outline-color:#ffe3a2;
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead)>.sbMast p{
+  line-height:1.48;color:var(--st-type-dim);text-shadow:none;max-inline-size:34em;
+  overflow-wrap:anywhere;white-space:normal;margin:.18rem 0 0;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbMast .sbTools{
+  min-inline-size:0;max-inline-size:100%;gap:.34rem;align-self:end;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbMast .sbTools button{
+  max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbMast .sbTools button>svg{flex:none;}
+/* Keep the editorial prose and its original wrap, on a flatter leaf than the
+   catalog. Labels on read-only facts and editable facts share a baseline. */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead){
+  background:linear-gradient(95deg,#bc985514,transparent 2.8rem),#faf2e1;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbFacts dt:not(.srOnly){
+  color:var(--st-type-dim);font-size:.8rem;line-height:1.5;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbInlineFact .fieldCaption label{
+  font-size:.8rem;line-height:1.5;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbOfficeTable thead th{
+  letter-spacing:.025em;line-height:1.45;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbOfficeTable th[scope=row]{
+  line-height:1.56;overflow-wrap:anywhere;
+}
+@media(min-width:1320px){
+  #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .st-front>.sbMast{
+    background:linear-gradient(90deg,#f7eedc 0%,#f7eedc 84%,#f7eedcbd 92%,#f7eedc88),
+      var(--r5-palace) right center / 16rem auto no-repeat,#f7eedc;
+  }
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open]:not(.handoffDialog,.goalDialog,:has([data-act="adviserSendLocal"])){
   background:var(--r5-paper-leaf);border-color:var(--r5-gold);
@@ -554,9 +583,6 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
   outline-color:#f6d993;
 }
 /* Old R17 specific states still need the correct ink on their new backing. */
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice)>.sbMast>div:first-child>small{
-  color:#f5dca7;
-}
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal.jrShelf.r14Shelf.docketDeskV2>.modalTitle{
   background:var(--lac-grain,none),linear-gradient(#412919,#2b1b11);
   color:#f1d5a0;border-color:#b28b54;
@@ -576,4 +602,13 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
    active state, paper pane and native tool styles are the pre-R5 ones. */
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .r10Guoshi:not([aria-expanded=true]){
   color:var(--r5-warm);
+}
+
+@media(max-width:1200px){
+  #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead)>.sbMast{
+    padding:.13rem 0 .46rem;
+  }
+  #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook:not(.studioEditHead)>.sbMast h2{
+    font-size:1.7rem;line-height:1.2;
+  }
 }

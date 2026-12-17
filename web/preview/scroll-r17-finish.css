@@ -1669,3 +1669,120 @@
 #work .r24StartLine p{margin:0;font-size:12px;line-height:1.5;color:var(--ed-muted,#625a50)}
 #work .r24StartLine .r24StartGo{min-height:34px;white-space:nowrap}
 #work .r24StartLine .r24StartGo:focus-visible{outline:2px solid var(--ed-sign,#963f2d);outline-offset:2px}
+
+/* 著卷 · 墨案。只修饰原书页，不覆盖舆图、国师或审改台。 */
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar {
+  background:linear-gradient(100deg,#2a211e,#392b25 57%,#302421);
+  border-bottom:1px solid #937355;
+}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar .brand .seal {
+  writing-mode:horizontal-tb;display:grid;place-items:center;
+  border-color:#d98e6e;box-shadow:inset 0 0 0 2px #973e2c,inset 0 0 0 3px #e99b75;
+  background:#973e2c;color:#fff2d9;height:30px;min-width:38px;
+}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar :is(h1,.switch b){color:#fff5e2}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar .switch {
+  border-color:#796251;gap:9px;min-width:0;
+}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar .switch:hover,
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar .saveState:hover{background:#4d3b31}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar .deskLibrary {
+  color:#ebc696;font:550 13px/1.5 var(--ed-sans);flex:none;
+}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar :is(.switch svg,.stateOrigin,.saveState) {
+  color:#e5d2bc;
+}
+#sheet[data-tm-layout=desktop][data-status=changed] #bar .r10Titlebar .saveState,
+#sheet[data-tm-layout=desktop][data-status=error] #bar .r10Titlebar .saveState{color:#ffc39d}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar .saveState::before{border-color:currentColor}
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar button:focus-visible {outline-color:#ffd291;outline-offset:1px}
+#sheet[data-tm-layout=desktop] #bar .r10CmdSet .cmd[data-act=save] {
+  background:#8e392b;color:#fff6e8;padding-inline:13px;border-radius:3px;
+}
+#sheet[data-tm-layout=desktop] #bar .r10CmdSet .cmd[data-act=save]:hover{background:#6b271f}
+#sheet[data-tm-layout=desktop] #chapters .r10NavTop strong {
+  font:700 17px/1.45 var(--ed-serif);color:#faebd4;letter-spacing:.11em;
+}
+#sheet[data-tm-layout=desktop] #desk > #chapters {
+  background:linear-gradient(120deg,#332926,#27211f 68%);
+}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen {
+  border-radius:1px;background:linear-gradient(90deg,#874132,#623529 82%,transparent);
+  box-shadow:inset 2px 0 #d6a068;color:#fff5e3;
+}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen svg {color:#f5d4a3}
+#sheet[data-tm-layout=desktop] #chapters .r10NavGroup h2 {color:#d6b891}
+#sheet[data-tm-layout=desktop] #chapters .r10NavFooter{
+  background:linear-gradient(90deg,#251e1b 15%,#251e1bc9 75%,#251e1bb8),url('img/r6/plum.svg') right center/auto 100% no-repeat,#251e1b;
+}
+#sheet[data-tm-layout=desktop] #work .r10Writer{
+  background:var(--r17-texture),linear-gradient(107deg,#dfcfb8,#eee2d0 46%,#e6d6c0);
+}
+#sheet[data-tm-layout=desktop] #work .r10Writer .r10Paper{
+  --edge:clamp(24px,3.7vw,56px);--top-space:clamp(22px,3.15vh,31px);
+  background:var(--r17-texture),#fbf4e7;
+  border-color:#c9b59b;
+  box-shadow:0 1px #f4e6cb,0 2px #ba9f764d,0 4px #f8edda,0 5px #ae94745c,0 7px 17px #56321e14;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead {
+  position:relative;isolation:isolate;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  inset:calc(-1 * var(--top-space)) calc(-1 * var(--edge)) 0 0;
+  background:url('img/scroll-palace.webp') right 49% / 75% auto no-repeat;
+  mask-image:linear-gradient(90deg,transparent 26%,#000 68%);
+  filter:sepia(.28) saturate(.76);opacity:.82;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead .leafMark{
+  float:left;display:grid;place-items:center;margin:0 14px 0 0;width:28px;height:58px;
+  writing-mode:vertical-rl;color:#9a422f;border:1px solid currentColor;
+  box-shadow:inset 0 0 0 2px #fbf4e7,inset 0 0 0 3px currentColor;
+  font:700 14px/1 var(--ed-serif);letter-spacing:.13em;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead p{
+  max-width:calc(58% - 42px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  color:#73503c;font:600 12px/1.4 var(--ed-sans);margin-bottom:4px;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead h1{
+  letter-spacing:.07em;font-size:clamp(30px,2.6vw,42px);color:#39251f;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead i{
+  margin:17px calc(-1 * var(--edge)) 0;
+  height:1px;background:#bf9f72;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead i::before{display:none}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools{
+  min-height:45px;gap:4px 12px;margin:0 0 14px;
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools button {
+  font:650 13px/1.45 var(--ed-sans);border-radius:2px;min-height:32px;
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools .r18WriteFocus{
+  background:#f0dfcc;color:#772f23;padding-inline:10px;
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools button:hover{
+  background:#e8d3bb;color:#702c24;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text{
+  font-size:clamp(17px,1.34vw,21px);line-height:1.85;letter-spacing:.022em;
+  background:linear-gradient(to top,#aa86502a 1px,transparent 1px) top left / 100% 1lh local;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus{
+  outline:1px solid #b28369;outline-offset:6px;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus-visible{outline-color:#8a4935}
+#sheet[data-tm-layout=desktop] #work .r24StartLine{background:#f3e8d6;border-block:0;border-inline-start:2px solid #ac6144}
+#sheet[data-tm-layout=desktop] #work .r24StartLine .r24StartGo{
+  border:1px solid #a88465;border-radius:2px;background:transparent;color:#723425;font:650 13px/1.5 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .r24StartLine .r24StartGo:hover{background:#ead6ba}
+@media(max-width:1290px){
+  #sheet[data-tm-layout=desktop] #bar .r10CmdSet{gap:3px}
+  #sheet[data-tm-layout=desktop] #work .leafShortcut{display:none}
+}
+@media(forced-colors:active){
+  #sheet[data-tm-layout=desktop] #work .r10PaperHead::before{display:none}
+  #sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus-visible,
+  #sheet[data-tm-layout=desktop] #bar .r10Titlebar button:focus-visible{outline:2px solid Highlight}
+}

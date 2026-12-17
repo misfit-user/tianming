@@ -727,6 +727,8 @@ const refereeTrial = {
 
 const meetingInvites = {
   list: () => perspective().previewing ? [] : originalMeetingInvites.list(),
+  receipts: () => perspective().previewing ? [] : originalMeetingInvites.receipts(),
+  readReceipt: row => perspective().previewing ? null : originalMeetingInvites.readReceipt(row),
   offer: row => perspective().previewing ? null : originalMeetingInvites.offer(row),
   respond(token,response) {
     if (perspective().previewing || !originalMeetingInvites.respond(token,response)) return false;

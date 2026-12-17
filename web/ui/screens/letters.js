@@ -114,6 +114,21 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   const readableLetter=id=>{const v=L.letter(id);return readable(v)?v:null;};
 
   const meetingInvites = () => previewing() ? [] : game.meetingInvites?.list() || [];
+  const meetingReceipts = () => previewing() ? [] : game.meetingInvites?.receipts?.() || [];
+  const meetingStatus = row => ({traveling:'回帖在途', delivered:'已回 · 对方收到', undelivered:'回帖未送达'})[row.status];
+  function showMeetingReceipt(row) {
+    if (!opened || closing || tab!=='inbox' || previewing() || meetingSheet && !meetingSheet.closing) return;
+    const receipt = game.meetingInvites?.readReceipt(row);
+    if (!receipt) { renderLeft(); return; }
+    const body = h('div', h('p',receipt.original),
+      h('p', receipt.decision==='accept'?'本人已选择接受，留在本地。':'本人已选择婉拒。'),
+      h('p', `第${receipt.sent}日递出；${meetingStatus(receipt)}` +
+        (receipt.at==null?'。':`（第${receipt.at}日）。`)),
+      h('p','这是回帖递送记载，不等于已经见面。'));
+    const sheet=juan({title:'约见回帖 · '+receipt.from, content:body, onClosing:()=>replaceChildren(body)});
+    meetingSheet=sheet;
+    sheet.closed.then(()=>{ if(meetingSheet===sheet)meetingSheet=null; });
+  }
   function showMeeting(row) {
     if (!opened || closing || tab!=='inbox' || previewing() || meetingSheet && !meetingSheet.closing) return;
     const offer = game.meetingInvites?.offer(row);
@@ -268,6 +283,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (meetings.length) secs.push(section('待复约见', h('small', `${num(meetings.length)}帖`),
       meetings.map(m=>h('button.lt-li.bare', {type:'button',onclick:()=>{ if(meetingPaint===nearbyPaint)showMeeting(m); }},
         h('span.who',h('b',m.from),h('small',m.place)),h('span.ex',m.original)))));
+    const replies = meetingReceipts();
+    if (replies.length) secs.push(section('约见回帖', h('small', `${num(replies.length)}帖`),
+      replies.map(m=>h('button.lt-li.lt-meeting-receipt', {type:'button',onclick:()=>{ if(meetingPaint===nearbyPaint)showMeetingReceipt(m); }},
+        h('span.who',h('b',m.from),h('small',m.place)),h('span.ex',meetingStatus(m))))));
     if (box.fresh.length) {
       secs.push(section('新到', fresh > 1 ? h('button.lt-allread', { type: 'button', onclick: () => { L.markAllRead({skipLocalGreetings:previewing()}); refreshAll(); } }, '全部阅讫') : h('small', fresh ? `${num(fresh)}封` : '已阅'),
         box.fresh.map((v) => letterRow(v, { tag: v.replyNew ? '回书' : v.unread ? '新' : '', cls: isNew(v) ? '.new' : '.read' }))));
@@ -732,7 +751,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       opened = true;
       // Always choose current rows, not the temporary collection for fonts.
       // The opening shortcut is not consent to read a waiting letter.
-      tab = nearby ? 'nearby' : !name && (box.fresh.length || box.waiting.length || meetingInvites().length) ? 'inbox' : 'roster';
+      tab = nearby ? 'nearby' : !name && (box.fresh.length || box.waiting.length || meetingInvites().length || meetingReceipts().length) ? 'inbox' : 'roster';
       if (person) choose(person);
       else if (!nearby && box.fresh.length) openLetter(box.fresh[0]);
       else render();
@@ -804,7 +823,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const box = readableInbox();
     keep = new Set(box.fresh.map((v) => v.id));
     fill();
-    tab = box.fresh.length || box.waiting.length || meetingInvites().length ? 'inbox' : 'roster';
+    tab = box.fresh.length || box.waiting.length || meetingInvites().length || meetingReceipts().length ? 'inbox' : 'roster';
     if (box.fresh.length) openLetter(box.fresh[0]);
     else render();
   }
@@ -820,6 +839,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   // only: render() would also mark a paper read and redraw the draft.
   game.on('clock:day', (ev) => {
     if (!opened || closing || previewing()) return;
+    meetingSheet?.close('changed');
     crumbNote.textContent = game.select.date().text || '';
     if (ev?.newMailArrived) roster = readableContacts();
     // Both the nearby list and 待复通问 hold controls bound to one day.

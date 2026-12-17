@@ -720,7 +720,9 @@ function _wdDoDirectOrder() {
   var dl=_$('wd-order-deadline'),deadline=dl?Number(dl.value):3;
   if(!(typeof TM!=='undefined'&&TM.ImperialOrders)){if(typeof toast==='function')toast('交办核验模块未就绪');return false;}
   var willingness=Math.max(0,Math.min(1,((Number.isFinite(ch.loyalty)?ch.loyalty:50)+(Number.isFinite(ch._rapport)?ch._rapport:50))/200));
-  var result=TM.ImperialOrders.create(GM,ch.name,text,{deadline:deadline,willingness:willingness,executeTax:true});
+  var rehearsal=TM.Referee?.Rehearsal?.ownsView(GM,P)===true;
+  var result=TM.ImperialOrders.create(GM,ch.name,text,{deadline:deadline,willingness:willingness,executeTax:true,requireFaceOrderEnergy:rehearsal});
+  if(result.lowEnergy){_spendEnergy(2,'面谕差遣');return false;}
   if(!result.ok){if(typeof toast==='function')toast(result.reason);return false;}
   if(result.duplicate){if(typeof toast==='function')toast('此项交办已经登记，未重复扣精力');return true;}
   if(typeof _spendEnergy==='function')_spendEnergy(2,'面谕差遣');

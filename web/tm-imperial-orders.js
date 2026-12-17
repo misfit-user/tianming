@@ -21,9 +21,14 @@ function create(g,name,text,opts){
  if(aff&&aff!==pf.id&&aff!==pf.name&&!String(aff).startsWith(pf.name+'·'))return {ok:false,reason:'不可将本朝交办直接强加给外国人物'};
  text=String(text||'').trim();if(!text||text.length>12000)return {ok:false,reason:'交办内容为空或过长'};
  if(!opts.keepPersonnel&&managedPersonnel(ch,text))return {ok:false,reason:'此项任职或赴任已由官制与行程跟踪，若另有差事，请写明具体交办。',personnel:true};
- var list=ledger(g)[ch.name];if(!Array.isArray(list))list=g._npcCommitments[ch.name]=[];
+ // In a referee rehearsal, an unaffordable new face order must not even
+ // initialize the task book. Keep the native existing-order check first.
+ var book=opts.requireFaceOrderEnergy?g._npcCommitments:ledger(g);
+ var list=book&&!Array.isArray(book)?book[ch.name]:null;
  var turn=Number(g.turn)||0,source=opts.sourceId||'direct:'+turn+':'+ch.id+':'+text;
- var old=list.find(c=>c&&(!c._retiredPersonnel||!opts.keepPersonnel)&&c.sourceId===source&&(c.task===text||opts.sourceText&&c.sourceText===opts.sourceText));if(old)return {ok:true,task:old,duplicate:true};
+ var old=arr(list).find(c=>c&&(!c._retiredPersonnel||!opts.keepPersonnel)&&c.sourceId===source&&(c.task===text||opts.sourceText&&c.sourceText===opts.sourceText));if(old)return {ok:true,task:old,duplicate:true};
+ if(opts.requireFaceOrderEnergy&&typeof root._spendEnergy==='function'&&g._energy<2)return {ok:false,lowEnergy:true};
+ if(!Array.isArray(list))list=ledger(g)[ch.name]=[];
  var seq=(Number(g._imperialOrderSequence)||0)+1;g._imperialOrderSequence=seq;
  var c={id:'order-'+turn+'-'+seq,actorId:ch.id||'',task:text,sourceText:opts.sourceText||text,sourceId:source,sourceType:opts.sourceType||'direct-order',
  assignedTurn:turn,assignedDay:day(g),deadline:deadline(g,text,opts.deadline),category:opts.category||category(text),

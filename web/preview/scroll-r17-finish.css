@@ -2253,3 +2253,98 @@
     font-family:var(--ed-serif);
   }
 }
+
+/* 卷内排印层级：题头／分栏／小节／字段／旁注。宽度够时保留三列，
+   案侧打开后按字段画幅排两列，不重排原稿字段或键盘顺序。 */
+#sheet[data-tm-layout=desktop] {
+  --fl-note-type:500 12px/1.6 var(--ed-sans);
+  --fl-label-type:640 13px/1.4 var(--ed-sans);
+  --fl-value-type:500 15px/1.45 var(--ed-sans);
+  --fl-section-type:700 19px/1.4 var(--ed-serif);
+  --fl-content-pad:clamp(14px,2.1vw,31px);
+}
+#sheet[data-tm-layout=desktop] #chapters .r10NavGroup h2 {
+  font:650 12px/1.4 var(--ed-serif);
+  letter-spacing:.13em;
+  margin-block-start:2px;
+}
+#sheet[data-tm-layout=desktop] #chapters .r10NavGroup+.r10NavGroup {margin-block-start:6px}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow {font-weight:520}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen {font-weight:680}
+#sheet[data-tm-layout=desktop] #work .flFileTrail {gap:5px 12px}
+#sheet[data-tm-layout=desktop] #work .flFileTrail > span {font:var(--fl-note-type)}
+#sheet[data-tm-layout=desktop] #work .jrReferences .jrRefKey,
+#sheet[data-tm-layout=desktop] #work .evFact dt {font:var(--fl-note-type);letter-spacing:.035em}
+#sheet[data-tm-layout=desktop] #work .jrReferences :is(.jrRefValue,.jrRefName),
+#sheet[data-tm-layout=desktop] #work .evFact dd {font-weight:640;line-height:1.45}
+#sheet[data-tm-layout=desktop] #work .flPartCue {
+  gap:4px 14px;
+  padding-inline:var(--fl-content-pad);
+}
+#sheet[data-tm-layout=desktop] #work .flPartCue small {
+  font:700 16px/1.4 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #work .flPartCue p {
+  font:var(--fl-note-type);
+}
+#sheet[data-tm-layout=desktop] #work .flLeafBand {
+  align-items:end;
+  gap:12px;
+  min-height:0;
+  margin-block:9px -7px;
+}
+#sheet[data-tm-layout=desktop] #work .flLeafBand.flLeafFirst {margin-block-start:0}
+#sheet[data-tm-layout=desktop] #work .flLeafBand h3,
+#sheet[data-tm-layout=desktop] #work .evPaperHead h3 {
+  font:var(--fl-section-type);
+  letter-spacing:.025em;
+}
+#sheet[data-tm-layout=desktop] #work .flLeafBand span {align-self:center}
+#sheet[data-tm-layout=desktop] #work .fields .fieldCaption,
+#sheet[data-tm-layout=desktop] #work .fields .field>span:first-child {
+  font:var(--fl-label-type);
+  min-height:22px;
+  overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #work .fields .field :is(input,select,.linkPick,.lockedLink) {font:var(--fl-value-type)}
+#sheet[data-tm-layout=desktop] #work .fields .field :is(.fieldHint,.previewHint,.lockNote) {font:var(--fl-note-type)}
+#sheet[data-tm-layout=desktop] #work .fields .fieldCaption:has(button) {column-gap:7px}
+#sheet[data-tm-layout=desktop] #work .fields .fieldCaption label,
+#sheet[data-tm-layout=desktop] #work .fields .fieldCaption label span {min-width:0}
+#sheet[data-tm-layout=desktop] #work .fields .fieldCaption label {flex:1 1 auto}
+#sheet[data-tm-layout=desktop][data-genre=characters][data-leaf="0"] #work .fieldsWrap:has(.flIdentityFields) {
+  container:flIdentity / inline-size;
+}
+#sheet[data-tm-layout=desktop] #work .fieldsWrap .fields.flIdentityFields {
+  gap:13px clamp(13px,2vw,24px);
+}
+#sheet[data-tm-layout=desktop] #work .flIdentityFields .field {min-width:0}
+#sheet[data-tm-layout=desktop] #work .flIdentityFields .field:has(textarea) {grid-column:1/-1}
+@container flIdentity (max-width:440px) {
+  #sheet[data-tm-layout=desktop] #work .flIdentityFields {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    column-gap:12px;
+  }
+  #sheet[data-tm-layout=desktop] #work .flIdentityFields .field.w2 {grid-column:span 1}
+}
+#sheet[data-tm-layout=desktop] #work .evPage .evPaperHead {margin-block-end:13px}
+#sheet[data-tm-layout=desktop] #work .evPaperHead p {font:var(--fl-note-type);margin-block-start:4px}
+#sheet[data-tm-layout=desktop] #work .evMargin h3 {font:700 17px/1.45 var(--ed-serif)}
+#sheet[data-tm-layout=desktop] #work .evPage .evDetails summary {font:var(--fl-label-type)}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .r10DeskTop .r13CounselVolume {
+  font:var(--fl-note-type);
+}
+#sheet[data-tm-layout=desktop][data-dock=open] #adviser .gsNativeBar button {
+  line-height:1.35;
+  font-weight:570;
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] .atBrand b {
+  font:700 clamp(23px,2vw,29px)/1.15 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] .atBrand small,
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] #atlasStatus {
+  font:var(--fl-note-type);
+}
+#sheet[data-tm-layout=desktop] #atlasStudio[data-level] .atPanelHeading h2 {
+  font:700 19px/1.35 var(--ed-serif);
+}

@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-block-print-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-type-hierarchy-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1827,6 +1827,7 @@
   const folioCuts={
     '0:0':[['name','卷首识别'],['role','开局身份'],['overview','给玩家的剧本说明']],
     '0:1':[['gameSettings.startYear','历法与纪年'],['gameSettings.daysPerTurn','时间推进'],['startYear','原卷兼容纪年']],
+    '1:0':[['name','姓名与身份'],['birthplace','籍贯与行迹'],['bio|desc|description','小传']],
     '1:1':[['officialTitle','现有职衔与家世'],['alive','在世与史实标记']],
     '2:0':[['name','势力登记'],['desc|stateDescription|description','对形势的叙述']],
     '3:2':[['name','制度名称'],['selectionSystem','选才与调用']],
@@ -2067,7 +2068,8 @@
     const content = blank ? blankPage() : eventBody || hero() +
       tabStrip(g,title) + cues +
       '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + officeToolbar() + ruleToolbar() + groupTools(items) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
-        '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') + (persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? folioFields(items,openingChoice) :
+        '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') +
+        (persons() && t===0 ? ' flIdentityFields':persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? folioFields(items,openingChoice) :
           (m===8 && (freeRules() || t===2 && rules.variableLists(sc()).length) ?
           '<div class="emptyOffice w3"><b>'+(t===2?'尚无变量':'尚未列出规则')+'</b><p>'+
            (t===2?'为本卷设置带初始值和变化区间的指标。':'每条规则各自成段，新增后可排序、展笺或删除。')+'</p></div>' :

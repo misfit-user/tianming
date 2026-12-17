@@ -323,6 +323,21 @@
     const proof=waitingProof(s.g,d.source);
     return proof?[d.source,proof]:null;
   }
+  // A docket collision is not a ruling, execution or damaged save. Accept
+  // only the same distinct, reserved originals with no trace of execution.
+  function pendingCollision(s,item,decisions){
+    if(!s.collisions.has(item.id)||item.kind!=='decision'||!decisions||decisions.length<2||
+       s.evidence.has(item.id)||s.book.of(item.id).length||
+       item.status!=='deferred'&&!wordingRejected(s,item))return null;
+    const claims=new Map();
+    for(const d of decisions){
+      const v=pendingView(s.docket,d.source);
+      const proof=v?.proof===d.proof&&waitingProof(s.g,d.source);
+      if(!proof||claims.has(d.source))return null;
+      claims.set(d.source,proof);
+    }
+    return [...claims];
+  }
   function facetProof(s,item){
     if(!s.trial||item.kind!=='facet')return [];
     const expected=item.keys.includes('facet:2')?'transferPublic':item.keys.includes('facet:4')?'fillVacancy':'';
@@ -447,7 +462,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], reviewSchedules=[], publicFailures=[], unresolved=[], budgetWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], publicFailures=[], unresolved=[], budgetWaiting=[], collisionWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -478,6 +493,12 @@
         publicFailures.push(failed);
         continue;
       }
+      if(s.collisions.has(item.id)){
+        const waiting=pendingCollision(s,item,decisions);
+        if(!waiting)throw Error('撞案缺原决定或未执行凭据，不能提交');
+        collisionWaiting.push(...waiting);
+        continue;
+      }
       // Model prose may fail even when the original writer proved its actual
       // effect. Use only that proved effect, not the rejected wording.
       const awaiting=pendingBudget(s,item);
@@ -497,7 +518,7 @@
       }
     }
     if(s.book.list().length!==rows.length+reviewSchedules.length)throw Error('有已落实账未正式核定');
-    return {rows,visible,reviewSchedules,publicFailures,budgetWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    return {rows,visible,reviewSchedules,publicFailures,budgetWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);

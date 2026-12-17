@@ -206,6 +206,7 @@
       '先通盘，再逐件调卷，动账前另轮先看；写后按真实回执逐字结账。' +
       '五个面都要审：证据不足就留面待核，不编造无事；有回执按真回执核面，不收未经核实的经过。' +
       '尚无写主的公文只调卷和留案，不冒充办妥；登记决定的实际执行必须可核，未经核实的经过不作实账。' +
+      '案单标撞车的原决定只留案，不代选；分开的已核事项照办。' +
       (R.Intake.hasCaseReviewOffer(a.intake)?
         '案单里的原弹章另轮调 W08（case_review）只可立复核期限，立限后留案，不得宣布原案已处置；不立限也可留案。':'') +
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。';
@@ -264,6 +265,11 @@
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
     for(const [id,proof] of summary.budgetWaiting)unresolvedOriginals.set(id,proof);
+    for(const [id,proof] of summary.collisionWaiting){
+      if(currentCases.due.get(id)!==proof)
+        throw message('REFEREE_SOURCE_CHANGED','撞案原决定与开工时的保管凭据不符');
+      unresolvedOriginals.set(id,proof);
+    }
     Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,reviewSchedules:summary.reviewSchedules,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');

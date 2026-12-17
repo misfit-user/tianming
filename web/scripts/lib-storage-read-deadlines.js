@@ -6,6 +6,9 @@ const clone = value => value == null ? value : structuredClone(value);
 const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
 function fixture(options = {}, root = ROOT) {
   const stores = new Map(), local = new Map(), events = [], requests = [], transactions = [], opens = [], timers = new Map();
+  // Full request/transaction graphs are useful for manual deadline tests but
+  // retain overwritten payloads when an automated integration run needs only the current stores.
+  const retainOperations = options.retainOperations !== false;
   let nextTimer = 0;
   function rows(name) { if (!stores.has(name)) stores.set(name, new Map()); return stores.get(name); }
   const c = {
@@ -26,7 +29,7 @@ function fixture(options = {}, root = ROOT) {
     db.transaction = (names, mode) => {
       if (options.throwTransaction) throw Error('Fixture transaction failure');
       const tx = { db, names: Array.isArray(names) ? names : [names], mode, staged: [], aborted: false, finished: false, abortCalls: 0 };
-      transactions.push(tx);
+      if (retainOperations) transactions.push(tx);
       tx.abort = () => {
         tx.abortCalls++;
         if (options.abortThrows) throw Error('Fixture abort unavailable');
@@ -46,7 +49,8 @@ function fixture(options = {}, root = ROOT) {
         const req = { tx, kind, store, result: undefined };
         req.succeed = () => { req.result = clone(value); if (req.onsuccess) req.onsuccess({ target: req }); };
         req.fail = error => { req.error = error; if (req.onerror) req.onerror({ target: req }); };
-        requests.push(req); events.push('read:' + kind);
+        if (retainOperations) requests.push(req);
+        events.push('read:' + kind);
         const held = options.holdReads === true || typeof options.holdReads === 'function' && options.holdReads(kind, store);
         if (!held) setImmediate(() => { if (!tx.aborted) req.succeed(); });
         return req;
@@ -95,4 +99,16 @@ function fixture(options = {}, root = ROOT) {
   }
   return { c, options, stores, local, events, requests, transactions, opens, timers, rows, fire, seed, api: c.TM_SaveDB };
 }
-module.exports = { fixture, tick, clone, ROOT };
+// Visit both real slots, one decoded copy at a time. Autosave is last so a
+// caller that must reload it doesn't keep that decoded world while reading slot_0.
+async function verifyMirror(api, verify, {keepAutosave=false}={}) {
+  let retained = null;
+  for (const id of ['slot_0','autosave']) {
+    const record = await api.load(id);
+    if (record?.id !== id || !record.gameState?.GM) throw new Error('Missing or mismatched original save slot: ' + id);
+    verify(record.gameState.GM,id);
+    if (keepAutosave && id === 'autosave') retained = record.gameState;
+  }
+  return retained;
+}
+module.exports = { fixture, tick, clone, verifyMirror, ROOT };

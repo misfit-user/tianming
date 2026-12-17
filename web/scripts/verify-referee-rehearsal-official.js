@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const B=require('./smoke-start-game-data-integrity');
-const {fixture}=require('./lib-storage-read-deadlines');
+const {fixture,verifyMirror}=require('./lib-storage-read-deadlines');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
 const scenarios={tianqi:['sc-tianqi7-1627','天启'],tang:['sc-tang840-840','晚唐'],song:['sc-jianyan1-1127-shaosong','绍宋']};
 const mode=process.argv[2]||'tang',bad=process.argv[3]==='bad-story';
@@ -32,7 +32,7 @@ function mountGenericModalButton(c){
 }
 (async function verify(){
   const shelf=require('node:crypto').randomBytes(16).toString('hex');
-  const [sid,prefix]=scenarios[mode],book=fixture(),c=B.loadGame(sid,book.c,{location:new URL('http://tm-referee-'+shelf+'.localhost:8372/index.html'),shelf}),R=c.TM.Referee;
+  const [sid,prefix]=scenarios[mode],book=fixture({retainOperations:false}),c=B.loadGame(sid,book.c,{location:new URL('http://tm-referee-'+shelf+'.localhost:8372/index.html'),shelf}),R=c.TM.Referee;
   const S=R.Rehearsal;
   const songEvent='rh_che_jia_nanxing';
   const modals=mode==='song'?mountGenericModalButton(c):[];
@@ -106,21 +106,19 @@ function mountGenericModalButton(c){
       }finally{gates.isAiPrecisionEnabled=originalEnabled;c.callAI=planner;}
     }
     const execute=JSON.stringify([source+':0','execute']);
-    let slots;
+    let reloadState=null;
     for(let t=1;t<4;t++){
       console.log('adjudicating original period',sid,t);
       const a=S.request();assert(a.ready,JSON.stringify(a));
       const r=await S.run(a.ticket,{onCommitted:turn=>{assert.equal(turn,t+1);commits++;}});
       assert.equal((await S.run(a.ticket)).state,'blocked','confirmation is single-use');
-      slots=await Promise.all(['autosave','slot_0'].map(id=>c.TM_SaveDB.load(id)));
       if(bad&&t===2&&cut){
         assert.equal(r.state,'rolled-back');
-        for(const slot of slots){
-          const g=slot.gameState.GM;
+        await verifyMirror(c.TM_SaveDB,g=>{
           assert.equal(g.turn,2);
           assert(!g._npcActionState.receipts[execute]);
           assert.equal(g._npcActionState.politicalPending.find(x=>x.sourceId===source).status,'waiting');
-        }
+        });
         assert.equal(c.GM.turn,2);assert.equal(commits,1);
         assert(!S.state().ready);
         assert.equal(c.TM.PoliticalActions.flush(),0);
@@ -128,6 +126,20 @@ function mountGenericModalButton(c){
         return;
       }
       assert.equal(r.state,'committed',JSON.stringify({r,last:c.GM._lastEndTurnRollback}));
+      reloadState=await verifyMirror(c.TM_SaveDB,g=>{
+        assert.equal(g.turn,t+1);
+        assert.equal(g._campaignId,c.GM._campaignId);assert.equal(g._timelineId,c.GM._timelineId);
+        assert.equal(g.shijiHistory.filter(x=>x.generatedBy===R.PublicHistory.tag).length,t);
+        assert.equal(g.shijiHistory.at(-1).shizhengji,R.PublicHistory.text);
+        assert(!JSON.stringify(g.shijiHistory.at(-1)).includes(source));
+        if(cut&&t>=2){
+          const result=g._npcActionState.receipts[execute].result;
+          assert.equal(result.actionId,source+':0');
+          assert.equal(g._npcActionState.politicalPending.find(x=>x.sourceId===source).status,'completed');
+          if(mode==='tang')assert.equal(g._publicTreasuryTransfers.filter(x=>x.id===source+':0:execute').length,1);
+          else assert.equal(c.TM.FactionOffices.seat(g,{faction:{id:cut.org},positionId:cut.action.positionId}).seat.holders[0].appointmentId,source+':0');
+        }
+      },{keepAutosave:t===3});
       if(mode==='song'){
         const event=c.GM.rigidHistoryEvents.find(e=>e.id===songEvent);
         assert(event&&event.branches.length===3);
@@ -150,25 +162,12 @@ function mountGenericModalButton(c){
           }
         }
       }
-      for(const slot of slots){
-        const g=slot.gameState.GM;
-        assert.equal(g.turn,t+1);
-        assert.equal(g.shijiHistory.filter(x=>x.generatedBy===R.PublicHistory.tag).length,t);
-        assert.equal(g.shijiHistory.at(-1).shizhengji,R.PublicHistory.text);
-        assert(!JSON.stringify(g.shijiHistory.at(-1)).includes(source));
-        if(cut&&t>=2){
-          const result=g._npcActionState.receipts[execute].result;
-          assert.equal(result.actionId,source+':0');
-          assert.equal(g._npcActionState.politicalPending.find(x=>x.sourceId===source).status,'completed');
-          if(mode==='tang')assert.equal(g._publicTreasuryTransfers.filter(x=>x.id===source+':0:execute').length,1);
-          else assert.equal(c.TM.FactionOffices.seat(g,{faction:{id:cut.org},positionId:cut.action.positionId}).seat.holders[0].appointmentId,source+':0');
-        }
-      }
     }
     assert.equal(c.P.ai.key,'');assert.equal(ordinary,0);assert.equal(commits,3);assert(answers>3);
     assert.equal(fixedPlanning,cut?1:0);
     const ticket=S.request().ticket;
-    await c.fullLoadGame({gameState:slots[0].gameState},{source:'closed-rehearsal-fixture'});
+    assert(reloadState,'third round verified both slots and retained the original autosave');
+    await c.fullLoadGame({gameState:reloadState},{source:'closed-rehearsal-fixture'});
     S.changed();
     assert.equal(c.GM.turn,4);assert.equal(S.isWorld(),false);
     assert.equal((await S.run(ticket)).state,'blocked');

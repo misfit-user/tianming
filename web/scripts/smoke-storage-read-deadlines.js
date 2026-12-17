@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert/strict');
-const { fixture, tick, clone } = require('./lib-storage-read-deadlines');
+const { fixture, tick, clone, verifyMirror } = require('./lib-storage-read-deadlines');
 const tests = []; const test = (name, run) => tests.push({ name, run });
 test('normal reads retain the entire world and metadata without leftover timers', async () => {
   const f=fixture(), expected=f.seed();
@@ -111,5 +111,56 @@ test('diagnostics remain bounded and do not expose or mutate save data', async (
   for(let i=0;i<14;i++){const result=f.api.load('private-save-name');await tick();f.fire(30000);await assert.rejects(result);}
   const out=f.api.diagnostics();assert.equal(out.length,12);assert(!JSON.stringify(out).includes('private-save-name'));assert(!JSON.stringify(out).includes('完整世界'));
   out[0].stage='changed';assert.notEqual(f.api.diagnostics()[0].stage,'changed');assert.equal(f.timers.size,0);
+});
+
+test('official validation keeps two real slots, serial checking and atomic failure without retaining operations', async () => {
+  async function exercise(retainOperations){
+    const f=fixture({retainOperations}),db=await f.api.open(),expectedTurns=[];
+    const ids=['slot_0','autosave'];
+    const state=n=>({GM:{turn:n,_campaignId:'tmc_test_world',_timelineId:'tml_mirror_storage_fixture',text:'世界原簿 '+n+'。'.repeat(96)},P:{}});
+    const entries=n=>ids.map(id=>({id,gameState:state(n),meta:{turn:n}}));
+    let active=0,peak=0;
+    const api={async load(id){
+      active++;peak=Math.max(peak,active);
+      try{return await f.api.load(id);}finally{active--;}
+    }};
+    for(let n=1;n<=6;n++){
+      assert.equal(await f.api.saveManyAtomic(entries(n)),true);
+      const seen=[];
+      const kept=await verifyMirror(api,(g,id)=>{seen.push(id);assert.deepEqual(g,state(n).GM);},{keepAutosave:n===6});
+      assert.deepEqual(seen,ids);
+      expectedTurns.push(...seen.map(id=>[id,state(n).GM.turn]));
+      assert.deepEqual(kept,n===6?state(n):null);
+    }
+    assert.equal(peak,1,'never queue two full decoded worlds at once');
+    // A real failure after staging both payloads can't call its success observer
+    // or change either original. Capture only this pending tx, not old storage records.
+    f.options.holdWrites=true;
+    const original=db.transaction;let held;
+    db.transaction=function(...args){
+      const tx=original(...args);if(args[1]==='readwrite')held=tx;return tx;
+    };
+    let committed=0;
+    const failed=assert.rejects(f.api.saveManyAtomic(entries(7),{onCommitted(){committed++;}}));
+    await tick();assert(held&&held.staged.filter(row=>row.store==='saves').length===2);
+    held.abort();await failed;
+    assert.equal(committed,0);
+    db.transaction=original;f.options.holdWrites=false;held=null;
+    assert.equal(await verifyMirror(api,g=>assert.deepEqual(g,state(6).GM)),null);
+    assert.equal(f.rows('saves').size,2);
+    assert.equal(f.timers.size,0);
+    if(retainOperations){
+      assert(f.transactions.flatMap(t=>t.staged).filter(r=>r.store==='saves').length>2);
+      assert(f.requests.length>0);
+    }else{
+      assert.equal(f.transactions.length,0);assert.equal(f.requests.length,0);
+    }
+    return expectedTurns;
+  }
+  assert.deepEqual(await exercise(true),await exercise(false),'compact mode preserves exact confirmed slot identities and contents');
+  const wrong={load:async()=>({id:'autosave',gameState:{GM:{turn:4}}})};
+  await assert.rejects(verifyMirror(wrong,()=>assert.fail('wrong slot should not be judged')),/slot_0/);
+  const missing={load:async id=>id==='slot_0'?{id,gameState:{GM:{turn:4}}}:null};
+  await assert.rejects(verifyMirror(missing,()=>{}),/autosave/);
 });
 (async()=>{let pass=0,fail=0;for(const t of tests){try{await t.run();pass++;console.log('PASS '+t.name);}catch(e){fail++;console.error('FAIL '+t.name+'\n'+e.stack);}}console.log(JSON.stringify({pass,fail,total:tests.length}));if(fail)process.exitCode=1;})();

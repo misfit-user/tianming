@@ -2293,7 +2293,12 @@ async function _cc3_settleAction(action, extra) {
     if (handled === 'wait') return; // 抗辩流程接管·稍后由 resolveDissent 推进
   }
 
-  state.decisions.push({ idx: state.currentIdx, action, item, label, extra });
+  const completed = { idx: state.currentIdx, action, item, label, extra };
+  state.decisions.push(completed);
+  if (action === 'approve' && !extra && !state._isPostTurn && !GM._isPostTurnCourt && typeof TM !== 'undefined') {
+    try { TM.Referee?.CourtStall?.noteApproval?.(GM, completed); }
+    catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-approval'); }
+  }
   state.currentIdx++;
   updateProgress();
   await delay(300);

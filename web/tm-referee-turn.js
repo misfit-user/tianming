@@ -262,6 +262,7 @@
     // Still inside the original transaction and before advancing its date.
     TM.ClassEngine?.finalizeTurn?.(ref.g,null,{turn:ref.turn,source:'endturn-referee'});
     const courtExpiry=R.CourtStall?.expireVerified?.(ref.g)||[];
+    const courtRegistered=R.CourtStall?.registerRecorded?.(ref.g)||[];
     if(summary.unresolved.length)
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
@@ -271,7 +272,7 @@
         throw message('REFEREE_SOURCE_CHANGED','撞案原决定与开工时的保管凭据不符');
       unresolvedOriginals.set(id,proof);
     }
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,reviewSchedules:summary.reviewSchedules,courtExpiry,dayPass,
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,reviewSchedules:summary.reviewSchedules,courtExpiry,courtRegistered,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
@@ -315,6 +316,8 @@
       throw message('REFEREE_RESULT_INVALID','结算后不能重新对照原公开弹章的复核期限，本回合不提交');
     if(a.courtExpiry.length&&!R.CourtStall.expiryRetained(ref.g,a.courtExpiry))
       throw message('REFEREE_RESULT_INVALID','原公开常朝决议的期限状态在封盘前发生不明变化');
+    if(a.courtRegistered.length&&!R.CourtStall.registrationRetained(ref.g,a.courtRegistered))
+      throw message('REFEREE_RESULT_INVALID','常朝准奏的新登记未能核对原正册与原命令凭据');
     ref.verifiedStoryRows=a.storyRows;
     ref.verifiedPublicFailures=a.publicFailures;
   }

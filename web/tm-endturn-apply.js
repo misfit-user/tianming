@@ -1061,6 +1061,21 @@
     return true;
   }
   ns.expireCourtResolution = _tmExpireCourtResolution;
+
+  // 两条回合共同使用原决议册的投影；这个读形不裁定或执行其中的事项。
+  function _tmCourtProjection(r,turn,index) {
+    var projected={
+      id:'cr_'+turn+'_'+index,topic:String(r.topic).slice(0,60),forum:String(r.forum||'').slice(0,12),
+      decision:String(r.decision).slice(0,120),adoptedByEmperor:!!r.adopted_by_emperor,
+      requiredActions:Array.isArray(r.required_actions)?r.required_actions.slice(0,6).map(function(a){return String(a).slice(0,60);}):[],
+      turn:turn,status:'pending'
+    };
+    if(r.adopted_by_emperor===true&&r.topic===projected.topic&&r.forum===projected.forum&&r.decision===projected.decision&&
+       Array.isArray(r.required_actions)&&r.required_actions.length===1&&r.required_actions[0]===projected.requiredActions[0]&&
+       typeof r.source_court_id==='string'&&/^cc3_[0-9]+_[0-9]+$/.test(r.source_court_id))projected.sourceCourtId=r.source_court_id;
+    return projected;
+  }
+  ns.courtProjection = _tmCourtProjection;
   // 两条管线共用原国策移除动作；消息、记忆、事件仍由旧批负责。
   function _tmLandPolicyRemoval(g,name,expected) {
     var i=g.customPolicies.findIndex(function(cp){return cp.name===name||cp.id===name;});
@@ -2637,24 +2652,7 @@
             _q2Res.forEach(function(r) {
               if (!r || !r.topic || !r.decision) return;
               if (GM._courtResolutions.some(function(e){ return e && e.turn === _q2T && e.topic === String(r.topic).slice(0, 60); })) return;   // 同回合同议题去重(Codex修·MED:比存储的截断版·否则>60字议题一回合重复入两条)
-              var _projection = {
-                id: 'cr_' + _q2T + '_' + GM._courtResolutions.length,   // 【Q2闭环】稳定 id·供下回合 court_resolution_feedback 匹配
-                topic: String(r.topic).slice(0, 60),
-                forum: String(r.forum || '').slice(0, 12),
-                decision: String(r.decision).slice(0, 120),
-                adoptedByEmperor: !!r.adopted_by_emperor,
-                requiredActions: Array.isArray(r.required_actions) ? r.required_actions.slice(0, 6).map(function(a){ return String(a).slice(0, 60); }) : [],
-                turn: _q2T,
-                status: 'pending'
-              };
-              // 只为带正式号与真布尔的输入保存来源，旧摘要仍照旧；专写还须反查原公开议事正册。
-              if (r.adopted_by_emperor===true && r.topic===_projection.topic && r.forum===_projection.forum &&
-                  r.decision===_projection.decision && Array.isArray(r.required_actions) &&
-                  r.required_actions.length===1 && r.required_actions[0]===_projection.requiredActions[0] &&
-                  typeof r.source_court_id==='string' && /^cc3_[0-9]+_[0-9]+$/.test(r.source_court_id)) {
-                _projection.sourceCourtId=r.source_court_id;
-              }
-              GM._courtResolutions.push(_projection);
+              GM._courtResolutions.push(_tmCourtProjection(r,_q2T,GM._courtResolutions.length));
             });
             if (GM._courtResolutions.length > 40) GM._courtResolutions = GM._courtResolutions.slice(-40);
             _dbg('[sc1q·Q2] 持久化 ' + _q2Res.length + ' 条朝议决议进 GM._courtResolutions');

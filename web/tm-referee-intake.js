@@ -113,7 +113,7 @@
       review.kind==='deadline'&&review.status==='overdue'&&history.status==='executed';
   }
   // 与旧 file 分开。仅明确公开、具名的信号；不写 GM.matters，不拉未颁行草稿。
-  function signals(g,add){
+  function signals(g,add,trial){
     const input=publicInput(g);
     const candidates=TM.Matters.inspect(input,{edictDrafts:{},xinglu:''}).candidates.filter(c=>c.status==='open'&&!c.deskOnly&&!c._mergeOnly);
     const keys=new Set(candidates.map(c=>c.key));
@@ -125,6 +125,11 @@
       }
       add({kind:order?'order':'signal',from:order?'令':'引擎',keys:links,title:order?'公开诏令待核':'公开事项待核',
         evidence:{key:c.key,text:c.title+'：'+c.summary},important:!!(c.must||order),score:TM.Matters.salience(c,input).total});
+    }
+    if(trial)for(const row of R.CourtStall?.followups(g)||[]){
+      const key='court:'+row.id+':'+row.record;
+      add({kind:'court-followup',from:'常朝',keys:[key],title:'原常朝准奏·待跟进',
+        evidence:{key,text:'原常朝已准奏〔'+row.id+'〕，原簿仍待跟进；不作已执行。'}});
     }
     const reviews=TM.Timeline.listPendingReview(g);
     for(const review of reviews){
@@ -156,7 +161,7 @@
       const head=group.find(x=>x.kind==='order')||group[0];
       return {priority,collision,decisions,evidence:group.filter(x=>x.evidence).map(x=>x.evidence),score:Math.max(...group.map(x=>x.score||0)),
         kind:head.kind,from:head.from,known:head.kind==='facet',
-        optional:head.kind==='case-review-plan',reviewCase:head.reviewCase,
+        optional:head.kind==='case-review-plan'||head.kind==='court-followup',reviewCase:head.reviewCase,
         keys:[...new Set(group.flatMap(x=>x.keys))],
         title:(collision?'【撞车】':'')+head.title+(group.length>1?'（并 '+group.length+' 件）':''),
         note:group.map(x=>x.title+(x.note?'：'+x.note:'')).join('\n')};
@@ -175,7 +180,7 @@
     }
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
-    signals(g,add);
+    signals(g,add,trial);
     if(trial)for(const row of array(g.corruption?.activeCases)){
       const reviewCase=row&&TM.Timeline.caseReviewOffer(g,row.id);
       if(reviewCase)add({kind:'case-review-plan',from:'引擎',keys:['caseReview:'+reviewCase.id],reviewCase,
@@ -391,7 +396,7 @@
         const evidence=s.evidence.get(a.matter),material=[];
         if(evidence){
           const live=new Map();
-          signals(s.g,row=>live.set(row.evidence.key,row.evidence.text));
+          signals(s.g,row=>live.set(row.evidence.key,row.evidence.text),s.trial);
           if(evidence.some(e=>live.get(e.key)!==e.text))return reject('原案已变或不再公开，不能调卷');
           material.push(...evidence.map(e=>e.text));
         }
@@ -487,7 +492,7 @@
         continue;
       }
       if(!decisions){
-        if(item.status==='deferred')continue;
+        if(item.status==='deferred'||item.kind==='court-followup'&&wordingRejected(s,item)&&!s.book.of(item.id).length)continue;
         const failed=failedPublicIssue(s,item);
         if(!failed)throw Error('无写主件不能宣布办成，须留案或以原公开要务的未成凭据核定');
         publicFailures.push(failed);
@@ -539,7 +544,7 @@
       const s=scope(intake,{docket});
       if(!s)return '';
       const fresh=new Map(),proof=[];
-      signals(s.g,row=>fresh.set(row.evidence.key,row.evidence.text));
+      signals(s.g,row=>fresh.set(row.evidence.key,row.evidence.text),s.trial);
       for(const [id,items] of s.evidence)for(const e of items){
         if(fresh.get(e.key)!==e.text)return '';
         proof.push([id,e.key,e.text]);

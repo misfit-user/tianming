@@ -297,6 +297,10 @@ function _cc3_persistCourtRecord() {
   }
   GM._courtRecords.push(record);
   if (GM._courtRecords.length > 8) GM._courtRecords.shift();
+  if (record.id && state.currentIdx === AGENDA.length && typeof TM !== 'undefined') {
+    try { TM.Referee?.CourtStall?.noteClosedApproval?.(GM, record, state.decisions[0]); }
+    catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-court-close'); }
+  }
   // 计入 _lastChangchaoDecisions（含 extra·让 endturn 读到玩家改批/口诏）
   GM._lastChangchaoDecisions = state.decisions.map(d => ({
     action: d.action,

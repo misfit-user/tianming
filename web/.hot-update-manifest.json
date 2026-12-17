@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "fafa446b058d188637305b411ad789991f292d0fd36641b3efc43ef9a3feece8",
-      "size": 60571
+      "sha256": "7b179f053ace6ab9dc404e6823cfb6a2ed4bc722963f0fb35a04eaf2f3a9c61d",
+      "size": 60848
     },
     {
       "path": "ui/adapter/mizhao.js",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "9a9460582d9998cbef81ee9c4bb87280da7918249d6651c55840a43e5d84aa1e",
-      "size": 42997
+      "sha256": "35c2b481e96043c9a91d7eff5f299d82aaa92bc29011ef1691498390430bf8f8",
+      "size": 43020
     },
     {
       "path": "ui/screens/loading.js",

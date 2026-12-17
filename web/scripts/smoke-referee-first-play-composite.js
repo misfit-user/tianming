@@ -2,7 +2,7 @@
 // Real NewUI components and native kernels in a small isolated world.
 // Only view/paint, dense world construction, fixture database and model replies are replaced.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const esbuild=require('esbuild');
+const esbuild=require('esbuild'),{parse}=require('acorn');
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {tick}=require('./lib-storage-read-deadlines');
 const root=path.join(__dirname,'..'),noop=()=>{};
@@ -15,7 +15,7 @@ const byId=(x,k)=>x._edictTracker?.find(y=>y.id===k);
 const safeCopy=x=>JSON.stringify([x.guoku,x.neitang,x.letters,x._publicTreasuryTransfers]);
 function h(tag,props,...children){
  if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
- const n={tag,props,hidden:props.hidden===true,addEventListener:noop,style:{},value:'',focus:noop,
+ const n={tag,props,hidden:props.hidden===true,addEventListener:noop,style:{},dataset:{},value:'',focus:noop,scrollIntoView:noop,options:[],
   querySelector(sel){return find(this,x=>x!==n&&(x.tag===sel||x.tag.startsWith(sel+'.')))[0]||null;},
   append(...rows){this.children.push(...rows);},replaceChildren(...rows){replaceChildren(this,...rows);},
   classList:{add:noop,remove:noop,toggle:noop},setAttribute:noop};
@@ -37,6 +37,7 @@ function ports(){
   cover:()=>({painted:Promise.resolve(),done:noop}),
   qianzi:(_rows,{value=''}={})=>({tag:'select',getValue:()=>value,children:[]}),
   zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,yapai:noop,
+  faceDot:()=>null,
   juan(opts){
    const o={opts,reason:null,get closing(){return this.reason!==null;},close(why){
     if(o.closing)return;o.reason=why;opts.onClosing?.(why);o.finish(why);
@@ -47,14 +48,14 @@ function ports(){
 let bundled;
 async function ui(c,views){
  const {outputFiles}=await (bundled||=esbuild.build({
-  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { createLetters } from './ui/screens/letters.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',
   plugins:[{name:'no-screen-paint',setup(b){
    b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
-    /\/(?:referee-rehearsal|saves|audience|title|edict)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+    /\/(?:referee-rehearsal|saves|audience|title|edict|letters)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
-    'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls,yapai}=uiPorts;'}));
+    'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls,yapai,faceDot}=uiPorts;'}));
   }}]
  }));
  const module={exports:{}};
@@ -503,8 +504,79 @@ async function publishFromOpening(w){
  }
  return {e,readArchive};
 }
-async function openingToNextPeriod(){
- const w=await setup({fromTitle:true}),{c,world:g,game,B,createTitle,openRehearsalTurn,views,db,fields}=w,s=views.sheets;
+async function writeLettersFromOpening(w){
+ const {game,c,createLetters,profileOf,world:g,B,openRehearsalTurn,views}=w,canvas=h('main');
+ const names=['毛一鹭','毕自严'];
+ const receivers=names.map(name=>{
+  const p=catalogue.characters.find(x=>x.name===name);
+  assert(p?.id&&p.location==='南京'&&p.alive!==false);
+  return {id:p.id,name:p.name,location:p.location,officialTitle:p.officialTitle,alive:true,faction:'甲国',factionId:'fa'};
+ });
+ g.chars.push(...receivers);
+ g._capital='京师';
+ c._isSameLocation=(x,y)=>x===y;
+ let seq=0;
+ c.uid=()=> 'first-play-mail-'+(++seq);
+ // Real scheduler and letter registration, with all unrelated world systems
+ // still absent in this deliberately small official-source fixture.
+ const infra=fs.readFileSync(path.join(root,'tm-ai-infra.js'),'utf8');
+ const supply=new Set(['SettlementPipeline','SubTickRunner','getCurrentGameDay']);
+ const programs=parse(infra,{ecmaVersion:'latest'}).body.filter(d=>
+  supply.has(d.id?.name)||d.declarations?.some(x=>supply.has(x.id.name)));
+ assert.equal(programs.length,supply.size);
+ vm.runInContext(programs.map(d=>infra.slice(d.start,d.end)).join('\n'),c,{filename:'tm-ai-infra.js:original-settlement-scheduler'});
+ c.load('tm-hongyan-office.js');
+ const original=c.SettlementPipeline.list();
+ assert.deepEqual(plain(original.map(x=>[x.id,x.schedule])),[['letters','perturn']]);
+ const connect=c._endTurn_updateSystems;
+ const ticks=[];
+ c._endTurn_updateSystems=async(...args)=>{
+  const before=c.TM.SimTime.now(c.GM),result=c.SubTickRunner.run({turn:c.GM.turn});
+  assert.deepEqual(plain(result.map(x=>[x.id,x.ok])),[['letters',true]],w.errors.join('\n'));
+  ticks.push(before);
+  return connect(...args);
+ };
+ c.renderLetterPanel=noop;
+ c.buildIndices();
+ const letters=createLetters({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>profileOf(game.perspective())});
+ await letters.open();
+ const ta=find(canvas,n=>n.tag==='textarea.lt-ta')[0],put=text=>{ta.value=text;ta.props.oninput();};
+ const choose=name=>{
+  const b=find(canvas,n=>n.tag.startsWith('button.lt-pi')&&find(n,x=>x.tag==='b'&&x.textContent===name).length)[0];
+  assert(b,'the original remote recipient is available in the actual roster: '+name);b.props.onclick();
+ };
+ const btn=(tag,label)=>find(canvas,n=>n.tag===tag&&(!label||n.textContent===label))[0];
+ const send=()=>{const b=btn('button.slip.go',profileOf(game.perspective()).letters.send);assert(b);b.props.onclick();};
+ const personal='一对一原拟稿，不随群函发送。',group='谨问南京秋日诸君安好。';
+ choose(names[0]);put(personal);
+ assert.deepEqual(plain(B.state().draftKinds),['letter']);
+ btn('button.lt-multi').props.onclick();
+ put(group);send();
+ assert.equal(g.letters?.length||0,0,'a group without a selected addressee is not sent');
+ assert.equal(game.letters.draft('\u0000群发'),group,'unsent group draft remains');
+ receivers.forEach(x=>choose(x.name));
+ send();
+ assert.equal(g.letters.length,2);
+ assert.deepEqual(plain(g.letters.map(l=>[l.toId,l.content,l.status,l._sentDay])),
+   receivers.map(x=>[x.id,group,'traveling',0]));
+ assert.equal(game.letters.draft('\u0000群发'),'');
+ assert.equal(game.letters.draft(names[0]),personal,'group send must not consume the separate one-person draft');
+ assert.deepEqual(plain(B.state().draftKinds),['letter'],'only genuinely unsent paper should be seen as outstanding');
+ await letters.close();
+ assert(openRehearsalTurn(game));
+ const blocked=views.sheets.at(-1);
+ assert.equal(blocked.opts.actions.length,0);
+ assert(node(blocked,'li',/书：仍有未提交的书札/));
+ assert(!JSON.stringify(blocked.opts.content).includes(personal),'the confirmation only lists the category, not draft contents');
+ blocked.close('wait');
+ await letters.open(names[0]);
+ btn('button.q-yapai.lt-new').props.onclick();assert.equal(ta.value,personal,'returning to the single-letter editor restores its unsent words');
+ put('');await letters.close();
+ assert.equal(B.state().ready,true,'sent group text is not a remaining or resurrected draft');
+ return {letters,canvas,receivers,group,ticks};
+}
+async function startTianqi(){
+ const w=await setup({fromTitle:true}),{c,world:g,game,B,createTitle,views,db}=w,s=views.sheets;
  const root=h('main'),shots=[],entered=[],advances=[];
  const go=createTitle({root,stage:{},game,study:{onFrame:noop,setShot:x=>shots.push(x)},onEnter:async()=>{
   entered.push(c.GM.turn);assert(c.GM===g&&B.state().ready);
@@ -534,6 +606,10 @@ async function openingToNextPeriod(){
  assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
  assert.equal(g.sid,catalogue.id);assert.equal(c.TM.SimTime.now(g),0);assert.equal(game.keju.overview().quota,350);
  assert.equal(w.asks(),0);assert.equal(w.factories(),0,'entering and reading does not perform the turn');
+ return {...w,advances};
+}
+async function openingToNextPeriod(){
+ const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,fields,advances}=w,s=views.sheets;
  const {e,readArchive}=await publishFromOpening(w);
  g.wenduiTarget='甲代表';fields.get('wd-order-task').value=task;fields.get('wd-order-deadline').value='3';
  assert.equal(c._wdDoDirectOrder(),true);
@@ -611,6 +687,73 @@ async function openingToNextPeriod(){
  await readArchive();assert.equal(w.asks(),asks);assert.equal(w.online(),0);
  console.log('PASS actual NewUI opening, draft/archive/enact choice, archive receipt, two original referee turns and readback without another request');
 }
-(async()=>{await openingToNextPeriod();await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
+async function openingMailAcrossDays(){
+ const w=await startTianqi(),{c,world:g,game,views,db,openRehearsalTurn,advances}=w,s=views.sheets;
+ const {letters,canvas,receivers,group,ticks}=await writeLettersFromOpening(w);
+ const ids=g.letters.map(l=>l.id),timing=g.letters.map(l=>[l._deliveryDay,l._replyDay]);
+ assert.equal(new Set(ids).size,2);
+ assert(timing.every(([arrives,returns])=>arrives>0&&arrives<=30&&returns>30&&returns<=60),txt(timing));
+ const before=txt([g.guoku,g.neitang,g._publicTreasuryTransfers,g._edictTracker]);
+ let turn,queue,last,serial=0,history=0;
+ const errors=[];
+ w.hook((conv,opt)=>{
+  try{
+   assert.doesNotMatch(JSON.stringify(conv),/谨问南京秋日诸君|一对一原拟稿|臣毛一鹭|臣毕自严/);
+   if(opt.id==='referee-chronicle'){
+    history++;assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[]);
+    return reply('{"order":[],"style":"annal"}');
+   }
+   if(turn!==g.turn){
+    turn=g.turn;const all=[...conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm)].map(m=>m[1]);
+    assert.equal(all.length,5);
+    queue=all.map(matter=>['closeMatter',{matter,account:'本期无事，因本面未见其他可核新账'}]);
+   }else{
+    const r=conv.messages.at(-1).results?.[0];
+    assert(r&&r.name===last[0]&&!r.isError,r?.content);assert.match(r.content,/已结/);
+   }
+   last=queue.shift();
+   return last?reply('',[{name:last[0],input:last[1],id:'opening-mail-'+(++serial)}]):reply('按所核范围收束。');
+  }catch(e){errors.push(e);throw e;}
+ });
+ const read=(g,index,expected)=>{
+  assert.equal(c.TM.SimTime.now(g),index*30);
+  assert.equal(txt([g.guoku,g.neitang,g._publicTreasuryTransfers,g._edictTracker]),before);
+  assert.equal(g.letters.length,2);
+  assert.deepEqual(plain(g.letters.map(l=>l.id)),ids);
+  assert.deepEqual(plain(g.letters.map(l=>[l._deliveryDay,l._replyDay])),plain(timing));
+  assert.equal((g.qijuHistory||[]).filter(x=>/回函到达/.test(x.content)).length,expected==='returned'?2:0);
+  for(const [i,l] of g.letters.entries()){
+   assert.equal(l.toId,receivers[i].id);assert.equal(l.content,group);assert.equal(l.status,expected);
+   assert.equal(!!l.reply,expected!=='traveling');
+  }
+  assert.doesNotMatch(txt(g.shijiHistory),/谨问南京秋日诸君|一对一原拟稿|臣毛一鹭|臣毕自严/);
+ };
+ for(const [i,status] of ['traveling','replying','returned'].entries()){
+  assert(openRehearsalTurn(game));
+  await accept(s.at(-1));
+  if(errors.length)throw errors[0];
+  const result=s.at(-1);assert.equal(result.opts.title,'预演回报',w.errors.join('\n'));
+  assert.match(node(result,'p').textContent,/写入预演存档/);result.close('ok');
+  read(g,i+1,status);
+  for(const k of ['slot_0','autosave'])read((await db.api.load(k)).gameState.GM,i+1,status);
+  if(i<2)assert(ids.every(id=>game.letters.letter(id).reply===''),'paper being drafted or carried is not readable before delivery');
+ }
+ assert.deepEqual(ticks,[0,30,60]);assert.deepEqual(advances,[2,3,4]);assert.equal(history,3);
+ const calls=w.asks();
+ const box=w.openSaves({game,inGame:true,onLoaded:noop});
+ const target=await until(()=>node(box,'button.q-yapai',/^启封$/),'original mail volume');
+ const pending=target.props.onclick();await accept(s.at(-1));await pending;
+ assert.equal(box.reason,'ok');assert.notEqual(c.GM,g);read(c.GM,3,'returned');
+ assert.equal(game.refereeTrial.request().ready,false);
+ for(const {name} of receivers){
+  await letters.open(name);
+  assert(find(canvas,n=>n.tag==='p.body mine'&&n.textContent===group).length);
+  assert(find(canvas,n=>n.tag==='p.body'&&n.textContent.includes('臣'+name+'叩首·拜读圣函')).length);
+  await letters.close();
+ }
+ assert.equal(w.asks(),calls);assert.equal(w.online(),0);
+ console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
+}
+(async()=>{await openingToNextPeriod();await openingMailAcrossDays();await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');
 })().catch(e=>{console.error(e);process.exitCode=1;});

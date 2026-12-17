@@ -612,7 +612,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
         sendMode: modePick.getValue(), agent: modePick.getValue() === 'secret_agent' ? agentSel.value : '' };
     if (documentReplyTicket) opts.documentReplyTicket = documentReplyTicket;
     let r;
-    try { r = L.send(opts); } catch (e) { toast(e.message); return; }
+    try { r = L.send(opts, { groupDraft: multi }); } catch (e) { toast(e.message); return; }
     if (!r.ok) return;                                    // 内核已以 toast 说明缘故
     stampSent();
     L.setDraft(draftKey(), '');

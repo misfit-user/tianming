@@ -1004,11 +1004,12 @@ function takeDocumentReply(ticket, check) {
 // ---------- 遣使 ----------
 // opts：{ content, targets, urgency, letterType, cipher, sendMode, agent, replyingTo, planChoice }。
 // 内核成败都以 toast 告知（总线 kernel:toast）；这里按 GM.letters 是否新增（计划来函则看原函是否已回应）判成败
-export function send(opts) {
+export function send(opts, { groupDraft = false } = {}) {
   const f = fn('sendLetter');
   if (!f) throw new Error('内核缺 sendLetter');
   const g = G();
   const before = (g.letters || []).length;
+  const isolatedGroup = groupDraft && w.TM?.Referee?.Rehearsal?.ownsView(g, w.P);
   const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
   const check = documentReplyProof(orig,g);
   const { documentReplyTicket, ...originalOptions } = opts;
@@ -1039,7 +1040,9 @@ export function send(opts) {
   f(originalOptions);
   const added = (G().letters || []).length - before;
   const ok = added > 0 || !!(orig && orig.l.npcPlanId && orig.l._playerReplied);
-  if (ok) for (const t of opts.targets || []) setDraft(t, '');
+  // The screen clears its own group draft after success. The individual
+  // recipients' drafts are not the text that was sent from that composer.
+  if (ok && !isolatedGroup) for (const t of opts.targets || []) setDraft(t, '');
   return { ok, count: added };
 }
 

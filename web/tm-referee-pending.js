@@ -312,7 +312,7 @@
     return noOfficeAppointment(g,p,id)&&(g._publicTreasuryTransfers==null||Array.isArray(g._publicTreasuryTransfers)&&
       !g._publicTreasuryTransfers.some(t=>!obj(t)||t.id===id+':execute'));
   }
-  function inspect(g,p,register,parked){
+  function inspect(g,p,register,parked,revisit){
     const st=g&&g._npcActionState;
     if(!st||st.version!==2||!obj(st.receipts)||!obj(st.schedule)||
         (p&&p._refereeCustody===trialOwner&&st.refereeDispositions!=null&&!obj(st.refereeDispositions))||
@@ -323,7 +323,13 @@
         one(st.politicalPending,x=>x.sourceId===p.sourceId)!==p||p.status!==(parked?'referee_held':'waiting')||p.authorityRef||
         !line(p.actorId)||!line(p.actingPositionId)||!line(p.organizationId)||
         !line(p.worldId)||p.worldId!==(g._campaignId||g.sid)||!Number.isSafeInteger(p.turn)||p.turn<1||
-        p.readyTurn!==p.turn+1||g.turn!==(register?p.turn:p.readyTurn))return null;
+        !Number.isSafeInteger(p.readyTurn)||p.readyTurn!==p.turn+1)return null;
+    const late=revisit===true&&g.turn>p.readyTurn;
+    if(late){
+      // The original review day is not an ongoing grant. A real referee
+      // transaction may reconsider only the original unchanged live proof.
+      if(p._refereeCustody!==trialOwner||!originWitness(p)||own(st.refereeDispositions||{},p.sourceId))return null;
+    }else if(g.turn!==(register?p.turn:p.readyTurn))return null;
     const d=p.decision,id=p.sourceId+':0';
     if(!only(d,['actions','rationale','office','memorials','edict','chaoyi','proposals','proposalResponses'])||
         !Array.isArray(d.actions)||d.actions.length!==1||d.edict!==null||d.chaoyi!==null||
@@ -349,6 +355,12 @@
   function view(ref){
     const g=global.GM,p=one(g&&g._npcActionState&&g._npcActionState.politicalPending,x=>x.sourceId===ref);
     try{return p&&p._reviewProof?inspect(g,p,false):null;}catch(_){return null;}
+  }
+  function viewInTurn(ref,ctx){
+    try{
+      const g=global.GM,p=one(g?._npcActionState?.politicalPending,x=>x.sourceId===ref);
+      return p?._reviewProof&&R.Turn.current(ctx)?.g===g?inspect(g,p,false,false,true):null;
+    }catch(_){return null;}
   }
   function canResume(ref){
     const g=global.GM,p=one(g&&g._npcActionState&&g._npcActionState.politicalPending,x=>x.sourceId===ref);
@@ -415,7 +427,7 @@
       parameters:{type:'object',required:['matter','source'],additionalProperties:false,
         properties:{matter:{type:'string'},source:{type:'string'}}},
       look(input,kit,how){
-        const v=only(input,['matter','source'])&&view(input.source);
+        const v=only(input,['matter','source'])&&R.Intake.pendingView(how.ctx.docket,input.source);
         if(!v||v.tool!==tool||!R.Intake.matches(intake,how.ctx,input.matter,input.source,v.proof))
           return {stop:{ok:false,reason:'非本案已登记且到期的唯一决定、原凭据过期或已处理'}};
         return {keys:[v.key],v};
@@ -468,6 +480,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,
+  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

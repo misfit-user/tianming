@@ -217,16 +217,21 @@ async function run(money,fixtureQuota){
     if(money&&fixtureQuota===0){
       assert(q().available>0);
       assert.equal(R.Pending.view(source),null);
-      const bank=q().stock;
+      const original=c.TM.PoliticalActions.signature(packet());
       const before=await saved();
-      let calls=0;c.callAIConversation=async()=>{calls++;throw Error('a zero-quota case must stop before asking');};
-      const denied=await R.Turn.start();
-      assert.equal(denied.state,'rolled-back');assert.equal(calls,0);
-      assert.equal(c.GM.turn,initial+1);assert.equal(q().stock,bank);assert.equal(packet().status,'waiting');
-      assert.equal((await saved()).GM.turn,before.GM.turn);
+      await advance({},true);
+      assert.equal(c.GM.turn,initial+2);assert.equal(packet().status,'waiting');
+      assert.equal(c.TM.PoliticalActions.signature(packet()),original);
+      assert.equal((await saved()).GM.turn,before.GM.turn+1);
       assert.equal(c.TM.PoliticalActions.flush(),0);
-      assert.equal(packet().status,'waiting');assert.equal(q().stock,bank);
-      console.log('PASS',sid,'官卷测试副本明确零额：即使原官位另有未设额公拨授权，也拒写且不改主存档');
+      for(const slot of ['autosave','slot_0']){
+        const game=(await c.TM_SaveDB.load(slot)).gameState.GM;
+        assert.equal(game.turn,initial+2);
+        assert(!game._npcActionState.receipts[JSON.stringify([id,'execute'])]);
+        assert(!game._publicTreasuryTransfers?.some(x=>x.id===id+':execute'));
+        assert.equal(c.TM.PoliticalActions.signature(game._npcActionState.politicalPending.find(x=>x.sourceId===source)),original);
+      }
+      console.log('PASS',sid,'官卷测试副本明确零额：原案等待无实付，不拦原回合进位');
       return;
     }
     assert.ok(R.Pending.view(source),JSON.stringify({status:packet()?.status,ready:packet()?.readyTurn,beforeReload:true}));

@@ -43,10 +43,13 @@ async function custody(){
   assert.equal(R.Intake.create().docket.items().filter(x=>x.kind==='decision').length,0);
   g.adminHierarchy.fa.divisions[0].private=true;
   assert.equal(R.Pending.view(source),null);
-  let attempted=0;
-  c.callAIConversation=async()=>{attempted++;throw Error('must not send the docket');};
-  await assert.rejects(run(async ctx=>{await R.Turn.run(ctx);}),/安全归入本案/);
-  assert.equal(attempted,0);
+  const model=scripted(c,{});
+  c.callAIConversation=(conv,opt)=>{
+    assert.doesNotMatch(JSON.stringify(conv.messages),/marked(%3A|:)loss|甲州|乙州|州库周转/,'a newly private original is never sent with unrelated case work');
+    return model.judge(conv,opt);
+  };
+  assert.equal((await run(ctx=>R.Turn.run(ctx))).state,'committed');
+  assert.equal(model.storyCalls(),1);assert.equal(model.writes(),0);assert.equal(p().status,'waiting');
   g._npcActionState=JSON.parse(JSON.stringify(g._npcActionState));
   assert.ok(R.Pending.trialOwned(p()));
   assert.equal(c.TM.Endturn.ModeContract.selectedMode(c.P),'llm');
@@ -86,10 +89,15 @@ async function noUnbudgetedAuthority(){
   const view=c.TM.PublicTreasury.getAccountView({game:g,ref:cash.fromAccount}).resources.money;
   assert.equal(view.quota,null);assert(view.available>=cash.amounts.money);
   assert.equal(R.Pending.view(source),null);
-  let called=0;
-  c.callAIConversation=async()=>{called++;throw Error('must not send an unfunded decision');};
-  await assert.rejects(run(ctx=>R.Turn.run(ctx)),/安全归入本案/);
-  assert.equal(called,0);assert.equal(c.TM.PoliticalActions.flush(),0);
+  const model=scripted(c,{});
+  c.callAIConversation=(conv,opt)=>{
+    assert.doesNotMatch(JSON.stringify(conv.messages),/no-quota-and-no-authority|州库周转/);
+    return model.judge(conv,opt);
+  };
+  assert.equal((await run(ctx=>R.Turn.run(ctx))).state,'committed');
+  assert.equal(model.storyCalls(),1);assert.equal(model.writes(),0);
+  assert.equal(g._npcActionState.politicalPending.find(p=>p.sourceId===source).status,'waiting');
+  assert.equal(c.TM.PoliticalActions.flush(),0);
   assert.deepEqual(balances(c),[100,70,80]);
 }
 async function changeView(){

@@ -2,7 +2,7 @@
 // No actual player data: synthetic IDB pages sharing one local origin and real original turn.
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const assert=require('node:assert/strict');
-const {setup,cash,balances}=require('./smoke-referee-intake');
+const {setup,cash,seat,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
 const {fixture,tick}=require('./lib-storage-read-deadlines');
 const sid='sc-tang840-840', gameKeys=['autosave','slot_0','pre_endturn'], noop=()=>{};
@@ -33,7 +33,7 @@ function originalFeedback(c,bus){
  const install=vm.runInContext('(function(bus){'+source+'\ninstallFeedback();})',c,{filename:'ui/adapter/kernel.js'});
  install(bus);
 }
-async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=false,partial=''}={}){
+async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=false,partial='',carryOriginal=false}={}){
  const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
  await db.api.open();
  Object.assign(g,{sid,_campaignId:'old-menu-shell',_timelineId:'old-menu-timeline',running:false,busy:false,
@@ -62,7 +62,7 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
     'tm-endturn-mode-contract','tm-endturn-validity','tm-endturn-record','tm-endturn-ai-infer','tm-endturn-apply','tm-referee-turn',
     'tm-endturn-pipeline-steps','tm-endturn-pipeline-executor','tm-endturn-save-reconcile','tm-endturn-render','tm-endturn-edict',
     'tm-endturn-prep','tm-guoku-engine','tm-post-turn-jobs','tm-indices','tm-player-possess','tm-state-snapshot','tm-endturn-recovery-vault','tm-endturn-response-recovery','tm-turn-recorder','tm-referee-rehearsal'])c.load(f+'.js');
- if(partial)c.load('tm-sim-time.js');
+ if(partial||carryOriginal)c.load('tm-sim-time.js');
  else c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:0,toDay:30,kind:'turn'}})};
  if(!sovereign)c.load('tm-perspective-infer.js');
  originalFeedback(c,{emit:(kind,data)=>feedback.push([kind,data])});
@@ -71,7 +71,7 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
     _tmStripAiKeyInPlace:p=>{delete p.ai;return p;},_tmAdoptCommittedWorldSnapshot:()=>true,_tmRequestEndTurnDesktopAutoSaveFlush:noop,
     _runPreSubmitPartyClassCalibration:()=>{throw Error('legacy calibration')},_endTurn_aiInfer:()=>{throw Error('legacy infer')},
     _endTurn_updateSystems:async()=>{
-      const interval=partial?c.TM.SimTime.prepare(c.GM):null;
+      const interval=partial||carryOriginal?c.TM.SimTime.prepare(c.GM):null;
       c.GM.turn++;
       if(interval)c.TM.SimTime.commit(c.GM,interval);
     },_endTurn_init:()=>({})});
@@ -89,7 +89,9 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
  assert.equal((await B.stage(sid,({turn})=>{
    factories++;
    const execute=accounting&&turn===2;
-   const workload=scripted(c,{own:!!execute&&sovereign,...(execute?{source,tool:'transferPublic',partial}:{})});
+   const at=carryOriginal?(turn===3?{source:'fixture:independent-appointment',tool:'fillVacancy'}:
+     turn===5?{source,tool:'transferPublic',own:true}:{}):{own:!!execute&&sovereign,...(execute?{source,tool:'transferPublic',partial}:{})};
+   const workload=scripted(c,at);
    return async(conv,opts)=>{
      fixtureRequests++;
      if(replyHook)await replyHook(conv,opts,fixtureRequests);
@@ -100,17 +102,19 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
  assert(grant&&B.expect(grant));c._tmStartRequestEpoch=1; const game={...g,running:true,_isFreshNewGame:true,_campaignId:'tmc-isolated-test',_timelineId:'tml_isolated_branch'};
  c.GM=game;B.constructed(sid,1,game);
  assert(await B.bind(grant));
- if(accounting){
-  const reply=c.callAI;c.callAI=async()=>JSON.stringify({actions:[large?{...cash,amounts:{money:600}}:cash]});
+ async function enroll(plan,faction,actorId,action,sourceId,reviewReady=true){
+  const reply=c.callAI;c.callAI=async()=>JSON.stringify({actions:[action]});
   // Change only the fixture's planning-port availability for the original registration.
   const method=c.TM.FactionNpcSettings.isAiPrecisionEnabled;
   c.TM.FactionNpcSettings.isAiPrecisionEnabled=()=>true;
   try{
-   const q=await R.Pending.planForTrial('甲国',{actorId:'a',actingPositionId:'pa',sourceId:source,maxAttempts:1});
-   assert.equal(q.reviewReady,true,JSON.stringify(q));
+   const q=await plan(faction,{actorId,actingPositionId:action.actingPositionId,sourceId,maxAttempts:1});
+   assert.equal(q.queued,true,JSON.stringify(q));
+   assert.equal(q.reviewReady,reviewReady,JSON.stringify(q));
   }finally{c.TM.FactionNpcSettings.isAiPrecisionEnabled=method;c.callAI=reply;}
  }
- return {c,game,B,R,db,errors,notices,feedback,worldBooks,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
+ if(accounting)await enroll(R.Pending.planForTrial,'甲国','a',large?{...cash,amounts:{money:600}}:cash,source);
+ return {c,game,B,R,db,errors,notices,feedback,worldBooks,enroll,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
 }
 
 async function ownSave(tab,turn){
@@ -652,6 +656,148 @@ async function softEndings(){
   assert(saved.every(row=>row.turn===2&&row.gameState.GM._gameOver._shown===true));
  }
 }
+async function unresolvedOriginal(){
+ const w=await enter({accounting:true,carryOriginal:true}),{B,c,game,db,R}=w;
+ c.load('tm-referee-custody.js');
+ const source='fixture:own-execution', id=source+':0', other='fixture:independent-appointment';
+ const pending=(g=game)=>g._npcActionState.politicalPending.find(p=>p.sourceId===source);
+ const frozen=c.TM.PoliticalActions.signature(pending()), origin=pending()._refereeOrigin;
+ assert(typeof origin==='string'&&R.Pending.originWitness(pending())===origin);
+ const day=c.TM.SimTime.now(game);
+ const notes=[];
+ const run=()=>B.run(B.request().ticket,{onCommitted:(turn,_locate,count)=>notes.push([turn,count()])});
+ const transfer=(from,to,label)=>c.TM.PublicTreasury.transfer({game,from,to,amounts:{money:50},transactionId:'fixture:'+label});
+ const oldFlow=(g=game)=>(g._publicTreasuryTransfers||[]).filter(x=>x.id===id+':execute');
+ const checkUnresolved=(g,due)=>{
+  assert.equal(g.turn,due);
+  assert.equal(c.TM.SimTime.now(g),day+30*(due-1),'the original calendar progresses despite the waiting record');
+  assert.equal(c.TM.PoliticalActions.signature(pending(g)),frozen,'keep the same waiting original; no replacement dates or record');
+  assert.equal(oldFlow(g).length,0,'no old debit, transfer or execution result');
+  assert(!g._npcActionState.receipts[JSON.stringify([id,'execute'])]);
+  assert.doesNotMatch(JSON.stringify(g.shijiHistory.at(-1)),/own-execution|实存|银60/);
+ };
+ assert.equal((await run()).state,'committed',w.errors.join('\n'));
+ const first=transfer('region:甲州','region:丙州','other-outflow');assert(first.ok,JSON.stringify(first));
+ assert.deepEqual(balances(c),[50,70,130]);
+ await w.enroll(c.TM.Referee.Pending.planForTrial,'乙国','b',seat,other);
+ assert.equal(R.Pending.view(source),null,'on the original review date, there is not enough usable money');
+ assert.equal(c.TM.PoliticalActions.flush(),0);
+ w.hook((conv,opts)=>{
+   if(opts.id==='referee-turn'&&conv.messages.length===1)assert.doesNotMatch(conv.messages[0].text,/fixture(%3A|:)own-execution/);
+   if(opts.id==='referee-chronicle')assert.equal(JSON.parse(conv.messages[0].text).rows.length,0,'the narrator neither receives the pending case nor an unrelated foreign receipt');
+ });
+ for(const due of [3,4,5]){
+  const res=await run();
+  assert.equal(res.state,'committed',w.errors.join('\n'));
+  checkUnresolved(game,due);
+  assert.equal(c.TM.PoliticalActions.flush(),0);
+  assert.deepEqual(balances(c),[50,70,130]);
+  for(const slot of ['autosave','slot_0'])checkUnresolved((await db.api.load(slot)).gameState.GM,due);
+  if(due>=4){
+   const booked=c.TM.FactionOffices.seat(game,{faction:'fb',positionId:'vb'}).seat.holders[0];
+   assert.equal(booked.appointmentId,other+':0','the independent original decision executes while the financial case waits');
+  }
+ }
+ assert.deepEqual(notes.slice(0,4),[[2,0],[3,0],[4,0],[5,0]]);
+ const credited=transfer('region:丙州','region:甲州','other-replenishment');assert(credited.ok,JSON.stringify(credited));
+ assert.deepEqual(balances(c),[100,70,80]);
+ assert.equal(R.Pending.view(source),null,'the ordinary date-limited read does not give the old queue or callers a new execution grant');
+ assert.equal(c.TM.PoliticalActions.flush(),0);
+ let returned=false;
+ w.hook((conv,opts)=>{
+  if(opts.id==='referee-turn'&&conv.messages.length===1){
+   returned=true;assert.match(conv.messages[0].text,/p\/5\/decision\/fixture%3Aown-execution/);
+  }
+  if(opts.id==='referee-chronicle'){
+   const rows=JSON.parse(conv.messages[0].text).rows;
+   assert.equal(rows.length,1);assert.equal(rows[0].id,'r2');
+   assert.match(rows[0].fact,/银60.*100→40.*70→130/);
+  }
+ });
+ assert.equal((await run()).state,'committed',w.errors.join('\n'));assert(returned);
+ const checkPaid=g=>{
+  const row=g._npcActionState.receipts[JSON.stringify([id,'execute'])]?.result;
+  assert.equal(row.actionId,id);assert.equal(row.turn,5);assert.equal(row.transfer.paid.money,60);
+  assert.equal(oldFlow(g).length,1);
+  assert.equal(pending(g).status,'completed');
+  assert.equal(pending(g)._refereeOrigin,origin);assert.equal(pending(g).readyTurn,2);
+  assert.doesNotMatch(JSON.stringify(g.shijiHistory.at(-1)),/own-execution|实存|银60/);
+ };
+ checkPaid(game);assert.deepEqual(balances(c),[40,130,80]);
+ assert.deepEqual(notes.at(-1),[6,1]);
+ w.hook(null);
+ assert.equal(c.TM.PoliticalActions.flush(),0);
+ assert.equal((await run()).state,'committed',w.errors.join('\n'));
+ checkPaid(game);assert.deepEqual(balances(c),[40,130,80]);
+ for(const slot of ['autosave','slot_0'])checkPaid((await db.api.load(slot)).gameState.GM);
+ assert.equal(w.online(),0);
+ console.log('PASS old original waits through three committed turns, then the same referee docket settles it once when the original treasury proves enough cash');
+}
+async function unresolvedWithoutEnrollmentProof(){
+ const w=await enter({carryOriginal:true}),{B,c,game,db,R}=w;
+ const source='fixture:state-zero-quota', row=()=>game._npcActionState.politicalPending.find(p=>p.sourceId===source);
+ const money=game.adminHierarchy.fa.divisions[0].publicTreasury.money;
+ money.quota=0; // explicit in-game treasury terms, not an absent quota
+ await w.enroll(R.Pending.planForTrial,'甲国','a',cash,source,false);
+ assert(R.Pending.originWitness(row()));assert.equal(row()._reviewProof,undefined);
+ const original=c.TM.PoliticalActions.signature(row());
+ for(const next of [2,3,4]){
+  if(next===4)money.quota=100; // later funds/terms do not create missing enrollment proof
+  if(next===3)await w.enroll(R.Pending.planForTrial,'乙国','b',seat,'fixture:independent-appointment');
+  const result=await B.run(B.request().ticket);
+  assert.equal(result.state,'committed',w.errors.join('\n'));
+  assert.equal(game.turn,next);assert.equal(c.TM.SimTime.now(game),30*(next-1));
+  assert.equal(c.TM.PoliticalActions.signature(row()),original);
+  assert.equal(c.TM.PoliticalActions.flush(),0);
+  assert.deepEqual(balances(c),[100,70,80]);
+  assert(!game._publicTreasuryTransfers?.some(x=>x.id===source+':0:execute'));
+  for(const slot of ['autosave','slot_0']){
+   const before=(await db.api.load(slot)).gameState.GM;
+   assert.equal(before.turn,next);
+   assert(!before._npcActionState.receipts[JSON.stringify([source+':0','execute'])]);
+  }
+ }
+ assert.equal(w.online(),0);
+ console.log('PASS an original admitted under explicit zero quota stays unresolved; later quota is not proof of an earlier valid grant');
+}
+async function unresolvedIntegrity(){
+ const source='fixture:own-execution', id=source+':0';
+ for(const defect of ['duplicate','stamped','changed']){
+  const w=await enter({accounting:true,carryOriginal:true}),{B,c,game,db}=w;
+  const records=()=>game._npcActionState.politicalPending;
+  assert.equal((await B.run(B.request().ticket)).state,'committed');
+  if(defect==='duplicate'){
+   records().push(structuredClone(records()[0]));
+  }else if(defect==='stamped'){
+   const debited=c.TM.PublicTreasury.transfer({game,from:cash.fromAccount,to:cash.toAccount,amounts:{money:60},transactionId:id+':execute'});
+   assert(debited.ok,JSON.stringify(debited));
+  }else{
+   const shortage=c.TM.PublicTreasury.transfer({game,from:cash.fromAccount,to:'region:丙州',amounts:{money:50},transactionId:'fixture:absent-balance'});
+   assert(shortage.ok);
+   w.hook((_conv,opts)=>{
+    if(opts.id==='referee-chronicle')records()[0].decision.actions[0].amounts.money=1;
+   });
+  }
+  const original=c.TM.PoliticalActions.signature(records()), bank=balances(c), before=w.asks();
+  assert.equal(c.TM.PoliticalActions.flush(),0);
+  assert.equal((await B.run(B.request().ticket)).state,'rolled-back',w.errors.join('\n'));
+  assert.equal(game.turn,2);assert.equal(c.TM.SimTime.now(game),30);
+  assert.equal(c.TM.PoliticalActions.signature(records()),original,'never republish a newly corrupted pending record');
+  assert.deepEqual(balances(c),bank,'a conflicting original receipt does not cause a second debit');
+  for(const slot of ['autosave','slot_0']){
+   const g=(await db.api.load(slot)).gameState.GM;
+   assert.equal(g.turn,2);assert.equal(g._npcActionState.politicalPending.length,1);
+   assert(!g._publicTreasuryTransfers?.some(x=>x.id===id+':execute'),'the previous canonical slot remains intact');
+  }
+  if(defect==='changed'){
+   assert(w.asks()>before);assert.match(w.errors.join('\n'),/留待复核的原决定或其凭据/);
+  }else{
+   assert.equal(w.asks(),before);assert.match(w.errors.join('\n'),/以前接管的原决定或执行凭据有异/);
+  }
+  assert.equal(w.online(),0);
+ }
+ console.log('PASS duplicate pending originals, conflicting executed receipt and same-turn source drift are not accepted as ordinary uncertainty');
+}
 async function draftAndCustody(){
  const w=await enter(),{B,c,R,game}=w;
  c.load('tm-referee-custody.js');
@@ -665,12 +811,12 @@ async function draftAndCustody(){
  }finally{c.callAI=previous;c.P.ai.key=priorProfile;}
  assert.equal(c.P.ai.key,'');
  const original=JSON.stringify(game._npcActionState);
- assert.equal(B.request().custodyReview,false);
+ assert.equal(B.request().custodyReview,undefined);
  game.turn+=2;
  game._savedEdictDrafts={'edict-pol':'unsubmitted test draft'};
  const offer=B.request();
  assert.equal(offer.ready,false);assert.equal(offer.ticket,undefined);
- assert.deepEqual([...offer.draftKinds],['order']);assert.equal(offer.custodyReview,true);
+ assert.deepEqual([...offer.draftKinds],['order']);assert.equal(offer.custodyReview,undefined);
  assert.doesNotMatch(JSON.stringify(offer),/while-drafting|unsubmitted|甲州/);
  assert.equal(R.Custody.needsReview(),true);
  assert.equal(JSON.stringify(game._npcActionState),original);
@@ -688,4 +834,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};

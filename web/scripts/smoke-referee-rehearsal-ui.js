@@ -87,7 +87,8 @@ async function transportAndSettings(){
   clear.close('dismiss');
   appointment='scope-and-vacancy';custodyReview=true;open(game);
   const oldView=sheets.at(-1);
-  assert.match(find(oldView.opts.content,x=>x.tag==='p').at(-1).textContent,/有你可处置/);
+  assert(!find(oldView.opts.content,x=>x.textContent.includes('接管待办')).length,'old pending cases are not a repair instruction');
+  assert.equal(oldView.opts.actions.length,1,'old pending cases do not stop the normal confirmation');
   emit('view:changed');
   assert.deepEqual(oldView.opts.content.children,[],'the fading sheet cannot retain proof or custody details');
   await oldView.opts.actions[0].onclick({close:oldView.close});
@@ -108,14 +109,6 @@ async function transportAndSettings(){
   retry.props.onclick();assert.equal(sheets.at(-1),fresh);
   assert.equal(advances,0);
   fresh.close('dismiss');
-  custodyReview=true;ready=false;draftKinds=['letter'];let shelf=0;
-  open(game,()=>{},()=>{shelf++;});
-  const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button'&&x.textContent==='查看接管待办')[0];
-  assert.equal(reminder.opts.actions.length,0,'the draft prevents confirmation even with an authorized due case');
-  assert.match(link.textContent,/查看接管待办/);
-  link.props.onclick();link.props.onclick();assert.equal(shelf,1);
-  assert.equal(advances,0,'opening the original desk cannot start a turn or dispose of a case');
-  custodyReview=false;ready=true;draftKinds=[];
   appointment='scope-and-vacancy';open(game);
   const consent=sheets.at(-1);
   assert.match(find(consent.opts.content,x=>x.tag==='p').at(-1).textContent,/辖内实缺.*尚未核人选.*不任命/);
@@ -241,7 +234,7 @@ async function transportAndSettings(){
   assert.equal(partialResult.textContent,'','a retired sheet cannot be populated by a late result');
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){
-    open(game,()=>{},null,i=>opened.push(i));
+    open(game,()=>{},i=>opened.push(i));
     const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
     let locator=8;
     if(variant==='early'||variant==='unavailable'||variant==='changed') onDisk(6,()=>locator);

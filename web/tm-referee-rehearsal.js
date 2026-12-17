@@ -115,21 +115,15 @@
   }
   function request(){
     const st=state(),s=session;
-    if(!st.ready&&!st.draftKinds?.length)return st;
+    if(!st.ready)return st;
     if(!same(s))return state();
-    // Due-custody review does not need a turn lease. A positively identified
-    // open draft still blocks proceeding, but not checking authorized cases.
-    let custodyReview=false;
-    try{custodyReview=R.Custody?.needsReview()===true;}catch(_){/* no reminder if the current viewer cannot be confirmed */}
-    if(!same(s))return state();
-    if(!st.ready)return custodyReview?{...st,custodyReview}:st;
     // 此结果只供当前玩家的确认卷展示；不随回合许可、案单、模型或存档发出。
     let appointment='unverified';
     try{appointment=R.Pending.appointmentPreflight(s.g);}catch(_){/* read-only evidence may be incomplete */}
     if(!same(s))return state();
     const ticket={};
     turnLeases.set(ticket,{session:s,turn:s.g.turn});
-    return {...st,ticket,appointment,custodyReview};
+    return {...st,ticket,appointment};
   }
   function publicRecord(g,turn){
     const rule=R.PublicHistory;

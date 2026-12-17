@@ -717,8 +717,8 @@
     if (!p || p.error) return null;
     return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
   };
-  THINGS.queuedAction = function(ref) {
-    var p=Referee.Pending&&Referee.Pending.view(ref);
+  THINGS.queuedAction = function(ref,ctx) {
+    var p=Referee.Intake?.pendingView(ctx?.docket,ref);
     return p?Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature}):null;
   };
   THINGS.caseReview = function(ref) {
@@ -733,10 +733,10 @@
    * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
    */
-  function now(ref) {
+  function now(ref,ctx) {
     var s = str(ref), at = s.indexOf(':'), kind = at > 0 ? s.slice(0, at) : '';
     if (!THINGS[kind]) throw new Error('认不出要看的是哪类东西：' + s);
-    return THINGS[kind](s.slice(at + 1));
+    return THINGS[kind](s.slice(at + 1),ctx);
   }
   // 这条对话看过的（循环给的 ctx.seen）。不走循环直接调写口的，自备一本（TM.Referee.seenBook）
   function seenOf(ctx) {
@@ -749,7 +749,7 @@
    * @param {string} ref 「char:编号或全名」「mind:编号或全名」「where:编号或全名」「merit:编号或全名」「goal:编号或全名」「fac:编号或全名」「pair:编号或全名|编号或全名」「army:编号或全名」「item:编号或全名」
    */
   function show(ctx, ref) {
-    var n = now(ref);
+    var n = now(ref,ctx);
     if (n) seenOf(ctx).saw(n.key, n.text, undefined, n.fact);
     return n;
   }
@@ -837,7 +837,7 @@
   function unseen(keys, ctx) {
     var seen = seenOf(ctx), out = [];
     keys.forEach(function(key) {
-      var n = now(key);
+      var n = now(key,ctx);
       if (!n) throw new Error('写口要写的东西认不出了：' + key);
       var e = seen.get(n.key), why = '';
       if (!e) why = '这次对话里你还没看过';
@@ -927,7 +927,7 @@
     how.look = look;
     var out = kind.run(input, kit, how) || { ok: false, reason: '写口没有回音' };
     // 落了：回执写的是落了以后的实数，还算看过，照原来那次看过的算（同一轮接着写同一样不用再看）
-    if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k); if (n) seen.saw(n.key, n.text, since[i], n.fact); });
+    if (out.ok === true && out.changed) keys.forEach(function(k, i) { var n = now(k,ctx); if (n) seen.saw(n.key, n.text, since[i], n.fact); });
     return out;
   }
 

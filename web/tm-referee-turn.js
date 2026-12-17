@@ -189,14 +189,18 @@
     if (!time || !time.pending || time.pending.fromTurn !== ref.turn || time.pending.kind === 'monthly')
       throw message('REFEREE_TRIAL_CLOCK', '未取得传统回合的原时段凭据');
     apply.advancePoliticalLedger(true);
-    const staged = R.Intake.prepare(null,ctx), reserved = R.Intake.reserved(staged.intake,ref.g);
+    const staged = R.Intake.prepare(null,ctx), initial = R.Intake.partition(staged.intake,ref.g);
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
       throw message('REFEREE_UNSUPPORTED_ORDER', '现有令未全部获得公开原号，不能漏案收工');
     apply.settlePoliticalLedger(staged.intake);
-    const a = R.Intake.prepare(null,ctx), finalReserved = R.Intake.reserved(a.intake,ref.g);
-    if (reserved.size !== finalReserved.size || [...reserved].some(([k,v]) => finalReserved.get(k) !== v) ||
+    const a = R.Intake.prepare(null,ctx), currentCases = R.Intake.partition(a.intake,ref.g);
+    if (initial.due.size !== currentCases.due.size ||
+        [...initial.due].some(([id,proof]) => currentCases.due.get(id)!==proof) ||
         !R.Intake.coversOrders(a.intake,ctx.input.edicts))
       throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
+    // The original record carries an unresolved case into the next round.
+    // Do not create a hold/disposition, action receipt, or new due date.
+    const unresolvedOriginals = new Map([...currentCases.due].filter(([id])=>!currentCases.reservations.has(id)));
     const instructions = '你是本期的裁判，只能用具名工具办原案。不得虚构案件、金额、职权、官员、授意或效果。' +
       '先通盘，再逐件调卷，动账前另轮先看；写后按真实回执逐字结账。' +
       '五个面都要审：证据不足就留面待核，不编造无事；有回执按真回执核面，不收未经核实的经过。' +
@@ -257,7 +261,7 @@
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
     Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,
-      facets:JSON.stringify(ref.g._refereeUnresolvedFacets),publicFailures:summary.publicFailures,publicRefs:[]});
+      facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
   }
@@ -278,6 +282,8 @@
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(JSON.stringify(ref.g._refereeUnresolvedFacets)!==a.facets)
       throw message('REFEREE_RESULT_INVALID','未明面记号在提交前已变动');
+    if(!R.Intake.unresolvedStillMatch(ref.g,a.unresolvedOriginals))
+      throw message('REFEREE_SOURCE_CHANGED','留待复核的原决定或其凭据在本期发生不明变化');
     if(!a.rows.every(x=>receiptMatches(ref.g,x)))
       throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
     ref.verifiedStoryRows=a.storyRows;

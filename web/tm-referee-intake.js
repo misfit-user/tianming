@@ -176,7 +176,8 @@
     const rows=[],add=row=>rows.push(row);
     signals(g,add);
     (Array.isArray(pending)?pending:[]).forEach(p=>{
-      const v=p&&R.Pending.trialOwned(p)===(trial===true)&&R.Pending.view(p.sourceId);
+      const v=p&&R.Pending.trialOwned(p)===trial&&
+        (trial?R.Pending.viewInTurn(p.sourceId,trialCtx):R.Pending.view(p.sourceId));
       if(!v)return;
       add({title:'登记决定待核',from:'引擎',kind:'decision',keys:v.keys,important:true,
         decision:{source:p.sourceId,proof:v.proof,tool:v.tool}});
@@ -216,11 +217,30 @@
     if(s.trial){try{R.Turn.current(s.trialCtx);}catch(_){return null;}}
     return s;
   }
-  // 来自真实案单的已登记凭据才从普通政治队列分流。过期、串档或拒办的原凭据不猜、不偷交旧写主。
-  function reserved(intake,g){
+  function pendingView(docket,source){
+    const s=scopes.get(byDocket.get(docket));
+    if(!s?.trial)return R.Pending.view(source);
+    return scope(byDocket.get(docket),{docket})?R.Pending.viewInTurn(source,s.trialCtx):null;
+  }
+  // A due, unexecuted original remains in its own protected queue even if its
+  // live material is missing. The original id and immutable decision stay put.
+  function waitingProof(g,source){
+    const st=g._npcActionState,p=unique(st?.politicalPending,'sourceId',source);
+    const table=st?.refereeDispositions;
+    if(!p||p.status!=='waiting'||!TM.PoliticalActions.hasRefereeCustody(p)||p.worldId!==(g._campaignId||g.sid)||
+       !R.Pending.originWitness(p)||!R.Pending.neverExecuted(g,p)||
+       table!=null&&(typeof table!=='object'||Array.isArray(table)))return null;
+    const disposed=Object.prototype.hasOwnProperty.call(table||{},source);
+    if(disposed&&R.Custody?.stored(g,p)?.decision!=='resume')return null;
+    return TM.PoliticalActions.signature([p,disposed?table[source]:null]);
+  }
+  function unresolvedStillMatch(g,rows){
+    return [...rows].every(([id,proof])=>waitingProof(g,id)===proof);
+  }
+  function partition(intake,g){
     const s=scopes.get(intake);
     if(!s||!s.trial||g!==s.g||!scope(intake,{docket:s.docket}))throw Error('非这次有效的裁判分区');
-    const reservations=new Map();
+    const reservations=new Map(),due=new Map();
     for(const rows of s.selected.values())for(const r of rows){
       if(reservations.has(r.source))throw Error('同一个原决定在案单里重复');
       reservations.set(r.source,r.proof);
@@ -241,12 +261,17 @@
         continue;
       }
       if(p.status!=='waiting')throw Error('以前接管的原决定状态有异，未交旧队列代办');
-      if(!Number.isSafeInteger(p.readyTurn)||
-         p.readyTurn<=s.turn&&(!reservations.has(p.sourceId)||reservations.get(p.sourceId)!==p._reviewProof))
-        throw Error('有以前登记的原决定未能安全归入本案；未交旧队列代办。有授权者可在「政 → 裁判接管待办」处置。');
+      if(!Number.isSafeInteger(p.readyTurn))throw Error('以前接管的原复核日有异，未交旧队列代办');
+      if(p.readyTurn<=s.turn){
+        const proof=waitingProof(g,p.sourceId);
+        if(!proof||reservations.has(p.sourceId)&&reservations.get(p.sourceId)!==p._reviewProof)
+          throw Error('以前接管的原决定或执行凭据有异，未交旧队列代办');
+        due.set(p.sourceId,proof);
+      }
     }
-    return reservations;
+    return {reservations,due};
   }
+  function reserved(intake,g){return partition(intake,g).reservations;}
   function matches(intake,ctx,id,source,proof){
     const s=scope(intake,ctx),items=s&&s.selected.get(id);
     return items&&!s.collisions.has(id)&&open(s.docket.get(id))&&items.some(x=>x.source===source&&x.proof===proof);
@@ -326,9 +351,10 @@
         else if(face.length)notes.push('本面以实账为准：'+face.join('、'));
         if(s.collisions.has(a.matter))notes.push('同一标的有多件，待辨；不能直接落。');
         else for(const d of s.selected.get(a.matter)||[]){
-          const v=R.Pending.view(d.source);
+          const v=pendingView(docket,d.source);
           if(!v||v.proof!==d.proof){notes.push('原凭据已变，须复核。');continue;}
           const read=R.Writes.show(ctx,v.key);
+          if(!read)return reject('原凭据已变，须复核');
           notes.push(d.tool+'（source='+d.source+'）：'+read.text);
         }
         return {ok:true,text:notes.join('\n'),matters:[x.id]};
@@ -441,7 +467,7 @@
         proof.push([id,e.key,e.text]);
       }
       for(const [id,entries] of s.selected)for(const d of entries){
-        const v=R.Pending.view(d.source);
+        const v=pendingView(docket,d.source);
         if(v&&v.proof===d.proof){proof.push([id,d.source,v.signature]);continue;}
         const r=s.book&&receipt(s,id,d,s.book.of(id));
         if(!r)return '';
@@ -470,5 +496,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,trialSummary,publicFailuresStillMatch,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

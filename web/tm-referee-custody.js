@@ -11,7 +11,7 @@
   const actionIntent='接管案卷处置';
   const dispositionSignature=h=>sig({actorId:h.actorId,behaviorType:'referee_custody',intent:actionIntent,
     targetType:'referee_case',organizationId:h.organizationId,subjectId:h.original,decision:h.decision});
-  const labels={expired:'已过原复核期',changed:'当前凭据不足',unready:'未到原复核期',ready:'原案可复核'};
+  const labels={expired:'已过原复核日',changed:'当前凭据不足',unready:'未到原复核期',ready:'原案可复核'};
   function unique(rows,test){
     const q=arr(rows).filter(x=>obj(x)&&test(x));
     return q.length===1?q[0]:null;

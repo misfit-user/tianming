@@ -32,7 +32,7 @@ async function holdThenCancel(){
   assert.equal(JSON.stringify(g),beforeReminder,'reminder issues no ticket and touches no book');
   const all=R.Custody.list();
   assert.equal(all.length,1);
-  assert.match(all[0].reason,/过原复核期/);
+  assert.match(all[0].reason,/过原复核日/);
   assert.doesNotMatch(JSON.stringify(all),/甲州|州库|test:custody|经办/);
   assert.equal(R.Custody.apply({},'hold').ok,false);
   assert.equal(R.Custody.apply(all[0].token,'arbitrary').ok,false);

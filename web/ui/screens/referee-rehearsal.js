@@ -3,7 +3,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { juan } from '../kit/index.js';
 
-export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicRecord){
+export function openRehearsalTurn(game,refresh=()=>{},openPublicRecord){
   const port=game.refereeTrial;
   if(!port?.isWorld())return false;
   const prep=port.request();
@@ -27,7 +27,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   const reopen=()=>{
     if(invalidated||confirmed||confirm.closing)return;
     confirm.close('recheck');
-    openRehearsalTurn(game,refresh,openCustody,openPublicRecord);
+    openRehearsalTurn(game,refresh,openPublicRecord);
   };
   const body=h('div.referee-rehearsal',
     h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
@@ -38,13 +38,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     toPrepare.length?h('div.referee-draft-check',
       h('p','只列需要核对的入口，不展示内容，不替你提交或清稿。'),
       h('ul',toPrepare.map(k=>h('li',draftHelp[k]))),
-      h('button',{type:'button',onclick:reopen},'重新核对')):null,
-    prep.custodyReview===true?h('div',
-      h('p','有你可处置的到期原案暂不能复核。可先去「政 → 裁判接管待办」查看；这里不自动撤案或代办。'),
-      typeof openCustody==='function'?h('button',{type:'button',onclick:()=>{
-        if(invalidated||confirmed||confirm.closing)return;
-        confirm.close('custody');openCustody();
-      }},'查看接管待办'):null):null);
+      h('button',{type:'button',onclick:reopen},'重新核对')):null);
   let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,progressNote,waitingNote,findRecord,readCount,readPartial,renderLink,renderCount,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';

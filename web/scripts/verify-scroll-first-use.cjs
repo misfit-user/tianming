@@ -615,12 +615,90 @@ async function testExpandedManuscript(browser) {
     console.log('PASS 1060 桌面开场展笺：本篇与旧版对读、长稿选区、取消/继续/丢弃、原卷和未发国师委托保护、事务防竞态、撤销重做、输入法和保存重开');
   } finally {await context.close();}
 }
+async function testDocketSlip(browser) {
+  const context=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:1060,height:650},serviceWorkers:'block'});
+  await context.route('**/*',routeAsset);
+  const page=await context.newPage();page.setDefaultTimeout(14000);
+  page.on('pageerror',e=>faults.push(e.message));
+  const q=selector=>page.locator('#tm-scroll-editor #sheet').locator(selector);
+  const bind=(act,within)=>q(within+' [data-act="'+act+'"]');
+  const ready=()=>bind('new:desk','#bar').waitFor({timeout:60000});
+  const officialId='sc-tianqi7-1627', shortcut=q('#chapters .r43OriginAction'), caption=q('#chapters .r43SlipFace small');
+  const openFixture=(kind,id)=>page.evaluate(([kind,id])=>{
+    const app=TM_SCENARIO_EDITOR_RESET_APP, book=app.buildStarterScenario('imperial');
+    book.id=id; book.name='天启七年·九月（传入验收）'; book.opening='';book.openingText='';
+    app.openScrollDocument(book,{kind,key:id,label:book.name});
+  },[kind,id]);
+  const view=()=>page.evaluate(()=>{
+    const {scenario:s,documentOrigin:o,currentProjectId}=TM_SCENARIO_EDITOR_RESET_APP.state;
+    return {id:s.id,opening:s.opening,old:s.openingText,kind:o.kind,project:currentProjectId};
+  });
+  const screenshot=async name=>{
+    if(output)await page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
+  };
+  try {
+    await page.goto(url,{timeout:70000});await ready();
+    // 同名不能认作同源；导入的编号也不是「由游戏带入」的凭据。
+    for (const [kind,id] of [['runtime','fixture-other'],['import',officialId],['runtime',officialId]]) {
+      await openFixture(kind,id);
+      await page.waitForFunction(([kind,id])=>TM_SCENARIO_EDITOR_RESET_APP.state.documentOrigin.kind===kind &&
+        TM_SCENARIO_EDITOR_RESET_APP.state.scenario.id===id,[kind,id]);
+      assert.equal(await shortcut.count(),kind==='runtime'&&id===officialId?1:0);
+    }
+    await bind('writePage:2','#chapters').click();await page.evaluate(()=>document.fonts.ready);
+    assert.match(await caption.textContent(),/游戏传入副本/);
+    assert.equal(await shortcut.getAttribute('data-act'),'open:0');
+    assert(await caption.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'1060 宽的当前副本来源完整可见');
+    const work=q('#work textarea.r10Text');
+    const draft='本机修订暂存在游戏副本，不带去官方底稿。';
+    await work.fill(draft);
+    await bind('manuscriptCounsel','#work').click();
+    await bind('stageHandoff','#modal').click();
+    await page.waitForFunction(()=>!!TM_AuthoringAgentUI._ui._deskBrief);
+    const request=page.locator('#tm-aa-req'), brief=await request.inputValue();
+    assert.match(brief,/只读审阅本篇/);
+    const snapshot=await view();
+    assert.equal(snapshot.opening,draft);
+    await shortcut.click();
+    const replace=q('#modal.docketReplace');
+    await replace.waitFor();
+    assert.match(await replace.innerText(),/当前正文尚未确认入库/);
+    assert.match(await replace.innerText(),/未发送/);
+    await screenshot('12-另开底稿前核对');
+    await page.keyboard.press('Escape');
+    assert(await shortcut.evaluate(el=>el===el.getRootNode().activeElement),'焦点返回题签快捷入口');
+    assert.deepEqual(await view(),snapshot);
+    assert.equal(await work.inputValue(),draft);assert.equal(await request.inputValue(),brief);
+    assert.equal(await page.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief.binding.path),'opening');
+    await bind('save','#bar').click();
+    await page.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.workbenchRoot?.revision===1);
+    await page.locator('#tm-scroll-editor #sheet[aria-busy=true]').waitFor({state:'hidden'});
+    const saved=await view();assert(saved.project);assert.equal(saved.opening,draft);
+    await shortcut.click();
+    await q('#modal.docketReplace [data-act=discard]').click();
+    await page.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.documentOrigin.kind==='official'&&
+      TM_SCENARIO_EDITOR_RESET_APP.state.scenario.opening?.length>100);
+    await q('#modal[open]').waitFor({state:'hidden'});
+    assert.equal(await shortcut.count(),0);
+    assert.match(await caption.textContent(),/官方底稿副本/);
+    assert.notEqual((await view()).opening,draft);
+    assert.equal(await request.inputValue(),'','未发委托不迁移到另一份文档');
+    await bind('switch','#bar').click();
+    await q('#shelfList button.shelfRow').first().click();
+    await page.waitForFunction(id=>TM_SCENARIO_EDITOR_RESET_APP.state.currentProjectId===id,saved.project);
+    await q('#modal[open]').waitFor({state:'hidden'});
+    assert.deepEqual(await view(),saved,'回到原存卷仍是此前写好的副本而非官稿');
+    assert(await shortcut.isVisible());
+    console.log('PASS 案卷题签严格认来源；另开官方底稿可取消，国师未发委托不丢不串；确认后读取全卷，既有存卷未改');
+  } finally {await context.close();}
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});
   try{
     await test(browser);
     await testFolio(browser);
     await testExpandedManuscript(browser);
+    await testDocketSlip(browser);
     assert.deepEqual(faults,[]);
     console.log('PASS 无脚本错误、无模型请求。已有未跟踪的字体路径：', [...oldFonts]);
   }finally{await browser.close();}

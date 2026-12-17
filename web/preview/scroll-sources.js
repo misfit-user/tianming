@@ -100,5 +100,6 @@
   global.TM = global.TM || {};
   global.TM.ScrollSources = {withSource,all,has:key=>Object.hasOwn(sources,key),
     builtInId:id=>!!id&&Object.values(sources).some(row=>row[0]===id),
+    officialKey:id=>typeof id==='string'&&Object.keys(sources).find(key=>sources[key][0]===id)||'',
     provenance:(key,field)=>keys.get(key)?.has(field)};
 })(window);

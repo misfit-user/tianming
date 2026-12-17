@@ -788,7 +788,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-write-desk-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-docket-slip-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -882,6 +882,26 @@
   }
   document.addEventListener('tm-aa-worksession-state',syncDocketPending);
   host.addEventListener('input',e=>{if(agentDesk.inside(e))syncDocketPending();});
+  function docketSlip() {
+    const source=state.documentOrigin, kind=source?.kind || '';
+    const styled=state.currentProjectId?'stored':kind;
+    const seal={stored:'藏',official:'官',runtime:'传',new:'新',import:'录'}[styled]||'卷';
+    const label=state.currentProjectId&&kind==='runtime'?'存卷 · 游戏副本':
+      !state.currentProjectId&&kind==='official'?'官方底稿副本':
+      !state.currentProjectId&&kind==='runtime'?'游戏传入副本':origin();
+    // 只认由游戏传来的正式场景编号和内置清单，不猜剧本的同名、朝代或文本。
+    // 切换仍走原 open 命令；未发委托、正文草稿、读取失败和取消都由原流程保护。
+    const key=kind==='runtime' && source.key===sc().id && window.TM.ScrollSources?.officialKey?.(source.key);
+    const index=key ? app.officialScenarios.findIndex(book=>book.id===key) : -1;
+    const available=index>=0;
+    const title=docketTitle();
+    return '<section class="r43DocketSlip" aria-label="案卷题签">'+
+      btn('switch','<i class="r43Seal" aria-hidden="true">'+seal+'</i><span>'+E(title)+'</span><small>当前 · '+E(label)+'</small>',
+        '','r10CurrentBook r43SlipFace','aria-haspopup="dialog" title="'+E('《'+title+'》 · 切换、新建或导入')+'"')+
+      (available ? '<div class="r43SlipOrigin"><small>另开一份</small>'+
+        btn('open:'+index,'打开官方底稿','right','r43OriginAction','title="'+E('从原始全卷另开《'+app.officialScenarios[index].title.replace('（官方）','')+'》，不会覆盖当前副本')+'"')+'</div>' : '')+
+      '</section>';
+  }
   function renderNav() {
     const text=writingSpec()?.[0];
     const prior=$('.r10NavScroll');if(prior&&!navTucked)navScrollTop=prior.scrollTop;
@@ -896,8 +916,7 @@
     const include=(indices)=>indices.map(i=>nav('ch:'+i,dict[i][0],dict[i][2],m===i)).join('');
     $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>本卷目录</strong>'+
       btn('navToggle','','side','r10NavFold','aria-controls="chapters" aria-expanded="true" aria-label="收起卷目" title="收起卷目"')+'</div>'+
-      '<div class="r10NavScroll">'+btn('switch','<span>'+E(shortName(sc()))+'</span><small>'+E(origin())+'</small>','down','r10CurrentBook',
-        'aria-haspopup="dialog" title="切换、新建或导入剧本"')+
+      '<div class="r10NavScroll">'+docketSlip()+
       navGroup('writing','剧本文字','scroll',writePages.map(([key,label],i)=>nav('writePage:'+i,label,'scroll',key===text)).join('')+
         nav('folioEdit:0','卷首资料','book',m===0&&!text))+
       navGroup('records','设定与档案','book',include([1,2,3,4]))+

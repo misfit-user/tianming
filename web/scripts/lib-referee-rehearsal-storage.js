@@ -94,8 +94,8 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
    const workload=scripted(c,at);
    return async(conv,opts)=>{
      fixtureRequests++;
-     if(replyHook)await replyHook(conv,opts,fixtureRequests);
-     return workload.judge(conv,opts);
+     const alternate=replyHook&&await replyHook(conv,opts,fixtureRequests);
+     return alternate||workload.judge(conv,opts);
    };
  })).ok,true);
  const grant=await B.begin(sid);
@@ -834,4 +834,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={enter,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};

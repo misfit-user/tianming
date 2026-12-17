@@ -260,6 +260,7 @@
     if(summary.unresolved.length)
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
+    for(const [id,proof] of summary.budgetWaiting)unresolvedOriginals.set(id,proof);
     Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');

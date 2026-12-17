@@ -125,6 +125,14 @@
     var rows=entries.map(function(e,i){var n=i===entries.length-1?left:Math.min(left,round(amount*(total>0?weights[i]/total:1/entries.length)));if(!credit)n=Math.min(n,Math.max(0,resource(e,k).available||0));left=round(left-n);return {entry:e,amount:n};});
     if(left>0&&!credit)rows.forEach(function(r){var extra=Math.min(left,Math.max(0,resource(r.entry,k).available-r.amount));r.amount=round(r.amount+extra);left=round(left-extra);});return rows;
   }
+  // The gameplay writer supplies its live proof for a single synchronous
+  // settlement. The editor and ordinary fiscal calls need no referee module.
+  var verifyBudget=null;
+  function withBudgetRuling(verify,settle){
+    if(verifyBudget||typeof verify!=='function'||typeof settle!=='function')return null;
+    verifyBudget=verify;
+    try{return settle();}finally{verifyBudget=null;}
+  }
   function transact(o){
     o=o||{};var G=game(o),from=o.from||o.ref,to=o.to||null,amounts={},bad=null;
     if(!o.amounts||typeof o.amounts!=='object')return {ok:false,reason:'amounts-required'};
@@ -133,6 +141,15 @@
     if(bad)return {ok:false,reason:bad};
     var src=expand(G,from),dst=to?expand(G,to):{entries:[],missing:[]};
     if(src.missing.length||dst.missing.length)return {ok:false,reason:'account-missing',missing:src.missing.concat(dst.missing)};
+    var basis=o.refereeBudgetDecision, budget=basis&&verifyBudget&&verifyBudget(basis,G);
+    if(basis){
+      var single=src.entries[0], target=dst.entries[0], live=single&&resource(single,'money');
+      if(!budget||o.opening||!o.enforceQuota||o.allowPartial||o.transactionId!==budget.actionId+':execute'||
+        from!==basis.fromAccount||to!==basis.toAccount||src.entries.length!==1||dst.entries.length!==1||
+        single.kind!=='region'||target.kind!=='region'||single.definition.factionId!==basis.organizationId||
+        target.definition.factionId!==basis.organizationId||budget.approved!==amounts.money||amounts.grain||amounts.cloth||
+        live.quota!==budget.quota||live.used!==budget.usedBefore)return {ok:false,reason:'referee_budget_evidence_changed'};
+    }
     var overlap=dst.entries.some(function(d){return src.entries.some(function(s){return d.key===s.key;});});
     if(overlap)return {ok:false,reason:'source-destination-overlap'};
     var signature=JSON.stringify({from:src.entries.map(function(e){return e.key;}).sort(),to:dst.entries.map(function(e){return e.key;}).sort(),amounts:amounts});
@@ -148,7 +165,7 @@
       if(src.entries.concat(dst.entries).some(function(e){return !resource(e,k).known;})){bad='balance-unknown:'+k;return;}
       var have=src.entries.reduce(function(n,e){return n+Math.max(0,resource(e,k).available||0);},0);
       if(have<amounts[k]&&!o.allowPartial){bad='insufficient-resources:'+k;return;}
-      if(o.enforceQuota && src.entries.some(function(e){var r=resource(e,k);return r.quota==null?!o.allowUnbudgetedInternalTransfer:r.used==null||amounts[k]>Math.max(0,r.quota-r.used);})){bad='quota-unavailable:'+k;return;}
+      if(o.enforceQuota && !(budget?.kind==='force'&&k==='money') && src.entries.some(function(e){var r=resource(e,k);return r.quota==null?!o.allowUnbudgetedInternalTransfer:r.used==null||amounts[k]>Math.max(0,r.quota-r.used);})){bad='quota-unavailable:'+k;return;}
       paid[k]=round(Math.min(have,amounts[k]));shortfall[k]=round(amounts[k]-paid[k]);
       distribute(paid[k],src.entries,k,false).forEach(function(r){if(r.amount)debits.push({entry:r.entry,resource:k,amount:r.amount});});
       if(to)distribute(paid[k],dst.entries,k,true).forEach(function(r){if(r.amount)credits.push({entry:r.entry,resource:k,amount:r.amount});});
@@ -167,6 +184,12 @@
       credits.forEach(function(r){var b=ensureKnownBox(r.entry,r.resource);b.stock=round(b.stock+r.amount);b.available=round(b.available+r.amount);if(!o.opening){b.thisTurnIn=round((number(b.thisTurnIn)||0)+r.amount);var source=sourceTag;b.sources[source]=round((number(b.sources[source])||0)+r.amount);if(global.FiscalStatement)global.FiscalStatement.recordFlow(b,r.entry.definition.scope==='palace'?'internal':'central','in',source,id,reason,r.amount);}sync(r.entry);});
       var result={ok:true,transactionId:id,paid:paid,shortfall:shortfall,debits:debits.map(function(r){return {accountId:r.entry.id,physicalKey:r.entry.key,resource:r.resource,amount:r.amount};}),credits:credits.map(function(r){return {accountId:r.entry.id,physicalKey:r.entry.key,resource:r.resource,amount:r.amount};})};
       if(!G._publicTreasuryTransfers)G._publicTreasuryTransfers=[]; // arch-ok public treasury transaction entry owns its receipt history
+      if(budget){
+        var after=resource(src.entries[0],'money');
+        if(paid.money!==budget.approved||after.quota!==budget.quota||after.used!==budget.usedAfter)
+          throw Error('referee_budget_postcondition');
+        result.refereeBudget=budget;
+      }
       var receipt={id:id,turn:G.turn||0,opening:!!o.opening,reason:reason,signature:signature,result:clone(result)};
       G._publicTreasuryTransfers.push(receipt);
       if(o.opening){
@@ -357,5 +380,5 @@
       G._privateRecoveryReceipts.push({id:o.id,signature:signature,result:clone(result)});return result;
     }catch(e){restore(ch.resources,saved);affected.forEach(function(x){restore(account(x.entry),x.before);if(x.fiscal)restore(x.entry.target.fiscal,x.fiscal);});return {ok:false,reason:'recovery-rolled-back',error:e.message};}
   }
-  TM.PublicTreasury={isDeclared:declared,unboundPosition:unboundPosition,initialize:initialize,getAccountView:getAccountView,distinctPhysicalPair:distinctPhysicalPair,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,transfer:transact,spend:transact,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
+  TM.PublicTreasury={isDeclared:declared,unboundPosition:unboundPosition,initialize:initialize,getAccountView:getAccountView,distinctPhysicalPair:distinctPhysicalPair,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,transfer:transact,spend:transact,withBudgetRuling:withBudgetRuling,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
 })(typeof window!=='undefined'?window:globalThis);

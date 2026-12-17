@@ -1405,12 +1405,13 @@ function _npcTransferPublic(npc, d) {
   } else {
     var effectiveAmounts = d.amounts;
   }
+  var budget=TM.PoliticalActions?.treasuryRuling?.(d,GM);
   var keys=Object.keys(effectiveAmounts);
-  if (keys.some(function(k){var r=src.resources[k],n=Number(effectiveAmounts[k]);return !r||!Number.isFinite(n)||n<0||r.available==null||n>r.available||r.quota!=null && n>Math.max(0,r.quota-(r.used||0));})) return _npcResult('blocked','insufficient_resources_or_quota');
+  if (keys.some(function(k){var r=src.resources[k],n=Number(effectiveAmounts[k]);return !r||!Number.isFinite(n)||n<0||r.available==null||n>r.available||r.quota!=null && n>Math.max(0,r.quota-(r.used||0))&&!(budget?.kind==='force'&&k==='money');})) return _npcResult('blocked','insufficient_resources_or_quota');
   var scope=auth.pos&&auth.pos.authorityScope||auth.nativeAuthority&&auth.nativeAuthority.authorityScope||{};
   if(Array.isArray(scope.accountRefs)&&scope.accountRefs.indexOf(dst.id)<0)return _npcResult('blocked','destination_scope_denied');
   if (src.factionId && dst.factionId && src.factionId!==dst.factionId && (!scope.accountRefs || scope.accountRefs.indexOf(dst.id)<0)) return _npcResult('blocked','destination_scope_denied');
-  var r=service.transfer({game:GM,from:d.fromAccount,to:d.toAccount,amounts:effectiveAmounts,reason:d.purpose,enforceQuota:true,allowPartial:d.allowPartial===true,allowUnbudgetedInternalTransfer:binding.allowUnbudgetedInternalTransfer===true&&src.factionId===dst.factionId&&!!src.factionId,transactionId:d.actionId+':'+(d.phase||'execute')});
+  var r=service.transfer({game:GM,from:d.fromAccount,to:d.toAccount,amounts:effectiveAmounts,reason:d.purpose,enforceQuota:true,refereeBudgetDecision:budget?d:undefined,allowPartial:d.allowPartial===true,allowUnbudgetedInternalTransfer:binding.allowUnbudgetedInternalTransfer===true&&src.factionId===dst.factionId&&!!src.factionId,transactionId:d.actionId+':'+(d.phase||'execute')});
   if (!r || !r.ok) return _npcResult('blocked',r&&r.reason||'public_transfer_failed');
   if(d.obligationId)TM.FactionDiplomacy.fulfillResourceObligation(d,{kind:'public_transfer',id:r.transactionId});
   var paid=r.paid||{}, requested=d.amounts||{}, partial=Object.keys(requested).some(function(k){return Number(paid[k]||0)<Number(requested[k]||0);});

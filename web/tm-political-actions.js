@@ -312,8 +312,26 @@
     var ctx=org&&bind(org,p.actorId,{sourceId:p.sourceId,actingPositionId:p.actingPositionId,source:'simulation-boundary'});
     if(!ctx)return result('blocked','pending_authority_changed');
     hearings.set(ctx,review);
-    try{return submit(org,p.decision.actions[0],{binding:ctx,index:0});}
-    finally{hearings.delete(ctx);}
+    var operation=p.decision.actions[0];
+    if(review.budget)operation=Object.assign({},operation,{amounts:{money:review.budget.approved}});
+    try{
+      if(review.budget)return TM.PublicTreasury?.withBudgetRuling?.(treasuryRuling,function(){
+        return submit(org,operation,{binding:ctx,index:0});
+      })||result('blocked','referee_budget_writer_unavailable');
+      return submit(org,operation,{binding:ctx,index:0});
+    }finally{hearings.delete(ctx);}
+  }
+  // This is a one-action gameplay exception, bound to the original live ticket
+  // and passed through the ordinary NPC handler. A JSON flag is never a ruling.
+  function treasuryRuling(d,g){
+    var review=d&&hearings.get(d),p=review&&review.packet,a=p&&p.decision.actions[0];
+    var q=review&&review.budget,verified=q&&TM.Referee.Pending.budgetReview(g,p);
+    if(!verified||verified.ruling!==q||g!==G()||p.status!=='waiting'||d.actionId!==review.id||
+       d.behaviorType!=='office_duty'||d.step!=='transfer'||d.actorId!==p.actorId||
+       d.organizationId!==p.organizationId||d.actingPositionId!==p.actingPositionId||d.allowPartial||a.type!=='fiscal_policy'||
+       d.fromAccount!==a.fromAccount||d.toAccount!==a.toAccount||
+       !d.amounts||Object.keys(d.amounts).length!==1||d.amounts.money!==q.approved)return null;
+    return Object.assign({actionId:review.id},q);
   }
   function onReceipt(d,r,g){
     var review=hearings.get(d);
@@ -472,5 +490,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,treasuryRuling:treasuryRuling,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

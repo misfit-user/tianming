@@ -229,6 +229,7 @@
     const table=st?.refereeDispositions;
     if(!p||p.status!=='waiting'||!TM.PoliticalActions.hasRefereeCustody(p)||p.worldId!==(g._campaignId||g.sid)||
        !R.Pending.originWitness(p)||!R.Pending.neverExecuted(g,p)||
+       Object.prototype.hasOwnProperty.call(p,'_refereeBudgetReview')&&!R.Pending.budgetReview(g,p)||
        table!=null&&(typeof table!=='object'||Array.isArray(table)))return null;
     const disposed=Object.prototype.hasOwnProperty.call(table||{},source);
     if(disposed&&R.Custody?.stored(g,p)?.decision!=='resume')return null;
@@ -291,18 +292,28 @@
       return null;
     return r;
   }
+  function pendingBudget(s,item){
+    const decisions=s.selected.get(item.id);
+    if(item.status!=='deferred'||decisions?.length!==1||s.collisions.has(item.id)||s.book.of(item.id).length)return null;
+    const d=decisions[0],v=d.tool==='transferPublic'&&pendingView(s.docket,d.source);
+    if(!v||v.proof!==d.proof||!v.budget&&!v.review?.ruling)return null;
+    const proof=waitingProof(s.g,d.source);
+    return proof?[d.source,proof]:null;
+  }
   function facetProof(s,item){
     if(!s.trial||item.kind!=='facet')return [];
     const expected=item.keys.includes('facet:2')?'transferPublic':item.keys.includes('facet:4')?'fillVacancy':'';
     if(!expected)return [];
     const proof=[];
+    let waitingBudget=false;
     for(const [id,items] of s.selected)for(const d of items){
       if(d.tool!==expected)continue;
       const entry=s.book&&receipt(s,id,d,s.book.of(id)), p=s.docket.get(id);
+      if(p&&pendingBudget(s,p)){waitingBudget=true;continue;}
       if(!entry||!p||p.status!=='closed'&&!wordingRejected(s,p))return null;
       proof.push(entry.receipt);
     }
-    return proof.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
+    return waitingBudget&&!proof.length?null:proof.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
   }
   function check(intake,ctx,item,done,rows){
     const s=scope(intake,ctx);
@@ -314,7 +325,7 @@
       if(s.gaps.some(x=>x.matter===item.id))return '存在未落缺口，须留案复核';
       if(item.kind!=='facet')return '此类只供调卷，不得当作已办；请留案';
       const face=facetProof(s,item);
-      if(!face)return '此面有登记原决定尚未结，先办理并结实账';
+      if(!face)return '此面尚有未核原案；可核则按实账结，暂不能核则留面，不作无事';
       if(face.length)return done.account==='本面以实账为准：'+face.join('、')?'':'本面有已办原账，用「本面以实账为准：'+face.join('、')+'」核面';
       return /^本期无事[，：；](?:因|据|缘由[：:]?).{4,180}$/u.test(done.account)?'':'本面若无事，按「本期无事，因……」说明依据；有事请留案';
     }
@@ -347,7 +358,7 @@
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
         const face=facetProof(s,x);
-        if(!face)notes.push('此面有登记决定须先办理并结实账。');
+        if(!face)notes.push('此面尚有未核原案；可核则按实账结，暂不能核则留面。');
         else if(face.length)notes.push('本面以实账为准：'+face.join('、'));
         if(s.collisions.has(a.matter))notes.push('同一标的有多件，待辨；不能直接落。');
         else for(const d of s.selected.get(a.matter)||[]){
@@ -403,7 +414,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], publicFailures=[], unresolved=[], items=s.docket.items();
+    const rows=[], visible=[], publicFailures=[], unresolved=[], budgetWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -425,6 +436,8 @@
       }
       // Model prose may fail even when the original writer proved its actual
       // effect. Use only that proved effect, not the rejected wording.
+      const awaiting=pendingBudget(s,item);
+      if(awaiting){budgetWaiting.push(awaiting);continue;}
       if(decisions.length!==1||item.status!=='closed'&&!wordingRejected(s,item))
         throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
       const x=decisions[0],r=receipt(s,item.id,x,s.book.of(item.id));
@@ -440,7 +453,7 @@
       }
     }
     if(s.book.list().length!==rows.length)throw Error('有已落实账未正式结案');
-    return {rows,visible,publicFailures,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    return {rows,visible,publicFailures,budgetWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);

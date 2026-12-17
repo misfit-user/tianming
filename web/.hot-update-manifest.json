@@ -5726,8 +5726,8 @@
     },
     {
       "path": "tm-npc-decision.js",
-      "sha256": "a3f715abd9da366713cb5e40db4c7e8c48742b970d9d4f9bc56fd5899104d8c8",
-      "size": 81567
+      "sha256": "bd5df385ca9502a41444bd2c370bb7548f7303864dc352d4e55eae64ae762a65",
+      "size": 81706
     },
     {
       "path": "tm-npc-engine.js",
@@ -5976,8 +5976,8 @@
     },
     {
       "path": "tm-political-actions.js",
-      "sha256": "abda6362416aa080d09c0c2a0392c24bb3b5449ccd86e8d37dd3937933854395",
-      "size": 48605
+      "sha256": "944f8bfb7f9a2932e0d57ee86acbe733394b776c4c42c0b4120294eb36388ca7",
+      "size": 49876
     },
     {
       "path": "tm-post-turn-jobs.js",
@@ -6011,8 +6011,8 @@
     },
     {
       "path": "tm-public-treasury.js",
-      "sha256": "889a709fd0f5bf2acbff482587e99d037c29a24bfb89afc3be372f6874bf69f2",
-      "size": 47195
+      "sha256": "0621acb650eed33d659776448bbe7d81b42ce09adcee14378bfe8255196394cc",
+      "size": 48711
     },
     {
       "path": "tm-qiju-ledger.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "47fbafb6ae79e66f8c38f976ef661b37d61d6c2cd982c0bfef1b64794a14b3ea",
-      "size": 29584
+      "sha256": "1dca4a260bfdd026df807afdb298f9e372c671e841b7b6bcc54e1d18be779294",
+      "size": 30450
     },
     {
       "path": "tm-referee-journal.js",
@@ -6066,8 +6066,8 @@
     },
     {
       "path": "tm-referee-pending.js",
-      "sha256": "760fb25c0aadced3dd2f7aff9d8ffb9fcc6a4ce32289e3cc18a856783bfc7903",
-      "size": 31893
+      "sha256": "81961a5e3fba64fdee2f3e744d65b18753ba1299fa83a8a4a19512ccbb1a6361",
+      "size": 37538
     },
     {
       "path": "tm-referee-rehearsal-storage.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "de9a85fa32422cc253e4f161718fb6930485e0462019879849e6bdef09b6a9ce",
-      "size": 20331
+      "sha256": "462c22e4c6daa1869dab0ab60e02aa9bebce837b0ff1e7150e9bbb969ede64a6",
+      "size": 20416
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "04d7391adf69a2ef69ee81b76966cda8109be8c62879d8f10d21866afd285816",
+      "sha256": "af1cbc75b846e210c34c51b3dfc158176f26a5526b568d972d5640d9329991b9",
       "size": 180100
     },
     {

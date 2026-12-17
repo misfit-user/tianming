@@ -112,23 +112,30 @@
         !sameAmount(b.stock,money.stock)||!sameAmount(m.stock,b.stock)||!sameAmount(m.available,money.available))return null;
     return {def,id,ref,d,m,book,path};
   }
-  function transfer(g,p,f,a,auth){
+  function transfer(g,p,f,a,auth,pilot,review){
     if(!only(a,['type','fromAccount','toAccount','amounts','purpose','actingPositionId'])||
         !line(a.fromAccount)||!line(a.toAccount)||a.fromAccount===a.toAccount||!line(a.purpose,120)||
         !only(a.amounts,['money'])||!Number.isSafeInteger(a.amounts.money)||a.amounts.money<1)return null;
-    const n=a.amounts.money,x=account(g,f,a.fromAccount),y=account(g,f,a.toAccount);
+    const original=a.amounts.money,ruling=review?.ruling,n=ruling?.approved??original;
+    const x=account(g,f,a.fromAccount),y=account(g,f,a.toAccount);
     const b=auth.pos.treasuryBinding,scope=auth.pos.authorityScope||{},raw=x&&x.book.money;
     if(!x||!y||x.id===y.id||x.book===y.book||x.book.money===y.book.money||
         !b||b.role!=='custodian'||!listOf(b.accountRefs||[b.accountRef],x.ref)||
         !listOf(scope.accountRefs,y.ref)||n>raw.available||y.book.money.stock+n>Number.MAX_SAFE_INTEGER||
-        (raw.quota==null?b.allowUnbudgetedInternalTransfer!==true:
-          raw.used==null||n>Math.max(0,raw.quota-raw.used)))return null;
+        (raw.quota==null?b.allowUnbudgetedInternalTransfer!==true:!num(raw.used)))return null;
+    const remaining=raw.quota==null?null:Math.max(0,raw.quota-raw.used);
+    const budget=remaining!=null&&original>remaining?{original,quota:raw.quota,used:raw.used,remaining}:null;
+    if(budget&&!pilot&&!ruling)return null;
+    const budgetReady=!!ruling&&ruling.quota===raw.quota&&ruling.usedBefore===raw.used;
     const rest=signature([nonSilver(x.d),nonSilver(y.d)]);
     const sourceAvailable=raw.available,destAvailable=y.book.money.available;
     const after=[round(raw.stock-n),round(y.book.money.stock+n)],before=[x.m.stock,y.m.stock];
     const label=f.name+'公库 '+x.ref+' → '+y.ref+' 银'+n;
     return {
-      text:label+'；原存 '+before.join('、')+'；可用 '+x.m.available,
+      text:label+'；原存 '+before.join('、')+'；可用 '+x.m.available+
+        (budget?'；当期额度余 '+remaining+'，原笔银 '+original:'')+
+        (ruling?'；已明示'+(ruling.kind==='force'?'强准':'改判')+'银 '+ruling.approved+(budgetReady?'':'，现行额度凭据有变'):''),
+      budget,review,budgetReady,
       summary:label+'，实存 '+before[0]+'→'+after[0]+'、'+before[1]+'→'+after[1],
       keys:['store:'+x.ref,'store:'+y.ref],scope:[x.def,y.def,x.path,y.path],fact:[x.m,y.m],stocks:after,
       confirm(r,op){
@@ -138,6 +145,8 @@
         return op.kind==='public_transfer'&&op.id===r.actionId+':execute'&&t&&t.turn===g.turn&&!t.opening&&
           z&&z.ok&&z.transactionId===op.id&&equal(r.transfer,z)&&z.paid.money===n&&!z.shortfall.money&&
           z.debits.length===1&&z.credits.length===1&&z.debits[0].accountId===x.ref&&z.credits[0].accountId===y.ref&&
+          (ruling?equal(z.refereeBudget,budgetActual(p,ruling))&&xx?.book.money.used===ruling.usedAfter&&xx?.book.money.quota===ruling.quota:
+            z.refereeBudget===undefined)&&
           xx&&yy&&xx.m.stock===after[0]&&yy.m.stock===after[1]&&
           xx.m.available===round(sourceAvailable-n)&&yy.m.available===round(destAvailable+n)&&
           signature([nonSilver(xx.d),nonSilver(yy.d)])===rest;
@@ -180,6 +189,35 @@
       }
     };
   }
+  // One gameplay rule only: the nominated local treasury's numerical limit.
+  const budgetKey='same-side-public-quota/1', num=n=>Number.isFinite(n)&&n>=0;
+  function budgetReview(g,p){
+    const b=p._refereeBudgetReview,a=p.decision?.actions?.[0],q=b?.ruling, origin=originWitness(p);
+    if(!only(b,['schema','actionId','origin','warnedTurn','ruling'])||b.schema!==budgetKey||
+        b.actionId!==p.sourceId+':0'||!origin||b.origin!==origin||a?.type!=='fiscal_policy'||
+        !Number.isSafeInteger(b.warnedTurn)||b.warnedTurn<p.readyTurn||b.warnedTurn>g.turn)return null;
+    if(q===null)return b;
+    if(!only(q,['kind','approved','original','reason','turn','quota','usedBefore','usedAfter'])||
+        !['force','amend'].includes(q.kind)||q.original!==a.amounts?.money||
+        !Number.isSafeInteger(q.approved)||q.approved<1||!line(q.reason,120)||
+        !Number.isSafeInteger(q.turn)||q.turn<b.warnedTurn||q.turn>g.turn||
+        !num(q.quota)||!num(q.usedBefore)||!num(q.usedAfter)||q.usedAfter<=q.usedBefore||
+        q.usedAfter>Number.MAX_SAFE_INTEGER||q.usedAfter!==round(q.usedBefore+q.approved)||
+        q.original<=Math.max(0,q.quota-q.usedBefore)||
+        (q.kind==='force'?q.approved!==q.original:q.approved>=q.original||q.approved>Math.max(0,q.quota-q.usedBefore)))return null;
+    return b;
+  }
+  function budgetActual(p,ruling){return ruling?{actionId:p.sourceId+':0',...ruling}:null;}
+  function rulingFrom(v,input,g){
+    const {budgetDecision:kind,budgetReason:reason,budgetAmount}=input,c=v.budget;
+    if(!c||!['force','amend'].includes(kind)||!line(reason,120))return null;
+    const approved=kind==='force'?c.original:budgetAmount;
+    if(!Number.isSafeInteger(approved)||round(c.used+approved)<=c.used||c.used+approved>Number.MAX_SAFE_INTEGER)return null;
+    if(kind==='force'&&own(input,'budgetAmount')||kind==='amend'&&
+       (!Number.isSafeInteger(approved)||approved<1||approved>c.remaining))return null;
+    return {kind,approved,original:c.original,reason,turn:g.turn,quota:c.quota,usedBefore:c.used,usedAfter:round(c.used+approved)};
+  }
+  const budgetArgs=['matter','source','budgetDecision','budgetReason','budgetAmount'];
   const tools={fiscal_policy:'transferPublic',office_change:'fillVacancy'};
   function issuer(g,p,a){
     const actor=person(g,p.actorId),f=one(g.facs,x=>x.id===p.organizationId);
@@ -317,7 +355,7 @@
     if(!st||st.version!==2||!obj(st.receipts)||!obj(st.schedule)||
         (p&&p._refereeCustody===trialOwner&&st.refereeDispositions!=null&&!obj(st.refereeDispositions))||
         !obj(p)||!only(p,['sourceId','actorId','organizationId','actingPositionId','authorityRef','knownProposals',
-                          'turn','readyTurn','status','decision','worldId','_reviewProof','_refereeCustody','_refereeOrigin'])||
+                          'turn','readyTurn','status','decision','worldId','_reviewProof','_refereeCustody','_refereeOrigin','_refereeBudgetReview'])||
         own(p,'_refereeCustody')&&p._refereeCustody!==trialOwner||
         !/^[A-Za-z0-9_.:/-]{1,180}$/.test(p.sourceId)||!line(p.sourceId,180)||/^(npcact|npccard|political-plan):/.test(p.sourceId)||
         one(st.politicalPending,x=>x.sourceId===p.sourceId)!==p||p.status!==(parked?'referee_held':'waiting')||p.authorityRef||
@@ -331,6 +369,8 @@
       if(p._refereeCustody!==trialOwner||!originWitness(p)||own(st.refereeDispositions||{},p.sourceId))return null;
     }else if(g.turn!==(register?p.turn:p.readyTurn))return null;
     const d=p.decision,id=p.sourceId+':0';
+    const hasBudget=own(p,'_refereeBudgetReview'),review=hasBudget?budgetReview(g,p):null;
+    if(hasBudget&&(!review||revisit!==true||p._refereeCustody!==trialOwner))return null;
     if(!only(d,['actions','rationale','office','memorials','edict','chaoyi','proposals','proposalResponses'])||
         !Array.isArray(d.actions)||d.actions.length!==1||d.edict!==null||d.chaoyi!==null||
         !['memorials','office','proposals','proposalResponses'].every(k=>!own(d,k)||Array.isArray(d[k])&&!d[k].length)||
@@ -342,10 +382,11 @@
     const a=d.actions[0],idCard=issuer(g,p,a);
     if(!idCard)return null;
     const {actor,f,money,auth}=idCard;
-    const v=money?transfer(g,p,f,a,auth):appointment(g,p,f,a,auth);
+    const pilot=money&&revisit===true&&p._refereeCustody===trialOwner&&!!originWitness(p)&&!own(st.refereeDispositions||{},p.sourceId);
+    const v=money?transfer(g,p,f,a,auth,pilot,review):appointment(g,p,f,a,auth);
     if(!v)return null;
     // 登记的原决定、世界、经办人及职权、实体对象不可换。钱余可变，须在动笔前重新调卷。
-    const { _reviewProof, ...record }=p;
+    const { _reviewProof, _refereeBudgetReview, ...record }=p;
     if(parked) record.status='waiting'; // Compare the exact original, not a new signature or deadline.
     const proof=signature([1,record,...idCard.proof,v.scope]);
     if(!register&&_reviewProof!==proof)return null;
@@ -425,22 +466,45 @@
     return {
       name:tool,field:'politicalPending',description:label+'：只认本案原决定编号，不能另选当事人或金额。',
       parameters:{type:'object',required:['matter','source'],additionalProperties:false,
-        properties:{matter:{type:'string'},source:{type:'string'}}},
+        properties:{matter:{type:'string'},source:{type:'string'},...(tool==='transferPublic'?{
+          budgetDecision:{type:'string',enum:['force','amend'],description:'额度规则提醒后，明示强准原额或改判额度内小额'},
+          budgetReason:{type:'string',description:'明示裁定的游戏内缘由，1 到 120 字'},
+          budgetAmount:{type:'integer',description:'只在改判时给额度内实付额；强准一律照原额'}
+        }:{})}},
       look(input,kit,how){
-        const v=only(input,['matter','source'])&&R.Intake.pendingView(how.ctx.docket,input.source);
+        const fields=tool==='transferPublic'?budgetArgs:['matter','source'];
+        const v=only(input,fields)&&R.Intake.pendingView(how.ctx.docket,input.source);
         if(!v||v.tool!==tool||!R.Intake.matches(intake,how.ctx,input.matter,input.source,v.proof))
           return {stop:{ok:false,reason:'非本案已登记且到期的唯一决定、原凭据过期或已处理'}};
         return {keys:[v.key],v};
       },
       run(input,kit,how){
-        const v=how.look.v, ctx=how.ctx, g=global.GM;
-        const packet=one(g._npcActionState.politicalPending,p=>p.sourceId===input.source);
-        const ticket={},id=v.id;
+        let v=how.look.v;
+        const ctx=how.ctx,g=global.GM,packet=one(g._npcActionState.politicalPending,p=>p.sourceId===input.source);
+        const ticket={},id=v.id, explicit=budgetArgs.slice(2).some(k=>own(input,k));
         if(!packet||!/^r[1-9]\d{0,9}$/.test(ctx.receiptId))return {ok:false,reason:'缺少有效凭据'};
-        tickets.set(ticket,{id,packet,matter:input.matter,receipt:ctx.receiptId,confirm(world,r){
+        let review=v.review;
+        if(v.budget||review?.ruling){
+          if(!review){
+            packet._refereeBudgetReview={schema:budgetKey,actionId:id,origin:originWitness(packet),warnedTurn:g.turn,ruling:null};
+            return {ok:false,reason:'额度规则提醒：原付额超过当期额度；可明示强准原额，或改判额度内的数额。'};
+          }
+          if(!review.ruling){
+            if(!explicit)return {ok:false,reason:'原案待裁定，未支付'};
+            const ruling=rulingFrom(v,input,g);
+            if(!ruling)return {ok:false,reason:'未形成明确的强准或改判，未支付'};
+            review={...review,ruling};
+            packet._refereeBudgetReview=review;
+            v=R.Intake.pendingView(ctx.docket,input.source);
+          }else if(explicit&&(input.budgetDecision!==review.ruling.kind||input.budgetReason!==review.ruling.reason||
+              (input.budgetDecision==='amend'?input.budgetAmount!==review.ruling.approved:own(input,'budgetAmount'))))
+            return {ok:false,reason:'已有明确原裁定，不改已定参数；未再次支付'};
+          if(!v?.budgetReady)return {ok:false,reason:'裁定保留，当前账据与审批时已不同，未支付'};
+        }else if(explicit)return {ok:false,reason:'本案没有这类额度争议，不改原定付额'};
+        tickets.set(ticket,{id,packet,matter:input.matter,receipt:ctx.receiptId,budget:review?.ruling||null,confirm(world,r){
           const refs=r.operationRefs;
           return world===g&&packet.status==='waiting'&&packet._reviewProof===v.proof&&r.outcome==='completed'&&
-            r.turn===g.turn&&r.actorId===packet.actorId&&r.phase==='execute'&&r.actingPositionId===packet.actingPositionId&&
+            (!review?.ruling||budgetReview(g,packet)?.ruling===review.ruling)&&r.turn===g.turn&&r.actorId===packet.actorId&&r.phase==='execute'&&r.actingPositionId===packet.actingPositionId&&
             Array.isArray(refs)&&refs.length===1&&v.confirm(r,refs[0]);
         }});
         const r=kit.consumeDecision(ticket);
@@ -453,7 +517,7 @@
   // 结案读回原单、原行动号、实际操作。活页展示历史可以滚去，行动原账不可用展示行代替。
   function verify(p,row,r){
     try{
-      const g=global.GM,{_reviewProof,result,...record}=p;
+      const g=global.GM,{_reviewProof,_refereeBudgetReview,result,...record}=p;
       const orig=JSON.parse(_reviewProof),id=p.sourceId+':0',a=p.decision.actions[0];
       record.status='waiting';
       const idCard=issuer(g,p,a);
@@ -472,14 +536,17 @@
       }
       const t=one(g._publicTreasuryTransfers,x=>x.id===id+':execute');
       const x=account(g,f,a.fromAccount),y=account(g,f,a.toAccount);
+      const review=_refereeBudgetReview?budgetReview(g,p):null,ruling=review?.ruling;
+      if(_refereeBudgetReview&&!review||!equal(r.transfer?.refereeBudget??null,budgetActual(p,ruling)))return false;
       return publicEntity(t)&&t.turn===g.turn&&equal(t.result,r.transfer)&&
-        r.transfer?.paid?.money===a.amounts.money&&!r.transfer.shortfall?.money&&x&&y&&
+        r.transfer?.paid?.money===(ruling?.approved??a.amounts.money)&&!r.transfer.shortfall?.money&&x&&y&&
+        (!ruling||x.book.money.quota===ruling.quota&&x.book.money.used===ruling.usedAfter)&&
         equal([x.def,y.def,x.path,y.path],scope)&&equal([x.m.stock,y.m.stock],row.stocks);
     }catch(_){return false;}
   }
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,
+  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

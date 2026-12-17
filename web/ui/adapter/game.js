@@ -691,6 +691,7 @@ const custody = {
 const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
+  hasActiveView() { return !perspective().previewing && rehearse()?.ownsView(w.GM, w.P) === true; },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   request() { return perspective().previewing ? {visible:this.isWorld(),ready:false,reason:'借观时不能启动裁判。'} : rehearse()?.request() || {visible:false}; },
   async advance(ticket, { onCommitted, onRestored, onProgress } = {}) {

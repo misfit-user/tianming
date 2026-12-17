@@ -21,6 +21,7 @@ function nameEl(name) {
 export function showWelcome({ game, profile, onNearby }) {
   const d = game.select.date();
   const rehearsal = game.refereeTrial?.isWorld() === true;
+  const liveTrial = rehearsal && game.refereeTrial.hasActiveView?.() === true;
   const configured = rehearsal || game.config.aiConfig('primary').configured;
   const nokey = () => {
     if (configured) return;
@@ -48,19 +49,23 @@ export function showWelcome({ game, profile, onNearby }) {
   let firstTime = false;
   try { if (rehearsal) firstTime = true; else { firstTime = !localStorage.getItem(SEEN_KEY); if (firstTime) localStorage.setItem(SEEN_KEY, '1'); } } catch (_e) { firstTime = false; }
   const max = Math.max(100, ...s.factions.map((f) => f.strength));
-  const guide = profile() ? guideOf(profile(), homeMode()) : [];
+  const role = profile();
+  const guide = !role || (rehearsal && !liveTrial) ? [] : guideOf(role, homeMode()).map(([name, text]) =>
+    [name, liveTrial && name === '推演' ? '在「推演」确认本回合，只使用离线固定答复。' : text]);
   const j = juan({
     title: '天下大势', note: d.text || '', width: '50rem', height: 'min(42rem, 84vh)',
     content: h('div.wel',
-      rehearsal ? h('p', '此卷只作隔离的离线裁判预演，不需要密钥。每回合在「推演」里确认，不会自动联网。') : null,
+      rehearsal ? h('p', liveTrial
+        ? '此卷只作隔离的离线裁判预演，不需要密钥。每回合在「推演」里确认，不会自动联网。'
+        : '原裁判预演资格已结束。仍可查阅本卷已保存的原簿与回报，不会重办旧回合。') : null,
       s.player.name ? h('section.wel-me', h('b', s.player.name), h('span', [s.player.title, s.player.faction].filter(Boolean).join(' · ')), s.player.goal ? h('p', `所志：${s.player.goal}`) : null) : null,
       s.factions.length ? h('section', h('h5', '势力格局'), h('div.wel-facs', s.factions.map((f) => h('div.wel-fac' + (f.isPlayer ? '.me' : ''),
         // 名长的（瞿折罗·波罗底诃罗、荷兰·台海(东印度公司)）在「·」后、括注前折行，不从词中间断；首领名长的收成省略号，悬停看全
         nameEl(f.name), h('i', h('em', { style: { width: `${Math.round(f.strength / max * 100)}%` } })),
         h('small', { title: f.leader || '' }, `实力${num(f.strength)}${f.leader ? ' · ' + f.leader : ''}`))))) : null,
       s.contradictions.length ? h('section', h('h5', '显著矛盾'), s.contradictions.map((c) => h('p.wel-con', c.dimension ? h('em.' + c.dimension, DIM[c.dimension] || '事') : null, c.title, c.parties ? h('small', `（${c.parties}）`) : null))) : null,
-      firstTime && guide.length ? h('section.wel-guide', h('h5', (profile() && profile().guideTitle) || '须知'), guide.map(([t, x], i) => h('p', h('b', `${'一二三四五六'[i]} · ${t}`), x))) : null),
-    actions: [{ label: '开卷理事', onclick: ({ close }) => close('ok') }]
+      firstTime && guide.length ? h('section.wel-guide', h('h5', role.guideTitle || '须知'), guide.map(([t, x], i) => h('p', h('b', `${'一二三四五六'[i]} · ${t}`), x))) : null),
+    actions: [{ label: rehearsal && !liveTrial ? '查阅此卷' : '开卷理事', onclick: ({ close }) => close('ok') }]
   });
   j.closed.then(nokey);
 }

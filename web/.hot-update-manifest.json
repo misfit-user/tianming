@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "93a8d7253f21bda556b8739cc0e29611482c1c777f553a831d577e0f459d4461",
-      "size": 37038
+      "sha256": "8b5d990bac5f4defcf51b895bcc5b83cb4cc0120b98b2ab5c3bfdf20f5ef2afa",
+      "size": 37139
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7521,8 +7521,8 @@
     },
     {
       "path": "ui/screens/welcome.js",
-      "sha256": "bd243b419aea75c9a4af906d1dcf51163370a1170aaf34d83fff984df23140fd",
-      "size": 5135
+      "sha256": "5238c8d930612c547998b56d7ea106a2677ed5a060faef8a543c90f7ff84b0f8",
+      "size": 5562
     },
     {
       "path": "ui/screens/wentian.css",

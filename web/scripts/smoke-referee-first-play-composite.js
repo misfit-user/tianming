@@ -50,11 +50,11 @@ function ports(){
 let bundled;
 async function ui(c,views){
  const {outputFiles}=await (bundled||=esbuild.build({
-  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { createLetters } from './ui/screens/letters.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { createLetters } from './ui/screens/letters.js'; export { showWelcome } from './ui/screens/welcome.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',
   plugins:[{name:'no-screen-paint',setup(b){
    b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
-    /\/(?:referee-rehearsal|saves|audience|title|edict|letters)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+    /\/(?:referee-rehearsal|saves|audience|title|edict|letters|welcome)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
     'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls,yapai,faceDot}=uiPorts;'}));
@@ -85,7 +85,7 @@ async function setup({fromTitle=false}={}){
  const fields=new Map(['launch','scn-page','bar','bar-btns','G','E','shiji-btn','save-btn','btn-end','edict-polished-text','wd-order-task','wd-order-deadline']
   .map(k=>[k,{value:'',style:{},classList:{add:noop,remove:noop,contains:()=>false}}]));
  c._$=k=>fields.get(k)||null;c.document.getElementById=c._$;
- c.document.head={};c.document.readyState='complete';c.addEventListener=noop;
+ c.document.head={};c.document.readyState='complete';c.addEventListener=noop;c.URLSearchParams=URLSearchParams;
  // Represent the native hidden editor's real textarea after its HTML is rendered.
  for(const id of ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub'])fields.set(id,{value:''});
  const panel={style:{},classList:{add:noop,remove:noop},dataset:{}};
@@ -587,11 +587,13 @@ async function writeLettersFromOpening(w,{keepPersonal=false,urgent=false}={}){
  if(!keepPersonal)await clearPersonal();
  return {letters,canvas,receivers,group,ticks,clearPersonal};
 }
-async function startTianqi(){
+async function startTianqi({welcome=false}={}){
  const w=await setup({fromTitle:true}),{c,world:g,game,B,createTitle,views,db}=w,s=views.sheets;
  const root=h('main'),shots=[],entered=[],advances=[];
  const go=createTitle({root,stage:{},game,study:{onFrame:noop,setShot:x=>shots.push(x)},onEnter:async()=>{
-  entered.push(c.GM.turn);assert(c.GM===g&&B.state().ready);
+  if(!entered.length)assert(c.GM===g&&B.state().ready);
+  if(welcome)w.showWelcome({game,profile:()=>w.profileOf(game.perspective())});
+  entered.push(c.GM.turn);
  }});
  const collect=n=>typeof n==='string'?n:(n?.children||[]).map(collect).join('');
  game.on('game:advanced',x=>advances.push(x.turn));
@@ -618,7 +620,58 @@ async function startTianqi(){
  assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
  assert.equal(g.sid,catalogue.id);assert.equal(c.TM.SimTime.now(g),0);assert.equal(game.keju.overview().quota,350);
  assert.equal(w.asks(),0);assert.equal(w.factories(),0,'entering and reading does not perform the turn');
- return {...w,advances};
+ return {...w,advances,menu:go,menuRoot:root,entered,collect};
+}
+async function resumeWelcome(){
+ const w=await startTianqi({welcome:true}),{c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
+ const initial=s.at(-1);assert.equal(initial.opts.title,'天下大势');
+ assert.match(collect(initial.opts.content),/每回合在「推演」里确认/);
+ assert.doesNotMatch(collect(initial.opts.content),/资格已结束|AI 演绎天下/);
+ await accept(initial);
+ const name='首日原本·尚未推演';
+ assert(await game.saves.save(name,{slot:1}),w.errors.join('\n'));
+ assert.equal(c.GM.turn,1);assert.equal(w.asks(),0);
+ assert(w.openRehearsalTurn(game));await accept(s.at(-1));
+ const finished=s.at(-1);assert.equal(finished.opts.title,'预演回报',w.errors.join('\n'));
+ assert.match(node(finished,'p').textContent,/写入预演存档/);finished.close('ok');
+ assert.equal(c.TM.SimTime.now(g),30);assert.equal(w.factories(),1);assert(w.asks()>0);
+ const askCount=w.asks(),turnTwo=(await game.saves.list()).slots.find(r=>r.slot===0);
+ assert(turnTwo?.name);assert.equal(turnTwo.turn,2);
+ // Use the actual return-to-title handler, with only menu surfaces standing in.
+ c.document.querySelector=()=>null;c.document.querySelectorAll=()=>[];c.saveP=noop;c.GameHooks.run=noop;
+ const js=fs.readFileSync(path.join(root,'tm-launch.js'),'utf8');
+ const names=new Set(['_cleanupOverlays','resetLaunchRuntimeShell','backToLaunch']);
+ const native=parse(js,{ecmaVersion:'latest'}).body.filter(f=>names.has(f.id?.name));
+ assert.equal(native.length,names.size);
+ vm.runInContext(native.map(f=>js.slice(f.start,f.end)).join('\n'),c,{filename:'tm-launch.js:native-return-to-title'});
+ async function openFromTitle(name,enters){
+  await game.leave();await menu.show();
+  const resume=find(menuRoot,x=>x.tag==='button'&&collect(x).startsWith('續卷'))[0];
+  assert(resume);resume.props.onclick();const shelf=s.at(-1);
+  const pick=await until(()=>find(shelf.opts.content,x=>x.tag.startsWith('div.sv-card')&&find(x,y=>y.tag==='h4'&&y.textContent===name).length)
+   .flatMap(x=>find(x,y=>y.tag==='button.q-yapai'&&y.textContent==='启封'))[0],'actual volume from 續卷');
+  await pick.props.onclick();await until(()=>entered.length===enters,'entry after original title archive');
+  assert.equal(shelf.reason,'ok');assert.notEqual(c.GM,g);assert.equal(c.GM._parentTimelineId,g._timelineId);
+  return shelf;
+ }
+ await openFromTitle(name,2);
+ assert.equal(c.GM.turn,1);assert.equal(c.TM.SimTime.now(c.GM),0);assert.equal(game.refereeTrial.request().ready,false);
+ const reopened=s.at(-1);assert.equal(reopened.opts.title,'天下大势');
+ assert.doesNotMatch(collect(reopened.opts.content),/每回合在「推演」里确认/,'a restored first-day volume must not promise available referee turns');
+ assert.match(collect(reopened.opts.content),/预演资格已结束.*仍可查阅/s);
+ assert.doesNotMatch(collect(reopened.opts.content),/临朝须知|AI 演绎天下/);
+ assert.deepEqual(plain(reopened.opts.actions.map(x=>x.label)),['查阅此卷']);
+ await accept(reopened);
+ assert(w.openRehearsalTurn(game));const stopped=s.at(-1);
+ assert.equal(stopped.opts.actions.length,0);assert(node(stopped,'p',/预演资格已结束/));
+ stopped.close('ok');
+ const next=await openFromTitle(turnTwo.name,3);
+ assert.equal(c.GM.turn,2);assert.equal(c.TM.SimTime.now(c.GM),30);
+ assert.equal(s.at(-1),next,'a subsequent dated volume does not replay the opening or no-key guide');
+ const story=game.select.annal();assert.equal(story.turn,1);assert.equal(story.shilu,w.R.PublicHistory.text);
+ assert(w.openRehearsalTurn(game));assert.equal(s.at(-1).opts.actions.length,0);
+ assert.equal(w.factories(),1);assert.equal(w.asks(),askCount);assert.equal(w.online(),0);
+ console.log('PASS actual title archive reentry distinguishes a fresh start, a first-day readback and next-period annals without reauthorizing the rehearsal');
 }
 // Small DOM port for the original detached dialogue pane. Business handlers,
 // energy arithmetic, ledger append and screen callbacks still execute as-is.
@@ -899,6 +952,6 @@ async function openingMailAcrossDays(){
  assert.equal(w.asks(),calls);assert.equal(w.online(),0);
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
-(async()=>{await openingToNextPeriod();await openingMailAcrossDays();await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
+(async()=>{await resumeWelcome();await openingToNextPeriod();await openingMailAcrossDays();await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');
 })().catch(e=>{console.error(e);process.exitCode=1;});

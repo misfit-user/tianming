@@ -6,7 +6,8 @@ const esbuild=require('esbuild');
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {tick}=require('./lib-storage-read-deadlines');
 const root=path.join(__dirname,'..'),noop=()=>{};
-const {keju:originalRules}=JSON.parse(fs.readFileSync(path.resolve(root,'../scenarios/天启七年·九月（官方）.json'),'utf8').replace(/^\uFEFF/,''));
+const catalogue=JSON.parse(fs.readFileSync(path.resolve(root,'../scenarios/天启七年·九月（官方）.json'),'utf8').replace(/^\uFEFF/,''));
+const {keju:originalRules}=catalogue;
 const edict='诏准下科取士名额由350人调至370人。',task='核查乡学名册。',fact='每科取士名额 350 → 370，尚未开科。';
 const plain=x=>JSON.parse(JSON.stringify(x)),txt=x=>JSON.stringify(x);
 const reply=(text='',calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
@@ -14,7 +15,10 @@ const byId=(x,k)=>x._edictTracker?.find(y=>y.id===k);
 const safeCopy=x=>JSON.stringify([x.guoku,x.neitang,x.letters,x._publicTreasuryTransfers]);
 function h(tag,props,...children){
  if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
- const n={tag,props,hidden:props.hidden===true,addEventListener:noop};replaceChildren(n,...children);return n;
+ const n={tag,props,hidden:props.hidden===true,addEventListener:noop,
+  append(...rows){this.children.push(...rows);},replaceChildren(...rows){replaceChildren(this,...rows);},
+  classList:{add:noop,remove:noop,toggle:noop},setAttribute:noop};
+ replaceChildren(n,...children);return n;
 }
 function replaceChildren(node,...children){
  node.children=children.flat(Infinity).filter(x=>x!=null&&x!==false);
@@ -31,7 +35,7 @@ function ports(){
  return {sheets,h,replaceChildren,
   cover:()=>({painted:Promise.resolve(),done:noop}),
   qianzi:()=>({tag:'select',getValue:()=>'',children:[]}),
-  zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,
+  zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,yapai:noop,
   juan(opts){
    const o={opts,reason:null,get closing(){return this.reason!==null;},close(why){
     if(o.closing)return;o.reason=why;opts.onClosing?.(why);o.finish(why);
@@ -42,14 +46,14 @@ function ports(){
 let bundled;
 async function ui(c,views){
  const {outputFiles}=await (bundled||=esbuild.build({
-  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',
   plugins:[{name:'no-screen-paint',setup(b){
    b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
-    /\/(?:referee-rehearsal|saves|audience)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+    /\/(?:referee-rehearsal|saves|audience|title)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
-    'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls}=uiPorts;'}));
+    'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls,yapai}=uiPorts;'}));
   }}]
  }));
  const module={exports:{}};
@@ -57,12 +61,16 @@ async function ui(c,views){
  install(module,views);
  return module.exports;
 }
-async function setup(){
- const w=await enter({partial:'player-composite'}),{c,game:g}=w;
+async function setup({fromTitle=false}={}){
+ const w=await enter({partial:'player-composite',...(fromTitle?{startInMenu:true,scenario:catalogue.id}:{})}),{c,game:g}=w;
  for(const f of ['tm-tax-policy','tm-imperial-orders','tm-qiju-ledger','tm-edict-outcomes','tm-hongyan-edict-ui','tm-referee-write-civic',
    'tm-wendui','tm-referee-write-order','tm-ai-change-pathutils','tm-ai-change-army','tm-ai-change-narrative','generated/tm-ai-change-applier.bundle',
    'tm-patches-start','tm-save-world-validation','tm-save-stable-id-migration'])c.load(f+'.js');
  const issuer=g.chars.find(x=>x.id===g.playerCharacterId);
+ if(fromTitle){
+  issuer.name=catalogue.playerInfo.characterName;
+  g.facs.find(x=>x.id==='fa').leader=issuer.name;
+ }
  Object.assign(g.playerInfo,{characterName:issuer.name,factionName:'甲国',factionLeader:issuer.name,leaderIsPlayer:true,playerRole:'君主'});
  c.P.playerInfo=plain(g.playerInfo);
  c.P.keju=structuredClone(originalRules);
@@ -70,20 +78,34 @@ async function setup(){
  c.getTSText=()=> '正月';
  c.escHtml ||= String;
  c.ChronicleSystem.deserialize=noop;
- const fields=new Map(['launch','bar','bar-btns','G','E','shiji-btn','save-btn','btn-end','edict-polished-text','wd-order-task','wd-order-deadline']
+ const fields=new Map(['launch','scn-page','bar','bar-btns','G','E','shiji-btn','save-btn','btn-end','edict-polished-text','wd-order-task','wd-order-deadline']
   .map(k=>[k,{value:'',style:{},classList:{add:noop,remove:noop,contains:()=>false}}]));
  c._$=k=>fields.get(k)||null;c.document.getElementById=c._$;
  c.document.head={};c.document.readyState='complete';
  Object.assign(c,{performance:global.performance,queueMicrotask,requestIdleCallback:noop,MutationObserver:class{observe(){} disconnect(){}},
-  startGame:()=>{throw Error('whole scenario startup is outside this fixture');},doActualStart:()=>{throw Error('no whole scenario startup');},
   renderOfficeTree:noop,renderBiannian:noop,renderMemorials:noop,renderJishi:noop});
  // Feed the real enterGame lifecycle event through the frontend kernel bridge.
  const hooks=new Map();
  c.GameHooks={on(name,fn){(hooks.get(name)||hooks.set(name,[]).get(name)).push(fn);}};
  c.enterGame=()=>{for(const f of hooks.get('enterGame:after')||[])f();};
+ let launches=0;
+ if(fromTitle){
+  const chosen={id:catalogue.id,name:catalogue.name,era:catalogue.era,role:catalogue.role,opening:catalogue.opening,
+   background:catalogue.background,playerInfo:plain(catalogue.playerInfo),_lazyOfficial:true,
+   characters:[plain(catalogue.characters.find(x=>x.name===catalogue.playerInfo.characterName))]};
+  c.P.scenarios=[chosen,{id:'other-original',name:'他卷（官方）',_lazyOfficial:true}];
+  c.findScenarioById=sid=>c.P.scenarios.find(x=>x.id===sid);
+  // Real startGame and _tmShowOpeningCeremony are not replaced. The only
+  // opening substitution is the dense world builder after explicit seating.
+  assert.equal(typeof c.startGame,'function');assert.equal(typeof c._tmShowOpeningCeremony,'function');
+  c.doActualStart=(sid,epoch)=>{launches++;w.constructSmallWorld(sid,epoch);c.enterGame();};
+ }else{
+  c.startGame=()=>{throw Error('whole scenario startup is outside this fixture');};
+  c.doActualStart=()=>{throw Error('no whole scenario startup');};
+ }
  const views=ports(),surface=await ui(c,views);
  await surface.game.boot();
- return {...w,...surface,world:g,views,fields};
+ return {...w,...surface,world:g,views,fields,launches:()=>launches};
 }
 function judge(w,e,t,errors){
  let steps,last,serial=0,applied=0,progress=0,history=0;
@@ -126,9 +148,9 @@ function judge(w,e,t,errors){
  });
  return ()=>[applied,progress,history];
 }
-function readState(w,x,e,t,quota,before){
+function readState(w,x,e,t,quota,before,turn=2,report=5){
  const {c}=w;
- assert.equal(x.turn,2);assert.equal(c.TM.SimTime.now(x),30);
+ assert.equal(x.turn,turn);assert.equal(c.TM.SimTime.now(x),(turn-1)*30);
  assert.equal(quota.quotaPerExam,370);
  assert(!quota.currentExam&&!quota.currentEnke&&!x._kejuPendingAssignment?.length);
  assert.equal(safeCopy(x),before,'neither the new quota nor an unverified report spends funds or sends a letter');
@@ -137,7 +159,7 @@ function readState(w,x,e,t,quota,before){
  const r=a.outcomes[0];
  assert.equal(r.edictId,e.id);assert.equal(r.source,'exam-places-ledger');
  assert.deepEqual([r.effects[0].ref,r.effects[0].before,r.effects[0].after],[e.id+':exam-places',350,370]);
- assert.equal(row.progress,5);assert.equal(row.verificationStatus,'pending');assert.equal(row.dueDay,90);
+ assert.equal(row.progress,report);assert.equal(row.verificationStatus,'pending');assert.equal(row.dueDay,90);
  assert(!row.playerAcceptance&&!row.lastReportId);assert.equal(x._imperialReports?.length||0,0);
  assert.equal(x.edicts.find(y=>y.id===e.id).text,edict);
  assert.doesNotMatch(txt(x.shijiHistory),/350|370|乡学|已经开科|甲代表|承办自报/);
@@ -406,6 +428,113 @@ async function unresolvedPublication(corrupt=false){
  }
  assert.equal(w.online(),0);
 }
-(async()=>{await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
+async function openingToNextPeriod(){
+ const w=await setup({fromTitle:true}),{c,world:g,game,B,createTitle,openRehearsalTurn,views,db,fields}=w,s=views.sheets;
+ const root=h('main'),shots=[],entered=[],advances=[];
+ const go=createTitle({root,stage:{},game,study:{onFrame:noop,setShot:x=>shots.push(x)},onEnter:async()=>{
+  entered.push(c.GM.turn);assert(c.GM===g&&B.state().ready);
+ }});
+ const collect=n=>typeof n==='string'?n:(n?.children||[]).map(collect).join('');
+ game.on('game:advanced',x=>advances.push(x.turn));
+ await go.show();
+ assert.deepEqual(shots,['title']);
+ assert.equal(c.GM.running,false);assert.equal(w.asks(),0);assert.equal(w.launches(),0);
+ const choice=find(root,x=>x.tag==='button.primary'&&collect(x).startsWith('開卷'))[0];
+ assert(choice);choice.props.onclick();
+ const picker=s.at(-1);
+ assert.equal(picker.opts.title,'開卷');
+ assert.equal(find(picker.opts.content,x=>x.tag.startsWith('button.pick-item')).length,1);
+ assert.match(collect(picker.opts.content),/天启七年.*离线固定答复/s);
+ assert.doesNotMatch(collect(picker.opts.content),/他卷/);
+ await accept(picker);
+ const opening=await until(()=>s.find(x=>x.opts.title==='天启七年·九月'),'native Tianqi opening ceremony');
+ assert(collect(opening.opts.content).includes(catalogue.opening),'the original authored opening reaches the player unchanged');
+ assert(collect(opening.opts.content).includes(catalogue.playerInfo.characterName));
+ assert.equal(c.GM.running,false);assert.equal(w.launches(),0);assert.equal(w.asks(),0);
+ assert.equal(await db.api.load('autosave'),null);
+ assert.match(opening.opts.actions[0].label,/朝/);
+ await accept(opening);
+ await until(()=>entered.length===1,'native post-enter handler, after actual NewUI bind');
+ assert.deepEqual(shots,['title','desk']);assert.deepEqual(entered,[1]);assert.equal(w.launches(),1);
+ assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
+ assert.equal(g.sid,catalogue.id);assert.equal(c.TM.SimTime.now(g),0);assert.equal(game.keju.overview().quota,350);
+ assert.equal(w.asks(),0);assert.equal(w.factories(),0,'entering and reading does not perform the turn');
+ game.edict.applyPolished(edict,'replace');
+ const e=g.edicts.at(-1);assert(e._examPlacesOrigin);assert(!byId(g,e.id));
+ g.wenduiTarget='甲代表';fields.get('wd-order-task').value=task;fields.get('wd-order-deadline').value='3';
+ assert.equal(c._wdDoDirectOrder(),true);
+ const t=c.TM.ImperialOrders.all(g)[0].c,before=safeCopy(g),errors=[],counts=judge(w,e,t,errors);
+ const published=[];
+ async function confirmPeriod(expectedTurn){
+  assert(openRehearsalTurn(game,noop,i=>published.push(plain(game.select.annal(i)))));
+  const confirm=s.at(-1);
+  assert.equal(confirm.opts.actions[0].label,'确认预演本回合');
+  assert.equal(g.turn,expectedTurn);
+  await accept(confirm);
+  if(errors.length)throw errors[0];
+  const report=s.at(-1);
+  assert.equal(report.opts.title,'预演回报',w.errors.join('\n'));
+  assert.match(node(report,'p').textContent,/已按原回执核对，并写入预演存档/);
+  return report;
+ }
+ const one=await confirmPeriod(1);
+ assert.deepEqual(counts(),[1,1,1]);assert.equal(w.factories(),1);
+ assert.match(node(one,'p.referee-receipt-count').textContent,/1 条原执行回执/);
+ node(one,'button',/公开试录/).props.onclick();
+ async function inspectBoth(turn,progress){
+  readState(w,g,e,t,c.P.keju,before,turn,progress);
+  for(const k of ['autosave','slot_0']){
+   const x=(await db.api.load(k)).gameState.GM;
+   assert.equal(x.sid,catalogue.id);assert.equal(x._timelineId,g._timelineId);
+   readState(w,x,e,t,x._savedKeju,before,turn,progress);
+  }
+ }
+ await inspectBoth(2,5);
+ let cmds,last,serial=0,history=0;
+ w.hook((conv,opt)=>{
+  try{
+   if(opt.id==='referee-chronicle'){
+    history++;assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[]);
+    return reply('{"order":[],"style":"annal"}');
+   }
+   if(!cmds){
+    const ids=[...conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm)].map(x=>x[1]),matter=ids.find(x=>x.includes('/face-order/'));
+    assert(matter);assert(!ids.some(x=>x.includes('/order/')));
+    assert(!conv.tools.some(x=>x.name==='settleExamPlaces'),'the new period cannot repeat a settled original');
+    cmds=[['inspectMatter',{matter},/承办自报 5%/],
+     ['orderProgress',{matter,actor:t.actorId,side:'fa',order:t.id,degree:'中',reason:'沿原交办据实登记本期自报'},/5% → 10%，未验收/],
+     ['deferMatter',{matter,reason:'只记本期自报，未验收'},/原差仍待核实/],
+     ...ids.filter(x=>x.includes('/facet/')).map(matter=>['closeMatter',{matter,account:'本期无事，因本面未见其他可核新账'},/已结/])];
+   }
+   if(conv.messages.at(-1).role==='tool'){
+    const r=conv.messages.at(-1).results[0];assert.equal(r.name,last[0]);assert(!r.isError,r.content);assert.match(r.content,last[2]);
+   }
+   last=cmds.shift();
+   return last?reply('',[{name:last[0],input:last[1],id:'opening-next-'+(++serial)}]):reply('原差仍须验收。');
+  }catch(e){errors.push(e);throw e;}
+ });
+ const two=await confirmPeriod(2);
+ assert.equal(history,1);assert.deepEqual(advances,[2,3]);
+ assert.match(node(two,'p.referee-receipt-count').textContent,/没有本位可见的已核执行回执.*不等于本期无事/);
+ node(two,'button',/公开试录/).props.onclick();
+ assert.deepEqual(published.map(x=>x.turn),[1,2]);
+ assert(published.every(x=>x.shilu===w.R.PublicHistory.text));
+ assert.equal(w.factories(),2);assert.equal(w.online(),0);
+ await inspectBoth(3,10);
+ const asks=w.asks();
+ let loads=0;
+ const box=w.openSaves({game,inGame:true,onLoaded:()=>loads++});
+ const load=await until(()=>node(box,'button.q-yapai',/^启封$/),'same NewUI archive after two actual turns');
+ const file=load.props.onclick();
+ assert.equal(s.at(-1).opts.title,'启封此卷？');await accept(s.at(-1));await file;
+ assert.equal(loads,1);assert.notEqual(c.GM,g);
+ assert.equal(c.GM.sid,catalogue.id);assert.equal(c.GM._campaignId,g._campaignId);assert.notEqual(c.GM._timelineId,g._timelineId);
+ assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
+ readState(w,c.GM,e,t,c.P.keju,before,3,10);
+ assert.deepEqual(advances,[2,3]);assert.equal(w.asks(),asks);assert.equal(w.online(),0);
+ assert.equal(game.refereeTrial.request().ready,false,'reading this volume does not open another referee round');
+ console.log('PASS actual NewUI opening and explicit seating, two original referee turn sheets, both saved results and a readback without another request');
+}
+(async()=>{await openingToNextPeriod();await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');
 })().catch(e=>{console.error(e);process.exitCode=1;});

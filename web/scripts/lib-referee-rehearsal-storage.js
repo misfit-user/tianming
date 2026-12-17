@@ -33,8 +33,8 @@ function originalFeedback(c,bus){
  const install=vm.runInContext('(function(bus){'+source+'\ninstallFeedback();})',c,{filename:'ui/adapter/kernel.js'});
  install(bus);
 }
-async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=false,partial='',carryOriginal=false}={}){
- const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
+async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=false,partial='',carryOriginal=false,startInMenu=false,scenario=sid}={}){
+ const sid=scenario,c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
  await db.api.open();
  Object.assign(g,{sid,_campaignId:'old-menu-shell',_timelineId:'old-menu-timeline',running:false,busy:false,
    turn:1,shijiHistory:[],balance:100});
@@ -98,10 +98,18 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
      return alternate||workload.judge(conv,opts);
    };
  })).ok,true);
- const grant=await B.begin(sid);
- assert(grant&&B.expect(grant));c._tmStartRequestEpoch=1; const game={...g,running:true,_isFreshNewGame:true,_campaignId:'tmc-isolated-test',_timelineId:'tml_isolated_branch'};
- c.GM=game;B.constructed(sid,1,game);
- assert(await B.bind(grant));
+ const game={...g,running:true,_isFreshNewGame:true,_campaignId:'tmc-isolated-test',_timelineId:'tml_isolated_branch'};
+ function constructSmallWorld(chosen,epoch){
+  assert.equal(chosen,sid);assert.equal(epoch,c._tmStartRequestEpoch);assert.equal(c.GM,g);
+  game.saveName=g.saveName;
+  c.GM=game;B.constructed(chosen,epoch,game);
+ }
+ if(!startInMenu){
+  const grant=await B.begin(sid);
+  assert(grant&&B.expect(grant));c._tmStartRequestEpoch=1;
+  constructSmallWorld(sid,1);
+  assert(await B.bind(grant));
+ }
  async function enroll(plan,faction,actorId,action,sourceId,reviewReady=true){
   const reply=c.callAI;c.callAI=async()=>JSON.stringify({actions:[action]});
   // Change only the fixture's planning-port availability for the original registration.
@@ -113,8 +121,9 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
    assert.equal(q.reviewReady,reviewReady,JSON.stringify(q));
   }finally{c.TM.FactionNpcSettings.isAiPrecisionEnabled=method;c.callAI=reply;}
  }
- if(accounting)await enroll(R.Pending.planForTrial,'甲国','a',large?{...cash,amounts:{money:600}}:cash,source);
- return {c,game,B,R,db,errors,notices,feedback,worldBooks,enroll,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
+ if(accounting){assert(!startInMenu);await enroll(R.Pending.planForTrial,'甲国','a',large?{...cash,amounts:{money:600}}:cash,source);}
+ return {c,game,B,R,db,errors,notices,feedback,worldBooks,enroll,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;},
+  constructSmallWorld:startInMenu?constructSmallWorld:undefined};
 }
 
 async function ownSave(tab,turn){

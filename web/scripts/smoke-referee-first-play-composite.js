@@ -14,7 +14,7 @@ const byId=(x,k)=>x._edictTracker?.find(y=>y.id===k);
 const safeCopy=x=>JSON.stringify([x.guoku,x.neitang,x.letters,x._publicTreasuryTransfers]);
 function h(tag,props,...children){
  if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
- const n={tag,props,hidden:props.hidden===true};replaceChildren(n,...children);return n;
+ const n={tag,props,hidden:props.hidden===true,addEventListener:noop};replaceChildren(n,...children);return n;
 }
 function replaceChildren(node,...children){
  node.children=children.flat(Infinity).filter(x=>x!=null&&x!==false);
@@ -30,6 +30,8 @@ function ports(){
  const sheets=[];
  return {sheets,h,replaceChildren,
   cover:()=>({painted:Promise.resolve(),done:noop}),
+  qianzi:()=>({tag:'select',getValue:()=>'',children:[]}),
+  zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,
   juan(opts){
    const o={opts,reason:null,get closing(){return this.reason!==null;},close(why){
     if(o.closing)return;o.reason=why;opts.onClosing?.(why);o.finish(why);
@@ -40,14 +42,14 @@ function ports(){
 let bundled;
 async function ui(c,views){
  const {outputFiles}=await (bundled||=esbuild.build({
-  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js';",resolveDir:root},
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',
   plugins:[{name:'no-screen-paint',setup(b){
    b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
-    /\/(?:referee-rehearsal|saves)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+    /\/(?:referee-rehearsal|saves|audience)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
-    'export const {cover}=uiPorts;':'export const {juan}=uiPorts;'}));
+    'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls}=uiPorts;'}));
   }}]
  }));
  const module={exports:{}};
@@ -218,10 +220,76 @@ async function combined(abort=false){
  readState(w,c.GM,e,t,c.P.keju,before);
  assert.equal(game.keju.overview().quota,370);
  assert.equal(w.asks(),beforeLoad);assert.equal(w.online(),0);assert.equal(advanced,1);
+ await savedOrderAfterOpening(w,t,beforeLoad);
  assert(openRehearsalTurn(game));const retired=s.at(-1);
  assert.equal(retired.opts.actions.length,0);
  assert(node(retired,'p',/预演资格已结束/));off();
 }
+async function savedOrderAfterOpening(w,t,asked){
+ const {c,game,createAudience,profileOf,openSaves,views}=w;
+ let summoned=0,spent=0;
+ c.openWenduiModal=()=>{summoned++;throw Error('the reader must not open an audience');};
+ c._spendEnergy=()=>{spent++;return false;};
+ c.GM.wenduiTarget=null;
+ c.GM._capital='京城';
+ c.GM.chars.find(a=>a.id===t.actorId).location='远州';
+ const g=c.GM,view=game.perspective();
+ const u=createAudience({root:{append:noop},study:{},game,profile:()=>profileOf(game.perspective())});
+ const sheets=views.sheets,b=()=>sheets.at(-1);
+ const link=()=>{
+   u.openRoster();return node(b(),'button.q-yapai',/^查看本人交办$/);
+ };
+ const launch=link();
+ assert(launch,'an authentic saved task must be reachable from the original roster even when the assignee is away');
+ const before=txt([t.id,g._npcCommitments,g.wenduiHistory,g.qijuHistory,g._imperialReports,g.guoku,g.neitang,g.letters,g._pendingNpcLetters,g.turn]);
+ launch.props.onclick();
+ const orders=b();assert.equal(orders.opts.title,'本人交办');
+ assert(node(orders,'p',/核查乡学名册/));assert(node(orders,'p.fb',/承办自报 5%；尚未验收/));
+ assert(node(orders,'small',/第 1 回所交 · 尚余60日/));
+ assert.equal(g.wenduiTarget,null);assert.equal(summoned,0);assert.equal(spent,0);
+ assert.equal(txt([t.id,g._npcCommitments,g.wenduiHistory,g.qijuHistory,g._imperialReports,g.guoku,g.neitang,g.letters,g._pendingNpcLetters,g.turn]),before);
+ assert.equal(w.asks(),asked);assert.equal(w.online(),0);assert.equal(game.refereeTrial.request().ready,false);
+ game.observe(t.actorId);
+ assert.equal(orders.reason,'changed');assert.equal(orders.opts.content.children.length,0);
+ assert.equal(game.audience.ownFaceOrders(game.perspective()).length,0);assert(!link());
+ const after=sheets.length;launch.props.onclick();assert.equal(sheets.length,after);
+ game.stopObserving();
+ const oldUnopened=link(),oldRoster=b();assert(oldUnopened);
+ game.observe(t.actorId);assert.equal(oldRoster.reason,'changed');
+ game.stopObserving();const reopened=sheets.length;
+ oldUnopened.props.onclick();assert.equal(sheets.length,reopened,'view change invalidates the unopened original roster link even after return');
+ const q=g.qijuHistory.find(x=>x.taskId===t.id),h=g.wenduiHistory['甲代表'].find(x=>x.taskId===t.id),c0=c.TM.ImperialOrders.all(g)[0].c;
+ const scope=(o,key,next)=>{
+   const old=o[key];o[key]=next;
+   try{assert.equal(game.audience.ownFaceOrders(view).length,0,key);}
+   finally{if(old===undefined)delete o[key];else o[key]=old;}
+ };
+ scope(q,'visibility','private');
+ scope(h,'screened',true);
+ scope(c0,'audience','household');
+ scope(c0.sourceRefs[0],'audience','private');
+ scope(g,'_endTurnCommitPending',true);
+ scope(q,'_refereeFaceOrder',null);
+ scope(g,'_campaignId','other-game');
+ scope(g,'playerCharacterId',t.actorId);
+ scope(c0,'task','不是上次发下的任务');
+ g.qijuHistory.push({...q});assert.equal(game.audience.ownFaceOrders(view).length,0);g.qijuHistory.pop();
+ assert.equal(game.audience.ownFaceOrders(view).length,1);
+ // Save this child through the original manager, then explicitly open that
+ // new slot via the same NewUI archive: past documents survive two real loads,
+ // but the first trial ticket and original host timeline still don't.
+ assert.equal(await game.saves.save('续阅交办测试卷',{slot:1}),true,w.errors.join('\n'));
+ const box=openSaves({game,inGame:true,onLoaded:noop});
+ const reopen=await until(()=>find(box.opts.content,x=>x.tag==='div.sv-card')
+   .map(x=>({name:find(x,n=>n.tag==='h4')[0]?.textContent,button:find(x,n=>n.tag==='button.q-yapai'&&n.textContent==='启封')[0]}))
+   .find(x=>x.name==='续阅交办测试卷')?.button,'same player saved child volume');
+ const read=reopen.props.onclick();assert.equal(views.sheets.at(-1).opts.title,'启封此卷？');
+ await accept(views.sheets.at(-1));await read;assert.equal(box.reason,'ok',w.errors.join('\n'));
+ assert.notEqual(c.GM,g);assert.equal(c.GM._parentTimelineId,g._timelineId);
+ assert.equal(c.GM.turn,g.turn);assert.equal(w.asks(),asked);
+ assert.equal(game.audience.ownFaceOrders(game.perspective())[0].task,task);
+ assert.equal(game.refereeTrial.request().ready,false);
+}
 (async()=>{await combined();await combined(true);
- console.log('PASS NewUI confirmation/report/archive + original proclamation and face order -> verified quota and pending self-report -> both saves and explicit load; combined write abort returns to both original states');
+ console.log('PASS original NewUI confirmation/report and two slots; two real loads retain own saved face order without summon or renewed referee authority; combined write abort restores both ledgers');
 })().catch(e=>{console.error(e);process.exitCode=1;});

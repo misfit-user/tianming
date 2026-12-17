@@ -368,6 +368,27 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     return [...groups.entries()];
   }
   // ---------- 召对卷（名单） ----------
+  const ownOrderChanges=['view:changed','game:entered','game:left','game:advanced','clock:day'];
+  function ownOrderView() {
+    const actor=game.perspective?.();
+    const world=game.refereeTrial?.worldIdentity?.();
+    return game.running&&world&&actor?.isPlayer&&!actor.previewing&&actor.id?world+':'+actor.id:'';
+  }
+  function openOwnOrders(bound) {
+    if(!bound||ownOrderView()!==bound)return;
+    const rows=A.ownFaceOrders?.(game.perspective())||[];
+    if(!rows.length)return;
+    const body=h('div.au-cms',h('p.au-hint','只查本人原交办，不召见、不另下命。'),
+      h('section.au-cm.active',rows.map(r=>h('div.row',
+        h('header',h('b',r.name),h('small',`第 ${r.assigned} 回所交 · ${r.deadline}`)),h('p',r.task),
+        h('p.fb',`承办自报 ${r.progress}%；${r.status}`)))));
+    let off=[];
+    const j=juan({title:'本人交办',note:'本卷明面原案',width:'40rem',content:body,onClosing:()=>{
+      replaceChildren(body);
+      off.splice(0).forEach(fn=>fn());
+    }});
+    off=ownOrderChanges.map(e=>game.on(e,()=>j.close('changed')));
+  }
   function openRoster() {
     prof = profile();
     const t = T();
@@ -377,7 +398,14 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     let j = null;
     const go = (f) => () => { j.close('ok'); f(); };
     const today = game.court ? game.court.todayCount() : 0;
+    const bound=ownOrderView();
+    const hasOwn=bound&&(A.ownFaceOrders?.(game.perspective())||[]).length>0;
+    let off=[];
     const content = h('div.au-roster',
+      hasOwn?h('section',h('button.q-yapai',{type:'button',onclick:()=>{
+        if(j.closing||ownOrderView()!==bound)return;
+        j.close('ok');openOwnOrders(bound);
+      }},'查看本人交办')):null,
       onCourt && game.court ? h('section', h('h5', `朝议 · 今日已${num(today)}次`), h('div.au-court', game.court.MODES.map(([k, label, note, cost]) => h('button', { type: 'button', onclick: go(() => onCourt(k)) },
         h('b', label), h('small', `${note} · 精力${num(cost)}`))))) : null,
       R.pending.length ? h('section', h('h5', `${t.pending} · ${num(R.pending.length)}`), R.pending.map((q) => h('div.au-req',
@@ -394,7 +422,9 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
       h('section', h('h5', `${t.court} · ${num(R.court.length)}`), R.court.length ? h('div.au-faces', pinnedFirst(R.court).map((c) => face(c, go(() => summon(c.name))))) : h('p.au-none', '朝中无人可召')),
       R.away.length ? h('section', h('h5', `${t.away} · ${num(R.away.length)}`), h('p.au-hint', '远方之人不能面对，点名即改遣书札'),
         h('div.au-away', R.away.map((c) => h('button', { type: 'button', title: c.location, 'data-person': c.name, onclick: go(() => onLetter && onLetter(c.name)) }, c.name, h('small', c.travel ? `→${c.travel}` : c.location))))) : null);
-    j = juan({ title: t.title, note: game.select.date().text || '', width: '58rem', height: 'min(46rem, 86vh)', content });
+    j = juan({ title: t.title, note: game.select.date().text || '', width: '58rem', height: 'min(46rem, 86vh)', content,
+      onClosing:hasOwn?()=>off.splice(0).forEach(fn=>fn()):undefined });
+    if(hasOwn)off=ownOrderChanges.map(e=>game.on(e,()=>j.close('changed')));
   }
 
   return { openRoster, summon, get opened() { return opened; } };

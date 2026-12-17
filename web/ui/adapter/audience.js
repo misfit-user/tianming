@@ -272,6 +272,12 @@ export function commitments() {
   };
   return { overdue: b.overdue.map((r) => row(r, 'overdue')), active: b.active.map((r) => row(r, 'active')), done: b.done.slice(-10).map((r) => row(r, 'done')), failed: b.failed.slice(-10).map((r) => row(r, 'failed')) };
 }
+// 仅从现档原问对、原交办、原起居注读本人明面未结差事，不开启问对或判定执行权。
+export function ownFaceOrders(view) {
+  const g=G();
+  if(!view?.isPlayer||view.previewing||view.id!==g.playerCharacterId)return [];
+  return w.TM?.Referee?.OrderProgress?.ownOpenArchive(g) || [];
+}
 // 对质：可召入者（在朝、本方、非当前对象、未在场）；最多三人
 export function confrontable() {
   const g = G();

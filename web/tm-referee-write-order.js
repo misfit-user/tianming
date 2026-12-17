@@ -28,6 +28,18 @@
     return v.fromDay===v.toDay&&String(v.id).indexOf('monthly:')===0?
       day>=first&&day<=v.toDay:day===first&&v.fromDay===first;
   }
+  function faceAnswer(g,c,a){
+    var receipts=[];
+    Object.keys(g.wenduiHistory||{}).forEach(function(k){
+      var list=g.wenduiHistory[k];
+      if (Array.isArray(list)) list.forEach(function(r){if (r&&r.taskId===c.id) receipts.push([k,r]);});
+    });
+    var h=receipts[0]&&receipts[0][1],ref=c.sourceRefs?.[0];
+    return receipts.length===1&&receipts[0][0]===a.name&&obj(h)&&obj(ref)&&h.role==='system'&&h.turn===c.assignedTurn&&
+      h.content==='【面谕】命'+a.name+'：'+c.task+'（限'+c.deadline+'回合）'&&
+      ![c,h,ref].some(function(v){return v.secret||v.private||v.hidden||v._hidden||v._secret||v._private||v.confidential||
+        v.isSecret||v.isPrivate||v.isHidden||v.public===false||v.visibility&&v.visibility!=='public';})?h:null;
+  }
   function direct(g,id){
     var list=g._npcCommitments, io=TM.ImperialOrders,f=W.localLedgerOwner();
     if (!text(id)||!/^order-\d+-\d+$/.test(id)||!obj(list)||!obj(g.wenduiHistory)||!f||!whole(g.turn)||
@@ -57,17 +69,8 @@
         refs[0].turn!==c.assignedTurn||refs[0].authority!=='player_pin'||
         io.all(g).some(function(x){return x.c!==c&&x.c.sourceId===source;})) return fail('面谕出处、期限或原话不符');
     // 只接受真实问对入口同时写下的面谕。按 taskId 交叉核实，不凭一行旧承诺反推来源。
-    var receipts=[];
-    Object.keys(g.wenduiHistory).forEach(function(k){
-      var arr=g.wenduiHistory[k];
-      if (Array.isArray(arr)) arr.forEach(function(r){if (r&&r.taskId===id) receipts.push([k,r]);});
-    });
-    var h=receipts[0]&&receipts[0][1];
-    if (receipts.length!==1||receipts[0][0]!==a.name||!obj(h)||h.role!=='system'||h.turn!==c.assignedTurn||
-        h.content!=='【面谕】命'+a.name+'：'+c.task+'（限'+c.deadline+'回合）'||
-        [c,h,refs[0]].some(function(v){return v.secret||v.private||v.hidden||v._hidden||v._secret||v._private||v.confidential||
-          v.isSecret||v.isPrivate||v.isHidden||v.public===false||v.visibility&&v.visibility!=='public';}))
-      return fail('问对记录不能互证这件面谕');
+    var h=faceAnswer(g,c,a);
+    if(!h)return fail('问对记录不能互证这件面谕');
     if ((c.category!=='query'&&c.category!=='write')||c.verificationStatus!=='pending'||c._terminalSettled||c._retiredPersonnel||
         c.executionBlock||c.feedback||c.reportedComplete||c.playerAcceptance||c.taxReceiptIds||c.evidenceRefs||c.overdue||
         c.lastReportId||c.reportState!=='not_due'||(c.status!=='pending'&&c.status!=='executing')||
@@ -303,23 +306,27 @@
         entry:{edict:l.row.edict,actor:v.a.id,order:v.c.id,side:v.side,reason:l.row.reason,verified:false}};
     }});
   // 推3只接原问对正常「下达」亲签的查册／撰册，旧任务不得靠同名或文字反推签发人。
-  function signedPair(g,v){
+  function signedPair(g,v,timeline){
     var s=g===global.GM&&R.Pending?.playerSeat(g),c=v.c,a=v.a;
     if(!s||!s.ruler||!obj(c)||!obj(a)||!text(g.sid)||!text(g._campaignId)||!text(g._timelineId)||
         a.factionId!==s.f.id||a._envoy||a.fromFaction||
         !/^(?:核对|核查|查核|编写|撰拟)(?:本地|本州)?(?:乡学|书院|学堂)(?:名册|书目|学籍|藏书目录)。?$/.test(c.task)) return null;
-    return json(['tm-referee-face-order/1',g.sid,g._campaignId,g._timelineId,s.a.id,s.f.id,a.id,
+    return json(['tm-referee-face-order/1',g.sid,g._campaignId,timeline||g._timelineId,s.a.id,s.f.id,a.id,
       c.id,c.sourceId,c.task,c.assignedTurn,c.assignedDay,c.deadline,c.dueDay]);
   }
   function stamp(g,id){
     var v=view(id);
     return !v.error&&v.c.assignedTurn===g.turn&&v.old===0?signedPair(g,v):null;
   }
+  function faceStampMatches(g,c,a,q,issuedTimeline){
+    var signed=signedPair(g,{c:c,a:a},issuedTimeline);
+    return signed&&only(q,['taskId','content','turn','category','date','_refereeFaceOrder'])&&q._refereeFaceOrder===signed&&
+      q.turn===c.assignedTurn&&q.category==='问对'&&text(q.date)&&q.content==='【面谕】'+a.name+'：'+c.task?signed:null;
+  }
   function trialView(g,id){
     var v=view(id),c=v.c,q=one(g.qijuHistory,'taskId',id);
-    var signed=!v.error&&signedPair(g,v);
-    if(!signed||!q||!only(q,['taskId','content','turn','category','date','_refereeFaceOrder'])||q._refereeFaceOrder!==signed||
-        q.turn!==c.assignedTurn||q.category!=='问对'||!text(q.date)||q.content!=='【面谕】'+v.a.name+'：'+c.task)return null;
+    var signed=!v.error&&faceStampMatches(g,c,v.a,q);
+    if(!signed)return null;
     return {key:v.key,source:id,signed:signed,signature:v.signature,old:v.old,task:json(c),turn:g.turn,
       due:c.dueDay,actor:v.a.id,name:v.a.name,side:v.side,qiju:json(q),answer:json(v.originalAnswer)};
   }
@@ -341,7 +348,45 @@
       tasks.length===1&&answers.length===1&&tasks[0][0]===p.name&&answers[0][0]===p.name&&
       json(tasks[0][1])===p.task&&json(answers[0][1])===p.answer;
   }
-  R.OrderProgress={view:view,land:land,assignedInTurn:assignedInTurn,stamp:stamp,trialOffer:trialOffer,trialView:trialView,trialRetained:trialRetained};
+  // Current player's ordinary read-only ledger. A loaded copy may have a
+  // different timeline, but no old lease or write evidence is revived:
+  // require the exact authored records actually present together in this save.
+  function ownOpenArchive(g){
+    var io=TM.ImperialOrders,s=g===global.GM&&g.running&&!g.busy&&!g._endTurnBusy&&!g._endTurnCommitPending&&
+      !g._loadHydrationPending&&R.Pending?.playerSeat(g);
+    if(!s?.ruler||!io||!Array.isArray(g.qijuHistory)||!obj(g.wenduiHistory)||!obj(g._npcCommitments))return [];
+    var all=Object.values(g._npcCommitments).flatMap(rows=>Array.isArray(rows)?rows:[]);
+    var records=io.all(g),items=[];
+    for(const q of g.qijuHistory){
+      if(!obj(q)||typeof q._refereeFaceOrder!=='string'||q._refereeFaceOrder.length>2048)continue;
+      var old;
+      try{old=JSON.parse(q._refereeFaceOrder);}catch(_){continue;}
+      if(!Array.isArray(old)||typeof old[3]!=='string'||!/^tml_[a-zA-Z0-9_-]{1,124}$/.test(old[3])||
+          one(g.qijuHistory,'taskId',q.taskId)!==q||all.filter(c=>c?.id===q.taskId).length!==1)continue;
+      var entry=records.find(r=>r.c.id===q.taskId),c=entry?.c,a=entry?.actor,refs=c?.sourceRefs;
+      var answer=c&&a&&faceAnswer(g,c,a);
+      if(!c||!a||!text(a.id)||!text(a.name)||a.id!==c.actorId||entry.name!==a.name||a.id===s.a.id||
+          a.isPlayer||a.alive===false||a.dead||a._fakeDeath||!scoped(a,s.f)||!scoped(c,s.f)||
+          W.find('char',a.id).it!==a||W.find('char',a.name).it!==a||!text(c.task)||c.sourceText!==c.task||
+          !/^order-\d+-\d+$/.test(c.id)||!whole(c.assignedTurn)||c.assignedTurn>g.turn||
+          !whole(c.assignedDay)||!whole(c.deadline)||!c.deadline||!whole(c.dueDay)||
+          c.sourceType!=='direct-order'||c._source!=='direct-order'||c.schemaVersion!==2||c.responsibility!=='npc'||
+          c.sourceId!=='direct:'+c.assignedTurn+':'+a.id+':'+c.task||all.some(x=>x!==c&&x?.sourceId===c.sourceId)||
+          !Array.isArray(refs)||refs.length!==1||!obj(refs[0])||refs[0].id!==c.sourceId||
+          refs[0].type!=='direct-order'||refs[0].turn!==c.assignedTurn||refs[0].authority!=='player_pin'||
+          !['pending','executing','delayed'].includes(c.status)||!['pending','pending_review'].includes(c.verificationStatus)||
+          c._terminalSettled||!whole(c.progress)||c.progress>100||
+          !answer||[c,answer,refs[0]].some(x=>x.screened||x.audience!=null&&x.audience!=='public')||
+          !faceStampMatches(g,c,a,q,old[3]))continue;
+      var time=io.deadlineInfo(g,c);
+      if(!Number.isFinite(time.left))continue;
+      items.push({name:a.name,task:c.task,progress:c.progress,assigned:c.assignedTurn,deadline:time.text,day:c.dueDay,
+        status:c.verificationStatus==='pending_review'?'承办自报完成，尚待核验':
+          time.overdue?'已逾期，尚未验收':c.status==='delayed'?'承办受阻，尚未验收':'尚未验收'});
+    }
+    return items.sort((a,b)=>a.day-b.day);
+  }
+  R.OrderProgress={view:view,land:land,assignedInTurn:assignedInTurn,stamp:stamp,trialOffer:trialOffer,trialView:trialView,trialRetained:trialRetained,ownOpenArchive:ownOpenArchive};
   W.define({name:'orderProgress',field:'commitment_update',
     description:'先看 orderProgress:交办编号。只记问对中明交本人且有原文互证的查办、撰拟自报进展，限期前每回合一次；不宣告办成，不发复命，不替玩家验收。',
     parameters:{type:'object',additionalProperties:false,required:['order','actor','side','degree','reason'],properties:{

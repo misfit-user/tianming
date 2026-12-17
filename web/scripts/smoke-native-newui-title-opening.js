@@ -10,13 +10,13 @@ const text=n=>typeof n==='string'?n:(n?.textContent||'')+(n?.children||[]).map(t
 function h(tag,p,...children){
  if(!p||typeof p!=='object'||p.tag||Array.isArray(p)){children.unshift(p);p={};}
  const classes=new Set(),events=new Map();
- const n={tag,props:p,tagName:tag.split('.')[0].toUpperCase(),style:{},dataset:{},children:[],className:'',textContent:'',value:'',
+ const n={tag,props:p,tagName:tag.split('.')[0].toUpperCase(),style:{},dataset:{},children:[],className:'',textContent:'',value:p.value||'',
   classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x),
    toggle(x,on){return (on===undefined?!classes.has(x):on)?classes.add(x):classes.delete(x);}},
   setAttribute(k,v){n[k]=v;},removeAttribute(k){delete n[k];},
   addEventListener(k,fn){(events.get(k)||events.set(k,[]).get(k)).push(fn);},
   trigger(k,e={preventDefault:noop}){return Promise.all((events.get(k)||[]).map(f=>f(e)));},
-  focus:noop,showModal(){n.open=true;},close(){n.open=false;},remove(){n.parent?.children.splice(n.parent.children.indexOf(n),1);},
+  focus:noop,select:noop,showModal(){n.open=true;},close(){n.open=false;},remove(){n.parent?.children.splice(n.parent.children.indexOf(n),1);},
   append(...x){for(const v of x.flat(Infinity).filter(v=>v!=null&&v!==false)){if(typeof v==='object')v.parent=n;n.children.push(v);}},
   appendChild(x){n.append(x);return x;},
   replaceChildren(...x){n.children=[];n.append(...x);},
@@ -38,6 +38,7 @@ let build;
 async function harness(){
  const scenario=book(), domain=()=>{attempts++;throw Error('model/network out of scope');};
  const body=h('body'),head=h('head'),menu=h('main'),legacy=h('div');legacy.id='scn-page';let attempts=0,entered=0;
+ for(const id of ['bar','E','G','launch']){const n=h('div');n.id=id;body.append(n);}
  const documents=[body,head,legacy],hooks=new Map(),sheets=[],veils=[],timers=new Set();
  const document={body,head,readyState:'complete',createElement:h,querySelector:()=>null,querySelectorAll:()=>[],
   getElementById:id=>documents.flatMap(nodes).find(x=>x.id===id)||null};
@@ -61,19 +62,21 @@ async function harness(){
  const load=f=>vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c,{filename:f});
  for(const f of ['libs/polygon-clipping-0.15.7.min.js','tm-map-workbench.js','tm-start-contracts.js','tm-start-compiler.js','tm-faction-membership.js','tm-start-world.js','tm-native-fiscal-adapter.js','tm-start-selector.js','tm-patches-start.js','tm-seat.js'])load(f);
  assert.deepEqual(Array.from(c.TM.NativeWorld.inspect(scenario)),[]);
- const bundle=await (build||=esbuild.build({stdin:{contents:"export {game} from './ui/adapter/game.js'; export {createTitle} from './ui/screens/title.js';",resolveDir:root},
+ const bundle=await (build||=esbuild.build({stdin:{contents:"export {game} from './ui/adapter/game.js'; export {createTitle} from './ui/screens/title.js'; export {openSaves} from './ui/screens/saves.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',plugins:[{name:'paint-only',setup(b){
-   b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>a.importer.endsWith('/screens/title.js')?{namespace:'paint',path:a.path}:null);
+   b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>/\/screens\/(?:title|saves)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
-    'export const {h}=ports;':a.path.includes('/loading.')?
+    'export const {h,replaceChildren}=ports;':a.path.includes('/loading.')?
     'export const {cover}=ports;':'export const {juan,qianzi,zhou,loadFonts,yapai}=ports;'}));
   }}]}));
- const ports={h,loadFonts:async()=>{},yapai:noop,zhou:()=>h('div'),qianzi:()=>h('select'),
+ const ports={h,replaceChildren:(n,...items)=>n.replaceChildren(...items),loadFonts:async()=>{},yapai:noop,zhou:()=>h('div'),qianzi:()=>h('select'),
   cover(){const veil={painted:Promise.resolve(),done(){veil.closed=true;}};veils.push(veil);return veil;},
-  juan(opts){const sheet={opts,close(reason){sheet.reason=reason;}};sheets.push(sheet);return sheet;}};
+  juan(opts){const sheet={opts,get closing(){return !!sheet.reason;},close(reason){
+   if(sheet.closing)return;sheet.reason=reason;opts.onClosing?.();sheet.finish(reason);
+  }};sheet.closed=new Promise(r=>{sheet.finish=r;});sheets.push(sheet);return sheet;}};
  const module={exports:{}};
  vm.runInContext('(function(module,ports){'+bundle.outputFiles[0].text+'\n})',c)(module,ports);
- const {game,createTitle}=module.exports;
+ const {game,createTitle,openSaves}=module.exports;
  c.doActualStart=()=>{throw Error('ordinary legacy world builder is out of this synthetic native opening');};
  await game.boot();
  const title=createTitle({root:menu,stage:{},study:{onFrame:noop,setShot:noop},game,onEnter(){entered++;}});
@@ -91,7 +94,7 @@ async function harness(){
   assert.equal(c.TM.NativeStart.status().phase,'choosing',text(dialog));
   return dialog;
  }
- return {c,scenario,legacy,open,panel,visible,selector,timers,veils,sheets,entered:()=>entered,attempts:()=>attempts,game,load};
+ return {c,scenario,legacy,open,panel,visible,selector,timers,veils,sheets,entered:()=>entered,attempts:()=>attempts,game,load,title,menu,openSaves};
 }
 async function cancellation(before){
  const w=await harness(),identity=w.c.GM;
@@ -129,7 +132,7 @@ async function nativeTransaction(w){
  db.seed('autosave',17);db.seed('slot_0',17);
  const builder=saveBuilder(),lifecycle=fs.readFileSync(path.join(root,'tm-save-lifecycle.js'),'utf8');
  c.TM_SaveDB=db.api;
- c._buildSaveState=opts=>builder.c._buildSaveState(opts);
+ c._buildSaveState=opts=>builder.c._buildSaveState({gm:c.GM,p:c.P,...opts});
  load('tm-start-commit.js');
  // Only the dense initializer and renderer hydration are fixture-sized.
  // Real StartCommit, the load commit/rollback wrapper, the canonical
@@ -153,9 +156,11 @@ async function nativeTransaction(w){
  c._tmCaptureLoadTransaction=()=>({id:'native-fixture-load',old:c.GM,oldPrefs:c.P});
  c._tmRestoreLoadTransaction=saved=>{c.GM=saved.old;c.P=saved.oldPrefs;};
  c._fullLoadGameApplyImpl=async({gameState},options,lease)=>{
-  assert(options.nativeStart&&c._tmActiveLoadTransaction===lease);
+  assert(c._tmActiveLoadTransaction===lease);
+  await c.TM.NativeWorld.validateSnapshot(gameState.GM);
+  c.TM.NativeWorld.rebind(gameState.GM);
   c.GM=gameState.GM;c.P=gameState.P;
-  c.GM.busy=true;c.GM._loadHydrationPending=true;
+  c.GM.busy=!!options.nativeStart;c.GM._loadHydrationPending=!!options.nativeStart;
   present(options); // exact final presentation call site from the original loader
  };
  vm.runInContext(`
@@ -175,7 +180,7 @@ async function nativeTransaction(w){
  `,c);
  return {db,old,oldPrefs,catalog};
 }
-async function opening({before=false,abort=false}={}){
+async function opening({before=false,abort=false,archiveBefore=false}={}){
  const w=await harness(),{c,game}=w, {db,old,oldPrefs,catalog}=await nativeTransaction(w);
  const published=[],toasts=[];
  game.on('game:entered',()=>published.push({id:c.GM.playerCharacterId, pending:c.GM._loadHydrationPending}));
@@ -235,12 +240,73 @@ async function opening({before=false,abort=false}={}){
    assert.equal(g.nativeWorld.ruleset.id,'rules-fb');assert.deepEqual(Array.from(g.nativeWorld.authority.grants),['diplomacy']);
    assert.equal(saved.gameState.P.conf.gameMode,'light_hist');assert.equal(saved.gameState.P.conf.difficulty,'hardcore');
   }
+  await archiveCycle(w,db,archiveBefore);
  }
  assert.equal(w.attempts(),0);
  console.log('PASS original native confirmation '+(abort?'abort: no entry, old world and both saves restored; Return works':'commit: one entry only after complete dual-slot write; original identity, location and settings restored from both slots'));
 }
+
+async function archiveCycle(w,db,before){
+ const {c,load,game,openSaves}=w;
+ load('tm-save-manager.js');
+ const launch=fs.readFileSync(path.join(root,'tm-launch.js'),'utf8');
+ vm.runInContext(['_cleanupOverlays','resetLaunchRuntimeShell','backToLaunch'].map(n=>functionSource(launch,n)).join('\n'),c);
+ c.saveP=noop;
+ const card=(j)=>nodes(j.opts.content).find(n=>n.tag==='div.sv-card.auto');
+ const action=(n,label)=>nodes(n).find(x=>x.tag==='button.q-yapai'&&text(x)===label);
+ async function fromTitle(expectedTurns){
+  await game.leave();await w.title.show();
+  const resume=nodes(w.menu).find(n=>n.tag==='button'&&text(n).startsWith('續卷'));
+  resume.props.onclick();
+  const shelf=w.sheets.at(-1);
+  assert.equal(shelf.opts.title,'案卷目录');
+  const auto=await waitFor(()=>card(shelf),'ordinary title archive never showed its automatic volume');
+  const same=c.GM,n=w.entered(),open=action(auto,'启封');
+  assert(open);
+  const name=text(nodes(auto).find(x=>x.tag==='h4'));
+  const date=text(nodes(auto).find(x=>x.tag==='div.sv-meta'));
+  await open.props.onclick();
+  await waitFor(()=>w.entered()===n+1,'the ordinary title did not finish reading the selected volume');
+  assert.notEqual(c.GM,same);assert.equal(shelf.reason,'ok');
+  assert.equal(c.GM.turn,expectedTurns);
+  assert.equal(game.perspective().id,'cr');assert.equal(game.perspective().ruler,false);
+  assert.equal(c.GM.startContext.startRegionId,'rb');assert.equal(c.GM.chars.find(x=>x.id==='cr').location,'乙城');
+  assert.equal(c.GM.nativeWorld.ruleset.id,'rules-fb');
+  assert.deepEqual(Array.from(c.GM.nativeWorld.authority.grants),['diplomacy']);
+  assert(!w.selector());assert(!game.refereeTrial.isWorld());
+  return {name,date};
+ }
+ const writes=()=>db.transactions.filter(t=>t.staged.some(x=>x.store==='saves')).length;
+ const canonical=writes();
+ await fromTitle(1);
+ assert.equal(writes(),canonical,'reading the paired new archive does not write another game save');
+ // This subsequent explicit vanilla re-seal has always used the original single
+ // slot writer. Preserve the older mirror instead of editing fixture metadata.
+ c.GM.turn++;
+ const shelf=openSaves({game,inGame:true}), auto=await waitFor(()=>card(shelf),'in-game automatic card missing');
+ const reseal=action(auto,'重新封缄');assert(reseal);
+ const saving=reseal.props.onclick(), label='乙城案卷·续期';
+ const nameAsk=w.sheets.at(-1);assert.equal(nameAsk.opts.title,'为此卷命名');
+ nameAsk.opts.content.value=label;
+ nameAsk.opts.actions[0].onclick({close:nameAsk.close});await saving;
+ const [mirror,numbered]=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
+ assert.equal(mirror.gameState.GM.turn,1);assert.equal(numbered.gameState.GM.turn,2);assert.equal(numbered.name,label);
+ assert.equal(writes(),canonical+1,'the old re-seal writes only its original slot once');shelf.close('cancel');
+ const displayed=await fromTitle(2);
+ assert.equal(writes(),canonical+1,'a title archive read is not a new save');
+ if(before){
+  assert.equal(displayed.name,mirror.name);assert.notEqual(displayed.name,numbered.name);
+  assert.match(displayed.date,/第[一1]回合/);
+  console.log('BASELINE: title automatic card displays the old mirror name, but the genuine click opens the newer numbered record');
+ }else{
+  assert.equal(displayed.name,numbered.name);assert.match(displayed.date,/第[二两2]回合/);
+  console.log('PASS official title archive: original native same-seat opening and a later ordinary re-seal read the exact labelled volume, without replaying opening or writing either slot');
+ }
+}
+
 (async()=>{
  if(process.argv.includes('--baseline-commit'))return opening({before:true,abort:true});
+ if(process.argv.includes('--baseline-archive'))return opening({archiveBefore:true});
  await cancellation(process.argv.includes('--baseline-cancel'));
  if(!process.argv.includes('--baseline-cancel')){await opening();await opening({abort:true});}
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});

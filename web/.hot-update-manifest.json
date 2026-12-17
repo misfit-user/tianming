@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "faafe56d5fc065eefd5eb9065dbafb8f71aadc90dd2258bd240462416c167ea8",
-      "size": 38851
+      "sha256": "049fd650d31fe873ab74b7b5b659064b0a07a2749ee20784d036631b033703a2",
+      "size": 39001
     },
     {
       "path": "ui/adapter/gongwei.js",

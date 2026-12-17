@@ -409,7 +409,8 @@ const saves = {
       const rows = w.TM_SaveDB && typeof w.TM_SaveDB.list === 'function' ? await w.TM_SaveDB.list() : [];
       for (const s of rows || []) {
         if (!s) continue;
-        if (s.id === 'autosave') bySlot[0] = s;
+        // 启封自动卷实际走 SaveManager.loadFromSlot(0)。镜像只可补没有主槽的目录，不盖过所读卷签。
+        if (s.id === 'autosave') { if (!bySlot[0]) bySlot[0] = s; }
         else if (/^slot_\d+$/.test(s.id || '')) bySlot[+s.id.slice(5)] = s;
         else if (s.id === 'pre_endturn' && s.commitState === 'committed' && s.snapshotId && s.turn) { out.pre = saveMeta(s, 'pre', null); preSnapshot = s.snapshotId; }
       }

@@ -51,6 +51,20 @@
     });
     return out;
   }
+  // The closed referee docket may register an exact published original as material,
+  // not as an order to the legacy prose-to-duty parser. Preserve that ownership in the original tracker on save.
+  var refereePendingMark='referee-docket/1';
+  function isRefereeDocketOriginal(t){return !!t&&t._refereeDocketOrigin===refereePendingMark;}
+  function collectRefereePending(G,edict){
+    if(!G||!edict||typeof edict.id!=='string'||!edict.id||edict.turn!==G.turn||edict.status!=='promulgated'||
+      !str(edict.text)||str(edict.text)!==edict.text||
+      list(G.edicts).filter(function(e){return e&&e.id===edict.id;}).length!==1||!G.edicts.includes(edict)||
+      (G._edictTracker!=null&&!Array.isArray(G._edictTracker))||list(G._edictTracker).some(function(t){return t&&t.id===edict.id;}))return null;
+    var t=collect(G,[{id:edict.id,content:edict.text,category:'诏书'}],G.turn)[0];
+    if(!t)return null;
+    t._refereeDocketOrigin=refereePendingMark;
+    return t;
+  }
   // 中枢作出任免与外地当事人收到告身是两件事。仅限整份可识别的人事诏；
   // 夹有外地实务、跨国、手写信或不明收件人的，一律保留原送达门槛。
   function courtRecipients(G,t) {
@@ -317,5 +331,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,collectRefereePending:collectRefereePending,isRefereeDocketOriginal:isRefereeDocketOriginal,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
 })(typeof window!=='undefined'?window:globalThis);

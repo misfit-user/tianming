@@ -230,7 +230,7 @@ function retirePersonnel(g,posts){
   var source=c.sourceType||c._source;
   if(source==='edict'){
    var e=arr(g._edictTracker).find(t=>t&&'edict:'+t.id===c.sourceId);
-   if(!e||e.content!==c.task||!ch.name||ch.name!==name||['obstructed','failed','cancelled','revoked','rejected'].includes(e.status))return;
+   if(!e||TM.EdictOutcomes?.isRefereeDocketOriginal?.(e)||e.content!==c.task||!ch.name||ch.name!==name||['obstructed','failed','cancelled','revoked','rejected'].includes(e.status))return;
    if(!parsed.has(e))parsed.set(e,edictParts(g,c.task,posts,e.turn));
    var parts=parsed.get(e);
    if(assignedText(ch,parts)||!parts.some(p=>p.personnel&&(p.names.includes(ch)||compact(p.text).includes('原任'+ch.name+'着免'))))return;
@@ -257,7 +257,7 @@ function ingestEdicts(g){
  var posts=officeNames(g);
  retirePersonnel(g,posts);
  arr(g._edictTracker).forEach(e=>{
-  if(!e||!e.id||!e.content||['pending_delivery','rejected','cancelled','revoked','completed','failed','archived','executed','aborted','withdrawn'].includes(e.status))return;
+  if(!e||!e.id||!e.content||TM.EdictOutcomes?.isRefereeDocketOriginal?.(e)||['pending_delivery','rejected','cancelled','revoked','completed','failed','archived','executed','aborted','withdrawn'].includes(e.status))return;
   // _endTurn_collectInput 先挂信件，AI 尚未来得及标 pending_delivery。
   if(arr(e._letterIds).some(id=>!arr(g.letters).some(l=>l&&l.id===id&&['delivered','returned','replying'].includes(l.status))))return;
   var text=String(e.content),parts=edictParts(g,text,posts,e.turn);

@@ -245,7 +245,8 @@
         q[0].time!==e.time||q[0].category!=='诏令'||
         q[0].content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
         t.length!==1||!only(t[0],['id','content','category','turn','status','assignee','feedback','progressPercent',
-          'lastSubmittedTurn','_crossFactionChecked','_deliveryChecked','_deliveryStatus'])||
+          'lastSubmittedTurn','_crossFactionChecked','_deliveryChecked','_deliveryStatus','_refereeDocketOrigin'])||
+        Object.hasOwn(t[0],'_refereeDocketOrigin')&&(!central||!TM.EdictOutcomes?.isRefereeDocketOriginal?.(t[0]))||
         t[0].id!==id||t[0].content!==e.text||t[0].category!=='诏书'||t[0].turn!==g.turn||t[0].status!=='pending'||
         t[0].assignee!==''||t[0].feedback!==''||t[0].progressPercent!==0||t[0].lastSubmittedTurn!==g.turn||
         !(t[0]._crossFactionChecked===true&&t[0]._deliveryChecked===true&&t[0]._deliveryStatus==='local'||

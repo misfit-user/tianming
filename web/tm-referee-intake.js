@@ -83,7 +83,7 @@
   // 真人原按钮已颁诏；试验回合不跑旧收集整段，只用原追踪簿按这个号挂「待回报」。
   function admitPublished(ctx){
     const {g}=R.Turn.current(ctx);
-    if(!R.Pending.playerSeat(g)?.ruler||typeof TM.EdictOutcomes?.collect!=='function'||
+    if(!R.Pending.playerSeat(g)?.ruler||typeof TM.EdictOutcomes?.collectRefereePending!=='function'||
         g._edictTracker!=null&&!Array.isArray(g._edictTracker))return;
     const heads=array(g.edicts).filter(e=>e?.turn===g.turn&&e.status==='promulgated');
     if(heads.length!==1)return;
@@ -92,8 +92,10 @@
         [e.buildingOrderRefs,e._chainEffects].some(a=>!Array.isArray(a)||a.length)||e.buildingBindingText!==''||
         array(g.letters).some(r=>r?._edictId===p.id)||
         [g._edictLifecycle,g._savedEdictLifecycle].some(book=>array(book).some(r=>r?.edictId===p.id)))return;
-    // 显传原号，不用旧正文包含匹配；无政令执行、送达、进度或生成效果。
-    TM.EdictOutcomes.collect(g,[{id:p.id,content:p.text,category:'诏书'}],p.turn);
+    // Only the exact new original goes to the docket. Any original task already recorded
+    // on that number keeps its own existing handling, never reclassified here.
+    if(Object.values(g._npcCommitments||{}).some(rows=>array(rows).some(x=>x?.sourceId==='edict:'+p.id)))return;
+    TM.EdictOutcomes.collectRefereePending(g,e);
   }
   const evidenceValue=e=>e.edict?JSON.stringify([e.text,e.edict]):e.text;
   function trackedPublicEdicts(g){
@@ -102,7 +104,8 @@
       if(!t||!ref(t.id)||unique(g._edictTracker,'id',t.id)!==t||t.category!=='诏书'||t.status!=='pending'||
           !Number.isSafeInteger(t.turn)||t.turn<1||t.turn>g.turn||t.lastSubmittedTurn!==t.turn||
           !approved(t,['id','content','turn','category','status','assignee','feedback','progressPercent','lastSubmittedTurn',
-            '_crossFactionChecked','_deliveryChecked','_deliveryStatus','_letterIds','_remoteTargets','_dispatchOrigin']))continue;
+            '_crossFactionChecked','_deliveryChecked','_deliveryStatus','_letterIds','_remoteTargets','_dispatchOrigin','_refereeDocketOrigin'])||
+          Object.hasOwn(t,'_refereeDocketOrigin')&&!TM.EdictOutcomes?.isRefereeDocketOriginal?.(t))continue;
       const p=publishedPaper(g,unique(g.edicts,'id',t.id));
       if(!p||t.content!==p.text||t.turn!==p.turn)continue;
       orders.push({id:t.id,turn:t.turn,category:t.category,content:t.content,status:t.status,original:p});

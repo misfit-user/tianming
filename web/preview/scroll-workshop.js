@@ -2266,10 +2266,11 @@
     if (spec?.[0]!=='overview'||state.documentOrigin?.kind!=='new') return null;
     const book=sc();
     if (Object.hasOwn(book,'nativeStart')||!Array.isArray(book.factions)||!Array.isArray(book.characters)) return null;
-    if (!book.factions.length) return {chapter:2,title:'先登记一个势力',detail:'从一方势力起笔。正文可以边写边补。',action:'登记势力'};
-    if (!book.characters.length) return {chapter:1,title:'再录入一位人物',detail:'已有势力。先录一位可能登场的人，再决定从谁开局。',action:'登记人物'};
-    if (startSummary(book).issue&&fields.groups(book,0,'',0).some(([title])=>title==='开局身份'))
-      return {chapter:0,title:'选定开局身份',detail:'人物和势力都已入卷。由你选定开局人物和所属势力。',action:'核对身份'};
+    if (!book.factions.length) return {chapter:2,title:'先写世界，也可以登记势力',detail:'可以留在这里写开场；需要时直接登记第一支势力。',action:'登记势力'};
+    if (!book.characters.length) return {chapter:1,title:'名册里还没有人物',detail:'可以录入一位会登场的人物，无需现在指定由谁开局。',action:'登记人物'};
+    const opening=startSummary(book);
+    if (opening.legacy&&opening.issue&&fields.groups(book,0,'',0).some(([title])=>title==='开局身份'))
+      return {chapter:0,title:'试跑前核对旧式开局配置',detail:'这份底稿沿用旧式开局入口。写剧本时可先留空；用该入口试跑前再核对。',action:'核对开局'};
     return null;
   }
   function firstManuscriptLine(spec) {
@@ -4370,7 +4371,7 @@
     starterCaption(template);
     if (template.id==='blank') {
       note.innerHTML='<h4>从一张白纸起笔</h4><p>人物、势力与开场都由你来定。可以先写一段概述，再逐步补齐。</p>'+
-        '<dl><dt>人物</dt><dd>登记势力与人物，选定开局身份。</dd>'+
+        '<dl><dt>名册</dt><dd>势力与人物可随写作补录。旧式开局配置等试跑前再核对。</dd>'+
         '<dt>舆图</dt><dd>绘制地块，指定各地归属。</dd>'+
         '<dt>国师</dt><dd>点「请国师看本篇」拟好委托，确认后再发送。</dd></dl>';
       return;
@@ -4392,11 +4393,11 @@
     const choices=templates.map(item=>{
       const title=item.id==='blank'?'空白剧本':item.title;
       const role=[item.playerCharacter,item.playerFaction].filter(Boolean).join(' · ');
-      return '<option value="'+E(item.id)+'"'+(item.id==='blank'?' selected':'')+'>'+E(title)+'　　'+E(role||'自定开局')+'</option>';
+      return '<option value="'+E(item.id)+'"'+(item.id==='blank'?' selected':'')+'>'+E(title)+'　　'+E(role||'可先写概述')+'</option>';
     }).join('');
     dialog('新建剧本','<div class="docketNewForm"><div class="starterFields">'+
       '<label class="field">剧本名<input id="newName" aria-describedby="draftCreateFoot" autofocus maxlength="100" required placeholder="输入剧本名"></label>'+
-      '<label class="field">底稿与开局身份<select id="starter" size="'+Math.max(2,Math.min(5,templates.length))+'" aria-describedby="starterNote">'+
+      '<label class="field">选择底稿<select id="starter" size="'+Math.max(2,Math.min(5,templates.length))+'" aria-describedby="starterNote">'+
       choices+'</select></label>'+
       '<div class="newPeriod"><label class="field">朝代（选填）<input id="newDyn" maxlength="24"></label>'+
       '<label class="field">开局年份（选填）<input id="newYear" type="text" maxlength="12" aria-describedby="yearHint yearIssue"></label></div>'+

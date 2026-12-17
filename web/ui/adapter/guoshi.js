@@ -54,7 +54,7 @@ const inkDots = (v) => { const x = Math.max(0, Math.min(100, n0(v))); return x <
 const DEPTS = [['central', '京察'], ['provincial', '地方'], ['military', '军队'], ['fiscal', '税司'], ['judicial', '司法'], ['imperial', '内廷']];
 const SUP_HINT = { accurate: '御史布于郡县，百官无所遁形', moderate: '常设监察，地方尚有粉饰余地', vague: '监察松弛，地方报喜不报忧', blind: '御史缺员，朝廷如盲人摸象' };
 const SUP_NAME = { accurate: '洞察', moderate: '略知', vague: '朦胧', blind: '蒙蔽' };
-function lizhi() {
+function lizhi(view) {
   const g = G(), c = g.corruption || {};
   const t = n0(c.trueIndex, n0(c.overall));
   const p = c.perceivedIndex !== undefined ? n0(c.perceivedIndex) : t;
@@ -97,8 +97,19 @@ function lizhi() {
   sections.push({ kind: 'list', title: '监察机构', badge: `${insts.length} 个`, empty: '未设监察机构——可在制度设计中创设御史台/都察院/巡按等',
     items: insts.map((i) => ({ title: i.name || '未命名', meta: `覆盖：${(i.coverage || []).map((k) => DEPT_NAME[k] || k).join('/') || '—'} · 独立 ${n0(i.independence)}`, side: `腐败 ${n0(i.corruption)} · 缺员 ${Math.round(n0(i.vacancies) * 100)}%` })) });
   const cases = (c.activeCases || []).slice().reverse();
+  const seeReview = view?.isPlayer === true && view.previewing === false && view.ruler === true &&
+    g.running === true && view.id === g.playerCharacterId && !g.busy && !g._endTurnBusy &&
+    !g._endTurnCommitPending && !w.isWorldTransactionActive?.();
   if (cases.length) sections.push({ kind: 'list', title: '待决弹章', badge: `${cases.length} 件 · 超期即有代价`, tone: 'bad', go: 'docket',
-    items: cases.map((a) => { const left = n0(a.expireTurn) - n0(g.turn); return { title: String(a.text || ''), meta: `${a.severity === 'major' ? '大案' : a.severity === 'moderate' ? '中案' : '小案'} · ${a.dept || ''}`, side: left > 0 ? `余 ${left} 月` : '已逾期', tone: 'bad' }; }) });
+    items: cases.map((a) => {
+      const left = n0(a.expireTurn) - n0(g.turn);
+      const review = seeReview ? w.TM?.Timeline?.caseReviewStatus?.(g, a.id) : null;
+      const mark = review?.status === 'scheduled' ? `已定第 ${review.day} 日复核` :
+        review?.status === 'awaiting-review' ? `原定第 ${review.day} 日复核 · 第 ${review.arrivedDay} 日回案` : '';
+      const meta = `${a.severity === 'major' ? '大案' : a.severity === 'moderate' ? '中案' : '小案'} · ${a.dept || ''}`;
+      return { title: String(a.text || ''), meta: mark ? meta + ' · ' + mark : meta,
+        side: mark ? '仍待决' : left > 0 ? `余 ${left} 月` : '已逾期', tone: 'bad' };
+    }) });
   const rumors = fn('_collectRecentCases') ? w._collectRecentCases() : [];
   const CRED = { high: '可信', medium: '参考', low: '风闻' };
   sections.push({ kind: 'list', title: '近期风闻', badge: `${rumors.length} 条`, empty: '暂无相关风闻——或监察力度不足以察觉', go: rumors.length ? 'docket' : '',
@@ -286,8 +297,8 @@ function huangwei() {
     spectrum: { bands: [['失威', 0, 30, 'bad'], ['衰微', 30, 50, 'warn'], ['常望', 50, 70, 'mid'], ['威严', 70, 90, 'good'], ['暴君', 90, 100, 'bad']], mark: i, seen: p }, sections };
 }
 
-export function detail(key) {
-  return key === 'shiyun' ? shiyun() : key === 'lizhi' ? lizhi() : key === 'minxin' ? minxin() : key === 'huangquan' ? huangquan() : huangwei();
+export function detail(key, view) {
+  return key === 'shiyun' ? shiyun() : key === 'lizhi' ? lizhi(view) : key === 'minxin' ? minxin() : key === 'huangquan' ? huangquan() : huangwei();
 }
 
 // ---------- 时运 ----------

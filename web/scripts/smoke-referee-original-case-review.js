@@ -318,7 +318,104 @@ async function wrongDueAccount({corrupt=false,expires=false}={}){
  }
  assert.equal(w.online(),0);
 }
+async function originalReviewCards(){
+ const w=await reviewWorld(),{c,game:g,t,db,makeCase}=w;
+ const row=makeCase(),other=makeCase(),key='case-review:'+row.id;
+ row.evidence='W08_CARD_INTERNAL_ONLY';
+ const {build}=require('esbuild'),vm=require('node:vm'),path=require('node:path');
+ const no=()=>{};
+ function h(tag,props,...children){
+  if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
+  const el={tag,props,addEventListener:no,classList:{add:no,remove:no}};
+  replace(el,...children);return el;
+ }
+ function replace(el,...nodes){el.children=nodes.flat(Infinity).filter(x=>x!=null&&x!==false);}
+ const text=el=>typeof el==='string'?el:(el?.children||[]).map(text).join(' ');
+ function find(el,hit){return el&&typeof el==='object'?[...(hit(el)?[el]:[]),...el.children.flatMap(k=>find(k,hit))]:[];}
+ const {outputFiles}=await build({stdin:{
+  contents:"export { game } from './ui/adapter/game.js'; export { createGuoshi } from './ui/screens/guoshi.js';",
+  resolveDir:path.resolve(__dirname,'..')},bundle:true,write:false,platform:'browser',format:'cjs',
+  plugins:[{name:'synthetic-paint-only',setup(b){
+   b.onResolve({filter:/^\.\.\/core\/dom\.js$/},a=>a.importer.endsWith('/screens/guoshi.js')?
+    {namespace:'paint',path:a.path}:null);
+   b.onLoad({filter:/.*/,namespace:'paint'},()=>({contents:'export const {h,replaceChildren}=testPaint;'}));
+  }}]
+ });
+ c.addEventListener=no;c.document.querySelector=()=>null;
+ const mod={exports:{}};
+ vm.runInContext('(function(module,testPaint){'+outputFiles[0].text+'\n})',c)(mod,{h,replaceChildren:replace});
+ const {game,createGuoshi}=mod.exports,advanced=[];
+ game.on('game:advanced',event=>advanced.push(event.turn));
+ const advance=()=>game.refereeTrial.advance(game.refereeTrial.request().ticket);
+ const parent={append(node){parent.book=node;}};
+ const page=createGuoshi({game,root:parent});
+ const norm=s=>s.replace(/\s+/g,'');
+ function card(title){
+  const section=find(parent.book,n=>n.tag==='section.gs-sec.list'&&n.children.some(k=>k.tag?.startsWith('h4')&&text(k).includes('待决弹章')))[0];
+  assert(section,'the original visible case section');
+  const one=find(section,n=>n.tag==='div.bad'&&n.children[0]?.children[0]===title);
+  assert.equal(one.length,1,title);return norm(text(one[0]));
+ }
+ const read=()=>[card(row.text),card(other.text)];
+ const fakePrivacy=()=>{
+  const notice=g.evtLog.find(e=>e.ref===row.id&&e.type==='告状');
+  const previous=notice.visibility;notice.visibility='hidden';
+  try{page.show('lizhi');assert.doesNotMatch(card(row.text),/已定|回案/);}
+  finally{if(previous===undefined)delete notice.visibility;else notice.visibility=previous;}
+ };
+ assert(game.perspective().ruler);
+ page.show('lizhi');
+ assert.doesNotMatch(read()[0],/复核|回原案/);
+ scripted(w,row,[],3,{other});
+ assert.equal((await advance()).state,'committed',w.errors.join('\n'));
+ assert.equal(c.TM.SimTime.now(g),2);
+ const before=JSON.stringify(g);
+ page.show('lizhi');
+ const scheduled=read();
+ assert.match(scheduled[0],/已定第[三3]日复核.*仍待决/);
+ assert.doesNotMatch(scheduled[1],/复核|回案/);
+ assert.equal(JSON.stringify(g),before,'reading must never create a date, consume or resolve a case');
+ for(const name of ['autosave','slot_0']){
+  const saved=(await db.api.load(name)).gameState.GM;
+  assert.deepEqual(copy(t.caseReviewStatus(saved,row.id)),{status:'scheduled',day:3});
+  assert.equal(t.caseReviewStatus(saved,other.id),null);
+ }
+ fakePrivacy();
+ const entry=g.timeline.entries.find(e=>e.id===key);
+ g.timeline.entries.push(copy(entry));
+ try{page.show('lizhi');assert.doesNotMatch(card(row.text),/已定|回案/);}
+ finally{g.timeline.entries.pop();}
+ g._endTurnCommitPending=true;
+ try{page.show('lizhi');assert.doesNotMatch(card(row.text),/已定|回案/);}
+ finally{delete g._endTurnCommitPending;}
+ assert.equal((await advance()).state,'committed',w.errors.join('\n'));
+ assert.deepEqual(advanced,[2,3]);assert.equal(c.TM.SimTime.now(g),4);
+ page.show('lizhi');
+ const seen=read();
+ assert.match(seen[0],/原定第[三3]日复核.*第[四4]日回案.*仍待决/);
+ assert.doesNotMatch(seen[1],/复核|回案/);
+ assert.doesNotMatch(text(parent.book),/W08_CARD_INTERNAL_ONLY|原签名|罚银/);
+ for(const name of ['autosave','slot_0']){
+  const saved=(await db.api.load(name)).gameState.GM;
+  assert.deepEqual(copy(t.caseReviewStatus(saved,row.id)),{status:'awaiting-review',day:3,arrivedDay:4});
+  assert.equal(saved.corruption.activeCases.find(r=>r.id===row.id).status,'pending');
+ }
+ fakePrivacy();
+ const stored=g.timeline.history.find(r=>r.id===key);
+ g.timeline.history.push(copy(stored));
+ try{page.show('lizhi');assert.doesNotMatch(card(row.text),/已定|回案/);}
+ finally{g.timeline.history.pop();}
+ page.show('lizhi');assert(page.opened);
+ assert(game.observe('a').ok);
+ assert(!page.opened,'close the old book when the current player borrows a view');
+ assert.doesNotMatch(text(parent.book),/回案/);
+ page.show('lizhi');assert.doesNotMatch(text(parent.book),/回案/);
+ game.stopObserving();page.show('lizhi');assert.match(card(row.text),/回案/);
+ assert.equal(w.online(),0);
+ console.log('PASS original NewUI national affairs case cards distinguish scheduled review, actual handoff and no execution in both native slots');
+}
 (async()=>{
+ await originalReviewCards();
  await wrongDueAccount();
  await wrongDueAccount({corrupt:true});
  await wrongDueAccount({expires:true});

@@ -50,7 +50,7 @@ export function createGuoshi({ root, game, onGo }) {
         h('ol', Array.from({ length: 9 }, (_, i) => h('li' + (i < gi ? '.f' : i === gi ? '.n' : '')))),
         pieces(sub));
     }), shiyunCard());
-    renderDetail(S.detail(sel), vals[sel]);
+    renderDetail(S.detail(sel, game.perspective()), vals[sel]);
   }
   function pickSeal(key) {
     sel = key;
@@ -173,5 +173,9 @@ export function createGuoshi({ root, game, onGo }) {
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', () => { if (opened) render(); });
+  for (const event of ['view:changed', 'game:entered', 'game:left']) game.on(event, () => {
+    if (opened) hide();
+    replaceChildren(right);
+  });
   return { show, hide, get opened() { return opened; } };
 }

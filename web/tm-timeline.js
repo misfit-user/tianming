@@ -511,6 +511,14 @@
       same(h.source,{matterId:proof.mark.matterId}) && !_caseStillPublic(G,first,proof.mark);
   }
 
+  function _caseReviewSource(G,entry,caseId) {
+    var src=entry.source, match=src && typeof src.matterId === 'string' &&
+      /^p\/([1-9]\d*)\/case-review-plan\/([^/]+)$/.exec(src.matterId);
+    return !!match && Number.isSafeInteger(Number(match[1])) && Number(match[1]) <= G.turn &&
+      match[2] === encodeURIComponent('caseReview:'+caseId) && src.volume === 'corruption.activeCases' &&
+      src.createdDay === entry.createdDay;
+  }
+
   // 给实到期的裁判原案调公开录事，不展开案底、原签名、回执或处置选项。
   function caseReviewDossier(G, id) {
     G = _gm(G);
@@ -527,14 +535,26 @@
         !Number.isFinite(h.createdDay) || h.createdDay < 0 || !Number.isSafeInteger(h.day) ||
         h.day <= Math.floor(h.createdDay) || h.day - Math.floor(h.createdDay) > MAX_HORIZON_DAYS ||
         !Number.isFinite(now) || !Number.isSafeInteger(h.resolvedDay) || h.resolvedDay < h.day || h.resolvedDay > Math.floor(now)) return null;
-    var src = h.source, openMatter = src && typeof src.matterId === 'string' &&
-      /^p\/([1-9]\d*)\/case-review-plan\/([^/]+)$/.exec(src.matterId);
-    if (!openMatter || !Number.isSafeInteger(Number(openMatter[1])) || Number(openMatter[1]) > G.turn ||
-        openMatter[2] !== encodeURIComponent('caseReview:'+caseId) || src.volume !== 'corruption.activeCases' ||
-        src.createdDay !== h.createdDay || JSON.stringify(src) !== JSON.stringify(q.source)) return null;
+    if (!_caseReviewSource(G,h,caseId) || JSON.stringify(h.source) !== JSON.stringify(q.source)) return null;
     var row = caseReviewView(G,caseId);
     if (!row || h.title !== '限期复核·'+row.title || h.summary !== row.text) return null;
     return {id:row.id,title:row.title,notice:row.text,dueDay:h.day,reviewDay:h.resolvedDay};
+  }
+
+  // The existing national-affairs card needs only dates. A planned deadline
+  // and an arrived review are different records, neither proves adjudication.
+  function caseReviewStatus(G,caseId) {
+    G=_gm(G);
+    var row=caseReviewView(G,caseId);
+    if (!row) return null;
+    var id=CASE_REVIEW_PREFIX+row.id, arrived=caseReviewDossier(G,id);
+    if (arrived) return {status:'awaiting-review',day:arrived.dueDay,arrivedDay:arrived.reviewDay};
+    var mark=G.timeline?.caseReviewOnce?.[id];
+    if (!mark || !_reviewStoreIntact(G.timeline)) return null;
+    var proof=caseReviewWriteProof(G,row.id,mark.matterId,mark.day,row.signature), e=proof?.entry;
+    if (!e || _privateCaseRecord(e) || !_caseReviewSource(G,e,caseId) ||
+        !Number.isFinite(e.createdDay) || e.createdDay < 0 || e.day - Math.floor(e.createdDay) > MAX_HORIZON_DAYS) return null;
+    return {status:'scheduled',day:e.day};
   }
 
   function scheduleCaseReview(G, caseId, signature, afterDays, matterId, staged) {
@@ -1154,6 +1174,7 @@
     schedule: schedule,
     caseReviewView: caseReviewView,
     caseReviewDossier: caseReviewDossier,
+    caseReviewStatus: caseReviewStatus,
     caseReviewOffer: caseReviewOffer,
     caseReviewWriteProof: caseReviewWriteProof,
     caseReviewWriteRetained: caseReviewWriteRetained,

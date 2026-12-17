@@ -16,13 +16,23 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   let court = 'central';
   let group = 'all';
   let picked = null;           // 选中的衙署路径
-  let opened = false;
+  let opened = false, receiptAsk = null;
 
   const sum = h('small');
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
   const groupBox = h('div.of-groups');
   const deptList = h('div.of-depts.q-scroll.ink');
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), h('div.of-courts', courts), groupBox, deptList);
+  // Shared button/tab CSS sets its own display, overriding the browser's
+  // default [hidden] rule. Apply the hidden state on these nodes themselves.
+  const setVisible = (el, show) => { el.hidden = !show; el.style.display = show ? '' : 'none'; };
+  const requestCount = h('small', { role: 'status' });
+  setVisible(requestCount,false);
+  const readiness = h('small', { role: 'status' });
+  const prep = h('div.of-groups', h('button.q-yapai', { type:'button', onclick: checkPreparation }, '核对公库请示'), readiness);
+  setVisible(prep,false);
+  const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
+  setVisible(acknowledge,false);
+  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, h('div.of-courts', courts), groupBox, deptList);
   const right = h('section.ce-leaf.right.of-right');
   const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
   const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
@@ -30,8 +40,57 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
   root.append(ov);
 
+  function prepareHere() {
+    return game.perspective?.()?.previewing === false && !game.refereeTrial?.isWorld?.();
+  }
+  function checkPreparation() {
+    if (!opened || !prepareHere()) return;
+    const status = O.checkPublicTransferPreparation?.();
+    const notes = {
+      'no-material':'本位没有可引用的原材料。',
+      'no-matter':'本位有材料，但未找到带正式用途和指向的公库事项。',
+      'missing-terms':'事项缺明确用途、两库、金额或所属；不能按正文猜。',
+      'unverified-material':'事项与原材料、版本或实体两库未能互证。',
+      'no-recipient':'尚未核见在任并有对应辖权的承办席。',
+      'recipient-matter-unavailable':'原事项尚未证实可由承办人查阅；本人可读或附件公开不算送达。',
+      'several-matters':'已有不止一件可能事项，应先明确哪一件。',
+      'several-recipients':'有多个可能的承办席，不能代选。',
+      'check-ready':'核得一件材料、两库及承办席；这不是送达或付款授权。',
+    };
+    readiness.textContent = Object.hasOwn(notes,status) ? notes[status] : '当前本位或账册不能核对。';
+  }
+  function confirmReceipt() {
+    if (!opened || !prepareHere() || receiptAsk || acknowledge.hidden) return;
+    const token = game.act?.offerOfficeReceiptAcknowledgement?.();
+    if (!token) { renderRequests(true); return; }
+    const body = h('p', '只告诉原承办人，这张实付回执已经收到。不确认足额或满意，也不会再拨款。');
+    const ask = juan({ title:'确认收悉？', width:'30rem', content:body,
+      onClosing() { receiptAsk = null; replaceChildren(body); },
+      actions:[{label:'确认收悉',onclick:({close})=>{
+        if (receiptAsk !== ask || ask.closing || !opened || !prepareHere()) return;
+        close('ok');
+        if (game.act?.acknowledgeOfficeReceipt?.(token) === 'sent' && opened && prepareHere()) toast('收悉回复已递出。');
+      }}] });
+    receiptAsk = ask;
+  }
+  function renderRequests(show) {
+    if (receiptAsk) receiptAsk.close('changed');
+    setVisible(prep,show && prepareHere());
+    readiness.textContent = '';
+    const data = show && game.perspective?.()?.previewing === false ? O.ownPublicTransferRequests?.() : null;
+    const n = data?.submitted;
+    setVisible(acknowledge,show && prepareHere() && data?.canAcknowledge === 1);
+    setVisible(requestCount,!!n);
+    const replies = data ? [['accepted','受理'],['conditional','有条件'],['deferred','暂缓'],['rejected','退回']]
+      .flatMap(([key,label]) => data[key] ? [`${label}${num(data[key])}件`] : []) : [];
+    const received = replies.length ? `已收回函：${replies.join('、')}。` : '';
+    const paid = data?.paidReceipts ? `其中${num(data.paidReceipts)}件已收可核实付凭据，可能只拨了部分。` : '';
+    requestCount.textContent = n ? `本位已提出${num(n)}件公库请示。${received}提出与回函不代表准拨或实付。${paid}` : '';
+  }
+
   // ---------- 左页 ----------
   function renderLeft() {
+    renderRequests(true);
     const gs = O.groups(court);
     replaceChildren(groupBox, gs.map((g) => h('button' + (g.key === group ? '.on' : ''), { type: 'button', title: g.note, onclick: () => { group = g.key; picked = null; renderLeft(); } }, g.name)));
     const ds = O.departments(court, group);
@@ -159,6 +218,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     opened = true;
   }
   function hide() {
+    renderRequests(false);
     ov.classList.remove('on');
     opened = false;
   }
@@ -167,5 +227,8 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', (x) => { if (opened && (!x || x.what !== 'office')) renderLeft(); });
+  game.on('view:changed', () => renderRequests(opened));
+  game.on('game:entered', () => renderRequests(false));
+  game.on('game:left', () => renderRequests(false));
   return { show, hide, get opened() { return opened; } };
 }

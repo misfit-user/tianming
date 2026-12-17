@@ -4152,6 +4152,7 @@
         "_ltBindQuietly",
         "_ltBypassBlock",
         "_ltCalcInterceptRate",
+        "_ltCanReplyToOriginal",
         "_ltCheckSameProvince",
         "_ltCountLost",
         "_ltCountNpcNew",

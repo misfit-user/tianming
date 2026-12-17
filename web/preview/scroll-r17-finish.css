@@ -2518,3 +2518,109 @@
 #sheet[data-tm-layout=desktop] #modal.docketStatus .actions .inkBtn:hover {
   background:var(--ed-hover);color:var(--ed-ink);
 }
+
+/* 卷首刊本样板：仅剧本概述。工具栏、卷目、国师和舆图均不参与此版式。 */
+.editionHead {padding-block-end:14px;border-block-end:1px solid #b7a58e}
+.editionHead h1 {margin:.15em 0;color:#29221d;font:750 2.2rem/1.25 var(--ed-serif,var(--song));overflow-wrap:anywhere}
+.editionHead .editionDeck,.editionHead .editionEra {margin:0;color:#60534a}
+.editionPlate,.editionTypeset {display:none}
+.editionImprint,.editionFacts {display:flex;justify-content:space-between;gap:6px 20px;margin-block:0 9px}
+.editionFacts {justify-content:flex-start;flex-wrap:wrap;margin-block:12px 0}
+.editionFacts div {display:flex;gap:.55em}
+.editionFacts dd {margin:0}
+@media (min-width:920px){
+  #sheet[data-tm-layout=desktop] #work .r10Writer:has(.editionOverview) {
+    padding:20px max(15px,2.2vw) 26px;background:linear-gradient(108deg,#dacebe,#e8e0d4 55%,#d9cbbb);
+  }
+  #sheet[data-tm-layout=desktop] #work .r10Writer .editionOverview {
+    container:edition / inline-size;
+    --edition-ink:#302722;
+    --edition-note:#6b594d;
+    --edition-red:#873d2f;
+    --edition-rule:#baaa967d;
+    --edition-paper:#f7f0e4;
+    padding:clamp(21px,3.15vw,45px) clamp(23px,4vw,60px) clamp(25px,3.6vw,52px);
+    background:linear-gradient(90deg,#d4bd9b41,transparent 22px),var(--edition-paper);
+    border:1px solid #bbac98;box-shadow:0 7px 26px #43302322;
+  }
+  #sheet #work .editionOverview .editionImprint {
+    align-items:center;margin:0 0 18px;
+    color:var(--edition-red);font:650 12px/1.45 var(--ed-sans);letter-spacing:.16em;
+  }
+  #sheet #work .editionOverview .editionImprint span:last-child {
+    color:var(--edition-note);font-weight:520;white-space:nowrap
+  }
+  #sheet #work .editionOverview .editionImprint::after {
+    content:"";flex:1;height:1px;order:-1;background:var(--edition-rule);max-width:25px
+  }
+  #sheet #work .editionOverview .editionImprint span:first-child {margin-inline-end:auto}
+  #sheet #work .editionOverview .editionTitle {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,30%);
+    column-gap:20px;align-items:end
+  }
+  #sheet #work .editionOverview .editionEra {
+    color:var(--edition-note);font:600 12px/1.5 var(--ed-sans);letter-spacing:.07em
+  }
+  #sheet #work .editionOverview .editionHead h1 {
+    margin:5px 0 6px;font:760 clamp(28px,7.5cqi,58px)/1.15 var(--ed-serif,var(--song));letter-spacing:.024em;
+    color:var(--edition-ink);line-break:strict;
+  }
+  #sheet #work .editionOverview .editionDeck {
+    margin:9px 0 0;font:650 clamp(15px,3.4cqi,23px)/1.45 var(--ed-serif,var(--song));color:var(--edition-red);
+    line-break:strict
+  }
+  #sheet #work .editionOverview .editionFacts {
+    margin-block:13px 0;color:var(--edition-ink);font:550 12px/1.5 var(--ed-sans);row-gap:5px
+  }
+  #sheet #work .editionOverview .editionFacts dt {color:var(--edition-note);font-weight:450;white-space:nowrap}
+  #sheet #work .editionOverview .editionFacts dd {line-break:strict}
+  #sheet #work .editionOverview .editionPlate {
+    display:block;margin:0;padding:0;max-inline-size:100%;align-self:end;
+  }
+  #sheet #work .editionOverview .editionPlate span {
+    display:block;aspect-ratio:1.46;border:1px solid #96836a69;
+    background:url('img/scroll-palace.webp') 69% 53% / 154% auto no-repeat;
+    filter:grayscale(.77) sepia(.19) saturate(.71);
+  }
+  #sheet #work .editionOverview .editionPlate figcaption {
+    margin:5px 0 0;text-align:end;color:var(--edition-note);font:500 10px/1.35 var(--ed-sans);letter-spacing:.075em
+  }
+  #sheet #work .editionOverview .editionHead {padding-block-end:20px;border-color:var(--edition-rule)}
+  #sheet[data-tm-layout=desktop] #work .editionOverview .r18WriteTools {
+    margin:1px 0 18px;padding:4px 0 5px;gap:5px 12px;
+    border-block-end:1px solid var(--edition-rule);min-height:42px
+  }
+  #sheet[data-tm-layout=desktop] #work .editionOverview .r18WriteTools button {
+    border-color:transparent;box-shadow:none;background:none;border-radius:2px;padding-inline:4px
+  }
+  #sheet[data-tm-layout=desktop] #work .editionOverview .r18WriteTools .r18WriteFocus {
+    color:var(--edition-red);font-weight:720
+  }
+  #sheet[data-tm-layout=desktop] #work .editionOverview .r18WriteTools button:hover {background:#a57b5920}
+  #sheet #work .editionOverview #r18WriteHint {color:var(--edition-note);font:500 11px/1.4 var(--ed-sans)}
+  #sheet #work .editionOverview .r10ProseField {position:relative}
+  #sheet #work .editionOverview .editionTypeset:not(:empty) {
+    display:block;color:var(--edition-ink);min-height:11ex;
+    font:400 clamp(17px,3.15cqi,20px)/1.92 var(--ed-serif,var(--song));
+    white-space:pre-wrap;line-break:strict;overflow-wrap:anywhere;letter-spacing:.013em;
+  }
+  #sheet #work .editionOverview .editionTypeset .readPassage {display:block}
+  #sheet #work .editionOverview .editionTypeset .readRubricLine:not(:first-child) {margin-block-start:.75em}
+  #sheet #work .editionOverview .editionTypeset .readRubric {
+    color:var(--edition-red);font-weight:650;margin-inline-end:.38em;
+  }
+  /* 用原生编辑框拦接点击与键盘焦点，收起时只换排版，不读写字段。 */
+  #sheet[data-tm-layout=desktop] #work .editionOverview .editionTypeset:not(:empty) + textarea#entry-0:not(:focus) {
+    position:absolute;inset:0;inline-size:100%;block-size:100%!important;opacity:0;z-index:1
+  }
+  #sheet #work .editionOverview .r10ProseField:focus-within .editionTypeset {display:none}
+  #sheet[data-tm-layout=desktop] #work .editionOverview textarea#entry-0.r10Text:focus {
+    outline:1px solid #8a5840;outline-offset:5px;background:#fbf6ec
+  }
+  @container edition (max-width:380px) {
+    #sheet #work .editionOverview .editionImprint {margin-block-end:11px}
+    #sheet #work .editionOverview .editionTitle {column-gap:13px;grid-template-columns:minmax(0,1fr) 94px}
+    #sheet #work .editionOverview .editionPlate span {aspect-ratio:1.2;background-size:180% auto}
+    #sheet #work .editionOverview .r18WriteTools #r18WriteHint {display:none}
+  }
+}

@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=docket-ledger-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=edition-prototype-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1907,14 +1907,24 @@
     });
   }
   function renderManuscript(spec){
-    const [p,label]=spec, raw=str(p);
+    const [p,label]=spec, raw=str(p), edition=p==='overview', book=sc();
+    const bookTitle=titleOf(book), docket=shortName(book), era=str('era')||str('dynasty')||'剧本手稿';
+    const editionTitle=bookTitle===docket||bookTitle.startsWith(docket+'——')?docket:bookTitle;
+    const deck=editionTitle!==bookTitle?bookTitle.slice(editionTitle.length+2):'';
+    const actor=edition?protagonist(startSummary(book)):null;
+    const front=edition?'<header class="editionHead"><div class="editionImprint"><span>剧本概述</span><span>卷首 · 一</span></div>'+
+      '<div class="editionTitle"><div class="editionMain"><p class="editionEra">'+E(era)+'</p><h1>'+E(editionTitle)+'</h1>'+
+      (deck?'<p class="editionDeck">'+E(deck)+'</p>':'')+
+      '<dl class="editionFacts"><div><dt>开卷</dt><dd>'+E(dateOf(book))+'</dd></div>'+
+      (actor?.name?'<div><dt>起笔人物</dt><dd>'+E(actor.name)+'</dd></div>':'')+'</dl></div>'+
+      '<figure class="editionPlate"><span aria-hidden="true"></span><figcaption>插图 · 宫苑</figcaption></figure></div></header>':
+      '<header class="r10PaperHead"><span class="leafMark" aria-hidden="true">第'+({background:'二',opening:'三'}[p])+'篇</span><p>'+E(era)+'</p><h1>'+E(label)+'</h1><i></i></header>';
     const saveChord=/Mac|iPhone|iPad/.test(window.navigator?.platform||'')?'⌘ S':'Ctrl + S';
     const prompt={
       overview:'故事从何时何地开始？谁要做出第一个决定？',
       background:'写下此时的天下大势，以及各方的处境。',
       opening:'写下玩家进入第一回合时看到的情景。'
     }[p];
-    const folioMark={overview:'一',background:'二',opening:'三'}[p];
     const counsel=window.TM.ScrollHandoff?.inspect(sc(),p);
     sheet.dataset.part='0';sheet.dataset.genre='manuscript';sheet.dataset.leaf=String(t);
     viewTable=links.create(sc());startPair=null;tabObserver?.disconnect();
@@ -1922,8 +1932,7 @@
     $('#work').innerHTML='<div class="r10Crumbs"><span title="'+E(titleOf(sc()))+'">'+E(shortName(sc()))+'</span>'+icon('right')+
       '<span>剧本文字</span>'+icon('right')+'<strong>'+E(label)+'</strong>'+
       '<span class="r10Tally">正文 <b data-count="0">'+E(window.TM.ScrollWriting.tally(raw))+'</b></span></div>'+
-      '<div class="fieldsWrap r10Writer"><article class="r10Paper" aria-label="'+E(label)+'正文">'+
-      '<header class="r10PaperHead"><span class="leafMark" aria-hidden="true">第'+folioMark+'篇</span><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
+      '<div class="fieldsWrap r10Writer"><article class="r10Paper'+(edition?' editionOverview':'')+'" aria-label="'+E(label)+'正文">'+front+
       '<div class="r18WriteTools" role="group" aria-label="本篇操作">'+
         btn('editManuscript','编辑正文','brush','r18WriteFocus','aria-controls="entry-0"')+
         btn('expandManuscript','展开撰写','expand','r18WriteExpand','aria-haspopup="dialog" title="在大幅文稿中续写、对照原稿"')+
@@ -1931,6 +1940,7 @@
         (counsel?btn('manuscriptCounsel','请国师看本篇','fan','r18WriteCounsel','aria-haspopup="dialog"'):'')+'</div>'+
       firstManuscriptLine(spec)+
       '<div class="r10ProseField field"><label for="entry-0" class="srOnly">'+E(label)+'</label>'+
+      (edition?'<div class="editionTypeset" aria-hidden="true"></div>':'')+
       '<textarea id="entry-0" class="r10Text" rows="9" data-path="'+E(p)+'" aria-label="'+E(label)+'" '+
       'aria-describedby="r18WriteHint r10EditHelp r10FieldError" spellcheck="false" placeholder="'+E(prompt)+'">'+E(raw)+'</textarea>'+
       '<div id="r10FieldError" class="fieldError" role="alert" hidden></div></div>'+
@@ -1939,6 +1949,16 @@
       '<div class="foot r10PaperStatus"><span id="pathLabel" data-source="'+E(p)+'">'+E(label)+'</span>'+btn('review','修订记录','brush','r10Inline')+
       btn('showAI','国师','fan','r10Inline')+'</div>';
     const el=$('#work .r10Text');el._source=raw;el._original=raw;
+    if(edition){
+      const mirror=$('.editionTypeset');
+      const lay=(text)=>{
+        if(text.length<=4800&&text.trim()) window.TM.ScrollWriting.layProse(mirror,text);
+        else mirror.replaceChildren();
+      };
+      lay(raw);
+      el.addEventListener('focus',()=>setWriterHeight(el));
+      el.addEventListener('blur',()=>lay(el.value===el._original?el._source:el.value));
+    }
     requestAnimationFrame(()=>setWriterHeight(el));
   }
   // 事件仍指向单一原始条目；界面重排字段，不投影、不创建平行副本。

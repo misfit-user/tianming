@@ -159,6 +159,26 @@
     return {open,refresh,dirty,command,leave,active:()=>!!draft,clear(){draft=null;}};
   }
 
+  function layProse(prose,text,lineStart=true) {
+    const sheet=prose.ownerDocument.createDocumentFragment();
+    // 只识别作者已写在段首的【节题】。保留括号、换行与全部文字，
+    // 页首如果是上段续文，不把正文中间的括号误做节题。
+    for(const line of text.split(/(?<=\n)/u)) {
+      const passage=prose.ownerDocument.createElement('span');
+      passage.className='readPassage';
+      const heading=lineStart && /^([ \t\u3000]*)(【[^【】\r\n]{1,16}】)/u.exec(line);
+      if(heading) {
+        const label=prose.ownerDocument.createElement('strong');
+        label.className='readRubric';label.textContent=heading[2];
+        passage.classList.add('readRubricLine');
+        passage.append(heading[1],label,line.slice(heading[0].length));
+      } else passage.textContent=line;
+      sheet.append(passage);
+      lineStart=line.endsWith('\n');
+    }
+    prose.replaceChildren(sheet);
+  }
+
   // 旧试读只显示 3600 字。现在只挂载眼前一页，分页点是原字符串偏移，绝不影响正文。
   function pageEnds(text) {
     const cuts=[0], target=960;
@@ -197,25 +217,7 @@
       if (typeof text!=='string' || n<0 || n>=cuts.length-1) return;
       page.index=n;
       const story=$('#readArea');
-      const prose=$('#readProse'), sheet=prose.ownerDocument.createDocumentFragment();
-      const leaf=text.slice(cuts[n],cuts[n+1]);
-      let lineStart=cuts[n]===0 || text[cuts[n]-1]==='\n';
-      // 只识别作者已写在段首的【节题】。保留括号、换行与全部文字，
-      // 页首如果是上段续文，不把正文中间的括号误做节题。
-      for(const line of leaf.split(/(?<=\n)/u)) {
-        const passage=prose.ownerDocument.createElement('span');
-        passage.className='readPassage';
-        const heading=lineStart && /^([ \t\u3000]*)(【[^【】\r\n]{1,16}】)/u.exec(line);
-        if(heading) {
-          const label=prose.ownerDocument.createElement('strong');
-          label.className='readRubric';label.textContent=heading[2];
-          passage.classList.add('readRubricLine');
-          passage.append(heading[1],label,line.slice(heading[0].length));
-        } else passage.textContent=line;
-        sheet.append(passage);
-        lineStart=line.endsWith('\n');
-      }
-      prose.replaceChildren(sheet);
+      layProse($('#readProse'),text.slice(cuts[n],cuts[n+1]),cuts[n]===0 || text[cuts[n]-1]==='\n');
       $('#readProgress').textContent=(n+1)+' / '+(cuts.length-1);
       $('#readProgress').setAttribute('aria-label','第 '+(n+1)+' 页，共 '+(cuts.length-1)+' 页');
       $('#readPageTools').hidden=cuts.length<=2;
@@ -319,5 +321,5 @@
     }
     return {open,command,keydown,clear(){page=null;}};
   }
-  global.TM.ScrollWriting={create,tally,reader,pageEnds,caret,setCaret,revealCaret};
+  global.TM.ScrollWriting={create,tally,reader,pageEnds,layProse,caret,setCaret,revealCaret};
 })(window);

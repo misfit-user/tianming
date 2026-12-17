@@ -59,7 +59,14 @@
         if (typeof root._tmRefreshEndTurnButtonState === 'function') root._tmRefreshEndTurnButtonState();
       }
       if (job.dispose) job.dispose(); active = null;
-      try { if (typeof root.toast === 'function') root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。'); } catch (_) {}
+      try {
+        if (job.txn.offlineRefereePresentation) {
+          // The active preview sheet owns presentation; never fall back to a global toast.
+          if (last.restored && typeof job.txn.onRefereeRestore === 'function') job.txn.onRefereeRestore(last.state);
+        } else if (typeof root.toast === 'function') {
+          root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。');
+        }
+      } catch (_) {}
     } catch (e) {
       if (job.txn.committed) { if (job.dispose) job.dispose(); active = null; last = { state: 'committed-display-pending', verifiedSlots: 2 }; return status(); }
       if (!job.txn.canonicalSaveReceipt && !job.txn.rolledBack) { job.txn.saveWriteUnconfirmed = true; job.ctx.meta.saveWriteUnconfirmed = true; }

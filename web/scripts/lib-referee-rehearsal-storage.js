@@ -17,23 +17,32 @@ function pages(){
  const script=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
  const src=script('tm-storage.js').split('// 页面加载时立即打开数据库并迁移旧存档')[0];
  function tab(shelf,disabled=false){
-  const cx={...backing().c,location:new URL('http://'+(shelf?'tm-referee-'+shelf+'.localhost':'127.0.0.1')+':8410'),__tmRefereeOfflineShelf:shelf,
+  const scheduler=backing();
+  const cx={...scheduler.c,location:new URL('http://'+(shelf?'tm-referee-'+shelf+'.localhost':'127.0.0.1')+':8410'),__tmRefereeOfflineShelf:shelf,
    localStorage:storage,indexedDB:disabled?undefined:simulatedOrigin};
   cx.window=cx;vm.createContext(cx);
   vm.runInContext(script('tm-referee-rehearsal-storage.js'),cx);
   vm.runInContext(src,cx);
-  return {c:cx,api:cx.TM_SaveDB};
+  return {c:cx,api:cx.TM_SaveDB,fire:scheduler.fire};
  }
  return {tab,storage,names,backings};
 }
-async function enter({worldBooks=pages(),shelf=id}={}){
- const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[];
+function originalFeedback(c,bus){
+ const source=fs.readFileSync(path.join(__dirname,'../ui/adapter/kernel.js'),'utf8')
+  .replace(/^import .*$/gm,'').replace(/^export /gm,'');
+ const install=vm.runInContext('(function(bus){'+source+'\ninstallFeedback();})',c,{filename:'ui/adapter/kernel.js'});
+ install(bus);
+}
+async function enter({worldBooks=pages(),shelf=id,sovereign=true}={}){
+ const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
  await db.api.open();
  Object.assign(g,{sid,_campaignId:'old-menu-shell',_timelineId:'old-menu-timeline',running:false,busy:false,
    turn:1,shijiHistory:[],balance:100});
  Object.assign(c.P,{ai:{key:'',secondary:{key:''}},time:{daysPerTurn:30},meta:{v:'fixture'},scenarios:[]});
- const ch={id:'own-actor',name:'元首',factionId:'fa',faction:'甲国',role:'headOfState',isPlayer:true,alive:true};
- g.chars.push(ch);g.facs.forEach(o=>o.isPlayer=o.id==='fa');c.fa.leaderId=ch.id;c.fa.leader=ch.name;
+ const ch={id:'own-actor',name:sovereign?'元首':'仕宦者',factionId:'fa',faction:'甲国',role:sovereign?'headOfState':'official',isPlayer:true,alive:true};
+ const ruler=sovereign?ch:g.chars.find(x=>x.id==='a');
+ assert(ruler);
+ g.chars.push(ch);g.facs.forEach(o=>o.isPlayer=o.id==='fa');c.fa.leaderId=ruler.id;c.fa.leader=ruler.name;
  g.playerCharacterId=ch.id;g.playerInfo={characterId:ch.id,factionId:'fa'};
  const hooks={register:noop,registerFragment:noop,execute:async()=>{}};
  let online=0, fixtureRequests=0, factories=0;
@@ -41,6 +50,7 @@ async function enter({worldBooks=pages(),shelf=id}={}){
   location:{protocol:'http:',hostname:'tm-referee-'+shelf+'.localhost',port:'18407'},__tmRefereeOfflineShelf:shelf,SettlementPipeline:hooks,EndTurnHooks:hooks,GameHooks:{on:noop},
   getTimeRatio:()=>1,_tmLoadGen:0,_$:id=>id==='launch'||id==='btn-end'?{style:{}}:null,
   ChronicleSystem:{addMonthDraft:noop,serialize:()=>({})},generateMemorials:noop,
+  renderGameState:noop,requestAnimationFrame:fn=>setImmediate(fn),
   _dbg:noop,showLoading:noop,hideLoading:noop,toast:s=>notices.push(String(s)),showTurnResult:noop,_showEndgameScreen:noop,
   _isSameLocation:()=>true,recordPlayerDecision:noop,resetTurnChanges:noop,generateChancellorSuggestions:()=>[],
   console:{log:noop,warn:(...a)=>errors.push(String(a[1]?.stack||a[0])),error:(...a)=>errors.push(String(a[1]?.stack||a[0]))},
@@ -53,6 +63,8 @@ async function enter({worldBooks=pages(),shelf=id}={}){
     'tm-endturn-pipeline-steps','tm-endturn-pipeline-executor','tm-endturn-save-reconcile','tm-endturn-render','tm-endturn-edict',
     'tm-endturn-prep','tm-guoku-engine','tm-post-turn-jobs','tm-indices','tm-player-possess','tm-state-snapshot','tm-endturn-recovery-vault','tm-endturn-response-recovery','tm-turn-recorder','tm-referee-rehearsal'])c.load(f+'.js');
  c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:0,toDay:30,kind:'turn'}})};
+ if(!sovereign)c.load('tm-perspective-infer.js');
+ originalFeedback(c,{emit:(kind,data)=>feedback.push([kind,data])});
  c.TM.ImperialOrders={tick:noop};
  Object.assign(c,{initDataListeners:noop,findScenarioById:()=>null,_ensureGMDefaults:noop,_ensurePDefaults:noop,_tmHasOwn:(o,k)=>o&&Object.hasOwn(o,k),
     _tmStripAiKeyInPlace:p=>{delete p.ai;return p;},_tmAdoptCommittedWorldSnapshot:()=>true,_tmRequestEndTurnDesktopAutoSaveFlush:noop,
@@ -74,7 +86,7 @@ async function enter({worldBooks=pages(),shelf=id}={}){
  assert(grant&&B.expect(grant));c._tmStartRequestEpoch=1; const game={...g,running:true,_isFreshNewGame:true,_campaignId:'tmc-isolated-test',_timelineId:'tml_isolated_branch'};
  c.GM=game;B.constructed(sid,1,game);
  assert(await B.bind(grant));
- return {c,game,B,R,db,errors,notices,worldBooks,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
+ return {c,game,B,R,db,errors,notices,feedback,worldBooks,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
 }
 
 async function ownSave(tab,turn){
@@ -154,7 +166,6 @@ async function isolatedArchive(){
   for(const k of keys)worldBooks.storage.setItem(k,'ordinary:'+k);
   let concurrent;
   if(phase==='after-bind')concurrent=await ownSave(sameOrigin,8);
-  else w.hook(async(_cv,_opt,n)=>{if(n===1)concurrent=await ownSave(sameOrigin,8);});
   const vault=w.c.TM.Endturn.RecoveryVault;
   assert(!vault.enabled());assert(!await vault.clear());assert(!vault.setEnabled(true));
   w.c.TM.Endturn.ResponseRecovery.clear();
@@ -162,9 +173,39 @@ async function isolatedArchive(){
   assert.throws(()=>w.c.TM.TurnRecorder.replay({}),/离线预演/);
   const journal=w.R.Journal.writer({fingerprint:'trial',world:'trial'});
   await journal.save({entries:[{synthetic:true}]});
-  const result=await w.B.run(w.B.request().ticket);
+  const stages=[];
+  w.hook(async(_conv,opts,n)=>{
+   assert.equal(stages.at(-1),opts.id==='referee-chronicle'?'chronicle':'judge');
+   if(phase==='during-offline-model'&&n===1)concurrent=await ownSave(sameOrigin,8);
+  });
+  let page=null;
+  const result=await w.B.run(w.B.request().ticket,{onCommitted:(advanced,locate)=>{
+   assert.equal(advanced,2);page=locate;
+  },onProgress:stage=>{
+   stages.push(stage);
+   if(stage==='judge')throw Error('fixture progress presenter failed');
+  }});
   assert.equal(result.state,'committed',w.errors.join('\n'));
+  assert(w.asks()>3,'multiple judge calls still announce the stage once');
+  assert.deepEqual(stages,['judge','chronicle','settling']);
   assert.equal(w.game.turn,2);assert.equal(w.online(),0);
+  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
+  const at=page(),found=w.game.shijiHistory[at];
+  assert.equal(found.turn,1);
+  assert.equal(found.generatedBy,w.R.PublicHistory.tag);
+  assert.equal(w.R.PublicHistory.publicTurn(found).shilu,w.R.PublicHistory.text);
+  const duplicate={...found};
+  w.game.shijiHistory.push(duplicate);
+  assert.equal(page(),null,'a second material for this turn makes the link unavailable');
+  w.game.shijiHistory.pop();
+  w.game.shijiHistory[at]=duplicate;
+  assert.equal(page(),null,'a different object does not inherit the locator for the original article');
+  w.game.shijiHistory[at]=found;
+  const savedTurn=w.game.turn;
+  w.game.turn++;
+  assert.equal(page(),null,'the old results link does not follow a new active turn');
+  w.game.turn=savedTurn;
+  assert.equal(page(),at);
   const standard=worldBooks.backings.get('tianming_snapshots');
   const privateSnapshots=worldBooks.backings.get('tianming_snapshots_referee_'+id);
   assert(standard&&privateSnapshots);
@@ -209,13 +250,18 @@ async function cancelled(){
   logs.setItem('tm_endturn_failures',JSON.stringify([{turn:7,message:'normal fixture'}]));
   let signal,unblock;const asked=new Promise(r=>{signal=r;});const slow=new Promise(r=>{unblock=r;});
   w.hook(async(_c,o)=>{if(o.id===protocol){signal();await slow;}});
-  const outcome=B.run(B.request().ticket);await asked;
+  const stages=[];
+  const outcome=B.run(B.request().ticket,{onProgress:stage=>stages.push(stage)});await asked;
+  const expected=protocol==='referee-turn'?['judge']:['judge','chronicle'];
+  assert.deepEqual(stages,expected);
   if(kind==='stop')assert(B.stop());else B.retire();
   let timeout;const deadline=new Promise(res=>{timeout=setTimeout(()=>res({state:'still busy'}),1000);});
   assert.equal((await Promise.race([outcome,deadline])).state,'rolled-back',w.errors.join('\n'));clearTimeout(timeout);
   assert.equal(game.turn,1);assert.equal(c.GM,game);assert.equal(c.P,oldP);assert.equal(c.GM.busy,false);assert(c._tmLoadGen>gen);
   assert(B.isWorld());assert(!B.state().ready);assert.equal(w.online(),0);assert.equal(await db.api.load('autosave'),null);
   unblock();await tick();assert.equal(await db.api.load('autosave'),null);assert.equal(game.turn,1);
+  assert.deepEqual(stages,expected,'a late or stopped answer never reports verified history or settlement');
+  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
   assert.deepEqual(JSON.parse(logs.getItem('tm_endturn_failures')),[{turn:7,message:'normal fixture'}]);
   assert.equal(JSON.parse(logs.getItem('tm_referee_'+id+'_tm_endturn_failures')).length,1);
  }
@@ -242,4 +288,141 @@ async function staleTicketOnShelfWait(){
  assert.equal(game.turn,3);
  assert.deepEqual((await Promise.all(gameKeys.map(key=>db.api.load(key)))).map(row=>row.turn),[3,3,2]);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait};
+async function restoredLate(){
+ const cases=[
+  {pre:true,commit:true,label:'prepared-only'},
+  {pre:true,commit:false,label:'prepared-only'},
+  {pre:false,commit:false,label:'aborted'},
+  {pre:false,commit:false,label:'aborted',retire:true},
+  {pre:false,commit:false,label:'aborted',fallback:true}
+ ];
+ for(const test of cases){
+  const w=await enter(),{B,c,game,db}=w, seen=[];
+  const ledger=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+  assert(ledger);
+  ledger.options.holdWrites=true;
+  ledger.options.abortThrows=true;
+  const pending=()=>ledger.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+  const options=test.fallback?{}:{onCommitted:()=>assert.fail('restoring an uncommitted turn cannot report success'),onRestored:kind=>seen.push(kind)};
+  const run=B.run(B.request().ticket,options);
+  await tick();assert(pending(),'the original prepare writes a recovery checkpoint');
+  if(!test.pre){ pending().complete();await tick(); }
+  const tx=pending();assert(tx);
+  assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+  assert.equal((await run).state,'unconfirmed',w.errors.join('\n'));
+  assert.deepEqual(seen,[]);assert.equal(game.busy,true);
+  assert.equal(B.request().ready,false);
+  const before=w.asks();
+  if(test.retire)B.retire();
+  if(test.commit)tx.complete();else {ledger.options.abortThrows=false;tx.abort();}
+  await tick();await c.TM.Endturn.SaveReconcile.check();
+  assert.equal(c.TM.Endturn.SaveReconcile.status().state,test.label,w.errors.join('\n'));
+  assert.deepEqual(seen,test.retire||test.fallback?[]:[test.label],JSON.stringify(w.notices));
+  assert.equal(c.GM,game);assert.equal(game.turn,1);assert.equal(game.busy,false);
+  assert.equal(w.asks(),before);assert.equal(w.online(),0);
+  assert(test.pre?before===0:before>0);
+  assert(B.isWorld());assert.equal(B.request().ready,false);
+  assert.equal(await db.api.load('autosave'),null);assert.equal(await db.api.load('slot_0'),null);
+  assert.equal((await db.api.load('pre_endturn'))?.turn,test.commit||!test.pre?1:undefined);
+  assert(w.notices.every(n=>!n.includes('可以重试')&&!n.includes('可重新发起回合')));
+  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
+  await c.TM.Endturn.SaveReconcile.check();assert.equal(seen.length,test.retire||test.fallback?0:1);
+ }
+}
+async function committedLateRecord(){
+ for(const stage of ['same','retired']){
+ const w=await enter(),{B,c,db,game}=w, receipts=[];
+ const ledger=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+ ledger.options.holdWrites=true;
+ ledger.options.abortThrows=true;
+ const pending=()=>ledger.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+ const run=B.run(B.request().ticket,{onCommitted:(turn,locate)=>receipts.push([turn,locate])});
+ await tick();pending().complete();await tick();
+ const tx=pending();assert(tx);
+ assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+ assert.equal((await run).state,'unconfirmed',w.errors.join('\n'));
+ assert.deepEqual(receipts,[]);
+ assert.equal(await db.api.load('autosave'),null);
+ assert.equal(await db.api.load('slot_0'),null);
+ const asks=w.asks();
+ if(stage==='retired')B.retire();
+ tx.complete();await tick();await c.TM.Endturn.SaveReconcile.check();
+ assert.equal(c.TM.Endturn.SaveReconcile.status().state,'committed',w.errors.join('\n'));
+ assert.equal(receipts.length,stage==='same'?1:0);
+ const locate=receipts[0]?.[1];
+ if(locate){
+  assert.equal(receipts[0][0],2);assert.equal(game.shijiHistory[locate()].turn,1);
+ }
+ assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
+ assert.equal(w.asks(),asks);
+ const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
+ assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.some(s=>s.turn===1&&s.refereeHistory===w.R.PublicHistory.copyTag)));
+ B.retire();if(locate)assert.equal(locate(),null);
+ await c.TM.Endturn.SaveReconcile.check();assert.equal(receipts.length,stage==='same'?1:0);
+ }
+}
+async function nonSovereign(){
+ const w=await enter({sovereign:false}),{B,c,game,db}=w,noticed=[];
+ assert.equal(c.TM.PerspectiveInfer.isSovereignMode(game),false);
+ const result=await B.run(B.request().ticket,{onCommitted:(turn,locate)=>noticed.push([turn,locate()])});
+ assert.equal(result.state,'committed',w.errors.join('\n'));
+ assert.equal(game.shijiHistory.length,0,'a clerk has no new entry in the public chronicle');
+ assert(game._personalAnnals[game.playerCharacterId].some(x=>x.turn===1),'use the original personal annals');
+ assert.deepEqual(noticed,[[2,null]]);
+ assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
+ const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
+ assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.length===0&&row.gameState.GM._personalAnnals[game.playerCharacterId].some(x=>x.turn===1)));
+}
+async function softEndings(){
+ for(const settle of ['now','late'])for(const view of ['same','borrowed','returned']){
+  const w=await enter(),{B,c,db,game}=w,notices=[],after=[];
+  const app=file=>fs.readFileSync(path.join(__dirname,'../ui/adapter',file),'utf8');
+  const endgame=app('endgame.js').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  vm.runInContext('(function(bus,claimOverlays){'+endgame+'\n})',c)({
+   on:noop,emit:kind=>notices.push(kind)
+  },noop);
+  const setView=app('game.js').split('function setViewAs(ref)')[1].split('function observe(')[0];
+  const choose=vm.runInContext('(function(bus){let viewAs=null;const rehearse=()=>TM.Referee.Rehearsal;'+
+   'const perspective=()=>({previewing:!!viewAs});function setViewAs(ref)'+setView+'\nreturn setViewAs;})',c)({emit:noop});
+  const timer=c.setTimeout;
+  c.setTimeout=(f,ms,...args)=>{if(ms===600){after.push(()=>f(...args));return 0;}return timer(f,ms,...args);};
+  const ordinaryHistory=JSON.stringify([{sid:'ordinary-fixture',turns:8,notice:'ordinary shelf'}]);
+  w.worldBooks.storage.setItem('tm_playHistory',ordinaryHistory);
+  const archive=()=>JSON.parse(w.worldBooks.storage.getItem('tm_referee_'+id+'_tm_playHistory')||'[]');
+  game._gameOver={type:'dynasty_change',turn:1,region:'测试州',leader:'合成角色'};
+  if(settle==='late'){
+   const disk=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+   disk.options.holdWrites=true;disk.options.abortThrows=true;
+   const pending=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+   const run=B.run(B.request().ticket);
+   await tick();pending().complete();await tick();
+   const tx=pending();assert(tx);
+   assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+   assert.equal((await run).state,'unconfirmed',w.errors.join('\n'));
+   assert.deepEqual(archive(),[]);assert.equal(after.length,0);
+   if(view!=='same')choose('other-seat');
+   if(view==='returned')choose(null);
+   tx.complete();await tick();await c.TM.Endturn.SaveReconcile.check();
+   assert.equal(c.TM.Endturn.SaveReconcile.status().state,'committed',w.errors.join('\n'));
+  }else{
+   assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+   if(view!=='same')choose('other-seat');
+   if(view==='returned')choose(null);
+  }
+  assert.deepEqual(archive(),[]);assert.equal(after.length,1);
+  assert.equal(game._gameOver._shown,true);
+  assert.deepEqual(notices,[]);
+  const before=w.asks();
+  after[0]();await tick();
+  assert.deepEqual(notices,[],'the real endgame bridge is never invoked for an isolated ending');
+  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
+  assert.equal(w.asks(),before);assert.equal(w.online(),0);
+  assert.equal(w.worldBooks.storage.getItem('tm_playHistory'),ordinaryHistory);
+  const own=archive();assert.equal(own.length,1);
+  assert.equal(own[0].turns,2);assert.equal(own[0].outcome,'民变席卷 · 改朝换代');
+  after[0]();assert.deepEqual(archive(),own,'the original playthrough archive prevents a duplicate');
+  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
+  assert(saved.every(row=>row.turn===2&&row.gameState.GM._gameOver._shown===true));
+ }
+}
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,originalFeedback};

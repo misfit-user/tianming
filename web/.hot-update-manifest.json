@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "19937cca39a9a8630bde037555ce8d58fb7da2a6556eebeea769b0ac2bd70e24",
-      "size": 61828
+      "sha256": "2d6e86a5dde1a5a3bd9ed9acb1f40efe517cdc47ffa283f113f3badbdc6c0b7d",
+      "size": 66892
     },
     {
       "path": "ui/adapter/meeting-invites.js",
@@ -7401,8 +7401,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "0a358ce7bc3a4ee9effe2dc749b57ce48eda0654532b88e24c7978fa75904ef8",
-      "size": 46493
+      "sha256": "463fbc24fb352428a09b62ec1307f0f3bd821578b1dbabdc32743f090e6766b2",
+      "size": 47547
     },
     {
       "path": "ui/screens/loading.js",

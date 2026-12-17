@@ -294,11 +294,14 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     // Same-place people are not in the remote address book. Keep their
     // unanswered requests reachable even when the legacy shelf is full.
     const greetings=box.waiting.filter(v=>v.localGreeting);
-    const waiting=box.waiting.filter(v=>!v.localGreeting);
+    const introductions=previewing() ? [] : box.waiting.filter(v=>v.localIntroduction);
+    const waiting=box.waiting.filter(v=>!v.localGreeting&&!v.localIntroduction);
     if (greetings.length) {
       secs.push(section('待复通问',h('small',`${num(greetings.length)}封`),
         greetings.map(v=>letterRow(v,{tag:'待答通问',tagCls:''}))));
     }
+    if (introductions.length) secs.push(section('待复引见',h('small',`${num(introductions.length)}封`),
+      introductions.map(v=>letterRow(v,{tag:'待答引见',tagCls:''}))));
     if (waiting.length) {
       secs.push(section('待复', h('small', `${num(waiting.length)}封`), waiting.slice(0, WAITING_MAX).map((v) => letterRow(v, { tag: '待复', tagCls: '' }))));
     }
@@ -526,6 +529,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (!v) { meta.textContent = ''; return; }
     const ready = opened && !game.perspective?.()?.previewing ?
       (v.localGreeting ? '日常通问已到 · 此处答复不用模型' :
+       v.localIntroduction ? '引见已转至案前 · 只议先行通书，不是相约见面' :
        v.documentFeedback==='ready' ? '原文书已送达 · 待本人回示' :
        v.documentDelivery==='waiting' ? '原约已成 · 第'+num(v.documentDeliveryDue)+'回合可交' :
        v.documentDelivery==='ready' ? '原约已成 · 可亲写交付' :
@@ -621,8 +625,16 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       else toast('这封通问当前不能回应，请重新核对原信。');
       refreshAll();
     });
+    const introduction=opened && !closing && !previewing() && v.localIntroduction
+      ? L.offerLocalIntroduction?.(v.id,v) : null;
+    const answerIntroduction=(label,response)=>slip(label,()=>{
+      if (paint!==replyPaint || !opened || closing || mode!=='read' || current!==v.id || previewing()) return;
+      if (L.replyLocalIntroduction?.(introduction,response)) toast('已递出答复，尚待中人传回。');
+      refreshAll();
+    });
     const rest = readableInbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
+      introduction ? [answerIntroduction('同意先通书','accept'),answerIntroduction('婉拒引见','reject')] : null,
       greeting ? [greet('关切答复','warm'),greet('简短答复','brief'),greet('婉拒','reject')] : null,
       v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(v.documentFeedback==='ready'?'回示文书':v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
@@ -847,7 +859,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (ev?.newMailArrived || (!person && tab==='inbox')) renderRight();
     if (mode!=='read') return;
     const v = current && readableLetter(current);
-    if (v?.localGreetingLetter && !v.unread) {
+    if ((v?.localGreetingLetter || v?.localIntroductionLetter) && !v.unread) {
       renderMeta();
       renderBar();
     }
@@ -859,7 +871,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       else if (opened && !closing && tab==='inbox') {
         renderLeft();
         if (!person) renderRight();
-        if (mode==='read' && readableLetter(current)?.localGreetingLetter) {
+        const paper=mode==='read' && readableLetter(current);
+        if (paper?.localGreetingLetter || paper?.localIntroductionLetter) {
           renderPaper();
           renderMeta();
           renderBar();

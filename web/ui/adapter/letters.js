@@ -213,6 +213,7 @@ function etaOf(l) {
   return '';
 }
 const isLocalGreetingLetter=l=>l._localActivity===true && l.subjectLine==='通问与答复';
+const isIntroductionLetter=l=>l._localActivity===true && l.subjectLine==='请求引见';
 function view({ l, out }) {
   const g = G();
   const inFlight = !out && l.status === 'traveling';
@@ -235,7 +236,7 @@ function view({ l, out }) {
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
     status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
-    unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity, localGreetingLetter:isLocalGreetingLetter(l),
+    unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity, localGreetingLetter:isLocalGreetingLetter(l), localIntroductionLetter:isIntroductionLetter(l),
     can: {
       bypass: l.status === 'blocked' && out,
       recall: l.status === 'traveling' && out && !l._recallSent,
@@ -479,9 +480,9 @@ export function startNearbyGreeting(token) {
   try { w.TM?.NPC?.LocalAI?.wake?.('response',receipt); } catch (_) { /* The original plan already exists. */ }
   return true;
 }
-// Read only the sender's original local plan, ledger and physical delivery.
-function greetingStep(g,p,m,actor,phase) {
-  if (typeof m.actionId!=='string' || !m.actionId || m.phase!==phase || m.sourceId!==p.id) return null;
+// Read the original daily player's or NPC's action and its own receipt.
+function dailyStep(g,p,m,actor,phase,kind='greeting') {
+  if (typeof m?.actionId!=='string' || !m.actionId || m.phase!==phase || m.sourceId!==p.id) return null;
   const steps=p.steps.filter(x=>x?.actionId===m.actionId && x.phase===phase),step=steps[0];
   const book=g._npcActionState?.receipts,key=JSON.stringify([m.actionId,phase]);
   const slot=book && Object.hasOwn(book,key) && book[key],receipt=slot?.result;
@@ -489,7 +490,7 @@ function greetingStep(g,p,m,actor,phase) {
       step.day!==m.sentDay || step.termsVersion!==m.termsVersion ||
       receipt?.schemaVersion!==2 || receipt.phase!==phase || receipt.actionId!==m.actionId ||
       receipt.planId!==p.id || receipt.actorId!==actor || receipt.turn!==m.sentTurn ||
-      receipt.activityKind!=='greeting' || receipt.outcome!=='submitted' ||
+      receipt.activityKind!==kind || receipt.outcome!=='submitted' ||
       receipt.behaviorType!=='ordinary_interaction' || receipt.operationRefs?.length!==1) return null;
   const ref=receipt.operationRefs[0];
   return ref?.kind==='daily_step' && ref.id===step.id && ref.planId===p.id ? {slot,receipt,step} : null;
@@ -522,7 +523,7 @@ function sentGreeting(s,p,target) {
       p.actorId!==me.id || p.actor!==me.name || !d.greetingIdentityVisible(target,g) || target.id!==p.targetId ||
       target.name!==p.target || !Array.isArray(p.steps) || !Array.isArray(p.messages)) return null;
   const requests=p.messages.filter(m=>m?.kind==='request'),request=requests[0];
-  const action=request && greetingStep(g,p,request,me.id,'execute');
+  const action=request && dailyStep(g,p,request,me.id,'execute');
   const signature=w.TM?.PoliticalActions?.signature;
   if (requests.length!==1 || !greetingTime(request,s) || request.sentTurn!==p.createdTurn ||
       typeof request.id!=='string' || !request.id || request.fromId!==me.id || request.toId!==target.id ||
@@ -549,7 +550,7 @@ function sentGreeting(s,p,target) {
       m.id===p.knowledge?.[me.id]?.lastMessageId);
     if (response && p.messages.filter(m=>m?.id===response.id).length===1 && response.termsVersion===a.termsVersion &&
         greetingDelivery(response,s) && response.sentDay>=request.deliveredDay && response.sentTurn>=request.deliveredTurn) {
-      const reply=greetingStep(g,p,response,target.id,'respond'),choice=response.data?.response;
+      const reply=dailyStep(g,p,response,target.id,'respond'),choice=response.data?.response;
       const observed={activityKind:'greeting',actorId:target.id,expectedRevision:reply?.step.beforeRevision,
         planId:p.id,response:choice,termsVersion:a.termsVersion};
       if (reply && Number.isSafeInteger(observed.expectedRevision) && observed.expectedRevision>=2 &&
@@ -575,7 +576,7 @@ function sentGreeting(s,p,target) {
     const cancellations=p.messages.filter(m=>m?.kind==='cancel');
     const m=cancellations[0];
     if (cancellations.length===1 && m.fromId===me.id && m.toId===me.id && greetingTime(m,s) &&
-        m.termsVersion===a.termsVersion && greetingStep(g,p,m,me.id,'cancel')?.receipt.source==='daily-human') {
+        m.termsVersion===a.termsVersion && dailyStep(g,p,m,me.id,'cancel')?.receipt.source==='daily-human') {
       status=p.status==='cancelled' && greetingDelivery(m,s) ? 'withdrawn' : 'withdrawing';
     }
   }
@@ -709,11 +710,73 @@ export function replyLocalGreeting(token,response) {
   try { w.TM?.NPC?.LocalAI?.wake?.('response',receipt); } catch (_) { /* The received original choice is already submitted. */ }
   return true;
 }
+// The addressee of a first, actually forwarded introduction can answer
+// only on that exact received paper. The original intermediary still has
+// to relay the response; a human choice is not itself a new contact.
+function localIntroduction(row,world=greetingWorld()) {
+  const l=row?.l;
+  if (!world || row.out || l?.subjectLine!=='请求引见' || l._localActivity!==true ||
+      l._npcInitiated!==true || l._replyExpected!==false || l.letterType!=='personal' ||
+      l.status!=='returned' || !l.id || l.npcMessageId!==l.id ||
+      l.toId!==world.me.id || l.to!==world.me.name || !Array.isArray(world.g._npcPlans) ||
+      !Array.isArray(world.g.letters) || world.g.letters.filter(x=>x?.id===l.id).length!==1) return null;
+  const {g, d, me, day}=world;
+  const plans=g._npcPlans.filter(p=>p?.id===l.npcPlanId), p=plans[0], a=p?.localActivity;
+  if (plans.length!==1 || !d.isPlan(p) || p.type!=='ordinary_interaction' || a.kind!=='introduction' ||
+      a.definitionVersion!==1 || a.contactMode!=='correspondence' || a.termsVersion!==1 ||
+      a.deferrals!==0 || a.contact || a.cancelSenderId || a.thirdResponse || a.thirdPartyId!==me.id ||
+      p.status!=='awaiting_third' || p.nextActorId!==me.id || p.intent!==l.subjectLine ||
+      !Array.isArray(p.messages) || p.messages.length!==3 || !Array.isArray(p.steps)) return null;
+  const middle=d.greetingCharacter(g,p.targetId,l.from);
+  const sender=d.greetingCharacter(g,p.actorId,p.actor);
+  if (!middle || !sender || new Set([me.id,middle.id,sender.id]).size!==3 ||
+      l.fromId!==middle.id || middle.dead || middle.alive===false || sender.dead || sender.alive===false) return null;
+  const [request,promise,offer]=p.messages;
+  const proof=dailyStep(g,p,offer,middle.id,'forward','introduction');
+  if (!proof || ![request,promise,offer].every(m=>m?.id && m.channel==='local' && m.sourceId===p.id &&
+      m.termsVersion===1 && greetingDelivery(m,world)) ||
+      new Set(p.messages.map(m=>m.id)).size!==3 ||
+      request.kind!=='request' || request.fromId!==sender.id || request.toId!==middle.id ||
+      promise.kind!=='response' || promise.data?.response!=='accept' || promise.fromId!==middle.id || promise.toId!==sender.id ||
+      offer.kind!=='introduction_offer' || offer.id!==l.id || offer.fromId!==middle.id || offer.toId!==me.id ||
+      typeof offer.content!=='string' || !offer.content.trim() || offer.content!==l.content ||
+      offer.sentTurn!==l.sentTurn || offer.deliveredTurn!==l.deliveryTurn ||
+      request.deliveredDay>promise.sentDay || promise.deliveredDay>offer.sentDay ||
+      !Array.isArray(offer.data?.publicParticipants) || offer.data.publicParticipants.length!==1 ||
+      offer.data.publicParticipants[0]?.id!==sender.id || offer.data.publicParticipants[0]?.name!==sender.name) return null;
+  const known=p.knowledge?.[me.id], v=known && d.view(p,me);
+  if (known?.lastMessageId!==offer.id || known.stage!=='awaiting_third' || known.termsVersion!==1 ||
+      v?.nextPhase!=='respond' || !Number.isSafeInteger(v.revision) || v.revision!==proof.step.afterRevision+1 ||
+      !Number.isFinite(v.expiresDay) || day>v.expiresDay) return null;
+  return {...world, l, p, offer, proof:proof.receipt, revision:v.revision, content:offer.content, from:l.from, to:l.to};
+}
+const introductionOffers=new WeakMap();
+export function offerLocalIntroduction(id,displayed) {
+  const original=localIntroduction(byId(id));
+  if (!original || !displayed?.localIntroduction || displayed.id!==id || displayed.out ||
+      displayed.content!==original.content || displayed.from!==original.from || displayed.to!==original.to ||
+      original.d.budget(original.me,original.g).steps>=original.d.config.dailySteps) return null;
+  const token=Object.freeze({});
+  introductionOffers.set(token,original);
+  return token;
+}
+export function replyLocalIntroduction(token,response) {
+  const before=introductionOffers.get(token);
+  introductionOffers.delete(token);
+  if (!before || !['accept','reject'].includes(response)) return false;
+  const now=localIntroduction(byId(before.l.id));
+  if (!now || Object.keys(now).some(key=>now[key]!==before[key])) return false;
+  const ticket=now.d.ticket(now.me,{planId:now.p.id,phase:'respond'});
+  if (!ticket) return false;
+  const receipt=now.d.submitHuman(ticket,{response});
+  return receipt?.outcome==='submitted' && receipt.planId===now.p.id;
+}
 export function letter(id) {
   const row = byId(id);
   if (!row) return null;
   const v = view(row), checked = documentReplyProof(row);
-  if (row.l._localActivity===true && localGreeting(row)) v.localGreeting=true;
+  if (v.localGreetingLetter && localGreeting(row)) v.localGreeting=true;
+  if (v.localIntroductionLetter && localIntroduction(row)) v.localIntroduction=true;
   if (checked) {
     v[documentField(checked.kind)] = checked.ready ? 'ready' : checked.due ? 'waiting' : 'unverified';
     if (checked.due && checked.kind==='agreement') v.documentAgreementDue = checked.due;
@@ -761,11 +824,14 @@ export function inbox(keep = null,{skipLocalGreetings=false}={}) {
   const rest = [];
   const held = (v) => !!(keep && keep.has(v.id));
   // Discard settled history cheaply before doing any original-paper checks.
-  const g=G(),pendingIds=new Set();
-  if (!skipLocalGreetings && Array.isArray(g._npcPlans)) {
-    for (const p of g._npcPlans) if (p?.status==='awaiting_response' &&
-        p.localActivity?.kind==='greeting' && p.targetId===g.playerCharacterId) pendingIds.add(p.id);
+  const g=G(),pendingIds=new Set(),introductionIds=new Set();
+  if (Array.isArray(g._npcPlans)) for (const p of g._npcPlans) {
+    const a=p?.localActivity;
+    if (!skipLocalGreetings && p?.status==='awaiting_response' && a?.kind==='greeting' &&
+        p.targetId===g.playerCharacterId) pendingIds.add(p.id);
+    if (p?.status==='awaiting_third' && a?.kind==='introduction' && a.thirdPartyId===g.playerCharacterId) introductionIds.add(p.id);
   }
+  const introWorld=introductionIds.size ? greetingWorld(g) : null;
   for (const entry of correspondence()) {
     const { l } = entry;
     if (skipLocalGreetings && isLocalGreetingLetter(l)) continue;
@@ -788,6 +854,13 @@ export function inbox(keep = null,{skipLocalGreetings=false}={}) {
         box.waiting.push(row);
         filed=true;
       }
+    }
+    else if (v.localIntroductionLetter && introductionIds.has(l.npcPlanId) &&
+        introWorld && localIntroduction(entry,introWorld)) {
+      row.localIntroduction=true;
+      row.awaiting=true;
+      box.waiting.push(row);
+      filed=true;
     }
     if (v.starred) box.starred.push(row);
     else if (!filed) rest.push(row);

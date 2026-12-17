@@ -5435,20 +5435,24 @@
       throw conflictErr;
     }
     // Even a restored candidate must still project only the explicitly bound manuscript.
-    var mb=opts.reviewedManuscript, manuscript=!!mb&&accepted.length>0;
+    var restoreBrief=opts.restoreWorkshopBrief;
+    var mb=restoreBrief?.manuscriptPath!=null?restoreBrief:opts.reviewedManuscript, manuscript=!!mb&&accepted.length>0;
     if(manuscript&&(!checkWorkbookManuscript(mb,current)||opts.allowConflicts||accepted.length!==1||
       accepted[0].path!==mb.manuscriptPath||accepted[0].type!=='changed'||
       !_validManuscriptText(accepted[0].before)||!_validManuscriptText(accepted[0].after)))
       throw Error('本篇核稿候选不再只对应原正文，没有写入。');
     // The internal reviewed projection is read-only until app commit; unknown tools use fully detached drafts.
-    var reviewed=manuscript||!!opts.reviewedReferences&&!opts.allowConflicts&&accepted.length>0&&accepted.every(function(d){
+    var reviewed=manuscript||!!(opts.reviewedReferences||restoreBrief)&&!opts.allowConflicts&&accepted.length>0&&accepted.every(function(d){
       var path=String(d.path||''),root=_pathRoot(path);
       var scalar=function(x){return x==null||typeof x==='string'||typeof x==='number'||typeof x==='boolean';};
       return _referencePaths.test(path)&&path.split('.').length>1&&_hasOwn(current,root)&&
         current[root]&&typeof current[root]==='object'&&scalar(d.before)&&scalar(d.after);
     });
-    var result = reviewed?{...current}:_agentClone(current), roots=[];
-    if(reviewed){
+    // A restored draft is editable, not an apply projection. Detach every
+    // mutable field; only already sealed geometry may share the live rails.
+    var restoring = !!restoreBrief && !opts.allowConflicts && (reviewed || !accepted.length);
+    var result = restoring ? makeReviewedReferenceDraft(current) : reviewed ? {...current} : _agentClone(current), roots=[];
+    if(reviewed && !restoring){
       roots=Array.from(new Set(accepted.map(function(d){return _pathRoot(d.path);})));
       // Invalid/cyclic input must fail before any write; _agentClone can return its input on error.
       roots.forEach(function(root){result[root]=JSON.parse(JSON.stringify(current[root]));});

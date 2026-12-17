@@ -555,9 +555,10 @@
     ui._pendingSideEffects = [];
     return ui.draft;
   }
-  function _setDraftFromBase(base, draft) {
+  function _setDraftFromBase(base, draft, scoped) {
     ui._recovery = null; ui._completion = null;
-    ui.baseScenario = AA.makeDraft(base || {});
+    var copy = scoped && AA.makeReviewedReferenceDraft || AA.makeDraft;
+    ui.baseScenario = copy(base || {});
     ui.draft = draft;
     ui._draftOwner = _captureOwner();
     ui._pendingSideEffects = [];
@@ -3890,15 +3891,18 @@
         var bindDraft = !ui._wsReadOnly && eligible && (snap.phase !== 'applying' || unapplied);
         var preview = snap.version === 2 ? (snap.draftPatch || []) : AA.computeDiff(snap.base, snap.draft);
         var restoredBase, restoredDraft;
+        var restoreBrief = workshop && snap.version === 2 && snap.run?.workshopBrief;
         if (bindDraft) {
           try {
             restoredBase = snap.version === 2 ? ui.adapter.getScenario() : snap.base;
-            restoredDraft = snap.version === 2 ? AA.applySelectedDiffs(restoredBase, null, preview) : AA.makeDraft(snap.draft);
+            restoredDraft = snap.version === 2 ?
+              AA.applySelectedDiffs(restoredBase, null, preview, null, {restoreWorkshopBrief:restoreBrief}) :
+              AA.makeDraft(snap.draft);
           } catch (_) { bindDraft = false; ui._wsReadOnly = true; }
         }
         _beginReplyCard(!bindDraft ? '归档草稿（只读）' : inFlight && !unapplied ? '已中断 · 保存的草稿' : '恢复的工作草稿');
         if (bindDraft) {
-          _setDraftFromBase(restoredBase, restoredDraft);
+          _setDraftFromBase(restoredBase, restoredDraft, !!restoreBrief);
           ui._wsExpected = snap;
           ui._goal = snap.goal || null;
           if (ui._goal) {

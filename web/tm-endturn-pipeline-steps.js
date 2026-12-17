@@ -186,13 +186,15 @@
         _assertSettlementOwner(ctx);
       }
     } catch(_dxE) { _rethrowCriticalFinalizeFailure('faction-derived-ledgers', _dxE, ctx); }
-    if (_isRefereeTurn(ctx)) return ctx; // The old NPC producers have not been adapted to this receipt input.
+    // The native memorial opener only registers local NPC candidates. It
+    // neither authors a document nor puts one on the road to a recipient.
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcMemorial && TM.FactionNpcMemorial.generate) {
         await Promise.resolve(TM.FactionNpcMemorial.generate());
         _assertSettlementOwner(ctx);
       }
     } catch(_npcmE) { _rethrowCriticalFinalizeFailure('npc-memorial', _npcmE, ctx); }
+    if (_isRefereeTurn(ctx)) return ctx; // Leave all other old producers and dispatchers off.
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcEdict && TM.FactionNpcEdict.generate) {
         await Promise.resolve(TM.FactionNpcEdict.generate());
@@ -1050,7 +1052,7 @@
       // 本 step 仅准备记录参数并执行剩余状态结算；纯 UI 渲染已移到 canonical commit 之后。
       onError: 'abort',
       reads: ['ctx.results.aiResult', 'ctx.results.queueResult', 'ctx.results.tyrantResult', 'ctx.input.edicts', 'ctx.input.xinglu', 'ctx.input.oldVars', 'GM._pendingShijiModal'],
-      writes: ['GM._lastFixedExpense', 'GM._facIndex', 'GM.facs[*].derivedHealth', 'ctx.input._renderFinalizeRan', 'ctx.meta.turnRenderArgs']
+      writes: ['GM._lastFixedExpense', 'GM._facIndex', 'GM.facs[*].derivedHealth', 'GM._npcPlans', 'GM._npcActionState.politicalSchedule', 'ctx.input._renderFinalizeRan', 'ctx.meta.turnRenderArgs']
     },
     {
       name: 'prepare-commit-barrier',

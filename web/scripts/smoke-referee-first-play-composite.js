@@ -836,6 +836,96 @@ async function fractionalFaceOrder(){
  assert.equal(w.asks(),asks);assert.equal(w.online(),0);
  console.log('PASS a real face order signed after a short traditional interval remains visible after the following close and load');
 }
+async function npcMemorialOpening(){
+ const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,advances,db}=w,s=views.sheets;
+ c.load('tm-faction-npc-memorial.js');c.load('tm-hongyan-office.js');
+ const T=c.TM,L=T.NPC.ActionLedger,fa=g.facs.find(f=>f.id==='fa'),fb=g.facs.find(f=>f.id==='fb');
+ const own=g.chars.find(ch=>ch.id===g.playerCharacterId),seat=fb.officeTree[0].positions[0];
+ // The same small office complement, but use the real turn finalizer: an
+ // office expiring on entry to turn 2 cannot propose in that new period.
+ seat.expiresTurn=2;
+ fa.officeTree[0].positions.push({id:'own-fixture-seat',name:'本位席',holderId:own.id,holder:own.name});
+ assert(T.PoliticalActions.principals(fb,null,g).some(x=>x.actor.id==='b'));
+ const stray=[];
+ const unexpected=label=>{stray.push(label);throw Error(label+' must not run in the rehearsal');};
+ for(const kind of ['Edict','Chaoyi','Office','Guoku'])
+  T['FactionNpc'+kind]={generate:()=>unexpected(kind)};
+ T.FactionNpcDispatchQueue={scheduleTurnRuns:()=>unexpected('dispatch')};
+ c._enqueuePostTurnJob=unexpected;
+ const o=T.FactionNpcMemorial.generate,ran=[],heard=[],candidateText='按本人所知决定是否提出文书';
+ T.FactionNpcMemorial.generate=function(){
+  ran.push([c.GM.turn,T.SimTime.now(c.GM)]);return o.call(this);
+ };
+ w.hook((conv,opt)=>{
+  heard.push(opt.id);
+  assert.doesNotMatch(txt(conv),/candidate:local:memorial:|按本人所知决定是否提出文书/);
+ });
+ const rows=x=>plain((x._npcPlans||[]).filter(v=>v.kind==='political_candidate'));
+ const visible=(x)=>{
+  assert((x.letters||[]).length===0&&x.memorials.length===0);
+  assert(x.facs.every(factor=>!(factor.npcMemorials||[]).length));
+  assert.equal(Object.values(x._npcActionState?.receipts||{}).filter(el=>
+   el.result?.operationRefs?.some(ref=>ref.kind==='npc_message')).length,0);
+  assert.doesNotMatch(txt(x.shijiHistory),/候奏|按本人所知决定是否提出文书/);
+  assert.deepEqual(plain(game.letters.inbox().fresh),[]);
+  assert.deepEqual(plain(game.select.docket()),[]);
+ };
+ const saved=async key=>(await db.api.load(key)).gameState.GM;
+ const readBoth=async (day,expected)=>{
+  for(const key of ['slot_0','autosave']){
+   const x=await saved(key);assert.equal(T.SimTime.now(x),day);assert.deepEqual(rows(x),expected);visible(x);
+  }
+ };
+ const turn=async (day)=>{
+  assert(openRehearsalTurn(game));const count=advances.length;await accept(s.at(-1));
+  const report=s.at(-1);assert.equal(report.opts.title,'预演回报',w.errors.join('\n'));
+  assert.match(node(report,'p').textContent,/写入预演存档/);
+  assert.match(node(report,'p.referee-receipt-count').textContent,/没有本位可见的已核执行回执/);
+  report.close('ok');assert.equal(advances.length,count+1);assert.equal(T.SimTime.now(g),day);
+ };
+ assert.deepEqual(rows(g),[]);assert.deepEqual(ran,[]);visible(g);
+ await turn(30);
+ assert.deepEqual(ran,[[2,30]]);
+ const [one]=rows(g);assert(one,'candidate appears through the original confirmed close');
+ assert.deepEqual(rows(g).map(v=>[v.id,v.actorId,v.organizationId,v.operation.type,v.createdTurn,v.nextTurn,v.status,v.progress]),
+  [['candidate:local:memorial:fa:2','a','fa','memorial',2,2,'active',0]]);
+ assert.equal(one.intent,candidateText);assert(!one.linkedPlanId&&!one.targetId);
+ assert.equal(T.PoliticalActions.principals(fb,null,g).length,0);
+ assert.equal(L.planView(one,own),null,'no player knowledge of an NPC internal candidate');
+ const binding=T.PoliticalActions.bind(fa,'a',{actingPositionId:'pa',sourceId:'fixture-view-only'});
+ const seen=T.PoliticalActions.view(fa,binding).candidates;
+ assert.deepEqual(plain(seen.map(v=>[v.id,v.operation.type])),[[one.id,'memorial']]);
+ visible(g);
+ await readBoth(30,[one]);
+ const expectedRequests=heard.length;assert(expectedRequests>0);
+ await turn(60);
+ assert.equal(heard.length,2*expectedRequests,'existing empty-account round budget is unchanged by an outstanding candidate');
+ assert.deepEqual(ran,[[2,30],[3,60]]);assert.deepEqual(rows(g),[one]);visible(g);
+ await readBoth(60,[one]);
+ // An eligible second office can produce its own candidate, but if the
+ // original double-slot transaction fails no new plan or arrival is published.
+ delete seat.expiresTurn;
+ const disk=[...w.worldBooks.backings.values()][0];
+ assert(openRehearsalTurn(game));disk.options.holdWrites=true;
+ const started=accept(s.at(-1)),pending=()=>disk.transactions.find(x=>x.mode==='readwrite'&&!x.finished&&!x.aborted);
+ (await until(pending,'pre-turn checkpoint before NPC candidates')).complete();
+ const sealing=await until(pending,'atomic archive with the native candidates');
+ assert.deepEqual(rows(g).map(v=>v.id),[one.id,'candidate:local:memorial:fb:4']);visible(g);
+ assert.equal(T.SimTime.now(g),90);assert.deepEqual(advances,[2,3]);
+ sealing.abort();await started;
+ assert(node(s.at(-1),'p',/本回合没有提交.*已还原/),w.errors.join('\n'));
+ assert.deepEqual(ran,[[2,30],[3,60],[4,90]]);
+ assert.deepEqual(rows(c.GM),[one]);assert.equal(T.SimTime.now(c.GM),60);
+ await readBoth(60,[one]);
+ const requests=w.asks(),book=w.openSaves({game,inGame:true,onLoaded:noop});
+ const original=await until(()=>node(book,'button.q-yapai',/^启封$/),'actual archive with the native candidate');
+ const loading=original.props.onclick();await accept(s.at(-1));await loading;
+ assert.equal(book.reason,'ok');assert.equal(T.SimTime.now(c.GM),60);assert.deepEqual(rows(c.GM),[one]);visible(c.GM);
+ assert.equal(game.refereeTrial.request().ready,false);
+ assert.deepEqual(advances,[2,3]);assert.deepEqual(ran,[[2,30],[3,60],[4,90]]);
+ assert.equal(w.asks(),requests);assert.equal(w.online(),0);assert.deepEqual(stray,[]);
+ console.log('PASS original opening naturally files only eligible NPC memorial candidates, with original identity, no message or dispatch, and no duplicate or failed-slot publication');
+}
 async function npcMemorialDelivery(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,canvas=h('main');
  c.load('tm-faction-npc-memorial.js');c.load('tm-hongyan-office.js');
@@ -1164,9 +1254,10 @@ async function openingMailAcrossDays(abortArrival=false){
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
 (async()=>{
+ if(process.argv.includes('--natural-memorial-only'))return npcMemorialOpening();
  if(process.argv.includes('--npc-memorial-only'))return npcMemorialDelivery();
  if(process.argv.includes('--fractional-order-only'))return fractionalFaceOrder();
- await fractionalFaceOrder();await resumeWelcome();await npcMemorialDelivery();
+ await fractionalFaceOrder();await resumeWelcome();await npcMemorialOpening();await npcMemorialDelivery();
  await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);
  await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');

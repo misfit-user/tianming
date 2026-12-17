@@ -2184,3 +2184,72 @@
 }
 #sheet[data-tm-layout=desktop]:has(#work .relationLeaf) #catalog .listHeading h2{grid-column:1/-1}
 #sheet[data-tm-layout=desktop]:has(#work .relationLeaf) #catalog .listHeading .flListAdd{grid-row:2}
+
+/* 刊本装帧：正文保留可读的纸面；同一双线仅用于三个案头抬头。
+   不挪动任何控件，也不覆盖舆图的绘制或交互层。 */
+@media (forced-colors:none) {
+  #sheet[data-tm-layout=desktop] {
+    --ed-bind-rule: #9c7657a0;
+    --ed-bind-faint: #b18b6655;
+    --ed-bind-edge: #bdac9477;
+    --ed-bind-imprint: #8d3f30;
+    --ed-bind-gutter: linear-gradient(90deg,#bda58555,transparent 21px);
+    --ed-bind-double: linear-gradient(to top,var(--ed-bind-rule) 0 1px,transparent 1px 3px,var(--ed-bind-faint) 3px 4px,transparent 4px);
+  }
+  #sheet[data-tm-layout=desktop] #work .r10Writer {
+    background:var(--r17-texture),var(--ed-bind-gutter),linear-gradient(105deg,#dfd0bc,#ece1d0 49%,#ddcbb2);
+  }
+  #sheet[data-tm-layout=desktop] #work .r10Writer .r10Paper {
+    background:var(--r17-texture),
+      linear-gradient(90deg,transparent calc(100% - 11px),var(--ed-bind-edge) calc(100% - 11px) calc(100% - 10px),
+        transparent calc(100% - 10px) calc(100% - 7px),var(--ed-bind-faint) calc(100% - 7px) calc(100% - 6px),
+        transparent calc(100% - 6px)),
+      linear-gradient(91deg,#e7d6bd77 0,transparent 23px),#fbf3e5;
+    border-color:#bda994;
+    box-shadow:0 1px #f8eedb,0 2px #bd9f7970,0 4px #f5e9d4,0 5px #ad907273,0 8px 17px #4d332125;
+  }
+  #sheet[data-tm-layout=desktop] #work .r10PaperHead::before {
+    background-position:right 46%;
+    background-size:69% auto;
+    mask-image:linear-gradient(90deg,transparent 38%,#000 78%);
+    filter:sepia(.38) saturate(.64);
+    opacity:.52;
+  }
+  #sheet[data-tm-layout=desktop] #work .r10PaperHead .leafMark {
+    color:var(--ed-bind-imprint);
+    box-shadow:inset 0 0 0 2px #fbf4e7,inset 0 0 0 3px #9c483d91;
+  }
+  #sheet[data-tm-layout=desktop] #work .r10PaperHead h1 {
+    color:#34251e;
+    letter-spacing:.09em;
+  }
+  #sheet[data-tm-layout=desktop] #work .r10PaperHead i {
+    background:var(--ed-bind-rule);
+    box-shadow:0 3px var(--ed-bind-faint);
+  }
+  #sheet[data-tm-layout=desktop] #work .r10PaperHead i::before {
+    display:block;width:35px;height:2px;background:var(--ed-bind-imprint);
+    inset:-1px auto auto var(--edge);
+  }
+  #sheet[data-tm-layout=desktop] #work .hero.jrRecord,
+  #sheet[data-tm-layout=desktop] #work .evPaperHead {
+    box-shadow:0 2px var(--ed-bind-faint);
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #desk > #adviser .r10DeskTop {
+    background-image:var(--ed-bind-double),var(--r17-texture)!important;
+  }
+  #sheet[data-tm-layout=desktop][data-dock=open] #adviser .flDeskTitle h2 {
+    font-family:var(--ed-serif);
+    letter-spacing:.09em;
+  }
+  #sheet[data-tm-layout=desktop] #atlasStudio[data-level] #atlasTop {
+    background-image:var(--ed-bind-double),var(--r17-texture);
+  }
+  #sheet[data-tm-layout=desktop] #atlasStudio[data-level] .atSeal {
+    color:var(--ed-bind-imprint);
+    box-shadow:inset 0 0 0 2px var(--atPaperLight),inset 0 0 0 3px #9c483d91;
+  }
+  #sheet[data-tm-layout=desktop] #atlasStudio[data-level] .atBrand b {
+    font-family:var(--ed-serif);
+  }
+}

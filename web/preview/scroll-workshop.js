@@ -2343,7 +2343,8 @@
     const pick=key=>locale.enumLabel(base()+'.'+key,x[key])||read(key);
     const shorten=v=>v.length>94?v.slice(0,93)+'…':v;
     const category=pick('category'),type=pick('type');
-    const timing=read('trigger') || (Number.isSafeInteger(x.triggerTurn)&&x.triggerTurn>=0?'第 '+x.triggerTurn+' 回合':'');
+    const timing=Number.isSafeInteger(x.triggerTurn)&&x.triggerTurn>=0?'第 '+x.triggerTurn+' 回合':'';
+    const condition=read('trigger');
     const reference=(...keys)=>{
       const names=new Map();
       for(const key of keys){
@@ -2362,14 +2363,14 @@
       return show.join('、')+(names.size>3?' 等 '+names.size+' 项':'')+(show.some(name=>names.get(name))?' · 有待核对':'');
     };
     return {type:[...new Set([category,type].filter(Boolean))].join(' · '),importance:pick('importance'),
-      cue:shorten(timing)||'未写条件',result:shorten(read('effect'))||'未写结果',
+      cue:[timing,condition&&'条件原文：'+shorten(condition)].filter(Boolean).join(' · ')||'未登记回合或条件',result:shorten(read('effect'))||'未写结果',
       people:shorten(reference('linkedChars','actors'))||'未登记可显示的姓名',
       factions:shorten(reference('linkedFactions'))||'未登记可显示的势力'};
   }
   function eventFacts() {
     const z=eventSummary(entry());
     const described=[
-      ['cue','何时发生',z.cue],['result','后续结果',z.result],
+      ['cue','登记的时间与条件',z.cue],['result','后续结果',z.result],
       ['people','涉及人物',z.people],['factions','涉及势力',z.factions]
     ];
     return described.map(([key,label,text])=>'<div class="evFact"><dt>'+label+'</dt><dd data-event-fact="'+key+'">'+E(text)+'</dd></div>').join('');
@@ -2401,9 +2402,9 @@
     const article=content=>'<article class="evPaper">'+content+'</article>';
     const other=list=>items.map((_,i)=>i).filter(i=>!list.includes(i));
     if(t===0) {
-      const story=selected(['description','desc']);
-      return '<div class="evSpread">'+article(heading('写下发生了什么','点正文就能修改，离开该栏记入草稿，可撤销。')+
-          fieldsBlock(story,labels)+disclosure('编辑题名、载入类型、题材与轻重',other(story),note))+
+      const story=selected(['name','description','desc']);
+      return '<div class="evSpread">'+article(heading('写下发生了什么','先写题名和正文；回合、条件与人物可随后填写。离开字段记入草稿，可撤销。')+
+          fieldsBlock(story,labels)+disclosure('编辑载入类型、题材与轻重',other(story),note))+
         '<aside class="evMargin" aria-label="这件事的线索"><h3>这件事的线索</h3><dl>'+eventFacts()+'</dl>'+
         '<div class="evMarginLinks">'+btn('tab:1','改触发与结果','right','evTextButton')+
         btn('tab:2','改涉及人物与势力','right','evTextButton')+'</div></aside></div>';

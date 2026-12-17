@@ -4850,6 +4850,9 @@
     nodeFor(old.path)?.scrollIntoView({block:'nearest',inline:'nearest'});
     if (old.references && inRegister()) moreLinks(old.references.reverse,old.references);
   }
+  function auditRowKey(row) {
+    return JSON.stringify([row.path,row.title,row.kind,row.level,row.messages]);
+  }
   function showLinkAudit(previous={}) {
     const report=links.audit(sc());
     const rows=report.issues, conflicts=rows.filter(x=>x.level==='identity').length;
@@ -4867,14 +4870,14 @@
       '<div class="actions">'+btn('check','回到校验','undo','inkBtn')+btn('close','收起','','inkBtn')+'</div>');
     if (rows.length) {
       $('#auditLevel').value=previous.level||'';
-      auditResults();
+      auditResults(false,previous);
     }
   }
-  function auditResults(more=false) {
+  function auditResults(more=false, previous=null) {
     const audit=auditSheet;
     if (!audit) return;
     const word=$('#auditSearch').value.trim().toLowerCase(), level=$('#auditLevel').value;
-    audit.limit=more ? audit.limit+60 : 60;
+    audit.limit=more ? audit.limit+60 : Math.max(60,Math.min(audit.rows.length,previous?.limit||60));
     const matches=audit.rows.map((row,i)=>({row,i})).filter(({row})=>
       (!level || row.level===level) && [dict[row.m][0],row.path,row.label,row.kind,row.title,...row.messages]
         .join(' ').toLowerCase().includes(word));
@@ -4886,10 +4889,18 @@
         (row.chooseMissing?'<strong>从名册改选</strong>':''),'','finderRow')).join('')+
       (matches.length>max?btn('auditMore','继续查看（另 '+(matches.length-max)+' 格）','down','linkMore'):'');
     if (more) $$('#auditResults .finderRow')[max-60]?.focus();
+    else if (previous?.rowKey) {
+      const resultRows=$$('#auditResults .finderRow');
+      const found=matches.map((x,i)=>auditRowKey(x.row)===previous.rowKey?i:-1).filter(i=>i>=0);
+      if (found.length===1 && resultRows[found[0]]) {
+        resultRows[found[0]].focus({preventScroll:true});
+        resultRows[found[0]].scrollIntoView({block:'nearest'});
+      } else $('#auditSearch').focus({preventScroll:true});
+    }
   }
   function activateAuditRow(row) {
     if (!row) return;
-    trail.push({doc,label:'关联核对',audit:{query:$('#auditSearch').value,level:$('#auditLevel').value}});
+    trail.push({doc,label:'关联核对',audit:{query:$('#auditSearch').value,level:$('#auditLevel').value,limit:auditSheet.limit,rowKey:auditRowKey(row)}});
     if (trail.length>8) trail.shift();
     const control=locate(row);
     if (!row.chooseMissing) return;

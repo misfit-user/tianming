@@ -849,9 +849,14 @@
   var scrollStart = !!(global.TM && global.TM.ScrollSources && global.location &&
     new URLSearchParams(global.location.search).get('tmWorkshop') === 'scroll');
   var seedCopy = scrollStart ? copyScenarioNode : clone;
+  // Explicit experiment for the closed shelf only. The full legacy asset
+  // is intentionally still present for fallback, templates and professional reset.
+  var experimentalClosedBoot = global.TM?.ScrollStartupSeedGate?.shell({
+    protocol:global.location?.protocol,search:global.location?.search,WorkerType:global.Worker
+  }) === 'experimental-scroll';
   var state = {
-    original: seedCopy(DATA.scenario || {}),
-    scenario: seedCopy(DATA.scenario || {}),
+    original: experimentalClosedBoot ? {} : seedCopy(DATA.scenario || {}),
+    scenario: experimentalClosedBoot ? {} : seedCopy(DATA.scenario || {}),
     modules: clone((DATA.blueprint && DATA.blueprint.modules) || []),
     selectedModuleId: 'scenarioOpening',
     selectedField: null,
@@ -2851,17 +2856,21 @@
     setStatus('已打开：' + (parsed.name || origin.label), 'good');
   }
 
+  function buildClosedScrollCover() {
+    var cover = buildStarterScenario('blank');
+    cover.name = '未打开案卷';
+    return cover;
+  }
+
   function closeScrollDocument() {
     if (!scrollView) throw new Error('请在书卷工坊中合卷。');
     // 清空活动案卷和撤销链；库中的独立修订、会话及其验证凭据不改动。
     // 用旧草稿协议保存很小的空台标记，沿用同源、代次和跨窗口所有权检查。
-    var cover = buildStarterScenario('blank');
-    cover.name = '未打开案卷';
-    loadScenario(cover, {kind:'closed',label:'未打开案卷'});
+    loadScenario(buildClosedScrollCover(), {kind:'closed',label:'未打开案卷'});
     return writeStoredDraft({authoringNow:true});
   }
 
-  function loadScenario(source, origin) {
+  function loadScenario(source, origin, closedBoot) {
     beginEditorDocument();
     state.workbenchRoot = null;
     state.documentOrigin = origin || (source ? null : { kind: 'official', key: 'tianqi7', label: DATA.source });
@@ -2921,6 +2930,19 @@
         state.dirty = stored.dirty !== false;
         state.validationRan = false;
         idbDraftCache = null;
+      } else if (closedBoot) {
+        // A saved draft always wins. With no draft, an active Scroll shelf is
+        // truly closed, not an empty object identified as the official Tianqi.
+        // If Scroll failed to activate, restore the original full fallback.
+        if (scrollView) {
+          state.scenario = buildClosedScrollCover();
+          state.original = detachScenario(state.scenario);
+          state.documentOrigin = {kind:'closed',label:'未打开案卷'};
+        } else {
+          state.scenario = clone(DATA.scenario || {});
+          state.original = clone(DATA.scenario || {});
+        }
+        state.historyCheckpoint = state.original;
       }
     }
     var militaryHealNote = origin || scrollView ? '' : healScalarCorruptedMilitary();
@@ -23558,7 +23580,7 @@
     } else finishInit();
   }
   function finishInit() {
-    loadScenario();
+    loadScenario(undefined, undefined, experimentalClosedBoot);
     reconcileLibraryFromIdb();   // 治「无法保存」后遗症：找回索引丢失的已存案卷（异步·UI 就绪后自动补渲染）
     setRailCollapsed(isRailCollapsed());
     setInspectorCollapsed(isInspectorCollapsed());

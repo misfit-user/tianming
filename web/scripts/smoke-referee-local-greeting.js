@@ -13,7 +13,7 @@ function world(receive=true) {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetingBudget,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,pendingGreetingLetter,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetingBudget,nearbyGreetings,offerOpeningGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,pendingGreetingLetter,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
   if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
@@ -525,13 +525,62 @@ async function screen(){
   const root=el('root');
   const t={reply:'回书',send:'遣使',compose:'拟书',excerpt:'摘录',empty:'无书',intercepted:'截获',hint:'写信',idle:'等信',
     mine:'本位',types:['personal'],dflt:'personal',to:n=>n,theirs:n=>n};
-  const page=create({root,study:{onFrame(){},setMemorialPaper(){},setShot(){}},
-    game:{letters:L,select:{date:()=>({text:'今日'})},perspective:()=>({previewing:borrow}),on:(k,f)=>events.set(k,f)},
+  let configured=false,trial=false;
+  const game={letters:L,select:{date:()=>({text:'今日',turn:c.GM.turn}),situation:()=>({player:{},factions:[],contradictions:[]})},
+    perspective:()=>({previewing:borrow,name:me.name}),on:(k,f)=>events.set(k,f),
+    refereeTrial:{isWorld:()=>trial,worldIdentity:()=>c.GM._campaignId},config:{aiConfig:()=>({configured})}};
+  const page=create({root,game,study:{onFrame(){},setMemorialPaper(){},setShot(){}},
     profile:()=>({letters:t,desk:'案头',channels:[]})});
   const nodes=n=>n?.tag?[n,...n.children.flatMap(nodes)]:[];
   const nearbyTab=()=>nodes(root).find(n=>n.tag.startsWith('button.lt-tab')&&n.children.includes('近处通问'));
   const toOther=()=>nodes(root).find(n=>n.tag==='button.lt-li.bare'&&nodes(n).some(x=>x.tag==='b'&&x.children.includes(other.name)));
   const button=()=>nodes(root).find(n=>n.tag==='button.slip'&&n.children.includes('简短答复'));
+  // Ordinary opening without a model key may enter the nearby list; it must
+  // not behave like opening the inbox, which automatically reads a fresh note.
+  let dialog,opening,settings=0;
+  c.juan=opts=>{
+    let done=false;
+    dialog={...opts,close(reason){if(!done){done=true;opts.onClosing?.(reason);}}};
+    return {closed:Promise.resolve()};
+  };
+  c.openSettings=()=>settings++;
+  const src=fs.readFileSync(path.join(__dirname,'../ui/screens/welcome.js'),'utf8')
+    .replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  const welcome=vm.runInContext('(()=>{'+src+'\nreturn showWelcome;})()',c);
+  const show=async()=>{
+    dialog=null;opening=null;
+    welcome({game,profile:()=>null,onNearby:current=>{opening=page.open(null,current);}});
+    await Promise.resolve();
+    const options=dialog;
+    const action=options?.actions.find(a=>a.label==='近处通问');
+    return action&&(()=>action.onclick(options));
+  };
+  const original=JSON.stringify(c.GM);
+  const first=await show();
+  assert(first,'ordinary first turn without a key offers an actual playable entry');
+  assert(!JSON.stringify(dialog.content).includes(other.name),'no contact names on the welcome screen');
+  dialog.close('dismiss');first();assert(!opening);
+  await show();dialog.actions.find(a=>a.label==='开典章').onclick(dialog);assert.equal(settings,1);assert(!opening);
+  configured=true;assert(!await show());assert(!dialog);configured=false;
+  trial=true;assert(!await show());assert.notEqual(dialog?.title,'密钥未配');trial=false;
+  borrow=true;assert(!await show());borrow=false;
+  c.GM.turn++;assert(!await show());c.GM.turn--;
+  me.location='别处';assert(!await show());me.location='城内';
+  const borrowedEntry=await show();
+  borrow=true;borrowedEntry();borrow=false;assert(!opening);
+  const staleEntry=await show();
+  c._tmLoadGen=8;staleEntry();delete c._tmLoadGen;assert(!opening);
+  (await show())();
+  c._tmLoadGen=9;await opening;delete c._tmLoadGen;
+  assert(!page.opened,'new load during fade cannot enter or default to auto-reading the inbox');
+  const enter=await show();
+  enter();await opening;
+  assert(page.opened&&toOther());assert.equal(nearbyTab().props['aria-selected'],'true');
+  assert(!button()&&!nodes(root).some(n=>n.tag==='button.slip.go'));
+  assert(!nodes(root).some(n=>n.children.includes(t.idle)),'do not ask for a remote correspondent in the nearby list');
+  assert.equal(JSON.stringify(c.GM),original,'no read, start, receipt or other world change on the shortcut');
+  await page.close();
+  opening=null;enter();assert(!opening,'a consumed shortcut cannot be used again');
   await page.open(sender.name);
   const old=button();assert(old,'actual new letter screen offers the authentic local choice');
   borrow=true;events.get('view:changed')();await page.open(sender.name);

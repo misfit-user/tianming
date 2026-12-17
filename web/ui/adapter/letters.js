@@ -477,6 +477,16 @@ export function nearbyGreetings() {
   const s=greetingWorld();
   return s ? greetingTargets(s).map(({target})=>({id:target.id,name:target.name})) : [];
 }
+// The welcome scroll may link to this list, never to a person or a send
+// ticket. Recheck the same live seat and list after the scene transition.
+export function offerOpeningGreetings() {
+  const first=greetingWorld();
+  if (first?.turn!==1 || !greetingTargets(first).length) return null;
+  return () => {
+    const now=greetingWorld();
+    return !!now && Object.keys(now).every(k=>now[k]===first[k]) && greetingTargets(now).length>0;
+  };
+}
 const greetingStarts=new WeakMap();
 export function offerNearbyGreeting(displayed) {
   const s=greetingWorld();

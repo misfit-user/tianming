@@ -116,6 +116,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   function setTab(key) {
     tab = key;
     if (key !== 'roster' && multi) leaveMulti();
+    else if (mode === 'idle' && !person) render();
     else renderLeft();
     list.scrollTop = 0;
   }
@@ -373,6 +374,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const r = L.reach(c.name, 'normal');
     return r ? `驿递约${num(r.days)}日可达` : '';
   }
+  const idleHint = () => tab === 'nearby' ? '同地通问，先看问候，确认后才递出。' : prof.letters.idle;
   function renderRight() {
     const t = prof.letters;
     if (multi) {
@@ -386,7 +388,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       const stat = (label, n, go, hot) => h('button.lt-stat' + (hot && n ? '.hot' : ''), { type: 'button', onclick: () => setTab(go) }, h('b', n ? num(n) : '无'), h('small', label));
       replaceChildren(right, h('h3.q-ti', h('span.q-gold', '案头')),
         h('div.lt-stats', stat('新到', box.fresh.filter(isNew).length, 'inbox', true), stat('待复', box.waiting.length, 'inbox'), stat('在途', box.transit.length, 'transit'), stat('告急', box.trouble.length, 'transit', true)),
-        h('p.lt-none', t.idle));
+        h('p.lt-none', idleHint()));
       return;
     }
     const th = readableThread(person.name);
@@ -414,7 +416,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const t = prof.letters;
     fold.dataset.mode = mode === 'intc' ? 'read' : mode;
     if (mode === 'idle') {
-      replaceChildren(idle, h('span', t.idle));
+      replaceChildren(idle, h('span', idleHint()));
       paintMore();
       return;
     }
@@ -658,7 +660,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (restoreDesk) onClose?.();
     return true;
   }
-  async function open(name) {
+  async function open(name, nearby) {
     if (closing || opening) return;
     if (opened) {                                         // 书札开着时从人物窗、右键单点「传书」：换个人
       if (name) { multi = false; picked.clear(); tab = 'roster'; choose(readablePerson(name)); }
@@ -679,6 +681,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       // controls may be painted before this specific opening survives.
       await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
       if (opening !== op) return;
+      if (nearby && (previewing() || !nearby())) return;
       prof = profile();
       study.setMemorialPaper(SHEET);
       study.setShot('memorial');
@@ -695,9 +698,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       opening = null;
       opened = true;
       // Always choose current rows, not the temporary collection for fonts.
-      tab = !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
+      // The opening shortcut is not consent to read a waiting letter.
+      tab = nearby ? 'nearby' : !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
       if (person) choose(person);
-      else if (box.fresh.length) openLetter(box.fresh[0]);
+      else if (!nearby && box.fresh.length) openLetter(box.fresh[0]);
       else render();
       fold.classList.add('on');
       el.classList.add('on');

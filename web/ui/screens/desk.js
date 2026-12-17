@@ -1639,10 +1639,10 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
   // 书札：书案让位，镜头俯到摊开的花笺上
   const lettersPage = createLetters({ root, study, game, profile: () => sceneProfile(), onPerson: (name) => renwu.show(name), onClose: returnDeskScene });
-  function openLetters(name) {
+  function openLetters(name, nearby) {
     if (readOnly()) return;
     leaveDeskScene();
-    lettersPage.open(name);
+    lettersPage.open(name, nearby);
   }
   // 召对：名单一卷；择人择体后，书房换景、书案让位
   const audiencePage = createAudience({ root, study, game, profile: () => prof, onClose: () => { el.classList.add('on'); game.clock.resumeFromModal('scene'); refresh(); gaizhiPage.resume(); backHome(); }, onLetter: (name) => openLetters(name), onCourt: (mode) => courtPage.begin(mode),
@@ -1901,6 +1901,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       offs.splice(0).forEach((off) => off());
     },
     refresh,
+    openNearby(current) { if (el.classList.contains('on')) openLetters(null, current); },
     docket,
     get profile() { return prof; }
   };

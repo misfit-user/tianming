@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "aa88f4e902d532cacf1e7235ce231aa63f895d9b49e78f3b6a23cfb355eb5afd",
-      "size": 64007
+      "sha256": "82352e0b005a4d8240515eee16adb44ae138801eb382783498119439e19d7093",
+      "size": 64452
     },
     {
       "path": "ui/adapter/mizhao.js",
@@ -6811,8 +6811,8 @@
     },
     {
       "path": "ui/app.js",
-      "sha256": "a293e397e332e2e91765447795fdd3b184fd2cbc8c3acd85ec1c511b044d6bf6",
-      "size": 4360
+      "sha256": "583f6be7205db319aa10e1e431011b6ffc8e5cf685313aefb23a042b57aa6806",
+      "size": 4387
     },
     {
       "path": "ui/assets/fonts/LICENSES.md",
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "fe87e99ebc2a31abdf2b9e3b50bc5038b15153a51e6ab28bc408529ac3f8071d",
-      "size": 129764
+      "sha256": "25b63f5ec24df90aeeca773545e3303cfeda997d377e6ce1f5576dac9867a9fe",
+      "size": 129870
     },
     {
       "path": "ui/screens/docket.css",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "cd250d50e18081215399fd4d23c55f657beebaa124d47c1ff460aee5cf5aa842",
-      "size": 41646
+      "sha256": "225d93bb7c9e53d876cb04120903519caf37e347a584b9afa4bf873264e84d9c",
+      "size": 41991
     },
     {
       "path": "ui/screens/loading.js",
@@ -7521,8 +7521,8 @@
     },
     {
       "path": "ui/screens/welcome.js",
-      "sha256": "4b0d1f8c36f5be8841bc3686157ad7c50409802b4db181fa0a3111c85e57a148",
-      "size": 4567
+      "sha256": "bd243b419aea75c9a4af906d1dcf51163370a1170aaf34d83fff984df23140fd",
+      "size": 5135
     },
     {
       "path": "ui/screens/wentian.css",

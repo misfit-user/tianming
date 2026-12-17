@@ -18,19 +18,26 @@ function nameEl(name) {
   return h('b' + (longest >= 8 ? '.longer' : longest >= 7 ? '.long' : ''), parts.map((x) => h('span', x)));
 }
 
-export function showWelcome({ game, profile }) {
+export function showWelcome({ game, profile, onNearby }) {
   const d = game.select.date();
   const rehearsal = game.refereeTrial?.isWorld() === true;
   const configured = rehearsal || game.config.aiConfig('primary').configured;
   const nokey = () => {
     if (configured) return;
+    const nearby = d.turn === 1 && onNearby && !game.perspective()?.previewing && game.letters?.offerOpeningGreetings?.();
+    const actions = [{ label: '开典章', onclick: ({ close }) => { close('ok'); openSettings({ tab: 'ai' }); } }];
+    if (nearby) actions.push({ label: '近处通问', onclick: ({ close }) => close('nearby') });
     juan({
       // 签上不写「AI」：题字体里拉丁字母是花体，竖排更认不得
       title: '密钥未配', note: '推演之器', width: '32rem',
       content: h('div', { style: { lineHeight: 2 } },
         h('p', { style: { margin: '0 0 .5rem' } }, '推演、来文、史记、问对都要靠 AI，眼下尚未配置密钥。'),
+        nearby ? h('p', { style: { margin: '0 0 .5rem' } }, '不用密钥也能向同地的人问候。点「近处通问」选人看原文，确认后才递出。') : null,
         h('p', { style: { margin: 0, color: 'var(--ink-soft)' } }, '此时可先翻看各册、批阅案牍、熟悉局势；到典章「推演之器」一卷填好密钥，即可推演。')),
-      actions: [{ label: '开典章', onclick: ({ close }) => { close('ok'); openSettings({ tab: 'ai' }); } }]
+      actions,
+      onClosing(reason) {
+        if (reason === 'nearby' && nearby && !game.perspective()?.previewing && nearby()) onNearby(nearby);
+      }
     });
   };
   const key = `${d.turn}@${(game.perspective() || {}).name}`;

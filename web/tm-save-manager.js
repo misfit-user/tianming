@@ -12,6 +12,20 @@
 // 存档管理系统
 // ============================================================
 
+// Freeze the same calendar label the desk is showing. The old GM.date
+// and the turn number alone may not move when the daily clock advances.
+function _tmCurrentSaveDate(g, p) {
+  var old = typeof g?.date === 'string' ? g.date : '';
+  var year = p?.time?.year ?? p?.time?.startYear;
+  if (g !== globalThis.GM || p !== globalThis.P || !Number.isInteger(g?.turn) || g.turn < 1 ||
+      (typeof year !== 'string' && typeof year !== 'number') || !String(year).trim() || !Number.isFinite(Number(year)) ||
+      typeof getTSText !== 'function') return old;
+  try {
+    var shown = getTSText(g.turn);
+    return typeof shown === 'string' && shown.trim() ? shown.trim() : old;
+  } catch (_) { return old; }
+}
+
 // 轻量索引（localStorage，<2KB，用于UI快速渲染卡片）
 function _updateSaveIndex(slotId, meta) {
   try {
@@ -128,7 +142,7 @@ var SaveManager = {
       turn: GM.turn,
       scenarioName: _sc ? _sc.name : '',
       eraName: GM.eraName || '',
-      date: GM.date || '',
+      date: _tmCurrentSaveDate(GM, typeof P === 'undefined' ? null : P),
       dynastyPhase: GM.eraState ? GM.eraState.dynastyPhase : ''
     };
 

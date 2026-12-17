@@ -40,7 +40,7 @@ function book(localCircle){
  assert.equal(map.cells.length,3);return catalogue;
 }
 let build;
-async function harness(localCircle=false){
+async function harness(localCircle=false,clockArchive=false){
  const scenario=book(localCircle), domain=()=>{attempts++;throw Error('model/network out of scope');};
  const body=h('body'),head=h('head'),menu=h('main'),legacy=h('div');legacy.id='scn-page';let attempts=0,entered=0;
  for(const id of ['bar','E','G','launch']){const n=h('div');n.id=id;body.append(n);}
@@ -99,7 +99,7 @@ async function harness(localCircle=false){
   assert.equal(c.TM.NativeStart.status().phase,'choosing',text(dialog));
   return dialog;
  }
- return {c,scenario,legacy,open,panel,visible,selector,timers,veils,sheets,entered:()=>entered,attempts:()=>attempts,game,load,title,menu,openSaves,createLetters,profileOf};
+ return {c,scenario,legacy,open,panel,visible,selector,timers,veils,sheets,entered:()=>entered,attempts:()=>attempts,game,load,title,menu,openSaves,createLetters,profileOf,clockArchive};
 }
 async function cancellation(before){
  const w=await harness(),identity=w.c.GM;
@@ -157,6 +157,16 @@ async function nativeTransaction(w){
  assert.equal(presentations.length,1);
  const present=vm.runInContext('(function(loadOptions){'+presentations[0]+'\n})',c);
  Object.assign(c,{renderOfficeTree:noop,renderBiannian:noop,renderMemorials:noop,renderJishi:noop,getTSText:()=> '正月'});
+ c.archiveHasCalendar=w.clockArchive;
+ if(w.clockArchive){
+  for(const f of ['tm-sim-time.js','tm-clock.js','tm-save-manager.js'])load(f);
+  const cal=fs.readFileSync(path.join(root,'tm-ai-infra.js'),'utf8');
+  const declarations=parse(cal,{ecmaVersion:'latest'}).body;
+  const start=declarations.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='toChineseReignYear');
+  const end=declarations.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='getSE');
+  assert(start&&end&&end.start>start.start);
+  vm.runInContext(cal.slice(start.start,end.start),c,{filename:'actual-calendar-runtime'});
+ }
  const old=c.GM, oldPrefs=c.P, catalog=oldPrefs.scenarios;
  c._tmCaptureLoadTransaction=()=>({id:'native-fixture-load',old:c.GM,oldPrefs:c.P});
  c._tmRestoreLoadTransaction=saved=>{c.GM=saved.old;c.P=saved.oldPrefs;};
@@ -177,6 +187,11 @@ async function nativeTransaction(w){
     classes:structuredClone(source.classes),parties:structuredClone(source.parties),events:structuredClone(source.events),
     officeTree:[],mapData:structuredClone(source.map)};
    const p={conf:{...source.startContext.playOptions},ai:{},scenarios:[]};
+   if(archiveHasCalendar){
+    p.time={year:840,calendar:'lunar',startMonth:1,startDay:14,enableEraName:true,enableGanzhiDay:false,daysPerTurn:30};
+    g.eraName='开成';g.date='开成五年春正月十四';
+    g.eraNames=[{name:'开成',startYear:836,startMonth:1,startDay:1}];
+   }
    TM.NativeWorld.initialize(g,p,source);TM.NativeWorld.finishInitialization(g);
    const snapshotText=JSON.stringify({GM:g,P:p}),bytes=new TextEncoder().encode(snapshotText);
    return {requestId:'first-native-commit',status:'initialized-not-committed',snapshotText,
@@ -185,8 +200,8 @@ async function nativeTransaction(w){
  `,c);
  return {db,old,oldPrefs,catalog};
 }
-async function opening({before=false,abort=false,archiveBefore=false,localCircle=false}={}){
- const w=await harness(localCircle),{c,game}=w, {db,old,oldPrefs,catalog}=await nativeTransaction(w);
+async function opening({before=false,abort=false,archiveBefore=false,localCircle=false,clockArchive=false}={}){
+ const w=await harness(localCircle,clockArchive),{c,game}=w, {db,old,oldPrefs,catalog}=await nativeTransaction(w);
  const published=[],toasts=[];
  game.on('game:entered',()=>published.push({id:c.GM.playerCharacterId, pending:c.GM._loadHydrationPending}));
  game.on('kernel:toast',p=>toasts.push(p.text));
@@ -244,6 +259,7 @@ async function opening({before=false,abort=false,archiveBefore=false,localCircle
    assert.equal(g.playerCharacterId,'cr');assert.equal(g.startContext.startRegionId,'rb');assert(!g.busy&&!g._loadHydrationPending);
    assert.equal(g.nativeWorld.ruleset.id,'rules-fb');assert.deepEqual(Array.from(g.nativeWorld.authority.grants),['diplomacy']);
    assert.equal(saved.gameState.P.conf.gameMode,'light_hist');assert.equal(saved.gameState.P.conf.difficulty,'hardcore');
+   if(clockArchive&&!archiveBefore)assert.equal(saved.date,'开成五年春正月十四');
   }
   await archiveCycle(w,db,archiveBefore,localCircle);
  }
@@ -369,10 +385,23 @@ async function archiveCycle(w,db,before,localCircle){
  const writes=()=>db.transactions.filter(t=>t.staged.some(x=>x.store==='saves')).length;
  const canonical=writes();
  const local=localCircle?await localFirstAction(w):null;
+ let originalDate='', walkedDate='';
  if(!local){
-  await fromTitle(1);
+  const first=await fromTitle(1);
   assert.equal(writes(),canonical,'reading the paired new archive does not write another game save');
-  c.GM.turn++;
+  if(w.clockArchive){
+   originalDate=game.select.date().text;
+   assert.equal(originalDate,'开成五年春正月十四');
+   assert.equal(first.date.includes(originalDate),!before,'the first title shelf shows the authoritative opening day');
+   assert.equal(c.TM.SimTime.now(c.GM),0);
+   const tick=await c.TM.Clock.stepDay(c.GM,{silent:true,skipMonthly:true});
+   assert.equal(tick.ok,true,tick.reason);
+   assert.equal(c.TM.SimTime.now(c.GM),1);
+   walkedDate=game.select.date().text;
+   assert.equal(walkedDate,'开成五年春正月十五');
+   assert.equal(c.GM.turn,1);
+   assert.equal(c.GM.date,originalDate,'the older date mirror does not prove the day just walked');
+  } else c.GM.turn++;
  }
  // For the first day greeting, explicitly seal and reopen that same day.
  // The separate archive-label regression still uses two different turns.
@@ -386,10 +415,35 @@ async function archiveCycle(w,db,before,localCircle){
  const [mirror,numbered]=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
  assert.equal(mirror.gameState.GM.turn,1);assert.equal(numbered.gameState.GM.turn,savedTurn);assert.equal(numbered.name,label);
  if(local){assert.equal((mirror.gameState.GM._npcPlans||[]).length,0);assert.equal(numbered.gameState.GM._npcPlans.length,1);}
+ if(w.clockArchive){
+  assert.equal(numbered.date,before?originalDate:walkedDate);
+  if(!before)assert.equal(mirror.date,originalDate,'manual re-sealing leaves the opening mirror calendar label unchanged');
+ }
  assert.equal(writes(),canonical+1,'the old re-seal writes only its original slot once');shelf.close('cancel');
  const displayed=await fromTitle(savedTurn);
  assert.equal(writes(),canonical+1,'a title archive read is not a new save');
  if(local)await local();
+ if(w.clockArchive){
+  assert.equal(c.TM.SimTime.now(c.GM),1);
+  assert.equal(game.select.date().text,walkedDate);
+  assert.equal(displayed.name,numbered.name);
+  assert.equal(displayed.date.includes(walkedDate),!before);
+  assert.equal(displayed.date.includes(originalDate),false);
+  if(!before){
+   const old=await db.api.save('slot_3',numbered.gameState,{name:'旧卷仅有年号',turn:1,eraName:'开成'});
+   assert.equal(old,true);
+   const legacyShelf=openSaves({game});
+   const legacyCard=await waitFor(()=>nodes(legacyShelf.opts.content).find(x=>x.tag==='div.sv-card'&&
+     nodes(x).some(h=>h.tag==='h4'&&text(h)==='旧卷仅有年号')),'missing older metadata-only card');
+   const legacyDate=text(nodes(legacyCard).find(x=>x.tag==='div.sv-meta'));
+   assert.match(legacyDate,/开成/);
+   assert.doesNotMatch(legacyDate,/正月|十四|十五/,'old era-only metadata is not upgraded to a fabricated day');
+   legacyShelf.close('cancel');
+  }
+  console.log(before?'REPRODUCED: same-turn day clock advances, but the re-sealed title label still omits the actual saved date':
+   'PASS original title and numbered archive agree on the actual opening and re-sealed calendar day at the same turn');
+  return;
+ }
  if(before){
   assert.equal(displayed.name,mirror.name);assert.notEqual(displayed.name,numbered.name);
   assert.match(displayed.date,/第[一1]回合/);
@@ -401,9 +455,11 @@ async function archiveCycle(w,db,before,localCircle){
 }
 
 (async()=>{
+ if(process.argv.includes('--clock-archive')||process.argv.includes('--baseline-clock-archive'))
+  return opening({clockArchive:true,archiveBefore:process.argv.includes('--baseline-clock-archive')});
  if(process.argv.includes('--local-circle'))return opening({localCircle:true});
  if(process.argv.includes('--baseline-commit'))return opening({before:true,abort:true});
  if(process.argv.includes('--baseline-archive'))return opening({archiveBefore:true});
  await cancellation(process.argv.includes('--baseline-cancel'));
- if(!process.argv.includes('--baseline-cancel')){await opening();await opening({abort:true});await opening({localCircle:true});}
+ if(!process.argv.includes('--baseline-cancel')){await opening();await opening({abort:true});await opening({localCircle:true});await opening({clockArchive:true});}
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});

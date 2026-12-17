@@ -394,7 +394,7 @@ const desktop = () => !!(w.tianming && w.tianming.isDesktop !== false && typeof 
 // 案卷目录与老界面同口径（tm-save-manager.js openSaveManager）：TM_SaveDB 的槽位——0 自动、1～9 手存——与已落档的过回合前快照，
 // 兼容老的本机索引；桌面端另有按名存的卷宗（tianming.listSaves）与桌面自动存档。卷的键：slot:N、pre、desk:名、deskauto
 const saveMeta = (s, key, slot) => ({
-  key, slot, name: s.name || '', turn: s.turn, time: s.eraName || s.date || '', scenario: s.scenarioName || '', phase: s.dynastyPhase || '',
+  key, slot, name: s.name || '', turn: s.turn, time: s.date || s.eraName || '', scenario: s.scenarioName || '', phase: s.dynastyPhase || '',
   modified: s.timestamp || 0, auto: slot === 0
 });
 const saves = {

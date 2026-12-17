@@ -4550,6 +4550,7 @@
         "_scrollRibbon",
         "_scrollTitle",
         "_tmBuildTurnPackage",
+        "_tmCurrentSaveDate",
         "_tmLoadGen",
         "_tmSerializeExportParts",
         "_tmTurnPackageSecrets",

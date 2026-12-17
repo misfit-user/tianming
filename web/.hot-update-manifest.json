@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "39f7b95a913e03b9f3203189c6475d0627edb820bc2120e82625d72f2fd11fe2",
-      "size": 419263
+      "sha256": "7497d97a8ad8f85407be6c0463a74fe7a4f49e831e88d63a02b2e84e98e31b20",
+      "size": 419293
     },
     {
       "path": "styles.css",
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "5a71efe5ae92545295bdcf93d3557cbe6e8f5341415a3a3859ddd7412f1596d9",
-      "size": 63114
+      "sha256": "e357a1ceac1cd44abcff8e0565e0e1912f65b3ada6552d3e9cabc8838e7b70e1",
+      "size": 63864
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6336,8 +6336,8 @@
     },
     {
       "path": "tm-start-commit.js",
-      "sha256": "fe2fb7ef0db6fadfdfae1f0d18c9e933924c88fb4dbde8917574a37f31423a2b",
-      "size": 6255
+      "sha256": "d4e4ca62aaaaee3e5e007afb50c4e79e50dc33a9d26158e95b01b455a797112c",
+      "size": 6235
     },
     {
       "path": "tm-start-compiler.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fb7dfc9fc203eb3f55b03b01659693b963e11bf3f2c7c526ac9f482d9454e674",
+      "sha256": "74532f64df775d2bafbc7449efe2dc07817414c191a0f25c642496159a263a65",
       "size": 180251
     },
     {
@@ -6716,7 +6716,7 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "049fd650d31fe873ab74b7b5b659064b0a07a2749ee20784d036631b033703a2",
+      "sha256": "837096eb62b16082350d3f89807785e1917ffa038ba58c0b691480ed69d4ce23",
       "size": 39001
     },
     {

@@ -893,6 +893,118 @@ async function testRosterStepper(browser) {
     console.log('PASS 人物、势力、官署按筛选翻档，保留分栏/同类输入焦点；同名、输入法、无效输入和国师未发委托都受保护');
   } finally {await context.close();}
 }
+async function exerciseExportRepair(page,{baseline=false,shot=async()=>{},realTitle=false}={}) {
+  const q=sel=>page.locator('#tm-scroll-editor #sheet').locator(sel);
+  const act=(action,where='#modal')=>q(where+' [data-act="'+action+'"]');
+  if(!realTitle)await page.evaluate(()=>{
+    const app=TM_SCENARIO_EDITOR_RESET_APP, book=app.buildStarterScenario('blank');
+    book.id='dry-export-repair';book.name='只供导出验收的本机稿';
+    book.globalRules='核对粮簿。';book.variables=[];
+    app.openScrollDocument(book,{kind:'new',label:book.name});
+  });
+  const text=page.locator('#tm-aa-req');
+  const overview=q('#work textarea.r10Text');
+  const edited='本卷修改尚未入库，修复期间保留这段。';
+  await overview.fill(edited);
+  await act('manuscriptCounsel','#work').click();
+  await act('stageHandoff').click();
+  await page.waitForFunction(()=>!!TM_AuthoringAgentUI._ui._deskBrief);
+  const brief=await text.inputValue();assert.match(brief,/只读审阅本篇/);
+  const snapshot=()=>page.evaluate(()=>{
+    const {state}=TM_SCENARIO_EDITOR_RESET_APP;
+    return {rules:state.scenario.globalRules,vars:state.scenario.variables,id:state.scenario.id,name:state.scenario.name,
+      overview:state.scenario.overview,project:state.currentProjectId,undo:state.undoStack.length};
+  });
+  // 通过本机测试夹具带入已有旧卷坏结构；正常按钮不生产这类坏数据。
+  await page.evaluate(()=>{
+    const {state}=TM_SCENARIO_EDITOR_RESET_APP;
+    // 等同既有损坏稿的历史快照：可撤销回原状，有效原档独立保存。
+    state.scenario={...state.scenario,globalRules:781,variables:false};
+    state.historyCheckpoint={...state.historyCheckpoint,globalRules:781,variables:false};
+  });
+  const bad=await snapshot();assert.equal(bad.overview,edited);
+  await act('export','#bar').click();
+  const version=q('#exportVersion'), download=act('download'), rules=act('exportFormat:globalRules'), vars=act('exportFormat:variables');
+  await version.selectOption('original');
+  const report=q('.r22ExportBlocked');assert.match(await report.innerText(),/全局规则/);
+  assert.match(await report.innerText(),/推演变量/);assert(await download.isDisabled());
+  await report.scrollIntoViewIfNeeded();await shot('01-导出遇到两栏格式问题');
+  if (baseline) {
+    assert.equal(await report.locator('button').count(),0);
+    await act('checkFromExport').click();
+    await q('#modal.r18Check .r22FormatSection').waitFor();
+    await q('#modal.r18Check .r22FormatRow').filter({hasText:'全局规则'}).click();
+    await q('#modal.r22FormatFix').waitFor();
+    assert.deepEqual(await snapshot(),bad);
+    return;
+  }
+  await rules.click();assert.match(await q('#modal.r22FormatFix h3').textContent(),/全局规则/);
+  await page.keyboard.press('Escape');
+  assert(await rules.evaluate(el=>el.getRootNode().activeElement===el),'取消应回到原问题');
+  assert.equal(await version.inputValue(),'original');
+  assert.deepEqual(await snapshot(),bad);assert.equal(await text.inputValue(),brief);
+  await rules.click();
+  const known=act('formatUseKnown');
+  if(await known.count())await known.click();
+  else {
+    await q('#formatInput').fill('核对粮簿，不改其他栏目。');
+    await act('formatUseManual').click();
+  }
+  await q('#modal.r22FormatProof').waitFor();
+  await shot('02-原有逐栏预览与确认');
+  assert.deepEqual(await snapshot(),bad,'预览不写入');
+  await act('formatApply').click();
+  await q('#modal.r18Export').waitFor();
+  const fixed=await snapshot();assert.notEqual(fixed.rules,781);assert.deepEqual({...fixed,rules:781,undo:bad.undo},bad);
+  assert.equal(fixed.undo,bad.undo+1);assert.equal(await version.inputValue(),'original');
+  assert(await download.isDisabled());assert.equal(await rules.count(),0);assert(await vars.isVisible());
+  assert.match(await q('.r22ExportReceipt').innerText(),/已修正「全局规则」/);
+  await vars.click();
+  await act('formatReturn').click();assert.equal(await version.inputValue(),'original');
+  assert.deepEqual(await snapshot(),fixed);
+  await vars.click();
+  if(await known.count())await known.click();
+  else {
+    await q('#formatInput').fill('[]');
+    await act('formatUseManual').click();
+  }
+  await act('formatApply').click();
+  assert.equal(await report.count(),0);
+  assert.equal(await version.inputValue(),'original');
+  assert.equal(await text.inputValue(),brief);
+  assert.equal(await page.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief.binding.path),'overview');
+  assert.equal(await overview.inputValue(),edited);
+  const exported=await snapshot();
+  assert.equal(exported.project,bad.project);
+  assert.equal(exported.undo,bad.undo+2);
+  const permitted=q('#modal :is([data-act=download],[data-act=prepareExport])');assert(await permitted.isEnabled());
+  if(!realTitle){
+    const [file]=await Promise.all([page.waitForEvent('download'),permitted.click()]);
+    const json=JSON.parse(fs.readFileSync(await file.path(),'utf8'));
+    assert.equal(json.id,bad.id);
+    assert.equal(json.overview,edited);
+    assert.deepEqual(json.globalRules,exported.rules);assert.deepEqual(json.variables,exported.vars);
+    assert(!JSON.stringify(json).includes(brief));
+  }
+  await shot('03-修完自动回到同一导出用途');
+  await page.keyboard.press('Escape');await act('undo','#bar').click();
+  assert.equal((await snapshot()).vars,false);
+  assert.equal(await text.inputValue(),brief);
+}
+async function testExportRepair(browser) {
+  const context=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:1060,height:650},serviceWorkers:'block'});
+  await context.route('**/*',routeAsset);
+  const page=await context.newPage();page.setDefaultTimeout(14000);
+  page.on('pageerror',e=>faults.push(e.message));
+  try {
+    await page.goto(url,{timeout:70000});
+    await page.locator('#tm-scroll-editor #sheet[data-ready=true]').waitFor({timeout:60000});
+    const shot=async name=>{if(output)await page.screenshot({path:path.join(output,'export-'+name+'.png'),animations:'disabled'});};
+    await exerciseExportRepair(page,{shot});
+    console.log('PASS 导出直达逐栏修复；取消不改、预览不改、每次只改一栏、原编号下载、未发送国师不入文件，修复可撤销');
+  }finally{await context.close();}
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});
   try{
@@ -902,6 +1014,7 @@ async function testRosterStepper(browser) {
     await testDocketSlip(browser);
     await testDeskBookmark(browser);
     await testRosterStepper(browser);
+    await testExportRepair(browser);
     assert.deepEqual(faults,[]);
     console.log('PASS 无脚本错误、无模型请求。已有未跟踪的字体路径：', [...oldFonts]);
   }finally{await browser.close();}

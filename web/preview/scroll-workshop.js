@@ -794,7 +794,7 @@
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
-  checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-r23-opening';
+  checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-export-repair-1';
   root.append(checkExportCSS);
   const eventCSS=document.createElement('link');
   eventCSS.rel='stylesheet';eventCSS.href='scroll-event-desk.css?v=event-desk-1';
@@ -3457,7 +3457,7 @@
     }
     if (modal.classList.contains('docketImport') && importTicket?.from) return switcher(importTicket.from);
     if (modal.matches('.docketNewDesk,.docketCopyDesk') && shelfDraftBack) return switcher(shelfDraftBack);
-    if (modal.classList.contains('r22FormatFix')) return check();
+    if (modal.classList.contains('r22FormatFix')) return returnFromFormatFix();
     if (modal.classList.contains('enrollDialog') && adding?.fromFirstManuscript && adding.fromFirstManuscript===trail.at(-1)) {
       close();return returnEntry();
     }
@@ -3470,7 +3470,7 @@
     } else close();
   }
   let exportTask = null, importTicket = null;
-  let exportIntent=null, formatTicket=null;
+  let exportIntent=null, formatTicket=null, exportViewLease=null;
   const exportReturn=()=>exportIntent?.document===adapter.captureLease().document?exportIntent:null;
   function rememberExport() {
     return exportIntent={asCopy:$('#exportVersion')?.value==='copy',document:adapter.captureLease().document};
@@ -3502,7 +3502,7 @@
   function close() {
     findDesk=null;
     inspector=difference=null;reader.clear();writer.clear();officeTicket=flagTicket=ruleTicket=null;
-    exportTask = null;
+    exportTask = exportViewLease = null;
     auditSheet=checkSheet=formatTicket=null;adminMapStage=null;handoffTicket=null;
     picker.clear(); enroll.clear();
     if (modal.open) modal.close();
@@ -4195,7 +4195,9 @@
       });
   }
   const isBuiltIn=()=>!!window.TM.ScrollSources?.builtInId?.(sc().id);
-  function exportPage(asCopy=isBuiltIn()) {
+  function exportPage(asCopy=isBuiltIn(),{repaired='',focus=''}={}) {
+    formatTicket=null;
+    exportViewLease=adapter.captureLease();
     const report=app.validateImportedScenario(sc(),{locate:true});
     const formats=window.TM.ScrollCheck.formatIssues(report);
     const large = !!(sc().mapData || recordsOf('map.regions') >= 100);
@@ -4217,8 +4219,12 @@
       '<p>格式通过不代表可正式开局。</p>'+
       (prepare?'<p id="exportProgress" class="r18ExportProgress" role="status">大卷仅在点击「准备下载」后整理文件。</p>':'')+'</div>'+
       (asCopy&&report.ok?checkView.copyOpening(sc()):'')+
-      (formats.length?'<div class="r22ExportBlocked"><b>还不能下载：</b>'+E(formats.map(row=>row.label).join('、'))+
-      '<p>去校验可逐项处理。切换导出用途不能跳过格式问题。</p></div>':'')+
+      (repaired?'<p class="r22ExportReceipt" role="status">已修正「'+E(repaired)+'」。未保存到案卷库，可在编辑台撤销。</p>':'')+
+      (formats.length?'<section class="r22ExportBlocked" aria-labelledby="exportBlockTitle"><h3 id="exportBlockTitle" tabindex="-1">需修正 '+formats.length+' 项才可下载</h3>'+
+      '<p>可直接处理下列栏目；切换导出用途不能跳过格式问题。</p><ul>'+
+      formats.map(row=>'<li>'+ (row.repair ?
+        btn('exportFormat:'+row.field,'<span><b>'+E(row.label)+'</b><small>'+E(row.place)+' · 应为'+E(row.expected)+'</small></span><strong>恢复格式'+icon('right')+'</strong>','','checkRow r22FormatRow r22ExportRepair'):
+        '<div class="checkRow r22FormatRow"><span><b>'+E(row.label)+'</b><small>'+E(row.place)+'</small></span></div>')+'</li>').join('')+'</ul></section>':'')+
       (report.warnings.length?'<details class="r18ExportMore"><summary>查看 '+report.warnings.length+' 条格式提示</summary>'+
       report.warnings.map(text=>'<p class="issue">'+E(locale.validation(text))+'</p>').join('')+'</details>':'')+
       '<details class="r18ExportMore"><summary>文件详情与备份方式</summary>'+
@@ -4231,6 +4237,11 @@
       btn(prepare?'prepareExport':'download',prepare?'准备下载':'下载 JSON','out','vermilion',report.ok?'':'disabled')+'</div>','supportTransfer supportExport r18Export');
     const selector=$('#exportVersion');
     selector.addEventListener('change',()=>{exportPage(selector.value==='copy');$('#exportVersion')?.focus({preventScroll:true});});
+    if (focus||repaired) {
+      const actions=Array.from(modal.querySelectorAll('.r22ExportRepair'));
+      (actions.find(b=>focus&&b.dataset.act==='exportFormat:'+focus)||actions[0]||$('#exportBlockTitle')||
+        modal.querySelector('[data-act="prepareExport"],[data-act="download"]'))?.focus();
+    }
   }
   function prepareExport(){
     const progress=$('#exportProgress'),button=$('#modal [data-act="prepareExport"]');
@@ -4378,12 +4389,30 @@
   function openFormatFix(i) {
     const row=checkSheet?.formats[i];
     if (!row?.repair) return;
-    scrollDoc.requireCurrent(checkSheet.lease);
+    return startFormatFix(row,checkSheet.lease);
+  }
+  function exportFormatFix(field) {
+    if(!modal.classList.contains('r18Export')||!exportViewLease)return;
+    scrollDoc.requireCurrent(exportViewLease);
+    const intent=rememberExport();
+    const current=window.TM.ScrollCheck.formatIssues(app.validateImportedScenario(sc(),{locate:true}));
+    const row=current.find(entry=>entry.repair&&entry.field===field);
+    if(!row)return exportPage(intent.asCopy,{focus:field});
+    return startFormatFix(row,exportViewLease,intent);
+  }
+  function startFormatFix(row,lease,outbox=null) {
+    scrollDoc.requireCurrent(lease);
     const from=val(row.field), base=state.original;
     const known=typeof sc().id==='string'&&sc().id&&sc().id===base?.id ? fields.at(base,row.field) : undefined;
-    formatTicket={row,from,lease:checkSheet.lease,known:scrollDoc.validFormatValue(row.field,known)?known:undefined,
+    formatTicket={row,from,lease,outbox,known:scrollDoc.validFormatValue(row.field,known)?known:undefined,
       manual:'',kind:row.field==='globalRules'?'text':'json',candidate:undefined};
     renderFormatFix();
+  }
+  function returnFromFormatFix() {
+    const f=formatTicket;
+    if(f?.outbox&&f.outbox.document===adapter.captureLease().document)
+      return exportPage(f.outbox.asCopy,{focus:f.row.field});
+    return check();
   }
   function currentFormatFix() {
     if (!formatTicket || !modal.classList.contains('r22FormatFix')) return null;
@@ -4419,7 +4448,7 @@
       '<label class="field">此栏原稿<textarea id="formatInput" spellcheck="false" rows="6" aria-describedby="formatInputHint">'+E(f.manual)+'</textarea></label>'+
       '<p id="formatInputHint">只粘贴这一栏的内容，不要粘贴整个剧本文件。预览不会写入。</p>'+
       btn('formatUseManual','核对原稿','inspect','inkBtn')+'</details>'+
-      '<div class="actions">'+btn('check','返回校验','back','inkBtn')+'</div>','r22FormatFix');
+      '<div class="actions">'+btn('formatReturn',f.outbox?'返回导出':'返回校验','back','inkBtn')+'</div>','r22FormatFix');
   }
   function reviewFormatFix(useKnown) {
     const f=currentFormatFix();if(!f)return;
@@ -4453,6 +4482,7 @@
     const prior=checkSheet?.counts;
     formatTicket=null;
     render(captureView());
+    if(f.outbox)return exportPage(f.outbox.asCopy,{repaired:f.row.label});
     return check(prior,f.row.label);
   }
   function checkDetail(i) {
@@ -5049,6 +5079,8 @@
       case 'checkFromExport': return checkFromExport();
       case 'exportOpening': return guideCopyOpening(arg);
       case 'checkFormat': return openFormatFix(i);
+      case 'exportFormat': return exportFormatFix(arg);
+      case 'formatReturn': if(modal.classList.contains('r22FormatFix'))return returnFromFormatFix(); break;
       case 'formatUseKnown': return reviewFormatFix(true);
       case 'formatUseManual': return reviewFormatFix(false);
       case 'formatBack': if(currentFormatFix())return renderFormatFix(); break;

@@ -98,7 +98,19 @@
 #modal .r22FormatSection>p,#modal .r22ExportBlocked>p,#modal .r22FormatNote,#modal .r22FormatLead p,#modal .r22ManualFormat p {
   color:var(--ed-muted,#625a50);margin:0 0 8px;font-size:13px;line-height:1.55;
 }
-#modal .r22ExportBlocked>p{margin:3px 0 0}
+#modal .r22ExportBlocked h3{margin:0;color:var(--ed-ink,#29251e);font:700 16px/1.45 var(--ed-serif,Georgia,serif)}
+#modal .r22ExportBlocked>p{margin:3px 0 7px}
+#modal .r22ExportBlocked ul{margin:0;padding:0;list-style:none}
+#modal .r22ExportBlocked li{min-width:0}
+#modal .r22ExportBlocked .r22FormatRow{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:8px 6px;text-align:start;color:var(--ed-ink,#29251e)}
+#modal .r22ExportBlocked .r22FormatRow span{min-width:0}
+#modal .r22ExportBlocked .r22FormatRow small{display:block;color:var(--ed-muted,#625a50)}
+#modal .r22ExportBlocked .r22ExportRepair{border-radius:0;background:transparent}
+#modal .r22ExportBlocked .r22ExportRepair:hover{background:var(--ed-hover,#f2e9db)}
+#modal .r22ExportBlocked .r22ExportRepair strong{display:flex;align-items:center;gap:4px}
+#modal .r22ExportBlocked .r22ExportRepair strong{color:var(--ed-sign,#963f2d);white-space:nowrap}
+#modal .r22ExportReceipt{margin:8px 0;color:var(--ed-ink,#29251e);font-size:13px}
 #modal .r22FormatRow{border-block-start:1px solid var(--ed-hair,#dfd3c3);width:100%}
 #modal .r22FormatRow:focus-visible,#modal #r22BlockedTitle:focus-visible {
   outline:2px solid var(--ed-sign,#963f2d);outline-offset:2px;

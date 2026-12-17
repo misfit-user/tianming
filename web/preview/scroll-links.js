@@ -925,6 +925,24 @@
     return null;
   }
 
+  // Reuse the formal game's holder read model only for non-ordinary seats.
+  // This does not resolve identity from a historical title or enable editing complex holder arrays.
+  function officeEvidence(sc,position) {
+    if (!position || !(position.vacantByRule===true || position.occupancyStatus==='unrecorded' ||
+        arr(position.actualHolders).length || Number(position.unrecordedCount)>0)) return null;
+    const result=global.TM.OfficeHolderState?.read?.({chars:arr(sc.characters)},position);
+    if (!result) return null;
+    const verified=result.characters.filter(h=>h.char && !isDeceased({source:h.char}));
+    const warnings=result.holders.filter(h=>h.identityStatus==='invalid-id'||h.identityStatus==='ambiguous'||h.char&&isDeceased({source:h.char}))
+      .map(h=>[h.char&&isDeceased({source:h.char})?'人物已殁':h.identityStatus==='ambiguous'?'同名或同号':'人物编号无对应记录',h.name||h.characterId].filter(Boolean).join('：'));
+    const unknown=Math.max(0,result.actualCount-verified.length);
+    const label=verified.length?verified.map(h=>h.name).join('、')+(unknown?'；另有 '+unknown+' 人待考':''):
+      result.occupied?(warnings.length?'在岗 · 身份待核':'在岗 · 姓名未详'):
+      result.vacantByRule?'按制不除':position.occupancyStatus==='unrecorded'?'任职未考定':'未登记';
+    return {label,verified,warnings,canonical:arr(position.actualHolders).length>0,
+      note:result.vacantByRule?'卷内按制度留空的员额不算普通出缺。':
+        unknown?'这份册籍未能核实全部姓名，不会按职衔推定任职。':'仅展示卷内可核实的任职。'};
+  }
   // Actual appointments live on office records. A person's honorific is deliberately not evidence.
   function appointments(sc,person,table=create(sc)) {
     if(!person||typeof person!=='object')return [];
@@ -934,8 +952,15 @@
         if(!node||typeof node!=='object')return;
         const p=path+'.'+i, trail=[caption,text(node.name)].filter(Boolean).join(' / '), root=path==='officeTree'?i:r;
         arr(node.positions).forEach((post,j)=>{
-          if(!post||post.vacantByRule===true||arr(post.actualHolders).length)return;
-          const pos=p+'.positions.'+j, primary=table.describe(pos+'.holder'), extras=table.describe(pos+'.additionalHolders');
+          if(!post)return;
+          const pos=p+'.positions.'+j, record=officeEvidence(sc,post);
+          if(record?.canonical||post.vacantByRule===true){
+            if(record?.verified.some(({char})=>char===person))
+              hits.push({m:3,r:root,section:0,t:1,path:pos+'.name',officeId:text(post.id),
+                name:text(post.name)||'未命名官职',department:trail,label:'卷内已核实任职'});
+            return;
+          }
+          const primary=table.describe(pos+'.holder'), extras=table.describe(pos+'.additionalHolders');
           const holder=primary&&lookup(primary);
           const found=holder?.row?.source===person&&!holder.warning;
           const additional=extras&&listEntries(extras).some(o=>o.row?.source===person&&!o.warning);
@@ -971,6 +996,15 @@
           if (type!=='s') continue;
           const link=catalog.describe(path);
           if (!link || link.suggest || link.softList || link.lock) continue;
+          if (m===3 && ['holder','additionalHolders'].includes(link.key)) {
+            const info=officeEvidence(sc,link.owner);
+            if (info?.canonical) {
+              if (link.key==='holder' && info.warnings.length)
+                issues.push({m,r,t,section,path,label:'任职身份待核',level:'identity',kind:'官署',
+                  title:[title,group].filter(Boolean).join(' / '),messages:[...info.warnings,'原卷采用多席记录，请在专业编辑核对；不会改写旧名。']});
+              continue;
+            }
+          }
           const matches=link.multi?listEntries(link):[lookup(link)];
           const messages=[];
           let level='legacy';
@@ -1025,5 +1059,5 @@
     }
     return {checked,issues:extra.concat(issues),outside,roster:roster.length};
   }
-  global.TM.ScrollLinks = {recordNames,officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, assignmentRole, isDeceased, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
+  global.TM.ScrollLinks = {recordNames,officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, officeEvidence, assignmentRole, isDeceased, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
 })(window);

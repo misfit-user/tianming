@@ -1430,11 +1430,12 @@
   }
   function studioAssignmentButton(spec, action, altLabel){
     const {link,label}=spec, look=links.lookup(link);
-    const text=look?.warning ? studioDatum(scalar(link.raw)||look.value,'待核对') : studioDatum(look?.row?.title,'从人物簿选择');
+    const evidence=look?.empty&&link.key==='holder'?links.officeEvidence(sc(),link.owner):null;
+    const text=look?.warning ? studioDatum(scalar(link.raw)||look.value,'待核对') : studioDatum(look?.row?.title,evidence?.label||'从人物簿选择');
     const called=altLabel||label;
     return btn(action,'<span>'+E(text)+'</span>'+icon('down'),'','studioAssignmentPick',
       'data-ref-path="'+E(link.path)+'" aria-haspopup="dialog" aria-label="'+E(called+'：'+text+'，从人物簿选'+label)+'"')+
-      (look?.warning?'<small class="sbWarning">'+E(look.warning)+'</small>':'');
+      (look?.warning?'<small class="sbWarning">'+E(look.warning)+'</small>':evidence?'<small>'+E(evidence.note)+'</small>':'');
   }
   function studioBookLocate(path){
     if(!path||!studioBookKind()||!groups()[t]?.[1]?.some(([p])=>p===path))return;
@@ -1509,12 +1510,14 @@
         const more=Array.isArray(record.additionalHolders)?record.additionalHolders.filter(v=>v!=null&&v!=='').length:0;
         const caption=studioDatum(record.name,'未命名官职'), count=studioDatum(record.establishedCount,'未记');
         const assignment=studioAssignment(scope+'.holder');
+        const evidence=links.officeEvidence(sc(),record);
         return '<tr><td><span class="sbRank">'+E(studioDatum(record.rank,'未记'))+'</span></td><th scope="row"><span class="sbOfficeRole"><span class="sbOfficeTitle">'+E(caption)+'</span>'+
           btn('studyPost:'+i,'','brush','sbRowAction','aria-label="'+E('编辑 '+label(path)+' '+caption)+'" title="编辑官职"')+
           '</span></th><td class="sbNumber">'+E(count)+'</td>'+
           '<td>'+(assignment?studioAssignmentButton(assignment,'studyHolder:'+i,caption+'的开局任职者'):
-            '<span>'+E(holder)+'</span>'+(found?.warning?'<small class="sbWarning">'+E(found.warning)+'</small>':''))+
-          (more?'<small>另记 '+more+' 人</small>':'')+'</td></tr>';
+            '<span>'+E(evidence?.label||holder)+'</span>'+(evidence?'<small>'+E(evidence.note)+'</small>':'')+
+            (found?.warning&&!evidence?.canonical?'<small class="sbWarning">'+E(found.warning)+'</small>':''))+
+          (more&&!evidence?.canonical?'<small>另记 '+more+' 人</small>':'')+'</td></tr>';
       }).join('')+'</tbody>').join('');
     return '<article class="studioBook studioOffice">'+title+summary+
       (positions.length?'<table class="sbOfficeTable"><caption><span tabindex="-1">开局官职册</span><small>'+positions.length+' 职</small></caption>'+
@@ -1911,7 +1914,11 @@
     const head=sectionHead(heading,p,index);
     const id = 'entry-'+index;
     const mark = '<span>' + E(l) + (p.endsWith('.name') || p === 'name' ? '<i class="required"> *</i>' : '') + '</span>';
+    const officeRecord=link?.key==='holder'&&p.startsWith('officeTree.')?links.officeEvidence(sc(),link.owner):null;
     const line = head + '<div class="field ' + cls + (type === 'a' ? ' prose' : '') + '" title="' + E(l) + '">';
+    if (officeRecord&&(officeRecord.canonical||link.owner.vacantByRule===true))
+      return line+mark+'<div class="lockedLink">'+E(officeRecord.label)+'</div><small class="lockNote">'+E(officeRecord.note)+'</small>'+
+        btn('special:'+index,'打开专业表单','scroll','inkBtn','data-special-path="'+E(p)+'"')+'</div>';
     if (link?.lock) return line+mark+'<div class="lockedLink">'+E(links.lookup(link).row?.title || link.raw || link.derived || '待核对')+'</div>'+
         '<small class="lockNote">'+E(link.lock)+'</small></div>';
     if (link && !link.suggest) return line + mark + picker.field(link,l,index) + '</div>';
@@ -2073,7 +2080,7 @@
     const rows=persons()?links.appointments(sc(),entry(),viewTable):[];
     if(!rows.length)return toast('未找到可唯一核对的官署任职。','warn');
     if(index===undefined) {
-      return dialog('实际任职 · '+fullName(),
+      return dialog('开局任职登记 · '+fullName(),
         '<p class="note">只列卷内官署中能以编号或唯一姓名核对的任职记录。人物职衔原文不等于实际任职。</p>'+
         '<div>'+rows.map((post,i)=>btn('refPost:'+i,'<b>'+E(post.name)+'</b><small>'+
           E([post.department,post.label,post.officeId].filter(Boolean).join(' · '))+

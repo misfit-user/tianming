@@ -38,18 +38,19 @@
         e.requiredActions.length!==1||e.requiredActions[0]!==e.decision) return null;
     return [r.id,r.turn,r.topic,d,a];
   }
-  function courtView(id,expiry){
+  function courtView(id,expiry,followup){
     var G=global.GM,rows=G._courtResolutions,conf=global.P&&global.P.conf;
     var limit=conf&&conf.courtResolutionMaxAge;
     if (limit==null) limit=5;
     if (!whole(G.turn)||!whole(limit)||!text(id,64)||!Array.isArray(rows)||rows.length>40||!rows.every(obj))
       return fail('只认现有朝议决议册及有效跟进期限');
     var found=rows.filter(function(e){return e.id===id;}),e=found[0];
+    var wide=(expiry||followup)&&knownFullApproval(G,e), actionLimit=wide?MAX_APPROVAL_BODY:60;
     if (found.length!==1||!whole(e.turn)||e.turn>=G.turn||(!expiry&&G.turn-e.turn>=limit)||!one(G,rows,e)||
         !new RegExp('^cr_'+e.turn+'_(0|[1-9][0-9]*)$').test(id)||!Number.isSafeInteger(Number(id.split('_')[2]))||
-        !text(e.topic,60)||!text(e.decision,120)||['朝议','常朝','廷议'].indexOf(e.forum)<0||e.adoptedByEmperor!==true||
+        !text(e.topic,60)||!text(e.decision,wide?MAX_APPROVAL_BODY:120)||['朝议','常朝','廷议'].indexOf(e.forum)<0||e.adoptedByEmperor!==true||
         !Array.isArray(e.requiredActions)||!e.requiredActions.length||e.requiredActions.length>6||
-        !e.requiredActions.every(function(a){return text(a,60);})||
+        !e.requiredActions.every(function(a){return text(a,actionLimit);})||
         rows.some(function(v){return v!==e&&v.turn===e.turn&&v.topic===e.topic;}))
       return fail('原号、原题、采纳或承办记载不明，或已到追责期');
     var keys=['id','turn','forum','topic','decision','requiredActions','adoptedByEmperor','status','sourceCourtId'];
@@ -103,7 +104,12 @@
     });
   }
   // 只接同一隔离预演中真实准奏动作与完整退朝。这两份过桥证不进普通存档、模型或正式设置。
-  var approvals=new WeakMap(),closedApprovals=new WeakMap();
+  var approvals=new WeakMap(),closedApprovals=new WeakMap(),MAX_APPROVAL_BODY=128;
+  function knownFullApproval(G,e){
+    var claim=e&&closedApprovals.get(G)?.get(e.sourceCourtId);
+    return !!claim&&claim.body.length>60&&e.decision===claim.body&&e.topic===claim.topic&&
+      claim.seat===sealedRuler(G)&&nativeApproval(G,claim)===claim.proof;
+  }
   function sealedRuler(G){
     if (G!==global.GM||!R.Rehearsal?.ownsView(G,global.P)) return '';
     var live=R.Pending.playerSeat(G);
@@ -136,7 +142,7 @@
   function noteApproval(G,decision){
     var current=sealedRuler(G),item=decision?.item;
     if (!current||decision.action!=='approve'||decision.extra||!agendaVisible(G,item)||!text(item.title,60)||
-        !text(item.detail||item.content,60)||!text(item.presenter,40)||!Array.isArray(G._edictTracker)) return;
+        !text(item.detail||item.content,MAX_APPROVAL_BODY)||!text(item.presenter,40)||!Array.isArray(G._edictTracker)) return;
     var body=item.detail||item.content;
     var list=G._edictTracker.filter(function(t){return t&&t.turn===G.turn&&t.source==='changchao'&&
       t.assignee===item.presenter&&t.content===item.title+'：'+body;});
@@ -146,15 +152,32 @@
     var proof=nativeApproval(G,claim);
     if(proof)approvals.set(decision,{...claim,proof:proof});
   }
+  function sameApprovedItem(G,claim,item){
+    return agendaVisible(G,item)&&item.title===claim.topic&&item.presenter===claim.presenter&&
+      (item.detail||item.content)===claim.body&&item._source===claim.anchor._source&&
+      item._sourceRef===claim.anchor._sourceRef&&item._fallback===claim.anchor._fallback;
+  }
+  function preserveApprovedText(G,decision,body){
+    var claim=approvals.get(decision);
+    return !!claim&&typeof body==='string'&&body.length>100&&body===claim.body&&claim.turn===G.turn&&
+      claim.seat===sealedRuler(G)&&sameApprovedItem(G,claim,decision.item)&&nativeApproval(G,claim)===claim.proof;
+  }
   function proposed(claim,index){
-    return applyAPI()?.courtProjection?.({
+    var row=applyAPI()?.courtProjection?.({
       topic:claim.topic,forum:'常朝',decision:claim.body,required_actions:[claim.body],
       adopted_by_emperor:true,source_court_id:claim.record
     },claim.turn,index);
+    // 旧模板正常用旧宽度；这里只保存同一真人实际看到并批准的完整原句，不另拆行动或补文。
+    if(row&&claim.body.length>60){
+      row.decision=claim.body;
+      row.requiredActions=[claim.body];
+      row.sourceCourtId=claim.record;
+    }
+    return row;
   }
   function noteClosedApproval(G,record,decision){
     var claim=approvals.get(decision),current=sealedRuler(G);
-    if(!claim||!current||current!==claim.seat||G.turn!==claim.turn||!agendaVisible(G,decision.item)||
+    if(!claim||!current||current!==claim.seat||G.turn!==claim.turn||!sameApprovedItem(G,claim,decision.item)||
        nativeApproval(G,claim)!==claim.proof||!text(record.id,64)||
        !G._courtRecords?.includes(record)) return;
     approvals.delete(decision);
@@ -192,14 +215,14 @@
     for(var e of G._courtResolutions){
       var c=e&&map.get(e.sourceCourtId);
       if(!c||c.seat!==current||!agendaVisible(G,c.anchor)||e.status!=='pending'||nativeApproval(G,c)!==c.proof)continue;
-      var v=courtView(e.id);
+      var v=courtView(e.id,false,true);
       // 原题与正文未因进原册而成为可发送的数据。只交本位已签原案编号与确证状态。
       if(!v.error&&json(sourceCourt(G,e))===c.source)out.push({id:e.id,record:c.record});
     }
     return out;
   }
   R.CourtStall={view:function(id){return courtView(id);},land:courtLand,expireVerified:expireVerified,expiryRetained:expiryRetained,
-    noteApproval:noteApproval,noteClosedApproval:noteClosedApproval,registerRecorded:registerRecorded,
+    noteApproval:noteApproval,preserveApprovedText:preserveApprovedText,noteClosedApproval:noteClosedApproval,registerRecorded:registerRecorded,
     registrationRetained:registrationRetained,followups:followups};
   W.define({name:'courtStall',field:'court_resolution_feedback',
     description:'先看 courtStall:决议编号。只给能反查原公开常朝单项准奏的决议首报梗阻，写清缘由。不落实、不起复、不延长追责期。',

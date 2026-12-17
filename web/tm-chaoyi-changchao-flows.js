@@ -285,11 +285,18 @@ function _cc3_persistCourtRecord() {
   if (!isPostTurn && !record.dismissed && decisionsFull.length === 1 && adopted.length === 1) {
     const d = state.decisions[0], item = d.item || {};
     const body = item.detail || item.content;
+    let fullApproval = false;
+    if (state.currentIdx === AGENDA.length && typeof TM !== 'undefined') {
+      try { fullApproval = TM.Referee?.CourtStall?.preserveApprovedText?.(GM, d, body) === true; }
+      catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-full-approved-text'); }
+    }
     if (d.action === 'approve' && !d.extra && !item.secret && !item._secret && !item.hidden &&
         !item.private && !item._private && !item._hidden && !item.confidential && !item.isSecret && !item.isPrivate &&
         !item.isHidden && item.public !== false && (!item.visibility || item.visibility === 'public') &&
-        typeof body === 'string' && body.trim() && body.length <= 100 && item.presenter &&
+        typeof body === 'string' && body.trim() && (body.length <= 100 || fullApproval) && item.presenter &&
         state.attendees.indexOf(item.presenter) >= 0) {
+      // 普通常朝仍按原来的记录宽度；隔离原准奏只有与真实承旨记录逐字互证时才保完整原文。
+      if (fullApproval) adopted[0].content = item.title + '：' + body;
       record.id = 'cc3_' + turn + '_' + Date.now();
       decisionsFull[0].source_court_id = record.id;
       decisionsFull[0].approved = true;

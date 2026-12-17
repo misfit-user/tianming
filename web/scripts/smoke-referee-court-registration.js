@@ -1,7 +1,7 @@
 'use strict';
 // Drive the normal approve and close handlers with only presentation/latency
 // stubbed. No replacement for the write path, original court record or turn.
-const assert=require('node:assert/strict'),vm=require('node:vm');
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {tick}=require('./lib-storage-read-deadlines');
 const copy=x=>JSON.parse(JSON.stringify(x)),rows=g=>g._courtResolutions||[];
@@ -29,7 +29,7 @@ function court(w){
  }
  return {approve,prepare,state};
 }
-function judgment(w,pendingTurn,source){
+function judgment(w,pendingTurn,source,restrictedText=''){
  let reads=0,serial=0,actions;
  w.hook((conv,opt)=>{
   if(opt.id==='referee-chronicle'){
@@ -37,7 +37,9 @@ function judgment(w,pendingTurn,source){
    return {ok:true,text:'{"order":[],"style":"annal"}',stop:'end_turn',assistant:{role:'assistant',text:'{"order":[],"style":"annal"}',toolCalls:[]}};
   }
   const last=conv.messages.at(-1);
-  assert.doesNotMatch(JSON.stringify(conv.messages),new RegExp(title+'|'+body+'|'+secret),'only status reaches the scoped judge');
+  const material=JSON.stringify(conv.messages);
+  assert.doesNotMatch(material,new RegExp(title+'|'+body+'|'+secret),'only status reaches the scoped judge');
+  if(restrictedText)assert(!material.includes(restrictedText.slice(-32)),'the last words of the original are withheld even when the agenda exceeds 100 characters');
   if(conv.messages.length===1){
    const raw=conv.messages[0].text;
    actions=[];
@@ -166,6 +168,75 @@ async function excluded(flaw){
   assert.deepEqual(copy(rows(saved)),prior,flaw);
  assert.equal(w.online(),0);
 }
+// Use the bundled late-Tang source verbatim and the production agenda, not a
+// short replacement or invented extension. Only the world/presentation are small.
+function realAgenda(w){
+ const {game,c}=w;
+ const dir=path.resolve(__dirname,'../../scenarios');
+ const file=fs.readdirSync(dir).find(x=>x.startsWith('晚唐')&&x.endsWith('（官方）.json'));
+ const source=JSON.parse(fs.readFileSync(path.join(dir,file),'utf8'));
+ assert.equal(source.id,game.sid);
+ const row=source.currentIssues.find(x=>x.id==='tang21-issue-spring-exam');
+ assert(row,'unmodified original official matter exists');
+ game.currentIssues=[row];
+ const src=c._cc2_collectAgendaSources({max:12,includeHeld:true}).find(x=>x.ref===row.id);
+ assert(src,'actual source collector sees the official issue');
+ const a=c._cc2_agendaSourceToItem(src,0);
+ a.presenter='甲代表'; // the local active NPC used by the existing fixture
+ assert(a.detail.length>100&&a.detail.length<=128,a.detail.length);
+ return a;
+}
+async function officialLong(kind='good'){
+ const w=await enter({partial:'court-long-official'}),{game,B,db,c,R}=w;
+ const native=court(w),item=realAgenda(w),exact=item.title+'：'+item.detail;
+ c.P.conf.courtResolutionMaxAge=2;
+ if(kind==='normal')R.Rehearsal.retire();
+ await native.approve('approve',{extraItem:item},false);
+ assert.equal(game._edictTracker.at(-1).content,exact,'native approval carries the exact longer document before close');
+ assert.equal(game._chaoyiPolicyActions.at(-1).ok,false);
+ if(kind==='wrong')game._edictTracker.at(-1).content+='改';
+ if(kind==='renamed')native.state.decisions[0].item.title+='误题';
+ if(kind==='missing')game._edictTracker.length=0;
+ c._cc3_close();
+ const record=game._courtRecords.at(-1);
+ if(kind==='normal'){
+  assert.equal(record.adopted[0].content,item.title+'：'+item.detail.slice(0,100));
+  assert.equal(record.id,undefined,'ordinary long court record and its old projection policy stay unchanged');
+  return;
+ }
+ if(kind!=='good'){
+  assert.equal(record.id,undefined,'a long source cannot be recovered from a truncated or wrong original');
+  judgment(w,0,'',item.detail);
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  for(const slot of ['autosave','slot_0'])assert.equal(rows((await db.api.load(slot)).gameState.GM).length,0);
+  assert.equal(w.online(),0);
+  return;
+ }
+ assert.match(record.id,/^cc3_1_\d+$/);
+ assert.equal(record.adopted[0].content,exact,'sealed genuine approval survives native close without truncation');
+ const count=judgment(w,2,record.id,item.detail);
+ for(const n of [2,3,4]){
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  for(const slot of ['autosave','slot_0']){
+   const g=(await db.api.load(slot)).gameState.GM;
+   assert.equal(g.turn,n);
+   assert.equal(rows(g).length,1);
+   assert.equal(rows(g)[0].sourceCourtId,record.id);
+   assert.equal(rows(g)[0].decision,item.detail);
+   assert.deepEqual(copy(rows(g)[0].requiredActions),[item.detail]);
+   assert.equal(rows(g)[0].status,n===4?'lapsed':'pending');
+   assert.equal(g._courtRecords[0].adopted[0].content,exact);
+   assert.equal(g._edictTracker[0].content,exact);
+   assert.doesNotMatch(JSON.stringify(g.shijiHistory),new RegExp(item.title));
+  }
+  if(n===2){
+   // Old generic court-stall policy must not be widened along with read-only intake.
+   assert(R.CourtStall.view('cr_1_0').error);
+  }
+ }
+ assert.equal(count(),1);assert.equal(w.online(),0);
+ console.log('PASS original late-Tang court item of '+item.detail.length+' characters: exact native approval, original two slots, status-only follow-up and expiry');
+}
 if(require.main===module)(async()=>{
  await positive();
  await positive({linked:true});
@@ -174,5 +245,6 @@ if(require.main===module)(async()=>{
  for(const flaw of ['private','linked-private','linked-changed','empty-fallback','incomplete','post','held','forged','changed-record','duplicate-source','duplicate-tracker','already-registered'])
   await excluded(flaw);
  console.log('PASS original approve and complete close register once; next-turn docket reads only the pending status');
+ for(const kind of ['good','wrong','renamed','missing','normal'])await officialLong(kind);
  console.log('PASS canonical write abort, incomplete/private meetings, fabricated or changed sources and duplicates do not publish a new entry');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

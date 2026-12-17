@@ -114,14 +114,29 @@
     function close(){
       revoke();paint();if(el){el.onclick=null;el.oninput=null;}el=null;
     }
-    async function doOne(job) {
+    async function doOne(job, focusReader=false) {
       if(lock)return;
+      const view=el, doc=view?.ownerDocument, origin=doc?.activeElement;
       const id=generation,ticket={};lock=ticket;
       const still=()=>generation===id;
+      let completed=false;
       paint();
-      try{await job(still);}
+      try{await job(still);completed=true;}
       catch(e){if(still())message(e?.message||'读取未完成。');}
-      finally{if(lock===ticket){lock=null;if(still())paint();}}
+      finally{
+        if(lock===ticket){
+          lock=null;
+          if(still()){
+            paint();
+            // 只在作者主动定位时让读段露出。读到一半若换了焦点、关了资料或换卷，则不抢焦点。
+            const reader=focusReader&&completed&&state.page&&$('[data-lr-content]');
+            if(reader?.isConnected && reader.getClientRects().length &&
+              (doc.activeElement===origin || doc.activeElement===doc.body)){
+              reader.focus({preventScroll:true});reader.scrollIntoView({block:'nearest',inline:'nearest'});
+            }
+          }
+        }
+      }
     }
     const loadPage=at=>state.mode==='native'?locally('page',at):pageFile(state.file,at);
     async function read(at,still){
@@ -224,7 +239,7 @@
               message('已写入修改版 '+r.path+'，原文件保留。'+(r.cleanupPending?'有一份临时文件尚未清理。':''));
             }else{message('未确认，文件未改变。');}
           }
-        });
+        },act==='hit'||act==='read');
       };
       el.oninput=e=>{
         if(state.plan&&e.target.matches('[data-lr-value]')){state.plan=null;message('输入已变化，请重新预览。');paint();}

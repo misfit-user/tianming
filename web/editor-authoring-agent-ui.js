@@ -2775,11 +2775,15 @@
   }
   function _closeSheet() {
     var p = ui.els && ui.els.panel; if (!p) return;
-    var el = p.querySelector('.tm-aa-sheet'); if (el) el.hidden = true;
+    var el = p.querySelector('.tm-aa-sheet');
+    var restoreReferenceFocus = ui._sheetKind === 'local-reference' && el && !el.hidden && el.contains(document.activeElement);
+    if (el) el.hidden = true;
     ui._sheetKind = null;
     if (ui.els.settings) ui.els.settings.classList.remove('on');
     if (ui.els.ledger) ui.els.ledger.classList.remove('on');
     if (ui._localReference) { ui._localReference.close();ui._localReference=null; }
+    if (restoreReferenceFocus && p.classList.contains('open') && ui.els.req?.getClientRects().length)
+      ui.els.req.focus({preventScroll:true});
   }
   function _toggleSheet(kind, force) {
     var el = _sheetEl(); if (!el) return;

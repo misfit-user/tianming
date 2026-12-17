@@ -406,3 +406,28 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop {gap:4px}
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop strong {font-size:14px}
 }
+
+/* Opening money/grain/cloth is edited in its existing stock line. */
+#sheet .sbStockValue{position:relative;display:grid;max-inline-size:25rem;}
+#sheet .sbStockValue>.field{min-inline-size:0;}
+#sheet .sbStockValue input[data-path]{
+  min-block-size:2.65rem;padding-block:.35rem;font-size:1.3rem;font-variant-numeric:tabular-nums;
+}
+#sheet .sbStockValue .sbStockDisplay{
+  position:absolute;inset-inline:.65rem;inset-block-start:2.18rem;pointer-events:none;
+  font-size:1.3rem;font-weight:650;line-height:1.35;font-variant-numeric:tabular-nums;
+}
+#sheet .sbStockValue:not(:focus-within) input[data-path]:not([aria-invalid=true]){
+  opacity:0;cursor:text;
+}
+#sheet .sbStockValue:has(input:focus,input[aria-invalid=true]) .sbStockDisplay,
+#sheet .sbStockValue:not(:has(input[data-path])) .sbStockDisplay{display:none;}
+
+#sheet .sbStockValue:not(:focus-within) .numberReadout{display:none;}
+#sheet .studioFiscal .sbResources .sbResource{grid-template-rows:auto;align-content:center;}
+
+#sheet .sbStockValue .sbStockDisplay{
+  position:absolute;inset-inline:0;inset-block-start:1.65rem;min-block-size:2.65rem;
+  padding:.34rem .64rem;border:1px solid #b99d72;border-radius:.23rem;
+  box-sizing:border-box;background:#fffbf180;
+}

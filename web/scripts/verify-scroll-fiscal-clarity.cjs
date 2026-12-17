@@ -113,23 +113,29 @@ const errs=[],missing=new Set(),blocked=new Set(),posts=[];
     assert.equal(await input.inputValue(),brief);
     const left=await q('#chapters').evaluate(e=>Math.round(e.getBoundingClientRect().left));
     assert.equal(left,0);
-    if(phase==='before') {assert(await command('studyQuota').isVisible()); continue;}
-    assert.doesNotMatch(await q('#work').innerText(),/剧本定额|已用额度/);
+    if(phase==='before') {assert.match(await q('#work .sbMast').innerText(),/编辑开局库存/);continue;}
+    assert.doesNotMatch(await q('#work').innerText(),/编辑开局库存|编辑此物项|剧本定额|已用额度/);
     for(const i of [0,1,2]){
       await act('studyResource:'+i);
-      await act('studyItem');
       assert.equal(await fieldCount('initial'),1);assert.equal(await fieldCount('quota'),0);
       const key=['Money','Grain','Cloth'][i], el=field('guoku.initial'+key);
-      assert(await el.isVisible());assert.equal(await el.getAttribute('aria-label'),'开局库存（'+['钱','粮','布'][i]+'）');
-      assert.equal(await q('#work [data-path="guoku.initial'+key+'"]:focus').count(),1);
-      await act('studyBack');
-      assert.equal(await q('#work [data-act="studyItem"]:focus').count(),1);
+      assert(await el.isVisible());assert.equal(await el.evaluate(e=>getComputedStyle(e).opacity),'0');assert.equal(await el.getAttribute('aria-label'),'开局库存（'+['钱','粮','布'][i]+'）');
+      for(let step=i;step<3;step++)await page.keyboard.press('Tab');
+      assert.equal(await el.evaluate(e=>e.getRootNode().activeElement===e&&getComputedStyle(e).opacity==='1'),true);
+      assert(await q('#work .sbLedger .sbLedgerHead').isVisible(),'editing must retain the same book');
+      const started=await el.inputValue();
+      await el.fill(String(Number(started)+11));await el.press('Escape');
+      assert.equal(await el.inputValue(),started);assert.deepEqual(await finance(),orig);
     }
-    await act('studyEdit');assert.equal(await fieldCount('initial'),3);assert.equal(await fieldCount('quota'),0);
+    await act('studyResource:0');
     const stock=field('guoku.initialMoney'), starting=await stock.inputValue();
-    await stock.fill(String(Number(starting)+8));await stock.press('Tab');
-    assert.deepEqual(await finance(),{...orig,initialMoney:Number(starting)+8});await shot('stock-edit');
-    await act('studyBack');assert.equal(await command('studyQuota').count(),0);
+    await stock.click();await stock.fill(String(Number(starting)+8));await shot('stock-edit');await stock.press('Enter');
+    assert.deepEqual(await finance(),{...orig,initialMoney:Number(starting)+8});
+    assert(await q('#work .sbLedger .sbLedgerHead').isVisible());
+    await act('studyResource:1');const grain=field('guoku.initialGrain');
+    const oldGrain=await grain.inputValue();await grain.click();await grain.fill(String(Number(oldGrain)+9));await grain.press('Tab');
+    assert.deepEqual(await finance(),{...orig,initialMoney:Number(starting)+8,initialGrain:Number(oldGrain)+9});
+    assert.equal(await q('#work .sbStockDisplay').textContent(),(Number(oldGrain)+9).toLocaleString('en-US'));
     await bar('find').press('Enter');
     for(const term of ['拨款额度 布','额定布','剧本定额','guoku.quotaCloth']){
       await q('#findInput').fill(term);
@@ -137,9 +143,9 @@ const errs=[],missing=new Set(),blocked=new Set(),posts=[];
     }
     await q('#findInput').fill('开局库存 布');
     await q('#found button.finderRow').filter({hasText:'开局库存（布）'}).press('Enter');
-    assert.equal(await fieldCount('initial'),3);
+    assert.equal(await fieldCount('initial'),1);
     assert.equal(await field('guoku.initialCloth').evaluate(e=>e.getRootNode().activeElement===e),true);
-    await act('studyBack');
+    assert(await q('#work .sbLedger .sbLedgerHead').isVisible());
     await tab(1);await act('studyEdit');
     assert.equal(await field('populationConfig.initial.hiddenPopulation').getAttribute('aria-label'),'未登记人口（人）');
     await act('studyBack');await tab(2);await act('studyEdit');
@@ -160,7 +166,7 @@ const errs=[],missing=new Set(),blocked=new Set(),posts=[];
     await q('#atlasTop [data-atlas="back"]').click();assert.equal(await input.inputValue(),brief);
   }
   if(phase==='after'){
-    await c.close(); // release the multi-megabyte official scenario before professional editing
+    await c.close();
     const fixture=await b.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:1280,height:720},serviceWorkers:'block'});
     await fixture.route('**/*',routeAsset);
     const p=await fixture.newPage();p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.dismiss());
@@ -173,7 +179,7 @@ const errs=[],missing=new Set(),blocked=new Set(),posts=[];
     const book=await p.evaluate(()=>{
       const item=TM_SCENARIO_EDITOR_RESET_APP.buildStarterScenario('blank');
       item.name='旧卷国库兼容验收';item.id='fiscal-legacy-roundtrip';
-      item.guoku={initialMoney:100,initialGrain:240,initialCloth:17,quotaMoney:60,quotaGrain:137,quotaCloth:19,
+      item.guoku={initialMoney:100,initialGrain:240,initialCloth:0,quotaMoney:60,quotaGrain:137,quotaCloth:19,
         historicalContext:'旧卷度支说明',externalAddon:{quotaMoney:271,tags:['原样保留',null],flag:false}};
       item.economyConfig={...item.economyConfig,unit:{money:'贯',grain:'斛',cloth:'匹'}};
       item.compatExtra={marker:'独立未知字段',flags:[1,false,null]};
@@ -191,11 +197,12 @@ const errs=[],missing=new Set(),blocked=new Set(),posts=[];
     await act('ch:5','#chapters').click();await act('tab:0','#work .tabs').press('Enter');
     for(const [i,unit] of ['贯','斛','匹'].entries()){
       await act('studyResource:'+i).press('Enter');
-      assert.equal(await view('#work .sbLedgerHead h3 small').textContent(),unit);
+      assert.equal(await view('#work .sbLedger .sbLedgerHead h3 small').textContent(),unit);
     }
-    await act('studyEdit').click();
+    assert.equal(await view('#work .sbStockDisplay').textContent(),'0');
+    await act('studyResource:0').click();
     const working=view('#work input[data-path="guoku.initialMoney"]');
-    await working.fill('120');await working.press('Tab');
+    await working.click();await working.fill('120');await working.press('Tab');
     const expected={...imported,guoku:{...imported.guoku,initialMoney:120}};
     assert.deepEqual(await read(),expected);
     await act('save','#bar').click();

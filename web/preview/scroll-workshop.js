@@ -805,7 +805,7 @@
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   const studioCSS=document.createElement('link');
-  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=studio-art-1';root.append(studioCSS);
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-inline-stock2';root.append(studioCSS);
   if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
     if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
   }
@@ -1365,7 +1365,7 @@
   }
   const studioBookKeeps=(leaf,path)=>leaf.keys?.includes(path) || !!leaf.scope && path.startsWith(leaf.scope+'.');
   const stockPaths=['Money','Grain','Cloth'].map(k=>'guoku.initial'+k);
-  const treasuryFields=[...stockPaths,'guoku.historicalContext'];
+  const treasuryContext='guoku.historicalContext';
   const fiscalFieldLabels={
     'economyConfig.baseIncome':'地区收入计算基数',
     'economyConfig.taxRate':'税率（填小数）',
@@ -1382,10 +1382,16 @@
   };
   function studioBookLocate(path){
     if(!path||!studioBookKind()||!groups()[t]?.[1]?.some(([p])=>p===path))return;
+    if(m===5&&t===0){
+      const index=stockPaths.indexOf(path);
+      if(index>=0){bookResource=index;bookEditor=null;}
+      else if(path===treasuryContext)bookEditor={doc,m,r,t,scope:'',keys:[treasuryContext],from:'studyContext'};
+      return;
+    }
     const scope=studioOfficePath(path);
     const open=studioBookEditor();
     if(open?.scope===scope&&(!open.keys||open.keys.includes(path)))return;
-    bookEditor=m===5&&t===0?{doc,m,r,t,scope,keys:treasuryFields,from:'studyEdit'}:{doc,m,r,t,scope};
+    bookEditor={doc,m,r,t,scope};
   }
   function studioBookTitle(label,title,note,action=''){
     return '<header class="sbMast"><div><small>'+E(label)+'</small><h2 tabindex="-1">'+E(title)+
@@ -1477,6 +1483,14 @@
       '<section class="sbChapter"><h3>人物小传</h3>'+(studioNote(desc&&val(desc))||'<p class="sbEmpty">本卷尚未写小传。</p>')+'</section>'+
       dossierStrip()+'</article>';
   }
+  function studioFiscalAmount(path){
+    const raw=val(path), digits=scalar(raw);
+    return /^-?(?:0|[1-9]\d+)$/.test(digits)?digits.replace(/\B(?=(\d{3})+(?!\d))/g,','):studioDatum(raw,'未登记');
+  }
+  function refreshStudioStock(path){
+    if(!stockPaths.includes(path))return;
+    for(const el of $$('#work [data-stock-amount]'))if(el.dataset.stockAmount===path)el.textContent=studioFiscalAmount(path);
+  }
   function studioReadFiscal(items){
     const stock=t===0, label=stock?'帑廪':'户口';
     const keys=['Money','Grain','Cloth'];
@@ -1484,24 +1498,25 @@
     const key=stockPaths[bookResource]||stockPaths[0];
     const resources=items.filter(([path])=>/^guoku\.initial(?:Money|Grain|Cloth)$/.test(path));
     const caption=(path)=>items.find(([p])=>p===path)?.[1]?.replace(/^存/,'')||'';
-    const money=(path)=>{
-      const raw=val(path), digits=scalar(raw);
-      return /^-?(?:0|[1-9]\d+)$/.test(digits)?digits.replace(/\B(?=(\d{3})+(?!\d))/g,','):studioDatum(raw,'未登记');
-    };
+    const index=items.findIndex(([path])=>path===key);
+    const money=studioFiscalAmount;
+    const inline=index<0?'':fieldHTML([key,studioFiscalFieldName(key),...items[index].slice(2)],1,index);
     const units=val('economyConfig.unit'),unit=stock&&typeof units==='object'&&units?scalar(units[resource.toLowerCase()]):'';
     const retained=stock?str('guoku.historicalContext'):str('populationConfig.initial.note');
     const values=stock?'<nav aria-label="帑廪物项" class="sbResources">'+resources.map(([path],i)=>
-      btn('studyResource:'+i,'<span class="sbResourceMark" data-kind="'+['money','grain','cloth'][i]+'" aria-hidden="true"></span><span>'+E(caption(path))+'</span><b>'+E(money(path))+'</b>','','sbResource',
+      btn('studyResource:'+i,'<span class="sbResourceMark" data-kind="'+['money','grain','cloth'][i]+'" aria-hidden="true"></span><span>'+E(caption(path))+'</span>','','sbResource',
         'aria-pressed="'+(i===bookResource)+'"')).join('')+'</nav>'+
-      '<section class="sbChapter sbLedger"><div class="sbLedgerHead"><h3>'+E(caption(key)||'物项')+(unit?' <small>'+E(unit)+'</small>':'')+'</h3>'+
-      btn('studyItem','编辑此物项','brush','sbQuiet')+'</div>'+
-      studioReadFacts([['开局库存',money(key)]])+'</section>':
+      '<section class="sbChapter sbLedger"><div class="sbLedgerHead"><h3>'+E(caption(key)||'物项')+(unit?' <small>'+E(unit)+'</small>':'')+'</h3></div>'+
+      '<div class="sbStockLine"><div class="sbStockValue">'+inline+
+      '<span aria-hidden="true" class="sbStockDisplay" data-stock-amount="'+E(key)+'">'+E(money(key))+'</span></div></div></section>':
       '<section class="sbChapter sbLedger"><h3>全国开局户口</h3>'+
         studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[fiscalFieldLabels[p]||l,money(p)]))+'</section>';
     return '<article class="studioBook studioFiscal">'+studioBookTitle('度支册 · 剧本资料',label,
-      stock?'开局国库':'编户与人口',btn('studyEdit',stock?'编辑开局库存':'编辑户口','brush','sbAction'))+
+      stock?'开局国库':'编户与人口',stock?'':btn('studyEdit','编辑户口','brush','sbAction'))+
       '<div class="'+(stock?'sbAccounts':'sbPopulation')+'">'+values+'</div>'+
-      (retained?'<section class="sbChapter sbContext"><h3>'+ (stock?'度支说明':'人口说明')+'</h3>'+studioNote(retained)+'</section>':'')+
+      (stock?'<section class="sbChapter sbContext"><div class="sbLedgerHead"><h3>度支说明</h3>'+
+        btn('studyContext',retained?'编辑说明':'填写说明','brush','sbQuiet')+'</div>'+studioNote(retained)+'</section>':
+        retained?'<section class="sbChapter sbContext"><h3>人口说明</h3>'+studioNote(retained)+'</section>':'')+
       '<p class="sbColophon">'+(stock?'开局库存是本卷给国库设置的起始存量，不是本期收入。':'只列剧本全国开局配置；不代算各省实报、逃户或变动。')+'</p></article>';
   }
   function studioBookRead(kind,items){
@@ -1509,7 +1524,7 @@
   }
   function studioBookEditHead(kind,leaf){
     const title=kind==='office'?studioDatum(leaf.scope?val(leaf.scope)?.name:entry().name,'官署资料'):
-      kind==='person'?rowTitle(entry()):kind==='fiscal'?(t===0?(leaf.from==='studyItem'?'帑廪 · 开局库存 · '+['钱','粮','布'][bookResource]:'帑廪 · 开局库存'):'户口 · 编户与人口'):
+      kind==='person'?rowTitle(entry()):kind==='fiscal'?(t===0?'帑廪 · 度支说明':'户口 · 编户与人口'):
       studioReadName(kind);
     return '<div class="studioBook studioEditHead">'+studioBookTitle('修卷 · 剧本资料',title,
       leaf.scope?'只改此官职。按 Esc 可还原正在填写的一格。':'按 Esc 可还原正在填写的一格；已记录的修订可撤销。',
@@ -1536,13 +1551,12 @@
       if(kind==='office'&&row)return officeView(row.scope,index);
       return;
     }
-    if(cmd==='studyItem'&&kind==='fiscal'&&t===0){
-      const item=['Money','Grain','Cloth'][bookResource],key='guoku.initial'+item;
-      bookEditor={doc,m,r,t,scope:'',keys:[key],from:'studyItem'};
-      renderWork();nodeFor(key)?.focus();return;
+    if(cmd==='studyContext'&&kind==='fiscal'&&t===0){
+      studioBookLocate(treasuryContext);
+      renderWork();nodeFor(treasuryContext)?.focus();return;
     }
-    if(cmd==='studyEdit'){
-      bookEditor=kind==='fiscal'&&t===0?{doc,m,r,t,scope:'',keys:treasuryFields,from:'studyEdit'}:{doc,m,r,t,scope:''};
+    if(cmd==='studyEdit'&&!(kind==='fiscal'&&t===0)){
+      bookEditor={doc,m,r,t,scope:''};
       renderWork();$('#work .sbMast h2')?.focus();
     }
   }
@@ -2652,6 +2666,7 @@
       locale.reset(control);
       if ($('#groupJump')) groupOptions(groups()[t][1]);
       clearIssue(control);
+      refreshStudioStock(p);
       syncSummary();
       if (pending && !adapter.isLeaseCurrent(pending.plan.lease,true)) renderAI();
       else if (deskTab==='record') queueDesk();
@@ -5838,6 +5853,9 @@
       e.preventDefault();act('tab:'+index);return;
     }
     const isInput = x?.matches('input,textarea,select');
+    if(key==='enter' && x?.matches('.sbStockValue input[data-path]')) {
+      e.preventDefault();e.stopImmediatePropagation();flush(x);return;
+    }
     if (key === 'escape') {
       e.stopImmediatePropagation();
       if (changedControl) { e.preventDefault(); restoreField(changedControl); }

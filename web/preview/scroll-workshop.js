@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=transfer-receipt-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=relation-signs-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1599,10 +1599,20 @@
     const label=people?'人物':'势力', unit=people?'位':'方', book=people?'人物簿':'势力谱';
     return {path,target,label,unit,book,chapter:people?1:2,count:recordsOf(target)};
   }
+  // 朱笔只点记名册已有的两侧，不画连线，避免把「可登记」画成关系已建立。
+  function relationMotif(kind,count) {
+    const card='<path d="M3 4h16v20H3zM6 8h1m3 0h6M6 14h10M6 18h8"/>';
+    const flag='<path d="M4 25V4m2 2h13l-3.5 5L19 16H6m3-7h4m-4 4h3"/>';
+    const motif=kind==='relations'?card:flag;
+    const side=(shift,filled)=>'<g transform="translate('+shift+' 0)" class="'+
+      (filled?'relationSignPresent':'relationSignMissing')+'">'+motif+'</g>';
+    return '<svg class="relationSign" viewBox="0 0 56 28" aria-hidden="true" focusable="false">'+
+      '<path class="relationSignGap" d="M26 14h4"/>'+side(0,count>0)+side(34,count>1)+'</svg>';
+  }
   function blankRelation(seed) {
-    const {label,book,chapter,count,unit}=seed, missing=2-count;
+    const {label,book,chapter,count,unit,path}=seed, missing=2-count;
     return '<section class="blank relationLeaf" aria-labelledby="relationLeafTitle"><div class="blankInner">'+
-      '<div class="relationLeafHead"><span class="relationLeafMark" aria-hidden="true">牒</span><span>'+E(listTitle())+'</span></div>'+
+      '<div class="relationLeafHead">'+relationMotif(path,count)+'<span>'+E(listTitle())+'</span></div>'+
       '<h2 id="relationLeafTitle">'+(missing>0?'先备齐关系双方':'可以登记第一条关系')+'</h2>'+
       '<p>'+(missing>0?'先补录'+missing+unit+label+'，再选关系的起点和对象。补录不会建立关系。':
         '从'+book+'选两个不同的条目，再填写关系性质。')+'</p>'+

@@ -982,6 +982,13 @@
   }
   // 不把历史旧称或批注当作硬错误。另合并国师实际检查的编号、开局等问题，
   // 避免“新建同号人物尚未被引用”时，保存报错却在核对面板里看不到该条目。
+  function missingReference(link,match=link&&!link.multi?lookup(link):null) {
+    if(!link||link.multi||link.lock||link.suggest||link.softList||link.legacy||
+        (!link.storedId&&!link.oldIds.length)||match?.warning!=='原值未匹配')return null;
+    const canChoose=link.table.rows.some(row=>!unavailable(link,row));
+    return {canChoose,message:'本卷找不到此编号对应的'+link.label+(canChoose?
+      '。若原对象已更名或删去，可从现有名册改选。':'。当前没有可选对象，请先核对原稿；不会自动补录。')};
+  }
   function audit(sc) {
     const fields=global.TM.ScrollFields, catalog=create(sc), issues=[];
     let checked=0, outside=0;
@@ -1007,7 +1014,8 @@
           }
           const matches=link.multi?listEntries(link):[lookup(link)];
           const messages=[];
-          let level='legacy';
+          const repair=missingReference(link,link.multi?null:matches[0]);
+          let level=repair?'identity':'legacy';
           for (const item of matches) {
             const missing=(item.empty || !item.row && !item.warning) && link.required;
             if (item.empty && !missing) continue;
@@ -1021,10 +1029,14 @@
             const raw=link.multi ? item.raw : link.raw;
             const detail=has(raw) && has(item.value) && text(raw)!==text(item.value)
               ? text(raw)+' · '+text(item.value) : text(raw) || text(item.value);
-            messages.push([reason,detail].filter(Boolean).join('：'));
+            messages.push(repair&&reason==='原值未匹配'?
+              repair.message+(detail?' 原编号：'+detail:''):
+              reason==='原值未匹配'&&!link.storedId&&!link.oldIds.length?
+                ['未能用本卷名册核实这段原文；史料旧称可保留。',detail].filter(Boolean).join(' '):
+                [reason,detail].filter(Boolean).join('：'));
           }
           if (messages.length) issues.push({m,r,t,section,path,label,level,kind:link.label,
-            title:[title.slice(0,45),group].filter(Boolean).join(" / "),messages});
+            title:[title.slice(0,45),group].filter(Boolean).join(" / "),messages,chooseMissing:repair?.canChoose===true});
         }
       }
     }
@@ -1059,5 +1071,5 @@
     }
     return {checked,issues:extra.concat(issues),outside,roster:roster.length};
   }
-  global.TM.ScrollLinks = {recordNames,officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, officeEvidence, assignmentRole, isDeceased, unavailable, listEntries, changes, rename, relationDraft, destination, audit, rosterChecks, newEntry, initialId};
+  global.TM.ScrollLinks = {recordNames,officeIndex:sc=>catalog(sc,'office'),create, lookup, locationChoice, affinity, appointments, officeEvidence, assignmentRole, isDeceased, unavailable, listEntries, changes, rename, relationDraft, destination, audit, missingReference, rosterChecks, newEntry, initialId};
 })(window);

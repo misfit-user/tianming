@@ -4854,12 +4854,25 @@
       (!level || row.level===level) && [dict[row.m][0],row.path,row.label,row.kind,row.title,...row.messages]
         .join(' ').toLowerCase().includes(word));
     const max=audit.limit;
-    $('#auditResults').innerHTML='<p class="auditCount" role="status">'+(matches.length ? matches.length+' 格 · 点按定位原条目' : '未查到相符的关联。')+'</p>'+
+    $('#auditResults').innerHTML='<p class="auditCount" role="status">'+(matches.length ? matches.length+' 格 · 点按处理或定位' : '未查到相符的关联。')+'</p>'+
       matches.slice(0,max).map(({row,i})=>btn('auditHit:'+i,
         '<b>'+E(row.title)+' · '+E(row.label)+'</b><small>'+E(dict[row.m][0])+' · '+E(row.messages.slice(0,2).join('；'))+
-        (row.messages.length>2?' 等 '+row.messages.length+' 项':'')+'</small>','','finderRow')).join('')+
+        (row.messages.length>2?' 等 '+row.messages.length+' 项':'')+'</small>'+
+        (row.chooseMissing?'<strong>从名册改选</strong>':''),'','finderRow')).join('')+
       (matches.length>max?btn('auditMore','继续查看（另 '+(matches.length-max)+' 格）','down','linkMore'):'');
     if (more) $$('#auditResults .finderRow')[max-60]?.focus();
+  }
+  function activateAuditRow(row) {
+    if (!row) return;
+    trail.push({doc,label:'关联核对',audit:{query:$('#auditSearch').value,level:$('#auditLevel').value}});
+    if (trail.length>8) trail.shift();
+    locate(row);
+    if (!row.chooseMissing) return;
+    const control=nodeFor(row.path);
+    const link=control?.offsetWidth&&links.create(sc()).describe(row.path);
+    // Recheck against the current document and the exact visible control.
+    // No replacement is written here; the ordinary picker still asks for confirmation.
+    if(links.missingReference(link)?.canChoose) picker.open(link,row.label);
   }
   function canPlanCheck() {
     return !offline && !pending && !instructions.size && !drafts.size && !adviserMaterials.length && agentDesk.fresh();
@@ -5559,10 +5572,7 @@
         if (!auditSheet) return;
         scrollDoc.requireCurrent(auditSheet.lease);
         const row=auditSheet.rows[i];
-        if (!row) return;
-        trail.push({doc,label:'关联核对',audit:{query:$('#auditSearch').value,level:$('#auditLevel').value}});
-        if (trail.length>8) trail.shift();
-        locate(row);break;
+        activateAuditRow(row);break;
       }
       case 'handoffHere': return openHandoff(activePath());
       case 'handoffRecord': {

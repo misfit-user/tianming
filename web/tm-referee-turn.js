@@ -189,6 +189,7 @@
     if (!time || !time.pending || time.pending.fromTurn !== ref.turn || time.pending.kind === 'monthly')
       throw message('REFEREE_TRIAL_CLOCK', '未取得传统回合的原时段凭据');
     const dayPass=[time.pending.id,time.pending.fromDay,time.pending.toDay];
+    R.Intake.admitPublished(ctx);
     apply.advancePoliticalLedger(true);
     const staged = R.Intake.prepare(null,ctx), initial = R.Intake.partition(staged.intake,ref.g);
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))

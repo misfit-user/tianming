@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "155554ef2fb2ebaaa8cd7787e2562eab0396dcd7d864b1aa1a3444aaff4f1772",
-      "size": 111942
+      "sha256": "af37edd63425ff8312605c830a25b59c368cea2f3b1c502f6af79a5ebd3b6e0b",
+      "size": 111969
     },
     {
       "path": "INDEX.md",
@@ -4586,8 +4586,8 @@
     },
     {
       "path": "tm-edict-outcomes.js",
-      "sha256": "4987d7a4d6698a86adeb91ec0a4f70d862d48db74a30c4fbc331ed2a0d121ebd",
-      "size": 27016
+      "sha256": "d3f4fb06a5d7b3505c4724e6ae087196d59281904f66c15905a857ca6bb68dca",
+      "size": 27090
     },
     {
       "path": "tm-edict-oversight.js",
@@ -4771,8 +4771,8 @@
     },
     {
       "path": "tm-endturn-render.js",
-      "sha256": "7a0782474e1a91b93aceac29c665a17c42f82b6d7d7c2bdae9fbb35de26b57c9",
-      "size": 52172
+      "sha256": "5be562b7246ea716f7dc01c6f7e0fe4d350329c7e9fded593b8a44c8ee88ab3a",
+      "size": 52320
     },
     {
       "path": "tm-endturn-response-recovery.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "483118322cb2658c43c0b33906156dff23cbd5aa40a71b3c7750cab3bcfec3c0",
-      "size": 41087
+      "sha256": "ae7513ab9e918e77dfb6ea9373f6556aae700daaaf065789f7f243e5461c7506",
+      "size": 44706
     },
     {
       "path": "tm-referee-journal.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "ec964a0a5c051dfc9260da22caa49ca862d44f92a6134d8ab630bbd012ad6550",
-      "size": 22770
+      "sha256": "df3e678ed4765971dd6758d11d25f22ffc463435bf6b1f7f7fd9c5bbd37a2a63",
+      "size": 22804
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "790de2a11de1ab321888fb48fd2791acb650e04c36779ebd22671597b37105dd",
-      "size": 180114
+      "sha256": "858b535131607ebb86c3247107748bdc086ddaad8a99fd55facaaf6bf4fb50fc",
+      "size": 180141
     },
     {
       "path": "tm-start-selector.js",

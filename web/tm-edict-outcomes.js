@@ -143,7 +143,7 @@
       progressPercent:t.progressPercent,feedback:t.feedback,status:t._offApplied?'completed':'failed',
       source:'office-tree',coverage:'reported',effects:[]},seat));
   }
-  function receive(G,output,edicts,turn,effects,payEntries) {
+  function receive(G,output,edicts,turn,effects,payEntries,options) {
     turn=turn==null?Number(G.turn)||0:turn;
     var check=coverage(G,edicts,output,turn),seen={},unknown=check.unmatched,book=TM.MilitaryArrears;
     function project(t,row){
@@ -183,7 +183,7 @@
       project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:status,reportedStatus:raw.status,assignee:t.assignee,feedback:t.feedback,progressPercent:t.progressPercent,nextStep:str(f.nextStep),note:note,clauses:clauses,effects:actual,coverage:'reported'});
       if(t.status===status&&!(book&&book.paymentOrder(t,turn))&&!t._reliefCaseId&&(!previous||previous.coverage!=='reported')&&typeof root.addEB==='function'&&['completed','partial','obstructed'].indexOf(status)>=0)root.addEB({completed:'诏令功成',partial:'诏令部行',obstructed:'诏令受阻'}[status],(t.category||'诏令')+'：'+t.content.slice(0,40)+' — '+(note||t.feedback));
     });
-    check.missing.forEach(function(t){project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:t.assignee||'',feedback:'尚未获得本回合的执行回报。',nextStep:'待补正执行情况。',effects:list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;}),coverage:'missing'});});
+    check.missing.forEach(function(t){if(options&&options.noMissing&&options.noMissing.has(t.id))return;project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:t.assignee||'',feedback:'尚未获得本回合的执行回报。',nextStep:'待补正执行情况。',effects:list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;}),coverage:'missing'});});
     if(unknown.length&&check.required.length){var t=check.required[0],r=list(t.outcomes).find(function(x){return x.turn===turn;});if(r)r.unmatched=unknown.map(function(f){return {edictId:str(f&&f.edictId),content:str(f&&f.content),feedback:str(f&&f.feedback)};});}
     if(book&&book.reconcilePayment)list(G._edictTracker).forEach(function(t){if(t&&t._armyPayReceipt)book.reconcilePayment(t,turn);});
     return forTurn(G,turn);

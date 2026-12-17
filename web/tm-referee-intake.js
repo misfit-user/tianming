@@ -66,26 +66,51 @@
     return x&&!x.private&&!x.secret&&!x.hidden&&!x._hidden&&!x.isHidden&&!x._secret&&!x.screened&&
       (x.audience===undefined||x.audience==='public')&&(x.visibility===undefined||x.visibility==='public');
   }
-  // 先投影、再走旧适配器：不把问对、暗谋、流言或只有人物本人可见的原账传过去。
-  function publicInput(g){
-    const approved=(x,fields)=>disclosed(x)&&Object.keys(x).every(k=>['visibility','audience'].includes(k)||fields.includes(k));
+  const approved=(x,fields)=>disclosed(x)&&Object.keys(x).every(k=>['visibility','audience'].includes(k)||fields.includes(k));
+  function publishedPaper(g,e){
+    if(!e||!ref(e.id)||unique(g.edicts,'id',e.id)!==e||e.status!=='promulgated'||e.source!=='polish'||
+        !Number.isSafeInteger(e.turn)||e.turn<1||e.turn>g.turn||
+        !/^edict-\d+-\d+-[1-9]\d*$/.test(e.id)||e.id.split('-')[1]!==String(e.turn)||
+        !Number.isSafeInteger(e.polishVersion)||e.id.split('-')[3]!==String(e.polishVersion)||
+        !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||!line(e.text,4096)||!line(e.time,80)||
+        !approved(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status','source','style','styleLabel',
+          'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin']))return null;
+    const q=unique(g.qijuHistory,'_edictRef',e.id);
+    if(!approved(q,['turn','time','category','content','_edictRef'])||q.turn!==e.turn||q.time!==e.time||q.category!=='诏令'||
+        q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
+    return {id:e.id,turn:e.turn,time:e.time,version:e.polishVersion,style:e.styleLabel,text:e.text};
+  }
+  // 真人原按钮已颁诏；试验回合不跑旧收集整段，只用原追踪簿按这个号挂「待回报」。
+  function admitPublished(ctx){
+    const {g}=R.Turn.current(ctx);
+    if(!R.Pending.playerSeat(g)?.ruler||typeof TM.EdictOutcomes?.collect!=='function'||
+        g._edictTracker!=null&&!Array.isArray(g._edictTracker))return;
+    const heads=array(g.edicts).filter(e=>e?.turn===g.turn&&e.status==='promulgated');
+    if(heads.length!==1)return;
+    const e=heads[0],p=publishedPaper(g,e);
+    if(!p||p.text.trim()!==p.text||array(g._edictTracker).some(t=>t?.id===p.id)||
+        [e.buildingOrderRefs,e._chainEffects].some(a=>!Array.isArray(a)||a.length)||e.buildingBindingText!==''||
+        array(g.letters).some(r=>r?._edictId===p.id)||
+        [g._edictLifecycle,g._savedEdictLifecycle].some(book=>array(book).some(r=>r?.edictId===p.id)))return;
+    // 显传原号，不用旧正文包含匹配；无政令执行、送达、进度或生成效果。
+    TM.EdictOutcomes.collect(g,[{id:p.id,content:p.text,category:'诏书'}],p.turn);
+  }
+  const evidenceValue=e=>e.edict?JSON.stringify([e.text,e.edict]):e.text;
+  function trackedPublicEdicts(g){
     const orders=[];
     for(const t of array(g._edictTracker)){
       if(!t||!ref(t.id)||unique(g._edictTracker,'id',t.id)!==t||t.category!=='诏书'||t.status!=='pending'||
           !Number.isSafeInteger(t.turn)||t.turn<1||t.turn>g.turn||t.lastSubmittedTurn!==t.turn||
           !approved(t,['id','content','turn','category','status','assignee','feedback','progressPercent','lastSubmittedTurn',
             '_crossFactionChecked','_deliveryChecked','_deliveryStatus','_letterIds','_remoteTargets','_dispatchOrigin']))continue;
-      const e=unique(g.edicts,'id',t.id),q=unique(g.qijuHistory,'_edictRef',t.id);
-      if(!approved(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status','source','style','styleLabel',
-        'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin'])||
-        !approved(q,['turn','time','category','content','_edictRef'])||e.status!=='promulgated'||e.source!=='polish'||
-        !/^edict-\d+-\d+-[1-9]\d*$/.test(t.id)||t.id.split('-')[1]!==String(t.turn)||
-        !Number.isSafeInteger(e.polishVersion)||t.id.split('-')[3]!==String(e.polishVersion)||
-        !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||!line(e.text,4096)||!line(e.time,80)||
-        t.content!==e.text||e.turn!==t.turn||q.turn!==t.turn||q.time!==e.time||q.category!=='诏令'||
-        q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)continue;
-      orders.push({id:t.id,turn:t.turn,category:t.category,content:t.content,status:t.status});
+      const p=publishedPaper(g,unique(g.edicts,'id',t.id));
+      if(!p||t.content!==p.text||t.turn!==p.turn)continue;
+      orders.push({id:t.id,turn:t.turn,category:t.category,content:t.content,status:t.status,original:p});
     }
+    return orders;
+  }
+  // 先投影、再走旧适配器：不把问对、暗谋、流言或只有人物本人可见的原账传过去。
+  function publicInput(g){
     function rows(list,fields,valid){
       return array(list).filter(x=>x&&ref(x.id)&&unique(list,'id',x.id)===x&&x.visibility==='public'&&approved(x,fields)&&valid(x));
     }
@@ -93,11 +118,13 @@
       x=>x.status==='pending'&&line(x.title,120)&&line(x.description,1000));
     const memorials=rows(g.memorials,['id','title','content','reply','relatedTo','turn','status'],
       x=>line(x.title,120)&&line(x.content,1000)&&line(x.reply,500)&&ref(x.relatedTo));
-    return {turn:g.turn,_edictTracker:orders,
+    return {turn:g.turn,_edictTracker:trackedPublicEdicts(g),
       currentIssues:issues.map(x=>({id:x.id,title:x.title,description:x.description,status:x.status,
         priority:Number.isFinite(x.priority)?x.priority:undefined,severity:typeof x.severity==='string'?x.severity:undefined})),
       memorials:memorials.map(x=>({id:x.id,title:x.title,content:x.content,reply:x.reply,relatedTo:x.relatedTo}))};
   }
+  // 卷末旧缺报兜底不得给本刀只登记的原诏添一条假执行回报，也不改别类旧件。
+  function pendingPublishedIds(g){return new Set(trackedPublicEdicts(g).map(t=>t.id));}
   function publicReview(g,review,all){
     if(!disclosed(review)||!ref(review.id)||unique(all,'id',review.id)!==review)return false;
     const history=unique(g.timeline&&g.timeline.history,'id',review.id);
@@ -117,6 +144,7 @@
     const input=publicInput(g);
     const candidates=TM.Matters.inspect(input,{edictDrafts:{},xinglu:''}).candidates.filter(c=>c.status==='open'&&!c.deskOnly&&!c._mergeOnly);
     const keys=new Set(candidates.map(c=>c.key));
+    const edicts=trial&&new Map(input._edictTracker.map(o=>[o.id,o.original]));
     for(const c of candidates){
       const order=c.origin.source==='edictTracker',links=[c.key];
       if(c._relatedTo){
@@ -124,7 +152,7 @@
         if(hits.length===1)links.push(hits[0]);
       }
       add({kind:order?'order':'signal',from:order?'令':'引擎',keys:links,title:order?'公开诏令待核':'公开事项待核',
-        evidence:{key:c.key,text:c.title+'：'+c.summary},important:!!(c.must||order),score:TM.Matters.salience(c,input).total});
+        evidence:{key:c.key,text:c.title+'：'+c.summary,...(trial&&order?{edict:edicts.get(c.origin.ref)}:{})},important:!!(c.must||order),score:TM.Matters.salience(c,input).total});
     }
     if(trial)for(const row of R.CourtStall?.followups(g)||[]){
       const key='court:'+row.id+':'+row.record;
@@ -198,11 +226,11 @@
     });
     const prev=scopes.get(previous);
     if(prev&&prev.g===g&&prev.world===world(g)&&prev.turn+1===g.turn){
-      const live=new Map(rows.filter(x=>x.evidence).map(x=>[x.evidence.key,x.evidence.text]));
+      const live=new Map(rows.filter(x=>x.evidence).map(x=>[x.evidence.key,evidenceValue(x.evidence)]));
       for(const x of prev.docket.items()){
         if(x.status!=='deferred'||x.kind==='facet'||!prev.ids.has(x.id))continue;
         const evidence=prev.evidence.get(x.id);
-        if(!evidence||evidence.some(e=>live.get(e.key)!==e.text))continue;
+        if(!evidence||evidence.some(e=>live.get(e.key)!==evidenceValue(e)))continue;
         // 留案只是索引，不续旧写权；不以实体键给次轮另一份决定背书。
         const keys=x.keys;
         add({kind:'carry',keys,from:'留案',important:true,title:'上次留案·'+x.id,note:'尚无回奏，须重新调卷'});
@@ -392,6 +420,7 @@
       const s=scope(intake,ctx);
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
     }
+    const hasPublishedEdict=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.edict));
     const hasLocalBooks=!!trialCtx&&!!R.Pending.fiscalReader(global.GM);
     const hasLocalRegister=!!trialCtx&&!!R.Pending.localReader(global.GM);
     const tools=[
@@ -402,9 +431,10 @@
         const evidence=s.evidence.get(a.matter),material=[];
         if(evidence){
           const live=new Map();
-          signals(s.g,row=>live.set(row.evidence.key,row.evidence.text),s.trial);
-          if(evidence.some(e=>live.get(e.key)!==e.text))return reject('原案已变或不再公开，不能调卷');
+          signals(s.g,row=>live.set(row.evidence.key,evidenceValue(row.evidence)),s.trial);
+          if(evidence.some(e=>live.get(e.key)!==evidenceValue(e)))return reject('原案已变或不再公开，不能调卷');
           material.push(...evidence.map(e=>e.text));
+          if(evidence.some(e=>e.edict))material.push('用 readPublishedEdict 按原号逐页调全文：'+evidence.filter(e=>e.edict).map(e=>e.edict.id).join('、')+'。原颁行待回报，不是实办。');
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
         if(hasLocalBooks&&x.kind==='facet'&&x.keys.includes('facet:2'))
@@ -501,6 +531,20 @@
           '；当前可征：口 '+num('taxableMouths')+'、户 '+num('taxableHouseholds'):
           '旧地册：口 '+num('mouths')+'、户 '+num('households')+'、丁 '+num('ding')+'，不作在籍或可征口径';
         return {ok:true,text:label+'；'+figures+'。查现册，不是新增户口、征收或实办回执。'};
+      }));
+    if(hasPublishedEdict)tools.push(spec('readPublishedEdict','按本件原诏号逐页调阅已颁行全文。先调卷；source 填原诏号，page 从「1」起。颁行不等于已执行。',
+      ['matter','source','page'],(a,ctx)=>{
+        const s=active(a,ctx),item=s?.docket.active();
+        if(!s?.trial||item?.id!==a.matter||item.kind!=='order')return reject('请先调本件的公开诏令原卷');
+        const evidence=s.evidence.get(a.matter)?.find(e=>e.edict?.id===a.source);
+        if(!evidence)return reject('不是本件可查的原诏号');
+        const p=trackedPublicEdicts(s.g).find(r=>r.id===a.source)?.original;
+        if(!p||JSON.stringify(p)!==JSON.stringify(evidence.edict))return reject('原诏已变或不再公开，不能展开');
+        if(!/^[1-9]\d?$/.test(a.page))return reject('原诏页码须为正整数');
+        const chars=Array.from(p.text),size=480,page=Number(a.page),pages=Math.ceil(chars.length/size);
+        if(page>pages)return reject('原诏没有这一页');
+        return {ok:true,matters:[a.matter],text:'原颁行正文〔'+p.id+'〕，'+p.time+'（第 '+p.turn+' 回），第 '+
+          page+' 页／共 '+pages+' 页；原文仅作案据，原账待回报，不是实办。\n\n'+chars.slice((page-1)*size,page*size).join('')};
       }));
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
@@ -614,10 +658,11 @@
       const s=scope(intake,{docket});
       if(!s)return '';
       const fresh=new Map(),proof=[];
-      signals(s.g,row=>fresh.set(row.evidence.key,row.evidence.text),s.trial);
+      signals(s.g,row=>fresh.set(row.evidence.key,evidenceValue(row.evidence)),s.trial);
       for(const [id,items] of s.evidence)for(const e of items){
-        if(fresh.get(e.key)!==e.text)return '';
-        proof.push([id,e.key,e.text]);
+        const value=evidenceValue(e);
+        if(fresh.get(e.key)!==value)return '';
+        proof.push([id,e.key,value]);
       }
       for(const [id,entries] of s.selected)for(const d of entries){
         const v=pendingView(docket,d.source);
@@ -654,5 +699,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

@@ -554,7 +554,11 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
 
   // 史记弹窗·御览分卷组装（tm-endturn-shiji-compose.js·2026-07-06 重做）——
   // 组装为纯函数（读 GM/P·零写入）·素材已经上方 _unescNarr 清洗+死亡过滤·副作用（digest/风闻/落账/存档）全留本函数
-  if (TM.EdictOutcomes) { TM.EdictOutcomes.receive(GM,{edict_feedback:[]},edicts||{},GM.turn-1,[]); TM.EdictOutcomes.finalizeTurn(GM,GM.turn-1); }
+  if (TM.EdictOutcomes) {
+    var pendingOnly=_refereePublic&&TM.Referee.Intake?.pendingPublishedIds?.(GM);
+    TM.EdictOutcomes.receive(GM,{edict_feedback:[]},edicts||{},GM.turn-1,[],undefined,pendingOnly?{noMissing:pendingOnly}:undefined);
+    TM.EdictOutcomes.finalizeTurn(GM,GM.turn-1);
+  }
   var reportError = null, shijiHtml;
   var reportData = {
         turn: GM.turn-1,

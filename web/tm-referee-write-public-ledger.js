@@ -38,14 +38,14 @@
         e.requiredActions.length!==1||e.requiredActions[0]!==e.decision) return null;
     return [r.id,r.turn,r.topic,d,a];
   }
-  function courtView(id){
+  function courtView(id,expiry){
     var G=global.GM,rows=G._courtResolutions,conf=global.P&&global.P.conf;
     var limit=conf&&conf.courtResolutionMaxAge;
     if (limit==null) limit=5;
     if (!whole(G.turn)||!whole(limit)||!text(id,64)||!Array.isArray(rows)||rows.length>40||!rows.every(obj))
       return fail('只认现有朝议决议册及有效跟进期限');
     var found=rows.filter(function(e){return e.id===id;}),e=found[0];
-    if (found.length!==1||!whole(e.turn)||e.turn>=G.turn||G.turn-e.turn>=limit||!one(G,rows,e)||
+    if (found.length!==1||!whole(e.turn)||e.turn>=G.turn||(!expiry&&G.turn-e.turn>=limit)||!one(G,rows,e)||
         !new RegExp('^cr_'+e.turn+'_(0|[1-9][0-9]*)$').test(id)||!Number.isSafeInteger(Number(id.split('_')[2]))||
         !text(e.topic,60)||!text(e.decision,120)||['朝议','常朝','廷议'].indexOf(e.forum)<0||e.adoptedByEmperor!==true||
         !Array.isArray(e.requiredActions)||!e.requiredActions.length||e.requiredActions.length>6||
@@ -59,6 +59,7 @@
     if (!only(e,keys)) return fail('只收原册中的公开普通决议');
     var source=sourceCourt(G,e);
     if (!source) return fail('须有原号可核的公开常朝单项准奏、同题同文及明确采纳');
+    if (expiry) return {e:e,limit:limit,source:source};
     var recent=rows.filter(function(v){return (v.status==='pending'||v.status==='stalled')&&v.turn<G.turn;}).slice(-6);
     if (recent.indexOf(e)<0) return fail('原跟进摘要没有此项');
     return {key:'courtStall:'+id,e:e,label:e.forum+'·'+e.topic,signature:json([G.turn,limit,e,source]),
@@ -82,7 +83,26 @@
       return '梗阻未入原册或牵动旁账';
     return true;
   }
-  R.CourtStall={view:courtView,land:courtLand};
+  // 到期不依赖旧 SC1 有无跟进，也不只限提示词末六件。没有互证的原件不猜补，不发旁报。
+  function expireVerified(G){
+    var api=applyAPI(),rows=G&&G._courtResolutions;
+    if (G!==global.GM||!api||typeof api.expireCourtResolution!=='function'||!Array.isArray(rows)) return [];
+    var receipts=[];
+    rows.forEach(function(r){
+      var v=r&&courtView(r.id,true);
+      if (!v||v.error||v.e!==r||!api.expireCourtResolution(r,G.turn,v.limit,true)) return;
+      receipts.push({id:r.id,entry:json(r),source:json(v.source)});
+    });
+    return receipts;
+  }
+  function expiryRetained(G,receipts){
+    var rows=G&&G._courtResolutions;
+    return Array.isArray(rows)&&rows.every(obj)&&receipts.every(function(p){
+      var matches=rows.filter(function(r){return r.id===p.id;}),row=matches[0];
+      return matches.length===1&&one(G,rows,row)&&json(row)===p.entry&&json(sourceCourt(G,row))===p.source;
+    });
+  }
+  R.CourtStall={view:function(id){return courtView(id);},land:courtLand,expireVerified:expireVerified,expiryRetained:expiryRetained};
   W.define({name:'courtStall',field:'court_resolution_feedback',
     description:'先看 courtStall:决议编号。只给能反查原公开常朝单项准奏的决议首报梗阻，写清缘由。不落实、不起复、不延长追责期。',
     parameters:{type:'object',additionalProperties:false,required:['resolution','note'],properties:{

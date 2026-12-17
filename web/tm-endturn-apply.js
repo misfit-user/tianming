@@ -1053,6 +1053,14 @@
     }
   }
   ns.landCourtFeedback = _tmLandCourtFeedback;
+  // 同一份确定性期限换态。裁判只在反查原册成功后单笔调用，不执行决议或转交旧整批。
+  function _tmExpireCourtResolution(e,turn,limit,silent) {
+    if (!e || (e.status !== 'pending' && e.status !== 'stalled') || !(turn - (e.turn || turn) >= limit)) return false;
+    e.status = 'lapsed'; e.lapsedTurn = turn;
+    if (!silent && typeof addEB === 'function') addEB('朝议·搁置', String(e.topic || '').slice(0, 30) + '·决而不行·束之高阁');
+    return true;
+  }
+  ns.expireCourtResolution = _tmExpireCourtResolution;
   // 两条管线共用原国策移除动作；消息、记忆、事件仍由旧批负责。
   function _tmLandPolicyRemoval(g,name,expected) {
     var i=g.customPolicies.findIndex(function(cp){return cp.name===name||cp.id===name;});
@@ -2675,13 +2683,7 @@
           if (Array.isArray(GM._courtResolutions) && GM._courtResolutions.length) {
             var _crT = GM.turn || 1;
             var _crMaxAge = (P.conf && P.conf.courtResolutionMaxAge) || 5;
-            GM._courtResolutions.forEach(function(e){
-              if (!e || (e.status !== 'pending' && e.status !== 'stalled')) return;
-              if (_crT - (e.turn || _crT) >= _crMaxAge) {
-                e.status = 'lapsed'; e.lapsedTurn = _crT;
-                if (typeof addEB === 'function') addEB('朝议·搁置', String(e.topic || '').slice(0, 30) + '·决而不行·束之高阁');
-              }
-            });
+            GM._courtResolutions.forEach(function(e){_tmExpireCourtResolution(e,_crT,_crMaxAge,false);});
           }
         } catch(_crAgeE) {}
 

@@ -2492,3 +2492,29 @@
 #sheet #modal.readDialog .readRubric {color:#752f25;font-weight:650;margin-inline-end:.4em}
 #sheet #modal.readDialog .readSources [aria-pressed=true] {box-shadow:inset 0 -2px #913322}
 #sheet #modal.readDialog .readSources [aria-pressed=true]::after {display:none}
+
+/* 状态是并列的三条存卷记录，不是三个待完成的步骤。只影响状态窗。 */
+#sheet[data-tm-layout=desktop] #modal.docketStatus .supportLead {
+  margin-block-end:0;padding-block-end:17px;border-block-end:1px solid #b9a894;
+}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .supportTimeline {display:block}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .statusRow {
+  grid-template-columns:minmax(133px,.36fr) minmax(0,1fr);column-gap:24px;row-gap:4px;
+  padding:15px 0;border:0;border-block-end:1px solid #b9a8946b;background:none;
+}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .statusRow h3 {
+  font:650 17px/1.5 var(--ed-serif);letter-spacing:.02em;
+}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .statusRow small {padding:0}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .statusRow p {
+  font:400 14px/1.65 var(--ed-sans);color:var(--ed-text);line-break:strict;
+}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .statusRow button {
+  margin-inline-start:-5px;min-height:36px;
+}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .actions .inkBtn {
+  border-color:transparent;background:none;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #modal.docketStatus .actions .inkBtn:hover {
+  background:var(--ed-hover);color:var(--ed-ink);
+}

@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=opening-paper-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=docket-ledger-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -2867,14 +2867,14 @@
     dialog('案卷状态','<div class="supportLead"><small class="supportKicker">'+E(origin())+' · '+E(summary())+
       '</small><h3>'+E(docketTitle())+'</h3>'+
       (docketTitle()!==titleOf(sc())?'<p>剧本名：'+E(titleOf(sc()))+'</p>':'')+'</div>'+
-      '<ol class="supportTimeline"><li class="statusRow"><h3><i>一</i> 本机案卷库</h3><small>'+E(byClock(item?.updatedAt,true))+
+      '<ul class="supportTimeline"><li class="statusRow"><h3>本机案卷库</h3><small>'+E(byClock(item?.updatedAt,true))+
       '</small><p>'+E(receipt)+(hasEdits?'。目前的编辑尚未入库。':'。')+
       (state.currentProjectId && state.documentOrigin ? ' 底稿：'+E(sourceKind())+
       (state.documentOrigin.kind==='official' && officialTitle(state.documentOrigin.key)?' · '+E(officialTitle(state.documentOrigin.key)):'')+'。':'')+'</p></li>'+
-      '<li class="statusRow"><h3><i>二</i> 自动恢复点</h3><small>'+E(auto.mode==='saved'?byClock(auto.at):'')+
+      '<li class="statusRow"><h3>自动恢复点</h3><small>'+E(auto.mode==='saved'?byClock(auto.at):'')+
       '</small><p>'+E(autoDetail)+' 这个入口只保留最近一份恢复点。</p></li>'+
-      '<li class="statusRow"><h3><i>三</i> 导出 JSON</h3><p>工具栏导出的是当前打开的正文，不一定等于库中的修订。导出不会新增或改写存卷。</p>'+
-      (canArchive()?btn('archive','下载库中的已存修订','out','archiveLink'):'')+'</li></ol>'+
+      '<li class="statusRow"><h3>导出 JSON</h3><p>工具栏导出的是当前打开的正文，不一定等于库中的修订。导出不会新增或改写存卷。</p>'+
+      (canArchive()?btn('archive','下载库中的已存修订','out','archiveLink'):'')+'</li></ul>'+
       (sideDraft() ? '<p class="issue">尚有待审稿、未发送的要求或临时材料；保存案卷不等于采纳这些内容。</p>' : '')+
       '<div class="actions">'+btn('switch','案卷库','book','inkBtn')+
       (state.currentProjectId && (hasEdits || saveProblem)?btn('reloadDocket','重开库中版本','back','inkBtn'):'')+

@@ -25,7 +25,7 @@ const [sid,prefix]=({tianqi:['sc-tianqi7-1627','天启'],tang:['sc-tang840-840',
   for(let i=0;i<450&&!entered;i++)await new Promise(resolve=>setTimeout(resolve,30));
   assert(entered);const g=c.GM;assert(g.running&&g.turn===1&&g.sid===sid);assert(!c.TM.Referee.Rehearsal.partition());
   const s=fs.readFileSync(path.join(web,'ui/adapter/letters.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,greetingWorld};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {nearbyGreetingBudget,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,greetingWorld};})()',c);
   const D=c.TM.NPC.DailyActivities,me=c.TM.Player.getCharacter(g);
   const contacts=L.nearbyGreetings(),first=contacts[0];
   const expected={tianqi:'王承恩',tang:'郭太皇太后',song:'康履'}[which];
@@ -41,11 +41,17 @@ const [sid,prefix]=({tianqi:['sc-tianqi7-1627','天启'],tang:['sc-tang840-840',
     assert(!D.knownIds(me,g).has(contact.id),'do not promote the contact to general knowledge');
     assert(!D.material(me,{kind:'character_public',characterId:contact.id},g),'no new material rights');
   }
-  const ticket=L.offerNearbyGreeting(contact);assert(ticket);assert(L.startNearbyGreeting(ticket));assert(!L.startNearbyGreeting(ticket));
+  const remaining=L.nearbyGreetingBudget().remaining;assert(remaining>0);
+  const ticket=L.offerNearbyGreeting(contact);assert(ticket?.text.includes(contact.name));
+  assert.equal(L.nearbyGreetingBudget().remaining,remaining);
+  assert(!D.plans(g).some(p=>p.actorId===me.id&&p.localActivity.kind==='greeting'));
+  assert(L.startNearbyGreeting(ticket));assert(!L.startNearbyGreeting(ticket));
+  assert.equal(L.nearbyGreetingBudget().reason,'starts');
   const sent=L.sentGreetings().filter(x=>x.name===contact.name);assert.equal(sent.length,1);
   console.log('SENT',JSON.stringify(sent[0]));
   const p=D.plans(g).filter(x=>x.actorId===me.id&&x.targetId===contact.id&&x.localActivity.kind==='greeting');
   assert.equal(p.length,1);console.log('PLAN',JSON.stringify({status:p[0].status,msg:p[0].messages.map(x=>[x.kind,x.status])}));
+  assert.equal(p[0].messages.find(m=>m.kind==='request').content,ticket.text);
   assert(sent[0].canReadAnswer);const letter=L.readGreetingAnswer(sent[0]);assert(letter);
   assert.equal(letter.from,contact.name);
   assert.equal(p[0].messages.filter(x=>x.kind==='response'&&x.status==='delivered').length,1);

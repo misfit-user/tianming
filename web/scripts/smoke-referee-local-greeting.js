@@ -13,7 +13,7 @@ function world(receive=true) {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetingBudget,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
   if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
@@ -145,6 +145,7 @@ for(const choice of ['warm','brief','reject']) {
     ()=>{sender.location='别处';return()=>sender.location='城内';},
     ()=>{sender._captured=true;return()=>delete sender._captured;},
     ()=>{sender.name='另称';return()=>sender.name='邻里友人';},
+    ()=>{me.mentorId=sender.id;return()=>delete me.mentorId;},
     ()=>{sender.private=true;return()=>delete sender.private;},
     ()=>{c.GM._endTurnBusy=true;return()=>delete c.GM._endTurnBusy;},
     ()=>{c.GM.turn++;return()=>c.GM.turn--;},
@@ -166,6 +167,8 @@ for(const choice of ['warm','brief','reject']) {
   assert.equal(plans.length,1);
   const p=plans[0],request=p.messages.find(m=>m.kind==='request'),response=p.messages.find(m=>m.kind==='response');
   assert.equal(p.status,'done','actual LocalAI chooses and delivers a response without a model');
+  assert.equal(ticket.text,request.content);
+  assert.equal(L.nearbyGreetingBudget().reason,'starts');
   assert.equal(request.status,'delivered');assert.equal(response.status,'delivered');
   assert.equal(response.fromId,sender.id);assert.equal(response.toId,me.id);
   assert.equal(L.letter(response.id).from,sender.name);
@@ -173,6 +176,21 @@ for(const choice of ['warm','brief','reject']) {
   c.GM=JSON.parse(JSON.stringify(c.GM));
   assert(!offer(),'round-trip cannot create another request within the original cooldown');
   assert.equal(c.apiAttempts.length,0);
+}
+{
+  const {c,D,L,me}=world(false);
+  assert.equal(L.nearbyGreetingBudget().remaining,D.config.dailyStarts);
+  me._travelTo='别处';assert.equal(L.nearbyGreetingBudget().reason,'location');
+  delete me._travelTo;
+  assert(D.migrate().ok);
+  for(let i=0;i<D.config.dailySteps;i++) assert(D.spend(me,false));
+  const spent=JSON.stringify(c.GM);
+  assert.equal(L.nearbyGreetingBudget().reason,'steps');
+  assert(!L.nearbyGreetings().length);assert.equal(JSON.stringify(c.GM),spent);
+  c.GM.busy=true;assert.equal(L.nearbyGreetingBudget().reason,'unavailable');
+  c.GM.busy=false;c.GM.turn++;
+  assert.equal(L.nearbyGreetingBudget().remaining,D.config.dailyStarts);
+  assert(L.nearbyGreetings().length);
 }
 // Restraint invalidates the new ordinary choice, not the original private paper.
 for(const restrain of [
@@ -498,10 +516,34 @@ async function screen(){
   refreshed.props.onclick();assert(!L.thread(other.name).length);assert(!nearbyTab());
   borrow=false;events.get('view:changed')();
   nearbyTab().props.onclick();const start=toOther();assert(start);
+  const btn=label=>nodes(root).find(n=>n.tag.startsWith('button.slip')&&n.children.includes(label));
+  const preview=()=>nodes(root).find(n=>n.tag==='p.lt-greeting-copy')?.children[0];
+  const before=JSON.stringify(c.GM);
   start.props.onclick();start.props.onclick();
+  assert.equal(L.thread(other.name).length,0,'choosing the recipient must not spend the day’s only start');
+  assert(preview()?.includes(other.name));assert(!preview().includes(L.draft(other.name)));
+  const abandoned=btn('确认递出');assert(abandoned);
+  btn('暂不递出').props.onclick();abandoned.props.onclick();
+  assert(!btn('确认递出'));assert.equal(JSON.stringify(c.GM),before);
+  toOther().props.onclick();
+  const expired=btn('确认递出');
+  events.get('game:advanced')();expired.props.onclick();
+  assert(!btn('确认递出'));assert.equal(JSON.stringify(c.GM),before);
+  toOther().props.onclick();
+  const borrowed=btn('确认递出');
+  borrow=true;events.get('view:changed')();borrowed.props.onclick();
+  borrow=false;events.get('view:changed')();borrowed.props.onclick();
+  assert(!L.thread(other.name).length);assert(!btn('确认递出'));
+  nearbyTab().props.onclick();toOther().props.onclick();
+  const displayed=preview(),send=btn('确认递出');
+  send.props.onclick();send.props.onclick();
+  const sent=c.TM.NPC.DailyActivities.plans().filter(p=>p.actorId===me.id&&p.targetId===other.id);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].messages.find(m=>m.kind==='request').content,displayed);
+  assert.equal(c.TM.NPC.DailyActivities.budget(me).starts,1);
+  assert(nodes(root).some(n=>n.children.some(x=>typeof x==='string'&&x.includes('今日发起日常往来的次数已用完'))));
   assert.equal(L.thread(other.name).length,1,'original local reply arrived in the actual letter screen');
   assert(nodes(root).some(n=>n.tag==='span.ex'&&n.children.some(x=>String(x).includes('已收到回书'))),'history reports only the native delivered reply');
-  const btn=label=>nodes(root).find(n=>n.tag==='button.slip'&&n.children.includes(label));
   const oldRead=btn('展原回书'),answer=L.thread(other.name)[0];
   assert(oldRead&&answer.unread);
   events.get('game:advanced')();
@@ -516,6 +558,7 @@ async function screen(){
   c.GM.turn++;
   events.get('game:advanced')();
   nodes(root).find(n=>n.tag==='button.lt-li.bare'&&nodes(n).some(x=>x.tag==='b'&&x.children.includes(third.name))).props.onclick();
+  btn('确认递出').props.onclick();
   btn('撤回未达递问').props.onclick();
   const oldConfirm=btn('确认撤回');btn('不撤回').props.onclick();
   oldConfirm.props.onclick();

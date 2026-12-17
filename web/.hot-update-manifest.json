@@ -5711,8 +5711,8 @@
     },
     {
       "path": "tm-npc-daily-activities.js",
-      "sha256": "b7299bd859453599936a540f5a46dd174517fa02298dc06a390924dfa20e8cb2",
-      "size": 88457
+      "sha256": "273b1cf33e1b903c6fabe3aac4492d5a1f8d2302ab5f4eaa958f98acd68a347b",
+      "size": 88629
     },
     {
       "path": "tm-npc-daily-ui.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "a0a5023239c2ee4a33da1948f5ff13c09004d261744b7610e27cba7f2a867197",
+      "sha256": "20d426e3a8acd4a653a2c058ebdf4f6a12cc211ba856c29b7d2549b97724c5ca",
       "size": 180100
     },
     {
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "09d735a7216917dc37f87a1382a9fc04cce330fc1a6238ac2fedb15a9efd8d38",
-      "size": 61923
+      "sha256": "91a91f1fcf0c5e736113ca7e8fdd50e9db4a011d8807b9b5244310bcf1731af6",
+      "size": 62753
     },
     {
       "path": "ui/adapter/mizhao.js",
@@ -7391,13 +7391,13 @@
     },
     {
       "path": "ui/screens/letters.css",
-      "sha256": "64a040f3db964ea8b3ae51416d1a4106cf2bc6dea748ac34e6b4c4d2c4b4aa38",
-      "size": 20194
+      "sha256": "b5ee62bdd16f86cfcc4f61fad8b629465adc87ddf96757d7ab068bbfb910e091",
+      "size": 20596
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "6e721e8ecfe010c10b2f9e65d1f3aaf098eeffe113ffd29a4a9c6c3e2d0674bc",
-      "size": 39169
+      "sha256": "2db6890f8c082c290b4de2410d6b9cfd3cd105d18a41c739b3b313fc1b8a8a1f",
+      "size": 40562
     },
     {
       "path": "ui/screens/loading.js",

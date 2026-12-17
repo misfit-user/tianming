@@ -438,9 +438,22 @@ function greetingLocationVisible(c) {
   return !['locationHidden','hiddenLocation','_locationHidden','privateLocation','locationPrivate','_locationPrivate'].some(k=>c[k]) &&
     ['locationVisibility','locationAudience'].every(k=>c[k]==null || c[k]==='' || stableGreetingKey(c[k])==='public');
 }
+// Read the ordinary shared day budget without initializing an action ledger.
+// A blocked or absent seat must not expose anyone else's remaining starts.
+function greetingBudget(s) {
+  if (!s) return {reason:'unavailable'};
+  const {g,d,me}=s,b=d.budget(me,g);
+  if (!Number.isSafeInteger(b.starts) || b.starts<0 || !Number.isSafeInteger(b.steps) || b.steps<0)
+    return {reason:'unavailable'};
+  if (b.starts>=d.config.dailyStarts) return {reason:'starts'};
+  if (b.steps>=d.config.dailySteps) return {reason:'steps'};
+  if (!d.exactLocation(me,g)) return {reason:'location'};
+  return {remaining:Math.min(d.config.dailyStarts-b.starts,d.config.dailySteps-b.steps)};
+}
+export function nearbyGreetingBudget() { return greetingBudget(greetingWorld()); }
 function greetingTargets(s) {
-  const {g,d,me}=s,b=d.budget(me,g),here=d.exactLocation(me,g);
-  if (!here || b.starts>=d.config.dailyStarts || b.steps>=d.config.dailySteps) return [];
+  if (greetingBudget(s).reason) return [];
+  const {g,d,me}=s,here=d.exactLocation(me,g);
   const known=d.knownIds(me,g),idCount=new Map(),nameCount=new Map(),previous=d.readState(g)?.cooldowns;
   d.openingGreetingIds?.(me,g).forEach(id=>known.add(id));
   const active=new Set(d.plans(g).filter(p=>p.actorId===me.id && p.localActivity.kind==='greeting' && !d.terminal(p)).map(p=>p.targetId));
@@ -469,7 +482,9 @@ export function offerNearbyGreeting(displayed) {
   const s=greetingWorld();
   const found=s && greetingTargets(s).find(({target})=>target.id===displayed?.id && target.name===displayed.name);
   if (!found) return null;
-  const token=Object.freeze({});
+  const text=s.d.greetingText?.(s.me,found.target);
+  if (!text) return null;
+  const token=Object.freeze({text});
   greetingStarts.set(token,{...s,...found,name:found.target.name});
   return token;
 }
@@ -479,7 +494,7 @@ export function startNearbyGreeting(token) {
   const now=before && greetingWorld();
   if (!now || Object.keys(now).some(k=>before[k]!==now[k])) return false;
   const found=greetingTargets(now).find(({target,here})=>target===before.target && target.name===before.name && here===before.here);
-  if (!found) return false;
+  if (!found || now.d.greetingText?.(now.me,found.target)!==token.text) return false;
   const key=now.d.ticket(now.me,{activityKind:'greeting',targetId:found.target.id});
   if (!key) return false;
   const receipt=now.d.submitHuman(key);

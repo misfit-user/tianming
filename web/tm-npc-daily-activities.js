@@ -487,12 +487,14 @@
     p.status = status; p.nextActorId = key || ''; p.nextTurn = game().turn;
     if (key) p.knowledge[key] = Object.assign({}, p.knowledge[key] || {}, { stage: status, termsVersion: p.localActivity.termsVersion });
   }
+  // Read the very same fixed text for the preview and the eventual request.
+  function greetingText(actor, target) {
+    var relation = relationKind(actor, target);
+    if (contactFor(actor, target)) return target.name + '：承此前引见，依约通书问候。近来可安？得便时答复即可。';
+    return target.name + (relation === 'teacher' ? '：谨候起居，日后得便愿再请教。不必为此耽搁事务。' : relation === 'family' ? '：谨问起居，得便时告我安否。' : '：近来可安？得便时赐复即可。');
+  }
   function requestText(kind, actor, target, third, task) {
-    if (kind === 'greeting') {
-      var relation = relationKind(actor, target);
-      if (contactFor(actor, target)) return target.name + '：承此前引见，依约通书问候。近来可安？得便时答复即可。';
-      return target.name + (relation === 'teacher' ? '：谨候起居，日后得便愿再请教。不必为此耽搁事务。' : relation === 'family' ? '：谨问起居，得便时告我安否。' : '：近来可安？得便时赐复即可。');
-    }
+    if (kind === 'greeting') return greetingText(actor, target);
     if (kind === 'introduction') return '想请你代向' + third.name + '询问，是否愿意与我通书。尚请先征得本人意愿。';
     if (kind === 'consultation') {
       var topic = topicInfo(task && task.topicId);
@@ -1063,7 +1065,7 @@
     material: material, materialOptions: materialOptions, selectMaterial: selectMaterial, relationshipIds: relationshipIds, exactLocation: exactLocation, canDeliver: canDeliver,
     topicInfo: topicInfo, consultationHistory: consultationHistory, consultationOpportunities: consultationOpportunities, consultationBasis: consultationBasis,
     person: person, spend: spend, relationshipRefs: relationshipRefs, commit: commit, submitNPC: submitNPC, afterVerifiedCommit: afterVerifiedCommit, verifyEvidence: verifyEvidence, needsAdvance: needsAdvance, advanceWithin: advanceWithin,
-    view: view, ticket: ticket, submitHuman: submitHuman, withIndex: withIndex, revokeTickets: function () { tickets.clear(); } };
+    greetingText: greetingText, view: view, ticket: ticket, submitHuman: submitHuman, withIndex: withIndex, revokeTickets: function () { tickets.clear(); } };
   TM.NPC.DailyActivities = api;
   if (root.NpcBehaviorRegistry) root.NpcBehaviorRegistry.register('ordinary_interaction', commit);
 })(typeof window !== 'undefined' ? window : globalThis);

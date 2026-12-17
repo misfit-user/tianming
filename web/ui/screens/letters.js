@@ -1,5 +1,5 @@
 // 书：书札往来（元首一档即鸿雁传书）。镜头俯到案上摊开的一张花笺，字层以单应变换贴在笺面，竖写、朱丝栏随字。
-// 左列分四页：来函（新到、待复；以信为准，写信人回了京、故去了也读得到）、在途（告急在上）、名册（按上级区划、外方按势力分组，可检索、可群发）、截获。
+// 左列分五页：来函（新到、待复；以信为准，写信人回了京、故去了也读得到）、在途（告急在上）、名册（按上级区划、外方按势力分组，可检索、可群发）、近处通问、截获。
 // 有新信时一打开就把最要紧的一封摊到笺上，读完按「下一封」往下走，不必一个一个人去找。
 // 右列是此人的往来书札，点一封摊到笺上读。案底：拟书时是文书种类、缓急、封缄、递送与「遣使」，读信时是这封信上能做的事。
 // 自己写的用行书，来函、回书用楷书。名目取身份档 letters。拟稿按收信人随写随存本机（adapter/letters.js）。
@@ -172,16 +172,44 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       return h('div.lt-li.bare',h('span.who',h('b',v.name)),
         h('span.ex',`第${num(v.turn)}回合　${stages[v.status]}`),actions);
     }
-    replaceChildren(list, h('p.lt-none','只向同地可核的已知人物递固定问候，不动书札草稿，不用模型。'),
-      contacts.length ? contacts.map(c=>h('button.lt-li.bare',{type:'button',onclick:()=>{
-        if (!valid()) return;
+    const budget=valid() && L.nearbyGreetingBudget?.();
+    const reason={
+      starts:'今日发起日常往来的次数已用完。待游戏日期推进后再看。',
+      steps:'今日的日常行动次数已用完。待游戏日期推进后再看。',
+      location:'眼下无法确认你的所在。到达后再试。',
+      unavailable:'眼下不能发起通问。'
+    }[budget?.reason];
+    let currentPreview=null;
+    function contactRow(c) {
+      const pane=h('div.lt-greeting-preview');
+      const select=h('button.lt-li.bare',{type:'button',onclick:()=>{
+        if (!valid() || !list.contains(select)) return;
+        if (currentPreview) replaceChildren(currentPreview);
         const ticket=L.offerNearbyGreeting(c);
-        const ok=ticket && L.startNearbyGreeting(ticket);
-        if (!valid()) return;
-        toast(ok?'通问已提出，送达和答复照原往来。':'眼下不能再递此问候，请重新核对。');
-        refreshAll();
-      }},h('span.who',h('b',c.name)),h('span.ex','递一声问候')))
-      : h('p.lt-none','眼下无可通问之人。'),
+        if (!ticket) { renderLeft();return; }
+        currentPreview=pane;
+        const cancel=h('button.slip',{type:'button',onclick:()=>{
+          if (!valid() || !pane.contains(cancel)) return;
+          replaceChildren(pane);
+          select.focus();
+        }},'暂不递出');
+        const send=h('button.slip.go',{type:'button',onclick:()=>{
+          if (!valid() || !pane.contains(send)) return;
+          const ok=L.startNearbyGreeting(ticket);
+          if (!valid()) return;
+          toast(ok?'通问已提出，送达和答复照原往来。':'情形已变，未递出。请重新核对。');
+          refreshAll();
+        }},'确认递出');
+        replaceChildren(pane,h('p.lt-greeting-copy',ticket.text),
+          h('small','确认后用去一次日常发起机会，不动书札草稿。'),h('div.lt-bar',cancel,send));
+        pane.scrollIntoView({block:'nearest'});
+      }},h('span.who',h('b',c.name)),h('span.ex','先看问候'));
+      return h('section',select,pane);
+    }
+    replaceChildren(list, h('p.lt-none',reason || (contacts.length
+      ? `今日还可发起${num(budget.remaining)}次日常往来。选人先看问候，不用模型。`
+      : '眼下无可通问之人。只向同地可核的已知人物递问。')),
+      contacts.map(contactRow),
       history.length ? section('本人近来递问',null,history.map(historyRow)) : null);
   }
   // 一封信一行：像、谁、什么信、标记；第二行是信首几句或还要几日

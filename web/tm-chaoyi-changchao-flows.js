@@ -280,39 +280,47 @@ function _cc3_persistCourtRecord() {
     _secret: false,
     _v3: true
   };
-  // 给本轮唯一公开准奏留后续核查号。普通路径仍须单项；隔离预演可核完多项中唯一的真批准。
-  // 此处取玩家原动作，不把模型填的采纳字样当凭据；不补旧案。
+  // 此处取玩家原动作，不把模型填的采纳字样当凭据。普通路径仍须单项；隔离逐件按原事项号核证。
   const completedAgenda = state.currentIdx === AGENDA.length;
-  let approvedIndex = decisionsFull.length === 1 ? 0 : -1;
-  if (!isPostTurn && adopted.length === 1 && approvedIndex < 0 && completedAgenda &&
+  let sealed = decisionsFull.length === 1 ? [{index:0}] : [];
+  if (!isPostTurn && adopted.length && !sealed.length && completedAgenda &&
       state.decisions.length === AGENDA.length && typeof TM !== 'undefined') {
-    try { approvedIndex = TM.Referee?.CourtStall?.soleCompletedApproval?.(GM, state.decisions) ?? -1; }
+    try { sealed = TM.Referee?.CourtStall?.completedApprovals?.(GM, state.decisions) ?? []; }
     catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-mixed-approval'); }
   }
-  if (!isPostTurn && !record.dismissed && approvedIndex >= 0 && adopted.length === 1) {
-    const d = state.decisions[approvedIndex], item = d.item || {};
-    const body = item.detail || item.content;
-    let fullApproval = false;
-    if (completedAgenda && typeof TM !== 'undefined') {
-      try { fullApproval = TM.Referee?.CourtStall?.preserveApprovedText?.(GM, d, body) === true; }
-      catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-full-approved-text'); }
-    }
-    if (d.action === 'approve' && !d.extra && !item.secret && !item._secret && !item.hidden &&
-        !item.private && !item._private && !item._hidden && !item.confidential && !item.isSecret && !item.isPrivate &&
+  if (!isPostTurn && !record.dismissed && sealed.length && sealed.length === adopted.length) {
+    const originals = sealed.map(({index}) => {
+      const d = state.decisions[index], item = d.item || {}, body = item.detail || item.content;
+      let fullApproval = false;
+      if (completedAgenda && typeof TM !== 'undefined') {
+        try { fullApproval = TM.Referee?.CourtStall?.preserveApprovedText?.(GM, d, body) === true; }
+        catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-full-approved-text'); }
+      }
+      return d.action === 'approve' && !d.extra && !item.secret && !item._secret && !item.private &&
+        !item._private && !item.hidden && !item._hidden && !item.confidential && !item.isSecret && !item.isPrivate &&
         !item.isHidden && item.public !== false && (!item.visibility || item.visibility === 'public') &&
         typeof body === 'string' && body.trim() && (body.length <= 100 || fullApproval) && item.presenter &&
-        state.attendees.indexOf(item.presenter) >= 0) {
-      // 普通常朝仍按原来的记录宽度；隔离原准奏只有与真实承旨记录逐字互证时才保完整原文。
-      if (fullApproval) adopted[0].content = item.title + '：' + body;
+        state.attendees.indexOf(item.presenter) >= 0
+          ? (fullApproval ? item.title + '：' + body : true) : false;
+    });
+    if (originals.every(Boolean)) {
+      // 旧册仍按原宽度。只有逐字互证的本件留全句、多件才附同场下独立原事号。
       record.id = 'cc3_' + turn + '_' + Date.now();
-      decisionsFull[approvedIndex].source_court_id = record.id;
-      decisionsFull[approvedIndex].approved = true;
+      sealed.forEach(function(mark,i){
+        if (typeof originals[i] === 'string') adopted[i].content = originals[i];
+        const entry = decisionsFull[mark.index];
+        entry.source_court_id = record.id;
+        entry.approved = true;
+        if (mark.item) entry.source_court_item_id = mark.item;
+      });
     }
   }
   GM._courtRecords.push(record);
   if (GM._courtRecords.length > 8) GM._courtRecords.shift();
   if (record.id && completedAgenda && typeof TM !== 'undefined') {
-    try { TM.Referee?.CourtStall?.noteClosedApproval?.(GM, record, state.decisions[approvedIndex]); }
+    try {
+      for (const mark of sealed) TM.Referee?.CourtStall?.noteClosedApproval?.(GM, record, state.decisions[mark.index]);
+    }
     catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-court-close'); }
   }
   // 计入 _lastChangchaoDecisions（含 extra·让 endturn 读到玩家改批/口诏）

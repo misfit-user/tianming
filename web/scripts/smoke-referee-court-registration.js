@@ -8,7 +8,7 @@ const copy=x=>JSON.parse(JSON.stringify(x)),rows=g=>g._courtResolutions||[];
 const title='核对乡仓',body='复核乡仓原册，转承办回奏',secret='私册哨兵';
 function court(w){
  const {c}=w;
- for(const file of ['tm-tax-policy.js','tm-imperial-orders.js','tm-edict-parser.js','tm-chaoyi.js','tm-chaoyi-changchao.js','tm-chaoyi-changchao-flows.js','tm-referee-write-public-ledger.js'])c.load(file);
+ for(const file of ['tm-tax-policy.js','tm-imperial-orders.js','tm-edict-parser.js','tm-chaoyi.js','tm-chaoyi-changchao-adapter.js','tm-chaoyi-changchao.js','tm-chaoyi-changchao-flows.js','tm-referee-write-public-ledger.js'])c.load(file);
  Object.assign(c,{delay:async()=>{},addBubble(){},holdActions(){},runActionReactions:async()=>{},updateProgress(){},runNextItem:async()=>{},CY:{open:true}});
  if(!c.document.querySelectorAll)c.document.querySelectorAll=()=>[];
  const [state,agenda]=vm.runInContext('[state,AGENDA]',c);
@@ -311,7 +311,131 @@ async function multiCourt(mode='good'){
  }
  assert.equal(w.online(),0);
 }
+
+async function splitOfficial(mode='good'){
+ const w=await enter({partial:'court-split-official'}),{game,B,db,c,R}=w,native=court(w);
+ const dir=path.resolve(__dirname,'../../scenarios');
+ const original=JSON.parse(fs.readFileSync(path.join(dir,fs.readdirSync(dir).find(x=>x.startsWith('晚唐')&&x.endsWith('（官方）.json'))),'utf8'));
+ const executed=mode==='executed-sibling';
+ const refs=['tang21-issue-spring-exam',executed?'tang21-issue-jianghan':'tang21-issue-religious-land',
+  'tang21-issue-south-sea',executed?'tang21-issue-religious-land':'tang21-issue-jianghan'];
+ assert.equal(original.id,game.sid);
+ game.currentIssues=refs.map(id=>original.currentIssues.find(row=>row.id===id));
+ assert(game.currentIssues.every(Boolean),'four unmodified same-book official opening originals exist');
+ const chars=vm.runInContext('CHARS',c);
+ Object.assign(chars,{'甲代表':{dept:'贡举'},'联络人':{dept:game.currentIssues[1].category}});
+ const agenda=Array.from(await c._cc3_buildAgendaFromGM());
+ assert.equal(agenda.length,4,'the actual no-model agenda generator should see the four unmodified sources');
+ const [first,second]=refs.slice(0,2).map(id=>agenda.find(row=>row._sourceRef===id));
+ assert(first&&second&&first.title!==second.title&&first.detail!==second.detail&&first.presenter!==second.presenter);
+ assert([first,second].every(row=>row._source==='御案时政'&&row.detail.length>100&&row.detail.length<=128));
+ c.P.conf.courtResolutionMaxAge=2;
+ c.Math.random=()=>0.5;
+ native.prepare();
+ native.state.attendees.push('联络人');
+ native.agenda.splice(0,native.agenda.length,...agenda);
+ if(mode==='normal')R.Rehearsal.retire();
+ if(mode==='same-origin')second._sourceRef=first._sourceRef;
+ if(mode==='duplicate-original')game.currentIssues.push({...game.currentIssues[1]});
+ if(mode==='private-source')game.currentIssues[1].private=true;
+ for(const row of agenda){
+  if(row===first||row===second)await c.doAction('approve');
+  else await c.onAnnounceChoice(row._sourceRef===refs[2]?'skip':'hold');
+ }
+ assert.equal(native.state.currentIdx,agenda.length);
+ const trackers=[first,second].map(row=>game._edictTracker.find(t=>t.content===row.title+'：'+row.detail&&t.assignee===row.presenter));
+ assert.equal(trackers.length,2);
+ assert(trackers[0]?.status==='pending'&&trackers[0]._policyApplied===false);
+ assert.equal(trackers[1]?.status,executed?'executed':'pending',JSON.stringify(game._edictTracker));
+ assert.equal(trackers[1]._policyApplied,executed);
+ assert.notEqual(trackers[0].id,trackers[1].id,'each approval has its own native order receipt');
+ c._cc3_close();
+ const source=game._courtRecords.at(-1);
+ assert.equal(source.decisions.filter(d=>d.action==='approve').length,2);
+ assert.equal(source.adopted.length,2);
+ if(['normal','same-origin','duplicate-original','private-source','executed-sibling'].includes(mode)){
+  assert.equal(source.id,undefined,'two unchecked or overlapping entries do not receive an official follow-up link');
+  if(mode==='normal'){
+   for(const row of [first,second])assert(source.adopted.some(a=>a.content===row.title+'：'+row.detail.slice(0,100)));
+   assert.equal(w.online(),0);return;
+  }
+  judgment(w,0,'');
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  for(const g of [game,(await db.api.load('autosave')).gameState.GM,(await db.api.load('slot_0')).gameState.GM]){
+   assert.equal(rows(g).length,0,mode);
+   if(executed)assert.equal(g._edictTracker.find(t=>t.id===trackers[1].id).status,'executed','the native already executed approval is not undone or re-opened');
+  }
+  assert.equal(w.online(),0);return;
+ }
+ assert.match(source.id,/^cc3_1_\d+$/,'two independent public original approvals can be registered from one closed meeting');
+ for(const row of [first,second]){
+  assert(source.adopted.some(a=>a.content===row.title+'：'+row.detail));
+  const entry=source.decisions.find(x=>x.title===row.title);
+  assert.equal(entry.source_court_id,source.id);
+  assert.equal(entry.source_court_item_id,row._sourceRef);
+ }
+ if(mode==='same-closed-id')source.decisions.find(x=>x.title===second.title).source_court_item_id=first._sourceRef;
+ if(mode==='source-replaced')game.currentIssues[1]={...game.currentIssues[1],description:'同号更换的材料不另准奏'};
+ const results=[],seen=new Set();
+ let queue=[],serial=0;
+ const expected=mode==='same-closed-id'?[]:mode==='source-replaced'?[first]:[first,second];
+ w.hook((conv,opt)=>{
+  if(opt.id==='referee-chronicle'){
+   assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[]);
+   return {ok:true,text:'{"order":[],"style":"annal"}',stop:'end_turn',assistant:{role:'assistant',text:'{"order":[],"style":"annal"}',toolCalls:[]}};
+  }
+  if(conv.messages.length===1){
+   const items=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「([^\n]+?)」〔/gm),m=>m[1]);
+   const own=items.filter(key=>key.includes('/court-followup/'));
+   assert.equal(own.length,game.turn===2?expected.length:0,'same court ID does not merge the independent case keys or append a false case');
+   assert.equal(new Set(own).size,own.length);
+   assert(!conv.tools.some(t=>t.name==='courtStall'));
+   queue=own.flatMap(matter=>[['inspectMatter',{matter}],['deferMatter',{matter,reason:'原准奏待跟进'}]]).concat(
+    items.filter(id=>id.includes('/facet/')).map(matter=>['closeMatter',{matter,account:'本期无事，因未见可核的新实账'}]));
+  }else if(conv.messages.at(-1).role==='tool'){
+   const result=conv.messages.at(-1).results[0];assert(!result.isError,result.content);
+   if(result.name==='inspectMatter'){
+    assert.match(result.content,/原常朝已准奏.*待跟进.*不作已执行/);
+    const id=result.content.match(/cr_1_\d+/)?.[0];assert(id);assert(!seen.has(id));seen.add(id);results.push(id);
+    for(const row of agenda){
+     assert(!result.content.includes(row.title));assert(!result.content.includes(row.detail));assert(!result.content.includes(row._sourceRef));
+    }
+   }
+  }
+  const next=queue.shift(),toolCalls=next?[{name:next[0],input:next[1],id:'split-court-'+(++serial)}]:[];
+  return {ok:true,text:'',stop:next?'tool_use':'end_turn',assistant:{role:'assistant',text:next?'':'依可核实账户收束。',toolCalls}};
+ });
+ if(mode==='aborted'){
+  const ledger=[...w.worldBooks.backings.values()][0];ledger.options.holdWrites=true;
+  const waiting=()=>ledger.transactions.find(x=>x.mode==='readwrite'&&!x.aborted&&!x.finished);
+  const promise=B.run(B.request().ticket);
+  await tick();assert(waiting());waiting().complete();await tick();assert(waiting());
+  assert.equal(rows(game).length,2);waiting().abort();await tick();
+  assert.equal((await promise).state,'rolled-back',w.errors.join('\n'));
+  assert.equal(game.turn,1);assert.equal(rows(game).length,0);assert.equal(game._courtRecords[0].id,source.id);
+  for(const slot of ['autosave','slot_0'])assert.equal(await db.api.load(slot),null);
+  assert.equal(w.online(),0);return;
+ }
+ for(const n of [2,3,4]){
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  for(const g of [game,(await db.api.load('autosave')).gameState.GM,(await db.api.load('slot_0')).gameState.GM]){
+   assert.equal(g.turn,n);assert.equal(c.TM.SimTime.now(g),30*(n-1));
+   assert.equal(rows(g).length,expected.length);
+   for(const item of expected){
+    const row=rows(g).find(x=>x.sourceCourtItemId===item._sourceRef);assert(row);
+    assert.equal(row.sourceCourtId,source.id);assert.equal(row.title,undefined);assert.equal(row.topic,item.title);
+    assert.equal(row.decision,item.detail);assert.equal(row.status,n===4?'lapsed':'pending');
+   }
+   for(const item of agenda)assert(!JSON.stringify(g.shijiHistory).includes(item.title));
+   assert.equal(g._publicTreasuryTransfers?.length||0,0);
+  }
+  for(const row of rows(game))assert(R.CourtStall.view(row.id).error,'ordinary case writing is not expanded');
+ }
+ assert.deepEqual(results.sort(),Array.from(rows(game),r=>r.id).sort(),'two case keys each read exactly one distinct source');
+ assert.equal(w.online(),0);
+}
 if(require.main===module)(async()=>{
+ if(process.argv.includes('--split-only')){await splitOfficial();console.log('PASS distinct original approvals under one native scene');return;}
  await positive();
  await positive({linked:true});
  await positive({abort:true});
@@ -323,4 +447,6 @@ if(require.main===module)(async()=>{
  console.log('PASS canonical write abort, incomplete/private meetings, fabricated or changed sources and duplicates do not publish a new entry');
  for(const mode of ['good','same-title','two-same','two-different','private-only','incomplete','altered','aborted','normal'])await multiCourt(mode);
  console.log('PASS complete mixed court follows the sole genuine visible approval; ordinary rounds, ambiguous, private, rejected and retained decisions are unchanged');
+ for(const mode of ['good','normal','same-origin','duplicate-original','private-source','executed-sibling','same-closed-id','source-replaced','aborted'])await splitOfficial(mode);
+ console.log('PASS two distinct genuine public originals each retain exactly one status-only follow-up under the same closed scene');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

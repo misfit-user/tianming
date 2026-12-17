@@ -119,15 +119,20 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     await cov.painted;
     const off = game.once('game:opening', (o) => { cov.done(); showOpening(o, (v) => { cov = v; }); });
     try {
-      await game.newGame(sid, { gameMode, rehearsal });
+      const result = await game.newGame(sid, { gameMode, rehearsal });
+      if (result?.cancelled) {
+        await cov.done();
+        busy = false;
+        el.classList.add('on');
+        return;
+      }
       await enterDesk(cov);
     } catch (err) {
-      off();
       cov.done();
       busy = false;
       el.classList.add('on');
       juan({ title: '未能開卷', width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, plainError(String(err && err.message || err))) });
-    }
+    } finally { off(); }
   }
 
   // onVeil：落座那一下换上新的墨幕，交回开局流程在进书房前撤

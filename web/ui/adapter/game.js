@@ -116,12 +116,15 @@ function scenarios() {
 }
 
 // 等某个事件，或超时、或内核报错（toast）时失败
-function until(event, { timeoutMs = 120000, failOn = null } = {}) {
+function until(event, { timeoutMs = 120000, failOn = null, cancelStartEpoch = null } = {}) {
   return new Promise((resolve, reject) => {
     const offs = [];
     const done = (fn, v) => { offs.forEach((off) => off()); fn(v); };
     offs.push(bus.on(event, (p) => done(resolve, p)));
     if (failOn) offs.push(bus.on('kernel:toast', (t) => { if (failOn.test(t.text)) done(reject, new Error(t.text)); }));
+    if (cancelStartEpoch != null) offs.push(bus.on('game:native-start-cancelled', ({ epoch }) => {
+      if (epoch === cancelStartEpoch && w._tmStartRequestEpoch === epoch) done(resolve, { cancelled: true });
+    }));
     const timer = setTimeout(() => done(reject, new Error(`等 ${event} 超时`)), timeoutMs);
     offs.push(() => clearTimeout(timer));
   });
@@ -135,21 +138,27 @@ async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', ref
   const rehearsalLease = rehearsal ? await rehearse()?.begin(sid) : null;
   if (rehearsal && !rehearsalLease) throw new Error('未获得隔离的官方离线预演资格。');
   if (!rehearsal) rehearse()?.retire();
-  if (difficulty !== undefined) w._pendingDifficulty = difficulty;
-  w._pendingUseMap = useMap;
-  w._pendingMapModeSid = sid;
-  w._pendingMapModeAt = Date.now();
+  const sc = typeof w.findScenarioById === 'function' ? w.findScenarioById(sid) : null;
+  const nativeChoice = sc?.nativeStart && !rehearsal;
+  if (!nativeChoice) { // The native picker owns its pending candidate and does not consume legacy boot hints.
+    if (difficulty !== undefined) w._pendingDifficulty = difficulty;
+    w._pendingUseMap = useMap;
+    w._pendingMapModeSid = sid;
+    w._pendingMapModeAt = Date.now();
+  }
   w.P.conf = w.P.conf || {};
   w.P.conf.gameMode = gameMode;
   w.P.conf.refText = gameMode === 'strict_hist' ? refText : '';
-  const sc = typeof w.findScenarioById === 'function' ? w.findScenarioById(sid) : null;
   const d = new Date();
   const pad = (n) => (n < 10 ? '0' + n : n);
   const name = (rehearsal ? '离线裁判预演·'+sid : saveName) || `${(sc && sc.name) || '新纪元'}·${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
-  if (w.GM) w.GM.saveName = name;
-  w._pendingSaveName = name;
+  if (!nativeChoice) {
+    if (w.GM) w.GM.saveName = name;
+    w._pendingSaveName = name;
+  }
   if (rehearsal && !rehearse()?.expect(rehearsalLease)) throw new Error('预演开卷资格已失效。');
-  const entered = until('game:entered', { timeoutMs: 600000, failOn: /未找到|剧本错误|剧本加载失败|剧本校验失败|已取消/ });
+  const entered = until('game:entered', { timeoutMs: 600000, failOn: /未找到|剧本错误|剧本加载失败|剧本校验失败|已取消/,
+    cancelStartEpoch: rehearsal ? null : Number(w._tmStartRequestEpoch || 0) + 1 });
   try {
     await w.startGame(sid);
     const result = await entered;

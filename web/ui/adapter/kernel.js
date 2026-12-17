@@ -123,12 +123,15 @@ function installFeedback() {
 // 生命周期与世界事件转到总线
 function installLifecycle() {
   const hooks = w.GameHooks;
+  const nativeCancelled = (epoch) => bus.emit('game:native-start-cancelled', { epoch });
   if (hooks && typeof hooks.on === 'function') {
     hooks.on('startGame:after', (sid) => bus.emit('game:started', { sid }));
     hooks.on('enterGame:after', () => bus.emit('game:entered', {}));
+    hooks.on('nativeStart:cancelled', nativeCancelled);
   } else if (hooks && typeof hooks.register === 'function') {
     hooks.register('startGame:after', (sid) => bus.emit('game:started', { sid }));
     hooks.register('enterGame:after', () => bus.emit('game:entered', {}));
+    hooks.register('nativeStart:cancelled', nativeCancelled);
   }
   const progress = w.TM && w.TM.Endturn && w.TM.Endturn.Progress;
   if (progress && typeof progress.on === 'function') {

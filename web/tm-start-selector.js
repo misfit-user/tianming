@@ -32,8 +32,13 @@
     job.abort.abort();
     if (job.source) tm().StartCompiler.cancel(job.source);
     if (job.overlay) job.overlay.remove();
-    if (restore !== false && typeof root._tmStartRestoreSelectionAfterFailure === 'function')
-      root._tmStartRestoreSelectionAfterFailure(job.epoch);
+    if (restore !== false) {
+      if (typeof root._tmStartRestoreSelectionAfterFailure === 'function')
+        root._tmStartRestoreSelectionAfterFailure(job.epoch);
+      // The old scenario pane may be hidden under NewUI. Hand the original
+      // cancellation to the waiting title, tagged to this opening only.
+      if (typeof root.GameHooks?.run === 'function') root.GameHooks.run('nativeStart:cancelled', job.epoch);
+    }
     return true;
   }
   function installStyle() {

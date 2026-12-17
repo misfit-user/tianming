@@ -2648,3 +2648,29 @@
 #sheet[data-tm-layout=desktop] #work .evSpread .evMargin {
   border-width:1px;
 }
+
+/* 以中间事件稿宽为准，不要求收起国师；窄稿先读全题名，原操作留在抬头内。 */
+#sheet[data-tm-layout=desktop] #work:has(.evPage) {
+  container:evHeadline / inline-size;
+}
+@container evHeadline (max-width:455px) {
+  #sheet[data-tm-layout=desktop] #work .evHero.hero {
+    display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:5px;
+    padding-block:8px 6px;
+  }
+  #sheet[data-tm-layout=desktop] #work .evHero .heroTxt {max-inline-size:none}
+  #sheet[data-tm-layout=desktop] #work .evHero .heroHead h2 {
+    white-space:normal;overflow-wrap:anywhere;line-break:strict;
+    font-size:clamp(23px,6.25cqi,29px);line-height:1.22;margin:3px 0 5px;
+  }
+  #sheet[data-tm-layout=desktop] #work .evHero .evMeta {gap:4px 11px}
+  #sheet[data-tm-layout=desktop] #work .evHero .inkEventActions {
+    justify-content:flex-start;flex-wrap:wrap;gap:2px 10px;
+  }
+  #sheet[data-tm-layout=desktop] #work .evHero .inkEventActions button {
+    min-height:28px;padding:2px 0;margin:0;border-color:transparent;box-shadow:none;background:none;
+  }
+  #sheet[data-tm-layout=desktop] #work .evHero .inkEventActions button:hover {
+    color:var(--ev-sign);text-decoration:underline;text-underline-offset:3px;
+  }
+}

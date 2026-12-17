@@ -948,8 +948,28 @@ async function openingCraftAndEdict(){
  await screen.close();assert.equal(w.online(),0);
  console.log('PASS original opening: published decree never consumes craft draft; explicit craft only clears itself; both one-time receipts survive one committed turn.');
 }
+function titleArchiveReader(w){
+ const {c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
+ // Use the actual return-to-title handler, with only menu surfaces standing in.
+ c.document.querySelector=()=>null;c.document.querySelectorAll=()=>[];c.saveP=noop;c.GameHooks.run=noop;
+ const js=fs.readFileSync(path.join(root,'tm-launch.js'),'utf8');
+ const names=new Set(['_cleanupOverlays','resetLaunchRuntimeShell','backToLaunch']);
+ const native=parse(js,{ecmaVersion:'latest'}).body.filter(f=>names.has(f.id?.name));
+ assert.equal(native.length,names.size);
+ vm.runInContext(native.map(f=>js.slice(f.start,f.end)).join('\n'),c,{filename:'tm-launch.js:native-return-to-title'});
+ return async function openFromTitle(name,enters){
+  await game.leave();await menu.show();
+  const resume=find(menuRoot,x=>x.tag==='button'&&collect(x).startsWith('續卷'))[0];
+  assert(resume);resume.props.onclick();const shelf=s.at(-1);
+  const pick=await until(()=>find(shelf.opts.content,x=>x.tag.startsWith('div.sv-card')&&find(x,y=>y.tag==='h4'&&y.textContent===name).length)
+   .flatMap(x=>find(x,y=>y.tag==='button.q-yapai'&&y.textContent==='启封'))[0],'actual volume from 續卷');
+  await pick.props.onclick();await until(()=>entered.length===enters,'entry after original title archive');
+  assert.equal(shelf.reason,'ok');assert.notEqual(c.GM,g);assert.equal(c.GM._parentTimelineId,g._timelineId);
+  return shelf;
+ }
+}
 async function resumeWelcome(){
- const w=await startTianqi({welcome:true}),{c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
+ const w=await startTianqi({welcome:true}),{c,world:g,game,views,collect}=w,s=views.sheets;
  const initial=s.at(-1);assert.equal(initial.opts.title,'天下大势');
  assert.match(collect(initial.opts.content),/每回合在「推演」里确认/);
  assert.doesNotMatch(collect(initial.opts.content),/资格已结束|AI 演绎天下/);
@@ -963,23 +983,7 @@ async function resumeWelcome(){
  assert.equal(c.TM.SimTime.now(g),30);assert.equal(w.factories(),1);assert(w.asks()>0);
  const askCount=w.asks(),turnTwo=(await game.saves.list()).slots.find(r=>r.slot===0);
  assert(turnTwo?.name);assert.equal(turnTwo.turn,2);
- // Use the actual return-to-title handler, with only menu surfaces standing in.
- c.document.querySelector=()=>null;c.document.querySelectorAll=()=>[];c.saveP=noop;c.GameHooks.run=noop;
- const js=fs.readFileSync(path.join(root,'tm-launch.js'),'utf8');
- const names=new Set(['_cleanupOverlays','resetLaunchRuntimeShell','backToLaunch']);
- const native=parse(js,{ecmaVersion:'latest'}).body.filter(f=>names.has(f.id?.name));
- assert.equal(native.length,names.size);
- vm.runInContext(native.map(f=>js.slice(f.start,f.end)).join('\n'),c,{filename:'tm-launch.js:native-return-to-title'});
- async function openFromTitle(name,enters){
-  await game.leave();await menu.show();
-  const resume=find(menuRoot,x=>x.tag==='button'&&collect(x).startsWith('續卷'))[0];
-  assert(resume);resume.props.onclick();const shelf=s.at(-1);
-  const pick=await until(()=>find(shelf.opts.content,x=>x.tag.startsWith('div.sv-card')&&find(x,y=>y.tag==='h4'&&y.textContent===name).length)
-   .flatMap(x=>find(x,y=>y.tag==='button.q-yapai'&&y.textContent==='启封'))[0],'actual volume from 續卷');
-  await pick.props.onclick();await until(()=>entered.length===enters,'entry after original title archive');
-  assert.equal(shelf.reason,'ok');assert.notEqual(c.GM,g);assert.equal(c.GM._parentTimelineId,g._timelineId);
-  return shelf;
- }
+ const openFromTitle=titleArchiveReader(w);
  await openFromTitle(name,2);
  assert.equal(c.GM.turn,1);assert.equal(c.TM.SimTime.now(c.GM),0);assert.equal(game.refereeTrial.request().ready,false);
  const reopened=s.at(-1);assert.equal(reopened.opts.title,'天下大势');
@@ -1633,6 +1637,7 @@ async function neutralChronicleStage(kind){
     if(kind==='changed')c.P.keju.quotaPerExam=999;
     if(kind==='cancel')return new Promise(r=>{finish=()=>r(reply(bad));});
     if(kind==='truncated')return {...reply(bad),ok:false,truncated:true,error:{code:'ai-text-truncated'}};
+    if(kind==='valid')return reply(JSON.stringify({order:rows.map(x=>x.id),style:'annal'}));
     return reply(bad);
    }
    if(!steps){
@@ -1676,9 +1681,11 @@ async function neutralChronicleStage(kind){
  assert.equal(stories,1);assert.equal(applied,1);assert.equal(w.online(),0);
  const report=s.at(-1);
  assert.equal(report.opts.title,'预演回报',w.errors.join('\n'));
- assert.equal(node(report,'p.referee-receipt-count').hidden,true,'an invalid order is never counted as verified, not even as zero');
+ const count=node(report,'p.referee-receipt-count');
+ assert.equal(count.hidden,kind!=='valid','an invalid order is never counted as verified, not even as zero');
+ if(kind==='valid')assert.match(count.textContent,/已对照 1 条原执行回执/);
  const success=node(report,'p',/写入预演存档/);
- if(kind!=='settle'){
+ if(kind!=='settle'&&kind!=='valid'){
   assert(!success);assert.deepEqual(advances,[]);assert.equal(g.turn,1);
   assert.equal(c.TM.SimTime.now(g),0);assert.equal(c.P.keju.quotaPerExam,350);
   assert(!node(report,'button',/公开试录/));
@@ -1686,7 +1693,7 @@ async function neutralChronicleStage(kind){
   for(const slot of ['autosave','slot_0'])assert.equal(await db.api.load(slot),null);
   return;
  }
- assert(success,'a completed old-formatting failure must not erase an actual public ruling or stop this day advance');
+ assert(success,'a verified public ruling must advance the date whether the complete answer was correctly numbered or used the narrow neutral path');
  assert.deepEqual(advances,[2]);assert.equal(c.TM.SimTime.now(g),30);
  function inspect(x,k,turn){
   assert.equal(x.turn,turn);assert.equal(c.TM.SimTime.now(x),(turn-1)*30);assert.equal(k.quotaPerExam,370);
@@ -1711,13 +1718,21 @@ async function neutralChronicleStage(kind){
  });
  assert(openRehearsalTurn(game));await accept(s.at(-1));
  assert(node(s.at(-1),'p',/写入预演存档/));inspect(g,c.P.keju,3);assert.deepEqual(advances,[2,3]);
- const asks=w.asks(),box=w.openSaves({game,inGame:true,onLoaded:noop});
- const load=await until(()=>node(box,'button.q-yapai',/^启封$/),'the actual saved volume after the next turn');
- const reopened=load.props.onclick();await accept(s.at(-1));await reopened;
- assert.notEqual(c.GM,g);inspect(c.GM,c.P.keju,3);
+ const asks=w.asks(),factories=w.factories(),slots=['autosave','slot_0'];
+ const exact=await Promise.all(slots.map(k=>db.api.load(k)));
+ for(const record of exact)inspect(record.gameState.GM,record.gameState.GM._savedKeju,3);
+ const numbered=(await game.saves.list()).slots.find(x=>x.slot===0);
+ assert(numbered?.name);assert.equal(numbered.turn,3);
+ const openFromTitle=titleArchiveReader(w),shelf=await openFromTitle(numbered.name,2);
+ assert.equal(s.at(-1),shelf,'the dated actual volume does not replay the first-day opening');
+ assert.deepEqual(w.entered,[1,3]);assert.deepEqual(advances,[2,3]);
+ inspect(c.GM,c.P.keju,3);await readArchive();
  assert.equal(game.refereeTrial.request().ready,false);
- assert.equal(w.asks(),asks);assert.equal(w.online(),0);
- console.log('PASS the original public exam ruling, neutral chronicle, second turn and actual save/load when numbering is invalid');
+ assert(openRehearsalTurn(game));assert.equal(s.at(-1).opts.actions.length,0);
+ assert(node(s.at(-1),'p',/资格已结束/));
+ for(const [i,k] of slots.entries())assert.deepEqual(await db.api.load(k),exact[i],'title readback is not a new write');
+ assert.equal(w.asks(),asks);assert.equal(w.factories(),factories);assert.equal(w.online(),0);
+ console.log('PASS original title opening, public exam ruling, second turn and title archive readback ('+kind+')');
 }
 function mailWitness(w,{receivers,group}){
  const g=w.world,ids=g.letters.map(l=>l.id),timing=plain(g.letters.map(l=>[l._deliveryDay,l._replyDay]));
@@ -1864,6 +1879,7 @@ async function openingMailAcrossDays(abortArrival=false){
   return songHistoryStage({abort:true});
  }
  if(process.argv.includes('--neutral-chronicle-only')){
+  await neutralChronicleStage('valid');
   await neutralChronicleStage('settle');
   for(const kind of ['changed','cancel','disk','truncated'])await neutralChronicleStage(kind);
   console.log('PASS real book change, stop, disk abort and truncated response still do not publish');

@@ -805,7 +805,7 @@
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   const studioCSS=document.createElement('link');
-  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-inline-stock2';root.append(studioCSS);
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-direct-fields2';root.append(studioCSS);
   if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
     if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
   }
@@ -1303,6 +1303,33 @@
     return window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify?
       '<div class="stHistoryTools">'+btn('eventCounsel','请国师看本条','fan','evCounsel sbQuiet','aria-haspopup="dialog"')+'</div>':'';
   }
+  // 原位编辑只给正文里高频、不会重命名/联动绑定的独立标量。
+  // 方志、关系、官职任职、规则和长稿仍从原来的表单进入。
+  function studioInlineSpec(path,items){
+    if(!path)return null;
+    const allowed=(m===0&&t===1&&/^gameSettings\.(?:startYear|startMonth|startDay|eraName|daysPerTurn)$/.test(path))||
+      (m===1&&t===0&&listPath()==='characters'&&[base()+'.zi',base()+'.age'].includes(path))||
+      (m===5&&t===1&&/^populationConfig\.initial\.(?:nationalHouseholds|nationalMouths|nationalDing|hiddenPopulation)$/.test(path))||
+      (m===5&&t===2&&/^economyConfig\.(?:baseIncome|taxRate)$/.test(path))||
+      (m===6&&listPath()==='military.initialTroops'&&(t===0?path===base()+'.soldiers':t===1&&
+        ['morale','training','loyalty','control'].some(name=>path===base()+'.'+name)));
+    if(!allowed)return null;
+    items=items||groups()[t]?.[1]||[];
+    const index=items.findIndex(row=>row[0]===path), item=items[index];
+    if(!item)return null;
+    const raw=val(path),type=item[2],parts=path.split('.');
+    if((raw!==undefined&&typeof raw!=='number'&&typeof raw!=='string')||
+       fields.rawNumber(raw,type)||viewTable?.describe(path)||fields.options(path,raw)||
+       parts.slice(0,-1).some((_,i)=>{
+         const parent=val(parts.slice(0,i+1).join('.'));return parent!==undefined&&(!parent||typeof parent!=='object');
+       }))return null;
+    const label=fiscalFieldLabels[path]||item[1];
+    return {index,row:[path,label,...item.slice(2)]};
+  }
+  function studioFactInput(path){
+    const spec=studioInlineSpec(path);
+    return spec?fieldHTML(spec.row,1,spec.index):'';
+  }
   function studioSourceSections(items,{skip=new Set(),sectionTitle='',stats=false}={}){
     const entries=[{name:sectionTitle,facts:[],prose:[]}];
     let cur=entries[0];
@@ -1310,13 +1337,13 @@
       if(heading){cur={name:heading,facts:[],prose:[]};entries.push(cur);}
       if(skip.has(path))continue;
       const raw=val(path);
-      if(raw===undefined||raw===null||raw==='')continue;
+      if((raw===undefined||raw===null||raw==='')&&!studioInlineSpec(path,items))continue;
       if(type==='a'&&typeof raw==='string')cur.prose.push([label,raw]);
       else if(Array.isArray(raw)&&raw.length&&raw.length<=8&&raw.every(v=>typeof v==='string')){
         cur.facts.push([label,raw.join('、')]);
       }else{
         const found=folioFieldReadout(path);
-        cur.facts.push([label,found.value+(found.note?' · '+found.note:'')]);
+        cur.facts.push([label,found.value+(found.note?' · '+found.note:''),path]);
       }
     }
     const material=entries.filter(x=>x.facts.length||x.prose.length);
@@ -1330,7 +1357,7 @@
     const destinations=kind==='place'?(boundPlace()?btn('mapHere','在舆图定位','pin','sbQuiet'):btn('map','打开舆图','map','sbQuiet')):'';
     const top=studioBookTitle(studioChapterLabels[kind],title,
       kind==='army'&&t===0?scalar(x.faction):kind==='place'?scalar(x.region||x.faction):kind==='front'?dateOf(sc()):'',
-      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','编辑'+E(leaf),'brush','sbAction')+'</div>');
+      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit',items.some(([p])=>studioInlineSpec(p,items))?'更多字段':'编辑'+E(leaf),'brush','sbAction')+'</div>');
     const prose=studioSourceSections(kind==='tax'?items.map(([p,l,...rest])=>[p,fiscalFieldLabels[p]||l,...rest]):items,{skip:new Set([base()+'.name']),sectionTitle:
       kind==='army'&&t===0?'开局编制':kind==='army'&&t===1?'军心与训练':kind==='history'&&t===0?'纪事正文':'',
       stats:kind==='army'&&t===1});
@@ -1338,7 +1365,7 @@
       kind==='history'?'<p class="sbColophon">此处只编写原卷纪事与触发条件，不执行事件。</p>':
       kind==='army'?'<p class="sbColophon">此处是开局剧本军籍；不发布军令，也不自动改动人物职衔。</p>':'';
     const extra=kind==='history'?studioHistoryActions():(kind==='realm'?dossierStrip():kind==='district'||kind==='place'?adminPanel(true):'');
-    return '<article class="studioBook stSourceLeaf st-'+kind+'">'+top+
+    return '<article class="studioBook stSourceLeaf st-'+kind+'"'+(kind==='front'?' data-inline-date':'')+'>'+top+
       (destinations?'<div class="stHistoryTools">'+destinations+'</div>':'')+prose+extra+movement+'</article>';
   }
 
@@ -1388,6 +1415,7 @@
       else if(path===treasuryContext)bookEditor={doc,m,r,t,scope:'',keys:[treasuryContext],from:'studyContext'};
       return;
     }
+    if(studioInlineSpec(path)){bookEditor=null;return;}
     const scope=studioOfficePath(path);
     const open=studioBookEditor();
     if(open?.scope===scope&&(!open.keys||open.keys.includes(path)))return;
@@ -1404,11 +1432,14 @@
   const studioGaugeFields=new Set(['士气','训练','忠诚','掌控']);
   function studioReadFacts(facts, gauge){
     const withGauge=typeof gauge==='function';
-    return '<dl class="sbFacts'+(withGauge?' sbMeasureFacts':'')+'">'+facts.map(([key,value])=>{
+    return '<dl class="sbFacts'+(withGauge?' sbMeasureFacts':'')+'">'+facts.map(([key,value,path])=>{
       // 只有该分栏已明确标定为 0–100 且原卷确有合法值才画刻度；零不是缺失。
       const raw=scalar(value), n=withGauge&&gauge(key)&&/^\d{1,3}$/.test(raw)?Number(raw):NaN;
-      const measure=Number.isFinite(n)&&n<=100?'<meter class="sbMeter" aria-hidden="true" min="0" max="100" value="'+n+'"></meter>':'';
-      return '<div><dt>'+E(key)+'</dt><dd>'+E(studioDatum(value))+measure+'</dd></div>';
+      const form=path&&studioFactInput(path);
+      const measured=Number.isFinite(n)&&n<=100;
+      const measure=(measured||form&&withGauge&&gauge(key))?'<meter class="sbMeter" aria-hidden="true" min="0" max="100" value="'+(measured?n:0)+'"'+(measured?'':' hidden')+'></meter>':'';
+      return form?'<div class="sbInlineFact"><dt class="srOnly">'+E(key)+'</dt><dd>'+form+measure+'</dd></div>':
+        '<div><dt>'+E(key)+'</dt><dd>'+E(studioDatum(value))+measure+'</dd></div>';
     }).join('')+'</dl>';
   }
   function studioPostRows(index){
@@ -1478,8 +1509,8 @@
         }).join('')+(entries.every(x=>!x.fields.length)?'<p class="sbEmpty">原卷未登记此页资料。</p>':'')+'</article>';
     }
     return '<article class="studioBook studioPerson">'+studioBookTitle('人物图志 · 列传',rowTitle(x),scalar(x.officialTitle||x.title),
-      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','编辑身份履历','brush','sbAction')+'</div>')+
-      '<div class="sbIdentity">'+face(x)+studioReadFacts([['表字',x.zi],['籍贯',x.birthplace],['任地 / 居所',x.location],['年龄',x.age]])+'</div>'+
+      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','更多身份履历','brush','sbAction')+'</div>')+
+      '<div class="sbIdentity">'+face(x)+studioReadFacts([['表字',x.zi,base()+'.zi'],['籍贯',x.birthplace],['任地 / 居所',x.location],['年龄',x.age,base()+'.age']])+'</div>'+
       '<section class="sbChapter"><h3>人物小传</h3>'+(studioNote(desc&&val(desc))||'<p class="sbEmpty">本卷尚未写小传。</p>')+'</section>'+
       dossierStrip()+'</article>';
   }
@@ -1510,9 +1541,9 @@
       '<div class="sbStockLine"><div class="sbStockValue">'+inline+
       '<span aria-hidden="true" class="sbStockDisplay" data-stock-amount="'+E(key)+'">'+E(money(key))+'</span></div></div></section>':
       '<section class="sbChapter sbLedger"><h3>全国开局户口</h3>'+
-        studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[fiscalFieldLabels[p]||l,money(p)]))+'</section>';
+        studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[fiscalFieldLabels[p]||l,money(p),p]))+'</section>';
     return '<article class="studioBook studioFiscal">'+studioBookTitle('度支册 · 剧本资料',label,
-      stock?'开局国库':'编户与人口',stock?'':btn('studyEdit','编辑户口','brush','sbAction'))+
+      stock?'开局国库':'编户与人口',stock?'':btn('studyEdit','户口说明与表单','brush','sbAction'))+
       '<div class="'+(stock?'sbAccounts':'sbPopulation')+'">'+values+'</div>'+
       (stock?'<section class="sbChapter sbContext"><div class="sbLedgerHead"><h3>度支说明</h3>'+
         btn('studyContext',retained?'编辑说明':'填写说明','brush','sbQuiet')+'</div>'+studioNote(retained)+'</section>':
@@ -2083,7 +2114,7 @@
   }
   // 手指可横滑；只在分栏确实放不下时出现页码和直达目录，避免窄屏只露半个标题。
   function tabStrip(g,title) {
-    if (!group()[3] && m!==5) return '<div class="tabs single">'+btn('showList',E(title),'down','focused')+'</div>';
+    if (!group()[3] && m!==5 && !(m===0&&!writingSpec())) return '<div class="tabs single">'+btn('showList',E(title),'down','focused')+'</div>';
     const wide=g.some(([name])=>name.length>4);
     const eventNames=eventDeskActive()?['事件正文','触发与结果','涉及人物与势力']:m===5?['帑廪','户口','经济与赋税']:null;
     return '<div class="tabStrip'+(wide?' longTitles':'')+'"><div class="tabs" role="group" aria-label="条目分栏">'+g.map(([n],i)=>
@@ -2667,6 +2698,14 @@
       if ($('#groupJump')) groupOptions(groups()[t][1]);
       clearIssue(control);
       refreshStudioStock(p);
+      const meter=control.closest('.sbInlineFact')?.querySelector('.sbMeter');
+      if(meter){
+        const n=val(p);
+        meter.hidden=!Number.isInteger(n)||n<0||n>100;
+        if(!meter.hidden)meter.value=n;
+      }
+      const bookDate=$('#work .st-front[data-inline-date] .sbMast p');
+      if(bookDate&&p.startsWith('gameSettings.'))bookDate.textContent=dateOf(sc());
       syncSummary();
       if (pending && !adapter.isLeaseCurrent(pending.plan.lease,true)) renderAI();
       else if (deskTab==='record') queueDesk();
@@ -5853,7 +5892,7 @@
       e.preventDefault();act('tab:'+index);return;
     }
     const isInput = x?.matches('input,textarea,select');
-    if(key==='enter' && x?.matches('.sbStockValue input[data-path]')) {
+    if(key==='enter' && e.keyCode!==229 && x?.matches(':is(.sbStockValue,.sbInlineFact) input[data-path]')) {
       e.preventDefault();e.stopImmediatePropagation();flush(x);return;
     }
     if (key === 'escape') {

@@ -431,3 +431,21 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
   padding:.34rem .64rem;border:1px solid #b99d72;border-radius:.23rem;
   box-sizing:border-box;background:#fffbf180;
 }
+
+/* Quiet native fields in the original readout, not an additional edit page. */
+#sheet #work .sbFacts .sbInlineFact{display:block;}
+#sheet #work .sbFacts .sbInlineFact>dd{display:block;margin:0;}
+#sheet #work .sbFacts .sbInlineFact .field,
+#sheet #work .sbFacts .sbInlineFact .fieldCaption{border:0;padding:0;margin:0;min-inline-size:0;}
+#sheet #work .sbFacts .sbInlineFact .fieldCaption span{font-weight:500;}
+#sheet #work .sbFacts .sbInlineFact input[data-path]{
+  inline-size:100%;min-block-size:1.85rem;padding:.12rem .35rem;border:0;border-bottom:1px solid #bd9f746b;
+  border-radius:2px;background:#ffffff55;font-variant-numeric:tabular-nums;font-weight:580;
+}
+#sheet #work .sbFacts .sbInlineFact input[data-path]:hover{border-bottom-color:#a27a4f;background:#fff9;}
+#sheet #work .sbFacts .sbInlineFact input[data-path]:focus{background:#fffdf7;}
+#sheet #work .sbFacts .sbInlineFact .numberReadout:not([hidden]){display:none;}
+#sheet #work .sbFacts .sbInlineFact:focus-within .numberReadout:not([hidden]){display:block;}
+#sheet #work .sbFacts .sbInlineFact .scaleInk{display:none;}
+#sheet #work .sbFacts .sbInlineFact .sbMeter{margin-top:.24rem;}
+#sheet #work .sbFacts .sbInlineFact [hidden]{display:none;}

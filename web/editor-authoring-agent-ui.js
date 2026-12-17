@@ -1565,7 +1565,7 @@
           '<button class="ri-open" type="button" data-open="'+rid+'"'+(current?' aria-current="true"':'')+'>'+
           '<span class="ri-req" title="'+esc(m.title || '（未命名会话）')+'">'+esc(m.title || '（未命名会话）')+'</span>'+
           '<span class="ri-meta"><span class="ri-file">'+esc(label+suffix)+'</span>'+when+
-          (current?'<span class="ri-current">'+(ui._wsReadOnly?'只读':'当前')+'</span>':!m.format?'<span>旧档</span>':'')+
+          (m.bodyLag?'<span>本轮未存</span>':current?'<span class="ri-current">'+(ui._wsReadOnly?'只读':'当前')+'</span>':!m.format?'<span>旧档</span>':'')+
           '</span></button><span class="ri-actions">'+
           (m.format && m.fileKey===fk?'<button type="button" class="ri-fork" data-fork="'+rid+'" aria-label="分叉会话" title="分叉会话">'+_icon('branch',13)+'</button>':'')+
           '<button type="button" class="ri-ren" data-ren="'+rid+'" aria-label="改名" title="改名">'+_icon('pen',13)+'</button></span></div>');
@@ -1591,7 +1591,7 @@
         + (other ? '只读查看「' + esc(m.fileLabel || '') + '」的工作会话' : '点一下接着这段会话') + (noBody ? '（正文因容量已清，只剩档卡）' : '') + '">'
         + '<div class="ri-req">' + esc(m.title || '（未命名会话）') + '</div>'
         + '<div class="ri-meta">' + (other ? '<span class="ri-file">⇄ ' + esc(m.fileLabel || '?') + '</span> · ' : (m.fileLabel ? esc(m.fileLabel) + ' · ' : ''))
-        + (m.msgs || 0) + ' 条' + (m.kind ? ' · ' + esc(m.kind) : '') + '</div>'
+        + (m.msgs || 0) + ' 条' + (m.bodyLag ? ' · 本轮未存' : '') + (m.kind ? ' · ' + esc(m.kind) : '') + '</div>'
         + '<button type="button" class="ri-fork" data-fork="' + esc(m.id) + '" title="分叉（复制一份分头演化）">' + _icon('branch', 13) + '</button>'
         + '<button type="button" class="ri-ren" data-ren="' + esc(m.id) + '" title="改名">' + _icon('pen', 13) + '</button>'
         + '<button type="button" class="ri-del" data-del="' + esc(m.id) + '" title="删除">×</button>'
@@ -3441,11 +3441,12 @@
         _wsUnbind(false); _clearDraft(); _clearAttach(); ui.els.req.value=''; _autoGrowReq();
         ui._sessId=null; ui.conversation=null; ui._conversationOwner=null;
         ui._pendingPlan=false; ui._pendingClarify=false; ui._wsReadOnly=true; ui._wsRestoring=true;
-        try { if (record.body) _renderConversation(record.body.conversation,record.legacy); else resetResults(false); }
+        try { if (record.body) _showLegacySavedBody(record.body,record.legacy); else resetResults(false); }
         finally { ui._wsRestoring=false; }
         ui._wsViewingId=id;ui.els.req.readOnly=true;
-        _wsState('readonly','旧版会话只读。当前案卷没有切换；不会续做或写入。');
-        setStatus('旧版会话只读。当前案卷没有切换；不会续做或写入。');
+        var legacyNotice=_legacyBodyLimit(record.legacy)||'旧版会话只读。当前案卷没有切换；不会续做或写入。';
+        _wsState('readonly',legacyNotice);
+        setStatus(legacyNotice);
       } else {
         var unavailable=cross&&!actualSwitch;
         var finalSource=actualSwitch ? _wsRailCapture() : source;
@@ -4204,9 +4205,10 @@
     return body.trim().slice(0, 300);
   }
   // 正文只保最新 N 条（quota）·索引之外的孤儿正文一并清（SESS_PTR 不带 SESS_BODY 前缀·不会被误清）
-  function _evictSessBodies(extra) {
+  function _evictSessBodies(extra, preserveId) {
     try {
       var keep = {};
+      if (preserveId) keep[SESS_BODY + preserveId] = 1;
       _sessIndex().slice(0, Math.max(0, SESS_BODY_KEEP - (extra || 0))).forEach(function (m) { if (m && m.id) keep[SESS_BODY + m.id] = 1; });
       var kill = [];
       for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(SESS_BODY) === 0 && !keep[k]) kill.push(k); }
@@ -4233,6 +4235,20 @@
     } catch (e) {}
   }
   // 每轮跑完落盘到当前会话（无则新建）：meta 进索引·正文分键存（压缩副本·体量上限护 quota）
+  function _legacyBodyLimit(meta) {
+    return meta?.bodyLag==='previous'?'旧版会话未能保存本轮。只保留上次成功记录，不续接旧上下文。':
+      meta?.bodyLag==='missing'?'旧版会话未能保存本轮正文。': '';
+  }
+  function _showLegacySavedBody(body,meta) {
+    _renderConversation(body.conversation,meta);
+    if (!meta?.bodyLag || !Array.isArray(body.todos)) return;
+    var marks={pending:'待办',in_progress:'进行中',completed:'已完成',blocked:'受阻'};
+    var text=body.todos.map(function(row) {
+      var title=row && (row.content || row.title || row.text);
+      return typeof title==='string'&&title.trim() ? (marks[row.status]||'记录')+'：'+title : '';
+    }).filter(Boolean).join('\n');
+    if (text && ui.els?.log) _wsDetail(ui.els.log,'上次保存的任务进度（仅回看）',text);
+  }
   function _saveSession(res, request, kind) {
     if (_WS && ui._workSession) {
       if (res && Array.isArray(res.conversation)) ui._workSession.context = res.conversation;
@@ -4263,14 +4279,27 @@
         kind: kind || (old && old.kind) || '编辑',
         summary: String(_runSummaryOf(res) || '').slice(0, 240)
       };
-      rest.unshift(meta); _sessIndexSave(rest);
+      var saved = false;
       if (s.length <= 900000) {
-        try { localStorage.setItem(SESS_BODY + id, s); }
-        catch (eq) { _evictSessBodies(3); try { localStorage.setItem(SESS_BODY + id, s); } catch (eq2) {} }   // quota 满：先腾再存
-      } else { try { localStorage.removeItem(SESS_BODY + id); } catch (e2) {} }   // 仍过大：留档卡·正文宁缺毋 quota 爆
-      _evictSessBodies(0);
+        try { localStorage.setItem(SESS_BODY + id, s); saved = true; }
+        catch (eq) {
+          _evictSessBodies(3, id);
+          try { localStorage.setItem(SESS_BODY + id, s); saved = true; } catch (eq2) {}
+        }
+      }
+      if (!saved) {
+        // A failed new write must never erase the last readable text/tasks.
+        // Do not persist a partial model context that could later be resumed.
+        var priorBody = _sessBody(id);
+        meta.bodyLag = priorBody ? 'previous' : 'missing';
+        meta.msgs = priorBody ? priorBody.conversation.length : 0;
+        meta.summary = priorBody && old ? old.summary || '' : '';
+      }
+      rest.unshift(meta); _sessIndexSave(rest);
+      _evictSessBodies(0, id);
       _sessPtrSet(meta.fileKey, id);
-      if (!old && !ui._workSession?.run?.workshopBrief) _autoTitle(id, request, meta.summary);   // S8 · 新会话首存后异步起短标题(CC ai-title)
+      if (!saved) setStatus(_legacyBodyLimit(meta));
+      if (saved && !old && !ui._workSession?.run?.workshopBrief) _autoTitle(id, request, meta.summary);   // S8 · 新会话首存后异步起短标题(CC ai-title)
       if (typeof ui._onSessionsChange === 'function') { try { ui._onSessionsChange(); } catch (e3) {} }
     } catch (e) {}
   }
@@ -4328,7 +4357,7 @@
       var cand = null;
       if (ptr && ptr.fileKey === fk && ptr.sessId) idx.forEach(function (m) { if (!cand && m && m.id === ptr.sessId && m.fileKey === fk) cand = m; });
       if (!cand) idx.forEach(function (m) { if (!cand && m && m.fileKey === fk) cand = m; });
-      if (!cand || Date.now() - (cand.ts || 0) > SESS_FRESH_MS) return false;
+      if (!cand || cand.bodyLag || Date.now() - (cand.ts || 0) > SESS_FRESH_MS) return false;
       var body = _sessBody(cand.id); if (!body) return false;
       ui.conversation = body.conversation;
       ui._conversationOwner = _captureOwner();
@@ -4367,8 +4396,8 @@
       _wsUnbind(false); _clearDraft(); ui._sessId = null; ui.conversation = null; ui._conversationOwner = null;
       ui._pendingPlan = false; ui._pendingClarify = false; ui._wsReadOnly = true; ui._wsRestoring = true;
       try {
-        if (legacy) _renderConversation(legacy.conversation, meta); else resetResults(false);
-        setStatus('旧版会话只读。仅显示旧版留下的记录，不会续做或改动案卷。');
+        if (legacy) _showLegacySavedBody(legacy,meta); else resetResults(false);
+        setStatus(_legacyBodyLimit(meta)||'旧版会话只读。仅显示旧版留下的记录，不会续做或改动案卷。');
       } finally { ui._wsRestoring = false; }
       return true;
     }
@@ -4385,7 +4414,11 @@
       if (!viewOnly && meta.fileKey !== _fileKey()) viewOnly = true;
       ui._pendingPlan = false; ui._pendingClarify = false; _clearDraft(); ui._autoCont = 0;
       if (ui._criticsArmed) _disarmCriticsVisual();
-      if (body && !viewOnly) {
+      if (meta.bodyLag) {
+        ui.conversation = null; ui._restoredTodos = null; ui._sessId = null;
+        if (body) _showLegacySavedBody(body,meta); else {resetResults(false); _syncEmpty();}
+        setStatus(_legacyBodyLimit(meta));
+      } else if (body && !viewOnly) {
         ui.conversation = body.conversation;
         ui._conversationOwner = _captureOwner();
         ui._restoredTodos = Array.isArray(body.todos) ? body.todos : null;
@@ -4406,7 +4439,8 @@
       _resetComposerTelemetry(ui._conversationOwner, ui.conversation);
       if (typeof ui._onSessionsChange === 'function') { try { ui._onSessionsChange(); } catch (e) {} }
     }
-    if (meta.fileKey && meta.fileKey !== fk && ui.adapter && typeof ui.adapter.openFile === 'function') {
+    if (meta.bodyLag) bind(true);
+    else if (meta.fileKey && meta.fileKey !== fk && ui.adapter && typeof ui.adapter.openFile === 'function') {
       setStatus('正在切换到剧本「' + (meta.fileLabel || '') + '」…');
       try {
         ui.adapter.openFile(meta.fileKey).then(function (okv) {
@@ -4482,6 +4516,7 @@
     var src = null;
     _sessIndex().forEach(function (m) { if (!src && m && m.id === id) src = m; });
     if (!src) { setStatus('该会话已不存在'); return null; }
+    if (src.bodyLag) { setStatus('这段会话最新一轮未保存，只能回看已有记录，不能分叉续做。'); return null; }
     var body = _sessBody(id);
     if (!body) { setStatus('该会话正文已按容量清理·无从分叉'); return null; }
     ui._sessSeq = (ui._sessSeq || 0) + 1;

@@ -56,15 +56,16 @@ async function main(){
    if(['fiscal','office','repeat'].includes(pending)){
     count++;
     assert(!isError,content);
-    assert.match(content,/规则说明，不是本案凭据/);
-    assert.match(content,/叙事-状态同步/);
     assert.doesNotMatch(content,/甲州|乙州|筹支六十|fixture:|实拨银60|·已落/);
-    if(pending==='office')assert.match(content,/正式任免.*原任职/);
-    else{
-     assert.match(content,/实库存与可用数/);
-     const body=content.slice(content.indexOf('】')+1);
-     if(pending==='repeat')assert.equal(body,fiscal,'same version returns identical guidance');
-     else fiscal=body;
+    if(pending==='repeat'){
+     assert.equal(r.sameReadAs,fiscal.receipt);
+     assert.match(content,/与第 \d+ 轮所得相同/);
+     assert(conv.messages.some(m=>m.results?.some(x=>x.receipt===fiscal.receipt&&!x.folded&&x.content===fiscal.content)));
+    }else{
+     assert.match(content,/规则说明，不是本案凭据/);
+     assert.match(content,/叙事-状态同步/);
+     if(pending==='office')assert.match(content,/正式任免.*原任职/);
+     else{assert.match(content,/实库存与可用数/);fiscal=r;}
     }
    }
    if(pending==='unknown'||pending==='extra')assert(isError,content);

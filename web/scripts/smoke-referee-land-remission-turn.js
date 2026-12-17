@@ -60,6 +60,7 @@ function judge(w,{offer=false,act=false,after=false,negative=false,fault=false,m
     queue.push(['inspectMatter',{matter},offer?/临时免田赋/:/公开诏令待核/]);
     if(negative)queue.push([write,input,/先读/,true]);
     queue.push(['readPublishedEdict',{...input,page:'1'},/原颁行正文/]);
+    if(offer&&act&&!fault&&negative)queue.push(['readPublishedEdict',{...input,page:'1'},/原颁行正文.*原田赋单项.*免征/s]);
     if(act){
      if(negative){
       queue.push([write,{...input,source:'edict-unknown'},/不是本件/,true]);

@@ -144,7 +144,7 @@
    *          docket?:object, items?:Array<object>, call?:Function, callOptions?:object,
    *          limits?:{calls?:number,tokens?:number,ms?:number}, rules?:object,
    *          context?:{window?:number, reserve?:number, compactAt?:number, foldTarget?:number, keepRounds?:number, summaryChars?:number},
-   *          compact?:false, gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object,
+   *          compact?:false, repeatReads?:string[], gate?:Function, sleep?:Function, now?:Function, onEvent?:Function, meta?:object,
    *          rollback?:Function, journal?:{store?:object, fingerprint:string, world:string}, resume?:object,
    *          delegate?:true|{rules?:Function, limit?:number}, sub?:object}} opts
    *   keep：压前情时逐字留着的原文（玩家的令）；context.window 是上下文窗口（token），缺省照设置里的模型窗口；
@@ -200,6 +200,9 @@
     var now = typeof opts.now === 'function' ? opts.now : function() { return Date.now(); };
     var conversation = { system: str(opts.system), tools: registry.defs(), transport: 'native', messages: [{ role: 'user', text: str(opts.firstMessage) }] };
     var receipts = [];
+    // Only voluntarily selected read tools can refer to a full answer in this conversation.
+    // Every retry still runs the original handler, including its input and current-world checks.
+    var repeatReads = new Set(Array.isArray(opts.repeatReads) ? opts.repeatReads : []), fullReads = new Map();
     // 推演日志与续办（3.12「续」）：entries 是这次推演模型的每次回答（照日志放的、真调的），按先后；replay 是还没放完的日志
     var Journal = Referee.Journal;
     if ((opts.journal || opts.resume) && !(Journal && typeof Journal.writer === 'function')) throw new Error('TM.Referee.Journal 未加载');
@@ -352,7 +355,9 @@
       if (state.fromLog) compareReceipt(row);
       emit('receipt', { id: rec.id, tool: rec.tool, ok: rec.ok, changed: rec.changed, attempted: rec.attempted });
       // receipt：对话里这条结果是哪张回执（压前情以后轮次重排，调用编号可能重名，按回执编号找才稳）
-      return { id: call.id, name: call.name, content: content, isError: !rec.ok, receipt: rec.id };
+      var result={ id: call.id, name: call.name, content: content, isError: !rec.ok, receipt: rec.id };
+      if(extra.sameReadAs)result.sameReadAs=extra.sameReadAs;
+      return result;
     }
     // 这张回执办的是哪件：工具自己说了（raw.matter / raw.matters）就照它；没说就看这次动了案单上哪几件；
     // 都没有就算调卷开着的那件；再没有就不归哪件（通盘查的），折叠不动它，压前情时随旧对话压掉
@@ -374,6 +379,19 @@
       if (paused) extra.paused = true; // 玩家喊停没办的：续办放到这里照样不办
       return { result: keepReceipt(rec, call, receiptText(rec, null, '未办'), extra), wrote: false };
     }
+    function repeatedRead(call, rec, raw, extra, sent) {
+      if(!rec.ok||rec.changed||typeof raw.text!=='string'||!raw.text.trim())return null;
+      var input=call.input||{},key=JSON.stringify([call.name,extra.matters.slice().sort(),
+        Object.keys(input).sort().map(function(k){return [k,input[k]];})]);
+      var old=fullReads.get(key);
+      if(old&&old.text===raw.text&&old.round<state.rounds&&conversation.messages.some(function(m){
+        return m?.role==='tool'&&(m.results||[]).some(function(r){
+          return r?.receipt===old.id&&!r.folded&&!r.sameReadAs&&r.content===old.sent;
+        });
+      }))return old;
+      fullReads.set(key,{id:rec.id,text:raw.text,sent:sent,round:state.rounds});
+      return null;
+    }
     async function execute(call, signal) {
       var spec = registry.get(call.name);
       if (call.invalid === 'unknown-tool' || !spec || !handlers[call.name]) return notRun(call, '没有这个工具「' + call.name + '」。可用的工具：' + registry.names().join('、'));
@@ -382,6 +400,11 @@
       if (bad) return notRun(call, '参数不对：' + bad + '，没有执行');
       var rid = rPrefix + (state.receiptSeq + 1);
       var ctx = { docket: docket, round: state.rounds, callId: call.id, receiptId: rid, signal: signal, seen: seen.bind(rid, state.rounds) };
+      var canRepeat=spec.effect==='read'&&repeatReads.has(spec.name), evidenceRead=false;
+      if(canRepeat){
+        var saw=ctx.seen.saw;
+        ctx.seen.saw=function(){evidenceRead=true;return saw.apply(null,arguments);};
+      }
       if (typeof opts.gate === 'function') {
         var blocked = opts.gate(copy(call), spec, ctx); // 给副本：闸只看不改，对话里的调用原样留着
         if (blocked) return notRun(call, typeof blocked === 'string' ? blocked : str(blocked.reason) || '闸没让过');
@@ -403,7 +426,15 @@
         var gap = Referee.Intake.gap(raw);
         if (gap && gap.receipt === rid) extra.gap = gap;
       }
-      return { result: keepReceipt(rec, call, receiptText(rec, raw, tag), extra), wrote: write && rec.ok && rec.changed };
+      var sent=receiptText(rec,raw,tag);
+      // A read that records evidence for a write must still show its own full
+      // receipt. An alias must never count as a new evidence-bearing full read.
+      var old=canRepeat&&!evidenceRead&&docket.moves()===movesBefore&&repeatedRead(call,rec,raw,extra,sent);
+      if(old){
+        extra.sameReadAs=old.id;
+        sent=receiptText(rec,{text:'与第 '+old.round+' 轮所得相同，见完整回执 '+old.id+'。'},tag);
+      }
+      return { result: keepReceipt(rec, call, sent, extra), wrote: write && rec.ok && rec.changed };
     }
 
     // 玩家喊停没办的；续办放到原来喊停没办的那几条，照样不办

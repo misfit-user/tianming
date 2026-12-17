@@ -235,6 +235,7 @@
       (R.Intake.hasCaseReviewOffer(a.intake)?
         '案单里的原弹章另轮调 W08（case_review）只可立复核期限，立限后留案，不得宣布原案已处置；不立限也可留案。':'') +
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。' +
+      '查阅若注明与前轮相同，读所指的完整回执；原回执已收起就重新查，不把引用当新的实办回执。' +
       '可用 readRulePack 展开官方办案规矩（不是案情、授权或回执）：' +
       civicRulePacks.map(p=>p.title+'('+p.id+'，'+p.use+')').join('；')+'。';
     const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
@@ -255,6 +256,7 @@
       return reply;
     };
     const run = R.createRun({system:instructions,firstMessage:input,docket:a.docket,tools:a.tools.concat(civicRuleTool()),
+      repeatReads:['readPublishedEdict','readReceivedDeal','readOfficeBook','readFiscalBook','readLocalRegister','readRulePack'],
       call:guardedCall, callOptions:{id:'referee-turn',maxTokens:2400}, signal:ref.signal,
       limits:{calls:60,tokens:70000,ms:12*60*1000},
       gate:() => { current(ctx); return ''; }});

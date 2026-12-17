@@ -31,7 +31,7 @@ async function prepare(kind='good'){
 }
 function script(w,{valid=true,change=false,pages=true}={}){
  const {game,id,replaced,draft}=w;
- let queue,round=-1,previous,serial=0,seen=[],historian=0;
+ let queue,round=-1,previous,serial=0,seen=[],historian=0,firstPage;
  function model(conv,opt){
   if(opt.id==='referee-chronicle'){
    assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[],'reading or registering a pending original must not produce executed receipts');
@@ -50,7 +50,7 @@ function script(w,{valid=true,change=false,pages=true}={}){
    const read=(page,source=id,rx=/^原颁行正文/s,err=false,matter=order)=>['readPublishedEdict',{matter,source,page:String(page)},rx,err];
    queue=valid&&pages?[
     read(1,id,/先调/,true),['inspectMatter',{matter:order},/公开诏令待核.*readPublishedEdict/s,false],
-    read(1,id,/原颁行正文.*第 1 页/s),close(faces[0]),
+    read(1,id,/原颁行正文.*第 1 页/s),...(!change?[read(1,id,/与第 \d+ 轮所得相同，见完整回执 r\d+/)]:[]),close(faces[0]),
     read(1,draft,/不是本件可查的原诏号/,true),read(1,replaced,/不是本件可查的原诏号/,true),close(faces[1]),
     read(2,id,/原颁行正文.*第 2 页/s),read(1,id,/先调/,true,faces[2]),close(faces[2]),read(0,id,/页码/,true),read(19,id,/没有这一页/,true),
     close(faces[3]),read(3,id,new RegExp(end)),close(faces[4]),
@@ -66,7 +66,12 @@ function script(w,{valid=true,change=false,pages=true}={}){
    assert.equal(res.name,previous[0]);assert.match(res.content,previous[2]);assert.equal(!!res.isError,previous[3],res.content);
    assert.doesNotMatch(res.content,/藏密未颁的誊稿标记|换成后稿不得重立的原句|旧号原文相冲/);
    if(previous[0]==='inspectMatter')assert(!res.content.includes(end),'initial docket only tells the judge where the exact original is');
-   if(previous[0]==='readPublishedEdict'&&!previous[3]){
+   if(previous[0]==='readPublishedEdict'&&!previous[3]&&res.sameReadAs){
+    assert.equal(res.sameReadAs,firstPage.receipt);
+    assert(res.content.length<firstPage.content.length-440);
+    assert(!res.content.includes(firstPage.content.slice(-200)));
+   }else if(previous[0]==='readPublishedEdict'&&!previous[3]){
+    if(previous[1].page==='1')firstPage=res;
     const start=res.content.indexOf('\n\n');
     assert(start>0);seen.push(res.content.slice(start+2));
     if(change){

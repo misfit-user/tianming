@@ -76,6 +76,22 @@
     return item.id + '「' + item.title + '」〔' + STATUS[item.status] + '〕：' + (did.length ? did.join('；') : '还没动');
   }
   function header(row) { return '【回执 ' + row.id + (row.tag ? '·' + row.tag : '') + '】'; }
+  // Compression may keep a small reference but remove its actual page. The
+  // reference cannot promote an otherwise discarded read into live evidence.
+  function pruneReadReferences(messages){
+    var present=new Set();
+    return messages.map(function(m){
+      if(!m||m.role!=='tool'||!Array.isArray(m.results))return m;
+      var changed=false,results=m.results.map(function(r){
+        if(!r||r.folded||r.isError)return r;
+        if(!r.sameReadAs){present.add(r.receipt);return r;}
+        if(present.has(r.sameReadAs))return r;
+        changed=true;
+        return Object.assign({},r,{content:'【回执 '+r.receipt+'】所援引的原查阅已收起，需要时请重新查。'});
+      });
+      return changed?Object.assign({},m,{results:results}):m;
+    });
+  }
 
   /**
    * 有了着落的件（已结、未成、留案）成批折成一行（3.9）：只换回执正文，对话结构、调用和回执编号一样不动。
@@ -116,7 +132,7 @@
         count++;
       });
     });
-    return { messages: count ? out : list, items: items, count: count };
+    return { messages: count ? pruneReadReferences(out) : list, items: items, count: count };
   }
 
   /**
@@ -152,9 +168,9 @@
    * @returns {{messages:Array, rounds:number}}
    */
   function compact(messages, n, o) {
-    var list = messages || [], start = tailStart(list, n), tail = list.slice(start), last = list[list.length - 1];
+    var list = messages || [], start = tailStart(list, n), tail = pruneReadReferences(list.slice(start)), last = list[list.length - 1];
     var rounds = tail.filter(function(m) { return m && m.role === 'assistant'; }).length;
-    var head = { role: 'user', text: recap(Object.assign({}, o, { rounds: rounds, last: !tail.length && last && last.role === 'tool' ? last.results : null })) };
+    var head = { role: 'user', text: recap(Object.assign({}, o, { rounds: rounds, last: !tail.length && last && last.role === 'tool' ? pruneReadReferences([last])[0].results : null })) };
     if (!tail.length && last && Array.isArray(last.notes) && last.notes.length) head.notes = last.notes.slice();
     return { messages: [head].concat(tail), rounds: rounds };
   }

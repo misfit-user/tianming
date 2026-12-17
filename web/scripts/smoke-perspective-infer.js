@@ -588,7 +588,8 @@ async function run() {
   Player.possess(prefect.id, { world: tqG });
   tqG.turn = 4;
   tqG.clock.day = 60;
-  tqG.clock.inferenceSeq = 4;
+  tqG.clock.enabled = true;
+  tqG.clock.inferenceSeq = 17;
   tqG._gameDate = '天启七年十一月初一';
   const offPipeCtx = {
     input: { tyrantActivities: [{ id: 't2' }] },
@@ -611,7 +612,13 @@ async function run() {
   check(tyrantCalled === 1, 'non-sovereign post-ai-edict skips TyrantActivitySystem');
   check(offPipeCtx.results.perspectiveOutcome && offPipeCtx.results.perspectiveOutcome.applied === true, 'non-sovereign post-ai-edict applied perspective outcome');
   const annals4 = PI.getPersonalAnnals(tqG, prefect.id);
+  const nativeDay = ctx.TM.SimTime.now(tqG);
   check(annals4.length === 4, `post-ai-edict appended 4th annal entry (got ${annals4.length})`);
+  check(annals4[3].turn === 4 && annals4[3].inferenceSeq === 17 && annals4[3].day === nativeDay,
+    'ordinary clock-enabled inference retains its original clock sequence, independent of turn');
+  const clockFallback = PI.applyPerspectiveOutcome(tqG, {turn_summary:'不能替换日钟年谱'}, {turn:4,fallbackOnly:true});
+  check(clockFallback.reason === 'already_recorded' && PI.getPersonalAnnals(tqG,prefect.id).length === 4,
+    'existing clock-enabled history fallback reuses the same record');
   check(JSON.stringify(annals4[3]).indexOf('延安施粥') >= 0 && JSON.stringify(annals4[3]).indexOf('太原私卖') < 0, 'post-ai-edict kept local winter relief and blocked Taiyuan secret');
 
   // ── 7. 查漏补缺回归：seat.offices[].title 优先于 character.officialTitle，且识别中文「皇帝」/原生 headOfState ──

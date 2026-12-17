@@ -614,6 +614,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
         szj_title: szjTitle
       }, {
         turn: GM.turn - 1,
+        // Match post-ai-edict even when the disabled clock still holds 0 or a stale sequence.
+        inferenceSeq: _refereePublic ? GM.turn - 1 : undefined,
         fallbackOnly: true,
         aiResult: { shizhengji: shizhengji, szjTitle: szjTitle, turnSummary: _summaryText }
       });

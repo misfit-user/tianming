@@ -592,7 +592,8 @@
               aiResult: _arPersp,
               sc1d: _referee ? null : (ctx.results && ctx.results.sc1d) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1d) || null,
               turn: typeof GM !== 'undefined' && GM ? GM.turn : 1,
-              inferenceSeq: typeof GM !== 'undefined' && GM && GM.clock ? GM.clock.inferenceSeq : undefined
+              // The closed referee entry is a traditional round, not a clock inference.
+              inferenceSeq: _referee ? GM.turn : (typeof GM !== 'undefined' && GM && GM.clock ? GM.clock.inferenceSeq : undefined)
             }
           );
         }

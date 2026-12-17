@@ -516,15 +516,33 @@ async function partialRound(){
 }
 async function nonSovereign(){
  const w=await enter({sovereign:false}),{B,c,game,db}=w,noticed=[];
+ c.load('tm-clock.js');
+ assert.equal(c.TM.Clock.getState(game).enabled,false);
+ assert.equal(game.clock.inferenceSeq,0,'original official clock-disabled fresh world');
  assert.equal(c.TM.PerspectiveInfer.isSovereignMode(game),false);
  const result=await B.run(B.request().ticket,{onCommitted:(turn,locate)=>noticed.push([turn,locate()])});
  assert.equal(result.state,'committed',w.errors.join('\n'));
  assert.equal(game.shijiHistory.length,0,'a clerk has no new entry in the public chronicle');
- assert(game._personalAnnals[game.playerCharacterId].some(x=>x.turn===1),'use the original personal annals');
+ const own=game._personalAnnals[game.playerCharacterId];
+ assert.deepEqual(Array.from(own,x=>[x.turn,x.inferenceSeq]),[[1,1]],'one traditional turn must have one page in the player career');
  assert.deepEqual(noticed,[[2,null]]);
  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
- assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.length===0&&row.gameState.GM._personalAnnals[game.playerCharacterId].some(x=>x.turn===1)));
+ assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.length===0&&row.gameState.GM._personalAnnals[game.playerCharacterId].length===1));
+ game.clock.inferenceSeq=17; // a disabled clock can retain an older sequence
+ assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+ assert.deepEqual(Array.from(game._personalAnnals[game.playerCharacterId],x=>[x.turn,x.inferenceSeq]),[[1,1],[2,2]]);
+ const record=(await db.api.load('slot_0')).gameState.GM;
+ const oldWindow=globalThis.window;
+ try{
+  globalThis.window={GM:record,P:c.P,TM:c.TM,TMZhi:{__parts:{adaptChar:x=>x}}};
+  const bio=await import(require('node:url').pathToFileURL(path.join(__dirname,'../ui/adapter/bio.js')).href);
+  const player=record.chars.find(x=>x.id===record.playerCharacterId);
+  const rows=bio.person(player.name).career.filter(x=>x.tag==='年谱');
+  assert.equal(rows.length,2,'the actual player career reader receives two separate rounds without duplicates');
+  assert(rows.every(x=>x.desc===w.R.PublicHistory.text));
+ }finally{if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
+ console.log('PASS no-clock official clerk gets one personal annal per actual traditional round in both slots');
 }
 async function softEndings(){
  for(const settle of ['now','late'])for(const view of ['same','borrowed','returned']){

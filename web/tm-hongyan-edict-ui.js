@@ -455,6 +455,12 @@ function _applyPolishedEdict(mode) {
       if (issued) rec._governanceOrigin=issued;
     } catch (_) { /* 缺证不改原颁行 */ }
   }
+  if (status === 'promulgated' && buildingRefs.refs.length) {
+    try {
+      var worksOrigin=window.TM?.BuildingOrders?.refereeCatalogueOrigin?.(GM,P,rec);
+      if(worksOrigin)rec._refereeCivicBuildOrigin=worksOrigin;
+    } catch (_) { /* 原营造照常颁行；只是不带裁判缓议凭据。 */ }
+  }
   GM.edicts.push(rec);
 
   // 诏书入起居注（"诏令"分类·即时可见）

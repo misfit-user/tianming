@@ -300,7 +300,7 @@
         throw message('REFEREE_SOURCE_CHANGED','留办原决定与开工时的保管凭据不符');
       unresolvedOriginals.set(id,proof);
     }
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,courtExpiry,courtRegistered,dayPass,
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,civicDefers:summary.civicDefers,courtExpiry,courtRegistered,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
@@ -346,6 +346,8 @@
       throw message('REFEREE_RESULT_INVALID','封盘前取士名额与原诏回执不一致');
     if(!a.reissued.every(p=>R.Civic.heldReissue.trialRetained(ref.g,p)))
       throw message('REFEREE_RESULT_INVALID','封盘前原封驳与待议册同号收件不能相互证明');
+    if(!a.civicDefers.every(p=>R.Intake.civicBuildRetained(ref.g,p)))
+      throw message('REFEREE_RESULT_INVALID','封盘前原营造缓议凭据不能互证');
     if(a.courtExpiry.length&&!R.CourtStall.expiryRetained(ref.g,a.courtExpiry))
       throw message('REFEREE_RESULT_INVALID','原公开常朝决议的期限状态在封盘前发生不明变化');
     if(a.courtRegistered.length&&!R.CourtStall.registrationRetained(ref.g,a.courtRegistered))

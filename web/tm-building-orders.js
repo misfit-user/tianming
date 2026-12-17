@@ -324,7 +324,82 @@
       return !/已(?:经|然)?(?:开工|兴工|建成|落成|竣工)/.test(nearby);
     });
   }
-  TM.BuildingOrders = { propose: propose, draftRefs: draftRefs, capturePolish: capturePolish, polishedRefs: polishedRefs,
+  // 一份真实颁行的本方目录文教案：只给试演按原号留下原生缓议回执，不接开工。
+  function civicVisible(x, leaf) {
+    return !!x && typeof x === 'object' && !Array.isArray(x) && x.public!==false &&
+      (!x.hidden||leaf===true&&Number.isSafeInteger(x.hidden)&&x.hidden===x.hiddenCount&&x.hidden>=0) &&
+      !['private','_private','isPrivate','secret','_secret','isSecret','confidential','_hidden','isHidden','screened'].some(function(k){return !!x[k];}) &&
+      (x.visibility==null||x.visibility==='public') && (x.audience==null||x.audience==='public');
+  }
+  function civicCatalogue(game, project, e) {
+    var R=TM.Referee,view=R?.Pending?.playerSeat(game),f=view?.f;
+    if (!f || !view.ruler || game!==root.GM || project!==root.P || !civicVisible(e) ||
+        e.status!=='promulgated'||e.source!=='polish'||!Number.isSafeInteger(e.turn)||e.turn<1||e.turn>game.turn||
+        !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length!==1||e.buildingBindingText!==e.text||
+        !Array.isArray(e._chainEffects)||e._chainEffects.length) return null;
+    var key=e.buildingOrderRefs[0],o=ordersById(game,key),scope=identity(game);
+    if (!/^build-[a-z0-9-]{8,90}$/.test(key)||!civicVisible(o)||!scope.campaign||!scope.timeline||
+        o.campaign!==scope.campaign||o.originTimeline!==scope.timeline||o.createdTurn!==e.turn||
+        typeof e.text!=='string'||e.text!==o.content||e.text.length>1600||
+        !civicVisible(o.req)||!civicVisible(o.appraisal)||o.req.category!=='cultural'||
+        o.appraisal.source!=='catalogue'||o.issue!=null) return null;
+    var suggestions=Array.isArray(game._edictSuggestions)?game._edictSuggestions.filter(function(s){return s&&s.buildingOrderId===key;}):[];
+    var s=suggestions[0],req=o.req;
+    if (suggestions.length!==1||!civicVisible(s)||s.source!=='工程'||s.from!==o.regionName||
+        s.turn!==o.createdTurn||s.content!==o.content) return null;
+    var types=project.buildingSystem?.buildingTypes;
+    var entries=Array.isArray(types)?types.filter(function(x){return x&&x.name===req.name;}):[];
+    var t=entries[0],a=o.appraisal;
+    if (entries.length!==1||!civicVisible(t)||t.category!==req.category||(t.description||'')!==req.description||
+        !Number.isSafeInteger(t.baseCost)||t.baseCost<=0||!Number.isSafeInteger(t.buildTime)||t.buildTime<1||
+        a.costActual!==t.baseCost||a.timeActual!==t.buildTime||
+        e.text!=='〔营造案 '+key+'〕\n于 '+o.regionName+' 修建 '+t.name+'（预计费用 '+t.baseCost+' 两，工期 '+t.buildTime+' 回合）。——请AI按其描述综合判定实际效果。') return null;
+    var d=civicVisible(o.region)&&resolve(game,project,o.region);
+    var ownership=d&&d.id===o.region.id&&d.name===o.regionName&&R?.Writes?.placeOwnership(d,f);
+    var path=ownership&&R.ProjectProgress?.pathProof(game,d,f,d.id,null,civicVisible);
+    if (!path||path[0]!==o.region.faction||
+        d.buildings!=null&&(!Array.isArray(d.buildings)||d.buildings.some(function(b){return b&&b._buildingOrderId===key;}))) return null;
+    var mark=JSON.stringify([1,scope.campaign,scope.timeline,view.a.id,f.id,e.id,e.turn,
+      [o.id,o.region,o.regionName,o.req,o.appraisal,o.content]]);
+    return {o:o,mark:mark,site:d.id,place:d.name,edict:e.id,time:e.turn,source:key,
+      name:t.name,cost:t.baseCost,length:t.buildTime,ownership:JSON.stringify([ownership,path])};
+  }
+  function refereeCatalogueOrigin(game,project,e) {
+    var v=e.turn===game.turn&&civicCatalogue(game,project,e);
+    return v&&v.o.status==='draft'&&v.o.receipt==null?v.mark:null;
+  }
+  function refereeCatalogue(game,project,e) {
+    var v=e&&civicCatalogue(game,project,e),q=game?.qijuHistory;
+    if (!v||e._refereeCivicBuildOrigin!==v.mark||!Array.isArray(q)||
+        !Array.isArray(game.edicts)||game.edicts.filter(function(x){return x&&x.id===e.id;}).length!==1||!game.edicts.includes(e)) return null;
+    if (game.edicts.some(function(x){return x&&x!==e&&x.status==='promulgated'&&
+        Array.isArray(x.buildingOrderRefs)&&x.buildingOrderRefs.includes(v.source);})) return null;
+    var papers=q.filter(function(x){return x&&x._edictRef===e.id;}),paper=papers[0];
+    if (papers.length!==1||!civicVisible(paper)||paper.category!=='诏令'||paper.turn!==e.turn||paper.time!==e.time||
+        paper.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text) return null;
+    var hold=v.o.receipt;
+    if (v.o.status==='deferred') {
+      if (!civicVisible(hold)||hold.refereeEdict!==e.id||hold.requestId!==v.source||hold.name!==v.name||
+          hold.region!==v.place||hold.status!=='deferred'||hold.committed!==false||
+          hold.reason!=='本案缓议，未开工，未拨银。'||
+          !Number.isSafeInteger(hold.turn)||hold.turn<e.turn||hold.turn>game.turn||
+          hold.spent!=null||hold.buildingName!=null) return null;
+    } else if (v.o.status!=='draft'||hold!=null) return null;
+    return {proof:JSON.stringify([v.mark,v.ownership,paper.content]),source:v.source,edict:v.edict,time:v.time,
+      site:v.site,place:v.place,name:v.name,cost:v.cost,length:v.length,receipt:hold==null?null:copy(hold)};
+  }
+  function refereeDeferCatalogue(ctx,e,proof) {
+    var scope;
+    try { scope=TM.Referee.Turn.current(ctx); }
+    catch (_) { return {ok:false,reason:'不在原裁判事务中，未记缓议。'}; }
+    var game=scope.g,project=scope.p,v=refereeCatalogue(game,project,e),o=v&&ordersById(game,v.source);
+    if (!v||v.proof!==proof||v.receipt||!o||
+        !['status','receipt'].every(function(k){return Object.getOwnPropertyDescriptor(o,k)?.writable;}))
+      return {ok:false,reason:'原营造案不可缓议，仍以原簿为准。'};
+    // 同一原回执格式；quiet 不发旧自动回报、另记交割或让旧批派生建筑。
+    return feedback(game,o,'deferred','本案缓议，未开工，未拨银。',{refereeEdict:e.id},true);
+  }
+  TM.BuildingOrders = { refereeCatalogueOrigin:refereeCatalogueOrigin, refereeCatalogue:refereeCatalogue, refereeDeferCatalogue:refereeDeferCatalogue, propose: propose, draftRefs: draftRefs, capturePolish: capturePolish, polishedRefs: polishedRefs,
     collect: collect, current: current, prompt: prompt, matching: matching, execute: execute, missing: missing,
     protectOutput: protectOutput, ownedPayment: ownedPayment, apply: apply, manages: manages, resolve: resolve, list: book, pending: pending, finish: finish, begin: begin, verifyReceipts: verifyReceipts };
   if (typeof module !== 'undefined' && module.exports) module.exports = TM.BuildingOrders;

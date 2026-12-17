@@ -74,7 +74,7 @@
         !Number.isSafeInteger(e.polishVersion)||e.id.split('-')[3]!==String(e.polishVersion)||
         !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||!line(e.text,4096)||!line(e.time,80)||
         !approved(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status','source','style','styleLabel',
-          'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin']))return null;
+          'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin','_refereeCivicBuildOrigin']))return null;
     const q=unique(g.qijuHistory,'_edictRef',e.id);
     if(!approved(q,['turn','time','category','content','_edictRef'])||q.turn!==e.turn||q.time!==e.time||q.category!=='诏令'||
         q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
@@ -147,7 +147,16 @@
     }
     return deals;
   }
-  const evidenceValue=e=>e.edict||e.deal?JSON.stringify([e.text,e.edict||e.deal]):e.text;
+  function civicBuildView(g,id){
+    const e=unique(g.edicts,'id',id);
+    if(!publishedPaper(g,e)||!e._refereeCivicBuildOrigin)return null;
+    return TM.BuildingOrders?.refereeCatalogue(g,global.P,e)||null;
+  }
+  function civicBuildRetained(g,row){
+    const v=civicBuildView(g,row.edict);
+    return !!v&&!!v.receipt&&v.proof===row.proof&&v.source===row.source&&JSON.stringify(v.receipt)===row.receipt;
+  }
+  const evidenceValue=e=>e.edict||e.deal||e.build?JSON.stringify([e.text,e.edict||e.deal||e.build]):e.text;
   function trackedPublicEdicts(g){
     const orders=[];
     for(const t of array(g._edictTracker)){
@@ -212,6 +221,15 @@
       add({kind:'court-followup',from:'常朝',keys:[key],title:'原常朝准奏·待跟进',
         evidence:{key,text:'原常朝已准奏〔'+row.id+'〕，原簿仍待跟进；不作已执行。'}});
     }
+    if(trial)for(const e of array(g.edicts)){
+      if(!e?._refereeCivicBuildOrigin)continue;
+      const v=civicBuildView(g,e.id);
+      if(!v)continue;
+      const key='civicBuild:'+v.source;
+      add({kind:'civic-build',from:'营造',keys:[key],title:'原文教营造待核',evidence:{key,
+        text:'颁行于第 '+v.time+' 回的原目录文教营造〔'+v.source+'〕；有案不等于开工。',
+        build:{edict:v.edict,source:v.source,proof:v.proof}}});
+    }
     if(trial)for(const row of receivedCivilDeals(g)){
       const key='deliveredDeal:'+row.id;
       add({kind:'received-deal',from:'使节',keys:[key],title:'原使节交割·待本人应答',
@@ -250,7 +268,7 @@
       const head=group.find(x=>x.kind==='order')||group[0];
       return {priority,collision,decisions,evidence:group.filter(x=>x.evidence).map(x=>x.evidence),score:Math.max(...group.map(x=>x.score||0)),
         kind:head.kind,from:head.from,known:head.kind==='facet',
-        optional:head.kind==='case-review-plan'||head.kind==='court-followup'||head.kind==='held-reissue'||head.kind==='received-deal',reviewCase:head.reviewCase,heldReissue:head.heldReissue,
+        optional:head.kind==='case-review-plan'||head.kind==='court-followup'||head.kind==='held-reissue'||head.kind==='received-deal'||head.kind==='civic-build',reviewCase:head.reviewCase,heldReissue:head.heldReissue,
         keys:[...new Set(group.flatMap(x=>x.keys))],
         title:(collision?'【撞车】':'')+head.title+(group.length>1?'（并 '+group.length+' 件）':''),
         note:group.map(x=>x.title+(x.note?'：'+x.note:'')).join('\n')};
@@ -531,6 +549,7 @@
     }
     const hasExamQuota=!!scopes.get(intake).examQuotas.size;
     const hasPublishedEdict=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.edict));
+    const hasCivicBuild=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.build));
     const hasReceivedDeal=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.deal));
     const hasLocalBooks=!!trialCtx&&!!R.Pending.fiscalReader(global.GM);
     const hasLocalRegister=!!trialCtx&&!!R.Pending.localReader(global.GM);
@@ -545,6 +564,14 @@
           signals(s.g,row=>live.set(row.evidence.key,evidenceValue(row.evidence)),s.trial);
           if(evidence.some(e=>live.get(e.key)!==evidenceValue(e)))return reject('原案已变或不再公开，不能调卷');
           material.push(...evidence.map(e=>e.text));
+          for(const e of evidence)if(e.build){
+            const v=civicBuildView(s.g,e.build.edict);
+            if(!v||v.proof!==e.build.proof)return reject('原营造案、刊行或现时属地已变，不能调卷');
+            const state=v.receipt?'原册已有缓议回执（第 '+v.receipt.turn+' 回），未开工、未拨银。':
+              '原案待核，未开工、未拨银；可另轮明确缓议。';
+            material.push(v.place+'·'+v.name+'，原目录预计 '+v.cost+' 两／'+v.length+' 回，'+state);
+            ctx.seen.saw(e.key,state,undefined,v.proof);
+          }
           if(evidence.some(e=>e.deal))material.push('用 readReceivedDeal 按同件原号逐页核原文；只许调卷或留案。');
           if(evidence.some(e=>e.edict))material.push('用 readPublishedEdict 按原号逐页调全文：'+evidence.filter(e=>e.edict).map(e=>e.edict.id).join('、')+'。原颁行待回报，不是实办。');
         }
@@ -589,10 +616,11 @@
         active(a,ctx)?writes.closeMatter(ctx,a.matter,{account:a.account}):reject('无此在办件'),'control'),
       spec('deferMatter','办不了的留案，写明缘由。',['matter','reason'],(a,ctx)=>{
         const s=active(a,ctx),item=docket.get(a.matter),rows=writes.book.of(a.matter);
-        if(!s||a.reason.length>200||rows.length&&!reviewWriteProof(s,item,rows))
+        if(!s||a.reason.length>200||rows.length&&!reviewWriteProof(s,item,rows)&&!civicBuildMemo(s,item,rows))
           return reject('无此在办件、缘由过长或已落须核账');
-        docket.defer(a.matter,rows.length?'已立限，待复核；原案未处置':a.reason);
-        return {ok:true,text:rows.length?'已立限，留案待复核；原案未处置。':'尚无回奏，留案复核。',matters:[a.matter]};
+        const why=rows.length?(item.kind==='civic-build'?'已缓议，未开工、未拨银':'已立限，待复核；原案未处置'):a.reason;
+        docket.defer(a.matter,why);
+        return {ok:true,text:rows.length?why+'。':'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
     if(hasLocalBooks)tools.push(spec('readFiscalBook','查财计面的本方实账：query 填「中央国库」查钱粮帛，「目录」「目录/页码」或原库号查地方实体公库。未明不等于零。',
@@ -661,6 +689,24 @@
           '旧地册：口 '+num('mouths')+'、户 '+num('households')+'、丁 '+num('ding')+'，不作在籍或可征口径';
         return {ok:true,text:label+'；'+figures+'。查现册，不是新增户口、征收或实办回执。'};
       }));
+    if(hasCivicBuild)tools.push(spec('deferCivicBuild','对已调卷的原目录文教营造记一次缓议。不是批准开工或拨银，只收本案与原营造号。',
+      ['matter','source'],(a,ctx)=>{
+        const s=active(a,ctx),item=s?.docket.active();
+        if(!s?.trial||item?.id!==a.matter||item.kind!=='civic-build')return reject('请先调本件原营造卷');
+        const evidence=s.evidence.get(a.matter)?.find(e=>e.build?.source===a.source),seen=evidence&&ctx.seen.get(evidence.key);
+        if(!evidence)return reject('不是本件原营造号');
+        if(!seen?.valid||seen.fact!==evidence.build.proof)return reject('另轮先调本件营造原卷');
+        const v=civicBuildView(s.g,evidence.build.edict);
+        if(!v||v.proof!==evidence.build.proof||!/^r[1-9]\d{0,9}$/.test(ctx.receiptId))return reject('原营造案不再相符，未记缓议');
+        if(v.receipt||s.book.of(a.matter).length)return reject('此案已有原缓议回执，不再记');
+        const e=unique(s.g.edicts,'id',v.edict);
+        const result=TM.BuildingOrders.refereeDeferCatalogue(s.trialCtx,e,v.proof);
+        if(!result.ok)return reject(result.reason);
+        const due={edict:v.edict,source:v.source,proof:v.proof,receipt:JSON.stringify(result.receipt)};
+        if(!civicBuildRetained(s.g,due))throw Error('原营造缓议回执不能互证');
+        s.book.add({matter:a.matter,tool:'deferCivicBuild',receipt:ctx.receiptId,due});
+        return {ok:true,changed:true,text:'本案缓议，未开工，未拨银。',matters:[a.matter]};
+      },'runtime-write'));
     if(hasReceivedDeal)tools.push(spec('readReceivedDeal','逐页查本件已送达本位的交割原文；source 填原交割号，page 从「1」起。不得凭此签约、兑现或写入公开史。',
       ['matter','source','page'],(a,ctx)=>{
         const s=active(a,ctx),item=s?.docket.active();
@@ -743,11 +789,17 @@
     const live=new Map(publicInput(g).currentIssues.map(x=>[x.id,JSON.stringify(x)]));
     return rows.every(x=>live.get(x.id)===x.original);
   }
+  function civicBuildMemo(s,item,rows){
+    if(item.kind!=='civic-build'||item.keys.length!==1||rows.length!==1)return null;
+    const e=s.evidence.get(item.id)?.[0]?.build,r=rows[0];
+    return e&&r.due&&r.matter===item.id&&r.tool==='deferCivicBuild'&&
+      ['edict','source','proof'].every(k=>e[k]===r.due[k])&&civicBuildRetained(s.g,r.due)?r.due:null;
+  }
   function trialSummary(intake,ctx){
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], reissued=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], reissued=[], civicDefers=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -787,6 +839,16 @@
         if(live.ruler&&live.f.id===proof.side)visible.push({id:actual.receipt,actionId:actual.actionId,text:book[0].fact});
         continue;
       }
+      if(item.kind==='civic-build'){
+        const rows=s.book.of(item.id);
+        if(item.status!=='deferred'&&!wordingRejected(s,item))throw Error('已颁营造案只能留待或按原册缓议');
+        if(rows.length){
+          const due=civicBuildMemo(s,item,rows);
+          if(!due)throw Error('未能核定同号营造缓议的原回执');
+          civicDefers.push(due);
+        }
+        continue;
+      }
       if(!decisions){
         if(item.status==='deferred'||['court-followup','received-deal'].includes(item.kind)&&wordingRejected(s,item)&&!s.book.of(item.id).length)continue;
         const failed=failedPublicIssue(s,item);
@@ -820,8 +882,8 @@
         visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
       }
     }
-    if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+reissued.length)throw Error('有已落实账未正式核定');
-    return {rows,visible,reviewSchedules,examSettlements,reissued,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+reissued.length+civicDefers.length)throw Error('有已落实账未正式核定');
+    return {rows,visible,reviewSchedules,examSettlements,reissued,civicDefers,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -893,5 +955,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,civicBuildRetained,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

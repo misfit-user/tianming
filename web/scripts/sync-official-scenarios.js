@@ -5,6 +5,7 @@
 //   - web/scenarios/*.js                         网页/安卓/桌面内置注册脚本（也是桌面 seeder 与剧本工坊预览的数据来源）
 //   - web/preview/official-scenarios-bundle.js   剧本编辑器适配器（读三个内建脚本的注册表，按 id 换 key）
 //   - web/preview/scenario-editor-reset-data.js  剧本编辑器 reset 基线
+//   - web/preview/scenario-editor-startup-data.js 剧本工坊首屏元数据（本实验尚未接入口）
 //   - web/bundled-scenarios/*.json + manifest.json（Pages/热更按需加载素材）
 //
 // 用法：
@@ -116,9 +117,7 @@ function serializePreview(entries) {
     + '})(typeof window !== "undefined" ? window : globalThis);\n';
 }
 
-function serializeEditorResetData(sourceHash) {
-  const builder = require('./build-scenario-editor-reset-data.js');
-  const payload = builder.buildPayload({ sourceSha256: sourceHash });
+function serializeEditorResetData(payload) {
   return [
     '/* GENERATED FILE. Run `node web/scripts/sync-official-scenarios.js`. */',
     '(function(global){',
@@ -126,6 +125,20 @@ function serializeEditorResetData(sourceHash) {
     '  var data = ' + JSON.stringify(Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'scenario'))) + ';',
     '  data.scenario = ' + serializeScenarioExpression(payload.scenario) + ';',
     '  global.TM_SCENARIO_EDITOR_RESET_DATA = data;',
+    '})(typeof window !== "undefined" ? window : globalThis);',
+    ''
+  ].join('\n');
+}
+
+function serializeEditorStartupData(payload) {
+  // Fixed projection: adding a property to the full reset seed must not make
+  // maps, people, or draft data silently return to the startup asset.
+  const { sourceSha256, source, summary, blueprint } = payload;
+  const metadata = { sourceSha256, source, summary, blueprint };
+  return [
+    '/* GENERATED FILE. Run `node web/scripts/sync-official-scenarios.js`. */',
+    '(function(global){',
+    '  global.TM_SCENARIO_EDITOR_STARTUP_DATA = ' + JSON.stringify(metadata) + ';',
     '})(typeof window !== "undefined" ? window : globalThis);',
     ''
   ].join('\n');
@@ -163,7 +176,10 @@ function buildArtifacts() {
     files.set(path.join(WEB_ROOT, 'bundled-scenarios', entry.filename), entry.runtimeJson);
   });
   files.set(path.join(WEB_ROOT, 'preview', 'official-scenarios-bundle.js'), serializePreview(entries));
-  files.set(path.join(WEB_ROOT, 'preview', 'scenario-editor-reset-data.js'), serializeEditorResetData(tianqi.hash));
+  const builder = require('./build-scenario-editor-reset-data.js');
+  const resetPayload = builder.buildPayload({ sourceSha256: tianqi.hash });
+  files.set(path.join(WEB_ROOT, 'preview', 'scenario-editor-reset-data.js'), serializeEditorResetData(resetPayload));
+  files.set(path.join(WEB_ROOT, 'preview', 'scenario-editor-startup-data.js'), serializeEditorStartupData(resetPayload));
 
   const manifest = {
     schemaVersion: 1,
@@ -250,4 +266,4 @@ if (require.main === module) {
   catch (err) { console.error('[official-sync] FAIL\n' + (err && err.stack || err)); process.exit(1); }
 }
 
-module.exports = { ENTRIES, REPO_ROOT, WEB_ROOT, SOURCE_DIR, buildArtifacts, sync, main };
+module.exports = { ENTRIES, REPO_ROOT, WEB_ROOT, SOURCE_DIR, buildArtifacts, serializeEditorResetData, serializeEditorStartupData, sync, main };

@@ -1,6 +1,6 @@
 # 工坊启动数据：诊断与分阶段实施方案
 
-基线：`ed38cd10577f7e7ac28176486457c4100d057b97`。本分支只补诊断与测试，不改变加载行为。
+基线：`ed38cd10577f7e7ac28176486457c4100d057b97`。此后续实验分支加入了生成层的轻文件，仍不改变加载行为。
 
 ## 路径和现状
 
@@ -20,3 +20,5 @@
 ## 本分支已验
 
 `node web/scripts/verify-scroll-official-source-boundary.cjs` 使用真实页面标签与现有加载脚本，在 Node 夹具中测试只加载所选源、取消、file:// 回退及临时注册释放；不执行任何真实大卷，不是浏览器验收。
+
+后续实验增加 `scenario-editor-startup-data.js`，由 `sync-official-scenarios.js` 从同一个 reset payload 投影出来源、源哈希、摘要和蓝图；读取入口仍用全文产物。运行 `node web/scripts/verify-scroll-startup-data-split.cjs` 可检查真实天启源 SHA、轻重工件元数据一致、旧全文重生成完全相等。当前轻文件 17,262 字节、旧文件 10,069,185 字节；只有后续兼容入口接好才会有浏览器收益。

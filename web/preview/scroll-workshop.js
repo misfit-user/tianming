@@ -586,7 +586,7 @@
       reviewNote='';
     }
     adminPath=adminId='';
-    m = i; r = index; t = tab; section = bucket; query = ''; manual = '';
+    bookEditor=null;m = i; r = index; t = tab; section = bucket; query = ''; manual = '';
     const p = base() || groups()[t]?.[1]?.[0]?.[0] || group()[3] || 'name';
     state.selectedModuleId = groupIds[m];
     state.selectedField = p.split('.')[0];
@@ -777,6 +777,8 @@
   const supportCss=document.createElement('link');
   supportCss.rel='stylesheet';supportCss.href='scroll-support.css?v=workshop-r16';
   root.append(supportCss);
+  const bookStyle=document.createElement('link');
+  bookStyle.rel='stylesheet';bookStyle.href='scroll-book-triptych.css?v=book-triptych-1';root.append(bookStyle);
   const dutyCss=document.createElement('link');dutyCss.rel='stylesheet';dutyCss.href='scroll-duty-picker.css?v=workshop-r21-office';root.append(dutyCss);
   const shanhai=document.createElement('link');
   shanhai.rel='stylesheet';shanhai.href='shanhai.css?v=workshop-r9';root.append(shanhai);
@@ -1162,7 +1164,11 @@
     // 只沿用本条自己的同名直接文字/数值格。嵌套属官、关系、下拉与隐藏字段不猜对应格。
     const key=p?.startsWith(prefix) && plainRosterField(former) ? p.slice(prefix.length) : '';
     pickRosterRecord(index);revealSelection();
-    const current=/^[A-Za-z][A-Za-z0-9_]*$/.test(key) && nodeFor(base()+'.'+key);
+    const destination=base()+'.'+key;
+    if(/^[A-Za-z][A-Za-z0-9_]*$/.test(key)&&studioBookKind()){
+      studioBookLocate(destination);renderWork();
+    }
+    const current=/^[A-Za-z][A-Za-z0-9_]*$/.test(key) && nodeFor(destination);
     if(plainRosterField(current)&&former.localName===current.localName&&former.type===current.type){
       current.focus({preventScroll:true});current.scrollIntoView({block:'nearest',inline:'nearest'});
     } else {
@@ -1262,6 +1268,180 @@
       refreshScale(x);
     } else if (changedControl===x) flush(x);
   }
+  // 职官志、列传、度支册共用读卷/修卷入口；字段、校验、修改记录仍走原工作台。
+  let bookEditor=null,bookResource=0;
+  function studioBookKind(){
+    const record=records()[r], present=record&&typeof record==='object'&&!Array.isArray(record);
+    if(m===3 && listPath()==='officeTree' && present && [0,1,3].includes(t))return 'office';
+    if(m===1 && listPath()==='characters' && present)return 'person';
+    if(m===5 && [0,1].includes(t))return 'fiscal';
+    return '';
+  }
+  const studioOfficePath=p=>p?.match(/^(officeTree\.\d+(?:\.subs\.\d+)*\.positions\.\d+)\./)?.[1]||'';
+  function studioBookEditor(){
+    if(!studioBookKind() ||bookEditor?.doc!==doc||bookEditor?.m!==m||bookEditor?.t!==t||bookEditor?.r!==r)return null;
+    return bookEditor;
+  }
+  const studioBookKeeps=(leaf,path)=>leaf.keys?.includes(path) || !!leaf.scope && path.startsWith(leaf.scope+'.');
+  function studioBookLocate(path){
+    if(!path||!studioBookKind()||!groups()[t]?.[1]?.some(([p])=>p===path))return;
+    const scope=studioOfficePath(path);
+    const open=studioBookEditor();
+    if(open?.scope===scope&&(!open.keys||open.keys.includes(path)))return;
+    bookEditor={doc,m,r,t,scope};
+  }
+  function studioBookTitle(label,title,note,action=''){
+    return '<header class="sbMast"><div><small>'+E(label)+'</small><h2 tabindex="-1">'+E(title)+
+      '</h2>'+(note?'<p>'+E(note)+'</p>':'')+'</div>'+action+'</header>';
+  }
+  function studioNote(value){
+    return typeof value==='string'&&value.trim()?'<p class="sbProse">'+E(value)+'</p>':'';
+  }
+  const studioDatum=(value,blank='未填写')=>scalar(value)||blank;
+  function studioReadFacts(facts){
+    return '<dl class="sbFacts">'+facts.map(([key,value])=>'<div><dt>'+E(key)+'</dt><dd>'+E(studioDatum(value))+'</dd></div>').join('')+'</dl>';
+  }
+  function studioPostRows(index){
+    const slots=groups()[index]?.[1]||[];
+    return slots.flatMap(([p,l,kind,w,heading],i)=>{
+      const scope=heading && studioOfficePath(p);
+      return scope && val(scope) ? [{scope,i,record:val(scope)}]:[];
+    });
+  }
+  function studioReadOffice(){
+    const tableIndex=t===3?3:1, positions=studioPostRows(tableIndex), root=entry();
+    const title=studioBookTitle('职官志 · 剧本资料',rowTitle(root),scalar(root.faction),
+      '<div class="sbTools">'+fieldIndexButton()+btn('postNew','增设官职','plus','sbAction')+'</div>');
+    const summary=t===0?'<div class="sbIntro">'+studioNote(root.desc||root.description)+
+       btn('studyEdit','编辑官署资料','brush','sbQuiet')+'</div>':'';
+    const lands=new Map();
+    for(const row of positions){
+      const branch=row.scope.split('.positions.')[0];
+      if(!lands.has(branch))lands.set(branch,[]);
+      lands.get(branch).push(row);
+    }
+    const label=path=>{
+      const parts=path.split('.');
+      return parts.map((part,i)=>part==='subs'?scalar(val(parts.slice(0,i+2).join('.'))?.name):'').filter(Boolean).join(' / ') || scalar(root.name);
+    };
+    const sections=[...lands].map(([path,items])=>'<tbody><tr class="sbGroup"><th colspan="4" scope="rowgroup">'+E(label(path))+'</th></tr>'+
+      items.map(({record,scope,i})=>{
+        const link=viewTable.describe(scope+'.holder');
+        const found=link && !link.lock && links.lookup(link);
+        const holder=found?.warning?studioDatum(scalar(record.holder)||record.holderId,'待核对'):found?.row?.title||studioDatum(scalar(record.holder)||record.holderId,'未登记');
+        const more=Array.isArray(record.additionalHolders)?record.additionalHolders.filter(v=>v!=null&&v!=='').length:0;
+        const caption=studioDatum(record.name,'未命名官职'), count=studioDatum(record.establishedCount,'未记');
+        return '<tr><td><span class="sbRank">'+E(studioDatum(record.rank,'未记'))+'</span></td><th scope="row">'+E(caption)+'</th><td class="sbNumber">'+E(count)+'</td>'+
+          '<td><span>'+E(holder)+'</span>'+(found?.warning?'<small class="sbWarning">'+E(found.warning)+'</small>':'')+
+          (more?'<small>另记 '+more+' 人</small>':'')+
+          btn('studyPost:'+i,'编辑','right','sbRowAction','aria-label="'+E('编辑 '+label(path)+' '+caption)+'"')+'</td></tr>';
+      }).join('')+'</tbody>').join('');
+    return '<article class="studioBook studioOffice">'+title+summary+
+      (positions.length?'<table class="sbOfficeTable"><caption><span tabindex="-1">开局官职册</span><small>'+positions.length+' 职</small></caption>'+
+        '<thead><tr><th scope="col">品级</th><th scope="col">官名</th><th scope="col">员额</th><th scope="col">开局任职者</th></tr></thead>'+sections+'</table>':
+        '<p class="sbEmpty">本署尚未设职，可从上方增设。</p>')+
+      '<p class="sbColophon">只列剧本登记。改稿不执行任命，也不自动改写人物职衔。</p></article>';
+  }
+  function studioReadPerson(items){
+    const x=entry(),desc=items.find(([,label])=>label==='人物小传')?.[0];
+    const page=groups()[t][0];
+    if(t!==0){
+      const entries=[];
+      let section={name:page,fields:[]};entries.push(section);
+      for(const [path,label,type,w,heading] of items) {
+        if(heading){section={name:heading,fields:[]};entries.push(section);}
+        const raw=val(path);
+        if((raw==null||raw==='')&&t!==2)continue;
+        if(type==='a'&&typeof raw==='string')section.fields.push({label,prose:raw});
+        else{
+          const report=folioFieldReadout(path);
+          const value=report.value+(report.note?' · '+report.note:'');
+          section.fields.push({label,value});
+        }
+      }
+      return '<article class="studioBook studioPerson">'+studioBookTitle('人物图志 · '+page,rowTitle(x),scalar(x.officialTitle||x.title),
+        '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','编辑'+E(page),'brush','sbAction')+'</div>')+
+        (t===1?dossierStrip():'')+entries.filter(x=>x.fields.length).map(x=>{
+          const facts=x.fields.filter(v=>!v.prose).map(v=>[v.label,v.value]);
+          return '<section class="sbChapter"><h3>'+E(x.name)+'</h3>'+(facts.length?studioReadFacts(facts):'')+
+            x.fields.filter(v=>v.prose).map(v=>'<h4>'+E(v.label)+'</h4>'+studioNote(v.prose)).join('')+'</section>';
+        }).join('')+(entries.every(x=>!x.fields.length)?'<p class="sbEmpty">原卷未登记此页资料。</p>':'')+'</article>';
+    }
+    return '<article class="studioBook studioPerson">'+studioBookTitle('人物图志 · 列传',rowTitle(x),scalar(x.officialTitle||x.title),
+      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','编辑身份履历','brush','sbAction')+'</div>')+
+      '<div class="sbIdentity">'+face(x)+studioReadFacts([['表字',x.zi],['籍贯',x.birthplace],['任地 / 居所',x.location],['年龄',x.age]])+'</div>'+
+      '<section class="sbChapter"><h3>人物小传</h3>'+(studioNote(desc&&val(desc))||'<p class="sbEmpty">本卷尚未写小传。</p>')+'</section>'+
+      dossierStrip()+'</article>';
+  }
+  function studioReadFiscal(items){
+    const stock=t===0, label=stock?'帑廪':'户口';
+    const keys=['Money','Grain','Cloth'];
+    const resource=keys[bookResource]||keys[0];
+    const key='guoku.initial'+resource,quota='guoku.quota'+resource;
+    const resources=items.filter(([path])=>/^guoku\.initial(?:Money|Grain|Cloth)$/.test(path));
+    const caption=(path)=>items.find(([p])=>p===path)?.[1]?.replace(/^存/,'')||'';
+    const money=(path)=>{
+      const raw=val(path), digits=scalar(raw);
+      return /^-?(?:0|[1-9]\d+)$/.test(digits)?digits.replace(/\B(?=(\d{3})+(?!\d))/g,','):studioDatum(raw,'未登记');
+    };
+    const units=val('economyConfig.unit'),unit=stock&&typeof units==='object'&&units?scalar(units[resource.toLowerCase()]):'';
+    const retained=stock?str('guoku.historicalContext'):str('populationConfig.initial.note');
+    const values=stock?'<nav aria-label="帑廪物项" class="sbResources">'+resources.map(([path],i)=>
+      btn('studyResource:'+i,'<span>'+E(caption(path))+'</span><b>'+E(money(path))+'</b>','','sbResource',
+        'aria-pressed="'+(i===bookResource)+'"')).join('')+'</nav>'+
+      '<section class="sbChapter sbLedger"><div class="sbLedgerHead"><h3>'+E(caption(key)||'物项')+(unit?' <small>'+E(unit)+'</small>':'')+'</h3>'+
+      btn('studyItem','编辑此物项','brush','sbQuiet')+'</div>'+
+      studioReadFacts([['开局库存',money(key)],['剧本定额',money(quota)]])+'</section>':
+      '<section class="sbChapter sbLedger"><h3>全国开局户口</h3>'+
+        studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[l,money(p)]))+'</section>';
+    return '<article class="studioBook studioFiscal">'+studioBookTitle('度支册 · 剧本资料',label,
+      stock?'开局国库':'编户与人口',btn('studyEdit',stock?'编辑国库与定额':'编辑户口','brush','sbAction'))+
+      '<div class="'+(stock?'sbAccounts':'sbPopulation')+'">'+values+'</div>'+
+      (retained?'<section class="sbChapter sbContext"><h3>'+ (stock?'度支说明':'人口说明')+'</h3>'+studioNote(retained)+'</section>':'')+
+      '<p class="sbColophon">'+(stock?'沿用剧本账册的计量单位；库存与定额不是游戏内的本期收支。':'只列剧本全国开局配置；不代算各省实报、逃户或变动。')+'</p></article>';
+  }
+  function studioBookRead(kind,items){
+    return kind==='office'?studioReadOffice():kind==='person'?studioReadPerson(items):studioReadFiscal(items);
+  }
+  function studioBookEditHead(kind,leaf){
+    const title=kind==='office'?studioDatum(leaf.scope?val(leaf.scope)?.name:entry().name,'官署资料'):
+      kind==='person'?rowTitle(entry()):t===0?(leaf.keys?'帑廪 · '+['钱','粮','布'][bookResource]:'帑廪 · 国库与定额'):'户口 · 编户与人口';
+    return '<div class="studioBook studioEditHead">'+studioBookTitle('修卷 · 剧本资料',title,
+      leaf.scope?'只改此官职。按 Esc 可还原正在填写的一格。':'按 Esc 可还原正在填写的一格；已记录的修订可撤销。',
+      '<div class="sbTools">'+fieldIndexButton()+btn('studyBack',kind==='office'&&leaf.scope?'返回官职册':'返回读卷','back','sbAction')+'</div>')+'</div>';
+  }
+  function studioBookAction(cmd,i){
+    const kind=studioBookKind();
+    if(!kind||modal.open||atlasStudio?.active())return;
+    if(cmd==='studyResource'){
+      if(kind!=='fiscal'||t!==0||![0,1,2].includes(i))return;
+      bookResource=i;renderWork();$('#work [data-act="studyResource:'+i+'"]')?.focus({preventScroll:true});
+      return;
+    }
+    if(cmd==='studyBack'){
+      const editor=studioBookEditor(),old=editor?.scope;
+      bookEditor=null;renderWork();
+      const row=old&&studioPostRows(t===3?3:1).find(a=>a.scope===old);
+      const target=row?$('#work [data-act="studyPost:'+row.i+'"]'):
+        $('#work [data-act="'+(editor?.keys?'studyItem':'studyEdit')+'"]');
+      (target||$('#work .sbMast h2'))?.focus();return;
+    }
+    if(cmd==='studyPost'){
+      const index=t===3?3:1, row=studioPostRows(index).find(a=>a.i===i);
+      if(kind==='office'&&row)return officeView(row.scope,index);
+      return;
+    }
+    if(cmd==='studyItem'&&kind==='fiscal'&&t===0){
+      const item=['Money','Grain','Cloth'][bookResource],key='guoku.initial'+item;
+      bookEditor={doc,m,r,t,scope:'',keys:[key,'guoku.quota'+item]};
+      renderWork();nodeFor(key)?.focus();return;
+    }
+    if(cmd==='studyEdit'){
+      bookEditor={doc,m,r,t,scope:''};
+      renderWork();$('#work .sbMast h2')?.focus();
+    }
+  }
+
   const offices=window.TM.ScrollOffice;
   let officeTicket;
   function officePath(index) {
@@ -1282,7 +1462,8 @@
     if (m!==3 || ![1,3].includes(t)) return usual;
     const pos=path.slice(0,path.lastIndexOf('.')), row=val(pos);
     if (!row) return usual;
-    return '<div class="fieldGroup w3 postHeading"><div class="postTitle"><h4>'+E(heading)+'</h4>'+
+    const caption=studioBookEditor()?.scope===pos?(t===1?'开局任职与职责':'编制与职权'):heading;
+    return '<div class="fieldGroup w3 postHeading"><div class="postTitle"><h4>'+E(caption)+'</h4>'+
       btn('postTurn:'+index,t===1?'编制职权':'任职名单','right','postTurn')+
       btn('postDelete:'+index,'','trash','postDelete','title="撤去空职" aria-label="撤去空职 '+E(heading)+'"')+'</div>'+
       '<div class="seatLine" data-seat="'+index+'">'+seatNotice(row,index)+'</div></div>';
@@ -1302,8 +1483,9 @@
   }
   function officeView(pos,index) {
     close();shut();
-    t=index;renderWork();
+    t=index;
     const key=pos+(index===1?'.name':'.establishedCount');
+    studioBookLocate(key);renderWork();
     const slot=groups()[index][1].findIndex(item=>item[0]===key);
     revealSelection();
     if (slot>=0) jumpTo(slot);
@@ -1781,9 +1963,9 @@
   }
   // 手指可横滑；只在分栏确实放不下时出现页码和直达目录，避免窄屏只露半个标题。
   function tabStrip(g,title) {
-    if (!group()[3]) return '<div class="tabs single">'+btn('showList',E(title),'down','focused')+'</div>';
+    if (!group()[3] && m!==5) return '<div class="tabs single">'+btn('showList',E(title),'down','focused')+'</div>';
     const wide=g.some(([name])=>name.length>4);
-    const eventNames=eventDeskActive()?['事件正文','触发与结果','涉及人物与势力']:null;
+    const eventNames=eventDeskActive()?['事件正文','触发与结果','涉及人物与势力']:m===5?['帑廪','户口','经济与赋税']:null;
     return '<div class="tabStrip'+(wide?' longTitles':'')+'"><div class="tabs" role="group" aria-label="条目分栏">'+g.map(([n],i)=>
       btn('tab:'+i,E(eventNames?.[i]||n),'',i===t?'focused':'','aria-pressed="'+(t===i)+'"')).join('')+
       '</div>'+btn('tabIndex',(t+1)+' / '+g.length,'down','tabIndex',
@@ -2088,11 +2270,15 @@
     if (!g[t]) t = 0;
     sheet.dataset.leaf=String(t);
     const [title, items, note] = g[t];
+    const card=studioBookKind(), leaf=studioBookEditor(), readBook=card&&!leaf;
+    const pageBody=readBook?studioBookRead(card,items):null;
+
     const pair=m===0 && title==='开局身份' && checkView.pair(sc(),viewTable);
     startPair=pair?{refs:pair.refs,lease:adapter.captureLease()}:null;
     const openingChoice=(item,index)=>{
       if (pair && item[0]==='playerInfo.characterName') return pair.html;
       if (pair && item[0]==='playerInfo.factionName') return '';
+      if(leaf?.scope&&t===1&&item[0]===leaf.scope+'.holder') item=[item[0],'开局任职者',...item.slice(2)];
       return fieldHTML(item,items.length,index);
     };
     const blank = group()[3] && (!records()[r] || typeof records()[r] !== 'object');
@@ -2100,11 +2286,12 @@
     const officerTools=officeToolbar();
     const cues = folio&&!officerTools?folioPartCue(title):'';
     const eventBody=eventDesk?eventHero()+tabStrip(g,title)+'<div class="fieldsWrap evPage">'+eventFields(items)+'</div>':null;
-    const content = blank ? blankPage() : eventBody || hero() +
+    const bookBody=readBook?tabStrip(g,title)+'<div class="fieldsWrap sbScroll">'+pageBody+'</div>':null;
+    const content = blank ? blankPage() : eventBody || bookBody || (leaf?studioBookEditHead(card,leaf):hero()) +
       tabStrip(g,title) + cues +
-      '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + officerTools + ruleToolbar() + groupTools(items) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
+      '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + (leaf?'':officerTools) + ruleToolbar() + (leaf?.scope?'':groupTools(items)) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
         '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') +
-        (persons() && t===0 ? ' flIdentityFields':persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? folioFields(items,openingChoice) :
+        (persons() && t===0 ? ' flIdentityFields':persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? ((leaf?.scope||leaf?.keys)?items.map((row,i)=>studioBookKeeps(leaf,row[0])?openingChoice(row,i):'').join(''):folioFields(items,openingChoice)) :
           (m===8 && (freeRules() || t===2 && rules.variableLists(sc()).length) ?
           '<div class="emptyOffice w3"><b>'+(t===2?'尚无变量':'尚未列出规则')+'</b><p>'+
            (t===2?'为本卷设置带初始值和变化区间的指标。':'每条规则各自成段，新增后可排序、展笺或删除。')+'</p></div>' :
@@ -2210,6 +2397,7 @@
     }
     cover.replaceChildren();
     layoutMode();
+    studioBookLocate(v?.path);
     renderBar(); renderNav(); renderList(); renderWork(); renderAI();
     sheet.classList.toggle('folded', folded);
     restoreView(v);
@@ -2669,7 +2857,7 @@
     close(); shut();
     if(dict[ticket.m]?.[3])folioPerson='detail';
     setPosition(ticket.m,Math.max(0,Math.min(index,length-1)),0,slot);
-    render();
+    studioBookLocate(base()+'.name');render();
     (nodeFor(base()+'.name') || $('#work')).focus({preventScroll:true});
   }
   function trackRecord(path,before,after) {
@@ -3464,7 +3652,7 @@
     if (yes) {
       const tab=groups().findIndex(([,items])=>items.some(([k])=>k===q.plan.path));
       if (tab>=0) t=tab;
-      render({...captureView(),t,path:null,action:null});
+      render({...captureView(),t,path:q.plan.path,action:null});
       nodeFor(q.plan.path)?.scrollIntoView({block:'nearest'});
       $('#adviser .gsScroll').scrollTop=0;
       $('[data-act="adviserSave"]')?.focus({preventScroll:true});
@@ -3485,7 +3673,7 @@
     setPosition(hit.m,hit.r,hit.t,hit.section);
     const p = hit.path || hit.plan?.path;
     if (p) t = Math.max(0,groups().findIndex(([,rows]) => rows.some(([k]) => p === k)));
-    render();
+    studioBookLocate(p);render();
     const field=p && revealEventField(nodeFor(p));
     const node = field?.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling || field || $('#work');
     node.focus({preventScroll:true}); node.scrollIntoView({block:'nearest'});
@@ -4245,7 +4433,7 @@
       positions.set(m,related.view);deskTab='record';
     }
     if(dict[destination.m]?.[3])folioPerson='detail';
-    close();shut();setPosition(destination.m,created,0,destination.section);render();
+    close();shut();setPosition(destination.m,created,0,destination.section);studioBookLocate(base()+'.name');render();
     const kind = {factions:['leader','首领'],parties:['leader','领袖'],'military.initialTroops':['commander','统帅']}[path];
     const chosen=kind && links.lookup(links.create(sc()).describe(base()+'.'+kind[0])).row;
     const target=kind && !chosen && nodeFor(base()+'.'+kind[0]);
@@ -4789,7 +4977,7 @@
       return openHandoff(hit.path,{label:bucketName()+' · '+fullName()+' · '+hit.label,
         description:'只核对这一字段。若原文或关联不清楚，说明疑点。不扩为全卷检查。',canPropose:false},ticket.lease);
     }
-    close();t=hit.tab;layoutMode();renderWork();
+    close();t=hit.tab;studioBookLocate(hit.path);layoutMode();renderWork();
     const candidates=$$('#work [data-path],#work [data-ref-path],#work [data-special-path]').filter(n=>
       [n.dataset.path,n.dataset.refPath,n.dataset.specialPath].includes(hit.path));
     const visible=n=>!!(n?.getClientRects().length && !n.disabled && n.type!=='hidden' && !n.closest('[hidden]'));
@@ -4940,6 +5128,7 @@
     }
     if (cmd.startsWith('read')) return reader.command(cmd,i);
     if (cmd.startsWith('rule')) return ruleAct(cmd,i);
+    if (cmd.startsWith('study')) return studioBookAction(cmd,i);
     if (cmd.startsWith('post')) return officeAct(cmd,i);
     if (cmd.startsWith('link') && cmd!=='link') return picker.action(cmd,i);
     switch (cmd) {
@@ -5049,7 +5238,7 @@
       case 'tab':
         if (cmd==='goTab') close();
         shut(); if(folio&&m===0)folioHome=false;
-        t = i;layoutMode();renderWork(); if (!group()[3]) {renderList();renderAI();}
+        bookEditor=null;t = i;layoutMode();renderWork(); if (!group()[3]) {renderList();renderAI();}
         const currentTab = $('#work [data-act="tab:' + i + '"]') || $('[data-act="tab:' + i + '"]');
         currentTab?.focus({preventScroll:true}); currentTab?.scrollIntoView({block:'nearest',inline:'nearest'}); recordDeskPlace();break;
       case 'clear': query = ''; renderList(); $('#search')?.focus(); break;

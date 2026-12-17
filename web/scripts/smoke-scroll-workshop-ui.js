@@ -142,7 +142,15 @@ async function ui(){
   ok(!host.hidden&&node('#sheet').dataset.ready==='true','书卷激活且已就绪');
   for(let i=0;i<9;i++){
     key(String(i+1),{altKey:true});
-    ok(app.state.selectedModuleId===TM.ScrollFields.groupIds[i]&&node('#work').innerHTML.includes('专业编辑')&&controls.length,'Alt+'+(i+1)+' 实际章节及表单');
+    const readFirst=[1,3,5].includes(i);
+    ok(app.state.selectedModuleId===TM.ScrollFields.groupIds[i]&&node('#work').innerHTML.includes('专业编辑')&&
+      (readFirst?node('#work').innerHTML.includes('studioBook')&&!controls.length:controls.length),'Alt+'+(i+1)+' 实际章节及默认视图');
+    if(readFirst){
+      click('studyEdit');
+      ok(controls.length>0,'明确打开原表单');
+      click('studyBack');
+      ok(!controls.length,'返回读页无表单焦点');
+    }
   }
   key('2',{altKey:true});
   ok(node('#work').innerHTML.includes('&lt;原文&gt;')&&!node('#work').innerHTML.includes('<原文>'),'正文转义');
@@ -151,7 +159,7 @@ async function ui(){
   click('navToggle');ok(sidebar.inert&&!rail.hidden&&toggle.getAttribute('aria-expanded')==='false','收起卷目并隔离已隐藏栏目');
   click('showNav');ok(!sidebar.inert&&rail.hidden&&toggle.getAttribute('aria-expanded')==='true','展开可用卷目');
   click('showList');ok(shadow.activeElement===node('#catalog input[type=search]'),'名册聚焦查找，不弹出竖版抽屉');
-  click('pick:0');
+  click('pick:0');click('studyEdit');
   const age=controls.find(n=>n.dataset.path==='characters.0.age');
   age.focus();age.value='55';emit('input',age);key('Escape');
   ok(age.value==='31'&&row().age===31,'Esc 取消未提交值');

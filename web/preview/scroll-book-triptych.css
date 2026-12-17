@@ -1,0 +1,81 @@
+/* 职官志、列传、度支册：参照正式新版的书页，而不引入其游戏态。 */
+#work .sbScroll { padding-top: 0; }
+#work .studioBook {
+  --sb-ink:#412823; --sb-muted:#725848; --sb-朱:#8a3024; --sb-rule:#b69b7d78;
+  color:var(--sb-ink);
+  background:linear-gradient(90deg,#a67b4614,transparent 2.5rem), #fbf3e5;
+  border-inline-start:1px solid #ba9e7c;
+  padding:clamp(.8rem,2.8cqi,1.45rem);
+  font-family:var(--serif, "Noto Serif SC", "Songti SC", SimSun, serif);
+  min-width:0;
+}
+#work .sbMast {display:flex;justify-content:space-between;align-items:flex-end;gap:.75rem;flex-wrap:wrap;padding-bottom:.8rem;border-bottom:1px solid #ae8b6b}
+#work .sbMast h2 {margin:.25rem 0 .12rem;font-weight:550;font-size:clamp(1.65rem,4.8cqi,2.35rem);line-height:1.2;letter-spacing:.08em;overflow-wrap:anywhere}
+#work .sbMast small {display:block;font-size:.78rem;letter-spacing:.22em;color:var(--sb-朱)}
+#work .sbMast p {font-size:.81rem;margin:.28rem 0 0;color:var(--sb-muted);line-height:1.55;overflow-wrap:anywhere}
+#work .sbAction,#work .sbQuiet,#work .sbRowAction,#work .sbResource {
+  font:inherit;text-align:left;cursor:pointer;color:var(--sb-ink);
+}
+#work .sbAction {display:inline-flex;align-items:center;gap:.36rem;color:var(--sb-朱);border:1px solid #a5876e;background:#f8ead6;padding:.3rem .48rem;font-size:.8rem;line-height:1.35}
+#work .sbQuiet,#work .sbRowAction {display:inline-flex;align-items:center;gap:.28rem;background:none;border:0;color:var(--sb-朱);padding:.12rem 0;border-bottom:1px solid #ae8b6b88;font-size:.75rem}
+#work .sbIntro {margin:.68rem 0 .85rem}
+#work .sbProse {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.92;margin:.4rem 0 .65rem;font-size:.93rem;text-wrap:pretty}
+#work .sbOfficeTable {width:100%;border-collapse:collapse;table-layout:fixed;font-size:.82rem}
+#work .sbOfficeTable caption {font-size:1.03rem;text-align:left;letter-spacing:.08em;padding:.28rem 0 .38rem}
+#work .sbOfficeTable caption small {font-size:.72rem;letter-spacing:0;margin-inline-start:.65rem;color:var(--sb-muted)}
+#work .sbOfficeTable :is(th,td) {text-align:left;vertical-align:top;overflow-wrap:anywhere;padding:.45rem .3rem}
+#work .sbOfficeTable :is(th,td):first-child {padding-left:0}
+#work .sbOfficeTable thead {color:var(--sb-muted);border-bottom:1px solid #ae8b6b;font-size:.72rem}
+#work .sbOfficeTable thead th {font-weight:500;letter-spacing:.06em}
+#work .sbOfficeTable thead th:nth-child(1) {width:19%}
+#work .sbOfficeTable thead th:nth-child(2) {width:31%}
+#work .sbOfficeTable thead th:nth-child(3) {width:13%}
+#work .sbOfficeTable tbody tr:not(.sbGroup) {border-bottom:1px dashed var(--sb-rule)}
+#work .sbOfficeTable tbody tr:not(.sbGroup):hover {background:#9b633c0e}
+#work .sbOfficeTable .sbGroup th {background:#c8a47524;color:#70372c;font-weight:500;padding:.24rem .3rem}
+#work .sbOfficeTable tbody th {font-weight:600}
+#work .sbOfficeTable td small {display:block;font-size:.68rem;color:var(--sb-muted)}
+#work .sbOfficeTable td small.sbWarning {color:var(--sb-朱)}
+#work .sbRank {background:#f4e5cf;border:1px solid #c0a088;padding:.05rem .2rem;font-size:.72rem;display:inline-block}
+#work .sbNumber,#work .sbResource b {font-variant-numeric:tabular-nums}
+#work .sbRowAction {margin-left:.3rem}
+#work .sbIdentity {display:flex;align-items:flex-start;gap:1rem;margin:.82rem 0}
+#work .sbIdentity .medal {width:3.8rem;height:4.65rem;flex:none;border-radius:0;background-color:#e2ceb2}
+#work .sbIdentity .medal.word {display:grid;place-items:center;font-size:1.8rem}
+#work .sbFacts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem .8rem;margin:0;min-width:0;flex:1}
+#work .sbFacts div {border-bottom:1px solid var(--sb-rule);padding:.32rem .12rem .42rem;min-width:0}
+#work .sbFacts dt {font-size:.71rem;color:var(--sb-muted)}
+#work .sbFacts dd {margin:.13rem 0 0;font-weight:600;font-size:.93rem;overflow-wrap:anywhere}
+#work .sbChapter h3 {margin:0 0 .28rem;font-weight:500;font-size:1.03rem;letter-spacing:.1em;color:#5c352a}
+#work .sbChapter {margin-top:.9rem;padding-top:.75rem;border-top:1px solid var(--sb-rule)}
+#work .sbColophon,#work .sbEmpty {font-size:.75rem;color:var(--sb-muted);line-height:1.55}
+#work .sbColophon {margin:.95rem 0 0}
+#work .sbAccounts {margin-top:.8rem;display:grid;grid-template-columns:minmax(5.1rem,31%) minmax(0,1fr);align-items:start;gap:.72rem}
+#work .sbLedger {margin:0;padding:0;border:0}
+#work .sbLedger .sbFacts {grid-template-columns:minmax(0,1fr)}
+#work .sbPopulation {margin:.9rem 0}
+#work .sbPopulation .sbFacts {grid-template-columns:repeat(2,minmax(0,1fr))}
+#work .sbResources {display:grid;gap:.22rem;border-inline-end:1px solid var(--sb-rule);padding-inline-end:.36rem}
+#work .sbResource {min-width:0;overflow-wrap:anywhere;display:grid;gap:.12rem;background:transparent;border:0;border-inline-start:2px solid transparent;padding:.28rem .28rem;font-size:.81rem}
+#work .sbResource b {font-size:.73rem;font-weight:500;color:var(--sb-muted)}
+#work .sbResource[aria-pressed=true] {border-inline-start-color:var(--sb-朱);color:var(--sb-朱);background:#9b633c1a}
+#work .studioEditHead {padding-block:.8rem}
+#work .studioEditHead .sbMast {border-bottom:0;padding:0}
+#work .studioBook :is(button,h2,[tabindex]):focus-visible {outline:2px solid #7a392c;outline-offset:2px}
+#work .studioBook button:hover {color:#712315;background-color:#e8d2b9}
+#work .sbTools {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+#work .sbLedgerHead {display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+#work .sbLedgerHead small {font-size:.7rem;letter-spacing:0;color:var(--sb-muted)}
+#work .sbChapter h4 {font-weight:500;margin:.64rem 0 0;color:var(--sb-muted);font-size:.84rem}
+#work .studioPerson .jrReferences {margin:.75rem 0 0;padding:0;border-top:0}
+@media (max-width:1200px){
+  #sheet #work .fieldsWrap.sbScroll {padding-inline:13px;padding-block-start:8px}
+  #work .studioBook {padding:.68rem .8rem .8rem}
+  #work .sbMast {gap:.33rem;padding-bottom:.48rem}
+  #work .sbMast h2 {font-size:1.7rem}
+  #work .sbIntro {margin:.36rem 0 .56rem}
+  #work .sbIntro .sbProse {margin:.2rem 0 .24rem;font-size:.86rem;line-height:1.55}
+  #work .sbOfficeTable :is(th,td) {padding-block:.3rem}
+  #work .sbOfficeTable caption {padding-block:.25rem}
+  #work .studioEditHead .sbMast h2 {font-size:1.55rem}
+}

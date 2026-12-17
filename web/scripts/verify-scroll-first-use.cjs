@@ -841,6 +841,7 @@ async function testRosterStepper(browser) {
     await step(1).click();assert.equal((await read()).index,0);
     assert.equal(await step(-1).isDisabled(),true);
 
+    await command('studyEdit').press('Enter');
     const invalid=fieldAt('characters.0.name');
     await invalid.fill('');
     await step(1).click();

@@ -1618,6 +1618,107 @@ async function openingToNextPeriod(){
  assert.equal(w.asks(),asks);assert.equal(w.online(),0);
  console.log('PASS three actual player routes in one opening and two referee turns: independent drafts, exact letters, decree receipt and face order all preserved through both slots and opening the saved volume');
 }
+async function neutralChronicleStage(kind){
+ const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets;
+ const {e,readArchive}=await publishFromOpening(w);
+ let steps,last,serial=0,stories=0,finish,applied=0;
+ const errors=[],records=[];
+ const bad='{"order":["no-such-receipt"],"style":"annal"}';
+ w.hook((conv,opt)=>{
+  try{
+   if(opt.id==='referee-chronicle'){
+    const rows=JSON.parse(conv.messages[0].text).rows;
+    assert.deepEqual(rows.map(x=>x.fact),[fact]);stories++;
+    assert.equal(c.P.keju.quotaPerExam,370);
+    if(kind==='changed')c.P.keju.quotaPerExam=999;
+    if(kind==='cancel')return new Promise(r=>{finish=()=>r(reply(bad));});
+    if(kind==='truncated')return {...reply(bad),ok:false,truncated:true,error:{code:'ai-text-truncated'}};
+    return reply(bad);
+   }
+   if(!steps){
+    const ids=[...conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm)].map(x=>x[1]);
+    const m=ids.find(x=>x.includes('/order/')),faces=ids.filter(x=>x.includes('/facet/'));
+    assert(m&&faces.length===5);
+    steps=[['inspectMatter',{matter:m},/取士/],
+      ['readPublishedEdict',{matter:m,source:e.id,page:'1'},/原颁行正文.*350.*370/s],
+      ['settleExamPlaces',{matter:m,source:e.id},/350 → 370/],
+      ['closeMatter',{matter:m,account:fact},/已结/],
+      ...faces.map(matter=>['closeMatter',{matter,account:'本期无事，因本面未见其他可核新账'},/已结/])];
+   }
+   if(conv.messages.at(-1).role==='tool'){
+    const r=conv.messages.at(-1).results[0];
+    assert.equal(r.name,last[0]);assert(!r.isError,r.content);assert.match(r.content,last[2]);
+    if(r.name==='settleExamPlaces')applied++;
+   }
+   last=steps.shift();
+   return last?reply('',[{name:last[0],input:last[1],id:'neutral-chronicle-'+(++serial)}]):reply('依原制度实账收束。');
+  }catch(err){errors.push(err);throw err;}
+ });
+ assert(openRehearsalTurn(game,noop,i=>records.push(plain(game.select.annal(i)))));
+ const disk=[...w.worldBooks.backings.values()][0];
+ if(kind==='disk')disk.options.holdWrites=true;
+ const confirmed=accept(s.at(-1));
+ const writing=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+ if(kind==='disk'){
+  (await until(writing,'first pre-turn recovery write')).complete();
+  const tx=await until(writing,'dual-slot settlement write');assert.equal(c.P.keju.quotaPerExam,370);
+  assert.deepEqual(advances,[]);assert(!s.some(sheet=>sheet.opts.title==='预演回报'));
+  tx.abort();await tick();
+ }
+ if(kind==='cancel'){
+  await until(()=>finish,'historian awaiting its original answer');
+  const running=s.at(-1);assert.equal(running.opts.title,'离线裁判预演进行中');
+  node(running,'button',/^请求停止$/).props.onclick();
+ }
+ await confirmed;
+ if(finish){finish();await tick();}
+ if(errors.length)throw errors[0];
+ assert.equal(stories,1);assert.equal(applied,1);assert.equal(w.online(),0);
+ const report=s.at(-1);
+ assert.equal(report.opts.title,'预演回报',w.errors.join('\n'));
+ assert.equal(node(report,'p.referee-receipt-count').hidden,true,'an invalid order is never counted as verified, not even as zero');
+ const success=node(report,'p',/写入预演存档/);
+ if(kind!=='settle'){
+  assert(!success);assert.deepEqual(advances,[]);assert.equal(g.turn,1);
+  assert.equal(c.TM.SimTime.now(g),0);assert.equal(c.P.keju.quotaPerExam,350);
+  assert(!node(report,'button',/公开试录/));
+  assert(!byId(g,e.id)?.outcomes?.length);
+  for(const slot of ['autosave','slot_0'])assert.equal(await db.api.load(slot),null);
+  return;
+ }
+ assert(success,'a completed old-formatting failure must not erase an actual public ruling or stop this day advance');
+ assert.deepEqual(advances,[2]);assert.equal(c.TM.SimTime.now(g),30);
+ function inspect(x,k,turn){
+  assert.equal(x.turn,turn);assert.equal(c.TM.SimTime.now(x),(turn-1)*30);assert.equal(k.quotaPerExam,370);
+  const t=byId(x,e.id),r=t.outcomes[0];
+  assert.deepEqual([t.status,t.outcomes.length,r.edictId,r.effects[0].ref,r.effects[0].before,r.effects[0].after],
+   ['completed',1,e.id,e.id+':exam-places',350,370]);
+  assert(!k.currentExam&&!x._kejuPendingAssignment?.length);
+  const proof=x.shijiHistory.filter(y=>y.turn===1);assert.equal(proof.length,1);
+  assert.equal(proof[0].shizhengji,w.R.PublicHistory.text);
+  assert.doesNotMatch(txt(proof),/no-such-receipt|350|370|录取/);
+ }
+ inspect(g,c.P.keju,2);
+ for(const slot of ['autosave','slot_0']){
+  const x=(await db.api.load(slot)).gameState.GM;inspect(x,x._savedKeju,2);
+ }
+ node(report,'button',/公开试录/).props.onclick();
+ assert.equal(records.length,1);assert.equal(records[0].shilu,w.R.PublicHistory.text);
+ await readArchive();
+ w.hook((conv,opt)=>{
+  if(opt.id==='referee-chronicle')assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[]);
+  else assert(!conv.tools.some(t=>t.name==='settleExamPlaces'),'no repeat offer for the settled original');
+ });
+ assert(openRehearsalTurn(game));await accept(s.at(-1));
+ assert(node(s.at(-1),'p',/写入预演存档/));inspect(g,c.P.keju,3);assert.deepEqual(advances,[2,3]);
+ const asks=w.asks(),box=w.openSaves({game,inGame:true,onLoaded:noop});
+ const load=await until(()=>node(box,'button.q-yapai',/^启封$/),'the actual saved volume after the next turn');
+ const reopened=load.props.onclick();await accept(s.at(-1));await reopened;
+ assert.notEqual(c.GM,g);inspect(c.GM,c.P.keju,3);
+ assert.equal(game.refereeTrial.request().ready,false);
+ assert.equal(w.asks(),asks);assert.equal(w.online(),0);
+ console.log('PASS the original public exam ruling, neutral chronicle, second turn and actual save/load when numbering is invalid');
+}
 function mailWitness(w,{receivers,group}){
  const g=w.world,ids=g.letters.map(l=>l.id),timing=plain(g.letters.map(l=>[l._deliveryDay,l._replyDay]));
  assert.equal(new Set(ids).size,2);
@@ -1761,6 +1862,12 @@ async function openingMailAcrossDays(abortArrival=false){
  if(process.argv.includes('--song-history-stage-only')){
   for(const index of [1,0,2])await songHistoryStage({index});
   return songHistoryStage({abort:true});
+ }
+ if(process.argv.includes('--neutral-chronicle-only')){
+  await neutralChronicleStage('settle');
+  for(const kind of ['changed','cancel','disk','truncated'])await neutralChronicleStage(kind);
+  console.log('PASS real book change, stop, disk abort and truncated response still do not publish');
+  return require('./lib-referee-rehearsal-storage').invalidChronicleWithoutPublicDecree();
  }
  if(process.argv.includes('--craft-and-edict-only'))return openingCraftAndEdict();
  if(process.argv.includes('--original-craft-only'))return originalCraftStage();

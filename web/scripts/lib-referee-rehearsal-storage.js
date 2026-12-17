@@ -970,6 +970,34 @@ async function draftAndCustody(){
  game.chars.find(x=>x.id===game.playerCharacterId)._captured=true;
  assert.equal(B.request().custodyReview,undefined);
 }
+async function invalidChronicleWithoutPublicDecree(){
+ for(const sovereign of [true,false]){
+  const w=await enter({sovereign,accounting:true,partial:'nonpublic-chronology'}),{B,c,game,db}=w;
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  assert.equal(c.TM.SimTime.now(game),30);
+  let calls=0,notices=0;
+  w.hook((conv,opts)=>{
+   if(opts.id!=='referee-chronicle')return;
+   calls++;assert.deepEqual(balances(c),[40,130,80],'the internal accounting action independently succeeded');
+   const viewer=JSON.parse(conv.messages[0].text).rows;
+   assert.equal(viewer.length,sovereign?1:0);
+   if(sovereign)assert.match(viewer[0].fact,/实存/);
+   const text='{"order":["no-such-receipt"],"style":"annal"}';
+   return {ok:true,text,assistant:{role:'assistant',text,toolCalls:[]},stop:'end'};
+  });
+  const result=await B.run(B.request().ticket,{onCommitted:()=>notices++});
+  assert.equal(result.state,'rolled-back',w.errors.join('\n'));
+  assert.equal(calls,1);assert.equal(notices,0);
+  assert.equal(game.turn,2);assert.equal(c.TM.SimTime.now(game),30);
+  assert.deepEqual(balances(c),[100,70,80]);assert.equal(game._publicTreasuryTransfers?.length||0,0);
+  for(const slot of ['autosave','slot_0']){
+   const x=(await db.api.load(slot)).gameState.GM;
+   assert.equal(x.turn,2);assert.equal(x._publicTreasuryTransfers?.length||0,0);
+  }
+  assert.equal(w.online(),0);
+ }
+ console.log('PASS a limited-knowledge treasury receipt or empty narrator view cannot use the public-decree neutral-history path');
+}
 async function previewFailureNotStop(){
  const w=await enter(),{B,game}=w;
  w.hook((_conv,opts)=>{if(opts.id==='referee-chronicle')throw Error('fixture ordinary fixed narration failure');});
@@ -980,4 +1008,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={enter,reviewWorld,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,caseReviewDeadline,caseReviewDeadlineRollback,caseReviewDeadlineCapacity,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={enter,reviewWorld,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,caseReviewDeadline,caseReviewDeadlineRollback,caseReviewDeadlineCapacity,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,invalidChronicleWithoutPublicDecree,originalFeedback};

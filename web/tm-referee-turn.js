@@ -161,17 +161,32 @@
       'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。';
     return { system, tools:[], transport:'native', messages:[{role:'user',text:JSON.stringify(material)}] };
   }
-  function parseOrder(response, rows) {
+  function orderCandidate(response) {
     const txt = response && (response.text || response.assistant && response.assistant.text);
     if (!response || !response.ok || typeof txt !== 'string' || txt.length > 1400 ||
         response.toolCalls && response.toolCalls.length || response.assistant && response.assistant.toolCalls &&
         response.assistant.toolCalls.length) return null;
     let b;
     try { b = JSON.parse(txt); } catch (_) { return null; }
-    if (!b || Object.keys(b).length !== 2 || !['annal','plain'].includes(b.style) ||
-        !Array.isArray(b.order) || b.order.length !== rows.length || new Set(b.order).size !== rows.length) return null;
+    return b && Object.keys(b).length === 2 && ['annal','plain'].includes(b.style) && Array.isArray(b.order) ? b : null;
+  }
+  function parseOrder(candidate, rows) {
+    if (!candidate || candidate.order.length !== rows.length || new Set(candidate.order).size !== rows.length) return null;
     const byId = new Map(rows.map(r => [r.id,r]));
-    return b.order.every(x => byId.has(x)) ? {style:b.style, ordered:b.order.map(k => byId.get(k))} : null;
+    return candidate.order.every(x => byId.has(x)) ? candidate.order.map(k => byId.get(k)) : null;
+  }
+  function publicExamMayUseNeutral(ref,summary,reply,candidate){
+    // This is not a transport or generic story fallback. The only executed
+    // item must be the original, publicly promulgated exam decree, currently
+    // proved by its matching official inscription and durable quota receipt.
+    if(!ref.offline||!candidate||reply.ok!==true||reply.protocolError||reply.error||reply.truncated||
+       !['end','end_turn'].includes(reply.stop)||candidate.order.length>64||
+       candidate.order.some(id=>typeof id!=='string')||summary.visible.length!==1||summary.examSettlements.length!==1||
+       [summary.rows,summary.reviewSchedules,summary.taxChanges,summary.reissued,summary.civicDefers,summary.faceReports].some(rows=>rows.length))
+      return false;
+    const x=summary.examSettlements[0],v=summary.visible[0],p=x.proof;
+    return ref.ruler&&p.actor===ref.actor&&p.side===ref.faction&&p.turn===ref.turn&&
+      v.id===x.receipt&&v.actionId===x.actionId&&R.Civic.examPlaces.trialRetained(ref.g,p);
   }
   // 固定的游戏内规则摘录。来源于既有推演规则，不读剧本或存档正文，
   // 不登记「已阅原案」；每一笔实办仍由本轮已开放的原案工具判断。
@@ -266,12 +281,13 @@
       throw message('REFEREE_INCOMPLETE','裁判未核完全部必审面与实账，本回合没有提交');
     const summary = R.Intake.trialSummary(a.intake,modelScope);
     const reply = await guardedCall(summaryFor(ref,summary),{id:'referee-chronicle',maxTokens:480,temperature:0,signal:ref.signal},summary);
-    const selected = parseOrder(reply,summary.visible);
-    if (!selected) throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
+    const candidate = orderCandidate(reply), selected = parseOrder(candidate,summary.visible);
     const again = R.Intake.trialSummary(a.intake,modelScope);
     if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
-    // The separate narrator checked the exact authorized receipts. Its private
-    // input and receipt ids are not a source for persistent public history.
+    if (!selected&&!publicExamMayUseNeutral(ref,again,reply,candidate))
+      throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
+    // Only the game's neutral trial entry is persisted. A rejected numbering
+    // never becomes a checked narration, a receipt count or a public fact.
     const {title,text}=R.PublicHistory;
     const out = TM.Endturn.ModeContract.normalizeResult({
       shizhengji:text, zhengwen:text, shiluText:text, szjTitle:title,
@@ -282,7 +298,7 @@
     ctx.results.aiResult = Object.freeze(out);
     ctx.meta.aiModeContract = proof;
     ctx.input._aiInferRan = true;
-    const ordered = new Map(selected.ordered.map(row=>[row.id,row.actionId]));
+    const ordered = new Map((selected||[]).map(row=>[row.id,row.actionId]));
     const storyRows = summary.rows.filter(row=>ordered.get(row.receipt)===row.actionId);
     const examStoryRows = summary.examSettlements.filter(row=>ordered.get(row.receipt)===row.actionId);
     const taxStoryRows=summary.taxChanges.filter(row=>ordered.get(row.receipt)===row.actionId);
@@ -303,7 +319,7 @@
         throw message('REFEREE_SOURCE_CHANGED','留办原决定与开工时的保管凭据不符');
       unresolvedOriginals.set(id,proof);
     }
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,taxStoryRows,taxChanges:summary.taxChanges,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,civicDefers:summary.civicDefers,faceReports:summary.faceReports,courtExpiry,courtRegistered,dayPass,
+    Object.assign(tag,{phase:'verified',storyChecked:!!selected,result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,taxStoryRows,taxChanges:summary.taxChanges,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,civicDefers:summary.civicDefers,faceReports:summary.faceReports,courtExpiry,courtRegistered,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,pendingPublications:summary.pendingPublications,dueReviews:summary.dueReviews,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
@@ -363,9 +379,11 @@
       throw message('REFEREE_RESULT_INVALID','原公开常朝决议的期限状态在封盘前发生不明变化');
     if(a.courtRegistered.length&&!R.CourtStall.registrationRetained(ref.g,a.courtRegistered))
       throw message('REFEREE_RESULT_INVALID','常朝准奏的新登记未能核对原正册与原命令凭据');
-    ref.verifiedStoryRows=a.storyRows;
-    ref.verifiedExamStoryRows=a.examStoryRows;
-    ref.verifiedTaxStoryRows=a.taxStoryRows;
+    if(a.storyChecked){
+      ref.verifiedStoryRows=a.storyRows;
+      ref.verifiedExamStoryRows=a.examStoryRows;
+      ref.verifiedTaxStoryRows=a.taxStoryRows;
+    }
     ref.verifiedPublicFailures=a.publicFailures;
   }
   function receiptMatches(g,x) {

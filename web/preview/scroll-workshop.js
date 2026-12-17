@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-roster-step-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-relation-leaf-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1084,6 +1084,7 @@
     if(m===4&&section&&query.trim()) {
       const rows=adminSearch();if(rows!==null)return rows;
     }
+    const seed=relationSeed(key);
     const folioRows=folio&&registerView();
     const all = records().map((x,i)=>({x,i})).filter(({x})=>x&&typeof x==='object'&&!Array.isArray(x));
     const tokens=searchTokens(query);
@@ -1102,7 +1103,8 @@
       (i === r ? '<i class="diamond"></i>' : '') + '</button>').join('') ||
       '<p class="nothing">' + (query ? '没有匹配的条目。' : records().length ? '这一组需要使用专业表单。' : '还没有收录条目。') + '</p>' +
       (query ? btn('clear','清空查找','search','inkBtn') : records().length ?
-        btn('classic','专业编辑','scroll','inkBtn') : btn('add','新建第一条','plus','inkBtn'));
+        btn('classic','专业编辑','scroll','inkBtn') : seed&&seed.count<2 ?
+          btn('relationSeed','补录'+seed.label,'plus','inkBtn') : btn('add','新建第一条','plus','inkBtn'));
   }
   function rosterStepperActive() {
     return folio && registerView() && ['characters','factions','officeTree'].includes(listPath()) && records().length>1;
@@ -1591,6 +1593,24 @@
     if (!flush(input)) return;
     input.focus();toast('已填入顶层年份，可撤销。');
   }
+  function relationSeed(path=listPath()) {
+    if(!relational(path))return null;
+    const people=path==='relations', target=people?'characters':'factions';
+    const label=people?'人物':'势力', unit=people?'位':'方', book=people?'人物簿':'势力谱';
+    return {path,target,label,unit,book,chapter:people?1:2,count:recordsOf(target)};
+  }
+  function blankRelation(seed) {
+    const {label,book,chapter,count,unit}=seed, missing=2-count;
+    return '<section class="blank relationLeaf" aria-labelledby="relationLeafTitle"><div class="blankInner">'+
+      '<div class="relationLeafHead"><span class="relationLeafMark" aria-hidden="true">牒</span><span>'+E(listTitle())+'</span></div>'+
+      '<h2 id="relationLeafTitle">'+(missing>0?'先备齐关系双方':'可以登记第一条关系')+'</h2>'+
+      '<p>'+(missing>0?'先补录'+missing+unit+label+'，再选关系的起点和对象。补录不会建立关系。':
+        '从'+book+'选两个不同的条目，再填写关系性质。')+'</p>'+
+      '<div class="relationLeafLedger" aria-label="名册进度"><span>已录 '+count+unit+label+'</span>'+
+      (missing>0?'<span>还缺 '+missing+unit+'</span>':'<span>可登记</span>')+'</div>'+
+      '<div class="actions">'+(missing>0?btn('relationSeed','补录'+label,'plus','vermilion'):
+        btn('add','新增关系','plus','vermilion'))+btn('register:'+chapter,'查看'+book,'right','inkBtn')+'</div></div></section>';
+  }
   function blankPage() {
     const info={
       characters:['写下第一位人物','先记姓名，再补履历与归属。有了人物，便能从名册中指定首领、统帅与开局人选。','新增人物'],
@@ -1610,12 +1630,12 @@
     const path=listPath(), key=path?.split('.')[0], title=bucketName();
     const [heading,body,action]=info[key] || ['尚未收录'+title,'请在专业编辑中核对本组结构。','专业编辑'];
     const special=!path || records().length>0 && !records()[r] || !info[key];
-    const need=relational(path) && recordsOf(key==='relations'?'characters':'factions')<2;
+    const seed=relationSeed(path);
+    if(!special&&seed)return blankRelation(seed);
     return '<div class="blank"><div class="blankInner"><div class="blankBadge">'+icon(group()[2])+'</div>'+
       '<small>'+E(listTitle())+'</small><h2>'+E(special?'本组需核对原结构':heading)+'</h2>'+
       '<p>'+E(special?'没有找到可直接编辑的记录。原卷内容仍保留，请在专业编辑中查看。':body)+'</p>'+
-      '<div class="actions">'+(special?btn('classic','查看原结构','book','inkBtn'):need ?
-        btn('register:'+(key==='relations'?1:2),key==='relations'?'前往人物簿':'前往势力谱','right','vermilion'):
+      '<div class="actions">'+(special?btn('classic','查看原结构','book','inkBtn'):
         btn('add',E(action),'plus','vermilion'))+(m===4?btn('map','打开舆图','map','inkBtn'):'')+'</div></div></div>';
   }
   // 稳定引用由同一数据解析器解析。快览既不猜归属，也不复制条目。
@@ -3458,6 +3478,9 @@
     if (modal.classList.contains('docketImport') && importTicket?.from) return switcher(importTicket.from);
     if (modal.matches('.docketNewDesk,.docketCopyDesk') && shelfDraftBack) return switcher(shelfDraftBack);
     if (modal.classList.contains('r22FormatFix')) return returnFromFormatFix();
+    if (modal.classList.contains('enrollDialog') && adding?.seedFrom) {
+      close();return $('#work [data-act="relationSeed"]')?.focus({preventScroll:true});
+    }
     if (modal.classList.contains('enrollDialog') && adding?.fromFirstManuscript && adding.fromFirstManuscript===trail.at(-1)) {
       close();return returnEntry();
     }
@@ -4062,10 +4085,12 @@
   function newRelation() {
     const path=listPath();
     if (!relational(path)) return;
-    const people=path==='relations';
-    if (recordsOf(people?'characters':'factions')<2)
-      return dialog('还需要关系双方','<p>请先在'+(people?'人物簿':'势力谱')+'中录入两个不同的条目。</p>'+
-        '<div class="actions">'+btn('close','返回','','inkBtn')+btn('register:'+(people?1:2),people?'前往人物簿':'前往势力谱','right','vermilion')+'</div>');
+    const seed=relationSeed(path);
+    if(seed.count<2){
+      if($('#work .relationLeaf'))return $('#work [data-act="relationSeed"]')?.focus();
+      return dialog('还需要关系双方','<p>请先在'+seed.book+'中录入两个不同的条目。</p>'+
+        '<div class="actions">'+btn('close','返回','','inkBtn')+btn('register:'+seed.chapter,'前往'+seed.book,'right','vermilion')+'</div>');
+    }
     const draft=links.relationDraft(sc(),path,app.buildEntityTemplate(path));
     relation={draft,path,lease:adapter.captureLease(),type:''};
     relationForm();
@@ -4107,14 +4132,20 @@
     close();shut();setPosition(m,records().length-1,0,section);render();
     toast('已加入关系，可继续填写缘由与关系值。');
   }
-  function beginItem(path,related) {
+  function beginRelationSeed() {
+    const seed=relationSeed();
+    if(!seed||seed.count>=2||!$('#work .relationLeaf')||modal.open)return;
+    return beginItem(seed.target,null,seed.path);
+  }
+  function beginItem(path,related,seedFrom=null) {
     const destination=registry.sectionAt(sc(),path);
     if (!destination || !fields.canPatch(destination.root)) return classic(path);
     const label=destination.m===4 && destination.section?'辖区名':
       destination.section && [1,2].includes(destination.m)?destination.label+'名':dict[destination.m][4];
     const defaults=related?{[related.key]:related.row}:{};
-    adding={lease:adapter.captureLease(),path,related,destination};
-    dialog('新增'+enroll.caption(path),(related?'<p id="enrollOrigin" class="enrollOrigin"></p>':'')+
+    adding={lease:adapter.captureLease(),path,related,destination,seedFrom};
+    dialog('新增'+enroll.caption(path),(seedFrom?'<p class="enrollOrigin">加入名册后留在关系页，不会自动建立关系。</p>':
+        related?'<p id="enrollOrigin" class="enrollOrigin"></p>':'')+
       '<label class="field">'+E(label)+'<input autofocus id="itemName" maxlength="90" required></label>'+
       '<div id="duplicateItem" role="status"></div>'+enroll.begin(path,null,defaults)+
       '<div class="actions">'+btn('close','取消','','inkBtn')+btn('createItem','加入本卷','plus','vermilion')+'</div>','enrollDialog');
@@ -4136,8 +4167,10 @@
     scrollDoc.requireCurrent(adding.lease);
     const name = $('#itemName').value.trim();
     if (!name) { $('#itemName').focus(); return toast('请填写名称。','error'); }
-    const {path,related,destination}=adding;
-    if (related ? entry()!==related.row || listPath()!==related.view.sourcePath : path!==listPath())
+    const {path,related,destination,seedFrom}=adding;
+    const seed=seedFrom&&relationSeed();
+    if (seedFrom ? seed?.path!==seedFrom||seed.target!==path||seed.count>=2 :
+        related ? entry()!==related.row || listPath()!==related.view.sourcePath : path!==listPath())
       throw Error('条目位置已改变，请重新打开。');
     if (!path || !fields.canPatch(path.split('.')[0])) return classic();
     const rows=val(path);
@@ -4156,7 +4189,12 @@
     commit(prepare(path,entity,true),'新增'+name+detail,false,extras);
     if (createdRows.length && state.undoStack[0]) additions.set(state.undoStack[0],createdRows.map(e=>e.path));
     const created=val(path).length-1;
-    trackRecord(path,related?Math.max(0,created-1):r,created);
+    trackRecord(path,related||seedFrom?Math.max(0,created-1):r,created);
+    if(seedFrom){
+      close();render(captureView());
+      $('#work .relationLeaf .actions .vermilion')?.focus({preventScroll:true});
+      return toast('已录入「'+name+'」。尚未建立关系。');
+    }
     if (related) {
       trail.push(related.view);
       if (trail.length>8) trail.shift();
@@ -5041,6 +5079,7 @@
         if (listPath()==='rigidHistoryEvents' || listPath()?.startsWith('timeline')) return classic(listPath());
         return beginItem(listPath());
       case 'related': return beginRelated(i);
+      case 'relationSeed': return beginRelationSeed();
       case 'enrollNew': return enroll.action(arg);
       case 'enrollUseFaction': return enroll.useFaction();
       case 'enrollDrop': return enroll.drop(arg);

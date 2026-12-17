@@ -1005,6 +1005,108 @@ async function testExportRepair(browser) {
   }finally{await context.close();}
 }
 
+async function exerciseRelationLeaf(page,{baseline=false,shot=async()=>{}}={}) {
+  const q=sel=>page.locator('#tm-scroll-editor #sheet').locator(sel);
+  const act=(action,where='#modal')=>q(where+' [data-act="'+action+'"]');
+  const key=cmd=>page.keyboard.press(cmd);
+  const book='仅供关系空页验收';
+  await act('new:desk','#bar').click();
+  await q('#starter').selectOption('blank');
+  await q('#newName').fill(book);
+  await act('create').click();
+  await page.waitForFunction(name=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.name===name,book);
+  await q('#modal[open]').waitFor({state:'hidden'});
+  const overview='这是正在写的本地剧本，不会送出。';
+  await q('#work textarea.r10Text').fill(overview);
+  await act('manuscriptCounsel','#work').click();
+  await act('stageHandoff').click();
+  await page.waitForFunction(()=>!!TM_AuthoringAgentUI._ui._deskBrief);
+  const request=page.locator('#tm-aa-req'), brief=await request.inputValue();
+  assert.match(brief,/只读审阅本篇/);
+  const state=()=>page.evaluate(()=>{
+    const {state}=TM_SCENARIO_EDITOR_RESET_APP, s=state.scenario;
+    return {id:s.id,project:state.currentProjectId,overview:s.overview,undo:state.undoStack.length,
+      people:(s.characters||[]).map(p=>[p.id,p.name]),sides:(s.factions||[]).map(p=>[p.id,p.name]),
+      relations:s.relations||[],treaties:s.factionRelations||[]};
+  });
+  const sub=async(chapter,key)=>{
+    await act('ch:'+chapter,'#chapters').click();
+    const bucket=q('#catalog #bucket');
+    const index=await bucket.locator('option').evaluateAll((list,text)=>list.find(n=>n.textContent.includes(text))?.value,key);
+    assert(index!=null,'应有关系分册');
+    const quick=act('subbook:'+index,'#catalog');
+    if(await quick.isVisible())await quick.click();
+    else await bucket.selectOption(index);
+    await page.locator('#tm-scroll-editor #sheet').evaluate((el,expected)=>{if(el.dataset.genre!==expected)throw Error('关系分册未打开 '+el.dataset.genre);},chapter===1?'relations':'factionRelations');
+  };
+  const add=async name=>{
+    await q('#itemName').fill(name);await act('createItem').click();
+    await q('#modal[open]').waitFor({state:'hidden'});
+  };
+  const before=await state();assert.equal(before.overview,overview);assert.equal(before.project,null);
+  if(baseline){
+    await act('ch:1','#chapters').click();
+    await act('add','#work').click();await add('案卷测试甲');
+    await sub(1,'关系');
+    const blank=q('#work .blankInner');
+    assert.match(await blank.textContent(),/先把双方录入/);
+    assert(await act('register:1','#work').isVisible());assert.equal(await act('relationSeed','#work').count(),0);
+    await shot('01-已有一人但旧页仍要求先录入双方');
+    return;
+  }
+  await sub(1,'关系');
+  const bookLeaf=q('#work .relationLeaf'), stage=act('relationSeed','#work');
+  assert.match(await bookLeaf.textContent(),/已录 0位人物.*还缺 2位/);
+  await stage.click();await q('#itemName').fill('取消项不可入卷');
+  await key('Escape');assert(await stage.evaluate(el=>el.getRootNode().activeElement===el));
+  assert.deepEqual(await state(),before);
+  await stage.click();assert.match(await q('#modal .enrollOrigin').textContent(),/不会自动建立关系/);
+  await add('案卷测试甲');
+  assert.match(await bookLeaf.textContent(),/已录 1位人物.*还缺 1位/);
+  assert(await q('#catalog .listHeading h2').evaluate(el=>el.scrollWidth<=el.clientWidth+1&&getComputedStyle(el).whiteSpace==='nowrap'),'窄空页册名不折行或截字');
+  await shot('01-已录一人只需补另一方');
+  const first=await state();assert.equal(first.people.length,1);assert.equal(first.relations.length,0);
+  assert.equal(first.undo,before.undo+1);assert.equal(await request.inputValue(),brief);
+  await stage.click();await shot('02-原有补录表单');
+  await add('案卷测试乙');
+  assert.match(await bookLeaf.textContent(),/可以登记第一条关系.*已录 2位人物/);
+  assert.equal((await state()).relations.length,0,'不能自动建立关系');
+  await shot('03-可登记但尚未创建关系');
+  await act('add','#work').click();
+  for(const [end,name] of [['from','案卷测试甲'],['to','案卷测试乙']]){
+    await act('endpoint:'+end).click();
+    await q('#modal button[data-act^="linkPick:"]').filter({hasText:name}).click();
+    await act('linkApply').click();
+  }
+  await q('#relationKind').fill('同窗');
+  await act('addRelation').click();
+  const people=await state();
+  assert.equal(people.relations.length,1);assert.match(JSON.stringify(people.relations[0]),/同窗/);
+  await sub(2,'关系');
+  assert.match(await bookLeaf.textContent(),/已录 0方势力.*还缺 2方/);
+  await stage.click();await add('案卷试验甲方');
+  assert.match(await bookLeaf.textContent(),/还缺 1方/);
+  await stage.click();await add('案卷试验乙方');
+  assert.match(await bookLeaf.textContent(),/已录 2方势力.*可登记/);
+  await act('add','#work').click();await key('Escape');
+  assert.deepEqual((await state()).treaties,[]);
+  assert.equal((await state()).project,null);assert.equal((await state()).overview,overview);
+  assert.equal(await request.inputValue(),brief);
+}
+async function testRelationLeaf(browser){
+  const context=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:1060,height:650},serviceWorkers:'block'});
+  await context.route('**/*',routeAsset);
+  const page=await context.newPage();page.setDefaultTimeout(14000);
+  page.on('pageerror',e=>faults.push(e.message));
+  try{
+    await page.goto(url,{timeout:70000});
+    await page.locator('#tm-scroll-editor #sheet[data-ready=true]').waitFor({timeout:60000});
+    const shot=async name=>{if(output)await page.screenshot({path:path.join(output,'relation-'+name+'.png'),animations:'disabled'});};
+    await exerciseRelationLeaf(page,{shot});
+    console.log('PASS 人物/势力关系空页补录与回位，取消不写，补齐不连关系，确认后可按原方式建关系；未发国师不丢');
+  }finally{await context.close();}
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});
   try{
@@ -1015,6 +1117,7 @@ async function testExportRepair(browser) {
     await testDeskBookmark(browser);
     await testRosterStepper(browser);
     await testExportRepair(browser);
+    await testRelationLeaf(browser);
     assert.deepEqual(faults,[]);
     console.log('PASS 无脚本错误、无模型请求。已有未跟踪的字体路径：', [...oldFonts]);
   }finally{await browser.close();}

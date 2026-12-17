@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {setup}=require('./smoke-referee-intake');
-const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings}=require('./lib-referee-rehearsal-storage');
+const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
 const sid='sc-tang840-840';
 function world(){
@@ -96,6 +96,14 @@ function appointmentPreflight(){
   delete post.holderId;delete post.holder;
   post.actualHolders=[{characterId:g.playerCharacterId,appointmentId:'fixture:original-tenure'}];
   pure('scope-and-vacancy');
+  const other=structuredClone(post);
+  other.id='fixture-second-office';other.name='合成兼任';other.actualHolders[0].appointmentId='fixture:second-tenure';
+  c.fa.officeTree[0].positions.push(other);
+  pure('ambiguous-authority');
+  other.actualHolders[0].enabled=false;pure('scope-and-vacancy');
+  delete other.actualHolders[0].enabled;
+  other.id=post.id;pure('no-proven-authority');
+  assert.equal(c.fa.officeTree[0].positions.pop(),other);
   delete post.actualHolders[0].appointmentId;pure('no-proven-authority');
   post.actualHolders[0].appointmentId='fixture:original-tenure';
   const holder=post.actualHolders[0],player=g.chars.find(ch=>ch.id===g.playerCharacterId);
@@ -252,6 +260,6 @@ async function stopAndSaveBoundary(){
   assert.equal(a.wire(),0);
 }
 (async()=>{
-  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await draftPreparation();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await restoredLate();await committedLateRecord();await nonSovereign();await softEndings();await isolatedArchive();await cancelled();await ordinaryHandoffs();
+  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await draftPreparation();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await restoredLate();await committedLateRecord();await nonSovereign();await softEndings();await draftAndCustody();await previewFailureNotStop();await isolatedArchive();await cancelled();await ordinaryHandoffs();
   console.log('PASS isolated official rehearsal lease, original referee call and actual commit notification boundary without existing credentials');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

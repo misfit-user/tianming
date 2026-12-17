@@ -549,6 +549,53 @@ for (const key of ['slot:0','pre','desk:test','deskauto']) for (const newer of [
     if(newer==='world')assert.equal(c.GM.turn,88);
   });
 }
+for(const key of ['pre','slot:0','desk:fixture','deskauto'])for(const replace of [false,true]){
+  test('isolated archive '+key+' claims only its own entry '+(replace?'after replacement':'when completing'),async()=>{
+    const gate=latch(),events=[];
+    const desktop=async()=>{await gate.promise;return {success:true,data:{gameState:{GM:{running:true,turn:3},P:{}}}};};
+    const x=await world({desktop:{isDesktop:true,loadAutoSave:desktop,loadProject:desktop}}),{c}=x;
+    c.TM.Referee={Rehearsal:{partition:()=>true,changed(){}}};
+    x.db.seed('slot_2',9);
+    const prior=c.TM_SaveDB.load;
+    c.TM_SaveDB.load=async k=>{
+      const record=await prior(k==='pre_endturn'?'slot_0':k);
+      if(k==='pre_endturn'||k==='slot_0')await gate.promise;
+      return record;
+    };
+    c._validatePreEndturnSnapshot=()=>({ok:true});
+    let owns;
+    // Storage selection/claim and the new UI adapter are real. This only
+    // stubs the full world hydrator at the original active-transaction entry signal.
+    c.fullLoadGame=async({gameState})=>{
+      c._tmActiveLoadTransaction={GM:c.GM,P:c.P};
+      c.GM=gameState.GM;c.P=gameState.P;
+      c.bus.emit('game:entered',{});
+      c._tmActiveLoadTransaction=null;
+      return true;
+    };
+    x.game.on('game:entered',()=>events.push([c.GM.turn,owns()]));
+    const result=x.game.saves.load(key,{current:()=>true,watch(fn){owns=fn;}}).then(()=>true,()=>false);
+    await flush();
+    assert.equal(owns(),false,'waiting for storage does not own entry');
+    if(replace)assert.equal(await x.game.saves.load('slot:2'),true);
+    gate.release();
+    assert.equal(await result,!replace);
+    assert.deepEqual(events,replace?[[9,false]]:[[3,true]]);
+    assert.equal(owns(),false,'completed or superseded reader cannot own a later entry');
+  });
+}
+test('isolated archive replaced during adapter boot must not start reading',async()=>{
+  const x=await world(),{c}=x;
+  c.TM.Referee={Rehearsal:{partition:()=>true,changed(){}}};
+  let live=true, reads=0;
+  const prior=c.SaveManager.pendingRead;
+  c.TM_SaveDB.load=async()=>{reads++;return null;};
+  const result=x.game.saves.load('pre',{current:()=>live,watch(){assert.fail('obsolete read received ownership');}});
+  live=false;
+  await assert.rejects(result,/隔离案卷确认已失效/);
+  assert.equal(c.SaveManager.pendingRead,prior);
+  assert.equal(reads,0);
+});
 test('retire the old scroll selection at confirmation rather than starting a delayed stale load',async()=>{
   const x=await world(),{c}=x,gate=latch(),applied=[];
   const load=c.TM_SaveDB.load;

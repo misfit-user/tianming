@@ -10,12 +10,18 @@ const toast = (text) => bus.emit('kernel:toast', { text });
 const when = (t) => (t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '');
 const short = (name) => String(name || '').split(/[·—（(\s]/)[0].slice(0, 6) || '案卷';
 
-function confirmScroll({ title, text, ok, danger }) {
+function confirmScroll({ title, text, ok, danger, onShow, requireCurrent = false }) {
   return new Promise((resolve) => {
     let yes = false;
     const j = juan({ title, width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2, color: danger ? '#8a2a1c' : '' } }, text),
-      actions: [{ label: ok, onclick: ({ close }) => { yes = true; close('ok'); } }] });
-    j.closed.then(() => resolve(yes));
+      actions: [{ label: ok, onclick: ({ close }) => {
+        if (requireCurrent && j.closing) return;
+        yes = true; close('ok');
+      } }] });
+    onShow?.(j);
+    // Isolated loads require acceptance of this scroll, not a button
+    // callback from the animation after it has already been dismissed.
+    j.closed.then(reason => resolve(yes && (!requireCurrent || reason === 'ok')));
   });
 }
 function askName(defaultName) {
@@ -33,11 +39,20 @@ function askName(defaultName) {
 export function openSaves({ game, inGame = false, onLoaded }) {
   const body = h('div.sv');
   let j = null;
-  let busy = false;
+  let busy = false, revoked = false, loadAsk = null, ownsEntry = null, off = [];
+  const rehearsal = game.refereeTrial?.isWorld() === true;
+  const canReadHere = () => !rehearsal || !revoked && !j?.closing;
+  const releaseView = () => {
+    revoked = true;
+    replaceChildren(body);
+    if (loadAsk) loadAsk.close('changed');
+    off.splice(0).forEach(unsub => unsub());
+  };
 
   async function render() {
     replaceChildren(body, h('p.sv-none', '检阅案卷……'));
     const L = await game.saves.list();
+    if (!canReadHere()) return;
     const card = (s, opts = {}) => h('div.sv-card' + (s.auto ? '.auto' : ''),
       h('div.ce', h('b', s.auto ? '自动' : short(s.name))),
       h('div.sv-info',
@@ -45,17 +60,20 @@ export function openSaves({ game, inGame = false, onLoaded }) {
         h('div.sv-meta', [s.scenario, s.time, s.turn ? `第${num(s.turn)}回合` : ''].filter(Boolean).join(' · ')),
         s.modified ? h('small', `封存于 ${when(s.modified)}`) : null),
       h('div.sv-acts',
-        h('button.q-yapai', { type: 'button', onclick: () => load(s) }, '启封'),
+        h('button.q-yapai', { type: 'button', onclick: () => load(s) }, rehearsal && s.key === 'pre' ? '读恢复点' : '启封'),
         inGame && s.slot != null ? h('button.q-yapai', { type: 'button', onclick: () => resave(s) }, '重新封缄') : null,
         s.slot != null ? h('button.q-yapai', { type: 'button', onclick: () => exportSlot(s) }, '抄送副本') : null,
         s.slot != null && !s.auto ? h('button.q-yapai.danger', { type: 'button', onclick: () => burn(s) }, '付之丙火') : null,
         opts.extra || null));
     const autos = L.slots.filter((s) => s.auto), manual = L.slots.filter((s) => !s.auto);
     replaceChildren(body,
+      rehearsal ? h('p.sv-note','本窗案卷与普通游戏分开。启封会回到存时，不恢复裁判预演资格，也不会自动推演。') : null,
       !L.slots.length && !L.pre && !L.desktop.length ? h('div.sv-none', h('b', '尚无封存之卷'), h('small', inGame ? '点卷底「封存此卷」，本局此刻便落一卷在此；别处抄出的副本，可「调入外卷」' : '别处抄出的副本，可「调入外卷」')) : null,
       autos.length ? h('section', h('h5', '自动封存'), autos.map((s) => card(s))) : null,
       manual.length ? h('section', h('h5', `手存诸卷 · ${num(manual.length)}`), manual.map((s) => card(s))) : null,
-      L.pre ? h('section', h('h5', '过回合前快照'), h('p.sv-note', '回到本回合推演开始前：所拟所批、对话调动都在，推演须重来。'),
+      L.pre ? h('section', h('h5', '过回合前快照'), h('p.sv-note', rehearsal
+        ? '这是过回合点击前的恢复点，不表示该回合已经提交。'
+        : '回到本回合推演开始前：所拟所批、对话调动都在，推演须重来。'),
         card({ ...L.pre, slot: null }, { extra: L.pre.recording ? h('button.q-yapai', { type: 'button', title: '把这一回合点「过回合」那一刻的存档、这一回合 AI 的回答与随机数打成一个文件，报问题时发给开发者（不含 API 密钥）', onclick: () => exportRecording() }, '导出录制') : null })) : null,
       L.desktop.length || L.desktopAuto ? h('section', h('h5', '桌面卷宗'),
         L.desktopAuto ? h('div.sv-row', h('button.q-yapai', { type: 'button', onclick: () => load({ key: 'deskauto', name: '桌面自动存档' }) }, '读取桌面自动存档'), h('small', '最近一次桌面定时备份，读取不删原档')) : null,
@@ -63,11 +81,20 @@ export function openSaves({ game, inGame = false, onLoaded }) {
   }
 
   async function load(s) {
-    if (busy) return;
-    if (inGame && !(await confirmScroll({ title: '启封此卷？', text: '一经启封，当前推演进度将被覆盖（若未封存）。', ok: '启封' }))) return;
+    if (busy || !canReadHere()) return;
+    if (rehearsal) busy = true;
+    if (inGame) {
+      const approved = await confirmScroll({ title: '启封此卷？', text: rehearsal
+        ? '启封会放弃未封存的进度，回到所存世界。读回不恢复本窗的裁判预演资格。'
+        : '一经启封，当前推演进度将被覆盖（若未封存）。', ok: '启封', requireCurrent: rehearsal,
+        onShow: rehearsal ? dialog => { loadAsk = dialog; } : undefined });
+      loadAsk = null;
+      if (!approved || !canReadHere()) { if (rehearsal) busy = false; return; }
+    }
     busy = true;
     const cov = cover(document.getElementById('tm-newui-root') || document.body, game, '启 封', '史官正在抄录副本');
     await cov.painted;
+    if (!canReadHere()) { cov.done(); busy = false; return; }
     // 局内启封时，等新局 loadWorld（合并建模+预编译+小景预热）全部落定后再撤墨幕
     let cancelWait = () => {};
     const waitWorld = !onLoaded ? new Promise((resolve) => {
@@ -77,7 +104,9 @@ export function openSaves({ game, inGame = false, onLoaded }) {
       off = bus.on('world:ready', () => { clearTimeout(t); off(); resolve(); });
     }) : null;
     try {
-      await game.saves.load(s.key);
+      if (rehearsal) await game.saves.load(s.key, { current: canReadHere, watch: owns => { ownsEntry = owns; } });
+      else await game.saves.load(s.key);
+      if (!canReadHere()) { cancelWait(); cov.done(); return; }
       j && j.close('ok');
       // 从启幕调卷：墨幕交给进书房那一程，书案摆好再撤
       if (onLoaded) onLoaded(cov);
@@ -85,8 +114,8 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     } catch (err) {
       cancelWait();
       cov.done();
-      toast(String(err && err.message || err));
-    } finally { busy = false; }
+      if (canReadHere()) toast(String(err && err.message || err));
+    } finally { ownsEntry = null; busy = false; }
   }
   async function resave(s) {
     const name = await askName(s.name || '案卷');
@@ -136,8 +165,14 @@ export function openSaves({ game, inGame = false, onLoaded }) {
 
   render();
   j = juan({
-    title: '案卷目录', note: inGame ? '封存与启封' : '启封旧卷，承续前局', width: '54rem', height: 'min(42rem, 84vh)', content: body,
+    title: '案卷目录', note: rehearsal ? '隔离预演档架' : inGame ? '封存与启封' : '启封旧卷，承续前局', width: '54rem', height: 'min(42rem, 84vh)', content: body,
+    onClosing: rehearsal ? releaseView : undefined,
     actions: [...(inGame ? [{ label: '封存此卷', onclick: () => saveNew() }] : []), { label: '调入外卷', onclick: () => importFile() }]
   });
+  if (rehearsal) off = ['view:changed','game:entered','game:left'].map(e=>game.on(e,()=>{
+    // While bytes are still loading, another original reader can supersede
+    // this one. Only this selection's own applying lease may keep it open.
+    if (e !== 'game:entered' || !ownsEntry?.()) j.close('changed');
+  }));
   return j;
 }

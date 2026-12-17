@@ -114,15 +114,21 @@
     return {visible:true,ready:r.ok,reason:r.reason||'',...(r.draftKinds?{draftKinds:r.draftKinds}:{})};
   }
   function request(){
-    const st=state();
-    if(!st.ready)return st;
-    const ticket={};
-    turnLeases.set(ticket,{session,turn:session.g.turn});
-    // 此结果只供当前玩家的确认卷展示；不随回合许可、案单、模型或存档发出。
-    let appointment='unverified';
-    try{appointment=R.Pending.appointmentPreflight(session.g);}catch(_){/* read-only evidence may be incomplete */}
+    const st=state(),s=session;
+    if(!st.ready&&!st.draftKinds?.length)return st;
+    if(!same(s))return state();
+    // Due-custody review does not need a turn lease. A positively identified
+    // open draft still blocks proceeding, but not checking authorized cases.
     let custodyReview=false;
     try{custodyReview=R.Custody?.needsReview()===true;}catch(_){/* no reminder if the current viewer cannot be confirmed */}
+    if(!same(s))return state();
+    if(!st.ready)return custodyReview?{...st,custodyReview}:st;
+    // 此结果只供当前玩家的确认卷展示；不随回合许可、案单、模型或存档发出。
+    let appointment='unverified';
+    try{appointment=R.Pending.appointmentPreflight(s.g);}catch(_){/* read-only evidence may be incomplete */}
+    if(!same(s))return state();
+    const ticket={};
+    turnLeases.set(ticket,{session:s,turn:s.g.turn});
     return {...st,ticket,appointment,custodyReview};
   }
   function publicRecord(g,turn){
@@ -191,7 +197,8 @@
       const live=result.state==='rolled-back'&&w.GM===s.g&&w.P===s.p&&R.Pending.playerSeat(s.g);
       const restore=session===s&&live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
       if(result.state==='rolled-back'&&session===s)session=null;
-      return {...result,sameView:restoredView||!!restore||same(s)};
+      const {cancelled,...outcome}=result;
+      return {...outcome,...(cancelled&&job.stopRequested&&restore?{stopped:true}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
     finally{if(busy===job)busy=null;}
   }
@@ -199,6 +206,7 @@
     // Explicit presentation controls can only stop their own wait.
     // The original no-argument developer cleanup remains internal to the runtime.
     if(!busy||(arguments.length&&busy.ticket!==ticket))return false;
+    if(arguments.length)busy.stopRequested=true;
     busy.controller.abort();return true;
   }
   function authorized(port){

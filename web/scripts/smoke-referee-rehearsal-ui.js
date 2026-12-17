@@ -74,6 +74,17 @@ async function transportAndSettings(){
   dismissed.close('dismiss');
   await dismissed.opts.actions[0].onclick({close:dismissed.close});
   assert.equal(advances,0,'a fading, already closed confirmation never opens a transaction');
+  appointment='ambiguous-authority';open(game);
+  const unclear=sheets.at(-1);
+  assert.match(find(unclear.opts.content,x=>x.tag==='p').at(-1).textContent,/不止一项有效.*不能确定.*不任命/);
+  const verify=find(unclear.opts.content,x=>x.tag==='button')[0];
+  assert.equal(verify.textContent,'重新核对本位');
+  appointment='no-proven-vacancy';
+  verify.props.onclick();verify.props.onclick();
+  assert.equal(unclear.why,'recheck');assert.equal(advances,0);
+  const clear=sheets.at(-1);
+  assert.match(find(clear.opts.content,x=>x.tag==='p').at(-1).textContent,/未查到辖内适用的正式空缺/);
+  clear.close('dismiss');
   appointment='scope-and-vacancy';custodyReview=true;open(game);
   const oldView=sheets.at(-1);
   assert.match(find(oldView.opts.content,x=>x.tag==='p').at(-1).textContent,/有你可处置/);
@@ -97,13 +108,14 @@ async function transportAndSettings(){
   retry.props.onclick();assert.equal(sheets.at(-1),fresh);
   assert.equal(advances,0);
   fresh.close('dismiss');
-  custodyReview=true;let shelf=0;
+  custodyReview=true;ready=false;draftKinds=['letter'];let shelf=0;
   open(game,()=>{},()=>{shelf++;});
-  const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button')[0];
+  const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button'&&x.textContent==='查看接管待办')[0];
+  assert.equal(reminder.opts.actions.length,0,'the draft prevents confirmation even with an authorized due case');
   assert.match(link.textContent,/查看接管待办/);
   link.props.onclick();link.props.onclick();assert.equal(shelf,1);
   assert.equal(advances,0,'opening the original desk cannot start a turn or dispose of a case');
-  custodyReview=false;
+  custodyReview=false;ready=true;draftKinds=[];
   appointment='scope-and-vacancy';open(game);
   const consent=sheets.at(-1);
   assert.match(find(consent.opts.content,x=>x.tag==='p').at(-1).textContent,/辖内实缺.*尚未核人选.*不任命/);
@@ -182,6 +194,14 @@ async function transportAndSettings(){
     onPhase('settling');onDisk(9,()=>0);
     resolve({ok:state==='committed',state,sameView:true});await pending;
     assert.equal(sheets.at(-1),progress,'synchronized closing cannot reopen a terminal report');
+  }
+  for(const [state,stopped,mentionsStop] of [['rolled-back',true,true],['rolled-back',undefined,false],['unconfirmed',true,false]]){
+    open(game);
+    const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
+    resolve({ok:false,state,stopped,sameView:true});await done;
+    const report=sheets.at(-1);
+    assert.equal(/已按停止请求还原/.test(reportNote(report).textContent),mentionsStop);
+    report.close('dismiss');
   }
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){

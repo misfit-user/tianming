@@ -65,20 +65,26 @@ async function ui(c,views){
  install(module,views);
  return module.exports;
 }
-async function setup({fromTitle=false}={}){
- const w=await enter({partial:'player-composite',...(fromTitle?{startInMenu:true,scenario:catalogue.id}:{})}),{c,game:g}=w;
+async function setup({fromTitle=false,chapter=catalogue}={}){
+ const w=await enter({partial:'player-composite',...(fromTitle?{startInMenu:true,scenario:chapter.id}:{})}),{c,game:g}=w;
  for(const f of ['tm-tax-policy','tm-imperial-orders','tm-qiju-ledger','tm-edict-outcomes','tm-hongyan-edict-ui','tm-referee-write-civic',
    'tm-wendui','tm-referee-write-order','tm-ai-change-pathutils','tm-ai-change-army','tm-ai-change-narrative','generated/tm-ai-change-applier.bundle',
    'tm-patches-start','tm-save-world-validation','tm-save-stable-id-migration'])c.load(f+'.js');
  const issuer=g.chars.find(x=>x.id===g.playerCharacterId);
+ const original=fromTitle&&chapter.characters.find(x=>x.name===chapter.playerInfo.characterName.replace(/[（(].*$/,''));
  if(fromTitle){
-  issuer.name=catalogue.playerInfo.characterName;
-  g.facs.find(x=>x.id==='fa').leader=issuer.name;
+  assert(original?.id);
+  issuer.name=original.name;
+  const faction=g.facs.find(x=>x.id==='fa');faction.leader=issuer.name;
+  if(chapter!==catalogue){
+   issuer.id=original.id;g.playerCharacterId=original.id;g.playerInfo.characterId=original.id;faction.leaderId=original.id;
+   Object.assign(c.P.time,{year:chapter.startYear,startMonth:chapter.startMonth,startDay:1});
+  }
  }
  Object.assign(g.playerInfo,{characterName:issuer.name,factionName:'甲国',factionLeader:issuer.name,leaderIsPlayer:true,playerRole:'君主'});
  c.P.playerInfo=plain(g.playerInfo);
- c.P.keju=structuredClone(originalRules);
- assert.equal(c.P.keju.quotaPerExam,350);
+ c.P.keju=structuredClone(chapter===catalogue?originalRules:chapter.keju||{});
+ if(chapter===catalogue)assert.equal(c.P.keju.quotaPerExam,350);
  c.getTSText=()=> '正月';
  c.escHtml ||= String;
  c.ChronicleSystem.deserialize=noop;
@@ -102,9 +108,8 @@ async function setup({fromTitle=false}={}){
  c.enterGame=()=>{for(const f of hooks.get('enterGame:after')||[])f();};
  let launches=0;
  if(fromTitle){
-  const chosen={id:catalogue.id,name:catalogue.name,era:catalogue.era,role:catalogue.role,opening:catalogue.opening,
-   background:catalogue.background,playerInfo:plain(catalogue.playerInfo),_lazyOfficial:true,
-   characters:[plain(catalogue.characters.find(x=>x.name===catalogue.playerInfo.characterName))]};
+  const chosen={id:chapter.id,name:chapter.name,era:chapter.era,role:chapter.role,opening:chapter.opening,
+   background:chapter.background,playerInfo:plain(chapter.playerInfo),_lazyOfficial:true,characters:[plain(original)]};
   c.P.scenarios=[chosen,{id:'other-original',name:'他卷（官方）',_lazyOfficial:true}];
   c.findScenarioById=sid=>c.P.scenarios.find(x=>x.id===sid);
   // Real startGame and _tmShowOpeningCeremony are not replaced. The only
@@ -587,8 +592,9 @@ async function writeLettersFromOpening(w,{keepPersonal=false,urgent=false}={}){
  if(!keepPersonal)await clearPersonal();
  return {letters,canvas,receivers,group,ticks,clearPersonal};
 }
-async function startTianqi({welcome=false}={}){
- const w=await setup({fromTitle:true}),{c,world:g,game,B,createTitle,views,db}=w,s=views.sheets;
+const startTianqi=options=>startOfficial(options);
+async function startOfficial({welcome=false,chapter=catalogue}={}){
+ const w=await setup({fromTitle:true,chapter}),{c,world:g,game,B,createTitle,views,db}=w,s=views.sheets;
  const root=h('main'),shots=[],entered=[],advances=[];
  const go=createTitle({root,stage:{},game,study:{onFrame:noop,setShot:x=>shots.push(x)},onEnter:async()=>{
   if(!entered.length)assert(c.GM===g&&B.state().ready);
@@ -605,22 +611,100 @@ async function startTianqi({welcome=false}={}){
  const picker=s.at(-1);
  assert.equal(picker.opts.title,'開卷');
  assert.equal(find(picker.opts.content,x=>x.tag.startsWith('button.pick-item')).length,1);
- assert.match(collect(picker.opts.content),/天启七年.*离线固定答复/s);
+ assert(collect(picker.opts.content).includes(chapter.name));
+ assert.match(collect(picker.opts.content),/离线固定答复/);
  assert.doesNotMatch(collect(picker.opts.content),/他卷/);
  await accept(picker);
- const opening=await until(()=>s.find(x=>x.opts.title==='天启七年·九月'),'native Tianqi opening ceremony');
- assert(collect(opening.opts.content).includes(catalogue.opening),'the original authored opening reaches the player unchanged');
- assert(collect(opening.opts.content).includes(catalogue.playerInfo.characterName));
+ const opening=await until(()=>s.find(x=>node(x,'div.text')?.textContent===chapter.opening),'native official opening ceremony');
+ const character=chapter.playerInfo.characterName.replace(/[（(].*$/,'');
+ assert(collect(opening.opts.content).includes(chapter.opening),'the original authored opening reaches the player unchanged');
+ assert(collect(opening.opts.content).includes(character));
  assert.equal(c.GM.running,false);assert.equal(w.launches(),0);assert.equal(w.asks(),0);
  assert.equal(await db.api.load('autosave'),null);
  assert.match(opening.opts.actions[0].label,/朝/);
  await accept(opening);
  await until(()=>entered.length===1,'native post-enter handler, after actual NewUI bind');
  assert.deepEqual(shots,['title','desk']);assert.deepEqual(entered,[1]);assert.equal(w.launches(),1);
- assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
- assert.equal(g.sid,catalogue.id);assert.equal(c.TM.SimTime.now(g),0);assert.equal(game.keju.overview().quota,350);
+ assert.equal(game.perspective().name,character);
+ assert.equal(g.sid,chapter.id);assert.equal(c.TM.SimTime.now(g),0);
+ if(chapter===catalogue)assert.equal(game.keju.overview().quota,350);
  assert.equal(w.asks(),0);assert.equal(w.factories(),0,'entering and reading does not perform the turn');
  return {...w,advances,menu:go,menuRoot:root,entered,collect};
+}
+async function songHistoryStage(){
+ // Take only the opening and one original event into the small world. In
+ // particular no 47 MB map or complete official constructor is started.
+ const chapter=(()=>{
+  const sc=JSON.parse(fs.readFileSync(path.resolve(root,'../scenarios/绍宋·建炎元年八月（官方）.json'),'utf8').replace(/^\uFEFF/,''));
+  const event=sc.rigidHistoryEvents.filter(x=>x.id==='rh_che_jia_nanxing');
+  assert.equal(event.length,1);assert.equal(event[0].triggerTurn,3);assert.equal(event[0].branches.length,3);
+  const characters=sc.characters.filter(x=>x.name===sc.playerInfo.factionLeader);
+  assert.equal(characters.length,1);
+  const {id,name,era,role,opening,playerInfo,startYear,startMonth}=sc;
+  return {id,name,era,role,opening,playerInfo,startYear,startMonth,characters,event:event[0]};
+ })();
+ const w=await startOfficial({chapter}),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,ev=chapter.event;
+ assert.equal(game.perspective().id,chapter.characters[0].id);
+ assert.equal(c.P.time.year,1127);assert.equal(c.P.time.startMonth,8);
+ c.load('tm-history-events.js');g.rigidHistoryEvents=[plain(ev)];
+ const panels=[],closeCalls=[];
+ c._tmModalLayers=[];
+ c.document.body ||= {};c.document.body.appendChild=noop;
+ c._tmPresentModal=n=>{panels.push(n);c._tmModalLayers.push({node:n});};
+ c._tmCloseModalLayer=n=>{if(!n)return;n.isConnected=false;closeCalls.push(n);};
+ const make=c.document.createElement.bind(c.document);
+ c.document.createElement=tag=>{
+  const n=make(tag),q=n.querySelector?.bind(n),save={};
+  n.querySelector=selector=>selector==='#gm-save-btn'?save:q?.(selector);
+  return n;
+ };
+ const modalSource=fs.readFileSync(path.join(root,'tm-ui-foundation.js'),'utf8');
+ const functions=parse(modalSource,{ecmaVersion:'latest'}).body.filter(x=>
+  ['openGenericModal','closeGenericModal'].includes(x.id?.name));
+ assert.equal(functions.length,2);
+ vm.runInContext(functions.map(d=>modalSource.slice(d.start,d.end)).join('\n'),c,{filename:'tm-ui-foundation.js:original-history-modal'});
+ // The dense systems tick is the fixture port. Attach its established
+ // historical-event check at the end, not a synthetic arrival flag or modal.
+ const systems=c._endTurn_updateSystems;
+ c._endTurn_updateSystems=async(...args)=>{const ret=await systems(...args);c.checkHistoryEvents();return ret;};
+ let effects=0;
+ c.applyEventBranch=()=>{effects++;assert.fail('stage evidence is not a choice');};
+ const noIssue=()=>!game.select.issueList().some(x=>x.id==='hist_'+ev.id);
+ const turn=async day=>{
+  assert(openRehearsalTurn(game));await accept(s.at(-1));
+  assert.match(node(s.at(-1),'p').textContent,/写入预演存档/,w.errors.join('\n'));s.at(-1).close('ok');
+  assert.equal(c.TM.SimTime.now(g),day);
+ };
+ await turn(30);
+ assert.equal(panels.length,0);assert(!g.triggeredHistoryEvents?.[ev.id]);
+ await turn(60);
+ assert.equal(panels.length,1);assert.equal(panels[0].id,'gm-overlay');
+ assert.equal(panels[0].innerHTML.split("applyEventBranch('"+ev.id+"'").length-1,3);
+ assert(ev.branches.every(x=>panels[0].innerHTML.includes(x.name)));assert(noIssue());
+ const original=plain(g.triggeredHistoryEvents[ev.id]);assert.equal(original.turn,3);assert(!original.branchApplied&&!original.decision);
+ const check=async day=>{
+  for(const key of ['slot_0','autosave']){
+   const x=(await db.api.load(key)).gameState.GM;
+   assert.equal(c.TM.SimTime.now(x),day);
+   assert.deepEqual(plain(x.triggeredHistoryEvents[ev.id]),original);
+   assert(!x.currentIssues?.some(y=>y.id==='hist_'+ev.id));
+   assert.doesNotMatch(txt(x.shijiHistory),/从汪黄·南幸扬州|纳宗泽议·还都汴梁/);
+  }
+ };
+ await check(60);
+ c.closeGenericModal();assert.deepEqual(closeCalls,[panels[0]]);
+ await turn(90);
+ assert.deepEqual(advances,[2,3,4]);assert.equal(panels.length,1);assert(noIssue());await check(90);
+ const notes=[];const off=game.on('kernel:toast',x=>notes.push(x.text));
+ const before=w.asks(),book=w.openSaves({game,inGame:true,onLoaded:noop});
+ const read=await until(()=>node(book,'button.q-yapai',/^启封$/),'original archive after the unanswered history choice');
+ const loading=read.props.onclick();await accept(s.at(-1));await loading;
+ off();assert.equal(book.reason,'ok',[...notes,...w.errors,...w.notices].join('\n'));assert.notEqual(c.GM,g);
+ assert.deepEqual(plain(c.GM.triggeredHistoryEvents[ev.id]),original);
+ assert(noIssue());assert.equal(panels.length,1);assert.equal(effects,0);
+ assert.equal(game.refereeTrial.request().ready,false);assert.equal(w.asks(),before);assert.equal(w.online(),0);
+ console.log('PASS original Shaosong opening, scheduled display, unresolved marker and two slots through original archive');
+ console.log('STAGE GAP: no original player choice re-entry after dismissal or archive');
 }
 async function resumeWelcome(){
  const w=await startTianqi({welcome:true}),{c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
@@ -1432,6 +1516,7 @@ async function openingMailAcrossDays(abortArrival=false){
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
 (async()=>{
+ if(process.argv.includes('--song-history-stage-only'))return songHistoryStage();
  if(process.argv.includes('--submitted-memorial-only'))return submittedMemorialAcrossTurn();
  if(process.argv.includes('--held-memorial-draft-only'))return heldMemorialDraft();
  if(process.argv.includes('--natural-memorial-only'))return npcMemorialOpening();

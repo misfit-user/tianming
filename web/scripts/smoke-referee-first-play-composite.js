@@ -1,0 +1,227 @@
+'use strict';
+// Real NewUI adapters and callbacks after a small already-open isolated world.
+// Only view/paint, startup backdrop, fixture database and model replies are replaced.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const esbuild=require('esbuild');
+const {enter}=require('./lib-referee-rehearsal-storage');
+const {tick}=require('./lib-storage-read-deadlines');
+const root=path.join(__dirname,'..'),noop=()=>{};
+const {keju:originalRules}=JSON.parse(fs.readFileSync(path.resolve(root,'../scenarios/天启七年·九月（官方）.json'),'utf8').replace(/^\uFEFF/,''));
+const edict='诏准下科取士名额由350人调至370人。',task='核查乡学名册。',fact='每科取士名额 350 → 370，尚未开科。';
+const plain=x=>JSON.parse(JSON.stringify(x)),txt=x=>JSON.stringify(x);
+const reply=(text='',calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
+const byId=(x,k)=>x._edictTracker?.find(y=>y.id===k);
+const safeCopy=x=>JSON.stringify([x.guoku,x.neitang,x.letters,x._publicTreasuryTransfers]);
+function h(tag,props,...children){
+ if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
+ const n={tag,props,hidden:props.hidden===true};replaceChildren(n,...children);return n;
+}
+function replaceChildren(node,...children){
+ node.children=children.flat(Infinity).filter(x=>x!=null&&x!==false);
+ node.textContent=node.children.filter(x=>typeof x==='string').join('');
+}
+function find(node,fn){
+ if(!node||typeof node!=='object')return [];
+ return [...(fn(node)?[node]:[]),...(node.children||[]).flatMap(x=>find(x,fn))];
+}
+const node=(s,tag,text)=>find(s.opts.content,n=>n.tag===tag&&(!text||text.test(n.textContent)))[0];
+const accept=s=>s.opts.actions[0].onclick({close:s.close});
+function ports(){
+ const sheets=[];
+ return {sheets,h,replaceChildren,
+  cover:()=>({painted:Promise.resolve(),done:noop}),
+  juan(opts){
+   const o={opts,reason:null,get closing(){return this.reason!==null;},close(why){
+    if(o.closing)return;o.reason=why;opts.onClosing?.(why);o.finish(why);
+   }};
+   o.closed=new Promise(r=>{o.finish=r;});sheets.push(o);return o;
+  }};
+}
+let bundled;
+async function ui(c,views){
+ const {outputFiles}=await (bundled||=esbuild.build({
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js';",resolveDir:root},
+  bundle:true,write:false,platform:'browser',format:'cjs',
+  plugins:[{name:'no-screen-paint',setup(b){
+   b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
+    /\/(?:referee-rehearsal|saves)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+   b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
+    'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
+    'export const {cover}=uiPorts;':'export const {juan}=uiPorts;'}));
+  }}]
+ }));
+ const module={exports:{}};
+ const install=vm.runInContext('(function(module,uiPorts){'+outputFiles[0].text+'\n})',c,{filename:'native-player-ui-bundle'});
+ install(module,views);
+ return module.exports;
+}
+async function setup(){
+ const w=await enter({partial:'player-composite'}),{c,game:g}=w;
+ for(const f of ['tm-tax-policy','tm-imperial-orders','tm-qiju-ledger','tm-edict-outcomes','tm-hongyan-edict-ui','tm-referee-write-civic',
+   'tm-wendui','tm-referee-write-order','tm-ai-change-pathutils','tm-ai-change-army','tm-ai-change-narrative','generated/tm-ai-change-applier.bundle',
+   'tm-patches-start','tm-save-world-validation','tm-save-stable-id-migration'])c.load(f+'.js');
+ const issuer=g.chars.find(x=>x.id===g.playerCharacterId);
+ Object.assign(g.playerInfo,{characterName:issuer.name,factionName:'甲国',factionLeader:issuer.name,leaderIsPlayer:true,playerRole:'君主'});
+ c.P.playerInfo=plain(g.playerInfo);
+ c.P.keju=structuredClone(originalRules);
+ assert.equal(c.P.keju.quotaPerExam,350);
+ c.getTSText=()=> '正月';
+ c.escHtml ||= String;
+ c.ChronicleSystem.deserialize=noop;
+ const fields=new Map(['launch','bar','bar-btns','G','E','shiji-btn','save-btn','btn-end','edict-polished-text','wd-order-task','wd-order-deadline']
+  .map(k=>[k,{value:'',style:{},classList:{add:noop,remove:noop,contains:()=>false}}]));
+ c._$=k=>fields.get(k)||null;c.document.getElementById=c._$;
+ c.document.head={};c.document.readyState='complete';
+ Object.assign(c,{performance:global.performance,queueMicrotask,requestIdleCallback:noop,MutationObserver:class{observe(){} disconnect(){}},
+  startGame:()=>{throw Error('whole scenario startup is outside this fixture');},doActualStart:()=>{throw Error('no whole scenario startup');},
+  renderOfficeTree:noop,renderBiannian:noop,renderMemorials:noop,renderJishi:noop});
+ // Feed the real enterGame lifecycle event through the frontend kernel bridge.
+ const hooks=new Map();
+ c.GameHooks={on(name,fn){(hooks.get(name)||hooks.set(name,[]).get(name)).push(fn);}};
+ c.enterGame=()=>{for(const f of hooks.get('enterGame:after')||[])f();};
+ const views=ports(),surface=await ui(c,views);
+ await surface.game.boot();
+ return {...w,...surface,world:g,views,fields};
+}
+function judge(w,e,t,errors){
+ let steps,last,serial=0,applied=0,progress=0,history=0;
+ w.hook((conv,opt)=>{
+  try{
+   if(opt.id==='referee-chronicle'){
+    const r=JSON.parse(conv.messages[0].text).rows;
+    assert.deepEqual(r.map(x=>x.fact),[fact]);
+    assert.doesNotMatch(conv.messages[0].text,/乡学|甲代表|承办自报|已经开科/);
+    history++;
+    return reply(JSON.stringify({order:r.map(x=>x.id),style:'annal'}));
+   }
+   if(!steps){
+    const ids=[...conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm)].map(x=>x[1]);
+    const om=ids.find(x=>x.includes('/order/')),fm=ids.find(x=>x.includes('/face-order/')),faces=ids.filter(x=>x.includes('/facet/'));
+    assert(om&&fm&&faces.length===5,'one authentic edict and one face order coexist with the five required facets');
+    assert.equal(conv.tools.some(x=>x.name==='settleExamPlaces'),true);
+    assert.equal(conv.tools.some(x=>x.name==='orderProgress'),true);
+    steps=[
+     ['inspectMatter',{matter:om},/取士/],
+     ['readPublishedEdict',{matter:om,source:e.id,page:'1'},/原颁行正文.*350.*370/s],
+     ['settleExamPlaces',{matter:om,source:e.id},/350 → 370/],
+     ['closeMatter',{matter:om,account:'已经开科并录取370人'},/按本件原制度回执|不报已开科/,true],
+     ['closeMatter',{matter:om,account:fact},/已结/],
+     ['inspectMatter',{matter:fm},/核查乡学名册.*承办自报 0%/],
+     ['orderProgress',{matter:fm,actor:t.actorId,side:'fa',order:t.id,degree:'中',reason:'依原差判作本期承办自报'},/0% → 5%，未验收/],
+     ['deferMatter',{matter:fm,reason:'只记承办自报，尚未核成'},/原差仍待核实/],
+     ...faces.map(matter=>['closeMatter',{matter,account:'本期无事，因本面未见其他可核新账'},/已结/])
+    ];
+   }
+   if(conv.messages.at(-1).role==='tool'){
+    const r=conv.messages.at(-1).results[0];
+    assert.equal(r.name,last[0]);assert.equal(!!r.isError,!!last[3],r.content);assert.match(r.content,last[2]);
+    if(r.name==='settleExamPlaces'&&!r.isError)applied++;
+    if(r.name==='orderProgress'&&!r.isError)progress++;
+   }
+   last=steps.shift();
+   return last?reply('',[{name:last[0],input:last[1],id:'composite-'+(++serial)}]):reply('依实账，查册差事尚待核。');
+  }catch(e){errors.push(e);throw e;}
+ });
+ return ()=>[applied,progress,history];
+}
+function readState(w,x,e,t,quota,before){
+ const {c}=w;
+ assert.equal(x.turn,2);assert.equal(c.TM.SimTime.now(x),30);
+ assert.equal(quota.quotaPerExam,370);
+ assert(!quota.currentExam&&!quota.currentEnke&&!x._kejuPendingAssignment?.length);
+ assert.equal(safeCopy(x),before,'neither the new quota nor an unverified report spends funds or sends a letter');
+ const a=byId(x,e.id),row=c.TM.ImperialOrders.all(x).find(v=>v.c.id===t.id)?.c;
+ assert.equal(a.status,'completed');assert.equal(a.outcomes.length,1);
+ const r=a.outcomes[0];
+ assert.equal(r.edictId,e.id);assert.equal(r.source,'exam-places-ledger');
+ assert.deepEqual([r.effects[0].ref,r.effects[0].before,r.effects[0].after],[e.id+':exam-places',350,370]);
+ assert.equal(row.progress,5);assert.equal(row.verificationStatus,'pending');assert.equal(row.dueDay,90);
+ assert(!row.playerAcceptance&&!row.lastReportId);assert.equal(x._imperialReports?.length||0,0);
+ assert.equal(x.edicts.find(y=>y.id===e.id).text,edict);
+ assert.doesNotMatch(txt(x.shijiHistory),/350|370|乡学|已经开科|甲代表|承办自报/);
+}
+async function until(read,description){
+ for(let i=0;i<100;i++){const seen=read();if(seen)return seen;await tick();}
+ throw Error(description+' did not reach expected state');
+}
+async function combined(abort=false){
+ const w=await setup(),{c,world:g,game,openRehearsalTurn,openSaves,views,fields,db}=w,s=views.sheets;
+ assert.equal(game.keju.overview().quota,350);
+ game.edict.applyPolished(edict,'replace');
+ const e=g.edicts.at(-1);assert(e._examPlacesOrigin);assert(!byId(g,e.id));
+ assert(g.qijuHistory.find(q=>q._edictRef===e.id).content.endsWith(edict));
+ g.wenduiTarget='甲代表';fields.get('wd-order-task').value=task;fields.get('wd-order-deadline').value='3';
+ assert.equal(c._wdDoDirectOrder(),true);
+ const t=c.TM.ImperialOrders.all(g)[0].c;assert.equal(t.task,task);assert.equal(t.progress,0);
+ const before=safeCopy(g),failures=[],counts=judge(w,e,t,failures),publicPages=[];
+ let refreshes=0,advanced=0;
+ const off=game.on('game:advanced',()=>++advanced);
+ assert(openRehearsalTurn(game,()=>++refreshes,i=>publicPages.push(plain(game.select.annal(i)))));
+ const confirm=s.at(-1);assert.equal(confirm.opts.actions[0].label,'确认预演本回合');
+ assert.equal(g.turn,1);assert.equal(w.asks(),0);assert.equal(await db.api.load('autosave'),null);
+ const disk=[...w.worldBooks.backings.values()][0];
+ if(abort)disk.options.holdWrites=true;
+ const started=accept(confirm);await accept(confirm);
+ if(abort){
+  const pending=()=>disk.transactions.find(x=>x.mode==='readwrite'&&!x.aborted&&!x.finished);
+  (await until(pending,'native prior-turn checkpoint')).complete();
+  const sealing=await until(pending,'native combined two-slot transaction');
+  assert.equal(c.P.keju.quotaPerExam,370);assert.equal(c.TM.ImperialOrders.all(g)[0].c.progress,5);
+  const staging=s.at(-1);assert.equal(staging.opts.title,'离线裁判预演进行中');
+  assert.match(node(staging,'p').textContent,/等待原结算与双槽存档确认/);
+  assert.equal(advanced,0);assert(!node(staging,'p.referee-receipt-count'));
+  sealing.abort();
+ }
+ await started;
+ if(failures.length)throw failures[0];
+ const report=s.at(-1);assert.equal(report.opts.title,'预演回报',w.errors.join('\n'));
+ if(abort){
+  assert.match(node(report,'p').textContent,/本回合没有提交.*已还原/);
+  assert.equal(node(report,'p.referee-receipt-count').hidden,true);
+  assert(!node(report,'button',/公开试录/));assert.equal(publicPages.length,0);
+  assert.deepEqual(counts(),[1,1,1]);assert.equal(advanced,0);assert.equal(refreshes,1);
+  assert.equal(c.GM.turn,1);assert.equal(game.keju.overview().quota,350);
+  assert.equal(c.TM.ImperialOrders.all(c.GM)[0].c.progress,0);
+  assert.equal(byId(c.GM,e.id),undefined);assert.equal(safeCopy(c.GM),before);
+  for(const key of ['autosave','slot_0'])assert.equal(await db.api.load(key),null);
+  const pre=(await db.api.load('pre_endturn')).gameState.GM;
+  assert.equal(pre.turn,1);assert.equal(pre._savedKeju.quotaPerExam,350);
+  assert.equal(c.TM.ImperialOrders.all(pre)[0].c.progress,0);
+  assert.equal(w.online(),0);off();return;
+ }
+ assert.match(node(report,'p').textContent,/核对，并写入预演存档/);
+ const count=node(report,'p.referee-receipt-count');
+ assert.equal(count.hidden,false);assert.match(count.textContent,/1 条原执行回执/);
+ assert.equal(node(report,'p.referee-public-case-result').hidden,true);
+ assert.deepEqual(counts(),[1,1,1]);assert.equal(advanced,1);assert.equal(refreshes,1);
+ assert.equal(game.keju.overview().quota,370);assert.equal(game.keju.overview().exam,null);
+ assert.match(game.edict.archive().find(x=>x.content===edict).feedback,/350 → 370，尚未开科/);
+ const line=c._wdCommitBuckets().active.find(x=>x.c.id===t.id);
+ assert.match(c._wdCommitRow(line,'active'),/5%/);
+ for(const key of ['autosave','slot_0']){
+   const saved=(await db.api.load(key)).gameState.GM;
+   readState(w,saved,e,t,saved._savedKeju,before);
+ }
+ readState(w,g,e,t,c.P.keju,before);
+ const open=node(report,'button',/查看本回合公开试录/);assert(open);open.props.onclick();
+ assert.equal(publicPages.length,1);assert.equal(publicPages[0].turn,1);
+ assert.equal(publicPages[0].shilu,w.R.PublicHistory.text);
+ assert.doesNotMatch(txt(publicPages),/370|乡学|承办自报/);
+ const beforeLoad=w.asks();
+ let loaded=0;
+ const listing=openSaves({game,inGame:true,onLoaded(){loaded++;}});
+ const load=await until(()=>node(listing,'button.q-yapai',/^启封$/),'original saved volume listing');
+ const loading=load.props.onclick();
+ assert.equal(s.at(-1).opts.title,'启封此卷？');await accept(s.at(-1));await loading;
+ assert.equal(loaded,1,w.errors.join('\n'));assert.equal(listing.reason,'ok');
+ assert.notEqual(c.GM,g);assert.notEqual(c.GM._timelineId,g._timelineId);
+ readState(w,c.GM,e,t,c.P.keju,before);
+ assert.equal(game.keju.overview().quota,370);
+ assert.equal(w.asks(),beforeLoad);assert.equal(w.online(),0);assert.equal(advanced,1);
+ assert(openRehearsalTurn(game));const retired=s.at(-1);
+ assert.equal(retired.opts.actions.length,0);
+ assert(node(retired,'p',/预演资格已结束/));off();
+}
+(async()=>{await combined();await combined(true);
+ console.log('PASS NewUI confirmation/report/archive + original proclamation and face order -> verified quota and pending self-report -> both saves and explicit load; combined write abort returns to both original states');
+})().catch(e=>{console.error(e);process.exitCode=1;});

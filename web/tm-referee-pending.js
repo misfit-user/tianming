@@ -137,6 +137,72 @@
     return {rows:refs.slice(start,start+step).map(id=>fiscalDossier(g,id)).filter(Boolean).map(q=>({id:q.id,label:q.label})),
       next:refs.length>start+step&&page<9999?page+1:null};
   }
+  // 查地只沿现方的正式区划、地图现属与户籍真叶。不得把上级汇总、兼容影本或地名近似当作原册。
+  function localReader(g){
+    const f=fiscalReader(g),H=global.HujiEngine;
+    return f&&typeof H?.factionLeafGroups==='function'&&typeof H.getPopulationView==='function'?f:null;
+  }
+  function localSource(g){
+    const f=localReader(g),H=global.HujiEngine;
+    if(!f)return null;
+    const hits=H.factionLeafGroups(g).filter(x=>x.faction===f||x.factionId===f.id);
+    if(hits.length!==1||hits[0].faction!==f||hits[0].branch.factionId!==f.id)return null;
+    return {f,H,leaves:hits[0].leaves,lookup:W.placeLookup()};
+  }
+  function localEntry(g,s,d){
+    const {f,H}=s,id=d.id,pd=d.populationDetail,mirror=d.population;
+    if(!line(id)||id==='目录'||id.startsWith('目录/')||!line(d.name,100)||s.lookup(id)!==d||
+        !fiscalPublic(d,true)||!fiscalPublic(pd,true)||!W.placeOwnership(d,f)||
+        (mirror!=null&&typeof mirror!=='number'&&!fiscalPublic(mirror,true)))return null;
+    if([pd,mirror].some(o=>obj(o)&&[o.factionId,o.faction,o.factionName,o.owner,o.currentOwner,o.controller].some(
+      v=>v!=null&&v!==''&&v!==f.id&&v!==f.name)))return null;
+    const mapRef=d.mapAccounting?.logicalRegionId||d.mapRegionId;
+    if(mapRef&&!fiscalPublic(one(g.mapData?.regions,t=>t.id===mapRef),true))return null;
+    let alias=false;
+    const path=R.ProjectProgress.pathProof(g,d,f,id,n=>{
+      if(n!==d&&[n.population,n.populationDetail].some(x=>x===pd||obj(mirror)&&x===mirror))alias=true;
+    },fiscalPublic);
+    if(!path||alias)return null;
+    // pathProof 可能在正本路径后附兼容影本，回显只取正本以上的行政链。
+    const at=path[1].findIndex(x=>x[0]===id);
+    if(at<1)return null;
+    const parents=path[1].slice(1,at).map(x=>x[1]);
+    if(parents.some(n=>!line(n,100)))return null;
+    // 正式读口会把缺值、负值或无效值读成零，逐项必须先有确切原数，才能引用它的口径。
+    const v=H.getPopulationView({root:g,region:{populationDetail:pd},leafGroups:[]});
+    if(!v.known||v.regionCount!==1)return null;
+    const registered=v.schema==='tm-population-ledger/2';
+    const fields={mouths:'actualMouths',households:'actualHouseholds',ding:'actualDing'};
+    if(registered)for(const k of ['registeredMouths','registeredHouseholds','registeredDing','taxableMouths','taxableHouseholds'])fields[k]=k;
+    const read=(key,via)=>{
+      const n=pd[key];
+      if(!own(pd,key)||!Number.isSafeInteger(n)||n<0||v[via]!==n)return null;
+      if(obj(mirror)&&own(mirror,key)&&mirror[key]!==n)return null;
+      if(key==='mouths'&&((typeof mirror==='number'&&mirror!==n)||
+         [pd,mirror].some(o=>obj(o)&&own(o,'actualMouths')&&o.actualMouths!==n)))return null;
+      return n;
+    };
+    return {id,name:d.name,parents,registered,counts:Object.fromEntries(Object.entries(fields).map(([k,via])=>[k,read(k,via)]))};
+  }
+  function localDossier(g,id){
+    const s=line(id)&&localSource(g),d=s&&s.lookup(id);
+    return d&&d.id===id&&s.leaves.includes(d)?localEntry(g,s,d):null;
+  }
+  function localCatalogue(g,page){
+    const s=localSource(g);
+    if(!s||!Number.isSafeInteger(page)||page<1||page>9999)return null;
+    const step=8,start=step*(page-1),rows=[];
+    let seen=0,next=null;
+    const seeds=s.leaves.filter(d=>line(d.id)&&s.lookup(d.id)===d).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+    for(const d of seeds){
+      const row=localEntry(g,s,d);
+      if(!row)continue;
+      if(seen++<start)continue;
+      if(rows.length===step){next=page<9999?page+1:null;break;}
+      rows.push({id:row.id,name:row.name});
+    }
+    return {rows,next};
+  }
   function transfer(g,p,f,a,auth,pilot,review){
     if(!only(a,['type','fromAccount','toAccount','amounts','purpose','actingPositionId'])||
         !line(a.fromAccount)||!line(a.toAccount)||a.fromAccount===a.toAccount||!line(a.purpose,120)||
@@ -633,6 +699,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,fiscalDossier,fiscalCatalogue,officeDossier,officeCatalogue,
+  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,fiscalDossier,fiscalCatalogue,localReader,localDossier,localCatalogue,officeDossier,officeCatalogue,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

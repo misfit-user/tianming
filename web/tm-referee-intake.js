@@ -393,6 +393,7 @@
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
     }
     const hasLocalBooks=!!trialCtx&&!!R.Pending.fiscalReader(global.GM);
+    const hasLocalRegister=!!trialCtx&&!!R.Pending.localReader(global.GM);
     const tools=[
       spec('inspectMatter','调卷：查本件材料；只展本件到期原决定的现值和编号。'+
         (trialCtx?'可核的公开弹章回案另给原公开录事，不是处置。':''),['matter'],(a,ctx)=>{
@@ -410,6 +411,8 @@
           notes.push('可用 readFiscalBook 查本方实辖地方实体公库原银账；查账不是拨付或结案。');
         if(hasLocalBooks&&x.kind==='facet'&&x.keys.includes('facet:4'))
           notes.push('可用 readOfficeBook 查本方有号单员位原官册，读到空缺也不是任命授权。');
+        if(hasLocalRegister&&x.kind==='facet'&&x.keys.includes('facet:3'))
+          notes.push('可用 readLocalRegister 查地方原册、现属区划和有据户口；估计不作册数，查册不是改账。');
         const review=s.reviewCases.get(a.matter);
         if(review){
           if(TM.Timeline.caseReviewView(s.g,review.id)?.signature!==review.signature)
@@ -474,6 +477,30 @@
         }
         const row=R.Pending.officeDossier(s.g,a.query);
         return {ok:true,text:row?row.label+'〔'+row.id+'〕：'+row.status+'。只读原册，不授任命权。':'此号原官册未明；不推为出缺。'};
+      }));
+    if(hasLocalRegister)tools.push(spec('readLocalRegister','查民情面本方实辖地方原册和现有户口；query 填「目录」「目录/页码」或原地号。在籍、居民估计、可征分别读，不以未明作零。',
+      ['matter','query'],(a,ctx)=>{
+        const s=active(a,ctx),item=s?.docket.active();
+        if(!s||item?.id!==a.matter||item.kind!=='facet'||!item.keys.includes('facet:3')||!R.Pending.localReader(s.g))
+          return reject('请先调民情面，只查本位该面地方原册');
+        if(a.query==='目录'||a.query.startsWith('目录/')){
+          const n=a.query==='目录'?1:/^[1-9]\d{0,3}$/.test(a.query.slice(3))?Number(a.query.slice(3)):0;
+          if(!n)return reject('地册目录页码须为正整数');
+          const cat=R.Pending.localCatalogue(s.g,n);
+          if(!cat)return {ok:true,text:'地方原册未明。'};
+          const text=cat.rows.length?cat.rows.map(x=>x.name+'〔'+x.id+'〕').join('\n'):'本页没有可核地号，不等于辖地无人。';
+          return {ok:true,text:text+(cat.next?'\n下一页：目录/'+cat.next:'')};
+        }
+        const row=R.Pending.localDossier(s.g,a.query);
+        if(!row)return {ok:true,text:'这个地号的原地册未明；不以未明作零。'};
+        const t=row.counts,num=k=>t[k]===null?'未明':String(t[k]);
+        const label=row.name+'〔'+row.id+'〕'+(row.parents.length?'（属'+row.parents.join('／')+'）':'');
+        const figures=row.registered?
+          '在籍：口 '+num('registeredMouths')+'、户 '+num('registeredHouseholds')+'、丁 '+num('registeredDing')+
+          '；居民估计 '+num('mouths')+(t.mouths===null?'':' 口')+
+          '；当前可征：口 '+num('taxableMouths')+'、户 '+num('taxableHouseholds'):
+          '旧地册：口 '+num('mouths')+'、户 '+num('households')+'、丁 '+num('ding')+'，不作在籍或可征口径';
+        return {ok:true,text:label+'；'+figures+'。查现册，不是新增户口、征收或实办回执。'};
       }));
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }

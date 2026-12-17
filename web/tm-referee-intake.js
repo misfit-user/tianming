@@ -201,6 +201,10 @@
     return review.status==='invalidated'&&history.status==='invalidated'&&review.visibility==='public'||
       review.kind==='deadline'&&review.status==='overdue'&&history.status==='executed';
   }
+  function reviewDossierText(d){
+    return '原公开待决弹章「'+d.title+'」〔'+d.id+'〕，第 '+d.dueDay+' 日复核，第 '+
+      d.reviewDay+' 日回案；仍待复核，未作原案处置。\n原公开录事：'+d.notice;
+  }
   // 与旧 file 分开。仅明确公开、具名的信号；不写 GM.matters，不拉未颁行草稿。
   function signals(g,add,trial){
     const input=publicInput(g);
@@ -239,8 +243,7 @@
     for(const review of reviews){
       if(!publicReview(g,review,reviews))continue;
       const dossier=trial&&TM.Timeline.caseReviewDossier(g,review.id);
-      const text=dossier?'原公开待决弹章「'+dossier.title+'」〔'+dossier.id+'〕，第 '+dossier.dueDay+' 日复核，第 '+
-        dossier.reviewDay+' 日回案；仍待复核，未作原案处置。\n原公开录事：'+dossier.notice:'待复核';
+      const text=dossier?reviewDossierText(dossier):'待复核';
       add({kind:'review',keys:['timeline:'+review.id],from:'回案',important:true,
         evidence:{key:'timeline:'+review.id,text},title:review.status==='invalidated'?'原据有变，待复核':'到期待复核'});
     }
@@ -874,6 +877,30 @@
     return rows.every(row=>JSON.stringify(pendingPublication(g,row.id))===JSON.stringify(row));
   }
 
+  // Exclude ordinary calendar items. Once a pending W08 case and its original
+  // arrival have been corroborated, recheck the dated receipt itself at seal.
+  // The native corruption engine may let the active case expire meanwhile.
+  function dueReviewLedger(g,id){
+    const tl=g.timeline,q=unique(tl?.pendingReview,'id',id),h=unique(tl?.history,'id',id);
+    if(!/^case-review:[A-Za-z0-9_-]{1,96}$/.test(id)||tl?.caseReviewOnce?.[id]!==true||
+        !Array.isArray(tl.entries)||tl.entries.some(x=>x?.id===id)||q?.status!=='overdue'||
+        h?.status!=='executed'||h.receipt!==null)return '';
+    return JSON.stringify([q,h]);
+  }
+  function failedDueReview(s,item){
+    const [key]=item.keys;
+    if(item.kind!=='review'||item.keys.length!==1||!key.startsWith('timeline:case-review:')||
+       !wordingRejected(s,item)||s.book.of(item.id).length)return null;
+    const evidence=s.evidence.get(item.id),id=key.slice('timeline:'.length);
+    const dossier=TM.Timeline.caseReviewDossier(s.g,id);
+    if(evidence?.length!==1||evidence[0].key!==key||!dossier||evidence[0].text!==reviewDossierText(dossier))return null;
+    const proof=dueReviewLedger(s.g,id);
+    return proof?{id,proof}:null;
+  }
+  function dueReviewsStillMatch(g,rows){
+    return rows.every(row=>dueReviewLedger(g,row.id)===row.proof);
+  }
+
   // An unactionable original public issue may fail its account check without
   // destroying a separate proved act. This never applies to an order, review,
   // merged case, official decision, facet, or any entry with a write receipt.
@@ -901,7 +928,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], taxChanges=[], reissued=[], civicDefers=[], faceReports=[], publicFailures=[], pendingPublications=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], taxChanges=[], reissued=[], civicDefers=[], faceReports=[], publicFailures=[], pendingPublications=[], dueReviews=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -973,6 +1000,8 @@
         if(item.status==='deferred'||['court-followup','received-deal'].includes(item.kind)&&wordingRejected(s,item)&&!s.book.of(item.id).length)continue;
         const pending=failedPublication(s,item);
         if(pending){pendingPublications.push(pending);continue;}
+        const due=failedDueReview(s,item);
+        if(due){dueReviews.push(due);continue;}
         const failed=failedPublicIssue(s,item);
         if(!failed)throw Error('无写主件不能宣布办成，须留案或以原公开要务的未成凭据核定');
         publicFailures.push(failed);
@@ -1005,7 +1034,7 @@
       }
     }
     if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+taxChanges.length+reissued.length+civicDefers.length+faceReports.length)throw Error('有已落实账未正式核定');
-    return {rows,visible,reviewSchedules,examSettlements,taxChanges,reissued,civicDefers,faceReports,publicFailures,pendingPublications,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    return {rows,visible,reviewSchedules,examSettlements,taxChanges,reissued,civicDefers,faceReports,publicFailures,pendingPublications,dueReviews,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -1083,5 +1112,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,hasFaceOrderOffer,faceOrderWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,pendingPublicationsStillMatch,civicBuildRetained,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,hasFaceOrderOffer,faceOrderWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,pendingPublicationsStillMatch,dueReviewsStillMatch,civicBuildRetained,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

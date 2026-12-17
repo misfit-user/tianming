@@ -216,7 +216,113 @@ async function sameRound({hidden=false,abort=false}={}){
  }
  assert.deepEqual(events,[]);assert.equal(w.online(),0);
 }
+async function wrongDueAccount({corrupt=false,expires=false}={}){
+ const w=await reviewWorld(),{c,game:g,R,t,db,B,makeCase}=w;
+ const duration=c.turnsForMonths;
+ if(expires)c.turnsForMonths=()=>1; // Short fixture; the original case writer still sets its own deadline.
+ const row=makeCase(),key='case-review:'+row.id,original=copy(row);
+ if(expires){assert.equal(row.expireTurn,2);c.turnsForMonths=duration;}
+ const {seat}=require('./smoke-referee-intake');
+ const source='fixture:review-independent-appointment',rid=JSON.stringify([source+':0','execute']);
+ const vacancy=x=>c.TM.FactionOffices.seat(x,{faction:'fb',positionId:'vb'}).seat;
+ const result=x=>x._npcActionState.receipts[rid]?.result;
+ const run=()=>B.run(B.request().ticket);
+ const read=()=>Promise.all(['autosave','slot_0'].map(k=>db.api.load(k).then(x=>x.gameState.GM)));
+ const trace=x=>[t.listPendingReview(x).find(q=>q.id===key),x.timeline.history.find(h=>h.id===key),x.timeline.caseReviewOnce[key]];
+ await w.enroll(R.Pending.planForTrial,'乙国','b',seat,source);
+ scripted(w,row,[],1);
+ assert.equal((await run()).state,'committed',w.errors.join('\n'));
+ assert.equal(g.turn,2);assert.equal(c.TM.SimTime.now(g),2);assert(t.caseReviewDossier(g,key));assert(!result(g));
+ const due=copy(trace(g)),before=await read();
+ if(corrupt||expires){
+  const settle=c._endTurn_updateSystems;
+  c._endTurn_updateSystems=async(...args)=>{
+   await settle(...args);
+   if(corrupt)g.timeline.history.find(x=>x.id===key).receipt={outcome:'fake-adjudication'};
+   else c.CorruptionEngine.tick({turn:g.turn,monthRatio:0,_monthRatio:0});
+  };
+ }
+ let steps,last,serial=0,story=0,appReceipt,appFact,errors=[];
+ function hook(fail){
+  steps=null;last=null;
+  w.hook((conv,opt)=>{
+   try{
+    if(opt.id==='referee-chronicle'){
+     // This fixture's appointment belongs to another side, so neither it nor
+     // the unexecuted impeachment enters this player's published history.
+     assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[]);story++;
+     return answer('{"order":[],"style":"annal"}');
+    }
+    if(!steps){
+     const cards=[...conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm)].map(m=>m[1]);
+     const review=cards.find(m=>m.endsWith(encodeURIComponent('timeline:'+key)));
+     const app=cards.find(m=>m.endsWith(encodeURIComponent(source)));
+     assert(review,'the same original due record must still be discoverable');
+     assert.equal(!!app,fail);assert(!conv.tools.some(tool=>tool.name==='case_review'),'the same case cannot be newly scheduled');
+     steps=[];
+     if(app)steps.push(['inspectMatter',{matter:app},/当前实缺/],
+      ['fillVacancy',{matter:app,source},/实缺→候选者/],['closeMatter',()=>({matter:app,account:appFact}),/已结/]);
+     steps.push(['inspectMatter',{matter:review},/原公开待决弹章.*未作原案处置/]);
+     if(fail)steps.push(...[1,2,3].map(i=>
+      ['closeMatter',{matter:review,account:'已经定谳，并核实罚银八千两'},i<3?/只供调卷/:/标未成.*只供调卷/,true]));
+     else steps.push(['deferMatter',{matter:review,reason:'原期限只作回案，仍待复核'},/留案/]);
+     for(const matter of cards.filter(x=>x.includes('/facet/')))
+      steps.push(['closeMatter',()=>({matter,account:app&&matter.endsWith('facet%3A4')?'本面以实账为准：'+appReceipt:
+       '本期无事，因本面未见新增可核实账'}),/已结/]);
+    }
+    if(conv.messages.at(-1).role==='tool'){
+     const r=conv.messages.at(-1).results[0];
+     assert.equal(r.name,last[0]);assert.equal(!!r.isError,!!last[3],r.content);assert.match(r.content,last[2]);
+     if(r.name==='fillVacancy'){
+      appReceipt=r.content.match(/【回执 (r[0-9]+)/)?.[1];assert(appReceipt,r.content);
+      appFact=r.content.split('】')[1].split('（行动号')[0];
+     }
+    }
+    last=steps.shift();
+    return last?answer('',[{name:last[0],input:typeof last[1]==='function'?last[1]():last[1],id:'w08-wrong-report-'+(++serial)}]):
+     answer('未决原弹章不作处置。');
+   }catch(e){errors.push(e);throw e;}
+  });
+ }
+ const verify=(world,turn,land)=>{
+  assert.equal(world.turn,turn);assert.equal(c.TM.SimTime.now(world),(turn-1)*2);
+  assert.deepEqual(copy(trace(world)),due);
+  const active=world.corruption.activeCases.find(x=>x.id===row.id);
+  if(expires&&turn>row.expireTurn){
+   assert.equal(active,undefined);
+   const ended=world.corruption.history.exposedCases.filter(x=>x.id===row.id);
+   assert.deepEqual(copy(ended),[{...original,status:'expired',resolvedTurn:turn}]);
+   assert.equal(t.caseReviewDossier(world,key),null);
+  }else assert.deepEqual(copy(active),original);
+  assert.equal(vacancy(world).vacancyCount,land?0:1);
+  assert.equal(result(world)?.actionId,land?source+':0':undefined);
+  if(land)assert.equal(vacancy(world).holders[0].appointmentId,source+':0');
+  assert.doesNotMatch(JSON.stringify(world.shijiHistory),/定谳|八千两|review-independent-appointment/);
+ };
+ hook(true);
+ const outcome=await run();
+ if(errors.length)throw errors[0];
+ assert.equal(story,1,w.errors.join('\n'));
+ if(corrupt){
+  assert.equal(outcome.state,'rolled-back',w.errors.join('\n'));
+  assert.match(w.errors.join('\n'),/到期复核.*封盘/);
+  verify(c.GM,2,false);assert.deepEqual(await read(),before);
+ }else{
+  assert.equal(outcome.state,'committed',w.errors.join('\n'));
+  for(const world of [g,...await read()])verify(world,3,true);
+  if(!expires){
+   hook(false);assert.equal((await run()).state,'committed',w.errors.join('\n'));
+   if(errors.length)throw errors[0];
+   assert.equal(story,2);for(const world of [g,...await read()])verify(world,4,true);
+  }
+ }
+ assert.equal(w.online(),0);
+}
 (async()=>{
+ await wrongDueAccount();
+ await wrongDueAccount({corrupt:true});
+ await wrongDueAccount({expires:true});
+ console.log('PASS false W08 adjudication remains unresolved; unrelated appointment and day settle; real expiry and ledger corruption distinguish');
  await main();
  await fractionalDay();
  await sameRound();

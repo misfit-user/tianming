@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "0fd8a6beb7d7dee52b8464869366da511fd089d3287fa4f5f4fc142b6e195dc4",
-      "size": 37544
+      "sha256": "8241d4149043ff98cf3b9395cc7c9a88e8fc21081fd81e25a6f41d3f357140f3",
+      "size": 38136
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -6753,6 +6753,11 @@
       "path": "ui/adapter/letters.js",
       "sha256": "19937cca39a9a8630bde037555ce8d58fb7da2a6556eebeea769b0ac2bd70e24",
       "size": 61828
+    },
+    {
+      "path": "ui/adapter/meeting-invites.js",
+      "sha256": "a79e19ce1be1ee0259b71e39bddc30a91bd3e0d10816ae6c0dc07407b0b71f96",
+      "size": 4592
     },
     {
       "path": "ui/adapter/mizhao.js",
@@ -7396,8 +7401,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "35c2b481e96043c9a91d7eff5f299d82aaa92bc29011ef1691498390430bf8f8",
-      "size": 43020
+      "sha256": "cf51071eb5caf812496bee5ee7a3dcceef4b35bc6114293facad70a959776920",
+      "size": 44958
     },
     {
       "path": "ui/screens/loading.js",

@@ -7,7 +7,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
 import { homography } from '../core/homography.js';
-import { qianzi, faceDot as avatar, loadFonts } from '../kit/index.js';
+import { qianzi, juan, faceDot as avatar, loadFonts } from '../kit/index.js';
 
 const FOLD_W = 1180, FOLD_H = 780;
 const PAD_X = 84, PAD_Y = 72, COL = 46;                   // 版心边距与行距：朱丝栏每 46px 一道，版心正好 22 行
@@ -47,7 +47,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   let intcAt = -1;                // 正摊着读的截获密函（第几件）
   let replyTo = null;             // 正在回的那封（id）
   let documentReplyTicket = null, replyPaint = 0;
-  let nearbyPaint = 0;
+  let nearbyPaint = 0, meetingSheet = null;
   let query = '';
   let roster = [];
   let keep = new Set();           // 这一趟进来时新到的：读过了也留在列表原处，不让列表跳
@@ -113,7 +113,33 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   const readableThread=name=>L.thread(name).filter(readable);
   const readableLetter=id=>{const v=L.letter(id);return readable(v)?v:null;};
 
+  const meetingInvites = () => previewing() ? [] : game.meetingInvites?.list() || [];
+  function showMeeting(row) {
+    if (!opened || closing || tab!=='inbox' || previewing() || meetingSheet && !meetingSheet.closing) return;
+    const offer = game.meetingInvites?.offer(row);
+    if (!offer) { renderLeft(); return; }
+    const {card, token} = offer;
+    const detail = h('div',
+      h('p', card.original),
+      h('p', `地点：${card.place}。所约：第${card.day}日前后，停留${card.duration}日。`),
+      h('p', '你已在约定地点；接受后会在此等候，不替来人启程或记为已经会面。'));
+    const answer = value => ({close}) => {
+      if (meetingSheet !== sheet || sheet.closing || !opened || closing || tab!=='inbox' || previewing()) return;
+      const ok = game.meetingInvites.respond(token,value);
+      close(ok ? 'ok' : 'changed');
+      renderLeft();
+      if (ok) toast('已递出回帖，尚待对方收到。');
+    };
+    const sheet = juan({title:'约见来帖 · '+card.from, content:detail,
+      onClosing:()=>replaceChildren(detail), actions:[
+        {label:'接受，会后留在本地',onclick:answer('accept')},
+        {label:'婉拒',onclick:answer('reject')}
+      ]});
+    meetingSheet=sheet;
+    sheet.closed.then(()=>{ if(meetingSheet===sheet)meetingSheet=null; });
+  }
   function setTab(key) {
+    meetingSheet?.close('changed');
     tab = key;
     if (key !== 'roster' && multi) leaveMulti();
     else if (mode === 'idle' && !person) render();
@@ -238,6 +264,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   function renderInbox(box) {
     const fresh = box.fresh.filter(isNew).length;
     const secs = [];
+    const meetings = meetingInvites(), meetingPaint = nearbyPaint;
+    if (meetings.length) secs.push(section('待复约见', h('small', `${num(meetings.length)}帖`),
+      meetings.map(m=>h('button.lt-li.bare', {type:'button',onclick:()=>{ if(meetingPaint===nearbyPaint)showMeeting(m); }},
+        h('span.who',h('b',m.from),h('small',m.place)),h('span.ex',m.original)))));
     if (box.fresh.length) {
       secs.push(section('新到', fresh > 1 ? h('button.lt-allread', { type: 'button', onclick: () => { L.markAllRead({skipLocalGreetings:previewing()}); refreshAll(); } }, '全部阅讫') : h('small', fresh ? `${num(fresh)}封` : '已阅'),
         box.fresh.map((v) => letterRow(v, { tag: v.replyNew ? '回书' : v.unread ? '新' : '', cls: isNew(v) ? '.new' : '.read' }))));
@@ -702,7 +732,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       opened = true;
       // Always choose current rows, not the temporary collection for fonts.
       // The opening shortcut is not consent to read a waiting letter.
-      tab = nearby ? 'nearby' : !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
+      tab = nearby ? 'nearby' : !name && (box.fresh.length || box.waiting.length || meetingInvites().length) ? 'inbox' : 'roster';
       if (person) choose(person);
       else if (!nearby && box.fresh.length) openLetter(box.fresh[0]);
       else render();
@@ -719,6 +749,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (cancelOpening(true)) return;
     if (!opened || closing) return;
     closing = true;
+    meetingSheet?.close('changed');
     if (mode === 'compose') L.setDraft(draftKey(), ta.value);
     clearReply();
     await fade(true);
@@ -763,6 +794,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     fold.classList.remove('sent');
   }
   function syncWorld() {
+    meetingSheet?.close('changed');
     cancelOpening(true);
     resetState();
     clearDrawnLetter();
@@ -772,13 +804,14 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const box = readableInbox();
     keep = new Set(box.fresh.map((v) => v.id));
     fill();
-    tab = box.fresh.length || box.waiting.length ? 'inbox' : 'roster';
+    tab = box.fresh.length || box.waiting.length || meetingInvites().length ? 'inbox' : 'roster';
     if (box.fresh.length) openLetter(box.fresh[0]);
     else render();
   }
   game.on('game:entered', syncWorld);
   game.on('view:changed', syncWorld);
   game.on('game:left', () => {
+    meetingSheet?.close('changed');
     cancelOpening(false);
     resetState();
     clearDrawnLetter();

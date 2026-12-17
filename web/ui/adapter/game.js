@@ -37,6 +37,7 @@ import * as clock from './clock.js';
 import * as config from './config.js';
 import * as edict from './edict.js';
 import * as letters from './letters.js';
+import * as originalMeetingInvites from './meeting-invites.js';
 import * as audience from './audience.js';
 import * as offices from './offices.js';
 import * as fiscal from './fiscal.js';
@@ -724,7 +725,19 @@ const refereeTrial = {
   cancel(ticket) { return !!ticket && rehearse()?.stop(ticket) === true; }
 };
 
+const meetingInvites = {
+  list: () => perspective().previewing ? [] : originalMeetingInvites.list(),
+  offer: row => perspective().previewing ? null : originalMeetingInvites.offer(row),
+  respond(token,response) {
+    if (perspective().previewing || !originalMeetingInvites.respond(token,response)) return false;
+    bus.emit('game:changed',{what:'original-local-meeting'});
+    return true;
+  }
+};
+for (const ev of ['view:changed','game:left','game:entered']) bus.on(ev,originalMeetingInvites.resetOffers);
+
 export const game = {
+  meetingInvites,
   boot, scenarios, newGame, advance, leave, saves, act, select, custody, refereeTrial, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,

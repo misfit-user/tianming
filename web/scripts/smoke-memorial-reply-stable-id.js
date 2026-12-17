@@ -165,6 +165,48 @@ for (const scenario of [
  ctx.GM=JSON.parse(beforeRead);Object.assign(draft,JSON.parse(seed));
  ctx.P.scenarios=[scene];delete ctx._tmLoadGen;
 }
+// Re-check live identity at the gesture without relying on a rerender,
+// a hidden button, a rebuilt name index, or an earlier proof.
+const liveAuthor=()=>ctx.GM.chars.find(x=>x.id===sender.id);
+const liveOther=()=>ctx.GM.chars.find(x=>x.id===other.id);
+for (const [label,change,undo] of [
+ ['shown old presenter becomes a player on the same original',()=>{
+   liveAuthor().isPlayer=true;
+   assert(ctx._memIsIllegalPresenterName(draft.from),'the old presenter guard already rejects this original');
+ },()=>{}],
+ ['different current person also gains player flag',()=>liveOther().isPlayer=true,()=>{}],
+ ['second truthy legacy player flag',()=>liveOther().isPlayer=1,()=>{}],
+ ['explicit current character id contradicts authoritative seat',()=>ctx.GM.playerInfo.characterId=other.id,()=>{}],
+ ['earlier mirror id contradicts authoritative seat',()=>ctx.GM.playerInfo.currentPlayerCharacterId=other.id,()=>{}],
+ ['explicit current character name contradicts authoritative seat',()=>ctx.GM.playerInfo.characterName=other.name,()=>{}],
+ ['explicit current faction id contradicts authoritative seat',()=>ctx.GM.playerInfo.factionId='other-court',()=>{}],
+ ['explicit current faction name contradicts authoritative seat',()=>ctx.GM.playerInfo.factionName='别朝',()=>{}],
+ ['legacy original presenter controls player-owned character',()=>liveAuthor().controlledBy='player',()=>{}],
+ ['legacy player name conflict on same presenter',()=>{
+   ctx.P.playerInfo={characterName:sender.name};
+   assert(ctx._memIsIllegalPresenterName(draft.from),'the old name-based presenter guard already rejects this original');
+ },()=>delete ctx.P.playerInfo],
+ ['system docket author is not a named petitioner',()=>{
+   draft.from=ctx.GM.memorials[0].from=liveAuthor().name='有司';
+ },()=>{draft.from=sender.name;}],
+ ['the authored paper was sealed as 密折',()=>{draft.subtype='密折';},()=>{delete draft.subtype;}],
+ ['the active copy is classified as 密揭',()=>{ctx.GM.memorials[0].subtype='密揭';},()=>{}],
+]){
+ const token=offer();assert(token,label+' begins with an actually issued normal offer');
+ change();
+ const rejected=JSON.stringify([ctx.GM,ctx.P]);
+ assert(!D.acknowledgeOpeningRead(token),label+' must reject the already issued ticket before writing');
+ assert(readState()===null&&!offer(),label+' also cannot issue a new ticket or disclose a badge');
+ assert(JSON.stringify([ctx.GM,ctx.P])===rejected,label+' must not write, hide the old row or rebuild indices');
+ undo();ctx.GM=JSON.parse(beforeRead);
+}
+for(const info of [undefined,{characterId:'',characterName:null,factionId:'',factionName:null},null]){
+ ctx.GM=JSON.parse(beforeRead);
+ if(info===undefined) delete ctx.GM.playerInfo;else ctx.GM.playerInfo=info;
+ const t=offer();assert(t&&readState()==='unread','an absent or blank old mirror is not a contradictory present identity');
+ D.retireOpeningRead(t);
+}
+ctx.GM=JSON.parse(beforeRead);
 const first=offer(),mirror=offer();
 assert(first&&mirror,'two painted offers refer to one original');
 assert(D.acknowledgeOpeningRead(first),'ordinary holder explicitly acknowledges once');
@@ -203,6 +245,7 @@ ctx.GM=JSON.parse(savedRead);
 for(const [label,disturb] of [
  ['lost office',()=>{ctx.GM.facs[0].leader=other.name;ctx.GM.facs[0].leaderId=other.id;}],
  ['other original text',()=>ctx.GM.memorials[0].content='different'],
+ ['corrupt identity after an issued hold offer',()=>ctx.GM.playerInfo.characterId=other.id],
  ['other holder view',()=>{app.setViewAs(other.id);app.setViewAs(null);}],
  ['unstamped read',()=>delete ctx.GM.memorials[0]._namedOpeningRead],
  ['older approved drafting',()=>ctx.GM.memorials[0].reply='先前旧批语'],
@@ -244,6 +287,7 @@ for(const [label,disturb] of [
  ['hold receipt was replaced',()=>ctx.GM.memorials[0]._namedOpeningHold={...ctx.GM.memorials[0]._namedOpeningHold}],
  ['hold receipt dates changed',()=>ctx.GM.memorials[0]._namedOpeningHold.turn=ctx.GM.turn+1],
  ['held paper became private',()=>ctx.GM.memorials[0].secret=true],
+ ['original author becomes another player after an issued reopen offer',()=>liveAuthor().isPlayer=true],
  ['held in another file',()=>ctx.GM._timelineId='other-line'],
  ['borrow and back',()=>{app.setViewAs(other.id);app.setViewAs(null);}],
  ['sealed paper prevents storage',()=>Object.freeze(ctx.GM.memorials[0])],
@@ -273,6 +317,33 @@ assert(readState()==='read'&&!offerReopen()&&!offerHold(),'ordinary saved shape 
 const history=()=>D.openingReadHistory(draft.id,shown(ctx.GM.memorials[0]));
 const chain=JSON.stringify({readTurn:1,holdTurn:1,reopenTurn:2});
 assert(JSON.stringify(history())===chain,'history exposes exactly three reciprocally corroborated timestamps, not the paper or participant');
+// Same-round controls matter: otherwise a newly inserted read stamp at a
+// later turn would be too late to hide the missing earlier receipt.
+ctx.GM=JSON.parse(heldWorld);
+assert(D.acknowledgeOpeningRead(offerReopen(),'reopen'),'the normal completed same-round chain is legal');
+const exactSameRound=JSON.stringify(ctx.GM);
+assert(JSON.stringify(history())==='{"readTurn":1,"holdTurn":1,"reopenTurn":1}','a genuinely complete same-round chain stays visible');
+ctx.GM=JSON.parse(exactSameRound);
+delete ctx.GM.memorials[0]._namedOpeningRead;
+const orphanRead=JSON.stringify(ctx.GM);
+assert(readState()==='original'&&history()===null&&!offer(),'missing read with later stamps never gets a new read ticket or borrowed history');
+assert(JSON.stringify(ctx.GM)===orphanRead,'the remaining saved stamps and original pending state stay intact');
+ctx.GM=JSON.parse(exactSameRound);
+delete ctx.GM.memorials[0]._namedOpeningHold;
+const orphanHeld=JSON.stringify(ctx.GM);
+assert(readState()==='read'&&JSON.stringify(history())==='{"readTurn":1}'&&!offerHold(),'missing hold with a later reopen cannot be held and stranded');
+assert(JSON.stringify(ctx.GM)===orphanHeld,'original previously-read evidence stays untouched');
+ctx.GM=JSON.parse(beforeRead);
+const orphanReadTicket=offer();assert(orphanReadTicket);
+ctx.GM.memorials[0]._namedOpeningHoldSuperseded=true;
+const lateLostRead=JSON.stringify(ctx.GM);
+assert(!D.acknowledgeOpeningRead(orphanReadTicket)&&JSON.stringify(ctx.GM)===lateLostRead,'existing ordinary replacement mark retires a queued new read');
+ctx.GM=JSON.parse(savedRead);
+const orphanHoldTicket=offerHold();assert(orphanHoldTicket);
+ctx.GM.memorials[0]._namedOpeningReopened=JSON.parse(exactSameRound).memorials[0]._namedOpeningReopened;
+const lateLostHold=JSON.stringify(ctx.GM);
+assert(!D.acknowledgeOpeningRead(orphanHoldTicket,'held')&&JSON.stringify(ctx.GM)===lateLostHold,'late evidence of a reopen prevents a queued hold from rebuilding the earlier step');
+ctx.GM=JSON.parse(later);
 for(const [label,alter] of [
  ['fake held turn',m=>{m._namedOpeningHold.turn=0;}],
  ['fake earlier resume',m=>{m._namedOpeningReopened.turn=0;}],

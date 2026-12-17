@@ -969,7 +969,15 @@ function _memResolve(ref) {
     const g = global.GM, a = TM.Referee?.Pending?.playerSeat?.(g);
     if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
         !/^[A-Za-z0-9_.:/-]{1,200}$/.test(id)) return null;
-    const mine = a.a, org = a.f;
+    const mine = a.a, org = a.f, info = g.playerInfo;
+    // A legacy seat may still resolve a ruler when other rows claim player
+    // control or a stored mirror describes a different ruler. Do not mint
+    // or spend original-paper evidence on either contradictory view.
+    if (mine.isPlayer !== true || g.chars.filter(ch => ch && ch.isPlayer).length !== 1 ||
+        info != null && info !== '' && (typeof info !== 'object' || Array.isArray(info) || [
+          [info.characterId,mine.id],[info.currentPlayerCharacterId,mine.id],[info.playerCharacterId,mine.id],
+          [info.characterName,mine.name],[info.factionId,org.id],[info.factionName,org.name]
+        ].some(([stamp,fact]) => stamp != null && stamp !== '' && stamp !== fact))) return null;
     const one = (xs, filter) => {
       const rows = Array.isArray(xs) ? xs.filter(x => x && filter(x)) : [];
       return rows.length === 1 ? rows[0] : null;
@@ -984,13 +992,18 @@ function _memResolve(ref) {
         current.to !== mine.name || source.to !== mine.name ||
         !mine.name || /^(陛下|皇帝|天子|君上|玩家|有司)$/.test(mine.name) ||
         one(g.chars, ch => ch.name === mine.name) !== mine) return null;
+    if (typeof source.from !== 'string' || !source.from.trim() || source.from.trim() === '有司') return null;
     const sender = one(g.chars, ch => ch.name === source.from);
-    if (!sender || sender === mine || typeof sender.id !== 'string' || !sender.id ||
+    // The old presenter predicate also rejects legacy player names/flags.
+    // Apply it directly to the exact author, without a name lookup that
+    // could build an index or the old writer that marks rejected papers.
+    if (!sender || sender === mine || _memIsPlayerChar(sender) || typeof sender.id !== 'string' || !sender.id ||
         one(g.chars, ch => ch.id === sender.id) !== sender || !TM.PoliticalActions.live(sender) ||
         sender.factionId !== org.id || sender.faction && ![org.id,org.name].includes(sender.faction) ||
         sender.factionName && sender.factionName !== org.name) return null;
     function sameRoute(x) {
       return x.from === sender.name && !x._invalidPresenter && !x._taskReportId && !x._taskLedgerGenerated && !x._remoteFrom &&
+        x.subtype !== '密折' && x.subtype !== '密揭' &&
         !['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret','screened','_screened'].some(k => x[k]) &&
         x.public !== false && [x.visibility,x.access,x.accessPolicy,x.audience].every(v => v == null || v === 'public') &&
         [x.toId,x.recipientId].every(v => v == null || v === mine.id) &&
@@ -1018,9 +1031,15 @@ function _memResolve(ref) {
       (typeof global.isWorldTransactionActive !== 'function' || !global.isWorldTransactionActive()) &&
       !TM.Referee?.Rehearsal?.partition?.();
   }
+  function hasLaterOpeningEvidence(m) {
+    return ['_namedOpeningHold','_namedOpeningReopened','_namedOpeningHoldSuperseded']
+      .some(k => Object.hasOwn(m,k));
+  }
   function status(p) {
     if (!p) return null;
-    if (!Object.hasOwn(p.current,'_namedOpeningRead')) return canMark(p) ? 'unread' : 'original';
+    // Never let a new click manufacture a missing earlier step in an old
+    // partial chain, or let an orphaned reopen record create a stuck hold.
+    if (!Object.hasOwn(p.current,'_namedOpeningRead')) return !hasLaterOpeningEvidence(p.current) && canMark(p) ? 'unread' : 'original';
     if (!stableId(p.g._campaignId) || !stableId(p.g._timelineId)) return 'original';
     const stamp=p.current._namedOpeningRead,expected=scope(p);
     if (expected.edition && sameDatedStamp(stamp,expected,1,p.g.turn)) return 'read';
@@ -1036,7 +1055,7 @@ function _memResolve(ref) {
   function canHold(p) {
     if (status(p)!=='read' || !canMark(p)) return false;
     const m=p.current;
-    return !Object.hasOwn(m,'_namedOpeningHold') && (m.reply==null||m.reply==='') &&
+    return !hasLaterOpeningEvidence(m) && (m.reply==null||m.reply==='') &&
       (m._commitApplied==null||m._commitApplied===false) && !m._referredTo && !m._tinyiQueuedId;
   }
   function sameDatedStamp(stamp,known,min,max) {

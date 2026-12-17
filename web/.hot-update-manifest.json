@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "d5549f3b0428d6fe4f9548860a2d8112ffcba6246d432b3af4e43de2fd9446a0",
-      "size": 98436
+      "sha256": "472b1cebae2b9a3529a4909bcfd8a298164cca938d2b5b00837680c10ca1aea0",
+      "size": 99932
     },
     {
       "path": "tm-memory-adapter.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "c8cd32a5139823c9a8ae393beb5d2ca02f3b2ab04c1a26f1a046d095c7500db5",
+      "sha256": "925928abafe9506072f5688fa4400d2c97c3c3e99ea3206e7700e852a710d929",
       "size": 180100
     },
     {

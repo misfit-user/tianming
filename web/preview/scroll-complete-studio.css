@@ -230,3 +230,179 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf.on .stRound {
   background:var(--lianzhu,none) center / 100% no-repeat,radial-gradient(#ad4d2f,#693024);
 }
+
+/* 著卷审美层：正式新版册页的绫边、纸心、牙牌、界线、刻度，落到编辑器的真实状态。
+   装饰沿用已装入的 --yuntou-red / --ic-*，没有新图片、动画或站外字体请求。 */
+@media(min-width:1000px){
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]){
+  --st-thread:#a68860;--st-seam:#c7b189;--st-wash:#efe1c6;--st-leaf:#fcf5e7;
+  --st-type-strong:#38241a;--st-type-body:#403025;--st-type-dim:#654d37;
+  --st-ink-red:#812e24;--st-mute-action:#665d50;
+}
+/* 浏览和录入是同一本册的两个状态，左右叶之间只保留一条绫缝。 */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #desk > #book{
+  box-shadow:inset 0 0 0 1px var(--st-seam);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]):is([data-folio=people],[data-folio=register]) #desk #book > #catalog {
+  border-inline-end:1px solid var(--st-thread);
+  background:linear-gradient(90deg,#f1e6d2 89%,#e7d7ba);
+  box-shadow:inset -4px 0 0 #a5825518;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #catalog #rows .row {
+  min-height:36px;border-bottom:1px solid #ac8a5b30;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #catalog #rows .row .rowTxt b{
+  font-family:var(--st-serif);font-weight:620;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #catalog #rows .row .rowTxt small{color:var(--st-type-dim)}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #catalog #rows .row.sel{
+  background:linear-gradient(90deg,#a93d2529,#a93d250c);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop strong{font-size:15px;letter-spacing:.02em}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLabel {font-weight:560;color:#f3e6cb}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf.on{
+  border-inline-start:2px solid #d7ac6d;border-inline-end-color:transparent;padding-inline-start:1px;
+}
+/* 淡纹样只落在题头：各章用等高眉题和清晰一级标题，不加占位插画。 */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook{
+  background:linear-gradient(90deg,#ba955b13,transparent 2.8rem),var(--st-leaf);
+  border-inline-start:1px solid var(--st-thread);
+  box-shadow:inset -1px 0 #b9a18089,0 1px 0 #e0cdae;
+  color:var(--st-type-body);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .sbMast{
+  align-items:flex-end;padding-block:.1rem .62rem;border-bottom-color:var(--st-thread);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMast > div:first-child > small {
+  display:flex;align-items:center;gap:.45rem;letter-spacing:.16em;font-family:var(--st-serif);font-weight:600;
+  color:var(--st-ink-red);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMast > div:first-child > small::before{
+  content:"";width:1.5rem;height:.65rem;flex:none;background:var(--yuntou-red,none) center/contain no-repeat;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMast h2 {
+  font-family:var(--st-serif);line-height:1.19;font-weight:650;letter-spacing:.08em;color:var(--st-type-strong);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.sbChapter h3,.fieldGroup,.flLeafBand h3) {
+  color:var(--st-type-strong);letter-spacing:.09em;font-family:var(--st-serif);font-weight:650;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbChapter h3{margin-bottom:.43rem}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbProse{
+  font-size:.96rem;line-height:1.85;color:var(--st-type-body);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbFacts dt {color:var(--st-type-dim);font-family:var(--st-sans)}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbFacts dd {color:var(--st-type-strong);font-weight:630}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbFacts div{border-color:#b6986a68}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMeasureFacts dd{
+  display:grid;grid-template-columns:minmax(2.1rem,auto) 1fr;align-items:center;gap:.48rem;font-variant-numeric:tabular-nums;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMeasureFacts dd:not(:has(meter)){display:block}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMeter{
+  width:100%;height:6px;min-width:0;display:block;accent-color:#9a6841;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMeter::-webkit-meter-bar{
+  height:6px;background:#e8d9bb;border:0;border-radius:1px;
+  background-image:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),#c2a578 0 25%);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMeter::-webkit-meter-optimum-value{background:#93633e;border-radius:1px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbMeter::-moz-meter-bar{background:#93633e}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbResource{
+  display:grid;grid-template-columns:1rem minmax(0,1fr);column-gap:.35rem;align-items:center;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbResource b {grid-column:2}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbResourceMark {
+  width:1rem;height:1rem;background:var(--st-resource-icon,none) center/contain no-repeat;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbResourceMark[data-kind=money]{--st-resource-icon:var(--ic-qian)}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbResourceMark[data-kind=grain]{--st-resource-icon:var(--ic-liang)}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbResourceMark[data-kind=cloth]{--st-resource-icon:var(--ic-bu)}
+/* 牙牌的轮廓在修卷入口、主要确认和关闭中一致；朱仅标更改与受阻。 */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbAction {
+  border:1px solid #b18e63;border-radius:2px 7px 7px 2px;
+  background:linear-gradient(#fff5e0,#eee0c3);color:var(--st-ink-red);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-studio-leaf=editing] #work {
+  --ed-text:var(--st-type-body);--ed-muted:var(--st-type-dim);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-studio-leaf=editing] #work .fieldsWrap > .note {
+  background:#eadebf;border-inline-start:2px solid #ad8b5e;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-studio-leaf=manuscript] #work .r10PaperHead h1{
+  font-weight:650;letter-spacing:.13em;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10PaperHead {
+  border-bottom-color:var(--st-thread);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .modalTitle {
+  background:linear-gradient(90deg,#ebdabb,#f8edda 72%);border-bottom:1px solid var(--st-thread);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .modalTitle h2{
+  font-family:var(--st-serif);font-weight:640;letter-spacing:.07em;color:var(--st-type-strong);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] :is(.r18ExportHead,.supportLead) h3{
+  font-family:var(--st-serif);font-weight:650;color:var(--st-type-strong);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] :is(.statusRow,.checkRow,.r18ExportFacts){
+  border-color:var(--st-seam);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) :is(#bar,#work,#modal,#adviser) :is(button,select,input,textarea,summary):focus-visible{
+  outline:2px solid #803829;outline-offset:2px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) :is(#bar .r10Titlebar,#adviser .r10DeskTop) button:focus-visible{
+  outline-color:#e8c982;outline-offset:1px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) :is(#bar,#work,#modal,#adviser) button:disabled{
+  color:var(--st-mute-action);background:#e0d2b8;box-shadow:none;opacity:.85;cursor:not-allowed;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser :is(.gsTitle,.gsBrief){
+  border-bottom-color:var(--st-thread);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser :is(.gsProposal,.gsAssign) :is(h2,h3){
+  font-family:var(--st-serif);font-weight:635;color:var(--st-type-strong);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser .gsNativeBar{
+  background:linear-gradient(#f3e5ca,#e7d4af);border-color:var(--st-thread);
+}
+}
+@media(forced-colors:active){
+ #sheet[data-tm-layout=desktop]:not([data-atlas=open]) :is(#bar,#work,#modal,#adviser) :is(button,select,input,textarea,summary):focus-visible{
+   outline-color:Highlight;
+ }
+}
+/* 二次走查：窄目录标题别挤成两行；校验与导出突出真实阻塞和当前动作，
+   不给所有支线贴章，也不把原先的留白填满。 */
+@media(min-width:1000px){
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop strong {
+  min-width:0;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .modalTitle {
+  position:relative;
+  background:var(--hp-c1,none) 3px 3px/13px 13px no-repeat,
+             var(--hp-c2,none) calc(100% - 3px) 3px/13px 13px no-repeat,
+             linear-gradient(90deg,#e9d5b3,#f9eed9 72%);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .modalTitle h2 {
+  padding-inline-start:4px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal.r18Check[open] .checkSummary.hasErrors,
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal.r18Export[open] .r22ExportBlocked {
+  background:#f4e5ce;border-inline-start-color:#8e3e2e;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal.r18Export .r18ExportFacts{
+  background:#f6ebd7;padding-inline:8px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal.r18Export .r18ExportFacts [data-r18-valid=no] dd{
+  color:#812e24;font-weight:700;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser .gsProposal .gsReviewStatus {
+  color:#723524;background:#f6e0c3;border-color:#c7a17a;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser .gsProposal .gsReviewStatus[data-stale=true]{
+  color:#6b3023;background:#efcfb4;border-color:#a96950;
+}
+}
+@media (1000px <= width <= 1210px) {
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop > svg {display:none}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop {gap:4px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop strong {font-size:14px}
+}

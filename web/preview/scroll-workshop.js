@@ -805,7 +805,7 @@
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   const studioCSS=document.createElement('link');
-  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=studio-left-index-1';root.append(studioCSS);
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=studio-art-1';root.append(studioCSS);
   if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
     if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
   }
@@ -1321,7 +1321,7 @@
     }
     const material=entries.filter(x=>x.facts.length||x.prose.length);
     return material.map(x=>'<section class="sbChapter'+(stats?' stNumbers':'')+'">'+
-      (x.name?'<h3>'+E(x.name)+'</h3>':'')+(x.facts.length?studioReadFacts(x.facts):'')+
+      (x.name?'<h3>'+E(x.name)+'</h3>':'')+(x.facts.length?studioReadFacts(x.facts,stats?k=>studioGaugeFields.has(k):undefined):'')+
       x.prose.map(([label,raw])=>'<div class="stPassage"><h4>'+E(label)+'</h4>'+studioNote(raw)+'</div>').join('')+
       '</section>').join('')||'<p class="sbEmpty">本卷未填写这页资料。</p>';
   }
@@ -1379,8 +1379,15 @@
     return typeof value==='string'&&value.trim()?'<p class="sbProse">'+E(value)+'</p>':'';
   }
   const studioDatum=(value,blank='未填写')=>scalar(value)||blank;
-  function studioReadFacts(facts){
-    return '<dl class="sbFacts">'+facts.map(([key,value])=>'<div><dt>'+E(key)+'</dt><dd>'+E(studioDatum(value))+'</dd></div>').join('')+'</dl>';
+  const studioGaugeFields=new Set(['士气','训练','忠诚','掌控']);
+  function studioReadFacts(facts, gauge){
+    const withGauge=typeof gauge==='function';
+    return '<dl class="sbFacts'+(withGauge?' sbMeasureFacts':'')+'">'+facts.map(([key,value])=>{
+      // 只有该分栏已明确标定为 0–100 且原卷确有合法值才画刻度；零不是缺失。
+      const raw=scalar(value), n=withGauge&&gauge(key)&&/^\d{1,3}$/.test(raw)?Number(raw):NaN;
+      const measure=Number.isFinite(n)&&n<=100?'<meter class="sbMeter" aria-hidden="true" min="0" max="100" value="'+n+'"></meter>':'';
+      return '<div><dt>'+E(key)+'</dt><dd>'+E(studioDatum(value))+measure+'</dd></div>';
+    }).join('')+'</dl>';
   }
   function studioPostRows(index){
     const slots=groups()[index]?.[1]||[];
@@ -1444,7 +1451,7 @@
         '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','编辑'+E(page),'brush','sbAction')+'</div>')+
         (t===1?dossierStrip():'')+entries.filter(x=>x.fields.length).map(x=>{
           const facts=x.fields.filter(v=>!v.prose).map(v=>[v.label,v.value]);
-          return '<section class="sbChapter"><h3>'+E(x.name)+'</h3>'+(facts.length?studioReadFacts(facts):'')+
+          return '<section class="sbChapter"><h3>'+E(x.name)+'</h3>'+(facts.length?studioReadFacts(facts,t===2?()=>true:undefined):'')+
             x.fields.filter(v=>v.prose).map(v=>'<h4>'+E(v.label)+'</h4>'+studioNote(v.prose)).join('')+'</section>';
         }).join('')+(entries.every(x=>!x.fields.length)?'<p class="sbEmpty">原卷未登记此页资料。</p>':'')+'</article>';
     }
@@ -1468,7 +1475,7 @@
     const units=val('economyConfig.unit'),unit=stock&&typeof units==='object'&&units?scalar(units[resource.toLowerCase()]):'';
     const retained=stock?str('guoku.historicalContext'):str('populationConfig.initial.note');
     const values=stock?'<nav aria-label="帑廪物项" class="sbResources">'+resources.map(([path],i)=>
-      btn('studyResource:'+i,'<span>'+E(caption(path))+'</span><b>'+E(money(path))+'</b>','','sbResource',
+      btn('studyResource:'+i,'<span class="sbResourceMark" data-kind="'+['money','grain','cloth'][i]+'" aria-hidden="true"></span><span>'+E(caption(path))+'</span><b>'+E(money(path))+'</b>','','sbResource',
         'aria-pressed="'+(i===bookResource)+'"')).join('')+'</nav>'+
       '<section class="sbChapter sbLedger"><div class="sbLedgerHead"><h3>'+E(caption(key)||'物项')+(unit?' <small>'+E(unit)+'</small>':'')+'</h3>'+
       btn('studyItem','编辑此物项','brush','sbQuiet')+'</div>'+
@@ -2206,6 +2213,7 @@
   }
   function renderManuscript(spec){
     const [p,label]=spec, raw=str(p);
+    sheet.dataset.studioLeaf='manuscript';
     const saveChord=/Mac|iPhone|iPad/.test(window.navigator?.platform||'')?'⌘ S':'Ctrl + S';
     const prompt={
       overview:'写下时代、地点和开局局势。',
@@ -2354,6 +2362,7 @@
     const [title, items, note] = g[t];
     const card=studioBookKind(), leaf=studioBookEditor(), readBook=card&&!leaf;
     const pageBody=readBook?studioBookRead(card,items):null;
+    sheet.dataset.studioLeaf=readBook?'reading':'editing';
 
     const pair=m===0 && title==='开局身份' && checkView.pair(sc(),viewTable);
     startPair=pair&&!readBook?{refs:pair.refs,lease:adapter.captureLease()}:null;

@@ -849,6 +849,31 @@
     return item.status==='failed'&&item.by==='check'&&item.returns===s.docket.limits.returns;
   }
 
+  // A rejected narration is not a ruling or an execution. Preserve only an
+  // independently provable, untouched original that has no scoped writer.
+  function pendingPublication(g,id){
+    const t=unique(g._edictTracker,'id',id),e=unique(g.edicts,'id',id);
+    if(!t||!e||!TM.EdictOutcomes?.isRefereeDocketOriginal?.(t)||t.status!=='pending'||
+        t.progressPercent!==0||t.assignee!==''||t.feedback!==''||t.outcomes!=null||
+        e._examPlacesOrigin||e._landRemissionOrigin||e._refereeCivicBuildOrigin||e._governanceOrigin||
+        [e.buildingOrderRefs,e._chainEffects].some(a=>!Array.isArray(a)||a.length)||
+        e.buildingBindingText!==''||array(g.letters).some(r=>r?._edictId===id))return null;
+    const p=publishedPaper(g,e);
+    if(!p||t.turn!==p.turn||t.lastSubmittedTurn!==p.turn||t.category!=='诏书'||t.content!==p.text)return null;
+    return {id,original:JSON.stringify(p),tracking:JSON.stringify(t)};
+  }
+  function failedPublication(s,item){
+    if(item.kind!=='order'||!wordingRejected(s,item)||item.keys.length!==1||s.book.of(item.id).length||
+       s.examQuotas.has(item.id)||s.remissions.has(item.id))return null;
+    const evidence=s.evidence.get(item.id);
+    if(evidence?.length!==1||!evidence[0].edict||item.keys[0]!=='edictTracker:'+evidence[0].edict.id)return null;
+    const p=pendingPublication(s.g,evidence[0].edict.id);
+    return p?.original===JSON.stringify(evidence[0].edict)?p:null;
+  }
+  function pendingPublicationsStillMatch(g,rows){
+    return rows.every(row=>JSON.stringify(pendingPublication(g,row.id))===JSON.stringify(row));
+  }
+
   // An unactionable original public issue may fail its account check without
   // destroying a separate proved act. This never applies to an order, review,
   // merged case, official decision, facet, or any entry with a write receipt.
@@ -876,7 +901,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], taxChanges=[], reissued=[], civicDefers=[], faceReports=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], taxChanges=[], reissued=[], civicDefers=[], faceReports=[], publicFailures=[], pendingPublications=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -946,6 +971,8 @@
       }
       if(!decisions){
         if(item.status==='deferred'||['court-followup','received-deal'].includes(item.kind)&&wordingRejected(s,item)&&!s.book.of(item.id).length)continue;
+        const pending=failedPublication(s,item);
+        if(pending){pendingPublications.push(pending);continue;}
         const failed=failedPublicIssue(s,item);
         if(!failed)throw Error('无写主件不能宣布办成，须留案或以原公开要务的未成凭据核定');
         publicFailures.push(failed);
@@ -978,7 +1005,7 @@
       }
     }
     if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+taxChanges.length+reissued.length+civicDefers.length+faceReports.length)throw Error('有已落实账未正式核定');
-    return {rows,visible,reviewSchedules,examSettlements,taxChanges,reissued,civicDefers,faceReports,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    return {rows,visible,reviewSchedules,examSettlements,taxChanges,reissued,civicDefers,faceReports,publicFailures,pendingPublications,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -1056,5 +1083,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,hasFaceOrderOffer,faceOrderWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,civicBuildRetained,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,hasFaceOrderOffer,faceOrderWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,pendingPublicationsStillMatch,civicBuildRetained,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

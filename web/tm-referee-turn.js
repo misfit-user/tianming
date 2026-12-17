@@ -304,7 +304,7 @@
       unresolvedOriginals.set(id,proof);
     }
     Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,taxStoryRows,taxChanges:summary.taxChanges,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,civicDefers:summary.civicDefers,faceReports:summary.faceReports,courtExpiry,courtRegistered,dayPass,
-      facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
+      facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,pendingPublications:summary.pendingPublications,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
   }
@@ -341,6 +341,8 @@
       throw message('REFEREE_RESULT_INVALID','未明面记号在提交前已变动');
     if(!R.Intake.unresolvedStillMatch(ref.g,a.unresolvedOriginals))
       throw message('REFEREE_SOURCE_CHANGED','留待复核的原决定或其凭据在本期发生不明变化');
+    if(!R.Intake.pendingPublicationsStillMatch(ref.g,a.pendingPublications))
+      throw message('REFEREE_SOURCE_CHANGED','待回报原诏或其原册在封盘前发生不明变化');
     if(!a.rows.every(x=>receiptMatches(ref.g,x)))
       throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
     if(!a.reviewSchedules.every(x=>TM.Timeline.caseReviewWriteRetained(ref.g,x,a.dayPass[2])))

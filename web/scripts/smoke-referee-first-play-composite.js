@@ -290,6 +290,122 @@ async function savedOrderAfterOpening(w,t,asked){
  assert.equal(game.audience.ownFaceOrders(game.perspective())[0].task,task);
  assert.equal(game.refereeTrial.request().ready,false);
 }
-(async()=>{await combined();await combined(true);
- console.log('PASS original NewUI confirmation/report and two slots; two real loads retain own saved face order without summon or renewed referee authority; combined write abort restores both ledgers');
+async function unresolvedPublication(corrupt=false){
+ const w=await setup(),{c,world:g,game,openRehearsalTurn,db,views}=w;
+ // Two verified original publications, on different turns. No test docket or
+ // tracker is pre-populated, and the old text has no game executor.
+ const oldText='州县校订旧桥图记，照原卷收存，不据此开工或拨银。';
+ const falseAccount='旧桥已修成，并足额拨银八千两';
+ game.edict.applyPolished(oldText,'replace');
+ const old=g.edicts.at(-1),before=safeCopy(g),testErrors=[];
+ assert.equal(old.status,'promulgated');assert(!byId(g,old.id));
+ let queue,last,callNo=0,days=0;
+ const heard=[];
+ const originalId=(all,ref)=>all.find(x=>x.endsWith(encodeURIComponent('edictTracker:'+ref)));
+ const hear=(candidate=null,rejectStory=false)=>{
+  queue=null;last=null;
+  w.hook((conv,opt)=>{
+   try{
+    if(opt.id==='referee-chronicle'){
+     const rows=JSON.parse(conv.messages[0].text).rows;
+     assert.deepEqual(rows.map(x=>x.fact),candidate?[fact]:[]);
+     assert.doesNotMatch(conv.messages[0].text,/旧桥|八千两/);
+     heard.push(rows.length);
+     return reply(JSON.stringify({order:rows.map(x=>x.id),style:'annal'}));
+    }
+    if(!queue){
+     const ids=[...conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm)].map(x=>x[1]);
+     const pending=originalId(ids,old.id);
+     assert(pending,conv.messages[0].text);
+     assert.equal(ids.filter(x=>x.includes('/order/')).length,candidate?2:1);
+     assert.equal(conv.tools.some(x=>x.name==='settleExamPlaces'),!!candidate);
+     queue=[['inspectMatter',{matter:pending},/原颁行待回报/],
+      ['readPublishedEdict',{matter:pending,source:old.id,page:'1'},/州县校订旧桥图记/]];
+     if(candidate){
+      const own=originalId(ids,candidate.id);
+      assert(own&&own!==pending);
+      queue.push(['settleExamPlaces',{matter:pending,source:old.id},/不是本案/,true],
+       ['inspectMatter',{matter:own},/取士/],
+       ['readPublishedEdict',{matter:own,source:candidate.id,page:'1'},/350.*370/s],
+       ['settleExamPlaces',{matter:own,source:candidate.id},/350 → 370/],
+       ['closeMatter',{matter:own,account:fact},/已结/]);
+     }
+     if(rejectStory)queue.push(
+      ...[1,2,3].map(n=>['closeMatter',{matter:pending,account:falseAccount},n<3?/只供调卷/:/标未成.*只供调卷/,true]));
+     else queue.push(['deferMatter',{matter:pending,reason:'未有原卷回报，仍待查'},/留案/]);
+     queue.push(...ids.filter(x=>x.includes('/facet/')).map(matter=>
+      ['closeMatter',{matter,account:'本期无事，因本面没有可核新实账'},/已结/]));
+    }
+    if(conv.messages.at(-1).role==='tool'){
+     const r=conv.messages.at(-1).results[0];
+     assert.equal(r.name,last[0]);assert.equal(!!r.isError,!!last[3],r.content);assert.match(r.content,last[2]);
+    }
+    last=queue.shift();
+    return last?reply('',[{name:last[0],input:last[1],id:'published-pending-'+(++callNo)}]):reply('按实账收束原卷。');
+   }catch(e){testErrors.push(e);throw e;}
+  });
+ };
+ const takeTurn=async()=>{
+  assert(openRehearsalTurn(game,()=>days++));
+  await accept(views.sheets.at(-1));
+  if(testErrors.length)throw testErrors[0];
+  const r=views.sheets.at(-1);assert.equal(r.opts.title,'预演回报');
+  return r;
+ };
+ hear();assert.match(node(await takeTurn(),'p').textContent,/写入预演存档/);
+ const baseline=plain(byId(g,old.id));
+ assert.equal(baseline.status,'pending');assert.equal(baseline.progressPercent,0);assert(!baseline.outcomes);
+ assert.equal(g.turn,2);assert.equal(c.TM.SimTime.now(g),30);
+ const stored=async()=>Promise.all(['slot_0','autosave'].map(k=>db.api.load(k).then(x=>x.gameState.GM)));
+ const prior=await stored();
+ game.edict.applyPolished(edict,'replace');
+ const newOrder=g.edicts.at(-1);
+ assert.equal(newOrder.turn,2);assert(newOrder._examPlacesOrigin);
+ if(corrupt){
+  const settle=c._endTurn_updateSystems;
+  c._endTurn_updateSystems=async(...args)=>{
+   const r=await settle(...args);
+   // This is a genuine unexplained ledger change after the narrator. Only it,
+   // not the rejected sentence, should fail the pre-save consistency check.
+   byId(g,old.id).feedback='账封前发生的旧号异常';
+   return r;
+  };
+ }
+ hear(newOrder,true);
+ const report=await takeTurn();
+ assert.deepEqual(heard,[0,1],w.errors.join('\n'));
+ if(corrupt){
+  assert.match(node(report,'p').textContent,/本回合没有提交.*已还原/);
+  assert.match(w.errors.join('\n'),/待回报原诏.*封盘/);
+  assert.equal(node(report,'p.referee-receipt-count').hidden,true);
+  assert.equal(c.GM.turn,2);assert.equal(c.TM.SimTime.now(c.GM),30);
+  assert.deepEqual(plain(byId(c.GM,old.id)),baseline);
+  assert.equal(c.P.keju.quotaPerExam,350);assert(!byId(c.GM,newOrder.id));
+  assert.deepEqual(await stored(),prior);
+ }else{
+  assert.match(node(report,'p').textContent,/写入预演存档/);
+  assert.match(node(report,'p.referee-receipt-count').textContent,/1 条原执行回执/);
+  assert(node(report,'p.referee-public-case-result').hidden,'an unresolved decree is not a player repair or a failed public effect');
+  const view=()=>game.edict.archive().find(x=>x.content===oldText);
+  assert.equal(view().status,'待办');assert.equal(view().feedback,'');assert.equal(view().progress,0);
+  function world(saved,turn,quota){
+   assert.equal(saved.turn,turn);assert.equal(c.TM.SimTime.now(saved),(turn-1)*30);
+   assert.equal(quota,370);assert.equal(safeCopy(saved),before);
+   assert.deepEqual(plain(byId(saved,old.id)),baseline);
+   assert.equal(byId(saved,newOrder.id).outcomes.length,1);
+   assert.equal(byId(saved,newOrder.id).outcomes[0].effects[0].ref,newOrder.id+':exam-places');
+   assert.doesNotMatch(txt(saved.shijiHistory),/旧桥|八千两|370/);
+  }
+  world(g,3,c.P.keju.quotaPerExam);
+  for(const x of await stored())world(x,3,x._savedKeju.quotaPerExam);
+  // Next round: the original is still inspectable, and the completed decree
+  // has no remaining write tool or opportunity for duplicate application.
+  hear();assert.match(node(await takeTurn(),'p').textContent,/写入预演存档/);
+  assert.deepEqual(heard,[0,1,0]);assert.equal(days,3);assert.equal(view().status,'待办');
+  for(const x of await stored())world(x,4,x._savedKeju.quotaPerExam);
+ }
+ assert.equal(w.online(),0);
+}
+(async()=>{await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
+ console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -371,17 +371,20 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     fold.classList.remove('stamped');
     render();
   }
-  // 批语草稿：随写随记进 game.docket（随存档保存/读档恢复；落签即清）
+  // 批语草稿：隔离本卷中，原生上疏可以一到就是留中待批。其既存留中语不是新拟批语。
+  const heldDraft = m => m.status === 'pending_review' && game.refereeTrial?.isWorld() === true;
   function saveDraft() {
     const m = items[cur];
-    if (!m || m.status !== 'pending') return;
-    if (reply.value) game.docket.setDraft(m.id, reply.value);
+    if (!m || (m.status !== 'pending' && !heldDraft(m))) return;
+    if (reply.value && (!heldDraft(m) || reply.value !== m.heldReply)) game.docket.setDraft(m.id, reply.value);
     else game.docket.clearDraft(m.id);
   }
   function readItems() {
     const rows = game.select.docket().sort((a, b) => ORDER.indexOf(a.group === 'done' ? 'done' : a.group) - ORDER.indexOf(b.group === 'done' ? 'done' : b.group));
     for (const m of rows) {
-      if (m.status !== 'pending') continue;
+      const held = heldDraft(m);
+      if (m.status !== 'pending' && !held) continue;
+      if (held) m.heldReply = m.reply;
       const d = game.docket.draft(m.id);
       if (d != null) m.reply = d;
     }

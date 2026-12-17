@@ -38,7 +38,7 @@ function ports(){
   cover:()=>({painted:Promise.resolve(),done:noop}),
   qianzi:(rows,{value='',onchange=noop}={})=>({tag:'select',rows,getValue:()=>value,setValue:v=>{value=v;},
    choose(v){assert(rows.some(x=>x.value===v));value=v;onchange();},children:[]}),
-  zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,yapai:noop,
+  zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,yapai:()=>h('button.q-yapai'),
   faceDot:()=>null,
   juan(opts){
    const o={opts,reason:null,get closing(){return this.reason!==null;},close(why){
@@ -50,11 +50,11 @@ function ports(){
 let bundled;
 async function ui(c,views){
  const {outputFiles}=await (bundled||=esbuild.build({
-  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { createLetters } from './ui/screens/letters.js'; export { showWelcome } from './ui/screens/welcome.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { createDocket } from './ui/screens/docket.js'; export { createLetters } from './ui/screens/letters.js'; export { showWelcome } from './ui/screens/welcome.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',
   plugins:[{name:'no-screen-paint',setup(b){
    b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
-    /\/(?:referee-rehearsal|saves|audience|title|edict|letters|welcome)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+    /\/(?:referee-rehearsal|saves|audience|title|edict|letters|docket|welcome)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
     'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls,yapai,faceDot}=uiPorts;'}));
@@ -836,6 +836,68 @@ async function fractionalFaceOrder(){
  assert.equal(w.asks(),asks);assert.equal(w.online(),0);
  console.log('PASS a real face order signed after a short traditional interval remains visible after the following close and load');
 }
+async function heldMemorialDraft(){
+ const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,canvas=h('main');
+ c.load('tm-memorials.js');c.renderMemorials=noop;c.document.addEventListener=noop;
+ const own=g.chars.find(ch=>ch.id===g.playerCharacterId),actor=g.chars.find(ch=>ch.id==='a');
+ const petition=(actionId,title,content)=>{
+  const r=c.NpcBehaviorRegistry.execute(actor,{actionId,actorId:actor.id,behaviorType:'petition',targetId:own.id,title,content});
+  assert.equal(r.outcome,'submitted',txt(r));
+  const ref=r.operationRefs.find(x=>x.kind==='memorial'),row=g.memorials.find(x=>x.id===ref.id);
+  assert.equal(row._actionId,actionId);assert.equal(row.status,'pending_review');assert.equal(row.content,content);
+  return row;
+ };
+ const first=petition('fixture-held-paper-1','校点卷仓','册页照旧呈阅，未见的缺页仍待查。');
+ const second=petition('fixture-held-paper-2','查验库簿','旧库单已有原号，请先阅簿。');
+ const screen=w.createDocket({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>w.profileOf(game.perspective())});
+ const replyBox=find(canvas,n=>n.tag==='textarea.ink')[0],put=text=>{replyBox.value=text;replyBox.props.oninput();};
+ await screen.open(second.id);
+ const hold=find(canvas,n=>n.tag.startsWith('button.slip')&&n.textContent==='留中')[0];assert(hold);
+ hold.props.onclick();assert.equal(second.reply,'再议');
+ await screen.close();assert.equal(game.docket.draft(second.id),null,'a recorded hold is not a newly written draft');
+ await screen.open(first.id);assert.equal(replyBox.value,'');
+ const text='草拟朱批：先查原册，暂不发。';
+ put(text);await screen.close();
+ assert.equal(game.docket.draft(first.id),text,'the actual held folio needs to keep the newly typed draft when closed');
+ assert.equal(first.reply,'');assert.equal(second.reply,'再议');
+ assert.deepEqual(plain(w.B.state().draftKinds),['reply']);
+ assert(openRehearsalTurn(game));
+ const rejected=s.at(-1);
+ assert(node(rejected,'li',/批：仍有未提交的批语/));
+ assert.equal(rejected.opts.actions.length,0);
+ assert.doesNotMatch(txt(rejected.opts.content),/草拟朱批|先查原册/);rejected.close('wait');
+ assert.equal(g.turn,1);assert.equal(w.asks(),0);
+ assert(await game.saves.save('留中原折批语草稿',{slot:1}));
+ const pre=(await db.api.load('slot_1')).gameState.GM;
+ assert.deepEqual(plain(pre._memorialDrafts),{[first.id]:text});
+ assert.deepEqual(plain(pre.memorials.map(p=>[p.id,p.reply,p.status])),
+  [[first.id,'','pending_review'],[second.id,'再议','pending_review']]);
+ await screen.open(second.id);assert.equal(replyBox.value,'再议');await screen.close();
+ assert.equal(game.docket.draft(first.id),text);assert.equal(game.docket.draft(second.id),null);
+ await screen.open(first.id);assert.equal(replyBox.value,text);
+ put('');await screen.close();
+ assert.equal(game.docket.draft(first.id),null);assert(w.B.state().ready);
+ assert(openRehearsalTurn(game));await accept(s.at(-1));
+ assert.match(node(s.at(-1),'p').textContent,/写入预演存档/,w.errors.join('\n'));
+ s.at(-1).close('ok');assert.deepEqual(advances,[2]);assert.equal(c.TM.SimTime.now(g),30);
+ for(const key of ['slot_0','autosave']){
+  const x=(await db.api.load(key)).gameState.GM;
+  assert(!Object.keys(x._memorialDrafts||{}).length);
+  assert.equal(c.TM.SimTime.now(x),30);
+  assert.equal(x.letters.length,0);assert.doesNotMatch(txt(x.shijiHistory),/校点卷仓|草拟朱批|先查原册/);
+ }
+ const calls=w.asks(),book=w.openSaves({game,inGame:true,onLoaded:noop});
+ const original=await until(()=>find(book.opts.content,n=>n.tag==='div.sv-card')
+  .find(n=>find(n,x=>x.tag==='h4'&&x.textContent==='留中原折批语草稿').length)
+  ?.querySelector('button.q-yapai'),'named archive with the original held folio draft');
+ const loading=original.props.onclick();await accept(s.at(-1));await loading;
+ assert.equal(book.reason,'ok');assert.notEqual(c.GM,g);
+ await screen.open(first.id);assert.equal(replyBox.value,text);
+ assert.equal(c.GM.memorials.find(x=>x.id===first.id).reply,'');
+ await screen.close();assert.equal(game.refereeTrial.request().ready,false);
+ assert.equal(w.asks(),calls);assert.equal(w.online(),0);
+ console.log('PASS actual held NPC petition keeps and restores only newly typed player draft; clearing it permits original next-day double-slot settlement without applying or sending it');
+}
 async function npcMemorialOpening(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,advances,db}=w,s=views.sheets;
  c.load('tm-faction-npc-memorial.js');c.load('tm-hongyan-office.js');
@@ -1294,10 +1356,11 @@ async function openingMailAcrossDays(abortArrival=false){
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
 (async()=>{
+ if(process.argv.includes('--held-memorial-draft-only'))return heldMemorialDraft();
  if(process.argv.includes('--natural-memorial-only'))return npcMemorialOpening();
  if(process.argv.includes('--npc-memorial-only'))return npcMemorialDelivery();
  if(process.argv.includes('--fractional-order-only'))return fractionalFaceOrder();
- await fractionalFaceOrder();await resumeWelcome();await npcMemorialOpening();await npcMemorialDelivery();
+ await fractionalFaceOrder();await resumeWelcome();await heldMemorialDraft();await npcMemorialOpening();await npcMemorialDelivery();
  await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);
  await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');

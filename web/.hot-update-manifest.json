@@ -7271,8 +7271,8 @@
     },
     {
       "path": "ui/screens/docket.js",
-      "sha256": "de3414c05efd0cd3838b41de5b74e6f9ce49de08e1a410040e82c87d1c560312",
-      "size": 22819
+      "sha256": "4096cd6e8bb2755b0bc2f6588d9f050b31a191cd504112c6cbef2ff8b59b385f",
+      "size": 23092
     },
     {
       "path": "ui/screens/edict.css",

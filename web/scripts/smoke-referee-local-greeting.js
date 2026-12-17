@@ -528,7 +528,8 @@ async function screen(){
   let configured=false,trial=false;
   const game={letters:L,select:{date:()=>({text:'今日',turn:c.GM.turn}),situation:()=>({player:{},factions:[],contradictions:[]})},
     perspective:()=>({previewing:borrow,name:me.name}),on:(k,f)=>events.set(k,f),
-    refereeTrial:{isWorld:()=>trial,worldIdentity:()=>c.GM._campaignId},config:{aiConfig:()=>({configured})}};
+    refereeTrial:{isWorld:()=>trial,worldIdentity:()=>c.GM._campaignId},config:{aiConfig:()=>({configured})},
+    clock:{state:()=>c.TM.Clock?.getState(c.GM)||{enabled:true}}};
   const page=create({root,game,study:{onFrame(){},setMemorialPaper(){},setShot(){}},
     profile:()=>({letters:t,desk:'案头',channels:[]})});
   const nodes=n=>n?.tag?[n,...n.children.flatMap(nodes)]:[];
@@ -656,6 +657,8 @@ async function screen(){
   assert.equal(sent[0].messages.find(m=>m.kind==='request').content,displayed);
   assert.equal(c.TM.NPC.DailyActivities.budget(me).starts,1);
   assert(nodes(root).some(n=>n.children.some(x=>typeof x==='string'&&x.includes('今日发起日常往来的次数已用完'))));
+  assert(nodes(root).some(n=>n.children.some(x=>typeof x==='string'&&x.includes('时钟选「一速」'))),
+    'say how to reach a new game date without guessing that AI inference is required');
   assert.equal(L.thread(other.name).length,1,'original local reply arrived in the actual letter screen');
   assert(nodes(root).some(n=>n.tag==='span.ex'&&n.children.some(x=>String(x).includes('已收到回书'))),'history reports only the native delivered reply');
   const oldRead=btn('展原回书'),answer=L.thread(other.name)[0];
@@ -669,9 +672,33 @@ async function screen(){
   assert.equal(L.draft(other.name),'别替我改自由信稿');
   c.TM.NPC.LocalAI.wake=()=>({waiting:true});
   const third=c.add('local-third','同乡可退');
-  c.GM.turn++;
-  events.get('game:advanced')();
-  nodes(root).find(n=>n.tag==='button.lt-li.bare'&&nodes(n).some(x=>x.tag==='b'&&x.children.includes(third.name))).props.onclick();
+  // Use the actual modal opt-out, daily clock and NewUI bus bridge. In
+  // ordinary play a day can settle while a letter is still open.
+  c.load('tm-clock.js');
+  const clockSrc=fs.readFileSync(path.join(__dirname,'../ui/adapter/clock.js'),'utf8').replace(/^export /gm,'');
+  const bridge=vm.runInContext('(()=>{'+clockSrc+'\nreturn installClockBridge;})()',c);
+  let dayEvent;
+  bridge({emit(k,v){if(k==='clock:day') dayEvent=v;events.get(k)?.(v);}});
+  const clock=c.TM.Clock,turn=c.GM.turn;
+  clock.enable(c.GM,{autoPause:{modal:false}});
+  assert.equal(clock.suspendForModal('scene'),false,'ordinary user setting keeps the clock running while reading');
+  const advance=()=>clock.stepDay(c.GM,{fromTimer:true,silent:true});
+  assert((await advance()).ok&&dayEvent.toDay===dayEvent.fromDay+1);
+  assert.equal(c.GM.turn,turn,'only a real day, not an inference or turn');
+  assert.equal(c.TM.NPC.DailyActivities.budget(me).starts,0);
+  const thirdRow=()=>nodes(root).find(n=>n.tag==='button.lt-li.bare'&&nodes(n).some(x=>x.tag==='b'&&x.children.includes(third.name)));
+  assert(thirdRow(),'the new day must restore the actual eligible list without closing the letters');
+  thirdRow().props.onclick();
+  const staleDay=btn('确认递出');assert(staleDay);
+  const body=()=>nodes(root).some(n=>n.tag.startsWith('p.body')&&n.children.includes(answer.content));
+  assert(body());
+  assert((await advance()).ok);
+  assert(!btn('确认递出'),'an old-date preview must disappear instead of looking available after its lease expires');
+  staleDay.props.onclick();
+  assert(body(),'a committed day repaints the nearby list, not the open previous letter');
+  assert.equal(L.draft(other.name),'别替我改自由信稿');
+  assert(!c.TM.NPC.DailyActivities.plans().some(p=>p.targetId===third.id));
+  thirdRow().props.onclick();
   btn('确认递出').props.onclick();
   btn('撤回未达递问').props.onclick();
   const oldConfirm=btn('确认撤回');btn('不撤回').props.onclick();

@@ -180,6 +180,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       location:'眼下无法确认你的所在。到达后再试。',
       unavailable:'眼下不能发起通问。'
     }[budget?.reason];
+    const clockHint=(budget?.reason==='starts' || budget?.reason==='steps') && game.clock?.state().enabled
+      ? '也可收卷，在时钟选「一速」让日期往前，不必点「推演」。' : '';
     let currentPreview=null;
     function contactRow(c) {
       const pane=h('div.lt-greeting-preview');
@@ -210,6 +212,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     replaceChildren(list, h('p.lt-none',reason || (contacts.length
       ? `今日还可发起${num(budget.remaining)}次日常往来。选人先看问候，不用模型。`
       : '眼下无可通问之人。只向同地可核的已知人物递问。')),
+      clockHint ? h('p.lt-none',clockHint) : null,
       contacts.map(contactRow),
       history.length ? section('本人近来递问',null,history.map(historyRow)) : null);
   }
@@ -779,6 +782,11 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     cancelOpening(false);
     resetState();
     clearDrawnLetter();
+  });
+  // With modal auto-pause off, daily settlement can change the list without
+  // advancing the turn. Replace its now-stale controls, not the paper or draft.
+  game.on('clock:day', () => {
+    if (opened && !closing && tab==='nearby' && !previewing()) renderLeft();
   });
   game.on('game:advanced', () => {
     if (cancelOpening(true)) { resetState(); clearDrawnLetter(); return; }

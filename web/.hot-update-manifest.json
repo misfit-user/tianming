@@ -7396,8 +7396,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "225d93bb7c9e53d876cb04120903519caf37e347a584b9afa4bf873264e84d9c",
-      "size": 41991
+      "sha256": "e2685adab59fc01923bda6d6d1356298f7e1ccf6a8f02653c409cdc9f8be8efa",
+      "size": 42519
     },
     {
       "path": "ui/screens/loading.js",

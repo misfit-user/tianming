@@ -755,6 +755,10 @@ Agent 模式也有工具、也有回执，同志 11-05 判它失败（推演稿 
 
 本核对点实际复跑六项轻验：`smoke-referee-turn-gate.js`、`smoke-referee-rehearsal-title.js`、`smoke-referee-rehearsal-saves.js`、`smoke-referee-rehearsal-ui.js`、`smoke-referee-public-history.js` 与单选的 `smoke-referee-first-play-composite.js`，均通过。不把浏览器脚本、整卷或真实模型计入。
 
+**同案三项各验**：在三个独立小局各从原「政」关卷、跨日、再开后选择「从汪黄·南幸扬州」「纳宗泽议·还都汴梁」「折中·幸襄邓荆湖」。全部沿原选项逐笔比较即时与双槽实数、下一回合和启封后的同号回执；缺最后一项原变量时不局部落账，双击、改选、启封都不重复。折中只改两项，「民心」保持原值且不列入回执。另保留首呈回合双槽中止和旧路径弹窗的对照。未改运行时，没有地图迁移或其他史事的结论。
+
+**不同首玩链候选（源码定位，尚未实现）**：按 3.16、4.4「行动由玩家明示、裁判只核原事」及推 5 的活动即时方向，先试原「行 → 帝王私行」里一个不扣钱粮的既有项目：`play_craft`（沉迷杂艺）。现 `ui/screens/edict.js` 只改变选中，`TyrantActivitySystem.toggle` 只攒旧草案，普通回合才经 `collectActivities → applyEffects` 执行；隔离的 `assertNoDrafts` 明确把选中认作未完成的活动。因此先用真「行」面板在小夹具复现阻塞，再设计仅对新局当前本人、单个原项目的明确确认：沿原压力边界与活动账核一次，不把选中当办成，不把随机风味当完成作品或赏赐，不消耗钱粮，不动其他勾选项。取消无变化、双击只有一次、过下一日的两槽保留原收据、启封可读而不重作。若原执行器无法避开无关清空或临时副作用，先留该事实，不接任意自由行止文字或整套私行到旧推演。
+
 **3.17 旧 NPC 过渡的第一条可核来件**：按 3.17 先拆查一个可离线的既有来件，不搬整套旧调用。`tm-endturn-pipeline-steps.js` 的 `ai` 试录支路仍不进 `_endTurn_aiInfer`；原来 `_runPostRenderTurnOpeners` 只做势力衍生量，随后在旧奏疏生成器前返回。现仅恢复 `FactionNpcMemorial.generate → PoliticalActions.localCandidates('memorial')`：照旧在开入新期、原官职与派生账更新后、同一次事务封两槽前选能理事的非玩家人物。沿用原调度和同人同署活案、同署同回原号的去重。这里只登记候选，不代表折子已成、已送达或已批；保留原来的收件与处置规则。
 
 用 `smoke-referee-first-play-composite.js --npc-memorial-only` 验原候选经定稿后的同号提交。原 `FactionActionEngine.applyDecision` 过去只凭候选号和同人同署，能让错种、已拒、复议日未到、已失去原资格或无正件正文的旧候选寄出。现在在具号的奏疏分支核对原种、同人同署、当前原资格、到期及明确正文；空白、候选意向和只写摘要都不算定稿，不把他案文书或既有寄递计划当本件。原拒绝或暂缓仍不发信。已经提交的原号按原回执与行动账的原正文、原收件人匹配重试，不重寄、不重新认作另一件；无候选号的普通文书以及不涉奏疏的其他原操作不改。

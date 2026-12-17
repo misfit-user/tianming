@@ -631,7 +631,7 @@ async function startOfficial({welcome=false,chapter=catalogue}={}){
  assert.equal(w.asks(),0);assert.equal(w.factories(),0,'entering and reading does not perform the turn');
  return {...w,advances,menu:go,menuRoot:root,entered,collect};
 }
-async function songHistoryStage(abort=false){
+async function songHistoryStage({abort=false,index=1}={}){
  // Only the exact official opening, three original options and their original
  // variable definitions in a small world; no full map or scenario constructor.
  const chapter=(()=>{
@@ -647,6 +647,7 @@ async function songHistoryStage(abort=false){
   return {id,name,era,role,opening,playerInfo,startYear,startMonth,characters,variables,event:event[0],tianjiEnabled:sc.tianjiEnabled};
  })();
  const w=await startOfficial({chapter}),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,ev=chapter.event;
+ const branch=ev.branches[index];assert(branch);
  assert.equal(game.perspective().id,chapter.characters[0].id);
  assert.equal(c.P.time.year,1127);assert.equal(c.P.time.startMonth,8);
  c.load('tm-history-events.js');c.load('tm-tianji.js');g.rigidHistoryEvents=[plain(ev)];g.biannianItems=[];
@@ -680,10 +681,12 @@ async function songHistoryStage(abort=false){
   const loading=pick.props.onclick();await accept(s.at(-1));await loading;
   assert.equal(shelf.reason,'ok',[...w.errors,...w.notices].join('\n'));assert.notEqual(c.GM,g);
  };
- async function slots(day,expected,selected){
+ async function slots(day,mark,balances){
+  const selected=!!mark.rehearsalChoice.decision;
   for(const key of ['slot_0','autosave']){
    const x=(await db.api.load(key)).gameState.GM;
-   assert.equal(c.TM.SimTime.now(x),day);assert.deepEqual(plain(x.triggeredHistoryEvents[ev.id]),expected);
+   assert.equal(c.TM.SimTime.now(x),day);assert.deepEqual(plain(x.triggeredHistoryEvents[ev.id]),mark);
+   assert.deepEqual(values(x),balances);
    assert(!x.currentIssues?.some(y=>y.id==='hist_'+ev.id),'never inject into the legacy AI adjudication lane');
    assert.equal(chosenRows(x).length,selected?1:0);
    assert(!x._gaiming.happened.includes(ev.id) && !x._gaiming.averted.includes(ev.id));
@@ -720,7 +723,7 @@ async function songHistoryStage(abort=false){
  assert.equal(offered.turn,3);assert(offered.rehearsalChoice&&!offered.rehearsalChoice.decision);
  assert.deepEqual(values(g),start);
  assert(!game.select.issueList().some(x=>x.id==='hist_'+ev.id),'do not change the ordinary list');
- await slots(60,offered,false);
+ await slots(60,offered,start);
  const first=await book('open');
  const buttons=s=>find(s.opts.content,n=>n.tag==='button.iss-choice');
  assert.deepEqual(buttons(first.detail).map(n=>n.children[0].textContent),ev.branches.map(x=>x.name));
@@ -737,34 +740,35 @@ async function songHistoryStage(abort=false){
  assert(!game.act.rehearsalHistoryChoice('different-timeline',1).ok);
  assert.equal(c.applyEventBranch(ev.id,1).ok,false,'the old direct handler must not repeat the projected branch');
  await turn(90);
- assert.deepEqual(advances,[2,3,4]);await slots(90,offered,false);
+ assert.deepEqual(advances,[2,3,4]);await slots(90,offered,start);
  assert(await game.saves.save('绍宋·原议未决',{slot:1}));
- const retry=await book('open'),amounts=chapter.variables.map(v=>v.name);
- const last=g.vars[amounts.at(-1)];delete g.vars[amounts.at(-1)];
- const review=()=>Object.fromEntries(amounts.map(k=>[k,g.vars[k]?.value]));const partial=review();
- await buttons(retry.detail)[1].props.onclick();
- assert.deepEqual(review(),partial,'missing third original fact must not partially apply earlier ones');
+ const retry=await book('open'),keys=Object.keys(branch.impact),missing=keys.at(-1);
+ const last=g.vars[missing];delete g.vars[missing];
+ const review=()=>Object.fromEntries(keys.map(k=>[k,g.vars[k]?.value]));const partial=review();
+ await buttons(retry.detail)[index].props.onclick();
+ assert.deepEqual(review(),partial,'a missing original fact must not partially apply earlier ones');
  assert.equal(retry.detail.reason,null);assert(!witness.decision);assert(!chosenRows(g).length);
- g.vars[amounts.at(-1)]=last;
+ g.vars[missing]=last;
  const before=w.asks();
- const select=buttons(retry.detail)[1].props.onclick;
+ const select=buttons(retry.detail)[index].props.onclick;
  await Promise.all([select(),select()]);
  assert.equal(retry.detail.reason,'ok');retry.shelf.close('ok');
  assert.equal(oldChoices+popups,0);assert.equal(w.asks(),before);
  const decision=mark.rehearsalChoice.decision;
- assert.equal(decision.index,1);assert.equal(decision.turn,4);assert.equal(decision.choice,ev.branches[1].name);
- const expected=Object.fromEntries(Object.entries(start).map(([k,v])=>[k,Math.max(0,Math.min(100,v+ev.branches[1].impact[k]))]));
+ assert.equal(decision.index,index);assert.equal(decision.turn,4);assert.equal(decision.choice,branch.name);
+ const expected=Object.fromEntries(Object.entries(start).map(([k,v])=>[k,Object.hasOwn(branch.impact,k)?
+  Math.max(0,Math.min(100,v+branch.impact[k])):v]));
  assert.deepEqual(values(g),expected);
- assert.deepEqual(plain(decision.effects),Object.keys(ev.branches[1].impact).map(k=>({key:k,before:start[k],after:expected[k]})));
+ assert.deepEqual(plain(decision.effects),keys.map(k=>({key:k,before:start[k],after:expected[k]})));
  assert.equal(chosenRows(g).length,1);
- assert.equal(game.act.rehearsalHistoryChoice(witness.timeline,2).ok,false);
+ assert.equal(game.act.rehearsalHistoryChoice(witness.timeline,(index+1)%ev.branches.length).ok,false);
  assert.deepEqual(values(g),expected);
  const done=await book('done');
  assert.equal(buttons(done.detail).length,0);
  assert.match(w.collect(done.detail.opts.content),/原选择回执/);
  assert(w.collect(done.detail.opts.content).includes('主战派士气：'+start['主战派士气']+' → '+expected['主战派士气']));
  done.detail.close('cancel');done.shelf.close('cancel');
- await turn(120);await slots(120,plain(mark),true);
+ await turn(120);await slots(120,plain(mark),expected);
  assert.deepEqual(values(g),expected);assert.equal(oldChoices+popups,0);
  const after=w.asks(),latest=(await game.saves.list()).slots.find(x=>x.slot===0);
  await openArchive(latest.name);
@@ -787,7 +791,7 @@ async function songHistoryStage(abort=false){
  assert(ev.branches.every(x=>legacyHtml.includes(x.name)));
  assert(!ordinary.triggeredHistoryEvents[ev.id].rehearsalChoice);
  assert(ordinary._gaiming.happened.includes(ev.id));
- console.log('PASS original Shaosong opening, exact choice reopened from 政, one numeric branch with receipt, dual slots and read-only re-open');
+ console.log('PASS original Shaosong branch '+branch.name+': reopened from 政, one exact receipt, dual slots and read-only re-open');
 }
 async function resumeWelcome(){
  const w=await startTianqi({welcome:true}),{c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
@@ -1599,7 +1603,10 @@ async function openingMailAcrossDays(abortArrival=false){
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
 (async()=>{
- if(process.argv.includes('--song-history-stage-only')){await songHistoryStage();return songHistoryStage(true);}
+ if(process.argv.includes('--song-history-stage-only')){
+  for(const index of [1,0,2])await songHistoryStage({index});
+  return songHistoryStage({abort:true});
+ }
  if(process.argv.includes('--submitted-memorial-only'))return submittedMemorialAcrossTurn();
  if(process.argv.includes('--held-memorial-draft-only'))return heldMemorialDraft();
  if(process.argv.includes('--natural-memorial-only'))return npcMemorialOpening();

@@ -693,3 +693,67 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete]:not([data-counsel-f
 #sheet[data-tm-layout=desktop][data-part="1"]:not([data-atlas=open]) #catalog #rows .row.sel .rowTxt b{
   display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.38;text-overflow:clip;
 }
+
+/* The opening note is part of the desk, not a detached card above a white void. */
+@media(min-width:1000px){
+#sheet[data-tm-layout=desktop][data-dock=open]:not([data-atlas=open]) #desk>#adviser{
+  background:#f2e7d4!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"]
+#tm-aa-body.tm-aa-blank #tm-aa-empty[data-studio-welcome][data-dock-welcome]{
+  align-items:stretch;text-align:left;padding:14px 0 12px;gap:0;
+  min-inline-size:0;max-inline-size:none;
+}
+#tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"]
+#tm-aa-empty[data-studio-welcome] .emp-start{
+  display:block;padding:0 0 0 10px;border-inline-start:2px solid #994d38;
+}
+#tm-scroll-editor[data-studio-complete] #tm-aa-empty[data-studio-welcome] .emp-start-case{
+  display:block;font:550 12px/1.55 var(--r17-sans,sans-serif);color:#685340;overflow-wrap:anywhere;
+}
+#tm-scroll-editor[data-studio-complete] #tm-aa-empty[data-studio-welcome] .emp-start h3{
+  margin:2px 0 4px;font:675 20px/1.3 var(--r17-serif,serif);color:#362219;
+}
+#tm-scroll-editor[data-studio-complete] #tm-aa-empty[data-studio-welcome] .emp-start p{
+  margin:0;color:#634d39;font:440 13px/1.62 var(--r17-sans,sans-serif);text-wrap:pretty;
+}
+#tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"]
+#tm-aa-body.tm-aa-blank #tm-aa-empty[data-studio-welcome][data-dock-welcome] .emp-chips{
+  align-self:stretch;justify-content:flex-start;inline-size:auto;max-inline-size:none;margin-block-start:10px;
+}
+#tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] #tm-aa-empty[data-studio-composing] .emp-chip[data-fill-example]{
+  display:none!important;
+}
+/* Narrow split: title and actions share an axis, while the catalogue keeps
+   full names on two lines rather than spending its width on initials/status. */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-part="1"] #catalog #rows .rowTxt b{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  white-space:normal;line-height:1.26;overflow-wrap:anywhere;overflow:hidden;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-part="1"] #catalog #rows .row.sel .rowTxt b{
+  display:block;overflow:visible;line-height:1.26;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioPersonIdentity .sbIdentity .sbFacts{
+  column-gap:1.1rem;row-gap:0;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioPersonIdentity>.sbMast .sbTools{
+  margin-inline-start:0;justify-content:flex-start;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioPersonIdentity>.sbMast .sbPersonHeading{
+  align-items:center;
+}
+}
+
+/* Keep prose close enough to see the paragraph structure at ordinary zoom. */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer textarea#entry-0.r10Text{
+  font-size:clamp(17px,1.28vw,19px);line-height:1.72;letter-spacing:.012em;
+}
+
+@media(min-width:1000px) and (max-width:1170px){
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-part="1"] #catalog #rows .row:has(.flSeq):has(.medal){
+  grid-template-columns:2.05em 24px minmax(0,1fr);column-gap:5px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-part="1"] #catalog #rows .row .medal{
+  width:24px;height:29px;margin:0;
+}
+}

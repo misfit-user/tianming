@@ -1246,7 +1246,7 @@
     _ensureAttach();      // 附件：曲别针/拖拽/粘贴截图 → 文本内联 + 图片看图通道
     _ensureLogFollow();   // 滚动跟随 + 回到最新
     _renderEmpty();       // 空状态欢迎 + 建议
-    ui.els.req.addEventListener('input', _syncEmpty);   // 有字则隐欢迎态
+    ui.els.req.addEventListener('input', _syncEmpty);
     ui.els.req.addEventListener('input', _autoGrowReq);   // 自增高 + 字数
     ui._onDiffPainted = function () {   // 逐项采纳/不要后，应用键上的处数跟着变
       try {
@@ -5262,7 +5262,7 @@
       var hint = i === 0 ? '在本机运行，免 API'
         : i === 7 ? '只切换会审模式，写好要求并发送才调用模型'
         : '只预填要求，按发送才调用模型';
-      return '<button type="button" class="emp-chip" data-i="' + i + '"' +
+      return '<button type="button" class="emp-chip" data-i="' + i + '"' + (c.fill != null ? ' data-fill-example' : '') +
         (workshop ? ' title="' + esc(dockLabels[i] + '：' + hint) + '"' : '') + '>'
         + _icon(c.ic || 'chevron', 13)
         + (workshop ? '<span class="emp-welcome-default">'+esc(c.label)+'</span>'
@@ -5274,6 +5274,8 @@
       + '<div class="emp-sub">'+(workshop
         ? '<span class="emp-welcome-default">可以体检、查缺或讲解。需要模型的委托先填好，按发送才开始。</span><span class="emp-welcome-dock" hidden><span class="emp-greet">'+esc(_greeting())+'</span>。想查什么、改什么？</span>'
         : '可以请国师一起核对史实、理顺官制，或先看看这份剧本哪里需要补齐。')+'</div>'
+      + (workshop ? '<div class="emp-start" hidden><span class="emp-start-case"></span><h3>从这一卷开始</h3>'
+        + '<p>可先体检会不会卡住开局（不联网），也可以先写下想核对的事。</p></div>' : '')
       + '<div class="emp-chips">' + chips + '</div><div class="emp-recent" hidden></div>';
     ui.els.empty.addEventListener('click', function(ev) {
       var rec = ev.target && ev.target.closest ? ev.target.closest('.emp-rec') : null;
@@ -5284,6 +5286,11 @@
       if (c.act === 'preflight') { runPreflightUI(); return; }
       if (c.act === 'critics') { _armCritics(); return; }   // 武装会审：写下要求后发送即走三堂会审
       if (c.fill != null) {   // 回填 → 看过再自己发（不自动跑·省 API）
+        if (ui.els.empty.dataset.studioWelcome !== undefined && ui.els.req.value.trim()) {
+          ui.els.req.focus();
+          setStatus('输入框里还有未发出的文字。清空后再使用这条示例。');
+          return;
+        }
         ui.els.req.value = c.fill; try { ui.els.req.dispatchEvent(new Event('input')); } catch (e) {}
         ui._emptySendMode = c.sentAs || null;
         if (c.sentAs) setStatus('这项会使用模型。内容填好了，确认后按发送。');
@@ -5315,13 +5322,35 @@
   function _syncEmpty() {
     if (!ui.els || !ui.els.empty) return;
     var hasLog = !!(ui.els.log && ui.els.log.children.length);
-    var blank = !ui.running && !ui._sessionSwitch && !ui._wsRestoring && !ui._workSession && !ui._wsReadOnly &&
-      !ui.draft && !ui._recovery && !ui._pendingPlan && !ui._pendingClarify && !ui._goal && !hasLog &&
-      !(ui.conversation && ui.conversation.length) && !(ui.els.req && ui.els.req.value.trim());
-    var showWelcome = blank;
-    ui.els.empty.style.display = showWelcome ? '' : 'none';
+    var panel = ui.els.empty.closest('#tm-aa-panel');
+    var studio = !!(global.matchMedia('(min-width:1000px)').matches && panel && panel.matches('[slot="full-agent"]') &&
+      panel.closest('#tm-scroll-editor[data-studio-complete]') && ui.els.empty.hasAttribute('data-dock-welcome'));
+    var hasText = !!(ui.els.req && ui.els.req.value.trim());
+    var idle = !ui.running && !ui._sessionSwitch && !ui._wsRestoring &&
+      (!ui._workSession || (studio && ui._workSession.meta && ui._workSession.meta.msgs === 0)) &&
+      !ui._wsReadOnly && !ui.draft && !ui._recovery && !ui._pendingPlan && !ui._pendingClarify && !ui._goal &&
+      !hasLog && !(ui.conversation && ui.conversation.length);
+    var blank = idle && !hasText;
+    var showWelcome = idle && (studio || !hasText);
+    var empty = ui.els.empty;
+    empty.style.display = showWelcome ? '' : 'none';
+    empty.toggleAttribute('data-studio-welcome', studio);
+    var start = empty.querySelector('.emp-start');
+    if (start) {
+      start.hidden = !studio;
+      ['.emp-title', '.emp-sub'].forEach(function (sel) {
+        var el = empty.querySelector(sel);
+        if (studio) el.style.setProperty('display', 'none', 'important');
+        else el.style.removeProperty('display');
+      });
+    }
+    empty.toggleAttribute('data-studio-composing', studio && hasText);
     if (ui.els.body) ui.els.body.classList.toggle('tm-aa-blank', showWelcome);
-    if (showWelcome) { var g = ui.els.empty.querySelector('.emp-greet'); if (g) g.textContent = _greeting(); _refreshEmptyRecent(); }
+    if (showWelcome) {
+      var g = empty.querySelector('.emp-greet'); if (g) g.textContent = _greeting();
+      var name = empty.querySelector('.emp-start-case'); if (name) name.textContent = _fileLabel();
+      _refreshEmptyRecent();
+    }
     return blank;
   }
 

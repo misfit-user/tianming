@@ -31,6 +31,7 @@
     undo: "M9 5l-6 6 6 6M3 11h11q7 0 7 8",
     redo: "M15 5l6 6-6 6M21 11H10q-7 0-7 8",
     close: "M5 5l14 14M5 19L19 5",
+    ribbon: "M7 3h10v18l-5-4-5 4V3zm3 5h4m-4 4h4",
     expand: "M9 3H3v6m0-6 6 6m6-6h6v6m0-6-6 6M3 15v6h6m-6 0 6-6m12 0v6h-6m6 0-6-6",
     brush: "M9 12L18 3q4-2 3 2l-9 10M9 12l3 3c-2 6-6 6-10 6 4-3 1-8 7-9zM15 6l3 3",
     menu: "M3 5h18M3 12h18M3 19h18",
@@ -240,6 +241,7 @@
     window.TM.ScrollComposerTelemetry?.attachLocal(surface,offline,current?ticket.snapshot:null,single||receipt);
   }
   const drafts = new Map(), positions = new Map(), trail=[];
+  let deskBookmark=null;
   let auditSheet,checkSheet,startPair;
   const checkView=window.TM.ScrollCheck.create({btn,icon,E});
   let replacement = null, results = [], returnFocus, uploadLease, changedControl;
@@ -627,7 +629,7 @@
       folioHome=true;folioPerson='list';folioEntryReturn=null;clearDesk();
       if(!takingSession && agentDesk.focused())agentDesk.setFocus(false,false);
       agentDesk.documentChanged();
-      positions.clear(); trail.length=0; auditSheet=null;
+      positions.clear(); trail.length=0; auditSheet=null;deskBookmark=null;
       atlasBookmark=atlasOrigin=adminMapStage=atlasRead=null;
       registry.invalidate();
       deskTab='review';
@@ -788,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-docket-slip-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-bookmark-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -902,6 +904,92 @@
         btn('open:'+index,'打开官方底稿','right','r43OriginAction','title="'+E('从原始全卷另开《'+app.officialScenarios[index].title.replace('（官方）','')+'》，不会覆盖当前副本')+'"')+'</div>' : '')+
       '</section>';
   }
+  // 案签仅指当前打开的卷和其中一个位置，不存入剧本、恢复点或国师材料。
+  function bookmarkTarget() {
+    const view={...captureView(),path:null,action:null};
+    const written=writingSpec();
+    if(written){
+      const [field]=written, label=writePages.find(([key])=>key===field)?.[1];
+      return label ? {document:doc,field,m:0,view,label} : null;
+    }
+    const path=listPath(), row=records()[r];
+    if((path!=='characters' && path!=='factions' && !/^events(?:\.|$)/.test(path||'')) ||
+       !row || typeof row!=='object' || Array.isArray(row) || !$('#work .hero')) return null;
+    const id=deskState?.identity(row)||'';
+    // 有编号，用唯一编号；无编号只认仍是同一个对象的条目，不按姓名或旧序号猜。
+    const label=glyph(rowTitle(row,path),75), tabName=groups()[t]?.[0];
+    const mark={document:doc,m,path,id,ref:id?null:row,view,label,tabName};
+    return bookmarkRow(records(),mark)>=0 ? mark : null;
+  }
+  function bookmarkRow(rows,mark) {
+    if(!Array.isArray(rows))return -1;
+    let pos=-1;
+    for(let i=0;i<rows.length;i++){
+      const match=mark.id ? deskState.identity(rows[i])===mark.id : rows[i]===mark.ref;
+      if(!match)continue;
+      if(pos>=0)return -1;
+      pos=i;
+    }
+    return pos;
+  }
+  function bookmarkActions() {
+    if(!deskBookmark || deskBookmark.document!==doc)
+      return btn('bookmarkHere','夹签','ribbon','r44Pin','title="给当前正文篇或档案夹一张临时案签"');
+    const cue='回到案签：'+deskBookmark.label;
+    return btn('bookmarkBack','回签','ribbon','r44Pin marked','aria-label="'+E(cue)+'" title="'+E(cue)+'"')+
+      mini('bookmarkMenu','管理案签','down');
+  }
+  function rememberHere() {
+    const mark=bookmarkTarget();
+    if(!mark) return toast('可在概述、背景、开场，或人物、势力、事件档案上夹签。条目的编号有重复时，请先核对。','warn');
+    if(modal.open)close();
+    deskBookmark=mark;renderNav();
+    $('#chapters [data-act="bookmarkBack"]')?.focus({preventScroll:true});
+    toast('案签已夹在「'+mark.label+'」。点「回签」即可回来。');
+  }
+  function bookmarkMenu() {
+    if(!deskBookmark || deskBookmark.document!==doc)return;
+    const mark=deskBookmark;
+    dialog('本卷案签','<div class="r44PinSheet"><i aria-hidden="true">签</i><div><small>案签所在</small><h3>'+E(mark.label)+'</h3>'+
+      '<p>只记编辑位置，不保存稿件。另开或重开案卷后自动取下。</p></div></div>'+
+      '<div class="actions">'+btn('close','取消','','inkBtn')+btn('bookmarkClear','取下案签','','inkBtn')+
+      btn('bookmarkHere','改夹在当前页','ribbon','inkBtn')+btn('bookmarkBack','回到案签','back','vermilion')+'</div>','r44PinDialog');
+  }
+  function clearBookmark() {
+    close();deskBookmark=null;renderNav();
+    $('#chapters [data-act="bookmarkHere"]')?.focus({preventScroll:true});
+    toast('已取下案签，案卷未改。');
+  }
+  function returnBookmark() {
+    const mark=deskBookmark;
+    if(!mark || mark.document!==doc)return;
+    let row=0, bucket=0, tab=-1;
+    if(mark.field) tab=fields.groups(sc(),0,'',0).findIndex(([,items])=>items.some(([p])=>p===mark.field));
+    else {
+      bucket=fields.buckets(sc(),mark.m).findIndex(item=>item[0]===mark.path);
+      row=bookmarkRow(val(mark.path),mark);
+      if(bucket>=0 && row>=0) {
+        const groupsHere=fields.groups(sc(),mark.m,mark.path+'.'+row,bucket);
+        tab=Math.max(0,groupsHere.findIndex(([title])=>title===mark.tabName));
+      }
+    }
+    if(tab<0)return toast('案签所指的篇目或条目已不存在，或编号已不唯一。未跳转，可改夹在当前页。','warn');
+    if(m!==mark.m)positions.set(m,captureView());
+    close();shut();clearDesk();
+    folioEntryReturn=null;
+    if(mark.field)folioHome=true;
+    else folioPerson='detail';
+    setPosition(mark.m,row,tab,bucket);
+    query=mark.view.query||'';
+    render(mark.view);
+    const field=mark.field && $('#work .r10Text'), panel=deskScrollBox();
+    (field || editPoint()).focus({preventScroll:true});
+    // 长稿先按真实内容撑开，再还原书签处的滚动位置。
+    requestAnimationFrame(()=>{
+      if(doc===mark.document && !modal.open && panel && deskScrollBox()===panel) panel.scrollTop=mark.view.scroll||0;
+    });
+    toast('已回到案签 · '+mark.label);
+  }
   function renderNav() {
     const text=writingSpec()?.[0];
     const prior=$('.r10NavScroll');if(prior&&!navTucked)navScrollTop=prior.scrollTop;
@@ -912,7 +1000,11 @@
           'aria-controls="'+id+'" aria-expanded="'+(!folded)+'"')+'</h2>'+
         '<div id="'+id+'"'+(folded?' hidden':'')+'>'+content+'</div></section>';
     };
-    const nav=(act,label,ic,on)=>btn(act,'<span>'+E(label)+'</span>',ic,'r10NavRow'+(on?' chosen':''),on?'aria-current="page"':'');
+    const mark=deskBookmark?.document===doc?deskBookmark:null;
+    const markAct=mark ? (mark.field?'writePage:'+writePages.findIndex(([key])=>key===mark.field):'ch:'+mark.m) : '';
+    const nav=(act,label,ic,on)=>btn(act,'<span>'+E(label)+'</span>'+
+      (act===markAct?'<i class="r44RibbonMark" aria-hidden="true" title="'+E('案签：'+mark.label)+'">签</i>':''),
+      ic,'r10NavRow'+(on?' chosen':''),on?'aria-current="page"':'');
     const include=(indices)=>indices.map(i=>nav('ch:'+i,dict[i][0],dict[i][2],m===i)).join('');
     $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>本卷目录</strong>'+
       btn('navToggle','','side','r10NavFold','aria-controls="chapters" aria-expanded="true" aria-label="收起卷目" title="收起卷目"')+'</div>'+
@@ -921,7 +1013,9 @@
         nav('folioEdit:0','卷首资料','book',m===0&&!text))+
       navGroup('records','设定与档案','book',include([1,2,3,4]))+
       navGroup('simulation','推演与记录','cal',include([5,6,7,8]))+'</div>'+
-      '<div class="r10NavFooter">'+btn('map','编辑舆图','map','r10NavRow')+btn('tools','更多工具','menu','r10NavRow')+'</div>';
+      '<div class="r10NavFooter">'+btn('map','编辑舆图','map','r10NavRow')+
+      '<div class="r44NavFootRow">'+btn('tools','更多工具','menu','r10NavRow')+
+      '<div class="r44PinRail" aria-label="本卷案签">'+bookmarkActions()+'</div></div></div>';
     if(!navTucked) $('.r10NavScroll').scrollTop=navScrollTop;
   }
   // 六幅画只属于天启卷中的六个原始角色，其他同名条目用字章。
@@ -4644,6 +4738,13 @@
       return;
     }
     if(cmd==='expandManuscript') return expandManuscript();
+    if(['bookmarkHere','bookmarkBack','bookmarkMenu','bookmarkClear'].includes(cmd)){
+      if (atlasStudio?.active() || modal.open && !modal.classList.contains('r44PinDialog')) return;
+      if(cmd==='bookmarkHere')return rememberHere();
+      if(cmd==='bookmarkBack')return returnBookmark();
+      if(cmd==='bookmarkMenu')return bookmarkMenu();
+      return clearBookmark();
+    }
     if(cmd==='starterFromManuscript') return starterFromManuscript();
     if(cmd==='eventCounsel') {
       if(!modal.open&&eventDeskActive()&&window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify)

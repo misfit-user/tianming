@@ -2081,3 +2081,52 @@
 @media(forced-colors:active){
   #sheet[data-tm-layout=desktop] #chapters .r43DocketSlip button:focus-visible{outline-color:Highlight}
 }
+
+/* 卷目脚边的纸签：与「更多工具」同排，正文及舆图的尺寸不变。 */
+#sheet[data-tm-layout=desktop] #chapters .r44NavFootRow {
+  display:grid;grid-template-columns:minmax(0,.98fr) minmax(0,1.02fr);align-items:center;gap:4px;margin-inline:12px;
+}
+#sheet[data-tm-layout=desktop] #chapters .r44NavFootRow>.r10NavRow {
+  width:100%;margin:1px 0;padding-inline:4px 1px;column-gap:5px;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop] #chapters .r44NavFootRow>.r10NavRow svg {width:15px;height:15px;flex:none;}
+#sheet[data-tm-layout=desktop] #chapters .r44PinRail {
+  display:flex;justify-content:flex-end;align-items:center;gap:2px;min-width:0;
+}
+#sheet[data-tm-layout=desktop] #chapters .r44PinRail button {
+  min-height:29px;white-space:nowrap;border:1px solid #9b755675;border-radius:2px;color:#e4c4a1;
+}
+#sheet[data-tm-layout=desktop] #chapters .r44Pin {
+  display:flex;gap:4px;align-items:center;justify-content:center;padding-inline:4px;background:#62403237;
+}
+#sheet[data-tm-layout=desktop] #chapters .r44Pin.marked {
+  border-color:#b58560;color:#f9d8b7;background:#713b2f9c;
+}
+#sheet[data-tm-layout=desktop] #chapters .r44Pin:hover {background:#754936;}
+#sheet[data-tm-layout=desktop] #chapters .r44Pin svg {width:13px;height:14px;flex:none;}
+#sheet[data-tm-layout=desktop] #chapters .r44PinRail button.mini {
+  width:21px;min-width:21px;padding:0;
+}
+#sheet[data-tm-layout=desktop] #chapters .r44PinRail button.mini svg {width:12px;height:12px;}
+#sheet[data-tm-layout=desktop] #modal.r44PinDialog .r44PinSheet {
+  display:grid;grid-template-columns:29px minmax(0,1fr);gap:13px;padding:13px 15px;margin-bottom:13px;
+  border:1px solid #c3a581;background:var(--r17-texture),#eee1cc;color:#503426;
+}
+#sheet[data-tm-layout=desktop] #modal.r44PinDialog .r44PinSheet i {
+  display:grid;place-items:center;height:31px;color:#893e2e;border:1px solid currentColor;
+  outline:1px solid #9b3d3155;outline-offset:-3px;font:700 17px/1 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #modal.r44PinDialog .r44PinSheet h3 {
+  margin:4px 0;color:#492e20;font:700 20px/1.35 var(--ed-serif);overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal.r44PinDialog .r44PinSheet :is(p,small) {
+  margin:0;color:#694b39;font:510 12px/1.6 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #chapters .r44RibbonMark {
+  margin-inline-start:auto;display:grid;place-items:center;flex:0 0 18px;width:18px;height:20px;
+  color:#f0c69b;background:#6d392dc9;border:1px solid #b47a56;
+  border-radius:1px;font:680 10px/1 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #chapters .r10NavRow.chosen .r44RibbonMark {
+  color:#ffe1b9;background:#743c2c;
+}

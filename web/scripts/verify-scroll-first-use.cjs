@@ -692,6 +692,101 @@ async function testDocketSlip(browser) {
     console.log('PASS 案卷题签严格认来源；另开官方底稿可取消，国师未发委托不丢不串；确认后读取全卷，既有存卷未改');
   } finally {await context.close();}
 }
+async function testDeskBookmark(browser) {
+  const context=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:1060,height:650},serviceWorkers:'block'});
+  await context.route('**/*',routeAsset);
+  const page=await context.newPage();page.setDefaultTimeout(14000);
+  page.on('pageerror',e=>faults.push(e.message));
+  const q=sel=>page.locator('#tm-scroll-editor #sheet').locator(sel);
+  const act=(act,parent='#chapters')=>q(parent+' [data-act="'+act+'"]');
+  const edit=()=>q('#work textarea.r10Text'), manuscript=()=>q('#work .r10Writer');
+  const find=name=>q('#rows button.row').filter({hasText:name});
+  const key=cmd=>page.keyboard.press(cmd);
+  const shot=async name=>{
+    if(output)await page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
+  };
+  const counts=()=>page.evaluate(()=>{
+    const {state}=TM_SCENARIO_EDITOR_RESET_APP;
+    return [state.scenario.id,state.scenario.opening,state.undoStack.length,state.redoStack.length,state.currentProjectId];
+  });
+  const fixture=()=>page.evaluate(()=>{
+    const app=TM_SCENARIO_EDITOR_RESET_APP, book=app.buildStarterScenario('blank');
+    book.name='本机案签验收';book.id='bookmark-fixture';book.overview='这是一份仅供验收的虚构草稿。';
+    book.characters=[{id:'front',name:'可删前条',officialTitle:'司籍'},{id:'same-a',name:'陆衡',officialTitle:'司仓'},
+      {id:'same-b',name:'陆衡',officialTitle:'校尉'}];
+    book.factions=[];book.events=[{id:'e-stick',name:'试签事件',description:'夜读簿籍。'}];
+    book.playerInfo={};
+    app.openScrollDocument(book,{kind:'new',label:book.name});
+  });
+  const recordKey=async()=> (await q('#work #pathLabel').getAttribute('data-source'))?.match(/^characters\.\d+/)?.[0];
+  async function removeCurrent(){
+    await act('recordMenu','#work').first().click();
+    await act('remove','#modal').click();
+    await act('removeConfirm','#modal').click();
+    await q('#modal[open]').waitFor({state:'hidden'});
+  }
+  try {
+    await page.goto(url,{timeout:70000});
+    await act('new:desk','#bar').waitFor({timeout:60000});
+    await page.evaluate(()=>document.fonts.ready);
+    await act('writePage:2').click();
+    const original=await edit().inputValue(), long=original+'\n\n'+'次晨开仓核粮，书吏循旧簿一一指陈。'.repeat(270);
+    await edit().fill(long);
+    await act('manuscriptCounsel','#work').click();await act('stageHandoff','#modal').click();
+    await page.waitForFunction(()=>!!TM_AuthoringAgentUI._ui._deskBrief);
+    const req=page.locator('#tm-aa-req'), brief=await req.inputValue();
+    await manuscript().evaluate(el=>{el.scrollTop=430});
+    const y=await manuscript().evaluate(el=>el.scrollTop);
+    assert(y>=400);
+    const saved=await counts();assert.equal(saved[1],long);
+    await act('bookmarkHere').focus();await key('Enter');
+    assert.equal(await act('bookmarkBack').getAttribute('aria-label'),'回到案签：开场叙事');
+    assert.equal(await act('writePage:2').locator('.r44RibbonMark').count(),1);
+    assert.deepEqual(await counts(),saved,'夹签不改剧本、不创建修订');
+    assert.equal(await req.inputValue(),brief);
+    await act('ch:1').click();
+    await find('袁崇焕').first().click();
+    assert.equal(await req.inputValue(),brief);
+    await shot('13-查档仍有回签入口');
+    await act('bookmarkBack').click();
+    await page.waitForFunction(y=>document.querySelector('#tm-scroll-editor')?.shadowRoot?.querySelector('#work .r10Writer')?.scrollTop===y,y);
+    assert.equal(await edit().getAttribute('data-path'),'opening');assert.equal(await edit().inputValue(),long);
+    assert.equal(await req.inputValue(),brief);assert.deepEqual(await counts(),saved);
+    assert.equal(await page.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief?.binding.path),'opening');
+    assert(!(await page.evaluate(()=>!!TM_AuthoringAgentUI._ui.running)));
+    await act('bookmarkMenu').click();
+    assert.match(await q('#modal h3').textContent(),/开场叙事/);
+    await shot('14-案签管理');
+    await key('Escape');
+
+    // 同名档案从不按姓名猜。真删前一条会挪动序号，回签仍找同一稳定编号。
+    await fixture();await act('bookmarkHere').waitFor();
+    assert.equal(await act('bookmarkBack').count(),0,'换卷不能带走前卷的案签');
+    await act('ch:1').click();await find('陆衡').last().click();
+    assert.equal(await recordKey(),'characters.2');
+    await act('bookmarkHere').click();
+    await find('可删前条').click();await removeCurrent();
+    await act('bookmarkBack').click();
+    assert.equal(await recordKey(),'characters.1');
+    await page.evaluate(()=>{ if(TM_SCENARIO_EDITOR_RESET_APP.state.scenario.characters[1].id!=='same-b')throw Error('错绑同名人'); });
+    await removeCurrent();
+    assert.equal(await recordKey(),'characters.0');
+    await act('bookmarkBack').click();
+    assert.equal(await recordKey(),'characters.0');
+    assert.match(await q('#toast').textContent(),/未跳转/);
+    await act('undo','#bar').click();await act('bookmarkBack').click();
+    assert.equal(await recordKey(),'characters.1');
+    await act('ch:7').click();await find('试签事件').click();
+    await act('bookmarkMenu').click();await act('bookmarkHere','#modal').click();
+    assert.match(await act('bookmarkBack').getAttribute('aria-label'),/试签事件/);
+    await act('writePage:0').click();await act('bookmarkBack').click();
+    assert.match(await q('#work .evHero h2').textContent(),/试签事件/);
+    await act('bookmarkMenu').click();await act('bookmarkClear','#modal').click();
+    assert.equal(await act('bookmarkBack').count(),0);
+    assert(await act('bookmarkHere').evaluate(el=>el===el.getRootNode().activeElement));
+    console.log('PASS 本卷案签：跨篇查档后复位、未发国师不丢、编号移位不跳同名、删除不误定位、撤销恢复、改夹事件和清除');
+  } finally {await context.close();}
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});
   try{
@@ -699,6 +794,7 @@ async function testDocketSlip(browser) {
     await testFolio(browser);
     await testExpandedManuscript(browser);
     await testDocketSlip(browser);
+    await testDeskBookmark(browser);
     assert.deepEqual(faults,[]);
     console.log('PASS 无脚本错误、无模型请求。已有未跟踪的字体路径：', [...oldFonts]);
   }finally{await browser.close();}

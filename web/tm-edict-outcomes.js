@@ -131,6 +131,25 @@
       reportedStatus:t.status,assignee:'',feedback:TRANSIT_NOTE,progressPercent:0,nextStep:'',
       note:TRANSIT_NOTE,clauses:[],effects:[],coverage:'reported'});
   }
+  function recordExamPlaces(G,t,p,summary,ctx) {
+    var gate=TM.Referee&&TM.Referee.Turn,k=root.P&&root.P.keju;
+    if(!gate?.isTrial(ctx)||!t||!p||!k||p.turn!==G.turn||p.id!==t.id||t.turn!==G.turn||t.lastSubmittedTurn!==G.turn||
+       t.status!=='pending'||t.progressPercent!==0||list(t.outcomes).length||
+       p.before===p.after||k.quotaPerExam!==p.after||k._lastQuotaRuling!==G.turn)return null;
+    var live=gate.current(ctx),tracks=list(G._edictTracker).filter(function(x){return x&&x.id===t.id;}),
+      original=list(G.edicts).filter(function(x){return x&&x.id===t.id;}),ink=list(G.qijuHistory).filter(function(x){return x&&x._edictRef===t.id;});
+    var e=original[0],s=e&&e._examPlacesOrigin;
+    if(live.g!==G||!live.ruler||live.actor!==p.actor||live.faction!==p.side||tracks.length!==1||tracks[0]!==t||
+       original.length!==1||!s||s.ref!==p.id||s.actor!==p.actor||s.side!==p.side||s.from!==p.before||s.to!==p.after||
+       e.status!=='promulgated'||e.turn!==p.turn||e.text!==t.content||JSON.stringify(e)!==p.original||ink.length!==1||JSON.stringify(ink[0])!==p.ink||
+       summary!=='每科取士名额 '+p.before+' → '+p.after+'，尚未开科。')return null;
+    t.status='completed';t.progressPercent=100;t.feedback=summary;
+    record(G,t,{turn:p.turn,edictId:p.id,category:'诏书',status:'completed',reportedStatus:'completed',assignee:'',
+      content:t.content,feedback:summary,progressPercent:100,coverage:'reported',source:'exam-places-ledger',
+      issuer:p.actor,side:p.side,effects:[{ref:p.id+':exam-places',status:'applied',label:'每科取士名额',
+        scope:'next-exam-quota',before:p.before,after:p.after}]});
+    return t.outcomes[0];
+  }
   function record(G,t,entry) {
     if(!Array.isArray(t.outcomes))t.outcomes=[];
     var i=t.outcomes.findIndex(function(r){return r.turn===entry.turn;});
@@ -298,5 +317,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
 })(typeof window!=='undefined'?window:globalThis);

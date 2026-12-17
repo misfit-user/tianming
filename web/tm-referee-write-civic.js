@@ -226,7 +226,7 @@
     var p=quotaPerson(g);
     return p&&{actor:p.actor,side:p.side,ref:e.id,from:from,to:to};
   }
-  function quotaView(g,id){
+  function quotaView(g,id,central){
     if (!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)||!/^edict-\d+-\d+-[1-9]\d*$/.test(id))
       return fail('须备颁行原诏、起居注和送达册');
     var rows=g.edicts.filter(function(x){return x.id===id;}),e=rows[0];
@@ -248,9 +248,11 @@
           'lastSubmittedTurn','_crossFactionChecked','_deliveryChecked','_deliveryStatus'])||
         t[0].id!==id||t[0].content!==e.text||t[0].category!=='诏书'||t[0].turn!==g.turn||t[0].status!=='pending'||
         t[0].assignee!==''||t[0].feedback!==''||t[0].progressPercent!==0||t[0].lastSubmittedTurn!==g.turn||
-        t[0]._crossFactionChecked!==true||t[0]._deliveryChecked!==true||t[0]._deliveryStatus!=='local')
+        !(t[0]._crossFactionChecked===true&&t[0]._deliveryChecked===true&&t[0]._deliveryStatus==='local'||
+          central&&['_crossFactionChecked','_deliveryChecked','_deliveryStatus'].every(function(k){return !Object.prototype.hasOwnProperty.call(t[0],k);}))||
+        (central&&Array.isArray(g.letters)&&g.letters.some(function(l){return l&&l._edictId===id;})))
       return fail('起居注、送达册与原文不符或已有处置');
-    return {before:p.from,p:p,proof:[e,q,t,global.P.keju._quotaBaseline,global.P.keju._lastQuotaRuling],
+    return {before:p.from,p:p,e:e,q:q[0],t:t[0],proof:[e,q,t,global.P.keju._quotaBaseline,global.P.keju._lastQuotaRuling],
       text:'本方〔'+p.side+'〕取士原额 '+p.from+'，本轮颁行〔'+id+'〕'+e.text+' 尚未开科'};
   }
   register('examPlaces','keju_quota_change',
@@ -259,14 +261,63 @@
       if (v.p.side!==row.side) return fail('只能按本方原诏执行');
       return {after:v.p.to,dir:v.p.to>v.before?1:-1,text:'每科名额 '+v.before+' → '+v.p.to+'，未开科'};
     },function(g,v,t,row){
-      var api=TM.Endturn.AI.apply,k=global.P.keju,next=JSON.parse(json(k));
-      next.quotaPerExam=t.after;next._lastQuotaRuling=g.turn;
-      function guard(){return json([g.edicts,g.qijuHistory,g._edictTracker,g._turnReport,g.guoku,g._kejuPendingAssignment]);}
-      var prior=guard();
-      api.landExamPlaces({keju_quota_change:{value:t.after,reason:row.reason}},true);
-      return global.P.keju===k&&json(k)===json(next)&&prior===guard()||'原诏、名额或旁账与应落结果不同';
+      return applyQuota(g,t.after,row.reason);
     });
+  function applyQuota(g,after,reason){
+    var api=TM.Endturn.AI.apply,k=global.P.keju,next=JSON.parse(json(k));
+    next.quotaPerExam=after;next._lastQuotaRuling=g.turn;
+    function guard(){return json([g.edicts,g.qijuHistory,g._edictTracker,g._turnReport,g.guoku,g.letters,g._kejuPendingAssignment]);}
+    var prior=guard();
+    api.landExamPlaces({keju_quota_change:{value:after,reason:reason}},true);
+    return global.P.keju===k&&json(k)===json(next)&&prior===guard()||'原诏、名额或旁账与应落结果不同';
+  }
   R.Civic.examPlaces.origin=quotaOrigin;
+
+  // 推3 本期真人原令直接改中枢制度册。原诏明确只有数额，无须假称地方或承办人收到信。
+  function trialQuotaView(g,id){
+    if (typeof TM.AIChange?.WriteGuards?.runAtomicMutation!=='function'||typeof TM.Endturn?.AI?.apply?.landExamPlaces!=='function'||
+        typeof TM.EdictOutcomes?.recordExamPlaces!=='function')return fail('本位原制度写主未装上');
+    var v=quotaView(g,id,true);
+    return v.error?v:{id:id,proof:json(v.proof),text:v.text};
+  }
+  function trialQuotaFact(p){
+    return '每科取士名额 '+p.before+' → '+p.after+'，尚未开科。';
+  }
+  function quotaReceiptRetained(g,p){
+    var k=global.P&&global.P.keju,who=quotaPerson(g);
+    if (!p||!who||who.actor!==p.actor||who.side!==p.side||!k||k.quotaPerExam!==p.after||k._lastQuotaRuling!==p.turn||
+        (g.turn!==p.turn&&g.turn!==p.turn+1)||!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)) return false;
+    function one(list,key){var all=list.filter(function(v){return v[key]===p.id;});return all.length===1?all[0]:null;}
+    var t=one(g._edictTracker,'id'),e=one(g.edicts,'id'),q=one(g.qijuHistory,'_edictRef');
+    if (!t||!e||!q||(g._savedKeju&&(g._savedKeju.quotaPerExam!==p.after||g._savedKeju._lastQuotaRuling!==p.turn))||json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
+        t.category!=='诏书'||t.turn!==p.turn||t.lastSubmittedTurn!==p.turn||t.content!==e.text) return false;
+    var r=t.outcomes&&t.outcomes[0],fx=r&&r.effects&&r.effects[0];
+    return !!r&&!!fx&&t.assignee===''&&t.feedback===trialQuotaFact(p)&&Array.isArray(t.outcomes)&&t.outcomes.length===1&&
+      r.turn===p.turn&&r.edictId===p.id&&r.source==='exam-places-ledger'&&r.coverage==='reported'&&r.status==='completed'&&
+      r.content===e.text&&r.progressPercent===100&&r.feedback===trialQuotaFact(p)&&r.issuer===p.actor&&r.side===p.side&&
+      Array.isArray(r.effects)&&r.effects.length===1&&fx.ref===p.id+':exam-places'&&fx.status==='applied'&&fx.scope==='next-exam-quota'&&
+      fx.before===p.before&&fx.after===p.after;
+  }
+  R.Civic.examPlaces.trialView=trialQuotaView;
+  R.Civic.examPlaces.trialFact=trialQuotaFact;
+  R.Civic.examPlaces.trialRetained=quotaReceiptRetained;
+  R.Civic.examPlaces.trialApply=function(ctx,id,proof){
+    var live=R.Turn.current(ctx),g=live.g,guards=TM.AIChange&&TM.AIChange.WriteGuards;
+    if (!live.ruler||!guards||typeof guards.runAtomicMutation!=='function'||typeof TM.EdictOutcomes?.recordExamPlaces!=='function')
+      return {ok:false,reason:'本位原制度写主未具备'};
+    return guards.runAtomicMutation(function(){
+      var v=quotaView(g,id,true);
+      if (v.error||json(v.proof)!==proof) return {ok:false,reason:v.error||'取士原据或原值已变'};
+      var p={id:id,actor:v.p.actor,side:v.p.side,turn:g.turn,before:v.p.from,after:v.p.to,original:json(v.e),ink:json(v.q)};
+      var other=json(g._edictTracker.filter(function(x){return x!==v.t;}));
+      var changed=applyQuota(g,p.after,'依同号原颁行诏');
+      if (changed!==true) return {ok:false,reason:changed};
+      if (!TM.EdictOutcomes.recordExamPlaces(g,v.t,p,trialQuotaFact(p),ctx)||
+          json(g._edictTracker.filter(function(x){return x!==v.t;}))!==other||!quotaReceiptRetained(g,p))
+        return {ok:false,reason:'取士原回执不能与制度现额互证'};
+      return {ok:true,proof:p};
+    });
+  };
 
   // “势”只收方向、轻重和缘由，不收路径、目标值、朝代阶段或整本制度。方向和轻重是裁判的判断。
   var trendOptions={direction:{type:'string',enum:['升','降']},degree:{type:'string',enum:W.DEGREES}};

@@ -256,7 +256,8 @@
     ctx.input._aiInferRan = true;
     const ordered = new Map(selected.ordered.map(row=>[row.id,row.actionId]));
     const storyRows = summary.rows.filter(row=>ordered.get(row.receipt)===row.actionId);
-    if(storyRows.length!==ordered.size)
+    const examStoryRows = summary.examSettlements.filter(row=>ordered.get(row.receipt)===row.actionId);
+    if(storyRows.length+examStoryRows.length!==ordered.size)
       throw message('REFEREE_STORY_UNVERIFIED','史官编次未能重新对照逐条执行回执');
     // Preserve the existing once-per-round mechanical settlement without the
     // legacy SC1 payload (including class changes and missing alert responses).
@@ -273,7 +274,7 @@
         throw message('REFEREE_SOURCE_CHANGED','撞案原决定与开工时的保管凭据不符');
       unresolvedOriginals.set(id,proof);
     }
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,reviewSchedules:summary.reviewSchedules,courtExpiry,courtRegistered,dayPass,
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,courtExpiry,courtRegistered,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
@@ -315,11 +316,14 @@
       throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
     if(!a.reviewSchedules.every(x=>TM.Timeline.caseReviewWriteRetained(ref.g,x,a.dayPass[2])))
       throw message('REFEREE_RESULT_INVALID','结算后不能重新对照原公开弹章的复核期限，本回合不提交');
+    if(!a.examSettlements.every(x=>R.Civic.examPlaces.trialRetained(ref.g,x.proof)))
+      throw message('REFEREE_RESULT_INVALID','封盘前取士名额与原诏回执不一致');
     if(a.courtExpiry.length&&!R.CourtStall.expiryRetained(ref.g,a.courtExpiry))
       throw message('REFEREE_RESULT_INVALID','原公开常朝决议的期限状态在封盘前发生不明变化');
     if(a.courtRegistered.length&&!R.CourtStall.registrationRetained(ref.g,a.courtRegistered))
       throw message('REFEREE_RESULT_INVALID','常朝准奏的新登记未能核对原正册与原命令凭据');
     ref.verifiedStoryRows=a.storyRows;
+    ref.verifiedExamStoryRows=a.examStoryRows;
     ref.verifiedPublicFailures=a.publicFailures;
   }
   function receiptMatches(g,x) {
@@ -342,8 +346,9 @@
       disk?.state==='committed'&&disk.transactionId===txn.transactionId&&sameSeat(s);
   }
   function confirmedReceiptCount(s){
-    const rows=s.verifiedStoryRows;
-    return confirmedView(s)&&rows&&rows.every(x=>receiptMatches(s.g,x))?rows.length:null;
+    const rows=s.verifiedStoryRows,exam=s.verifiedExamStoryRows;
+    return confirmedView(s)&&rows&&exam&&rows.every(x=>receiptMatches(s.g,x))&&
+      exam.every(x=>R.Civic.examPlaces.trialRetained(s.g,x.proof))?rows.length+exam.length:null;
   }
   function confirmedPublicFailure(s){
     const rows=s.verifiedPublicFailures;

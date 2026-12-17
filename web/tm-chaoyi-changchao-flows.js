@@ -280,13 +280,20 @@ function _cc3_persistCourtRecord() {
     _secret: false,
     _v3: true
   };
-  // 给本轮公开、单项、原文未截断的准奏留一个可供后续核查的原案号。
+  // 给本轮唯一公开准奏留后续核查号。普通路径仍须单项；隔离预演可核完多项中唯一的真批准。
   // 此处取玩家原动作，不把模型填的采纳字样当凭据；不补旧案。
-  if (!isPostTurn && !record.dismissed && decisionsFull.length === 1 && adopted.length === 1) {
-    const d = state.decisions[0], item = d.item || {};
+  const completedAgenda = state.currentIdx === AGENDA.length;
+  let approvedIndex = decisionsFull.length === 1 ? 0 : -1;
+  if (!isPostTurn && adopted.length === 1 && approvedIndex < 0 && completedAgenda &&
+      state.decisions.length === AGENDA.length && typeof TM !== 'undefined') {
+    try { approvedIndex = TM.Referee?.CourtStall?.soleCompletedApproval?.(GM, state.decisions) ?? -1; }
+    catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-mixed-approval'); }
+  }
+  if (!isPostTurn && !record.dismissed && approvedIndex >= 0 && adopted.length === 1) {
+    const d = state.decisions[approvedIndex], item = d.item || {};
     const body = item.detail || item.content;
     let fullApproval = false;
-    if (state.currentIdx === AGENDA.length && typeof TM !== 'undefined') {
+    if (completedAgenda && typeof TM !== 'undefined') {
       try { fullApproval = TM.Referee?.CourtStall?.preserveApprovedText?.(GM, d, body) === true; }
       catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-full-approved-text'); }
     }
@@ -298,14 +305,14 @@ function _cc3_persistCourtRecord() {
       // 普通常朝仍按原来的记录宽度；隔离原准奏只有与真实承旨记录逐字互证时才保完整原文。
       if (fullApproval) adopted[0].content = item.title + '：' + body;
       record.id = 'cc3_' + turn + '_' + Date.now();
-      decisionsFull[0].source_court_id = record.id;
-      decisionsFull[0].approved = true;
+      decisionsFull[approvedIndex].source_court_id = record.id;
+      decisionsFull[approvedIndex].approved = true;
     }
   }
   GM._courtRecords.push(record);
   if (GM._courtRecords.length > 8) GM._courtRecords.shift();
-  if (record.id && state.currentIdx === AGENDA.length && typeof TM !== 'undefined') {
-    try { TM.Referee?.CourtStall?.noteClosedApproval?.(GM, record, state.decisions[0]); }
+  if (record.id && completedAgenda && typeof TM !== 'undefined') {
+    try { TM.Referee?.CourtStall?.noteClosedApproval?.(GM, record, state.decisions[approvedIndex]); }
     catch (e) { TM.errors?.captureSilent?.(e,'cc3·referee-court-close'); }
   }
   // 计入 _lastChangchaoDecisions（含 extra·让 endturn 读到玩家改批/口诏）

@@ -27,7 +27,7 @@ function court(w){
   if(close)c._cc3_close();
   return w.game._courtRecords?.at(-1);
  }
- return {approve,prepare,state};
+ return {approve,prepare,state,agenda};
 }
 function judgment(w,pendingTurn,source,restrictedText=''){
  let reads=0,serial=0,actions;
@@ -237,6 +237,80 @@ async function officialLong(kind='good'){
  assert.equal(count(),1);assert.equal(w.online(),0);
  console.log('PASS original late-Tang court item of '+item.detail.length+' characters: exact native approval, original two slots, status-only follow-up and expiry');
 }
+async function multiCourt(mode='good'){
+ const w=await enter({partial:'court-multi-official'}),{game,B,db,c,R}=w,native=court(w);
+ const approved=realAgenda(w);
+ const skip={title:mode==='same-title'?approved.title:secret,detail:'同殿另一项',dept:'户部',presenter:'甲代表',controversial:1,private:true};
+ const rejected={...skip,title:mode==='two-same'?approved.title:'另议漕册',detail:'此项尚须核卷',
+  presenter:mode==='two-different'?'联络人':skip.presenter,private:false};
+ const held={...rejected,title:'候原卷再议'};
+ if(mode==='normal')R.Rehearsal.retire();
+ c.P.conf.courtResolutionMaxAge=2;
+ native.prepare();
+ native.state.attendees.push('联络人');
+ native.agenda.splice(0,native.agenda.length,skip,approved,rejected,held);
+ if(mode==='private-only')approved.private=true;
+ await c.onAnnounceChoice('skip');
+ await c.doAction('approve');
+ if(mode!=='incomplete'){
+  await c.doAction(['two-different','two-same'].includes(mode)?'approve':'reject');
+  await c.onAnnounceChoice('hold');
+  assert.equal(native.state.currentIdx,native.agenda.length);
+ }
+ c._cc3_close();
+ const record=game._courtRecords.at(-1);
+ assert.deepEqual(Array.from(record.decisions,x=>x.action),mode==='incomplete'?['skip','approve']:
+   ['skip','approve',['two-different','two-same'].includes(mode)?'approve':'reject','hold']);
+ if(mode==='normal'){assert.equal(record.id,undefined,'ordinary mixed court has exactly the old record shape');return;}
+ if(!['good','altered','aborted'].includes(mode)){
+  assert.equal(record.id,undefined,'no unique completed public approval matching this court');
+  judgment(w,0,'',approved.detail);
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  assert.equal(rows(game).length,0,mode);
+  for(const slot of ['autosave','slot_0'])assert.equal(rows((await db.api.load(slot)).gameState.GM).length,0);
+  return;
+ }
+ assert.match(record.id,/^cc3_1_\d+$/,'the actual whole mixed meeting seals only its one genuine approval');
+ assert.deepEqual(Array.from(record.decisions,x=>x.approved===true),[false,true,false,false]);
+ assert.equal(record.decisions[1].source_court_id,record.id);
+ assert.equal(record.adopted[0].content,approved.title+'：'+approved.detail);
+ const count=judgment(w,mode==='altered'?0:2,record.id,approved.detail);
+ if(mode==='altered'){
+  record.decisions[0].action='approve';
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  assert.equal(rows(game).length,0,'tampering with the other decision to create ambiguity cannot reuse the one seal');
+ }else{
+  const verify=(state,n)=>{
+   assert.equal(state.turn,n);assert.equal(c.TM.SimTime.now(state),30*(n-1));
+   assert.equal(rows(state).length,1);
+   assert.equal(rows(state)[0].sourceCourtId,record.id);
+   assert.equal(rows(state)[0].topic,approved.title);
+   assert.equal(rows(state)[0].decision,approved.detail);
+   assert.equal(rows(state)[0].status,n===4?'lapsed':'pending');
+   assert.doesNotMatch(JSON.stringify(state.shijiHistory),new RegExp(approved.title+'|'+secret));
+  };
+  if(mode==='aborted'){
+   const ledger=[...w.worldBooks.backings.values()][0];ledger.options.holdWrites=true;
+   const waiting=()=>ledger.transactions.find(x=>x.mode==='readwrite'&&!x.aborted&&!x.finished);
+   const pending=B.run(B.request().ticket);
+   await tick();assert(waiting());waiting().complete();await tick();assert(waiting());
+   verify(game,2);waiting().abort();await tick();
+   assert.equal((await pending).state,'rolled-back',w.errors.join('\n'));
+   assert.equal(game.turn,1);assert.equal(rows(game).length,0);
+   assert.equal(game._courtRecords[0].id,record.id,'the genuine approved agenda survives withdrawal of the speculative round');
+   for(const slot of ['autosave','slot_0'])assert.equal(await db.api.load(slot),null);
+  }else{
+   for(const n of [2,3,4]){
+    assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+    verify(game,n);
+    for(const slot of ['autosave','slot_0'])verify((await db.api.load(slot)).gameState.GM,n);
+    assert(R.CourtStall.view('cr_1_0').error,'generic writing is not opened for a mixed court');
+   }
+   assert.equal(count(),1);
+  }
+ }
+ assert.equal(w.online(),0);
+}
 if(require.main===module)(async()=>{
  await positive();
  await positive({linked:true});
@@ -247,4 +321,6 @@ if(require.main===module)(async()=>{
  console.log('PASS original approve and complete close register once; next-turn docket reads only the pending status');
  for(const kind of ['good','wrong','renamed','missing','normal'])await officialLong(kind);
  console.log('PASS canonical write abort, incomplete/private meetings, fabricated or changed sources and duplicates do not publish a new entry');
+ for(const mode of ['good','same-title','two-same','two-different','private-only','incomplete','altered','aborted','normal'])await multiCourt(mode);
+ console.log('PASS complete mixed court follows the sole genuine visible approval; ordinary rounds, ambiguous, private, rejected and retained decisions are unchanged');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

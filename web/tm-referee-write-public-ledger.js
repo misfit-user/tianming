@@ -21,7 +21,8 @@
       }).length===1;
   }
 
-  function sourceCourt(G,e,book=G._courtResolutions){
+  const isOtherDecision=d=>['skip','reject','hold'].includes(d?.action);
+  function sourceCourt(G,e,book=G._courtResolutions,mixed=false){
     if (G._savedCourtRecords!=null||!Array.isArray(G._courtRecords)||!G._courtRecords.every(obj)||e.forum!=='常朝'||
         !text(e.sourceCourtId,64)||!new RegExp('^cc3_'+e.turn+'_[0-9]+$').test(e.sourceCourtId)||
         book.some(function(x){return x!==e&&x.sourceCourtId===e.sourceCourtId;})) return null;
@@ -29,14 +30,23 @@
     if (list.length!==1||!only(r,['id','turn','targetTurn','phase','topic','mode','participants','stances','adopted',
         'decisions','transcript','dismissed','_secret','_v3'])||r.turn!==e.turn||r.targetTurn!==e.turn||r.phase!=='in-turn'||
         r.mode!=='changchao'||r._secret!==false||r.dismissed!==false||r._v3!==true||
-        !Array.isArray(r.adopted)||r.adopted.length!==1||!Array.isArray(r.decisions)||r.decisions.length!==1) return null;
-    var d=r.decisions[0],a=r.adopted[0];
+        !Array.isArray(r.adopted)||r.adopted.length!==1||!Array.isArray(r.decisions)||!r.decisions.length||
+        (!mixed&&r.decisions.length!==1)||(mixed&&(r.decisions.length<2||r.decisions.length>12))) return null;
+    var signed=r.decisions.filter(function(d){return d?.approved===true&&d?.source_court_id===r.id;});
+    if(signed.length!==1)return null;
+    var d=signed[0],a=r.adopted[0];
+    if(mixed&&!r.decisions.every(function(entry){
+      return entry===d||only(entry,['title','action','presenter','dept','label','extra'])&&
+        isOtherDecision(entry)&&entry.title!==d.title;
+    }))return null;
     if (!only(d,['title','action','presenter','dept','label','extra','source_court_id','approved'])||
         d.approved!==true||d.action!=='approve'||d.source_court_id!==r.id||d.title!==e.topic||d.extra!==''||
         !only(a,['author','content','stance'])||a.stance!=='support'||!text(d.presenter,40)||a.author!==d.presenter||
         !Array.isArray(r.participants)||r.participants.indexOf(a.author)<0||a.content!==e.topic+'：'+e.decision||
         e.requiredActions.length!==1||e.requiredActions[0]!==e.decision) return null;
-    return [r.id,r.turn,r.topic,d,a];
+    // 只签所采纳原件；其余动作只证实不是第二份批准，不复制原题、原文或人物。
+    return mixed?[r.id,r.turn,r.topic,d,a,r.decisions.indexOf(d),r.decisions.map(function(x){return x.action;})]:
+      [r.id,r.turn,r.topic,d,a];
   }
   function courtView(id,expiry,followup){
     var G=global.GM,rows=G._courtResolutions,conf=global.P&&global.P.conf;
@@ -45,7 +55,8 @@
     if (!whole(G.turn)||!whole(limit)||!text(id,64)||!Array.isArray(rows)||rows.length>40||!rows.every(obj))
       return fail('只认现有朝议决议册及有效跟进期限');
     var found=rows.filter(function(e){return e.id===id;}),e=found[0];
-    var wide=(expiry||followup)&&knownFullApproval(G,e), actionLimit=wide?MAX_APPROVAL_BODY:60;
+    var claim=(expiry||followup)&&trackedApproval(G,e);
+    var wide=claim&&claim.body.length>60, actionLimit=wide?MAX_APPROVAL_BODY:60;
     if (found.length!==1||!whole(e.turn)||e.turn>=G.turn||(!expiry&&G.turn-e.turn>=limit)||!one(G,rows,e)||
         !new RegExp('^cr_'+e.turn+'_(0|[1-9][0-9]*)$').test(id)||!Number.isSafeInteger(Number(id.split('_')[2]))||
         !text(e.topic,60)||!text(e.decision,wide?MAX_APPROVAL_BODY:120)||['朝议','常朝','廷议'].indexOf(e.forum)<0||e.adoptedByEmperor!==true||
@@ -58,7 +69,7 @@
       keys=keys.concat(['lastUpdateTurn','followupNote']);
     else if (e.status!=='pending') return fail('已结、搁置或原记载有异');
     if (!only(e,keys)) return fail('只收原册中的公开普通决议');
-    var source=sourceCourt(G,e);
+    var source=sourceCourt(G,e,rows,claim?.mixed===true);
     if (!source) return fail('须有原号可核的公开常朝单项准奏、同题同文及明确采纳');
     if (expiry) return {e:e,limit:limit,source:source};
     var recent=rows.filter(function(v){return (v.status==='pending'||v.status==='stalled')&&v.turn<G.turn;}).slice(-6);
@@ -100,15 +111,16 @@
     var rows=G&&G._courtResolutions;
     return Array.isArray(rows)&&rows.every(obj)&&receipts.every(function(p){
       var matches=rows.filter(function(r){return r.id===p.id;}),row=matches[0];
-      return matches.length===1&&one(G,rows,row)&&json(row)===p.entry&&json(sourceCourt(G,row))===p.source;
+      return matches.length===1&&one(G,rows,row)&&json(row)===p.entry&&
+        json(sourceCourt(G,row,rows,trackedApproval(G,row)?.mixed===true))===p.source;
     });
   }
   // 只接同一隔离预演中真实准奏动作与完整退朝。这两份过桥证不进普通存档、模型或正式设置。
   var approvals=new WeakMap(),closedApprovals=new WeakMap(),MAX_APPROVAL_BODY=128;
-  function knownFullApproval(G,e){
+  function trackedApproval(G,e){
     var claim=e&&closedApprovals.get(G)?.get(e.sourceCourtId);
-    return !!claim&&claim.body.length>60&&e.decision===claim.body&&e.topic===claim.topic&&
-      claim.seat===sealedRuler(G)&&nativeApproval(G,claim)===claim.proof;
+    return claim&&e.decision===claim.body&&e.topic===claim.topic&&
+      claim.seat===sealedRuler(G)&&nativeApproval(G,claim)===claim.proof?claim:null;
   }
   function sealedRuler(G){
     if (G!==global.GM||!R.Rehearsal?.ownsView(G,global.P)) return '';
@@ -157,6 +169,17 @@
       (item.detail||item.content)===claim.body&&item._source===claim.anchor._source&&
       item._sourceRef===claim.anchor._sourceRef&&item._fallback===claim.anchor._fallback;
   }
+  function soleCompletedApproval(G,decisions){
+    if(!sealedRuler(G)||!Array.isArray(decisions)||decisions.length<2||decisions.length>12)return -1;
+    var votes=decisions.filter(function(d){return d?.action==='approve';});
+    if(votes.length!==1)return -1;
+    var chosen=votes[0],claim=approvals.get(chosen);
+    if(!claim||claim.turn!==G.turn||claim.seat!==sealedRuler(G)||
+       !sameApprovedItem(G,claim,chosen.item)||nativeApproval(G,claim)!==claim.proof)return -1;
+    return decisions.every(function(d,i){
+      return d?.idx===i&&(d===chosen||isOtherDecision(d)&&d.item?.title!==claim.topic);
+    })?decisions.indexOf(chosen):-1;
+  }
   function preserveApprovedText(G,decision,body){
     var claim=approvals.get(decision);
     return !!claim&&typeof body==='string'&&body.length>100&&body===claim.body&&claim.turn===G.turn&&
@@ -183,8 +206,8 @@
     approvals.delete(decision);
     var book=G._courtResolutions??[];
     if(!Array.isArray(book)||!book.every(obj)) return;
-    claim={...claim,record:record.id};
-    var e=proposed(claim,book.length),s=e&&sourceCourt(G,e,book);
+    claim={...claim,record:record.id,mixed:record.decisions.length>1};
+    var e=proposed(claim,book.length),s=e&&sourceCourt(G,e,book,claim.mixed);
     if(!s) return;
     var map=closedApprovals.get(G)||new Map();
     for(var id of map.keys())if(!G._courtRecords.some(function(r){return r?.id===id;}))map.delete(id);
@@ -199,7 +222,7 @@
       if(claim.turn!==G.turn||claim.seat!==current||!agendaVisible(G,claim.anchor)||book.length>=40||
          nativeApproval(G,claim)!==claim.proof||book.some(function(e){return e.sourceCourtId===claim.record||e.turn===claim.turn&&e.topic===claim.topic;}))continue;
       var e=proposed(claim,book.length);
-      if(!e||book.some(function(r){return r.id===e.id;})||json(sourceCourt(G,e,book))!==claim.source)continue;
+      if(!e||book.some(function(r){return r.id===e.id;})||json(sourceCourt(G,e,book,claim.mixed))!==claim.source)continue;
       book.push(e);
       G._courtResolutions=book; // arch-ok 原常朝单项准奏的同册投影；不执行、补办或发送。
       out.push({id:e.id,entry:json(e),source:claim.source,claim:claim});
@@ -217,12 +240,12 @@
       if(!c||c.seat!==current||!agendaVisible(G,c.anchor)||e.status!=='pending'||nativeApproval(G,c)!==c.proof)continue;
       var v=courtView(e.id,false,true);
       // 原题与正文未因进原册而成为可发送的数据。只交本位已签原案编号与确证状态。
-      if(!v.error&&json(sourceCourt(G,e))===c.source)out.push({id:e.id,record:c.record});
+      if(!v.error&&json(sourceCourt(G,e,G._courtResolutions,c.mixed))===c.source)out.push({id:e.id,record:c.record});
     }
     return out;
   }
   R.CourtStall={view:function(id){return courtView(id);},land:courtLand,expireVerified:expireVerified,expiryRetained:expiryRetained,
-    noteApproval:noteApproval,preserveApprovedText:preserveApprovedText,noteClosedApproval:noteClosedApproval,registerRecorded:registerRecorded,
+    noteApproval:noteApproval,soleCompletedApproval:soleCompletedApproval,preserveApprovedText:preserveApprovedText,noteClosedApproval:noteClosedApproval,registerRecorded:registerRecorded,
     registrationRetained:registrationRetained,followups:followups};
   W.define({name:'courtStall',field:'court_resolution_feedback',
     description:'先看 courtStall:决议编号。只给能反查原公开常朝单项准奏的决议首报梗阻，写清缘由。不落实、不起复、不延长追责期。',

@@ -762,3 +762,15 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 #sheet[data-tm-layout=desktop]:is([data-genre=relations],[data-genre=factionRelations]):not([data-atlas=open]) #catalog #rows .row .rowTxt b{
   white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.35;
 }
+
+/* The named person is the shortcut, not a second editing mode. */
+#sheet #work .studioAssignmentPick{
+  display:inline-flex;gap:.35rem;align-items:center;max-inline-size:100%;min-inline-size:0;
+  min-block-size:30px;padding:.13rem .35rem;background:transparent;
+  font:inherit;text-align:start;color:#793729;border:1px solid transparent;border-radius:2px;
+}
+#sheet #work .studioAssignmentPick span{min-inline-size:0;overflow-wrap:anywhere;}
+#sheet #work .studioAssignmentPick svg{flex:none;width:12px;height:12px;}
+#sheet #work .studioAssignmentPick:is(:hover,:focus-visible){border-color:#a76d56;background:#f0dfc5;}
+#sheet #work .studioAssignmentPick:focus-visible{outline:2px solid #843d31;outline-offset:1px;}
+#sheet #work .sbAssignmentFact dd{margin-inline-start:-.35rem;}

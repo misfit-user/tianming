@@ -805,7 +805,7 @@
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   const studioCSS=document.createElement('link');
-  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-relation-edit';root.append(studioCSS);
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-assignment-entry';root.append(studioCSS);
   if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
     if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
   }
@@ -1338,7 +1338,7 @@
       if(heading){cur={name:heading,facts:[],prose:[]};entries.push(cur);}
       if(skip.has(path))continue;
       const raw=val(path);
-      if((raw===undefined||raw===null||raw==='')&&!studioInlineSpec(path,items))continue;
+      if((raw===undefined||raw===null||raw==='')&&!studioInlineSpec(path,items)&&!studioAssignment(path))continue;
       if(type==='a'&&typeof raw==='string')cur.prose.push([label,raw]);
       else if(Array.isArray(raw)&&raw.length&&raw.length<=8&&raw.every(v=>typeof v==='string')){
         cur.facts.push([label,raw.join('、')]);
@@ -1408,6 +1408,28 @@
     'economyConfig.taxRate':'例如 0.1 表示一成。',
     'populationConfig.initial.hiddenPopulation':'按人数填写，不是户数。'
   };
+  function studioAssignment(path, table=viewTable){
+    if(!path)return null;
+    const key=listPath(), subject=base();
+    const holder=key==='officeTree'&&[0,1,3].includes(t)&&
+      /^officeTree\.\d+(?:\.subs\.\d+)*\.positions\.\d+\.holder$/.test(path)&&path.startsWith(subject+'.');
+    const main=t===0&&((key==='factions'&&path===subject+'.leader')||
+      (key==='military.initialTroops'&&path===subject+'.commander'));
+    if(!holder&&!main)return null;
+    const link=(table||links.create(sc())).describe(path);
+    if(!link||link.lock||link.multi||link.suggest||link.kind!=='person'||!link.table.rows.length)return null;
+    if(holder&&(link.owner.vacantByRule===true||link.owner.actualHolders?.length))return null;
+    const label=holder?'任职者':key==='factions'?'首领':'统帅';
+    return {link,label};
+  }
+  function studioAssignmentButton(spec, action, altLabel){
+    const {link,label}=spec, look=links.lookup(link);
+    const text=look?.warning ? studioDatum(scalar(link.raw)||look.value,'待核对') : studioDatum(look?.row?.title,'从人物簿选择');
+    const called=altLabel||label;
+    return btn(action,'<span>'+E(text)+'</span>'+icon('down'),'','studioAssignmentPick',
+      'data-ref-path="'+E(link.path)+'" aria-haspopup="dialog" aria-label="'+E(called+'：'+text+'，从人物簿选'+label)+'"')+
+      (look?.warning?'<small class="sbWarning">'+E(look.warning)+'</small>':'');
+  }
   function studioBookLocate(path){
     if(!path||!studioBookKind()||!groups()[t]?.[1]?.some(([p])=>p===path))return;
     if(m===5&&t===0){
@@ -1416,7 +1438,7 @@
       else if(path===treasuryContext)bookEditor={doc,m,r,t,scope:'',keys:[treasuryContext],from:'studyContext'};
       return;
     }
-    if(studioInlineSpec(path)){bookEditor=null;return;}
+    if(studioInlineSpec(path)||studioAssignment(path,null)){bookEditor=null;return;}
     const scope=studioOfficePath(path);
     const open=studioBookEditor();
     if(open?.scope===scope&&(!open.keys||open.keys.includes(path)))return;
@@ -1437,6 +1459,12 @@
     return '<dl class="sbFacts'+(withGauge?' sbMeasureFacts':'')+'">'+facts.map(([key,value,path])=>{
       // 只有该分栏已明确标定为 0–100 且原卷确有合法值才画刻度；零不是缺失。
       const raw=scalar(value), n=withGauge&&gauge(key)&&/^\d{1,3}$/.test(raw)?Number(raw):NaN;
+      const assignment=studioAssignment(path);
+      if(assignment){
+        const slot=groups()[t][1].findIndex(([p])=>p===path);
+        if(slot>=0)return '<div class="sbAssignmentFact"><dt>'+E(key)+'</dt><dd>'+
+          studioAssignmentButton(assignment,'studyAssignee:'+slot)+'</dd></div>';
+      }
       const form=path&&studioFactInput(path);
       const measured=Number.isFinite(n)&&n<=100;
       const measure=(measured||form&&withGauge&&gauge(key))?'<meter class="sbMeter" aria-hidden="true" min="0" max="100" value="'+(measured?n:0)+'"'+(measured?'':' hidden')+'></meter>':'';
@@ -1474,8 +1502,10 @@
         const holder=found?.warning?studioDatum(scalar(record.holder)||record.holderId,'待核对'):found?.row?.title||studioDatum(scalar(record.holder)||record.holderId,'未登记');
         const more=Array.isArray(record.additionalHolders)?record.additionalHolders.filter(v=>v!=null&&v!=='').length:0;
         const caption=studioDatum(record.name,'未命名官职'), count=studioDatum(record.establishedCount,'未记');
+        const assignment=studioAssignment(scope+'.holder');
         return '<tr><td><span class="sbRank">'+E(studioDatum(record.rank,'未记'))+'</span></td><th scope="row">'+E(caption)+'</th><td class="sbNumber">'+E(count)+'</td>'+
-          '<td><span>'+E(holder)+'</span>'+(found?.warning?'<small class="sbWarning">'+E(found.warning)+'</small>':'')+
+          '<td>'+(assignment?studioAssignmentButton(assignment,'studyHolder:'+i,caption+'的开局任职者'):
+            '<span>'+E(holder)+'</span>'+(found?.warning?'<small class="sbWarning">'+E(found.warning)+'</small>':''))+
           (more?'<small>另记 '+more+' 人</small>':'')+
           btn('studyPost:'+i,'编辑','right','sbRowAction','aria-label="'+E('编辑 '+label(path)+' '+caption)+'"')+'</td></tr>';
       }).join('')+'</tbody>').join('');
@@ -1566,6 +1596,14 @@
   function studioBookAction(cmd,i){
     const kind=studioBookKind();
     if(!kind||modal.open||atlasStudio?.active())return;
+    if(cmd==='studyHolder'||cmd==='studyAssignee'){
+      if(studioBookEditor())return;
+      const row=cmd==='studyHolder'&&kind==='office'&&studioPostRows(t===3?3:1).find(x=>x.i===i);
+      const path=cmd==='studyHolder'?(row?row.scope+'.holder':''):groups()[t]?.[1]?.[i]?.[0];
+      const spec=studioAssignment(path,links.create(sc()));
+      if(spec) picker.open(spec.link,spec.label);
+      return;
+    }
     if(cmd==='studyResource'){
       if(kind!=='fiscal'||t!==0||![0,1,2].includes(i))return;
       bookResource=i;renderWork();$('#work [data-act="studyResource:'+i+'"]')?.focus({preventScroll:true});
@@ -2549,10 +2587,14 @@
     if (extra && state.undoStack[0]) additions.set(state.undoStack[0],extra.path);
     const view = captureView();
     close();
-    render({...view,path});
+    const fromReading=/^study(?:Assignee|Holder):\d+$/.test(trigger||'');
+    render({...view,path:fromReading?null:path,action:fromReading?trigger:view.action});
     const localTrigger=/^refChoose:\d+$/.test(trigger||'')?$('#work [data-act="'+trigger+'"]'):null;
     if(localTrigger)localTrigger.focus({preventScroll:true});
-    else nodeFor(path)?.scrollIntoView({block:'nearest'});
+    else {
+      const field=nodeFor(path);field?.scrollIntoView({block:'nearest'});
+      if(fromReading)field?.focus({preventScroll:true});
+    }
     const namedRef=/(?:的首领|的所属势力)$/.test(label)&&scalar(val(path));
     toast(extra?'已补录「'+extra.item.name+'」并关联'+label+'，可一并撤销。':edits.length ?
       (namedRef?label+'已改为「'+namedRef+'」，可撤销。':'已更新'+label+'，可撤销。') : '选择与原卷相同，未修改。');

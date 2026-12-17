@@ -930,29 +930,77 @@ async function npcMemorialDelivery(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,canvas=h('main');
  c.load('tm-faction-npc-memorial.js');c.load('tm-hongyan-office.js');
  c.renderLetterPanel=noop;
- const T=c.TM,P=T.PoliticalActions,L=T.NPC.ActionLedger,f=g.facs.find(o=>o.id==='fa');
+ const T=c.TM,P=T.PoliticalActions,L=T.NPC.ActionLedger,f=g.facs.find(o=>o.id==='fa'),other=g.facs.find(o=>o.id==='fb');
  const own=g.chars.find(ch=>ch.id===g.playerCharacterId);
  assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
- // The small office complement is a fixture; the producer, decision entry,
- // canonical receipt, mechanical mail delivery and UI below are not stubs.
- assert(T.FactionNpcMemorial.generate().generated>0);
- const chosen=g._npcPlans.find(x=>x.sourceId==='local:memorial:fa:1'&&x.operation.type==='memorial');
- assert(chosen);assert.equal(chosen.status,'active');assert(!chosen.linkedPlanId);
- const actor=P.resolve('character',{id:chosen.actorId});
+ const body='请核卷仓馆藏册页，缺页另列报来。',errors=[];
+ w.hook(conv=>{try{assert(!txt(conv).includes(body));}catch(err){errors.push(err);throw err;}});
+ const settle=async day=>{
+  assert(openRehearsalTurn(game));await accept(s.at(-1));
+  if(errors.length)throw errors[0];
+  assert.equal(s.at(-1).opts.title,'预演回报',w.errors.join('\n'));
+  assert.match(node(s.at(-1),'p').textContent,/写入预演存档/);s.at(-1).close('ok');
+  assert.equal(T.SimTime.now(g),day);
+ };
+ // Generate the candidate as in play, then supply an explicitly authored,
+ // fixed decision instead of having a model or a placeholder write the paper.
+ await settle(30);
+ const chosen=g._npcPlans.find(x=>x.sourceId==='local:memorial:fa:2'&&x.operation.type==='memorial');
+ const rejected=g._npcPlans.find(x=>x.sourceId==='local:memorial:fb:2');
+ assert(chosen&&rejected);assert.equal(chosen.status,'active');assert(!chosen.linkedPlanId);
+ const actor=P.resolve('character',{id:chosen.actorId}),seat=f.officeTree[0].positions[0];
  assert(actor&&!actor.isPlayer&&actor.factionId===f.id);
- const body='请核卷仓馆藏册页，缺页另列报来。';
- const officialDecision={actions:[{type:'memorial',sourcePlanId:chosen.id,
-  targetId:own.id,content:body}]};
+ const draft={type:'memorial',sourcePlanId:chosen.id,targetId:own.id,content:body};
+ const origin={actorId:actor.id,sourceId:'office:fixture-memorial-decision'};
+ const apply=(op,org=f,from=origin)=>T.FactionActionEngine.applyDecision(org,{actions:[op]},from).results[0];
+ const refused=(op,org,opts)=>{
+  const prior=plain(L.state(g).receipts),r=apply(op,org,opts);
+  assert.equal(r.outcome,'blocked',txt(r));
+  assert.deepEqual(plain(L.state(g).receipts),prior);
+  assert((g._npcPlans||[]).every(x=>!x.messages?.length));
+  assert(g.facs.every(x=>!x.npcMemorials?.length&&!x.npcEdicts?.length));
+  assert.deepEqual(plain(game.letters.inbox().fresh),[]);
+ };
+ refused({...draft,type:'edict'});
+ refused({...draft,content:'   '});
+ refused({...draft,content:chosen.intent});
+ refused({...draft,content:undefined,summary:body});
+ refused({...draft},f,{actorId:'l',sourceId:'fixture-wrong-author'});
+ assert(P.localCandidates('office_change').generated>0);
+ const vacancy=g._npcPlans.find(x=>x.actorId===actor.id&&x.operation?.type==='office_change');
+ assert(vacancy);refused({...draft,sourcePlanId:vacancy.id});
+ seat.expiresTurn=g.turn;
+ assert(!P.principals(f,null,g).some(x=>x.actor===actor));
+ refused(draft);
+ delete seat.expiresTurn;
+ const review=(p,org,decision)=>apply({type:'memorial',sourcePlanId:p.id,decision,reason:'案情未定，请再查原册'},
+  org,{actorId:p.actorId,sourceId:'office:fixture-review:'+p.id});
+ assert.equal(review(rejected,other,'reject').outcome,'submitted');assert.equal(rejected.status,'cancelled');
+ refused({...draft,sourcePlanId:rejected.id},other,{actorId:rejected.actorId,sourceId:'office:old-rejection'});
+ assert.equal(review(chosen,f,'defer').outcome,'submitted');assert.equal(chosen.nextTurn,3);
+ refused(draft);
+ await settle(60);
+ assert.equal(chosen.status,'active');assert.equal(chosen.nextTurn,g.turn);
+ for(const key of ['slot_0','autosave']){
+  const x=(await db.api.load(key)).gameState.GM;
+  assert.equal(x._npcPlans.find(y=>y.id===chosen.id).nextTurn,3);
+  assert.equal(x._npcPlans.find(y=>y.id===rejected.id).status,'cancelled');
+  assert(!x.letters.length);
+ }
  assert.deepEqual(plain(game.letters.inbox().fresh),[]);
  assert.deepEqual(plain(game.select.docket()),[]);
  const report=L.ingest({actorId:actor.id,behaviorType:'private_correspondence',targetId:own.id,
   intent:'自报已经送达',executionMode:'self_report'},'referee-fixed-report-control');
  assert.equal(report.outcome,'noop');assert(!chosen.linkedPlanId);
  assert.deepEqual(plain(game.letters.inbox().fresh),[]);
- const origin={actorId:actor.id,sourceId:'office:fixture-memorial-decision'};
- const result=T.FactionActionEngine.applyDecision(f,officialDecision,origin);
- const sent=result.results[0];
- assert.equal(sent?.outcome,'submitted',txt(result));
+ const sent=apply(draft);
+ assert.equal(sent?.outcome,'submitted',txt(sent));
+ const replay=apply(draft,f,{...origin,sourceId:'office:fixture-exact-repeat'});
+ assert(replay.duplicate);assert.equal(replay.actionId,sent.actionId);
+ const changed=apply({...draft,content:'改成相异正文，不能复用原号'});
+ assert.equal(changed.reason,'action_id_conflict');
+ const redirected=apply({...draft,targetId:'l'});
+ assert.equal(redirected.reason,'action_id_conflict');
  assert.equal(sent.actionId,'political-plan:'+chosen.id);
  const p=g._npcPlans.find(x=>x.id===sent.planId),m=p?.messages[0];
  assert(m);assert.deepEqual(plain(sent.operationRefs),[{kind:'npc_message',id:m.id,planId:p.id}]);
@@ -962,7 +1010,7 @@ async function npcMemorialDelivery(){
  const court=f.npcMemorials.find(x=>x.sourceActionId===sent.actionId);
  assert(court);assert.equal(court.planId,p.id);
  assert.equal(m.sourceId,p.id);assert.equal(m.fromId,actor.id);assert.equal(m.toId,own.id);assert.equal(m.content,body);
- assert.equal(m.status,'in_transit');assert.equal(m.deliveryTurn,2);assert(!m.deliveredTurn);
+ assert.equal(m.status,'in_transit');assert.equal(m.deliveryTurn,4);assert(!m.deliveredTurn);
  assert.equal(game.letters.letter(m.id),null);
  assert(!L.planView(p,own),'the player has no original participant knowledge yet');
  assert.deepEqual(plain(game.letters.inbox().fresh),[]);
@@ -977,7 +1025,7 @@ async function npcMemorialDelivery(){
   assert.equal(msg.status,delivery?'delivered':'in_transit');
   assert.equal(matching.length,delivery?1:0);
   if(delivery){
-   assert.equal(msg.deliveredTurn,2);
+   assert.equal(msg.deliveredTurn,4);
    assert.equal(plan.knowledge[own.id].lastMessageId,m.id);
    assert.deepEqual(plain([matching[0].npcPlanId,matching[0].npcMessageId,matching[0].toId,matching[0].content]),[p.id,m.id,own.id,body]);
    assert.equal(plan.nextActorId,own.id);assert.equal(plan.status,'awaiting_response');
@@ -988,23 +1036,15 @@ async function npcMemorialDelivery(){
  read(g,false);
  assert(await game.saves.save('原创候奏·仍在驿途',{slot:1}));
  read((await db.api.load('slot_1')).gameState.GM,false);
- const errors=[];
- w.hook(conv=>{try{assert(!txt(conv).includes(body));}catch(err){errors.push(err);throw err;}});
- assert(openRehearsalTurn(game));await accept(s.at(-1));
- if(errors.length)throw errors[0];
- assert.equal(s.at(-1).opts.title,'预演回报',w.errors.join('\n'));
- assert.match(node(s.at(-1),'p').textContent,/写入预演存档/);s.at(-1).close('ok');
- assert.equal(c.TM.SimTime.now(g),30);assert.deepEqual(advances,[2]);read(g,true);
+ await settle(90);
+ assert.deepEqual(advances,[2,3,4]);read(g,true);
  for(const key of ['slot_0','autosave'])read((await db.api.load(key)).gameState.GM,true);
  assert.deepEqual(Array.from(game.letters.inbox().fresh,x=>x.id),[m.id]);
  assert.equal(game.letters.letter(m.id).content,body);
  // A normal next period while the player has not acted must retain the
  // single existing delivery, not auto-answer it or stamp a fresh arrival.
- assert(openRehearsalTurn(game));await accept(s.at(-1));
- if(errors.length)throw errors[0];
- assert.equal(s.at(-1).opts.title,'预演回报',w.errors.join('\n'));
- assert.match(node(s.at(-1),'p').textContent,/写入预演存档/);s.at(-1).close('ok');
- assert.equal(c.TM.SimTime.now(g),60);assert.deepEqual(advances,[2,3]);read(g,true);
+ await settle(120);
+ assert.deepEqual(advances,[2,3,4,5]);read(g,true);
  for(const key of ['slot_0','autosave'])read((await db.api.load(key)).gameState.GM,true);
  assert.deepEqual(Array.from(game.letters.inbox().fresh,x=>x.id),[m.id]);
  const before=w.asks();
@@ -1012,7 +1052,7 @@ async function npcMemorialDelivery(){
  const original=await until(()=>node(book,'button.q-yapai',/^启封$/),'actual archive of the arrived NPC paper');
  const loading=original.props.onclick();await accept(s.at(-1));await loading;
  assert.equal(book.reason,'ok');assert.notEqual(c.GM,g);read(c.GM,true);
- assert.equal(c.TM.SimTime.now(c.GM),60);
+ assert.equal(c.TM.SimTime.now(c.GM),120);
  assert.equal(game.refereeTrial.request().ready,false);
  const letters=w.createLetters({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>w.profileOf(game.perspective())});
  await letters.open();
@@ -1021,7 +1061,7 @@ async function npcMemorialDelivery(){
  await letters.close();
  assert(L.advance(c.GM).ok);read(c.GM,true);
  assert.equal(w.asks(),before);assert.equal(w.online(),0);
- console.log('PASS native NPC memorial candidate, original submission receipt, real canonical delivery and the matching player letter through both slots and deliberate archive load');
+ console.log('PASS authentic NPC memorial candidate rejects absent or mismatched drafts, then delivers and archives only the one explicitly authored same-source original');
 }
 async function openingToNextPeriod(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets;

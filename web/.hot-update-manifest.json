@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "bb62f4bcbaa3c4287c5dc9671ce9cf6339460f7b0a5866de05b99e8f9a27df84",
-      "size": 112059
+      "sha256": "8572bd579dad77352f3d5cd434380ebcc81612e1425eb267dc3a5dfb229dd55e",
+      "size": 112057
     },
     {
       "path": "INDEX.md",
@@ -5976,8 +5976,8 @@
     },
     {
       "path": "tm-political-actions.js",
-      "sha256": "944f8bfb7f9a2932e0d57ee86acbe733394b776c4c42c0b4120294eb36388ca7",
-      "size": 49876
+      "sha256": "6387579c6b52335e04ffb68eaac0de69f6693c2fc95fff6ad7864611db899346",
+      "size": 52099
     },
     {
       "path": "tm-post-turn-jobs.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "00debf4a9602b1e0534aad42cc800fc9a7c82a393e885e686200530e170e79d6",
-      "size": 180231
+      "sha256": "59136ff5ce3a572c4aa0d7e4a4ae26b5c1cece275790948e6c194b95b584d93d",
+      "size": 180229
     },
     {
       "path": "tm-start-selector.js",

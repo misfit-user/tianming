@@ -97,6 +97,46 @@
     return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
   }
   const ownsView=(g,p)=>session?.g===g&&session?.p===p&&same(session);
+  // 一件已有的无费用私行。只接本人在原「行」页明示的杂艺，不走旧整批活动。
+  const craftSeat=g=>g===w.GM&&g?.running&&isolated()&&R.Pending?.playerSeat(g);
+  const craftId=(g,turn)=>g._timelineId+'/play_craft/'+turn;
+  const craftBusy=g=>g.busy||g._endTurnBusy||g._endTurnCommitPending;
+  function craftView(){
+    const g=w.GM,seat=craftSeat(g);
+    if(!seat?.ruler||typeof w._tyrantActivityStress!=='function')return null;
+    const active=ownsView(g,w.P)&&!craftBusy(g);
+    const receipt=Array.isArray(g._tyrantHistory)&&g._tyrantHistory.slice().reverse().find(row=>{
+      const r=row?.rehearsalCraft;
+      return r?.actor===seat.a.id&&r.campaign===g._campaignId&&
+        (r.timeline===g._timelineId||r.timeline===g._parentTimelineId)&&
+        r.turn===row.turn&&r.id===r.timeline+'/play_craft/'+row.turn&&row.acts?.length===1&&
+        row.acts[0]==='play_craft'&&Number.isFinite(r.before)&&r.after===w._tyrantActivityStress(r.before,-15);
+    })?.rehearsalCraft;
+    return {active,receipt:receipt?{before:receipt.before,after:receipt.after,turn:receipt.turn,id:receipt.id}:null};
+  }
+  function confirmCraft(g,p,turn){
+    const seat=craftSeat(g),system=w.TyrantActivitySystem;
+    if(!seat?.ruler||p!==w.P||g.turn!==turn||!ownsView(g,p)||craftBusy(g)||
+        typeof w._tyrantActivityStress!=='function'||typeof w._recordTyrantActivity!=='function')return {ok:false};
+    const rows=g._tyrantHistory;
+    if(rows!=null&&(!Array.isArray(rows)||!Object.isExtensible(rows)||
+        rows.some(row=>!row||!Array.isArray(row.acts))))return {ok:false};
+    if(rows?.some(row=>row.turn===turn&&row.acts.includes('play_craft')))return {ok:false,already:true};
+    const selected=system?.selectedActivities;
+    if(!Array.isArray(selected)||selected.filter(k=>k==='play_craft').length!==1)return {ok:false};
+    const defs=w.TYRANT_ACTIVITIES?.filter(act=>act.id==='play_craft'),def=defs?.[0];
+    if(defs?.length!==1||def.stress!==-15||def.costType||def.costPct||def.gainType||def.gainPct)return {ok:false};
+    const before=seat.a.stress??0,field=Object.getOwnPropertyDescriptor(seat.a,'stress');
+    if(!Number.isFinite(before)||(field?!field.writable:!Object.isExtensible(seat.a)))return {ok:false};
+    const after=w._tyrantActivityStress(before,def.stress);
+    const receipt={id:craftId(g,turn),actor:seat.a.id,campaign:g._campaignId,timeline:g._timelineId,
+      turn,before,after};
+    seat.a.stress=after;
+    w._recordTyrantActivity(['play_craft'],receipt);
+    // 原序列化器按现场待选存档，只清本次已办一项，不覆写旧档。
+    system.selectedActivities=selected.filter(k=>k!=='play_craft');
+    return {ok:true,before,after};
+  }
   function cancelLaunch(token){
     const s=launchLeases.get(token);
     launchLeases.delete(token);
@@ -219,5 +259,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,craftView,confirmCraft,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

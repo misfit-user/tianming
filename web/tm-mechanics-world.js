@@ -1077,6 +1077,18 @@ function _resolveTyrantCost(act) {
   return result;
 }
 
+function _tyrantActivityStress(value, delta) {
+  return clamp(value + delta, 0, 100);
+}
+function _recordTyrantActivity(acts, receipt) {
+  if (!GM._tyrantHistory) GM._tyrantHistory = [];
+  var row = {turn:GM.turn, acts:acts};
+  if (receipt) row.rehearsalCraft = receipt;
+  GM._tyrantHistory.push(row);
+  // 荒淫值是旧系统的累计计数；保留原义，不给私行新增其他效果。
+  GM._tyrantDecadence = 0;
+  GM._tyrantHistory.forEach(function(h) { GM._tyrantDecadence += (h.acts ? h.acts.length : 0) * 5; });
+}
 // 昏君活动系统
 var TyrantActivitySystem = {
   // 本回合选中的活动
@@ -1116,7 +1128,6 @@ var TyrantActivitySystem = {
   applyEffects: function(activities) {
     if (!activities || activities.length === 0) return null;
     if (!GM._tyrantDecadence) GM._tyrantDecadence = 0;
-    if (!GM._tyrantHistory) GM._tyrantHistory = [];
 
     var totalStress = 0;
     var flavorTexts = [];
@@ -1161,18 +1172,11 @@ var TyrantActivitySystem = {
     if (totalStress !== 0 && _player) {
       var pCh = _player;
       if (pCh) {
-        pCh.stress = clamp((pCh.stress || 0) + totalStress, 0, 100);
+        pCh.stress = _tyrantActivityStress(pCh.stress || 0, totalStress);
       }
     }
 
-    // 记录历史（_tyrantDecadence现在等于历史总活动数，不再是显式数字）
-    GM._tyrantHistory.push({
-      turn: GM.turn,
-      acts: activities.map(function(a) { return a.id; })
-    });
-    // 根据历史计算内部值（用于AI参考，不向玩家展示）
-    GM._tyrantDecadence = 0;
-    GM._tyrantHistory.forEach(function(h) { GM._tyrantDecadence += (h.acts ? h.acts.length : 0) * 5; });
+    _recordTyrantActivity(activities.map(function(a) { return a.id; }));
 
     // 记入玩家角色记忆
     if (typeof NpcMemorySystem !== 'undefined' && _player) {

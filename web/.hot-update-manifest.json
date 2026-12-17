@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "6541470de0b774ce15424a814aced35c65092b60487ff8b889b60b7626fa7161",
-      "size": 112081
+      "sha256": "71e4a76d02360707ac52c98a9e7e9a923e4523bd22528ce4bb11b4439dbd8050",
+      "size": 112089
     },
     {
       "path": "INDEX.md",
@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "b8d2de4eb97ca22886168048f606581f853119f1b191f00cc36b77bee5298838",
-      "size": 419166
+      "sha256": "9a86e585303814ea471c014f18427090adc40ba28fdfb65ad5ac21e109b8bd43",
+      "size": 419232
     },
     {
       "path": "styles.css",
@@ -5481,8 +5481,8 @@
     },
     {
       "path": "tm-mechanics-world.js",
-      "sha256": "0394fe57f5edbfd68b025fc49d35df7a38f5ded1f2477e440def10e2d82e4468",
-      "size": 86048
+      "sha256": "07dd33f01773869eb1c551bc13d833a1b685fdc3b22adab54e83c04afe4fde68",
+      "size": 86179
     },
     {
       "path": "tm-mechanics.js",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "ecdc698069ead8dc4e62bace795ea2387144cef25dba03ef3990e1add0117d9b",
-      "size": 12108
+      "sha256": "a9b1ba831e1480eca6e92849af96e90e6883f18b49c470764e79b21a21fe40fe",
+      "size": 14839
     },
     {
       "path": "tm-referee-turn.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "c0cf6b8dd33f898a31f43805967e8e81cee706c746844429eb5ed9387fa13225",
-      "size": 180254
+      "sha256": "081f7ca84a2b9e1baf37d4863f66942e716d899345daaaf94c4e0855aaa6b4ab",
+      "size": 180262
     },
     {
       "path": "tm-start-selector.js",
@@ -6691,8 +6691,8 @@
     },
     {
       "path": "ui/adapter/edict.js",
-      "sha256": "abcd88f400d5f1aba33733ac581f7bbf31f7106083be46dc3b20849149305f71",
-      "size": 16440
+      "sha256": "6641bf619d124f11757a5a28fa9c2e657714006af625f906c8ee65969e0f5ed6",
+      "size": 16795
     },
     {
       "path": "ui/adapter/endgame.js",
@@ -7281,8 +7281,8 @@
     },
     {
       "path": "ui/screens/edict.js",
-      "sha256": "a534590de6e0ce3413a4ade37cd837f59049f7383cdd0c1697131ae118fe2f38",
-      "size": 11275
+      "sha256": "b027999d86975954fe678ca7393df443b22d7121aa66fbf14b78c9f322a7048e",
+      "size": 12902
     },
     {
       "path": "ui/screens/endgame.css",

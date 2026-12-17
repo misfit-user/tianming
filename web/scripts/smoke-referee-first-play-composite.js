@@ -793,6 +793,121 @@ async function songHistoryStage({abort=false,index=1}={}){
  assert(ordinary._gaiming.happened.includes(ev.id));
  console.log('PASS original Shaosong branch '+branch.name+': reopened from 政, one exact receipt, dual slots and read-only re-open');
 }
+async function captureOriginalCraft(){
+ const w=await startTianqi(),{c,game,world:g,views,createEdict,profileOf}=w,canvas=h('main');
+ c.SettlementPipeline ||= {register:noop};
+ c.load('tm-mechanics-world.js');
+ const actor=g.chars.find(x=>x.id===g.playerCharacterId);
+ actor.stress=55;
+ const screen=createEdict({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>profileOf(game.perspective())});
+ await screen.open('conduct');
+ const craft=()=>find(canvas,n=>n.tag.startsWith('button')&&n.textContent==='沉迷杂艺')[0];
+ assert(craft,'the original 行 panel includes the actual craft option');
+ return {...w,screen,canvas,actor,craft};
+}
+async function originalCraftStage(){
+ const w=await captureOriginalCraft(),{c,game,world:g,views,canvas,craft,screen,db,actor,advances}=w,s=views.sheets;
+ const system=c.TyrantActivitySystem;
+ if(typeof c.clamp!=='function'){
+  const text=fs.readFileSync(path.join(root,'tm-utils.js'),'utf8');
+  const fn=parse(text,{ecmaVersion:'latest'}).body.find(x=>x.id?.name==='clamp');
+  assert(fn);vm.runInContext(text.slice(fn.start,fn.end),c);
+ }
+ const receipt=x=>x._tyrantHistory?.map(r=>r.rehearsalCraft).filter(Boolean)||[];
+ const stress=x=>x.chars.find(a=>a.id===x.playerCharacterId).stress;
+ const say=()=>find(canvas,n=>n.tag==='p.ed-craft-receipt')[0]?.textContent||'';
+ const confirm=()=>find(canvas,n=>n.tag==='button.ed-craft-confirm')[0];
+ const other=()=>find(canvas,n=>n.tag.startsWith('button')&&n.textContent==='罢朝不出')[0];
+ const draft=find(canvas,n=>n.tag==='textarea.ed-conduct')[0];
+ const check=(x,turn,rows,pressure)=>{
+  assert.equal(x.turn,turn);assert.equal(stress(x),pressure);
+  assert.deepEqual(plain(receipt(x)),rows);assert.equal(x._tyrantDecadence,rows.length*5);
+  assert.deepEqual(plain(x._tyrantHistory.map(r=>r.acts)),rows.map(()=>['play_craft']));
+  assert.equal(x._savedTyrantSelected?.length||0,0);
+ };
+ const close=()=>screen.close();
+ const begin=()=>{assert(w.openRehearsalTurn(game));return s.at(-1);};
+ const finish=()=>{const r=s.at(-1);assert.match(node(r,'p').textContent,/写入预演存档/,w.errors.join('\n'));r.close('ok');};
+ assert(game.refereeTrial.request().ready);
+ const fiscal=safeCopy(g),vars=txt(g.vars);
+ c.random=()=>assert.fail('isolated craft does not claim a random completed flavor');
+ craft().props.onclick();
+ assert(craft().tag.endsWith('.on'));
+ assert.deepEqual(plain(system.selectedActivities),['play_craft']);
+ assert.equal(actor.stress,55);assert(!g._tyrantHistory?.length);
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['activity']);
+ const rejected=begin();
+ assert.equal(rejected.opts.actions.length,0);assert(node(rejected,'li',/活动/));rejected.close('wait');
+ assert.equal(w.asks(),0);
+ confirm().props.onclick();
+ const cancelled=s.at(-1);assert.equal(cancelled.opts.title,'确认杂艺');
+ cancelled.close('cancel');accept(cancelled);
+ assert.equal(actor.stress,55);assert(!g._tyrantHistory?.length);
+ assert.deepEqual(plain(system.selectedActivities),['play_craft']);
+ // Other private and freeform drafts survive this explicitly selected single action.
+ other().props.onclick();draft.value='旧拟行止，仍待定。';draft.props.oninput();
+ assert(await game.saves.save('杂艺原草稿',{slot:1}));
+ const originalDraft=(await db.api.load('slot_1')).gameState.GM;
+ assert.deepEqual(plain(originalDraft._savedTyrantSelected),['play_craft','skip_court']);
+ confirm().props.onclick();const agreed=s.at(-1);
+ accept(agreed);accept(agreed);
+ const one=plain(receipt(g));assert.equal(one.length,1);assert.equal(one[0].turn,1);
+ assert.deepEqual([one[0].before,one[0].after],[55,40]);
+ assert.match(say(),/55 → 40/);
+ assert(!confirm());assert.equal(craft().props.disabled,true);
+ assert.deepEqual(plain(system.selectedActivities),['skip_court']);
+ assert(await game.saves.save('杂艺已办·另一私行尚拟',{slot:2}));
+ assert.deepEqual(plain((await db.api.load('slot_2')).gameState.GM._savedTyrantSelected),['skip_court']);
+ assert.deepEqual(plain((await db.api.load('slot_1')).gameState.GM._savedTyrantSelected),['play_craft','skip_court']);
+ assert.equal(game.edict.draft().xinglu,'旧拟行止，仍待定。');
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['conduct','activity']);
+ assert(!w.R.Rehearsal.confirmCraft(g,c.P,1).ok);
+ assert.deepEqual(plain(receipt(g)),one);
+ assert.equal(w.asks(),0);assert.equal(safeCopy(g),fiscal);assert.equal(txt(g.vars),vars);
+ // The original form cancels the other draft deliberately, never as a side effect.
+ other().props.onclick();draft.value='';draft.props.oninput();
+ assert(game.refereeTrial.request().ready,'cancelling the other actual draft does not require a manual save');
+ await close();await accept(begin());finish();
+ assert.equal(c.TM.SimTime.now(g),30);assert.deepEqual(advances,[2]);
+ check(g,2,one,40);
+ for(const k of ['autosave','slot_0'])check((await db.api.load(k)).gameState.GM,2,one,40);
+ if(process.argv.includes('--original-craft-abort')){
+  await screen.open('conduct');craft().props.onclick();confirm().props.onclick();accept(s.at(-1));await close();
+  const two=plain(receipt(g));assert.equal(two.length,2);
+  assert.notEqual(two[0].id,two[1].id);assert.deepEqual([two[1].before,two[1].after],[40,25]);
+  const disk=[...w.worldBooks.backings.values()][0];disk.options.holdWrites=true;
+  const pending=()=>disk.transactions.find(x=>x.mode==='readwrite'&&!x.finished&&!x.aborted);
+  const started=accept(begin());
+  (await until(pending,'native pre-turn backup after the second explicit craft')).complete();
+  const sealing=await until(pending,'native two-slot turn commit');sealing.abort();await started;
+  assert.match(node(s.at(-1),'p').textContent,/本回合没有提交.*已还原/);
+  check(g,2,two,25);assert.deepEqual(advances,[2]);
+  check((await db.api.load('pre_endturn')).gameState.GM,2,two,25);
+  for(const k of ['autosave','slot_0'])check((await db.api.load(k)).gameState.GM,2,one,40);
+  assert(!w.R.Rehearsal.confirmCraft(g,c.P,2).ok);
+ }
+ const after=w.asks(),volume=(await game.saves.list()).slots.find(x=>x.slot===0);
+ const box=w.openSaves({game,inGame:true,onLoaded:noop});
+ const pick=await until(()=>find(box.opts.content,x=>x.tag.startsWith('div.sv-card')&&find(x,y=>y.tag==='h4'&&y.textContent===volume.name).length)
+  .flatMap(x=>find(x,y=>y.tag==='button.q-yapai'&&y.textContent==='启封'))[0],'original volume with the craft receipt');
+ const loading=pick.props.onclick();await accept(s.at(-1));await loading;
+ assert.equal(box.reason,'ok',w.errors.join('\n'));assert.notEqual(c.GM,g);
+ check(c.GM,2,one,40);
+ await screen.open('conduct');assert.match(say(),/55 → 40/);
+ assert(!confirm());assert(!game.refereeTrial.request().ready);
+ assert(!w.R.Rehearsal.confirmCraft(c.GM,c.P,2).ok);
+ assert.equal(w.asks(),after);assert.equal(w.online(),0);
+ // Ordinary original handler still queues and collects for its normal round.
+ // The non-live shell above supplies the UI; no legacy network turn is started.
+ c.random=()=>0;c.addEB=noop;
+ craft().props.onclick();assert(craft().tag.endsWith('.on'));assert(!confirm());
+ const old=system.collectActivities();assert.equal(old.length,1);assert.equal(old[0].id,'play_craft');
+ const result=system.applyEffects(old);
+ assert.equal(result.totalStress,-15);assert.equal(stress(c.GM),25);
+ assert.deepEqual(plain(c.GM._tyrantHistory.at(-1)),{turn:2,acts:['play_craft']});
+ assert.deepEqual(plain(system.selectedActivities),[]);assert.equal(w.asks(),after);assert.equal(w.online(),0);
+ console.log('PASS actual 行 panel: draft ignored until explicit craft, one receipt and pressure change, independent drafts, dual slots and read-only archive');
+}
 async function resumeWelcome(){
  const w=await startTianqi({welcome:true}),{c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
  const initial=s.at(-1);assert.equal(initial.opts.title,'天下大势');
@@ -1607,6 +1722,7 @@ async function openingMailAcrossDays(abortArrival=false){
   for(const index of [1,0,2])await songHistoryStage({index});
   return songHistoryStage({abort:true});
  }
+ if(process.argv.includes('--original-craft-only'))return originalCraftStage();
  if(process.argv.includes('--submitted-memorial-only'))return submittedMemorialAcrossTurn();
  if(process.argv.includes('--held-memorial-draft-only'))return heldMemorialDraft();
  if(process.argv.includes('--natural-memorial-only'))return npcMemorialOpening();

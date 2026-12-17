@@ -278,6 +278,15 @@ export function togglePrivate(id) {
   w.TyrantActivitySystem.toggle(id);
 }
 
+export function rehearsalCraft() {
+  return w.TM?.Referee?.Rehearsal?.craftView?.() || null;
+}
+export function prepareRehearsalCraft() {
+  const g = G(), p = w.P, turn = g.turn;
+  if (!rehearsalCraft()?.active || !privateActs().some(a => a.id === 'play_craft' && a.on)) return null;
+  return () => w.TM?.Referee?.Rehearsal?.confirmCraft?.(g, p, turn);
+}
+
 // 本回合已颁行的整篇诏书（有司润色后「颁行天下」者），会整体并入推演
 export function promulgated() {
   const turn = G().turn;

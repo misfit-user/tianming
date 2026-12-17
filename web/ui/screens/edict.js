@@ -17,7 +17,7 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
   const E = game.edict;
   let opened = false;
   let focus = 'political';
-  let prof = profile();
+  let prof = profile(), craftConfirm = null;
 
   // ---------- 字层：贴在绫面上 ----------
   const head = h('div.ed-head');
@@ -134,10 +134,40 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
   function renderPriv() {
     const acts = E.privateActs();
     if (!acts.length) { replaceChildren(privBox, h('p.ed-none', '无')); return; }
-    replaceChildren(privBox, acts.map((a) => h('button' + (a.on ? '.on' : ''), { type: 'button', title: a.desc, onclick: () => {
-      try { E.togglePrivate(a.id); } catch (e) { toast(e.message); }
-      renderPriv();
-    } }, a.name)));
+    const craft = !game.perspective().previewing ? E.rehearsalCraft() : null;
+    const receipt = craft?.receipt, done = craft?.active && receipt?.turn === game.select.date().turn;
+    const buttons = acts.map((a) => h('button' + (a.on ? '.on' : ''), { type: 'button', title: a.desc,
+      disabled: done && a.id === 'play_craft', onclick: () => {
+        if (done && a.id === 'play_craft') return;
+        try { E.togglePrivate(a.id); } catch (e) { toast(e.message); }
+        renderPriv();
+      } }, a.name));
+    replaceChildren(privBox, buttons,
+      receipt ? h('p.ed-craft-receipt', '杂艺已记 · 压力 ' + receipt.before + ' → ' + receipt.after) : null,
+      craft?.active && !done && acts.some(a => a.id === 'play_craft' && a.on)
+        ? h('button.ed-craft-confirm', {type:'button', onclick:openCraftConfirm}, '确认这一项杂艺') : null);
+  }
+  function openCraftConfirm() {
+    if (!opened || game.perspective().previewing || craftConfirm && !craftConfirm.closing) return;
+    const apply = E.prepareRehearsalCraft();
+    if (!apply) return;
+    let submitted = false;
+    const sheet = juan({
+      title:'确认杂艺', note:'仅办当前这一项，不动钱粮',
+      content:h('p', '做一件杂艺，按原规矩减轻压力。确认后记入本局；随原存档流程保存。'),
+      actions:[{label:'就做这一项', onclick:({close}) => {
+        if (submitted || sheet.closing || !opened || game.perspective().previewing) return;
+        submitted = true;
+        const r = apply();
+        close(r?.ok ? 'ok' : 'changed');
+        if (r?.ok) {
+          renderPriv();
+          bus.emit('game:changed', {what:'rehearsal-craft'});
+        }
+      }}]
+    });
+    craftConfirm = sheet;
+    sheet.closed.then(() => { if (craftConfirm === sheet) craftConfirm = null; });
   }
   function renderDone() {
     const done = E.promulgated();
@@ -222,6 +252,7 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
   }
   async function close() {
     if (!opened) return;
+    craftConfirm?.close('changed');
     await fade(true);
     opened = false;
     fold.classList.remove('on');

@@ -31,6 +31,7 @@
     undo: "M9 5l-6 6 6 6M3 11h11q7 0 7 8",
     redo: "M15 5l6 6-6 6M21 11H10q-7 0-7 8",
     close: "M5 5l14 14M5 19L19 5",
+    expand: "M9 3H3v6m0-6 6 6m6-6h6v6m0-6-6 6M3 15v6h6m-6 0 6-6m12 0v6h-6m6 0-6-6",
     brush: "M9 12L18 3q4-2 3 2l-9 10M9 12l3 3c-2 6-6 6-10 6 4-3 1-8 7-9zM15 6l3 3",
     menu: "M3 5h18M3 12h18M3 19h18",
     side: "M3 4h18v16H3zM9 4v16M12 9l3 3-3 3",
@@ -479,7 +480,25 @@
   const picker = window.TM.ScrollPicker.create({$, $$, btn, icon, E, face, dialog, sc, confirm:commitChoice,
     inspect:inspectBinding,focused:()=>root.activeElement});
   const writer = window.TM.ScrollWriting.create({$,btn,E,dialog,close,val,save,toast,
-    restore(path,edited) {
+    restore(path,edited,origin,range) {
+      if (origin) {
+        if (!adapter.isLeaseCurrent(origin.lease) || writingSpec()?.[0]!==path) return;
+        if (edited || !adapter.isLeaseCurrent(origin.lease,true)) render({...origin.view,path});
+        const field=$('#work .r10Text');
+        if (!field || field.dataset.path!==path) return;
+        const writing=window.TM.ScrollWriting, area=deskScrollBox();
+        field.focus({preventScroll:true});
+        writing.setCaret(field,edited?range:origin.range);
+        requestAnimationFrame(()=>{
+          if (modal.open || root.activeElement!==field || !adapter.isLeaseCurrent(origin.lease)) return;
+          if (edited) writing.revealCaret(field,area);
+          else {
+            field.scrollTop=origin.inputScroll;
+            area.scrollTop=origin.view.scroll;
+          }
+        });
+        return;
+      }
       if (edited) render({...captureView(),path});
       else nodeFor(path)?.focus({preventScroll:true});
       nodeFor(path)?.scrollIntoView?.({block:'nearest'});
@@ -769,7 +788,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-starter-folio-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-write-desk-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1679,6 +1698,14 @@
     if (adding&&modal.classList.contains('enrollDialog')) adding.fromFirstManuscript=previous;
     return opened;
   }
+  function expandManuscript() {
+    const spec=writingSpec(), field=$('#work .r10Text');
+    if (!spec || !field || modal.open || field.dataset.path!==spec[0]) return;
+    const lease=adapter.captureLease(), view=captureView();
+    writer.open(spec[0],spec[1],titleOf(sc()),{
+      lease,view,range:window.TM.ScrollWriting.caret(field),inputScroll:field.scrollTop
+    });
+  }
   function renderManuscript(spec){
     const [p,label]=spec, raw=str(p);
     const saveChord=/Mac|iPhone|iPad/.test(window.navigator?.platform||'')?'⌘ S':'Ctrl + S';
@@ -1699,6 +1726,7 @@
       '<header class="r10PaperHead"><span class="leafMark" aria-hidden="true">第'+folioMark+'篇</span><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
       '<div class="r18WriteTools" role="group" aria-label="本篇操作">'+
         btn('editManuscript','编辑正文','brush','r18WriteFocus','aria-controls="entry-0"')+
+        btn('expandManuscript','展开撰写','expand','r18WriteExpand','aria-haspopup="dialog" title="在大幅文稿中续写、对照原稿"')+
         '<span id="r18WriteHint">点击正文即可修改<span class="leafShortcut"> · '+saveChord+' 保存</span></span>'+
         (counsel?btn('manuscriptCounsel','请国师看本篇','fan','r18WriteCounsel','aria-haspopup="dialog"'):'')+'</div>'+
       firstManuscriptLine(spec)+
@@ -4596,6 +4624,7 @@
       if(!modal.open&&writingSpec()) $('#work .r10Text')?.focus();
       return;
     }
+    if(cmd==='expandManuscript') return expandManuscript();
     if(cmd==='starterFromManuscript') return starterFromManuscript();
     if(cmd==='eventCounsel') {
       if(!modal.open&&eventDeskActive()&&window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify)
@@ -5156,7 +5185,8 @@
         e.preventDefault();e.stopImmediatePropagation();if (!e.repeat) dismiss();return;
       }
       if (writer.active() && (e.ctrlKey || e.metaKey) && ['enter','s'].includes(key)) {
-        e.preventDefault();e.stopImmediatePropagation();act(key==='s'?'writeSave':'writeApply');return;
+        e.preventDefault();e.stopImmediatePropagation();
+        if (!e.repeat && e.keyCode!==229) act(key==='s'?'writeSave':'writeApply');return;
       }
       if ((e.ctrlKey || e.metaKey) && key==='s') {
         e.preventDefault();e.stopImmediatePropagation();

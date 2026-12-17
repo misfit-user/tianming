@@ -11,6 +11,38 @@
     return count.toLocaleString('zh-CN')+' 字';
   }
 
+  const caret = input => [input.selectionStart,input.selectionEnd,input.selectionDirection];
+  function setCaret(input,range) {
+    if (range) input.setSelectionRange(...range);
+    else input.setSelectionRange(0,0);
+  }
+  // 仅在进出长稿时测量光标所在的视觉行。用相同字号、实际内容宽度和折行规则，
+  // 不能用换行符数量估计：汉字自动折行，长段可能在一行代码里有几十个视觉行。
+  function revealCaret(input, viewport=null) {
+    if (input.scrollHeight<=input.clientHeight && (!viewport || viewport.scrollHeight<=viewport.clientHeight)) return;
+    const style=global.getComputedStyle(input), d=input.ownerDocument;
+    const mirror=d.createElement('div'), at=input.selectionDirection==='backward'?input.selectionStart:input.selectionEnd;
+    Object.assign(mirror.style,{position:'fixed',inset:'0 auto auto 0',visibility:'hidden',pointerEvents:'none',
+      boxSizing:'border-box',width:input.clientWidth+'px'});
+    for (const key of ['fontSize','fontFamily','fontWeight','fontStyle','fontStretch','lineHeight','letterSpacing','wordSpacing','direction','textAlign','textIndent','textTransform',
+      'whiteSpace','wordBreak','overflowWrap','tabSize','padding']) mirror.style[key]=style[key];
+    const rest=d.createElement('span');
+    rest.textContent=input.value.slice(at)||'\u200b';
+    mirror.append(d.createTextNode(input.value.slice(0,at)),rest);
+    input.parentElement.append(mirror);
+    const top=mirror.getBoundingClientRect().top, line=rest.getClientRects()[0];
+    mirror.remove();
+    if (!line) return;
+    const y=line.top-top, h=parseFloat(style.lineHeight)||line.height;
+    if (y<input.scrollTop || y+h>input.scrollTop+input.clientHeight)
+      input.scrollTop=Math.max(0,y-input.clientHeight*.35);
+    if (viewport) {
+      const edge=viewport.getBoundingClientRect(), y0=input.getBoundingClientRect().top+input.clientTop+y-input.scrollTop;
+      if (y0<edge.top+10 || y0+h>edge.bottom-10)
+        viewport.scrollTop+=y0-edge.top-viewport.clientHeight*.35;
+    }
+  }
+
   function create({$, btn, E, dialog, close, restore, val, save, toast}) {
     let draft;
     const field=()=>$('#writeBody');
@@ -18,7 +50,7 @@
     const changed=()=>!!(draft && field() && field().value!==draft.start);
     const current=()=>changed()?field().value:draft.original;
     const dirty=()=>!!draft && (changed() || paired() && current()!==draft.second);
-    function open(path,label,name) {
+    function open(path,label,name,origin=null) {
       const original=val(path);
       if (original!==undefined && !string(original)) throw Error('此处不是文字格，请在专业表单中核对。');
       const partner=Object.hasOwn(opposite,path) ? opposite[path] : null;
@@ -27,23 +59,28 @@
       const title=otherTitle(partner);
       const alternate=mirror ? '<label class="writeTogether"><input type="checkbox" id="writeBoth">'+
         '也将「'+title+'」改为此稿</label>':'';
-      const other=mirror && second!==original ? btn('writeCompare','另版','','inkBtn','aria-pressed="false" title="对照'+title+'"') : '';
-      draft={path,label,original:original??'',second,partner,lease:doc.adapter.captureLease()};
+      const other=mirror && second!==original ? btn('writeCompare',origin?'对照'+title:'另版','','inkBtn','aria-pressed="false" title="对照'+title+'"') : '';
+      draft={path,label,original:original??'',second,partner,origin,lease:doc.adapter.captureLease()};
+      const help=origin ? '写回只修改案卷，不会发送给国师。' : '';
+      const shortcut=/Mac|iPhone|iPad/.test(global.navigator?.platform||'')?'⌘':'Ctrl';
+      const guides=shortcut+'+Enter 写回 · '+shortcut+'+S 写回并保存';
       dialog('展笺 · '+label,
-        '<div class="writeMeta"><b>'+E(name)+'</b><div class="compareBtns">'+
+        '<div class="writeMeta"><b title="'+E(name)+'">'+E(name)+'</b><div class="compareBtns">'+
         btn('writeOriginal','对照原稿','','inkBtn','aria-pressed="false"')+other+'</div></div>'+
         '<div class="writingArea"><div id="writeReference" hidden><small></small><p tabindex="0"></p></div>'+
-        '<textarea autofocus id="writeBody" aria-label="'+E(label)+' · 展笺" aria-describedby="writeStatus" '+
+        '<textarea autofocus id="writeBody" aria-label="'+E(label)+' · 展笺" aria-describedby="writeStatus writeHelp" '+
         'spellcheck="false" placeholder="从这里起笔…"></textarea></div>'+
-        '<div id="writeMetaBar"><span id="writeStatus"></span>'+alternate+'</div>'+
-        '<div id="writeFinish"><small>Ctrl+Enter 写回　·　Ctrl+S 写回并保存</small>'+
+        '<div id="writeMetaBar"><span id="writeStatus" aria-live="polite"></span>'+alternate+'</div>'+
+        '<div id="writeFinish"><small id="writeHelp">'+(help?'<span>'+help+'</span>':'')+E(guides)+'</small>'+
         btn('close','返回','','inkBtn')+btn('writeApply','写回正文','brush','vermilion')+'</div>'+
         '<div id="writeLeave" hidden><b>本次修改还没有写回</b>'+btn('writeResume','继续写','','inkBtn')+
-        btn('writeDiscard','放弃修改','','inkBtn danger')+'</div>','writeDialog');
+        btn('writeDiscard','放弃修改','','inkBtn danger')+'</div>','writeDialog'+(origin?' writeManuscript':''));
       field().value=draft.original;
       // textarea 会把 CRLF 读成 LF。未动笔时始终取回原字符串，不重写换行。
       draft.start=field().value;
-      field().setSelectionRange(0,0);field().scrollTop=0;
+      field().scrollTop=0;
+      setCaret(field(),origin?.range);
+      if (origin) revealCaret(field());
       refresh();
     }
     function refresh() {
@@ -86,22 +123,23 @@
       $('#writeLeave [data-act="writeResume"]').focus();
     }
     function discard() {
-      const {path}=draft;
-      close();restore(path,false);
+      const {path,origin}=draft;
+      close();restore(path,false,origin);
     }
     function apply(saveAfter=false) {
       if (!draft || !$('#writeLeave').hidden) return;
-      const {path,label,partner,original,second,lease}=draft;
+      const {path,label,partner,original,second,lease,origin}=draft;
       doc.requireCurrent(lease);
       if ((val(path)??'')!==original || paired() && val(partner)!==second)
         throw Error('原格已变化。本次文字尚未写回，请先复制留存，再核对原稿。');
       const value=current(), update=changed(), both=paired() && value!==second;
+      const range=origin?caret(field()):null;
       if (both && !value.trim()) throw Error('不能同时清空两份开场。请取消同步，分别核对。');
       if (both && update) doc.commitOpening(value,lease);
       else if (both || update) doc.commit(doc.prepare(both ? partner : path,value),
         both ? '同步开场' : label);
       close();
-      restore(path,update || both);
+      restore(path,update || both,origin,range);
       if (saveAfter) return save(false);
       if (both || update) toast((both ? '两份开场已一致' : '已写回'+label)+'，可撤销。');
     }
@@ -263,5 +301,5 @@
     }
     return {open,command,keydown,clear(){page=null;}};
   }
-  global.TM.ScrollWriting={create,tally,reader,pageEnds};
+  global.TM.ScrollWriting={create,tally,reader,pageEnds,caret,setCaret,revealCaret};
 })(window);

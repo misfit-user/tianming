@@ -1992,3 +1992,49 @@
   #sheet[data-tm-layout=desktop] #modal.folioFind .finder:focus-within{outline:2px solid Highlight}
   #sheet[data-tm-layout=desktop] #modal.folioFind .folioFindMode button[aria-pressed=true]{outline:1px solid Highlight}
 }
+/* 正文章页 → 展开撰写。专业字段仍沿用原展笺；仅在有卷页来源时使用此纸面。 */
+#sheet[data-tm-layout=desktop] #work .r18WriteTools .r18WriteExpand {
+  color:#643e2c;border:1px solid #bd9d7e;background:#f5eadb;padding-inline:9px;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop] #work .r18WriteTools .r18WriteExpand:hover {background:#ebd8c0;}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript[open] {
+  width:min(1080px,calc(100vw - 38px));max-width:calc(100vw - 18px);
+  height:min(820px,calc(100dvh - 44px));max-height:calc(100dvh - 18px);border-radius:6px;
+}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript>.inside {padding:14px 23px 16px;}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript .writeMeta b {
+  color:var(--ed-muted);font:640 14px/1.45 var(--ed-sans);min-width:0;
+}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript .compareBtns button {white-space:nowrap;}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript .writingArea {gap:15px;}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript #writeBody {
+  color:#403025;letter-spacing:.025em;
+  background:linear-gradient(to top,#aa865028 1px,transparent 1px) 0 13px / 100% 1lh local,#faf2e3;
+  font:480 clamp(17px,1.35vw,21px)/1.9 var(--ed-serif);
+  border-color:#b49a7e;box-shadow:inset 0 1px 3px #66503a13;
+}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript #writeBody:focus-visible {outline:1px solid #934e38;}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript #writeReference {
+  background:#efe4d2;color:#5d4636;border-color:#baa184;
+}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript #writeHelp {
+  min-width:0;font:480 12px/1.5 var(--ed-sans);color:#6d5240;
+}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript #writeHelp span {display:block;}
+#sheet[data-tm-layout=desktop] #modal.writeManuscript #writeFinish button {flex:none;}
+@media (max-width:1150px) {
+  #sheet[data-tm-layout=desktop] #work .r18WriteTools {column-gap:7px;}
+  #sheet[data-tm-layout=desktop] #work .r18WriteTools #r18WriteHint {
+    position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+  }
+}
+@media (min-width:746px) {
+  #sheet[data-tm-layout=desktop] #modal.writeManuscript #writeReference {flex:0 1 43%;}
+}
+@media (max-width:745px) {
+  #sheet[data-tm-layout=desktop] #modal.writeManuscript>.inside {padding:8px 10px 10px;}
+  #sheet[data-tm-layout=desktop] #modal.writeManuscript .writingArea {gap:8px;}
+}
+@media (max-height:420px) {
+  #sheet[data-tm-layout=desktop] #modal.writeManuscript[open] {height:96dvh;}
+}

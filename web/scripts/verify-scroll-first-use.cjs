@@ -479,11 +479,148 @@ async function testFolio(browser) {
   console.log('PASS 同名异人不串选，名册搜索保持，只改目标字段并保存重开');
   await small.close();
 }
+async function testExpandedManuscript(browser) {
+  const context=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:1060,height:650},serviceWorkers:'block'});
+  await context.route('**/*',routeAsset);
+  const page=await context.newPage();page.setDefaultTimeout(12000);
+  page.on('pageerror',e=>faults.push(e.message));
+  const q=selector=>page.locator('#tm-scroll-editor #sheet').locator(selector);
+  const key=cmd=>page.keyboard.press(cmd);
+  const shot=async name=>{
+    if (output) await page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
+  };
+  const ready=async()=>{
+    await q('#bar [data-act="new:desk"]').waitFor({timeout:60000});
+    await page.evaluate(()=>document.fonts.ready);
+  };
+  const action=(act,within='#work')=>q(within+' [data-act="'+act+'"]');
+  const modal=q('#modal'), manuscript=()=>q('#work textarea.r10Text');
+  const openButton=()=>action('expandManuscript');
+  const hasFocus=control=>control.evaluate(el=>el===el.getRootNode().activeElement);
+  const selection=control=>control.evaluate(el=>[el.selectionStart,el.selectionEnd,el.selectionDirection]);
+  const setRange=(control,v)=>control.evaluate((el,range)=>{el.focus();el.setSelectionRange(...range)},v);
+  const content=()=>page.evaluate(()=>{
+    const {scenario:s,original:o,undoStack,redoStack}=TM_SCENARIO_EDITOR_RESET_APP.state;
+    return [s?.opening,s?.openingText,s?.overview,s?.background,s?.id,o?.opening,o?.openingText,undoStack.length,redoStack.length];
+  });
+  try {
+    await page.goto(url,{timeout:70000});await ready();
+    await action('writePage:2','#chapters').click();
+    const initial=await content();
+    const opening=await manuscript().inputValue();
+    assert.equal(opening,initial[0]);assert(opening.length>80);
+    const long=opening+'\n\n'+'四方遣使入京。次晨朝会，新任主事呈上数册。'.repeat(180)+'\n草案留待明日核议。';
+    await manuscript().fill(long);
+    await key('Tab'); // 用普通读写路径提交行内变化，再进入只在本机编辑的展笺。
+    const expected=await content();
+    assert.equal(expected[0],long);
+    assert.deepEqual(expected.slice(1,7),initial.slice(1,7));
+    const cursor=[long.length-7,long.length-4,'backward'];
+    await setRange(manuscript(),cursor);
+    await action('manuscriptCounsel').click();
+    await q('#modal [data-act=stageHandoff]').click();
+    const request=page.locator('#tm-aa-req');
+    await page.waitForFunction(()=>!!TM_AuthoringAgentUI._ui._deskBrief);
+    const brief=await request.inputValue();
+    assert.match(brief,/只读审阅本篇/);
+    assert.equal(await page.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief?.binding.path),'opening');
+    const pane=q('#work .r10Writer');
+    await setRange(manuscript(),cursor);
+    await pane.evaluate(el=>{el.scrollTop=83});
+    const previousTop=await pane.evaluate(el=>el.scrollTop);
+    await openButton().click();
+    const write=q('#writeBody');
+    assert(await hasFocus(write));
+    assert.equal(await write.inputValue(),long);assert.deepEqual(await selection(write),cursor);
+    assert(await write.evaluate(el=>el.scrollTop>0),'长稿末端的选区进入可见行');
+    assert.deepEqual(await content(),expected,'展开只读，不改原卷、历史或当前正文');
+    await action('writeCompare','#modal').click();
+    assert.equal(await q('#writeReference p').textContent(),initial[1]);
+    await action('writeOriginal','#modal').click();
+    assert.equal(await q('#writeReference p').textContent(),long);
+    assert(!(await q('#writeBoth').isChecked()),'不能自动改旧版开场');
+    // 在原文前部取景，检查小桌面仍能同时展示写稿、对照与写回按钮。
+    await setRange(write,[5,5,'none']);await write.evaluate(el=>{el.scrollTop=0});
+    await shot('11-展笺-1060');
+    assert(await modal.evaluate(el=>{
+      const box=el.getBoundingClientRect(), textarea=el.querySelector('#writeBody').getBoundingClientRect();
+      const compare=el.querySelector('#writeReference').getBoundingClientRect(), foot=el.querySelector('#writeFinish').getBoundingClientRect();
+      return box.width>900&&box.bottom<=innerHeight&&textarea.height>=260&&compare.width>=260&&
+        textarea.left>=compare.right&&foot.bottom<=box.bottom;
+    }),'1060×650 的稿纸、对照与写回无需页面横滚');
+    await write.fill(long+'\n这段不会写回。');
+    await key('Escape');
+    assert(await q('#writeLeave').isVisible());assert.deepEqual(await content(),expected);
+    await action('writeResume','#modal').click();assert.match(await write.inputValue(),/这段不会写回。$/);
+    await key('Escape');await action('writeDiscard','#modal').click();
+    assert(!(await modal.evaluate(el=>el.open)));assert(await hasFocus(manuscript()));
+    assert.deepEqual(await selection(manuscript()),cursor);
+    await page.waitForFunction(y=>document.querySelector('#tm-scroll-editor')?.shadowRoot?.querySelector('#work .r10Writer')?.scrollTop===y,previousTop);
+    assert.deepEqual(await content(),expected);
+    assert.equal(await request.inputValue(),brief);
+    assert.equal(await page.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief?.binding.path),'opening');
+
+    // 从桌面主稿写回时只修改一处；保留另版开场和未发委托，并能从局部选择继续写。
+    await openButton().focus();await key('Enter');
+    const revised=long+'\n此处保留，待翌日呈奏。';
+    await write.fill(revised);await setRange(write,[revised.length-5,revised.length-2,'forward']);
+    await key('Control+Enter');assert(!(await modal.evaluate(el=>el.open)));
+    assert(await hasFocus(manuscript()));
+    assert.deepEqual(await selection(manuscript()),[revised.length-5,revised.length-2,'forward']);
+    const edited=await content();
+    assert.equal(edited[0],revised);assert.deepEqual(edited.slice(1,7),expected.slice(1,7));
+    assert.equal(edited[7],expected[7]+1,'写回只记一笔修订');
+    assert.equal(await request.inputValue(),brief,'只允许审阅旧上下文，未发指令文本仍在');
+    assert(!(await page.evaluate(()=>!!TM_AuthoringAgentUI._ui.running)));
+    await action('undo','#bar').click();assert.equal((await content())[0],long);
+    await action('redo','#bar').click();assert.equal((await content())[0],revised);
+
+    // 模拟另一个安全入口先落一笔真实修改：旧展笺必须保住输入，但不能写回旧租约。
+    await openButton().click();await write.fill('过期的本机展笺不能覆盖。');
+    await page.evaluate(()=>{
+      const d=TM.ScrollDocument;
+      d.commit(d.prepare('overview',TM_SCENARIO_EDITOR_RESET_APP.state.scenario.overview+' 内部夹具并发一笔。'),'模拟另一路合法改稿');
+    });
+    await action('writeApply','#modal').click();
+    assert.match(await q('#modal .message').textContent(),/原卷已经变化/);
+    assert.equal(await write.inputValue(),'过期的本机展笺不能覆盖。');assert.equal((await content())[0],revised);
+    await key('Escape');await action('writeDiscard','#modal').click();
+    assert.equal(await manuscript().inputValue(),revised);
+
+    // 中文输入法提交不被 Ctrl/Enter 误写回，正常快捷键保存后重开。
+    await action('writePage:1','#chapters').click();
+    await openButton().click();
+    const edit=await content();
+    const background=edit[3]+'\n记入同年边地市价。';
+    await write.fill(background);
+    await write.evaluate(el=>{
+      el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,isComposing:true,bubbles:true,composed:true,cancelable:true}));
+    });
+    assert(await modal.evaluate(el=>el.open));assert.deepEqual(await content(),edit);
+    await key('Control+s');
+    await page.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.workbenchRoot?.revision===1);
+    await page.locator('#tm-scroll-editor #sheet[aria-busy=true]').waitFor({state:'hidden'});
+    await page.reload({timeout:70000});await ready();
+    const after=await content();assert.equal(after[0],revised);assert.equal(after[1],initial[1]);assert.equal(after[3],background);
+    // 已存卷的对照基准会随修订重建；从案卷库重开同一官方底稿才是源卷验收。
+    await q('#bar [data-act="switch"]').click();
+    await q('#shelfOfficial button').filter({hasText:'天启七年'}).first().click();
+    if(await q('#modal.docketReplace [data-act=discard]').isVisible())
+      await q('#modal.docketReplace [data-act=discard]').click();
+    await page.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.documentOrigin?.kind==='official' &&
+      !TM_SCENARIO_EDITOR_RESET_APP.state.currentProjectId);
+    await action('writePage:2','#chapters').click();
+    assert.deepEqual((await content()).slice(0,5),initial.slice(0,5),'重新开官方底稿得到原文');
+    assert.equal(await manuscript().inputValue(),opening);
+    console.log('PASS 1060 桌面开场展笺：本篇与旧版对读、长稿选区、取消/继续/丢弃、原卷和未发国师委托保护、事务防竞态、撤销重做、输入法和保存重开');
+  } finally {await context.close();}
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});
   try{
     await test(browser);
     await testFolio(browser);
+    await testExpandedManuscript(browser);
     assert.deepEqual(faults,[]);
     console.log('PASS 无脚本错误、无模型请求。已有未跟踪的字体路径：', [...oldFonts]);
   }finally{await browser.close();}

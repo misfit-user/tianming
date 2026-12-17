@@ -391,6 +391,17 @@
     const proof=waitingProof(s.g,d.source);
     return proof?[d.source,proof]:null;
   }
+  // A specifically enrolled dismissal can remain unexecuted. It must carry
+  // the same intact original and cannot contribute a receipt or public fact.
+  function pendingDismissal(s,item){
+    const decisions=s.selected.get(item.id);
+    if(!['deferred','failed'].includes(item.status)||decisions?.length!==1||s.collisions.has(item.id)||
+       s.book.of(item.id).length)return null;
+    const d=decisions[0], p=unique(s.g._npcActionState.politicalPending,'sourceId',d.source);
+    if(d.tool!=='dismissOfficeHolder'||p?._reviewProof!==d.proof)return null;
+    const proof=waitingProof(s.g,d.source);
+    return proof?[d.source,proof]:null;
+  }
   // A docket collision is not a ruling, execution or damaged save. Accept
   // only the same distinct, reserved originals with no trace of execution.
   function pendingCollision(s,item,decisions){
@@ -408,18 +419,18 @@
   }
   function facetProof(s,item){
     if(!s.trial||item.kind!=='facet')return [];
-    const expected=item.keys.includes('facet:2')?'transferPublic':item.keys.includes('facet:4')?'fillVacancy':'';
+    const expected=item.keys.includes('facet:2')?['transferPublic']:item.keys.includes('facet:4')?['fillVacancy','dismissOfficeHolder']:null;
     if(!expected)return [];
     const proof=[];
-    let waitingBudget=false;
+    let waiting=false;
     for(const [id,items] of s.selected)for(const d of items){
-      if(d.tool!==expected)continue;
+      if(!expected.includes(d.tool))continue;
       const entry=s.book&&receipt(s,id,d,s.book.of(id)), p=s.docket.get(id);
-      if(p&&pendingBudget(s,p)){waitingBudget=true;continue;}
+      if(p&&(pendingBudget(s,p)||pendingDismissal(s,p))){waiting=true;continue;}
       if(!entry||!p||p.status!=='closed'&&!wordingRejected(s,p))return null;
       proof.push(entry.receipt);
     }
-    return waitingBudget&&!proof.length?null:proof.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
+    return waiting&&!proof.length?null:proof.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
   }
   function check(intake,ctx,item,done,rows){
     const s=scope(intake,ctx);
@@ -651,7 +662,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], reissued=[], publicFailures=[], unresolved=[], budgetWaiting=[], collisionWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], reissued=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -708,6 +719,8 @@
       // effect. Use only that proved effect, not the rejected wording.
       const awaiting=pendingBudget(s,item);
       if(awaiting){budgetWaiting.push(awaiting);continue;}
+      const awaitingDismissal=pendingDismissal(s,item);
+      if(awaitingDismissal){dismissalWaiting.push(awaitingDismissal);continue;}
       if(decisions.length!==1||item.status!=='closed'&&!wordingRejected(s,item))
         throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
       const x=decisions[0],r=receipt(s,item.id,x,s.book.of(item.id));
@@ -723,7 +736,7 @@
       }
     }
     if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+reissued.length)throw Error('有已落实账未正式核定');
-    return {rows,visible,reviewSchedules,examSettlements,reissued,publicFailures,budgetWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    return {rows,visible,reviewSchedules,examSettlements,reissued,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);

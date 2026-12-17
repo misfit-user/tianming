@@ -280,6 +280,78 @@
       }
     };
   }
+  // Only one publicly recorded, unbound active civil seat. The prior native appointment
+  // receipt identifies which existing term of office the original dismissal is about.
+  const dismissalFields=['type','kind','positionId','targetId','actingPositionId'];
+  function dismissalOrder(a){
+    return only(a,dismissalFields)&&a.kind==='dismiss'&&line(a.positionId,512)&&line(a.targetId);
+  }
+  function priorAppointment(g,f,target,position,holder){
+    const id=holder?.appointmentId;
+    if(!line(id,180))return null;
+    const r=g._npcActionState?.receipts?.[JSON.stringify([id,'execute'])]?.result, refs=r?.operationRefs;
+    const op=Array.isArray(refs)&&refs.length===1&&refs[0];
+    return r&&r.actionId===id&&r.behaviorType==='appoint'&&r.outcome==='completed'&&r.phase==='execute'&&
+      r.targetId===target.id&&r.turn===holder.appointedTurn&&
+      op&&op.kind==='office'&&op.actionId===id&&op.organizationId===f.id&&
+      op.positionId===position&&op.characterId===target.id?signature(r):null;
+  }
+  function dismissalSeat(g,p,f,a){
+    const H=TM.OfficeHolderState, target=person(g,a.targetId), seat=readSeat(g,f,a.positionId);
+    const real=H.position(g,{organizationId:f.id,positionId:a.positionId});
+    if(playerSeat(g)?.f!==f||!affiliated(target,f)||!seat||seat.establishedCount!==1||
+       !line(seat.position,60)||!line(seat.deptId)||!publicOfficeEffective(g,real,f)||
+       !TM.PublicTreasury.unboundPosition(g,real.node,real.pos)||real.node.id!==seat.deptId||
+       real.pos.name!==seat.position||!TM.PoliticalActions.authority(person(g,p.actorId),p,'appointment',real)||
+       real.pos.powerSeal||real.pos.officeSeal||real.pos.sealId||
+       Object.values(real.pos.powers||{}).some(Boolean))return null;
+    const book=TM.FactionOffices.assignments(g,target.id);
+    const history=real.pos.holderHistory??[];
+    if(!book.ok||!Array.isArray(history)||history.some(h=>!obj(h)))return null;
+    return {target,seat,real,history,assigned:book.assignments};
+  }
+  function dismissalAfter(g,p,f,a,scope){
+    const now=dismissalSeat(g,p,f,a);
+    if(!now)return false;
+    const {target,seat,real,history,assigned}=now;
+    const [old,targetId,name,previous,historyBefore,others,titles,receipt]=scope;
+    return target.id===targetId&&target.name===name&&seat.position===old.position&&seat.dept===old.dept&&seat.deptId===old.deptId&&
+      seat.status==='vacant'&&seat.recordedCount===0&&seat.vacancyCount===1&&!seat.holders.length&&!seat.delegates.length&&
+      !real.pos.holder&&!real.pos.holderId&&priorAppointment(g,f,target,a.positionId,previous)===receipt&&
+      equal(history,[...historyBefore,{characterId:targetId,name,until:g.turn,reason:'npc-dismiss'}])&&
+      equal(assigned,others)&&equal([...global._offGetCharOfficeTitles(target)].sort(),titles);
+  }
+  function dismissal(g,p,f,a){
+    if(!dismissalOrder(a)||a.targetId===p.actorId||a.positionId===p.actingPositionId)return null;
+    const here=dismissalSeat(g,p,f,a);
+    if(!here)return null;
+    const {target,seat,real,history,assigned}=here;
+    const h=one(TM.OfficeHolderState.read(g,real.pos).holders,x=>x.characterId===a.targetId&&x.char===target);
+    const row=h?.row, old=seat.holders[0];
+    if(seat.status!=='occupied'||seat.recordedCount!==1||seat.vacancyCount!==0||seat.holders.length!==1||seat.delegates.length||
+       !old?.canPerform||old.characterId!==target.id||old.name!==target.name||!evidenceActive(row)||
+       !old.appointmentId||row.appointmentId!==old.appointmentId||!Number.isSafeInteger(row.appointedTurn)||
+       !TM.OfficeTenure.isCurrentAppointment(g,{pos:real.pos,holder:row}))return null;
+    const receipt=priorAppointment(g,f,target,a.positionId,row);
+    const ours=one(assigned,x=>x.faction===f.id&&x.positionId===a.positionId&&x.appointmentId===row.appointmentId&&!x.delegated);
+    if(!receipt||!ours)return null;
+    const others=assigned.filter(x=>x!==ours), title=global._offNormalizeTitleName(seat.position);
+    const before=global._offGetCharOfficeTitles(target), titles=before.filter(x=>x!==title).sort();
+    if(!title||titles.length+1!==before.length||others.some(x=>x.delegated||x.faction!==f.id||
+       global._offNormalizeTitleName(x.position)===title))return null;
+    // Clone original mutable history before the native writer appends its receipt.
+    const historyBefore=JSON.parse(JSON.stringify(history));
+    const previous={appointmentId:row.appointmentId,appointedTurn:row.appointedTurn};
+    const scope=[seat,target.id,target.name,previous,historyBefore,others,titles,receipt];
+    const label=f.name+' '+seat.dept+'·'+seat.position+'〔'+a.positionId+'〕';
+    return {text:label+' 现任 '+target.name+'〔'+target.id+'〕，原任职号 '+row.appointmentId+'；原决定免去这一席',
+      summary:label+' 原任 '+target.name+'〔'+target.id+'〕已卸任，此席空出',
+      keys:['seat:'+JSON.stringify([f.id,a.positionId]),'char:'+target.id],scope,
+      fact:[before,real.pos.powers,real.pos.authorityScope],
+      confirm(r,op){return r.behaviorType==='dismiss'&&op.kind==='office'&&op.positionId===a.positionId&&op.organizationId===f.id&&
+        op.characterId===target.id&&op.actionId===r.actionId&&r.targetId===target.id&&dismissalAfter(g,p,f,a,scope);}
+    };
+  }
   // One gameplay rule only: the nominated local treasury's numerical limit.
   const budgetKey='same-side-public-quota/1', num=n=>Number.isFinite(n)&&n>=0;
   function budgetReview(g,p){
@@ -477,15 +549,16 @@
   function noOfficeAppointment(g,p,id){
     const a=p.decision?.actions?.[0];
     if(a?.type!=='office_change')return true;
-    if(a.kind!=='appoint'||!line(a.positionId,512)||!line(a.targetId))return false;
+    if(!(a.kind==='appoint'||dismissalOrder(a))||!line(a.positionId,512)||!line(a.targetId))return false;
     const seat=TM.OfficeHolderState.positions(g,{positionId:a.positionId});
-    if(seat.length!==1||seat[0].organizationId!==p.organizationId)return false;
+    if(seat.length!==1||seat[0].organizationId!==p.organizationId)return dismissalOrder(a);
     const pos=seat[0].pos;
     if(pos.appointmentId===id)return false;
     for(const rows of [pos.actualHolders,pos.holderHistory]){
       if(rows==null)continue;
       if(!Array.isArray(rows)||rows.some(h=>!obj(h)||h.appointmentId===id||h.sourceActionId===id))return false;
     }
+    if(dismissalOrder(a))return true; // A named old term is checked separately; no receipts means still waiting, not executed.
     // Different, independently identified appointments are not this case. Unidentified
     // later history for the exact candidate does not prove the original was never executed.
     return !(pos.holderHistory||[]).some(h=>
@@ -535,14 +608,15 @@
     if(!idCard)return null;
     const {actor,f,money,auth}=idCard;
     const pilot=money&&revisit===true&&p._refereeCustody===trialOwner&&!!originWitness(p)&&!own(st.refereeDispositions||{},p.sourceId);
-    const v=money?transfer(g,p,f,a,auth,pilot,review):appointment(g,p,f,a,auth);
+    const remove=a.type==='office_change'&&a.kind==='dismiss';
+    const v=money?transfer(g,p,f,a,auth,pilot,review):remove?dismissal(g,p,f,a):appointment(g,p,f,a,auth);
     if(!v)return null;
     // 登记的原决定、世界、经办人及职权、实体对象不可换。钱余可变，须在动笔前重新调卷。
     const { _reviewProof, _refereeBudgetReview, ...record }=p;
     if(parked) record.status='waiting'; // Compare the exact original, not a new signature or deadline.
     const proof=signature([1,record,...idCard.proof,v.scope]);
     if(!register&&_reviewProof!==proof)return null;
-    return Object.assign(v,{id,proof,tool:tools[a.type],key:'queuedAction:'+p.sourceId,
+    return Object.assign(v,{id,proof,tool:remove?'dismissOfficeHolder':tools[a.type],key:'queuedAction:'+p.sourceId,
       signature:signature([proof,g.turn,v.fact]),text:actor.name+'〔'+p.actorId+'〕经办：'+v.text});
   }
   function view(ref){
@@ -679,6 +753,12 @@
       // 实办后，不能再用“空位/钱足”作可见性凭证。核原经办、现任与同一份原始回执。
       const {f,actor}=idCard,scope=orig[orig.length-1];
       if(a.type==='office_change'){
+        if(dismissalOrder(a)){
+          const op=row.operation;
+          return r.behaviorType==='dismiss'&&r.targetId===a.targetId&&op.kind==='office'&&
+            op.positionId===a.positionId&&op.organizationId===f.id&&op.characterId===a.targetId&&op.actionId===id&&
+            dismissalAfter(g,p,f,a,scope);
+        }
         const seat=readSeat(g,f,a.positionId),h=seat&&seat.holders[0],target=person(g,a.targetId);
         const real=TM.OfficeHolderState.position(g,{organizationId:f.id,positionId:a.positionId});
         return real&&openSeat(real.pos,real.node,f)&&TM.PublicTreasury.unboundPosition(g,real.node,real.pos)&&
@@ -697,7 +777,7 @@
     }catch(_){return false;}
   }
   function kinds(intake){
-    return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
+    return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺'),make(intake,'dismissOfficeHolder','执行本方原单员位免任')];
   }
   R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,fiscalDossier,fiscalCatalogue,localReader,localDossier,localCatalogue,officeDossier,officeCatalogue,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};

@@ -295,9 +295,9 @@
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
     for(const [id,proof] of summary.budgetWaiting)unresolvedOriginals.set(id,proof);
-    for(const [id,proof] of summary.collisionWaiting){
+    for(const [id,proof] of [...summary.collisionWaiting,...summary.dismissalWaiting]){
       if(currentCases.due.get(id)!==proof)
-        throw message('REFEREE_SOURCE_CHANGED','撞案原决定与开工时的保管凭据不符');
+        throw message('REFEREE_SOURCE_CHANGED','留办原决定与开工时的保管凭据不符');
       unresolvedOriginals.set(id,proof);
     }
     Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,courtExpiry,courtRegistered,dayPass,

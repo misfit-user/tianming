@@ -1058,6 +1058,13 @@
         return reason?{stop:{ok:false,reason:reason}}:w08.look(input,kit,how);
       }}));
     }
+    if (intake && Referee.Intake.hasHeldReissueOffer?.(intake)) {
+      var held=KINDS.find(function(k){return k.name==='heldReissue';});
+      if(held) kinds=kinds.concat(Object.assign({},held,{look:function(input,kit,how){
+        var reason=Referee.Intake.heldReissueWriteGate(intake,how.ctx,how.matter.id,input.ref);
+        return reason?{stop:{ok:false,reason:reason}}:held.look(input,kit,how);
+      }}));
+    }
     var book = makeBook(), names = kinds.map(function(k) { return k.name; }), closed = Object.create(null);
     Object.keys(opts.closed || {}).forEach(function(from) {
       var list = opts.closed[from];

@@ -378,5 +378,6 @@ async function live(){
  }finally{B.stop();}
 }
 async function tiny(){policyTests();await heldTests();transit();influence();prosperity();legacy();}
-(async()=>{if(!process.argv.includes('--live'))await tiny();if(!process.argv.includes('--tiny'))await live();process.exit(0);})()
+module.exports={seal};
+if(require.main===module)(async()=>{if(!process.argv.includes('--live'))await tiny();if(!process.argv.includes('--tiny'))await live();process.exit(0);})()
  .catch(e=>{console.error((e.stack||String(e)).slice(0,970));process.exit(1);});

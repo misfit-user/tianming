@@ -273,8 +273,8 @@
   }
   // v2 从众议时另立一条廷议诏令，v3 之后的封驳不会撤销它。
   // 封驳当场凭同一票数对象绑定原号；存读后只认该号、对应原文和未执行的原回报册。
-  function pendingDecision(g,r,peer,originalId){
-    if (g._savedEdictTracker!=null||!list(g._edictTracker)||!peer||!obj(peer.decision)) return null;
+  function pendingDecision(g,r,peer,originalId,readRetained){
+    if ((!readRetained&&g._savedEdictTracker!=null)||!list(g._edictTracker)||!peer||!obj(peer.decision)) return null;
     var prefix='廷议议定「'+r.topic+'」，裁决：',d=peer.decision;
     var matches=g._edictTracker.filter(function(t){
       return originalId&&t.id===originalId||typeof t.content==='string'&&t.content.startsWith(prefix);
@@ -290,6 +290,10 @@
         (originalId===undefined?t.stanceCounts!==d.counts:t.id!==originalId)) return null;
     if (t._deliveryChecked!==undefined||t._deliveryStatus!==undefined||t._crossFactionChecked!==undefined){
       if (t._crossFactionChecked!==true||t._deliveryChecked!==true||t._deliveryStatus!=='local') return null;
+    }
+    if (readRetained&&g._savedEdictTracker!=null){
+      var mirror=list(g._savedEdictTracker)&&g._savedEdictTracker.filter(function(x){return x.id===t.id;});
+      if(!mirror||mirror.length!==1||json(mirror[0])!==json(t))return null;
     }
     var outcomes=t.outcomes===undefined?[]:t.outcomes;
     if (!list(outcomes)||outcomes.length>24) return null;
@@ -398,6 +402,47 @@
   R.Civic.heldReissue.seated=seating;
   R.Civic.heldReissue.opened=opened;
   R.Civic.heldReissue.blocked=blocked;
+
+  // 推3 只登记真有公开首封驳的原卷。公开依据与当前可移案的条件分开：
+  // 待议册容量或同号执行状态改变， 只拒绝这一笔，不撤销另一件的核账。
+  function heldTrialView(g,ref){
+    var api=R.Civic.heldReissue,v=g===global.GM&&api.view(ref);
+    if(!v||v.error)return null;
+    var h=v.h,r=v.proof[0],at=g._courtRecords.indexOf(r);
+    if(at<1)return null;
+    return {id:ref,topic:v.topic,sourceTurn:h.turn,turn:g.turn,side:v.p.side,actor:v.p.actor,track:h.chaoyiTrackId,
+      tracker:h._publicHeld.tracker,minutes:json([g._courtRecords[at-1],r]),signature:v.signature};
+  }
+  function heldTrialOffer(g){
+    if(!list(g._ccHeldItems))return null;
+    var ids=Array.from(new Set(g._ccHeldItems.map(function(h){return h._publicHeld&&h._publicHeld.ref;}).filter(function(id){return line(id,96);})));
+    var valid=ids.map(function(id){return heldTrialView(g,id);}).filter(Boolean);
+    // 首刀不从多份可办原案中擅挑一份；普通留中册及原重提操作仍在。
+    return valid.length===1?valid[0]:null;
+  }
+  function heldTrialPublic(g,claim){
+    var p=R.Civic.sovereign(g),logs=g._courtRecords;
+    if(!claim||!p||p.actor!==claim.actor||p.side!==claim.side||!list(logs))return false;
+    var hits=logs.filter(function(r){return r.id===claim.id;}),at=logs.indexOf(hits[0]);
+    return hits.length===1&&at>=1&&json(logs.slice(at-1,at+1))===claim.minutes;
+  }
+  function heldTrialFact(p){return '留中「'+p.topic+'」重列待议，尚未复议';}
+  function heldTrialRetained(g,p){
+    if(!heldTrialPublic(g,p)||(g.turn!==p.turn&&g.turn!==p.turn+1)||!list(g._ccHeldItems)||!list(g._pendingTinyiTopics)||
+        g._ccHeldItems.some(function(x){return x.topic===p.topic||x.chaoyiTrackId===p.track||x._publicHeld?.ref===p.id;}))return false;
+    var logs=g._courtRecords,r=logs.find(function(x){return x.id===p.id;}),peer=logs[logs.indexOf(r)-1];
+    var t=pendingDecision(g,r,peer,p.tracker,true);
+    if(!t)return false;
+    var queues=g._pendingTinyiTopics.filter(function(x){return x.topic===p.topic||x.reissuePayload?.sourceCourtId===p.id||x.reissuePayload?.chaoyiTrackId===p.track;});
+    var expected={topic:p.topic,isReissue:true,reissuePayload:{topic:p.topic,isReissue:true,previousSealStatus:'blocked',
+      reissuedFromTurn:p.sourceTurn,reissuedCount:1,chaoyiTrackId:p.track,sourceCourtId:p.id},reissuedCount:1,source:'referee'};
+    return queues.length===1&&json(queues[0])===json(expected);
+  }
+  R.Civic.heldReissue.trialView=heldTrialView;
+  R.Civic.heldReissue.trialOffer=heldTrialOffer;
+  R.Civic.heldReissue.trialPublic=heldTrialPublic;
+  R.Civic.heldReissue.trialFact=heldTrialFact;
+  R.Civic.heldReissue.trialRetained=heldTrialRetained;
 
   // 国策与诏效是两本账。只在原效力引擎已按本轮废止明诏撤销旧诏时，移除该原令确实立过的国策。
   function completedPolicy(t,p){

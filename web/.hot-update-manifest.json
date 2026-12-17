@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "a148eea352edbf0c6ffe8e739df5af35506b79341836683e6f90bb849648750f",
-      "size": 111953
+      "sha256": "552857b626cabbc3b2098b79b07794f9a9257781bf56c3db036d9924c3e7144f",
+      "size": 111963
     },
     {
       "path": "INDEX.md",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "a33fc7aa999aaead8bc0108633bd176926c03a83fe82908ff1f1434272dfce8a",
-      "size": 48572
+      "sha256": "da6dd9f54211839e4b1b4e33e570fd1b596c0b92cb0bda2e53dc95190f52c538",
+      "size": 51684
     },
     {
       "path": "tm-referee-journal.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "b535837894ac9c41d7adb978a5a00ebac554941e32798db824200f825b27f852",
-      "size": 23326
+      "sha256": "2a778a001705dbe20daf33d19aab9815ef93b492e867a0ced7484311f3bc9da0",
+      "size": 23535
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "6a8ef54a72fb2ff6cceffe59a9dc0eb5b62ec6faf572f7e91c6dea16e7adb9f8",
-      "size": 34314
+      "sha256": "f728c1c877e2ec40612c4329055b1a07248816ae34836485326e7c4545125540",
+      "size": 37323
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6176,8 +6176,8 @@
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "c608be99e12d288457e1c936ba9b0ba815ffd134fe3b8e86b806d7c220963fb2",
-      "size": 85661
+      "sha256": "101bf0a7b5b0a48688ed01648f5f2ad09571fd37fc52893713e2da84a0df86d0",
+      "size": 86080
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "5a161c604f10244d7e376f5f4f33873048fe68aa5c8b82e5c165b8477f1f4e26",
-      "size": 180125
+      "sha256": "cfca0cca3dc10444a8cf2224df12e7cc0ae9994c30e49013dea06d45e8060e97",
+      "size": 180135
     },
     {
       "path": "tm-start-selector.js",

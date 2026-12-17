@@ -751,4 +751,56 @@ async function screen(){
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }
-screen().then(()=>console.log('PASS genuine local greeting receipt and three human choices, source/readback tests and ordinary new letter screen · zero model'),e=>{console.error(e);process.exitCode=1;});
+async function resumeOnDay(){
+  const {c,D,L,sender,me,other}=world(false);
+  c.load('tm-clock.js');
+  // Exhaust this recipient's authentic step budget with replies to ten
+  // ordinary correspondents, not by editing the allowance or receipt.
+  for(let i=0;i<D.config.dailySteps;i++) {
+    const npc=c.add('already-known-'+i,'旧通问人'+i);
+    const req=D.submitNPC(npc,{actionId:'old-greeting-'+i,activityKind:'greeting',targetId:sender.id});
+    assert.equal(req.outcome,'submitted');
+    c.deliver();
+    assert.equal(c.step(sender,D.get(req.planId),'respond','brief').outcome,'submitted');
+    c.deliver();
+  }
+  assert.equal(D.budget(sender).steps,D.config.dailySteps);
+  assert(L.startNearbyGreeting(L.offerNearbyGreeting(L.nearbyGreetings().find(x=>x.id===sender.id))));
+  const id=L.sentGreetings()[0].id,p=()=>D.get(id);
+  assert.equal(L.sentGreetings()[0].status,'arrived');
+  assert.equal(p().messages.length,1);
+  const outside=D.submitNPC(other,{actionId:'unrelated-greeting',activityKind:'greeting',targetId:sender.id});
+  assert.equal(outside.outcome,'submitted');
+  const turn=c.GM.turn,save=JSON.stringify(c.GM);
+  for(const refuse of [
+    () => { const m=p().messages[0];c.GM._npcActionState.receipts[JSON.stringify([m.actionId,m.phase])].result.source='daily-local'; },
+    () => { p().messages[0].deliveryRef.toId=other.id; },
+    () => { c.GM.chars.find(ch=>ch.id===sender.id).location='别处'; },
+    () => { c.GM.chars.find(ch=>ch.id===sender.id).locationHidden=true; },
+    () => { c.GM.chars.find(ch=>ch.id===sender.id).secret=true; },
+    () => { c.TM.RefereeRehearsalStorage={name:'other_partition'}; },
+    () => { c.GM.chars.find(ch=>ch.id===sender.id)._captured=true; },
+    () => { assert(c.TM.Player.possess(other.id).ok); }
+  ]) {
+    c.GM=JSON.parse(save);delete c.TM.RefereeRehearsalStorage;refuse();
+    const result=await c.TM.Clock.stepDay(c.GM,{silent:true});
+    assert(result.ok&&!result.greetingReplyDelivered);
+    assert.equal(p().messages.length,1,'no successor action without the original same-seat, same-place receipt');
+  }
+  c.GM=JSON.parse(save);
+  let notice;
+  c.TM.Clock.on('clock:day',ev=>notice=ev);
+  const landed=await c.TM.Clock.stepDay(c.GM,{silent:true});
+  assert(landed.ok&&notice===landed&&notice.greetingReplyDelivered,'caller can refresh new mail only after native delivery');
+  assert.equal(c.GM.turn,turn,'a settled new day, not a push of the inference button');
+  assert.equal(L.sentGreetings()[0].status,'answered','once the real shared budget renews, an NPC can answer the already-delivered greeting');
+  assert(D.view(p(),me).messages.some(x=>x.kind==='response'&&x.status==='delivered'));
+  const paper=L.readGreetingAnswer(L.sentGreetings()[0]);
+  assert(paper?.unread,'native answer delivered to the original player, not automatically read');
+  assert.equal(D.get(outside.planId).messages.length,1,'no unrelated NPC decisions woken by this first-play lane');
+  const later=await c.TM.Clock.stepDay(c.GM,{silent:true});
+  assert(later.ok&&!later.greetingReplyDelivered);
+  assert.equal(p().messages.filter(x=>x.kind==='response').length,1);
+  assert.equal(c.apiAttempts.length,0);
+}
+screen().then(resumeOnDay).then(()=>console.log('PASS genuine local greeting receipt and three human choices, source/readback tests and ordinary new letter screen · zero model'),e=>{console.error(e);process.exitCode=1;});

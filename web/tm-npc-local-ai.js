@@ -789,6 +789,69 @@
     if (receipt.reason === 'daily_activity_budget') receipt = Object.assign({}, receipt, { retryDay: period + 1 });
     return receipt;
   }
+  function presentForGreeting(ch) {
+    return ch && ch.alive !== false && !['dead','_dead','missing','_missing','captured','_captured','_captive',
+      '_imprisoned','imprisoned','fled','_fled','capturedBy'].some(k => ch[k]) &&
+      !/^(北狩|被俘|被掳|陷虏|没蕃)/.test(key(ch.presenceState)) &&
+      ![ch.status,ch._status].some(v => /^(dead|missing|captured|captive|imprisoned|fled)$/i.test(key(v)));
+  }
+  // Retry only a real human greeting delivered on an earlier day. The
+  // clock does not wake general planning or grant a fresh action slot.
+  function continueGreetingAfterDay(g, today) {
+    var D = domain(), book = g?._npcActionState?.receipts;
+    if (!book || !D || running || g !== root.GM || g.running !== true ||
+        g.busy || g._endTurnBusy || g._endTurnCommitPending || g._loadHydrationPending ||
+        TM.Referee?.Rehearsal?.partition?.() || TM.RefereeRehearsalStorage?.name || root.isWorldTransactionActive?.() ||
+        !Number.isFinite(today) || D.day(g) !== today) return null;
+    var me = actor(g.playerCharacterId), signature = TM.PoliticalActions?.signature;
+    if (!presentForGreeting(me) || me.isPlayer !== true || !player(me) ||
+        (g.playerInfo?.characterId && g.playerInfo.characterId !== me.id) || g._playerCaptive || !signature) return null;
+    var plans = D.plans(g).filter(function (p) {
+      return p.actorId === me.id && p.actor === me.name && p.status === 'awaiting_response' && p.localActivity.kind === 'greeting';
+    });
+    plans.sort(function (a, b) { return a.localActivity.createdDay - b.localActivity.createdDay || order(a.id, b.id); });
+    for (var p of plans) {
+      var a = p.localActivity, ch = actor(p.targetId), m = arr(p.messages)[0], step = arr(p.steps)[0];
+      if (!presentForGreeting(ch) || ch === me || ch.isPlayer || player(ch) || p.target !== ch.name ||
+          !D.canDeliver(me, ch, g) || ch.public === false ||
+          ['hidden','_hidden','isHidden','private','_private','isPrivate','_secret','isSecret','screened',
+            'locationHidden','hiddenLocation','_locationHidden','privateLocation','locationPrivate','_locationPrivate'].some(k => ch[k]) ||
+          (ch.secret && !D.originalGreetingGoal?.(ch, g)) ||
+          ['visibility','audience','access','accessPolicy'].some(k => ch[k] && !/^(public|open|published)$/i.test(key(ch[k]))) ||
+          ['locationVisibility','locationAudience'].some(k => ch[k] && key(ch[k]) !== 'public') ||
+          p.nextActorId !== ch.id || D.budget(ch, g).steps >= D.config.dailySteps ||
+          a.definitionVersion !== 1 || a.termsVersion !== 1 || a.cancelSenderId ||
+          !Number.isFinite(a.expiresDay) || today >= a.expiresDay || !step || p.steps.length !== 1 ||
+          !m || p.messages.length !== 1 || m.kind !== 'request' || m.phase !== 'execute' ||
+          typeof m.id !== 'string' || !m.id || typeof m.actionId !== 'string' || !m.actionId ||
+          m.sourceId !== p.id || p.id !== 'plan:' + m.actionId || m.fromId !== me.id || m.toId !== ch.id ||
+          m.termsVersion !== a.termsVersion || m.status !== 'delivered' ||
+          !Number.isFinite(m.sentDay) || m.sentDay < 0 || m.sentDay !== a.createdDay ||
+          !Number.isFinite(m.deliveredDay) || m.deliveredDay < m.sentDay || m.deliveredDay >= today ||
+          m.sentTurn !== p.createdTurn || !Number.isSafeInteger(m.deliveredTurn) ||
+          m.deliveredTurn < m.sentTurn || m.deliveredTurn > g.turn ||
+          m.deliveryRef?.id !== 'daily-delivery:' + m.id || m.deliveryRef.sourceMessageId !== m.id ||
+          m.deliveryRef.fromId !== me.id || m.deliveryRef.toId !== ch.id || m.deliveryRef.termsVersion !== a.termsVersion ||
+          p.knowledge?.[ch.id]?.lastMessageId !== m.id ||
+          g._npcPlans.filter(function (plan) { return plan?.id === p.id; }).length !== 1) continue;
+      var slotKey = JSON.stringify([m.actionId, 'execute']), slot = Object.hasOwn(book, slotKey) && book[slotKey], r = slot?.result;
+      var original = { activityKind: 'greeting', actorId: me.id, targetId: ch.id };
+      if (step.actionId !== m.actionId || step.phase !== m.phase || step.id !== m.actionId + ':execute' ||
+          step.actorId !== me.id || step.day !== m.sentDay || step.termsVersion !== a.termsVersion ||
+          step.inputHash !== signature(Object.assign({ phase: m.phase }, original)) ||
+          slot?.signature !== signature(Object.assign({ behaviorType: 'ordinary_interaction' }, original)) ||
+          r?.schemaVersion !== 2 || r.source !== 'daily-human' || r.outcome !== 'submitted' ||
+          r.phase !== m.phase || r.actionId !== m.actionId || r.planId !== p.id || r.turn !== m.sentTurn ||
+          r.actorId !== me.id || r.targetId !== ch.id || r.target !== ch.name || r.activityKind !== 'greeting' ||
+          r.behaviorType !== 'ordinary_interaction' || r.operationRefs?.length !== 1 ||
+          r.operationRefs[0]?.kind !== 'daily_step' || r.operationRefs[0].id !== step.id || r.operationRefs[0].planId !== p.id) continue;
+      var choice = dueCandidates(ch, [p])[0];
+      if (choice?.action.phase !== 'respond') continue;
+      var command = Object.assign({}, choice.action, { actionId: 'greeting-day:' + p.id + ':' + a.revision });
+      return D.submitNPC(ch, command, { inlineDelivery: true });
+    }
+    return null;
+  }
   function wake(source, detail) {
     if (running || !root.GM || !root.GM.running || root.GM.busy || root.GM._endTurnBusy || root.GM._loadHydrationPending) return { waiting: true, reason: 'world_busy' };
     if (queued && !ledger().current(queued.lease)) queued = null;
@@ -914,7 +977,7 @@
     var planning = root.GM && root.GM._npcActionState && root.GM._npcActionState.planning || {}, pending = Array.isArray(planning.pending) ? planning.pending.filter(function (q) { return q && q.actorId === String(ch && ch.id) && q.status === 'pending'; }) : [];
     return { ordinaryMode: 'local', localDue: localOnlyDue(ch), planningPending: pending.length, modelRequired: pending.length > 0, compatibilityPath: true };
   }
-  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
+  NPC.LocalAI = { config: config, wake: wake, continueGreetingAfterDay: continueGreetingAfterDay, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };

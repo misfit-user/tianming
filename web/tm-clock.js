@@ -796,6 +796,14 @@
         catch (_daErr) { /* 日常往来局部异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] daily activities:', _daErr); }
       }
 
+      // 原来已送达但未获首次答复的本人通问，随真实日序续办，不启动整套人物规划。
+      var greetingReplyDelivered = false;
+      try {
+        var greetingReply = TM.NPC?.LocalAI?.continueGreetingAfterDay?.(G, toDay);
+        greetingReplyDelivered = greetingReply?.outcome === 'submitted' && greetingReply.deliveryRefs?.length > 0;
+      }
+      catch (_greetErr) { if (global.console && console.warn) console.warn('[TM.Clock] greeting continuation:', _greetErr); }
+
       // 5. 精力按日平滑回复（30 日回满上限；当前附身角色 + 其余暂存精力角色同步回复）
       if (typeof G._energy === 'number' && isFinite(G._energy)) {
         var eMax = Number(G._energyMax) || 100;
@@ -893,6 +901,7 @@
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,
         newBlocked: newBlocked,
+        greetingReplyDelivered: greetingReplyDelivered,
         monthlyRan: monthlyRan,
         monthlyResult: monthlyResult,
         autoInferTriggered: autoInferTriggered,

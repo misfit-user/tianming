@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "ac383a1c49aaaac991ab46141124b488204da46237c652ed6efee5c5e4f625e6",
-      "size": 42051
+      "sha256": "d7743c60a233b08c1d66683273de72bedb702fe0c0b198ce1f642493cec96a65",
+      "size": 42612
     },
     {
       "path": "tm-coastal-raid.js",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "99019164b5807ba72eae93f6a2b07975af32f46773e0a0b5247ffff06640c79e",
-      "size": 91706
+      "sha256": "ed1cfe8e62901660260c8f51b9ecd228248fc74825aac285976e060a7cbd3ce0",
+      "size": 97045
     },
     {
       "path": "tm-npc-travel.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "20d426e3a8acd4a653a2c058ebdf4f6a12cc211ba856c29b7d2549b97724c5ca",
+      "sha256": "d2dbca859d83643e2b97dc5548e98aed71fff0e8677ba62d3add18f936c248ef",
       "size": 180100
     },
     {
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "25b63f5ec24df90aeeca773545e3303cfeda997d377e6ce1f5576dac9867a9fe",
-      "size": 129870
+      "sha256": "6ffeacb6495e967c0f3c000c4dd17b342fcca913cdea0ff0592facdfdba89a75",
+      "size": 129984
     },
     {
       "path": "ui/screens/docket.css",

@@ -1590,7 +1590,7 @@
         studioReadFacts(items.filter(([p])=>p==='populationConfig.initial.hiddenPopulation').map(([p,l])=>[fiscalFieldLabels[p]||l,money(p),p]))+
         '<p class="sbColophon">'+E(censusHiddenNote)+'</p></section>';
     return '<article class="studioBook studioFiscal">'+studioBookTitle('度支册 · 剧本资料',label,
-      stock?'开局国库':'编户与人口',stock?'':btn('studyEdit','户口说明与表单','brush','sbAction'))+
+      stock?'开局国库':'编户与人口',stock?btn('stockChanges','核对库存改动','inspect','sbQuiet'):btn('studyEdit','户口说明与表单','brush','sbAction'))+
       '<div class="'+(stock?'sbAccounts':'sbPopulation')+'">'+values+'</div>'+
       (stock?'<section class="sbChapter sbContext"><div class="sbLedgerHead"><h3>度支说明</h3>'+
         btn('studyContext',retained?'编辑说明':'填写说明','brush','sbQuiet')+'</div>'+studioNote(retained)+'</section>':
@@ -3219,24 +3219,29 @@
         btn('openIdentity','核对身份','man','inkBtn') : '')+'</div>');
   }
   let difference=null;
+  function stockChangeRows(rows) {
+    return rows.filter(row=>stockPaths.includes(row.path)||row.path==='guoku');
+  }
   function changesPage(previous={}) {
+    const stock=previous.scope==='stock';
     const roots=app.buildScenarioDiff();
-    const report=window.TM.ScrollChanges.collect(state.original,state.historyCheckpoint || sc(),roots);
-    const rows=report.rows, chapters=[...new Set(rows.map(r=>r.m))].sort((a,b)=>a-b);
+    const report=window.TM.ScrollChanges.collect(state.original,state.historyCheckpoint || sc(),stock?roots.filter(r=>r.key==='guoku'):roots);
+    const rows=stock?stockChangeRows(report.rows):report.rows, chapters=[...new Set(rows.map(r=>r.m))].sort((a,b)=>a-b);
     const base=state.currentProjectId?'相对已保存的修订 '+E(state.workbenchRoot?.revision || ''):'相对开卷时的底稿';
     const options=chapters.length>1 ? '<select id="changeSection" aria-label="按章目筛选"><option value="">全部章目</option>'+
       chapters.map(m=>'<option value="'+m+'">'+E(dict[m]?.[0] || '其他资料')+'</option>').join('')+'</select>' : '';
-    dialog('本次改动','<p class="changeLead">'+base+(roots.length?'，涉及 '+roots.length+' 组资料。':'，正文没有变化。')+
-      (roots.some(x=>['map','mapData'].includes(x.key))?' 地图不展开坐标。':'')+
+    dialog(stock?'开局库存改动':'本次改动','<p class="changeLead">'+base+
+      (stock?'，仅核对钱、粮、布三项。':roots.length?'，涉及 '+roots.length+' 组资料。':'，正文没有变化。')+
+      (!stock&&roots.some(x=>['map','mapData'].includes(x.key))?' 地图不展开坐标。':'')+
       (report.truncated?' 改动较多，仅展示部分条目。':'')+'</p>'+
       (rows.length?'<div class="linkTools"><label class="finder">'+icon('search')+
         '<input type="search" id="changeFind" placeholder="查改动" aria-label="检索本次改动" aria-controls="changeRows" value="'+
         E(previous.query||'')+'"></label>'+options+'</div><div id="changeCount" aria-live="polite"></div>'+
         '<div id="changeRows" role="list" aria-label="相对底稿的变动"></div>' :
-        '<div class="changeEmpty">'+icon('check')+'<p>新增、移除或改写正文后，可在这里逐项查看。<br>拟稿要先采纳，才会计入改动。</p></div>')+
-      '<div class="actions">'+btn('review','修订记录','undo','inkBtn')+btn('close','回到编辑','','vermilion')+'</div>','changeDialog');
+        '<div class="changeEmpty">'+icon('check')+'<p>'+(stock?(report.truncated?'尚未列出库存条目，不能确认全部未改。':'相对底稿，钱、粮、布没有可单列的库存改动。'):'新增、移除或改写正文后，可在这里逐项查看。<br>拟稿要先采纳，才会计入改动。')+'</p></div>')+
+      '<div class="actions">'+(stock?btn('changes','查看全卷改动','inspect','inkBtn'):'')+btn('review','修订记录','undo','inkBtn')+btn('close','回到编辑','','vermilion')+'</div>','changeDialog');
     if (!rows.length) return;
-    difference={rows,lease:adapter.captureLease(),limit:previous.limit||40};
+    difference={rows,lease:adapter.captureLease(),limit:previous.limit||40,scope:stock?'stock':''};
     if (options && chapters.some(m=>String(m)===previous.section)) $('#changeSection').value=previous.section;
     showChanges('resume');
     $('#changeRows').scrollTop=previous.top||0;
@@ -3260,7 +3265,7 @@
     const was=$('#changeRows').scrollTop;
     $('#changeRows').innerHTML=matches.slice(0,list.limit).map(({row,i})=>{
       const {kind,table,title,label,detail,hit}=row;
-      const name=[title,label].filter((v,n,all)=>n===all.indexOf(v)).join(' · ');
+      const name=list.scope==='stock'?(row.path==='guoku'?'整组国库资料（不能逐项核对）':studioFiscalFieldName(row.path,label)):[title,label].filter((v,n,all)=>n===all.indexOf(v)).join(' · ');
       const region=dict[row.m]?.[0] || '其他';
       const origin=table!==region && title!==table ? region+' / '+table : region;
       const heading='<span class="changeHead"><small class="changeKind '+kind+'">'+names[kind]+'</small>'+
@@ -3281,7 +3286,7 @@
     const row=difference.rows[i];
     if (!row?.hit) return;
     trail.push({doc,m,label:'改动清单',changes:{path:row.path,query:$('#changeFind').value,
-      section:$('#changeSection')?.value,top:$('#changeRows').scrollTop,limit:difference.limit}});
+      section:$('#changeSection')?.value,top:$('#changeRows').scrollTop,limit:difference.limit,scope:difference.scope}});
     if (trail.length>8) trail.shift();
     locate(row.hit);
   }
@@ -5443,6 +5448,7 @@
       case 'writeOpening': locate({m:0,section:0,r:0,t:4,path:'opening'});break;
       case 'preview': previewPage();break;
       case 'changes': changesPage();break;
+      case 'stockChanges': if(m===5&&t===0)changesPage({scope:'stock'});break;
       case 'changeGo': inspectChange(i);break;
       case 'changeMore': showChanges('more');break;
       case 'changeReset': {

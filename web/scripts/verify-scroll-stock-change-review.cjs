@@ -1,0 +1,30 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const web=process.argv[2]||path.resolve(__dirname,'..'),read=f=>fs.readFileSync(path.join(web,'preview',f),'utf8');
+const c={};c.window=c;vm.createContext(c);for(const f of ['scroll-locale.js','scroll-fields.js','scroll-changes.js'])vm.runInContext(read(f),c);
+const w=read('scroll-workshop.js'),cut=(a,b)=>{const i=w.indexOf(a),j=w.indexOf(b,i+1);assert(i>=0&&j>i);return w.slice(i,j)};
+const start=cut('  function stockChangeRows(','  const canArchive=');
+const make=new Function('x',`
+const {app,c,sc,state,$,dict,dialog,setLocate}=x,window=c,E=String,btn=(id,l)=>id+':'+l,icon=()=>'',adapter={captureLease:()=>lease};
+const scrollDoc={requireCurrent:l=>{if(l!==lease)throw Error('stale')}},lease={},trail=[],doc='A',m=5,stockPaths=['Money','Grain','Cloth'].map(k=>'guoku.initial'+k),studioFiscalFieldName=(p,l)=>l;
+const locate=x=>setLocate(x); let difference=null;
+${start}
+return {changesPage,inspectChange,trail,rows:()=>difference?.rows};
+`);
+const original={guoku:{initialMoney:0,initialGrain:2,initialCloth:4,historicalContext:'档',legacyAccountQuota:5},economyConfig:{taxRate:0.1}};
+const current={guoku:{initialMoney:6,initialGrain:2,initialCloth:0,historicalContext:'旧档信息',legacyAccountQuota:8},economyConfig:{taxRate:0.2}};
+const boxes={'#changeFind':{value:'',focus(){}},'#changeSection':{value:''},'#changeRows':{scrollTop:0},'#changeCount':{}};
+let modal,hit;
+const api=make({app:{buildScenarioDiff:()=>[{key:'guoku'},{key:'economyConfig'}]},c,sc:()=>current,state:{original,historyCheckpoint:current},$:sel=>boxes[sel],dict:c.TM.ScrollFields.dict,dialog:(title,body)=>modal={title,body},setLocate:p=>hit=p});
+api.changesPage({scope:'stock'});
+assert.equal(modal.title,'开局库存改动');
+assert.deepEqual(Array.from(api.rows(),r=>r.path),['guoku.initialMoney','guoku.initialCloth']);
+assert.equal(api.rows()[0].prior,'0');
+assert.equal(api.rows()[1].next,'0');
+api.inspectChange(1);assert.equal(hit.path,'guoku.initialCloth');
+assert.equal(api.trail[0].changes.scope,'stock');
+api.changesPage(api.trail[0].changes);assert.equal(modal.title,'开局库存改动');
+api.changesPage();assert.equal(modal.title,'本次改动');assert(api.rows().some(r=>r.path==='economyConfig.taxRate'));
+assert.match(w,/stock\?btn\('stockChanges'/);
+assert.match(w,/case 'stockChanges': if\(m===5&&t===0\)changesPage/);
+console.log('PASS: 帑廪只对账开局钱粮布；0 和原值保真、回到布，税率和原稿说明留全卷视图。');

@@ -722,6 +722,7 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
       }
     }
     txn.rolledBack = true;
+    if (txn.offlineRefereePresentation && reason?.code === 'AI_ABORTED') txn.offlineRefereeStopped = true;
     if (txn.captureSession) txn.captureSession.rolledBack = true;
     if (typeof window !== 'undefined') window._tmLoadGen = (window._tmLoadGen || 0) + 1;
     var validity = globalThis.TM && TM.Endturn && TM.Endturn.Validity;

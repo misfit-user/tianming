@@ -2,7 +2,7 @@
 // No actual player data: synthetic IDB pages sharing one local origin and real original turn.
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const assert=require('node:assert/strict');
-const {setup}=require('./smoke-referee-intake');
+const {setup,cash,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
 const {fixture,tick}=require('./lib-storage-read-deadlines');
 const sid='sc-tang840-840', gameKeys=['autosave','slot_0','pre_endturn'], noop=()=>{};
@@ -251,12 +251,15 @@ async function cancelled(){
   let signal,unblock;const asked=new Promise(r=>{signal=r;});const slow=new Promise(r=>{unblock=r;});
   w.hook(async(_c,o)=>{if(o.id===protocol){signal();await slow;}});
   const stages=[];
-  const outcome=B.run(B.request().ticket,{onProgress:stage=>stages.push(stage)});await asked;
+  const offer=B.request();
+  const outcome=B.run(offer.ticket,{onProgress:stage=>stages.push(stage)});await asked;
   const expected=protocol==='referee-turn'?['judge']:['judge','chronicle'];
   assert.deepEqual(stages,expected);
-  if(kind==='stop')assert(B.stop());else B.retire();
+  if(kind==='stop')assert(B.stop(offer.ticket));else B.retire();
   let timeout;const deadline=new Promise(res=>{timeout=setTimeout(()=>res({state:'still busy'}),1000);});
-  assert.equal((await Promise.race([outcome,deadline])).state,'rolled-back',w.errors.join('\n'));clearTimeout(timeout);
+  const settled=await Promise.race([outcome,deadline]);clearTimeout(timeout);
+  assert.equal(settled.state,'rolled-back',w.errors.join('\n'));
+  assert.equal(settled.stopped,kind==='stop'?true:undefined,'only this ticket\'s explicit stop followed by true rollback is confirmed');
   assert.equal(game.turn,1);assert.equal(c.GM,game);assert.equal(c.P,oldP);assert.equal(c.GM.busy,false);assert(c._tmLoadGen>gen);
   assert(B.isWorld());assert(!B.state().ready);assert.equal(w.online(),0);assert.equal(await db.api.load('autosave'),null);
   unblock();await tick();assert.equal(await db.api.load('autosave'),null);assert.equal(game.turn,1);
@@ -330,17 +333,21 @@ async function restoredLate(){
  }
 }
 async function committedLateRecord(){
- for(const stage of ['same','retired']){
+ for(const stage of ['same','retired','stop-after-write']){
  const w=await enter(),{B,c,db,game}=w, receipts=[];
  const ledger=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
  ledger.options.holdWrites=true;
  ledger.options.abortThrows=true;
  const pending=()=>ledger.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
- const run=B.run(B.request().ticket,{onCommitted:(turn,locate)=>receipts.push([turn,locate])});
+ const offer=B.request();
+ const run=B.run(offer.ticket,{onCommitted:(turn,locate)=>receipts.push([turn,locate])});
  await tick();pending().complete();await tick();
  const tx=pending();assert(tx);
+ if(stage==='stop-after-write')assert.equal(B.stop(offer.ticket),true);
  assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
- assert.equal((await run).state,'unconfirmed',w.errors.join('\n'));
+ const uncertain=await run;
+ assert.equal(uncertain.state,'unconfirmed',w.errors.join('\n'));
+ assert.equal(uncertain.stopped,undefined);
  assert.deepEqual(receipts,[]);
  assert.equal(await db.api.load('autosave'),null);
  assert.equal(await db.api.load('slot_0'),null);
@@ -348,7 +355,7 @@ async function committedLateRecord(){
  if(stage==='retired')B.retire();
  tx.complete();await tick();await c.TM.Endturn.SaveReconcile.check();
  assert.equal(c.TM.Endturn.SaveReconcile.status().state,'committed',w.errors.join('\n'));
- assert.equal(receipts.length,stage==='same'?1:0);
+ assert.equal(receipts.length,stage==='retired'?0:1);
  const locate=receipts[0]?.[1];
  if(locate){
   assert.equal(receipts[0][0],2);assert.equal(game.shijiHistory[locate()].turn,1);
@@ -358,7 +365,7 @@ async function committedLateRecord(){
  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
  assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.some(s=>s.turn===1&&s.refereeHistory===w.R.PublicHistory.copyTag)));
  B.retire();if(locate)assert.equal(locate(),null);
- await c.TM.Endturn.SaveReconcile.check();assert.equal(receipts.length,stage==='same'?1:0);
+ await c.TM.Endturn.SaveReconcile.check();assert.equal(receipts.length,stage==='retired'?0:1);
  }
 }
 async function nonSovereign(){
@@ -425,4 +432,38 @@ async function softEndings(){
   assert(saved.every(row=>row.turn===2&&row.gameState.GM._gameOver._shown===true));
  }
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,originalFeedback};
+async function draftAndCustody(){
+ const w=await enter(),{B,c,R,game}=w;
+ c.load('tm-referee-custody.js');
+ const previous=c.callAI,priorProfile=c.P.ai.key;
+ // The original NPC registration checks for a configured port. Use a fake
+ // marker only in this VM, and only with the offline stub replacing callAI.
+ c.P.ai.key='not-a-credential-fixture';c.callAI=async()=>JSON.stringify({actions:[cash]});
+ try{
+  const q=await R.Pending.planForTrial('甲国',{actorId:'a',actingPositionId:'pa',sourceId:'fixture:while-drafting',maxAttempts:1});
+  assert.equal(q.reviewReady,true,JSON.stringify(q));
+ }finally{c.callAI=previous;c.P.ai.key=priorProfile;}
+ assert.equal(c.P.ai.key,'');
+ const original=JSON.stringify(game._npcActionState);
+ assert.equal(B.request().custodyReview,false);
+ game.turn+=2;
+ game._savedEdictDrafts={'edict-pol':'unsubmitted test draft'};
+ const offer=B.request();
+ assert.equal(offer.ready,false);assert.equal(offer.ticket,undefined);
+ assert.deepEqual([...offer.draftKinds],['order']);assert.equal(offer.custodyReview,true);
+ assert.doesNotMatch(JSON.stringify(offer),/while-drafting|unsubmitted|甲州/);
+ assert.equal(R.Custody.needsReview(),true);
+ assert.equal(JSON.stringify(game._npcActionState),original);
+ assert.deepEqual(balances(c),[100,70,80]);assert.equal(w.factories(),0);assert.equal(w.online(),0);
+ game.chars.find(x=>x.id===game.playerCharacterId)._captured=true;
+ assert.equal(B.request().custodyReview,undefined);
+}
+async function previewFailureNotStop(){
+ const w=await enter(),{B,game}=w;
+ w.hook((_conv,opts)=>{if(opts.id==='referee-chronicle')throw Error('fixture ordinary fixed narration failure');});
+ const outcome=await B.run(B.request().ticket);
+ assert.equal(outcome.state,'rolled-back',w.errors.join('\n'));
+ assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
+ assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
+}
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};

@@ -36,7 +36,7 @@ export function createTitle({ root, stage, study, game, onEnter }) {
   let fsBtn = null;
   for (const b of items) {
     const lbl = h('b.q-gold', b.label);
-    const note = h('small', b.note);
+    const note = h('small', preview && b.key === 'load' ? '读本窗存档，不恢复预演' : b.note);
     const btn = h('button' + (b.primary ? '.primary' : ''), { type: 'button', dataset: b.key === 'fullscreen' ? { fullscreenToggle: '1' } : null, onclick: () => act(b.key) }, lbl, note);
     if (b.key === 'fullscreen') { fsBtn = btn; fsLabel = lbl; fsNote = note; }
     board.append(btn);
@@ -79,7 +79,12 @@ export function createTitle({ root, stage, study, game, onEnter }) {
 
   // ---------- 開卷：选卷 ----------
   function pickScenario(preset) {
-    const list = game.scenarios();
+    const all = game.scenarios();
+    const list = preview ? all.filter(s => s.official && (!preset || preset === s.id) && game.refereeTrial.offered(s.id)) : all;
+    if (preview && !list.length) {
+      return juan({ title: '開卷', note: '本窗暂无开卷许可', width: '34rem',
+        content: h('p', '这里不能开普通新局。可从「續卷」读本窗已有存档，读回不会恢复预演资格。开启新的离线预演须另有官方卷许可。') });
+    }
     let chosen = preset || (list.find((s) => s.official) || list[0])?.id;
     let mode = 'yanyi';
     const items = list.map((s) => {
@@ -91,12 +96,16 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     const modes = qianzi([{ value: 'yanyi', label: '演义' }, { value: 'strict_hist', label: '史实' }], { value: mode, onchange: (v) => { mode = v; } });
     const j = juan({
       title: '開卷', note: '择一段时日入其世', width: '52rem', height: 'min(44rem, 80vh)',
-      content: h('div', h('div.pick-list', items), h('div.pick-opts', h('span', '推演之法'), modes, h('small', { style: { color: 'var(--ink-faint)' } }, '演义任 AI 铺陈；史实依史料约束推演'))),
-      actions: [{ label: '展卷', onclick: ({ close }) => { close('ok'); startNew(chosen, mode); } },
-        ...(game.refereeTrial?.offered() ? [{label:'隔离的离线裁判预演',onclick:({close})=>{
-          if(!game.refereeTrial.offered(chosen))return;
-          close('ok');startNew(chosen,mode,true);
-        }}] : [])]
+      content: h('div', h('div.pick-list', items), h('div.pick-opts', h('span', '推演之法'), modes,
+        h('small', { style: { color: 'var(--ink-faint)' } }, preview ? '本窗只用离线固定答复，不连模型。' : '演义任 AI 铺陈；史实依史料约束推演'))),
+      actions: preview ? [{ label:'隔离的离线裁判预演', onclick:({close})=>{
+        if(j.closing)return;
+        if(!game.refereeTrial.offered(chosen)){
+          close('expired');pickScenario(chosen);
+          return;
+        }
+        close('ok');startNew(chosen,mode,true);
+      }}] : [{ label: '展卷', onclick: ({ close }) => { close('ok'); startNew(chosen, mode); } }]
     });
     return j;
   }

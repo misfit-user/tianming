@@ -406,16 +406,25 @@ const saves = {
     }
     return sm.saveToSlot(target, String(name));
   },
-  async load(key) {
+  async load(key, archiveView) {
     await boot();
     // 这些入口都已等待各自的 fullLoadGame。不能再借用其他开局或读档的 game:entered 事件。
     if (w.GM && (w.GM._endTurnBusy || w.GM._endTurnCommitPending)) throw new Error('回合尚未提交，请稍候再读档');
+    const view = rehearse()?.partition?.() ? archiveView : null;
+    if (view && !view.current()) throw new Error('隔离案卷确认已失效');
+    const manager = w.SaveManager, originalGM = w.GM, originalP = w.P;
+    const watchRead = (read) => view?.watch(() => {
+      const applying = w._tmActiveLoadTransaction;
+      return !!read && manager === w.SaveManager && manager.pendingRead === read &&
+        read.applying === true && !!applying && applying.GM === originalGM && applying.P === originalP && w.GM !== originalGM;
+    });
     const k = String(key);
     let loaded;
     if (k === 'pre') {
       const read = w.SaveManager.beginRead('pre_endturn');
       if (!read) throw new Error('已有读档正在进行');
       try {
+        watchRead(read);
         const rec = await w.TM_SaveDB.load('pre_endturn');
         if (!read.current()) throw new Error('已切换卷宗，本次读档取消');
         const chk = typeof w._validatePreEndturnSnapshot === 'function' ? w._validatePreEndturnSnapshot(rec, null, false) : { ok: false, reason: 'validator-missing' };
@@ -426,9 +435,16 @@ const saves = {
           try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_pre_endturn_mark'); } catch (_e) { /* 标记清不掉不碍 */ }
         }
       } finally { read.finish(); }
-    } else if (k.startsWith('desk:')) loaded = await w.desktopLoadSave(k.slice(5));
-    else if (k === 'deskauto') loaded = await w.desktopLoadAutoSave();
-    else loaded = await w.SaveManager.loadFromSlot(+(k.startsWith('slot:') ? k.slice(5) : k));
+    } else {
+      // Slot/desktop readers acquire their original SaveManager lease before
+      // awaiting bytes. Do not claim an existing lease if this attempt was rejected.
+      const before = view ? manager?.pendingRead : null;
+      const pending = k.startsWith('desk:') ? w.desktopLoadSave(k.slice(5))
+        : k === 'deskauto' ? w.desktopLoadAutoSave()
+        : w.SaveManager.loadFromSlot(+(k.startsWith('slot:') ? k.slice(5) : k));
+      if (view && manager?.pendingRead !== before) watchRead(manager.pendingRead);
+      loaded = await pending;
+    }
     if (loaded === false) throw new Error('未能读入该存档。请检查是否已切换卷宗或存档损坏。');
     rehearse()?.changed();
     return true;

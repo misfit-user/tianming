@@ -10,6 +10,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   const appointment={
     unverified:'本位的原任职或官册尚不能核定。',
     'no-proven-authority':'未查到本位有可核验的原任命权。',
+    'ambiguous-authority':'本位有不止一项有效的任命职权，不能确定应以哪一职送审。',
     'no-proven-vacancy':'本位有原任命权，但未查到辖内适用的正式空缺。',
     'scope-and-vacancy':'已核到本位原任命权及辖内实缺；尚未核人选。'
   }[prep.appointment];
@@ -23,19 +24,21 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   };
   const toPrepare=prep.ready||!Array.isArray(prep.draftKinds)?[]:
     [...new Set(prep.draftKinds)].filter(k=>Object.hasOwn(draftHelp,k));
+  const reopen=()=>{
+    if(invalidated||confirmed||confirm.closing)return;
+    confirm.close('recheck');
+    openRehearsalTurn(game,refresh,openCustody,openPublicRecord);
+  };
   const body=h('div.referee-rehearsal',
     h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
     h('p','核对原案、回执和史记后才提交本回合；公开史不展示限知细账。不会改走普通推演。'),
     prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
       :h('p',prep.reason||'此时不能启动。'),
+    prep.appointment==='ambiguous-authority'?h('button',{type:'button',onclick:reopen},'重新核对本位'):null,
     toPrepare.length?h('div.referee-draft-check',
       h('p','只列需要核对的入口，不展示内容，不替你提交或清稿。'),
       h('ul',toPrepare.map(k=>h('li',draftHelp[k]))),
-      h('button',{type:'button',onclick:()=>{
-        if(invalidated||confirmed||confirm.closing)return;
-        confirm.close('recheck');
-        openRehearsalTurn(game,refresh,openCustody,openPublicRecord);
-      }},'重新核对')):null,
+      h('button',{type:'button',onclick:reopen},'重新核对')):null,
     prep.custodyReview===true?h('div',
       h('p','有你可处置的到期原案暂不能复核。可先去「政 → 裁判接管待办」查看；这里不自动撤案或代办。'),
       typeof openCustody==='function'?h('button',{type:'button',onclick:()=>{
@@ -95,7 +98,8 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       if(invalidated||r.sameView!==true){stopListening();return;}
       const text={
         committed:'本回合已按原回执核对，并写入预演存档。',
-        'rolled-back':restoredText||'本回合没有提交，已还原至原回合。本次预演许可已结束。',
+        'rolled-back':restoredText||(r.stopped===true?'已按停止请求还原原局，本回合没有提交；本次预演许可已结束。'
+          :'本回合没有提交，已还原至原回合。本次预演许可已结束。'),
         unconfirmed:restoredText||(settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。'),
         blocked:'目前未能开启裁判预演；没有自动改走普通推演。'
       }[r.state];

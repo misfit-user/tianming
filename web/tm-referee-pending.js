@@ -274,7 +274,8 @@
       const auth=P.authority(a,ref,'appointment',null,g);
       if(auth&&!auth.delegated&&auth.pos===x.pos&&auth.node===x.node&&auth.appointmentId===appointmentId)grants.push(ref);
     }
-    if(grants.length!==1)return 'no-proven-authority';
+    if(!grants.length)return 'no-proven-authority';
+    if(grants.length>1)return 'ambiguous-authority';
     const group=O.positions(g,{id:organizationId});
     if(!group.ok)return 'unverified';
     return group.positions.some(seat=>{

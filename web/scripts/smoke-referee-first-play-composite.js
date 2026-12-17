@@ -836,6 +836,103 @@ async function fractionalFaceOrder(){
  assert.equal(w.asks(),asks);assert.equal(w.online(),0);
  console.log('PASS a real face order signed after a short traditional interval remains visible after the following close and load');
 }
+async function npcMemorialDelivery(){
+ const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,canvas=h('main');
+ c.load('tm-faction-npc-memorial.js');c.load('tm-hongyan-office.js');
+ c.renderLetterPanel=noop;
+ const T=c.TM,P=T.PoliticalActions,L=T.NPC.ActionLedger,f=g.facs.find(o=>o.id==='fa');
+ const own=g.chars.find(ch=>ch.id===g.playerCharacterId);
+ assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
+ // The small office complement is a fixture; the producer, decision entry,
+ // canonical receipt, mechanical mail delivery and UI below are not stubs.
+ assert(T.FactionNpcMemorial.generate().generated>0);
+ const chosen=g._npcPlans.find(x=>x.sourceId==='local:memorial:fa:1'&&x.operation.type==='memorial');
+ assert(chosen);assert.equal(chosen.status,'active');assert(!chosen.linkedPlanId);
+ const actor=P.resolve('character',{id:chosen.actorId});
+ assert(actor&&!actor.isPlayer&&actor.factionId===f.id);
+ const body='请核卷仓馆藏册页，缺页另列报来。';
+ const officialDecision={actions:[{type:'memorial',sourcePlanId:chosen.id,
+  targetId:own.id,content:body}]};
+ assert.deepEqual(plain(game.letters.inbox().fresh),[]);
+ assert.deepEqual(plain(game.select.docket()),[]);
+ const report=L.ingest({actorId:actor.id,behaviorType:'private_correspondence',targetId:own.id,
+  intent:'自报已经送达',executionMode:'self_report'},'referee-fixed-report-control');
+ assert.equal(report.outcome,'noop');assert(!chosen.linkedPlanId);
+ assert.deepEqual(plain(game.letters.inbox().fresh),[]);
+ const origin={actorId:actor.id,sourceId:'office:fixture-memorial-decision'};
+ const result=T.FactionActionEngine.applyDecision(f,officialDecision,origin);
+ const sent=result.results[0];
+ assert.equal(sent?.outcome,'submitted',txt(result));
+ assert.equal(sent.actionId,'political-plan:'+chosen.id);
+ const p=g._npcPlans.find(x=>x.id===sent.planId),m=p?.messages[0];
+ assert(m);assert.deepEqual(plain(sent.operationRefs),[{kind:'npc_message',id:m.id,planId:p.id}]);
+ assert.deepEqual(plain(L.state(g).receipts[JSON.stringify([sent.actionId,'execute'])]?.result),plain(sent));
+ assert.equal(chosen.linkedPlanId,p.id);
+ assert.equal(chosen.status,'waiting');
+ const court=f.npcMemorials.find(x=>x.sourceActionId===sent.actionId);
+ assert(court);assert.equal(court.planId,p.id);
+ assert.equal(m.sourceId,p.id);assert.equal(m.fromId,actor.id);assert.equal(m.toId,own.id);assert.equal(m.content,body);
+ assert.equal(m.status,'in_transit');assert.equal(m.deliveryTurn,2);assert(!m.deliveredTurn);
+ assert.equal(game.letters.letter(m.id),null);
+ assert(!L.planView(p,own),'the player has no original participant knowledge yet');
+ assert.deepEqual(plain(game.letters.inbox().fresh),[]);
+ assert.deepEqual(plain(game.select.docket()),[]);
+ const read=(x,delivery)=>{
+  const plan=x._npcPlans.find(row=>row.id===p.id),msg=plan.messages.find(row=>row.id===m.id);
+  const receipts=x._npcActionState.receipts,matching=x.letters.filter(l=>l.id===m.id);
+  assert.equal(Object.values(receipts).filter(r=>r.result.actionId===sent.actionId).length,1);
+  assert.deepEqual(plain(receipts[JSON.stringify([sent.actionId,'execute'])].result),plain(sent));
+  assert.equal(plan.messages.length,1,'only actual delivery, no automatic response or decision');
+  assert.equal(x._npcPlans.find(a=>a.id===chosen.id).linkedPlanId,p.id);
+  assert.equal(msg.status,delivery?'delivered':'in_transit');
+  assert.equal(matching.length,delivery?1:0);
+  if(delivery){
+   assert.equal(msg.deliveredTurn,2);
+   assert.equal(plan.knowledge[own.id].lastMessageId,m.id);
+   assert.deepEqual(plain([matching[0].npcPlanId,matching[0].npcMessageId,matching[0].toId,matching[0].content]),[p.id,m.id,own.id,body]);
+   assert.equal(plan.nextActorId,own.id);assert.equal(plan.status,'awaiting_response');
+  }else assert(!plan.knowledge[own.id]);
+  assert.equal(x.memorials.length,0,'the received political letter never becomes a second formal petition');
+  assert.doesNotMatch(txt(x.shijiHistory),/请核卷仓馆藏册页|缺页另列报来/);
+ };
+ read(g,false);
+ assert(await game.saves.save('原创候奏·仍在驿途',{slot:1}));
+ read((await db.api.load('slot_1')).gameState.GM,false);
+ const errors=[];
+ w.hook(conv=>{try{assert(!txt(conv).includes(body));}catch(err){errors.push(err);throw err;}});
+ assert(openRehearsalTurn(game));await accept(s.at(-1));
+ if(errors.length)throw errors[0];
+ assert.equal(s.at(-1).opts.title,'预演回报',w.errors.join('\n'));
+ assert.match(node(s.at(-1),'p').textContent,/写入预演存档/);s.at(-1).close('ok');
+ assert.equal(c.TM.SimTime.now(g),30);assert.deepEqual(advances,[2]);read(g,true);
+ for(const key of ['slot_0','autosave'])read((await db.api.load(key)).gameState.GM,true);
+ assert.deepEqual(Array.from(game.letters.inbox().fresh,x=>x.id),[m.id]);
+ assert.equal(game.letters.letter(m.id).content,body);
+ // A normal next period while the player has not acted must retain the
+ // single existing delivery, not auto-answer it or stamp a fresh arrival.
+ assert(openRehearsalTurn(game));await accept(s.at(-1));
+ if(errors.length)throw errors[0];
+ assert.equal(s.at(-1).opts.title,'预演回报',w.errors.join('\n'));
+ assert.match(node(s.at(-1),'p').textContent,/写入预演存档/);s.at(-1).close('ok');
+ assert.equal(c.TM.SimTime.now(g),60);assert.deepEqual(advances,[2,3]);read(g,true);
+ for(const key of ['slot_0','autosave'])read((await db.api.load(key)).gameState.GM,true);
+ assert.deepEqual(Array.from(game.letters.inbox().fresh,x=>x.id),[m.id]);
+ const before=w.asks();
+ const book=w.openSaves({game,inGame:true,onLoaded:noop});
+ const original=await until(()=>node(book,'button.q-yapai',/^启封$/),'actual archive of the arrived NPC paper');
+ const loading=original.props.onclick();await accept(s.at(-1));await loading;
+ assert.equal(book.reason,'ok');assert.notEqual(c.GM,g);read(c.GM,true);
+ assert.equal(c.TM.SimTime.now(c.GM),60);
+ assert.equal(game.refereeTrial.request().ready,false);
+ const letters=w.createLetters({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>w.profileOf(game.perspective())});
+ await letters.open();
+ assert(find(canvas,n=>n.tag==='p.body'&&n.textContent===body).length,'actual 鸿雁 opens the received original');
+ assert.equal(game.letters.letter(m.id).unread,false);
+ await letters.close();
+ assert(L.advance(c.GM).ok);read(c.GM,true);
+ assert.equal(w.asks(),before);assert.equal(w.online(),0);
+ console.log('PASS native NPC memorial candidate, original submission receipt, real canonical delivery and the matching player letter through both slots and deliberate archive load');
+}
 async function openingToNextPeriod(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets;
  const mail=await writeLettersFromOpening(w,{keepPersonal:true,urgent:true});
@@ -1066,6 +1163,11 @@ async function openingMailAcrossDays(abortArrival=false){
  assert.equal(w.asks(),calls);assert.equal(w.online(),0);
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
-(async()=>{await fractionalFaceOrder();if(process.argv.includes('--fractional-order-only'))return;await resumeWelcome();await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
+(async()=>{
+ if(process.argv.includes('--npc-memorial-only'))return npcMemorialDelivery();
+ if(process.argv.includes('--fractional-order-only'))return fractionalFaceOrder();
+ await fractionalFaceOrder();await resumeWelcome();await npcMemorialDelivery();
+ await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);
+ await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');
 })().catch(e=>{console.error(e);process.exitCode=1;});

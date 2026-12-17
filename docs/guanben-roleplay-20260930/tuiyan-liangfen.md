@@ -749,7 +749,11 @@ Agent 模式也有工具、也有回执，同志 11-05 判它失败（推演稿 
 
 本核对点实际复跑六项轻验：`smoke-referee-turn-gate.js`、`smoke-referee-rehearsal-title.js`、`smoke-referee-rehearsal-saves.js`、`smoke-referee-rehearsal-ui.js`、`smoke-referee-public-history.js` 与单选的 `smoke-referee-first-play-composite.js`，均通过。不把浏览器脚本、整卷或真实模型计入。
 
-**能先做的独立下一刀（源码所见，未接、未验）**：按 3.17 先拆查一个可离线的既有来件，不搬整套旧调用。本点 `tm-endturn-pipeline-steps.js` 的 `ai` 试录支路不进 `_endTurn_aiInfer`；`_runPostRenderTurnOpeners` 仍做势力衍生量，却在旧 `FactionNpcMemorial` 等产出器前返回。日序与 `ActionLedger.advance` 的保留只能证明原机械事件继续，不能证明旧人物产出接回。最先查旧 `FactionNpcMemorial.generate → PoliticalActions.localCandidates('memorial')`：源码表明目前只登记 NPC 的原候择，不代表折子已成、已送达或已批。先以小夹具追出一个既有政务候择到原投递与同号回条的真实来源，区分不可见、仅候择、已送达与本人已阅；证据不足就不启用该产出器。以后接单一支路也不得复用旧 `p1` 主写回或顺带恢复 `sc17`。普通入口是还没做的产品功能，不是多跑一轮就会出现；3.17 的其他旧产出与推3 心得未接齐，3.19 的记要并收工另保留推5的范围。
+**3.17 旧 NPC 过渡的第一条可核来件**：按 3.17 先拆查一个可离线的既有来件，不搬整套旧调用。本点 `tm-endturn-pipeline-steps.js` 的 `ai` 试录支路不进 `_endTurn_aiInfer`；`_runPostRenderTurnOpeners` 仍做势力衍生量，却在旧 `FactionNpcMemorial` 等产出器前返回。日序与 `ActionLedger.advance` 的保留只能证明原机械事件继续，不能证明旧人物产出接回。最先查旧 `FactionNpcMemorial.generate → PoliticalActions.localCandidates('memorial')`：源码表明目前只登记 NPC 的候选，不代表折子已成、已送达或已批。
+
+现已用 `smoke-referee-first-play-composite.js --npc-memorial-only`（默认组合也会运行）验这一段：真实天启开卷的小世界调用原候选生成器；固定的具名决断通过原 `FactionActionEngine.applyDecision`，取得同一原案、文书计划与投递消息号的**提交回执**。回来的是普通原鸿雁来函，不是 `GM.memorials` 的第二封旧待批奏折，也没有新增审批权限或立公开案。发送后仍在途，手存本没有该来函或收件者知情；真实确认下一期后，原 `ActionLedger.advance` 在第 30 日投递一次，同一消息号进原鸿雁和双槽。第 60 日仍是原到达日、原提交回执和一份未答的原函，启封时能展读、记已阅；自报“已到”不送达，另证真实读档不会自动回答、复寄或复用预演许可。该定向不直接设置到达字段、不注入已投递来函；原提交回执与原消息的实际投递记录分开核，不把前者当送达凭据。官员、官署和具体决断来自小夹具，不是官卷自然出奏，更不是联网模型。
+
+**产品上还没接的下一段**：隔离推演不会自动调用上述 NPC 产生器，也没给模型增加这件正文；将来只有能证明来源、收件人与日期，并能经原入口产生具体的在职决断，才可按一支接回，不得把候选直接改成“已收”。以后接单一支路也不复用旧 `p1` 主写回或顺带恢复 `sc17`。普通入口是还没做的产品功能，不是多跑一轮就会出现；3.17 的其他旧产出与推3 心得未接齐，3.19 的记要并收工另保留推5的范围。
 
 **轻量首玩组合（可由现有 CI 自动发现）**：`node web/scripts/smoke-referee-first-play-composite.js` 补上同一回合两个真人原入口的组合。取天启原卷现成的 350 名制度配置，在已入局的隔离小世界中，经新版诏书适配器颁行单一改额原诏、原问对处理器下达另一查册差事；两件不预注入裁判案。用新版真实确认卷、原 `game.refereeTrial`、固定回答及原传统事务，实录科举 350 → 370 但不开科，交办栏 5% 是承办自报、仍待核。故意声称“已开科”被退回；真实回报只计 1 条回执，可打开的公开试录不抄名额或差事细账。原两槽都有同号制度回执和待核自报；从新版案卷目录明确启封后，真读档保留两笔各自正确的状态，不复用旧裁判资格。另让两笔先完成内存写主再中止同一双槽，验证不抢报成功、原两笔都还原、只存原恢复点、不留下伪回执。这里运行实际前端组件与适配器，但绘制、地图、开局外壳和 IndexedDB 设备为小夹具；不是完整官卷、实际浏览器或正式模式验收。普通模式选择、官职请示／提名的官卷原案源与承办交接，以及关游戏后的裁判续办仍按上表分别补证。
 

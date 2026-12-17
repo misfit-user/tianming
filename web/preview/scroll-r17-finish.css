@@ -2703,3 +2703,39 @@
 #sheet[data-tm-layout=desktop] #work .officeRegisterActions button:hover {
   background:var(--ed-hover);color:var(--ed-sign);
 }
+
+/* 国库原有六格按物项对读，保留独立标签、输入、显示单位及验证。 */
+#sheet #work .treasuryRegister {min-width:0;border-block-start:1px solid #a8957fc7}
+#sheet #work .treasuryRegister :is(.treasuryHead,.treasuryRow) {
+  display:grid;grid-template-columns:minmax(28px,.32fr) minmax(0,1fr) minmax(0,1fr);
+  gap:7px clamp(6px,2vw,22px);align-items:start;
+}
+#sheet #work .treasuryHead {
+  padding-block:4px 5px;border-block-end:1px solid #c3b0999e;
+  color:var(--ed-muted,#655247);font:650 12px/1.45 var(--ed-sans,var(--ui));
+}
+#sheet #work .treasuryRow {padding-block:5px;border-block-end:1px solid #c3b09975}
+#sheet #work .treasuryKind {
+  padding-block-start:7px;color:var(--ed-ink,#322820);
+  font:660 17px/1.4 var(--ed-serif,var(--song));
+}
+#sheet #work .treasuryRegister .field {position:relative;min-width:0;margin:0}
+#sheet #work .treasuryRegister .fieldCaption {
+  position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%);
+  white-space:nowrap;margin:0;padding:0;border:0;
+}
+#sheet #work .treasuryRegister .field input[type=number] {
+  width:100%;min-width:0;min-height:36px;padding:5px 8px;border-radius:0;
+  background:#f8f3e9;font-variant-numeric:tabular-nums;text-align:end;
+}
+#sheet #work .treasuryRegister .numberReadout {
+  text-align:end;padding-inline:7px;color:#685443;
+  font:520 12px/1.35 var(--ed-sans,var(--ui));font-variant-numeric:tabular-nums;
+}
+#sheet #work .treasuryRegister #treasuryTitle {
+  margin:0;padding-block:7px 3px;color:var(--ed-ink,#322820);
+  font:700 18px/1.4 var(--ed-serif,var(--song));
+}
+#sheet #work .treasuryRegister #treasuryTitle small {
+  margin-inline-start:6px;color:var(--ed-muted,#655247);font:600 12px/1.4 var(--ed-sans,var(--ui));
+}

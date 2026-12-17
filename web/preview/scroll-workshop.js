@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=office-ledger-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=treasury-ledger-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1854,7 +1854,27 @@
     '7:0':[['name','题名与分类'],['description|desc','史事正文']],
     '7:1':[['triggerTurn|triggered|historical|isOpeningEvent|trigger','何时触发'],['effect','触发后发生什么']]
   };
+  function treasuryRegister(items,renderField) {
+    const resources=[['Money','钱'],['Grain','粮'],['Cloth','布']];
+    const rows=resources.map(([key,label])=>[label,...['initial','quota'].map(
+      stem=>items.findIndex(([path])=>path==='guoku.'+stem+key))]);
+    if(rows.some(([,a,b])=>a<0||b<0))return null;
+    const used=new Set();
+    const slips=rows.map(([label,a,b])=>{
+      used.add(a);used.add(b);
+      return '<div class="treasuryRow"><span class="treasuryKind" aria-hidden="true">'+label+'</span>'+
+        renderField(items[a],a)+renderField(items[b],b)+'</div>';
+    }).join('');
+    return '<section class="treasuryRegister w3" aria-labelledby="treasuryTitle">'+
+      '<h3 id="treasuryTitle">帑廪 <small>开局国库</small></h3>'+
+      '<div class="treasuryHead" aria-hidden="true"><span>物项</span><span>开局库存</span><span>定额（剧本）</span></div>'+
+      slips+'</section>'+items.map((item,i)=>used.has(i)?'':renderField(item,i)).join('');
+  }
   function folioFields(items,renderField) {
+    if(m===5 && t===0) {
+      const register=treasuryRegister(items,renderField);
+      if(register!==null)return register;
+    }
     const key=listPath()||'';
     const main=[m===0, key==='characters',key==='factions',key==='officeTree',key==='cities',m===5,key==='military.initialTroops',key.startsWith('events')][m];
     const defs=main && folioCuts[m+':'+t];

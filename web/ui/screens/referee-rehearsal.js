@@ -45,14 +45,15 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,progressNote,waitingNote,findRecord,readCount,renderLink,renderCount,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,progressNote,waitingNote,findRecord,readCount,readPartial,renderLink,renderCount,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
-  const onCommitted=(_turn,locate,count)=>{
+  const onCommitted=(_turn,locate,count,partial)=>{
     if(invalidated)return;
     settledOnDisk=true;
     findRecord=typeof locate==='function'?locate:null;
     readCount=typeof count==='function'?count:null;
+    readPartial=typeof partial==='function'?partial:null;
     if(waitingNote&&report&&!report.closing)waitingNote.textContent=acknowledged;
     renderCount?.();
     renderLink?.();
@@ -110,9 +111,14 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         const note=h('p',text);
         if(r.state==='unconfirmed'&&!settledOnDisk&&!restoredText)waitingNote=note;
         const details=h('p.referee-receipt-count',{hidden:true});
-        const response=h('div',note,details);
+        const partial=h('p.referee-public-case-result',{hidden:true});
+        const response=h('div',note,details,partial);
         renderCount=()=>{
           if(!settledOnDisk||invalidated||!report||report.closing)return;
+          if(readPartial?.()===true){
+            partial.hidden=false;
+            partial.textContent='有公开要务经核对仍未办成，未记入实账。原待决事项仍可到「政」查阅。';
+          }
           const count=readCount?.();
           if(!Number.isSafeInteger(count)||count<0||count>64)return;
           details.hidden=false;
@@ -133,11 +139,11 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
             report.close('public-record');
             openPublicRecord(at);
           }},'查看本回合公开试录');
-          replaceChildren(response,note,details,read);
+          replaceChildren(response,note,details,partial,read);
         };
         report=juan({title:'预演回报',content:response,onClosing:()=>{
-          waitingNote=null;findRecord=null;readCount=null;renderLink=null;renderCount=null;
-          replaceChildren(note);replaceChildren(details);replaceChildren(response);
+          waitingNote=null;findRecord=null;readCount=null;readPartial=null;renderLink=null;renderCount=null;
+          replaceChildren(note);replaceChildren(details);replaceChildren(partial);replaceChildren(response);
           stopListening();
         }});
         if(r.state==='committed'||r.state==='unconfirmed'){renderCount();renderLink();}

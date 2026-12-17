@@ -341,11 +341,28 @@
     ];
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
+  // An unactionable original public issue may fail its account check without
+  // destroying a separate proved act. This never applies to an order, review,
+  // merged case, official decision, facet, or any entry with a write receipt.
+  function failedPublicIssue(s,item){
+    if(item.kind!=='signal'||item.status!=='failed'||item.by!=='check'||item.returns!==s.docket.limits.returns||
+       item.keys.length!==1||!item.keys[0].startsWith('currentIssue:')||s.book.of(item.id).length)return null;
+    const key=item.keys[0], evidence=s.evidence.get(item.id);
+    if(evidence?.length!==1||evidence[0].key!==key)return null;
+    const id=key.slice('currentIssue:'.length);
+    const issue=publicInput(s.g).currentIssues.find(x=>x.id===id);
+    return issue?{id,original:JSON.stringify(issue)}:null;
+  }
+  function publicFailuresStillMatch(g,rows){
+    if(!rows.length)return true;
+    const live=new Map(publicInput(g).currentIssues.map(x=>[x.id,JSON.stringify(x)]));
+    return rows.every(x=>live.get(x.id)===x.original);
+  }
   function trialSummary(intake,ctx){
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], items=s.docket.items();
+    const rows=[], visible=[], publicFailures=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -354,7 +371,10 @@
         continue;
       }
       if(!decisions){
-        if(item.status!=='deferred')throw Error('无写主件不能宣布办成，只能留案');
+        if(item.status==='deferred')continue;
+        const failed=failedPublicIssue(s,item);
+        if(!failed)throw Error('无写主件不能宣布办成，须留案或以原公开要务的未成凭据核定');
+        publicFailures.push(failed);
         continue;
       }
       if(item.status!=='closed'||decisions.length!==1)throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
@@ -371,7 +391,7 @@
       }
     }
     if(s.book.list().length!==rows.length)throw Error('有已落实账未正式结案');
-    return {rows,visible,counts:s.docket.summary()};
+    return {rows,visible,publicFailures,counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -427,5 +447,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,trialSummary,publicFailuresStillMatch,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

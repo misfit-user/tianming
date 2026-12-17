@@ -33,7 +33,7 @@ function originalFeedback(c,bus){
  const install=vm.runInContext('(function(bus){'+source+'\ninstallFeedback();})',c,{filename:'ui/adapter/kernel.js'});
  install(bus);
 }
-async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=false}={}){
+async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=false,partial=''}={}){
  const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
  await db.api.open();
  Object.assign(g,{sid,_campaignId:'old-menu-shell',_timelineId:'old-menu-timeline',running:false,busy:false,
@@ -77,7 +77,7 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=fals
  assert.equal((await B.stage(sid,({turn})=>{
    factories++;
    const execute=accounting&&turn===2;
-   const workload=scripted(c,{own:!!execute&&sovereign,...(execute?{source,tool:'transferPublic'}:{})});
+   const workload=scripted(c,{own:!!execute&&sovereign,...(execute?{source,tool:'transferPublic',partial}:{})});
    return async(conv,opts)=>{
      fixtureRequests++;
      if(replyHook)await replyHook(conv,opts,fixtureRequests);
@@ -455,6 +455,44 @@ async function accountingFeedback(){
  }
  console.log('PASS real turn and dual slots distinguish original visible receipts, true zero, and retired or unproved presentation');
 }
+async function partialRound(){
+ for(const partial of ['public','facet','written']){
+  const w=await enter({accounting:true,partial}),{B,c,db,game,R}=w,notes=[];
+  const run=()=>B.run(B.request().ticket,{onCommitted:(turn,_locate,count,outcome)=>notes.push({turn,count,outcome})});
+  const issue={id:'fixture-public-canal',visibility:'public',title:'待核渠册',description:'先按段查原有的工簿。',status:'pending',raisedTurn:1};
+  game.currentIssues=[issue];
+  assert.equal((await run()).state,'committed',w.errors.join('\n'));
+  const next=await run();
+  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
+  if(partial!=='public'){
+   assert.equal(next.state,'rolled-back',w.errors.join('\n'));
+   assert.match(w.errors.join('\n'),partial==='facet'?/必审面尚无可核结论/:/登记原决定未完成核账/);
+   assert.deepEqual(balances(c),[100,70,80]);
+   assert.equal(notes.length,1);
+   assert(saved.every(s=>s.turn===2&&!s.gameState.GM._publicTreasuryTransfers?.length));
+   assert.equal(c.TM.PoliticalActions.flush(),0,'the old path cannot consume the unverified act');
+   continue;
+  }
+  assert.equal(next.state,'committed',w.errors.join('\n'));
+  assert.equal(notes.length,2);assert.equal(notes[1].count(),1);
+  assert.equal(notes[1].outcome?.(),true,'verified public failure is distinct from the successful receipt');
+  game.currentIssues[0].visibility='private';assert.equal(notes[1].outcome?.(),null);
+  game.currentIssues[0].visibility='public';assert.equal(notes[1].outcome?.(),true);
+  assert.deepEqual(balances(c),[40,130,80]);
+  for(const row of saved){
+   const g=row.gameState.GM;
+   assert.equal(g.turn,3);
+   assert.equal(g._publicTreasuryTransfers.length,1);
+   assert.equal(g.currentIssues.filter(x=>x.id===issue.id&&x.status==='pending').length,1);
+   assert.doesNotMatch(JSON.stringify(R.PublicHistory.publicTurn(g.shijiHistory.at(-1))),/待核渠册|fixture-public-canal|已经办妥/);
+  }
+  assert.equal((await run()).state,'committed',w.errors.join('\n'));
+  assert.equal(game._publicTreasuryTransfers.length,1);
+  assert.equal(notes.at(-1).outcome?.(),false,'the old failure is not a new failure on the next turn');
+  assert.equal(w.online(),0);
+ }
+ console.log('PASS real turn preserves the unrelated verified payout after a public no-write case fails, not after a mandatory face or a written case fails');
+}
 async function nonSovereign(){
  const w=await enter({sovereign:false}),{B,c,game,db}=w,noticed=[];
  assert.equal(c.TM.PerspectiveInfer.isSovereignMode(game),false);
@@ -555,4 +593,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};

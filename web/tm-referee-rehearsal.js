@@ -176,7 +176,7 @@
           // Presentation is never part of the commit or cancellation decision.
           try{onProgress?.(stage);}catch(_){/* no visible progress if the UI port fails */}
         },
-        committed:(readCount)=>{
+        committed:(readCount,readPartial)=>{
           if(stopNotice||!same(s)||s.g.turn!==turn+1)return;
           s.pendingCommit=false;stopNotice=true;
           // Return a read-only locator, not a copy of a scroll or a reusable turn id.
@@ -185,8 +185,8 @@
             if(!original||!same(s)||s.g.turn!==turn+1||publicRecord(s.g,turn)!==original)return null;
             return s.g.shijiHistory.indexOf(original);
           };
-          const count=()=>same(s)&&s.g.turn===turn+1&&typeof readCount==='function'?readCount():null;
-          onCommitted?.(s.g.turn,locate,count);
+          const live=read=>()=>same(s)&&s.g.turn===turn+1&&typeof read==='function'?read():null;
+          onCommitted?.(s.g.turn,locate,live(readCount),live(readPartial));
         },
         restored:kind=>{
           if(restoredView||stopNotice||!['prepared-only','aborted'].includes(kind)||session!==s||

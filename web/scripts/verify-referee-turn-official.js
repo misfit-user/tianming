@@ -8,8 +8,8 @@ const {fixture}=require('./lib-storage-read-deadlines');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function answer(text,calls=[]){return{ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'};}
-function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
-  let queue,serial=0,storyCalls=0,writes=0;
+function scripted(c,{source,tool,story='good',rejectFacet=false,own=false,partial=''}){
+  let queue,serial=0,storyCalls=0,writes=0,failedMatter='',returns=0;
   const judge=(conv,opt)=>{
     if(opt.id==='referee-chronicle'){
       console.log('offline chronicle received',story);
@@ -19,6 +19,10 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
       assert.deepEqual(Object.keys(input),['turn','rows']);
       assert(!conv.system.includes(source));
       assert.equal(input.rows.length,own?1:0);
+      if(partial==='public')assert.equal(returns,3);
+      assert.notEqual(partial,'facet','a failed mandatory face never goes to the narrator');
+      assert.notEqual(partial,'written','a written case without correct accounts never goes to the narrator');
+      assert.doesNotMatch(JSON.stringify(input),/待核渠册|fixture-public-canal/);
       return answer(JSON.stringify({order:story==='bad'?['fabricated-ref']:input.rows.map(x=>x.id),style:'annal'}));
     }
     assert.equal(opt.id,'referee-turn');
@@ -32,14 +36,29 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
       assert.equal(decide.length,tool?1:0,raw);
       for(const [matter] of decide){
         assert.ok(matter.endsWith(encodeURIComponent(source)),matter);
-        queue.push(['inspectMatter',{matter}],[tool,{matter,source}],['@close',{matter}]);
+        queue.push(['inspectMatter',{matter}],[tool,{matter,source}]);
+        if(partial==='written'){
+          failedMatter=matter;
+          for(let i=0;i<3;i++)queue.push(['closeMatter',{matter,account:'尚无实际拨付'}]);
+        }else queue.push(['@close',{matter}]);
       }
       const remaining=cases.filter(([id])=>!id.includes('/facet/')&&!id.includes('/decision/'));
-      for(const [matter] of remaining)queue.push(['deferMatter',{matter,reason:'此件无已核原写主，留给复核'}]);
+      for(const [matter] of remaining){
+        if(partial==='public'&&matter.endsWith('currentIssue%3Afixture-public-canal')){
+          failedMatter=matter;
+          queue.push(['inspectMatter',{matter}]);
+          for(let i=0;i<3;i++)queue.push(['closeMatter',{matter,account:'此项已经办妥'}]);
+        }else queue.push(['deferMatter',{matter,reason:'此件无已核原写主，留给复核'}]);
+      }
       for(const [matter,title] of cases.filter(([id])=>id.includes('/facet/'))){
         const changed=tool==='transferPublic'&&matter.endsWith('facet%3A2')||
           tool==='fillVacancy'&&matter.endsWith('facet%3A4');
-        queue.push(['@facet',{matter,changed,title}]);
+        if(partial==='facet'&&matter.endsWith('facet%3A0')){
+          failedMatter=matter;
+          for(let i=0;i<3;i++)queue.push(['closeMatter',{matter,account:'本期无事'}]);
+        }else if(partial==='written'&&changed)
+          queue.push(['deferMatter',{matter,reason:'本面原决定仍未达到原账核对要求'}]);
+        else queue.push(['@facet',{matter,changed,title}]);
       }
     }
     const last=conv.messages.at(-1);
@@ -53,6 +72,10 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
         assert.ok(lines[0].endsWith('（行动号 '+source+':0）'),prior.content);
         assert.equal(lines[1],'记在 p/'+c.GM.turn+'/decision/'+encodeURIComponent(source)+'「登记决定待核」下。');
         writes++;
+      }else if(prior.name==='closeMatter'&&prior.isError&&failedMatter&&prior.content.includes(failedMatter)){
+        returns++;
+        if(returns===3)assert.match(prior.content,/标未成/);
+        else assert.match(prior.content,/结案核退回/);
       }else if(prior.name==='closeMatter'&&rejectFacet&&prior.isError){
         rejectFacet=false;queue.unshift(['closeMatter',{matter:previousFacet,account:'本面以实账为准：r2'}]);
       }else assert(!prior.isError,prior.content);

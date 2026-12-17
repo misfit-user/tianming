@@ -224,6 +224,21 @@ async function transportAndSettings(){
   assert.doesNotMatch(reportNote(cancelledBefore).textContent,/还原|资格已结束|未能开启/);
   assert.equal(find(cancelledBefore.opts.content,n=>n.tag==='button').length,0,'never start another run on the result sheet');
   cancelledBefore.close('dismiss');
+  // A successful receipt and one public, unactioned failure are distinct.
+  open(game);
+  const partialConfirm=sheets.at(-1),partialWait=partialConfirm.opts.actions[0].onclick({close:partialConfirm.close});
+  resolve({ok:false,state:'unconfirmed',sameView:true});await partialWait;
+  const partialReport=sheets.at(-1);
+  const partialResult=find(partialReport.opts.content,n=>n.tag==='p.referee-public-case-result')[0];
+  assert.equal(partialResult.textContent,'','no outcome asserted while storage is pending');
+  onDisk(2,undefined,()=>1,()=>true);
+  assert.match(evidence(partialReport),/本位.*1 条.*原执行回执/);
+  assert.match(partialResult.textContent,/未办成.*未记入实账.*「政」/);
+  assert(!partialResult.hidden);
+  emit('view:changed');
+  assert.equal(partialResult.textContent,'');
+  onDisk(2,undefined,()=>1,()=>true);
+  assert.equal(partialResult.textContent,'','a retired sheet cannot be populated by a late result');
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){
     open(game,()=>{},null,i=>opened.push(i));

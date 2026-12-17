@@ -138,7 +138,7 @@
     offers.set(token, s);
     try {
       await global._endTurnInternal({refereeTrial:token,
-        onCommitted:offline&&(()=>offline.committed?.(()=>confirmedReceiptCount(s)))});
+        onCommitted:offline&&(()=>offline.committed?.(()=>confirmedReceiptCount(s),()=>confirmedPublicFailure(s)))});
     } finally { offers.delete(token); }
     const txn = s.txn;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn};
@@ -249,7 +249,7 @@
     const storyRows = summary.rows.filter(row=>ordered.get(row.receipt)===row.actionId);
     if(storyRows.length!==ordered.size)
       throw message('REFEREE_STORY_UNVERIFIED','史官编次未能重新对照逐条执行回执');
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,publicRefs:[]});
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
   }
@@ -271,6 +271,7 @@
     if(!a.rows.every(x=>receiptMatches(ref.g,x)))
       throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
     ref.verifiedStoryRows=a.storyRows;
+    ref.verifiedPublicFailures=a.publicFailures;
   }
   function receiptMatches(g,x) {
     const state=g._npcActionState, p=state&&Array.isArray(state.politicalPending)&&
@@ -286,11 +287,19 @@
 
   // Advisory only. An uncertain save, changed view, or unprovable match
   // yields no number; 0 means the verified narrator was given no visible rows.
+  function confirmedView(s){
+    const txn=s.txn, disk=txn?.canonicalSaveReceipt;
+    return txn?.committed&&!txn.rolledBack&&!txn.saveWriteUnconfirmed&&lease(s)&&s.g.turn===s.turn+1&&
+      disk?.state==='committed'&&disk.transactionId===txn.transactionId&&sameSeat(s);
+  }
   function confirmedReceiptCount(s){
-    const txn=s.txn, rows=s.verifiedStoryRows, disk=txn?.canonicalSaveReceipt;
-    if(!rows||!txn?.committed||txn.rolledBack||txn.saveWriteUnconfirmed||!lease(s)||s.g.turn!==s.turn+1||
-       disk?.state!=='committed'||disk.transactionId!==txn.transactionId||!sameSeat(s))return null;
-    return rows.every(x=>receiptMatches(s.g,x))?rows.length:null;
+    const rows=s.verifiedStoryRows;
+    return confirmedView(s)&&rows&&rows.every(x=>receiptMatches(s.g,x))?rows.length:null;
+  }
+  function confirmedPublicFailure(s){
+    const rows=s.verifiedPublicFailures;
+    if(!confirmedView(s)||!rows||!R.Intake.publicFailuresStillMatch(s.g,rows))return null;
+    return rows.length>0;
   }
 
   function startOffline(signal,port){

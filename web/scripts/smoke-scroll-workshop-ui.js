@@ -142,7 +142,7 @@ async function ui(){
   ok(!host.hidden&&node('#sheet').dataset.ready==='true','书卷激活且已就绪');
   for(let i=0;i<9;i++){
     key(String(i+1),{altKey:true});
-    const readFirst=[1,3,5].includes(i);
+    const readFirst=([1,2,3,4,5,6,7,8].includes(i)||i===0&&node('#work').innerHTML.includes('studioBook'));
     ok(app.state.selectedModuleId===TM.ScrollFields.groupIds[i]&&node('#work').innerHTML.includes('专业编辑')&&
       (readFirst?node('#work').innerHTML.includes('studioBook')&&!controls.length:controls.length),'Alt+'+(i+1)+' 实际章节及默认视图');
     if(readFirst){

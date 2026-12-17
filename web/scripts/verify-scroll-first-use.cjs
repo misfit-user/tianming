@@ -780,7 +780,7 @@ async function testDeskBookmark(browser) {
     await act('bookmarkMenu').click();await act('bookmarkHere','#modal').click();
     assert.match(await act('bookmarkBack').getAttribute('aria-label'),/试签事件/);
     await act('writePage:0').click();await act('bookmarkBack').click();
-    assert.match(await q('#work .evHero h2').textContent(),/试签事件/);
+    assert.match(await q('#work .st-history .sbMast h2').textContent(),/试签事件/);
     await act('bookmarkMenu').click();await act('bookmarkClear','#modal').click();
     assert.equal(await act('bookmarkBack').count(),0);
     assert(await act('bookmarkHere').evaluate(el=>el===el.getRootNode().activeElement));

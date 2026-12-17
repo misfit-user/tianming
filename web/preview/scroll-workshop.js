@@ -384,7 +384,7 @@
         '',slot.pathKey===base()?'row sel':'row','data-admin-search="'+E(id)+'"'+(slot.pathKey===base()?' aria-current="true"':''));
     }).join('')||'<p class="nothing">没有匹配的辖区。可查地名、上级辖区或编号。</p>'+btn('clear','清空查找','search','inkBtn');
   }
-  function adminPanel(){
+  function adminPanel(readOnly=false){
     if(m!==4)return '';
     const j=adminIndex(),a=currentAdmin();
     if(!j)return '';
@@ -398,7 +398,7 @@
     const title=c?'州县':s?'省道':'行政登记',known=c?.id||s?.id;
     const controls=[];
     const opt=(v,label,selected,disabled='')=>'<option value="'+E(v)+'"'+(selected?' selected':'')+(disabled?' disabled':'')+'>'+E(label)+'</option>';
-    if(c&&!c.why) {
+    if(c&&!c.why&&!readOnly) {
       const available=M.circuitOptions(sc(),j.idx,c,j);
       controls.push('<label>归属势力<select id="adminOwner" data-admin-change="ownerId" aria-label="归属势力">'+
         (!j.idx.factions.has(c.owner)?opt('',c.realm.label,true,true):'')+[...j.idx.factions.values()].map(f=>opt(f.id,f.name,f.id===c.owner,f.why)).join('')+'</select></label>');
@@ -416,6 +416,8 @@
       (known?'<div class="abActions">'+btn('mapHere',mapReturn(j.link(a))?'返回舆图原位':'在舆图上定位','pin','inkBtn abMap')+
         btn('adminCounsel','交办给国师','fan','inkBtn abCounsel','title="带入当前辖区，预填核对登记；不会自动发送或改动"')+'</div>':'')+'</div>'+
       (parent?'<div class="abAncestor"><span>上一级</span>'+btn('adminOpen:'+parent.i,E(titleOf(parent.node)),'back','abParent')+'</div>':'')+
+      (readOnly&&c?studioReadFacts([['归属势力',c.realm.label],['上级省道',c.slice.label],
+        ['地形',c.r.terrain?M.terrainLabel(c.r.terrain):'未设定']]):'')+
       (controls.length?'<div class="abFields">'+controls.join('')+'</div><small>更改会先弹出核对；确认应用后，舆图也会更新。</small>':'')+
       (s?'<p>辖下 '+s.cells.length+' 州县'+(split?'。本省道跨势力，更名影响同编号的 '+s.circuit.members.length+' 个州县。':'。省道名称与舆图同步。')+'</p>':'')+
       ((known||a.node.id)?'<details class="abIdentity"><summary>查看辖区编号</summary><code>'+E(known||a.node.id)+'</code></details>':'')+
@@ -802,6 +804,11 @@
   eventCSS.rel='stylesheet';eventCSS.href='scroll-event-desk.css?v=event-desk-1';
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
+  const studioCSS=document.createElement('link');
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=studio-complete-1';root.append(studioCSS);
+  if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
+    if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
+  }
   if (params.get('tmWorkshop') === 'scroll') activate(false);
   document.addEventListener('DOMContentLoaded', () => {
     if (failed) return;
@@ -916,7 +923,7 @@
     }
     const path=listPath(), row=records()[r];
     if((path!=='characters' && path!=='factions' && !/^events(?:\.|$)/.test(path||'')) ||
-       !row || typeof row!=='object' || Array.isArray(row) || !$('#work .hero')) return null;
+       !row || typeof row!=='object' || Array.isArray(row) || !$('#work :is(.hero,.studioBook .sbMast)')) return null;
     const id=deskState?.identity(row)||'';
     // 有编号，用唯一编号；无编号只认仍是同一个对象的条目，不按姓名或旧序号猜。
     const label=glyph(rowTitle(row,path),75), tabName=groups()[t]?.[0];
@@ -1007,14 +1014,17 @@
     const nav=(act,label,ic,on)=>btn(act,'<span>'+E(label)+'</span>'+
       (act===markAct?'<i class="r44RibbonMark" aria-hidden="true" title="'+E('案签：'+mark.label)+'">签</i>':''),
       ic,'r10NavRow'+(on?' chosen':''),on?'aria-current="page"':'');
-    const include=(indices)=>indices.map(i=>nav('ch:'+i,dict[i][0],dict[i][2],m===i)).join('');
+    const medallion={人物:'人',势力:'野',朝廷制度:'官',行政区划:'地',经济人口:'财',军务:'军',事件:'史',推演规则:'则'};
+    const face=(i)=>btn('ch:'+i,'<span class="stRound" aria-hidden="true">'+medallion[dict[i][0]]+'</span><span class="stIndexLabel">'+E(dict[i][0])+'</span>'+
+      (markAct==='ch:'+i?'<i class="r44RibbonMark" aria-hidden="true" title="'+E('案签：'+mark.label)+'">签</i>':''),'',
+      'stIndexLeaf'+(m===i?' on chosen':''),m===i?'aria-current="page"':'');
     $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>本卷目录</strong>'+
       btn('navToggle','','side','r10NavFold','aria-controls="chapters" aria-expanded="true" aria-label="收起卷目" title="收起卷目"')+'</div>'+
       '<div class="r10NavScroll">'+docketSlip()+
       navGroup('writing','剧本文字','scroll',writePages.map(([key,label],i)=>nav('writePage:'+i,label,'scroll',key===text)).join('')+
         nav('folioEdit:0','卷首资料','book',m===0&&!text))+
-      navGroup('records','设定与档案','book',include([1,2,3,4]))+
-      navGroup('simulation','推演与记录','cal',include([5,6,7,8]))+'</div>'+
+      navGroup('records','人物与朝野','book',[1,2,3,4].map(face).join(''))+
+      navGroup('simulation','财军与纪事','cal',[5,6,7,8].map(face).join(''))+'</div>'+
       '<div class="r10NavFooter">'+btn('map','编辑舆图','map','r10NavRow')+
       '<div class="r44NavFootRow">'+btn('tools','更多工具','menu','r10NavRow')+
       '<div class="r44PinRail" aria-label="本卷案签">'+bookmarkActions()+'</div></div></div>';
@@ -1270,11 +1280,82 @@
   }
   // 职官志、列传、度支册共用读卷/修卷入口；字段、校验、修改记录仍走原工作台。
   let bookEditor=null,bookResource=0;
+  // 参照正式新 UI 的朝野册、军籍、方志、史馆等叶面。只读原卷字段，
+  // 不读取正式游戏的实时状态，也不把未登记的数值、人物或事件状态推算出来。
+  const studioBookChapters={
+    factions:'realm',parties:'party',classes:'class',factionRelations:'diplomacy',
+    relations:'relation',families:'family',items:'item',
+    'military.initialTroops':'army',cities:'place',timeline:'history',rigidHistoryEvents:'history'
+  };
+  const studioChapterLabels={
+    realm:'朝野册 · 势力',party:'朝野册 · 党派',class:'朝野册 · 阶层',diplomacy:'朝野册 · 邦交',
+    relation:'人物图志 · 关系',family:'人物图志 · 家族',item:'物品簿',
+    army:'军籍 · 剧本编制',place:'方志 · 剧本地理',history:'史馆 · 剧本纪事',
+    district:'方志 · 辖区登记',front:'卷首 · 剧本资料',rules:'推演则例 · 剧本设定',government:'职官志 · 选官制度',tax:'度支册 · 经济与赋税'
+  };
+  function studioReadName(kind){
+    if(kind==='front')return groups()[t]?.[0]||'卷首资料';
+    if(kind==='government'||kind==='tax'||kind==='rules')return groups()[t]?.[0]||studioChapterLabels[kind];
+    if(kind==='army'&&t===2)return '全卷军制';
+    return rowTitle(entry());
+  }
+  function studioHistoryActions(){
+    return window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify?
+      '<div class="stHistoryTools">'+btn('eventCounsel','请国师看本条','fan','evCounsel sbQuiet','aria-haspopup="dialog"')+'</div>':'';
+  }
+  function studioSourceSections(items,{skip=new Set(),sectionTitle='',stats=false}={}){
+    const entries=[{name:sectionTitle,facts:[],prose:[]}];
+    let cur=entries[0];
+    for(const [path,label,type,,heading] of items){
+      if(heading){cur={name:heading,facts:[],prose:[]};entries.push(cur);}
+      if(skip.has(path))continue;
+      const raw=val(path);
+      if(raw===undefined||raw===null||raw==='')continue;
+      if(type==='a'&&typeof raw==='string')cur.prose.push([label,raw]);
+      else if(Array.isArray(raw)&&raw.length&&raw.length<=8&&raw.every(v=>typeof v==='string')){
+        cur.facts.push([label,raw.join('、')]);
+      }else{
+        const found=folioFieldReadout(path);
+        cur.facts.push([label,found.value+(found.note?' · '+found.note:'')]);
+      }
+    }
+    const material=entries.filter(x=>x.facts.length||x.prose.length);
+    return material.map(x=>'<section class="sbChapter'+(stats?' stNumbers':'')+'">'+
+      (x.name?'<h3>'+E(x.name)+'</h3>':'')+(x.facts.length?studioReadFacts(x.facts):'')+
+      x.prose.map(([label,raw])=>'<div class="stPassage"><h4>'+E(label)+'</h4>'+studioNote(raw)+'</div>').join('')+
+      '</section>').join('')||'<p class="sbEmpty">本卷未填写这页资料。</p>';
+  }
+  function studioReadSource(kind,items){
+    const title=studioReadName(kind),x=entry(),leaf=groups()[t]?.[0]||'资料';
+    const destinations=kind==='place'?(boundPlace()?btn('mapHere','在舆图定位','pin','sbQuiet'):btn('map','打开舆图','map','sbQuiet')):'';
+    const top=studioBookTitle(studioChapterLabels[kind],title,
+      kind==='army'&&t===0?scalar(x.faction):kind==='place'?scalar(x.region||x.faction):kind==='front'?dateOf(sc()):'',
+      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','编辑'+E(leaf),'brush','sbAction')+'</div>');
+    const prose=studioSourceSections(items,{skip:new Set([base()+'.name']),sectionTitle:
+      kind==='army'&&t===0?'开局编制':kind==='army'&&t===1?'军心与训练':kind==='history'&&t===0?'纪事正文':'',
+      stats:kind==='army'&&t===1});
+    const movement=kind==='relation'||kind==='diplomacy'?'<p class="sbColophon">关系按原记录方向登记，不自动补反向关系。</p>':
+      kind==='history'?'<p class="sbColophon">此处只编写原卷纪事与触发条件，不执行事件。</p>':
+      kind==='army'?'<p class="sbColophon">此处是开局剧本军籍；不发布军令，也不自动改动人物职衔。</p>':'';
+    const extra=kind==='history'?studioHistoryActions():(kind==='realm'?dossierStrip():kind==='district'||kind==='place'?adminPanel(true):'');
+    return '<article class="studioBook stSourceLeaf st-'+kind+'">'+top+
+      (destinations?'<div class="stHistoryTools">'+destinations+'</div>':'')+prose+extra+movement+'</article>';
+  }
+
   function studioBookKind(){
     const record=records()[r], present=record&&typeof record==='object'&&!Array.isArray(record);
     if(m===3 && listPath()==='officeTree' && present && [0,1,3].includes(t))return 'office';
     if(m===1 && listPath()==='characters' && present)return 'person';
-    if(m===5 && [0,1].includes(t))return 'fiscal';
+    if(m===5)return t<2?'fiscal':'tax';
+    if(m===3&&t===2&&present)return 'government';
+    if(present){
+      const chapter=studioBookChapters[listPath()];
+      if(chapter)return chapter;
+      if(m===7)return 'history';
+    }
+    if(m===4&&section&&currentAdmin())return 'district';
+    if(m===0&&!writingSpec())return 'front';
+    if(m===8)return 'rules';
     return '';
   }
   const studioOfficePath=p=>p?.match(/^(officeTree\.\d+(?:\.subs\.\d+)*\.positions\.\d+)\./)?.[1]||'';
@@ -1401,11 +1482,12 @@
       '<p class="sbColophon">'+(stock?'沿用剧本账册的计量单位；库存与定额不是游戏内的本期收支。':'只列剧本全国开局配置；不代算各省实报、逃户或变动。')+'</p></article>';
   }
   function studioBookRead(kind,items){
-    return kind==='office'?studioReadOffice():kind==='person'?studioReadPerson(items):studioReadFiscal(items);
+    return kind==='office'?studioReadOffice():kind==='person'?studioReadPerson(items):kind==='fiscal'?studioReadFiscal(items):studioReadSource(kind,items);
   }
   function studioBookEditHead(kind,leaf){
     const title=kind==='office'?studioDatum(leaf.scope?val(leaf.scope)?.name:entry().name,'官署资料'):
-      kind==='person'?rowTitle(entry()):t===0?(leaf.keys?'帑廪 · '+['钱','粮','布'][bookResource]:'帑廪 · 国库与定额'):'户口 · 编户与人口';
+      kind==='person'?rowTitle(entry()):kind==='fiscal'?(t===0?(leaf.keys?'帑廪 · '+['钱','粮','布'][bookResource]:'帑廪 · 国库与定额'):'户口 · 编户与人口'):
+      studioReadName(kind);
     return '<div class="studioBook studioEditHead">'+studioBookTitle('修卷 · 剧本资料',title,
       leaf.scope?'只改此官职。按 Esc 可还原正在填写的一格。':'按 Esc 可还原正在填写的一格；已记录的修订可撤销。',
       '<div class="sbTools">'+fieldIndexButton()+btn('studyBack',kind==='office'&&leaf.scope?'返回官职册':'返回读卷','back','sbAction')+'</div>')+'</div>';
@@ -2126,7 +2208,7 @@
     const [p,label]=spec, raw=str(p);
     const saveChord=/Mac|iPhone|iPad/.test(window.navigator?.platform||'')?'⌘ S':'Ctrl + S';
     const prompt={
-      overview:'故事从何时何地开始？谁要做出第一个决定？',
+      overview:'写下时代、地点和开局局势。',
       background:'写下此时的天下大势，以及各方的处境。',
       opening:'写下玩家进入第一回合时看到的情景。'
     }[p];
@@ -2151,7 +2233,7 @@
       'aria-describedby="r18WriteHint r10EditHelp r10FieldError" spellcheck="false" placeholder="'+E(prompt)+'">'+E(raw)+'</textarea>'+
       '<div id="r10FieldError" class="fieldError" role="alert" hidden></div></div>'+
       '<footer class="r10PaperFoot" id="r10EditHelp"><span>修改可撤销，保存后入库。</span>'+btn('folioEdit:'+t,'更多字段设置','inspect','r10Inline')+
-      (protagonist(startSummary(sc()))?btn('openProtagonist','开局人物','man','r10Inline'):'')+'</footer></article></div>'+
+      (protagonist(startSummary(sc()))?btn('openProtagonist','核对开局配置','man','r10Inline'):'')+'</footer></article></div>'+
       '<div class="foot r10PaperStatus"><span id="pathLabel" data-source="'+E(p)+'">'+E(label)+'</span>'+btn('review','修订记录','brush','r10Inline')+
       btn('showAI','国师','fan','r10Inline')+'</div>';
     const el=$('#work .r10Text');el._source=raw;el._original=raw;
@@ -2274,7 +2356,7 @@
     const pageBody=readBook?studioBookRead(card,items):null;
 
     const pair=m===0 && title==='开局身份' && checkView.pair(sc(),viewTable);
-    startPair=pair?{refs:pair.refs,lease:adapter.captureLease()}:null;
+    startPair=pair&&!readBook?{refs:pair.refs,lease:adapter.captureLease()}:null;
     const openingChoice=(item,index)=>{
       if (pair && item[0]==='playerInfo.characterName') return pair.html;
       if (pair && item[0]==='playerInfo.factionName') return '';
@@ -2285,9 +2367,9 @@
     const eventDesk=!!eventDeskActive();
     const officerTools=officeToolbar();
     const cues = folio&&!officerTools?folioPartCue(title):'';
-    const eventBody=eventDesk?eventHero()+tabStrip(g,title)+'<div class="fieldsWrap evPage">'+eventFields(items)+'</div>':null;
+    const eventBody=eventDesk&&!readBook?(leaf?studioBookEditHead(card,leaf)+studioHistoryActions():eventHero())+tabStrip(g,title)+'<div class="fieldsWrap evPage">'+eventFields(items)+'</div>':null;
     const bookBody=readBook?tabStrip(g,title)+'<div class="fieldsWrap sbScroll">'+pageBody+'</div>':null;
-    const content = blank ? blankPage() : eventBody || bookBody || (leaf?studioBookEditHead(card,leaf):hero()) +
+    const content = blank ? blankPage() : bookBody || eventBody || (leaf?studioBookEditHead(card,leaf):hero()) +
       tabStrip(g,title) + cues +
       '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + (leaf?'':officerTools) + ruleToolbar() + (leaf?.scope?'':groupTools(items)) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
         '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') +
@@ -2987,7 +3069,7 @@
   function openIdentity() {
     const i=fields.groups(sc(),0,'',0).findIndex(([label])=>label==='开局身份');
     if (i<0) return previewPage();
-    locate({m:0,r:0,t:i,section:0});
+    locate({m:0,r:0,t:i,section:0,editBook:true});
   }
   function previewPage() {
     const data=sc(), result=startSummary(data,true);
@@ -3673,7 +3755,7 @@
     setPosition(hit.m,hit.r,hit.t,hit.section);
     const p = hit.path || hit.plan?.path;
     if (p) t = Math.max(0,groups().findIndex(([,rows]) => rows.some(([k]) => p === k)));
-    studioBookLocate(p);render();
+    studioBookLocate(p || (hit.editBook?groups()[t]?.[1]?.[0]?.[0]:''));render();
     const field=p && revealEventField(nodeFor(p));
     const node = field?.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling || field || $('#work');
     node.focus({preventScroll:true}); node.scrollIntoView({block:'nearest'});

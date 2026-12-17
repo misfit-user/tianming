@@ -1,0 +1,232 @@
+/* 完整工坊候选。纸、漆、签、牙牌与右缘书目取自正式新版的器物语法；
+   只改工坊 Shadow DOM。舆图打开后沿用已经验过的原外框。 */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) {
+  --st-lac:#20130e;--st-lac-middle:#302018;--st-lac-raise:#473023;
+  --st-braid:#967649;--st-gold:#ecd29a;--st-ivory:#f1e6cf;
+  --st-silk:#e4d3b2;--st-paper:#f5ecd9;--st-page:#faf3e6;--st-rule:#c6b08c;
+  --st-ink:#291b14;--st-dim:#63503b;--st-red:#863021;
+  --st-spine-width:clamp(116px,10vw,150px);--st-spine:var(--st-spine-width);
+  --st-serif:"Noto Serif SC","Songti SC","STSong",SimSun,serif;
+  --st-sans:var(--ed-sans,"Microsoft YaHei",sans-serif);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-sidebar=closed]{--st-spine:34px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk {
+  grid-template-columns:minmax(0,1fr) var(--r10-right) var(--st-spine);
+  background:var(--st-lac);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #book {grid-column:1}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #adviser {grid-column:2}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > :is(#chapters,#r11NavRail) {
+  grid-row:1;grid-column:3;border-right:0;border-left:1px solid #9e794966;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #chapters {
+  background:var(--lac-grain),linear-gradient(165deg,#321f15,#1d120e 69%);
+  box-shadow:inset 1px 0 #4b3524;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #dockGrip{
+  right:calc(var(--r10-right) + var(--st-spine) - 3px);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) > #r10-review{
+  left:0;right:calc(var(--r10-right) + var(--st-spine));
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Titlebar {
+  background:var(--lac-grain),linear-gradient(96deg,#1a0f09,#302016 65%,#1f140d);border-bottom:1px solid var(--st-braid);min-height:44px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Titlebar .brand h1 {
+  font-family:var(--st-serif);letter-spacing:.095em;color:var(--st-ivory);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar{
+  background:linear-gradient(180deg,#f4ebd5,#e8d7b6);border-bottom:1px solid #aa8654;box-shadow:inset 0 1px #fff7e1;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar :is(.cmd,.r10Mode){
+  color:var(--st-ink);font-family:var(--st-sans);border-radius:2px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar :is(.cmd,.r10Mode):hover{
+  background:#b1885530;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .cmd[data-act=save]{
+  background:linear-gradient(#a23b29,#76271e);color:#fff3dc;border-color:#92513c;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop{min-height:35px;padding:0 8px;border-color:#d9b87642}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop strong{font:600 14px/1.2 var(--st-serif);letter-spacing:.04em}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop > svg{width:13px;height:13px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavFold{min-width:25px;min-height:29px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavScroll{padding:5px 0 3px;scrollbar-width:thin;scrollbar-color:#8d714e #24170f}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavGroup{margin:5px 0 0}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavGroup h2{padding:4px 4px 2px;letter-spacing:0}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r11NavGroupButton{font-size:11px;min-height:22px;padding:0 4px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r11NavGroupButton > svg:first-child{width:12px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavRow{
+  font-size:12px;min-height:25px;margin:0 5px;width:calc(100% - 10px);padding:2px 5px;gap:5px;color:#eee1ca;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavRow svg{width:12px;height:12px;flex:none}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r14DocketSlip{
+  width:calc(100% - 12px);margin:0 6px 5px;padding:4px 5px;box-shadow:none;min-height:0;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters :is(.r14DocketSlip,.r10CurrentBook) :is(b,strong,small){font-size:10px;letter-spacing:0}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r14DocketSlip .r14SlipGlyph{display:none}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavFooter{
+  padding:3px 2px 5px;background:#20130e;border-color:#8c6d484f;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavFooter button{min-height:27px;font-size:11px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r44NavFootRow{margin:0 4px;gap:2px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r44NavFootRow .r10NavRow{margin:0;padding:2px}
+#chapters .stShelfCrest{display:none}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf{
+  width:calc(100% - 12px);margin-inline:6px;min-height:31px;display:grid;grid-template-columns:24px minmax(0,1fr);gap:5px;
+  align-items:center;text-align:left;background:none;border:0;border-inline-end:2px solid transparent;border-radius:0;padding:1px 3px;color:#ecdfc5;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf:is(:hover,:focus-visible,.on){background:#a1653b35;color:#ffeed0}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf.on{border-inline-end-color:#d7ac6d;background:#9a3c276a}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stRound {
+  width:23px;height:23px;display:grid;place-items:center;border:1px solid #be945a99;border-radius:100%;
+  font:600 13px/1 var(--st-serif);color:var(--st-gold);background:radial-gradient(ellipse,#5a3b25,#2a160f);
+  box-shadow:inset 0 0 0 2px #2c1b15;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf.on .stRound {
+  background:radial-gradient(#ad4d2f,#693024);border-color:#edd099;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLabel {font-size:12px;white-space:nowrap}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters :is(button,summary):focus-visible {outline:2px solid #e6be82;outline-offset:-2px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) :is(#work,#work .fieldsWrap:not(.r10Writer)) {
+  background:var(--paper-grain),var(--st-paper);color:var(--st-ink);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]):is([data-folio=people],[data-folio=register]) #desk #book > #catalog{
+  background:var(--paper-grain),linear-gradient(93deg,#efe2c9 88%,#decaab);
+  border-inline-end:1px solid #af9367;box-shadow:inset -3px 0 3px #9f744118;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #catalog #rows .row.sel {
+  background:#a93d2523;border-left-color:var(--st-red);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.flFileTrail,.r10Crumbs,.tabStrip,.foot) {
+  background:#eee1c9;border-color:var(--st-rule);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .tabStrip .tabs button[aria-pressed=true] {
+  color:#792919;background:#f9efda;border-top:1px solid #ad76559c;border-bottom:2px solid #9c432c;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook {
+  --sb-ink:var(--st-ink);--sb-muted:var(--st-dim);--sb-朱:var(--st-red);--sb-rule:#af956574;
+  border-inline-start-color:#bb9e71;background:linear-gradient(90deg,#ae874316,transparent 2.8rem),var(--paper-grain),var(--st-page);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .sbScroll {padding-block:10px 18px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .stHistoryTools {padding:5px 1px;margin:.32rem 0 .2rem}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .stSourceLeaf .sbChapter {margin-top:.68rem}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .stSourceLeaf .stPassage {margin:.65rem 0 0}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .stSourceLeaf .sbChapter > h3 + .stPassage {margin-top:.36rem}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .stArmy .sbFacts dd,#work .stNumbers .sbFacts dd{font-variant-numeric:tabular-nums}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer{
+  background:var(--paper-grain),linear-gradient(110deg,#e5d6b8,#f0e4cc 42%,#e4d2b1);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer .r10Paper {
+  background:var(--paper-grain),var(--st-page);border-color:#bc9f76;box-shadow:0 1px 6px #69491f24;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer .r10PaperHead h1{
+  color:var(--st-ink);letter-spacing:.095em;font-family:var(--st-serif);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer .r10Text{color:var(--st-ink)}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.hero,.inkEventHead) {
+  background:var(--paper-grain),var(--st-page);border-color:var(--st-rule);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .field :is(input:not([type=checkbox],[type=range]),textarea,select) {
+  background:#fff9ec;border-color:#ab926d;color:var(--st-ink);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open] #desk > #adviser{
+  background:var(--paper-grain),linear-gradient(96deg,#eee0c5,#f3e8d4);border-inline-start-color:#ab8f63;
+  --r10-dock-paper:#f3e8d4;--r10-dock-line:#bea687;--r10-dock-dim:#5d452e;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open] #desk #adviser .r10DeskTop {
+  background:linear-gradient(#29190f,#332217)!important;color:#f0dfbe!important;border-bottom-color:#947248;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open] #desk #adviser .r10DeskTop :is(h2,small) {
+  color:#f5e3c2!important;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser .gsNativeBar {background:#eadcc2;border-color:#bb9e78}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] {
+  background:var(--paper-grain),var(--st-page);color:var(--st-ink);
+  border:1px solid #9b7547;box-shadow:0 0 0 3px #32201b,0 0 0 4px #c5a174,0 14px 42px #21140f88;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] :is(.modalHead,.dlgHead,.modalTitle) {
+  border-color:var(--st-rule);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .actions{
+  border-top-color:var(--st-rule);background:#f2e7d0;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] :is(.actions .inkBtn,.actions .vermilion) {
+  border-radius:3px 8px 8px 3px;position:relative;padding-inline-start:16px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] :is(.actions .inkBtn,.actions .vermilion)::before{
+  content:"";position:absolute;left:6px;top:calc(50% - 2px);width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.72;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .actions .vermilion {
+  background:linear-gradient(#a33e2d,#7b2a21);color:#fff3d7;
+}
+#sheet[data-atlas=open] .stIndexLeaf {display:none}
+@media(max-width:1130px){
+  #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .fieldsWrap.sbScroll{padding:7px 13px 13px}
+  #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop .r10NavFold{min-width:22px}
+}
+/* Second visual walk: grain was blotchy across the whole screen. Reserve
+ * perceivable fibers for the outer papers, keep reading and controls quieter. */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) :is(#work,#work .fieldsWrap:not(.r10Writer)){
+  background:#eee2ca;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]):is([data-folio=people],[data-folio=register]) #desk #book > #catalog{
+  background:linear-gradient(93deg,#f1e6d0 88%,#e2cfaf);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook {
+  background:linear-gradient(90deg,#a4793412,transparent 2.8rem),#f9f0dd;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.hero,.inkEventHead){background:#f9f0dd}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer{
+  background:linear-gradient(110deg,#dfcba8,#efe4ce 48%,#e7d6b9);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .r10Writer .r10Paper{background:#fbf4e6}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open]{background:#fbf3e3}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open] #desk > #adviser{
+  background:linear-gradient(91deg,#ecddc0,#f4e9d6);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf:has(.r44RibbonMark){grid-template-columns:24px minmax(0,1fr) auto}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf .r44RibbonMark{line-height:1;justify-self:end}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r43DocketSlip{width:auto;margin:0 6px 6px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r43DocketSlip .r43SlipFace{
+  grid-template-columns:1fr;padding:5px;gap:1px;font-size:12px;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r43SlipFace .r43Seal{display:none}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r43DocketSlip .r43SlipOrigin{padding:4px}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r43DocketSlip .r43SlipOrigin > small{display:none}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook :is(.abHeading,.abChildrenTitle,.abChildren){
+  color:var(--st-ink);border-color:var(--st-rule);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook #atlasAdmin{
+  background:#f4e6c9;border-color:#c2a77c;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook #atlasAdmin .sbFacts{margin-block:.42rem}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioBook .r18Relation{border-color:var(--st-rule)}
+/* Light-DOM native 国师. Match the outer book and keep real disclosure/review
+ * controls, but never style the atlas composer slot. */
+html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"]{
+  --tx:#291b14;--tx2:#664f35;--bd:#bea887;
+  background:#f3e7d0!important;color:#291b14!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] :is(#tm-aa-req,.tm-aa-sheet){
+  background:#fff8e8!important;border-color:#c7ab7f!important;color:#291b14!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] #tm-aa-composer{
+  background:#eddfc3!important;border-top:1px solid #c8ad82!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] #tm-aa-go:not(:disabled){
+  background:#873126!important;border-color:#9a4733!important;color:#fff3d9!important;
+}
+html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] :is(#tm-aa-req,#tm-aa-go):focus-visible{
+  outline:2px solid #7b3223!important;outline-offset:2px!important;
+}
+/* A paper docket stays legible in the flank even for a game-transferred source. */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r43DocketSlip .r43SlipFace small {
+  grid-column:1;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stRound {
+  background:var(--lianzhu,none) center / 100% no-repeat,radial-gradient(ellipse,#5a3b25,#2a160f);
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters .stIndexLeaf.on .stRound {
+  background:var(--lianzhu,none) center / 100% no-repeat,radial-gradient(#ad4d2f,#693024);
+}

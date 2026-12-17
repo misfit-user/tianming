@@ -442,6 +442,14 @@
       if (!link || !mounted()) return;
       const group=link.closest('.tm-aa-diff-group');
       const row=link.closest('.ch-ent') || group?.querySelector('.ch-ent');
+      // An applied deletion's old index may now point at the next record.
+      // The receipt remains readable, but that path is no longer a target.
+      if (row?.querySelector('.ch-op.rm') && row.closest('.applied')) {
+        event.preventDefault();event.stopPropagation();
+        note(row.classList.contains('rejected')?'这项删除未采纳。当前案卷可能已重新排序，请按名称核对正文。':
+          '该项已删除，原位置可能是别的条目。请在这里核对删除回执。');
+        return;
+      }
       const inspect=row?.querySelector('.ch-op.add') && row.querySelector('.ch-more');
       // 拟增条目还没有正文位置，下标可能恰好落在另一条旧记录上。留在折子内展开字段即可。
       if (inspect) {

@@ -2387,7 +2387,7 @@
       '</div></header>';
   }
   const eventFieldNames=Object.freeze({description:'正文',desc:'正文',trigger:'触发条件原文',effect:'结果原文'});
-  function eventFields(items) {
+  function eventFields(items,note) {
     const stem=base()+'.';
     const selected=keys=>items.flatMap((row,i)=>keys.includes(row[0].slice(stem.length))?[i]:[]);
     const groupItems=(indices,labels={})=>indices.map(i=>{
@@ -2395,7 +2395,7 @@
       return fieldHTML(after?[spec[0],after,...spec.slice(2)]:spec,indices.length,i);
     }).join('');
     const fieldsBlock=(list,labels)=>'<div class="fields evGrid">'+groupItems(list,labels)+'</div>';
-    const disclosure=(label,list)=>list.length?'<details class="evDetails"><summary>'+label+'</summary>'+fieldsBlock(list)+'</details>':'';
+    const disclosure=(label,list,help)=>list.length?'<details class="evDetails"><summary>'+label+'</summary>'+(help?'<p class="note">'+E(help)+'</p>':'')+fieldsBlock(list)+'</details>':'';
     const labels=eventFieldNames;
     const heading=(label,help)=>'<header class="evPaperHead"><h3>'+label+'</h3>'+(help?'<p>'+help+'</p>':'')+'</header>';
     const article=content=>'<article class="evPaper">'+content+'</article>';
@@ -2403,7 +2403,7 @@
     if(t===0) {
       const story=selected(['description','desc']);
       return '<div class="evSpread">'+article(heading('写下发生了什么','点正文就能修改，离开该栏记入草稿，可撤销。')+
-          fieldsBlock(story,labels)+disclosure('编辑题名、类别与轻重',other(story)))+
+          fieldsBlock(story,labels)+disclosure('编辑题名、载入类型、题材与轻重',other(story),note))+
         '<aside class="evMargin" aria-label="这件事的线索"><h3>这件事的线索</h3><dl>'+eventFacts()+'</dl>'+
         '<div class="evMarginLinks">'+btn('tab:1','改触发与结果','right','evTextButton')+
         btn('tab:2','改涉及人物与势力','right','evTextButton')+'</div></aside></div>';
@@ -2463,7 +2463,7 @@
     const eventDesk=!!eventDeskActive();
     const officerTools=officeToolbar();
     const cues = folio&&!officerTools?folioPartCue(title):'';
-    const eventBody=eventDesk&&!readBook?(leaf?studioBookEditHead(card,leaf)+studioHistoryActions():eventHero())+tabStrip(g,title)+'<div class="fieldsWrap evPage">'+eventFields(items)+'</div>':null;
+    const eventBody=eventDesk&&!readBook?(leaf?studioBookEditHead(card,leaf)+studioHistoryActions():eventHero())+tabStrip(g,title)+'<div class="fieldsWrap evPage">'+eventFields(items,note)+'</div>':null;
     const bookBody=readBook?tabStrip(g,title)+'<div class="fieldsWrap sbScroll">'+pageBody+'</div>':null;
     const content = blank ? blankPage() : bookBody || eventBody || (leaf?studioBookEditHead(card,leaf):hero()) +
       tabStrip(g,title) + cues +

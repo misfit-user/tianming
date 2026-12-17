@@ -451,9 +451,10 @@
           g("全卷军制", [text("@military.systemDesc", "军制"),
           text("@military.supplyDesc", "补给制度"), ...extra(sc.military,"battleDesc",text("@military.battleDesc","战法记述"))])];
       case 7:
-        return [g("事件纪要", [n, field("category", "分类"),
-          field("type", "类型"),
-          field("importance", "轻重"), text(key(x, "description", "desc"), "事件记述")]),
+        return [g("事件纪要", [n, field("type", "载入类型"),
+          field("category", "题材标签"),
+          field("importance", "轻重"), text(key(x, "description", "desc"), "事件记述")],
+          "载入类型区分历史、随机、条件等事件；题材标签记外蕃、地方事由等线索。两者分别保存，不必填成同一个值。"),
           g("触发结果", [...extra(x,"triggerTurn",num("triggerTurn","触发回合",0,1e9)),...flag("triggered","已经触发"),
           ...flag("historical","史实事件"), ...flag("isOpeningEvent","开局事件"),text("trigger", "触发条件"), text("effect", "事件影响"), ...extra(x,"narrative",text("narrative","叙事")),
           ...extra(x,"aiHint",text("aiHint","推演提示"))]),

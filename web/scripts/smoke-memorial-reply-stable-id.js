@@ -353,16 +353,22 @@ ctx.deepClone=structuredClone;
 ctx.setInterval=()=>0;ctx.addEventListener=()=>{};ctx.document.addEventListener=()=>{};
 for(const file of ['tm-huji-engine.js','tm-save-stable-id-migration.js','tm-save-lifecycle.js'])
  vm.runInContext(fs.readFileSync(path.join(ROOT,file),'utf8'),ctx,{filename:file});
-const utils=fs.readFileSync(path.join(ROOT,'tm-utils.js'),'utf8');
-const stripStart=utils.indexOf('function _tmStripAiKeyInPlace('), stripEnd=utils.indexOf('function _tmStripAiKeyView(');
-assert(stripStart>=0&&stripEnd>stripStart,'original snapshot stripper found without starting profile or network code');
-vm.runInContext(utils.slice(stripStart,stripEnd),ctx,{filename:'tm-utils snapshot sanitizer'});
+// Run the complete original utilities in a separate empty world. No source
+// slicing, live profile, storage, or transport is needed for the sanitizer.
+const isolated={localStorage:{getItem:()=>null},setInterval:()=>0,setTimeout:()=>0,
+  document:{addEventListener(){}},addEventListener(){}};
+isolated.window=isolated;
+vm.runInNewContext(fs.readFileSync(path.join(ROOT,'tm-utils.js'),'utf8'),isolated,{filename:'tm-utils.js'});
+ctx._tmStripAiKeyInPlace=isolated._tmStripAiKeyInPlace;
+assert(typeof ctx._tmStripAiKeyInPlace==='function','original sanitizer loaded from the full utility module');
 for(const format of ['idb','project']){
  ctx.GM=JSON.parse(later);
- ctx.P.ai={key:'synthetic-save-sanitizer-fixture'};
+ ctx.P.ai={key:'synthetic-save-sanitizer-fixture',secondary:{key:'synthetic-save-sanitizer-fixture-2'}};
  const save=ctx._buildSaveState({format,detach:true});
  const bytes=JSON.stringify(save);
  assert(!bytes.includes('synthetic-save-sanitizer-fixture'),format+' actual snapshot sanitizes its synthetic key');
+ assert(ctx.P.ai.key==='synthetic-save-sanitizer-fixture'&&ctx.P.ai.secondary.key==='synthetic-save-sanitizer-fixture-2',
+   format+' snapshots must leave both live settings intact');
  const shell=JSON.parse(bytes), g=format==='project'?shell.gameState:shell.GM;
  const project=format==='project'?shell:shell.P;
  assert(g&&project&&g!==ctx.GM&&g.memorials[0].status==='pending','actual '+format+' snapshot preserves original pending state');

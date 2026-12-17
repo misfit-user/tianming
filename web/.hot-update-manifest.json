@@ -5636,8 +5636,8 @@
     },
     {
       "path": "tm-military.js",
-      "sha256": "24956a2d9e1e51c9555465d029ac519a603f87b83e50ac32f373822afdb65d25",
-      "size": 147573
+      "sha256": "2605bfdf41a5d180f767a3b6c2b7a892a5203705fbb09a60f5175a75b5e33410",
+      "size": 146713
     },
     {
       "path": "tm-minxin-commitment-tracker.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "241ea21111ecc1c0620d2f5b73ae5d6d1370145f640a207b66efb7418608b409",
+      "sha256": "a0a5023239c2ee4a33da1948f5ff13c09004d261744b7610e27cba7f2a867197",
       "size": 180100
     },
     {

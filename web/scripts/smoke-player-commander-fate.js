@@ -3,7 +3,7 @@
 // smoke-player-commander-fate — 战斗静默杀修复+被俘北狩态（鼎革R1b·2026-07-07）
 // 病灶(勘察D漏洞①)：commanderFate 对玩家角色零特判——御驾亲征战殁只标 alive=false=
 // 先帝静默尸政·被俘只写 capturedBy 全无后果。
-// 修：_routePlayerCommanderFate 岔口(两站点追加)——战殁→R1a 裁决器(有嗣继统/绝嗣终局)·
+// 修：_recordCommanderFate 岔口(两站点追加)——战殁→R1a 裁决器(有嗣继统/绝嗣终局)·
 // 被俘→北狩特殊可玩态(不死不继承不终局·_playerCaptive+乘舆蒙尘入御案时政)·NPC 主将原样零回归。
 const fs = require('fs');
 const path = require('path');
@@ -103,5 +103,21 @@ c5.MilitarySystems.applyBattleResult({
   commanderFate: { name: '天子', outcome: 'killed' }
 }, c5.GM);
 assert(c5.GM._playerDead === true, '⑭ 裁决器缺位回落终局(宁终局勿尸政)');
+
+// The original top-level-only path has no army injury marker. Exercise it
+// with a named character who does not command either army in this battle.
+for (const field of ['soldiers','troops','strength']) {
+  const c = mkCtx(), leader = { name:'主将', alive:true }, other = { name:'别将', alive:true };
+  fixGM(c,leader);c.GM.chars.push(other);
+  const army = c.GM.armies[0];delete army.soldiers;army[field]=30;
+  c.MilitarySystems.applyBattleResult({
+    battleId:'test-'+field,winner:'后金',loser:'明朝廷',attacker:'御营',defender:'八旗',
+    affectedArmies:[{name:'御营',side:'attacker',loss:4.6,commander:leader.name,commanderFate:{name:leader.name,outcome:'injured'}}],
+    commanderFate:{name:other.name,outcome:'injured'}
+  },c.GM);
+  assert(army[field]===25 && (field==='soldiers'||army.soldiers===undefined),field+' uses the original strength field and rounds loss once');
+  assert(leader._battleFate==='injured' && leader._battleInjured===true,'army injury is still attached to the commander');
+  assert(other._battleFate==='injured' && other._battleInjured===undefined,'a separate top-level fate does not acquire an army injury flag');
+}
 
 console.log('smoke-player-commander-fate OK — ' + N + ' 断言全绿（战殁→裁决器/被俘北狩态/NPC零回归/两站点/缺位回落）');

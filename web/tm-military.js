@@ -610,14 +610,6 @@ var MilitarySystems = (function(global) {
     return null;
   }
 
-  function _applyCasualty(army, loss) {
-    if (!army || !isFinite(Number(loss))) return false;
-    loss = Math.max(0, Math.round(Number(loss)));
-    var field = army.soldiers !== undefined ? 'soldiers' : (army.troops !== undefined ? 'troops' : (army.strength !== undefined ? 'strength' : 'soldiers'));
-    army[field] = Math.max(0, Math.round(Number(army[field] || 0) - loss));
-    return true;
-  }
-
   function _findChar(name, G, id) {
     if (window.TMBattleAdapter) return window.TMBattleAdapter.resolveCommander(name, G, id).character;
     var matches = (Array.isArray(G.chars) ? G.chars : []).filter(function(c) { return c && (id ? String(c.id || c.characterId || c.charId) === String(id) : c.name === name); }); return matches.length === 1 ? matches[0] : null;
@@ -660,8 +652,16 @@ var MilitarySystems = (function(global) {
     ch._battleCapture = { battleId: String(battleId || ""), turn: G.turn || 0, by: raw, captorKey: key };
   }
 
-  function _routePlayerCommanderFate(ch, outcome, winner, G, battleId) {
-    if (!ch || !ch.isPlayer) return false;
+  // 两路共写命运与俘获凭证。只有逐军条目会记战伤；顶层补记不补造伤情。
+  function _recordCommanderFate(ch, outcome, winner, G, battleId, fromArmy) {
+    ch._battleFate = outcome;
+    ch._battleFateTurn = G.turn || 0;
+    if (outcome === 'killed' || outcome === 'dead') ch.alive = false;
+    else if (outcome === 'captured') _recordBattleCapture(ch, winner, G, battleId);
+    else if (outcome === 'fled') ch._fledTurn = G.turn || 0;
+    else if (outcome === 'surrendered') ch.surrenderedTo = winner;
+    else if (fromArmy && outcome === 'injured') ch._battleInjured = true;
+    if (!ch.isPlayer) return false;
     if (outcome === 'killed' || outcome === 'dead') {
       ch.dead = true;
       ch.deathTurn = (G && G.turn) || 0;
@@ -899,7 +899,7 @@ var MilitarySystems = (function(global) {
       var field = _armyFieldOf(army);
       var beforeState = army.state || '';
       army._battleResultStateBefore = beforeState;
-      if (loss > 0) _applyCasualty(army, loss);
+      if (loss > 0) army[field] = Math.max(0, Math.round(Number(army[field] || 0) - loss));
       var moraleDelta = isFinite(Number(entry.moraleDelta)) ? Number(entry.moraleDelta) : (loss > 0 ? -Math.max(1, Math.round(loss / 80)) : 0);
       var loyaltyDelta = isFinite(Number(entry.loyaltyDelta)) ? Number(entry.loyaltyDelta) : (loss > 0 ? -Math.max(1, Math.round(loss / 120)) : 0);
       var cohesionDelta = isFinite(Number(entry.cohesionDelta)) ? Number(entry.cohesionDelta) : ((loss > 0 && side === 'defender') ? -Math.max(1, Math.round(loss / 140)) : 0);
@@ -925,14 +925,7 @@ var MilitarySystems = (function(global) {
       if (!commanderFate && br.commanderFate && String(br.commanderFate.name || '') === commanderName) commanderFate = br.commanderFate;
       if (commander && commanderFate && commanderFate.name) {
         var outcome = String(commanderFate.outcome || 'survived');
-        commander._battleFate = outcome;
-        commander._battleFateTurn = G.turn || 0;
-        if (outcome === 'killed' || outcome === 'dead') commander.alive = false;
-        else if (outcome === 'captured') _recordBattleCapture(commander, winner, G, result.battleId);
-        else if (outcome === 'fled') commander._fledTurn = G.turn || 0;
-        else if (outcome === 'surrendered') commander.surrenderedTo = winner;
-        else if (outcome === 'injured') commander._battleInjured = true;
-        _routePlayerCommanderFate(commander, outcome, winner, G, result.battleId); // 鼎革R1b·玩家主将命运岔口(战殁→裁决器/被俘→北狩态)
+        _recordCommanderFate(commander, outcome, winner, G, result.battleId, true);
         army.commanderFate = outcome;
         if (outcome === 'killed' || outcome === 'dead' || outcome === 'captured' || outcome === 'surrendered' || outcome === 'fled') {
           army._commanderLost = true;
@@ -1033,13 +1026,7 @@ var MilitarySystems = (function(global) {
       var ch = _findChar(fate.name, G, fate.characterId);
       var outcome = String(fate.outcome || 'survived');
       if (ch && !handledCommanders[fate.name]) {
-        ch._battleFate = outcome;
-        ch._battleFateTurn = G.turn || 0;
-        if (outcome === 'killed' || outcome === 'dead') ch.alive = false;
-        else if (outcome === 'captured') _recordBattleCapture(ch, winner, G, result.battleId);
-        else if (outcome === 'fled') ch._fledTurn = G.turn || 0;
-        else if (outcome === 'surrendered') ch.surrenderedTo = winner;
-        _routePlayerCommanderFate(ch, outcome, winner, G, result.battleId); // 鼎革R1b·玩家主将命运岔口(顶层 commanderFate 路)
+        _recordCommanderFate(ch, outcome, winner, G, result.battleId, false);
         var fateArmy = null;
         if (attackerArmy && String(attackerArmy.commander || '') === fate.name) fateArmy = attackerArmy;
         else if (defenderArmy && String(defenderArmy.commander || '') === fate.name) fateArmy = defenderArmy;

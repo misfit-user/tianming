@@ -173,6 +173,30 @@
     const byId = new Map(rows.map(r => [r.id,r]));
     return b.order.every(x => byId.has(x)) ? {style:b.style, ordered:b.order.map(k => byId.get(k))} : null;
   }
+  // 固定的游戏内规则摘录。来源于既有推演规则，不读剧本或存档正文，
+  // 不登记「已阅原案」；每一笔实办仍由本轮已开放的原案工具判断。
+  const civicRulePacks=Object.freeze([
+    Object.freeze({id:'fiscal',title:'财计',use:'钱粮帛、库口、税制与一次性收支',
+      source:'旧推演「叙事-状态同步·财政调整／税制结构 vs 钱粮流动」',
+      body:'钱、粮、帛分账；税率和税种的制度调整、长期年例，与已经交割的一次性收支是不同的事实。' +
+        '国库、内帑与地方库查各自原账，按实库存与可用数，不由政策面额推定已经拨交。' +
+        '既有同号交割只认一笔实收实付；不足或未拨按原回执说明，不把差额或一次性预估写成收入。'}),
+    Object.freeze({id:'office',title:'仕宦',use:'任免调转、空缺与赴任',
+      source:'旧推演「叙事-状态同步·授官／调任」及「差遣与寄禄分离」',
+      body:'实职不等于称号。正式任免以原官册与实际任职记录为准，叙述或旧称不能证明任职；未查清原任职或实缺，不把空缺当授权。' +
+        '议定调往别地与已经赴任是两件事；离任、在途、到任分别核原任职与位置，不把应到当实到。'})
+  ]);
+  function civicRuleTool(){
+    return {name:'readRulePack',description:'取官方规矩包，仅办案参考，不查个案或写账。',
+      effect:'read',parameters:{type:'object',additionalProperties:false,required:['pack'],
+        properties:{pack:{type:'string',enum:civicRulePacks.map(p=>p.id)}}},
+      handler(input){
+        const p=input&&Object.hasOwn(input,'pack')&&Object.keys(input).length===1&&civicRulePacks.find(item=>item.id===input.pack);
+        if(!p)return {ok:false,changed:false,reason:'没有这则官方规矩包'};
+        return {ok:true,changed:false,text:p.title+'｜规则说明，不是本案凭据。来源：'+p.source+'。\n'+p.body+
+          '\n此摘录不改本回合制度、不授职权。当前适用范围和结果，以原案、本轮可用工具及实账回执为准。'};
+      }};
+  }
   async function run(ctx) {
     const ref = current(ctx);
     if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
@@ -210,7 +234,9 @@
       '案单标撞车的原决定只留案，不代选；分开的已核事项照办。' +
       (R.Intake.hasCaseReviewOffer(a.intake)?
         '案单里的原弹章另轮调 W08（case_review）只可立复核期限，立限后留案，不得宣布原案已处置；不立限也可留案。':'') +
-      '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。';
+      '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。' +
+      '可用 readRulePack 展开官方办案规矩（不是案情、授权或回执）：' +
+      civicRulePacks.map(p=>p.title+'('+p.id+'，'+p.use+')').join('；')+'。';
     const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
       '。先说明优先次序，再逐件核办。\n案单：\n'+a.docket.render();
     const disclosure=R.Intake.replayGuard(a.docket),modelScope={docket:a.docket};
@@ -228,7 +254,7 @@
       if(reply?.error?.code!=='stale-world')beforeWire();
       return reply;
     };
-    const run = R.createRun({system:instructions,firstMessage:input,docket:a.docket,tools:a.tools,
+    const run = R.createRun({system:instructions,firstMessage:input,docket:a.docket,tools:a.tools.concat(civicRuleTool()),
       call:guardedCall, callOptions:{id:'referee-turn',maxTokens:2400}, signal:ref.signal,
       limits:{calls:60,tokens:70000,ms:12*60*1000},
       gate:() => { current(ctx); return ''; }});

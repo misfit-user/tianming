@@ -129,8 +129,22 @@ async function main(){
     console.log('selected original launch',sid);
     const opening=page.locator('.q-juan').filter({has:page.locator('.opening')});
     await opening.waitFor({state:'visible',timeout:180000});
-    await opening.locator('footer button').first().click();
-    await page.waitForFunction(s=>GM?.sid===s&&GM.running===true&&window.__newui.game.refereeTrial.isWorld()&&document.querySelector('.q-clock .tuiyan')?.offsetParent,sid,{timeout:240000});
+    // Playwright waits for the renderer to yield even after the button
+    // receives its click. On a large official map this can consume its
+    // default 30 s before we reach the existing launch predicate. Give both
+    // phases ONE deadline, never another full budget or a second click.
+    const within=ms=>{
+      const start=performance.now();
+      return ()=>{
+        const remaining=Math.ceil(ms-(performance.now()-start));
+        assert(remaining>0,'transition exceeded its shared '+ms+'ms deadline');
+        return remaining;
+      };
+    };
+    const startBudget=within(240000);
+    await opening.locator('footer button').first().click({timeout:startBudget()});
+    console.log('launch click completed in ms',240000-startBudget(),sid);
+    await page.waitForFunction(s=>GM?.sid===s&&GM.running===true&&window.__newui.game.refereeTrial.isWorld()&&document.querySelector('.q-clock .tuiyan')?.offsetParent,sid,{timeout:startBudget()});
     console.log('settled as original player',sid);
     // The normal transition still owns the title veil until map and desk settle.
     await page.locator('.scr.scr-load.veil').waitFor({state:'hidden',timeout:180000});
@@ -149,22 +163,74 @@ async function main(){
     const annals=page.getByRole('dialog',{name:'史官实录',exact:true});
     await control.click();await ask.waitFor();await ask.getByText('收卷',{exact:true}).click();await ask.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>__rehearsalFixture.requests),0);
+    // Shaosong's original second-turn event is a blocking player choice.
+    // Verify the exact, unchosen three-way offer and use only its own Cancel,
+    // never force the underlying controls or choose a historical branch.
+    const song='rh_che_jia_nanxing';
+    const history=page.locator('#gm-overlay').filter({has:page.locator('[onclick*="rh_che_jia_nanxing"]')});
+    const checkSong=async()=>{
+      const state=await page.evaluate(id=>{
+        const e=GM.rigidHistoryEvents.find(x=>x.id===id);
+        const live=GM.triggeredHistoryEvents[id];
+        const named=e.branches.map(b=>e.name+'：'+b.name);
+        return {count:e.branches.length,turn:live?.turn,unselected:live?.branchApplied===undefined,
+          chosen:GM.biannianItems?.some(x=>x.type==='history_event'&&named.includes(x.title))||false};
+      },song);
+      assert.deepEqual(state,{count:3,turn:3,unselected:true,chosen:false});
+    };
+    let closedSongOffer=false;
+    async function closeOriginalOffer(turn,budget,must=false){
+      if(turn!==2||sid!=='sc-jianyan1-1127-shaosong'||closedSongOffer)return;
+      if(!must&&!await history.isVisible())return;
+      await history.waitFor({state:'visible',timeout:budget()});
+      const close=history.locator('.generic-modal-footer').getByRole('button',{name:'取消',exact:true});
+      if(!must&&!await close.evaluate(button=>{
+        const r=button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }))return;
+      await checkSong();
+      const branchButtons=history.locator('.generic-modal-body [onclick*="rh_che_jia_nanxing"]');
+      assert.deepEqual(await branchButtons.evaluateAll(nodes=>nodes.map(x=>x.getAttribute('onclick'))),
+        [0,1,2].map(i=>"applyEventBranch('"+song+"', "+i+")"));
+      for(let i=0;i<3;i++)assert(await branchButtons.nth(i).isVisible());
+      await close.click({timeout:budget()});
+      await history.waitFor({state:'hidden',timeout:budget()});
+      closedSongOffer=true;
+      await checkSong();
+      console.log('closed original unchosen historical event',sid,song);
+    }
     let oldMarker;
     for(let turn=1;turn<=3;turn++){
       if(turn===2)oldMarker=await normalWrite(8);
       await control.click();await ask.waitFor();
-      await ask.getByText('确认预演本回合',{exact:true}).click();
+      const reportBudget=within(180000);
+      await ask.getByText('确认预演本回合',{exact:true}).click({timeout:reportBudget()});
       const report=page.getByRole('dialog',{name:'预演回报',exact:true});
-      await report.waitFor({state:'visible',timeout:180000});
+      await report.waitFor({state:'visible',timeout:reportBudget()});
       assert.match(await report.innerText(),/已按原回执核对/);
       assert.equal(await page.evaluate(()=>GM.turn),turn+1);
-      await report.getByText('收卷',{exact:true}).click();await report.waitFor({state:'hidden'});
+      // Keep the sum of the five original 30s waits for both panels.
+      // Large commits can stall rendering before the first close is actionable.
+      const closeBudget=within(150000);
+      console.log('verified committed turn',sid,turn);
+      await closeOriginalOffer(turn,closeBudget);
+      await report.getByText('收卷',{exact:true}).click({timeout:closeBudget()});
+      await report.waitFor({state:'hidden',timeout:closeBudget()});
       console.log('clicked, committed & reported',sid,turn);
       // The real end-turn also opens Annals. Dismiss it as a player would
       // before interacting with the underlying clock (do not bypass overlays).
-      await annals.waitFor({state:'visible'});
-      await annals.getByRole('button',{name:'收卷',exact:true}).click();
-      await annals.waitFor({state:'hidden'});
+      await closeOriginalOffer(turn,closeBudget);
+      await annals.waitFor({state:'visible',timeout:closeBudget()});
+      await closeOriginalOffer(turn,closeBudget);
+      await annals.getByRole('button',{name:'收卷',exact:true}).click({timeout:closeBudget()});
+      await annals.waitFor({state:'hidden',timeout:closeBudget()});
+      await closeOriginalOffer(turn,closeBudget,true);
+      if(sid==='sc-jianyan1-1127-shaosong'&&turn>=2){
+        assert(closedSongOffer);
+        assert.equal(await history.count(),0);
+        await checkSong();
+      }
+      closeBudget();
       console.log('closed original Annals panel',sid,turn);
     }
     const evidence=await page.evaluate(async()=>{
@@ -200,6 +266,8 @@ async function main(){
       const details=await Promise.race([page.evaluate(()=>({
         ready:document.body?.dataset.ready||'',startupError:document.body?.dataset.newuiError||'',view:!!window.__newui,running:!!window.GM?.running,
         splash:document.getElementById('tm-boot-splash')?.textContent?.trim().slice(-100),
+        turn:window.GM?.turn,songTurn:window.GM?.triggeredHistoryEvents?.rh_che_jia_nanxing?.turn,
+        legacyDialogs:document.querySelectorAll('#gm-overlay').length,
         dialogs:Array.from(document.querySelectorAll('[role=dialog]')).map(e=>e.getAttribute('aria-label'))
       })).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),2500))]);
       console.error('browser phase at failure',JSON.stringify(details));

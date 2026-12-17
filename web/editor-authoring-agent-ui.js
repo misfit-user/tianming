@@ -1041,6 +1041,11 @@
     var rest = s.replace(/\u5f53\u524d\u6a21\u5757\uff1a[^\uff0c]+\uff0c?/, '').replace(/\u5f53\u524d\u96c6\u5408\/\u5b57\u6bb5\uff1a[^\uff0c]+\uff0c?/, '').replace(/\u9009\u4e2d\u7b2c \d+ \u9879(\u300c[^\u300d]+\u300d)?\uff0c?/, '').trim();
     return parts.length ? parts.join(' \u00b7 ') + (rest ? ' \u00b7 ' + rest : '') : s;
   }
+  function _captureCtxPin() {
+    var value=_liveEditorContext(), live=null;
+    try { live=ui.adapter?.getScenario?.() || null; } catch (_) {}
+    return {pinned:true,value:value,caption:_ctxLabel(value,live),_sig:null};
+  }
   function _refreshCtxChip() {
     if (!ui.els || !ui.els.ctx) return;
     var brief=ui._deskBrief, current=!!brief||ui._deskBriefBlocked||ui.els.req.value.trim().startsWith(DESK_BRIEF);
@@ -1062,7 +1067,7 @@
     if (!pinned && shown && TM.ScrollLocale) {
       try { live=ui.adapter?.getScenario?.() || null; } catch (_) {}
     }
-    var caption = _ctxLabel(shown,live);
+    var caption = (pinned && ui._ctx.caption) || _ctxLabel(shown,live);
     var sig = (pinned ? 'P:' : 'L:') + shown + '\n' + caption;
     if (ui._ctx._sig === sig) return;
     ui._ctx._sig = sig;
@@ -1085,9 +1090,8 @@
       if (!b) return;
       if (_wsRailHost()) _scopeEditorContext(); // Resolve a newly opened volume before toggling its pin.
       if (!ui._ctx.pinned && _wsRailHost() && !_liveEditorContext()) { _refreshCtxChip(); return; }
-      ui._ctx.pinned = !ui._ctx.pinned;
-      if (ui._ctx.pinned) ui._ctx.value = _liveEditorContext();
-      ui._ctx._sig = null; _refreshCtxChip(); _wsSchedule();
+      ui._ctx = ui._ctx.pinned ? {pinned:false,value:'',_sig:null} : _captureCtxPin();
+      _refreshCtxChip(); _wsSchedule();
     });
     setInterval(function () {
       try { if (ui.els && ui.els.panel && ui.els.panel.classList.contains('open')) {
@@ -3663,6 +3667,7 @@
       pendingClarify: !!ui._pendingClarify || !!(a.phase === 'clarify' && result && (result.clarification || result.remonstrance)),
       rejected: (ui._lastDiffs || []).filter(function (d) { return ui._diffRejected && ui._diffRejected.has(d.__idx); }).map(function (d) { return [d.type, d.path]; }),
       focus: ui._ctx ? { pinned: !!ui._ctx.pinned, value: ui._ctx.pinned ? ui._ctx.value : '',
+        ...(_wsRailHost() && ui._ctx.pinned && ui._ctx.caption ? {caption:ui._ctx.caption} : {}),
         mentions:_wsRailHost() ? ui._mentions || [] : [] } : null,
       status: ui.els && ui.els.status ? ui.els.status.textContent : '',
       application: a.application || null, input: input, composerBrief:composerBrief,
@@ -4040,7 +4045,8 @@
         _renderMentionChips();
       }
       if (same && !ui._wsReadOnly && snap.focus && snap.focus.pinned && typeof snap.focus.value === 'string') {
-        ui._ctx = { pinned: true, value: snap.focus.value, _sig: null };
+        ui._ctx = { pinned: true, value: snap.focus.value, _sig: null,
+          caption: workshop && typeof snap.focus.caption === 'string' ? snap.focus.caption : '' };
         ui._contextSource = { adapter: ui.adapter, lease: ui.adapter.captureLease && ui.adapter.captureLease() };
         _refreshCtxChip();
       }

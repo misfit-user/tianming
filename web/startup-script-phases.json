@@ -2769,6 +2769,7 @@
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
+        "TM",
         "_annotateMemorial",
         "_approveMemorial",
         "_commitMemorialDecisions",
@@ -2786,7 +2787,9 @@
         "_memResolve",
         "_memSafePresenterName",
         "_memSameFactionAsPlayer",
+        "_memorialHoldFields",
         "_memorialSendReply",
+        "_memorialSupersedeOpeningHold",
         "_referMemorial",
         "_rejectMemorial",
         "_stageMemorialDecision",

@@ -2616,3 +2616,35 @@
   color:var(--ed-muted,#685c52);stroke-dasharray:2 2;
 }
 #work .relationLeaf .relationSignGap {color:#9d8977;stroke-width:1}
+
+/* 纪事正文：短篇不撑成空框，篇幅增大仍可垂直拖长或用原展笺。 */
+#sheet[data-tm-layout=desktop] #work .evSpread > .evPaper {
+  border:0;border-block-start:1px solid var(--ed-rule);border-radius:0;box-shadow:none;
+  background:none;padding:10px 0 15px;
+}
+#sheet[data-tm-layout=desktop] #work .evSpread .evPaperHead {
+  box-shadow:none;margin:0 0 13px;padding-block-end:9px;border-block-end:1px solid var(--ed-rule);
+}
+#sheet[data-tm-layout=desktop] #work .evSpread .evPaperHead h3 {
+  font:700 19px/1.38 var(--ed-serif);color:var(--ed-ink);
+}
+#sheet[data-tm-layout=desktop] #work .evSpread .evPaperHead p {
+  color:var(--ed-muted);line-height:1.55;
+}
+#sheet[data-tm-layout=desktop] #work .evSpread > .evPaper > .evGrid textarea {
+  box-sizing:border-box;display:block;min-height:6em;height:8em;max-height:48vh;width:100%;
+  background:#fbf7ed;border:1px solid #b7a38d96;border-radius:0;padding:8px 10px;
+  font:400 17px/1.76 var(--ed-serif);line-break:strict;overflow-wrap:break-word;
+}
+@supports (field-sizing:content) {
+  #sheet[data-tm-layout=desktop] #work .evSpread > .evPaper > .evGrid textarea {
+    field-sizing:content;block-size:auto;min-block-size:5.6em;
+  }
+}
+#sheet[data-tm-layout=desktop] #work .evSpread> .evPaper > .evGrid textarea:focus-visible {
+  outline:2px solid var(--ed-sign);outline-offset:1px;
+}
+#sheet[data-tm-layout=desktop] #work .evSpread .evDetails {margin-block-start:12px}
+#sheet[data-tm-layout=desktop] #work .evSpread .evMargin {
+  border-width:1px;
+}

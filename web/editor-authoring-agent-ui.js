@@ -3955,7 +3955,7 @@
             view=cards.reduce(view,{type:'phase',phase:'interrupted',reason:'保留的历史进度，没有自动续做。'});
             taskViews[id]=view;
           }
-          cards.paint(ui.els.log,view);
+          cards.paint(ui.els.log,view,{archiveReadOnly:ui._wsReadOnly});
         });
       }
       if (same && (!workshop || !ui._wsReadOnly)) {

@@ -266,6 +266,10 @@
   function countDone(rows) {
     return rows.filter(function (entry) { return entry.row.status === 'completed'; }).length + '/' + rows.length;
   }
+  function taskPhaseLabel(state, opts) {
+    return opts && opts.archiveReadOnly && OPEN_BY_DEFAULT[state.phase] ?
+      '仅供回看 · '+PHASES[state.phase].replace(/^等待/,'原待') : PHASES[state.phase];
+  }
   function paint(log, state, opts) {
     if (!log || typeof log.querySelectorAll !== 'function' || !state || state.id !== state.origin || !validText(state.origin, 256)) return null;
     // Never interpolate untrusted IDs into selectors or attach to a neighboring bubble.
@@ -299,7 +303,7 @@
     var count = main.length ? countDone(main) : '', todoCount = secondary.length ? countDone(secondary) : '';
     setAttr(view.card, 'data-phase', state.phase);
     setAttr(view.status, 'data-task-status', state.phase);
-    setText(view.status, PHASES[state.phase]);
+    setText(view.status, taskPhaseLabel(state, opts));
     setAttr(view.count, 'data-task-count', count);
     setText(view.count, count ? '完成 ' + count : '');
     view.count.hidden = !count;

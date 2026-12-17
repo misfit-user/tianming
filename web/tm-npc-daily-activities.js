@@ -978,17 +978,39 @@
       root._npcPlanningStepResult(p.actorId, a.sourceGoalId, { outcome: p.status === 'done' ? 'completed' : p.status === 'rejected' ? 'rejected' : p.status === 'cancelled' ? 'cancelled' : 'waiting', reason: 'actual_message_delivered', planningOwnerId: p.actorId, verified: p.status === 'done' });
     }
   }
+  // A failed copy of the already-established contact is not a failed
+  // original response. Keep what the requester actually received, and
+  // don't mark the intended notice recipient as informed.
+  function isCompletedContactNotice(p, m) {
+    var a = p.localActivity, contact = a.contact;
+    if (a.kind !== 'introduction' || p.status !== 'done' || contact == null || contact.termsVersion !== 1 || m.kind !== 'contact_notice' ||
+        m.authorKind !== 'delivery_receipt' || m.phase !== 'delivery_receipt' || m.sourceId !== p.id ||
+        m.fromId !== p.actorId || (m.toId !== a.thirdPartyId && m.toId !== p.targetId) ||
+        !m.sourceMessageId || m.sourceMessageId !== contact.sourceMessageId ||
+        m.actionId !== contact.sourceActionId || m.termsVersion !== contact.termsVersion) return false;
+    var originals = p.messages.filter(function (n) { return n.id === contact.sourceMessageId; });
+    var original = originals[0], proof = original && original.deliveryRef;
+    return originals.length === 1 && original.kind === 'introduction_result' && original.fromId === p.targetId &&
+      original.status === 'delivered' && original.sourceId === p.id &&
+      original.data && original.data.response === 'accept' && original.toId === p.actorId &&
+      original.actionId === contact.sourceActionId && original.termsVersion === contact.termsVersion &&
+      proof && proof.id === 'daily-delivery:' + original.id && proof.sourceMessageId === original.id &&
+      proof.toId === original.toId && proof.fromId === original.fromId && proof.termsVersion === original.termsVersion;
+  }
   function failedDelivery(p, m) {
     m.status = 'undeliverable'; m.failedTurn = game().turn;
+    var copyNotice = isCompletedContactNotice(p, m);
     var receipt = { id: m.id + ':transport', sourceId: p.id, sourceMessageId: m.id, kind: 'transport', fromId: '', toId: m.fromId,
-      content: '这次本地递送未能安排，尚未取得对方回应。可以取消，或待接触条件明确后另议。', data: {},
+      content: copyNotice ? '通书同意已送回你处；告知此事的回执未能送达原收件人。' :
+        '这次本地递送未能安排，尚未取得对方回应。可以取消，或待接触条件明确后另议。', data: {},
       termsVersion: m.termsVersion, sentTurn: game().turn, sentDay: day(), status: 'delivered', deliveredTurn: game().turn, deliveredDay: day() };
     p.messages.push(receipt);
     if (!terminal(p)) setNext(p, m.kind === 'cancel' ? 'cancelled' : 'waiting_contact', m.kind === 'cancel' ? '' : m.fromId);
-    p.knowledge[m.fromId] = { stage: m.kind === 'cancel' ? 'cancel_not_delivered' : 'waiting_contact', lastMessageId: receipt.id, termsVersion: p.localActivity.termsVersion };
+    if (!copyNotice) p.knowledge[m.fromId] = { stage: m.kind === 'cancel' ? 'cancel_not_delivered' : 'waiting_contact', lastMessageId: receipt.id, termsVersion: p.localActivity.termsVersion };
     p.localActivity.revision++;
     remember(person(m.fromId), null, p, receipt.id, receipt.content, 'delivery_status');
     projectLetter(p, receipt);
+    if (copyNotice) return;
     if (typeof root._npcPlanningStepResult === 'function' && p.localActivity.sourceGoalId) {
       root._npcPlanningStepResult(p.actorId, p.localActivity.sourceGoalId, { outcome: m.kind === 'cancel' ? 'cancelled' : 'waiting', reason: 'delivery_unavailable', planningOwnerId: p.actorId, verified: false });
     }

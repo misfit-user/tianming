@@ -37,8 +37,11 @@ async function screen(c){
  return {game,bus,page,sheets};
 }
 
-async function run(choice,baseline){
+async function run(choice,baseline,missedNotice=false){
  const c=dailyFixture(),g=c.GM,D=c.TM.NPC.DailyActivities;
+ g.mapData={locationBindingContract:{schema:'source-text-location-v2'},regions:[
+  {id:'place-a',name:'城内',geographicCenter:[116,40],neighbors:['place-b']},
+  {id:'place-b',name:'别处',geographicCenter:[117,40],neighbors:['place-a']}]};
  const old=c.add('former','旧本位',{isPlayer:true});
  const a=c.add('reader','塾中旧友'),b=c.add('broker','乡里中人'),me=c.add('weaver','织户白身'),stranger=c.add('stranger','无关旁人');
  Object.assign(g,{playerCharacterId:old.id,playerInfo:{characterId:old.id,characterName:old.name},
@@ -46,7 +49,7 @@ async function run(choice,baseline){
  c._$=()=>null;c.document.querySelector=()=>null;c.toast=noop;
  for(const f of ['tm-indices.js','tm-player-possess.js','tm-seat.js','tm-hongyan-office.js','tm-npc-daily-ui.js'])c.load(f);
  assert(c.TM.Player.possess(me.id).ok);
- const {game,bus,page}=await screen(c);
+ const {game,bus,page,sheets}=await screen(c);
  const controls=label=>nodes(screenRoot).find(n=>n.tag.startsWith('button.slip')&&text(n)===label);
  const source=D.submitNPC(a,{actionId:'original-introduction',activityKind:'introduction',targetId:b.id,thirdPartyId:me.id});
  assert.equal(source.outcome,'submitted',source.reason);
@@ -136,6 +139,45 @@ async function run(choice,baseline){
  assert.equal(replies().length,1);assert(!plan().localActivity.contact);
  c.GM.turn++;c.deliver();bus.emit('clock:day',{});
  assert.equal(plan().status,'ready_report');assert(!plan().localActivity.contact);
+ if(missedNotice){
+  assert.equal(c.step(D.person(b.id),plan(),'report').outcome,'submitted');
+  c.deliver();
+  const reply=plan().messages.find(m=>m.kind==='introduction_result');
+  const notice=()=>plan().messages.find(m=>m.kind==='contact_notice'&&m.toId===me.id);
+  assert(reply?.deliveryRef?.toId===a.id && notice().status==='in_transit');
+  assert.equal(D.contactFor(D.person(a.id),D.person(me.id))?.sourceMessageId,reply.id);
+  assert(!D.contactFor(D.person(me.id),D.person(a.id))&&!game.letters.letter(notice().id),
+    'only the requester already knows the original result');
+  await page.close();
+  assert(game.possess(a.id).ok);
+  D.person(me.id).location='别处';
+  c.GM.turn++;c.deliver();c.deliver();bus.emit('clock:day',{});
+  const failure=()=>plan().messages.filter(m=>m.kind==='transport'&&m.sourceMessageId===notice().id);
+  assert.equal(notice().status,'undeliverable');
+  assert.equal(plan().status,'done');
+  assert.equal(D.contactFor(D.person(a.id),D.person(me.id))?.sourceMessageId,reply.id,
+    'failure of a notice must not erase the delivered original consent');
+  assert(!D.contactFor(D.person(me.id),D.person(a.id)));
+  assert.equal(failure().length,1);
+  assert.equal(game.letters.letter(failure()[0].id).to,a.name);
+  await page.open();
+  const flow=()=>text(nodes(screenRoot).find(n=>n.tag==='div.lt-flow'));
+  assert.match(flow(),/通书同意已送回你处/);
+  assert.match(flow(),/回执未能送达/);
+  assert.doesNotMatch(flow(),/尚未取得对方回应|已会面/);
+  assert(!controls('同意先通书')&&!game.meetingInvites.list().length);
+  await reload('slot_3');
+  assert.equal(D.contactFor(D.person(a.id),D.person(me.id))?.sourceMessageId,reply.id);
+  assert(!D.contactFor(D.person(me.id),D.person(a.id)));
+  assert.equal(failure().length,1);
+  assert(game.possess(me.id).ok);
+  assert.equal(game.letters.letter(failure()[0].id),null);
+  assert.equal(game.letters.letter(notice().id),null);
+  assert.deepEqual(c.apiAttempts,[]);
+  await page.close();
+  console.log('PASS missed introduction notice leaves the original agreed contact known only on the receiving side; actual failure letter, original ID and restored slot');
+  return;
+ }
  const queue=[],timer=c.setTimeout;c.setTimeout=fn=>queue.push(fn);
  c.load('tm-npc-local-ai.js');
  c.TM.NPC.LocalAI.wake('turn');for(let n=0;queue.length;n++){assert(n<8);queue.shift()();}
@@ -155,8 +197,50 @@ async function run(choice,baseline){
  assert.equal(plan().messages.filter(m=>m.kind==='introduction_result').length,1);
  assert.equal(D.person(me.id).location,'城内');assert.equal(D.person(a.id).location,'城内');
  assert.equal(unrelated(),beforeUnrelated,'native introduction does not change affection, treaties or stock');
+ if(choice==='accept'){
+  const notice=plan().messages.find(m=>m.kind==='contact_notice'&&m.toId===me.id);
+  assert(notice?.deliveryRef?.toId===me.id);
+  assert.match(game.letters.letter(notice.id).content,/仅限先行通书/);
+  assert(!game.meetingInvites.list().length && !game.meetingInvites.receipts().length);
+  assert(!D.plans().some(p=>p.localActivity.kind==='meeting'));
+  // A separate lawful proposal between the same two people is still its
+  // own original meeting; neither consent nor the mail silently sets it up.
+  c.GM.turn++;c.deliver();
+  // The next proposed meeting is addressed from the other known town.
+  // This fixture sets the later abode, not a trip caused by the introduction.
+  D.person(a.id).location='别处';
+  const next=D.submitNPC(D.person(a.id),{actionId:'independent-local-meeting',activityKind:'meeting',targetId:me.id,
+    meeting:{locationId:'place-a',purpose:'相约读札',requestedStartDay:D.day(c.GM)+14,durationDays:1,departurePolicy:'manual'}});
+  assert.equal(next.outcome,'submitted',next.reason);
+  const meeting=()=>D.get(next.planId), first=()=>meeting().messages[0];
+  assert.equal(first().status,'in_transit');assert(!game.meetingInvites.list().length);
+  const advanceTo=when=>{const days=when-D.day(c.GM);assert(days>0);c.GM.turn+=days;
+   c.advanceCharTravelByDays(days);c.deliver();bus.emit('clock:day',{});};
+  advanceTo(first().deliveryDay);
+  assert.equal(first().status,'delivered');
+  const invitation=nodes(screenRoot).find(n=>n.tag==='button.lt-li.bare'&&text(n).includes('相约读札'));
+  assert(invitation);invitation.props.onclick();
+  const confirmation=sheets.at(-1);
+  assert.match(confirmation.opts.title,/约见来帖/);
+  confirmation.opts.actions[0].onclick({close:confirmation.close});
+  assert.equal(confirmation.reason,'ok');
+  const meetingReplies=()=>meeting().messages.filter(m=>m.kind==='meeting_response');
+  assert.equal(meetingReplies().length,1);assert.equal(meetingReplies()[0].status,'in_transit');
+  assert.equal(game.meetingInvites.receipts()[0].status,'traveling');
+  assert(!meeting().localActivity.meeting.participation);
+  await reload('slot_4');
+  assert.equal(game.meetingInvites.receipts()[0].replyId,meetingReplies()[0].id);
+  assert.equal(game.meetingInvites.receipts()[0].status,'traveling');
+  advanceTo(meetingReplies()[0].deliveryDay);
+  assert.equal(game.meetingInvites.receipts()[0].status,'delivered');
+  assert(!meeting().localActivity.meeting.participation,'reply arrival is not a face-to-face meeting');
+  assert.equal(D.contactFor(D.person(me.id),D.person(a.id))?.sourceMessageId,result[0].id);
+  assert.equal(D.person(me.id).location,'城内');assert.equal(D.person(a.id).location,'别处');
+  assert.equal(replies().length,1);assert.equal(meetingReplies().length,1);
+  console.log('PASS same non-ruler and correspondent: received contact notice, independent meeting and own reply delivery but no actual meeting');
+ }
  assert.deepEqual(c.apiAttempts,[]);
  await page.close();
  console.log('PASS local introduction '+choice+': true forwarded original, actual human reply once, original intermediary report after the clock, actual save field readback');
 }
-(async()=>{const before=process.argv.includes('--baseline');await run('accept',before);if(!before)await run('reject',false);})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const before=process.argv.includes('--baseline');await run('accept',before);if(!before){await run('reject',false);await run('accept',false,true);}})().catch(e=>{console.error(e);process.exitCode=1;});

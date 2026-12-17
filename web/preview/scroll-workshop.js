@@ -68,6 +68,9 @@
     '<button id="shade" aria-label="关闭侧栏" data-act="shut"></button><dialog id="modal" aria-labelledby="modalTitle"></dialog>' +
     '<div id="toast" role="status" aria-live="polite"></div><input type="file" hidden id="file" accept=".json,application/json"></div>';
   const sheet = $('#sheet'), modal = $('#modal');
+  // 样板：册页优先，常用书目按正式新界面摆在右侧。保留原按钮和键盘顺序，不复制一套导航。
+  sheet.dataset.formalDesk='prototype';
+  $('#desk').append($('#chapters'),$('#r11NavRail'));
   const folio=window.TM.FolioLayout, deskState=window.TM.ScrollDeskState, deskPrefs=deskState?.readPrefs()||{};
   const overviewPane=document.createElement('section');
   overviewPane.id='folioOverview';
@@ -793,6 +796,10 @@
   finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=treasury-ledger-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
+  const formalDeskCSS=document.createElement('link');
+  formalDeskCSS.rel='stylesheet';
+  formalDeskCSS.href='scroll-formal-desk-prototype.css?v=3';
+  root.append(formalDeskCSS);
   const checkExportCSS=document.createElement('link');
   checkExportCSS.rel='stylesheet';checkExportCSS.href='scroll-check-export.css?v=workshop-export-repair-1';
   root.append(checkExportCSS);
@@ -1002,11 +1009,13 @@
     };
     const mark=deskBookmark?.document===doc?deskBookmark:null;
     const markAct=mark ? (mark.field?'writePage:'+writePages.findIndex(([key])=>key===mark.field):'ch:'+mark.m) : '';
-    const nav=(act,label,ic,on)=>btn(act,'<span>'+E(label)+'</span>'+
+    const bookSeal={ 'ch:1':'人','ch:2':'势','ch:3':'官','ch:4':'地','ch:5':'财','ch:6':'兵','ch:7':'事','ch:8':'制',
+      'writePage:0':'序','writePage:1':'时','writePage:2':'启' };
+    const nav=(act,label,ic,on)=>btn(act,'<b class="formalBookSeal" aria-hidden="true">'+E(bookSeal[act]||'卷')+'</b><span>'+E(label)+'</span>'+
       (act===markAct?'<i class="r44RibbonMark" aria-hidden="true" title="'+E('案签：'+mark.label)+'">签</i>':''),
       ic,'r10NavRow'+(on?' chosen':''),on?'aria-current="page"':'');
     const include=(indices)=>indices.map(i=>nav('ch:'+i,dict[i][0],dict[i][2],m===i)).join('');
-    $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>本卷目录</strong>'+
+    $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>本卷书目</strong>'+
       btn('navToggle','','side','r10NavFold','aria-controls="chapters" aria-expanded="true" aria-label="收起卷目" title="收起卷目"')+'</div>'+
       '<div class="r10NavScroll">'+docketSlip()+
       navGroup('writing','剧本文字','scroll',writePages.map(([key,label],i)=>nav('writePage:'+i,label,'scroll',key===text)).join('')+
@@ -1177,7 +1186,7 @@
     $('#catalog').tabIndex=personList?-1:0;
     const folioIndexTitle=personList && m===4?'区划索引':personList && m===7?'编年索引':'卷内名册';
     const quick=personList&&paths.length>=2&&paths.length<=4&&m!==4;
-    $('#catalog').innerHTML = (personList?'<div class="flLoc">'+folioIndexTitle+' <span>/</span> '+E(shortName(sc()))+'</div>':'')+
+    $('#catalog').innerHTML = (listPath()==='officeTree'?'<p class="formalCatalogImprint" aria-hidden="true">职官志 <small>剧本登记</small></p>':'')+(personList?'<div class="flLoc">'+folioIndexTitle+' <span>/</span> '+E(shortName(sc()))+'</div>':'')+
       '<div class="listHeading"><h2>' + E(listTitle()) + '</h2>' +
       (group()[3] ? '<small id="rowCount" role="status"></small>' + (personList?btn('add',persons()?'新增人物':'新增条目','plus','inkBtn flListAdd'):mini('add', '新增条目', 'plus')) : '') + '</div>' +
       (quick?'<div class="svPicks" aria-label="分册">'+paths.map(([,name],ix)=>btn('subbook:'+ix,E(name),'','','aria-pressed="'+(ix===section)+'"')).join('')+'</div>':'')+

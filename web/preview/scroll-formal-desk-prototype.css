@@ -1,0 +1,157 @@
+/* 独立样板：取正式 New UI 的案面、瓦当书目、左右册叶、牙牌/朱签，
+   不拉入运行时文书/任命或全局 root 字体缩放；舆图打开时完全退回原壳。 */
+.formalBookSeal,.formalCatalogImprint {display:none}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) {
+  --fm-gold:#c9a45c;--fm-gold-hi:#ecd29a;--fm-gold-line:#a981446b;
+  --fm-lac:#1b100b;--fm-lac-mid:#332117;--fm-ink:#1d1410;--fm-sub:#6b533a;
+  --fm-sign:#a3281b;--fm-stock:#ebe0c7;--fm-leaf:#f4ecdb;--fm-edge:#a88a5c7e;
+  --fm-font:var(--kai,var(--song));--fm-book:var(--ed-serif,var(--song));
+  --fm-wide-nav:clamp(124px,12.2vw,173px);
+  --fm-nav:var(--fm-wide-nav);
+  --fm-surface:linear-gradient(180deg,#f4ecd9,#e7d9b8);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop][data-sidebar=closed]:not([data-atlas=open]) {--fm-nav:42px}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar {
+  border-bottom:1px solid var(--fm-gold);box-shadow:0 4px 12px #170a0740;
+  background:#21130e;color:var(--fm-gold-hi);z-index:2;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Titlebar {
+  border-color:var(--fm-gold-line);background:linear-gradient(180deg,#382519,#22140d);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Titlebar .brand .seal {
+  background:#8f2a1d;border-color:var(--fm-gold-hi);color:#fbebc8;box-shadow:0 1px 4px #100804;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Titlebar :is(.stateOrigin,.saveState,.switch b,.brand h1) {
+  color:#f2dfb8;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar {
+  background:#26170f;border-block-start:1px solid #d8b57645;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar :is(.cmd,.r10Mode) {
+  color:#e9d2a2;font-family:var(--fm-font);font-weight:600;letter-spacing:.045em;border-radius:1px;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar :is(.cmd,.r10Mode) svg {color:#c9a45c}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar :is(.cmd,.r10Mode):hover:not(:disabled) {
+  background:#5b3a28;color:#fff0cd;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Mode.current {
+  background:#5e2419;color:#ffe6b5;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Mode.current::after {background:var(--fm-gold)}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10CmdSet .cmd[data-act=save] {
+  color:#fff1d1;background:#963322;box-shadow:inset 0 0 0 1px #d3a36875;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10CmdSet > i {background:#b0874e68}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar :is(.cmd,.r10Mode):focus-visible {outline-color:#f5d488}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]):not([data-counsel-focus=full]) #desk {
+  grid-template-columns:minmax(0,1fr) var(--r10-right) var(--fm-nav);
+  background:#362418;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]):not([data-counsel-focus=full]) #desk > #book {
+  grid-column:1;
+  background:var(--fm-stock);
+  margin:5px 0 5px 5px;
+  border:3px solid #8d6740;outline:1px solid #d6b7836e;outline-offset:-4px;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]):not([data-counsel-focus=full])[data-dock=open] #desk > #adviser {
+  grid-column:2;background:#eee2c8;border-color:#8b714d;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]):not([data-counsel-focus=full]) #desk > :is(#chapters,#r11NavRail) {
+  grid-row:1;grid-column:3;border-inline:1px solid #9c774661;background:#25160e;color:#e8ce9b;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]):not([data-counsel-focus=full]) #dockGrip {
+  right:calc(var(--r10-right) + var(--fm-nav) - 3px);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]):not([data-counsel-focus=full]) > #r10-review {
+  left:5px;right:calc(var(--r10-right) + var(--fm-nav));
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop {
+  min-height:44px;padding-inline:9px;border-color:#b9935b64;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop strong {
+  color:#f1daa7;font-family:var(--fm-book);font-size:15px;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavRow {
+  min-height:35px;padding-inline:2px 5px;margin-inline:6px 0;width:calc(100% - 6px);gap:7px;
+  font:600 13px/1.33 var(--fm-font);color:#f0dcb2;background:none;border-radius:0;box-shadow:none;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavRow > svg {display:none}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) .formalBookSeal {
+  flex:none;display:grid;place-items:center;width:27px;height:27px;border-radius:50%;
+  border:1px dotted #c69d5f;outline:1px solid #c69d5f61;outline-offset:2px;
+  color:var(--fm-gold-hi);background:radial-gradient(circle at 40% 30%,#573622,#2b190f);
+  font:600 14px/1 var(--fm-book);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavRow:is(.chosen,:hover) {
+  color:#ffe9c0;background:#6f40244a;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavRow.chosen > .formalBookSeal {
+  background:#8b2c20;color:#fff1cd;outline-color:#d8b574;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavFooter {background:#23150e;border-color:#9c774652}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10CurrentBook {
+  border-color:#bb97587b;color:#f1dfb4;background:#ffffff09;box-shadow:none;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #book :is(#work,#catalog) {
+  background:var(--fm-surface);color:var(--fm-ink);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #book #catalog {
+  box-shadow:inset -5px 0 8px #67461f2b;border-inline-end:2px solid #8c623879;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) .formalCatalogImprint {
+  display:block;margin:5px 2px 1px;padding-block:4px;border-bottom:1px solid var(--fm-edge);
+  color:var(--fm-ink);font:700 17px/1.4 var(--fm-book);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) .formalCatalogImprint small {
+  color:var(--fm-sub);font:500 11px/1.4 var(--fm-font);white-space:nowrap;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.jrRecord,.tabStrip,.flFileTrail,.flPartCue,.r10Crumbs,.foot) {
+  background:#f3ead5;border-color:var(--fm-edge);color:var(--fm-sub);box-shadow:none;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #work .jrRecord h2 {
+  color:var(--fm-ink);font-family:var(--fm-book);letter-spacing:.12em;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #work .tabStrip .tab[aria-selected=true] {
+  color:var(--fm-sign);border-bottom-color:var(--fm-sign);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) :is(#work,#modal) .field :is(input:not([type=checkbox]):not([type=range]),textarea,select) {
+  background-color:#fbf3df;border-color:#ac8f64;border-radius:1px;box-shadow:none;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #adviser .r10DeskTop {
+  background:#332117;color:#f1dbae;border-block-end:1px solid #c9a45c;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #adviser .r10DeskTop :is(h2,.r13CounselVolume,button) {
+  color:#f1dbae;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #modal:not(.atStudioDialog) {
+  background:var(--fm-surface);border:3px solid #967444;border-radius:1px;
+  box-shadow:0 18px 48px #1109049c,inset 0 0 0 1px #d4b785;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #modal:not(.atStudioDialog) .modalTitle {
+  background:#ede1c5;color:var(--fm-ink);border-color:var(--fm-edge);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #modal:not(.atStudioDialog) :is(.inkBtn,.vermilion) {
+  border-radius:1px;
+}
+
+/* 右缘仍保留全称，不只靠印字识别。浅签的文字须按纸上墨色，以免金字落在米白底。 */
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavTop strong {white-space:nowrap}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10CurrentBook :is(span,small) {color:#3c2618}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Mode.r10Guoshi {
+  background:#5e2419;color:#ffe6b5;box-shadow:inset 0 0 0 1px #ad885267
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Mode.r10Guoshi[aria-expanded=false] {
+  background:transparent
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Guoshi:not(.r10Mode) {
+  background:#4b281d;color:#ffe6b5;box-shadow:inset 0 0 0 1px #ad885267
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #chapters .r10NavFooter button {color:#f1dba8}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #book #catalog {
+  background:linear-gradient(90deg,transparent 92%,#83552a22),var(--fm-surface);
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #work .officeRegisterActions [data-act=postNew] {
+  padding-inline:8px;border:1px solid #99734391;background:linear-gradient(180deg,#fbf0d4,#e4cea2);
+  color:#532616;box-shadow:0 1px 2px #41251525;
+}
+#sheet[data-formal-desk=prototype][data-tm-layout=desktop]:not([data-atlas=open]) #work .officeRegisterActions [data-act=postNew]:hover {background:#fff0c9}

@@ -352,11 +352,14 @@
           ...has("familyTier","门第"),...has("familyRole","家中身份"),...has("partyRank","党内职分"),
           ...has("royalRelation","宗室关系"), ...has("spouseRank","配偶位分"), ...has("type","人物类别"),
           field("stance", "立场", 3)], "职衔是原文称谓。要调整实际任职者，请从档案上方打开已关联的官位，或到「典制官署」选任。"),
-          g("才德数值", [["intelligence", "智谋"], ["valor", "勇武"], ["administration", "行政"], ["management", "经营"], ["charisma", "魅力"], ["diplomacy", "外交"], ["benevolence", "仁厚"], ["integrity", "操守"], ["loyalty", "忠诚"], ["ambition", "野心"], ["military", "统军"], ["wuchang.ren", "仁"], ["wuchang.yi", "义"], ["wuchang.li", "礼"], ["wuchang.zhi", "智"], ["wuchang.xin", "信"]].map(([n2, l],i) => {
-            const line=num(n2,l), heading=["才具","","","","","","品行与统御","","","","","五常"][i];
-            if (heading) line.push(heading);
-            return line;
-          }), "拖动调至整数，或直接填写 0 至 100 的数值。未填写不计作零。"),
+          g("才具、五常与心性", [
+            // 顺序与正式新版列传一致。完整词便于填写；在案卷中不补运行时零值。
+            ...[["八维才具", [["intelligence","智谋"],["valor","勇武"],["military","统军"],["administration","行政"],
+              ["management","经营"],["diplomacy","外交"],["charisma","魅力"],["benevolence","仁厚"]]],
+              ["五常心性", [["wuchang.ren","仁"],["wuchang.yi","义"],["wuchang.li","礼"],["wuchang.zhi","智"],["wuchang.xin","信"]]],
+              ["其他心性", [["loyalty","忠诚"],["ambition","野心"],["integrity","操守"]]]]
+              .flatMap(([heading, rows])=>rows.map(([key,label],i)=>i===0 ? [...num(key,label),heading] : num(key,label)))],
+            "各项均为 0 至 100，可拖动也可填写。八维的仁厚与五常的仁分别记载；未填写不计作零。"),
           g("性情志向", [text("personality", "性情"),
           text("appearance", "相貌"),
           text("innerThought", "内心独白"),

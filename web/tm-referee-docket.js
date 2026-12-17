@@ -150,7 +150,7 @@
       },
       // 收工：没结的增补替它留案（不拦）
       finishOptional: function() {
-        return list.filter(function(i) { return unfinished(i) && i.optional; }).map(function(i) { return defer(i.id, '增补，留待下次推演', 'finish').item; });
+        return list.filter(function(i) { return unfinished(i) && i.optional; }).map(function(i) { return defer(i.id, i.kind==='added'?'增补，留待下次推演':'留待下次推演', 'finish').item; });
       },
       summary: function() {
         var out = { total: list.length, open: 0, active: 0, closed: 0, failed: 0, deferred: 0 };
@@ -162,7 +162,7 @@
         var rows = only ? only.map(function(i) { return byId[i.id] || i; }) : list;
         return rows.map(function(i) {
           var marks = [];
-          if (i.optional) marks.push('增补');
+          if (i.optional) marks.push(i.kind==='added'?'增补':'可留案');
           if (i.returns) marks.push('退回 ' + i.returns + ' 次');
           if (i.blocks) marks.push('拦过 ' + i.blocks + ' 次');
           if (i.refusals) marks.push('拒答 ' + i.refusals + ' 次');

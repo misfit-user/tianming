@@ -403,8 +403,9 @@
   }
 
   function _privateCaseRecord(row) {
-    return row.private === true || row.hidden === true || row.public === false ||
-      (row.visibility != null && row.visibility !== 'public');
+    return !!(row.private || row.hidden || row.secret || row._hidden || row.isHidden || row._secret || row.screened) ||
+      row.public === false || (row.visibility != null && row.visibility !== 'public') ||
+      (row.audience != null && row.audience !== 'public');
   }
 
   // 「待决弹章」的正式案源是吏治系统的 activeCases，不认风闻、标题或模型补的案。
@@ -439,8 +440,8 @@
     return { id: caseId, title: _clip(row.name, 68), text: _clip(notice.text, 300), signature: signature, expireTurn: row.expireTurn };
   }
 
-  function _caseStillPublic(G,entry) {
-    var settled = G.timeline.caseReviewOnce && G.timeline.caseReviewOnce[entry.id];
+  function _caseStillPublic(G,entry,settled) {
+    if (!settled) settled = G.timeline.caseReviewOnce && G.timeline.caseReviewOnce[entry.id];
     var curCase = caseReviewView(G, entry.id.slice(CASE_REVIEW_PREFIX.length));
     return settled && settled.day === entry.day && entry.source && settled.matterId === entry.source.matterId &&
       curCase && settled.signature === curCase.signature && entry.kind === 'deadline' &&
@@ -458,7 +459,58 @@
     return !('caseReviewOnce' in tl)||(!!tl.caseReviewOnce&&typeof tl.caseReviewOnce==='object'&&!Array.isArray(tl.caseReviewOnce));
   }
 
-  function scheduleCaseReview(G, caseId, signature, afterDays, matterId) {
+  function _reviewRows(tl, id) {
+    return ['entries','history','pendingReview'].map(function(k) {
+      return Array.isArray(tl?.[k]) ? tl[k].filter(function(row){ return row && row.id === id; }) : [];
+    });
+  }
+
+  function hasCaseReviewRecord(G, caseId) {
+    var tl = _gm(G)?.timeline, id = CASE_REVIEW_PREFIX + caseId;
+    return Object.prototype.hasOwnProperty.call(tl?.caseReviewOnce || {}, id) ||
+      _reviewRows(tl, id).some(function(rows){ return rows.length > 0; });
+  }
+
+  function caseReviewOffer(G, caseId) {
+    return _reviewStoreIntact(_gm(G)?.timeline) && !hasCaseReviewRecord(G, caseId) ? caseReviewView(G, caseId) : null;
+  }
+
+  // 仅给交易结算核原时间线凭据，不把原案签名/底册回给模型，也不形成一条处置回执。
+  function caseReviewWriteProof(G, caseId, matterId, day, signature) {
+    var tl = G.timeline, id = CASE_REVIEW_PREFIX + caseId, mark = tl?.caseReviewOnce?.[id];
+    var records = _reviewRows(tl,id), entry = records[0][0];
+    if (!_reviewStoreIntact(tl) || records[0].length !== 1 || records[1].length || records[2].length ||
+        entry.status !== 'pending' || entry.resolvedDay !== null || entry.receipt !== null ||
+        entry.day !== day || !Number.isSafeInteger(day) || day <= entry.createdDay ||
+        !mark || mark.matterId !== matterId || mark.signature !== signature || !_caseStillPublic(G,entry)) return null;
+    return _clone({entry:entry,mark:mark});
+  }
+
+  function caseReviewWriteRetained(G, proof, toDay) {
+    var tl = G.timeline, first = proof.entry, mark = tl?.caseReviewOnce?.[first.id];
+    if (!_reviewStoreIntact(tl)) return false;
+    var found = _reviewRows(tl,first.id), pending = found[0], history = found[1], queue = found[2];
+    var same = function(a,b){ return JSON.stringify(a) === JSON.stringify(b); };
+    if (pending.length === 1 && !history.length && !queue.length)
+      return same(pending[0],first) && same(mark,proof.mark);
+    if (pending.length || history.length !== 1 || queue.length !== 1 || mark !== true || toDay < first.day) return false;
+    var h = history[0], q = queue[0], resolved = Math.floor(toDay);
+    if (h.receipt !== null || h.payload !== null || h.seq !== first.seq || h.createdDay !== first.createdDay ||
+        h.day !== first.day || h.resolvedDay !== resolved || h.kind !== 'deadline' ||
+        q.day !== h.day || q.resolvedDay !== resolved || q.kind !== h.kind || !same(q.source,h.source) ||
+        q.title !== h.title || q.summary !== h.summary) return false;
+    if (h.status === 'executed')
+      return q.status === 'overdue' && q.reason === '限期已至，待复核；未作原案处置' &&
+        h.visibility === 'public' && h.autoPause === true && q.autoPause === true &&
+        h.title === first.title && h.summary === first.summary && same(h.source,first.source) &&
+        _caseStillPublic(G,h,proof.mark);
+    // 原案真的失去可见性/时效时，保留的是脱敏的作废回案，不是处置或仍然有效的期限。
+    return h.status === 'invalidated' && q.status === 'invalidated' && q.visibility === 'hidden' &&
+      h.visibility === 'hidden' && h.title === '待决弹章复核排期' && h.summary === '' &&
+      same(h.source,{matterId:proof.mark.matterId}) && !_caseStillPublic(G,first,proof.mark);
+  }
+
+  function scheduleCaseReview(G, caseId, signature, afterDays, matterId, staged) {
     G = _gm(G);
     if (!Number.isSafeInteger(afterDays) || afterDays < 1 || afterDays > MAX_HORIZON_DAYS ||
         typeof matterId !== 'string' || !matterId.trim()) return { ok: false, reason: '复核须归入案单，并定在 1 至 ' + MAX_HORIZON_DAYS + ' 日后' };
@@ -467,21 +519,18 @@
     var id = CASE_REVIEW_PREFIX + cur.id;
     var tl = G.timeline;
     if (!_reviewStoreIntact(tl)) return { ok:false, reason:'旧时间线结构不明，不以立限覆盖旧账' };
-    if (tl && ((tl.caseReviewOnce && Object.prototype.hasOwnProperty.call(tl.caseReviewOnce, id)) ||
-        [tl.entries, tl.history, tl.pendingReview].some(function(rows) {
-          return Array.isArray(rows) && rows.some(function(e) { return e && e.id === id; });
-        }))) return { ok: false, reason: '此弹章已有复核排期记录，不重复立限' };
+    if (hasCaseReviewRecord(G, caseId)) return { ok: false, reason: '此弹章已有复核排期记录，不重复立限' };
     return _schedule(G, {
       id: id, kind: 'deadline', afterDays: afterDays, title: '限期复核·' + cur.title, summary: cur.text,
       source: { matterId: matterId, volume: 'corruption.activeCases' }, visibility: 'public'
-    }, cur.signature);
+    }, cur.signature, staged === true);
   }
 
   function schedule(G, spec) {
     return _schedule(G, spec, null);
   }
 
-  function _schedule(G, spec, caseEvidence) {
+  function _schedule(G, spec, caseEvidence, staged) {
     G = _gm(G);
     if (!G || !spec || typeof spec !== 'object') return { ok: false, reason: 'invalid-spec' };
     var requestedId = (spec.id && String(spec.id).trim()) || '';
@@ -548,8 +597,11 @@
       tl.caseReviewOnce[id] = { day: entry.day, matterId: entry.source.matterId, signature: caseEvidence };
     }
     tl.entries.push(entry);
-    _sortEntries(tl.entries);
-    _emit('timeline:scheduled', { entry: _clone(entry) });
+    // 传统裁判事务中暂记，未提交不发总线，也不改变无关的旧排期之间的次序。
+    if (!staged) {
+      _sortEntries(tl.entries);
+      _emit('timeline:scheduled', { entry: _clone(entry) });
+    }
     return { ok: true, id: entry.id, entry: caseEvidence !== null ? _clone(entry) : entry };
   }
 
@@ -1074,6 +1126,9 @@
     ensure: ensure,
     schedule: schedule,
     caseReviewView: caseReviewView,
+    caseReviewOffer: caseReviewOffer,
+    caseReviewWriteProof: caseReviewWriteProof,
+    caseReviewWriteRetained: caseReviewWriteRetained,
     scheduleCaseReview: scheduleCaseReview,
     reschedule: reschedule,
     cancel: cancel,

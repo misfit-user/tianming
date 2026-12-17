@@ -156,6 +156,7 @@
       const head=group.find(x=>x.kind==='order')||group[0];
       return {priority,collision,decisions,evidence:group.filter(x=>x.evidence).map(x=>x.evidence),score:Math.max(...group.map(x=>x.score||0)),
         kind:head.kind,from:head.from,known:head.kind==='facet',
+        optional:head.kind==='case-review-plan',reviewCase:head.reviewCase,
         keys:[...new Set(group.flatMap(x=>x.keys))],
         title:(collision?'【撞车】':'')+head.title+(group.length>1?'（并 '+group.length+' 件）':''),
         note:group.map(x=>x.title+(x.note?'：'+x.note:'')).join('\n')};
@@ -175,6 +176,11 @@
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
     signals(g,add);
+    if(trial)for(const row of array(g.corruption?.activeCases)){
+      const reviewCase=row&&TM.Timeline.caseReviewOffer(g,row.id);
+      if(reviewCase)add({kind:'case-review-plan',from:'引擎',keys:['caseReview:'+reviewCase.id],reviewCase,
+        title:'公开待决弹章·可立复核期限',note:'可调阅本案、立复核期限或留案；不处置原弹章。'});
+    }
     (Array.isArray(pending)?pending:[]).forEach(p=>{
       const v=p&&R.Pending.trialOwned(p)===trial&&
         (trial?R.Pending.viewInTurn(p.sourceId,trialCtx):R.Pending.view(p.sourceId));
@@ -198,17 +204,18 @@
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,
       title:(prior.includes(i)?'上期未明·':'')+'必审·'+title,
       note:prior.includes(i)?'上期材料未核，按本期原卷查；不把旧推断当事实。':''}));
-    const selected=new Map(),evidence=new Map(),collisions=new Set();
+    const selected=new Map(),evidence=new Map(),collisions=new Set(),reviewCases=new Map();
     const items=groups(rows).map(item=>{
       const id=matterId(g.turn,item);
       if(item.decisions.length)selected.set(id,item.decisions);
       if(item.evidence.length)evidence.set(id,item.evidence);
       if(item.collision)collisions.add(id);
+      if(item.reviewCase)reviewCases.set(id,item.reviewCase);
       return {...item,id};
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,reviewCases,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -277,6 +284,22 @@
     const s=scope(intake,ctx),items=s&&s.selected.get(id);
     return items&&!s.collisions.has(id)&&open(s.docket.get(id))&&items.some(x=>x.source===source&&x.proof===proof);
   }
+  function hasCaseReviewOffer(intake){return !!scopes.get(intake)?.reviewCases.size;}
+  function caseReviewWriteGate(intake,ctx,matter,caseId){
+    const s=scope(intake,ctx), claim=s?.reviewCases.get(matter);
+    if(!claim||claim.id!==caseId||!open(s.docket.get(matter)))return '此弹章不属正在办理的原案';
+    const live=TM.Timeline.caseReviewView(s.g,caseId);
+    if(live?.signature!==claim.signature)return '原弹章或公开案据已变，未立限';
+    const seen=ctx.seen.get('caseReview:'+caseId);
+    return seen?.valid&&seen.fact===claim.signature?'':'请在前一轮先调卷，看同一公开待决弹章';
+  }
+  function reviewWriteProof(s,item,rows){
+    if(rows.length!==1)return null;
+    const claim=s.reviewCases.get(item.id),r=rows[0];
+    if(!claim||r.matter!==item.id||r.caseId!==claim.id||r.timelineId!=='case-review:'+claim.id||
+       r.tool!=='case_review'||r.field!=='timeline_schedules'||r.slip||!/^r[1-9]\d{0,9}$/.test(r.receipt))return null;
+    return TM.Timeline.caseReviewWriteProof(s.g,claim.id,item.id,r.after,claim.signature);
+  }
   function receipt(s,id,x,rows){
     const state=s.g._npcActionState;
     const hits=rows.filter(r=>r.source===x.source);
@@ -320,6 +343,7 @@
     if(!s||!s.ids.has(item.id))return '案单或回合已经变更';
     if(s.collisions.has(item.id))return '同一标的待辨，须留案';
     if(done.result!=null||typeof done.account!=='string')return '本次只按回执与经过核账';
+    if(s.reviewCases.has(item.id))return '原案仍未处置，只能立复核期限或留案，不得报已经定谳';
     const items=s.selected.get(item.id);
     if(!items){
       if(s.gaps.some(x=>x.matter===item.id))return '存在未落缺口，须留案复核';
@@ -357,6 +381,14 @@
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
+        const review=s.reviewCases.get(a.matter);
+        if(review){
+          if(TM.Timeline.caseReviewView(s.g,review.id)?.signature!==review.signature)
+            return reject('原弹章或公开案据已变，不能调卷');
+          const read=R.Writes.show(ctx,'caseReview:'+review.id);
+          if(!read)return reject('原弹章或公开案据已变，不能调卷');
+          notes.push(read.text);
+        }
         const face=facetProof(s,x);
         if(!face)notes.push('此面尚有未核原案；可核则按实账结，暂不能核则留面。');
         else if(face.length)notes.push('本面以实账为准：'+face.join('、'));
@@ -373,10 +405,11 @@
       spec('closeMatter','逐字提交实账摘要；无事的面须说明缘由。',['matter','account'],(a,ctx)=>
         active(a,ctx)?writes.closeMatter(ctx,a.matter,{account:a.account}):reject('无此在办件'),'control'),
       spec('deferMatter','办不了的留案，写明缘由。',['matter','reason'],(a,ctx)=>{
-        if(!active(a,ctx)||a.reason.length>200||writes.book.of(a.matter).length)
+        const s=active(a,ctx),item=docket.get(a.matter),rows=writes.book.of(a.matter);
+        if(!s||a.reason.length>200||rows.length&&!reviewWriteProof(s,item,rows))
           return reject('无此在办件、缘由过长或已落须核账');
-        docket.defer(a.matter,a.reason);
-        return {ok:true,text:'尚无回奏，留案复核。',matters:[a.matter]};
+        docket.defer(a.matter,rows.length?'已立限，待复核；原案未处置':a.reason);
+        return {ok:true,text:rows.length?'已立限，留案待复核；原案未处置。':'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
@@ -414,7 +447,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], publicFailures=[], unresolved=[], budgetWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], publicFailures=[], unresolved=[], budgetWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -425,6 +458,17 @@
         const facet=facets.findIndex((_,i)=>item.keys[0]==='facet:'+i);
         if(facet<0)throw Error('不能确认原必审面的纪要');
         unresolved.push(facet);
+        continue;
+      }
+      if(s.reviewCases.has(item.id)){
+        const writes=s.book.of(item.id);
+        if(item.status!=='deferred'&&!wordingRejected(s,item))
+          throw Error('公开弹章原案不能结案');
+        if(writes.length){
+          const proof=reviewWriteProof(s,item,writes);
+          if(!proof)throw Error('未能核定原弹章的唯一时间线期限');
+          reviewSchedules.push(proof);
+        }
         continue;
       }
       if(!decisions){
@@ -452,8 +496,8 @@
         visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
       }
     }
-    if(s.book.list().length!==rows.length)throw Error('有已落实账未正式结案');
-    return {rows,visible,publicFailures,budgetWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    if(s.book.list().length!==rows.length+reviewSchedules.length)throw Error('有已落实账未正式核定');
+    return {rows,visible,reviewSchedules,publicFailures,budgetWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -486,6 +530,11 @@
         if(!r)return '';
         proof.push([id,d.source,d.proof,r.receipt,r.fact]);
       }
+      for(const [matter,original] of s.reviewCases){
+        const row=TM.Timeline.caseReviewView(s.g,original.id);
+        if(row?.signature!==original.signature)return '';
+        proof.push([matter,row.id,row.signature]);
+      }
       return JSON.stringify([s.world,s.turn,[...s.ids],proof,...[...catalog.values()].map(k=>k.read&&k.read(s.g))]);
     }
     function snapshot(){
@@ -509,5 +558,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

@@ -206,6 +206,8 @@
       '先通盘，再逐件调卷，动账前另轮先看；写后按真实回执逐字结账。' +
       '五个面都要审：证据不足就留面待核，不编造无事；有回执按真回执核面，不收未经核实的经过。' +
       '尚无写主的公文只调卷和留案，不冒充办妥；登记决定的实际执行必须可核，未经核实的经过不作实账。' +
+      (R.Intake.hasCaseReviewOffer(a.intake)?
+        '案单里的原弹章另轮调 W08（case_review）只可立复核期限，立限后留案，不得宣布原案已处置；不立限也可留案。':'') +
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。';
     const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
       '。先说明优先次序，再逐件核办。\n案单：\n'+a.docket.render();
@@ -262,7 +264,7 @@
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
     for(const [id,proof] of summary.budgetWaiting)unresolvedOriginals.set(id,proof);
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,dayPass,
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,reviewSchedules:summary.reviewSchedules,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
@@ -302,6 +304,8 @@
       throw message('REFEREE_SOURCE_CHANGED','留待复核的原决定或其凭据在本期发生不明变化');
     if(!a.rows.every(x=>receiptMatches(ref.g,x)))
       throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
+    if(!a.reviewSchedules.every(x=>TM.Timeline.caseReviewWriteRetained(ref.g,x,a.dayPass[2])))
+      throw message('REFEREE_RESULT_INVALID','结算后不能重新对照原公开弹章的复核期限，本回合不提交');
     ref.verifiedStoryRows=a.storyRows;
     ref.verifiedPublicFailures=a.publicFailures;
   }

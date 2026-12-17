@@ -870,7 +870,7 @@
     return out;
   }
   // 一笔调用的工具箱：落账照 applyField，真落下的批记进 landed（这一笔世界动没动以它为准）
-  function kitFor(landed) {
+  function kitFor(landed, stagedCaseReview) {
     var kit = Object.assign({}, KIT);
     kit.applyField = function(field, row, flags, more) {
       var r = applyField(field, row, flags, more);
@@ -890,7 +890,7 @@
     kit.scheduleCaseReview = function(caseId, signature, afterDays, matterId) {
       var api = TM.Timeline;
       if (!api || typeof api.scheduleCaseReview !== 'function') return { ok: false, reason: '复核期限落账器未装上' };
-      var r = api.scheduleCaseReview(world(), caseId, signature, afterDays, matterId);
+      var r = api.scheduleCaseReview(world(), caseId, signature, afterDays, matterId, stagedCaseReview);
       if (r.ok) landed.push({ field: 'timeline_schedules', row: { id: r.id, caseId: caseId, kind: 'deadline', day: r.entry.day } });
       return r;
     };
@@ -905,7 +905,7 @@
     }
     var bad = badNumber(input, '');
     if (bad) return { ok: false, reason: '「' + bad + '」不是有限数，这笔不落' };
-    var how = { matter: matter, ctx: ctx }, kit = kitFor(gate.landed);
+    var how = { matter: matter, ctx: ctx }, kit = kitFor(gate.landed, kind.stagedCaseReview === true);
     var look = kind.look(input, kit, how);
     if (!look) throw new Error('写口 ' + kind.name + ' 的 look 没有回音');
     if (look.stop) return Object.assign({}, look.stop, { changed: false });
@@ -1048,9 +1048,16 @@
    */
   function create(opts) {
     opts = opts || {};
-    // 势力待办属于行动账，不冒充 SC1 的收支或官职字段。仅专用案单装这两个工具。
+    // 原案单只装原行动账，以及已有公开原案时的一种限期写口；不给通用排期。
     var intake=opts.intake;
     var kinds=intake?Referee.Pending.kinds(intake):KINDS;
+    if (intake && Referee.Intake.hasCaseReviewOffer(intake)) {
+      var w08=KINDS.find(function(k){return k.name==='case_review';});
+      if (w08) kinds=kinds.concat(Object.assign({},w08,{stagedCaseReview:true,look:function(input,kit,how){
+        var reason=Referee.Intake.caseReviewWriteGate(intake,how.ctx,how.matter.id,input.caseId);
+        return reason?{stop:{ok:false,reason:reason}}:w08.look(input,kit,how);
+      }}));
+    }
     var book = makeBook(), names = kinds.map(function(k) { return k.name; }), closed = Object.create(null);
     Object.keys(opts.closed || {}).forEach(function(from) {
       var list = opts.closed[from];

@@ -660,20 +660,24 @@ async function reviewWorld(){
  const w=await enter({partial:'timeline'}),{c,game}=w,t=c.TM.Timeline;
  c.P.time.daysPerTurn=2;
  let seed=0.013;c.Math.random=()=>{const value=seed;seed+=0.017;return value;};
- for(const file of ['tm-player-core.js','tm-corruption-engine.js','tm-corruption-cases.js','tm-clock.js'])c.load(file);
+ for(const file of ['tm-player-core.js','tm-corruption-engine.js','tm-corruption-cases.js','tm-clock.js','tm-referee-write-case-review.js'])c.load(file);
  assert.equal(c.TM.Clock.getState(game).enabled,false);
  game.evtLog=[];
  c.CorruptionEngine.ensureModel();
  game.corruption.trueIndex=93;game.corruption.supervision.level=25;
  Object.values(game.corruption.subDepts).forEach(x=>{x.true=93;});
+ const makeCase=()=>{
+  const row=c.CorruptionEngine.generateExposureCase();
+  assert(t.caseReviewView(game,row.id));
+  return row;
+ };
  const originalCase=(days,label)=>{
-  const row=c.CorruptionEngine.generateExposureCase(),seen=t.caseReviewView(game,row.id);
-  assert(seen);
+  const row=makeCase(),seen=t.caseReviewView(game,row.id);
   const x=t.scheduleCaseReview(game,row.id,seen.signature,days,'fixture:'+label);
   assert.equal(x.ok,true,JSON.stringify(x));
   return {row,key:'case-review:'+row.id};
  };
- return {...w,t,originalCase};
+ return {...w,t,originalCase,makeCase};
 }
 async function caseReviewDeadline(){
  const w=await reviewWorld(),{B,c,game,db,t,originalCase}=w;
@@ -967,4 +971,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={enter,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,caseReviewDeadline,caseReviewDeadlineRollback,caseReviewDeadlineCapacity,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={enter,reviewWorld,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,caseReviewDeadline,caseReviewDeadlineRollback,caseReviewDeadlineCapacity,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};

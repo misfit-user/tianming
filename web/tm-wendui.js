@@ -727,7 +727,14 @@ function _wdDoDirectOrder() {
   if(!GM.wenduiHistory)GM.wenduiHistory={};if(!Array.isArray(GM.wenduiHistory[ch.name]))GM.wenduiHistory[ch.name]=[];
   GM.wenduiHistory[ch.name].push({role:'system',content:'【面谕】命'+ch.name+'：'+text+'（限'+result.task.deadline+'回合）',taskId:result.task.id,turn:GM.turn});
   if(typeof addEB==='function')addEB('问对·差遣',ch.name+'领命：'+text);
-  if(TM.Qiju)TM.Qiju.recordEntry({turn:GM.turn,content:'【面谕】'+ch.name+'：'+text,category:'问对',taskId:result.task.id});
+  if(TM.Qiju){
+    var row={turn:GM.turn,content:'【面谕】'+ch.name+'：'+text,category:'问对',taskId:result.task.id};
+    if(_wenduiMode==='formal'&&!_wdScreened&&Array.isArray(_wdConfronters)&&!_wdConfronters.length){
+      var origin=TM.Referee?.OrderProgress?.stamp(GM,result.task.id);
+      if(origin)row._refereeFaceOrder=origin;
+    }
+    TM.Qiju.recordEntry(row);
+  }
   if(typeof toast==='function')toast(result.task.executionBlock?'已登记交办；税务执行受阻：'+result.task.executionBlock:'交办已登记；完成须核验，期限到时须复命');
   return true;
 }

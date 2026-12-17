@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "4415a24b3645b2633848d2deb1242d42f1b585b9997d8c71f7b6ac820203e742",
-      "size": 112016
+      "sha256": "74857312c4d50cb5b66c02bb849119abb80a9272b71b18d93acce12d63a4379e",
+      "size": 112018
     },
     {
       "path": "INDEX.md",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "be824ba5ab1565b23c453700fe769aeeee63bebad26cdd38757fc8d5688ad64e",
-      "size": 67652
+      "sha256": "bc1191a89af3c3e8f739af3e1537a551f383682963319fb406aa118f777099e2",
+      "size": 71489
     },
     {
       "path": "tm-referee-journal.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "04944a70785cf06bd1883e64dfea7dd13cb7a3fe52c0378e2caf45dfbc542fcc",
-      "size": 26636
+      "sha256": "c04a69f3f44a156aa7fbe8d7bdbd3b6ccb87973c975a48132b79150527a8845d",
+      "size": 26854
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6131,8 +6131,8 @@
     },
     {
       "path": "tm-referee-write-order.js",
-      "sha256": "dec6cf50a067fd54161378f173a6e1f9d85705d3f4b7c5041363394c7d60926a",
-      "size": 25953
+      "sha256": "0b86e897ff45554cbebe94bac933a70701e46bcf33ec4262442d22d4d602bfee",
+      "size": 28660
     },
     {
       "path": "tm-referee-write-party.js",
@@ -6176,8 +6176,8 @@
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "101bf0a7b5b0a48688ed01648f5f2ad09571fd37fc52893713e2da84a0df86d0",
-      "size": 86080
+      "sha256": "2adaa0b6d302e13f97faf5d092369ee57d418effdfe7cf3e2ed94b8cfdf60388",
+      "size": 86709
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0878d53c609f851c4546f1df3fa9343d318741a2be1aa78aaf28de525889d98a",
-      "size": 180188
+      "sha256": "36317f6188c7c8904baf6ac99780e20dc9e7c04ca1aba2cb7a26a9521e31814b",
+      "size": 180190
     },
     {
       "path": "tm-start-selector.js",
@@ -6556,8 +6556,8 @@
     },
     {
       "path": "tm-wendui.js",
-      "sha256": "1f3680e58f95ce7763688097f588e9d7284d43aead2f65159f7786927e2a68f2",
-      "size": 191795
+      "sha256": "c281669dfff6f7a009c46c74377bb20ff93fd0e3946933e4cbfb8f9c41003bda",
+      "size": 192045
     },
     {
       "path": "tm-wenfeng.js",

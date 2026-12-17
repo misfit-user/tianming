@@ -268,7 +268,7 @@
       const head=group.find(x=>x.kind==='order')||group[0];
       return {priority,collision,decisions,evidence:group.filter(x=>x.evidence).map(x=>x.evidence),score:Math.max(...group.map(x=>x.score||0)),
         kind:head.kind,from:head.from,known:head.kind==='facet',
-        optional:head.kind==='case-review-plan'||head.kind==='court-followup'||head.kind==='held-reissue'||head.kind==='received-deal'||head.kind==='civic-build',reviewCase:head.reviewCase,heldReissue:head.heldReissue,
+        optional:head.kind==='case-review-plan'||head.kind==='court-followup'||head.kind==='held-reissue'||head.kind==='received-deal'||head.kind==='civic-build'||head.kind==='face-order',reviewCase:head.reviewCase,heldReissue:head.heldReissue,faceOrder:head.faceOrder,
         keys:[...new Set(group.flatMap(x=>x.keys))],
         title:(collision?'【撞车】':'')+head.title+(group.length>1?'（并 '+group.length+' 件）':''),
         note:group.map(x=>x.title+(x.note?'：'+x.note:'')).join('\n')};
@@ -303,6 +303,11 @@
       add({title:'登记决定待核',from:'引擎',kind:'decision',keys:v.keys,important:true,
         decision:{source:p.sourceId,proof:v.proof,tool:v.tool}});
     });
+    if(trial&&R.OrderProgress)for(const q of array(g.qijuHistory).filter(x=>x?._refereeFaceOrder)){
+      const claim=R.OrderProgress.trialOffer(g,q.taskId);
+      if(claim)add({kind:'face-order',from:'问对',keys:[claim.key],faceOrder:claim,
+        title:'明面原交办·承办未验',note:'可调原查册令，本期自报不等于办成。'});
+    }
     const prev=scopes.get(previous);
     if(prev&&prev.g===g&&prev.world===world(g)&&prev.turn+1===g.turn){
       const live=new Map(rows.filter(x=>x.evidence).map(x=>[x.evidence.key,evidenceValue(x.evidence)]));
@@ -319,7 +324,7 @@
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,
       title:(prior.includes(i)?'上期未明·':'')+'必审·'+title,
       note:prior.includes(i)?'上期材料未核，按本期原卷查；不把旧推断当事实。':''}));
-    const selected=new Map(),evidence=new Map(),collisions=new Set(),reviewCases=new Map(),examQuotas=new Map(),remissions=new Map(),heldReissues=new Map();
+    const selected=new Map(),evidence=new Map(),collisions=new Set(),reviewCases=new Map(),examQuotas=new Map(),remissions=new Map(),heldReissues=new Map(),faceOrders=new Map();
     const items=groups(rows).map(item=>{
       const id=matterId(g.turn,item);
       if(item.decisions.length)selected.set(id,item.decisions);
@@ -333,11 +338,12 @@
       if(item.collision)collisions.add(id);
       if(item.reviewCase)reviewCases.set(id,item.reviewCase);
       if(item.heldReissue)heldReissues.set(id,item.heldReissue);
+      if(item.faceOrder)faceOrders.set(id,item.faceOrder);
       return {...item,id};
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,reviewCases,examQuotas,remissions,heldReissues,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,reviewCases,examQuotas,remissions,heldReissues,faceOrders,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -421,6 +427,27 @@
     if(!claim||r.matter!==item.id||r.caseId!==claim.id||r.timelineId!=='case-review:'+claim.id||
        r.tool!=='case_review'||r.field!=='timeline_schedules'||r.slip||!/^r[1-9]\d{0,9}$/.test(r.receipt))return null;
     return TM.Timeline.caseReviewWriteProof(s.g,claim.id,item.id,r.after,claim.signature);
+  }
+  function hasFaceOrderOffer(intake){return !!scopes.get(intake)?.faceOrders.size;}
+  function faceOrderWriteGate(intake,ctx,matter,order){
+    const s=scope(intake,ctx),claim=s?.faceOrders.get(matter);
+    if(!claim||claim.source!==order||s.docket.active()?.id!==matter)return '请先调同号原面谕，不能替别件写进度';
+    if(s.book.of(matter).length)return '本期已有承办自报，不重写';
+    const live=R.OrderProgress.trialOffer(s.g,order),seen=ctx.seen.get(claim.key);
+    if(!live||live.signed!==claim.signed||live.signature!==claim.signature)return '原交办、期限或同号问对已变，未写';
+    return seen?.valid&&seen.fact===claim.signature?'':'请另轮先调原面谕，同轮不写';
+  }
+  function faceOrderMemo(s,item,rows){
+    const claim=s.faceOrders.get(item.id),r=rows[0];
+    if(!claim||rows.length!==1||r.order!==claim.source||r.matter!==item.id||r.tool!=='orderProgress'||
+        r.field!=='commitment_update'||!/^r[1-9]\d{0,9}$/.test(r.receipt)||r.slip||r.verified!==false||
+        r.side!==claim.side||r.actor!==claim.actor||r.before!==claim.old||![2,5,10,18].includes(r.after-r.before))
+      return null;
+    const live=R.OrderProgress.trialView(s.g,r.order),c=live&&JSON.parse(live.task);
+    const update={id:r.order,npcName:live?.name,progress_delta:r.after-r.before,status:'executing'};
+    return live&&live.signed===claim.signed&&live.old===r.after&&c.status==='executing'&&c.verificationStatus==='pending'&&
+      c.lastUpdateTurn===s.turn&&c._updateTurn===s.turn&&c._updateKeys?.length===1&&c._updateKeys[0]===JSON.stringify(update)?
+      {source:r.order,signed:claim.signed,name:live.name,turn:s.turn,task:live.task,qiju:live.qiju,answer:live.answer}:null;
   }
   function hasHeldReissueOffer(intake){return !!scopes.get(intake)?.heldReissues.size;}
   function heldReissueWriteGate(intake,ctx,matter,ref){
@@ -540,6 +567,7 @@
       const p=taxReceipt(s,item.id,rows);
       return p&&done.account===R.Civic.landRemission.fact(p)?'':'请按原税政征算回执结案，不报钱粮收付';
     }
+    if(s.faceOrders.has(item.id))return '原面谕仍待核实，不能认作办成；请留案。';
     const items=s.selected.get(item.id);
     if(!items){
       if(s.gaps.some(x=>x.matter===item.id))return '存在未落缺口，须留案复核';
@@ -603,6 +631,15 @@
           notes.push('可用 readLocalRegister 查地方原册、现属区划和有据户口；估计不作册数，查册不是改账。');
         if(s.examQuotas.has(a.matter))notes.push('本案是可落实的取士明颁原令：另轮读第一页面的原文和现额，再用 settleExamPlaces。');
         if(s.remissions.has(a.matter))notes.push('本件可照原令登记一州临时免田赋；另轮先读原诏，再调 settleLandRemission，不拨钱粮。');
+        const faceOrder=s.faceOrders.get(a.matter);
+        if(faceOrder){
+          const v=R.OrderProgress.trialOffer(s.g,faceOrder.source);
+          if(!v||v.signature!==faceOrder.signature||v.signed!==faceOrder.signed)
+            return reject('原面谕、同号问对或期限已变，不能调卷');
+          const read=R.Writes.show(ctx,faceOrder.key);
+          if(!read)return reject('不能核实原面谕');
+          notes.push(read.text+'。另轮可调 orderProgress，仅记承办自报；无核验结果，不结本差。');
+        }
         const held=s.heldReissues.get(a.matter);
         if(held){
           const live=R.Civic.heldReissue.trialView(s.g,held.id);
@@ -636,9 +673,9 @@
         active(a,ctx)?writes.closeMatter(ctx,a.matter,{account:a.account}):reject('无此在办件'),'control'),
       spec('deferMatter','办不了的留案，写明缘由。',['matter','reason'],(a,ctx)=>{
         const s=active(a,ctx),item=docket.get(a.matter),rows=writes.book.of(a.matter);
-        if(!s||a.reason.length>200||rows.length&&!reviewWriteProof(s,item,rows)&&!civicBuildMemo(s,item,rows))
+        if(!s||a.reason.length>200||rows.length&&!reviewWriteProof(s,item,rows)&&!civicBuildMemo(s,item,rows)&&!faceOrderMemo(s,item,rows))
           return reject('无此在办件、缘由过长或已落须核账');
-        const why=rows.length?(item.kind==='civic-build'?'已缓议，未开工、未拨银':'已立限，待复核；原案未处置'):a.reason;
+        const why=rows.length?(item.kind==='face-order'?'已记承办自报，原差仍待核实':item.kind==='civic-build'?'已缓议，未开工、未拨银':'已立限，待复核；原案未处置'):a.reason;
         docket.defer(a.matter,why);
         return {ok:true,text:rows.length?why+'。':'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
@@ -839,7 +876,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], taxChanges=[], reissued=[], civicDefers=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], taxChanges=[], reissued=[], civicDefers=[], faceReports=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -887,6 +924,16 @@
         if(live.ruler&&live.f.id===p.side)visible.push({id:v.receipt,actionId:v.actionId,text:rows[0].fact});
         continue;
       }
+      if(item.kind==='face-order'){
+        const rows=s.book.of(item.id);
+        if(item.status!=='deferred'&&!wordingRejected(s,item))throw Error('原交办不得结为完成');
+        if(rows.length){
+          const p=faceOrderMemo(s,item,rows);
+          if(!p)throw Error('原交办自报进度不能互证');
+          faceReports.push(p);
+        }
+        continue;
+      }
       if(item.kind==='civic-build'){
         const rows=s.book.of(item.id);
         if(item.status!=='deferred'&&!wordingRejected(s,item))throw Error('已颁营造案只能留待或按原册缓议');
@@ -930,8 +977,8 @@
         visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
       }
     }
-    if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+taxChanges.length+reissued.length+civicDefers.length)throw Error('有已落实账未正式核定');
-    return {rows,visible,reviewSchedules,examSettlements,taxChanges,reissued,civicDefers,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+taxChanges.length+reissued.length+civicDefers.length+faceReports.length)throw Error('有已落实账未正式核定');
+    return {rows,visible,reviewSchedules,examSettlements,taxChanges,reissued,civicDefers,faceReports,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -980,6 +1027,12 @@
         if(own.length&&!heldReissueProof(s,matter,own))return '';
         proof.push([matter,claim.id,claim.minutes]);
       }
+      for(const [matter,claim] of s.faceOrders){
+        const rows=s.book?.of(matter)||[],live=R.OrderProgress.trialOffer(s.g,claim.source);
+        if(!live||live.signed!==claim.signed)return '';
+        if(rows.length?!faceOrderMemo(s,s.docket.get(matter),rows):live.signature!==claim.signature)return '';
+        proof.push([matter,live.source,live.signed,live.signature]);
+      }
       return JSON.stringify([s.world,s.turn,[...s.ids],proof,...[...catalog.values()].map(k=>k.read&&k.read(s.g))]);
     }
     function snapshot(){
@@ -1003,5 +1056,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,civicBuildRetained,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,partition,pendingView,hasCaseReviewOffer,caseReviewWriteGate,hasHeldReissueOffer,heldReissueWriteGate,hasFaceOrderOffer,faceOrderWriteGate,unresolvedStillMatch,trialSummary,publicFailuresStillMatch,civicBuildRetained,admitPublished,pendingPublishedIds,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

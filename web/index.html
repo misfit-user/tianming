@@ -927,7 +927,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-journal.js?v=20261206-referee1d"></script><!-- 推演日志（推演两分·推1d）·每一轮的回答与回执存本机 IndexedDB（只留一份，不存提示词与密钥）·中途关了游戏重开时世界指纹对得上就能续办·推1d 起还没有地方调它 -->
 <script src="tm-referee-delegate.js?v=20261206-referee1e"></script><!-- 分办与子裁判（推演两分·推1e）·同一个循环、同一份系统词和工具清单·只办分给它的几件·交回每件的着落与结案摘要·调用期取用循环·推1e 起还没有地方调它 -->
 <script src="tm-referee-loop.js?v=20261215-referee-intake7"></script><!-- 裁判的循环 TM.Referee.createRun·发收办记、收工闸、3.12 的停法、到水位才腾上下文、停下后三选（继续、就此收束、撤回整次）、写推演日志与续办·每条对话记着看过的（先看后写用）·调用期取用多轮调法与 AgentKernel·推1b 起还没有地方调它 -->
-<script src="tm-referee-writes.js?v=20261217-referee-held-reissue"></script><!-- 裁判的写口·架子（推演两分·推2-1）·一类事一个工具、参数定死·折成那一类字段的一条经现有落账代码单独落·整笔一次原子写·回执写谁、哪一方、原来、现在·认不出的给近似候选·落了的记在它办的那件下·写前闸（推2-4）：按来处开关、数得是有限数、同件同向先不落（写明是另一笔才落）、先看后写·现值另有人的「所在」（在哪、正往哪、约剩几日、下狱被俘等；执者记的是编号的照名号写）、人的「功名」（出身、功名几阶、近期功绩）、人的「目标」（记着的目标：编号、哪类、长志、近步、进展、要紧；只记一句的旧档那句）、「物品」（持有者、玩家已得没有）·推2 起还没有地方调它 -->
+<script src="tm-referee-writes.js?v=20261217-referee-face-order"></script><!-- 裁判的写口·架子（推演两分·推2-1）·一类事一个工具、参数定死·折成那一类字段的一条经现有落账代码单独落·整笔一次原子写·回执写谁、哪一方、原来、现在·认不出的给近似候选·落了的记在它办的那件下·写前闸（推2-4）：按来处开关、数得是有限数、同件同向先不落（写明是另一笔才落）、先看后写·现值另有人的「所在」（在哪、正往哪、约剩几日、下狱被俘等；执者记的是编号的照名号写）、人的「功名」（出身、功名几阶、近期功绩）、人的「目标」（记着的目标：编号、哪类、长志、近步、进展、要紧；只记一句的旧档那句）、「物品」（持有者、玩家已得没有）·推2 起还没有地方调它 -->
 <script src="tm-referee-write-death.js?v=20261207-referee2-4"></script><!-- 裁判的写口「生死」（推演两分·推2-1）·死、诈死·各方的人都认·过严格预检再走唯一的死亡落账·同名的不落·推2 起还没有地方调它 -->
 <script src="tm-referee-write-faction.js?v=20261213-directed-peace"></script><!-- 裁判的写口「势力」（推演两分·推2b-3）·继承、立国、灭亡、消长、和战（关系、宣战、讲和、盟约、封臣）：换首领、立新势力、灭一个势力、实力财力升降、两方交好交恶、宣战（背约要写明）、讲和、立约毁约、称臣脱离改贡·各经落账器在一次原子写里落回写里抽出的那段（游戏里还没有地方调，推3 接） -->
 <script src="tm-referee-write-army.js?v=20261213-army-1"></script><!-- 裁判的写口「军」（推演两分·推2b-3 军务一）·一支军的事：调往（有地块的照行军那本立行军令，逐块走）、换帅、改隶·各方的军一样对待·经落账器 army_changes 那段在一次原子写里落·要经军令承接的军这几种先不落（游戏里还没有地方调，推3 接） -->
@@ -941,14 +941,14 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-write-case-review.js?v=20261215-referee-case-review"></script><!-- 复核待决弹章，只排期限不处置；推3接管线 -->
 <script src="tm-referee-write-class-demand.js?v=20261215-referee-governance6"></script><!-- 裁判：阶层补充诉求、临界警报首答 -->
 <script src="tm-referee-write-project.js?v=20261215-referee-proof4"></script><!-- 裁判：在办长期项目续推 -->
-<script src="tm-referee-write-order.js?v=20261215-referee-civic5"></script><!-- 裁判：交办自报进度 -->
+<script src="tm-referee-write-order.js?v=20261217-referee-face-order"></script><!-- 裁判：交办自报进度 -->
 <script src="tm-referee-write-public-ledger.js?v=20261215-referee-proof4"></script><!-- 裁判：公事原册单笔跟进 -->
 <script src="tm-referee-write-civic.js?v=20261217-referee-land-remission"></script><!-- 裁判：问天叙事规则未遵守回报 -->
 <script src="tm-referee-write-governance.js?v=20261217-referee-held-reissue"></script><!-- 裁判：地方与政务分笔 -->
 <script src="tm-referee-pending.js?v=20261217-referee-central-book"></script>
-<script src="tm-referee-intake.js?v=20261217-referee-land-remission"></script>
+<script src="tm-referee-intake.js?v=20261217-referee-face-order"></script>
 <script src="tm-referee-write-post-route.js?v=20261215-referee-post-route"></script><!-- 裁判：驿路通阻 -->
-<script src="tm-referee-turn.js?v=20261217-referee-land-remission"></script><!-- 仅供推3事务试验，普通过回合不启用 -->
+<script src="tm-referee-turn.js?v=20261217-referee-face-order"></script><!-- 仅供推3事务试验，普通过回合不启用 -->
 <script src="tm-referee-rehearsal.js?v=20261215-referee-rehearsal10"></script>
 <script src="tm-referee-custody.js?v=20261216-referee-custody9"></script><!-- 原案处置，不能调用旧执行写主 -->
 <script src="tm-referee-history.js?v=20261216-referee-history9"></script><!-- 限知原账不进公开史 -->
@@ -971,8 +971,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-world.js?v=20261213-vassal"></script>
 <script src="tm-memorials.js?v=20261213-observer"></script>
 <script src="tm-person.js?v=20261107-person1"></script><!-- 人物实体(人1)·一个人只有一份「他是谁」·问对经此拼装(逐字不变)·另有精简档 -->
-<script src="tm-wendui.js?v=20261215-referee-civic5"></script>
-<script src="tm-wendui-persona-views.js?v=20261215-referee-civic5"></script>
+<script src="tm-wendui.js?v=20261217-referee-face-order"></script>
+<script src="tm-wendui-persona-views.js?v=20261217-referee-face-order"></script>
 <!-- 2026-05-21·狱中问对模式·6 动作 + AI 解析 + 频率限制 + 朝议反应 -->
 <script src="tm-wendui-prison.js?v=20260928-release1353"></script>
 <!-- 职权按线列权能（11-23 同志定）：外交线谈判、署名、定夺；核权、编辑器读这一张，旧键照认 -->

@@ -86,7 +86,7 @@
         io.verified(g,c).ok||!io.context(g,a.name).split('\n').some(function(s){return s.indexOf('['+id+'] ')===0;}))
       return fail('已有办成凭据、已到期限或不在交办摘要中，不能补写自报');
     var label=f.name+'〔'+f.id+'〕'+a.name+'〔'+a.id+'〕';
-    return {key:'orderProgress:'+id,c:c,a:a,side:f.id,label:label,old:c.progress,
+    return {key:'orderProgress:'+id,c:c,a:a,originalAnswer:h,side:f.id,label:label,old:c.progress,
       text:label+'，原交办〔'+id+'〕'+c.task+'，承办自报 '+c.progress+'%，'+due.text+'；未验收',
       signature:json([g.turn,today,unit,f.id,f.name,a.id,a.name,a.factionId,a.faction,a.factionName,c,h])};
   }
@@ -302,7 +302,46 @@
       return {ok:true,changed:true,text:v.label+'文教查核：解读 → 执行，未验；进度仍零',
         entry:{edict:l.row.edict,actor:v.a.id,order:v.c.id,side:v.side,reason:l.row.reason,verified:false}};
     }});
-  R.OrderProgress={view:view,land:land,assignedInTurn:assignedInTurn};
+  // 推3只接原问对正常「下达」亲签的查册／撰册，旧任务不得靠同名或文字反推签发人。
+  function signedPair(g,v){
+    var s=g===global.GM&&R.Pending?.playerSeat(g),c=v.c,a=v.a;
+    if(!s||!s.ruler||!obj(c)||!obj(a)||!text(g.sid)||!text(g._campaignId)||!text(g._timelineId)||
+        a.factionId!==s.f.id||a._envoy||a.fromFaction||
+        !/^(?:核对|核查|查核|编写|撰拟)(?:本地|本州)?(?:乡学|书院|学堂)(?:名册|书目|学籍|藏书目录)。?$/.test(c.task)) return null;
+    return json(['tm-referee-face-order/1',g.sid,g._campaignId,g._timelineId,s.a.id,s.f.id,a.id,
+      c.id,c.sourceId,c.task,c.assignedTurn,c.assignedDay,c.deadline,c.dueDay]);
+  }
+  function stamp(g,id){
+    var v=view(id);
+    return !v.error&&v.c.assignedTurn===g.turn&&v.old===0?signedPair(g,v):null;
+  }
+  function trialView(g,id){
+    var v=view(id),c=v.c,q=one(g.qijuHistory,'taskId',id);
+    var signed=!v.error&&signedPair(g,v);
+    if(!signed||!q||!only(q,['taskId','content','turn','category','date','_refereeFaceOrder'])||q._refereeFaceOrder!==signed||
+        q.turn!==c.assignedTurn||q.category!=='问对'||!text(q.date)||q.content!=='【面谕】'+v.a.name+'：'+c.task)return null;
+    return {key:v.key,source:id,signed:signed,signature:v.signature,old:v.old,task:json(c),turn:g.turn,
+      due:c.dueDay,actor:v.a.id,name:v.a.name,side:v.side,qiju:json(q),answer:json(v.originalAnswer)};
+  }
+  function trialOffer(g,id){
+    var i=TM.SimTime?.read(g)?.pending,v=trialView(g,id);
+    return v&&i?.status==='prepared'&&i.id==='time:'+g.turn&&i.fromTurn===g.turn&&i.toTurn===g.turn+1&&
+      whole(i.toDay)&&i.fromDay===TM.TaxPolicy.now(g)&&i.toDay>i.fromDay&&v.due>i.toDay?v:null;
+  }
+  function trialRetained(g,p,toDay){
+    // 只验封盘保留的本期旧据。结转后承办人的正常调离不倒抹先前的承办自报，
+    // 也不凭本期已发生的自报让失权者在下一回合再写。
+    var q=one(g.qijuHistory,'taskId',p.source),
+      tasks=Object.entries(g._npcCommitments||{}).flatMap(function(x){
+        return Array.isArray(x[1])?x[1].filter(c=>c?.id===p.source).map(c=>[x[0],c]):[];
+      }),answers=Object.entries(g.wenduiHistory||{}).flatMap(function(x){
+        return Array.isArray(x[1])?x[1].filter(r=>r?.taskId===p.source).map(r=>[x[0],r]):[];
+      });
+    return g.turn===p.turn+1&&TM.SimTime.now(g)===toDay&&q?._refereeFaceOrder===p.signed&&json(q)===p.qiju&&
+      tasks.length===1&&answers.length===1&&tasks[0][0]===p.name&&answers[0][0]===p.name&&
+      json(tasks[0][1])===p.task&&json(answers[0][1])===p.answer;
+  }
+  R.OrderProgress={view:view,land:land,assignedInTurn:assignedInTurn,stamp:stamp,trialOffer:trialOffer,trialView:trialView,trialRetained:trialRetained};
   W.define({name:'orderProgress',field:'commitment_update',
     description:'先看 orderProgress:交办编号。只记问对中明交本人且有原文互证的查办、撰拟自报进展，限期前每回合一次；不宣告办成，不发复命，不替玩家验收。',
     parameters:{type:'object',additionalProperties:false,required:['order','actor','side','degree','reason'],properties:{

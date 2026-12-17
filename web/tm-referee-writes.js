@@ -1065,6 +1065,16 @@
         return reason?{stop:{ok:false,reason:reason}}:held.look(input,kit,how);
       }}));
     }
+    if (intake && Referee.Intake.hasFaceOrderOffer(intake)) {
+      var progress=KINDS.find(function(k){return k.name==='orderProgress';});
+      if(progress) kinds=kinds.concat(Object.assign({},progress,{
+        description:'仅为当前明面亲签的查册面谕记本期承办自报，不是查得成果、不发复命。先调本件原号，再给轻重和推演依据。',
+        look:function(input,kit,how){
+          var reason=Referee.Intake.faceOrderWriteGate(intake,how.ctx,how.matter.id,input.order);
+          return reason?{stop:{ok:false,reason:reason}}:progress.look(input,kit,how);
+        }
+      }));
+    }
     var book = makeBook(), names = kinds.map(function(k) { return k.name; }), closed = Object.create(null);
     Object.keys(opts.closed || {}).forEach(function(from) {
       var list = opts.closed[from];

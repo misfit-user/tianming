@@ -757,3 +757,8 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
   width:24px;height:29px;margin:0;
 }
 }
+
+/* The second endpoint is vital to identifying a directional relation. */
+#sheet[data-tm-layout=desktop]:is([data-genre=relations],[data-genre=factionRelations]):not([data-atlas=open]) #catalog #rows .row .rowTxt b{
+  white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.35;
+}

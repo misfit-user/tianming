@@ -805,7 +805,7 @@
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   const studioCSS=document.createElement('link');
-  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-counsel-welcome';root.append(studioCSS);
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-relation-edit';root.append(studioCSS);
   if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
     if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
   }
@@ -1304,13 +1304,14 @@
       '<div class="stHistoryTools">'+btn('eventCounsel','请国师看本条','fan','evCounsel sbQuiet','aria-haspopup="dialog"')+'</div>':'';
   }
   // 原位编辑只给正文里高频、不会重命名/联动绑定的独立标量。
-  // 方志、关系、官职任职、规则和长稿仍从原来的表单进入。
+  // 关系只直改本方向的原值；关系人、反向和其他条件仍留在原表。
   function studioInlineSpec(path,items){
     if(!path)return null;
     const allowed=(m===0&&t===1&&/^gameSettings\.(?:startYear|startMonth|startDay|eraName|daysPerTurn)$/.test(path))||
       (m===1&&t===0&&listPath()==='characters'&&[base()+'.zi',base()+'.age'].includes(path))||
       (m===5&&t===1&&/^populationConfig\.initial\.(?:nationalHouseholds|nationalMouths|nationalDing|hiddenPopulation)$/.test(path))||
       (m===5&&t===2&&/^economyConfig\.(?:baseIncome|taxRate)$/.test(path))||
+      ([1,2].includes(m)&&t===0&&['relations','factionRelations'].includes(listPath())&&path===base()+'.value')||
       (m===6&&listPath()==='military.initialTroops'&&(t===0?path===base()+'.soldiers':t===1&&
         ['morale','training','loyalty','control'].some(name=>path===base()+'.'+name)));
     if(!allowed)return null;
@@ -1361,7 +1362,7 @@
     const prose=studioSourceSections(kind==='tax'?items.map(([p,l,...rest])=>[p,fiscalFieldLabels[p]||l,...rest]):items,{skip:new Set([base()+'.name']),sectionTitle:
       kind==='army'&&t===0?'开局编制':kind==='army'&&t===1?'军心与训练':kind==='history'&&t===0?'纪事正文':'',
       stats:kind==='army'&&t===1});
-    const movement=kind==='relation'||kind==='diplomacy'?'<p class="sbColophon">关系按原记录方向登记，不自动补反向关系。</p>':
+    const movement=kind==='relation'||kind==='diplomacy'?'<p class="sbColophon">这是从起点指向对象的开局关系值；修改本条不会改动反向关系。</p>':
       kind==='history'?'<p class="sbColophon">此处只编写原卷纪事与触发条件，不执行事件。</p>':
       kind==='army'?'<p class="sbColophon">此处是开局剧本军籍；不发布军令，也不自动改动人物职衔。</p>':'';
     const extra=kind==='history'?studioHistoryActions():(kind==='realm'?dossierStrip():kind==='district'||kind==='place'?adminPanel(true):'');

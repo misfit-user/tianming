@@ -1,4 +1,4 @@
-/* 完整工坊候选。纸、漆、签、牙牌与右缘书目取自正式新版的器物语法；
+/* 完整工坊候选。纸、漆、签、牙牌与左侧卷目取自正式新版的器物语法；
    只改工坊 Shadow DOM。舆图打开后沿用已经验过的原外框。 */
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) {
   --st-lac:#20130e;--st-lac-middle:#302018;--st-lac-raise:#473023;
@@ -11,23 +11,23 @@
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-sidebar=closed]{--st-spine:34px}
 #sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk {
-  grid-template-columns:minmax(0,1fr) var(--r10-right) var(--st-spine);
+  grid-template-columns:var(--st-spine) minmax(0,1fr) var(--r10-right);
   background:var(--st-lac);
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #book {grid-column:1}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #adviser {grid-column:2}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #book {grid-column:2}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #adviser {grid-column:3}
 #sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > :is(#chapters,#r11NavRail) {
-  grid-row:1;grid-column:3;border-right:0;border-left:1px solid #9e794966;
+  grid-row:1;grid-column:1;border-left:0;border-right:1px solid #9e794966;
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #desk > #chapters {
   background:var(--lac-grain),linear-gradient(165deg,#321f15,#1d120e 69%);
-  box-shadow:inset 1px 0 #4b3524;
+  box-shadow:inset -1px 0 #4b3524;
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) #dockGrip{
-  right:calc(var(--r10-right) + var(--st-spine) - 3px);
+  right:calc(var(--r10-right) - 3px);
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open],[data-counsel-focus=full]) > #r10-review{
-  left:0;right:calc(var(--r10-right) + var(--st-spine));
+  left:var(--st-spine);right:var(--r10-right);
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Titlebar {
   background:var(--lac-grain),linear-gradient(96deg,#1a0f09,#302016 65%,#1f140d);border-bottom:1px solid var(--st-braid);min-height:44px;

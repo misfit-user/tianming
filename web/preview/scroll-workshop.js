@@ -3876,6 +3876,19 @@
     $('#compose')?.focus();
   }
 
+  function workFieldControl(path) {
+    if(!path)return null;
+    const candidates=$$('#work [data-path],#work [data-ref-path],#work [data-special-path]').filter(n=>
+      [n.dataset.path,n.dataset.refPath,n.dataset.specialPath].includes(path));
+    const visible=n=>!!(n?.getClientRects().length && !n.disabled && n.type!=='hidden' && !n.closest('[hidden],[inert]'));
+    // Resolve the one field, not its first match in document order. Hidden
+    // literal controls and disabled rows are not keyboard destinations.
+    candidates.forEach(revealEventField);
+    return candidates.find(n=>n.dataset.path===path&&visible(n))||
+      candidates.map(n=>n.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling).find(visible)||
+      candidates.find(visible)||null;
+  }
+
   function locate(hit) {
     close(); shut();clearDesk();
     if(hit.m===0)folioHome=false;
@@ -3884,9 +3897,9 @@
     const p = hit.path || hit.plan?.path;
     if (p) t = Math.max(0,groups().findIndex(([,rows]) => rows.some(([k]) => p === k)));
     studioBookLocate(p || (hit.editBook?groups()[t]?.[1]?.[0]?.[0]:''));render();
-    const field=p && revealEventField(nodeFor(p));
-    const node = field?.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling || field || $('#work');
-    node.focus({preventScroll:true}); node.scrollIntoView({block:'nearest'});
+    const field=workFieldControl(p), node=field||editPoint();
+    node.focus({preventScroll:true}); node.scrollIntoView({block:'nearest',inline:'nearest'});
+    return field;
   }
 
   function showPanel(name) {
@@ -4866,9 +4879,8 @@
     if (!row) return;
     trail.push({doc,label:'关联核对',audit:{query:$('#auditSearch').value,level:$('#auditLevel').value}});
     if (trail.length>8) trail.shift();
-    locate(row);
+    const control=locate(row);
     if (!row.chooseMissing) return;
-    const control=nodeFor(row.path);
     const link=control?.offsetWidth&&links.create(sc()).describe(row.path);
     // Recheck against the current document and the exact visible control.
     // No replacement is written here; the ordinary picker still asks for confirmation.
@@ -5019,8 +5031,7 @@
       toast(locked||'已打开所选记录；本页不改编号。看完可重新校验。','warn');
       return;
     }
-    locate(hit);
-    const control=nodeFor(hit.path);
+    const control=locate(hit);
     if (control && !control.hidden && control.matches('input:not([type="hidden"]), textarea, select, button:not([data-special-path])')) {
       if (choose) {
         const spec=groups()[t]?.[1]?.find(row=>row[0]===hit.path), link=links.create(sc()).describe(hit.path);
@@ -5222,14 +5233,7 @@
         description:'只核对这一字段。若原文或关联不清楚，说明疑点。不扩为全卷检查。',canPropose:false},ticket.lease);
     }
     close();t=hit.tab;studioBookLocate(hit.path);layoutMode();renderWork();
-    const candidates=$$('#work [data-path],#work [data-ref-path],#work [data-special-path]').filter(n=>
-      [n.dataset.path,n.dataset.refPath,n.dataset.specialPath].includes(hit.path));
-    const visible=n=>!!(n?.getClientRects().length && !n.disabled && n.type!=='hidden' && !n.closest('[hidden]'));
-    candidates.forEach(revealEventField);
-    // 原文输入框和旁边的「选官职」可以指向同一格。优先直接聚焦可写原文；有主选择器则照原规则。
-    const point=candidates.find(n=>n.dataset.path===hit.path&&visible(n))||
-      candidates.map(n=>n.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling).find(visible)||
-      candidates.find(visible);
+    const point=workFieldControl(hit.path);
     if(point){point.focus({preventScroll:true});point.scrollIntoView({block:'nearest',inline:'nearest'});}
     else {editPoint().focus({preventScroll:true});toast('这一格在当前档案中不可直接编辑，请从原分栏核对。','warn');}
     recordDeskPlace();

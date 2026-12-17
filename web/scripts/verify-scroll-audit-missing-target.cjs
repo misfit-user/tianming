@@ -32,8 +32,7 @@ const bind=new Function('d',`
 `);
 const calls=[],trail=[];
 let book=s, visible=true;
-const go=bind({doc:'卷',trail,$:key=>({value:key==='\x23auditSearch'?'原词':'identity'}),locate:r=>calls.push(r.path),
-  nodeFor:()=>({offsetWidth:visible?30:0}),links:L,sc:()=>book,picker:{open:(l)=>calls.push('picker:'+l.path)}});
+const go=bind({doc:'卷',trail,$:key=>({value:key==='\x23auditSearch'?'原词':'identity'}),locate:r=>{calls.push(r.path);return {offsetWidth:visible?30:0};},links:L,sc:()=>book,picker:{open:(l)=>calls.push('picker:'+l.path)}});
 go(missing);assert.deepEqual(calls,[missing.path,'picker:'+missing.path]);assert.equal(trail[0].audit.query,'原词');
 calls.length=0;visible=false;go(missing);assert.deepEqual(calls,[missing.path]);
 calls.length=0;visible=true;book=onlyDuplicate;go(missing);assert.deepEqual(calls,[missing.path]);

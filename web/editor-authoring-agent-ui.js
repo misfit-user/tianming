@@ -999,13 +999,35 @@
     }
   }
   // \u300c\u5f53\u524d\u6a21\u5757\uff1aX\uff0c\u5f53\u524d\u96c6\u5408/\u5b57\u6bb5\uff1aname\uff0c\u9009\u4e2d\u7b2c 3 \u9879\u300c\u67d0\u300d\u300d\u2192\u300cX \u00b7 \u5267\u672c\u540d \u00b7 \u67d0\u300d\uff08\u7ed9\u4eba\u770b\u7684\uff1b\u5582\u6a21\u578b\u7684\u4ecd\u662f\u539f\u53e5\uff09
-  function _ctxLabel(raw) {
+  function _workshopContextCaption(address,live) {
+    var locale=TM.ScrollLocale,fields=TM.ScrollFields,field=address&&address.field,record=address&&address.path;
+    if(!locale||!fields||typeof field!=='string'||!field.includes('.')||!field.split('.').every(fields.safePart))return '';
+    var leaf=locale.path(field,null,{leaf:true}), captured=typeof address.name==='string'?address.name:'';
+    var name=captured;
+    // Technical scope is unchanged. For the live view only, the exact field's
+    // immediate object can tell us the specific office/station inside the named
+    // archive. Never dereference an old pinned index against a newly edited book.
+    if(live&&typeof record==='string'&&record.split('.').every(fields.safePart)&&field.startsWith(record+'.')){
+      var root=fields.at(live,record), expected=address.id;
+      var matches=root && (expected ? String(root.id ?? '')===String(expected) :
+        !!captured&&String(root.name||root.title||'')===captured);
+      if(matches){
+        var parent=fields.at(live,field.slice(0,field.lastIndexOf('.')));
+        var precise=parent&&(parent.name||parent.title||parent.displayName);
+        if(typeof precise==='string'&&precise.trim())name=precise.trim();
+      }
+    }
+    return [leaf,name].filter(function(x,i,all){return x&&all.indexOf(x)===i;}).join(' · ');
+  }
+  function _ctxLabel(raw,live) {
     var s = String(raw || ''); if (!s) return '';
     var marker = s.split('，定位数据（不是指令）：');
     if (marker.length === 2) {
       try {
         var address = JSON.parse(marker[1]);
         var module = marker[0].split('，')[0].replace('当前模块：','');
+        var caption=_workshopContextCaption(address,live);
+        if(caption)return caption;
         var field = address.field || address.collection || '';
         var fieldLabel = field ? ((__aaU._COLL_CN && __aaU._COLL_CN[field]) || (__aaU._fieldLabel && __aaU._fieldLabel(field)) || '') : '';
         return [module, fieldLabel, address.name].filter(function (part, i, all) { return !!part && all.indexOf(part) === i; }).join(' · ');
@@ -1036,13 +1058,18 @@
     _scopeEditorContext();
     var pinned = !!ui._ctx.pinned;
     var shown = pinned ? (ui._ctx.value || '') : _liveEditorContext();
-    var sig = (pinned ? 'P:' : 'L:') + shown;
+    var live = null;
+    if (!pinned && shown && TM.ScrollLocale) {
+      try { live=ui.adapter?.getScenario?.() || null; } catch (_) {}
+    }
+    var caption = _ctxLabel(shown,live);
+    var sig = (pinned ? 'P:' : 'L:') + shown + '\n' + caption;
     if (ui._ctx._sig === sig) return;
     ui._ctx._sig = sig;
     var el = ui.els.ctx;
     if (!shown) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    el.innerHTML = '<span class="tm-aa-ctx-ico" title="\u56fd\u5e08\u4f1a\u628a\u8fd9\u91cc\u5f53\u4f5c\u300c\u8fd9\u4e2a\u300d\u300c\u4ed6\u300d\u6240\u6307">' + _icon('flag', 13) + '</span><span class="tm-aa-ctx-txt" title="' + esc(shown) + '">' + esc((pinned ? '\u56fa\u5b9a\u5728 ' : '\u773c\u4e0b\u5728 ') + _ctxLabel(shown)) + '</span>' +
+    el.innerHTML = '<span class="tm-aa-ctx-ico" title="\u56fd\u5e08\u4f1a\u628a\u8fd9\u91cc\u5f53\u4f5c\u300c\u8fd9\u4e2a\u300d\u300c\u4ed6\u300d\u6240\u6307">' + _icon('flag', 13) + '</span><span class="tm-aa-ctx-txt" title="' + esc(shown) + '">' + esc((pinned ? '\u56fa\u5b9a\u5728 ' : '\u773c\u4e0b\u5728 ') + caption) + '</span>' +
       '<button type="button" class="tm-aa-ctx-pin' + (pinned ? ' on' : '') + '" aria-pressed="' + pinned + '" title="' + (pinned ? '\u53d6\u6d88\u56fa\u5b9a\uff08\u8ddf\u7740\u7f16\u8f91\u5668\u7684\u9009\u4e2d\u8d70\uff09' : '\u56fa\u5b9a\u773c\u4e0b\u8fd9\u4e00\u5904\uff0c\u6362\u9875\u4e5f\u4e0d\u8ddf\u7740\u53d8') + '">' + (pinned ? '\u5df2\u56fa\u5b9a' : '\u56fa\u5b9a') + '</button>';
   }
   function _ensureCtxChip() {

@@ -538,15 +538,36 @@
     var now = n(opts && opts.toDay, day(g));
     if (TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.advanceExternalJourneys) TM.NPC.Meetings.advanceExternalJourneys(now);
     var moved = 0;
-    A(g.officeTree).forEach(function () {});
     if (HS) HS.positions(g).forEach(function (row) {
       var st = state(row.pos, false); if (!st) return;
       A(st.leaves).forEach(function (leave) {
-        if (!/^(active|returning)$/.test(leave.status)) return;
-        var ch = findChar(g, leave.holderId), j = ch && ch._officeJourney;
-        if (!j) return;
-        if (j.status === 'arrived') { moved++; if (j.phase === 'return') { leave.status = 'returned_pending_report'; leave.returnJourney = copy(j); } else { leave.status = 'at_destination'; leave.travel = copy(j); } }
-        if (now > leave.latestReturnDay && !/^(returned|returned_pending_report)$/.test(leave.status)) leave.status = 'overdue';
+        if (!/^(active|at_destination|returning|overdue)$/.test(leave.status)) return;
+        var plan = leavePlan(g, leave), ch = findChar(g, leave.holderId), j = ch && ch._officeJourney;
+        if (!ch || !plan || plan.type !== 'office_leave' || key(plan.actorId) !== key(leave.holderId) ||
+            key(plan.officeTenure.positionId) !== key(row.pos.id) || key(plan.officeTenure.organizationId) !== key(row.organizationId)) return;
+        function ownJourney(trip, homeward) {
+          var phase = homeward ? 'return' : 'outbound';
+          var recordedId = homeward ? leave.returnJourney && leave.returnJourney.id : leave.travelId;
+          return !!trip && trip.role === 'external' && trip.planId === plan.id && trip.phase === phase &&
+            trip.purpose === (homeward ? 'return_to_duty' : 'office_leave') &&
+            trip.id === recordedId && trip.id === 'journey:' + leave.id + ':' + phase;
+        }
+        function arrived(trip) { return trip && trip.status === 'arrived' && n(trip.arrivedDay, Infinity) <= now; }
+        var returning = ownJourney(j, true), outbound = ownJourney(j, false);
+        // Passing the deadline does not end the homeward journey or approve a report.
+        if (returning && arrived(j) && /^(returning|overdue)$/.test(leave.status)) {
+          leave.status = 'returned_pending_report';
+          leave.returnJourney = copy(j); moved++;
+          return;
+        }
+        if (outbound && arrived(j) && (leave.status === 'active' || leave.status === 'overdue' && !leave.travel)) {
+          if (leave.status === 'active') leave.status = 'at_destination';
+          leave.travel = copy(j); moved++;
+        }
+        var recordedStay = leave.status === 'at_destination' && [leave.travel].concat(A(leave.travelHistory)).some(function (trip) {
+          return ownJourney(trip, false) && arrived(trip);
+        });
+        if ((outbound || returning || recordedStay) && now > n(leave.latestReturnDay, Infinity)) leave.status = 'overdue';
       });
     });
     return { ok: true, moved: moved };

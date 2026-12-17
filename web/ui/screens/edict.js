@@ -161,19 +161,32 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
     if (!E.hasAny()) { toast('先拟几句，再请有司润色'); return; }
     polishBtn.disabled = true;
     polishBtn.textContent = '润色中';
-    let text = '';
-    try { text = await E.polish(style.getValue()); } catch (e) { toast(e.message); }
+    let prepared;
+    try { prepared = await E.polish(style.getValue()); } catch (e) { toast(e.message); }
     polishBtn.disabled = false;
     polishBtn.textContent = prof.ling.polish;
-    if (!text) { toast('有司未呈润色稿'); return; }
+    if (!prepared?.text) { toast('有司未呈润色稿'); return; }
+    const { text, publication } = prepared;
     const ta = h('textarea.ed-polished', { spellcheck: false }, text);
     ta.value = text;
     juan({
       title: prof.ling.polish, note: E.STYLES.find(([v]) => v === style.getValue())[1], width: '50rem', height: 'min(40rem, 82vh)',
       content: h('div', h('p.ed-lead', '可再改定。颁行则整篇并入此回推演；入档则只存为手稿。'), ta),
       actions: [
-        { label: '颁行', onclick: ({ close }) => { try { E.applyPolished(ta.value, 'replace'); close('ok'); renderDone(); toast('已颁行，此回推演整篇并入'); } catch (e) { toast(e.message); } } },
-        { label: '入档', onclick: ({ close }) => { try { E.applyPolished(ta.value, 'keep'); close('ok'); toast('已存为手稿'); } catch (e) { toast(e.message); } } }
+        { label: '颁行', onclick: ({ close }) => {
+          try {
+            if (!E.applyPolished(ta.value, 'replace', publication)) return;
+            if (publication) {
+              for (const [key] of E.CATS) secs[key].ta.value = '';
+              markFilled();
+            }
+            close('ok'); renderDone(); toast('已颁行，此回推演整篇并入');
+          } catch (e) { toast(e.message); }
+        } },
+        { label: '入档', onclick: ({ close }) => {
+          try { if (E.applyPolished(ta.value, 'keep', publication)) { close('ok'); toast('已存为手稿'); } }
+          catch (e) { toast(e.message); }
+        } }
       ]
     });
   }

@@ -6691,8 +6691,8 @@
     },
     {
       "path": "ui/adapter/edict.js",
-      "sha256": "f171cafc748108c7c2eac2e0acd2ecfb12143dba5cc075419339c1661c557ab7",
-      "size": 14695
+      "sha256": "abcd88f400d5f1aba33733ac581f7bbf31f7106083be46dc3b20849149305f71",
+      "size": 16440
     },
     {
       "path": "ui/adapter/endgame.js",
@@ -7281,8 +7281,8 @@
     },
     {
       "path": "ui/screens/edict.js",
-      "sha256": "cad7d0b55da48aaadb86bec8855ba63874bc8e94d972c70594766d86a18160fa",
-      "size": 10951
+      "sha256": "a534590de6e0ce3413a4ade37cd837f59049f7383cdd0c1697131ae118fe2f38",
+      "size": 11275
     },
     {
       "path": "ui/screens/endgame.css",

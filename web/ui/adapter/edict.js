@@ -204,12 +204,14 @@ export function legacyInput(id) {
   }
   return el;
 }
-export function inject() {
+export function inject({ ordersOnly = false } = {}) {
   const d = draft();
   const bridge = w.TMPhase8FormalBridge;
-  try { if (bridge && typeof bridge.clearEdictDrafts === 'function') bridge.clearEdictDrafts(); } catch (_e) { /* 清不掉不碍：正式草稿为空时不会回灌 */ }
+  if (!ordersOnly) {
+    try { if (bridge && typeof bridge.clearEdictDrafts === 'function') bridge.clearEdictDrafts(); } catch (_e) { /* 清不掉不碍：正式草稿为空时不会回灌 */ }
+  }
   for (const [key, id] of CATS) legacyInput(id).value = d[key] || '';
-  legacyInput('xinglu-pub').value = d.xinglu || '';
+  if (!ordersOnly) legacyInput('xinglu-pub').value = d.xinglu || '';
   return d;
 }
 
@@ -295,18 +297,42 @@ export function archive(limit = 80) {
 // 有司润色：借老面板的流程（它从诏令框取字、等 AI、把结果写进 #edict-polished-text），取回润色稿给新前端改；
 // 颁行或入档时把改定的字放回去再调它的 _applyPolishedEdict。没有密钥时内核直接把合并稿当润色稿
 export const STYLES = [['elegant', '典雅骈文'], ['concise', '简洁明快'], ['ornate', '华丽文藻'], ['plain', '白话文言']];
+const orderText = (d) => Object.fromEntries(CATS.map(([key]) => [key, d[key]]));
+const rehearsalOwns = (g) => w.TM?.Referee?.Rehearsal?.ownsView(g, w.P) === true;
+function currentPublication(p, g) {
+  if (p.g !== g || p.turn !== g.turn || g.busy || g._endTurnBusy || g._endTurnCommitPending || !rehearsalOwns(g)) return false;
+  const live = draft();
+  return CATS.every(([key]) => p.orders[key] === live[key]);
+}
 export async function polish(style = 'elegant') {
   if (typeof w._polishEdicts !== 'function') throw new Error('内核缺 _polishEdicts');
-  inject();
+  const g = G(), active = rehearsalOwns(g);
+  // The native polish handler only reads the five order fields. In rehearsal
+  // don't copy 行止 into a legacy field this UI never submits or clears.
+  const d = inject({ ordersOnly: active });
+  const publication = active ? { g, turn: g.turn, orders: orderText(d) } : null;
   const sel = document.getElementById('edict-polish-style');
   if (sel) sel.value = style;
   await w._polishEdicts();
   const ta = document.getElementById('edict-polished-text');
-  return ta ? String(ta.value || '') : '';
+  if (publication && !currentPublication(publication, G())) return { text: '', publication: null };
+  return { text: ta ? String(ta.value || '') : '', publication };
 }
-export function applyPolished(text, mode) {
+export function applyPolished(text, mode, publication = null) {
+  const g = G();
+  if (publication && !currentPublication(publication, g)) throw new Error('案上的原稿已变，请重新展卷定稿');
   const ta = document.getElementById('edict-polished-text');
   if (!ta || typeof w._applyPolishedEdict !== 'function') throw new Error('润色稿已失，请重新润色');
+  const old = publication ? new Set((Array.isArray(g.edicts) ? g.edicts : []).map((x) => x?.id)) : null;
   ta.value = text;
   w._applyPolishedEdict(mode === 'keep' ? 'keep' : 'replace');
+  if (!publication) return true;
+  const record = g.edicts?.at(-1);
+  if (!currentPublication(publication, G()) || !record?.id || old.has(record.id) ||
+      record.source !== 'polish' || record.turn !== publication.turn || record.text !== text.trim() ||
+      record.status !== (mode === 'keep' ? 'draft' : 'promulgated')) return false;
+  // The native publisher clears the legacy five fields. Clear only the same
+  // five NewUI fields that went into this confirmed original, never 行止.
+  if (mode !== 'keep') setDraft(orderText(empty()));
+  return true;
 }

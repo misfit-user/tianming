@@ -1,6 +1,6 @@
 'use strict';
-// Real NewUI adapters and callbacks after a small already-open isolated world.
-// Only view/paint, startup backdrop, fixture database and model replies are replaced.
+// Real NewUI components and native kernels in a small isolated world.
+// Only view/paint, dense world construction, fixture database and model replies are replaced.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const esbuild=require('esbuild');
 const {enter}=require('./lib-referee-rehearsal-storage');
@@ -15,7 +15,8 @@ const byId=(x,k)=>x._edictTracker?.find(y=>y.id===k);
 const safeCopy=x=>JSON.stringify([x.guoku,x.neitang,x.letters,x._publicTreasuryTransfers]);
 function h(tag,props,...children){
  if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
- const n={tag,props,hidden:props.hidden===true,addEventListener:noop,
+ const n={tag,props,hidden:props.hidden===true,addEventListener:noop,style:{},value:'',focus:noop,
+  querySelector(sel){return find(this,x=>x!==n&&(x.tag===sel||x.tag.startsWith(sel+'.')))[0]||null;},
   append(...rows){this.children.push(...rows);},replaceChildren(...rows){replaceChildren(this,...rows);},
   classList:{add:noop,remove:noop,toggle:noop},setAttribute:noop};
  replaceChildren(n,...children);return n;
@@ -34,7 +35,7 @@ function ports(){
  const sheets=[];
  return {sheets,h,replaceChildren,
   cover:()=>({painted:Promise.resolve(),done:noop}),
-  qianzi:()=>({tag:'select',getValue:()=>'',children:[]}),
+  qianzi:(_rows,{value=''}={})=>({tag:'select',getValue:()=>value,children:[]}),
   zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,yapai:noop,
   juan(opts){
    const o={opts,reason:null,get closing(){return this.reason!==null;},close(why){
@@ -46,11 +47,11 @@ function ports(){
 let bundled;
 async function ui(c,views){
  const {outputFiles}=await (bundled||=esbuild.build({
-  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',
   plugins:[{name:'no-screen-paint',setup(b){
    b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
-    /\/(?:referee-rehearsal|saves|audience|title)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+    /\/(?:referee-rehearsal|saves|audience|title|edict)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
     'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls,yapai}=uiPorts;'}));
@@ -81,7 +82,15 @@ async function setup({fromTitle=false}={}){
  const fields=new Map(['launch','scn-page','bar','bar-btns','G','E','shiji-btn','save-btn','btn-end','edict-polished-text','wd-order-task','wd-order-deadline']
   .map(k=>[k,{value:'',style:{},classList:{add:noop,remove:noop,contains:()=>false}}]));
  c._$=k=>fields.get(k)||null;c.document.getElementById=c._$;
- c.document.head={};c.document.readyState='complete';
+ c.document.head={};c.document.readyState='complete';c.addEventListener=noop;
+ // Represent the native hidden editor's real textarea after its HTML is rendered.
+ for(const id of ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub'])fields.set(id,{value:''});
+ const panel={style:{},classList:{add:noop,remove:noop},dataset:{}};
+ Object.defineProperty(panel,'innerHTML',{set(html){
+  const ta=html.match(/<textarea id="edict-polished-text"[^>]*>([\s\S]*?)<\/textarea>/);
+  if(ta)fields.set('edict-polished-text',{value:ta[1]});else if(fromTitle)fields.delete('edict-polished-text');
+ }});
+ fields.set('edict-polished',panel);
  Object.assign(c,{performance:global.performance,queueMicrotask,requestIdleCallback:noop,MutationObserver:class{observe(){} disconnect(){}},
   renderOfficeTree:noop,renderBiannian:noop,renderMemorials:noop,renderJishi:noop});
  // Feed the real enterGame lifecycle event through the frontend kernel bridge.
@@ -428,6 +437,72 @@ async function unresolvedPublication(corrupt=false){
  }
  assert.equal(w.online(),0);
 }
+async function publishFromOpening(w){
+ const {game,views,createEdict,profileOf,world:g,c}=w,canvas=h('main');
+ let broadClear=0;
+ c.TMPhase8FormalBridge={clearEdictDrafts(){broadClear++;}};
+ const screen=createEdict({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>profileOf(game.perspective())});
+ await screen.open();
+ const textarea=find(canvas,n=>n.tag==='textarea.ed-ta'&&n.props['aria-label']==='政令')[0];
+ const prepare=find(canvas,n=>n.tag==='button.slip')[0];
+ const preview=async()=>{
+  await prepare.props.onclick();
+  const sheet=views.sheets.at(-1);
+  const doc=node(sheet,'textarea.ed-polished');
+  assert(doc,'native offline editor produces a real pre-publication sheet');
+  assert.equal(doc.value,'【政令】'+edict,'no-key original fallback, not an injected model result');
+  doc.value=edict; // Exact authored document before explicit enactment.
+  return sheet;
+ };
+ textarea.value=edict;textarea.props.oninput();
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['order']);
+ const hand=await preview();
+ hand.opts.actions.find(a=>a.label==='入档').onclick({close:hand.close});
+ assert.equal(g.edicts.length,1);assert.equal(g.edicts[0].status,'draft');
+ assert.equal(textarea.value,edict);assert.equal(game.edict.draft().political,edict);
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['order']);
+ const enact=sheet=>sheet.opts.actions.find(a=>a.label==='颁行').onclick({close:sheet.close});
+ const refused=await preview();
+ node(refused,'textarea.ed-polished').value='   ';enact(refused);
+ assert.equal(refused.closing,false,'native refusal is not visible publication success');
+ assert.equal(g.edicts.length,1);assert.equal(game.edict.draft().political,edict);refused.close('close');
+ const stale=await preview();
+ textarea.value=edict+'此句仍拟。';textarea.props.oninput();enact(stale);
+ assert.equal(stale.closing,false);assert.equal(g.edicts.length,1);
+ assert.equal(game.edict.draft().political,edict+'此句仍拟。');stale.close('close');
+ textarea.value=edict;textarea.props.oninput();
+ const conduct=find(canvas,n=>n.tag==='textarea.ed-conduct')[0];
+ conduct.value='此为另拟行止。';conduct.props.oninput();
+ const seal=await preview();enact(seal);
+ const e=g.edicts.at(-1);assert(e._examPlacesOrigin);assert(!byId(g,e.id));
+ assert.equal(e.status,'promulgated');assert.equal(g.edicts.filter(a=>a.status==='promulgated').length,1);
+ assert.equal(game.edict.draft().xinglu,conduct.value);assert.equal(conduct.value,'此为另拟行止。');
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['conduct']);
+ enact(seal);assert.equal(g.edicts.length,2,'the consumed preview cannot publish twice');
+ conduct.value='';conduct.props.oninput();
+ // The independent draft survives; normally clearing it leaves no hidden copy.
+ assert.equal(w.fields.get('xinglu-pub').value,'');
+ assert.equal(game.refereeTrial.request().ready,true,'a genuinely enacted decree is not an unsubmitted draft');
+ assert.equal(game.edict.draft().political,'');assert.equal(textarea.value,'');
+ assert(g.qijuHistory.some(q=>q._edictRef===e.id&&q.content.endsWith(edict)));
+ assert.equal(game.edict.promulgated().length,1);assert.equal(w.c.P.keju.quotaPerExam,350);
+ assert.equal(broadClear,0,'the offline polish must not call the old broad draft clear');
+ delete c.TMPhase8FormalBridge;
+ await screen.close();
+ assert.equal(w.asks(),0);assert.equal(w.online(),0);
+ async function readArchive(){
+  await screen.open();
+  const archive=find(canvas,n=>n.tag==='button.q-yapai')[0];assert(archive);
+  archive.props.onclick();
+  const book=views.sheets.at(-1),rows=find(book.opts.content,n=>n.tag==='article');
+  assert.equal(rows.length,1,'the archive lists the real enacted document once, not the candidate draft');
+  assert(node(book,'p',/^诏准下科取士名额由350人调至370人。$/));
+  assert(node(book,'p.fb',/350 → 370，尚未开科/));
+  book.close('ok');
+  await screen.close();
+ }
+ return {e,readArchive};
+}
 async function openingToNextPeriod(){
  const w=await setup({fromTitle:true}),{c,world:g,game,B,createTitle,openRehearsalTurn,views,db,fields}=w,s=views.sheets;
  const root=h('main'),shots=[],entered=[],advances=[];
@@ -459,8 +534,7 @@ async function openingToNextPeriod(){
  assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
  assert.equal(g.sid,catalogue.id);assert.equal(c.TM.SimTime.now(g),0);assert.equal(game.keju.overview().quota,350);
  assert.equal(w.asks(),0);assert.equal(w.factories(),0,'entering and reading does not perform the turn');
- game.edict.applyPolished(edict,'replace');
- const e=g.edicts.at(-1);assert(e._examPlacesOrigin);assert(!byId(g,e.id));
+ const {e,readArchive}=await publishFromOpening(w);
  g.wenduiTarget='甲代表';fields.get('wd-order-task').value=task;fields.get('wd-order-deadline').value='3';
  assert.equal(c._wdDoDirectOrder(),true);
  const t=c.TM.ImperialOrders.all(g)[0].c,before=safeCopy(g),errors=[],counts=judge(w,e,t,errors);
@@ -490,6 +564,7 @@ async function openingToNextPeriod(){
   }
  }
  await inspectBoth(2,5);
+ await readArchive();
  let cmds,last,serial=0,history=0;
  w.hook((conv,opt)=>{
   try{
@@ -533,7 +608,8 @@ async function openingToNextPeriod(){
  readState(w,c.GM,e,t,c.P.keju,before,3,10);
  assert.deepEqual(advances,[2,3]);assert.equal(w.asks(),asks);assert.equal(w.online(),0);
  assert.equal(game.refereeTrial.request().ready,false,'reading this volume does not open another referee round');
- console.log('PASS actual NewUI opening and explicit seating, two original referee turn sheets, both saved results and a readback without another request');
+ await readArchive();assert.equal(w.asks(),asks);assert.equal(w.online(),0);
+ console.log('PASS actual NewUI opening, draft/archive/enact choice, archive receipt, two original referee turns and readback without another request');
 }
 (async()=>{await openingToNextPeriod();await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');

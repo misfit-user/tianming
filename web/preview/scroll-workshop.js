@@ -2183,6 +2183,18 @@
       '</div>'+btn('tabIndex',(t+1)+' / '+g.length,'down','tabIndex',
         'aria-haspopup="dialog" aria-label="全部分栏，当前第 '+(t+1)+' 栏，共 '+g.length+' 栏" title="查看全部分栏"')+'</div>';
   }
+  function focusSectionTab(index) {
+    const visible=n=>!!(n?.getClientRects().length&&!n.disabled&&!n.closest('[hidden],[inert]'));
+    const current=$('#work .tabs [data-act="tab:'+index+'"]');
+    const menu=$('#work .tabs [data-act="tabIndex"]') || $('#work .tabStrip [data-act="tabIndex"]');
+    const compact=$('#work .tabs.single [data-act="showList"]');
+    // Rules and compact tabs may expose only a menu. Closing its dialog
+    // focuses a button from the old render, so explicitly find the new one.
+    const target=[current,menu,compact].find(visible)||editPoint();
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'nearest',inline:'nearest'});
+    return target;
+  }
   function measureTabs() {
     const strip=$('.tabStrip'), tabs=$('.tabStrip .tabs');
     if (!strip?.clientWidth || !tabs) return;
@@ -5488,8 +5500,7 @@
         if (cmd==='goTab') close();
         shut(); if(folio&&m===0)folioHome=false;
         bookEditor=null;t = i;layoutMode();renderWork(); if (!group()[3]) {renderList();renderAI();}
-        const currentTab = $('#work [data-act="tab:' + i + '"]') || $('[data-act="tab:' + i + '"]');
-        currentTab?.focus({preventScroll:true}); currentTab?.scrollIntoView({block:'nearest',inline:'nearest'}); recordDeskPlace();break;
+        focusSectionTab(i);recordDeskPlace();break;
       case 'clear': query = ''; renderList(); $('#search')?.focus(); break;
       case 'focus': ($('#work .r10Text') || editPoint()).focus(); break;
       case 'shelfReset':

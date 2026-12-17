@@ -203,6 +203,18 @@ contextBridge.exposeInMainWorld('tianming', {
     ipcRenderer.invoke('dialog-import'),
   cancelFileImports: () => ipcRenderer.invoke('cancel-file-imports'),
 
+  // 官方工坊的专用本机引用。绝对目录由系统对话框交主进程，不进渲染层。
+  authoringLocalReference: {
+    choose: () => ipcRenderer.invoke('authoring-local-reference', 'choose'),
+    close: () => ipcRenderer.invoke('authoring-local-reference', 'close'),
+    open: relative => ipcRenderer.invoke('authoring-local-reference', 'open', relative),
+    page: offset => ipcRenderer.invoke('authoring-local-reference', 'page', offset),
+    find: (query, offset) => ipcRenderer.invoke('authoring-local-reference', 'find', query, offset),
+    edit: (page, from, to, dest) => ipcRenderer.invoke('authoring-local-reference', 'edit', page, from, to, dest),
+    move: dest => ipcRenderer.invoke('authoring-local-reference', 'move', dest),
+    commit: token => ipcRenderer.invoke('authoring-local-reference', 'commit', token)
+  },
+
   dialogLoadImage: () =>
     ipcRenderer.invoke('dialog-load-image'),
 

@@ -1143,8 +1143,8 @@
       '<div class="tm-aa-fieldbar">',
       '<button type="button" id="tm-aa-plus" class="tm-aa-ib" aria-label="更多能力" title="更多：附件、导入、审阅、问答、讲解、分解编排、三堂会审…">' + _icon('plus', 16) + '</button>',
       '<button type="button" id="tm-aa-perm" class="tm-aa-chip" aria-label="权限模式" title="权限模式：问策 / 共审 / 放行（Shift+Tab 轮换）"></button>',
-      '<button type="button" id="tm-aa-attach-btn" class="tm-aa-ib" aria-label="添加附件" title="附件：文本（txt/md/json/csv…）作参考；图片和截图走看图（主模型要支持）。也可以直接拖进来或粘贴截图">' + _icon('clip', 16) + '</button>',
-      '<input type="file" id="tm-aa-file" multiple hidden accept="image/*,.txt,.md,.json,.csv,.tsv,.js,.yml,.yaml,.xml,.html">',
+      '<button type="button" id="tm-aa-attach-btn" class="tm-aa-ib" aria-label="添加附件" title="添加本机文件：小文本和图片可作为附件；大文本只按段在本机查看">' + _icon('clip', 16) + '</button>',
+      '<input type="file" id="tm-aa-file" multiple hidden accept="image/*,' + (global.TM.AuthoringLocalReference?.ACCEPT || '.txt,.md,.json,.csv,.tsv,.js,.yml,.yaml,.xml,.html') + '">',
       '<div id="tm-aa-worldkind"><span class="tm-aa-wk-lab">世界类型</span><button type="button" class="tm-aa-wk-opt" data-wk="historical" title="史实剧本：年号、生卒、职官、事件要与正史相符，遇到硬伤会进谏">史实</button><button type="button" class="tm-aa-wk-opt" data-wk="fictional" title="虚构/架空：不受真实历史约束，国师只管设定自洽与平衡">虚构</button></div>',
       '<span class="tm-aa-flex"></span>',
       '<button type="button" id="tm-aa-model" class="tm-aa-chip" title="连接与模型" aria-label="连接与模型"></button>',
@@ -1338,7 +1338,8 @@
   // ── ＋ 能力菜单：附件与素材 / 只读的问与审 / 大活 / 存档（全部走既有运行器） ──
   var _PLUS_ITEMS = [
     { h: '附件与素材' },
-    { act: 'attach', ic: 'clip', t: '添加附件', d: '文本作参考、截图走看图；也能直接拖进来' },
+    { act: 'attach', ic: 'clip', t: '添加附件', d: '小文本作参考，截图走看图；大文本改走本机资料' },
+    { act: 'local-reference', ic: 'book', t: '本机资料 · 大文件', d: '按段查看、查找；资料不随国师发送' },
     { act: 'import', ic: 'import', t: '导入素材', d: '粘一段史料或设定，国师抽成人物、势力、事件入草稿' },
     { act: 'batch', ic: 'layers', t: '批量扩写', d: '一次新增一批同类实体，照现有范例的笔法' },
     { act: 'bundle', ic: 'box', t: '实体捆绑', d: '把一个势力连同人物、关系打包，跨剧本复用' },
@@ -1369,6 +1370,7 @@
     else if (act === 'checkpoint') manualCheckpoint();
     else if (act === 'undo') _undoLatest();
     else if (act === 'attach') { var fin = ui.els && ui.els.panel && ui.els.panel.querySelector('#tm-aa-file'); if (fin) fin.click(); }
+    else if (act === 'local-reference') _openLocalReference();
     else if (act === 'import' || act === 'batch' || act === 'bundle' || act === 'ledger' || act === 'settings' || act === 'keys' || act === 'macros') _toggleSheet(act, true);
   }
 
@@ -1385,7 +1387,8 @@
       { k: 'orchestrate', t: '分解编排', d: '大需求拆子任务：/分解编排 重做经济', ic: 'route', run: function () { _plusAct('orchestrate'); } },
       { k: 'critics', t: '三堂会审', d: '拟稿＋史官＋谏官（下一次发送生效）', ic: 'scale', run: function () { _plusAct('critics'); } },
       { k: 'auto', t: '自动选择工作方式', d: '下一次发送由国师择一种做法', ic: 'sparkle', run: function () { _plusAct('auto-select'); } },
-      { k: 'import', t: '导入素材', d: '史料/设定文本 → 实体入草稿', ic: 'import', run: function () { _plusAct('import'); } },
+      { k: 'import', t: '导入素材', d: '少量史料/设定文本 → 实体入草稿', ic: 'import', run: function () { _plusAct('import'); } },
+      { k: 'local-reference', t: '本机资料', d: '只在本机按段查看大文件', ic: 'book', run: function () { _openLocalReference(); } },
       { k: 'batch', t: '批量扩写', d: '一次新增一批同类实体', ic: 'layers', run: function () { _plusAct('batch'); } },
       { k: 'bundle', t: '实体捆绑', d: '势力连人物、关系打包导出/导入', ic: 'box', run: function () { _plusAct('bundle'); } },
       { k: 'macros', t: '模板', d: '存常用指令，一键填进输入框', ic: 'scroll', run: function () { _plusAct('macros'); } },
@@ -1505,7 +1508,7 @@
     var btn = ui.els && ui.els.plus, menu = ui.els && ui.els.plusmenu;
     if (!btn || !menu || ui._plusBound) return;
     ui._plusBound = true;
-    menu.innerHTML = _PLUS_ITEMS.map(function (it) {
+    menu.innerHTML = _PLUS_ITEMS.filter(function(it){return it.act!=='local-reference'||_localReferenceAvailable();}).map(function (it) {
       if (it.h) return '<div class="mi-h">' + esc(it.h) + '</div>';
       return '<button type="button" class="tm-aa-mi" data-act="' + it.act + '"><span class="mi-ic">' + _icon(it.ic) + '</span><span><span class="mi-t">' + esc(it.t) + '</span><span class="mi-d">' + esc(it.d) + '</span></span></button>';
     }).join('');
@@ -1778,7 +1781,23 @@
 
   // ── S2 · 附件（Claude 桌面端式）：曲别针/拖拽入面板/输入框粘贴截图 → 签行预览 → 发送时
   //    文本文件内联为【附件】上下文·图片走视觉通道（user 消息 images[]·主模型须支持视觉）。 ──
-  var _ATT_TEXT_RE = /\.(txt|md|json|csv|tsv|js|yml|yaml|xml|html?)$/i;
+  var _ATT_TEXT_RE = /\.(txt|md|json|jsonl|ndjson|csv|tsv|js|yml|yaml|xml|html?|log|ini)$/i;
+  function _localReferenceAvailable() { return !!(global.TM?.AuthoringLocalReference && _wsRailHost()); }
+  function _openLocalReference(file) {
+    if (!_localReferenceAvailable()) { setStatus('请在正式剧本工坊使用本机资料。'); return false; }
+    if (ui._sessionSwitch || ui._wsReadOnly || ui.running || ui._activeUiRun) {
+      setStatus('请先结束当前交办或返回活动会话，再打开本机资料。');return false;
+    }
+    _toggleSheet('local-reference',true);
+    if (file) ui._localReference.useFile(file);
+    return true;
+  }
+  function _localReferenceSheet(el) {
+    var bridge=global.location?.protocol==='file:' ? global.tianming?.authoringLocalReference : null;
+    if (bridge && !['choose','close','open','page','find','edit','move','commit'].every(function(k){return typeof bridge[k]==='function';})) bridge=null;
+    if (!ui._localReference) ui._localReference=global.TM.AuthoringLocalReference.create(bridge);
+    ui._localReference.mount(_sheetFill(el,'本机资料','').body);
+  }
   var _ATT_TEXT_MAX_BYTES = 128 * 1024 * 1024;
   var _ATT_TEXT_INLINE_CHARS = 12000;
   function _attState() {
@@ -1809,7 +1828,7 @@
   }
   function _ingestFiles(list) {
     if (_wsRailHost() && (ui._sessionSwitch || ui._wsReadOnly)) return false;
-    var a = _attState();
+    var a = _attState(), installed = false, local = null, extraLocal = 0;
     Array.prototype.forEach.call(list || [], function (f) {
       if (!f) return;
       if (/^image\//.test(f.type)) {
@@ -1820,8 +1839,18 @@
         rd.onerror = function () { setStatus('图片读取失败：' + f.name); };
         rd.onloadend = function () { a.pending = Math.max(0, a.pending - 1); _renderAttach(); if (ui._att===a && _wsRailHost()) _wsSchedule(); };
         _renderAttach();
-        rd.readAsDataURL(f);
+        rd.readAsDataURL(f);installed=true;
       } else if (_ATT_TEXT_RE.test(f.name) || /^text\//.test(f.type) || f.type === 'application/json') {
+        // The existing attachment channel must decode/serialize the whole file.
+        // The local-only branch intentionally never enters _att or touches FileReader.
+        if (_localReferenceAvailable() && f.size > global.TM.AuthoringLocalReference.INLINE_BYTES) {
+          if (!global.TM.AuthoringLocalReference.validTextFile(f)) {
+            setStatus('大文件请从「本机资料」选 UTF-8 文本，不会发送。');return;
+          }
+          if (local) extraLocal++;
+          else local=f;
+          return;
+        }
         if (a.files.length + Object.keys(a.pendingNames || {}).length >= 4) { setStatus('文本附件最多 4 个（已忽略「' + f.name + '」）'); return; }
         if (a.files.some(function (x) { return x && x.name === f.name; }) || (a.pendingNames && a.pendingNames[f.name])) { setStatus('附件名重复，已忽略「' + f.name + '」·请先重命名后再附加'); return; }
         if (f.size > _ATT_TEXT_MAX_BYTES) { setStatus('文件过大（>128MB）：' + f.name + ' 已忽略'); return; }
@@ -1830,10 +1859,14 @@
         rt.onerror = function () { setStatus('文本附件读取失败：' + f.name); };
         rt.onloadend = function () { delete a.pendingNames[f.name]; a.pending = Math.max(0, a.pending - 1); _renderAttach(); if (ui._att===a && _wsRailHost()) _wsSchedule(); };
         _renderAttach();
-        rt.readAsText(f);
+        rt.readAsText(f);installed=true;
       } else setStatus('暂不支持该类型附件：' + f.name + '（支持文本类与图片）');
     });
-    return true;
+    if(local && _openLocalReference(local)) {
+      setStatus(extraLocal?'已打开第一份大文件作本机资料，其余大文件未打开。':'已打开本机资料，不作为附件发送。');
+      return 'reference';
+    }
+    return installed?'attachment':false;
   }
   function _attachPrefix() {   // 发送时把文本附件内联进需求（完整正文保留在 readAttachment 分段工具）
     var a = _attState();
@@ -1867,11 +1900,11 @@
     p.addEventListener('dragleave', function (ev) { if (ev.target === p) p.classList.remove('tm-aa-drag'); });
     p.addEventListener('drop', function (ev) {
       ev.preventDefault(); p.classList.remove('tm-aa-drag');
-      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length && _ingestFiles(ev.dataTransfer.files)) setStatus('附件已加入（发送时随需求一起交给国师）');
+      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length && _ingestFiles(ev.dataTransfer.files)==='attachment') setStatus('附件已加入（发送时随需求一起交给国师）');
     });
     if (ui.els.req) ui.els.req.addEventListener('paste', function (ev) {
       var fs = ev.clipboardData && ev.clipboardData.files;
-      if (fs && fs.length) { ev.preventDefault(); if (_ingestFiles(fs)) setStatus('截图已加入附件（发送时走视觉通道·需主模型支持）'); }
+      if (fs && fs.length) { ev.preventDefault(); if (_ingestFiles(fs)==='attachment') setStatus('截图已加入附件（发送时走视觉通道·需主模型支持）'); }
     });
   }
 
@@ -2746,11 +2779,13 @@
     ui._sheetKind = null;
     if (ui.els.settings) ui.els.settings.classList.remove('on');
     if (ui.els.ledger) ui.els.ledger.classList.remove('on');
+    if (ui._localReference) { ui._localReference.close();ui._localReference=null; }
   }
   function _toggleSheet(kind, force) {
     var el = _sheetEl(); if (!el) return;
     if (!force && !el.hidden && ui._sheetKind === kind) { _closeSheet(); return; }
     _railClose(); _plusClose(); _permPopClose(); _modelPopClose(); _hideCmdPop();
+    if(kind!=='local-reference' && ui._localReference) { ui._localReference.close();ui._localReference=null; }
     ui._sheetKind = kind;
     el.hidden = false;
     if (ui.els.settings) ui.els.settings.classList.toggle('on', kind === 'settings');
@@ -2919,12 +2954,23 @@
     var parts = _sheetFill(el, '导入素材', '<p class="sh-hint">粘贴史料、设定或笔记，国师从中抽出贴合本剧本的人物、势力、事件等，新增进草稿。只新增，不动已有内容；照常逐项过目后再应用。</p><div class="tm-aa-form"><textarea data-in="text" style="min-height:260px" placeholder="在这里粘贴素材…"></textarea></div>',
       '<button type="button" class="tm-aa-btn ghost" data-do="cancel">取消</button><button type="button" class="tm-aa-btn primary" data-do="go">抽取入草稿</button>');
     var ta = parts.body.querySelector('[data-in="text"]');
+    if(_localReferenceAvailable()) {
+      var alt=document.createElement('button');alt.type='button';alt.className='tm-aa-btn ghost';
+      alt.textContent='素材是大文件？打开本机资料';alt.onclick=function(){_openLocalReference();};
+      parts.body.insertBefore(alt,parts.body.querySelector('.tm-aa-form'));
+    }
     setTimeout(function () { try { ta.focus(); } catch (e) {} }, 0);
     parts.foot.onclick = function (ev) {
       var d = ev.target.closest && ev.target.closest('[data-do]'); if (!d) return;
       if (d.getAttribute('data-do') === 'cancel') { _closeSheet(); return; }
       var text = (ta.value || '').trim();
       if (!text) { setStatus('先粘贴素材'); return; }
+      if (_localReferenceAvailable()&&text.length>100000) {
+        var tip=parts.body.querySelector('[data-lr-import-limit]');
+        if(!tip){tip=document.createElement('p');tip.dataset.lrImportLimit='true';tip.className='sh-hint';tip.setAttribute('role','status');parts.body.prepend(tip);}
+        tip.textContent='整段素材过长，原文仍在，未发送。请缩成一小段，或用本机资料查看原文件。';
+        return;
+      }
       if (ui.running) { setStatus('国师还在忙，等这一轮做完再导入'); return; }
       _closeSheet();
       ui.els.req.value = '下面是一段素材（史料 / 设定 / 笔记），请从中抽取出贴合本剧本背景的人物、势力、事件等，新增进剧本草稿——与现有设定保持一致、字段尽量完整、中文显示名；只新增、不改动已有内容。素材如下：\n\n' + text;
@@ -3017,7 +3063,7 @@
       if (ev.target.closest && ev.target.closest('[data-do="ckpt"]')) { manualCheckpoint(); _ledgerSheet(el); }
     };
   }
-  var _SHEETS = { settings: function (el) { _settingsSheet(el); }, import: _importSheet, batch: _batchSheet, bundle: _bundleSheet, macros: _macrosSheet, keys: _keysSheet, ledger: _ledgerSheet };
+  var _SHEETS = { 'local-reference': _localReferenceSheet, settings: function (el) { _settingsSheet(el); }, import: _importSheet, batch: _batchSheet, bundle: _bundleSheet, macros: _macrosSheet, keys: _keysSheet, ledger: _ledgerSheet };
 
   // 打开面板（工坊停靠时顺带把坞态挂上）
   function _openPanel() {
@@ -3665,6 +3711,7 @@
     var previous = a ? a.meta.fileKey : ui._wsObservedScope;
     ui._wsObservedScope = scope.key;
     if (!previous || previous === scope.key) return false;
+    if (ui._sheetKind==='local-reference') _closeSheet();
     // This is a different loaded document, not a request to erase the old
     // archive. Flush only queued old events; never attach B's UI state to A.
     if (a && ui.running) {

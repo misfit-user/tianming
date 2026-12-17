@@ -45,6 +45,8 @@
       "main.js",
       "main-impl.js",
       "main-json-file.js",
+      "main-authoring-reference.js",
+      "main-local-reference.cjs",
       "main-image-file.js",
       "main-official-scenario.js",
       "main-artifact-export.js",

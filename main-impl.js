@@ -3412,6 +3412,12 @@ ipcMain.handle('dialog-export', async (event, data, opts) => {
   return { success: false, canceled: true };
 });
 
+// 国师本机资料：选择根须经过系统对话框，只有正式工坊顶层可调用。
+require('./main-authoring-reference.js').register(ipcMain,{
+  dialog, window:()=>mainWindow, webRoots:()=>[getBaseWebRoot(),getActiveWebRoot()],
+  home:()=>app.getPath('home'), protectedRoots:()=>[APP_ROOT_DIR,USER_DATA_DIR,getBaseWebRoot(),getActiveWebRoot()],
+  createService:require('./main-local-reference.cjs').createLocalReference
+});
 // --- 系统对话框：导入 ---
 const exportVerifiedArtifact = require('./main-artifact-export.js').createArtifactExporter({dialog,window:()=>mainWindow,writeFileAtomic});
 ipcMain.handle('dialog-export-artifact', (_event, bytes, meta) => exportVerifiedArtifact(bytes, meta));

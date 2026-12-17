@@ -2674,3 +2674,32 @@
     color:var(--ev-sign);text-decoration:underline;text-underline-offset:3px;
   }
 }
+
+/* 官署簿头：同一编制数字只显示一次，核对属官与增设职务轻重有别。 */
+#sheet[data-tm-layout=desktop] #work .officeRegisterTools {
+  margin:0 0 13px;padding:3px 0 8px;border-bottom:1px solid var(--ed-rule);
+  justify-content:space-between;gap:3px 12px;
+}
+#sheet[data-tm-layout=desktop] #work .officeRegisterCount {
+  display:flex;align-items:baseline;gap:4px;margin:0;color:var(--ed-ink);
+  font:540 13px/1.35 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .officeRegisterCount small {
+  margin-inline-end:3px;color:var(--ed-muted);font:540 12px/1.35 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .officeRegisterCount b {
+  color:var(--ed-ink);font:700 19px/1.12 var(--ed-num,var(--ed-serif));font-variant-numeric:tabular-nums;
+}
+#sheet[data-tm-layout=desktop] #work .officeRegisterActions {
+  display:flex;align-items:center;flex-wrap:wrap;gap:3px 10px;
+}
+#sheet[data-tm-layout=desktop] #work .officeRegisterActions button {
+  min-height:33px;padding:3px 5px;box-shadow:none;border-color:transparent;
+  background:none;color:var(--ed-muted);font:620 13px/1.45 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .officeRegisterActions button[data-act=postNew] {
+  color:var(--ed-sign);border-bottom:1px solid #a8786187;border-radius:0;
+}
+#sheet[data-tm-layout=desktop] #work .officeRegisterActions button:hover {
+  background:var(--ed-hover);color:var(--ed-sign);
+}

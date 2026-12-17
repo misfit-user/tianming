@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=event-head-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=office-ledger-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1292,9 +1292,13 @@
     const depts=offices.departments(base());
     if (!depts.length) return '';
     const size=depts.reduce((n,d)=>n+(d.node.positions?.length||0),0);
-    return '<div class="officeTools"><span>'+E(depts.length>1?'本署及下属':'本署')+' · <b>'+size+'</b> 官职</span>'+
+    const direct=Array.isArray(records()[r].positions)?records()[r].positions.length:0;
+    const totals=size!==direct?'<small>本署</small><b>'+direct+'</b> 职；<small>含下属</small><b>'+size+'</b> 职':
+      '<small>'+E(depts.length>1?'本署及下属':'本署')+'</small><b>'+size+'</b> 职';
+    return '<div class="officeTools officeRegisterTools" role="group" aria-label="官署簿头">'+
+      '<span class="officeRegisterCount">'+totals+'</span><div class="officeRegisterActions">'+
       (t===0 && size ? btn('tab:1','查看属官','right','postTurn'):'')+
-      btn('postNew','增设官职','plus','inkBtn')+'</div>';
+      btn('postNew','增设官职','plus','inkBtn')+'</div></div>';
   }
   function officeView(pos,index) {
     close();shut();
@@ -2073,11 +2077,12 @@
     };
     const blank = group()[3] && (!records()[r] || typeof records()[r] !== 'object');
     const eventDesk=!!eventDeskActive();
-    const cues = folio?folioPartCue(title):'';
+    const officerTools=officeToolbar();
+    const cues = folio&&!officerTools?folioPartCue(title):'';
     const eventBody=eventDesk?eventHero()+tabStrip(g,title)+'<div class="fieldsWrap evPage">'+eventFields(items)+'</div>':null;
     const content = blank ? blankPage() : eventBody || hero() +
       tabStrip(g,title) + cues +
-      '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + officeToolbar() + ruleToolbar() + groupTools(items) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
+      '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + officerTools + ruleToolbar() + groupTools(items) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
         '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') +
         (persons() && t===0 ? ' flIdentityFields':persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? folioFields(items,openingChoice) :
           (m===8 && (freeRules() || t===2 && rules.variableLists(sc()).length) ?

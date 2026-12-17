@@ -594,14 +594,17 @@
     return out;
   }
 
-  function _countUnreadLetters(G) {
+  function _unreadLetterCounts(G) {
     var arr = (G && Array.isArray(G.letters)) ? G.letters : [];
     var route = arr.length && typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(G);
-    var n = 0;
-    for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i]._npcInitiated && arr[i]._playerRead === false && (!route || route.readable(arr[i]) === 'in')) n++;
+    var counts = new Map();
+    for (var l of arr) {
+      if (!l || !l._npcInitiated || l._playerRead !== false || (route && route.readable(l) !== 'in')) continue;
+      // Old records without a stable ID retain their count-based fallback.
+      var id = ((typeof l.id === 'string' && l.id.length > 0) || Number.isSafeInteger(l.id)) ? l.id : null;
+      counts.set(id, (counts.get(id) || 0) + 1);
     }
-    return n;
+    return counts;
   }
 
   // ── 统一 30 日月结（无密钥可跑、节首→节尾、失败整月原子回滚）──
@@ -727,7 +730,7 @@
     var t0 = Date.now();
     try {
       var prevBlocked = _snapshotBlockedMap(G);
-      var prevUnread = _countUnreadLetters(G);
+      var prevUnread = _unreadLetterCounts(G);
 
       // 1. 累计日序 +1（不加 GM.turn）
       var adv = (TM.SimTime && typeof TM.SimTime.advanceDay === 'function')
@@ -800,10 +803,12 @@
       }
 
       // 原来已送达但未获首次答复的本人通问，随真实日序续办，不启动整套人物规划。
-      var greetingReplyDelivered = false;
+      var greetingReplyId = '';
       try {
         var greetingReply = greetingPlayerId && TM.NPC?.LocalAI?.continueGreetingAfterDay?.(G, toDay, greetingPlayerId);
-        greetingReplyDelivered = greetingReply?.outcome === 'submitted' && !greetingReply.duplicate && greetingReply.deliveryRefs?.length > 0;
+        if (greetingReply?.outcome === 'submitted' && !greetingReply.duplicate && greetingReply.deliveryRefs?.length === 1) {
+          greetingReplyId = greetingReply.deliveryRefs[0].sourceMessageId || '';
+        }
       }
       catch (_greetErr) { if (global.console && console.warn) console.warn('[TM.Clock] greeting continuation:', _greetErr); }
 
@@ -847,9 +852,15 @@
         } else if (importantArrivals.length > 0) {
           pauseReasons.push({ kind: 'interaction', detail: 'timeline-arrival', items: importantArrivals });
         } else {
-          var unread = _countUnreadLetters(G);
-          if (unread > prevUnread) pauseReasons.push({ kind: 'interaction', detail: 'new-letter',
-            localGreetingOnly: greetingReplyDelivered && unread === prevUnread + 1 });
+          // Reading an old paper during the day's awaits must not cancel
+          // the arrival of a different, independently identified letter.
+          var anyNewMail = false, localGreetingOnly = !!greetingReplyId;
+          for (var [id, count] of _unreadLetterCounts(G)) {
+            if (count <= (prevUnread.get(id) || 0)) continue;
+            anyNewMail = true;
+            if (id !== greetingReplyId || count !== 1) localGreetingOnly = false;
+          }
+          if (anyNewMail) pauseReasons.push({ kind: 'interaction', detail: 'new-letter', localGreetingOnly: localGreetingOnly });
         }
       }
 
@@ -906,7 +917,7 @@
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,
         newBlocked: newBlocked,
-        greetingReplyDelivered: greetingReplyDelivered,
+        greetingReplyDelivered: !!greetingReplyId,
         monthlyRan: monthlyRan,
         monthlyResult: monthlyResult,
         autoInferTriggered: autoInferTriggered,

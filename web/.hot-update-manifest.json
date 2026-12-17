@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "95ce4ce4ca9f8a236e66ee3ed3eb6e657c3b70b4ecfcf4f75be9ea8a0158cf0d",
-      "size": 43021
+      "sha256": "19bba024ffbb671f15dcc89baac0e54140062c1da67a20de3d7790e7dbba0e5f",
+      "size": 43665
     },
     {
       "path": "tm-coastal-raid.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "3ac2b2b46f52125421d6409f0eb67742df05393ac5e84276ecd0abfc089fe2ae",
+      "sha256": "d091855cc6b91e779a79ce806aa66a65939c31a93d7eaffe67c1381681884bd8",
       "size": 180100
     },
     {

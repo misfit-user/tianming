@@ -751,7 +751,7 @@ async function screen(){
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }
-async function resumeOnDay(releaseWhom, withOtherMail=false){
+async function resumeOnDay(releaseWhom, oldReadCount=0){
   const {c,D,L,sender,me,other}=world(false);
   c.load('tm-clock.js');
   if(releaseWhom){
@@ -800,16 +800,37 @@ async function resumeOnDay(releaseWhom, withOtherMail=false){
     assert.equal(p().messages.length,1,'no successor action without the original same-seat, same-place receipt');
   }
   c.GM=JSON.parse(save);
-  if(withOtherMail) {
+  let independentPlanId;
+  if(oldReadCount) {
+    const oldIds=[];
+    for(let i=0;i<oldReadCount;i++){
+      const neighbour=c.add('old-new-mail-'+i,'旧来函者'+i);
+      const original=D.submitNPC(neighbour,{actionId:'old-new-mail-'+i,activityKind:'greeting',targetId:me.id});
+      assert.equal(original.outcome,'submitted');
+      c.deliver();
+      const old=D.get(original.planId).messages[0].id;
+      assert(L.letter(old)?.unread);
+      oldIds.push(old);
+    }
+    // A separate world task delivers another unread paper while the real
+    // day's travel await gives the user time to finish reading the old mail.
     const independent=c.add('independent-new-mail','另有来函者');
     const inbound=D.submitNPC(independent,{actionId:'separate-incoming',activityKind:'greeting',targetId:me.id});
     assert.equal(inbound.outcome,'submitted');
+    independentPlanId=inbound.planId;
+    c.advanceCharTravelByDays=async ()=>{
+      for(const id of oldIds){
+        L.markRead(id);
+        assert.equal(L.letter(id)?.unread,false);
+      }
+    };
   }
   let notice;
   c.TM.Clock.on('clock:day',ev=>notice=ev);
   const landed=await c.TM.Clock.stepDay(c.GM,{silent:true});
   assert(landed.ok&&notice===landed&&notice.greetingReplyDelivered,'caller can refresh new mail only after native delivery');
-  assert.equal(landed.pauseReasons.find(x=>x.detail==='new-letter')?.localGreetingOnly,!withOtherMail,
+  if(oldReadCount) assert(L.letter(D.get(independentPlanId).messages[0].id)?.unread,'the separate authentic mail arrived unread');
+  assert.equal(landed.pauseReasons.find(x=>x.detail==='new-letter')?.localGreetingOnly,oldReadCount===0,
     'borrowed view can suppress just the owner’s new reply; simultaneous unrelated arrivals retain the old pause reason');
   assert.equal(c.GM.turn,turn,'a settled new day, not a push of the inference button');
   assert.equal(L.sentGreetings()[0].status,'answered','once the real shared budget renews, an NPC can answer the already-delivered greeting');
@@ -819,6 +840,7 @@ async function resumeOnDay(releaseWhom, withOtherMail=false){
   assert.equal(D.get(outside.planId).messages.length,1,'no unrelated NPC decisions woken by this first-play lane');
   const later=await c.TM.Clock.stepDay(c.GM,{silent:true});
   assert(later.ok&&!later.greetingReplyDelivered);
+  assert(!later.pauseReasons.some(x=>x.detail==='new-letter'),'unchanged unread items cannot keep pausing the clock');
   assert.equal(p().messages.filter(x=>x.kind==='response').length,1);
   assert.equal(c.apiAttempts.length,0);
   // Simulate a retained real reply receipt and letter next to an older
@@ -841,4 +863,4 @@ async function resumeOnDay(releaseWhom, withOtherMail=false){
   D.submitNPC=submit;
   assert.equal(duplicates,2,'the unchanged native ledger really returned the original receipt twice');
 }
-screen().then(()=>resumeOnDay('sender')).then(()=>resumeOnDay('recipient',true)).then(()=>resumeOnDay(null)).then(()=>console.log('PASS genuine local greeting receipt and three human choices, source/readback tests and ordinary new letter screen · zero model'),e=>{console.error(e);process.exitCode=1;});
+screen().then(()=>resumeOnDay('sender')).then(()=>resumeOnDay('recipient',1)).then(()=>resumeOnDay(null,2)).then(()=>console.log('PASS genuine local greeting receipt and three human choices, source/readback tests and ordinary new letter screen · zero model'),e=>{console.error(e);process.exitCode=1;});

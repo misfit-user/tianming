@@ -403,7 +403,8 @@
   }
 
   function _privateCaseRecord(row) {
-    return !!(row.private || row.hidden || row.secret || row._hidden || row.isHidden || row._secret || row.screened) ||
+    return !!(row.private || row.hidden || row.secret || row._hidden || row.isHidden || row._secret || row.screened ||
+      row._private || row.isPrivate || row.isSecret || row.confidential) ||
       row.public === false || (row.visibility != null && row.visibility !== 'public') ||
       (row.audience != null && row.audience !== 'public');
   }
@@ -508,6 +509,32 @@
     return h.status === 'invalidated' && q.status === 'invalidated' && q.visibility === 'hidden' &&
       h.visibility === 'hidden' && h.title === '待决弹章复核排期' && h.summary === '' &&
       same(h.source,{matterId:proof.mark.matterId}) && !_caseStillPublic(G,first,proof.mark);
+  }
+
+  // 给实到期的裁判原案调公开录事，不展开案底、原签名、回执或处置选项。
+  function caseReviewDossier(G, id) {
+    G = _gm(G);
+    var tl = G?.timeline;
+    if (!_reservedReviewId(id) || !_reviewStoreIntact(tl) || tl?.caseReviewOnce?.[id] !== true) return null;
+    var caseId = id.slice(CASE_REVIEW_PREFIX.length);
+    var found = _reviewRows(tl,id), h = found[1][0], q = found[2][0], now = _nowDay(G);
+    if (found[0].length || found[1].length !== 1 || found[2].length !== 1 ||
+        h.kind !== 'deadline' || q.kind !== 'deadline' || h.status !== 'executed' || q.status !== 'overdue' ||
+        h.visibility !== 'public' || _privateCaseRecord(h) || _privateCaseRecord(q) ||
+        h.receipt !== null || h.payload !== null || !Array.isArray(h.basis) || h.basis.length ||
+        h.autoPause !== true || q.autoPause !== true || q.reason !== '限期已至，待复核；未作原案处置' ||
+        ['day','resolvedDay','title','summary'].some(function(k){return h[k] !== q[k];}) ||
+        !Number.isFinite(h.createdDay) || h.createdDay < 0 || !Number.isSafeInteger(h.day) ||
+        h.day <= Math.floor(h.createdDay) || h.day - Math.floor(h.createdDay) > MAX_HORIZON_DAYS ||
+        !Number.isFinite(now) || !Number.isSafeInteger(h.resolvedDay) || h.resolvedDay < h.day || h.resolvedDay > Math.floor(now)) return null;
+    var src = h.source, openMatter = src && typeof src.matterId === 'string' &&
+      /^p\/([1-9]\d*)\/case-review-plan\/([^/]+)$/.exec(src.matterId);
+    if (!openMatter || !Number.isSafeInteger(Number(openMatter[1])) || Number(openMatter[1]) > G.turn ||
+        openMatter[2] !== encodeURIComponent('caseReview:'+caseId) || src.volume !== 'corruption.activeCases' ||
+        src.createdDay !== h.createdDay || JSON.stringify(src) !== JSON.stringify(q.source)) return null;
+    var row = caseReviewView(G,caseId);
+    if (!row || h.title !== '限期复核·'+row.title || h.summary !== row.text) return null;
+    return {id:row.id,title:row.title,notice:row.text,dueDay:h.day,reviewDay:h.resolvedDay};
   }
 
   function scheduleCaseReview(G, caseId, signature, afterDays, matterId, staged) {
@@ -1126,6 +1153,7 @@
     ensure: ensure,
     schedule: schedule,
     caseReviewView: caseReviewView,
+    caseReviewDossier: caseReviewDossier,
     caseReviewOffer: caseReviewOffer,
     caseReviewWriteProof: caseReviewWriteProof,
     caseReviewWriteRetained: caseReviewWriteRetained,

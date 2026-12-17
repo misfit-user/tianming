@@ -134,8 +134,11 @@
     const reviews=TM.Timeline.listPendingReview(g);
     for(const review of reviews){
       if(!publicReview(g,review,reviews))continue;
+      const dossier=trial&&TM.Timeline.caseReviewDossier(g,review.id);
+      const text=dossier?'原公开待决弹章「'+dossier.title+'」〔'+dossier.id+'〕，第 '+dossier.dueDay+' 日复核，第 '+
+        dossier.reviewDay+' 日回案；仍待复核，未作原案处置。\n原公开录事：'+dossier.notice:'待复核';
       add({kind:'review',keys:['timeline:'+review.id],from:'回案',important:true,
-        evidence:{key:'timeline:'+review.id,text:'待复核'},title:review.status==='invalidated'?'原据有变，待复核':'到期待复核'});
+        evidence:{key:'timeline:'+review.id,text},title:review.status==='invalidated'?'原据有变，待复核':'到期待复核'});
     }
   }
   // 相交关系取传递闭包。多份决定牵涉同一实体库/职位/人，先按冲突保守挂起，不替模型挑胜者。
@@ -390,7 +393,8 @@
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
     }
     const tools=[
-      spec('inspectMatter','调卷：查本件材料；只展本件到期原决定的现值和编号。',['matter'],(a,ctx)=>{
+      spec('inspectMatter','调卷：查本件材料；只展本件到期原决定的现值和编号。'+
+        (trialCtx?'可核的公开弹章回案另给原公开录事，不是处置。':''),['matter'],(a,ctx)=>{
         const s=active(a,ctx);
         if(!s)return reject('无此在办件');
         const evidence=s.evidence.get(a.matter),material=[];

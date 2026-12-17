@@ -214,10 +214,160 @@ async function test(browser) {
   await second.close();
   console.log('PASS 导入预检取消、同文旧稿不清理、离卷确认保护、案卷库非空模板、长卷名');
 }
+async function testFolio(browser) {
+  const ctx=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',
+    viewport:{width:1440,height:900},serviceWorkers:'block'});
+  await ctx.route('**/*',routeAsset);
+  const p=await ctx.newPage();p.setDefaultTimeout(14000);
+  p.on('pageerror',e=>faults.push(e.message));
+  const scope=p.locator('#tm-scroll-editor #sheet');
+  const q=s=>scope.locator(s), action=(name,where='')=>q(where+' [data-act="'+name+'"]');
+  const key=cmd=>p.keyboard.press(cmd);
+  const ready=async()=>{
+    await p.locator('#tm-scroll-editor #sheet[data-ready=true]').waitFor({timeout:60000});
+    await p.evaluate(()=>document.fonts.ready);
+  };
+  const shot=async name=>{
+    if(output)await p.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
+  };
+  const focused=element=>element.evaluate(e=>e.getRootNode().activeElement===e);
+  const result=label=>q('#found .folioFieldResult').filter({has:p.locator('b').filter({hasText:label})});
+  const exactField=name=>q('#found .finderRow').filter({has:p.locator('b').filter({hasText:name})});
+  const alias=q('#findInput');
+  const selectName=async name=>{
+    await q('#catalog #search').fill(name);
+    const rows=q('#rows button.row').filter({hasText:name});
+    await rows.first().click();
+    return rows;
+  };
+  const req=p.locator('#tm-aa-req'), stage=()=>action('stageHandoff','#modal');
+  const awaiting=()=>p.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief?.binding);
+  const clear=async()=>{
+    await p.locator('[data-clear-desk-brief]').click();
+    await req.fill('');
+  };
+  async function noOverlap(w,h,label) {
+    await p.setViewportSize({width:w,height:h});
+    const problem=await q('#work').evaluate(el=>{
+      const bad=[];
+      for(const b of el.querySelectorAll('.inkFieldIndex,.inkRecordCounsel,.inkEventActions .evCounsel')){
+        const r=b.getBoundingClientRect(),at=el.getRootNode().elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        if(!b.offsetWidth||r.right>el.getBoundingClientRect().right+1||!b.contains(at))bad.push(b.dataset.act);
+      }
+      return bad;
+    });
+    assert.deepEqual(problem,[],label+' '+w);
+  }
+  await p.goto(url,{timeout:70000});await ready();
+  assert.match(await p.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.name),/天启七年/);
+  await action('ch:1','#chapters').click();
+  await selectName('袁崇焕');
+  await p.locator('.tm-aa-ctx-txt').filter({hasText:'袁崇焕'}).waitFor({state:'visible'});
+  const yuan=await p.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.characters.findIndex(x=>x.name==='袁崇焕'));
+  assert(yuan>=0);
+  await shot('07a-record');
+  await noOverlap(1060,650,'人物操作不被挤出');
+  await noOverlap(1440,900,'人物操作不被挤出');
+
+  // 同一套检索的全卷检索入口和本条入口均保留；从姓名搜索结果打开的是同一身份。
+  await key('Control+k');
+  assert(await focused(alias));
+  assert.equal(await action('findScope:all','#modal').getAttribute('aria-pressed'),'true');
+  await shot('07b-global');
+  await alias.fill('袁崇焕');
+  const row=q('.finderRow').filter({has:p.locator('b').filter({hasText:/^袁崇焕$/u})});
+  await row.first().click();
+  assert.equal(await p.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.state.selectedEntityIndex),yuan);
+  await action('findEntry','#work').click();
+  assert.equal(await action('findScope:entry','#modal').getAttribute('aria-pressed'),'true');
+  await alias.fill('官职');
+  assert(await exactField('职衔（原文）').count());
+  await shot('08a-fields');
+  await alias.fill('职衔（原文）');
+  await key('Enter');assert(await focused(exactField('职衔（原文）').first()));
+  await key('Enter');
+  const positions=q('[data-path="characters.'+yuan+'.officialTitle"]');
+  assert(await focused(positions),'定位后不改选其他人物，直接聚焦可编辑的原字段');
+  assert.equal(await q('#catalog #search').inputValue(),'','此处是从全卷定位进入的档案');
+  await shot('08b-focused');
+
+  // 整条交办与过去最后点过的职衔无关。
+  await action('handoffRecord','#work').click();
+  assert.match(await q('#modal').innerText(),/整条当前档案/);
+  await stage().click();
+  const whole=await awaiting();assert.equal(whole.path,'characters.'+yuan);
+  assert.equal(whole.record.path,whole.path);
+  await clear();
+  await action('findEntry','#work').click();await alias.fill('官职');
+  await result('职衔（原文）').locator('button[data-act^=fieldBrief]').first().click();
+  assert.match(await q('#modal').innerText(),/只核对这一字段/);
+  assert.equal(await q('#modal input[name=handoffMode][value=orchestrate]').count(),0);
+  await shot('08c-one-field-confirm');
+  await stage().click();
+  const one=await awaiting();
+  assert.equal(one.path,'characters.'+yuan+'.officialTitle');
+  assert.equal(one.record.id,whole.record.id);
+  assert.deepEqual(one.allowedDraftRoots,[]);
+  assert.match(await req.inputValue(),/袁崇焕.*职衔/);
+  assert.equal(await p.evaluate(()=>!!TM_AuthoringAgentUI._ui.running),false);
+  await shot('08d-guoshi');
+  await clear();
+  const unchanged=await p.evaluate(i=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.characters[i].officialTitle,yuan);
+  assert.equal(unchanged,await positions.inputValue());
+  console.log('PASS 官卷人物档案 1060/1440、全卷 Ctrl+K→本条→聚焦字段、整条/单格交办不同范围');
+
+  await action('ch:7','#chapters').click();
+  await noOverlap(1060,650,'事件入口不被挤出');
+  await noOverlap(1440,900,'事件入口不被挤出');
+  await action('findEntry','#work').click();
+  await alias.fill('触发');
+  assert(await result(/触发/).count(),'事件专用分栏能找到触发字段');
+  await action('fieldFocus:0','#found').press('Enter');
+  assert.equal(await q('#work .tabStrip .tabs button[aria-pressed=true]').innerText(),'触发与结果');
+  await shot('09-event');
+  console.log('PASS 事件仍保留原事件页分栏和隐藏字段定位');
+  await ctx.close();
+
+  // 第二个编辑窗口开同名条目。按当前原文 ID 精确定位；保存重开后只改选中的人。
+  const small=await browser.newContext({locale:'zh-CN',viewport:{width:1280,height:720},serviceWorkers:'block'});
+  await small.route('**/*',routeAsset);
+  const page=await small.newPage();page.setDefaultTimeout(14000);
+  page.on('pageerror',e=>faults.push(e.message));
+  const w=s=>page.locator('#tm-scroll-editor #sheet').locator(s);
+  const state=()=>page.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.characters.map(x=>[x.id,x.name,x.officialTitle]));
+  await page.goto(url,{timeout:70000});
+  await w('#bar [data-act="import:desk"]').waitFor({timeout:60000});
+  const file=page.waitForEvent('filechooser');
+  await w('#bar [data-act="import:desk"]').click();
+  const seed={name:'便检实测卷',id:'folio-index-fixture',characters:[
+    {id:'a',name:'陆衡',officialTitle:'司仓',bio:'早年居东。'},
+    {id:'b',name:'陆衡',officialTitle:'司录',bio:'另名录。'}],factions:[],gameSettings:{startYear:1093}};
+  await (await file).setFiles({name:'便检实测卷.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(seed))});
+  await w('#modal [data-act=acceptImport]').click();
+  await page.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.id==='folio-index-fixture');
+  await w('#catalog #search').fill('陆衡');
+  await w('#rows [data-act="pick:1"]').click();
+  await w('#work [data-act=findEntry]').click();
+  await w('#findInput').fill('职衔（原文）');
+  await w('#found [data-act="fieldFocus:0"]').click();
+  const field=w('#work [data-path="characters.1.officialTitle"]');
+  assert(await focused(field));
+  assert.equal(await w('#catalog #search').inputValue(),'陆衡','局部定位不清除名册过滤');
+  await field.fill('改为试录');await page.keyboard.press('Control+s');
+  await page.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.workbenchRoot?.revision===1);
+  await page.locator('#tm-scroll-editor #sheet[aria-busy=true]').waitFor({state:'hidden'});
+  const expected=[['a','陆衡','司仓'],['b','陆衡','改为试录']];
+  assert.deepEqual(await state(),expected);
+  await page.reload({timeout:70000});await w('#bar [data-act=save]').waitFor({timeout:60000});
+  assert.deepEqual(await state(),expected);
+  console.log('PASS 同名异人不串选，名册搜索保持，只改目标字段并保存重开');
+  await small.close();
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});
   try{
     await test(browser);
+    await testFolio(browser);
     assert.deepEqual(faults,[]);
     console.log('PASS 无脚本错误、无模型请求。已有未跟踪的字体路径：', [...oldFonts]);
   }finally{await browser.close();}

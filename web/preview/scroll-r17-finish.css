@@ -1800,3 +1800,131 @@
   #sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus-visible,
   #sheet[data-tm-layout=desktop] #bar .r10Titlebar button:focus-visible{outline:2px solid Highlight}
 }
+
+/* 档案便检：案签和检索抽屉共用墨、熟纸与朱砂；沿用原卷、条目和国师。 */
+#sheet[data-tm-layout=desktop] #work .jrRecord.hero.inkRecordHead {
+  background:var(--r17-texture),linear-gradient(113deg,#fcf4e7 36%,#ebdcc6);
+  border-block-end-color:#b59978;
+  border-inline-start:2px solid #9a4934;
+  padding-block:clamp(15px,2.3vh,25px);
+}
+#sheet[data-tm-layout=desktop] #work .inkRecordHead .jrOverline{
+  display:inline-block;border:1px solid #b16a4f;color:#8c392c;background:#f7eadd;
+  padding:1px 5px;letter-spacing:.065em;font:620 11px/1.45 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .inkRecordHead .heroHead{margin-block:3px}
+#sheet[data-tm-layout=desktop] #work .inkRecordHead .heroTxt p{color:#74513c}
+#sheet[data-tm-layout=desktop] #work .inkRecordHead .heroFace{border-color:#a98c71;border-radius:3px}
+#sheet[data-tm-layout=desktop] #work .inkFieldIndex{
+  display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none;align-self:center;
+  min-height:34px;padding:4px 8px;border:1px solid #b38e6f;border-radius:2px;
+  background:#f8ecde;color:#75392d;font:650 12px/1.4 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #work .inkFieldIndex svg{width:15px;height:15px}
+#sheet[data-tm-layout=desktop] #work .inkFieldIndex:hover{background:#ebd8c1;color:#69291f}
+#sheet[data-tm-layout=desktop] #work .inkEventActions{
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;
+}
+#sheet[data-tm-layout=desktop] #work .flFileTrail .inkRecordCounsel{
+  color:#84392d;background:#f1e0d1;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop] #work .flFileTrail .inkRecordCounsel:hover{background:#e9d4bd}
+#sheet[data-tm-layout=desktop] #modal.folioFind{
+  width:min(675px,calc(100vw - 42px));max-width:none;max-height:calc(100dvh - 76px);
+  inset-block-start:clamp(35px,9vh,100px);inset-block-end:auto;
+  margin:0 auto;overflow:hidden;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind[open]{display:flex;flex-direction:column}
+#sheet[data-tm-layout=desktop] #modal.folioFind .modalTitle{
+  flex:none;min-height:49px;background:#332722;color:#f8ead6;border-color:#896b50;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .modalTitle h2{color:inherit;font-size:21px}
+#sheet[data-tm-layout=desktop] #modal.folioFind .modalTitle .mini{color:#f3dec5;border-color:#775c4b}
+#sheet[data-tm-layout=desktop] #modal.folioFind .modalTitle .mini:hover{background:#4c372e;color:white}
+#sheet[data-tm-layout=desktop] #modal.folioFind .modalTitle .mini:focus-visible{outline-color:#f6ce94}
+#sheet[data-tm-layout=desktop] #modal.folioFind>.inside{
+  margin:0;padding:0;min-height:0;display:flex;flex-direction:column;gap:0;overflow:hidden;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindTop{
+  flex:none;background:#f6eee1;padding:13px clamp(13px,2vw,23px) 0;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindContext{
+  display:grid;grid-template-columns:33px minmax(0,1fr) auto;gap:12px;align-items:center;margin:0 0 12px;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindContext>span{
+  display:grid;place-items:center;width:33px;height:34px;background:#904432;color:#fef0dc;
+  box-shadow:inset 0 0 0 2px #904432,inset 0 0 0 3px #dca181;font:670 16px/1 var(--ed-serif);
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindContext b{
+  display:block;font:700 17px/1.4 var(--ed-serif);color:#3a2821;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindContext small{color:#725747;font:500 12px/1.4 var(--ed-sans)}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindMode{
+  display:flex;gap:2px;padding:2px;border:1px solid #c8af95;background:#ecdfcd;border-radius:3px;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindMode button{
+  min-height:32px;padding-inline:10px;color:#6b5443;border:0;background:transparent;
+  font:610 13px/1.45 var(--ed-sans);white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindMode button[aria-pressed=true]{background:#8f4332;color:#fff6e5;box-shadow:0 1px 2px #50392624}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindMode button:not([aria-pressed=true]):hover{background:#f4e6d5;color:#612c21}
+#sheet[data-tm-layout=desktop] #modal.folioFind .field{display:block!important;margin:0;padding:0}
+#sheet[data-tm-layout=desktop] #modal.folioFind .finder{
+  min-height:40px;padding-inline:10px;display:flex;align-items:center;gap:7px;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .finder svg{width:17px;height:17px;flex:none;color:#89523d}
+#sheet[data-tm-layout=desktop] #modal.folioFind #findInput{
+  border:0;background:transparent;box-shadow:none;margin:0;padding:4px 0;font-size:14px;min-width:0;width:100%;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind #findInput:focus{outline:none}
+#sheet[data-tm-layout=desktop] #modal.folioFind #findCount{
+  margin:8px 0 0;min-height:23px;color:#765c49;font:560 12px/1.5 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind #found{
+  padding:0 clamp(13px,2vw,23px) 5px;flex:1 1 auto;min-height:95px;max-height:min(390px,53vh);
+  overflow:auto;overscroll-behavior:contain;background:#fbf5eb;border-block:1px solid #d6c2a8;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindGroup{
+  margin:0;padding:6px 8px;background:#eee3d1;border-block-end:1px solid #dcccba;
+  color:#714a36;font:700 13px/1.55 var(--ed-serif);letter-spacing:.06em;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldResult{
+  display:flex;align-items:stretch;gap:3px;border-bottom:1px solid #e7dac8;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .finderRow{
+  display:flex;align-items:center;gap:10px;color:#3b2b23;padding:6px 9px;min-height:40px;
+  min-width:0;background:transparent;border:0;box-shadow:none;border-radius:0;text-align:start;
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind #found > .finderRow{width:100%;justify-content:space-between;border-bottom:1px solid #e7dac8}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldResult .finderRow{flex:1 1 0}
+#sheet[data-tm-layout=desktop] #modal.folioFind .finderRow b{font:650 14px/1.5 var(--ed-sans);color:#3c2921;overflow-wrap:anywhere}
+#sheet[data-tm-layout=desktop] #modal.folioFind .finderRow small{font:500 11px/1.4 var(--ed-sans);color:#755b4a}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldResult .finderRow span:first-child{flex:0 0 32%;min-width:0}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldResult .finderRow small{display:block}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldValue{
+  flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#6d5240;
+  font:500 13px/1.5 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldValue small{display:inline!important}
+#sheet[data-tm-layout=desktop] #modal.folioFind .finderRow svg{width:14px;height:14px;flex:none;color:#94614a}
+#sheet[data-tm-layout=desktop] #modal.folioFind .finderRow:hover,
+#sheet[data-tm-layout=desktop] #modal.folioFind .finderRow:focus-visible{background:#eedeca;outline-offset:-2px}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldBrief{
+  align-self:center;display:inline-flex;align-items:center;gap:4px;flex:none;min-height:34px;padding-inline:6px;
+  margin:2px;color:#833e30;background:transparent;border:1px solid transparent;border-radius:2px;
+  font:600 12px/1.4 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldBrief:hover{background:#edddc8;border-color:#ceaf93}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldBrief svg{width:16px;height:16px}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindFoot{
+  flex:none;padding:7px clamp(13px,2vw,23px);color:#715548;font:520 11px/1.5 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindWelcome,
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindEmpty {padding:17px 8px 19px;color:#6f5241}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindWelcome p{margin:4px 0 11px;font-size:13px}
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFindWelcome>div{display:flex;gap:8px;flex-wrap:wrap}
+@media(forced-colors:active){
+  #sheet[data-tm-layout=desktop] #modal.folioFind .finder:focus-within{outline:2px solid Highlight}
+  #sheet[data-tm-layout=desktop] #modal.folioFind .folioFindMode button[aria-pressed=true]{outline:1px solid Highlight}
+}

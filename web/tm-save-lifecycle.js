@@ -2981,12 +2981,12 @@ window.addEventListener('beforeunload',function(event){
 
 // 7. 查漏：推演时奏议数量使用设置中的值
 var _origGenMem=generateMemorials;
-generateMemorials=function(){
+generateMemorials=function(keepRefereePetitions){
   // 同步界面上的值到P.conf
   var minEl=_$("memorial-min");var maxEl=_$("memorial-max");
   if(minEl)P.conf.memorialMin=+minEl.value;
   if(maxEl)P.conf.memorialMax=+maxEl.value;
-  _origGenMem();
+  _origGenMem(keepRefereePetitions);
 };
 
 // 8. 查漏：近N回合起居注完整内容打包

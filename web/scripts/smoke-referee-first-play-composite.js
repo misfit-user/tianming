@@ -898,6 +898,82 @@ async function heldMemorialDraft(){
  assert.equal(w.asks(),calls);assert.equal(w.online(),0);
  console.log('PASS actual held NPC petition keeps and restores only newly typed player draft; clearing it permits original next-day double-slot settlement without applying or sending it');
 }
+async function submittedMemorialAcrossTurn(){
+ const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,canvas=h('main');
+ c.load('tm-memorials.js');c.renderMemorials=noop;c.document.addEventListener=noop;
+ // Restore the ordinary boot order for the real generator and its production
+ // save-lifecycle wrapper without installing the rest of that module twice.
+ const code=fs.readFileSync(path.join(root,'tm-save-lifecycle.js'),'utf8');
+ const wrapper=parse(code,{ecmaVersion:'latest'}).body.filter(d=>
+  d.declarations?.some(x=>x.id.name==='_origGenMem')||d.expression?.left?.name==='generateMemorials');
+ assert.equal(wrapper.length,2);
+ vm.runInContext(wrapper.map(d=>code.slice(d.start,d.end)).join('\n'),c,{filename:'tm-save-lifecycle.js:original-memorial-refresh'});
+ const T=c.TM,L=T.NPC.ActionLedger,own=g.chars.find(ch=>ch.id===g.playerCharacterId),actor=g.chars.find(ch=>ch.id==='a');
+ const petition=(actionId,title,content,to=own.id)=>{
+  const r=c.NpcBehaviorRegistry.execute(actor,{actionId,actorId:actor.id,behaviorType:'petition',targetId:to,title,content});
+  assert.equal(r.outcome,'submitted',txt(r));
+  const ref=r.operationRefs.find(v=>v.kind==='memorial'),row=g.memorials.find(x=>x.id===ref.id);
+  assert(row&&row._actionId===r.actionId&&row.content===content);
+  assert.equal(r.targetId,to);
+  return row;
+ };
+ const ordinary=petition('fixture-ordinary-paper','普通刷新对照','同一原引擎的普通刷新对照。');
+ c.generateMemorials();
+ assert(!g.memorials.includes(ordinary),'normal generator invocation still uses the existing policy');
+ assert(L.state(g).receipts[JSON.stringify([ordinary._actionId,'execute'])],'a receipt alone must not recreate a missing original');
+ const first=petition('fixture-carry-paper-1','校勘旧籍','拟点校旧籍，缺册仍待查。');
+ const second=petition('fixture-carry-paper-2','库卷比照','两卷已经呈阅，不报核清。');
+ const approved=petition('fixture-carry-paper-3','别案文字','别项文书另议，无需同案。');
+ const foreign=petition('fixture-carry-paper-4','他人所收','给另位承办查收。','l');
+ const tampered=petition('fixture-carry-paper-5','不同正文','第一版已呈，事由照原。');
+ tampered.content='另一正文；旧凭据不能覆盖新稿。';
+ const reported=L.ingest({actorId:actor.id,behaviorType:'petition',targetId:own.id,
+  executionMode:'self_report',intent:'只在结果里说已经上折'},'fixture-npc-report-only');
+ assert.equal(reported.outcome,'noop');assert.equal(g.memorials.length,5);
+ const screen=w.createDocket({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>w.profileOf(game.perspective())});
+ const click=name=>{
+  const b=find(canvas,n=>n.tag.startsWith('button.slip')&&n.textContent===name)[0];assert(b);b.props.onclick();
+ };
+ await screen.open(second.id);click('留中');await screen.close();assert.equal(second.reply,'再议');
+ await screen.open(approved.id);click('准');await screen.close();assert.equal(approved.status,'approved');
+ const originals=plain([first,second]),receipts=originals.map(x=>plain(L.state(g).receipts[JSON.stringify([x._actionId,'execute'])]));
+ const check=(x)=>{
+  assert.equal(T.SimTime.now(x),30);
+  assert.deepEqual(plain(x.memorials),originals,'only the actual unresolved originals with the same recipient and original text survive');
+  assert.deepEqual(plain(originals.map(p=>x._npcActionState.receipts[JSON.stringify([p._actionId,'execute'])])),receipts);
+  assert.equal(x.letters.length,0);
+  assert.doesNotMatch(txt(x.shijiHistory),/校勘旧籍|库卷比照|拟点校旧籍|只在结果里说/);
+ };
+ const saved=async key=>(await db.api.load(key)).gameState.GM;
+ assert(openRehearsalTurn(game));await accept(s.at(-1));
+ assert.match(node(s.at(-1),'p').textContent,/写入预演存档/,w.errors.join('\n'));s.at(-1).close('ok');
+ check(g);for(const key of ['slot_0','autosave'])check(await saved(key));
+ assert.deepEqual(Array.from(game.select.docket(),p=>p.id),[first.id,second.id]);
+ // A real additional submission is part of the live original before the
+ // second turn. A failed save restores that world but may not publish it.
+ const next=petition('fixture-carry-paper-next','次期查报','次期原文仍待裁决。');
+ const before=plain(g.memorials),disk=[...w.worldBooks.backings.values()][0];
+ disk.options.holdWrites=true;
+ assert(openRehearsalTurn(game));const started=accept(s.at(-1));
+ const pending=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.finished&&!t.aborted);
+ (await until(pending,'original checkpoint before pending petitions')).complete();
+ const sealing=await until(pending,'original slots with retained pending petitions');
+ assert.deepEqual(plain(g.memorials),before);assert(g.memorials.includes(next));assert.equal(T.SimTime.now(g),60);
+ sealing.abort();await started;
+ assert(node(s.at(-1),'p',/本回合没有提交.*已还原/));
+ assert.deepEqual(plain(c.GM.memorials),before);assert.equal(T.SimTime.now(c.GM),30);
+ assert.deepEqual(advances,[2]);
+ for(const key of ['slot_0','autosave'])check(await saved(key));
+ const calls=w.asks(),book=w.openSaves({game,inGame:true,onLoaded:noop});
+ const original=await until(()=>node(book,'button.q-yapai',/^启封$/),'real archive of pending submitted memorials');
+ const loading=original.props.onclick();await accept(s.at(-1));await loading;
+ assert.equal(book.reason,'ok');check(c.GM);
+ await screen.open(second.id);
+ assert(find(canvas,n=>n.tag==='div.flow').some(n=>find(n,x=>x.tag==='p'&&x.textContent===second.content).length));
+ assert.equal(find(canvas,n=>n.tag==='textarea.ink')[0].value,'再议');await screen.close();
+ assert.equal(game.refereeTrial.request().ready,false);assert.equal(w.asks(),calls);assert.equal(w.online(),0);
+ console.log('PASS original delivered pending NPC petitions survive across a committed date, a failed double-slot write and deliberate archive read, without creating or resolving another paper');
+}
 async function npcMemorialOpening(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,advances,db}=w,s=views.sheets;
  c.load('tm-faction-npc-memorial.js');c.load('tm-hongyan-office.js');
@@ -1356,11 +1432,12 @@ async function openingMailAcrossDays(abortArrival=false){
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
 (async()=>{
+ if(process.argv.includes('--submitted-memorial-only'))return submittedMemorialAcrossTurn();
  if(process.argv.includes('--held-memorial-draft-only'))return heldMemorialDraft();
  if(process.argv.includes('--natural-memorial-only'))return npcMemorialOpening();
  if(process.argv.includes('--npc-memorial-only'))return npcMemorialDelivery();
  if(process.argv.includes('--fractional-order-only'))return fractionalFaceOrder();
- await fractionalFaceOrder();await resumeWelcome();await heldMemorialDraft();await npcMemorialOpening();await npcMemorialDelivery();
+ await fractionalFaceOrder();await resumeWelcome();await heldMemorialDraft();await submittedMemorialAcrossTurn();await npcMemorialOpening();await npcMemorialDelivery();
  await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);
  await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');

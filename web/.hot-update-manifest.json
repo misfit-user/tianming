@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "19bba024ffbb671f15dcc89baac0e54140062c1da67a20de3d7790e7dbba0e5f",
-      "size": 43665
+      "sha256": "d6dbedf4f3975dd191138ef0fa09a8040298a60e9f2f99c9ed8fc4208924eb0b",
+      "size": 43738
     },
     {
       "path": "tm-coastal-raid.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "d091855cc6b91e779a79ce806aa66a65939c31a93d7eaffe67c1381681884bd8",
+      "sha256": "5bf22bcf8f0039412d95147967e7c1a0eff45e849b97ee3be3112d6d82c53c8d",
       "size": 180100
     },
     {
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "f0545324f21fef091f3945b09bba6ba13cd1125e7e3ccfe0b04a4cd740bc97d8",
-      "size": 130048
+      "sha256": "f1db724d038c7b89dd7b1fa12ca7b2778767d5016a50d01ada6ba3bfab91f7b8",
+      "size": 130040
     },
     {
       "path": "ui/screens/docket.css",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "e2685adab59fc01923bda6d6d1356298f7e1ccf6a8f02653c409cdc9f8be8efa",
-      "size": 42519
+      "sha256": "9a9460582d9998cbef81ee9c4bb87280da7918249d6651c55840a43e5d84aa1e",
+      "size": 42997
     },
     {
       "path": "ui/screens/loading.js",

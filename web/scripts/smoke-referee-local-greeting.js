@@ -748,6 +748,40 @@ async function screen(){
   assert.deepEqual(names(),order,'hidden read flag cannot influence borrowed order');
   incoming._playerRead=false;
   assert.equal(L.contacts().find(x=>x.id===other.id).fresh,1,'ordinary real owner still sees the genuine badge');
+  // While the player keeps 来函 open, a new day can deliver a different
+  // person's real greeting. The existing paper must stay on the desk.
+  borrow=false;
+  ordinary._playerRead=true;
+  events.get('view:changed')();
+  const inboxTab=()=>nodes(root).find(n=>n.tag.startsWith('button.lt-tab')&&n.children.includes('来函'));
+  assert.equal(inboxTab().props['aria-selected'],'true');
+  assert(body()&&incoming._playerRead);
+  const newcomer=c.add('new-day-correspondent','次日来问者');
+  const daily=c.TM.NPC.DailyActivities;
+  const freshPlan=daily.submitNPC(newcomer,{actionId:'new-day-received',activityKind:'greeting',targetId:me.id});
+  assert.equal(freshPlan.outcome,'submitted');
+  const letterId=daily.get(freshPlan.planId).messages[0].id;
+  const freshRow=()=>nodes(root).find(n=>n.tag.startsWith('button.lt-li.new')&&nodes(n).some(x=>x.children.includes(newcomer.name)));
+  assert(!freshRow());
+  clock.setAutoPause({interaction:false},c.GM);
+  const arrived=await advance();
+  assert(arrived.ok&&arrived.newMailArrived&&!arrived.greetingReplyDelivered);
+  assert(!arrived.pauseReasons.some(x=>x.detail==='new-letter'),'can notify without pausing');
+  assert(L.letter(letterId)?.unread,'real letter delivered on the day tick');
+  assert(freshRow(),'newly delivered greeting appears on the open inbox without reopening or changing tabs');
+  assert(nodes(inboxTab()).some(n=>n.tag==='em.hot'&&n.children.includes('1')));
+  assert(body(),'the new item must not displace the open paper');
+  assert.equal(L.draft(other.name),'别替我改自由信稿');
+  freshRow().props.onclick();
+  assert(!L.letter(letterId)?.unread&&button(),'only the actual click displays the new local choices');
+  const previousChoice=button();
+  const following=await advance();
+  assert(following.ok&&!following.newMailArrived);
+  previousChoice.props.onclick();
+  assert.equal(daily.get(freshPlan.planId).messages.length,1,'yesterday’s choice is not reused');
+  button().props.onclick();
+  assert.equal(daily.get(freshPlan.planId).messages.filter(m=>m.kind==='response').length,1,
+    'today’s choice on the still-open paper works on the first click');
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }
@@ -828,7 +862,7 @@ async function resumeOnDay(releaseWhom, oldReadCount=0){
   let notice;
   c.TM.Clock.on('clock:day',ev=>notice=ev);
   const landed=await c.TM.Clock.stepDay(c.GM,{silent:true});
-  assert(landed.ok&&notice===landed&&notice.greetingReplyDelivered,'caller can refresh new mail only after native delivery');
+  assert(landed.ok&&notice===landed&&notice.newMailArrived&&notice.greetingReplyDelivered,'caller can refresh new mail only after native delivery');
   if(oldReadCount) assert(L.letter(D.get(independentPlanId).messages[0].id)?.unread,'the separate authentic mail arrived unread');
   assert.equal(landed.pauseReasons.find(x=>x.detail==='new-letter')?.localGreetingOnly,oldReadCount===0,
     'borrowed view can suppress just the owner’s new reply; simultaneous unrelated arrivals retain the old pause reason');
@@ -839,7 +873,7 @@ async function resumeOnDay(releaseWhom, oldReadCount=0){
   assert(paper?.unread,'native answer delivered to the original player, not automatically read');
   assert.equal(D.get(outside.planId).messages.length,1,'no unrelated NPC decisions woken by this first-play lane');
   const later=await c.TM.Clock.stepDay(c.GM,{silent:true});
-  assert(later.ok&&!later.greetingReplyDelivered);
+  assert(later.ok&&!later.newMailArrived&&!later.greetingReplyDelivered);
   assert(!later.pauseReasons.some(x=>x.detail==='new-letter'),'unchanged unread items cannot keep pausing the clock');
   assert.equal(p().messages.filter(x=>x.kind==='response').length,1);
   assert.equal(c.apiAttempts.length,0);

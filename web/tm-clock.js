@@ -844,6 +844,15 @@
         var dlHits = timelineResult.deadlines.filter(function (d) { return d && d.autoPause !== false; });
         if (dlHits.length > 0) pauseReasons.push({ kind: 'deadline', detail: dlHits });
       }
+      // Updating unread badges does not depend on automatic pauses.
+      // Reading an old paper during the day's awaits must not cancel
+      // the arrival of a different, independently identified letter.
+      var anyNewMail = false, localGreetingOnly = !!greetingReplyId;
+      for (var [id, count] of _unreadLetterCounts(G)) {
+        if (count <= (prevUnread.get(id) || 0)) continue;
+        anyNewMail = true;
+        if (id !== greetingReplyId || count !== 1) localGreetingOnly = false;
+      }
       if (ap.interaction) {
         var pendingMeet = !!(TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice());
         var importantArrivals = (timelineResult.arrivals || []).filter(function (a) { return a && a.autoPause; });
@@ -852,14 +861,6 @@
         } else if (importantArrivals.length > 0) {
           pauseReasons.push({ kind: 'interaction', detail: 'timeline-arrival', items: importantArrivals });
         } else {
-          // Reading an old paper during the day's awaits must not cancel
-          // the arrival of a different, independently identified letter.
-          var anyNewMail = false, localGreetingOnly = !!greetingReplyId;
-          for (var [id, count] of _unreadLetterCounts(G)) {
-            if (count <= (prevUnread.get(id) || 0)) continue;
-            anyNewMail = true;
-            if (id !== greetingReplyId || count !== 1) localGreetingOnly = false;
-          }
           if (anyNewMail) pauseReasons.push({ kind: 'interaction', detail: 'new-letter', localGreetingOnly: localGreetingOnly });
         }
       }
@@ -918,6 +919,7 @@
         marchMoved: marchMoved,
         newBlocked: newBlocked,
         greetingReplyDelivered: !!greetingReplyId,
+        newMailArrived: anyNewMail,
         monthlyRan: monthlyRan,
         monthlyResult: monthlyResult,
         autoInferTriggered: autoInferTriggered,

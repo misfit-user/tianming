@@ -886,7 +886,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     return date;
   }
   function refreshClockDay(ev) {
-    if (ev?.greetingReplyDelivered && !per.previewing) refresh(); // 原回书到了：书札签、信匣与舆图待办同时显新函。
+    if (ev?.newMailArrived && !per.previewing) refresh(); // 日拍实收新函：书札签、信匣与舆图待办一起更新。
     paintClockTime();
     if (!per.previewing && homeMap()) {
       const en = game.select.energy();

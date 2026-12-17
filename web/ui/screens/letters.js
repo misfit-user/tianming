@@ -783,10 +783,21 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     resetState();
     clearDrawnLetter();
   });
-  // With modal auto-pause off, daily settlement can change the list without
-  // advancing the turn. Replace its now-stale controls, not the paper or draft.
-  game.on('clock:day', () => {
-    if (opened && !closing && tab==='nearby' && !previewing()) renderLeft();
+  // The day can change while a paper stays open. Read-only projections
+  // only: render() would also mark a paper read and redraw the draft.
+  game.on('clock:day', (ev) => {
+    if (!opened || closing || previewing()) return;
+    crumbNote.textContent = game.select.date().text || '';
+    if (ev?.newMailArrived) roster = readableContacts();
+    // Both the nearby list and 待复通问 hold controls bound to one day.
+    if (tab==='nearby' || tab==='inbox' || ev?.newMailArrived) renderLeft();
+    if (ev?.newMailArrived || (!person && tab==='inbox')) renderRight();
+    if (mode!=='read') return;
+    const v = current && readableLetter(current);
+    if (v?.localGreetingLetter && !v.unread) {
+      renderMeta();
+      renderBar();
+    }
   });
   game.on('game:advanced', () => {
     if (cancelOpening(true)) { resetState(); clearDrawnLetter(); return; }

@@ -315,6 +315,67 @@
       TM.OfficeTenure?.isCurrentAppointment?.(g,{pos:row.pos})===true;
   }
   // 同一份当前任职证给本人处置及任命前读；旧实名 holderId 可供处置，任命新入口另要求稳定任职号。
+  // 只给本位朝局调真实有号官位。目录和查位不返任命权、档案原件或秘密代行关系。
+  function officeIndex(g,f){
+    const H=TM.OfficeHolderState,scopes=H.scopes(g).filter(s=>s.organizationId===f.id&&s.tree.length);
+    if(scopes.length!==1)return null;
+    const seen=new Set(),rows=new Map();let repeat=false;
+    function visible(x){
+      return fiscalPublic(x)&&[x.factionId,x.authorityFactionId,x.factionName,x.faction].every(tag=>
+        !tag||tag===f.id||tag===f.name);
+    }
+    function walk(nodes,parentsVisible){
+      for(const node of nodes){
+        if(!obj(node)||seen.has(node)){repeat=true;continue;}
+        seen.add(node);
+        const allowed=parentsVisible&&visible(node);
+        for(const pos of Array.isArray(node.positions)?node.positions:[]){
+          if(!obj(pos)||!line(pos.id,120))continue;
+          const same=rows.get(pos.id)||[];
+          same.push({node,pos,allowed:allowed&&visible(pos)});rows.set(pos.id,same);
+        }
+        for(const sub of [node.subs,node.children])if(Array.isArray(sub))walk(sub,allowed);
+      }
+    }
+    walk(scopes[0].tree,true);
+    return repeat?null:rows;
+  }
+  function officeEntry(g,f,id,rows){
+    const H=TM.OfficeHolderState,loc=rows.get(id),hit=loc?.[0];
+    if(loc?.length!==1||!hit?.allowed||!line(hit.node.name,60)||!line(hit.pos.name,60))return null;
+    const canonical=H.position(g,{organizationId:f.id,positionId:id});
+    if(canonical?.node!==hit.node||canonical.pos!==hit.pos)return null;
+    const view=readSeat(g,f,id);
+    if(!view||view.establishedCount!==1||view.position!==hit.pos.name||view.dept!==hit.node.name)return null;
+    const label=view.dept+'·'+view.position;
+    let status='仍待核，不作空缺';
+    if(view.status==='vacant'&&view.vacancyCount===1&&view.recordedCount===0)status='原册空缺';
+    else if(view.status==='vacant-by-rule')status='按制不除，不作可补实缺';
+    else if(view.status==='inactive')status='原任职已停用，不作当前实缺';
+    else if(view.status==='occupied'&&view.holders.length===1&&view.recordedCount===1){
+      const holder=view.holders[0],person=one(g.chars,c=>c.id===holder.characterId);
+      const witness=one(H.read(g,hit.pos).holders,h=>h.characterId===holder.characterId&&h.char===person);
+      if(person&&witness&&fiscalPublic(person)&&fiscalPublic(witness.row)&&line(holder.name,60)&&
+         line(holder.characterId)&&holder.name===person.name&&affiliated(person,f)&&
+         TM.OfficeTenure?.isCurrentAppointment?.(g,{pos:hit.pos,holder:witness.row})===true){
+        status=holder.name+'〔'+holder.characterId+'〕在任'+
+          (holder.canPerform===true?'，当前可履职':holder.canPerform===false?'，暂不能履职':'，履职状态未明');
+      }
+    }
+    return {id,label,status};
+  }
+  function officeDossier(g,id){
+    const f=fiscalReader(g),rows=f&&officeIndex(g,f);
+    return rows&&line(id,120)?officeEntry(g,f,id,rows):null;
+  }
+  function officeCatalogue(g,page){
+    const f=fiscalReader(g),rows=f&&officeIndex(g,f);
+    if(!rows||!Number.isSafeInteger(page)||page<1||page>9999)return null;
+    const refs=[...rows].filter(([,r])=>r.length===1&&r[0].allowed).map(([id])=>id).sort();
+    const step=8,start=(page-1)*step;
+    return {rows:refs.slice(start,start+step).map(id=>officeEntry(g,f,id,rows)).filter(Boolean).map(q=>({id:q.id,label:q.label})),
+      next:refs.length>start+step&&page<9999?page+1:null};
+  }
   function liveOfficeEvidence(g,a,f,auth){
     const id=auth?.pos?.id,h=auth?.holder;
     if(!line(id,512)||!affiliated(a,f)||!auth||auth.delegated||auth.organizationId!==f.id||auth.principalCharacterId!==a.id||
@@ -572,6 +633,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺')];
   }
-  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,fiscalDossier,fiscalCatalogue,
+  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,fiscalDossier,fiscalCatalogue,officeDossier,officeCatalogue,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

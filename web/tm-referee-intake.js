@@ -392,7 +392,7 @@
       const s=scope(intake,ctx);
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
     }
-    const hasFiscal=!!trialCtx&&!!R.Pending.fiscalReader(global.GM);
+    const hasLocalBooks=!!trialCtx&&!!R.Pending.fiscalReader(global.GM);
     const tools=[
       spec('inspectMatter','调卷：查本件材料；只展本件到期原决定的现值和编号。'+
         (trialCtx?'可核的公开弹章回案另给原公开录事，不是处置。':''),['matter'],(a,ctx)=>{
@@ -406,8 +406,10 @@
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
-        if(hasFiscal&&x.kind==='facet'&&x.keys.includes('facet:2'))
+        if(hasLocalBooks&&x.kind==='facet'&&x.keys.includes('facet:2'))
           notes.push('可用 readFiscalBook 查本方实辖地方实体公库原银账；查账不是拨付或结案。');
+        if(hasLocalBooks&&x.kind==='facet'&&x.keys.includes('facet:4'))
+          notes.push('可用 readOfficeBook 查本方有号单员位原官册，读到空缺也不是任命授权。');
         const review=s.reviewCases.get(a.matter);
         if(review){
           if(TM.Timeline.caseReviewView(s.g,review.id)?.signature!==review.signature)
@@ -439,7 +441,7 @@
         return {ok:true,text:rows.length?'已立限，留案待复核；原案未处置。':'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
-    if(hasFiscal)tools.push(spec('readFiscalBook','查财计面本方地方实体公库；query 填「目录」「目录/页码」或原库号。未明不等于零。',
+    if(hasLocalBooks)tools.push(spec('readFiscalBook','查财计面本方地方实体公库；query 填「目录」「目录/页码」或原库号。未明不等于零。',
       ['matter','query'],(a,ctx)=>{
         const s=active(a,ctx),item=s?.docket.active();
         if(!s||item?.id!==a.matter||item.kind!=='facet'||!item.keys.includes('facet:2')||!R.Pending.fiscalReader(s.g))
@@ -457,6 +459,21 @@
         return {ok:true,text:raw.label+'〔'+raw.id+'〕本期货币原账'+(raw.unit?'（单位：'+raw.unit+'）':'')+
           '：实存 '+n('stock')+'，可用 '+n('available')+'，额度 '+n('quota')+'，已用 '+n('used')+
           '，本期收入 '+n('thisTurnIn')+'，本期支出 '+n('thisTurnOut')+'。只查现值，不是支付回执。'};
+      }));
+    if(hasLocalBooks)tools.push(spec('readOfficeBook','查朝局面本方有号单员位原官册；query 填「目录」「目录/页码」或原官位号。',
+      ['matter','query'],(a,ctx)=>{
+        const s=active(a,ctx),item=s?.docket.active();
+        if(!s||item?.id!==a.matter||item.kind!=='facet'||!item.keys.includes('facet:4')||!R.Pending.fiscalReader(s.g))
+          return reject('请先调朝局面，只查本位该面原官册');
+        if(a.query==='目录'||a.query.startsWith('目录/')){
+          const n=a.query==='目录'?1:/^[1-9]\d{0,3}$/.test(a.query.slice(3))?Number(a.query.slice(3)):0;
+          if(!n)return reject('原官册目录页码须为正整数');
+          const cat=R.Pending.officeCatalogue(s.g,n);
+          return {ok:true,text:!cat?'原官册未明。':(cat.rows.length?cat.rows.map(x=>x.label+'〔'+x.id+'〕').join('\n'):
+            '本页没有可核官位，不等于没有在任者。')+(cat.next?'\n下一页：目录/'+cat.next:'')};
+        }
+        const row=R.Pending.officeDossier(s.g,a.query);
+        return {ok:true,text:row?row.label+'〔'+row.id+'〕：'+row.status+'。只读原册，不授任命权。':'此号原官册未明；不推为出缺。'};
       }));
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }

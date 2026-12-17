@@ -58,6 +58,41 @@ function rosterRole(p) {
   return 'civil';
 }
 
+// Only the current player's own recorded provincial posting. A seat on the
+// map and a character's whereabouts answer different questions.
+export function ownPostingPlaces(id) {
+  const g = G(), T = w.TM, state = T?.OfficeHolderState;
+  const seat = T?.Seat?.of(undefined, g);
+  const factionId = seat?.faction?.id;
+  if (!id || seat?.character.id !== id || !seat.isPlayer || seat.tier !== 'official' || !factionId) return [];
+  const ch = state?.identity(g, id).char;
+  const governance = T.CircuitGovernance;
+  if (!ch || !governance) return [];
+  const roots = Object.values(g.adminHierarchy || {}).filter((root) => root?.factionId === factionId);
+  if (roots.length !== 1) return [];
+  const held = state.activeAssignments(g, ch).filter((a) => !a.delegated && a.organizationId === factionId);
+  const registered = state.positions(g, { organizationId: factionId });
+  const regions = g.mapData?.regions || [];
+  const rows = [];
+  for (const area of roots[0].divisions || []) {
+    if (area?.level !== 'province' || !area.name || typeof area.governorOffice !== 'string' || area.governanceNote) continue;
+    const bind = governance.resolveGovernorPosition(g, area);
+    if (bind?.source !== 'governorOffice' || !held.some((a) => a.pos === bind.position)) continue;
+    const ref = area.governorOffice;
+    const matches = registered.filter((a) => ref === (ref.includes('/') ? a.node.name + '/' + a.pos.name : a.pos.id));
+    if (matches.length !== 1 || matches[0].pos !== bind.position) continue;
+    const cap = str(area.capitalChildId || (typeof area.capital === 'string' ? area.capital : ''));
+    const capitals = (area.children || area.divisions || []).filter((d) =>
+      d && (cap ? d.id === cap || d.mapRegionId === cap : d.capital === true));
+    if (capitals.length !== 1 || !capitals[0].id || !capitals[0].mapRegionId) continue;
+    const site = regions.filter((r) => r?.id === capitals[0].mapRegionId);
+    if (site.length !== 1 || site[0].adminBinding !== capitals[0].id ||
+        str(site[0].currentOwner || site[0].owner) !== factionId || !site[0].name) continue;
+    rows.push(['任辖', area.name], ['治所', site[0].name]);
+  }
+  return rows;
+}
+
 export function person(name) {
   const c = charOf(name);
   if (!c) throw new Error('此人不在名册');
@@ -97,7 +132,7 @@ export function person(name) {
   const consortHouse = p.spouseRank === 'empress' || p.faction === '后宫' || p.isPlayer;
   const children = (p.children || []).filter((x) => x && x !== '—');
   return {
-    name: p.name, zi: str(p.zi), isPlayer: !!p.isPlayer, alive: p.alive !== false, portrait: str(p.portrait) || (w.TM && w.TM.WorkshopAssets && w.TM.WorkshopAssets.portraitFor ? str(w.TM.WorkshopAssets.portraitFor(p.name)) : ''),
+    id: str(c.id), name: p.name, zi: str(p.zi), isPlayer: !!p.isPlayer, alive: p.alive !== false, portrait: str(p.portrait) || (w.TM && w.TM.WorkshopAssets && w.TM.WorkshopAssets.portraitFor ? str(w.TM.WorkshopAssets.portraitFor(p.name)) : ''),
     age: r0(p.age), gender: str(p.gender), office, rank: str(p.rank), faction: str(p.faction), party: str(p.party), partyRank: str(p.partyRank),
     honorary: Array.isArray(c.honoraryTitles) ? [...new Set(c.honoraryTitles.filter((t) => typeof t === 'string' && t.trim()))] : [],
     location: str(p.location), travelTo: p._travelTo ? str(p._travelTo.toLocation || p._travelTo) : '', banner: banner(p),
@@ -131,7 +166,7 @@ export function person(name) {
       id: str(a.id), turn: a.turn || 0, day: a.day || 0, date: str(a.date), title: str(a.title), summary: str(a.summary),
       entries: Array.isArray(a.entries) ? a.entries.map((e) => ({ title: str(e.title), text: str(e.text), source: str(e.source) })) : []
     })),
-    post: [['现职', p.officialTitle || p.title || '未仕'], ['品秩', p.rank || '未记'], ['出身', p.learning || '未记'], ['任所', [str(p.location) || '未记', p._travelTo ? str(p._travelTo.toLocation || p._travelTo) : ''].filter(Boolean).join(' → ')]],
+    post: [['现职', p.officialTitle || p.title || '未仕'], ['品秩', p.rank || '未记'], ['出身', p.learning || '未记'], ['所在与行程', [str(p.location) || '未记', p._travelTo ? str(p._travelTo.toLocation || p._travelTo) : ''].filter(Boolean).join(' → ')]],
     domains: Object.entries(domains), lifeExp,
     family: { tier: TIER[p.familyTier] || '', members: blood.length, fame: r0(p.mingwang), family: str(familyName(p.family)) },
     house: consortHouse && (p.spouse || children.length) ? { spouse: typeof p.spouse === 'string' ? p.spouse : '', spouseRank: SPOUSE[p.spouseRank] || '', children } : null,

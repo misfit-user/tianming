@@ -6661,8 +6661,8 @@
     },
     {
       "path": "ui/adapter/bio.js",
-      "sha256": "df04afcbcfb0f3eedb1cef0a5d95a444be29f1fa287e3e6b7278582d55364bae",
-      "size": 18338
+      "sha256": "d2c31188429b29acae6a29aaa8fa98cc4dcaae5b7debdc6b8d5935e9e183dd84",
+      "size": 20533
     },
     {
       "path": "ui/adapter/ceming.js",
@@ -7246,8 +7246,8 @@
     },
     {
       "path": "ui/screens/bio.js",
-      "sha256": "060001221edfcafc071a9ce5339cbaabf066d996b9832df366c41479ea30d65a",
-      "size": 31048
+      "sha256": "cf887f0b189d21ac45d3d6f9332d74ce4ab0136d0f2157ccf629085d32114642",
+      "size": 31337
     },
     {
       "path": "ui/screens/ceming.js",

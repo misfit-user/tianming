@@ -212,9 +212,12 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
           sec('血亲', '', p.blood.length ? h('div.lz-rows', p.blood.map((m) => h('p', h('span', m.relation), h('b', link(m.name, m.known, m.name + (m.dead ? ' †' : '')))))) : stub('暂无血亲记录。')))
       ];
     } else if (vol === 'career') {
+      const current = game.perspective?.();
+      const posting = current?.isPlayer && !current.previewing && p.id && current.id === p.id
+        ? B.ownPostingPlaces?.(p.id) || [] : [];
       body = [
         sec('纪传长卷', '履历·近事 编年', p.career.length ? h('ol.lz-ribbon', p.career.map((c) => h('li' + (c.key ? '.key' : ''), h('span', c.when), h('em', c.tag), h('b', c.title), c.desc ? h('p', c.desc) : null))) : stub('尚无履历近事。')),
-        sec('官制与任事', '', rows(p.post)),
+        sec('官制与任事', '', rows([...p.post, ...posting])),
         p.domains.length ? sec('人生历练', '按领域', h('div.lz-traits', p.domains.map(([d, n]) => h('span', `${d} ×${num(n)}`))), h('div.lz-life', p.lifeExp.map((e) => h('p', h('span', `〔${e.domain}〕`), e.desc)))) : null
       ];
     } else if (vol === 'family') {
@@ -350,5 +353,6 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', () => { if (opened && cur) { try { cur = B.person(cur.name); renderLeft(); if (vol !== 'sources') renderRight(); } catch (_e) { hide(); } } });
+  game.on('view:changed', () => { if (opened && vol === 'career') renderRight(); });
   return { show, hide, get opened() { return opened; } };
 }

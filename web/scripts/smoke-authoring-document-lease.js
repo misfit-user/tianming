@@ -7,8 +7,11 @@ const source = fs.readFileSync(path.join(__dirname, '../preview/scenario-editor-
 const nodes = acorn.parse(source, { ecmaVersion: 'latest' }).body[0].expression.callee.body.body;
 // Include the real save finalizer, cancellation and copy helpers used by both views.
 const names = ['finishProjectSave', 'checkScrollAction', 'pendingMatches', 'detachScenario',
+  'authoringToken', 'validAuthoringToken', 'freshAuthoringWork', 'tidyAuthoringWork', 'authoringWorkCopy',
+  'confirmAuthoringWork', 'restoreAuthoringWork', 'bumpAuthoringWork', 'getAuthoringSessionScope', 'installProjectSnapshot',
+  'hasAuthoringApplication', 'prepareReviewedScenarioCommit', 'sameCheckpoint',
   'copyScenarioNode', 'isObject', 'clone', 'stableString', 'uniqueId', 'beginEditorDocument', 'captureDocumentLease', 'isDocumentLeaseCurrent', 'recordHistory', 'pushHistoryLog', 'resetEditTimeline', 'commitScenarioEdit', 'applyImportedScenario', 'buildProjectSnapshot', 'saveProjectSnapshot', 'loadProjectSnapshot'];
-const extracted = nodes.filter(n => n.type === 'FunctionDeclaration' && names.includes(n.id.name) || n.type === 'VariableDeclaration' && n.declarations.some(d => ['editorDocument', 'scrollView', 'pendingScrollReceipt', 'draftWriteGeneration', 'draftWriteTimer'].includes(d.id.name)));
+const extracted = nodes.filter(n => n.type === 'FunctionDeclaration' && names.includes(n.id.name) || n.type === 'VariableDeclaration' && n.declarations.some(d => ['editorDocument', 'activeAuthoringWork', 'openingAuthoringVolume', 'DRAFT_DB_ID', 'draftAtlasMemo', 'scrollView', 'pendingScrollReceipt', 'draftWriteGeneration', 'draftWriteTimer'].includes(d.id.name)));
 assert.equal(extracted.filter(n => n.type === 'FunctionDeclaration').length, names.length, 'actual host functions are present');
 function fixture() {
   const bodies = new Map(), pending = {}, cancelledTimers=[], c = { console, Math, Date, JSON, Promise, Object,
@@ -20,6 +23,7 @@ function fixture() {
     healScalarCorruptedMilitary: () => '', firstAgentEditableField: keys => keys[0], isAgentEditableFieldKey: () => true,
     findModule: () => ({ id: 'opening', topLevelKeys: ['name'] }), moduleHomeForField: () => 'opening' };
   for (const k of ['absorbOrphanScenarioKeys', 'ensureModulesPopulated', 'writeStoredDraft', 'writeProjectLibrary', 'renderWorkspaceMeta', 'renderEditHistory', 'renderReleaseNotes', 'renderProjectLibrary', 'renderDiffInspector', 'renderAll', 'setStatus', 'markAgentTouched']) c[k] = () => {};
+  c.window = c.global = c;
   vm.createContext(c); vm.runInContext(extracted.map(n => source.slice(n.start, n.end)).join('\n'), c, { filename: 'actual-host-excerpts.js' });
   c.resetEditTimeline(); return { c, bodies, pending, cancelledTimers };
 }
@@ -81,6 +85,51 @@ async function test(name, fn) { try { await fn(); pass++; console.log('PASS ' + 
     await assert.rejects(c.saveProjectSnapshot('A', cancelled), e => e.code === 'project-cancelled');
     await assert.rejects(c.loadProjectSnapshot('late', cancelled), e => e.code === 'project-cancelled');
     assert.equal(bodies.size, 1); assert.equal(JSON.stringify(c.state), before); assert(c.isDocumentLeaseCurrent(lease));
+  });
+  await test('unapplied review has no receipt; acceptance survives save/reload but never migrates to a copy', async () => {
+    const { c } = fixture(), agent = require('../editor-authoring-agent.js');
+    c.TM = { AuthoringAgent: agent };
+    c.scrollView = { canPatch: key => key === 'characters' };
+    const live = c.state.scenario;
+    live.characters = [{ name:'甲', faction:'旧称' }];
+    live.factions = [{ name:'宋', leader:'旧名' }];
+    c.resetEditTimeline();
+    const before = c.getAuthoringSessionScope();
+    const patch = [
+      {type:'changed', path:'characters.0.faction', before:'旧称', after:'宋'},
+      {type:'changed', path:'factions.0.leader', before:'旧名', after:'甲'}
+    ];
+    const work = { workKey:before.key, applicationId:'review-acceptance-001' };
+    const proposed = agent.applySelectedDiffs(live, null, patch, null, {
+      restoreWorkshopBrief:{ mode:'orchestrate', roots:['characters','factions'] }
+    });
+    assert.equal(agent.getReviewedApplyRoots(proposed, live), null);
+    assert.equal(c.hasAuthoringApplication(work.applicationId), false);
+    assert.equal(c.state.undoStack.length, 0);
+    const picked = agent.applySelectedDiffs(live, proposed, patch, d => d.path === patch[0].path, {reviewedReferences:true});
+    const receipt = c.commitScenarioEdit(picked, '只收人物', c.captureDocumentLease(), null, work);
+    // The stubbed draft writer is intentionally not durable; only a successful project save confirms the receipt.
+    assert.equal(await receipt.durable, false);
+    assert.equal(c.state.scenario.characters[0].faction, '宋');
+    assert.equal(c.state.scenario.factions[0].leader, '旧名');
+    assert.equal(c.state.undoStack.length, 1);
+    assert.deepEqual(Array.from(c.state.undoStack[0].changedRoot.roots), ['characters']);
+    assert.notEqual(c.getAuthoringSessionScope().revision, before.revision);
+    const saved = await c.saveProjectSnapshot('同名');
+    assert(c.hasAuthoringApplication(work.applicationId));
+    assert.equal(c.getAuthoringSessionScope().key, before.key);
+    const second = await c.saveProjectSnapshot('同名', {newCopy:true});
+    assert.notEqual(second.id, saved.id);
+    assert.notEqual(c.getAuthoringSessionScope().key, before.key);
+    assert.equal(c.hasAuthoringApplication(work.applicationId), false);
+    assert.throws(() => c.commitScenarioEdit(proposed, '旧卷重放', c.captureDocumentLease(), null, work), /回执与当前案卷不符/);
+    await c.loadProjectSnapshot(saved.id);
+    assert.equal(c.getAuthoringSessionScope().key, before.key);
+    assert(c.hasAuthoringApplication(work.applicationId));
+    assert.throws(() => c.commitScenarioEdit(proposed, '同卷重放', c.captureDocumentLease(), null, work),
+      e => e.code === 'authoring-application-duplicate');
+    assert.equal(c.state.scenario.factions[0].leader, '旧名');
+    assert.equal(c.state.undoStack.length, 0);
   });
   console.log(JSON.stringify({ pass, fail, skip: 0, waived: 0 })); process.exitCode = fail ? 1 : 0;
 })();

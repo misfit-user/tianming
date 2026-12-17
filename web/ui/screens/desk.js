@@ -988,7 +988,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (fresh) plaques.shu.append(h('span.q-qian', num(fresh)));
     countTag('letterbox', fresh);
     // 时政：托盘上的花笺换成此刻待决的几件；牙牌记待决之数
-    const open = per.previewing ? [] : s.issueList().filter((i) => i.group === 'open');
+    const open = per.previewing ? [] : s.issueList({includeRehearsalHistory: true}).filter((i) => i.group === 'open');
     const custody = per.previewing ? 0 : game.custody?.count() || 0;
     countTag('tray', open.length + custody);
     const notes = open.slice(0, 3).map(noteOf);

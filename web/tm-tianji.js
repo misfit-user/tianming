@@ -40,6 +40,8 @@
     var cur = GM.turn || 1;
     GM._tianji.forEach(function (t) {
       if (t.status !== 'pending') return;
+      // 隔离卷的原议已到案头，不等于南幸或其他史实后果已经发生。
+      if (trig[t.id]?.rehearsalChoice?.version === 1) return;
       if (trig[t.id]) {
         t.status = 'happened';
         if (GM._gaiming.happened.indexOf(t.id) < 0) GM._gaiming.happened.push(t.id);
@@ -55,13 +57,16 @@
   function _sync(GM) {
     if (!Array.isArray(GM._tianji)) return;
     if (!Array.isArray(GM.currentIssues)) GM.currentIssues = [];
-    var pend = GM._tianji.filter(function (t) { return t.status === 'pending'; });
+    var trig = GM.triggeredHistoryEvents || {};
+    var offered = GM._tianji.filter(function (t) { return trig[t.id]?.rehearsalChoice?.version === 1; });
+    var pend = GM._tianji.filter(function (t) { return t.status === 'pending' && offered.indexOf(t) < 0; });
     var av = (GM._gaiming && GM._gaiming.averted) || [];
     var hp = (GM._gaiming && GM._gaiming.happened) || [];
     function nm(id) { var t = GM._tianji.find(function (x) { return x.id === id; }); return t ? t.name : id; }
     var lines = pend.slice(0, 10).map(function (t) { return '· 约第 ' + t.turn + ' 回合 — ' + t.name; });
     var desc = '你身负后世记忆，正史走向了然于胸——然史册可改，命数在人。\n\n【正史将至】\n'
       + (lines.length ? lines.join('\n') : '(暂无可预见之未来史事)')
+      + (offered.length ? '\n\n【原议临案】去就选项与实账以原议为准：' + offered.map(t => t.name).join('、') : '')
       + (av.length ? '\n\n【已改命 · ' + av.length + '】正史未得重演：' + av.map(nm).join('、') : '')
       + (hp.length ? '\n\n【已重演 · ' + hp.length + '】终未能改：' + hp.map(nm).join('、') : '');
     var issue = {

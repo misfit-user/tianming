@@ -123,7 +123,7 @@ function checkHistoryEvents() {
       // 显示事件选择界面（v0.2·事件并入御案时政:开关开 → 收编进 currentIssues·关 → 原独立事件框·零回归）
       if (typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn() && typeof _pushHistoryEventToIssues === 'function') {
         _pushHistoryEventToIssues(event);
-      } else {
+      } else if (typeof TM === 'undefined' || !_tmOfferRehearsalHistoryChoice(event, GM.triggeredHistoryEvents[event.id])) {
         showHistoryEventModal(event);
       }
     }
@@ -326,6 +326,108 @@ function _pushHistoryEventToIssues(event) {
 }
 if (typeof window !== 'undefined') { window._pushHistoryEventToIssues = _pushHistoryEventToIssues; }
 
+// 仅接绍宋这份原议。标记是案头呈达，不是点击，也不是模型判词。
+var _tmRehearsalHistoryId = 'rh_che_jia_nanxing';
+function _tmRehearsalHistorySource(g) {
+  if (!g || g.sid !== 'sc-jianyan1-1127-shaosong' || !Array.isArray(g.rigidHistoryEvents) ||
+      TM.NativeWorld?.enabled(g)) return null;
+  var rows = g.rigidHistoryEvents.filter(e => e?.id === _tmRehearsalHistoryId);
+  var e = rows[0];
+  if (rows.length !== 1 || (e.sid && e.sid !== g.sid) || e.triggerTurn !== 3 ||
+      e.historical !== true || e.runtimePolicy || e.deathTarget || e.deathTargetId ||
+      e.name !== '车驾南幸·去就之议' || typeof e.narrative !== 'string' ||
+      !Array.isArray(e.branches) || e.branches.length !== 3) return null;
+  var source = [e.name, e.narrative], names = ['从汪黄·南幸扬州', '纳宗泽议·还都汴梁', '折中·幸襄邓荆湖'];
+  var impacts = [
+    {'主战派士气':-8,'金军威胁等级':-3,'民心':-5},
+    {'主战派士气':15,'金军威胁等级':8,'民心':8},
+    {'主战派士气':5,'金军威胁等级':2}
+  ];
+  for (var i = 0; i < names.length; i++) {
+    var b = e.branches[i], delta = impacts[i], keys = Object.keys(delta);
+    if (b?.name !== names[i] || typeof b.description !== 'string' || b.effect || b.runtimeActions ||
+        !b.impact || Object.keys(b.impact).length !== keys.length ||
+        keys.some(k => b.impact[k] !== delta[k])) return null;
+    source.push([b.name, b.description, keys.map(k => [k, delta[k]])]);
+  }
+  return {event:e, source:JSON.stringify(source)};
+}
+function _tmOfferRehearsalHistoryChoice(event, mark) {
+  if (event.id !== _tmRehearsalHistoryId || typeof TM === 'undefined' ||
+      !TM.Referee?.Rehearsal?.ownsView(GM, P) || GM.turn !== event.triggerTurn) return false;
+  var original = _tmRehearsalHistorySource(GM), seat = TM.Referee.Pending?.playerSeat(GM);
+  if (original?.event !== event || !seat?.ruler || seat.a.id !== 'char_jianyan1_01' ||
+      !GM._campaignId || !GM._timelineId) return false;
+  // 随触发回合的原事务进两槽；不在存盘前开窗，不从旧戳补写。
+  mark.rehearsalChoice = {version:1, campaign:GM._campaignId, timeline:GM._timelineId,
+    actor:seat.a.id, side:seat.f.id, source:original.source};
+  return true;
+}
+function _tmReadRehearsalHistoryChoice() {
+  if (typeof TM === 'undefined' || !TM.RefereeRehearsalStorage?.local() || !GM?.running ||
+      GM.busy || GM._endTurnBusy || GM._endTurnCommitPending) return null;
+  var mark = GM.triggeredHistoryEvents?.[_tmRehearsalHistoryId], witness = mark?.rehearsalChoice;
+  if (mark?.turn !== 3 || mark.resolved || !witness || witness.version !== 1 || GM.turn < mark.turn) return null;
+  var original = _tmRehearsalHistorySource(GM), seat = TM.Referee?.Pending?.playerSeat(GM);
+  var active = TM.Referee?.Rehearsal?.ownsView(GM, P) === true;
+  if (!original || !seat?.ruler || seat.a.id !== 'char_jianyan1_01' || seat.a.id !== witness.actor ||
+      seat.f.id !== witness.side || witness.campaign !== GM._campaignId || witness.source !== original.source ||
+      (active ? witness.timeline !== GM._timelineId
+        : witness.timeline !== GM._timelineId && witness.timeline !== GM._parentTimelineId)) return null;
+  var decided = witness.decision, branch = original.event.branches[decided?.index];
+  if (decided && (!branch || branch.name !== decided.choice || !Number.isSafeInteger(decided.turn) ||
+      decided.turn < mark.turn || decided.turn > GM.turn || !Array.isArray(decided.effects) ||
+      decided.effects.length !== Object.keys(branch.impact).length ||
+      Object.keys(branch.impact).some((k, i) => {
+        var r = decided.effects[i];
+        return r?.key !== k || !Number.isFinite(r.before) ||
+          r.after !== _tmHistoryImpactValue(r.before, branch.impact[k]);
+      }))) return null;
+  return {original, mark, witness, active, decided};
+}
+function readRehearsalHistoryChoice() {
+  var live = _tmReadRehearsalHistoryChoice();
+  if (!live) return null;
+  var e = live.original.event, d = live.decided;
+  return {id:'hist_' + e.id, title:e.name, description:e.narrative, raisedTurn:live.mark.turn,
+    ref:live.witness.timeline, canChoose:live.active && !d,
+    options:e.branches.map((b, index) => ({index, text:b.name, desc:b.description})),
+    decision:d ? {turn:d.turn, choice:d.choice,
+      effects:d.effects.map(r => [r.key, r.before + ' → ' + r.after])} : null};
+}
+function _tmHistoryImpactValue(before, delta) {
+  return Math.max(0, Math.min(100, before + delta));
+}
+function applyRehearsalHistoryChoice(ref, index) {
+  var live = _tmReadRehearsalHistoryChoice();
+  if (!live?.active || ref !== live.witness.timeline || !Number.isInteger(index))
+    return {ok:false, code:'原议已不在本局可决范围'};
+  if (live.decided) return {ok:false, code:'原议已经选定'};
+  var e = live.original.event, branch = e.branches[index];
+  if (!branch || !Array.isArray(GM.biannianItems) || !Object.isExtensible(GM.biannianItems) ||
+      !Object.isExtensible(live.witness)) return {ok:false, code:'未能核实这份原议'};
+  // 沿用原分支的数值边界，先把全部原落点查齐，再一次写完。
+  // 这份旧案只有变量影响，没有地图迁都、部队移动或动态执行器。
+  var writes = [], effects = [];
+  var vars = {'主战派士气':'var_party_morale_zhanghan', '金军威胁等级':'var_jin_threat_level', '民心':'var_morale'};
+  for (var k of Object.keys(branch.impact)) {
+    var v = GM.vars?.[k], delta = branch.impact[k];
+    if (v?.id !== vars[k] || !Object.getOwnPropertyDescriptor(v, 'value')?.writable ||
+        !Number.isFinite(v.value) || typeof GM[k] === 'number')
+      return {ok:false, code:'本期原议尚无完整账据'};
+    var before = v.value, after = _tmHistoryImpactValue(before, delta);
+    writes.push([v, after]);
+    effects.push({key:k, before, after});
+  }
+  var entry = {turn:GM.turn, year:getCurrentYear(), month:getCurrentMonth(),
+    title:e.name + '：' + branch.name, content:effects.map(r => r.key + ' ' + r.before + ' → ' + r.after).join('；'),
+    type:'history_event', ref:e.id};
+  writes.forEach(([target, value]) => { target.value = value; });
+  live.witness.decision = {index:index, choice:branch.name, turn:entry.turn, effects:effects};
+  GM.biannianItems.push(entry); // arch-ok: 史事模块原编年写口，仅记这份原议的本人选择与已核数值。
+  return {ok:true};
+}
+
 /**
  * 显示历史事件选择模态框
  */
@@ -392,6 +494,8 @@ function applyEventBranch(eventId, branchIdx) {
 
   var record = GM.triggeredHistoryEvents && GM.triggeredHistoryEvents[eventId];
   if (record && record.resolved === 'pre-start') return { ok: false, code: 'history-before-start' };
+  if (eventId === _tmRehearsalHistoryId && record?.rehearsalChoice)
+    return {ok:false, code:'rehearsal-history-choice-use-docket'};
   var branch = event.branches[branchIdx];
   var nativeEvent=typeof TM!=='undefined'&&TM.NativeWorld&&TM.NativeWorld.enabled(GM),eventRecord=nativeEvent&&GM.triggeredHistoryEvents&&GM.triggeredHistoryEvents[eventId],claim=null;
   if(nativeEvent){
@@ -419,12 +523,12 @@ function applyEventBranch(eventId, branchIdx) {
 
       // 尝试应用到变量
       if (GM.vars[key]) {
-        GM.vars[key].value = Math.max(0, Math.min(100, (GM.vars[key].value || 0) + val));
+        GM.vars[key].value = _tmHistoryImpactValue(GM.vars[key].value || 0, val);
       }
 
       // 尝试应用到 GM 直接属性
       if (GM[key] !== undefined && typeof GM[key] === 'number') {
-        GM[key] = Math.max(0, Math.min(100, GM[key] + val));
+        GM[key] = _tmHistoryImpactValue(GM[key], val);
       }
     });
   }

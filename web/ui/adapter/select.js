@@ -612,12 +612,12 @@ export function rumors(lookback = 3, { outer = false, self = '' } = {}) {
 
 // 时政（御案时政／案头要事）全账：待决、省览（信息卡，无须拍板）、已决。与老面板 openShizhengTasks 同口径
 const SEVERITY = { urgent: '紧急', high: '重要', warn: '警戒', info: '平常' };
-export function issueList() {
+export function issueList({ includeRehearsalHistory = false } = {}) {
   const g = G();
   const ts = fn('getTSText');
   const norm = fn('_tmNormIssueChoices');
   const when = (turn, date) => date || (ts ? String(ts(turn || 1)) : `第${turn || 1}回合`);
-  return (g.currentIssues || []).filter(Boolean).map((i) => {
+  const rows = (g.currentIssues || []).filter(Boolean).map((i) => {
     if (norm && Array.isArray(i.choices)) { try { norm(i); } catch (_e) { /* 归一失败照原样显示 */ } }
     const resolved = i.status === 'resolved';
     return {
@@ -632,6 +632,17 @@ export function issueList() {
       legacyRelief: !!(i.relief && i.relief.version === 1)
     };
   });
+  const source = includeRehearsalHistory ? fn('readRehearsalHistoryChoice')?.() : null;
+  if (source && !rows.some(r => r.id === source.id)) rows.push({
+    id: source.id, title: source.title, description: source.description, category: '史实',
+    chars: [], factions: [], consequences: source.decision?.effects || [],
+    group: source.decision ? 'done' : 'open', raisedTurn: source.raisedTurn, raised: when(source.raisedTurn),
+    resolvedOn: source.decision ? when(source.decision.turn) : '',
+    chosen: source.decision?.choice || '', choices: source.canChoose ? source.options : [],
+    originalChoices: !source.canChoose && !source.decision ? source.options : [],
+    rehearsalHistory: true, sourceRef: source.ref
+  });
+  return rows;
 }
 
 // 人物（在世），供图志与小立轴

@@ -50,11 +50,11 @@ function ports(){
 let bundled;
 async function ui(c,views){
  const {outputFiles}=await (bundled||=esbuild.build({
-  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { createDocket } from './ui/screens/docket.js'; export { createLetters } from './ui/screens/letters.js'; export { showWelcome } from './ui/screens/welcome.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
+  stdin:{contents:"export { game } from './ui/adapter/game.js'; export { openRehearsalTurn } from './ui/screens/referee-rehearsal.js'; export { openSaves } from './ui/screens/saves.js'; export { createAudience } from './ui/screens/audience.js'; export { createTitle } from './ui/screens/title.js'; export { createEdict } from './ui/screens/edict.js'; export { createDocket } from './ui/screens/docket.js'; export { createIssues } from './ui/screens/issues.js'; export { createLetters } from './ui/screens/letters.js'; export { showWelcome } from './ui/screens/welcome.js'; export { profileOf } from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',
   plugins:[{name:'no-screen-paint',setup(b){
    b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>
-    /\/(?:referee-rehearsal|saves|audience|title|edict|letters|docket|welcome)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+    /\/(?:referee-rehearsal|saves|audience|title|edict|letters|docket|issues|welcome)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=uiPorts;':a.path.includes('/loading.')?
     'export const {cover}=uiPorts;':'export const {juan,qianzi,zhou,loadFonts,closeScrolls,yapai,faceDot}=uiPorts;'}));
@@ -631,80 +631,163 @@ async function startOfficial({welcome=false,chapter=catalogue}={}){
  assert.equal(w.asks(),0);assert.equal(w.factories(),0,'entering and reading does not perform the turn');
  return {...w,advances,menu:go,menuRoot:root,entered,collect};
 }
-async function songHistoryStage(){
- // Take only the opening and one original event into the small world. In
- // particular no 47 MB map or complete official constructor is started.
+async function songHistoryStage(abort=false){
+ // Only the exact official opening, three original options and their original
+ // variable definitions in a small world; no full map or scenario constructor.
  const chapter=(()=>{
   const sc=JSON.parse(fs.readFileSync(path.resolve(root,'../scenarios/绍宋·建炎元年八月（官方）.json'),'utf8').replace(/^\uFEFF/,''));
   const event=sc.rigidHistoryEvents.filter(x=>x.id==='rh_che_jia_nanxing');
   assert.equal(event.length,1);assert.equal(event[0].triggerTurn,3);assert.equal(event[0].branches.length,3);
   const characters=sc.characters.filter(x=>x.name===sc.playerInfo.factionLeader);
   assert.equal(characters.length,1);
+  const keys=new Set(event[0].branches.flatMap(b=>Object.keys(b.impact)));
+  const variables=[...sc.variables.base,...sc.variables.other].filter(x=>keys.has(x.name));
+  assert.equal(variables.length,keys.size);
   const {id,name,era,role,opening,playerInfo,startYear,startMonth}=sc;
-  return {id,name,era,role,opening,playerInfo,startYear,startMonth,characters,event:event[0]};
+  return {id,name,era,role,opening,playerInfo,startYear,startMonth,characters,variables,event:event[0],tianjiEnabled:sc.tianjiEnabled};
  })();
  const w=await startOfficial({chapter}),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets,ev=chapter.event;
  assert.equal(game.perspective().id,chapter.characters[0].id);
  assert.equal(c.P.time.year,1127);assert.equal(c.P.time.startMonth,8);
- c.load('tm-history-events.js');g.rigidHistoryEvents=[plain(ev)];
- const panels=[],closeCalls=[];
- c._tmModalLayers=[];
- c.document.body ||= {};c.document.body.appendChild=noop;
- c._tmPresentModal=n=>{panels.push(n);c._tmModalLayers.push({node:n});};
- c._tmCloseModalLayer=n=>{if(!n)return;n.isConnected=false;closeCalls.push(n);};
- const make=c.document.createElement.bind(c.document);
- c.document.createElement=tag=>{
-  const n=make(tag),q=n.querySelector?.bind(n),save={};
-  n.querySelector=selector=>selector==='#gm-save-btn'?save:q?.(selector);
-  return n;
- };
- const modalSource=fs.readFileSync(path.join(root,'tm-ui-foundation.js'),'utf8');
- const functions=parse(modalSource,{ecmaVersion:'latest'}).body.filter(x=>
-  ['openGenericModal','closeGenericModal'].includes(x.id?.name));
- assert.equal(functions.length,2);
- vm.runInContext(functions.map(d=>modalSource.slice(d.start,d.end)).join('\n'),c,{filename:'tm-ui-foundation.js:original-history-modal'});
- // The dense systems tick is the fixture port. Attach its established
- // historical-event check at the end, not a synthetic arrival flag or modal.
+ c.load('tm-history-events.js');c.load('tm-tianji.js');g.rigidHistoryEvents=[plain(ev)];g.biannianItems=[];
+ g._tianjiEnabled=chapter.tianjiEnabled;assert.equal(g._tianjiEnabled,true);c.TMTianji.build(g);
+ c.P.variables=plain(chapter.variables);
+ assert.equal(c._tmStartLoadVars(chapter.id,chapter),chapter.variables.length);
+ let popups=0,oldChoices=0;
+ c.openGenericModal=()=>{popups++;};
+ c._chooseIssueOption=()=>{oldChoices++;assert.fail('the ordinary issue selector must not execute the original branch');};
  const systems=c._endTurn_updateSystems;
- c._endTurn_updateSystems=async(...args)=>{const ret=await systems(...args);c.checkHistoryEvents();return ret;};
- let effects=0;
- c.applyEventBranch=()=>{effects++;assert.fail('stage evidence is not a choice');};
- const noIssue=()=>!game.select.issueList().some(x=>x.id==='hist_'+ev.id);
+ c._endTurn_updateSystems=async(...args)=>{const ret=await systems(...args);c.checkHistoryEvents();c.TMTianji.update(g);return ret;};
+ const current=()=>game.select.issueList({includeRehearsalHistory:true}).find(x=>x.id==='hist_'+ev.id);
+ const chosenRows=x=>x.biannianItems.filter(y=>y.ref===ev.id);
+ const values=x=>Object.fromEntries(chapter.variables.map(v=>[v.name,x.vars[v.name].value]));
+ const start=values(g),issues=w.createIssues({game,profile:()=>w.profileOf(game.perspective())});
  const turn=async day=>{
   assert(openRehearsalTurn(game));await accept(s.at(-1));
   assert.match(node(s.at(-1),'p').textContent,/写入预演存档/,w.errors.join('\n'));s.at(-1).close('ok');
   assert.equal(c.TM.SimTime.now(g),day);
  };
- await turn(30);
- assert.equal(panels.length,0);assert(!g.triggeredHistoryEvents?.[ev.id]);
- await turn(60);
- assert.equal(panels.length,1);assert.equal(panels[0].id,'gm-overlay');
- assert.equal(panels[0].innerHTML.split("applyEventBranch('"+ev.id+"'").length-1,3);
- assert(ev.branches.every(x=>panels[0].innerHTML.includes(x.name)));assert(noIssue());
- const original=plain(g.triggeredHistoryEvents[ev.id]);assert.equal(original.turn,3);assert(!original.branchApplied&&!original.decision);
- const check=async day=>{
+ const book=async state=>{
+  const shelf=issues.open();
+  const card=find(shelf.opts.content,n=>n.tag==='button.iss-card.'+state&&find(n,x=>x.tag==='b'&&x.textContent===ev.name).length)[0];
+  assert(card,'original 政 has the projected original choice');card.props.onclick();
+  return {shelf,detail:s.at(-1)};
+ };
+ const openArchive=async name=>{
+  const shelf=w.openSaves({game,inGame:true,onLoaded:noop});
+  const pick=await until(()=>find(shelf.opts.content,x=>x.tag.startsWith('div.sv-card')&&find(x,y=>y.tag==='h4'&&y.textContent===name).length)
+   .flatMap(x=>find(x,y=>y.tag==='button.q-yapai'&&y.textContent==='启封'))[0],'original archive card for '+name);
+  const loading=pick.props.onclick();await accept(s.at(-1));await loading;
+  assert.equal(shelf.reason,'ok',[...w.errors,...w.notices].join('\n'));assert.notEqual(c.GM,g);
+ };
+ async function slots(day,expected,selected){
   for(const key of ['slot_0','autosave']){
    const x=(await db.api.load(key)).gameState.GM;
-   assert.equal(c.TM.SimTime.now(x),day);
-   assert.deepEqual(plain(x.triggeredHistoryEvents[ev.id]),original);
-   assert(!x.currentIssues?.some(y=>y.id==='hist_'+ev.id));
-   assert.doesNotMatch(txt(x.shijiHistory),/从汪黄·南幸扬州|纳宗泽议·还都汴梁/);
+   assert.equal(c.TM.SimTime.now(x),day);assert.deepEqual(plain(x.triggeredHistoryEvents[ev.id]),expected);
+   assert(!x.currentIssues?.some(y=>y.id==='hist_'+ev.id),'never inject into the legacy AI adjudication lane');
+   assert.equal(chosenRows(x).length,selected?1:0);
+   assert(!x._gaiming.happened.includes(ev.id) && !x._gaiming.averted.includes(ev.id));
+   const omen=x.currentIssues.find(y=>y.id==='iss_tianji');
+   assert.match(omen.description,/原议临案/);assert.doesNotMatch(omen.description,/已重演|已改命/);
+   assert.doesNotMatch(txt(x.shijiHistory),/南幸扬州|还都汴梁|幸襄邓荆湖/);
   }
- };
- await check(60);
- c.closeGenericModal();assert.deepEqual(closeCalls,[panels[0]]);
+ }
+ await turn(30);assert(!current());assert(!g.triggeredHistoryEvents?.[ev.id]);
+ if(abort){
+  const disk=[...w.worldBooks.backings.values()][0];disk.options.holdWrites=true;
+  const pending=()=>disk.transactions.find(x=>x.mode==='readwrite'&&!x.aborted&&!x.finished);
+  assert(openRehearsalTurn(game));const started=accept(s.at(-1));
+  (await until(pending,'original pre-turn backup in the scheduled history round')).complete();
+  const sealing=await until(pending,'original dual-slot settlement in the scheduled history round');
+  assert(g.triggeredHistoryEvents[ev.id].rehearsalChoice);
+  assert(!current(),'an in-flight turn is not a presented docket');
+  sealing.abort();await started;
+  assert.match(node(s.at(-1),'p').textContent,/本回合没有提交.*已还原/);
+  assert(!g.triggeredHistoryEvents?.[ev.id]);assert(!current());
+  assert.equal(popups,0);assert.deepEqual(values(g),start);
+  assert.deepEqual(advances,[2]);assert.equal(w.online(),0);
+  for(const key of ['slot_0','autosave']){
+   const x=(await db.api.load(key)).gameState.GM;
+   assert.equal(c.TM.SimTime.now(x),30);
+   assert(!x.triggeredHistoryEvents?.[ev.id]);
+  }
+  console.log('PASS failed original dual-slot settlement leaks neither the new history offering nor any selected effect');
+  return;
+ }
+ await turn(60);
+ assert.equal(popups,0,'no spill from a transaction into a separate legacy overlay');
+ const mark=g.triggeredHistoryEvents[ev.id], offered=plain(mark);
+ assert.equal(offered.turn,3);assert(offered.rehearsalChoice&&!offered.rehearsalChoice.decision);
+ assert.deepEqual(values(g),start);
+ assert(!game.select.issueList().some(x=>x.id==='hist_'+ev.id),'do not change the ordinary list');
+ await slots(60,offered,false);
+ const first=await book('open');
+ const buttons=s=>find(s.opts.content,n=>n.tag==='button.iss-choice');
+ assert.deepEqual(buttons(first.detail).map(n=>n.children[0].textContent),ev.branches.map(x=>x.name));
+ assert(w.collect(first.detail.opts.content).includes(ev.narrative));
+ first.detail.close('cancel');first.shelf.close('cancel');
+ assert.deepEqual(values(g),start);
+ // An old trigger mark, changed source, or another world identity is no offer.
+ const witness=mark.rehearsalChoice;
+ delete mark.rehearsalChoice;assert(!current());mark.rehearsalChoice=witness;
+ const original=g.rigidHistoryEvents[0].branches[0].description;
+ g.rigidHistoryEvents[0].branches[0].description+=' 改本';assert(!current());
+ g.rigidHistoryEvents[0].branches[0].description=original;
+ const savedActor=witness.actor;witness.actor='different-actor';assert(!current());witness.actor=savedActor;
+ assert(!game.act.rehearsalHistoryChoice('different-timeline',1).ok);
+ assert.equal(c.applyEventBranch(ev.id,1).ok,false,'the old direct handler must not repeat the projected branch');
  await turn(90);
- assert.deepEqual(advances,[2,3,4]);assert.equal(panels.length,1);assert(noIssue());await check(90);
- const notes=[];const off=game.on('kernel:toast',x=>notes.push(x.text));
- const before=w.asks(),book=w.openSaves({game,inGame:true,onLoaded:noop});
- const read=await until(()=>node(book,'button.q-yapai',/^启封$/),'original archive after the unanswered history choice');
- const loading=read.props.onclick();await accept(s.at(-1));await loading;
- off();assert.equal(book.reason,'ok',[...notes,...w.errors,...w.notices].join('\n'));assert.notEqual(c.GM,g);
- assert.deepEqual(plain(c.GM.triggeredHistoryEvents[ev.id]),original);
- assert(noIssue());assert.equal(panels.length,1);assert.equal(effects,0);
- assert.equal(game.refereeTrial.request().ready,false);assert.equal(w.asks(),before);assert.equal(w.online(),0);
- console.log('PASS original Shaosong opening, scheduled display, unresolved marker and two slots through original archive');
- console.log('STAGE GAP: no original player choice re-entry after dismissal or archive');
+ assert.deepEqual(advances,[2,3,4]);await slots(90,offered,false);
+ assert(await game.saves.save('绍宋·原议未决',{slot:1}));
+ const retry=await book('open'),amounts=chapter.variables.map(v=>v.name);
+ const last=g.vars[amounts.at(-1)];delete g.vars[amounts.at(-1)];
+ const review=()=>Object.fromEntries(amounts.map(k=>[k,g.vars[k]?.value]));const partial=review();
+ await buttons(retry.detail)[1].props.onclick();
+ assert.deepEqual(review(),partial,'missing third original fact must not partially apply earlier ones');
+ assert.equal(retry.detail.reason,null);assert(!witness.decision);assert(!chosenRows(g).length);
+ g.vars[amounts.at(-1)]=last;
+ const before=w.asks();
+ const select=buttons(retry.detail)[1].props.onclick;
+ await Promise.all([select(),select()]);
+ assert.equal(retry.detail.reason,'ok');retry.shelf.close('ok');
+ assert.equal(oldChoices+popups,0);assert.equal(w.asks(),before);
+ const decision=mark.rehearsalChoice.decision;
+ assert.equal(decision.index,1);assert.equal(decision.turn,4);assert.equal(decision.choice,ev.branches[1].name);
+ const expected=Object.fromEntries(Object.entries(start).map(([k,v])=>[k,Math.max(0,Math.min(100,v+ev.branches[1].impact[k]))]));
+ assert.deepEqual(values(g),expected);
+ assert.deepEqual(plain(decision.effects),Object.keys(ev.branches[1].impact).map(k=>({key:k,before:start[k],after:expected[k]})));
+ assert.equal(chosenRows(g).length,1);
+ assert.equal(game.act.rehearsalHistoryChoice(witness.timeline,2).ok,false);
+ assert.deepEqual(values(g),expected);
+ const done=await book('done');
+ assert.equal(buttons(done.detail).length,0);
+ assert.match(w.collect(done.detail.opts.content),/原选择回执/);
+ assert(w.collect(done.detail.opts.content).includes('主战派士气：'+start['主战派士气']+' → '+expected['主战派士气']));
+ done.detail.close('cancel');done.shelf.close('cancel');
+ await turn(120);await slots(120,plain(mark),true);
+ assert.deepEqual(values(g),expected);assert.equal(oldChoices+popups,0);
+ const after=w.asks(),latest=(await game.saves.list()).slots.find(x=>x.slot===0);
+ await openArchive(latest.name);
+ assert.deepEqual(values(c.GM),expected);assert.equal(chosenRows(c.GM).length,1);
+ assert.equal(current().group,'done');assert.equal(game.refereeTrial.request().ready,false);
+ assert(!game.act.rehearsalHistoryChoice(witness.timeline,1).ok);
+ await openArchive('绍宋·原议未决');
+ assert.deepEqual(values(c.GM),start);assert.equal(chosenRows(c.GM).length,0);
+ const read=await book('open');
+ assert.equal(buttons(read.detail).length,0);
+ assert.match(w.collect(read.detail.opts.content),/原呈选项 · 此卷仅供查阅/);
+ assert(ev.branches.every(x=>w.collect(read.detail.opts.content).includes(x.name)));
+ assert(!game.act.rehearsalHistoryChoice(witness.timeline,1).ok);
+ assert.equal(game.refereeTrial.request().ready,false);assert.equal(w.asks(),after);assert.equal(w.online(),0);
+ // Separate the original legacy lane: without the live rehearsal or the
+ // newly witnessed offer, the unchanged legacy three-option modal still opens.
+ const ordinary=c.GM;ordinary.turn=3;delete ordinary.triggeredHistoryEvents[ev.id];
+ let legacyHtml=''; c.openGenericModal=(_title,html)=>{legacyHtml=html;};
+ c.checkHistoryEvents();c.TMTianji.update(ordinary);
+ assert(ev.branches.every(x=>legacyHtml.includes(x.name)));
+ assert(!ordinary.triggeredHistoryEvents[ev.id].rehearsalChoice);
+ assert(ordinary._gaiming.happened.includes(ev.id));
+ console.log('PASS original Shaosong opening, exact choice reopened from 政, one numeric branch with receipt, dual slots and read-only re-open');
 }
 async function resumeWelcome(){
  const w=await startTianqi({welcome:true}),{c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
@@ -1516,7 +1599,7 @@ async function openingMailAcrossDays(abortArrival=false){
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
 (async()=>{
- if(process.argv.includes('--song-history-stage-only'))return songHistoryStage();
+ if(process.argv.includes('--song-history-stage-only')){await songHistoryStage();return songHistoryStage(true);}
  if(process.argv.includes('--submitted-memorial-only'))return submittedMemorialAcrossTurn();
  if(process.argv.includes('--held-memorial-draft-only'))return heldMemorialDraft();
  if(process.argv.includes('--natural-memorial-only'))return npcMemorialOpening();

@@ -77,7 +77,7 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     const body = listBody, shelf = custodyShelf, epoch = ++renderEpoch;
     custodyConfirmation?.close('changed');
     replaceChildren(body);
-    const all = game.select.issueList();
+    const all = game.select.issueList({includeRehearsalHistory: !game.perspective?.().previewing});
     const by = Object.fromEntries(GROUPS.map(([g]) => [g, all.filter((i) => i.group === g)]));
     const held = custodySection(game.custody?.list() || [], body, epoch);
     if (!currentDocket(shelf, body, epoch)) return;
@@ -118,7 +118,7 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
   }
 
   function openOne(id) {
-    const it = game.select.issueList().find((i) => i.id === id);
+    const it = game.select.issueList({includeRehearsalHistory: !game.perspective?.().previewing}).find((i) => i.id === id);
     if (!it) { bus.emit('kernel:toast', { text: '议题已失效' }); return; }
     const t = profile().issues;
     const sec = (label, ...body) => h('section.iss-sec', h('h5', `〔 ${label} 〕`), ...body);
@@ -134,25 +134,28 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
       it.chars.length || it.factions.length ? h('div.iss-links',
         it.chars.length ? sec(t.people, h('div.iss-tags', it.chars.map((n) => h('span', n)))) : null,
         it.factions.length ? sec('牵动势力', h('div.iss-tags.fac', it.factions.map((n) => h('span', n)))) : null) : null,
-      it.consequences.length ? sec('风势推演', it.consequences.map(([k, v]) => h('p.iss-conseq', h('b', k + '：'), v))) : null,
+      it.consequences.length ? sec(it.rehearsalHistory ? '原选择回执 · 剧本变量' : '风势推演', it.consequences.map(([k, v]) => h('p.iss-conseq', h('b', k + '：'), v))) : null,
       it.history ? sec('史馆旧案', h('div.iss-text.history', it.history)) : null,
       it.chosen ? sec(t.chosen, h('div.iss-chosen', it.chosen)) : null,
+      it.originalChoices?.length ? sec('原呈选项 · 此卷仅供查阅', it.originalChoices.map(c =>
+        h('p', h('b', c.text), h('small', c.desc)))) : null,
       it.group === 'open' && it.choices.length ? sec(t.decide, h('div.iss-choices', choiceBtns), busy) : null,
       it.resolvedOn ? h('div.iss-when', `· 于 ${it.resolvedOn} 议决 ·`) : null);
     const meta = it.raised || '';
     const j = juan({
       title: it.title, note: meta, width: '50rem', height: 'min(44rem, 84vh)', content,
-      actions: it.group === 'open' ? [onConvene ? { label: t.convene, onclick: ({ close }) => { close('ok'); onConvene(it.id); } } : null,
+      actions: it.group === 'open' && !it.rehearsalHistory ? [onConvene ? { label: t.convene, onclick: ({ close }) => { close('ok'); onConvene(it.id); } } : null,
         onSecret ? { label: t.secret, onclick: ({ close }) => { close('ok'); onSecret(it.id); } } : null].filter(Boolean) : []
     });
 
     async function choose(c) {
+      if (it.rehearsalHistory && (j.closing || !busy.hidden)) return;
       choiceBtns.forEach((b) => { b.disabled = true; });
       choiceBtns[c.index]?.classList.add('picked');
       busy.hidden = false;
       let r;
       try {
-        r = await game.act.issue(it.id, c.index);
+        r = it.rehearsalHistory ? game.act.rehearsalHistoryChoice(it.sourceRef, c.index) : await game.act.issue(it.id, c.index);
       } catch (err) {
         r = { ok: false, code: String(err && err.message || err) };
       }

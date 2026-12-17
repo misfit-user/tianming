@@ -1,5 +1,5 @@
 'use strict';
-// Keep this stage characterization separately discoverable by CI. It is not
-// the full official Shaosong campaign, or a pass for resuming the old choice.
+// Verify the original Shaosong choice in the lightweight stage. Not a full
+// official campaign or a new execution permit for archived rehearsals.
 process.argv.push('--song-history-stage-only');
 require('./smoke-referee-first-play-composite');

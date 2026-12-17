@@ -566,6 +566,13 @@ const act = {
     bus.emit('game:changed', { what: 'qiaozhi', name });
     return done;
   },
+  // 原史事的明确选择不经过普通时政的 AI 裁断。
+  rehearsalHistoryChoice(ref, index) {
+    if (perspective().previewing) return {ok:false, code:'借观不能代人选定'};
+    const result = w.applyRehearsalHistoryChoice?.(ref, index);
+    if (result?.ok) bus.emit('game:changed', {what:'rehearsal-history-choice'});
+    return result || {ok:false, code:'原议暂不可选定'};
+  },
   // 时政决断：选第 index 项。异步——开关开着时内核先请 AI 据国势裁定后果（数秒），失败回落固定后果。
   // 返回内核的结果（{ ok:false, code } 表示没办成，例如世局已变、事件不许此选）
   async issue(id, index) {

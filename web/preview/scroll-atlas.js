@@ -32,11 +32,17 @@
       $('[data-atlas="save"]').title='保存到案卷库 · Ctrl+S · '+stateLine();
     }
     // 读的是当前范围内已登记的地形，色标和纹样也来自画布，不补造地图记录。
-    let legendShown=false,terrainRows=[],litTerrain='';
+    let legendShown=false,terrainRows=[],litTerrain='',lensesOpen=false,searchOpen=false;
+    // Formal New UI: view lens and camera tier are independent. The workshop
+    // deliberately offers only its own three edit-safe lenses.
+    const lenses={
+      land:['势力','势','各方疆域'],terrain:['地形','地','卷内地貌'],roads:['交通','路','州县通路']
+    };
+    const tiers=[['天','天下','各方疆域'],['省','省道','查看省道边界'],['府','府州','查看州县治所']];
     function terrainLegend(){
-      const box=$('#atlasLegend'),hint=$('#atlasHint');
+      const box=$('#atlasLegend');
       const showing=layer==='terrain'&&!mode&&!selected&&idx.cells.length;
-      hint.hidden=!!showing;box.hidden=!showing;
+      box.hidden=!showing;
       if(!showing){
         legendShown=false;terrainRows=[];litTerrain='';box.replaceChildren();return;
       }
@@ -68,14 +74,13 @@
     }
     function bars() {
       updateBar();
-      const names=['天下 · 势力','省道','州县'],labels=[
-        level===0?idx.realms.size+' 势力':realm?.label||'全图',
-        level===1?(realm?.slices?.length??idx.slices.size)+' 省道':slice?.label||'',
-        multi?'已选 '+multi.ids.size+' 处':selected?.label||''];
       el.dataset.level=String(level);
-      $('#atlasTrail').innerHTML=names.map((name,i)=>
-        button('level:'+i,'<b>'+name+'</b>'+(labels[i]?'<small>'+E(labels[i])+'</small>':''),'',i===level?'current':'',
-          'aria-label="'+name+'" title="'+name+(labels[i]?' · '+E(labels[i]):'')+'" '+(i===level?'aria-current="step"':''))).join('');
+      $('#atlasTrail').textContent=[tiers[level][1],realm?.label,slice?.label,selected?.label].filter(Boolean).join(' · ');
+      const tierBlocked=Boolean(mode&&!['list','routes'].includes(mode)||guardNext);
+      for(const b of $('#atTierSeals').querySelectorAll('button')){
+        const isTier=b.dataset.atlas==='level:'+level;
+        b.setAttribute('aria-pressed',String(isTier));b.disabled=tierBlocked;
+      }
       $('[data-atlas="up"]').disabled=!level&&!selected&&!['ask','files'].includes(mode);
       fileButtons();
       const wholeMapCounsel=$('[data-atlas="ask"]');
@@ -85,8 +90,17 @@
       const next=$('#atlasNext');
       next.hidden=!['','routes'].includes(mode);
       next.textContent=selected?'已选地块。可在右侧编辑，或查看行政登记。':level===0?'点势力看省道，也可直接搜地名。':level===1?'点省道看辖下州县。':'点一个州县，右侧查看资料。';
-      $('#atlasPhase').textContent=selected?selected.label:level===2?(slice?.label||'各州县'):level===1?(realm?.label||'各省道'):'天下';
-      $('#atlasGuide').textContent=mode==='boundary'?'拖动白色界点，或点选后在图上落点':selected?'右侧显示地块资料':level===0?'点势力，查看省道':level===1?'点省道，查看州县':'点州县，查看地块资料';
+      const lens=lenses[layer];
+      $('#atLensTitle').textContent=lens[0];
+      $('#atlasPhase').textContent=lens[2]+' · '+tiers[level][1];
+      $('#atlasGuide').textContent=mode==='boundary'?'拖动界点或点击目标':selected?'右侧查看已选州县':
+        level===0?'点势力看省道':level===1?'点省道看州县':'点州县看资料';
+      $('#atLensToggle').disabled=!['','routes','list'].includes(mode);
+      $('#atLensToggle').setAttribute('aria-label','舆图看法：'+lens[0]+'。'+(lensesOpen?'收起':'展开切换'));
+      $('#atLensToggle').setAttribute('aria-expanded',String(lensesOpen&&!$('#atLensToggle').disabled));
+      $('#atScopeTools').hidden=!lensesOpen||$('#atLensToggle').disabled;
+      $('#atSeekToggle').disabled=tierBlocked;
+      if(tierBlocked&&searchOpen)toggleSearch(false);
       const empty=$('#atlasEmpty'),mayDraw=M.canDraw(state.scenario),missing=mayDraw&&idx.cells.find(c=>!M.shape.polygons(c.r).length);
       const canStart=[...idx.factions.values()].some(t=>!t.why);
       const noGeometry=!idx.cells.some(c=>M.shape.polygons(c.r).length);
@@ -102,33 +116,42 @@
       $('#atDrawButton').hidden=!mayDraw||!canStart||mode==='draw'||!empty.hidden;
       terrainLegend();
       const layers=$('#atLayers');
-      layers.hidden=noGeometry||!['','routes'].includes(mode);
+      layers.hidden=noGeometry||!['','routes','list'].includes(mode);
       for(const b of layers.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.atlas==='layer:'+layer));
       if(layer==='roads'&&!mode) {
-        $('#atlasGuide').innerHTML='<i class="atLine" aria-hidden="true"></i>陆路<i class="atLine post" aria-hidden="true"></i>驿道<i class="atLine water" aria-hidden="true"></i>水路／海路';
-        $('#atlasPhase').textContent='交通示意';
+        $('#atlasGuide').textContent='陆路 · 驿道 · 水路／海路';
       }else if(layer==='terrain'&&selected&&!mode){
         $('#atlasGuide').textContent=(M.terrainLabel(selected.r.terrain)||'未登记')+' · 点「编辑州县」可改';
       }else if(mode==='routes'||mode==='route')$('#atlasGuide').textContent='邻接示意 · 点邻地选路';
       if(mode==='draw') $('#atlasGuide').textContent='点选界点 · 拖动画幅';
       if(mode==='ask') $('#atlasGuide').textContent=multi?'编号对应所选州县':'国师修图 · 改动可整组撤销';
-      const quick=$('#atlasQuick'),atlasPlate=$('#atlasPlate');
-      quick.hidden=!!(level||mode||!idx.cells.length||noGeometry);
-      atlasPlate.hidden=quick.hidden;
+      const atlasPlate=$('#atlasPlate');
+      atlasPlate.hidden=!!(level||mode||!idx.cells.length||noGeometry);
       $('#atPlateScript').textContent=api.name();
       const lore=$('#atPlateWater');
       const hasRelief=TM.ScrollAtlasRelief?.frame(idx.map);
       lore.textContent=hasRelief?'山川据正式游戏同源高程；每条疆界和编辑点仍据本卷。':idx.map.rivers?.length?'据卷内河线入图，非测绘古河道。':idx.map.oceans?.length?'据卷内海域入图；未登记的河线不补绘。':'本卷未载河线，仅绘地貌示意。';
       $('#atReadExtent').textContent=idx.realms.size+' 势力 · '+idx.circuits.size+' 省道 · '+idx.cells.length+' 州县。'+lore.textContent;
-      if(!quick.hidden) {
-        const realms=[...idx.realms.values()].sort((a,b)=>b.cells.length-a.cells.length);
+      if(!atlasPlate.hidden)
         $('#atPlateCount').innerHTML='<span>'+idx.realms.size+' 势力</span><span>'+idx.circuits.size+' 省道</span><span>'+idx.cells.length+' 州县</span>';
-        quick.innerHTML='<span class="atOverviewKicker">查属</span><div class="atQuickList">'+realms.slice(0,4).map(r=>
-            button('realm:'+r.cells[0].i,'<span>'+E(r.label)+'</span><small>'+r.cells.length+'</small>','','','title="查看'+E(r.label)+'辖下省道 · '+r.cells.length+' 州县"')).join('')+'</div>'+
-          button('menu','全录','right','atOverviewAll');
-      }
     }
     function focusMap() {$('canvas')?.focus({preventScroll:true});}
+    function toggleSearch(on=!searchOpen,refocus=false,retain=false) {
+      const b=$('#atSeekToggle'),input=$('#atlasFind');
+      if(on&&b.disabled)return;
+      searchOpen=on;$('#atlasSearch').hidden=!on;
+      b.setAttribute('aria-expanded',String(on));
+      if(on){if(!retain)clearSearch();input.focus({preventScroll:true});}
+      else {hideMenu();if(refocus)b.focus({preventScroll:true});}
+    }
+    function toggleLenses(on=!lensesOpen,focus=false) {
+      if($('#atLensToggle').disabled)return;
+      lensesOpen=on;$('#atScopeTools').hidden=!on;
+      const b=$('#atLensToggle');
+      b.setAttribute('aria-expanded',String(on));
+      b.setAttribute('aria-label','舆图看法：'+lenses[layer][0]+'。'+(on?'收起':'展开切换'));
+      if(focus)b.focus({preventScroll:true});
+    }
     function hideMenu() {
       if(!el) return;
       $('#atlasResults').hidden=true;$('#atlasFind').setAttribute('aria-expanded','false');menu=[];
@@ -182,7 +205,7 @@
     function goResult(x) {
       if(!x) return;
       guard(()=>{
-        clearSearch();
+        clearSearch();toggleSearch(false);
         if(x.type==='cell') inspectCell(x.item);
         else if(x.type==='slice') selectSlice(x.item);
         else selectRealm(x.item);
@@ -582,6 +605,29 @@
       else if(n===1) navigate(1,realm,null,null);
       else if(n===2) navigate(2,realm,slice,null);
     }
+    function sealTier(n) {
+      if(!tiers[n]||mode&&!['list','routes'].includes(mode))return;
+      return guard(()=>{
+        // At an explicitly selected realm/county keep the edit navigation
+        // semantics. Unscoped tiers zoom about the camera like the formal UI.
+        if(selected||slice||realm){
+          if(n===level){view.fit();return;} // The active seal must not close a selected record.
+          goLevel(n);$('[data-atlas="level:'+n+'"]')?.focus({preventScroll:true});return;
+        }
+        if(n!==level){level=n;mode='';render(false);}
+        view.flyTier(n);
+      });
+    }
+    function zoomTier(k,fitted,flying) {
+      if(!el||fitted||flying||mode||realm||slice||selected||guardNext||!Number.isFinite(k))return;
+      // Match the formal tier distance cuts (1350 / 680) with an orthographic
+      // scale relative to the fit at distance 2000. A small dead band avoids
+      // alternating tiers during a touchpad gesture.
+      const [scopeCut,cellCut]=[2000/1350,2000/680],band=.04;
+      const n=k>=cellCut*(level===2?1-band:1+band)?2:
+        k>=scopeCut*(level>=1?1-band:1+band)?1:0;
+      if(n!==level){level=n;render(false);}
+    }
     function up() {
       if(mode==='route'||mode==='routes'){mode=mode==='route'?'routes':'';render(true);return;}
       if(['edit','owner','circuit','boundary','draw'].includes(mode)) {const reset=mode==='draw';mode='';render(reset);return;}
@@ -751,9 +797,9 @@
           litTerrain=arg==='all'||terrainRows[i]?.name===litTerrain?'':terrainRows[i]?.name||'';
           legendShown=false;render(false);focusMap();return;
         case 'layer':{
-          if(!['land','terrain','roads'].includes(arg)||!['','routes'].includes(mode))return;
+          if(!Object.hasOwn(lenses,arg)||!['','routes','list'].includes(mode))return;
           const old=mode;layer=arg;legendShown=false;litTerrain='';
-          mode=arg==='roads'&&selected?'routes':'';
+          mode=old==='list'?'list':arg==='roads'&&selected?'routes':'';
           render(old!==mode);return;
         }
         case 'multi':return guard(startMulti);
@@ -779,7 +825,9 @@
           else if(realm) goLevel(0);
           else {mode='';render(false);focusMap();}
         });
-        case 'level':return guard(()=>goLevel(i));
+        case 'level': return sealTier(i);
+        case 'lensToggle': return toggleLenses();
+        case 'seekToggle': return toggleSearch(!searchOpen,true);
         case 'result':return goResult(menu[i]);
         case 'list':return goResult({type:activeList.kind,item:activeList.items[i]});
         case 'realm':return selectRealm(idx.cells.find(c=>c.i===i).realm);
@@ -793,7 +841,7 @@
           mode='list';render(false);
         });
         case 'more':shown+=40;return match($('#atlasFind').value,true);
-        case 'cancelSearch':hideMenu();return focusMap();
+        case 'cancelSearch':return toggleSearch(false,true);
         case 'clear':clearSearch();$('#atlasFind').focus();return;
         // Keyboard navigation only. No on-map zoom, zoom percentage or reset controls.
         case 'fit':return view.fit();
@@ -832,12 +880,13 @@
       if(k==='escape') {
         stop();if(e.repeat) return;
         if(guardNext) return settle('keep');
-        if(!$('#atlasResults').hidden) {hideMenu();focusMap();return;}
+        if(searchOpen)return toggleSearch(false,true);
+        if(lensesOpen&&!$('#atLensToggle').disabled&&x?.closest('#atLensPanel'))return toggleLenses(false,true);
         if(legendShown)return act('legend');
         if(litTerrain)return act('light:all');
         return act('up');
       }
-      if(cmd&&['k','f'].includes(k)) {stop();$('#atlasFind').focus();$('#atlasFind').select();return;}
+      if(cmd&&['k','f'].includes(k)) {stop();toggleSearch(true,false,true);if(searchOpen)$('#atlasFind').select();return;}
       if(cmd&&k==='s') {stop();return act('save');}
       if(cmd&&(!input||x?.tagName==='SELECT')&&['z','y'].includes(k)) {stop();return act(k==='y'||e.shiftKey?'redo':'undo');}
       if(x?.id==='atlasFind'&&!e.isComposing&&['enter','arrowdown'].includes(k)) {
@@ -871,17 +920,15 @@
       lastFocus=sheet.getRootNode().activeElement;
       lease=adapter.captureLease();idx=api.atlasIndex?.(lease)||M.index(state.scenario);
       const origin=options.origin||'剧本',resume=options.resume;
-      level=0;realm=slice=selected=null;mode='';
+      level=0;realm=slice=selected=null;mode='';lensesOpen=searchOpen=false;
       layer=['land','terrain','roads'].includes(resume?.layer)?resume.layer:'land';legendShown=false;litTerrain='';terrainRows=[];
       el=document.createElement('section');el.id='atlasStudio';el.setAttribute('aria-label','舆图编辑器');
       el.innerHTML='<header id="atlasTop">'+button('back','<span>返回<span class="atBackFull">'+E(origin)+'</span></span>','back','atBack','aria-label="返回'+E(origin)+'"')+
         '<div class="atBrand"><span class="atSeal" aria-hidden="true">圖</span><span><b>舆图</b><small id="atlasStudioTitle"></small></span></div>'+
         '<div class="atHistory"><span id="atlasStatus"></span>'+button('undo','<span class="atToolText">撤销</span>','undo','','aria-label="撤销"')+button('redo','<span class="atToolText">重做</span>','redo','','aria-label="重做"')+
         button('save','保存','save','atSave','aria-label="保存"')+'</div></header>'+
-        '<div id="atlasBar"><div class="atBarIntro"><span>查找地区</span>'+ip('up','返回上一级','back')+'</div>'+
-        '<nav id="atlasTrail" aria-label="地图层级"></nav>'+
-        '<div id="atlasSearch">'+icon('search')+'<input id="atlasFind" type="search" placeholder="搜地名、省道、势力或编号" aria-label="查找地名、省道、势力或编号" autocomplete="off" aria-controls="atlasResults" aria-expanded="false">'+
-        button('clear','','close','atIcon','id="atlasClear" hidden aria-label="清空搜索"')+'<div id="atlasResults" hidden></div></div>'+
+        '<div id="atlasBar"><div class="atBarIntro"><span>舆图工具</span>'+ip('up','返回上一级','back')+'</div>'+
+        '<span id="atlasTrail" role="status" aria-label="当前地图范围"></span>'+
         '<p id="atlasNext"></p>'+
         '<span class="atPanelTools">'+button('menu','地区名录','menu','atBrowse')+
         button('files','<span>导入<span class="atToolLong">／</span>导出地图</span>','out','atFileKey','aria-label="导入或导出地图" title="仅导入或导出地图，不含人物与剧本正文" aria-controls="atlasPane"')+
@@ -893,21 +940,23 @@
         '<canvas tabindex="0" aria-label="舆图画幅。拖动平移，滚轮缩放，点地逐级进入。也可用方向键平移、加减键缩放、零键恢复本级视角。"></canvas>'+
         '<div class="atCartouche"><small>壹 · 总图</small><b id="atCartoucheTitle"></b><span id="atCartoucheCounts"></span></div>'+
         '<div id="atlasLegend" aria-label="地形图例" role="group" hidden></div><div id="atlasHover" hidden></div>'+
+        '<section id="atLensPanel" aria-label="舆图看法与层级">'+
+        '<div id="atlasSearch" role="search" hidden>'+icon('search')+'<input id="atlasFind" type="search" placeholder="检府州 · 地名或编号" aria-label="查找地名、省道、势力或编号" autocomplete="off" aria-controls="atlasResults" aria-expanded="false">'+
+        button('clear','','close','atIcon','id="atlasClear" hidden aria-label="清空搜索"')+'<div id="atlasResults" hidden></div></div>'+
+        '<div id="atScopeTools" hidden><div id="atLayers" role="group" aria-label="舆图看法">'+
+        Object.entries(lenses).map(([id,[name,stamp,tip]])=>button('layer:'+id,'<b aria-hidden="true">'+stamp+'</b>','','atLensTile','aria-label="'+name+'" title="'+name+' · '+tip+'"')).join('')+'</div>'+
+        '<div class="atLensExtras">'+button('draw','绘地','brush','', 'id="atDrawButton" hidden')+
+        '<details class="atReadKey"><summary>图例与说明</summary><div><b>本卷读法</b>'+
+        '<p><i class="atInkLine"></i>重墨分势力，细墨分省道、州县。同色不代表同一政区，以图签为准。</p><p><i class="atCinnabar"></i>朱线标记当前选区。地形读法含本卷登记；真实山川和彩层不改变地形字段。</p>'+
+        '<p><i class="atHydro"></i>卷内河线另绘。交通图为邻接示意。</p><p id="atReadExtent"></p></div></details></div></div>'+
+        '<div class="atSealPlaque">'+button('lensToggle','<i aria-hidden="true"></i><b id="atLensTitle"></b>','','atLensToggle','id="atLensToggle" aria-controls="atScopeTools" aria-expanded="false"')+
+        '<div class="atSealRow"><nav id="atTierSeals" aria-label="舆图层级">'+tiers.map(([stamp,name,tip],i)=>
+          button('level:'+i,'<b aria-hidden="true">'+stamp+'</b>','','atTierSeal','aria-label="'+name+'" title="'+name+' · '+tip+'"')).join('')+'</nav>'+
+        button('seekToggle','','search','atSeekToggle','id="atSeekToggle" aria-label="检府州" title="检府州 · Ctrl+K" aria-controls="atlasSearch" aria-expanded="false"')+'</div>'+
+        '<div id="atlasHint" role="status"><b id="atlasPhase"></b><span id="atlasGuide"></span></div></div></section>'+
         '<div id="atlasEmpty" hidden><h2>这卷还没有地块</h2><p>返回剧本，选择一份带底图的剧本或导入已有地图的剧本。</p>'+button('back','返回剧本','back','atAccept')+'</div></div>'+
         '<aside id="atlasPlate" aria-label="题签与图说"><span class="atLeafNo">第一折</span><span class="atPlateTitle">天下舆地图</span><span class="atPlateScript" id="atPlateScript"></span>'+
         '<i class="atPlateSeal" aria-hidden="true">天命<br>舆志</i><div id="atPlateCount"></div><p id="atPlateWater"></p></aside></div>'+
-        '<div class="atMapRuler" role="group" aria-label="读图方式"><div class="atMapModes"><b class="atReadName">读图方式</b>'+
-        '<div id="atLayers" role="group" aria-label="读图方式">'+
-          button('layer:land','政区','','','title="以势力主色、省道色族和边界区分政区"')+
-          button('layer:terrain','地形','','','title="按本卷登记地形着色"')+
-          button('layer:roads','交通','','','title="显示相邻州县的通路示意，选州县可查看或修订通路"')+'</div>'+
-        button('draw','绘地','brush','', 'id="atDrawButton" hidden')+'</div>'+
-        '<div id="atlasHint"><b id="atlasPhase"></b><span id="atlasGuide"></span></div>'+
-        '<aside id="atlasQuick" hidden aria-label="常用势力入口"></aside>'+
-        '<details class="atReadKey"><summary>图例与说明</summary><div><b>本卷读法</b>'+
-        '<p><i class="atInkLine"></i>重墨分势力，细墨分省道、州县。同色不代表同一政区，以图签为准。</p><p><i class="atCinnabar"></i>朱线标记当前选区。地形读法含本卷登记；真实山川和彩层不改变地形字段。</p>'+
-        '<p><i class="atHydro"></i>卷内河线另绘。交通图为邻接示意。</p><p id="atReadExtent"></p></div></details>'+
-        '</div>'+
         '</div>'+
         '<aside id="atlasPane" hidden aria-label="当前选区"></aside></div><div id="atlasMessage" role="status" aria-live="polite" hidden></div><div id="atlasGuard" hidden></div>';
       sheet.append(el);sheet.dataset.atlas='open';
@@ -915,13 +964,13 @@
       try {
         view=TM.ScrollAtlasView.create($('canvas'),{choose,point,notice:status,addCorner,disabled:()=>blocked()||!!guardNext,hideMenu,hover,
           titleScenario:()=>state.scenario,
-          zoomed:(k,fitted)=>{if(el){const stage=$('#atlasSurface');stage.dataset.zoom=String(k);stage.dataset.fit=String(fitted);}}});
+          zoomed:(k,fitted,flying)=>{if(el){const stage=$('#atlasSurface');stage.dataset.zoom=String(k);stage.dataset.fit=String(fitted);zoomTier(k,fitted,flying);}}});
         el.addEventListener('click',e=>{
           e.stopPropagation();
           // 外层 sheet 的 data-atlas="open" 只代表编辑器挂载，不是一个按钮。
           const b=e.target.closest('button[data-atlas]');
           if(b) act(b.dataset.atlas);
-          else if(!e.target.closest('#atlasSearch')) hideMenu();
+          else if(!e.target.closest('#atLensPanel')&&searchOpen) toggleSearch(false);
         });
         $('#atlasFind').addEventListener('input',e=>{if(!e.isComposing) match(e.target.value);});
         $('#atlasFind').addEventListener('compositionend',e=>match(e.target.value));

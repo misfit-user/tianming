@@ -2348,3 +2348,106 @@
 #sheet[data-tm-layout=desktop] #atlasStudio[data-level] .atPanelHeading h2 {
   font:700 19px/1.35 var(--ed-serif);
 }
+
+/* Right-hand New UI map plaque: heading folds the lenses, lower stamps are
+   camera tiers; the canvas outside those pieces still receives all gestures. */
+#sheet #atlasStudio[data-level] #atlasMapDeck {padding-block-end:7px}
+#sheet #atlasStudio[data-level] #atlasMapDeck .atAtlasLeaf {margin-block-end:0}
+#sheet #atlasStudio[data-level] #atlasTrail {
+  min-width:0;max-width:min(25vw,240px);border:0;display:block;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  padding:3px 4px;color:var(--atMuted);font:530 12px/1.45 var(--ui);
+}
+#sheet #atlasStudio[data-level] #atLensPanel {
+  position:absolute;z-index:5;right:14px;bottom:14px;
+  display:flex;flex-direction:column;align-items:flex-end;gap:7px;
+  max-width:calc(100% - 28px);pointer-events:none;color:#f3e0b7;
+}
+#sheet #atlasStudio[data-level] #atLensPanel>[hidden],
+#sheet #atlasStudio[data-level] #atLensPanel [hidden] {display:none!important}
+#sheet #atlasStudio[data-level] .atSealPlaque {
+  display:flex;align-items:flex-end;flex-direction:column;gap:4px;
+  min-width:12.4rem;max-width:100%;padding:6px 11px 7px 31px;
+  color:#f3e0b7;border-inline-end:2px solid #a74b37;
+  background:linear-gradient(270deg,#1d130ef2,#221710df 73%,#22171000);
+  pointer-events:auto;
+}
+#sheet #atlasStudio[data-level] .atSealRow,
+#sheet #atlasStudio[data-level] #atTierSeals {display:flex;align-items:center;gap:5px}
+#sheet #atlasStudio[data-level] :is(.atLensToggle,.atSeekToggle) {
+  padding:0 1px;border:0;background:none;min-height:27px;color:#eedcb2;box-shadow:none;
+}
+#sheet #atlasStudio[data-level] .atLensToggle {gap:9px}
+#sheet #atlasStudio[data-level] .atLensToggle b {
+  color:#f6e7c6;letter-spacing:.14em;font:700 18px/1.35 var(--title);
+}
+#sheet #atlasStudio[data-level] .atLensToggle i {
+  display:block;width:6px;height:6px;border-block-start:1px solid #be9a73;border-inline-start:1px solid #be9a73;
+  transform:rotate(45deg);margin-block-start:3px;
+}
+#sheet #atlasStudio[data-level] .atLensToggle[aria-expanded=true] i {transform:rotate(225deg);margin-block-start:-3px}
+#sheet #atlasStudio[data-level] :is(.atTierSeal,.atSeekToggle) {width:29px;min-width:29px;height:28px;min-height:28px}
+#sheet #atlasStudio[data-level] .atTierSeal {
+  display:grid;place-items:center;padding:0;border-radius:2px;
+  color:#efd9a5;border:1px solid #b38d54b3;background:#1d130ab8;box-shadow:none;
+}
+#sheet #atlasStudio[data-level] .atTierSeal b {font:600 15px/1 var(--title)}
+#sheet #atlasStudio[data-level] .atTierSeal[aria-pressed=true] {
+  color:#fff1da;background:linear-gradient(180deg,#a53f2d,#72271e);border-color:#d6a371;
+}
+#sheet #atlasStudio[data-level] .atSeekToggle svg {width:15px;height:15px}
+#sheet #atlasStudio[data-level] #atLensPanel button:focus-visible,
+#sheet #atlasStudio[data-level] #atLensPanel summary:focus-visible {outline:2px solid #ffda8e;outline-offset:2px}
+#sheet #atlasStudio[data-level] #atLensPanel :is(.atTierSeal,.atSeekToggle):hover:not(:disabled) {
+  box-shadow:inset 0 0 0 1px #f4cf92;
+}
+#sheet #atlasStudio[data-level] #atLensPanel button:disabled {opacity:.55;cursor:default}
+#sheet #atlasStudio[data-level] #atLensPanel #atlasHint {
+  position:static;display:flex;flex-direction:column;align-items:flex-end;gap:1px;
+  min-width:0;max-width:none;padding:0;background:none;border:0;box-shadow:none;
+}
+#sheet #atlasStudio[data-level] #atLensPanel #atlasPhase {color:#efdcb3;font:580 12px/1.42 var(--ui);letter-spacing:.06em}
+#sheet #atlasStudio[data-level] #atLensPanel #atlasGuide {color:#f1dfb9b3;font:500 11px/1.4 var(--ui);white-space:normal;text-align:right}
+#sheet #atlasStudio[data-level] #atScopeTools {
+  display:flex;flex-direction:column;gap:5px;align-items:flex-end;pointer-events:auto;max-width:100%;
+}
+#sheet #atlasStudio[data-level] #atlasSurface #atLayers {
+  position:static;display:flex;gap:6px;padding:0;background:none;border:0;box-shadow:none;
+}
+#sheet #atlasStudio[data-level] #atlasSurface #atLayers button.atLensTile {
+  display:grid;place-items:center;width:34px;min-width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;
+  background:linear-gradient(#413024,#241710);border:1px solid #ac8756;color:#f4d8a7;box-shadow:0 1px 4px #21170960;
+}
+#sheet #atlasStudio[data-level] #atlasSurface #atLayers button.atLensTile[aria-pressed=true] {
+  background:linear-gradient(#9b3a28,#70251e);border-color:#d6a371;color:#fff1da;
+}
+#sheet #atlasStudio[data-level] #atLayers .atLensTile b {font:600 15px/1 var(--title)}
+#sheet #atlasStudio[data-level] .atLensExtras {display:flex;gap:5px;align-items:center}
+#sheet #atlasStudio[data-level] #atLensPanel :is(.atReadKey summary,#atDrawButton) {
+  min-height:26px;padding:3px 6px;border:1px solid #be9667a0;box-shadow:none;
+  border-radius:2px;background:#2d2017eb;color:#f3dfb7;font:560 11px/1.4 var(--ui);
+}
+#sheet #atlasStudio[data-level] #atLensPanel .atReadKey>div {
+  inset:auto 0 calc(100% + 5px) auto;max-height:min(40dvh,270px);max-width:min(260px,72vw);
+  overflow:auto;z-index:8;
+}
+#sheet #atlasStudio[data-level] #atLensPanel #atlasSearch {
+  order:-1;position:relative;margin:0;display:flex;width:min(288px,74vw);max-width:100%;
+  padding-inline:7px;pointer-events:auto;border-color:#9d734b;
+}
+#sheet #atlasStudio[data-level] #atLensPanel #atlasResults {
+  position:absolute;left:auto;right:0;bottom:calc(100% + 5px);top:auto;
+  max-width:min(100%,74vw);width:100%;max-height:min(37dvh,294px);
+}
+@media (max-width:680px) {
+  #sheet #atlasStudio[data-level] #atLensPanel {right:8px;bottom:8px;max-width:calc(100% - 16px)}
+  #sheet #atlasStudio[data-level] .atSealPlaque {min-width:10rem;padding-inline-start:23px}
+  #sheet #atlasStudio[data-level] #atLensPanel #atlasGuide {display:none}
+  #sheet #atlasStudio[data-level] #atLensPanel #atlasResults {max-height:min(30dvh,204px)}
+}
+@media (forced-colors:active) {
+  #sheet #atlasStudio[data-level] .atSealPlaque {
+    background:Canvas;color:CanvasText;border:1px solid CanvasText;
+  }
+  #sheet #atlasStudio[data-level] .atTierSeal[aria-pressed=true] {background:Highlight;color:HighlightText}
+}

@@ -265,7 +265,7 @@
   function create(canvas,api) {
     const g=canvas.getContext('2d',{alpha:true}),coords=new Map();
     const activeTouches=new Map(),titles=TM.ScrollAtlasTitles?.create(canvas,schedule);
-    let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,lastHit=-1;
+    let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,flight=0,lastHit=-1;
     let width=0,height=0,dpr=1,scale=1,base=1,scopeFit=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
     let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastMap=null,artWatched=false,layered=false;
@@ -286,11 +286,34 @@
       const b=scene.drawing?plotArea():worldBounds,p=clamp(Math.min(width,height)*.14,28,100);
       tx=clamp(tx,p-b[2]*scale,width-p-b[0]*scale);ty=clamp(ty,p-b[3]*scale,height-p-b[1]*scale);
     }
+    function stopFlight(){if(flight){cancelAnimationFrame(flight);flight=0;}}
+    function flyTier(level) {
+      stopFlight();
+      const want=clamp(base*(2000/[2000,1000,430][level]),minZoom(),maxZoom());
+      if(!Number.isFinite(want)||!width||!height)return;
+      const [a,b]=toMap(width/2,height/2),from=scale,started=performance.now();
+      auto=false;
+      const apply=(t)=>{
+        scale=from*Math.pow(want/from,t);tx=width/2-a*scale;ty=height/2-b*scale;limit();schedule();
+      };
+      if(global.matchMedia?.('(prefers-reduced-motion: reduce)').matches||Math.abs(want-from)<.001){
+        apply(1);return;
+      }
+      const advance=now=>{
+        if(disposed)return;
+        const t=clamp((now-started)/240,0,1);
+        flight=t<1?requestAnimationFrame(advance):0;
+        apply(t*t*(3-2*t));
+      };
+      flight=requestAnimationFrame(advance);
+    }
     function zoom(k,x=width/2,y=height/2) {
+      stopFlight();
       const [a,b]=toMap(x,y);auto=false;scale=clamp(scale*k,minZoom(),maxZoom());
       tx=x-a*scale;ty=y-b*scale;limit();schedule();
     }
     function fit(cells=focusCells,margin=scene.boundary?.78:1) {
+      stopFlight();
       if(!width || !height || !index) return;
       const b=scene.drawing?plotArea():cells.length&&cells!==index.cells?bounds(cells):worldBounds,center=mid(b);
       const pad=width<=540?18:42,extra=scene.selected&&!scene.boundary&&!scene.drawing ? .75:margin;
@@ -718,7 +741,7 @@
       if(selected) {stroke(selected.path,'#fff1c0',5);stroke(selected.path,'#8c2815',2.6);}
       drawRoutes(selected);drawNames(visible);drawHandles();drawWorkingShape();
       g.setTransform(1,0,0,1,0,0);
-      api.zoomed?.(scale/base,auto);
+      api.zoomed?.(scale/base,auto,!!flight);
     }
     function schedule() {if(!frame&&!disposed) frame=requestAnimationFrame(draw);}
     function hit(x,y) {
@@ -737,6 +760,7 @@
       return out;
     }
     function pointerDown(e) {
+      stopFlight();
       if(e.button!==0||api.disabled()) return;
       e.preventDefault();api.hideMenu?.();api.hover?.(null);
       const p=local(e);activeTouches.set(e.pointerId,p);canvas.setPointerCapture(e.pointerId);
@@ -795,11 +819,11 @@
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
-      set,zoom,fit:()=>fit(),clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
+      set,zoom,flyTier,fit:()=>fit(),clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
       realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
-      pan:(x,y)=>{auto=false;tx+=x;ty+=y;limit();schedule();},
-      dispose:()=>{disposed=true;titles?.dispose();events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
+      pan:(x,y)=>{stopFlight();auto=false;tx+=x;ty+=y;limit();schedule();},
+      dispose:()=>{disposed=true;stopFlight();titles?.dispose();events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
         activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
         index=scene=topology=lines=chosen=target=hover=gesture=lastMap=artwork=shade=null;memo.realm.clear();memo.circuit.clear();
         canvas.width=1;canvas.height=1;}

@@ -5831,8 +5831,8 @@
     },
     {
       "path": "tm-office-tenure.js",
-      "sha256": "9331cbde956049771c1e2c07d6f2c0e4e8c9090178de0621221cb85fec5b3c39",
-      "size": 58167
+      "sha256": "2bfa46f6db9c43e463cb48983484431eb090db38e3e6e7978a22e94cd77c4c14",
+      "size": 61368
     },
     {
       "path": "tm-office-vacancy.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "e224ba82eb146b9e10db4bc6b6b65f02ba77853a2bd083ad64801fc6ad18ef0d",
+      "sha256": "d353f66794fce65e73432eeb2c739da2da9db565b2d74be779de11a11d263f4b",
       "size": 180251
     },
     {
@@ -6766,8 +6766,8 @@
     },
     {
       "path": "ui/adapter/offices.js",
-      "sha256": "1d57a50ff7158d8592d63102e0968ea4db7e90e85d4b0efbe6926cc96e59406f",
-      "size": 12341
+      "sha256": "a559f2c7c9ae5d311efe46f31deec40ddb5bd530cf5bb1c206744aad633cb947",
+      "size": 12525
     },
     {
       "path": "ui/adapter/prison.js",
@@ -7441,8 +7441,8 @@
     },
     {
       "path": "ui/screens/offices.js",
-      "sha256": "207a1d855ac10e321d76ae0db7e905b3eecfb1d0a94107d59e8d0f4ad5d3e66f",
-      "size": 16401
+      "sha256": "fd5616e99edf5dac314312d8624ffa1f13b2a8f43addd09285528d43d7f3a452",
+      "size": 17007
     },
     {
       "path": "ui/screens/presenter.js",

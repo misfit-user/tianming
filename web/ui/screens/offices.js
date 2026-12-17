@@ -32,7 +32,9 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   setVisible(prep,false);
   const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
   setVisible(acknowledge,false);
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, h('div.of-courts', courts), groupBox, deptList);
+  const returned = h('small', { role: 'status' });
+  setVisible(returned, false);
+  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, returned, h('div.of-courts', courts), groupBox, deptList);
   const right = h('section.ce-leaf.right.of-right');
   const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
   const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
@@ -73,7 +75,15 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       }}] });
     receiptAsk = ask;
   }
+  function renderOwnReturn(show) {
+    const self = show && game.perspective?.();
+    const postings = self?.isPlayer && self.previewing === false && !game.refereeTrial?.isWorld?.()
+      ? O.ownReturnJourneys?.() || [] : [];
+    setVisible(returned, postings.length > 0);
+    returned.textContent = postings.length ? postings.join('、') + '：已返回任所。此处只记行程，不作归任核验。' : '';
+  }
   function renderRequests(show) {
+    renderOwnReturn(show);
     if (receiptAsk) receiptAsk.close('changed');
     setVisible(prep,show && prepareHere());
     readiness.textContent = '';
@@ -227,6 +237,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', (x) => { if (opened && (!x || x.what !== 'office')) renderLeft(); });
+  game.on('clock:day', () => { if (opened) renderOwnReturn(true); });
   game.on('view:changed', () => renderRequests(opened));
   game.on('game:entered', () => renderRequests(false));
   game.on('game:left', () => renderRequests(false));

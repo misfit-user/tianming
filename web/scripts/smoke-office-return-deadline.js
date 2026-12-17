@@ -69,6 +69,32 @@ async function setup() {
   return { c, T, deadline, day, step, walkTo, leave, state, plan, go, actor: () => find(actor.id) };
 }
 
+function openNewOfficeBook(c) {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  function ui(file, names) {
+    const src = fs.readFileSync(path.join(__dirname, '../ui', file + '.js'), 'utf8')
+      .replace(/^import .*$/gm, '').replace(/^export /gm, '');
+    return vm.runInContext('(()=>{' + src + '\nreturn {' + names + '};})()', c, { filename: file });
+  }
+  function h(tag, props, ...children) {
+    if (!props || typeof props !== 'object' || props.tag || Array.isArray(props)) { children.unshift(props); props = {}; }
+    return { tag, props, children: children.flat(Infinity).filter(x => x != null), style: {},
+      classList: { add(){}, remove(){} }, addEventListener(){} };
+  }
+  Object.assign(c, { h, replaceChildren(n, ...children) { n.children = children.flat(Infinity).filter(x => x != null); },
+    qianzi: () => ({ setValue(){} }), num: n => n, bus: { emit(){} } });
+  c.load('tm-seat.js');
+  let rendered, other;
+  const events = new Map(), O = ui('adapter/offices', 'COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation,ownReturnJourneys');
+  const S = ui('adapter/select', 'perspective');
+  const { createOffices } = ui('screens/offices', 'createOffices');
+  const book = createOffices({ root: { append(n){ rendered = n; } }, game: { offices: O, perspective: () => S.perspective(other), on(key, fn){ events.set(key, fn); } },
+    profile: () => ({ annals: { decree: '公文' } }), role: () => ({ sovereign: false, self: '玩家属官', acts: { office: [] } }) });
+  const text = n => typeof n === 'string' ? n : (n?.hidden ? '' : (n?.textContent || '') + (n?.children || []).map(text).join(''));
+  book.show('东城署');
+  return { text: () => text(rendered), update() { events.get('clock:day')?.(); }, look(who) { other = who; events.get('view:changed')(); }, book };
+}
+
 (async function () {
   const stayed = await setup();
   await stayed.walkTo(stayed.deadline);
@@ -102,7 +128,25 @@ async function setup() {
   assert.equal(stayed.actor()._officeJourney.phase, 'outbound');
   assert.equal(oldReturnState, 'returned_pending_report');
   assert.equal(returning.state().reports.length, 0, 'the clock does not file or approve a return report');
+  if (process.argv.includes('--reproduce-return-view')) {
+    const originalBook = openNewOfficeBook(returning.c);
+    assert.doesNotMatch(originalBook.text(), /已返回任所/);
+    assert.match(returning.T.renderPanel(), /returned_pending_report.*归任报告/);
+    const rejected = returning.T.uiReport('sub', returning.leave().id);
+    assert.equal(rejected.reason, 'return_report_authority_required');
+    assert.equal(returning.state().reports.length, 0);
+    console.log('REPRODUCED: NewUI has no return, while the old book offers the applicant an invalid verification action');
+    return;
+  }
 
+  const notice = openNewOfficeBook(returning.c);
+  assert.match(notice.text(), /署丞：已返回任所。此处只记行程，不作归任核验。/);
+  assert.match(returning.T.renderPanel(), /已返回任所/);
+  assert.doesNotMatch(returning.T.renderPanel(), /data-office-tenure="report"/);
+  notice.look('boss');
+  assert.doesNotMatch(notice.text(), /已返回任所/);
+  notice.look(undefined);
+  assert.match(notice.text(), /已返回任所/);
   const actualArrival = JSON.stringify(returning.c.GM);
   returning.c.GM = JSON.parse(midway);
   returning.actor()._officeJourney.planId = 'another-office-plan';
@@ -110,8 +154,21 @@ async function setup() {
   assert.equal(returning.actor().location, '东城');
   assert.equal(returning.leave().status, 'overdue', 'another journey cannot close the original leave');
   assert.equal(returning.state().reports.length, 0);
+  notice.update();
+  assert.doesNotMatch(notice.text(), /已返回任所/, 'only the real same-case arrival may show in the original book');
   returning.c.GM = JSON.parse(actualArrival);
+  const beforeRead = JSON.stringify(returning.c.GM);
+  notice.update();
+  assert.equal(JSON.stringify(returning.c.GM), beforeRead);
+  assert.match(notice.text(), /已返回任所/);
 
+  const actionId = returning.leave().steps.find(step => step.phase === 'return').actionId;
+  delete returning.c.GM._npcActionState.receipts[JSON.stringify([actionId, 'return'])];
+  notice.update();
+  assert.doesNotMatch(notice.text(), /已返回任所/, 'a status label without the real return action is not displayed');
+  returning.c.GM = JSON.parse(actualArrival);
+  notice.update();
+  assert.match(notice.text(), /已返回任所/);
   const intact = JSON.stringify([returning.state(), returning.plan()]);
   await returning.step();
   assert.equal(JSON.stringify([returning.state(), returning.plan()]), intact, 'the completed travel does not repeat its status or ledger facts');
@@ -120,9 +177,13 @@ async function setup() {
   assert.equal(returning.leave().status, 'returned');
   assert.equal(returning.state().reports.length, 1);
   assert.equal(returning.plan().status, 'done');
+  notice.update();
+  assert.match(notice.text(), /已返回任所。此处只记行程，不作归任核验。/);
+  assert.doesNotMatch(notice.text(), /归任事实已核|已核验/, 'a real supervisor-side verification is not a received reply');
+  assert.equal(returning.plan().messages.some(m => m.kind === 'return_report'), false);
   await returning.step();
   assert.equal(returning.state().reports.length, 1);
   assert.equal(returning.leave().status, 'returned');
   assert.deepEqual([...stayed.c.apiAttempts, ...returning.c.apiAttempts], []);
-  console.log('PASS office return deadline: day boundary, late return after save-shaped readback, state/receipt remain separate, no model');
+  console.log('PASS office return deadline: day boundary, late return after save-shaped readback, new and old office views separate arrival from a verification receipt, no model');
 })().catch(e => { console.error(e.stack); process.exitCode = 1; });

@@ -589,18 +589,62 @@
       usualDutyLocationId: c.usualDutyLocationId, jurisdictionIds: c.jurisdictionIds.slice(), presence: p, leave: st && A(st.leaves).filter(function (x) { return x.holderId === key(ch.id) && !/^(returned|rejected|withdrawn)$/.test(x.status); }).map(copy) || [], delegation: st && A(st.delegations).filter(function (x) { return x.delegateId === key(ch.id) && x.active; }).map(copy) || [] }); });
     return out;
   }
+  // The applicant can see their own evidenced arrival, not the superior's
+  // verification record. No notice or approval is created by this read.
+  function ownReturnJourneys(g) {
+    var ch = player(g), history = g && g._npcActionState && g._npcActionState.receipts;
+    if (g !== G() || !HS || !ch || !history || !alive(ch) || !ch.isPlayer || !ch.id ||
+        key(g.playerCharacterId) !== key(ch.id) || HS.identity(g, ch.id).char !== ch ||
+        g.busy || g._loadHydrationPending || g._endTurnBusy || g._endTurnCommitPending) return [];
+    var grants = HS.assignments(g, ch), out = [], now = day(g);
+    grants.forEach(function (a) {
+      if (a.delegated || !currentAppointment(g, a)) return;
+      var pos = position(g, a.pos.id, a.organizationId), st = state(a.pos, false);
+      if (!st || !pos || pos.pos !== a.pos) return;
+      A(st.leaves).forEach(function (leave) {
+        var trip = leave && leave.returnJourney;
+        if (!trip || !permissionIdentity(leave, ch, pos, a) ||
+            !/^(returned_pending_report|returned)$/.test(leave.status) || trip.status !== 'arrived' ||
+            trip.phase !== 'return' || trip.purpose !== 'return_to_duty' || trip.id !== 'journey:' + leave.id + ':return' ||
+            !leave.returnLocationId || trip.toRegionId !== leave.returnLocationId || n(trip.arrivedDay, Infinity) > now) return;
+        var plans = A(g._npcPlans).filter(function (p) { return p && p.id === trip.planId; }), plan = plans[0];
+        if (plans.length !== 1 || plan.type !== 'office_leave' || key(plan.actorId) !== key(ch.id) ||
+            plan.officeTenure?.leaveId !== leave.id || key(plan.officeTenure.positionId) !== key(a.pos.id) ||
+            key(plan.officeTenure.organizationId) !== key(a.organizationId)) return;
+        var returns = A(leave.steps).filter(function (step) {
+          if (!step || step.phase !== 'return' || key(step.actorId) !== key(ch.id) || step.termsVersion !== leave.termsVersion) return false;
+          var receipt = history[JSON.stringify([step.actionId, 'return'])]?.result, ref = receipt?.operationRefs?.[0];
+          return receipt?.schemaVersion === 2 && receipt.outcome === 'started' && receipt.behaviorType === 'office_tenure' &&
+            receipt.phase === 'return' && key(receipt.actorId) === key(ch.id) && receipt.actionId === step.actionId &&
+            ref?.kind === 'office_tenure' && ref.phase === 'return' && ref.id === step.id &&
+            ref.requestId === leave.id && key(ref.positionId) === key(a.pos.id) && ref.journeyId === trip.id;
+        });
+        if (returns.length === 1) out.push({ positionName: a.pos.name, positionId: key(a.pos.id), leaveId: leave.id });
+      });
+    });
+    return out;
+  }
   function renderPanel() {
     var g = G(), ch = player(g); if (!g || !ch || !HS) return '';
     var rows = view(g, ch); if (!rows.length) return '';
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (x) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x]; }); }
     var html = '<div data-office-tenure-panel style="margin:0 0 10px;padding:8px;border:1px solid var(--color-border-subtle);border-radius:6px;background:var(--color-surface-elevated);"><b>任职地域与在场</b>';
-    rows.forEach(function (r) { var l = r.leave[0], label = r.positionId + ' · ' + (r.dutyMode === 'field' ? '巡历/奉差型' : r.dutyMode === 'resident' ? '驻任型' : '尚未配置'); html += '<div style="margin-top:5px;">' + esc(label) + ' · 通常驻地：' + esc(r.usualDutyLocationId || '未详') + ' · 当前：' + esc(r.presence.status) + (l ? ' · 离任：' + esc(l.status) + '<button class="bt bsm" data-office-tenure="report" data-position-id="' + esc(r.positionId) + '" data-leave-id="' + esc(l.id) + '">归任报告</button>' : '<button class="bt bsm" data-office-tenure="request" data-position-id="' + esc(r.positionId) + '">申请离任</button>') + '</div>'; });
+    var journeys = ownReturnJourneys(g);
+    rows.forEach(function (r) {
+      var l = r.leave[0], label = r.positionId + ' · ' + (r.dutyMode === 'field' ? '巡历/奉差型' : r.dutyMode === 'resident' ? '驻任型' : '尚未配置');
+      var landed = l && journeys.some(function (j) { return j.positionId === key(r.positionId) && j.leaveId === l.id; });
+      var authority = landed && l.status === 'returned_pending_report' && authorityTarget(g, position(g, r.positionId, r.organizationId));
+      var review = authority && authority.id === ch.id ? '<button class="bt bsm" data-office-tenure="report" data-position-id="' + esc(r.positionId) + '" data-leave-id="' + esc(l.id) + '">归任报告</button>' : '';
+      html += '<div style="margin-top:5px;">' + esc(label) + ' · 通常驻地：' + esc(r.usualDutyLocationId || '未详') +
+        ' · 当前：' + esc(r.presence.status) + (l ? ' · 离任：' + (landed ? '已返回任所（仅为行程记录）' : esc(l.status)) + review :
+          '<button class="bt bsm" data-office-tenure="request" data-position-id="' + esc(r.positionId) + '">申请离任</button>') + '</div>';
+    });
     html += '</div>'; return html;
   }
   function uiRequest(positionId) { var g = G(), ch = player(g), dest = root.prompt ? root.prompt('目的地 ID（必须是已解析地块）', '') : ''; if (!dest) return; var start = Number(root.prompt('出发日（当前日为 ' + day(g) + '）', day(g))); var end = Number(root.prompt('最晚归任日', start + 5)); var r = submit(ch, { actionId: 'ui:leave:' + positionId + ':' + g.turn, behaviorType: 'office_tenure', phase: 'request', actorId: ch.id, positionId: positionId, destinationId: dest, startDay: start, latestReturnDay: end, kind: 'private', reason: '个人事务' }, true); if (root.toast) root.toast(r.reason); if (root.renderOfficeTree) root.renderOfficeTree(true); return r; }
   function uiReport(positionId, leaveId) { var g = G(), ch = player(g), r = submit(ch, { actionId: 'ui:report:' + leaveId + ':' + g.turn, behaviorType: 'office_tenure', phase: 'report', actorId: ch.id, positionId: positionId, leaveId: leaveId, content: '已归任并交代在途事务' }, true); if (root.toast) root.toast(r.reason); if (root.renderOfficeTree) root.renderOfficeTree(true); return r; }
 
-  var API = { version: VERSION, config: cfg, state: state, view: view, presence: presence, canAct: canAct, authorityTarget: authorityTarget,
+  var API = { version: VERSION, config: cfg, state: state, view: view, ownReturnJourneys: ownReturnJourneys, presence: presence, canAct: canAct, authorityTarget: authorityTarget,
     privateTravelDuties: privateTravelDuties, privateTravelPermission: privateTravelPermission, isCurrentAppointment: currentAppointment,
     requestLeave: function (actor, d, human) { return submit(actor, Object.assign({}, d, { behaviorType: 'office_tenure', phase: 'request', actorId: actor && actor.id, leaveKind: d && d.kind }), human === true); },
     decideLeave: function (actor, d, human) { return submit(actor, Object.assign({}, d, { behaviorType: 'office_tenure', phase: 'decide', actorId: actor && actor.id }), human === true); },

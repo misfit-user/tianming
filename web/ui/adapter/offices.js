@@ -95,6 +95,11 @@ export function ownPublicTransferRequests() {
   return w.TM?.NPC?.ActionLedger?.playerOfficeRequestProgress?.() || null;
 }
 
+export function ownReturnJourneys() {
+  const rows = w.TM?.OfficeTenure?.ownReturnJourneys?.(G()) || [];
+  return [...new Set(rows.map((row) => row.positionName).filter(Boolean))];
+}
+
 export function checkPublicTransferPreparation() {
   return w.TM?.NPC?.LocalAI?.officeRequestPreparation?.() || 'unavailable';
 }

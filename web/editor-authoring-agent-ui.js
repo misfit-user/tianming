@@ -4086,9 +4086,57 @@
       });
     });
   }
+  // Only restore text entered in a zero-message workshop composer through a
+  // user-confirmed reload of the same saved project and exact revision. Session
+  // archives remain authoritative for real threads, reviews and scoped briefs.
+  var RELOAD_COMPOSER_KEY='tm_workshop_reload_composer_v1';
+  function _wsReloadComposer(scope) {
+    var panel=ui.els && ui.els.panel;
+    return _wsRailHost() && panel && panel.matches('[slot="full-agent"]') &&
+      panel.closest('#tm-scroll-editor[data-studio-complete]') &&
+      scope.durable && scope.projectId && scope.revision && ui._wsAutoScope===scope.key && ui.els.req &&
+      !ui.running && !ui._sessionSwitch && !ui._wsRestoring && !ui._wsReadOnly &&
+      !ui._workSession && !ui.draft && !ui._pendingPlan && !ui._pendingClarify &&
+      !ui._goal && !ui._recovery && !ui._deskBrief && !ui._deskBriefBlocked &&
+      !ui._criticsArmed && !ui._autoModeArmed && !ui._emptySendMode &&
+      !(ui._ctx && ui._ctx.pinned) && !(ui._mentions || []).length &&
+      !(ui.conversation || []).length && !(ui.els.log && ui.els.log.children.length);
+  }
+  function _wsLeaveComposer(event) {
+    if (event.persisted) return; // the original live page is still in the back/forward cache
+    try {
+      global.sessionStorage.removeItem(RELOAD_COMPOSER_KEY);
+      var scope=_wsScope();
+      if (!_wsReloadComposer(scope)) return;
+      var att=_attState(), text=ui.els.req.value;
+      if (att.pending || att.files.length || (att.images || []).length ||
+          !text.trim() || text.length>120000 || _wsCopy({input:text}).input!==text) return;
+      global.sessionStorage.setItem(RELOAD_COMPOSER_KEY,JSON.stringify({
+        key:scope.key,projectId:scope.projectId,revision:scope.revision,text:text
+      }));
+    } catch (_) {} // unavailable tab storage leaves the existing unload warning in force
+  }
+  function _wsResumeComposer(scope) {
+    try {
+      if (global.performance.getEntriesByType('navigation')[0]?.type!=='reload') return;
+      var entry=global.sessionStorage.getItem(RELOAD_COMPOSER_KEY);
+      if (!entry) return;
+      var saved=JSON.parse(entry);
+      // A refresh buffer is one-shot: an older pending text must not reappear
+      // after typing, sending or starting another conversation.
+      global.sessionStorage.removeItem(RELOAD_COMPOSER_KEY);
+      if (saved.key!==scope.key || saved.projectId!==scope.projectId || saved.revision!==scope.revision ||
+          !_wsReloadComposer(scope) || ui.els.req.value || typeof saved.text!=='string' ||
+          !saved.text.trim() || saved.text.length>120000) return;
+      ui.els.req.value=saved.text;
+      _autoGrowReq(); _syncEmpty();
+      setStatus('已恢复本标签页未发出的文字，没有发送。');
+    } catch (_) {}
+  }
+  global.addEventListener('pagehide',_wsLeaveComposer);
   function _wsAutoRestore() {
     if (ui._workSession || ui.running || ui._sessionSwitch || ui._wsReadOnly || !ui.els) return;
-    var scope = _wsScope(), token = {};
+    var scope = _wsScope(), token = {}, noSavedThread=false;
     // A dock can mount before IndexedDB hydration of the app's project slot.
     // A transient placeholder ID must not mark that document as checked.
     if (!scope.durable || ui._wsAutoScope === scope.key) return;
@@ -4110,8 +4158,13 @@
           setStatus('保留本页的新输入。上次会话可从会话簿打开。'); return false;
         }} : null);
       }
+      noSavedThread=!record||record.explicitlyBlank===true;
       if (!record) _migrateLegacyThread();
-    }).catch(function (e) { _wsError(e); }).finally(function () { _wsEndSwitch(token); });
+    }).catch(function (e) { _wsError(e); }).finally(function () {
+      if (ui._sessionSwitch!==token) return;
+      _wsEndSwitch(token);
+      if (noSavedThread) _wsResumeComposer(_wsScope());
+    });
   }
 
   // S5(CC sessions 对照) · 会话体系：会话=独立线程·绑定剧本文件（fileKey）·切会话即切剧本。

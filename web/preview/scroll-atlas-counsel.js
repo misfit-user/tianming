@@ -2,13 +2,13 @@
 (function(global){
   'use strict';
   const TM=global.TM=global.TM||{},A=TM.ScrollAtlasAgent,M=TM.ScrollAtlasModel;
-  function create({state,adapter,lease,E,icon,idx,selected,slice,point,close,apply,locate,offerFile,prefill,registration,review,picked,registry}) {
+  function create({state,adapter,lease,E,icon,idx,selected,slice,point,close,apply,locate,locateReview,canLocateReview,offerFile,prefill,registration,review,picked,registry}) {
     const offline=document.documentElement.hasAttribute('data-tm-offline');
     const engine=TM.AuthoringAgent;
     const ctx={id:selected?.id||'',circuitId:slice?.id||'',circuitOwner:slice?.owner||'',from:point?.from?.slice(),step:point?.step};
     if(picked){ctx.picked=picked.slice();ctx.pickOwner=slice.owner;}
     const readRegistration='查看本处登记';
-    let pane=null,box=null,task=prefill||(registration?readRegistration:''),auto=false,mode='local',phase='edit',result=null,error=null,progress='',approval=null,controller=null,serial=0;
+    let pane=null,box=null,task=prefill||(registration?readRegistration:''),auto=false,mode='local',phase='edit',result=null,error=null,progress='',approval=null,controller=null,serial=0,reviewing=-1;
     const current=()=>!!pane?.isConnected&&adapter.isLeaseCurrent(lease,true);
     const button=(k,label,style='',attrs='')=>'<button type="button" data-counsel="'+k+'" class="'+style+'" '+attrs+'>'+label+'</button>';
     const textButton=(k,label,style='',attrs='')=>button(k,E(label),style,attrs);
@@ -163,15 +163,21 @@
         '<polygon fill="'+E(p.color)+'" points="'+p.points.map(v=>v.join(',')).join(' ')+'"><title>'+E(p.name)+'</title></polygon>').join('')+'</svg><figcaption>草创轮廓 · 应用后可勘界</figcaption></figure>':'';
       const grouped=picked&&plan.rows.every(r=>r.id&&picked.includes(r.id)&&!r.edge);
       const compact=grouped&&plan.report?.audit?.ok&&plan.actions?.every(a=>a==='verify');
-      const row=r=>{
+      const locator=(r,i)=>{
+        if(!canLocateReview?.(r))return '';
+        return textButton('reviewLocate:'+i,'图上核对','gsAtLocate',
+          'aria-label="'+E('在原地图核对 '+r.title+' · '+r.what)+'" aria-pressed="'+(reviewing===i)+'"');
+      };
+      const row=(r,i)=>{
         const change='<p><del>'+E(r.from)+'</del><i> → </i><ins>'+E(r.to)+'</ins></p>';
-        if(grouped)return '<li title="'+E(r.extra)+'"><div><strong class="gsAtOrder">'+(picked.indexOf(r.id)+1)+'</strong><b>'+E(r.title)+'</b><span>'+E(r.what)+'</span></div>'+change+'</li>';
-        return '<li><div><b>'+E(r.title)+'</b><span>'+E(r.what)+'</span></div>'+change+'<small>'+E(r.extra)+'</small>'+(r.edge?beforeAfter(r.edge):'')+'</li>';
+        if(grouped)return '<li title="'+E(r.extra)+'"><div><strong class="gsAtOrder">'+(picked.indexOf(r.id)+1)+'</strong><b>'+E(r.title)+'</b><span>'+E(r.what)+'</span>'+locator(r,i)+'</div>'+change+'</li>';
+        return '<li><div><b>'+E(r.title)+'</b><span>'+E(r.what)+'</span>'+locator(r,i)+'</div>'+change+'<small>'+E(r.extra)+'</small>'+(r.edge?beforeAfter(r.edge):'')+'</li>';
       };
       return '<div class="gsAtReviewPages" tabindex="0" role="region" aria-label="差异清单"><div class="gsAtReview"><b>'+(plan.command?'核对 '+plan.rows.length+' 项改动':'确认后续操作')+'</b><span>尚未写入</span></div>'+
         (compact?'<span class="gsAtVerified">✓ 地图校验通过 · 可整组撤销</span>':(plan.report?'<p class="gsAtHelp">'+E(plan.report.title+' · '+plan.report.count)+'</p>':'')+
         (plan.actions?.length?'<p class="gsAtSequence">'+E(described(plan))+'</p>':''))+
         (plan.notice?'<p class="gsAtHelp">'+E(plan.notice)+'</p>':'')+drawing+
+        '<p class="gsAtLocateStatus" role="status" hidden></p>'+
         '<ol class="gsAtDiff'+(grouped?' gsAtGroup':'')+'">'+plan.rows.map(row).join('')+'</ol>'+
         (grouped?scopeDetails():'')+
         (plan.command?'<p class="gsAtHelp">整组同时写入，一次撤销即可还原。'+(plan.actions?.includes('save')?'如需改回已保存版本，撤销后再保存。':'')+'</p>':'')+
@@ -196,7 +202,7 @@
       q('#atTask')?.focus({preventScroll:true});
     }
     function toEdit(err) {
-      review=false;phase='edit';approval=null;result=null;auto=false;error=err||null;render();
+      locateReview?.(null);reviewing=-1;review=false;phase='edit';approval=null;result=null;auto=false;error=err||null;render();
     }
     function showSend() {
       if(offline||mode!=='model')return;
@@ -259,6 +265,20 @@
         if(!current())throw Error('舆图已变化，请重新查阅。');
         return locate(result.report.items[Number(k.slice(7))]);
       }
+      if(k.startsWith('reviewLocate:')&&phase==='review'){
+        if(!current())throw Error('原卷已变化，请重新核对。');
+        const index=Number(k.slice(13)), row=result.rows[index];
+        if(!row||!canLocateReview?.(row))return;
+        const previous=reviewing;
+        reviewing=index===previous?-1:index;
+        const name=locateReview?.(reviewing<0?null:row);
+        for(const b of box.querySelectorAll('[data-counsel^="reviewLocate:"]'))
+          b.setAttribute('aria-pressed',String(b.dataset.counsel==='reviewLocate:'+reviewing));
+        const notice=q('.gsAtLocateStatus');
+        notice.hidden=reviewing<0;
+        notice.textContent=reviewing<0?'':'原图已标记：'+name+ '。再点本项可返回原视角；改动尚未应用。';
+        return;
+      }
       if(k==='return')return toEdit();
       if(k==='reject'&&phase==='review')return close('已退回整组改动。舆图未改。');
       if(k==='apply'&&phase==='review')return commit();
@@ -306,7 +326,7 @@
       render();
       if(global.innerWidth>795)q('#atTask')?.focus({preventScroll:true});
     }
-    function dispose(){serial++;controller?.abort();controller=null;approval=null;result=null;box=null;pane=null;}
+    function dispose(){locateReview?.(null);serial++;controller?.abort();controller=null;approval=null;result=null;box=null;pane=null;}
     return {mount,dispose,previewPicked:()=>{if(picked&&phase==='edit'&&mode==='local'&&task.trim())execute(false).catch(e=>toEdit(e));},holding:()=>phase!=='report'&&(phase!=='edit'||!!task.trim()&&!isRegistration()),running:()=>phase==='running'};
   }
   TM.ScrollAtlasCounsel=Object.freeze({create});

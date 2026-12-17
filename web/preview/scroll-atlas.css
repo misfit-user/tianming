@@ -987,3 +987,12 @@
   #work .adminBridge .abHeading {flex-wrap:wrap}
   #work .adminBridge .abActions {width:100%;justify-content:flex-start}
 }
+
+#atlasStudio .gsAtLocate{
+  color:#704723;border:1px solid #af9469;background:transparent;min-height:27px;
+  padding:2px 6px;font:inherit;font-size:12px;white-space:nowrap;
+}
+#atlasStudio .gsAtLocate[aria-pressed=true]{background:#efe0bb;border-color:#9a641c;}
+#atlasStudio .gsAtLocate:focus-visible{outline:2px solid #8d5330;outline-offset:1px;}
+#atlasStudio .gsAtLocateStatus{margin:4px 0;font-size:13px;color:#624b42;}
+#atlasStudio .gsAtDiff.gsAtGroup li:has(.gsAtLocate)>div{flex-wrap:wrap;min-width:0;}

@@ -296,10 +296,23 @@
       if(x.realm&&idx.realms.has(x.realm))return selectRealm(idx.realms.get(x.realm));
       throw Error('找不到唯一对象，未定位。请先核对编号。');
     }
+    function reviewTarget(row){
+      if(!row?.id||['分设','绘地'].includes(row.what))return null;
+      const matches=idx.byId.get(row.id);
+      const found=matches?.length===1&&matches[0];
+      return found&&view.hasShape(found)?found:null;
+    }
+    function locateReview(row){
+      if(!row){view?.reviewAt(null);return false;}
+      if(mode!=='ask'||!adapter.isLeaseCurrent(lease,true))throw Error('原卷已变化，请重新核对。');
+      const found=reviewTarget(row);
+      if(!found||!view.reviewAt(found))throw Error('原图没有可唯一定位的轮廓。');
+      return found.label;
+    }
     async function applyTask(edit,actions=[]) {
       if(!el||blocked()||!adapter.isLeaseCurrent(lease,true))throw Error('这卷内容已变化，请重新核对。');
       try {
-        if(edit)transact(edit);else dismissCounsel();
+        if(edit){locateReview(null);transact(edit);}else dismissCounsel();
         if(!actions.length)return;
         const done=edit?['已应用，可撤销']:[];
         if(actions.includes('verify'))done.push('地图通过校验');
@@ -328,7 +341,7 @@
       clearSearch();
       const point=mode==='boundary'?view.selection():null;
       const registration=!prefill&&!multi&&!point?.from&&!!(selected?.id||slice?.id);
-      counselor=TM.ScrollAtlasCounsel.create({state,adapter,lease,E,icon,idx,selected,slice,point,close:dismissCounsel,apply:applyTask,locate:locateTask,prefill,registration,review,picked:multi?[...multi.ids]:null,registry:adminIndex,offerFile:()=>openFiles(true)});
+      counselor=TM.ScrollAtlasCounsel.create({state,adapter,lease,E,icon,idx,selected,slice,point,close:dismissCounsel,apply:applyTask,locate:locateTask,locateReview,canLocateReview:r=>!!reviewTarget(r),prefill,registration,review,picked:multi?[...multi.ids]:null,registry:adminIndex,offerFile:()=>openFiles(true)});
       mode='ask';render(false);
       if(review&&multi)counselor.previewPicked();
       else $('#atTask')?.focus({preventScroll:true});

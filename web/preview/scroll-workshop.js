@@ -766,7 +766,7 @@
   root.append(telemetryStyle);
   const atlasStyle=document.createElement('link');
   atlasStyle.rel='stylesheet';
-  atlasStyle.href='scroll-atlas.css?v=workshop-r18-desktop-review';
+  atlasStyle.href='scroll-atlas.css?v=workshop-atlas-review-location';
   root.append(atlasStyle);
   // 青缃：材质与插图独立于编辑和地图；装饰样式缺失仍保留书卷交互。
   const folioStyle=document.createElement('link');

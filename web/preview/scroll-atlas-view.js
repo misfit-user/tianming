@@ -339,6 +339,27 @@
       scale=clamp(camera.scale,minZoom(),maxZoom());auto=false;
       tx=width/2-camera.center[0]*scale;ty=height/2-camera.center[1]*scale;limit();schedule();
     }
+    // A review mark belongs only to the view, never to scene.selected or
+    // scene.multi (both determine which map operations may run).
+    let reviewMark=null,reviewOrigin=null;
+    function reviewAt(cell) {
+      if(!cell){
+        if(!reviewMark)return false;
+        reviewMark=null;
+        const previous=reviewOrigin;reviewOrigin=null;
+        if(previous?.camera){scopeFit=previous.scopeFit;restoreCamera(previous.camera);}else fit();
+        delete canvas.dataset.reviewCell;
+        schedule();return false;
+      }
+      const item=byIndex.get(cell.i);
+      if(!item||item.cell!==cell)return false;
+      if(!reviewMark)reviewOrigin={camera:readCamera(),scopeFit};
+      stopFlight();reviewMark=item;
+      canvas.dataset.reviewCell=cell.id;
+      fit([cell],.72);
+      auto=false;
+      schedule();return true;
+    }
     function notifyPoint() { api.point?.(chosen,target); }
     function clearPoint() {chosen=null;target=null;drag=false;notifyPoint();schedule();}
     function select(p) {
@@ -739,6 +760,10 @@
       }
       drawNetwork();engraveSelected(selected);
       if(selected) {stroke(selected.path,'#fff1c0',5);stroke(selected.path,'#8c2815',2.6);}
+      if(reviewMark){
+        stroke(reviewMark.path,'#fff3cf',6);
+        stroke(reviewMark.path,'#9a641c',3);
+      }
       drawRoutes(selected);drawNames(visible);drawHandles();drawWorkingShape();
       g.setTransform(1,0,0,1,0,0);
       api.zoomed?.(scale/base,auto,!!flight);
@@ -819,12 +844,12 @@
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
-      set,zoom,flyTier,fit:()=>fit(),clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
+      set,zoom,flyTier,fit:()=>fit(),reviewAt,clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
       realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{stopFlight();auto=false;tx+=x;ty+=y;limit();schedule();},
       dispose:()=>{disposed=true;stopFlight();titles?.dispose();events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
-        activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
+        reviewMark=reviewOrigin=null;activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
         index=scene=topology=lines=chosen=target=hover=gesture=lastMap=artwork=shade=null;memo.realm.clear();memo.circuit.clear();
         canvas.width=1;canvas.height=1;}
     };

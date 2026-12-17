@@ -12,7 +12,8 @@ const edict='诏准下科取士名额由350人调至370人。',task='核查乡�
 const plain=x=>JSON.parse(JSON.stringify(x)),txt=x=>JSON.stringify(x);
 const reply=(text='',calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
 const byId=(x,k)=>x._edictTracker?.find(y=>y.id===k);
-const safeCopy=x=>JSON.stringify([x.guoku,x.neitang,x.letters,x._publicTreasuryTransfers]);
+const safeCopy=(x,withLetters=true)=>JSON.stringify([x.guoku,x.neitang,withLetters?x.letters:null,x._publicTreasuryTransfers]);
+const groupText='谨问南京秋日诸君安好。',personalText='一对一原拟稿，不随群函发送。';
 function h(tag,props,...children){
  if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
  const n={tag,props,hidden:props.hidden===true,addEventListener:noop,style:{},dataset:{},value:'',focus:noop,scrollIntoView:noop,options:[],
@@ -35,7 +36,8 @@ function ports(){
  const sheets=[];
  return {sheets,h,replaceChildren,
   cover:()=>({painted:Promise.resolve(),done:noop}),
-  qianzi:(_rows,{value=''}={})=>({tag:'select',getValue:()=>value,setValue:v=>{value=v;},children:[]}),
+  qianzi:(rows,{value='',onchange=noop}={})=>({tag:'select',rows,getValue:()=>value,setValue:v=>{value=v;},
+   choose(v){assert(rows.some(x=>x.value===v));value=v;onchange();},children:[]}),
   zhou:()=>h('div'),loadFonts:async()=>{},closeScrolls:noop,yapai:noop,
   faceDot:()=>null,
   juan(opts){
@@ -121,6 +123,7 @@ function judge(w,e,t,errors){
  let steps,last,serial=0,applied=0,progress=0,history=0;
  w.hook((conv,opt)=>{
   try{
+   assert(!txt(conv).includes(groupText)&&!txt(conv).includes(personalText));
    if(opt.id==='referee-chronicle'){
     const r=JSON.parse(conv.messages[0].text).rows;
     assert.deepEqual(r.map(x=>x.fact),[fact]);
@@ -158,12 +161,12 @@ function judge(w,e,t,errors){
  });
  return ()=>[applied,progress,history];
 }
-function readState(w,x,e,t,quota,before,turn=2,report=5){
+function readState(w,x,e,t,quota,before,turn=2,report=5,{independentLetters=false}={}){
  const {c}=w;
  assert.equal(x.turn,turn);assert.equal(c.TM.SimTime.now(x),(turn-1)*30);
  assert.equal(quota.quotaPerExam,370);
  assert(!quota.currentExam&&!quota.currentEnke&&!x._kejuPendingAssignment?.length);
- assert.equal(safeCopy(x),before,'neither the new quota nor an unverified report spends funds or sends a letter');
+ assert.equal(safeCopy(x,!independentLetters),before,'neither the quota nor the report implies any money movement; independent mail is verified separately');
  const a=byId(x,e.id),row=c.TM.ImperialOrders.all(x).find(v=>v.c.id===t.id)?.c;
  assert.equal(a.status,'completed');assert.equal(a.outcomes.length,1);
  const r=a.outcomes[0];
@@ -438,7 +441,7 @@ async function unresolvedPublication(corrupt=false){
  }
  assert.equal(w.online(),0);
 }
-async function publishFromOpening(w){
+async function publishFromOpening(w,remain=[]){
  const {game,views,createEdict,profileOf,world:g,c}=w,canvas=h('main');
  let broadClear=0;
  c.TMPhase8FormalBridge={clearEdictDrafts(){broadClear++;}};
@@ -456,12 +459,12 @@ async function publishFromOpening(w){
   return sheet;
  };
  textarea.value=edict;textarea.props.oninput();
- assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['order']);
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['order',...remain]);
  const hand=await preview();
  hand.opts.actions.find(a=>a.label==='入档').onclick({close:hand.close});
  assert.equal(g.edicts.length,1);assert.equal(g.edicts[0].status,'draft');
  assert.equal(textarea.value,edict);assert.equal(game.edict.draft().political,edict);
- assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['order']);
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['order',...remain]);
  const enact=sheet=>sheet.opts.actions.find(a=>a.label==='颁行').onclick({close:sheet.close});
  const refused=await preview();
  node(refused,'textarea.ed-polished').value='   ';enact(refused);
@@ -478,12 +481,14 @@ async function publishFromOpening(w){
  const e=g.edicts.at(-1);assert(e._examPlacesOrigin);assert(!byId(g,e.id));
  assert.equal(e.status,'promulgated');assert.equal(g.edicts.filter(a=>a.status==='promulgated').length,1);
  assert.equal(game.edict.draft().xinglu,conduct.value);assert.equal(conduct.value,'此为另拟行止。');
- assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['conduct']);
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['conduct',...remain]);
  enact(seal);assert.equal(g.edicts.length,2,'the consumed preview cannot publish twice');
  conduct.value='';conduct.props.oninput();
  // The independent draft survives; normally clearing it leaves no hidden copy.
  assert.equal(w.fields.get('xinglu-pub').value,'');
- assert.equal(game.refereeTrial.request().ready,true,'a genuinely enacted decree is not an unsubmitted draft');
+ const after=game.refereeTrial.request();
+ assert.equal(after.ready,remain.length===0,'a genuinely enacted decree is not an unsubmitted draft');
+ assert.deepEqual(plain(after.draftKinds||[]),remain);
  assert.equal(game.edict.draft().political,'');assert.equal(textarea.value,'');
  assert(g.qijuHistory.some(q=>q._edictRef===e.id&&q.content.endsWith(edict)));
  assert.equal(game.edict.promulgated().length,1);assert.equal(w.c.P.keju.quotaPerExam,350);
@@ -504,7 +509,7 @@ async function publishFromOpening(w){
  }
  return {e,readArchive};
 }
-async function writeLettersFromOpening(w){
+async function writeLettersFromOpening(w,{keepPersonal=false,urgent=false}={}){
  const {game,c,createLetters,profileOf,world:g,B,openRehearsalTurn,views}=w,canvas=h('main');
  const names=['毛一鹭','毕自严'];
  const receivers=names.map(name=>{
@@ -513,7 +518,7 @@ async function writeLettersFromOpening(w){
   return {id:p.id,name:p.name,location:p.location,officialTitle:p.officialTitle,alive:true,faction:'甲国',factionId:'fa'};
  });
  g.chars.push(...receivers);
- g._capital='京师';
+ g._capital=catalogue.characters.find(x=>x.name===catalogue.playerInfo.characterName).location;
  c._isSameLocation=(x,y)=>x===y;
  let seq=0;
  c.uid=()=> 'first-play-mail-'+(++seq);
@@ -547,7 +552,7 @@ async function writeLettersFromOpening(w){
  };
  const btn=(tag,label)=>find(canvas,n=>n.tag===tag&&(!label||n.textContent===label))[0];
  const send=()=>{const b=btn('button.slip.go',profileOf(game.perspective()).letters.send);assert(b);b.props.onclick();};
- const personal='一对一原拟稿，不随群函发送。',group='谨问南京秋日诸君安好。';
+ const personal=personalText,group=groupText;
  choose(names[0]);put(personal);
  assert.deepEqual(plain(B.state().draftKinds),['letter']);
  btn('button.lt-multi').props.onclick();
@@ -555,7 +560,11 @@ async function writeLettersFromOpening(w){
  assert.equal(g.letters?.length||0,0,'a group without a selected addressee is not sent');
  assert.equal(game.letters.draft('\u0000群发'),group,'unsent group draft remains');
  receivers.forEach(x=>choose(x.name));
+ if(urgent){
+  const picker=find(canvas,n=>n.tag==='select'&&n.rows?.some(r=>r.value==='urgent'))[0];assert(picker);picker.choose('urgent');
+ }
  send();
+ assert(g.letters.every(l=>l.urgency===(urgent?'urgent':'normal')));
  assert.equal(g.letters.length,2);
  assert.deepEqual(plain(g.letters.map(l=>[l.toId,l.content,l.status,l._sentDay])),
    receivers.map(x=>[x.id,group,'traveling',0]));
@@ -569,11 +578,14 @@ async function writeLettersFromOpening(w){
  assert(node(blocked,'li',/书：仍有未提交的书札/));
  assert(!JSON.stringify(blocked.opts.content).includes(personal),'the confirmation only lists the category, not draft contents');
  blocked.close('wait');
- await letters.open(names[0]);
- btn('button.q-yapai.lt-new').props.onclick();assert.equal(ta.value,personal,'returning to the single-letter editor restores its unsent words');
- put('');await letters.close();
- assert.equal(B.state().ready,true,'sent group text is not a remaining or resurrected draft');
- return {letters,canvas,receivers,group,ticks};
+ async function clearPersonal(){
+  await letters.open(names[0]);
+  btn('button.q-yapai.lt-new').props.onclick();assert.equal(ta.value,personal,'returning to the single-letter editor restores its unsent words');
+  put('');await letters.close();
+  assert.equal(B.state().ready,true,'sent group text is not a remaining or resurrected draft');
+ }
+ if(!keepPersonal)await clearPersonal();
+ return {letters,canvas,receivers,group,ticks,clearPersonal};
 }
 async function startTianqi(){
  const w=await setup({fromTitle:true}),{c,world:g,game,B,createTitle,views,db}=w,s=views.sheets;
@@ -645,7 +657,7 @@ function mountNativeAudience(w){
  install('tm-utils.js',['_tmIsPlayerFactionCharLoose','_tmCharacterFactionValues','_tmIsGenericCourtFaction',
   '_tmPlayerFactionNames','_tmFactionMatches','_tmCleanFactionName','_tmPushUnique']);
 }
-async function assignFromOpening(w){
+async function assignFromOpening(w,remain=[]){
  const {c,game,createAudience,profileOf,views,world:g}=w,canvas=h('main'),s=views.sheets;
  mountNativeAudience(w);
  const issuer=catalogue.characters.find(x=>x.name===catalogue.playerInfo.characterName);
@@ -701,7 +713,9 @@ async function assignFromOpening(w){
  const leave=find(canvas,n=>n.tag==='button.back.q-qi.q-pai')[0];
  leave.props.onclick();
  await waitForUI(()=>closed.done,'actual audience closed by the player');
- assert(!g.wenduiTarget);assert.equal(game.refereeTrial.request().ready,true);
+ assert(!g.wenduiTarget);
+ const after=game.refereeTrial.request();assert.equal(after.ready,remain.length===0);
+ assert.deepEqual(plain(after.draftKinds||[]),remain);
  assert.equal(w.asks(),0);assert.equal(w.online(),0);
  function readOwnOrders(progress,days){
   ui.openRoster();
@@ -718,9 +732,19 @@ async function assignFromOpening(w){
 }
 async function openingToNextPeriod(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets;
- const {e,readArchive}=await publishFromOpening(w);
- const {order:t,readOwnOrders}=await assignFromOpening(w);
- const before=safeCopy(g),errors=[],counts=judge(w,e,t,errors);
+ const mail=await writeLettersFromOpening(w,{keepPersonal:true,urgent:true});
+ const verifyMail=mailWitness(w,mail);
+ const {e,readArchive}=await publishFromOpening(w,['letter']);
+ const {order:t,readOwnOrders}=await assignFromOpening(w,['letter']);
+ assert(openRehearsalTurn(game));
+ const blocked=s.at(-1);
+ assert.equal(blocked.opts.actions.length,0);
+ assert.deepEqual(find(blocked.opts.content,n=>n.tag==='li').map(n=>n.textContent),['书：仍有未提交的书札，请回传书页核对。']);
+ assert(!txt(blocked.opts.content).includes(personalText));
+ blocked.close('keep');
+ assert.equal(w.asks(),0);
+ await mail.clearPersonal();
+ const before=safeCopy(g,false),errors=[],counts=judge(w,e,t,errors);
  const published=[];
  async function confirmPeriod(expectedTurn){
   assert(openRehearsalTurn(game,noop,i=>published.push(plain(game.select.annal(i)))));
@@ -738,19 +762,20 @@ async function openingToNextPeriod(){
  assert.deepEqual(counts(),[1,1,1]);assert.equal(w.factories(),1);
  assert.match(node(one,'p.referee-receipt-count').textContent,/1 条原执行回执/);
  node(one,'button',/公开试录/).props.onclick();
- async function inspectBoth(turn,progress){
-  readState(w,g,e,t,c.P.keju,before,turn,progress);
+ async function inspectBoth(turn,progress,status){
+  readState(w,g,e,t,c.P.keju,before,turn,progress,{independentLetters:true});verifyMail(g,status);
   for(const k of ['autosave','slot_0']){
    const x=(await db.api.load(k)).gameState.GM;
    assert.equal(x.sid,catalogue.id);assert.equal(x._timelineId,g._timelineId);
-   readState(w,x,e,t,x._savedKeju,before,turn,progress);
+   readState(w,x,e,t,x._savedKeju,before,turn,progress,{independentLetters:true});verifyMail(x,status);
   }
  }
- await inspectBoth(2,5);
+ await inspectBoth(2,5,'traveling');
  readOwnOrders(5,60);await readArchive();
  let cmds,last,serial=0,history=0;
  w.hook((conv,opt)=>{
   try{
+   assert(!txt(conv).includes(groupText)&&!txt(conv).includes(personalText));
    if(opt.id==='referee-chronicle'){
     history++;assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[]);
     return reply('{"order":[],"style":"annal"}');
@@ -778,7 +803,8 @@ async function openingToNextPeriod(){
  assert.deepEqual(published.map(x=>x.turn),[1,2]);
  assert(published.every(x=>x.shilu===w.R.PublicHistory.text));
  assert.equal(w.factories(),2);assert.equal(w.online(),0);
- await inspectBoth(3,10);
+ await inspectBoth(3,10,'returned');
+ assert.deepEqual(mail.ticks,[0,30]);
  const asks=w.asks();
  let loads=0;
  const box=w.openSaves({game,inGame:true,onLoaded:()=>loads++});
@@ -788,17 +814,42 @@ async function openingToNextPeriod(){
  assert.equal(loads,1);assert.notEqual(c.GM,g);
  assert.equal(c.GM.sid,catalogue.id);assert.equal(c.GM._campaignId,g._campaignId);assert.notEqual(c.GM._timelineId,g._timelineId);
  assert.equal(game.perspective().name,catalogue.playerInfo.characterName);
- readState(w,c.GM,e,t,c.P.keju,before,3,10);
+ readState(w,c.GM,e,t,c.P.keju,before,3,10,{independentLetters:true});verifyMail(c.GM,'returned');
  assert.deepEqual(advances,[2,3]);assert.equal(w.asks(),asks);assert.equal(w.online(),0);
  assert.equal(game.refereeTrial.request().ready,false,'reading this volume does not open another referee round');
- readOwnOrders(10,30);await readArchive();assert.equal(w.asks(),asks);assert.equal(w.online(),0);
- console.log('PASS actual NewUI opening, genuine audience and energy refusal, confirmed edict, both saved days and native archive/bearing order readback');
+ readOwnOrders(10,30);await readArchive();await readMailInOriginalScreen(mail);
+ assert.equal(w.asks(),asks);assert.equal(w.online(),0);
+ console.log('PASS three actual player routes in one opening and two referee turns: independent drafts, exact letters, decree receipt and face order all preserved through both slots and opening the saved volume');
+}
+function mailWitness(w,{receivers,group}){
+ const g=w.world,ids=g.letters.map(l=>l.id),timing=plain(g.letters.map(l=>[l._deliveryDay,l._replyDay]));
+ assert.equal(new Set(ids).size,2);
+ return (g,status)=>{
+  assert.equal(g.letters.length,ids.length);
+  assert.deepEqual(plain(g.letters.map(l=>l.id)),ids);
+  assert.deepEqual(plain(g.letters.map(l=>[l._deliveryDay,l._replyDay])),timing);
+  assert.equal((g.qijuHistory||[]).filter(x=>/回函到达/.test(x.content)).length,status==='returned'?2:0);
+  for(const [i,l] of g.letters.entries()){
+   assert.equal(l.toId,receivers[i].id);assert.equal(l.content,group);assert.equal(l.status,status);
+   assert.equal(!!l.reply,status!=='traveling');
+  }
+  const history=txt(g.shijiHistory);
+  assert(!history.includes(groupText)&&!history.includes(personalText));
+  assert.doesNotMatch(history,/臣毛一鹭|臣毕自严/);
+ };
+}
+async function readMailInOriginalScreen({letters,canvas,receivers,group}){
+ for(const {name} of receivers){
+  await letters.open(name);
+  assert(find(canvas,n=>n.tag==='p.body mine'&&n.textContent===group).length);
+  assert(find(canvas,n=>n.tag==='p.body'&&n.textContent.includes('臣'+name+'叩首·拜读圣函')).length);
+  await letters.close();
+ }
 }
 async function openingMailAcrossDays(){
  const w=await startTianqi(),{c,world:g,game,views,db,openRehearsalTurn,advances}=w,s=views.sheets;
- const {letters,canvas,receivers,group,ticks}=await writeLettersFromOpening(w);
- const ids=g.letters.map(l=>l.id),timing=g.letters.map(l=>[l._deliveryDay,l._replyDay]);
- assert.equal(new Set(ids).size,2);
+ const mail=await writeLettersFromOpening(w),{ticks}=mail;
+ const verifyMail=mailWitness(w,mail),ids=g.letters.map(l=>l.id),timing=g.letters.map(l=>[l._deliveryDay,l._replyDay]);
  assert(timing.every(([arrives,returns])=>arrives>0&&arrives<=30&&returns>30&&returns<=60),txt(timing));
  const before=txt([g.guoku,g.neitang,g._publicTreasuryTransfers,g._edictTracker]);
  let turn,queue,last,serial=0,history=0;
@@ -825,15 +876,7 @@ async function openingMailAcrossDays(){
  const read=(g,index,expected)=>{
   assert.equal(c.TM.SimTime.now(g),index*30);
   assert.equal(txt([g.guoku,g.neitang,g._publicTreasuryTransfers,g._edictTracker]),before);
-  assert.equal(g.letters.length,2);
-  assert.deepEqual(plain(g.letters.map(l=>l.id)),ids);
-  assert.deepEqual(plain(g.letters.map(l=>[l._deliveryDay,l._replyDay])),plain(timing));
-  assert.equal((g.qijuHistory||[]).filter(x=>/回函到达/.test(x.content)).length,expected==='returned'?2:0);
-  for(const [i,l] of g.letters.entries()){
-   assert.equal(l.toId,receivers[i].id);assert.equal(l.content,group);assert.equal(l.status,expected);
-   assert.equal(!!l.reply,expected!=='traveling');
-  }
-  assert.doesNotMatch(txt(g.shijiHistory),/谨问南京秋日诸君|一对一原拟稿|臣毛一鹭|臣毕自严/);
+  verifyMail(g,expected);
  };
  for(const [i,status] of ['traveling','replying','returned'].entries()){
   assert(openRehearsalTurn(game));
@@ -852,12 +895,7 @@ async function openingMailAcrossDays(){
  const pending=target.props.onclick();await accept(s.at(-1));await pending;
  assert.equal(box.reason,'ok');assert.notEqual(c.GM,g);read(c.GM,3,'returned');
  assert.equal(game.refereeTrial.request().ready,false);
- for(const {name} of receivers){
-  await letters.open(name);
-  assert(find(canvas,n=>n.tag==='p.body mine'&&n.textContent===group).length);
-  assert(find(canvas,n=>n.tag==='p.body'&&n.textContent.includes('臣'+name+'叩首·拜读圣函')).length);
-  await letters.close();
- }
+ await readMailInOriginalScreen(mail);
  assert.equal(w.asks(),calls);assert.equal(w.online(),0);
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }

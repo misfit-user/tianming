@@ -201,7 +201,8 @@ function view({ l, out }) {
   const suspects = g._letterSuspects || [];
   const replied = out && replyIn(l);
   const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
-  const canReply = received && !l._playerReplied && !l._localActivity;
+  const canReply = received && !l._playerReplied && !l._localActivity &&
+    w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false;
   const st = fn('_ltGetStatusText');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
@@ -319,6 +320,7 @@ export function planChoices(id) {
   if (!row || row.out || !row.l.npcPlanId) return null;
   const { l } = row;
   const ledger = w.TM && w.TM.NPC && w.TM.NPC.ActionLedger;
+  if (ledger?.playerOfficeLetterReplyable?.(l) === false) return null;
   const plan = (g._npcPlans || []).find((p) => p && p.id === l.npcPlanId);
   const me = player(g);
   const v = plan && me && ledger && typeof ledger.planView === 'function' ? ledger.planView(plan, me) : null;

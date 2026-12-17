@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "53adbc087b1aa358262eb72af3232970fb3db800274a2f209f9497092fc67786",
-      "size": 418773
+      "sha256": "b54df5cd7a277d589eaec0db103ac80843f65176183d04652937207d506d235a",
+      "size": 418806
     },
     {
       "path": "styles.css",
@@ -5106,8 +5106,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "f123922fcc2343a9e15a758ce0bde2a7044018b9cae8e9a99a3416a285213033",
-      "size": 141989
+      "sha256": "b390017e50d3ab345e555bbe336f1773dfc9ebb0d2021114f087705b8ccf7091",
+      "size": 142263
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "fbdc4991e4664333dfeb786d46774da2a37b7e339357f3bf617f07bef2ed5ff6",
-      "size": 79514
+      "sha256": "48cbdff647a82f8cf80c93d3572bbd07389c84e8bdf82d945de3d8f9c2ed63ed",
+      "size": 83395
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "99019164b5807ba72eae93f6a2b07975af32f46773e0a0b5247ffff06640c79e",
-      "size": 91706
+      "sha256": "ac751459131d0dbbf0dd5ca8c3c41d26a5c7501ef3ff8c372b5a1b7ad8569859",
+      "size": 92146
     },
     {
       "path": "tm-npc-travel.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fbf7995e9109e32230dafc22e306ab2302eedc8cd3c01ff08beeebbceae3958d",
+      "sha256": "7838d161a19d698b98cc145224c6e8caea6e760686245cddabcca95f960c8b4a",
       "size": 180100
     },
     {
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "7378879870705436c5f063bf0bc89e413cc170e7e4a3caf001605b936a3cdb8f",
-      "size": 25091
+      "sha256": "a624c32fde5bf670222814a3fdb32e2c678a50724ff5677ddc6b44fbed696382",
+      "size": 25237
     },
     {
       "path": "ui/adapter/mizhao.js",

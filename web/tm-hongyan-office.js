@@ -896,7 +896,7 @@ function _ltRenderLetterCard(l, target, direction) {
     acts += '<button class="hy-filter-btn" onclick="_ltVerify(\'' + l.id + '\')" title="\u518D\u9063\u4FE1\u4F7F\u6838\u5B9E">\u9063\u4F7F\u6838\u5B9E</button>';
   }
   if (!isOutgoing && l.status === 'returned' && l._npcInitiated) {
-    if (!l._playerReplied) {
+    if (!l._playerReplied && _ltCanReplyToOriginal(l)) {
       acts += '<button class="hy-filter-btn active" onclick="_ltReplyToNpc(\'' + l.id + '\')" title="\u56DE\u590D\u6B64\u51FD">\u56DE\u3000\u4E66</button>';
     }
     acts += '<button class="hy-filter-btn" onclick="_ltExcerptToEdict(\'' + l.id + '\')" title="\u5212\u9009\u4FE1\u4E2D\u6587\u5B57\u540E\u70B9\u6B64\uFF0C\u6458\u5165\u8BCF\u4E66\u5EFA\u8BAE\u5E93">\u6458\u3000\u5165</button>';
@@ -1048,13 +1048,17 @@ function _ltRecall(letterId) {
   renderLetterPanel();
 }
 
+function _ltCanReplyToOriginal(letter) {
+  return typeof TM === 'undefined' || TM.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(letter) !== false;
+}
+
 /** 回复NPC来函 */
 function _ltReplyToNpc(letterId) {
   var l = (GM.letters||[]).find(function(x){ return x.id === letterId; });
   if (!l) return;
   if(l._localActivity){if(TM.NPC.DailyUI)TM.NPC.DailyUI.render();toast('请在日常往来的当前事项内选择回应');return;}
   // 守卫：仅 NPC 来函可调此函·防止误传玩家信件 id 把发信目标设成"玩家"自己
-  if (!l._npcInitiated || !l.from || _ltPlayerRoute(GM).readable(l) !== 'in') return;
+  if (!l._npcInitiated || !l.from || _ltPlayerRoute(GM).readable(l) !== 'in' || !_ltCanReplyToOriginal(l)) return;
   // 设置当前目标为该NPC，并在textarea中预填回复提示
   GM._pendingLetterTo = l.from;
   GM._ltReplyingTo = letterId;
@@ -1197,7 +1201,7 @@ function sendLetter() {
   var _replyTo = _opt ? _opt.replyingTo : GM._ltReplyingTo;
   var original = _replyTo && (GM.letters||[]).find(function(l){ return l && l.id === _replyTo; });
   if (_replyTo && (!original || !original._npcInitiated || original._playerReplied ||
-      _ltPlayerRoute(GM).readable(original) !== 'in')) { toast('此函已不可回复'); return; }
+      _ltPlayerRoute(GM).readable(original) !== 'in' || !_ltCanReplyToOriginal(original))) { toast('此函已不可回复'); return; }
   var originalPlanLetter = original && original.npcPlanId && original;
   if(originalPlanLetter && typeof TM!=='undefined' && TM.NPC && TM.NPC.ActionLedger) {
     var responseChoice=_opt ? { value: _opt.planChoice || '' } : _$('npc-plan-reply-choice');
@@ -2240,7 +2244,7 @@ function getLocationPromptInjection() {
 
   // NPC期望回信但未回
   var _npcWaiting = allLetters.filter(function(l) {
-    return route(l) === 'in' && l._npcInitiated && l._replyExpected && l.status === 'returned' && !l._playerReplied && (GM.turn - l.deliveryTurn) > _hyTurnsForMonths(2);
+    return route(l) === 'in' && l._npcInitiated && l._replyExpected && l.status === 'returned' && !l._playerReplied && _ltCanReplyToOriginal(l) && (GM.turn - l.deliveryTurn) > _hyTurnsForMonths(2);
   });
   if (_npcWaiting.length > 0) {
     lines.push('NPC待回信（期望回复但玩家未回）：');

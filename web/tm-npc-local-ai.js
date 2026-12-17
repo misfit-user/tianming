@@ -622,7 +622,8 @@
     if (!g || g.running !== true || g.busy || !D || typeof token !== 'string' || token !== key(token)) return 'unavailable';
     var people = arr(g.chars).filter(function(c){return c && c.id === token;});
     var ch = people.length === 1 ? people[0] : null;
-    if (!ch || !D.controlled(ch,g) || ch.alive === false || ch.dead || ch._captured || ch._missing || ch.missing ||
+    if (!ch || ch.isPlayer !== true || arr(g.chars).filter(c=>c && c.isPlayer).length!==1 ||
+        !D.controlled(ch,g) || ch.alive === false || ch.dead || ch._captured || ch._missing || ch.missing ||
         (TM.Player?.getCharacter && TM.Player.getCharacter(g) !== ch)) return 'unavailable';
     function unambiguous(row) {
       if (!row) return false;
@@ -650,6 +651,11 @@
       var purpose = key(row.purpose);
       if (!org || !subject || !from || !to || from === to || !purpose || !Number.isSafeInteger(requested) || requested <= 0) return;
       terms++;
+      // Read the explicit request before treating an account pair as ready.
+      // Allowed money policy cannot reinterpret a cloth or grain request.
+      if ([row.requestedTransfer?.resource,row.transferRequest?.resource,row.resource]
+          .some(r=>r!=null && r!=='money') ||
+          arr(g.facs).filter(f=>f && f.id===org).length!==1) return;
       var a = TM.PublicTreasury?.getAccountView?.({game:g,ref:from});
       var b = TM.PublicTreasury?.getAccountView?.({game:g,ref:to});
       if (!a?.exists || !b?.exists || a.factionId !== org || b.factionId !== org ||

@@ -491,7 +491,9 @@
         !safeId(g.playerCharacterId) || g.playerCharacterId !== _str(g.playerCharacterId)) return null;
     var matches = _arr(g.chars).filter(function(ch){return ch && ch.id === g.playerCharacterId;});
     var actor = matches.length === 1 ? matches[0] : null;
-    if (!alive(actor) || !TM.PoliticalActions?.controlled?.(actor,g) ||
+    if (!alive(actor) || actor.isPlayer !== true ||
+        _arr(g.chars).filter(function(ch){return ch && ch.isPlayer;}).length !== 1 ||
+        !TM.PoliticalActions?.controlled?.(actor,g) ||
         (TM.Player?.getCharacter && TM.Player.getCharacter(g) !== actor)) return null;
     return actor;
   }
@@ -510,6 +512,12 @@
           ref.kind!==other.kind || ref.id!==other.id || ref.version!==other.version) return false;
       seen.add(k);return true;
     });
+  }
+  function originalTreasuryAccountId(id) {
+    // Scenario account identifiers are case-sensitive original names: the
+    // treasury also uses native regional/faction labels, not action-ID tokens.
+    return typeof id==='string' && id.length>0 && id.trim()===id &&
+      !Array.from(id).some(function(c){var n=c.codePointAt(0);return n<32 || n>=127 && n<=159;});
   }
   function verifiedOfficeFlow(t,value,from,to,paid,requested,canPartiallyPay) {
     // Finance independently signed its actual physical keys and executable
@@ -562,14 +570,18 @@
           transfer.receipt.actorId!==last.id || transfer.receipt.turn!==m.sentTurn || transfer.successor!==m.toId ||
           m.sourceId!==p.id || m.data?.fromPlanId!==p.id || !safeId(m.data.positionId) ||
           !sameOfficeMatter(original,m.data.task?.basis?.matterRef) || m.status!=='delivered' ||
-          !Number.isSafeInteger(m.sentTurn) || m.sentTurn<last.since ||
-          !Number.isSafeInteger(m.deliveredTurn) || m.deliveredTurn<=m.sentTurn || m.deliveredTurn>g.turn) return null;
+          !officeDeliveryWasDue(m) || m.sentTurn<last.since || m.deliveredTurn>g.turn) return null;
       last.until=m.sentTurn;history.push({id:m.toId,since:m.deliveredTurn});
     }
     return history[history.length-1].id===p.targetId ? history : null;
   }
   function officeRecipientAt(history,id,turn) {
     return history.some(function(r){return r.id===id && r.since<=turn && (r.until==null || turn<r.until);});
+  }
+  function officeDeliveryWasDue(message) {
+    return Number.isSafeInteger(message.sentTurn) && Number.isSafeInteger(message.deliveryTurn) &&
+      Number.isSafeInteger(message.deliveredTurn) && message.deliveryTurn > message.sentTurn &&
+      message.deliveryTurn <= message.deliveredTurn;
   }
   function readDeliveredOfficeReply(p, actor, g, first, history) {
     var seen = new Map(), best = null, tied = false;
@@ -578,8 +590,7 @@
     rows.forEach(function(m){
       if (!m || m.kind !== 'response' || m.status !== 'delivered' || !officeRecipientAt(history,m.fromId,m.sentTurn) ||
           m.toId !== actor.id || m.sourceId !== p.id || !safeId(m.id) || seen.get(m.id) !== 1 ||
-          !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
-          m.sentTurn < first || m.deliveredTurn <= m.sentTurn || m.deliveredTurn > g.turn) return;
+          !officeDeliveryWasDue(m) || m.sentTurn < first || m.deliveredTurn > g.turn) return;
       if (!best || m.deliveredTurn > best.deliveredTurn) { best = m; tied = false; }
       else if (m.deliveredTurn === best.deliveredTurn) tied = true;
     });
@@ -611,7 +622,7 @@
       if (!message || message.kind !== 'delivery' || message.status !== 'delivered' || message.sourceId !== p.id ||
           !officeRecipientAt(history,message.fromId,step.turn) || requiredDelivery && message.fromId!==p.targetId ||
           message.toId !== actor.id || message.sentTurn !== step.turn ||
-          !Number.isSafeInteger(message.deliveredTurn) || message.deliveredTurn <= step.turn || message.deliveredTurn > g.turn ||
+          !officeDeliveryWasDue(message) || message.deliveredTurn > g.turn ||
           !sign || sign.id !== op.id) return false;
 
       var key = JSON.stringify([step.id,'perform']);
@@ -641,12 +652,16 @@
       try { signedPerform=JSON.parse(accrualRow.signature); } catch (_) { return false; }
       if (!signedPerform || signedPerform.actorId!==message.fromId || signedPerform.targetId!==actor.id ||
           signedPerform.behaviorType!=='office_duty' || signedPerform.planId!==p.id ||
+          signedPerform.organizationId!==facts.organizationId || !safeId(facts.actingPositionId) ||
+          signedPerform.actingPositionId!==facts.actingPositionId ||
+          typeof facts.appointmentId!=='string' || (signedPerform.appointmentId ?? '')!==facts.appointmentId ||
+          signedPerform.expectedRevision!==facts.revision ||
           !receipt.executionSpec || !signedPerform.executionSpec ||
           stable(receipt.executionSpec)!==stable(signedPerform.executionSpec) ||
           stable(spec.basis)!==stable(signedPerform.executionSpec.basis) ||
           signedPerform.executionSpec.fromAccount!==spec.fromAccount || signedPerform.executionSpec.toAccount!==spec.toAccount ||
           stable(signedPerform.executionSpec.amounts)!==stable(spec.amounts)) return false;
-      if (!safeId(spec.fromAccount) || !safeId(spec.toAccount) || spec.fromAccount === spec.toAccount ||
+      if (!originalTreasuryAccountId(spec.fromAccount) || !originalTreasuryAccountId(spec.toAccount) || spec.fromAccount === spec.toAccount ||
           spec.fromAccount !== expected.fromAccount || spec.toAccount !== expected.toAccount) return false;
       var paid = value.paid?.money, requested = expected.amounts?.money;
       if (!Number.isFinite(paid) || paid <= 0 || !Number.isFinite(requested) ||
@@ -657,7 +672,7 @@
         expected.allowPartial===true || signedPerform.allowPartial===true);
     });
   }
-  function scanPlayerOfficeRequests(onOpenReceipt) {
+  function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail) {
     var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0, canAcknowledge: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
     if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
@@ -665,12 +680,16 @@
     function handoffBook() { return handoffs || (handoffs=officeHandoffIndex(st.receipts)); }
     plans.forEach(function(p){if(p?.id)seen.set(p.id,(seen.get(p.id)||0)+1);});
     plans.forEach(function(p){
-      if (!p || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
+      if (!p || onlyPlan && p !== onlyPlan || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
           typeof p.id !== 'string' || !p.id.startsWith('plan:') || seen.get(p.id) !== 1) return;
       var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
       if (!safeId(actionId) || !Object.hasOwn(st.receipts,slot)) return;
       var proof = st.receipts[slot], r = proof?.result;
-      if (proof?.playerOfficeRequest !== 1 || !r || r.schemaVersion !== 2 || r.phase !== 'execute' ||
+      // The older original mail path predates this private projection marker.
+      // Allow only absence in that narrow lookup, not an explicit bad value,
+      // and require all of the same underlying request and payment witnesses.
+      if (!proof || proof.playerOfficeRequest !== 1 && !(legacyMail===true && !Object.hasOwn(proof,'playerOfficeRequest')) ||
+          !r || r.schemaVersion !== 2 || r.phase !== 'execute' ||
           r.outcome !== 'submitted' || r.behaviorType !== 'office_duty' || r.actionId !== actionId ||
           r.planId !== p.id || r.actorId !== actor.id || !safeId(r.targetId) || r.targetId === actor.id ||
           r.turn !== p.createdTurn || !Number.isSafeInteger(r.turn) || r.turn < 1 || r.turn > g.turn) return;
@@ -681,9 +700,15 @@
       var m = rows.length === 1 ? rows[0] : null;
       if (m && m.kind === 'request' && m.fromId === actor.id && m.toId === r.targetId && m.sourceId === p.id &&
           m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty') {
+        // The original sender signature is independent of a later handoff
+        // or amendment. Never replace its first recipient or original task.
+        var signed, stable = TM.PoliticalActions?.signature;
+        try { signed=JSON.parse(proof.signature); } catch (_) { return; }
+        if (!signed || typeof stable!=='function' || signed.behaviorType!=='office_duty' ||
+            signed.actorId!==actor.id || signed.targetId!==r.targetId || signed.organizationId!==p.organizationId ||
+            !sourcedOfficeDuty(signed.task) || stable(signed.task)!==stable(m.data.task)) return;
         out.submitted++;
-        if (m.status === 'delivered' && Number.isSafeInteger(m.deliveredTurn) &&
-            m.deliveredTurn > m.sentTurn && m.deliveredTurn <= g.turn) {
+        if (m.status === 'delivered' && officeDeliveryWasDue(m) && m.deliveredTurn <= g.turn) {
           var history = officeRecipientChain(p,m,g,handoffBook);
           if (!history) return;
           var stage = readDeliveredOfficeReply(p, actor, g, m.deliveredTurn, history);
@@ -704,7 +729,8 @@
                 if (letter && lastDelivery && letter._npcInitiated === true && !letter._playerReplied &&
                     (letter.status === 'delivered' || letter.status === 'returned') && letter.npcPlanId === p.id &&
                     letter.npcMessageId === last && letter.fromId === lastDelivery.fromId &&
-                    letter.toId === actor.id && letter.deliveryTurn === lastDelivery.deliveredTurn) {
+                    letter.toId === actor.id && letter.sentTurn === lastDelivery.sentTurn &&
+                    letter.deliveryTurn === lastDelivery.deliveredTurn) {
                   out.canAcknowledge++;
                   onOpenReceipt?.(actor,p,last,letter);
                 }
@@ -718,6 +744,33 @@
   }
   function playerOfficeRequestProgress() { return scanPlayerOfficeRequests(); }
   function playerOfficeRequestCount() { return scanPlayerOfficeRequests().submitted; }
+  function playerOfficeLetterReplyable(letter) {
+    var g = _gm();
+    if (!letter?.npcPlanId || !g) return true;
+    var linked = _arr(g._npcPlans).filter(p => p && p.id===letter.npcPlanId);
+    var p = linked.find(plan => plan.actorId===g.playerCharacterId && sourcedOfficeDuty(plan.task));
+    if (!p) return true; // Leave other correspondence and other roles alone.
+    if (linked.length!==1 || TM.Referee?.Rehearsal?.partition?.()) return false;
+    // The requester may still answer a current conditional/partial proposal.
+    // It is not interchangeable with an older proposal or a paid delivery.
+    if (p.status==='awaiting_agreement') {
+      var actor=exactPlayer(g), known=actor && p.knowledge?.[actor.id];
+      var m=officeReceiptIndex(p.messages).get(letter.npcMessageId);
+      return !!(actor && p.nextActorId===actor.id && p.nextTurn<=g.turn &&
+        known?.stage===p.status && known.lastMessageId===letter.id && m?.id===letter.id &&
+        m.kind==='response' && /^(conditions|partial)$/.test(m.data?.response) &&
+        m.status==='delivered' && m.toId===actor.id && letter.toId===actor.id &&
+        m.fromId===letter.fromId && m.sourceId===p.id && officeDeliveryWasDue(m) &&
+        m.deliveredTurn<=g.turn && letter.sentTurn===m.sentTurn && letter.deliveryTurn===m.deliveredTurn);
+    }
+    if (p.status!=='awaiting_feedback') return false;
+    // Every feedback about a disbursement is tied to the current, received
+    // original. Neither a once-valid acceptance nor a previous instalment
+    // can acknowledge it, even if an old save revived their display flags.
+    var found=null;
+    scanPlayerOfficeRequests(function(_actor,_plan,_message,currentLetter){ found=currentLetter; },p,true);
+    return found===letter;
+  }
 
   var officeAcknowledgements = new WeakMap();
   function acknowledgeableOfficeReceipt() {
@@ -1025,7 +1078,13 @@
     if(m.kind==='cancel') {p.status='cancelled';p.nextActorId='';}
     p.knowledge[m.toId]={stage:p.status,lastMessageId:m.id};
     var playerNext=findChar({id:p.nextActorId},g);
-    if(playerNext&&playerNext.isPlayer) _arr(g.letters).filter(function(l){return l.npcPlanId===p.id;}).forEach(function(l){l._playerReplied=false;l._npcPlanPhase=p.status;});
+    if(playerNext&&playerNext.isPlayer) {
+      var oneOriginal = playerNext.id===p.actorId && sourcedOfficeDuty(p.task);
+      _arr(g.letters).forEach(function(l){
+        if (l.npcPlanId!==p.id || oneOriginal && (l.id!==m.id || l.npcMessageId!==m.id)) return;
+        l._playerReplied=false;l._npcPlanPhase=p.status;
+      });
+    }
     rememberPlan(to,from,p,m,'收到'+(from&&from.name||'来人')+'文书：'+m.content,m.kind==='delivery'?'personal_experience':'received_claim');
     // The existing letter UI is a view of the canonical plan/message, never a second executable request.
     if(to.isPlayer) {
@@ -1135,6 +1194,7 @@
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, planView: planView, playerRespond: playerRespond,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
+    playerOfficeLetterReplyable: playerOfficeLetterReplyable,
     offerOfficeReceiptAcknowledgement: offerOfficeReceiptAcknowledgement, acknowledgeOfficeReceipt: acknowledgeOfficeReceipt,
     state: state,
     migrate: migrate,

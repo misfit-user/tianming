@@ -284,6 +284,51 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
     assert.equal(JSON.stringify(c.GM),raw);
     c.GM=JSON.parse(saved);
   }
+  const executing=()=>c.GM._npcActionState.receipts[JSON.stringify(['owned-disbursement','execute'])];
+  const originalLetter=()=>c.GM.letters.find(x=>x.id===delivery().id);
+  const resign=(row,parts)=>{row.signature=JSON.stringify({...JSON.parse(row.signature),...parts});};
+  const invalidOffice=[
+    ['signed request actor',0,0,()=>resign(executing(),{actorId:'b'})],
+    ['signed request recipient',0,0,()=>resign(executing(),{targetId:'other'})],
+    ['missing request signature',0,0,()=>delete executing().signature],
+    ['signed request organization',0,0,()=>resign(executing(),{organizationId:'other'})],
+    ['signed execution seat',1,0,()=>resign(proof(),{actingPositionId:'other'})],
+    ['signed execution organization',1,0,()=>resign(proof(),{organizationId:'other'})],
+    ['signed execution appointment',1,0,()=>resign(proof(),{appointmentId:'other'})],
+    ['projected letter sent after receipt',1,1,()=>originalLetter().sentTurn=80],
+    ['receipt allegedly delivered before scheduled',1,0,()=>delivery().deliveryTurn=c.GM.turn+3],
+    ['second player mark',0,0,()=>c.GM.chars.find(x=>x.id==='b').isPlayer=true],
+    ['no player mark',0,0,()=>c.GM.chars.find(x=>x.id==='p').isPlayer=false],
+    ['second truthy player mark',0,0,()=>c.GM.chars.find(x=>x.id==='b').isPlayer=1],
+    ['invalid explicit provenance',0,0,()=>executing().playerOfficeRequest=0],
+  ];
+  for(const [why,sent,paidCount,change] of invalidOffice){
+    c.GM=JSON.parse(saved);
+    const prior=c.TM.NPC.ActionLedger.offerOfficeReceiptAcknowledgement();assert(prior,why);
+    change();
+    const state=JSON.stringify(c.GM),now=status();
+    assert.deepEqual([now.submitted,now.paidReceipts,now.canAcknowledge],[sent,paidCount,0],why);
+    assert.equal(c.TM.NPC.ActionLedger.offerOfficeReceiptAcknowledgement(),null,why);
+    assert.equal(c.TM.NPC.ActionLedger.acknowledgeOfficeReceipt(prior),null,why);
+    assert.equal(JSON.stringify(c.GM),state,why+' read, offer and blocked writes cannot alter original');
+  }
+  const historical=c.TM.NPC.ActionLedger;
+  c.GM=JSON.parse(saved);delete executing().playerOfficeRequest;
+  const oldSource=plan().messages.find(x=>x.kind==='response');
+  assert.deepEqual([status().submitted,status().paidReceipts,status().canAcknowledge],[0,0,0]);
+  assert.equal(historical.offerOfficeReceiptAcknowledgement(),null,'do not create new evidence in an older save');
+  assert.equal(historical.playerOfficeLetterReplyable(c.GM.letters.find(x=>x.id===oldSource.id)),false);
+  assert.equal(historical.playerOfficeLetterReplyable(originalLetter()),true,'older current original mail remains usable');
+  c.load('tm-hongyan-office.js');c.renderLetterPanel=()=>{};c.toast=()=>{};
+  c.sendLetter({replyingTo:originalLetter().id,content:'收悉旧档的同号原函',planChoice:'ack'});
+  assert.equal(originalLetter()._playerReplied,true);
+  assert.equal(plan().messages.filter(m=>m.kind==='feedback').length,1);
+  assert.equal(c.GM._publicTreasuryTransfers.length,1);
+  assert.equal(historical.offerOfficeReceiptAcknowledgement(),null);
+  c.GM=JSON.parse(saved);
+  c.GM.turn++;delivery().deliveredTurn++;originalLetter().deliveryTurn++;
+  assert.equal(status().canAcknowledge,1,'genuine late arrival may follow its earlier scheduled turn');
+  c.GM=JSON.parse(saved);
   c.GM.officeTree[0].publicTreasury.money.stock=60;
   assert.equal(status().paidReceipts,1,'a later physical balance is not asked to replay the original subtraction');
   const L=c.TM.NPC.ActionLedger;
@@ -340,6 +385,93 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   assert(L.offerOfficeReceiptAcknowledgement(),'a proven partial stage is receivable without claiming full payment');
 }
 {
+  // Two real instalments, both through the old engine. An older response
+  // or settled first receipt must never consume the current second receipt.
+  const c=world(), player=c.actor('p','两次原交割的签收人',{isPlayer:true});
+  const g=c.GM,L=c.TM.NPC.ActionLedger;
+  g.playerCharacterId=player.id;g.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  const r=request(c,player,{actionId:'two-real-receipts',allowPartial:true},true);
+  assert.equal(r.outcome,'submitted');
+  const p=()=>c.GM._npcPlans.find(x=>x.id===r.planId);
+  for(let i=0;i<8&&p().status!=='ready';i++)advance(c);
+  assert.equal(p().status,'ready');
+  c.GM.memorials[0].transferPolicy.maxMoney=6;
+  for(let i=0;i<10&&!L.playerOfficeRequestProgress().paidReceipts;i++)advance(c);
+  const incoming=kind=>p().messages.filter(m=>m.kind===kind&&m.status==='delivered');
+  const priorAnswer=incoming('response')[0],first=incoming('delivery')[0];
+  assert(priorAnswer&&first&&priorAnswer.id!==first.id);
+  assert.deepEqual(Array.from(c.GM._publicTreasuryTransfers,t=>t.result.paid.money),[6]);
+  c.load('tm-hongyan-office.js');c.renderLetterPanel=()=>{};c.toast=()=>{};
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const source=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  const app=vm.runInContext('(()=>{'+source+String.fromCharCode(10)+'return {letter,planChoices,send};})()',c);
+  const projected=id=>c.GM.letters.find(l=>l.id===id);
+  function noReply(id,why){
+    assert(projected(id),why);
+    const state=JSON.stringify(c.GM);
+    const current=app.letter(id);assert(current,why+' remain readable');
+    // Assert the writer before the presentation: the old code actually
+    // dispatched a feedback against the currently unrelated delivery.
+    const sent=app.send({replyingTo:id,content:'此函不应消耗另一函的签收',planChoice:'ack'});
+    assert.equal(sent.ok,false,why);
+    c.sendLetter({replyingTo:id,content:'旧版也不得发出',planChoice:'ack'});
+    assert.equal(JSON.stringify(c.GM),state,why+' no mutation or new feedback');
+    assert.equal(current.awaiting,false,why+' cannot appear pending');
+    assert.equal(app.planChoices(id),null,why+' not assigned current choices');
+  }
+  noReply(priorAnswer.id,'older acceptance must not acknowledge the real first delivery');
+  assert.equal(app.letter(first.id).awaiting,true);
+  assert.equal(L.acknowledgeOfficeReceipt(L.offerOfficeReceiptAcknowledgement()),'sent');
+  assert.equal(projected(first.id)._playerReplied,true);
+  c.GM.memorials[0].transferPolicy.maxMoney=10;
+  for(let i=0;i<9&&incoming('delivery').length!==2;i++)advance(c);
+  const second=incoming('delivery')[1];assert(second);
+  assert.notEqual(first.id,second.id);
+  assert.deepEqual(Array.from(c.GM._publicTreasuryTransfers,t=>t.result.paid.money),[6,4]);
+  assert.equal(projected(first.id)._playerReplied,true,'new instalment cannot revive the old letter');
+  assert.equal(app.letter(second.id).awaiting,true);
+  // Legacy saves may already carry the old revived projection. The current
+  // original delivery, not the stale display flag, decides write authority.
+  c.GM=JSON.parse(JSON.stringify(c.GM));projected(first.id)._playerReplied=false;
+  noReply(first.id,'original first receipt cannot consume the second delivery');
+  noReply(priorAnswer.id,'original acceptance also cannot consume second delivery');
+  const sent=app.send({replyingTo:second.id,content:'明确收到第二期原实付交割',planChoice:'ack'});
+  assert.equal(sent.ok,true);
+  assert.equal(projected(second.id)._playerReplied,true);
+  assert.equal(p().messages.filter(m=>m.kind==='feedback').length,2);
+  assert.deepEqual(Array.from(c.GM._publicTreasuryTransfers,t=>t.result.paid.money),[6,4]);
+  advance(c);assert.equal(p().status,'done');
+  noReply(priorAnswer.id,'closed plan cannot revive its older acceptance');
+}
+{
+  // The original court accounting may use native scenario region labels
+  // including Chinese names and the separator in 京兆府·长安.
+  for(const [fromAccount,toAccount] of [['region:魏州','region:博州'],['region:京兆府·长安','region:博州']]){
+    const c=world(),player=c.actor('p','中文实体原库申请人',{isPlayer:true});
+    const g=c.GM,L=c.TM.NPC.ActionLedger;
+    g.playerCharacterId=player.id;g.playerInfo={characterId:player.id,factionId:'court'};
+    c.load('tm-player-possess.js');c.P.ai.key='';
+    g.publicTreasuryConfig.accounts[0].id=fromAccount;
+    g.publicTreasuryConfig.accounts[1].id=toAccount;
+    g.officeTree[0].positions[0].treasuryBinding.accountRef=fromAccount;
+    Object.assign(g.memorials[0],{requestedAmount:10,purpose:'水利',fromAccount,toAccount});
+    assert.equal(c.TM.NPC.LocalAI.officeRequestPreparation(),'check-ready');
+    const r=request(c,player,{actionId:'native-account-ids',fromAccount,toAccount},true);
+    assert.equal(r.outcome,'submitted');
+    for(let i=0;i<10&&!g._npcPlans[0].messages.some(m=>m.kind==='delivery'&&m.status==='delivered');i++)advance(c);
+    const t=g._publicTreasuryTransfers[0];
+    assert.equal(t.result.paid.money,10);
+    assert.equal(t.result.debits[0].accountId,fromAccount);
+    assert.equal(t.result.credits[0].accountId,toAccount);
+    assert.equal(L.playerOfficeRequestProgress().paidReceipts,1,fromAccount+' must report original payment');
+    assert.equal(L.playerOfficeRequestProgress().canAcknowledge,1,fromAccount+' must permit original receipt');
+    c.GM=JSON.parse(JSON.stringify(g));
+    assert.equal(L.acknowledgeOfficeReceipt(L.offerOfficeReceiptAcknowledgement()),'sent');
+    assert.equal(c.GM._publicTreasuryTransfers.length,1);
+  }
+}
+{
   const c=world(), player=c.actor('p','两件都已到的原请求人',{isPlayer:true});
   c.GM.playerCharacterId=player.id;c.GM.playerInfo={characterId:player.id,factionId:'court'};
   c.load('tm-player-possess.js');c.P.ai.key='';
@@ -380,6 +512,12 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
       matter.requestedTransfer={resource:'money',requestedAmount:10};pos.publicTransferDecision={allowDecision:true,maxMoney:10,accountRefs:['other']};}],
     ['several-recipients',()=>{const position=g.officeTree[0].positions[0],other=c.actor('c','同辖在任者',{officialTitle:'库吏副'});g.officeTree[0].positions.push({...position,id:'second-cashier',name:'库吏副',holderId:other.id,holder:other.name,actualHolders:[{characterId:other.id,name:other.name}]});}],
     ['unavailable',()=>{g.chars.push({...g.chars.find(x=>x.id==='p')});}],
+    ['unavailable',()=>{g.chars.find(x=>x.id==='b').isPlayer=true;}],
+    ['unavailable',()=>{g.chars.find(x=>x.id==='p').isPlayer=false;}],
+    ['unverified-material',()=>{g.facs=[];}],
+    ['unverified-material',()=>{g.facs.push({...g.facs[0]});}],
+    ['unverified-material',()=>{g.memorials[0].requestedTransfer={resource:'grain',requestedAmount:10};}],
+    ['unverified-material',()=>{g.memorials[0].transferRequest={resource:'cloth',requestedAmount:10};}],
   ];
   for(const [expected,change] of bad){change();unchanged(expected);resume();}
   let late=0;

@@ -7,7 +7,7 @@ global.document={readyState:'loading',addEventListener(){},getElementById(){retu
 global.fetch=()=>{throw Error('禁止联网');};
 global.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
 for (const f of ['tm-start-contracts','tm-start-compiler','preview/scenario-editor-reset-app','editor-authoring-agent',
-  'preview/scroll-fields','preview/scroll-links','preview/scroll-document','preview/scroll-records','preview/scroll-office','preview/scroll-legend','preview/scroll-rules','preview/scroll-writing','preview/scroll-changes'])
+  'preview/scroll-locale','preview/scroll-fields','preview/scroll-links','preview/scroll-document','preview/scroll-records','preview/scroll-office','preview/scroll-legend','preview/scroll-rules','preview/scroll-writing','preview/scroll-changes'])
   require(path.resolve(__dirname,'..',f+'.js'));
 const R=TM.ScrollRecords, L=TM.ScrollLinks, F=TM.ScrollFields, D=TM.ScrollDocument;
 const app=global.TM_SCENARIO_EDITOR_RESET_APP, current=()=>app.state.scenario, value=k=>F.at(current(),k), json=()=>JSON.stringify(current());

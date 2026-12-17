@@ -3,7 +3,7 @@
 // 与预览使用相同的字段表和选择器，不注入外部模型、身份或其他工程的目录。
 const A=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 global.window=global;
-require('../preview/scroll-fields.js');require('../preview/scroll-links.js');
+require('../preview/scroll-locale.js');require('../preview/scroll-fields.js');require('../preview/scroll-links.js');
 const L=TM.ScrollLinks,F=TM.ScrollFields;
 const places=[{id:'r1',name:'京城',circuitName:'京畿'},{id:'r2',name:'同县',circuitName:'浙西道'},{id:'r3',name:'同县',circuitName:'淮北道'}];
 const sc={

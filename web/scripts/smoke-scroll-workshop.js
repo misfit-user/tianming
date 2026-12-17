@@ -73,7 +73,7 @@ global.indexedDB={open(){const req={result:{close(){},transaction:transact}};que
 if(process.argv.includes('--atlas'))load('preview/scenario-editor-reset-data.js');
 for(const f of ['tm-file-export.js','map-editor-to-game.js','tm-start-contracts.js','tm-start-compiler.js','tm-project-assets.js',
   'preview/scenario-editor-reset-app.js','tm-agent-kernel.js','tm-ai-request-options.js','editor-authoring-agent-provider.js',
-  'editor-authoring-agent.js','preview/scroll-drafts.js','preview/scroll-fields.js','preview/scroll-document.js','preview/scroll-map.js'])load(f);
+  'editor-authoring-agent.js','preview/scroll-drafts.js','preview/scroll-locale.js','preview/scroll-fields.js','preview/scroll-document.js','preview/scroll-map.js'])load(f);
 const app=global.TM_SCENARIO_EDITOR_RESET_APP,fields=TM.ScrollFields,doc=TM.ScrollDocument,adapter=doc.adapter;
 const state=app.state,current=()=>adapter.getScenario(),get=p=>fields.at(current(),p);
 app.setScrollView({canPatch:fields.canPatch,refresh(){},indicator(){},status(){}});

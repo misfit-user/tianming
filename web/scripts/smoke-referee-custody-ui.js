@@ -14,7 +14,7 @@ function scan(node,match){
 const opened=[],toasts=[];
 function juan(options){
   let done;const closed=new Promise(resolve=>{done=resolve;});
-  const dialog={closed,options,closedWith:null,close(why){dialog.closedWith=why;done(why);}};
+  const dialog={closed,options,closedWith:null,get closing(){return !!dialog.closedWith;},close(why){if(dialog.closing)return;dialog.closedWith=why;options.onClosing?.(why);done(why);}};
   opened.push(dialog);return dialog;
 }
 async function actualUi(w){
@@ -60,15 +60,46 @@ async function run(){
   const click=(text)=>scan(body,n=>n.tag==='button.iss-choice'&&n.children[0]===text)[0].props.onclick();
   assert.equal(scan(body,n=>n==='裁判接管待办').length,1);
   click('留置');assert.equal(applied,0,'first click only explains');
-  const first=opened.at(-1);
+  const first=opened.at(-1),oldGeneration=scan(body,n=>n.tag==='button.iss-choice')[0];
   preview=true;bus.emit('view:changed');assert.equal(first.closedWith,'changed');
   assert.equal(scan(body,n=>n==='裁判接管待办').length,0);
-  preview=false;bus.emit('view:changed');click('留置');
+  assert.equal(scan(first.options.content,n=>n==='已过原复核期').length,0,'a fading explanation clears old reasons');
+  preview=false;bus.emit('view:changed');
+  const openedBeforeGeneration=opened.length;
+  oldGeneration.props.onclick();
+  assert.equal(opened.length,openedBeforeGeneration,'same view, replaced children: an old card cannot recover its action');
+  await first.options.actions[0].onclick({close:why=>first.close(why)});
+  assert.equal(applied,0,'a faded confirmation must not dispatch after returning to the same viewer');
+  click('留置');
+  const dismissed=opened.at(-1);
+  dismissed.close('dismiss');
+  await dismissed.options.actions[0].onclick({close:why=>dismissed.close(why)});
+  assert.equal(applied,0,'dismissed confirmation never dispatches');
+  click('留置');
+  const abandoned=opened.at(-1),oldCard=scan(body,n=>n.tag==='button.iss-choice')[0];
+  const newShelf=panel.open(),newBody=newShelf.options.content;
+  assert.equal(j.closedWith,'replaced','opening another list retires the old live sheet');
+  assert.equal(body.children.length,0,'old list is scrubbed synchronously, before its fade ends');
+  await abandoned.options.actions[0].onclick({close:why=>abandoned.close(why)});
+  assert.equal(applied,0,'a replaced docket no longer confirms an old choice');
+  const openedBefore=opened.length;oldCard.props.onclick();
+  assert.equal(opened.length,openedBefore,'an old dossier card cannot open a new confirmation');
+  scan(newBody,n=>n.tag==='button.iss-choice'&&n.children[0]==='留置')[0].props.onclick();
   const next=opened.at(-1),yes=next.options.actions[0];
   await yes.onclick({close:why=>next.close(why)});
   assert.equal(applied,1);assert.equal(issued,0);
   assert.match(toasts.at(-1),/referee-custody:1.*尚未确认落盘/);
-  assert.equal(next.closedWith,'ok');j.close('done');await j.closed;
+  assert.equal(next.closedWith,'ok');newShelf.close('done');j.close('done');await Promise.all([newShelf.closed,j.closed]);
+  assert.equal(newBody.children.length,0,'manual close scrubs the current list synchronously');
+  for(const event of ['game:entered','game:left']){
+    const shelf=panel.open(),card=scan(shelf.options.content,n=>n.tag==='button.iss-choice')[0];
+    card.props.onclick();const decision=opened.at(-1);
+    bus.emit(event);
+    assert.equal(shelf.closedWith,'changed',event);
+    assert.equal(shelf.options.content.children.length,0,event);
+    await decision.options.actions[0].onclick({close:why=>decision.close(why)});
+    assert.equal(applied,1,'old scene does not dispatch: '+event);
+  }
   console.log('PASS original issue screen exposes a separate scoped confirmation and truthful storage status');
 }
 async function delayedAdapter(w,realGame){

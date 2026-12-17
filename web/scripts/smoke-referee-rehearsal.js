@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {setup}=require('./smoke-referee-intake');
-const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs}=require('./lib-referee-rehearsal-storage');
+const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
 const sid='sc-tang840-840';
 function world(){
@@ -82,6 +82,64 @@ async function cancelBeforeBind(){
     assert.equal(B.isWorld(),phase==='bind');
   }
 }
+function appointmentPreflight(){
+  // 合成官簿只测试原权限读口；不代表任何官卷自带这条人事授权。
+  const {c,g,R}=world(),check=R.Pending.appointmentPreflight;
+  g.playerInfo={characterId:g.playerCharacterId,factionId:'fa'};
+  const pure=expected=>{
+    const snapshot=JSON.stringify([c.GM,c.P]);
+    assert.equal(check(g),expected);
+    assert.equal(JSON.stringify([c.GM,c.P]),snapshot,'preflight neither records nor appoints');
+  };
+  pure('no-proven-authority'); // 实在位也不等于有明授原任职。
+  const post=c.fa.officeTree[0].positions[0],vacancy=c.fa.officeTree[0].positions[1];
+  delete post.holderId;delete post.holder;
+  post.actualHolders=[{characterId:g.playerCharacterId,appointmentId:'fixture:original-tenure'}];
+  pure('scope-and-vacancy');
+  delete post.actualHolders[0].appointmentId;pure('no-proven-authority');
+  post.actualHolders[0].appointmentId='fixture:original-tenure';
+  const holder=post.actualHolders[0],player=g.chars.find(ch=>ch.id===g.playerCharacterId);
+  for(const row of [post,holder]){
+    for(const [key,value] of [['appointedTurn',g.turn+1],['appointedTurn','unknown'],['expiresTurn',g.turn],['expiresTurn','unknown']]){
+      row[key]=value;pure('no-proven-authority');delete row[key];
+    }
+  }
+  post.appointedTurn=g.turn+1;holder.appointedTurn=g.turn;pure('no-proven-authority');
+  delete post.appointedTurn;delete holder.appointedTurn;
+  for(const [key,value] of [['hidden',true],['private',true],['disabled',true],['enabled',false],['status','revoked']]){
+    holder[key]=value;pure('no-proven-authority');delete holder[key];
+  }
+  for(const status of ['retired','captured']){
+    for(const key of ['status','_status']){player[key]=status;pure('unverified');delete player[key];}
+  }
+  player.missing=true;pure('unverified');delete player.missing;
+  pure('scope-and-vacancy');
+  post.authorityScope={positionIds:['a-different-seat']};pure('no-proven-vacancy');delete post.authorityScope;
+  post.powers.appointment=false;pure('no-proven-authority');post.powers.appointment=true;
+  c.fa.officeTree[0].enabled=false;pure('no-proven-authority');delete c.fa.officeTree[0].enabled;
+  post.expiresTurn=g.turn;pure('no-proven-authority');delete post.expiresTurn;
+  for(const [field,val] of [['disabled',true],['status','disabled'],['status','destroyed'],['expiresTurn',g.turn],['expiresTurn',String(g.turn+1)]]){
+    for(const ref of [c.fa.officeTree[0],post]){
+      ref[field]=val;pure('no-proven-authority');delete ref[field];
+    }
+  }
+  const from=c.fa.officeTree[0], targetDept={id:'target-dept',name:'另署',positions:[vacancy]};
+  from.positions.pop();c.fa.officeTree.push(targetDept);
+  post.authorityScope={departmentIds:[targetDept.id]};
+  pure('scope-and-vacancy');
+  for(const ref of [targetDept,vacancy]){
+    ref.disabled=true;pure('no-proven-vacancy');delete ref.disabled;
+    ref.status='destroyed';pure('no-proven-vacancy');delete ref.status;
+    ref.expiresTurn=g.turn;pure('no-proven-vacancy');delete ref.expiresTurn;
+  }
+  c.fa.officeTree.pop();from.positions.push(vacancy);delete post.authorityScope;
+  vacancy.private=true;pure('no-proven-vacancy');delete vacancy.private;
+  vacancy.treasuryBinding={role:'custodian',accountRefs:['region:甲州']};pure('no-proven-vacancy');delete vacancy.treasuryBinding;
+  vacancy.vacantByRule=true;pure('no-proven-vacancy');delete vacancy.vacantByRule;
+  c.fb.officeTree[0].positions.push({...vacancy});pure('no-proven-vacancy');c.fb.officeTree[0].positions.pop();
+  c.GM={...g};assert.equal(check(g),'unverified');c.GM=g;
+  g.nativeWorld={revokedAuthorityCharacters:[g.playerCharacterId]};pure('unverified');
+}
 async function originalPort(){
   const a=world(),{c,R,B}=a;
   let factoryCalls=0;
@@ -101,7 +159,7 @@ async function originalPort(){
   assert.equal((await R.Turn.start()).state,'blocked');
   const before=JSON.stringify(g);
   const pick=B.request();
-  assert(pick.ready&&pick.ticket);assert.equal(JSON.stringify(g),before);assert.equal(factoryCalls,0);
+  assert(pick.ready&&pick.ticket);assert.equal(pick.appointment,'no-proven-authority');assert.equal(JSON.stringify(g),before);assert.equal(factoryCalls,0);
   g._savedEdictDrafts={xinglu:'保留此稿'};
   assert.equal((await B.run(pick.ticket)).state,'blocked');assert.equal(g._savedEdictDrafts.xinglu,'保留此稿');
   delete g._savedEdictDrafts;
@@ -113,8 +171,27 @@ async function originalPort(){
   const stale=B.request();
   c.GM=JSON.parse(persisted);c._tmLoadGen=1;B.changed();
   assert.equal(B.isWorld(),false);assert.equal((await B.run(stale.ticket)).state,'blocked');
+  assert.equal(B.request().appointment,undefined,'loaded saves acquire no aptitude display or eligibility');
   assert.equal(R.Turn.readiness(c.GM,c.P,false).ok,false);
   assert.equal(R.Turn.readiness(c.GM,{...c.P,conf:{agentModeEnabled:true}},true).ok,false);
+}
+async function stopOnlyOwnWait(){
+  const a=world(),{c,R,B}=a;
+  await grant(a,()=>()=>new Promise(()=>{}));
+  const switcher=B.request(), active=B.request();
+  let enter, finish;
+  const started=new Promise(r=>{enter=r;});
+  const mayFinish=new Promise(r=>{finish=r;});
+  c._endTurnInternal=async opts=>{
+    const ctrl=R.Turn.claim(opts.refereeTrial);
+    enter(ctrl.signal);await mayFinish;
+  };
+  const run=B.run(active.ticket),signal=await started;
+  assert(!B.stop(switcher.ticket),'another confirmation cannot stop this wait');
+  assert(!B.stop({}));assert(!signal.aborted);
+  assert(B.stop(active.ticket));assert(signal.aborted);
+  finish();await run;
+  assert(!B.stop(active.ticket));
 }
 async function stopAndSaveBoundary(){
   const a=world(),{c,R,B}=a;
@@ -137,6 +214,6 @@ async function stopAndSaveBoundary(){
   assert.equal(a.wire(),0);
 }
 (async()=>{
-  startupProfile();await isolation();await cancelBeforeBind();await originalPort();await stopAndSaveBoundary();await isolatedArchive();await cancelled();await ordinaryHandoffs();
+  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await isolatedArchive();await cancelled();await ordinaryHandoffs();
   console.log('PASS isolated official rehearsal lease, original referee call and actual commit notification boundary without existing credentials');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

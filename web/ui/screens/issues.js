@@ -9,7 +9,7 @@ import { juan } from '../kit/index.js';
 const GROUPS = [['open', '待决'], ['info', '省览'], ['done', '已决']];
 
 export function createIssues({ game, profile, onConvene, onSecret }) {
-  let listBody = null;
+  let listBody = null, custodyShelf = null, renderEpoch = 0;
   let custodyConfirmation = null;
   const custodyActions = {
     hold: ['留置', '只把这份原案留在处置册，不执行，也不交回旧推演。'],
@@ -17,16 +17,20 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     resume: ['复核原案', '原据现可再核；回到本期裁判案单，不在此处执行，不改原款、原人或期限。']
   };
 
-  function inspectCustody(it, choice) {
-    const rule = custodyActions[choice];
-    if (!rule || !it.actions.includes(choice)) return;
+  const currentDocket = (shelf, body, epoch) =>
+    !!shelf && custodyShelf === shelf && !shelf.closing && listBody === body && renderEpoch === epoch;
+
+  function inspectCustody(it, choice, body, epoch) {
+    const rule = custodyActions[choice], shelf = custodyShelf;
+    if (!rule || !it.actions.includes(choice) || !currentDocket(shelf, body, epoch)) return;
     custodyConfirmation?.close('changed');
     let submitted = false;
+    const detail = h('div.iss-detail', h('p', it.reason), h('p', rule[1]));
     const j = juan({
       title: rule[0]+'接管原案', note: '原号留档 · 仅限本人现时授权',
-      content: h('div.iss-detail', h('p', it.reason), h('p', rule[1])),
+      content: detail, onClosing: () => replaceChildren(detail),
       actions: [{ label: '确认'+rule[0], onclick: async ({ close }) => {
-        if (submitted) return;
+        if (submitted || j.closing || custodyConfirmation !== j || !currentDocket(shelf, body, epoch)) return;
         submitted = true;
         const r = await game.custody.apply(it.token, choice);
         close(r?.ok ? 'ok' : 'changed');
@@ -42,7 +46,7 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     j.closed.then(() => { if (custodyConfirmation === j) custodyConfirmation = null; });
   }
 
-  function custodySection(rows) {
+  function custodySection(rows, body, epoch) {
     if (!rows.length) return null;
     return h('section.iss-group.custody-cases',
       h('h4', '裁判接管待办'),
@@ -52,7 +56,7 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
         h('p', it.reason),
         it.receipt ? h('small', '处置回执 '+it.receipt) : null,
         h('div.iss-choices', it.actions.map(choice => h('button.iss-choice', {
-          type: 'button', onclick: () => inspectCustody(it, choice)
+          type: 'button', onclick: () => inspectCustody(it, choice, body, epoch)
         }, custodyActions[choice][0])))
       ))
     );
@@ -69,15 +73,19 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
   }
 
   function renderList() {
-    if (!listBody) return;
+    if (!listBody || !custodyShelf || custodyShelf.closing) return;
+    const body = listBody, shelf = custodyShelf, epoch = ++renderEpoch;
+    custodyConfirmation?.close('changed');
+    replaceChildren(body);
     const all = game.select.issueList();
     const by = Object.fromEntries(GROUPS.map(([g]) => [g, all.filter((i) => i.group === g)]));
-    const held = custodySection(game.custody?.list() || []);
+    const held = custodySection(game.custody?.list() || [], body, epoch);
+    if (!currentDocket(shelf, body, epoch)) return;
     if (!all.length && !held) {
-      replaceChildren(listBody, h('div.iss-empty', profile().issues.empty));
+      replaceChildren(body, h('div.iss-empty', profile().issues.empty));
       return;
     }
-    replaceChildren(listBody, held,
+    replaceChildren(body, held,
       h('div.iss-count', GROUPS.filter(([g]) => by[g].length).map(([g, label]) => `${label}${num(by[g].length)}`).join(' · ')),
       GROUPS.filter(([g]) => by[g].length).map(([g, label]) => h('section.iss-group',
         h('h4', label),
@@ -85,20 +93,27 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
   }
 
   function open() {
-    listBody = h('div.iss-list');
-    renderList();
-    const j = juan({ title: profile().issues.title, note: '案头花笺', width: '62rem', height: 'min(46rem, 84vh)', content: listBody });
-    const body = listBody;
-    const refresh = () => {
-      custodyConfirmation?.close('changed');
-      renderList();
-    };
-    const off = game.on('game:changed', refresh);
-    const offView = game.on('view:changed', refresh);
-    j.closed.then(() => {
-      off(); offView();
-      if (listBody === body) { custodyConfirmation?.close('changed'); listBody = null; }
+    custodyShelf?.close('replaced');
+    const body = h('div.iss-list');
+    const j = juan({
+      title: profile().issues.title, note: '案头花笺', width: '62rem', height: 'min(46rem, 84vh)', content: body,
+      onClosing: () => {
+        replaceChildren(body);
+        if (custodyShelf !== j) return;
+        renderEpoch++;
+        custodyConfirmation?.close('changed');
+        custodyShelf = null;
+        listBody = null;
+      }
     });
+    custodyShelf = j;
+    listBody = body;
+    const refresh = () => { if (custodyShelf === j && !j.closing) renderList(); };
+    const closeScene = () => j.close('changed');
+    const off = ['game:changed','view:changed'].map(ev => game.on(ev,refresh))
+      .concat(['game:entered','game:left'].map(ev => game.on(ev,closeScene)));
+    j.closed.then(() => off.forEach(unsub => unsub()));
+    renderList();
     return j;
   }
 

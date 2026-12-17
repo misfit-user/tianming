@@ -9,8 +9,9 @@ function find(x,match){
   return [...(match(x)?[x]:[]),...(x.children||[]).flatMap(y=>find(y,match))];
 }
 const sheets=[],subs=new Map();
+const replaceChildren=node=>{node.children=[];node.textContent='';};
 function juan(opts){
-  const s={opts,why:null,close(why){if(s.why)return;s.why=why;s.finish(why);}};
+  const s={opts,why:null,get closing(){return !!s.why;},close(why){if(s.why)return;s.why=why;opts.onClosing?.(why);s.finish(why);}};
   s.closed=new Promise(r=>{s.finish=r;});sheets.push(s);return s;
 }
 const emit=ev=>{for(const f of subs.get(ev)||[])f();};
@@ -20,11 +21,11 @@ async function load(){
     entryPoints:[path.join(__dirname,'../ui/screens/referee-rehearsal.js')],bundle:true,write:false,platform:'browser',format:'cjs',
     plugins:[{name:'minimal-visible-dialog',setup(b){
       b.onResolve({filter:/^\.\.\/(core\/dom|kit\/index)\.js$/},a=>({path:a.path,namespace:'test-ui'}));
-      b.onLoad({filter:/.*/,namespace:'test-ui'},a=>({contents:a.path.endsWith('dom.js')?'export const {h}=uiPorts;':'export const {juan}=uiPorts;'}));
+      b.onLoad({filter:/.*/,namespace:'test-ui'},a=>({contents:a.path.endsWith('dom.js')?'export const {h,replaceChildren}=uiPorts;':'export const {juan}=uiPorts;'}));
     }}]
   });
   const module={exports:{}};
-  vm.runInNewContext(built.outputFiles[0].text,{module,uiPorts:{juan,h}});
+  vm.runInNewContext(built.outputFiles[0].text,{module,uiPorts:{juan,h,replaceChildren}});
   return module.exports.openRehearsalTurn;
 }
 async function transportAndSettings(){
@@ -57,21 +58,41 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve;
+  let visible=false,requests=0,advances=0,cancels=0,resolve,appointment='no-proven-authority',custodyReview=false;
   const ticket={};
   const game={on,refereeTrial:{
-    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket};},
+    isWorld:()=>visible,request:()=>{requests++;return {ready:true,ticket,appointment,custodyReview};},
     advance(t){assert.equal(t,ticket);advances++;return new Promise(r=>{resolve=r;});},
-    cancel(){cancels++;return true;}
+    cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
   visible=true;
   assert.equal(open(game),true);assert.equal(advances,0);
-  sheets.at(-1).close('dismiss');
-  await Promise.resolve();
-  assert.equal(advances,0,'closing a real confirmation never opens a transaction');
-  open(game);
+  const ownLine=find(sheets.at(-1).opts.content,x=>x.tag==='p').at(-1);
+  assert.match(ownLine.textContent,/未查到本位有可核验的原任命权.*不接真人送审/);
+  const dismissed=sheets.at(-1);
+  dismissed.close('dismiss');
+  await dismissed.opts.actions[0].onclick({close:dismissed.close});
+  assert.equal(advances,0,'a fading, already closed confirmation never opens a transaction');
+  appointment='scope-and-vacancy';custodyReview=true;open(game);
+  const oldView=sheets.at(-1);
+  assert.match(find(oldView.opts.content,x=>x.tag==='p').at(-1).textContent,/有你可处置/);
+  emit('view:changed');
+  assert.deepEqual(oldView.opts.content.children,[],'the fading sheet cannot retain proof or custody details');
+  await oldView.opts.actions[0].onclick({close:oldView.close});
+  custodyReview=false;
+  assert.equal(advances,0,'a stale-view click never starts a transaction');
+  custodyReview=true;let shelf=0;
+  open(game,()=>{},()=>{shelf++;});
+  const reminder=sheets.at(-1),link=find(reminder.opts.content,x=>x.tag==='button')[0];
+  assert.match(link.textContent,/查看接管待办/);
+  link.props.onclick();link.props.onclick();assert.equal(shelf,1);
+  assert.equal(advances,0,'opening the original desk cannot start a turn or dispose of a case');
+  custodyReview=false;
+  appointment='scope-and-vacancy';open(game);
   const consent=sheets.at(-1);
+  assert.match(find(consent.opts.content,x=>x.tag==='p').at(-1).textContent,/辖内实缺.*尚未核人选.*不任命/);
+  assert.equal(consent.opts.actions.length,1,'the only action is still the ordinary rehearsal confirmation');
   const action=consent.opts.actions[0].onclick;
   const done=action({close:consent.close});
   action({close:consent.close});
@@ -83,7 +104,8 @@ async function transportAndSettings(){
   assert.match(note.textContent,/只能等原存档核对/);
   emit('view:changed');
   assert.equal(progress.why,'changed');
-  resolve({ok:true,state:'committed',sameView:false});await done;
+  stop.props.onclick();assert.equal(cancels,1,'a closed progress sheet no longer has a stop control');
+  resolve({ok:true,state:'committed',sameView:true});await done;
   assert.equal(progress,sheets.at(-1),'a new viewer does not receive the old success sheet');
   open(game);
   const next=sheets.at(-1),settling=next.opts.actions[0].onclick({close:next.close});

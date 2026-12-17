@@ -692,11 +692,11 @@ function localGreeting(row,g=G()) {
   if (authors.length!==1 || author?.id!==p.actorId || !greetingNameKey(author.name) || author.name!==l.from ||
       author.name!==author.name.trim() || author.alive===false || author.dead ||
       g.chars.filter(x=>greetingNameKey(x?.name)===greetingNameKey(l.from)).length!==1) return null;
-  const known=p.knowledge?.[me.id],v=known && Array.isArray(p.messages) && d.view(p,me);
+  if (!Array.isArray(p.messages) || p.messages.some(m=>!m || typeof m!=='object')) return null;
+  const known=p.knowledge?.[me.id],v=known && d.view(p,me);
   if (v?.nextPhase!=='respond' || v.kind!=='greeting' || known?.stage!=='awaiting_response' ||
       known.lastMessageId!==l.id || !Number.isSafeInteger(v.revision) || v.revision<1 ||
-      !Number.isSafeInteger(v.termsVersion) || v.termsVersion<1 ||
-      !Array.isArray(p.messages)) return null;
+      !Number.isSafeInteger(v.termsVersion) || v.termsVersion<1) return null;
   const messages=p.messages.filter(m=>m?.id===l.id),m=messages[0],proof=m?.deliveryRef;
   if (messages.length!==1 || m.kind!=='request' || m.status!=='delivered' || m.sourceId!==p.id ||
       m.fromId!==author.id || m.toId!==me.id || m.content!==l.content || !m.content ||
@@ -769,12 +769,29 @@ const byUrgency = (a, b) => (b.hot - a.hot) || (b.at - a.at);
 // 以信为准的几摞（keep：这一趟进来时新到的，读过了也留在原处，不让列表跳）。每条带写信人的像与职衔
 // 标记过的、近来读过的也在：原先读完就只能回名册一个个人去翻
 const RECENT_MAX = 8;
-export function inbox(keep = null) {
+// A local request has no legacy free-text reply. A read copy still belongs
+// in 待复 while the original activity and receipt ask this person to answer.
+const waitingGreetings=new WeakMap();
+export function pendingGreetingLetter(row) {
+  const before=waitingGreetings.get(row);
+  if (!before || row.id!==before.l.id) return null;
+  const now=localGreeting(byId(row.id));
+  if (!now || Object.keys(now).some(k=>now[k]!==before[k])) return null;
+  return letter(row.id);
+}
+export function inbox(keep = null,{skipLocalGreetings=false}={}) {
   const box = { fresh: [], waiting: [], transit: [], trouble: [], starred: [], recent: [] };
   const rest = [];
   const held = (v) => !!(keep && keep.has(v.id));
+  // Discard settled history cheaply before doing any original-paper checks.
+  const g=G(),pendingIds=new Set();
+  if (!skipLocalGreetings && Array.isArray(g._npcPlans)) {
+    for (const p of g._npcPlans) if (p?.status==='awaiting_response' &&
+        p.localActivity?.kind==='greeting' && p.targetId===g.playerCharacterId) pendingIds.add(p.id);
+  }
   for (const entry of correspondence()) {
     const { l } = entry;
+    if (skipLocalGreetings && isLocalGreetingLetter(l)) continue;
     const v = view(entry);
     const c = (G().chars || []).find((x) => x && x.name === (v.out ? v.to : v.from));
     const row = { ...v, who: { name: v.out ? v.to : v.from, title: c ? c.officialTitle || c.title || '' : '', portrait: c ? c.portrait || '' : '' } };
@@ -782,7 +799,19 @@ export function inbox(keep = null) {
     if (v.out) {
       if (v.replyNew || (held(v) && v.reply)) { box.fresh.push(row); filed = true; }
       if (v.can.bypass || v.can.resend || v.lost) { box.trouble.push(row); filed = true; } else if (l.status === 'traveling' || l.status === 'replying') { box.transit.push(row); filed = true; }
-    } else if (v.inFlight) { box.transit.push(row); filed = true; } else if (v.unread || held(v)) { box.fresh.push(row); filed = true; } else if (v.awaiting) { box.waiting.push(row); filed = true; }
+    } else if (v.inFlight) { box.transit.push(row); filed = true; }
+    else if (v.unread || held(v)) { box.fresh.push(row); filed = true; }
+    else if (v.awaiting) { box.waiting.push(row); filed = true; }
+    else if (v.localGreetingLetter && pendingIds.has(l.npcPlanId)) {
+      const proof=localGreeting(entry,g);
+      if (proof) {
+        row.localGreeting=true;
+        row.awaiting=true;
+        waitingGreetings.set(row,proof);
+        box.waiting.push(row);
+        filed=true;
+      }
+    }
     if (v.starred) box.starred.push(row);
     else if (!filed) rest.push(row);
   }

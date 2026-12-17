@@ -13,7 +13,7 @@ function world(receive=true) {
   const D=c.TM.NPC.DailyActivities;
   const s=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
     .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetingBudget,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
+  const L=vm.runInContext('(()=>{'+s+'\nreturn {letter,offerLocalGreeting,replyLocalGreeting,nearbyGreetingBudget,nearbyGreetings,offerNearbyGreeting,startNearbyGreeting,sentGreetings,readGreetingAnswer,offerGreetingWithdrawal,withdrawGreeting,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,pendingGreetingLetter,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES,draft,setDraft};})()',c);
   if(!receive)return {c,D,L,sender,me,other};
   const req=D.submitNPC(sender,{actionId:'greeting-probe',activityKind:'greeting',targetId:me.id});
   assert.equal(req.outcome,'submitted',req.reason);
@@ -191,6 +191,51 @@ for(const choice of ['warm','brief','reject']) {
   c.GM.busy=false;c.GM.turn++;
   assert.equal(L.nearbyGreetingBudget().remaining,D.config.dailyStarts);
   assert(L.nearbyGreetings().length);
+}
+{
+  const {c,L,D,raw,plan,me,msg,offer}=world();
+  c.load('tm-chaoyi.js'); // real player location for the ordinary remote-only address book
+  const id=raw().id;
+  const pending=()=>L.inbox().waiting.filter(v=>v.id===id);
+  assert(L.inbox().fresh.some(v=>v.id===id));assert(!pending().length);
+  L.markAllRead();
+  c.GM.turn++;
+  // Neither eight newer read letters nor twelve older-style pending replies
+  // should make this same-place sender unreachable after save and reopen.
+  const writer=c.add('other-writer','外地来客',{location:'别处'});
+  for(let i=0;i<20;i++) c.GM.letters.push({id:'old-'+i,fromId:writer.id,toId:me.id,from:writer.name,to:me.name,
+    content:'普通信函'+i,sentTurn:c.GM.turn,deliveryTurn:c.GM.turn,status:'returned',letterType:'personal',
+    _npcInitiated:true,_replyExpected:i>=8,_playerRead:true});
+  c.GM=JSON.parse(JSON.stringify(c.GM));
+  const snapshot=JSON.stringify(c.GM);
+  assert.equal(L.inbox().recent.length,8);
+  assert(!L.contacts().some(v=>v.name===raw().from));
+  assert.equal(pending().length,1,'a read but unanswered local greeting was lost from the inbox');
+  assert.equal(L.inbox().waiting.length,13);
+  assert.equal(pending()[0].can.reply,false,'never a free-text reply');
+  assert(!L.inbox().fresh.length);
+  assert(!L.inbox(null,{skipLocalGreetings:true}).waiting.some(v=>v.id===id));
+  assert.equal(JSON.stringify(c.GM),snapshot,'listing had no side effects');
+  const row=pending()[0];
+  assert(L.pendingGreetingLetter(row)?.localGreeting);
+  assert(!L.pendingGreetingLetter({...row}));
+  msg().deliveryRef.sourceMessageId='not-delivered';
+  assert(!pending().length);assert(!offer());assert(!L.pendingGreetingLetter(row));
+  c.GM=JSON.parse(snapshot);
+  assert(!L.pendingGreetingLetter(row),'same letter number in reloaded state does not revive an old row');
+  const replaced=pending()[0];
+  msg().content=raw().content='同号另文';
+  assert(!L.pendingGreetingLetter(replaced));
+  c.GM=JSON.parse(snapshot);plan().messages.push(null);
+  assert(!pending().length);assert(!offer());
+  c.GM=JSON.parse(snapshot);
+  c.GM.turn+=D.config.timeoutDays;
+  c.deliver();
+  assert.equal(plan().status,'expired');assert(!pending().length);
+  c.GM=JSON.parse(snapshot);
+  assert(L.replyLocalGreeting(offer(),'brief'));
+  assert.equal(pending().length,0);assert.equal(L.inbox().waiting.length,12);
+  assert.equal(c.apiAttempts.length,0);
 }
 // Restraint invalidates the new ordinary choice, not the original private paper.
 for(const restrain of [
@@ -500,9 +545,29 @@ async function screen(){
   await page.open(sender.name);
   const closed=button(), wait=page.close();
   closed.props.onclick();assert.equal(plan().messages.length,1,'close revokes the prior private control synchronously');
-  await wait;await page.open(sender.name);
+  await wait;
+  c.load('tm-chaoyi.js');
+  const oldLetters=c.GM.letters.slice();
+  const author=c.add('remote-issuer','外埠写信人',{location:'别处'});
+  for(let i=0;i<20;i++) c.GM.letters.push({id:'mail-'+i,fromId:author.id,toId:me.id,from:author.name,to:me.name,
+    content:'旧来信'+i,sentTurn:c.GM.turn,deliveryTurn:c.GM.turn,status:'returned',letterType:'personal',
+    _npcInitiated:true,_replyExpected:i>=8,_playerRead:true});
+  await page.open();
+  const pendingRow=()=>nodes(root).find(n=>n.tag.startsWith('button.lt-li')&&nodes(n).some(x=>x.children.includes('待答通问')));
+  assert(pendingRow(),'actual local response can be found after reopening over two full shelves');
+  const staleRow=pendingRow();
+  borrow=true;events.get('view:changed')();
+  assert(!pendingRow());
+  borrow=false;events.get('view:changed')();
+  staleRow.props.onclick();assert(!button(),'old waiting control cannot reopen the paper after borrowing');
+  const beforeAdvance=pendingRow();events.get('game:advanced')();
+  beforeAdvance.props.onclick();assert(!button());
+  pendingRow().props.onclick();
+  assert(button(),'waiting row must open the original answer choices');
+  c.GM.letters=oldLetters;
   const fresh=button();
   fresh.props.onclick();fresh.props.onclick();
+  assert(!pendingRow(),'submitted response no longer waits for this owner');
   assert.equal(plan().messages.filter(m=>m.kind==='response').length,1);
   assert.equal(plan().messages.find(m=>m.kind==='response').data.response,'brief');
   assert.equal(c.apiAttempts.length,0);

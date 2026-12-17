@@ -103,7 +103,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   const previewing=()=>!!game.perspective?.()?.previewing;
   const readable=v=>!!v && (!previewing() || !v.localGreetingLetter);
   const readableInbox=(keep)=> {
-    const box=L.inbox(keep);
+    const box=L.inbox(keep,{skipLocalGreetings:previewing()});
     if (!previewing()) return box;
     return {...box,...Object.fromEntries(['fresh','waiting','transit','trouble','recent','starred'].map(k=>[k,box[k].filter(readable)]))};
   };
@@ -214,11 +214,19 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   }
   // 一封信一行：像、谁、什么信、标记；第二行是信首几句或还要几日
   function letterRow(v, { line, tag, tagCls = '.fresh', cls = '' } = {}) {
-    return h(`button.lt-li${cls}${mode === 'read' && current === v.id ? '.on' : ''}`, { type: 'button', title: v.date, onclick: () => openLetter(v) },
+    const open=()=>{
+      if (!v.localGreeting) return openLetter(v);
+      if (!opened || closing || previewing() || tab!=='inbox' || !list.contains(button)) return;
+      const currentPaper=L.pendingGreetingLetter?.(v);
+      if (currentPaper) openLetter(currentPaper);
+      else renderLeft();
+    };
+    const button=h(`button.lt-li${cls}${mode === 'read' && current === v.id ? '.on' : ''}`, { type: 'button', title: v.date, onclick: open },
       avatar('av', v.who, onPerson),
       h('span.who', h('b', v.who.name), h('small', `${v.out ? '去函·' : ''}${v.type}`)),
       h('span.tags', v.hot ? h('em.hot', '急') : null, tag ? h('em' + tagCls, tag) : null),
       h('span.ex', line ?? v.excerpt));
+    return button;
   }
   function section(title, note, rows) {
     return h('section', h('h4', h('span', title), note), rows);
@@ -230,8 +238,16 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       secs.push(section('新到', fresh > 1 ? h('button.lt-allread', { type: 'button', onclick: () => { L.markAllRead({skipLocalGreetings:previewing()}); refreshAll(); } }, '全部阅讫') : h('small', fresh ? `${num(fresh)}封` : '已阅'),
         box.fresh.map((v) => letterRow(v, { tag: v.replyNew ? '回书' : v.unread ? '新' : '', cls: isNew(v) ? '.new' : '.read' }))));
     }
-    if (box.waiting.length) {
-      secs.push(section('待复', h('small', `${num(box.waiting.length)}封`), box.waiting.slice(0, WAITING_MAX).map((v) => letterRow(v, { tag: '待复', tagCls: '' }))));
+    // Same-place people are not in the remote address book. Keep their
+    // unanswered requests reachable even when the legacy shelf is full.
+    const greetings=box.waiting.filter(v=>v.localGreeting);
+    const waiting=box.waiting.filter(v=>!v.localGreeting);
+    if (greetings.length) {
+      secs.push(section('待复通问',h('small',`${num(greetings.length)}封`),
+        greetings.map(v=>letterRow(v,{tag:'待答通问',tagCls:''}))));
+    }
+    if (waiting.length) {
+      secs.push(section('待复', h('small', `${num(waiting.length)}封`), waiting.slice(0, WAITING_MAX).map((v) => letterRow(v, { tag: '待复', tagCls: '' }))));
     }
     if (box.starred.length) secs.push(section('标记', h('small', `${num(box.starred.length)}封`), box.starred.map((v) => letterRow(v, { tag: '★', tagCls: '.star' }))));
     if (box.recent.length) secs.push(section('近函', h('small', '已阅'), box.recent.map((v) => letterRow(v, { cls: '.old' }))));
@@ -762,7 +778,19 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   });
   game.on('game:advanced', () => {
     if (cancelOpening(true)) { resetState(); clearDrawnLetter(); return; }
-    if (!documentReplyTicket) { if (opened && !closing && tab==='nearby') refreshAll(); return; }
+    if (!documentReplyTicket) {
+      if (opened && !closing && tab==='nearby') refreshAll();
+      else if (opened && !closing && tab==='inbox') {
+        renderLeft();
+        if (!person) renderRight();
+        if (mode==='read' && readableLetter(current)?.localGreetingLetter) {
+          renderPaper();
+          renderMeta();
+          renderBar();
+        }
+      }
+      return;
+    }
     if (mode === 'compose') L.setDraft(draftKey(),ta.value);
     clearReply();
     mode = current ? 'read' : 'idle';

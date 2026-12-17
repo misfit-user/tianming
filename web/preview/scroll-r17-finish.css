@@ -2451,3 +2451,44 @@
   }
   #sheet #atlasStudio[data-level] .atTierSeal[aria-pressed=true] {background:Highlight;color:HighlightText}
 }
+
+/* 正文像校读稿而不是填字格：案卷、展笺和试读享用同一墨色，不改变可编辑文字。 */
+#sheet[data-tm-layout=desktop] #work .r10Writer .r10Paper {
+  border-color:#b6a4903b;
+  box-shadow:0 8px 24px #4a322014;
+  background:#f7f0e5;
+}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead::before {opacity:.33}
+#sheet[data-tm-layout=desktop] #work .r10PaperHead i {background:#bdac99}
+#sheet[data-tm-layout=desktop] #work :is(.r18WriteFocus,.r18WriteExpand) {
+  border-color:transparent;background:transparent;box-shadow:none;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text {
+  color:#352e28;background:none;line-height:1.91;letter-spacing:.012em;
+  line-break:strict;overflow-wrap:break-word;
+}
+#sheet[data-tm-layout=desktop] #work textarea#entry-0.r10Text:focus {
+  outline:1px solid #9c7965;outline-offset:7px;
+}
+#sheet[data-tm-layout] #modal.writeDialog :is(#writeBody,#writeReference) {
+  background:#f6eee2;border:0;border-block-start:1px solid #b49e88;color:#352e28;
+  line-height:1.9;letter-spacing:.012em;line-break:strict;
+}
+#sheet[data-tm-layout] #modal.writeDialog #writeBody:focus {
+  outline:1px solid #9c7965;outline-offset:-1px;box-shadow:none;
+}
+#sheet #modal.writeDialog #writeReference {background:#ede3d5}
+#sheet #modal.readDialog #readArea {background:#f7f0e5;padding-inline:clamp(16px,3vw,48px)}
+#sheet #modal.readDialog .readHeading {margin-block:19px 23px}
+#sheet #modal.readDialog .readHeading h3 {font:650 21px/1.45 var(--ed-serif,var(--song));color:#312923}
+#sheet #modal.readDialog .readHeading::after {background:#b6a4906e}
+#sheet #modal.readDialog .readText {
+  margin-inline:auto;max-inline-size:33em;color:#352e28;
+  font-family:var(--ed-serif,var(--song));line-height:1.94;letter-spacing:.012em;
+  line-break:strict;overflow-wrap:anywhere;text-align:start;
+}
+#sheet #modal.readDialog .readPassage {display:block}
+#sheet #modal.readDialog .readRubricLine:not(:first-child) {margin-block-start:.62em}
+#sheet #modal.readDialog .readRubric {color:#752f25;font-weight:650;margin-inline-end:.4em}
+#sheet #modal.readDialog .readSources [aria-pressed=true] {box-shadow:inset 0 -2px #913322}
+#sheet #modal.readDialog .readSources [aria-pressed=true]::after {display:none}

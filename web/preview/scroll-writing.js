@@ -197,7 +197,25 @@
       if (typeof text!=='string' || n<0 || n>=cuts.length-1) return;
       page.index=n;
       const story=$('#readArea');
-      $('#readProse').textContent=text.slice(cuts[n],cuts[n+1]);
+      const prose=$('#readProse'), sheet=prose.ownerDocument.createDocumentFragment();
+      const leaf=text.slice(cuts[n],cuts[n+1]);
+      let lineStart=cuts[n]===0 || text[cuts[n]-1]==='\n';
+      // 只识别作者已写在段首的【节题】。保留括号、换行与全部文字，
+      // 页首如果是上段续文，不把正文中间的括号误做节题。
+      for(const line of leaf.split(/(?<=\n)/u)) {
+        const passage=prose.ownerDocument.createElement('span');
+        passage.className='readPassage';
+        const heading=lineStart && /^([ \t\u3000]*)(【[^【】\r\n]{1,16}】)/u.exec(line);
+        if(heading) {
+          const label=prose.ownerDocument.createElement('strong');
+          label.className='readRubric';label.textContent=heading[2];
+          passage.classList.add('readRubricLine');
+          passage.append(heading[1],label,line.slice(heading[0].length));
+        } else passage.textContent=line;
+        sheet.append(passage);
+        lineStart=line.endsWith('\n');
+      }
+      prose.replaceChildren(sheet);
       $('#readProgress').textContent=(n+1)+' / '+(cuts.length-1);
       $('#readProgress').setAttribute('aria-label','第 '+(n+1)+' 页，共 '+(cuts.length-1)+' 页');
       $('#readPageTools').hidden=cuts.length<=2;

@@ -1312,7 +1312,7 @@
       (m===5&&t===1&&/^populationConfig\.initial\.(?:nationalHouseholds|nationalMouths|nationalDing|hiddenPopulation)$/.test(path))||
       (m===5&&t===2&&/^economyConfig\.(?:baseIncome|taxRate)$/.test(path))||
       ([1,2].includes(m)&&t===0&&['relations','factionRelations'].includes(listPath())&&path===base()+'.value')||
-      (m===6&&listPath()==='military.initialTroops'&&(t===0?path===base()+'.soldiers':t===1&&
+      (m===6&&listPath()==='military.initialTroops'&&(t===0?['soldiers','payArrearsMonths'].some(name=>path===base()+'.'+name):t===1&&
         ['morale','training','loyalty','control'].some(name=>path===base()+'.'+name)));
     if(!allowed)return null;
     items=items||groups()[t]?.[1]||[];

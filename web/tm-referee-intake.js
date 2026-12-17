@@ -490,7 +490,7 @@
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
         if(hasLocalBooks&&x.kind==='facet'&&x.keys.includes('facet:2'))
-          notes.push('可用 readFiscalBook 查本方实辖地方实体公库原银账；查账不是拨付或结案。');
+          notes.push('可用 readFiscalBook 取本方中央国库钱粮帛，或查实辖地方实体公库原银账；查账不是拨付或结案。');
         if(hasLocalBooks&&x.kind==='facet'&&x.keys.includes('facet:4'))
           notes.push('可用 readOfficeBook 查本方有号单员位原官册，读到空缺也不是任命授权。');
         if(hasLocalRegister&&x.kind==='facet'&&x.keys.includes('facet:3'))
@@ -535,7 +535,7 @@
         return {ok:true,text:rows.length?'已立限，留案待复核；原案未处置。':'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
-    if(hasLocalBooks)tools.push(spec('readFiscalBook','查财计面本方地方实体公库；query 填「目录」「目录/页码」或原库号。未明不等于零。',
+    if(hasLocalBooks)tools.push(spec('readFiscalBook','查财计面的本方实账：query 填「中央国库」查钱粮帛，「目录」「目录/页码」或原库号查地方实体公库。未明不等于零。',
       ['matter','query'],(a,ctx)=>{
         const s=active(a,ctx),item=s?.docket.active();
         if(!s||item?.id!==a.matter||item.kind!=='facet'||!item.keys.includes('facet:2')||!R.Pending.fiscalReader(s.g))
@@ -546,6 +546,14 @@
           const cat=R.Pending.fiscalCatalogue(s.g,n);
           const text=cat.rows.length?cat.rows.map(x=>x.label+'〔'+x.id+'〕').join('\n'):'本页没有可核原库，不等于无公库或余额为零。';
           return {ok:true,text:text+(cat.next?'\n下一页：目录/'+cat.next:'')};
+        }
+        if(a.query==='中央国库'){
+          const rows=R.Pending.centralBook(s.g),labels={money:'钱',grain:'粮',cloth:'帛'};
+          const n=v=>v==null?'未记':String(v);
+          if(!rows)return {ok:true,text:'本方中央国库原账未明，不当零，不据此拨付。'};
+          const detail=rows.map(x=>labels[x.k]+'（'+(x.unit||'单位未记')+'）：实存 '+n(x.stock)+'，可用 '+n(x.available)+'。');
+          return {ok:true,text:['本方中央国库（只查该实体库，不含地方、公署或内帑）。',...detail,
+            '可用数只认原账记录。此处只查现值，不是支付回执或拨付授权。'].join('\n')};
         }
         const raw=R.Pending.fiscalDossier(s.g,a.query);
         if(!raw)return {ok:true,text:'这个库号的原账未明；不以未明作零，也不据此拨付。'};

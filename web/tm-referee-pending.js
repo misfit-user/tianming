@@ -121,6 +121,44 @@
     const seat=playerSeat(g);
     return seat?.ruler&&fiscalPublic(seat.f)?seat.f:null;
   }
+  // The national book is not the consolidated treasury, the palace treasury,
+  // or a sum of prefectures. Current viewpoint and original storage owner must agree.
+  function centralBook(g){
+    const f=fiscalReader(g), B=TM.FactionBooks, F=TM.PublicTreasury, raw=g.guoku;
+    if(!f||!B||!F||!fiscalPublic(raw)||B.storageOwner(g).faction!==f.id)return null;
+    const read=B.account(g,{id:f.id},'guoku');
+    if(!read.ok||read.faction!==f.id||read.source!=='world.guoku')return null;
+    const cfg=g.publicTreasuryConfig||g.scenario?.publicTreasuryConfig||g.scriptData?.publicTreasuryConfig;
+    if(cfg&&(!fiscalPublic(cfg)||cfg.schema!=='tm-public-treasury/2'||!Array.isArray(cfg.accounts)||!cfg.accounts.every(obj)))return null;
+    const ref=F.getFactionAccountRef({game:g,factionId:f.id,kind:'central'});
+    if(!line(ref)||!cfg&&ref!=='guoku')return null;
+    if(cfg){
+      const a=one(cfg.accounts,x=>x.id===ref), s=a?.source;
+      if(!fiscalPublic(a)||!fiscalPublic(s)||a.kind!=='physical'||a.scope!=='central'||a.factionId!==f.id||
+         !['guoku','faction'].includes(s.kind)||(s.kind==='faction'||s.id!=null)&&s.id!==f.id)return null;
+    }
+    const view=F.getAccountView({game:g,ref}), buckets=['money','grain','cloth'];
+    if(!view.exists||view.kind!=='physical'||view.scope!=='central'||
+       view.physicalAccountIds.length!==1||view.physicalAccountIds[0]!==ref)return null;
+    const outside=[g.neitang,g.neiku,...g.facs.flatMap(x=>x?[x.innerTreasury,x.privateTreasury,...(x===f?[]:[x.treasury])]:[])].filter(obj);
+    const led=raw.ledgers, known=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0;
+    if(outside.includes(raw)||led!=null&&(!fiscalPublic(led)||outside.some(x=>x.ledgers===led)))return null;
+    const rows=buckets.map(k=>{
+      const b=led?.[k], source=read.book.ledgers?.[k];
+      const disjoint=!(b&&(buckets.some(j=>j!==k&&led[j]===b)||
+        outside.some(x=>buckets.some(j=>x.ledgers?.[j]===b||x[j]===b))));
+      let stock=null, available=null;
+      if(led&&fiscalPublic(b)&&disjoint&&known(b.stock)&&source?.stock===b.stock&&view.resources[k].stock===b.stock){
+        stock=b.stock;
+        // Missing availability stays unknown, not inferred from stock, old quota,
+        // or the effective NPC spend projection in older games.
+        if(own(b,'available')&&known(b.available)&&b.available<=stock&&source.available===b.available)available=b.available;
+      }else if(led==null&&known(read.book[k])&&view.resources[k].stock===read.book[k])stock=read.book[k];
+      const unit=fiscalPublic(raw.unit)&&line(raw.unit[k],12)?raw.unit[k]:null;
+      return {k,unit,stock,available};
+    });
+    return rows.some(x=>x.stock!=null)?rows:null;
+  }
   function fiscalDossier(g,ref){
     const f=fiscalReader(g), q=f&&line(ref)&&account(g,f,ref,true);
     if(!q)return null;
@@ -779,6 +817,6 @@
   function kinds(intake){
     return [make(intake,'transferPublic','同方地方实体公库转拨'),make(intake,'fillVacancy','补一个实缺'),make(intake,'dismissOfficeHolder','执行本方原单员位免任')];
   }
-  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,fiscalDossier,fiscalCatalogue,localReader,localDossier,localCatalogue,officeDossier,officeCatalogue,
+  R.Pending={view,viewInTurn,plan,planForTrial,bindPlan,capture,take,kinds,verify,originWitness,neverExecuted,budgetReview,canResume,playerSeat,appointmentPreflight,liveOfficeEvidence,fiscalReader,centralBook,fiscalDossier,fiscalCatalogue,localReader,localDossier,localCatalogue,officeDossier,officeCatalogue,
     trialOwned:p=>!!p&&p._refereeCustody===trialOwner};
 })(typeof window!=='undefined'?window:globalThis);

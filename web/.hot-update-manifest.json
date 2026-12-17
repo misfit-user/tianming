@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "6c676b08ab241634a2fdbef39da4ecd3e5c3f7386824564050c0397ff0bbcbb8",
-      "size": 112068
+      "sha256": "ebabaffdd884bfdf0f4885a09e1b1a6f9c1d5bd2c4e973fe4da35c73e864d479",
+      "size": 112059
     },
     {
       "path": "INDEX.md",
@@ -5106,8 +5106,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "f123922fcc2343a9e15a758ce0bde2a7044018b9cae8e9a99a3416a285213033",
-      "size": 141989
+      "sha256": "613ec36677b54e36be33027c33920b04bda1424e4db22542a1f98d868b791571",
+      "size": 143474
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "8a21652398678eb2aa5e18bd265a63c03a52172b8fdc9af20783639a8a138cdb",
-      "size": 180240
+      "sha256": "f8f0c19ff8cdb60d3afd8b0373e9db8c707441c47eab5b98832cf29410aebcde",
+      "size": 180231
     },
     {
       "path": "tm-start-selector.js",
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "7b179f053ace6ab9dc404e6823cfb6a2ed4bc722963f0fb35a04eaf2f3a9c61d",
-      "size": 60848
+      "sha256": "19937cca39a9a8630bde037555ce8d58fb7da2a6556eebeea769b0ac2bd70e24",
+      "size": 61828
     },
     {
       "path": "ui/adapter/mizhao.js",

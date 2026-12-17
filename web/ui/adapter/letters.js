@@ -168,10 +168,27 @@ const perTurn = () => { const f = fn('_getDaysPerTurn'); return f ? f() : 30; };
 const dayOf = (own, turn) => (typeof own === 'number' ? own : typeof turn === 'number' ? (turn - 1) * perTurn() : null);
 // 回书到了：同老面板显示回书的条件。内核只记来函已读、不记回书，这里记在信上（_replySeen）；
 // 旧档第一次读到时以当时回合为界，免得从前的回书全算成新到
-const replyIn = (l) => !!l.reply && (l.status === 'returned' || l.status === 'intercepted_forging');
+function replyIn(l) {
+  if (!l.reply || (l.status !== 'returned' && l.status !== 'intercepted_forging')) return false;
+  if (!l._refereeReplyFiled) return true;
+  const g = G();
+  // The new filing can be in memory while the two real slots are still open.
+  return !(g._tmTime?.pending?.id === l._refereeReplyFiled.period && (g._endTurnCommitPending || g._endTurnBusy));
+}
 function replyNew(l) {
   if (!replyIn(l) || l._replySeen || l._replyRead) return false;
   const g = G();
+  const filed = l._refereeReplyFiled;
+  if (filed) {
+    // The original route already limited this to the player who sent it.
+    // The filing only surfaces an actual unread return; it grants no new action.
+    const t = g._tmTime, p = t?.receipts?.[filed.period];
+    return l.status === 'returned' && !l._isForged && filed.id === l.id &&
+      !!l.fromId && filed.from === l.fromId && l.fromId === g.playerCharacterId && !!l.toId && filed.to === l.toId &&
+      !!p && p.id === filed.period && p.id === 'time:' + p.fromTurn && p.toTurn === p.fromTurn + 1 &&
+      Number.isFinite(l._replyDay) && l._replyDay <= p.fromDay && p.fromDay < p.toDay &&
+      p.toTurn <= g.turn && p.toDay <= t.currentDay;
+  }
   if (typeof g._ltReplyBaseTurn !== 'number') g._ltReplyBaseTurn = g.turn || 0;
   return (typeof l.replyTurn === 'number' ? l.replyTurn : g.turn || 0) >= g._ltReplyBaseTurn;
 }

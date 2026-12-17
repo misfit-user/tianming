@@ -1452,6 +1452,18 @@ function _settleLettersAndTravel() {
     }
   });
 
+  // A posted reply and its estimated replyTurn are distinct. Only the real
+  // offline rehearsal transaction can file the first on-disk arrival here.
+  var _letterTxn = typeof _tmSettlingTurns !== 'undefined' && _tmSettlingTurns.get(GM);
+  var _mailPeriod = _letterTxn && _letterTxn.refereeTrial && !_letterTxn.postTurnCourt &&
+    _tmEndTurnTransactionCurrent(_letterTxn) && TM.Referee?.Rehearsal?.ownsView?.(GM,P) && TM.SimTime?.read(GM)?.pending;
+  if (!_mailPeriod || _mailPeriod.status !== 'prepared' || _mailPeriod.id !== 'time:' + GM.turn ||
+      _mailPeriod.fromTurn !== GM.turn || _mailPeriod.fromDay !== nowDay) _mailPeriod = null;
+  var _mailIds = new Map();
+  if (_mailPeriod) GM.letters.forEach(function(l) {
+    if (l && l.id) _mailIds.set(l.id, (_mailIds.get(l.id) || 0) + 1);
+  });
+
   // 1. 推进玩家信件（日制判定·跨剧本一致）
   (GM.letters||[]).forEach(function(l) {
     if (l.status === 'blocked') return; // 被中书阻挠
@@ -1548,6 +1560,15 @@ function _settleLettersAndTravel() {
         if (_replyNpc && (_replyNpc.loyalty||50) < 60) {
           l.reply = (l.reply||'') + '\n（按：' + l.to + '以未见虎符为由，暂未奉行征调。）';
         }
+      }
+      if (_mailPeriod && typeof l.id === 'string' && _mailIds.get(l.id) === 1 &&
+          !l._refereeReplyFiled && !l._npcInitiated && !l.npcPlanId && !l._localActivity &&
+          !l._replyingTo && !l._verifyTarget && !l._isForged && !l.isOpening && !l._fromOpeningLetter &&
+          (l.letterType === 'personal' || l.letterType === 'greeting') &&
+          l.fromId && l.fromId === route.playerId && route(l) === 'out' &&
+          l.toId && _replyNpc && l.toId === _replyNpc.id &&
+          Number.isFinite(l._replyDay) && typeof l.reply === 'string' && l.reply.trim()) {
+        l._refereeReplyFiled = { id: l.id, from: l.fromId, to: l.toId, period: _mailPeriod.id };
       }
       var replyDate = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
       if (route(l) === 'out' && typeof addEB === 'function') addEB('传书', l.to + '的回信已到达');

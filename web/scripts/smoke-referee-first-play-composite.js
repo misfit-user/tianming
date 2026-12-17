@@ -899,12 +899,23 @@ async function readMailInOriginalScreen({letters,canvas,receivers,group}){
   await letters.close();
  }
 }
-async function openingMailAcrossDays(){
+async function openingMailAcrossDays(abortArrival=false){
  const w=await startTianqi(),{c,world:g,game,views,db,openRehearsalTurn,advances}=w,s=views.sheets;
  const mail=await writeLettersFromOpening(w),{ticks}=mail;
  const verifyMail=mailWitness(w,mail),ids=g.letters.map(l=>l.id),timing=g.letters.map(l=>[l._deliveryDay,l._replyDay]);
  assert(timing.every(([arrives,returns])=>arrives>0&&arrives<=30&&returns>30&&returns<=60),txt(timing));
  const before=txt([g.guoku,g.neitang,g._publicTreasuryTransfers,g._edictTracker]);
+ const disk=[...w.worldBooks.backings.values()][0];
+ const freshIds=()=>Array.from(game.letters.inbox().fresh, row=>row.id).sort();
+ const filed=(world,index)=>{
+  if(index<3){assert(world.letters.every(l=>!l._refereeReplyFiled));return;}
+  for(const l of world.letters){
+   const filed=l._refereeReplyFiled,at=world._tmTime.receipts[filed?.period];
+   assert.deepEqual(plain(filed),{id:l.id,from:g.playerCharacterId,to:l.toId,period:'time:3'});
+   assert.deepEqual(plain([at.fromDay,at.toDay,at.toTurn]),[60,90,4]);
+   assert(l.replyTurn<world.turn,'the old estimate is not the date when this archived reply is first visible');
+  }
+ };
  let turn,queue,last,serial=0,history=0;
  const errors=[];
  w.hook((conv,opt)=>{
@@ -929,17 +940,38 @@ async function openingMailAcrossDays(){
  const read=(g,index,expected)=>{
   assert.equal(c.TM.SimTime.now(g),index*30);
   assert.equal(txt([g.guoku,g.neitang,g._publicTreasuryTransfers,g._edictTracker]),before);
-  verifyMail(g,expected);
+  verifyMail(g,expected);filed(g,index);
  };
  for(const [i,status] of ['traveling','replying','returned'].entries()){
   assert(openRehearsalTurn(game));
-  await accept(s.at(-1));
+  if(i===2&&abortArrival)disk.options.holdWrites=true;
+  const started=accept(s.at(-1));
+  if(i===2&&abortArrival){
+   const pending=()=>disk.transactions.find(x=>x.mode==='readwrite'&&!x.finished&&!x.aborted);
+   (await until(pending,'pre-turn checkpoint before the real mail return')).complete();
+   const next=await until(pending,'atomic archive with the actual arrived replies');
+   assert(next.staged.length>=2);
+   read(g,3,'returned');
+   assert.deepEqual(freshIds(),[]);
+   assert(ids.every(id=>game.letters.letter(id).reply===''));
+   next.abort();await started;
+   assert(node(s.at(-1),'p',/本回合没有提交.*已还原/));
+   assert.deepEqual(advances,[2,3]);assert.equal(w.online(),0);
+   read(c.GM,2,'replying');assert.deepEqual(freshIds(),[]);
+   for(const k of ['slot_0','autosave'])read((await db.api.load(k)).gameState.GM,2,'replying');
+   console.log('PASS an aborted canonical mail return is never advertised, published or filed');
+   return;
+  }
+  await started;
   if(errors.length)throw errors[0];
   const result=s.at(-1);assert.equal(result.opts.title,'预演回报',w.errors.join('\n'));
   assert.match(node(result,'p').textContent,/写入预演存档/);result.close('ok');
   read(g,i+1,status);
   for(const k of ['slot_0','autosave'])read((await db.api.load(k)).gameState.GM,i+1,status);
-  if(i<2)assert(ids.every(id=>game.letters.letter(id).reply===''),'paper being drafted or carried is not readable before delivery');
+  if(i<2){
+   assert(ids.every(id=>game.letters.letter(id).reply===''),'paper being drafted or carried is not readable before delivery');
+   assert.deepEqual(freshIds(),[]);
+  }else assert.deepEqual(freshIds(),[...ids].sort());
  }
  assert.deepEqual(ticks,[0,30,60]);assert.deepEqual(advances,[2,3,4]);assert.equal(history,3);
  const calls=w.asks();
@@ -948,10 +980,39 @@ async function openingMailAcrossDays(){
  const pending=target.props.onclick();await accept(s.at(-1));await pending;
  assert.equal(box.reason,'ok');assert.notEqual(c.GM,g);read(c.GM,3,'returned');
  assert.equal(game.refereeTrial.request().ready,false);
+ // Old archives are not retroactively marked new simply because a route
+ // estimate lies behind today's date. A wrong linked period is not filing.
+ const stored=c.GM.letters[0],correct=stored._refereeReplyFiled;
+ delete stored._refereeReplyFiled;
+ assert(!freshIds().includes(stored.id),'the genuinely old unmarked record keeps legacy treatment');
+ stored._refereeReplyFiled={...correct,period:'time:2'};
+ assert(!freshIds().includes(stored.id),'wrong interval cannot prove the return');
+ stored._refereeReplyFiled=correct;
+ assert.deepEqual(freshIds(),[...ids].sort(),
+  'two new original replies must be discoverable on the first actual reopening of the returned volume');
+ const seat=c.GM.playerCharacterId;
+ const another=c.GM.chars.find(ch=>ch.id!==seat&&!mail.receivers.some(r=>r.id===ch.id));
+ assert(another);
+ c.GM.playerCharacterId=another.id;
+ assert(ids.every(id=>!game.letters.letter(id)));
+ assert.deepEqual(freshIds(),[]);
+ c.GM.playerCharacterId=seat;
+
+ // Actual no-recipient desk shortcut: auto-open the first received paper
+ // per existing behavior, then the other still stands at 新到 until read.
+ await mail.letters.open();
+ assert(find(mail.canvas,n=>n.tag==='span'&&n.textContent==='新到').length);
+ const unread=freshIds();assert.equal(unread.length,1);
+ const who=c.GM.letters.find(l=>l.id===unread[0]).to;
+ const tap=find(mail.canvas,n=>n.tag.startsWith('button.lt-li.new')&&find(n,x=>x.tag==='b'&&x.textContent===who).length)[0];
+ assert(tap);tap.props.onclick();
+ assert(find(mail.canvas,n=>n.tag==='p.body'&&n.textContent.includes('臣'+who+'叩首·拜读圣函')).length);
+ assert.deepEqual(freshIds(),[]);
+ await mail.letters.close();
  await readMailInOriginalScreen(mail);
  assert.equal(w.asks(),calls);assert.equal(w.online(),0);
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
-(async()=>{await resumeWelcome();await openingToNextPeriod();await openingMailAcrossDays();await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
+(async()=>{await resumeWelcome();await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');
 })().catch(e=>{console.error(e);process.exitCode=1;});

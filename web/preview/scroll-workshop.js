@@ -769,7 +769,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-leaf-2';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-leaf-3';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1691,7 +1691,7 @@
     sheet.dataset.part='0';sheet.dataset.genre='manuscript';sheet.dataset.leaf=String(t);
     viewTable=links.create(sc());startPair=null;tabObserver?.disconnect();
     // 仍是原有字段控件，编辑、键盘撤销、存盘与导出只操作当前案卷。
-    $('#work').innerHTML='<div class="r10Crumbs"><span>'+E(shortName(sc()))+'</span>'+icon('right')+
+    $('#work').innerHTML='<div class="r10Crumbs"><span title="'+E(titleOf(sc()))+'">'+E(shortName(sc()))+'</span>'+icon('right')+
       '<span>剧本文字</span>'+icon('right')+'<strong>'+E(label)+'</strong>'+
       '<span class="r10Tally">正文 <b data-count="0">'+E(window.TM.ScrollWriting.tally(raw))+'</b></span></div>'+
       '<div class="fieldsWrap r10Writer"><article class="r10Paper" aria-label="'+E(label)+'正文">'+

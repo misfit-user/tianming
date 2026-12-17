@@ -192,15 +192,27 @@ async function test(browser) {
   assert.equal(await f('.r10Text').inputValue(),'旧卷新增未保存的独立内容');
   await f('#bar [data-act=switch]').click();
   await f('#modal [data-act=new]').click();
-  await f('#newName').fill('新朝');
+  const longTitle='新朝纪事'.repeat(24);
+  await f('#newName').fill(longTitle);
   await f('#starter').selectOption('imperial');
   await f('#modal [data-act=create]').click();
   await f('#modal.docketReplace [data-act=discard]').click();
-  await p.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.name==='新朝');
+  await p.waitForFunction(title=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.name===title,longTitle);
   const template=await p.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.buildStarterScenario('imperial'));
   assert.equal(await f('.r10Text').inputValue(),template.overview);
+  await p.setViewportSize({width:1060,height:650});
+  assert.equal(await f('.r10Crumbs > span:first-child').getAttribute('title'),longTitle);
+  const cramped=await f('.r10Crumbs').evaluate(el=>{
+    const labels=[...el.children].slice(1),edge=el.getBoundingClientRect().right;
+    return labels.filter(n=>n.getBoundingClientRect().right>edge+1||n.scrollWidth>n.clientWidth+1).map(n=>n.textContent);
+  });
+  assert.deepEqual(cramped,[],'长卷名不挤掉篇名或正文统计');
+  assert(await f('#adviser .r13CounselVolume').evaluate(n=>{
+    const tools=n.closest('.r10DeskTop').querySelector('.flDeskActions');
+    return n.getBoundingClientRect().right<=tools.getBoundingClientRect().left+1;
+  }),'卷名不得压住国师控件');
   await second.close();
-  console.log('PASS 导入预检取消、同文旧稿不清理、离卷确认保护、案卷库非空模板');
+  console.log('PASS 导入预检取消、同文旧稿不清理、离卷确认保护、案卷库非空模板、长卷名');
 }
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.TM_WORKSHOP_CHROMIUM});

@@ -1670,7 +1670,7 @@
 #work .r24StartLine .r24StartGo{min-height:34px;white-space:nowrap}
 #work .r24StartLine .r24StartGo:focus-visible{outline:2px solid var(--ed-sign,#963f2d);outline-offset:2px}
 
-/* 著卷 · 墨案。只修饰原书页，不覆盖舆图、国师或审改台。 */
+/* 著卷 · 墨案。沿用书页和国师停靠区，不覆盖舆图或审改台。 */
 #sheet[data-tm-layout=desktop] #bar .r10Titlebar {
   background:linear-gradient(100deg,#2a211e,#392b25 57%,#302421);
   border-bottom:1px solid #937355;
@@ -1718,6 +1718,15 @@
 #sheet[data-tm-layout=desktop] #chapters .r10NavGroup h2 {color:#d6b891}
 #sheet[data-tm-layout=desktop] #chapters .r10NavFooter{
   background:linear-gradient(90deg,#251e1b 15%,#251e1bc9 75%,#251e1bb8),url('img/r6/plum.svg') right center/auto 100% no-repeat,#251e1b;
+}
+/* 卷名可以很长。只截断题名，不挤掉篇目、字数或国师的操作区。 */
+#sheet[data-tm-layout=desktop] #work .r10Crumbs > :not(:first-child){flex:none}
+#sheet[data-tm-layout=desktop] #work .r10Crumbs > :first-child{flex:0 1 auto;min-width:0}
+#sheet[data-tm-layout=desktop][data-dock=open]:not([data-counsel-focus=full]) #adviser .r10DeskTop .flDeskTitle {
+  flex:1 1 0;min-width:0;
+}
+#sheet[data-tm-layout=desktop][data-dock=open]:not([data-counsel-focus=full]) #adviser .r10DeskTop .flDeskTitle > div{
+  min-width:0;max-width:100%;
 }
 #sheet[data-tm-layout=desktop] #work .r10Writer{
   background:var(--r17-texture),linear-gradient(107deg,#dfcfb8,#eee2d0 46%,#e6d6c0);

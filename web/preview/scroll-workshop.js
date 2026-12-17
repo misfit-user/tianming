@@ -6039,10 +6039,17 @@
     if(!active) activate(true);
     act('map');
   });
+  function canResumeAtlasAdmin(origin,slot,target,j) {
+    if (!origin || origin.document!==doc || origin.m!==4 || m!==4 || !section ||
+        origin.view.section!==section || !origin.adminPath || origin.adminPath!==slot?.pathKey ||
+        currentAdmin()!==slot) return false;
+    const current=atlasTargetKey(j.link(slot));
+    return !!current && current===atlasTargetKey(target);
+  }
   function mapPage(regionId='',invite=false,pack='',options={}) {
     if (!window.TM.ScrollAtlas) throw Error('舆图资源未载入，请重新打开工坊。');
     if(atlasStudio?.active())return;
-    atlasOrigin={document:doc,m,view:captureView()};
+    atlasOrigin={document:doc,m,view:captureView(),adminPath:currentAdmin()?.pathKey};
     const origin=currentAdmin()?'辖区':m===6&&regionId?'军队条目':'剧本';
     const resume=options.returnToMap?mapReturn(regionId):null;
     close(); shut();clearDesk();agentDesk.setFocus(false,false);agentDesk.closeReview?.();$('#toast').classList.remove('show');
@@ -6080,8 +6087,14 @@
         const j=adminIndex();
         const slot=target.scope?j.slices.get(JSON.stringify([target.owner,target.scope])):j.cells.get(target.id);
         if(!slot)throw Error('当前地块没有唯一的正式行政登记。');
+        const origin=atlasOrigin, resume=canResumeAtlasAdmin(origin,slot,target,j);
         atlasBookmark={document:doc,key:atlasTargetKey(target),view};atlasOrigin=null;
-        atlasStudio.leave(true);focusAdmin(slot);
+        atlasStudio.leave(true);
+        if (!resume) return focusAdmin(slot);
+        // This is the same authored jurisdiction, not another selection.
+        // Leave its dock/composer and chapter in place, but redraw the bookmark label.
+        syncSummary();renderWork();restoreView(origin.view);
+        if (!origin.view.action && !origin.view.path) $('#work').focus({preventScroll:true});
       },
       faction:index=>{setPosition(2,index);render();$('#work').focus({preventScroll:true});},
       addFaction:()=>{setPosition(2,0);render();act('add');}

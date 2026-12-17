@@ -774,3 +774,56 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 #sheet #work .studioAssignmentPick:is(:hover,:focus-visible){border-color:#a76d56;background:#f0dfc5;}
 #sheet #work .studioAssignmentPick:focus-visible{outline:2px solid #843d31;outline-offset:1px;}
 #sheet #work .sbAssignmentFact dd{margin-inline-start:-.35rem;}
+
+/* Long names are the way to find a record, so don't allocate a picture column
+   to lists without portraits. The existing office/edit and pick controls stay. */
+@media(min-width:1000px){
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]):is([data-genre=military],[data-genre=officeTree]) #catalog #rows .row:has(.flSeq):not(:has(.medal)){
+  grid-template-columns:1.9rem minmax(0,1fr);gap:.35rem;align-items:start;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]):is([data-genre=military],[data-genre=officeTree]) #catalog #rows .row .rowTxt b{
+  white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.35;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work .studioOffice .sbOfficeTable{
+  table-layout:fixed;
+}
+#sheet #work .studioOffice .sbOfficeRank{width:14%;}
+#sheet #work .studioOffice .sbOfficeName{width:49%;}
+#sheet #work .studioOffice .sbOfficeCount{width:9%;}
+#sheet #work .studioOffice .sbOfficeHolder{width:28%;}
+#sheet #work .studioOffice .sbOfficeTable :is(th,td){vertical-align:top;overflow-wrap:anywhere;}
+#sheet #work .studioOffice .sbOfficeTable thead th:nth-child(3),
+#sheet #work .studioOffice .sbOfficeTable .sbNumber{
+  text-align:end;padding-inline-end:.55rem;font-variant-numeric:tabular-nums;
+}
+#sheet #work .studioOffice .sbOfficeTable .sbRank{white-space:nowrap;}
+
+#sheet #work .studioOffice .sbOfficeTable .sbOfficeRole{
+  display:grid;grid-template-columns:minmax(0,1fr) 24px;gap:.15rem;align-items:start;
+}
+#sheet #work .studioOffice .sbOfficeTable .sbOfficeTitle{
+  display:block;line-height:1.46;white-space:normal;
+}
+#sheet #work .studioOffice .sbOfficeTable .sbRowAction{
+  display:grid;place-items:center;margin:0;inline-size:24px;min-block-size:24px;
+  padding:0;border:1px solid transparent;border-radius:2px;
+}
+#sheet #work .studioOffice .sbOfficeTable .sbRowAction:is(:hover,:focus-visible){
+  border-color:#ac815a;background:#f2e3c9;
+}
+#sheet #work .studioOffice .sbOfficeTable .sbRowAction svg{width:14px;height:14px;}
+#sheet[data-tm-layout=desktop][data-part="8"] #work .tabs.single [data-act="tabIndex"] svg{display:inline-block;}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-army,.st-rules) .stPassage{
+  max-inline-size:39em;padding-inline-end:.2rem;margin-block-start:.9rem;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-army,.st-rules) .stPassage h4{
+  margin:0 0 .34rem;color:var(--st-type-strong,#322418);
+  font:650 17px/1.4 var(--st-serif,serif);letter-spacing:.065em;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-army,.st-rules) .stPassage .sbProse{
+  margin:0;font-size:16px;line-height:1.68;overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-army,.st-rules) .stPassage+.stPassage{
+  padding-block-start:.45rem;border-block-start:1px solid #b89b7050;
+}
+}

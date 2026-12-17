@@ -805,7 +805,7 @@
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   const studioCSS=document.createElement('link');
-  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-assignment-entry';root.append(studioCSS);
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-register-reading';root.append(studioCSS);
   if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
     if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
   }
@@ -1503,14 +1503,16 @@
         const more=Array.isArray(record.additionalHolders)?record.additionalHolders.filter(v=>v!=null&&v!=='').length:0;
         const caption=studioDatum(record.name,'未命名官职'), count=studioDatum(record.establishedCount,'未记');
         const assignment=studioAssignment(scope+'.holder');
-        return '<tr><td><span class="sbRank">'+E(studioDatum(record.rank,'未记'))+'</span></td><th scope="row">'+E(caption)+'</th><td class="sbNumber">'+E(count)+'</td>'+
+        return '<tr><td><span class="sbRank">'+E(studioDatum(record.rank,'未记'))+'</span></td><th scope="row"><span class="sbOfficeRole"><span class="sbOfficeTitle">'+E(caption)+'</span>'+
+          btn('studyPost:'+i,'','brush','sbRowAction','aria-label="'+E('编辑 '+label(path)+' '+caption)+'" title="编辑官职"')+
+          '</span></th><td class="sbNumber">'+E(count)+'</td>'+
           '<td>'+(assignment?studioAssignmentButton(assignment,'studyHolder:'+i,caption+'的开局任职者'):
             '<span>'+E(holder)+'</span>'+(found?.warning?'<small class="sbWarning">'+E(found.warning)+'</small>':''))+
-          (more?'<small>另记 '+more+' 人</small>':'')+
-          btn('studyPost:'+i,'编辑','right','sbRowAction','aria-label="'+E('编辑 '+label(path)+' '+caption)+'"')+'</td></tr>';
+          (more?'<small>另记 '+more+' 人</small>':'')+'</td></tr>';
       }).join('')+'</tbody>').join('');
     return '<article class="studioBook studioOffice">'+title+summary+
       (positions.length?'<table class="sbOfficeTable"><caption><span tabindex="-1">开局官职册</span><small>'+positions.length+' 职</small></caption>'+
+        '<colgroup><col class="sbOfficeRank"><col class="sbOfficeName"><col class="sbOfficeCount"><col class="sbOfficeHolder"></colgroup>'+
         '<thead><tr><th scope="col">品级</th><th scope="col">官名</th><th scope="col">员额</th><th scope="col">开局任职者</th></tr></thead>'+sections+'</table>':
         '<p class="sbEmpty">本署尚未设职，可从上方增设。</p>')+
       '<p class="sbColophon">只列剧本登记。改稿不执行任命，也不自动改写人物职衔。</p></article>';
@@ -2154,6 +2156,8 @@
   }
   // 手指可横滑；只在分栏确实放不下时出现页码和直达目录，避免窄屏只露半个标题。
   function tabStrip(g,title) {
+    if (m===8&&g.length>1) return '<div class="tabs single">'+
+      btn('tabIndex',E(title),'down','focused','aria-haspopup="dialog" aria-label="当前'+E(title)+'，选择规则分栏"')+'</div>';
     if (!group()[3] && m!==5 && !(m===0&&!writingSpec())) return '<div class="tabs single">'+btn('showList',E(title),'down','focused')+'</div>';
     const wide=g.some(([name])=>name.length>4);
     const eventNames=eventDeskActive()?['事件正文','触发与结果','涉及人物与势力']:m===5?['帑廪','户口','经济与赋税']:null;

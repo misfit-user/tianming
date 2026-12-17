@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "53adbc087b1aa358262eb72af3232970fb3db800274a2f209f9497092fc67786",
-      "size": 418773
+      "sha256": "3abce3614c28f6f8e352aa60d040041b9cb05b52b2f49b3850a557d347360f57",
+      "size": 418859
     },
     {
       "path": "styles.css",
@@ -4226,13 +4226,13 @@
     },
     {
       "path": "tm-capital-fall.js",
-      "sha256": "cbfb1cecde3af39b6285ce97762ea35a0f27a7f93bee989ed15d7d925fa2de8f",
-      "size": 13548
+      "sha256": "9070cb7832f37c8b4c77ff35e83b6bee59a8fa45b3a94d65667bbc5290bfcb82",
+      "size": 13641
     },
     {
       "path": "tm-captive-court.js",
-      "sha256": "a078e06089e2da477762f4f046e5b11be7221d0ee4a877e27b5a6b241a73dc2c",
-      "size": 29778
+      "sha256": "a3ef321edf6c6094fe58c3b766939f3ad92796128e24d31ef46cc109e01fb3bc",
+      "size": 30244
     },
     {
       "path": "tm-ceming.js",
@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "0ed0d79e44c8aa2701cf95d65fbf498fc458ae656d24aab80ae868772aa1dd42",
-      "size": 84708
+      "sha256": "d5549f3b0428d6fe4f9548860a2d8112ffcba6246d432b3af4e43de2fd9446a0",
+      "size": 98436
     },
     {
       "path": "tm-memory-adapter.js",
@@ -5636,8 +5636,8 @@
     },
     {
       "path": "tm-military.js",
-      "sha256": "829dadc629feb10c3d1b831fb52627ced473dc782ab52fafdcdc9e8076654109",
-      "size": 146813
+      "sha256": "24956a2d9e1e51c9555465d029ac519a603f87b83e50ac32f373822afdb65d25",
+      "size": 147573
     },
     {
       "path": "tm-minxin-commitment-tracker.js",
@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "60c9df50269e6b61ab3fab5951eccdaddc24932abf9f9cf73e24b6a6d4aca207",
-      "size": 72335
+      "sha256": "fbdc4991e4664333dfeb786d46774da2a37b7e339357f3bf617f07bef2ed5ff6",
+      "size": 79514
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "da0c32a0e3cd7b3842da9356ca284acd0c344d7f6f9013b0a9a32829c4df95b1",
-      "size": 89486
+      "sha256": "99019164b5807ba72eae93f6a2b07975af32f46773e0a0b5247ffff06640c79e",
+      "size": 91706
     },
     {
       "path": "tm-npc-travel.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "2fbc32402aa04f5597c83607e3d90ccb38563f406681a5848fa58239354a5a1b",
+      "sha256": "1e65d8e020de0ff461ce54b222b1d2d88b08aeb919ce2031e10a48c2fa108845",
       "size": 180100
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "9d739a494f152917d9989f2c977b7a407ea0504adbc2eaf9196ad4f7451b7a4c",
-      "size": 35258
+      "sha256": "77bd9b715c27b29561e2c7327c7b84479134b6a5c1bfd40e70a71fa754a76768",
+      "size": 36865
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "7378879870705436c5f063bf0bc89e413cc170e7e4a3caf001605b936a3cdb8f",
-      "size": 25091
+      "sha256": "4863bc3c1f1b67cc5a821a6c2788c595a1e5497603d82af87d279cf1ddb2e046",
+      "size": 61782
     },
     {
       "path": "ui/adapter/mizhao.js",
@@ -7271,8 +7271,8 @@
     },
     {
       "path": "ui/screens/docket.js",
-      "sha256": "62b2a4b875b71a84043273eb142a3a73b25ecec3bc3272ae12093ac87454ac29",
-      "size": 18952
+      "sha256": "de3414c05efd0cd3838b41de5b74e6f9ce49de08e1a410040e82c87d1c560312",
+      "size": 22819
     },
     {
       "path": "ui/screens/edict.css",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "3301903f002d29c34d9fedd456dee1c82d850ad1a7e8795ff265707fdd28e914",
-      "size": 30137
+      "sha256": "6e721e8ecfe010c10b2f9e65d1f3aaf098eeffe113ffd29a4a9c6c3e2d0674bc",
+      "size": 39169
     },
     {
       "path": "ui/screens/loading.js",
@@ -7436,8 +7436,8 @@
     },
     {
       "path": "ui/screens/offices.js",
-      "sha256": "0a03af138078e2c92ac1366446d366b6a039e77e171e84e7928d7f4faa58b2bc",
-      "size": 16005
+      "sha256": "207a1d855ac10e321d76ae0db7e905b3eecfb1d0a94107d59e8d0f4ad5d3e66f",
+      "size": 16401
     },
     {
       "path": "ui/screens/presenter.js",

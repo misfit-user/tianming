@@ -612,3 +612,84 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
     font-size:1.7rem;line-height:1.2;
   }
 }
+
+/* Keep the dock empty/composing states compact, but never apply this sizing
+   to a transcript, live task, review, search, or a native full-height sheet. */
+@media(min-width:1000px){
+html[data-tm-scroll] #tm-scroll-editor[data-studio-complete]:not([data-counsel-focus])
+#tm-aa-panel[slot="full-agent"][data-r10-dock]:not(
+  [data-in-progress],[data-goal],[data-has-result],[data-r14-review-ready],
+  [data-clarify],[data-review-only],[data-fl-transcript],[data-plan-review],.railon
+):has(#tm-aa-loglist:empty):not(:has(
+  #tm-aa-search:not([hidden]),.tm-aa-sheet:not([hidden])
+)){
+  flex:0 1 auto!important;
+  align-self:stretch;
+  justify-content:flex-start;
+  border-block-end-color:#bba181!important;
+  overflow:auto;
+
+  & #tm-aa-body{
+    flex:0 0 auto!important;
+    padding:0 var(--r17-gutter,12px)!important;
+    overflow:visible!important;
+  }
+  & #tm-aa-body.tm-aa-blank #tm-aa-empty[data-dock-welcome]:not([style*="display: none"]):not([style*="display:none"]){
+    flex:0 0 auto;
+    align-items:flex-start;
+    justify-content:flex-start;
+    text-align:left;
+    padding:13px 0 9px;
+    gap:3px;
+  }
+  & #tm-aa-empty[data-dock-welcome] :is(.emp-seal,.emp-welcome-dock){display:none!important;}
+  & #tm-aa-empty[data-dock-welcome] .emp-title{font:650 16px/1.45 var(--r17-sans,sans-serif);letter-spacing:0;}
+  & #tm-aa-empty[data-dock-welcome] :is(.emp-sub,.emp-welcome-default){
+    display:block!important;margin:0;text-align:left;font:440 13px/1.5 var(--r17-sans,sans-serif);
+  }
+  & #tm-aa-empty[data-dock-welcome]::after{content:none;}
+  & #tm-aa-empty[data-dock-welcome] .emp-chips{
+    align-self:flex-start;justify-content:flex-start;gap:5px;margin:5px 0 0;
+  }
+  & #tm-aa-composer{margin-block:0!important;}
+}
+}
+
+/* Identity data no longer shares its four-column span with a separate picture.
+   The portrait belongs with the person's name; readable metadata uses the
+   same columns and baseline as directly editable metadata. */
+#sheet #work .studioPersonIdentity>.sbMast .sbPersonHeading{
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:.56rem;
+}
+#sheet #work .studioPersonIdentity .sbHeadingPortrait .medal{
+  display:grid;place-items:center;width:2.8rem;height:3.35rem;margin:0;
+  border-radius:2px;background-color:#e8dbc7;
+}
+#sheet #work .studioPersonIdentity .sbHeadingPortrait .medal.word{
+  font-size:1.38rem;box-shadow:none;border:1px solid #b8a583;color:var(--st-type-dim,#654d37);background:#eadfc8;
+}
+#sheet #work .studioPersonIdentity .sbPersonHeading h2{
+  margin-block:.1rem .08rem;
+}
+#sheet #work .studioPersonIdentity .sbPersonHeading small{
+  color:var(--st-type-dim,#654d37);letter-spacing:.06em;line-height:1.4;
+}
+#sheet #work .studioPersonIdentity>.sbMast .sbTools{margin-inline-start:auto;}
+#sheet #work .studioPersonIdentity .sbIdentity{display:block;margin-block:.45rem .55rem;}
+#sheet #work .studioPersonIdentity .sbIdentity .sbFacts{
+  gap:.13rem .8rem;
+}
+#sheet #work .studioPersonIdentity .sbIdentity .sbFacts :is(dt,.fieldCaption label){
+  font-size:.8rem;line-height:1.45;
+}
+#sheet #work .studioPersonIdentity .sbIdentity .sbFacts>div{
+  padding:.28rem .12rem .36rem;
+}
+#sheet #work .studioPersonIdentity .sbIdentity .sbFacts>div:not(.sbInlineFact)>dd{
+  min-block-size:1.9rem;
+  padding:.22rem .35rem 0;
+  margin:.14rem 0 0;
+}
+#sheet[data-tm-layout=desktop][data-part="1"]:not([data-atlas=open]) #catalog #rows .row.sel .rowTxt b{
+  display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.38;text-overflow:clip;
+}

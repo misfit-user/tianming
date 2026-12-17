@@ -805,7 +805,7 @@
   root.append(eventCSS);
   const atlasWideCSS=document.createElement('link');atlasWideCSS.rel='stylesheet';atlasWideCSS.href='scroll-r7-atlas-layout.css?v=workshop-r19';root.append(atlasWideCSS);
   const studioCSS=document.createElement('link');
-  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-r5-type-repair2';root.append(studioCSS);
+  studioCSS.rel='stylesheet';studioCSS.href='scroll-complete-studio.css?v=workshop-ledger-layout';root.append(studioCSS);
   if(document.head?.append){const agentStyle=studioCSS.cloneNode?.();
     if(agentStyle){host.setAttribute('data-studio-complete','');document.head.append(agentStyle);}
   }
@@ -1421,9 +1421,10 @@
     if(open?.scope===scope&&(!open.keys||open.keys.includes(path)))return;
     bookEditor={doc,m,r,t,scope};
   }
-  function studioBookTitle(label,title,note,action=''){
-    return '<header class="sbMast"><div><small>'+E(label)+'</small><h2 tabindex="-1">'+E(title)+
-      '</h2>'+(note?'<p>'+E(note)+'</p>':'')+'</div>'+action+'</header>';
+  function studioBookTitle(label,title,note,action='',portrait=''){
+    const heading='<small>'+E(label)+'</small><h2 tabindex="-1">'+E(title)+'</h2>'+(note?'<p>'+E(note)+'</p>':'');
+    return '<header class="sbMast">'+(portrait?'<div><div class="sbPersonHeading"><span class="sbHeadingPortrait">'+
+      portrait+'</span><div>'+heading+'</div></div></div>':'<div>'+heading+'</div>')+action+'</header>';
   }
   function studioNote(value){
     return typeof value==='string'&&value.trim()?'<p class="sbProse">'+E(value)+'</p>':'';
@@ -1508,9 +1509,9 @@
             x.fields.filter(v=>v.prose).map(v=>'<h4>'+E(v.label)+'</h4>'+studioNote(v.prose)).join('')+'</section>';
         }).join('')+(entries.every(x=>!x.fields.length)?'<p class="sbEmpty">原卷未登记此页资料。</p>':'')+'</article>';
     }
-    return '<article class="studioBook studioPerson">'+studioBookTitle('人物图志 · 列传',rowTitle(x),scalar(x.officialTitle||x.title),
-      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','更多身份履历','brush','sbAction')+'</div>')+
-      '<div class="sbIdentity">'+face(x)+studioReadFacts([['表字',x.zi,base()+'.zi'],['籍贯',x.birthplace],['任地 / 居所',x.location],['年龄',x.age,base()+'.age']])+'</div>'+
+    return '<article class="studioBook studioPerson studioPersonIdentity">'+studioBookTitle('人物图志 · 列传',rowTitle(x),scalar(x.officialTitle||x.title),
+      '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','更多身份履历','brush','sbAction')+'</div>',face(x))+
+      '<div class="sbIdentity">'+studioReadFacts([['表字',x.zi,base()+'.zi'],['籍贯',x.birthplace],['任地 / 居所',x.location],['年龄',x.age,base()+'.age']])+'</div>'+
       '<section class="sbChapter"><h3>人物小传</h3>'+(studioNote(desc&&val(desc))||'<p class="sbEmpty">本卷尚未写小传。</p>')+'</section>'+
       dossierStrip()+'</article>';
   }

@@ -91,7 +91,25 @@ async function main(){
         if(/^https?:/.test(e.blockedURI)&&new URL(e.blockedURI).origin!==location.origin)window.__rehearsalBlocked.push(e.blockedURI);
       });
     },shelf);
+    page.on('crash',()=>console.error('observed renderer crash'));
+    page.on('close',()=>console.error('observed page close'));
+    browser.on('disconnected',()=>console.error('observed Chromium disconnect'));
     page.on('pageerror',e=>console.error('page-error:',e.message));
+    let probeTurn=0;
+    const probe=originTag=>Promise.race([
+      page.evaluate(()=>({
+        turn:window.GM?.turn, gmBusy:!!window.GM?.busy, engineBusy:!!window.GM?._endTurnBusy,
+        storagePending:!!window.GM?._endTurnCommitPending,
+        events:window.__rehearsalFixture?.events, requests:window.__rehearsalFixture?.requests,
+        history:window.GM?.triggeredHistoryEvents?.rh_che_jia_nanxing?.turn||0,
+        dialogs:Array.from(document.querySelectorAll('[role=dialog]')).map(el=>el.getAttribute('aria-label')||
+          (el.id==='gm-overlay'?el.querySelector('.generic-modal-header h3')?.textContent:'legacy')),
+        stageLabel:document.querySelector('.q-juan[aria-label="离线裁判预演进行中"] [role="status"]')?.textContent||'',
+        bodyText:document.body.dataset.newuiError||''
+      })).catch(()=>null),
+      new Promise(resolve=>setTimeout(()=>resolve(null),4500))
+    ]).then(data=>console.log('trace',probeTurn,originTag,JSON.stringify(data)));
+
     page.on('console',msg=>{if(/\[RehearsalFixture\]|EndTurn|endTurn error|[Ll]oading/.test(msg.text()))console.log(msg.text().slice(0,300));});
     await page.goto(origin+'/index.html?ui=new',{waitUntil:'domcontentloaded',timeout:120000});
     console.log('local entry document loaded');
@@ -130,8 +148,22 @@ async function main(){
     console.log('selected original launch',sid);
     const opening=page.locator('.q-juan').filter({has:page.locator('.opening')});
     await opening.waitFor({state:'visible',timeout:180000});
-    await opening.locator('footer button').first().click();
-    await page.waitForFunction(s=>GM?.sid===s&&GM.running===true&&window.__newui.game.refereeTrial.isWorld()&&document.querySelector('.q-clock .tuiyan')?.offsetParent,sid,{timeout:240000});
+    // Playwright waits for the renderer to yield even after the button
+    // receives its click. On a large official map this can consume its
+    // default 30 s before we reach the existing launch predicate. Give both
+    // phases ONE deadline, never another full budget or a second click.
+    const within=ms=>{
+      const start=performance.now();
+      return ()=>{
+        const remaining=Math.ceil(ms-(performance.now()-start));
+        assert(remaining>0,'transition exceeded its shared '+ms+'ms deadline');
+        return remaining;
+      };
+    };
+    const startBudget=within(240000);
+    await opening.locator('footer button').first().click({timeout:startBudget()});
+    console.log('launch click completed in ms',240000-startBudget(),sid);
+    await page.waitForFunction(s=>GM?.sid===s&&GM.running===true&&window.__newui.game.refereeTrial.isWorld()&&document.querySelector('.q-clock .tuiyan')?.offsetParent,sid,{timeout:startBudget()});
     console.log('settled as original player',sid);
     // The normal transition still owns the title veil until map and desk settle.
     await page.locator('.scr.scr-load.veil').waitFor({state:'hidden',timeout:180000});
@@ -150,13 +182,65 @@ async function main(){
     const annals=page.getByRole('dialog',{name:'史官实录',exact:true});
     await control.click();await ask.waitFor();await ask.getByText('收卷',{exact:true}).click();await ask.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>__rehearsalFixture.requests),0);
-    let oldMarker;
+    // Shaosong's original second-turn event is a blocking player choice.
+    // Verify the exact, unchosen three-way offer and use only its own Cancel,
+    // never force the underlying controls or choose a historical branch.
+    const song='rh_che_jia_nanxing';
+    const history=page.locator('#gm-overlay').filter({has:page.locator('[onclick*="rh_che_jia_nanxing"]')});
+    const checkSong=async()=>{
+      const state=await page.evaluate(id=>{
+        const e=GM.rigidHistoryEvents.find(x=>x.id===id);
+        const live=GM.triggeredHistoryEvents[id];
+        const named=e.branches.map(b=>e.name+'：'+b.name);
+        return {count:e.branches.length,turn:live?.turn,unselected:live?.branchApplied===undefined,
+          chosen:GM.biannianItems?.some(x=>x.type==='history_event'&&named.includes(x.title))||false};
+      },song);
+      assert.deepEqual(state,{count:3,turn:3,unselected:true,chosen:false});
+    };
+    let closedSongOffer=false;
+    async function closeOriginalOffer(turn,budget,must=false){
+      if(turn!==2||sid!=='sc-jianyan1-1127-shaosong'||closedSongOffer)return;
+      if(!must&&!await history.isVisible())return;
+      await history.waitFor({state:'visible',timeout:budget()});
+      const close=history.locator('.generic-modal-footer').getByRole('button',{name:'取消',exact:true});
+      if(!must&&!await close.evaluate(button=>{
+        const r=button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }))return;
+      await checkSong();
+      const branchButtons=history.locator('.generic-modal-body [onclick*="rh_che_jia_nanxing"]');
+      assert.deepEqual(await branchButtons.evaluateAll(nodes=>nodes.map(x=>x.getAttribute('onclick'))),
+        [0,1,2].map(i=>"applyEventBranch('"+song+"', "+i+")"));
+      for(let i=0;i<3;i++)assert(await branchButtons.nth(i).isVisible());
+      await close.click({timeout:budget()});
+      await history.waitFor({state:'hidden',timeout:budget()});
+      closedSongOffer=true;
+      await checkSong();
+      console.log('closed original unchosen historical event',sid,song);
+    }
+    let oldMarker,beat;
     for(let turn=1;turn<=3;turn++){
-      if(turn===2)oldMarker=await normalWrite(8);
+      probeTurn=turn;
+      if(turn===2){oldMarker=await normalWrite(8);await probe('after normal origin write');}
       await control.click();await ask.waitFor();
-      await ask.getByText('确认预演本回合',{exact:true}).click();
+      const reportBudget=within(180000);
+      if(turn===2)await probe('pre-confirm click');
+      await ask.getByText('确认预演本回合',{exact:true}).click({timeout:reportBudget()});
       const report=page.getByRole('dialog',{name:'预演回报',exact:true});
-      await report.waitFor({state:'visible',timeout:180000});
+      /* Instrument only the normal frame and original cancel. */
+      try{
+        if(turn===2) {
+          await probe('confirm click returned');
+          beat=setInterval(()=>void probe('pending'),20000);
+          // If the original decision modal owns the pointer, handle it as the
+          // player would before the commit report. Never click through it.
+          await page.waitForFunction(()=>document.querySelector('.q-juan[aria-label="预演回报"]')||
+            Array.from(document.querySelectorAll('#gm-overlay [onclick]')).some(n=>n.getAttribute('onclick')?.includes('rh_che_jia_nanxing')),
+            null,{timeout:reportBudget()});
+          await closeOriginalOffer(turn,reportBudget);
+        }
+        await report.waitFor({state:'visible',timeout:reportBudget()});
+      }finally{if(beat){clearInterval(beat);beat=null;}}
       assert.match(await report.innerText(),/已按原回执核对/);
       assert.equal(await page.evaluate(()=>GM.turn),turn+1);
       assert.equal(await page.evaluate(()=>__rehearsalFixture.autoAnnals),0);
@@ -166,14 +250,26 @@ async function main(){
         return rows.length===1&&rows[0].title===TM.Referee.PublicHistory.title&&rows[0].summary===TM.Referee.PublicHistory.text;
       },turn);
       assert(samePage,'the original public reader has exactly this confirmed trial page');
-      await report.getByRole('button',{name:'查看本回合公开试录',exact:true}).click();
-      await report.waitFor({state:'hidden'});
-      await annals.waitFor({state:'visible'});
+      // Original 5 x 30s UI steps use a single budget. Never force a click.
+      const readerBudget=within(150000);
+      await closeOriginalOffer(turn,readerBudget);
+      await report.getByRole('button',{name:'查看本回合公开试录',exact:true}).click({timeout:readerBudget()});
+      await report.waitFor({state:'hidden',timeout:readerBudget()});
+      await closeOriginalOffer(turn,readerBudget);
+      await annals.waitFor({state:'visible',timeout:readerBudget()});
       assert.match(await annals.innerText(),/卷不[錄录]/);
       assert.match(await annals.locator('.tiantou small').innerText(),new RegExp('第['+turn+'一二三'[turn-1]+']回合'));
       assert.equal(await page.evaluate(()=>__rehearsalFixture.autoAnnals),0);
-      await annals.getByRole('button',{name:'收卷',exact:true}).click();
-      await annals.waitFor({state:'hidden'});
+      await closeOriginalOffer(turn,readerBudget);
+      await annals.getByRole('button',{name:'收卷',exact:true}).click({timeout:readerBudget()});
+      await annals.waitFor({state:'hidden',timeout:readerBudget()});
+      await closeOriginalOffer(turn,readerBudget,true);
+      if(sid==='sc-jianyan1-1127-shaosong'&&turn>=2){
+        assert(closedSongOffer);
+        assert.equal(await history.count(),0);
+        await checkSong();
+      }
+      readerBudget();
       console.log('clicked, committed, and explicitly opened original Annals panel',sid,turn);
     }
     const evidence=await page.evaluate(async()=>{
@@ -209,6 +305,8 @@ async function main(){
       const details=await Promise.race([page.evaluate(()=>({
         ready:document.body?.dataset.ready||'',startupError:document.body?.dataset.newuiError||'',view:!!window.__newui,running:!!window.GM?.running,
         splash:document.getElementById('tm-boot-splash')?.textContent?.trim().slice(-100),
+        turn:window.GM?.turn,songTurn:window.GM?.triggeredHistoryEvents?.rh_che_jia_nanxing?.turn,
+        legacyDialogs:document.querySelectorAll('#gm-overlay').length,
         dialogs:Array.from(document.querySelectorAll('[role=dialog]')).map(e=>e.getAttribute('aria-label'))
       })).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),2500))]);
       console.error('browser phase at failure',JSON.stringify(details));

@@ -236,11 +236,12 @@ const errs=[],missing=new Set(),blocked=new Set(),posts=[];
       assert.match(await q('#work .sbLedger h3').innerText(),/粮/);
       assert.equal(await command('studyResource:1').getAttribute('aria-pressed'),'true');
       await command('studyItem').press('Enter');
-      assert.equal(await q('#work input[data-path^="guoku."]').count(),2);
+      assert.equal(await q('#work input[data-path^="guoku."]').count(),1);
       assert.equal(await q('#work input[data-path="guoku.initialGrain"]:focus').count(),1);
       assert.equal(await q('#work input[data-path="guoku.initialMoney"]').count(),0);
       await command('studyBack').press('Enter');
       await command('studyEdit').press('Enter');
+      assert.equal(await q('#work input[data-path^="guoku.quota"]').count(),0);
       const r=q('#work input[data-path="guoku.initialMoney"]');
       await r.fill('950000');await r.press('Escape');assert.equal(await value('initialMoney'),money);
       if(w===1440){await r.fill('950000');await r.press('Tab');assert.equal(String(await value('initialMoney')),'950000');}

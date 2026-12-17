@@ -1331,7 +1331,7 @@
     const top=studioBookTitle(studioChapterLabels[kind],title,
       kind==='army'&&t===0?scalar(x.faction):kind==='place'?scalar(x.region||x.faction):kind==='front'?dateOf(sc()):'',
       '<div class="sbTools">'+fieldIndexButton()+btn('studyEdit','编辑'+E(leaf),'brush','sbAction')+'</div>');
-    const prose=studioSourceSections(items,{skip:new Set([base()+'.name']),sectionTitle:
+    const prose=studioSourceSections(kind==='tax'?items.map(([p,l,...rest])=>[p,fiscalFieldLabels[p]||l,...rest]):items,{skip:new Set([base()+'.name']),sectionTitle:
       kind==='army'&&t===0?'开局编制':kind==='army'&&t===1?'军心与训练':kind==='history'&&t===0?'纪事正文':'',
       stats:kind==='army'&&t===1});
     const movement=kind==='relation'||kind==='diplomacy'?'<p class="sbColophon">关系按原记录方向登记，不自动补反向关系。</p>':
@@ -1364,12 +1364,32 @@
     return bookEditor;
   }
   const studioBookKeeps=(leaf,path)=>leaf.keys?.includes(path) || !!leaf.scope && path.startsWith(leaf.scope+'.');
+  const stockPaths=['Money','Grain','Cloth'].map(k=>'guoku.initial'+k);
+  const quotaPaths=['Money','Grain','Cloth'].map(k=>'guoku.quota'+k);
+  const treasuryFields=[...stockPaths,'guoku.historicalContext'];
+  const fiscalFieldLabels={
+    'economyConfig.baseIncome':'地区收入计算基数',
+    'economyConfig.taxRate':'税率（填小数）',
+    'populationConfig.initial.hiddenPopulation':'未登记人口（人）'
+  };
+  function studioFiscalFieldName(path,otherwise){
+    const stock=stockPaths.indexOf(path), quota=quotaPaths.indexOf(path), index=stock<0?quota:stock;
+    return index>=0?(stock>=0?'开局库存':'拨款额度')+'（'+['钱','粮','布'][index]+'）':fiscalFieldLabels[path]||otherwise;
+  }
+  const fiscalFieldHints={
+    'economyConfig.baseIncome':'计算地区收入时使用的起始数，还会按人口等条件调整；不是已入库的钱。',
+    'economyConfig.taxRate':'例如 0.1 表示一成。',
+    'populationConfig.initial.hiddenPopulation':'按人数填写，不是户数。'
+  };
   function studioBookLocate(path){
     if(!path||!studioBookKind()||!groups()[t]?.[1]?.some(([p])=>p===path))return;
     const scope=studioOfficePath(path);
     const open=studioBookEditor();
     if(open?.scope===scope&&(!open.keys||open.keys.includes(path)))return;
-    bookEditor={doc,m,r,t,scope};
+    if(m===5&&t===0){
+      const quota=quotaPaths.includes(path);
+      bookEditor={doc,m,r,t,scope,keys:quota?quotaPaths:treasuryFields,quota,from:quota?'studyQuota':'studyEdit'};
+    }else bookEditor={doc,m,r,t,scope};
   }
   function studioBookTitle(label,title,note,action=''){
     return '<header class="sbMast"><div><small>'+E(label)+'</small><h2 tabindex="-1">'+E(title)+
@@ -1465,7 +1485,7 @@
     const stock=t===0, label=stock?'帑廪':'户口';
     const keys=['Money','Grain','Cloth'];
     const resource=keys[bookResource]||keys[0];
-    const key='guoku.initial'+resource,quota='guoku.quota'+resource;
+    const key=stockPaths[bookResource]||stockPaths[0];
     const resources=items.filter(([path])=>/^guoku\.initial(?:Money|Grain|Cloth)$/.test(path));
     const caption=(path)=>items.find(([p])=>p===path)?.[1]?.replace(/^存/,'')||'';
     const money=(path)=>{
@@ -1479,23 +1499,25 @@
         'aria-pressed="'+(i===bookResource)+'"')).join('')+'</nav>'+
       '<section class="sbChapter sbLedger"><div class="sbLedgerHead"><h3>'+E(caption(key)||'物项')+(unit?' <small>'+E(unit)+'</small>':'')+'</h3>'+
       btn('studyItem','编辑此物项','brush','sbQuiet')+'</div>'+
-      studioReadFacts([['开局库存',money(key)],['剧本定额',money(quota)]])+'</section>':
+      studioReadFacts([['开局库存',money(key)]])+'</section>':
       '<section class="sbChapter sbLedger"><h3>全国开局户口</h3>'+
-        studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[l,money(p)]))+'</section>';
+        studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[fiscalFieldLabels[p]||l,money(p)]))+'</section>';
     return '<article class="studioBook studioFiscal">'+studioBookTitle('度支册 · 剧本资料',label,
-      stock?'开局国库':'编户与人口',btn('studyEdit',stock?'编辑国库与定额':'编辑户口','brush','sbAction'))+
+      stock?'开局国库':'编户与人口','<div class="sbTools">'+btn('studyEdit',stock?'编辑开局库存':'编辑户口','brush','sbAction')+
+        (stock?btn('studyQuota','高级：国库拨款额度','','sbQuiet'):'')+'</div>')+
       '<div class="'+(stock?'sbAccounts':'sbPopulation')+'">'+values+'</div>'+
       (retained?'<section class="sbChapter sbContext"><h3>'+ (stock?'度支说明':'人口说明')+'</h3>'+studioNote(retained)+'</section>':'')+
-      '<p class="sbColophon">'+(stock?'沿用剧本账册的计量单位；库存与定额不是游戏内的本期收支。':'只列剧本全国开局配置；不代算各省实报、逃户或变动。')+'</p></article>';
+      '<p class="sbColophon">'+(stock?'开局库存是本卷给国库设置的起始存量，不是本期收入。':'只列剧本全国开局配置；不代算各省实报、逃户或变动。')+'</p></article>';
   }
   function studioBookRead(kind,items){
     return kind==='office'?studioReadOffice():kind==='person'?studioReadPerson(items):kind==='fiscal'?studioReadFiscal(items):studioReadSource(kind,items);
   }
   function studioBookEditHead(kind,leaf){
     const title=kind==='office'?studioDatum(leaf.scope?val(leaf.scope)?.name:entry().name,'官署资料'):
-      kind==='person'?rowTitle(entry()):kind==='fiscal'?(t===0?(leaf.keys?'帑廪 · '+['钱','粮','布'][bookResource]:'帑廪 · 国库与定额'):'户口 · 编户与人口'):
+      kind==='person'?rowTitle(entry()):kind==='fiscal'?(t===0?(leaf.quota?'帑廪 · 国库拨款额度':leaf.from==='studyItem'?'帑廪 · 开局库存 · '+['钱','粮','布'][bookResource]:'帑廪 · 开局库存'):'户口 · 编户与人口'):
       studioReadName(kind);
     return '<div class="studioBook studioEditHead">'+studioBookTitle('修卷 · 剧本资料',title,
+      leaf.quota?'部分国库拨款会检查此额度。当前新局没有初始化已用额度记录，受校验的拨款会被拦下。改这里不改变开局库存或本期收入。':
       leaf.scope?'只改此官职。按 Esc 可还原正在填写的一格。':'按 Esc 可还原正在填写的一格；已记录的修订可撤销。',
       '<div class="sbTools">'+fieldIndexButton()+btn('studyBack',kind==='office'&&leaf.scope?'返回官职册':'返回读卷','back','sbAction')+'</div>')+'</div>';
   }
@@ -1512,7 +1534,7 @@
       bookEditor=null;renderWork();
       const row=old&&studioPostRows(t===3?3:1).find(a=>a.scope===old);
       const target=row?$('#work [data-act="studyPost:'+row.i+'"]'):
-        $('#work [data-act="'+(editor?.keys?'studyItem':'studyEdit')+'"]');
+        $('#work [data-act="'+(editor?.from||'studyEdit')+'"]');
       (target||$('#work .sbMast h2'))?.focus();return;
     }
     if(cmd==='studyPost'){
@@ -1522,11 +1544,15 @@
     }
     if(cmd==='studyItem'&&kind==='fiscal'&&t===0){
       const item=['Money','Grain','Cloth'][bookResource],key='guoku.initial'+item;
-      bookEditor={doc,m,r,t,scope:'',keys:[key,'guoku.quota'+item]};
+      bookEditor={doc,m,r,t,scope:'',keys:[key],from:'studyItem'};
       renderWork();nodeFor(key)?.focus();return;
     }
+    if(cmd==='studyQuota'&&kind==='fiscal'&&t===0){
+      bookEditor={doc,m,r,t,scope:'',keys:quotaPaths,quota:true,from:'studyQuota'};
+      renderWork();$('#work .sbMast h2')?.focus();return;
+    }
     if(cmd==='studyEdit'){
-      bookEditor={doc,m,r,t,scope:''};
+      bookEditor=kind==='fiscal'&&t===0?{doc,m,r,t,scope:'',keys:treasuryFields,from:'studyEdit'}:{doc,m,r,t,scope:''};
       renderWork();$('#work .sbMast h2')?.focus();
     }
   }
@@ -1806,7 +1832,8 @@
         !(['bool','power'].includes(type) && typeof raw === 'boolean')) {
       return line + mark + (raw===null?'<small class="fieldHint">未填写（原卷空值）</small>':'') + btn('special:' + index, '打开专业表单', 'scroll', 'inkBtn','data-special-path="'+E(p)+'"') + '</div>';
     }
-    const att = ' data-path="' + E(p) + '" aria-label="' + E(l) + '" id="'+id+'" aria-describedby="err-'+index+'" ';
+    const fieldHelp=m===5?fiscalFieldHints[p]:'';
+    const att = ' data-path="' + E(p) + '" aria-label="' + E(l) + '" id="'+id+'" aria-describedby="err-'+index+(fieldHelp?' help-'+index:'')+'" ';
     const options = type==='power' ? [...(raw===undefined ? [['','未设']] : []),['true','授予'],['false','不授予']] : fields.options(p,raw);
     const suggestions = !options && type==='s' ? fields.suggestions(sc(),p) : [];
     const languageChoice=!link&&!options&&type==='s'?locale.choices(p,raw,suggestions):null;
@@ -1851,7 +1878,7 @@
     const sameYear=p==='startYear' && (raw==null || raw==='') ?
       btn('useYear','沿用开局年 '+E(str('gameSettings.startYear')),'','sameYear','id="useYear"'+(copyableYear()?'':' hidden')):'';
     const extra=(num ? scaleExtras(p,l,type,id) : '')+sameYear;
-    return line+label+(m===8 && t<2 ? ruleHeader(p,index):'')+locale.choiceHTML({id,label:l,choices:languageChoice,content:html,E,p})+extra+(hint ? '<small class="fieldHint">'+E(hint)+'</small>' : '')+
+    return line+label+(m===8 && t<2 ? ruleHeader(p,index):'')+locale.choiceHTML({id,label:l,choices:languageChoice,content:html,E,p})+extra+(fieldHelp?'<small class="fieldHint" id="help-'+index+'">'+E(fieldHelp)+'</small>':'')+(hint ? '<small class="fieldHint">'+E(hint)+'</small>' : '')+
       '<div id="err-'+index+'" class="fieldError" hidden><span role="alert"></span>'+
       btn('restore:'+index,'还原此格','undo','')+'</div></div>';
   }
@@ -2125,27 +2152,7 @@
     '7:0':[['name','题名与分类'],['description|desc','史事正文']],
     '7:1':[['triggerTurn|triggered|historical|isOpeningEvent|trigger','何时触发'],['effect','触发后发生什么']]
   };
-  function treasuryRegister(items,renderField) {
-    const resources=[['Money','钱'],['Grain','粮'],['Cloth','布']];
-    const rows=resources.map(([key,label])=>[label,...['initial','quota'].map(
-      stem=>items.findIndex(([path])=>path==='guoku.'+stem+key))]);
-    if(rows.some(([,a,b])=>a<0||b<0))return null;
-    const used=new Set();
-    const slips=rows.map(([label,a,b])=>{
-      used.add(a);used.add(b);
-      return '<div class="treasuryRow"><span class="treasuryKind" aria-hidden="true">'+label+'</span>'+
-        renderField(items[a],a)+renderField(items[b],b)+'</div>';
-    }).join('');
-    return '<section class="treasuryRegister w3" aria-labelledby="treasuryTitle">'+
-      '<h3 id="treasuryTitle">帑廪 <small>开局国库</small></h3>'+
-      '<div class="treasuryHead" aria-hidden="true"><span>物项</span><span>开局库存</span><span>定额（剧本）</span></div>'+
-      slips+'</section>'+items.map((item,i)=>used.has(i)?'':renderField(item,i)).join('');
-  }
   function folioFields(items,renderField) {
-    if(m===5 && t===0) {
-      const register=treasuryRegister(items,renderField);
-      if(register!==null)return register;
-    }
     const key=listPath()||'';
     const main=[m===0, key==='characters',key==='factions',key==='officeTree',key==='cities',m===5,key==='military.initialTroops',key.startsWith('events')][m];
     const defs=main && folioCuts[m+':'+t];
@@ -2369,6 +2376,7 @@
     const openingChoice=(item,index)=>{
       if (pair && item[0]==='playerInfo.characterName') return pair.html;
       if (pair && item[0]==='playerInfo.factionName') return '';
+      if(m===5) item=[item[0],studioFiscalFieldName(item[0],item[1]),...item.slice(2)];
       if(leaf?.scope&&t===1&&item[0]===leaf.scope+'.holder') item=[item[0],'开局任职者',...item.slice(2)];
       return fieldHTML(item,items.length,index);
     };
@@ -5101,9 +5109,10 @@
           const shown=Array.isArray(raw)?raw.filter(v=>typeof v==='string'||typeof v==='number').slice(0,80):
             typeof raw==='boolean'?(raw?'是':'否'):scalar(raw).slice(0,8000);
           const rendered=locale.enumLabel(p,raw);
-          if ((!global||raw!=null)&&has(p,label,title,dict[module][0],shown,rendered,context)) {
-            offer({title:dict[module][0]+' · '+title,label:context?label+' · '+context:label,path:p,m:module,r:row,t:i,section:bucket},
-              label,global?18:20);
+          const display=module===5?studioFiscalFieldName(p,label):label;
+          if ((!global||raw!=null)&&has(p,label,display,title,dict[module][0],shown,rendered,context)) {
+            offer({title:dict[module][0]+' · '+title,label:context?display+' · '+context:display,path:p,m:module,r:row,t:i,section:bucket},
+              display,global?18:20);
           }
         }
       });

@@ -14,8 +14,8 @@
   const off='本版不开放裁判设置。只可在隔离的离线预演窗试用。';
   const partition=TM.RefereeRehearsalStorage?.name||'';
   const isolated=()=>!!partition&&TM.RefereeRehearsalStorage?.local()&&noKey();
-  function waitReply(make,signal){
-    const aborted=()=>Object.assign(Error('已停止等待本回合离线答复'),{code:'AI_ABORTED'});
+  function waitFor(make,signal){
+    const aborted=()=>Object.assign(Error('已停止等待本回合离线预演'),{code:'AI_ABORTED'});
     return new Promise((resolve,reject)=>{
       if(signal.aborted){reject(aborted());return;}
       const stop=()=>reject(aborted());
@@ -147,17 +147,26 @@
     // Use the requested turn only before entering inference. The canonical
     // commit advances that turn, so the in-transaction view lease stays separate.
     const currentStart=()=>busy===job&&!controller.signal.aborted&&same(s)&&s.g.turn===turn;
-    let stopNotice=false,restoredView=false,progressStage=-1;
+    let stopNotice=false,restoredView=false,progressStage=-1,enteredTurn=false;
+    const beforeStart=(reason)=>{
+      const sameView=same(s)&&s.g.turn===turn;
+      return sameView&&job.stopRequested&&controller.signal.aborted
+        ?{ok:false,state:'stopped-before-start',sameView}
+        :{ok:false,state:'blocked',sameView,...(reason?{reason}:{})};
+    };
     try{
-      if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!currentStart())
-        return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
+      // Only relinquish the wait for this pure metadata read. A new offer
+      // must recheck from the beginning; no pending result can open a turn.
+      const shelf=await waitFor(()=>w.TM_SaveDB.isolationShelf(storageIdentity()),controller.signal);
+      if(!currentStart())return beforeStart();
+      if(shelf!==true)return beforeStart('此存档架不再属于本预演。');
       const reply=s.factory({turn,sid:s.sid});
-      if(typeof reply!=='function'||!currentStart())return {ok:false,state:'blocked',sameView:same(s)};
+      if(typeof reply!=='function'||!currentStart())return beforeStart();
       const port={
         model:(conv,opt)=>{
           if(!same(s)||controller.signal.aborted||s.g.turn!==turn)
             throw Object.assign(Error('本回合预演许可失效'),{code:'AI_ABORTED'});
-          return waitReply(()=>reply(conv,opt),controller.signal);
+          return waitFor(()=>reply(conv,opt),controller.signal);
         },
         valid:()=>same(s),
         progress:stage=>{
@@ -190,6 +199,7 @@
         }
       };
       driverPorts.set(port,currentStart);
+      enteredTurn=true;
       const result=await R.Turn.startOffline(controller.signal,port);
       if(result.state==='unconfirmed'&&!stopNotice&&!restoredView)s.pendingCommit=true;
       // The original rollback restores GM in place, revokes its old load generation,
@@ -200,7 +210,7 @@
       if(result.state==='rolled-back'&&session===s)session=null;
       const {cancelled,...outcome}=result;
       return {...outcome,...(cancelled&&job.stopRequested&&restore?{stopped:true}:{}),sameView:restoredView||!!restore||same(s)};
-    }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
+    }catch(_){return enteredTurn?{ok:false,state:'blocked',sameView:same(s)}:beforeStart();}
     finally{if(busy===job)busy=null;}
   }
   function stop(ticket){

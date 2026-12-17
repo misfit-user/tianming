@@ -303,6 +303,48 @@ async function staleTicketOnShelfWait(){
  assert.equal(game.turn,3);
  assert.deepEqual((await Promise.all(gameKeys.map(key=>db.api.load(key)))).map(row=>row.turn),[3,3,2]);
 }
+async function stopBeforeOpening(){
+ for(const {stop,late} of [{stop:true,late:'ok'},{stop:true,late:'error'},{stop:false,late:'ok'}]){
+  const w=await enter(),{B,game,db,c}=w,notices=[];
+  const disk=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id), gen=c._tmLoadGen;
+  const mark=disk.requests.length;
+  disk.options.holdReads=(kind,store)=>kind==='getAll'&&store==='saveMetadata';
+  const offer=B.request();
+  const run=B.run(offer.ticket,{onCommitted:()=>notices.push('committed'),onRestored:()=>notices.push('restored'),
+    onProgress:stage=>notices.push(stage)});
+  await tick();
+  const first=disk.requests.slice(mark).find(r=>r.kind==='getAll'&&r.store==='saveMetadata');
+  assert(first&&first.tx.mode==='readonly','the original shelf metadata read is outstanding');
+  if(stop)assert(B.stop(offer.ticket));else B.retire();
+  let timer;
+  const deadline=new Promise(r=>{timer=setTimeout(()=>r({state:'still-waiting-on-read'}),120);});
+  const status=await Promise.race([run,deadline]);clearTimeout(timer);
+  assert.equal(status.state,stop?'stopped-before-start':'blocked','stop releases a read-only check without waiting for the pending read');
+  assert.equal(status.sameView,stop);
+  assert.equal(c._tmLoadGen,gen);assert.equal(game.turn,1);assert.equal(game.busy,false);
+  assert.equal(w.asks(),0);assert.equal(w.factories(),0);
+  assert.deepEqual(notices,[]);
+  assert.deepEqual(await Promise.all(gameKeys.map(k=>db.api.load(k))),[null,null,null]);
+  assert.equal((await B.run(offer.ticket)).state,'blocked','the cancelled ticket stays used');
+  assert.equal(B.request().ready,stop,'only the same active rehearsal can confirm again');
+  // The new click uses the original metadata reader. An earlier read that
+  // proves nothing or fails late cannot start a turn or interfere with it.
+  disk.options.holdReads=false;
+  const fresh=stop&&B.run(B.request().ticket);
+  if(late==='ok')first.succeed();else first.fail(Error('fixture metadata failed after stop'));
+  if(fresh){
+   assert.equal((await fresh).state,'committed',w.errors.join('\n'));
+   assert.equal(w.factories(),1);
+   assert(disk.requests.slice(mark).filter(r=>r.kind==='getAll'&&r.store==='saveMetadata').length>=2,
+     'the new confirmation still checks the original shelf');
+   assert.deepEqual((await Promise.all(gameKeys.map(k=>db.api.load(k)))).map(s=>s.turn),[2,2,1]);
+  }else{
+   await tick();assert.equal(w.factories(),0);assert.equal(game.turn,1);
+  }
+  assert.equal(w.online(),0);
+ }
+ console.log('PASS stop before the original recovery point, late metadata read and fresh explicit confirmation');
+}
 async function restoredLate(){
  const cases=[
   {pre:true,commit:true,label:'prepared-only'},
@@ -513,4 +555,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,accountingFeedback,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};

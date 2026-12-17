@@ -100,6 +100,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       if(invalidated||r.sameView!==true){stopListening();return;}
       const text={
         committed:'本回合已按原回执核对，并写入预演存档。',
+        'stopped-before-start':'已取消开工。本回合尚未开始，也未写存档。若要办理，请从原入口重新确认。',
         'rolled-back':restoredText||(r.stopped===true?'已按停止请求还原原局，本回合没有提交；本次预演许可已结束。'
           :'本回合没有提交，已还原至原回合。本次预演许可已结束。'),
         unconfirmed:restoredText||(settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。'),

@@ -213,6 +213,17 @@ async function transportAndSettings(){
     assert.equal(/已按停止请求还原/.test(reportNote(report).textContent),mentionsStop);
     report.close('dismiss');
   }
+  open(game);
+  const unopened=sheets.at(-1), beforeStart=unopened.opts.actions[0].onclick({close:unopened.close});
+  const beforeCancellations=cancels;
+  find(sheets.at(-1).opts.content,n=>n.tag==='button')[0].props.onclick();
+  assert.equal(cancels,beforeCancellations+1);
+  resolve({ok:false,state:'stopped-before-start',sameView:true});await beforeStart;
+  const cancelledBefore=sheets.at(-1);
+  assert.match(reportNote(cancelledBefore).textContent,/尚未开始.*未写存档.*重新确认/);
+  assert.doesNotMatch(reportNote(cancelledBefore).textContent,/还原|资格已结束|未能开启/);
+  assert.equal(find(cancelledBefore.opts.content,n=>n.tag==='button').length,0,'never start another run on the result sheet');
+  cancelledBefore.close('dismiss');
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){
     open(game,()=>{},null,i=>opened.push(i));

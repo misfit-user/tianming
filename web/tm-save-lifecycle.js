@@ -2079,7 +2079,7 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
     if(typeof renderRenwu==="function")renderRenwu();
     if(typeof renderSidePanels==="function")renderSidePanels();
 
-    toast("\u2705 \u5DF2\u52A0\u8F7D: T"+GM.turn+" "+getTSText(GM.turn));
+    if (!loadOptions.nativeStart) toast("\u2705 \u5DF2\u52A0\u8F7D: T"+GM.turn+" "+getTSText(GM.turn));
   }else{
     loadT();
     toast("\u9879\u76EE\u5DF2\u52A0\u8F7D\uFF0C\u8BF7\u9009\u62E9\u5267\u672C");

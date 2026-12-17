@@ -1,7 +1,9 @@
 'use strict';
 // Actual NewUI opening, native selector and contract in one small ordinary game.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),esbuild=require('esbuild');
-const {webcrypto}=require('node:crypto'), {fixture}=require('./fixtures/native-start-fixture.cjs');
+const {webcrypto}=require('node:crypto'), {parse}=require('acorn'), {fixture}=require('./fixtures/native-start-fixture.cjs');
+const {fixture:storageFixture}=require('./lib-storage-read-deadlines');
+const {functionSource,saveBuilder}=require('./lib-perf-round1');
 const root=path.resolve(__dirname,'..'), noop=()=>{};
 const nodes=n=>n&&typeof n==='object'?[n,...n.children.flatMap(nodes)]:[];
 const text=n=>typeof n==='string'?n:(n?.textContent||'')+(n?.children||[]).map(text).join('');
@@ -22,7 +24,7 @@ function h(tag,p,...children){
  n.append(...children);return n;
 }
 const pause=()=>new Promise(r=>setImmediate(r));
-async function waitFor(f,label){for(let i=0;i<100;i++){const x=f();if(x)return x;await pause();}throw Error(label);}
+async function waitFor(f,label){const end=Date.now()+4000;do{const x=f();if(x)return x;await pause();}while(Date.now()<end);throw Error(label);}
 function book(){
  const {scenario,map,bytes}=fixture(),catalogue=structuredClone(scenario);
  catalogue.nativeStart.rulesets.forEach(r=>Object.assign(r,{requiredCapabilities:['tm-native-world/1'],config:{privateTreasuryEnabled:false}}));
@@ -46,6 +48,7 @@ async function harness(){
   P:{scenarios:[scenario],ai:{},conf:{}},localStorage:{getItem:()=>null,setItem:noop,removeItem:noop},
   _endTurnInternal:domain,callAISmart:domain,callAI:domain,fetch:domain,requestIdleCallback:noop,addEventListener:noop,
   showLoading:noop,hideLoading:noop,toast:noop,showTurnResult:noop,renderGameState:noop,
+  requestAnimationFrame:fn=>setImmediate(fn),
   MutationObserver:class{observe(){} disconnect(){}},
   setTimeout(f,ms){if(ms===600000){const id=++last;timers.add(id);return id;}return setTimeout(f,ms);},
   clearTimeout(id){timers.delete(id);clearTimeout(id);},
@@ -56,7 +59,7 @@ async function harness(){
  c.window=c;vm.createContext(c);
  c.P.scenarios=vm.runInContext('JSON.parse('+JSON.stringify(JSON.stringify([scenario]))+')',c);
  const load=f=>vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c,{filename:f});
- for(const f of ['tm-start-contracts.js','tm-start-compiler.js','tm-faction-membership.js','tm-start-world.js','tm-native-fiscal-adapter.js','tm-start-selector.js','tm-patches-start.js','tm-seat.js'])load(f);
+ for(const f of ['libs/polygon-clipping-0.15.7.min.js','tm-map-workbench.js','tm-start-contracts.js','tm-start-compiler.js','tm-faction-membership.js','tm-start-world.js','tm-native-fiscal-adapter.js','tm-start-selector.js','tm-patches-start.js','tm-seat.js'])load(f);
  assert.deepEqual(Array.from(c.TM.NativeWorld.inspect(scenario)),[]);
  const bundle=await (build||=esbuild.build({stdin:{contents:"export {game} from './ui/adapter/game.js'; export {createTitle} from './ui/screens/title.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',plugins:[{name:'paint-only',setup(b){
@@ -120,4 +123,124 @@ async function cancellation(before){
  assert.equal(w.entered(),0);assert.equal(w.attempts(),0);assert.strictEqual(w.c.GM,identity);
  console.log('PASS real title + native chooser: two authored roles in different places; Return and Escape release the actual opening, and stale cancellation cannot close the next picker');
 }
-cancellation(process.argv.includes('--baseline-cancel')).catch(error=>{console.error(error.stack);process.exitCode=1;});
+
+async function nativeTransaction(w){
+ const {c,load}=w, db=storageFixture({holdWrites:true});await db.api.open();
+ db.seed('autosave',17);db.seed('slot_0',17);
+ const builder=saveBuilder(),lifecycle=fs.readFileSync(path.join(root,'tm-save-lifecycle.js'),'utf8');
+ c.TM_SaveDB=db.api;
+ c._buildSaveState=opts=>builder.c._buildSaveState(opts);
+ load('tm-start-commit.js');
+ // Only the dense initializer and renderer hydration are fixture-sized.
+ // Real StartCommit, the load commit/rollback wrapper, the canonical
+ // builder and the multi-slot transaction own the actual publication.
+ vm.runInContext(['fullLoadGame','_fullLoadGameImpl'].map(n=>functionSource(lifecycle,n)).join('\n'),c);
+ const apply=functionSource(lifecycle,'_fullLoadGameApplyImpl');
+ const presentations=[];
+ function findEntry(n){
+  if(!n||typeof n!=='object')return;
+  if(n.type==='BlockStatement'){
+   const at=n.body.findIndex(s=>s.type==='ExpressionStatement'&&s.expression.type==='CallExpression'&&s.expression.callee.name==='enterGame');
+   if(at>=0)presentations.push(n.body.slice(at).map(s=>apply.slice(s.start,s.end)).join('\n'));
+  }
+  Object.values(n).forEach(v=>Array.isArray(v)?v.forEach(findEntry):findEntry(v));
+ }
+ findEntry(parse(apply,{ecmaVersion:'latest'}));
+ assert.equal(presentations.length,1);
+ const present=vm.runInContext('(function(loadOptions){'+presentations[0]+'\n})',c);
+ Object.assign(c,{renderOfficeTree:noop,renderBiannian:noop,renderMemorials:noop,renderJishi:noop,getTSText:()=> '正月'});
+ const old=c.GM, oldPrefs=c.P, catalog=oldPrefs.scenarios;
+ c._tmCaptureLoadTransaction=()=>({id:'native-fixture-load',old:c.GM,oldPrefs:c.P});
+ c._tmRestoreLoadTransaction=saved=>{c.GM=saved.old;c.P=saved.oldPrefs;};
+ c._fullLoadGameApplyImpl=async({gameState},options,lease)=>{
+  assert(options.nativeStart&&c._tmActiveLoadTransaction===lease);
+  c.GM=gameState.GM;c.P=gameState.P;
+  c.GM.busy=true;c.GM._loadHydrationPending=true;
+  present(options); // exact final presentation call site from the original loader
+ };
+ vm.runInContext(`
+  TM.StartPreparation={async prepare(source,{expectedIdentity}){
+   if (source.startContext.playerCharacterId!==expectedIdentity.characterId) throw Error('wrong authored identity');
+   const g={running:true,turn:1,sid:source.id,saveName:'本地原生样卷',
+    _campaignId:'tmc_native_fixture',_timelineId:'tml_native_fixture_commit',
+    chars:structuredClone(source.characters),facs:structuredClone(source.factions),
+    classes:structuredClone(source.classes),parties:structuredClone(source.parties),events:structuredClone(source.events),
+    officeTree:[],mapData:structuredClone(source.map)};
+   const p={conf:{...source.startContext.playOptions},ai:{},scenarios:[]};
+   TM.NativeWorld.initialize(g,p,source);TM.NativeWorld.finishInitialization(g);
+   const snapshotText=JSON.stringify({GM:g,P:p}),bytes=new TextEncoder().encode(snapshotText);
+   return {requestId:'first-native-commit',status:'initialized-not-committed',snapshotText,
+     snapshotHash:await TM.StartCompiler.sha256(bytes),byteLength:bytes.byteLength};
+  }};
+ `,c);
+ return {db,old,oldPrefs,catalog};
+}
+async function opening({before=false,abort=false}={}){
+ const w=await harness(),{c,game}=w, {db,old,oldPrefs,catalog}=await nativeTransaction(w);
+ const published=[],toasts=[];
+ game.on('game:entered',()=>published.push({id:c.GM.playerCharacterId, pending:c.GM._loadHydrationPending}));
+ game.on('kernel:toast',p=>toasts.push(p.text));
+ w.open();const dialog=await w.panel();
+ await nodes(dialog).find(x=>x.dataset.profile==='pr').trigger('click');
+ const set=(key,value)=>{const el=nodes(dialog).find(x=>x.dataset.setting===key);el.value=value;return el.trigger('change');};
+ await set('gameMode','light_hist');await set('difficulty','hardcore');
+ const button=nodes(dialog).find(n=>n.tag==='button'&&text(n)==='以此身份开局');
+ assert(!button.disabled);
+ const submitting=button.trigger('click');
+ const writes=t=>t.staged.filter(x=>x.store==='saves').map(x=>x.key).sort().join('|');
+ const tx=await waitFor(()=>db.transactions.find(t=>writes(t)==='autosave|slot_0'),'original dual-slot transaction did not reach its write barrier')
+  .catch(error=>{throw Error(error.message+' · '+text(dialog)+' · staged '+JSON.stringify(db.transactions.map(t=>t.staged.map(x=>[x.store,x.key]))));});
+ assert(c.GM._loadHydrationPending&&c.GM.busy);
+ assert.deepEqual((await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)))).map(r=>r.gameState.GM.turn),[17,17]);
+ if(before){
+  assert.equal(w.entered(),1);
+  assert.deepEqual(published,[{id:'cr',pending:true}]);
+  assert(w.veils[0].closed);assert(toasts.some(t=>/已加载/.test(t)));
+ }else{
+  assert.equal(w.entered(),0);
+  assert.deepEqual(published,[]);
+  assert(!w.visible()&&!w.veils[0].closed&&w.selector()===dialog);
+  assert(!toasts.some(t=>/已加载/.test(t)));
+ }
+ assert(!toasts.some(t=>/开局并保存/.test(t)));
+ db.options.holdWrites=false;
+ if(abort) tx.abort();else tx.complete();
+ await submitting;await pause();
+ if(abort){
+  assert.strictEqual(c.GM,old);assert.strictEqual(c.P,oldPrefs);
+  assert.deepEqual((await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)))).map(r=>r.gameState.GM.turn),[17,17]);
+  assert.equal(c.TM.NativeStart.status().phase,'failed');assert.match(text(dialog),/未完成：Fixture abort/);
+  assert(!toasts.some(t=>/开局并保存/.test(t)));
+  if(before){
+   assert.equal(w.entered(),1);
+   console.log('BASELINE: NewUI entered the prepared native world with neither slot committed; abort restored the old world but did not retract that entry');return;
+  }
+  assert(!w.entered()&&published.length===0&&!w.visible()&&!w.veils[0].closed);
+  await nodes(dialog).find(n=>n.tag==='button'&&text(n)==='返回').trigger('click');await pause();
+  assert(!w.selector()&&w.visible()&&w.veils[0].closed&&w.timers.size===0);
+ }else{
+  await waitFor(()=>w.entered()===1,'confirmed native opening did not reach the desk');
+  assert.deepEqual(published,[{id:'cr',pending:false}]);assert(!w.selector());
+  assert.strictEqual(c.P.scenarios,catalog);
+  assert.equal(c.GM.playerCharacterId,'cr');assert.equal(game.perspective().ruler,false);
+  assert.equal(c.GM.startContext.roleKind,'delegatedRepresentative');
+  assert.equal(c.GM.startContext.startRegionId,'rb');
+  assert.equal(c.GM.chars.find(x=>x.id==='cr').location,'乙城');
+  assert.equal(toasts.filter(t=>/开局并保存/.test(t)).length,1);assert(!toasts.some(t=>/已加载/.test(t)));
+  assert(w.veils[0].closed&&w.timers.size===0);
+  for(const id of ['autosave','slot_0']){
+   const saved=await db.api.load(id),g=saved.gameState.GM;
+   assert.equal(saved.id,id);assert.equal(g.startContext.startProfileId,'pr');
+   assert.equal(g.playerCharacterId,'cr');assert.equal(g.startContext.startRegionId,'rb');assert(!g.busy&&!g._loadHydrationPending);
+   assert.equal(g.nativeWorld.ruleset.id,'rules-fb');assert.deepEqual(Array.from(g.nativeWorld.authority.grants),['diplomacy']);
+   assert.equal(saved.gameState.P.conf.gameMode,'light_hist');assert.equal(saved.gameState.P.conf.difficulty,'hardcore');
+  }
+ }
+ assert.equal(w.attempts(),0);
+ console.log('PASS original native confirmation '+(abort?'abort: no entry, old world and both saves restored; Return works':'commit: one entry only after complete dual-slot write; original identity, location and settings restored from both slots'));
+}
+(async()=>{
+ if(process.argv.includes('--baseline-commit'))return opening({before:true,abort:true});
+ await cancellation(process.argv.includes('--baseline-cancel'));
+ if(!process.argv.includes('--baseline-cancel')){await opening();await opening({abort:true});}
+})().catch(error=>{console.error(error.stack);process.exitCode=1;});

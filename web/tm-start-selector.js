@@ -319,6 +319,9 @@
         job.phase = 'started';
         overlay.remove();
         active = null;
+        // Native loading has already prepared and rendered the candidate. Only the
+        // real commit result may publish entry to the waiting title.
+        if (typeof root.GameHooks?.run === 'function') root.GameHooks.run('nativeStart:committed', job.epoch, job.receipt);
         if (typeof root.toast === 'function') root.toast('已以 ' + candidate.summary.characterName + ' 开局并保存');
       } catch (e) {
         if (job.abort.signal.aborted || active !== job) return;

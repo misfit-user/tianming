@@ -124,14 +124,30 @@ function installFeedback() {
 function installLifecycle() {
   const hooks = w.GameHooks;
   const nativeCancelled = (epoch) => bus.emit('game:native-start-cancelled', { epoch });
+  const entered = () => {
+    // enterGame still runs its original initialization/rendering. During
+    // the native selector's load it is only the prepared candidate.
+    if (w.GM?._loadHydrationPending && w.TM?.NativeStart?.status?.().phase === 'committing') return;
+    bus.emit('game:entered', {});
+  };
+  const nativeCommitted = (epoch, receipt) => {
+    const g = w.GM;
+    if (epoch !== w._tmStartRequestEpoch || receipt?.status !== 'started' || receipt.canonicalSaved !== true ||
+        !receipt.transactionId || !receipt.profileId || !receipt.characterId ||
+        !g?.running || g.busy || g._loadHydrationPending || w._tmActiveLoadTransaction ||
+        g.startContext?.startProfileId !== receipt.profileId || g.playerCharacterId !== receipt.characterId) return;
+    bus.emit('game:entered', {});
+  };
   if (hooks && typeof hooks.on === 'function') {
     hooks.on('startGame:after', (sid) => bus.emit('game:started', { sid }));
-    hooks.on('enterGame:after', () => bus.emit('game:entered', {}));
+    hooks.on('enterGame:after', entered);
     hooks.on('nativeStart:cancelled', nativeCancelled);
+    hooks.on('nativeStart:committed', nativeCommitted);
   } else if (hooks && typeof hooks.register === 'function') {
     hooks.register('startGame:after', (sid) => bus.emit('game:started', { sid }));
-    hooks.register('enterGame:after', () => bus.emit('game:entered', {}));
+    hooks.register('enterGame:after', entered);
     hooks.register('nativeStart:cancelled', nativeCancelled);
+    hooks.register('nativeStart:committed', nativeCommitted);
   }
   const progress = w.TM && w.TM.Endturn && w.TM.Endturn.Progress;
   if (progress && typeof progress.on === 'function') {

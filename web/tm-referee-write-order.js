@@ -348,6 +348,21 @@
       tasks.length===1&&answers.length===1&&tasks[0][0]===p.name&&answers[0][0]===p.name&&
       json(tasks[0][1])===p.task&&json(answers[0][1])===p.answer;
   }
+  function faceArchiveDates(g,c){
+    if(whole(c.assignedDay)&&whole(c.dueDay))return true;
+    // A traditional meeting stop can make the next turn start at half a
+    // day. Preserve the verbatim signed deadline, not a rounded replacement.
+    if(g.clock?.enabled===true||whole(c.assignedDay)||!Number.isFinite(c.assignedDay)||
+        c.assignedDay<0||!Number.isFinite(c.dueDay)||c.dueDay<=c.assignedDay)return false;
+    var s=g._tmTime,t=c.assignedTurn,prior='time:'+(t-1),r=s?.receipts?.[prior];
+    if(s?.version!==1||s.turn!==g.turn||!Array.isArray(s.segments)||!s.segments.length||
+        !Number.isFinite(s.currentDay)||c.assignedDay>s.currentDay||t<=1||
+        !r||r.id!==prior||r.fromTurn!==t-1||r.toTurn!==t||r.toDay!==c.assignedDay||
+        !Number.isFinite(r.fromDay)||r.fromDay<0||r.fromDay>=r.toDay||r.days!==r.toDay-r.fromDay||
+        Object.values(s.receipts).filter(x=>x?.toTurn===t).length!==1)return false;
+    try{return assignedInTurn(g,c,TM.TaxPolicy.turnDays(g),s.currentDay);}
+    catch(_){return false; /* Malformed calendar cannot prove the read projection. */}
+  }
   // Current player's ordinary read-only ledger. A loaded copy may have a
   // different timeline, but no old lease or write evidence is revived:
   // require the exact authored records actually present together in this save.
@@ -369,7 +384,7 @@
           a.isPlayer||a.alive===false||a.dead||a._fakeDeath||!scoped(a,s.f)||!scoped(c,s.f)||
           W.find('char',a.id).it!==a||W.find('char',a.name).it!==a||!text(c.task)||c.sourceText!==c.task||
           !/^order-\d+-\d+$/.test(c.id)||!whole(c.assignedTurn)||c.assignedTurn>g.turn||
-          !whole(c.assignedDay)||!whole(c.deadline)||!c.deadline||!whole(c.dueDay)||
+          !whole(c.deadline)||!c.deadline||!faceArchiveDates(g,c)||
           c.sourceType!=='direct-order'||c._source!=='direct-order'||c.schemaVersion!==2||c.responsibility!=='npc'||
           c.sourceId!=='direct:'+c.assignedTurn+':'+a.id+':'+c.task||all.some(x=>x!==c&&x?.sourceId===c.sourceId)||
           !Array.isArray(refs)||refs.length!==1||!obj(refs[0])||refs[0].id!==c.sourceId||

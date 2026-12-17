@@ -712,6 +712,7 @@ function mountNativeAudience(w){
 }
 async function assignFromOpening(w,remain=[]){
  const {c,game,createAudience,profileOf,views,world:g}=w,canvas=h('main'),s=views.sheets;
+ const asksAtEntry=w.asks();
  mountNativeAudience(w);
  const issuer=catalogue.characters.find(x=>x.name===catalogue.playerInfo.characterName);
  const row=catalogue.characters.find(x=>x.name==='王承恩');
@@ -769,19 +770,71 @@ async function assignFromOpening(w,remain=[]){
  assert(!g.wenduiTarget);
  const after=game.refereeTrial.request();assert.equal(after.ready,remain.length===0);
  assert.deepEqual(plain(after.draftKinds||[]),remain);
- assert.equal(w.asks(),0);assert.equal(w.online(),0);
+ assert.equal(w.asks(),asksAtEntry);assert.equal(w.online(),0);
  function readOwnOrders(progress,days){
   ui.openRoster();
-  const findOwn=node(s.at(-1),'button.q-yapai',/^查看本人交办$/);assert(findOwn);
+  const findOwn=node(s.at(-1),'button.q-yapai',/^查看本人交办$/);
+  assert(findOwn,'a signed continuing task should still be available under 查看本人交办');
   findOwn.props.onclick();
   const sheet=s.at(-1);assert.equal(sheet.opts.title,'本人交办');
   assert(node(sheet,'b',/^王承恩$/));assert(node(sheet,'p',/核查乡学名册/));
   assert(node(sheet,'p.fb',new RegExp('承办自报 '+progress+'%；尚未验收')));
-  assert(node(sheet,'small',new RegExp('第 1 回所交 · 尚余'+days+'日')));
+  assert(find(sheet.opts.content,n=>n.tag==='small'&&n.textContent==='第 '+order.assignedTurn+' 回所交 · 尚余'+days+'日').length);
   assert(!node(sheet,'p',/核对书院书目/));sheet.close('ok');
   assert(!c.GM.wenduiTarget,'reading the signed order does not re-open the audience');
  }
  return {order,readOwnOrders};
+}
+async function fractionalFaceOrder(){
+ const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets;
+ const infra=fs.readFileSync(path.join(root,'tm-ai-infra.js'),'utf8');
+ const day=parse(infra,{ecmaVersion:'latest'}).body.find(d=>d.id?.name==='getCurrentGameDay');
+ assert(day);
+ vm.runInContext(infra.slice(day.start,day.end),c,{filename:'tm-ai-infra.js:original-day-reader'});
+ // This port supplies only the established kind of short meeting boundary;
+ // the real traditional prepare, commit, UI, task book and save paths run.
+ c.TM.NPC.Meetings={...c.TM.NPC.Meetings,pendingPlayerChoice:()=>null,nextPlayerBoundary:(from,to)=>from===0&&to===30?
+  {day:8.5,planId:'fixture:short-interval',reason:'meeting_event'}:null};
+ async function confirm(){
+  assert(openRehearsalTurn(game));await accept(s.at(-1));
+  assert.equal(s.at(-1).opts.title,'预演回报',w.errors.join('\n'));
+  assert.match(node(s.at(-1),'p').textContent,/已按原回执核对，并写入预演存档/,w.errors.join('\n'));
+  s.at(-1).close('ok');
+ }
+ await confirm();
+ assert.equal(c.TM.SimTime.now(g),8.5);assert.equal(g._tmTime.continuationEndDay,30);
+ assert.deepEqual(plain(g._tmTime.receipts['time:1']),{id:'time:1',fromTurn:1,toTurn:2,fromDay:0,toDay:8.5,days:8.5});
+ const {order,readOwnOrders}=await assignFromOpening(w);
+ assert.deepEqual([order.assignedTurn,order.assignedDay,order.dueDay],[2,8.5,98.5]);
+ readOwnOrders(0,90);
+ await confirm();
+ assert.equal(c.TM.SimTime.now(g),30);assert.deepEqual(advances,[2,3]);
+ assert.deepEqual(plain(g._tmTime.receipts['time:2']),{id:'time:2',fromTurn:2,toTurn:3,fromDay:8.5,toDay:30,days:21.5});
+ assert.equal(g._tmTime.continuationEndDay,undefined);
+ for(const key of ['slot_0','autosave']){
+  const x=(await db.api.load(key)).gameState.GM;
+  assert.equal(c.TM.SimTime.dayAtTurn(x,2),8.5);assert.equal(c.TM.SimTime.now(x),30);
+  const seen=c.TM.ImperialOrders.all(x).find(r=>r.c.id===order.id)?.c;
+  assert.deepEqual([seen.assignedTurn,seen.assignedDay,seen.dueDay,seen.progress],[2,8.5,98.5,0]);
+  assert(!seen.playerAcceptance&&!seen.lastReportId);
+ }
+ const asks=w.asks(),box=w.openSaves({game,inGame:true,onLoaded:noop});
+ const target=await until(()=>node(box,'button.q-yapai',/^启封$/),'signed order archive from the split calendar');
+ const opening=target.props.onclick();await accept(s.at(-1));await opening;
+ assert.equal(box.reason,'ok');assert.notEqual(c.GM,g);assert.equal(c.TM.SimTime.now(c.GM),30);
+ assert.equal(game.refereeTrial.request().ready,false);readOwnOrders(0,68.5);
+ const ledger=c.GM._tmTime.receipts,real=ledger['time:1'];
+ delete ledger['time:1'];
+ assert.deepEqual(plain(c.TM.Referee.OrderProgress.ownOpenArchive(c.GM)),[]);
+ ledger['time:1']={...real,toDay:9};
+ assert.deepEqual(plain(c.TM.Referee.OrderProgress.ownOpenArchive(c.GM)),[]);
+ ledger['time:1']=real;ledger.duplicate={...real};
+ assert.deepEqual(plain(c.TM.Referee.OrderProgress.ownOpenArchive(c.GM)),[]);
+ delete ledger.duplicate;
+ c.GM.qijuHistory.find(v=>v.taskId===order.id)._refereeFaceOrder+=' ';
+ assert.deepEqual(plain(c.TM.Referee.OrderProgress.ownOpenArchive(c.GM)),[]);
+ assert.equal(w.asks(),asks);assert.equal(w.online(),0);
+ console.log('PASS a real face order signed after a short traditional interval remains visible after the following close and load');
 }
 async function openingToNextPeriod(){
  const w=await startTianqi(),{c,world:g,game,openRehearsalTurn,views,db,advances}=w,s=views.sheets;
@@ -1013,6 +1066,6 @@ async function openingMailAcrossDays(abortArrival=false){
  assert.equal(w.asks(),calls);assert.equal(w.online(),0);
  console.log('PASS original letter UI and registered mail step: exact group draft separation, return without external transport, both saved slots and actual opened letters');
 }
-(async()=>{await resumeWelcome();await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
+(async()=>{await fractionalFaceOrder();if(process.argv.includes('--fractional-order-only'))return;await resumeWelcome();await openingToNextPeriod();await openingMailAcrossDays();await openingMailAcrossDays(true);await combined();await combined(true);await unresolvedPublication();await unresolvedPublication(true);
  console.log('PASS original NewUI confirmations, verified receipts and two slots; saved orders survive two real loads; a false completion leaves only its decree pending; genuine pre-save inconsistency restores the original state');
 })().catch(e=>{console.error(e);process.exitCode=1;});

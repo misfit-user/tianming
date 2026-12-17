@@ -249,6 +249,10 @@
     const storyRows = summary.rows.filter(row=>ordered.get(row.receipt)===row.actionId);
     if(storyRows.length!==ordered.size)
       throw message('REFEREE_STORY_UNVERIFIED','史官编次未能重新对照逐条执行回执');
+    // Preserve the existing once-per-round mechanical settlement without the
+    // legacy SC1 payload (including class changes and missing alert responses).
+    // Still inside the original transaction and before advancing its date.
+    TM.ClassEngine?.finalizeTurn?.(ref.g,null,{turn:ref.turn,source:'endturn-referee'});
     if(summary.unresolved.length)
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;

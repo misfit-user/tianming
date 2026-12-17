@@ -544,6 +544,62 @@ async function nonSovereign(){
  }finally{if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
  console.log('PASS no-clock official clerk gets one personal annal per actual traditional round in both slots');
 }
+async function classSettlement(){
+ async function start(){
+  const w=await enter({partial:'class'}),{c,game}=w;
+  c.load('tm-class-engine.js');
+  game.engineConstants={...game.engineConstants,recentPolicyDecay:0.25};
+  game.population={national:{mouths:100},byClass:{craft:{mouths:40}}};
+  game.classes=[{id:'fixture-crafts',name:'试卷工匠',satisfaction:40,influence:30,unrestLevels:{revolt:32},
+    revoltState:{phase:'brewing',turns:10,lastTurn:0,note:'局势趋紧'},
+    populationView:{schema:'tm-class-population-view/1',source:'classBuckets',weights:{craft:1}}}];
+  game.partyState={'试卷政派':{recentPolicyWin:8,recentPolicyLose:4}};
+  return w;
+ }
+ const w=await start(),{B,c,game,db}=w;
+ const run=()=>B.run(B.request().ticket), day=c.TM.SimTime.now(game);
+ const checks=(g,round)=>{
+  assert.equal(g.turn,round+1);
+  assert.equal(c.TM.SimTime.now(g),day+30*round,'advance one original interval each time');
+  const cls=g.classes[0], party=g.partyState['试卷政派'];
+  const phase=round===1?'brewing':'uprising';
+  assert.equal(cls.revoltState.turns,10+round,'one tick of the original social clock per round');
+  assert.equal(cls.revoltState.phase,phase);
+  assert.equal(cls.revoltState.lastTurn,round);
+  assert.equal(cls._populationMouths,40,'original class ledger reads the existing headcount');
+  assert.equal(g.population.byClass.craft.mouths,40,'observation does not write new population');
+  assert.equal(party.recentPolicyWin,round===1?6:4.5,'once-only configured decay, without model payload');
+  assert.equal(party.recentPolicyLose,round===1?3:2.25);
+  assert.equal(party.lastPolicyDecayTurn,round);
+  const alerts=g.minxin.alerts.filter(a=>a.id==='class:试卷工匠');
+  assert.equal(alerts.length,1);
+  assert.equal(alerts[0].turn,round);assert.equal(alerts[0].phase,phase);
+  assert.equal(g.minxin.alertResponseLog,undefined,'engine settlement does not invent a response or mark any alert missed');
+  assert.doesNotMatch(JSON.stringify(g.shijiHistory.at(-1)),/试卷工匠|试卷政派|起事阶段/);
+ };
+ for(const round of [1,2]){
+  assert.equal((await run()).state,'committed',w.errors.join('\n'));
+  checks(game,round);
+  for(const slot of ['autosave','slot_0'])checks((await db.api.load(slot)).gameState.GM,round);
+ }
+ const abort=await start(),ledger=abort.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+ ledger.options.holdWrites=true;
+ const pending=()=>ledger.transactions.find(x=>x.mode==='readwrite'&&!x.aborted&&!x.finished);
+ const trying=abort.B.run(abort.B.request().ticket);
+ await tick();assert(pending(),'original pre-turn storage write');
+ pending().complete();await tick();
+ assert(pending(),'original final slots transaction');
+ assert.equal(abort.game.classes[0].revoltState.turns,11,'live engine settled before the save');
+ pending().abort();await tick();
+ assert.equal((await trying).state,'rolled-back',abort.errors.join('\n'));
+ assert.equal(abort.game.turn,1);
+ assert.equal(abort.game.classes[0].revoltState.turns,10,'failed original commit rolls back the social clock');
+ assert.equal(abort.game.partyState['试卷政派'].recentPolicyWin,8);
+ assert.equal(await abort.db.api.load('autosave'),null);
+ assert.equal(await abort.db.api.load('slot_0'),null);
+ assert.equal(w.online(),0);assert.equal(abort.online(),0);
+ console.log('PASS original social clock and party score decay settle once per committed referee round, including both save slots');
+}
 async function softEndings(){
  for(const settle of ['now','late'])for(const view of ['same','borrowed','returned']){
   const w=await enter(),{B,c,db,game}=w,notices=[],after=[];
@@ -632,4 +688,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};

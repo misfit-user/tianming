@@ -33,7 +33,7 @@ function originalFeedback(c,bus){
  const install=vm.runInContext('(function(bus){'+source+'\ninstallFeedback();})',c,{filename:'ui/adapter/kernel.js'});
  install(bus);
 }
-async function enter({worldBooks=pages(),shelf=id,sovereign=true}={}){
+async function enter({worldBooks=pages(),shelf=id,sovereign=true,accounting=false}={}){
  const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
  await db.api.open();
  Object.assign(g,{sid,_campaignId:'old-menu-shell',_timelineId:'old-menu-timeline',running:false,busy:false,
@@ -73,9 +73,11 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true}={}){
  c.TM.Endturn.AgentMode={run:async()=>{throw Error('legacy agent')}};
  let replyHook=null;
  const B=R.Rehearsal;
- assert.equal((await B.stage(sid,()=>{
+ const source='fixture:own-execution';
+ assert.equal((await B.stage(sid,({turn})=>{
    factories++;
-   const workload=scripted(c,{own:false});
+   const execute=accounting&&turn===2;
+   const workload=scripted(c,{own:!!execute&&sovereign,...(execute?{source,tool:'transferPublic'}:{})});
    return async(conv,opts)=>{
      fixtureRequests++;
      if(replyHook)await replyHook(conv,opts,fixtureRequests);
@@ -86,6 +88,16 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true}={}){
  assert(grant&&B.expect(grant));c._tmStartRequestEpoch=1; const game={...g,running:true,_isFreshNewGame:true,_campaignId:'tmc-isolated-test',_timelineId:'tml_isolated_branch'};
  c.GM=game;B.constructed(sid,1,game);
  assert(await B.bind(grant));
+ if(accounting){
+  const reply=c.callAI;c.callAI=async()=>JSON.stringify({actions:[cash]});
+  // Change only the fixture's planning-port availability for the original registration.
+  const method=c.TM.FactionNpcSettings.isAiPrecisionEnabled;
+  c.TM.FactionNpcSettings.isAiPrecisionEnabled=()=>true;
+  try{
+   const q=await R.Pending.planForTrial('甲国',{actorId:'a',actingPositionId:'pa',sourceId:source,maxAttempts:1});
+   assert.equal(q.reviewReady,true,JSON.stringify(q));
+  }finally{c.TM.FactionNpcSettings.isAiPrecisionEnabled=method;c.callAI=reply;}
+ }
  return {c,game,B,R,db,errors,notices,feedback,worldBooks,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
 }
 
@@ -340,7 +352,7 @@ async function committedLateRecord(){
  ledger.options.abortThrows=true;
  const pending=()=>ledger.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
  const offer=B.request();
- const run=B.run(offer.ticket,{onCommitted:(turn,locate)=>receipts.push([turn,locate])});
+ const run=B.run(offer.ticket,{onCommitted:(turn,locate,count)=>receipts.push([turn,locate,count])});
  await tick();pending().complete();await tick();
  const tx=pending();assert(tx);
  if(stage==='stop-after-write')assert.equal(B.stop(offer.ticket),true);
@@ -359,14 +371,47 @@ async function committedLateRecord(){
  const locate=receipts[0]?.[1];
  if(locate){
   assert.equal(receipts[0][0],2);assert.equal(game.shijiHistory[locate()].turn,1);
+  assert.equal(receipts[0][2](),0,'late recovery proves a genuine zero count');
  }
  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
  assert.equal(w.asks(),asks);
  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
  assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.some(s=>s.turn===1&&s.refereeHistory===w.R.PublicHistory.copyTag)));
- B.retire();if(locate)assert.equal(locate(),null);
+ B.retire();if(locate){assert.equal(locate(),null);assert.equal(receipts[0][2](),null);}
  await c.TM.Endturn.SaveReconcile.check();assert.equal(receipts.length,stage==='retired'?0:1);
  }
+}
+async function accountingFeedback(){
+ for(const sovereign of [true,false]){
+  const w=await enter({sovereign,accounting:true}),{B,c,db,game}=w,notes=[];
+  const collect={onCommitted:(turn,_locate,count)=>notes.push({turn,count})};
+  assert.equal((await B.run(B.request().ticket,collect)).state,'committed',w.errors.join('\n'));
+  assert.equal(notes[0].count(),0,'not yet due does not count');
+  const r=await B.run(B.request().ticket,collect);
+  assert.equal(r.state,'committed',w.errors.join('\n'));
+  assert.deepEqual(balances(c),[40,130,80]);
+  assert.equal(notes[1].count(),sovereign?1:0,'count is the narrator’s view, not the global receipts count');
+  assert.equal(notes[0].count(),null,'one-turn-old locator cannot report the next period');
+  assert.equal(game._publicTreasuryTransfers.length,1);
+  const receipt=game._npcActionState.receipts[JSON.stringify(['fixture:own-execution:0','execute'])];
+  assert(receipt);
+  if(sovereign){
+   const review=game._npcActionState.politicalPending.find(p=>p.status==='completed').result.review;
+   const before=review.receipt;review.receipt='not-this-one';
+   assert.equal(notes[1].count(),null,'a mismatched live receipt is not a true zero');
+   review.receipt=before;assert.equal(notes[1].count(),1);
+  }
+  for(const key of ['autosave','slot_0']){
+   const saved=(await db.api.load(key)).gameState.GM;
+   assert.equal(saved.turn,3);
+   assert.equal(saved._publicTreasuryTransfers.length,1);
+   assert(!Object.hasOwn(saved,'visibleReceiptCount'));
+   if(sovereign)assert.doesNotMatch(JSON.stringify(w.R.PublicHistory.publicTurn(saved.shijiHistory.at(-1))),/实存|fixture:own-execution/);
+  }
+  assert.equal(w.online(),0);
+  B.retire();assert.equal(notes[1].count(),null);
+ }
+ console.log('PASS real turn and dual slots distinguish original visible receipts, true zero, and retired or unproved presentation');
 }
 async function nonSovereign(){
  const w=await enter({sovereign:false}),{B,c,game,db}=w,noticed=[];
@@ -461,9 +506,11 @@ async function draftAndCustody(){
 async function previewFailureNotStop(){
  const w=await enter(),{B,game}=w;
  w.hook((_conv,opts)=>{if(opts.id==='referee-chronicle')throw Error('fixture ordinary fixed narration failure');});
- const outcome=await B.run(B.request().ticket);
+ let reported=false;
+ const outcome=await B.run(B.request().ticket,{onCommitted:()=>{reported=true;}});
  assert.equal(outcome.state,'rolled-back',w.errors.join('\n'));
+ assert.equal(reported,false,'no receipt caption for failed narration');
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,accountingFeedback,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};

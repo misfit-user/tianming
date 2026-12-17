@@ -91,10 +91,13 @@
     if (!s || !lease(s) || txn !== s.txn || !global._tmEndTurnTransactionCurrent(txn) ||
         !settling && s.g.turn !== s.turn || txn.saveWriteUnconfirmed || txn.canonicalSaveReceipt)
       throw message('AI_STALE_WORLD', '裁判凭据不再属于当前世界、身份或回合');
-    const live=R.Pending.playerSeat(s.g);
-    if (!live || live.a.id!==s.actor || live.f.id!==s.faction || live.ruler!==s.ruler)
+    if (!sameSeat(s))
       throw message('AI_STALE_WORLD','裁判办案或成史时的视角身份已改变');
     return s;
+  }
+  function sameSeat(s){
+    const live=R.Pending.playerSeat(s.g);
+    return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
   }
   function readiness(g,p,offline,signal){
     const existing = global.endTurn;
@@ -134,7 +137,8 @@
       actor:live.a.id, faction:live.f.id, ruler:live.ruler, turn:g.turn }, token = {};
     offers.set(token, s);
     try {
-      await global._endTurnInternal({refereeTrial:token,onCommitted:offline?.committed});
+      await global._endTurnInternal({refereeTrial:token,
+        onCommitted:offline&&(()=>offline.committed?.(()=>confirmedReceiptCount(s)))});
     } finally { offers.delete(token); }
     const txn = s.txn;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn};
@@ -241,10 +245,11 @@
     ctx.results.aiResult = Object.freeze(out);
     ctx.meta.aiModeContract = proof;
     ctx.input._aiInferRan = true;
-    tag.phase = 'verified';
-    tag.result = ctx.results.aiResult;
-    tag.rows = summary.rows;
-    tag.publicRefs = [];
+    const ordered = new Map(selected.ordered.map(row=>[row.id,row.actionId]));
+    const storyRows = summary.rows.filter(row=>ordered.get(row.receipt)===row.actionId);
+    if(storyRows.length!==ordered.size)
+      throw message('REFEREE_STORY_UNVERIFIED','史官编次未能重新对照逐条执行回执');
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
   }
@@ -263,19 +268,29 @@
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
-    for(const x of a.rows) {
-      const state=ref.g._npcActionState, p=state&&Array.isArray(state.politicalPending)&&
-        state.politicalPending.filter(row=>row&&row.sourceId===x.source);
-      const rs=state&&state.receipts&&state.receipts[JSON.stringify([x.actionId,'execute'])];
-      const origin=state?.politicalSources?.[x.actionId],signature=TM.PoliticalActions.signature;
-      if(!p||p.length!==1||p[0].status!=='completed'||p[0]._reviewProof!==x.proof||
-         signature(p[0])!==x.packet||!origin||signature(origin)!==x.origin||
-         !p[0].result||p[0].result.review?.matter!==x.matter||p[0].result.review?.receipt!==x.receipt||
-         !rs||TM.PoliticalActions.signature(rs.result)!==x.fact||
-         TM.PoliticalActions.signature(p[0].result.results)!==TM.PoliticalActions.signature([rs.result])||
-         state.politicalSources?.[x.actionId]?.actionId!==x.actionId)
-        throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
-    }
+    if(!a.rows.every(x=>receiptMatches(ref.g,x)))
+      throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
+    ref.verifiedStoryRows=a.storyRows;
+  }
+  function receiptMatches(g,x) {
+    const state=g._npcActionState, p=state&&Array.isArray(state.politicalPending)&&
+      state.politicalPending.filter(row=>row&&row.sourceId===x.source);
+    const rs=state?.receipts?.[JSON.stringify([x.actionId,'execute'])];
+    const origin=state?.politicalSources?.[x.actionId],signature=TM.PoliticalActions.signature;
+    return !!p&&p.length===1&&p[0].status==='completed'&&p[0]._reviewProof===x.proof&&
+      signature(p[0])===x.packet&&!!origin&&signature(origin)===x.origin&&
+      p[0].result?.review?.matter===x.matter&&p[0].result?.review?.receipt===x.receipt&&
+      !!rs&&signature(rs.result)===x.fact&&signature(p[0].result.results)===signature([rs.result])&&
+      origin.actionId===x.actionId;
+  }
+
+  // Advisory only. An uncertain save, changed view, or unprovable match
+  // yields no number; 0 means the verified narrator was given no visible rows.
+  function confirmedReceiptCount(s){
+    const txn=s.txn, rows=s.verifiedStoryRows, disk=txn?.canonicalSaveReceipt;
+    if(!rows||!txn?.committed||txn.rolledBack||txn.saveWriteUnconfirmed||!lease(s)||s.g.turn!==s.turn+1||
+       disk?.state!=='committed'||disk.transactionId!==txn.transactionId||!sameSeat(s))return null;
+    return rows.every(x=>receiptMatches(s.g,x))?rows.length:null;
   }
 
   function startOffline(signal,port){

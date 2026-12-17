@@ -145,19 +145,28 @@ async function transportAndSettings(){
   const next=sheets.at(-1),settling=next.opts.actions[0].onclick({close:next.close});
   resolve({ok:false,state:'unconfirmed',sameView:true});await settling;
   const result=sheets.at(-1);
-  const reportNote=x=>find(x.opts.content,n=>n.tag==='p')[0];
+  const reportNote=x=>find(x.opts.content,n=>n.tag==='p'&&!n.props.role)[0];
+  const evidence=x=>find(x.opts.content,n=>n.tag==='p.referee-receipt-count')[0]?.textContent||'';
   assert.equal(result.opts.title,'预演回报');
   assert.match(reportNote(result).textContent,/不得再办同一回合/);
   const noReplay=advances,sheetCount=sheets.length;
   onPhase('settling');assert.match(reportNote(result).textContent,/不得再办同一回合/);
-  onDisk(2);
+  assert.equal(evidence(result),'','unknown save is not zero receipts');
+  onDisk(2,undefined,()=>1);
   assert.match(reportNote(result).textContent,/双槽存档已核对确认.*无需重办/);
+  assert.match(evidence(result),/本位.*1 条.*原执行回执/);
   assert.equal(advances,noReplay);assert.equal(sheets.length,sheetCount);
   result.close('dismiss');
   open(game);
   const race=sheets.at(-1),starting=race.opts.actions[0].onclick({close:race.close});
-  onDisk(3);resolve({ok:false,state:'unconfirmed',sameView:true});await starting;
+  onDisk(3,undefined,()=>0);resolve({ok:false,state:'unconfirmed',sameView:true});await starting;
   assert.match(reportNote(sheets.at(-1)).textContent,/已核对确认/,'terminal notice before the result callback never shows pending');
+  assert.match(evidence(sheets.at(-1)),/没有本位可见的已核执行回执.*不等于本期无事/);
+  sheets.at(-1).close('dismiss');
+  open(game);
+  const noProof=sheets.at(-1),waitingProof=noProof.opts.actions[0].onclick({close:noProof.close});
+  onDisk(3,undefined,()=>null);resolve({ok:true,state:'committed',sameView:true});await waitingProof;
+  assert.equal(evidence(sheets.at(-1)),'','a true commit with no count proof does not claim 0');
   sheets.at(-1).close('dismiss');
   open(game);
   const wait=sheets.at(-1),waiting=wait.opts.actions[0].onclick({close:wait.close});
@@ -165,7 +174,8 @@ async function transportAndSettings(){
   const stale=sheets.at(-1),staleNote=reportNote(stale);
   emit('view:changed');
   assert.equal(stale.why,'changed');
-  onDisk(4);onRestore('prepared-only');
+  onDisk(4,undefined,()=>1);onRestore('prepared-only');
+  assert.equal(evidence(stale),'','retired sheet cannot display an old count');
   assert.equal(staleNote.textContent,'','a receipt closed or crossing viewpoint cannot be revived');
   for(const [kind,early,label] of [
     ['prepared-only',false,/本回合尚未推演/],['aborted',false,/本回合没有提交/],['aborted',true,/本回合没有提交/]

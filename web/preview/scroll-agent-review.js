@@ -380,6 +380,19 @@
     return {before,after,partial};
   }
   // R10 审改台只是当前国师回执的一个视口；选择、关联、权限、应用和放弃仍委托给原生 UI。
+  function structuralOperation(diff) {
+    if(!diff)return '';
+    const shape=v=>Array.isArray(v)?'列表（'+v.length+' 项）':v&&typeof v==='object'?
+      '结构（'+Object.keys(v).length+' 个直接字段）':'';
+    const before=shape(diff.before),after=shape(diff.after);
+    if(diff.type==='removed'&&before)return '删除整个'+before;
+    if(diff.type==='added'&&after)return '新增整个'+after;
+    if(diff.type==='changed'&&before&&after)return '整个'+before+'替换为'+after;
+    if(diff.type==='changed'&&before)return '整个'+before+'替换为'+(diff.after===null?'空值':'单值');
+    if(diff.type==='changed'&&after)return (diff.before===null?'空值':'单值')+'替换为整个'+after;
+    return '';
+  }
+
   function tray({root,sheet,panel:getPanel,state,belongs,blocked,reveal,repair:restore}) {
     let surface,entry,active,shown,parts=[],selected='',raw=false,lastKey='',updateQueued=false,target=sheet,goalMemo;
     // 尺寸切换移动现有审改台，原生拟稿、按钮、选择以及各自滚动位置不重建。
@@ -494,7 +507,8 @@
             if(ds.some(d=>!d))continue;
             seen.add(key);
             const caption=reviewCaption(ui,ds);
-            result.push({key,bucket,bucketKey,warning,ds,...caption});
+            const whole=ds.map(structuralOperation).filter(Boolean);
+            result.push({key,bucket,bucketKey,warning,ds,whole,...caption});
           }
         }
       }
@@ -695,8 +709,9 @@
       const list=make('ul','');
       for(const d of piece.ds){const li=make('li','');li.append(make('code','',String(d.path)));list.append(li);}
       tech.append(list);
+      const whole=piece.whole.map(text=>make('p','r10ReviewWarn','采纳后：'+text+'。'));
       values.replaceChildren(title,...(piece.warning?[make('p','r10ReviewWarn',piece.warning)]:[]),
-        pair,...hints.map(hint=>make('p','r12ReviewDiffNotice',hint)),tech);
+        ...whole,pair,...hints.map(hint=>make('p','r12ReviewDiffNotice',hint)),tech);
       for(const button of surface.querySelectorAll('.r10ReviewInspect')){
         if(button.dataset.r10Key===selected)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
       }
@@ -769,6 +784,11 @@
           };
           const inspect=make('button','r10ReviewInspect',piece.label);
           inspect.type='button';inspect.dataset.r10Key=piece.key;inspect.dataset.r10Focus='item:'+piece.key;
+          if(piece.whole.length){
+            const effect=piece.whole.join('；');
+            inspect.title=effect;
+            inspect.setAttribute('aria-label',piece.label+'：'+effect);
+          }
           inspect.onclick=()=>{selected=piece.key;raw=false;details();surface.querySelector('.r15ReviewCanvas').scrollTop=0;};
           row.append(check,inspect);body.append(row);
         }
@@ -811,5 +831,5 @@
     }
     return {sync,close,place,isOpen:()=>!!active,owns:event=>!!active&&event.composedPath?.().includes(surface)};
   }
-  global.TM.ScrollAgentReview={validate,check,annotate,contents,release,tray,compareText};
+  global.TM.ScrollAgentReview={validate,check,annotate,contents,release,tray,compareText,structuralOperation};
 })(window);

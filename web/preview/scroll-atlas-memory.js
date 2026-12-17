@@ -67,12 +67,20 @@
     for(const r of mirror.regions) {
       const ref=slots.get(r?.id);
       if(!ref||!r||ref===r)continue;
-      for(const k of ['points','polygon','coords'])take(ref[k],r,k);
+      take(ref.points,r,'points');
       if(typeof ref.path==='string'&&ref.path===r.path)r.path=ref.path;
       if(ref.geometry?.type&&ref.geometry.type===r.geometry?.type)take(ref.geometry.coordinates,r.geometry,'coordinates');
       const ring=outer(ref.geometry);
       if(ring&&arr(ref.points)&&equal(ring,ref.points)){
         take(ring,ref,'points');take(ring,r,'points');
+      }
+      // Some official counties represent the same rail as all three legacy
+      // keys. Use the already certified points rail when the JSON values and
+      // representation match exactly. Flat arrays, {x,y} records, differing
+      // point orders and custom fields are deliberately not normalized.
+      for(const key of ['polygon','coords']){
+        take(ref.points,ref,key);
+        take(ref[key],r,key);
       }
     }
     if(!transfer)marks.add(sc);

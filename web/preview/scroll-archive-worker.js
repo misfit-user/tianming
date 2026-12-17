@@ -14,7 +14,7 @@ self.onmessage = ({data}) => {
     const source = self.TMOfficialScenarioBuiltins?.[id];
     if (!source || source.id !== id) throw Error();
     // 合并后再结构化传递；浏览器保留同一消息的共享引用，少搬两套坐标。
-    try {importScripts('scroll-atlas-memory.js?v=20261215-p24b');self.TM.ScrollAtlasMemory.compact(source,true);}catch(_){}
+    try {importScripts('scroll-atlas-memory.js?v=workshop-equal-rails');self.TM.ScrollAtlasMemory.compact(source,true);}catch(_){}
     self.postMessage({source});
   } catch (_) {
     self.postMessage({error:true});

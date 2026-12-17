@@ -40,7 +40,7 @@
     const largeOfficial = key === 'tang840' || key === 'shaosong';
     return new Promise((resolve,reject) => {
       let reader;
-      try { reader = new Worker('scroll-archive-worker.js?v=2'); }
+      try { reader = new Worker('scroll-archive-worker.js?v=3'); }
       catch (_) { resolve(null); return; }
       const timer = setTimeout(()=>stop(null),60000);
       function cancel() { stop(null,true); }

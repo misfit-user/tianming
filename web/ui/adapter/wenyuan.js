@@ -35,26 +35,53 @@ export const known = (n) => !!charByName(n);
 // 作者栏常是「利玛窦/徐光启」「冯梦龙/凌濛初」「解缙等」
 const splitNames = (s) => str(s).replace(/等$/, '').split(/[/、，,]/).map((x) => x.trim()).filter(Boolean);
 
-// 议事清册里已拟、未颁的文事动作（写法同内核 _workAction）
-function pendingOf(title) {
-  const t = bare(title);
-  if (!t) return new Set();
-  const out = new Set();
+// Reopen a draft only against the exact work/action that produced it. Older
+// untagged records can still be recognised when their full text identifies
+// one work; title-only echoes of several works remain unbound.
+function draftSource(x, kind) {
+  return { kind, id: str(x.id), author: str(x.author), title: str(x.title) };
+}
+function fallbackDraft(x, action) {
+  const t = `${x.author}${titled(x.title)}`;
+  return { appreciate: `赐阅 ${t}，表嘉赏之意`, inscribe: `御题 ${t}——亲笔题跋或作序，准其刊行`,
+    echo: `命朝中文臣追和${titled(x.title)}——再作一篇次韵酬答`, circulate: `将 ${t}缮写副本，传抄流布`,
+    ban: `查禁 ${t}——不宜流布`, unban: `解禁 ${t}——准其重新流布，刊本发还` }[action];
+}
+function cleanDraft(content, rawTitle) {
+  const raw = str(rawTitle);
+  return /《/.test(raw) ? content.split(`《${raw}》`).join(raw) : content;
+}
+function draftAction(content) {
+  if (/^赐阅 /.test(content)) return 'appreciate';
+  if (/^御题 /.test(content)) return 'inscribe';
+  if (/^命朝中文臣追和/.test(content)) return 'echo';
+  if (/^将 .*缮写副本，传抄流布$/.test(content)) return 'circulate';
+  if (/^查禁 /.test(content)) return 'ban';
+  if (/^解禁 /.test(content)) return 'unban';
+  return '';
+}
+function pendingWorks(list) {
+  const out = new Map();
   for (const s of G()._edictSuggestions || []) {
     if (!s || s.used || s.source !== '文事') continue;
-    const c = str(s.content);
-    if (!c.replace(/[《》]/g, '').includes(t)) continue;
-    if (/^赐阅 /.test(c)) out.add('appreciate');
-    else if (/^御题 /.test(c)) out.add('inscribe');
-    else if (/追和《/.test(c)) out.add('echo');
-    else if (/缮写副本/.test(c)) out.add('circulate');
-    else if (/^查禁 /.test(c)) out.add('ban');
-    else if (/^解禁 /.test(c)) out.add('unban');
+    const text = str(s.content), kind = draftAction(text), source = s.workDraft;
+    if (!kind || (source !== undefined && (!source || source.kind !== kind))) continue;
+    const matches = [];
+    list.forEach((work, idx) => {
+      if (!work || typeof work !== 'object') return;
+      const expected = draftSource(work, kind);
+      if (source && (source.id !== expected.id || source.author !== expected.author || source.title !== expected.title)) return;
+      const old = w._workActionProposal?.(work, kind), fallback = fallbackDraft(work, kind);
+      if ([old, fallback].some((proposal) => proposal && (text === proposal || text === cleanDraft(proposal, work.title)))) matches.push(idx);
+    });
+    if (matches.length !== 1) continue;
+    if (!out.has(matches[0])) out.set(matches[0], new Set());
+    out.get(matches[0]).add(kind);
   }
   return out;
 }
 
-function shape(x, idx) {
+function shape(x, idx, pending) {
   const preset = !!x._scenarioPreset || (!x.content && !x.genre && (x.type || x.desc));
   const g = str(x.genre);
   const genre = GENRES[g] || g || (preset ? str(x.type) : '');
@@ -78,14 +105,16 @@ function shape(x, idx) {
     dedicated: (Array.isArray(x.dedicatedTo) ? x.dedicatedTo : []).map(str).filter(Boolean), commissioned: str(x.commissionedBy), inspiredBy: str(x.inspiredBy),
     appreciated: (Array.isArray(x.appreciatedBy) ? x.appreciatedBy : []).map((v) => (typeof v === 'object' ? str(v && (v.name || v.by)) : str(v))).filter(Boolean),
     preserved: !!(x.isPreserved || x.preserved || x.status === '传世'), forbidden: !!x.isForbidden,
-    pending: pendingOf(x.title),
+    pending: pending || new Set(),
     needle: [x.author, x.title, x.content, x.preview, x.desc, x.trigger, x.location, x.theme, x.subtype, x.type].map(str).join('\n')
   };
 }
 
 // 全集：推演所作在前（新者先），典籍随后
 export function works() {
-  const list = (Array.isArray(G().culturalWorks) ? G().culturalWorks : []).map((x, i) => (x && typeof x === 'object' ? shape(x, i) : null)).filter(Boolean);
+  const raw = Array.isArray(G().culturalWorks) ? G().culturalWorks : [];
+  const pending = pendingWorks(raw);
+  const list = raw.map((x, i) => (x && typeof x === 'object' ? shape(x, i, pending.get(i)) : null)).filter(Boolean);
   for (const x of list) x.echoes = list.filter((y) => y.inspiredBy && (y.inspiredBy === x.id || bare(y.inspiredBy) === bare(x.title))).map((y) => y.id);
   return list;
 }
@@ -109,18 +138,19 @@ export function act(id, action) {
   const list = G().culturalWorks || [];
   const x = works().find((y) => y.id === id);
   if (!x || !list[x.idx]) throw new Error('作品已不在文苑');
+  if (x.pending.has(action)) return false;
   const before = (G()._edictSuggestions || []).length;
   if (typeof w._workAction === 'function') {
     w._workAction(x.idx, action);
   } else {
-    const t = `${x.author}${titled(x.title)}`;
-    const text = { appreciate: `赐阅 ${t}，表嘉赏之意`, inscribe: `御题 ${t}——亲笔题跋或作序，准其刊行`, echo: `命朝中文臣追和${titled(x.title)}——再作一篇次韵酬答`,
-      circulate: `将 ${t}缮写副本，传抄流布`, ban: `查禁 ${t}——不宜流布`, unban: `解禁 ${t}——准其重新流布，刊本发还` }[action];
-    suggest('文事', '御前', x.title, text);
+    suggest('文事', '御前', x.title, fallbackDraft(x, action));
   }
   // 典籍题名自带书名号（如「《几何原本》前六卷」），内核又套一层：还原成题名本来的样子
   const s = (G()._edictSuggestions || [])[before];
   const raw = str(list[x.idx].title);
-  if (s && typeof s.content === 'string' && /《/.test(raw)) s.content = s.content.split(`《${raw}》`).join(raw);
+  if (s && typeof s.content === 'string') {
+    s.content = cleanDraft(s.content, raw);
+    if (!s.workDraft) s.workDraft = draftSource(list[x.idx], action);
+  }
   return (G()._edictSuggestions || []).length > before;
 }

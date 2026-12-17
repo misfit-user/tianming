@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "9a86e585303814ea471c014f18427090adc40ba28fdfb65ad5ac21e109b8bd43",
-      "size": 419232
+      "sha256": "39f7b95a913e03b9f3203189c6475d0627edb820bc2120e82625d72f2fd11fe2",
+      "size": 419263
     },
     {
       "path": "styles.css",
@@ -5956,8 +5956,8 @@
     },
     {
       "path": "tm-player-core.js",
-      "sha256": "aeb1c48c590a982c07572aa0ea582bba3ff332453f6b1bf39036fe46cc053e5a",
-      "size": 170409
+      "sha256": "4a309f2b84b4959d9cadd7be27c64a79074dd02e624b30909039e66ef963ea50",
+      "size": 170719
     },
     {
       "path": "tm-player-possess.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "d353f66794fce65e73432eeb2c739da2da9db565b2d74be779de11a11d263f4b",
+      "sha256": "fb7dfc9fc203eb3f55b03b01659693b963e11bf3f2c7c526ac9f482d9454e674",
       "size": 180251
     },
     {
@@ -6806,8 +6806,8 @@
     },
     {
       "path": "ui/adapter/wenyuan.js",
-      "sha256": "3b399ce04d4d60f52ac52128d35c0f506a7364e73a7f1c06cad2ea03155d9f54",
-      "size": 8356
+      "sha256": "d93cb7e424eb77b489b1d0693d7551a81265e5bfc949d13869938ade57762abf",
+      "size": 9741
     },
     {
       "path": "ui/adapter/yingzao.js",

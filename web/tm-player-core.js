@@ -657,9 +657,7 @@ function _recordPlayerActionSignal(kind, text, meta) {
   } catch (_) {}
 }
 
-function _workAction(idx, action) {
-  var w = (GM.culturalWorks || [])[idx]; if (!w) return;
-  if (!GM._edictSuggestions) GM._edictSuggestions = [];
+function _workActionProposal(w, action) {
   var content = '';
   if (action === 'appreciate') content = '赐阅 ' + w.author + '《' + w.title + '》，表嘉赏之意';
   else if (action === 'inscribe') content = '御题 ' + w.author + '《' + w.title + '》——亲笔题跋或作序，准其刊行';
@@ -667,8 +665,17 @@ function _workAction(idx, action) {
   else if (action === 'circulate') content = '将 ' + w.author + '《' + w.title + '》缮写副本，传抄流布';
   else if (action === 'ban') content = '查禁 ' + w.author + '《' + w.title + '》——此作' + (w.politicalImplication ? '有' + w.politicalImplication + '之嫌，' : '') + '不宜流布';
   else if (action === 'unban') content = '解禁 ' + w.author + '《' + w.title + '》——准其重新流布，刊本发还';
+  return content;
+}
+
+function _workAction(idx, action) {
+  var w = (GM.culturalWorks || [])[idx]; if (!w) return;
+  if (!GM._edictSuggestions) GM._edictSuggestions = [];
+  var content = _workActionProposal(w, action);
   if (content) {
-    GM._edictSuggestions.push({ source: '\u6587\u4E8B', from: '御前', custodian: w.custodian || '', content: content, turn: GM.turn, used: false });
+    GM._edictSuggestions.push({ source: '\u6587\u4E8B', from: '御前', custodian: w.custodian || '', content: content, turn: GM.turn, used: false,
+      workDraft: { kind: action, id: String(w.id == null ? '' : w.id).trim(), author: String(w.author == null ? '' : w.author).trim(),
+        title: String(w.title == null ? '' : w.title).trim() } });
     _recordPlayerActionSignal('edict', content, { source: 'cultural-work-action', action: action, actor: (GM.playerInfo && GM.playerInfo.characterName) || '御前', topic: w.title || '' });
     toast('已录入诏令建议库');
     if (typeof _renderEdictSuggestions === 'function') _renderEdictSuggestions();

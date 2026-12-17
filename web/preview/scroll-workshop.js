@@ -790,7 +790,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=proof-list-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=transfer-receipt-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -3705,7 +3705,7 @@
       '输入框内保留系统撤销，Esc 取消本格或关闭弹窗。插画仅作艺术示意。自拟改文只在本机比对。' +
       (offline ? '' : '国师拟文须确认发送，采纳后才写入。') + '</p></details>');
   }
-  function replace(action, target='另一份案卷', verb='打开') {
+  function replace(action, target='另一份案卷', verb='打开', targetSource='') {
     if (agentDesk.busy()) return toast('国师正在处理委托、会话或附件，请先停止或等待完成。','warn');
     if (!hasDraft()) return action();
     const current=docketTitle(), contents=[...modal.childNodes], classes=modal.className, wasOpen=modal.open;
@@ -3720,9 +3720,16 @@
     const note=edits?'当前正文尚未确认入库。自动恢复点会随换卷更新，不能代替独立存卷。':
       '当前正文已入库；案侧还有未处理的内容。';
     replacement = {action,back};
-    dialog('离开当前案卷前','<div class="supportLead"><small class="supportKicker">当前 · '+E(current)+
-      '</small><h3>'+E(verb==='合卷'?'合上「'+current+'」？':verb+'「'+target+'」？')+'</h3><p>'+E(note)+'</p></div>'+
-      (sideDraft()?'<div class="supportBlock"><h3><i>注</i> 待处理的案侧内容</h3><p>未采纳的拟稿、未发送的要求和临时材料不会写入剧本，也不会带到下一卷。</p></div>':'')+
+    const currentKind=!state.currentProjectId && state.documentOrigin?.kind==='runtime'?'游戏传入副本':origin();
+    const marginSeal='<svg aria-hidden="true" focusable="false" viewBox="0 0 32 32" class="replaceSeal">'+
+      '<path d="M4 5h24v22H4zM7 8h18v16H7zM16 9v14m-6-10h4m4 0h4m-12 4h4m4 0h4m-12 3h3m6 0h3" fill="none" '+
+      'stroke="currentColor" stroke-width="1.1" stroke-linecap="square"/></svg>';
+    const sourceRow=(label,kind,name,marked=false)=>'<div class="replaceSourceRow"><dt>'+E(label)+'</dt><dd>'+
+      (kind?'<small>'+E(kind)+'</small>':'')+'<b>'+E(name)+'</b></dd>'+(marked?marginSeal:'')+'</div>';
+    const path=sourceRow('当前所编辑',currentKind,current)+
+      (verb==='合卷'?sourceRow('合卷后','','返回案卷库'):sourceRow(verb==='新建'?'将新建':verb==='导入'?'将导入':verb==='返回'?'将返回':'将打开',targetSource,target,!!targetSource));
+    dialog('离开当前案卷前','<dl class="replaceSources">'+path+'</dl><p class="replaceNote">'+E(note)+'</p>'+
+      (sideDraft()?'<aside class="replaceAside"><h3>案侧内容不会随卷提交</h3><p>未采纳的拟稿、未发送的要求和临时材料不会写入剧本，也不会带到下一卷。</p></aside>':'')+
       '<div class="actions">'+btn('close','取消 · 保持当前','','inkBtn')+
       btn('discard',edits?'不存正文，继续':verb+'，不带案侧内容','','inkBtn')+
       (edits?btn('saveNext','保存正文并继续','save','vermilion'):'')+'</div>','supportTransfer docketReplace');
@@ -4015,7 +4022,7 @@
         (copy.gameSettings ||= {}).startYear=entered;
       }
       app.openScrollDocument(copy,{kind:'new',label:name});
-    },name,'新建'),name,'新建');
+    },name,'新建'),name,'新建','独立新草稿');
   }
   let goalConsent=null;
   function goalDialog(){
@@ -5027,7 +5034,7 @@
         if (state.documentOrigin?.kind==='official' && state.documentOrigin.key===row.id &&
             !state.currentProjectId && !state.dirty && !sideDraft() && !saveProblem) return returnDocket();
         const label=row.title.replace('（官方）','');
-        return replace(()=>load(io=>app.loadOfficialScenario(row.id,io),label),label);
+        return replace(()=>load(io=>app.loadOfficialScenario(row.id,io),label),label,'打开','官方底稿');
       }
       case 'project':
       case 'reloadDocket': {
@@ -5035,12 +5042,12 @@
         if (!id) throw Error('案卷列表有变化，请重新打开案卷库。');
         if (cmd==='project' && id===state.currentProjectId) return returnDocket();
         const label=state.projectLibrary.find(x=>x.id===id)?.name || '本机存卷';
-        return replace(()=>load(io=>app.loadProjectSnapshot(id,{...io,scrollReceipt:true}),label),label);
+        return replace(()=>load(io=>app.loadProjectSnapshot(id,{...io,scrollReceipt:true}),label),label,'打开','本机存卷');
       }
       case 'closeDocket': return returnCover();
       case 'acceptImport': {
         const ticket=importTicket;
-        if(ticket) return replace(()=>load(ticket.open,ticket.title,'导入'),ticket.title,'导入');
+        if(ticket) return replace(()=>load(ticket.open,ticket.title,'导入'),ticket.title,'导入','独立导入草稿');
         break;
       }
       case 'home': return replace(() => {

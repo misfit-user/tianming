@@ -2557,3 +2557,51 @@
 #sheet[data-tm-layout=desktop] #modal.r18Check .r22FormatSection button.r22FormatRow :is(strong,svg) {
   flex-shrink:0;color:var(--ed-sign);
 }
+
+/* 换卷对签：同名也可按来源逐项核对，案侧与保存动作分开放置。 */
+#sheet #modal.docketReplace .replaceSources {margin:0}
+#sheet #modal.docketReplace .replaceSourceRow {
+  display:grid;grid-template-columns:minmax(76px,.25fr) minmax(0,1fr);gap:7px 13px;
+  align-items:baseline;border-bottom:1px solid #b8a48d84;padding:10px 0;
+}
+#sheet #modal.docketReplace .replaceSourceRow dt {
+  color:var(--ed-muted,#665345);font:650 13px/1.45 var(--ed-sans,var(--ui));
+}
+#sheet #modal.docketReplace .replaceSourceRow dd {
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 9px;margin:0;overflow-wrap:anywhere;
+}
+#sheet #modal.docketReplace .replaceSourceRow b {
+  color:var(--ed-ink,#362921);font:650 clamp(17px,1.8vw,23px)/1.45 var(--ed-serif,var(--song));
+}
+#sheet #modal.docketReplace .replaceSourceRow small {
+  color:#705a49;font:600 12px/1.4 var(--ed-sans,var(--ui));
+}
+#sheet #modal.docketReplace .replaceSourceRow:last-child small,#sheet #modal.docketReplace .replaceAside h3 {
+  color:#81392c;
+}
+#sheet #modal.docketReplace .replaceNote,#sheet #modal.docketReplace .replaceAside p {
+  margin:9px 0 0;color:#544334;font:400 14px/1.55 var(--ed-sans,var(--ui));
+}
+#sheet #modal.docketReplace .replaceAside {
+  border-inline-start:2px solid #a66954;margin:12px 0 4px;padding:3px 0 4px 10px;
+}
+#sheet #modal.docketReplace .replaceAside h3 {
+  margin:0;font:650 15px/1.4 var(--ed-sans,var(--ui));
+}
+#sheet #modal.docketReplace .replaceAside p {margin-top:3px}
+#sheet[data-tm-layout=desktop] #modal.docketReplace .actions button[data-act=close] {
+  background:none;border-color:transparent;box-shadow:none;text-align:start;
+}
+#sheet[data-tm-layout=desktop] #modal.docketReplace .actions button[data-act=discard] {
+  border-color:#a77563;color:#763829;
+}
+#sheet[data-tm-layout=desktop] #modal.docketReplace .actions button[data-act=close]:hover {
+  background:var(--ed-hover);
+}
+#sheet #modal.docketReplace .replaceSourceRow:has(.replaceSeal) {
+  grid-template-columns:minmax(76px,.25fr) minmax(0,1fr) 25px;
+}
+#sheet #modal.docketReplace .replaceSeal {
+  width:24px;height:24px;align-self:center;justify-self:end;
+  color:#924e3d;opacity:.71;pointer-events:none;
+}

@@ -769,7 +769,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-leaf-1';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-leaf-2';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1695,7 +1695,7 @@
       '<span>剧本文字</span>'+icon('right')+'<strong>'+E(label)+'</strong>'+
       '<span class="r10Tally">正文 <b data-count="0">'+E(window.TM.ScrollWriting.tally(raw))+'</b></span></div>'+
       '<div class="fieldsWrap r10Writer"><article class="r10Paper" aria-label="'+E(label)+'正文">'+
-      '<header class="r10PaperHead"><span class="leafMark" aria-hidden="true">篇'+folioMark+'</span><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
+      '<header class="r10PaperHead"><span class="leafMark" aria-hidden="true">第'+folioMark+'篇</span><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
       '<div class="r18WriteTools" role="group" aria-label="本篇操作">'+
         btn('editManuscript','编辑正文','brush','r18WriteFocus','aria-controls="entry-0"')+
         '<span id="r18WriteHint">点击正文即可修改<span class="leafShortcut"> · '+saveChord+' 保存</span></span>'+

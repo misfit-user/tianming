@@ -1694,7 +1694,11 @@
 }
 #sheet[data-tm-layout=desktop][data-status=changed] #bar .r10Titlebar .saveState,
 #sheet[data-tm-layout=desktop][data-status=error] #bar .r10Titlebar .saveState{color:#ffc39d}
+/* 旧样式会在窄桌面藏起入库回执，有修改时仍须能点开核对。 */
+#sheet[data-tm-layout=desktop] #bar .r10Titlebar .saveState:not([hidden]){display:flex;align-items:center}
 #sheet[data-tm-layout=desktop] #bar .r10Titlebar .saveState::before{border-color:currentColor}
+#sheet[data-tm-layout=desktop][data-status=saved] #bar .r10Titlebar .saveState::before{background:#e0b786}
+#sheet[data-tm-layout=desktop][data-status=changed] #bar .r10Titlebar .saveState::before{background:#e28a62}
 #sheet[data-tm-layout=desktop] #bar .r10Titlebar button:focus-visible {outline-color:#ffd291;outline-offset:1px}
 #sheet[data-tm-layout=desktop] #bar .r10CmdSet .cmd[data-act=save] {
   background:#8e392b;color:#fff6e8;padding-inline:13px;border-radius:3px;
@@ -1779,7 +1783,8 @@
 #sheet[data-tm-layout=desktop] #work .r24StartLine .r24StartGo:hover{background:#ead6ba}
 @media(max-width:1290px){
   #sheet[data-tm-layout=desktop] #bar .r10CmdSet{gap:3px}
-  #sheet[data-tm-layout=desktop] #work .leafShortcut{display:none}
+  #sheet[data-tm-layout=desktop] #work #r18WriteHint{flex:1 1 100px;min-width:0}
+  #sheet[data-tm-layout=desktop] #work .leafShortcut{display:inline-block;white-space:nowrap}
 }
 @media(forced-colors:active){
   #sheet[data-tm-layout=desktop] #work .r10PaperHead::before{display:none}

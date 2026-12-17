@@ -350,6 +350,16 @@ function parse(g,text,params){
    factionId:fac.id,factionName:fac.name,startDay:now(g),endDay:days==null?null:now(g)+days});
  }return {ok:plans.length>0,handled:true,plans:plans,reason:plans.length?'':'没有可执行的税务调整条款'};
 }
+  // Limited original tax system input. It never introduces a new tax or
+  // selects among two competing land-tax rows from different source books.
+  function singleLandTax(g){
+    if(TM.NativeFiscal?.enabled(g)||!Array.isArray(g.fiscalConfig?.taxList)||!root.FiscalEngine?.taxPolicyCatalog)return null;
+    var raw=g.fiscalConfig.taxList.filter(function(t){return t&&kind(t)==='land';});
+    var effective=root.FiscalEngine.taxPolicyCatalog(g).filter(function(t){return t&&kind(t)==='land';});
+    return raw.length===1&&effective.length===1&&typeof raw[0].id==='string'&&raw[0].id===effective[0].id&&
+      /^[-a-zA-Z0-9_.:]{1,100}$/.test(raw[0].id)&&raw[0].enabled!==false&&effective[0].enabled!==false&&
+      typeof effective[0].rate==='number'&&effective[0].rate>0?effective[0]:null;
+  }
 function apply(g,text,params,ctx){
  var plan=parse(g,text,params);if(!plan.handled||!plan.ok)return plan;
  var engine=root.FiscalEngine;if(!engine||!engine.taxPolicyCatalog)return Object.assign(fail('tax-engine-unavailable','财政计算入口未就绪'),{handled:true});
@@ -375,7 +385,7 @@ function apply(g,text,params,ctx){
  var inserted=binding.filter(b=>!b.existing).map(b=>Object.assign({},b.plan,{id:'tax-policy-'+(++seq),sourceId:b.sourceId,issuedTurn:Number(g.turn)||0,status:'active',evidenceType:'tax_policy_registered'}));
  var before=policies(g);cfg.taxPolicies=before.concat(inserted);cfg.taxPolicySequence=seq;
  g._continuityRevision=(Number(g._continuityRevision)||0)+1;
- if(root.addEB)root.addEB('税令','税务规则已登记：'+inserted.map(p=>p.text).join('；'));
+ if(root.addEB&&!(ctx?.refereeContext&&TM.Referee?.Turn?.isTrial(ctx.refereeContext)))root.addEB('税令','税务规则已登记：'+inserted.map(p=>p.text).join('；'));
  return {ok:true,applied:true,handled:true,receiptIds:inserted.map(p=>p.id),policies:inserted};
 }
 function coversTask(g,text){
@@ -399,6 +409,6 @@ function describe(g,query){
  return list.slice(-12).map(p=>'['+p.id+'] '+p.text+'；'+(active(g,p)?'现行有效':'已到期或未生效')+'；生效日'+p.startDay+(p.endDay==null?'，长期有效':'，截至第'+p.endDay+'日')+'；范围：'+p.regionNames.slice(0,8).join('、')).join('\n');
 }
 function staticFactor(g,n,ctx){return effectiveTax(g,n,{id:'__static_all_tax',name:'合并税收',rate:1},ctx).rate;}
-TM.TaxPolicy={coversTask:coversTask,parse:parse,actionMood:actionMood,apply:apply,effectiveTax:effectiveTax,receipts:receipts,describe:describe,
+TM.TaxPolicy={singleLandTax:singleLandTax,coversTask:coversTask,parse:parse,actionMood:actionMood,apply:apply,effectiveTax:effectiveTax,receipts:receipts,describe:describe,
  active:active,now:now,turnDays:turnDays,number:number,player:player,catalog:catalog,staticFactor:staticFactor};
 })(typeof window!=='undefined'?window:globalThis);

@@ -461,6 +461,12 @@ function _applyPolishedEdict(mode) {
       if(worksOrigin)rec._refereeCivicBuildOrigin=worksOrigin;
     } catch (_) { /* 原营造照常颁行；只是不带裁判缓议凭据。 */ }
   }
+  if (status === 'promulgated' && /免田赋[一二两三123]个月。$/.test(text)) {
+    try {
+      var landOrigin=window.TM?.Referee?.Civic?.landRemission?.origin?.(GM,rec);
+      if(landOrigin)rec._landRemissionOrigin=landOrigin;
+    } catch (_) { /* 不因无这条狭口的原据拦原颁行。 */ }
+  }
   GM.edicts.push(rec);
 
   // 诏书入起居注（"诏令"分类·即时可见）

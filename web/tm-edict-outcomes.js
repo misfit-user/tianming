@@ -164,6 +164,22 @@
         scope:'next-exam-quota',before:p.before,after:p.after}]});
     return t.outcomes[0];
   }
+  function recordLocalRemission(G,t,p,ctx) {
+    var R=TM.Referee,live=R?.Turn?.current(ctx),o=p&&list(G.fiscalConfig?.taxPolicies).filter(x=>x?.sourceId==='edict:'+p.id),
+      q=list(G.qijuHistory).filter(x=>x?._edictRef===t?.id),e=list(G.edicts).filter(x=>x?.id===t?.id);
+    if(!live?.ruler||live.g!==G||!p||p.turn!==G.turn||live.actor!==p.actor||live.faction!==p.side||
+        !isRefereeDocketOriginal(t)||t.status!=='pending'||t.id!==p.id||t.turn!==G.turn||t.progressPercent!==0||
+        list(t.outcomes).length||list(G._edictTracker).filter(x=>x?.id===t.id).length!==1||!G._edictTracker.includes(t)||
+        o?.length!==1||JSON.stringify(o[0])!==p.taxReceipt||e.length!==1||JSON.stringify(e[0])!==p.original||
+        e[0].text!==t.content||q.length!==1||JSON.stringify(q[0])!==p.ink)return null;
+    var fact=R.Civic.landRemission.fact(p);
+    t.status='completed';t.progressPercent=100;t.feedback=fact;
+    record(G,t,{turn:p.turn,edictId:p.id,category:'诏书',status:'completed',reportedStatus:'completed',assignee:'',
+      content:t.content,feedback:fact,progressPercent:100,coverage:'reported',source:'local-land-remission',issuer:p.actor,side:p.side,
+      effects:[{ref:o[0].id,status:'applied',label:'本州田赋免征登记',region:p.region,taxId:p.taxId,before:p.rate,after:0,
+        startDay:p.start,endDay:p.end}]});
+    return t.outcomes[0];
+  }
   function record(G,t,entry) {
     if(!Array.isArray(t.outcomes))t.outcomes=[];
     var i=t.outcomes.findIndex(function(r){return r.turn===entry.turn;});
@@ -331,5 +347,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,collectRefereePending:collectRefereePending,isRefereeDocketOriginal:isRefereeDocketOriginal,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={recordLocalRemission:recordLocalRemission,recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,collectRefereePending:collectRefereePending,isRefereeDocketOriginal:isRefereeDocketOriginal,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
 })(typeof window!=='undefined'?window:globalThis);

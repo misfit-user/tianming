@@ -320,6 +320,110 @@
     });
   };
 
+  // 原有田赋的单州定期免征。每笔只登记征算规则，不扣退银、不改税目本金。
+  R.Civic.landRemission={};
+  function remissionOrigin(g,e){
+    var P=global.P,A=TM.TaxPolicy,s=R.Pending?.playerSeat(g);
+    var m=/^([\u3400-\u9fff]{2,20})免田赋([一二两三123])个月。$/.exec(e?.text||'');
+    if(!m||e.status!=='promulgated'||e.turn!==g.turn||!s?.ruler||!A?.singleLandTax||
+       !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length||!Array.isArray(e._chainEffects)||e._chainEffects.length||e.buildingBindingText!=='')return null;
+    var d=W.find('place',m[1]).it,days=A.number(m[2])*30,tax=A.singleLandTax(g),start=A.now(g);
+    var ctrl=d&&d.name===m[1]&&line(d.id,100)&&W.placeOwnership(d,s.f);
+    var path=ctrl&&R.ProjectProgress?.pathProof(g,d,s.f,d.id,null,function(x,leaf){
+      return obj(x)&&!x.occupiedBy&&x.public!==false&&(!x.visibility||x.visibility==='public')&&
+        (!x.audience||x.audience==='public')&&
+        !['secret','_secret','isSecret','private','_private','isPrivate','isHidden','_hidden','screened','confidential'].some(k=>x[k])&&
+        (!x.hidden||leaf===true&&Number.isSafeInteger(x.hidden)&&x.hidden>=0&&x.hidden===x.hiddenCount);
+    });
+    if(!path||!tax||!Number.isSafeInteger(start)||start<0||![30,60,90].includes(days)||
+        d.factionId&&d.factionId!==s.f.id||Array.isArray(tax.regionIds)&&!tax.regionIds.includes(d.id)||
+        A.player(g).id!==s.f.id)return null;
+    var src=A.parse(g,e.text,{taxId:tax.id}),plan=src.plans?.[0];
+    if(!src.ok||src.plans?.length!==1||plan.taxKind!=='land'||plan.operation!=='scale'||plan.value!==0||
+        json(plan.regionKeys)!==json([d.id])||json(plan.regionNames)!==json([d.name])||plan.factionId!==s.f.id||
+        plan.startDay!==start||plan.endDay!==start+days)return null;
+    return {actor:s.a.id,side:s.f.id,id:e.id,region:d.id,place:d.name,taxId:tax.id,rate:tax.rate,start:start,end:start+days,
+      world:json([g.sid,g._campaignId,g._timelineId]),proof:json([ctrl,path,P.sid||null])};
+  }
+  R.Civic.landRemission.origin=remissionOrigin;
+  function remissionFact(p){
+    return p.place+'田赋免征已登记：第 '+p.start+' 日起、第 '+p.end+' 日止（不含当日）；只改征算，不是钱粮收付。';
+  }
+  function remissionView(g,id){
+    if(!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)||!line(id,100))return fail('缺明颁原令或税政原簿');
+    var e=oneBy(g.edicts,'id',id),q=oneBy(g.qijuHistory,'_edictRef',id),t=oneBy(g._edictTracker,'id',id),
+      o=e&&remissionOrigin(g,e),fc=g.fiscalConfig,list0=fc?.taxPolicies??[],seq=fc?.taxPolicySequence??0;
+    if(!o||e.source!=='polish'||json(e._landRemissionOrigin)!==json(o)||!q||
+       !only(q,['turn','time','category','content','_edictRef'])||q.turn!==g.turn||q.time!==e.time||q.category!=='诏令'||
+       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+       !obj(fc)||!list(list0)||list0.some(r=>!Array.isArray(r.taxIds)||!Array.isArray(r.regionKeys)||!Number.isFinite(r.startDay))||
+       !Number.isSafeInteger(seq)||seq<0||seq>=Number.MAX_SAFE_INTEGER||
+       list0.some(function(r){return r.id==='tax-policy-'+(seq+1)||r.sourceId==='edict:'+id||
+         r.status!=='revoked'&&(r.endDay==null||r.endDay>o.start)&&r.startDay<o.end&&
+           r.regionKeys?.includes(o.region)&&(r.taxIds?.length?r.taxIds.includes(o.taxId):['land','all'].includes(r.taxKind));})||
+       !t||!TM.EdictOutcomes?.isRefereeDocketOriginal(t)||t.content!==e.text||t.status!=='pending'||
+       t.turn!==g.turn||t.lastSubmittedTurn!==g.turn||t.assignee!==''||t.progressPercent!==0||t.feedback!==''||
+       !only(t,['id','content','category','turn','status','assignee','feedback','progressPercent','lastSubmittedTurn','_refereeDocketOrigin'])||
+       t.category!=='诏书'||g.letters!=null&&!Array.isArray(g.letters)||(g.letters||[]).some(l=>l?._edictId===id))return fail('原税令与本地征算簿不一致，未登记');
+    var tax=TM.TaxPolicy.singleLandTax(g),d=W.find('place',o.region).it;
+    var rate=TM.TaxPolicy.effectiveTax(g,d,tax).rate;
+    if(rate!==o.rate)return fail('旧税政尚在，不能用新回执覆盖');
+    return {id:id,e:e,t:t,o:o,seq:seq,original:json(e),ink:json(q),
+      proof:json([o,e,q,t,list0,seq]),text:o.place+'原田赋单项，拟按已颁原令免征至第 '+o.end+' 日前；不改其他税或库存。'};
+  }
+  function oneBy(rows,key,id){
+    var m=Array.isArray(rows)&&rows.filter(function(r){return r&&r[key]===id;});
+    return m?.length===1?m[0]:null;
+  }
+  function remissionRetained(g,p){
+    var s=R.Pending?.playerSeat(g),fc=g.fiscalConfig;
+    if(!p||!s?.ruler||s.a.id!==p.actor||s.f.id!==p.side||(g.turn!==p.turn&&g.turn!==p.turn+1))return false;
+    var e=oneBy(g.edicts,'id',p.id),q=oneBy(g.qijuHistory,'_edictRef',p.id),t=oneBy(g._edictTracker,'id',p.id);
+    var pol=oneBy(fc?.taxPolicies,'sourceId','edict:'+p.id);
+    var r=t?.outcomes?.[0],fx=r?.effects?.[0],fact=remissionFact(p);
+    return !!pol&&json(pol)===p.taxReceipt&&!!e&&json(e)===p.original&&!!q&&json(q)===p.ink&&
+      !!t&&TM.EdictOutcomes.isRefereeDocketOriginal(t)&&t.content===e.text&&t.turn===p.turn&&t.lastSubmittedTurn===p.turn&&t.category==='诏书'&&t.assignee===''&&
+      t.status==='completed'&&t.progressPercent===100&&t.feedback===fact&&Array.isArray(t.outcomes)&&t.outcomes.length===1&&!!r&&!!fx&&
+      r.edictId===p.id&&r.turn===p.turn&&r.content===e.text&&r.feedback===fact&&r.issuer===p.actor&&r.side===p.side&&
+      r.source==='local-land-remission'&&r.status==='completed'&&r.coverage==='reported'&&Array.isArray(r.effects)&&r.effects.length===1&&
+      fx.ref===pol.id&&fx.status==='applied'&&fx.before===p.rate&&fx.after===0&&fx.region===p.region&&
+      fx.startDay===p.start&&fx.endDay===p.end&&fx.taxId===p.taxId;
+  }
+  R.Civic.landRemission.view=remissionView;
+  R.Civic.landRemission.fact=remissionFact;
+  R.Civic.landRemission.retained=remissionRetained;
+  R.Civic.landRemission.apply=function(ctx,id,proof){
+    var current=R.Turn.current(ctx),g=current.g,A=TM.TaxPolicy,guards=TM.AIChange?.WriteGuards;
+    if(!current.ruler||!guards?.runAtomicMutation||!TM.EdictOutcomes?.recordLocalRemission)return {ok:false,reason:'本位税簿写主未装上'};
+    return guards.runAtomicMutation(function(){
+      var v=remissionView(g,id);
+      if(v.error||v.proof!==proof)return {ok:false,reason:v.error||'免赋原卷或征算口径已变，留待复核'};
+      var {o,e,t,seq}=v,fc=g.fiscalConfig,d=W.find('place',o.region).it,tax=A.singleLandTax(g);
+      var before=json([g.guoku,g.neitang,g._publicTreasuryTransfers,d.publicTreasury,g.letters,g.memorials,
+        g._npcCommitments,g._turnReport,g.evtLog,g._edictTracker.filter(x=>x!==t),global.P.fiscalConfig]);
+      var prior=json({...fc,taxPolicies:undefined,taxPolicySequence:undefined}),priors=json(fc.taxPolicies||[]);
+      var rev=g._continuityRevision||0;
+      if(!Number.isSafeInteger(rev)||rev<0||rev>=Number.MAX_SAFE_INTEGER)return {ok:false,reason:'本期账本序号不明'};
+      var result=A.apply(g,e.text,{taxId:o.taxId},{sourceId:'edict:'+id,refereeContext:ctx});
+      var r=result.policies?.[0];
+      if(!result.ok||result.duplicate||result.receiptIds?.length!==1||result.policies?.length!==1||
+         !r||r.id!=='tax-policy-'+(seq+1)||result.receiptIds[0]!==r.id||r.sourceId!=='edict:'+id||r.text!==e.text||
+         r.evidenceType!=='tax_policy_registered'||r.status!=='active'||r.operation!=='scale'||r.value!==0||r.taxKind!=='land'||
+         r.factionId!==o.side||r.startDay!==o.start||r.endDay!==o.end||r.issuedTurn!==g.turn||
+         json(r.taxIds)!==json([o.taxId])||json(r.regionKeys)!==json([o.region])||
+         json(r.regionNames)!==json([o.place])||A.effectiveTax(g,d,tax).rate!==0||
+         fc!==g.fiscalConfig||fc.taxPolicySequence!==seq+1||g._continuityRevision!==rev+1||
+         json(fc.taxPolicies.slice(0,-1))!==priors||json({...fc,taxPolicies:undefined,taxPolicySequence:undefined})!==prior||
+         before!==json([g.guoku,g.neitang,g._publicTreasuryTransfers,d.publicTreasury,g.letters,g.memorials,
+          g._npcCommitments,g._turnReport,g.evtLog,g._edictTracker.filter(x=>x!==t),global.P.fiscalConfig]))
+        return {ok:false,reason:'原征算规则或旁账与免赋回执不符，未落实'};
+      var p={...o,turn:g.turn,original:v.original,ink:v.ink,taxReceipt:json(r)};
+      if(!TM.EdictOutcomes.recordLocalRemission(g,t,p,ctx)||!remissionRetained(g,p))
+        return {ok:false,reason:'原税政和同号颁行回执不能互证，未落实'};
+      return {ok:true,proof:p};
+    });
+  };
+
   // “势”只收方向、轻重和缘由，不收路径、目标值、朝代阶段或整本制度。方向和轻重是裁判的判断。
   var trendOptions={direction:{type:'string',enum:['升','降']},degree:{type:'string',enum:W.DEGREES}};
   function trend(v,row,limit,unit){

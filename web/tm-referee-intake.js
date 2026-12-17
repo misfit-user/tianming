@@ -74,7 +74,7 @@
         !Number.isSafeInteger(e.polishVersion)||e.id.split('-')[3]!==String(e.polishVersion)||
         !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||!line(e.text,4096)||!line(e.time,80)||
         !approved(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status','source','style','styleLabel',
-          'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin','_refereeCivicBuildOrigin']))return null;
+          'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin','_refereeCivicBuildOrigin','_landRemissionOrigin']))return null;
     const q=unique(g.qijuHistory,'_edictRef',e.id);
     if(!approved(q,['turn','time','category','content','_edictRef'])||q.turn!==e.turn||q.time!==e.time||q.category!=='诏令'||
         q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
@@ -319,7 +319,7 @@
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,
       title:(prior.includes(i)?'上期未明·':'')+'必审·'+title,
       note:prior.includes(i)?'上期材料未核，按本期原卷查；不把旧推断当事实。':''}));
-    const selected=new Map(),evidence=new Map(),collisions=new Set(),reviewCases=new Map(),examQuotas=new Map(),heldReissues=new Map();
+    const selected=new Map(),evidence=new Map(),collisions=new Set(),reviewCases=new Map(),examQuotas=new Map(),remissions=new Map(),heldReissues=new Map();
     const items=groups(rows).map(item=>{
       const id=matterId(g.turn,item);
       if(item.decisions.length)selected.set(id,item.decisions);
@@ -327,6 +327,8 @@
       if(trial&&item.kind==='order'&&item.keys.length===1&&item.evidence[0]?.edict){
         const o=R.Civic?.examPlaces?.trialView?.(g,item.evidence[0].edict.id);
         if(o&&!o.error)examQuotas.set(id,o);
+        const tax=R.Civic?.landRemission?.view(g,item.evidence[0].edict.id);
+        if(tax&&!tax.error)remissions.set(id,{id:tax.id,proof:tax.proof,text:tax.text});
       }
       if(item.collision)collisions.add(id);
       if(item.reviewCase)reviewCases.set(id,item.reviewCase);
@@ -335,7 +337,7 @@
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,reviewCases,examQuotas,heldReissues,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,reviewCases,examQuotas,remissions,heldReissues,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -493,6 +495,12 @@
     }
     return [...claims];
   }
+  function taxReceipt(s,matter,rows){
+    const offer=s.remissions.get(matter),r=rows[0],p=r?.tax;
+    return rows.length===1&&offer&&p&&r.matter===matter&&r.tool==='settleLandRemission'&&
+      /^r[1-9]\d{0,9}$/.test(r.receipt)&&p.id===offer.id&&r.fact===R.Civic.landRemission.fact(p)&&
+      R.Civic.landRemission.retained(s.g,p)?p:null;
+  }
   function facetProof(s,item){
     if(!s.trial||item.kind!=='facet')return [];
     const expected=item.keys.includes('facet:2')?['transferPublic']:item.keys.includes('facet:4')?['fillVacancy','dismissOfficeHolder']:null;
@@ -505,6 +513,12 @@
       if(p&&(pendingBudget(s,p)||pendingDismissal(s,p))){waiting=true;continue;}
       if(!entry||!p||p.status!=='closed'&&!wordingRejected(s,p))return null;
       proof.push(entry.receipt);
+    }
+    if(item.keys.includes('facet:2'))for(const id of s.remissions.keys()){
+      const entries=s.book.of(id),entry=s.docket.get(id);
+      if(!entries.length)continue;
+      if(!taxReceipt(s,id,entries)||entry.status!=='closed'&&!wordingRejected(s,entry))return null;
+      proof.push(entries[0].receipt);
     }
     return waiting&&!proof.length?null:proof.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
   }
@@ -521,6 +535,10 @@
     if(s.examQuotas.has(item.id)&&rows.length){
       const proof=examQuotaReceipt(s,item.id,rows);
       return proof&&done.account===R.Civic.examPlaces.trialFact(proof)?'':'请按本件原制度回执核账，不报已开科或录取';
+    }
+    if(s.remissions.has(item.id)&&rows.length){
+      const p=taxReceipt(s,item.id,rows);
+      return p&&done.account===R.Civic.landRemission.fact(p)?'':'请按原税政征算回执结案，不报钱粮收付';
     }
     const items=s.selected.get(item.id);
     if(!items){
@@ -548,6 +566,7 @@
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
     }
     const hasExamQuota=!!scopes.get(intake).examQuotas.size;
+    const hasRemission=!!scopes.get(intake).remissions.size;
     const hasPublishedEdict=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.edict));
     const hasCivicBuild=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.build));
     const hasReceivedDeal=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.deal));
@@ -583,6 +602,7 @@
         if(hasLocalRegister&&x.kind==='facet'&&x.keys.includes('facet:3'))
           notes.push('可用 readLocalRegister 查地方原册、现属区划和有据户口；估计不作册数，查册不是改账。');
         if(s.examQuotas.has(a.matter))notes.push('本案是可落实的取士明颁原令：另轮读第一页面的原文和现额，再用 settleExamPlaces。');
+        if(s.remissions.has(a.matter))notes.push('本件可照原令登记一州临时免田赋；另轮先读原诏，再调 settleLandRemission，不拨钱粮。');
         const held=s.heldReissues.get(a.matter);
         if(held){
           const live=R.Civic.heldReissue.trialView(s.g,held.id);
@@ -738,9 +758,13 @@
         const offer=s.examQuotas.get(a.matter),live=offer&&R.Civic.examPlaces.trialView(s.g,offer.id);
         if(page===1&&offer?.id===a.source&&live.proof===offer.proof)
           ctx.seen.saw('examQuota:'+a.source,offer.text,undefined,offer.proof);
+        const tax=s.remissions.get(a.matter),now=tax&&R.Civic.landRemission.view(s.g,a.source);
+        if(page===1&&tax?.id===a.source&&now.proof===tax.proof)
+          ctx.seen.saw('landRemission:'+a.source,tax.text,undefined,tax.proof);
         return {ok:true,matters:[a.matter],text:'原颁行正文〔'+p.id+'〕，'+p.time+'（第 '+p.turn+' 回），第 '+
           page+' 页／共 '+pages+' 页；原文仅作案据，原账待回报，不是实办。'+
-          (page===1&&offer?.id===a.source&&live.proof===offer.proof?' '+offer.text:'')+'\n\n'+chars.slice((page-1)*size,page*size).join('')};
+          (page===1&&offer?.id===a.source&&live.proof===offer.proof?' '+offer.text:'')+
+          (page===1&&tax?.id===a.source&&now.proof===tax.proof?' '+tax.text:'')+'\n\n'+chars.slice((page-1)*size,page*size).join('')};
       }));
     if(hasExamQuota)tools.push(spec('settleExamPlaces','只落实本件原诏的每科取士名额；另轮先逐字读原诏，参数不收名额、任命或开科。',
       ['matter','source'],(a,ctx)=>{
@@ -757,6 +781,22 @@
         const quota=result.proof,fact=api.trialFact(quota);
         s.book.add({matter:a.matter,tool:'settleExamPlaces',field:'keju_quota_change',receipt:ctx.receiptId,quota,fact});
         return {ok:true,changed:true,text:fact+' 核账请用该原句，不报开考或录取。',matters:[a.matter]};
+      },'runtime-write'));
+    if(hasRemission)tools.push(spec('settleLandRemission','只按本件已明颁的一州定期免田赋登记征算规则；另轮读原诏，不收数额、县州或期限参数。',
+      ['matter','source'],(a,ctx)=>{
+        const s=active(a,ctx),offer=s?.remissions.get(a.matter);
+        if(!offer||offer.id!==a.source)return reject('不是本件原免赋号');
+        if(s.book.of(a.matter).length)return reject('此原税令已登记，不可重办');
+        if(s.docket.active()?.id!==a.matter)return reject('请先调本件原免赋卷');
+        const api=R.Civic.landRemission,seen=ctx.seen.get('landRemission:'+a.source);
+        if(!seen?.valid||seen.fact!==offer.proof)return reject('另轮先读本件原颁行的免赋条款');
+        if(api.view(s.g,a.source).proof!==offer.proof||!/^r[1-9]\d{0,9}$/.test(ctx.receiptId))
+          return reject('原税令或征算簿已变，未登记');
+        const applied=api.apply(s.trialCtx,a.source,offer.proof);
+        if(!applied.ok)return reject(applied.reason||'未取得原征算回执，留案');
+        const tax=applied.proof,fact=api.fact(tax);
+        s.book.add({matter:a.matter,tool:'settleLandRemission',receipt:ctx.receiptId,tax,fact});
+        return {ok:true,changed:true,text:fact+' 请逐字按此回执核账。',matters:[a.matter]};
       },'runtime-write'));
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
@@ -799,7 +839,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], reissued=[], civicDefers=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
+    const rows=[], visible=[], reviewSchedules=[], examSettlements=[], taxChanges=[], reissued=[], civicDefers=[], publicFailures=[], unresolved=[], budgetWaiting=[], dismissalWaiting=[], collisionWaiting=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -837,6 +877,14 @@
         const actual={receipt:book[0].receipt,actionId:proof.id+':exam-places',proof};
         examSettlements.push(actual);
         if(live.ruler&&live.f.id===proof.side)visible.push({id:actual.receipt,actionId:actual.actionId,text:book[0].fact});
+        continue;
+      }
+      if(s.remissions.has(item.id)&&s.book.of(item.id).length){
+        const rows=s.book.of(item.id),p=taxReceipt(s,item.id,rows);
+        if(!p||item.status!=='closed'&&!wordingRejected(s,item))throw Error('原免赋征算回执尚未经本案核定');
+        const v={receipt:rows[0].receipt,actionId:p.id+':land-remission',proof:p};
+        taxChanges.push(v);
+        if(live.ruler&&live.f.id===p.side)visible.push({id:v.receipt,actionId:v.actionId,text:rows[0].fact});
         continue;
       }
       if(item.kind==='civic-build'){
@@ -882,8 +930,8 @@
         visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
       }
     }
-    if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+reissued.length+civicDefers.length)throw Error('有已落实账未正式核定');
-    return {rows,visible,reviewSchedules,examSettlements,reissued,civicDefers,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
+    if(s.book.list().length!==rows.length+reviewSchedules.length+examSettlements.length+taxChanges.length+reissued.length+civicDefers.length)throw Error('有已落实账未正式核定');
+    return {rows,visible,reviewSchedules,examSettlements,taxChanges,reissued,civicDefers,publicFailures,budgetWaiting,dismissalWaiting,collisionWaiting,unresolved:unresolved.sort((a,b)=>a-b),counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -909,7 +957,7 @@
         const value=evidenceValue(e);
         if(fresh.get(e.key)!==value){
           // 只有本件已核过的制度实账能替换原「待回报」；不能因此重新发旧证或越过可见性。
-          const done=e.edict&&s.book&&examQuotaReceipt(s,id,s.book.of(id));
+          const done=e.edict&&s.book&&(examQuotaReceipt(s,id,s.book.of(id))||taxReceipt(s,id,s.book.of(id)));
           if(!done||done.id!==e.edict.id)return '';
         }
         proof.push([id,e.key,value]);

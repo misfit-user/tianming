@@ -3136,7 +3136,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "0fa7fcaf16ad2caabbdbc11d7bbefc52adb58d1725c441649c7b35008e48f323",
+      "sha256": "4415a24b3645b2633848d2deb1242d42f1b585b9997d8c71f7b6ac820203e742",
       "size": 112016
     },
     {
@@ -4586,8 +4586,8 @@
     },
     {
       "path": "tm-edict-outcomes.js",
-      "sha256": "cfacc9fddc02b0516bca93c1861c77c15e35eb512af49fc740b0c75da924541f",
-      "size": 29880
+      "sha256": "4e70b5bc1088946cbdcea172694443058f332f23bd53c061e478233e126a0970",
+      "size": 31295
     },
     {
       "path": "tm-edict-oversight.js",
@@ -5101,8 +5101,8 @@
     },
     {
       "path": "tm-hongyan-edict-ui.js",
-      "sha256": "a875c8f2c9ca53ae66839fc5d6b64fe9b1e0c9b89fd8f7e92a48c5c532b6bbfc",
-      "size": 30275
+      "sha256": "3431c1e6813d78568e3c16a3e646b9d057422f6146368dd2aef95243a9c16300",
+      "size": 30586
     },
     {
       "path": "tm-hongyan-office.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "57b9a26b2c5eb8a8b867cd545853eda2ffb503767a6481cb2734dd0621eb98b0",
-      "size": 64082
+      "sha256": "be824ba5ab1565b23c453700fe769aeeee63bebad26cdd38757fc8d5688ad64e",
+      "size": 67652
     },
     {
       "path": "tm-referee-journal.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "737115e68f04834673efdf36355441d3d9a00875e0bcf0fcde85e6f628529771",
-      "size": 26144
+      "sha256": "04944a70785cf06bd1883e64dfea7dd13cb7a3fe52c0378e2caf45dfbc542fcc",
+      "size": 26636
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6101,8 +6101,8 @@
     },
     {
       "path": "tm-referee-write-civic.js",
-      "sha256": "6737a1145b73a08a44c1719c59139ef140a0d8b3bef573957d71a56b2d6daa35",
-      "size": 29913
+      "sha256": "35615843a0154a25ca78de872b5649d4658a53caaa2dd4b77e9a84e5a8c0fe8b",
+      "size": 38564
     },
     {
       "path": "tm-referee-write-class-demand.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "31aa4102d74a5a3d6871e253810b24ab9d1fea60ef35cde92fe0bf0c4ca48220",
+      "sha256": "0878d53c609f851c4546f1df3fa9343d318741a2be1aa78aaf28de525889d98a",
       "size": 180188
     },
     {
@@ -6426,8 +6426,8 @@
     },
     {
       "path": "tm-tax-policy.js",
-      "sha256": "62f64cb225587dfe977b677ead1c14ad56eb525817876509f6b485b5b68f4ca5",
-      "size": 40533
+      "sha256": "3b0ac3e053b01f55f4d4ddfd73bc62ef4a5cf439e43ca8600a4efd765ed4af28",
+      "size": 41427
     },
     {
       "path": "tm-test-harness.js",

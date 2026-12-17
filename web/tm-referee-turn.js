@@ -283,7 +283,8 @@
     const ordered = new Map(selected.ordered.map(row=>[row.id,row.actionId]));
     const storyRows = summary.rows.filter(row=>ordered.get(row.receipt)===row.actionId);
     const examStoryRows = summary.examSettlements.filter(row=>ordered.get(row.receipt)===row.actionId);
-    if(storyRows.length+examStoryRows.length!==ordered.size)
+    const taxStoryRows=summary.taxChanges.filter(row=>ordered.get(row.receipt)===row.actionId);
+    if(storyRows.length+examStoryRows.length+taxStoryRows.length!==ordered.size)
       throw message('REFEREE_STORY_UNVERIFIED','史官编次未能重新对照逐条执行回执');
     // Preserve the existing once-per-round mechanical settlement without the
     // legacy SC1 payload (including class changes and missing alert responses).
@@ -300,7 +301,7 @@
         throw message('REFEREE_SOURCE_CHANGED','留办原决定与开工时的保管凭据不符');
       unresolvedOriginals.set(id,proof);
     }
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,civicDefers:summary.civicDefers,courtExpiry,courtRegistered,dayPass,
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,examStoryRows,taxStoryRows,taxChanges:summary.taxChanges,reviewSchedules:summary.reviewSchedules,examSettlements:summary.examSettlements,reissued:summary.reissued,civicDefers:summary.civicDefers,courtExpiry,courtRegistered,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
@@ -344,6 +345,8 @@
       throw message('REFEREE_RESULT_INVALID','结算后不能重新对照原公开弹章的复核期限，本回合不提交');
     if(!a.examSettlements.every(x=>R.Civic.examPlaces.trialRetained(ref.g,x.proof)))
       throw message('REFEREE_RESULT_INVALID','封盘前取士名额与原诏回执不一致');
+    if(!a.taxChanges.every(x=>R.Civic.landRemission.retained(ref.g,x.proof)))
+      throw message('REFEREE_RESULT_INVALID','封盘前原免赋条款与征算回执不能互证');
     if(!a.reissued.every(p=>R.Civic.heldReissue.trialRetained(ref.g,p)))
       throw message('REFEREE_RESULT_INVALID','封盘前原封驳与待议册同号收件不能相互证明');
     if(!a.civicDefers.every(p=>R.Intake.civicBuildRetained(ref.g,p)))
@@ -354,6 +357,7 @@
       throw message('REFEREE_RESULT_INVALID','常朝准奏的新登记未能核对原正册与原命令凭据');
     ref.verifiedStoryRows=a.storyRows;
     ref.verifiedExamStoryRows=a.examStoryRows;
+    ref.verifiedTaxStoryRows=a.taxStoryRows;
     ref.verifiedPublicFailures=a.publicFailures;
   }
   function receiptMatches(g,x) {
@@ -376,9 +380,10 @@
       disk?.state==='committed'&&disk.transactionId===txn.transactionId&&sameSeat(s);
   }
   function confirmedReceiptCount(s){
-    const rows=s.verifiedStoryRows,exam=s.verifiedExamStoryRows;
-    return confirmedView(s)&&rows&&exam&&rows.every(x=>receiptMatches(s.g,x))&&
-      exam.every(x=>R.Civic.examPlaces.trialRetained(s.g,x.proof))?rows.length+exam.length:null;
+    const rows=s.verifiedStoryRows,exam=s.verifiedExamStoryRows,tax=s.verifiedTaxStoryRows;
+    return confirmedView(s)&&rows&&exam&&tax&&rows.every(x=>receiptMatches(s.g,x))&&
+      exam.every(x=>R.Civic.examPlaces.trialRetained(s.g,x.proof))&&tax.every(x=>R.Civic.landRemission.retained(s.g,x.proof))?
+      rows.length+exam.length+tax.length:null;
   }
   function confirmedPublicFailure(s){
     const rows=s.verifiedPublicFailures;

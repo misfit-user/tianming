@@ -797,6 +797,11 @@ async function captureOriginalCraft(){
  const w=await startTianqi(),{c,game,world:g,views,createEdict,profileOf}=w,canvas=h('main');
  c.SettlementPipeline ||= {register:noop};
  c.load('tm-mechanics-world.js');
+ if(typeof c.clamp!=='function'){
+  const text=fs.readFileSync(path.join(root,'tm-utils.js'),'utf8');
+  const fn=parse(text,{ecmaVersion:'latest'}).body.find(x=>x.id?.name==='clamp');
+  assert(fn);vm.runInContext(text.slice(fn.start,fn.end),c);
+ }
  const actor=g.chars.find(x=>x.id===g.playerCharacterId);
  actor.stress=55;
  const screen=createEdict({root:canvas,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},game,profile:()=>profileOf(game.perspective())});
@@ -808,11 +813,6 @@ async function captureOriginalCraft(){
 async function originalCraftStage(){
  const w=await captureOriginalCraft(),{c,game,world:g,views,canvas,craft,screen,db,actor,advances}=w,s=views.sheets;
  const system=c.TyrantActivitySystem;
- if(typeof c.clamp!=='function'){
-  const text=fs.readFileSync(path.join(root,'tm-utils.js'),'utf8');
-  const fn=parse(text,{ecmaVersion:'latest'}).body.find(x=>x.id?.name==='clamp');
-  assert(fn);vm.runInContext(text.slice(fn.start,fn.end),c);
- }
  const receipt=x=>x._tyrantHistory?.map(r=>r.rehearsalCraft).filter(Boolean)||[];
  const stress=x=>x.chars.find(a=>a.id===x.playerCharacterId).stress;
  const say=()=>find(canvas,n=>n.tag==='p.ed-craft-receipt')[0]?.textContent||'';
@@ -907,6 +907,46 @@ async function originalCraftStage(){
  assert.deepEqual(plain(c.GM._tyrantHistory.at(-1)),{turn:2,acts:['play_craft']});
  assert.deepEqual(plain(system.selectedActivities),[]);assert.equal(w.asks(),after);assert.equal(w.online(),0);
  console.log('PASS actual 行 panel: draft ignored until explicit craft, one receipt and pressure change, independent drafts, dual slots and read-only archive');
+}
+async function openingCraftAndEdict(){
+ const w=await captureOriginalCraft(),{c,game,world:g,views,canvas,craft,screen,db,actor,advances}=w,s=views.sheets;
+ craft().props.onclick();await screen.close();
+ const {e,readArchive}=await publishFromOpening(w,['activity']);
+ assert.deepEqual(plain(c.TyrantActivitySystem.selectedActivities),['play_craft']);
+ assert.equal(actor.stress,55);assert(!g._tyrantHistory?.length);
+ // Confirm the specific craft beside a new independent, still-unenacted order.
+ await screen.open('conduct');
+ const form=find(canvas,n=>n.tag==='textarea.ed-ta'&&n.props['aria-label']==='政令')[0];
+ const retained='旧拟补查学籍，另卷未颁。';
+ form.value=retained;form.props.oninput();
+ const confirm=find(canvas,n=>n.tag==='button.ed-craft-confirm')[0];assert(confirm);confirm.props.onclick();
+ accept(s.at(-1));
+ assert.equal(actor.stress,40);assert.equal(game.edict.draft().political,retained);
+ assert.equal(form.value,retained);
+ assert.deepEqual(plain(game.refereeTrial.request().draftKinds),['order']);
+ assert.deepEqual(plain(game.edict.promulgated().map(x=>x.id)),[e.id]);
+ const craftReceipt=plain(g._tyrantHistory[0].rehearsalCraft);
+ assert(craftReceipt.id);assert.equal(craftReceipt.turn,1);
+ form.value='';form.props.oninput();await screen.close();
+ assert(game.refereeTrial.request().ready);
+ // Reuse the checked model-free adjudication sequence for the same real decree.
+ const {order:t}=await assignFromOpening(w);
+ const before=safeCopy(g),errors=[],calls=judge(w,e,t,errors);
+ assert(w.openRehearsalTurn(game));await accept(s.at(-1));
+ if(errors.length)throw errors[0];
+ assert.match(node(s.at(-1),'p').textContent,/写入预演存档/,w.errors.join('\n'));s.at(-1).close('ok');
+ assert.deepEqual(advances,[2]);assert.deepEqual(calls(),[1,1,1]);
+ for(const x of [g,...await Promise.all(['autosave','slot_0'].map(async k=>(await db.api.load(k)).gameState.GM))]){
+  readState(w,x,e,t,x===g?c.P.keju:x._savedKeju,before);
+  assert.equal(x.chars.find(a=>a.id===x.playerCharacterId).stress,40);
+  assert.equal(x._tyrantHistory.length,1);assert.deepEqual(plain(x._tyrantHistory[0].rehearsalCraft),craftReceipt);
+  assert.equal(x._savedTyrantSelected?.length||0,0);
+  assert.doesNotMatch(txt(x.shijiHistory),/杂艺|旧拟补查学籍/);
+ }
+ await readArchive();await screen.open('conduct');
+ assert(find(canvas,n=>n.tag==='p.ed-craft-receipt'&&/55 → 40/.test(n.textContent)).length);
+ await screen.close();assert.equal(w.online(),0);
+ console.log('PASS original opening: published decree never consumes craft draft; explicit craft only clears itself; both one-time receipts survive one committed turn.');
 }
 async function resumeWelcome(){
  const w=await startTianqi({welcome:true}),{c,world:g,game,menu,menuRoot,views,entered,collect}=w,s=views.sheets;
@@ -1722,6 +1762,7 @@ async function openingMailAcrossDays(abortArrival=false){
   for(const index of [1,0,2])await songHistoryStage({index});
   return songHistoryStage({abort:true});
  }
+ if(process.argv.includes('--craft-and-edict-only'))return openingCraftAndEdict();
  if(process.argv.includes('--original-craft-only'))return originalCraftStage();
  if(process.argv.includes('--submitted-memorial-only'))return submittedMemorialAcrossTurn();
  if(process.argv.includes('--held-memorial-draft-only'))return heldMemorialDraft();

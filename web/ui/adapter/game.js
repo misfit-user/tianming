@@ -692,6 +692,12 @@ const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
+  async deferred() {
+    const g=w.GM, turn=g?.turn, epoch=custodyViewEpoch;
+    if (!g?._refereeDeferred || perspective().previewing) return null;
+    const note=await w.TM?.Referee?.Intake?.deferredPublic?.();
+    return note && epoch===custodyViewEpoch && w.GM===g && g.turn===turn && !perspective().previewing ? note : null;
+  },
   request() { return perspective().previewing ? {visible:this.isWorld(),ready:false,reason:'借观时不能启动裁判。'} : rehearse()?.request() || {visible:false}; },
   async advance(ticket, { onCommitted, onRestored, onProgress } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};

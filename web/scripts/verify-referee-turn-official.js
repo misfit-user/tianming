@@ -8,7 +8,7 @@ const {fixture}=require('./lib-storage-read-deadlines');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function answer(text,calls=[]){return{ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'};}
-function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
+function scripted(c,{source,tool,story='good',rejectFacet=false,own=false,deferred=false}){
   let queue,serial=0,storyCalls=0,writes=0;
   const judge=(conv,opt)=>{
     if(opt.id==='referee-chronicle'){
@@ -35,7 +35,15 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
         queue.push(['inspectMatter',{matter}],[tool,{matter,source}],['@close',{matter}]);
       }
       const remaining=cases.filter(([id])=>!id.includes('/facet/')&&!id.includes('/decision/'));
-      for(const [matter] of remaining)queue.push(['deferMatter',{matter,reason:'此件无已核原写主，留给复核'}]);
+      if(deferred){
+        const publicRows=remaining.filter(([id])=>id.includes('fixture-canal'));
+        assert.equal(publicRows.length,1);
+        assert.equal(publicRows[0][1].includes('上次留案'),c.GM.turn>1);
+      }
+      for(const [matter] of remaining){
+        if(deferred)queue.push(['inspectMatter',{matter}]);
+        queue.push(['deferMatter',{matter,reason:'此件无已核原写主，留给复核'}]);
+      }
       for(const [matter,title] of cases.filter(([id])=>id.includes('/facet/'))){
         const changed=tool==='transferPublic'&&matter.endsWith('facet%3A2')||
           tool==='fillVacancy'&&matter.endsWith('facet%3A4');
@@ -99,7 +107,7 @@ function mountGenericModalButton(c){
   };
   return rendered;
 }
-async function run(money,fixtureQuota){
+async function run(money,fixtureQuota,deferred){
   const sid=money?'sc-tang840-840':'sc-jianyan1-1127-shaosong';
   const storage=fixture(),c=B.loadGame(sid,storage.c),R=c.TM.Referee;
   const modals=money?[]:mountGenericModalButton(c);
@@ -169,8 +177,19 @@ async function run(money,fixtureQuota){
     assert.ok(R.Pending.trialOwned(packet()));
     assert.ok(!R.Pending.view(source));
     const initial=c.GM.turn;
+    if(deferred){
+      c.GM.currentIssues??=[];
+      c.GM.currentIssues.push({id:'fixture-canal',visibility:'public',status:'pending',raisedTurn:initial,
+        title:'查东渠工簿',description:'沿渠按段复核工簿，候复。'});
+    }
+    async function checkIssue(){
+      if(!deferred)return;
+      assert.deepEqual(Array.from((await R.Intake.deferredPublic())?.issues||[]),['fixture-canal']);
+      assert.equal(c.GM.currentIssues.filter(x=>x.id==='fixture-canal').length,1);
+      assert.equal(c.GM._refereeDeferred.turn,c.GM.turn-1);
+    }
     async function advance(args,shouldWork){
-      const m=scripted(c,{source,...args});c.callAIConversation=m.judge;
+      const m=scripted(c,{source,deferred,...args});c.callAIConversation=m.judge;
       console.log(sid,'start explicit trial',c.GM.turn,args.tool||'no due',args.story||'good');
       const result=await R.Turn.start();
       console.log(sid,'trial returned',result.state);
@@ -179,6 +198,7 @@ async function run(money,fixtureQuota){
       assert.equal(m.writes(),args.tool?1:0);
       assert.equal(legacy,0);
       assert.equal(c.GM.busy,false);
+      await checkIssue();
       return result;
     }
     await advance({},true);
@@ -213,6 +233,7 @@ async function run(money,fixtureQuota){
     assert(!JSON.stringify(pre.GM.shijiHistory[0]).includes(source));
     assert.equal(pre.GM._npcActionState.politicalPending.find(p=>p.sourceId===source)._refereeCustody,'referee-turn/1');
     await reload(pre); pre=null;
+    await checkIssue();
     assert.ok(R.Pending.trialOwned(packet()));
     assert.ok(R.Pending.view(source),JSON.stringify({status:packet()?.status,ready:packet()?.readyTurn,afterReload:true}));
     const state=()=>money?[action.fromAccount,action.toAccount].map(ref=>c.TM.PublicTreasury.getAccountView({game:c.GM,ref}).resources.money.stock):
@@ -256,6 +277,7 @@ async function run(money,fixtureQuota){
     assert.equal(after.GM.shijiHistory.at(-1).generatedBy,'endturn.referee-receipts');
     assert.ok(!JSON.stringify(after.GM.shijiHistory.at(-1)).includes(source),'foreign verified action is not revealed in the player story');
     await reload(after);
+    await checkIssue();
     if(!money)assert.equal(state(),id);
     if(money){
       const transfers=c.GM._publicTreasuryTransfers.filter(r=>r.id===id+':execute');
@@ -267,14 +289,22 @@ async function run(money,fixtureQuota){
     assert.equal(c.TM.PoliticalActions.flush(),0,'legacy must not process completed action again');
     assert(!R.Pending.view(source));
     assert.equal(c.GM.turn,initial+2);
+    if(deferred){
+      await advance({},true);
+      assert.equal(c.GM.turn,initial+3);
+      assert.equal(c.GM._publicTreasuryTransfers.filter(r=>r.id===id+':execute').length,1);
+      assert.equal(c.GM._npcActionState.politicalPending.filter(p=>p.sourceId===source).length,1);
+      assert.equal(c.TM.PoliticalActions.flush(),0);
+      console.log('PASS 留案经两次实际读档、退回与重办，原拨款仍只有一笔');
+    }
     console.log('PASS',sid,'原计划→真实回合入期→正式存盘读盘→'+(money?'错误史官先回滚、原公库实拨':'原官册实任')+'→同号存盘与旧路防双办；仅模型响应为离线桩');
   }finally{B.stop();}
 }
 function main(money){
   const options=process.argv.slice(2);
-  assert(options.length<=1&&(!options.length||money&&['--allowance','--zero-quota'].includes(options[0])));
+  assert(options.length<=1&&(!options.length||money&&['--allowance','--zero-quota','--deferred'].includes(options[0])));
   const quota=options[0]==='--allowance'?3:options[0]==='--zero-quota'?0:null;
-  run(money,quota).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1);});
+  run(money,quota,options[0]==='--deferred').then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1);});
 }
 if(require.main===module)main(true);
 module.exports={main,scripted};

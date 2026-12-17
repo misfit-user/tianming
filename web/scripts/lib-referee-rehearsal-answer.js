@@ -1,7 +1,7 @@
 'use strict';
 // Deterministic test dialogue. It may only ask real tools to resolve verified
 // originals. Neither this driver nor cases are loaded by the shipped UI.
-function fixedAnswer({source='',tool='',badStory=false}={}){
+function fixedAnswer({source='',tool='',badStory=false,inspectPublic=false}={}){
   let queue=null,serial=0;
   const answer=(text,calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
   return (conversation,opt)=>{
@@ -19,8 +19,10 @@ function fixedAnswer({source='',tool='',badStory=false}={}){
         if(!matter.endsWith(encodeURIComponent(source)))throw Error('unexpected original action');
         queue.push(['inspectMatter',{matter}],[tool,{matter,source}],['@account',{matter}]);
       }
-      for(const matter of rows.filter(x=>!x.includes('/facet/')&&!x.includes('/decision/')))
+      for(const matter of rows.filter(x=>!x.includes('/facet/')&&!x.includes('/decision/'))){
+        if(inspectPublic)queue.push(['inspectMatter',{matter}]);
         queue.push(['deferMatter',{matter,reason:'先留在原册复核，不确认已办'}]);
+      }
       for(const matter of rows.filter(x=>x.includes('/facet/'))){
         const affected=tool==='transferPublic'&&matter.endsWith('facet%3A2')||
           tool==='fillVacancy'&&matter.endsWith('facet%3A4');

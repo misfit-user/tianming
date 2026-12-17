@@ -25,6 +25,7 @@ async function main(){
   assert.equal((await R.Turn.start()).state,'blocked');
   assert.equal(requests,0);
   g.clock.enabled=false;
+  Object.assign(g,{_campaignId:'original-campaign',_timelineId:'tml_original-timeline'});
   const s='fixture:referee8:cash',o='fixture:referee8:legacy';
   c.callAI=async()=>JSON.stringify({actions:[cash]});
   assert.equal((await R.Pending.planForTrial('甲国',{actorId:'a',actingPositionId:'pa',sourceId:s,maxAttempts:1})).queued,true);
@@ -67,6 +68,11 @@ async function main(){
   assert.equal(packet().status,'waiting');
   assert.deepEqual(balances(c),[100,70,80]);
   assert.equal(R.Pending.view(o),null);
+  // An explicitly public, unresolved issue travels beside a real, once-only
+  // public transfer. Its long tail is not in Matters' shortened summary.
+  const issue={id:'fixture-canal',visibility:'public',raisedTurn:g.turn,status:'pending',
+    title:'查东渠工簿',description:'沿渠逐段核人功。'.repeat(95)+'本日另附尾页。'};
+  g.currentIssues=[issue];
   const model=scripted(c,{source:s,tool:'transferPublic',rejectFacet:true,own:true});
   c.callAIConversation=(conv,opt)=>{
     if(opt.id==='referee-chronicle')assert.match(JSON.parse(conv.messages[0].text).rows[0].fact,/实存 100→40、70→130/);
@@ -97,6 +103,10 @@ async function main(){
     assert.throws(()=>R.Turn.assertCommit(current),/唯一进位/);
     g.turn++;
     R.Turn.assertCommit(current);
+    const original=g._refereeDeferred;
+    delete g._refereeDeferred;
+    assert.throws(()=>R.Turn.assertCommit(current),/留案标记/);
+    g._refereeDeferred=original;
     for(const [t,k,v] of [[packet(),'organizationId','fb'],[packet(),'private',true],[packet().decision.actions[0].amounts,'money',16]]){
       const before=t[k];t[k]=v;
       assert.throws(()=>R.Turn.assertCommit(current),/重新对照/);
@@ -119,6 +129,71 @@ async function main(){
   for(const id of [s,o])assert.equal(g._npcActionState.politicalPending.find(x=>x.sourceId===id).status,'completed');
   assert.equal(c.TM.Endturn.ModeContract.selectedMode(c.P),'llm');
   assert.throws(()=>R.Turn.assertCommit({meta:{transaction:txn}}),/不再属于/);
+  const marker=g._refereeDeferred;
+  assert.equal(marker?.turn,g.turn-1,'an unresolved original survives the turn boundary');
+  assert.equal(marker.proofs.length,1);
+  assert.match(marker.proofs[0],/^[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(marker),/fixture|东渠|留给复核|财计|original|地区|周转/);
+  const check=async id=>{
+    const read=await R.Intake.deferredPublic();
+    assert.deepEqual(read&&Array.from(read.issues),id?[id]:null);
+  };
+  await check(issue.id);
+  for(const [obj,key,value] of [[issue,'description',issue.description+'添一字'],[issue,'title','另册'],
+    [issue,'visibility','private'],[issue,'status','resolved'],[issue,'raisedTurn',0],
+    [g,'_timelineId','other'],[g,'_campaignId','elsewhere'],[g,'playerCharacterId','b'],[g,'turn',g.turn+1],
+    [g,'currentIssues',[issue,{...issue}]],[g,'_refereeDeferred',{...marker,proofs:['unreadable']}],
+    [g,'memorials',[{id:'linked',title:'新来报单',content:'河渠复勘。',reply:'准查',relatedTo:issue.id,visibility:'public'}]],
+    [c,'crypto',null]]){
+    const old=obj[key];
+    obj[key]=value;await check(null);obj[key]=old;
+  }
+  await check(issue.id);
+  const matching=R.Intake.deferredPublic();
+  issue.visibility='private';
+  assert.equal(await matching,null,'an async hint cannot survive loss of the original');
+  issue.visibility='public';
+  const resume=scripted(c,{source:'already-settled',tool:''});
+  let resumed=false;
+  c.callAIConversation=(conv,opt)=>{
+    if(opt.id==='referee-turn'&&!resumed){
+      const rows=conv.messages[0].text.split('\n').filter(x=>x.includes('fixture-canal'));
+      assert.equal(rows.length,1,'same original is not a second case');
+      assert.match(rows[0],/上次留案/);resumed=true;
+    }
+    if(opt.id==='referee-chronicle')assert.deepEqual(JSON.parse(conv.messages[0].text).rows,[]);
+    return resume.judge(conv,opt);
+  };
+  // Full slot round-trip is exercised separately with the original catalogue.
+  const saved=JSON.parse(JSON.stringify(g));c.GM=saved;c._tmLoadGen=(c._tmLoadGen||0)+1;
+  c.TM.SimTime.read=()=>({pending:{fromTurn:saved.turn,fromDay:60,toDay:90,kind:'turn'}});
+  await check(issue.id);
+  c._endTurnInternal=async({refereeTrial})=>{
+    txn={gmRef:saved,pRef:c.P,turn:saved.turn,refereeTrial:true};
+    const approval=R.Turn.claim(refereeTrial);approval.txn=txn;
+    const ctx={input:{edicts:{},edictActions:{}},results:{},meta:{transaction:txn}};
+    R.Turn.bind(ctx,approval);await R.Turn.run(ctx);saved.turn++;
+    R.Turn.assertCommit(ctx);txn.committed=true;
+  };
+  assert.equal((await R.Turn.start()).state,'committed');
+  assert(resumed);assert.equal(resume.writes(),0);
+  assert.equal(saved._refereeDeferred.turn,saved.turn-1);
+  assert.notEqual(saved._refereeDeferred.proofs[0],marker.proofs[0]);
+  assert.deepEqual(balances(c),[40,130,80]);
+  assert.equal(saved._npcActionState.politicalPending.filter(p=>p.sourceId===s&&p.status==='completed').length,1);
+  await check(issue.id);
+  // Actual fork operation; the loader installs only the verified replacement.
+  c.load('tm-world-identity.js');
+  const parent=saved._timelineId, original=saved._refereeDeferred;
+  c._tmForkTimeline(saved,'original-reload');
+  await check(null);
+  assert.equal(await R.Intake.forkDeferred(saved,'unrelated-line'),undefined);
+  const rebound=await R.Intake.forkDeferred(saved,parent);
+  assert.equal(saved._refereeDeferred,original,'the reader cannot overwrite the save');
+  assert.notEqual(rebound.proofs[0],original.proofs[0]);
+  saved._refereeDeferred=rebound;
+  await check(issue.id);
+  c.GM=g;
   let attempts=0;
   c._endTurnInternal=async({refereeTrial})=>{
     attempts++;const permission=R.Turn.claim(refereeTrial);

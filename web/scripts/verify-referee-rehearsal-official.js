@@ -7,6 +7,7 @@ const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
 const scenarios={tianqi:['sc-tianqi7-1627','天启'],tang:['sc-tang840-840','晚唐'],song:['sc-jianyan1-1127-shaosong','绍宋']};
 const mode=process.argv[2]||'tang',bad=process.argv[3]==='bad-story';
 assert(scenarios[mode]);
+const deferred=process.argv.includes('deferred');
 // The generic modal runs production markup, focus and click registration.
 // Only the innerHTML-created button (not materialized by the headless DOM) needs a node.
 function mountGenericModalButton(c){
@@ -59,13 +60,28 @@ function mountGenericModalButton(c){
       tool:'fillVacancy',org:'fac_jin',actorId:'char_jianyan1_53',actingPositionId:'political-office:fac_jin:council:0',
       action:{type:'office_change',kind:'appoint',targetId:'char_jianyan1_60'}
     }:null;
-    let answers=0,commits=0,fixedPlanning=0,ordinary=0;
+    let answers=0,commits=0,fixedPlanning=0,ordinary=0,inspections=0;
     c._endTurn_aiInfer=async()=>{ordinary++;throw Error('ordinary LLM is not part of this rehearsal');};
     c.TM.Endturn.AgentMode.run=async()=>{ordinary++;throw Error('Agent is not part of this rehearsal');};
     console.log('preparing empty rehearsal allowance',sid);
     const announced=await S.stage(sid,({turn})=>{
-      const read=fixedAnswer(turn===2&&cut?{source,tool:cut.tool,badStory:bad}:{});
-      return (conv,opt)=>{answers++;return read(conv,opt);};
+      const read=fixedAnswer({inspectPublic:deferred,...(turn===2&&cut?{source,tool:cut.tool,badStory:bad}:{})});
+      let initial=true;
+      return (conv,opt)=>{
+        if(deferred&&opt.id==='referee-turn'){
+          if(initial){
+            const rows=conv.messages[0].text.split('\n').filter(x=>x.includes('fixture-canal'));
+            assert.equal(rows.length,1);
+            assert.equal(rows[0].includes('上次留案'),turn>1);initial=false;
+          }
+          const last=conv.messages.at(-1),r=last.role==='tool'&&last.results[0];
+          if(r?.name==='inspectMatter'&&r.content.includes('查东渠工簿')){
+            assert.equal(r.content.includes('须重新调卷'),turn>1);inspections++;
+          }
+        }
+        if(deferred&&opt.id==='referee-chronicle')assert.doesNotMatch(conv.messages[0].text,/fixture-canal|东渠/);
+        answers++;return read(conv,opt);
+      };
     });
     assert(announced.ok,JSON.stringify(announced));
     const permit=await S.begin(sid);
@@ -106,6 +122,12 @@ function mountGenericModalButton(c){
       }finally{gates.isAiPrecisionEnabled=originalEnabled;c.callAI=planner;}
     }
     const execute=JSON.stringify([source+':0','execute']);
+    if(deferred){
+      c.GM.currentIssues??=[];
+      c.GM.currentIssues.push({id:'fixture-canal',visibility:'public',status:'pending',raisedTurn:c.GM.turn,
+        title:'查东渠工簿',description:'沿渠按段复核工簿，候复。'});
+      assert.equal(await R.Intake.deferredPublic(),null);
+    }
     let slots;
     for(let t=1;t<4;t++){
       console.log('adjudicating original period',sid,t);
@@ -118,6 +140,7 @@ function mountGenericModalButton(c){
         for(const slot of slots){
           const g=slot.gameState.GM;
           assert.equal(g.turn,2);
+          if(deferred)assert.equal(g._refereeDeferred?.turn,1);
           assert(!g._npcActionState.receipts[execute]);
           assert.equal(g._npcActionState.politicalPending.find(x=>x.sourceId===source).status,'waiting');
         }
@@ -128,6 +151,10 @@ function mountGenericModalButton(c){
         return;
       }
       assert.equal(r.state,'committed',JSON.stringify({r,last:c.GM._lastEndTurnRollback}));
+      if(deferred){
+        assert.equal(inspections,t,'a fresh inspection of the original public issue each turn');
+        assert.deepEqual(Array.from((await R.Intake.deferredPublic()).issues),['fixture-canal']);
+      }
       if(mode==='song'){
         const event=c.GM.rigidHistoryEvents.find(e=>e.id===songEvent);
         assert(event&&event.branches.length===3);
@@ -153,6 +180,16 @@ function mountGenericModalButton(c){
       for(const slot of slots){
         const g=slot.gameState.GM;
         assert.equal(g.turn,t+1);
+        if(deferred){
+          assert.equal(g._refereeDeferred?.turn,t);
+          assert.equal(JSON.stringify(g._refereeDeferred),JSON.stringify(c.GM._refereeDeferred));
+          // The legacy HTML bundle includes the original public issues board.
+          // Neither the narrator's material nor the actual public reader gains a case.
+          const row=g.shijiHistory.at(-1);
+          assert.doesNotMatch(JSON.stringify(R.PublicHistory.publicTurn(row)),/东渠|fixture-canal|上次留案/);
+          assert.doesNotMatch(JSON.stringify(row),/上次留案|_refereeDeferred|尚无回奏/);
+          assert(!JSON.stringify(row).includes(g._refereeDeferred.proofs[0]));
+        }
         assert.equal(g.shijiHistory.filter(x=>x.generatedBy===R.PublicHistory.tag).length,t);
         assert.equal(g.shijiHistory.at(-1).shizhengji,R.PublicHistory.text);
         assert(!JSON.stringify(g.shijiHistory.at(-1)).includes(source));
@@ -168,9 +205,17 @@ function mountGenericModalButton(c){
     assert.equal(c.P.ai.key,'');assert.equal(ordinary,0);assert.equal(commits,3);assert(answers>3);
     assert.equal(fixedPlanning,cut?1:0);
     const ticket=S.request().ticket;
+    const priorBranch=c.GM._timelineId,priorProof=c.GM._refereeDeferred?.proofs?.[0];
     await c.fullLoadGame({gameState:slots[0].gameState},{source:'closed-rehearsal-fixture'});
     S.changed();
     assert.equal(c.GM.turn,4);assert.equal(S.isWorld(),false);
+    if(deferred){
+      assert.deepEqual(Array.from((await R.Intake.deferredPublic()).issues),['fixture-canal']);
+      assert.equal(c.GM.currentIssues.filter(x=>x.id==='fixture-canal').length,1);
+      assert.equal(c.GM._parentTimelineId,priorBranch);
+      assert.notEqual(c.GM._refereeDeferred.proofs[0],priorProof,'proof belongs to the child, not a fallback to any parent');
+      console.log('PASS same single public issue across three original dockets, both slots and full reload',sid);
+    }
     assert.equal((await S.run(ticket)).state,'blocked');
     assert.equal(c.TM.PoliticalActions.flush(),0);
     console.log('PASS official three-round rehearsal: original entry, exact action/receipt, neutral history, mirrored saves and reload revokes',sid);

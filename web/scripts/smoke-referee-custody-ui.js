@@ -102,6 +102,26 @@ async function run(){
   }
   console.log('PASS original issue screen exposes a separate scoped confirmation and truthful storage status');
 }
+async function deferredCard(){
+  const index={issues:['canal']};
+  const cards=[{id:'canal',title:'东渠工簿',description:'候查。',group:'open',raised:'前月'},
+    {id:'other',title:'他案',description:'另核。',group:'open',raised:'本月'}];
+  const waits=[];
+  const local={...game,select:{issueList:()=>cards},custody:{list:()=>[]},
+    refereeTrial:{deferred:()=>new Promise(resolve=>waits.push(resolve))}};
+  const panel=create({game:local,profile:()=>({issues:{title:'御案时政',empty:'无事'}})});
+  const j=panel.open(),body=j.options.content;
+  const notes=()=>scan(body,n=>typeof n==='string'&&n.includes('上回留案'));
+  assert.equal(notes().length,0);
+  preview=true;bus.emit('view:changed');waits.shift()(index);await Promise.resolve();
+  assert.equal(notes().length,0,'a prior reader cannot annotate a borrowed scene');
+  preview=false;bus.emit('view:changed');waits.shift()(index);await Promise.resolve();
+  assert.deepEqual(notes(),['上回留案，尚无回奏 · 前月']);
+  assert.equal(scan(body,n=>n.tag==='button.iss-card.open').length,2,'no additional action or case');
+  bus.emit('game:changed');waits.shift()(null);await Promise.resolve();
+  assert.equal(notes().length,0,'an issue with changed evidence loses the mark');
+  j.close('done');await j.closed;
+}
 async function delayedAdapter(w,realGame){
   let player='first',faction='fa',worldOpen=true,isVisible=true,release;
   w.GM={turn:1,playerCharacterId:player};
@@ -114,6 +134,11 @@ async function delayedAdapter(w,realGame){
     }}
   };
   w.requestBackgroundAutosave=()=>new Promise(r=>{release=r;});
+  w.GM._refereeDeferred={version:1};
+  w.TM.Referee.Intake={deferredPublic:()=>new Promise(r=>{release=r;})};
+  const note=realGame.refereeTrial.deferred();
+  bus.emit('view:changed');release({issues:['canal']});
+  assert.equal(await note,null,'do not revive a stale viewer on return');
   const custody=realGame.custody;
   const one=custody.apply({},'cancel');release({scheduled:true});
   assert.equal((await one).mayShow(),true,'its own game:changed does not expire the current person');
@@ -131,7 +156,7 @@ async function delayedAdapter(w,realGame){
   const win={addEventListener(){}};
   const ui=await actualUi(win);bus=ui.bus;create=ui.createIssues;
   bus.on('kernel:toast',data=>toasts.push(data.text));
-  await run();await delayedAdapter(win,ui.game);
+  await run();await deferredCard();await delayedAdapter(win,ui.game);
   console.log('PASS actual game adapter visibility lease on deferred receipt presentation');
 })()
   .catch(e=>{console.error(e.stack);process.exitCode=1;});

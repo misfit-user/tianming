@@ -62,13 +62,16 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     );
   }
 
-  function card(it) {
+  function card(it, pendingNotes) {
     const stamp = it.group === 'open' ? '待决' : it.group === 'info' ? '省览' : '已决';
     const desc = it.description.length > 70 ? it.description.slice(0, 70) + '……' : it.description;
+    const text = [it.raised, it.category].filter(Boolean).join(' · ');
+    const note = h('small', text);
+    if (it.group === 'open') pendingNotes.set(it.id, {note, text});
     return h('button.iss-card.' + it.group, { type: 'button', onclick: () => openOne(it.id) },
       h('i.stamp', stamp),
       h('b', it.title),
-      h('small', [it.raised, it.category].filter(Boolean).join(' · ')),
+      note,
       h('p', desc));
   }
 
@@ -85,11 +88,22 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
       replaceChildren(body, h('div.iss-empty', profile().issues.empty));
       return;
     }
+    const pendingNotes = new Map();
     replaceChildren(body, held,
       h('div.iss-count', GROUPS.filter(([g]) => by[g].length).map(([g, label]) => `${label}${num(by[g].length)}`).join(' · ')),
       GROUPS.filter(([g]) => by[g].length).map(([g, label]) => h('section.iss-group',
         h('h4', label),
-        h('div.iss-grid', by[g].map(card)))));
+        h('div.iss-grid', by[g].map(it => card(it, pendingNotes))))));
+    // Annotate the existing open card only; no second issue or action.
+    if (pendingNotes.size && game.refereeTrial?.deferred && !game.perspective?.().previewing) {
+      game.refereeTrial.deferred().then(found => {
+        if (!found || !currentDocket(shelf, body, epoch) || game.perspective?.().previewing) return;
+        for (const id of found.issues) {
+          const row = pendingNotes.get(id);
+          if (row) replaceChildren(row.note, ['上回留案，尚无回奏', row.text].filter(Boolean).join(' · '));
+        }
+      }).catch(() => { /* No verified prior note; keep the original issue. */ });
+    }
   }
 
   function open() {

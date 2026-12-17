@@ -54,7 +54,7 @@
   function gap(reply){return clone(reports.get(reply));}
   function gaps(intake){const s=scopes.get(intake);return s?clone(s.gaps):[];}
   const facets=['各方势力','边事军情','财计','民情与阶层','朝局与风闻'];
-  function world(g){return JSON.stringify([g.sid,g._campaignId,g._timelineId,g.playerCharacterId]);}
+  function world(g,timeline=g._timelineId){return JSON.stringify([g.sid,g._campaignId,timeline,g.playerCharacterId]);}
   const array=x=>Array.isArray(x)?x:[];
   const ref=id=>typeof id==='string'&&/^[a-zA-Z0-9_.:-]{1,120}$/.test(id);
   const line=(v,n)=>typeof v==='string'&&!!v.trim()&&v.length<=n;
@@ -117,6 +117,18 @@
     const input=publicInput(g);
     const candidates=TM.Matters.inspect(input,{edictDrafts:{},xinglu:''}).candidates.filter(c=>c.status==='open'&&!c.deskOnly&&!c._mergeOnly);
     const keys=new Set(candidates.map(c=>c.key));
+    const originals=new Map();
+    const stampOriginal=(x,...rest)=>rest.every(v=>v==null||Number.isSafeInteger(v)||typeof v==='string'&&v.length<=256)
+      ?JSON.stringify([x,...rest]):'';
+    for(const x of input._edictTracker)originals.set('edictTracker:'+x.id,stampOriginal(x,unique(g.edicts,'id',x.id).time));
+    for(const x of input.currentIssues){
+      const raw=unique(g.currentIssues,'id',x.id);
+      originals.set('currentIssue:'+x.id,stampOriginal(x,raw.raisedTurn,raw.category));
+    }
+    for(const x of input.memorials){
+      const raw=unique(g.memorials,'id',x.id);
+      originals.set('memorial:'+x.id,stampOriginal(x,raw.turn,raw.status));
+    }
     for(const c of candidates){
       const order=c.origin.source==='edictTracker',links=[c.key];
       if(c._relatedTo){
@@ -124,7 +136,7 @@
         if(hits.length===1)links.push(hits[0]);
       }
       add({kind:order?'order':'signal',from:order?'令':'引擎',keys:links,title:order?'公开诏令待核':'公开事项待核',
-        evidence:{key:c.key,text:c.title+'：'+c.summary},important:!!(c.must||order),score:TM.Matters.salience(c,input).total});
+        evidence:{key:c.key,text:c.title+'：'+c.summary,original:originals.get(c.key)},important:!!(c.must||order),score:TM.Matters.salience(c,input).total});
     }
     const reviews=TM.Timeline.listPendingReview(g);
     for(const review of reviews){
@@ -166,6 +178,89 @@
     const refs=group.decisions.length?group.decisions.map(x=>x.source):group.keys.slice();
     return 'p/'+turn+'/'+group.kind+'/'+refs.sort().map(encodeURIComponent).join('+');
   }
+  // 上次留案只记一回合的公开原件索引。旧回执、决定、题名、缘由和写权都不随它走。
+  // 卷摘要会截字；比对用整份公开投影，并案增减、异卷、换人或改文都不再标旧案。
+  const restored=new WeakMap(),maxDeferred=128;
+  async function digest(text){
+    if(!text||!global.crypto?.subtle||typeof global.TextEncoder!=='function')return '';
+    try{
+      const bytes=new global.TextEncoder().encode(text);
+      const sum=await global.crypto.subtle.digest('SHA-256',bytes);
+      return Array.from(new Uint8Array(sum),b=>b.toString(16).padStart(2,'0')).join('');
+    }catch(_){return '';}
+  }
+  function audience(g,timeline){
+    if(!g||g!==global.GM||![g.sid,g._campaignId,g._timelineId,g.playerCharacterId].every(x=>line(x,256)))return '';
+    const seat=R.Pending.playerSeat(g);
+    return seat?JSON.stringify([world(g,timeline),seat.f.id,seat.ruler]):'';
+  }
+  function identity(item,evidence){
+    if(!['order','signal'].includes(item.kind)||!evidence?.length||evidence.some(e=>!e.original))return '';
+    return JSON.stringify([item.kind,item.keys.slice().sort(),evidence.map(e=>e.original).sort()]);
+  }
+  const stamp=(owner,turn,key)=>digest(JSON.stringify(['public-deferred-v1',owner,turn,key]));
+  async function deferredIndex(intake){
+    const s=scopes.get(intake),owner=s?.trial&&audience(s.g);
+    if(!owner||!scope(intake,{docket:s.docket}))return null;
+    const keys=s.docket.items().filter(x=>x.status==='deferred'&&s.ids.has(x.id)&&!s.selected.has(x.id))
+      .map(x=>identity(x,s.evidence.get(x.id))).filter(Boolean);
+    if(!keys.length||keys.length>maxDeferred)return null;
+    const proofs=await Promise.all(keys.map(key=>stamp(owner,s.turn,key)));
+    if(proofs.some(x=>!x)||owner!==audience(s.g)||!scope(intake,{docket:s.docket}))return null;
+    const live=new Map(publicGroups(s.g));
+    if(keys.some(key=>!live.has(key)))return null;
+    return {version:1,turn:s.turn,proofs:proofs.sort()};
+  }
+  function publicGroups(g){
+    const rows=[];
+    signals(g,row=>rows.push(row));
+    return groups(rows).map(item=>[identity(item,item.evidence),item.keys]).filter(([key])=>key);
+  }
+  async function previousPublic(g,sourceTimeline){
+    const saved=g?._refereeDeferred;
+    if(!saved||saved.version!==1||saved.turn!==g.turn-1||!Number.isSafeInteger(saved.turn)||saved.turn<1||
+       !Array.isArray(saved.proofs)||!saved.proofs.length||saved.proofs.length>maxDeferred||
+       !saved.proofs.every(p=>typeof p==='string'&&/^[a-f0-9]{64}$/.test(p)))return null;
+    const owner=audience(g,sourceTimeline),turn=saved.turn,proofs=new Set(saved.proofs);
+    if(!owner||proofs.size!==saved.proofs.length)return null;
+    const rows=publicGroups(g);
+    if(!rows.length||rows.length>maxDeferred)return null;
+    const hashes=await Promise.all(rows.map(([key])=>stamp(owner,turn,key)));
+    if(owner!==audience(g,sourceTimeline)||saved!==g._refereeDeferred||saved.version!==1||saved.turn!==turn||g.turn!==turn+1||
+       JSON.stringify([...proofs])!==JSON.stringify(saved.proofs))return null;
+    const matches=new Set(rows.filter((_,i)=>proofs.has(hashes[i])).map(([key])=>key));
+    // Re-read after the asynchronous digest. Only current public sources can
+    // supply a match, not a save field that happens to look like a receipt.
+    return new Map(publicGroups(g).filter(([key])=>matches.has(key)));
+  }
+  // Supply a replacement only to the original full-load fork; the load
+  // lifecycle owns the assignment. Normal reads never fall back to a parent.
+  async function forkDeferred(g,parent){
+    const marker=g?._refereeDeferred,turn=g?.turn,branch=g?._timelineId;
+    const current=()=>g===global.GM&&g.turn===turn&&g._forkTurn===turn&&g._timelineId===branch&&
+      g._parentTimelineId===parent&&g._refereeDeferred===marker;
+    if(!marker||!line(parent,256)||parent===branch||!current())return;
+    const owner=audience(g),found=await previousPublic(g,parent);
+    if(!owner||!found?.size||!current())return;
+    const proofs=await Promise.all([...found.keys()].map(key=>stamp(owner,turn-1,key)));
+    if(current()&&owner===audience(g)&&proofs.every(Boolean))
+      return {version:1,turn:turn-1,proofs:proofs.sort()};
+  }
+  async function deferredPublic(){
+    const g=global.GM, marker=g?._refereeDeferred;
+    if(!marker)return null;
+    const owner=audience(g),found=await previousPublic(g);
+    if(!found?.size||!owner||owner!==audience(g)||marker!==g._refereeDeferred||marker.turn!==g.turn-1)return null;
+    const issues=[...found.values()].flat().filter(k=>k.startsWith('currentIssue:')).map(k=>k.slice('currentIssue:'.length));
+    return {issues};
+  }
+  async function resumeTrial(ctx){
+    const ref=R.Turn.current(ctx),match=await previousPublic(ref.g);
+    R.Turn.current(ctx);
+    const token={};
+    if(match?.size)restored.set(token,match);
+    return prepare(token,ctx);
+  }
   function create(previous,trialCtx){
     const trial=trialCtx!=null;
     if(trial){
@@ -195,13 +290,20 @@
     }
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,title:'必审·'+title}));
     const selected=new Map(),evidence=new Map(),collisions=new Set();
+    const carried=trial&&restored.get(previous);
     const items=groups(rows).map(item=>{
+      if(carried&&!item.decisions.length&&carried.has(identity(item,item.evidence))){
+        item.priority=true;
+        item.title='上次留案·'+item.title;
+        item.note='上次留案，尚无回奏，须重新调卷。\n'+item.note;
+      }
       const id=matterId(g.turn,item);
       if(item.decisions.length)selected.set(id,item.decisions);
       if(item.evidence.length)evidence.set(id,item.evidence);
       if(item.collision)collisions.add(id);
       return {...item,id};
     });
+    if(carried)items.sort((a,b)=>Number(b.priority)-Number(a.priority)||b.score-a.score);
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
     scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
@@ -411,14 +513,8 @@
     }
     let captured;
     async function hash(){
-      const crypto=global.crypto;
       captured=snapshot();
-      if(!captured||!crypto||!crypto.subtle||typeof global.TextEncoder!=='function')return '';
-      try{
-        const bytes=new global.TextEncoder().encode(captured);
-        const sum=await crypto.subtle.digest('SHA-256',bytes);
-        return Array.from(new Uint8Array(sum),b=>b.toString(16).padStart(2,'0')).join('');
-      }catch(_){return '';}
+      return digest(captured);
     }
     // 调模型前同步验现时证据。有日志还要防异步摘要期间原件或权限被替换。
     hash.visible=()=>{
@@ -427,5 +523,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,resumeTrial,deferredIndex,deferredPublic,forkDeferred,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

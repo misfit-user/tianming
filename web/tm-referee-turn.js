@@ -189,7 +189,7 @@
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
       throw message('REFEREE_UNSUPPORTED_ORDER', '现有令未全部获得公开原号，不能漏案收工');
     apply.settlePoliticalLedger(staged.intake);
-    const a = R.Intake.prepare(null,ctx), finalReserved = R.Intake.reserved(a.intake,ref.g);
+    const a = await R.Intake.resumeTrial(ctx), finalReserved = R.Intake.reserved(a.intake,ref.g);
     if (reserved.size !== finalReserved.size || [...reserved].some(([k,v]) => finalReserved.get(k) !== v) ||
         !R.Intake.coversOrders(a.intake,ctx.input.edicts))
       throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
@@ -227,8 +227,10 @@
     const reply = await guardedCall(summaryFor(ref,summary),{id:'referee-chronicle',maxTokens:480,temperature:0,signal:ref.signal},summary);
     const selected = parseOrder(reply,summary.visible);
     if (!selected) throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
+    const deferred = await R.Intake.deferredIndex(a.intake);
+    current(ctx);
     const again = R.Intake.trialSummary(a.intake,modelScope);
-    if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
+    if (!disclosure?.visible() || JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
     // The separate narrator checked the exact authorized receipts. Its private
     // input and receipt ids are not a source for persistent public history.
     const {title,text}=R.PublicHistory;
@@ -241,6 +243,11 @@
     ctx.results.aiResult = Object.freeze(out);
     ctx.meta.aiModeContract = proof;
     ctx.input._aiInferRan = true;
+    // The original transaction snapshots this index together with the
+    // receipts. It is not a turn permit, a write queue or a second ledger.
+    if(deferred)ref.g._refereeDeferred=deferred;
+    else if(ref.g._refereeDeferred!==undefined)delete ref.g._refereeDeferred;
+    tag.deferred=JSON.stringify(ref.g._refereeDeferred);
     tag.phase = 'verified';
     tag.result = ctx.results.aiResult;
     tag.rows = summary.rows;
@@ -263,6 +270,8 @@
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
+    if(JSON.stringify(ref.g._refereeDeferred)!==a.deferred)
+      throw message('REFEREE_RESULT_INVALID','原案留案标记在结算后改变，本回合不提交');
     for(const x of a.rows) {
       const state=ref.g._npcActionState, p=state&&Array.isArray(state.politicalPending)&&
         state.politicalPending.filter(row=>row&&row.sourceId===x.source);

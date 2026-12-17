@@ -9,6 +9,7 @@ if(!fs.existsSync(path.join(root,'ui/assets/map/dem.png'))&&(!officialAssets||!f
   throw Error('The official NewUI release art is missing: stage newui-assets-v1 or set REFEREE_NEWUI_ASSETS to its verified extraction.');
 const allow=['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong'];
 const sid=process.argv[2]||allow[0];
+const deferred=process.argv[3]==='deferred';
 assert(allow.includes(sid),'only bundled official rehearsal');
 const browserTools=process.env.REFEREE_BROWSER_TOOLS;
 assert(browserTools,'set REFEREE_BROWSER_TOOLS to a local directory containing pinned playwright-core');
@@ -57,7 +58,7 @@ async function main(){
       '--no-sandbox','--host-resolver-rules=MAP '+previewHost+' 127.0.0.1','--disable-dev-shm-usage','--ignore-gpu-blocklist','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'
     ]});
     console.log('isolated Chromium started',browser.version());
-    const context=await browser.newContext({viewport:{width:1200,height:780},serviceWorkers:'block'});
+    const context=await browser.newContext({viewport:{width:1200,height:780},deviceScaleFactor:deferred?0.75:1,serviceWorkers:'block'});
     const blocked=[];
     await context.route('**/*',route=>{
       const url=new URL(route.request().url());
@@ -84,6 +85,8 @@ async function main(){
     },turn);
     await normalWrite(7);
     page=await context.newPage();
+    if(deferred)page.setDefaultTimeout(90000);
+    page.on('crash',()=>console.error('rehearsal page crashed',sid));
     await page.addInitScript(s=>{
       Object.defineProperty(window,'__tmRefereeOfflineShelf',{value:s});
       window.__rehearsalBlocked=[];
@@ -110,7 +113,7 @@ async function main(){
     await launch.getByText('收卷',{exact:true}).click();
     await launch.waitFor({state:'hidden'});
     await page.addScriptTag({url:origin+'/__referee_fixture_answer.js'});
-    const mounted=await page.evaluate(async sid=>{
+    const mounted=await page.evaluate(async({sid,deferred})=>{
       if(P.ai?.key||P.ai?.secondary?.key)throw Error('expected a fresh no-key profile');
       window.__rehearsalFixture={requests:0,binds:0,events:0,autoAnnals:0};
       window.__newui.game.on('game:turn-result',()=>window.__rehearsalFixture.autoAnnals++);
@@ -118,10 +121,10 @@ async function main(){
       const modelFactory=window.__fixedRehearsalFixture;
       return await TM.Referee.Rehearsal.stage(sid,()=>{
         window.__rehearsalFixture.binds++;
-        const answer=modelFactory();
+        const answer=modelFactory({inspectPublic:deferred});
         return (c,o)=>{window.__rehearsalFixture.requests++;return answer(c,o);};
       });
-    },sid);
+    },{sid,deferred});
     assert.equal(mounted.ok,true,mounted.reason);
     await open();
     const needle={'sc-tianqi7-1627':'天启','sc-tang840-840':'晚唐','sc-jianyan1-1127-shaosong':'绍宋'}[sid];
@@ -150,10 +153,21 @@ async function main(){
     const annals=page.getByRole('dialog',{name:'史官实录',exact:true});
     await control.click();await ask.waitFor();await ask.getByText('收卷',{exact:true}).click();await ask.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>__rehearsalFixture.requests),0);
+    // Optional public-issue fixture, not a stock scenario event or a GM receipt.
+    if(deferred)await page.evaluate(()=>{
+      GM.currentIssues??=[];
+      GM.currentIssues.push({id:'fixture-canal',visibility:'public',status:'pending',raisedTurn:GM.turn,
+        title:'查东渠工簿',description:'沿渠按段复核工簿，候复。'});
+    });
     let oldMarker;
     for(let turn=1;turn<=3;turn++){
       if(turn===2)oldMarker=await normalWrite(8);
       await control.click();await ask.waitFor();
+      if(deferred&&turn>1){
+        await ask.getByText(/上回有公开原案留待复核/).waitFor();
+        console.log('confirmed prior public issue before next turn',turn);
+      }
+      console.log('confirming original turn',sid,turn);
       await ask.getByText('确认预演本回合',{exact:true}).click();
       const report=page.getByRole('dialog',{name:'预演回报',exact:true});
       await report.waitFor({state:'visible',timeout:180000});
@@ -175,6 +189,15 @@ async function main(){
       await annals.getByRole('button',{name:'收卷',exact:true}).click();
       await annals.waitFor({state:'hidden'});
       console.log('clicked, committed, and explicitly opened original Annals panel',sid,turn);
+      if(deferred&&turn===1){
+        await page.locator('.hm-ring').getByRole('button',{name:/御案时政|案头要事/}).click();
+        const card=page.locator('button.iss-card.open').filter({hasText:'查东渠工簿'});
+        await card.getByText(/上回留案，尚无回奏/).waitFor();
+        assert.equal(await card.count(),1);
+        await page.getByRole('dialog',{name:/御案时政|案头要事/}).getByRole('button',{name:'收卷',exact:true}).click();
+        await card.waitFor({state:'hidden'});
+        console.log('one original desk card annotated; no duplicate');
+      }
     }
     const evidence=await page.evaluate(async()=>{
       const a=await TM_SaveDB.load('autosave'),b=await TM_SaveDB.load('slot_0');
@@ -189,6 +212,7 @@ async function main(){
         noNewReply:before===__rehearsalFixture.requests,driver:__rehearsalFixture};
     });
     assert.deepEqual(evidence.turns,[4,4,4]);
+    if(deferred)assert.deepEqual(await page.evaluate(async()=>(await window.__newui.game.refereeTrial.deferred())?.issues),['fixture-canal']);
     assert(evidence.same&&evidence.keyless&&evidence.loaded&&evidence.safe&&evidence.noTrialAfterRead&&evidence.noNewReply,JSON.stringify(evidence));
     assert.equal(evidence.records,3);assert.equal(evidence.driver.binds,3);assert.equal(evidence.driver.events,3);
     const normal=await ordinary.evaluate(async()=>{

@@ -67,6 +67,17 @@ async function transportAndSettings(){
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
   visible=true;
+  let reply;
+  game.refereeTrial.deferred=()=>new Promise(r=>{reply=r;});
+  const notices=x=>find(x.opts.content,n=>n.tag==='p'&&/上回有公开原案/.test(n.textContent));
+  open(game);const staleNoteSheet=sheets.at(-1);
+  emit('view:changed');reply({issues:['fixture-id']});await Promise.resolve();
+  assert.equal(notices(staleNoteSheet).length,0);
+  open(game);const verifiedSheet=sheets.at(-1);
+  reply({issues:['fixture-id']});await Promise.resolve();
+  assert.equal(notices(verifiedSheet).length,1);
+  assert.doesNotMatch(notices(verifiedSheet)[0].textContent,/fixture-id/);
+  verifiedSheet.close('done');delete game.refereeTrial.deferred;
   assert.equal(open(game),true);assert.equal(advances,0);
   const ownLine=find(sheets.at(-1).opts.content,x=>x.tag==='p').at(-1);
   assert.match(ownLine.textContent,/未查到本位有可核验的原任命权.*不接真人送审/);

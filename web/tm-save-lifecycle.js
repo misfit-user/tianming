@@ -2035,24 +2035,24 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
       }
     });
 
-    _tmRunCriticalLoadStep('loaded world validation', function() { return _tmValidateLoadedWorld(P, GM); });
-
+    _tmRunCriticalLoadStep('loaded world validation', () => _tmValidateLoadedWorld(P, GM));
     // 读档完成屏障：先合并当前父时间线的有效辅助记录和可恢复分卷，再开放任何玩法操作。
     if (typeof ChronicleSystem !== 'undefined' && typeof ChronicleSystem.hydrateDurableRecords === 'function') {
       await ChronicleSystem.hydrateDurableRecords(GM, P);
       _assertLoadLeaseCurrent();
     }
     var _turnDataRecovery = await _recoverPendingTurnDataPublish();
-    if (_turnDataRecovery && _turnDataRecovery.ok === false) {
-      throw (_turnDataRecovery.error || new Error('回合分卷恢复失败'));
-    }
+    if (_turnDataRecovery?.ok === false) throw (_turnDataRecovery.error || new Error('回合分卷恢复失败'));
     _assertLoadLeaseCurrent();
     // 每次从快照继续都建立子时间线；失败回滚可显式 preserveTimeline 复原原身份。
     if (!loadOptions.preserveTimeline) _tmForkLoadedTimeline(GM, loadOptions.source || 'load');
+    if (!loadOptions.preserveTimeline && GM._refereeDeferred) {
+      var _note = await _tmRunDegradableLoadStepAsync('public deferred issues', () => window.TM?.Referee?.Intake?.forkDeferred(GM, GM._parentTimelineId));
+      _assertLoadLeaseCurrent();
+      if (_note) GM._refereeDeferred = _note;
+    }
     if (typeof StateSnapshot !== 'undefined' && StateSnapshot && typeof StateSnapshot.recordTimeline === 'function') {
-      await _tmRunDegradableLoadStepAsync('timeline lineage persistence', function() {
-        return StateSnapshot.recordTimeline(GM);
-      });
+      await _tmRunDegradableLoadStepAsync('timeline lineage persistence', () => StateSnapshot.recordTimeline(GM));
       _assertLoadLeaseCurrent();
     }
     GM._loadHydrationPending = !!loadOptions.nativeStart;

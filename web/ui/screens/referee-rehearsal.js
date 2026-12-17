@@ -29,9 +29,11 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     confirm.close('recheck');
     openRehearsalTurn(game,refresh,openCustody,openPublicRecord);
   };
+  const previous=prep.ready&&port.deferred?h('div',{role:'status'}):null;
   const body=h('div.referee-rehearsal',
     h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
     h('p','核对原案、回执和史记后才提交本回合；公开史不展示限知细账。不会改走普通推演。'),
+    previous,
     prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
       :h('p',prep.reason||'此时不能启动。'),
     prep.appointment==='ambiguous-authority'?h('button',{type:'button',onclick:reopen},'重新核对本位'):null,
@@ -131,6 +133,10 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       }else stopListening();
       refresh();
     }}]:[]});
+  if(previous)port.deferred().then(found=>{
+    if(found&&!confirmed&&!invalidated&&!confirm.closing)
+      replaceChildren(previous,h('p','上回有公开原案留待复核。本回合将重查原件，不算办结，也不重记已入账的款项。'));
+  }).catch(()=>{ /* No verified continuation to announce. */ });
   const changed=()=>{
     invalidated=true;
     if(!confirmed)confirm.close('changed');

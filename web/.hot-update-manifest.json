@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "e37ace408d10359210c80d4733f1f7313e8fdf116f55404dd67cd4ba4eac34b5",
-      "size": 112046
+      "sha256": "0c2d9ac42d121f00d72fa94b60e8cf63ab2169400edf5cf86c230bcf75f0dd88",
+      "size": 112049
     },
     {
       "path": "INDEX.md",
@@ -6101,8 +6101,8 @@
     },
     {
       "path": "tm-referee-write-civic.js",
-      "sha256": "35615843a0154a25ca78de872b5649d4658a53caaa2dd4b77e9a84e5a8c0fe8b",
-      "size": 38564
+      "sha256": "33867a4152c379e132bc12f26d99eb6d7e81e57f98423e2805f8a5d46bf879b7",
+      "size": 42248
     },
     {
       "path": "tm-referee-write-class-demand.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "bc1f609e6a1c1cc9bf9839a30b8f2e7822e5783ee780d821ec137797feb2a886",
-      "size": 180218
+      "sha256": "840c8a16d65a7f32519dc06769d90c70011c28679f474db583ea1be121e3f1ea",
+      "size": 180221
     },
     {
       "path": "tm-start-selector.js",
@@ -6701,8 +6701,8 @@
     },
     {
       "path": "ui/adapter/fangzhi.js",
-      "sha256": "d848e2c67cc6e14ea11367e0796c802698549c14e6f307e153aaf9cb3dcf1cf7",
-      "size": 60197
+      "sha256": "e4ede3db1a5133d831cf913d62a47a5a734c2c3ab99fcfa6e27d7f69a55e91db",
+      "size": 60462
     },
     {
       "path": "ui/adapter/fiscal.js",
@@ -7301,8 +7301,8 @@
     },
     {
       "path": "ui/screens/fangzhi.js",
-      "sha256": "dbe016293320716d57df4a1565e4aec08ad6ffaa9f89d4b680cf9b7f53425672",
-      "size": 46756
+      "sha256": "236b6206a75605d64522e5b584beb2dbbde46dfa09b7c0ff75e3618df24b246e",
+      "size": 47332
     },
     {
       "path": "ui/screens/fiscal.css",

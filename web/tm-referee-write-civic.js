@@ -322,6 +322,12 @@
 
   // 原有田赋的单州定期免征。每笔只登记征算规则，不扣退银、不改税目本金。
   R.Civic.landRemission={};
+  function publicLocalTaxRow(x,leaf){
+    return obj(x)&&!x.occupiedBy&&x.public!==false&&(!x.visibility||x.visibility==='public')&&
+      (!x.audience||x.audience==='public')&&
+      !['secret','_secret','isSecret','private','_private','isPrivate','isHidden','_hidden','screened','confidential'].some(k=>x[k])&&
+      (!x.hidden||leaf===true&&Number.isSafeInteger(x.hidden)&&x.hidden>=0&&x.hidden===x.hiddenCount);
+  }
   function remissionOrigin(g,e){
     var P=global.P,A=TM.TaxPolicy,s=R.Pending?.playerSeat(g);
     var m=/^([\u3400-\u9fff]{2,20})免田赋([一二两三123])个月。$/.exec(e?.text||'');
@@ -329,12 +335,7 @@
        !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length||!Array.isArray(e._chainEffects)||e._chainEffects.length||e.buildingBindingText!=='')return null;
     var d=W.find('place',m[1]).it,days=A.number(m[2])*30,tax=A.singleLandTax(g),start=A.now(g);
     var ctrl=d&&d.name===m[1]&&line(d.id,100)&&W.placeOwnership(d,s.f);
-    var path=ctrl&&R.ProjectProgress?.pathProof(g,d,s.f,d.id,null,function(x,leaf){
-      return obj(x)&&!x.occupiedBy&&x.public!==false&&(!x.visibility||x.visibility==='public')&&
-        (!x.audience||x.audience==='public')&&
-        !['secret','_secret','isSecret','private','_private','isPrivate','isHidden','_hidden','screened','confidential'].some(k=>x[k])&&
-        (!x.hidden||leaf===true&&Number.isSafeInteger(x.hidden)&&x.hidden>=0&&x.hidden===x.hiddenCount);
-    });
+    var path=ctrl&&R.ProjectProgress?.pathProof(g,d,s.f,d.id,null,publicLocalTaxRow);
     if(!path||!tax||!Number.isSafeInteger(start)||start<0||![30,60,90].includes(days)||
         d.factionId&&d.factionId!==s.f.id||Array.isArray(tax.regionIds)&&!tax.regionIds.includes(d.id)||
         A.player(g).id!==s.f.id)return null;
@@ -380,16 +381,65 @@
     if(!p||!s?.ruler||s.a.id!==p.actor||s.f.id!==p.side||(g.turn!==p.turn&&g.turn!==p.turn+1))return false;
     var e=oneBy(g.edicts,'id',p.id),q=oneBy(g.qijuHistory,'_edictRef',p.id),t=oneBy(g._edictTracker,'id',p.id);
     var pol=oneBy(fc?.taxPolicies,'sourceId','edict:'+p.id);
-    var r=t?.outcomes?.[0],fx=r?.effects?.[0],fact=remissionFact(p);
     return !!pol&&json(pol)===p.taxReceipt&&!!e&&json(e)===p.original&&!!q&&json(q)===p.ink&&
-      !!t&&TM.EdictOutcomes.isRefereeDocketOriginal(t)&&t.content===e.text&&t.turn===p.turn&&t.lastSubmittedTurn===p.turn&&t.category==='诏书'&&t.assignee===''&&
+      sameLocalRemissionReceipt(t,e,pol,p);
+  }
+  function sameLocalRemissionReceipt(t,e,pol,p){
+    var r=t?.outcomes?.[0],fx=r?.effects?.[0],fact=remissionFact(p);
+    return !!t&&TM.EdictOutcomes.isRefereeDocketOriginal(t)&&t.content===e.text&&t.turn===p.turn&&t.lastSubmittedTurn===p.turn&&t.category==='诏书'&&t.assignee===''&&
       t.status==='completed'&&t.progressPercent===100&&t.feedback===fact&&Array.isArray(t.outcomes)&&t.outcomes.length===1&&!!r&&!!fx&&
       r.edictId===p.id&&r.turn===p.turn&&r.content===e.text&&r.feedback===fact&&r.issuer===p.actor&&r.side===p.side&&
       r.source==='local-land-remission'&&r.status==='completed'&&r.coverage==='reported'&&Array.isArray(r.effects)&&r.effects.length===1&&
       fx.ref===pol.id&&fx.status==='applied'&&fx.before===p.rate&&fx.after===0&&fx.region===p.region&&
       fx.startDay===p.start&&fx.endDay===p.end&&fx.taxId===p.taxId;
   }
+  // Current-view readback of the existing original decree, receipt and rule.
+  // The original timeline is evidence on paper only. Never acquire a turn
+  // permit or use this projection as a new authorization to levy or remit.
+  function localRemissionStatus(g,d,cell){
+    var rows=g?.fiscalConfig?.taxPolicies;
+    if(g!==global.GM||g.running!==true||g.busy||g._endTurnBusy||g._endTurnCommitPending||
+       !Array.isArray(rows)||!rows.length||global.isWorldTransactionActive?.())return null;
+    var A=TM.TaxPolicy,s=R.Pending?.playerSeat(g);
+    if(!s?.ruler||!A?.singleLandTax||!publicLocalTaxRow(d,true)||
+       !line(d.id,100)||cell!==(d.mapAccounting?.logicalRegionId||d.mapRegionId||d.id)||
+       W.find('place',d.id).it!==d||!W.placeOwnership(d,s.f)||
+       !R.ProjectProgress?.pathProof(g,d,s.f,d.id,null,publicLocalTaxRow))return null;
+    var tax=A.singleLandTax(g),day=A.now(g);
+    if(!tax||!line(tax.name,100)||!Number.isFinite(day)||!list(rows)||
+       rows.some(x=>!Array.isArray(x.regionKeys)||!Array.isArray(x.taxIds))||
+       A.player(g).id!==s.f.id||Array.isArray(tax.regionIds)&&!tax.regionIds.includes(d.id))return null;
+    var certified=[];
+    for(var policy of rows){
+      if(!publicLocalTaxRow(policy,false)||policy.status!=='active'||policy.evidenceType!=='tax_policy_registered'||
+         policy.taxKind!=='land'||policy.operation!=='scale'||policy.value!==0||policy.factionId!==s.f.id||
+         policy.factionName!==s.f.name||json(policy.regionKeys)!==json([d.id])||json(policy.regionNames)!==json([d.name])||
+         json(policy.taxIds)!==json([tax.id])||!/^tax-policy-[1-9]\d*$/.test(policy.id)||
+         !/^edict:edict-\d+-\d+-[1-9]\d*$/.test(policy.sourceId)||
+         oneBy(rows,'id',policy.id)!==policy||oneBy(rows,'sourceId',policy.sourceId)!==policy)continue;
+      var id=policy.sourceId.slice(6),e=oneBy(g.edicts,'id',id),q=oneBy(g.qijuHistory,'_edictRef',id),
+        t=oneBy(g._edictTracker,'id',id),o=e?._landRemissionOrigin;
+      if(![e,q,t,o,t?.outcomes?.[0],t?.outcomes?.[0]?.effects?.[0]].every(x=>publicLocalTaxRow(x,false))||
+         e.status!=='promulgated'||e.source!=='polish'||o.id!==id||o.actor!==s.a.id||o.side!==s.f.id||
+         o.region!==d.id||o.place!==d.name||o.taxId!==tax.id||
+         !turn(e.turn)||e.turn>=g.turn||policy.issuedTurn!==e.turn||q.turn!==e.turn||q.time!==e.time||q.category!=='诏令'||
+         q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||e.text!==policy.text||
+         !Number.isSafeInteger(o.start)||o.start<0||o.start!==policy.startDay||o.end!==policy.endDay||
+         !Number.isSafeInteger(o.end)||!Number.isFinite(o.rate)||o.rate<=0||day<o.start||
+         !sameLocalRemissionReceipt(t,e,policy,{...o,turn:e.turn}))continue;
+      var match=/^([\u3400-\u9fff]{2,20})免田赋([一二两三123])个月。$/.exec(e.text);
+      if(!match||match[1]!==d.name||o.end!==o.start+A.number(match[2])*30)continue;
+      var source;
+      try{source=JSON.parse(o.world);}catch(_){continue;}
+      if(!Array.isArray(source)||source.length!==3||source[0]!==g.sid||source[1]!==g._campaignId||!line(source[2],140))continue;
+      var status=day>=o.end?'expired':A.active(g,policy)&&A.effectiveTax(g,d,tax).rate===0?'active':null;
+      if(status)certified.push({name:tax.name,start:o.start,end:o.end,status});
+    }
+    certified.sort((a,b)=>b.start-a.start);
+    return certified[0]&&certified[0].start!==certified[1]?.start?certified[0]:null;
+  }
   R.Civic.landRemission.view=remissionView;
+  R.Civic.landRemission.localStatus=localRemissionStatus;
   R.Civic.landRemission.fact=remissionFact;
   R.Civic.landRemission.retained=remissionRetained;
   R.Civic.landRemission.apply=function(ctx,id,proof){

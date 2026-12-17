@@ -283,11 +283,17 @@ export function createFangzhi({ root, game, profile, onPerson, onFaction, role =
   }
   function ledgerEls() {
     let L = null;
-    try { L = F.ledger(cur.id); } catch (e) { toast(e.message); }
+    try { L = F.ledger(cur.id, game.perspective()); } catch (e) { toast(e.message); }
     if (!L) return [h('p.fz-note', '此地无账可查。')];
     const out = [];
     const sec = (title, note, ...kids) => h('section.fz-sub', h('h4', title, note ? h('small', note) : null), ...kids);
     const fs = (v, unit) => (v ? `${num(Math.abs(v) >= 1e4 ? roundSig(v, 3) : Math.round(v))}${unit || ''}` : '—');   // 表里取三位有效，零记「—」
+    if (L.remission) {
+      const R = L.remission;
+      out.push(sec('本地免赋令', R.name,
+        h('p.fz-note', `第${num(R.start)}日起，第${num(R.end)}日届满（不含当日）。`),
+        h('p.fz-note', R.status === 'active' ? '本日免征。本令只改征算，不拨款、不退款。' : '本令已届满，按当天税则征算。')));
+    }
     const hasBase = L.taxes && L.taxes.rows.some((x) => x.base != null);   // 税基整列都没有就不列
     if (L.taxes) out.push(sec('赋税核算', '按现行税则与征收损耗预计一年；钱、粮、布分计',
       h('table.fz-table.fz-ledger', h('thead', h('tr', [...(hasBase ? ['税目', '税基'] : ['税目']), '名义', '上解', '留用'].map((t) => h('th', t)))),
@@ -601,6 +607,9 @@ export function createFangzhi({ root, game, profile, onPerson, onFaction, role =
       if (mode === 'circuit' && curC) { const c = F.circuit(curC.key); if (c) { curC = c; renderCircuitLeft(); renderCircuitRight(); } }
       else if (cur) { const d = F.region(cur.id); if (d) { cur = d; renderLeft(); renderRight(); } }
     } catch (_e) { /* 照旧 */ }
+  });
+  for (const event of ['view:changed', 'game:entered', 'game:left']) game.on(event, () => {
+    if (opened && mode === 'region' && vol === 'zhang') { hide(); replaceChildren(right); }
   });
   // 直接翻到人物卷（舆图小签上「此地几人」）
   const showPeople = (id) => { vol = 'renwu'; return show(id); };

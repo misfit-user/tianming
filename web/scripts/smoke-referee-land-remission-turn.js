@@ -170,7 +170,112 @@ async function abortedSave(){
  assert.equal(g._edictTracker?.filter(x=>x.id===e.id).length||0,0);
  for(const k of slots)assert.equal(await db.api.load(k),null);
 }
+async function playerLedger(){
+ const w=await start(),{c,game:g,e,B,db}=w;
+ const {build}=require('esbuild'),vm=require('node:vm'),no=()=>{};
+ c.load('tm-fiscal-statements.js');
+ g.fiscalConfig.productionTaxVersion=fiscalConfig.productionTaxVersion;
+ const places=g.adminHierarchy.fa.divisions;
+ const byId=id=>c.GM.adminHierarchy.fa.divisions.find(x=>x.id===id);
+ // Only map boot/backdrop are replaced. IDs resolve to the actual fixture
+ // divisions, and the actual adapter, ledger computation and UI render below.
+ const p8={
+  findRegion:byId,findLiveAdminDivision:r=>byId(r.id),regionTitle:r=>r.name,ownerName:()=> '甲国',isPlayerRegion:()=>true,
+  moodViewScore:()=>50,officeViewScore:()=>50,
+  regionBundle:r=>({data:r,liveDivision:r,pop:{},fiscal:{},army:{},treasury:{}})
+ };
+ c.TMPhase8FormalBridge={__p8MapParts:p8};
+ function h(tag,props,...children){
+  if(!props||typeof props!=='object'||Array.isArray(props)||props.tag){children.unshift(props);props={};}
+  const n={tag,props,classList:{add:no,remove:no,toggle:no},addEventListener:no};replace(n,...children);return n;
+ }
+ function replace(n,...kids){n.children=kids.flat(Infinity).filter(x=>x!=null&&x!==false);}
+ function text(n){return typeof n==='string'?n:(n?.children||[]).map(text).join(' ');}
+ function find(n,fn){return n&&typeof n==='object'?[...(fn(n)?[n]:[]),...n.children.flatMap(x=>find(x,fn))]:[];}
+ const {outputFiles}=await build({stdin:{
+  contents:"export { game } from './ui/adapter/game.js'; export { createFangzhi } from './ui/screens/fangzhi.js';",
+  resolveDir:path.resolve(__dirname,'..')},bundle:true,write:false,platform:'browser',format:'cjs',
+  plugins:[{name:'fixture-paint',setup(b){
+   b.onResolve({filter:/^\.\.\/(?:core\/dom|kit\/index)\.js$/},a=>a.importer.endsWith('/screens/fangzhi.js')?
+    {namespace:'paint',path:a.path}:null);
+   b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
+    'export const {h,replaceChildren}=fixturePaint;':'export const {juan,qianzi,shu,yapaiOff}=fixturePaint;'}));
+  }}]
+ });
+ Object.assign(c,{addEventListener:no,getComputedStyle:()=>({top:'0'}),TMMapRealmLayout:{}});
+ c.document.querySelector=()=>null;
+ const module={exports:{}};
+ vm.runInContext('(function(module,fixturePaint){'+outputFiles[0].text+'\n})',c)(module,
+  {h,replaceChildren:replace,juan:no,qianzi:no,shu:no,yapaiOff:no});
+ const {game,createFangzhi}=module.exports;
+ const root={append(el){root.view=el;}};
+ const page=createFangzhi({root,game});
+ const display=()=>text(root.view).replace(/\s+/g,'');
+ async function book(id){
+  await page.show(id);assert(page.opened);
+  const slips=find(root.view,n=>n.tag.startsWith('button.fz-slip')&&text(n)==='账本');
+  assert.equal(slips.length,1,'original local ledger tab');slips[0].props.onclick();
+  return display();
+ }
+ const me=game.perspective();assert(me.ruler&&me.isPlayer&&!me.previewing);
+ const [own,neighbor]=places;
+ const old=await book(own.id);
+ assert.match(old,/赋税核算/);
+ assert.doesNotMatch(old,/本地免赋令/);
+ assert(game.fangzhi.ledger(own.id,me).taxes.rows.some(x=>x.name===originalLand.name&&x.nominal>0));
+ const balance=funds(g),advance=()=>game.refereeTrial.advance(game.refereeTrial.request().ticket);
+ judge(w,{offer:true,act:true});
+ assert.equal((await advance()).state,'committed',w.errors.join('\n'));
+ const current=await book(own.id);
+ assert.match(current,/本地免赋令.*田赋折银.*第(?:六十|60)日届满.*不含当日.*本日免征/s);
+ assert.match(current,/本令只改征算，不拨款、不退款/);
+ assert.doesNotMatch(await book(neighbor.id),/本地免赋令/);
+ assert.equal(w.rate(g),0);assert.equal(funds(g),balance);
+ const showing=()=>book(own.id);
+ const saved=p=>p._edictTracker.find(x=>x.id===e.id).outcomes[0];
+ const actual=g.fiscalConfig.taxPolicies[0];
+ const shelf=async()=>Promise.all(slots.map(k=>db.api.load(k).then(x=>x.gameState.GM)));
+ for(const world of await shelf()){
+  assert.equal(saved(world).effects[0].ref,actual.id);assert.equal(w.rate(world),0);
+  assert.equal(world.fiscalConfig.taxPolicies[0].endDay,60);assert.equal(funds(world),balance);
+ }
+ const variant=async(o,k,v)=>{
+  const old=Object.getOwnPropertyDescriptor(o,k);o[k]=v;
+  try{assert.doesNotMatch(await showing(),/本地免赋令/);}
+  finally{if(old)Object.defineProperty(o,k,old);else delete o[k];}
+ };
+ await variant(actual,'status','revoked');await variant(actual,'taxIds',[otherTax.id]);
+ await variant(actual,'endDay',61);await variant(saved(g).effects[0],'ref','tax-policy-elsewhere');
+ await variant(g.qijuHistory.find(q=>q._edictRef===e.id),'visibility','private');
+ await variant(own,'controllerFactionId','fb');await variant(g,'_endTurnCommitPending',true);
+ await variant(g,'_campaignId','a-different-game');
+ // A later actual native rule may change today's rate without erasing the
+ // earlier paper receipt. Do not portray it as still exempt in that case.
+ g.fiscalConfig.taxPolicies.push({...actual,id:'tax-policy-2',sourceId:'fixture:later-current-rate',operation:'restore',value:1});
+ try{assert.equal(w.rate(g),originalLand.rate);assert.doesNotMatch(await showing(),/本日免征/);}
+ finally{g.fiscalConfig.taxPolicies.pop();}
+ // The independent native year's forecast may contain later taxable months;
+ // today being exempt never turns the annual estimate or treasury into zero.
+ assert(game.fangzhi.ledger(own.id,me).taxes.rows.some(x=>x.name===originalLand.name&&x.nominal>0));
+ judge(w,{after:true});assert.equal((await advance()).state,'committed',w.errors.join('\n'));
+ const ended=await showing();
+ assert.match(ended,/本地免赋令.*本令已届满.*按当天税则征算/s);
+ assert.doesNotMatch(ended,/本日免征/);
+ assert.equal(w.rate(g),originalLand.rate);assert.equal(funds(g),balance);
+ for(const x of await shelf()){
+  assert.equal(w.rate(x),originalLand.rate);assert.equal(saved(x).effects.length,1);
+ }
+ assert(game.observe('a').ok);
+ assert.doesNotMatch(display(),/本地免赋令/);
+ assert.doesNotMatch(await showing(),/本地免赋令/);
+ game.stopObserving();
+ assert.match(await showing(),/本令已届满/);
+ assert.equal(B.request().ready,false,'view changes do not silently restore old permission');
+ assert.equal(w.online(),0);
+ console.log('PASS actual NewUI prefecture ledger shows only the verified local remission, day-bound activity and unchanged treasury');
+}
 (async()=>{
+ await playerLedger();
  await verified();
  await durationEdges();
  await abortedSave();

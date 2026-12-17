@@ -787,7 +787,7 @@ export function bantu(f, key, withAlerts) {
 // 老账本另有户龄结构、承载力完整账、田亩诚实账（不经奏报的底账）与按粗估公式的经费核算（摆样的估数），新界面不列。
 // 财赋诸数与财赋志同口径（奏报失真层不及地方钱粮）
 const DISASTER = { drought: '旱', flood: '水', plague: '瘟', locust: '蝗', earthquake: '震', cold: '寒' };
-export function ledger(id) {
+export function ledger(id, view) {
   const p = P8();
   const r = regionOf(id);
   const div = r && p && typeof p.findLiveAdminDivision === 'function' ? p.findLiveAdminDivision(r) : null;
@@ -856,5 +856,8 @@ export function ledger(id) {
   const der = div._disasterEconomyReduce;
   const loss = der && (num0(der.farmland) > 0 || num0(der.commerceVolume) > 0) ? { farm: Math.round(num0(der.farmland) * 100), trade: Math.round(num0(der.commerceVolume) * 100) } : null;
 
-  return { taxes, treasury, achieve, disasters, loss, firstTurn: !lt && !land };
+  const remission = view?.isPlayer === true && view.previewing === false && view.ruler === true &&
+    view.id === g.playerCharacterId && p.isPlayerRegion?.(r) === true
+    ? w.TM?.Referee?.Civic?.landRemission?.localStatus?.(g, div, r.id) : null;
+  return { taxes, treasury, achieve, disasters, loss, remission, firstTurn: !lt && !land };
 }

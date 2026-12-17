@@ -769,7 +769,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-index-3';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-starter-folio-1';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -2175,9 +2175,14 @@
     return summary ? [summary.characterName,summary.factionName].filter(Boolean).join(' · ') :
       total ? total+' 个开局方案' : legacy ? '开局人选待核对' : '尚未指定';
   }
+  function yearLabel(year, withEra=false) {
+    if (Number.isInteger(year) && year<0) return '公元前 '+Math.abs(year)+' 年';
+    if (year===0) return '0 年';
+    return year ? (withEra?'公元 ':'')+year+' 年' : '';
+  }
   function dateOf(book) {
     const gs=book.gameSettings || {}, year=gs.startYear ?? book.startYear;
-    return [year ? year+' 年' : '', gs.startMonth ? gs.startMonth+' 月' : '',
+    return [yearLabel(year), gs.startMonth ? gs.startMonth+' 月' : '',
       gs.startDay ? gs.startDay+' 日' : ''].filter(Boolean).join(' ') || '纪年未定';
   }
   function deskHeader() {
@@ -3677,25 +3682,85 @@
       if (auto.mode==='error') toast('本页已合卷，但未记住此状态；重开浏览器可能恢复上次案卷。','warn');
     }),docketTitle(),'合卷');
   }
-  function starterNote() {
-    const value=$('#starter')?.value;
-    const template=app.starterTemplates.find(obj=>obj.id===value);
+  // 只读现有模板。预览时不构造草稿、不生成编号，也不触碰上一份案卷或国师上下文。
+  function starterChoice() {
+    const id=$('#starter')?.value;
+    return app.starterTemplates.find(item=>item.id===id);
+  }
+  function starterYear() {
+    const raw=$('#newYear').value.trim().replace(/[０-９]/g,c=>String(c.charCodeAt(0)-0xff10)).replace(/^[−－]/,'-');
+    if (!raw) return undefined;
+    return /^-?\d+$/.test(raw) && Math.abs(Number(raw))<=9999 ? Number(raw) : null;
+  }
+  function starterCaption(template=starterChoice()) {
     if (!template) return;
-    const details=template.id==='blank'?'只有基本字段，适合从头写。创建后可先写背景、建势力和人物。':template.detail;
-    const totals=[['characters','人物'],['factions','势力'],['events','事件'],['regions','地块']];
-    const counts=totals.filter(([key])=>template[key]?.length).map(([key,title])=>template[key].length+' '+title);
-    $('#starterNote').innerHTML='<p>'+E(details)+'</p>'+(counts.length?'<small>模板自带 · '+E(counts.join(' · '))+'</small>':'');
-    const dynasty=$('#newDyn');if(dynasty) dynasty.placeholder=template.dynasty || '可稍后填写';
-    const year=$('#newYear'), defaultYear=template.startYear||1;
-    if (year) year.placeholder='留空使用 '+defaultYear;
+    const title=$('#starterTitle'), period=$('#starterPeriod');
+    const dynasty=$('#newDyn').value.trim() || template.dynasty;
+    const entered=starterYear(), year=entered===undefined ? template.startYear||1 : entered;
+    const date=year===null?'年份待核对':yearLabel(year,true);
+    title.textContent=$('#newName').value.trim() || (template.id==='blank'?'空白剧本':template.title);
+    title.title=title.textContent;
+    period.textContent=[dynasty,date].filter(Boolean).join(' · ');
+    period.title=period.textContent;
+  }
+  function starterNote() {
+    const template=starterChoice();
+    if (!template) return;
+    const leaf=$('#starterPreview'), note=$('#starterNote');
+    if (leaf.dataset.template===template.id) return;
+    leaf.dataset.template=template.id;
+    $('#newDyn').placeholder=template.dynasty || '可稍后填写';
+    $('#newYear').placeholder='默认 '+(template.startYear||1)+' 年';
+    starterCaption(template);
+    if (template.id==='blank') {
+      note.innerHTML='<h4>从一张白纸起笔</h4><p>人物、势力与开场都由你来定。可以先写一段概述，再逐步补齐。</p>'+
+        '<dl><dt>人物</dt><dd>登记势力与人物，选定开局身份。</dd>'+
+        '<dt>舆图</dt><dd>绘制地块，指定各地归属。</dd>'+
+        '<dt>国师</dt><dd>点「请国师看本篇」拟好委托，确认后再发送。</dd></dl>';
+      return;
+    }
+    const shape=window.TM?.ScrollAtlasShape;
+    const rows=[['characters','人物'],['factions','势力'],['events','事件'],['regions','地块']];
+    const inventory=rows.map(([key,label])=>{
+      const items=template[key]||[];
+      const undrawn=key==='regions'&&shape && items.some(item=>!shape.polygons(item).length);
+      return '<dt>'+label+' <span>'+items.length+'</span></dt><dd>'+
+        E(items.map(item=>item.name).filter(Boolean).join('、') || '未预设')+
+        (undrawn?'<small>边界待绘</small>':'')+'</dd>';
+    }).join('');
+    note.innerHTML='<h4>开场叙事</h4><p>'+E(template.opening)+'</p><dl>'+inventory+'</dl>';
+  }
+  function newBook() {
+    shelfDraftBack=shelfView();
+    const templates=app.starterTemplates;
+    const choices=templates.map(item=>{
+      const title=item.id==='blank'?'空白剧本':item.title;
+      const role=[item.playerCharacter,item.playerFaction].filter(Boolean).join(' · ');
+      return '<option value="'+E(item.id)+'"'+(item.id==='blank'?' selected':'')+'>'+E(title)+'　　'+E(role||'自定开局')+'</option>';
+    }).join('');
+    dialog('新建剧本','<div class="docketNewForm"><div class="starterFields">'+
+      '<label class="field">剧本名<input id="newName" aria-describedby="draftCreateFoot" autofocus maxlength="100" required placeholder="输入剧本名"></label>'+
+      '<label class="field">底稿与开局身份<select id="starter" size="'+Math.max(2,Math.min(5,templates.length))+'" aria-describedby="starterNote">'+
+      choices+'</select></label>'+
+      '<div class="newPeriod"><label class="field">朝代（选填）<input id="newDyn" maxlength="24"></label>'+
+      '<label class="field">开局年份（选填）<input id="newYear" type="text" maxlength="12" aria-describedby="yearHint yearIssue"></label></div>'+
+      '<small id="yearHint">公元前用负数，例如 −221。</small>'+
+      '<div id="yearIssue" hidden role="alert">请填写 −9999 至 9999 的整数。</div></div>'+
+      '<section id="starterPreview" aria-label="新卷预览"><header><small>开卷预览</small>'+
+      '<h3 id="starterTitle"></h3><span id="starterPeriod"></span></header>'+
+      '<div id="starterNote" aria-live="polite" aria-atomic="true"></div></section></div>'+
+      '<div class="actions docketNewFoot"><p id="draftCreateFoot">创建的是独立草稿。点「保存」后，才会存入本机案卷库。</p>'+
+      btn('close',shelfDraftBack?'返回案卷库':'取消','','inkBtn')+btn('create','创建草稿','plus','vermilion')+
+      '</div>','newDialog supportTransfer docketNewDesk');
+    starterNote();
   }
   function createBook() {
     const name = $('#newName').value.trim(), dynasty = $('#newDyn').value.trim();
     if (!name) { $('#newName').focus();return toast('请填写剧本名。','error'); }
-    const template = $('#starter').value;
-    const year=$('#newYear'), raw=year.value.trim();
-    if (raw && (!/^-?\d+$/.test(raw) || Math.abs(Number(raw))>9999)) {
-      const optional=year.closest('details');if(optional)optional.open=true;
+    const template=starterChoice()?.id;
+    if (!template) { $('#starter').focus();return toast('请选择一份底稿。','error'); }
+    const year=$('#newYear'), entered=starterYear();
+    if (entered===null) {
       $('#yearIssue').hidden=false;year.setAttribute('aria-invalid','true');year.focus();return;
     }
     $('#yearIssue').hidden=true;year.removeAttribute('aria-invalid');
@@ -3709,11 +3774,11 @@
       copy.name = name;
       if (dynasty) copy.dynasty = dynasty;
       // 仅在新建且作者明确填写时同步两个年份；旧卷、导入卷以及模板留空时绝不改写。
-      if (raw) {
-        copy.startYear=Number(raw);
+      if (entered!==undefined) {
+        copy.startYear=entered;
         if (copy.gameSettings && typeof copy.gameSettings!=='object' || Array.isArray(copy.gameSettings))
           throw Error('此模板的历法格式不同，请在专业表单核对年份。');
-        (copy.gameSettings ||= {}).startYear=Number(raw);
+        (copy.gameSettings ||= {}).startYear=entered;
       }
       app.openScrollDocument(copy,{kind:'new',label:name});
     },name,'新建'),name,'新建');
@@ -4728,22 +4793,7 @@
         $('#raw').value = JSON.stringify(sc()); break;
       case 'selectall': $('#raw').focus(); $('#raw').select(); break;
       case 'import': uploadLease = {lease:adapter.captureLease(),from:shelfView()}; $('#file').click(); break;
-      case 'new':
-        shelfDraftBack=shelfView();
-        dialog('新建剧本','<div class="docketNewForm">'+
-          '<p class="docketNewGuide">先给剧本起个名字。创建后是可编辑的草稿，不会覆盖任何剧本。</p>'+
-          '<label class="field">剧本名<input id="newName" aria-describedby="draftCreateFoot" autofocus maxlength="100" required placeholder="输入剧本名"></label>'+
-          '<label class="field">从哪里开始<select id="starter" aria-describedby="starterNote">'+
-          app.starterTemplates.map(x => '<option value="' + E(x.id) + '">' + E(x.id==='blank'?'从空白开始':x.title+'模板') + '</option>').join('') +
-          '</select></label><div id="starterNote" aria-live="polite"></div>'+
-          '<details class="docketNewOptional"><summary>朝代和开局年份 <small>可稍后设置</small></summary>'+
-          '<div class="newPeriod"><label class="field">朝代<input id="newDyn" maxlength="24"></label>'+
-          '<label class="field">开局年份<input id="newYear" type="text" maxlength="12" aria-describedby="yearHint yearIssue"></label></div>'+
-          '<small id="yearHint">公元前用负数，例如 -221。留空会沿用模板年份。</small>'+
-          '<div id="yearIssue" hidden role="alert">用 −9999 到 9999 的整数填写开局年份。</div></details></div>'+
-          '<div class="actions docketNewFoot"><p id="draftCreateFoot">编辑后按「保存」，剧本才会出现在本机案卷库。</p>'+
-          btn('close',shelfDraftBack?'返回案卷库':'取消','','inkBtn')+btn('create','创建草稿','plus','vermilion')+
-          '</div>','newDialog supportTransfer docketNewDesk');starterNote(); break;
+      case 'new': newBook(); break;
       case 'create': createBook(); break;
       case 'add':
         if (!listPath()) return classic(group()[3]);
@@ -4945,8 +4995,10 @@
       const note=modal.querySelector('.message[data-tone=error]');
       if (note) note.textContent='';
     }
-    if (x.id==='newYear') {
-      $('#yearIssue').hidden=true;x.removeAttribute('aria-invalid');return;
+    if (x.id==='starter') { starterNote();return; }
+    if (['newName','newYear','newDyn'].includes(x.id)) {
+      if (x.id==='newYear') { $('#yearIssue').hidden=true;x.removeAttribute('aria-invalid'); }
+      starterCaption();return;
     }
     if (x.id==='shelfFind') {if (!e.isComposing) filterShelf();return;}
     if (x.id==='copyName' && !e.isComposing) {updateCopyTarget();return;}
@@ -5143,6 +5195,7 @@
       if (key==='enter' && x?.id==='duplicateName') { e.preventDefault();act('copyConfirm');return; }
       if (key==='enter' && x?.id==='copyName') { e.preventDefault();act('confirmCopy');return; }
       if (key === 'enter' && ['itemName','newName','newDyn','newYear'].includes(x?.id)) {
+        if (x.id!=='itemName' && (e.repeat || e.keyCode===229)) return;
         e.preventDefault(); act(x.id === 'itemName' ? 'createItem' : 'create');
       }
       return;

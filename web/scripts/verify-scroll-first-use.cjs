@@ -9,7 +9,7 @@ const path = require('node:path');
 const { chromium } = require(process.env.TM_WORKSHOP_PLAYWRIGHT_CORE || 'playwright-core');
 const web = path.resolve(__dirname, '..');
 const origin = 'http://127.0.0.1:18421';
-const url = origin + '/web/preview/scenario-editor-reset-preview.html?tmWorkshop=scroll';
+const url = origin + '/web/preview/scenario-editor-reset-preview.html?tmWorkshop=scroll&from=title';
 const missing = new Set(['MaShanZheng-Regular.ttf','ZCOOLXiaoWei-Regular.ttf'].map(n=>'/web/assets/fonts/'+n));
 const output = process.argv[2];
 if (output) fs.mkdirSync(output);
@@ -96,9 +96,67 @@ async function test(browser) {
   await bar('new:desk').click();
   await shot('04-name');
   assert(await focused(q('#newName')));
+  // 从同一个“新建”入口看底稿，预览不能提前打开剧本、生成副本或改变已有国师委托。
+  const picker=q('#starter'), year=q('#newYear'), dynasty=q('#newDyn'), title=q('#newName');
+  const oldBook=await page.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.id);
+  const untouched=async()=>{
+    assert.equal(await page.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.id),oldBook);
+    assert.deepEqual(await scenario(),first);
+  };
+  assert.equal(await picker.inputValue(),'blank');
+  assert(await q('#starterPreview').isVisible(),'开卷前可预读');
+  await title.fill('雁门秋');
+  await key('Tab');
+  assert(await focused(picker));
+  for(const id of ['imperial','frontier']){
+    await key('ArrowDown');
+    assert.equal(await picker.inputValue(),id);
+    const expected=await page.evaluate(id=>TM_SCENARIO_EDITOR_RESET_APP.starterTemplates.find(t=>t.id===id),id);
+    assert.equal(await q('#starterNote p').innerText(),expected.opening);
+    const names=await q('#starterNote dd').allInnerTexts();
+    for(const [i,key] of ['characters','factions','events','regions'].entries()){
+      for(const item of expected[key]) assert(names[i].includes(item.name),'预览显示模板原名 '+key);
+    }
+    assert(names[3].includes('边界待绘'),'地块名不代表已有边界');
+    const choice=await picker.locator('option:checked').textContent();
+    assert(choice.includes(expected.playerCharacter)&&choice.includes(expected.playerFaction));
+    await untouched();
+  }
+  const box=await picker.boundingBox();
+  await page.mouse.click(box.x+44,box.y+box.height/2);
+  assert.equal(await picker.inputValue(),'imperial');
+  await page.mouse.click(box.x+44,box.y+box.height*5/6);
+  assert.equal(await picker.inputValue(),'frontier');
+  await dynasty.fill('晋');await year.fill('９１３');
+  assert.equal(await q('#starterTitle').textContent(),'雁门秋');
+  assert.equal(await q('#starterPeriod').textContent(),'晋 · 公元 913 年');
+  await shot('04a-frontier');
+  await page.setViewportSize({width:1060,height:650});
+  await shot('04b-compact');
+  await title.fill('新卷《长风》'.repeat(16));
+  assert.equal(await q('#starterTitle').getAttribute('title'),await title.inputValue());
+  assert(await q('#modal').evaluate(el=>{
+    const frame=el.getBoundingClientRect(), form=el.querySelector('.inside'),list=el.querySelector('#starter');
+    return frame.top>=0&&frame.bottom<=innerHeight+1&&form.scrollWidth<=form.clientWidth+1&&
+      form.scrollHeight<=form.clientHeight+1&&list.scrollHeight<=list.clientHeight+1;
+  }),'小屏仍一次展示三份底稿、原文预览和创建按钮');
+  await year.fill('10000');await key('Enter');
+  assert(await focused(year)&&await q('#yearIssue').isVisible());await untouched();
+  await year.fill('０');
+  assert.equal(await q('#starterPeriod').textContent(),'晋 · 0 年');
+  await year.fill('−２２１');
+  assert.equal(await q('#starterPeriod').textContent(),'晋 · 公元前 221 年');
+  assert(!(await q('#yearIssue').isVisible()));
+  await picker.selectOption('blank');
+  assert.equal(await q('#starterNote dd').filter({hasText:'节帅'}).count(),0);
+  assert.equal(await year.inputValue(),'−２２１');
+  await untouched();
+  await page.setViewportSize({width:1440,height:900});
   await key('Escape');
   assert(await focused(bar('new:desk')),'取消新建返回发起按钮');
   await bar('new:desk').press('Enter');
+  assert.equal(await picker.inputValue(),'blank');
+  assert.equal(await year.inputValue(),'');
   await q('#newName').fill(blank);
   await key('Enter');
   await wait(()=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.name==='山河故人');
@@ -152,6 +210,16 @@ async function test(browser) {
   assert.equal(await page.evaluate(()=>!!TM_AuthoringAgentUI._ui.running),false);
   assert.deepEqual(await scenario(),[blank,final,'','','']);
   await shot('06-counsel');
+  await bar('new:desk').click();
+  await title.fill('临时预览');await picker.selectOption('frontier');
+  await q('#modal [data-act=create]').click();
+  await q('#modal.docketReplace [data-act=discard]').waitFor();
+  await key('Escape');
+  assert.equal(await picker.inputValue(),'frontier');
+  await key('Escape');
+  assert.equal(await request.inputValue(),brief);
+  assert.equal(await page.evaluate(()=>TM_AuthoringAgentUI._ui._deskBrief?.binding.path),'overview');
+  assert.deepEqual(await scenario(),[blank,final,'','','']);
   console.log('PASS 本篇交办只到原国师输入框，收起再开保留，未发送、未写入');
   await ctx.close();
 
@@ -184,22 +252,33 @@ async function test(browser) {
   await f('.r10Text').fill('旧卷新增未保存的独立内容');
   await f('#bar [data-act="new:desk"]').click();
   await f('#newName').fill('新朝');
+  await f('#newDyn').fill('新');
+  await f('#newYear').fill('９１３');
   await f('#starter').selectOption('imperial');
   await f('#modal [data-act=create]').click();
   await f('#modal.docketReplace .actions [data-act=close]').click();
   assert.equal(await f('#newName').inputValue(),'新朝');
+  assert.equal(await f('#starter').inputValue(),'imperial');
+  assert.equal(await f('#starterPeriod').textContent(),'新 · 公元 913 年');
   await p.keyboard.press('Escape');
   assert.equal(await f('.r10Text').inputValue(),'旧卷新增未保存的独立内容');
   await f('#bar [data-act=switch]').click();
   await f('#modal [data-act=new]').click();
   const longTitle='新朝纪事'.repeat(24);
   await f('#newName').fill(longTitle);
+  await f('#newDyn').fill('秦');await f('#newYear').fill('−２２１');
   await f('#starter').selectOption('imperial');
   await f('#modal [data-act=create]').click();
   await f('#modal.docketReplace [data-act=discard]').click();
   await p.waitForFunction(title=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.name===title,longTitle);
   const template=await p.evaluate(()=>TM_SCENARIO_EDITOR_RESET_APP.buildStarterScenario('imperial'));
   assert.equal(await f('.r10Text').inputValue(),template.overview);
+  const starterState=()=>p.evaluate(()=>{
+    const s=TM_SCENARIO_EDITOR_RESET_APP.state.scenario;
+    return [s.dynasty,s.startYear,s.gameSettings.startYear,s.opening,s.playerInfo.characterName,s.map.regions.map(r=>r.name)];
+  });
+  const created=['秦',-221,-221,template.opening,template.playerInfo.characterName,template.map.regions.map(r=>r.name)];
+  assert.deepEqual(await starterState(),created);
   await p.setViewportSize({width:1060,height:650});
   assert.equal(await f('.r10Crumbs > span:first-child').getAttribute('title'),longTitle);
   const cramped=await f('.r10Crumbs').evaluate(el=>{
@@ -211,6 +290,17 @@ async function test(browser) {
     const tools=n.closest('.r10DeskTop').querySelector('.flDeskActions');
     return n.getBoundingClientRect().right<=tools.getBoundingClientRect().left+1;
   }),'卷名不得压住国师控件');
+  await f('#bar [data-act=map]').click();
+  await f('#atlasTop [data-atlas=back]').click();
+  await f('.r10Text').waitFor();
+  assert.deepEqual(await starterState(),created);
+  await f('#bar [data-act=save]').click();
+  await p.waitForFunction(()=>TM_SCENARIO_EDITOR_RESET_APP.state.workbenchRoot?.revision===1);
+  await p.locator('#tm-scroll-editor #sheet[aria-busy=true]').waitFor({state:'hidden'});
+  await p.reload({timeout:70000});await f('#bar [data-act=save]').waitFor({timeout:60000});
+  assert.deepEqual(await starterState(),created);
+  assert.match(await f('.stateOrigin').textContent(),/公元前 221 年/);
+  console.log('PASS 底稿预览不换卷、方向键换底稿、全角与公元前年份、地块和开局身份保存重开');
   await second.close();
   console.log('PASS 导入预检取消、同文旧稿不清理、离卷确认保护、案卷库非空模板、长卷名');
 }

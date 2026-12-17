@@ -1269,37 +1269,98 @@
 }
 #sheet[data-tm-layout=desktop] #modal.jrShelf.r14Shelf.docketDeskV2 #shelfNone small {font:465 12px/1.5 var(--ed-sans);}
 
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk {width:min(545px,calc(100vw - 72px));border-radius:8px;}
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk>.inside {padding:16px 23px 0;}
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm {max-width:45rem;}
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewGuide {
-  color:var(--ed-muted);font:470 14px/1.55 var(--ed-sans);margin:0 0 15px;
+/* 新建 · 原生的单选列表与开卷预览。只读纸页和正文共用一套纸色、题字和卷首画。 */
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk {
+  width:min(860px,calc(100vw - 40px));max-width:calc(100vw - 20px);border-radius:6px;
 }
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk>.inside {padding:22px 24px 0;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm {
+  display:grid;grid-template-columns:minmax(0, .9fr) minmax(0,1.1fr);gap:27px;align-items:start;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .starterFields {min-width:0;}
 #sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm label.field {
-  display:grid;gap:6px;color:var(--ed-ink);font:620 13px/1.45 var(--ed-sans);margin:0 0 12px;
+  display:grid;gap:7px;color:var(--ed-ink);font:620 14px/1.45 var(--ed-sans);margin:0 0 18px;
 }
 #sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm :is(input,select) {
-  width:100%;min-height:40px;margin:0;font:490 14px/1.38 var(--ed-sans);
+  width:100%;min-height:42px;margin:0;font:490 15px/1.38 var(--ed-sans);
 }
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm #starterNote {padding:0;margin:-5px 0 15px;border:0;background:transparent;color:var(--ed-muted);}
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote p {margin:0 0 3px;color:var(--ed-muted);font:470 13px/1.55 var(--ed-sans);}
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm select {
-  appearance:auto;padding-inline-end:8px;cursor:pointer;
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm #starter {
+  display:block;appearance:none;background:var(--ed-page);padding:0;height:auto;cursor:pointer;overflow-y:auto;
 }
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional {
-  margin:0 0 12px;padding:6px 0;
-  border-block:1px solid var(--ed-hair);
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starter option {
+  padding:10px 14px;border-inline-start:3px solid transparent;cursor:pointer;color:var(--ed-text);
 }
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional summary {
-  min-height:30px;padding:5px 0;cursor:pointer;color:var(--ed-ink);font:630 13px/1.45 var(--ed-sans);
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starter option:hover {background:var(--ed-hover);}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starter option:checked {
+  background:linear-gradient(90deg,#edd9c8,#f2e4d6);border-inline-start-color:var(--ed-sign);color:#742f22;font-weight:700;
+  /* Chromium 聚焦原生列表时会把选中文本改为白色。 */
+  -webkit-text-fill-color:#742f22;
 }
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional summary small {
-  margin-inline-start:4px;font:465 11px/1.45 var(--ed-sans);color:var(--ed-muted);
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .newPeriod {
+  display:grid;gap:12px;grid-template-columns:1fr 1fr;
 }
-#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewOptional[open] .newPeriod {
-  margin-top:8px;display:grid;gap:11px;grid-template-columns:1fr 1fr;
-}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .newPeriod label.field {margin:0 0 5px;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk :is(#yearHint,#yearIssue) {color:var(--ed-muted);font:480 12px/1.5 var(--ed-sans);}
 #sheet[data-tm-layout=desktop] #modal.docketNewDesk #yearIssue:not([hidden]) {color:var(--ed-sign);margin-top:4px;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterPreview {
+  align-self:stretch;min-width:0;color:var(--ed-text);background:var(--r17-texture),var(--ed-well);
+  border:1px solid #c8ae8d;box-shadow:0 2px 0 #faf3e4,0 3px 0 #cfbb9d,0 8px 13px #7e593614;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterPreview header {
+  position:relative;isolation:isolate;padding:16px 22px;background:#f5e7cf66;border-bottom:1px solid #d3bba0;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterPreview header::before {
+  content:"";position:absolute;inset:0;z-index:-1;opacity:.87;
+  background:url("img/scroll-palace.webp") right 49% / cover no-repeat;
+  mask-image:linear-gradient(90deg,transparent 10%,#0003 42%,#000 88%);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterPreview[data-template=blank] header::before {
+  background-position:left 52%;background-size:180% auto;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterPreview[data-template=frontier] header::before {
+  background-image:url("img/workshop-map-relief.webp");background-position:39% 41%;background-size:220% auto;
+  filter:grayscale(1) sepia(.82) saturate(1.45) contrast(1.18);opacity:.86;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterPreview header small {
+  font:640 12px/1.5 var(--ed-sans);letter-spacing:.14em;color:var(--ed-sign);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk :is(#starterTitle,#starterPeriod) {
+  display:block;max-width:72%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterTitle {
+  margin:3px 0 5px;font:710 27px/1.35 var(--ed-serif);letter-spacing:.035em;color:#3f291e;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterPeriod {
+  font:530 13px/1.4 var(--ed-sans);color:#664433;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm #starterNote {
+  padding:16px 22px;margin:0;background:transparent;border:0;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote h4 {
+  margin:0 0 5px;font:650 13px/1.5 var(--ed-sans);color:var(--ed-sign);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote p {
+  margin:0;font:500 16px/1.8 var(--ed-serif);color:var(--ed-ink);overflow-wrap:anywhere;
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote dl {
+  display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;border-top:1px solid var(--ed-hair);
+  margin:14px 0 0;padding:12px 0 0;font:490 13px/1.55 var(--ed-sans);
+}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote dt {color:#78513d;font-weight:630;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote dt span {margin-left:3px;font:500 12px/1 var(--ed-num);}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote dd {margin:0;color:var(--ed-text);overflow-wrap:anywhere;}
+#sheet[data-tm-layout=desktop] #modal.docketNewDesk #starterNote dd small {
+  display:inline-block;margin-inline-start:9px;color:var(--ed-sign);font:500 12px/1.5 var(--ed-sans);
+}
+@media(max-width:745px) {
+  #sheet[data-tm-layout=desktop] #modal.docketNewDesk>.inside {padding:14px 16px 0;}
+  #sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewForm {grid-template-columns:minmax(0,1fr);gap:15px;}
+}
+@media(forced-colors:active) {
+  #sheet[data-tm-layout=desktop] #modal.docketNewDesk #starter option:checked {
+    border-color:Highlight;outline:1px solid Highlight;outline-offset:-2px;-webkit-text-fill-color:currentColor;
+  }
+}
 #sheet[data-tm-layout=desktop] #modal.docketNewDesk .docketNewFoot {
   display:flex;align-items:center;gap:8px;margin-top:8px;background:var(--ed-paper);
 }

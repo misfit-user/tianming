@@ -267,6 +267,13 @@ async function testFolio(browser) {
   assert(yuan>=0);
   await shot('07a-record');
   await noOverlap(1060,650,'人物操作不被挤出');
+  await shot('07a-compact');
+  await action('findEntry','#work').click();
+  assert(await focused(alias));
+  const compact=await q('#modal').boundingBox();
+  assert(compact.y>=0&&compact.y+compact.height<=651,'窄屏字段抽屉完整留在视口');
+  await key('Escape');
+  assert(await focused(action('findEntry','#work')),'取消便检回到打开它的按钮');
   await noOverlap(1440,900,'人物操作不被挤出');
 
   // 同一套检索的全卷检索入口和本条入口均保留；从姓名搜索结果打开的是同一身份。
@@ -283,8 +290,21 @@ async function testFolio(browser) {
   await alias.fill('官职');
   assert(await exactField('职衔（原文）').count());
   await shot('08a-fields');
+  await alias.fill('所在地');
+  const place=result(/^所在地$/u);
+  assert.match(await place.innerText(),/广州府.*已绑定地块/u);
+  await alias.fill('五常');
+  assert.deepEqual(await q('#found .finderRow b').allTextContents(),['仁','义','礼','智','信']);
+  await shot('08a-wuchang');
+  await key('ArrowDown');assert(await focused(exactField(/^仁$/u)));
+  await key('ArrowUp');assert(await focused(alias));
+  await action('findScope:all','#modal').click();
+  assert.equal(await alias.inputValue(),'五常');assert(await focused(alias));
+  await action('findScope:entry','#modal').click();
+  assert.equal(await alias.inputValue(),'五常');assert(await focused(alias));
   await alias.fill('职衔（原文）');
-  await key('Enter');assert(await focused(exactField('职衔（原文）').first()));
+  await alias.evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,composed:true})));
+  assert(await focused(alias),'正在用输入法时 Enter 不跳出检索');
   await key('Enter');
   const positions=q('[data-path="characters.'+yuan+'.officialTitle"]');
   assert(await focused(positions),'定位后不改选其他人物，直接聚焦可编辑的原字段');
@@ -314,7 +334,7 @@ async function testFolio(browser) {
   await clear();
   const unchanged=await p.evaluate(i=>TM_SCENARIO_EDITOR_RESET_APP.state.scenario.characters[i].officialTitle,yuan);
   assert.equal(unchanged,await positions.inputValue());
-  console.log('PASS 官卷人物档案 1060/1440、全卷 Ctrl+K→本条→聚焦字段、整条/单格交办不同范围');
+  console.log('PASS 官卷人物档案 1060/1440、全卷与本条双向切换、地图绑定与五常、键鼠定位及两种交办范围');
 
   await action('ch:7','#chapters').click();
   await noOverlap(1060,650,'事件入口不被挤出');
@@ -322,10 +342,16 @@ async function testFolio(browser) {
   await action('findEntry','#work').click();
   await alias.fill('触发');
   assert(await result(/触发/).count(),'事件专用分栏能找到触发字段');
-  await action('fieldFocus:0','#found').press('Enter');
+  await exactField(/^触发条件原文$/u).click();
   assert.equal(await q('#work .tabStrip .tabs button[aria-pressed=true]').innerText(),'触发与结果');
   await shot('09-event');
-  console.log('PASS 事件仍保留原事件页分栏和隐藏字段定位');
+  await action('findEntry','#work').click();
+  await alias.fill('已经触发');
+  await key('Enter');
+  const hidden=q('#work details.evDetails [data-path$=".triggered"]');
+  assert(await hidden.count()&&await focused(hidden));
+  assert(await hidden.evaluate(el=>el.closest('details').open));
+  console.log('PASS 事件专用分栏与折叠字段定位');
   await ctx.close();
 
   // 第二个编辑窗口开同名条目。按当前原文 ID 精确定位；保存重开后只改选中的人。

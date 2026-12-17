@@ -1915,6 +1915,9 @@
   margin:2px;color:#833e30;background:transparent;border:1px solid transparent;border-radius:2px;
   font:600 12px/1.4 var(--ed-sans);
 }
+#sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldUnavailable{
+  display:grid;place-items:center;flex:none;min-width:55px;color:#776251;font:500 11px/1.4 var(--ed-sans);
+}
 #sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldBrief:hover{background:#edddc8;border-color:#ceaf93}
 #sheet[data-tm-layout=desktop] #modal.folioFind .folioFieldBrief svg{width:16px;height:16px}
 #sheet[data-tm-layout=desktop] #modal.folioFind .folioFindFoot{

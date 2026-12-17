@@ -769,7 +769,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-index-2';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-index-3';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -1766,6 +1766,7 @@
       (permits?btn('eventCounsel','核对本条','fan','evCounsel','aria-haspopup="dialog" title="只读核对本条事件及卷内引用，不自动发送"'):'')+
       '</div></header>';
   }
+  const eventFieldNames=Object.freeze({description:'正文',desc:'正文',trigger:'触发条件原文',effect:'结果原文'});
   function eventFields(items) {
     const stem=base()+'.';
     const selected=keys=>items.flatMap((row,i)=>keys.includes(row[0].slice(stem.length))?[i]:[]);
@@ -1775,7 +1776,7 @@
     }).join('');
     const fieldsBlock=(list,labels)=>'<div class="fields evGrid">'+groupItems(list,labels)+'</div>';
     const disclosure=(label,list)=>list.length?'<details class="evDetails"><summary>'+label+'</summary>'+fieldsBlock(list)+'</details>':'';
-    const labels={description:'正文',desc:'正文',trigger:'触发条件原文',effect:'结果原文'};
+    const labels=eventFieldNames;
     const heading=(label,help)=>'<header class="evPaperHead"><h3>'+label+'</h3>'+(help?'<p>'+help+'</p>':'')+'</header>';
     const article=content=>'<article class="evPaper">'+content+'</article>';
     const other=list=>items.map((_,i)=>i).filter(i=>!list.includes(i));
@@ -4316,10 +4317,10 @@
   }
   function folioFieldReadout(p) {
     const x=val(p), link=viewTable?.describe(p);
-    if(link){
-      const resolved=links.lookup(link);
-      if(resolved.row?.title)return {value:resolved.row.title,note:resolved.warning||''};
-      if(resolved.warning && !link.multi)return {value:scalar(link.raw)||'待核对',note:resolved.warning};
+    if(link&&!link.multi){
+      const place=links.locationChoice(link), resolved=place||links.lookup(link);
+      if(resolved.warning)return {value:scalar(x).trim()||scalar(resolved.value)||'未填写',note:resolved.warning};
+      if(resolved.row?.title)return {value:resolved.row.title,note:place?'已绑定地块':''};
     }
     if(Array.isArray(x))return {value:x.length?x.length+' 项':'未收录',note:''};
     if(x!=null && typeof x==='object')return {value:Object.keys(x).length?'已收录 · 在档案中展开':'未收录',note:''};
@@ -4330,11 +4331,12 @@
     const exact=searchText(word).trim();
     if(folioFindCurrent(ticket) && ticket.path) groups().forEach(([tabName,rows],tab)=>{
       let sub='';
-      for(const [path,label,type,,heading] of rows) {
+      for(const [path,original,,,heading] of rows) {
         if(heading)sub=heading;
         if(path!==ticket.path&&!path.startsWith(ticket.path+'.')||seen.has(path))continue;
         seen.add(path);
         const tabLabel=folioTabName(tabName,tab), leaf=path.split('.').at(-1);
+        const label=eventDeskActive()&&Object.hasOwn(eventFieldNames,leaf)?eventFieldNames[leaf]:original;
         const {value,note}=folioFieldReadout(path);
         // 字段名和常用叫法排在前面；同分栏只出现一次，避免字段权重把目录割碎。
         const alias=Object.hasOwn(fieldAliases,leaf)?fieldAliases[leaf]:'';
@@ -4356,14 +4358,16 @@
       const current=value.replace(/\s+/g,' ').slice(0,100)+(value.length>100?'…':'');
       return section+'<div class="folioFieldResult">'+btn('fieldFocus:'+i,
         '<span><b>'+E(label)+'</b><small>'+E(sub || tabLabel)+'</small></span><span class="folioFieldValue">'+E(current)+
-        (note?'<small> · 关联待核对</small>':'')+'</span>'+icon('right'),'','finderRow',
+        (note?'<small> · '+E(note)+'</small>':'')+'</span>'+icon('right'),'','finderRow',
         'title="跳到'+E(tabLabel+' · '+label)+'"')+
         (brief?btn('fieldBrief:'+i,'核对','fan','folioFieldBrief','aria-haspopup="dialog" aria-label="请国师只读核对：'+E(label)+
-          '" title="请国师只读核对这格：'+E(label)+'"'):'')+'</div>';
+          '" title="准备单格交办，不自动发送：'+E(label)+'"'):'<span class="folioFieldUnavailable" title="这一格没有可唯一定位的身份，不能直接交办">仅定位</span>')+'</div>';
     }).join('')||'<p class="folioFindEmpty">本条没有匹配字段。可缩短关键词，或切到「全卷检索」查其他条目。</p>';
   }
   const findShortcuts=[[1,'查人物','man'],[2,'查势力','flag'],[7,'查事件','cal']];
   function refreshFind(word) {
+    if(!findDesk||!modal.open||!modal.classList.contains('folioFind'))return;
+    $('#found').scrollTop=0;
     if(findDesk?.scope==='entry')return folioFieldRows(word);
     if(searchTokens(word).length)return findRows(word);
     results=[];
@@ -4382,7 +4386,7 @@
       btn('findScope:all','全卷检索','','','aria-pressed="'+!entryScope+'"')+'</div>':'';
     dialog('卷内查找','<div class="folioFindTop"><div class="folioFindContext"><span aria-hidden="true">检</span>'+
       '<div><b title="'+E(entryScope?subject:shortName(sc()))+'">'+E(entryScope?subject:'在当前案卷查找')+'</b>'+
-      '<small>'+E(entryScope?'只查这条档案。定位原字段，或请国师核对这一格。':'查当前案卷的条目、字段和可定位的原文。')+'</small></div>'+tabs+'</div>'+
+      '<small>'+E(entryScope?'定位原字段，或把单格带给国师（不自动发送）。':'查当前案卷的条目、字段和可定位的原文。')+'</small></div>'+tabs+'</div>'+
       '<label class="field"><span class="srOnly">'+(entryScope?'查找本条字段':'查找全卷')+'</span><div class="finder">'+icon('search')+
       '<input type="search" id="findInput" autofocus autocomplete="off" maxlength="160" aria-controls="found" value="'+E(word)+
       '" placeholder="'+(entryScope?'查字段名、分栏或本条的值':'如：袁崇焕、都察院、训练')+'"></div></label>'+
@@ -4392,7 +4396,7 @@
   }
   function takeFolioField(i,brief=false) {
     const ticket=findDesk, hit=ticket?.scope==='entry'&&ticket.fields[i];
-    if(!hit||!folioFindCurrent(ticket))return toast('这条档案或字段已有变化，请重新查找。','warn');
+    if(!modal.open||!modal.classList.contains('folioFind')||!hit||!folioFindCurrent(ticket))return toast('这条档案或字段已有变化，请重新查找。','warn');
     if(brief){
       const target=window.TM.ScrollHandoff?.inspect(sc(),hit.path);
       if(!hit.brief||!target?.canIdentify)return toast('无法唯一定位这一格，没有交办。','warn');
@@ -5109,6 +5113,12 @@
           x?.id==='copyName'?'confirmCopy':modal.classList.contains('docketReplace') && $('[data-act="saveNext"]')?'saveNext':'';
         if (command) act(command);
         return;
+      }
+      if (x?.id==='findInput') {
+        if(e.isComposing || e.keyCode===229)return;
+        if(key==='enter' && findDesk?.scope==='entry' && findDesk.fields.length===1){
+          e.preventDefault();if(!e.repeat)act('fieldFocus:0');return;
+        }
       }
       if (['auditSearch','findInput','changeFind','refFind'].includes(x?.id) && ['arrowdown','enter'].includes(key)) {
         e.preventDefault();$('#modal .finderRow')?.focus();return;

@@ -848,7 +848,7 @@ function _endTurn_clearCommittedInputs() {
 }
 
 // 纯展示阶段：只在事务 commit 后调用。这里的异常可降级，不能反向回滚已提交世界。
-function _endTurn_render(presentation) {
+function _endTurn_render(presentation, refereeReportOnly) {
   presentation = presentation || {};
   var btn = (typeof _$ === 'function' ? (_$("btn-end") || _$("btn-end-turn")) : null);
   if (typeof renderQiju === 'function') renderQiju();
@@ -856,11 +856,11 @@ function _endTurn_render(presentation) {
   var _wdm=typeof _$ === 'function' ? _$('wendui-modal') : null;if(_wdm)_wdm.remove();
   if (typeof renderGameState === 'function') renderGameState({ skipStateSync: true });
   if (typeof hideLoading === 'function') hideLoading();
-  if (typeof showTurnResult === 'function') showTurnResult(presentation.shijiHtml || '', presentation.shijiIndex);
+  if (!refereeReportOnly && typeof showTurnResult === 'function') showTurnResult(presentation.shijiHtml || '', presentation.shijiIndex);
   setTimeout(function() {
     if (typeof PromptLayerCache !== 'undefined' && PromptLayerCache.preload) PromptLayerCache.preload();
   }, 500);
-  (presentation.pendingToasts || []).forEach(function(msg, i) { setTimeout(function(){ toast(msg); }, 500 + i * 800); });
+  if (!refereeReportOnly) (presentation.pendingToasts || []).forEach(function(msg, i) { setTimeout(function(){ toast(msg); }, 500 + i * 800); });
   if (btn) { btn.textContent="\u23F3 \u9759\u5F85\u65F6\u53D8";btn.style.opacity="1"; }
   if (typeof updateTimeDisplay === 'function') updateTimeDisplay();
   if (typeof updateTopVariables === 'function') updateTopVariables();
@@ -871,8 +871,9 @@ function _endTurn_render(presentation) {
   if (P.map && P.map.enabled && typeof refreshMapDisplay === 'function') refreshMapDisplay();
 }
 
-function _endTurn_showRenderFallback(error) {
+function _endTurn_showRenderFallback(error, refereeReportOnly) {
   try { if (typeof hideLoading === 'function') hideLoading(); } catch (_) {}
+  if (refereeReportOnly) return;
   var message = String(error && (error.message || error) || 'unknown render error');
   var safe = message.replace(/[&<>"']/g, function(ch) { return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch]; });
   if (typeof showTurnResult === 'function') {

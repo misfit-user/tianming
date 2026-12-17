@@ -623,10 +623,23 @@ const refereeTrial = {
   isWorld() { return !!rehearse()?.partition(); },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   request() { return perspective().previewing ? {visible:this.isWorld(),ready:false,reason:'借观时不能启动裁判。'} : rehearse()?.request() || {visible:false}; },
-  async advance(ticket) {
+  async advance(ticket, { onCommitted, onRestored, onProgress } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};
     return await rehearse()?.run(ticket, {
-      onCommitted: turn => { if (!perspective().previewing) bus.emit('game:advanced', {turn}); }
+      onCommitted: (turn, locate) => {
+        if (perspective().previewing) return;
+        bus.emit('game:advanced', {turn});
+        if (!perspective().previewing && typeof onCommitted === 'function') {
+          const find = typeof locate === 'function' ? () => perspective().previewing ? null : locate() : null;
+          try { onCommitted(turn,find); } catch (error) { console.warn('[referee-rehearsal] commit notice unavailable', error); }
+        }
+      },
+      onProgress: stage => {
+        if (!perspective().previewing && typeof onProgress === 'function') onProgress(stage);
+      },
+      onRestored: kind => {
+        if (!perspective().previewing && typeof onRestored === 'function') onRestored(kind);
+      }
     }) || {ok:false,state:'blocked'};
   },
   cancel(ticket) { return !!ticket && rehearse()?.stop(ticket) === true; }

@@ -1283,7 +1283,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // ---------- 推演（过回合 / 即时时钟随时推演） ----------
   function confirmAdvance() {
     if (readOnly()) return;
-    if (openRehearsalTurn(game,refresh,()=>{ if (!readOnly()) issues.open(); })) return;
+    if (openRehearsalTurn(game,refresh,()=>{ if (!readOnly()) issues.open(); },
+      idx=>{ if (!readOnly()) annals(idx); })) return;
     const d = game.select.date();
     const cs = game.clock.state();
     const t = prof.ling;

@@ -112,7 +112,8 @@ async function main(){
     await page.addScriptTag({url:origin+'/__referee_fixture_answer.js'});
     const mounted=await page.evaluate(async sid=>{
       if(P.ai?.key||P.ai?.secondary?.key)throw Error('expected a fresh no-key profile');
-      window.__rehearsalFixture={requests:0,binds:0,events:0};
+      window.__rehearsalFixture={requests:0,binds:0,events:0,autoAnnals:0};
+      window.__newui.game.on('game:turn-result',()=>window.__rehearsalFixture.autoAnnals++);
       window.__newui.game.on('game:advanced',()=>window.__rehearsalFixture.events++);
       const modelFactory=window.__fixedRehearsalFixture;
       return await TM.Referee.Rehearsal.stage(sid,()=>{
@@ -158,14 +159,22 @@ async function main(){
       await report.waitFor({state:'visible',timeout:180000});
       assert.match(await report.innerText(),/已按原回执核对/);
       assert.equal(await page.evaluate(()=>GM.turn),turn+1);
-      await report.getByText('收卷',{exact:true}).click();await report.waitFor({state:'hidden'});
-      console.log('clicked, committed & reported',sid,turn);
-      // The real end-turn also opens Annals. Dismiss it as a player would
-      // before interacting with the underlying clock (do not bypass overlays).
+      assert.equal(await page.evaluate(()=>__rehearsalFixture.autoAnnals),0);
+      assert.equal(await annals.isVisible(),false,'an isolated commit never automatically opens Annals');
+      const samePage=await page.evaluate(t=>{
+        const rows=window.__newui.game.select.annals().filter(a=>a.turn===t);
+        return rows.length===1&&rows[0].title===TM.Referee.PublicHistory.title&&rows[0].summary===TM.Referee.PublicHistory.text;
+      },turn);
+      assert(samePage,'the original public reader has exactly this confirmed trial page');
+      await report.getByRole('button',{name:'查看本回合公开试录',exact:true}).click();
+      await report.waitFor({state:'hidden'});
       await annals.waitFor({state:'visible'});
+      assert.match(await annals.innerText(),/卷不[錄录]/);
+      assert.match(await annals.locator('.tiantou small').innerText(),new RegExp('第['+turn+'一二三'[turn-1]+']回合'));
+      assert.equal(await page.evaluate(()=>__rehearsalFixture.autoAnnals),0);
       await annals.getByRole('button',{name:'收卷',exact:true}).click();
       await annals.waitFor({state:'hidden'});
-      console.log('closed original Annals panel',sid,turn);
+      console.log('clicked, committed, and explicitly opened original Annals panel',sid,turn);
     }
     const evidence=await page.evaluate(async()=>{
       const a=await TM_SaveDB.load('autosave'),b=await TM_SaveDB.load('slot_0');

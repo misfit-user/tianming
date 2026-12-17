@@ -39,6 +39,25 @@
   function sameFaction(G,a,b){if(a===b)return true;var f=faction(G,a);return !!f&&(f.id===b||f.name===b);}
   function getFactionAccountRef(o){var G=game(o),fid=o.factionId||playerId(G),internal=o.kind==='internal',found=definitions(G).find(function(a){var s=a.source||{};return a.kind!=='pool'&&sameFaction(G,a.factionId||s.id,fid)&&(internal?s.kind==='neitang'||s.kind==='innerTreasury':s.kind==='guoku'||s.kind==='faction');});return found?found.id:(!declared(G)&&sameFaction(G,fid,playerId(G))?(internal?'neitang':'guoku'):null);}
   function getRegionAccountRefs(o){var G=game(o),out={};definitions(G).forEach(function(a){var s=a&&a.source||{};if(a&&a.kind!=='pool'&&s.kind==='region'&&s.id&&(!o.factionId||sameFaction(G,a.factionId,o.factionId)))out[s.id]=a.id;});return out;}
+  // Only the faction's real physical central book has no legacy scenario quota.
+  // A pool, a department labelled "central", or an ambiguous reference is not that book.
+  function centralStockOwner(G,a,target){
+    var s=a.source||{}, rows=G.facs||G.factions||[], current=playerId(G);
+    if(a.kind!=='physical'||a.scope!=='central'||(s.kind!=='guoku'&&s.kind!=='faction'))return null;
+    if(config(G)){
+      if(!declared(G)||!a.factionId||definitions(G).filter(function(d){return d&&d.id===a.id;}).length!==1||
+         (s.kind==='faction'&&!s.id))return null;
+    }else if(a.id!=='guoku'||s.kind!=='guoku')return null;
+    function uniqueOwner(id){
+      var matches=id&&rows.filter(function(f){return f&&(f.id===id||f.name===id);});
+      return matches&&matches.length===1?matches[0]:null;
+    }
+    var owner=uniqueOwner(a.factionId||current), player=uniqueOwner(current), key=owner&&(owner.id||owner.name);
+    if(!key||!player||uniqueOwner(key)!==owner||(s.id&&uniqueOwner(s.id)!==owner)||
+       target!==(owner===player?G.guoku:owner.treasury)||target===G.neitang||
+       rows.some(function(f){return f&&(f.innerTreasury===target||(f!==owner&&f.treasury===target));}))return null;
+    return key;
+  }
   function locate(G,a,lookup){
     var s=a&&a.source||{},target=null,kind=s.kind,fid=a.factionId||s.id||playerId(G),key='';
     if(s.kind==='guoku'||s.kind==='neitang'||s.kind==='innerTreasury'||s.kind==='faction'){
@@ -51,12 +70,12 @@
     if(!target||((s.kind==='region'||s.kind==='department')&&target.id!==s.id))return null;
     if(s.kind==='region'&&['children','divisions','subRegions'].some(function(k){return target[k]&&target[k].length;}))return null;
     if((s.kind==='region'||s.kind==='department')&&a.factionId&&target.factionId&&!sameFaction(G,a.factionId,target.factionId))return null;
-    return {id:a.id,name:a.name||a.id,definition:a,kind:kind,target:target,key:key||s.kind+':'+(s.id||''),source:s};
+    return {id:a.id,name:a.name||a.id,definition:a,kind:kind,target:target,key:key||s.kind+':'+(s.id||''),source:s,centralStockOwner:kind==='guoku'?centralStockOwner(G,a,target):null};
   }
   function expand(G,ref,stack,lookup){
     var a=definition(G,ref,lookup);if(!a)return {entries:[],missing:['account:'+ref]};
     stack=stack||[];if(stack.indexOf(ref)>=0)return {entries:[],missing:['account-cycle:'+ref]};
-    if(a.kind!=='pool'){var loc=locate(G,a,lookup);return {entries:loc?[loc]:[],missing:loc?[]:['source:'+ref]};}
+    if(a.kind!=='pool'){var loc=locate(G,a,lookup);return {entries:loc?[loc]:[],missing:loc?[]:['source:'+ref],centralStockOwner:loc&&loc.centralStockOwner};}
     var out={entries:[],missing:[]},seen={};
     (a.members||[]).forEach(function(member){var next=expand(G,typeof member==='string'?member:member.ref,stack.concat(ref),lookup);Array.prototype.push.apply(out.missing,next.missing);next.entries.forEach(function(e){if(!seen[e.key]){seen[e.key]=true;out.entries.push(e);}});});
     if(!out.entries.length&&!out.missing.length)out.missing.push('empty-pool:'+ref);
@@ -68,13 +87,15 @@
     var a=account(loc),b=box(loc,k),stock=number(b&&b.stock);
     if(stock==null&&a&&loc.kind!=='region'&&loc.kind!=='department')stock=number(a[k]);
     if(stock==null&&a&&k==='money'&&loc.kind!=='region'&&loc.kind!=='department')stock=number(a.balance);
-    var available=loc.kind==='region'||loc.kind==='department'?number(b&&b.available):stock;if(available==null)available=stock;
+    var available=loc.kind==='region'||loc.kind==='department'||loc.centralStockOwner?number(b&&b.available):stock;if(available==null)available=stock;
     return {stock:stock,available:available==null?null:Math.min(stock==null?available:stock,available),quota:number(b&&b.quota),used:number(b&&b.used),deficit:number(b&&b.deficit),thisTurnIn:number(b&&b.thisTurnIn),thisTurnOut:number(b&&b.thisTurnOut),known:stock!=null};
   }
   function combined(entries){var out={};RES.forEach(function(k){var rows=entries.map(function(e){return resource(e,k);}),r={};['stock','available','quota','used','deficit','thisTurnIn','thisTurnOut'].forEach(function(f){r[f]=rows.length&&rows.every(function(x){return x[f]!=null;})?round(rows.reduce(function(n,x){return n+x[f];},0)):null;});r.known=rows.length>0&&rows.every(function(x){return x.known;});out[k]=r;});return out;}
   function getAccountView(o){
     var G=game(o),a=definition(G,o&&o.ref),e=expand(G,o&&o.ref);
-    var resources=combined(e.entries);return {known:!!a&&!e.missing.length&&RES.every(function(k){return resources[k].known;}),exists:!!a&&!e.missing.length,id:o&&o.ref,name:a&&(a.name||a.id)||'',kind:a&&a.kind||'unknown',scope:a&&a.scope,factionId:a&&a.factionId,physicalAccountIds:e.entries.map(function(x){return x.id;}),resources:resources,period:e.entries.length&&account(e.entries[0])&&(account(e.entries[0]).accounting||account(e.entries[0]).period)||null,missing:e.missing,isReadOnly:true};
+    var resources=combined(e.entries), owner=e.centralStockOwner;
+    if(owner)RES.forEach(function(k){resources[k].quota=null;resources[k].used=null;});
+    return {known:!!a&&!e.missing.length&&RES.every(function(k){return resources[k].known;}),exists:!!a&&!e.missing.length,id:o&&o.ref,name:a&&(a.name||a.id)||'',kind:a&&a.kind||'unknown',scope:a&&a.scope,factionId:a&&a.factionId||owner||undefined,physicalAccountIds:e.entries.map(function(x){return x.id;}),resources:resources,period:e.entries.length&&account(e.entries[0])&&(account(e.entries[0]).accounting||account(e.entries[0]).period)||null,missing:e.missing,isReadOnly:true};
   }
   function distinctPhysicalPair(o) {
     var G=game(o), from=definition(G,o?.from), to=definition(G,o?.to);
@@ -133,6 +154,7 @@
     if(bad)return {ok:false,reason:bad};
     var src=expand(G,from),dst=to?expand(G,to):{entries:[],missing:[]};
     if(src.missing.length||dst.missing.length)return {ok:false,reason:'account-missing',missing:src.missing.concat(dst.missing)};
+    var useLegacyQuota=o.enforceQuota&&!src.centralStockOwner;
     var overlap=dst.entries.some(function(d){return src.entries.some(function(s){return d.key===s.key;});});
     if(overlap)return {ok:false,reason:'source-destination-overlap'};
     var signature=JSON.stringify({from:src.entries.map(function(e){return e.key;}).sort(),to:dst.entries.map(function(e){return e.key;}).sort(),amounts:amounts});
@@ -148,7 +170,7 @@
       if(src.entries.concat(dst.entries).some(function(e){return !resource(e,k).known;})){bad='balance-unknown:'+k;return;}
       var have=src.entries.reduce(function(n,e){return n+Math.max(0,resource(e,k).available||0);},0);
       if(have<amounts[k]&&!o.allowPartial){bad='insufficient-resources:'+k;return;}
-      if(o.enforceQuota && src.entries.some(function(e){var r=resource(e,k);return r.quota==null?!o.allowUnbudgetedInternalTransfer:r.used==null||amounts[k]>Math.max(0,r.quota-r.used);})){bad='quota-unavailable:'+k;return;}
+      if(useLegacyQuota && src.entries.some(function(e){var r=resource(e,k);return r.quota==null?!o.allowUnbudgetedInternalTransfer:r.used==null||amounts[k]>Math.max(0,r.quota-r.used);})){bad='quota-unavailable:'+k;return;}
       paid[k]=round(Math.min(have,amounts[k]));shortfall[k]=round(amounts[k]-paid[k]);
       distribute(paid[k],src.entries,k,false).forEach(function(r){if(r.amount)debits.push({entry:r.entry,resource:k,amount:r.amount});});
       if(to)distribute(paid[k],dst.entries,k,true).forEach(function(r){if(r.amount)credits.push({entry:r.entry,resource:k,amount:r.amount});});
@@ -162,7 +184,7 @@
     var sinkTag=o.sinkTag||(centralOut&&palaceIn?'内廷转运':palaceOut&&centralIn?'接济帑廪':reason),sourceTag=o.sourceTag||(centralOut&&palaceIn?'guokuTransfer':reason);
     try{
       if(!o.opening)affected.forEach(function(x){rollPeriod(x.entry,{turn:G.turn||0,turnKey:String(G.sid||'')+':'+String(G.turn||0),days:turnDays(G),daysPerMonth:30,daysPerYear:360});});
-      debits.forEach(function(r){var b=ensureKnownBox(r.entry,r.resource);b.stock=round(b.stock-r.amount);b.available=round(b.available-r.amount);if(o.enforceQuota)b.used=round((number(b.used)||0)+r.amount);if(!o.opening){b.thisTurnOut=round((number(b.thisTurnOut)||0)+r.amount);var sink=sinkTag;b.sinks[sink]=round((number(b.sinks[sink])||0)+r.amount);if(global.FiscalStatement)global.FiscalStatement.recordFlow(b,r.entry.definition.scope==='palace'?'internal':'central','out',sink,id,reason,r.amount);}sync(r.entry);});
+      debits.forEach(function(r){var b=ensureKnownBox(r.entry,r.resource);b.stock=round(b.stock-r.amount);b.available=round(b.available-r.amount);if(useLegacyQuota)b.used=round((number(b.used)||0)+r.amount);if(!o.opening){b.thisTurnOut=round((number(b.thisTurnOut)||0)+r.amount);var sink=sinkTag;b.sinks[sink]=round((number(b.sinks[sink])||0)+r.amount);if(global.FiscalStatement)global.FiscalStatement.recordFlow(b,r.entry.definition.scope==='palace'?'internal':'central','out',sink,id,reason,r.amount);}sync(r.entry);});
       if(o._faultInjector)o._faultInjector('after-debit');
       credits.forEach(function(r){var b=ensureKnownBox(r.entry,r.resource);b.stock=round(b.stock+r.amount);b.available=round(b.available+r.amount);if(!o.opening){b.thisTurnIn=round((number(b.thisTurnIn)||0)+r.amount);var source=sourceTag;b.sources[source]=round((number(b.sources[source])||0)+r.amount);if(global.FiscalStatement)global.FiscalStatement.recordFlow(b,r.entry.definition.scope==='palace'?'internal':'central','in',source,id,reason,r.amount);}sync(r.entry);});
       var result={ok:true,transactionId:id,paid:paid,shortfall:shortfall,debits:debits.map(function(r){return {accountId:r.entry.id,physicalKey:r.entry.key,resource:r.resource,amount:r.amount};}),credits:credits.map(function(r){return {accountId:r.entry.id,physicalKey:r.entry.key,resource:r.resource,amount:r.amount};})};

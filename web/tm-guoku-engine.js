@@ -1648,7 +1648,7 @@
         GM.guoku.ledgers.cloth.stock = go.initialCloth;
         GM.guoku.cloth = go.initialCloth;
       }
-      // 配额
+      // 旧卷兼容：保留原字段供读存档；真实国库直拨只认实际库存／可用数。
       if (go.quotaMoney !== undefined) GM.guoku.ledgers.money.quota = go.quotaMoney;
       if (go.quotaGrain !== undefined) GM.guoku.ledgers.grain.quota = go.quotaGrain;
       if (go.quotaCloth !== undefined) GM.guoku.ledgers.cloth.quota = go.quotaCloth;

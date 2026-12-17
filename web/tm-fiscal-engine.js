@@ -2848,13 +2848,8 @@
     reconcileLedgerScalar(L.cloth, G.guoku.cloth, null);
     ['money', 'grain', 'cloth'].forEach(function(kind) {
       var amt = safeNumber(amounts[kind], 0);
-      if (amt > 0) {
-        var led = L[kind];
-        led.stock = (Number(led.stock) || 0) + amt;
-        led.thisTurnIn = (Number(led.thisTurnIn) || 0) + amt;
-        if (!led.sources) led.sources = {};
-        led.sources[sourceTag || '入账'] = (Number(led.sources[sourceTag || '入账']) || 0) + amt;
-      }
+      // Credit the existing available balance by only this actual receipt.
+      if (amt > 0) addToLedger(L[kind], amt, sourceTag || '入账');
     });
     syncAccountScalars(G.guoku, L);
     return { ok: true };

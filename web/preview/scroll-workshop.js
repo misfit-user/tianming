@@ -4759,8 +4759,28 @@
     if (trail.length>8) trail.shift();
     locate(hit);
   }
+  // Returning to a related record may cross an insert, reordering, or undo.
+  // Only a unique original ID can move the saved address; never guess from a name.
+  function restoreRelatedOrigin(old) {
+    if (!old.sourcePath || old.id==null || old.id==='') return old;
+    const rows=val(old.sourcePath);
+    if (!Array.isArray(rows)) return null;
+    let found=-1;
+    for (let i=0;i<rows.length;i++) {
+      if (rows[i]?.id!==old.id) continue;
+      if (found!==-1) return null;
+      found=i;
+    }
+    if (found===-1) return null;
+    if (found===old.r) return old;
+    const previous=old.sourcePath+'.'+old.r, target=old.sourcePath+'.'+found;
+    const rebase=p=>p===previous||p?.startsWith(previous+'.')?target+p.slice(previous.length):p;
+    return {...old,r:found,path:rebase(old.path),
+      references:old.references&&!old.references.reverse?
+        {...old.references,path:rebase(old.references.path)}:old.references};
+  }
   function returnEntry() {
-    const old=trail.pop();
+    let old=trail.pop();
     if (!old || old.doc!==doc) return;
     if (old.exportStart) {exportIntent=old.exportStart;render();return finishExportCheck();}
     if (old.startManuscript) {
@@ -4777,8 +4797,9 @@
     if (old.check) { render(); return check(old.check.prior||null); }
     if (old.audit) { render(); return showLinkAudit(old.audit); }
     if (old.changes) { render(); return changesPage(old.changes); }
-    if (old.sourcePath && old.id!=null && old.id!=='' && val(old.sourcePath)?.[old.r]?.id!==old.id) {
-      render(); return toast('原条目已变动，请从目录重新定位。','warn');
+    old=restoreRelatedOrigin(old);
+    if (!old) {
+      render(); return toast('找不到可唯一核实的原条目，请从目录重新定位。','warn');
     }
     shut();setPosition(old.m,old.r,old.t,old.section);query=old.query;
     render(old);

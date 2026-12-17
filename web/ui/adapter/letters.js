@@ -379,65 +379,15 @@ const documentField = kind => ({request:'documentRequest',agreement:'documentAgr
 // Local greetings use the existing zero-model DailyActivities writer.
 // A private documentary plan and an old Hongyan letter are not greetings.
 function greetingWorld(g=G()) {
-  const d=w.TM?.NPC?.DailyActivities,me=w.TM?.Player?.getCharacter?.(g);
-  if (g.running!==true || !d?.controlled?.(me,g) || me.isPlayer!==true || g.playerCharacterId!==me.id ||
-      (g.playerInfo?.characterId && g.playerInfo.characterId!==me.id) || !Array.isArray(g.chars) ||
-      typeof me.id!=='string' || !me.id || me.id!==me.id.trim() ||
-      g.chars.filter(x=>x?.isPlayer===true || stableGreetingKey(x?.id)===me.id).length!==1 ||
-      !greetingNameKey(me.name) || g.chars.filter(x=>greetingNameKey(x?.name)===greetingNameKey(me.name)).length!==1 ||
-      typeof g._timelineId!=='string' || !g._timelineId || typeof g._campaignId!=='string' || !g._campaignId ||
-      g.busy || g._endTurnBusy || g._endTurnCommitPending || g._loadHydrationPending ||
-      w.TM?.Referee?.Rehearsal?.partition?.() || w.isWorldTransactionActive?.() ||
-      !availableForGreeting(me,g,true) || !Number.isSafeInteger(g.turn) || g.turn<1) return null;
+  const d=w.TM?.NPC?.DailyActivities,me=d?.greetingPlayer?.(g);
+  if (!me) return null;
   const day=d.day(g);
   if (!Number.isFinite(day) || day<0) return null;
   return {g,d,me,p:w.P,line:g._timelineId,campaign:g._campaignId,sid:g.sid,load:w._tmLoadGen,
     turn:g.turn,day,playerInfo:g.playerInfo,possession:g._possessMeta?.activeEnergyBaseline};
 }
-const stableGreetingKey=value=>typeof value==='string' ? value.trim() : '';
-const greetingNameKey=value=>typeof value==='string' ? value.normalize('NFKC').trim().replace(/\s+/gu,' ') : '';
-function formerGreetingCaptor(c,g) {
-  // Military retains capturedBy after return. Only the formal release of the
-  // same battle is proof; a turn and captor name alone can refer to two events.
-  const battle=c._battleCapture,history=c._captivityHistory,captor=stableGreetingKey(c.capturedBy);
-  if (!battle || typeof battle.battleId!=='string' || !battle.battleId || battle.by!==captor ||
-      typeof battle.captorKey!=='string' || !battle.captorKey ||
-      !Number.isSafeInteger(battle.turn) || battle.turn<1 || battle.turn>g.turn || c._capturedBattleId ||
-      !Array.isArray(history) || !Number.isSafeInteger(c._releasedTurn) || c._releasedTurn>g.turn ||
-      history.at(-1)?.toTurn!==c._releasedTurn) return false;
-  // BattleContract compares String(raw id) at the same turn. Do not trim
-  // identifiers or treat a battle in another turn with the same id as this one.
-  const matches=history.filter(entry=>entry?.battleId===battle.battleId && entry.fromTurn===battle.turn),record=matches[0];
-  return matches.length===1 && record.battleCaptorKey===battle.captorKey && Number.isSafeInteger(record.toTurn) &&
-    record.toTurn>=record.fromTurn && record.toTurn<=c._releasedTurn &&
-    ['ransom','release','escape','rescue','captorGone'].includes(record.how);
-}
-function availableForGreeting(c,g,isCurrent=false) {
-  if (!c) return false;
-  // Keep the new ordinary greeting separate from the game's captive channels.
-  // The original seat also recognises the player-specific captive marker and presence state.
-  const captive=isCurrent && g?._playerCaptive;
-  const tiedCaptivity=captive===true || (captive && (
-    captive.characterId ? stableGreetingKey(captive.characterId)===c.id :
-      !!captive.name && greetingNameKey(captive.name)===greetingNameKey(c.name)));
-  const blocked=/^(?:dead|missing|captured|captive|imprisoned|fled)$/i;
-  return c.alive!==false && !c.dead && !c._dead && !c.missing && !c._missing &&
-    !c.captured && !c._captured && !c._captive && (!c.capturedBy || formerGreetingCaptor(c,g)) &&
-    !c._imprisoned && !c.imprisoned && !c.fled && !c._fled && !tiedCaptivity &&
-    !/^(北狩|被俘|被掳|陷虏|没蕃)/.test(stableGreetingKey(c.presenceState)) &&
-    ![c._status,c.status].some(v=>blocked.test(stableGreetingKey(v)));
-}
-function greetingIdentityVisible(c,g) {
-  const limited=['hidden','_hidden','isHidden','private','_private','isPrivate','_secret','isSecret','screened'];
-  return c && c.public!==false && !limited.some(k=>c[k]) &&
-    (!c.secret || w.TM?.NPC?.DailyActivities?.originalGreetingGoal?.(c,g)===true) &&
-    ['visibility','audience','access','accessPolicy'].every(k=>c[k]==null || c[k]==='' ||
-      /^(public|open|published)$/i.test(stableGreetingKey(c[k])));
-}
-function greetingLocationVisible(c) {
-  return !['locationHidden','hiddenLocation','_locationHidden','privateLocation','locationPrivate','_locationPrivate'].some(k=>c[k]) &&
-    ['locationVisibility','locationAudience'].every(k=>c[k]==null || c[k]==='' || stableGreetingKey(c[k])==='public');
-}
+const stableGreetingKey=value=>w.TM?.NPC?.DailyActivities?.stableGreetingKey(value) || '';
+const greetingNameKey=value=>w.TM?.NPC?.DailyActivities?.greetingNameKey(value) || '';
 // Read the ordinary shared day budget without initializing an action ledger.
 // A blocked or absent seat must not expose anyone else's remaining starts.
 function greetingBudget(s) {
@@ -463,10 +413,10 @@ function greetingTargets(s) {
     nameCount.set(name,(nameCount.get(name)||0)+1);
   }
   return g.chars.filter(c=>{
-    if (!availableForGreeting(c,g) || c.id===me.id || c.isPlayer || !stableGreetingKey(c.id) ||
+    if (!d.availableForGreeting(c,g) || c.id===me.id || c.isPlayer || !stableGreetingKey(c.id) ||
         c.id!==stableGreetingKey(c.id) || !greetingNameKey(c.name) || c.name!==c.name.trim() ||
-        idCount.get(c.id)!==1 || nameCount.get(greetingNameKey(c.name))!==1 || !greetingIdentityVisible(c,g) ||
-        !greetingLocationVisible(c) || active.has(c.id) ||
+        idCount.get(c.id)!==1 || nameCount.get(greetingNameKey(c.name))!==1 || !d.greetingIdentityVisible(c,g) ||
+        !d.greetingLocationVisible(c) || active.has(c.id) ||
         !(known.has(c.id) || c.publicIdentity===true || c.visibility==='public')) return false;
     const last=previous?.[me.id+':'+c.id+':greeting'];
     return (!last || (last.turn!==s.turn && Number.isFinite(last.day) && s.day>=last.day+d.config.contactCooldownDays)) &&
@@ -552,7 +502,7 @@ function greetingTransport(s,p,request) {
 function sentGreeting(s,p,target) {
   const {g,d,me}=s,a=p?.localActivity;
   if (!d.isPlan(p) || a.kind!=='greeting' || a.definitionVersion!==1 || a.termsVersion!==1 ||
-      p.actorId!==me.id || p.actor!==me.name || !greetingIdentityVisible(target,g) || target.id!==p.targetId ||
+      p.actorId!==me.id || p.actor!==me.name || !d.greetingIdentityVisible(target,g) || target.id!==p.targetId ||
       target.name!==p.target || !Array.isArray(p.steps) || !Array.isArray(p.messages)) return null;
   const requests=p.messages.filter(m=>m?.kind==='request'),request=requests[0];
   const action=request && greetingStep(g,p,request,me.id,'execute');

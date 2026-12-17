@@ -886,7 +886,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     return date;
   }
   function refreshClockDay(ev) {
-    if (ev?.greetingReplyDelivered) refresh(); // 原回书到了：书札签、信匣与舆图待办同时显新函。
+    if (ev?.greetingReplyDelivered && !per.previewing) refresh(); // 原回书到了：书札签、信匣与舆图待办同时显新函。
     paintClockTime();
     if (!per.previewing && homeMap()) {
       const en = game.select.energy();
@@ -914,7 +914,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       return first ? `${first.armyName || '我军'}行至${first.regionName || '前方'}遇敌受阻，时钟已暂停` : '行军遇敌受阻，时钟已暂停';
     }
     if (r.kind === 'interaction') {
-      if (r.detail === 'new-letter') return '新到来函，时钟已暂停';
+      if (r.detail === 'new-letter') return per.previewing && r.localGreetingOnly ? '' : '新到来函，时钟已暂停';
       if (r.detail === 'timeline-arrival') {
         const first = Array.isArray(r.items) && r.items[0];
         return first ? `「${first.title || '要事'}」已到，时钟已暂停` : '要事到达，时钟已暂停';

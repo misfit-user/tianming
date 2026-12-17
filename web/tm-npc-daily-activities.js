@@ -157,6 +157,72 @@
     });
     return set;
   }
+  // One identity/captivity contract for the ordinary greeting surface and
+  // the day-clock continuation. History can settle only the same capture.
+  const stableGreetingKey=value=>typeof value==='string' ? value.trim() : '';
+  const greetingNameKey=value=>typeof value==='string' ? value.normalize('NFKC').trim().replace(/\s+/gu,' ') : '';
+  function formerGreetingCaptor(c,g) {
+    // Military retains capturedBy after return. Only the formal release of the
+    // same battle is proof; a turn and captor name alone can refer to two events.
+    const battle=c._battleCapture,history=c._captivityHistory,captor=stableGreetingKey(c.capturedBy);
+    if (!battle || typeof battle.battleId!=='string' || !battle.battleId || battle.by!==captor ||
+        typeof battle.captorKey!=='string' || !battle.captorKey ||
+        !Number.isSafeInteger(battle.turn) || battle.turn<1 || battle.turn>g.turn || c._capturedBattleId ||
+        !Array.isArray(history) || !Number.isSafeInteger(c._releasedTurn) || c._releasedTurn>g.turn ||
+        history.at(-1)?.toTurn!==c._releasedTurn) return false;
+    // BattleContract compares String(raw id) at the same turn. Do not trim
+    // identifiers or treat a battle in another turn with the same id as this one.
+    const matches=history.filter(entry=>entry?.battleId===battle.battleId && entry.fromTurn===battle.turn),record=matches[0];
+    return matches.length===1 && record.battleCaptorKey===battle.captorKey && Number.isSafeInteger(record.toTurn) &&
+      record.toTurn>=record.fromTurn && record.toTurn<=c._releasedTurn &&
+      ['ransom','release','escape','rescue','captorGone'].includes(record.how);
+  }
+  function availableForGreeting(c,g,isCurrent=false) {
+    if (!c) return false;
+    // Keep the new ordinary greeting separate from the game's captive channels.
+    // The original seat also recognises the player-specific captive marker and presence state.
+    const captive=isCurrent && g?._playerCaptive;
+    const tiedCaptivity=captive===true || (captive && (
+      captive.characterId ? stableGreetingKey(captive.characterId)===c.id :
+        !!captive.name && greetingNameKey(captive.name)===greetingNameKey(c.name)));
+    const blocked=/^(?:dead|missing|captured|captive|imprisoned|fled)$/i;
+    return c.alive!==false && !c.dead && !c._dead && !c.missing && !c._missing &&
+      !c.captured && !c._captured && !c._captive && (!c.capturedBy || formerGreetingCaptor(c,g)) &&
+      !c._imprisoned && !c.imprisoned && !c.fled && !c._fled && !tiedCaptivity &&
+      !/^(北狩|被俘|被掳|陷虏|没蕃)/.test(stableGreetingKey(c.presenceState)) &&
+      ![c._status,c.status].some(v=>blocked.test(stableGreetingKey(v)));
+  }
+  function greetingIdentityVisible(c,g) {
+    const limited=['hidden','_hidden','isHidden','private','_private','isPrivate','_secret','isSecret','screened'];
+    return c && c.public!==false && !limited.some(k=>c[k]) &&
+      (!c.secret || originalGreetingGoal(c,g)) &&
+      ['visibility','audience','access','accessPolicy'].every(k=>c[k]==null || c[k]==='' ||
+        /^(public|open|published)$/i.test(stableGreetingKey(c[k])));
+  }
+  function greetingLocationVisible(c) {
+    return !['locationHidden','hiddenLocation','_locationHidden','privateLocation','locationPrivate','_locationPrivate'].some(k=>c[k]) &&
+      ['locationVisibility','locationAudience'].every(k=>c[k]==null || c[k]==='' || stableGreetingKey(c[k])==='public');
+  }
+
+  function greetingCharacter(g, id, name) {
+    if (!id || id !== stableGreetingKey(id) || !greetingNameKey(name) || name !== name.trim()) return null;
+    const matches=g.chars.filter(c=>stableGreetingKey(c?.id)===id || greetingNameKey(c?.name)===greetingNameKey(name));
+    return matches.length===1 && matches[0].id===id && matches[0].name===name ? matches[0] : null;
+  }
+  function greetingPlayer(g) {
+    if (g!==game() || g?.running!==true || !Array.isArray(g.chars) ||
+        typeof g._timelineId!=='string' || !g._timelineId || typeof g._campaignId!=='string' || !g._campaignId ||
+        g.busy || g._endTurnBusy || g._endTurnCommitPending || g._loadHydrationPending ||
+        TM.Referee?.Rehearsal?.partition?.() || TM.RefereeRehearsalStorage?.name || root.isWorldTransactionActive?.() ||
+        !Number.isSafeInteger(g.turn) || g.turn<1) return null;
+    const me=TM.Player?.getCharacter?.(g);
+    if (!me || !controlled(me,g) || me.isPlayer!==true || g.playerCharacterId!==me.id ||
+        (g.playerInfo?.characterId && g.playerInfo.characterId!==me.id) ||
+        greetingCharacter(g,me.id,me.name)!==me || g.chars.filter(c=>c?.isPlayer===true).length!==1 ||
+        !availableForGreeting(me,g,true)) return null;
+    return me;
+  }
+
   // The character editor stores a private *goal* in the string field secret.
   // This is not a visibility grant. Only recognise the original text, never
   // send it to the view, and never treat a Boolean privacy flag as text.
@@ -1061,7 +1127,9 @@
     return receipt;
   }
   var api = { config: config, day: day, migrate: migrate, readState: readState, budget: budget, controlled: controlled,
-    isPlan: isPlan, get: get, plans: plans, terminal: terminal, knownIds: knownIds, openingGreetingIds: openingGreetingIds, originalGreetingGoal: originalGreetingGoal, knows: knows, relation: relation, relationKind: relationKind, contactFor: contactFor,
+    isPlan: isPlan, get: get, plans: plans, terminal: terminal, knownIds: knownIds, openingGreetingIds: openingGreetingIds, originalGreetingGoal: originalGreetingGoal,
+    stableGreetingKey: stableGreetingKey, greetingNameKey: greetingNameKey, greetingPlayer: greetingPlayer, greetingCharacter: greetingCharacter,
+    availableForGreeting: availableForGreeting, greetingIdentityVisible: greetingIdentityVisible, greetingLocationVisible: greetingLocationVisible, knows: knows, relation: relation, relationKind: relationKind, contactFor: contactFor,
     material: material, materialOptions: materialOptions, selectMaterial: selectMaterial, relationshipIds: relationshipIds, exactLocation: exactLocation, canDeliver: canDeliver,
     topicInfo: topicInfo, consultationHistory: consultationHistory, consultationOpportunities: consultationOpportunities, consultationBasis: consultationBasis,
     person: person, spend: spend, relationshipRefs: relationshipRefs, commit: commit, submitNPC: submitNPC, afterVerifiedCommit: afterVerifiedCommit, verifyEvidence: verifyEvidence, needsAdvance: needsAdvance, advanceWithin: advanceWithin,

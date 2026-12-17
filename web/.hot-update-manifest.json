@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "d7743c60a233b08c1d66683273de72bedb702fe0c0b198ce1f642493cec96a65",
-      "size": 42612
+      "sha256": "95ce4ce4ca9f8a236e66ee3ed3eb6e657c3b70b4ecfcf4f75be9ea8a0158cf0d",
+      "size": 43021
     },
     {
       "path": "tm-coastal-raid.js",
@@ -5711,8 +5711,8 @@
     },
     {
       "path": "tm-npc-daily-activities.js",
-      "sha256": "273b1cf33e1b903c6fabe3aac4492d5a1f8d2302ab5f4eaa958f98acd68a347b",
-      "size": 88629
+      "sha256": "23da1e473cb83115a75e26d60cc6ef43f3bce809dc2ee323680d19f6162cac09",
+      "size": 93590
     },
     {
       "path": "tm-npc-daily-ui.js",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "ed1cfe8e62901660260c8f51b9ecd228248fc74825aac285976e060a7cbd3ce0",
-      "size": 97045
+      "sha256": "7f61c597d20efeff177564daf6822479b2b9ebd47296fa43e1b58081a99df111",
+      "size": 96894
     },
     {
       "path": "tm-npc-travel.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "d2dbca859d83643e2b97dc5548e98aed71fff0e8677ba62d3add18f936c248ef",
+      "sha256": "3ac2b2b46f52125421d6409f0eb67742df05393ac5e84276ecd0abfc089fe2ae",
       "size": 180100
     },
     {
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "82352e0b005a4d8240515eee16adb44ae138801eb382783498119439e19d7093",
-      "size": 64452
+      "sha256": "fafa446b058d188637305b411ad789991f292d0fd36641b3efc43ef9a3feece8",
+      "size": 60571
     },
     {
       "path": "ui/adapter/mizhao.js",
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "6ffeacb6495e967c0f3c000c4dd17b342fcca913cdea0ff0592facdfdba89a75",
-      "size": 129984
+      "sha256": "f0545324f21fef091f3945b09bba6ba13cd1125e7e3ccfe0b04a4cd740bc97d8",
+      "size": 130048
     },
     {
       "path": "ui/screens/docket.css",

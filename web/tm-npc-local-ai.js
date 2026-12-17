@@ -789,36 +789,21 @@
     if (receipt.reason === 'daily_activity_budget') receipt = Object.assign({}, receipt, { retryDay: period + 1 });
     return receipt;
   }
-  function presentForGreeting(ch) {
-    return ch && ch.alive !== false && !['dead','_dead','missing','_missing','captured','_captured','_captive',
-      '_imprisoned','imprisoned','fled','_fled','capturedBy'].some(k => ch[k]) &&
-      !/^(北狩|被俘|被掳|陷虏|没蕃)/.test(key(ch.presenceState)) &&
-      ![ch.status,ch._status].some(v => /^(dead|missing|captured|captive|imprisoned|fled)$/i.test(key(v)));
-  }
   // Retry only a real human greeting delivered on an earlier day. The
   // clock does not wake general planning or grant a fresh action slot.
-  function continueGreetingAfterDay(g, today) {
+  function continueGreetingAfterDay(g, today, beforePlayerId) {
     var D = domain(), book = g?._npcActionState?.receipts;
-    if (!book || !D || running || g !== root.GM || g.running !== true ||
-        g.busy || g._endTurnBusy || g._endTurnCommitPending || g._loadHydrationPending ||
-        TM.Referee?.Rehearsal?.partition?.() || TM.RefereeRehearsalStorage?.name || root.isWorldTransactionActive?.() ||
-        !Number.isFinite(today) || D.day(g) !== today) return null;
-    var me = actor(g.playerCharacterId), signature = TM.PoliticalActions?.signature;
-    if (!presentForGreeting(me) || me.isPlayer !== true || !player(me) ||
-        (g.playerInfo?.characterId && g.playerInfo.characterId !== me.id) || g._playerCaptive || !signature) return null;
+    if (!book || !D || running || !Number.isFinite(today)) return null;
+    var me = D.greetingPlayer(g), signature = TM.PoliticalActions?.signature;
+    if (!me || me.id !== beforePlayerId || D.day(g) !== today || !signature) return null;
     var plans = D.plans(g).filter(function (p) {
       return p.actorId === me.id && p.actor === me.name && p.status === 'awaiting_response' && p.localActivity.kind === 'greeting';
     });
     plans.sort(function (a, b) { return a.localActivity.createdDay - b.localActivity.createdDay || order(a.id, b.id); });
     for (var p of plans) {
-      var a = p.localActivity, ch = actor(p.targetId), m = arr(p.messages)[0], step = arr(p.steps)[0];
-      if (!presentForGreeting(ch) || ch === me || ch.isPlayer || player(ch) || p.target !== ch.name ||
-          !D.canDeliver(me, ch, g) || ch.public === false ||
-          ['hidden','_hidden','isHidden','private','_private','isPrivate','_secret','isSecret','screened',
-            'locationHidden','hiddenLocation','_locationHidden','privateLocation','locationPrivate','_locationPrivate'].some(k => ch[k]) ||
-          (ch.secret && !D.originalGreetingGoal?.(ch, g)) ||
-          ['visibility','audience','access','accessPolicy'].some(k => ch[k] && !/^(public|open|published)$/i.test(key(ch[k]))) ||
-          ['locationVisibility','locationAudience'].some(k => ch[k] && key(ch[k]) !== 'public') ||
+      var a = p.localActivity, ch = D.greetingCharacter(g, p.targetId, p.target), m = arr(p.messages)[0], step = arr(p.steps)[0];
+      if (!D.availableForGreeting(ch, g) || ch === me || ch.isPlayer || player(ch) ||
+          !D.greetingIdentityVisible(ch, g) || !D.greetingLocationVisible(ch) || !D.canDeliver(me, ch, g) ||
           p.nextActorId !== ch.id || D.budget(ch, g).steps >= D.config.dailySteps ||
           a.definitionVersion !== 1 || a.termsVersion !== 1 || a.cancelSenderId ||
           !Number.isFinite(a.expiresDay) || today >= a.expiresDay || !step || p.steps.length !== 1 ||
@@ -848,7 +833,19 @@
       var choice = dueCandidates(ch, [p])[0];
       if (choice?.action.phase !== 'respond') continue;
       var command = Object.assign({}, choice.action, { actionId: 'greeting-day:' + p.id + ':' + a.revision });
-      return D.submitNPC(ch, command, { inlineDelivery: true });
+      const oldLetters = new Set(arr(g.letters).map(l => l?.id));
+      const receipt = D.submitNPC(ch, command, { inlineDelivery: true });
+      const delivery = receipt?.deliveryRefs?.length === 1 && receipt.deliveryRefs[0];
+      if (!delivery || receipt.duplicate || receipt.outcome !== 'submitted' ||
+          receipt.actionId !== command.actionId || receipt.planId !== p.id || oldLetters.has(delivery.sourceMessageId)) return null;
+      const actual = arr(D.get(p.id, g)?.messages).filter(msg => msg?.id === delivery.sourceMessageId);
+      const copies = arr(g.letters).filter(l => l?.id === delivery.sourceMessageId);
+      const [msg] = actual, [paper] = copies;
+      return actual.length === 1 && copies.length === 1 && msg.kind === 'response' && msg.status === 'delivered' &&
+        msg.actionId === command.actionId && msg.deliveredDay === today && msg.fromId === ch.id && msg.toId === me.id &&
+        paper._localActivity === true && paper._npcInitiated === true && paper._playerRead === false &&
+        paper.npcPlanId === p.id && paper.npcMessageId === msg.id && paper.fromId === ch.id && paper.toId === me.id &&
+        paper.content === msg.content ? receipt : null;
     }
     return null;
   }

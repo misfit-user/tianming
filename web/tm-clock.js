@@ -705,6 +705,9 @@
     if (!G) return { ok: false, reason: 'no-game' };
     if (_tickBusy || _monthlyBusy || G.busy || G._endTurnBusy) return { ok: false, reason: 'busy' };
 
+    // Bind before any day job normalises the live seat. A damaged/ambiguous
+    // opening cannot be made eligible for an automatic response mid-day.
+    var greetingPlayerId = TM.NPC?.DailyActivities?.greetingPlayer?.(G)?.id;
     var c = ensure(G);
     if (!c.enabled) enable(G);
 
@@ -799,8 +802,8 @@
       // 原来已送达但未获首次答复的本人通问，随真实日序续办，不启动整套人物规划。
       var greetingReplyDelivered = false;
       try {
-        var greetingReply = TM.NPC?.LocalAI?.continueGreetingAfterDay?.(G, toDay);
-        greetingReplyDelivered = greetingReply?.outcome === 'submitted' && greetingReply.deliveryRefs?.length > 0;
+        var greetingReply = greetingPlayerId && TM.NPC?.LocalAI?.continueGreetingAfterDay?.(G, toDay, greetingPlayerId);
+        greetingReplyDelivered = greetingReply?.outcome === 'submitted' && !greetingReply.duplicate && greetingReply.deliveryRefs?.length > 0;
       }
       catch (_greetErr) { if (global.console && console.warn) console.warn('[TM.Clock] greeting continuation:', _greetErr); }
 
@@ -843,8 +846,10 @@
           pauseReasons.push({ kind: 'interaction', detail: 'pending-meeting' });
         } else if (importantArrivals.length > 0) {
           pauseReasons.push({ kind: 'interaction', detail: 'timeline-arrival', items: importantArrivals });
-        } else if (_countUnreadLetters(G) > prevUnread) {
-          pauseReasons.push({ kind: 'interaction', detail: 'new-letter' });
+        } else {
+          var unread = _countUnreadLetters(G);
+          if (unread > prevUnread) pauseReasons.push({ kind: 'interaction', detail: 'new-letter',
+            localGreetingOnly: greetingReplyDelivered && unread === prevUnread + 1 });
         }
       }
 

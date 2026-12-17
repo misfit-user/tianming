@@ -751,9 +751,18 @@ async function screen(){
   assert.equal(c.apiAttempts.length,0);
   await page.close();
 }
-async function resumeOnDay(){
+async function resumeOnDay(releaseWhom, withOtherMail=false){
   const {c,D,L,sender,me,other}=world(false);
   c.load('tm-clock.js');
+  if(releaseWhom){
+    const released=releaseWhom==='sender' ? me : sender;
+    if(released===sender) assert(c.TM.Player.possess(sender.id).ok);
+    contractualBattle(c,released)('day-release',1);
+    assert(c.TM.CaptiveCourt.release(c.GM,{name:released.name,how:'escape',by:'同执方',to:'城内'},{ch:released}).ok);
+    assert.equal(released.capturedBy,'same-captor','the engine intentionally preserves the historical captor');
+    assert(!released._captured);
+    if(released===sender) assert(c.TM.Player.possess(me.id).ok);
+  }
   // Exhaust this recipient's authentic step budget with replies to ten
   // ordinary correspondents, not by editing the allowance or receipt.
   for(let i=0;i<D.config.dailySteps;i++) {
@@ -778,20 +787,30 @@ async function resumeOnDay(){
     () => { c.GM.chars.find(ch=>ch.id===sender.id).location='别处'; },
     () => { c.GM.chars.find(ch=>ch.id===sender.id).locationHidden=true; },
     () => { c.GM.chars.find(ch=>ch.id===sender.id).secret=true; },
+    () => { c.add('equivalent-name','　'+sender.name); assert(!L.sentGreetings().length); },
+    () => { c.add('equivalent-owner','　'+me.name); assert(!L.sentGreetings().length); },
+    () => { c.GM.chars.find(ch=>ch.id===other.id).isPlayer=true; assert(!L.sentGreetings().length); },
     () => { c.TM.RefereeRehearsalStorage={name:'other_partition'}; },
     () => { c.GM.chars.find(ch=>ch.id===sender.id)._captured=true; },
     () => { assert(c.TM.Player.possess(other.id).ok); }
   ]) {
     c.GM=JSON.parse(save);delete c.TM.RefereeRehearsalStorage;refuse();
     const result=await c.TM.Clock.stepDay(c.GM,{silent:true});
-    assert(result.ok&&!result.greetingReplyDelivered);
+    assert(result.ok&&!result.greetingReplyDelivered,'must fail closed: '+refuse.toString());
     assert.equal(p().messages.length,1,'no successor action without the original same-seat, same-place receipt');
   }
   c.GM=JSON.parse(save);
+  if(withOtherMail) {
+    const independent=c.add('independent-new-mail','另有来函者');
+    const inbound=D.submitNPC(independent,{actionId:'separate-incoming',activityKind:'greeting',targetId:me.id});
+    assert.equal(inbound.outcome,'submitted');
+  }
   let notice;
   c.TM.Clock.on('clock:day',ev=>notice=ev);
   const landed=await c.TM.Clock.stepDay(c.GM,{silent:true});
   assert(landed.ok&&notice===landed&&notice.greetingReplyDelivered,'caller can refresh new mail only after native delivery');
+  assert.equal(landed.pauseReasons.find(x=>x.detail==='new-letter')?.localGreetingOnly,!withOtherMail,
+    'borrowed view can suppress just the owner’s new reply; simultaneous unrelated arrivals retain the old pause reason');
   assert.equal(c.GM.turn,turn,'a settled new day, not a push of the inference button');
   assert.equal(L.sentGreetings()[0].status,'answered','once the real shared budget renews, an NPC can answer the already-delivered greeting');
   assert(D.view(p(),me).messages.some(x=>x.kind==='response'&&x.status==='delivered'));
@@ -802,5 +821,24 @@ async function resumeOnDay(){
   assert(later.ok&&!later.greetingReplyDelivered);
   assert.equal(p().messages.filter(x=>x.kind==='response').length,1);
   assert.equal(c.apiAttempts.length,0);
+  // Simulate a retained real reply receipt and letter next to an older
+  // copy of the plan. A duplicate receipt is not another delivery.
+  const existing=c.GM.letters.length;
+  const pending=JSON.parse(save)._npcPlans.find(x=>x.id===id);
+  c.GM._npcPlans[c.GM._npcPlans.findIndex(x=>x.id===id)]=pending;
+  const submit=D.submitNPC;
+  let duplicates=0;
+  D.submitNPC=(...args)=>{
+    const r=submit(...args);
+    if(r.duplicate&&r.planId===id) duplicates++;
+    return r;
+  };
+  for(let day=0;day<2;day++){
+    const replay=await c.TM.Clock.stepDay(c.GM,{silent:true});
+    assert(replay.ok&&!replay.greetingReplyDelivered,'an old action receipt cannot publish a second new-mail notice');
+    assert.equal(c.GM.letters.length,existing);
+  }
+  D.submitNPC=submit;
+  assert.equal(duplicates,2,'the unchanged native ledger really returned the original receipt twice');
 }
-screen().then(resumeOnDay).then(()=>console.log('PASS genuine local greeting receipt and three human choices, source/readback tests and ordinary new letter screen · zero model'),e=>{console.error(e);process.exitCode=1;});
+screen().then(()=>resumeOnDay('sender')).then(()=>resumeOnDay('recipient',true)).then(()=>resumeOnDay(null)).then(()=>console.log('PASS genuine local greeting receipt and three human choices, source/readback tests and ordinary new letter screen · zero model'),e=>{console.error(e);process.exitCode=1;});

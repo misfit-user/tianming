@@ -16,27 +16,32 @@ function h(tag,p,...children){
   setAttribute(k,v){n[k]=v;},removeAttribute(k){delete n[k];},
   addEventListener(k,fn){(events.get(k)||events.set(k,[]).get(k)).push(fn);},
   trigger(k,e={preventDefault:noop}){return Promise.all((events.get(k)||[]).map(f=>f(e)));},
-  focus:noop,select:noop,showModal(){n.open=true;},close(){n.open=false;},remove(){n.parent?.children.splice(n.parent.children.indexOf(n),1);},
+  focus:noop,select:noop,scrollIntoView:noop,showModal(){n.open=true;},close(){n.open=false;},remove(){n.parent?.children.splice(n.parent.children.indexOf(n),1);},
   append(...x){for(const v of x.flat(Infinity).filter(v=>v!=null&&v!==false)){if(typeof v==='object')v.parent=n;n.children.push(v);}},
   appendChild(x){n.append(x);return x;},
   replaceChildren(...x){n.children=[];n.append(...x);},
-  querySelectorAll(sel){return nodes(n).slice(1).filter(x=>x.tag===sel||x.tag.startsWith(sel+'.'));}};
+  contains(x){return nodes(n).includes(x);},
+  querySelector(sel){return n.querySelectorAll(sel)[0]||null;},
+  querySelectorAll(sel){return nodes(n).slice(1).filter(x=>sel[0]==='.'?x.tag.split('.').includes(sel.slice(1)):x.tag===sel||x.tag.startsWith(sel+'.'));}};
  n.append(...children);return n;
 }
 const pause=()=>new Promise(r=>setImmediate(r));
 async function waitFor(f,label){const end=Date.now()+4000;do{const x=f();if(x)return x;await pause();}while(Date.now()<end);throw Error(label);}
-function book(){
+function book(localCircle){
  const {scenario,map,bytes}=fixture(),catalogue=structuredClone(scenario);
  catalogue.nativeStart.rulesets.forEach(r=>Object.assign(r,{requiredCapabilities:['tm-native-world/1'],config:{privateTreasuryEnabled:false}}));
  catalogue.nativeStart.accounts.forEach(a=>Object.assign(a,{resource:'money',flowModel:{type:'none'}}));
  catalogue.military.initialTroops.forEach(a=>Object.assign(a,{monthlyMoneyPayPerSoldier:0,monthlyGrainPayPerSoldier:0,monthlyClothPayPerSoldier:0}));
  catalogue.officeRegistryByFaction.fb[0].positions[0].salaryPayments=[];
  catalogue.nativeStart.assets=[{assetId:catalogue.nativeStart.mapRef.assetId,encoding:'utf8',text:Buffer.from(bytes).toString('utf8')}];
+ if(localCircle)catalogue.characters.push(
+  {id:'near-local',name:'乙城邻人',factionId:'fb',alive:true,publicIdentity:true,location:'乙城',regionId:'rb',mapRegionId:'rb'},
+  {id:'far-local',name:'甲城邻人',factionId:'fa',alive:true,publicIdentity:true,location:'甲城',regionId:'ra',mapRegionId:'ra'});
  assert.equal(map.cells.length,3);return catalogue;
 }
 let build;
-async function harness(){
- const scenario=book(), domain=()=>{attempts++;throw Error('model/network out of scope');};
+async function harness(localCircle=false){
+ const scenario=book(localCircle), domain=()=>{attempts++;throw Error('model/network out of scope');};
  const body=h('body'),head=h('head'),menu=h('main'),legacy=h('div');legacy.id='scn-page';let attempts=0,entered=0;
  for(const id of ['bar','E','G','launch']){const n=h('div');n.id=id;body.append(n);}
  const documents=[body,head,legacy],hooks=new Map(),sheets=[],veils=[],timers=new Set();
@@ -62,21 +67,21 @@ async function harness(){
  const load=f=>vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c,{filename:f});
  for(const f of ['libs/polygon-clipping-0.15.7.min.js','tm-map-workbench.js','tm-start-contracts.js','tm-start-compiler.js','tm-faction-membership.js','tm-start-world.js','tm-native-fiscal-adapter.js','tm-start-selector.js','tm-patches-start.js','tm-seat.js'])load(f);
  assert.deepEqual(Array.from(c.TM.NativeWorld.inspect(scenario)),[]);
- const bundle=await (build||=esbuild.build({stdin:{contents:"export {game} from './ui/adapter/game.js'; export {createTitle} from './ui/screens/title.js'; export {openSaves} from './ui/screens/saves.js';",resolveDir:root},
+ const bundle=await (build||=esbuild.build({stdin:{contents:"export {game} from './ui/adapter/game.js'; export {createTitle} from './ui/screens/title.js'; export {openSaves} from './ui/screens/saves.js'; export {createLetters} from './ui/screens/letters.js'; export {profileOf} from './ui/model/identity.js';",resolveDir:root},
   bundle:true,write:false,platform:'browser',format:'cjs',plugins:[{name:'paint-only',setup(b){
-   b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>/\/screens\/(?:title|saves)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
+   b.onResolve({filter:/^(?:\.\.\/core\/dom\.js|\.\.\/kit\/index\.js|\.\/loading\.js)$/},a=>/\/screens\/(?:title|saves|letters)\.js$/.test(a.importer)?{namespace:'paint',path:a.path}:null);
    b.onLoad({filter:/.*/,namespace:'paint'},a=>({contents:a.path.includes('/dom.')?
     'export const {h,replaceChildren}=ports;':a.path.includes('/loading.')?
-    'export const {cover}=ports;':'export const {juan,qianzi,zhou,loadFonts,yapai}=ports;'}));
+    'export const {cover}=ports;':'export const {juan,qianzi,zhou,loadFonts,yapai,faceDot}=ports;'}));
   }}]}));
- const ports={h,replaceChildren:(n,...items)=>n.replaceChildren(...items),loadFonts:async()=>{},yapai:noop,zhou:()=>h('div'),qianzi:()=>h('select'),
+ const ports={h,replaceChildren:(n,...items)=>n.replaceChildren(...items),loadFonts:async()=>{},yapai:noop,zhou:()=>h('div'),qianzi:()=>h('select'),faceDot:()=>h('span'),
   cover(){const veil={painted:Promise.resolve(),done(){veil.closed=true;}};veils.push(veil);return veil;},
   juan(opts){const sheet={opts,get closing(){return !!sheet.reason;},close(reason){
    if(sheet.closing)return;sheet.reason=reason;opts.onClosing?.();sheet.finish(reason);
   }};sheet.closed=new Promise(r=>{sheet.finish=r;});sheets.push(sheet);return sheet;}};
  const module={exports:{}};
  vm.runInContext('(function(module,ports){'+bundle.outputFiles[0].text+'\n})',c)(module,ports);
- const {game,createTitle,openSaves}=module.exports;
+ const {game,createTitle,openSaves,createLetters,profileOf}=module.exports;
  c.doActualStart=()=>{throw Error('ordinary legacy world builder is out of this synthetic native opening');};
  await game.boot();
  const title=createTitle({root:menu,stage:{},study:{onFrame:noop,setShot:noop},game,onEnter(){entered++;}});
@@ -94,7 +99,7 @@ async function harness(){
   assert.equal(c.TM.NativeStart.status().phase,'choosing',text(dialog));
   return dialog;
  }
- return {c,scenario,legacy,open,panel,visible,selector,timers,veils,sheets,entered:()=>entered,attempts:()=>attempts,game,load,title,menu,openSaves};
+ return {c,scenario,legacy,open,panel,visible,selector,timers,veils,sheets,entered:()=>entered,attempts:()=>attempts,game,load,title,menu,openSaves,createLetters,profileOf};
 }
 async function cancellation(before){
  const w=await harness(),identity=w.c.GM;
@@ -180,8 +185,8 @@ async function nativeTransaction(w){
  `,c);
  return {db,old,oldPrefs,catalog};
 }
-async function opening({before=false,abort=false,archiveBefore=false}={}){
- const w=await harness(),{c,game}=w, {db,old,oldPrefs,catalog}=await nativeTransaction(w);
+async function opening({before=false,abort=false,archiveBefore=false,localCircle=false}={}){
+ const w=await harness(localCircle),{c,game}=w, {db,old,oldPrefs,catalog}=await nativeTransaction(w);
  const published=[],toasts=[];
  game.on('game:entered',()=>published.push({id:c.GM.playerCharacterId, pending:c.GM._loadHydrationPending}));
  game.on('kernel:toast',p=>toasts.push(p.text));
@@ -240,13 +245,98 @@ async function opening({before=false,abort=false,archiveBefore=false}={}){
    assert.equal(g.nativeWorld.ruleset.id,'rules-fb');assert.deepEqual(Array.from(g.nativeWorld.authority.grants),['diplomacy']);
    assert.equal(saved.gameState.P.conf.gameMode,'light_hist');assert.equal(saved.gameState.P.conf.difficulty,'hardcore');
   }
-  await archiveCycle(w,db,archiveBefore);
+  await archiveCycle(w,db,archiveBefore,localCircle);
  }
  assert.equal(w.attempts(),0);
  console.log('PASS original native confirmation '+(abort?'abort: no entry, old world and both saves restored; Return works':'commit: one entry only after complete dual-slot write; original identity, location and settings restored from both slots'));
 }
 
-async function archiveCycle(w,db,before){
+// Run this against the opened native record, not a separate already-possessed
+// character fixture. The two public names in the book have different towns.
+async function localFirstAction(w){
+ const {c,game,load,createLetters,profileOf}=w, findScenario=c.findScenarioById;
+ for(const f of ['tm-indices.js','tm-player-possess.js','tm-sim-time.js','tm-map-locations.js','tm-npc-engine.js',
+  'tm-political-actions.js','tm-ai-change-pathutils.js','tm-ai-change-army.js','tm-ai-change-narrative.js',
+  'generated/tm-ai-change-applier.bundle.js','tm-npc-action-ledger.js','tm-npc-decision.js','tm-npc-decision-ai-driven.js',
+  'tm-npc-daily-activities.js','tm-npc-local-ai.js','tm-hongyan-office.js'])load(f);
+ // Reuse the tiny native catalogue, not the original full desktop index initializer.
+ c.findScenarioById=findScenario;
+ const {DailyActivities:D}=c.TM.NPC;
+
+ const panel=h('main');
+ const letters=createLetters({root:panel,game,profile:()=>profileOf(game.perspective()),
+  study:{onFrame:noop,setShot:noop,setMemorialPaper:noop},onClose:noop});
+ const find=(name)=>nodes(panel).find(n=>n.tag.startsWith('button')&&text(n)===name);
+ const chooseNear=()=>nodes(panel).find(n=>n.tag==='button.lt-li.bare'&&text(n)==='乙城邻人先看问候');
+ const enter=async()=>{
+  await letters.open();
+  assert(letters.opened);
+  find('近处通问').props.onclick();
+ };
+ const plan=()=>D.plans(c.GM).find(p=>p.actorId==='cr'&&p.targetId==='near-local');
+ const publicBefore=JSON.stringify({ grants:c.GM.nativeWorld.authority.grants, offices:c.GM.officeTree });
+ const actor=()=>c.GM.chars.find(ch=>ch.id==='cr');
+ assert.equal(D.exactLocation(actor(),c.GM),'rb');
+ for(const [id,place] of [['near-local','rb'],['far-local','ra']]){
+  const recorded=c.GM.chars.find(ch=>ch.id===id);
+  assert.equal(recorded.publicIdentity,true);
+  assert.equal(D.exactLocation(recorded,c.GM),place);
+ }
+ await enter();
+ assert(chooseNear(),text(panel));
+ assert(!nodes(panel).some(n=>n.tag==='button.lt-li.bare'&&text(n).includes('甲城邻人')));
+ chooseNear().props.onclick();
+ const preview=nodes(panel).find(n=>n.tag==='p.lt-greeting-copy');
+ assert(preview&&text(preview));
+ assert.equal(D.plans(c.GM).length,0,'choosing and reading did not fabricate an action');
+ find('暂不递出').props.onclick();
+ assert.equal(D.plans(c.GM).length,0,'closing did not spend the original player action');
+ chooseNear().props.onclick();
+ const stale=find('确认递出');
+ assert(game.observe('far-local').ok);
+ assert(!find('近处通问'));
+ stale.props.onclick();
+ assert.equal(D.plans(c.GM).length,0,'a preview cannot be sent after switching to a different view');
+ game.stopObserving();
+ find('近处通问').props.onclick();
+ chooseNear().props.onclick();
+ const pressed=find('确认递出');
+ pressed.props.onclick();
+ pressed.props.onclick();
+ const p=plan();
+ assert(p,JSON.stringify(D.plans(c.GM)));
+ const request=p.messages.find(m=>m.kind==='request'),response=p.messages.find(m=>m.kind==='response');
+ assert.equal(D.plans(c.GM).length,1,'the real dispatch is recorded once');
+ assert.equal(D.budget(actor(),c.GM).starts,1);
+ assert.equal(request.toId,'near-local');assert.equal(request.status,'delivered');
+ assert.equal(response?.toId,'cr',JSON.stringify(p));assert.equal(response?.status,'delivered');
+ assert.equal(text(preview),request.content);
+ assert(find('展原回书'),'actual delivered reply can be opened, not a receipt invented by the screen');
+ find('展原回书').props.onclick();
+ assert(nodes(panel).some(n=>n.tag==='div.lt-flow'&&text(n).includes(response.content)));
+ assert.equal(JSON.stringify({grants:c.GM.nativeWorld.authority.grants,offices:c.GM.officeTree}),publicBefore);
+ assert.equal(c.GM.chars.find(ch=>ch.id==='cr').location,'乙城');
+ assert.equal(w.attempts(),0);
+ assert.equal(c.GM.turn,1);
+ await letters.close();
+ return async()=>{
+  const now=plan();
+  assert.equal(now.id,p.id);
+  assert.equal(D.plans(c.GM).length,1);
+  assert.equal(D.budget(actor(),c.GM).starts,1);
+  assert.equal(now.messages.find(m=>m.kind==='response').id,response.id);
+  await enter();
+  assert(find('展原回书'),'the current native player can still find the original reply after re-sealing');
+  assert(!chooseNear(),'saved same-day action use is not lost after re-opening');
+  find('展原回书').props.onclick();
+  assert(nodes(panel).some(n=>n.tag==='div.lt-flow'&&text(n).includes(response.content)));
+  assert.equal(JSON.stringify({grants:c.GM.nativeWorld.authority.grants,offices:c.GM.officeTree}),publicBefore);
+  await letters.close();
+  console.log('PASS native non-sovereign first play: nearby public person only, explicit one-time local greeting, original reply, genuine re-seal and reopen (offline)');
+ };
+}
+
+async function archiveCycle(w,db,before,localCircle){
  const {c,load,game,openSaves}=w;
  load('tm-save-manager.js');
  const launch=fs.readFileSync(path.join(root,'tm-launch.js'),'utf8');
@@ -278,11 +368,15 @@ async function archiveCycle(w,db,before){
  }
  const writes=()=>db.transactions.filter(t=>t.staged.some(x=>x.store==='saves')).length;
  const canonical=writes();
- await fromTitle(1);
- assert.equal(writes(),canonical,'reading the paired new archive does not write another game save');
- // This subsequent explicit vanilla re-seal has always used the original single
- // slot writer. Preserve the older mirror instead of editing fixture metadata.
- c.GM.turn++;
+ const local=localCircle?await localFirstAction(w):null;
+ if(!local){
+  await fromTitle(1);
+  assert.equal(writes(),canonical,'reading the paired new archive does not write another game save');
+  c.GM.turn++;
+ }
+ // For the first day greeting, explicitly seal and reopen that same day.
+ // The separate archive-label regression still uses two different turns.
+ const savedTurn=c.GM.turn;
  const shelf=openSaves({game,inGame:true}), auto=await waitFor(()=>card(shelf),'in-game automatic card missing');
  const reseal=action(auto,'重新封缄');assert(reseal);
  const saving=reseal.props.onclick(), label='乙城案卷·续期';
@@ -290,23 +384,26 @@ async function archiveCycle(w,db,before){
  nameAsk.opts.content.value=label;
  nameAsk.opts.actions[0].onclick({close:nameAsk.close});await saving;
  const [mirror,numbered]=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
- assert.equal(mirror.gameState.GM.turn,1);assert.equal(numbered.gameState.GM.turn,2);assert.equal(numbered.name,label);
+ assert.equal(mirror.gameState.GM.turn,1);assert.equal(numbered.gameState.GM.turn,savedTurn);assert.equal(numbered.name,label);
+ if(local){assert.equal((mirror.gameState.GM._npcPlans||[]).length,0);assert.equal(numbered.gameState.GM._npcPlans.length,1);}
  assert.equal(writes(),canonical+1,'the old re-seal writes only its original slot once');shelf.close('cancel');
- const displayed=await fromTitle(2);
+ const displayed=await fromTitle(savedTurn);
  assert.equal(writes(),canonical+1,'a title archive read is not a new save');
+ if(local)await local();
  if(before){
   assert.equal(displayed.name,mirror.name);assert.notEqual(displayed.name,numbered.name);
   assert.match(displayed.date,/第[一1]回合/);
   console.log('BASELINE: title automatic card displays the old mirror name, but the genuine click opens the newer numbered record');
  }else{
-  assert.equal(displayed.name,numbered.name);assert.match(displayed.date,/第[二两2]回合/);
+  assert.equal(displayed.name,numbered.name);assert.match(displayed.date,local?/第[一1]回合/:/第[二两2]回合/);
   console.log('PASS official title archive: original native same-seat opening and a later ordinary re-seal read the exact labelled volume, without replaying opening or writing either slot');
  }
 }
 
 (async()=>{
+ if(process.argv.includes('--local-circle'))return opening({localCircle:true});
  if(process.argv.includes('--baseline-commit'))return opening({before:true,abort:true});
  if(process.argv.includes('--baseline-archive'))return opening({archiveBefore:true});
  await cancellation(process.argv.includes('--baseline-cancel'));
- if(!process.argv.includes('--baseline-cancel')){await opening();await opening({abort:true});}
+ if(!process.argv.includes('--baseline-cancel')){await opening();await opening({abort:true});await opening({localCircle:true});}
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});

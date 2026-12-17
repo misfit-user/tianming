@@ -97,7 +97,57 @@
     if(Object.values(g._npcCommitments||{}).some(rows=>array(rows).some(x=>x?.sourceId==='edict:'+p.id)))return;
     TM.EdictOutcomes.collectRefereePending(g,e);
   }
-  const evidenceValue=e=>e.edict?JSON.stringify([e.text,e.edict]):e.text;
+  // 已送达的民事交割原件；外国签发、本人知情、未有本人决定三者分开。
+  // 不调用外交 advance 或签署入口，不把交割纸当作公示或资源已交。
+  function receivedCivilDeals(g){
+    const seat=R.Pending.playerSeat(g),P=TM.PoliticalActions,D=TM.FactionDiplomacy;
+    if(!seat||!D?.get)return [];
+    const {a,f}=seat,org={organizationId:f.id},st=g._npcActionState;
+    if(st?.version!==2||!st.receipts||array(g.chars).filter(c=>P.controlled(c,g)).length!==1||
+        !['diplomacy.negotiate','diplomacy.decide'].some(k=>P.authority(a,org,k)))return [];
+    const deals=[];
+    for(const p of array(f._incomingProposals)){
+      if(!disclosed(p)||p.schemaVersion!==2||p.type!=='deal'||p.version!==1||p.status!=='pending'||
+          !/^dp:[1-9]\d{0,14}$/.test(p.id)||D.get(p.id,g)!==p||p.toId!==f.id||p.fromId===f.id||
+          p.recipientOrganizationId!==f.id||p.recipientId!==a.id||p.knowledge?.[a.id]!==1||
+          p.treatyId!=null||p.effectiveTurn!=null||array(g.treaties).some(t=>t?.proposalId===p.id))continue;
+      const from=unique(g.facs,'id',p.fromId),sender=unique(g.chars,'id',p.initiatorId),k=p.knownState?.[a.id];
+      if(!disclosed(from)||!line(from.name,80)||!sender||!ref(sender.id)||!ref(a.id)||!ref(from.id)||!ref(f.id)||
+          !disclosed(k)||k.status!=='pending'||k.version!==1||k.needsResponse!==true)continue;
+      if([p.versions,p.messages,p.history,p.decisions].some(rows=>!Array.isArray(rows)||rows.length!==1))continue;
+      const v=p.versions[0],m=p.messages[0],h=p.history[0],sign=p.decisions[0],t=v?.terms;
+      if(![v,m,h,sign,t].every(disclosed)||!line(t.text,12000)||p.terms!==t.text||t.effectiveRule!=='both_signatures'||
+          !Array.isArray(t.obligations)||t.obligations.length||!Number.isInteger(t.durationTurns)||
+          t.durationTurns<0||t.durationTurns>1200||!Number.isSafeInteger(p.turn)||p.turn<1||
+          v.version!==1||v.fromId!==from.id||v.toId!==f.id||v.createdTurn!==p.turn||
+          !/^dipmsg:[1-9]\d{0,14}$/.test(m.id)||m.proposalId!==p.id||m.kind!=='proposal'||m.state!=='in_transit'||
+          m.version!==1||m.fromId!==sender.id||m.toId!==a.id||m.history!==0||k.history!==m.history||
+          m.sentTurn!==p.turn||!Number.isSafeInteger(m.deliveryTurn)||m.deliveryTurn<m.sentTurn||
+          !Number.isSafeInteger(m.deliveredTurn)||m.deliveredTurn<m.deliveryTurn||m.deliveredTurn>g.turn||
+          k.turn!==m.deliveredTurn)continue;
+      const termsHash=P.signature(t),action=h.actionId;
+      if(!ref(action)||h.id!==action||h.kind!=='propose'||sign.choice!=='sign'||sign.collective!=null||
+          [h,sign].some(row=>row.actionId!==action||row.actorId!==sender.id||row.organizationId!==from.id||
+            row.turn!==p.turn||row.version!==1||row.termsSignature!==termsHash))continue;
+      const entry=st.receipts[JSON.stringify([action,'execute'])],r=entry?.result;
+      const op=array(r?.operationRefs);
+      if(!disclosed(r)||r.schemaVersion!==2||r.outcome!=='submitted'||r.phase!=='execute'||r.behaviorType!=='diplomacy'||
+          r.actorId!==sender.id||r.actionId!==action||r.turn!==p.turn||r.proposalId!==p.id||r.proposalVersion!==1||
+          op.length!==1||!disclosed(op[0])||op[0].kind!=='diplomacy_step'||op[0].id!==action||op[0].proposalId!==p.id||
+          op[0].version!==1)continue;
+      let draft;try{draft=JSON.parse(entry.signature);}catch(_){continue;}
+      if(!disclosed(draft)||draft.behaviorType!=='diplomacy'||draft.targetType!=='organization'||
+          draft.actorId!==sender.id||draft.organizationId!==from.id||(draft.recipientId!=null&&draft.recipientId!==a.id)||
+          (draft.toFactionId||draft.targetOrganizationId||draft.targetId)!==f.id||
+          (draft.proposalType||draft.treatyType||(draft.type==='deal'?draft.type:draft.relationType))!=='deal'||
+          (draft.terms??draft.treaty??draft.treatyName??draft.content)!==t.text||
+          (draft.durationTurns??36)!==t.durationTurns)continue;
+      deals.push({id:p.id,message:m.id,actor:a.id,side:f.id,source:from.id,from:from.name,action,turn:m.deliveredTurn,
+        duration:t.durationTurns,text:t.text});
+    }
+    return deals;
+  }
+  const evidenceValue=e=>e.edict||e.deal?JSON.stringify([e.text,e.edict||e.deal]):e.text;
   function trackedPublicEdicts(g){
     const orders=[];
     for(const t of array(g._edictTracker)){
@@ -162,6 +212,11 @@
       add({kind:'court-followup',from:'常朝',keys:[key],title:'原常朝准奏·待跟进',
         evidence:{key,text:'原常朝已准奏〔'+row.id+'〕，原簿仍待跟进；不作已执行。'}});
     }
+    if(trial)for(const row of receivedCivilDeals(g)){
+      const key='deliveredDeal:'+row.id;
+      add({kind:'received-deal',from:'使节',keys:[key],title:'原使节交割·待本人应答',
+        evidence:{key,deal:row,text:'交割原件〔'+row.id+'〕已到本位，仍待本人应答；尚未成约或交割。'}});
+    }
     const reviews=TM.Timeline.listPendingReview(g);
     for(const review of reviews){
       if(!publicReview(g,review,reviews))continue;
@@ -195,7 +250,7 @@
       const head=group.find(x=>x.kind==='order')||group[0];
       return {priority,collision,decisions,evidence:group.filter(x=>x.evidence).map(x=>x.evidence),score:Math.max(...group.map(x=>x.score||0)),
         kind:head.kind,from:head.from,known:head.kind==='facet',
-        optional:head.kind==='case-review-plan'||head.kind==='court-followup'||head.kind==='held-reissue',reviewCase:head.reviewCase,heldReissue:head.heldReissue,
+        optional:head.kind==='case-review-plan'||head.kind==='court-followup'||head.kind==='held-reissue'||head.kind==='received-deal',reviewCase:head.reviewCase,heldReissue:head.heldReissue,
         keys:[...new Set(group.flatMap(x=>x.keys))],
         title:(collision?'【撞车】':'')+head.title+(group.length>1?'（并 '+group.length+' 件）':''),
         note:group.map(x=>x.title+(x.note?'：'+x.note:'')).join('\n')};
@@ -476,6 +531,7 @@
     }
     const hasExamQuota=!!scopes.get(intake).examQuotas.size;
     const hasPublishedEdict=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.edict));
+    const hasReceivedDeal=!!trialCtx&&[...scopes.get(intake).evidence.values()].some(rows=>rows.some(e=>e.deal));
     const hasLocalBooks=!!trialCtx&&!!R.Pending.fiscalReader(global.GM);
     const hasLocalRegister=!!trialCtx&&!!R.Pending.localReader(global.GM);
     const tools=[
@@ -489,6 +545,7 @@
           signals(s.g,row=>live.set(row.evidence.key,evidenceValue(row.evidence)),s.trial);
           if(evidence.some(e=>live.get(e.key)!==evidenceValue(e)))return reject('原案已变或不再公开，不能调卷');
           material.push(...evidence.map(e=>e.text));
+          if(evidence.some(e=>e.deal))material.push('用 readReceivedDeal 按同件原号逐页核原文；只许调卷或留案。');
           if(evidence.some(e=>e.edict))material.push('用 readPublishedEdict 按原号逐页调全文：'+evidence.filter(e=>e.edict).map(e=>e.edict.id).join('、')+'。原颁行待回报，不是实办。');
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
@@ -604,6 +661,23 @@
           '旧地册：口 '+num('mouths')+'、户 '+num('households')+'、丁 '+num('ding')+'，不作在籍或可征口径';
         return {ok:true,text:label+'；'+figures+'。查现册，不是新增户口、征收或实办回执。'};
       }));
+    if(hasReceivedDeal)tools.push(spec('readReceivedDeal','逐页查本件已送达本位的交割原文；source 填原交割号，page 从「1」起。不得凭此签约、兑现或写入公开史。',
+      ['matter','source','page'],(a,ctx)=>{
+        const s=active(a,ctx),item=s?.docket.active();
+        if(!s?.trial||item?.id!==a.matter||item.kind!=='received-deal')return reject('请先调本件已收交割原卷');
+        const evidence=s.evidence.get(a.matter)?.find(e=>e.deal?.id===a.source);
+        if(!evidence)return reject('不是本件可查原交割号');
+        const live=receivedCivilDeals(s.g).find(r=>r.id===a.source);
+        if(!live||JSON.stringify(live)!==JSON.stringify(evidence.deal))
+          return reject('原交割卷或本人收件身份已变，不能展开');
+        if(!/^[1-9]\d?$/.test(a.page))return reject('原件页码须为正整数');
+        const chars=Array.from(live.text),size=480,page=Number(a.page),pages=Math.ceil(chars.length/size);
+        if(page>pages)return reject('原件没有这一页');
+        return {ok:true,matters:[a.matter],text:live.from+'来书〔'+live.id+'〕：第 '+live.turn+' 回实际送达本人，'+
+          '第 '+page+' 页／共 '+pages+' 页；'+(live.duration===0?'原议不定期限':'原议约期 '+live.duration+' 回')+
+          '，尚未起期。是待答原条款，不是双方签署，不是履付或公开记载。\n\n'+
+          chars.slice((page-1)*size,page*size).join('')};
+      }));
     if(hasPublishedEdict)tools.push(spec('readPublishedEdict','按本件原诏号逐页调阅已颁行全文。先调卷；source 填原诏号，page 从「1」起。颁行不等于已执行。',
       ['matter','source','page'],(a,ctx)=>{
         const s=active(a,ctx),item=s?.docket.active();
@@ -714,7 +788,7 @@
         continue;
       }
       if(!decisions){
-        if(item.status==='deferred'||item.kind==='court-followup'&&wordingRejected(s,item)&&!s.book.of(item.id).length)continue;
+        if(item.status==='deferred'||['court-followup','received-deal'].includes(item.kind)&&wordingRejected(s,item)&&!s.book.of(item.id).length)continue;
         const failed=failedPublicIssue(s,item);
         if(!failed)throw Error('无写主件不能宣布办成，须留案或以原公开要务的未成凭据核定');
         publicFailures.push(failed);

@@ -769,7 +769,7 @@
   const docketCSS=document.createElement('link');
   docketCSS.rel='stylesheet';docketCSS.href='scroll-dockets.css?v=workshop-r16';root.append(docketCSS);
   const finishCSS=document.createElement('link');
-  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-r24-first-page';
+  finishCSS.rel='stylesheet';finishCSS.href='scroll-r17-finish.css?v=workshop-ink-index-3';
   finishCSS.onload=readyLayout;finishCSS.onerror=readyLayout; // Optional finish: keep the fully functional R16a surfaces on failure.
   root.append(finishCSS);
   const checkExportCSS=document.createElement('link');
@@ -827,13 +827,16 @@
     const mapDoor=map&&window.TM.ScrollAtlasRelief?.frame(map)?
       btn('map','<span class="atDoorArt" aria-hidden="true"></span>舆图','','r10Mode atDoor','aria-label="舆图：直接进入本卷地图" title="点击地图进入"'):
       btn('map','舆图','map','r10Mode');
-    const selected='<b>'+E(title)+'</b>'+icon('down')+'<small class="stateCompact">'+E(status)+'</small>';
+    const library=docketClosed()?'':'<span class="deskLibrary">案卷库</span>';
+    const selected=library+'<b>'+E(title)+'</b>'+icon('down')+'<small class="stateCompact">'+E(status)+'</small>';
     const mode=(act,name,ic,current)=>btn(act,name,ic,'r10Mode'+(current?' current':''),current?'aria-current="page"':'');
     $('#bar').innerHTML='<div class="r10Titlebar"><div class="brand"><span class="seal" aria-hidden="true">天命</span><h1>剧本工坊</h1></div>'+
       btn('switch',selected,'','switch','aria-haspopup="dialog" aria-label="打开案卷库：切换、新建或导入"')+
       '<span class="stateOrigin">'+E(docketClosed()?'':origin()+' · '+dateOf(sc()))+'</span>'+
       '<span class="docketPending" hidden>案侧待处理</span>'+btn('status',E(status),'','saveState','aria-live="polite" title="查看案卷状态"'+(docketClosed()?' hidden':''))+'</div>'+
       '<div class="r10Commandbar" role="toolbar" aria-label="编辑操作"><div class="r10CmdSet">'+
+      btn('new:desk','新建','plus','cmd','aria-label="新建剧本" aria-haspopup="dialog"')+
+      btn('import:desk','导入','into','cmd','aria-label="导入剧本文件" title="导入 JSON 文件，核对后打开"')+'<i></i>'+
       btn('save','保存','save','cmd','title="保存到本机案卷库 · Ctrl/⌘+S" aria-keyshortcuts="Control+s Meta+s"')+'<i></i>'+
       btn('undo','','undo','cmd iconOnly','aria-label="撤销" title="撤销" '+(!state.undoStack.length?'disabled':''))+
       btn('redo','','redo','cmd iconOnly','aria-label="重做" title="重做" '+(!state.redoStack.length?'disabled':''))+'<i></i>'+
@@ -872,7 +875,7 @@
     };
     const nav=(act,label,ic,on)=>btn(act,'<span>'+E(label)+'</span>',ic,'r10NavRow'+(on?' chosen':''),on?'aria-current="page"':'');
     const include=(indices)=>indices.map(i=>nav('ch:'+i,dict[i][0],dict[i][2],m===i)).join('');
-    $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>项目</strong>'+
+    $('#chapters').innerHTML='<div class="r10NavTop">'+icon('book')+'<strong>本卷目录</strong>'+
       btn('navToggle','','side','r10NavFold','aria-controls="chapters" aria-expanded="true" aria-label="收起卷目" title="收起卷目"')+'</div>'+
       '<div class="r10NavScroll">'+btn('switch','<span>'+E(shortName(sc()))+'</span><small>'+E(origin())+'</small>','down','r10CurrentBook',
         'aria-haspopup="dialog" title="切换、新建或导入剧本"')+
@@ -1499,11 +1502,12 @@
   }
   function hero() {
     const x=entry(), portrait=persons()?faceId(x):-1,{onlyType,sub}=recordStatus(x);
-    return '<div class="hero jrRecord '+(portrait>=0?'pictured':'')+'">'+
+    const indexed=!!folioIndexPath();
+    return '<div class="hero jrRecord '+(portrait>=0?'pictured':'')+(indexed?' inkRecordHead':'')+'">'+
       (portrait>=0?'<div class="heroFace face p'+portrait+'"></div>':'')+
       '<div class="heroTxt"><span class="jrOverline">'+E(onlyType)+'</span><div class="heroHead"><h2>'+E(fullName())+
       '</h2></div><p '+(!sub||sub===fullName()?'hidden ':'')+'title="'+E(sub)+'">'+E(sub)+'</p></div>'+
-      mini('find','查找字段 · Ctrl+K','search')+'</div>'+dossierStrip();
+      (indexed?fieldIndexButton():mini('find','查找字段 · Ctrl+K','search'))+'</div>'+dossierStrip();
   }
   // 长名单不要求记住行号。逐项跳转只改变视图，不写入选择或改动数据顺序。
   function groupTools(items) {
@@ -1677,23 +1681,30 @@
   }
   function renderManuscript(spec){
     const [p,label]=spec, raw=str(p);
+    const saveChord=/Mac|iPhone|iPad/.test(window.navigator?.platform||'')?'⌘ S':'Ctrl + S';
+    const prompt={
+      overview:'故事从何时何地开始？谁要做出第一个决定？',
+      background:'写下此时的天下大势，以及各方的处境。',
+      opening:'写下玩家进入第一回合时看到的情景。'
+    }[p];
+    const folioMark={overview:'一',background:'二',opening:'三'}[p];
     const counsel=window.TM.ScrollHandoff?.inspect(sc(),p);
     sheet.dataset.part='0';sheet.dataset.genre='manuscript';sheet.dataset.leaf=String(t);
     viewTable=links.create(sc());startPair=null;tabObserver?.disconnect();
     // 仍是原有字段控件，编辑、键盘撤销、存盘与导出只操作当前案卷。
-    $('#work').innerHTML='<div class="r10Crumbs"><span>'+E(shortName(sc()))+'</span>'+icon('right')+
+    $('#work').innerHTML='<div class="r10Crumbs"><span title="'+E(titleOf(sc()))+'">'+E(shortName(sc()))+'</span>'+icon('right')+
       '<span>剧本文字</span>'+icon('right')+'<strong>'+E(label)+'</strong>'+
       '<span class="r10Tally">正文 <b data-count="0">'+E(window.TM.ScrollWriting.tally(raw))+'</b></span></div>'+
       '<div class="fieldsWrap r10Writer"><article class="r10Paper" aria-label="'+E(label)+'正文">'+
-      '<header class="r10PaperHead"><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
+      '<header class="r10PaperHead"><span class="leafMark" aria-hidden="true">第'+folioMark+'篇</span><p>'+E(str('era')||str('dynasty')||'剧本手稿')+'</p><h1>'+E(label)+'</h1><i></i></header>'+
       '<div class="r18WriteTools" role="group" aria-label="本篇操作">'+
         btn('editManuscript','编辑正文','brush','r18WriteFocus','aria-controls="entry-0"')+
-        '<span id="r18WriteHint">可直接点击正文修改</span>'+
+        '<span id="r18WriteHint">点击正文即可修改<span class="leafShortcut"> · '+saveChord+' 保存</span></span>'+
         (counsel?btn('manuscriptCounsel','请国师看本篇','fan','r18WriteCounsel','aria-haspopup="dialog"'):'')+'</div>'+
       firstManuscriptLine(spec)+
       '<div class="r10ProseField field"><label for="entry-0" class="srOnly">'+E(label)+'</label>'+
       '<textarea id="entry-0" class="r10Text" rows="9" data-path="'+E(p)+'" aria-label="'+E(label)+'" '+
-      'aria-describedby="r18WriteHint r10EditHelp r10FieldError" spellcheck="false" placeholder="在此写下正文。">'+E(raw)+'</textarea>'+
+      'aria-describedby="r18WriteHint r10EditHelp r10FieldError" spellcheck="false" placeholder="'+E(prompt)+'">'+E(raw)+'</textarea>'+
       '<div id="r10FieldError" class="fieldError" role="alert" hidden></div></div>'+
       '<footer class="r10PaperFoot" id="r10EditHelp"><span>修改可撤销，保存后入库。</span>'+btn('folioEdit:'+t,'更多字段设置','inspect','r10Inline')+
       (protagonist(startSummary(sc()))?btn('openProtagonist','开局人物','man','r10Inline'):'')+'</footer></article></div>'+
@@ -1751,9 +1762,11 @@
       '<div class="evMeta"><span data-event-fact="type">'+E(z.type||'类别未填')+'</span>'+
       '<span data-event-fact="importance"'+(!z.importance?' hidden':'')+'>重要程度 · '+E(z.importance)+'</span>'+
       '<span data-event-fact="start"'+(!isStart?' hidden':'')+'>开局事件</span></div></div>'+
-      (permits?btn('eventCounsel','请国师核对','fan','evCounsel','aria-haspopup="dialog" title="只读核对本条及卷内引用，不自动发送"'):'')+
-      '</header>';
+      '<div class="inkEventActions">'+fieldIndexButton()+
+      (permits?btn('eventCounsel','核对本条','fan','evCounsel','aria-haspopup="dialog" title="只读核对本条事件及卷内引用，不自动发送"'):'')+
+      '</div></header>';
   }
+  const eventFieldNames=Object.freeze({description:'正文',desc:'正文',trigger:'触发条件原文',effect:'结果原文'});
   function eventFields(items) {
     const stem=base()+'.';
     const selected=keys=>items.flatMap((row,i)=>keys.includes(row[0].slice(stem.length))?[i]:[]);
@@ -1763,7 +1776,7 @@
     }).join('');
     const fieldsBlock=(list,labels)=>'<div class="fields evGrid">'+groupItems(list,labels)+'</div>';
     const disclosure=(label,list)=>list.length?'<details class="evDetails"><summary>'+label+'</summary>'+fieldsBlock(list)+'</details>':'';
-    const labels={description:'正文',desc:'正文',trigger:'触发条件原文',effect:'结果原文'};
+    const labels=eventFieldNames;
     const heading=(label,help)=>'<header class="evPaperHead"><h3>'+label+'</h3>'+(help?'<p>'+help+'</p>':'')+'</header>';
     const article=content=>'<article class="evPaper">'+content+'</article>';
     const other=list=>items.map((_,i)=>i).filter(i=>!list.includes(i));
@@ -1841,7 +1854,8 @@
     const fileLink=folio&&registerView()?'<div class="flFileTrail">'+(previous?btn('returnEntry','返回'+E(previous.label),'back','jrTrailBack'):
       btn('folioList','回到'+E(listTitle()),'back','flRosterBack'))+
       '<span>'+E(group()[0])+' <i>/</i> '+E(listTitle())+' <i>/</i> '+E(records().length?'第 '+(r+1)+' 条':'空簿')+'</span>'+
-      (inRegister()?'<div class="svFileActions">'+(eventDesk?'':btn('handoffHere','交办此处','fan','flFileTool','title="带当前条目或选中的字段给国师，先不发送"'))+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
+      (inRegister()?'<div class="svFileActions">'+(eventDesk?'':(folioIndexPath() && window.TM.ScrollHandoff?.inspect(sc(),base())?.canIdentify?
+        btn('handoffRecord','交办本条','fan','flFileTool inkRecordCounsel','aria-haspopup="dialog" title="带整条档案给国师，先不发送"'):''))+btn('recordMenu','条目操作','side','flFileTool')+'</div>':'')+'</div>':
       folio&&m===0&&!folioHome?'<div class="flFileTrail">'+(previous?.startManuscript?
         btn('returnEntry','回到概述','back','jrTrailBack'):previous?.exportStart?
         btn('returnEntry','回到导出','back','jrTrailBack'):previous?.check?
@@ -2040,6 +2054,7 @@
   function restoreFieldValue(control) {
     if (control.type === 'checkbox') control.checked = control._original;
     else control.value = control._original;
+    if (control.matches('.r10Text')) setWriterHeight(control);
     locale.reset(control);
     refreshScale(control);
   }
@@ -3271,6 +3286,7 @@
     return save(false,()=>exportPage(asCopy));
   }
   function close() {
+    findDesk=null;
     inspector=difference=null;reader.clear();writer.clear();officeTicket=flagTicket=ruleTicket=null;
     exportTask = null;
     auditSheet=checkSheet=formatTicket=null;adminMapStage=null;handoffTicket=null;
@@ -3557,7 +3573,11 @@
     } catch (err) {
       operationError(err,options.kind,options.copy);
     } finally {
-      const focusBack=root.activeElement===stop && previous?.isConnected;
+      // 入库进入不可撤销阶段后，浏览器会让已禁用的停止按钮失焦。
+      // 只把同一页、同一控件的保存焦点还回去，不抢弹窗、国师或另一卷的焦点。
+      const releasedSave=options.kind==='save' && stop?.disabled && !root.activeElement &&
+        document.activeElement===document.body && previous?.matches?.('#work .r10Text, #bar [data-act="save"]');
+      const focusBack=(root.activeElement===stop || releasedSave) && previous?.isConnected;
       lock.forEach(el=>el.inert=false);
       if (inline && inline.isConnected) updateTaskBar(true);
       busy = ''; activeIo=null; veil.remove(); sheet.removeAttribute('aria-busy'); indicate(auto);
@@ -3643,7 +3663,9 @@
     return run('正在'+kind+' · '+target+'…', async io => {
       const result = await action(io);
       if (result === null) throw Error('没有找到此卷，请重新打开案卷库。');
-      close();refresh();$('#work').focus({preventScroll:true});
+      close();refresh();
+      const start=kind==='新建' && $('#work .r10Text');
+      (start || $('#work')).focus({preventScroll:true});
       toast(kind==='导入'?'已导入为独立草稿，尚未入库。':kind==='新建'?'已创建草稿，尚未入库。':
         '已打开「'+docketTitle()+'」 · '+origin()+'。');
     },{kind:'open',cancel:kind==='新建'?'取消创建':kind==='导入'?'取消导入':'取消打开'});
@@ -3679,6 +3701,11 @@
     $('#yearIssue').hidden=true;year.removeAttribute('aria-invalid');
     replace(() => load(() => {
       const copy = app.buildStarterScenario(template);
+      // 只处理尚未打开的空白副本。写作提示属于输入框，不是正文、字数或国师材料。
+      // 重开、导入、官方卷和有内容的模板绝不按文字匹配清理。
+      if (template==='blank') {
+        copy.overview=copy.background=copy.opening=copy.openingText='';
+      }
       copy.name = name;
       if (dynasty) copy.dynasty = dynasty;
       // 仅在新建且作者明确填写时同步两个年份；旧卷、导入卷以及模板留空时绝不改写。
@@ -3888,7 +3915,7 @@
           '<h3>'+E(title)+'</h3><p>文件：'+E(file.name)+' · '+size+' · '+labelCount(characters,'人物')+' · '+labelCount(factions,'势力')+'</p></div>'+
           '<div class="supportBlock"><h3><i>入</i> 确认后打开独立草稿</h3>'+
           '<p>'+E(current)+'</p><p>尚未导入，也不会覆盖官方原卷或已有存卷。此检查只验证文件格式；开局校验请在编辑台另做。</p></div>'+
-          '<div class="actions">'+btn(request.from?'close':'switch','取消 · 返回案卷库','','inkBtn')+
+          '<div class="actions">'+btn('close',request.from?'取消 · 返回案卷库':'取消 · 返回编辑','','inkBtn')+
           btn('acceptImport','打开导入草稿','into','vermilion')+'</div>','supportTransfer docketImport');
         importTicket={open,title,from:request.from};
       });
@@ -4273,6 +4300,122 @@
           (present ? '已收录' : required ? '必需 · 缺项' : '可选 · 未收录') + ' · ' + traditions(field) + '</small><p>' + E(detail) + '</p>', '', 'auditRow')
       ).join(''));
   }
+  // 档案便检沿用可编辑的原字段和分栏，不投影、不猜同名条目、不载入其他卷。
+  let findDesk=null;
+  const folioIndexPath=()=>folio&&inRegister()?base():null;
+  const fieldIndexButton=()=>folioIndexPath()?btn('findEntry','查本条字段','search','inkFieldIndex',
+    'aria-haspopup="dialog" title="只在这条档案里查找和定位字段"'):'';
+  const folioTabName=(title,i)=>eventDeskActive()?['事件正文','触发与结果','涉及人物与势力'][i]||title:title;
+  const fieldAliases=Object.freeze({
+    officialTitle:'官职 官衔 履职 称谓 职衔',title:'官名 职称 爵位 官职',
+    birthYear:'出生年 生辰 年份',birthplace:'故乡 原籍 出生地',faction:'归属 所属 阵营',
+    bio:'传记 生平 简介 履历',personality:'性格',description:'说明 记述 详情 正文',
+    trigger:'触发 条件 何时',effect:'结果 后果',capital:'都城 京城 首府',governmentType:'政体'
+  });
+  function folioFindCurrent(ticket) {
+    return !!ticket && ticket.path===folioIndexPath() && adapter.isLeaseCurrent(ticket.lease,true);
+  }
+  function folioFieldReadout(p) {
+    const x=val(p), link=viewTable?.describe(p);
+    if(link&&!link.multi){
+      const place=links.locationChoice(link), resolved=place||links.lookup(link);
+      if(resolved.warning)return {value:scalar(x).trim()||scalar(resolved.value)||'未填写',note:resolved.warning};
+      if(resolved.row?.title)return {value:resolved.row.title,note:place?'已绑定地块':''};
+    }
+    if(Array.isArray(x))return {value:x.length?x.length+' 项':'未收录',note:''};
+    if(x!=null && typeof x==='object')return {value:Object.keys(x).length?'已收录 · 在档案中展开':'未收录',note:''};
+    return {value:locale.enumLabel(p,x)||(typeof x==='boolean'?(x?'是':'否'):scalar(x).trim())||'未填写',note:''};
+  }
+  function folioFieldRows(word) {
+    const ticket=findDesk, out=[], seen=new Set(), tokens=searchTokens(word);
+    const exact=searchText(word).trim();
+    if(folioFindCurrent(ticket) && ticket.path) groups().forEach(([tabName,rows],tab)=>{
+      let sub='';
+      for(const [path,original,,,heading] of rows) {
+        if(heading)sub=heading;
+        if(path!==ticket.path&&!path.startsWith(ticket.path+'.')||seen.has(path))continue;
+        seen.add(path);
+        const tabLabel=folioTabName(tabName,tab), leaf=path.split('.').at(-1);
+        const label=eventDeskActive()&&Object.hasOwn(eventFieldNames,leaf)?eventFieldNames[leaf]:original;
+        const {value,note}=folioFieldReadout(path);
+        // 字段名和常用叫法排在前面；同分栏只出现一次，避免字段权重把目录割碎。
+        const alias=Object.hasOwn(fieldAliases,leaf)?fieldAliases[leaf]:'';
+        const words=searchText(label,leaf,alias);
+        if(!matches(tokens,searchText(words,tabLabel,sub,value.slice(0,480))))continue;
+        const weight=exact?(searchText(label).trim()===exact?40:matches(tokens,words)?20:
+          matches(tokens,searchText(value.slice(0,480)))?10:0):0;
+        const target=window.TM.ScrollHandoff?.inspect(sc(),path);
+        out.push({path,label,tab,tabLabel,sub,value,note,weight,brief:!!target?.canIdentify});
+      }
+    });
+    const ranks=new Map();
+    for(const hit of out) ranks.set(hit.tab,Math.max(ranks.get(hit.tab)??0,hit.weight));
+    ticket.fields=out.sort((a,b)=>ranks.get(b.tab)-ranks.get(a.tab)||a.tab-b.tab||b.weight-a.weight);
+    const show=ticket.fields.slice(0,120);
+    $('#findCount').textContent=(tokens.length?'找到 ':'本条 ') + out.length+' 个字段'+(out.length>120?' · 显示前 120 个':'');
+    $('#found').innerHTML=show.map(({label,tab,tabLabel,sub,value,note,brief},i)=>{
+      const section=(i===0 || show[i-1].tab!==tab)?'<h3 class="folioFindGroup">'+E(tabLabel)+'</h3>':'';
+      const current=value.replace(/\s+/g,' ').slice(0,100)+(value.length>100?'…':'');
+      return section+'<div class="folioFieldResult">'+btn('fieldFocus:'+i,
+        '<span><b>'+E(label)+'</b><small>'+E(sub || tabLabel)+'</small></span><span class="folioFieldValue">'+E(current)+
+        (note?'<small> · '+E(note)+'</small>':'')+'</span>'+icon('right'),'','finderRow',
+        'title="跳到'+E(tabLabel+' · '+label)+'"')+
+        (brief?btn('fieldBrief:'+i,'核对','fan','folioFieldBrief','aria-haspopup="dialog" aria-label="请国师只读核对：'+E(label)+
+          '" title="准备单格交办，不自动发送：'+E(label)+'"'):'<span class="folioFieldUnavailable" title="这一格没有可唯一定位的身份，不能直接交办">仅定位</span>')+'</div>';
+    }).join('')||'<p class="folioFindEmpty">本条没有匹配字段。可缩短关键词，或切到「全卷检索」查其他条目。</p>';
+  }
+  const findShortcuts=[[1,'查人物','man'],[2,'查势力','flag'],[7,'查事件','cal']];
+  function refreshFind(word) {
+    if(!findDesk||!modal.open||!modal.classList.contains('folioFind'))return;
+    $('#found').scrollTop=0;
+    if(findDesk?.scope==='entry')return folioFieldRows(word);
+    if(searchTokens(word).length)return findRows(word);
+    results=[];
+    $('#findCount').textContent='';
+    $('#found').innerHTML='<div class="folioFindWelcome"><b>可直接查姓名、职衔、地名或字段名。</b>'+
+      '<p>如果只想查一个名册，先打开它，再从名册内查找。</p><div>'+
+      findShortcuts.map(([i,label,ic])=>btn('findRoster:'+i,label,ic,'inkBtn')).join('')+'</div></div>';
+  }
+  function openFinder(scope='all',word='') {
+    const path=folioIndexPath();
+    if(!path)scope='all';
+    findDesk={path,scope,lease:adapter.captureLease(),fields:[]};
+    const entryScope=scope==='entry', subject=path?fullName():'';
+    const tabs=path?'<div class="folioFindMode" role="group" aria-label="查找范围">'+
+      btn('findScope:entry','本条字段','','','aria-pressed="'+entryScope+'"')+
+      btn('findScope:all','全卷检索','','','aria-pressed="'+!entryScope+'"')+'</div>':'';
+    dialog('卷内查找','<div class="folioFindTop"><div class="folioFindContext"><span aria-hidden="true">检</span>'+
+      '<div><b title="'+E(entryScope?subject:shortName(sc()))+'">'+E(entryScope?subject:'在当前案卷查找')+'</b>'+
+      '<small>'+E(entryScope?'定位原字段，或把单格带给国师（不自动发送）。':'查当前案卷的条目、字段和可定位的原文。')+'</small></div>'+tabs+'</div>'+
+      '<label class="field"><span class="srOnly">'+(entryScope?'查找本条字段':'查找全卷')+'</span><div class="finder">'+icon('search')+
+      '<input type="search" id="findInput" autofocus autocomplete="off" maxlength="160" aria-controls="found" value="'+E(word)+
+      '" placeholder="'+(entryScope?'查字段名、分栏或本条的值':'如：袁崇焕、都察院、训练')+'"></div></label>'+
+      '<p id="findCount" role="status"></p></div><div id="found" aria-label="查找结果"></div>'+
+      '<div class="folioFindFoot">↑↓ 选取 · Enter 定位 · Esc 返回</div>','folioFind');
+    refreshFind(word);
+  }
+  function takeFolioField(i,brief=false) {
+    const ticket=findDesk, hit=ticket?.scope==='entry'&&ticket.fields[i];
+    if(!modal.open||!modal.classList.contains('folioFind')||!hit||!folioFindCurrent(ticket))return toast('这条档案或字段已有变化，请重新查找。','warn');
+    if(brief){
+      const target=window.TM.ScrollHandoff?.inspect(sc(),hit.path);
+      if(!hit.brief||!target?.canIdentify)return toast('无法唯一定位这一格，没有交办。','warn');
+      return openHandoff(hit.path,{label:bucketName()+' · '+fullName()+' · '+hit.label,
+        description:'只核对这一字段。若原文或关联不清楚，说明疑点。不扩为全卷检查。',canPropose:false},ticket.lease);
+    }
+    close();t=hit.tab;layoutMode();renderWork();
+    const candidates=$$('#work [data-path],#work [data-ref-path],#work [data-special-path]').filter(n=>
+      [n.dataset.path,n.dataset.refPath,n.dataset.specialPath].includes(hit.path));
+    const visible=n=>!!(n?.getClientRects().length && !n.disabled && n.type!=='hidden' && !n.closest('[hidden]'));
+    candidates.forEach(revealEventField);
+    // 原文输入框和旁边的「选官职」可以指向同一格。优先直接聚焦可写原文；有主选择器则照原规则。
+    const point=candidates.find(n=>n.dataset.path===hit.path&&visible(n))||
+      candidates.map(n=>n.closest('.scrollChoiceRaw[hidden]')?.previousElementSibling).find(visible)||
+      candidates.find(visible);
+    if(point){point.focus({preventScroll:true});point.scrollIntoView({block:'nearest',inline:'nearest'});}
+    else {editPoint().focus({preventScroll:true});toast('这一格在当前档案中不可直接编辑，请从原分栏核对。','warn');}
+    recordDeskPlace();
+  }
   function findRows(word) {
     const tokens=searchTokens(word), exact=searchText(word).trim(), found=[], seen=new Set();
     const has=(...items)=>matches(tokens,searchText(items.flat()));
@@ -4347,7 +4490,7 @@
     const counts=new Map();
     for(const {title,label} of results){const key=title+' / '+label;counts.set(key,(counts.get(key)||0)+1);}
     $('#findCount').textContent=results.length?(results.length>120?'找到 '+results.length+' 项，显示前 120 项。可继续缩小范围。':
-      '找到 '+results.length+' 项'):'';
+      '找到 '+results.length+' 项'):'没有匹配项';
     $('#found').innerHTML = results.slice(0,120).map(({title,label,path,field,identity,r},i) =>
       btn('result:'+i,'<b>'+E(label)+'</b><small>'+E(title)+(path || field?' · '+E(locale.path(path||field,sc())):'')+
         (counts.get(title+' / '+label)>1&&identity?' · '+E(identity):counts.get(title+' / '+label)>1&&!path&&r!=null?' · 第 '+(r+1)+' 条':'')+'</small>',
@@ -4523,7 +4666,7 @@
         const currentTab = $('#work [data-act="tab:' + i + '"]') || $('[data-act="tab:' + i + '"]');
         currentTab?.focus({preventScroll:true}); currentTab?.scrollIntoView({block:'nearest',inline:'nearest'}); recordDeskPlace();break;
       case 'clear': query = ''; renderList(); $('#search')?.focus(); break;
-      case 'focus': editPoint().focus(); break;
+      case 'focus': ($('#work .r10Text') || editPoint()).focus(); break;
       case 'shelfReset':
       case 'shelfBrowseOfficial': {
         const box=$('#shelfFind');if(!box) return;
@@ -4628,6 +4771,12 @@
         locate(row);break;
       }
       case 'handoffHere': return openHandoff(activePath());
+      case 'handoffRecord': {
+        const path=folioIndexPath();
+        if(path && window.TM.ScrollHandoff?.inspect(sc(),path)?.canIdentify)
+          return openHandoff(path,{description:'范围是整条当前档案，不随最后编辑过的字段改变。'});
+        return toast('当前档案无法唯一定位，没有交办。','warn');
+      }
       case 'stageHandoff': return stageHandoff();
       case 'checkPlan': return requestCheckPlan();
       case 'useYear': return useYear();
@@ -4656,10 +4805,15 @@
       case 'auditAll': return run('正在对照三份原卷…',async()=> { await window.TM.ScrollSources.all(); auditPage(); });
       case 'review': revisions(); break;
       case 'undo': case 'redo': restoreRevision(cmd); break;
-      case 'find':
-        dialog('卷内查找','<label class="field">查找本卷字段和条目<input type="search" id="findInput" autofocus autocomplete="off" aria-controls="found" '+
-          'placeholder="如：经济 税率、都察院、训练"></label><div id="findCount" role="status"></div><div id="found"></div>'); findRows(''); break;
-      case 'resetFind': $('#findInput').value='';findRows('');$('#findInput').focus();break;
+      case 'find': return openFinder();
+      case 'findEntry': return openFinder('entry');
+      case 'findScope': return openFinder(arg==='entry'?'entry':'all',$('#findInput')?.value||'');
+      case 'findRoster':
+        if(findShortcuts.some(([chapter])=>chapter===i)){close();changeChapter(i);$('#search')?.focus({preventScroll:true});}
+        break;
+      case 'fieldFocus': return takeFolioField(i);
+      case 'fieldBrief': return takeFolioField(i,true);
+      case 'resetFind': $('#findInput').value='';refreshFind('');$('#findInput').focus();break;
       case 'field': case 'result': {
         const hit = results[i];
         if (hit?.field) classic(hit.field); else if (hit) locate(hit); break;
@@ -4807,7 +4961,7 @@
     if (x.id === 'groupSearch') { if (!e.isComposing) groupOptions(groups()[t][1]); return; }
     if (x.id === 'linkSearch') { if (!e.isComposing) picker.search(x); return; }
     if (x.id === 'search') { if (!e.isComposing) applyListSearch(x); }
-    else if (x.id === 'findInput') { if (!e.isComposing) findRows(x.value); }
+    else if (x.id === 'findInput') { if (!e.isComposing) refreshFind(x.value); }
     else if (x.id==='instructions') {
       keepTask(x.value);
       updateTaskBar();syncDocketPending();
@@ -4913,6 +5067,7 @@
   $('#file').addEventListener('cancel',()=>{uploadLease=null;});
   root.addEventListener('compositionend',e=>{
     if (e.target.id==='shelfFind') filterShelf();
+    else if (e.target.id==='findInput') refreshFind(e.target.value);
     else if (e.target.id==='copyName' && $('#copyTargetNote')) updateCopyTarget();
   });
   root.addEventListener('scroll',e=>{
@@ -4958,6 +5113,12 @@
           x?.id==='copyName'?'confirmCopy':modal.classList.contains('docketReplace') && $('[data-act="saveNext"]')?'saveNext':'';
         if (command) act(command);
         return;
+      }
+      if (x?.id==='findInput') {
+        if(e.isComposing || e.keyCode===229)return;
+        if(key==='enter' && findDesk?.scope==='entry' && findDesk.fields.length===1){
+          e.preventDefault();if(!e.repeat)act('fieldFocus:0');return;
+        }
       }
       if (['auditSearch','findInput','changeFind','refFind'].includes(x?.id) && ['arrowdown','enter'].includes(key)) {
         e.preventDefault();$('#modal .finderRow')?.focus();return;

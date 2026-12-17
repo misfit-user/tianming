@@ -22,3 +22,9 @@
 `node web/scripts/verify-scroll-official-source-boundary.cjs` 使用真实页面标签与现有加载脚本，在 Node 夹具中测试只加载所选源、取消、file:// 回退及临时注册释放；不执行任何真实大卷，不是浏览器验收。
 
 后续实验增加 `scenario-editor-startup-data.js`，由 `sync-official-scenarios.js` 从同一个 reset payload 投影出来源、源哈希、摘要和蓝图；读取入口仍用全文产物。运行 `node web/scripts/verify-scroll-startup-data-split.cjs` 可检查真实天启源 SHA、轻重工件元数据一致、旧全文重生成完全相等。当前轻文件 17,262 字节、旧文件 10,069,185 字节；只有后续兼容入口接好才会有浏览器收益。
+
+## 异步兼容底稿保护（后续原型）
+
+小夹具 `node web/scripts/verify-scroll-startup-seed-gate.cjs` 验证了候选入口分流及只读准备：file://、无 Worker、旧版专业入口和普通 URL 继续使用已有全文启动方式；显式实验路径只有在真实读取、同版来源/摘要/蓝图、完整顶层字段、既有全文验证、当前租约全部成功后，才发布兼容底稿指针。取消中、资源失败、JSON/版本不符、缺字段、换卷或旧请求晚回均不写草稿。得到的兼容底稿只供随后按旧重置流程复制，不能直接充作活动案卷。
+
+仍未把它接到页面。现有 `finishInit → loadScenario()` 在空架/无草稿时会退回默认官方对象，并让一批工作台引导、校验或专业字段访问该对象；拿 {} 顶替会把未能打开误报为已载入。要继续，先将“案卷库未打开”接入已存在的闭卷状态，再逐个实测空架、现存草稿、从空架切专业表单以及旧版明确重置，别把空壳交给正式校验。此步骤不宜用只覆盖几个投影字段的 Node 夹具充当真实 UI 验收。

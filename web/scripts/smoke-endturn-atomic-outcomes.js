@@ -596,6 +596,27 @@ test('isolated archive replaced during adapter boot must not start reading',asyn
   assert.equal(c.SaveManager.pendingRead,prior);
   assert.equal(reads,0);
 });
+test('new office acknowledgment button cannot reuse its offer after a view or archive change',async()=>{
+  const x=await world(),{c,game}=x;
+  c.select.perspective=ref=>({previewing:!!ref});
+  let calls=0;
+  c.TM.NPC={ActionLedger:{offerOfficeReceiptAcknowledgement:()=>({}),acknowledgeOfficeReceipt:()=>{calls++;return 'sent';}}};
+  const A=game.act;
+  const first=A.offerOfficeReceiptAcknowledgement();assert(first);
+  game.setViewAs('other');assert.equal(A.offerOfficeReceiptAcknowledgement(),null);
+  game.setViewAs(null);assert.equal(A.acknowledgeOfficeReceipt(first),null);
+  for(const event of ['game:entered','game:left']){
+    const next=A.offerOfficeReceiptAcknowledgement();assert(next);c.bus.emit(event,{});
+    assert.equal(A.acknowledgeOfficeReceipt(next),null);
+  }
+  c.TM.Referee={Rehearsal:{partition:()=>true}};
+  assert.equal(A.offerOfficeReceiptAcknowledgement(),null);delete c.TM.Referee;
+  assert.equal(A.acknowledgeOfficeReceipt({}),null);
+  assert.equal(calls,0);
+  const live=A.offerOfficeReceiptAcknowledgement();assert(live);
+  assert.equal(A.acknowledgeOfficeReceipt(live),'sent');assert.equal(A.acknowledgeOfficeReceipt(live),null);
+  assert.equal(calls,1);
+});
 test('retire the old scroll selection at confirmation rather than starting a delayed stale load',async()=>{
   const x=await world(),{c}=x,gate=latch(),applied=[];
   const load=c.TM_SaveDB.load;

@@ -469,7 +469,28 @@ const saves = {
 };
 
 // ---------- 动作 ----------
+let officeReceiptEpoch = 0;
+const officeReceiptOffers = new WeakMap();
+for (const event of ['view:changed','game:entered','game:left']) bus.on(event, () => { officeReceiptEpoch++; });
+function currentOfficeReceiptView() {
+  return perspective().previewing === false && !rehearse()?.partition?.();
+}
 const act = {
+  offerOfficeReceiptAcknowledgement() {
+    if (!currentOfficeReceiptView()) return null;
+    const token = w.TM?.NPC?.ActionLedger?.offerOfficeReceiptAcknowledgement?.();
+    if (token) officeReceiptOffers.set(token, officeReceiptEpoch);
+    return token || null;
+  },
+  acknowledgeOfficeReceipt(token) {
+    const epoch = officeReceiptOffers.get(token);
+    officeReceiptOffers.delete(token);
+    if (epoch == null || epoch !== officeReceiptEpoch || !currentOfficeReceiptView()) return null;
+    const result = w.TM?.NPC?.ActionLedger?.acknowledgeOfficeReceipt?.(token);
+    if (result !== 'sent') return null;
+    bus.emit('game:changed', { what:'office-receipt' });
+    return epoch === officeReceiptEpoch && currentOfficeReceiptView() ? result : null;
+  },
   // 奏疏批复：approved 准 / rejected 驳 / annotated 批（附朱批）/ referred 交部议（extra._referredTo 人名）/ court_debate 付廷议 / held 留中。
   // 只改奏疏状态，后果在过回合推演前由内核 _commitMemorialDecisions 落地。
   // 付廷议、留中、交部议走老面板同名函数（它们另有排廷议议题、改留中状态等），批语经接缝参数直接给

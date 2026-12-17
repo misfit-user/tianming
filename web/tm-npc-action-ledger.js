@@ -410,8 +410,9 @@
     prepare(d, g);
     if(d._npcInvalidActionId)return result('blocked','invalid_action_id');
     var actor = findChar({ id: d.actorId || d.characterId || npc && npc.id, name: d.name || npc && npc.name }, g);
+    var human = !!context && humanContexts.has(context);
     var pf = preflight({ actor: actor && actor.name, characterId: actor && actor.id, target: d.target, behaviorType: d.behaviorType }, g);
-    if(context&&humanContexts.has(context)){pf.errors=pf.errors.filter(function(e){return e!=='player_actor';});pf.ok=!pf.errors.length;}
+    if(human){pf.errors=pf.errors.filter(function(e){return e!=='player_actor';});pf.ok=!pf.errors.length;}
     if (!actor || !pf.ok) return result('blocked', pf.errors.join(',') || 'unknown_actor');
     if(!_str(actor.id))return result('blocked','stable_actor_id_required');
     if(d.behaviorType!=='declare_war'&&(!d.targetType||d.targetType==='character')) {
@@ -463,7 +464,13 @@
       receipt = Object.assign({}, receipt, { actionId: d.actionId, phase: d.phase, actorId: _str(actor.id), actor: actor.name,
         targetId: _str(d.targetId), target: d.target || '', behaviorType: d.behaviorType, turn: _turn(g), schemaVersion: 2 });
       if(TM.PoliticalActions&&TM.PoliticalActions.onReceipt)TM.PoliticalActions.onReceipt(d,receipt,g);
+      var financialRequest = human && exactPlayer(g) === actor && sourcedOfficeDuty(d.task) &&
+        d.phase === 'execute' && d.behaviorType === 'office_duty' && receipt.outcome === 'submitted' &&
+        receipt.planId === 'plan:' + d.actionId;
       st.receipts[key] = { signature: signature, result: receipt };
+      // Keep the provenance on the private idempotency record, not on the
+      // public activity projection or in the message body from the requester.
+      if (financialRequest) st.receipts[key].playerOfficeRequest = 1;
       record(Object.assign({}, receipt, { characterId: actor.id, status: receipt.outcome, source: d.source || 'npc-autonomy',
         action: d.intent || d.action || d.behaviorType, stateEffects: { executionResult: receipt } }), { GM: g, markHandled: false });
       if (!Array.isArray(g._npcExecutionResults)) g._npcExecutionResults = [];
@@ -474,6 +481,274 @@
     });
     if (!tx.ok) return receipt && /^(noop|blocked|failed|expired)$/.test(receipt.outcome) ? receipt : result('failed', tx.reason || 'transaction_failed');
     return receipt;
+  }
+
+  function sourcedOfficeDuty(task) {
+    return !!task && task.kind === 'public_transfer' && task.dutyRequest === true && task.requestKind === 'sourced-duty';
+  }
+  function exactPlayer(g) {
+    if (!g || g !== _gm() || g.running !== true || typeof g.playerCharacterId !== 'string' ||
+        !safeId(g.playerCharacterId) || g.playerCharacterId !== _str(g.playerCharacterId)) return null;
+    var matches = _arr(g.chars).filter(function(ch){return ch && ch.id === g.playerCharacterId;});
+    var actor = matches.length === 1 ? matches[0] : null;
+    if (!alive(actor) || !TM.PoliticalActions?.controlled?.(actor,g) ||
+        (TM.Player?.getCharacter && TM.Player.getCharacter(g) !== actor)) return null;
+    return actor;
+  }
+  function sameOfficeMatter(a,b) {
+    return !!a && !!b && typeof a.kind === 'string' && a.kind === b.kind && safeId(a.id) &&
+      a.id === b.id && Number.isSafeInteger(a.version) && a.version > 0 && a.version === b.version;
+  }
+  function sameOfficeMaterials(a,b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || !a.length || a.length!==b.length) return false;
+    var seen=new Set();
+    return a.every(function(ref,i){
+      var other=b[i], k=JSON.stringify([ref?.kind,ref?.id]);
+      if (!ref || typeof ref.kind!=='string' || !safeId(ref.kind) ||
+          typeof ref.id!=='string' || !safeId(ref.id) || !other || seen.has(k) ||
+          (ref.version!==null && (!Number.isSafeInteger(ref.version) || ref.version<1)) ||
+          ref.kind!==other.kind || ref.id!==other.id || ref.version!==other.version) return false;
+      seen.add(k);return true;
+    });
+  }
+  function verifiedOfficeFlow(t,value,from,to,paid,requested,canPartiallyPay) {
+    // Finance independently signed its actual physical keys and executable
+    // (possibly quota-capped) amount. Compare those historical witnesses,
+    // not today's account definitions or balances.
+    var sign;
+    try { sign=JSON.parse(t.signature); } catch (_) { return false; }
+    var round=function(n){return Math.round((n+Number.EPSILON)*10000)/10000;};
+    var amount=sign?.amounts?.money, rounded=round(requested);
+    if (!Number.isFinite(amount) || round(amount)!==amount || amount<paid ||
+        amount>rounded || !canPartiallyPay && (amount!==rounded || amount!==paid) ||
+        sign.amounts.grain!==0 || sign.amounts.cloth!==0 ||
+        value.shortfall?.money!==round(amount-paid) || value.shortfall.grain!==0 ||
+        value.shortfall.cloth!==0) return false;
+    function oneFlow(rows,id,keys) {
+      var row=Array.isArray(rows) && rows.length===1 ? rows[0] : null;
+      return row && row.accountId===id && row.resource==='money' && row.amount===paid &&
+        typeof row.physicalKey==='string' && row.physicalKey.trim()===row.physicalKey && !!row.physicalKey &&
+        Array.isArray(keys) && keys.length===1 && keys[0]===row.physicalKey;
+    }
+    return !!(oneFlow(value.debits,from,sign.from) && oneFlow(value.credits,to,sign.to) && sign.from[0]!==sign.to[0]);
+  }
+  function officeHandoffIndex(receipts) {
+    var index = new Map();
+    Object.entries(receipts).forEach(function(entry){
+      var saved = entry[1], r = saved?.result;
+      if (!r || r.phase!=='handoff' || r.schemaVersion!==2 || r.outcome!=='submitted' ||
+          r.behaviorType!=='private_correspondence' || !safeId(r.actionId) ||
+          entry[0]!==JSON.stringify([r.actionId,'handoff'])) return;
+      var refs = _arr(r.operationRefs), ref = refs.length===1 ? refs[0] : null;
+      if (!ref || ref.kind!=='npc_message' || !safeId(ref.id) || !safeId(ref.planId)) return;
+      var signed;
+      try { signed=JSON.parse(saved.signature); } catch (_) { return; }
+      if (!signed || signed.actorId!==r.actorId || signed.planId!==ref.planId ||
+          signed.behaviorType!=='private_correspondence' || !safeId(signed.successorId)) return;
+      var k=JSON.stringify([ref.planId,ref.id]);
+      index.set(k,index.has(k) ? null : { receipt:r, successor:signed.successorId });
+    });
+    return index;
+  }
+  function officeRecipientChain(p, first, g, index) {
+    var rows = _arr(p.messages), history = [{id:first.toId,since:first.deliveredTurn}];
+    var unique = null, original = first.data?.task?.basis?.matterRef;
+    for (var i=0;i<rows.length;i++) {
+      var m=rows[i];
+      if (!m || m===first || m.kind!=='request') continue;
+      unique=unique || officeReceiptIndex(rows);
+      var transfer=index().get(JSON.stringify([p.id,m.id])), last=history[history.length-1];
+      if (!transfer || unique.get(m.id)!==m || m.fromId!==last.id || m.fromId===m.toId || m.toId===p.actorId ||
+          transfer.receipt.actorId!==last.id || transfer.receipt.turn!==m.sentTurn || transfer.successor!==m.toId ||
+          m.sourceId!==p.id || m.data?.fromPlanId!==p.id || !safeId(m.data.positionId) ||
+          !sameOfficeMatter(original,m.data.task?.basis?.matterRef) || m.status!=='delivered' ||
+          !Number.isSafeInteger(m.sentTurn) || m.sentTurn<last.since ||
+          !Number.isSafeInteger(m.deliveredTurn) || m.deliveredTurn<=m.sentTurn || m.deliveredTurn>g.turn) return null;
+      last.until=m.sentTurn;history.push({id:m.toId,since:m.deliveredTurn});
+    }
+    return history[history.length-1].id===p.targetId ? history : null;
+  }
+  function officeRecipientAt(history,id,turn) {
+    return history.some(function(r){return r.id===id && r.since<=turn && (r.until==null || turn<r.until);});
+  }
+  function readDeliveredOfficeReply(p, actor, g, first, history) {
+    var seen = new Map(), best = null, tied = false;
+    var rows = _arr(p.messages);
+    rows.forEach(function(m){if(m?.id)seen.set(m.id,(seen.get(m.id)||0)+1);});
+    rows.forEach(function(m){
+      if (!m || m.kind !== 'response' || m.status !== 'delivered' || !officeRecipientAt(history,m.fromId,m.sentTurn) ||
+          m.toId !== actor.id || m.sourceId !== p.id || !safeId(m.id) || seen.get(m.id) !== 1 ||
+          !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
+          m.sentTurn < first || m.deliveredTurn <= m.sentTurn || m.deliveredTurn > g.turn) return;
+      if (!best || m.deliveredTurn > best.deliveredTurn) { best = m; tied = false; }
+      else if (m.deliveredTurn === best.deliveredTurn) tied = true;
+    });
+    if (tied || !best) return null;
+    var response = best.data?.response;
+    return response === 'accept' ? 'accepted' : response === 'conditions' || response === 'partial' ? 'conditional'
+      : response === 'defer' ? 'deferred' : response === 'reject' ? 'rejected' : null;
+  }
+  function officeReceiptIndex(rows) {
+    var byId = new Map();
+    _arr(rows).forEach(function(row){
+      if (row && safeId(row.id)) byId.set(row.id,byId.has(row.id) ? null : row);
+    });
+    return byId;
+  }
+  function receivedOfficePayment(p, actor, g, accrual, indexed, original, history, requiredDelivery) {
+    var messages = officeReceiptIndex(p.messages);
+    var steps = officeReceiptIndex(p.steps);
+    function onlyRef(k, refs) {
+      var rows = _arr(refs).filter(function(ref){return ref && ref.kind === k && safeId(ref.id);});
+      return rows.length === 1 ? rows[0] : null;
+    }
+    return Array.from(steps.values()).some(function(step){
+      if (!step || step.kind !== 'public_transfer' || !Number.isSafeInteger(step.turn) ||
+          step.turn < original.deliveredTurn || step.turn >= g.turn) return false;
+      var op = onlyRef('public_transfer',step.operationRefs), delivery = onlyRef('npc_message',step.operationRefs);
+      if (!op || !delivery || op.id !== step.id+':perform' || requiredDelivery && delivery.id !== requiredDelivery) return false;
+      var message = messages.get(delivery.id), sign = onlyRef('public_transfer',message?.data?.operationRefs);
+      if (!message || message.kind !== 'delivery' || message.status !== 'delivered' || message.sourceId !== p.id ||
+          !officeRecipientAt(history,message.fromId,step.turn) || requiredDelivery && message.fromId!==p.targetId ||
+          message.toId !== actor.id || message.sentTurn !== step.turn ||
+          !Number.isSafeInteger(message.deliveredTurn) || message.deliveredTurn <= step.turn || message.deliveredTurn > g.turn ||
+          !sign || sign.id !== op.id) return false;
+
+      var key = JSON.stringify([step.id,'perform']);
+      var accrualRow = Object.hasOwn(accrual,key) ? accrual[key] : null;
+      var receipt = accrualRow?.result;
+      var signedOp = onlyRef('public_transfer',receipt?.operationRefs), signedMessage = onlyRef('npc_message',receipt?.operationRefs);
+      if (!receipt || receipt.schemaVersion !== 2 || receipt.phase !== 'perform' ||
+          !/^(partial|completed)$/.test(receipt.outcome) || receipt.behaviorType !== 'office_duty' ||
+          receipt.actionId !== step.id || receipt.turn !== step.turn || receipt.planId !== p.id ||
+          receipt.actorId !== message.fromId || receipt.targetId !== actor.id ||
+          signedOp?.id !== op.id || signedMessage?.id !== delivery.id) return false;
+
+      var t = indexed.get(op.id), value = t?.result, facts = t?.dutyEvidence, spec = facts?.executionSpec;
+      var expected = step.requestedTask, ref = original.data?.task?.basis?.matterRef;
+      if (!t || t.opening !== false || t.turn !== step.turn || value?.ok !== true || value.transactionId !== op.id ||
+          !facts || facts.actorId !== message.fromId || facts.organizationId !== p.organizationId ||
+          !sameOfficeMatter(facts.matterRef,ref) || !sameOfficeMatter(expected?.basis?.matterRef,ref) ||
+          !sameOfficeMatter(spec?.basis?.matterRef,ref) ||
+          !sameOfficeMaterials(facts.materialRefs,spec?.basis?.sourceRefs) ||
+          !sameOfficeMaterials(facts.materialRefs,expected?.basis?.sourceRefs)) return false;
+      var stable=TM.PoliticalActions?.signature;
+      if (typeof stable!=='function') return false;
+      var evidence=stable(facts);
+      if (![step.evidence,receipt.dutyEvidence,signedOp.dutyEvidence,op.dutyEvidence,sign.dutyEvidence]
+          .every(function(row){return row && stable(row)===evidence;})) return false;
+      var signedPerform;
+      try { signedPerform=JSON.parse(accrualRow.signature); } catch (_) { return false; }
+      if (!signedPerform || signedPerform.actorId!==message.fromId || signedPerform.targetId!==actor.id ||
+          signedPerform.behaviorType!=='office_duty' || signedPerform.planId!==p.id ||
+          !receipt.executionSpec || !signedPerform.executionSpec ||
+          stable(receipt.executionSpec)!==stable(signedPerform.executionSpec) ||
+          stable(spec.basis)!==stable(signedPerform.executionSpec.basis) ||
+          signedPerform.executionSpec.fromAccount!==spec.fromAccount || signedPerform.executionSpec.toAccount!==spec.toAccount ||
+          stable(signedPerform.executionSpec.amounts)!==stable(spec.amounts)) return false;
+      if (!safeId(spec.fromAccount) || !safeId(spec.toAccount) || spec.fromAccount === spec.toAccount ||
+          spec.fromAccount !== expected.fromAccount || spec.toAccount !== expected.toAccount) return false;
+      var paid = value.paid?.money, requested = expected.amounts?.money;
+      if (!Number.isFinite(paid) || paid <= 0 || !Number.isFinite(requested) ||
+          paid > Math.round((requested+Number.EPSILON)*10000)/10000 ||
+          stable(step.paid)!==stable(value.paid) || requested !== spec.amounts?.money ||
+          value.paid.grain !== 0 || value.paid.cloth !== 0) return false;
+      return verifiedOfficeFlow(t,value,spec.fromAccount,spec.toAccount,paid,requested,
+        expected.allowPartial===true || signedPerform.allowPartial===true);
+    });
+  }
+  function scanPlayerOfficeRequests(onOpenReceipt) {
+    var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0, canAcknowledge: 0 };
+    var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
+    if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
+    var plans = _arr(g._npcPlans), seen = new Map(), treasury = null, handoffs = null, letters = null;
+    function handoffBook() { return handoffs || (handoffs=officeHandoffIndex(st.receipts)); }
+    plans.forEach(function(p){if(p?.id)seen.set(p.id,(seen.get(p.id)||0)+1);});
+    plans.forEach(function(p){
+      if (!p || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
+          typeof p.id !== 'string' || !p.id.startsWith('plan:') || seen.get(p.id) !== 1) return;
+      var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
+      if (!safeId(actionId) || !Object.hasOwn(st.receipts,slot)) return;
+      var proof = st.receipts[slot], r = proof?.result;
+      if (proof?.playerOfficeRequest !== 1 || !r || r.schemaVersion !== 2 || r.phase !== 'execute' ||
+          r.outcome !== 'submitted' || r.behaviorType !== 'office_duty' || r.actionId !== actionId ||
+          r.planId !== p.id || r.actorId !== actor.id || !safeId(r.targetId) || r.targetId === actor.id ||
+          r.turn !== p.createdTurn || !Number.isSafeInteger(r.turn) || r.turn < 1 || r.turn > g.turn) return;
+      var refs = _arr(r.operationRefs), ref = refs.length === 1 ? refs[0] : null;
+      if (!ref || ref.kind !== 'npc_message' || ref.planId !== p.id || !safeId(ref.id) ||
+          !Object.hasOwn(p.knowledge || {}, actor.id)) return;
+      var rows = _arr(p.messages).filter(function(m){return m && m.id === ref.id;});
+      var m = rows.length === 1 ? rows[0] : null;
+      if (m && m.kind === 'request' && m.fromId === actor.id && m.toId === r.targetId && m.sourceId === p.id &&
+          m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty') {
+        out.submitted++;
+        if (m.status === 'delivered' && Number.isSafeInteger(m.deliveredTurn) &&
+            m.deliveredTurn > m.sentTurn && m.deliveredTurn <= g.turn) {
+          var history = officeRecipientChain(p,m,g,handoffBook);
+          if (!history) return;
+          var stage = readDeliveredOfficeReply(p, actor, g, m.deliveredTurn, history);
+          if (stage) out[stage]++;
+          if (_arr(p.steps).length) {
+            treasury = treasury || officeReceiptIndex(g._publicTreasuryTransfers);
+            if (receivedOfficePayment(p, actor, g, st.receipts, treasury, m, history)) {
+              out.paidReceipts++;
+              var known = p.knowledge[actor.id], last = known?.lastMessageId;
+              if (!g.busy && !g._endTurnBusy && !g._endTurnCommitPending && !g._loadHydrationPending &&
+                  p.status === 'awaiting_feedback' && !p.cancelRequested && p.nextActorId === actor.id &&
+                  Number.isSafeInteger(p.nextTurn) && p.nextTurn <= g.turn && known?.stage === 'awaiting_feedback' &&
+                  Number.isSafeInteger(p.revision) && p.revision >= 1 &&
+                  Number.isSafeInteger(p.termsVersion) && p.termsVersion >= 1 &&
+                  safeId(last) && receivedOfficePayment(p,actor,g,st.receipts,treasury,m,history,last)) {
+                letters = letters || officeReceiptIndex(g.letters);
+                var letter = letters.get(last), lastDelivery = officeReceiptIndex(p.messages).get(last);
+                if (letter && lastDelivery && letter._npcInitiated === true && !letter._playerReplied &&
+                    (letter.status === 'delivered' || letter.status === 'returned') && letter.npcPlanId === p.id &&
+                    letter.npcMessageId === last && letter.fromId === lastDelivery.fromId &&
+                    letter.toId === actor.id && letter.deliveryTurn === lastDelivery.deliveredTurn) {
+                  out.canAcknowledge++;
+                  onOpenReceipt?.(actor,p,last,letter);
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+    return out;
+  }
+  function playerOfficeRequestProgress() { return scanPlayerOfficeRequests(); }
+  function playerOfficeRequestCount() { return scanPlayerOfficeRequests().submitted; }
+
+  var officeAcknowledgements = new WeakMap();
+  function acknowledgeableOfficeReceipt() {
+    if (TM.Referee?.Rehearsal?.partition?.()) return null;
+    var choice = null;
+    var report = scanPlayerOfficeRequests(function(actor,plan,messageId,letter){
+      choice = { actor:actor, plan:plan, messageId:messageId, letter:letter, revision:plan.revision, termsVersion:plan.termsVersion };
+    });
+    return report.canAcknowledge === 1 ? choice : null;
+  }
+  function offerOfficeReceiptAcknowledgement() {
+    var choice = acknowledgeableOfficeReceipt();
+    if (!choice) return null;
+    var token = Object.freeze({});
+    officeAcknowledgements.set(token,{ choice:choice, lease:capture() });
+    return token;
+  }
+  function acknowledgeOfficeReceipt(token) {
+    var entry = officeAcknowledgements.get(token);
+    officeAcknowledgements.delete(token);
+    if (!entry || !current(entry.lease)) return null;
+    var next = acknowledgeableOfficeReceipt(), old = entry.choice;
+    if (!next || next.actor !== old.actor || next.plan !== old.plan || next.messageId !== old.messageId ||
+        next.letter !== old.letter || next.revision !== old.revision || next.termsVersion !== old.termsVersion) return null;
+    var sent = respondToPlan(next.plan.id,'ack','已收到本次实付回执；不作足额或满意确认。',
+      { expectedRevision:next.revision, termsVersion:next.termsVersion },function(answer){
+        // The same original Hongyan row must agree with the canonical reply;
+        // write its existing flag inside the original atomic response.
+        if (answer?.outcome==='completed') next.letter._playerReplied=true;
+      });
+    return sent?.outcome === 'completed' ? 'sent' : null;
   }
 
   function verifyEvidence(ref,d,actor,g,before) {
@@ -795,6 +1070,9 @@
       nextPhase:p.nextActorId===id&&p.nextTurn<=_turn(_gm())?({awaiting_response:'respond',deferred:'respond',awaiting_agreement:'agree',ready:'perform',needs_replan:'perform',awaiting_feedback:'feedback'}[p.status]||''):''};
   }
   function playerRespond(planId,response,content,details) {
+    return respondToPlan(planId,response,content,details);
+  }
+  function respondToPlan(planId,response,content,details,onReply) {
     var g=_gm(),p=planById(planId,g),player=_arr(g.chars).filter(function(c){return c&&c.isPlayer;});
     if(p&&p.localActivity)return result('blocked','use_current_activity_controls');
     if(!p||player.length!==1)return result('blocked','player_or_plan_unknown');
@@ -805,7 +1083,11 @@
     var guard=TM.AIChange&&TM.AIChange.WriteGuards,answer;
     if(!guard)return result('blocked','atomic_writer_unavailable');
     var input=Object.assign({actionId:p.id+':player:'+p.messages.length,planId:p.id,phase:view.nextPhase,response:response,content:content,terms:content,evaluation:response,expectedRevision:view.revision,termsVersion:view.termsVersion},details||{});
-    var tx=guard.runAtomicMutation(function(){answer=social(ch,input);return {ok:!!answer&&answer.outcome!=='blocked'};});
+    var tx=guard.runAtomicMutation(function(){
+      answer=social(ch,input);
+      if (onReply && answer?.outcome==='completed') onReply(answer);
+      return {ok:!!answer&&answer.outcome!=='blocked'};
+    });
     if (tx.ok && answer && p.localActivity && p.localActivity.sourceGoalId && typeof global._npcPlanningStepResult === 'function') {
       global._npcPlanningStepResult(p.actorId, p.localActivity.sourceGoalId, Object.assign({}, answer, { planningOwnerId: p.actorId, verified: answer.outcome === 'completed' && p.status === 'done' }));
     }
@@ -852,6 +1134,8 @@
     commitments: commitments,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, planView: planView, playerRespond: playerRespond,
+    playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
+    offerOfficeReceiptAcknowledgement: offerOfficeReceiptAcknowledgement, acknowledgeOfficeReceipt: acknowledgeOfficeReceipt,
     state: state,
     migrate: migrate,
     prepare: prepare,

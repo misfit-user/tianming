@@ -452,7 +452,7 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 
 /* P24-R5 art reference (unpublished tree 54aa2c8): reuse the repository's
    original palace illustration and ornament primitives, not its layout/flows.
-   No selectors match the workshop map viewport or its composer. */
+   Do not apply the archive decor to the Guoshi harness or the workshop map. */
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]){
   --r5-lac:#21130d;
   --r5-lac-lit:#3b2417;
@@ -475,21 +475,21 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
   box-shadow:inset 0 -1px #674726;
   border-color:#9b7749;color:var(--r5-warm);
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar :is(.cmd,.r10Mode){
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar :is(.cmd,.r10Mode):not(.r10Guoshi){
   color:var(--r5-warm);border-color:transparent;
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar :is(.cmd,.r10Mode):not(:disabled):hover,
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar :is(.cmd,.r10Mode):not(.r10Guoshi):not(:disabled):hover,
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .r10Mode.current{
   color:#fff1cf;background:#54321f;border-color:#9c7040;
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar i{background:#8c6840;}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .cmd:disabled{
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .cmd:not(.r10Guoshi):disabled{
   color:#b19a79;background:transparent;border-color:transparent;opacity:.66;
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .cmd[data-act=save]{
   color:#fff0cf;background:linear-gradient(#a44129,#7f271c);border:1px solid #bc7956;
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar button:focus-visible{
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar button:not(.r10Guoshi):focus-visible{
   outline-color:#f3d590;
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #chapters{
@@ -540,67 +540,22 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice) > .sbMast button:focus-visible{
   outline-color:#ffe3a2;
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open] #desk > #adviser{
-  background:var(--lac-grain,none),linear-gradient(150deg,#3c2519,#22150f 73%);
-  border-inline-start:1px solid #b9955e;box-shadow:inset 0 0 0 1px #b08a503f;
-  color:var(--r5-warm);
-  --r10-dock-paper:#2d1c12;--r10-dock-line:#a7835366;--r10-dock-dim:#d8bd94;
-}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open] #desk #adviser .r10DeskTop{
-  color:var(--r5-warm)!important;background:linear-gradient(#402719,#2d1b12)!important;
-  border-color:#ab8655;
-}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser .gsNativeBar{
-  background:#26180f;color:var(--r5-warm);border-color:#ab8655;
-}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser .gsNativeBar button{
-  color:var(--r5-warm);
-}
-/* Keep paragraphs/review materials on paper, as a separate sheet on the dark desk. */
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #adviser .gsScroll:not(:empty){
-  background:var(--r5-paper-leaf);color:var(--r5-ink);
-}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open]{
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open]:not(.handoffDialog,.goalDialog,:has([data-act="adviserSendLocal"])){
   background:var(--r5-paper-leaf);border-color:var(--r5-gold);
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .modalTitle{
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open]:not(.handoffDialog,.goalDialog,:has([data-act="adviserSendLocal"])) .modalTitle{
   background:var(--hp-c1,none) 4px 4px/12px no-repeat,var(--hp-c2,none) calc(100% - 4px) 4px/12px no-repeat,
     var(--lac-grain,none),linear-gradient(#3d2518,#26180f);border-color:#ba9054;color:var(--r5-warm);
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .modalTitle :is(h2,button){
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open]:not(.handoffDialog,.goalDialog,:has([data-act="adviserSendLocal"])) .modalTitle :is(h2,button){
   color:var(--r5-warm);
 }
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open] .modalTitle button:focus-visible{
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal[open]:not(.handoffDialog,.goalDialog,:has([data-act="adviserSendLocal"])) .modalTitle button:focus-visible{
   outline-color:#f6d993;
 }
-/* The native agent body is light-DOM. Scope to its full workshop slot only;
-   retain the illustration-free paper composer, replies and review controls. */
-@media(min-width:1000px){
-  html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"]{
-    background:#2a1a11!important;
-  }
-  html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] #tm-aa-body:not(:has(.tm-aa-reply,.tm-aa-msg)){
-    background:var(--lac-grain,none),linear-gradient(145deg,#3c2518,#24160e);
-  }
-  html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] #tm-aa-empty{
-    background:#f3e5c9;border:1px solid #aa8455;color:#322218;
-  }
-  html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="full-agent"] #tm-aa-composer{
-    border:1px solid #b08b56!important;background:#eee0c0!important;
-  }
-}
 /* Old R17 specific states still need the correct ink on their new backing. */
-#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .r10Guoshi[aria-expanded=true]{
-  background:#4b2e1d;color:#ffe5b4;border-color:#a57b45;
-}
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #work :is(.st-front,.studioPerson,.studioOffice)>.sbMast>div:first-child>small{
   color:#f5dca7;
-}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History){
-  background:#2e1d13!important;
-}
-#sheet[data-tm-layout=desktop]:not([data-atlas=open])[data-dock=open].fullAgent #adviser .gsNativeBar:has(.r11History) button:not(:disabled):is(:hover,:focus-visible){
-  color:#fff1ce!important;outline-color:#f2cc8f;
 }
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal.jrShelf.r14Shelf.docketDeskV2>.modalTitle{
   background:var(--lac-grain,none),linear-gradient(#412919,#2b1b11);
@@ -615,4 +570,10 @@ html[data-tm-scroll] #tm-scroll-editor[data-studio-complete] #tm-aa-panel[slot="
 #sheet[data-tm-layout=desktop]:not([data-atlas=open]) #modal.docketDeskV2 #shelfOfficial .jrBookRow>svg{
   flex:none;background:#31495a;color:#f6db9e;padding:3px;width:21px;height:21px;border-radius:1px;
   border-inline-start:2px solid #ae8a55;
+}
+
+/* Keep the Guoshi entry legible on the tinted archive toolbar; its own
+   active state, paper pane and native tool styles are the pre-R5 ones. */
+#sheet[data-tm-layout=desktop]:not([data-atlas=open]) #bar .r10Commandbar .r10Guoshi:not([aria-expanded=true]){
+  color:var(--r5-warm);
 }

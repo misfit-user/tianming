@@ -428,7 +428,7 @@
           "地区原文与地块编号分开保留。要改边界或归属，请打开舆图。")];
       case 5:
         return [g("开局国库", [...["Money", "Grain", "Cloth"].map((k2, i) => large("guoku.initial" + k2, "存" + money[i])), text("guoku.historicalContext", "度支说明")], "按剧本原有计量单位填写。"),
-          g("编户与人口", [large("populationConfig.initial.nationalHouseholds", "在籍户数"), large("populationConfig.initial.nationalMouths", "在籍人口"), large("populationConfig.initial.nationalDing", "丁口"), large("populationConfig.initial.hiddenPopulation", "隐户人口"),
+          g("编户与人口", [large("populationConfig.initial.nationalHouseholds", "户数（户）"), large("populationConfig.initial.nationalMouths", "口数（人）"), large("populationConfig.initial.nationalDing", "丁口（丁）"), heading(large("populationConfig.initial.hiddenPopulation", "隐匿数（原卷口径）"),"隐匿底数"),
           text("populationConfig.initial.note", "人口说明")]),
           g("经济与赋税", [...(econ.unit && typeof econ.unit==="object" ? ["money","grain","cloth"].flatMap((u,i)=>
           extra(econ.unit,u,field("economyConfig.unit."+u,money[i]+"单位"))) :

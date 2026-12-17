@@ -1397,16 +1397,22 @@
   const fiscalFieldLabels={
     'economyConfig.baseIncome':'地区收入计算基数',
     'economyConfig.taxRate':'税率（填小数）',
-    'populationConfig.initial.hiddenPopulation':'未登记人口（人）'
+    'populationConfig.initial.nationalHouseholds':'户数（户）',
+    'populationConfig.initial.nationalMouths':'口数（人）',
+    'populationConfig.initial.nationalDing':'丁口（丁）',
+    'populationConfig.initial.hiddenPopulation':'隐匿数（原卷口径）'
   };
   function studioFiscalFieldName(path,otherwise){
     const index=stockPaths.indexOf(path);
     return index>=0?'开局库存（'+['钱','粮','布'][index]+'）':fiscalFieldLabels[path]||otherwise;
   }
+  // 正式度支册的全国户、口、丁，以府州底账汇总为准时不读取这里来覆盖总数。
+  const censusBasisNote='有分州户籍底账时，正式游戏按各地合计户、口、丁。这三个全国底数不改写各地账册。';
+  const censusHiddenNote='隐匿数可在新局初始化时补入底账；与户、口、丁不是同一项，沿用原卷计量。';
   const fiscalFieldHints={
     'economyConfig.baseIncome':'计算地区收入时使用的起始数，还会按人口等条件调整；不是已入库的钱。',
     'economyConfig.taxRate':'例如 0.1 表示一成。',
-    'populationConfig.initial.hiddenPopulation':'按人数填写，不是户数。'
+    'populationConfig.initial.hiddenPopulation':censusHiddenNote
   };
   function studioAssignment(path, table=viewTable){
     if(!path)return null;
@@ -1574,15 +1580,19 @@
       '<section class="sbChapter sbLedger"><div class="sbLedgerHead"><h3>'+E(caption(key)||'物项')+(unit?' <small>'+E(unit)+'</small>':'')+'</h3></div>'+
       '<div class="sbStockLine"><div class="sbStockValue">'+inline+
       '<span aria-hidden="true" class="sbStockDisplay" data-stock-amount="'+E(key)+'">'+E(money(key))+'</span></div></div></section>':
-      '<section class="sbChapter sbLedger"><h3>全国开局户口</h3>'+
-        studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[fiscalFieldLabels[p]||l,money(p),p]))+'</section>';
+      '<section class="sbChapter sbLedger"><h3>全国户籍底数</h3>'+
+        studioReadFacts(items.filter(([p])=>/^populationConfig\.initial\.national(?:Households|Mouths|Ding)$/.test(p)).map(([p,l])=>[fiscalFieldLabels[p]||l,money(p),p]))+
+        '<p class="sbColophon">'+E(censusBasisNote)+'</p></section>'+
+        '<section class="sbChapter sbContext"><h3>隐匿底数</h3>'+
+        studioReadFacts(items.filter(([p])=>p==='populationConfig.initial.hiddenPopulation').map(([p,l])=>[fiscalFieldLabels[p]||l,money(p),p]))+
+        '<p class="sbColophon">'+E(censusHiddenNote)+'</p></section>';
     return '<article class="studioBook studioFiscal">'+studioBookTitle('度支册 · 剧本资料',label,
       stock?'开局国库':'编户与人口',stock?'':btn('studyEdit','户口说明与表单','brush','sbAction'))+
       '<div class="'+(stock?'sbAccounts':'sbPopulation')+'">'+values+'</div>'+
       (stock?'<section class="sbChapter sbContext"><div class="sbLedgerHead"><h3>度支说明</h3>'+
         btn('studyContext',retained?'编辑说明':'填写说明','brush','sbQuiet')+'</div>'+studioNote(retained)+'</section>':
         retained?'<section class="sbChapter sbContext"><h3>人口说明</h3>'+studioNote(retained)+'</section>':'')+
-      '<p class="sbColophon">'+(stock?'开局库存是本卷给国库设置的起始存量，不是本期收入。':'只列剧本全国开局配置；不代算各省实报、逃户或变动。')+'</p></article>';
+      '<p class="sbColophon">'+(stock?'开局库存是本卷给国库设置的起始存量，不是本期收入。':'这里是剧本底稿，不是局中的各省奏报。')+'</p></article>';
   }
   function studioBookRead(kind,items){
     return kind==='office'?studioReadOffice():kind==='person'?studioReadPerson(items):kind==='fiscal'?studioReadFiscal(items):studioReadSource(kind,items);
@@ -2469,7 +2479,7 @@
     const bookBody=readBook?tabStrip(g,title)+'<div class="fieldsWrap sbScroll">'+pageBody+'</div>':null;
     const content = blank ? blankPage() : bookBody || eventBody || (leaf?studioBookEditHead(card,leaf):hero()) +
       tabStrip(g,title) + cues +
-      '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + (leaf?'':officerTools) + ruleToolbar() + (leaf?.scope?'':groupTools(items)) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note ? '<div class="note">' + E(note) + '</div>' : '') +
+      '<div class="fieldsWrap">' + checkView.guide(sc(),m,t,section,startSummary) + adminPanel() + (leaf?'':officerTools) + ruleToolbar() + (leaf?.scope?'':groupTools(items)) + (m===0&&t===4?'<div id="openingStatus">'+openingStatus()+'</div>':'') + (note || m===5&&t===1 ? '<div class="note">' + E(m===5&&t===1?censusBasisNote:note) + '</div>' : '') +
         '<div class="fields' + (persons() && (t===0 || t===2) ? ' personGrid':'') +
         (persons() && t===0 ? ' flIdentityFields':persons() && t===2 ? ' ratingRows':'') + '">' + (items.length ? ((leaf?.scope||leaf?.keys)?items.map((row,i)=>studioBookKeeps(leaf,row[0])?openingChoice(row,i):'').join(''):folioFields(items,openingChoice)) :
           (m===8 && (freeRules() || t===2 && rules.variableLists(sc()).length) ?

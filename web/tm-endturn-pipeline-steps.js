@@ -619,6 +619,7 @@
         if (!_clockDrivenSys && !ctx.input._systemsRan && typeof _endTurn_updateSystems === 'function') {
           ctx.results.queueResult = await _endTurn_updateSystems(timeRatio, zhengwen);
           _assertSettlementOwner(ctx);
+          if (_isRefereeTurn(ctx)) TM.Referee.Turn.advanceReviewDeadlines(ctx);
         }
         // Phase 3.5·御批回听 enqueue 后台 job·依赖 aiResult+edicts·两者都已在 ctx
         try {

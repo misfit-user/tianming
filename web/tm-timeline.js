@@ -667,24 +667,56 @@
   }
 
   function advanceToDay(G, toDay, opts) {
+    return _advanceToDay(G,toDay,opts,false);
+  }
+
+  // A traditional referee round may mature only the original payload-free
+  // case-review deadline. It is not a day-clock tick or a general executor.
+  function advanceCaseReviewDeadlines(G,toDay){
+    return _advanceToDay(G,toDay,{silent:true},true);
+  }
+
+  function _advanceToDay(G, toDay, opts, caseReviewOnly) {
     G = _gm(G);
     opts = opts || {};
     var empty = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
-    if (!G) return empty;
+    if (!G || caseReviewOnly&&(!_reviewStoreIntact(G.timeline)||!G.timeline?.caseReviewOnce||!Number.isFinite(toDay))) return empty;
     var tl = ensure(G);
     var day = isFinite(Number(toDay)) ? Math.floor(Number(toDay)) : _nowDay(G);
     if (!tl.entries.length) return empty;
 
-    _sortEntries(tl.entries);
+    var seen, counts;
+    if(caseReviewOnly){
+      // Leave even unrelated legacy entries in exactly their current order.
+      seen=new Set(tl.history.concat(tl.pendingReview).map(function(row){return row&&row.id;}));
+      counts=new Map();
+      tl.entries.forEach(function(row){if(row&&_reservedReviewId(row.id))counts.set(row.id,(counts.get(row.id)||0)+1);});
+    }else _sortEntries(tl.entries);
     var dueEntries = [];
     var remaining = [];
     for (var i = 0; i < tl.entries.length; i++) {
       var e = tl.entries[i];
-      if (!e || e.status !== 'pending') continue;
+      if(caseReviewOnly){
+        var original=e&&e.kind==='deadline'&&tl.caseReviewOnce[e.id];
+        if(!original||typeof original!=='object'||counts.get(e.id)!==1||seen.has(e.id)||
+           e.status!=='pending'||!Number.isSafeInteger(e.day)){
+          remaining.push(e);continue;
+        }
+      }else if (!e || e.status !== 'pending') continue;
       if ((Number(e.day) || 0) <= day) dueEntries.push(e);
       else remaining.push(e);
     }
     if (!dueEntries.length) return empty;
+    if(caseReviewOnly){
+      // The daily clock intentionally keeps rolling books. Here don't evict
+      // other existing reviews or history to admit a selected deadline.
+      var room=Math.min(HISTORY_LIMIT-tl.history.length,REVIEW_LIMIT-tl.pendingReview.length);
+      if(room<=0)return empty;
+      _sortEntries(dueEntries);
+      if(dueEntries.length>room)dueEntries=dueEntries.slice(0,room);
+      var selected=new Set(dueEntries);
+      remaining=tl.entries.filter(function(row){return !selected.has(row);});
+    }
     tl.entries = remaining; // arch-ok TM.Timeline dequeues due entries atomically
 
     var out = { dueCount: dueEntries.length, executed: [], arrivals: [], deadlines: [], invalidated: [] };
@@ -735,7 +767,7 @@
         if (entry.visibility === 'public') {
           _note('【作废回案】' + entry.title + '（原定第' + entry.day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
         }
-        _emit('timeline:invalidated', revInv);
+        if(!caseReviewOnly)_emit('timeline:invalidated', revInv);
         continue;
       }
 
@@ -770,7 +802,7 @@
         if (entry.visibility === 'public') {
           _note('【作废回案】' + entry.title + '（第' + day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
         }
-        _emit('timeline:invalidated', revErr);
+        if(!caseReviewOnly)_emit('timeline:invalidated', revErr);
         continue;
       }
 
@@ -797,7 +829,7 @@
         _pushBounded(tl.pendingReview, revDl, REVIEW_LIMIT);
         out.deadlines.push(revDl);
         _note(evText || ('【期限到期】' + entry.title + '（第' + day + '日）：' + revDl.reason + '。'), opts);
-        _emit('timeline:deadline', revDl);
+        if(!caseReviewOnly)_emit('timeline:deadline', revDl);
       } else if (entry.kind === 'arrival') {
         var arrInfo = {
           id: entry.id,
@@ -1047,6 +1079,7 @@
     cancel: cancel,
     checkBasis: checkBasis,
     advanceToDay: advanceToDay,
+    advanceCaseReviewDeadlines: advanceCaseReviewDeadlines,
     applyInferenceDirectives: applyInferenceDirectives,
     registerHandler: registerHandler,
     unregisterHandler: unregisterHandler,

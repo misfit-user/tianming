@@ -188,6 +188,7 @@
     const time = TM.SimTime && TM.SimTime.read(ref.g);
     if (!time || !time.pending || time.pending.fromTurn !== ref.turn || time.pending.kind === 'monthly')
       throw message('REFEREE_TRIAL_CLOCK', '未取得传统回合的原时段凭据');
+    const dayPass=[time.pending.id,time.pending.fromDay,time.pending.toDay];
     apply.advancePoliticalLedger(true);
     const staged = R.Intake.prepare(null,ctx), initial = R.Intake.partition(staged.intake,ref.g);
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
@@ -261,7 +262,7 @@
       ref.g._refereeUnresolvedFacets={version:1,turn:ref.turn,facets:summary.unresolved.slice()};
     else if(ref.g._refereeUnresolvedFacets!==undefined)delete ref.g._refereeUnresolvedFacets;
     for(const [id,proof] of summary.budgetWaiting)unresolvedOriginals.set(id,proof);
-    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,
+    Object.assign(tag,{phase:'verified',result:ctx.results.aiResult,rows:summary.rows,storyRows,dayPass,
       facets:JSON.stringify(ref.g._refereeUnresolvedFacets),unresolvedOriginals,publicFailures:summary.publicFailures,publicRefs:[]});
     ref.offline?.progress?.('settling');
     return ctx;
@@ -277,6 +278,20 @@
   function publicRefs(ctx) {
     const a=attested(ctx);
     return a ? a.publicRefs.map(x=>({...x})) : [];
+  }
+  function advanceReviewDeadlines(ctx){
+    const a=attested(ctx);
+    if(!a||ctx.meta.clockDriven)return;
+    const ref=current(ctx,true),g=ref.g,s=TM.SimTime?.read(g),p=s?.pending;
+    const posted=p&&s.receipts?.[p.id];
+    // The native traditional interval has already advanced the date in this
+    // same transaction. Never run at an estimated date or on missing proof.
+    if(g.clock?.enabled===true||ref.txn.postTurnCourt||g.turn!==ref.turn+1||
+       p?.status!=='committed'||p.id!=='time:'+ref.turn||p.fromTurn!==ref.turn||p.toTurn!==g.turn||
+       a.dayPass[0]!==p.id||a.dayPass[1]!==p.fromDay||a.dayPass[2]!==p.toDay||s.currentDay!==p.toDay||
+       posted?.id!==p.id||posted.fromTurn!==p.fromTurn||posted.toTurn!==p.toTurn||
+       posted.fromDay!==p.fromDay||posted.toDay!==p.toDay)return;
+    TM.Timeline?.advanceCaseReviewDeadlines?.(g,p.toDay);
   }
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
@@ -323,6 +338,6 @@
     if(R.Rehearsal?.authorized?.(port)!==true)return {ok:false,state:'blocked'};
     return start({signal},port);
   }
-  R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit,
+  R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, advanceReviewDeadlines, assertCommit,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

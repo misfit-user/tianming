@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {setup}=require('./smoke-referee-intake');
-const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop}=require('./lib-referee-rehearsal-storage');
+const {isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,caseReviewDeadline,caseReviewDeadlineRollback,caseReviewDeadlineCapacity,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
 const {main:budgetRuling}=require('./lib-referee-budget-ruling');
 const sid='sc-tang840-840';
@@ -261,6 +261,6 @@ async function stopAndSaveBoundary(){
   assert.equal(a.wire(),0);
 }
 (async()=>{
-  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await draftPreparation();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await stopBeforeOpening();await restoredLate();await committedLateRecord();await accountingFeedback();await partialRound();await nonSovereign();await classSettlement();await softEndings();await unresolvedOriginal();await unresolvedWithoutEnrollmentProof();await unresolvedIntegrity();await budgetRuling();await draftAndCustody();await previewFailureNotStop();await isolatedArchive();await cancelled();await ordinaryHandoffs();
+  startupProfile();appointmentPreflight();await isolation();await cancelBeforeBind();await draftPreparation();await originalPort();await stopOnlyOwnWait();await stopAndSaveBoundary();await staleTicketOnShelfWait();await stopBeforeOpening();await restoredLate();await committedLateRecord();await accountingFeedback();await partialRound();await nonSovereign();await classSettlement();await softEndings();await caseReviewDeadline();await caseReviewDeadlineRollback();await caseReviewDeadlineCapacity();await unresolvedOriginal();await unresolvedWithoutEnrollmentProof();await unresolvedIntegrity();await budgetRuling();await draftAndCustody();await previewFailureNotStop();await isolatedArchive();await cancelled();await ordinaryHandoffs();
   console.log('PASS isolated official rehearsal lease, original referee call and actual commit notification boundary without existing credentials');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

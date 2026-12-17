@@ -656,6 +656,139 @@ async function softEndings(){
   assert(saved.every(row=>row.turn===2&&row.gameState.GM._gameOver._shown===true));
  }
 }
+async function reviewWorld(){
+ const w=await enter({partial:'timeline'}),{c,game}=w,t=c.TM.Timeline;
+ c.P.time.daysPerTurn=2;
+ let seed=0.013;c.Math.random=()=>{const value=seed;seed+=0.017;return value;};
+ for(const file of ['tm-player-core.js','tm-corruption-engine.js','tm-corruption-cases.js','tm-clock.js'])c.load(file);
+ assert.equal(c.TM.Clock.getState(game).enabled,false);
+ game.evtLog=[];
+ c.CorruptionEngine.ensureModel();
+ game.corruption.trueIndex=93;game.corruption.supervision.level=25;
+ Object.values(game.corruption.subDepts).forEach(x=>{x.true=93;});
+ const originalCase=(days,label)=>{
+  const row=c.CorruptionEngine.generateExposureCase(),seen=t.caseReviewView(game,row.id);
+  assert(seen);
+  const x=t.scheduleCaseReview(game,row.id,seen.signature,days,'fixture:'+label);
+  assert.equal(x.ok,true,JSON.stringify(x));
+  return {row,key:'case-review:'+row.id};
+ };
+ return {...w,t,originalCase};
+}
+async function caseReviewDeadline(){
+ const w=await reviewWorld(),{B,c,game,db,t,originalCase}=w;
+ const run=()=>B.run(B.request().ticket);
+ // An unrelated review was already queued before the traditional round.
+ assert(t.schedule(game,{kind:'deadline',title:'旧普通期限',id:'fixture:existing-review',afterDays:0,visibility:'public'}).ok);
+ assert.equal(t.advanceToDay(game,0,{silent:true}).deadlines.length,1);
+ const first=originalCase(2,'now'),later=originalCase(5,'later'),privateLater=originalCase(2,'changed');
+ privateLater.row.visibility='hidden';
+ const other=t.schedule(game,{kind:'deadline',title:'非复核期限',id:'fixture:ordinary-deadline',afterDays:1,
+   payload:{overdueNote:'不得由裁判日期扫描执行'}});
+ const due=t.schedule(game,{kind:'due',title:'普通兑现',id:'fixture:ordinary-execution',afterDays:1,
+   payload:{increment:1}});
+ assert(other.ok&&due.ok);
+ let effects=0;
+ for(const kind of ['deadline','due','arrival'])t.registerHandler(kind,()=>{effects++;return {ok:true};});
+ let secondDocket=false,thirdDocket=false;
+ const ref=entry=>encodeURIComponent('timeline:'+entry.key);
+ w.hook((conv,opts)=>{
+  if(opts.id==='referee-turn'&&conv.messages.length===1){
+   const docket=conv.messages[0].text;
+   assert(!docket.includes(ref(privateLater)));assert(!docket.includes('fixture%3Aordinary'));
+   assert(docket.includes('fixture%3Aexisting-review'),'an unrelated earlier review was not dropped');
+   if(game.turn===1)assert(!docket.includes(ref(first)));
+   if(game.turn===2){assert(docket.includes(ref(first)));secondDocket=true;}
+   if(game.turn===3){assert(!docket.includes(ref(later)));thirdDocket=true;}
+   if(game.turn===4)assert(docket.includes(ref(later)));
+  }
+  if(opts.id==='referee-chronicle')assert.equal(JSON.parse(conv.messages[0].text).rows.length,0,'review notice is not an adjudicated effect');
+ });
+ for(const round of [1,2,3,4]){
+  assert.equal((await run()).state,'committed',w.errors.join('\n'));
+  const verify=g=>{
+   assert.equal(g.turn,round+1);assert.equal(c.TM.SimTime.now(g),2*round);
+   assert.equal(g.clock.enabled,false);
+   const pending=t.listPendingReview(g),history=g.timeline.history;
+   assert.equal(pending.filter(x=>x.id==='fixture:existing-review').length,1);
+   for(const [pair,day] of [[first,2],[later,5]]){
+    const isDue=2*round>=day,review=pending.filter(x=>x.id===pair.key),rows=history.filter(x=>x.id===pair.key);
+    assert.equal(review.length,isDue?1:0,'review queues precisely when its own original date is reached');
+    assert.equal(rows.length,isDue?1:0);
+    if(isDue){
+     assert.equal(review[0].day,day);assert.equal(review[0].resolvedDay,Math.ceil(day/2)*2);
+     assert.match(review[0].reason,/未作原案处置/);assert.equal(rows[0].receipt,null);
+    }
+    assert.equal(g.corruption.activeCases.find(x=>x.id===pair.row.id).status,'pending');
+   }
+   assert.equal(history.filter(x=>x.id===privateLater.key&&x.status==='invalidated'&&x.visibility==='hidden').length,1);
+   assert.equal(history.find(x=>x.id===privateLater.key).summary,'');
+   for(const k of ['fixture:ordinary-deadline','fixture:ordinary-execution']){
+    assert(g.timeline.entries.some(x=>x.id===k&&x.status==='pending'));assert(!history.some(x=>x.id===k));
+   }
+  };
+  verify(game);
+  for(const slot of ['autosave','slot_0']){
+   const loaded=(await db.api.load(slot)).gameState.GM;
+   verify(loaded);
+   const before=JSON.stringify(loaded.timeline);
+   assert.equal(t.advanceCaseReviewDeadlines(loaded,c.TM.SimTime.now(loaded)).dueCount,0);
+   assert.equal(JSON.stringify(loaded.timeline),before,'same date on the loaded canonical bytes neither requeues nor consumes an original');
+  }
+ }
+ assert(secondDocket&&thirdDocket);
+ assert.equal(effects,0);
+ assert.equal(w.online(),0);
+ console.log('PASS traditional referee advances only original case-review deadlines, with the due matter discoverable next round');
+}
+async function caseReviewDeadlineRollback(){
+ const w=await reviewWorld(),{B,game,db,c,t,originalCase}=w,events=[];
+ const caseDue=originalCase(2,'abort');
+ c.GameEventBus={emit(name){if(name.startsWith('timeline:'))events.push(name);}};
+ const ledger=w.worldBooks.backings.get('tianming_referee_rehearsal_v1_'+id);
+ ledger.options.holdWrites=true;
+ const pending=()=>ledger.transactions.find(x=>x.mode==='readwrite'&&!x.aborted&&!x.finished);
+ const trying=B.run(B.request().ticket);
+ await tick();assert(pending(),'original pre-turn storage begins');pending().complete();await tick();
+ assert(pending(),'final dual-slot storage begins');
+ assert.equal(t.listPendingReview(game).filter(x=>x.id===caseDue.key).length,1);
+ assert.deepEqual(events,[],'no tentative notification leaves the uncommitted transaction');
+ pending().abort();await tick();
+ assert.equal((await trying).state,'rolled-back',w.errors.join('\n'));
+ assert.equal(game.turn,1);assert.equal(c.TM.SimTime.now(game),0);
+ assert.deepEqual(events,[]);
+ assert(t.listPending(game).some(x=>x.id===caseDue.key));
+ assert(!t.listPendingReview(game).some(x=>x.id===caseDue.key));
+ for(const slot of ['autosave','slot_0'])assert.equal(await db.api.load(slot),null);
+ const loaded=(await db.api.load('pre_endturn')).gameState.GM;
+ assert(t.listPending(loaded).some(x=>x.id===caseDue.key));
+ assert(!t.listPendingReview(loaded).some(x=>x.id===caseDue.key));assert.equal(w.online(),0);
+ console.log('PASS aborted original save publishes no deadline and restores the still-pending original');
+}
+async function caseReviewDeadlineCapacity(){
+ const w=await reviewWorld(),{B,game,t,db,originalCase}=w;
+ for(let i=0;i<100;i++)assert(t.schedule(game,{kind:'deadline',id:'fixture:older:'+i,afterDays:0}).ok);
+ assert.equal(t.advanceToDay(game,0,{silent:true}).deadlines.length,100);
+ const old=Array.from(t.listPendingReview(game),row=>row.id);
+ const a=originalCase(2,'full-a'),b=originalCase(2,'full-b');
+ const run=()=>B.run(B.request().ticket);
+ assert.equal((await run()).state,'committed',w.errors.join('\n'));
+ assert.equal(game.turn,2);
+ assert.deepEqual(Array.from(t.listPendingReview(game),row=>row.id),old,'a full original review shelf must not discard somebody else’s review');
+ assert(t.listPending(game).some(x=>x.id===a.key));assert(t.listPending(game).some(x=>x.id===b.key));
+ // Existing explicit consumption frees precisely one space. The referee
+ // may use it, but does not decide which older entry to remove.
+ assert.equal(t.consumePendingReview(game,{ids:[old[0]]}),1);
+ assert.equal((await run()).state,'committed',w.errors.join('\n'));
+ const expected=[...old.slice(1),a.key];
+ for(const g of [game,...await Promise.all(['autosave','slot_0'].map(async k=>(await db.api.load(k)).gameState.GM))]){
+  assert.equal(g.turn,3);
+  assert.deepEqual(Array.from(t.listPendingReview(g),row=>row.id),expected);
+  assert(t.listPending(g).some(x=>x.id===b.key),'a due entry beyond available space retains its original schedule');
+ }
+ assert.equal(w.online(),0);
+ console.log('PASS traditional handoff preserves full prior queues and defers due reviews beyond capacity');
+}
 async function unresolvedOriginal(){
  const w=await enter({accounting:true,carryOriginal:true}),{B,c,game,db,R}=w;
  c.load('tm-referee-custody.js');
@@ -834,4 +967,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={enter,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={enter,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,stopBeforeOpening,restoredLate,committedLateRecord,accountingFeedback,partialRound,nonSovereign,classSettlement,softEndings,caseReviewDeadline,caseReviewDeadlineRollback,caseReviewDeadlineCapacity,unresolvedOriginal,unresolvedWithoutEnrollmentProof,unresolvedIntegrity,draftAndCustody,previewFailureNotStop,originalFeedback};

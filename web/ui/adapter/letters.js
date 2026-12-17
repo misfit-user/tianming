@@ -427,9 +427,10 @@ function availableForGreeting(c,g,isCurrent=false) {
     !/^(北狩|被俘|被掳|陷虏|没蕃)/.test(stableGreetingKey(c.presenceState)) &&
     ![c._status,c.status].some(v=>blocked.test(stableGreetingKey(v)));
 }
-function greetingIdentityVisible(c) {
-  const limited=['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret','screened'];
+function greetingIdentityVisible(c,g) {
+  const limited=['hidden','_hidden','isHidden','private','_private','isPrivate','_secret','isSecret','screened'];
   return c && c.public!==false && !limited.some(k=>c[k]) &&
+    (!c.secret || w.TM?.NPC?.DailyActivities?.originalGreetingGoal?.(c,g)===true) &&
     ['visibility','audience','access','accessPolicy'].every(k=>c[k]==null || c[k]==='' ||
       /^(public|open|published)$/i.test(stableGreetingKey(c[k])));
 }
@@ -441,6 +442,7 @@ function greetingTargets(s) {
   const {g,d,me}=s,b=d.budget(me,g),here=d.exactLocation(me,g);
   if (!here || b.starts>=d.config.dailyStarts || b.steps>=d.config.dailySteps) return [];
   const known=d.knownIds(me,g),idCount=new Map(),nameCount=new Map(),previous=d.readState(g)?.cooldowns;
+  d.openingGreetingIds?.(me,g).forEach(id=>known.add(id));
   const active=new Set(d.plans(g).filter(p=>p.actorId===me.id && p.localActivity.kind==='greeting' && !d.terminal(p)).map(p=>p.targetId));
   for (const c of g.chars) if (c) {
     const id=stableGreetingKey(c.id),name=greetingNameKey(c.name);
@@ -450,7 +452,7 @@ function greetingTargets(s) {
   return g.chars.filter(c=>{
     if (!availableForGreeting(c,g) || c.id===me.id || c.isPlayer || !stableGreetingKey(c.id) ||
         c.id!==stableGreetingKey(c.id) || !greetingNameKey(c.name) || c.name!==c.name.trim() ||
-        idCount.get(c.id)!==1 || nameCount.get(greetingNameKey(c.name))!==1 || !greetingIdentityVisible(c) ||
+        idCount.get(c.id)!==1 || nameCount.get(greetingNameKey(c.name))!==1 || !greetingIdentityVisible(c,g) ||
         !greetingLocationVisible(c) || active.has(c.id) ||
         !(known.has(c.id) || c.publicIdentity===true || c.visibility==='public')) return false;
     const last=previous?.[me.id+':'+c.id+':greeting'];
@@ -525,7 +527,7 @@ function greetingTransport(s,p,request) {
 function sentGreeting(s,p,target) {
   const {g,d,me}=s,a=p?.localActivity;
   if (!d.isPlan(p) || a.kind!=='greeting' || a.definitionVersion!==1 || a.termsVersion!==1 ||
-      p.actorId!==me.id || p.actor!==me.name || !greetingIdentityVisible(target) || target.id!==p.targetId ||
+      p.actorId!==me.id || p.actor!==me.name || !greetingIdentityVisible(target,g) || target.id!==p.targetId ||
       target.name!==p.target || !Array.isArray(p.steps) || !Array.isArray(p.messages)) return null;
   const requests=p.messages.filter(m=>m?.kind==='request'),request=requests[0];
   const action=request && greetingStep(g,p,request,me.id,'execute');

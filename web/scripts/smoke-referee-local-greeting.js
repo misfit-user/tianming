@@ -84,6 +84,49 @@ for(const choice of ['warm','brief','reject']) {
   assert.equal(c.apiAttempts.length,0);
 }
 {
+  // A creator-supplied relation is left untouched by the original dispatcher.
+  // Only corroborated ordinary greetings may make use of this extra evidence.
+  const {c,D,L,sender,me}=world(false),g=c.GM;
+  me.sid=sender.sid=g.sid;sender.publicIdentity=false;
+  me.relations={[sender.name]:{affinity:71}};
+  const link={sid:g.sid,id:'paired-opening',from:me.name,to:sender.name,fromId:me.id,toId:sender.id};
+  const book={id:g.sid,characters:[me,sender].map(x=>JSON.parse(JSON.stringify(x))),relations:[link]};
+  c.P.scenarios=[book];c.P.characters=JSON.parse(JSON.stringify(book.characters));c.P.relations=[{...link}];
+  c.TMOfficialScenarioLoader={isUnmodifiedOfficial:x=>x===book};
+  const pick=()=>L.nearbyGreetings().find(x=>x.id===sender.id);
+  const before=JSON.stringify([g,c.P]);
+  assert(pick(),'a prewritten relation corroborated by the same registered directed pair can be greeted');
+  assert(!D.knows(me,sender,g));assert(!D.knownIds(me,g).has(sender.id));
+  assert.equal(JSON.stringify([g,c.P]),before);
+  const rel=me.relations[sender.name];
+  for(const [obj,k,bad] of [[rel,'known',false],[rel,'characterId','wrong'],[rel,'private',true],
+    [link,'fromId','wrong'],[link,'toId','wrong'],[link,'knownTo',[]],[link,'from',sender.name],
+    [c.P.relations[0],'id','wrong'],[c.P.relations[0],'toId','wrong'],[c.P.relations[0],'hidden',true],
+    [book.characters[0].relations[sender.name],'secret',true],[book.characters[1],'privateLocation',true],
+    [c.P.characters[1],'id','wrong'],[sender,'location','别处'],[sender,'sid','elsewhere'],
+    [book,'_officialRef',true],[book,'relations',[link,{...link,id:'dup'}]],[c.P,'scenarios',[book,book]],
+    [c.P,'characters',[...c.P.characters,{...sender,id:'other-id'}]],[c.P,'relations',[]]]) {
+    const ticket=L.offerNearbyGreeting(pick());assert(ticket);
+    const had=Object.hasOwn(obj,k),value=obj[k];obj[k]=bad;
+    assert(!pick());assert(!L.startNearbyGreeting(ticket));assert.equal(D.plans().length,0);
+    if(had)obj[k]=value;else delete obj[k];
+  }
+  const privateGoal='此处是官卷角色秘密目标，绝不写入通问';
+  for(const row of [sender,c.P.characters[1],book.characters[1]])row.secret=privateGoal;
+  assert(pick());assert(!JSON.stringify(pick()).includes(privateGoal));
+  for(const bad of [true,'true','secret','篡改原秘密目标']){
+    sender.secret=bad;assert(!pick());sender.secret=privateGoal;
+  }
+  sender.isSecret=true;assert(!pick());delete sender.isSecret;
+  // No optional IDs in the top-level declaration is the original Tianqi shape.
+  for(const row of [link,c.P.relations[0]]){delete row.fromId;delete row.toId;}
+  assert(L.startNearbyGreeting(L.offerNearbyGreeting(pick())));
+  assert.equal(D.plans().length,1);assert.equal(D.plans()[0].status,'done');
+  assert.equal(L.sentGreetings().length,1);
+  assert(!JSON.stringify([D.plans(),L.sentGreetings()]).includes(privateGoal));
+  assert.equal(c.apiAttempts.length,0);
+}
+{
   const {c,D,L,sender,me,other}=world(false);
   const unknown=c.add('unknown','不认识',{publicIdentity:false});
   const byRelation=c.add('neighbour','熟邻',{publicIdentity:false});

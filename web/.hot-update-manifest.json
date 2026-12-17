@@ -5711,8 +5711,8 @@
     },
     {
       "path": "tm-npc-daily-activities.js",
-      "sha256": "1970a354a24bef4d946b064934320cd11d6dc300a1e91c0d78a1a6cdd8db9b08",
-      "size": 82888
+      "sha256": "b7299bd859453599936a540f5a46dd174517fa02298dc06a390924dfa20e8cb2",
+      "size": 88457
     },
     {
       "path": "tm-npc-daily-ui.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1e65d8e020de0ff461ce54b222b1d2d88b08aeb919ce2031e10a48c2fa108845",
+      "sha256": "241ea21111ecc1c0620d2f5b73ae5d6d1370145f640a207b66efb7418608b409",
       "size": 180100
     },
     {
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "4863bc3c1f1b67cc5a821a6c2788c595a1e5497603d82af87d279cf1ddb2e046",
-      "size": 61782
+      "sha256": "09d735a7216917dc37f87a1382a9fc04cce330fc1a6238ac2fedb15a9efd8d38",
+      "size": 61923
     },
     {
       "path": "ui/adapter/mizhao.js",

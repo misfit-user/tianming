@@ -4,6 +4,7 @@
   var TM = root.TM = root.TM || {};
   TM.NPC = TM.NPC || {};
   var issued = new WeakSet();
+  var openingGreetingTargets = new WeakMap();
   var inlineDeliveries = new WeakSet();
   var meetingEventChoices = new WeakSet();
   var readIndex = null;
@@ -155,6 +156,74 @@
       if (contact && rows(contact.participants).indexOf(id(ch)) >= 0) rows(contact.participants).forEach(function (key) { set.add(key); });
     });
     return set;
+  }
+  // The character editor stores a private *goal* in the string field secret.
+  // This is not a visibility grant. Only recognise the original text, never
+  // send it to the view, and never treat a Boolean privacy flag as text.
+  function originalGreetingGoal(ch, g) {
+    var P = root.P, loader = root.TMOfficialScenarioLoader;
+    if (!ch || !g || g !== game() || !g.sid || ch.sid !== g.sid || typeof ch.secret !== 'string' ||
+        !ch.secret.trim() || /^(true|false|1|0|secret|hidden|private)$/i.test(ch.secret.trim()) ||
+        typeof loader?.isUnmodifiedOfficial !== 'function') return false;
+    var books = rows(P?.scenarios).filter(s => s && s.id === g.sid), book = books[0];
+    if (books.length !== 1 || book._lazyOfficial || book._officialRef || !loader.isUnmodifiedOfficial(book)) return false;
+    return [book.characters, P.characters].every(function (list) {
+      var matches = rows(list).filter(x => x && x.sid === g.sid && (x.id === ch.id || x.name === ch.name));
+      return matches.length === 1 && matches[0].id === ch.id && matches[0].name === ch.name && matches[0].secret === ch.secret;
+    });
+  }
+  // The start dispatcher deliberately retains an author's character relation
+  // when the scenario also declares that pair. Such rows have no _fromScenario
+  // flag. Reconcile the original pair ONLY for this human's local greeting:
+  // never extend knownIds, public materials, introductions or NPC planning.
+  function openingGreetingIds(ch, g) {
+    var out = new Set(), P = root.P, loader = root.TMOfficialScenarioLoader;
+    if (!g || g !== game() || !g.running || !g.sid || !ch || ch.sid !== g.sid ||
+        ch.isPlayer !== true || g.playerCharacterId !== ch.id || !controlled(ch, g) ||
+        TM.Referee?.Rehearsal?.partition?.() || typeof loader?.isUnmodifiedOfficial !== 'function') return out;
+    function single(list, match) {
+      var matches = rows(list).filter(function (x) { return x && match(x); });
+      return matches.length === 1 ? matches[0] : null;
+    }
+    var book = single(P?.scenarios, x => x.id === g.sid);
+    if (!book || book._lazyOfficial || book._officialRef || !loader.isUnmodifiedOfficial(book)) return out;
+    var catalogue = rows(P.characters).filter(x => x && x.sid === g.sid);
+    function nameKey(n) { return typeof n === 'string' ? n.normalize('NFKC').trim().replace(/\s+/gu,' ') : ''; }
+    function named(list, name, key) {
+      if (!nameKey(name) || name !== name.trim() || typeof key !== 'string' || !key || key !== key.trim()) return null;
+      var row = single(list, x => nameKey(x.name) === nameKey(name) || id(x) === key);
+      return row && row.name === name && row.id === key && row.sid === g.sid ? row : null;
+    }
+    function visible(x, privateGoal) {
+      return !!x && typeof x === 'object' && !Array.isArray(x) && x.known !== false && x.public !== false &&
+        !['hidden','_hidden','isHidden','private','_private','isPrivate','_secret','isSecret','screened','_screened',
+          'locationHidden','hiddenLocation','_locationHidden','privateLocation','locationPrivate','_locationPrivate'].some(k => x[k]) &&
+        (!x.secret || privateGoal === true) &&
+        ['visibility','audience','access','accessPolicy','locationVisibility','locationAudience'].every(k => x[k] == null || x[k] === 'public') &&
+        ['knownTo','recipientIds','audienceIds','visibleTo'].every(k => x[k] == null || Array.isArray(x[k]) && x[k].includes(ch.id));
+    }
+    var owners = [g.chars, book.characters, catalogue].map(xs => named(xs, ch.name, ch.id));
+    if (owners[0] !== ch || !owners.every(x => x && x.relations)) return out;
+    var registered = rows(P.relations).filter(r => r && r.sid === g.sid);
+    for (var r of rows(book.relations)) {
+      if (!r || r.from !== ch.name || r.to === ch.name || !nameKey(r.to) || !id(r) || id(r) !== r.id) continue;
+      var other = single(g.chars, x => x.name === r.to);
+      if (!other || !canDeliver(ch, other, g)) continue;
+      var targets = [g.chars, book.characters, catalogue].map(xs => named(xs, r.to, other.id));
+      var goal = !!other.secret && originalGreetingGoal(other, g);
+      if (targets[0] !== other || !targets.every(x => visible(x, goal))) continue;
+      if (!owners.every(x => {
+        var rel = Object.hasOwn(x.relations, r.to) && x.relations[r.to];
+        return visible(rel) && rel._fromScenario == null && (rel.characterId == null || rel.characterId === other.id);
+      })) continue;
+      function exact(list) {
+        var link = single(list, x => x.id === r.id || x.from === ch.name && x.to === other.name);
+        return visible(link) && link.sid === g.sid && link.id === r.id && link.from === ch.name && link.to === other.name &&
+          (link.fromId == null || link.fromId === ch.id) && (link.toId == null || link.toId === other.id);
+      }
+      if (exact(book.relations) && exact(registered)) out.add(other.id);
+    }
+    return out;
   }
   function knows(ch, other, g) {
     return !!other && (knownIds(ch, g).has(id(other)) || !other.hidden && !other._hidden && !/^(private|secret|hidden)$/.test(other.visibility || '') && (other.publicIdentity === true || other.visibility === 'public'));
@@ -440,7 +509,10 @@
     if (d.planId && !p) return result('blocked', 'unknown_daily_plan');
     if (!p) {
       var target = person(d.targetId), third = kind === 'introduction' ? person(d.thirdPartyId) : null;
-      if (!target || target === actor || !knows(actor, target)) return result('blocked', 'known_specific_recipient_required');
+      if (!target || target === actor || (!knows(actor, target) &&
+          !(kind === 'greeting' && d.source === 'daily-human' && openingGreetingTargets.get(d) === target && canDeliver(actor, target, game())))) {
+        return result('blocked', 'known_specific_recipient_required');
+      }
       if (kind === 'introduction' && (!third || third === actor || third === target || !knows(actor, third))) return result('blocked', 'known_distinct_third_person_required');
       var task = kind === 'assistance' ? taskFor(actor, d.task) : kind === 'consultation' ? Object.assign({}, d.consultation || {}, { topicId: text(d.consultation && d.consultation.topicId), question: text(d.consultation && d.consultation.question) }) : null;
       var consultationBasisResult = null;
@@ -974,15 +1046,20 @@
     var d = Object.assign({}, t.request, { activityKind: t.request.activityKind || existing && existing.localActivity.kind, actorId: t.actorId, behaviorType: 'ordinary_interaction', actionId: key, source: 'daily-human' });
     ['response', 'task', 'meeting', 'consultation', 'exchangeChoice'].forEach(function (field) { if (selection && selection[field] != null) d[field] = copy(selection[field]); });
     if (d.planId) { d.expectedRevision = t.revision; d.termsVersion = t.termsVersion; }
+    // Check the original scenario before the ledger installs its temporary
+    // draft views. Only this synchronous, human-issued action can use the proof.
+    if (!d.planId && d.activityKind === 'greeting' && openingGreetingIds(actor, game()).has(d.targetId)) {
+      openingGreetingTargets.set(d, person(d.targetId));
+    }
     issued.add(d);
     var receipt;
     try { receipt = ledger().executeHuman(actor, d, { _npcLease: t.lease }, commit); }
-    finally { issued.delete(d); }
+    finally { issued.delete(d); openingGreetingTargets.delete(d); }
     if (/^(submitted|completed|noop)$/.test(receipt.outcome)) tickets.delete(key);
     return receipt;
   }
   var api = { config: config, day: day, migrate: migrate, readState: readState, budget: budget, controlled: controlled,
-    isPlan: isPlan, get: get, plans: plans, terminal: terminal, knownIds: knownIds, knows: knows, relation: relation, relationKind: relationKind, contactFor: contactFor,
+    isPlan: isPlan, get: get, plans: plans, terminal: terminal, knownIds: knownIds, openingGreetingIds: openingGreetingIds, originalGreetingGoal: originalGreetingGoal, knows: knows, relation: relation, relationKind: relationKind, contactFor: contactFor,
     material: material, materialOptions: materialOptions, selectMaterial: selectMaterial, relationshipIds: relationshipIds, exactLocation: exactLocation, canDeliver: canDeliver,
     topicInfo: topicInfo, consultationHistory: consultationHistory, consultationOpportunities: consultationOpportunities, consultationBasis: consultationBasis,
     person: person, spend: spend, relationshipRefs: relationshipRefs, commit: commit, submitNPC: submitNPC, afterVerifiedCommit: afterVerifiedCommit, verifyEvidence: verifyEvidence, needsAdvance: needsAdvance, advanceWithin: advanceWithin,

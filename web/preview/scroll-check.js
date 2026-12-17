@@ -301,8 +301,8 @@
       const html='<div class="checkSummary '+(errors.length||formats.length?'hasErrors':'')+'"><div><small class="supportKicker">工坊 · 朱批校样</small><b>'+
         (formats.length?'先修复阻止下载的格式':errors.length?'先改会挡住制作的项':roster.length?'基础检查通过，还有关联待核对':'基础检查未见错误')+'</b><p>这是书卷的资料检查，不是实际开局测试。</p></div><dl><div><dt>基础错误</dt><dd>'+counts.errors+'</dd></div>'+
         (formats.length?'<div><dt>下载阻断</dt><dd>'+formats.length+'</dd></div>':'')+
-        '<div><dt>提示</dt><dd>'+counts.warnings+'</dd></div><div><dt>名册冲突</dt><dd>'+counts.roster+'</dd></div></dl></div>'+change+formatSection+batch+
-        '<div class="checkBody"><div class="checkDocket'+(errors.length?'':' r18CheckSingle')+'">'+
+        '<div><dt>提示</dt><dd>'+counts.warnings+'</dd></div><div><dt>名册冲突</dt><dd>'+counts.roster+'</dd></div></dl></div>'+change+(formats.length?'':batch)+
+        '<div class="checkBody">'+formatSection+(formats.length?batch:'')+'<div class="checkDocket'+(errors.length?'':' r18CheckSingle')+'">'+
         (errors.length?'<section class="checkPaper checkIssues"><h3>先处理会挡住开局的问题</h3>'+
           '<div class="checkErrors">'+errors.join('')+'</div></section>':'')+
         '<div class="checkMargin">'+(rosterRows.length?'<section class="checkPaper checkRoster"><h3><i>名</i> 核对名册</h3>'+

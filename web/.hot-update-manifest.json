@@ -6766,8 +6766,8 @@
     },
     {
       "path": "ui/adapter/offices.js",
-      "sha256": "5deaa010b86c6b36d0e6aee634c5bcaf1bc627808a83594d703f2503066664a9",
-      "size": 11224
+      "sha256": "1d57a50ff7158d8592d63102e0968ea4db7e90e85d4b0efbe6926cc96e59406f",
+      "size": 12341
     },
     {
       "path": "ui/adapter/prison.js",

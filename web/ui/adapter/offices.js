@@ -27,9 +27,25 @@ export function groups(court) {
 const rankLevel = (r) => { const f = fn('getRankLevel'); return f && r ? f(r) : 99; };
 
 // ---------- 读 ----------
-function holderView(entry, pos) {
-  const c = findChar(entry.name) || {};
-  const travel = !!(c._travelTo && (c._travelAssignPost === pos.name || !c._travelAssignPost));
+function travellingToPost(state, ch, pos, deptName) {
+  const ref = typeof ch._travelAssignPost === 'string' && ch._travelAssignPost.trim();
+  if (!ref || !ch._travelTo || ch.dead || ch.alive === false ||
+      (ch._localTravelRef && ch._localTravelRef.role !== 'external')) return false;
+  // On-the-road is not an appointment; a qualified order binds the actual post,
+  // and a legacy bare title only tells us where this holder has one matching seat.
+  const qualified = ref.includes('/');
+  if (ref !== (qualified ? deptName + '/' + pos.name : pos.name)) return false;
+  const g = G();
+  const matches = state.assignments(g, ch).filter((a) => !a.delegated && a.pos.name === pos.name &&
+    (!qualified || a.dept === deptName) && a.pos.enabled !== false && a.pos.status !== 'abolished' &&
+    (a.pos.expiresTurn == null || g.turn < a.pos.expiresTurn) &&
+    (a.holder.expiresTurn == null || g.turn < a.holder.expiresTurn));
+  return matches.length === 1 && matches[0].pos === pos;
+}
+function holderView(entry, pos, deptName) {
+  const state = w.TM?.OfficeHolderState;
+  const c = (state ? state.identity(G(), entry.characterId, entry.name).char : findChar(entry.name)) || {};
+  const travel = !!state && travellingToPost(state, c, pos, deptName);
   return {
     name: entry.name, age: c.age || null, loyalty: Math.round(Number(c.loyalty) || 50),
     int: Math.round(Number(c.intelligence) || 0), adm: Math.round(Number(c.administration) || 0), mil: Math.round(Number(c.military) || 0),
@@ -38,14 +54,14 @@ function holderView(entry, pos) {
 }
 function positionView(pos, path, deptName) {
   const stats = fn('_offPositionStats') ? w._offPositionStats(pos) : { headCount: 1, actualCount: 0, vacant: 1 };
-  const entries = fn('_offAllHolderEntries') ? w._offAllHolderEntries(pos) : (pos.holder ? [{ name: pos.holder }] : []);
+  const entries = fn('_offAllHolderEntries') ? w._offAllHolderEntries(pos) : (pos.holder ? [{ name: pos.holder, characterId: pos.holderId }] : []);
   const pe = pos._pendingEdict && pos._pendingEdict.turn === G().turn ? pos._pendingEdict : null;
   // 按制不除（剧本写 vacantByRule·11-13）：此职按当时制度不除人，空着的员额不记「缺」
   const byRule = !!pos.vacantByRule && stats.vacant > 0;
   return {
     path, dept: deptName, name: pos.name || '', rank: pos.rank || '', level: rankLevel(pos.rank), duties: String(pos.desc || pos.duties || ''),
     head: stats.headCount, actual: stats.actualCount, vacant: byRule ? 0 : stats.vacant, byRule, unnamed: Math.max(0, stats.actualCount - entries.length),
-    holders: entries.map((e) => holderView(e, pos)),
+    holders: entries.map((e) => holderView(e, pos, deptName)),
     pending: pe ? { line: pe.edictLine || '', from: pe.prevHolder || '', to: pe.newHolder || '' } : null
   };
 }

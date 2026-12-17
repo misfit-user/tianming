@@ -1365,7 +1365,6 @@
   }
   const studioBookKeeps=(leaf,path)=>leaf.keys?.includes(path) || !!leaf.scope && path.startsWith(leaf.scope+'.');
   const stockPaths=['Money','Grain','Cloth'].map(k=>'guoku.initial'+k);
-  const quotaPaths=['Money','Grain','Cloth'].map(k=>'guoku.quota'+k);
   const treasuryFields=[...stockPaths,'guoku.historicalContext'];
   const fiscalFieldLabels={
     'economyConfig.baseIncome':'地区收入计算基数',
@@ -1373,8 +1372,8 @@
     'populationConfig.initial.hiddenPopulation':'未登记人口（人）'
   };
   function studioFiscalFieldName(path,otherwise){
-    const stock=stockPaths.indexOf(path), quota=quotaPaths.indexOf(path), index=stock<0?quota:stock;
-    return index>=0?(stock>=0?'开局库存':'拨款额度')+'（'+['钱','粮','布'][index]+'）':fiscalFieldLabels[path]||otherwise;
+    const index=stockPaths.indexOf(path);
+    return index>=0?'开局库存（'+['钱','粮','布'][index]+'）':fiscalFieldLabels[path]||otherwise;
   }
   const fiscalFieldHints={
     'economyConfig.baseIncome':'计算地区收入时使用的起始数，还会按人口等条件调整；不是已入库的钱。',
@@ -1386,10 +1385,7 @@
     const scope=studioOfficePath(path);
     const open=studioBookEditor();
     if(open?.scope===scope&&(!open.keys||open.keys.includes(path)))return;
-    if(m===5&&t===0){
-      const quota=quotaPaths.includes(path);
-      bookEditor={doc,m,r,t,scope,keys:quota?quotaPaths:treasuryFields,quota,from:quota?'studyQuota':'studyEdit'};
-    }else bookEditor={doc,m,r,t,scope};
+    bookEditor=m===5&&t===0?{doc,m,r,t,scope,keys:treasuryFields,from:'studyEdit'}:{doc,m,r,t,scope};
   }
   function studioBookTitle(label,title,note,action=''){
     return '<header class="sbMast"><div><small>'+E(label)+'</small><h2 tabindex="-1">'+E(title)+
@@ -1503,8 +1499,7 @@
       '<section class="sbChapter sbLedger"><h3>全国开局户口</h3>'+
         studioReadFacts(items.filter(([p])=>!p.endsWith('.note')).map(([p,l])=>[fiscalFieldLabels[p]||l,money(p)]))+'</section>';
     return '<article class="studioBook studioFiscal">'+studioBookTitle('度支册 · 剧本资料',label,
-      stock?'开局国库':'编户与人口','<div class="sbTools">'+btn('studyEdit',stock?'编辑开局库存':'编辑户口','brush','sbAction')+
-        (stock?btn('studyQuota','高级：国库拨款额度','','sbQuiet'):'')+'</div>')+
+      stock?'开局国库':'编户与人口',btn('studyEdit',stock?'编辑开局库存':'编辑户口','brush','sbAction'))+
       '<div class="'+(stock?'sbAccounts':'sbPopulation')+'">'+values+'</div>'+
       (retained?'<section class="sbChapter sbContext"><h3>'+ (stock?'度支说明':'人口说明')+'</h3>'+studioNote(retained)+'</section>':'')+
       '<p class="sbColophon">'+(stock?'开局库存是本卷给国库设置的起始存量，不是本期收入。':'只列剧本全国开局配置；不代算各省实报、逃户或变动。')+'</p></article>';
@@ -1514,10 +1509,9 @@
   }
   function studioBookEditHead(kind,leaf){
     const title=kind==='office'?studioDatum(leaf.scope?val(leaf.scope)?.name:entry().name,'官署资料'):
-      kind==='person'?rowTitle(entry()):kind==='fiscal'?(t===0?(leaf.quota?'帑廪 · 国库拨款额度':leaf.from==='studyItem'?'帑廪 · 开局库存 · '+['钱','粮','布'][bookResource]:'帑廪 · 开局库存'):'户口 · 编户与人口'):
+      kind==='person'?rowTitle(entry()):kind==='fiscal'?(t===0?(leaf.from==='studyItem'?'帑廪 · 开局库存 · '+['钱','粮','布'][bookResource]:'帑廪 · 开局库存'):'户口 · 编户与人口'):
       studioReadName(kind);
     return '<div class="studioBook studioEditHead">'+studioBookTitle('修卷 · 剧本资料',title,
-      leaf.quota?'部分国库拨款会检查此额度。当前新局没有初始化已用额度记录，受校验的拨款会被拦下。改这里不改变开局库存或本期收入。':
       leaf.scope?'只改此官职。按 Esc 可还原正在填写的一格。':'按 Esc 可还原正在填写的一格；已记录的修订可撤销。',
       '<div class="sbTools">'+fieldIndexButton()+btn('studyBack',kind==='office'&&leaf.scope?'返回官职册':'返回读卷','back','sbAction')+'</div>')+'</div>';
   }
@@ -1546,10 +1540,6 @@
       const item=['Money','Grain','Cloth'][bookResource],key='guoku.initial'+item;
       bookEditor={doc,m,r,t,scope:'',keys:[key],from:'studyItem'};
       renderWork();nodeFor(key)?.focus();return;
-    }
-    if(cmd==='studyQuota'&&kind==='fiscal'&&t===0){
-      bookEditor={doc,m,r,t,scope:'',keys:quotaPaths,quota:true,from:'studyQuota'};
-      renderWork();$('#work .sbMast h2')?.focus();return;
     }
     if(cmd==='studyEdit'){
       bookEditor=kind==='fiscal'&&t===0?{doc,m,r,t,scope:'',keys:treasuryFields,from:'studyEdit'}:{doc,m,r,t,scope:''};
@@ -2144,7 +2134,7 @@
     '2:0':[['name','势力登记'],['desc|stateDescription|description','对形势的叙述']],
     '3:2':[['name','制度名称'],['selectionSystem','选才与调用']],
     '4:1':[['walls','城防'],['region','地名与地图绑定']],
-    '5:0':[['guoku.initialMoney','开局库存'],['guoku.quotaMoney','定额'],['guoku.description|guoku.note','补充说明']],
+    '5:0':[['guoku.initialMoney','开局库存'],['guoku.description|guoku.note','补充说明']],
     '5:1':[['populationConfig.initial.nationalHouseholds','编户与计口'],['populationConfig.initial.note','人口说明']],
     '5:2':[['economyConfig.unit|economyConfig.currency|economyConfig.unit.money','收支与计价'],['economyConfig.taxRate','赋税与上缴'],['economyConfig.tradeSystem|economyConfig.description','贸易与经济记述']],
     '6:0':[['name','部伍与主将'],['commanderTitle|payingFactionId|ownerFactionId|loyaltyAttribution','实际隶属与军纪'],['description|desc|activity','部伍记述']],

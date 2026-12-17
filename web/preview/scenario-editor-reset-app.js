@@ -19967,9 +19967,17 @@
     ].join('');
   }
 
+  // These three legacy values round-trip with raw JSON, but are not authoring controls.
+  function hidesLegacyCentralQuota(field, key) {
+    return field === 'guoku' && /^(?:quotaMoney|quotaGrain|quotaCloth)$/.test(key);
+  }
+
   function renderConfigWorkbench(field, value) {
-    var rows = collectConfigRows(value, '', [], 0);
-    var arrays = collectConfigArrays(value, '', [], 0);
+    var editable = field === 'guoku' && isObject(value) ? Object.fromEntries(
+      Object.entries(value).filter(function(pair) { return !hidesLegacyCentralQuota(field, pair[0]); })
+    ) : value;
+    var rows = collectConfigRows(editable, '', [], 0);
+    var arrays = collectConfigArrays(editable, '', [], 0);
     var rowHtml = rows.map(configInputHtml).join('');
     var budgetHtml = renderFiscalBudgetPreview(field);
     var arrayHtml = arrays.map(function(section) {
@@ -19991,7 +19999,7 @@
       budgetHtml,
       '<div class="config-grid">' + (rowHtml || '<p>未发现可直接快编的数值、开关或短文本。</p>') + '</div>',
       arrayHtml,
-      '<div class="prompt-row"><button class="ai-button" data-editor-command="save-config-workbench">保存配置工坊</button><button class="ai-button" data-editor-command="add-config-array-row" data-config-array-add="' + escapeHtml(firstConfigArrayPath(value)) + '">新增列表条目</button><button class="ai-button" data-editor-command="restore-structured-original">恢复官方字段</button><button class="ai-button" data-ai-action="validate" data-field-ai="' + escapeHtml(field || '') + '">AI 检查配置</button></div>',
+      '<div class="prompt-row"><button class="ai-button" data-editor-command="save-config-workbench">保存配置工坊</button><button class="ai-button" data-editor-command="add-config-array-row" data-config-array-add="' + escapeHtml(firstConfigArrayPath(editable)) + '">新增列表条目</button><button class="ai-button" data-editor-command="restore-structured-original">恢复官方字段</button><button class="ai-button" data-ai-action="validate" data-field-ai="' + escapeHtml(field || '') + '">AI 检查配置</button></div>',
       '</div>'
     ].join('');
   }
@@ -20410,7 +20418,9 @@
       items: ['id', 'name', 'type', 'category', 'owner', 'location', 'quantity', 'value', 'effect', 'effects', 'tags', 'era', 'desc']
     };
     var base = (schemas[field] || ['id', 'name', 'desc']).slice();
-    if (entity && isObject(entity)) Object.keys(entity).slice(0, 40).forEach(function(key) {
+    if (entity && isObject(entity)) Object.keys(entity).filter(function(key) {
+      return !hidesLegacyCentralQuota(field, key);
+    }).slice(0, 40).forEach(function(key) {
       if (base.indexOf(key) < 0 && !isObject(entity[key]) && key.charAt(0) !== '_') {
         // Skip the alias if the canonical name is already in the schema —
         // resolveEntityKey will route reads/writes to the alias under the hood.
@@ -21238,7 +21248,9 @@
   function renderEntityList(field, value) {
     if (!Array.isArray(value)) {
       if (!isObject(value)) return '<h3>条目列表</h3><p>当前字段不是数组或对象；可直接在字段编辑器中修改。</p>';
-      return '<h3>对象键</h3><div class="entity-grid">' + Object.keys(value).map(function(key) { return '<button class="entity-row" data-object-key="' + escapeHtml(key) + '"><strong>' + escapeHtml(key) + '</strong><span>' + escapeHtml(fieldType(value[key])) + '</span></button>'; }).join('') + '</div>';
+      return '<h3>对象键</h3><div class="entity-grid">' + Object.keys(value).filter(function(key) {
+        return !hidesLegacyCentralQuota(field, key);
+      }).map(function(key) { return '<button class="entity-row" data-object-key="' + escapeHtml(key) + '"><strong>' + escapeHtml(key) + '</strong><span>' + escapeHtml(fieldType(value[key])) + '</span></button>'; }).join('') + '</div>';
     }
     var q = state.search.toLowerCase();
     var rows = value.map(function(item, index) { return { item: item, index: index, label: labelOf(item, index) }; }).filter(function(row) {

@@ -187,6 +187,13 @@
     turnLeases.set(ticket,{session:s,turn:s.g.turn});
     return {...st,ticket,appointment,custodyReview};
   }
+  function readPlayerLessons(){
+    const s=session,g=w.GM;
+    if(!same(s)||busy||s.pendingCommit||!g?.running||g.busy||g._endTurnBusy||
+       g._endTurnCommitPending||g._loadHydrationPending||w.__newui?.game?.perspective?.()?.previewing)return null;
+    try{return R.Intake.playerLessonMethods(g,R.Pending.playerSeat(g));}
+    catch(_){return null;}
+  }
   function publicRecord(g,turn){
     const rule=R.PublicHistory;
     if(!rule||!Array.isArray(g.shijiHistory))return null;
@@ -384,5 +391,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,readPlayerLessons,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

@@ -324,6 +324,9 @@ export function lessonLimit() {
   const pref=w.TM?.Referee?.LessonLimit;
   return pref?{value:pref.read(),max:pref.max}:null;
 }
+export function refereeLessons() {
+  return w.TM?.Referee?.Rehearsal?.readPlayerLessons?.() ?? null;
+}
 export function setLessonLimit(value) {
   const pref=w.TM?.Referee?.LessonLimit;
   if(!pref)throw new Error('心得上限设置未装载');

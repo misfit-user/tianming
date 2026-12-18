@@ -86,6 +86,19 @@
       TM.PoliticalActions.signature(p.result.results[0])===TM.PoliticalActions.signature(action)&&
       state.politicalSources?.[actionId]?.actionId===actionId;
   }
+  function playerLessonMethods(g,seat){
+    if(!seat?.ruler)return [];
+    // Only this public, player-issued original has verified publication
+    // and issuer provenance for the settings reader. Do not list fiscal or
+    // office lessons merely because the model can use their fixed procedure.
+    const rule='settleExamPlaces',practice=practices[rule];
+    const rows=array(g._refereeLessons).filter(x=>x?.practice===practice.id);
+    if(rows.length!==1)return [];
+    const row=rows[0], origin=unique(g.edicts,'id',row.source)?._examPlacesOrigin;
+    if(row.rule!==rule||row.public===false||!disclosed(row)||origin?.actor!==seat.a.id||origin?.side!==seat.f.id||
+       !storedLesson(g,row))return [];
+    return [{title:practice.title,when:rules[rule].when,method:practice.text,turn:row.turn}];
+  }
   function lessonCatalogue(intake){
     const s=scopes.get(intake);
     if(!s?.lessons)return [];
@@ -709,5 +722,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,signedCouncilProof,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,carryAfter,signedCouncilProof,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

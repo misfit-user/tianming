@@ -5,6 +5,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const acorn=require('acorn');
 const {setup,issue,installJudge}=require('./smoke-referee-exam-quota-turn');
+const {tick}=require('./lib-storage-read-deadlines');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const run=w=>w.B.run(w.B.request().ticket);
 function expose(c,file,keys){
@@ -18,7 +19,13 @@ function fn(c,file,name){
   assert(n,name);vm.runInContext(src.slice(n.start,n.end),c,{filename:file});
 }
 function fixtures(c){
-  const inputs={},toasts=[];
+  const inputs={},toasts=[],events=new Map();
+  const emit=e=>{for(const fn of events.get(e)||[])fn();};
+  const on=(ev,fn)=>{
+    if(!events.has(ev))events.set(ev,new Set());
+    events.get(ev).add(fn);
+    return ()=>events.get(ev).delete(fn);
+  };
   class Node{
     constructor(tag,attrs,children){this.tag=tag;Object.assign(this,attrs);this.children=children;this.events={};}
     addEventListener(type,f){this.events[type]=f;}
@@ -28,13 +35,67 @@ function fixtures(c){
     const a=args[0],attrs=a&&typeof a==='object'&&!Array.isArray(a)&&!(a instanceof Node)?args.shift():{};
     const node=new Node(tag,attrs,args.flat(Infinity).filter(Boolean));if(node.id)inputs[node.id]=node;return node;
   };
-  const game={refereeTrial:{isWorld:()=>false}};
+  const game={refereeTrial:{isWorld:()=>false},on};
   Object.assign(c,{game,h,juan:opts=>({...opts,closed:Promise.resolve()}),
     qianzi:()=>h('div'),kaiguan:()=>h('div'),replaceChildren:(el,...children)=>{el.children=children;},bus:{emit(_,e){toasts.push(e.text);}}});
-  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','inference','setInference','STYLES']);
+  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','inference','setInference','refereeLessons','STYLES']);
   game.config=c.lessonConfig;
   expose(c,'ui/screens/settings.js',['openSettings']);
-  return {game,inputs,toasts};
+  return {game,inputs,toasts,emit};
+}
+async function publicMethods(){
+  const w=await setup(),{c,game:g,B,db}=w,ui=fixtures(c);
+  const find=(x,tag)=>x?.tag===tag?x:(x?.children||[]).map(n=>find(n,tag)).find(Boolean);
+  const rows=()=>c.lessonConfig.refereeLessons(), serialized=x=>JSON.stringify(x);
+  ui.game.refereeTrial.isWorld=()=>true;
+  const sheet=c.openSettings(), box=find(sheet.content,'div.st-referee-lessons'), button=find(sheet.content,'button');
+  assert(box.hidden);assert(!serialized(sheet.content).includes('取士额不等于开科'));
+  button.onclick();assert(!box.hidden);assert.match(serialized(box),/没有可核阅/);
+
+  const disk=[...w.worldBooks.backings.values()][0];
+  disk.options.holdWrites=true;installJudge(w,{lesson:{}});
+  const playing=B.run(B.request().ticket,{onProgress(stage){
+    if(stage==='settling')assert.equal(rows(),null,'tentative lesson is not settings data');
+  }});
+  const next=async()=>{
+    const pending=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+    const until=Date.now()+4000;
+    while(!pending()&&Date.now()<until)await tick();
+    assert(pending());return pending();
+  };
+  (await next()).complete();
+  const pair=await next();
+  assert.equal(rows(),null);
+  disk.options.holdWrites=false;pair.complete();
+  assert.equal((await playing).state,'committed',w.errors.join('\n'));
+  for(const slot of ['slot_0','autosave'])assert.equal((await db.api.load(slot)).gameState.GM._refereeLessons.length,1);
+
+  const expected=[{title:'取士额不等于开科',when:'有原颁行的取士额诏',
+    method:'分开取士名额与开科、阅卷、录取；照原诏和新额核结果。',turn:1}];
+  assert.equal(serialized(rows()),serialized(expected));
+  ui.emit('game:advanced');assert.match(serialized(box),/取士额不等于开科.*第 1 回合收录/);
+  assert.doesNotMatch(serialized(box),/350|370|edict-|origina[l]?-quota|甲国|r[0-9]/);
+  const [record]=g._refereeLessons,original=g.edicts[0],saved=g._edictTracker[0].outcomes[0]._refereeReceipt;
+  saved.number='r999';ui.emit('game:changed');assert.match(serialized(box),/没有可核阅/);
+  saved.number=record.receipt;ui.emit('game:changed');assert.match(serialized(box),/取士额不等于开科/);
+  original.visibility='private';assert.equal(serialized(rows()),'[]');
+  delete original.visibility;
+  g._refereeLessons.push({...record});
+  assert.equal(serialized(rows()),'[]','ambiguous records are not shown');
+  g._refereeLessons.pop();
+  g._refereeLessons=[{...record,rule:'fillVacancy',practice:'confirm-seat-ledger'}];
+  assert.equal(serialized(rows()),'[]','no grant to read private appointment methods');
+  g._refereeLessons=[record];
+
+  c.__newui={game:{perspective:()=>({previewing:true})}};
+  ui.emit('view:changed');assert.equal(rows(),null);assert(box.hidden);assert.deepEqual(box.children,[]);
+  c.__newui.game.perspective=()=>({previewing:false});
+  button.onclick();assert(box.hidden);assert.deepEqual(box.children,[]);
+  const reopened=c.openSettings(),button2=find(reopened.content,'button'),list2=find(reopened.content,'div.st-referee-lessons');
+  button2.onclick();assert.match(serialized(list2),/取士额不等于开科/);
+  reopened.onClosing();assert.deepEqual(list2.children,[]);
+  B.retire();assert.equal(rows(),null,'a separate ordinary or read-only view cannot read the active archive list');
+  assert.equal(w.online(),0);
 }
 async function main(){
   const w=await setup(),c=w.c,key='refereeLessonLimit';
@@ -79,4 +140,4 @@ async function main(){
   legacy.value='0';legacy.sSaveAll();assert.equal(legacy.P.conf[key],0);assert.equal(device.get('tm_referee_lesson_limit'),'0');assert.equal(legacy.writes,1);
   console.log('PASS classic and new settings entry: normal/isolated controls, numeric validation, read-only store, capped new lessons without deleting or hiding existing, true scoped prefs');
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{await main();await publicMethods();console.log('PASS original isolated settings display only verified public methods after durable paired storage');})().catch(e=>{console.error(e);process.exitCode=1;});

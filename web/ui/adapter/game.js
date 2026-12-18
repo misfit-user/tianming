@@ -264,7 +264,40 @@ function memMatchesLive(targetGM) {
   if (memCharKey(targetGM) !== memCharKey(live)) return false;
   return true;
 }
+const openingReadViews = new WeakMap();
+function ordinaryDocketView() { return perspective().previewing === false && !rehearse()?.partition?.(); }
 const docket = {
+  namedOpeningOriginal(id) { return docket.openingReadState(id) !== null; },
+  openingReadState(id,displayed) {
+    return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id,displayed) ?? null : null;
+  },
+  openingReadHistory(id,displayed) {
+    return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.history(id,displayed) ?? null : null;
+  },
+  offerOpeningRead(id,displayed,kind='read') {
+    const owner=w.TM?.OpeningMemorialReceipt;
+    const token=ordinaryDocketView() ? owner?.offer(id,displayed,kind) : null;
+    if (token) openingReadViews.set(token,{owner,epoch:officeReceiptEpoch,kind});
+    return token || null;
+  },
+  retireOpeningRead(token) {
+    const entry=openingReadViews.get(token);
+    openingReadViews.delete(token);
+    entry?.owner.retire(token);
+  },
+  acknowledgeOpeningRead(token,kind='read') {
+    const entry=openingReadViews.get(token);
+    openingReadViews.delete(token);
+    if (!entry) return false;
+    if (entry.owner!==w.TM?.OpeningMemorialReceipt || entry.epoch!==officeReceiptEpoch || entry.kind!==kind || !ordinaryDocketView()) {
+      entry.owner.retire(token);
+      return false;
+    }
+    if (kind==='read') return entry.owner.acknowledge(token)===true;
+    if (kind==='held' ? entry.owner.hold(token)!==true : kind!=='reopen' || entry.owner.reopen(token)!==true) return false;
+    bus.emit('game:changed',{what:'memorial'});
+    return entry.epoch===officeReceiptEpoch && ordinaryDocketView();
+  },
   draft(id) {
     if (id == null) return null;
     const by = readMemStore().byChar[memCharKey()];

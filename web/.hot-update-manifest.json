@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "472b1cebae2b9a3529a4909bcfd8a298164cca938d2b5b00837680c10ca1aea0",
-      "size": 99932
+      "sha256": "fc71514b3c5893bf3694042df34d87d526721f83520e4bf532fc72106392d9be",
+      "size": 100531
     },
     {
       "path": "tm-memory-adapter.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "925928abafe9506072f5688fa4400d2c97c3c3e99ea3206e7700e852a710d929",
-      "size": 180100
+      "sha256": "ec8f0e6376a34fb743ece678243e67e442924778032649c271cb4d5c05ee71dd",
+      "size": 180101
     },
     {
       "path": "tm-start-selector.js",
@@ -7271,8 +7271,8 @@
     },
     {
       "path": "ui/screens/docket.js",
-      "sha256": "de3414c05efd0cd3838b41de5b74e6f9ce49de08e1a410040e82c87d1c560312",
-      "size": 22819
+      "sha256": "0f06f4e1c2523000c323f8a7750e1792baf4889515a48c9d62750368ef8a063a",
+      "size": 23398
     },
     {
       "path": "ui/screens/edict.css",

@@ -19,7 +19,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   let cur = 0;
   let page = 0, pages = 1;
   let opened = false, closing = false, departed = false;
-  let opening = null, openingRead = null;
+  let opening = null, openingRead = null, showingOpeningNote = false;
   let prof = profile();
 
   // ---------- 字层：贴在纸上 ----------
@@ -213,6 +213,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     const openingState = !allow || !opened || closing || departed ? null : game.docket.openingReadState?.(m.id,m);
     const openingTag = openingState==='held' ? '开卷具名原折 · 本位留中' :
       openingState==='read' ? '开卷具名原折 · 已阅未批' : openingState ? '开卷具名原折' : '';
+    showingOpeningNote = !!openingTag;
     hdrNote.textContent = [openingTag,
       m.reliability === 'low' ? '存疑' : m.reliability === 'medium' ? '待证' : '', m.remoteFrom ? '驿递自' + m.remoteFrom : ''].filter(Boolean).join(' · ');
     hdrNote.hidden = !hdrNote.textContent;
@@ -245,7 +246,8 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       }
       else {
         renderOpeningNote(m,marked===true);
-        if (marked) { renderSlips(); paintLine(); }
+        if (marked) renderSlips();
+        paintLine();  // A rejected click must clear previously painted reading history too.
       }
       // A stale or failed choice does not repaint the original form or mint
       // another ticket from the same displayed sheet.
@@ -486,6 +488,16 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   game.on('view:changed', () => {
     cancelOpening(!departed);
     if (opened && !closing && !departed) { prof = profile(); reload(); }
+  });
+  game.on('game:changed', () => {
+    // Drop stale original-paper evidence without reloading the ordinary form
+    // (in particular, do not overwrite an editor or create a replacement ticket).
+    const m = items[cur];
+    if (!opened || closing || departed || !m || !showingOpeningNote ||
+        game.docket.openingReadState?.(m.id,m) != null) return;
+    retireOpeningRead();
+    renderOpeningNote(m,false);
+    paintLine();
   });
   game.on('game:advanced', () => {
     cancelOpening(!departed);

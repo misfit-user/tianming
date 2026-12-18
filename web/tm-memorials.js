@@ -965,6 +965,15 @@ function _memResolve(ref) {
     editions.set(source,{parts,value});
     return value;
   }
+  // Both docket renderers resolve the English intelligence tag to 密折; the
+  // native producers also use 密奏 and the official Song paper uses 密报 / 情报.
+  // Check structured classifications independently: an ordinary subtype
+  // cannot cancel a sealed type (or vice versa). Never parse a title or body.
+  const sealedOpeningClasses = ['intelligence','情报','密折','密揭','密报','密奏'];
+  function sealedOpeningPaper(paper) {
+    return [paper.type,paper.subtype,paper.category].some(v =>
+      typeof v === 'string' && sealedOpeningClasses.includes(v.trim().toLowerCase()));
+  }
   function namedOpeningMemorial(id,acceptingHold=false) {
     const g = global.GM, a = TM.Referee?.Pending?.playerSeat?.(g);
     if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
@@ -973,7 +982,7 @@ function _memResolve(ref) {
     // A legacy seat may still resolve a ruler when other rows claim player
     // control or a stored mirror describes a different ruler. Do not mint
     // or spend original-paper evidence on either contradictory view.
-    if (mine.isPlayer !== true || g.chars.filter(ch => ch && ch.isPlayer).length !== 1 ||
+    if (mine.isPlayer !== true || g.chars.some(ch => ch !== mine && TM.PoliticalActions.controlled(ch,g)) ||
         info != null && info !== '' && (typeof info !== 'object' || Array.isArray(info) || [
           [info.characterId,mine.id],[info.currentPlayerCharacterId,mine.id],[info.playerCharacterId,mine.id],
           [info.characterName,mine.name],[info.factionId,org.id],[info.factionName,org.name]
@@ -1003,7 +1012,7 @@ function _memResolve(ref) {
         sender.factionName && sender.factionName !== org.name) return null;
     function sameRoute(x) {
       return x.from === sender.name && !x._invalidPresenter && !x._taskReportId && !x._taskLedgerGenerated && !x._remoteFrom &&
-        x.subtype !== '密折' && x.subtype !== '密揭' &&
+        !sealedOpeningPaper(x) &&
         !['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret','screened','_screened'].some(k => x[k]) &&
         x.public !== false && [x.visibility,x.access,x.accessPolicy,x.audience].every(v => v == null || v === 'public') &&
         [x.toId,x.recipientId].every(v => v == null || v === mine.id) &&

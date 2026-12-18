@@ -317,6 +317,42 @@ assert(readState()==='read'&&!offerReopen()&&!offerHold(),'ordinary saved shape 
 const history=()=>D.openingReadHistory(draft.id,shown(ctx.GM.memorials[0]));
 const chain=JSON.stringify({readTurn:1,holdTurn:1,reopenTurn:2});
 assert(JSON.stringify(history())===chain,'history exposes exactly three reciprocally corroborated timestamps, not the paper or participant');
+// An ordinary offer may be outstanding when the court reclassifies the paper
+// or another roster row comes under player control. Exercise each real entry,
+// not a copy of the predicate; both the history and both original rows are protected.
+const routes=[
+ ['author: type intelligence',()=>draft,{type:'intelligence',subtype:'题本'}],
+ ['active: subtype intelligence',()=>ctx.GM.memorials[0],{type:'report',subtype:'Intelligence'}],
+ ['author: 密报',()=>draft,{type:'奏疏',subtype:'密报'}],
+ ['active: 密报',()=>ctx.GM.memorials[0],{type:'密报',subtype:'上疏'}],
+ ['active: 密奏',()=>ctx.GM.memorials[0],{type:'密奏',subtype:'题本'}],
+ ['author: 情报 category',()=>draft,{category:'情报'}],
+ ['another controlled row',liveOther,{controlledBy:'player'}],
+ ['another player-controlled row',liveOther,{playerControlled:true}],
+];
+for (const [label,row,change] of routes) {
+ for (const [kind,save,issue] of [['read',beforeRead,offer],['held',savedRead,offerHold],['reopen',heldWorld,offerReopen]]) {
+   ctx.GM=JSON.parse(save);
+   const issued=issue(), target=row(), prior={...target};
+   assert(issued,label+' / '+kind+' starts with a valid ordinary choice');
+   Object.assign(target,change);
+   const books=JSON.stringify([ctx.GM,ctx.P]);
+   assert(readState()===null && history()===null && !issue(),label+' / '+kind+' hides the ordinary mark, dates and new choice');
+   assert(!D.acknowledgeOpeningRead(issued,kind) && JSON.stringify([ctx.GM,ctx.P])===books,
+     label+' / '+kind+' leaves both rows, private drafts and ordinary decisions unchanged');
+   for (const k of Object.keys(change)) { if (Object.hasOwn(prior,k)) target[k]=prior[k]; else delete target[k]; }
+ }
+}
+// The form is classified by metadata, never by keywords mentioned in its text.
+const positivePaper={title:draft.title,content:draft.content};
+ctx.GM=JSON.parse(beforeRead);
+for(const original of [draft,ctx.GM.memorials[0]]) Object.assign(original,{type:'report',subtype:'上疏',category:'军务',
+ title:'论密报制度',content:'请修订密报递送之法。'});
+const normalOffer=()=>D.offerOpeningRead(draft.id,shown(ctx.GM.memorials[0]),'read');
+assert(D.acknowledgeOpeningRead(normalOffer()) && D.acknowledgeOpeningRead(offerHold(),'held') &&
+ D.acknowledgeOpeningRead(offerReopen(),'reopen') && history()?.reopenTurn===1,
+ 'an ordinary public form discussing sealed reports retains all three genuine actions and timestamps');
+Object.assign(draft,positivePaper);delete draft.type;delete draft.subtype;delete draft.category;
 // Same-round controls matter: otherwise a newly inserted read stamp at a
 // later turn would be too late to hide the missing earlier receipt.
 ctx.GM=JSON.parse(heldWorld);
@@ -526,6 +562,21 @@ async function checkDocketScreen(){
  assert(selected===views&&box.value==='还在写的批语'&&!disposition,'acknowledging neither reruns old selectors nor updates the existing draft');
  const keep=()=>tree(root).find(n=>n.tag==='button.slip.dk-hold-opening');
  assert(keep(),'the same actual paper exposes a distinct leave-pending choice only after reading');
+ // A genuine ordinary held/read witness may already be painted. A game
+ // change drops it without replaying the old selectors or losing the draft.
+ for(const [label,change,reset,event] of [
+   ['docket reclassified',()=>{ctx.GM.memorials[0].subtype='密报';},()=>{delete ctx.GM.memorials[0].subtype;},true],
+   ['second control marker',()=>{liveOther().playerControlled=true;},()=>{delete liveOther().playerControlled;},false]
+ ]){
+   const prior=keep(), n=selected, draftText=box.value;
+   assert(prior && line().includes('回合阅悉'),label+' begins with ordinary history and a visible hold choice');
+   change();const books=JSON.stringify([ctx.GM,ctx.P]);
+   if(event) ctx.bus.emit('game:changed');
+   prior.props.onclick();
+   assert(!keep()&&!caption()&&!line().includes('回合阅悉')&&box.value===draftText&&selected===n&&
+     JSON.stringify([ctx.GM,ctx.P])===books,label+' clears the stale button, badge and dates without changing the original form');
+   reset();await settle(screen.close());await open();
+ }
  const late=keep();const leaving=screen.close();late.props.onclick();
  assert(ctx.GM.memorials[0].status==='pending'&&!keep(),'a closed original paper cannot apply the held choice');
  await settle(leaving);await open();

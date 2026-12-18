@@ -26,10 +26,23 @@ async function setup(){
   assert(!g._edictTracker?.some(x=>x.id===e.id),'promulgation is not yet execution');
   return {...w,id:e.id,original:clone(e)};
 }
-function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,walked=()=>{}}={}){
-  let plan,previous,n=0,system;
+function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,lesson=null,walked=()=>{}}={}){
+  let plan,previous,n=0,system,sourceReceipt;
   w.hook((conv,opt)=>{
     try {
+    if(opt.id==='referee-lesson-check'){
+      assert(lesson,'an unsolicited verifier must not run');
+      assert.equal(conv.tools.length,0);
+      const packet=JSON.parse(conv.messages[0].text);
+      assert.deepEqual(Object.keys(packet),['method','rule','source']);
+      assert.deepEqual(packet.source,{receipt:sourceReceipt,kind:'settleExamPlaces'});
+      assert.match(packet.method,/分开取士名额与开科/);
+      assert.doesNotMatch(JSON.stringify(packet),/350|370|甲国|原案【/);
+      assert(!JSON.stringify(packet).includes(w.id));
+      lesson.checked?.(packet);
+      const result=answer(JSON.stringify({accept:lesson.verdict!=='reject',receipt:lesson.verdict==='other'?'r999':sourceReceipt}));
+      return lesson.verdict==='cut'?{...result,truncated:true,stop:'max_tokens'}:result;
+    }
     if(opt.id==='referee-chronicle'){
       const rows=JSON.parse(conv.messages[0].text).rows;
       assert.deepEqual(rows.map(r=>r.fact),requested?[fact]:[]);
@@ -75,9 +88,19 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
         plan.push(['deferMatter',{matter:second,reason:'原公开材料待核，未办结'},false]);
       }
       plan.push(...facets.map(matter=>['closeMatter',{matter,account:'本期无事，因未见其他新成实账'},false]));
+      if(lesson){
+        const offer={matter:order,rule:'settleExamPlaces',practice:'separate-quota-and-exam'};
+        assert.equal(conv.tools.some(t=>t.name==='offerLesson'),true);
+        plan.push(['offerLesson',offer,lesson.badSource===true]);
+      }
     }else if(previous){
       const result=conv.messages.at(-1).results?.[0];
       assert.equal(result?.name,previous[0]);assert.equal(!!result.isError,previous[2],result.content);
+      if(previous[0]==='settleExamPlaces'&&!previous[2]){
+        sourceReceipt=result.content.match(/^【回执 (r\d+)/)?.[1];
+        assert(sourceReceipt,'a genuine changed receipt supplies the lesson source');
+      }
+      if(previous[0]==='offerLesson'&&!previous[2])assert.match(result.content,/不是已收录/);
       if(previous[0]==='inspectMatter')assert.match(result.content,/原颁行.*350.*370/s);
       if(previous[0]==='readRulePack'&&!previous[2]){
         assert.match(result.content,/不是开科、阅卷或录取/);
@@ -86,6 +109,7 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       }
     }
     previous=plan.shift();
+    if(previous?.[0]==='offerLesson')previous[1].receipt=lesson.badSource?'r999':sourceReceipt;
     return previous?answer('',[{name:previous[0],input:previous[1],id:'original-quota-'+(++n)}]):answer('依原件收工。');
     } catch(error) { w.errors.push(String(error.stack||error));throw error; }
   });

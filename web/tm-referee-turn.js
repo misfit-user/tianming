@@ -184,6 +184,27 @@
     return v.id===q.receipt&&v.actionId===q.actionId&&p.actor===ref.actor&&p.side===ref.faction&&p.turn===ref.turn&&
       R.Civic?.examPlaces?.trialRetained(ref.g,p)===true;
   }
+  function lessonCandidate(g,turn,evidence){
+    if(!evidence||!g._campaignId||!Number.isSafeInteger(turn))return null;
+    const books=g._refereeLessons;
+    if(books!=null&&(!Array.isArray(books)||books.length>=200||books.some(x=>!x||x.campaign!==g._campaignId)))return null;
+    if(books?.some(x=>x.practice===evidence.practice))return null;
+    return {schema:1,campaign:g._campaignId,turn,matter:evidence.matter,receipt:evidence.receipt,
+      rule:evidence.rule,practice:evidence.practice};
+  }
+  function lessonCheck(candidate,evidence){
+    return {system:'你是独立核对员。只对照候选办事办法、官方规矩和本案已核原账的编号与类别。它不得含具体人物、数字或当时隐情。只答 JSON：{"accept":true或false,"receipt":"原编号"}。',
+      tools:[],messages:[{role:'user',text:JSON.stringify({method:evidence.tip,rule:evidence.official,
+        source:{receipt:candidate.receipt,kind:candidate.rule}})}],transport:'native'};
+  }
+  function acceptedLesson(reply,receipt){
+    if(!chronicleComplete(reply)||reply.toolCalls?.length||reply.assistant?.toolCalls?.length)return false;
+    const text=reply.text||reply.assistant?.text;
+    if(typeof text!=='string'||text.length>200)return false;
+    let value;try{value=JSON.parse(text);}catch(_){return false;}
+    return value&&Object.keys(value).length===2&&Object.hasOwn(value,'accept')&&Object.hasOwn(value,'receipt')&&
+      value.accept===true&&value.receipt===receipt;
+  }
   async function run(ctx) {
     const ref = current(ctx);
     if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
@@ -248,6 +269,22 @@
     if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
     if ((ref.offline&&!chronicleComplete(reply))||(!selected&&!canKeepNeutralQuota(ref,again,candidate)))
       throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
+    if(ref.offline){
+      const evidence=R.Intake.lessonEvidence(a.intake,modelScope),candidate=lessonCandidate(ref.g,ref.turn,evidence);
+      if(candidate){
+        let reviewed;
+        try{reviewed=await guardedCall(lessonCheck(candidate,evidence),{id:'referee-lesson-check',maxTokens:160,temperature:0,signal:ref.signal},again);}
+        catch(_){current(ctx);}
+        current(ctx);
+        if(!disclosure.visible()||JSON.stringify(again)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope)))
+          throw message('REFEREE_SOURCE_CHANGED','心得核对期间原案或实账改变，未提交');
+        if(acceptedLesson(reviewed,candidate.receipt)&&JSON.stringify(candidate)===
+           JSON.stringify(lessonCandidate(ref.g,ref.turn,R.Intake.lessonEvidence(a.intake,modelScope)))){
+          ref.g._refereeLessons=(ref.g._refereeLessons||[]).concat([candidate]);
+          tag.lesson=Object.freeze({...candidate});
+        }
+      }
+    }
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
     // prose, a public fact, or authority to commit another case.
     const {title,text}=R.PublicHistory;
@@ -283,6 +320,10 @@
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
+    if(a.lesson&&(!Array.isArray(ref.g._refereeLessons)||
+      ref.g._refereeLessons.filter(x=>x?.practice===a.lesson.practice).length!==1||
+      !ref.g._refereeLessons.some(x=>JSON.stringify(x)===JSON.stringify(a.lesson))))
+      throw message('REFEREE_RESULT_INVALID','待封存心得与原核定出处不符');
     if(!a.examSettlements.every(x=>R.Civic?.examPlaces?.trialRetained(ref.g,x.proof)))
       throw message('REFEREE_RESULT_INVALID','原取士实额或同号制度回执封盘前不符');
     for(const x of a.rows) {

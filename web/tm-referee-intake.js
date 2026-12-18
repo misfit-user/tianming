@@ -44,6 +44,27 @@
     return [...new Set(s.docket.items().map(x=>ruleOf(s,x.id)).filter(Boolean))]
       .map(id=>({id,title:rules[id].title,when:rules[id].when}));
   }
+  // A first harvest accepts controlled procedures only. No model prose,
+  // names, amounts or current case documents are persisted as reusable rules.
+  const practices=Object.freeze({
+    transferPublic:Object.freeze({id:'confirm-both-books',text:'核两库同号实付。请求、授权、在途不能替代实际入账。'}),
+    fillVacancy:Object.freeze({id:'confirm-seat-ledger',text:'以实缺、现任职权和原人选确认实任；看同号官册，不能按头衔推断。'}),
+    settleExamPlaces:Object.freeze({id:'separate-quota-and-exam',text:'分开取士名额与开科、阅卷、录取；照原诏和新额核结果。'})
+  });
+  function lessonEvidence(intake,ctx){
+    const s=scope(intake,ctx),q=s?.lesson;
+    if(!q||s.docket.get(q.matter)?.status!=='closed'||ruleOf(s,q.matter)!==q.rule)return null;
+    const rule=rules[q.rule],practice=practices[q.rule];
+    const proof=s.book.of(q.matter);
+    if(proof.length!==1||proof[0].tool!==q.rule||proof[0].receipt!==q.receipt)return null;
+    if(q.rule==='settleExamPlaces'){
+      if(!examQuotaReceipt(s,q.matter,proof))return null;
+    }else{
+      const original=s.selected.get(q.matter);
+      if(original?.length!==1||!receipt(s,q.matter,original[0],proof))return null;
+    }
+    return {...q,tip:practice.text,official:rule.text};
+  }
   function gapTools(intake){
     const fields=['matter','kind'];
     function respond(a,ctx,report){
@@ -389,6 +410,17 @@
       const r=rules[a.rule];
       return {ok:true,text:r.title+'：'+r.text,matters:[a.matter]};
     }));
+    const trial=scopes.get(intake).trialCtx;
+    if(trial&&R.Turn.current(trial).offline&&ruleCatalogue(intake).length)
+      tools.push(spec('offerLesson','收工时用已结案真实回执提一条心得。practice 只可按相应规则选：'+
+        Object.keys(practices).map(k=>k+'='+practices[k].id).join('；')+'。只提请独立核对，不写世界。',['matter','rule','receipt','practice'],(a,ctx)=>{
+        const s=scope(intake,ctx);
+        if(!s||s.lesson||!s.docket.items().every(x=>x.status==='closed'||x.status==='deferred')||!/^r[1-9]\d{0,9}$/.test(a.receipt)||
+           ruleOf(s,a.matter)!==a.rule||practices[a.rule]?.id!==a.practice)return reject('仅收收工后同案已核实账的一条规定心得');
+        s.lesson={...a};
+        if(!lessonEvidence(intake,ctx)){s.lesson=null;return reject('原案未有匹配实账回执');}
+        return {ok:true,text:'已提请另核；这不是已收录的心得。',matters:[a.matter]};
+      },'control'));
     if(scopes.get(intake).examQuotas.size)tools.push(spec('settleExamPlaces','只落实本件原诏的每科取士名额；另轮先逐字读原诏，参数不收名额、任命或开科。',
       ['matter','source'],(a,ctx)=>{
         const s=active(a,ctx),offer=s?.examQuotas.get(a.matter);
@@ -504,5 +536,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonEvidence,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

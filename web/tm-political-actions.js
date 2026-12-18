@@ -146,15 +146,18 @@
     return ledger().execute(actor,d,scope,handler);
   }
   // A candidate invites its official to decide; it is not a finished paper.
-  function memorialSubmission(ctx,type,p){
+  function memorialSubmission(ctx,type,p,commitReview){
     if(!p.sourcePlanId)return '';
-    var g=G(),rows=A(g._npcPlans).filter(function(v){return v&&v.id===p.sourcePlanId&&v.kind==='political_candidate';});
-    var original=rows.length===1?rows[0]:null,fromMemorial=rows.some(function(v){return v.operation&&v.operation.type==='memorial';});
+    var g=G(),rows=A(g._npcPlans).filter(function(v){return v&&v.id===p.sourcePlanId;});
+    var original=rows.length===1?rows[0]:null,fromMemorial=rows.some(function(v){return v.kind==='political_candidate'&&v.operation&&v.operation.type==='memorial';});
     if(!fromMemorial&&type!=='memorial')return '';
     if(!original||!fromMemorial||type!=='memorial'||original.actorId!==ctx.actorId||original.organizationId!==ctx.organizationId)return 'memorial_candidate_mismatch';
-    if(/^(reject|defer)$/.test(p.decision||''))return ''; // Neither authors nor dispatches a document.
-    if(p.planId||p.phase&&p.phase!=='execute')return 'original_memorial_requires_new_document';
-    var key='political-plan:'+original.id,st=g._npcActionState,row=st?.receipts?.[JSON.stringify([key,'execute'])],receipt=row&&row.result;
+    var review=/^(reject|defer)$/.test(p.decision||'');
+    // Fresh reviews take this check inside the transaction, after the ledger's exact replay check.
+    if(review&&!commitReview)return '';
+    if(p.planId||p.phase&&p.phase!=='execute')return review?'memorial_review_requires_original_candidate':'original_memorial_requires_new_document';
+    var key='political-plan:'+original.id,st=g._npcActionState,slot=JSON.stringify([key,'execute']),row=st?.receipts?.[slot],receipt=row&&row.result;
+    if(review&&(Object.prototype.hasOwnProperty.call(st?.receipts||{},slot)||original.linkedPlanId||original.lastActionId||original.receiptPhase||A(original.messages).length))return 'memorial_candidate_already_dispatched';
     if(row){
       // ActionLedger must still match the exact submitted text and recipient.
       return receipt&&receipt.actionId===key&&receipt.actorId===original.actorId&&receipt.planId&&receipt.planId===original.linkedPlanId&&
@@ -162,10 +165,19 @@
         (!st.politicalSources||!st.politicalSources[key]||st.politicalSources[key].actionId===key)?'':'original_memorial_receipt_mismatch';
     }
     if(original.status!=='active'||!Number.isSafeInteger(original.nextTurn)||original.nextTurn<1||original.nextTurn>g.turn)return 'memorial_candidate_not_due';
-    var body=typeof p.content==='string'?p.content.trim():'';
-    if(!body||body===S(original.intent).trim())return 'authored_memorial_body_required';
+    if(!review){
+      var body=typeof p.content==='string'?p.content.trim():'';
+      if(!body||body===S(original.intent).trim())return 'authored_memorial_body_required';
+    }
     var org=resolve('organization',{id:ctx.organizationId},g),seat=p.actingPositionId||ctx.actingPositionId,grant=p.authorityRef||ctx.authorityRef;
-    if(!org||!principals(org,null,g).some(function(row){return row.actor.id===ctx.actorId&&(!seat||row.assignment.pos&&row.assignment.pos.id===seat)&&(!grant||row.assignment.authorityRef===grant);}))return 'current_memorial_office_required';
+    if(!org||!principals(org,null,g).some(function(row){
+      if(row.actor.id!==ctx.actorId||seat&&(!row.assignment.pos||row.assignment.pos.id!==seat)||grant&&row.assignment.authorityRef!==grant)return false;
+      if(!review||!row.assignment.authorityRef)return true;
+      var native=nativeState(g);
+      return !!native&&A(native.revokedAuthorityCharacters).indexOf(row.actor.id)<0&&A(native.authorities).some(function(a){
+        return a.id===row.assignment.authorityRef&&a.characterId===row.actor.id&&(a.fromTurn==null||a.fromTurn<=g.turn);
+      });
+    }))return 'current_memorial_office_required';
     return '';
   }
   function submit(fac,operation,opts){
@@ -173,6 +185,7 @@
     if(!valid(ctx))return result('blocked','person_decision_binding_required');
     var memorialError=memorialSubmission(ctx,type,p);if(memorialError)return result('blocked',memorialError);
     if(p.sourcePlanId&&/^(reject|defer)$/.test(p.decision||''))return execute(ctx,Object.assign({},p,{behaviorType:'political_review'}),function(ch,target,d){
+      var reviewError=memorialSubmission(ctx,type,d,true);if(reviewError)return result('blocked',reviewError);
       var plan=ledger().ensurePlans(G()).find(function(x){return x.id===d.sourcePlanId;});
       if(!plan||plan.actorId!==ch.id||plan.status==='done'||plan.status==='cancelled')return result('blocked','reviewable_candidate_required');
       plan.status=d.decision==='reject'?'cancelled':'active';plan.nextTurn=G().turn+1;plan.reviewReason=S(d.reason||d.content);plan.lastReviewActionId=d.actionId;

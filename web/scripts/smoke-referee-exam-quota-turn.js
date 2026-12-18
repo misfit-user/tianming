@@ -22,14 +22,17 @@ async function setup(){
   c.applyAITurnChanges=()=>{ordinaryWrites++;throw Error('must not run ordinary composite writes');};
   return {...w,id:e.id,original:clone(e),ordinaryWrites:()=>ordinaryWrites};
 }
-function installJudge(w,{requested=true,invalidChronicle=false,walked=()=>{}}={}){
+function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,walked=()=>{}}={}){
   let plan,previous,n=0;
   w.hook((conv,opt)=>{
     if(opt.id==='referee-chronicle'){
       const rows=JSON.parse(conv.messages[0].text).rows;
       assert.deepEqual(rows.map(r=>r.fact),requested?[fact]:[]);
       walked(rows);
-      return answer(JSON.stringify({style:'annal',order:invalidChronicle?['unrelated']:rows.map(r=>r.id)}));
+      const result=answer(JSON.stringify({style:'annal',order:invalidChronicle?['unrelated']:rows.map(r=>r.id)}));
+      if(format==='cut')return {...result,stop:'max_tokens',truncated:true};
+      if(format==='broken')return answer('这份试录不是回执编号表。');
+      return result;
     }
     if(!plan){
       const ids=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm),m=>m[1]),order=ids.find(x=>x.includes('/order/')),facets=ids.filter(x=>x.includes('/facet/'));
@@ -43,6 +46,10 @@ function installJudge(w,{requested=true,invalidChronicle=false,walked=()=>{}}={}
         ['settleExamPlaces',args,false],['settleExamPlaces',args,true],
         ['closeMatter',{matter:order,account:'已经开科并录取'},true],['closeMatter',{matter:order,account:fact},false]
       ]:[];
+      if(deferSecond){
+        const second=ids.find(x=>x.includes('/signal/'));assert(second);
+        plan.push(['deferMatter',{matter:second,reason:'原公开材料待核，未办结'},false]);
+      }
       plan.push(...facets.map(matter=>['closeMatter',{matter,account:'本期无事，因未见其他新成实账'},false]));
     }else if(previous){
       const result=conv.messages.at(-1).results?.[0];

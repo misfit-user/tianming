@@ -157,17 +157,32 @@
       'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。';
     return { system, tools:[], transport:'native', messages:[{role:'user',text:JSON.stringify(material)}] };
   }
-  function parseOrder(response, rows) {
-    const txt = response && (response.text || response.assistant && response.assistant.text);
-    if (!response || !response.ok || typeof txt !== 'string' || txt.length > 1400 ||
-        response.toolCalls && response.toolCalls.length || response.assistant && response.assistant.toolCalls &&
-        response.assistant.toolCalls.length) return null;
-    let b;
-    try { b = JSON.parse(txt); } catch (_) { return null; }
-    if (!b || Object.keys(b).length !== 2 || !['annal','plain'].includes(b.style) ||
-        !Array.isArray(b.order) || b.order.length !== rows.length || new Set(b.order).size !== rows.length) return null;
-    const byId = new Map(rows.map(r => [r.id,r]));
-    return b.order.every(x => byId.has(x)) ? {style:b.style, ordered:b.order.map(k => byId.get(k))} : null;
+  function orderCandidate(response) {
+    const text=response&&(response.text||response.assistant?.text);
+    if(response?.ok!==true||typeof text!=='string'||text.length>1400||
+       response.toolCalls?.length||response.assistant?.toolCalls?.length)return null;
+    let o;try{o=JSON.parse(text);}catch(_){return null;}
+    return o&&Object.keys(o).length===2&&['annal','plain'].includes(o.style)&&Array.isArray(o.order)?o:null;
+  }
+  function parseOrder(candidate,rows) {
+    if(!candidate||candidate.order.length!==rows.length||new Set(candidate.order).size!==rows.length)return null;
+    const allowed=new Map(rows.map(r=>[r.id,r]));
+    return candidate.order.every(id=>allowed.has(id))?candidate.order.map(id=>allowed.get(id)):null;
+  }
+  function chronicleComplete(reply) {
+    return reply?.ok===true&&!reply.error&&!reply.protocolError&&!reply.truncated&&
+      ['end','end_turn'].includes(reply.stop);
+  }
+  // One independently proved, public decree may keep its original ledger even
+  // if a complete offline rendition only gets the indexing wrong.
+  function canKeepNeutralQuota(ref,summary,candidate) {
+    if(!ref.offline||!ref.ruler||!candidate||candidate.order.length>64||
+       candidate.order.some(id=>typeof id!=='string')||summary.rows.length||
+       summary.visible.length!==1||summary.examSettlements.length!==1||
+       summary.counts.total!==6||summary.counts.closed!==6)return false;
+    const v=summary.visible[0],q=summary.examSettlements[0],p=q.proof;
+    return v.id===q.receipt&&v.actionId===q.actionId&&p.actor===ref.actor&&p.side===ref.faction&&p.turn===ref.turn&&
+      R.Civic?.examPlaces?.trialRetained(ref.g,p)===true;
   }
   async function run(ctx) {
     const ref = current(ctx);
@@ -226,12 +241,13 @@
       throw message('REFEREE_INCOMPLETE','裁判未核完全部必审面与实账，本回合没有提交');
     const summary = R.Intake.trialSummary(a.intake,modelScope);
     const reply = await guardedCall(summaryFor(ref,summary),{id:'referee-chronicle',maxTokens:480,temperature:0,signal:ref.signal},summary);
-    const selected = parseOrder(reply,summary.visible);
-    if (!selected) throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
+    const candidate=orderCandidate(reply),selected=parseOrder(candidate,summary.visible);
     const again = R.Intake.trialSummary(a.intake,modelScope);
     if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
-    // The separate narrator checked the exact authorized receipts. Its private
-    // input and receipt ids are not a source for persistent public history.
+    if ((ref.offline&&!chronicleComplete(reply))||(!selected&&!canKeepNeutralQuota(ref,again,candidate)))
+      throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
+    // Only the fixed neutral entry is saved. Rejected indexing never becomes
+    // prose, a public fact, or authority to commit another case.
     const {title,text}=R.PublicHistory;
     const out = TM.Endturn.ModeContract.normalizeResult({
       shizhengji:text, zhengwen:text, shiluText:text, szjTitle:title,

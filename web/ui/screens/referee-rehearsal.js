@@ -31,7 +31,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   };
   const body=h('div.referee-rehearsal',
     h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
-    h('p','核对原案、回执和史记后才提交本回合；公开史不展示限知细账。不会改走普通推演。'),
+    h('p','核对原案与回执后才提交本回合；公开试录不展示限知细账。不会改走普通推演。'),
     prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
       :h('p',prep.reason||'此时不能启动。'),
     prep.appointment==='ambiguous-authority'?h('button',{type:'button',onclick:reopen},'重新核对本位'):null,
@@ -67,7 +67,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     const text={
       judge:'裁判正在逐案核对。',
       chronicle:'史官正在按原回执编排试录。',
-      settling:'史官编次已核对，等待原结算与双槽存档确认。'
+      settling:'原案与实账已核对，等待原结算与双槽存档确认。'
     };
     if(Object.hasOwn(text,stage))progressNote.textContent=text[stage];
   };

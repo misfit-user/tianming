@@ -924,6 +924,7 @@ function _ltGetStatusText(l, direction) {
     var arrDay = (typeof l._deliveryDay === 'number') ? l._deliveryDay
                 : (typeof l.deliveryTurn === 'number') ? (l.deliveryTurn-1)*dpv : null;
     var arrDate = (typeof getTSText === 'function' && typeof l.deliveryTurn === 'number') ? getTSText(l.deliveryTurn) : '';
+    if (l._refereeRecallResult?.recalled===false&&l._recallResolved===true) return '未追回，原信仍在途';
     if (l._recallSent) return '追回信使已派出';
     if (arrDay !== null && nowDay > arrDay + 15) return '⚠ 信使逾期未归（已超 ' + Math.round(nowDay - arrDay) + ' 天）';
     if (arrDay !== null) {
@@ -1033,14 +1034,19 @@ function _ltStar(letterId) {
   renderLetterPanel();
 }
 
+function _ltRecallChance(letter,turn) {
+  var elapsed=turn-letter.sentTurn,total=letter.deliveryTurn-letter.sentTurn;
+  return total>0?Math.max(0.1,1-(elapsed/total)*0.8):0.5;
+}
+function _ltDrawRecall(letter) { return Math.random()<(letter._recallChance||0.5); }
 /** 追回信使 */
 function _ltRecall(letterId) {
   var l = (GM.letters||[]).find(function(x){ return x.id === letterId; });
   if (!l || l.status !== 'traveling' || _ltPlayerRoute(GM)(l) !== 'out') { toast('此信已无法追回'); return; }
+  var original=window.TM?.Referee?.Rehearsal?.requestOriginalRecall?.(GM,l);
+  if(original===false){toast('原官驿已到期、正在结算或凭据不符，未派追回。');return;}
   // 追回概率基于已过时间——刚发出容易追回，接近送达则难
-  var elapsed = GM.turn - l.sentTurn;
-  var total = l.deliveryTurn - l.sentTurn;
-  var recallChance = total > 0 ? Math.max(0.1, 1 - (elapsed / total) * 0.8) : 0.5;
+  var recallChance = _ltRecallChance(l,GM.turn);
   l._recallSent = true;
   // 追回结果在下回合结算中处理
   l._recallChance = recallChance;
@@ -1644,8 +1650,9 @@ function _settleLettersAndTravel() {
   // 0. 处理追回信使
   (GM.letters||[]).forEach(function(l) {
     if (l._recallSent && l.status === 'traveling' && !l._recallResolved) {
+      if(window.TM?.Referee?.Turn?.settleOriginalRecall?.(GM,l))return;
       l._recallResolved = true;
-      if (Math.random() < (l._recallChance||0.5)) {
+      if (_ltDrawRecall(l)) {
         l.status = 'recalled';
         if (typeof addEB === 'function') addEB('传书', '致' + l.to + '的信使已追回');
         toast('信使已追回——致' + l.to + '的函未送达');

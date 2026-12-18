@@ -26,11 +26,10 @@ function withTransitReview(){
   };
 }
 
-async function delivered(kind,hooks={}){
-  const w=await prepared(),{c,game:g,B,db,id}=w;
+function installNative(w,days){
+  const {c,game:g}=w;
   c.load('tm-sim-time.js');
   c.getCurrentGameDay=()=>c.TM.SimTime.now(g);
-  const days=kind==='early'?2:['long-gap','wrong-marker'].includes(kind)?45:30;
   c._getDaysPerTurn=()=>days;c.P.time.daysPerTurn=days;
   c.TM.Factions??={relationTo:()=>0};
   // Load the production settlement scheduler and actual letter registration
@@ -46,6 +45,11 @@ async function delivered(kind,hooks={}){
   c.StateCouplingSystem??={processCouplings(){},updateSnapshot(){}};
   c.OffendGroupsSystem??={applyDecay(){}};
   c.AutoReboundSystem??={applyRebounds(){},checkReforms(){}};
+}
+async function delivered(kind,hooks={}){
+  const w=await prepared(),{c,game:g,B,db,id}=w;
+  const days=kind==='early'?2:['long-gap','wrong-marker'].includes(kind)?45:30;
+  installNative(w,days);
   let replyCalls=0,routeChecks=0;
   const priorRouteCheck=c._ltCalcInterceptRate;
   c._ltCalcInterceptRate=(...args)=>{routeChecks++;return priorRouteCheck(...args);};
@@ -167,4 +171,4 @@ if(require.main===module)(async()=>{
   console.log('PASS native due-letter step records one actual scoped official delivery without reply/execution; premature or damaged couriers stay unverified and save abort rolls back');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
-module.exports={delivered};
+module.exports={delivered,installNative};

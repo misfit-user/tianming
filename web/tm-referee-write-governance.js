@@ -189,9 +189,10 @@
     var cells=map.regions.filter(function(x){return x.id===ids[0];});
     return cells.length===1&&W.mapAuthority(cells[0],map,f)?ids[0]:null;
   }
-  function dispatch(g,t,arriving){
-    var proof=t&&original(g,t.id,false,arriving);
-    if (!proof||proof.p.kind!=='dispatch'||proof.t!==t||(arriving?t.turn>=g.turn:t.turn!==g.turn)||
+  function dispatch(g,t,stage){
+    var arriving=stage===true,later=arriving||stage==='recall';
+    var proof=t&&original(g,t.id,false,later);
+    if (!proof||proof.p.kind!=='dispatch'||proof.t!==t||(later?t.turn>=g.turn:t.turn!==g.turn)||
         typeof global._ltHerePlace!=='function'||typeof global.getCurrentGameDay!=='function'||
         json(t._remoteTargets)!==json([proof.p.name])||!Array.isArray(t._letterIds)||t._letterIds.length!==1||
         !list(g.letters)||!line(t._letterIds[0],96)||g._edictTracker.some(function(other){
@@ -204,7 +205,9 @@
     if (rows.length!==1||!only(l,['id','from','to','fromLocation','toLocation','content','sentTurn','deliveryTurn',
         'replyTurn','_sentDay','_deliveryDay','_replyDay','_travelDays','reply','status','urgency','letterType',
         '_edictId','_autoFromEdict','_sendMode','_replyExpected','fromId','_senderSovereign','toId','_refereeDispatch',
-        ...(arriving?['_interceptChecked']:[])])||
+        ...(arriving?['_interceptChecked']:[]),
+        ...(later?['_recallSent','_recallChance','_recallResolved','_refereeRecall','_refereeRecallResult']:[])])||
+        later&&recallFields.some(k=>Object.hasOwn(l,k))&&!recallRequest(g,l,arriving)||
         l._refereeDispatch!==undefined&&l._refereeDispatch!==g._campaignId||arriving&&l._interceptChecked!==undefined&&l._interceptChecked!==true||
         l.id!==t._letterIds[0]||l.status!=='traveling'||l.letterType!=='formal_edict'||l._autoFromEdict!==true||
         l._edictId!==t.id||l.content!=='【诏书】'+t.content||l.from!==me.name||l.fromId!==p.actor||
@@ -331,6 +334,44 @@
       t._deliveryChecked===true&&t._crossFactionChecked===true&&t._deliveryStatus==='sending'&&
       json(t._letterIds)===json([l.id])&&Array.isArray(origin)&&origin.length===9&&
       origin[0]===e.id&&origin[1]===l.id&&origin[2]===p.actor&&origin[3]===p.toId;
+  };
+  const recallFields=['_recallSent','_recallChance','_recallResolved','_refereeRecall','_refereeRecallResult'];
+  function recallRequest(g,l,resolved){
+    var q=l._refereeRecall,r=l._refereeRecallResult,day=global.getCurrentGameDay();
+    if(!only(q,['schema','turn','day','timeline','id','actor'])||q.schema!==1||q.id!==l.id||q.actor!==l.fromId||
+       q.timeline!==g._timelineId||!turn(q.turn)||q.turn<=l.sentTurn||q.turn>g.turn||
+       !Number.isSafeInteger(q.day)||q.day<l._sentDay||q.day>=l._deliveryDay||
+       q.day!==TM.SimTime?.dayAtTurn?.(g,q.turn)||l._recallSent!==true||
+       l._recallChance!==global._ltRecallChance?.(l,q.turn))return false;
+    if(!resolved)return r===undefined&&l._recallResolved===undefined&&q.turn===g.turn&&q.day===day;
+    return l._recallResolved===true&&only(r,['turn','day','recalled'])&&r.turn===q.turn&&r.day===q.day&&
+      r.recalled===false&&day>=r.day;
+  }
+  function liveRecall(g,l){
+    var tracks=list(g._edictTracker)&&g._edictTracker.filter(t=>t.id===l._edictId),t=tracks?.[0];
+    var seal=t&&dispatch(g,t,'recall');
+    return tracks?.length===1&&l._refereeDispatch===g._campaignId&&seal?.[1]===l.id&&
+      json(seal)===json(t._dispatchOrigin)?t:null;
+  }
+  R.Civic.edictTransit.requestRecall=function(g,l){
+    var day=global.getCurrentGameDay();
+    if(recallFields.some(k=>Object.hasOwn(l,k))||!Number.isSafeInteger(day)||!liveRecall(g,l))return false;
+    l._refereeRecall={schema:1,turn:g.turn,day:day,timeline:g._timelineId,id:l.id,actor:l.fromId};
+    return true;
+  };
+  R.Civic.edictTransit.settleRecall=function(ref,l){
+    var g=ref.g,t=liveRecall(g,l);
+    if(!t||!recallRequest(g,l,false)||typeof global._ltDrawRecall!=='function')return null;
+    var file=published(g,t.id),recalled=global._ltDrawRecall(l);
+    if(typeof recalled!=='boolean')return null;
+    l._recallResolved=true;
+    l._refereeRecallResult={turn:ref.turn,day:l._refereeRecall.day,recalled:recalled};
+    if(recalled)l.status='recalled';
+    // Recall changes the courier only. The old decree stays outstanding,
+    // and native rendering adds its usual no-execution-report row.
+    var outcomes=t.outcomes.concat([TM.EdictOutcomes.missingReport(t,g.turn,[])]).slice(-24);
+    return {id:t.id,courier:l.id,turn:ref.turn,paper:json(file.e),ink:json(file.q),
+      letter:json(l),tracker:json({...t,outcomes:outcomes})};
   };
   R.Civic.edictTransit.isStillPublic=function(g,l){return !!published(g,l._edictId);};
   R.Civic.edictTransit.arriveTrial=function(ref,l){

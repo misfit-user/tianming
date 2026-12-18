@@ -397,6 +397,15 @@
     return ownsOriginalCourier(g,letter)&&(letter._refereeDispatch!==g._campaignId||
       R.Civic?.edictTransit?.isStillPublic?.(g,letter)!==true);
   }
+  function settleOriginalRecall(g,letter){
+    const owner=originalCourierContext(g,letter);
+    if(!owner)return false;
+    try{
+      const ref=current(owner.ctx),result=R.Civic?.edictTransit?.settleRecall?.(ref,letter);
+      if(result)owner.tag.arrivals.push(result);
+    }catch(_){owner.tag.arrivalFailed=true;}
+    return true;
+  }
   function settleOriginalCourier(g,letter){
     const owner=originalCourierContext(g,letter);
     if(!owner)return false;
@@ -595,7 +604,7 @@
       if(a.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,a.dispatched,true,a.dispatchReport))
         throw message('REFEREE_SOURCE_CHANGED','待封存的本期交驿凭据已变，未提交');
       if(a.arrivalFailed||a.arrivals.some(p=>!R.Civic?.edictTransit?.arrivalRetained?.(ref.g,p)))
-        throw message('REFEREE_SOURCE_CHANGED','待封存的原送达回报已变，未提交');
+        throw message('REFEREE_SOURCE_CHANGED','待封存的原官驿回报已变，未提交');
       if(!removedLessonRetained(ref,a.removedLesson))
         throw message('REFEREE_SOURCE_CHANGED','待封存的心得移除不再与原凭据相符');
       if(a.royalNotice&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.royalNotice))
@@ -641,6 +650,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

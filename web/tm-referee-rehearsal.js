@@ -102,6 +102,14 @@
     return isolated()&&g?.running&&!g.busy&&!g._endTurnBusy&&!g._endTurnCommitPending&&!g._loadHydrationPending&&
       !w.__newui?.game?.perspective?.()?.previewing?R.Pending?.playerSeat(g):null;
   }
+  function requestOriginalRecall(g,letter){
+    if(!isolated()||g!==w.GM||!letter)return null;
+    const api=R.Civic?.edictTransit,seat=R.Pending?.playerSeat(g);
+    const original=letter._refereeDispatch===g._campaignId||seat&&
+      api?.identifiesOriginal?.(g,letter,{actor:seat.a.id,faction:seat.f.id});
+    if(!original)return null; // Ordinary mail keeps its stock condition and chance.
+    return !!(craftSeat(g)?.ruler&&ownsView(g,w.P)&&api?.requestRecall?.(g,letter));
+  }
   function craftReceipt(g,seat){
     const rows=Array.isArray(g._tyrantHistory)?g._tyrantHistory.filter(row=>{
       const r=row?.refereeCraft;
@@ -435,5 +443,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

@@ -118,7 +118,8 @@
     }
     // The caller's source survives model retries; model-generated IDs cannot replace it.
     var plan=d.sourcePlanId&&ledger().ensurePlans(g).find(function(p){return p.id===d.sourcePlanId&&p.kind==='political_candidate';});
-    if(d.sourcePlanId&&(!plan||plan.actorId!==context.actorId||plan.organizationId!==context.organizationId))return null;
+    if(d.sourcePlanId&&(!plan||plan.actorId!==context.actorId||plan.organizationId!==context.organizationId||
+       TM.Referee?.PublicHistory?.isCourierReplyCue?.(plan)))return null;
     var supplied=d.actionId,sourceKey=plan&&d.behaviorType!=='political_review'?'political-plan:'+plan.id:context.sourceId+':'+S(index==null?0:index),st=ledger().state(g);
     // 裁判只领一张已到期的原决定。先不添索引；动作凭证与原队列回填同属 ActionLedger 的一次原子写。
     var review=hearings.get(context);
@@ -272,7 +273,8 @@
     return false;
   }
   function candidateView(actor,fac,g){
-    var rows=ledger().ensurePlans(g).filter(function(p){return p.kind==='political_candidate'&&p.actorId===actor.id&&p.organizationId===fac.id&&p.status==='active'&&(!p.nextTurn||p.nextTurn<=g.turn);});
+    var rows=ledger().ensurePlans(g).filter(function(p){return p.kind==='political_candidate'&&p.actorId===actor.id&&p.organizationId===fac.id&&p.status==='active'&&(!p.nextTurn||p.nextTurn<=g.turn)&&
+      !TM.Referee?.PublicHistory?.isCourierReplyCue?.(p);});
     var start=rows.length?(g.turn*8)%rows.length:0;return rows.slice(start).concat(rows.slice(0,start)).slice(0,8).map(function(p){return {id:p.id,intent:p.intent,operation:p.operation,sourceKind:'proposal'};});
   }
   // 本方所执之人（11-22 破京之后·收尾）：别家的人陷在本方手里（_capturedBy 记的就是本方），执者一方据此可遣使索赎、挟以议和，
@@ -297,7 +299,9 @@
     var own=typeof global.buildNpcBehaviorContext==='function'?global.buildNpcBehaviorContext(actor,{privateActorId:actor.id,omitPublic:true,publicAccountRefs:refs}):{};
     var papers=context.actingPositionId&&fac.id===context.organizationId&&resolve('organization',{id:fac.id},g)===fac&&
       TM.Referee?.Civic?.edictTransit?.receivedCourtPapers?.(g,actor,fac);
+    var replyCues=papers?.length&&TM.Referee.Civic.edictTransit.replyCues?.(g,actor,fac,context.actingPositionId);
     return {actorId:actor.id,organizationId:fac.id,organization:fac.name,actingPositionId:context.actingPositionId,person:own,
+      ...(replyCues?.length?{courierReplyCues:replyCues}:{}),
       ...(papers?.length?{receivedCourtPapers:papers}:{}),
       organizations:A(g.facs).filter(function(f){return f.id===fac.id||publicOrganization(f);}).map(function(f){return {type:'organization',id:f.id,name:f.name};}),
       offices:offices,candidates:candidateView(actor,fac,g),authority:TM.OfficeHolderState.activeAssignments(g,actor,{organizationId:fac.id}).filter(function(a){var principal=a.delegated?TM.OfficeHolderState.identity(g,a.principalCharacterId).char:actor,av=TM.OfficeHolderState.availability(g,principal,a.pos);return av.char===actor&&av.capacity&&a.pos.enabled!==false&&a.pos.status!=='abolished'&&(a.pos.expiresTurn==null||g.turn<a.pos.expiresTurn)&&(!a.holder||a.holder.expiresTurn==null||g.turn<a.holder.expiresTurn);}).map(function(a){return {positionId:a.pos.id,basis:'current_office',delegated:!!a.delegated,appointmentId:a.appointmentId,powers:a.pos.powers||{},scope:a.pos.authorityScope||{},expiresTurn:a.pos.expiresTurn};}),

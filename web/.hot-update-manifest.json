@@ -4716,8 +4716,8 @@
     },
     {
       "path": "tm-endturn-pipeline-steps.js",
-      "sha256": "98016b13c8ef87f7a12dca608b361c6860ed473a240eff30eb2472893bb6f551",
-      "size": 67673
+      "sha256": "12b1968d896357088698a4fe989a09709f90b79e7e9800ab5e27345be10e1f37",
+      "size": 67738
     },
     {
       "path": "tm-endturn-pipeline-types.js",
@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "48cbdff647a82f8cf80c93d3572bbd07389c84e8bdf82d945de3d8f9c2ed63ed",
-      "size": 83395
+      "sha256": "c63f664a0a40fab7bb4bd6677d3b5857ac3fc236b97acca3e4a15d20945a2041",
+      "size": 83465
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -5976,8 +5976,8 @@
     },
     {
       "path": "tm-political-actions.js",
-      "sha256": "4f118d5e23ff1edaaebb12e4bda969e474d80d12cb91af0c070f71a7d9d91423",
-      "size": 52019
+      "sha256": "90dd08e160a0b95c69a3807f036c377af7c154e29e70dad2d3d2bbfd4812ee9b",
+      "size": 52317
     },
     {
       "path": "tm-post-turn-jobs.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "386b874f0719d98ae3df12e39a59755fbae59cc2d7f2742c4663eac70ce00823",
-      "size": 10123
+      "sha256": "79b8fab7d94d6d662243ebb3ae1c026d1302898e99554d329d0050e4f58e1b32",
+      "size": 10605
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "f950abaa27be4654040c89bd349be133f16e3eb68933e327e36b0a4d92b7be05",
-      "size": 40002
+      "sha256": "ccf792c05c41a4452a7f917307f974ed32e9a4b493a1769fbd9cc6a89f9a0b87",
+      "size": 40936
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "3828ff743a85757e0ba934d0827e524e76b97c763a78a8dd65fac15fbbf9e709",
-      "size": 53056
+      "sha256": "8e2717fec41baa7d7325cbefa988b1218e3a5712ef026b73d5bcb5ad7b33863c",
+      "size": 56985
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "7da9b63ab4a941818da7cb0f0dc2d2b8a846ea9b5c6f67c4b1fe34b9b9ef71fb",
+      "sha256": "ab25cc67afee56012487e40e4e2c40438ab9fd5bbdeb87504ac1623d1ff4abda",
       "size": 180102
     },
     {

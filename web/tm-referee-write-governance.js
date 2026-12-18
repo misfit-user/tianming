@@ -465,6 +465,67 @@
       .map(x=>({kind:'原官驿实收',text:x.file.e.text,day:x.fact.checkedDay,
         scope:'这只是亲收的原令；不表示承办、回书、执行或结案。'}));
   };
+  // One private planning cue per newly verified physical delivery. A cue
+  // is not a review, a paper, or consent to use ordinary memorial submission.
+  var replyCuePrefix='candidate:referee-courier-reply:',replyCueIntent='是否就亲收原令呈复，由本人另定。';
+  function replyCueId(letter){return replyCuePrefix+letter.id;}
+  function replyCueStamp(g,x,seat){return [1,g._campaignId,x.letter.id,x.track.id,x.receipt.turn,x.fact.checkedDay,seat.a.id];}
+  function currentReplyCues(g,seat){
+    return verifiedArrivals(g,null,seat).filter(x=>x.track.status==='pending'&&x.track.progressPercent===0&&!x.track.assignee&&
+      x.track.outcomes.filter(r=>r.turn>x.receipt.turn).every(r=>sameNativeReport(r,TM.EdictOutcomes.missingReport(x.track,r.turn,[]))));
+  }
+  function replyActor(g,seat,x){
+    var actor=W.find('char',x.letter.toId).it;
+    if(!actor||actor===seat.a||actor.isPlayer||actor.alive===false||actor.dead||actor._fakeDeath||
+       actor.factionId!==seat.f.id||actor.name!==x.letter.to)return null;
+    var offices=TM.OfficeHolderState?.activeAssignments?.(g,actor,{organizationId:seat.f.id})
+      ?.filter(a=>!a.delegated&&a.pos?.id);
+    return offices?.length===1?{actor:actor,position:offices[0].pos.id}:null;
+  }
+  function cueWitness(g,x,seat,row){
+    var who=replyActor(g,seat,x),id=replyCueId(x.letter);
+    return who&&row?.id===id&&g._npcPlans.filter(p=>p?.id===id).length===1&&
+      row.kind==='political_candidate'&&row.actorId===who.actor.id&&row.actor===who.actor.name&&
+      row.organizationId===seat.f.id&&row.status==='awaiting_courier_decision'&&row.createdTurn===x.receipt.turn+1&&
+      row.nextTurn===row.createdTurn&&row.intent===replyCueIntent&&row.progress===0&&
+      row.operation?.type==='referee_courier_reply'&&row.operation.actingPositionId===who.position&&
+      json(row._refereeCourierReply)===json(replyCueStamp(g,x,seat))?who:null;
+  }
+  R.Civic.edictTransit.openReplyCues=function(ticket){
+    var live=R.Turn.takeCourierReplyCue?.(ticket);
+    if(!live)return [];
+    var ref=live.ref,arrivals=live.arrivals,g=ref.g,seat=R.Pending.playerSeat(g),opened=[];
+    if(!seat?.ruler||!ref.offline||!list(arrivals)||g._npcPlans!==undefined&&!list(g._npcPlans))return opened;
+    for(const x of currentReplyCues(g,seat)){
+      if(x.receipt.turn!==ref.turn||!arrivals.some(w=>w.id===x.track.id&&w.courier===x.letter.id&&R.Civic.edictTransit.arrivalRetained(g,w)))continue;
+      var who=replyActor(g,seat,x),id=replyCueId(x.letter);
+      if(!who||g._npcPlans?.some(p=>p?.id===id))continue;
+      var row=TM.NPC.ActionLedger.recordPlan({id:id,actor:who.actor.name,actorId:who.actor.id,
+        type:'political_candidate',intent:replyCueIntent},{GM:g});
+      if(!row)continue;
+      Object.assign(row,{kind:'political_candidate',organizationId:seat.f.id,status:'awaiting_courier_decision',nextTurn:g.turn,
+        operation:{type:'referee_courier_reply',actingPositionId:who.position},
+        _refereeCourierReply:replyCueStamp(g,x,seat)});
+      opened.push({id:id,proof:json(row)});
+    }
+    return opened;
+  };
+  R.Civic.edictTransit.replyCuesRetained=function(g,opened){
+    var seat=R.Pending.playerSeat(g),facts=seat?.ruler&&currentReplyCues(g,seat);
+    return opened.every(p=>facts&&facts.some(x=>{
+      var row=g._npcPlans.find(r=>r?.id===p.id);
+      return cueWitness(g,x,seat,row)&&json(row)===p.proof;
+    }));
+  };
+  R.Civic.edictTransit.replyCues=function(g,actor,organization,position){
+    if(!R.Civic.edictTransit.receivedCourtPapers(g,actor,organization).length||!list(g._npcPlans))return [];
+    var seat=R.Pending.playerSeat(g),rows=[];
+    for(const x of currentReplyCues(g,seat)){
+      var id=replyCueId(x.letter),who=cueWitness(g,x,seat,g._npcPlans.find(p=>p?.id===id));
+      if(who?.actor===actor&&who.position===position)rows.push({kind:'候拟呈复',day:x.fact.checkedDay,scope:replyCueIntent});
+    }
+    return rows.slice(0,3);
+  };
   R.Civic.edictTransit.waitingTrial=function(ctx){
     var ref=R.Turn.current(ctx),g=ref.g;
     if(!ref.offline)return [];

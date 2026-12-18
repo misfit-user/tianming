@@ -195,7 +195,10 @@
         _assertSettlementOwner(ctx);
       }
     } catch(_npcmE) { _rethrowCriticalFinalizeFailure('npc-memorial', _npcmE, ctx); }
-    if (refereeTrial) return ctx; // Other old producers and asynchronous dispatch remain off.
+    if (refereeTrial) {
+      TM.Referee.Turn.openCourierReplyCues?.(ctx);
+      return ctx; // Other old producers and asynchronous dispatch remain off.
+    }
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcEdict && TM.FactionNpcEdict.generate) {
         await Promise.resolve(TM.FactionNpcEdict.generate());

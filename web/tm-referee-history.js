@@ -139,6 +139,10 @@
   }
   // A file is portable, not a grant to reuse internal memo or local review
   // evidence. Preserve ordinary memory and native in-game business records.
+  function isCourierReplyCue(p){
+    return obj(p)&&(Object.hasOwn(p,'_refereeCourierReply')||p.status==='awaiting_courier_decision'||p.operation?.type==='referee_courier_reply'||
+      typeof p.id==='string'&&p.id.startsWith('candidate:referee-courier-reply:'));
+  }
   function portableWorld(g){
     if(!obj(g))return g;
     const strip=list=>Array.isArray(list)&&list.some(r=>obj(r)&&Object.hasOwn(r,'_refereeCloseout'))
@@ -163,6 +167,10 @@
         replace(key,projected);
       }
     }
+    for(const key of ['_npcPlans','_savedNpcPlans']){
+      const list=g[key];
+      if(Array.isArray(list)&&list.some(isCourierReplyCue))replace(key,list.filter(p=>!isCourierReplyCue(p)));
+    }
     if(Array.isArray(g.letters)&&g.letters.some(l=>obj(l)&&Object.hasOwn(l,'_refereeArrived'))){
       replace('letters',g.letters.map(l=>{
         if(!obj(l)||!Object.hasOwn(l,'_refereeArrived'))return l;
@@ -179,5 +187,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,restrictedActions};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,isCourierReplyCue,restrictedActions};
 })(typeof window!=='undefined'?window:globalThis);

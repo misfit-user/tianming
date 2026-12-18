@@ -1117,6 +1117,7 @@
     });
   }
   function planView(p,ch) {
+    if(TM.Referee?.PublicHistory?.isCourierReplyCue?.(p))return null;
     if(TM.NPC.DailyActivities&&TM.NPC.DailyActivities.isPlan(p))return TM.NPC.DailyActivities.view(p,ch);
     var id=_str(ch.id), knowledge=p.knowledge&&p.knowledge[id];
     if(p.version!==2){

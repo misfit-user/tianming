@@ -34,6 +34,11 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   const actual=world=>Object.fromEntries(Object.entries(world.vars).map(([k,v])=>[k,v.value]));
   const start=actual(g);
   await settle();assert.equal(g.turn,2);assert(!book());assert(!g.triggeredHistoryEvents?.[id]);
+  if(which===0&&!changeAtStage){
+    g.triggeredHistoryEvents[id]={turn:3};
+    assert.equal(B.request().ready,true,'a future trigger cannot block the earlier turn');
+    delete g.triggeredHistoryEvents[id];
+  }
   if(abort){
     const backend=[...w.worldBooks.backings.values()][0];backend.options.holdWrites=true;
     const pending=()=>backend.transactions.find(n=>n.mode==='readwrite'&&!n.finished&&!n.aborted);
@@ -69,6 +74,43 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   const before=(await db.api.load('slot_0')).gameState.GM;
   assert(before.triggeredHistoryEvents[id]?.refereeCouncil&&!before.triggeredHistoryEvents[id].refereeCouncil.decision);
   assert.deepEqual(actual(before),start);
+  if(which===0&&!changeAtStage){
+    const node=g.triggeredHistoryEvents[id],original=node.refereeCouncil;
+    const slots=['slot_0','autosave','pre_endturn'];
+    const prior=await Promise.all(slots.map(k=>db.api.load(k)));
+    const asksBefore=w.asks(),factoriesBefore=w.factories();
+    for(const wobbly of [undefined,null,{},false]){
+      if(wobbly===undefined)delete node.refereeCouncil;
+      else node.refereeCouncil=wobbly;
+      assert.equal(g.triggeredHistoryEvents[id],node,'the actual activation is still on file');
+      assert.equal(book(),null,'the Politics page cannot revive a missing original');
+      const offer=B.request(),res=await B.run(offer.ticket);
+      assert.deepEqual(plain({ready:offer.ready,gate:offer.originalCouncil,ticket:!!offer.ticket,result:res.state}),
+        {ready:false,gate:'unverified',ticket:false,result:'blocked'});
+      assert.equal(g.turn,3);
+    }
+    assert.equal(w.asks(),asksBefore);assert.equal(w.factories(),factoriesBefore);
+    assert.deepEqual(plain(await Promise.all(slots.map(k=>db.api.load(k)))),plain(prior));
+    delete g.triggeredHistoryEvents[id];
+    g.triggeredHistoryEvents.unrelated={turn:3};
+    assert.equal(B.request().ready,true,'the expected date and a different due event do not make this original due');
+    delete g.triggeredHistoryEvents.unrelated;
+    const savedConf=c.P.conf;
+    c.P.conf={...savedConf,gameMode:'yanyi',rigidHistEventsOff:true};
+    c.checkHistoryEvents();
+    assert.equal(g.triggeredHistoryEvents[id],undefined,'the real disabled event producer does not file a trigger');
+    assert.equal(B.request().ready,true);
+    g.triggeredHistoryEvents[id]=node;
+    assert.equal(B.request().ready,true,'explicitly disabled rigid history does not block on an old disabled node');
+    c.P.conf={...c.P.conf,gameMode:'strict_hist'};
+    assert.equal(B.request().originalCouncil,'unverified','strict historical mode still honors an already filed original');
+    c.P.conf=savedConf;
+    c.__newui={game:{perspective:()=>({previewing:true})}};
+    assert.equal(c.refereeSongCouncilGate(g),null,'the proof gate is not shown to a borrowed viewpoint');
+    delete c.__newui;
+    node.refereeCouncil=original;
+    assert.equal(B.request().originalCouncil,'awaiting-choice');
+  }
   assert.equal(c.applyEventBranch(id,which).ok,false);
   const old=book();g.rigidHistoryEvents[0].branches[0].description+='另案';
   assert.equal(book(),null);assert.equal(c.chooseRefereeSongCouncil(old.token,which).ok,false);
@@ -106,13 +148,16 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   read(g);assert.equal(popup+ordinary,0);assert(!pick(open().opts.content,n=>n.tag==='button.iss-choice'));
   assert.equal(B.request().ready,true);
   const slotCheck=B.request().ticket, checkShelf=db.api.isolationShelf;
+  const fired=g.triggeredHistoryEvents[id],sign=fired.refereeCouncil;
   db.api.isolationShelf=async(...args)=>{
     const valid=await checkShelf(...args);
-    g.rigidHistoryEvents[0].audience='other';
+    if(which===0)delete fired.refereeCouncil;
+    else g.rigidHistoryEvents[0].audience='other';
     return valid;
   };
-  assert.equal((await B.run(slotCheck)).state,'blocked','an original changed during native storage readiness revokes the turn offer');
+  assert.equal((await B.run(slotCheck)).state,'blocked','an original lost or changed during native storage readiness revokes the turn offer');
   db.api.isolationShelf=checkShelf;
+  fired.refereeCouncil=sign;
   delete g.rigidHistoryEvents[0].audience;
   assert.equal(w.asks(),asked);assert.equal(w.factories(),factories);
   assert.equal(g.turn,3);assert.equal((await db.api.load('slot_0')).gameState.GM.triggeredHistoryEvents[id].refereeCouncil.decision,undefined);
@@ -265,7 +310,9 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   read(c.GM);assert(book()?.receipt&&!book().token);
   assert(!pick(open().opts.content,n=>n.tag==='button.iss-choice'));assert.equal(w.asks(),asks);assert.equal(w.online(),0);
   assert.equal(c.chooseRefereeSongCouncil(old.token,which).ok,false);
-  c.GM.turn=3;delete c.GM.triggeredHistoryEvents[id];c.checkHistoryEvents();
+  c.GM.turn=3;
+  assert.equal(c.refereeSongCouncilGate(c.GM),null,'a loaded read-only world has no live isolation grant');
+  delete c.GM.triggeredHistoryEvents[id];c.checkHistoryEvents();
   assert.equal(popup,1,'without a live trial, original history still uses the old presenter');
 }
 (async()=>{
@@ -274,5 +321,5 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   await opening(1,true);
   await opening(0,false,"settling");
   await opening(2,false,"judge");
-  console.log('PASS Shaosong court choice: durable restricted receipt through rounds 3–5 and native slot reload, no generic archival leak or re-selection, ordinary activity still archives.');
+  console.log('PASS Shaosong court choice: an actual due trigger without the private original cannot issue a turn ticket; protected receipt, ordinary archive, and native reload survive rounds 3–5.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

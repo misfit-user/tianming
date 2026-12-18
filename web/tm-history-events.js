@@ -397,24 +397,36 @@ function _tmSongCouncilLive(){
   if(Object.hasOwn(w,'decision')){
     var r=_tmSongCouncilDecision(g,s,m,w);
     if(!r||!_tmSongCouncilReceipt(g,s,w,r))return null;
-  }else if(g.turn!==m.turn||Object.hasOwn(w,'receipt')||_tmSongCouncilEntries(g).length)return null;
+  }else if(_tmSongCouncilDisabled()||g.turn!==m.turn||Object.hasOwn(w,'receipt')||_tmSongCouncilEntries(g).length)return null;
   return {s,m,w,g,p,active};
 }
 function _tmSongCouncilVisible(x){
   return x&&x.public!==false&&['private','secret','hidden','_hidden','isHidden','_secret','screened'].every(k=>!x[k])&&
     (x.audience===undefined||x.audience==='public')&&(x.visibility===undefined||x.visibility==='public');
 }
+function _tmSongCouncilDisabled(){
+  var mode=P?.conf?.gameMode;
+  // The original Song event uses the normal historical policy: light and
+  // strict mode ignore the "turn off rigid history" option; yanyi does not.
+  return window.TM?.HistoricalAgency?.isPlayerDriven?.()===true||
+    !!(P?.conf?.rigidHistEventsOff&&mode!=='light_hist'&&mode!=='strict_hist');
+}
 // This only reports what the original owner must do. It does not open a
 // ticket, choose a branch, restore permission, or surface other people's affairs.
 function refereeSongCouncilGate(g){
-  var tm=window.TM,m=g?.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil;
-  if(g!==GM||g?.sid!==_tmSongCouncilScenario||!w||tm?.Referee?.Rehearsal?.ownsView(g,P)!==true||
-     window.__newui?.game?.perspective?.()?.previewing)return null;
+  var tm=window.TM;
+  if(g!==GM||g?.sid!==_tmSongCouncilScenario||tm?.Referee?.Rehearsal?.ownsView(g,P)!==true||
+     tm.NativeWorld?.enabled(g)||window.__newui?.game?.perspective?.()?.previewing||_tmSongCouncilDisabled())return null;
   var seat=tm.Referee.Pending.playerSeat(g);
   if(!seat?.ruler||seat.a.id!==_tmSongCouncilActor)return null;
-  var s=_tmSongCouncilSource(g);
+  var triggered=g.triggeredHistoryEvents;
+  var m=triggered&&Object.hasOwn(triggered,_tmSongCouncilId)?triggered[_tmSongCouncilId]:null;
+  // The original engine trigger, not the nested private ballot/receipt, is
+  // what makes this official choice due. A missing ballot is not a pass.
+  if(m?.turn!==3||g.turn<m.turn)return null;
+  var s=_tmSongCouncilSource(g),w=m.refereeCouncil;
   if(!s||!_tmSongCouncilVisible(s.event)||!_tmSongCouncilVisible(m)||!_tmSongCouncilVisible(w)||
-     Object.hasOwn(w,'receiptSchema')&&w.receiptSchema!==1||m.turn!==3||m.turn>g.turn||m.resolved||w.campaign!==g._campaignId||w.timeline!==g._timelineId||
+     Object.hasOwn(w,'receiptSchema')&&w.receiptSchema!==1||m.resolved||w.campaign!==g._campaignId||w.timeline!==g._timelineId||
      w.actor!==seat.a.id||w.side!==seat.f.id||w.proof!==s.proof)return 'unverified';
   if(Object.hasOwn(w,'decision')){
     var r=_tmSongCouncilDecision(g,s,m,w);

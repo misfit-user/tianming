@@ -5470,6 +5470,7 @@
         "_tmSongCouncilActor",
         "_tmSongCouncilBranches",
         "_tmSongCouncilDecision",
+        "_tmSongCouncilDisabled",
         "_tmSongCouncilEntries",
         "_tmSongCouncilEntry",
         "_tmSongCouncilEvidence",

@@ -213,7 +213,16 @@
     const g=eligiblePublicAnnals(idx,turn);
     try{return g?R.Turn.publicReviewFacts(g,turn):null;}catch(_){return null;}
   }
-  async function run(ticket,{onCommitted,onRestored,onProgress,onCaseProgress}={}){
+  function packetChars(value){
+    // Count Unicode characters in the actual local exchange shape, not
+    // estimated model tokens, money, or the provider's usage fields.
+    try{
+      let n=0;const wire=JSON.stringify(value);
+      if(typeof wire==='string')for(const unit of wire)n++;
+      return n;
+    }catch(_){return 0;}
+  }
+  async function run(ticket,{onCommitted,onRestored,onProgress,onCaseProgress,onUsage}={}){
     const check=turnLeases.get(ticket);turnLeases.delete(ticket);
     const s=check?.session;
     if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
@@ -224,6 +233,13 @@
     // commit advances that turn, so the in-transaction view lease stays separate.
     const currentStart=()=>busy===job&&!controller.signal.aborted&&same(s)&&s.g.turn===turn;
     let stopNotice=false,restoredView=false,progressStage=-1,lastCaseProgress='';
+    const usage={calls:0,judge:0,chronicle:0,verify:0,other:0,sent:0,received:0};
+    const metered=typeof onUsage==='function';
+    let usageView=true;
+    const publishUsage=()=>{
+      if(!currentStart()||w.__newui?.game?.perspective?.()?.previewing){usageView=false;return;}
+      if(usageView)try{onUsage(Object.freeze({...usage}));}catch(_){/* UI telemetry cannot interrupt the turn */}
+    };
     try{
       if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!currentStart())
         return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
@@ -237,7 +253,19 @@
         model:(conv,opt)=>{
           if(!same(s)||controller.signal.aborted||s.g.turn!==turn)
             throw Object.assign(Error('本回合预演许可失效'),{code:'AI_ABORTED'});
-          return waitReply(()=>reply(conv,opt),controller.signal);
+          return waitReply(async()=>{
+            if(!metered)return reply(conv,opt);
+            const kind=opt?.id==='referee-turn'?'judge':opt?.id==='referee-chronicle'?'chronicle':
+              opt?.id==='referee-lesson-check'?'verify':'other';
+            usage.calls++;usage[kind]++;
+            usage.sent+=packetChars({system:conv.system,messages:conv.messages,tools:conv.tools});
+            let response;
+            try{response=reply(conv,opt);}
+            finally{publishUsage();}
+            const real=await response,received=packetChars(real);
+            if(received){usage.received+=received;publishUsage();}
+            return real;
+          },controller.signal);
         },
         valid:()=>same(s),
         progress:stage=>{

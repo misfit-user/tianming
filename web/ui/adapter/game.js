@@ -702,7 +702,7 @@ const refereeTrial = {
     return w.chooseRefereeSongCouncil?.(token,index) || { ok:false, code:'无原议' };
   },
   request() { return perspective().previewing ? {visible:this.isWorld(),ready:false,reason:'借观时不能启动裁判。'} : rehearse()?.request() || {visible:false}; },
-  async advance(ticket, { onCommitted, onRestored, onProgress, onCaseProgress } = {}) {
+  async advance(ticket, { onCommitted, onRestored, onProgress, onCaseProgress, onUsage } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};
     return await rehearse()?.run(ticket, {
       onCommitted: (turn, locate, review) => {
@@ -720,6 +720,9 @@ const refereeTrial = {
       onCaseProgress: counts => {
         if (!perspective().previewing && typeof onCaseProgress === 'function') onCaseProgress(counts);
       },
+      onUsage: typeof onUsage==='function' ? counts=>{
+        if (!perspective().previewing) onUsage(counts);
+      } : undefined,
       onRestored: kind => {
         if (!perspective().previewing && typeof onRestored === 'function') onRestored(kind);
       }

@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "44ccc75c560c16fe722802b075f4c72ff1a9e22dc7f29c0d81e1f8fc3b7babd1",
-      "size": 17683
+      "sha256": "807a540215a0365349b29a9c67de7dda8e4d2cadaf7bf033a7579d5e7d27b15e",
+      "size": 19045
     },
     {
       "path": "tm-referee-turn.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "bea4784c4ab55cf3436f59a62614eb16cd673b7dcad5c94b723c4722b6f5cdc6",
+      "sha256": "38befdc80fcb6bdad3ab1585aaa38201a596a8b8a250d681cf947a6ce156a5e7",
       "size": 180101
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "ab94c6928b2379d2649edd0b4c3c718f5c2e126022ad09f482910003adace364",
-      "size": 37938
+      "sha256": "2a8c5913685d4b037340e843972f2738f9c4d21720b3e527850c206dcda017ec",
+      "size": 38079
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-rehearsal.js",
-      "sha256": "19f0d11621de2ee5842655a84bad4c5aa162d7a5c763a109b22440e6440015cd",
-      "size": 9333
+      "sha256": "98b4ee7fcb47e2af5220770b02837704a2ab4616c9bc64b3b4a27d045adfafba",
+      "size": 10194
     },
     {
       "path": "ui/screens/renwu.css",

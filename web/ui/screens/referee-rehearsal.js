@@ -49,7 +49,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',dialog,report,progressNote,caseNote,waitingNote,findRecord,readReview,renderLink,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',usageText='',dialog,report,progressNote,caseNote,usageNote,waitingNote,findRecord,readReview,renderLink,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
   const onCommitted=(_turn,locate,review)=>{
@@ -83,6 +83,15 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
        total<1||checked+deferred+failed>total)return;
     caseNote.textContent='公开案单 '+(checked+deferred+failed)+' / '+total+' 件已核办（办结 '+checked+'，留案 '+deferred+'，未成 '+failed+'）。尚未入档。';
   };
+  const onUsage=counts=>{
+    if(invalidated||stopAsked||!usageNote||!dialog||dialog.closing||!counts)return;
+    const {calls,judge,chronicle,verify,other,sent,received}=counts;
+    if(![calls,judge,chronicle,verify,other,sent,received].every(n=>Number.isSafeInteger(n)&&n>=0)||
+       calls<1||judge+chronicle+verify+other!==calls)return;
+    usageText='离线答复 '+calls+' 次（裁判 '+judge+'，史官 '+chronicle+'，独立核验 '+verify+
+      (other?'，其他 '+other:'')+'）。请求 '+sent+' 字符，返回 '+received+' 字符，含结构，不是联网用量。';
+    usageNote.textContent=usageText;
+  };
   const screen=()=>{
     const stop=h('button',{type:'button',onclick:()=>{
       if(!invalidated&&progressNote&&!dialog?.closing&&!stopAsked&&port.cancel(prep.ticket)){
@@ -92,9 +101,10 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     }},'请求停止');
     progressNote=h('p',{role:'status'},'等待原回合开办。');
     caseNote=h('p.referee-case-progress',{role:'status'});
-    const progress=h('div',progressNote,caseNote,stop);
+    usageNote=h('p.referee-local-usage');
+    const progress=h('div',progressNote,caseNote,usageNote,stop);
     dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:progress,closable:false,onClosing:reason=>{
-      replaceChildren(progressNote);progressNote=null;replaceChildren(caseNote);caseNote=null;replaceChildren(progress);
+      replaceChildren(progressNote);progressNote=null;replaceChildren(caseNote);caseNote=null;replaceChildren(usageNote);usageNote=null;replaceChildren(progress);
       if(reason!=='done'){invalidated=true;stopListening();}
     }});
     return dialog;
@@ -106,7 +116,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     actions:prep.ready?[{label:'确认预演本回合',onclick:async({close})=>{
       if(confirmed||invalidated||confirm.closing)return;
       confirmed=true;close('ok');screen();
-      const r=await port.advance(prep.ticket,{onCommitted,onRestored,onProgress,onCaseProgress}).catch(()=>({state:'blocked'}));
+      const r=await port.advance(prep.ticket,{onCommitted,onRestored,onProgress,onCaseProgress,onUsage}).catch(()=>({state:'blocked'}));
       dialog.close('done');
       if(invalidated||r.sameView!==true){stopListening();return;}
       const text={
@@ -119,7 +129,8 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       if(text){
         const note=h('p',text);
         if(r.state==='unconfirmed'&&!settledOnDisk&&!restoredText)waitingNote=note;
-        const response=h('div',note);
+        const usage=usageText?h('p.referee-local-usage',usageText):null;
+        const response=h('div',note,usage);
         let read;
         renderLink=()=>{
           if(invalidated||!settledOnDisk||!report||report.closing)return;
@@ -139,10 +150,10 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
               openPublicRecord(at);
             }},'查看本回合公开试录');
           }
-          replaceChildren(response,note,details,read&&Number.isSafeInteger(i)&&i>=0?read:null);
+          replaceChildren(response,note,usage,details,read&&Number.isSafeInteger(i)&&i>=0?read:null);
         };
         report=juan({title:'预演回报',content:response,onClosing:()=>{
-          waitingNote=null;findRecord=null;readReview=null;renderLink=null;
+          usageText='';waitingNote=null;findRecord=null;readReview=null;renderLink=null;
           replaceChildren(note);replaceChildren(response);
           stopListening();
         }});
@@ -151,7 +162,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       refresh();
     }}]:[]});
   const changed=()=>{
-    invalidated=true;
+    invalidated=true;usageText='';
     if(!confirmed)confirm.close('changed');
     dialog?.close('changed');
     report?.close('changed');

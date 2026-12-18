@@ -37,7 +37,7 @@ function button(n,label){
   return n?.children?.map(x=>button(x,label)).find(Boolean);
 }
 function text(n){return !n||typeof n!=='object'?String(n||''):n.textContent+' '+n.children.map(text).join(' ');}
-(async()=>{
+if(require.main===module)(async()=>{
   let tested=false;
   await delivered('ok',{async committed({c,B,game:g,id}){
     const orig=g.letters[0],other=g.chars.find(x=>x.id==='a'),idx=g.shijiHistory.findIndex(x=>x.turn===2);
@@ -96,3 +96,5 @@ function text(n){return !n||typeof n!=='object'?String(n||''):n.textContent+' '+
   assert(tested);
   console.log('PASS exact original outgoing letter opened from the live annals; no fallback after duplicate, stale, private or borrowed proof; no inbox read marks');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+module.exports={stationery,text};

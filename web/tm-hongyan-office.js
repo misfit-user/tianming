@@ -132,7 +132,8 @@ function _ltPlayerRoute(g) {
     if (!l || (l._sid && g.sid && l._sid !== g.sid)) return '';
     // The new original return is invisible while traveling; a receipt must
     // pass its own authoritative landing before it enters ordinary mail.
-    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return '';
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l))
+      return window.TM.Referee.Rehearsal?.readCourierReturn(g,l)===true?'in':'';
     var from = key(l.from || l.sender || l.author), to = key(l.to || l.recipient || l.receiver), toId = key(l.toId || l.recipientId);
     if (mine(key(l.fromId || l.senderId), from)) return 'out';
     if (/^(blocked|intercepted|intercepted_forging|recalled)$/.test(l.status)) return '';
@@ -898,7 +899,7 @@ function _ltRenderLetterCard(l, target, direction) {
     }
     acts += '<button class="hy-filter-btn" onclick="_ltVerify(\'' + l.id + '\')" title="\u518D\u9063\u4FE1\u4F7F\u6838\u5B9E">\u9063\u4F7F\u6838\u5B9E</button>';
   }
-  if (!isOutgoing && l.status === 'returned' && l._npcInitiated) {
+  if (!isOutgoing && l.status === 'returned' && l._npcInitiated && !window.TM?.Referee?.PublicHistory?.isCourierReply(l)) {
     if (!l._playerReplied && _ltCanReplyToOriginal(l)) {
       acts += '<button class="hy-filter-btn active" onclick="_ltReplyToNpc(\'' + l.id + '\')" title="\u56DE\u590D\u6B64\u51FD">\u56DE\u3000\u4E66</button>';
     }
@@ -1243,6 +1244,7 @@ var _ltDocumentPaper = (() => {
 })();
 
 function _ltCanReplyToOriginal(letter) {
+  if (window.TM?.Referee?.PublicHistory?.isCourierReply(letter)) return false;
   if (_ltDocumentPaper.check(letter)?.ready === false) return false;
   return typeof TM === 'undefined' || TM.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(letter) !== false;
 }
@@ -1300,7 +1302,7 @@ function _ltExcerptToEdict(letterId) {
   if (!text) { toast('请先在来函中划选要摘录的文字'); return; }
   var l = (GM.letters||[]).find(function(x){ return x.id === letterId; });
   var route = _ltPlayerRoute(GM);
-  if (!l || route.readable(l) !== 'in') return;
+  if (!l || route.readable(l) !== 'in' || window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return;
   _ltAddSuggestion(l, text, route, false);
   toast('已摘入诏书建议库');
   // 如果诏令tab可见则刷新
@@ -1688,7 +1690,10 @@ function _settleLettersAndTravel() {
 
   // 1. 推进玩家信件（日制判定·跨剧本一致）
   (GM.letters||[]).forEach(function(l) {
-    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return;
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) {
+      if(l.status==='traveling'&&nowDay>=l._deliveryDay) window.TM.Referee.Turn?.settleCourierReply(GM,l);
+      return;
+    }
     if (l.status === 'blocked') return; // 被中书阻挠
     if (l.status === 'recalled') return;
     if (l.status === 'traveling' && nowDay >= _ltArrivalDay(l)) {

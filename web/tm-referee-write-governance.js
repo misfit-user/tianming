@@ -498,15 +498,23 @@
        !Number.isSafeInteger(d.sentDay)||!turn(d.travelDays)||
        d.sentDay!==TM.SimTime?.dayAtTurn?.(g,d.turn))return null;
     var hits=g.letters.filter(l=>l.id===id||l._refereeCourierReturn?.source===x.letter.id),l=hits[0];
-    if(hits.length!==1||l.id!==id||l.status!=='traveling'||l._npcInitiated!==true||l._replyExpected!==false||
+    var delivered=row.status==='courier_reply_returned';
+    if(hits.length!==1||l.id!==id||l.status!==(delivered?'returned':'traveling')||l._npcInitiated!==true||l._replyExpected!==false||
        l.fromId!==who.actor.id||l.from!==who.actor.name||l.toId!==seat.a.id||l.to!==seat.a.name||
        l.content!==receiptDraft||l.reply!==''||l.letterType!=='report'||l.urgency!=='normal'||
        l._suggestion!==''||l._taskId!==''||l._taskReportId!==''||l._sendMode!=='multi_courier'||
        !turn(d.expectedTurn)||d.expectedTurn<=d.turn||l.deliveryTurn!==d.expectedTurn||
        l.fromLocation!==d.from||l.toLocation!==d.to||l.sentTurn!==d.turn||
        l._sentDay!==d.sentDay||l._travelDays!==d.travelDays||l._deliveryDay!==d.sentDay+d.travelDays||
-       json(l._refereeCourierReturn)!==json({source:x.letter.id,campaign:g._campaignId,case:x.track.id}))
+       json(l._refereeCourierReturn)!==json({source:x.letter.id,campaign:g._campaignId,case:x.track.id})||
+       ['private','hidden','_hidden','isHidden','secret','_secret','screened'].some(k=>l[k])||
+       l.public===false||l.visibility!==undefined&&l.visibility!=='public'||l.audience!==undefined&&l.audience!=='public')
       return null;
+    var arrived=l._refereeCourierReturned;
+    if(delivered?(!only(arrived,['turn','day','timeline'])||!turn(arrived.turn)||arrived.turn<d.turn||arrived.turn>=g.turn||
+      !Number.isSafeInteger(arrived.day)||arrived.day<l._deliveryDay||arrived.day!==TM.SimTime?.dayAtTurn?.(g,arrived.turn)||
+      !line(arrived.timeline,120)||(arrived.timeline!==g._timelineId&&arrived.timeline!==g._parentTimelineId)||
+      json(row._refereeCourierReturned)!==json(arrived)):Object.hasOwn(row,'_refereeCourierReturned')||Object.hasOwn(l,'_refereeCourierReturned'))return null;
     return l;
   }
   function dispatchReply(g,x,seat,row,who){
@@ -528,18 +536,54 @@
     g.letters.push(letter);
     return letter;
   }
+  function sentReplyActor(seat,x,row){
+    var former=W.find('char',x.letter.toId).it,position=row.operation?.actingPositionId;
+    return former&&former!==seat.a&&former.name===x.letter.to&&line(position,120)?{actor:former,position:position}:null;
+  }
   function cueWitness(g,x,seat,row){
-    var who=replyActor(g,seat,x),id=replyCueId(x.letter);
+    var sent=['courier_reply_sent','courier_reply_returned'].includes(row?.status);
+    var who=sent?sentReplyActor(seat,x,row):replyActor(g,seat,x),id=replyCueId(x.letter);
     return who&&row?.id===id&&g._npcPlans.filter(p=>p?.id===id).length===1&&
       row.kind==='political_candidate'&&row.actorId===who.actor.id&&row.actor===who.actor.name&&
       row.organizationId===seat.f.id&&row.createdTurn===x.receipt.turn+1&&
       (row.status==='awaiting_courier_decision'&&!Object.hasOwn(row,'_refereeCourierDraft')||
        row.status==='courier_reply_drafted'&&sealedDraft(g,row,who,seat)&&!Object.hasOwn(row,'_refereeCourierReturn')||
-       row.status==='courier_reply_sent'&&sealedDraft(g,row,who,seat)&&returnWitness(g,x,seat,row,who))&&
+       sent&&sealedDraft(g,row,who,seat)&&returnWitness(g,x,seat,row,who))&&
       row.nextTurn===row.createdTurn&&row.intent===replyCueIntent&&row.progress===0&&
       row.operation?.type==='referee_courier_reply'&&row.operation.actingPositionId===who.position&&
       json(row._refereeCourierReply)===json(replyCueStamp(g,x,seat))?who:null;
   }
+  function trackedReply(g,seat,x){
+    if(!list(g._npcPlans))return null;
+    var row=g._npcPlans.find(p=>p.id===replyCueId(x.letter)),who=cueWitness(g,x,seat,row);
+    if(!who||!['courier_reply_sent','courier_reply_returned'].includes(row.status))return null;
+    var l=returnWitness(g,x,seat,row,who);
+    return l?{l:l,row:row,who:who}:null;
+  }
+  R.Civic.edictTransit.landReply=function(ticket,l){
+    var live=R.Turn.takeCourierReplyLanding?.(ticket),ref=live?.ref,g=ref?.g;
+    if(!ref?.offline||live.letter!==l||l.status!=='traveling'||!Number.isSafeInteger(l._deliveryDay))return null;
+    var seat=R.Pending.playerSeat(g),day=global.getCurrentGameDay?.();
+    if(!seat?.ruler||!Number.isSafeInteger(day)||day<l._deliveryDay||
+       day!==TM.SimTime?.dayAtTurn?.(g,ref.turn))return null;
+    for(const x of currentReplyCues(g,seat)){
+      var original=trackedReply(g,seat,x);
+      if(original?.l!==l)continue;
+      var from=province(g,l.fromLocation,seat.f),to=province(g,l.toLocation,seat.f);
+      if(!from||!to||from===to||province(g,seat.a.location,seat.f)!==to||
+         !(global._ltRouteKm?.(l.fromLocation,l.toLocation)>0)||
+         global.calcLetterDays?.(l.fromLocation,l.toLocation,'normal')!==l._travelDays)return null;
+      var proof={turn:ref.turn,day:day,timeline:g._timelineId};
+      l.status='returned';l._refereeCourierReturned=proof;
+      original.row.status='courier_reply_returned';original.row._refereeCourierReturned={...proof};
+      return {id:original.row.id,proof:json(original.row),letter:json(l)};
+    }
+    return null;
+  };
+  R.Civic.edictTransit.readReply=function(g,seat,l){
+    if(g!==global.GM||l?.status!=='returned'||!seat?.ruler||l.toId!==seat.a.id)return false;
+    return verifiedArrivals(g,null,seat).some(x=>trackedReply(g,seat,x)?.l===l);
+  };
   R.Civic.edictTransit.openReplyCues=function(ticket){
     var live=R.Turn.takeCourierReplyCue?.(ticket);
     if(!live)return [];
@@ -588,7 +632,8 @@
     var seat=R.Pending.playerSeat(g),rows=[];
     for(const x of currentReplyCues(g,seat)){
       var id=replyCueId(x.letter),row=g._npcPlans.find(p=>p?.id===id),who=cueWitness(g,x,seat,row);
-      if(who?.actor===actor&&who.position===position)rows.push(row.status==='courier_reply_sent'?
+      if(who?.actor===actor&&who.position===position)rows.push(row.status==='courier_reply_returned'?
+        {kind:'原呈复已寄',day:row._refereeCourierReturn.sentDay,scope:'此是本人寄出原稿，不表示原诏履行。'}:row.status==='courier_reply_sent'?
         {kind:'原呈复已寄',day:row._refereeCourierReturn.sentDay,scope:'回函仍在途，不能视为已送达。'}:row._refereeCourierDraft?
         {kind:'未寄呈复原稿',day:row._refereeCourierDraft.day,text:receiptDraft,scope:'原稿未寄，不代表上官收到。'}:
         {kind:'候拟呈复',day:x.fact.checkedDay,scope:replyCueIntent});
@@ -598,13 +643,19 @@
   R.Civic.edictTransit.waitingTrial=function(ctx){
     var ref=R.Turn.current(ctx),g=ref.g;
     if(!ref.offline)return [];
-    return verifiedArrivals(g,null,R.Pending.playerSeat(g)).filter(x=>{
+    var seat=R.Pending.playerSeat(g);
+    return verifiedArrivals(g,null,seat).filter(x=>{
       var t=x.track;
       return t.status==='pending'&&t.feedback===x.receipt.feedback&&t.progressPercent===0&&!t.assignee&&
         t.outcomes.filter(r=>r.turn>x.receipt.turn).every(r=>sameNativeReport(r,TM.EdictOutcomes.missingReport(t,r.turn,[])));
-    }).map(x=>({key:'courierAwait:'+x.track.id,
-      text:'原公开乡学诏已于日序 '+x.fact.checkedDay+' 核到送达，尚无收函人回书或承办回报。本件只留待原报。\n原颁行：'+x.file.e.text,
-      proof:json([x.file.e,x.file.q,x.letter,x.track,x.receipt])}));
+    }).map(x=>{
+      var back=trackedReply(g,seat,x),received=back?.l.status==='returned'?back.l._refereeCourierReturned:null;
+      return {key:'courierAwait:'+x.track.id,returned:!!received,
+        text:'原公开乡学诏已于日序 '+x.fact.checkedDay+' 核到送达'+(received?
+          '。日序 '+received.day+' 核到原收讫回书；只确认收讫，仍无承办或结果。本件只留待原报。':
+          '，尚无收函人回书或承办回报。本件只留待原报。')+'\n原颁行：'+x.file.e.text,
+        proof:json([x.file.e,x.file.q,x.letter,x.track,x.receipt,received])};
+    });
   };
 
   R.Civic.edictTransit.trialView=function(g,id){

@@ -6,7 +6,7 @@ const {scripted}=require('./verify-referee-turn-official');
 const {tick}=require('./lib-storage-read-deadlines');
 const marker='谨禀：原令确已收到。';
 
-async function sent(kind){
+async function sent(kind,arrivalCase){
   const w=await prepared(),{c,game:g,B,R,db}=w;
   installNative(w,30);c.load('tm-npc-daily-activities.js');c.load('tm-npc-local-ai.js');
   const officer=g.chars.find(x=>x.id==='l');
@@ -14,9 +14,9 @@ async function sent(kind){
   g.facs[0].officeTree[0].positions.push(role);
   const output=x=>x.letters.filter(R.PublicHistory.isCourierReply);
   const cue=x=>x._npcPlans.find(R.PublicHistory.isCourierReplyCue);
-  const advance=()=>{
+  const advance=(observe)=>{
     const pair=scripted(c,{});
-    w.hook((conv,opt)=>{assert(!JSON.stringify(conv).includes(marker));return pair.judge(conv,opt);});
+    w.hook((conv,opt)=>{assert(!JSON.stringify(conv).includes(marker));observe?.(conv,opt);return pair.judge(conv,opt);});
     return B.run(B.request().ticket);
   };
   for(let k=0;k<3;k++)assert.equal((await advance()).state,'committed',w.errors.join('\n'));
@@ -64,9 +64,13 @@ async function sent(kind){
     assert(reply.content.startsWith(marker));assert.equal(c._ltPlayerRoute(g).readable(reply),'');
     assert.equal(output(R.PublicHistory.portableWorld(g)).length,0);assert.equal(output(g).length,1);
     const ordinary=g.letters.find(l=>l.content==='寻常来函。');assert(ordinary);
-    assert.equal((await advance()).state,'committed',w.errors.join('\n'));
-    assert.equal((await advance()).state,'committed',w.errors.join('\n'));
-    assert(c.getCurrentGameDay()>=reply._deliveryDay);
+    let laps=0;
+    while(c.getCurrentGameDay()<reply._deliveryDay){
+      assert(laps++<3,'fixture route should reach its due boundary in no more than three periods');
+      assert.equal((await advance()).state,'committed',w.errors.join('\n'));
+      assert.equal(g.letters.find(l=>l.id===reply.id).status,'traveling');
+    }
+    assert(laps>0);
     assert.equal(output(g).length,1);
     assert.equal(g.letters.find(l=>l.id===reply.id).status,'traveling');
     assert.equal(g.letters.find(l=>l.id===ordinary.id).status,'returned');
@@ -75,8 +79,11 @@ async function sent(kind){
     assert.equal(g.letters.find(l=>l.id===reply.id).status,'traveling');
   }
   assert.equal(w.online(),0);
+  if(arrivalCase)await arrivalCase(w,advance);
 }
-(async()=>{
+if(require.main===module)(async()=>{
   for(const kind of ['ok','office','route','changed','private','abort'])await sent(kind);
   console.log('PASS a prior native private draft sends one real NPC courier with a measured route and dual-slot proof; awaiting arrival and never ordinary fallback');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+module.exports={sent};

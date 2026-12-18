@@ -235,7 +235,7 @@
   function courierSignals(trial,add){
     if(!trial)return;
     for(const evidence of R.Civic?.edictTransit?.waitingTrial?.(trial)||[])
-      add({kind:'courierAwait',from:'原驿',keys:[evidence.key],important:true,title:'官驿已送达，待原回书',evidence});
+      add({kind:'courierAwait',from:'原驿',keys:[evidence.key],important:true,title:evidence.returned?'已收原回书，仍待承办回报':'官驿已送达，待原回书',evidence});
   }
   function freshEvidence(s){
     const sources=new Map();
@@ -561,7 +561,9 @@
           s.dispatchReads.set(x.id,ctx.round);
           notes.push(dispatch.text+' 另轮可用 reportEdictInTransit 留原在途回报；不报送达、承办或办成。');
         }
-        if(x.kind==='courierAwait')notes.push('此件只留案待真实回书，不能代签收、执行、办结或追加回执。');
+        if(x.kind==='courierAwait')notes.push(evidence?.some(e=>e.returned)?
+          '原回书只报收讫；仍待真实承办回报，不能改实账、办结或追加回执。':
+          '此件只留案待真实回书，不能代签收、执行、办结或追加回执。');
         const face=facetProof(s,x);
         if(!face)notes.push('此面有登记决定须先办理并结实账。');
         else if(face.length)notes.push('本面以实账为准：'+face.join('、'));

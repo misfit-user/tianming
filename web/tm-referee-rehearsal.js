@@ -254,6 +254,13 @@
        row.visibility!==undefined&&row.visibility!=='public'||row.audience!==undefined&&row.audience!=='public')return null;
     return g;
   }
+  function readCourierReturn(g,l){
+    const turn=l?._refereeCourierReturned?.turn;
+    if(g!==w.GM||l?.status!=='returned'||!Number.isSafeInteger(turn))return false;
+    const record=publicRecord(g,turn),idx=record?g.shijiHistory.indexOf(record):-1;
+    try{return eligiblePublicAnnals(idx,turn)===g&&R.Civic?.edictTransit?.readReply(g,R.Pending.playerSeat(g),l)===true;}
+    catch(_){return false;}
+  }
   function readPublicAnnals(idx,turn){
     const g=eligiblePublicAnnals(idx,turn);
     try{return g?R.Turn.publicMemoFact(g,turn):null;}catch(_){return null;}
@@ -480,5 +487,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

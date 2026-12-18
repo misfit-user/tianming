@@ -263,7 +263,8 @@ function view({ l, out }) {
   const suspects = g._letterSuspects || [];
   const replied = out && replyIn(l);
   const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
-  const canReply = paper?.ready !== false && received && !l._playerReplied && !l._localActivity &&
+  const receiptOnly = !out && w.TM?.Referee?.PublicHistory?.isCourierReply(l) === true;
+  const canReply = !receiptOnly && paper?.ready !== false && received && !l._playerReplied && !l._localActivity &&
     w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false;
   const st = fn('_ltGetStatusText');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
@@ -277,7 +278,7 @@ function view({ l, out }) {
     multi: l._multiRecipients || 0, date: dateOf(l.sentTurn), day: typeof l._sentDay === 'number' ? l._sentDay : (l.sentTurn || 0) * 1000,
     content: inFlight ? '' : String(l.content || ''), inFlight,
     excerpt: inFlight ? '信使在途，尚未送抵' : snippet(replied ? l.reply : l.content), eta: etaOf(l), hot: out ? 0 : { extreme: 2, urgent: 1 }[l.urgency] || 0,   // 急不急只看来函；去函的缓急是自己选的，回书不因此要紧
-    at: (out ? dayOf(l._replyDay, l.replyTurn) : dayOf(l._deliveryDay, l.deliveryTurn)) ?? dayOf(l._sentDay, l.sentTurn) ?? 0, replyNew: out && replyNew(l),
+    at: (receiptOnly ? l._refereeCourierReturned.day : out ? dayOf(l._replyDay, l.replyTurn) : dayOf(l._deliveryDay, l.deliveryTurn)) ?? dayOf(l._sentDay, l.sentTurn) ?? 0, replyNew: out && replyNew(l),
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
     status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
@@ -289,7 +290,7 @@ function view({ l, out }) {
       suspect: replied && !suspects.includes(l.id),
       verify: replied,
       reply: canReply,
-      excerpt: received
+      excerpt: received && !receiptOnly
     },
     awaiting: canReply && l._replyExpected !== false
   };

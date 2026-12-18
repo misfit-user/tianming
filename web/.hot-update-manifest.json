@@ -5106,8 +5106,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "e58fb0d0dc232b4747b92842542c527b9a0debb5075c6553d52dd0d704edf858",
-      "size": 157884
+      "sha256": "7b8c1c80466823fa7e2060da697becbf2c36588b9a70048e06cfc54df7dbb6ec",
+      "size": 158267
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -6046,13 +6046,13 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "7a560154dbfa9484d2e83d19c0792dafcd4c250941f4cfaf9a53a604c34b94e0",
-      "size": 10944
+      "sha256": "27e8e560850f51377484c2fdf4f12a85688a9040594a60c7ad4ac90faeca6f1c",
+      "size": 11013
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "01da122b7973f31799be3614f56ca203be86d976eb7d82cba9056d4a2cc4a323",
-      "size": 47657
+      "sha256": "eaf663139686c2c91bf4de0857b9bdedd81dbe5e11ade08500556f20c1e04351",
+      "size": 47862
     },
     {
       "path": "tm-referee-journal.js",
@@ -6076,13 +6076,13 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "588bf5724df6a8f3c606819f44d43c934b7b6687965a20f7943a63541bb98a39",
-      "size": 26381
+      "sha256": "882782e59574cb5a34d6c1fc2a3d49a90227a8b55052d217d48a5953d6e4825d",
+      "size": 26804
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "ccf792c05c41a4452a7f917307f974ed32e9a4b493a1769fbd9cc6a89f9a0b87",
-      "size": 40936
+      "sha256": "f38d7a4166220f4e513bbacba0359bca8e2a48b647c9ecef9f50d1ff67cce16b",
+      "size": 41910
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "499c1b2c428f4b4e58eb33bedd89a588a8ef268b0bec5025a3396bee5722c608",
-      "size": 61939
+      "sha256": "b4f640efa6b4a0eb69cd81cd3146b5c26297b257e19eb6e84ad2ede54d14e584",
+      "size": 65459
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "070724a6cd687d0ca3440cc0cf20bbf60989690d2926895205ae3f74ec639947",
+      "sha256": "3105b75a38473504cf188ea78f998ea511dd9e9a343c067bff07968a0d9618e4",
       "size": 180102
     },
     {
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "be42737f80fb3dc0c8de308217adf9ba83aa14f579e13781fcf9413c56790857",
-      "size": 29974
+      "sha256": "7db65297d57c4452da5a90c922784c300eca526978f678a7634ab931d4ce828d",
+      "size": 30140
     },
     {
       "path": "ui/adapter/mizhao.js",

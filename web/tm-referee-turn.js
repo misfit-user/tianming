@@ -598,7 +598,25 @@
     global.toast?.('本回合正在存档，请等存档完成或回退后再改史实设置。');
     return false;
   }
-  const replyCueTickets=new WeakMap();
+  const replyCueTickets=new WeakMap(),replyLandingTickets=new WeakMap();
+  function settleCourierReply(g,l){
+    const ctx=courierRounds.get(g),a=ctx&&attested(ctx);
+    if(!a||!controls.get(ctx)?.offline)return;
+    const ticket={};
+    replyLandingTickets.set(ticket,{ctx,l});
+    try{
+      const proof=R.Civic?.edictTransit?.landReply?.(ticket,l);
+      if(proof)(a.replyLandings??=[]).push(proof);
+    }catch(_){a.replyLandingFailed=true;}
+    finally{replyLandingTickets.delete(ticket);}
+  }
+  function takeCourierReplyLanding(ticket){
+    const grant=replyLandingTickets.get(ticket);
+    if(!grant)return null;
+    replyLandingTickets.delete(ticket);
+    const ref=current(grant.ctx);
+    return ref.offline?{ref,letter:grant.l}:null;
+  }
   function openCourierReplyCues(ctx){
     const ref=current(ctx,true),a=attested(ctx);
     if(!ref.offline||!a||ref.g.turn!==ref.turn+1||a.replyCues)return;
@@ -623,6 +641,8 @@
         throw message('REFEREE_SOURCE_CHANGED','待封存的本期交驿凭据已变，未提交');
       if(a.arrivalFailed||a.arrivals.some(p=>!R.Civic?.edictTransit?.arrivalRetained?.(ref.g,p)))
         throw message('REFEREE_SOURCE_CHANGED','待封存的原官驿回报已变，未提交');
+      if(a.replyLandingFailed||a.replyLandings?.length&&!R.Civic?.edictTransit?.replyCuesRetained(ref.g,a.replyLandings))
+        throw message('REFEREE_SOURCE_CHANGED','待封存的呈复实到原据已变，未提交');
       if(a.replyCues?.length&&!R.Civic?.edictTransit?.replyCuesRetained(ref.g,a.replyCues))
         throw message('REFEREE_SOURCE_CHANGED','待封存候拟呈复失去原实到凭据，未提交');
       if(!removedLessonRetained(ref,a.removedLesson))
@@ -670,6 +690,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

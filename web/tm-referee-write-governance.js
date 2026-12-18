@@ -142,7 +142,7 @@
     }
     return origin;
   }
-  function original(g,id,confirmed){
+  function original(g,id,confirmed,arriving){
     if (!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)) return null;
     var rows=g.edicts.filter(function(e){return e.id===id;}),e=rows[0];
     if (rows.length!==1||!only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
@@ -158,10 +158,11 @@
     var fields=['id','content','category','turn','status','assignee','feedback','progressPercent',
       'lastSubmittedTurn','_crossFactionChecked','_deliveryChecked','_deliveryStatus'];
     if (confirmed) fields=fields.concat(['efficacy','outcomes']);
+    if (arriving) fields=fields.concat(['outcomes']);
     if (p.kind==='dispatch') fields=fields.concat(['_remoteTargets','_letterIds','_dispatchOrigin']);
     if (matches.length!==1||!only(t,fields)||t.id!==id||t.content!==e.text||t.category!=='诏书'||
         t.turn!==e.turn||t.assignee!==''||
-        (confirmed?!completedPolicy(t,p):t.status!=='pending'||t.feedback!==''||t.progressPercent!==0)||
+        (confirmed?!completedPolicy(t,p):arriving?!priorFlight(t,g.turn):t.status!=='pending'||t.feedback!==''||t.progressPercent!==0)||
         t.lastSubmittedTurn!==e.turn||t._crossFactionChecked!==true||t._deliveryChecked!==true||
         t._deliveryStatus!==(p.kind==='dispatch'?'sending':'local')) return null;
     return {p:p,t:t,proof:[e,q,t]};
@@ -174,9 +175,9 @@
     var cells=map.regions.filter(function(x){return x.id===ids[0];});
     return cells.length===1&&W.mapAuthority(cells[0],map,f)?ids[0]:null;
   }
-  function dispatch(g,t){
-    var proof=t&&original(g,t.id);
-    if (!proof||proof.p.kind!=='dispatch'||proof.t!==t||t.turn!==g.turn||
+  function dispatch(g,t,arriving){
+    var proof=t&&original(g,t.id,false,arriving);
+    if (!proof||proof.p.kind!=='dispatch'||proof.t!==t||(arriving?t.turn>=g.turn:t.turn!==g.turn)||
         typeof global._ltHerePlace!=='function'||typeof global.getCurrentGameDay!=='function'||
         json(t._remoteTargets)!==json([proof.p.name])||!Array.isArray(t._letterIds)||t._letterIds.length!==1||
         !list(g.letters)||!line(t._letterIds[0],96)||g._edictTracker.some(function(other){
@@ -188,7 +189,9 @@
     var me=W.find('char',p.actor).it,f=W.localLedgerOwner(),who=W.find('char',p.toId).it;
     if (rows.length!==1||!only(l,['id','from','to','fromLocation','toLocation','content','sentTurn','deliveryTurn',
         'replyTurn','_sentDay','_deliveryDay','_replyDay','_travelDays','reply','status','urgency','letterType',
-        '_edictId','_autoFromEdict','_sendMode','_replyExpected','fromId','_senderSovereign','toId'])||
+        '_edictId','_autoFromEdict','_sendMode','_replyExpected','fromId','_senderSovereign','toId','_refereeDispatch',
+        ...(arriving?['_interceptChecked']:[])])||
+        l._refereeDispatch!==undefined&&l._refereeDispatch!==g._campaignId||arriving&&l._interceptChecked!==undefined&&l._interceptChecked!==true||
         l.id!==t._letterIds[0]||l.status!=='traveling'||l.letterType!=='formal_edict'||l._autoFromEdict!==true||
         l._edictId!==t.id||l.content!=='【诏书】'+t.content||l.from!==me.name||l.fromId!==p.actor||
         l.to!==p.name||l.toId!==p.toId||l._senderSovereign!==true||l.sentTurn!==t.turn||l.urgency!=='urgent'||
@@ -196,7 +199,7 @@
         l._replyExpected!==true||l.reply!==''||[who.faction,who.factionName].some(function(x){return x&&x!==f.name&&x!==f.id;})) return null;
     var from=province(g,l.fromLocation,f),to=province(g,l.toLocation,f),now=global.getCurrentGameDay();
     if (!from||!to||from===to||province(g,me.location,f)!==from||!Number.isFinite(now)||!turn(l._travelDays)||
-        !Number.isSafeInteger(l._sentDay)||l._sentDay<0||now<l._sentDay||now>=l._deliveryDay||
+        !Number.isSafeInteger(l._sentDay)||l._sentDay<0||now<l._sentDay||(arriving?now<l._deliveryDay:now>=l._deliveryDay)||
         l._deliveryDay!==l._sentDay+l._travelDays||l._replyDay!==l._deliveryDay+l._travelDays+3||
         !turn(l.deliveryTurn)||l.deliveryTurn<=t.turn||l.replyTurn!==2*l.deliveryTurn-t.turn) return null;
     return [t.id,l.id,p.actor,p.toId,from,to,l._sentDay,l._deliveryDay,l.deliveryTurn];
@@ -260,6 +263,7 @@
     var l=global._endTurn_makeEdictCourier(t,candidate.to,candidate.capital,'urgent','formal_edict');
     if(!Array.isArray(g.letters))g.letters=[];
     if(!l||g.letters.some(x=>x.id===l.id))throw Error('交驿原件编号不唯一');
+    l._refereeDispatch=g._campaignId;
     g.letters.push(l);
     Object.assign(t,{_crossFactionChecked:true,_deliveryChecked:true,_deliveryStatus:'sending',
       _remoteTargets:[candidate.p.name],_letterIds:[l.id]});
@@ -287,6 +291,42 @@
     var {outcomes,...record}=t;
     return g.turn===proof.turn+1&&json(record)===proof.tracker&&
       json(outcomes)===json([TM.EdictOutcomes.missingReport(record,proof.turn,[])]);
+  };
+
+  // A subsequent original courier step may see the prior verified in-transit
+  // report or just the engine's own missing-report rows. Neither is delivery.
+  function priorFlight(t,nowTurn){
+    if(t.progressPercent!==0||!list(t.outcomes)||!t.outcomes.length||t.outcomes.length>nowTurn-t.turn)return false;
+    var transit=TM.EdictOutcomes.transitReport(t,t.turn),reported=t.status===transit.status&&t.feedback===transit.feedback;
+    if(!reported&&(t.status!=='pending'||t.feedback!==''))return false;
+    return t.outcomes.every((r,i)=>r.turn===t.turn+i&&json(r)===
+      json(!i&&reported?transit:TM.EdictOutcomes.missingReport(t,r.turn,[])));
+  }
+  R.Civic.edictTransit.arriveTrial=function(ref,l){
+    var g=ref.g,id=l._edictId,matches=list(g._edictTracker)&&g._edictTracker.filter(t=>t.id===id),t=matches?.[0];
+    var actual=t&&dispatch(g,t,true);
+    if(!actual||matches.length!==1||l.id!==actual[1]||l._refereeDispatch!==g._campaignId||
+       json(actual)!==json(t._dispatchOrigin)||typeof global._ltRouteKm!=='function'||typeof global.calcLetterDays!=='function'||
+       !(global._ltRouteKm(l.fromLocation,l.toLocation)>0)||
+       global.calcLetterDays(l.fromLocation,l.toLocation,l.urgency)!==l._travelDays||
+       TM.SimTime?.dayAtTurn?.(g,l.sentTurn)!==l._sentDay)return null;
+    var day=global.getCurrentGameDay();
+    if(!Number.isSafeInteger(day)||day<l._deliveryDay)return null;
+    var papers=g.edicts.find(r=>r.id===id),ink=g.qijuHistory.find(r=>r._edictRef===id);
+    l.status='delivered';
+    TM.EdictOutcomes.recordCourierArrival(g,t,day);
+    return {id:id,courier:l.id,turn:ref.turn,paper:json(papers),ink:json(ink),letter:json(l),tracker:json(t)};
+  };
+  R.Civic.edictTransit.arrivalRetained=function(g,p){
+    function exact(rows,key,id,body){
+      var hits=list(rows)?rows.filter(x=>x[key]===id):[];
+      return hits.length===1&&json(hits[0])===body;
+    }
+    return g.turn===p.turn+1&&exact(g.edicts,'id',p.id,p.paper)&&exact(g.qijuHistory,'_edictRef',p.id,p.ink)&&
+      exact(g._edictTracker,'id',p.id,p.tracker)&&exact(g.letters,'id',p.courier,p.letter)&&
+      g.letters.filter(x=>x._edictId===p.id).length===1&&
+      !g._edictTracker.some(x=>x.id!==p.id&&[x._letterIds,x._noticeLetterIds].some(ids=>
+        ids!=null&&(!Array.isArray(ids)||ids.includes(p.courier))));
   };
 
   R.Civic.edictTransit.trialView=function(g,id){

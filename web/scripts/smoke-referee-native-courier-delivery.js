@@ -1,0 +1,122 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {prepared}=require('./smoke-referee-native-dispatch');
+const {scripted}=require('./verify-referee-turn-official');
+const {tick}=require('./lib-storage-read-deadlines');
+const copy=x=>JSON.parse(JSON.stringify(x));
+
+function withTransitReview(){
+  let queue=null,count=0;
+  const response=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls},stop:toolCalls.length?'tool_use':'end_turn'});
+  return (conv,opt)=>{
+    if(opt.id==='referee-chronicle')return response('{"order":[],"style":"annal"}');
+    if(!queue){
+      const cases=[...conv.messages[0].text.matchAll(/^- (p\/\S+?)「([^\n]+?)」〔/gm)].map(m=>m[1]);
+      const matter=cases.find(m=>m.includes('/order/'));
+      assert(matter);
+      queue=[['inspectMatter',{matter}],['reportEdictInTransit',{matter}],...cases.filter(m=>m.includes('/facet/')).map(m=>
+        ['closeMatter',{matter:m,account:'本期无事，因本面未见原账'}])];
+    }
+    const prior=conv.messages.at(-1);
+    if(prior.role==='tool')assert(!prior.results[0].isError,prior.results[0].content);
+    if(!queue.length)return response('仅记原在途，仍留待办。');
+    const [name,input]=queue.shift();
+    return response('',[{name,input,id:'prior-transit-'+(++count)}]);
+  };
+}
+
+async function delivered(kind){
+  const w=await prepared(),{c,game:g,B,db,id}=w;
+  c.load('tm-sim-time.js');
+  c.getCurrentGameDay=()=>c.TM.SimTime.now(g);
+  const days=kind==='early'?2:kind==='long-gap'?45:30;
+  c._getDaysPerTurn=()=>days;c.P.time.daysPerTurn=days;
+  c.TM.Factions??={relationTo:()=>0};
+  // Load the production settlement scheduler and actual letter registration
+  // in a tiny world that has no unrelated scenario assets or AI transports.
+  const infra=fs.readFileSync(path.join(__dirname,'../tm-ai-infra.js'),'utf8');
+  const start=infra.indexOf('var SettlementPipeline = '),end=infra.indexOf('var GameEventBus = ',start);
+  assert(start>=0&&end>start);
+  vm.runInContext(infra.slice(start,end),c,{filename:'tm-ai-infra.js (settlement scheduler)'});
+  c.load('tm-hongyan-office.js');c.load('tm-endturn-systems.js');
+  assert(c.SettlementPipeline.list().some(s=>s.id==='letters'&&s.enabled));
+  // Minimal world: unrelated economy/chronology globals are intentionally inert.
+  c.processBiannian??=()=>{};c.updateProvinceEconomy??=()=>{};
+  c.StateCouplingSystem??={processCouplings(){},updateSnapshot(){}};
+  c.OffendGroupsSystem??={applyDecay(){}};
+  c.AutoReboundSystem??={applyRebounds(){},checkReforms(){}};
+  let replyCalls=0;
+  const nativeReply=c._generateLetterReply;
+  c._generateLetterReply=(l)=>{replyCalls++;return nativeReply(l);};
+  const run=(report=false)=>{
+    const pair=scripted(c,{});
+    w.hook(report?withTransitReview():(conv,opt)=>pair.judge(conv,opt));
+    return B.run(B.request().ticket);
+  };
+  assert.equal((await run(kind==='reported')).state,'committed',w.errors.join('\n'));
+  assert.equal(g.turn,2);assert.equal(c.getCurrentGameDay(),days);
+  assert.equal(g.letters.length,1);assert.equal(g.letters[0].status,'traveling');
+  const departed=copy(g.letters[0]),past=copy(g._edictTracker[0].outcomes[0]);
+  const shouldArrive=kind!=='early'&&kind!=='changed'&&kind!=='recalled'&&kind!=='alias';
+  if(kind==='changed')g.letters[0]._deliveryDay++;
+  if(kind==='ordinary-alongside')g.letters.push({...departed,id:'ordinary-out',_refereeDispatch:undefined,_edictId:undefined,
+    content:'一般公务书札。'});
+  if(kind==='recalled')g.letters[0].status='recalled';
+  if(kind==='alias')g._edictTracker.push({id:'unrelated',_letterIds:[departed.id]});
+  const disk=[...w.worldBooks.backings.values()][0];
+  if(kind==='abort')disk.options.holdWrites=true;
+  const work=run();
+  if(kind==='abort'){
+    const next=async()=>{
+      const end=Date.now()+4000;
+      while(Date.now()<end){
+        const tx=disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+        if(tx)return tx;
+        await tick();
+      }
+      throw Error(w.errors.join('\n')||'native write not reached');
+    };
+    (await next()).complete();const canonical=await next();
+    assert.equal(g.letters[0].status,'delivered');
+    disk.options.holdWrites=false;canonical.abort();
+  }
+  const result=await work;
+  assert.equal(result.state,kind==='abort'?'rolled-back':'committed',w.errors.join('\n'));
+  if(kind==='abort'){
+    assert.deepEqual(copy(g.letters[0]),departed);
+    for(const key of ['slot_0','autosave'])assert.deepEqual(copy((await db.api.load(key)).gameState.GM.letters[0]),departed);
+  }else if(shouldArrive){
+    for(const key of ['slot_0','autosave']){
+      const saved=(await db.api.load(key)).gameState.GM,t=saved._edictTracker.find(x=>x.id===id),l=saved.letters[0];
+      assert.equal(l.status,'delivered');assert.equal(l._deliveryDay,departed._deliveryDay);assert.equal(l.reply,'');
+      assert.equal(t.status,'pending');assert.equal(t.progressPercent,0);assert.equal(t.assignee,'');
+      assert.deepEqual(copy(t.outcomes[0]),past);
+      assert.equal(t.outcomes[1].source,'official-courier-arrival');assert.equal(t.outcomes[1].turn,2);
+      assert.match(t.outcomes[1].feedback,/已送达。未取得承办回报/);
+      assert(t.outcomes[1].feedback.includes('日序 '+days));
+      assert.deepEqual(copy(t.outcomes[1].effects),[]);
+      assert(!JSON.stringify(saved._aiMemory).includes(id));
+    }
+    assert.equal((await run()).state,'committed',w.errors.join('\n'));
+    assert.equal(g.letters.length,kind==='ordinary-alongside'?2:1);assert.equal(g.letters[0].status,'delivered');assert.equal(g.letters[0].reply,'');
+    assert.equal(g._edictTracker[0].outcomes.filter(r=>r.source==='official-courier-arrival').length,1);
+  }else{
+    assert.equal(g.letters[0].status,kind==='recalled'?'recalled':'traveling');
+    assert(g._edictTracker[0].outcomes.every(r=>r.source!=='official-courier-arrival'));
+  }
+  if(kind==='early'){
+    while(c.getCurrentGameDay()<departed._deliveryDay){
+      assert.equal((await run()).state,'committed',w.errors.join('\n'));
+      assert.equal(g.letters[0].status,'traveling');
+    }
+    assert.equal((await run()).state,'committed',w.errors.join('\n'));
+    assert.equal(g.letters[0].status,'delivered');
+  }
+  assert.equal(replyCalls,kind==='ordinary-alongside'?1:0,'only the ordinary unrelated letter gets its old reply');
+  assert.equal(w.online(),0);
+}
+(async()=>{
+  for(const kind of ['ok','reported','long-gap','early','changed','alias','recalled','ordinary-alongside','abort'])await delivered(kind);
+  console.log('PASS native due-letter step records one actual scoped official delivery without reply/execution; premature or damaged couriers stay unverified and save abort rolls back');
+})().catch(e=>{console.error(e);process.exitCode=1;});

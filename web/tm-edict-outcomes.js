@@ -125,11 +125,21 @@
   }
   var TRANSIT_NOTE='信使尚在途中，执行结果须待送达后核实。';
   // 单条在途只进本件的原回报册；不做 receive 的补缺、效力裁判或其他诏令结算。
+  function transitReport(t,turn) {
+    return {turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending_delivery',
+      reportedStatus:'pending_delivery',assignee:'',feedback:TRANSIT_NOTE,progressPercent:0,nextStep:'',
+      note:TRANSIT_NOTE,clauses:[],effects:[],coverage:'reported'};
+  }
   function recordTransit(G,t) {
-    t.status='pending_delivery';t.progressPercent=0;t.feedback=TRANSIT_NOTE;
-    record(G,t,{turn:G.turn,edictId:t.id,content:t.content,category:t.category,status:t.status,
-      reportedStatus:t.status,assignee:'',feedback:TRANSIT_NOTE,progressPercent:0,nextStep:'',
-      note:TRANSIT_NOTE,clauses:[],effects:[],coverage:'reported'});
+    var row=transitReport(t,G.turn);
+    t.status=row.status;t.progressPercent=0;t.feedback=row.feedback;
+    record(G,t,row);
+  }
+  function recordCourierArrival(G,t,day) {
+    var note='日序 '+day+' 核到原驿信已送达。未取得承办回报，不算执行。';
+    t.status='pending';t.feedback=note;t.progressPercent=0;
+    record(G,t,{turn:G.turn,edictId:t.id,content:t.content,category:t.category,status:t.status,assignee:'',
+      feedback:note,progressPercent:0,nextStep:'待收承办原报。',effects:[],coverage:'reported',source:'official-courier-arrival'});
   }
   function recordExamPlaces(G,t,p,summary,ctx) {
     var gate=TM.Referee&&TM.Referee.Turn,k=root.P&&root.P.keju;
@@ -325,5 +335,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,missingReport:missingReport,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,transitReport:transitReport,recordCourierArrival:recordCourierArrival,missingReport:missingReport,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
 })(typeof window!=='undefined'?window:globalThis);

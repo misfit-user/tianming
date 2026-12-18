@@ -385,6 +385,23 @@
       JSON.stringify(request.row)===request.proof&&
       R.Intake.playerLessonMatches(ref.g,R.Pending.playerSeat(ref.g),request.row));
   }
+  const courierRounds=new WeakMap();
+  function originalCourierContext(g,letter){
+    const ctx=courierRounds.get(g),tag=ctx&&attested(ctx),txn=ctx&&controls.get(ctx)?.txn;
+    return tag&&letter&&letter._refereeDispatch===g._campaignId&&
+      global._tmEndTurnTransactionCurrent?.(txn)?{ctx,tag}:null;
+  }
+  function ownsOriginalCourier(g,letter){return !!originalCourierContext(g,letter);}
+  function settleOriginalCourier(g,letter){
+    const owner=originalCourierContext(g,letter);
+    if(!owner)return false;
+    const {ctx,tag}=owner;
+    try{
+      const ref=current(ctx), arrived=R.Civic?.edictTransit?.arriveTrial?.(ref,letter);
+      if(arrived)tag.arrivals.push(arrived);
+    }catch(_){tag.arrivalFailed=true;}
+    return true; // Never let the legacy path invent a reply for this original.
+  }
   async function run(ctx) {
     const ref = current(ctx);
     const council=ref.offline&&originalCouncilGate(ref.g);
@@ -394,6 +411,7 @@
     const tag = {phase:'running',
       councilSkipBasis:ref.offline?global.refereeSongCouncilSkipBasis?.(ref.g):null};
     turns.set(ctx, tag);
+    if(ref.offline){courierRounds.set(ref.g,ctx);tag.arrivals=[];}
     const apply = TM.Endturn.AI && TM.Endturn.AI.apply;
     if (!apply || !apply.advancePoliticalLedger || !apply.settlePoliticalLedger)
       throw message('REFEREE_PRELUDE_MISSING', '原政治与行动账入口未装载');
@@ -571,6 +589,8 @@
     if(ref.offline){
       if(a.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,a.dispatched,true,a.dispatchReport))
         throw message('REFEREE_SOURCE_CHANGED','待封存的本期交驿凭据已变，未提交');
+      if(a.arrivalFailed||a.arrivals.some(p=>!R.Civic?.edictTransit?.arrivalRetained?.(ref.g,p)))
+        throw message('REFEREE_SOURCE_CHANGED','待封存的原送达回报已变，未提交');
       if(!removedLessonRetained(ref,a.removedLesson))
         throw message('REFEREE_SOURCE_CHANGED','待封存的心得移除不再与原凭据相符');
       if(a.royalNotice&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.royalNotice))
@@ -616,6 +636,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, settleOriginalCourier, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

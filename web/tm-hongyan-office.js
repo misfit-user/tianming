@@ -1621,7 +1621,7 @@ function _settleLettersAndTravel() {
   GM.letters.forEach(function(l) {
     if (!l) return;
     var _arr = _ltArrivalDay(l);
-    if (l.status === 'traveling' && nowDay > _arr + 30) {
+    if (l.status === 'traveling' && nowDay > _arr + 30 && !window.TM?.Referee?.Turn?.ownsOriginalCourier?.(GM,l)) {
       l._autoHealed = true;
       l._deliveryDay = nowDay; // 触发本轮 Section 1/Section 3 处理
       l.deliveryTurn = GM.turn; // 同步保留兼容字段
@@ -1677,6 +1677,9 @@ function _settleLettersAndTravel() {
         if (l.toId && route(l) !== 'in') l.status = 'delivered';
         return;
       }
+      // A verified isolated original may record physical delivery only;
+      // its separately awaited receipt is not the old generated NPC reply.
+      if (window.TM?.Referee?.Turn?.settleOriginalCourier?.(GM,l)) return;
       l.status = 'delivered';
       if (route(l) && typeof addEB === 'function') addEB('传书', '致' + (l.to||l.from) + '的信已送达' + (l.toLocation||''));
       // 收信者记忆（玩家→NPC 的信件，无论是否回信都记入记忆）

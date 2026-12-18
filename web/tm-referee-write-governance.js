@@ -402,10 +402,15 @@
         ids!=null&&(!Array.isArray(ids)||ids.includes(p.courier))));
   };
 
+  function sameNativeReport(actual,wanted){
+    // Normal restore compacts an empty assignee but never a name.
+    if(!Object.hasOwn(actual,'assignee')&&wanted.assignee==='')delete wanted.assignee;
+    return json(actual)===json(wanted);
+  }
   // Historical player view. The native dated receipt must still match the
   // particular original letter, archive, issuer and timeline; no repair here.
-  R.Civic.edictTransit.playerArrivals=function(g,settledTurn,seat){
-    if(!seat?.ruler||!turn(settledTurn)||settledTurn>=g.turn||!list(g.letters)||!list(g._edictTracker))return null;
+  function verifiedArrivals(g,fixedTurn,seat){
+    if(!seat?.ruler||fixedTurn!==null&&(!turn(fixedTurn)||fixedTurn>=g.turn)||!list(g.letters)||!list(g._edictTracker))return [];
     var viewed=[];
     function disclosed(row){
       return obj(row)&&!['private','hidden','_hidden','secret','_secret','isHidden','screened'].some(k=>row[k])&&
@@ -413,13 +418,13 @@
         (row.audience===undefined||row.audience==='public');
     }
     for(const l of g.letters){
-      var seal=l._refereeArrived;
-      if(seal?.turn!==settledTurn||!only(seal,['schema','turn','day','timeline','path'])||seal.schema!==1||
+      var seal=l._refereeArrived,settledTurn=seal?.turn;
+      if(!turn(settledTurn)||settledTurn>=g.turn||fixedTurn!==null&&settledTurn!==fixedTurn||!only(seal,['schema','turn','day','timeline','path'])||seal.schema!==1||
          (seal.timeline!==g._timelineId&&seal.timeline!==g._parentTimelineId)||
          l._refereeDispatch!==g._campaignId||l.status!=='delivered'||l.reply!==''||
          !Number.isSafeInteger(seal.day)||seal.day!==TM.SimTime?.dayAtTurn?.(g,settledTurn)||
          json(seal.path)!==json([l.fromLocation,l.toLocation])||!disclosed(l)||
-         !this.identifiesOriginal(g,l,{actor:seat.a.id,faction:seat.f.id}))continue;
+         !R.Civic.edictTransit.identifiesOriginal(g,l,{actor:seat.a.id,faction:seat.f.id}))continue;
       var file=published(g,l._edictId),p=file?.e._governanceOrigin;
       if(!p||p.location!==l.toLocation||l.from!==seat.a.name||l.to!==p.name||l.content!=='【诏书】'+file.e.text||
          g.letters.filter(x=>x.id===l.id||x._edictId===l._edictId).length!==1)continue;
@@ -432,14 +437,26 @@
          TM.SimTime?.dayAtTurn?.(g,l.sentTurn)!==l._sentDay||!list(t.outcomes))continue;
       var rows=t.outcomes.filter(r=>r.turn===settledTurn);
       if(rows.length!==1)continue;
-      // The normal restore compactor strips an empty assignee (never one
-      // with a name). Retain exact canonical keys and values otherwise.
-      var wanted=TM.EdictOutcomes.courierArrivalReport(t,settledTurn,seal.day);
-      if(!Object.hasOwn(rows[0],'assignee'))delete wanted.assignee;
-      if(json(rows[0])!==json(wanted))continue;
-      viewed.push(Object.freeze({dispatchDay:l._sentDay,expectedDay:l._deliveryDay,checkedDay:seal.day}));
+      if(!sameNativeReport(rows[0],TM.EdictOutcomes.courierArrivalReport(t,settledTurn,seal.day)))continue;
+      viewed.push({file:file,letter:l,track:t,receipt:rows[0],fact:{dispatchDay:l._sentDay,expectedDay:l._deliveryDay,checkedDay:seal.day}});
     }
-    return viewed.length?Object.freeze(viewed):null;
+    return viewed;
+  }
+  R.Civic.edictTransit.playerArrivals=function(g,settledTurn,seat){
+    if(!turn(settledTurn))return null;
+    var facts=verifiedArrivals(g,settledTurn,seat).map(x=>Object.freeze(x.fact));
+    return facts.length?Object.freeze(facts):null;
+  };
+  R.Civic.edictTransit.waitingTrial=function(ctx){
+    var ref=R.Turn.current(ctx),g=ref.g;
+    if(!ref.offline)return [];
+    return verifiedArrivals(g,null,R.Pending.playerSeat(g)).filter(x=>{
+      var t=x.track;
+      return t.status==='pending'&&t.feedback===x.receipt.feedback&&t.progressPercent===0&&!t.assignee&&
+        t.outcomes.filter(r=>r.turn>x.receipt.turn).every(r=>sameNativeReport(r,TM.EdictOutcomes.missingReport(t,r.turn,[])));
+    }).map(x=>({key:'courierAwait:'+x.track.id,
+      text:'原公开乡学诏已于日序 '+x.fact.checkedDay+' 核到送达，尚无收函人回书或承办回报。本件只留待原报。\n原颁行：'+x.file.e.text,
+      proof:json([x.file.e,x.file.q,x.letter,x.track,x.receipt])}));
   };
 
   R.Civic.edictTransit.trialView=function(g,id){

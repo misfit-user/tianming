@@ -232,9 +232,15 @@
     return {kind:'royalNotice',keys:[key],from:'本人原议',important:true,title:'本人已签原议待核',
       evidence:{key,text:view.text,proof:view.proof}};
   }
+  function courierSignals(trial,add){
+    if(!trial)return;
+    for(const evidence of R.Civic?.edictTransit?.waitingTrial?.(trial)||[])
+      add({kind:'courierAwait',from:'原驿',keys:[evidence.key],important:true,title:'官驿已送达，待原回书',evidence});
+  }
   function freshEvidence(s){
     const sources=new Map();
     signals(s.g,row=>sources.set(row.evidence.key,row.evidence));
+    if(s.offline)courierSignals(s.trialCtx,row=>sources.set(row.evidence.key,row.evidence));
     const royal=councilSignal(s.g,s.offline);
     if(royal)sources.set(royal.evidence.key,royal.evidence);
     return sources;
@@ -304,7 +310,7 @@
     // Facets are a checklist, not cases. An original pending judgment or
     // mixed/colliding matter is never part of this player-facing total.
     const publicCases=s.docket.items().filter(item=>
-      ['order','signal','review'].includes(item.kind)&&!s.selected.has(item.id)&&!s.collisions.has(item.id)&&
+      ['order','signal','review','courierAwait'].includes(item.kind)&&!s.selected.has(item.id)&&!s.collisions.has(item.id)&&
       s.evidence.get(item.id)?.length);
     if(!publicCases.length)return null;
     const count=state=>publicCases.filter(item=>item.status===state).length;
@@ -334,6 +340,7 @@
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
     signals(g,add);
+    if(offline)courierSignals(trialCtx,add);
     const royal=councilSignal(g,offline);
     if(royal)add(royal);
     (Array.isArray(pending)?pending:[]).forEach(p=>{
@@ -554,6 +561,7 @@
           s.dispatchReads.set(x.id,ctx.round);
           notes.push(dispatch.text+' 另轮可用 reportEdictInTransit 留原在途回报；不报送达、承办或办成。');
         }
+        if(x.kind==='courierAwait')notes.push('此件只留案待真实回书，不能代签收、执行、办结或追加回执。');
         const face=facetProof(s,x);
         if(!face)notes.push('此面有登记决定须先办理并结实账。');
         else if(face.length)notes.push('本面以实账为准：'+face.join('、'));

@@ -315,10 +315,17 @@ function _endTurn_saveSnapshot(ctx) {
         onCommitted: _acceptCommit,
         turnPublishReceipt: ctx.meta.stagedTurnData || null
       };
-      var _writeOk = await TM_SaveDB.saveManyAtomic([
-        { id: 'autosave', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta },
-        { id: 'slot_0', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta }
-      ], Object.assign({ transactionId: String(ctx.meta.transactionId || '') }, _autoWriteOptions));
+      var _writeOk;
+      try {
+        _writeOk = await TM_SaveDB.saveManyAtomic([
+          { id: 'autosave', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta },
+          { id: 'slot_0', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta }
+        ], Object.assign({ transactionId: String(ctx.meta.transactionId || '') }, _autoWriteOptions));
+      } catch (error) {
+        var receipt = TM_SaveDB.turnWriteFailure?.(error, _autoWriteOptions.writeGuard);
+        if (receipt?.stage === 'canonical-save' && ctx.meta.transaction) ctx.meta.transaction.turnStorageFailure = { error: error, receipt: receipt };
+        throw error;
+      }
       if (_writeOk !== true && !_canonicalCommitted) throw ctx.meta.refereePreWriteError || new Error('canonical 回合存档未原子落库');
       if (!_canonicalCommitted) _acceptCommit({ state: 'committed', transactionId: String(ctx.meta.transactionId || ''), slots: ['autosave', 'slot_0'].map(function(id) {
         return { id: id, turn: _endturnSaveTurn, campaignId: _canonicalIdentity.campaignId, timelineId: _canonicalIdentity.timelineId };
@@ -340,7 +347,9 @@ function _endTurn_saveSnapshot(ctx) {
       return true;
     } catch(e) {
       console.warn('[AutoSave] post-turn save failed:', e);
-      if (e && e.code === 'SAVE_WRITE_UNCONFIRMED' && !_canonicalCommitted) {
+      var _failedWrite = ctx.meta.transaction?.turnStorageFailure;
+      var _outcome = _failedWrite && _failedWrite.error === e ? _failedWrite.receipt.outcome : null;
+      if (_outcome === 'unconfirmed' && !_canonicalCommitted) {
         ctx.meta.saveWriteUnconfirmed = true;
         if (ctx.meta.transaction) ctx.meta.transaction.saveWriteUnconfirmed = true;
         throw e; // Do not discard staged data or infer rollback before the storage result is known.
@@ -350,7 +359,7 @@ function _endTurn_saveSnapshot(ctx) {
         if (ctx.meta.refereePreWriteError && e===ctx.meta.refereePreWriteError) throw e;
         // The isolated report may distinguish a native, terminal abort from
         // generic save failures; an unconfirmed write still takes reconciliation.
-        if (ctx.meta.transaction?.offlineRefereePresentation && e?.storageOutcome==='aborted') throw e;
+        if (ctx.meta.transaction?.offlineRefereePresentation && _outcome==='aborted') throw e;
       } else {
         _saveWarning('post-commit', e);
         await _snapshotTask;

@@ -75,9 +75,13 @@
     return status();
   }
   function watch(ctx, txn, error) {
+    var outcome=txn?.turnStorageFailure, db=root.TM_SaveDB;
+    if (!txn || (!ctx && !txn.pendingPreSnapshotId) || outcome?.error!==error || outcome?.receipt?.outcome!=='unconfirmed' ||
+        !db?.whenWriteSettled) return false;
+    var write=db.writeOutcome?.(outcome.receipt.id), stage=txn.pendingPreSnapshotId?'single-save':'canonical-save';
+    if (outcome.receipt.stage!==stage || write?.stage!==stage) return false;
     if (active && active.dispose) active.dispose();
-    if (!txn || (!ctx && !txn.pendingPreSnapshotId) || !error || !error.storageOperationId || !(root.TM_SaveDB && root.TM_SaveDB.whenWriteSettled)) return false;
-    var job = { ctx: ctx || {meta:{}}, pre: txn.pendingPreSnapshotId, txn: txn, id: error.storageOperationId, gm: root.GM, p: root.P, generation: root._tmLoadGen || 0, turn: root.GM.turn, world: [root.GM._campaignId, root.GM._timelineId].join('|'), checking: false };
+    var job = { ctx: ctx || {meta:{}}, pre: txn.pendingPreSnapshotId, txn: txn, id: outcome.receipt.id, gm: root.GM, p: root.P, generation: root._tmLoadGen || 0, turn: root.GM.turn, world: [root.GM._campaignId, root.GM._timelineId].join('|'), checking: false };
     active = job; last = { state: 'awaiting-terminal-event' };
     job.dispose = root.TM_SaveDB.whenWriteSettled(job.id, function() { check(); });
     return true;

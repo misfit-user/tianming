@@ -29,7 +29,7 @@ function renderFixture(root=ROOT){
 }
 function storageFixture(root=ROOT){
   const events=[],disk=new Map(),local=new Map(),transactions=[];
-  const c={console:{warn(){events.push('warning');}},Promise,Date,JSON,Set,Map,Object,setTimeout,clearTimeout,WRITE_WAIT_MS:60000,WRITE_ABORT_WAIT_MS:5000,_writeSafety:null,_writeSequence:0,_uncertainWrites:new Map(),_writeOutcomeListeners:new Map(),_storageDiagnostic(){},_available:true,SAVE_STORE:'saves',SAVE_META_STORE:'metadata',TURN_PUBLISH_RECEIPT_STORE:'receipts',LOCAL_SAVE_BATCH_JOURNAL:'batch-journal',
+  const c={console:{warn(){events.push('warning');}},Promise,Date,JSON,Set,Map,Object,setTimeout,clearTimeout,WRITE_WAIT_MS:60000,WRITE_ABORT_WAIT_MS:5000,_writeSafety:null,_writeSequence:0,_uncertainWrites:new Map(),_writeOutcomeListeners:new Map(),_writeFailures:new WeakMap(),_storageDiagnostic(){},_available:true,SAVE_STORE:'saves',SAVE_META_STORE:'metadata',TURN_PUBLISH_RECEIPT_STORE:'receipts',LOCAL_SAVE_BATCH_JOURNAL:'batch-journal',
     _ensureOpen:async()=>{},_get:async()=>null,_writeGuardAllows:fn=>!fn||fn()===true,_toSaveMetadata:r=>({id:r.id,turn:r.turn,campaignId:r.campaignId,timelineId:r.timelineId}),
     _saveIdentityFromGameState:s=>({campaignId:s.GM._campaignId,timelineId:s.GM._timelineId}),
     _perfCount(){},_perfWithSpan:(_n,fn)=>fn(),_gcReplacedSaveTimelines:async()=>{events.push('cleanup');return true;},
@@ -42,7 +42,7 @@ function storageFixture(root=ROOT){
     abort(){tx.error=Object.assign(Error('injected abort'),{name:'AbortError'});tx.onabort&&tx.onabort({target:tx});}};transactions.push(tx);return tx;}};
   c.window=c;vm.createContext(c);
   c._openFailure=null;
-  loadFunctions(c,'tm-storage.js',['_isDesktopStorage','_desktopStorageError','_publishWriteOutcome','_unconfirmedWriteError','_assertStorageWritable','_runStorageWrite','_retryStorageQuota','_putSaveRecordsAtomic','saveManyAtomic','_recoverLocalSaveBatchJournal'],root);
+  loadFunctions(c,'tm-storage.js',['_isDesktopStorage','_desktopStorageError','_certifyWriteFailure','_publishWriteOutcome','_unconfirmedWriteError','_assertStorageWritable','_runStorageWrite','_retryStorageQuota','_putSaveRecordsAtomic','saveManyAtomic','_recoverLocalSaveBatchJournal'],root);
   const state={GM:{turn:4,_campaignId:'tmc_fixture',_timelineId:'tml_fixture_1234'},P:{}};
   const entries=['autosave','slot_0'].map(id=>({id,gameState:state,meta:{turn:4}}));
   return {c,events,disk,local,transactions,entries,save(opts={}){return c.saveManyAtomic(entries,{transactionId:'txn-fixture',...opts});}};

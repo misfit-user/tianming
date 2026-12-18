@@ -62,9 +62,26 @@ test('single manual and project writes have the same confirmed-abort boundary',a
   }
 });
 test('unconfirmed canonical write keeps staged data and rejects instead of reporting rollback',async()=>{
+  const f=renderFixture(),db=await ready({holdWrites:true,abortThrows:true});let discarded=0;
+  f.c.TM_SaveDB=db.api;f.c._endTurn_discardStagedTurnData=async()=>{discarded++;};
+  const p=watched(f.save());await tick();db.fire(60000);db.fire(5000);
+  const {error}=await p;assert.equal(error.code,'SAVE_WRITE_UNCONFIRMED');
+  assert.equal(discarded,0);assert.equal(f.txn.saveWriteUnconfirmed,true);
+  assert.equal(f.txn.turnStorageFailure.receipt.outcome,'unconfirmed');
+});
+test('a save-shaped exception without a native write does not create an unconfirmed turn',async()=>{
   const f=renderFixture();let discarded=0;f.c._endTurn_discardStagedTurnData=async()=>{discarded++;};
-  f.c.TM_SaveDB.saveManyAtomic=async()=>{throw Object.assign(Error('未确认'),{code:'SAVE_WRITE_UNCONFIRMED'});};
-  await assert.rejects(f.save(),e=>e.code==='SAVE_WRITE_UNCONFIRMED');assert.equal(discarded,0);assert.equal(f.txn.saveWriteUnconfirmed,true);
+  f.c.TM_SaveDB.saveManyAtomic=async()=>{throw Object.assign(Error('未确认'),{code:'SAVE_WRITE_UNCONFIRMED',storageOutcome:'unconfirmed'});};
+  assert.equal(await f.save(),false);assert.equal(discarded,1);assert.notEqual(f.txn.saveWriteUnconfirmed,true);
+});
+test('native failures are bound to the exact guard, not copied error properties',async()=>{
+  const f=await ready({holdWrites:true,abortThrows:true}),guard=()=>true;
+  const p=watched(f.save({writeGuard:guard}));await tick();f.fire(60000);f.fire(5000);
+  const {error}=await p,receipt=f.api.turnWriteFailure(error,guard);
+  assert.deepEqual(JSON.parse(JSON.stringify(receipt)),{id:error.storageOperationId,stage:'canonical-save',outcome:'unconfirmed'});
+  assert.equal(f.api.turnWriteFailure(error,()=>true),null);
+  assert.equal(f.api.turnWriteFailure({...error},guard),null);
+  await assert.rejects(f.save({writeGuard:guard}),e=>e.code==='SAVE_WRITE_UNCONFIRMED'&&f.api.turnWriteFailure(e,guard)===null);
 });
 test('ordinary confirmed save failure still keeps the original failure policy',async()=>{
   const f=renderFixture();f.c.TM_SaveDB.saveManyAtomic=async()=>{throw Object.assign(Error('已中止'),{code:'SAVE_WRITE_TIMEOUT',storageOutcome:'aborted'});};
@@ -81,13 +98,13 @@ test('diagnostics expose bounded status, not stored content or mutable safety st
   const status=f.api.writeStatus();status.blocked=false;assert.equal(f.api.writeStatus().blocked,true);
   assert(!JSON.stringify(f.api.diagnostics()).includes('完整世界正文'));assert(f.api.diagnostics().length<=12);
 });
-test('actual turn entry pauses an unconfirmed save without rollback or desktop flush',async()=>{
+test('actual turn entry does not freeze for injected save-like properties from prepare',async()=>{
   const f=renderFixture(),c=f.c;let restored=0,flushed=0,notice='';
   c.console.error=()=>{};c._$=()=>null;c.showLoading=()=>{};c.hideLoading=()=>{};c.toast=text=>{notice=text;};
   c._tmCaptureEndTurnTransaction=()=>f.txn;c._tmCapturePreEndTurnCommittedState=()=>({});
   c._tmPrepareEndTurnBoundary=async()=>{throw Object.assign(Error('存档待核对'),{code:'SAVE_WRITE_UNCONFIRMED'});};
-  c._tmRollbackEndTurnTransaction=()=>{restored++;};c._tmRequestEndTurnDesktopAutoSaveFlush=()=>{flushed++;};
+  c._tmRollbackEndTurnTransaction=()=>{restored++;c.GM._endTurnCommitPending=false;return true;};c._tmRequestEndTurnDesktopAutoSaveFlush=()=>{flushed++;};
   loadFunctions(c,'tm-endturn-core.js',['_endTurnCore']);await c._endTurnCore({});
-  assert.equal(restored,0);assert.equal(flushed,0);assert.equal(f.txn.saveWriteUnconfirmed,true);assert.equal(c.GM.busy,true);assert.equal(notice,'存档待核对');
+  assert.equal(restored,1);assert.equal(flushed,0);assert.notEqual(f.txn.saveWriteUnconfirmed,true);assert.equal(c.GM.busy,false);assert.notEqual(notice,'存档待核对');
 });
 (async()=>{let pass=0,fail=0;for(const t of tests){try{await t.run();pass++;console.log('PASS '+t.name);}catch(e){fail++;console.error('FAIL '+t.name+'\n'+e.stack);}}console.log(JSON.stringify({pass,fail,total:tests.length}));if(fail)process.exitCode=1;})();

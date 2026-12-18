@@ -176,6 +176,18 @@ var TM_SaveDB = (function() {
 
   var WRITE_WAIT_MS = 60000, WRITE_ABORT_WAIT_MS = 5000;
   var _writeSafety = null, _writeSequence = 0, _uncertainWrites = new Map(), _writeOutcomeListeners = new Map();
+  // Native IDB events attest the outcome of a particular write guard. A
+  // similarly named property on an exception is diagnostic, not authority.
+  var _writeFailures = new WeakMap();
+  function _certifyWriteFailure(error, op, guard, outcome) {
+    if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
+    _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome }) });
+    return error;
+  }
+  function turnWriteFailure(error, guard) {
+    var r = _writeFailures.get(error);
+    return typeof guard === 'function' && r && r.guard === guard ? r.receipt : null;
+  }
   function _publishWriteOutcome(record, outcome) {
     if (record.outcome !== "unconfirmed") return;
     record.outcome = outcome;
@@ -193,7 +205,7 @@ var TM_SaveDB = (function() {
     if (_writeSafety) throw _unconfirmedWriteError(_writeSafety.stage);
     if ((_isDesktopStorage()||typeof rehearsalPartition!=='undefined'&&rehearsalPartition) && (!_db || !_available || _openFailure)) throw _openFailure || _desktopStorageError();
   }
-  function _runStorageWrite(stores, stage, writer) {
+  function _runStorageWrite(stores, stage, writer, writeGuard) {
     var connection = _db;
     return new Promise(function(resolve, reject) {
       var tx, timer, abortTimer, settled = false, cause = null, abortRequested = false;
@@ -211,7 +223,7 @@ var TM_SaveDB = (function() {
         outcomeRecord.outcome = 'unconfirmed';
         _uncertainWrites.set(outcomeRecord.id, outcomeRecord);
         _writeSafety = outcomeRecord;
-        var error = _unconfirmedWriteError(stage);
+        var error = _certifyWriteFailure(_unconfirmedWriteError(stage), outcomeRecord, writeGuard, 'unconfirmed');
         try { _storageDiagnostic(stage, error, 'unconfirmed'); } catch (_) {}
         reject(error);
       }
@@ -231,6 +243,7 @@ var TM_SaveDB = (function() {
         tx.onabort = function(e) {
           if (settled) { if (_uncertainWrites.has(outcomeRecord.id)) _publishWriteOutcome(outcomeRecord, 'aborted'); try { _storageDiagnostic(stage, { code: 'SAVE_LATE_ABORT' }, 'late-aborted'); } catch (_) {} return; }
           var error = cause || e && e.target && e.target.error || tx.error || new Error('主存档写事务已中止');
+          error = _certifyWriteFailure(error, outcomeRecord, writeGuard, 'aborted');
           try { error.storageOutcome = 'aborted'; } catch (_) {}
           end(error);
         };
@@ -260,7 +273,7 @@ var TM_SaveDB = (function() {
     return function() { live = false; };
   }
   function _retryStorageQuota(error, enabled, retryCount, guard, ids, retry) {
-    if (typeof rehearsalPartition!=='undefined'&&rehearsalPartition || !enabled || retryCount || !error || error.name !== 'QuotaExceededError' || error.storageOutcome !== 'aborted') throw error;
+    if (typeof rehearsalPartition!=='undefined'&&rehearsalPartition || !enabled || retryCount || !error || error.name !== 'QuotaExceededError' || _writeFailures.get(error)?.receipt.outcome !== 'aborted') throw error;
     if (!_writeGuardAllows(guard)) return false;
     var excluded = Object.create(null); ids.forEach(function(id) { excluded[String(id)] = true; });
     return _dropOldestAutoSave(guard, excluded).then(function(dropped) {
@@ -616,7 +629,7 @@ var TM_SaveDB = (function() {
     });
   }
 
-  function _putSaveRecord(record, _retryCount, writeGuard) {
+  function _putSaveRecord(record, _retryCount, writeGuard, callerGuard) {
     if (!_writeGuardAllows(writeGuard)) return Promise.resolve(false);
     var metadata = _toSaveMetadata(record);
     if (!_available || !_db) {
@@ -642,7 +655,7 @@ var TM_SaveDB = (function() {
           if (!_writeGuardAllows(writeGuard)) return Promise.resolve(false);
           return _dropOldestAutoSave(writeGuard, excludedLocal).then(function(dropped) {
             if (!_writeGuardAllows(writeGuard)) return false;
-            if (dropped) return _putSaveRecord(record, 1, writeGuard);
+            if (dropped) return _putSaveRecord(record, 1, writeGuard, callerGuard);
             if (typeof window.toast === 'function') window.toast('❌ 存档空间满·请手动删除旧存档后重试');
             return false;
           });
@@ -654,12 +667,12 @@ var TM_SaveDB = (function() {
     return _runStorageWrite([SAVE_STORE, SAVE_META_STORE], 'single-save', function(tx) {
       tx.objectStore(SAVE_STORE).put(record);
       tx.objectStore(SAVE_META_STORE).put(metadata);
-    }).catch(function(error) {
-      return _retryStorageQuota(error, true, _retryCount, writeGuard, [record.id], function() { return _putSaveRecord(record, 1, writeGuard); });
+    }, callerGuard).catch(function(error) {
+      return _retryStorageQuota(error, true, _retryCount, writeGuard, [record.id], function() { return _putSaveRecord(record, 1, writeGuard, callerGuard); });
     });
   }
 
-  function _putSaveRecordsAtomic(records, writeGuard, _retryCount, turnPublishReceipt, onCommitted) {
+  function _putSaveRecordsAtomic(records, writeGuard, _retryCount, turnPublishReceipt, onCommitted, callerGuard) {
     records = Array.isArray(records) ? records : [];
     if (!records.length) return Promise.resolve(false);
     function committed() {
@@ -710,7 +723,7 @@ var TM_SaveDB = (function() {
           if (!_writeGuardAllows(writeGuard)) return Promise.resolve(false);
           return _dropOldestAutoSave(writeGuard, excludedLocal).then(function(dropped) {
             if (!_writeGuardAllows(writeGuard)) return false;
-            if (dropped) return _putSaveRecordsAtomic(records, writeGuard, 1, turnPublishReceipt, onCommitted);
+            if (dropped) return _putSaveRecordsAtomic(records, writeGuard, 1, turnPublishReceipt, onCommitted, callerGuard);
             if (typeof window.toast === 'function') window.toast('❌ 存档空间满·请手动删除旧存档后重试');
             return false;
           });
@@ -725,8 +738,8 @@ var TM_SaveDB = (function() {
       var payloadStore = tx.objectStore(SAVE_STORE), metadataStore = tx.objectStore(SAVE_META_STORE);
       records.forEach(function(record) { payloadStore.put(record); metadataStore.put(_toSaveMetadata(record)); });
       if (turnPublishReceipt) tx.objectStore(TURN_PUBLISH_RECEIPT_STORE).put(turnPublishReceipt);
-    }).then(function() { committed(); return true; }).catch(function(error) {
-      return _retryStorageQuota(error, true, _retryCount, writeGuard, records.map(function(record) { return record.id; }), function() { return _putSaveRecordsAtomic(records, writeGuard, 1, turnPublishReceipt, onCommitted); });
+    }, callerGuard).then(function() { committed(); return true; }).catch(function(error) {
+      return _retryStorageQuota(error, true, _retryCount, writeGuard, records.map(function(record) { return record.id; }), function() { return _putSaveRecordsAtomic(records, writeGuard, 1, turnPublishReceipt, onCommitted, callerGuard); });
     });
   }
 
@@ -1021,7 +1034,7 @@ var TM_SaveDB = (function() {
         // 压缩/开库可能跨越读档或下一回合；真正开启写事务前再验一次租约。
         if (!_writeStillAllowed()) return false;
         return _perfWithSpan('save.idbCommit', function() {
-          return _putSaveRecord(record, 0, _writeStillAllowed);
+          return _putSaveRecord(record, 0, _writeStillAllowed, options.writeGuard);
         }, { slots: 1 }).then(function(saved) {
           if (saved !== true) return saved;
           return _gcReplacedSaveTimelines(previousMetadata ? [previousMetadata] : [], [record]);
@@ -1133,7 +1146,7 @@ var TM_SaveDB = (function() {
       if (!_writeStillAllowed()) return false;
       savedRecords = records;
       return _perfWithSpan('save.idbCommit', function() {
-        return _putSaveRecordsAtomic(records, _writeStillAllowed, 0, frozenTurnPublishReceipt, observedCommit);
+        return _putSaveRecordsAtomic(records, _writeStillAllowed, 0, frozenTurnPublishReceipt, observedCommit, options.writeGuard);
       }, { slots: records.length });
     }).then(function(saved) {
       if (saved !== true && !committed) return saved;
@@ -1748,7 +1761,7 @@ var TM_SaveDB = (function() {
     open: open,
     isolationShelf: isolationShelf,
     assertWritable: _assertStorageWritable,
-    writeOutcome: _writeOutcome, acknowledgeWriteOutcome: _acknowledgeWriteOutcome, whenWriteSettled: _whenWriteSettled,
+    turnWriteFailure: turnWriteFailure, writeOutcome: _writeOutcome, acknowledgeWriteOutcome: _acknowledgeWriteOutcome, whenWriteSettled: _whenWriteSettled,
     writeStatus: function() { return _writeSafety ? Object.assign({ blocked: true }, _writeSafety) : _isDesktopStorage() && (!_db || !_available || _openFailure) ? {blocked:true,code:'SAVE_DATABASE_UNAVAILABLE',message:(_openFailure||_desktopStorageError()).message} : { blocked: false }; },
     diagnostics: function() { return _readDiagnostics.map(function(row) { return Object.assign({}, row); }); },
     save: save,

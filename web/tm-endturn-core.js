@@ -624,7 +624,13 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
   }
   if (typeof window !== 'undefined') window._tmActivePreEndturnSnapshotId = preSnapshotId;
   txn.pendingPreSnapshotId = preSnapshotId;
-  var preSaved = await TM_SaveDB.save('pre_endturn', state, preMeta, { writeGuard: preWriteStillCurrent });
+  var preSaved;
+  try { preSaved = await TM_SaveDB.save('pre_endturn', state, preMeta, { writeGuard: preWriteStillCurrent }); }
+  catch (error) {
+    var receipt = TM_SaveDB.turnWriteFailure?.(error, preWriteStillCurrent);
+    if (receipt?.stage === 'single-save') txn.turnStorageFailure = { error: error, receipt: receipt };
+    throw error;
+  }
   txn.pendingPreSnapshotId = null;
   if (preSaved !== true) throw new Error('pre_endturn IndexedDB commit failed');
   if (!preWriteStillCurrent()) throw new Error('pre_endturn world lease expired');
@@ -688,7 +694,7 @@ function _tmRestoreCommittedBaselineAfterRollback(txn) {
 
 function _tmRollbackEndTurnTransaction(txn, reason) {
   if (!_tmEndTurnTransactionCurrent(txn)) return false;
-  if (txn.saveWriteUnconfirmed || reason && reason.code === "SAVE_WRITE_UNCONFIRMED") return false;
+  if (txn.saveWriteUnconfirmed) return false;
   var receipt = txn.canonicalSaveReceipt;
   if (receipt && receipt.state === 'committed' && receipt.transactionId === txn.transactionId && Array.isArray(receipt.slots)
       && receipt.slots.length === 2 && ['autosave', 'slot_0'].every(function(id) { return receipt.slots.some(function(slot) {
@@ -724,7 +730,8 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
     txn.rolledBack = true;
     if (txn.offlineRefereePresentation) {
       if (reason?.code === 'AI_ABORTED') txn.offlineRefereeStopped = true;
-      txn.offlineRefereeRollbackCause = globalThis.TM?.Referee?.Turn?.rollbackCause?.(reason);
+      var storageReceipt = txn.turnStorageFailure && txn.turnStorageFailure.error === reason ? txn.turnStorageFailure.receipt : null;
+      txn.offlineRefereeRollbackCause = globalThis.TM?.Referee?.Turn?.rollbackCause?.(reason, storageReceipt);
     }
     if (txn.captureSession) txn.captureSession.rolledBack = true;
     if (typeof window !== 'undefined') window._tmLoadGen = (window._tmLoadGen || 0) + 1;
@@ -1306,7 +1313,7 @@ async function _endTurnCore(options){
     // 不能从外层 catch 猜测哪个账本没写完，更不能补加回合或重试最终化。
     if (_reliability) _reliability.finish(_turnScope, 'failed', error);
     console.error('endTurn error:', error);
-    if (error && error.code === 'SAVE_WRITE_UNCONFIRMED') {
+    if (_turnTxn?.turnStorageFailure?.error === error && _turnTxn?.turnStorageFailure?.receipt?.outcome === 'unconfirmed') {
       if (_turnTxn) _turnTxn.saveWriteUnconfirmed = true;
       if (_responseRecovery) _responseRecovery.finish(_turnTxn, 'unconfirmed', error);
       if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('unconfirmed', { transactionId: _turnTxn && _turnTxn.transactionId, snapshotId: _turnTxn && _turnTxn.preEndTurnSnapshotId, error: error });

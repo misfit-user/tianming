@@ -26,6 +26,22 @@ async function annal(){
   const w=await setup();installJudge(w,{format:'cut'});
   await check(w,{},'annal-unverified');
 }
+async function historianNotDisk(fake){
+  const w=await enter(),normal=scripted(w.c,{}),disk=[...w.worldBooks.backings.values()][0];
+  let asked=false,notifications=0;
+  w.hook((conv,opt)=>{
+    if(opt.id==='referee-chronicle'){
+      asked=true;throw Object.assign(Error(privateText),fake);
+    }
+    return normal.judge(conv,opt);
+  });
+  await check(w,{onCommitted:()=>notifications++,onRestored:()=>notifications++},undefined);
+  assert(asked);assert.equal(notifications,0);
+  const writes=disk.transactions.filter(tx=>tx.mode==='readwrite').flatMap(tx=>tx.staged).filter(x=>x.store==='saves');
+  assert.deepEqual(writes.map(x=>x.key),['pre_endturn'],'the only write was the already committed recovery point, never a canonical pair');
+  assert.equal(w.db.api.writeStatus().blocked,false);assert.equal(w.game.busy,false);
+  assert.equal(w.c.TM.Endturn.SaveReconcile.status().state,'idle');
+}
 async function source(){
   const w=await enter(),row={id:'real-test-issue',title:'水灾复核',description:privateText,status:'pending',visibility:'public'};
   w.game.currentIssues=[row];
@@ -43,7 +59,7 @@ async function draft(){
 }
 async function storage(late){
   const w=await enter(),disk=[...w.worldBooks.backings.values()][0];
-  disk.options.holdWrites=true;disk.options.abortThrows=late;
+  disk.options.holdWrites=true;disk.options.abortThrows=!!late;
   const restored=[],playing=w.B.run(w.B.request().ticket,{onRestored:kind=>restored.push(kind)});
   const pending=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
   const next=async()=>{
@@ -60,17 +76,24 @@ async function storage(late){
     assert.equal(waiting.state,'unconfirmed');
     assert.equal(waiting.rollbackCause,undefined);
     assert.deepEqual(restored,[]);
-    disk.options.abortThrows=false;write.abort();
+    assert.equal(w.db.api.writeStatus().blocked,true);
+    if(late==='commit')write.complete();else {disk.options.abortThrows=false;write.abort();}
     await tick();await w.c.TM.Endturn.SaveReconcile.check();
-    assert.equal(w.c.TM.Endturn.SaveReconcile.status().state,'aborted');
-    assert.deepEqual(restored,['aborted']);
+    assert.equal(w.c.TM.Endturn.SaveReconcile.status().state,late==='commit'?'committed':'aborted');
+    assert.deepEqual(restored,late==='commit'?[]:['aborted']);
+    assert.equal(w.db.api.writeStatus().blocked,false);
   }else{
     write.abort();const rolled=await playing;
     assert.equal(rolled.state,'rolled-back');
     assert.equal(rolled.rollbackCause,'storage-aborted');
   }
-  assert.equal(w.game.turn,1);
-  assert.equal(await w.db.api.load('slot_0'),null);
+  if(late==='commit'){
+    assert.equal(w.game.turn,2);
+    for(const slot of ['slot_0','autosave'])assert.equal((await w.db.api.load(slot)).gameState.GM.turn,2);
+  }else{
+    assert.equal(w.game.turn,1);
+    assert.equal(await w.db.api.load('slot_0'),null);
+  }
 }
 async function unknown(){
   const w=await enter();
@@ -78,6 +101,9 @@ async function unknown(){
   await check(w,{},undefined);
 }
 (async()=>{
-  await judge();await annal();await source();await draft();await storage(false);await storage(true);await unknown();
+  await judge();await annal();await source();await draft();
+  await historianNotDisk({storageOutcome:'aborted'});
+  await historianNotDisk({storageOutcome:'unconfirmed',code:'SAVE_WRITE_UNCONFIRMED',storageOperationId:'write-1'});
+  await storage(false);await storage('abort');await storage('commit');await unknown();
   console.log('PASS actual original source, judge, historian, draft and storage failure classification; no raw errors, unconfirmed writes or invented results');
 })().catch(e=>{console.error(e);process.exitCode=1;});

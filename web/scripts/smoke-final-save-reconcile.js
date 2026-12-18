@@ -21,7 +21,8 @@ async function prepare(){
 }
 test('unknown outcome remains blocked; an arbitrary acknowledgement cannot release it',async()=>{
  const x=await prepare();assert.equal(x.db.api.acknowledgeWriteOutcome(x.error.storageOperationId),false);
- x.manager.watch(x.f.ctx,x.f.txn,x.error);await x.manager.check();assert.equal(x.f.txn.committed,false);assert.equal(x.db.api.writeStatus().blocked,true);
+ assert.equal(x.manager.watch(x.f.ctx,x.f.txn,{...x.error}),false,'a real operation id is not enough without the original error');
+ assert.equal(x.manager.watch(x.f.ctx,x.f.txn,x.error),true);await x.manager.check();assert.equal(x.f.txn.committed,false);assert.equal(x.db.api.writeStatus().blocked,true);
  assert(x.f.txn.gm&&x.f.txn.p&&x.f.txn.captureSession.preEndturnState&&x.f.ctx.meta.canonicalWorldPayload);assert.equal(typeof x.f.ctx.meta.acceptReconciledCommit,'function');
 });
 test('genuine late commit verifies both complete slots and finalizes the original result once',async()=>{

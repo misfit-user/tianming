@@ -393,7 +393,12 @@
         }
       }
     }
-    if(ref.offline)tag.memo=appendCloseout(ref,summary);
+    if(ref.offline){
+      const carry=R.Intake.carryAfter(a.intake,modelScope);
+      if(carry||Object.hasOwn(ref.g,'_refereePublicCarry'))ref.g._refereePublicCarry=carry;
+      tag.carry=JSON.stringify(carry);
+      tag.memo=appendCloseout(ref,summary);
+    }
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
     // prose, a public fact, or authority to commit another case.
     const {title,text}=R.PublicHistory;
@@ -430,6 +435,8 @@
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.offline){
+      if(JSON.stringify(ref.g._refereePublicCarry??null)!==a.carry)
+        throw message('REFEREE_CARRY_INVALID','待封存留案与本期案单对不上');
       const memos=Array.isArray(ref.g._aiMemory)?ref.g._aiMemory.filter(x=>x?._refereeCloseout&&x.turn===ref.turn):[];
       if(memos.length!==1||JSON.stringify(memos[0])!==a.memo)
         throw message('REFEREE_MEMO_INVALID','待封存记要与本期实账对不上');

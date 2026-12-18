@@ -163,7 +163,8 @@
       x=>line(x.title,120)&&line(x.content,1000)&&line(x.reply,500)&&ref(x.relatedTo));
     return {turn:g.turn,_edictTracker:orders,
       currentIssues:issues.map(x=>({id:x.id,title:x.title,description:x.description,status:x.status,
-        priority:Number.isFinite(x.priority)?x.priority:undefined,severity:typeof x.severity==='string'?x.severity:undefined})),
+        priority:Number.isFinite(x.priority)?x.priority:undefined,severity:line(x.severity,80)?x.severity:undefined,
+        category:line(x.category,80)?x.category:undefined,raisedTurn:Number.isSafeInteger(x.raisedTurn)?x.raisedTurn:undefined})),
       memorials:memorials.map(x=>({id:x.id,title:x.title,content:x.content,reply:x.reply,relatedTo:x.relatedTo}))};
   }
   function publicReview(g,review,all){
@@ -234,11 +235,45 @@
     const refs=group.decisions.length?group.decisions.map(x=>x.source):group.keys.slice();
     return 'p/'+turn+'/'+group.kind+'/'+refs.sort().map(encodeURIComponent).join('+');
   }
+  const carryLimit=20;
+  const publicIssueProofs=g=>new Map(publicInput(g).currentIssues.map(issue=>['currentIssue:'+issue.id,JSON.stringify(issue)]));
+  function plainIssue(item){
+    return item?.kind==='signal'&&!item.collision&&item.keys.length===1&&item.keys[0].startsWith('currentIssue:')?
+      item.keys[0]:null;
+  }
+  function publicCarry(g,items,proofs){
+    const box=g._refereePublicCarry;
+    if(box?.schema!==1||box.campaign!==g._campaignId||!g._campaignId||box.turn!==g.turn-1||
+       !Array.isArray(box.cases)||box.cases.length>carryLimit)return new Map();
+    const eligible=new Map(items.map(i=>[plainIssue(i),i]).filter(x=>x[0]));
+    const found=new Map();
+    for(const row of box.cases){
+      if(!row||!eligible.has(row.key)||typeof row.proof!=='string'||proofs.get(row.key)!==row.proof||
+         row.matter!==matterId(box.turn,eligible.get(row.key)))continue;
+      if(box.cases.filter(x=>x?.key===row.key).length===1)found.set(row.key,row.proof);
+    }
+    return found;
+  }
+  function carryAfter(intake,ctx){
+    const s=scope(intake,ctx);
+    if(!s?.offline)return null;
+    const live=publicIssueProofs(s.g),cases=[];
+    for(const row of s.docket.items()){
+      const key=plainIssue(row),proof=s.issueProofs.get(key);
+      if(!key||!proof||row.status!=='deferred'||row.id!=='p/'+s.turn+'/signal/'+encodeURIComponent(key)||
+         s.evidence.get(row.id)?.length!==1||s.evidence.get(row.id)[0].key!==key||
+         live.get(key)!==proof||s.selected.has(row.id)||s.collisions.has(row.id))continue;
+      cases.push({key,proof,matter:row.id});
+      if(cases.length===carryLimit)break;
+    }
+    return cases.length?{schema:1,campaign:s.g._campaignId,turn:s.turn,cases}:null;
+  }
   function create(previous,trialCtx){
     const trial=trialCtx!=null;
+    let offline=false;
     if(trial){
       if(!R.Turn?.isTrial(trialCtx))throw Error('实际裁判事务未授权，不能直接开接管案单');
-      R.Turn.current(trialCtx);
+      offline=!!R.Turn.current(trialCtx).offline;
     }
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
@@ -262,8 +297,9 @@
       }
     }
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,title:'必审·'+title}));
-    const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map();
-    const items=groups(rows).map(item=>{
+    const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map(),grouped=groups(rows);
+    const issueProofs=offline?publicIssueProofs(g):new Map(),carried=offline?publicCarry(g,grouped,issueProofs):new Map();
+    const items=grouped.map(item=>{
       const id=matterId(g.turn,item);
       if(item.decisions.length)selected.set(id,item.decisions);
       if(item.evidence.length)evidence.set(id,item.evidence);
@@ -272,11 +308,12 @@
         if(offer&&!offer.error)examQuotas.set(id,offer);
       }
       if(item.collision)collisions.add(id);
+      if(carried.has(plainIssue(item)))return {...item,id,from:'留案',title:'上期留案·'+item.title,note:'待复核原件；须重新调卷。'};
       return {...item,id};
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,ids:new Set(items.map(x=>x.id)),gaps:[],offline,issueProofs,carried,trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -541,6 +578,10 @@
       if(!s)return '';
       const fresh=new Map(),proof=[];
       signals(s.g,row=>fresh.set(row.evidence.key,row.evidence.text));
+      if(s.carried.size){
+        const issues=publicIssueProofs(s.g);
+        if([...s.carried].some(([id,prior])=>issues.get(id)!==prior))return '';
+      }
       for(const [id,items] of s.evidence)for(const e of items){
         if(fresh.get(e.key)!==e.text){
           const p=s.book&&examQuotaReceipt(s,id,s.book.of(id));
@@ -578,5 +619,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

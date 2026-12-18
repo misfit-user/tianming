@@ -98,9 +98,11 @@ async function rejected(input){
   assert.equal(w.game.letters.length,0);assert.equal(w.game._edictTracker.length,0);
   assert.equal(w.online(),0);
 }
-(async()=>{
+if(require.main===module)(async()=>{
   await success(false);await success(true);
   for(const kind of ['route','date','alias'])await altered(kind);
   for(const input of [{samePlace:true},{foreign:true},{ambiguous:true},{mixed:true},{nameless:true}])await rejected(input);
   console.log('PASS exact original native education decree dispatches once in the isolated turn without certifying delivery; malformed or unauthorized sources stay unsent');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+module.exports={prepared};

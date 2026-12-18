@@ -355,7 +355,8 @@
       }
     }
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,title:'必审·'+title}));
-    const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map(),grouped=groups(rows);
+    const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map(),dispatches=new Map(),grouped=groups(rows);
+    const dispatchId=offline&&R.Turn.dispatchId(trialCtx);
     const issueProofs=offline?publicIssueProofs(g):new Map(),carried=offline?publicCarry(g,grouped,issueProofs):new Map();
     const items=grouped.map(item=>{
       const id=matterId(g.turn,item);
@@ -364,6 +365,10 @@
       if(trial&&item.kind==='order'&&item.keys.length===1&&item.evidence[0]?.key.startsWith('edictTracker:')){
         const no=item.evidence[0].key.slice('edictTracker:'.length),offer=R.Civic?.examPlaces?.trialView(g,no);
         if(offer&&!offer.error)examQuotas.set(id,offer);
+        if(no===dispatchId&&!item.collision&&!item.decisions.length){
+          const proof=R.Civic?.edictTransit?.trialView(g,no);
+          if(proof)dispatches.set(id,proof);
+        }
       }
       if(item.collision)collisions.add(id);
       if(carried.has(plainIssue(item)))return {...item,id,from:'留案',title:'上期留案·'+item.title,note:'待复核原件；须重新调卷。'};
@@ -371,7 +376,7 @@
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,ids:new Set(items.map(x=>x.id)),gaps:[],offline,issueProofs,carried,trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,dispatches,ids:new Set(items.map(x=>x.id)),gaps:[],offline,issueProofs,carried,trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -498,12 +503,18 @@
     if(!s?.offline)return null;
     return TM.Timeline.acknowledgeCaseReviews(s.g,[...s.acknowledged.values()]);
   }
+  function reviewedDispatch(intake,ctx){
+    const s=scope(intake,ctx),read=s?.acknowledgedDispatch;
+    if(!s?.offline||!read||s.docket.get(read.matter)?.status!=='deferred')return null;
+    return read.offer;
+  }
   // 共用最小装配。trial 只从真实事务的封闭试验调用；纳入的提醒签收不授予处置权。
   function prepare(previous,trialCtx){
     const intake=create(previous,trialCtx),writes=R.Writes.create({intake}),docket=intake.docket;
     const s=scopes.get(intake),trial=s.trialCtx;
     s.book=writes.book;
     s.reviewed=new Map();
+    s.dispatchReads=new Map();
     s.councilReads=new Map();
     s.acknowledged=new Map();
     function active(a,ctx){
@@ -536,6 +547,13 @@
           ctx.seen.saw('examQuota:'+offer.id,offer.text,undefined,offer.proof);
           notes.push('原颁行：'+offer.text+'。另轮方可用 settleExamPlaces；本件只办名额。');
         }
+        const dispatch=s.dispatches.get(x.id);
+        if(dispatch){
+          if(R.Civic.edictTransit.trialView(s.g,dispatch.id)?.proof!==dispatch.proof)
+            return reject('交驿原据已变，不能调卷');
+          s.dispatchReads.set(x.id,ctx.round);
+          notes.push(dispatch.text+' 另轮可用 reportEdictInTransit 留原在途回报；不报送达、承办或办成。');
+        }
         const face=facetProof(s,x);
         if(!face)notes.push('此面有登记决定须先办理并结实账。');
         else if(face.length)notes.push('本面以实账为准：'+face.join('、'));
@@ -557,6 +575,16 @@
         return {ok:true,text:'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
+    if(s.dispatches.size)tools.push(spec('reportEdictInTransit',
+      '按已调阅的本期原件记录此诏仍在途，仍留原案待回；不代填送达、进度或结果。',['matter'],(a,ctx)=>{
+        const s=active(a,ctx),offer=s?.dispatches.get(a.matter),seen=s?.dispatchReads.get(a.matter);
+        if(!offer||s.acknowledgedDispatch||docket.active()?.id!==a.matter||!Number.isSafeInteger(seen)||seen>=ctx.round)
+          return reject('须另轮先调阅本期同号交驿原件');
+        if(R.Civic.edictTransit.trialView(s.g,offer.id)?.proof!==offer.proof||writes.book.of(a.matter).length||
+          !docket.defer(a.matter,'已调本期交驿实据，尚未送达和执行。').ok)return reject('交驿原据有变，未记回报');
+        s.acknowledgedDispatch={matter:a.matter,offer};
+        return {ok:true,text:'拟记本期在途回报，待存档确认。未送达、未执行，原案留待交查。',matters:[a.matter]};
+      },'control'));
     if(ruleCatalogue(intake).length)tools.push(spec('readRulePack','取本案的官方规矩正文；只读，不代替调原卷或写前查看。',['matter','rule'],(a,ctx)=>{
       const s=active(a,ctx);
       if(!s||ruleOf(s,a.matter)!==a.rule)return reject('规矩包不适用此在办原案');
@@ -726,5 +754,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

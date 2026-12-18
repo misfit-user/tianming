@@ -268,7 +268,7 @@
     t._dispatchOrigin=proof;
     return {id:e.id,courier:l.id,turn:ref.turn,paper:json(e),ink:json(candidate.q),letter:json(l),tracker:json(t)};
   };
-  R.Civic.edictTransit.trialRetained=function(g,proof,settling){
+  R.Civic.edictTransit.trialRetained=function(g,proof,settling,report){
     function exact(rows,key,id,body){
       var hits=Array.isArray(rows)?rows.filter(x=>x?.[key]===id):[];
       return hits.length===1&&json(hits[0])===body;
@@ -281,6 +281,7 @@
     if(matches.length!==1||t.id!==proof.id||g._edictTracker.some(x=>x!==t&&[x?._letterIds,x?._noticeLetterIds].some(ids=>
        ids!=null&&(!Array.isArray(ids)||ids.includes(proof.courier)))))return false;
     if(!settling)return json(t)===proof.tracker&&json(dispatch(g,t))===json(t._dispatchOrigin);
+    if(report)return g.turn===proof.turn+1&&json(t)===report;
     // Native turn rendering projects one "not reported" row after the day
     // advances. It is not a reply or a write permission and may add no effects.
     var {outcomes,...record}=t;
@@ -288,6 +289,25 @@
       json(outcomes)===json([TM.EdictOutcomes.missingReport(record,proof.turn,[])]);
   };
 
+  R.Civic.edictTransit.trialView=function(g,id){
+    var v=transit(g,id);
+    if(!v||v.error)return null;
+    var days=v.t._dispatchOrigin;
+    return {id:id,proof:json(v.proof),text:'鸿雁实寄日序 '+days[6]+'，原驿程预计送达日序 '+days[7]+
+      '（第 '+days[8]+' 回合）。尚未送达，未开始执行。'};
+  };
+  R.Civic.edictTransit.recordTrial=function(ctx,dispatchProof,read){
+    var ref=R.Turn.current(ctx),g=ref.g;
+    if(!ref.offline||!read||read.id!==dispatchProof?.id||!this.trialRetained(g,dispatchProof))return null;
+    var live=this.trialView(g,read.id);
+    if(!live||live.proof!==read.proof)return null;
+    var t=g._edictTracker.find(r=>r.id===read.id);
+    TM.EdictOutcomes.recordTransit(g,t);
+    var receipts=TM.EdictOutcomes.forTurn(g,ref.turn).filter(r=>r.edictId===read.id),r=receipts[0];
+    return receipts.length===1&&r.status==='pending_delivery'&&t.status===r.status&&r.coverage==='reported'&&
+      !r.assignee&&r.progressPercent===0&&r.effects.length===0&&r.clauses.length===0&&
+      t.feedback===r.feedback&&t.progressPercent===0?json(t):null;
+  };
   // 只有议前明确选公议、新开席、原封驳、未起复的题名可移到待议册。
   // 本批不复制草诏、发言、席次、站队、模型理由；非新公议、旧留中无证均不接。
   var seats=new WeakMap();

@@ -431,6 +431,7 @@
       '尚无写主的公文只调卷和留案，不冒充办妥；登记决定没结则不能收工。' +
       (a.docket.items().some(x=>x.kind==='royalNotice')?'本人已签原议只调原回执、另轮核阅；不得再选，不进公开史。':'') +
       (a.tools.some(t=>t.name==='acknowledgeDueReview')?'公开到期弹章可另轮签收提醒，原案仍待决，不当作已办。':'') +
+      (a.tools.some(t=>t.name==='reportEdictInTransit')?'本期原交驿可另轮留经核的在途回报，不列作送达或已办。':'') +
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。'+
       (packs.length?'\n官方规矩（readRulePack 按案展开；不代替调卷）：'+packs.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'') +
       (lessons.length?'\n本局心得（仅经验，readLesson 按案展开）：'+lessons.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'');
@@ -516,6 +517,11 @@
       tag.royalNotice=R.Intake.signedCouncilProof(a.intake,modelScope);
       tag.reviewReads=R.Intake.closeReviewReads(a.intake,modelScope);
       if(!tag.reviewReads)throw message('REFEREE_SOURCE_CHANGED','待签收到期提醒的原据已变，未提交');
+      const dispatch=R.Intake.reviewedDispatch(a.intake,modelScope);
+      if(dispatch){
+        tag.dispatchReport=R.Civic?.edictTransit?.recordTrial(ctx,tag.dispatched,dispatch);
+        if(!tag.dispatchReport)throw message('REFEREE_SOURCE_CHANGED','交驿回报与本期原寄凭据不符');
+      }
       tag.memo=appendCloseout(ref,summary,tag.reviewReads);
     }
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
@@ -563,7 +569,7 @@
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.offline){
-      if(a.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,a.dispatched,true))
+      if(a.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,a.dispatched,true,a.dispatchReport))
         throw message('REFEREE_SOURCE_CHANGED','待封存的本期交驿凭据已变，未提交');
       if(!removedLessonRetained(ref,a.removedLesson))
         throw message('REFEREE_SOURCE_CHANGED','待封存的心得移除不再与原凭据相符');
@@ -602,11 +608,14 @@
     }
   }
 
+  function dispatchId(ctx) {
+    return current(ctx).offline?turns.get(ctx)?.dispatched?.id:undefined;
+  }
   function startOffline(signal,port){
     if(R.Rehearsal?.authorized?.(port)!==true)return {ok:false,state:'blocked'};
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

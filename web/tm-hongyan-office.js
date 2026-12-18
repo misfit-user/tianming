@@ -1048,7 +1048,193 @@ function _ltRecall(letterId) {
   renderLetterPanel();
 }
 
+// A private paper can authorize only the stage and participants of its actual
+// received original. The ordinary and desktop mailboxes share this read gate;
+// neither creates actions, transfers, or a second ledger.
+var _ltDocumentPaper = (() => {
+  const w = window;
+  function documentReplyProof(row, g = w.GM) {
+    if (!row || row.out || !row.l.npcPlanId) return null;
+    const l = row.l;
+    const plans = Array.isArray(g._npcPlans) ? g._npcPlans.filter(p => p?.id === l.npcPlanId) : [];
+    const p = plans.find(p => p.version === 2 && p.type === 'private_correspondence' &&
+      !p.localActivity && (p.task?.kind === 'document' || p.messages?.[0]?.data?.task?.kind === 'document'));
+    if (!p) return null; // Legacy and official duties retain their existing path.
+    const agreement = p.status === 'awaiting_agreement', delivery = p.status === 'ready', feedback = p.status === 'awaiting_feedback';
+    const deferred = p.status === 'deferred';
+    const requesterTakingTurn = agreement || feedback;
+    const recipient = requesterTakingTurn ? p.actorId : p.targetId, sender = requesterTakingTurn ? p.targetId : p.actorId;
+    const kind = feedback ? 'feedback' : delivery ? 'delivery' : agreement ? 'agreement' : 'request';
+    const denied = {kind,ready:false};
+    const me = w.TM?.Player?.getCharacter?.(g);
+    const activeIds = [g.playerCharacterId,g.playerInfo?.characterId].filter(id => id != null && id !== '');
+    if (w.TM?.Referee?.Rehearsal?.partition?.() || g.busy || g._endTurnBusy || g._endTurnCommitPending || g._loadHydrationPending ||
+        !['awaiting_response','deferred','awaiting_agreement','ready','awaiting_feedback'].includes(p.status) ||
+        p.task?.kind!=='document' || p.task.requestKind==='sourced-duty' || p.remainingTask || p.partial ||
+        plans.length !== 1 || !me || me.isPlayer !== true || me.alive === false || me.dead ||
+        me._missing || me.missing || me._captured || me.captured || me._fled || me.fled ||
+        !activeIds.length || activeIds.some(id => id !== me.id) ||
+        p.cancelRequested || !Number.isSafeInteger(p.nextTurn) || !Number.isSafeInteger(g.turn) ||
+        p.nextTurn < 1 || (!delivery && !deferred && p.nextTurn > g.turn) || recipient !== me.id || p.nextActorId !== me.id ||
+        !Array.isArray(g.chars) || g.chars.filter(c => c?.isPlayer === true || c?.id === me.id).length !== 1 ||
+        !Array.isArray(g.letters) || g.letters.filter(x => x?.id === l.id).length !== 1) return denied;
+    if (!feedback && (!Array.isArray(p.steps) || p.steps.length || p.progress!==0)) return denied;
+    const received = p.knowledge?.[me.id];
+    if ((!delivery && !deferred && (received?.stage !== p.status || received?.lastMessageId !== l.id)) ||
+        typeof l.id !== 'string' || !l.id || l.npcMessageId !== l.id || l.toId !== me.id ||
+        l.fromId !== sender || sender === me.id || l.status !== 'delivered' || l.subjectLine !== p.intent ||
+        l._npcInitiated !== true || l._playerReplied) return denied;
+    const senders = g.chars.filter(c => c?.id === sender);
+    const messages = Array.isArray(p.messages) ? p.messages.filter(m => m?.id === l.id) : [];
+    const m = messages[0];
+    if (senders.length !== 1 || senders[0].alive === false || senders[0].dead ||
+        !senders[0].name || senders[0].name !== l.from || !me.name || me.name !== l.to ||
+        g.chars.filter(c => c?.name === l.from).length !== 1 ||
+        messages.length !== 1 || (!delivery && m.kind !== (feedback?'delivery':agreement?'response':'request')) ||
+        l._replyExpected !== (m.kind!=='agreement') ||
+        m.sourceId !== p.id || m.status !== 'delivered' ||
+        m.toId !== me.id || m.fromId !== sender || typeof m.content !== 'string' || m.content !== l.content ||
+        !Number.isSafeInteger(m.sentTurn) || !Number.isSafeInteger(m.deliveredTurn) ||
+        m.sentTurn < 1 || !Number.isSafeInteger(m.deliveryTurn) || m.deliveryTurn <= m.sentTurn ||
+        m.deliveredTurn < m.deliveryTurn || m.deliveredTurn > g.turn ||
+        l.sentTurn !== m.sentTurn || l.deliveryTurn !== m.deliveredTurn ||
+        (!feedback && (m.data?.revision !== p.revision || m.data?.termsVersion !== p.termsVersion)) ||
+        !Number.isSafeInteger(p.revision) || p.revision < 1 ||
+        !Number.isSafeInteger(p.termsVersion) || p.termsVersion < 1) return denied;
+    try {
+      const task = JSON.stringify(p.task);
+      if (feedback) {
+        // The document inside the received actual envelope is the only thing
+        // this feedback certifies. No funding/appointment or report by itself.
+        const steps = Array.isArray(p.steps) ? p.steps : [], step = steps[0];
+        const refs = step?.operationRefs;
+        if (p.messages.at(-1)!==m || p.progress!==1 || steps.length!==1 || typeof step.id!=='string' || !step.id ||
+            step.turn!==m.sentTurn || step.kind!=='document' || JSON.stringify(step.requestedTask)!==task ||
+            !step.paid || Object.keys(step.paid).length || !Array.isArray(m.data?.operationRefs) || m.data.operationRefs.length ||
+            !Array.isArray(refs) || refs.length!==1 || refs[0]?.kind!=='npc_message' || refs[0]?.id!==m.id ||
+            !m.content.trim() || p.nextTurn!==m.deliveredTurn) return denied;
+        return {kind,ready:true,g,l,p,m,me,task,witness:JSON.stringify([step.id,step.turn,m.deliveredTurn])};
+      }
+      if (delivery) {
+        const witness = documentDelivery(p,m,received,task,g.turn);
+        return witness ? {kind,ready:p.nextTurn<=g.turn,due:p.nextTurn,witness,g,l,p,m,me,task} : denied;
+      }
+      if (deferred) {
+        const chain=originalDocumentThread(p,g.turn), last=p.messages.at(-1);
+        if (!chain || chain.request!==m || chain.tail.length || !chain.deferrals.length ||
+            JSON.stringify(m.data.task)!==task || p.nextTurn!==chain.due ||
+            received?.stage!=='responded' || received.lastMessageId!==last.id) return denied;
+        return {kind,ready:p.nextTurn<=g.turn,due:p.nextTurn,witness:JSON.stringify(chain.deferrals),g,l,p,m,me,task};
+      }
+      if (!agreement) {
+        if (p.messages.length!==1 || p.nextTurn!==m.deliveredTurn) return denied;
+        return JSON.stringify(m.data.task) === task ? {kind:'request',ready:true,g,l,p,m,me,task} : denied;
+      }
+      // The visible counteroffer may change dates/conditions but not silently
+      // replace the paper's underlying task or introduce undisplayed materials.
+      const offer=m.data, chain=originalDocumentThread(p,g.turn);
+      if (!chain || chain.tail.length!==1 || chain.tail[0]!==m || m.sentTurn<chain.due ||
+          JSON.stringify(chain.request.data.task)!==task ||
+          !['conditions','partial'].includes(offer.response) || !m.content ||
+          offer.terms !== m.content || p.terms !== offer.terms ||
+          !Number.isSafeInteger(offer.dueTurn) || offer.dueTurn < 1 || p.agreedDueTurn !== offer.dueTurn ||
+          p.proposedTask != null || p.pendingAgreement != null || p.requiresRevisedTask ||
+          offer.revisedTask != null || offer.basis != null || p.proposedBasis != null ||
+          (offer.sourceRefs != null && (!Array.isArray(offer.sourceRefs) || offer.sourceRefs.length))) return denied;
+      return {kind:'agreement',ready:true,g,l,p,m,me,task,counter:offer.response,due:offer.dueTurn};
+    } catch (_) { return denied; }
+  }
+  function documentedMessage(m,p,kind,from,to,turn) {
+    return m?.kind===kind && m.sourceId===p.id &&
+      typeof m.id==='string' && !!m.id && m.fromId===from && m.toId===to && m.status==='delivered' &&
+      Number.isSafeInteger(m.sentTurn) && Number.isSafeInteger(m.deliveredTurn) &&
+      m.sentTurn>=1 && Number.isSafeInteger(m.deliveryTurn) && m.deliveryTurn>m.sentTurn &&
+      m.deliveredTurn>=m.deliveryTurn && m.deliveredTurn<=turn &&
+      m.data?.revision===p.revision && m.data?.termsVersion===p.termsVersion;
+  }
+  const hasDocumentSources = data => data?.sourceRefs != null &&
+    (!Array.isArray(data.sourceRefs) || data.sourceRefs.length > 0);
+  function originalDocumentThread(p,turn) {
+    const messages = p.messages;
+    if (!Array.isArray(messages) || messages.length<2 || new Set(messages.map(m=>m?.id)).size!==messages.length) return null;
+    const {actorId,targetId}=p, request=messages[0];
+    if (!documentedMessage(request,p,'request',actorId,targetId,turn) || request.data.task?.kind!=='document') return null;
+    let due=request.deliveredTurn, i=1;
+    const deferrals=[];
+    for (;i<messages.length && messages[i]?.data?.response==='defer';i++) {
+      const prior=messages[i], d=prior.data;
+      if (!documentedMessage(prior,p,'response',targetId,actorId,turn) || prior.sentTurn<due ||
+          !Number.isSafeInteger(d.dueTurn) || d.dueTurn<1 || d.revisedTask!=null ||
+          d.basis!=null || hasDocumentSources(d)) return null;
+      // This is the original deferred delivery rule, not a second clock.
+      due=Math.max(prior.deliveredTurn+1,d.dueTurn);
+      deferrals.push([prior.id,prior.sentTurn,prior.deliveredTurn,d.dueTurn]);
+    }
+    return {request,due,deferrals,tail:messages.slice(i)};
+  }
+  function documentDelivery(p, paper, knowledge, task, turn) {
+    // The due performance concerns the original request, or the original
+    // received agreement when the conditions were counteroffered. No other
+    // old letter gets to send a document merely because the plan is ready.
+    const chain=originalDocumentThread(p,turn);
+    if (!chain || ![1,2].includes(chain.tail.length)) return null;
+    const {actorId,targetId}=p, {request}=chain, [response,agreed]=chain.tail;
+    if (!documentedMessage(response,p,'response',targetId,actorId,turn) || response.sentTurn<chain.due ||
+        response.data.revisedTask!=null || response.data.basis!=null || hasDocumentSources(response.data)) return null;
+    const r=response.data;
+    if (!Number.isSafeInteger(r.dueTurn) || r.dueTurn<1) return null;
+    if (!agreed) {
+      const work=r.workTurns;
+      if (paper!==request || JSON.stringify(request.data.task)!==task || r.response!=='accept' ||
+          knowledge?.stage!=='responded' || knowledge?.lastMessageId!==response.id ||
+          !Number.isSafeInteger(work) || work<1 || work>3 || p.nextTurn!==Math.max(response.deliveredTurn+work,r.dueTurn)) return null;
+    } else {
+      if (paper!==agreed || !['conditions','partial'].includes(r.response) || r.terms!==response.content ||
+          !documentedMessage(agreed,p,'agreement',actorId,targetId,turn) || agreed.sentTurn<response.deliveredTurn ||
+          agreed.data.response!=='accept' || agreed.data.task!=null || agreed.data.basis!=null || hasDocumentSources(agreed.data) ||
+          p.terms!==r.terms || p.agreedDueTurn!==r.dueTurn || p.nextTurn!==Math.max(agreed.deliveredTurn,r.dueTurn) ||
+          knowledge?.stage!=='ready' || knowledge?.lastMessageId!==agreed.id) return null;
+      // The original accept writer materializes exactly an empty source list
+      // on delivery, even if the initial plain request did not have a basis.
+      const expected = {...request.data.task};
+      if (Array.isArray(agreed.data.sourceRefs)) expected.basis = {...expected.basis,sourceRefs:[]};
+      if (JSON.stringify(expected)!==task) return null;
+    }
+    return JSON.stringify([request.id,chain.deferrals,response.id,response.content,r.response,r.dueTurn,r.terms,r.workTurns,
+      response.sentTurn,response.deliveredTurn,agreed?.id,agreed?.sentTurn,agreed?.deliveredTurn]);
+  }
+  const documentField = kind => ({request:'documentRequest',agreement:'documentAgreement',delivery:'documentDelivery',feedback:'documentFeedback'})[kind];
+
+  const documentReplyOffers = new WeakMap();
+  function replySnapshot(check) {
+    if (!check?.ready) return null;
+    const {g,l,p,m,me,task,kind,counter,due,witness}=check;
+    return {g,l,p,m,me,task,kind,counter,due,witness,turn:g.turn,campaign:g._campaignId,line:g._timelineId,
+      sid:g.sid,load:w._tmLoadGen,id:l.id,fromId:l.fromId,toId:l.toId,body:l.content,subject:l.subjectLine,sender:l.from,
+      revision:p.revision,termsVersion:p.termsVersion};
+  }
+
+  function check(l) { return l && documentReplyProof({l,out:false}); }
+  function offer(c) {
+    if (!c?.ready) return null;
+    const t=Object.freeze({});documentReplyOffers.set(t,replySnapshot(c));return t;
+  }
+  function consume(t,c) {
+    const old=documentReplyOffers.get(t), now=replySnapshot(c);
+    documentReplyOffers.delete(t);
+    return !!old && !!now && Object.keys(now).every(k=>now[k]===old[k]);
+  }
+  function choices(kind) {
+    if(kind==='agreement') return [['','请选是否改约'],['accept','接受改约'],['reject','不接受改约']];
+    if(kind==='delivery') return [['deliver','提交所写文书']];
+    if(kind==='feedback') return [['','请选择怎么回示'],['ack','仅确认收悉'],['satisfied','确有帮助'],['unsatisfied','还需改进']];
+    return [['accept','接受'],['reject','拒绝'],['conditions','提出条件'],['defer','延期'],['partial','部分答应']];
+  }
+  return {check,offer,consume,retire:t=>documentReplyOffers.delete(t),field:documentField,choices};
+})();
+
 function _ltCanReplyToOriginal(letter) {
+  if (_ltDocumentPaper.check(letter)?.ready === false) return false;
   return typeof TM === 'undefined' || TM.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(letter) !== false;
 }
 
@@ -1071,6 +1257,11 @@ function _ltReplyToNpc(letterId) {
     var plan=(GM._npcPlans||[]).find(function(p){return p.id===l.npcPlanId;}),player=(GM.chars||[]).find(function(c){return c.isPlayer;});
     var view=plan&&player&&TM.NPC.ActionLedger.planView(plan,player);
     var choices=view&&view.nextPhase==='perform'?[['','请选择回应'],['deliver','提交文书']]:view&&view.nextPhase==='feedback'?[['','请选择回应'],['ack','已收到'],['satisfied','有助于事项'],['unsatisfied','需要改进']]:[['','请选择回应'],['accept','接受'],['reject','拒绝'],['conditions','提出条件'],['defer','延期'],['partial','部分答应']];
+    var paper=_ltDocumentPaper.check(l);
+    if (paper) {
+      select._documentReplyTicket=_ltDocumentPaper.offer(paper);
+      choices=[['','请选择回应'],..._ltDocumentPaper.choices(paper.kind).filter(row=>row[0])];
+    }
     choices.forEach(function(row){
       var option=document.createElement('option');option.value=row[0];option.textContent=row[1];select.appendChild(option);
     });
@@ -1206,6 +1397,14 @@ function sendLetter() {
   if(originalPlanLetter && typeof TM!=='undefined' && TM.NPC && TM.NPC.ActionLedger) {
     var responseChoice=_opt ? { value: _opt.planChoice || '' } : _$('npc-plan-reply-choice');
     if(!responseChoice||!responseChoice.value){toast('请明确选择接受、拒绝或调整条件');return;}
+    var doc=_ltDocumentPaper.check(original), ticket=_opt ? _opt.documentReplyTicket : responseChoice._documentReplyTicket;
+    if (doc || ticket) {
+      if (!doc?.ready || _opt && (!Array.isArray(_opt.targets) || _opt.targets.length!==1 || _opt.targets[0]!==original.from)) {
+        _ltDocumentPaper.retire(ticket);toast('请重新核对原函及收件人');return;
+      }
+      if (!_ltDocumentPaper.choices(doc.kind).some(row=>row[0]===responseChoice.value)) {toast('请选择当前原函可用的回应');return;}
+      if (!_ltDocumentPaper.consume(ticket,doc)) {toast('原函或视角已变，请重新展开');return;}
+    }
     var response=TM.NPC.ActionLedger.playerRespond(originalPlanLetter.npcPlanId,responseChoice.value,content);
     if(!response||!/^(submitted|completed)$/.test(response.outcome)){toast(response&&response.reason||'此事项暂不能回应');return;}
     originalPlanLetter._playerReplied=true;

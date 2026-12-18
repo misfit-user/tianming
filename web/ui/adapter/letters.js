@@ -195,17 +195,20 @@ function etaOf(l) {
   return '';
 }
 function view({ l, out }) {
+  const paper = !out && l.npcPlanId ? w._ltDocumentPaper?.check(l) : null;
   const g = G();
   const inFlight = !out && l.status === 'traveling';
   const lost = l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + lateTurns());
   const suspects = g._letterSuspects || [];
   const replied = out && replyIn(l);
   const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
-  const canReply = received && !l._playerReplied && !l._localActivity &&
+  const canReply = paper?.ready !== false && received && !l._playerReplied && !l._localActivity &&
     w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false;
   const st = fn('_ltGetStatusText');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
+    ...(paper ? { [w._ltDocumentPaper.field(paper.kind)]: paper.ready?'ready':paper.due?'waiting':'unverified',
+      ...(paper.due ? {[w._ltDocumentPaper.field(paper.kind)+'Due']:paper.due} : {}) } : {}),
     id: l.id, out, from: l.from, to: l.to, typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),
     urgency: URG[l.urgency] || '驿递', cipher: l._cipher && l._cipher !== 'none' ? label('LETTER_CIPHERS', l._cipher) || '' : '',
     token: l._tokenUsed ? label('LETTER_TOKENS', l._tokenUsed) : '',
@@ -321,6 +324,8 @@ export function planChoices(id) {
   const { l } = row;
   const ledger = w.TM && w.TM.NPC && w.TM.NPC.ActionLedger;
   if (ledger?.playerOfficeLetterReplyable?.(l) === false) return null;
+  const paper = w._ltDocumentPaper?.check(l);
+  if (paper) return paper.ready ? w._ltDocumentPaper.choices(paper.kind) : null;
   const plan = (g._npcPlans || []).find((p) => p && p.id === l.npcPlanId);
   const me = player(g);
   const v = plan && me && ledger && typeof ledger.planView === 'function' ? ledger.planView(plan, me) : null;
@@ -475,13 +480,26 @@ export function installBridge() {
 // ---------- 遣使 ----------
 // opts：{ content, targets, urgency, letterType, cipher, sendMode, agent, replyingTo, planChoice }。
 // 内核成败都以 toast 告知（总线 kernel:toast）；这里按 GM.letters 是否新增（计划来函则看原函是否已回应）判成败
+export function offerDocumentReply(id,displayed) {
+  const row=byId(id), d=row && !row.out && w._ltDocumentPaper?.check(row.l);
+  if (!d?.ready || !displayed || displayed.id!==id || displayed.out ||
+      displayed.content!==row.l.content || displayed.from!==row.l.from || displayed.to!==row.l.to ||
+      displayed.status!==row.l.status || displayed[w._ltDocumentPaper.field(d.kind)]!=='ready' ||
+      displayed[w._ltDocumentPaper.field(d.kind)+'Due']!==d.due) return null;
+  return w._ltDocumentPaper.offer(d);
+}
+export function retireDocumentReply(token) { w._ltDocumentPaper?.retire(token); }
 export function send(opts) {
   const f = fn('sendLetter');
   if (!f) throw new Error('内核缺 sendLetter');
   const g = G();
   const before = (g.letters || []).length;
   const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
-  if (opts.replyingTo && (!orig || !view(orig).can.reply)) return { ok: false, count: 0 };
+  if ((opts.replyingTo && (!orig || !view(orig).can.reply)) ||
+      (opts.documentReplyTicket && (!orig || !w._ltDocumentPaper?.check(orig.l)))) {
+    retireDocumentReply(opts.documentReplyTicket);
+    return { ok:false,count:0 };
+  }
   f({ ...opts });
   const added = (G().letters || []).length - before;
   const ok = added > 0 || !!(orig && orig.l.npcPlanId && orig.l._playerReplied);

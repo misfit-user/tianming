@@ -37,7 +37,8 @@ function snapColumns(el) {
 export function createLetters({ root, study, game, profile, onClose, onPerson }) {
   const L = game.letters;
   let prof = profile();
-  let opened = false;
+  let opened = false, closing = false, opening = null;
+  let documentReplyTicket = null, replyPaint = 0;
   let person = null;              // 选中的人（名册里的一条，或写过信而不在名册的人）
   let multi = false;              // 群发
   const picked = new Set();       // 群发选中的人名
@@ -206,7 +207,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     multi = true;
     picked.clear();
     mode = 'compose';
-    replyTo = null;
+    clearReply();
     render();
   }
   function choose(c) {
@@ -216,7 +217,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       return;
     }
     person = c;
-    replyTo = null;
+    clearReply();
     const th = L.thread(c.name);
     if (th.length) {
       const fresh = [...th].reverse().find((v) => (v.unread && !v.inFlight) || v.replyNew);
@@ -234,7 +235,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     picked.clear();
     person = L.person(v.out ? v.to : v.from);
     current = v.id;
-    replyTo = null;
+    clearReply();
     mode = 'read';
     render();
   }
@@ -243,7 +244,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     picked.clear();
     person = null;
     current = null;
-    replyTo = null;
+    clearReply();
     intcAt = i;
     mode = 'intc';
     render();
@@ -287,10 +288,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       avatar('av', person, onPerson),
       h('div', h('b', person.name), h('small', person.title), h('small', person.travel ? `${person.location} → ${person.travel}${person.travelDays ? `（${num(person.travelDays)}日）` : ''}` : person.location),
         note ? h('small.reach' + (person.away || person.blocked ? '.bad' : ''), note) : null));
-    const newBtn = person.away ? null : h('button.q-yapai.lt-new', { type: 'button', onclick: () => { replyTo = null; mode = 'compose'; render(); } }, t.compose);
+    const newBtn = person.away ? null : h('button.q-yapai.lt-new', { type: 'button', onclick: () => { clearReply(); mode = 'compose'; render(); } }, t.compose);
     replaceChildren(right, head, h('div.lt-rbtn', newBtn, h('small', th.length ? `往来${num(th.length)}封` : t.empty)),
       h('div.lt-thread.q-scroll', [...th].reverse().map((v) => h('button.lt-mi' + (mode === 'read' && v.id === current ? '.on' : '') + (v.out ? '.out' : '.in'), {
-        type: 'button', onclick: () => { current = v.id; replyTo = null; mode = 'read'; render(); }
+        type: 'button', onclick: () => { current = v.id; clearReply(); mode = 'read'; render(); }
       }, h('i.dir', v.out ? '去' : '来'),
       h('span.ttl', h('b', v.type), h('small', v.date)),
       h('span.tags', v.starred ? h('i.star', '★') : null, markOf(v) ? h('em' + (isNew(v) ? '.fresh' : ''), markOf(v)) : null),
@@ -320,7 +321,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       replaceChildren(quote, orig ? [col('qh', `来函　${orig.from}`), ...paragraphs(orig.content, 'q')] : []);
       quote.scrollLeft = 0;
       signCol.textContent = t.mine;
-      ta.placeholder = plan ? '附言（可略）……' : t.hint;
+      ta.placeholder = orig?.documentDelivery==='ready' ? '写下要交付的文书……' : plan ? '附言（可略）……' : t.hint;
       const key = draftKey();
       if (ta.dataset.key !== key) { ta.value = L.draft(key); ta.dataset.key = key; }
       paintMore();
@@ -362,7 +363,14 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (mode !== 'read') { meta.textContent = ''; return; }
     const v = current && L.letter(current);
     if (!v) { meta.textContent = ''; return; }
-    meta.textContent = [v.type, v.urgency, v.cipher, v.token, v.mode, v.multi ? `群发${num(v.multi)}人` : '', v.statusText].filter(Boolean).join('　·　');
+    const note = !game.perspective?.()?.previewing && (
+      v.documentFeedback==='ready' ? '原文书已送达 · 待本人回示' :
+      v.documentDelivery==='ready' ? '原约已成 · 可亲写交付' :
+      v.documentDelivery==='waiting' ? '原约已成 · 第'+num(v.documentDeliveryDue)+'回合可交' :
+      v.documentAgreement==='ready' ? '改约回书已到 · 待本人明定（第'+num(v.documentAgreementDue)+'回合）' :
+      v.documentRequest==='waiting' ? '原函已延期 · 第'+num(v.documentRequestDue)+'回合可再答' :
+      v.documentRequest==='ready' ? '请书已到 · 轮到本人回书' : '');
+    meta.textContent = [note,v.type, v.urgency, v.cipher, v.token, v.mode, v.multi ? `群发${num(v.multi)}人` : '', v.statusText].filter(Boolean).join('　·　');
   }
   // 拟书时笺下写明这封信的路程，缓急、递送一换就跟着变
   function composeNote() {
@@ -388,14 +396,46 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     modePick = qianzi(L.SEND_MODES.map(([value, label, title]) => ({ value, label, title })), { value: 'multi_courier', onchange: () => { renderBar(); renderMeta(); } });
   }
   function slip(label, onclick, cls = '') { return h('button.slip' + cls, { type: 'button', onclick }, label); }
+  function clearReply() {
+    if (documentReplyTicket) L.retireDocumentReply?.(documentReplyTicket);
+    documentReplyTicket = null;
+    replyTo = null;
+    replyPaint++;
+  }
+  const boundReply = v => v.documentRequest || v.documentAgreement || v.documentDelivery || v.documentFeedback;
+  function startReply(v, paint) {
+    if (boundReply(v) && (paint !== replyPaint || !opened || closing || mode !== 'read' || current !== v.id ||
+        game.perspective?.()?.previewing)) return;
+    const token = boundReply(v) ? L.offerDocumentReply?.(v.id,v) : null;
+    if (boundReply(v) && !token) return;
+    clearReply();
+    if (token) planPick = null; // a new verified paper can keep the draft, never the old decision
+    documentReplyTicket = token;
+    replyTo = v.id;
+    mode = 'compose';
+    render();
+  }
   function renderBar() {
+    const paint = ++replyPaint;
     const t = prof.letters;
     if (mode === 'idle' || mode === 'intc') { replaceChildren(bar); return; }
     if (mode === 'compose') {
       const plan = replyTo ? L.planChoices(replyTo) : null;
+      if (documentReplyTicket && !plan) {
+        replaceChildren(bar,h('small','原请书已变，请重新展开；草稿仍在。'));
+        return;
+      }
       if (plan) {
-        if (!planPick || planPick.dataset.for !== replyTo) { planPick = qianzi(plan.map(([value, label]) => ({ value, label })), { value: plan[0][0] }); planPick.dataset.for = replyTo; }
-        replaceChildren(bar, group('回应', planPick), slip(t.send, () => send(), '.go'));
+        const ticket = documentReplyTicket;
+        const pickerKey = plan.map(([value])=>value).join('/');
+        if (!planPick || planPick.dataset.for !== replyTo || planPick.dataset.choices !== pickerKey) {
+          planPick = qianzi(plan.map(([value,label]) => ({value,label})),{value:plan[0][0]});
+          planPick.dataset.for = replyTo;
+          planPick.dataset.choices = pickerKey;
+        }
+        const currentOffer = ticket && L.letter(replyTo);
+        const label = currentOffer?.documentAgreement==='ready' ? '改约：第'+num(currentOffer.documentAgreementDue)+'回合' : '回应';
+        replaceChildren(bar, group(label, planPick), slip(t.send, () => send(ticket,paint), '.go'));
         return;
       }
       const type = L.types(prof.letters.types).find((x) => x.key === typePick.getValue());
@@ -411,7 +451,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
     const rest = L.inbox(keep).fresh.filter(isNew);
     replaceChildren(bar,
-      v.can.reply && !(person && person.away) ? slip(t.reply, () => { replyTo = v.id; mode = 'compose'; render(); }, '.go') : null,
+      v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(v.documentFeedback==='ready'?'回示文书':v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
       v.can.suspect ? slip('存疑', run(L.act.suspect, v.id)) : null,
       v.can.verify ? slip('遣使核实', run(L.act.verify, v.id)) : null,
@@ -433,23 +473,26 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     clearTimeout(sealTimer);
     sealTimer = setTimeout(() => fold.classList.remove('sent'), 1500);
   }
-  function send() {
+  function send(expected,paint) {
+    if (!opened || closing || mode!=='compose' || (expected && (expected!==documentReplyTicket || paint!==replyPaint)) ||
+        (documentReplyTicket && (expected!==documentReplyTicket || game.perspective?.()?.previewing))) return;
     const names = multi ? [...picked] : person ? [person.name] : [];
     if (!names.length) { toast('请先在左列择定收信人'); return; }
     const plan = replyTo ? L.planChoices(replyTo) : null;
-    const content = ta.value.trim() || (plan ? '谨复。' : '');
+    const content = ta.value.trim() || (plan && !['deliver','conditions','partial'].includes(planPick.getValue()) ? '谨复。' : '');
     if (!content) { toast('请写下信函内容'); ta.focus(); return; }
     const opts = plan
       ? { content, targets: names, replyingTo: replyTo, planChoice: planPick.getValue() }
       : { content, targets: names, replyingTo: replyTo || undefined, letterType: typePick.getValue(), urgency: urgPick.getValue(), cipher: cipherPick.getValue(),
         sendMode: modePick.getValue(), agent: modePick.getValue() === 'secret_agent' ? agentSel.value : '' };
+    if (documentReplyTicket) opts.documentReplyTicket = documentReplyTicket;
     let r;
     try { r = L.send(opts); } catch (e) { toast(e.message); return; }
     if (!r.ok) return;                                    // 内核已以 toast 说明缘故
     stampSent();
     L.setDraft(draftKey(), '');
     ta.value = '';
-    replyTo = null;
+    clearReply();
     if (multi) { multi = false; picked.clear(); mode = person ? 'read' : 'idle'; }
     if (person) {
       const th = L.thread(person.name);
@@ -488,87 +531,125 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   const veil = h('div.dk-veil');
   root.append(veil);
   const fade = (on) => new Promise((r) => { veil.classList.toggle('on', on); setTimeout(r, on ? 280 : 360); });
+  function cancelOpening(restoreDesk) {
+    if (!opening) return false;
+    opening = null;
+    veil.classList.remove('on');
+    if (restoreDesk) onClose?.();
+    return true;
+  }
   async function open(name) {
+    if (closing || opening) return;
     if (opened) {                                         // 书札开着时从人物窗、右键单点「传书」：换个人
       if (name) { multi = false; picked.clear(); tab = 'roster'; choose(L.person(name)); }
       return;
     }
-    prof = profile();
-    await fade(true);
-    study.setMemorialPaper(SHEET);
-    study.setShot('memorial');
-    buildPickers();
-    replaceChildren(agentSel);
-    roster = L.contacts();
-    multi = false;
-    picked.clear();
-    query = '';
-    search.value = '';
-    const box = L.inbox();
-    keep = new Set(box.fresh.map((v) => v.id));
-    person = name ? L.person(name) : null;
-    mode = 'idle';
-    current = null;
-    replyTo = null;
-    fill();
-    // 点名来的就看这个人；否则有新信直接摊开最要紧的一封，有待复的先看来函一页，都没有就是名册
-    tab = !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
-    if (person) choose(person);
-    else if (box.fresh.length) openLetter(box.fresh[0]);
-    else render();
-    const rows = [...box.fresh, ...box.waiting, ...box.transit, ...box.trouble];
-    const text = roster.map((c) => c.name + c.title + c.location + c.group).join('')
-      + rows.map((v) => v.who.name + v.who.title + v.content + v.reply + v.type + v.date).join('')
-      + (person ? L.thread(person.name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
-    const t = prof.letters;
-    await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
-    opened = true;
-    fold.classList.add('on');
-    el.classList.add('on');
-    paintMore();
-    list.querySelector('.on')?.scrollIntoView({ block: 'center' });
-    await fade(false);
+    const op = opening = {};
+    try {
+      await fade(true);
+      if (opening !== op) return;
+      const warmProfile = profile();
+      const warmBox = L.inbox();
+      const rows = [...warmBox.fresh, ...warmBox.waiting, ...warmBox.transit, ...warmBox.trouble];
+      const text = L.contacts().map((c) => c.name + c.title + c.location + c.group).join('')
+        + rows.map((v) => v.who.name + v.who.title + v.content + v.reply + v.type + v.date).join('')
+        + (name ? L.thread(name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
+      const t = warmProfile.letters;
+      // Fonts may wait, but neither the old sheet nor its quote or compose
+      // controls may be painted before this specific opening survives.
+      await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
+      if (opening !== op) return;
+
+      prof = profile();
+      study.setMemorialPaper(SHEET);
+      study.setShot('memorial');
+      buildPickers();
+      replaceChildren(agentSel);
+      roster = L.contacts();
+      query = '';
+      search.value = '';
+      resetState();
+      const box = L.inbox();
+      keep = new Set(box.fresh.map((v) => v.id));
+      person = name ? L.person(name) : null;
+      fill();
+      opening = null;
+      opened = true;
+      // Always choose current rows, not the temporary collection for fonts.
+      // The opening shortcut is not consent to read a waiting letter.
+      tab = !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
+      if (person) choose(person);
+      else if (box.fresh.length) openLetter(box.fresh[0]);
+      else render();
+      fold.classList.add('on');
+      el.classList.add('on');
+      paintMore();
+      list.querySelector('.on')?.scrollIntoView({ block: 'center' });
+      await fade(false);
+    } finally {
+      if (opening === op) cancelOpening(true);
+    }
   }
   async function close() {
-    if (!opened) return;
+    if (cancelOpening(true)) return;
+    if (!opened || closing) return;
+    closing = true;
     if (mode === 'compose') L.setDraft(draftKey(), ta.value);
+    clearReply();
     await fade(true);
     opened = false;
     keep = new Set();
     fold.classList.remove('on');
     el.classList.remove('on');
+    clearDrawnLetter();
     study.setMemorialPaper(null);
     study.setShot('desk');
+    const reveal = fade(false);
+    closing = false;
     onClose?.();
-    await fade(false);
+    await reveal;
   }
   window.addEventListener('keydown', (e) => {
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
   function resetState() {
-    person = null;
-    multi = false;
-    picked.clear();
-    mode = 'idle';
-    current = null;
-    replyTo = null;
-    keep = new Set();
+    person=null;multi=false;picked.clear();mode='idle';current=null;clearReply();keep=new Set();
   }
+  function clearDrawnLetter() {
+    replaceChildren(flow);
+    replaceChildren(quote);
+    replaceChildren(list);
+    replaceChildren(right);
+    replaceChildren(bar);
+    replaceChildren(route);
+    fold.dataset.mode = el.dataset.mode = 'idle';
+    toCol.textContent = signCol.textContent = meta.textContent = '';
+    ta.value = '';
+    ta.dataset.key = '';
+    sentSeal.textContent = '';
+    fold.classList.remove('sent');
+  }
+
   function syncWorld() {
-    resetState();
-    if (!opened) return;
-    prof = profile();
-    roster = L.contacts();
+    cancelOpening(true);resetState();clearDrawnLetter();
+    if (!opened || closing) return;
+    prof = profile();roster = L.contacts();
     const box = L.inbox();
-    keep = new Set(box.fresh.map((v) => v.id));
-    fill();
+    keep = new Set(box.fresh.map((v) => v.id));fill();
     tab = box.fresh.length || box.waiting.length ? 'inbox' : 'roster';
-    if (box.fresh.length) openLetter(box.fresh[0]);
-    else render();
+    if (box.fresh.length) openLetter(box.fresh[0]); else render();
   }
   game.on('game:entered', syncWorld);
   game.on('view:changed', syncWorld);
-  game.on('game:left', resetState);
+  game.on('game:left', () => { cancelOpening(false);resetState();clearDrawnLetter(); });
+  game.on('game:advanced', () => {
+    if (cancelOpening(true)) {resetState();clearDrawnLetter();return;}
+    if (!opened || closing) return;
+    if (documentReplyTicket) {
+      if (mode==='compose') L.setDraft(draftKey(),ta.value);
+      clearReply();mode=current?'read':'idle';render();
+    } else if (mode==='read' && current && boundReply(L.letter(current)||{})) { renderMeta();renderBar(); }
+  });
   return { open, close, get opened() { return opened; } };
 }

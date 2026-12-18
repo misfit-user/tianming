@@ -452,6 +452,19 @@
     return verifiedArrivals(g,settledTurn,seat).map(x=>({fact:x.fact,id:x.letter.id,anchor:x.letter,
       proof:json([x.file.e,x.file.q,x.letter,x.track._dispatchOrigin,x.receipt])}));
   };
+  // This is evaluated afresh by the existing bound actor prompt. Nothing
+  // is copied into the common memory service or made into a promise to act.
+  R.Civic.edictTransit.receivedCourtPapers=function(g,actor,organization){
+    if(g!==global.GM||!R.Rehearsal?.ownsView?.(g,global.P)||g.busy||g._endTurnBusy||
+       g._endTurnCommitPending||g._loadHydrationPending||global.__newui?.game?.perspective?.()?.previewing)return [];
+    var issuer=R.Pending.playerSeat(g);
+    if(!issuer?.ruler||issuer.f!==organization||!actor||actor===issuer.a||actor.factionId!==organization.id||
+       W.find('char',actor.id).it!==actor||actor.alive===false||actor.dead||actor._fakeDeath||actor.isPlayer)return [];
+    return verifiedArrivals(g,null,issuer).filter(x=>x.letter.toId===actor.id&&x.letter.to===actor.name)
+      .sort((a,b)=>b.fact.checkedDay-a.fact.checkedDay).slice(0,3)
+      .map(x=>({kind:'原官驿实收',text:x.file.e.text,day:x.fact.checkedDay,
+        scope:'这只是亲收的原令；不表示承办、回书、执行或结案。'}));
+  };
   R.Civic.edictTransit.waitingTrial=function(ctx){
     var ref=R.Turn.current(ctx),g=ref.g;
     if(!ref.offline)return [];

@@ -1,0 +1,94 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {prepared}=require('./smoke-referee-native-dispatch');
+const {installNative}=require('./smoke-referee-native-courier-delivery');
+const {scripted}=require('./verify-referee-turn-official');
+const {tick}=require('./lib-storage-read-deadlines');
+const title='令联络人核查乡学账册。';
+
+async function run(){
+  const w=await prepared(),{c,game:g,B,db,id}=w;
+  installNative(w,30);
+  const P=c.TM.PoliticalActions,fa=g.facs[0],fb=g.facs[1];
+  const slot={id:'pl',name:'乡学核对官',holderId:'l',holder:'联络人',powers:{}};
+  fa.officeTree[0].positions.push(slot);
+  function bind(org=fa,actor='l',position='pl'){
+    const lease=P.bind(org,actor,{actingPositionId:position,sourceId:'local-original-paper-read'});
+    assert(lease,'fixture must bind an actual acting actor');
+    return lease;
+  }
+  const prompt=(o=fa,ctx=bind())=>JSON.parse(P.prompt(o,ctx).user.split('\n')[0]);
+  const papers=(o,ctx)=>prompt(o,ctx).receivedCourtPapers;
+  async function turn(){
+    const pair=scripted(c,{});
+    w.hook((conv,opt)=>{
+      if(opt.id==='referee-chronicle')assert(!JSON.stringify(conv).includes(title));
+      return pair.judge(conv,opt);
+    });
+    const offer=B.request();assert(offer.ticket,offer.reason);
+    return B.run(offer.ticket);
+  }
+  assert.equal(papers(),undefined);
+  assert.equal((await turn()).state,'committed',w.errors.join('\n'));
+  assert.equal(g.letters[0].status,'traveling');
+  assert.equal(papers(),undefined);
+  const disk=[...w.worldBooks.backings.values()][0];
+  disk.options.holdWrites=true;
+  const settling=turn();
+  async function next(){
+    const deadline=Date.now()+4000;
+    do{
+      const tx=disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+      if(tx)return tx;
+      await tick();
+    }while(Date.now()<deadline);
+    throw Error(w.errors.join('\n')||'native transaction not reached');
+  }
+  (await next()).complete();
+  const actual=await next();
+  assert.equal(g.letters[0].status,'delivered');
+  assert.equal(papers(),undefined,'unconfirmed in-memory settlement is not sent to the actor');
+  disk.options.holdWrites=false;actual.complete();
+  assert.equal((await settling).state,'committed',w.errors.join('\n'));
+  const stamp=g.letters[0]._refereeArrived;
+  const expected=[{kind:'原官驿实收',text:title,day:stamp.day,scope:'这只是亲收的原令；不表示承办、回书、执行或结案。'}];
+  assert.equal(g.turn,3);
+  assert.equal(expected[0].day,30);
+  const privateState=()=>[g.letters,g._edictTracker,g._memoryArchiveFull,g._aiMemory,g.chars,g.evtLog,g.shijiHistory];
+  const before=JSON.stringify(privateState());
+  const lease=bind();
+  assert.deepEqual(papers(fa,lease),expected);
+  assert.deepEqual(papers(),expected);
+  assert.equal(papers(fa,bind(fa,'a','pa')),undefined);
+  assert.equal(papers(fb,bind(fb,'b','pb')),undefined);
+  assert.equal(papers(fb,lease),undefined);
+  assert.equal(papers({...fa},lease),undefined);
+  assert.equal(papers(fa,{...lease}),undefined);
+  assert.equal(papers(fa,bind(fa,'l','')),undefined);
+  assert.equal(prompt().candidates.length,0);
+  assert.equal(JSON.stringify(privateState()),before);
+  for(const key of ['autosave','slot_0']){
+    const saved=(await db.api.load(key)).gameState.GM;
+    assert.equal(saved.letters[0].status,'delivered');
+    assert.equal(saved.letters[0].reply,'');
+    assert.equal(saved._edictTracker[0].status,'pending');
+    for(const risk of [saved._memoryArchiveFull,saved._aiMemory,saved.shijiHistory])
+      assert(!JSON.stringify(risk||[]).includes(title));
+  }
+  function reject(set,restore){
+    set();assert.equal(papers(fa,lease),undefined);restore();
+    assert.deepEqual(papers(fa,lease),expected);
+  }
+  const edict=g.edicts.find(e=>e.id===id),track=g._edictTracker.find(t=>t.id===id),arrival=track.outcomes.at(-1);
+  reject(()=>{edict.private=true;},()=>{delete edict.private;});
+  reject(()=>{stamp.day++;},()=>{stamp.day--;});
+  reject(()=>{track.outcomes.pop();},()=>{track.outcomes.push(arrival);});
+  reject(()=>{slot.expiresTurn=g.turn;},()=>{delete slot.expiresTurn;});
+  reject(()=>{g.letters.push({...g.letters[0]});},()=>{g.letters.pop();});
+  const ui=c.__newui;
+  reject(()=>{c.__newui={game:{perspective:()=>({previewing:true})}};},()=>{c.__newui=ui;});
+  B.retire();
+  assert.equal(papers(),undefined);
+  assert.equal(w.online(),0);
+}
+run().then(()=>console.log('PASS real courier completion grants only the bound named recipient read-only political input; no general memory or write')).catch(e=>{console.error(e);process.exitCode=1;});

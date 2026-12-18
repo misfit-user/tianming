@@ -5976,8 +5976,8 @@
     },
     {
       "path": "tm-political-actions.js",
-      "sha256": "ea7c7b04cac0e54dfcf052045e5989815d3a75ec1b9517156d24b04d0add34d9",
-      "size": 51765
+      "sha256": "4f118d5e23ff1edaaebb12e4bda969e474d80d12cb91af0c070f71a7d9d91423",
+      "size": 52019
     },
     {
       "path": "tm-post-turn-jobs.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "43713133bc683f3178b40833ef53348416b85cc47af0d5466e22f2d4407a5d20",
-      "size": 52006
+      "sha256": "3828ff743a85757e0ba934d0827e524e76b97c763a78a8dd65fac15fbbf9e709",
+      "size": 53056
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ad7d9c2d1e9b787962062fe07763e5aaf803312d7e54e81c6c402018088ee0cc",
+      "sha256": "7da9b63ab4a941818da7cb0f0dc2d2b8a846ea9b5c6f67c4b1fe34b9b9ef71fb",
       "size": 180102
     },
     {

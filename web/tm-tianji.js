@@ -12,6 +12,9 @@
   'use strict';
 
   function _on(GM) { return !!(GM && GM._tianjiEnabled); }
+  function _pending(GM,t) {
+    return t.status === 'pending' && !global.refereeSongCouncilSkippedForForecast?.(GM,t.id);
+  }
 
   // 开局:从 GM.rigidHistoryEvents 建天机录(未来史事·按回合排序)
   function build(GM) {
@@ -56,7 +59,7 @@
   function _sync(GM) {
     if (!Array.isArray(GM._tianji)) return;
     if (!Array.isArray(GM.currentIssues)) GM.currentIssues = [];
-    var pend = GM._tianji.filter(function (t) { return t.status === 'pending'; });
+    var pend = GM._tianji.filter(function (t) { return _pending(GM,t); });
     var av = (GM._gaiming && GM._gaiming.averted) || [];
     var hp = (GM._gaiming && GM._gaiming.happened) || [];
     function nm(id) { var t = GM._tianji.find(function (x) { return x.id === id; }); return t ? t.name : id; }
@@ -81,7 +84,7 @@
   // 喂主推演:让 AI 世界知晓君上有后世记忆、力图改命(其决策每每逆常理而合后见之明)
   function aiContextLine(GM) {
     if (!GM || !_on(GM) || !Array.isArray(GM._tianji)) return '';
-    var pend = GM._tianji.filter(function (t) { return t.status === 'pending'; }).slice(0, 6);
+    var pend = GM._tianji.filter(function (t) { return _pending(GM,t); }).slice(0, 6);
     var av = (GM._gaiming && GM._gaiming.averted) || [];
     if (!pend.length && !av.length) return '';
     var s = '【天机·改命】君上身负后世记忆(穿越者)，预知正史走向并力图改写——其决断每每逆常理而暗合后见之明，臣下虽不解其故，事后常验其先识。\n';

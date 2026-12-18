@@ -351,7 +351,8 @@
     if(council)throw message('REFEREE_ORIGINAL_COUNCIL',council.reason);
     if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
       throw message('REFEREE_TRIAL_SCOPE', '本次裁判不可重跑，不接日拍或后朝');
-    const tag = {phase:'running'};
+    const tag = {phase:'running',
+      councilSkipBasis:ref.offline?global.refereeSongCouncilSkipBasis?.(ref.g):null};
     turns.set(ctx, tag);
     const apply = TM.Endturn.AI && TM.Endturn.AI.apply;
     if (!apply || !apply.advancePoliticalLedger || !apply.settlePoliticalLedger)
@@ -392,6 +393,8 @@
         current(ctx);
         const councilNow=ref.offline&&originalCouncilGate(ref.g);
         if(councilNow)throw message('REFEREE_ORIGINAL_COUNCIL',councilNow.reason);
+        if(tag.councilSkipBasis&&global.refereeSongCouncilSkipBasis?.(ref.g)!==tag.councilSkipBasis)
+          throw message('REFEREE_ORIGINAL_COUNCIL','关闭史事的原议凭据改变，本回合未提交');
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
            JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
           throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');
@@ -513,6 +516,10 @@
          TM.PoliticalActions.signature(p[0].result.results)!==TM.PoliticalActions.signature([rs.result])||
          state.politicalSources?.[x.actionId]?.actionId!==x.actionId)
         throw message('REFEREE_RESULT_INVALID','结算后未能重新对照原行动与回执，本回合不提交');
+    }
+    if(a.councilSkipBasis){
+      a.councilSkip=global.settleRefereeSongCouncilSkip?.(ctx,a.councilSkipBasis,a.councilSkip);
+      if(!a.councilSkip)throw message('REFEREE_ORIGINAL_COUNCIL','关闭史事的原议凭据或选项已变，未提交跳过');
     }
   }
 

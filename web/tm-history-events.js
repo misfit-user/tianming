@@ -348,6 +348,7 @@ const _tmSongCouncilBranches=[
   ['折中·幸襄邓荆湖',{'主战派士气':5,'金军威胁等级':2}]
 ];
 const _tmSongCouncilTickets=new WeakMap();
+const _tmSongCouncilSkipTransactions=new WeakMap();
 function _tmSongCouncilSource(g){
   if(!g||g.sid!==_tmSongCouncilScenario||!Array.isArray(g.rigidHistoryEvents)||window.TM?.NativeWorld?.enabled(g))return null;
   var rows=g.rigidHistoryEvents.filter(e=>e?.id===_tmSongCouncilId),e=rows[0];
@@ -394,6 +395,7 @@ function _tmSongCouncilLive(){
      m.turn!==3||m.resolved||g.turn<m.turn||w.proof!==s.proof||w.campaign!==g._campaignId||
      !seat?.ruler||seat.a.id!==_tmSongCouncilActor||w.actor!==seat.a.id||w.side!==seat.f.id||
      (w.timeline!==g._timelineId&&(active||w.timeline!==g._parentTimelineId)))return null;
+  if(Object.hasOwn(w,'skipped'))return null; // a skip is never a choice or a new ballot
   if(Object.hasOwn(w,'decision')){
     var r=_tmSongCouncilDecision(g,s,m,w);
     if(!r||!_tmSongCouncilReceipt(g,s,w,r))return null;
@@ -404,12 +406,75 @@ function _tmSongCouncilVisible(x){
   return x&&x.public!==false&&['private','secret','hidden','_hidden','isHidden','_secret','screened'].every(k=>!x[k])&&
     (x.audience===undefined||x.audience==='public')&&(x.visibility===undefined||x.visibility==='public');
 }
-function _tmSongCouncilDisabled(){
+function _tmSongCouncilOptionOff(){
   var mode=P?.conf?.gameMode;
   // The original Song event uses the normal historical policy: light and
   // strict mode ignore the "turn off rigid history" option; yanyi does not.
-  return window.TM?.HistoricalAgency?.isPlayerDriven?.()===true||
-    !!(P?.conf?.rigidHistEventsOff&&mode!=='light_hist'&&mode!=='strict_hist');
+  return !!(P?.conf?.rigidHistEventsOff&&mode!=='light_hist'&&mode!=='strict_hist');
+}
+function _tmSongCouncilDisabled(){
+  return window.TM?.HistoricalAgency?.isPlayerDriven?.()===true||_tmSongCouncilOptionOff();
+}
+function _tmSongCouncilSkipOrigin(g){
+  var s=_tmSongCouncilSource(g),m=g?.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil;
+  var referee=window.TM?.Referee,seat=referee?.Pending?.playerSeat(g);
+  var active=referee?.Rehearsal?.ownsView(g,P)===true;
+  if(!s||!seat?.ruler||seat.a.id!==_tmSongCouncilActor||m?.turn!==3||m.resolved||
+     !_tmSongCouncilVisible(m)||!_tmSongCouncilVisible(w)||w.actor!==seat.a.id||w.side!==seat.f.id||
+     w.campaign!==g._campaignId||w.timeline!==g._timelineId&&(active||w.timeline!==g._parentTimelineId)||w.proof!==s.proof||
+     Object.hasOwn(w,'receiptSchema')&&w.receiptSchema!==1||Object.hasOwn(w,'decision')||Object.hasOwn(w,'receipt')||
+     !Array.isArray(g.biannianItems)||_tmSongCouncilEntries(g).length)return null;
+  return {w:w,proof:JSON.stringify([s.proof,m.turn,m.year,m.month,w.campaign,w.timeline,w.actor,w.side,w.receiptSchema])};
+}
+// Reading the option never creates a skip. This in-memory witness belongs
+// only to the authorized transaction starting on the original due turn.
+function refereeSongCouncilSkipBasis(g){
+  if(g?.turn!==3||!_tmSongCouncilOptionOff()||window.TM?.Referee?.Rehearsal?.ownsView(g,P)!==true||
+     window.__newui?.game?.perspective?.()?.previewing)return null;
+  var original=_tmSongCouncilSkipOrigin(g);
+  return original&&!Object.hasOwn(original.w,'skipped')?original.proof:null;
+}
+function _tmSongCouncilSkipStamp(w,transaction){
+  return {schema:1,reason:'rigid-history-off',event:_tmSongCouncilId,turn:3,transaction:transaction,
+    campaign:w.campaign,timeline:w.timeline,actor:w.actor,side:w.side};
+}
+function _tmSongCouncilSameSkip(value,expected){
+  return !!value&&typeof value==='object'&&Object.keys(value).length===Object.keys(expected).length&&
+    Object.keys(expected).every(k=>Object.hasOwn(value,k)&&value[k]===expected[k]);
+}
+function _tmSongCouncilValidSkip(g,original,forecastOnly=false){
+  var stamp=original?.w.skipped;
+  if(!stamp||typeof stamp!=='object'||g.turn<=3)return false;
+  var staged=_tmSongCouncilSkipTransactions.get(stamp);
+  if(staged?.committed===true)_tmSongCouncilSkipTransactions.delete(stamp);
+  return (forecastOnly||!staged||staged.committed===true)&&typeof stamp.transaction==='string'&&/^turn-[0-9a-f-]{8,95}$/.test(stamp.transaction)&&
+    _tmSongCouncilSameSkip(stamp,_tmSongCouncilSkipStamp(original.w,stamp.transaction));
+}
+function _tmSongCouncilCommittedSkip(g,original){
+  return _tmSongCouncilValidSkip(g,original);
+}
+function refereeSongCouncilSkippedForForecast(g,eventId){
+  // The neutral forecast is rendered into the same snapshot. Suppress a
+  // stale pending hint there, but never use this projection to authorize a turn.
+  return eventId===_tmSongCouncilId&&_tmSongCouncilValidSkip(g,_tmSongCouncilSkipOrigin(g),true);
+}
+// Called at the original paired-save boundary (also as its write guard).
+// On rollback the pre-turn snapshot revokes this same staged change.
+function settleRefereeSongCouncilSkip(ctx,basis,prior){
+  var tm=window.TM,ref=tm.Referee.Turn.current(ctx,true),g=ref.g;
+  if(!ref.offline||ref.turn!==3||g.turn!==4||!_tmSongCouncilOptionOff()||
+     window.__newui?.game?.perspective?.()?.previewing)return null;
+  var original=_tmSongCouncilSkipOrigin(g),txn=ref.txn.transactionId;
+  if(!original||original.proof!==basis||typeof txn!=='string'||!/^turn-[0-9a-f-]{8,95}$/.test(txn))return null;
+  var expected=_tmSongCouncilSkipStamp(original.w,txn);
+  if(prior)return original.w.skipped===prior&&_tmSongCouncilSameSkip(prior,expected)?prior:null;
+  if(Object.hasOwn(original.w,'skipped'))return null;
+  var stamped=Object.freeze(expected);
+  _tmSongCouncilSkipTransactions.set(stamped,ref.txn);
+  original.w.skipped=stamped;
+  try { window.TMTianji?.update(g); }
+  catch(e){ tm.errors?.capture(e,'referee.Song.skipForecast'); }
+  return stamped;
 }
 // This only reports what the original owner must do. It does not open a
 // ticket, choose a branch, restore permission, or surface other people's affairs.
@@ -428,6 +493,8 @@ function refereeSongCouncilGate(g){
   if(!s||!_tmSongCouncilVisible(s.event)||!_tmSongCouncilVisible(m)||!_tmSongCouncilVisible(w)||
      Object.hasOwn(w,'receiptSchema')&&w.receiptSchema!==1||m.resolved||w.campaign!==g._campaignId||w.timeline!==g._timelineId||
      w.actor!==seat.a.id||w.side!==seat.f.id||w.proof!==s.proof)return 'unverified';
+  if(Object.hasOwn(w,'skipped'))
+    return _tmSongCouncilCommittedSkip(g,_tmSongCouncilSkipOrigin(g))?null:'unverified';
   if(Object.hasOwn(w,'decision')){
     var r=_tmSongCouncilDecision(g,s,m,w);
     if(!r)return 'unverified';

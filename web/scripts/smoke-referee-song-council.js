@@ -315,11 +315,139 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   delete c.GM.triggeredHistoryEvents[id];c.checkHistoryEvents();
   assert.equal(popup,1,'without a live trial, original history still uses the old presenter');
 }
+async function toggleFlow(failure=null){
+  const {c,game:g,B,db,...w}=await enter({scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构'});
+  for(const name of ['tm-history-events.js','tm-player-core.js','tm-qiju-ledger.js','tm-office-panel.js','tm-tianji.js'])c.load(name);
+  const source=official();
+  c.P.time.year=1127;c.P.time.startMonth=8;c.P.conf.gameMode='yanyi';c.P.conf.rigidHistEventsOff=false;
+  g.rigidHistoryEvents=[source];g.biannianItems=[];g.culturalWorks=[];
+  g.vars={'主战派士气':{id:'var_party_morale_zhanghan',value:98},'金军威胁等级':{id:'var_jin_threat_level',value:10},'民心':{id:'var_morale',value:50}};
+  g._tianjiEnabled=true;c.TMTianji.build(g);
+  const forecast=world=>world.currentIssues.find(x=>x.id==='iss_tianji').description;
+  const update=c._endTurn_updateSystems;
+  c._endTurn_updateSystems=async(...args)=>{c.processBiannian();await update(...args);c.checkHistoryEvents();c.TMTianji.update(c.GM);};
+  const mock=()=>{
+    const script=scripted(c,{});
+    w.hook((conversation,opts)=>{
+      assert.doesNotMatch(JSON.stringify(conversation),/rigid-history-off|本人原议回执|纳宗泽议/);
+      return script.judge(conversation,opts);
+    });
+  };
+  const play=async()=>{
+    mock();
+    const result=await B.run(B.request().ticket);
+    assert.equal(result.state,'committed',w.errors.join('\n'));
+  };
+  const original=world=>world.triggeredHistoryEvents[id].refereeCouncil;
+  const vars=plain(g.vars);
+  const pairs=['autosave','slot_0'];
+  await play();await play();
+  assert.equal(g.turn,3);assert.equal(B.request().originalCouncil,'awaiting-choice');
+  assert(c.readRefereeSongCouncil()?.token);assert.match(forecast(g),/原议临案/);
+  const oldSaved=await Promise.all(pairs.map(k=>db.api.load(k)));
+  c.P.conf.rigidHistEventsOff=true;
+  const oldTurn=B.request().ticket;assert(oldTurn);assert.equal(original(g).skipped,undefined);
+  c.P.conf.rigidHistEventsOff=false;
+  assert.equal(B.request().originalCouncil,'awaiting-choice');
+  assert.equal((await B.run(oldTurn)).state,'blocked','changing only the switch is reversible, not an accepted skip');
+  assert.equal(original(g).skipped,undefined);
+  assert.deepEqual(plain(await Promise.all(pairs.map(k=>db.api.load(k)))),plain(oldSaved));
+  c.P.conf.rigidHistEventsOff=true;
+  if(failure==='corrupt'){
+    delete original(g).proof;
+    await play();
+    assert.equal(g.turn,4);
+    for(const key of pairs)assert.equal(original((await db.api.load(key)).gameState.GM).skipped,undefined);
+    c.P.conf.rigidHistEventsOff=false;
+    assert.equal(B.request().originalCouncil,'unverified','an off round cannot promote a broken original into a valid skip');
+    assert(!c.readRefereeSongCouncil()?.token);assert.deepEqual(plain(g.vars),vars);
+    return;
+  }
+  if(failure&&failure!=='reload'){
+    mock();
+    const ticket=B.request().ticket;
+    let result;
+    if(failure==='save'){
+      const backing=[...w.worldBooks.backings.values()][0];
+      backing.options.holdWrites=true;
+      const pending=()=>backing.transactions.find(t=>t.mode==='readwrite'&&!t.finished&&!t.aborted);
+      const next=async()=>{
+        const end=Date.now()+4000;
+        while(!pending()&&Date.now()<end)await new Promise(r=>setImmediate(r));
+        assert(pending());return pending();
+      };
+      const playing=B.run(ticket);
+      (await next()).complete();
+      const write=await next();
+      assert.equal(g.turn,4);assert(original(g).skipped,'private mark is only staged before paired commit');
+      assert.equal(c._tmSongCouncilCommittedSkip(g,c._tmSongCouncilSkipOrigin(g)),false);
+      assert.equal(B.request().ready,false,'a pending mark cannot grant a retry');
+      write.abort();
+      result=await playing;
+      backing.options.holdWrites=false;
+    }else{
+      result=await B.run(ticket,{onProgress:stage=>{if(stage==='settling')c.P.conf.rigidHistEventsOff=false;}});
+    }
+    assert.equal(result.state,'rolled-back',w.errors.join('\n'));
+    assert.equal(g.turn,3);
+    assert.equal(original(g).skipped,undefined,'native rollback discards any skip evidence');
+    assert.match(forecast(g),/原议临案/);
+    assert.deepEqual(plain(g.vars),vars);
+    assert.deepEqual(plain(await Promise.all(pairs.map(k=>db.api.load(k)))),plain(oldSaved));
+    c.P.conf.rigidHistEventsOff=false;
+    assert.equal((await B.run(ticket)).state,'blocked','a rolled-back turn must not reuse its original ticket');
+    return;
+  }
+  await play();
+  assert.equal(g.turn,4);
+  const [left,right]=await Promise.all(pairs.map(k=>db.api.load(k)));
+  for(const rec of [left,right]){
+    const gm=rec.gameState.GM,r=original(gm);
+    assert.equal(gm.turn,4);assert.equal(rec.gameState.P.conf.rigidHistEventsOff,true);
+    assert.deepEqual(plain(r.skipped),{schema:1,reason:'rigid-history-off',event:id,turn:3,transaction:original(g).skipped.transaction,
+      campaign:gm._campaignId,timeline:gm._timelineId,actor:r.actor,side:r.side});
+    assert.equal(r.decision,undefined);assert.equal(r.receipt,undefined);
+    assert.deepEqual(plain(gm.vars),vars);
+    assert(!JSON.stringify([gm.evtLog,gm.biannianItems,gm._chronicle,gm.shijiHistory,gm._aiMemory]).includes('rigid-history-off'));
+    assert.doesNotMatch(forecast(gm),/原议临案|车驾南幸/);
+    assert(!gm._gaiming.happened.includes(id)&&!gm._gaiming.averted.includes(id));
+  }
+  c.P.conf.rigidHistEventsOff=false;
+  assert.equal(B.request().ready,true,'turn 4 cannot freeze after intentionally skipping the due turn');
+  assert.doesNotMatch(c.TMTianji.aiContextLine(g),/车驾南幸|已改命/);
+  assert(!c.readRefereeSongCouncil()?.token,'no option becomes available again');
+  const mark=original(g).skipped;
+  original(g).skipped={...mark,event:'unrelated'};
+  assert.equal(B.request().originalCouncil,'unverified','another event’s receipt grants nothing');
+  original(g).skipped=mark;
+  if(failure!=='reload'){
+    await play();
+    assert.equal(g.turn,5);
+    assert.deepEqual(plain(g.vars),vars);
+    return;
+  }
+  // Reopen the actual T4 canonical slot. It intentionally stays read-only;
+  // the separate live run above is how we verify the real T4-to-T5 entry.
+  c.P.conf.rigidHistEventsOff=true;
+  restoreFixture(c);c.closeSaveManager=noop;
+  assert(await c.SaveManager.loadFromSlot(0),[...w.notices,...w.errors].join('\n'));
+  c.P.conf.rigidHistEventsOff=false;
+  const copy=c.GM,receipt=original(copy).skipped;
+  assert.equal(copy.turn,4);assert.deepEqual(plain(receipt),plain(mark));assert.deepEqual(plain(copy.vars),vars);
+  assert.equal(c._tmSongCouncilCommittedSkip(copy,c._tmSongCouncilSkipOrigin(copy)),true);
+  assert.doesNotMatch(forecast(copy),/原议临案|车驾南幸/);
+  assert(!c.readRefereeSongCouncil()?.token);assert.equal(B.ownsView(copy,c.P),false);assert.equal(w.online(),0);
+}
 (async()=>{
+  await toggleFlow("save");
+  await toggleFlow("switch-race");
+  await toggleFlow("corrupt");
+  await toggleFlow();
+  await toggleFlow("reload");
   for(const i of [0,1,2])await opening(i);
   await opening(1,false,null,true);
   await opening(1,true);
   await opening(0,false,"settling");
   await opening(2,false,"judge");
-  console.log('PASS Shaosong court choice: an actual due trigger without the private original cannot issue a turn ticket; protected receipt, ordinary archive, and native reload survive rounds 3–5.');
+  console.log('PASS Shaosong: only a committed Romance skip retires the private original, not switching or failed storage; choice, archives, and reload survive rounds 3–5.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

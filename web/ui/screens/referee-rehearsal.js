@@ -139,7 +139,20 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         const failure=r.state==='rolled-back'&&r.stopped!==true&&!restoredText&&Object.hasOwn(originalFailure,r.rollbackCause)
           ?h('p.referee-rollback-detail',originalFailure[r.rollbackCause]):null;
         const usage=usageText?h('p.referee-local-usage',usageText):null;
-        const response=h('div',note,failure,usage);
+        let recheck;
+        if(r.state==='rolled-back'&&r.stopped===true&&r.recheckToken&&typeof port.recheckStopped==='function') {
+          const here=()=>!invalidated&&report&&!report.closing;
+          recheck=h('button',{type:'button',onclick:async()=>{
+            if(!here()||recheck.disabled)return;
+            recheck.disabled=true;
+            const ready=await port.recheckStopped(r.recheckToken,here).catch(()=>false);
+            if(!here())return;
+            if(!ready){note.textContent='已回退，但不能重新核对此次预演。原确认票已作废。';return;}
+            report.close('rechecked');
+            openRehearsalTurn(game,refresh,openCustody,openPublicRecord,openCouncil);
+          }},'重新核对此回合');
+        }
+        const response=h('div',note,failure,usage,recheck);
         let read;
         renderLink=()=>{
           if(invalidated||!settledOnDisk||!report||report.closing)return;

@@ -166,7 +166,9 @@
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
     if (txn && txn.rolledBack) return {ok:false, state:'rolled-back', turn:s.turn,
-      ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{cancelled:true}:{}),
+      ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
+        cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
+      }:{}),
       ...(offline&&txn.offlineRefereeRollbackCause?{rollbackCause:txn.offlineRefereeRollbackCause}:{})};
     if (!lease(s)) return {ok:false, state:'world-changed', turn:s.turn};
     return {ok:false, state:'blocked', turn:s.turn};

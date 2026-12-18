@@ -58,11 +58,12 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,onPhase,onCasePhase,onUsage,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[],originalCouncil;
+  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,onPhase,onCasePhase,onUsage,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[],originalCouncil,rechecks=0,recheckReply;
   const ticket={};
   const game={on,refereeTrial:{
     isWorld:()=>visible,request:()=>{requests++;return {ready,ticket,appointment,custodyReview,draftKinds,originalCouncil};},
     advance(t,{onCommitted,onRestored,onProgress,onCaseProgress,onUsage:usage}){assert.equal(t,ticket);onDisk=onCommitted;onRestore=onRestored;onPhase=onProgress;onCasePhase=onCaseProgress;onUsage=usage;advances++;return new Promise(r=>{resolve=r;});},
+    recheckStopped(t,here){assert.equal(t,ticket);rechecks++;return new Promise(r=>{recheckReply=ok=>r(ok&&here());});},
     cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
@@ -259,6 +260,21 @@ async function transportAndSettings(){
     assert.doesNotMatch(JSON.stringify(report.opts.content),/限知故障原文/);
     assert.equal(find(report.opts.content,n=>n.tag==='button').length,0,'no automatic replay or reopen offer');
     report.close('dismiss');
+  }
+  for(const out of ['rechecked','dismiss','denied']){
+    open(game);const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
+    resolve({state:'rolled-back',stopped:true,recheckToken:ticket,sameView:true});await done;
+    const report=sheets.at(-1),btn=find(report.opts.content,n=>n.tag==='button')[0],oldAdvance=advances;
+    assert.match(btn.textContent,/重新核对此回合/);
+    const once=rechecks,clicking=btn.props.onclick();await btn.props.onclick();assert.equal(rechecks,once+1);
+    if(out==='dismiss')report.close('dismiss');
+    recheckReply(out!=='denied');await clicking;
+    assert.equal(advances,oldAdvance);
+    if(out==='rechecked'){
+      assert.equal(report.why,'rechecked');assert.equal(sheets.at(-1).opts.actions[0].label,'确认预演本回合');
+      sheets.at(-1).close('dismiss');
+    }else if(out==='dismiss')assert.equal(sheets.at(-1),report);
+    else {assert.match(reportNote(report).textContent,/不能重新核对/);report.close('dismiss');}
   }
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){

@@ -728,6 +728,10 @@ const refereeTrial = {
       }
     }) || {ok:false,state:'blocked'};
   },
+  async recheckStopped(token,stillHere) {
+    if(!token||perspective().previewing||typeof stillHere!=='function')return false;
+    return await rehearse()?.recheckStopped(token,()=>!perspective().previewing&&stillHere()===true)===true;
+  },
   cancel(ticket) { return !!ticket && rehearse()?.stop(ticket) === true; }
 };
 

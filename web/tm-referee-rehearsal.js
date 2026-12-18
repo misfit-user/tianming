@@ -5,7 +5,7 @@
   const official=new Set(['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong']);
   const worlds=new WeakMap(), launchLeases=new WeakMap(), turnLeases=new WeakMap();
   let staged=null,session=null,busy=null,opening=false,launching=null,epochId=0;
-  const driverPorts=new WeakMap();
+  const driverPorts=new WeakMap(), stoppedRechecks=new WeakMap();
   const gen=()=>Number(w._tmLoadGen||0);
   const startEpoch=()=>Number(w._tmStartRequestEpoch||0);
   const emptyShelf=async db=>(await db?.isolationShelf?.())===true;
@@ -213,6 +213,40 @@
     const g=eligiblePublicAnnals(idx,turn);
     try{return g?R.Turn.publicReviewFacts(g,turn):null;}catch(_){return null;}
   }
+  function stoppedWorld(s,turn,genAfter,epoch){
+    const g=s.g,p=s.p;
+    if(epoch!==epochId||w.GM!==g||w.P!==p||genAfter!==s.gen+1||genAfter!==gen()||
+       !worlds.has(g)||!isolated()||!g.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||
+       g._loadHydrationPending||g.turn!==turn||g.sid!==s.sid||g._campaignId!==s.campaign||
+       g._timelineId!==s.timeline||g.playerCharacterId!==s.actor||g.clock&&g.clock.enabled!==false||
+       w.__newui?.game?.perspective?.()?.previewing)return false;
+    const live=R.Pending.playerSeat(g);
+    return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
+  }
+  async function stoppedShelf(stop){
+    const rows=await w.TM_SaveDB.list();
+    if(!Array.isArray(rows)||!rows.every(x=>x?.campaignId===stop.s.campaign&&x.timelineId===stop.s.timeline))return false;
+    const pre=rows.filter(x=>x.id==='pre_endturn'),pair=rows.filter(x=>x.id==='slot_0'||x.id==='autosave');
+    return pre.length===1&&pre[0].snapshotId===stop.snapshotId&&pre[0].commitState==='committed'&&
+      pre[0].turn===stop.turn&&(pair.length===0?stop.turn===1:
+        pair.length===2&&pair[0].id!==pair[1].id&&pair.every(x=>x.turn===stop.turn));
+  }
+  async function recheckStopped(token,stillHere){
+    const stop=stoppedRechecks.get(token);
+    stoppedRechecks.delete(token);
+    const valid=()=>!!stop&&!session&&!busy&&!staged&&!launching&&!opening&&typeof stillHere==='function'&&
+      stillHere()===true&&stoppedWorld(stop.s,stop.turn,stop.generation,stop.epoch);
+    try{
+      if(!valid())return false;
+      w.TM_SaveDB.assertWritable();
+      if(!await stoppedShelf(stop)||!valid())return false;
+      w.TM_SaveDB.assertWritable();
+      // New object: never revive earlier turn tickets. This only restores
+      // eligibility for a fresh native confirmation, never runs a turn.
+      session={...stop.s,gen:stop.generation,pendingCommit:false,recheck:stop};
+      return true;
+    }catch(_){return false;}
+  }
   function packetChars(value){
     // Count Unicode characters in the actual local exchange shape, not
     // estimated model tokens, money, or the provider's usage fields.
@@ -227,7 +261,7 @@
     const s=check?.session;
     if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
     const r=state();if(!r.ready)return {ok:false,state:'blocked',sameView:same(s)};
-    const controller=new AbortController(), turn=check.turn;
+    const controller=new AbortController(), turn=check.turn, epoch=epochId;
     const job={controller,ticket};busy=job;
     // Use the requested turn only before entering inference. The canonical
     // commit advances that turn, so the in-transaction view lease stays separate.
@@ -243,6 +277,12 @@
     try{
       if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!currentStart())
         return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
+      if(s.recheck){
+        if(!await stoppedShelf(s.recheck)||!currentStart()){
+          if(currentStart())retire();
+          return {ok:false,state:'blocked',sameView:false};
+        }
+      }
       const gate=R.Turn.originalCouncilGate(s.g);
       if(gate)return {...gate,sameView:same(s)};
       const reply=s.factory({turn,sid:s.sid});
@@ -312,6 +352,7 @@
       };
       driverPorts.set(port,currentStart);
       const result=await R.Turn.startOffline(controller.signal,port);
+      s.recheck=null;
       if(result.state==='unconfirmed'&&!stopNotice&&!restoredView)s.pendingCommit=true;
       // The original rollback restores GM in place, revokes its old load generation,
       // and never makes the branded volume eligible for ordinary play in this tab.
@@ -319,8 +360,14 @@
       const live=result.state==='rolled-back'&&w.GM===s.g&&w.P===s.p&&R.Pending.playerSeat(s.g);
       const restore=session===s&&live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
       if(result.state==='rolled-back'&&session===s)session=null;
-      const {cancelled,rollbackCause,...outcome}=result;
-      return {...outcome,...(cancelled&&job.stopRequested&&restore?{stopped:true}:{}),
+      const {cancelled,rollbackPoint,rollbackCause,...outcome}=result;
+      const stopped=cancelled&&job.stopRequested&&restore;
+      let recheckToken;
+      if(stopped&&typeof rollbackPoint==='string'&&rollbackPoint&&stoppedWorld(s,turn,gen(),epoch)){
+        recheckToken={};
+        stoppedRechecks.set(recheckToken,{s,turn,generation:gen(),epoch,snapshotId:rollbackPoint});
+      }
+      return {...outcome,...(stopped?{stopped:true}:{}),...(recheckToken?{recheckToken}:{}),
         ...(rollbackCause&&restore?{rollbackCause}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
     finally{if(busy===job)busy=null;}
@@ -337,5 +384,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

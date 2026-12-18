@@ -692,6 +692,7 @@ const custody = {
 const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
+  hasLiveSession() { return !perspective().previewing && rehearse()?.ownsView?.(w.GM,w.P) === true; },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   historyCouncil() { return perspective().previewing ? null : w.readRefereeSongCouncil?.() || null; },
   chooseCouncil(token, index) {

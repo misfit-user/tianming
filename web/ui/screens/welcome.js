@@ -21,6 +21,7 @@ function nameEl(name) {
 export function showWelcome({ game, profile }) {
   const d = game.select.date();
   const rehearsal = game.refereeTrial?.isWorld() === true;
+  const liveTrial = rehearsal && game.refereeTrial.hasLiveSession?.() === true;
   const configured = rehearsal || game.config.aiConfig('primary').configured;
   const nokey = () => {
     if (configured) return;
@@ -34,18 +35,21 @@ export function showWelcome({ game, profile }) {
     });
   };
   const key = `${d.turn}@${(game.perspective() || {}).name}`;
-  const trialWorld = rehearsal ? game.refereeTrial.worldIdentity() : null;
+  // 档架仍是隔离的，不表示此卷还握有现场推演资格。两种首日读法不能共用已提示标记。
+  const trialWorld = rehearsal ? game.refereeTrial.worldIdentity()+':'+(liveTrial?'live':'archive') : null;
   if (d.turn !== 1 || (rehearsal ? trialShownFor === trialWorld : shownFor === key)) { nokey(); return; }
   if (rehearsal) trialShownFor = trialWorld; else shownFor = key;
   const s = game.select.situation();
   let firstTime = false;
-  try { if (rehearsal) firstTime = true; else { firstTime = !localStorage.getItem(SEEN_KEY); if (firstTime) localStorage.setItem(SEEN_KEY, '1'); } } catch (_e) { firstTime = false; }
+  try { if (rehearsal) firstTime = liveTrial; else { firstTime = !localStorage.getItem(SEEN_KEY); if (firstTime) localStorage.setItem(SEEN_KEY, '1'); } } catch (_e) { firstTime = false; }
   const max = Math.max(100, ...s.factions.map((f) => f.strength));
-  const guide = profile() ? guideOf(profile(), homeMode()) : [];
+  const guide = firstTime && profile() ? guideOf(profile(), homeMode()) : [];
   const j = juan({
     title: '天下大势', note: d.text || '', width: '50rem', height: 'min(42rem, 84vh)',
     content: h('div.wel',
-      rehearsal ? h('p', '此卷只作隔离的离线裁判预演，不需要密钥。每回合在「推演」里确认，不会自动联网。') : null,
+      rehearsal ? h('p', liveTrial
+        ? '此卷只作隔离的离线裁判预演，不需要密钥。每回合在「推演」里确认，不会自动联网。'
+        : '原预演资格已结束；仍可查阅此卷及已经封存的记录。启封不会恢复推演，也不需要密钥。') : null,
       s.player.name ? h('section.wel-me', h('b', s.player.name), h('span', [s.player.title, s.player.faction].filter(Boolean).join(' · ')), s.player.goal ? h('p', `所志：${s.player.goal}`) : null) : null,
       s.factions.length ? h('section', h('h5', '势力格局'), h('div.wel-facs', s.factions.map((f) => h('div.wel-fac' + (f.isPlayer ? '.me' : ''),
         // 名长的（瞿折罗·波罗底诃罗、荷兰·台海(东印度公司)）在「·」后、括注前折行，不从词中间断；首领名长的收成省略号，悬停看全
@@ -53,7 +57,7 @@ export function showWelcome({ game, profile }) {
         h('small', { title: f.leader || '' }, `实力${num(f.strength)}${f.leader ? ' · ' + f.leader : ''}`))))) : null,
       s.contradictions.length ? h('section', h('h5', '显著矛盾'), s.contradictions.map((c) => h('p.wel-con', c.dimension ? h('em.' + c.dimension, DIM[c.dimension] || '事') : null, c.title, c.parties ? h('small', `（${c.parties}）`) : null))) : null,
       firstTime && guide.length ? h('section.wel-guide', h('h5', (profile() && profile().guideTitle) || '须知'), guide.map(([t, x], i) => h('p', h('b', `${'一二三四五六'[i]} · ${t}`), x))) : null),
-    actions: [{ label: '开卷理事', onclick: ({ close }) => close('ok') }]
+    actions: [{ label: rehearsal && !liveTrial ? '查阅此卷' : '开卷理事', onclick: ({ close }) => close('ok') }]
   });
   j.closed.then(nokey);
 }

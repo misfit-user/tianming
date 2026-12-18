@@ -251,8 +251,12 @@ export function openSettings({ tab = 'ai' } = {}) {
   // 随改随存（写 P.conf），作用于此后的推演
   function inferPane() {
     const s = cfg.inference();
-    const set = (key, value) => { try { cfg.setInference(key, value); } catch (e) { toast(e.message); } };
-    const pick = (key, items) => qianzi(items.map(([value, label]) => ({ value, label })), { value: s[key], onchange: (v) => set(key, v) });
+    const set = (key, value) => { try { return cfg.setInference(key, value); } catch (e) { toast(e.message); } };
+    const pick = (key, items) => {
+      const control = qianzi(items.map(([value, label]) => ({ value, label })), { value: s[key],
+        onchange: (v) => { if (set(key, v) === false) control.setValue(cfg.inference()[key]); } });
+      return control;
+    };
     const numIn = (key, label, note) => {
       const el = input(String(s.nums[key]), { type: 'number', width: '6rem' });
       el.addEventListener('change', () => { set(key, el.value); el.value = String(cfg.inference().nums[key]); });
@@ -297,7 +301,7 @@ export function openSettings({ tab = 'ai' } = {}) {
       h('p.st-lead', '诸开关随点随存，作用于此后的推演。标「实验」者尚在试行。'),
       cfg.toggles().map((g) => h('section.st-group', h('h5', g.group),
         g.group === '即时时钟' ? monthlyRow : null,
-        h('div.st-toggles', g.rows.map((r) => kaiguan(r.label, { checked: r.on, onchange: (on) => { try { cfg.setToggle(r.key, on); if (r.key === 'clock:monthly') render(); } catch (e) { toast(e.message); } } }))))));
+        h('div.st-toggles', g.rows.map((r) => kaiguan(r.label, { checked: r.on, onchange: (on) => { try { const saved = cfg.setToggle(r.key, on); if (r.key === 'clock:monthly' || (r.key === 'rigidHistEventsOff' && saved === false)) render(); } catch (e) { toast(e.message); } } }))))));
   }
 
   renderTabs();

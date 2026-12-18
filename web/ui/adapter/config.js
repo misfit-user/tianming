@@ -309,7 +309,7 @@ export function setToggle(key, on) {
     return;
   }
   if (typeof w._togglePConf !== 'function') throw new Error('内核缺 _togglePConf');
-  w._togglePConf(key, !!on);
+  return w._togglePConf(key, !!on);
 }
 export function clockMonthlyMode() {
   return clock.monthlyMode();
@@ -361,6 +361,7 @@ export function inference() {
 export function setInference(key, value) {
   const P = w.P;
   if (!P) throw new Error('内核未就绪');
+  if (w.TM?.Referee?.Turn?.allowHistorySettingChange?.(key) === false) return false;
   if (!P.conf) P.conf = {};
   if (key === 'governor') {
     if (typeof w._togglePConf !== 'function') throw new Error('内核缺 _togglePConf');

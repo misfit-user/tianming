@@ -1,8 +1,9 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
+const {tick}=require('./lib-storage-read-deadlines');
 const {h,pick,text,load}=require('./smoke-referee-native-edict-archive');
 const plain=x=>JSON.parse(JSON.stringify(x)),noop=()=>{};
 const id='rh_che_jia_nanxing',sid='sc-jianyan1-1127-shaosong';
@@ -318,8 +319,18 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
 async function toggleFlow(failure=null){
   const {c,game:g,B,db,...w}=await enter({scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构'});
   for(const name of ['tm-history-events.js','tm-player-core.js','tm-qiju-ledger.js','tm-office-panel.js','tm-tianji.js'])c.load(name);
+  c.load('tm-player-settings.js');
+  const src=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+  const adapter=src('ui/adapter/config.js').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  const settings=vm.runInContext('(function(){'+adapter+'\nreturn {setToggle,setInference};})()',c);
+  const legacy=c._togglePConf;
+  const patches=src('tm-patches.js');
+  const fallback=patches.slice(patches.indexOf("if (typeof _togglePConf === 'undefined')"),patches.indexOf('function _settingsEsc('));
+  let preferenceWrites=0;
+  c.saveP=()=>{preferenceWrites++;return true;}; // paired storage below is real; count attempted separate preference saves.
+  const switchHistory=off=>legacy('rigidHistEventsOff',off);
   const source=official();
-  c.P.time.year=1127;c.P.time.startMonth=8;c.P.conf.gameMode='yanyi';c.P.conf.rigidHistEventsOff=false;
+  c.P.time.year=1127;c.P.time.startMonth=8;c.P.conf.gameMode='yanyi';switchHistory(false);
   g.rigidHistoryEvents=[source];g.biannianItems=[];g.culturalWorks=[];
   g.vars={'主战派士气':{id:'var_party_morale_zhanghan',value:98},'金军威胁等级':{id:'var_jin_threat_level',value:10},'民心':{id:'var_morale',value:50}};
   g._tianjiEnabled=true;c.TMTianji.build(g);
@@ -341,64 +352,117 @@ async function toggleFlow(failure=null){
   const original=world=>world.triggeredHistoryEvents[id].refereeCouncil;
   const vars=plain(g.vars);
   const pairs=['autosave','slot_0'];
-  await play();await play();
+  const backing=[...w.worldBooks.backings.values()][0];
+  const nextWrite=async()=>{
+    const pending=()=>backing.transactions.find(t=>t.mode==='readwrite'&&!t.finished&&!t.aborted);
+    const end=Date.now()+4000;
+    while(!pending()&&Date.now()<end)await new Promise(r=>setImmediate(r));
+    assert(pending());return pending();
+  };
+  const queuedPair=async()=>{
+    (await nextWrite()).complete(); // real pre_endturn point
+    const write=await nextWrite();
+    assert.deepEqual(write.staged.filter(row=>row.store==='saves').map(row=>row.key).sort(),pairs.slice().sort());
+    return write;
+  };
+  if(failure==='write-race'){
+    backing.options.holdWrites=true;mock();
+    const playing=B.run(B.request().ticket),write=await queuedPair();
+    const before=preferenceWrites;
+    switchHistory(true);assert.equal(c.P.conf.rigidHistEventsOff,true,'ordinary turns do not lock the history toggle');
+    switchHistory(false);assert.equal(preferenceWrites,before+2);
+    backing.options.holdWrites=false;write.complete();
+    assert.equal((await playing).state,'committed',w.errors.join('\n'));
+  }else await play();
+  await play();
   assert.equal(g.turn,3);assert.equal(B.request().originalCouncil,'awaiting-choice');
   assert(c.readRefereeSongCouncil()?.token);assert.match(forecast(g),/原议临案/);
   const oldSaved=await Promise.all(pairs.map(k=>db.api.load(k)));
-  c.P.conf.rigidHistEventsOff=true;
+  switchHistory(true);
   const oldTurn=B.request().ticket;assert(oldTurn);assert.equal(original(g).skipped,undefined);
-  c.P.conf.rigidHistEventsOff=false;
+  switchHistory(false);
   assert.equal(B.request().originalCouncil,'awaiting-choice');
   assert.equal((await B.run(oldTurn)).state,'blocked','changing only the switch is reversible, not an accepted skip');
   assert.equal(original(g).skipped,undefined);
   assert.deepEqual(plain(await Promise.all(pairs.map(k=>db.api.load(k)))),plain(oldSaved));
-  c.P.conf.rigidHistEventsOff=true;
+  switchHistory(true);
   if(failure==='corrupt'){
     delete original(g).proof;
     await play();
     assert.equal(g.turn,4);
     for(const key of pairs)assert.equal(original((await db.api.load(key)).gameState.GM).skipped,undefined);
-    c.P.conf.rigidHistEventsOff=false;
+    switchHistory(false);
     assert.equal(B.request().originalCouncil,'unverified','an off round cannot promote a broken original into a valid skip');
     assert(!c.readRefereeSongCouncil()?.token);assert.deepEqual(plain(g.vars),vars);
     return;
   }
-  if(failure&&failure!=='reload'){
-    mock();
-    const ticket=B.request().ticket;
+  let failedTicket;
+  if(['save','write-race','late-commit','late-abort'].includes(failure)){
+    const late=failure.startsWith('late-');
+    backing.options.holdWrites=true;backing.options.abortThrows=late;mock();
+    const ticket=B.request().ticket,playing=B.run(ticket),write=await queuedPair();
+    assert.equal(g.turn,4);assert(original(g).skipped,'private mark is only staged before paired commit');
+    assert.equal(c._tmSongCouncilCommittedSkip(g,c._tmSongCouncilSkipOrigin(g)),false);
+    assert.equal(B.request().ready,false,'a pending mark cannot grant a retry');
+    const blocked=()=>{
+      const before=preferenceWrites;
+      switchHistory(false);
+      assert.equal(c.P.conf.rigidHistEventsOff,true,'the original settings handler cannot alter a queued skip');
+      assert.equal(settings.setToggle('rigidHistEventsOff',false),false,'new settings uses the same guarded write');
+      assert.equal(settings.setInference('gameMode','strict_hist'),false,'mode changes affect the same rule');
+      assert.equal(c.P.conf.gameMode,'yanyi');
+      c._togglePConf=undefined;
+      try{
+        vm.runInContext(fallback,c,{filename:'tm-patches.js'});
+        assert.equal(c._togglePConf('rigidHistEventsOff',false),false,'classic fallback is guarded as well');
+      }finally{c._togglePConf=legacy;}
+      assert.equal(preferenceWrites,before,'no locked action starts separate preference persistence');
+      assert.match(w.notices.at(-1),/存档/);
+    };
+    blocked();
+    const before=preferenceWrites;
+    settings.setInference('style','史书体');
+    assert.equal(c.P.conf.style,'史书体');assert.equal(preferenceWrites,before+1,'unrelated settings are not locked');
     let result;
-    if(failure==='save'){
-      const backing=[...w.worldBooks.backings.values()][0];
-      backing.options.holdWrites=true;
-      const pending=()=>backing.transactions.find(t=>t.mode==='readwrite'&&!t.finished&&!t.aborted);
-      const next=async()=>{
-        const end=Date.now()+4000;
-        while(!pending()&&Date.now()<end)await new Promise(r=>setImmediate(r));
-        assert(pending());return pending();
-      };
-      const playing=B.run(ticket);
-      (await next()).complete();
-      const write=await next();
-      assert.equal(g.turn,4);assert(original(g).skipped,'private mark is only staged before paired commit');
-      assert.equal(c._tmSongCouncilCommittedSkip(g,c._tmSongCouncilSkipOrigin(g)),false);
-      assert.equal(B.request().ready,false,'a pending mark cannot grant a retry');
-      write.abort();
-      result=await playing;
-      backing.options.holdWrites=false;
+    if(late){
+      assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+      assert.equal((await playing).state,'unconfirmed',w.errors.join('\n'));
+      blocked();
+      backing.options.abortThrows=false;
+      if(failure==='late-abort')write.abort();else write.complete();
+      await tick();await c.TM.Endturn.SaveReconcile.check();
+      const recovered=c.TM.Endturn.SaveReconcile.status();
+      assert.equal(recovered.state,failure==='late-abort'?'aborted':'committed',w.errors.join('\n'));
+      result=recovered.state==='aborted'?'rolled-back':'committed';
     }else{
-      result=await B.run(ticket,{onProgress:stage=>{if(stage==='settling')c.P.conf.rigidHistEventsOff=false;}});
+      if(failure==='save')write.abort();else write.complete();
+      result=(await playing).state;
     }
+    backing.options.holdWrites=false;
+    if(failure==='save'||failure==='late-abort'){
+      assert.equal(result,'rolled-back',w.errors.join('\n'));
+      failedTicket=ticket;
+    }else assert.equal(result,'committed',w.errors.join('\n'));
+  }else if(failure==='switch-race'){
+    mock();const ticket=B.request().ticket;
+    const result=await B.run(ticket,{onProgress:stage=>{if(stage==='settling')switchHistory(false);}});
     assert.equal(result.state,'rolled-back',w.errors.join('\n'));
+    failedTicket=ticket;
+  }else await play();
+  if(failedTicket){
     assert.equal(g.turn,3);
     assert.equal(original(g).skipped,undefined,'native rollback discards any skip evidence');
     assert.match(forecast(g),/原议临案/);
     assert.deepEqual(plain(g.vars),vars);
     assert.deepEqual(plain(await Promise.all(pairs.map(k=>db.api.load(k)))),plain(oldSaved));
-    c.P.conf.rigidHistEventsOff=false;
-    assert.equal((await B.run(ticket)).state,'blocked','a rolled-back turn must not reuse its original ticket');
+    settings.setInference('gameMode','strict_hist');
+    assert.equal(c.P.conf.gameMode,'strict_hist','mode can be changed after failure');
+    settings.setInference('gameMode','yanyi');
+    switchHistory(false);
+    assert.equal(c.P.conf.rigidHistEventsOff,false,'the original checkbox unlocks after failure');
+    assert.equal((await B.run(failedTicket)).state,'blocked','a rolled-back turn must not reuse its original ticket');
     return;
   }
-  await play();
   assert.equal(g.turn,4);
   const [left,right]=await Promise.all(pairs.map(k=>db.api.load(k)));
   for(const rec of [left,right]){
@@ -412,7 +476,8 @@ async function toggleFlow(failure=null){
     assert.doesNotMatch(forecast(gm),/原议临案|车驾南幸/);
     assert(!gm._gaiming.happened.includes(id)&&!gm._gaiming.averted.includes(id));
   }
-  c.P.conf.rigidHistEventsOff=false;
+  switchHistory(false);
+  assert.equal(c.P.conf.rigidHistEventsOff,false,'the original checkbox unlocks after commit');
   assert.equal(B.request().ready,true,'turn 4 cannot freeze after intentionally skipping the due turn');
   assert.doesNotMatch(c.TMTianji.aiContextLine(g),/车驾南幸|已改命/);
   assert(!c.readRefereeSongCouncil()?.token,'no option becomes available again');
@@ -428,10 +493,10 @@ async function toggleFlow(failure=null){
   }
   // Reopen the actual T4 canonical slot. It intentionally stays read-only;
   // the separate live run above is how we verify the real T4-to-T5 entry.
-  c.P.conf.rigidHistEventsOff=true;
+  switchHistory(true);
   restoreFixture(c);c.closeSaveManager=noop;
   assert(await c.SaveManager.loadFromSlot(0),[...w.notices,...w.errors].join('\n'));
-  c.P.conf.rigidHistEventsOff=false;
+  switchHistory(false);
   const copy=c.GM,receipt=original(copy).skipped;
   assert.equal(copy.turn,4);assert.deepEqual(plain(receipt),plain(mark));assert.deepEqual(plain(copy.vars),vars);
   assert.equal(c._tmSongCouncilCommittedSkip(copy,c._tmSongCouncilSkipOrigin(copy)),true);
@@ -439,7 +504,10 @@ async function toggleFlow(failure=null){
   assert(!c.readRefereeSongCouncil()?.token);assert.equal(B.ownsView(copy,c.P),false);assert.equal(w.online(),0);
 }
 (async()=>{
+  await toggleFlow("write-race");
   await toggleFlow("save");
+  await toggleFlow("late-commit");
+  await toggleFlow("late-abort");
   await toggleFlow("switch-race");
   await toggleFlow("corrupt");
   await toggleFlow();

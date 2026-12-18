@@ -484,6 +484,15 @@
     const a=attested(ctx);
     return a ? a.publicRefs.map(x=>({...x})) : [];
   }
+  function allowHistorySettingChange(key) {
+    if(key!=='rigidHistEventsOff'&&key!=='gameMode')return true;
+    // The same native transaction remains current while storage is unconfirmed.
+    // Its confirmed commit, rollback or world replacement releases the lock.
+    const txn=global._tmSettlingTurns?.get(global.GM);
+    if(!txn?.refereeSongSkipStaged||!global._tmEndTurnTransactionCurrent(txn))return true;
+    global.toast?.('本回合正在存档，请等存档完成或回退后再改史实设置。');
+    return false;
+  }
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
@@ -528,6 +537,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, playerCloseout, publicMemoFact,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, allowHistorySettingChange, playerCloseout, publicMemoFact,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

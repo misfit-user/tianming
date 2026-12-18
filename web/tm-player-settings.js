@@ -313,6 +313,7 @@ function _toggleSecondaryEnabled(on) {
 }
 // P15: 通用 P.conf 字段开关·切换 boolean 值并保存
 function _togglePConf(confKey, on) {
+  if (globalThis.TM?.Referee?.Turn?.allowHistorySettingChange?.(confKey) === false) return false;
   if (["factionLivingWorldDefault","agentLiveWorldEnabled","factionAgentEnabled","factionGoalStackEnabled","revoltEntityEnabled","useTinyiV3","deterministicCasualties","partyClassLlmEnabled","npcAiPrecision"].indexOf(confKey) >= 0) return false; // 旧调用不能关闭已转正的玩法。
   if (!P.conf) P.conf = {};
   P.conf[confKey] = !!on;

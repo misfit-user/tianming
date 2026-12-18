@@ -5086,8 +5086,8 @@
     },
     {
       "path": "tm-history-events.js",
-      "sha256": "f16be0a6adc0d83116dfc118a9fcda37629638df76a11047a4f37347b38b8e7d",
-      "size": 65385
+      "sha256": "6d9e6d49a6d5e211b815b72ed8d73411416b673b4529ed85053fbfa4c4c2bae6",
+      "size": 65423
     },
     {
       "path": "tm-home-ui.css",
@@ -5911,8 +5911,8 @@
     },
     {
       "path": "tm-patches.js",
-      "sha256": "bcad32fdd3e2bc65a7401efb13de567d5cd38cc3d9ba76f2edf0b7fe70c2d00f",
-      "size": 193858
+      "sha256": "ef019ec43912ec844ba9644b0fc5d909304dc8180b637833276b667506cdaea4",
+      "size": 194017
     },
     {
       "path": "tm-pause-fab.js",
@@ -5966,8 +5966,8 @@
     },
     {
       "path": "tm-player-settings.js",
-      "sha256": "a289fb2a52639ee6b691e214d18e1f401db5f54ac5524f8c8e89ddbe6392e30b",
-      "size": 34609
+      "sha256": "0d9e472e79d98e534fb1fd7ca783747ac562cdbf700f7d1bcbc577ade49951e2",
+      "size": 34707
     },
     {
       "path": "tm-player-tools.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "88b7be3ba0ca019e340d9febfb4951f04ae6e23e0a78606fbd92dde19b46a38b",
-      "size": 33243
+      "sha256": "b80d18e3026b3b1db95991975229ac41e901d47eeafe6ffc2ce62c21227f0b74",
+      "size": 33805
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "98e1379e74dce1747c080792335eb76e8f71059c13213eff616afe61b606a57e",
+      "sha256": "3de86d2693e0486c921c91217caf9a77e4a7013cf38022c72db5bf07740e3a30",
       "size": 180101
     },
     {
@@ -6676,8 +6676,8 @@
     },
     {
       "path": "ui/adapter/config.js",
-      "sha256": "f51065d50627593ce65785a5dbfcbd45e29c6094ea0b18dc003b0043755e0e67",
-      "size": 24010
+      "sha256": "550a500368ec7d5a5a12ed1d352cb81d125ff911781d74edf31b60b71dae9f59",
+      "size": 24102
     },
     {
       "path": "ui/adapter/court.js",
@@ -7496,8 +7496,8 @@
     },
     {
       "path": "ui/screens/settings.js",
-      "sha256": "a6062299ed6f912663b510a97e66d543d3626a2ac2c8bb0066e4ce75d724854e",
-      "size": 23243
+      "sha256": "40aed75f8937b6267ae2aeea396e97cd7460074efba1c1a10d04f0c83b2175d6",
+      "size": 23439
     },
     {
       "path": "ui/screens/title.js",

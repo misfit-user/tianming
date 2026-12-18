@@ -106,6 +106,7 @@ if (typeof _togglePConf === 'undefined') {
   window._togglePConf = function(confKey, on) {
   if (["factionLivingWorldDefault","agentLiveWorldEnabled","factionAgentEnabled","factionGoalStackEnabled","revoltEntityEnabled","useTinyiV3","deterministicCasualties","partyClassLlmEnabled","npcAiPrecision"].indexOf(confKey) >= 0) return false; // 旧调用不能关闭已转正的玩法。
     if (typeof P === 'undefined' || !P) return;
+    if (globalThis.TM?.Referee?.Turn?.allowHistorySettingChange?.(confKey) === false) return false;
     if (!P.conf) P.conf = {};
     P.conf[confKey] = !!on;
     if (typeof saveP === 'function') saveP();
@@ -1376,7 +1377,7 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
     "</details></div>"+
     // ★还账(设flag必配设置开关)：rigidHistEventsOff 有读端(tm-history-events.js _rigidHistoryEventShouldFire)却无任何写端·changelog 曾承诺「可在设置里一键关闭」但玩家点不到。此处补开关·落「游戏模式」段(rw 行后·section 内)·走 _togglePConf→saveP 现有 conf 持久化管线(不自创路径)。默认未写=undefined=注定事件照常触发(保持现状)。
     '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.5rem 0 0.2rem;margin-top:0.3rem;border-top:1px dotted var(--bdr);cursor:pointer;">' +
-      '<input type="checkbox" id="s-rigid-hist-off" ' + (P.conf && P.conf.rigidHistEventsOff===true ? 'checked ' : '') + 'onchange="_togglePConf(\'rigidHistEventsOff\',this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
+      '<input type="checkbox" id="s-rigid-hist-off" ' + (P.conf && P.conf.rigidHistEventsOff===true ? 'checked ' : '') + 'onchange="if(_togglePConf(\'rigidHistEventsOff\',this.checked)===false)this.checked=(P.conf.rigidHistEventsOff===true)" style="margin-top:0.15rem;flex-shrink:0;">' +
       '<div style="flex:1;">' +
         '<div style="font-size:0.82rem;color:var(--gold);font-weight:600;">演义模式·关闭注定史实事件</div>' +
         '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">开启后，演义模式下史实人物的注定命运事件（如史实死亡）不再自动触发，交由你改写历史。轻度 / 严格史实模式不受影响。</div>' +

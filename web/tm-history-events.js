@@ -471,6 +471,7 @@ function settleRefereeSongCouncilSkip(ctx,basis,prior){
   if(Object.hasOwn(original.w,'skipped'))return null;
   var stamped=Object.freeze(expected);
   _tmSongCouncilSkipTransactions.set(stamped,ref.txn);
+  ref.txn.refereeSongSkipStaged=true;
   original.w.skipped=stamped;
   try { window.TMTianji?.update(g); }
   catch(e){ tm.errors?.capture(e,'referee.Song.skipForecast'); }

@@ -40,21 +40,20 @@ async function main(){
   const w=await setup(),c=w.c,key='refereeLessonLimit';
   const p=c.TM.Referee.LessonLimit;
   const basePrefs=c.P.conf||{};
-  let stored;
   const scoped=c.TM.RefereeRehearsalStorage.scopedStorage();
   w.worldBooks.storage.setItem('tm_P_lite','ordinary untouched');
-  c.TM_SaveDB.saveProjectPrefs=async prefs=>{stored=JSON.parse(JSON.stringify(prefs));};
   for(const name of ['saveP','_tmPersistLiteSkeleton','_tmLiteSafeConf','_tmStripAiKeyView'])fn(c,'tm-utils.js',name);
   const ui=fixtures(c);
   assert.equal(p.read(),200);
   assert.equal(c.openSettings({tab:'infer'}).title,'典章');
   let field=ui.inputs['st-referee-lesson-limit'];
   assert.equal(field.value,200);
-  field.value='1.5';field.fire('change');assert.equal(field.value,'200');assert.equal(stored,undefined);
+  field.value='1.5';field.fire('change');assert.equal(field.value,'200');assert.equal(scoped.getItem('tm_referee_lesson_limit'),null);
   ui.game.refereeTrial.isWorld=()=>true;
   assert.equal(c.openSettings({tab:'infer'}).title,'离线预演');
   field=ui.inputs['st-referee-lesson-limit'];field.value='1';field.fire('change');
-  assert.equal(stored.conf[key],1);assert.equal(JSON.parse(scoped.getItem('tm_P_lite')).conf[key],1);
+  assert.equal(c.P.conf[key],1);assert.equal(scoped.getItem('tm_referee_lesson_limit'),'1');
+  assert.equal(w.worldBooks.storage.getItem('tm_referee_lesson_limit'),null);
   assert.equal(w.worldBooks.storage.getItem('tm_P_lite'),'ordinary untouched');
   assert.equal(c.P.conf.gameMode,basePrefs.gameMode);
   installJudge(w,{lesson:{}});assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
@@ -68,15 +67,16 @@ async function main(){
   c.TM_SaveDB.assertWritable=()=>{throw Error('read only');};
   field.value='5';field.fire('change');assert.equal(p.read(),0);assert.equal(ui.toasts.at(-1),'read only');
   assert.equal(w.online(),0);
+  const device=new Map();
   const legacy=vm.createContext({TM:{Referee:{}},P:{conf:{},ai:{}},document:{querySelectorAll:()=>[]},
-    localStorage:{getItem:()=> '{}',setItem:()=>{}},toast:()=>{},saveP:()=>{},_sDeviceSettingsReady:()=>true,
+    localStorage:{getItem:k=>device.get(k)||null,setItem:(k,v)=>device.set(k,v)},toast:()=>{},saveP:()=>{},_sDeviceSettingsReady:()=>true,
     _$:k=>k==='s-referee-lesson-limit'?{value:legacy.value}:null,
     _sApplyPrimaryApiFields(){legacy.writes++;},value:'1001',writes:0});
   legacy.window=legacy;
   vm.runInContext(read('tm-referee-turn.js'),legacy);
   fn(legacy,'tm-patches.js','sSaveAll');
   assert.equal(legacy.sSaveAll(),false);assert.equal(legacy.writes,0);
-  legacy.value='0';legacy.sSaveAll();assert.equal(legacy.P.conf[key],0);assert.equal(legacy.writes,1);
+  legacy.value='0';legacy.sSaveAll();assert.equal(legacy.P.conf[key],0);assert.equal(device.get('tm_referee_lesson_limit'),'0');assert.equal(legacy.writes,1);
   console.log('PASS classic and new settings entry: normal/isolated controls, numeric validation, read-only store, capped new lessons without deleting or hiding existing, true scoped prefs');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

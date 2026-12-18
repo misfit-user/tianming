@@ -1578,6 +1578,8 @@ function sSaveAll(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
     var _cprAll = _tmSetWebCorsProxyUrl(_$("s-cors-proxy").value);
     if (!_cprAll.ok) { toast(_cprAll.error); return false; }
   }
+  try { if(lessonCap!=null&&lessonCap!==lessonPref.read())lessonPref.set(lessonCap); }
+  catch(e) { toast(e.message);return false; }
   // 先把主/次 API 面板全部合入内存，最后一次性写 tm_api；旧实现先持久化旧 secondary，
   // 随后只改内存，导致重启恢复旧次 key。
   _sApplyPrimaryApiFields();
@@ -1598,7 +1600,6 @@ function sSaveAll(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   if (window.TM && TM.CallBudgetSettings) { var callRetryDraft = TM.CallBudgetSettings.readConfig(); if (callRetryDraft) P.conf.aiCallRetryOverrides = callRetryDraft; } // arch-ok: existing settings-save owner commits a fully validated draft.
   if (window.TM && TM.CallBudgetSettings) { var secondaryRetryDraft = TM.CallBudgetSettings.readSecondaryRetries(); if (secondaryRetryDraft != null) P.conf.aiSecondaryRetryCount = secondaryRetryDraft; } // arch-ok: existing settings-save owner commits the validated secondary request retry preference.
   // AI 记忆容量设置
-  if(lessonCap!=null)P.conf[lessonPref.key]=lessonCap; // 旧典章与其余本机偏好共用保存入口。
   P.conf.memoryAnchorKeep=parseInt(_$("s-mem-anchor")?_$("s-mem-anchor").value:"40")||40;
   P.conf.memoryArchiveKeep=parseInt(_$("s-mem-archive")?_$("s-mem-archive").value:"20")||20;
   P.conf.characterArcKeep=parseInt(_$("s-mem-arc")?_$("s-mem-arc").value:"10")||10;

@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const key='refereeLessonLimit';
 function fixture(){
-  const nodes=new Map(),notices=[],saves=[];
+  const nodes=new Map(),device=new Map(),notices=[],saves=[];
   let storageFailure=false,modelCalls=0;
   class El{
     constructor(){this.style={};this.isConnected=true;this.value='';}
@@ -24,7 +24,11 @@ function fixture(){
     _$:document.getElementById,escHtml:String,toast:s=>notices.push(s),
     MutationObserver:class{observe(){}},requestAnimationFrame:()=>0,claimOverlays:()=>{},bus:{emit(){},on(){}},
     callAI:()=>{modelCalls++;throw Error('network forbidden');},
-    saveP(options){if(storageFailure)return false;assert.equal(options.light,true);saves.push(JSON.parse(JSON.stringify(c.P.conf)));return true;}});
+    localStorage:{
+      getItem(k){return device.get(k)||null;},
+      setItem(k,v){if(storageFailure)throw Error('read-only device preferences');device.set(k,v);saves.push(v);},
+      removeItem(k){device.delete(k);}
+    }});
   c.window=c;
   vm.runInContext(read('tm-referee-turn.js'),c);
   const core=read('tm-game-loop.js'),hard=read('tm-game-loop-wentian-hardchange.js');
@@ -44,7 +48,7 @@ async function main(){
   assert.equal(c.P.conf[key],200);
   assert.equal(f.saves.length,0);
   W.confirm();
-  assert.equal(c.P.conf[key],300);assert.equal(f.saves.at(-1)[key],300);assert.equal(f.saves.at(-1).gameMode,'yanyi');
+  assert.equal(c.P.conf[key],300);assert.equal(f.saves.at(-1),'300');assert.equal(c.P.conf.gameMode,'yanyi');
   assert.equal(c.GM._refereeLessons.length,1);assert.equal(c.GM._playerDirectives.length,0);
   assert.match(W.snapshot().history.at(-1).text,/本机设置.*200 → 300/);
   assert.throws(()=>W.confirm(),/无待确认/);
@@ -68,7 +72,7 @@ async function main(){
     await W.send(text,'');assert.equal(W.snapshot().pending,null);assert.equal(c.P.conf[key],375);
   }
   await W.send('裁判心得上限改为 0 条','');
-  f.storageFailure(true);W.confirm();assert.equal(c.P.conf[key],375);assert(W.snapshot().pending);assert.match(f.notices.at(-1),/未能保存/);
+  f.storageFailure(true);W.confirm();assert.equal(c.P.conf[key],375);assert(W.snapshot().pending);assert.match(f.notices.at(-1),/未能核实.*保存/);
   f.storageFailure(false);W.confirm();assert.equal(c.P.conf[key],0);assert.equal(c.GM._refereeLessons.length,1);
   assert.equal(c.GM._playerDirectives.length,0);
   for(const p of ['P.conf.refereeLessonLimit','p.conf[refereeLessonLimit]','P.conf["refereeLessonLimit"]','P.conf']){

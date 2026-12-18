@@ -1747,6 +1747,10 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
       PREF_CONF_KEYS.forEach(function(k) { if (P.conf[k] !== undefined) _preservedConf[k] = P.conf[k]; });
     }
   } catch(_) {}
+  try {
+    var _lessonPref = window.TM?.Referee?.LessonLimit;
+    if (_lessonPref) _preservedConf[_lessonPref.key] = _lessonPref.read();
+  } catch(_) {}
   // 兼容两种存档格式：
   // 格式A (desktopDoSave/doSaveGame): data = P, data.gameState = GM
   // 格式B (SaveManager): data.gameState = {GM, P}

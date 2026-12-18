@@ -4586,8 +4586,8 @@
     },
     {
       "path": "tm-edict-outcomes.js",
-      "sha256": "9f906abda2f7e12868814dad293b6deb859109182483fa79d00bc40fa707214d",
-      "size": 28739
+      "sha256": "09685bec02f170f4316225c9706028c92421c9c26e0e04825d612ccfda123d66",
+      "size": 29011
     },
     {
       "path": "tm-edict-oversight.js",
@@ -5911,8 +5911,8 @@
     },
     {
       "path": "tm-patches.js",
-      "sha256": "c10e2bb2e07db595ea33d026ed01558dcf732f02c923d787458956c7a0280852",
-      "size": 193835
+      "sha256": "bcad32fdd3e2bc65a7401efb13de567d5cd38cc3d9ba76f2edf0b7fe70c2d00f",
+      "size": 193858
     },
     {
       "path": "tm-pause-fab.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "faefc0df18793d41259abfed22817a92bc2c26c35bb274e6bf97d09fe1ed8ccb",
-      "size": 36435
+      "sha256": "5510e2bc75972d24e29de0826d120024fb11760b0aa20bb404f51156c07e669f",
+      "size": 36539
     },
     {
       "path": "tm-referee-journal.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "00f3ad063019c36f68ae6ac4f9b05434a7140315961d9d53ee872808536137fd",
-      "size": 24718
+      "sha256": "28d0580c0288e5d8a910d622c5ca9d08536df17d84993986ad7dc63fdb549e48",
+      "size": 25777
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6101,8 +6101,8 @@
     },
     {
       "path": "tm-referee-write-civic.js",
-      "sha256": "1f76103614b8245c723fcef4850af84f3eba9a6a63c6ec24a27be517a72b5e07",
-      "size": 32076
+      "sha256": "614c11311fa4a59e52eb453406bb93aa75ab663f305b5461bed9f1d83517a0b1",
+      "size": 32361
     },
     {
       "path": "tm-referee-write-class-demand.js",
@@ -6256,8 +6256,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "e32b74c345847abd7aaf4f912240d0e924ad24df02bbdae9877288b452b76c61",
-      "size": 178502
+      "sha256": "39d840e720c37cac380fd2d26e8dcecaef058327338ca2ca5631d7852d1244cf",
+      "size": 178660
     },
     {
       "path": "tm-save-manager.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "6f34b5bb338458b0eedecbe5843ddd8d59d34288843a01ccdaad3159527f2a99",
+      "sha256": "62eff55941e706c2cc191d80f2d332ee954c016864417d28d35967be42ea0f3a",
       "size": 180101
     },
     {

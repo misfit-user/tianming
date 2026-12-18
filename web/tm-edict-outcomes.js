@@ -135,7 +135,10 @@
     var gate=TM.Referee&&TM.Referee.Turn,k=root.P&&root.P.keju;
     if(!gate?.isTrial(ctx)||!t||!p||!k||p.turn!==G.turn||p.id!==t.id||t.turn!==G.turn||t.lastSubmittedTurn!==G.turn||
        t.status!=='pending'||t.progressPercent!==0||list(t.outcomes).length||
-       p.before===p.after||k.quotaPerExam!==p.after||k._lastQuotaRuling!==G.turn)return null;
+       p.before===p.after||k.quotaPerExam!==p.after||k._lastQuotaRuling!==G.turn||
+       typeof p.matter!=='string'||!p.matter.startsWith('p/'+p.turn+'/order/')||
+       !p.matter.split('/')[3]?.split('+').includes(encodeURIComponent('edictTracker:'+p.id))||
+       !/^r[1-9]\d{0,9}$/.test(p.receipt))return null;
     var live=gate.current(ctx),tracks=list(G._edictTracker).filter(function(x){return x&&x.id===t.id;}),
       original=list(G.edicts).filter(function(x){return x&&x.id===t.id;}),ink=list(G.qijuHistory).filter(function(x){return x&&x._edictRef===t.id;});
     var e=original[0],s=e&&e._examPlacesOrigin;
@@ -146,7 +149,7 @@
     t.status='completed';t.progressPercent=100;t.feedback=summary;
     record(G,t,{turn:p.turn,edictId:p.id,category:'诏书',status:'completed',reportedStatus:'completed',assignee:'',
       content:t.content,feedback:summary,progressPercent:100,coverage:'reported',source:'exam-places-ledger',
-      issuer:p.actor,side:p.side,effects:[{ref:p.id+':exam-places',status:'applied',label:'每科取士名额',
+      issuer:p.actor,side:p.side,_refereeReceipt:{matter:p.matter,number:p.receipt},effects:[{ref:p.id+':exam-places',status:'applied',label:'每科取士名额',
         scope:'next-exam-quota',before:p.before,after:p.after}]});
     return t.outcomes[0];
   }

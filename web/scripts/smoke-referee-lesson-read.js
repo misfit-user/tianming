@@ -28,6 +28,9 @@ async function main(){
   await replay(g=>{g._refereeLessons[0].turn=g.turn;},false);
   await replay(g=>{g._refereeLessons.push(plain(g._refereeLessons[0]));},false);
   await replay(g=>{g._refereeLessons[0].matter='p/1/order/edictTracker%3Awrong';},false);
+  await replay(g=>{g._refereeLessons[0].receipt='r999';},false);
+  await replay(g=>{g._refereeLessons[0].matter+='+currentIssue%3Aunrelated';},false);
+  await replay(g=>{delete g._edictTracker[0].outcomes[0]._refereeReceipt;},false);
   await replay(g=>{g._edictTracker[0].outcomes[0].effects[0].status='cancelled';},false);
   console.log('PASS next-turn lessons: independent IDB reader and two original judgments, lazy same-case read, no write authority, wrong campaign/case/turn and ambiguous or missing proof excluded');
 }

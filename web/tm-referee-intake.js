@@ -75,7 +75,7 @@
     if(row.rule==='settleExamPlaces'){
       return row.matter.startsWith('p/'+row.turn+'/order/')&&
         row.matter.split('/')[3]?.split('+').includes(encodeURIComponent('edictTracker:'+row.source))&&
-        R.Civic?.examPlaces?.historicalReceipt?.(g,row.source,row.turn)===true;
+        R.Civic?.examPlaces?.historicalReceipt?.(g,row.source,row.turn,row.matter,row.receipt)===true;
     }
     const state=g._npcActionState,p=unique(state?.politicalPending,'sourceId',row.source),actionId=row.source+':0',
       action=state?.receipts?.[JSON.stringify([actionId,'execute'])]?.result,link=p?.result?.review;
@@ -325,6 +325,7 @@
     const api=R.Civic?.examPlaces;
     if(!offer||!proof||entry.tool!=='settleExamPlaces'||entry.field!=='keju_quota_change'||entry.matter!==id||
        !/^r[1-9]\d{0,9}$/.test(entry.receipt)||proof.id!==offer.id||proof.turn!==s.turn||
+       proof.matter!==id||proof.receipt!==entry.receipt||
        entry.fact!==api?.trialFact?.(proof)||!api?.trialRetained?.(s.g,proof))return null;
     return proof;
   }
@@ -472,7 +473,7 @@
         if(!seen?.valid||seen.fact!==offer.proof)return reject('另轮先读本案原颁行诏及取士现额');
         const current=api.trialView(s.g,offer.id);
         if(current.proof!==offer.proof||!/^r[1-9]\d{0,9}$/.test(ctx.receiptId))return reject('取士原诏、现额或承办凭据已变，未改');
-        const result=api.trialApply(s.trialCtx,offer.id,offer.proof);
+        const result=api.trialApply(s.trialCtx,offer.id,offer.proof,a.matter,ctx.receiptId);
         if(!result.ok)return reject(result.reason||'取士制度没有形成可核回执，原案待办');
         const quota=result.proof,fact=api.trialFact(quota);
         s.book.add({matter:a.matter,tool:'settleExamPlaces',field:'keju_quota_change',receipt:ctx.receiptId,quota,fact});

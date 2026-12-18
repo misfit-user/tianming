@@ -186,8 +186,17 @@
   }
   // A preference, not an enable switch. Legacy or malformed preferences
   // use the documented default; only exact integers may be saved.
-  const lessonPref='refereeLessonLimit', lessonDefault=200, lessonMax=1000;
+  const lessonPref='refereeLessonLimit', lessonDeviceKey='tm_referee_lesson_limit', lessonDefault=200, lessonMax=1000;
+  const lessonStore=()=>TM.RefereeRehearsalStorage?.scopedStorage?.()||global.localStorage;
   function lessonLimit(p=global.P){
+    // The single verified device record wins over boot caches and game saves.
+    // Keep the old P.conf value as the migration fallback until a device write.
+    if(p===global.P){
+      try{
+        const stored=lessonStore()?.getItem(lessonDeviceKey);
+        if(stored!==null&&stored!==undefined)return parseLessonLimit(stored);
+      }catch(_){}
+    }
     const value=p?.conf?.[lessonPref];
     return Number.isSafeInteger(value)&&value>=0&&value<=lessonMax?value:lessonDefault;
   }
@@ -211,13 +220,24 @@
   function setLessonLimit(value){
     value=parseLessonLimit(value);
     const p=global.P;
-    if(!p||typeof global.saveP!=='function')throw Error('心得上限设置未装载');
+    if(!p)throw Error('心得上限设置未装载');
+    if(global._tmActiveLoadTransaction)throw Error('正在读档，请稍后再改心得上限');
     global.TM_SaveDB?.assertWritable?.();
-    const before=p.conf||{},next={...before,[lessonPref]:value},prior=p.conf;
-    p.conf=next;
+    const next={...(p.conf||{}),[lessonPref]:value};
+    let store,old,written=false;
     try{
-      if(global.saveP({light:true})===false)throw Error('未能保存心得上限');
-    }catch(e){p.conf=prior;throw e;}
+      store=lessonStore();
+      old=store.getItem(lessonDeviceKey);
+      store.setItem(lessonDeviceKey,String(value));
+      written=true;
+      if(store.getItem(lessonDeviceKey)!==String(value))throw Error('回读不符');
+    }catch(e){
+      // Web Storage writes are synchronous/atomic. On a successful write
+      // followed by an unverifiable read, put back the previous device value.
+      if(written)try{if(old==null)store.removeItem(lessonDeviceKey);else store.setItem(lessonDeviceKey,old);}catch(_){}
+      throw Error('未能核实心得上限已保存：'+(e?.message||'本机存储不可用'));
+    }
+    p.conf=next;
     return value;
   }
   function lessonRoom(g,p){

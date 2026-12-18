@@ -696,7 +696,11 @@ const refereeTrial = {
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   readPublicAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn) || null; },
   readPublicReviewAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicReviewAnnals?.(idx,turn) || null; },
-  readPublicCourierAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicCourierAnnals?.(idx,turn) || null; },
+  readPublicCourierAnnals(idx,turn,withLinks=false) { return perspective().previewing ? null : rehearse()?.readPublicCourierAnnals?.(idx,turn,withLinks) || null; },
+  takeOriginalCourier(token) {
+    const locate=!perspective().previewing&&rehearse()?.takeOriginalCourier?.(token);
+    return typeof locate==='function'?()=>perspective().previewing?null:locate():null;
+  },
   historyCouncil() { return perspective().previewing ? null : w.readRefereeSongCouncil?.() || null; },
   chooseCouncil(token, index) {
     if (perspective().previewing) return { ok:false, code:'借观时不可决议' };

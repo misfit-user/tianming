@@ -1709,7 +1709,12 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const wentianPage = createWentian({ root, game });
   const helpPage = createHelp({ root, game, profile: () => prof });
   const gongweiPage = createGongwei({ root, game, profile: () => prof, onPerson: (name) => bioPage.show(name), onAudience: (name) => { if (!readOnly()) audiencePage.summon(name, 'private'); } });
-  const annals = (idx) => openAnnals({ game, profile: () => prof, idx, onArchive: (id) => archivePage.show(id) });
+  const annals = (idx) => openAnnals({ game, profile: () => prof, idx, onArchive: (id) => archivePage.show(id),
+    onOriginalCourier:locate=>{
+      if(readOnly()||!locate())return;
+      leaveDeskScene();
+      return lettersPage.openOriginal(locate);
+    } });
   const armyPage = createArmy({ root, game, role, onCourt: (topic) => { if (!readOnly()) courtPage.begin('tinyi', { topic }); }, onFiscal: () => fiscalPage.show(),
     scope: () => (per.tier === 'sovereign' ? null : per.name), locate: (text) => booksDocked() && locatePlace(text), pickOnMap: (d) => startPick(d) });
 

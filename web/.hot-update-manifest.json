@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "f858a67fbf2804dcd8ee4157383b7cf5ffe9366f15b6f42762b83f13c0f8bfec",
-      "size": 25254
+      "sha256": "588bf5724df6a8f3c606819f44d43c934b7b6687965a20f7943a63541bb98a39",
+      "size": 26381
     },
     {
       "path": "tm-referee-turn.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "ca34845fb8c2cef96d41793ff8d5359083687371ea51380af9f34017f8dae55c",
-      "size": 51706
+      "sha256": "43713133bc683f3178b40833ef53348416b85cc47af0d5466e22f2d4407a5d20",
+      "size": 52006
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "afdc83bdd558c1e56d2e47369a073963a0286866698efd1347277421623c4958",
+      "sha256": "ad7d9c2d1e9b787962062fe07763e5aaf803312d7e54e81c6c402018088ee0cc",
       "size": 180102
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "d58c00140fdb80bd3a558745d0d44f0ea0907b7fa9d4b4512b89c6e0f8c939ac",
-      "size": 38487
+      "sha256": "f7d1236195d3925a16d0d81e9e24e0f84c293d925d9a09c71f369c3d69147560",
+      "size": 38722
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7186,8 +7186,8 @@
     },
     {
       "path": "ui/screens/annals.js",
-      "sha256": "4dd47be4e71d11e8dae48496985d47dd79bab524e4da03cc1fc24de8a5622c90",
-      "size": 9058
+      "sha256": "44444dda78c1e75b4bdba5b10987e981e76a6132e2e7b97aad045bf612d84d02",
+      "size": 9517
     },
     {
       "path": "ui/screens/archive.css",
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "0ee87c3fcc3d4371644356e7b9dd00960637d302e7f1228c560a3aaa1101fa28",
-      "size": 129804
+      "sha256": "4aaa5e8d6cdb45be97fc7526d2db9c7e578a5d03d2c1326006249c61c2ce1906",
+      "size": 129953
     },
     {
       "path": "ui/screens/docket.css",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "da15f5f103873709e756900d492fba8f539381a20717e39a87fffa0d7cd7aba4",
-      "size": 37489
+      "sha256": "0362c2156d976cad8cd658791cce763f789bd40ce073f719b720a4682faa98ce",
+      "size": 38281
     },
     {
       "path": "ui/screens/loading.js",

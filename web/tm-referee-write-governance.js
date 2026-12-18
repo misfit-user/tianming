@@ -447,6 +447,11 @@
     var facts=verifiedArrivals(g,settledTurn,seat).map(x=>Object.freeze(x.fact));
     return facts.length?Object.freeze(facts):null;
   };
+  R.Civic.edictTransit.playerArrivalLinks=function(g,settledTurn,seat){
+    if(!turn(settledTurn))return [];
+    return verifiedArrivals(g,settledTurn,seat).map(x=>({fact:x.fact,id:x.letter.id,anchor:x.letter,
+      proof:json([x.file.e,x.file.q,x.letter,x.track._dispatchOrigin,x.receipt])}));
+  };
   R.Civic.edictTransit.waitingTrial=function(ctx){
     var ref=R.Turn.current(ctx),g=ref.g;
     if(!ref.offline)return [];

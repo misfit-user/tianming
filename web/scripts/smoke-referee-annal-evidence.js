@@ -15,7 +15,7 @@ function h(tag,p,...rest){
 const replaceChildren=(el,...items)=>{el.children=items.flat(Infinity).filter(x=>x!=null);};
 const find=(x,tag)=>x?.tag===tag?x:(x?.children||[]).map(c=>find(c,tag)).find(Boolean);
 const wire=o=>JSON.stringify(o);
-async function screen(c){
+async function screen(c,onOriginalCourier){
   const bundle=await esbuild.build({
     entryPoints:[path.join(__dirname,'../ui/screens/annals.js')],bundle:true,write:false,format:'cjs',platform:'browser',
     plugins:[{name:'offline-annal-screen',setup(b){
@@ -47,7 +47,7 @@ async function screen(c){
     {w:c,rehearse:()=>c.TM.Referee.Rehearsal,perspective:()=>({previewing:viewing})});
   c.__newui={game:{perspective:()=>({previewing:viewing})}};
   const game={on,select:c.fixtureAnnals,refereeTrial:readPort};
-  const open=idx=>module.exports.openAnnals({game,profile:()=>({annals:{archive:'史馆',title:'史官实录'}}),idx});
+  const open=idx=>module.exports.openAnnals({game,profile:()=>({annals:{archive:'史馆',title:'史官实录'}}),idx,onOriginalCourier});
   return {open,emit,view(v){viewing=v;emit('view:changed');},port:readPort};
 }
 async function lateReceipt(){

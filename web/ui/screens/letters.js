@@ -580,16 +580,24 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (restoreDesk) onClose?.();
     return true;
   }
-  async function open(name) {
+  function originalCourierPaper(locate){
+    if(typeof locate!=='function'||game.perspective?.()?.previewing)return null;
+    const id=locate(),paper=id&&L.letter(id);
+    return paper?.out&&paper.status==='delivered'?paper:null;
+  }
+  async function open(name,original) {
     if (closing || opening) return;
     if (opened) {                                         // 书札开着时从人物窗、右键单点「传书」：换个人
-      if (name) { multi = false; picked.clear(); tab = 'roster'; choose(L.person(name)); }
+      if(original){
+        const paper=originalCourierPaper(original);
+        if(paper){tab='roster';openLetter(paper);}
+      }else if (name) { multi = false; picked.clear(); tab = 'roster'; choose(L.person(name)); }
       return;
     }
     const op = opening = {};
     try {
       await fade(true);
-      if (opening !== op) return;
+      if (opening !== op || original&&!originalCourierPaper(original)) return;
       const warmProfile = profile();
       const warmBox = L.inbox();
       const rows = [...warmBox.fresh, ...warmBox.waiting, ...warmBox.transit, ...warmBox.trouble];
@@ -601,6 +609,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       // controls may be painted before this specific opening survives.
       await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
       if (opening !== op) return;
+      const originalPaper=original?originalCourierPaper(original):null;
+      if(original&&!originalPaper)return; // Never substitute the freshest incoming paper.
 
       prof = profile();
       study.setMemorialPaper(SHEET);
@@ -619,8 +629,9 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       opened = true;
       // Always choose current rows, not the temporary collection for fonts.
       // The opening shortcut is not consent to read a waiting letter.
-      tab = !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
-      if (person) choose(person);
+      tab = !original && !name && (box.fresh.length || box.waiting.length) ? 'inbox' : 'roster';
+      if(originalPaper)openLetter(originalPaper); // An outgoing review is not an inbox read or action.
+      else if (person) choose(person);
       else if (box.fresh.length) openLetter(box.fresh[0]);
       else render();
       fold.classList.add('on');
@@ -703,5 +714,5 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       clearReply();mode=current?'read':'idle';render();
     } else if (mode==='read' && current && boundReply(L.letter(current)||{})) { renderMeta();renderBar(); }
   });
-  return { open, close, get opened() { return opened; } };
+  return { open, openOriginal:locate=>typeof locate==='function'?open(null,locate):Promise.resolve(false), close, get opened() { return opened; } };
 }

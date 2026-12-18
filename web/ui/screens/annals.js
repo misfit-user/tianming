@@ -8,7 +8,7 @@ import { hant } from '../core/hant.js';
 export const EDICT_LABEL = { political: '政令', military: '军令', diplomatic: '外交', economic: '经济', personnel: '人事', other: '其他', pol: '政令', mil: '军令', dip: '外交', eco: '经济', oth: '其他', xinglu: '行止' };
 
 // onArchive(id)：卷尾「入史馆」，在四库总册里打开这一回的史记
-export function openAnnals({ game, profile, idx = null, onArchive }) {
+export function openAnnals({ game, profile, idx = null, onArchive, onOriginalCourier }) {
   const t = profile().annals;
   let cur = game.select.annal(idx);
   const body = h('div.an');
@@ -50,12 +50,20 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
   }
 
   function renderCourier() {
-    const facts=invalidated||!cur?null:game.refereeTrial?.readPublicCourierAnnals?.(cur.idx,cur.turn);
+    const mayOpen=courierOpen&&typeof onOriginalCourier==='function';
+    const facts=invalidated||!cur?null:game.refereeTrial?.readPublicCourierAnnals?.(cur.idx,cur.turn,mayOpen);
     if(!facts?.length){courier.hidden=true;replaceChildren(courier);return;}
     courier.hidden=false;
     replaceChildren(courier,courierOpen?
       h('section.an-page',h('h5','官驿送达凭据'),
-        h('ul.an-list',facts.map(x=>h('li','日序 '+x.dispatchDay+' 实寄，预计 '+x.expectedDay+' 到，日序 '+x.checkedDay+' 核到已送达。'))),
+        h('ul.an-list',facts.map(x=>h('li','日序 '+x.dispatchDay+' 实寄，预计 '+x.expectedDay+' 到，日序 '+x.checkedDay+' 核到已送达。',
+          mayOpen&&x.token?h('button.q-yapai',{type:'button',onclick:()=>{
+            if(invalidated||j?.closing)return;
+            const locate=game.refereeTrial?.takeOriginalCourier?.(x.token);
+            if(!locate){renderCourier();return;}
+            j.close('original-courier');
+            onOriginalCourier(locate);
+          }},'打开原信'):null))),
         h('small','只有驿信送达，未取得收函人回书或承办回报，不算办结。')) :
       h('button.q-yapai',{type:'button',onclick:()=>{
         if(invalidated||j?.closing)return;

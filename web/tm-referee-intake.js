@@ -254,6 +254,13 @@
     }
     return found;
   }
+  // The player report asks about the just-confirmed turn, not any old row or
+  // model's defer wording. Re-check the exact currently public source.
+  function visibleCarryCount(g){
+    const rows=[];
+    signals(g,row=>rows.push(row));
+    return publicCarry(g,groups(rows),publicIssueProofs(g)).size;
+  }
   function carryAfter(intake,ctx){
     const s=scope(intake,ctx);
     if(!s?.offline)return null;
@@ -619,5 +626,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,visibleCarryCount,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

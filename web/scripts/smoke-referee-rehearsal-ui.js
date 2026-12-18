@@ -150,7 +150,12 @@ async function transportAndSettings(){
   assert.match(reportNote(result).textContent,/不得再办同一回合/);
   const noReplay=advances,sheetCount=sheets.length;
   onPhase('settling');assert.match(reportNote(result).textContent,/不得再办同一回合/);
-  onDisk(2);
+  const closeoutOf=sheet=>find(sheet.opts.content,x=>x.tag==='div.referee-public-closeout')[0];
+  assert.equal(closeoutOf(result),undefined);
+  onDisk(2,()=>0,()=>({settled:1,deferred:2,private:'勿展暗账'}));
+  const summaryWire=JSON.stringify(closeoutOf(result));
+  assert.match(summaryWire,/公开实账：1 件；仍可复核的公开留案：2 件/);
+  assert.doesNotMatch(summaryWire,/勿展暗账/);
   assert.match(reportNote(result).textContent,/双槽存档已核对确认.*无需重办/);
   assert.equal(advances,noReplay);assert.equal(sheets.length,sheetCount);
   result.close('dismiss');
@@ -165,7 +170,8 @@ async function transportAndSettings(){
   const stale=sheets.at(-1),staleNote=reportNote(stale);
   emit('view:changed');
   assert.equal(stale.why,'changed');
-  onDisk(4);onRestore('prepared-only');
+  onDisk(4,()=>0,()=>({settled:1,deferred:2}));onRestore('prepared-only');
+  assert.equal(closeoutOf(stale),undefined);
   assert.equal(staleNote.textContent,'','a receipt closed or crossing viewpoint cannot be revived');
   for(const [kind,early,label] of [
     ['prepared-only',false,/本回合尚未推演/],['aborted',false,/本回合没有提交/],['aborted',true,/本回合没有提交/]

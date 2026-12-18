@@ -703,12 +703,13 @@ const refereeTrial = {
   async advance(ticket, { onCommitted, onRestored, onProgress } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};
     return await rehearse()?.run(ticket, {
-      onCommitted: (turn, locate) => {
+      onCommitted: (turn, locate, review) => {
         if (perspective().previewing) return;
         bus.emit('game:advanced', {turn});
         if (!perspective().previewing && typeof onCommitted === 'function') {
           const find = typeof locate === 'function' ? () => perspective().previewing ? null : locate() : null;
-          try { onCommitted(turn,find); } catch (error) { console.warn('[referee-rehearsal] commit notice unavailable', error); }
+          const safeReview=typeof review==='function'?()=>perspective().previewing?null:review():null;
+          try { onCommitted(turn,find,safeReview); } catch (error) { console.warn('[referee-rehearsal] commit notice unavailable', error); }
         }
       },
       onProgress: stage => {

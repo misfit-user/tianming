@@ -267,6 +267,7 @@
   }
   // Ordinary memory consumers share this ledger. Only a validated public
   // statute can enter it here, not the ruler's wider view of private accounts.
+  const neutralCloseout='本期裁判收工；未录可公开且已核的制度实账。';
   function appendCloseout(ref,summary){
     const g=ref.g,old=g._aiMemory;
     if(old!=null&&!Array.isArray(old))throw message('REFEREE_MEMO_INVALID','原局内记忆册格式异常，不能封存本期记要');
@@ -279,7 +280,7 @@
       .map(x=>({matter:x.proof.matter,receipt:x.receipt,edict:x.proof.id}));
     const publicText=summary.examSettlements.filter(x=>sources.some(s=>s.matter===x.proof.matter))
       .map(x=>R.Civic.examPlaces.trialFact(x.proof)).join('；');
-    const content=publicText||'本期裁判收工；未录可公开且已核的制度实账。';
+    const content=publicText||neutralCloseout;
     const memo={turn:ref.turn,type:'turn',priority:'normal',content,text:content,
       _refereeCloseout:{schema:1,campaign:g._campaignId,sources}};
     // A separate bound on this writer's rows; leave ordinary memory untouched.
@@ -288,6 +289,24 @@
     g._aiMemory=prior.filter(x=>x?._refereeCloseout?.schema!==1||x._refereeCloseout.campaign!==g._campaignId||
       bounded.has(x)).concat([memo]);
     return JSON.stringify(memo);
+  }
+  function historicalMemo(g,row){
+    const sources=row?._refereeCloseout?.sources;
+    if(row?.type!=='turn'||!Array.isArray(sources)||sources.length!==1)return null;
+    const src=sources[0];
+    if(!src||typeof src.edict!=='string'||typeof src.matter!=='string'||typeof src.receipt!=='string')return null;
+    const fact=R.Civic?.examPlaces?.historicalFact?.(g,src.edict,row.turn,src.matter,src.receipt);
+    return fact&&row.text===fact&&row.content===fact?fact:null;
+  }
+  function playerCloseout(g,turn){
+    if(g!==global.GM||!g._campaignId||!Number.isSafeInteger(turn)||turn!==g.turn-1)return null;
+    const bank=Array.isArray(g._aiMemory)?g._aiMemory:[];
+    const rows=bank.filter(x=>x?.turn===turn&&x._refereeCloseout?.campaign===g._campaignId);
+    if(rows.length!==1||rows[0]._refereeCloseout.schema!==1)return null;
+    const memo=rows[0],done=historicalMemo(g,memo);
+    if(!done&&(memo.type!=='turn'||memo.text!==neutralCloseout||memo.content!==neutralCloseout||
+       !Array.isArray(memo._refereeCloseout.sources)||memo._refereeCloseout.sources.length!==0))return null;
+    return Object.freeze({settled:done?1:0,deferred:R.Intake.visibleCarryCount(g)});
   }
   function closeoutRecall(ref){
     const g=ref.g,rows=Array.isArray(g._aiMemory)?g._aiMemory:[];
@@ -299,13 +318,9 @@
     }
     const recent=[];
     for(const [turn,row] of [...byTurn].sort((a,b)=>b[0]-a[0])){
-      const sources=row?._refereeCloseout.sources;
-      if(row?.type!=='turn'||!Array.isArray(sources)||sources.length!==1)continue;
-      const src=sources[0];
-      if(!src||typeof src.edict!=='string'||typeof src.matter!=='string'||typeof src.receipt!=='string')continue;
-      const fact=R.Civic?.examPlaces?.historicalFact?.(g,src.edict,turn,src.matter,src.receipt);
+      const fact=historicalMemo(g,row);
       // Use a freshly derived public fact, never arbitrary persisted prose.
-      if(fact&&row.text===fact&&row.content===fact)recent.push('第'+turn+'回合：'+fact);
+      if(fact)recent.push('第'+turn+'回合：'+fact);
       if(recent.length===6)break;
     }
     return recent.reverse().join('\n');
@@ -467,6 +482,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit,
+  R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, playerCloseout,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

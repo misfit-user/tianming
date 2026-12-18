@@ -341,7 +341,7 @@ async function committedLateRecord(){
  ledger.options.abortThrows=true;
  const pending=()=>ledger.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
  const offer=B.request();
- const run=B.run(offer.ticket,{onCommitted:(turn,locate)=>receipts.push([turn,locate])});
+ const run=B.run(offer.ticket,{onCommitted:(turn,locate,review)=>receipts.push([turn,locate,review])});
  await tick();pending().complete();await tick();
  const tx=pending();assert(tx);
  if(stage==='stop-after-write')assert.equal(B.stop(offer.ticket),true);
@@ -360,12 +360,13 @@ async function committedLateRecord(){
  const locate=receipts[0]?.[1];
  if(locate){
   assert.equal(receipts[0][0],2);assert.equal(game.shijiHistory[locate()].turn,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(receipts[0][2]())),{settled:0,deferred:0});
  }
  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
  assert.equal(w.asks(),asks);
  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
  assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.some(s=>s.turn===1&&s.refereeHistory===w.R.PublicHistory.copyTag)));
- B.retire();if(locate)assert.equal(locate(),null);
+ B.retire();if(locate){assert.equal(locate(),null);assert.equal(receipts[0][2](),null);}
  await c.TM.Endturn.SaveReconcile.check();assert.equal(receipts.length,stage==='retired'?0:1);
  }
 }

@@ -231,7 +231,11 @@
             if(!original||!same(s)||s.g.turn!==turn+1||publicRecord(s.g,turn)!==original)return null;
             return s.g.shijiHistory.indexOf(original);
           };
-          onCommitted?.(s.g.turn,locate);
+          const review=()=>{
+            if(locate()===null)return null;
+            try{return R.Turn.playerCloseout?.(s.g,turn)||null;}catch(_){return null;}
+          };
+          onCommitted?.(s.g.turn,locate,review);
         },
         restored:kind=>{
           if(restoredView||stopNotice||!['prepared-only','aborted'].includes(kind)||session!==s||

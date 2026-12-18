@@ -643,6 +643,13 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   game.on('game:entered', syncWorld);
   game.on('view:changed', syncWorld);
   game.on('game:left', () => { cancelOpening(false);resetState();clearDrawnLetter(); });
+  game.on('clock:day', ev => {
+    if (!ev?.newMailArrived || !opened || closing || game.perspective?.()?.previewing) return;
+    // Refresh arrival lists, not the open paper or its composer/draft.
+    roster = L.contacts();
+    renderLeft();
+    if (mode==='read' || mode==='idle') renderRight();
+  });
   game.on('game:advanced', () => {
     if (cancelOpening(true)) {resetState();clearDrawnLetter();return;}
     if (!opened || closing) return;

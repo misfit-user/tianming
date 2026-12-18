@@ -44,6 +44,28 @@ function load(ctx, rel) {
 }
 
 async function main() {
+  // Reading older mail while daily travel yields cannot offset a distinct arrival.
+  {
+    const c = makeCtx({P:{time:{daysPerTurn:30},conf:{}},GM:{turn:1,running:true,playerCharacterId:'player',
+      chars:[{id:'player',name:'本人',isPlayer:true}],letters:[]},SettlementPipeline:{register(){}}});
+    for (const script of ['tm-sim-time.js','tm-hongyan-office.js','tm-clock.js']) load(c,script);
+    const paper=(id,status='delivered',toId='player')=>({id,_npcInitiated:true,_playerRead:false,status,toId,fromId:'sender'});
+    const old=paper('old'),arrival=paper('arrival','traveling'),stranger=paper('other','delivered','different');
+    c.GM.letters.push(old,arrival,stranger);
+    let day;
+    c.TM.Clock.on('clock:day',ev=>{day=ev;});
+    c.advanceCharTravelByDays=async()=>{old._playerRead=true;arrival.status='delivered';};
+    const rn=await c.TM.Clock.stepDay(c.GM,{silent:true,skipMonthly:true});
+    ok(day===rn && day.pauseReasons.some(x=>x.detail==='new-letter'),'旧函已读与到达同时发生仍触发新来信暂停');
+    c.advanceCharTravelByDays=async()=>{c.GM.letters.push({...arrival},paper('another-transit','traveling'));};
+    const dup=await c.TM.Clock.stepDay(c.GM,{silent:true,skipMonthly:true});
+    ok(day===dup && !day.pauseReasons.some(x=>x.detail==='new-letter'),'未读旧原件、副本与在途不再触发来信暂停');
+    c.advanceCharTravelByDays=async()=>{c.GM.letters.push(paper('third'));};
+    c.TM.Clock.setAutoPause({interaction:false},c.GM);
+    const quiet=await c.TM.Clock.stepDay(c.GM,{silent:true,skipMonthly:true});
+    ok(quiet.newMailArrived===true && !quiet.pauseReasons.some(x=>x.detail==='new-letter'),'关闭交互暂停照样告知打开的信册来件');
+  }
+
   // 1. TM.SimTime 单日推进 + 统一 30 日月结 + 晚唐 10 日旧步长过渡期历史日期精确保真
   {
     const ctx = makeCtx({

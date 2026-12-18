@@ -594,14 +594,26 @@
     return out;
   }
 
-  function _countUnreadLetters(G) {
-    var arr = (G && Array.isArray(G.letters)) ? G.letters : [];
-    var route = arr.length && typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(G);
-    var n = 0;
-    for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i]._npcInitiated && arr[i]._playerRead === false && (!route || route.readable(arr[i]) === 'in')) n++;
+  function _unreadMail(G) {
+    var arr = Array.isArray(G?.letters) ? G.letters : [];
+    var route = typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(G);
+    var ids = new Set(), legacy = 0;
+    for (var l of arr) {
+      if (!l || !l._npcInitiated || l._playerRead !== false || l.status === 'traveling' ||
+          (route && route.readable(l) !== 'in')) continue;
+      // Match stable letters independently; legacy ID-less entries keep the old count fallback.
+      if ((typeof l.id === 'string' && l.id) || Number.isSafeInteger(l.id)) ids.add(String(l.id));
+      else legacy++;
     }
-    return n;
+    return { ids: ids, legacy: legacy, owner: (route && route.playerId) || G.playerCharacterId || '' };
+  }
+  function _newUnreadMail(G,before,loadGen) {
+    if (G !== _gm() || loadGen !== global._tmLoadGen) return false;
+    var after = _unreadMail(G);
+    if (after.owner !== before.owner) return false;
+    if (after.legacy > before.legacy) return true;
+    for (var id of after.ids) if (!before.ids.has(id)) return true;
+    return false;
   }
 
   // ── 统一 30 日月结（无密钥可跑、节首→节尾、失败整月原子回滚）──
@@ -724,7 +736,7 @@
     var t0 = Date.now();
     try {
       var prevBlocked = _snapshotBlockedMap(G);
-      var prevUnread = _countUnreadLetters(G);
+      var prevUnread = _unreadMail(G), mailLoadGen = global._tmLoadGen;
 
       // 1. 累计日序 +1（不加 GM.turn）
       var adv = (TM.SimTime && typeof TM.SimTime.advanceDay === 'function')
@@ -828,6 +840,7 @@
         var dlHits = timelineResult.deadlines.filter(function (d) { return d && d.autoPause !== false; });
         if (dlHits.length > 0) pauseReasons.push({ kind: 'deadline', detail: dlHits });
       }
+      var newMailArrived = _newUnreadMail(G,prevUnread,mailLoadGen);
       if (ap.interaction) {
         var pendingMeet = !!(TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice());
         var importantArrivals = (timelineResult.arrivals || []).filter(function (a) { return a && a.autoPause; });
@@ -835,7 +848,7 @@
           pauseReasons.push({ kind: 'interaction', detail: 'pending-meeting' });
         } else if (importantArrivals.length > 0) {
           pauseReasons.push({ kind: 'interaction', detail: 'timeline-arrival', items: importantArrivals });
-        } else if (_countUnreadLetters(G) > prevUnread) {
+        } else if (newMailArrived) {
           pauseReasons.push({ kind: 'interaction', detail: 'new-letter' });
         }
       }
@@ -893,6 +906,7 @@
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,
         newBlocked: newBlocked,
+        newMailArrived: newMailArrived && G === _gm() && mailLoadGen === global._tmLoadGen,
         monthlyRan: monthlyRan,
         monthlyResult: monthlyResult,
         autoInferTriggered: autoInferTriggered,

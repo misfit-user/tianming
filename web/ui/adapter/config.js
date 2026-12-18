@@ -327,6 +327,18 @@ export function lessonLimit() {
 export function refereeLessons() {
   return w.TM?.Referee?.Rehearsal?.readPlayerLessons?.() ?? null;
 }
+export function lessonRemovalPending() {
+  return w.TM?.Referee?.Rehearsal?.lessonRemovalPending?.() === true;
+}
+export function prepareLessonRemoval() {
+  return w.TM?.Referee?.Rehearsal?.prepareLessonRemoval?.() ?? null;
+}
+export function confirmLessonRemoval(token) {
+  return w.TM?.Referee?.Rehearsal?.confirmLessonRemoval?.(token) === true;
+}
+export function cancelLessonRemoval() {
+  return w.TM?.Referee?.Rehearsal?.cancelLessonRemoval?.() === true;
+}
 export function setLessonLimit(value) {
   const pref=w.TM?.Referee?.LessonLimit;
   if(!pref)throw new Error('心得上限设置未装载');

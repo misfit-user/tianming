@@ -38,7 +38,7 @@ function fixtures(c){
   const game={refereeTrial:{isWorld:()=>false},on};
   Object.assign(c,{game,h,juan:opts=>({...opts,closed:Promise.resolve()}),
     qianzi:()=>h('div'),kaiguan:()=>h('div'),replaceChildren:(el,...children)=>{el.children=children;},bus:{emit(_,e){toasts.push(e.text);}}});
-  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','inference','setInference','refereeLessons','STYLES']);
+  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','inference','setInference','refereeLessons','prepareLessonRemoval','confirmLessonRemoval','lessonRemovalPending','cancelLessonRemoval','STYLES']);
   game.config=c.lessonConfig;
   expose(c,'ui/screens/settings.js',['openSettings']);
   return {game,inputs,toasts,emit};
@@ -93,7 +93,16 @@ async function publicMethods(){
   button.onclick();assert(box.hidden);assert.deepEqual(box.children,[]);
   const reopened=c.openSettings(),button2=find(reopened.content,'button'),list2=find(reopened.content,'div.st-referee-lessons');
   button2.onclick();assert.match(serialized(list2),/取士额不等于开科/);
+  const drop=find(list2,'button');assert.match(serialized(drop),/移除这条心得/);
+  drop.onclick();assert.equal(c.lessonConfig.lessonRemovalPending(),false,'opening the confirmation cannot queue removal');
+  const choice=find(list2,'button');assert.match(serialized(choice),/确认待移除/);
+  choice.onclick();assert.equal(c.lessonConfig.lessonRemovalPending(),true);
+  assert.match(serialized(list2),/只有存档确认后才移除/);
+  assert.equal(g._refereeLessons.length,1,'native confirmation has not changed the live or durable book');
+  const cancel=find(list2,'button');assert.match(serialized(cancel),/取消待移除/);
+  cancel.onclick();assert.equal(c.lessonConfig.lessonRemovalPending(),false);
   reopened.onClosing();assert.deepEqual(list2.children,[]);
+  drop.onclick();choice.onclick();assert.equal(c.lessonConfig.lessonRemovalPending(),false,'closed settings do not admit late clicks');
   B.retire();assert.equal(rows(),null,'a separate ordinary or read-only view cannot read the active archive list');
   assert.equal(w.online(),0);
 }

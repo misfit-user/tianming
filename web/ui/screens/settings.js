@@ -27,19 +27,35 @@ function lessonLimitControl(cfg) {
 }
 
 function isolatedSettings(game,cfg) {
-  let opened=false,invalidated=false;
+  let opened=false,invalidated=false,removal,notice='';
   const off=[],list=h('div.st-referee-lessons',{hidden:true});
   const render=()=>{
     if(invalidated||!opened)return;
     const rows=cfg.refereeLessons?.();
     list.hidden=rows==null;
+    const pending=rows&&cfg.lessonRemovalPending?.();
+    const editable=rows?.length===1&&typeof cfg.prepareLessonRemoval==='function';
+    const control=pending?h('div',
+      h('p','已排入下次回合，只有存档确认后才移除此心得。原诏、实账和回执不变。'),
+      h('button',{type:'button',onclick:()=>{if(invalidated)return;cfg.cancelLessonRemoval?.();notice='';render();}},'取消待移除')):
+      removal&&editable?h('div',h('p','本局将不再沿用这条办事心得。只移除心得，不动原件。将随下一次回合存档。'),
+        h('button',{type:'button',onclick:()=>{
+          if(invalidated)return;
+          const token=removal;removal=null;
+          notice=cfg.confirmLessonRemoval?.(token)?'':'原心得已变，未安排移除。';render();
+        }},'确认待移除'),
+        h('button',{type:'button',onclick:()=>{if(invalidated)return;removal=null;render();}},'保留心得')):editable?
+        h('button',{type:'button',onclick:()=>{
+          if(invalidated)return;
+          removal=cfg.prepareLessonRemoval?.();notice=removal?'':'当前不能移除这条心得。';render();
+        }},'移除这条心得'):null;
     replaceChildren(list,!rows?null:rows.length?h('ul',rows.map(x=>h('li',
       h('b',x.title),h('p',x.when+'。'+x.method),h('small','第 '+x.turn+' 回合收录；仅经验，不授办案权限。')))):
-      h('p','本位暂没有可核阅的公开取士心得。'));
+      h('p','本位暂没有可核阅的公开取士心得。'),notice&&rows?h('p',notice):null,control);
   };
   const show=h('button',{type:'button',onclick:()=>{opened=true;render();}},'查看本局已核心得');
   const forget=()=>{
-    invalidated=true;show.disabled=true;list.hidden=true;replaceChildren(list);
+    invalidated=true;removal=null;notice='';show.disabled=true;list.hidden=true;replaceChildren(list);
     off.splice(0).forEach(end=>end());
   };
   const sheet=juan({title:'离线预演',note:'本窗不联网',onClosing:forget,

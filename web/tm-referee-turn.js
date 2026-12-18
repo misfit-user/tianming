@@ -379,6 +379,12 @@
     }
     return recent.reverse().join('\n');
   }
+  function removedLessonRetained(ref,request){
+    return !request||(Array.isArray(ref.g._refereeLessons)&&
+      !ref.g._refereeLessons.some(x=>x?.practice===request.row.practice)&&
+      JSON.stringify(request.row)===request.proof&&
+      R.Intake.playerLessonMatches(ref.g,R.Pending.playerSeat(ref.g),request.row));
+  }
   async function run(ctx) {
     const ref = current(ctx);
     const council=ref.offline&&originalCouncilGate(ref.g);
@@ -397,6 +403,14 @@
     const time = TM.SimTime && TM.SimTime.read(ref.g);
     if (!time || !time.pending || time.pending.fromTurn !== ref.turn || time.pending.kind === 'monthly')
       throw message('REFEREE_TRIAL_CLOCK', '未取得传统回合的原时段凭据');
+    const requested=ref.offline?.lessonRemoval?.();
+    if(requested){
+      const live=R.Intake.playerLessonSource(ref.g,R.Pending.playerSeat(ref.g));
+      if(requested.turn!==ref.turn||live!==requested.row||JSON.stringify(live)!==requested.proof)
+        throw message('REFEREE_SOURCE_CHANGED','待移除心得的原凭据已变，未移除');
+      ref.g._refereeLessons=ref.g._refereeLessons.filter(row=>row!==live);
+      tag.removedLesson=requested;
+    }
     if(ref.offline)R.Civic?.examPlaces?.registerTrial?.(ctx);
     apply.advancePoliticalLedger(true);
     const staged = R.Intake.prepare(null,ctx), reserved = R.Intake.reserved(staged.intake,ref.g);
@@ -430,6 +444,8 @@
         if(councilNow)throw message('REFEREE_ORIGINAL_COUNCIL',councilNow.reason);
         if(tag.councilSkipBasis&&global.refereeSongCouncilSkipBasis?.(ref.g)!==tag.councilSkipBasis)
           throw message('REFEREE_ORIGINAL_COUNCIL','关闭史事的原议凭据改变，本回合未提交');
+        if(!removedLessonRetained(ref,tag.removedLesson))
+          throw message('REFEREE_SOURCE_CHANGED','待移除心得或原依据已变，未提交');
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
            JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
           throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');
@@ -474,7 +490,7 @@
       throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
     if(ref.offline){
       const evidence=R.Intake.lessonEvidence(a.intake,modelScope),candidate=lessonCandidate(ref.g,ref.turn,evidence,ref.p);
-      if(candidate){
+      if(candidate&&candidate.practice!==tag.removedLesson?.row.practice){
         let reviewed;
         try{reviewed=await guardedCall(lessonCheck(candidate,evidence),{id:'referee-lesson-check',maxTokens:160,temperature:0,signal:ref.signal},again);}
         catch(_){current(ctx);}
@@ -542,6 +558,8 @@
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.offline){
+      if(!removedLessonRetained(ref,a.removedLesson))
+        throw message('REFEREE_SOURCE_CHANGED','待封存的心得移除不再与原凭据相符');
       if(a.royalNotice&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.royalNotice))
         throw message('REFEREE_REVIEW_INVALID','待封存的本人原议回执已变');
       if(!TM.Timeline.caseReviewReadsRetained(ref.g,a.reviewReads))

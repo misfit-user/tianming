@@ -86,18 +86,22 @@
       TM.PoliticalActions.signature(p.result.results[0])===TM.PoliticalActions.signature(action)&&
       state.politicalSources?.[actionId]?.actionId===actionId;
   }
-  function playerLessonMethods(g,seat){
-    if(!seat?.ruler)return [];
-    // Only this public, player-issued original has verified publication
-    // and issuer provenance for the settings reader. Do not list fiscal or
-    // office lessons merely because the model can use their fixed procedure.
-    const rule='settleExamPlaces',practice=practices[rule];
+  // Only this public, player-issued original has verified publication
+  // and issuer provenance for the settings reader and receipt-bound removal.
+  const playerLessonRule='settleExamPlaces';
+  function playerLessonMatches(g,seat,row){
+    const origin=unique(g.edicts,'id',row?.source)?._examPlacesOrigin;
+    return !!seat?.ruler&&row?.rule===playerLessonRule&&row.public!==false&&disclosed(row)&&
+      origin?.actor===seat.a.id&&origin?.side===seat.f.id&&storedLesson(g,row);
+  }
+  function playerLessonSource(g,seat){
+    const practice=practices[playerLessonRule];
     const rows=array(g._refereeLessons).filter(x=>x?.practice===practice.id);
-    if(rows.length!==1)return [];
-    const row=rows[0], origin=unique(g.edicts,'id',row.source)?._examPlacesOrigin;
-    if(row.rule!==rule||row.public===false||!disclosed(row)||origin?.actor!==seat.a.id||origin?.side!==seat.f.id||
-       !storedLesson(g,row))return [];
-    return [{title:practice.title,when:rules[rule].when,method:practice.text,turn:row.turn}];
+    return rows.length===1&&playerLessonMatches(g,seat,rows[0])?rows[0]:null;
+  }
+  function playerLessonMethods(g,seat){
+    const row=playerLessonSource(g,seat),practice=practices[playerLessonRule];
+    return row?[{title:practice.title,when:rules[playerLessonRule].when,method:practice.text,turn:row.turn}]:[];
   }
   function lessonCatalogue(intake){
     const s=scopes.get(intake);
@@ -722,5 +726,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,carryAfter,signedCouncilProof,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

@@ -5,7 +5,7 @@
   const official=new Set(['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong']);
   const worlds=new WeakMap(), launchLeases=new WeakMap(), turnLeases=new WeakMap();
   let staged=null,session=null,busy=null,opening=false,launching=null,epochId=0;
-  const driverPorts=new WeakMap(), stoppedRechecks=new WeakMap();
+  const driverPorts=new WeakMap(), stoppedRechecks=new WeakMap(), lessonRemovals=new WeakMap();
   const gen=()=>Number(w._tmLoadGen||0);
   const startEpoch=()=>Number(w._tmStartRequestEpoch||0);
   const emptyShelf=async db=>(await db?.isolationShelf?.())===true;
@@ -187,12 +187,46 @@
     turnLeases.set(ticket,{session:s,turn:s.g.turn});
     return {...st,ticket,appointment,custodyReview};
   }
-  function readPlayerLessons(){
+  function lessonView(){
     const s=session,g=w.GM;
     if(!same(s)||busy||s.pendingCommit||!g?.running||g.busy||g._endTurnBusy||
        g._endTurnCommitPending||g._loadHydrationPending||w.__newui?.game?.perspective?.()?.previewing)return null;
-    try{return R.Intake.playerLessonMethods(g,R.Pending.playerSeat(g));}
-    catch(_){return null;}
+    return {s,g,seat:R.Pending.playerSeat(g)};
+  }
+  function readPlayerLessons(){
+    try{
+      const v=lessonView();
+      return v?R.Intake.playerLessonMethods(v.g,v.seat):null;
+    }catch(_){return null;}
+  }
+  function lessonRemovalPending(){
+    return !!lessonView()?.s.lessonRemoval;
+  }
+  function prepareLessonRemoval(){
+    try{
+      const v=lessonView(),row=v&&R.Intake.playerLessonSource(v.g,v.seat);
+      if(!row||v.s.lessonRemoval)return null;
+      const token={};
+      lessonRemovals.set(token,{s:v.s,turn:v.g.turn,row,proof:JSON.stringify(row)});
+      return token;
+    }catch(_){return null;}
+  }
+  function confirmLessonRemoval(token){
+    const choice=lessonRemovals.get(token);
+    lessonRemovals.delete(token);
+    try{
+      const v=lessonView();
+      if(!v||!choice||v.s!==choice.s||v.s.lessonRemoval||v.g.turn!==choice.turn||
+         R.Intake.playerLessonSource(v.g,v.seat)!==choice.row||JSON.stringify(choice.row)!==choice.proof)return false;
+      v.s.lessonRemoval=Object.freeze({row:choice.row,proof:choice.proof,turn:choice.turn});
+      return true;
+    }catch(_){return false;}
+  }
+  function cancelLessonRemoval(){
+    const v=lessonView();
+    if(!v?.s.lessonRemoval)return false;
+    v.s.lessonRemoval=null;
+    return true;
   }
   function publicRecord(g,turn){
     const rule=R.PublicHistory;
@@ -257,7 +291,7 @@
       w.TM_SaveDB.assertWritable();
       // New object: never revive earlier turn tickets. This only restores
       // eligibility for a fresh native confirmation, never runs a turn.
-      session={...stop.s,gen:stop.generation,pendingCommit:false,recheck:stop};
+      session={...stop.s,gen:stop.generation,pendingCommit:false,lessonRemoval:null,recheck:stop};
       return true;
     }catch(_){return false;}
   }
@@ -322,6 +356,7 @@
           },controller.signal);
         },
         valid:()=>same(s),
+        lessonRemoval:()=>s.lessonRemoval,
         progress:stage=>{
           const n=['judge','chronicle','settling'].indexOf(stage);
           if(n!==progressStage+1||!currentStart())return;
@@ -341,7 +376,7 @@
         },
         committed:()=>{
           if(stopNotice||!same(s)||s.g.turn!==turn+1)return;
-          s.pendingCommit=false;stopNotice=true;
+          s.pendingCommit=false;s.lessonRemoval=null;stopNotice=true;
           // Return a read-only locator, not a copy of a scroll or a reusable turn id.
           const original=publicRecord(s.g,turn);
           const locate=()=>{
@@ -395,5 +430,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,readPlayerLessons,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,readPublicReviewAnnals,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

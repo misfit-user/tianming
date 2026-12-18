@@ -352,12 +352,11 @@ function _tmSongCouncilSource(g){
   if(!g||g.sid!==_tmSongCouncilScenario||!Array.isArray(g.rigidHistoryEvents)||window.TM?.NativeWorld?.enabled(g))return null;
   var rows=g.rigidHistoryEvents.filter(e=>e?.id===_tmSongCouncilId),e=rows[0];
   if(rows.length!==1||e.sid&&e.sid!==g.sid||e.triggerTurn!==3||e.name!=='车驾南幸·去就之议'||
-     e.historical!==true||e.runtimePolicy||e.deathTarget||e.deathTargetId||e.private||e.hidden||
-     e.visibility&&e.visibility!=='public'||typeof e.narrative!=='string'||!e.narrative.trim()||
+     e.historical!==true||e.runtimePolicy||e.deathTarget||e.deathTargetId||!_tmSongCouncilVisible(e)||typeof e.narrative!=='string'||!e.narrative.trim()||
      !Array.isArray(e.branches)||e.branches.length!==3)return null;
   if(!_tmSongCouncilBranches.every(([name,delta],i)=>{
     var b=e.branches[i];
-    return b?.name===name&&typeof b.description==='string'&&!b.effect&&!b.runtimeActions&&b.impact&&
+    return _tmSongCouncilVisible(b)&&b.name===name&&typeof b.description==='string'&&!b.effect&&!b.runtimeActions&&b.impact&&
       Object.keys(b.impact).length===Object.keys(delta).length&&Object.keys(delta).every(k=>b.impact[k]===delta[k]);
   }))return null;
   return {event:e,proof:JSON.stringify([e.name,e.narrative,e.branches.map(b=>[b.name,b.description,b.impact])])};
@@ -367,19 +366,43 @@ function _tmSongCouncilLive(){
   if(!tm?.RefereeRehearsalStorage?.local()||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending)return null;
   var s=_tmSongCouncilSource(g),m=g.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil;
   var seat=tm.Referee?.Pending?.playerSeat(g),active=tm.Referee?.Rehearsal?.ownsView(g,p)===true;
-  if(!s||m?.turn!==3||m.resolved||g.turn<m.turn||!w||w.proof!==s.proof||w.campaign!==g._campaignId||
+  if(!s||!_tmSongCouncilVisible(m)||!_tmSongCouncilVisible(w)||m.turn!==3||m.resolved||g.turn<m.turn||w.proof!==s.proof||w.campaign!==g._campaignId||
      !seat?.ruler||seat.a.id!==_tmSongCouncilActor||w.actor!==seat.a.id||w.side!==seat.f.id||
      (w.timeline!==g._timelineId&&(active||w.timeline!==g._parentTimelineId)))return null;
   var entries=(Array.isArray(g.biannianItems)?g.biannianItems:[]).filter(x=>x?.ref===_tmSongCouncilId);
   if(w.decision){
     var r=w.decision,b=s.event.branches[r.index];
-    if(!Number.isInteger(r.index)||!b||b.name!==r.choice||!Number.isSafeInteger(r.turn)||r.turn<m.turn||r.turn>g.turn||
+    if(!_tmSongCouncilVisible(r)||!Number.isInteger(r.index)||!b||b.name!==r.choice||!Number.isSafeInteger(r.turn)||r.turn<m.turn||r.turn>g.turn||
        !Array.isArray(r.effects)||r.effects.length!==Object.keys(b.impact).length||
-       !Object.keys(b.impact).every((k,i)=>r.effects[i]?.key===k&&Number.isFinite(r.effects[i].before)&&
+       !Object.keys(b.impact).every((k,i)=>_tmSongCouncilVisible(r.effects[i])&&r.effects[i].key===k&&Number.isFinite(r.effects[i].before)&&
           r.effects[i].after===_tmSongCouncilValue(r.effects[i].before,b.impact[k]))||
-       entries.length!==1||entries[0].turn!==r.turn||entries[0].content!==_tmSongCouncilText(r.effects))return null;
+       entries.length!==1||!_tmSongCouncilVisible(entries[0])||entries[0].turn!==r.turn||entries[0].type!=='history_event'||
+       entries[0].title!==s.event.name+'：'+b.name||entries[0].content!==_tmSongCouncilText(r.effects))return null;
   }else if(entries.length)return null;
   return {s,m,w,g,p,active};
+}
+function _tmSongCouncilVisible(x){
+  return x&&x.public!==false&&['private','secret','hidden','_hidden','isHidden','_secret','screened'].every(k=>!x[k])&&
+    (x.audience===undefined||x.audience==='public')&&(x.visibility===undefined||x.visibility==='public');
+}
+// This only reports what the original owner must do. It does not open a
+// ticket, choose a branch, restore permission, or surface other people's affairs.
+function refereeSongCouncilGate(g){
+  var tm=window.TM,m=g?.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil;
+  if(g!==GM||g?.sid!==_tmSongCouncilScenario||!w||tm?.Referee?.Rehearsal?.ownsView(g,P)!==true||
+     window.__newui?.game?.perspective?.()?.previewing)return null;
+  var seat=tm.Referee.Pending.playerSeat(g);
+  if(!seat?.ruler||seat.a.id!==_tmSongCouncilActor)return null;
+  var s=_tmSongCouncilSource(g);
+  if(!s||!_tmSongCouncilVisible(s.event)||!_tmSongCouncilVisible(m)||!_tmSongCouncilVisible(w)||
+     m.turn!==3||m.turn>g.turn||m.resolved||w.campaign!==g._campaignId||w.timeline!==g._timelineId||
+     w.actor!==seat.a.id||w.side!==seat.f.id||w.proof!==s.proof)return 'unverified';
+  if(w.decision){
+    return Number.isSafeInteger(w.decision.turn)&&w.decision.turn>=m.turn&&w.decision.turn<=g.turn&&
+      _tmSongCouncilEvidence(g,w.decision.turn)?null:'unverified';
+  }
+  return Array.isArray(g.biannianItems)&&!g.biannianItems.some(x=>x?.ref===_tmSongCouncilId)?
+    'awaiting-choice':'unverified';
 }
 // The offline referee may check only the current player's already signed
 // original this turn. No choice list, draft, grant, or public history is returned.
@@ -389,23 +412,19 @@ function _tmSongCouncilEvidence(g,turn){
      window.__newui?.game?.perspective?.()?.previewing)return null;
   var s=_tmSongCouncilSource(g),m=g.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil,r=w?.decision;
   var seat=tm.Referee.Pending.playerSeat(g);
-  function visible(x){
-    return x&&x.public!==false&&['private','secret','hidden','_hidden','isHidden','_secret','screened'].every(k=>!x[k])&&
-      (x.audience===undefined||x.audience==='public')&&(x.visibility===undefined||x.visibility==='public');
-  }
-  if(!s||!visible(s.event)||!visible(m)||!visible(w)||!visible(r)||m.turn!==3||m.resolved||r.turn!==turn||
+  if(!s||!_tmSongCouncilVisible(s.event)||!_tmSongCouncilVisible(m)||!_tmSongCouncilVisible(w)||!_tmSongCouncilVisible(r)||m.turn!==3||m.resolved||r.turn!==turn||
      w.proof!==s.proof||w.campaign!==g._campaignId||w.timeline!==g._timelineId||
      !seat?.ruler||seat.a.id!==_tmSongCouncilActor||w.actor!==seat.a.id||w.side!==seat.f.id)return null;
   var branch=Number.isSafeInteger(r.index)&&s.event.branches[r.index];
-  if(!visible(branch)||r.choice!==branch.name||!Array.isArray(r.effects))return null;
+  if(!_tmSongCouncilVisible(branch)||r.choice!==branch.name||!Array.isArray(r.effects))return null;
   var keys=Object.keys(branch.impact);
   if(keys.length!==r.effects.length||!keys.every((key,i)=>{
     var x=r.effects[i];
-    return visible(x)&&x.key===key&&Number.isFinite(x.before)&&x.after===_tmSongCouncilValue(x.before,branch.impact[key]);
+    return _tmSongCouncilVisible(x)&&x.key===key&&Number.isFinite(x.before)&&x.after===_tmSongCouncilValue(x.before,branch.impact[key]);
   }))return null;
   var rows=(Array.isArray(g.biannianItems)?g.biannianItems:[]).filter(x=>x?.ref===_tmSongCouncilId),entry=rows[0];
   var details=_tmSongCouncilText(r.effects);
-  if(rows.length!==1||!visible(entry)||entry.turn!==r.turn||entry.type!=='history_event'||
+  if(rows.length!==1||!_tmSongCouncilVisible(entry)||entry.turn!==r.turn||entry.type!=='history_event'||
      entry.title!==s.event.name+'：'+branch.name||entry.content!==details)return null;
   return {id:_tmSongCouncilId,proof:JSON.stringify([s.proof,w.campaign,w.timeline,w.actor,w.side,r,entry]),
     text:'本人原议回执（第 '+r.turn+' 回合）：'+branch.name+'。当时实账：'+details+'。只核已签原据，不重作决定。'};

@@ -3,7 +3,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { juan } from '../kit/index.js';
 
-export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicRecord){
+export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicRecord,openCouncil){
   const port=game.refereeTrial;
   if(!port?.isWorld())return false;
   const prep=port.request();
@@ -27,13 +27,17 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   const reopen=()=>{
     if(invalidated||confirmed||confirm.closing)return;
     confirm.close('recheck');
-    openRehearsalTurn(game,refresh,openCustody,openPublicRecord);
+    openRehearsalTurn(game,refresh,openCustody,openPublicRecord,openCouncil);
   };
   const body=h('div.referee-rehearsal',
     h('p','这是隔离的离线裁判预演，不是正式推演设置。只用固定答复，不连接模型、不使用密钥。'),
     h('p','核对原案与回执后才提交本回合；公开试录不展示限知细账。不会改走普通推演。'),
     prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
       :h('p',prep.reason||'此时不能启动。'),
+    prep.originalCouncil==='awaiting-choice'&&typeof openCouncil==='function'?h('button.q-yapai',{type:'button',onclick:()=>{
+      if(invalidated||confirmed||confirm.closing)return;
+      confirm.close('original-council');openCouncil();
+    }},'去「政」选原议'):null,
     prep.appointment==='ambiguous-authority'?h('button',{type:'button',onclick:reopen},'重新核对本位'):null,
     toPrepare.length?h('div.referee-draft-check',
       h('p','只列需要核对的入口，不展示内容，不替你提交或清稿。'),

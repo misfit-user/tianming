@@ -1284,7 +1284,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function confirmAdvance() {
     if (readOnly()) return;
     if (openRehearsalTurn(game,refresh,()=>{ if (!readOnly()) issues.open(); },
-      idx=>{ if (!readOnly()) annals(idx); })) return;
+      idx=>{ if (!readOnly()) annals(idx); },()=>{ if (!readOnly()) issues.open(); })) return;
     const d = game.select.date();
     const cs = game.clock.state();
     const t = prof.ling;

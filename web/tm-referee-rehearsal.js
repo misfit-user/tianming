@@ -166,7 +166,8 @@
     if(!same(session))return {visible:true,ready:false,reason:'原预演资格已结束；不会代切普通推演。'};
     if(busy||session.pendingCommit)return {visible:true,ready:false,reason:'本回合仍在核账或等待存盘确认。'};
     const r=R.Turn.readiness(session.g,session.p,true);
-    return {visible:true,ready:r.ok,reason:r.reason||'',...(r.draftKinds?{draftKinds:r.draftKinds}:{})};
+    return {visible:true,ready:r.ok,reason:r.reason||'',...(r.draftKinds?{draftKinds:r.draftKinds}:{}),
+      ...(r.originalCouncil?{originalCouncil:r.originalCouncil}:{})};
   }
   function request(){
     const st=state(),s=session;
@@ -218,8 +219,12 @@
     try{
       if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!currentStart())
         return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
+      const gate=R.Turn.originalCouncilGate(s.g);
+      if(gate)return {...gate,sameView:same(s)};
       const reply=s.factory({turn,sid:s.sid});
       if(typeof reply!=='function'||!currentStart())return {ok:false,state:'blocked',sameView:same(s)};
+      const stale=R.Turn.originalCouncilGate(s.g);
+      if(stale)return {...stale,sameView:same(s)};
       const port={
         model:(conv,opt)=>{
           if(!same(s)||controller.signal.aborted||s.g.turn!==turn)

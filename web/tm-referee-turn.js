@@ -96,6 +96,15 @@
       throw message('AI_STALE_WORLD','裁判办案或成史时的视角身份已改变');
     return s;
   }
+  function originalCouncilGate(g){
+    switch(global.refereeSongCouncilGate?.(g)){
+      case 'awaiting-choice':return {ok:false,state:'blocked',originalCouncil:'awaiting-choice',
+        reason:'原议已到。请先在「政」亲选应对；裁判不能代选。'};
+      case 'unverified':return {ok:false,state:'blocked',originalCouncil:'unverified',
+        reason:'原议或本人签据对不上，本回合不能略过。请核对原卷。'};
+      default:return null;
+    }
+  }
   function readiness(g,p,offline,signal){
     const existing = global.endTurn;
     if (!g || g.running !== true || !p || !offline && !String(p.ai?.key || '').trim() ||
@@ -106,6 +115,8 @@
         TM.TurnRecorder?.active() || TM.TurnRecorder?.replayReport() ||
         signal && (signal.aborted || typeof signal.addEventListener !== 'function'))
       return {ok:false,state:'blocked',reason:'该世界已有日钟、推演、后朝或无效取消信号，未发问'};
+    const council=offline&&originalCouncilGate(g);
+    if(council)return council;
     try {
       assertNoDrafts(g,offline===true);
       if(offline){
@@ -336,6 +347,8 @@
   }
   async function run(ctx) {
     const ref = current(ctx);
+    const council=ref.offline&&originalCouncilGate(ref.g);
+    if(council)throw message('REFEREE_ORIGINAL_COUNCIL',council.reason);
     if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
       throw message('REFEREE_TRIAL_SCOPE', '本次裁判不可重跑，不接日拍或后朝');
     const tag = {phase:'running'};
@@ -377,6 +390,8 @@
     const guardedCall = async (conv, opts, expected) => {
       function beforeWire(){
         current(ctx);
+        const councilNow=ref.offline&&originalCouncilGate(ref.g);
+        if(councilNow)throw message('REFEREE_ORIGINAL_COUNCIL',councilNow.reason);
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
            JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
           throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');
@@ -506,6 +521,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, playerCloseout, publicMemoFact,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, playerCloseout, publicMemoFact,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

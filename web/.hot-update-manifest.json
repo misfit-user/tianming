@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "59fcf8740590ffe48dce49ef8d6eac15dc150f93a66ffc9640554dc6b93726e2",
-      "size": 419588
+      "sha256": "198ae6e3f8056d0a2722309b616a62e64023011a94ad5bd8497093c165481e3f",
+      "size": 419655
     },
     {
       "path": "styles.css",
@@ -5086,8 +5086,8 @@
     },
     {
       "path": "tm-history-events.js",
-      "sha256": "953942293d3788d1851a215c3c17fca413cca51c36d49de27347ec72930ba20f",
-      "size": 57250
+      "sha256": "3c6aedefa4c0f005b7beda0de4a30c300e94117cc18f528a098725b88fd2d717",
+      "size": 58769
     },
     {
       "path": "tm-home-ui.css",
@@ -6076,13 +6076,13 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "97c689dc0199290c6e86ec24b51c899c6610a78c87d93a832f3f0ec4080b413c",
-      "size": 17106
+      "sha256": "477c9d800ffbfe41e9d1f26d038d8796170f2a38ef4584e8708e8af4c3a704c3",
+      "size": 17376
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "19ff669d65a31f087631eb4b526dfb5e6fbae9560017ab16cc8bd4aea2668a9e",
-      "size": 31815
+      "sha256": "057a3139ce5b661e306ec32106aaa808ef0421c0997ad21eaa09000603ffe32c",
+      "size": 32686
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "d03b1660b8dba446666aab99b74df2c46a046f2a273e2316107d47dc29ed9187",
+      "sha256": "0f079e33fc6c6a8b147155af7dfe49addde566e83087805f141e1d4eab9b8d7b",
       "size": 180101
     },
     {
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "fe87e99ebc2a31abdf2b9e3b50bc5038b15153a51e6ab28bc408529ac3f8071d",
-      "size": 129764
+      "sha256": "0ee87c3fcc3d4371644356e7b9dd00960637d302e7f1228c560a3aaa1101fa28",
+      "size": 129804
     },
     {
       "path": "ui/screens/docket.css",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-rehearsal.js",
-      "sha256": "9bff86040e48eb4f4bdce54aaf036c880896e35bf0e6d154a1dab175d3d8b123",
-      "size": 9033
+      "sha256": "19f0d11621de2ee5842655a84bad4c5aa162d7a5c763a109b22440e6440015cd",
+      "size": 9333
     },
     {
       "path": "ui/screens/renwu.css",

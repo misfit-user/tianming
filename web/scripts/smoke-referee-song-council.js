@@ -9,7 +9,7 @@ function official(){
   const file=fs.readFileSync(path.join(__dirname,'../scenarios/shaosong-jianyan-1127.js'),'utf8'),start=file.indexOf('{"id":"'+id+'"'),end=file.indexOf('},{"id":',start)+1;
   assert(start>=0&&end>start);return JSON.parse(file.slice(start,end));
 }
-async function opening(which,abort=false,changeAtCommit=false){
+async function opening(which,abort=false,changeAtStage=null){
   const source=official(),{c,game:g,db,B,...w}=await enter({scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构'});
   c.load('tm-history-events.js');
   c.load('tm-tianji.js');
@@ -46,7 +46,17 @@ async function opening(which,abort=false,changeAtCommit=false){
     for(const key of ['autosave','slot_0'])assert(!(await db.api.load(key)).gameState.GM.triggeredHistoryEvents?.[id]);
     return;
   }
+  const oldTurnOffer=B.request().ticket;
   await settle();assert.equal(g.turn,3);
+  const waiting=B.request(),asked=w.asks(),factories=w.factories();
+  assert.equal(waiting.ready,false);
+  assert.equal(waiting.originalCouncil,'awaiting-choice');
+  assert.equal(waiting.ticket,undefined);
+  assert.match(waiting.reason,/先在「政」亲选/);
+  assert.equal((await B.run(oldTurnOffer)).state,'blocked');
+  assert.equal((await B.run({})).state,'blocked');
+  assert.equal(w.asks(),asked);assert.equal(w.factories(),factories);
+  assert.equal(g.turn,3);
   assert.equal(popup,0,'original due choice must not open a legacy dialog during settlement');
   assert(book()?.token);assert.deepEqual(actual(g),start);
   assert(!g.currentIssues.some(x=>x.id==='hist_'+id));
@@ -58,7 +68,9 @@ async function opening(which,abort=false,changeAtCommit=false){
   assert.equal(c.applyEventBranch(id,which).ok,false);
   const old=book();g.rigidHistoryEvents[0].branches[0].description+='另案';
   assert.equal(book(),null);assert.equal(c.chooseRefereeSongCouncil(old.token,which).ok,false);
+  assert.equal(B.request().originalCouncil,'unverified');
   g.rigidHistoryEvents[0]=plain(source);
+  assert.equal(B.request().originalCouncil,'awaiting-choice');
   const sheets=[];
   const screen=load(c,'ui/screens/issues.js',{h,num:x=>x,bus:{emit:noop},
     replaceChildren:(n,...kids)=>n.replaceChildren(...kids),juan(opts){
@@ -87,6 +99,19 @@ async function opening(which,abort=false,changeAtCommit=false){
     assert.equal(world.biannianItems.filter(x=>x.ref===id).length,1);
   };
   read(g);assert.equal(popup+ordinary,0);assert(!pick(open().opts.content,n=>n.tag==='button.iss-choice'));
+  assert.equal(B.request().ready,true);
+  const slotCheck=B.request().ticket, checkShelf=db.api.isolationShelf;
+  db.api.isolationShelf=async(...args)=>{
+    const valid=await checkShelf(...args);
+    g.rigidHistoryEvents[0].audience='other';
+    return valid;
+  };
+  assert.equal((await B.run(slotCheck)).state,'blocked','an original changed during native storage readiness revokes the turn offer');
+  db.api.isolationShelf=checkShelf;
+  delete g.rigidHistoryEvents[0].audience;
+  assert.equal(w.asks(),asked);assert.equal(w.factories(),factories);
+  assert.equal(g.turn,3);assert.equal((await db.api.load('slot_0')).gameState.GM.triggeredHistoryEvents[id].refereeCouncil.decision,undefined);
+  assert.equal(B.request().ready,true);
   assert.match(text(sheets.at(-1).opts.content),/原选择回执/);
   const bookProof=c.readRefereeSongCouncilProof(g);
   assert.match(bookProof.text,/本人原议回执.*当时实账/);
@@ -134,11 +159,14 @@ async function opening(which,abort=false,changeAtCommit=false){
     return {ok:true,text:'',assistant:{role:'assistant',text:'',toolCalls:[{name,input,id:'royal-'+(++serial)}]},stop:'tool_use'};
   });
   let plan;
+  const priorAsk=w.asks();
   const result=await B.run(B.request().ticket,{onCaseProgress:()=>assert.fail('private royal decision entered public progress'),
-    onProgress:stage=>{if(changeAtCommit&&stage==='settling')entry.content+='改原收据';}});
-  assert(done,w.errors.join('\n'));
-  assert.equal(result.state,changeAtCommit?'rolled-back':'committed',w.errors.join('\n'));
-  if(changeAtCommit){
+    onProgress:stage=>{if(stage===changeAtStage)entry.content+='改原收据';}});
+  assert.equal(done,changeAtStage!=='judge',w.errors.join('\n'));
+  assert.equal(result.state,changeAtStage?'rolled-back':'committed',w.errors.join('\n'));
+  if(changeAtStage){
+    if(changeAtStage==='judge')assert.equal(w.asks(),priorAsk,'revoked source must not reach the fixed or network transport');
+
     read(c.GM); // the prior player action is not a repeatable referee tool
     assert(!((await db.api.load('slot_0')).gameState.GM.triggeredHistoryEvents[id].refereeCouncil.decision));
     return;
@@ -159,6 +187,7 @@ async function opening(which,abort=false,changeAtCommit=false){
 (async()=>{
   for(const i of [0,1,2])await opening(i);
   await opening(1,true);
-  await opening(0,false,true);
+  await opening(0,false,"settling");
+  await opening(2,false,"judge");
   console.log('PASS Shaosong original choices in 政: one matching effect receipt, same-turn private referee review without re-choosing, two archive copies, and save-abort / changed-original rollback.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

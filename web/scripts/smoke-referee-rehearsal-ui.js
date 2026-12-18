@@ -58,15 +58,30 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,onPhase,onCasePhase,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
+  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,onPhase,onCasePhase,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[],originalCouncil;
   const ticket={};
   const game={on,refereeTrial:{
-    isWorld:()=>visible,request:()=>{requests++;return {ready,ticket,appointment,custodyReview,draftKinds};},
+    isWorld:()=>visible,request:()=>{requests++;return {ready,ticket,appointment,custodyReview,draftKinds,originalCouncil};},
     advance(t,{onCommitted,onRestored,onProgress,onCaseProgress}){assert.equal(t,ticket);onDisk=onCommitted;onRestore=onRestored;onPhase=onProgress;onCasePhase=onCaseProgress;advances++;return new Promise(r=>{resolve=r;});},
     cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
   visible=true;
+  let councilOpens=0;
+  originalCouncil='awaiting-choice';ready=false;
+  open(game,undefined,undefined,undefined,()=>councilOpens++);
+  const councilWait=sheets.at(-1),rule=find(councilWait.opts.content,n=>n.tag==='button.q-yapai')[0];
+  assert(rule);assert.equal(rule.textContent,'去「政」选原议');assert.equal(councilWait.opts.actions.length,0);
+  rule.props.onclick();rule.props.onclick();assert.equal(councilOpens,1);assert.equal(advances,0);
+  assert.equal(councilWait.why,'original-council');
+  open(game,undefined,undefined,undefined,()=>councilOpens++);
+  const staleChoice=find(sheets.at(-1).opts.content,n=>n.tag==='button.q-yapai')[0];
+  emit('view:changed');staleChoice.props.onclick();assert.equal(councilOpens,1);
+  originalCouncil='unverified';
+  open(game,undefined,undefined,undefined,()=>councilOpens++);
+  assert.equal(find(sheets.at(-1).opts.content,n=>n.tag==='button.q-yapai').length,0);
+  assert.equal(sheets.at(-1).opts.actions.length,0);sheets.at(-1).close('dismiss');
+  originalCouncil=undefined;ready=true;
   assert.equal(open(game),true);assert.equal(advances,0);
   const ownLine=find(sheets.at(-1).opts.content,x=>x.tag==='p').at(-1);
   assert.match(ownLine.textContent,/未查到本位有可核验的原任命权.*不接真人送审/);

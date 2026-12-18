@@ -14,9 +14,22 @@ const THINK_PROTOCOLS = [['auto', '自动识别'], ['openai', 'OpenAI · reasoni
 const TIERS = [['primary', '主 API'], ['secondary', '次要 API'], ['image', '生图 API']];
 const toast = (text) => bus.emit('kernel:toast', { text });
 
+function lessonLimitControl(cfg) {
+  const pref=cfg.lessonLimit();
+  if(!pref)return null;
+  const el=h('input.st-in',{type:'number',id:'st-referee-lesson-limit',min:0,max:pref.max,step:1,value:pref.value});
+  el.addEventListener('change',()=>{
+    try{cfg.setLessonLimit(el.value);}catch(e){toast(e.message);}
+    el.value=String(cfg.lessonLimit().value);
+  });
+  return h('div.st-row',h('label',{for:'st-referee-lesson-limit'},'裁判心得上限'),
+    h('div',el,h('small.st-note','仅限裁判心得。零条停收；调低不删已有。上限越高，可能占用越多推演上下文。')));
+}
+
 export function openSettings({ tab = 'ai' } = {}) {
-  if (game.refereeTrial?.isWorld()) return juan({title:'离线预演', note:'本窗不联网', content:h('p', '离线预演不需要密钥，也不开放配置、模型测试或生图。普通游戏设置不会改变。')});
   const cfg = game.config;
+  if (game.refereeTrial?.isWorld()) return juan({title:'离线预演',note:'本窗不联网',
+    content:h('div.st-form',h('p','离线预演不开放联网、模型配置或生图。下方心得上限只保存于此预演分区。'),lessonLimitControl(cfg))});
   const body = h('div.st');
   const tabs = h('div.st-tabs');
   let current = tab;
@@ -262,6 +275,7 @@ export function openSettings({ tab = 'ai' } = {}) {
         '各道主官的称职与失职只作用本道，离驻地越远越弱。力度：执行率每月至多变动一个半、三、六个百分点。'),
       h('details.st-more',
         h('summary', '细项（记忆、读取、预算）'),
+        lessonLimitControl(cfg),
         row('回合读取', h('div.st-nums', numIn('qijuLookback', '起居注'), numIn('shijiLookback', '史记')), '推演时回看最近几回合的起居注与史记。'),
         row('记忆容量', h('div.st-nums', numIn('memoryAnchorKeep', '记忆锚点'), numIn('memoryArchiveKeep', '年代归档'), numIn('characterArcKeep', '角色弧线'),
           numIn('playerDecisionKeep', '决策记录'), numIn('chronicleKeep', '叙事记忆'), numIn('convKeep', '对话历史')), '超过所设回合数的记忆压缩为年代摘要。'),

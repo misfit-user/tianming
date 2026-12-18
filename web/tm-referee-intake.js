@@ -452,10 +452,10 @@
         const p=practices[rule];
         return {ok:true,text:'心得（仅经验）：'+p.title+'。'+p.text,matters:[a.matter]};
       }));
-      tools.push(spec('offerLesson','收工时用已结案真实回执提一条心得。practice 只可按相应规则选：'+
+      if(R.LessonLimit.room(s.g))tools.push(spec('offerLesson','收工时用已结案真实回执提一条心得。practice 只可按相应规则选：'+
         Object.keys(practices).map(k=>k+'='+practices[k].id).join('；')+'。只提请独立核对，不写世界。',['matter','rule','receipt','practice'],(a,ctx)=>{
         const s=scope(intake,ctx);
-        if(!s||s.lesson||!s.docket.items().every(x=>x.status==='closed'||x.status==='deferred')||!/^r[1-9]\d{0,9}$/.test(a.receipt)||
+        if(!s||!R.LessonLimit.room(s.g)||s.lesson||!s.docket.items().every(x=>x.status==='closed'||x.status==='deferred')||!/^r[1-9]\d{0,9}$/.test(a.receipt)||
            ruleOf(s,a.matter)!==a.rule||practices[a.rule]?.id!==a.practice)return reject('仅收收工后同案已核实账的一条规定心得');
         s.lesson={...a};
         if(!lessonEvidence(intake,ctx)){s.lesson=null;return reject('原案未有匹配实账回执');}

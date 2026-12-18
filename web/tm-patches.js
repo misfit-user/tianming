@@ -1242,6 +1242,7 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
     "<div class=\"fd full\"><label>\u603B\u7ED3\u89C4\u5219(\u7559\u7A7A=AI\u81EA\u52A8)</label><textarea id=\"s-sumrule\" rows=\"2\">"+(P.conf.summaryRule||"")+"</textarea></div></div>"+
 
     // AI 记忆容量
+    (window.TM?.Referee?.LessonLimit?"<div class='settings-section'><h4>裁判心得上限</h4><div class='fd'><label for='s-referee-lesson-limit'>最多收录</label><input type='number' id='s-referee-lesson-limit' min='0' max='"+TM.Referee.LessonLimit.max+"' step='1' value='"+TM.Referee.LessonLimit.read()+"'></div><small>零条停收，调低不删已有；较高上限可能占用更多推演上下文。</small></div>":"")+
     "<div class=\"settings-section\"><h4>AI\u8BB0\u5FC6\u5BB9\u91CF</h4>"+
     "<div style=\"font-size:0.75rem;color:var(--txt-d);margin-bottom:0.4rem;\">\u8D85\u8FC7\u8BBE\u5B9A\u56DE\u5408\u6570\u7684\u8BB0\u5FC6\u5C06\u81EA\u52A8\u538B\u7F29\u4E3A\u5E74\u4EE3\u6458\u8981</div>"+
     "<div class=\"rw\"><div class=\"fd q\"><label>\u8BB0\u5FC6\u951A\u70B9</label><input type=\"number\" id=\"s-mem-anchor\" value=\""+(P.conf.memoryAnchorKeep||40)+"\" min=\"10\" max=\"200\"></div>"+
@@ -1570,6 +1571,9 @@ function sSaveAPI(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
 function sSaveAll(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   if(!_sDeviceSettingsReady())return false;
   try { if (window.TM && TM.CallBudgetSettings) TM.CallBudgetSettings.validate(); } catch(e) { toast(e.message); return false; }
+  var lessonCap, lessonField=_$("s-referee-lesson-limit"), lessonPref=window.TM?.Referee?.LessonLimit;
+  try { if(lessonField&&lessonPref)lessonCap=lessonPref.parse(lessonField.value); }
+  catch(e) { toast(e.message);return false; }
   if (_$("s-cors-proxy") && typeof _tmSetWebCorsProxyUrl === 'function') {
     var _cprAll = _tmSetWebCorsProxyUrl(_$("s-cors-proxy").value);
     if (!_cprAll.ok) { toast(_cprAll.error); return false; }
@@ -1594,6 +1598,7 @@ function sSaveAll(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) return;
   if (window.TM && TM.CallBudgetSettings) { var callRetryDraft = TM.CallBudgetSettings.readConfig(); if (callRetryDraft) P.conf.aiCallRetryOverrides = callRetryDraft; } // arch-ok: existing settings-save owner commits a fully validated draft.
   if (window.TM && TM.CallBudgetSettings) { var secondaryRetryDraft = TM.CallBudgetSettings.readSecondaryRetries(); if (secondaryRetryDraft != null) P.conf.aiSecondaryRetryCount = secondaryRetryDraft; } // arch-ok: existing settings-save owner commits the validated secondary request retry preference.
   // AI 记忆容量设置
+  if(lessonCap!=null)P.conf[lessonPref.key]=lessonCap; // 旧典章与其余本机偏好共用保存入口。
   P.conf.memoryAnchorKeep=parseInt(_$("s-mem-anchor")?_$("s-mem-anchor").value:"40")||40;
   P.conf.memoryArchiveKeep=parseInt(_$("s-mem-archive")?_$("s-mem-archive").value:"20")||20;
   P.conf.characterArcKeep=parseInt(_$("s-mem-arc")?_$("s-mem-arc").value:"10")||10;

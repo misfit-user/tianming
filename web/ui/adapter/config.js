@@ -318,6 +318,18 @@ export function setClockMonthlyMode(mode) {
   return clock.setMonthlyMode(mode);
 }
 
+// Only this scalar is available in the isolated settings panel. saveP uses
+// the normal or isolated local store selected by the runtime.
+export function lessonLimit() {
+  const pref=w.TM?.Referee?.LessonLimit;
+  return pref?{value:pref.read(),max:pref.max}:null;
+}
+export function setLessonLimit(value) {
+  const pref=w.TM?.Referee?.LessonLimit;
+  if(!pref)throw new Error('心得上限设置未装载');
+  return pref.set(value);
+}
+
 // ---------- 推演之法（老设置面板的文风、模式、AI 深度、篇幅、省道长官、记忆容量、回合读取、预算档位诸节） ----------
 // 键名与取值照老「保存所有设置」与 _tmSetCircuitGovernor*：写 P.conf 后 saveP；数值照老面板的上下限收拢
 export const STYLES = ['文学化', '史书体', '戏剧化', '章回体', '纪传体', '白话文'];

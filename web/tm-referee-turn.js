@@ -184,10 +184,38 @@
     return v.id===q.receipt&&v.actionId===q.actionId&&p.actor===ref.actor&&p.side===ref.faction&&p.turn===ref.turn&&
       R.Civic?.examPlaces?.trialRetained(ref.g,p)===true;
   }
-  function lessonCandidate(g,turn,evidence){
+  // A preference, not an enable switch. Legacy or malformed preferences
+  // use the documented default; only exact integers may be saved.
+  const lessonPref='refereeLessonLimit', lessonDefault=200, lessonMax=1000;
+  function lessonLimit(p=global.P){
+    const value=p?.conf?.[lessonPref];
+    return Number.isSafeInteger(value)&&value>=0&&value<=lessonMax?value:lessonDefault;
+  }
+  function parseLessonLimit(input){
+    const n=typeof input==='string'&&/^(0|[1-9]\d{0,3})$/.test(input.trim())?Number(input):input;
+    if(!Number.isSafeInteger(n)||n<0||n>lessonMax)throw Error('心得上限只收 0 至 '+lessonMax+' 的整数');
+    return n;
+  }
+  function setLessonLimit(value){
+    value=parseLessonLimit(value);
+    const p=global.P;
+    if(!p||typeof global.saveP!=='function')throw Error('心得上限设置未装载');
+    global.TM_SaveDB?.assertWritable?.();
+    const before=p.conf||{},next={...before,[lessonPref]:value},prior=p.conf;
+    p.conf=next;
+    try{
+      if(global.saveP({light:true})===false)throw Error('未能保存心得上限');
+    }catch(e){p.conf=prior;throw e;}
+    return value;
+  }
+  function lessonRoom(g,p){
+    const books=g._refereeLessons;
+    return lessonLimit(p)>0&&(books==null||Array.isArray(books)&&books.length<lessonLimit(p));
+  }
+  function lessonCandidate(g,turn,evidence,p){
     if(!evidence||!g._campaignId||!Number.isSafeInteger(turn))return null;
     const books=g._refereeLessons;
-    if(books!=null&&(!Array.isArray(books)||books.length>=200||books.some(x=>!x||x.campaign!==g._campaignId)))return null;
+    if(!lessonRoom(g,p)||books?.some(x=>!x||x.campaign!==g._campaignId))return null;
     if(books?.some(x=>x.practice===evidence.practice))return null;
     return {schema:1,campaign:g._campaignId,turn,matter:evidence.matter,receipt:evidence.receipt,
       rule:evidence.rule,practice:evidence.practice,source:evidence.source};
@@ -271,7 +299,7 @@
     if ((ref.offline&&!chronicleComplete(reply))||(!selected&&!canKeepNeutralQuota(ref,again,candidate)))
       throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
     if(ref.offline){
-      const evidence=R.Intake.lessonEvidence(a.intake,modelScope),candidate=lessonCandidate(ref.g,ref.turn,evidence);
+      const evidence=R.Intake.lessonEvidence(a.intake,modelScope),candidate=lessonCandidate(ref.g,ref.turn,evidence,ref.p);
       if(candidate){
         let reviewed;
         try{reviewed=await guardedCall(lessonCheck(candidate,evidence),{id:'referee-lesson-check',maxTokens:160,temperature:0,signal:ref.signal},again);}
@@ -280,7 +308,7 @@
         if(!disclosure.visible()||JSON.stringify(again)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope)))
           throw message('REFEREE_SOURCE_CHANGED','心得核对期间原案或实账改变，未提交');
         if(acceptedLesson(reviewed,candidate.receipt)&&JSON.stringify(candidate)===
-           JSON.stringify(lessonCandidate(ref.g,ref.turn,R.Intake.lessonEvidence(a.intake,modelScope)))){
+           JSON.stringify(lessonCandidate(ref.g,ref.turn,R.Intake.lessonEvidence(a.intake,modelScope),ref.p))){
           ref.g._refereeLessons=(ref.g._refereeLessons||[]).concat([candidate]);
           tag.lesson=Object.freeze({...candidate});
         }
@@ -346,6 +374,7 @@
     if(R.Rehearsal?.authorized?.(port)!==true)return {ok:false,state:'blocked'};
     return start({signal},port);
   }
+  R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
   R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

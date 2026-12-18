@@ -27,7 +27,7 @@ function issue(w,from=350,to=370){
   return Object.assign(w,{id:e.id,original:clone(e),from,to,currentFact:'每科取士名额 '+from+' → '+to+'，尚未开科。'});
 }
 async function setup(){return issue(await prepareAuthor());}
-function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,lesson=null,readLesson=null,walked=()=>{}}={}){
+function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,lesson=null,readLesson=null,offerAvailable,walked=()=>{}}={}){
   let plan,previous,n=0,system,sourceReceipt;
   const originalFact=w.currentFact||fact;
   w.hook((conv,opt)=>{
@@ -67,6 +67,7 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       const ids=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm),m=>m[1]),order=ids.find(x=>x.includes('/order/')),facets=ids.filter(x=>x.includes('/facet/'));
       assert.equal(!!order,requested);
       assert.equal(conv.tools.some(t=>t.name==='settleExamPlaces'),requested);
+      if(offerAvailable!=null)assert.equal(conv.tools.some(t=>t.name==='offerLesson'),offerAvailable);
       assert.equal(facets.length,5);
       const args={matter:order,source:w.id};
       plan=requested?[

@@ -140,7 +140,8 @@
   // A file is portable, not a grant to reuse internal memo or local review
   // evidence. Preserve ordinary memory and native in-game business records.
   function isCourierReplyCue(p){
-    return obj(p)&&(Object.hasOwn(p,'_refereeCourierReply')||p.status==='awaiting_courier_decision'||p.operation?.type==='referee_courier_reply'||
+    return obj(p)&&(Object.hasOwn(p,'_refereeCourierReply')||Object.hasOwn(p,'_refereeCourierDraft')||
+      ['awaiting_courier_decision','courier_reply_drafted'].includes(p.status)||p.operation?.type==='referee_courier_reply'||
       typeof p.id==='string'&&p.id.startsWith('candidate:referee-courier-reply:'));
   }
   function portableWorld(g){

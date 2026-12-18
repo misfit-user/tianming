@@ -468,6 +468,7 @@
   // One private planning cue per newly verified physical delivery. A cue
   // is not a review, a paper, or consent to use ordinary memorial submission.
   var replyCuePrefix='candidate:referee-courier-reply:',replyCueIntent='是否就亲收原令呈复，由本人另定。';
+  var receiptDraft='谨禀：原令确已收到。所嘱事项尚无可核办理结果，此非复命。';
   function replyCueId(letter){return replyCuePrefix+letter.id;}
   function replyCueStamp(g,x,seat){return [1,g._campaignId,x.letter.id,x.track.id,x.receipt.turn,x.fact.checkedDay,seat.a.id];}
   function currentReplyCues(g,seat){
@@ -482,11 +483,20 @@
       ?.filter(a=>!a.delegated&&a.pos?.id);
     return offices?.length===1?{actor:actor,position:offices[0].pos.id}:null;
   }
+  function sealedDraft(g,row,who,seat){
+    var d=row._refereeCourierDraft;
+    return only(d,['turn','day','author','recipient','office','body'])&&turn(d.turn)&&
+      d.turn>=row.createdTurn&&d.turn<g.turn&&Number.isSafeInteger(d.day)&&
+      d.day===TM.SimTime?.dayAtTurn?.(g,d.turn)&&d.author===who.actor.id&&d.recipient===seat.a.id&&
+      d.office===who.position&&d.body===receiptDraft;
+  }
   function cueWitness(g,x,seat,row){
     var who=replyActor(g,seat,x),id=replyCueId(x.letter);
     return who&&row?.id===id&&g._npcPlans.filter(p=>p?.id===id).length===1&&
       row.kind==='political_candidate'&&row.actorId===who.actor.id&&row.actor===who.actor.name&&
-      row.organizationId===seat.f.id&&row.status==='awaiting_courier_decision'&&row.createdTurn===x.receipt.turn+1&&
+      row.organizationId===seat.f.id&&row.createdTurn===x.receipt.turn+1&&
+      (row.status==='awaiting_courier_decision'&&!Object.hasOwn(row,'_refereeCourierDraft')||
+       row.status==='courier_reply_drafted'&&sealedDraft(g,row,who,seat))&&
       row.nextTurn===row.createdTurn&&row.intent===replyCueIntent&&row.progress===0&&
       row.operation?.type==='referee_courier_reply'&&row.operation.actingPositionId===who.position&&
       json(row._refereeCourierReply)===json(replyCueStamp(g,x,seat))?who:null;
@@ -497,6 +507,18 @@
     var ref=live.ref,arrivals=live.arrivals,g=ref.g,seat=R.Pending.playerSeat(g),opened=[];
     if(!seat?.ruler||!ref.offline||!list(arrivals)||g._npcPlans!==undefined&&!list(g._npcPlans))return opened;
     for(const x of currentReplyCues(g,seat)){
+      var existing=g._npcPlans?.find(p=>p?.id===replyCueId(x.letter)),at=cueWitness(g,x,seat,existing);
+      if(at&&existing.status==='awaiting_courier_decision'&&existing.createdTurn<=ref.turn){
+        var planned=TM.SimTime?.dayAtTurn?.(g,ref.turn);
+        if(Number.isSafeInteger(planned)&&planned>=x.fact.checkedDay&&
+           TM.NPC.LocalAI?.officialReceiptReply?.(at.actor,seat.a,x.letter.id,x.fact.checkedDay)===true){
+          existing.status='courier_reply_drafted';
+          existing._refereeCourierDraft={turn:ref.turn,day:planned,author:at.actor.id,recipient:seat.a.id,
+            office:at.position,body:receiptDraft};
+          opened.push({id:existing.id,proof:json(existing)});
+        }
+        continue;
+      }
       if(x.receipt.turn!==ref.turn||!arrivals.some(w=>w.id===x.track.id&&w.courier===x.letter.id&&R.Civic.edictTransit.arrivalRetained(g,w)))continue;
       var who=replyActor(g,seat,x),id=replyCueId(x.letter);
       if(!who||g._npcPlans?.some(p=>p?.id===id))continue;
@@ -521,8 +543,10 @@
     if(!R.Civic.edictTransit.receivedCourtPapers(g,actor,organization).length||!list(g._npcPlans))return [];
     var seat=R.Pending.playerSeat(g),rows=[];
     for(const x of currentReplyCues(g,seat)){
-      var id=replyCueId(x.letter),who=cueWitness(g,x,seat,g._npcPlans.find(p=>p?.id===id));
-      if(who?.actor===actor&&who.position===position)rows.push({kind:'候拟呈复',day:x.fact.checkedDay,scope:replyCueIntent});
+      var id=replyCueId(x.letter),row=g._npcPlans.find(p=>p?.id===id),who=cueWitness(g,x,seat,row);
+      if(who?.actor===actor&&who.position===position)rows.push(row._refereeCourierDraft?
+        {kind:'未寄呈复原稿',day:row._refereeCourierDraft.day,text:receiptDraft,scope:'原稿未寄，不代表上官收到。'}:
+        {kind:'候拟呈复',day:x.fact.checkedDay,scope:replyCueIntent});
     }
     return rows.slice(0,3);
   };

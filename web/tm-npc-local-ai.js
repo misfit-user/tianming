@@ -36,6 +36,15 @@
       - stress * 0.5 + traits.compassion * 5 - traits.greed * (kind === 'assistance' ? 5 : 1),
       li: Number(virtue.li || 50), xin: Number(virtue.xin || 50), sociability: traits.sociability, stress: stress };
   }
+  // Local actor decision only: consideration of an evidenced acknowledgment
+  // has no text analysis, sending, acceptance of work, or result writeback.
+  function officialReceiptReply(ch,issuer,caseId,day){
+    var D=domain();
+    if(!D||!ch||!issuer||ch===issuer||D.controlled(ch)||D.person(ch.id,root.GM)!==ch||
+       D.person(issuer.id,root.GM)!==issuer||typeof caseId!=='string'||!caseId||!Number.isSafeInteger(day)||day<0)return false;
+    var d=inclination(ch,issuer,'official_receipt'),spread=hash(JSON.stringify([ch.id,caseId,day]))%13-6;
+    return Number.isFinite(d.score)&&d.stress<75&&d.score+spread>=18;
+  }
   function dueCandidates(ch, related) {
     var D = domain(), candidates = [];
     related.forEach(function (p) {
@@ -934,7 +943,7 @@
     if(options.length!==1||options[0].action.phase!=='respond')return null;
     return D.submitNPC(to,Object.assign({actionId:'present-reply:'+m.actionId},options[0].action),{inlineDelivery:true});
   }
-  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
+  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };

@@ -97,6 +97,61 @@
     return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
   }
   const ownsView=(g,p)=>session?.g===g&&session?.p===p&&same(session);
+  const craftTickets=new WeakMap();
+  function craftSeat(g){
+    return isolated()&&g?.running&&!g.busy&&!g._endTurnBusy&&!g._endTurnCommitPending&&!g._loadHydrationPending&&
+      !w.__newui?.game?.perspective?.()?.previewing?R.Pending?.playerSeat(g):null;
+  }
+  function craftReceipt(g,seat){
+    const rows=Array.isArray(g._tyrantHistory)?g._tyrantHistory.filter(row=>{
+      const r=row?.refereeCraft;
+      return r?.actor===seat.a.id&&r.campaign===g._campaignId&&
+        (r.timeline===g._timelineId||r.timeline===g._parentTimelineId)&&r.turn===row.turn&&r.turn<=g.turn&&
+        r.id===r.timeline+'/play_craft/'+r.turn&&Array.isArray(row.acts)&&row.acts.length===1&&row.acts[0]==='play_craft'&&
+        Number.isFinite(r.before)&&r.before>0&&r.before<=100&&r.after===w._tyrantActivityStress(r.before,-15);
+    }):[];
+    if(!rows.length)return null;
+    const r=rows.at(-1).refereeCraft;
+    return rows.filter(row=>row.refereeCraft.turn===r.turn).length===1?{turn:r.turn,before:r.before,after:r.after}:null;
+  }
+  function craftView(){
+    const g=w.GM,seat=craftSeat(g);
+    if(!seat?.ruler||typeof w._tyrantActivityStress!=='function')return null;
+    const spent=Array.isArray(g._tyrantHistory)&&g._tyrantHistory.some(row=>row?.turn===g.turn&&Array.isArray(row.acts)&&row.acts.includes('play_craft'));
+    return {active:ownsView(g,w.P)&&!busy&&!session?.pendingCommit,spent,
+      receipt:craftReceipt(g,seat)};
+  }
+  function prepareCraft(){
+    const g=w.GM,view=craftView(),actor=craftSeat(g)?.a,selected=w.TyrantActivitySystem?.selectedActivities;
+    if(!view?.active||view.spent||!Array.isArray(selected)||selected.filter(id=>id==='play_craft').length!==1||
+       !Number.isFinite(actor?.stress)||actor.stress<=0||actor.stress>100)return null;
+    const token=Object.freeze({});
+    craftTickets.set(token,{g,p:w.P,actor,turn:g.turn,gen:gen(),before:actor.stress});
+    return token;
+  }
+  function confirmCraft(token){
+    const q=craftTickets.get(token);craftTickets.delete(token);
+    const g=w.GM,view=craftView(),seat=craftSeat(g),selected=w.TyrantActivitySystem?.selectedActivities;
+    if(!q||!view?.active||view.spent||q.g!==g||q.p!==w.P||q.turn!==g.turn||q.gen!==gen()||
+       q.actor!==seat?.a||q.before!==seat.a.stress||!Array.isArray(selected)||selected.filter(id=>id==='play_craft').length!==1)
+      return {ok:false};
+    const defs=w.TYRANT_ACTIVITIES?.filter(a=>a?.id==='play_craft'),def=defs?.[0],history=g._tyrantHistory;
+    const guards=TM.AIChange?.WriteGuards;
+    if(defs?.length!==1||def.stress!==-15||def.costType||def.costPct||def.gainType||def.gainPct||
+       (history!=null&&(!Array.isArray(history)||history.some(row=>!Array.isArray(row?.acts))))||
+       typeof guards?.runAtomicMutation!=='function'||typeof w._recordTyrantActivity!=='function')return {ok:false};
+    const turn=g.turn,before=q.before,after=w._tyrantActivityStress(before,def.stress);
+    const receipt={id:g._timelineId+'/play_craft/'+turn,actor:q.actor.id,campaign:g._campaignId,timeline:g._timelineId,turn,before,after};
+    const r=guards.runAtomicMutation(()=>{
+      q.actor.stress=after;
+      w._recordTyrantActivity(['play_craft'],receipt);
+      const witness=craftReceipt(g,seat);
+      return witness?.turn===turn&&witness.before===before&&witness.after===after?{ok:true}:{ok:false,reason:'私行回执未能核对'};
+    });
+    if(!r.ok)return {ok:false};
+    w.TyrantActivitySystem.selectedActivities=selected.filter(id=>id!=='play_craft');
+    return {ok:true,receipt:{turn,before,after}};
+  }
   function cancelLaunch(token){
     const s=launchLeases.get(token);
     launchLeases.delete(token);
@@ -214,5 +269,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

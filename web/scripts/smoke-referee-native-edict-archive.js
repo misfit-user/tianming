@@ -20,7 +20,7 @@ function h(tag,props,...kids){
 function load(c,file,bindings){
   const code=fs.readFileSync(path.join(root,file),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
   const names=Object.keys(bindings);
-  return vm.runInContext('(function('+names.join(',')+'){'+code+'\nreturn '+({'ui/adapter/edict.js':'{CATS,STYLES,archive,polish,applyPolished,draft,setDraft,hasAny,installBridge,promulgated,privateActs,suggestions,header}',
+  return vm.runInContext('(function('+names.join(',')+'){'+code+'\nreturn '+({'ui/adapter/edict.js':'{CATS,STYLES,archive,polish,applyPolished,draft,setDraft,hasAny,installBridge,promulgated,privateActs,togglePrivate,privateCraft,preparePrivateCraft,doPrivateCraft,suggestions,header}',
     'ui/screens/edict.js':'createEdict','ui/screens/saves.js':'openSaves','ui/screens/title.js':'createTitle','ui/screens/issues.js':'createIssues',
     'ui/screens/referee-rehearsal.js':'openRehearsalTurn'})[file]+';})',c,{filename:file})(...Object.values(bindings));
 }

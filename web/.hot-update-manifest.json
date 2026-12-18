@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "ed77f944ad4d4d6b1ce798375584912daebe9075f4e7fb131f5e71d0bcb27512",
-      "size": 419378
+      "sha256": "11b4d3c9e84daa727c7668ab88018efcedec0cd88679d5e5ce24ed8d59d501ab",
+      "size": 419444
     },
     {
       "path": "styles.css",
@@ -5481,8 +5481,8 @@
     },
     {
       "path": "tm-mechanics-world.js",
-      "sha256": "0394fe57f5edbfd68b025fc49d35df7a38f5ded1f2477e440def10e2d82e4468",
-      "size": 86048
+      "sha256": "6f00573e9888dcb0c88a4b24fd69a96132222c0b1d9fdcbc44c879fa58573ee7",
+      "size": 86266
     },
     {
       "path": "tm-mechanics.js",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "f88a9ae2c9b1bb375ed12d41e9ea1e604d40047fe711a589e7a8877dd2f2931f",
-      "size": 11891
+      "sha256": "9e1fab726ab143303b4a9bb16c84eac455a3dc6c279de469d76b6f353736875d",
+      "size": 15457
     },
     {
       "path": "tm-referee-turn.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "90053912b9abf81453ed633d68349c24e28724a56bb1755b3947b2875ff52d2e",
+      "sha256": "7ddcc1f9526fee0e5485942f08295c331cee0f37c01f0696a0cdfdc40aa94dd8",
       "size": 180101
     },
     {
@@ -6691,8 +6691,8 @@
     },
     {
       "path": "ui/adapter/edict.js",
-      "sha256": "307eedf7cc1ae822a1b18438fbab5fe29676cc8fad4286a3f2f2cba8bcee428d",
-      "size": 16871
+      "sha256": "6499ca4e4c10fae2aa8cda01e0307d212f267a4219e868d20ec1a25f4a181f53",
+      "size": 17267
     },
     {
       "path": "ui/adapter/endgame.js",
@@ -7281,8 +7281,8 @@
     },
     {
       "path": "ui/screens/edict.js",
-      "sha256": "f34ec6cdc517583233c198f0a5a97bdc556d1ea7f59cc5cc2b4932bba9515296",
-      "size": 11374
+      "sha256": "fe2991228e908aedb51d30449b920946161987a2816d099b7ee3b5fbc297716e",
+      "size": 12668
     },
     {
       "path": "ui/screens/endgame.css",

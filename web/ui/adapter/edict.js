@@ -272,9 +272,14 @@ export function privateActs() {
   return defs.map((a) => ({ id: a.id, name: a.name || a.id, category: a.category || '', desc: a.desc || '', on: sel.includes(a.id) }));
 }
 export function togglePrivate(id) {
+  if (w.TM?.Referee?.Rehearsal?.partition?.() && !privateCraft()?.active) throw new Error('此卷的私行只供查阅');
   if (!w.TyrantActivitySystem || typeof w.TyrantActivitySystem.toggle !== 'function') throw new Error('内核缺 TyrantActivitySystem');
   w.TyrantActivitySystem.toggle(id);
 }
+
+export function privateCraft(){ return w.TM?.Referee?.Rehearsal?.craftView?.(); }
+export function preparePrivateCraft(){ return w.TM?.Referee?.Rehearsal?.prepareCraft?.(); }
+export function doPrivateCraft(ticket){ return w.TM?.Referee?.Rehearsal?.confirmCraft?.(ticket); }
 
 // 本回合已颁行的整篇诏书（有司润色后「颁行天下」者），会整体并入推演
 export function promulgated() {

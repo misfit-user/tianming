@@ -134,10 +134,29 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
   function renderPriv() {
     const acts = E.privateActs();
     if (!acts.length) { replaceChildren(privBox, h('p.ed-none', '无')); return; }
-    replaceChildren(privBox, acts.map((a) => h('button' + (a.on ? '.on' : ''), { type: 'button', title: a.desc, onclick: () => {
-      try { E.togglePrivate(a.id); } catch (e) { toast(e.message); }
-      renderPriv();
-    } }, a.name)));
+    const craft=!game.perspective?.()?.previewing?E.privateCraft?.():null;
+    const receipt=craft?.receipt;
+    replaceChildren(privBox, acts.map((a) => h('button' + (a.on ? '.on' : ''), { type: 'button', title: a.desc,
+      disabled:!!craft&&(a.id==='play_craft'?craft.spent||!craft.active:!craft.active), onclick: () => {
+        try { E.togglePrivate(a.id); } catch (e) { toast(e.message); }
+        renderPriv();
+      } }, a.name)),
+      craft?.active&&!craft.spent&&acts.some(a=>a.id==='play_craft'&&a.on)
+        ?h('button.ed-craft-confirm',{type:'button',onclick:confirmCraft},'确认这一项杂艺'):null,
+      receipt?h('p.ed-craft-receipt','第'+num(receipt.turn)+'回合私行回执 · 压力 '+receipt.before+' → '+receipt.after):null);
+  }
+  function confirmCraft(){
+    if(!opened||game.perspective?.()?.previewing)return;
+    const ticket=E.preparePrivateCraft?.();
+    if(!ticket){toast('当前没有可确认的杂艺，请核对压力与本位。');return;}
+    const sheet=juan({title:'确认杂艺',note:'只办这一项 · 不动其他草稿',
+      content:h('p','按原私行规则记入一次，压力最多减十五，不清理其他已拟的私行或诏稿。'),
+      actions:[{label:'确认这一次',onclick:({close})=>{
+        if(sheet.closing||!opened||game.perspective?.()?.previewing)return;
+        const result=E.doPrivateCraft(ticket);
+        close(result?.ok?'ok':'expired');renderPriv();
+        if(!result?.ok)toast('未办杂艺，请从当前案前重新核对。');
+      }}]});
   }
   function renderDone() {
     const done = E.promulgated();

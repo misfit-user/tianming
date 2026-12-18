@@ -457,8 +457,33 @@ async function screen() {
     c.loadFonts=async()=>{};
   }
   c.GM=JSON.parse(snapshot);
+  l()._playerRead=false;
   await book.open(a.name);
   assert(book.opened&&response()&&visibleText().includes(l().content),'correct recipient can still open the authentic mailbox after lost selections');
+  const unrelated={...l(),id:'unrelated-fresh-paper',npcPlanId:undefined,npcMessageId:undefined,
+    from:other.name,fromId:other.id,content:'别人的新到私札',_playerRead:false};
+  c.GM.letters.unshift(unrelated);
+  const rowByExcerpt=()=>nodes(root).find(n=>n.tag.startsWith('button.lt-li') &&
+    nodes(n).some(x=>x.children.includes(unrelated.content)));
+  const tabs=()=>nodes(root).find(n=>n.tag==='nav.lt-tabs');
+  const inboxTab=()=>tabs().children.find(n=>nodes(n).some(x=>x.children.includes('来函')));
+  inboxTab().props.onclick();
+  const oldRow=rowByExcerpt();assert(oldRow);
+  borrowed=true;events.get('view:changed')();
+  assert.equal(unrelated._playerRead,false,'entering observation with the existing screen open never reads an unrelated fresh letter');
+  assert.equal(l()._playerRead,false,'opening and selecting a correspondent is not an explicit letter read');
+  const borrowedRow=rowByExcerpt();assert(borrowedRow);borrowedRow.props.onclick();
+  assert.equal(unrelated._playerRead,false,'an observed letter remains read-only');
+  borrowed=false;events.get('view:changed')();
+  assert.equal(unrelated._playerRead,false,'returning to the native seat opens only its list');
+  const replaced=JSON.parse(JSON.stringify(c.GM));c.GM=replaced;events.get('game:entered')();
+  const newLetter=()=>c.GM.letters.find(x=>x.id===unrelated.id);
+  assert.equal(newLetter()._playerRead,false,'on load, matching IDs do not make read marks');
+  oldRow.props.onclick();
+  assert.equal(newLetter()._playerRead,false,'a retained button from before observation/load does not consume a fresh paper');
+  const currentRow=rowByExcerpt();assert(currentRow);currentRow.props.onclick();
+  assert.equal(newLetter()._playerRead,true,'explicit same-world click from the native seat marks precisely the selected letter');
+  assert.equal(l()._playerRead,false,'explicit click does not mark a different paper');
   await book.close();
 }
 screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, actual screen reply, agreed and deferred paths, authored document and final private receipt · source, identity, old-choice and late-open negatives'),err=>{

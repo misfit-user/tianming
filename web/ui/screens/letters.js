@@ -38,7 +38,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   const L = game.letters;
   let prof = profile();
   let opened = false, closing = false, opening = null;
-  let documentReplyTicket = null, replyPaint = 0;
+  let documentReplyTicket = null, replyPaint = 0, readEpoch = 0;
   let person = null;              // 选中的人（名册里的一条，或写过信而不在名册的人）
   let multi = false;              // 群发
   const picked = new Set();       // 群发选中的人名
@@ -124,7 +124,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   }
   // 一封信一行：像、谁、什么信、标记；第二行是信首几句或还要几日
   function letterRow(v, { line, tag, tagCls = '.fresh', cls = '' } = {}) {
-    return h(`button.lt-li${cls}${mode === 'read' && current === v.id ? '.on' : ''}`, { type: 'button', title: v.date, onclick: () => openLetter(v) },
+    const epoch = readEpoch;
+    return h(`button.lt-li${cls}${mode === 'read' && current === v.id ? '.on' : ''}`, { type: 'button', title: v.date, onclick: () => { if (readPaper(v.id,epoch)) openLetter(v); } },
       avatar('av', v.who, onPerson),
       h('span.who', h('b', v.who.name), h('small', `${v.out ? '去函·' : ''}${v.type}`)),
       h('span.tags', v.hot ? h('em.hot', '急') : null, tag ? h('em' + tagCls, tag) : null),
@@ -135,9 +136,12 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   }
   function renderInbox(box) {
     const fresh = box.fresh.filter(isNew).length;
-    const secs = [];
+    const secs = [], epoch = readEpoch;
     if (box.fresh.length) {
-      secs.push(section('新到', fresh > 1 ? h('button.lt-allread', { type: 'button', onclick: () => { L.markAllRead(); refreshAll(); } }, '全部阅讫') : h('small', fresh ? `${num(fresh)}封` : '已阅'),
+      secs.push(section('新到', fresh > 1 && !game.perspective?.()?.previewing ? h('button.lt-allread', { type: 'button', onclick: () => {
+        if (epoch!==readEpoch || !opened || closing || game.perspective?.()?.previewing) return;
+        L.markAllRead(); refreshAll();
+      } }, '全部阅讫') : h('small', fresh ? `${num(fresh)}封` : '已阅'),
         box.fresh.map((v) => letterRow(v, { tag: v.replyNew ? '回书' : v.unread ? '新' : '', cls: isNew(v) ? '.new' : '.read' }))));
     }
     if (box.waiting.length) {
@@ -229,6 +233,12 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     }
     render();
   }
+  // A painted paper is only a read acknowledgement on a current, explicit choice.
+  function readPaper(id,epoch) {
+    if (epoch!==readEpoch || !opened || closing || !L.letter(id)) return false;
+    if (!game.perspective?.()?.previewing) L.markRead(id);
+    return true;
+  }
   // 从来函、在途点一封：连人带信一起摊开
   function openLetter(v) {
     multi = false;
@@ -288,10 +298,11 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       avatar('av', person, onPerson),
       h('div', h('b', person.name), h('small', person.title), h('small', person.travel ? `${person.location} → ${person.travel}${person.travelDays ? `（${num(person.travelDays)}日）` : ''}` : person.location),
         note ? h('small.reach' + (person.away || person.blocked ? '.bad' : ''), note) : null));
+    const epoch = readEpoch;
     const newBtn = person.away ? null : h('button.q-yapai.lt-new', { type: 'button', onclick: () => { clearReply(); mode = 'compose'; render(); } }, t.compose);
     replaceChildren(right, head, h('div.lt-rbtn', newBtn, h('small', th.length ? `往来${num(th.length)}封` : t.empty)),
       h('div.lt-thread.q-scroll', [...th].reverse().map((v) => h('button.lt-mi' + (mode === 'read' && v.id === current ? '.on' : '') + (v.out ? '.out' : '.in'), {
-        type: 'button', onclick: () => { current = v.id; clearReply(); mode = 'read'; render(); }
+        type: 'button', onclick: () => { if (!readPaper(v.id,epoch)) return; current = v.id; clearReply(); mode = 'read'; render(); }
       }, h('i.dir', v.out ? '去' : '来'),
       h('span.ttl', h('b', v.type), h('small', v.date)),
       h('span.tags', v.starred ? h('i.star', '★') : null, markOf(v) ? h('em' + (isNew(v) ? '.fresh' : ''), markOf(v)) : null),
@@ -449,7 +460,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const v = current && L.letter(current);
     if (!v) { replaceChildren(bar); return; }
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
-    const rest = L.inbox(keep).fresh.filter(isNew);
+    const rest = L.inbox(keep).fresh.filter(isNew), epoch = readEpoch;
     replaceChildren(bar,
       v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(v.documentFeedback==='ready'?'回示文书':v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
@@ -460,7 +471,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       v.can.resend ? slip('重发·密使', run(L.act.resend, v.id, 'secret_agent')) : null,
       v.can.resend ? slip('重发·加急', run(L.act.resend, v.id, 'multi_courier')) : null,
       slip(v.starred ? '去标记' : '标记', run(L.act.star, v.id)),
-      rest.length ? h('button.slip.next', { type: 'button', onclick: () => openLetter(rest[0]) }, '下一封', h('em', num(rest.length))) : null);
+      rest.length ? h('button.slip.next', { type: 'button', onclick: () => { if (readPaper(rest[0].id,epoch)) openLetter(rest[0]); } }, '下一封', h('em', num(rest.length))) : null);
   }
 
   // ---------- 遣使 ----------
@@ -504,7 +515,6 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
 
   // ---------- 总绘 ----------
   function render() {
-    if (mode === 'read' && current) L.markRead(current);  // 先记已读，各处的数才对得上
     renderLeft();
     renderRight();
     renderPaper();
@@ -594,6 +604,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (cancelOpening(true)) return;
     if (!opened || closing) return;
     closing = true;
+    readEpoch++;
     if (mode === 'compose') L.setDraft(draftKey(), ta.value);
     clearReply();
     await fade(true);
@@ -614,6 +625,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
   function resetState() {
+    readEpoch++;
     person=null;multi=false;picked.clear();mode='idle';current=null;clearReply();keep=new Set();
   }
   function clearDrawnLetter() {
@@ -638,7 +650,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const box = L.inbox();
     keep = new Set(box.fresh.map((v) => v.id));fill();
     tab = box.fresh.length || box.waiting.length ? 'inbox' : 'roster';
-    if (box.fresh.length) openLetter(box.fresh[0]); else render();
+    render();
   }
   game.on('game:entered', syncWorld);
   game.on('view:changed', syncWorld);

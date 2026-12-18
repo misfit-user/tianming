@@ -265,6 +265,30 @@
     return value&&Object.keys(value).length===2&&Object.hasOwn(value,'accept')&&Object.hasOwn(value,'receipt')&&
       value.accept===true&&value.receipt===receipt;
   }
+  // Ordinary memory consumers share this ledger. Only a validated public
+  // statute can enter it here, not the ruler's wider view of private accounts.
+  function appendCloseout(ref,summary){
+    const g=ref.g,old=g._aiMemory;
+    if(old!=null&&!Array.isArray(old))throw message('REFEREE_MEMO_INVALID','原局内记忆册格式异常，不能封存本期记要');
+    const prior=old||[];
+    if(prior.some(x=>x?._refereeCloseout&&x.turn===ref.turn))
+      throw message('REFEREE_MEMO_INVALID','本期已留有裁判记要，不能重复封存');
+    const sources=summary.examSettlements
+      .filter(x=>summary.visible.some(v=>v.id===x.receipt&&v.actionId===x.actionId)&&
+        R.Civic?.examPlaces?.trialRetained(ref.g,x.proof))
+      .map(x=>({matter:x.proof.matter,receipt:x.receipt,edict:x.proof.id}));
+    const publicText=summary.examSettlements.filter(x=>sources.some(s=>s.matter===x.proof.matter))
+      .map(x=>R.Civic.examPlaces.trialFact(x.proof)).join('；');
+    const content=publicText||'本期裁判收工；未录可公开且已核的制度实账。';
+    const memo={turn:ref.turn,type:'turn',priority:'normal',content,text:content,
+      _refereeCloseout:{schema:1,campaign:g._campaignId,sources}};
+    // A separate bound on this writer's rows; leave ordinary memory untouched.
+    const bounded=new Set(prior.filter(x=>x?._refereeCloseout?.schema===1&&
+      x._refereeCloseout.campaign===g._campaignId).slice(-19));
+    g._aiMemory=prior.filter(x=>x?._refereeCloseout?.schema!==1||x._refereeCloseout.campaign!==g._campaignId||
+      bounded.has(x)).concat([memo]);
+    return JSON.stringify(memo);
+  }
   async function run(ctx) {
     const ref = current(ctx);
     if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
@@ -346,6 +370,7 @@
         }
       }
     }
+    if(ref.offline)tag.memo=appendCloseout(ref,summary);
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
     // prose, a public fact, or authority to commit another case.
     const {title,text}=R.PublicHistory;
@@ -381,6 +406,11 @@
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
+    if(ref.offline){
+      const memos=Array.isArray(ref.g._aiMemory)?ref.g._aiMemory.filter(x=>x?._refereeCloseout&&x.turn===ref.turn):[];
+      if(memos.length!==1||JSON.stringify(memos[0])!==a.memo)
+        throw message('REFEREE_MEMO_INVALID','待封存记要与本期实账对不上');
+    }
     if(a.lesson&&(!Array.isArray(ref.g._refereeLessons)||
       ref.g._refereeLessons.filter(x=>x?.practice===a.lesson.practice).length!==1||
       !ref.g._refereeLessons.some(x=>JSON.stringify(x)===JSON.stringify(a.lesson))))

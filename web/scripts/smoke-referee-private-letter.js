@@ -20,7 +20,7 @@ assert.equal(c.TM.Player.getCharacter(c.GM).id,b.id);
 assert(!b.role && !b.officialTitle,'no seat or grant is needed to answer a personal note');
 const src=fs.readFileSync(path.join(__dirname,'../ui/adapter/letters.js'),'utf8')
   .replace(/^import .*$/gm,'').replace(/^export /gm,'');
-const letters=vm.runInContext('(()=>{'+src+'\nreturn {letter,send,offerDocumentReply,retireDocumentReply,planChoices,draft,setDraft,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES};})()',c,{filename:'actual-letter-adapter'});
+const letters=vm.runInContext('(()=>{'+src+'\nreturn {letter,send,offerDocumentReply,retireDocumentReply,planChoices,draft,setDraft,contacts,person,thread,inbox,intercepted,routeAlerts,markRead,markAllRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES};})()',c,{filename:'actual-letter-adapter'});
 const ledger=c.TM.NPC.ActionLedger;
 const req=ledger.ingest({actionId:'test:private-letter',actorId:a.id,targetId:b.id,name:a.name,target:b.name,
   behaviorType:'private_correspondence',intent:'请帮忙核对旧书名目',task:{kind:'document'}},'main_ai:npc_actions');
@@ -67,8 +67,11 @@ for(const [name,change] of [
   change();
   const damaged=JSON.stringify(c.GM);
   letters.setDraft(a.name,'保留这份尚未寄出的草稿');
-  assert.equal(yes().documentRequest,'unverified',name);
-  assert.equal(yes().can.reply,false,name);
+  if (name==='duplicate letter') assert.equal(yes(),null,'ambiguous row cannot be selected');
+  else {
+    assert.equal(yes().documentRequest,'unverified',name);
+    assert.equal(yes().can.reply,false,name);
+  }
   assert.equal(letters.planChoices(key),null,name);
   assert.equal(letters.send(opts).ok,false,name);
   assert.equal(letters.draft(a.name),'保留这份尚未寄出的草稿',name);
@@ -484,6 +487,42 @@ async function screen() {
   const currentRow=rowByExcerpt();assert(currentRow);currentRow.props.onclick();
   assert.equal(newLetter()._playerRead,true,'explicit same-world click from the native seat marks precisely the selected letter');
   assert.equal(l()._playerRead,false,'explicit click does not mark a different paper');
+  await book.close();
+
+  const sharedId='historical-shared-envelope';
+  const paper=(from,to,content)=>({id:sharedId,from:from.name,fromId:from.id,to:to.name,toId:to.id,content,
+    status:'delivered',sentTurn:1,deliveryTurn:c.GM.turn,_npcInitiated:true,_playerRead:false});
+  const first=paper(head,b,'旧档第一封异文'),second=paper(a,b,'旧档第二封异文');
+  const otherSeat=paper(a,other,'旁座独有原函');
+  c.GM.letters.unshift(first,second,otherSeat);
+  await book.open();
+  const rowByBody=text=>nodes(root).find(n=>n.tag.startsWith('button.lt-li')&&nodes(n).some(x=>x.children.includes(text)));
+  const secondRow=rowByBody(second.content);assert(secondRow,'the second old card is visible by its own preview');
+  const sheet=()=>nodes(root).filter(n=>n.tag==='div.lt-flow').map(visibleTextOf).join('');
+  function visibleTextOf(el){return nodes(el).flatMap(n=>n.children.filter(x=>typeof x==='string')).join(' ');}
+  assert.equal(letters.letter(sharedId),null,'ambiguous visible ID does not resolve to the first original');
+  secondRow.props.onclick();
+  assert(!sheet().includes(first.content)&&!sheet().includes(second.content),'a click on a duplicate ID opens neither original');
+  assert(!first._playerRead&&!second._playerRead,'nothing is consumed by the ambiguous selection');
+  const beforeReply=JSON.stringify(c.GM);
+  assert.equal(letters.send({content:'不得替换原函',targets:[a.name],replyingTo:sharedId}).ok,false);
+  assert.equal(JSON.stringify(c.GM),beforeReply,'ambiguous paper cannot reach the original send writer');
+  letters.markRead(sharedId);letters.markAllRead();
+  assert(!first._playerRead&&!second._playerRead&&!otherSeat._playerRead,'neither direct nor bulk read marks ambiguous or hidden originals');
+  assert.equal(letters.letter(key).can.reply,true,'unique original plan still has its ordinary reply');
+  const removeSecond=c.GM.letters.indexOf(second);c.GM.letters.splice(removeSecond,1);
+  secondRow.props.onclick();
+  assert(!first._playerRead,'a stale second card cannot silently open the first when its duplicate disappears');
+  c.GM.letters.splice(removeSecond,0,second);
+  borrowed=true;events.get('view:changed')();
+  const observedRow=rowByBody(second.content);assert(observedRow);observedRow.props.onclick();
+  assert(!first._playerRead&&!second._playerRead,'observing duplicate IDs never consumes either original');
+  borrowed=false;
+  assert(c.TM.Player.possess(other.id).ok);
+  events.get('view:changed')();
+  assert.equal(letters.letter(sharedId)?.content,otherSeat.content,'the hidden duplicates do not replace the unique visible record for another real seat');
+  const freshOther=rowByBody(otherSeat.content);assert(freshOther);freshOther.props.onclick();
+  assert(otherSeat._playerRead&&!first._playerRead&&!second._playerRead,'only the newly possessed seat’s unique original can be marked');
   await book.close();
 }
 screen().then(()=>console.log('PASS private letter · real commoner possession/request/delivery, actual screen reply, agreed and deferred paths, authored document and final private receipt · source, identity, old-choice and late-open negatives'),err=>{

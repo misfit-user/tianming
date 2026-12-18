@@ -125,7 +125,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   // 一封信一行：像、谁、什么信、标记；第二行是信首几句或还要几日
   function letterRow(v, { line, tag, tagCls = '.fresh', cls = '' } = {}) {
     const epoch = readEpoch;
-    return h(`button.lt-li${cls}${mode === 'read' && current === v.id ? '.on' : ''}`, { type: 'button', title: v.date, onclick: () => { if (readPaper(v.id,epoch)) openLetter(v); } },
+    return h(`button.lt-li${cls}${mode === 'read' && current === v.id ? '.on' : ''}`, { type: 'button', title: v.date, onclick: () => { if (readPaper(v,epoch)) openLetter(v); } },
       avatar('av', v.who, onPerson),
       h('span.who', h('b', v.who.name), h('small', `${v.out ? '去函·' : ''}${v.type}`)),
       h('span.tags', v.hot ? h('em.hot', '急') : null, tag ? h('em' + tagCls, tag) : null),
@@ -225,22 +225,31 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const th = L.thread(c.name);
     if (th.length) {
       const fresh = [...th].reverse().find((v) => (v.unread && !v.inFlight) || v.replyNew);
-      current = (fresh || th[th.length - 1]).id;
-      mode = 'read';
+      const paper = shownPaper(fresh || th[th.length - 1]);
+      current = paper?.id ?? null;
+      mode = paper ? 'read' : 'idle';
     } else {
       current = null;
       mode = c.away ? 'idle' : 'compose';
     }
     render();
   }
+  // Even a newly unique ID cannot lend a different paper to a stale list button.
+  function shownPaper(v) {
+    const paper = v && L.letter(v.id);
+    return paper && ['out','from','to','day','status','content','reply'].every(key=>paper[key]===v[key]) ? paper : null;
+  }
   // A painted paper is only a read acknowledgement on a current, explicit choice.
-  function readPaper(id,epoch) {
-    if (epoch!==readEpoch || !opened || closing || !L.letter(id)) return false;
-    if (!game.perspective?.()?.previewing) L.markRead(id);
+  function readPaper(v,epoch) {
+    if (epoch!==readEpoch || !opened || closing) return false;
+    const paper = shownPaper(v);
+    if (!paper) { toast('无法唯一核对原函，未打开或标为已读。'); return false; }
+    if (!game.perspective?.()?.previewing) L.markRead(paper.id);
     return true;
   }
   // 从来函、在途点一封：连人带信一起摊开
   function openLetter(v) {
+    if (!shownPaper(v)) { render(); return; }
     multi = false;
     picked.clear();
     person = L.person(v.out ? v.to : v.from);
@@ -302,7 +311,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const newBtn = person.away ? null : h('button.q-yapai.lt-new', { type: 'button', onclick: () => { clearReply(); mode = 'compose'; render(); } }, t.compose);
     replaceChildren(right, head, h('div.lt-rbtn', newBtn, h('small', th.length ? `往来${num(th.length)}封` : t.empty)),
       h('div.lt-thread.q-scroll', [...th].reverse().map((v) => h('button.lt-mi' + (mode === 'read' && v.id === current ? '.on' : '') + (v.out ? '.out' : '.in'), {
-        type: 'button', onclick: () => { if (!readPaper(v.id,epoch)) return; current = v.id; clearReply(); mode = 'read'; render(); }
+        type: 'button', onclick: () => { if (!readPaper(v,epoch)) return; current = v.id; clearReply(); mode = 'read'; render(); }
       }, h('i.dir', v.out ? '去' : '来'),
       h('span.ttl', h('b', v.type), h('small', v.date)),
       h('span.tags', v.starred ? h('i.star', '★') : null, markOf(v) ? h('em' + (isNew(v) ? '.fresh' : ''), markOf(v)) : null),
@@ -471,7 +480,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       v.can.resend ? slip('重发·密使', run(L.act.resend, v.id, 'secret_agent')) : null,
       v.can.resend ? slip('重发·加急', run(L.act.resend, v.id, 'multi_courier')) : null,
       slip(v.starred ? '去标记' : '标记', run(L.act.star, v.id)),
-      rest.length ? h('button.slip.next', { type: 'button', onclick: () => { if (readPaper(rest[0].id,epoch)) openLetter(rest[0]); } }, '下一封', h('em', num(rest.length))) : null);
+      rest.length ? h('button.slip.next', { type: 'button', onclick: () => { if (readPaper(rest[0],epoch)) openLetter(rest[0]); } }, '下一封', h('em', num(rest.length))) : null);
   }
 
   // ---------- 遣使 ----------

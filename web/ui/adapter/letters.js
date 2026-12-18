@@ -105,8 +105,13 @@ function* correspondence(g = G()) {
   }
 }
 function byId(id) {
-  for (const row of correspondence()) if (row.l.id === id) return row;
-  return null;
+  let only = null;
+  for (const row of correspondence()) {
+    if (row.l.id !== id) continue;
+    if (only) return null; // A visible same-ID paper must not steal another paper's read/reply.
+    only = row;
+  }
+  return only;
 }
 
 // 远方人物：在世、非玩家、不在京（在京者内核会剔除，宜召对面陈）；附各人的未读、来函、在途、失踪之数
@@ -303,7 +308,12 @@ export function markRead(id) {
   if (row) read(row);
 }
 export function markAllRead() {
-  for (const row of correspondence()) if (isFresh(row)) read(row);
+  const byVisibleId = new Map();
+  for (const row of correspondence()) {
+    const id = row.l.id;
+    byVisibleId.set(id,byVisibleId.has(id)?null:row);
+  }
+  for (const row of byVisibleId.values()) if (row && isFresh(row)) read(row);
 }
 // 这封信几日能到、回书几日可望：同内核 sendLetter 的算法（密使一倍半，回书路程两倍加三日）
 export function reach(name, urgency, sendMode) {

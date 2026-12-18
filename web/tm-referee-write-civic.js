@@ -320,20 +320,22 @@
   }
   // Prior effects can guide a lesson after a later duly enacted quota. They
   // are not authority to reapply that decree or evidence of the live quota.
-  function historicalQuotaReceipt(g,id,when,matter,receipt){
+  function historicalQuotaFact(g,id,when,matter,receipt){
     if(!list(g.edicts)||!list(g.qijuHistory)||!Number.isSafeInteger(when)||when>=g.turn||
-       !/^edict-\d+-\d+-[1-9]\d*$/.test(id)||id.split('-')[1]!==String(when))return false;
+       !/^edict-\d+-\d+-[1-9]\d*$/.test(id)||id.split('-')[1]!==String(when))return null;
     var e=g.edicts.find(x=>x?.id===id),q=g.qijuHistory.find(x=>x?._edictRef===id),o=e?._examPlacesOrigin;
     if(!o||!q||o.ref!==id||!o.actor||!o.side||!validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
        e.turn!==when||e.status!=='promulgated'||e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。'||
        q.turn!==when||q.time!==e.time||q.category!=='诏令'||
-       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return false;
-    return quotaBookProof(g,{id,turn:when,actor:o.actor,side:o.side,before:o.from,after:o.to,original:json(e),ink:json(q),matter,receipt});
+       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
+    var p={id,turn:when,actor:o.actor,side:o.side,before:o.from,after:o.to,original:json(e),ink:json(q),matter,receipt};
+    return quotaBookProof(g,p)?trialQuotaFact(p):null;
   }
   R.Civic.examPlaces.trialView=trialQuotaView;
   R.Civic.examPlaces.trialFact=trialQuotaFact;
   R.Civic.examPlaces.trialRetained=quotaReceiptRetained;
-  R.Civic.examPlaces.historicalReceipt=historicalQuotaReceipt;
+  R.Civic.examPlaces.historicalReceipt=(...args)=>historicalQuotaFact(...args)!==null;
+  R.Civic.examPlaces.historicalFact=historicalQuotaFact;
   R.Civic.examPlaces.trialApply=function(ctx,id,proof,matter,receipt){
     var live=R.Turn.current(ctx),g=live.g,guards=TM.AIChange&&TM.AIChange.WriteGuards;
     if (!live.ruler||!guards||typeof guards.runAtomicMutation!=='function'||typeof TM.EdictOutcomes?.recordExamPlaces!=='function')

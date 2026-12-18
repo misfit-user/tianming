@@ -289,6 +289,27 @@
       bounded.has(x)).concat([memo]);
     return JSON.stringify(memo);
   }
+  function closeoutRecall(ref){
+    const g=ref.g,rows=Array.isArray(g._aiMemory)?g._aiMemory:[];
+    const byTurn=new Map();
+    for(const row of rows){
+      const meta=row?._refereeCloseout,turn=row?.turn;
+      if(meta?.schema!==1||meta.campaign!==g._campaignId||!Number.isSafeInteger(turn)||turn<1||turn>=ref.turn)continue;
+      byTurn.set(turn,byTurn.has(turn)?null:row);
+    }
+    const recent=[];
+    for(const [turn,row] of [...byTurn].sort((a,b)=>b[0]-a[0])){
+      const sources=row?._refereeCloseout.sources;
+      if(row?.type!=='turn'||!Array.isArray(sources)||sources.length!==1)continue;
+      const src=sources[0];
+      if(!src||typeof src.edict!=='string'||typeof src.matter!=='string'||typeof src.receipt!=='string')continue;
+      const fact=R.Civic?.examPlaces?.historicalFact?.(g,src.edict,turn,src.matter,src.receipt);
+      // Use a freshly derived public fact, never arbitrary persisted prose.
+      if(fact&&row.text===fact&&row.content===fact)recent.push('第'+turn+'回合：'+fact);
+      if(recent.length===6)break;
+    }
+    return recent.reverse().join('\n');
+  }
   async function run(ctx) {
     const ref = current(ctx);
     if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
@@ -322,15 +343,17 @@
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。'+
       (packs.length?'\n官方规矩（readRulePack 按案展开；不代替调卷）：'+packs.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'') +
       (lessons.length?'\n本局心得（仅经验，readLesson 按案展开）：'+lessons.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'');
+    const remembered=ref.offline?closeoutRecall(ref):'';
     const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
-      '。先说明优先次序，再逐件核办。\n案单：\n'+a.docket.render();
+      '。先说明优先次序，再逐件核办。'+
+      (remembered?'\n本局已核公开记要（往事，不代替现案或现值）：\n'+remembered:'')+'\n案单：\n'+a.docket.render();
     const disclosure=R.Intake.replayGuard(a.docket),modelScope={docket:a.docket};
     const guardedCall = async (conv, opts, expected) => {
       function beforeWire(){
         current(ctx);
-        if(!disclosure?.visible() || expected &&
-           JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope)))
-          throw message('AI_STALE_WORLD','原案或可见范围改变，本次不再发送历史回执');
+        if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
+           JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
+          throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');
       }
       beforeWire();
       ref.offline?.progress?.(expected ? 'chronicle' : 'judge');

@@ -142,17 +142,26 @@
     }
     return origin;
   }
-  function published(g,id){
+  // The archived seal binds identity, not visibility. Only a caller that
+  // withholds legacy handling may use it without proving current publicity.
+  function filedDeclaration(g,id){
     if (!list(g.edicts)||!list(g.qijuHistory)) return null;
-    var rows=g.edicts.filter(function(e){return e.id===id;}),e=rows[0];
-    if (rows.length!==1||!only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
-        'source','style','styleLabel','polishVersion','_chainEffects','_governanceOrigin'])||
-        g.edicts.some(function(x){return x!==e&&x.turn===e.turn&&(x.status==='promulgated'||x.polishVersion===e.polishVersion);})) return null;
-    var records=g.qijuHistory.filter(function(x){return x._edictRef===id;}),q=records[0];
-    if (records.length!==1||!only(q,['turn','time','category','content','_edictRef'])||q.turn!==e.turn||
-        q.time!==e.time||q.category!=='诏令'||
-        q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text) return null;
+    var rows=g.edicts.filter(e=>e.id===id),e=rows[0];
+    if(rows.length!==1||!line(id,96)||!/^edict-\d+-\d+-[1-9]\d*$/.test(id)||e.source!=='polish'||
+       !turn(e.turn)||!turn(e.polishVersion)||id.split('-')[1]!==String(e.turn)||
+       id.split('-')[3]!==String(e.polishVersion)||!line(e.time,80)||!line(e.text,80)||
+       !['典雅','简洁','华丽','白话'].includes(e.styleLabel))return null;
+    var records=g.qijuHistory.filter(q=>q._edictRef===id),q=records[0];
+    if(records.length!==1||q.turn!==e.turn||q.time!==e.time||q.category!=='诏令'||
+       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
     return {e:e,q:q};
+  }
+  function published(g,id){
+    var file=filedDeclaration(g,id),e=file?.e,q=file?.q;
+    return e?.status==='promulgated'&&only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
+      'source','style','styleLabel','polishVersion','_chainEffects','_governanceOrigin'])&&
+      only(q,['turn','time','category','content','_edictRef'])&&
+      !g.edicts.some(x=>x!==e&&x.turn===e.turn&&(x.status==='promulgated'||x.polishVersion===e.polishVersion))?file:null;
   }
   function original(g,id,confirmed,arriving){
     var source=published(g,id);
@@ -312,17 +321,18 @@
   R.Civic.edictTransit.identifiesOriginal=function(g,l,holder){
     if(!line(l?.id,96)||!line(l._edictId,96)||l.letterType!=='formal_edict'||l._autoFromEdict!==true||
        !list(g.letters)||!g.letters.includes(l)||!list(g._edictTracker))return false;
-    var source=published(g,l._edictId),e=source?.e,p=e?._governanceOrigin,sub=e&&subject(e.text);
+    var source=filedDeclaration(g,l._edictId),e=source?.e,p=e?._governanceOrigin,sub=e&&subject(e.text);
     if(!only(p,['actor','side','id','turn','time','kind','name','toId','location'])||p.kind!=='dispatch'||
        sub?.kind!==p.kind||sub.name!==p.name||p.actor!==holder.actor||p.side!==holder.faction||
-       p.id!==e.id||p.turn!==e.turn||p.time!==e.time||e.source!=='polish'||e.status!=='promulgated'||
-       !turn(e.turn)||e.turn>g.turn||e.turn!==l.sentTurn||l.fromId!==p.actor||l.toId!==p.toId)return false;
+       p.id!==e.id||p.turn!==e.turn||p.time!==e.time||e.turn>g.turn||e.turn!==l.sentTurn||
+       l.fromId!==p.actor||l.toId!==p.toId)return false;
     var tracks=g._edictTracker.filter(t=>t.id===e.id),t=tracks[0],origin=t?._dispatchOrigin;
     return tracks.length===1&&t.turn===e.turn&&t.lastSubmittedTurn===e.turn&&t.category==='诏书'&&t.content===e.text&&
       t._deliveryChecked===true&&t._crossFactionChecked===true&&t._deliveryStatus==='sending'&&
       json(t._letterIds)===json([l.id])&&Array.isArray(origin)&&origin.length===9&&
       origin[0]===e.id&&origin[1]===l.id&&origin[2]===p.actor&&origin[3]===p.toId;
   };
+  R.Civic.edictTransit.isStillPublic=function(g,l){return !!published(g,l._edictId);};
   R.Civic.edictTransit.arriveTrial=function(ref,l){
     var g=ref.g,id=l._edictId,matches=list(g._edictTracker)&&g._edictTracker.filter(t=>t.id===id),t=matches?.[0];
     var actual=t&&dispatch(g,t,true);

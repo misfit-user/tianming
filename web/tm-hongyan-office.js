@@ -1660,9 +1660,9 @@ function _settleLettersAndTravel() {
     if (l.status === 'blocked') return; // 被中书阻挠
     if (l.status === 'recalled') return;
     if (l.status === 'traveling' && nowDay >= _ltArrivalDay(l)) {
-      // Identified by the original edict ledger, but missing its own seal:
-      // leave the paper inspectable instead of applying any old route outcome.
-      if (l._refereeDispatch!==GM._campaignId&&window.TM?.Referee?.Turn?.ownsOriginalCourier?.(GM,l)) return;
+      // Historical identity is not authority to share or settle a now-private
+      // courier. A damaged seal likewise must not trigger an old route outcome.
+      if (window.TM?.Referee?.Turn?.holdsUnverifiedCourier?.(GM,l)) return;
       // 截获判定
       if (_canIntercept && !l._interceptChecked) {
         l._interceptChecked = true;

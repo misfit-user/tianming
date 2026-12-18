@@ -393,6 +393,10 @@
       {ctx,tag}:null;
   }
   function ownsOriginalCourier(g,letter){return !!originalCourierContext(g,letter);}
+  function holdsUnverifiedCourier(g,letter){
+    return ownsOriginalCourier(g,letter)&&(letter._refereeDispatch!==g._campaignId||
+      R.Civic?.edictTransit?.isStillPublic?.(g,letter)!==true);
+  }
   function settleOriginalCourier(g,letter){
     const owner=originalCourierContext(g,letter);
     if(!owner)return false;
@@ -637,6 +641,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, settleOriginalCourier, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -51,19 +51,33 @@ async function delivered(kind){
   c._ltCalcInterceptRate=(...args)=>{routeChecks++;return priorRouteCheck(...args);};
   const nativeReply=c._generateLetterReply;
   c._generateLetterReply=(l)=>{replyCalls++;return nativeReply(l);};
+  const privateCase=kind.startsWith('private-');
   const run=(report=false)=>{
     const pair=scripted(c,{});
-    w.hook(report?withTransitReview():(conv,opt)=>pair.judge(conv,opt));
+    w.hook(report?withTransitReview():(conv,opt)=>{
+      if(privateCase&&g.turn>1){
+        const wire=JSON.stringify(conv);
+        assert(!wire.includes(id));assert(!wire.includes('令联络人核查乡学账册'));
+        assert(!wire.includes('reportEdictInTransit'));
+      }
+      return pair.judge(conv,opt);
+    });
     return B.run(B.request().ticket);
   };
   assert.equal((await run(kind==='reported')).state,'committed',w.errors.join('\n'));
   assert.equal(g.turn,2);assert.equal(c.getCurrentGameDay(),days);
   assert.equal(g.letters.length,1);assert.equal(g.letters[0].status,'traveling');
   const departed=copy(g.letters[0]),past=copy(g._edictTracker[0].outcomes[0]);
-  const damagedMark=['missing-marker','wrong-marker','mixed-marker'].includes(kind);
-  const ordinaryLetter=kind==='ordinary-alongside'||kind==='mixed-marker';
-  const shouldArrive=!damagedMark&&kind!=='early'&&kind!=='changed'&&kind!=='recalled'&&kind!=='alias';
-  if(kind==='missing-marker'||kind==='mixed-marker')delete g.letters[0]._refereeDispatch;
+  const damagedMark=['missing-marker','wrong-marker','mixed-marker','private-missing','private-mixed','private-ink-missing'].includes(kind);
+  const held=damagedMark||privateCase;
+  const ordinaryLetter=['ordinary-alongside','mixed-marker','private-mixed'].includes(kind);
+  const shouldArrive=!held&&kind!=='early'&&kind!=='changed'&&kind!=='recalled'&&kind!=='alias';
+  if(damagedMark&&kind!=='wrong-marker')delete g.letters[0]._refereeDispatch;
+  if(privateCase){
+    if(kind==='private-ink-missing')g.qijuHistory.find(q=>q._edictRef===id).visibility='private';
+    else g.edicts.find(e=>e.id===id).visibility='private';
+    if(kind==='private-marked')c.P.conf.gameMode='strict_hist';
+  }
   if(kind==='wrong-marker'){
     g.letters[0]._refereeDispatch='not-this-campaign';
     c.P.conf.gameMode='strict_hist';
@@ -113,7 +127,7 @@ async function delivered(kind){
   }else{
     assert.equal(g.letters[0].status,kind==='recalled'?'recalled':'traveling');
     assert(g._edictTracker[0].outcomes.every(r=>r.source!=='official-courier-arrival'));
-    if(damagedMark){
+    if(held){
       assert.equal(c._ltPlayerRoute(g)(g.letters[0]),'out','owner can still inspect the original outgoing letter');
       assert.equal(g._edictTracker[0].status,'pending');
       for(const key of ['autosave','slot_0']){
@@ -121,8 +135,14 @@ async function delivered(kind){
         const letter=saved.letters.find(l=>l.id===departed.id);
         assert.equal(letter.status,'traveling');
         assert.equal(letter.reply,'');assert.equal(letter._deliveryDay,departed._deliveryDay);
-        assert.equal(letter._refereeDispatch,kind==='wrong-marker'?'not-this-campaign':undefined);
+        assert.equal(letter._refereeDispatch,kind==='wrong-marker'?'not-this-campaign':kind==='private-marked'?departed._refereeDispatch:undefined);
         assert(saved._edictTracker[0].outcomes.every(r=>r.source!=='official-courier-arrival'));
+        if(privateCase){
+          const book=kind==='private-ink-missing'?saved.qijuHistory.find(q=>q._edictRef===id):saved.edicts.find(e=>e.id===id);
+          assert.equal(book.visibility,'private'); // No re-publication or replacement stamp.
+          for(const surface of [saved.shijiHistory,saved._aiMemory,saved.evtLog])
+            assert(!JSON.stringify(surface||[]).includes('令联络人核查乡学账册'));
+        }
       }
     }
   }
@@ -134,11 +154,11 @@ async function delivered(kind){
     assert.equal((await run()).state,'committed',w.errors.join('\n'));
     assert.equal(g.letters[0].status,'delivered');
   }
-  if(kind==='wrong-marker')assert.equal(routeChecks,0,'an unverified original must not acquire a legacy route outcome either');
+  if(kind==='wrong-marker'||kind==='private-marked')assert.equal(routeChecks,0,'an unverified original must not acquire a legacy route outcome either');
   assert.equal(replyCalls,ordinaryLetter?1:0,'only the ordinary unrelated letter gets its old reply');
   assert.equal(w.online(),0);
 }
 (async()=>{
-  for(const kind of ['ok','reported','long-gap','early','changed','alias','recalled','ordinary-alongside','abort','missing-marker','wrong-marker','mixed-marker'])await delivered(kind);
+  for(const kind of ['ok','reported','long-gap','early','changed','alias','recalled','ordinary-alongside','abort','missing-marker','wrong-marker','mixed-marker','private-missing','private-mixed','private-ink-missing','private-marked'])await delivered(kind);
   console.log('PASS native due-letter step records one actual scoped official delivery without reply/execution; premature or damaged couriers stay unverified and save abort rolls back');
 })().catch(e=>{console.error(e);process.exitCode=1;});

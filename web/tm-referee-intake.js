@@ -168,19 +168,22 @@
       memorials:memorials.map(x=>({id:x.id,title:x.title,content:x.content,reply:x.reply,relatedTo:x.relatedTo}))};
   }
   function publicReview(g,review,all){
-    if(!disclosed(review)||!ref(review.id)||unique(all,'id',review.id)!==review)return false;
+    if(!disclosed(review)||!ref(review.id)||unique(all,'id',review.id)!==review)return null;
     const history=unique(g.timeline&&g.timeline.history,'id',review.id);
     if(!disclosed(history)||history.visibility!=='public'||
         ['day','kind','resolvedDay','title','summary'].some(k=>history[k]!==review[k])||
         !Number.isSafeInteger(review.day)||!Number.isSafeInteger(review.resolvedDay)||review.resolvedDay<review.day||
-        JSON.stringify(history.source)!==JSON.stringify(review.source))return false;
+        JSON.stringify(history.source)!==JSON.stringify(review.source))return null;
     if(review.id.startsWith('case-review:')){
-      const view=TM.Timeline.caseReviewView(g,review.id.slice('case-review:'.length));
-      if(!view||history.title!=='限期复核·'+view.title||history.summary!==view.text)return false;
+      const view=TM.Timeline.dueCaseReviewView(g,review,history);
+      return view&&{text:'待决弹章「'+view.title+'」：原定第 '+review.day+' 日／实到第 '+review.resolvedDay+
+        ' 日。原公开告状：'+view.text+'。仍待核，未处置原案。',proof:view.signature};
     }
-    return review.status==='invalidated'&&history.status==='invalidated'&&review.visibility==='public'||
+    const planned=review.status==='invalidated'&&history.status==='invalidated'&&review.visibility==='public'||
       review.kind==='deadline'&&review.status==='overdue'&&history.status==='executed';
+    return planned?{text:'待复核'}:null;
   }
+  function sameEvidence(a,b){return !!b&&a.text===b.text&&a.proof===b.proof;}
   // 与旧 file 分开。仅明确公开、具名的信号；不写 GM.matters，不拉未颁行草稿。
   function signals(g,add){
     const input=publicInput(g);
@@ -197,9 +200,10 @@
     }
     const reviews=TM.Timeline.listPendingReview(g);
     for(const review of reviews){
-      if(!publicReview(g,review,reviews))continue;
+      const material=publicReview(g,review,reviews);
+      if(!material)continue;
       add({kind:'review',keys:['timeline:'+review.id],from:'回案',important:true,
-        evidence:{key:'timeline:'+review.id,text:'待复核'},title:review.status==='invalidated'?'原据有变，待复核':'到期待复核'});
+        evidence:{key:'timeline:'+review.id,...material},title:review.status==='invalidated'?'原据有变，待复核':'到期待复核'});
     }
   }
   // 相交关系取传递闭包。多份决定牵涉同一实体库/职位/人，先按冲突保守挂起，不替模型挑胜者。
@@ -305,11 +309,11 @@
     });
     const prev=scopes.get(previous);
     if(prev&&prev.g===g&&prev.world===world(g)&&prev.turn+1===g.turn){
-      const live=new Map(rows.filter(x=>x.evidence).map(x=>[x.evidence.key,x.evidence.text]));
+      const live=new Map(rows.filter(x=>x.evidence).map(x=>[x.evidence.key,x.evidence]));
       for(const x of prev.docket.items()){
         if(x.status!=='deferred'||x.kind==='facet'||!prev.ids.has(x.id))continue;
         const evidence=prev.evidence.get(x.id);
-        if(!evidence||evidence.some(e=>live.get(e.key)!==e.text))continue;
+        if(!evidence||evidence.some(e=>!sameEvidence(e,live.get(e.key))))continue;
         // 留案只是索引，不续旧写权；不以实体键给次轮另一份决定背书。
         const keys=x.keys;
         add({kind:'carry',keys,from:'留案',important:true,title:'上次留案·'+x.id,note:'尚无回奏，须重新调卷'});
@@ -448,14 +452,14 @@
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
     }
     const tools=[
-      spec('inspectMatter','调卷：查本件材料；只展本件到期原决定的现值和编号。',['matter'],(a,ctx)=>{
+      spec('inspectMatter','调卷：查本件有据可核的原件；公开到期复核只读原录事与日期，不做原案处置。',['matter'],(a,ctx)=>{
         const s=active(a,ctx);
         if(!s)return reject('无此在办件');
         const evidence=s.evidence.get(a.matter),material=[];
         if(evidence){
           const live=new Map();
-          signals(s.g,row=>live.set(row.evidence.key,row.evidence.text));
-          if(evidence.some(e=>live.get(e.key)!==e.text))return reject('原案已变或不再公开，不能调卷');
+          signals(s.g,row=>live.set(row.evidence.key,row.evidence));
+          if(evidence.some(e=>!sameEvidence(e,live.get(e.key))))return reject('原案已变或不再公开，不能调卷');
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
@@ -596,17 +600,17 @@
       const s=scope(intake,{docket});
       if(!s)return '';
       const fresh=new Map(),proof=[];
-      signals(s.g,row=>fresh.set(row.evidence.key,row.evidence.text));
+      signals(s.g,row=>fresh.set(row.evidence.key,row.evidence));
       if(s.carried.size){
         const issues=publicIssueProofs(s.g);
         if([...s.carried].some(([id,prior])=>issues.get(id)!==prior))return '';
       }
       for(const [id,items] of s.evidence)for(const e of items){
-        if(fresh.get(e.key)!==e.text){
+        if(!sameEvidence(e,fresh.get(e.key))){
           const p=s.book&&examQuotaReceipt(s,id,s.book.of(id));
           if(!p||e.key!=='edictTracker:'+p.id)return '';
         }
-        proof.push([id,e.key,e.text]);
+        proof.push(e.proof===undefined?[id,e.key,e.text]:[id,e.key,e.text,e.proof]);
       }
       for(const [id,entries] of s.selected)for(const d of entries){
         const v=R.Pending.view(d.source);

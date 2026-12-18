@@ -403,8 +403,9 @@
   }
 
   function _privateCaseRecord(row) {
-    return row.private === true || row.hidden === true || row.public === false ||
-      (row.visibility != null && row.visibility !== 'public');
+    return ['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(function(k) { return !!row[k]; }) ||
+      row.public === false || (row.audience !== undefined && row.audience !== 'public') ||
+      (row.visibility !== undefined && row.visibility !== 'public');
   }
 
   // 「待决弹章」的正式案源是吏治系统的 activeCases，不认风闻、标题或模型补的案。
@@ -447,6 +448,26 @@
       entry.visibility === 'public' && entry.payload === null && entry.autoPause === true &&
       Array.isArray(entry.basis) && entry.basis.length === 0 &&
       entry.title === '限期复核·' + curCase.title && entry.summary === curCase.text && entry.source.volume === 'corruption.activeCases';
+  }
+
+  // 复核只读正式录事。到日标记、历史、回案和仍公开的待决原案缺一不可；
+  // 不把排期正文或案底单独当成公开事实。signature 只供当期复核来源变化。
+  function dueCaseReviewView(G, review, history) {
+    G = _gm(G);
+    if (!G || !_reviewStoreIntact(G.timeline) || !review || !history || !_reservedReviewId(history.id) || history.id !== review.id ||
+        review.kind !== 'deadline' || review.status !== 'overdue' || history.status !== 'executed' ||
+        history.visibility !== 'public' || _privateCaseRecord(review) || _privateCaseRecord(history) ||
+        !Number.isSafeInteger(history.day) || !Number.isSafeInteger(history.resolvedDay) ||
+        !Number.isFinite(history.createdDay) || history.day <= Math.floor(history.createdDay) ||
+        history.resolvedDay < history.day || history.resolvedDay > _nowDay(G) ||
+        history.payload !== null || history.receipt !== null || history.autoPause !== true ||
+        review.autoPause !== true || review.reason !== '限期已至，待复核；未作原案处置' ||
+        !Array.isArray(history.basis) || history.basis.length !== 0 ||
+        history.source?.volume !== 'corruption.activeCases' || history.source.createdDay !== history.createdDay ||
+        !history.source.matterId || G.timeline?.caseReviewOnce?.[history.id] !== true ||
+        G.timeline?.entries?.some(function(e) { return e && e.id === history.id; })) return null;
+    var view = caseReviewView(G, history.id.slice(CASE_REVIEW_PREFIX.length));
+    return view && history.title === '限期复核·' + view.title && history.summary === view.text ? view : null;
   }
 
   function _reviewStoreIntact(tl) {
@@ -1042,6 +1063,7 @@
     ensure: ensure,
     schedule: schedule,
     caseReviewView: caseReviewView,
+    dueCaseReviewView: dueCaseReviewView,
     scheduleCaseReview: scheduleCaseReview,
     reschedule: reschedule,
     cancel: cancel,

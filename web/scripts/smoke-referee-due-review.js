@@ -1,0 +1,133 @@
+'use strict';
+// Real corruption notice, timeline, day clock, native offline judge and storage.
+const assert=require('node:assert/strict');
+const {enter}=require('./lib-referee-rehearsal-storage');
+const {scripted}=require('./verify-referee-turn-official');
+const {makeBaseGM}=require('./smoke-corruption-harness');
+const copy=x=>JSON.parse(JSON.stringify(x));
+const ask=(name,input,n)=>({ok:true,text:'',assistant:{role:'assistant',text:'',
+  toolCalls:[{name,input,id:'due-review-'+n}]},stop:'tool_use'});
+async function opened(days=2){
+  const w=await enter(),{c,game:g}=w;
+  const dummy=c.TM.SimTime;
+  for(const f of ['tm-player-core','tm-corruption-engine','tm-corruption-cases','tm-sim-time','tm-clock'])
+    c.load(f+'.js');
+  const sim=c.TM.SimTime;
+  c.Math.random=()=>0.013;
+  c.getTSText=turn=>'第'+turn+'回';
+  g.evtLog=[];
+  const base=makeBaseGM();
+  for(const k of ['corruption','minxin','huangwei','huangquan','partyStrife','currency','hukou','policies','guoku','armies','mapData'])
+    if(!g[k])g[k]=base[k];
+  c.CorruptionEngine.ensureModel();
+  g.corruption.trueIndex=93;g.corruption.supervision.level=25;
+  for(const d of Object.values(g.corruption.subDepts))d.true=93;
+  const original=c.CorruptionEngine.generateExposureCase();
+  assert.equal(original.status,'pending');
+  const notice=g.evtLog.find(e=>e.type==='告状'&&e.ref===original.id);
+  assert(notice);
+  original.evidence='未公开案底哨兵';
+  const T=c.TM.Timeline,clock=c.TM.Clock,view=T.caseReviewView(g,original.id);
+  assert(view);
+  const entry=T.scheduleCaseReview(g,original.id,view.signature,2,'original-corruption-book').entry;
+  assert.equal(entry.day,2);
+  clock.enable(g);
+  for(let i=0;i<days;i++){
+    const day=await clock.stepDay(g,{skipMonthly:true});
+    assert.equal(day.timeline.deadlines.length,i===1?1:0);
+  }
+  clock.disable(g);
+  // Use the real day from the native clock. The small rehearsal fixture
+  // supplies only its ordinary turn interval instead of an official world.
+  c.TM.SimTime={...dummy,now:sim.now};
+  const id=entry.id,matter='p/'+g.turn+'/review/'+encodeURIComponent('timeline:'+id);
+  const due=g.timeline.pendingReview.find(x=>x.id===id),history=g.timeline.history.find(x=>x.id===id);
+  return {w,c,g,original,notice,id,matter,history,due,time:sim,view};
+}
+const run=w=>w.B.run(w.B.request().ticket);
+async function positive(){
+  const {w,c,g,original,id,matter,view}=await opened();
+  const fallback=scripted(c,{});let phase=0,faces,done=false;
+  w.hook((conv,opt)=>{
+    if(opt.id!=='referee-turn')return fallback.judge(conv,opt);
+    if(phase===0){
+      const initial=conv.messages[0].text;
+      assert(initial.includes(matter),initial);
+      assert(!initial.includes(view.text),'only inspectMatter may quote the public notice');
+      assert(!initial.includes('未公开案底哨兵'));
+      faces=[...initial.matchAll(/^- (p\/\S+?\/facet\/\S+)「/gm)].map(m=>m[1]);
+      assert.equal(faces.length,5);
+      return ask('inspectMatter',{matter},++phase);
+    }
+    const last=conv.messages.at(-1).results[0];
+    if(phase===1){
+      assert(!last.isError,last.content);
+      assert(last.content.includes(view.text),last.content);
+      assert.match(last.content,/原定第 2 日／实到第 2 日/);
+      assert.match(last.content,/仍待核，未处置原案/);
+      assert(!last.content.includes('未公开案底哨兵'));
+      return ask('closeMatter',{matter,account:'办结原案'},++phase);
+    }
+    if(phase===2){
+      assert(last.isError,last.content);
+      return ask('deferMatter',{matter,reason:'尚需原吏治机关复核'},++phase);
+    }
+    assert(!last.isError,last.content);
+    if(faces.length)return ask('closeMatter',{matter:faces.shift(),account:'本期无事，因未有实账可核'},++phase);
+    done=true;
+    return {ok:true,text:'收工。',assistant:{role:'assistant',text:'收工。'},stop:'end_turn'};
+  });
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+  assert(done&&w.online()===0);
+  const saved=(await w.db.api.load('slot_0')).gameState.GM;
+  assert.equal(saved.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
+  assert(saved.timeline.pendingReview.some(x=>x.id===id));
+}
+async function rejected(change,days){
+  const f=await opened(days),{w,c,matter,view}=f;
+  change?.(f);
+  const fallback=scripted(c,{});
+  let checked=false;
+  w.hook((conv,opt)=>{
+    if(!checked&&opt.id==='referee-turn'){
+      checked=true;
+      assert(!conv.messages[0].text.includes(matter));
+      assert(!JSON.stringify(conv).includes(view.text));
+    }
+    return fallback.judge(conv,opt);
+  });
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));assert(checked);assert.equal(w.online(),0);
+}
+async function changedOnRead(){
+  const {w,g,matter,original}=await opened();
+  let calls=0;
+  w.hook((_conv,opt)=>{
+    assert.equal(opt.id,'referee-turn');calls++;
+    if(calls===1){
+      original.evidence='同号案底已改，正文未改';
+      return ask('inspectMatter',{matter},1);
+    }
+    assert.fail('original changed; do not send another wire request');
+  });
+  assert.equal((await run(w)).state,'rolled-back');
+  assert.equal(calls,1);assert.equal(w.online(),0);
+  assert.equal(g.corruption.activeCases[0].evidence,'未公开案底哨兵');
+}
+async function main(){
+  await positive();
+  await rejected(null,1);
+  for(const change of [
+    f=>{f.original.visibility='private';},
+    f=>{f.notice.audience='ruler';},
+    f=>{f.notice.text+='更改录事';},
+    f=>{f.history.hidden=true;},
+    f=>{f.g.timeline.history.push(copy(f.history));},
+    f=>{delete f.g.timeline.caseReviewOnce[f.id];},
+    f=>{f.due.resolvedDay=30;f.history.resolvedDay=30;},
+    f=>{f.original.status='resolved';},
+    f=>{f.g.corruption.activeCases.push(copy(f.original));}
+  ])await rejected(change);
+  await changedOnRead();
+  console.log('PASS real corruption notice to due review to native reference; no premature, private, ambiguous, stale or fictitious disposition');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

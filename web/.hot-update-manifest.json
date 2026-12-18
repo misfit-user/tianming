@@ -5976,8 +5976,8 @@
     },
     {
       "path": "tm-political-actions.js",
-      "sha256": "abda6362416aa080d09c0c2a0392c24bb3b5449ccd86e8d37dd3937933854395",
-      "size": 48605
+      "sha256": "48d1bd10d9ee43bfbd4831479a1c8f0a486aeea627b73fd1067ba56ac289f7b9",
+      "size": 50869
     },
     {
       "path": "tm-post-turn-jobs.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "273b169f8373101c05462119178347f6a95d0f2e28d7b88b9d12f07d2b23b8e0",
+      "sha256": "051a5294cfeae7a1efe8ab32b0cb3a80998e38ea3a8f927150b4f1719b35575b",
       "size": 180101
     },
     {

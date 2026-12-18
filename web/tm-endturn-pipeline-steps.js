@@ -186,13 +186,16 @@
         _assertSettlementOwner(ctx);
       }
     } catch(_dxE) { _rethrowCriticalFinalizeFailure('faction-derived-ledgers', _dxE, ctx); }
-    if (_isRefereeTurn(ctx)) return ctx; // The old NPC producers have not been adapted to this receipt input.
+    var refereeTrial = _isRefereeTurn(ctx);
+    if (refereeTrial && TM.Referee?.Rehearsal?.ownsView(GM,P)!==true) return ctx;
+    // The original memorial opener only registers local candidates. It does not draft or dispatch papers.
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcMemorial && TM.FactionNpcMemorial.generate) {
         await Promise.resolve(TM.FactionNpcMemorial.generate());
         _assertSettlementOwner(ctx);
       }
     } catch(_npcmE) { _rethrowCriticalFinalizeFailure('npc-memorial', _npcmE, ctx); }
+    if (refereeTrial) return ctx; // Other old producers and asynchronous dispatch remain off.
     try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcEdict && TM.FactionNpcEdict.generate) {
         await Promise.resolve(TM.FactionNpcEdict.generate());

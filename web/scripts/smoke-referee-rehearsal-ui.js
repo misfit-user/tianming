@@ -58,11 +58,11 @@ async function transportAndSettings(){
 (async()=>{
   await transportAndSettings();
   const open=await load();
-  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,onPhase,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
+  let visible=false,requests=0,advances=0,cancels=0,resolve,onDisk,onRestore,onPhase,onCasePhase,appointment='no-proven-authority',custodyReview=false,ready=true,draftKinds=[];
   const ticket={};
   const game={on,refereeTrial:{
     isWorld:()=>visible,request:()=>{requests++;return {ready,ticket,appointment,custodyReview,draftKinds};},
-    advance(t,{onCommitted,onRestored,onProgress}){assert.equal(t,ticket);onDisk=onCommitted;onRestore=onRestored;onPhase=onProgress;advances++;return new Promise(r=>{resolve=r;});},
+    advance(t,{onCommitted,onRestored,onProgress,onCaseProgress}){assert.equal(t,ticket);onDisk=onCommitted;onRestore=onRestored;onPhase=onProgress;onCasePhase=onCaseProgress;advances++;return new Promise(r=>{resolve=r;});},
     cancel(t){assert.equal(t,ticket);cancels++;return true;}
   }};
   assert.equal(open(game),false);assert.equal(requests,0);
@@ -130,6 +130,12 @@ async function transportAndSettings(){
   assert.equal(note.props.role,'status');
   assert.match(note.textContent,/等待原回合/);
   onPhase('judge');assert.match(note.textContent,/逐案核对/);
+  const publicCases=find(progress.opts.content,x=>x.tag==='p.referee-case-progress')[0];
+  assert.equal(publicCases.textContent,'');
+  onCasePhase({total:2,checked:1,deferred:1,failed:0,private:'密牍'});
+  assert.match(publicCases.textContent,/2 \/ 2.*办结 1，留案 1，未成 0.*尚未入档/);
+  onCasePhase({total:1,checked:2,deferred:0,failed:0});
+  assert.doesNotMatch(publicCases.textContent,/密牍|2 \/ 1/);
   onPhase('secret-synthetic-contents');assert.doesNotMatch(note.textContent,/synthetic/);
   onPhase('chronicle');assert.match(note.textContent,/史官正在/);
   onPhase('settling');assert.match(note.textContent,/等待原结算与双槽存档确认/);
@@ -138,6 +144,7 @@ async function transportAndSettings(){
   emit('view:changed');
   assert.equal(progress.why,'changed');
   onPhase('judge');assert.equal(note.textContent,'');
+  onCasePhase({total:6,checked:6,deferred:0,failed:0});assert.equal(publicCases.textContent,'');
   stop.props.onclick();assert.equal(cancels,1,'a closed progress sheet no longer has a stop control');
   resolve({ok:true,state:'committed',sameView:true});await done;
   assert.equal(progress,sheets.at(-1),'a new viewer does not receive the old success sheet');

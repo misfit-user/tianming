@@ -35,7 +35,9 @@ async function limitKnown(){
   w.game.turn++;
   w.hook(scripted(c,{source,tool:'transferPublic',own:true}).judge);
   let review;
-  assert.equal((await w.B.run(w.B.request().ticket,{onCommitted:(...args)=>{review=args[2];}})).state,'committed',w.errors.join('\n'));
+  const progress=[];
+  assert.equal((await w.B.run(w.B.request().ticket,{onCommitted:(...args)=>{review=args[2];},onCaseProgress:m=>progress.push(m)})).state,'committed',w.errors.join('\n'));
+  assert.deepEqual(progress,[],'the genuinely private paid transfer is not counted while waiting');
   assert.deepEqual(balances(c),[40,130,80]);
   assert.deepEqual(plain(review()),{settled:0,deferred:0},'private accounting is not counted even for the current ruler');
   assert.equal(w.online(),0);

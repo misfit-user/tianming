@@ -372,6 +372,12 @@
       }
       beforeWire();
       ref.offline?.progress?.(expected ? 'chronicle' : 'judge');
+      if(ref.offline&&!expected&&ref.offline.caseProgress){
+        beforeWire();
+        const status=R.Intake.playerDocketProgress(a.intake,modelScope);
+        if(status)ref.offline.caseProgress(status);
+        beforeWire(); // a presentation callback is not authority to send stale material
+      }
       const reply = ref.offline ? await ref.offline.model(conv,opts) :
         await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire});
       if(reply?.error?.code!=='stale-world')beforeWire();

@@ -192,7 +192,7 @@
     const rows=g.shijiHistory.filter(row=>row?.turn===turn);
     return rows.length===1&&rows[0].generatedBy===rule.tag&&rows[0].refereeHistory===rule.copyTag?rows[0]:null;
   }
-  async function run(ticket,{onCommitted,onRestored,onProgress}={}){
+  async function run(ticket,{onCommitted,onRestored,onProgress,onCaseProgress}={}){
     const check=turnLeases.get(ticket);turnLeases.delete(ticket);
     const s=check?.session;
     if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
@@ -202,7 +202,7 @@
     // Use the requested turn only before entering inference. The canonical
     // commit advances that turn, so the in-transaction view lease stays separate.
     const currentStart=()=>busy===job&&!controller.signal.aborted&&same(s)&&s.g.turn===turn;
-    let stopNotice=false,restoredView=false,progressStage=-1;
+    let stopNotice=false,restoredView=false,progressStage=-1,lastCaseProgress='';
     try{
       if(await w.TM_SaveDB.isolationShelf(storageIdentity())!==true||!currentStart())
         return {ok:false,state:'blocked',sameView:same(s),reason:'此存档架不再属于本预演。'};
@@ -221,6 +221,16 @@
           progressStage=n;
           // Presentation is never part of the commit or cancellation decision.
           try{onProgress?.(stage);}catch(_){/* no visible progress if the UI port fails */}
+        },
+        caseProgress:status=>{
+          if(progressStage!==0||!currentStart()||typeof onCaseProgress!=='function'||!status)return;
+          const {total,checked,deferred,failed}=status;
+          if(![total,checked,deferred,failed].every(x=>Number.isSafeInteger(x)&&x>=0)||
+             !total||checked+deferred+failed>total)return;
+          const stamp=[total,checked,deferred,failed].join('/');
+          if(stamp===lastCaseProgress)return;
+          lastCaseProgress=stamp;
+          try{onCaseProgress(Object.freeze({total,checked,deferred,failed}));}catch(_){/* presentation is optional */}
         },
         committed:()=>{
           if(stopNotice||!same(s)||s.g.turn!==turn+1)return;

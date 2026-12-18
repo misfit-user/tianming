@@ -261,6 +261,18 @@
     signals(g,row=>rows.push(row));
     return publicCarry(g,groups(rows),publicIssueProofs(g)).size;
   }
+  function playerDocketProgress(intake,ctx){
+    const s=scope(intake,ctx);
+    if(!s?.offline)return null;
+    // Facets are a checklist, not cases. An original pending judgment or
+    // mixed/colliding matter is never part of this player-facing total.
+    const publicCases=s.docket.items().filter(item=>
+      ['order','signal','review'].includes(item.kind)&&!s.selected.has(item.id)&&!s.collisions.has(item.id)&&
+      s.evidence.get(item.id)?.length);
+    if(!publicCases.length)return null;
+    const count=state=>publicCases.filter(item=>item.status===state).length;
+    return Object.freeze({total:publicCases.length,checked:count('closed'),deferred:count('deferred'),failed:count('failed')});
+  }
   function carryAfter(intake,ctx){
     const s=scope(intake,ctx);
     if(!s?.offline)return null;
@@ -626,5 +638,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,visibleCarryCount,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

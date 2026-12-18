@@ -40,6 +40,7 @@
     var cur = GM.turn || 1;
     GM._tianji.forEach(function (t) {
       if (t.status !== 'pending') return;
+      if (trig[t.id]?.refereeCouncil) return; // 原议呈达不等于重演，选定亦只认本人的原回执。
       if (trig[t.id]) {
         t.status = 'happened';
         if (GM._gaiming.happened.indexOf(t.id) < 0) GM._gaiming.happened.push(t.id);
@@ -59,9 +60,11 @@
     var av = (GM._gaiming && GM._gaiming.averted) || [];
     var hp = (GM._gaiming && GM._gaiming.happened) || [];
     function nm(id) { var t = GM._tianji.find(function (x) { return x.id === id; }); return t ? t.name : id; }
-    var lines = pend.slice(0, 10).map(function (t) { return '· 约第 ' + t.turn + ' 回合 — ' + t.name; });
+    var offered=pend.filter(function(t){return GM.triggeredHistoryEvents?.[t.id]?.refereeCouncil;});
+    var lines = pend.filter(function(t){return offered.indexOf(t)<0;}).slice(0, 10).map(function (t) { return '· 约第 ' + t.turn + ' 回合 — ' + t.name; });
     var desc = '你身负后世记忆，正史走向了然于胸——然史册可改，命数在人。\n\n【正史将至】\n'
       + (lines.length ? lines.join('\n') : '(暂无可预见之未来史事)')
+      + (offered.length ? '\n\n【原议临案】请到本卷「政」查原议及其选择回执。' : '')
       + (av.length ? '\n\n【已改命 · ' + av.length + '】正史未得重演：' + av.map(nm).join('、') : '')
       + (hp.length ? '\n\n【已重演 · ' + hp.length + '】终未能改：' + hp.map(nm).join('、') : '');
     var issue = {

@@ -21,7 +21,8 @@ function load(c,file,bindings){
   const code=fs.readFileSync(path.join(root,file),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
   const names=Object.keys(bindings);
   return vm.runInContext('(function('+names.join(',')+'){'+code+'\nreturn '+({'ui/adapter/edict.js':'{CATS,STYLES,archive,polish,applyPolished,draft,setDraft,hasAny,installBridge,promulgated,privateActs,suggestions,header}',
-    'ui/screens/edict.js':'createEdict','ui/screens/saves.js':'openSaves','ui/screens/title.js':'createTitle','ui/screens/referee-rehearsal.js':'openRehearsalTurn'})[file]+';})',c,{filename:file})(...Object.values(bindings));
+    'ui/screens/edict.js':'createEdict','ui/screens/saves.js':'openSaves','ui/screens/title.js':'createTitle','ui/screens/issues.js':'createIssues',
+    'ui/screens/referee-rehearsal.js':'openRehearsalTurn'})[file]+';})',c,{filename:file})(...Object.values(bindings));
 }
 async function until(test){
   for(let i=0;i<150;i++){const v=test();if(v)return v;await new Promise(r=>setImmediate(r));}
@@ -135,4 +136,5 @@ async function run(){
   for(const [i,key] of keys.entries())assert.deepEqual(await db.api.load(key),stored[i]);
   console.log('PASS actual decree publication and title archive UI, exact same receipt after two twin saves, no replay.');
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={h,pick,text,load};

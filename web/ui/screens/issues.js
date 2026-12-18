@@ -62,6 +62,33 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     );
   }
 
+  function councilSection(council, body, epoch) {
+    if (!council) return null;
+    const shelf = custodyShelf;
+    const button = h('button.iss-card.' + (council.receipt ? 'done' : 'open'), { type:'button', onclick:() => {
+      if (!currentDocket(shelf, body, epoch)) return;
+      const current = game.refereeTrial.historyCouncil();
+      if (!current) return;
+      const j = juan({title:current.title,note:'史事原议 · 第'+num(current.raised)+'回合呈达',width:'50rem',
+        content:h('div.iss-detail',h('p.iss-desc',current.description),
+          current.receipt ? h('section.iss-sec',h('h5','原选择回执'),h('b',current.receipt.choice),
+            h('p',current.receipt.details),h('small','第'+num(current.receipt.turn)+'回合本人选定')) : null,
+          !current.receipt ? h('section.iss-sec',h('h5',current.token?'请选择原议':'原呈选项 · 此卷仅供查阅'),
+            h('div.iss-choices',current.options.map(option=>current.token
+              ?h('button.iss-choice',{type:'button',onclick:()=>{
+                if (j.closing||!currentDocket(shelf, body, epoch)) return;
+                const result=game.refereeTrial.chooseCouncil(current.token,option.index);
+                if (!result?.ok) { bus.emit('kernel:toast',{text:result?.code||'未办此议'});return; }
+                j.close('ok');renderList();
+              }},h('b',option.text),h('small',option.desc))
+              :h('p',h('b',option.text),h('span',option.desc))))) : null)});
+      const off=['view:changed','game:entered','game:left'].map(ev=>game.on(ev,()=>j.close('changed')));
+      j.closed.then(()=>off.forEach(unsub=>unsub()));
+    }},h('i.stamp',council.receipt?'已决':'待决'),h('b',council.title),
+    h('small','本局原议 · 不交普通推演代选'));
+    return h('section.iss-group',h('h4','史事原议'),button);
+  }
+
   function card(it) {
     const stamp = it.group === 'open' ? '待决' : it.group === 'info' ? '省览' : '已决';
     const desc = it.description.length > 70 ? it.description.slice(0, 70) + '……' : it.description;
@@ -80,12 +107,13 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     const all = game.select.issueList();
     const by = Object.fromEntries(GROUPS.map(([g]) => [g, all.filter((i) => i.group === g)]));
     const held = custodySection(game.custody?.list() || [], body, epoch);
+    const council = councilSection(game.refereeTrial?.historyCouncil?.(), body, epoch);
     if (!currentDocket(shelf, body, epoch)) return;
-    if (!all.length && !held) {
+    if (!all.length && !held && !council) {
       replaceChildren(body, h('div.iss-empty', profile().issues.empty));
       return;
     }
-    replaceChildren(body, held,
+    replaceChildren(body, held, council,
       h('div.iss-count', GROUPS.filter(([g]) => by[g].length).map(([g, label]) => `${label}${num(by[g].length)}`).join(' · ')),
       GROUPS.filter(([g]) => by[g].length).map(([g, label]) => h('section.iss-group',
         h('h4', label),

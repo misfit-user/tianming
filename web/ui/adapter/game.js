@@ -693,6 +693,11 @@ const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
+  historyCouncil() { return perspective().previewing ? null : w.readRefereeSongCouncil?.() || null; },
+  chooseCouncil(token, index) {
+    if (perspective().previewing) return { ok:false, code:'借观时不可决议' };
+    return w.chooseRefereeSongCouncil?.(token,index) || { ok:false, code:'无原议' };
+  },
   request() { return perspective().previewing ? {visible:this.isWorld(),ready:false,reason:'借观时不能启动裁判。'} : rehearse()?.request() || {visible:false}; },
   async advance(ticket, { onCommitted, onRestored, onProgress } = {}) {
     if (perspective().previewing) return {ok:false,state:'blocked'};

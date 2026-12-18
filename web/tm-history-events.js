@@ -105,6 +105,19 @@ function checkHistoryEvents() {
         month: currentMonth
       };
 
+      // 隔离预演只呈递这份已知原议，不在结算中弹旧窗或提前决议。
+      if (typeof _tmSongCouncilId !== 'undefined' && event.id === _tmSongCouncilId && GM.sid === _tmSongCouncilScenario &&
+          window.TM?.Referee?.Rehearsal?.ownsView(GM, P)) {
+        var origin = _tmSongCouncilSource(GM), seat = TM.Referee.Pending?.playerSeat(GM);
+        if (origin?.event === event && seat?.ruler && seat.a.id === _tmSongCouncilActor &&
+            GM.turn === event.triggerTurn && GM._campaignId && GM._timelineId) {
+          GM.triggeredHistoryEvents[event.id].refereeCouncil = {
+            campaign:GM._campaignId, timeline:GM._timelineId, actor:seat.a.id, side:seat.f.id, proof:origin.proof
+          };
+        } else delete GM.triggeredHistoryEvents[event.id];
+        return;
+      }
+
       // (2) 结构化"史实注定死亡"：当场置死 + 全级联(复用 applyOneDeath)·不再等下游叙事扫描兜底
       _applyRigidHistoryDeath(event);
       if (typeof TM!=='undefined'&&TM.NativeWorld&&TM.NativeWorld.enabled(GM)) {
@@ -326,6 +339,89 @@ function _pushHistoryEventToIssues(event) {
 }
 if (typeof window !== 'undefined') { window._pushHistoryEventToIssues = _pushHistoryEventToIssues; }
 
+// 绍宋是这批只接的一份史事原议。只办正式剧本自带的变量变化，不执行迁都或脚本。
+const _tmSongCouncilId='rh_che_jia_nanxing', _tmSongCouncilScenario='sc-jianyan1-1127-shaosong', _tmSongCouncilActor='char_jianyan1_01';
+const _tmSongCouncilVars={'主战派士气':'var_party_morale_zhanghan','金军威胁等级':'var_jin_threat_level','民心':'var_morale'};
+const _tmSongCouncilBranches=[
+  ['从汪黄·南幸扬州',{'主战派士气':-8,'金军威胁等级':-3,'民心':-5}],
+  ['纳宗泽议·还都汴梁',{'主战派士气':15,'金军威胁等级':8,'民心':8}],
+  ['折中·幸襄邓荆湖',{'主战派士气':5,'金军威胁等级':2}]
+];
+const _tmSongCouncilTickets=new WeakMap();
+function _tmSongCouncilSource(g){
+  if(!g||g.sid!==_tmSongCouncilScenario||!Array.isArray(g.rigidHistoryEvents)||window.TM?.NativeWorld?.enabled(g))return null;
+  var rows=g.rigidHistoryEvents.filter(e=>e?.id===_tmSongCouncilId),e=rows[0];
+  if(rows.length!==1||e.sid&&e.sid!==g.sid||e.triggerTurn!==3||e.name!=='车驾南幸·去就之议'||
+     e.historical!==true||e.runtimePolicy||e.deathTarget||e.deathTargetId||e.private||e.hidden||
+     e.visibility&&e.visibility!=='public'||typeof e.narrative!=='string'||!e.narrative.trim()||
+     !Array.isArray(e.branches)||e.branches.length!==3)return null;
+  if(!_tmSongCouncilBranches.every(([name,delta],i)=>{
+    var b=e.branches[i];
+    return b?.name===name&&typeof b.description==='string'&&!b.effect&&!b.runtimeActions&&b.impact&&
+      Object.keys(b.impact).length===Object.keys(delta).length&&Object.keys(delta).every(k=>b.impact[k]===delta[k]);
+  }))return null;
+  return {event:e,proof:JSON.stringify([e.name,e.narrative,e.branches.map(b=>[b.name,b.description,b.impact])])};
+}
+function _tmSongCouncilLive(){
+  var tm=window.TM,g=GM,p=P;
+  if(!tm?.RefereeRehearsalStorage?.local()||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending)return null;
+  var s=_tmSongCouncilSource(g),m=g.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil;
+  var seat=tm.Referee?.Pending?.playerSeat(g),active=tm.Referee?.Rehearsal?.ownsView(g,p)===true;
+  if(!s||m?.turn!==3||m.resolved||g.turn<m.turn||!w||w.proof!==s.proof||w.campaign!==g._campaignId||
+     !seat?.ruler||seat.a.id!==_tmSongCouncilActor||w.actor!==seat.a.id||w.side!==seat.f.id||
+     (w.timeline!==g._timelineId&&(active||w.timeline!==g._parentTimelineId)))return null;
+  var entries=(Array.isArray(g.biannianItems)?g.biannianItems:[]).filter(x=>x?.ref===_tmSongCouncilId);
+  if(w.decision){
+    var r=w.decision,b=s.event.branches[r.index];
+    if(!Number.isInteger(r.index)||!b||b.name!==r.choice||!Number.isSafeInteger(r.turn)||r.turn<m.turn||r.turn>g.turn||
+       !Array.isArray(r.effects)||r.effects.length!==Object.keys(b.impact).length||
+       !Object.keys(b.impact).every((k,i)=>r.effects[i]?.key===k&&Number.isFinite(r.effects[i].before)&&
+          r.effects[i].after===_tmSongCouncilValue(r.effects[i].before,b.impact[k]))||
+       entries.length!==1||entries[0].turn!==r.turn||entries[0].content!==_tmSongCouncilText(r.effects))return null;
+  }else if(entries.length)return null;
+  return {s,m,w,g,p,active};
+}
+function _tmSongCouncilValue(before,delta){return Math.max(0,Math.min(100,before+delta));}
+function _tmSongCouncilText(effects){return effects.map(r=>r.key+'：'+r.before+' → '+r.after).join('；');}
+function readRefereeSongCouncil(){
+  var live=_tmSongCouncilLive();if(!live)return null;
+  var {s,m,w,g,p,active}=live,r=w.decision,token=null;
+  if(active&&!r){
+    token=Object.freeze({});
+    _tmSongCouncilTickets.set(token,{g,p,w,turn:g.turn,gen:window._tmLoadGen||0});
+  }
+  return {title:s.event.name,description:s.event.narrative,raised:m.turn,token,
+    options:s.event.branches.map((b,index)=>({index,text:b.name,desc:b.description})),
+    receipt:r?{turn:r.turn,choice:r.choice,details:_tmSongCouncilText(r.effects)}:null};
+}
+function chooseRefereeSongCouncil(token,index){
+  var live=_tmSongCouncilLive(),q=_tmSongCouncilTickets.get(token),guards=window.TM?.AIChange?.WriteGuards;
+  if(!live?.active||!q||q.g!==GM||q.p!==P||q.w!==live.w||q.turn!==GM.turn||
+     q.gen!==(window._tmLoadGen||0)||live.w.decision||!Number.isInteger(index)||typeof guards?.runAtomicMutation!=='function')
+    return {ok:false,code:'本期原议已变，请从案上重开'};
+  var e=live.s.event,b=e.branches[index],writes=[],effects=[];
+  if(!b||!Array.isArray(GM.biannianItems))return {ok:false,code:'原议选项不明'};
+  for(var k of Object.keys(b.impact)){
+    var v=GM.vars?.[k];
+    if(v?.id!==_tmSongCouncilVars[k]||!Object.getOwnPropertyDescriptor(v,'value')?.writable||
+       !Number.isFinite(v.value)||typeof GM[k]==='number'||writes.some(([book])=>book===v))
+      return {ok:false,code:'原议未能核清全部实账'};
+    var before=v.value,after=_tmSongCouncilValue(before,b.impact[k]);
+    writes.push([v,after]);effects.push({key:k,before,after});
+  }
+  var entry={turn:GM.turn,year:getCurrentYear(),month:getCurrentMonth(),title:e.name+'：'+b.name,
+    content:_tmSongCouncilText(effects),type:'history_event',ref:e.id};
+  var result=guards.runAtomicMutation(()=>{
+    writes.forEach(([book,value])=>{book.value=value;});
+    live.w.decision={index,choice:b.name,turn:entry.turn,effects};
+    GM.biannianItems.push(entry); // arch-ok: 复用史事编年，留下原号及唯一一笔本人选择。
+    return _tmSongCouncilLive()?.w.decision?.index===index?{ok:true}:{ok:false,reason:'原选择回执未能核对'};
+  });
+  if(!result.ok)return {ok:false,code:'原议未办，实账未改'};
+  _tmSongCouncilTickets.delete(token);
+  return {ok:true};
+}
+
 /**
  * 显示历史事件选择模态框
  */
@@ -392,6 +488,7 @@ function applyEventBranch(eventId, branchIdx) {
 
   var record = GM.triggeredHistoryEvents && GM.triggeredHistoryEvents[eventId];
   if (record && record.resolved === 'pre-start') return { ok: false, code: 'history-before-start' };
+  if (record?.refereeCouncil && typeof _tmSongCouncilId !== 'undefined' && eventId === _tmSongCouncilId) return {ok:false,code:'referee-council-original-entry-required'};
   var branch = event.branches[branchIdx];
   var nativeEvent=typeof TM!=='undefined'&&TM.NativeWorld&&TM.NativeWorld.enabled(GM),eventRecord=nativeEvent&&GM.triggeredHistoryEvents&&GM.triggeredHistoryEvents[eventId],claim=null;
   if(nativeEvent){

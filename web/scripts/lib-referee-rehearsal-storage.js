@@ -33,13 +33,14 @@ function originalFeedback(c,bus){
  const install=vm.runInContext('(function(bus){'+source+'\ninstallFeedback();})',c,{filename:'ui/adapter/kernel.js'});
  install(bus);
 }
-async function enter({worldBooks=pages(),shelf=id,sovereign=true}={}){
+async function enter({worldBooks=pages(),shelf=id,sovereign=true,scenarioId=sid,actorId='own-actor',actorName}={}){
+ const sid=scenarioId;
  const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
  await db.api.open();
  Object.assign(g,{sid,_campaignId:'old-menu-shell',_timelineId:'old-menu-timeline',running:false,busy:false,
    turn:1,shijiHistory:[],balance:100});
  Object.assign(c.P,{ai:{key:'',secondary:{key:''}},time:{daysPerTurn:30},meta:{v:'fixture'},scenarios:[]});
- const ch={id:'own-actor',name:sovereign?'元首':'仕宦者',factionId:'fa',faction:'甲国',role:sovereign?'headOfState':'official',isPlayer:true,alive:true};
+ const ch={id:actorId,name:actorName||(sovereign?'元首':'仕宦者'),factionId:'fa',faction:'甲国',role:sovereign?'headOfState':'official',isPlayer:true,alive:true};
  const ruler=sovereign?ch:g.chars.find(x=>x.id==='a');
  assert(ruler);
  g.chars.push(ch);g.facs.forEach(o=>o.isPlayer=o.id==='fa');c.fa.leaderId=ruler.id;c.fa.leader=ruler.name;

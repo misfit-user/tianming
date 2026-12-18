@@ -130,4 +130,5 @@ async function main(){
   await lateReceipt();
   console.log('PASS original native annal opens a live verified public receipt only on demand; hides stale, restricted, conflicting and portable evidence');
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={screen,find};
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

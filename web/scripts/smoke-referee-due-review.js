@@ -4,6 +4,9 @@ const assert=require('node:assert/strict');
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
 const {makeBaseGM}=require('./smoke-corruption-harness');
+const {screen,find}=require('./smoke-referee-annal-evidence');
+const {restoreFixture}=require('./smoke-referee-portable-memos');
+const {tick}=require('./lib-storage-read-deadlines');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const ask=(name,input,n)=>({ok:true,text:'',assistant:{role:'assistant',text:'',
   toolCalls:[{name,input,id:'due-review-'+n}]},stop:'tool_use'});
@@ -15,7 +18,7 @@ async function opened(days=2,generic=false){
   const sim=c.TM.SimTime;
   c.Math.random=()=>0.013;
   c.getTSText=turn=>'第'+turn+'回';
-  g.evtLog=[];
+  g.evtLog=[];g.culturalWorks=[];
   const base=makeBaseGM();
   for(const k of ['corruption','minxin','huangwei','huangquan','partyStrife','currency','hukou','policies','guoku','armies','mapData'])
     if(!g[k])g[k]=base[k];
@@ -158,8 +161,27 @@ function acknowledgeFixture(f){
 }
 async function acknowledged(){
   const f=await opened(2,true),{w,c,id,matter,original}=f, a=acknowledgeFixture(f), counts=[];
-  const ticket=w.B.request().ticket;
-  assert.equal((await w.B.run(ticket,{onCaseProgress:x=>counts.push(x)})).state,'committed',w.errors.join('\n'));
+  const ticket=w.B.request().ticket, ui=await screen(c), backing=[...w.worldBooks.backings.values()][0];
+  backing.options.holdWrites=true;
+  const view=()=>w.B.readPublicReviewAnnals(0,1);
+  const playing=w.B.run(ticket,{onCaseProgress:x=>counts.push(x),onProgress:stage=>{
+    if(stage==='settling')assert.equal(view(),null,'staging an acknowledgment does not publish it');
+  }});
+  const nextWrite=async()=>{
+    const pending=()=>backing.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+    const until=Date.now()+4000;
+    while(!pending()&&Date.now()<until)await tick();
+    assert(pending());return pending();
+  };
+  (await nextWrite()).complete();
+  const pair=await nextWrite();
+  assert.equal(view(),null,'neither reviewing nor writing a paired save makes a receipt visible');
+  backing.options.holdWrites=false;
+  pair.complete();
+  assert.equal((await playing).state,'committed',w.errors.join('\n'));
+  const facts=[{title:'限期复核·'+f.view.title,day:2,resolvedDay:2}];
+  assert.deepEqual(copy(view()),facts);
+  assert.equal(w.B.readPublicAnnals(0,1),null,'the reminder does not count as a settled statute');
   assert(a.fulfilled());assert(counts.length>0&&counts.every(x=>!x.checked),'read acknowledgment is not a completed case');
   for(const slot of ['slot_0','autosave']){
     const saved=(await w.db.api.load(slot)).gameState.GM;
@@ -170,6 +192,30 @@ async function acknowledged(){
     assert.deepEqual(copy(recap.refereeReviewRead),{schema:1,turn:1,matter,receipt:a.receipt()});
     assert.equal(recap.receipt,null);
   }
+  const originalAnnal=JSON.stringify(c.GM.shijiHistory);
+  const annalWindow=ui.open(0), box=find(annalWindow.opts.content,'div.an-review-proof');
+  assert(!JSON.stringify(box).includes(f.view.title));
+  box.children[0].props.onclick();
+  assert.match(JSON.stringify(box),/原定第 2 日，实到第 2 日.*未处置原案/);
+  assert(!JSON.stringify(box).includes('未公开案底哨兵'));
+  ui.view(true);assert.equal(view(),null);assert.deepEqual(box.children,[]);
+  ui.view(false);assert.deepEqual(box.children,[]);annalWindow.close();
+  for(const mutate of [
+    (g,h)=>{h.refereeReviewRead.receipt='r999';},
+    (g,h)=>{h.refereeReviewRead.hidden=true;},
+    (g,h)=>{h.visibility='private';},
+    (g,h)=>{h.resolvedDay++;},
+    (g,h)=>{g.timeline.history.push(copy(h));},
+    (g,h)=>{g.timeline.pendingReview.push({...h,status:'overdue'});},
+    g=>{const memo=g._aiMemory.find(x=>x._refereeCloseout);memo._refereeCloseout.reviewReads.push(copy(memo._refereeCloseout.reviewReads[0]));},
+    g=>{g._aiMemory.find(x=>x._refereeCloseout).private=true;},
+    g=>{g.corruption.activeCases[0].hidden=true;},
+    g=>{g.evtLog.find(x=>x.type==='告状').audience='ruler';}
+  ]){
+    const copyGM=copy(w.game);c.GM=copyGM;mutate(copyGM,copyGM.timeline.history.find(x=>x.id===id));
+    assert.equal(view(),null);
+  }
+  c.GM=w.game;assert.equal(JSON.stringify(c.GM.shijiHistory),originalAnnal,'on-demand preview leaves the public text unchanged');
   const next=scripted(c,{});let read=false;
   w.hook((conv,opt)=>{
     if(!read&&opt.id==='referee-turn'){
@@ -185,6 +231,22 @@ async function acknowledged(){
     return next.judge(conv,opt);
   });
   assert.equal((await run(w)).state,'committed',w.errors.join('\n'));assert(read);
+  restoreFixture(c);c.closeSaveManager=()=>{};
+  const before=c.GM.turn;
+  assert.equal(await c.SaveManager.loadFromSlot(0),true,[...w.notices,...w.errors].join('\n'));
+  assert.equal(c.GM.turn,before);
+  assert.equal(w.B.ownsView(c.GM,c.P),false);
+  assert.deepEqual(copy(view()),facts,'reopen the original paired slot, not a transient receipt');
+  let exported;
+  c.TM.fileExport={async saveJsonParts(parts){exported=parts.join('');return {mode:'fixture-only'};}};
+  await c.SaveManager.exportSave(0);
+  const moved=JSON.parse(exported);
+  assert(!(moved.gameState.GM._savedAiMemory||[]).some(x=>x._refereeCloseout),'no portable proof grant');
+  assert(moved.gameState.GM.timeline.history.some(x=>x.id===id),'do not remove the original timeline from export');
+  c.FileReader=class{readAsText(){this.onload({target:{result:exported}});}};
+  assert.equal(await c.SaveManager.importSave({},3),true);
+  assert.equal(await c.SaveManager.loadFromSlot(3),true);
+  assert.equal(view(),null,'a portable copy cannot pontificate about the original receipt');
   assert.equal(w.online(),0);
 }
 async function ackFailure(){
@@ -203,7 +265,7 @@ async function ackFailure(){
   assert(g.timeline.pendingReview.some(x=>x.id===id));
   assert.equal(g.timeline.history.find(x=>x.id===id).refereeReviewRead,undefined);
   assert.equal(g.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
-  assert.equal(await w.db.api.load('slot_0'),null);assert.equal(w.online(),0);
+  assert.equal(await w.db.api.load('slot_0'),null);assert.equal(w.B.readPublicReviewAnnals(0,1),null);assert.equal(w.online(),0);
 }
 async function main(){
   await positive();

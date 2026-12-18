@@ -450,26 +450,35 @@
       entry.title === '限期复核·' + curCase.title && entry.summary === curCase.text && entry.source.volume === 'corruption.activeCases';
   }
 
-  // 复核只读正式录事。到日标记、历史、回案和仍公开的待决原案缺一不可；
-  // 不把排期正文或案底单独当成公开事实。signature 只供当期复核来源变化。
-  function dueCaseReviewView(G, review, history) {
-    G = _gm(G);
-    if (!G || !_reviewStoreIntact(G.timeline) || !review || !history || !_reservedReviewId(history.id) || history.id !== review.id ||
-        review.kind !== 'deadline' || review.status !== 'overdue' || history.status !== 'executed' ||
-        ['day','resolvedDay','title','summary'].some(function(k) { return review[k] !== history[k]; }) ||
-        JSON.stringify(review.source) !== JSON.stringify(history.source) ||
-        history.visibility !== 'public' || _privateCaseRecord(review) || _privateCaseRecord(history) ||
+  // Only the authoritative public history and live official notice may
+  // substantiate the deadline. Callers still have to prove either a current
+  // reminder or a committed receipt; this projection grants neither.
+  function _publicCaseDeadline(G, history) {
+    if (!G || !_reviewStoreIntact(G.timeline) || !history || !_reservedReviewId(history.id) ||
+        history.kind !== 'deadline' || history.status !== 'executed' ||
+        history.visibility !== 'public' || _privateCaseRecord(history) ||
         !Number.isSafeInteger(history.day) || !Number.isSafeInteger(history.resolvedDay) ||
         !Number.isFinite(history.createdDay) || history.day <= Math.floor(history.createdDay) ||
         history.resolvedDay < history.day || history.resolvedDay > _nowDay(G) ||
-        history.payload !== null || history.receipt !== null || Object.hasOwn(history,'refereeReviewRead') || history.autoPause !== true ||
-        review.autoPause !== true || review.reason !== '限期已至，待复核；未作原案处置' ||
+        history.payload !== null || history.receipt !== null || history.autoPause !== true ||
         !Array.isArray(history.basis) || history.basis.length !== 0 ||
         history.source?.volume !== 'corruption.activeCases' || history.source.createdDay !== history.createdDay ||
         !history.source.matterId || G.timeline?.caseReviewOnce?.[history.id] !== true ||
         G.timeline?.entries?.some(function(e) { return e && e.id === history.id; })) return null;
     var view = caseReviewView(G, history.id.slice(CASE_REVIEW_PREFIX.length));
     return view && history.title === '限期复核·' + view.title && history.summary === view.text ? view : null;
+  }
+
+  // Before the signature, the actual due reminder must also be on file.
+  function dueCaseReviewView(G, review, history) {
+    G = _gm(G);
+    if (!review || !history || history.id !== review.id || review.kind !== 'deadline' ||
+        review.status !== 'overdue' || _privateCaseRecord(review) ||
+        ['day','resolvedDay','title','summary'].some(function(k) { return review[k] !== history[k]; }) ||
+        JSON.stringify(review.source) !== JSON.stringify(history.source) ||
+        Object.hasOwn(history,'refereeReviewRead') || review.autoPause !== true ||
+        review.reason !== '限期已至，待复核；未作原案处置') return null;
+    return _publicCaseDeadline(G,history);
   }
 
   function _reviewStoreIntact(tl) {
@@ -501,7 +510,7 @@
       if (!current||current.signature!==r.signature||history.day!==r.day||history.resolvedDay!==r.resolvedDay) return null;
       var stamp={schema:1,turn:G.turn,matter:r.matter,receipt:r.receipt};
       ids.add(r.id);
-      writes.push({history:history,stamp:stamp,proof:{id:r.id,original:_reviewHistoryProof(history),stamp:stamp}});
+      writes.push({history:history,stamp:stamp,proof:{id:r.id,original:_reviewHistoryProof(history),stamp:stamp,day:history.day,resolvedDay:history.resolvedDay}});
     }
     for (var w of writes) w.history.refereeReviewRead=w.stamp; // arch-ok TM.Timeline notes this original reminder's read receipt
     consumePendingReview(G,{ids:Array.from(ids)});
@@ -520,6 +529,21 @@
         JSON.stringify(h.refereeReviewRead)===JSON.stringify(r.stamp)&&tl.caseReviewOnce?.[r.id]===true&&
         !tl.pendingReview?.some(function(e){return e&&e.id===r.id;})&&!tl.entries?.some(function(e){return e&&e.id===r.id;});
     }));
+  }
+
+  // Public receipt side-note: re-derive from the existing timeline and
+  // current public notice, never from a model's report or the original case file.
+  function readPublicCaseReview(G, turn, archived) {
+    var tl=G?.timeline, id=archived?.id;
+    if (!tl || !_reservedReviewId(id) || !Number.isSafeInteger(turn) || turn<1 || turn>=G.turn ||
+        typeof archived.receipt!=='string' || !/^r[1-9]\d{0,9}$/.test(archived.receipt) ||
+        tl.pendingReview?.some(function(e) { return e && e.id===id; })) return null;
+    var history=_oneReviewRow(tl.history,id), stamp=history?.refereeReviewRead;
+    if (!stamp || _privateCaseRecord(archived) || _privateCaseRecord(stamp) || stamp.schema!==1 || stamp.turn!==turn ||
+        stamp.matter!=='p/'+turn+'/review/'+encodeURIComponent('timeline:'+id) || stamp.receipt!==archived.receipt ||
+        history.day!==archived.day || history.resolvedDay!==archived.resolvedDay ||
+        !_publicCaseDeadline(G,history)) return null;
+    return {title:history.title,day:history.day,resolvedDay:history.resolvedDay};
   }
 
   function scheduleCaseReview(G, caseId, signature, afterDays, matterId) {
@@ -1109,6 +1133,7 @@
     dueCaseReviewView: dueCaseReviewView,
     acknowledgeCaseReviews: acknowledgeCaseReviews,
     caseReviewReadsRetained: caseReviewReadsRetained,
+    readPublicCaseReview: readPublicCaseReview,
     scheduleCaseReview: scheduleCaseReview,
     reschedule: reschedule,
     cancel: cancel,

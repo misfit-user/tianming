@@ -695,6 +695,7 @@ const refereeTrial = {
   hasLiveSession() { return !perspective().previewing && rehearse()?.ownsView?.(w.GM,w.P) === true; },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   readPublicAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn) || null; },
+  readPublicReviewAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicReviewAnnals?.(idx,turn) || null; },
   historyCouncil() { return perspective().previewing ? null : w.readRefereeSongCouncil?.() || null; },
   chooseCouncil(token, index) {
     if (perspective().previewing) return { ok:false, code:'借观时不可决议' };

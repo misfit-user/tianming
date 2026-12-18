@@ -137,6 +137,35 @@
       else if(obj(bank))for(const zone of ['L2','L3'])if(Array.isArray(bank[zone]))bank[zone]=bank[zone].filter(safe);
     }
   }
+  // A file is portable, not a grant to reuse the internal memo. Make a
+  // shallow projection of only the affected memory containers; never touch
+  // the original in-game business records or ordinary memory.
+  function portableWorld(g){
+    if(!obj(g))return g;
+    const strip=list=>Array.isArray(list)&&list.some(r=>obj(r)&&Object.hasOwn(r,'_refereeCloseout'))
+      ?list.filter(r=>!obj(r)||!Object.hasOwn(r,'_refereeCloseout')):list;
+    let out=g;
+    const replace=(key,value)=>{
+      if(value===g[key])return;
+      if(out===g)out={...g};
+      out[key]=value;
+    };
+    for(const key of ['_aiMemory','_savedAiMemory','_memoryLayers','_savedMemoryLayers','_memoryArchiveFull','_savedMemoryArchiveFull']){
+      const bank=g[key];
+      if(Array.isArray(bank))replace(key,strip(bank));
+      else if(obj(bank)&&key!=='_aiMemory'&&key!=='_savedAiMemory'){
+        let projected=bank;
+        for(const zone of ['L1','L2','L3']){
+          const subset=strip(bank[zone]);
+          if(subset===bank[zone])continue;
+          if(projected===bank)projected={...bank};
+          projected[zone]=subset;
+        }
+        replace(key,projected);
+      }
+    }
+    return out;
+  }
   function restrictedActions(g){
     const st=g?._npcActionState;
     const out=new Set(Object.keys(st?.refereeDispositions||{}).map(id=>id+':0'));
@@ -144,5 +173,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,restrictedActions};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,restrictedActions};
 })(typeof window!=='undefined'?window:globalThis);

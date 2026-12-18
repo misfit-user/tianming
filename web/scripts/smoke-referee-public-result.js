@@ -4,6 +4,7 @@ const {setup,installJudge}=require('./smoke-referee-exam-quota-turn');
 const {enter,committedLateRecord}=require('./lib-referee-rehearsal-storage');
 const {cash,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
+const {mutations}=require('./lib-referee-quota-public-fixture');
 const plain=x=>JSON.parse(JSON.stringify(x));
 async function publicResult(){
   const w=await setup();
@@ -25,6 +26,20 @@ async function publicResult(){
   assert.equal(review(),null);
   w.B.retire();assert.equal(review(),null);
 }
+async function changedVisibility(){
+  for(const [label,mutate] of mutations){
+    const w=await setup();
+    installJudge(w);
+    let review;
+    assert.equal((await w.B.run(w.B.request().ticket,{onCommitted:(...args)=>{review=args[2];}})).state,'committed',w.errors.join('\n'));
+    assert.deepEqual(plain(review()),{settled:1,deferred:0},label);
+    mutate(w.game);
+    const savedBooks=JSON.stringify([w.game.edicts,w.game.qijuHistory,w.game._edictTracker,w.game.letters]);
+    assert.equal(review(),null,label);
+    assert.equal(JSON.stringify([w.game.edicts,w.game.qijuHistory,w.game._edictTracker,w.game.letters]),savedBooks);
+    assert.equal(w.c.P.keju.quotaPerExam,370,'withholding a projection is not undoing a real decree');
+  }
+}
 async function limitKnown(){
   const w=await enter(),{c,R}=w,source='fixture:private-cash';
   const old=c.callAI;c.P.ai.key='offline-fixture-only';c.callAI=async()=>JSON.stringify({actions:[cash]});
@@ -43,7 +58,7 @@ async function limitKnown(){
   assert.equal(w.online(),0);
 }
 async function main(){
-  await publicResult();await limitKnown();await committedLateRecord();
+  await publicResult();await changedVisibility();await limitKnown();await committedLateRecord();
   console.log('PASS native public result: only uniquely attested public outcomes, exact current view and confirmed save, no carry from limited books, no progress report before storage is confirmed');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,9 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {issue,setup,installJudge,verify}=require('./smoke-referee-exam-quota-turn');
+const {mutations}=require('./lib-referee-quota-public-fixture');
 const run=w=>w.B.run(w.B.request().ticket);
 const plain=x=>JSON.parse(JSON.stringify(x));
-async function next(mutator,expected,switchProof=false){
+async function next(mutator,expected,switchProof=false,label='existing proof case'){
   const w=await setup(),source=w.id;
   installJudge(w);
   assert.equal((await run(w)).state,'committed',w.errors.join('\n'));verify(w,w.game,w.c.P.keju,2);
@@ -19,7 +20,7 @@ async function next(mutator,expected,switchProof=false){
   installJudge(w,{opening(prompt){
     openings++;
     const part=prompt.split('\n案单：')[0];
-    assert.equal(part.includes('本局已核公开记要（往事，不代替现案或现值）'),expected);
+    assert.equal(part.includes('本局已核公开记要（往事，不代替现案或现值）'),expected,label);
     assert.equal(part.includes('第1回合：每科取士名额 350 → 370，尚未开科。'),expected);
     assert.doesNotMatch(part,/乙州|密付|一千|未核假话|390|edict-/);
     assert(!part.includes(source));
@@ -38,6 +39,7 @@ async function main(){
   await next(g=>{g._aiMemory[0]._refereeCloseout.sources[0].matter+='+unrelated';},false);
   await next(g=>{g._aiMemory.push(plain(g._aiMemory[0]));},false);
   await next(g=>{g._edictTracker[0].outcomes[0].effects[0].status='cancelled';},false);
+  for(const [label,mutate] of mutations)await next(mutate,false,false,label);
   await next(null,true,true);
   console.log('PASS next turn opening: restored public memo re-derived from exact past receipts, private and forged rows excluded, source mutation aborts without replaying an old decree');
 }

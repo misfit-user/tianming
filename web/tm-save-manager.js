@@ -317,6 +317,9 @@ var SaveManager = {
         if (record.gameState && record.gameState.P && typeof record.gameState.P === 'object') _tmStripAiKeyInPlace(record.gameState.P);
         else _tmStripAiKeyInPlace(record.gameState);
       } catch(_){}
+      // 便携副本没有本地预演分区的可信来历，不复制该分区内部的记要。
+      var portable = window.TM?.Referee?.PublicHistory?.portableWorld, state = record.gameState;
+      if (portable) state = state.GM && state.P ? Object.assign({}, state, {GM:portable(state.GM)}) : portable(state);
       // 统一用未压缩(非 gzip·可移植) JSON 导出·紧凑写盘(存档非配置文件·再导入走 JSON.parse 双向兼容·缩进空白约占存档体积一半)
       var exportRec = {
         id: record.id,
@@ -328,7 +331,7 @@ var SaveManager = {
         eraName: record.eraName,
         date: record.date,
         dynastyPhase: record.dynastyPhase,
-        gameState: record.gameState,
+        gameState: state,
         _format: 'tianming-save-v1'
       };
       // 2026-10-14：手机「抄送副本」闪退——原来把整档 JSON.stringify 成一个巨串，再整串过 Capacitor 桥（JS 串→桥报文→Java String→JSONObject
@@ -401,6 +404,8 @@ var SaveManager = {
             resolve(false); return;
           }
 
+          var portable = window.TM?.Referee?.PublicHistory?.portableWorld;
+          if(portable)normalized.GM=portable(normalized.GM); // 包括已经抄出的旧副本
           var slotKey = 'slot_' + slotId;
           var _gmRef = normalized.GM || {};
           var meta = {

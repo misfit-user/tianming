@@ -226,34 +226,51 @@
     var p=quotaPerson(g);
     return p&&{actor:p.actor,side:p.side,ref:e.id,from:from,to:to};
   }
+  // Public here means this exact original central disposition, not merely
+  // an equal text. Unknown metadata can signal a restricted copy and is not
+  // silently ignored in the live or historical projection.
+  var quotaEdictFields=['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
+    'source','style','styleLabel','polishVersion','_chainEffects','_examPlacesOrigin'];
+  var quotaInkFields=['turn','time','category','content','_edictRef'];
+  var quotaBookFields=['id','content','category','turn','status','assignee','feedback','progressPercent',
+    'lastSubmittedTurn','_crossFactionChecked','_deliveryChecked','_deliveryStatus','_refereeDocketOrigin'];
+  var quotaOutcomeFields=['turn','edictId','category','status','reportedStatus','assignee','content','feedback','progressPercent',
+    'coverage','source','issuer','side','_refereeReceipt','effects'];
+  var quotaEffectFields=['ref','status','label','scope','before','after'];
+  function quotaOriginalPaper(e,q,id,when){
+    return only(e,quotaEdictFields)&&only(q,quotaInkFields)&&e.id===id&&q._edictRef===id&&
+      /^edict-\d+-\d+-[1-9]\d*$/.test(id)&&id.split('-')[1]===String(when)&&
+      e.turn===when&&e.status==='promulgated'&&e.source==='polish'&&line(e.time,80)&&turn(e.polishVersion)&&
+      id.split('-')[3]===String(e.polishVersion)&&['典雅','简洁','华丽','白话'].includes(e.styleLabel)&&
+      json(e._chainEffects)==='[]'&&json(e.buildingOrderRefs)==='[]'&&e.buildingBindingText===''&&
+      q.turn===when&&q.time===e.time&&q.category==='诏令'&&
+      q.content==='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text;
+  }
+  function quotaNoCourier(g,id){
+    return (g.letters==null||list(g.letters))&&!(g.letters||[]).some(l=>l&&l._edictId===id);
+  }
+  function quotaLocalBook(t,central){
+    return t._crossFactionChecked===true&&t._deliveryChecked===true&&t._deliveryStatus==='local'||
+      central&&['_crossFactionChecked','_deliveryChecked','_deliveryStatus'].every(k=>!Object.hasOwn(t,k));
+  }
   function quotaView(g,id,central,unregistered){
     if (!list(g.edicts)||!list(g.qijuHistory)||(!list(g._edictTracker)&&!(unregistered&&g._edictTracker==null))||!/^edict-\d+-\d+-[1-9]\d*$/.test(id))
       return fail('须备颁行原诏、起居注和送达册');
-    var rows=g.edicts.filter(function(x){return x.id===id;}),e=rows[0];
-    if (rows.length!==1||!only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
-        'source','style','styleLabel','polishVersion','_chainEffects','_examPlacesOrigin'])||
-        id.split('-')[1]!==String(g.turn)||e.source!=='polish'||!line(e.time,80)||!turn(e.polishVersion)||
-        id.split('-')[3]!==String(e.polishVersion)||!['典雅','简洁','华丽','白话'].includes(e.styleLabel)||
-        json(e._chainEffects)!=='[]'||json(e.buildingOrderRefs)!=='[]'||e.buildingBindingText!==''||
-        g.edicts.some(function(x){return x!==e&&x.turn===g.turn&&(x.status==='promulgated'||x.polishVersion===e.polishVersion);}))
-      return fail('须有本轮唯一、未附带其他执行事项的原诏');
+    var rows=g.edicts.filter(x=>x?.id===id),e=rows[0],q=g.qijuHistory.filter(x=>x?._edictRef===id);
+    if (rows.length!==1||q.length!==1||!quotaOriginalPaper(e,q[0],id,g.turn)||
+        g.edicts.some(x=>x&&x!==e&&x.turn===g.turn&&(x.status==='promulgated'||x.polishVersion===e.polishVersion)))
+      return fail('须有本轮唯一、未附带其他执行事项且同号起居注可核的原诏');
     var p=quotaOrigin(g,e);
     if (!p||json(e._examPlacesOrigin)!==json(p)) return fail('非原颁行者、名额已改、已报或考试未完');
-    var q=g.qijuHistory.filter(function(x){return x._edictRef===id;});
-    var t=(g._edictTracker||[]).filter(function(x){return x.id===id||x.turn===g.turn&&x.category==='诏书';});
-    if (q.length!==1||!only(q[0],['turn','time','category','content','_edictRef'])||q[0].turn!==g.turn||
-        q[0].time!==e.time||q[0].category!=='诏令'||
-        q[0].content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text) return fail('同号起居注与原诏不符');
-    if (central&&Array.isArray(g.letters)&&g.letters.some(function(l){return l&&l._edictId===id;}))
+    var t=(g._edictTracker||[]).filter(x=>x&&(x.id===id||x.turn===g.turn&&x.category==='诏书'));
+    if (central&&!quotaNoCourier(g,id))
       return fail('与此外发函相连，未当作中枢名额办理');
     if (unregistered&&!t.length) return {id:id,e:e,q:q[0],p:p};
-    if (t.length!==1||!only(t[0],['id','content','category','turn','status','assignee','feedback','progressPercent',
-          'lastSubmittedTurn','_crossFactionChecked','_deliveryChecked','_deliveryStatus','_refereeDocketOrigin'])||
+    if (t.length!==1||!only(t[0],quotaBookFields)||
         Object.hasOwn(t[0],'_refereeDocketOrigin')&&(!central||!TM.EdictOutcomes?.isRefereeDocketOriginal?.(t[0]))||
         t[0].id!==id||t[0].content!==e.text||t[0].category!=='诏书'||t[0].turn!==g.turn||t[0].status!=='pending'||
         t[0].assignee!==''||t[0].feedback!==''||t[0].progressPercent!==0||t[0].lastSubmittedTurn!==g.turn||
-        !(t[0]._crossFactionChecked===true&&t[0]._deliveryChecked===true&&t[0]._deliveryStatus==='local'||
-          central&&['_crossFactionChecked','_deliveryChecked','_deliveryStatus'].every(function(k){return !Object.prototype.hasOwnProperty.call(t[0],k);})))
+        !quotaLocalBook(t[0],central))
       return fail('起居注、送达册与原文不符或已有处置');
     return {before:p.from,p:p,e:e,q:q[0],t:t[0],proof:[e,q,t,global.P.keju._quotaBaseline,global.P.keju._lastQuotaRuling],
       text:'本方〔'+p.side+'〕取士原额 '+p.from+'，本轮颁行〔'+id+'〕'+e.text+' 尚未开科'};
@@ -299,22 +316,25 @@
     return '每科取士名额 '+p.before+' → '+p.after+'，尚未开科。';
   }
   function quotaBookProof(g,p){
-    if(!p||!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)||
+    if(!p||!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)||!quotaNoCourier(g,p.id)||
        typeof p.matter!=='string'||!p.matter.startsWith('p/'+p.turn+'/order/')||!/^r[1-9]\d{0,9}$/.test(p.receipt))return false;
-    function one(list,key){var all=list.filter(function(v){return v&&v[key]===p.id;});return all.length===1?all[0]:null;}
+    function one(rows,key){var all=rows.filter(v=>v&&v[key]===p.id);return all.length===1?all[0]:null;}
     var t=one(g._edictTracker,'id'),e=one(g.edicts,'id'),q=one(g.qijuHistory,'_edictRef');
-    if (!t||!e||!q||json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
+    if (!quotaOriginalPaper(e,q,p.id,p.turn)||!only(t,quotaBookFields.concat('outcomes'))||!quotaLocalBook(t,true)||
+        json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
         t.category!=='诏书'||t.turn!==p.turn||t.lastSubmittedTurn!==p.turn||t.content!==e.text) return false;
     var r=t.outcomes&&t.outcomes[0],fx=r&&r.effects&&r.effects[0],proof=r?._refereeReceipt;
-    return !!r&&!!fx&&proof?.matter===p.matter&&proof.number===p.receipt&&Object.keys(proof).length===2&&t.assignee===''&&t.feedback===trialQuotaFact(p)&&Array.isArray(t.outcomes)&&t.outcomes.length===1&&
+    return only(r,quotaOutcomeFields)&&only(fx,quotaEffectFields)&&only(proof,['matter','number'])&&
+      proof.matter===p.matter&&proof.number===p.receipt&&t.assignee===''&&t.feedback===trialQuotaFact(p)&&list(t.outcomes)&&t.outcomes.length===1&&
       r.turn===p.turn&&r.edictId===p.id&&r.source==='exam-places-ledger'&&r.coverage==='reported'&&r.status==='completed'&&
-      r.content===e.text&&r.progressPercent===100&&r.feedback===trialQuotaFact(p)&&r.issuer===p.actor&&r.side===p.side&&
-      Array.isArray(r.effects)&&r.effects.length===1&&fx.ref===p.id+':exam-places'&&fx.status==='applied'&&fx.scope==='next-exam-quota'&&
-      fx.before===p.before&&fx.after===p.after;
+      r.reportedStatus==='completed'&&r.category==='诏书'&&r.assignee===''&&r.content===e.text&&r.progressPercent===100&&
+      r.feedback===trialQuotaFact(p)&&r.issuer===p.actor&&r.side===p.side&&
+      list(r.effects)&&r.effects.length===1&&fx.ref===p.id+':exam-places'&&fx.status==='applied'&&fx.label==='每科取士名额'&&
+      fx.scope==='next-exam-quota'&&fx.before===p.before&&fx.after===p.after;
   }
   function quotaReceiptRetained(g,p){
     var k=global.P&&global.P.keju,who=quotaPerson(g);
-    return !(g.letters||[]).some(l=>l&&l._edictId===p?.id)&&!!p&&!!who&&who.actor===p.actor&&who.side===p.side&&
+    return !!p&&!!who&&who.actor===p.actor&&who.side===p.side&&
       !!k&&k.quotaPerExam===p.after&&k._lastQuotaRuling===p.turn&&(g.turn===p.turn||g.turn===p.turn+1)&&
       (!g._savedKeju||g._savedKeju.quotaPerExam===p.after&&g._savedKeju._lastQuotaRuling===p.turn)&&quotaBookProof(g,p);
   }
@@ -324,10 +344,9 @@
     if(!list(g.edicts)||!list(g.qijuHistory)||!Number.isSafeInteger(when)||when>=g.turn||
        !/^edict-\d+-\d+-[1-9]\d*$/.test(id)||id.split('-')[1]!==String(when))return null;
     var e=g.edicts.find(x=>x?.id===id),q=g.qijuHistory.find(x=>x?._edictRef===id),o=e?._examPlacesOrigin;
-    if(!o||!q||o.ref!==id||!o.actor||!o.side||!validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
-       e.turn!==when||e.status!=='promulgated'||e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。'||
-       q.turn!==when||q.time!==e.time||q.category!=='诏令'||
-       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
+    if(!quotaOriginalPaper(e,q,id,when)||!only(o,['actor','side','ref','from','to'])||o.ref!==id||!o.actor||!o.side||
+       !validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
+       e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。')return null;
     var p={id,turn:when,actor:o.actor,side:o.side,before:o.from,after:o.to,original:json(e),ink:json(q),matter,receipt};
     return quotaBookProof(g,p)?trialQuotaFact(p):null;
   }

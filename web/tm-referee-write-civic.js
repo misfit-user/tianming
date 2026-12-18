@@ -298,13 +298,11 @@
   function trialQuotaFact(p){
     return '每科取士名额 '+p.before+' → '+p.after+'，尚未开科。';
   }
-  function quotaReceiptRetained(g,p){
-    var k=global.P&&global.P.keju,who=quotaPerson(g);
-    if ((g.letters||[]).some(l=>l&&l._edictId===p?.id)||!p||!who||who.actor!==p.actor||who.side!==p.side||!k||k.quotaPerExam!==p.after||k._lastQuotaRuling!==p.turn||
-        (g.turn!==p.turn&&g.turn!==p.turn+1)||!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)) return false;
-    function one(list,key){var all=list.filter(function(v){return v[key]===p.id;});return all.length===1?all[0]:null;}
+  function quotaBookProof(g,p){
+    if(!p||!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker))return false;
+    function one(list,key){var all=list.filter(function(v){return v&&v[key]===p.id;});return all.length===1?all[0]:null;}
     var t=one(g._edictTracker,'id'),e=one(g.edicts,'id'),q=one(g.qijuHistory,'_edictRef');
-    if (!t||!e||!q||(g._savedKeju&&(g._savedKeju.quotaPerExam!==p.after||g._savedKeju._lastQuotaRuling!==p.turn))||json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
+    if (!t||!e||!q||json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
         t.category!=='诏书'||t.turn!==p.turn||t.lastSubmittedTurn!==p.turn||t.content!==e.text) return false;
     var r=t.outcomes&&t.outcomes[0],fx=r&&r.effects&&r.effects[0];
     return !!r&&!!fx&&t.assignee===''&&t.feedback===trialQuotaFact(p)&&Array.isArray(t.outcomes)&&t.outcomes.length===1&&
@@ -313,9 +311,28 @@
       Array.isArray(r.effects)&&r.effects.length===1&&fx.ref===p.id+':exam-places'&&fx.status==='applied'&&fx.scope==='next-exam-quota'&&
       fx.before===p.before&&fx.after===p.after;
   }
+  function quotaReceiptRetained(g,p){
+    var k=global.P&&global.P.keju,who=quotaPerson(g);
+    return !(g.letters||[]).some(l=>l&&l._edictId===p?.id)&&!!p&&!!who&&who.actor===p.actor&&who.side===p.side&&
+      !!k&&k.quotaPerExam===p.after&&k._lastQuotaRuling===p.turn&&(g.turn===p.turn||g.turn===p.turn+1)&&
+      (!g._savedKeju||g._savedKeju.quotaPerExam===p.after&&g._savedKeju._lastQuotaRuling===p.turn)&&quotaBookProof(g,p);
+  }
+  // Prior effects can guide a lesson after a later duly enacted quota. They
+  // are not authority to reapply that decree or evidence of the live quota.
+  function historicalQuotaReceipt(g,id,when){
+    if(!list(g.edicts)||!list(g.qijuHistory)||!Number.isSafeInteger(when)||when>=g.turn||
+       !/^edict-\d+-\d+-[1-9]\d*$/.test(id)||id.split('-')[1]!==String(when))return false;
+    var e=g.edicts.find(x=>x?.id===id),q=g.qijuHistory.find(x=>x?._edictRef===id),o=e?._examPlacesOrigin;
+    if(!o||!q||o.ref!==id||!o.actor||!o.side||!validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
+       e.turn!==when||e.status!=='promulgated'||e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。'||
+       q.turn!==when||q.time!==e.time||q.category!=='诏令'||
+       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return false;
+    return quotaBookProof(g,{id,turn:when,actor:o.actor,side:o.side,before:o.from,after:o.to,original:json(e),ink:json(q)});
+  }
   R.Civic.examPlaces.trialView=trialQuotaView;
   R.Civic.examPlaces.trialFact=trialQuotaFact;
   R.Civic.examPlaces.trialRetained=quotaReceiptRetained;
+  R.Civic.examPlaces.historicalReceipt=historicalQuotaReceipt;
   R.Civic.examPlaces.trialApply=function(ctx,id,proof){
     var live=R.Turn.current(ctx),g=live.g,guards=TM.AIChange&&TM.AIChange.WriteGuards;
     if (!live.ruler||!guards||typeof guards.runAtomicMutation!=='function'||typeof TM.EdictOutcomes?.recordExamPlaces!=='function')

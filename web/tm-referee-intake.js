@@ -1,4 +1,4 @@
-// 试验案单：仅供隔离调用；不注册为过回合模式，不接管旧入口。
+// 试验案单：仅供隔离调用；未开放为公共过回合模式，不接管旧入口。
 (function(global){
   'use strict';
   const TM=global.TM,R=TM.Referee,scopes=new WeakMap(),byDocket=new WeakMap();
@@ -47,9 +47,9 @@
   // A first harvest accepts controlled procedures only. No model prose,
   // names, amounts or current case documents are persisted as reusable rules.
   const practices=Object.freeze({
-    transferPublic:Object.freeze({id:'confirm-both-books',text:'核两库同号实付。请求、授权、在途不能替代实际入账。'}),
-    fillVacancy:Object.freeze({id:'confirm-seat-ledger',text:'以实缺、现任职权和原人选确认实任；看同号官册，不能按头衔推断。'}),
-    settleExamPlaces:Object.freeze({id:'separate-quota-and-exam',text:'分开取士名额与开科、阅卷、录取；照原诏和新额核结果。'})
+    transferPublic:Object.freeze({id:'confirm-both-books',title:'双库同号到账',text:'核两库同号实付。请求、授权、在途不能替代实际入账。'}),
+    fillVacancy:Object.freeze({id:'confirm-seat-ledger',title:'同号官册实任',text:'以实缺、现任职权和原人选确认实任；看同号官册，不能按头衔推断。'}),
+    settleExamPlaces:Object.freeze({id:'separate-quota-and-exam',title:'取士额不等于开科',text:'分开取士名额与开科、阅卷、录取；照原诏和新额核结果。'})
   });
   function lessonEvidence(intake,ctx){
     const s=scope(intake,ctx),q=s?.lesson;
@@ -57,13 +57,39 @@
     const rule=rules[q.rule],practice=practices[q.rule];
     const proof=s.book.of(q.matter);
     if(proof.length!==1||proof[0].tool!==q.rule||proof[0].receipt!==q.receipt)return null;
+    let source;
     if(q.rule==='settleExamPlaces'){
-      if(!examQuotaReceipt(s,q.matter,proof))return null;
+      source=examQuotaReceipt(s,q.matter,proof)?.id;
     }else{
       const original=s.selected.get(q.matter);
-      if(original?.length!==1||!receipt(s,q.matter,original[0],proof))return null;
+      if(original?.length===1&&receipt(s,q.matter,original[0],proof))source=original[0].source;
     }
-    return {...q,tip:practice.text,official:rule.text};
+    return source?{...q,source,tip:practice.text,official:rule.text}:null;
+  }
+  function storedLesson(g,row){
+    if(!row||row.schema!==1||row.campaign!==g._campaignId||!g._campaignId||
+       !Number.isSafeInteger(row.turn)||row.turn<1||row.turn>=g.turn||
+       typeof row.matter!=='string'||!row.matter.startsWith('p/'+row.turn+'/')||
+       typeof row.source!=='string'||!row.source||!/^r[1-9]\d{0,9}$/.test(row.receipt)||
+       !Object.hasOwn(practices,row.rule)||practices[row.rule].id!==row.practice)return false;
+    if(row.rule==='settleExamPlaces'){
+      return row.matter.startsWith('p/'+row.turn+'/order/')&&
+        row.matter.split('/')[3]?.split('+').includes(encodeURIComponent('edictTracker:'+row.source))&&
+        R.Civic?.examPlaces?.historicalReceipt?.(g,row.source,row.turn)===true;
+    }
+    const state=g._npcActionState,p=unique(state?.politicalPending,'sourceId',row.source),actionId=row.source+':0',
+      action=state?.receipts?.[JSON.stringify([actionId,'execute'])]?.result,link=p?.result?.review;
+    return p?.status==='completed'&&link?.matter===row.matter&&link.receipt===row.receipt&&
+      p.decision?.actions?.length===1&&p.decision.actions[0].type===(row.rule==='transferPublic'?'fiscal_policy':'office_change')&&
+      action?.outcome==='completed'&&action.actionId===actionId&&action.turn===row.turn&&action.phase==='execute'&&
+      action.actorId===p.actorId&&p.result.results?.length===1&&
+      TM.PoliticalActions.signature(p.result.results[0])===TM.PoliticalActions.signature(action)&&
+      state.politicalSources?.[actionId]?.actionId===actionId;
+  }
+  function lessonCatalogue(intake){
+    const s=scopes.get(intake);
+    if(!s?.lessons)return [];
+    return [...s.lessons].map(([rule,row])=>({id:row.practice,title:practices[rule].title,when:rules[rule].when}));
   }
   function gapTools(intake){
     const fields=['matter','kind'];
@@ -356,7 +382,7 @@
     }
     return done.account!==summary.join('；')?'请逐字用本件实账摘要结案：'+summary.join('；'):'';
   }
-  // 共用最小装配。trial 只从真实事务的封闭试验调用；尚无设置、心得/记要或跨档留案表。
+  // 共用最小装配。trial 只从真实事务的封闭试验调用；尚无记要或跨档留案表。
   function prepare(previous,trialCtx){
     const intake=create(previous,trialCtx),writes=R.Writes.create({intake}),docket=intake.docket;
     scopes.get(intake).book=writes.book;
@@ -410,8 +436,22 @@
       const r=rules[a.rule];
       return {ok:true,text:r.title+'：'+r.text,matters:[a.matter]};
     }));
-    const trial=scopes.get(intake).trialCtx;
-    if(trial&&R.Turn.current(trial).offline&&ruleCatalogue(intake).length)
+    const s=scopes.get(intake),trial=s.trialCtx;
+    if(trial&&R.Turn.current(trial).offline&&ruleCatalogue(intake).length){
+      const applicable=new Set(ruleCatalogue(intake).map(r=>r.id)),rows=array(s.g._refereeLessons);
+      s.lessons=new Map();
+      for(const rule of applicable){
+        const hits=rows.filter(x=>x?.practice===practices[rule].id);
+        if(hits.length===1&&storedLesson(s.g,hits[0]))s.lessons.set(rule,clone(hits[0]));
+      }
+      if(s.lessons.size)tools.push(spec('readLesson','按本期同类原案展开已核心得；仅经验，不代替官方规矩、调卷或查看原账。',['matter','practice'],(a,ctx)=>{
+        const live=active(a,ctx),rule=ruleOf(live,a.matter),saved=live?.lessons.get(rule);
+        const hits=saved&&array(live.g._refereeLessons).filter(x=>x?.practice===saved.practice);
+        if(!saved||a.practice!==saved.practice||hits.length!==1||JSON.stringify(hits[0])!==JSON.stringify(saved)||
+           !storedLesson(live.g,hits[0]))return reject('本案无匹配的已核心得');
+        const p=practices[rule];
+        return {ok:true,text:'心得（仅经验）：'+p.title+'。'+p.text,matters:[a.matter]};
+      }));
       tools.push(spec('offerLesson','收工时用已结案真实回执提一条心得。practice 只可按相应规则选：'+
         Object.keys(practices).map(k=>k+'='+practices[k].id).join('；')+'。只提请独立核对，不写世界。',['matter','rule','receipt','practice'],(a,ctx)=>{
         const s=scope(intake,ctx);
@@ -421,6 +461,7 @@
         if(!lessonEvidence(intake,ctx)){s.lesson=null;return reject('原案未有匹配实账回执');}
         return {ok:true,text:'已提请另核；这不是已收录的心得。',matters:[a.matter]};
       },'control'));
+    }
     if(scopes.get(intake).examQuotas.size)tools.push(spec('settleExamPlaces','只落实本件原诏的每科取士名额；另轮先逐字读原诏，参数不收名额、任命或开科。',
       ['matter','source'],(a,ctx)=>{
         const s=active(a,ctx),offer=s?.examQuotas.get(a.matter);
@@ -536,5 +577,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonEvidence,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

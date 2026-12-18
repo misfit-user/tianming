@@ -14,7 +14,7 @@ async function committed(options,retained){
   if(retained){
     assert.equal(books.length,1);
     assert.deepEqual(plain(books[0]),{schema:1,campaign:w.game._campaignId,turn:1,matter:books[0].matter,
-      receipt:source,rule:'settleExamPlaces',practice:'separate-quota-and-exam'});
+      receipt:source,source:w.id,rule:'settleExamPlaces',practice:'separate-quota-and-exam'});
     assert.match(books[0].matter,/\/order\//);
   }else assert.equal(books,undefined);
   for(const key of ['autosave','slot_0']){

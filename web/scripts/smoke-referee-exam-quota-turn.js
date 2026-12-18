@@ -16,18 +16,20 @@ async function prepareAuthor(){
   c.applyAITurnChanges=()=>{ordinaryWrites++;throw Error('must not run ordinary composite writes');};
   return {...w,ordinaryWrites:()=>ordinaryWrites};
 }
-async function setup(){
-  const w=await prepareAuthor(),{c,game:g}=w,a=g.chars.find(x=>x.id===g.playerCharacterId);
-  c._edictEl=k=>k==='edict-polished-text'?{value:exact}:null;
+function issue(w,from=350,to=370){
+  const {c,game:g}=w,a=g.chars.find(x=>x.id===g.playerCharacterId);
+  c._edictEl=k=>k==='edict-polished-text'?{value:'诏准下科取士名额由'+from+'人调至'+to+'人。'}:null;
   c._applyPolishedEdict('replace');
   const e=g.edicts.at(-1);
   assert.equal(e.status,'promulgated');
-  assert.deepEqual(clone(e._examPlacesOrigin),{actor:a.id,side:'fa',ref:e.id,from:350,to:370});
+  assert.deepEqual(clone(e._examPlacesOrigin),{actor:a.id,side:'fa',ref:e.id,from,to});
   assert(!g._edictTracker?.some(x=>x.id===e.id),'promulgation is not yet execution');
-  return {...w,id:e.id,original:clone(e)};
+  return Object.assign(w,{id:e.id,original:clone(e),from,to,currentFact:'每科取士名额 '+from+' → '+to+'，尚未开科。'});
 }
-function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,lesson=null,walked=()=>{}}={}){
+async function setup(){return issue(await prepareAuthor());}
+function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,lesson=null,readLesson=null,walked=()=>{}}={}){
   let plan,previous,n=0,system,sourceReceipt;
+  const originalFact=w.currentFact||fact;
   w.hook((conv,opt)=>{
     try {
     if(opt.id==='referee-lesson-check'){
@@ -45,7 +47,7 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
     }
     if(opt.id==='referee-chronicle'){
       const rows=JSON.parse(conv.messages[0].text).rows;
-      assert.deepEqual(rows.map(r=>r.fact),requested?[fact]:[]);
+      assert.deepEqual(rows.map(r=>r.fact),requested?[originalFact]:[]);
       walked(rows);
       const result=answer(JSON.stringify({style:'annal',order:invalidChronicle?['unrelated']:rows.map(r=>r.id)}));
       if(format==='cut')return {...result,stop:'max_tokens',truncated:true};
@@ -71,7 +73,7 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
         ['settleExamPlaces',args,true],['inspectMatter',{matter:order},false],
         ['settleExamPlaces',{...args,source:'other-original'},true],['settleExamPlaces',{...args,amount:500},true],
         ['settleExamPlaces',args,false],['settleExamPlaces',args,true],
-        ['closeMatter',{matter:order,account:'已经开科并录取'},true],['closeMatter',{matter:order,account:fact},false]
+        ['closeMatter',{matter:order,account:'已经开科并录取'},true],['closeMatter',{matter:order,account:originalFact},false]
       ]:[];
       if(readRules&&requested){
         // Keep the intentional failures below the actual no-progress threshold.
@@ -82,6 +84,20 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
           ['readRulePack',{matter:order,rule:'settleExamPlaces',authority:'yes'},true],
           ['readRulePack',{matter:order,rule:'settleExamPlaces'},false]
         );
+      }
+      if(readLesson){
+        assert.equal(conv.tools.some(t=>t.name==='readLesson'),readLesson.present);
+        if(readLesson.present){
+          assert.match(conv.system,/本局心得.*取士额不等于开科/);
+          assert.doesNotMatch(conv.system,/分开取士名额与开科|edict-|r[0-9]|350|370|390|甲国/);
+          assert(!conv.system.includes(readLesson.prior));
+          plan.splice(2,2);
+          plan.unshift(
+            ['readLesson',{matter:facets[0],practice:'separate-quota-and-exam'},true],
+            ['readLesson',{matter:order,practice:'confirm-both-books'},true],
+            ['readLesson',{matter:order,practice:'separate-quota-and-exam'},false]
+          );
+        }else assert.doesNotMatch(conv.system,/本局心得|readLesson|取士额不等于开科/);
       }
       if(deferSecond){
         const second=ids.find(x=>x.includes('/signal/'));assert(second);
@@ -101,7 +117,13 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
         assert(sourceReceipt,'a genuine changed receipt supplies the lesson source');
       }
       if(previous[0]==='offerLesson'&&!previous[2])assert.match(result.content,/不是已收录/);
-      if(previous[0]==='inspectMatter')assert.match(result.content,/原颁行.*350.*370/s);
+      if(previous[0]==='readLesson'&&!previous[2]){
+        assert.match(result.content,/心得（仅经验）：.*分开取士名额与开科/s);
+        assert.doesNotMatch(result.content,/350|370|390|甲国|edict-/);
+        assert(!result.content.includes(readLesson.prior));
+        assert.equal(w.c.P.keju.quotaPerExam,w.from);
+      }
+      if(previous[0]==='inspectMatter')assert.match(result.content,new RegExp('原颁行.*'+w.from+'.*'+w.to,'s'));
       if(previous[0]==='readRulePack'&&!previous[2]){
         assert.match(result.content,/不是开科、阅卷或录取/);
         assert.doesNotMatch(result.content,/350|370/);
@@ -167,4 +189,4 @@ async function run(){
   console.log('PASS original quota edict: real receipt, no new exam, dual slots, no replay, issuer/source and save-abort negatives');
 }
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={prepareAuthor,setup,installJudge,verify,exact,fact};
+module.exports={prepareAuthor,issue,setup,installJudge,verify,exact,fact};

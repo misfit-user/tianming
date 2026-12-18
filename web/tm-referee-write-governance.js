@@ -345,6 +345,7 @@
     if(!Number.isSafeInteger(day)||day<l._deliveryDay)return null;
     var papers=g.edicts.find(r=>r.id===id),ink=g.qijuHistory.find(r=>r._edictRef===id);
     l.status='delivered';
+    l._refereeArrived={schema:1,turn:ref.turn,day:day,timeline:g._timelineId,path:[l.fromLocation,l.toLocation]};
     TM.EdictOutcomes.recordCourierArrival(g,t,day);
     return {id:id,courier:l.id,turn:ref.turn,paper:json(papers),ink:json(ink),letter:json(l),tracker:json(t)};
   };
@@ -358,6 +359,46 @@
       g.letters.filter(x=>x._edictId===p.id).length===1&&
       !g._edictTracker.some(x=>x.id!==p.id&&[x._letterIds,x._noticeLetterIds].some(ids=>
         ids!=null&&(!Array.isArray(ids)||ids.includes(p.courier))));
+  };
+
+  // Historical player view. The native dated receipt must still match the
+  // particular original letter, archive, issuer and timeline; no repair here.
+  R.Civic.edictTransit.playerArrivals=function(g,settledTurn,seat){
+    if(!seat?.ruler||!turn(settledTurn)||settledTurn>=g.turn||!list(g.letters)||!list(g._edictTracker))return null;
+    var viewed=[];
+    function disclosed(row){
+      return obj(row)&&!['private','hidden','_hidden','secret','_secret','isHidden','screened'].some(k=>row[k])&&
+        row.public!==false&&(row.visibility===undefined||row.visibility==='public')&&
+        (row.audience===undefined||row.audience==='public');
+    }
+    for(const l of g.letters){
+      var seal=l._refereeArrived;
+      if(seal?.turn!==settledTurn||!only(seal,['schema','turn','day','timeline','path'])||seal.schema!==1||
+         (seal.timeline!==g._timelineId&&seal.timeline!==g._parentTimelineId)||
+         l._refereeDispatch!==g._campaignId||l.status!=='delivered'||l.reply!==''||
+         !Number.isSafeInteger(seal.day)||seal.day!==TM.SimTime?.dayAtTurn?.(g,settledTurn)||
+         json(seal.path)!==json([l.fromLocation,l.toLocation])||!disclosed(l)||
+         !this.identifiesOriginal(g,l,{actor:seat.a.id,faction:seat.f.id}))continue;
+      var file=published(g,l._edictId),p=file?.e._governanceOrigin;
+      if(!p||p.location!==l.toLocation||l.from!==seat.a.name||l.to!==p.name||l.content!=='【诏书】'+file.e.text||
+         g.letters.filter(x=>x.id===l.id||x._edictId===l._edictId).length!==1)continue;
+      var t=g._edictTracker.find(x=>x.id===l._edictId),origin=t._dispatchOrigin;
+      if(!disclosed(t)||g._edictTracker.some(x=>x!==t&&[x._letterIds,x._noticeLetterIds].some(ids=>
+         ids!=null&&(!Array.isArray(ids)||ids.includes(l.id))))||
+         origin[6]!==l._sentDay||origin[7]!==l._deliveryDay||origin[8]!==l.deliveryTurn||
+         !Number.isSafeInteger(l._deliveryDay)||seal.day<l._deliveryDay||l._sentDay>=l._deliveryDay||
+         l._travelDays!==l._deliveryDay-l._sentDay||
+         TM.SimTime?.dayAtTurn?.(g,l.sentTurn)!==l._sentDay||!list(t.outcomes))continue;
+      var rows=t.outcomes.filter(r=>r.turn===settledTurn);
+      if(rows.length!==1)continue;
+      // The normal restore compactor strips an empty assignee (never one
+      // with a name). Retain exact canonical keys and values otherwise.
+      var wanted=TM.EdictOutcomes.courierArrivalReport(t,settledTurn,seal.day);
+      if(!Object.hasOwn(rows[0],'assignee'))delete wanted.assignee;
+      if(json(rows[0])!==json(wanted))continue;
+      viewed.push(Object.freeze({dispatchDay:l._sentDay,expectedDay:l._deliveryDay,checkedDay:seal.day}));
+    }
+    return viewed.length?Object.freeze(viewed):null;
   };
 
   R.Civic.edictTransit.trialView=function(g,id){

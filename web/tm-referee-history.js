@@ -137,9 +137,8 @@
       else if(obj(bank))for(const zone of ['L2','L3'])if(Array.isArray(bank[zone]))bank[zone]=bank[zone].filter(safe);
     }
   }
-  // A file is portable, not a grant to reuse the internal memo. Make a
-  // shallow projection of only the affected memory containers; never touch
-  // the original in-game business records or ordinary memory.
+  // A file is portable, not a grant to reuse internal memo or local review
+  // evidence. Preserve ordinary memory and native in-game business records.
   function portableWorld(g){
     if(!obj(g))return g;
     const strip=list=>Array.isArray(list)&&list.some(r=>obj(r)&&Object.hasOwn(r,'_refereeCloseout'))
@@ -163,6 +162,13 @@
         }
         replace(key,projected);
       }
+    }
+    if(Array.isArray(g.letters)&&g.letters.some(l=>obj(l)&&Object.hasOwn(l,'_refereeArrived'))){
+      replace('letters',g.letters.map(l=>{
+        if(!obj(l)||!Object.hasOwn(l,'_refereeArrived'))return l;
+        const {_refereeArrived,...letter}=l;
+        return letter;
+      }));
     }
     return out;
   }

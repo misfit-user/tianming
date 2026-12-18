@@ -13,10 +13,13 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
   let cur = game.select.annal(idx);
   const body = h('div.an');
   let vol = 'shilu';
-  let j = null, proofOpen = false, reviewOpen = false, invalidated = false;
+  let j = null, proofOpen = false, reviewOpen = false, courierOpen = false, invalidated = false;
   const proof = h('div.an-proof',{hidden:true});
   const review = h('div.an-review-proof',{hidden:true});
-  const clearProof = () => {proof.hidden=true;review.hidden=true;replaceChildren(proof);replaceChildren(review);};
+  const courier = h('div.an-courier-proof',{hidden:true});
+  const clearProof = () => {
+    for(const node of [proof,review,courier]){node.hidden=true;replaceChildren(node);}
+  };
   const readProof = () => invalidated || !cur ? null : game.refereeTrial?.readPublicAnnals?.(cur.idx,cur.turn);
   function renderProof() {
     const fact=readProof();
@@ -44,6 +47,20 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
         reviewOpen=true;
         renderReview();
       }},'查看本回合到期提醒签收'));
+  }
+
+  function renderCourier() {
+    const facts=invalidated||!cur?null:game.refereeTrial?.readPublicCourierAnnals?.(cur.idx,cur.turn);
+    if(!facts?.length){courier.hidden=true;replaceChildren(courier);return;}
+    courier.hidden=false;
+    replaceChildren(courier,courierOpen?
+      h('section.an-page',h('h5','官驿送达凭据'),
+        h('ul.an-list',facts.map(x=>h('li','日序 '+x.dispatchDay+' 实寄，预计 '+x.expectedDay+' 到，日序 '+x.checkedDay+' 核到已送达。'))),
+        h('small','只有驿信送达，未取得收函人回书或承办回报，不算办结。')) :
+      h('button.q-yapai',{type:'button',onclick:()=>{
+        if(invalidated||j?.closing)return;
+        courierOpen=true;renderCourier();
+      }},'查看本回合官驿送达'));
   }
 
   function vols(a) {
@@ -91,8 +108,8 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
     replaceChildren(body,
       h('header.an-head', h('b', hant(a.title || a.time)), a.title ? h('small', a.time) : null, a.summary ? h('p', a.summary) : null),
       a.playerInner ? h('p.an-inner', a.playerInner) : null,
-      tabs, h('div.an-page.ink', page), proof, review);
-    renderProof();renderReview();
+      tabs, h('div.an-page.ink', page), proof, review, courier);
+    renderProof();renderReview();renderCourier();
     if (j) j.body.querySelector('.tiantou small') && (j.body.querySelector('.tiantou small').textContent = `第${num(a.turn)}回合 · 第${num(a.idx + 1)}卷共${num(a.total)}卷`);
     if (sc) {
       if (scrollMode === 'top') sc.scrollTop = 0;
@@ -117,7 +134,7 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
   function go(d) {
     if (!cur) return;
     const n = game.select.annal(cur.idx + d);
-    if (n && n.idx !== cur.idx) { cur = n; proofOpen=false; reviewOpen=false; render({ scrollMode: 'top' }); }
+    if (n && n.idx !== cur.idx) { cur = n; proofOpen=false; reviewOpen=false; courierOpen=false; render({ scrollMode: 'top' }); }
   }
   const unsubscribe=[];
   render();
@@ -136,7 +153,7 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
     for(const name of ['view:changed','game:entered','game:left'])
       unsubscribe.push(game.on(name,()=>{invalidated=true;clearProof();}));
     for(const name of ['game:changed','game:advanced'])
-      unsubscribe.push(game.on(name,()=>{if(!invalidated){renderProof();renderReview();}}));
+      unsubscribe.push(game.on(name,()=>{if(!invalidated){renderProof();renderReview();renderCourier();}}));
   }
   // ←→ 翻前后一回（照老史记弹窗）：只在本卷居最上、且不在输入框里时
   const onKey = (e) => {

@@ -4586,8 +4586,8 @@
     },
     {
       "path": "tm-edict-outcomes.js",
-      "sha256": "83a00fd1f089e0fac78a46605a805265dcf6de5cb420f1f126c1bf23f0ed4b00",
-      "size": 29766
+      "sha256": "eb421e86c5e46b39a2a277e735d38347436bc4b93252e2dcf705467f8e67e8b2",
+      "size": 29930
     },
     {
       "path": "tm-edict-oversight.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "f0283868a2ab1cf8b7895ff416eccccd77e0dbf0453edd457716ce661083c11e",
-      "size": 9890
+      "sha256": "386b874f0719d98ae3df12e39a59755fbae59cc2d7f2742c4663eac70ce00823",
+      "size": 10123
     },
     {
       "path": "tm-referee-intake.js",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "fe0ad7bf678a043f372401c683507b320bdf995d56875ac97ee0b362b7ba10cb",
-      "size": 23658
+      "sha256": "7e117e934c1e5e79162307a425a28f686db124affee4df4cbbb0f09b9e52e40c",
+      "size": 23905
     },
     {
       "path": "tm-referee-turn.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "d9b7b9cee0a49829cc06b936107d9003445ac0ea6c511d36785b6f128988f41b",
-      "size": 45169
+      "sha256": "ee593ea855aa3003f486c92e7c17bfb46c60251a2d2bc39350c05f8ad824efef",
+      "size": 47996
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "6fa81247996401c06874b7131ab3a53175a6e7f6b7bb758ddd64981ab475d36c",
-      "size": 180101
+      "sha256": "c5d62f8443b0922cc240e9b1f8455b0383d44515f193604d6b95340454ce9e9d",
+      "size": 180102
     },
     {
       "path": "tm-start-selector.js",
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "f8ae6a57a513fdffec0b6a8a04e02313352224a9f4c2878225ceb4851d251aed",
-      "size": 38348
+      "sha256": "d58c00140fdb80bd3a558745d0d44f0ea0907b7fa9d4b4512b89c6e0f8c939ac",
+      "size": 38487
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7186,8 +7186,8 @@
     },
     {
       "path": "ui/screens/annals.js",
-      "sha256": "20b67cd7fb9cdde3227618f6befbf77a4d82a1fc1cd31fb22a1c5570ac39c66a",
-      "size": 8134
+      "sha256": "4dd47be4e71d11e8dae48496985d47dd79bab524e4da03cc1fc24de8a5622c90",
+      "size": 9058
     },
     {
       "path": "ui/screens/archive.css",

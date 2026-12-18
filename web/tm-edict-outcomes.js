@@ -135,11 +135,15 @@
     t.status=row.status;t.progressPercent=0;t.feedback=row.feedback;
     record(G,t,row);
   }
-  function recordCourierArrival(G,t,day) {
+  function courierArrivalReport(t,turn,day) {
     var note='日序 '+day+' 核到原驿信已送达。未取得承办回报，不算执行。';
-    t.status='pending';t.feedback=note;t.progressPercent=0;
-    record(G,t,{turn:G.turn,edictId:t.id,content:t.content,category:t.category,status:t.status,assignee:'',
-      feedback:note,progressPercent:0,nextStep:'待收承办原报。',effects:[],coverage:'reported',source:'official-courier-arrival'});
+    return {turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:'',
+      feedback:note,progressPercent:0,nextStep:'待收承办原报。',effects:[],coverage:'reported',source:'official-courier-arrival'};
+  }
+  function recordCourierArrival(G,t,day) {
+    var row=courierArrivalReport(t,G.turn,day);
+    t.status=row.status;t.feedback=row.feedback;t.progressPercent=0;
+    record(G,t,row);
   }
   function recordExamPlaces(G,t,p,summary,ctx) {
     var gate=TM.Referee&&TM.Referee.Turn,k=root.P&&root.P.keju;
@@ -335,5 +339,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,transitReport:transitReport,recordCourierArrival:recordCourierArrival,missingReport:missingReport,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={recordExamPlaces:recordExamPlaces,recordTransit:recordTransit,transitReport:transitReport,recordCourierArrival:recordCourierArrival,courierArrivalReport:courierArrivalReport,missingReport:missingReport,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
 })(typeof window!=='undefined'?window:globalThis);

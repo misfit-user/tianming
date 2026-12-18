@@ -26,7 +26,7 @@ function withTransitReview(){
   };
 }
 
-async function delivered(kind){
+async function delivered(kind,hooks={}){
   const w=await prepared(),{c,game:g,B,db,id}=w;
   c.load('tm-sim-time.js');
   c.getCurrentGameDay=()=>c.TM.SimTime.now(g);
@@ -88,9 +88,9 @@ async function delivered(kind){
   if(kind==='recalled')g.letters[0].status='recalled';
   if(kind==='alias')g._edictTracker.push({id:'unrelated',_letterIds:[departed.id]});
   const disk=[...w.worldBooks.backings.values()][0];
-  if(kind==='abort')disk.options.holdWrites=true;
+  if(kind==='abort'||hooks.beforeCommit)disk.options.holdWrites=true;
   const work=run();
-  if(kind==='abort'){
+  if(kind==='abort'||hooks.beforeCommit){
     const next=async()=>{
       const end=Date.now()+4000;
       while(Date.now()<end){
@@ -102,7 +102,9 @@ async function delivered(kind){
     };
     (await next()).complete();const canonical=await next();
     assert.equal(g.letters[0].status,'delivered');
-    disk.options.holdWrites=false;canonical.abort();
+    hooks.beforeCommit?.(w);
+    disk.options.holdWrites=false;
+    if(kind==='abort')canonical.abort();else canonical.complete();
   }
   const result=await work;
   assert.equal(result.state,kind==='abort'?'rolled-back':'committed',w.errors.join('\n'));
@@ -121,6 +123,7 @@ async function delivered(kind){
       assert.deepEqual(copy(t.outcomes[1].effects),[]);
       assert(!JSON.stringify(saved._aiMemory).includes(id));
     }
+    if(hooks.committed)await hooks.committed(w);
     assert.equal((await run()).state,'committed',w.errors.join('\n'));
     assert.equal(g.letters.length,kind==='ordinary-alongside'?2:1);assert.equal(g.letters[0].status,'delivered');assert.equal(g.letters[0].reply,'');
     assert.equal(g._edictTracker[0].outcomes.filter(r=>r.source==='official-courier-arrival').length,1);
@@ -157,8 +160,11 @@ async function delivered(kind){
   if(kind==='wrong-marker'||kind==='private-marked')assert.equal(routeChecks,0,'an unverified original must not acquire a legacy route outcome either');
   assert.equal(replyCalls,ordinaryLetter?1:0,'only the ordinary unrelated letter gets its old reply');
   assert.equal(w.online(),0);
+  return w;
 }
-(async()=>{
+if(require.main===module)(async()=>{
   for(const kind of ['ok','reported','long-gap','early','changed','alias','recalled','ordinary-alongside','abort','missing-marker','wrong-marker','mixed-marker','private-missing','private-mixed','private-ink-missing','private-marked'])await delivered(kind);
   console.log('PASS native due-letter step records one actual scoped official delivery without reply/execution; premature or damaged couriers stay unverified and save abort rolls back');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+module.exports={delivered};

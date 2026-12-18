@@ -62,7 +62,12 @@
       try {
         if (job.txn.offlineRefereePresentation) {
           // The active preview sheet owns presentation; never fall back to a global toast.
-          if (last.restored && typeof job.txn.onRefereeRestore === 'function') job.txn.onRefereeRestore(last.state);
+          if (last.restored && typeof job.txn.onRefereeRestore === 'function') {
+            // Only an actual late abort of the canonical pair retains the
+            // already-confirmed pre-turn recovery point for a fresh review.
+            var point = last.state === 'aborted' && !job.pre && job.txn.rolledBack ? job.txn.preEndTurnSnapshotId : null;
+            job.txn.onRefereeRestore(last.state, point || null);
+          }
         } else if (typeof root.toast === 'function') {
           root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。');
         }

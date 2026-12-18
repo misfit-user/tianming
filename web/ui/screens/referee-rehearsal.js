@@ -49,7 +49,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',usageText='',dialog,report,progressNote,caseNote,usageNote,waitingNote,findRecord,readReview,renderLink,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',usageText='',dialog,report,progressNote,caseNote,usageNote,waitingNote,findRecord,readReview,renderLink,recheckToken,renderRecheck,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
   const originalFailure={
@@ -61,18 +61,22 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   };
   const onCommitted=(_turn,locate,review)=>{
     if(invalidated)return;
-    settledOnDisk=true;
+    settledOnDisk=true;recheckToken=null;renderRecheck?.();
     findRecord=typeof locate==='function'?locate:null;
     readReview=typeof review==='function'?review:null;
     if(waitingNote&&report&&!report.closing)waitingNote.textContent=acknowledged;
     renderLink?.();
   };
-  const onRestored=kind=>{
+  const onRestored=(kind,token)=>{
+    if(invalidated||settledOnDisk)return;
     restoredText={
       'prepared-only':'已核清原预恢复点写入，本回合尚未推演；当前预演资格已结束。',
-      aborted:'原写盘已确认中止，本回合没有提交；当前预演资格已结束。'
+      aborted:'原写盘已确认中止，已回退，本回合没有提交。原确认票已作废。'
     }[kind]||'';
-    if(!invalidated&&restoredText&&waitingNote&&report&&!report.closing)waitingNote.textContent=restoredText;
+    if(!restoredText)return;
+    recheckToken=kind==='aborted'?token:null;
+    if(waitingNote&&report&&!report.closing)waitingNote.textContent=restoredText;
+    renderRecheck?.();
   };
   const onProgress=stage=>{
     if(invalidated||stopAsked||!progressNote||!dialog||dialog.closing)return;
@@ -139,19 +143,27 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         const failure=r.state==='rolled-back'&&r.stopped!==true&&!restoredText&&Object.hasOwn(originalFailure,r.rollbackCause)
           ?h('p.referee-rollback-detail',originalFailure[r.rollbackCause]):null;
         const usage=usageText?h('p.referee-local-usage',usageText):null;
-        let recheck;
-        if(r.state==='rolled-back'&&r.stopped===true&&r.recheckToken&&typeof port.recheckStopped==='function') {
-          const here=()=>!invalidated&&report&&!report.closing;
-          recheck=h('button',{type:'button',onclick:async()=>{
-            if(!here()||recheck.disabled)return;
-            recheck.disabled=true;
-            const ready=await port.recheckStopped(r.recheckToken,here).catch(()=>false);
+        if(r.state==='rolled-back'&&r.stopped===true&&r.recheckToken)recheckToken=r.recheckToken;
+        const recheck=h('div.referee-recheck',{hidden:true});
+        let shownToken;
+        renderRecheck=()=>{
+          if(invalidated||!recheckToken||settledOnDisk||typeof port.recheckStopped!=='function') {
+            recheck.hidden=true;replaceChildren(recheck);shownToken=null;return;
+          }
+          if(shownToken===recheckToken)return;
+          const token=recheckToken,here=()=>!invalidated&&report&&!report.closing&&recheckToken===token;
+          const button=h('button',{type:'button',onclick:async()=>{
+            if(!here()||button.disabled)return;
+            button.disabled=true;
+            const ready=await port.recheckStopped(token,here).catch(()=>false);
             if(!here())return;
             if(!ready){note.textContent='已回退，但不能重新核对此次预演。原确认票已作废。';return;}
             report.close('rechecked');
             openRehearsalTurn(game,refresh,openCustody,openPublicRecord,openCouncil);
           }},'重新核对此回合');
-        }
+          shownToken=token;recheck.hidden=false;replaceChildren(recheck,button);
+        };
+        renderRecheck();
         const response=h('div',note,failure,usage,recheck);
         let read;
         renderLink=()=>{
@@ -172,10 +184,10 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
               openPublicRecord(at);
             }},'查看本回合公开试录');
           }
-          replaceChildren(response,note,failure,usage,details,read&&Number.isSafeInteger(i)&&i>=0?read:null);
+          replaceChildren(response,note,failure,usage,recheck,details,read&&Number.isSafeInteger(i)&&i>=0?read:null);
         };
         report=juan({title:'预演回报',content:response,onClosing:()=>{
-          usageText='';waitingNote=null;findRecord=null;readReview=null;renderLink=null;
+          usageText='';waitingNote=null;findRecord=null;readReview=null;renderLink=null;recheckToken=null;renderRecheck=null;
           replaceChildren(note);replaceChildren(response);
           stopListening();
         }});

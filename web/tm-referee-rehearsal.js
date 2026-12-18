@@ -230,6 +230,13 @@
     const live=R.Pending.playerSeat(g);
     return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
   }
+  function offerRecheck(s,turn,epoch,snapshotId){
+    const generation=gen();
+    if(typeof snapshotId!=='string'||!snapshotId||!stoppedWorld(s,turn,generation,epoch))return null;
+    const token={};
+    stoppedRechecks.set(token,{s,turn,generation,epoch,snapshotId});
+    return token;
+  }
   async function stoppedShelf(stop){
     const rows=await w.TM_SaveDB.list();
     if(!Array.isArray(rows)||!rows.every(x=>x?.campaignId===stop.s.campaign&&x.timelineId===stop.s.timeline))return false;
@@ -347,14 +354,15 @@
           };
           onCommitted?.(s.g.turn,locate,review);
         },
-        restored:kind=>{
+        restored:(kind,rollbackPoint)=>{
           if(restoredView||stopNotice||!['prepared-only','aborted'].includes(kind)||session!==s||
               w.GM!==s.g||w.P!==s.p||gen()!==s.gen+1||s.g.turn!==turn||s.g.sid!==s.sid||
               s.g._campaignId!==s.campaign||s.g._timelineId!==s.timeline||!isolated())return;
           const live=R.Pending.playerSeat(s.g);
           if(!live||live.a.id!==s.actor||live.f.id!==s.faction||live.ruler!==s.ruler)return;
           session=null;s.pendingCommit=false;restoredView=true;
-          onRestored?.(kind);
+          const token=kind==='aborted'?offerRecheck(s,turn,epoch,rollbackPoint):null;
+          onRestored?.(kind,token);
         }
       };
       driverPorts.set(port,currentStart);
@@ -369,11 +377,7 @@
       if(result.state==='rolled-back'&&session===s)session=null;
       const {cancelled,rollbackPoint,rollbackCause,...outcome}=result;
       const stopped=cancelled&&job.stopRequested&&restore;
-      let recheckToken;
-      if(stopped&&typeof rollbackPoint==='string'&&rollbackPoint&&stoppedWorld(s,turn,gen(),epoch)){
-        recheckToken={};
-        stoppedRechecks.set(recheckToken,{s,turn,generation:gen(),epoch,snapshotId:rollbackPoint});
-      }
+      const recheckToken=stopped?offerRecheck(s,turn,epoch,rollbackPoint):null;
       return {...outcome,...(stopped?{stopped:true}:{}),...(recheckToken?{recheckToken}:{}),
         ...(rollbackCause&&restore?{rollbackCause}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}

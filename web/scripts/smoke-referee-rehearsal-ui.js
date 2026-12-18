@@ -221,7 +221,7 @@ async function transportAndSettings(){
       onRestore(kind);
     }
     assert.match(reportNote(report).textContent,label);
-    assert.match(reportNote(report).textContent,/预演资格已结束/);
+    assert.match(reportNote(report).textContent,kind==='aborted'?/原确认票已作废/:/预演资格已结束/);
     assert.doesNotMatch(reportNote(report).textContent,/重试|重新发起/);
     report.close('dismiss');
   }
@@ -275,6 +275,30 @@ async function transportAndSettings(){
       sheets.at(-1).close('dismiss');
     }else if(out==='dismiss')assert.equal(sheets.at(-1),report);
     else {assert.match(reportNote(report).textContent,/不能重新核对/);report.close('dismiss');}
+  }
+  for(const stage of ['late-abort','early-abort','late-prepared','late-commit','dismissed-abort']){
+    open(game);
+    const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
+    if(stage==='early-abort')onRestore('aborted',ticket);
+    resolve({state:'unconfirmed',sameView:true});await done;
+    const sheet=sheets.at(-1),buttons=()=>find(sheet.opts.content,n=>n.tag==='button');
+    assert.equal(buttons().length,stage==='early-abort'?1:0);
+    if(stage==='late-commit')onDisk(2);
+    if(stage==='late-prepared')onRestore('prepared-only',ticket);
+    if(stage==='dismissed-abort')sheet.close('dismiss');
+    if(stage==='late-abort'||stage==='dismissed-abort')onRestore('aborted',ticket);
+    if(stage==='early-abort'||stage==='late-abort'){
+      const [button]=buttons();
+      assert.match(reportNote(sheet).textContent,/原写盘已确认中止，已回退/);
+      const wasAdvances=advances, action=button.props.onclick();
+      recheckReply(true);await action;
+      assert.equal(sheet.why,'rechecked');assert.equal(advances,wasAdvances);
+      assert.equal(sheets.at(-1).opts.actions[0].label,'确认预演本回合');
+      sheets.at(-1).close('dismiss');
+    }else {
+      assert.equal(buttons().length,0);
+      sheet.close('dismiss');
+    }
   }
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){

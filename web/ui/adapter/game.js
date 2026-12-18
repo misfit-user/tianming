@@ -723,8 +723,8 @@ const refereeTrial = {
       onUsage: typeof onUsage==='function' ? counts=>{
         if (!perspective().previewing) onUsage(counts);
       } : undefined,
-      onRestored: kind => {
-        if (!perspective().previewing && typeof onRestored === 'function') onRestored(kind);
+      onRestored: (kind,recheckToken) => {
+        if (!perspective().previewing && typeof onRestored === 'function') onRestored(kind,recheckToken);
       }
     }) || {ok:false,state:'blocked'};
   },

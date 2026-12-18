@@ -21,7 +21,7 @@ async function run() {
     }}]});
   for(const mirrorFirst of [false,true]) {
     const old={id:'autosave',name:'首日旧镜像',turn:1,timestamp:300,gameState:{GM:{turn:1,chars:[]},P:{}}};
-    const real={id:'slot_0',name:'本人重新封缄',turn:2,timestamp:200,gameState:{GM:{turn:2,chars:[]},P:{}}};
+    const real={id:'slot_0',name:'本人重新封缄',turn:2,timestamp:200,eraName:'开成',date:'开成五年春正月十五',gameState:{GM:{turn:2,chars:[]},P:{}}};
     const manual={id:'slot_1',name:'另外手存',turn:9};
     const rows=mirrorFirst?[old,real,manual]:[real,old,manual];
     const reads=[],sheets=[];
@@ -54,7 +54,7 @@ async function run() {
     }
     assert(auto,'title continuation directory did not render the automatic volume');
     assert.equal(text(walk(auto).find(n=>n.tag==='h4')),real.name,'older mirror must not label the numbered volume');
-    assert.match(text(walk(auto).find(n=>n.tag==='div.sv-meta')),/第[二两2]回合/);
+    assert.match(text(walk(auto).find(n=>n.tag==='div.sv-meta')),/开成五年春正月十五.*第[二两2]回合/);
     assert.deepEqual(reads,[],'listing is metadata-only');
     await walk(auto).find(n=>n.tag.startsWith('button.')&&text(n)==='启封').props.onclick();
     await atDesk;

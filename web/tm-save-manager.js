@@ -70,6 +70,17 @@ if (typeof window !== 'undefined') window._isLoadableGameState = _isLoadableGame
 
 // 存档管理器
 var SaveManager = {
+  // Match the live desk calendar without assigning a date to unbound worlds or old saves without a calendar.
+  currentDateLabel: function(g,p) {
+    var old = typeof g?.date === 'string' ? g.date : '';
+    if (g !== globalThis.GM || p !== globalThis.P || !Number.isSafeInteger(g?.turn) || g.turn < 1 ||
+        typeof getTSText !== 'function') return old;
+    var year = p?.time?.year;
+    if (year == null || !Number.isFinite(Number(year))) year = p?.time?.startYear;
+    if (!(typeof year === 'number' || typeof year === 'string' && year.trim()) || !Number.isFinite(Number(year))) return old;
+    try { return getTSText(g.turn).trim() || old; } catch (_) { return old; }
+  },
+
   maxSlots: 10,
   autoSaveInterval: 5, // 每5回合自动存档
 
@@ -128,7 +139,7 @@ var SaveManager = {
       turn: GM.turn,
       scenarioName: _sc ? _sc.name : '',
       eraName: GM.eraName || '',
-      date: GM.date || '',
+      date: this.currentDateLabel(GM, typeof P !== 'undefined' ? P : null),
       dynastyPhase: GM.eraState ? GM.eraState.dynastyPhase : ''
     };
 

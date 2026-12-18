@@ -4162,6 +4162,7 @@
         "_ltCountTransit",
         "_ltCountUnread",
         "_ltDoIntercept",
+        "_ltDocumentPaper",
         "_ltExcerptToEdict",
         "_ltFindPrimeMinister",
         "_ltGazetteer",

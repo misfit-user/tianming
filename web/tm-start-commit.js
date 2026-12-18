@@ -90,6 +90,13 @@
               transactionId: transactionId,
               schemaVersion: 1,
             };
+            var meta = {
+              turn: saved.GM.turn,
+              source: 'native-start',
+              nativeStartProfile: saved.GM.startContext.startProfileId,
+            };
+            var date = root.SaveManager?.currentDateLabel?.(targetG,targetP);
+            if (date) meta.date = date;
             var payload = await root.TM_SaveDB.createCanonicalPayload(saved, identity);
             var ok = await root.TM_SaveDB.saveManyAtomic(
               [
@@ -97,21 +104,13 @@
                   id: 'autosave',
                   gameState: saved,
                   canonicalPayload: payload,
-                  meta: {
-                    turn: saved.GM.turn,
-                    source: 'native-start',
-                    nativeStartProfile: saved.GM.startContext.startProfileId,
-                  },
+                  meta: meta,
                 },
                 {
                   id: 'slot_0',
                   gameState: saved,
                   canonicalPayload: payload,
-                  meta: {
-                    turn: saved.GM.turn,
-                    source: 'native-start',
-                    nativeStartProfile: saved.GM.startContext.startProfileId,
-                  },
+                  meta: meta,
                 },
               ],
               { transactionId: transactionId, writeGuard: guard },

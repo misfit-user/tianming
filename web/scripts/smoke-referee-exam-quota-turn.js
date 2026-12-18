@@ -4,7 +4,7 @@ const {enter}=require('./lib-referee-rehearsal-storage');
 const exact='诏准下科取士名额由350人调至370人。',fact='每科取士名额 350 → 370，尚未开科。';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const answer=(text,calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
-async function setup(){
+async function prepareAuthor(){
   const w=await enter(),{c,game:g}=w;
   for(const f of ['tm-qiju-ledger.js','tm-edict-outcomes.js','tm-referee-write-civic.js','tm-hongyan-edict-ui.js'])c.load(f);
   const a=g.chars.find(x=>x.id===g.playerCharacterId);
@@ -12,15 +12,19 @@ async function setup(){
   c.P.playerInfo=clone(g.playerInfo);
   c.P.keju={enabled:true,quotaPerExam:350,_quotaBaseline:350};
   c.getTSText=()=> '开成五年正月';
+  let ordinaryWrites=0;
+  c.applyAITurnChanges=()=>{ordinaryWrites++;throw Error('must not run ordinary composite writes');};
+  return {...w,ordinaryWrites:()=>ordinaryWrites};
+}
+async function setup(){
+  const w=await prepareAuthor(),{c,game:g}=w,a=g.chars.find(x=>x.id===g.playerCharacterId);
   c._edictEl=k=>k==='edict-polished-text'?{value:exact}:null;
   c._applyPolishedEdict('replace');
   const e=g.edicts.at(-1);
   assert.equal(e.status,'promulgated');
   assert.deepEqual(clone(e._examPlacesOrigin),{actor:a.id,side:'fa',ref:e.id,from:350,to:370});
   assert(!g._edictTracker?.some(x=>x.id===e.id),'promulgation is not yet execution');
-  let ordinaryWrites=0;
-  c.applyAITurnChanges=()=>{ordinaryWrites++;throw Error('must not run ordinary composite writes');};
-  return {...w,id:e.id,original:clone(e),ordinaryWrites:()=>ordinaryWrites};
+  return {...w,id:e.id,original:clone(e)};
 }
 function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,walked=()=>{}}={}){
   let plan,previous,n=0;
@@ -113,4 +117,4 @@ async function run(){
   console.log('PASS original quota edict: real receipt, no new exam, dual slots, no replay, issuer/source and save-abort negatives');
 }
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={setup,installJudge,verify};
+module.exports={prepareAuthor,setup,installJudge,verify,exact,fact};

@@ -295,18 +295,48 @@ export function archive(limit = 80) {
 // 有司润色：借老面板的流程（它从诏令框取字、等 AI、把结果写进 #edict-polished-text），取回润色稿给新前端改；
 // 颁行或入档时把改定的字放回去再调它的 _applyPolishedEdict。没有密钥时内核直接把合并稿当润色稿
 export const STYLES = [['elegant', '典雅骈文'], ['concise', '简洁明快'], ['ornate', '华丽文藻'], ['plain', '白话文言']];
+const orderFields = (d) => Object.fromEntries(CATS.map(([key]) => [key, d[key]]));
+const rehearsal = () => w.TM?.Referee?.Rehearsal;
+let currentPolish;
+function livePublication(p, g = G()) {
+  if (!p || p !== currentPolish || p.g !== g || p.p !== w.P || p.stamp !== baseStamp(g) || p.turn !== g.turn ||
+      p.actor !== charKey(g) || g.busy || g._endTurnBusy || g._endTurnCommitPending || !rehearsal()?.ownsView?.(g, w.P)) return false;
+  const live = draft();
+  return CATS.every(([key]) => live[key] === p.orders[key]);
+}
 export async function polish(style = 'elegant') {
   if (typeof w._polishEdicts !== 'function') throw new Error('内核缺 _polishEdicts');
-  inject();
+  const g = G(), trial = rehearsal()?.partition();
+  let publication = null;
+  const old = document.getElementById('edict-polished-text');
+  if (trial) {
+    // In the isolated preview the older form is only a temporary carrier for
+    // these five fields. It must not clear unrelated drafts or mirror 行止.
+    publication = currentPolish = Object.freeze({ g, p: w.P, stamp: baseStamp(g), turn: g.turn, actor: charKey(g), orders: Object.freeze(orderFields(draft())) });
+    if (!livePublication(publication, g)) throw new Error('当前案前不可润色，请回本位再定稿');
+    for (const [key, id] of CATS) legacyInput(id).value = publication.orders[key] || '';
+  } else inject();
   const sel = document.getElementById('edict-polish-style');
   if (sel) sel.value = style;
   await w._polishEdicts();
   const ta = document.getElementById('edict-polished-text');
-  return ta ? String(ta.value || '') : '';
+  if (trial && (!livePublication(publication) || !ta || ta === old)) return { text: '', publication: null };
+  return { text: ta ? String(ta.value || '') : '', publication };
 }
-export function applyPolished(text, mode) {
+export function applyPolished(text, mode, publication) {
+  const trial = rehearsal()?.partition(), g = G();
+  if ((trial || publication) && !livePublication(publication, g)) throw new Error('案上的原稿或所扮已变，请重新定稿');
   const ta = document.getElementById('edict-polished-text');
   if (!ta || typeof w._applyPolishedEdict !== 'function') throw new Error('润色稿已失，请重新润色');
+  const prior = trial ? new Set((Array.isArray(g.edicts) ? g.edicts : []).map(e => e?.id)) : null;
+  if (trial && !text.trim()) throw new Error('诏书内容为空，尚未颁行或入档');
   ta.value = text;
   w._applyPolishedEdict(mode === 'keep' ? 'keep' : 'replace');
+  if (!trial) return;
+  const record = g.edicts?.at(-1);
+  if (!livePublication(publication, g) || !record?.id || prior.has(record.id) ||
+      record.turn !== g.turn || record.source !== 'polish' || record.text !== text.trim() ||
+      record.status !== (mode === 'keep' ? 'draft' : 'promulgated')) throw new Error('原诏未颁行或入档，案上草稿仍保留');
+  currentPolish = null;
+  if (mode !== 'keep') setDraft(orderFields(empty()));
 }

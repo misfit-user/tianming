@@ -161,19 +161,35 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
     if (!E.hasAny()) { toast('先拟几句，再请有司润色'); return; }
     polishBtn.disabled = true;
     polishBtn.textContent = '润色中';
-    let text = '';
-    try { text = await E.polish(style.getValue()); } catch (e) { toast(e.message); }
+    let paper;
+    try { paper = await E.polish(style.getValue()); } catch (e) { toast(e.message); }
     polishBtn.disabled = false;
     polishBtn.textContent = prof.ling.polish;
-    if (!text) { toast('有司未呈润色稿'); return; }
-    const ta = h('textarea.ed-polished', { spellcheck: false }, text);
-    ta.value = text;
-    juan({
+    if (!paper?.text) { if (paper) toast('有司未呈润色稿'); return; }
+    const ta = h('textarea.ed-polished', { spellcheck: false }, paper.text);
+    ta.value = paper.text;
+    const publish = (mode, close) => {
+      try {
+        if (paper.publication && sheet.closing) return;
+        E.applyPolished(ta.value, mode, paper.publication);
+        close('ok');
+        if (mode === 'replace') {
+          if (paper.publication) {
+            const live = E.draft();
+            for (const [key, control] of Object.entries(secs)) control.ta.value = live[key] || '';
+            markFilled();
+          }
+          renderDone();
+        }
+        toast(mode === 'replace' ? '已颁行，此回推演整篇并入' : '已存为手稿');
+      } catch (e) { toast(e.message); }
+    };
+    const sheet = juan({
       title: prof.ling.polish, note: E.STYLES.find(([v]) => v === style.getValue())[1], width: '50rem', height: 'min(40rem, 82vh)',
       content: h('div', h('p.ed-lead', '可再改定。颁行则整篇并入此回推演；入档则只存为手稿。'), ta),
       actions: [
-        { label: '颁行', onclick: ({ close }) => { try { E.applyPolished(ta.value, 'replace'); close('ok'); renderDone(); toast('已颁行，此回推演整篇并入'); } catch (e) { toast(e.message); } } },
-        { label: '入档', onclick: ({ close }) => { try { E.applyPolished(ta.value, 'keep'); close('ok'); toast('已存为手稿'); } catch (e) { toast(e.message); } } }
+        { label: '颁行', onclick: ({ close }) => publish('replace', close) },
+        { label: '入档', onclick: ({ close }) => publish('keep', close) }
       ]
     });
   }

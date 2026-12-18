@@ -52,6 +52,13 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',usageText='',dialog,report,progressNote,caseNote,usageNote,waitingNote,findRecord,readReview,renderLink,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
+  const originalFailure={
+    'original-changed':'原凭据或可见范围在核案中变了。请回原入口核对本位、原件或回执。',
+    'case-incomplete':'裁判未核完必审事项，不能作为办结。',
+    'annal-unverified':'史官没有交出可核的回执编次，不能发出试录。',
+    'storage-aborted':'原存档架确认写入中止。请先检查本机存储。',
+    'draft-changed':'封盘前还有未提交的草稿，请回原撰写处核对。未代你清稿。'
+  };
   const onCommitted=(_turn,locate,review)=>{
     if(invalidated)return;
     settledOnDisk=true;
@@ -129,8 +136,10 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       if(text){
         const note=h('p',text);
         if(r.state==='unconfirmed'&&!settledOnDisk&&!restoredText)waitingNote=note;
+        const failure=r.state==='rolled-back'&&r.stopped!==true&&!restoredText&&Object.hasOwn(originalFailure,r.rollbackCause)
+          ?h('p.referee-rollback-detail',originalFailure[r.rollbackCause]):null;
         const usage=usageText?h('p.referee-local-usage',usageText):null;
-        const response=h('div',note,usage);
+        const response=h('div',note,failure,usage);
         let read;
         renderLink=()=>{
           if(invalidated||!settledOnDisk||!report||report.closing)return;
@@ -150,7 +159,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
               openPublicRecord(at);
             }},'查看本回合公开试录');
           }
-          replaceChildren(response,note,usage,details,read&&Number.isSafeInteger(i)&&i>=0?read:null);
+          replaceChildren(response,note,failure,usage,details,read&&Number.isSafeInteger(i)&&i>=0?read:null);
         };
         report=juan({title:'预演回报',content:response,onClosing:()=>{
           usageText='';waitingNote=null;findRecord=null;readReview=null;renderLink=null;

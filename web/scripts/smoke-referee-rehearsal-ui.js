@@ -243,6 +243,23 @@ async function transportAndSettings(){
     assert.equal(/已按停止请求还原/.test(reportNote(report).textContent),mentionsStop);
     report.close('dismiss');
   }
+  for(const [state,cause,expected] of [
+    ['rolled-back','original-changed',/原凭据或可见范围/],
+    ['rolled-back','case-incomplete',/未核完必审事项/],
+    ['rolled-back','annal-unverified',/不能发出试录/],
+    ['rolled-back','storage-aborted',/确认写入中止/],
+    ['rolled-back','draft-changed',/未代你清稿/],
+    ['rolled-back','限知故障原文',null],['unconfirmed','storage-aborted',null]
+  ]){
+    open(game);
+    const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
+    resolve({state,rollbackCause:cause,sameView:true});await done;
+    const report=sheets.at(-1),detail=find(report.opts.content,n=>n.tag==='p.referee-rollback-detail')[0];
+    if(expected)assert.match(detail.textContent,expected);else assert.equal(detail,undefined);
+    assert.doesNotMatch(JSON.stringify(report.opts.content),/限知故障原文/);
+    assert.equal(find(report.opts.content,n=>n.tag==='button').length,0,'no automatic replay or reopen offer');
+    report.close('dismiss');
+  }
   const opened=[], publicButton=sheet=>find(sheet.opts.content,x=>x.tag==='button')[0];
   for(const variant of ['early','late','unavailable','no-callback','rolled-back','changed']){
     open(game,()=>{},null,i=>opened.push(i));

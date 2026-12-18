@@ -319,8 +319,9 @@
       const live=result.state==='rolled-back'&&w.GM===s.g&&w.P===s.p&&R.Pending.playerSeat(s.g);
       const restore=session===s&&live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
       if(result.state==='rolled-back'&&session===s)session=null;
-      const {cancelled,...outcome}=result;
-      return {...outcome,...(cancelled&&job.stopRequested&&restore?{stopped:true}:{}),sameView:restoredView||!!restore||same(s)};
+      const {cancelled,rollbackCause,...outcome}=result;
+      return {...outcome,...(cancelled&&job.stopRequested&&restore?{stopped:true}:{}),
+        ...(rollbackCause&&restore?{rollbackCause}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
     finally{if(busy===job)busy=null;}
   }

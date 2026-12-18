@@ -135,6 +135,20 @@
   }
   // Isolated test calls still use the existing configured entry; the explicit
   // offline port never looks up a credential or uses callAIConversation.
+  function rollbackCause(error) {
+    if(error?.storageOutcome==='aborted')return 'storage-aborted';
+    switch(error?.code){
+      case 'AI_STALE_WORLD':
+      case 'REFEREE_SOURCE_CHANGED':
+      case 'REFEREE_REVIEW_INVALID':
+      case 'REFEREE_ORIGINAL_COUNCIL':return 'original-changed';
+      case 'REFEREE_INCOMPLETE':return 'case-incomplete';
+      case 'REFEREE_STORY_UNVERIFIED':
+      case 'REFEREE_STORY_LIMIT':return 'annal-unverified';
+      case 'REFEREE_OPEN_DRAFT':return 'draft-changed';
+      default:return null;
+    }
+  }
   async function start(options,offline) {
     options = options || {};
     const g = global.GM, p = global.P, signal = options.signal;
@@ -152,7 +166,8 @@
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
     if (txn && txn.rolledBack) return {ok:false, state:'rolled-back', turn:s.turn,
-      ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{cancelled:true}:{})};
+      ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{cancelled:true}:{}),
+      ...(offline&&txn.offlineRefereeRollbackCause?{rollbackCause:txn.offlineRefereeRollbackCause}:{})};
     if (!lease(s)) return {ok:false, state:'world-changed', turn:s.turn};
     return {ok:false, state:'blocked', turn:s.turn};
   }
@@ -405,8 +420,9 @@
       '。先说明优先次序，再逐件核办。'+
       (remembered?'\n本局已核公开记要（往事，不代替现案或现值）：\n'+remembered:'')+'\n案单：\n'+a.docket.render();
     const disclosure=R.Intake.replayGuard(a.docket),modelScope={docket:a.docket};
+    let originalWireError;
     const guardedCall = async (conv, opts, expected) => {
-      function beforeWire(){
+      function assertWire(){
         current(ctx);
         const councilNow=ref.offline&&originalCouncilGate(ref.g);
         if(councilNow)throw message('REFEREE_ORIGINAL_COUNCIL',councilNow.reason);
@@ -415,6 +431,15 @@
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
            JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
           throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');
+      }
+      function beforeWire(){
+        try{assertWire();}
+        catch(e){
+          // The reusable loop folds thrown transport errors into a generic
+          // stop. Preserve only our own original-evidence guard failure.
+          if(ref.offline&&rollbackCause(e)==='original-changed')originalWireError=e;
+          throw e;
+        }
       }
       beforeWire();
       ref.offline?.progress?.(expected ? 'chronicle' : 'judge');
@@ -435,6 +460,7 @@
       gate:() => { current(ctx); return ''; }});
     const got = await run.go();
     current(ctx);
+    if(originalWireError)throw originalWireError;
     if (!got || !got.stop || got.stop.reason !== 'done')
       throw message('REFEREE_INCOMPLETE','裁判未核完全部必审面与实账，本回合没有提交');
     const summary = R.Intake.trialSummary(a.intake,modelScope);
@@ -554,6 +580,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -348,6 +348,9 @@ function _endTurn_saveSnapshot(ctx) {
       if (!_canonicalCommitted) {
         try { await _endTurn_discardStagedTurnData(ctx); } catch (_discardE) { console.warn('[AutoSave] discard staged turn-data failed:', _discardE); }
         if (ctx.meta.refereePreWriteError && e===ctx.meta.refereePreWriteError) throw e;
+        // The isolated report may distinguish a native, terminal abort from
+        // generic save failures; an unconfirmed write still takes reconciliation.
+        if (ctx.meta.transaction?.offlineRefereePresentation && e?.storageOutcome==='aborted') throw e;
       } else {
         _saveWarning('post-commit', e);
         await _snapshotTask;

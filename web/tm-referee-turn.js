@@ -298,12 +298,21 @@
     const fact=R.Civic?.examPlaces?.historicalFact?.(g,src.edict,row.turn,src.matter,src.receipt);
     return fact&&row.text===fact&&row.content===fact?fact:null;
   }
-  function playerCloseout(g,turn){
-    if(g!==global.GM||!g._campaignId||!Number.isSafeInteger(turn)||turn!==g.turn-1)return null;
+  function memoForTurn(g,turn){
+    if(g!==global.GM||!g._campaignId||!Number.isSafeInteger(g.turn)||!Number.isSafeInteger(turn)||turn<1||turn>=g.turn)return null;
     const bank=Array.isArray(g._aiMemory)?g._aiMemory:[];
     const rows=bank.filter(x=>x?.turn===turn&&x._refereeCloseout?.campaign===g._campaignId);
-    if(rows.length!==1||rows[0]._refereeCloseout.schema!==1)return null;
-    const memo=rows[0],done=historicalMemo(g,memo);
+    return rows.length===1&&rows[0]._refereeCloseout.schema===1?rows[0]:null;
+  }
+  function publicMemoFact(g,turn){
+    const memo=memoForTurn(g,turn);
+    return memo?historicalMemo(g,memo):null;
+  }
+  function playerCloseout(g,turn){
+    if(turn!==g?.turn-1)return null;
+    const memo=memoForTurn(g,turn);
+    if(!memo)return null;
+    const done=historicalMemo(g,memo);
     if(!done&&(memo.type!=='turn'||memo.text!==neutralCloseout||memo.content!==neutralCloseout||
        !Array.isArray(memo._refereeCloseout.sources)||memo._refereeCloseout.sources.length!==0))return null;
     return Object.freeze({settled:done?1:0,deferred:R.Intake.visibleCarryCount(g)});
@@ -488,6 +497,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, playerCloseout,
+  R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit, playerCloseout, publicMemoFact,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -192,6 +192,18 @@
     const rows=g.shijiHistory.filter(row=>row?.turn===turn);
     return rows.length===1&&rows[0].generatedBy===rule.tag&&rows[0].refereeHistory===rule.copyTag?rows[0]:null;
   }
+  // Original local archive only: a read, not a session grant or exported chronicle.
+  function readPublicAnnals(idx,turn){
+    const g=w.GM;
+    if(!isolated()||!g?.running||busy||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||
+       session?.pendingCommit||w.__newui?.game?.perspective?.()?.previewing||!Number.isSafeInteger(idx)||idx<0||
+       !R.Pending?.playerSeat(g))return null;
+    const row=publicRecord(g,turn);
+    if(!row||g.shijiHistory[idx]!==row||
+       ['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>row[k])||row.public===false||
+       row.visibility!==undefined&&row.visibility!=='public'||row.audience!==undefined&&row.audience!=='public')return null;
+    try{return R.Turn.publicMemoFact(g,turn);}catch(_){return null;}
+  }
   async function run(ticket,{onCommitted,onRestored,onProgress,onCaseProgress}={}){
     const check=turnLeases.get(ticket);turnLeases.delete(ticket);
     const s=check?.session;
@@ -283,5 +295,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,craftView,prepareCraft,confirmCraft,readPublicAnnals,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

@@ -87,4 +87,5 @@ async function main(){
   assert.equal(w.online(),0);
   console.log('PASS real copy, old import and ordinary archive restore never expose tagged memos to the legacy prompt; ordinary memory and original accounts survive, as does same-partition verified recall');
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={restoreFixture};

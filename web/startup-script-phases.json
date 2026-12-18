@@ -5774,6 +5774,7 @@
         "_appointmentTextOf",
         "_endTurn_collectInput",
         "_endTurn_init",
+        "_endTurn_makeEdictCourier",
         "_generateConsortAudiences",
         "_generateConsortLiterary",
         "_reactToEdicts"

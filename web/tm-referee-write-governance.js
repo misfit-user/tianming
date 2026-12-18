@@ -225,6 +225,69 @@
   R.Civic.declaration=function(g,e){return e.turn===g.turn?declaration(g,e):null;};
   R.Civic.edictTransit.dispatch=dispatch;
 
+  // The isolated turn may dispatch only this exact original declaration.
+  // Do not run the ordinary batch input, ETA replies, or other effect writers.
+  function trialDispatchCandidate(g,ref){
+    if(!list(g.edicts)||!list(g.qijuHistory)||g._edictTracker!=null&&!list(g._edictTracker)||
+       g.letters!=null&&!list(g.letters)||typeof TM.EdictOutcomes?.collect!=='function'||
+       typeof global._endTurn_makeEdictCourier!=='function'||typeof global._ltAddressOutgoing!=='function'||
+       typeof global._ltHerePlace!=='function'||typeof global._ltRouteKm!=='function'||typeof global.calcLetterDays!=='function'||
+       typeof global.getCurrentGameDay!=='function')return null;
+    var papers=g.edicts.filter(e=>e.turn===ref.turn&&e.status==='promulgated'),e=papers[0];
+    if(papers.length!==1||!only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
+        'source','style','styleLabel','polishVersion','_chainEffects','_governanceOrigin'])||
+       g.edicts.some(x=>x!==e&&(x.id===e.id||x.turn===e.turn&&x.polishVersion===e.polishVersion)))return null;
+    var p=declaration(g,e);
+    if(!p||p.kind!=='dispatch'||p.actor!==ref.actor||p.side!==ref.faction||json(p)!==json(e._governanceOrigin)||
+       (g._edictTracker||[]).some(x=>x.id===p.id||x.turn===p.turn&&x.category==='诏书')||
+       (g.letters||[]).some(x=>x._edictId===p.id))return null;
+    var ink=g.qijuHistory.filter(x=>x._edictRef===p.id),q=ink[0];
+    if(ink.length!==1||!only(q,['turn','time','category','content','_edictRef'])||q.turn!==p.turn||q.time!==p.time||
+       q.category!=='诏令'||q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
+    var f=W.localLedgerOwner(),a=W.find('char',p.actor).it,to=W.find('char',p.toId).it,capital=global._ltHerePlace();
+    if(!f||!a||!to||f.id!==p.side||[to.faction,to.factionName].some(x=>x&&x!==f.name&&x!==f.id))return null;
+    var from=province(g,capital,f),dest=province(g,to.location,f),day=global.getCurrentGameDay();
+    var distance=global._ltRouteKm(capital,to.location),duration=global.calcLetterDays(capital,to.location,'urgent');
+    if(!from||!dest||from===dest||province(g,a.location,f)!==from||!Number.isFinite(distance)||distance<=0||
+       !Number.isSafeInteger(day)||day<0||!Number.isSafeInteger(duration)||duration<1)return null;
+    return {e:e,q:q,p:p,to:to,capital:capital};
+  }
+  R.Civic.edictTransit.registerTrial=function(ctx){
+    var ref=R.Turn.current(ctx),g=ref.g,candidate=ref.offline&&ref.ruler&&trialDispatchCandidate(g,ref);
+    if(!candidate)return null;
+    var e=candidate.e, rows=TM.EdictOutcomes.collect(g,{decree:e.text},ref.turn),t=rows[0];
+    if(rows.length!==1||t?.id!==e.id)throw Error('原乡学诏无法单独登记，未交驿');
+    var l=global._endTurn_makeEdictCourier(t,candidate.to,candidate.capital,'urgent','formal_edict');
+    if(!Array.isArray(g.letters))g.letters=[];
+    if(!l||g.letters.some(x=>x.id===l.id))throw Error('交驿原件编号不唯一');
+    g.letters.push(l);
+    Object.assign(t,{_crossFactionChecked:true,_deliveryChecked:true,_deliveryStatus:'sending',
+      _remoteTargets:[candidate.p.name],_letterIds:[l.id]});
+    var proof=dispatch(g,t);
+    if(!proof)throw Error('原交驿手续没能与颁行和驿程同证');
+    t._dispatchOrigin=proof;
+    return {id:e.id,courier:l.id,turn:ref.turn,paper:json(e),ink:json(candidate.q),letter:json(l),tracker:json(t)};
+  };
+  R.Civic.edictTransit.trialRetained=function(g,proof,settling){
+    function exact(rows,key,id,body){
+      var hits=Array.isArray(rows)?rows.filter(x=>x?.[key]===id):[];
+      return hits.length===1&&json(hits[0])===body;
+    }
+    if(!proof||!exact(g.edicts,'id',proof.id,proof.paper)||!exact(g.qijuHistory,'_edictRef',proof.id,proof.ink)||
+       !exact(g.letters,'id',proof.courier,proof.letter)||g.letters.filter(x=>x?._edictId===proof.id).length!==1||
+       !list(g._edictTracker)||g.edicts.some(x=>x?.id!==proof.id&&x?.turn===proof.turn&&x?.status==='promulgated'))
+      return false;
+    var matches=g._edictTracker.filter(x=>x?.id===proof.id||x?.turn===proof.turn&&x?.category==='诏书'),t=matches[0];
+    if(matches.length!==1||t.id!==proof.id||g._edictTracker.some(x=>x!==t&&[x?._letterIds,x?._noticeLetterIds].some(ids=>
+       ids!=null&&(!Array.isArray(ids)||ids.includes(proof.courier)))))return false;
+    if(!settling)return json(t)===proof.tracker&&json(dispatch(g,t))===json(t._dispatchOrigin);
+    // Native turn rendering projects one "not reported" row after the day
+    // advances. It is not a reply or a write permission and may add no effects.
+    var {outcomes,...record}=t;
+    return g.turn===proof.turn+1&&json(record)===proof.tracker&&
+      json(outcomes)===json([TM.EdictOutcomes.missingReport(record,proof.turn,[])]);
+  };
+
   // 只有议前明确选公议、新开席、原封驳、未起复的题名可移到待议册。
   // 本批不复制草诏、发言、席次、站队、模型理由；非新公议、旧留中无证均不接。
   var seats=new WeakMap();

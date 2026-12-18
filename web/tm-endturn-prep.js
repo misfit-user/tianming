@@ -337,6 +337,38 @@ function _reactToEdicts(actions) {
 // - computeExecutionPipeline / processEdictEffects
 // ═══════════════════════════════════════════════════════
 
+// Shared by the old dispatch and the one verified native referee courier.
+// This builds and addresses a single letter; the caller owns its source and insertion.
+function _endTurn_makeEdictCourier(et, ch, capital, urgency, letterType) {
+  var toLoc = ch.location || capital;
+  var days = (typeof calcLetterDays === 'function') ? calcLetterDays(capital, toLoc, urgency) : 5;
+  var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15;
+  var deliveryTurns = Math.max(1, Math.ceil(days / dpv));
+  var nowDay = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
+  var letter = {
+    id: (typeof uid === 'function') ? uid() : 'lt_' + Date.now() + '_' + Math.random(),
+    from: '玩家', to: ch.name,
+    fromLocation: capital, toLocation: toLoc,
+    content: '【' + et.category + '】' + et.content,
+    sentTurn: GM.turn,
+    deliveryTurn: GM.turn + deliveryTurns,
+    replyTurn: GM.turn + deliveryTurns + Math.max(1, Math.ceil(days / dpv)),
+    // 时间制·权威
+    _sentDay: nowDay,
+    _deliveryDay: nowDay + days,
+    _replyDay: nowDay + days * 2 + 3,
+    _travelDays: days,
+    reply: '', status: 'traveling',
+    urgency: urgency,
+    letterType: letterType,
+    _edictId: et.id, // 关联诏令
+    _autoFromEdict: true, // 标记为诏令自动生成
+    _sendMode: 'multi_courier', // 默认多路驿递·更真实·享 ×0.15
+    _replyExpected: true
+  };
+  return typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter;
+}
+
 /** Step 1: 收集玩家输入 */
 function _endTurn_collectInput(ctx) {
   // 原移动、财政改革、外交簿共用记录口，试验只清旧痕；一次性财政段保留独立写主。
@@ -500,34 +532,10 @@ function _endTurn_collectInput(ctx) {
       // 诏令走官驿：常诏经急递铺（日行三百里），军令马上飞递（八百里）；日行五十里是私人捎信的脚程
       var _urgency = et.category === '军令' ? 'extreme' : 'urgent';
       _remoteTargets.forEach(function(ch) {
-        var toLoc = ch.location || _capital;
-        var days = (typeof calcLetterDays === 'function') ? calcLetterDays(_capital, toLoc, _urgency) : 5;
-        var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15;
-        var deliveryTurns = Math.max(1, Math.ceil(days / dpv));
-        var nowDay = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
-        var letter = {
-          id: (typeof uid === 'function') ? uid() : 'lt_' + Date.now() + '_' + Math.random(),
-          from: '玩家', to: ch.name,
-          fromLocation: _capital, toLocation: toLoc,
-          content: '【' + et.category + '】' + et.content,
-          sentTurn: GM.turn,
-          deliveryTurn: GM.turn + deliveryTurns,
-          replyTurn: GM.turn + deliveryTurns + Math.max(1, Math.ceil(days / dpv)),
-          // 时间制·权威
-          _sentDay: nowDay,
-          _deliveryDay: nowDay + days,
-          _replyDay: nowDay + days * 2 + 3,
-          _travelDays: days,
-          reply: '', status: 'traveling',
-          urgency: _urgency,
-          letterType: _ltType,
-          _edictId: et.id, // 关联诏令
-          _autoFromEdict: true, // 标记为诏令自动生成
-          _sendMode: 'multi_courier', // 默认多路驿递·更真实·享 ×0.15
-          _replyExpected: true
-        };
+        var letter = _endTurn_makeEdictCourier(et,ch,_capital,_urgency,_ltType);
+        var toLoc = letter.toLocation;
         if (!GM.letters) GM.letters = [];
-        GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
+        GM.letters.push(letter);
         (_court ? et._noticeLetterIds : et._letterIds).push(letter.id);
         if (typeof addEB === 'function') addEB('诏令传书', '诏令「' + et.content.slice(0,20) + '…」已遣使致' + ch.name + '（' + toLoc + '）');
       });

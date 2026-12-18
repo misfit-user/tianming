@@ -411,7 +411,10 @@
       ref.g._refereeLessons=ref.g._refereeLessons.filter(row=>row!==live);
       tag.removedLesson=requested;
     }
-    if(ref.offline)R.Civic?.examPlaces?.registerTrial?.(ctx);
+    if(ref.offline){
+      R.Civic?.examPlaces?.registerTrial?.(ctx);
+      tag.dispatched=R.Civic?.edictTransit?.registerTrial?.(ctx);
+    }
     apply.advancePoliticalLedger(true);
     const staged = R.Intake.prepare(null,ctx), reserved = R.Intake.reserved(staged.intake,ref.g);
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
@@ -444,6 +447,8 @@
         if(councilNow)throw message('REFEREE_ORIGINAL_COUNCIL',councilNow.reason);
         if(tag.councilSkipBasis&&global.refereeSongCouncilSkipBasis?.(ref.g)!==tag.councilSkipBasis)
           throw message('REFEREE_ORIGINAL_COUNCIL','关闭史事的原议凭据改变，本回合未提交');
+        if(tag.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,tag.dispatched))
+          throw message('REFEREE_SOURCE_CHANGED','本回合原交驿凭据改变，未提交');
         if(!removedLessonRetained(ref,tag.removedLesson))
           throw message('REFEREE_SOURCE_CHANGED','待移除心得或原依据已变，未提交');
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
@@ -558,6 +563,8 @@
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.offline){
+      if(a.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,a.dispatched,true))
+        throw message('REFEREE_SOURCE_CHANGED','待封存的本期交驿凭据已变，未提交');
       if(!removedLessonRetained(ref,a.removedLesson))
         throw message('REFEREE_SOURCE_CHANGED','待封存的心得移除不再与原凭据相符');
       if(a.royalNotice&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.royalNotice))

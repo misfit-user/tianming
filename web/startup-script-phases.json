@@ -5469,6 +5469,7 @@
         "_tmSeedHistoryBackground",
         "_tmSongCouncilActor",
         "_tmSongCouncilBranches",
+        "_tmSongCouncilEvidence",
         "_tmSongCouncilId",
         "_tmSongCouncilLive",
         "_tmSongCouncilScenario",
@@ -5485,6 +5486,8 @@
         "getCurrentYear",
         "getValueByPath",
         "readRefereeSongCouncil",
+        "readRefereeSongCouncilProof",
+        "refereeSongCouncilRetained",
         "setValueByPath",
         "showHistoryEventModal",
         "triggerRigidEvent"

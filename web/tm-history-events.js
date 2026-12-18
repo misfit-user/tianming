@@ -381,6 +381,41 @@ function _tmSongCouncilLive(){
   }else if(entries.length)return null;
   return {s,m,w,g,p,active};
 }
+// The offline referee may check only the current player's already signed
+// original this turn. No choice list, draft, grant, or public history is returned.
+function _tmSongCouncilEvidence(g,turn){
+  var tm=window.TM;
+  if(g!==GM||tm?.Referee?.Rehearsal?.ownsView(g,P)!==true||
+     window.__newui?.game?.perspective?.()?.previewing)return null;
+  var s=_tmSongCouncilSource(g),m=g.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil,r=w?.decision;
+  var seat=tm.Referee.Pending.playerSeat(g);
+  function visible(x){
+    return x&&x.public!==false&&['private','secret','hidden','_hidden','isHidden','_secret','screened'].every(k=>!x[k])&&
+      (x.audience===undefined||x.audience==='public')&&(x.visibility===undefined||x.visibility==='public');
+  }
+  if(!s||!visible(s.event)||!visible(m)||!visible(w)||!visible(r)||m.turn!==3||m.resolved||r.turn!==turn||
+     w.proof!==s.proof||w.campaign!==g._campaignId||w.timeline!==g._timelineId||
+     !seat?.ruler||seat.a.id!==_tmSongCouncilActor||w.actor!==seat.a.id||w.side!==seat.f.id)return null;
+  var branch=Number.isSafeInteger(r.index)&&s.event.branches[r.index];
+  if(!visible(branch)||r.choice!==branch.name||!Array.isArray(r.effects))return null;
+  var keys=Object.keys(branch.impact);
+  if(keys.length!==r.effects.length||!keys.every((key,i)=>{
+    var x=r.effects[i];
+    return visible(x)&&x.key===key&&Number.isFinite(x.before)&&x.after===_tmSongCouncilValue(x.before,branch.impact[key]);
+  }))return null;
+  var rows=(Array.isArray(g.biannianItems)?g.biannianItems:[]).filter(x=>x?.ref===_tmSongCouncilId),entry=rows[0];
+  var details=_tmSongCouncilText(r.effects);
+  if(rows.length!==1||!visible(entry)||entry.turn!==r.turn||entry.type!=='history_event'||
+     entry.title!==s.event.name+'：'+branch.name||entry.content!==details)return null;
+  return {id:_tmSongCouncilId,proof:JSON.stringify([s.proof,w.campaign,w.timeline,w.actor,w.side,r,entry]),
+    text:'本人原议回执（第 '+r.turn+' 回合）：'+branch.name+'。当时实账：'+details+'。只核已签原据，不重作决定。'};
+}
+function readRefereeSongCouncilProof(g){
+  return g?_tmSongCouncilEvidence(g,g.turn):null;
+}
+function refereeSongCouncilRetained(g,turn,proof){
+  return g?.turn===turn+1&&_tmSongCouncilEvidence(g,turn)?.proof===proof;
+}
 function _tmSongCouncilValue(before,delta){return Math.max(0,Math.min(100,before+delta));}
 function _tmSongCouncilText(effects){return effects.map(r=>r.key+'：'+r.before+' → '+r.after).join('；');}
 function readRefereeSongCouncil(){

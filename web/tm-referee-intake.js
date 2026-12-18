@@ -207,6 +207,21 @@
         evidence:{key:'timeline:'+review.id,...material},title:review.status==='invalidated'?'原据有变，待复核':'到期待复核'});
     }
   }
+  // A royal client's source is never part of the public signal/progress feed.
+  function councilSignal(g,offline){
+    const view=offline&&global.readRefereeSongCouncilProof?.(g);
+    if(!view)return null;
+    const key='songCouncil:'+view.id;
+    return {kind:'royalNotice',keys:[key],from:'本人原议',important:true,title:'本人已签原议待核',
+      evidence:{key,text:view.text,proof:view.proof}};
+  }
+  function freshEvidence(s){
+    const sources=new Map();
+    signals(s.g,row=>sources.set(row.evidence.key,row.evidence));
+    const royal=councilSignal(s.g,s.offline);
+    if(royal)sources.set(royal.evidence.key,royal.evidence);
+    return sources;
+  }
   // 相交关系取传递闭包。多份决定牵涉同一实体库/职位/人，先按冲突保守挂起，不替模型挑胜者。
   function groups(rows){
     const parent=rows.map((_,i)=>i),owner=new Map(),merged=new Map();
@@ -302,6 +317,8 @@
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
     signals(g,add);
+    const royal=councilSignal(g,offline);
+    if(royal)add(royal);
     (Array.isArray(pending)?pending:[]).forEach(p=>{
       const v=p&&R.Pending.trialOwned(p)===(trial===true)&&R.Pending.view(p.sourceId);
       if(!v)return;
@@ -423,6 +440,11 @@
     if(!s||!s.ids.has(item.id))return '案单或回合已经变更';
     if(s.collisions.has(item.id))return '同一标的待辨，须留案';
     if(done.result!=null||typeof done.account!=='string')return '本次只按回执与经过核账';
+    if(item.kind==='royalNotice'){
+      const prior=s.evidence.get(item.id)?.[0],seen=s.councilReads?.get(item.id);
+      return prior&&Number.isSafeInteger(seen)&&seen<ctx.round&&sameEvidence(prior,freshEvidence(s).get(prior.key))&&
+        done.account==='已核本人原议，不重作决定。'?'':'另轮先调本人原议，再按「已核本人原议，不重作决定。」核阅，不得另选或追加效果';
+    }
     if(s.examQuotas.has(item.id)&&rows.length){
       const proof=examQuotaReceipt(s,item.id,rows);
       return proof&&done.account===R.Civic.examPlaces.trialFact(proof)?'':'请按本件原制度回执核账，不报已开科或录取';
@@ -449,6 +471,11 @@
     return s.offline&&item.kind==='review'&&!s.selected.has(item.id)&&!s.collisions.has(item.id)&&
       item.keys.length===1&&material?.length===1&&material[0].due?material[0]:null;
   }
+  function signedCouncilProof(intake,ctx){
+    const s=scope(intake,ctx);
+    const item=s?.docket.items().find(x=>x.kind==='royalNotice'&&x.status==='closed');
+    return item?s.evidence.get(item.id)[0].proof:null;
+  }
   function closeReviewReads(intake,ctx){
     const s=scope(intake,ctx);
     if(!s?.offline)return null;
@@ -460,6 +487,7 @@
     const s=scopes.get(intake),trial=s.trialCtx;
     s.book=writes.book;
     s.reviewed=new Map();
+    s.councilReads=new Map();
     s.acknowledged=new Map();
     function active(a,ctx){
       const s=scope(intake,ctx);
@@ -471,12 +499,15 @@
         if(!s)return reject('无此在办件');
         const evidence=s.evidence.get(a.matter),material=[];
         if(evidence){
-          const live=new Map();
-          signals(s.g,row=>live.set(row.evidence.key,row.evidence));
+          const live=freshEvidence(s);
           if(evidence.some(e=>!sameEvidence(e,live.get(e.key))))return reject('原案已变或不再公开，不能调卷');
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
+        if(x.kind==='royalNotice'){
+          s.councilReads.set(x.id,ctx.round);
+          notes.push('另轮可用「已核本人原议，不重作决定。」核阅签收；不可变更任何原选项。');
+        }
         if(reviewEvidence(s,x)){
           s.reviewed.set(x.id,ctx.round);
           notes.push('另轮可用 acknowledgeDueReview 签收这条到期提醒；原案仍由吏治审理。');
@@ -593,6 +624,11 @@
         if(live.ruler&&live.f.id===p.side)visible.push({id:actual.receipt,actionId:actual.actionId,text:book[0].fact});
         continue;
       }
+      if(item.kind==='royalNotice'&&item.status==='closed'){
+        if(item.account!=='已核本人原议，不重作决定。'||!s.councilReads.has(item.id)||s.book.of(item.id).length)
+          throw Error('本人原议仅可核读，不得另作处置');
+        continue;
+      }
       if(!decisions){
         if(item.status!=='deferred')throw Error('无写主件不能宣布办成，只能留案');
         continue;
@@ -631,8 +667,7 @@
     function current(){
       const s=scope(intake,{docket});
       if(!s)return '';
-      const fresh=new Map(),proof=[];
-      signals(s.g,row=>fresh.set(row.evidence.key,row.evidence));
+      const fresh=freshEvidence(s),proof=[];
       if(s.carried.size){
         const issues=publicIssueProofs(s.g);
         if([...s.carried].some(([id,prior])=>issues.get(id)!==prior))return '';
@@ -674,5 +709,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,signedCouncilProof,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

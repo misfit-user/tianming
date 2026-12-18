@@ -920,7 +920,21 @@
     var planning = root.GM && root.GM._npcActionState && root.GM._npcActionState.planning || {}, pending = Array.isArray(planning.pending) ? planning.pending.filter(function (q) { return q && q.actorId === String(ch && ch.id) && q.status === 'pending'; }) : [];
     return { ordinaryMode: 'local', localDue: localOnlyDue(ch), planningPending: pending.length, modelRequired: pending.length > 0, compatibilityPath: true };
   }
-  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
+  // Answer only the original, arrived in-person greeting; do not wake unrelated plans.
+  function replyPresentGreeting(planId){
+    var g=root.GM,D=domain(),p=D?.get(planId),a=p?.localActivity;
+    if(!g||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||a?.kind!=='greeting'||
+       a.contactMode!=='greeting_in_person'||p.status!=='awaiting_response'||p.messages.length!==1)return null;
+    var from=D.person(p.actorId,g),to=D.person(p.targetId,g),m=p.messages[0];
+    var receipt=g._npcActionState?.receipts?.[JSON.stringify([m.actionId,m.phase])]?.result;
+    if(!D.controlled(from,g)||D.controlled(to,g)||!D.greetingPresent(from,to,g)||m.status!=='delivered'||m.kind!=='request'||
+       m.fromId!==p.actorId||m.toId!==p.targetId||m.deliveryRef?.sourceMessageId!==m.id||receipt?.source!=='daily-human'||
+       receipt.planId!==p.id||receipt.actorId!==p.actorId||receipt.outcome!=='submitted'||receipt.activityKind!=='greeting')return null;
+    var options=dueCandidates(to,[p]);
+    if(options.length!==1||options[0].action.phase!=='respond')return null;
+    return D.submitNPC(to,Object.assign({actionId:'present-reply:'+m.actionId},options[0].action),{inlineDelivery:true});
+  }
+  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };

@@ -163,6 +163,62 @@ export function person(name) {
     group: '', foreign: false, travel: '', travelDays: 0, blocked: false, unread: 0, fresh: 0, transit: 0, lost: 0, away: !c ? 'unknown' : c.alive === false || c.dead === true ? 'dead' : 'near' };
 }
 
+// 同地不是驿递名册的一组。用日常行动账核人、地点、额度与本次已送达答复。
+function greetingWorld(){
+  const g=G(),d=w.TM?.NPC?.DailyActivities,me=player(g),trial=w.TM?.Referee?.Rehearsal;
+  if(!g.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||w.__newui?.game?.perspective?.()?.previewing||
+     (trial?.partition?.()&&!trial.ownsView?.(g,w.P))||!me||me.alive===false||me.id!==g.playerCharacterId||
+     !d?.controlled(me,g)||d.person(me.id,g)!==me||!d.exactLocation(me,g))return null;
+  return {g,d,me,p:w.P,turn:g.turn,day:d.day(g),gen:w._tmLoadGen||0};
+}
+function eligibleGreetings(s){
+  if(!s)return [];
+  const {g,d,me,turn,day}=s,b=d.budget(me,g);
+  if(b.steps>=d.config.dailySteps||b.starts>=d.config.dailyStarts)return [];
+  const known=d.knownIds(me,g),ids=new Map(),names=new Map();
+  const chars=Array.isArray(g.chars)?g.chars:[];
+  for(const c of chars)if(c){
+    ids.set(c.id,(ids.get(c.id)||0)+1);const n=String(c.name||'').trim();names.set(n,(names.get(n)||0)+1);
+  }
+  const previous=d.readState(g)?.cooldowns;
+  const open=new Set(d.plans(g).filter(p=>p.actorId===me.id&&p.localActivity?.kind==='greeting'&&!d.terminal(p)).map(p=>p.targetId));
+  const here=d.exactLocation(me,g);
+  return chars.filter(c=>{
+    if(!c?.id||!c.name||c.name!==c.name.trim()||c===me||d.controlled(c,g)||ids.get(c.id)!==1||names.get(c.name)!==1||
+       (!known.has(c.id)&&c.publicIdentity!==true&&c.visibility!=='public')||open.has(c.id))return false;
+    const last=previous?.[me.id+':'+c.id+':greeting'];
+    return (!last||(last.turn!==turn&&Number.isFinite(last.day)&&day>=last.day+d.config.contactCooldownDays))&&
+      d.exactLocation(c,g)===here&&d.greetingPresent(me,c,g);
+  });
+}
+const greetingTickets=new WeakMap();
+export function nearbyGreetings(){
+  return eligibleGreetings(greetingWorld()).map(c=>({id:c.id,name:c.name}));
+}
+export function offerNearbyGreeting(displayed){
+  const state=greetingWorld();
+  const target=eligibleGreetings(state).find(c=>c.id===displayed?.id&&c.name===displayed.name);
+  if(!target)return null;
+  const token=Object.freeze({});
+  greetingTickets.set(token,{state,target,name:target.name,place:state.d.exactLocation(target,state.g)});
+  return token;
+}
+export function startNearbyGreeting(token){
+  const saved=greetingTickets.get(token);greetingTickets.delete(token);
+  const live=greetingWorld();
+  if(!saved||!live||Object.keys(live).some(k=>saved.state[k]!==live[k])||
+     saved.name!==saved.target.name||saved.place!==live.d.exactLocation(saved.target,live.g)||
+     !eligibleGreetings(live).includes(saved.target))return null;
+  const key=live.d.ticket(live.me,{activityKind:'greeting',targetId:saved.target.id,contactMode:'greeting_in_person'});
+  const sent=key&&live.d.submitHuman(key);
+  if(sent?.outcome!=='submitted'||!sent.planId)return null;
+  let answer;
+  try { answer=w.TM?.NPC?.LocalAI?.replyPresentGreeting(sent.planId); } catch (_) {}
+  const delivered=sent.deliveryRefs?.length===1;
+  const replyId=answer?.deliveryRefs?.length===1?answer.deliveryRefs[0].sourceMessageId:null;
+  return { delivered,replyId:replyId&&byId(replyId)?replyId:null };
+}
+
 // ---------- 往来书札 ----------
 const URG = Object.fromEntries(URGENCY.map(([k, l]) => [k, l]));
 const dateOf = (turn) => { const f = fn('getTSText'); return f && turn != null ? f(turn) : turnTag(turn); };
@@ -215,7 +271,7 @@ function view({ l, out }) {
     ...(paper ? { [w._ltDocumentPaper.field(paper.kind)]: paper.ready?'ready':paper.due?'waiting':'unverified',
       ...(paper.due ? {[w._ltDocumentPaper.field(paper.kind)+'Due']:paper.due} : {}) } : {}),
     id: l.id, out, from: l.from, to: l.to, typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),
-    urgency: URG[l.urgency] || '驿递', cipher: l._cipher && l._cipher !== 'none' ? label('LETTER_CIPHERS', l._cipher) || '' : '',
+    urgency: l._localActivity&&l._localContactMode==='greeting_in_person'?'当面':(URG[l.urgency] || '驿递'), cipher: l._cipher && l._cipher !== 'none' ? label('LETTER_CIPHERS', l._cipher) || '' : '',
     token: l._tokenUsed ? label('LETTER_TOKENS', l._tokenUsed) : '',
     mode: l._sendMode === 'secret_agent' ? `密使${l._agentName ? '·' + l._agentName : ''}` : l._sendMode === 'multi_courier' ? '多路' : '',
     multi: l._multiRecipients || 0, date: dateOf(l.sentTurn), day: typeof l._sentDay === 'number' ? l._sentDay : (l.sentTurn || 0) * 1000,

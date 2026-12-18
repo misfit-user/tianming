@@ -7,7 +7,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
 import { homography } from '../core/homography.js';
-import { qianzi, faceDot as avatar, loadFonts } from '../kit/index.js';
+import { qianzi, juan, faceDot as avatar, loadFonts } from '../kit/index.js';
 
 const FOLD_W = 1180, FOLD_H = 780;
 const PAD_X = 84, PAD_Y = 72, COL = 46;                   // 版心边距与行距：朱丝栏每 46px 一道，版心正好 22 行
@@ -168,6 +168,26 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       : h('p.lt-none', `近五月未有${t.intercepted}；他人私下的往来一旦为耳目所得，便录于此处`));
   }
   // 名册
+  let greetingSheet = null;
+  function greet(c) {
+    if (!opened || closing || multi || game.perspective?.()?.previewing) return;
+    const token = L.offerNearbyGreeting?.(c);
+    if (!token) { renderRoster(); return; }
+    greetingSheet?.close('changed');
+    const epoch = readEpoch;
+    const sheet = juan({title:'当面通问',note:'只问起居，不寄驿递书札',width:'31rem',
+      content:h('p','向同在此处的'+c.name+'问安。回应随对方情形，不替其作答。'),
+      actions:[{label:'确认通问',onclick:({close})=>{
+        if(sheet.closing||greetingSheet!==sheet||readEpoch!==epoch||!opened||closing||multi||game.perspective?.()?.previewing)return;
+        const sent=L.startNearbyGreeting(token);
+        close(sent?'ok':'expired');
+        if(!sent) { toast('本次通问未能登记，请核对本位及所在。');renderRoster();return; }
+        if(sent.replyId) { setTab('inbox');toast('当面答话已录入来函，可自行阅看。'); }
+        else { renderRoster();toast(sent.delivered?'当面通问已送达，尚无答话。':'已登记通问，尚未核到送达。'); }
+      }}]});
+    greetingSheet=sheet;
+    sheet.closed.then(()=>{if(greetingSheet===sheet)greetingSheet=null;});
+  }
   function renderRoster() {
     search.placeholder = `检索${num(roster.length)}人……`;
     multiBtn.classList.toggle('on', multi);
@@ -182,8 +202,11 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     }
     // 本方各区划按人数多寡，外方殿后；一片之内有新信、有信在途的人在前
     const order = [...groups.entries()].sort((a, b) => (a[1][0].foreign - b[1][0].foreign) || (b[1].length - a[1].length));
-    if (!order.length) { replaceChildren(list, h('p.lt-none', q ? `无人合「${query}」` : '四方无可传书之人')); return; }
-    replaceChildren(list, order.map(([g, people]) => h('section',
+    const local = multi||game.perspective?.()?.previewing?[]:(L.nearbyGreetings?.()||[]).filter(c=>!q||c.name.toLowerCase().includes(q));
+    const nearby = local.length?section('同地通问',null,local.map(c=>h('button.lt-pi.lt-greeting',{type:'button',onclick:()=>greet(c)},
+      h('span.who',h('b',c.name),h('small','当面问候'))))):null;
+    if (!order.length && !nearby) { replaceChildren(list, h('p.lt-none', q ? `无人合「${query}」` : '四方无可传书之人')); return; }
+    replaceChildren(list, nearby, order.map(([g, people]) => h('section',
       h('h4', h('span', g), h('small', `${num(people.length)}人`)),
       [...people].sort((a, b) => (b.fresh - a.fresh) || (b.transit - a.transit)).map((c) => {
         const on = multi ? picked.has(c.name) : person && person.name === c.name;
@@ -634,6 +657,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
   function resetState() {
+    greetingSheet?.close('changed');
     readEpoch++;
     person=null;multi=false;picked.clear();mode='idle';current=null;clearReply();keep=new Set();
   }

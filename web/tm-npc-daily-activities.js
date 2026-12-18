@@ -124,6 +124,13 @@
     var a = exactLocation(from, g), b = exactLocation(to, g);
     return !!a && a === b;
   }
+  function greetingPresent(from,to,g){
+    return canDeliver(from,to,g)&&[from,to].every(function(ch){
+      return !ch.hidden&&!ch._hidden&&!ch.isHidden&&!ch.private&&!ch._private&&!ch.isSecret&&
+        ch.secret!==true&&ch.secret!=='true'&&!ch._secret&&!ch.privateLocation&&!ch._privateLocation&&!ch.hiddenLocation&&!ch.locationHidden&&
+        !/^(private|secret|hidden)$/.test(ch.visibility||'')&&!ch.captured&&!ch._captured&&!ch.capturedBy;
+    });
+  }
   function knownIds(ch, g) {
     g = g || game(); var set = new Set([id(ch)]), cached = readIndex && readIndex.game === g && readIndex.chars === g.chars ? readIndex : null;
     var uniqueNames = cached ? cached.names : new Map();
@@ -441,6 +448,8 @@
     if (!p) {
       var target = person(d.targetId), third = kind === 'introduction' ? person(d.thirdPartyId) : null;
       if (!target || target === actor || !knows(actor, target)) return result('blocked', 'known_specific_recipient_required');
+      if (d.contactMode === 'greeting_in_person' && (kind !== 'greeting' || !controlled(actor) || controlled(target) ||
+          !greetingPresent(actor,target))) return result('blocked','known_same_place_greeting_required');
       if (kind === 'introduction' && (!third || third === actor || third === target || !knows(actor, third))) return result('blocked', 'known_distinct_third_person_required');
       var task = kind === 'assistance' ? taskFor(actor, d.task) : kind === 'consultation' ? Object.assign({}, d.consultation || {}, { topicId: text(d.consultation && d.consultation.topicId), question: text(d.consultation && d.consultation.question) }) : null;
       var consultationBasisResult = null;
@@ -465,7 +474,7 @@
           sourceOpportunity: kind === 'consultation' ? copy(task.sourceOpportunity) : null,
           preferredExchange: kind === 'consultation' ? text(task.preferredExchange || task.exchangeChoice || 'explain') : '',
           shortPlan: kind === 'consultation' ? { id: 'short:' + d.actionId, steps: [{ id: 'request', status: 'current' }, { id: 'response', status: 'pending' }, { id: 'exchange', status: 'pending' }, { id: 'question', status: 'pending' }, { id: 'answer', status: 'pending' }, { id: 'followup', status: 'pending' }, { id: 'reflection', status: 'pending' }], current: 'request', attempts: 0 } : null,
-          createdDay: day(), expiresDay: day() + config.timeoutDays, deferrals: 0, contactMode: 'correspondence', sourceGoalId: text(d.sourceGoalId), sourceContact: contactFor(actor, target) } };
+          createdDay: day(), expiresDay: day() + config.timeoutDays, deferrals: 0, contactMode: d.contactMode === 'greeting_in_person' ? 'greeting_in_person' : 'correspondence', sourceGoalId: text(d.sourceGoalId), sourceContact: contactFor(actor, target) } };
       ledger().ensurePlans(game()).push(p);
       readState().cooldowns[pair] = { day: day(), turn: game().turn, planId: p.id };
       message(p, key, p.targetId, 'request', requestText(kind, actor, target, third, task), {
@@ -736,7 +745,8 @@
       id: m.id, fromId: m.fromId, toId: m.toId, from: from ? from.name : '传递记录', to: to.name,
       subjectLine: p.intent, content: m.content, sentTurn: m.sentTurn, deliveryTurn: game().turn,
       status: 'returned', letterType: 'personal', _npcInitiated: true, _playerRead: false,
-      _replyExpected: false, npcPlanId: p.id, npcMessageId: m.id, _localActivity: true
+      _replyExpected: false, npcPlanId: p.id, npcMessageId: m.id, _localActivity: true,
+      ...(p.localActivity.contactMode==='greeting_in_person'?{_localContactMode:'greeting_in_person'}:{})
     });
   }
   function receive(p, m) {
@@ -975,15 +985,16 @@
     ['response', 'task', 'meeting', 'consultation', 'exchangeChoice'].forEach(function (field) { if (selection && selection[field] != null) d[field] = copy(selection[field]); });
     if (d.planId) { d.expectedRevision = t.revision; d.termsVersion = t.termsVersion; }
     issued.add(d);
+    if(!d.planId&&d.activityKind==='greeting'&&d.contactMode==='greeting_in_person')inlineDeliveries.add(d);
     var receipt;
     try { receipt = ledger().executeHuman(actor, d, { _npcLease: t.lease }, commit); }
-    finally { issued.delete(d); }
+    finally { issued.delete(d);inlineDeliveries.delete(d); }
     if (/^(submitted|completed|noop)$/.test(receipt.outcome)) tickets.delete(key);
     return receipt;
   }
   var api = { config: config, day: day, migrate: migrate, readState: readState, budget: budget, controlled: controlled,
     isPlan: isPlan, get: get, plans: plans, terminal: terminal, knownIds: knownIds, knows: knows, relation: relation, relationKind: relationKind, contactFor: contactFor,
-    material: material, materialOptions: materialOptions, selectMaterial: selectMaterial, relationshipIds: relationshipIds, exactLocation: exactLocation, canDeliver: canDeliver,
+    material: material, materialOptions: materialOptions, selectMaterial: selectMaterial, relationshipIds: relationshipIds, exactLocation: exactLocation, canDeliver: canDeliver, greetingPresent:greetingPresent,
     topicInfo: topicInfo, consultationHistory: consultationHistory, consultationOpportunities: consultationOpportunities, consultationBasis: consultationBasis,
     person: person, spend: spend, relationshipRefs: relationshipRefs, commit: commit, submitNPC: submitNPC, afterVerifiedCommit: afterVerifiedCommit, verifyEvidence: verifyEvidence, needsAdvance: needsAdvance, advanceWithin: advanceWithin,
     view: view, ticket: ticket, submitHuman: submitHuman, withIndex: withIndex, revokeTickets: function () { tickets.clear(); } };

@@ -23,6 +23,27 @@
     return {name,description,effect,parameters:{type:'object',additionalProperties:false,required:fields,properties},
       handler:(a,ctx)=>exact(a,fields)?handler(a,ctx):reject('只收列明的参数')};
   }
+  // Official rule packs describe domain checks, never original account facts.
+  const rules=Object.freeze({
+    transferPublic:Object.freeze({title:'公库交割',when:'登记原拨付待核',
+      text:'只核原决定的同方实体库与明确资源。分别对照两边原账、授权与到账凭据。请求、同意、在途和实付是不同状态；账没到不报完成，不把限知库数写进公开史。'}),
+    fillVacancy:Object.freeze({title:'原缺实任',when:'登记原任命待核',
+      text:'只核现任权责、本辖唯一实缺及原候选人。查清原职位与应办手续，不能用计划或新头衔代替入册。没有同号实任回执不能报已经任命。'}),
+    settleExamPlaces:Object.freeze({title:'取士额与开科',when:'有原颁行的取士额诏',
+      text:'逐字核颁行原文、署名和现额，另轮才按原诏改额。不从修志、呈议、拟稿推断已经颁行。改的是每科取士名额，不是开科、阅卷或录取。'})
+  });
+  function ruleOf(s,id){
+    if(!s?.trial||s.collisions.has(id))return '';
+    if(s.examQuotas.has(id))return 'settleExamPlaces';
+    const rows=s.selected.get(id),tool=rows?.length===1?rows[0].tool:'';
+    return Object.hasOwn(rules,tool)?tool:'';
+  }
+  function ruleCatalogue(intake){
+    const s=scopes.get(intake);
+    if(!s?.trial)return [];
+    return [...new Set(s.docket.items().map(x=>ruleOf(s,x.id)).filter(Boolean))]
+      .map(id=>({id,title:rules[id].title,when:rules[id].when}));
+  }
   function gapTools(intake){
     const fields=['matter','kind'];
     function respond(a,ctx,report){
@@ -362,6 +383,12 @@
         return {ok:true,text:'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
+    if(ruleCatalogue(intake).length)tools.push(spec('readRulePack','取本案的官方规矩正文；只读，不代替调原卷或写前查看。',['matter','rule'],(a,ctx)=>{
+      const s=active(a,ctx);
+      if(!s||ruleOf(s,a.matter)!==a.rule)return reject('规矩包不适用此在办原案');
+      const r=rules[a.rule];
+      return {ok:true,text:r.title+'：'+r.text,matters:[a.matter]};
+    }));
     if(scopes.get(intake).examQuotas.size)tools.push(spec('settleExamPlaces','只落实本件原诏的每科取士名额；另轮先逐字读原诏，参数不收名额、任命或开科。',
       ['matter','source'],(a,ctx)=>{
         const s=active(a,ctx),offer=s?.examQuotas.get(a.matter);
@@ -477,5 +504,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

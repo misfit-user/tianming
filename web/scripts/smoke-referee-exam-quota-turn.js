@@ -26,9 +26,10 @@ async function setup(){
   assert(!g._edictTracker?.some(x=>x.id===e.id),'promulgation is not yet execution');
   return {...w,id:e.id,original:clone(e)};
 }
-function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,walked=()=>{}}={}){
-  let plan,previous,n=0;
+function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,walked=()=>{}}={}){
+  let plan,previous,n=0,system;
   w.hook((conv,opt)=>{
+    try {
     if(opt.id==='referee-chronicle'){
       const rows=JSON.parse(conv.messages[0].text).rows;
       assert.deepEqual(rows.map(r=>r.fact),requested?[fact]:[]);
@@ -37,6 +38,15 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       if(format==='cut')return {...result,stop:'max_tokens',truncated:true};
       if(format==='broken')return answer('这份试录不是回执编号表。');
       return result;
+    }
+    if(readRules){
+      system??=conv.system;
+      assert.equal(conv.system,system,'prefix stays identical while using the pack');
+      assert.equal(conv.tools.some(t=>t.name==='readRulePack'),requested);
+      if(requested){
+        assert.match(system,/取士额与开科/);
+        assert.doesNotMatch(system,/逐字核颁行原文|350|370|公库交割|原缺实任/);
+      }else assert.doesNotMatch(system,/readRulePack|取士额与开科/);
     }
     if(!plan){
       const ids=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm),m=>m[1]),order=ids.find(x=>x.includes('/order/')),facets=ids.filter(x=>x.includes('/facet/'));
@@ -50,6 +60,16 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
         ['settleExamPlaces',args,false],['settleExamPlaces',args,true],
         ['closeMatter',{matter:order,account:'已经开科并录取'},true],['closeMatter',{matter:order,account:fact},false]
       ]:[];
+      if(readRules&&requested){
+        // Keep the intentional failures below the actual no-progress threshold.
+        plan.splice(2,2);
+        plan.unshift(
+          ['readRulePack',{matter:facets[0],rule:'settleExamPlaces'},true],
+          ['readRulePack',{matter:order,rule:'transferPublic'},true],
+          ['readRulePack',{matter:order,rule:'settleExamPlaces',authority:'yes'},true],
+          ['readRulePack',{matter:order,rule:'settleExamPlaces'},false]
+        );
+      }
       if(deferSecond){
         const second=ids.find(x=>x.includes('/signal/'));assert(second);
         plan.push(['deferMatter',{matter:second,reason:'原公开材料待核，未办结'},false]);
@@ -59,9 +79,15 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       const result=conv.messages.at(-1).results?.[0];
       assert.equal(result?.name,previous[0]);assert.equal(!!result.isError,previous[2],result.content);
       if(previous[0]==='inspectMatter')assert.match(result.content,/原颁行.*350.*370/s);
+      if(previous[0]==='readRulePack'&&!previous[2]){
+        assert.match(result.content,/不是开科、阅卷或录取/);
+        assert.doesNotMatch(result.content,/350|370/);
+        assert.equal(w.c.P.keju.quotaPerExam,350,'a rule read is not a write');
+      }
     }
     previous=plan.shift();
     return previous?answer('',[{name:previous[0],input:previous[1],id:'original-quota-'+(++n)}]):answer('依原件收工。');
+    } catch(error) { w.errors.push(String(error.stack||error));throw error; }
   });
 }
 function verify(w,g,k,turn){
@@ -76,11 +102,11 @@ function verify(w,g,k,turn){
   assert.doesNotMatch(JSON.stringify(g.shijiHistory),/录取|350|370/);
 }
 async function run(){
-  const w=await setup();installJudge(w);
+  const w=await setup();installJudge(w,{readRules:true});
   const run=()=>w.B.run(w.B.request().ticket);
   assert.equal((await run()).state,'committed',w.errors.join('\n'));
   verify(w,w.game,w.c.P.keju,2);
-  installJudge(w,{requested:false});
+  installJudge(w,{requested:false,readRules:true});
   assert.equal((await run()).state,'committed',w.errors.join('\n'));
   verify(w,w.game,w.c.P.keju,3);
   for(const key of ['autosave','slot_0']){const g=(await w.db.api.load(key)).gameState.GM;verify(w,g,g._savedKeju,3);}

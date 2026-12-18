@@ -209,11 +209,13 @@
     if (reserved.size !== finalReserved.size || [...reserved].some(([k,v]) => finalReserved.get(k) !== v) ||
         !R.Intake.coversOrders(a.intake,ctx.input.edicts))
       throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
+    const packs=R.Intake.ruleCatalogue(a.intake);
     const instructions = '你是本期的裁判，只能用具名工具办原案。不得虚构案件、金额、职权、官员、授意或效果。' +
       '先通盘，再逐件调卷，动账前另轮先看；写后按真实回执逐字结账。' +
       '五个面都要结：无实账时只说本面本期未见可核事务并按工具格式说明缘由；有回执照真回执核面。' +
       '尚无写主的公文只调卷和留案，不冒充办妥；登记决定没结则不能收工。' +
-      '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。';
+      '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。'+
+      (packs.length?'\n官方规矩（readRulePack 按案展开；不代替调卷）：'+packs.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'');
     const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
       '。先说明优先次序，再逐件核办。\n案单：\n'+a.docket.render();
     const disclosure=R.Intake.replayGuard(a.docket),modelScope={docket:a.docket};

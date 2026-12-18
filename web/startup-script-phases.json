@@ -4177,6 +4177,7 @@
         "_ltIsRouteBlocked",
         "_ltIsSafePath",
         "_ltLastPlace",
+        "_ltMakeNpcCourier",
         "_ltMapTools",
         "_ltOnSearchInput",
         "_ltPlaceCoord",

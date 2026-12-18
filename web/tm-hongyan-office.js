@@ -130,6 +130,9 @@ function _ltPlayerRoute(g) {
   }
   function route(l) {
     if (!l || (l._sid && g.sid && l._sid !== g.sid)) return '';
+    // The new original return is invisible while traveling; a receipt must
+    // pass its own authoritative landing before it enters ordinary mail.
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return '';
     var from = key(l.from || l.sender || l.author), to = key(l.to || l.recipient || l.receiver), toId = key(l.toId || l.recipientId);
     if (mine(key(l.fromId || l.senderId), from)) return 'out';
     if (/^(blocked|intercepted|intercepted_forging|recalled)$/.test(l.status)) return '';
@@ -1591,6 +1594,25 @@ function _ltFindPrimeMinister() {
  *  R: 时间制重构——所有"已等多久"判定均以"实际天数"为标尺·跨剧本一致
  *     dpv=90 的剧本和 dpv=7 的剧本·"信件 30 天内焦虑续问"是同一行为
  */
+function _ltMakeNpcCourier(nl, fromCh, fromLoc, capital, toId, sentTurn, nowDay, days, dpv, id) {
+  return {
+    id: id || uid(), from: nl.from, fromId: nl.fromId || (fromCh && fromCh.id),
+    to: nl.to || '玩家', toId: toId, fromLocation: fromLoc, toLocation: capital,
+    content: nl.content||'', sentTurn: sentTurn,
+    deliveryTurn: sentTurn + Math.max(1, Math.ceil(days / dpv)),
+    // 时间制·权威字段
+    _sentDay: nowDay,
+    _deliveryDay: nowDay + days,
+    _travelDays: days,
+    reply: '', status: 'traveling', urgency: nl.urgency||'normal',
+    letterType: nl.type||'report', _npcInitiated: true,
+    _replyExpected: nl.replyExpected !== false, _playerRead: false,
+    _suggestion: nl.suggestion || '',
+    _taskId: nl.taskId || '', _taskReportId: nl.taskReportId || '',
+    _sendMode: 'multi_courier' // NPC 默认多路驿递（更真实·享 ×0.15 截获折扣）
+  };
+}
+
 function _settleLettersAndTravel() {
   var route = _ltPlayerRoute(GM);
   var dpv = _getDaysPerTurn();
@@ -1627,6 +1649,7 @@ function _settleLettersAndTravel() {
   GM.letters.forEach(function(l) {
     if (!l) return;
     var _arr = _ltArrivalDay(l);
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return;
     if (l.status === 'traveling' && nowDay > _arr + 30 && !window.TM?.Referee?.Turn?.ownsOriginalCourier?.(GM,l)) {
       l._autoHealed = true;
       l._deliveryDay = nowDay; // 触发本轮 Section 1/Section 3 处理
@@ -1649,6 +1672,7 @@ function _settleLettersAndTravel() {
 
   // 0. 处理追回信使
   (GM.letters||[]).forEach(function(l) {
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return;
     if (l._recallSent && l.status === 'traveling' && !l._recallResolved) {
       if(window.TM?.Referee?.Turn?.settleOriginalRecall?.(GM,l))return;
       l._recallResolved = true;
@@ -1664,6 +1688,7 @@ function _settleLettersAndTravel() {
 
   // 1. 推进玩家信件（日制判定·跨剧本一致）
   (GM.letters||[]).forEach(function(l) {
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return;
     if (l.status === 'blocked') return; // 被中书阻挠
     if (l.status === 'recalled') return;
     if (l.status === 'traveling' && nowDay >= _ltArrivalDay(l)) {
@@ -1794,22 +1819,7 @@ function _settleLettersAndTravel() {
         var fromLoc = fromCh ? (fromCh.location || '远方') : '远方';
         var days = (typeof calcLetterDays === 'function') ? calcLetterDays(fromLoc, capital, nl.urgency || 'normal') : 5;
         if (!isFinite(days) || days < 1) days = 5;
-        var letter = {
-          id: uid(), from: nl.from, fromId: nl.fromId || (fromCh && fromCh.id),
-          to: nl.to || '玩家', toId: _ltQueuedToId(nl, route), fromLocation: fromLoc, toLocation: capital,
-          content: nl.content||'', sentTurn: GM.turn,
-          deliveryTurn: GM.turn + Math.max(1, Math.ceil(days / dpv)),
-          // 时间制·权威字段
-          _sentDay: nowDay,
-          _deliveryDay: nowDay + days,
-          _travelDays: days,
-          reply: '', status: 'traveling', urgency: nl.urgency||'normal',
-          letterType: nl.type||'report', _npcInitiated: true,
-          _replyExpected: nl.replyExpected !== false, _playerRead: false,
-          _suggestion: nl.suggestion || '',
-          _taskId: nl.taskId || '', _taskReportId: nl.taskReportId || '',
-          _sendMode: 'multi_courier' // NPC 默认多路驿递（更真实·享 ×0.15 截获折扣）
-        };
+        var letter = _ltMakeNpcCourier(nl, fromCh, fromLoc, capital, _ltQueuedToId(nl, route), GM.turn, nowDay, days, dpv);
         // NPC 来函先进入在途状态；截获判定交给到达阶段统一处理，避免刚入队即随机变成 intercepted。
         // NPC记住自己写了什么（防止续奏/来函前后矛盾）
         if (nl.from && typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
@@ -2570,7 +2580,7 @@ function letterDoctor() {
   }
 
   GM.letters.forEach(function(l) {
-    if (!l) return;
+    if (!l || window.TM?.Referee?.PublicHistory?.isCourierReply(l)) return;
     var _arr = _arrDay(l);
     var _rep = _replyDay(l);
     // 玩家信·卡 traveling 且已到期 → delivered → replying → returned

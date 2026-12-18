@@ -490,13 +490,52 @@
       d.day===TM.SimTime?.dayAtTurn?.(g,d.turn)&&d.author===who.actor.id&&d.recipient===seat.a.id&&
       d.office===who.position&&d.body===receiptDraft;
   }
+  function replyCourierId(letter){return 'referee-courier-return:'+letter.id;}
+  function returnWitness(g,x,seat,row,who){
+    var d=row._refereeCourierReturn,id=replyCourierId(x.letter);
+    if(!only(d,['id','turn','sentDay','travelDays','expectedTurn','from','to'])||d.id!==id||
+       !turn(d.turn)||d.turn>g.turn||d.turn<=row._refereeCourierDraft.turn||
+       !Number.isSafeInteger(d.sentDay)||!turn(d.travelDays)||
+       d.sentDay!==TM.SimTime?.dayAtTurn?.(g,d.turn))return null;
+    var hits=g.letters.filter(l=>l.id===id||l._refereeCourierReturn?.source===x.letter.id),l=hits[0];
+    if(hits.length!==1||l.id!==id||l.status!=='traveling'||l._npcInitiated!==true||l._replyExpected!==false||
+       l.fromId!==who.actor.id||l.from!==who.actor.name||l.toId!==seat.a.id||l.to!==seat.a.name||
+       l.content!==receiptDraft||l.reply!==''||l.letterType!=='report'||l.urgency!=='normal'||
+       l._suggestion!==''||l._taskId!==''||l._taskReportId!==''||l._sendMode!=='multi_courier'||
+       !turn(d.expectedTurn)||d.expectedTurn<=d.turn||l.deliveryTurn!==d.expectedTurn||
+       l.fromLocation!==d.from||l.toLocation!==d.to||l.sentTurn!==d.turn||
+       l._sentDay!==d.sentDay||l._travelDays!==d.travelDays||l._deliveryDay!==d.sentDay+d.travelDays||
+       json(l._refereeCourierReturn)!==json({source:x.letter.id,campaign:g._campaignId,case:x.track.id}))
+      return null;
+    return l;
+  }
+  function dispatchReply(g,x,seat,row,who){
+    if(typeof global._ltMakeNpcCourier!=='function'||!list(g.letters))return null;
+    var from=who.actor.location,to=global._ltHerePlace?.(),p=province(g,from,seat.f),q=province(g,to,seat.f),
+      day=global.getCurrentGameDay?.(),travel=global.calcLetterDays?.(from,to,'normal'),dpv=global._getDaysPerTurn?.();
+    if(!p||!q||p===q||province(g,seat.a.location,seat.f)!==q||!(global._ltRouteKm?.(from,to)>0)||
+       day!==TM.SimTime?.dayAtTurn?.(g,g.turn)||!Number.isSafeInteger(day)||!turn(travel)||
+       !Number.isFinite(dpv)||dpv<=0)return null;
+    var id=replyCourierId(x.letter);
+    if(g.letters.some(l=>l.id===id||l._refereeCourierReturn?.source===x.letter.id))return null;
+    var letter=global._ltMakeNpcCourier({from:who.actor.name,to:seat.a.name,
+      content:receiptDraft,type:'report',urgency:'normal',replyExpected:false},who.actor,
+      from,to,seat.a.id,g.turn,day,travel,dpv,id);
+    if(!letter||letter.fromId!==who.actor.id)return null;
+    Object.assign(letter,{id:id,_refereeCourierReturn:{source:x.letter.id,campaign:g._campaignId,case:x.track.id}});
+    Object.assign(row,{status:'courier_reply_sent',_refereeCourierReturn:{id:id,turn:g.turn,sentDay:day,
+      travelDays:travel,expectedTurn:letter.deliveryTurn,from:from,to:to}});
+    g.letters.push(letter);
+    return letter;
+  }
   function cueWitness(g,x,seat,row){
     var who=replyActor(g,seat,x),id=replyCueId(x.letter);
     return who&&row?.id===id&&g._npcPlans.filter(p=>p?.id===id).length===1&&
       row.kind==='political_candidate'&&row.actorId===who.actor.id&&row.actor===who.actor.name&&
       row.organizationId===seat.f.id&&row.createdTurn===x.receipt.turn+1&&
       (row.status==='awaiting_courier_decision'&&!Object.hasOwn(row,'_refereeCourierDraft')||
-       row.status==='courier_reply_drafted'&&sealedDraft(g,row,who,seat))&&
+       row.status==='courier_reply_drafted'&&sealedDraft(g,row,who,seat)&&!Object.hasOwn(row,'_refereeCourierReturn')||
+       row.status==='courier_reply_sent'&&sealedDraft(g,row,who,seat)&&returnWitness(g,x,seat,row,who))&&
       row.nextTurn===row.createdTurn&&row.intent===replyCueIntent&&row.progress===0&&
       row.operation?.type==='referee_courier_reply'&&row.operation.actingPositionId===who.position&&
       json(row._refereeCourierReply)===json(replyCueStamp(g,x,seat))?who:null;
@@ -508,6 +547,11 @@
     if(!seat?.ruler||!ref.offline||!list(arrivals)||g._npcPlans!==undefined&&!list(g._npcPlans))return opened;
     for(const x of currentReplyCues(g,seat)){
       var existing=g._npcPlans?.find(p=>p?.id===replyCueId(x.letter)),at=cueWitness(g,x,seat,existing);
+      if(at&&existing.status==='courier_reply_drafted'&&existing._refereeCourierDraft.turn<ref.turn){
+        var letter=dispatchReply(g,x,seat,existing,at);
+        if(letter)opened.push({id:existing.id,proof:json(existing),letter:json(letter)});
+        continue;
+      }
       if(at&&existing.status==='awaiting_courier_decision'&&existing.createdTurn<=ref.turn){
         var planned=TM.SimTime?.dayAtTurn?.(g,ref.turn);
         if(Number.isSafeInteger(planned)&&planned>=x.fact.checkedDay&&
@@ -535,8 +579,8 @@
   R.Civic.edictTransit.replyCuesRetained=function(g,opened){
     var seat=R.Pending.playerSeat(g),facts=seat?.ruler&&currentReplyCues(g,seat);
     return opened.every(p=>facts&&facts.some(x=>{
-      var row=g._npcPlans.find(r=>r?.id===p.id);
-      return cueWitness(g,x,seat,row)&&json(row)===p.proof;
+      var row=g._npcPlans.find(r=>r?.id===p.id),who=cueWitness(g,x,seat,row);
+      return who&&json(row)===p.proof&&(!p.letter||json(returnWitness(g,x,seat,row,who))===p.letter);
     }));
   };
   R.Civic.edictTransit.replyCues=function(g,actor,organization,position){
@@ -544,7 +588,8 @@
     var seat=R.Pending.playerSeat(g),rows=[];
     for(const x of currentReplyCues(g,seat)){
       var id=replyCueId(x.letter),row=g._npcPlans.find(p=>p?.id===id),who=cueWitness(g,x,seat,row);
-      if(who?.actor===actor&&who.position===position)rows.push(row._refereeCourierDraft?
+      if(who?.actor===actor&&who.position===position)rows.push(row.status==='courier_reply_sent'?
+        {kind:'原呈复已寄',day:row._refereeCourierReturn.sentDay,scope:'回函仍在途，不能视为已送达。'}:row._refereeCourierDraft?
         {kind:'未寄呈复原稿',day:row._refereeCourierDraft.day,text:receiptDraft,scope:'原稿未寄，不代表上官收到。'}:
         {kind:'候拟呈复',day:x.fact.checkedDay,scope:replyCueIntent});
     }

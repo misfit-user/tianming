@@ -139,9 +139,13 @@
   }
   // A file is portable, not a grant to reuse internal memo or local review
   // evidence. Preserve ordinary memory and native in-game business records.
+  function isCourierReply(l){
+    return obj(l)&&(Object.hasOwn(l,'_refereeCourierReturn')||
+      typeof l.id==='string'&&l.id.startsWith('referee-courier-return:'));
+  }
   function isCourierReplyCue(p){
     return obj(p)&&(Object.hasOwn(p,'_refereeCourierReply')||Object.hasOwn(p,'_refereeCourierDraft')||
-      ['awaiting_courier_decision','courier_reply_drafted'].includes(p.status)||p.operation?.type==='referee_courier_reply'||
+      ['awaiting_courier_decision','courier_reply_drafted','courier_reply_sent'].includes(p.status)||p.operation?.type==='referee_courier_reply'||
       typeof p.id==='string'&&p.id.startsWith('candidate:referee-courier-reply:'));
   }
   function portableWorld(g){
@@ -172,8 +176,8 @@
       const list=g[key];
       if(Array.isArray(list)&&list.some(isCourierReplyCue))replace(key,list.filter(p=>!isCourierReplyCue(p)));
     }
-    if(Array.isArray(g.letters)&&g.letters.some(l=>obj(l)&&Object.hasOwn(l,'_refereeArrived'))){
-      replace('letters',g.letters.map(l=>{
+    if(Array.isArray(g.letters)&&g.letters.some(l=>isCourierReply(l)||obj(l)&&Object.hasOwn(l,'_refereeArrived'))){
+      replace('letters',g.letters.filter(l=>!isCourierReply(l)).map(l=>{
         if(!obj(l)||!Object.hasOwn(l,'_refereeArrived'))return l;
         const {_refereeArrived,...letter}=l;
         return letter;
@@ -188,5 +192,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,isCourierReplyCue,restrictedActions};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,isCourierReply,isCourierReplyCue,restrictedActions};
 })(typeof window!=='undefined'?window:globalThis);

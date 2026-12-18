@@ -75,7 +75,9 @@ async function exercise(kind){
     row._refereeCourierDraft.body+='已经办好。';
     assert.equal(read(fa,'l','pl'),undefined);
     row._refereeCourierDraft.body=body;
-    assert.equal((await turn()).state,'committed',w.errors.join('\n'));
+    const savedDay=row._refereeCourierDraft.day;
+    row._refereeCourierDraft.day--;assert.equal(read(fa,'l','pl'),undefined);
+    row._refereeCourierDraft.day=savedDay;
     assert.deepEqual(read(fa,'l','pl'),verified);
     assert.equal(cues(g).length,1);noLetter(g);
     const port=R.PublicHistory.portableWorld(g);

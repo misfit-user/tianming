@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "11b4d3c9e84daa727c7668ab88018efcedec0cd88679d5e5ce24ed8d59d501ab",
-      "size": 419444
+      "sha256": "88bde6d727541c594cb3794ca550c2bc7400257ddf925668578e9b30b41d2e7f",
+      "size": 419477
     },
     {
       "path": "styles.css",
@@ -5036,13 +5036,13 @@
     },
     {
       "path": "tm-game-loop-wentian-hardchange.js",
-      "sha256": "ebadfa7657b0780883b1de6433b640b2447162cac16cb61d62888aae16085eb4",
-      "size": 69452
+      "sha256": "9d1bde685cd03ac6fe81106ccbd497e65cecc82914e35ce5284ce0204138133e",
+      "size": 69814
     },
     {
       "path": "tm-game-loop.js",
-      "sha256": "f31a2846cd724b9edac5b3733797683266054de0e75e8fc98408a0d81ddf9dbc",
-      "size": 112283
+      "sha256": "e734e31eaa95b67966435355dac228b1b2fe74bab94d32b7a7a1f09b647cf1b3",
+      "size": 114211
     },
     {
       "path": "tm-game-ui-shell.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "061072b97ee2292a62a1fe07df5894cbe3154596e11a8af3857106fc95600e3f",
-      "size": 23620
+      "sha256": "00f3ad063019c36f68ae6ac4f9b05434a7140315961d9d53ee872808536137fd",
+      "size": 24718
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ac9c2b7b4095196242dd9189569949660b5cbec80016ada958d983208cc657f0",
+      "sha256": "6f34b5bb338458b0eedecbe5843ddd8d59d34288843a01ccdaad3159527f2a99",
       "size": 180101
     },
     {
@@ -6796,8 +6796,8 @@
     },
     {
       "path": "ui/adapter/wentian.js",
-      "sha256": "42c7c195d31a3172d5999e0ac9d593968bfce0981a601e28819711e955053094",
-      "size": 11865
+      "sha256": "2fecf6fde482a3acaeda960a64b781aac61728f14245455682a72edd914e5ff0",
+      "size": 12010
     },
     {
       "path": "ui/adapter/wenyuan.js",
@@ -7531,8 +7531,8 @@
     },
     {
       "path": "ui/screens/wentian.js",
-      "sha256": "e3dd76dc007badc70d0ddb83aa196574a816c09e216c0dce3fd30a5f917efd2d",
-      "size": 11172
+      "sha256": "1a09e39a42141ece68a7e00931147331e3069ac2e10021334914d08fc841a3ee",
+      "size": 11245
     },
     {
       "path": "ui/screens/wenyuan.css",

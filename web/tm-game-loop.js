@@ -1020,12 +1020,30 @@ async function _wtSend() {
   var input = _$('wt-input');
   var content = input ? input.value.trim() : '';
   if (!content) return;
+  if (_wtPending?.localPreference){toast('上一项设置尚待确认或取消');return;}
   var _wtOwner=GM,_wtPlayer=P,_wtGeneration=window._tmLoadGen||0,_wtTurn=GM.turn;
   function _wtStillCurrent(){return GM===_wtOwner&&P===_wtPlayer&&(window._tmLoadGen||0)===_wtGeneration&&GM.turn===_wtTurn;}
   if (input) input.value = '';
 
   if (!GM._wentianHistory) GM._wentianHistory = [];
   GM._wentianHistory.push({ role: 'player', content: content, turn: GM.turn });
+
+  // 此项是本机偏好，不进入可改世界的问天模型工具，也不挂成每回合的命令。
+  var local=window.TM?.Referee?.LessonLimit?.request(content,_wtForceCategory,P);
+  if(local){
+    if(local.error){
+      GM._wentianHistory.push({role:'system',content:local.error});
+      _wtRenderHistory();
+      toast(local.error);return;
+    }
+    _wtPending={raw:content,type:'rule',category:local.absolute?'absolute':'narrative',localPreference:Object.freeze(local),
+      _forcedByPlayer:true,_world:_wtOwner,_player:_wtPlayer,_loadGen:_wtGeneration,turn:_wtTurn,
+      interpretation:'裁判心得上限：'+local.before+' → '+local.after+' 条。',
+      plan:'确认后只保存本机典章设置，不删除已收心得，不写入推演命令。',ambiguity:[],structured:{}};
+    _wtRenderHistory();
+    _wtShowPendingConfirmation();
+    return;
+  }
 
   // 本地回退判断类型
   var type = 'directive';
@@ -1197,13 +1215,13 @@ function _wtShowPendingConfirmation() {
     'edictSubstitute': { label:'\u8BE5\u8D70\u8BCF\u4EE4', color:'var(--amber-400)', hint:'AI \u5DF2\u6539\u5199\u4E3A\u8BCF\u4EE4\u8349\u7A3F\u00B7\u70B9\u786E\u8BA4\u5373\u586B\u5165\u8BCF\u4EE4\u8F93\u5165\u6846' },
     'absolute':    { label:'\u2605 天 意 · 至 高 \u2605', color:'#b08bc8', hint:'世界法则直接生效·AI 无推辞·必字面老实落实' }
   };
-  var cat = catMeta[p.category] || catMeta['narrative'];
+  var cat = p.localPreference?{label:'本机设置',color:'var(--gold-400)',hint:'无需联网；确认后才修改。'}:catMeta[p.category]||catMeta.narrative;
   var box = document.createElement('div');
   box.id = 'wt-confirm-box';
   box.style.cssText = 'display:flex;margin-bottom:0.5rem;';
   var h = '<div style="max-width:90%;background:linear-gradient(135deg,rgba(184,154,83,0.08),var(--color-elevated));border-left:3px solid ' + cat.color + ';border-radius:2px var(--radius-md) var(--radius-md) 2px;padding:0.5rem 0.7rem;font-size:var(--text-xs);">';
   var origin = p._forcedByPlayer ? '\u73A9\u5BB6\u6307\u5B9A' : 'AI\u81EA\u52A8';
-  h += '<div style="font-size:0.66rem;margin-bottom:4px;"><span style="color:var(--gold-400);">AI \u89E3\u8BFB \u00B7 </span><span style="color:' + cat.color + ';font-weight:700;">' + escHtml(cat.label) + '</span><span style="color:var(--ink-300);"> \u00B7 ' + escHtml(typeLabel) + ' \u00B7 ' + origin + '</span></div>';
+  h += '<div style="font-size:0.66rem;margin-bottom:4px;"><span style="color:var(--gold-400);">' + (p.localPreference?'本机识别 · ':'AI 解读 · ') + '</span><span style="color:' + cat.color + ';font-weight:700;">' + escHtml(cat.label) + '</span><span style="color:var(--ink-300);"> \u00B7 ' + escHtml(typeLabel) + ' \u00B7 ' + origin + '</span></div>';
   h += '<div style="font-size:0.64rem;color:var(--ink-300);margin-bottom:4px;font-style:italic;">' + cat.hint + '</div>';
   h += '<div style="color:var(--color-foreground);margin-bottom:6px;">' + escHtml(p.interpretation) + '</div>';
   // 结构化
@@ -1268,9 +1286,10 @@ function _wtShowPendingConfirmation() {
   // 按钮
   h += '<div style="display:flex;gap:6px;">';
   var confirmLbl = p.category === 'absolute' ? '\u964D \u4E0B \u5929 \u610F' : p.category === 'hardChange' ? '\u7ACB \u5373 \u5199 \u5165' : p.category === 'edictSubstitute' ? '\u586B \u5165 \u8BCF \u4EE4' : '\u786E \u8BA4 \u5165 \u5E93';
+  if(p.localPreference&&p.category!=='absolute')confirmLbl='确认保存';
   h += '<button class="bt bp bsm" onclick="_wtConfirmPending()" style="font-size:0.7rem;' + (p.category==='absolute'?'background:linear-gradient(135deg,#8e6aa8,#b08bc8);color:#fff;':'') + '">' + confirmLbl + '</button>';
   // 手动升级到"至高"的开关（只在非 absolute 时显示）
-  if (p.category !== 'absolute') {
+  if (p.category !== 'absolute'&&!p.localPreference) {
     h += '<button class="bt bsm" onclick="_wtPromoteAbsolute()" style="font-size:0.66rem;color:#b08bc8;border-color:#8e6aa8;" title="\u6807\u4E3A\u5929\u610F\u00B7\u4E16\u754C\u6CD5\u5219\u5F3A\u5236\u751F\u6548">\u2605\u6807\u4E3A\u81F3\u9AD8</button>';
   }
   h += '<button class="bt bs bsm" onclick="_wtReviseFromPending()" style="font-size:0.7rem;">\u518D \u8BAE</button>';
@@ -1283,7 +1302,7 @@ function _wtShowPendingConfirmation() {
 
 /** 手动把待确认的 directive 升级为 absolute */
 function _wtPromoteAbsolute() {
-  if (!_wtPending) return;
+  if (!_wtPending||_wtPending.localPreference) return;
   _wtPending.category = 'absolute';
   if(!(_wtPending.operations&&_wtPending.operations.length)&&!(_wtPending.hardChanges&&_wtPending.hardChanges.length)&&!(_wtPending.hardChange&&_wtPending.hardChange.path)){
     var input=_$('wt-input');if(input){input.value=_wtPending.raw||'';_wtForceCategory='absolute';_wtPending=null;var box=_$('wt-confirm-box');if(box)box.remove();_wtSend();return;}
@@ -1294,7 +1313,24 @@ function _wtPromoteAbsolute() {
 
 function _wtConfirmPending() {
   var p = _wtPending; if (!p) return;
-  if(p._world && (p._world!==GM || p._player!==P || p._loadGen!==(window._tmLoadGen||0) || p.turn!==GM.turn)){toast('当前存档或回合已改变，请重新核对这条问天指令');return;}
+  var stale=p._world&&(p._world!==GM||p._player!==P||p._loadGen!==(window._tmLoadGen||0)||p.turn!==GM.turn);
+  if(p.localPreference){
+    var pref=window.TM?.Referee?.LessonLimit,change=p.localPreference;
+    var finish=function(){
+      _wtPending=null;
+      var box=_$('wt-confirm-box');if(box)box.remove();
+      _wtRenderHistory();
+    };
+    if(stale||!pref||pref.read(P)!==change.before){
+      finish();toast('存档、回合或心得上限已改变，请重新问天');return;
+    }
+    try{pref.set(change.after);}
+    catch(e){toast(e.message);return;}
+    var report='【本机设置】裁判心得上限 '+change.before+' → '+pref.read(P)+' 条；旧心得不删。';
+    GM._wentianHistory.push({role:'system',content:report,turn:GM.turn});
+    finish();toast(report);return;
+  }
+  if(stale){toast('当前存档或回合已改变，请重新核对这条问天指令');return;}
   if (!GM._playerDirectives) GM._playerDirectives = [];
   if (!GM._wentianHistory) GM._wentianHistory = [];
   var did = 'dir_' + (GM.turn||0) + '_' + Math.random().toString(36).slice(2,7);

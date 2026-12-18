@@ -196,6 +196,18 @@
     if(!Number.isSafeInteger(n)||n<0||n>lessonMax)throw Error('心得上限只收 0 至 '+lessonMax+' 的整数');
     return n;
   }
+  function lessonLimitRequest(raw,forced,p=global.P){
+    const text=String(raw||'').normalize('NFKC').trim();
+    if(!/^(?:天意[ :：，,]*|持久规则[ :：，,]*)?(?:请)?(?:把|将)?\s*裁判心得(?:条数)?上限/.test(text))return null;
+    const m=/^(?:(天意|持久规则)[ :：，,]*)?(?:请)?(?:把|将)?\s*裁判心得(?:条数)?上限\s*(改为|设为|调到|提高到|提高至|增至|增加到|增加|加|减少|减)\s*(0|[1-9]\d{0,3})\s*条?\s*[。!]?$/.exec(text);
+    if(!m||forced&&!['absolute','narrative'].includes(forced)||m[1]==='持久规则'&&forced==='absolute')
+      return {error:'请单独写明一项，例如「天意：裁判心得上限改为 300 条」或「持久规则：裁判心得上限增加 50 条」。'};
+    const before=lessonLimit(p),operand=Number(m[3]),op=m[2];
+    try{
+      const after=parseLessonLimit(/^(减|减少)$/.test(op)?before-operand:/^(加|增加)$/.test(op)?before+operand:operand);
+      return {before,after,absolute:m[1]==='天意'||forced==='absolute'};
+    }catch(e){return {error:e.message};}
+  }
   function setLessonLimit(value){
     value=parseLessonLimit(value);
     const p=global.P;
@@ -374,7 +386,7 @@
     if(R.Rehearsal?.authorized?.(port)!==true)return {ok:false,state:'blocked'};
     return start({signal},port);
   }
-  R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
+  R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
   R.Turn = {start:options=>start(options),startOffline,readiness,claim, bind, isTrial, current, run, mainResult, publicRefs, assertCommit,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

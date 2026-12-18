@@ -811,7 +811,12 @@ function _wtGenericNavGate(rootObj, parts) {
 // dry-run 预演：不写入·判定路径能否落到真实字段（agent submit 校验/确认框预标用）。
 // → { ok, kind:'char|army|class|fac|party|division|office|renli|generic|ghost', normalized, reason? }
 // renli 前缀无只读探针·前缀命中即乐观放行（apply 时 renli 找不到地域仍会落闸拒绝）。
+function _wtIsLessonPreference(normalizedPath) {
+  return /^P\.conf(?:\.(?:['"])?refereeLessonLimit(?:['"])?(?:\.|$)|$)/.test(normalizedPath);
+}
+
 function _wtDryRunHardChange(path, opts) {
+  if(_wtIsLessonPreference(_wtNormalizeHardChangePath(path)))return {ok:false,kind:'preference',reason:'请用典章或问天的裁判心得上限确认。'};
   var normalizedPath = _wtNormalizeHardChangePath(path);
   var parts = String(normalizedPath).split('.');
   var rootObj;
@@ -842,6 +847,7 @@ function _wtApplyHardChange(path, op, value, opts) {
   if (!path) return false;
   // 根据路径前缀决定 root
   var normalizedPath = _wtNormalizeHardChangePath(path);
+  if(_wtIsLessonPreference(normalizedPath))return false;
   var parts = String(normalizedPath).split('.');
   var root;
   if (parts[0] === 'GM' || parts[0] === 'gm') { parts.shift(); root = GM; }

@@ -38,7 +38,7 @@ export function createWentian({ root, game }) {
   const side = h('aside.wt-side');
   const flow = h('div.wt-flow');
   const cats = h('div.wt-cats');
-  const input = h('textarea.wt-in', { rows: 3, spellcheck: false, placeholder: '对推演 AI 说……（纠正推演、加入规则、补充内容；Ctrl+Enter 问天）',
+  const input = h('textarea.wt-in', { rows: 3, spellcheck: false, placeholder: '对推演 AI 说……（纠正推演、加入规则、裁判心得上限改为 300 条；Ctrl+Enter 问天）',
     onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } } });
   const sendBtn = h('button.wt-go', { type: 'button', onclick: () => send() }, '问天');
   const tally = h('small.wt-tally');
@@ -74,7 +74,7 @@ export function createWentian({ root, game }) {
   // ---------- 对话与解读卷 ----------
   function pendingCard(p) {
     const c = h('div.wt-pend.' + (p.category || 'narrative'),
-      h('p.head', h('span', 'AI 解读'), h('b', p.label), h('small', [p.kind, p.forced ? '玩家指定' : 'AI 自定'].filter(Boolean).join(' · '))),
+      h('p.head', h('span', p.localPreference?'本机识别':'AI 解读'), h('b', p.label), h('small', [p.kind, p.forced ? '玩家指定' : 'AI 自定'].filter(Boolean).join(' · '))),
       h('p.hint', p.hint),
       p.interpretation ? h('p.int', p.interpretation) : null,
       p.structured.length ? h('p.st', p.structured.map(([k, v]) => h('span', h('b', k), v))) : null,
@@ -89,7 +89,7 @@ export function createWentian({ root, game }) {
       p.plan ? h('p.plan', `→ ${p.plan}`) : null,
       h('div.acts',
         h('button.go' + (p.absolute ? '.abs' : ''), { type: 'button', onclick: () => act(() => W.confirm()) }, p.confirm),
-        !p.absolute ? h('button.abs', { type: 'button', title: '标为天意·世界法则强制生效', onclick: () => run(() => W.promote(), '升为天意') }, '标为至高') : null,
+        !p.absolute&&!p.localPreference ? h('button.abs', { type: 'button', title: '标为天意·世界法则强制生效', onclick: () => run(() => W.promote(), '升为天意') }, '标为至高') : null,
         h('button', { type: 'button', onclick: () => act(() => { const v = W.revise(); input.value = v; input.focus(); }) }, '再议'),
         h('button.warn', { type: 'button', onclick: () => act(() => W.cancel()) }, '取消')));
     return c;

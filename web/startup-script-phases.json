@@ -4358,6 +4358,7 @@
         "_wtImportDoc",
         "_wtImportMemory",
         "_wtInferCharacterLocationHardChange",
+        "_wtIsLessonPreference",
         "_wtIsTypingNow",
         "_wtIsVisible",
         "_wtJudgeWatchItem",

@@ -86,7 +86,7 @@ function pendingOf() {
   const p = w._wtPending;
   if (!p) return null;
   if (p._world && p._world !== w.GM) return null;
-  const cat = CAT_META[p.category] || CAT_META.narrative;
+  const cat = p.localPreference?['本机设置','无需联网；确认后才修改。']:CAT_META[p.category]||CAT_META.narrative;
   const s = p.structured || {};
   const list = p.hardChanges && p.hardChanges.length ? p.hardChanges : p.hardChange && p.hardChange.path ? [p.hardChange] : [];
   const changes = (p.category === 'hardChange' || p.category === 'absolute') ? list.filter((hc) => hc && hc.path).map((hc) => {
@@ -99,13 +99,13 @@ function pendingOf() {
   }) : [];
   const ch = CHANNEL[p.edictChannel] || CHANNEL.pol;
   return {
-    category: p.category, label: cat[0], hint: cat[1], kind: TYPE[p.type] || p.type || '', forced: !!p._forcedByPlayer, absolute: p.category === 'absolute',
+    category: p.category, localPreference: !!p.localPreference, label: cat[0], hint: cat[1], kind: TYPE[p.type] || p.type || '', forced: !!p._forcedByPlayer, absolute: p.category === 'absolute',
     interpretation: p.interpretation || '', plan: p.plan || '', ambiguity: p.ambiguity || [],
     structured: [['对象', s.target], ['动作', s.action], ['范围', s.scope], ['禁', s.forbidden], ['评判', s.measurable], ['条件', s.condition]].filter(([, v]) => v),
     changes, trace: p._agentTrace || [], operations: (p.operations || []).map((op) => op.reason || p.interpretation || '游戏内容修改'),
     edict: p.category === 'edictSubstitute' && p.edictText ? { label: `诏令草稿·${ch[1]}`, text: p.edictText } : null,
     clarify: p.clarify && p.clarify.question && Array.isArray(p.clarify.options) ? { question: String(p.clarify.question), options: p.clarify.options.slice(0, 4).map(String) } : null,
-    confirm: CONFIRM[p.category] || '确认入库'
+    confirm: CONFIRM[p.category] || (p.localPreference?'确认保存':'确认入库')
   };
 }
 

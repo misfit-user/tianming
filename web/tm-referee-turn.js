@@ -387,9 +387,10 @@
   }
   const courierRounds=new WeakMap();
   function originalCourierContext(g,letter){
-    const ctx=courierRounds.get(g),tag=ctx&&attested(ctx),txn=ctx&&controls.get(ctx)?.txn;
-    return tag&&letter&&letter._refereeDispatch===g._campaignId&&
-      global._tmEndTurnTransactionCurrent?.(txn)?{ctx,tag}:null;
+    const ctx=courierRounds.get(g),tag=ctx&&attested(ctx),holder=ctx&&controls.get(ctx);
+    if(!tag||!letter||!holder?.offline||!global._tmEndTurnTransactionCurrent?.(holder.txn))return null;
+    return letter._refereeDispatch===g._campaignId||R.Civic?.edictTransit?.identifiesOriginal?.(g,letter,holder)?
+      {ctx,tag}:null;
   }
   function ownsOriginalCourier(g,letter){return !!originalCourierContext(g,letter);}
   function settleOriginalCourier(g,letter){

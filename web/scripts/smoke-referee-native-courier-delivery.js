@@ -30,7 +30,7 @@ async function delivered(kind){
   const w=await prepared(),{c,game:g,B,db,id}=w;
   c.load('tm-sim-time.js');
   c.getCurrentGameDay=()=>c.TM.SimTime.now(g);
-  const days=kind==='early'?2:kind==='long-gap'?45:30;
+  const days=kind==='early'?2:['long-gap','wrong-marker'].includes(kind)?45:30;
   c._getDaysPerTurn=()=>days;c.P.time.daysPerTurn=days;
   c.TM.Factions??={relationTo:()=>0};
   // Load the production settlement scheduler and actual letter registration
@@ -46,7 +46,9 @@ async function delivered(kind){
   c.StateCouplingSystem??={processCouplings(){},updateSnapshot(){}};
   c.OffendGroupsSystem??={applyDecay(){}};
   c.AutoReboundSystem??={applyRebounds(){},checkReforms(){}};
-  let replyCalls=0;
+  let replyCalls=0,routeChecks=0;
+  const priorRouteCheck=c._ltCalcInterceptRate;
+  c._ltCalcInterceptRate=(...args)=>{routeChecks++;return priorRouteCheck(...args);};
   const nativeReply=c._generateLetterReply;
   c._generateLetterReply=(l)=>{replyCalls++;return nativeReply(l);};
   const run=(report=false)=>{
@@ -58,9 +60,16 @@ async function delivered(kind){
   assert.equal(g.turn,2);assert.equal(c.getCurrentGameDay(),days);
   assert.equal(g.letters.length,1);assert.equal(g.letters[0].status,'traveling');
   const departed=copy(g.letters[0]),past=copy(g._edictTracker[0].outcomes[0]);
-  const shouldArrive=kind!=='early'&&kind!=='changed'&&kind!=='recalled'&&kind!=='alias';
+  const damagedMark=['missing-marker','wrong-marker','mixed-marker'].includes(kind);
+  const ordinaryLetter=kind==='ordinary-alongside'||kind==='mixed-marker';
+  const shouldArrive=!damagedMark&&kind!=='early'&&kind!=='changed'&&kind!=='recalled'&&kind!=='alias';
+  if(kind==='missing-marker'||kind==='mixed-marker')delete g.letters[0]._refereeDispatch;
+  if(kind==='wrong-marker'){
+    g.letters[0]._refereeDispatch='not-this-campaign';
+    c.P.conf.gameMode='strict_hist';
+  }
   if(kind==='changed')g.letters[0]._deliveryDay++;
-  if(kind==='ordinary-alongside')g.letters.push({...departed,id:'ordinary-out',_refereeDispatch:undefined,_edictId:undefined,
+  if(ordinaryLetter)g.letters.push({...departed,id:'ordinary-out',_refereeDispatch:undefined,_edictId:undefined,
     content:'一般公务书札。'});
   if(kind==='recalled')g.letters[0].status='recalled';
   if(kind==='alias')g._edictTracker.push({id:'unrelated',_letterIds:[departed.id]});
@@ -104,6 +113,18 @@ async function delivered(kind){
   }else{
     assert.equal(g.letters[0].status,kind==='recalled'?'recalled':'traveling');
     assert(g._edictTracker[0].outcomes.every(r=>r.source!=='official-courier-arrival'));
+    if(damagedMark){
+      assert.equal(c._ltPlayerRoute(g)(g.letters[0]),'out','owner can still inspect the original outgoing letter');
+      assert.equal(g._edictTracker[0].status,'pending');
+      for(const key of ['autosave','slot_0']){
+        const saved=(await db.api.load(key)).gameState.GM;
+        const letter=saved.letters.find(l=>l.id===departed.id);
+        assert.equal(letter.status,'traveling');
+        assert.equal(letter.reply,'');assert.equal(letter._deliveryDay,departed._deliveryDay);
+        assert.equal(letter._refereeDispatch,kind==='wrong-marker'?'not-this-campaign':undefined);
+        assert(saved._edictTracker[0].outcomes.every(r=>r.source!=='official-courier-arrival'));
+      }
+    }
   }
   if(kind==='early'){
     while(c.getCurrentGameDay()<departed._deliveryDay){
@@ -113,10 +134,11 @@ async function delivered(kind){
     assert.equal((await run()).state,'committed',w.errors.join('\n'));
     assert.equal(g.letters[0].status,'delivered');
   }
-  assert.equal(replyCalls,kind==='ordinary-alongside'?1:0,'only the ordinary unrelated letter gets its old reply');
+  if(kind==='wrong-marker')assert.equal(routeChecks,0,'an unverified original must not acquire a legacy route outcome either');
+  assert.equal(replyCalls,ordinaryLetter?1:0,'only the ordinary unrelated letter gets its old reply');
   assert.equal(w.online(),0);
 }
 (async()=>{
-  for(const kind of ['ok','reported','long-gap','early','changed','alias','recalled','ordinary-alongside','abort'])await delivered(kind);
+  for(const kind of ['ok','reported','long-gap','early','changed','alias','recalled','ordinary-alongside','abort','missing-marker','wrong-marker','mixed-marker'])await delivered(kind);
   console.log('PASS native due-letter step records one actual scoped official delivery without reply/execution; premature or damaged couriers stay unverified and save abort rolls back');
 })().catch(e=>{console.error(e);process.exitCode=1;});

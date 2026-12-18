@@ -1853,6 +1853,7 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
 
     // 恢复所有_saved*字段
     _restoreSavedFields({culturalWorks:_culturalRestore});
+    if (typeof retainRefereeSongCouncilReceipt === 'function') retainRefereeSongCouncilReceipt(GM);
     // Stage 2·L1·KejuParadigm migrate·旧存档自动 init paradigm·version-aware
     _tmRunCriticalLoadStep('kjpMigrate', function() {
       if (typeof _kjpMigrate === 'function') _kjpMigrate();

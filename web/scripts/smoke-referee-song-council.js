@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
+const {restoreFixture}=require('./smoke-referee-portable-memos');
 const {h,pick,text,load}=require('./smoke-referee-native-edict-archive');
 const plain=x=>JSON.parse(JSON.stringify(x)),noop=()=>{};
 const id='rh_che_jia_nanxing',sid='sc-jianyan1-1127-shaosong';
@@ -9,22 +10,25 @@ function official(){
   const file=fs.readFileSync(path.join(__dirname,'../scenarios/shaosong-jianyan-1127.js'),'utf8'),start=file.indexOf('{"id":"'+id+'"'),end=file.indexOf('},{"id":',start)+1;
   assert(start>=0&&end>start);return JSON.parse(file.slice(start,end));
 }
-async function opening(which,abort=false,changeAtStage=null){
+async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   const source=official(),{c,game:g,db,B,...w}=await enter({scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构'});
   c.load('tm-history-events.js');
   c.load('tm-tianji.js');
+  c.load('tm-player-core.js');
+  c.load('tm-qiju-ledger.js');
+  c.load('tm-office-panel.js');
   c.P.time.year=1127;c.P.time.startMonth=8;
   let popup=0,ordinary=0;
   c.openGenericModal=()=>{popup++;};c._eventAdjudicationOn=()=>false;
   c._chooseIssueOption=()=>{ordinary++;return {ok:true};};
-  g.rigidHistoryEvents=[plain(source)];g.biannianItems=[];
+  g.rigidHistoryEvents=[plain(source)];g.biannianItems=[];g.culturalWorks=[];
   g.vars={'主战派士气':{id:'var_party_morale_zhanghan',value:98},'金军威胁等级':{id:'var_jin_threat_level',value:10},'民心':{id:'var_morale',value:50}};
   g._tianjiEnabled=true;c.TMTianji.build(g);
   w.hook((conversation,option)=>{
     if(option.id==='referee-chronicle')assert.doesNotMatch(JSON.stringify(conversation),/原选择回执|纳宗泽议/);
   });
   const update=c._endTurn_updateSystems;
-  c._endTurn_updateSystems=async(...args)=>{await update(...args);c.checkHistoryEvents();c.TMTianji.update(c.GM);};
+  c._endTurn_updateSystems=async(...args)=>{c.processBiannian();await update(...args);c.checkHistoryEvents();c.TMTianji.update(c.GM);};
   const settle=async()=>assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
   const book=()=>c.readRefereeSongCouncil?.();
   const actual=world=>Object.fromEntries(Object.entries(world.vars).map(([k,v])=>[k,v.value]));
@@ -94,9 +98,10 @@ async function opening(which,abort=false,changeAtStage=null){
   const expected=Object.fromEntries(Object.keys(start).map(k=>[k,Math.min(100,Math.max(0,start[k]+(source.branches[which].impact[k]||0)))]));
   const read=world=>{
     assert.deepEqual(actual(world),expected);
-    const r=world.triggeredHistoryEvents[id].refereeCouncil.decision;
+    const saved=world.triggeredHistoryEvents[id].refereeCouncil,r=saved.decision;
     assert.equal(r.index,which);assert.equal(r.choice,source.branches[which].name);assert.equal(r.turn,3);
-    assert.equal(world.biannianItems.filter(x=>x.ref===id).length,1);
+    assert.equal(saved.receiptSchema,1);assert.equal(saved.receipt.ref,id);assert.equal(saved.receipt.turn,3);
+    assert.equal(world.biannianItems.filter(x=>x.ref===id).length,0);
   };
   read(g);assert.equal(popup+ordinary,0);assert(!pick(open().opts.content,n=>n.tag==='button.iss-choice'));
   assert.equal(B.request().ready,true);
@@ -116,7 +121,7 @@ async function opening(which,abort=false,changeAtStage=null){
   const bookProof=c.readRefereeSongCouncilProof(g);
   assert.match(bookProof.text,/本人原议回执.*当时实账/);
   const trigger=g.triggeredHistoryEvents[id].refereeCouncil;
-  const entry=g.biannianItems.find(r=>r.ref===id);
+  const entry=trigger.receipt;
   for(const [obj,key,value] of [[g.rigidHistoryEvents[0],'visibility','private'],[entry,'hidden',true],[trigger,'audience','other'],
     [trigger.decision.effects[0],'screened',true],[trigger,'timeline','wrong-timeline']]){
     const saved=obj[key];obj[key]=value;assert.equal(c.readRefereeSongCouncilProof(g),null,key);
@@ -124,6 +129,22 @@ async function opening(which,abort=false,changeAtStage=null){
   }
   g.biannianItems.push(plain(entry));
   assert.equal(c.readRefereeSongCouncilProof(g),null);g.biannianItems.pop();
+  const signature=trigger.decision;
+  delete trigger.decision;
+  assert.equal(B.request().originalCouncil,'unverified','a missing choice with an issued receipt is not a chance to choose again');
+  assert.equal(book(),null);assert.equal(c.chooseRefereeSongCouncil(old.token,which).ok,false);
+  trigger.decision=signature;
+  delete trigger.receipt;
+  assert.equal(B.request().originalCouncil,'unverified','a missing sealed receipt cannot satisfy the signed turn');
+  assert.equal(c.readRefereeSongCouncilProof(g),null);
+  trigger.receipt=entry;
+  if(oldLayout){
+    // The genuine earlier storage shape of the same choice: active journal
+    // row, no receipt copy. Drive production settlement to test migration.
+    delete trigger.receipt;delete trigger.receiptSchema;
+    g.biannianItems.push(entry);
+    assert.equal(c.readRefereeSongCouncilProof(g).proof,bookProof.proof);
+  }
   const fixed=scripted(c,{});
   let serial=0,steps,done=false;
   w.hook((conv,opt)=>{
@@ -176,9 +197,72 @@ async function opening(which,abort=false,changeAtStage=null){
     read(saved);assert(!JSON.stringify(saved.shijiHistory).includes(source.branches[which].name));
     assert(!JSON.stringify(saved._aiMemory||[]).includes(source.branches[which].name));
   }
+  if(which===1){
+    assert.equal(g.turn,4);
+    const label=source.name+'：'+source.branches[which].name;
+    const ordinary='普通州县工事';
+    g.biannianItems.push({turn:3,type:'project',title:ordinary,content:'已验交'});
+    w.hook(scripted(c,{}).judge);
+    await settle();
+    assert.equal(g.turn,5);
+    assert.equal(g.biannianItems.filter(x=>x.ref===id).length,0);
+    assert(g._chronicle.some(x=>x.title===ordinary+'（已毕）'&&x.content==='已验交'));
+    assert(g.evtLog.some(x=>x.type==='完成'&&x.text===ordinary));
+    const failures=[];
+    if(g.evtLog.some(x=>x.text?.includes(label)))failures.push('restricted label reached evtLog');
+    if(g._chronicle.some(x=>x.title?.includes(label)||x.content?.includes(entry.content)))failures.push('restricted evidence reached ordinary history');
+    if(!B.request().ready)failures.push('turn 5 now blocked: '+B.request().reason);
+    assert.deepEqual(failures,[]);
+    read(g);assert(book()?.receipt&&!book().token);
+    delete trigger.receipt;
+    assert.equal(B.request().originalCouncil,'unverified','loss of a known durable receipt is not an age-out');
+    assert.equal(book(),null);
+    trigger.receipt=entry;
+    const onBook=trigger.decision;
+    delete trigger.decision;
+    assert.equal(B.request().originalCouncil,'unverified','late missing choice never reopens the original');
+    assert.equal(book(),null);assert.equal(c.chooseRefereeSongCouncil(old.token,which).ok,false);
+    trigger.decision=onBook;
+    w.hook(scripted(c,{}).judge);
+    await settle();
+    assert.equal(g.turn,6);
+    if(oldLayout){
+      const legacyOrdinary={title:label+'（已毕）',content:entry.content,turn:3,category:'history_event'};
+      const legacyNotice={type:'完成',text:label,turn:4};
+      c.TM.Chronicle.record(legacyOrdinary);
+      g.evtLog.push(legacyNotice);
+      delete trigger.receiptSchema;delete trigger.receipt;
+      assert.equal(B.request().ready,true,'an already-aged legacy original must not freeze the next turn');
+      assert.equal(c.readRefereeSongCouncilProof(g),null);
+      assert.equal(book(),null,'an unlinked history projection is not a private original receipt');
+      c.retainRefereeSongCouncilReceipt(g);
+      assert(g._chronicle.includes(legacyOrdinary)&&g.evtLog.includes(legacyNotice),'do not rewrite older ordinary history without an original link');
+      // This branch only probes in-memory loading compatibility. The
+      // authoritative fixture slots remain the clean settlement above.
+      trigger.receipt=entry;trigger.receiptSchema=1;
+    }
+    for(const key of ['autosave','slot_0']){
+      const state=(await db.api.load(key)).gameState.GM;
+      read(state);
+      assert(!state._chronicle.some(x=>x.title?.includes(label)||x.content?.includes(entry.content)));
+      assert(!state.evtLog.some(x=>x.text?.includes(label)));
+    }
+  }
   const asks=w.asks();
-  c.fullLoadGame=async({gameState})=>{c.GM=gameState.GM;c.P=gameState.P;c._tmLoadGen++;return true;};c.closeSaveManager=noop;
-  assert(await c.SaveManager.loadFromSlot(0));read(c.GM);assert(book()?.receipt&&!book().token);
+  restoreFixture(c);c.closeSaveManager=noop;
+  let slot=0;
+  if(oldLayout){
+    // A genuine original stored by the earlier schema is also normalized
+    // on ordinary slot hydration, before it enters the public chronology UI.
+    const oldSave=plain((await db.api.load('slot_0')).gameState);
+    const oldRecord=oldSave.GM.triggeredHistoryEvents[id].refereeCouncil;
+    oldSave.GM.biannianItems.push(oldRecord.receipt);
+    delete oldRecord.receipt;delete oldRecord.receiptSchema;
+    slot=4;
+    assert.equal(await db.api.save('slot_'+slot,oldSave,{turn:oldSave.GM.turn,type:'manual'}),true);
+  }
+  assert(await c.SaveManager.loadFromSlot(slot),[...w.notices,...w.errors].join('\n'));
+  read(c.GM);assert(book()?.receipt&&!book().token);
   assert(!pick(open().opts.content,n=>n.tag==='button.iss-choice'));assert.equal(w.asks(),asks);assert.equal(w.online(),0);
   assert.equal(c.chooseRefereeSongCouncil(old.token,which).ok,false);
   c.GM.turn=3;delete c.GM.triggeredHistoryEvents[id];c.checkHistoryEvents();
@@ -186,8 +270,9 @@ async function opening(which,abort=false,changeAtStage=null){
 }
 (async()=>{
   for(const i of [0,1,2])await opening(i);
+  await opening(1,false,null,true);
   await opening(1,true);
   await opening(0,false,"settling");
   await opening(2,false,"judge");
-  console.log('PASS Shaosong original choices in 政: one matching effect receipt, same-turn private referee review without re-choosing, two archive copies, and save-abort / changed-original rollback.');
+  console.log('PASS Shaosong court choice: durable restricted receipt through rounds 3–5 and native slot reload, no generic archival leak or re-selection, ordinary activity still archives.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

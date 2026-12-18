@@ -1565,6 +1565,7 @@ function renderBiannian(force){
 }
 
 function processBiannian(){
+  if (typeof retainRefereeSongCouncilReceipt === 'function') retainRefereeSongCouncilReceipt(GM);
   if (!Array.isArray(GM._chronicle)) GM._chronicle = [];
   // 长期事势追踪器·每回合采集（科举/诏令/阴谋/工程/积压奏疏）
   if (typeof ChronicleTracker !== 'undefined' && ChronicleTracker.tick) {

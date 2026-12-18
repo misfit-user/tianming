@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "198ae6e3f8056d0a2722309b616a62e64023011a94ad5bd8497093c165481e3f",
-      "size": 419655
+      "sha256": "56b4ebe017ee1035ea1b8f6a318eec051965ad2b54f888c5db20ada397806073",
+      "size": 419829
     },
     {
       "path": "styles.css",
@@ -5086,8 +5086,8 @@
     },
     {
       "path": "tm-history-events.js",
-      "sha256": "3c6aedefa4c0f005b7beda0de4a30c300e94117cc18f528a098725b88fd2d717",
-      "size": 58769
+      "sha256": "b474415f4a9781986f73954f3787b82050a76ac59e519e25e06cfe3afc6cee75",
+      "size": 60532
     },
     {
       "path": "tm-home-ui.css",
@@ -5796,8 +5796,8 @@
     },
     {
       "path": "tm-office-panel.js",
-      "sha256": "ba0636285f9a8facff17a04fa46bbb50ae3f25af0b27aed643996b7af674f2dd",
-      "size": 114498
+      "sha256": "2b1f7ccceae38438c36b9fb35b5fb7975f0766e73237581678939f2f918687e3",
+      "size": 114596
     },
     {
       "path": "tm-office-powermap.js",
@@ -6256,8 +6256,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "f92f33646f2d2368da842f5ca621a4c19b36c3e54def65aed2a46f7ef7ecf927",
-      "size": 179077
+      "sha256": "6104be5afaca696b71de7b27b744a9bb6e69294ef3f6d18ec2afb0bf05fe03ac",
+      "size": 179178
     },
     {
       "path": "tm-save-manager.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0f079e33fc6c6a8b147155af7dfe49addde566e83087805f141e1d4eab9b8d7b",
+      "sha256": "dffdf0f27539b01d16b5be5bec194c46f83b55d4b671fecd37ec9e30217729d9",
       "size": 180101
     },
     {

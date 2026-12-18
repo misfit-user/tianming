@@ -143,7 +143,8 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         const failure=r.state==='rolled-back'&&r.stopped!==true&&!restoredText&&Object.hasOwn(originalFailure,r.rollbackCause)
           ?h('p.referee-rollback-detail',originalFailure[r.rollbackCause]):null;
         const usage=usageText?h('p.referee-local-usage',usageText):null;
-        if(r.state==='rolled-back'&&r.stopped===true&&r.recheckToken)recheckToken=r.recheckToken;
+        if(r.state==='rolled-back'&&r.recheckToken&&(r.stopped===true||r.rollbackCause==='storage-aborted'))
+          recheckToken=r.recheckToken;
         const recheck=h('div.referee-recheck',{hidden:true});
         let shownToken;
         renderRecheck=()=>{

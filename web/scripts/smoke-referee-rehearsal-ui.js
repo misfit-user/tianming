@@ -261,16 +261,17 @@ async function transportAndSettings(){
     assert.equal(find(report.opts.content,n=>n.tag==='button').length,0,'no automatic replay or reopen offer');
     report.close('dismiss');
   }
-  for(const out of ['rechecked','dismiss','denied']){
+  for(const out of ['rechecked','dismiss','denied','immediate-abort']){
     open(game);const x=sheets.at(-1),done=x.opts.actions[0].onclick({close:x.close});
-    resolve({state:'rolled-back',stopped:true,recheckToken:ticket,sameView:true});await done;
+    const reason=out==='immediate-abort'?{rollbackCause:'storage-aborted'}:{stopped:true};
+    resolve({state:'rolled-back',...reason,recheckToken:ticket,sameView:true});await done;
     const report=sheets.at(-1),btn=find(report.opts.content,n=>n.tag==='button')[0],oldAdvance=advances;
     assert.match(btn.textContent,/重新核对此回合/);
     const once=rechecks,clicking=btn.props.onclick();await btn.props.onclick();assert.equal(rechecks,once+1);
     if(out==='dismiss')report.close('dismiss');
     recheckReply(out!=='denied');await clicking;
     assert.equal(advances,oldAdvance);
-    if(out==='rechecked'){
+    if(out==='rechecked'||out==='immediate-abort'){
       assert.equal(report.why,'rechecked');assert.equal(sheets.at(-1).opts.actions[0].label,'确认预演本回合');
       sheets.at(-1).close('dismiss');
     }else if(out==='dismiss')assert.equal(sheets.at(-1),report);

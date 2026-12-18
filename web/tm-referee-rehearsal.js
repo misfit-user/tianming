@@ -277,20 +277,26 @@
     const live=R.Pending.playerSeat(g);
     return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
   }
-  function offerRecheck(s,turn,epoch,snapshotId){
+  function offerRecheck(s,turn,epoch,snapshotId,baseline){
     const generation=gen();
     if(typeof snapshotId!=='string'||!snapshotId||!stoppedWorld(s,turn,generation,epoch))return null;
     const token={};
-    stoppedRechecks.set(token,{s,turn,generation,epoch,snapshotId});
+    stoppedRechecks.set(token,{s,turn,generation,epoch,snapshotId,baseline});
     return token;
   }
+  function pairStamp(rows,s,turn){
+    if(!Array.isArray(rows)||!rows.every(x=>x?.campaignId===s.campaign&&x.timelineId===s.timeline))return null;
+    const pair=rows.filter(x=>x.id==='slot_0'||x.id==='autosave').sort((a,b)=>a.id.localeCompare(b.id));
+    if(!pair.length)return turn===1?'[]':null;
+    if(pair.length!==2||pair[0].id===pair[1].id||pair.some(x=>x.turn!==turn))return null;
+    return JSON.stringify(pair.map(x=>[x.id,x.turn,x.snapshotId,x.commitState,x.timestamp]));
+  }
   async function stoppedShelf(stop){
-    const rows=await w.TM_SaveDB.list();
-    if(!Array.isArray(rows)||!rows.every(x=>x?.campaignId===stop.s.campaign&&x.timelineId===stop.s.timeline))return false;
-    const pre=rows.filter(x=>x.id==='pre_endturn'),pair=rows.filter(x=>x.id==='slot_0'||x.id==='autosave');
+    const rows=await w.TM_SaveDB.list(),pair=pairStamp(rows,stop.s,stop.turn);
+    if(pair===null||stop.baseline!==undefined&&pair!==stop.baseline)return false;
+    const pre=rows.filter(x=>x.id==='pre_endturn');
     return pre.length===1&&pre[0].snapshotId===stop.snapshotId&&pre[0].commitState==='committed'&&
-      pre[0].turn===stop.turn&&(pair.length===0?stop.turn===1:
-        pair.length===2&&pair[0].id!==pair[1].id&&pair.every(x=>x.turn===stop.turn));
+      pre[0].turn===stop.turn;
   }
   async function recheckStopped(token,stillHere){
     const stop=stoppedRechecks.get(token);
@@ -344,6 +350,11 @@
           return {ok:false,state:'blocked',sameView:false};
         }
       }
+      // Record the prior pair before any native write. No baseline means no
+      // retry offer after an immediate abort, not denial of the original play.
+      let baseline=null;
+      try{baseline=pairStamp(await w.TM_SaveDB.list(),s,turn);}catch(_){}
+      if(!currentStart())return {ok:false,state:'blocked',sameView:same(s)};
       const gate=R.Turn.originalCouncilGate(s.g);
       if(gate)return {...gate,sameView:same(s)};
       const reply=s.factory({turn,sid:s.sid});
@@ -423,9 +434,11 @@
       const live=result.state==='rolled-back'&&w.GM===s.g&&w.P===s.p&&R.Pending.playerSeat(s.g);
       const restore=session===s&&live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
       if(result.state==='rolled-back'&&session===s)session=null;
-      const {cancelled,rollbackPoint,rollbackCause,...outcome}=result;
+      const {cancelled,rollbackPoint,rollbackCause,diskRecheckPoint,...outcome}=result;
       const stopped=cancelled&&job.stopRequested&&restore;
-      const recheckToken=stopped?offerRecheck(s,turn,epoch,rollbackPoint):null;
+      const direct=restore&&baseline!==null&&rollbackCause==='storage-aborted'&&diskRecheckPoint;
+      const recheckToken=stopped?offerRecheck(s,turn,epoch,rollbackPoint):
+        direct?offerRecheck(s,turn,epoch,diskRecheckPoint,baseline):null;
       return {...outcome,...(stopped?{stopped:true}:{}),...(recheckToken?{recheckToken}:{}),
         ...(rollbackCause&&restore?{rollbackCause}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}

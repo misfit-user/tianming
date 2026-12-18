@@ -732,6 +732,8 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
       if (reason?.code === 'AI_ABORTED') txn.offlineRefereeStopped = true;
       var storageReceipt = txn.turnStorageFailure && txn.turnStorageFailure.error === reason ? txn.turnStorageFailure.receipt : null;
       txn.offlineRefereeRollbackCause = globalThis.TM?.Referee?.Turn?.rollbackCause?.(reason, storageReceipt);
+      if (storageReceipt?.stage === 'canonical-save' && storageReceipt.outcome === 'aborted' && txn.preEndTurnSnapshotId)
+        txn.offlineRefereeAbortedPoint = txn.preEndTurnSnapshotId;
     }
     if (txn.captureSession) txn.captureSession.rolledBack = true;
     if (typeof window !== 'undefined') window._tmLoadGen = (window._tmLoadGen || 0) + 1;

@@ -10,6 +10,7 @@ async function check(w,opts,expected){
   assert.equal(result.state,'rolled-back',w.errors.join('\n'));
   assert.equal(result.sameView,true);
   assert.equal(result.rollbackCause,expected);
+  assert.equal(result.recheckToken,undefined);
   assert(!JSON.stringify(result).includes(privateText));
   assert.equal(w.game.turn,1);
   const [left,right]=await Promise.all(['slot_0','autosave'].map(k=>w.db.api.load(k)));

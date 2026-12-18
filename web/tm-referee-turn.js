@@ -169,7 +169,8 @@
       ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
         cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
       }:{}),
-      ...(offline&&txn.offlineRefereeRollbackCause?{rollbackCause:txn.offlineRefereeRollbackCause}:{})};
+      ...(offline&&txn.offlineRefereeRollbackCause?{rollbackCause:txn.offlineRefereeRollbackCause}:{}),
+      ...(offline&&txn.offlineRefereeAbortedPoint?{diskRecheckPoint:txn.offlineRefereeAbortedPoint}:{})};
     if (!lease(s)) return {ok:false, state:'world-changed', turn:s.turn};
     return {ok:false, state:'blocked', turn:s.turn};
   }

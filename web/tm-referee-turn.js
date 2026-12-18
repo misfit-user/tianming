@@ -364,6 +364,7 @@
       '先通盘，再逐件调卷，动账前另轮先看；写后按真实回执逐字结账。' +
       '五个面都要结：无实账时只说本面本期未见可核事务并按工具格式说明缘由；有回执照真回执核面。' +
       '尚无写主的公文只调卷和留案，不冒充办妥；登记决定没结则不能收工。' +
+      (a.tools.some(t=>t.name==='acknowledgeDueReview')?'公开到期弹章可另轮签收提醒，原案仍待决，不当作已办。':'') +
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。'+
       (packs.length?'\n官方规矩（readRulePack 按案展开；不代替调卷）：'+packs.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'') +
       (lessons.length?'\n本局心得（仅经验，readLesson 按案展开）：'+lessons.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'');
@@ -427,6 +428,8 @@
       const carry=R.Intake.carryAfter(a.intake,modelScope);
       if(carry||Object.hasOwn(ref.g,'_refereePublicCarry'))ref.g._refereePublicCarry=carry;
       tag.carry=JSON.stringify(carry);
+      tag.reviewReads=R.Intake.closeReviewReads(a.intake,modelScope);
+      if(!tag.reviewReads)throw message('REFEREE_SOURCE_CHANGED','待签收到期提醒的原据已变，未提交');
       tag.memo=appendCloseout(ref,summary);
     }
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
@@ -465,6 +468,8 @@
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.offline){
+      if(!TM.Timeline.caseReviewReadsRetained(ref.g,a.reviewReads))
+        throw message('REFEREE_REVIEW_INVALID','待封存的回案签收与原提醒不符');
       if(JSON.stringify(ref.g._refereePublicCarry??null)!==a.carry)
         throw message('REFEREE_CARRY_INVALID','待封存留案与本期案单对不上');
       const memos=Array.isArray(ref.g._aiMemory)?ref.g._aiMemory.filter(x=>x?._refereeCloseout&&x.turn===ref.turn):[];

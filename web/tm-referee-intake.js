@@ -177,7 +177,8 @@
     if(review.id.startsWith('case-review:')){
       const view=TM.Timeline.dueCaseReviewView(g,review,history);
       return view&&{text:'待决弹章「'+view.title+'」：原定第 '+review.day+' 日／实到第 '+review.resolvedDay+
-        ' 日。原公开告状：'+view.text+'。仍待核，未处置原案。',proof:view.signature};
+        ' 日。原公开告状：'+view.text+'。仍待核，未处置原案。',proof:view.signature,
+        due:{id:review.id,day:review.day,resolvedDay:review.resolvedDay}};
     }
     const planned=review.status==='invalidated'&&history.status==='invalidated'&&review.visibility==='public'||
       review.kind==='deadline'&&review.status==='overdue'&&history.status==='executed';
@@ -443,10 +444,23 @@
     }
     return done.account!==summary.join('；')?'请逐字用本件实账摘要结案：'+summary.join('；'):'';
   }
-  // 共用最小装配。trial 只从真实事务的封闭试验调用；尚无记要或跨档留案表。
+  function reviewEvidence(s,item){
+    const material=s.evidence.get(item.id);
+    return s.offline&&item.kind==='review'&&!s.selected.has(item.id)&&!s.collisions.has(item.id)&&
+      item.keys.length===1&&material?.length===1&&material[0].due?material[0]:null;
+  }
+  function closeReviewReads(intake,ctx){
+    const s=scope(intake,ctx);
+    if(!s?.offline)return null;
+    return TM.Timeline.acknowledgeCaseReviews(s.g,[...s.acknowledged.values()]);
+  }
+  // 共用最小装配。trial 只从真实事务的封闭试验调用；纳入的提醒签收不授予处置权。
   function prepare(previous,trialCtx){
     const intake=create(previous,trialCtx),writes=R.Writes.create({intake}),docket=intake.docket;
-    scopes.get(intake).book=writes.book;
+    const s=scopes.get(intake),trial=s.trialCtx;
+    s.book=writes.book;
+    s.reviewed=new Map();
+    s.acknowledged=new Map();
     function active(a,ctx){
       const s=scope(intake,ctx);
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
@@ -463,6 +477,10 @@
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
+        if(reviewEvidence(s,x)){
+          s.reviewed.set(x.id,ctx.round);
+          notes.push('另轮可用 acknowledgeDueReview 签收这条到期提醒；原案仍由吏治审理。');
+        }
         const offer=s.examQuotas.get(a.matter);
         if(offer){
           const live=R.Civic.examPlaces.trialView(s.g,offer.id);
@@ -497,7 +515,21 @@
       const r=rules[a.rule];
       return {ok:true,text:r.title+'：'+r.text,matters:[a.matter]};
     }));
-    const s=scopes.get(intake),trial=s.trialCtx;
+    if(docket.items().some(x=>reviewEvidence(s,x)))tools.push(spec('acknowledgeDueReview',
+      '签收已经调阅的到期弹章复核提醒，须另轮用本案编号；确认入档才移出此提醒，不审结、撤销或处理原弹章。',
+      ['matter'],(a,ctx)=>{
+        const live=active(a,ctx),item=live&&docket.active(),seen=live?.reviewed.get(a.matter);
+        const e=item?.id===a.matter&&reviewEvidence(live,item);
+        if(!e||!Number.isSafeInteger(seen)||seen>=ctx.round||!/^r[1-9]\d{0,9}$/.test(ctx.receiptId))
+          return reject('须另轮先调阅本件公开到期回案');
+        const fresh=new Map();
+        signals(live.g,row=>fresh.set(row.evidence.key,row.evidence));
+        if(!sameEvidence(e,fresh.get(e.key)))return reject('原到期回案已变，未签收');
+        if(live.book.of(a.matter).length||!docket.defer(a.matter,'已核阅到期提醒；原弹章仍待决。').ok)
+          return reject('这件回案不再待签收');
+        live.acknowledged.set(a.matter,{...e.due,signature:e.proof,matter:a.matter,receipt:ctx.receiptId});
+        return {ok:true,text:'本期拟签收此提醒，待存档确认。原弹章仍待决，未作处置。',matters:[a.matter]};
+      },'control'));
     if(trial&&R.Turn.current(trial).offline&&ruleCatalogue(intake).length){
       const applicable=new Set(ruleCatalogue(intake).map(r=>r.id)),rows=array(s.g._refereeLessons);
       s.lessons=new Map();
@@ -642,5 +674,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,carryAfter,closeReviewReads,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

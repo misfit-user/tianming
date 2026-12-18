@@ -7,7 +7,7 @@ const {makeBaseGM}=require('./smoke-corruption-harness');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const ask=(name,input,n)=>({ok:true,text:'',assistant:{role:'assistant',text:'',
   toolCalls:[{name,input,id:'due-review-'+n}]},stop:'tool_use'});
-async function opened(days=2){
+async function opened(days=2,generic=false){
   const w=await enter(),{c,game:g}=w;
   const dummy=c.TM.SimTime;
   for(const f of ['tm-player-core','tm-corruption-engine','tm-corruption-cases','tm-sim-time','tm-clock'])
@@ -28,13 +28,14 @@ async function opened(days=2){
   assert(notice);
   original.evidence='未公开案底哨兵';
   const T=c.TM.Timeline,clock=c.TM.Clock,view=T.caseReviewView(g,original.id);
+  if(generic)assert(T.schedule(g,{id:'ordinary-reminder',kind:'deadline',afterDays:2,title:'普通漕运期限',visibility:'public'}).ok);
   assert(view);
   const entry=T.scheduleCaseReview(g,original.id,view.signature,2,'original-corruption-book').entry;
   assert.equal(entry.day,2);
   clock.enable(g);
   for(let i=0;i<days;i++){
     const day=await clock.stepDay(g,{skipMonthly:true});
-    assert.equal(day.timeline.deadlines.length,i===1?1:0);
+    assert.equal(day.timeline.deadlines.length,i===1?(generic?2:1):0);
   }
   clock.disable(g);
   // Use the real day from the native clock. The small rehearsal fixture
@@ -113,6 +114,97 @@ async function changedOnRead(){
   assert.equal(calls,1);assert.equal(w.online(),0);
   assert.equal(g.corruption.activeCases[0].evidence,'未公开案底哨兵');
 }
+function acknowledgeFixture(f){
+  const {w,c,matter,id}=f,fallback=scripted(c,{});
+  let queue,phase=0,seen=false,receipt;
+  const reply=(commands)=>({ok:true,text:'',assistant:{role:'assistant',text:'',
+    toolCalls:commands.map(([name,input])=>({name,input,id:'read-ack-'+(++phase)}))},stop:'tool_use'});
+  w.hook((conv,opt)=>{
+    if(opt.id!=='referee-turn')return fallback.judge(conv,opt);
+    if(!queue){
+      const initial=conv.messages[0].text;
+      assert(initial.includes(matter),initial);
+      assert(conv.tools.some(t=>t.name==='acknowledgeDueReview'));
+      const order=[...initial.matchAll(/^- (p\/\S+?)「/gm)].map(m=>m[1]).filter(m=>m!==matter);
+      queue=order.map(id=>id.includes('/facet/')?['closeMatter',{matter:id,account:'本期无事，因未见实账'}]:
+        ['deferMatter',{matter:id,reason:'普通事项保持待核'}]);
+      return reply([['acknowledgeDueReview',{matter}]]);
+    }
+    const last=conv.messages.at(-1).results;
+    if(phase===1){
+      assert(last[0].isError,last[0].content);
+      return reply([['inspectMatter',{matter}],['acknowledgeDueReview',{matter}]]);
+    }
+    if(phase===3){
+      assert(last[0].content.includes(f.view.text));assert(last[1].isError,last[1].content);
+      assert(c.GM.timeline.pendingReview.some(x=>x.id===id),'read does not consume a reminder');
+      return reply([['acknowledgeDueReview',{matter}]]);
+    }
+    if(phase===4){
+      assert(!last[0].isError,last[0].content);
+      assert.match(last[0].content,/待存档确认。原弹章仍待决，未作处置/);
+      receipt=last[0].content.match(/回执 (r[1-9]\d*)/)?.[1];
+      assert(receipt,last[0].content);
+      assert(c.GM.timeline.pendingReview.some(x=>x.id===id),'a provisional acknowledgment is not a completed write');
+      return reply([['acknowledgeDueReview',{matter}]]);
+    }
+    if(phase===5)assert(last[0].isError,last[0].content);
+    else assert(!last[0].isError,last[0].content);
+    if(queue.length)return reply([queue.shift()]);
+    seen=true;
+    return {ok:true,text:'收工。',assistant:{role:'assistant',text:'收工。'},stop:'end_turn'};
+  });
+  return {fulfilled:()=>seen,receipt:()=>receipt};
+}
+async function acknowledged(){
+  const f=await opened(2,true),{w,c,id,matter,original}=f, a=acknowledgeFixture(f), counts=[];
+  const ticket=w.B.request().ticket;
+  assert.equal((await w.B.run(ticket,{onCaseProgress:x=>counts.push(x)})).state,'committed',w.errors.join('\n'));
+  assert(a.fulfilled());assert(counts.length>0&&counts.every(x=>!x.checked),'read acknowledgment is not a completed case');
+  for(const slot of ['slot_0','autosave']){
+    const saved=(await w.db.api.load(slot)).gameState.GM;
+    assert.equal(saved.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
+    assert.deepEqual(copy(saved.timeline.pendingReview).map(x=>x.id),['ordinary-reminder']);
+    assert.equal(saved.timeline.caseReviewOnce[id],true);
+    const recap=saved.timeline.history.find(x=>x.id===id);
+    assert.deepEqual(copy(recap.refereeReviewRead),{schema:1,turn:1,matter,receipt:a.receipt()});
+    assert.equal(recap.receipt,null);
+  }
+  const next=scripted(c,{});let read=false;
+  w.hook((conv,opt)=>{
+    if(!read&&opt.id==='referee-turn'){
+      read=true;
+      try{
+        assert(!conv.tools.some(t=>t.name==='acknowledgeDueReview'));
+        const docket=conv.messages[0].text.split('\n案单：\n')[1];
+        assert(!docket.includes(encodeURIComponent('timeline:'+id)),docket);
+        assert(docket.includes('ordinary-reminder'),docket);
+        assert(c.GM.timeline.pendingReview.some(x=>x.id==='ordinary-reminder'));
+      }catch(e){console.error(e);throw e;}
+    }
+    return next.judge(conv,opt);
+  });
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));assert(read);
+  assert.equal(w.online(),0);
+}
+async function ackFailure(){
+  const f=await opened(),{w,id,original}=f, a=acknowledgeFixture(f);
+  let saw=false;
+  const result=await w.B.run(w.B.request().ticket,{onProgress:stage=>{
+    if(stage!=='settling')return;
+    // A native precommit callback can change the live timeline; no durable
+    // receipt is allowed when the to-be-saved original no longer matches.
+    saw=true;
+    assert(a.fulfilled());assert.equal(w.game.timeline.pendingReview.length,0);
+    w.game.timeline.history.find(x=>x.id===id).title='改动原到期历史';
+  }});
+  assert(saw);assert.equal(result.state,'rolled-back',w.errors.join('\n'));
+  const g=w.c.GM;
+  assert(g.timeline.pendingReview.some(x=>x.id===id));
+  assert.equal(g.timeline.history.find(x=>x.id===id).refereeReviewRead,undefined);
+  assert.equal(g.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
+  assert.equal(await w.db.api.load('slot_0'),null);assert.equal(w.online(),0);
+}
 async function main(){
   await positive();
   await rejected(null,1);
@@ -128,6 +220,8 @@ async function main(){
     f=>{f.g.corruption.activeCases.push(copy(f.original));}
   ])await rejected(change);
   await changedOnRead();
-  console.log('PASS real corruption notice to due review to native reference; no premature, private, ambiguous, stale or fictitious disposition');
+  await acknowledged();
+  await ackFailure();
+  console.log('PASS real corruption notice to due review to native reference; gated one-time acknowledgment, next-turn suppression and durable rollback; no disposition');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

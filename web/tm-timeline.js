@@ -456,11 +456,13 @@
     G = _gm(G);
     if (!G || !_reviewStoreIntact(G.timeline) || !review || !history || !_reservedReviewId(history.id) || history.id !== review.id ||
         review.kind !== 'deadline' || review.status !== 'overdue' || history.status !== 'executed' ||
+        ['day','resolvedDay','title','summary'].some(function(k) { return review[k] !== history[k]; }) ||
+        JSON.stringify(review.source) !== JSON.stringify(history.source) ||
         history.visibility !== 'public' || _privateCaseRecord(review) || _privateCaseRecord(history) ||
         !Number.isSafeInteger(history.day) || !Number.isSafeInteger(history.resolvedDay) ||
         !Number.isFinite(history.createdDay) || history.day <= Math.floor(history.createdDay) ||
         history.resolvedDay < history.day || history.resolvedDay > _nowDay(G) ||
-        history.payload !== null || history.receipt !== null || history.autoPause !== true ||
+        history.payload !== null || history.receipt !== null || Object.hasOwn(history,'refereeReviewRead') || history.autoPause !== true ||
         review.autoPause !== true || review.reason !== '限期已至，待复核；未作原案处置' ||
         !Array.isArray(history.basis) || history.basis.length !== 0 ||
         history.source?.volume !== 'corruption.activeCases' || history.source.createdDay !== history.createdDay ||
@@ -477,6 +479,47 @@
         ('seq' in tl&&(!Number.isSafeInteger(tl.seq)||tl.seq<0||tl.seq===Number.MAX_SAFE_INTEGER))) return false;
     if (['entries','history','pendingReview'].some(function(k){return k in tl&&!Array.isArray(tl[k]);})) return false;
     return !('caseReviewOnce' in tl)||(!!tl.caseReviewOnce&&typeof tl.caseReviewOnce==='object'&&!Array.isArray(tl.caseReviewOnce));
+  }
+
+  function _oneReviewRow(rows,id) {
+    var hits=Array.isArray(rows)?rows.filter(function(e){return e&&e.id===id;}):[];
+    return hits.length===1?hits[0]:null;
+  }
+
+  // One existing reminder is consumed, never the impeachment or its schedule.
+  // First validate the whole batch; the caller commits it with the original paired slots.
+  function acknowledgeCaseReviews(G, requests) {
+    var tl=G&&G.timeline, writes=[],ids=new Set();
+    if (!Array.isArray(requests)||!Number.isSafeInteger(G?.turn)) return null;
+    if (!requests.length) return writes;
+    if (!tl||!_reviewStoreIntact(tl)) return null;
+    for (var r of requests) {
+      if (!r||!_reservedReviewId(r.id)||ids.has(r.id)||!/^r[1-9]\d{0,9}$/.test(r.receipt)||
+          r.matter!=='p/'+G.turn+'/review/'+encodeURIComponent('timeline:'+r.id)) return null;
+      var review=_oneReviewRow(tl.pendingReview,r.id), history=_oneReviewRow(tl.history,r.id);
+      var current=dueCaseReviewView(G,review,history);
+      if (!current||current.signature!==r.signature||history.day!==r.day||history.resolvedDay!==r.resolvedDay) return null;
+      var stamp={schema:1,turn:G.turn,matter:r.matter,receipt:r.receipt};
+      ids.add(r.id);
+      writes.push({history:history,stamp:stamp,proof:{id:r.id,original:_reviewHistoryProof(history),stamp:stamp}});
+    }
+    for (var w of writes) w.history.refereeReviewRead=w.stamp; // arch-ok TM.Timeline notes this original reminder's read receipt
+    consumePendingReview(G,{ids:Array.from(ids)});
+    return writes.map(function(w){return _clone(w.proof);});
+  }
+
+  function _reviewHistoryProof(h) {
+    return JSON.stringify([h.id,h.day,h.resolvedDay,h.title,h.summary,h.source,h.kind,h.status,
+      h.visibility,h.createdDay,h.autoPause,h.payload,h.basis,h.receipt]);
+  }
+  function caseReviewReadsRetained(G, reads) {
+    var tl=G&&G.timeline;
+    return reads.length===0||!!(tl&&_reviewStoreIntact(tl)&&reads.every(function(r){
+      var h=_oneReviewRow(tl.history,r.id);
+      return h&&!_privateCaseRecord(h)&&_reviewHistoryProof(h)===r.original&&
+        JSON.stringify(h.refereeReviewRead)===JSON.stringify(r.stamp)&&tl.caseReviewOnce?.[r.id]===true&&
+        !tl.pendingReview?.some(function(e){return e&&e.id===r.id;})&&!tl.entries?.some(function(e){return e&&e.id===r.id;});
+    }));
   }
 
   function scheduleCaseReview(G, caseId, signature, afterDays, matterId) {
@@ -1064,6 +1107,8 @@
     schedule: schedule,
     caseReviewView: caseReviewView,
     dueCaseReviewView: dueCaseReviewView,
+    acknowledgeCaseReviews: acknowledgeCaseReviews,
+    caseReviewReadsRetained: caseReviewReadsRetained,
     scheduleCaseReview: scheduleCaseReview,
     reschedule: reschedule,
     cancel: cancel,

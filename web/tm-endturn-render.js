@@ -701,7 +701,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     generatedBy: _refereePublic ? _refereePublic.tag : 'endturn.finalize'
   });
   // 9. 新回合奏疏；属于记录最终化，异常必须触发整回合回滚。
-  generateMemorials();
+  if(_refereePublic && TM.Referee?.Rehearsal?.ownsView(GM,P)===true)generateMemorials(true);
+  else generateMemorials();
   }
 
   // 11.5/11.6 自然死亡和空缺检查已在 Step 6.90-6.91 中执行，此处不再重复

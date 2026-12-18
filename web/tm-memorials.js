@@ -122,7 +122,39 @@ function _memMergeTaskReports(next){
  var keep=(GM.memorials||[]).filter(function(m){return m&&m._taskLedgerGenerated&&!m._playerRead&&!m.read;});
  var seen=new Set();return keep.concat(next||[]).filter(function(m){var key=m&&(m._taskReportId||m.id);if(key&&seen.has(key))return false;if(key)seen.add(key);return !!m;});
 }
-function generateMemorials(){
+// The no-model refresh can discard generic papers. Only an actual original
+// NPC submission to this sovereign, still awaiting a verdict, is carried.
+function _memPendingSubmittedNpcPetitions(){
+  var seat=TM.Referee?.Pending?.playerSeat?.(GM),receipts=GM._npcActionState?.receipts;
+  if(!seat?.ruler||!receipts||typeof _npcShortText!=='function')return new Set();
+  var papers=GM.memorials||[],chars=GM.chars||[],ids=new Map(),sources=new Map();
+  papers.forEach(function(m){
+    if(!m)return;
+    ids.set(m.id,(ids.get(m.id)||0)+1);
+    if(m._actionId)sources.set(m._actionId,(sources.get(m._actionId)||0)+1);
+  });
+  return new Set(papers.filter(function(m){
+    if(!m||m._npcAutonomous!==true||m.reviewed!==false||m._commitApplied||m._replyLetterSent||
+       !['pending','pending_review'].includes(m.status)||!m.id||ids.get(m.id)!==1||
+       typeof m._actionId!=='string'||sources.get(m._actionId)!==1)return false;
+    var key=JSON.stringify([m._actionId,'execute']),entry=Object.hasOwn(receipts,key)&&receipts[key],r=entry?.result;
+    if(!r||r.schemaVersion!==2||r.outcome!=='submitted'||r.behaviorType!=='petition'||r.phase!=='execute'||r.actionId!==m._actionId||
+       r.targetId!==seat.a.id||[m.toId,m.targetId,m.recipientId].some(x=>x!=null&&x!==r.targetId)||
+       !Number.isSafeInteger(r.turn)||r.turn<1||r.turn>GM.turn||m.turn!==r.turn||m.createdTurn!==r.turn||
+       !Array.isArray(r.operationRefs)||r.operationRefs.length!==1||r.operationRefs[0]?.kind!=='memorial'||r.operationRefs[0]?.id!==m.id)return false;
+    var senders=chars.filter(c=>c&&c.id===r.actorId),a=senders.length===1&&senders[0];
+    if(!a||a===seat.a||a.factionId!==seat.f.id||!a.name||_memIsPlayerChar(a)||
+       chars.filter(c=>c&&c.name===a.name).length!==1||[r.actor,m.from,m.author,m.presenter].some(x=>x!==a.name))return false;
+    var signed;
+    try{signed=JSON.parse(entry.signature);}catch(_){return false;}
+    if(signed?.behaviorType!=='petition'||signed.actorId!==a.id||signed.targetId!==seat.a.id)return false;
+    var body=signed.content||signed.intent;
+    return typeof body==='string'&&!!body.trim()&&m.content===_npcShortText(body,'',260);
+  }));
+}
+function generateMemorials(keepRefereePetitions){
+  var isolatedRefresh=keepRefereePetitions===true && typeof TM!=='undefined' &&
+    TM.Referee?.Rehearsal?.ownsView(GM,P)===true;
   // tokens 预算 16000·原 2-4 份奏疏利用不足·按 tokens 量力而为生成更多
   // 默认提高到 6-10 份·玩家在编辑器可通过 memorialMin/memorialMax 覆盖
   var minCount = P.conf.memorialMin || 6;
@@ -136,10 +168,11 @@ function generateMemorials(){
     var _scMems = (GM.memorials||[]).filter(function(m){ return m && m._sid; });
     if(_scMems.length){ GM.memorials = _memMergeTaskReports(_scMems); renderMemorials(); return; }
   }
-  if(P.ai.key){ genMemorialsAI(count); return; }
+  if(!isolatedRefresh && P.ai.key){ genMemorialsAI(count); return; }
   // 无AI：不再凭空生成空占位奏疏（原「<官>奏报：臣以为当务之急…」无实义·只会塞满空奏疏）。
   //   保留剧本预置(若有)·否则留空——等玩家配置 AI 或由剧本作者预置开局奏疏。
-  GM.memorials = _memMergeTaskReports((GM.memorials||[]).filter(function(m){ return m && m._sid; }));
+  var carry=isolatedRefresh?_memPendingSubmittedNpcPetitions():null;
+  GM.memorials = _memMergeTaskReports((GM.memorials||[]).filter(function(m){ return m && (m._sid||carry?.has(m)); }));
   renderMemorials();
 }
 

@@ -2782,6 +2782,7 @@
         "_memIsPlayerChar",
         "_memMarkIllegalPresenter",
         "_memMergeTaskReports",
+        "_memPendingSubmittedNpcPetitions",
         "_memPlayerFaction",
         "_memPlayerNameMap",
         "_memResolve",

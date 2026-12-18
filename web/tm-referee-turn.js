@@ -184,6 +184,7 @@
     const time = TM.SimTime && TM.SimTime.read(ref.g);
     if (!time || !time.pending || time.pending.fromTurn !== ref.turn || time.pending.kind === 'monthly')
       throw message('REFEREE_TRIAL_CLOCK', '未取得传统回合的原时段凭据');
+    if(ref.offline)R.Civic?.examPlaces?.registerTrial?.(ctx);
     apply.advancePoliticalLedger(true);
     const staged = R.Intake.prepare(null,ctx), reserved = R.Intake.reserved(staged.intake,ref.g);
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
@@ -244,6 +245,7 @@
     tag.phase = 'verified';
     tag.result = ctx.results.aiResult;
     tag.rows = summary.rows;
+    tag.examSettlements = summary.examSettlements;
     tag.publicRefs = [];
     ref.offline?.progress?.('settling');
     return ctx;
@@ -263,6 +265,8 @@
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
+    if(!a.examSettlements.every(x=>R.Civic?.examPlaces?.trialRetained(ref.g,x.proof)))
+      throw message('REFEREE_RESULT_INVALID','原取士实额或同号制度回执封盘前不符');
     for(const x of a.rows) {
       const state=ref.g._npcActionState, p=state&&Array.isArray(state.politicalPending)&&
         state.politicalPending.filter(row=>row&&row.sourceId===x.source);

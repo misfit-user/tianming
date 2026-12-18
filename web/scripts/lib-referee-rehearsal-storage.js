@@ -78,8 +78,8 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true}={}){
    const workload=scripted(c,{own:false});
    return async(conv,opts)=>{
      fixtureRequests++;
-     if(replyHook)await replyHook(conv,opts,fixtureRequests);
-     return workload.judge(conv,opts);
+     const scriptedReply=replyHook&&await replyHook(conv,opts,fixtureRequests);
+     return scriptedReply ?? workload.judge(conv,opts);
    };
  })).ok,true);
  const grant=await B.begin(sid);

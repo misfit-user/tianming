@@ -1,0 +1,109 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {enter}=require('./lib-referee-rehearsal-storage');
+const exact='诏准下科取士名额由350人调至370人。',fact='每科取士名额 350 → 370，尚未开科。';
+const clone=x=>JSON.parse(JSON.stringify(x));
+const answer=(text,calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
+async function setup(){
+  const w=await enter(),{c,game:g}=w;
+  for(const f of ['tm-qiju-ledger.js','tm-edict-outcomes.js','tm-referee-write-civic.js','tm-hongyan-edict-ui.js'])c.load(f);
+  const a=g.chars.find(x=>x.id===g.playerCharacterId);
+  Object.assign(g.playerInfo,{factionName:'甲国',playerRole:'君主',leaderIsPlayer:true,factionLeader:a.name,characterName:a.name});
+  c.P.playerInfo=clone(g.playerInfo);
+  c.P.keju={enabled:true,quotaPerExam:350,_quotaBaseline:350};
+  c.getTSText=()=> '开成五年正月';
+  c._edictEl=k=>k==='edict-polished-text'?{value:exact}:null;
+  c._applyPolishedEdict('replace');
+  const e=g.edicts.at(-1);
+  assert.equal(e.status,'promulgated');
+  assert.deepEqual(clone(e._examPlacesOrigin),{actor:a.id,side:'fa',ref:e.id,from:350,to:370});
+  assert(!g._edictTracker?.some(x=>x.id===e.id),'promulgation is not yet execution');
+  let ordinaryWrites=0;
+  c.applyAITurnChanges=()=>{ordinaryWrites++;throw Error('must not run ordinary composite writes');};
+  return {...w,id:e.id,original:clone(e),ordinaryWrites:()=>ordinaryWrites};
+}
+function installJudge(w,{requested=true,invalidChronicle=false,walked=()=>{}}={}){
+  let plan,previous,n=0;
+  w.hook((conv,opt)=>{
+    if(opt.id==='referee-chronicle'){
+      const rows=JSON.parse(conv.messages[0].text).rows;
+      assert.deepEqual(rows.map(r=>r.fact),requested?[fact]:[]);
+      walked(rows);
+      return answer(JSON.stringify({style:'annal',order:invalidChronicle?['unrelated']:rows.map(r=>r.id)}));
+    }
+    if(!plan){
+      const ids=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm),m=>m[1]),order=ids.find(x=>x.includes('/order/')),facets=ids.filter(x=>x.includes('/facet/'));
+      assert.equal(!!order,requested);
+      assert.equal(conv.tools.some(t=>t.name==='settleExamPlaces'),requested);
+      assert.equal(facets.length,5);
+      const args={matter:order,source:w.id};
+      plan=requested?[
+        ['settleExamPlaces',args,true],['inspectMatter',{matter:order},false],
+        ['settleExamPlaces',{...args,source:'other-original'},true],['settleExamPlaces',{...args,amount:500},true],
+        ['settleExamPlaces',args,false],['settleExamPlaces',args,true],
+        ['closeMatter',{matter:order,account:'已经开科并录取'},true],['closeMatter',{matter:order,account:fact},false]
+      ]:[];
+      plan.push(...facets.map(matter=>['closeMatter',{matter,account:'本期无事，因未见其他新成实账'},false]));
+    }else if(previous){
+      const result=conv.messages.at(-1).results?.[0];
+      assert.equal(result?.name,previous[0]);assert.equal(!!result.isError,previous[2],result.content);
+      if(previous[0]==='inspectMatter')assert.match(result.content,/原颁行.*350.*370/s);
+    }
+    previous=plan.shift();
+    return previous?answer('',[{name:previous[0],input:previous[1],id:'original-quota-'+(++n)}]):answer('依原件收工。');
+  });
+}
+function verify(w,g,k,turn){
+  assert.equal(g.turn,turn);
+  assert.equal(k.quotaPerExam,370);assert.equal(k._lastQuotaRuling,1);
+  assert.equal(k.currentExam,undefined);assert(!g._kejuPendingAssignment?.length);
+  const t=g._edictTracker.find(x=>x.id===w.id),r=t.outcomes[0];
+  assert.equal(t.status,'completed');assert.equal(t.outcomes.length,1);assert.equal(r.edictId,w.id);
+  assert.equal(r.effects[0].ref,w.id+':exam-places');assert.equal(r.effects[0].after,370);
+  assert.deepEqual(clone(g.edicts.find(x=>x.id===w.id)),w.original);
+  assert(!g.letters?.some(l=>l._edictId===w.id),'central statute does not invent a courier receipt');
+  assert.doesNotMatch(JSON.stringify(g.shijiHistory),/录取|350|370/);
+}
+async function run(){
+  const w=await setup();installJudge(w);
+  const run=()=>w.B.run(w.B.request().ticket);
+  assert.equal((await run()).state,'committed',w.errors.join('\n'));
+  verify(w,w.game,w.c.P.keju,2);
+  installJudge(w,{requested:false});
+  assert.equal((await run()).state,'committed',w.errors.join('\n'));
+  verify(w,w.game,w.c.P.keju,3);
+  for(const key of ['autosave','slot_0']){const g=(await w.db.api.load(key)).gameState.GM;verify(w,g,g._savedKeju,3);}
+  assert.equal(w.online(),0);assert.equal(w.ordinaryWrites(),0);
+  const badIssuer=await setup();
+  badIssuer.game.edicts.at(-1)._examPlacesOrigin.actor='not-the-original-issuer';
+  installJudge(badIssuer,{requested:false});
+  assert.equal((await badIssuer.B.run(badIssuer.B.request().ticket)).state,'committed',badIssuer.errors.join('\n'));
+  assert.equal(badIssuer.c.P.keju.quotaPerExam,350);
+  assert(!badIssuer.game._edictTracker?.some(t=>t.id===badIssuer.id));
+  const changed=await setup();
+  installJudge(changed,{walked:()=>{changed.c.P.keju.quotaPerExam=390;}});
+  assert.equal((await changed.B.run(changed.B.request().ticket)).state,'rolled-back');
+  assert.equal(changed.c.P.keju.quotaPerExam,350);
+  assert.equal(await changed.db.api.load('autosave'),null);
+  assert.equal(await changed.db.api.load('slot_0'),null);
+  const disk=await setup();installJudge(disk);
+  const backing=[...disk.worldBooks.backings.entries()].find(([name])=>name.startsWith('tianming_referee_rehearsal_v1_'))[1];
+  backing.options.holdWrites=true;
+  const pending=()=>backing.transactions.find(t=>t.mode==='readwrite'&&!t.finished&&!t.aborted);
+  async function nextWrite(){
+    const end=Date.now()+4000;
+    while(!pending()&&Date.now()<end)await new Promise(r=>setImmediate(r));
+    assert(pending(),'expected original IDB write');
+    return pending();
+  }
+  const committing=disk.B.run(disk.B.request().ticket);
+  (await nextWrite()).complete();
+  const pair=await nextWrite();assert.equal(disk.c.P.keju.quotaPerExam,370);pair.abort();
+  assert.equal((await committing).state,'rolled-back');
+  assert.equal(disk.c.P.keju.quotaPerExam,350);
+  assert.equal(await disk.db.api.load('autosave'),null);
+  assert.equal(await disk.db.api.load('slot_0'),null);
+  console.log('PASS original quota edict: real receipt, no new exam, dual slots, no replay, issuer/source and save-abort negatives');
+}
+if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={setup,installJudge,verify};

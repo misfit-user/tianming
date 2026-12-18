@@ -194,17 +194,21 @@
       }
     }
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,title:'必审·'+title}));
-    const selected=new Map(),evidence=new Map(),collisions=new Set();
+    const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map();
     const items=groups(rows).map(item=>{
       const id=matterId(g.turn,item);
       if(item.decisions.length)selected.set(id,item.decisions);
       if(item.evidence.length)evidence.set(id,item.evidence);
+      if(trial&&item.kind==='order'&&item.keys.length===1&&item.evidence[0]?.key.startsWith('edictTracker:')){
+        const no=item.evidence[0].key.slice('edictTracker:'.length),offer=R.Civic?.examPlaces?.trialView(g,no);
+        if(offer&&!offer.error)examQuotas.set(id,offer);
+      }
       if(item.collision)collisions.add(id);
       return {...item,id};
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,ids:new Set(items.map(x=>x.id)),gaps:[],trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -248,6 +252,14 @@
     const s=scope(intake,ctx),items=s&&s.selected.get(id);
     return items&&!s.collisions.has(id)&&open(s.docket.get(id))&&items.some(x=>x.source===source&&x.proof===proof);
   }
+  function examQuotaReceipt(s,id,rows){
+    const offer=s.examQuotas.get(id),entry=rows.length===1&&rows[0],proof=entry&&entry.quota;
+    const api=R.Civic?.examPlaces;
+    if(!offer||!proof||entry.tool!=='settleExamPlaces'||entry.field!=='keju_quota_change'||entry.matter!==id||
+       !/^r[1-9]\d{0,9}$/.test(entry.receipt)||proof.id!==offer.id||proof.turn!==s.turn||
+       entry.fact!==api?.trialFact?.(proof)||!api?.trialRetained?.(s.g,proof))return null;
+    return proof;
+  }
   function receipt(s,id,x,rows){
     const state=s.g._npcActionState;
     const hits=rows.filter(r=>r.source===x.source);
@@ -281,6 +293,10 @@
     if(!s||!s.ids.has(item.id))return '案单或回合已经变更';
     if(s.collisions.has(item.id))return '同一标的待辨，须留案';
     if(done.result!=null||typeof done.account!=='string')return '本次只按回执与经过核账';
+    if(s.examQuotas.has(item.id)&&rows.length){
+      const proof=examQuotaReceipt(s,item.id,rows);
+      return proof&&done.account===R.Civic.examPlaces.trialFact(proof)?'':'请按本件原制度回执核账，不报已开科或录取';
+    }
     const items=s.selected.get(item.id);
     if(!items){
       if(s.gaps.some(x=>x.matter===item.id))return '存在未落缺口，须留案复核';
@@ -318,6 +334,13 @@
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
+        const offer=s.examQuotas.get(a.matter);
+        if(offer){
+          const live=R.Civic.examPlaces.trialView(s.g,offer.id);
+          if(live.proof!==offer.proof)return reject('取士原诏或现额已变，不能调卷');
+          ctx.seen.saw('examQuota:'+offer.id,offer.text,undefined,offer.proof);
+          notes.push('原颁行：'+offer.text+'。另轮方可用 settleExamPlaces；本件只办名额。');
+        }
         const face=facetProof(s,x);
         if(!face)notes.push('此面有登记决定须先办理并结实账。');
         else if(face.length)notes.push('本面以实账为准：'+face.join('、'));
@@ -339,18 +362,42 @@
         return {ok:true,text:'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
+    if(scopes.get(intake).examQuotas.size)tools.push(spec('settleExamPlaces','只落实本件原诏的每科取士名额；另轮先逐字读原诏，参数不收名额、任命或开科。',
+      ['matter','source'],(a,ctx)=>{
+        const s=active(a,ctx),offer=s?.examQuotas.get(a.matter);
+        if(!offer||offer.id!==a.source)return reject('不是本案可落实的原诏号');
+        if(s.book.of(a.matter).length)return reject('本案原账已落，不可重办');
+        if(s.docket.active()?.id!==a.matter)return reject('请先调卷阅读本案原颁行诏');
+        const seen=ctx.seen.get('examQuota:'+a.source),api=R.Civic.examPlaces;
+        if(!seen?.valid||seen.fact!==offer.proof)return reject('另轮先读本案原颁行诏及取士现额');
+        const current=api.trialView(s.g,offer.id);
+        if(current.proof!==offer.proof||!/^r[1-9]\d{0,9}$/.test(ctx.receiptId))return reject('取士原诏、现额或承办凭据已变，未改');
+        const result=api.trialApply(s.trialCtx,offer.id,offer.proof);
+        if(!result.ok)return reject(result.reason||'取士制度没有形成可核回执，原案待办');
+        const quota=result.proof,fact=api.trialFact(quota);
+        s.book.add({matter:a.matter,tool:'settleExamPlaces',field:'keju_quota_change',receipt:ctx.receiptId,quota,fact});
+        return {ok:true,changed:true,text:fact+' 核账请用该原句，不报开考或录取。',matters:[a.matter]};
+      },'runtime-write'));
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
   function trialSummary(intake,ctx){
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], items=s.docket.items();
+    const rows=[], visible=[], examSettlements=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
         const proof=facetProof(s,item);
         if(item.status!=='closed'||!proof)throw Error('必审面尚无可核结论，本回合未提交');
+        continue;
+      }
+      if(s.examQuotas.has(item.id)&&s.book.of(item.id).length){
+        const book=s.book.of(item.id),p=examQuotaReceipt(s,item.id,book);
+        if(!p||item.status!=='closed')throw Error('取士名额已落但制度回执尚未经本案核定');
+        const actual={receipt:book[0].receipt,actionId:p.id+':exam-places',proof:p};
+        examSettlements.push(actual);
+        if(live.ruler&&live.f.id===p.side)visible.push({id:actual.receipt,actionId:actual.actionId,text:book[0].fact});
         continue;
       }
       if(!decisions){
@@ -370,8 +417,8 @@
         visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
       }
     }
-    if(s.book.list().length!==rows.length)throw Error('有已落实账未正式结案');
-    return {rows,visible,counts:s.docket.summary()};
+    if(s.book.list().length!==rows.length+examSettlements.length)throw Error('有已落实账未正式结案');
+    return {rows,visible,examSettlements,counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -394,7 +441,10 @@
       const fresh=new Map(),proof=[];
       signals(s.g,row=>fresh.set(row.evidence.key,row.evidence.text));
       for(const [id,items] of s.evidence)for(const e of items){
-        if(fresh.get(e.key)!==e.text)return '';
+        if(fresh.get(e.key)!==e.text){
+          const p=s.book&&examQuotaReceipt(s,id,s.book.of(id));
+          if(!p||e.key!=='edictTracker:'+p.id)return '';
+        }
         proof.push([id,e.key,e.text]);
       }
       for(const [id,entries] of s.selected)for(const d of entries){

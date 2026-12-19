@@ -387,6 +387,10 @@
     var papers=g.edicts.find(r=>r.id===id),ink=g.qijuHistory.find(r=>r._edictRef===id);
     l.status='delivered';
     l._refereeArrived={schema:1,turn:ref.turn,day:day,timeline:g._timelineId,path:[l.fromLocation,l.toLocation]};
+    // Only the actual delivery can attest its named personal office. No
+    // later appointment/delegation can bootstrap access to an older paper.
+    var who=replyActor(g,R.Pending.playerSeat(g),{letter:l});
+    if(who)l._refereeArrived.recipientOffice={position:who.position,appointment:who.appointment};
     TM.EdictOutcomes.recordCourierArrival(g,t,day);
     return {id:id,courier:l.id,turn:ref.turn,paper:json(papers),ink:json(ink),letter:json(l),tracker:json(t)};
   };
@@ -419,7 +423,7 @@
     }
     for(const l of g.letters){
       var seal=l._refereeArrived,settledTurn=seal?.turn;
-      if(!turn(settledTurn)||settledTurn>=g.turn||fixedTurn!==null&&settledTurn!==fixedTurn||!only(seal,['schema','turn','day','timeline','path'])||seal.schema!==1||
+      if(!turn(settledTurn)||settledTurn>=g.turn||fixedTurn!==null&&settledTurn!==fixedTurn||!only(seal,['schema','turn','day','timeline','path','recipientOffice'])||seal.schema!==1||
          (seal.timeline!==g._timelineId&&seal.timeline!==g._parentTimelineId)||
          l._refereeDispatch!==g._campaignId||l.status!=='delivered'||l.reply!==''||
          !Number.isSafeInteger(seal.day)||seal.day!==TM.SimTime?.dayAtTurn?.(g,settledTurn)||
@@ -452,16 +456,22 @@
     return verifiedArrivals(g,settledTurn,seat).map(x=>({fact:x.fact,id:x.letter.id,anchor:x.letter,
       proof:json([x.file.e,x.file.q,x.letter,x.track._dispatchOrigin,x.receipt])}));
   };
-  // This is evaluated afresh by the existing bound actor prompt. Nothing
-  // is copied into the common memory service or made into a promise to act.
-  R.Civic.edictTransit.receivedCourtPapers=function(g,actor,organization){
+  // Both views recheck the exact physical receipt and its directly held
+  // personal office. This is not the broader acting-office authority test.
+  function recipientCases(g,actor,organization,position){
+    if(!line(position,120))return [];
     if(g!==global.GM||!R.Rehearsal?.ownsView?.(g,global.P)||g.busy||g._endTurnBusy||
        g._endTurnCommitPending||g._loadHydrationPending||global.__newui?.game?.perspective?.()?.previewing)return [];
     var issuer=R.Pending.playerSeat(g);
     if(!issuer?.ruler||issuer.f!==organization||!actor||actor===issuer.a||actor.factionId!==organization.id||
        W.find('char',actor.id).it!==actor||actor.alive===false||actor.dead||actor._fakeDeath||actor.isPlayer)return [];
-    return verifiedArrivals(g,null,issuer).filter(x=>x.letter.toId===actor.id&&x.letter.to===actor.name)
-      .sort((a,b)=>b.fact.checkedDay-a.fact.checkedDay).slice(0,3)
+    return verifiedArrivals(g,null,issuer).filter(x=>{
+      var who=currentReplyActor(g,issuer,x);
+      return who?.actor===actor&&who.position===position;
+    }).sort((a,b)=>b.fact.checkedDay-a.fact.checkedDay).slice(0,3);
+  }
+  R.Civic.edictTransit.receivedCourtPapers=function(g,actor,organization,position){
+    return recipientCases(g,actor,organization,position)
       .map(x=>({kind:'原官驿实收',text:x.file.e.text,day:x.fact.checkedDay,
         scope:'这只是亲收的原令；不表示承办、回书、执行或结案。'}));
   };
@@ -471,17 +481,30 @@
   var receiptDraft='谨禀：原令确已收到。所嘱事项尚无可核办理结果，此非复命。';
   function replyCueId(letter){return replyCuePrefix+letter.id;}
   function replyCueStamp(g,x,seat){return [1,g._campaignId,x.letter.id,x.track.id,x.receipt.turn,x.fact.checkedDay,seat.a.id];}
-  function currentReplyCues(g,seat){
-    return verifiedArrivals(g,null,seat).filter(x=>x.track.status==='pending'&&x.track.progressPercent===0&&!x.track.assignee&&
-      x.track.outcomes.filter(r=>r.turn>x.receipt.turn).every(r=>sameNativeReport(r,TM.EdictOutcomes.missingReport(x.track,r.turn,[]))));
+  function pendingReplyCue(x){
+    return x.track.status==='pending'&&x.track.progressPercent===0&&!x.track.assignee&&
+      x.track.outcomes.filter(r=>r.turn>x.receipt.turn).every(r=>sameNativeReport(r,TM.EdictOutcomes.missingReport(x.track,r.turn,[])));
   }
-  function replyActor(g,seat,x){
+  function currentReplyCues(g,seat){
+    return verifiedArrivals(g,null,seat).filter(pendingReplyCue);
+  }
+  function replyActor(g,seat,x,bound){
+    if(!seat?.ruler)return null;
     var actor=W.find('char',x.letter.toId).it;
     if(!actor||actor===seat.a||actor.isPlayer||actor.alive===false||actor.dead||actor._fakeDeath||
        actor.factionId!==seat.f.id||actor.name!==x.letter.to)return null;
     var offices=TM.OfficeHolderState?.activeAssignments?.(g,actor,{organizationId:seat.f.id})
-      ?.filter(a=>!a.delegated&&a.pos?.id);
-    return offices?.length===1?{actor:actor,position:offices[0].pos.id}:null;
+      ?.filter(a=>!a.delegated&&a.principalCharacterId===actor.id&&line(a.pos?.id,120)&&
+        (!bound||a.pos.id===bound.position&&a.appointmentId===bound.appointment));
+    if(offices?.length!==1)return null;
+    var a=offices[0],current=TM.OfficeHolderState.position(g,{organizationId:seat.f.id,positionId:a.pos.id});
+    return current?.pos===a.pos?{actor:actor,position:a.pos.id,appointment:a.appointmentId}:null;
+  }
+  function currentReplyActor(g,seat,x){
+    var office=x.letter._refereeArrived?.recipientOffice;
+    if(!only(office,['position','appointment'])||!line(office.position,120)||
+       typeof office.appointment!=='string')return null;
+    return replyActor(g,seat,x,office);
   }
   function sealedDraft(g,row,who,seat){
     var d=row._refereeCourierDraft;
@@ -542,7 +565,7 @@
   }
   function cueWitness(g,x,seat,row){
     var sent=['courier_reply_sent','courier_reply_returned'].includes(row?.status);
-    var who=sent?sentReplyActor(seat,x,row):replyActor(g,seat,x),id=replyCueId(x.letter);
+    var who=sent?sentReplyActor(seat,x,row):currentReplyActor(g,seat,x),id=replyCueId(x.letter);
     return who&&row?.id===id&&g._npcPlans.filter(p=>p?.id===id).length===1&&
       row.kind==='political_candidate'&&row.actorId===who.actor.id&&row.actor===who.actor.name&&
       row.organizationId===seat.f.id&&row.createdTurn===x.receipt.turn+1&&
@@ -608,7 +631,7 @@
         continue;
       }
       if(x.receipt.turn!==ref.turn||!arrivals.some(w=>w.id===x.track.id&&w.courier===x.letter.id&&R.Civic.edictTransit.arrivalRetained(g,w)))continue;
-      var who=replyActor(g,seat,x),id=replyCueId(x.letter);
+      var who=currentReplyActor(g,seat,x),id=replyCueId(x.letter);
       if(!who||g._npcPlans?.some(p=>p?.id===id))continue;
       var row=TM.NPC.ActionLedger.recordPlan({id:id,actor:who.actor.name,actorId:who.actor.id,
         type:'political_candidate',intent:replyCueIntent},{GM:g});
@@ -628,9 +651,11 @@
     }));
   };
   R.Civic.edictTransit.replyCues=function(g,actor,organization,position){
-    if(!R.Civic.edictTransit.receivedCourtPapers(g,actor,organization).length||!list(g._npcPlans))return [];
-    var seat=R.Pending.playerSeat(g),rows=[];
-    for(const x of currentReplyCues(g,seat)){
+    if(!list(g?._npcPlans))return [];
+    var rows=[],files=recipientCases(g,actor,organization,position).filter(pendingReplyCue);
+    if(!files.length)return rows;
+    var seat=R.Pending.playerSeat(g);
+    for(const x of files){
       var id=replyCueId(x.letter),row=g._npcPlans.find(p=>p?.id===id),who=cueWitness(g,x,seat,row);
       if(who?.actor===actor&&who.position===position)rows.push(row.status==='courier_reply_returned'?
         {kind:'原呈复已寄',day:row._refereeCourierReturn.sentDay,scope:'此是本人寄出原稿，不表示原诏履行。'}:row.status==='courier_reply_sent'?

@@ -298,7 +298,7 @@
     var finance=authority(actor,d,'treasurySpend'),binding=finance&&(finance.pos&&finance.pos.treasuryBinding||finance.nativeAuthority&&finance.nativeAuthority.treasuryBinding)||{},refs=binding.accountRefs||(binding.accountRef?[binding.accountRef]:[]);
     var own=typeof global.buildNpcBehaviorContext==='function'?global.buildNpcBehaviorContext(actor,{privateActorId:actor.id,omitPublic:true,publicAccountRefs:refs}):{};
     var papers=context.actingPositionId&&fac.id===context.organizationId&&resolve('organization',{id:fac.id},g)===fac&&
-      TM.Referee?.Civic?.edictTransit?.receivedCourtPapers?.(g,actor,fac);
+      TM.Referee?.Civic?.edictTransit?.receivedCourtPapers?.(g,actor,fac,context.actingPositionId);
     var replyCues=papers?.length&&TM.Referee.Civic.edictTransit.replyCues?.(g,actor,fac,context.actingPositionId);
     return {actorId:actor.id,organizationId:fac.id,organization:fac.name,actingPositionId:context.actingPositionId,person:own,
       ...(replyCues?.length?{courierReplyCues:replyCues}:{}),

@@ -10,7 +10,7 @@ async function run(abort=false){
   const w=await prepared(),{c,game:g,B,db,id}=w;
   installNative(w,30);
   const P=c.TM.PoliticalActions,fa=g.facs[0],fb=g.facs[1];
-  const slot={id:'pl',name:'乡学核对官',holderId:'l',holder:'联络人',powers:{}};
+  const slot={id:'pl',name:'乡学核对官',holderId:'l',holder:'联络人',appointmentId:'original-appointment',powers:{}};
   fa.officeTree[0].positions.push(slot);
   function bind(org=fa,actor='l',position='pl'){
     const lease=P.bind(org,actor,{actingPositionId:position,sourceId:'local-original-paper-read'});
@@ -75,6 +75,7 @@ async function run(abort=false){
   const expected=[{kind:'原官驿实收',text:title,day:stamp.day,scope:'这只是亲收的原令；不表示承办、回书、执行或结案。'}];
   assert.equal(g.turn,3);
   assert.equal(expected[0].day,30);
+  assert.deepEqual(JSON.parse(JSON.stringify(stamp.recipientOffice)),{position:'pl',appointment:'original-appointment'});
   const privateState=()=>[g.letters,g._edictTracker,g._memoryArchiveFull,g._aiMemory,g.chars,g.evtLog,g.shijiHistory];
   const before=JSON.stringify(privateState());
   const lease=bind();
@@ -105,6 +106,10 @@ async function run(abort=false){
   for(const key of ['autosave','slot_0']){
     const saved=(await db.api.load(key)).gameState.GM;
     assert.equal(saved.letters[0].status,'delivered');
+    assert.equal(saved.letters[0]._refereeArrived.recipientOffice.appointment,'original-appointment');
+    const portable=w.R.PublicHistory.portableWorld(saved);
+    assert.equal(portable.letters[0]._refereeArrived,undefined);
+    assert.equal(portable.letters[0].status,'delivered');
     assert.equal(saved.letters[0].reply,'');
     assert.equal(saved._edictTracker[0].status,'pending');
     const stored=(saved._npcPlans||[]).filter(p=>p.id===cue.id);
@@ -121,6 +126,40 @@ async function run(abort=false){
   reject(()=>{stamp.day++;},()=>{stamp.day--;});
   reject(()=>{track.outcomes.pop();},()=>{track.outcomes.push(arrival);});
   reject(()=>{slot.expiresTurn=g.turn;},()=>{delete slot.expiresTurn;});
+  reject(()=>{slot.appointmentId='unrelated-appointment';},()=>{slot.appointmentId='original-appointment';});
+  const originalOffice=stamp.recipientOffice;
+  reject(()=>{delete stamp.recipientOffice;},()=>{stamp.recipientOffice=originalOffice;});
+  // A normal acting appointment is real political authority for that office;
+  // it does not carry this recipient's personal papers for a different office.
+  const deputy=fa.officeTree[0].positions.find(p=>p.id==='pa');
+  deputy.officeLeave={approved:true,delegateId:'l',startTurn:g.turn};
+  slot.expiresTurn=g.turn;
+  const acting=bind(fa,'l','pa');
+  const other=prompt(fa,acting);
+  assert.equal(other.actorId,'l');assert.equal(other.actingPositionId,'pa');
+  assert(other.authority.some(a=>a.positionId==='pa'&&a.delegated===true));
+  assert.equal(other.courierReplyCues,undefined);
+  assert.equal(other.receivedCourtPapers,undefined);
+  delete deputy.officeLeave;
+  delete slot.expiresTurn;
+  slot.holderId='a';slot.holder='甲代表';
+  slot.officeLeave={approved:true,delegateId:'l',startTurn:g.turn};
+  const sameDeskActing=prompt(fa,bind(fa,'l','pl'));
+  assert(sameDeskActing.authority.some(a=>a.positionId==='pl'&&a.delegated===true));
+  assert.equal(sameDeskActing.receivedCourtPapers,undefined);
+  assert.equal(sameDeskActing.courierReplyCues,undefined);
+  slot.holderId='l';slot.holder='联络人';delete slot.officeLeave;
+  slot.expiresTurn=g.turn;
+  const newOffice={id:'pl-new',name:'另任一职',holderId:'l',holder:'联络人',powers:{}};
+  fa.officeTree[0].positions.push(newOffice);
+  assert.equal(prompt(fa,bind(fa,'l','pl-new')).receivedCourtPapers,undefined);
+  assert.equal(prompt(fa,bind(fa,'l','pl-new')).courierReplyCues,undefined);
+  delete slot.expiresTurn;
+  // The character can hold both posts without one login reading the other's material.
+  assert.equal(prompt(fa,bind(fa,'l','pl-new')).receivedCourtPapers,undefined);
+  assert.deepEqual(papers(fa,bind(fa,'l','pl')),expected);
+  fa.officeTree[0].positions.pop();
+  assert.deepEqual(prompt(fa,bind(fa,'l','pl')).courierReplyCues,desired);
   reject(()=>{g.letters.push({...g.letters[0]});},()=>{g.letters.pop();});
   const ui=c.__newui;
   reject(()=>{c.__newui={game:{perspective:()=>({previewing:true})}};},()=>{c.__newui=ui;});

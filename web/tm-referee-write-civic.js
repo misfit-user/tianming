@@ -294,7 +294,7 @@
   R.Civic.examPlaces.origin=quotaOrigin;
   R.Civic.examPlaces.registerTrial=function(ctx){
     var live=R.Turn.current(ctx),g=live.g;
-    if(!live.offline||!live.ruler||typeof TM.EdictOutcomes?.collect!=='function')return false;
+    if((!live.offline&&!live.configured)||!live.ruler||typeof TM.EdictOutcomes?.collect!=='function')return false;
     var rows=(g.edicts||[]).filter(function(e){return e&&e.turn===g.turn&&e.status==='promulgated';});
     if(rows.length!==1)return false;
     var v=quotaView(g,rows[0].id,true,true);

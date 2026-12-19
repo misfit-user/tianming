@@ -409,9 +409,9 @@
   // Ordinary memory consumers share this ledger. Only a validated public
   // statute can enter it here, not the ruler's wider view of private accounts.
   const neutralCloseout='本期裁判收工；未录可公开且已核的制度实账。';
-  function quotaAuditSeal(g,p){
-    return {schema:1,campaign:g._campaignId,shelf:TM.RefereeRehearsalStorage?.name,turn:p.turn,edict:p.id,
-      matter:p.matter,receipt:p.receipt,before:p.before,after:p.after};
+  function quotaAuditSeal(g,p,configured=false){
+    const scope=configured?{schema:2,timeline:g._timelineId}:{schema:1,shelf:TM.RefereeRehearsalStorage?.name};
+    return {...scope,campaign:g._campaignId,turn:p.turn,edict:p.id,matter:p.matter,receipt:p.receipt,before:p.before,after:p.after};
   }
   function quotaOriginalStamp(g,id){
     const rows=Array.isArray(g._edictTracker)?g._edictTracker.filter(x=>x?.id===id):[];
@@ -425,10 +425,11 @@
     const rows=summary.examSettlements;
     if(!rows.length)return null;
     const p=rows[0].proof,stamp=quotaOriginalStamp(ref.g,p.id);
-    if(rows.length!==1||!ref.g._campaignId||!TM.RefereeRehearsalStorage?.name||!stamp||Object.hasOwn(stamp,'independent')||
+    const scope=ref.configured?ref.g._timelineId:TM.RefereeRehearsalStorage?.name;
+    if(rows.length!==1||!ref.g._campaignId||!scope||!stamp||Object.hasOwn(stamp,'independent')||
        !R.Civic?.examPlaces?.trialRetained(ref.g,p))
       throw message('REFEREE_RESULT_INVALID','原取士核账不能与制度回执同封');
-    const signed=Object.freeze(quotaAuditSeal(ref.g,p));
+    const signed=Object.freeze(quotaAuditSeal(ref.g,p,!!ref.configured));
     stamp.independent={...signed};
     return signed;
   }
@@ -630,10 +631,8 @@
       ref.g._refereeLessons=ref.g._refereeLessons.filter(row=>row!==live);
       tag.removedLesson=requested;
     }
-    if(ref.offline){
-      R.Civic?.examPlaces?.registerTrial?.(ctx);
-      tag.dispatched=R.Civic?.edictTransit?.registerTrial?.(ctx);
-    }
+    if(ref.offline||ref.configured)R.Civic?.examPlaces?.registerTrial?.(ctx);
+    if(ref.offline)tag.dispatched=R.Civic?.edictTransit?.registerTrial?.(ctx);
     apply.advancePoliticalLedger(true);
     const staged = R.Intake.prepare(null,ctx), reserved = R.Intake.reserved(staged.intake,ref.g);
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
@@ -652,7 +651,7 @@
       current(ctx);
       return live()&&acceptedReceiptCheck(result,material.receipt);
     }
-    const a = R.Intake.prepare(null,ctx,ref.offline?reviewOriginal:null), finalReserved = R.Intake.reserved(a.intake,ref.g);
+    const a = R.Intake.prepare(null,ctx,ref.offline||ref.configured?reviewOriginal:null), finalReserved = R.Intake.reserved(a.intake,ref.g);
     if (reserved.size !== finalReserved.size || [...reserved].some(([k,v]) => finalReserved.get(k) !== v) ||
         !R.Intake.coversOrders(a.intake,ctx.input.edicts))
       throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
@@ -754,8 +753,9 @@
         }
       }
     }
+    let carry;
     if(ref.offline){
-      const carry=R.Intake.carryAfter(a.intake,modelScope);
+      carry=R.Intake.carryAfter(a.intake,modelScope);
       if(carry||Object.hasOwn(ref.g,'_refereePublicCarry'))ref.g._refereePublicCarry=carry;
       tag.carry=JSON.stringify(carry);
       const failures=summary.publicFailures;
@@ -772,9 +772,9 @@
         tag.dispatchReport=R.Civic?.edictTransit?.recordTrial(ctx,tag.dispatched,dispatch);
         if(!tag.dispatchReport)throw message('REFEREE_SOURCE_CHANGED','交驿回报与本期原寄凭据不符');
       }
-      tag.quotaAudit=saveQuotaAudit(ref,summary);
-      tag.memo=appendCloseout(ref,summary,tag.reviewReads,carry,tag.quotaAudit);
     }
+    if(ref.offline||ref.configured)tag.quotaAudit=saveQuotaAudit(ref,summary);
+    if(ref.offline)tag.memo=appendCloseout(ref,summary,tag.reviewReads,carry,tag.quotaAudit);
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
     // prose, a public fact, or authority to commit another case.
     const {title,text}=R.PublicHistory;
@@ -890,9 +890,9 @@
       const memos=Array.isArray(ref.g._aiMemory)?ref.g._aiMemory.filter(x=>x?._refereeCloseout&&x.turn===ref.turn):[];
       if(memos.length!==1||JSON.stringify(memos[0])!==a.memo)
         throw message('REFEREE_MEMO_INVALID','待封存记要与本期实账对不上');
-      if(a.quotaAudit&&!sameQuotaAudit(quotaOriginalStamp(ref.g,a.quotaAudit.edict)?.independent,a.quotaAudit))
-        throw message('REFEREE_RESULT_INVALID','原取士核账凭据封盘前不符');
     }
+    if(a.quotaAudit&&!sameQuotaAudit(quotaOriginalStamp(ref.g,a.quotaAudit.edict)?.independent,a.quotaAudit))
+      throw message('REFEREE_RESULT_INVALID','原取士核账凭据封盘前不符');
     if(a.lesson&&(!Array.isArray(ref.g._refereeLessons)||
       ref.g._refereeLessons.filter(x=>x?.practice===a.lesson.practice).length!==1||
       !ref.g._refereeLessons.some(x=>JSON.stringify(x)===JSON.stringify(a.lesson))))

@@ -398,10 +398,11 @@
   }
   function create(previous,trialCtx){
     const trial=trialCtx!=null;
-    let offline=false;
+    let offline=false,quotaNeedsAudit=false;
     if(trial){
       if(!R.Turn?.isTrial(trialCtx))throw Error('实际裁判事务未授权，不能直接开接管案单');
-      offline=!!R.Turn.current(trialCtx).offline;
+      const live=R.Turn.current(trialCtx);
+      offline=!!live.offline;quotaNeedsAudit=offline||!!live.configured;
     }
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
@@ -460,7 +461,7 @@
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,dispatches,ids:new Set(items.map(x=>x.id)),gaps:[],offline,issueProofs,carried,reopened,trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,dispatches,ids:new Set(items.map(x=>x.id)),gaps:[],offline,quotaNeedsAudit,issueProofs,carried,reopened,trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -515,7 +516,7 @@
   }
   function quotaAuditMaterial(s,id,claim){
     const rows=s.book.of(id),proof=examQuotaReceipt(s,id,rows),seat=R.Pending.playerSeat(s.g);
-    if(!s.offline||!proof||!seat?.ruler||seat.a.id!==proof.actor||seat.f.id!==proof.side||claim!==rows[0].fact)return null;
+    if(!s.quotaNeedsAudit||!proof||!seat?.ruler||seat.a.id!==proof.actor||seat.f.id!==proof.side||claim!==rows[0].fact)return null;
     return Object.freeze({receipt:proof.receipt,claim,ledger:Object.freeze({
       field:'每科取士名额',before:proof.before,after:proof.after,scope:'只改下科取士额，不含开科或录取'
     })});
@@ -769,9 +770,9 @@
       spec('closeMatter','逐字提交实账摘要；无事的面须说明缘由。',['matter','account'],(a,ctx)=>{
         const s=active(a,ctx),item=s&&docket.get(a.matter);
         if(!item)return reject('无此在办件');
-        if(s.offline&&s.book.of(item.id).length){
-          if(s.examQuotas.has(item.id))return closeAudited(s,item,a,ctx,'quota');
-          const kind=s.decisionAudits.get(item.id);
+        if(s.book.of(item.id).length){
+          if(s.quotaNeedsAudit&&s.examQuotas.has(item.id))return closeAudited(s,item,a,ctx,'quota');
+          const kind=s.offline&&s.decisionAudits.get(item.id);
           if(kind)return closeAudited(s,item,a,ctx,kind);
         }
         const basis=publicFailureBasis(s,item);
@@ -870,7 +871,7 @@
   }
   function exhaustedOriginalAudit(intake,ctx){
     const s=scope(intake,ctx);
-    return !!s?.offline&&[...s.exhaustedOriginalAudits].some(id=>s.docket.get(id)?.status==='failed');
+    return !!s?.quotaNeedsAudit&&[...s.exhaustedOriginalAudits].some(id=>s.docket.get(id)?.status==='failed');
   }
   function trialSummary(intake,ctx){
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
@@ -886,8 +887,8 @@
       }
       if(s.examQuotas.has(item.id)&&s.book.of(item.id).length){
         const book=s.book.of(item.id),p=examQuotaReceipt(s,item.id,book);
-        const audit=s.offline&&quotaAuditMaterial(s,item.id,item.account);
-        if(!p||item.status!=='closed'||s.offline&&(!audit||s.originalAudits.get(item.id)!==JSON.stringify(audit)))
+        const audit=s.quotaNeedsAudit&&quotaAuditMaterial(s,item.id,item.account);
+        if(!p||item.status!=='closed'||s.quotaNeedsAudit&&(!audit||s.originalAudits.get(item.id)!==JSON.stringify(audit)))
           throw Error('取士名额暂落，但本案尚无同号独立核账确认');
         const actual={receipt:book[0].receipt,actionId:p.id+':exam-places',proof:p};
         examSettlements.push(actual);

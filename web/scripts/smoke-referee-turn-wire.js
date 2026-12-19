@@ -4,7 +4,7 @@ const assert = require('node:assert/strict'),fs=require('node:fs'),path=require(
 const {setup,cash,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
 const {fixture}=require('./lib-storage-read-deadlines');
-const {h,pick,text}=require('./smoke-referee-native-edict-archive');
+const {h,pick,text,load}=require('./smoke-referee-native-edict-archive');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
 const {uiLoader}=require('./smoke-referee-fresh-archive');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
@@ -254,6 +254,75 @@ async function tryDeviceSetup(x,wire){
  assert.deepEqual((await x.saved()).map(r=>r.GM.turn),[x.initial+1,x.initial+1]);
  console.log('PASS device setup handoff rejects archive fields, restores failed storage, then still needs explicit turn confirmation');
 }
+async function tryConfiguredQuota(x,wire,mode){
+ const {c,g,db}=x,originalAct='诏准下科取士名额由350人调至370人。';
+ for(const file of ['tm-player-core.js','tm-player-possess.js','tm-qiju-ledger.js','tm-edict-outcomes.js',
+   'tm-referee-write-civic.js','tm-hongyan-edict-ui.js'])c.load(file);
+ g.facs.forEach(f=>{f.isPlayer=f.id==='fa';});
+ const actor=g.chars.find(row=>row.id===g.playerCharacterId);
+ Object.assign(g,{_tmTurnTiming:'traditional',clock:{enabled:false},edicts:[],qijuHistory:[],
+   playerInfo:{characterId:actor.id,factionId:'fa',factionName:'甲国',playerRole:'君主',leaderIsPlayer:true,
+     characterName:actor.name,factionLeader:actor.name}});
+ g._npcActionState.politicalPending=[];
+ c.P.playerInfo=structuredClone(g.playerInfo);
+ c.P.keju={enabled:true,quotaPerExam:350,_quotaBaseline:350};
+ c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
+ const controls={'edict-polished-text':{value:originalAct}};
+ c.document={getElementById:id=>controls[id]||null};c._edictEl=id=>c.document.getElementById(id);
+ const E=load(c,'ui/adapter/edict.js',{});E.applyPolished(originalAct,'replace');
+ const original=g.edicts.at(-1),id=original.id;
+ assert.equal(original.status,'promulgated');assert.equal(original._examPlacesOrigin?.from,350);
+ assert.equal(g._edictTracker?.some(x=>x.id===id)||false,false);assert.equal(c.P.keju.quotaPerExam,350);
+ if(mode==='hidden')original.visibility='private';
+ let madePrivateAtSettlement=false;
+ if(mode==='changed'){
+   const settle=c._endTurn_updateSystems;
+   c._endTurn_updateSystems=async(...args)=>{
+     await settle(...args);
+     assert.equal(c.P.keju.quotaPerExam,370,'the supported writer really ran before settlement');
+     g.edicts.find(row=>row.id===id).visibility='private';
+     madePrivateAtSettlement=true;
+   };
+ }
+ x.useQuotaJudge(id,mode);
+ const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert(desk.select(desk.last(),'确认联网试办本回合'));
+ const before=await x.saved();await desk.click(desk.last(),'确认联网试办本回合');
+ const changed=mode==='approved';
+ const audits=wire.filter(p=>p.kind==='quota-audit');
+ assert.equal(audits.length,mode==='hidden'?0:1,JSON.stringify({mode,kinds:wire.map(k=>k.kind),feedback:desk.notices,errors:x.errors}).slice(0,1200));
+ assert.equal(c.P.keju.quotaPerExam,changed?370:350);
+ const after=await x.saved();
+ if(mode==='hidden'){
+   assert(wire.length>0,'an unrelated neutral turn is legal');
+   assert(!wire.some(w=>w.quotaTool||w.open?.includes(originalAct)||w.open?.includes(id)));
+   for(const st of after){
+     assert.equal(st.GM.turn,x.initial+1);assert.equal(st.P.keju.quotaPerExam,350);
+     assert(!st.GM._edictTracker?.some(row=>row.id===id));
+   }
+ }else if(!changed){
+   assert.deepEqual(after,before,'failed authorization/independent verification cannot commit either main archive');
+   assert.equal(g.edicts.find(e=>e.id===id)?.text,originalAct);
+   if(mode==='changed'){
+     assert(madePrivateAtSettlement);assert.equal(g.edicts.find(e=>e.id===id).visibility,undefined);
+   }
+ }else{
+   assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,1);
+   for(const st of after){
+     assert.equal(st.GM.turn,x.initial+1);
+     assert.equal(st.P.keju.quotaPerExam,370);
+     assert.equal(st.P.keju.currentExam??null,null);
+     const row=st.GM._edictTracker.find(r=>r.id===id);
+     assert.equal(row.outcomes.length,1);
+     const effect=row.outcomes[0],receipt=effect._refereeReceipt;
+     assert.equal(receipt.number,audits[0].receipt);
+     assert.equal(receipt.independent?.schema,2);
+     assert.equal(receipt.independent?.edict,id);
+     assert.deepEqual([effect.effects[0].before,effect.effects[0].after],[350,370]);
+   }
+ }
+ console.log('PASS original public quota uses one independently checked configured result',mode);
+}
 async function tryConfiguredRelay(x,wire,mode){
  const {c}=x,foreign='https://archive-relay.invalid/proxy',trusted='https://device-relay.invalid/relay';
  const direct='https://offline.invalid/v1/chat/completions';
@@ -303,7 +372,7 @@ async function tryConfiguredRelay(x,wire,mode){
  assert.deepEqual(saved.map(row=>row.GM.turn),[next,next],JSON.stringify({mode,wire,errors:x.errors,notices:desk.notices}));
  assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,1);
 }
-async function replay(test,viaDesk=false,relayCase=''){
+async function replay(test,viaDesk=false,relayCase='',civicCase=''){
 const x=await world(),{c,g,R,source}=x;
 if(viaDesk){
   g.culturalWorks=[];
@@ -314,22 +383,63 @@ if(viaDesk){
     await update(...args);assert(time.commit(c.GM,interval).ok);
   };
 }
-const calls=[],wire=[];let nextJudge,simulatedCors=false;
+const calls=[],wire=[],civicWire=[];let nextJudge,simulatedCors=false;
 x.useFixedJudge=()=>{nextJudge=fixedAnswer({});};
+x.useQuotaJudge=(source,mode)=>{
+ const noQuota=fixedAnswer({}),fact='每科取士名额 350 → 370，尚未开科。';
+ let agenda,receipt,serial=0,previous;
+ const answer=(text,tools=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:tools}});
+ nextJudge=(conv,opt)=>{
+   if(mode==='hidden')return noQuota(conv,opt);
+   if(opt.id==='referee-quota-audit'){
+     const proof=JSON.parse(conv.messages[0].text);
+     assert.equal(proof.receipt,receipt);assert.equal(proof.claim,fact);assert.equal(conv.tools.length,0);
+     assert.deepEqual([proof.ledger.before,proof.ledger.after],[350,370]);
+     return answer(JSON.stringify({accept:mode!=='rejected',receipt}));
+   }
+   if(opt.id==='referee-chronicle'){
+     const {rows}=JSON.parse(conv.messages[0].text);
+     assert.deepEqual(rows.map(row=>row.fact),[fact]);
+     return answer(JSON.stringify({style:'annal',order:rows.map(row=>row.id)}));
+   }
+   if(!agenda){
+     assert(conv.tools.some(t=>t.name==='settleExamPlaces'));
+     const matters=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm),x=>x[1]);
+     const matter=matters.find(m=>m.includes('/order/'));assert(matter);
+     agenda=[['inspectMatter',{matter}],['settleExamPlaces',{matter,source}],['closeMatter',{matter,account:fact}],
+       ...matters.filter(m=>m.includes('/facet/')).map(m=>['closeMatter',{matter:m,account:'本期无事，因未见其他新成实账'}])];
+   }
+   const prior=conv.messages.at(-1).results?.[0];
+   if(previous==='settleExamPlaces'){
+     assert(prior&&!prior.isError,prior?.content);receipt=prior.content.match(/^【回执 (r\d+)/)?.[1];assert(receipt);
+   }
+   if(prior?.isError&&mode==='rejected')agenda=[];
+   else if(prior)assert(!prior.isError,prior.content);
+   const entry=agenda.shift();if(!entry)return answer('本回合不追加无凭据执行。');
+   previous=entry[0];return answer('',[{name:entry[0],input:entry[1],id:'configured-quota-'+(++serial)}]);
+ };
+};
 const mockFetch=async(url,args)=>{
  if(viaDesk&&test!==8)assert.equal(args.redirect,'error','configured scope never follows a new destination');
  if(relayCase){
    wire.push(url);
    if(relayCase!=='direct'&&relayCase!=='setup'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
  }
- const body=JSON.parse(args.body),ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:false}]}:{role:'user',text:m.content};
+ const body=JSON.parse(args.body),ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:/^【回执 r\d+·(?:未落|未办)】/.test(m.content)}]}:{role:'user',text:m.content};
  if(!relayCase)assert.equal(url,'https://offline.invalid/v1/chat/completions');
  const confidential=!!g.adminHierarchy.fa.divisions[0].private;
  calls.push(confidential);
  if(confidential)throw Error('a transport attempt saw an invalid visibility lease');
- const kind=body.tools?.length?'referee-turn':'referee-chronicle';
+ let kind=body.tools?.length?'referee-turn':'referee-chronicle';
+ if(civicCase){
+   let receipt;try{
+     const packet=JSON.parse(ms[0].content);
+     if(packet.ledger?.field==='每科取士名额'){kind='referee-quota-audit';receipt=packet.receipt;}
+   }catch(_){}
+   civicWire.push({kind:kind==='referee-quota-audit'?'quota-audit':kind,receipt,quotaTool:body.tools?.some(t=>(t.function||t).name==='settleExamPlaces'),open:civicWire.length===0?ms[0].content:undefined});
+ }
  const messages=[{role:'user',text:ms[0].content}]; if(ms.length!==1)messages.push(last);
- const r=await (nextJudge||x.current().judge)({messages,tools:body.tools||[],system:body.messages[0]?.content},{id:kind}), tools=(r.assistant.toolCalls||[]).map(call=>({id:call.id,type:'function',function:{name:call.name,arguments:JSON.stringify(call.input)}}));
+ const r=await (nextJudge||x.current().judge)({messages,tools:(body.tools||[]).map(t=>t.function||t),system:body.messages[0]?.content},{id:kind}), tools=(r.assistant.toolCalls||[]).map(call=>({id:call.id,type:'function',function:{name:call.name,arguments:JSON.stringify(call.input)}}));
  return new Response(JSON.stringify({choices:[{finish_reason:tools.length?'tool_calls':'stop',message:{role:'assistant',content:r.text,tool_calls:tools}}]}),{status:200,headers:{'content-type':'application/json'}});
 };
 Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:mockFetch,_tmAIFetch:mockFetch});Object.assign(c.P.ai,{url:'https://offline.invalid/v1',model:'fixture'});
@@ -342,6 +452,7 @@ if(viaDesk&&test===8){
  }}}};
  assert(c._tmAINativePlatform(),'use actual shipped native transport fork with synthetic bridge');
 }
+if(civicCase){await tryConfiguredQuota(x,civicWire,civicCase);return;}
 if(relayCase){
  c.location=new URL('https://newui.invalid/');
  if(relayCase==='setup'){await tryDeviceSetup(x,wire);return;}
@@ -462,4 +573,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

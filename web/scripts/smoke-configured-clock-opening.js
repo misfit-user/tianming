@@ -1205,6 +1205,13 @@ function publishNativeGranaryStart(c,mode){
  const g=c.GM,f=c.TM.Referee.Pending.playerSeat(g).f;
  const region=id=>({id,name:id==='will-granary'?'甲州':'乙州',factionId:f.id,buildings:[]});
  g.adminHierarchy={fa:{id:'plans',name:'本地行省',factionId:f.id,divisions:[region('will-granary'),region('other-granary')]}};
+ if(mode.endsWith('one-month')){
+   const local={factionId:f.id,id:'joint-relief-leaf',name:'丙州',disaster:{active:true}},
+     other={factionId:f.id,id:'joint-relief-other',name:'丁州'};
+   g.adminHierarchy.player={id:'joint-relief-root',factionId:f.id,name:'赈务分区',divisions:[local,other]};
+   c.FiscalEngine._ensureRegionFiscal(local,null);c.FiscalEngine._ensureRegionFiscal(other,null);
+   g.activeDisasters=[...(g.activeDisasters||[]),{regionId:local.id,region:local.name,active:true,startedTurn:1,duration:6,category:'drought'}];
+ }
  const place=G=>G.adminHierarchy.fa.divisions[0];
  c.FiscalEngine.addToGuoku({money:1000},'游戏原库盘存',g);
  const previous={get:c.document.getElementById.bind(c.document),create:c.document.createElement,append:c.document.body.appendChild};
@@ -1231,8 +1238,9 @@ function publishNativeGranaryStart(c,mode){
  const suggestion=g._edictSuggestions.find(x=>x.topic==='义仓营造案'),key=suggestion?.buildingOrderId,
    order=G=>c.TM.BuildingOrders.list(G).find(o=>o.id===key);
  assert(key&&order(g).appraisal===null&&order(g).status==='draft'&&place(g).buildings.length===0);
+ const months=mode.endsWith('one-month')?1:2;
  const body=order(g).content+'\n'+(mode.endsWith('conditional')?'拟议兴工，国库实拨银25两，工期2回合。':
-   '准本案立项兴工，国库实拨银25两，工期2回合。');
+   '准本案立项兴工，国库实拨银25两，工期'+months+'回合。');
  if(mode.endsWith('appraisal'))order(g).appraisal={costActual:25,timeActual:2,globalRule:{tendencies:{pol:1}}};
  c._edictEl=k=>c.document.getElementById(k);
  const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,setDraft,clearDraft};})()',c);
@@ -1245,7 +1253,7 @@ function publishNativeGranaryStart(c,mode){
    const out=c.FiscalEngine.trySpendFromGuoku({amounts:{money:current-10},sinkTag:'游戏既定支付',requireFullAmount:true},g);
    assert(out.ok);assert.equal(g.guoku.ledgers.money.stock,10);
  }
- return {place,order,e,body,key};
+ return {place,order,e,body,key,months};
 }
 function publishNativeCivilAppointment(c,mode){
  const g=c.GM,actor=g.chars.find(ch=>ch.id==='day-memorial-author'),
@@ -1401,8 +1409,8 @@ async function run(mode){
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
  const rejection=mode.startsWith('rejection-day-')?await signNativeLocalRejection(c,mode):null;
  const appointment=mode.startsWith('appoint-day-')?publishNativeCivilAppointment(c,mode):null;
- const finishing=mode.startsWith('granary-finish-'),
-   newGranary=finishing||mode.startsWith('granary-start-')?publishNativeGranaryStart(c,finishing?'granary-start-positive':mode):null;
+ const mixed=mode.startsWith('granary-finish-joint-'),finishing=mode.startsWith('granary-finish-'),
+   newGranary=finishing||mode.startsWith('granary-start-')?publishNativeGranaryStart(c,mixed?'granary-start-one-month':finishing?'granary-start-positive':mode):null;
  const quota=mode.startsWith('quota-day-')?publishDayQuota(c,mode):null;
  const grant=mode.startsWith('grant-day-')?publishDayRelief(c,mode):null;
  const granary=mode.startsWith('granary-')&&!newGranary?await publishGranaryDefer(c,mode):null;
@@ -1473,7 +1481,7 @@ async function run(mode){
  let page=open();
  if(newGranary){
    const contents=text(page.opts.content),allowed=desk.select(page,label),initial=await read(),
-     {place,order,e,body,key}=newGranary;
+     {place,order,e,body,key,months}=newGranary;
    const cash=G=>G.guoku.ledgers.money.stock,before=cash(g),oldRegional=JSON.stringify(g.adminHierarchy.fa.divisions[1]);
    const rows=G=>place(G).buildings.filter(b=>b._buildingOrderId===key);
    if(['granary-start-short','granary-start-private','granary-start-conditional','granary-start-appraisal'].includes(mode)){
@@ -1482,8 +1490,8 @@ async function run(mode){
      return console.log('PASS insufficient, restricted, conditional or extra-designed granary is not offered on this narrow route',mode);
    }
    assert(allowed,'true regional UI proposal and explicit costed original should enter the native day docket: '+contents);
-   assert.match(contents,/甲州.*义仓.*25.*2/);
-   const matter='p/1/construction/day-granary-start',fact='甲州义仓已据原旨立项开工，国库实付25两，工期2回合，未完工。';
+   assert.match(contents,new RegExp('甲州.*义仓.*25.*'+months));
+   const matter='p/1/construction/day-granary-start',fact='甲州义仓已据原旨立项开工，国库实付25两，工期'+months+'回合，未完工。';
    const agenda=[['inspectDayGranaryStart',{matter}],['startDayGranary',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
    const answer=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
@@ -1493,8 +1501,8 @@ async function run(mode){
      if(opts.id==='referee-clock-granary-start-audit'){
        audits++;
        const audit=JSON.parse(packet.messages[0].text);receipt=audit.receipt;
-       assert.deepEqual(audit,{receipt,claim:fact,ledger:{field:'原旨义仓开工',paid:25,duration:2,completed:false}});
-       assert.equal(cash(c.GM),before-25);assert.equal(rows(c.GM).length,1);assert.equal(rows(c.GM)[0].remainingTurns,2);
+       assert.deepEqual(audit,{receipt,claim:fact,ledger:{field:'原旨义仓开工',paid:25,duration:months,completed:false}});
+       assert.equal(cash(c.GM),before-25);assert.equal(rows(c.GM).length,1);assert.equal(rows(c.GM)[0].remainingTurns,months);
        if(!finishing&&mode.endsWith('late'))c.GM.qijuHistory.find(r=>r._edictRef===e.id).accessPolicy='ruler';
        return answer(JSON.stringify({accept:finishing||!mode.endsWith('denied'),receipt}));
      }
@@ -1525,38 +1533,85 @@ async function run(mode){
    assert.equal(stories,1);assert.deepEqual(pair[0].gameState,pair[1].gameState);assert.deepEqual(clocks(pair[0]),[1,1,1,1]);
    for(const G of [pair[0].gameState.GM,c.GM]){
      assert.equal(cash(G),before-25);assert.equal(rows(G).length,1);assert.equal(rows(G)[0].status,'building');
-     assert.equal(rows(G)[0].remainingTurns,2);assert.equal(order(G).receipt.spent.money,25);
+     assert.equal(rows(G)[0].remainingTurns,months);assert.equal(order(G).receipt.spent.money,25);
      assert.equal(order(G).receipt.spent.deficit,0);assert.equal(order(G).status,'applied');
    }
    c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(cash(c.GM),before-25);assert.equal(rows(c.GM).length,1);
    assert((await K.stepDay(c.GM,{silent:true})).ok);
-   page=open();assert(desk.select(page,label));assert(!text(page.opts.content).includes('义仓开工'));
-   judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);assert.ifError(fixtureError);
-   assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);assert.equal(cash(c.GM),before-25);assert.equal(rows(c.GM)[0].remainingTurns,2);
+   let reliefId,credit=()=>null,reliefOrder=()=>null,reliefInk=()=>null;
+   if(mixed){
+       const G=c.GM,[local]=G.adminHierarchy.player.divisions;
+       assert.equal(c.TM.SimTime.now(G),2);
+       const original='发太仓银60两赈济丙州。',form=c.document.getElementById('edict-polished-text');
+       assert.equal(c.EdictParser.reliefRegion(G,original,{}).id,local.id);
+       form.value=original;
+       const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
+       E.applyPolished(original,'replace');E.clearDraft();form.value='';
+       const edict=G.edicts.at(-1);reliefId=edict.id;
+       assert.equal(edict.status,'promulgated');assert.equal(edict.text,original);
+       assert.equal(G.edicts.find(r=>r.id===e.id).text,body);assert.equal(G.edicts.find(r=>r.id===e.id).status,'draft');
+       credit=()=>c.GM._edictTracker.find(o=>o.id===reliefId)?._nativeDayGrantArrival;
+       reliefOrder=world=>world.transferOrders?.find(o=>o.edictId===reliefId);
+       reliefInk=()=>c.GM.qijuHistory.find(r=>r._edictRef===reliefId);
+       const matter='p/1/fiscal/day-relief',fact='丙州赈银60两已从太仓实拨、仍待转运，尚未到账。',
+         acts=[['inspectDayRelief',{matter}],['fundDayRelief',{matter}],...c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{
+           matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+       let i=0,receipt;const beforeFunding=cash(G);
+       judge=(packet,opts)=>{
+         if(opts.id==='referee-clock-relief-audit'){
+           const sent=JSON.parse(packet.messages[0].text);receipt=sent.receipt;
+           assert.deepEqual(sent,{receipt,claim:fact,ledger:{field:'原旨实拨赈银',amount:60,disbursed:true,received:false}});
+           assert.equal(reliefOrder(G).amount,60);assert.equal(reliefOrder(G).deliveredAmount,0);
+           assert.equal(cash(G),beforeFunding-60);return answer(JSON.stringify({accept:true,receipt}));
+         }
+         if(opts.id==='referee-chronicle'){
+           assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+           return answer(JSON.stringify({order:[receipt],style:'annal'}));
+         }
+         assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayRelief','fundDayRelief']);
+         const a=acts.shift();return a?{...answer(''),assistant:{role:'assistant',toolCalls:[{name:a[0],input:a[1],id:'joint-fund-'+(++i)}]}}:answer('仅核真实新赈拨款。');
+       };
+       page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);assert.ifError(fixtureError);
+       const funded=await read();assert.deepEqual(clocks(funded[0]),[1,2,2,2]);
+       assert.deepEqual(funded[0].gameState,funded[1].gameState);
+       assert.equal(reliefOrder(funded[0].gameState.GM).deliveredAmount,0);
+       assert.equal(rows(funded[0].gameState.GM)[0].remainingTurns,1);
+     }
+   else{
+     page=open();assert(desk.select(page,label));assert(!text(page.opts.content).includes('义仓开工'));
+     judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);assert.ifError(fixtureError);
+     assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);assert.equal(cash(c.GM),before-25);
+   }
+   assert.equal(rows(c.GM)[0].remainingTurns,months);
    assert.deepEqual(Array.from(c.TM.BuildingOrders.collect(c.GM,c.P,{economic:body,decree:body}).ids),[]);
    const receiptStill=JSON.stringify(order(c.GM).receipt);
-   for(let d=3;d<=30;d++)assert((await K.stepDay(c.GM,{silent:true})).ok);
-   assert.equal(c.GM.turn,2);assert.equal(rows(c.GM).length,1);assert.equal(rows(c.GM)[0].status,'building');
-   assert.equal(rows(c.GM)[0].remainingTurns,1);
+   if(!mixed){
+     for(let d=3;d<=30;d++)assert((await K.stepDay(c.GM,{silent:true})).ok);
+     assert.equal(c.GM.turn,2);assert.equal(rows(c.GM).length,1);assert.equal(rows(c.GM)[0].status,'building');
+     assert.equal(rows(c.GM)[0].remainingTurns,1);
+   }
    assert.equal(JSON.stringify(order(c.GM).receipt),receiptStill,'ordinary next month advances the original project without new construction payment');
    if(finishing){
      const manual=mode.endsWith('manual'),source=()=>c.GM.qijuHistory.find(r=>r._edictRef===e.id),
        mark=G=>order(G)._nativeGranaryCompletion;
-     judge=configuredDayJudge(c,2,30,'',2);
-     page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
+     const monthDay=mixed?30:60,period=mixed?2:3,earlier=mixed?2:30;
+     if(!mixed){
+       judge=configuredDayJudge(c,2,30,'',2);
+       page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
+     }
      const previous=await read();
-     assert.deepEqual(clocks(previous[0]),[2,30,30,3]);
+     assert.deepEqual(clocks(previous[0]),mixed?[1,2,2,2]:[2,30,30,3]);
      assert.deepEqual(previous[0].gameState,previous[1].gameState);
      assert.equal(rows(previous[0].gameState.GM)[0].remainingTurns,1);
      assert(!mark(c.GM));
-     for(let d=31;d<=60;d++){
-       assert((await K.stepDay(c.GM,{silent:true,skipMonthly:manual&&d===60})).ok);
-       if(d<60)assert(!mark(c.GM));
+     for(let d=earlier+1;d<=monthDay;d++){
+       assert((await K.stepDay(c.GM,{silent:true,skipMonthly:manual&&d===monthDay})).ok);
+       if(d<monthDay)assert(!mark(c.GM));
      }
      if(manual)assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
-     assert.equal(c.GM.turn,3);assert.equal(rows(c.GM).length,1);
-     assert.equal(rows(c.GM)[0].status,'completed');assert.equal(rows(c.GM)[0].appliedTurn,3);
+     assert.equal(c.GM.turn,period);assert.equal(rows(c.GM).length,1);
+     assert.equal(rows(c.GM)[0].status,'completed');assert.equal(rows(c.GM)[0].appliedTurn,period);
      assert.equal(JSON.stringify(order(c.GM).receipt),receiptStill);
      if(manual){
        assert(!mark(c.GM));assert.deepEqual((await read()).slice(0,2),previous.slice(0,2));
@@ -1564,20 +1619,45 @@ async function run(mode){
      }
      const completion=mark(c.GM);
      assert(completion,'real native day 60 of the original works requires its own exact completion witness');
-     assert.equal(completion.day,60);assert.equal(completion.turn,3);
+     assert.equal(completion.day,monthDay);assert.equal(completion.turn,period);
      assert.equal(completion.month,K.configuredMonthlyReceipt(c.GM));assert.equal(completion.order,key);
      assert(!completion.annal);
      const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
      const archive=()=>catalog().filter(x=>x.type==='义仓工竣入史');
      c.__newui={game:{perspective:desk.perspective}};
      assert.equal(archive().length,0);
-     const restricted=mode.endsWith('private'),unproven=mode.endsWith('unproven');
+     const restricted=mode.endsWith('private')&&!mode.endsWith('relief-private'),unproven=mode.endsWith('unproven');
      if(restricted)source().accessPolicy='ruler';
      if(unproven)delete order(c.GM)._nativeGranaryCompletion;
-     const base=configuredDayJudge(c,30,60,'',3);
-     const savedReal=JSON.stringify([c.GM.guoku,c.GM.neitang,rows(c.GM),order(c.GM).receipt]);let archived=0;
+     const archiveRelief=()=>catalog().filter(x=>x.type==='赈银原据入史'),jointSourceHidden=mixed&&mode.endsWith('relief-private');
+     if(jointSourceHidden)reliefInk().accessPolicy='ruler';
+     const realCredit=mixed?structuredClone(credit()):null;
+     if(mixed){
+       assert(realCredit&&realCredit.day===30&&realCredit.turn===2&&realCredit.month===completion.month);
+       assert(realCredit.net>0&&realCredit.gross<60&&realCredit.net<realCredit.gross);
+       assert.equal(archiveRelief().length,0);
+     }
+     const base=configuredDayJudge(c,earlier,monthDay,'',period),
+       economics=()=>JSON.stringify([c.GM.guoku,c.GM.neitang,rows(c.GM),order(c.GM).receipt,reliefOrder(c.GM)]);
+     const savedReal=economics();let archived=0;
      judge=(packet,opts)=>{
-       if(opts.id!=='referee-chronicle'||restricted||unproven)return base(packet,opts);
+       if(opts.id!=='referee-chronicle'||(!mixed&&(restricted||unproven)))return base(packet,opts);
+       if(mixed){
+         assert.equal(packet.tools.length,0);archived++;
+         const summary=JSON.parse(packet.messages[0].text);
+         assert.equal(summary.turn,2);
+         const a=summary.rows.find(r=>r.fact.includes('首期净入')),b=summary.rows.find(r=>r.fact.includes('义仓'));
+         assert.equal(summary.rows.length,mode.endsWith('private')?1:2);assert.equal(!!a,!jointSourceHidden);
+         assert.equal(!!b,!restricted);
+         if(a){assert.match(a.fact,/第 30 日，丙州赈银首期净入/);assert(a.fact.includes(String(Number(realCredit.net.toFixed(8)))));}
+         if(b){assert.match(b.fact,/第 30 日，甲州义仓.*工竣/);assert(!b.fact.includes(body));}
+         if(a&&b)assert.notEqual(a.id,b.id);
+         if(mode.endsWith('late'))reliefInk().accessPolicy='ruler';
+         const ids=summary.rows.map(x=>x.id).reverse();
+         if(mode.endsWith('omitted'))ids.pop();
+         if(mode.endsWith('duplicate'))ids[1]=ids[0];
+         return answer(JSON.stringify({order:ids,style:'annal'}));
+       }
        assert.equal(packet.tools.length,0);archived++;
        const summary=JSON.parse(packet.messages[0].text);
        assert.equal(summary.turn,3);assert.equal(summary.rows.length,1);
@@ -1594,10 +1674,43 @@ async function run(mode){
          return save.apply(this,args);
        };
      }
-     page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
+     page=open();assert(desk.select(page,label),text(page.opts.content));
+     if(mixed){
+       assert.equal(text(page.opts.content).includes('首期实际净入'),!jointSourceHidden);
+       assert.equal(text(page.opts.content).includes('义仓工竣事实'),!restricted);
+     }
+     await desk.click(page,label);assert.ifError(fixtureError);
      const final=await read();
+     if(mixed){
+       assert.equal(unexpected,0);assert.equal(archived,1);assert.equal(economics(),savedReal);
+       if(['late','canonical','omitted','duplicate'].some(k=>mode.endsWith(k))){
+         assert.equal(archive().length+archiveRelief().length,0);
+         assert.deepEqual(final.slice(0,2),previous.slice(0,2));
+         return console.log('PASS neither receipt is filed when one grant/works source or the joint historian order is invalid',mode);
+       }
+       assert.deepEqual(final[0].gameState,final[1].gameState);
+       assert.deepEqual(clocks(final[0]),[2,30,30,3]);
+       assert.equal(archive().length,restricted?0:1);assert.equal(archiveRelief().length,jointSourceHidden?0:1);
+       if(!restricted&&!jointSourceHidden){
+         const note=c.GM._aiMemory.at(-1)._refereeDayCloseout;
+         assert.equal(note.kind,'native-month-annals');assert.equal(note.receipt,credit().annal.receipt);
+         assert.equal(note.pairedConstruction.receipt,mark(c.GM).annal.receipt);
+         assert.equal(JSON.stringify(final[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout),JSON.stringify(note));
+       }
+       assert(await c.SaveManager.loadFromSlot(0));
+       assert.equal(archive().length,restricted?0:1);assert.equal(archiveRelief().length,jointSourceHidden?0:1);
+       if(!restricted&&!jointSourceHidden){
+         const rewrites=[credit().annal.receipt,mark(c.GM).annal.receipt],stock=economics();
+         assert((await K.stepDay(c.GM,{silent:true})).ok);
+         judge=configuredDayJudge(c,30,31,'',2);
+         page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
+         assert.deepEqual([credit().annal.receipt,mark(c.GM).annal.receipt],rewrites);
+         assert.equal(economics(),stock);assert.equal(archive().length+archiveRelief().length,2);
+       }
+       return console.log('PASS two real month-end sources have one independent historian and paired seal, each retaining its own original',mode);
+     }
      assert.equal(unexpected,0);assert.equal(archived,restricted||unproven?0:1);
-     assert.equal(JSON.stringify([c.GM.guoku,c.GM.neitang,rows(c.GM),order(c.GM).receipt]),savedReal,
+     assert.equal(economics(),savedReal,
        'later history never repeats the genuine earlier project charge or month work');
      if(mode.endsWith('late')||mode.endsWith('canonical')){
        assert.equal(archive().length,0);assert.deepEqual(final.slice(0,2),previous.slice(0,2));

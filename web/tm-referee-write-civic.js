@@ -296,6 +296,13 @@
     var v=quotaView(g,id,true,true);
     return v.error?null:Object.freeze({before:v.p.from,after:v.p.to});
   };
+  R.Civic.examPlaces.dayOffer=function(g){
+    var current=(Array.isArray(g.edicts)?g.edicts:[]).filter(e=>e?.status==='promulgated'&&e.turn===g.turn);
+    if(current.length!==1)return null;
+    var v=quotaView(g,current[0].id,true,true);
+    return v.error?null:Object.freeze({edict:current[0].id,quota:true,before:v.p.from,after:v.p.to,
+      proof:json([v.e,v.q,global.P.keju])});
+  };
   R.Civic.examPlaces.registerTrial=function(ctx){
     var live=R.Turn.current(ctx),g=live.g;
     if((!live.offline&&!live.configured)||!live.ruler||typeof TM.EdictOutcomes?.collect!=='function')return false;
@@ -328,7 +335,8 @@
         json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
         t.category!=='诏书'||t.turn!==p.turn||t.lastSubmittedTurn!==p.turn||t.content!==e.text) return false;
     var r=t.outcomes&&t.outcomes[0],fx=r&&r.effects&&r.effects[0],proof=r?._refereeReceipt;
-    return only(r,quotaOutcomeFields)&&only(fx,quotaEffectFields)&&only(proof,['matter','number','independent'])&&
+    return only(r,quotaOutcomeFields)&&only(fx,quotaEffectFields)&&only(proof,['matter','number','independent','nativeDay'])&&
+      (p.nativeDay===undefined?!Object.hasOwn(proof,'nativeDay'):proof.nativeDay===p.nativeDay)&&
       proof.matter===p.matter&&proof.number===p.receipt&&t.assignee===''&&t.feedback===trialQuotaFact(p)&&list(t.outcomes)&&t.outcomes.length===1&&
       r.turn===p.turn&&r.edictId===p.id&&r.source==='exam-places-ledger'&&r.coverage==='reported'&&r.status==='completed'&&
       r.reportedStatus==='completed'&&r.category==='诏书'&&r.assignee===''&&r.content===e.text&&r.progressPercent===100&&
@@ -342,6 +350,27 @@
       !!k&&k.quotaPerExam===p.after&&k._lastQuotaRuling===p.turn&&(g.turn===p.turn||g.turn===p.turn+1)&&
       (!g._savedKeju||g._savedKeju.quotaPerExam===p.after&&g._savedKeju._lastQuotaRuling===p.turn)&&quotaBookProof(g,p);
   }
+  R.Civic.examPlaces.dayRetained=function(g,p,canonical){
+    return !!p&&Number.isSafeInteger(p.nativeDay)&&p.nativeDay>0&&p.keju===json(global.P.keju)&&quotaReceiptRetained(g,p)&&
+      (canonical===undefined||canonical._campaignId===g._campaignId&&canonical._timelineId===g._timelineId&&
+      canonical.turn===g.turn&&canonical.playerCharacterId===p.actor&&
+      json(canonical._savedKeju)===p.keju&&quotaBookProof(canonical,p));
+  };
+  // Identity only: a completed native day decree is not an instruction
+  // for the ordinary collector again, even if public exhibition changes.
+  R.Civic.examPlaces.retiredDayPaper=function(g,e){
+    var o=e?._examPlacesOrigin,id=e?.id;
+    if(!o||!id||o.ref!==id||e.source!=='polish'||!validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
+       e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。')return false;
+    var tracks=(Array.isArray(g._edictTracker)?g._edictTracker:[]).filter(t=>t?.id===id),t=tracks[0],
+      r=t?.outcomes?.[0],receipt=r?._refereeReceipt,fx=r?.effects?.[0];
+    return tracks.length===1&&t.status==='completed'&&t.turn===e.turn&&t.content===e.text&&
+      Array.isArray(t.outcomes)&&t.outcomes.length===1&&r.source==='exam-places-ledger'&&r.status==='completed'&&r.edictId===id&&
+      r.turn===e.turn&&r.issuer===o.actor&&r.side===o.side&&fx?.ref===id+':exam-places'&&
+      fx.status==='applied'&&fx.before===o.from&&fx.after===o.to&&
+      Number.isSafeInteger(receipt?.nativeDay)&&receipt.nativeDay>0&&/^r[1-9]\d{0,9}$/.test(receipt.number)&&
+      receipt.matter==='p/'+e.turn+'/order/'+encodeURIComponent('edictTracker:'+id);
+  };
   // Prior effects can guide a lesson after a later duly enacted quota. They
   // are not authority to reapply that decree or evidence of the live quota.
   function historicalQuotaFact(g,id,when,matter,receipt){
@@ -367,12 +396,20 @@
       var v=quotaView(g,id,true);
       if (v.error||json(v.proof)!==proof) return {ok:false,reason:v.error||'取士原据或原值已变'};
       var p={id:id,actor:v.p.actor,side:v.p.side,turn:g.turn,before:v.p.from,after:v.p.to,original:json(v.e),ink:json(v.q),matter,receipt};
+      var clock=live.configured?.clockWindow;
+      if(clock){
+        if(live.configured.dayQuota?.edict!==id||!Number.isSafeInteger(clock.toDay)||clock.toDay<1||
+           matter!=='p/'+g.turn+'/order/'+encodeURIComponent('edictTracker:'+id))return {ok:false,reason:'取士原案未获本日窗确认'};
+        p.nativeDay=clock.toDay;
+      }
       var other=json(g._edictTracker.filter(function(x){return x!==v.t;}));
-      var changed=applyQuota(g,p.after,'依同号原颁行诏');
-      if (changed!==true) return {ok:false,reason:changed};
-      if (!TM.EdictOutcomes.recordExamPlaces(g,v.t,p,trialQuotaFact(p),ctx)||
-          json(g._edictTracker.filter(function(x){return x!==v.t;}))!==other||!quotaReceiptRetained(g,p))
-        return {ok:false,reason:'取士原回执不能与制度现额互证'};
+      var changed;
+      if (!TM.EdictOutcomes.recordExamPlaces(g,v.t,p,trialQuotaFact(p),ctx,function(){
+            changed=applyQuota(g,p.after,'依同号原颁行诏');
+            return changed;
+          })||json(g._edictTracker.filter(function(x){return x!==v.t;}))!==other||!quotaReceiptRetained(g,p))
+        return {ok:false,reason:typeof changed==='string'?changed:'取士原回执不能与制度现额互证'};
+      if(clock)p.keju=json(global.P.keju);
       return {ok:true,proof:p};
     });
   };

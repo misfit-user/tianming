@@ -172,7 +172,7 @@
       ['awaiting_courier_decision','courier_reply_drafted','courier_reply_sent','courier_reply_returned'].includes(p.status)||p.operation?.type==='referee_courier_reply'||
       typeof p.id==='string'&&p.id.startsWith('candidate:referee-courier-reply:'));
   }
-  const configuredQuotaAudit=r=>r?.source==='exam-places-ledger'&&r._refereeReceipt?.independent?.schema===2;
+  const configuredQuotaAudit=r=>r?.source==='exam-places-ledger'&&[2,3].includes(r._refereeReceipt?.independent?.schema);
   const hasConfiguredQuotaAudit=g=>rows(g?._edictTracker).some(t=>rows(t?.outcomes).some(configuredQuotaAudit));
   function withdrawConfiguredQuotaAudits(g){
     for(const t of rows(g?._edictTracker))for(const r of rows(t?.outcomes))
@@ -368,7 +368,7 @@
     // to the original shelf, not a portable or ordinary-play copy.
     const source=g._edictTracker;
     const stamped=r=>r?.source==='exam-places-ledger'&&obj(r._refereeReceipt)&&Object.hasOwn(r._refereeReceipt,'independent')&&
-      !(retainConfiguredQuota&&r._refereeReceipt.independent?.schema===2);
+      !(retainConfiguredQuota&&configuredQuotaAudit(r));
     if(Array.isArray(source)&&source.some(t=>rows(t?.outcomes).some(stamped))){
       replace('_edictTracker',source.map(t=>!rows(t?.outcomes).some(stamped)?t:{
         ...t,outcomes:t.outcomes.map(r=>{

@@ -961,6 +961,26 @@ async function publishGranaryDefer(c,mode){
  if(mode==='granary-other-region')g.adminHierarchy.fa.divisions[0].ownerFactionId='fb';
  return {number:proposal.id,edict:e.id,E,form};
 }
+function publishDayQuota(c,mode){
+ const g=c.GM,seat=c.TM.Referee.Pending.playerSeat(g);
+ c.P.keju={enabled:true,quotaPerExam:350,_quotaBaseline:350};
+ Object.assign(g.playerInfo,{characterId:seat.a.id,factionId:seat.f.id,factionName:seat.f.name,
+   playerRole:'君主',leaderIsPlayer:true,characterName:seat.a.name,factionLeader:seat.a.name});
+ c.P.playerInfo=structuredClone(g.playerInfo);
+ const paper='诏准下科取士名额由350人调至370人。';
+ const saved=c.document.getElementById.bind(c.document),form={value:paper};
+ c.document.getElementById=k=>k==='edict-polished-text'?form:saved(k);
+ c._edictEl=k=>c.document.getElementById(k);
+ const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
+ E.applyPolished(paper,'replace');E.clearDraft();
+ const e=g.edicts.at(-1),ink=g.qijuHistory.find(x=>x._edictRef===e.id);
+ assert.deepEqual(JSON.parse(JSON.stringify(e._examPlacesOrigin)),{actor:seat.a.id,side:seat.f.id,ref:e.id,from:350,to:370});
+ if(mode==='quota-day-private')ink.accessPolicy='ruler';
+ if(mode==='quota-day-courier')g.letters.push({id:'another-origin',_edictId:e.id});
+ if(mode==='quota-day-mixed')seedSchools(c,g,'other-school','另有原学堂','不公开的另册义学',mode);
+ form.value='';
+ return {e,ink,paper};
+}
 async function publishLandRelief(c,mode){
  const g=c.GM,F=c.FiscalEngine;
  const a={id:'tax-a',name:'甲州',factionId:'fa',economyBase:{farmland:1000,commerceVolume:1000}};
@@ -1143,6 +1163,7 @@ async function run(mode){
  assert(c.TM.Referee.Pending.playerSeat(g));
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
+ const quota=mode.startsWith('quota-day-')?publishDayQuota(c,mode):null;
  const granary=mode.startsWith('granary-')?await publishGranaryDefer(c,mode):null;
  const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode):null;
  const market=mode.startsWith('market-')?await publishSpringMarket(c,mode):null;
@@ -1166,7 +1187,7 @@ async function run(mode){
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
    const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
-     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':'referee-chronicle';
+     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':'referee-chronicle';
    const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
@@ -1194,6 +1215,95 @@ async function run(mode){
    if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,mode);
  }
  let page=open();
+ if(quota){
+   const allowed=desk.select(page,label),initial=await read();
+   if(['quota-day-private','quota-day-courier','quota-day-mixed'].includes(mode)){
+     assert(!allowed,text(page.opts.content));assert.equal(wires,0);assert.equal(c.P.keju.quotaPerExam,350);
+     assert.deepEqual(await read(),initial);
+     return console.log('PASS native quota with an incompatible original is not offered',mode);
+   }
+   assert(allowed,'real formally promulgated local quota should be eligible for a day window: '+text(page.opts.content));
+   assert.match(text(page.opts.content),/350 → 370/);
+   const id=quota.e.id,fact='每科取士名额 350 → 370，尚未开科。',matter='p/1/order/'+encodeURIComponent('edictTracker:'+id);
+   const stock=()=>JSON.stringify([c.GM.guoku,c.GM.neitang,c.GM._kejuPendingAssignment,c.P.keju.currentExam,c.P.keju.currentEnke,c.GM.shijiHistory]);
+   const financial=stock(),paper=()=>c.GM.edicts.find(e=>e.id===id),track=G=>G._edictTracker?.find(row=>row.id===id);
+   const acts=[['inspectDayQuota',{matter}],['applyDayQuota',{matter}],...
+     c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let receipt,step=0,audits=0,stories=0;
+   const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-quota-audit'){
+       const x=JSON.parse(packet.messages[0].text);receipt=x.receipt;audits++;
+       assert.deepEqual(x,{receipt,claim:fact,ledger:{field:'本期每科取士定额',before:350,after:370}});
+       assert.equal(c.P.keju.quotaPerExam,370);assert.equal(track(c.GM).status,'completed');
+       if(mode==='quota-day-late-private')quota.ink.accessPolicy='ruler';
+       return verdict(JSON.stringify({accept:mode!=='quota-day-denied',receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       stories++;
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+     }
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayQuota','applyDayQuota']);
+     const next=acts.shift();
+     return next?{...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'day-quota-'+(++step),name:next[0],input:next[1]}]}}:verdict('本日窗只核原案。');
+   };
+   if(mode==='quota-day-canonical'){
+     const store=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       args[0][0].gameState.GM._savedKeju.quotaPerExam=371;
+       return store.apply(this,args);
+     };
+   }
+   await desk.click(page,label);
+   assert.equal(unexpected,0);assert.equal(audits,1);
+   const slots=await read(),ok=mode==='quota-day-positive'||mode==='quota-day-legacy';
+   assert.equal(stock(),financial);
+   if(!ok){
+     assert.equal(c.P.keju.quotaPerExam,350);assert(!track(c.GM));
+     assert.deepEqual(slots.slice(0,2),initial.slice(0,2));assert.equal(c.GM.clock.inferenceSeq,0);
+     return console.log('PASS native quota is restored with original paired slots after invalid final evidence',mode);
+   }
+   assert.equal(stories,1);
+   assert.deepEqual(slots[0].gameState,slots[1].gameState);
+   assert.deepEqual(clocks(slots[0]),[1,1,1,1]);
+   const saved=slots[0].gameState.GM;
+   assert.equal(saved._savedKeju.quotaPerExam,370);assert.equal(saved._savedKeju._lastQuotaRuling,1);
+   assert.deepEqual(Object.assign({},track(saved).outcomes[0]._refereeReceipt,{independent:undefined}),
+     {matter,number:receipt,nativeDay:1,independent:undefined});
+   assert.equal(track(saved).outcomes[0]._refereeReceipt.independent.receipt,receipt);
+   assert.equal(saved._aiMemory.at(-1)._refereeDayCloseout.kind,'exam-quota');
+   const portable=c.TM.Referee.PublicHistory.portableWorld(saved);
+   assert.equal(portable._savedKeju.quotaPerExam,370);
+   const exported=track(portable).outcomes[0]._refereeReceipt;
+   assert.equal(exported.nativeDay,1);assert(!Object.hasOwn(exported,'independent'));
+   assert(await c.SaveManager.loadFromSlot(0));assert.equal(c.P.keju.quotaPerExam,370);
+   assert.equal(track(c.GM).outcomes[0]._refereeReceipt.independent.receipt,receipt);
+   assert(c.TM.Referee.Civic.examPlaces.retiredDayPaper(c.GM,paper()));
+   assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:quota.paper},1).length,0);
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   if(mode==='quota-day-legacy'){
+     let reached;
+     const previousWires=wires;
+     c._endTurn_aiInfer=async edicts=>{
+       const t=track(c.GM);
+       reached={edicts,count:t?.outcomes.length,quota:c.P.keju.quotaPerExam,delivery:t?._deliveryChecked};
+       throw Object.assign(Error('stop after real ordinary prep, before sending'),{name:'AbortError',code:'AI_ABORTED'});
+     };
+     await openNormalDesk(c).normalAdvance({court:false});
+     assert(reached);assert(!JSON.stringify(reached.edicts).includes(quota.paper));
+     assert.deepEqual([reached.count,reached.quota,reached.delivery],[1,370,undefined]);
+     assert.equal(wires,previousWires);assert.equal(c.P.keju.quotaPerExam,370);
+     assert.deepEqual((await read()).slice(0,2),slots.slice(0,2));
+     return console.log('PASS ordinary NewUI prep never resubmits the completed native day quota');
+   }
+   page=open();assert(desk.select(page,label),text(page.opts.content));assert.doesNotMatch(text(page.opts.content),/350 → 370/);
+   judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
+   const later=await read();
+   assert.deepEqual(clocks(later[0]),[1,2,2,2]);assert.deepEqual(later[0].gameState,later[1].gameState);
+   assert.equal(track(later[0].gameState.GM).outcomes.length,1);assert.equal(c.P.keju.quotaPerExam,370);
+   return console.log('PASS actual NewUI original day quota applies once, reopens, then seals a neutral next day',mode);
+ }
  if(market){
    const archives=civilArchive(c,desk);assert.equal(archives().length,0);
    const invalid=['market-private','market-foreign','market-same','market-mixed'].includes(mode);

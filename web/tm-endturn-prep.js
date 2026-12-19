@@ -404,6 +404,10 @@ function _endTurn_collectInput(ctx) {
   }
   if(window.TM?.BuildingOrders?.filterRetiredGranaryDraft)
     Object.keys(edicts).forEach(k=>{edicts[k]=TM.BuildingOrders.filterRetiredGranaryDraft(GM,edicts[k]);});
+  if(window.TM?.Referee?.Civic?.examPlaces?.retiredDayPaper){
+    var quotaPapers=Array.isArray(GM.edicts)?GM.edicts.filter(e=>e?.turn===GM.turn&&TM.Referee.Civic.examPlaces.retiredDayPaper(GM,e)):[];
+    Object.keys(edicts).forEach(k=>{if(quotaPapers.some(e=>e.text===edicts[k]))edicts[k]='';});
+  }
   if(window.TM?.TaxPolicy?.filterRetiredDraft)
     Object.keys(edicts).forEach(k=>{edicts[k]=TM.TaxPolicy.filterRetiredDraft(GM,edicts[k]);});
   if(window.TM?.Referee?.SpringMarket?.filterRetiredDraft)
@@ -415,7 +419,8 @@ function _endTurn_collectInput(ctx) {
   if (edicts.economic) recordPlayerDecision('edict', '经济:' + edicts.economic.substring(0, 80));
   // 1.1: 诏令执行追踪——记录本回合所有诏令·同 content 未完成诏令去重
   if (!GM._edictTracker) GM._edictTracker = [];
-  var _thisTurnPromulgated = (GM.edicts||[]).filter(function(e){ return e && typeof e === 'object' && e.turn === GM.turn && e.status === 'promulgated' && !window.TM?.BuildingOrders?.retiredOriginalPaper?.(GM,e) && !window.TM?.TaxPolicy?.retiredOriginalPaper?.(GM,e) && !window.TM?.Referee?.SpringMarket?.retiredMarketPaper?.(GM,e); });
+  var _thisTurnPromulgated = (GM.edicts||[]).filter(function(e){ return e && typeof e === 'object' && e.turn === GM.turn && e.status === 'promulgated' && !window.TM?.BuildingOrders?.retiredOriginalPaper?.(GM,e) && !window.TM?.TaxPolicy?.retiredOriginalPaper?.(GM,e) && !window.TM?.Referee?.SpringMarket?.retiredMarketPaper?.(GM,e) &&
+    !window.TM?.Referee?.Civic?.examPlaces?.retiredDayPaper?.(GM,e); });
   var _edictCats = [{key:'political',label:'政令'},{key:'military',label:'军令'},{key:'diplomatic',label:'外交'},{key:'economic',label:'经济'},{key:'other',label:'其他'}];
   _edictCats.forEach(function(cat) {
     if (!edicts[cat.key]) return;
@@ -482,7 +487,7 @@ function _endTurn_collectInput(ctx) {
   var _playerFac = (P.playerInfo && P.playerInfo.factionName) || '';
   var _allFactions = (GM.facs || []).filter(function(f){ return f && f.name && f.name !== _playerFac; });
   GM._edictTracker.forEach(function(et) {
-    if (et.turn !== GM.turn || et._crossFactionChecked) return;
+    if (et.turn !== GM.turn || et._crossFactionChecked || quotaPapers?.some(e=>e.id===et.id)) return;
     et._crossFactionChecked = true;
     var _targetFacs = [], _targetNpcs = [];
     // 1) 势力名命中
@@ -513,7 +518,7 @@ function _endTurn_collectInput(ctx) {
   // 1.2: 诏令分流——检测涉及远方NPC的诏令，自动转为信件传递
   var _capital = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
   GM._edictTracker.forEach(function(et) {
-    if (et.turn !== GM.turn || et._deliveryChecked) return;
+    if (et.turn !== GM.turn || et._deliveryChecked || quotaPapers?.some(e=>e.id===et.id)) return;
     et._deliveryChecked = true;
     var _court = typeof TM !== 'undefined' && TM.EdictOutcomes && TM.EdictOutcomes.courtRecipients
       ? TM.EdictOutcomes.courtRecipients(GM, et) : null;

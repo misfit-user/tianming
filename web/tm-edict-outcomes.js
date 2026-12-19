@@ -33,7 +33,8 @@
       var entries=published.length?published.map(function(p){return {content:str(p.text),category:'诏书',id:p.id};}):[{content:content,category:e.category||'诏令',id:e.id}];
       entries.forEach(function(item){
         if(item.id&&list(G.edicts).some(function(p){
-          return p?.id===item.id&&str(p.text)===item.content&&(TM.TaxPolicy?.retiredOriginalPaper?.(G,p)||TM.Referee?.SpringMarket?.retiredMarketPaper?.(G,p));
+          return p?.id===item.id&&str(p.text)===item.content&&(TM.TaxPolicy?.retiredOriginalPaper?.(G,p)||TM.Referee?.SpringMarket?.retiredMarketPaper?.(G,p)||
+            TM.Referee?.Civic?.examPlaces?.retiredDayPaper?.(G,p));
         }))return;
         // 稳定编号优先：同文不同号是两份授权；只有无号输入才走旧档的唯一内容匹配。
         var existing=G._edictTracker.filter(function(t){
@@ -148,25 +149,30 @@
     t.status=row.status;t.feedback=row.feedback;t.progressPercent=0;
     record(G,t,row);
   }
-  function recordExamPlaces(G,t,p,summary,ctx) {
+  function recordExamPlaces(G,t,p,summary,ctx,land) {
     var gate=TM.Referee&&TM.Referee.Turn,k=root.P&&root.P.keju;
     if(!gate?.isTrial(ctx)||!t||!p||!k||p.turn!==G.turn||p.id!==t.id||t.turn!==G.turn||t.lastSubmittedTurn!==G.turn||
        t.status!=='pending'||t.progressPercent!==0||list(t.outcomes).length||
-       p.before===p.after||k.quotaPerExam!==p.after||k._lastQuotaRuling!==G.turn||
+       p.before===p.after||k.quotaPerExam!==p.before||typeof land!=='function'||
        typeof p.matter!=='string'||!p.matter.startsWith('p/'+p.turn+'/order/')||
        !p.matter.split('/')[3]?.split('+').includes(encodeURIComponent('edictTracker:'+p.id))||
        !/^r[1-9]\d{0,9}$/.test(p.receipt))return null;
     var live=gate.current(ctx),tracks=list(G._edictTracker).filter(function(x){return x&&x.id===t.id;}),
       original=list(G.edicts).filter(function(x){return x&&x.id===t.id;}),ink=list(G.qijuHistory).filter(function(x){return x&&x._edictRef===t.id;});
-    var e=original[0],s=e&&e._examPlacesOrigin;
+    var e=original[0],s=e&&e._examPlacesOrigin,clock=live.configured?.clockWindow;
+    if(clock?live.configured.dayQuota?.edict!==p.id||p.nativeDay!==clock.toDay||!Number.isSafeInteger(p.nativeDay)||p.nativeDay<1:
+       Object.hasOwn(p,'nativeDay'))return null;
     if(live.g!==G||!live.ruler||live.actor!==p.actor||live.faction!==p.side||tracks.length!==1||tracks[0]!==t||
        original.length!==1||!s||s.ref!==p.id||s.actor!==p.actor||s.side!==p.side||s.from!==p.before||s.to!==p.after||
        e.status!=='promulgated'||e.turn!==p.turn||e.text!==t.content||JSON.stringify(e)!==p.original||ink.length!==1||JSON.stringify(ink[0])!==p.ink||
        summary!=='每科取士名额 '+p.before+' → '+p.after+'，尚未开科。')return null;
+    // Authenticate the quoted pre-write book at the ordinary transaction
+    // gate before synchronously changing it. The caller owns its rollback.
+    if(land()!==true||k!==root.P.keju||k.quotaPerExam!==p.after||k._lastQuotaRuling!==G.turn)return null;
     t.status='completed';t.progressPercent=100;t.feedback=summary;
     record(G,t,{turn:p.turn,edictId:p.id,category:'诏书',status:'completed',reportedStatus:'completed',assignee:'',
       content:t.content,feedback:summary,progressPercent:100,coverage:'reported',source:'exam-places-ledger',
-      issuer:p.actor,side:p.side,_refereeReceipt:{matter:p.matter,number:p.receipt},effects:[{ref:p.id+':exam-places',status:'applied',label:'每科取士名额',
+      issuer:p.actor,side:p.side,_refereeReceipt:{matter:p.matter,number:p.receipt,...(clock?{nativeDay:p.nativeDay}:{})},effects:[{ref:p.id+':exam-places',status:'applied',label:'每科取士名额',
         scope:'next-exam-quota',before:p.before,after:p.after}]});
     return t.outcomes[0];
   }

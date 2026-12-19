@@ -495,12 +495,19 @@
   function yanLetterTypeMeta(type){
     return YAN_TYPE[type] || { label: letterTypeLabelFormal(type), c:'#4a5e8a' };
   }
+  function isFormalNativeOfficeRequest(raw) {
+    return window.TM?.NPC?.ActionLedger?.isNativeOfficeRequestLetter?.(raw)===true;
+  }
+  function formalNativeOfficeReadNote(raw) {
+    return isFormalNativeOfficeRequest(raw)?'<small>此原请示只供查阅；请由职官志核对职任和原材料后受理。</small>':'';
+  }
   function renderFormalInboxItem(item){
     var pp = (typeof tmfRenwuPortrait === 'function') ? tmfRenwuPortrait({ name:item.from }) : '';
     // 2026-06-11·治「右侧来函点展阅看不到全文/就地展开太挤」:展阅改为弹「大居中阅览浮层」(openLetterReadOverlay)，
     //   舒适读全文，不再受右栏窄列(262px)挤成一小块。右卡仍保留 2 行预览。
     var actions = actionBtn('展阅', 'letter-read-desk', { id:item.id || '' }, 'inc-btn');
-    if (!item.reply) actions += actionBtn(item.raw && item.raw._localActivity ? '处理事项' : '回书', 'letter-thread-action-desk', { id:item.id || '', letterAction:'reply' }, 'inc-btn green');
+    if (!item.reply && !isFormalNativeOfficeRequest(item.raw)) actions += actionBtn(item.raw && item.raw._localActivity ? '处理事项' : '回书', 'letter-thread-action-desk', { id:item.id || '', letterAction:'reply' }, 'inc-btn green');
+    actions += formalNativeOfficeReadNote(item.raw);
     if (!(item.raw && item.raw._localActivity)) actions += actionBtn('摘入', 'letter-thread-action-desk', { id:item.id || '', letterAction:'excerpt' }, 'inc-btn');
     return '<article class="incard ' + (item.unread ? 'unread ' : '') + (item.reply ? 'reply' : '') + '">' +
       '<div class="inc-top">' + yanFaceImg({ name:item.from, portrait:pp }, 'inc-seal') + '<div class="inc-who"><b>' + esc(item.from || '来信者') + '</b><span>' + (item.reply ? '回书' : '主动来函') + '</span></div></div>' +
@@ -562,7 +569,8 @@
     var reply = (letter.reply && typeof letter.reply === 'string') ? letter.reply : ((letter.source && letter.source.reply) || '');
     var time = letter.time || '';
     // #4 底部:回信(来函且尚无回书) + 上一封/下一封翻页
-    var canReply = !reply && String(from) !== '玩家';
+    var raw = letter.raw || letter.source?.raw;
+    var canReply = !reply && String(from) !== '玩家' && !isFormalNativeOfficeRequest(raw);
     var navHtml = (navList && navList.length > 1) ?
       ('<div class="lr-nav">' +
         '<button type="button" class="lr-nav-btn" onclick="window._tmLetterReadGo&&window._tmLetterReadGo(-1)"' + (navIdx <= 0 ? ' disabled' : '') + '>◀ 上一封</button>' +
@@ -571,7 +579,8 @@
       '</div>') : '';
     var localMatter = letter.raw && letter.raw._localActivity || letter.source && letter.source.raw && letter.source.raw._localActivity;
     var replyBtnHtml = canReply ? '<button type="button" class="lr-reply-btn" onclick="window._tmLetterReadReply&&window._tmLetterReadReply()">' + (localMatter ? '处理当前事项' : '✍ 回　信') + '</button>' : '';
-    var footHtml = (replyBtnHtml || navHtml) ? ('<div class="lr-foot">' + replyBtnHtml + navHtml + '</div>') : '';
+    var officeNote=formalNativeOfficeReadNote(raw);
+    var footHtml = (replyBtnHtml || navHtml || officeNote) ? ('<div class="lr-foot">' + officeNote + replyBtnHtml + navHtml + '</div>') : '';
     var html = '<div class="tm-letter-read-card" role="dialog" aria-modal="true">' +
       '<button type="button" class="lr-close" data-close-bridge="1" title="关闭">×</button>' +
       '<div class="lr-head"><span class="lr-seal">函</span><div class="lr-who"><b>' + esc(from) + '</b><span>' +
@@ -584,7 +593,7 @@
     // #4 全局回调(闭包当前 letter/navList/navIdx):翻页=重开弹窗(openDeskOverlay 替换式);回信=走 reply 流程并打开写信面板
     var _curId = letter.id;
     window._tmLetterReadGo = function(d){ var ni = navIdx + d; if (ni >= 0 && ni < navList.length) { openLetterReadOverlay(navList[ni], navList, ni); } };
-    window._tmLetterReadReply = function(){ try { handleModuleAction('letter-thread-action-desk', { id: _curId, letterAction: 'reply' }); } catch(_r){} try { openHongyanPreviewPanel(); } catch(_p){} };
+    window._tmLetterReadReply = function(){ if(isFormalNativeOfficeRequest(raw))return;try { handleModuleAction('letter-thread-action-desk', { id: _curId, letterAction: 'reply' }); } catch(_r){} try { openHongyanPreviewPanel(); } catch(_p){} };
     openDeskOverlay('tm-letter-read-overlay', html);
   }
   function renderFormalLetterCard(l, targetName){
@@ -612,7 +621,8 @@
       actions += actionBtn('重发·加急', 'letter-thread-action-desk', { id:l.id || '', letterAction:'resend-fast' }, 'lc-btn hot');
     }
     if (outgoing && rawStatus === 'blocked') actions += actionBtn('绕封锁·改密旨', 'letter-thread-action-desk', { id:l.id || '', letterAction:'bypass' }, 'lc-btn hot');
-    if (!outgoing && l.raw && l.raw._npcInitiated) actions += actionBtn('回书', 'letter-thread-action-desk', { id:l.id || '', letterAction:'reply' }, 'lc-btn green');
+    if(!outgoing)actions+=formalNativeOfficeReadNote(l.raw);
+    if (!outgoing && l.raw && l.raw._npcInitiated && !isFormalNativeOfficeRequest(l.raw)) actions += actionBtn('回书', 'letter-thread-action-desk', { id:l.id || '', letterAction:'reply' }, 'lc-btn green');
     actions += actionBtn('遣使核实', 'letter-thread-action-desk', { id:l.id || '', letterAction:'verify' }, 'lc-btn');
     actions += actionBtn('摘入', 'letter-thread-action-desk', { id:l.id || '', letterAction:'excerpt' }, 'lc-btn');
     actions += actionBtn(l.starred ? '★' : '☆', 'letter-thread-action-desk', { id:l.id || '', letterAction:'star' }, 'lc-btn star' + (l.starred ? ' on' : ''));

@@ -264,11 +264,13 @@ function view({ l, out }) {
   const replied = out && replyIn(l);
   const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
   const receiptOnly = !out && w.TM?.Referee?.PublicHistory?.isCourierReply(l) === true;
-  const canReply = !receiptOnly && paper?.ready !== false && received && !l._playerReplied && !l._localActivity &&
+  const officeRequestReadOnly = !out && w.TM?.NPC?.ActionLedger?.isNativeOfficeRequestLetter?.(l) === true;
+  const canReply = !receiptOnly && !officeRequestReadOnly && paper?.ready !== false && received && !l._playerReplied && !l._localActivity &&
     w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false;
   const st = fn('_ltGetStatusText');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
+    ...(officeRequestReadOnly ? { officeRequestReadOnly:true } : {}),
     ...(paper ? { [w._ltDocumentPaper.field(paper.kind)]: paper.ready?'ready':paper.due?'waiting':'unverified',
       ...(paper.due ? {[w._ltDocumentPaper.field(paper.kind)+'Due']:paper.due} : {}) } : {}),
     id: l.id, out, from: l.from, to: l.to, typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),

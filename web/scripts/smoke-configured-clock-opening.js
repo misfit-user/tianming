@@ -183,6 +183,7 @@ async function fullNativeOfficeArrival(c,mode){
  assert.equal(F.confirmOfficeDispatch(offer.token),'sent');
  const id=g._npcPlans.find(x=>x.id.startsWith('plan:newui-office-duty:')).id;
  const legacyTurn=mode==='office-arrival-possessed-private-legacy'||mode.startsWith('office-return-legacy-');
+ const intakeMail=mode.startsWith('office-intake-hongyan-');
  let ordinaryId;
  function postOrdinary(){
    const G=c.GM,a=G.chars.find(x=>x.id===player.id),kind='native-ordinary-control';
@@ -240,11 +241,11 @@ async function fullNativeOfficeArrival(c,mode){
  let monthlyCalls=0;
  const monthly=c._endTurn_updateSystems;assert.equal(typeof monthly,'function');
  c._endTurn_updateSystems=function(...args){monthlyCalls++;return monthly.apply(this,args);};
- const possessedArrival=mode.startsWith('office-arrival-possessed'),privateArrival=mode.startsWith('office-arrival-possessed-private');
+ const possessedArrival=mode.startsWith('office-arrival-possessed')||intakeMail,privateArrival=mode.startsWith('office-arrival-possessed-private');
  let firstCrossing;
  for(let day=1;day<=30;day++){
    if(day===29&&possessedArrival){
-     if(legacyTurn)postOrdinary();
+     if(legacyTurn||intakeMail)postOrdinary();
      assert(c.TM.Player.possess(clerk.id).ok);
      assert.equal(c.GM.playerCharacterId,clerk.id);
      assert(!nativeOfficeIntakeUI(c).visible(),'switching does not advance the original due date');
@@ -287,8 +288,89 @@ async function fullNativeOfficeArrival(c,mode){
  console.log('PASS ordinary title, genuine monthly systems, real day-30 dispatch arrival and subsequent native save/reopen');
  const followPayment=mode.startsWith('office-pay-'),followOffice=mode.startsWith('office-return-')||followPayment;
  if(!mode.startsWith('office-intake-')&&!followOffice)return;
+ if(intakeMail){
+   const L=c.TM.NPC.ActionLedger;
+   const {stationery,text:paperText}=require('./smoke-referee-courier-original-link');
+   const timer=c.setTimeout;
+   // Make both controls genuinely reachable over Hongyan (same-place letters use audiences instead).
+   c.GM.chars.find(x=>x.id===player.id).location='原请东州';
+   c.GM.chars.find(x=>x.id===clerk.id).location='具名西府';
+   const originalId=letter.id,p=()=>proof(c.GM),row=()=>c.GM.letters.find(x=>x.id===originalId);
+   const expired=mode==='office-intake-hongyan-expired';
+   const desk=nativeOfficeIntakeUI(c);
+   assert(desk.visible(),'original holder still has the proper office action');
+   if(expired){
+     const holder=c.GM.officeTree.find(x=>x.id==='day-office-source').positions.find(x=>x.id==='native-cashier').actualHolders[0];
+     holder.expiresTurn=c.GM.turn;
+     desk.update();
+     assert(!desk.visible(),'expired holder cannot use the authorized office action');
+   }
+   const first=stationery(c);
+   let legacyHtml='',legacyReplies=0;
+   const legacyWindow={TM:{NPC:c.TM.NPC,__p8DraftsMsgPanels:{
+     esc:String,fullHongyanText:String,openDeskOverlay(_k,html){legacyHtml=html;},handleModuleAction(){legacyReplies++;},
+     openHongyanPreviewPanel:no}}};
+   const legacyOverlay=vm.runInContext('(function(window,document){'+src('phase8-formal-drafts-message-panels.js')+
+     ';return window.TM.__p8DraftsMsgPanels.openLetterReadOverlay;})',c)(legacyWindow,{getElementById:()=>true});
+   const renderLegacy=raw=>{
+     const card={id:raw.id,from:raw.from,content:raw.content,raw};
+     legacyOverlay(card,[card],0);
+   };
+   const button=(n,title)=>n?.tag?.startsWith('button')&&n.children.includes(title)?n:n?.children?.map(v=>button(v,title)).find(Boolean);
+   const find=(n,tag)=>n?.tag===tag?n:n?.children?.map(v=>find(v,tag)).find(Boolean);
+   assert.equal(row()?.toId,clerk.id);
+   await first.book.open();assert(first.book.opened);
+   assert(paperText(find(first.root,'div.lt-flow')).includes(letter.content),'the actual addressed original can be read');
+   assert(!button(first.root,'回书'),'Hongyan must not offer generic acceptance for the original office request');
+   assert.match(paperText(first.root),/职官志.*受理/);
+   assert.equal(first.letters.planChoices(originalId),null);
+   renderLegacy(row());assert.match(legacyHtml,/职官志.*受理/);
+   assert(!legacyHtml.includes('class="lr-reply-btn"'));
+   legacyWindow._tmLetterReadReply();assert.equal(legacyReplies,0);
+   assert.equal(first.letters.send({content:'复述来函',targets:[player.name],replyingTo:originalId,planChoice:'accept'}).ok,false);
+   const outcome=L.playerRespond(p().id,'accept','不由职官志签收');
+   assert.notEqual(outcome?.outcome,'submitted');
+   const holder=c.GM.chars.find(x=>x.id===clerk.id);
+   assert.notEqual(L.social(holder,{planId:p().id,phase:'respond',actionId:'fixture-same-original-reply-control',
+     expectedRevision:1,termsVersion:1,response:'accept',content:'非职官志'}).outcome,'submitted');
+   assert.equal(p().messages.length,1);assert(!row()._playerReplied);
+   await first.book.close();c.setTimeout=timer;
+   assert(L.advance(c.GM).ok,'ordinary legacy delivery still runs for unrelated letters');
+   const ordinary=c.GM._npcPlans.find(x=>x.id===ordinaryId),other=ordinary.messages[0];
+   assert.equal(other.status,'delivered');
+   renderLegacy(c.GM.letters.find(x=>x.id===other.id));
+   assert(legacyHtml.includes('class="lr-reply-btn"'));
+   legacyWindow._tmLetterReadReply();assert.equal(legacyReplies,1);
+   const old=stationery(c);
+   await old.book.open(player.name);assert(old.book.opened);
+   assert(paperText(find(old.root,'div.lt-flow')).includes(other.content));
+   const control=button(old.root,'回书');assert(control,'actual unrelated old-form office request still has its reply button');
+   control.props.onclick();
+   const oldText=find(old.root,'textarea.lt-ta');assert(oldText);oldText.value='按原旧流程收文';
+   const sendOld=button(old.root,'遣使');assert(sendOld);sendOld.props.onclick();
+   assert.equal(ordinary.messages.length,2);assert.equal(ordinary.messages[1].data.response,'accept');
+   await old.book.close();c.setTimeout=timer;
+   if(!expired){
+     desk.update();assert(desk.visible());
+     const sheet=desk.open();sheet.opts.actions.find(x=>x.label==='确认受理').onclick({close:sheet.close});
+     assert.equal(p().messages.length,2);
+     assert(Object.values(c.GM._npcActionState.receipts).some(x=>x.playerOfficeAcceptance===1&&x.result.planId===p().id));
+   }
+   assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+   assert.equal(p().messages.length,expired?1:2);assert.equal(row().id,originalId);
+   assert(!(c.GM.letters||[]).some(x=>x.id===p().messages[1]?.id),'no pseudo receipt was floated or reconstructed on reopen');
+   assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+   if(expired)assert(!nativeOfficeIntakeUI(c).visible());
+   return console.log('PASS real Hongyan is read-only, the old letter replies normally, and only the active original office can accept after live checks',mode);
+ }
  const before=nativeOfficeIntakeUI(c);
- assert(!before.visible(),'original sender cannot answer their own accepted terms');before.view.hide();
+ assert(!before.visible(),'original sender cannot answer their own accepted terms');
+ if(mode==='office-intake-positive'){
+   // The named clerk is still an NPC here; the stock choice runner may
+   // see the delivered job but cannot author a competing acceptance.
+   F.runDutyChoices(8);
+   assert.equal(proof(c.GM).messages.length,1);assert.equal(proof(c.GM).status,'awaiting_response');
+ }before.view.hide();
  assert(c.TM.Player.possess(clerk.id).ok,'the actual supported actor switch grants the original seat');
  assert.equal(c.GM.playerCharacterId,clerk.id);
  const ui=nativeOfficeIntakeUI(c),current=()=>proof(c.GM);
@@ -338,6 +420,12 @@ async function fullNativeOfficeArrival(c,mode){
  if(!stays)assert(c.TM.Player.possess(player.id).ok);
  const replyRow=()=>current().messages[1];
  const mark=()=>Object.values(c.GM._npcActionState.receipts).find(r=>r?.playerOfficeAcceptance===1);
+ if(mode==='office-return-legacy-missing-receipt'){
+   const book=c.GM._npcActionState.receipts,key=Object.keys(book).find(k=>book[k]===mark());
+   assert(key);delete book[key];
+   assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+   assert(!c.GM._npcActionState.receipts[key]);assert.equal(c.GM.playerCharacterId,player.id);
+ }
  if(mode==='office-return-legacy-unsigned')delete mark().officeAcceptanceOriginal;
  if(mode==='office-return-unsigned'||mode==='office-return-legacy-unsigned')delete mark().playerOfficeAcceptance;
  if(mode==='office-return-timing')replyRow().data.workTurns=replyRow().data.workTurns===1?2:1;

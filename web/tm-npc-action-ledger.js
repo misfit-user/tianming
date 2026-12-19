@@ -393,7 +393,7 @@
     else Object.keys(g._npcCommitments||{}).forEach(function(name){_arr(g._npcCommitments[name]).forEach(function(c){rows.push({c:c,name:name});});});
     return rows.filter(function(r){return r.c&&!/^(done|completed|failed|cancelled|fulfilled)$/.test(r.c.status)&&findChar({id:r.c.actorId||r.c.characterId,name:r.name},g)===ch;}).map(function(r){return r.c;});
   }
-  var humanContexts=new WeakSet(), officeIntakeContexts=new WeakMap();
+  var humanContexts=new WeakSet(), officeIntakeContexts=new WeakMap(), officeIntakeInputs=new WeakSet();
   var officePaymentContexts=new WeakMap(), officePaymentInputs=new WeakSet();
   var officeCloseContexts=new WeakMap(), officeCloseInputs=new WeakSet();
   function executeHuman(npc,d,context,handler) {
@@ -699,24 +699,37 @@
     var id='newui-office-duty:'+ids.map(part=>part.length+':'+part).join(':');
     return /^[A-Za-z0-9_.:/-]{1,200}$/.test(id)?id:null;
   }
-  function nativeOfficePostOwned(p,m,g) {
-    // Identifying an original for the legacy *deny* is deliberately weaker
-    // than authorizing its dispatch. A broken due date, changed visibility,
-    // or lost private witness does not make it ordinary mail again.
-    var rootId=typeof p.id==='string'&&p.id.startsWith('plan:newui-office-duty:')?p.id.slice(5):null;
-    if(!rootId||!m||!(m.kind==='request'||m.kind==='response'))return false;
-    var first=p.messages?.[0],book=g._npcActionState?.receipts,signed,initial=book?.[JSON.stringify([rootId,'execute'])];
+  function ownsNativeOfficeRequest(p,g) {
+    // Ownership only denies legacy fallback. Do not infer authorization
+    // from a plan ID, a familiar letter shape or missing private evidence.
+    var rootId=typeof p?.id==='string'&&p.id.startsWith('plan:newui-office-duty:')?p.id.slice(5):null;
+    if(!rootId)return false;
+    var first=p.messages?.[0],book=g?._npcActionState?.receipts,signed,initial=book?.[JSON.stringify([rootId,'execute'])];
     try{signed=JSON.parse(initial?.signature);}catch(_){}
-    var owned=(sourcedOfficeDuty(signed?.task)&&nativeOfficeRequestActionId(signed.actorId,signed.task.basis?.matterRef)===rootId)||
+    return (sourcedOfficeDuty(signed?.task)&&nativeOfficeRequestActionId(signed.actorId,signed.task.basis?.matterRef)===rootId)||
       [first?.data?.task,p.task].some(task=>sourcedOfficeDuty(task)&&nativeOfficeRequestActionId(p.actorId,task.basis?.matterRef)===rootId);
-    if(!owned)return false;
+  }
+  function nativeOfficePostOwned(p,m,g) {
+    if(!m||!(m.kind==='request'||m.kind==='response')||!ownsNativeOfficeRequest(p,g))return false;
+    var first=p.messages?.[0];
     if(m.kind==='request')return m===first;
-    if(!first)return false;
-    var action='newui-office-accept:'+first.id,ack=book?.[JSON.stringify([action,'respond'])],r=ack?.result;
-    if(!ack||m!==p.messages[1])return false;
+    if(first?.kind!=='request'||m!==p.messages[1])return false;
+    // A canonical return from the original named desk belongs to this
+    // native order even if its whole signed reply record is unavailable.
+    if(m.fromId===first.toId&&m.toId===first.fromId&&m.sourceId===p.id)return true;
+    var action='newui-office-accept:'+first.id,book=g._npcActionState?.receipts,ack=book?.[JSON.stringify([action,'respond'])],r=ack?.result;
+    if(!ack)return false;
     return r?.phase==='respond'&&r.actionId===action&&r.planId===p.id&&
       _arr(r.operationRefs).some(x=>x?.kind==='npc_message'&&x.planId===p.id&&safeId(x.id))||
       typeof m.id==='string'&&ack.officeAcceptanceOriginal?.reply===m.id;
+  }
+  function isNativeOfficeRequestLetter(letter) {
+    var g=_gm();
+    return !!(letter?.npcPlanId&&_arr(g?._npcPlans).some(p=>{
+      var m=p?.messages?.[0];
+      return p?.id===letter.npcPlanId&&safeId(m?.id)&&(letter.id===m.id||letter.npcMessageId===m.id)&&
+        m.kind==='request'&&ownsNativeOfficeRequest(p,g);
+    }));
   }
   function originalOfficeRequestWitness(g,p,actor,st,legacyMail) {
     if(!p||!actor||!st?.receipts||typeof p.id!=='string'||!p.id.startsWith('plan:'))return null;
@@ -844,6 +857,7 @@
   function playerOfficeLetterReplyable(letter) {
     var g = _gm();
     if (!letter?.npcPlanId || !g) return true;
+    if(isNativeOfficeRequestLetter(letter))return false;
     var linked = _arr(g._npcPlans).filter(p => p && p.id===letter.npcPlanId);
     if(linked.some(plan=>requiresNativeOfficePayment(plan,g)&&
        (letter.npcMessageId===plan.messages?.[2]?.id||letter.npcMessageId===plan.messages?.[3]?.id)))return false;
@@ -928,7 +942,7 @@
       organizationId:p.organizationId,actingPositionId:a.positionId,appointmentId:a.appointmentId,
       expectedRevision:p.revision,termsVersion:p.termsVersion,decisionBasis:q.scope.decisionBasis};
     var ctx={_npcLease:entry.lease},origin={};
-    humanContexts.add(ctx);officeIntakeContexts.set(ctx,origin);
+    humanContexts.add(ctx);officeIntakeContexts.set(ctx,origin);officeIntakeInputs.add(d);
     try{
       var r=execute(actor,d,ctx,function(who,to,input,context){
         var fresh=originalOfficeIntake();
@@ -949,7 +963,7 @@
         return {...out,planId:p.id};
       });
       return r?.outcome==='submitted'&&!r.duplicate?'sent':null;
-    }finally{humanContexts.delete(ctx);officeIntakeContexts.delete(ctx);}
+    }finally{humanContexts.delete(ctx);officeIntakeContexts.delete(ctx);officeIntakeInputs.delete(d);}
   }
 
   var officeAcknowledgements = new WeakMap();
@@ -1163,6 +1177,8 @@
     if (p.cancelRequested) return result('blocked','cancellation_pending');
     if (p.nextActorId!==id || p.nextTurn>_turn(g)) return result('waiting','尚未收到下一步所需信息',[{kind:'plan',id:p.id}]);
     if (d.phase==='respond' && /^(awaiting_response|needs_replan|deferred)$/.test(p.status) && id===p.targetId) {
+      if(ownsNativeOfficeRequest(p,g)&&!officeIntakeInputs.has(d))
+        return result('blocked','此原请示只可从职官志核对职任、原材料和权限后受理。');
       if (!revisionMatches(p, d)) return result('blocked','plan_revision_mismatch');
       if (!/^(accept|reject|conditions|defer|partial)$/.test(d.response||'')) return result('blocked','explicit_response_required');
       if(d.task&&!/^(document|public_transfer)$/.test(d.task.kind))return result('blocked','unsupported_revised_task');
@@ -1680,9 +1696,12 @@
       return owner===ch?{id:p.id,actorId:id,intent:p.intent,target:p.target,stage:'needs_replan',nextPhase:'replan',factStatus:'legacy_reported'}:null;
     }
     if(!knowledge)return null;
+    var nextPhase=p.nextActorId===id&&p.nextTurn<=_turn(_gm())?
+      ({awaiting_response:'respond',deferred:'respond',awaiting_agreement:'agree',ready:'perform',needs_replan:'perform',awaiting_feedback:'feedback'}[p.status]||''):'';
+    if(nextPhase==='respond'&&ownsNativeOfficeRequest(p,_gm()))nextPhase='';
     return {id:p.id,actorId:p.actorId,targetId:p.targetId,intent:p.intent,stage:knowledge.stage,revision:Number(p.revision||1),termsVersion:Number(p.termsVersion||1),task:clone(p.task),remainingTask:clone(p.remainingTask||null),partial:!!p.partial,
       messages:_arr(p.messages).filter(function(m){return m.fromId===id||m.toId===id&&m.status==='delivered';}).map(function(m){return {id:m.id,fromId:m.fromId,toId:m.toId,kind:m.kind,content:m.content,data:clone(m.data),factStatus:'received_claim',status:m.fromId===id&&m.status!=='delivered'?'sent':m.status};}),
-      nextPhase:p.nextActorId===id&&p.nextTurn<=_turn(_gm())?({awaiting_response:'respond',deferred:'respond',awaiting_agreement:'agree',ready:'perform',needs_replan:'perform',awaiting_feedback:'feedback'}[p.status]||''):''};
+      nextPhase:nextPhase};
   }
   function playerRespond(planId,response,content,details) {
     return respondToPlan(planId,response,content,details);
@@ -1750,6 +1769,7 @@
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, deliverNativeOfficeRequests:deliverNativeOfficeRequests, planView: planView, playerRespond: playerRespond,
     nativeOfficeRequestActionId:nativeOfficeRequestActionId,
+    isNativeOfficeRequestLetter:isNativeOfficeRequestLetter,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
     playerOfficeAcceptanceReceipts: playerOfficeAcceptanceReceipts,
     playerOfficeLetterReplyable: playerOfficeLetterReplyable,

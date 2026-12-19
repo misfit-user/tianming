@@ -1305,6 +1305,7 @@
       } else if (data.letterAction === 'verify' && rawLetter && typeof window._ltVerify === 'function') {
         window._ltVerify(rawLetter.id);
       } else if (data.letterAction === 'reply' && rawLetter) {
+        if (window.TM?.NPC?.ActionLedger?.isNativeOfficeRequestLetter?.(rawLetter)) return;
         if (rawLetter._npcInitiated && typeof window._ltReplyToNpc === 'function') {
           try { window._ltReplyToNpc(rawLetter.id); } catch(_) {}
         }

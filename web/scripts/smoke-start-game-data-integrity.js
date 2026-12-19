@@ -362,6 +362,15 @@ async function runDeepReadImmutableConfigCase() {
     P.ai.model = 'immutable-model';
     window.__immutableDeepReadRequests = [];
     fetch = function(url, opts){
+      if (String(url || '').indexOf('/chat/completions') < 0) {
+        return Promise.resolve({
+          ok: false,
+          status: 404,
+          headers: { get: function(){ return ''; } },
+          text: function(){ return Promise.resolve(''); },
+          json: function(){ return Promise.resolve({}); }
+        });
+      }
       var body = JSON.parse(opts.body);
       window.__immutableDeepReadRequests.push({
         url: String(url),
@@ -428,6 +437,15 @@ async function runDeepReadStaleCallCase() {
       };
     };
     fetch = function(url, opts){
+      if (String(url || '').indexOf('/chat/completions') < 0) {
+        return Promise.resolve({
+          ok: false,
+          status: 404,
+          headers: { get: function(){ return ''; } },
+          text: function(){ return Promise.resolve(''); },
+          json: function(){ return Promise.resolve({}); }
+        });
+      }
       window.__staleDeepReadFetchCalls += 1;
       window.__staleDeepReadSignals.push(opts.signal);
       return new Promise(function(resolve, reject){

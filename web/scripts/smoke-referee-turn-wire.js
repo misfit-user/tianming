@@ -97,6 +97,11 @@ function openNormalDesk(c){
  const click=(sheet,label)=>select(sheet,label)?.onclick({close:why=>sheet.close(why)});
  return {show,select,click,notices,ordinary,refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
 }
+function chooseWireLimit(sheet,n){
+ const select=pick(sheet.opts.content,node=>node?.props?.id==='configured-referee-wire-limit');
+ assert(select);assert(select.children.some(option=>option.props.value===n));
+ select.props.onchange({target:{value:String(n)}});
+}
 async function tryConfigured(x,pendingCalls,scenario){
  const {c,g,R}=x,desk=openNormalDesk(c);
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai)); // fixture-only machine configuration, not saved with the world
@@ -130,7 +135,13 @@ async function tryConfigured(x,pendingCalls,scenario){
  await desk.click(stale,'确认联网试办本回合');c._tmConfiguredMachineRelay=proxy;
  assert.equal(c.GM.turn,x.initial);assert.equal(pendingCalls.length,0);
  assert(desk.notices.some(([event,notice])=>event==='kernel:toast'&&notice.text.includes('没有开始')));
+ const invalid=R.Turn.configuredRequest(()=>true);assert(invalid.ready);
+ assert.equal(R.Turn.configuredStart(invalid.token,{wireLimit:65}).state,'blocked');
+ assert.equal(R.Turn.configuredStart(invalid.token,{wireLimit:8}).state,'blocked');
+ assert.equal(pendingCalls.length,0);
  const from=opened();assert.match(text(from.opts.content),/确认后.*主模型.*计费/);
+ const hitsBudget=scenario>=7;
+ if(hitsBudget)chooseWireLimit(from,8);
  const initialRefresh=desk.refreshes(),startGen=c._tmLoadGen||0;
  const before=await x.saved();
  x.navigateDuringWire=()=>{desk.borrow(true);desk.borrow(false);};
@@ -143,8 +154,12 @@ async function tryConfigured(x,pendingCalls,scenario){
  assert.equal(g.clock.enabled,false);
  assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,scenario?0:1);
  const restored=desk.notices.filter(([kind,value])=>kind==='kernel:toast'&&/未提交.*已还原原回合/.test(value.text));
- assert.equal(restored.length,(scenario===2||scenario===5)?1:0,'only the same-view exact transaction rollback may be reported');
- assert.equal(desk.refreshes()-initialRefresh,scenario===0||scenario===2||scenario===5?1:0);
+ assert.equal(restored.length,(scenario===2||scenario===5||hitsBudget)?1:0,'only the same-view exact transaction rollback may be reported');
+ assert.equal(desk.refreshes()-initialRefresh,scenario===0||scenario===2||scenario===5||hitsBudget?1:0);
+ if(hitsBudget){
+   assert.match(restored[0][1].text,/达到已确认的发送上限.*未提交.*已还原原回合.*8 \/ 8 次/);
+   assert.equal(pendingCalls.length,8,'counted actual dispatches must never cross the chosen limit');
+ }
  assert.equal(c._tmLoadGen,startGen+(scenario===4?2:scenario?1:0));
  if(scenario){
    assert.equal(c.GM,g,'the transaction restored the same live world object');
@@ -272,11 +287,14 @@ async function tryConfiguredRelay(x,wire,mode){
  assert(desk.select(desk.last(),'确认联网试办本回合'));
  const consent=desk.last(),consentText=text(consent.opts.content);
  const expected=mode==='trusted'?[direct,trusted]:[direct];
+ chooseWireLimit(consent,8);
  const restored=c.GM.turn;
  await desk.click(desk.last(),'确认联网试办本回合');
  assert(wire.length>0);
  assert(wire.every(url=>expected.includes(url)),'the configured referee may not send to an imported relay');
  assert.equal(wire.includes(trusted),mode==='trusted');
+ assert(wire.length<=8);
+ if(mode==='trusted'||mode==='absent')assert.equal(wire.length,8,'the direct CORS failure and retry/relay both count; an exact-limit turn may commit');
  if(mode==='trusted')assert.match(consentText,/https:\/\/device-relay\.invalid.*API 密钥/);
  else assert.match(consentText,/直连，不使用案卷自带/);
  assert.doesNotMatch(consentText,/archive-relay|\/relay|offline-only/);
@@ -299,7 +317,7 @@ if(viaDesk){
 const calls=[],wire=[];let nextJudge,simulatedCors=false;
 x.useFixedJudge=()=>{nextJudge=fixedAnswer({});};
 const mockFetch=async(url,args)=>{
- if(viaDesk)assert.equal(args.redirect,'error','configured scope never follows a new destination');
+ if(viaDesk&&test!==8)assert.equal(args.redirect,'error','configured scope never follows a new destination');
  if(relayCase){
    wire.push(url);
    if(relayCase!=='direct'&&relayCase!=='setup'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
@@ -316,6 +334,14 @@ const mockFetch=async(url,args)=>{
 };
 Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:mockFetch,_tmAIFetch:mockFetch});Object.assign(c.P.ai,{url:'https://offline.invalid/v1',model:'fixture'});
 for(const f of ['tm-ai-request-options','tm-ai-infra-json','tm-ai-infra-retry','tm-ai-infra','tm-ai-infra-conversation','tm-endturn-reliability']) c.load(f+'.js');
+if(viaDesk&&test===8){
+ c.Capacitor={getPlatform:()=> 'android',isNativePlatform:()=>true,Plugins:{CapacitorHttp:{async request(data){
+   assert(data.disableRedirects);
+   const result=await mockFetch(data.url,{body:data.data});
+   return {status:result.status,data:await result.text(),headers:{'content-type':'application/json'},url:data.url};
+ }}}};
+ assert(c._tmAINativePlatform(),'use actual shipped native transport fork with synthetic bridge');
+}
 if(relayCase){
  c.location=new URL('https://newui.invalid/');
  if(relayCase==='setup'){await tryDeviceSetup(x,wire);return;}
@@ -329,7 +355,7 @@ c.calcDateFromTurn=()=>({year:10,month:1,day:1});c.getTSText=()=>"T3"; const ori
   if(++q===test){
     if(viaDesk&&test===3)x.navigateDuringWire();
     else if(viaDesk&&test===5)c.localStorage.setItem('tm_web_cors_proxy','https://new-device-relay.invalid');
-    else if(viaDesk&&test!==6)c.P.ai.model='different-while-queued';
+    else if(viaDesk&&test!==6&&test<7)c.P.ai.model='different-while-queued';
     else if(!viaDesk)g.adminHierarchy.fa.divisions[0].private=true;
   }
   if(viaDesk&&test===6&&q===2){
@@ -349,7 +375,7 @@ if(viaDesk){
  const rollsBack=test!==0&&test!==6;
  await tryConfigured(x,calls,rollsBack?test:0);
  if(test===6)assert(x.otherRoutesRejected);
- assert.equal(calls.length,rollsBack?q-1:q);
+ assert.equal(calls.length,test>=7?8:rollsBack?q-1:q);
  assert.deepEqual(balances(c),rollsBack?[100,70,80]:[40,130,80]);
  return;
 }
@@ -436,4 +462,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

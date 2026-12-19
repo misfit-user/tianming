@@ -731,12 +731,12 @@ const refereeConfigured = {
     const request=port?.configuredRequest?.(sameAudience)||{ready:false,reason:'联网裁判入口尚未装载。'};
     return {
       current,ready:request.ready,reason:request.reason,deviceSetup:request.deviceSetup===true,
-      primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,
+      primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,wireLimits:request.wireLimits,defaultWireLimit:request.defaultWireLimit,
       mayPresent:result=>result?.state==='rolled-back'?
         sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
-      async run(signal){
+      async run(signal,wireLimit){
         if(!current()||!request.ready)return {state:'blocked'};
-        return await port.configuredStart(request.token,{signal,onCommitted:()=>{
+        return await port.configuredStart(request.token,{signal,wireLimit,onCommitted:()=>{
           if(stillHere())bus.emit('game:advanced',{turn:g.turn});
         }});
       }

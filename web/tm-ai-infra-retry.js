@@ -465,12 +465,13 @@ async function _tmFetchWebWithCorsRelay(resource, options) {
   // the same running transaction. Capture the guard through CORS fallback.
   var refereeRoute=globalThis.TM?.Referee?.Turn?.configuredTransportRoute?.();
   function send(url,init) {
+    if(typeof beforeWire==='function')beforeWire();
     if(refereeRoute){
-      refereeRoute.beforeSend(resource,options?.headers);
+      if(options?.signal?.aborted)throw options.signal.reason || Object.assign(new Error('request stopped'),{code:'AI_ABORTED'});
       // The opted-in request must not follow an unconfirmed redirect.
       init=Object.assign({},init,{redirect:'error'});
+      refereeRoute.beforeSend(resource,options?.headers);
     }
-    if(typeof beforeWire==='function')beforeWire();
     return fetch(url,init);
   }
   if (!_tmIsWebBrowserContext()) return send(resource, options);
@@ -521,8 +522,8 @@ async function _tmAIFetch(resource, options) {
   if(refereeRoute){
     var originalWireCheck=options._beforeWire;
     options=Object.assign({},options,{_beforeWire:function(){
-      refereeRoute.beforeSend(resource,options.headers);
       if(typeof originalWireCheck==='function')originalWireCheck();
+      refereeRoute.beforeSend(resource,options.headers);
     }});
   }
   var cap = window.Capacitor, headers = new Headers(options.headers || {});

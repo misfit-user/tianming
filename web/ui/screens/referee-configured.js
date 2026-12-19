@@ -8,6 +8,13 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
   let confirmed=false,progress=null,controller=null,stop=false,unsub=[];
   const done=()=>unsub.splice(0).forEach(off=>off());
   const ready=offer.ready===true;
+  const limits=Array.isArray(offer.wireLimits)?offer.wireLimits:[];
+  let wireLimit=offer.defaultWireLimit;
+  const limitInput=ready?h('label','本回合最多尝试发送 ',
+    h('select',{id:'configured-referee-wire-limit',onchange:e=>{
+      const n=Number(e.target.value);
+      wireLimit=limits.includes(n)?n:null;
+    }},limits.map(n=>h('option',{value:n,selected:n===wireLimit},String(n)))), ' 次'):null;
   const sheet=juan({title:'联网裁判试办',note:'只限本位的当前回合',width:'34rem',onClosing:()=>{if(!confirmed)done();},
     content:h('div',
       h('p','这不是离线预演。确认后，本回合可核的原案和回执将交给典章已配置的主模型。可能多次调用并计费。本试办不改用另一家模型或未确认的中转。'),
@@ -15,10 +22,11 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
         ? '网页可能经本机已设的中转 '+offer.relayOrigin+' 传送本回合请求和 API 密钥。'
         : '本回合直连，不使用案卷自带的网页中转。'):null,
       ready?h('p','本机主模型：'+offer.primaryOrigin):null,
+      limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。超过上限前若仍未核完，本回合不提交。'):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。')),
     actions:ready?[{label:'确认联网试办本回合',onclick:async({close})=>{
-      if(sheet.closing||confirmed||!offer.current())return;
+      if(sheet.closing||confirmed||!offer.current()||!limits.includes(wireLimit))return;
       confirmed=true;close('ok');
       controller=new AbortController();
       const cancel=h('button',{type:'button',onclick:()=>{
@@ -26,7 +34,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
       }},'请求停止');
       progress=juan({title:'联网裁判试办进行中',content:h('div',h('p','正在核对本回合原案。已发送的请求可能已计费。'),cancel),closable:false});
       let result;
-      try{result=await offer.run(controller.signal);}
+      try{result=await offer.run(controller.signal,wireLimit);}
       catch(_){result={state:'unconfirmed'};}
       progress.close('done');done();
       if(!offer.mayPresent(result))return;
@@ -37,7 +45,12 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
         superseded:'另一处已提交更新进度，请核对原存档。',
         blocked:'当前条件或主模型设置已变，试办没有开始。请重新打开确认卷。'
       }[result?.state];
-      if(feedback)bus.emit('kernel:toast',{text:feedback});
+      if(feedback){
+        const meter=Number.isSafeInteger(result?.wireAttempts)&&Number.isSafeInteger(result?.wireLimit)
+          ?'本回合尝试发送 '+result.wireAttempts+' / '+result.wireLimit+' 次；不代表实际费用。':'';
+        const stopNote=result?.state==='rolled-back'&&result.wireLimitReached?'因达到已确认的发送上限而停止。':'';
+        bus.emit('kernel:toast',{text:stopNote+feedback+meter});
+      }
       refresh();
     }}]:offer.deviceSetup&&typeof openDeviceSetup==='function'?[{label:'去典章设置本机主模型',onclick:({close})=>{
       if(sheet.closing||!offer.current())return;

@@ -5,6 +5,7 @@
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
   const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap(), configuredRestorations=new WeakMap();
   let configuredWire=null;
+  const wireLimits=Object.freeze([8,16,32,64]), defaultWireLimit=32;
   const generation = () => Number(global._tmLoadGen || 0);
   const message = (code, text) => Object.assign(new Error(text), { code });
   const lease = s => global.GM === s.g && global.P === s.p && s.gen === generation() &&
@@ -89,6 +90,7 @@
   }
   function current(ctx, settling) {
     const s = controls.get(ctx), txn = ctx && ctx.meta && ctx.meta.transaction;
+    if (s?.configured?.limitReached) throw message('AI_REFEREE_WIRE_LIMIT','本回合联网裁判已触及确认的发送尝试上限');
     if (s?.configured && !s.configured.current()) throw message('AI_STALE_WORLD','联网裁判的原局或主模型设置已变，不继续发送');
     if (s && (s.signal && s.signal.aborted || s.offline && !s.offline.valid())) throw abort();
     if (!s || !lease(s) || txn !== s.txn || !global._tmEndTurnTransactionCurrent(txn) ||
@@ -159,16 +161,17 @@
     const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current();
     configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits});
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin};
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
     configuredOffers.delete(token);
-    if(configuredWire||!selected||!selected.current()||selected.raw.g.turn!==selected.turn)
+    if(configuredWire||!selected||!wireLimits.includes(options?.wireLimit)||!selected.current()||selected.raw.g.turn!==selected.turn)
       return {ok:false,state:'blocked'};
     const seat=R.Pending.playerSeat(selected.raw.g);
     if(!seat||seat.f.id!==selected.raw.faction||seat.ruler!==selected.raw.ruler)
       return {ok:false,state:'blocked'};
+    selected.wireLimit=options.wireLimit;selected.wireAttempts=0;selected.limitReached=false;
     configuredWire=selected;
     return start(options,null,selected).finally(()=>{
       if(configuredWire===selected)configuredWire=null;
@@ -179,6 +182,11 @@
     return own?{relay:own.relay,beforeSend(resource,headers){
       if(configuredWire!==own||!own.current()||!own.permits(resource,headers))
         throw message('AI_STALE_WORLD','联网裁判的原局或已确认主模型传输不符，不继续发送');
+      if(own.wireAttempts>=own.wireLimit){
+        own.limitReached=true;
+        throw message('AI_REFEREE_WIRE_LIMIT','本回合联网裁判已触及确认的发送尝试上限');
+      }
+      own.wireAttempts++;
     }}:null;
   }
   // Only the private transaction that restored this exact view can supply this
@@ -230,12 +238,14 @@
       await global._endTurnInternal({refereeTrial:token,onCommitted:offline?.committed || (configured && options.onCommitted)});
     } finally { offers.delete(token); }
     const txn = s.txn;
-    if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn};
+    const wire=configured?{wireAttempts:configured.wireAttempts,wireLimit:configured.wireLimit,
+      wireLimitReached:configured.limitReached}:null;
+    if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn,...wire};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
-    if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn};
+    if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
     if (txn && txn.rolledBack) {
-      const result={ok:false, state:'rolled-back', turn:s.turn,
+      const result={ok:false, state:'rolled-back', turn:s.turn,...wire,
         ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
           cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
         }:{}),

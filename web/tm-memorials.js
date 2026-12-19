@@ -33,6 +33,24 @@ function _memExplicitPetitionIdsMatch(row,senderId,recipientId){
       row.recipientCharacterId,row.receiverCharacterId,row.targetCharacterId]
       .every(value=>value==null||value===recipientId);
 }
+// A same-court petition cannot have a second explicit organizational scope.
+function _memExplicitPetitionOrganizationMatches(row,org){
+  return [row.factionId,row.organizationId,row.orgId,row.authorityFactionId,
+    row.actorFactionId,row.actorOrganizationId,row.sourceFactionId,row.sourceOrganizationId,
+    row.fromFactionId,row.fromOrganizationId,row.senderFactionId,row.senderOrganizationId,
+    row.authorFactionId,row.authorOrganizationId,row.presenterFactionId,row.presenterOrganizationId,
+    row.toFactionId,row.toOrganizationId,row.recipientFactionId,row.recipientOrganizationId,
+    row.receiverFactionId,row.receiverOrganizationId,row.targetFactionId,row.targetOrganizationId]
+    .every(value=>value==null||value===org.id)&&
+    [row.factionName,row.organizationName,row.fromFactionName,row.senderFactionName,row.recipientFactionName,row.targetFactionName]
+    .every(value=>value==null||value===''||value===org.name)&&
+    [row.faction,row.organization,row.fromFaction,row.senderFaction,row.toFaction,row.recipientFaction,row.targetFaction]
+    .every(value=>value==null||value===''||value===org.id||value===org.name);
+}
+function _memPetitionAuthorInOrganization(actor,org){
+  return actor.factionId===org.id&&(!actor.faction||[org.id,org.name].includes(actor.faction))&&
+    (!actor.factionName||actor.factionName===org.name);
+}
 function _memPlayerNameMap(){
   var names = {};
   function add(v) {
@@ -1083,13 +1101,12 @@ function _memResolve(ref) {
     // could build an index or the old writer that marks rejected papers.
     if (!sender || sender === mine || _memIsPlayerChar(sender) || typeof sender.id !== 'string' || !sender.id ||
         one(g.chars, ch => ch.id === sender.id) !== sender || !TM.PoliticalActions.live(sender) ||
-        sender.factionId !== org.id || sender.faction && ![org.id,org.name].includes(sender.faction) ||
-        sender.factionName && sender.factionName !== org.name) return null;
+        !_memPetitionAuthorInOrganization(sender,org)) return null;
     function sameRoute(x) {
       return x.from === sender.name && !x._invalidPresenter && !x._taskReportId && !x._taskLedgerGenerated && !x._remoteFrom &&
         _memPublicPaperClass(x,true) &&
         _memExplicitPetitionIdsMatch(x,sender.id,mine.id) &&
-        [x.factionId,x.organizationId].every(v => v == null || v === org.id) &&
+        _memExplicitPetitionOrganizationMatches(x,org) &&
         ![x.knownTo,x.recipientIds,x.audienceIds,x.visibleTo].some(v => v != null &&
           (!Array.isArray(v) || !v.includes(mine.id)));
     }
@@ -1336,8 +1353,10 @@ function _memLocalRejectionSource(g,m,turn){
   var engine=typeof TM!=='undefined'?TM:null;
   var seat=engine?.Referee?.Pending?.playerSeat?.(g);
   var source=_memOriginalNpcPetition(m,turn,seat,g.chars||[],g._npcActionState?.receipts);
-  if(!source||![m,source.entry,source.entry.result,source.signed].every(row=>
-      _memUnrestrictedRejectionRow(row)&&_memLocalRejectionAddressesMatch(row,source.actor,seat.a))||
+  if(!source||!_memPetitionAuthorInOrganization(source.actor,seat.f)||
+     ![m,source.entry,source.entry.result,source.signed].every(row=>
+        _memUnrestrictedRejectionRow(row)&&_memLocalRejectionAddressesMatch(row,source.actor,seat.a)&&
+        _memExplicitPetitionOrganizationMatches(row,seat.f))||
      !engine?.NPC?.DailyActivities?.canDeliver?.(source.actor,seat.a,g))return null;
   return {actor:source.actor,recipient:seat.a,receipt:source.entry};
 }

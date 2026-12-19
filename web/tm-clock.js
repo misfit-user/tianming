@@ -708,7 +708,7 @@
     var days = MONTHLY_DAYS;
     var t0 = Date.now();
     var snap = _captureMonthlySnapshot(G);
-    var interval = null,nativeCouncil=null,mintMonth=null;
+    var interval = null,nativeCouncil=null,mintMonth=null,landMonth=null,levied=null;
 
     _monthlyBusy = true;
     G._clockMonthlyBusy = true; // arch-ok TM.Clock monthly barrier lock
@@ -729,18 +729,20 @@
       catch (_) { /* The fiscal history witness cannot change the payment or receipt route. */ }
       try { mintMonth=route&&TM.Referee?.PublicHistory?.collectNativeMintMonth?.(G,route.turn,route.to); }
       catch (_) { /* Preserve the ordinary close if no declared mint proof is available. */ }
+      try { landMonth=route&&TM.Referee?.PublicHistory?.collectNativeLandLevy?.(G,route.turn,route.to); }
+      catch (_) { /* No provincial reading can decide the ordinary levy. */ }
       if (TM.SimTime && typeof TM.SimTime.prepareMonthly === 'function') {
         interval = TM.SimTime.prepareMonthly(G, days);
       }
 
       // 节首：统一按 30 日征收 + 固定支出 + 军源/区划汇总（不依赖 AI / 密钥）
       if (global.CascadeTax && typeof global.CascadeTax.collect === 'function') {
-        const taxes={game:G,turnDays:days};
+        const taxes={game:G,turnDays:days,...(landMonth?{nativeLandLevy:landMonth.assess}:{})};
         if(debt&&route?.debt===debt&&interval?.kind==='monthly'&&interval.status==='prepared'&&
            interval.fromTurn===route.turn&&interval.cycleStartDay===debt.prior.day&&
            interval.toDay===route.to&&interval.days===days&&route.to-interval.cycleStartDay===days)
           _nativeTaxRequests.set(taxes,{game:G,generation:_loadGen(),interval,start:interval.cycleStartDay+1});
-        try { global.CascadeTax.collect(taxes); }
+        try { levied=global.CascadeTax.collect(taxes); }
         finally { _nativeTaxRequests.delete(taxes); }
       }
       if (global.FixedExpense && typeof global.FixedExpense.collect === 'function') {
@@ -802,6 +804,8 @@
         catch (_) { /* Keep the original monthly entries; a missing witness is not another settlement. */ }
         try { mintMonth?.seal(configuredMonthlyReceipt(G)); }
         catch (_) { /* The witness is not another mint or cash movement. */ }
+        try { landMonth?.seal(configuredMonthlyReceipt(G),levied); }
+        catch (_) { /* No estimated or partial local receipt; keep the ordinary month. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
       }
 

@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "24aff500954752f28c2db68abdf22339058979b3c8c1fde05d878492e7d6208e",
-      "size": 62599
+      "sha256": "b4614ea1f8219c93ccaa01ae0e1498b0f3b867e65431ce5527c92161a41edbe3",
+      "size": 63030
     },
     {
       "path": "tm-coastal-raid.js",
@@ -5011,8 +5011,8 @@
     },
     {
       "path": "tm-fiscal-engine.js",
-      "sha256": "1d7332be435c80a8cc1dfd8fe26f85fa91c5fcf7b3b7670a891b57db5b670d1a",
-      "size": 191357
+      "sha256": "103c71517efe7376606cd5bfc747e740b74c1ec1996ba785f59975345e635c2b",
+      "size": 191807
     },
     {
       "path": "tm-fiscal-local-expense.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "120e9ba55ff7c4ca2de02013c7b0e71b127cc6360564c756bd136c7cf31a6123",
-      "size": 55570
+      "sha256": "4099cf50963f42234a4a4b49db73d761c998be45f1c4a88dcce2304b033362ca",
+      "size": 61225
     },
     {
       "path": "tm-referee-intake.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f618ea598ab4e451d6188bc43ee14dd6cc016c62006f208b39f9465b80620192",
+      "sha256": "0272454bc91ab6d8d9933502afad99ee96909e85bae246f5589fa9c5b552d71b",
       "size": 180109
     },
     {
@@ -6706,8 +6706,8 @@
     },
     {
       "path": "ui/adapter/fiscal.js",
-      "sha256": "7e915ccc6651ff3f4542457ab48815910a772edaef02f36f4350147bc72c0c1d",
-      "size": 24698
+      "sha256": "48723d6950346088744a0be0fc5da7cdba5ed1537ed2e1789e93a5af5f80793e",
+      "size": 24816
     },
     {
       "path": "ui/adapter/gaizhi.js",
@@ -7311,8 +7311,8 @@
     },
     {
       "path": "ui/screens/fiscal.js",
-      "sha256": "dcee66384476cf654e1b9788c2bbdf2e504f3149cd94948afd16846017257e89",
-      "size": 21365
+      "sha256": "65e153b63125037e852b247aaf7d8f84077189a7115705ca05568873b6ebec61",
+      "size": 21774
     },
     {
       "path": "ui/screens/gaizhi.css",

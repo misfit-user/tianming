@@ -1812,7 +1812,11 @@
 
     taxes.forEach(function(tax) {
       var amount = computeTaxAmount(div, tax, ctx);
-      if (amount <= 0) return;
+      const landWitness=tax.id==='land_silver'&&ctx.nativeLandLevy;
+      if (amount <= 0) {
+        if(landWitness)landWitness(div,tax,amount,0);
+        return;
+      }
       var storeAs = tax.storeAs || 'money';
       if (!totals.central[storeAs]) totals.central[storeAs] = 0;
       if (!totals.localRetain[storeAs]) totals.localRetain[storeAs] = 0;
@@ -1821,6 +1825,7 @@
 
       claimedTotal += amount;
       var split = splitCascadeAmount(div, tax, amount, ctx);
+      if(landWitness)landWitness(div,tax,amount,split.toCentral);
       actualTotal += split.toCentral + split.cunliu;
 
       var centralLedger = storeAs === 'grain' ? ledgers.grain : (storeAs === 'cloth' ? ledgers.cloth : ledgers.money);
@@ -2098,6 +2103,8 @@
       contribByCategory: {}
     };
 
+    if(typeof opts.nativeLandLevy==='function'&&global.TM?.Clock?.nativeTaxAssessmentStart?.(G,opts)!=null)
+      ctx.nativeLandLevy=function(){try{opts.nativeLandLevy.apply(null,arguments);}catch(_){ /* An observer must not alter levy. */ }};
     walkAdminDivisions(G, function(div) {
       cascadeDivision(div, taxes, ctx, ledgers, totals, G);
       if (opts && typeof opts._faultInjector === 'function') opts._faultInjector('division', div, totals);

@@ -260,7 +260,8 @@ export function history() {
     regions: y.byRegion && typeof y.byRegion === 'object' ? Object.keys(y.byRegion).map((k) => ({ name: String(y.byRegion[k].name || k), inn: num(y.byRegion[k].cumIn), out: num(y.byRegion[k].cumOut), net: num(y.byRegion[k].net) })).sort((a, b) => b.net - a.net).slice(0, 8) : []
   }));
   const mintMonths=w.TM?.Referee?.PublicHistory?.readNativeMintMonths?.(g)||[];
-  return { sealed: false, months, years, ...(mintMonths.length?{mintMonths}:{}) };
+  const landMonths=w.TM?.Referee?.PublicHistory?.readNativeLandLevy?.(g)||[];
+  return { sealed: false, months, years, ...(mintMonths.length?{mintMonths}:{}), ...(landMonths.length?{landMonths}:{}) };
 }
 // 在借款项与可借之源
 export function loans() {

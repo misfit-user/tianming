@@ -678,6 +678,83 @@
         agencies:b.items.map(i=>({name:i.name,qty:i.qty,interest:i.interest}))}];
     });
   }
+  // A provincial bill is not the central balance. Record only the original
+  // silver clause's computed levy and actual remittance in this real month.
+  function nativeLandLevySource(g,edict){
+    const TM=global.TM,x=civilAnnalSource(g,'land-tax',edict),a=x?.record?.annal;
+    if(!x||!validCivilAnnal(g,x,a)||x.o.tax!=='land_silver'||
+       TM.NativeFiscal?.enabled(g)||global.FiscalEngine?.explicitCentralMoneyUnit?.(g)!=='两')return null;
+    const places=TM.TaxPolicy?.catalog?.(g)||[],target=one(places,d=>d?.id===x.o.region);
+    if(!target?.allowed||!target.leaf||target.node!==x.where||
+       places.some(d=>d!==target&&(d.name===target.name||d.keys.some(k=>target.keys.includes(k)))))return null;
+    const map=g.mapData||g.map,seat=R.Pending?.playerSeat?.(g);
+    if(rows(map?.regions).filter(t=>target.keys.includes(t?.id))
+         .some(t=>!sourceIsUnrestricted(t,{censusPlace:true})||!R.Writes?.mapAuthority?.(t,map,seat.f)||
+           t.taxAuthorityFactionId!=null&&t.taxAuthorityFactionId!==seat.f.id&&t.taxAuthorityFactionId!==seat.f.name))return null;
+    const taxes=global.FiscalEngine?.taxPolicyCatalog?.(g),tax=one(taxes,t=>t?.id==='land_silver');
+    if(!tax||one(taxes,t=>t?.sourceTag==='tianfu')!==tax||tax.name!=='田赋折银（条编）'||tax.base!=='arableLand'||
+       tax.storeAs!=='money'||tax.annual!==true||tax.enabled===false||!sourceIsUnrestricted(tax))return null;
+    return {x,target,tax,signature:JSON.stringify([x.record,x.row,x.paper,x.ink,tax])};
+  }
+  function levyReliefDays(x,day){
+    return Math.max(0,Math.min(day+1,x.row.endDay)-Math.max(day-29,x.row.startDay));
+  }
+  function nativeLandLevyPeriod(x,day){
+    // Only the original relief's affected months and a directly adjacent
+    // restoring month when its expiry is exactly the opening of that month.
+    return Number.isSafeInteger(day)&&day>=30&&day-29<=x.row.endDay&&day>=x.row.startDay;
+  }
+  function collectNativeLandLevy(g,prior,day){
+    const TM=global.TM;
+    if(g!==global.GM||!g._clockMonthlyBusy||TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
+       global.__newui?.game?.perspective?.()?.previewing!==false||!centralMoney(g))return null;
+    const candidates=nativeCivilItems(g,'land-tax').flatMap(r=>{
+      const q=nativeLandLevySource(g,r.record?.origin?.edict);
+      return q&&nativeLandLevyPeriod(q.x,day)?[q]:[];
+    });
+    if(candidates.length!==1)return null;
+    const initial=candidates[0],{x,target}=initial;
+    if(rows(g.fiscalConfig?.taxPolicies).some(p=>p!==x.row&&p?.status!=='revoked'&&p.startDay<=day&&
+         (p.endDay==null||p.endDay>day-29)&&(p.factionId===x.o.side||p.factionName===TM.TaxPolicy.player(g).name)&&
+         rows(p.regionKeys).some(k=>target.keys.includes(k))&&
+         (rows(p.taxIds).includes(x.o.tax)||!rows(p.taxIds).length&&['land','all'].includes(p.taxKind))))return null;
+    let seen=0,values=null;
+    return {assess(div,tax,assessed,central){
+      if(div.id!==target.id)return;
+      seen++;
+      if(div===target.node&&div.name===target.name&&tax.id===x.o.tax&&tax.sourceTag==='tianfu'&&tax.storeAs==='money'&&
+         sourceIsUnrestricted(tax)&&amountOk(assessed)&&amountOk(central)&&central<=assessed)values={assessed,central};
+    },seal(month,result){
+      const next=nativeLandLevySource(g,x.edict),all=rows(g._refereeNativeLandLevyMonths);
+      const posted=book=>book?.tianfu?.[target.name]??0;
+      if(seen!==1||!values||!result?.ok||!result.totals||next?.signature!==initial.signature||
+         !sameMoney(values.central,posted(result.totals.contribByCategory))||
+         !sameMoney(values.central,posted(g.guoku?._sourceContributors))||
+         g._lastCascadeTaxTurn!==prior||!originalNativeMonth(g,{prior,day,month})||!centralMoney(g)||
+         all.some(b=>b?.day===day&&b?.edict===x.edict))return;
+      g._refereeNativeLandLevyMonths=all.slice(-11).concat(Object.freeze({schema:1,edict:x.edict,campaign:x.o.campaign,
+         originalTimeline:x.o.timeline,actor:x.o.actor,side:x.o.side,region:x.o.region,policy:x.row.id,receipt:x.record.receipt,
+         prior,day,month,reliefDays:levyReliefDays(x,day),...values}));
+    }};
+  }
+  function readNativeLandLevy(g){
+    const TM=global.TM,RV=TM.ReportedView;
+    if(g!==global.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._clockMonthlyBusy||
+       g._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       global.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||
+       !RV?.active||!RV?.revealed||RV.active(global.P)&&!RV.revealed('fiscal','history')||!centralMoney(g))return [];
+    const all=rows(g._refereeNativeLandLevyMonths);
+    return all.flatMap(b=>{
+      const q=nativeLandLevySource(g,b?.edict),x=q?.x;
+      if(!x||b.schema!==1||!sourceIsUnrestricted(b)||b.campaign!==x.o.campaign||b.originalTimeline!==x.o.timeline||
+         b.actor!==x.o.actor||b.side!==x.o.side||b.region!==x.o.region||b.policy!==x.row.id||b.receipt!==x.record.receipt||
+         !originalNativeMonth(g,b)||!nativeLandLevyPeriod(x,b.day)||b.reliefDays!==levyReliefDays(x,b.day)||
+         !amountOk(b.assessed)||!amountOk(b.central)||b.central>b.assessed||
+         all.filter(e=>e?.edict===b.edict&&(e?.day===b.day||e?.prior===b.prior)).length!==1)return [];
+      return [{day:b.day,name:q.target.name,reliefDays:b.reliefDays,assessed:b.assessed,central:b.central,unit:'两'}];
+    });
+  }
   function stripNativeAnnalProofs(g){
     let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
     if(rows(out?.letters).some(l=>obj(l)&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')))){
@@ -696,8 +773,8 @@
       // private original or permission to choose it again from the copy.
       out={...out,triggeredHistoryEvents:{...events,rh_che_jia_nanxing:{...seen,refereeCouncilMode:'configured-day-copy'}}};
     }
-    if(obj(out)&&(Object.hasOwn(out,'_refereeNativeSalaryAnnals')||Object.hasOwn(out,'_refereeNativeFiscalMonths')||Object.hasOwn(out,'_refereeNativeMintMonths'))){
-      const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,_refereeNativeMintMonths,...ordinary}=out;
+    if(obj(out)&&(Object.hasOwn(out,'_refereeNativeSalaryAnnals')||Object.hasOwn(out,'_refereeNativeFiscalMonths')||Object.hasOwn(out,'_refereeNativeMintMonths')||Object.hasOwn(out,'_refereeNativeLandLevyMonths'))){
+      const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,_refereeNativeMintMonths,_refereeNativeLandLevyMonths,...ordinary}=out;
       out=ordinary;
     }
     const localCourt=m=>obj(m)&&(Object.hasOwn(m,'_nativeOpeningCourtAdmission')||Object.hasOwn(m,'_nativeOpeningCourtSeal'));
@@ -864,6 +941,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

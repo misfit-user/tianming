@@ -633,7 +633,10 @@
         var quantity=global.TMNumberParser.extractEdictQuantity(command,{max:1000000000000});
         if(quantity&&quantity.ok&&quantity.value>0){
           if(!Array.isArray(t._reliefDeclined))t._reliefDeclined=[];
-          t._reliefDeclined.push({index:entry.index,command:command,amount:quantity.value,reason:denial});
+          var blocked=result.executionResult;
+          var route=blocked?.code==='edict-relief-money-unit'&&blocked.fromAccount&&blocked.toRegion?
+            {code:blocked.code,fromAccount:blocked.fromAccount,toRegion:blocked.toRegion}:{};
+          t._reliefDeclined.push({index:entry.index,command:command,amount:quantity.value,reason:denial,...route});
         }
       }
       if(t&&order&&order.purpose==='disaster_relief'&&G.transferOrders.indexOf(order)>=0){
@@ -724,6 +727,22 @@
     return named||explicit||'guoku.money';
   }
 
+  function reliefMoneyProof(text, dest, amount) {
+    // The true destination can contain a numeral (三河县), not another budget.
+    var name=dest.name,base=name.replace(/(?:承宣布政使司|布政使司|布政司|行中书省|行省|省|路|道|府|州|县)$/,'');
+    var stated=text.includes(name)?name:base.length>=2?base:'';
+    if(stated)text=text.split(stated).join(' ');
+    var numeral='(?:[0-9]+(?:\\.[0-9]+)?[十百千万亿萬億]?|[零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟萬億]+)';
+    var rx=new RegExp('('+numeral+')\\s*([两贯文张缗钱])','g'),unit=null,m;
+    var silver=new RegExp('[银銀]\\s*'+numeral).test(text);
+    while((m=rx.exec(text))){
+      var q=global.TMNumberParser?.parseNumber?.(m[1],{max:1000000000000});
+      if(!q?.ok||q.value!==amount||unit&&unit!==m[2])return null;
+      unit=m[2];
+    }
+    if(silver&&unit&&unit!=='两')return null;
+    return {unit:unit||(silver?'两':null)};
+  }
   function _executeCentralLocalTextPolicy(text, params) {
     var G = global.GM;
     if (!G) return false;
@@ -748,8 +767,16 @@
           if(!native.allowed(G,'treasury',factionId))return {ok:false,reason:'当前政治授权不允许调拨账款'};
           var kind=params.fromAccount==='guoku.money'?'public':'private';
           var accounts=(G.nativeWorld.accounts||[]).filter(function(a){return a.ownerFactionId===factionId&&a.kind===kind&&a.resource==='money';});
-          var unit=(text.match(/[0-9一二两三四五六七八九十百千万亿]\s*([两贯文])/)||[])[1];
-          if(accounts.length!==1||unit&&unit!==accounts[0].unit)return {ok:false,reason:'赈济账户或单位不符，尚未扣款'};
+          if(accounts.length!==1)return {ok:false,reason:'赈济账户或单位不符，尚未扣款'};
+        }
+        // Do not let an explicitly denominated grant silently debit another
+        // unit. Leave genuinely unitless originals in the verified account's
+        // own unit; do not change legacy palace instructions.
+        if(params.fromAccount==='guoku.money'||accounts){
+          var unit=params.fromAccount==='guoku.money'?global.FiscalEngine?.explicitCentralMoneyUnit?.(G):accounts[0].unit;
+          var proof=reliefMoneyProof(text,dest,params.amount);
+          if(!unit||!proof||proof.unit&&proof.unit!==unit)return {ok:false,code:'edict-relief-money-unit',
+            reason:'赈济账户或单位不符，尚未扣款',fromAccount:params.fromAccount,toRegion:dest.id};
         }
       }
       if (!params.regionId || !params.amount) return { ok: false, reason: '缺少下拨区域或金额' };

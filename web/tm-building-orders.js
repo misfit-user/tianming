@@ -268,12 +268,12 @@
   }
   function startTreasury(g){
     var t=g.guoku,m=t?.ledgers?.money;
-    return Number.isFinite(m?.stock)&&Number.isFinite(m.thisTurnOut)&&t.money===m.stock&&t.balance===m.stock?m:null;
+    return root.FiscalEngine?.explicitCentralMoneyUnit?.(g)==='两'&&Number.isFinite(m?.stock)&&Number.isFinite(m.thisTurnOut)&&t.money===m.stock&&t.balance===m.stock?m:null;
   }
   function granaryStartOrigin(g,e){
     var R=TM.Referee,seat=R?.Pending?.playerSeat?.(g),q=granaryStartTerms(g,e),o=q?.o;
     var place=o&&resolve(g,root.P,o.region),source=R?.PublicHistory?.sourceIsUnrestricted;
-    if(g!==root.GM||!o||!seat?.ruler||R.Writes?.localLedgerOwner?.()?.id!==seat.f.id||
+    if(g!==root.GM||!o||!seat?.ruler||root.FiscalEngine?.explicitCentralMoneyUnit?.(g)!=='两'||R.Writes?.localLedgerOwner?.()?.id!==seat.f.id||
        !g._campaignId||!g._timelineId||o.originTimeline!==g._timelineId||e.turn!==g.turn||
        o.status!=='draft'||o.receipt!==null||o.issue!=null||o.region?.faction!==seat.f.id||
        !place||place.id!==o.region.id||place.name!==o.regionName||place.factionId!==seat.f.id||
@@ -340,7 +340,7 @@
          landed.receipt.spent.deficit!==0||!money||money.stock!==stock-offer.cost||money.thisTurnOut!==out+offer.cost||
          JSON.stringify(x.place.buildings.filter(b=>b._buildingOrderId!==offer.order))!==offer.buildings)return {ok:false};
       var stamp={schema:1,original:JSON.stringify(x.p),edict:x.e.id,order:x.o.id,number:receipt,
-        day:win.toDay,receipt:JSON.stringify(landed.receipt)};
+        day:win.toDay,receipt:JSON.stringify(landed.receipt),unit:'两'};
       x.o._nativeGranaryStarted=stamp;
       var after=granaryStartBasis(g,offer.edict,true);
       if(!after||after.proof!==offer.proof)return {ok:false};
@@ -361,7 +361,8 @@
   // witness a native month-end completion; no route here can start work or pay.
   function completionOriginal(g,o) {
     const src=TM.Referee?.PublicHistory?.sourceIsUnrestricted,s=o?._nativeGranaryStarted;
-    if(!s||!Array.isArray(g.edicts)||!Array.isArray(g.qijuHistory))return null;
+    if(!s||root.FiscalEngine?.explicitCentralMoneyUnit?.(g)!=='两'||(Object.hasOwn(s,'unit')&&s.unit!=='两')||
+       !Array.isArray(g.edicts)||!Array.isArray(g.qijuHistory))return null;
     const es=g.edicts.filter(e=>e?.id===s.edict),e=es[0],p=e?._nativeGranaryStartOrigin;
     const terms=es.length===1&&granaryStartTerms(g,e,true);
     if(!src||!terms||terms.o!==o||!p||!retiredGranaryStartPaper(g,e)||p.region!==o.region?.id||
@@ -489,6 +490,7 @@
       return (game.edicts||[]).some(e=>e?._nativeGranaryStartOrigin?.order===key&&retiredGranaryStartPaper(game,e));
     }
     refs=refs.filter(key=>!retired(key)&&!alreadyStarted(key));
+    var fixedSilver=Object.create(null);
     (game.edicts || []).forEach(function(e) {
       if (!e || retiredOriginalPaper(game,e) || e.status !== 'promulgated' || e.turn !== game.turn || !String(edicts.decree || '').includes(e.text)) return;
       // ★ 2026-09-18·双补丁叠加（修玩家「已颁行诏书的营造绑定已变化」死档）
@@ -521,11 +523,19 @@
           e.buildingBindingText = e.text || '';
         } catch(_healE) {}
       }
+      // Preserve the exact fixed-silver authority of this submitted ordinary
+      // batch, so a change while awaiting the reply cannot turn it into an
+      // unpriced native-unit building. Do not infer it from old draft text.
+      var pin=granaryStartTerms(game,e);
+      if(pin&&_refsArr.includes(pin.o.id)){
+        var key=pin.o.id;
+        fixedSilver[key]=Object.hasOwn(fixedSilver,key)?null:Object.freeze({edict:e.id,text:e.text,cost:pin.cost,duration:pin.duration});
+      }
       refs = refs.concat(_refsArr);
     });
     refs = Array.from(new Set(refs));
     var scope = identity(game), batch = { id: id(), campaign: scope.campaign, timeline: scope.timeline, turn: game.turn || 0, loadGen: root._tmLoadGen || 0, ids: [] };
-    Object.defineProperties(batch, { gm: { value: game }, project: { value: project } });
+    Object.defineProperties(batch, { gm:{value:game},project:{value:project},fixedSilver:{value:Object.freeze(fixedSilver)} });
     refs.forEach(function(key) {
       var order = ordersById(game, key);
       if (!order || order.campaign !== scope.campaign) throw new Error('诏书所附营造案身份不符');
@@ -592,6 +602,14 @@
     if (o.status === 'recovery_required') return { ok: false, reason: '营造账务待恢复，禁止重试扣款' };
     if (decision.decision === 'reject' || decision.decision === 'defer') return record(decision.decision === 'reject' ? 'rejected' : 'deferred', decision.reason || '有司未准本回合兴工');
     if (decision.decision !== 'approve') return record('unresolved', '模型未给出有效裁定，未开工');
+    if(batch.fixedSilver&&Object.hasOwn(batch.fixedSilver,o.id)){
+      var pin=batch.fixedSilver[o.id],papers=pin&&(game.edicts||[]).filter(e=>e?.id===pin.edict&&e.turn===batch.turn);
+      var e=papers?.length===1&&papers[0],q=e&&granaryStartTerms(game,e);
+      if(!q||q.o!==o||e.text!==pin.text||q.cost!==pin.cost||q.duration!==pin.duration||
+         Number(decision.costActual)!==pin.cost||Number(decision.timeActual)!==pin.duration||
+         root.FiscalEngine?.explicitCentralMoneyUnit?.(game)!=='两')
+        return record('unresolved','未核明原旨银两、费用或工期，未开工');
+    }
     var div = resolve(game, project, o.region);
     if (!div) return record('unresolved', '原地区已变更或身份有歧义，未开工');
     if (div.buildings != null && !Array.isArray(div.buildings)) return record('unresolved', '该地建筑账格式损坏，未开工');

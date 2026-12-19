@@ -680,6 +680,29 @@
     var key = requested && requested !== 'player' ? requested : (info.factionId || info.factionName || 'player');
     return ((G && G.facs) || []).find(function(f) { return f && (f.id === key || f.name === key); }) || { id: key, name: key };
   }
+  // Explicit contract of the account that will actually be debited. A display
+  // default, a paper denomination, or a conversion inferred from a dynasty
+  // is not an account unit. This does not alter any stock or old receipt.
+  function explicitCentralMoneyUnit(G) {
+    if(!G)return null;
+    var book=G.guoku,unit=book?.unit?.money,fac=budgetFaction(G,'player');
+    if(!['两','贯','文','缗','张','钱'].includes(unit))return null;
+    var views=[book.accounting?.unit?.money,book.ledgers?.money?.unit,G.fiscalConfig?.unit?.money,G.fiscal?.unit?.money,
+      fac.fiscalConfig?.unit?.money,getFiscalConfig(G,fac.id)?.unit?.money];
+    if(G===global.GM||G._campaignId&&G._campaignId===global.GM?._campaignId&&G.sid===global.GM?.sid){
+      var sc=G.sid&&global.findScenarioById?.(G.sid);
+      if(sc?.id===G.sid)views.push(sc.fiscalConfig?.unit?.money);
+      views.push(global.P?.fiscalConfig?.unit?.money,global.scriptData?.fiscalConfig?.unit?.money);
+    }
+    var native=global.TM?.NativeWorld;
+    if(native?.enabled?.(G)){
+      var side=G.startContext?.playerFactionId,accounts=Array.isArray(G.nativeWorld?.accounts)?
+        G.nativeWorld.accounts.filter(a=>a?.ownerFactionId===side&&a.kind==='public'&&a.resource==='money'):[];
+      if(!side||side!==fac.id||accounts.length!==1)return null;
+      views.push(accounts[0].unit);
+    }
+    return views.every(v=>v==null||v===unit)?unit:null;
+  }
   function unifiedAccounting(G, faction) {
     var cfg = getFiscalConfig(G, faction);
     return !!(cfg.accounting && cfg.accounting.schema === 'tm-fiscal-ledger/2');
@@ -3093,6 +3116,7 @@
     repayLiability:function(o){return publicTreasuryCall('repayLiability',o);},
     getLiabilities:function(o){return publicTreasuryCall('getLiabilities',o);},
     officeTreasuryAssignmentChanged:function(o){return publicTreasuryCall('officeAssignmentChanged',o);},
+    explicitCentralMoneyUnit:explicitCentralMoneyUnit,
     // S1·俸禄认人单测钩子
     calcSalary: calcSalary,
     readAccountStatement:function(o){return accountStatement(o,false);},

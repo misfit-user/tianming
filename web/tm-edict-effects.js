@@ -152,7 +152,12 @@
     if((!row.operationId||row.operationId===owner.id)&&!row.orderId&&/^(guoku|neitang)\.money$/.test(path)){
       var source=String(row.reason||row.name||'').trim().replace(/[。；;！!]+$/,'');
       var denied=list(owner._reliefDeclined).find(function(r){
-        return r.amount===amount&&r.command===source&&(row.edictClauseIndex==null||Number(row.edictClauseIndex)===r.index);
+        if(r.amount!==amount||row.edictClauseIndex!=null&&Number(row.edictClauseIndex)!==r.index)return false;
+        if(r.command===source)return true;
+        if(r.code!=='edict-relief-money-unit'||r.fromAccount!==path||!target)return false;
+        if(row.edictClauseIndex==null&&String(owner.content).split(/[。；;！!\n]/)
+           .filter(s=>root.EdictParser?.reliefGrant?.(s)).length!==1)return false;
+        return target===r.toRegion||root.EdictParser?.reliefRegion?.(G,target,{})?.id===r.toRegion;
       });
       if(denied)return {blocked:true,reason:denied.reason};
     }

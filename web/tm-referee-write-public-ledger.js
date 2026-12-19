@@ -188,7 +188,7 @@
   function reliefTerms(G,e){
     var src=R.PublicHistory?.sourceIsUnrestricted,seat=R.Pending?.playerSeat?.(G),f=seat?.f,
       match=/^发太仓银([1-9][0-9]{0,8}|[一二两三四五六七八九十百千万亿零〇]+)两赈济([\p{Script=Han}]{2,18})。$/u.exec(e?.text);
-    if(!f||!seat.ruler||W.localLedgerOwner()?.id!==f.id||!match||e.status!=='promulgated'||e.source!=='polish'||
+    if(!f||!seat.ruler||W.localLedgerOwner()?.id!==f.id||!match||global.FiscalEngine?.explicitCentralMoneyUnit?.(G)!=='两'||e.status!=='promulgated'||e.source!=='polish'||
        typeof e.id!=='string'||!e.id||G.turn!==e.turn||!G._campaignId||!G._timelineId||
        !src?.(e)||!Array.isArray(e._chainEffects)||e._chainEffects.length||
        !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length||e.buildingBindingText!=='')return null;
@@ -224,7 +224,7 @@
   const reliefFrom='guoku.money',reliefPurpose='disaster_relief';
   function cashBook(G){
     var bank=G?.guoku,m=bank?.ledgers?.money;
-    return Number.isFinite(m?.stock)&&m.stock===bank.money&&m.stock===bank.balance?m:null;
+    return global.FiscalEngine?.explicitCentralMoneyUnit?.(G)==='两'&&Number.isFinite(m?.stock)&&m.stock===bank.money&&m.stock===bank.balance?m:null;
   }
   function grantOriginal(G,e) { return reliefTerms(G,e); }
   function grantSource(G,e){
@@ -276,7 +276,8 @@
   // independently closed original plus a first credit from the true month.
   function historicGrant(G,id){
     var x=grantDisclosed(G,id),visible=R.PublicHistory?.sourceIsUnrestricted;
-    if(!x||!visible||!['promulgated','draft'].includes(x.e.status)||x.e.source!=='polish'||
+    if(!x||!visible||global.FiscalEngine?.explicitCentralMoneyUnit?.(G)!=='两'||
+       (Object.hasOwn(x.m,'unit')&&x.m.unit!=='两')||!['promulgated','draft'].includes(x.e.status)||x.e.source!=='polish'||
        x.e.withdrawn||x.e._withdrawn||x.e.revoked||x.e.cancelled)return null;
     var lines=reliefRows(G.qijuHistory).filter(q=>q?._edictRef===id),n=lines[0];
     if(lines.length!==1||n.category!=='诏令'||n.turn!==x.m.turn||n.time!==x.e.time||
@@ -309,13 +310,13 @@
         if(G!==global.GM||!G._clockMonthlyBusy||G.turn!==prior+1||order?.createTurn!==prior||
            !near(ledgerDelta,order.deliveredAmount))return;
         var tracked=reliefRows(G._edictTracker).filter(t=>t?.id===order.edictId);
-        var x=tracked.length===1&&grantDisclosed(G,order.edictId);
+        var x=tracked.length===1&&historicGrant(G,order.edictId);
         if(!x)return;
         // A numeric destination written at issue can naturally reopen as an
         // object book during next month's collection. Only that existing
         // native observer is verified here; no generic scalar arrival stamp.
         var receiver=x.o.destination==='scalar'?savedGrantDestination(G,order.toRegion):null;
-        if(x.o.destination==='scalar'&&(!historicGrant(G,order.edictId)||receiver?.kind!=='object')||
+        if(x.o.destination==='scalar'&&receiver?.kind!=='object'||
            x.t._nativeDayGrantArrival||order!==exactOrder(G,{...x,id:order.edictId})||
            order.status!=='transit'||order.processedAmount<=0||order.processedAmount>=order.amount||
            order.deliveredAmount<=0||order.lostAmount<0||
@@ -328,11 +329,11 @@
         if(G!==global.GM||!G._clockMonthlyBusy||G.turn!==prior+1||G.clock?.lastMonthlyDay!==day||
            !month||TM.Clock.configuredMonthlyReceipt(G)!==month)return;
         for(const [id,credit] of observed){
-          var x=credit&&grantDisclosed(G,id),order=x&&exactOrder(G,{...x,id});
+          var x=credit&&historicGrant(G,id),order=x&&exactOrder(G,x);
           if(!order||x.t._nativeDayGrantArrival||order.id!==credit.order||
              order.processedAmount!==credit.gross||order.deliveredAmount!==credit.net||order.lostAmount!==credit.loss)continue;
           x.t._nativeDayGrantArrival=Object.freeze({schema:1,edict:id,campaign:x.m.campaign,
-            timeline:G._timelineId,day,turn:G.turn,month,...credit});
+            timeline:G._timelineId,day,turn:G.turn,month,...credit,unit:'两'});
         }
       }
     };
@@ -347,6 +348,7 @@
     var a=x?.t._nativeDayGrantArrival,o=x&&exactOrder(G,x);
     var v=R.PublicHistory.sourceIsUnrestricted;
     if(!a||a.schema!==1||!v(a)||a.edict!==x.id||a.campaign!==x.m.campaign||
+       (Object.hasOwn(a,'unit')&&a.unit!=='两')||(x.m.unit==='两'&&a.unit!=='两')||
        a.turn!==x.m.turn+1||a.day<=x.m.day||!a.timeline||a.order!==x.m.order||!originalMonth(G,a)||
        !Number.isFinite(a.net)||a.net<=0||!Number.isFinite(a.gross)||a.gross>=x.m.amount||
        !Number.isFinite(a.loss)||a.loss<0||Math.abs(a.gross-a.net-a.loss)>1e-7||
@@ -460,7 +462,7 @@
            !Array.isArray(paid)||paid.length!==1||paid[0].orderId!==order.id||
            json(reliefRows(G.transferOrders).filter(z=>z!==order))!==json(old)||unchanged!==leave())return {ok:false};
         var stamp={schema:1,edict:offer.edict,order:order.id,actor:ref.actor,side:ref.faction,region:o.region,amount:o.amount,
-          turn:ref.turn,day:clock.toDay,campaign:ref.campaign,timeline:ref.timeline,receipt};
+          turn:ref.turn,day:clock.toDay,campaign:ref.campaign,timeline:ref.timeline,receipt,unit:'两'};
         var value=grantSnapshot(G,stamp,o);
         if(!value)return {ok:false};
         // The command was to send silver. Its delivery is still pending in
@@ -473,7 +475,7 @@
       if(!out?.ok||!out.stamp||grantSource(G,reliefRows(G.edicts).find(e=>e?.id===out.stamp.edict))?.proof!==out.source)return false;
       function same(world){
         var exact=grantDisclosed(world,out.stamp.edict),ink=reliefRows(world.qijuHistory).filter(q=>q?._edictRef===out.stamp.edict);
-        return exact&&ink.length===1&&json([exact.o,exact.e,ink[0]])===out.source&&world._timelineId===out.stamp.timeline&&world.playerCharacterId===out.stamp.actor&&
+        return exact&&cashBook(world)&&ink.length===1&&json([exact.o,exact.e,ink[0]])===out.source&&world._timelineId===out.stamp.timeline&&world.playerCharacterId===out.stamp.actor&&
           world.turn===out.stamp.turn&&json(exact.m)===json(out.stamp)&&grantSnapshot(world,out.stamp,exact.o)===out.proof&&
           exact.t.feedback===out.fact;
       }

@@ -974,12 +974,19 @@ function seedDayRelief(c,countyBooks=false){
 function publishDayRelief(c,mode,seed=true){
  if(seed)seedDayRelief(c);
  const g=c.GM;
- const original=mode==='grant-day-negated'?'不得发太仓银60两赈济甲州。':'发太仓银60两赈济甲州。';
+ const named=mode.endsWith('-geography')?'三河县':'甲州';
+ if(named!=='甲州')g.adminHierarchy.player.divisions[0].name=named;
+ const original=mode==='grant-day-negated'?'不得发太仓银60两赈济甲州。':
+   mode.endsWith('-unitless')?'从太仓下拨钱款60赈济甲州。':
+   mode.endsWith('-alternate')?'发太仓钱60贯或60文赈济甲州。':
+   mode.endsWith('-silver-omitted')?'发太仓银60赈济甲州。':
+   mode.endsWith('-copper-valid')||mode.endsWith('-geography')?'发太仓钱60贯赈济'+named+'。':
+   '发太仓银60两赈济甲州。';
  const saved=c.document.getElementById.bind(c.document),form={value:original};
  c.document.getElementById=k=>k==='edict-polished-text'?form:saved(k);
  c._edictEl=k=>c.document.getElementById(k);
  const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
- assert.deepEqual(JSON.parse(JSON.stringify(c.EdictParser.reliefRegion(g,original,{}))),{id:'grant-a',name:'甲州'});
+ assert.deepEqual(JSON.parse(JSON.stringify(c.EdictParser.reliefRegion(g,original,{}))),{id:'grant-a',name:named});
  E.applyPolished(original,'replace');E.clearDraft();
  const e=g.edicts.at(-1),ink=g.qijuHistory.find(x=>x._edictRef===e.id);
  assert.equal(e.status,'promulgated');assert.equal(e.text,original);assert(ink.content.endsWith('\n'+original));
@@ -1246,7 +1253,7 @@ function publishNativeGranaryStart(c,mode){
  assert(key&&order(g).appraisal===null&&order(g).status==='draft'&&place(g).buildings.length===0);
  const months=mode.endsWith('one-month')?1:2;
  const body=order(g).content+'\n'+(mode.endsWith('conditional')?'拟议兴工，国库实拨银25两，工期2回合。':
-   '准本案立项兴工，国库实拨银25两，工期'+months+'回合。');
+   mode.endsWith('-native-cost')?'准本案立项兴工，工期2回合。':'准本案立项兴工，国库实拨银25两，工期'+months+'回合。');
  if(mode.endsWith('appraisal'))order(g).appraisal={costActual:25,timeActual:2,globalRule:{tendencies:{pol:1}}};
  c._edictEl=k=>c.document.getElementById(k);
  const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,setDraft,clearDraft};})()',c);
@@ -1394,10 +1401,14 @@ async function run(mode){
  };
  const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode.startsWith('grant-next-month-legacy-');
  const salary=mode.startsWith('salary-native-')?authoredCivilSalary():null;
+ const denomination=/^(grant-day-|grant-next-month-|granary-start-|granary-finish-)/.test(mode)?{
+   money:/copper|geography|unitless|alternate|silver-omitted|native-cost/.test(mode)&&!mode.includes('late-copper')?'贯':'两',
+   grain:'石',cloth:'匹'
+ }:null;
  if(monthGrant||salary)vm.runInContext('Math.random=()=>0.92',c);
  c.P.scenarios.push({id:sid,name:title,
    ...(monthGrant&&!legacyRegion?{fiscalConfig:{accounting:{schema:'tm-fiscal-ledger/2',daysPerMonth:30,daysPerYear:360},
-     fixedExpense:{includeNamedOfficeSalaries:false}}}:{}),
+     unit:denomination,fixedExpense:{includeNamedOfficeSalaries:false}}}:denomination?{fiscalConfig:{unit:denomination}}:{}),
    opening:'原卷只给一名本位和一方小国，这一段纯为本地原入口夹具，不含真实玩家材料。',
    time:{year:1000,startMonth:1,startDay:1,daysPerTurn:30},isFullyDetailed:true,aiAutoEnrich:false,keju:{tiers:[]},
    playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa'},
@@ -1407,6 +1418,7 @@ async function run(mode){
    factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
+ if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
  assert.equal(g.sid,sid);assert.equal(g._tmTurnTiming,undefined);
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
@@ -1818,12 +1830,63 @@ async function run(mode){
    }
  }
  let page=open();
+ if((grant||newGranary)&&mode.includes('-ordinary-')){
+   const originalBefore=await read(),stock=g.guoku.ledgers.money.stock;
+   const unit=g.guoku.unit.money,selected=g.edicts.at(-1);
+   let ran=false;
+   c._endTurn_aiInfer=async (edicts,xinglu,memRes,oldVars,ctx)=>{
+     if(grant){
+       const tracker=g._edictTracker.find(t=>t.id===selected.id);
+       const correct=mode.endsWith('-copper-valid')||mode.endsWith('-geography')||mode.endsWith('-unitless')||mode.endsWith('-silver-valid');
+       assert.equal(g.guoku.ledgers.money.stock,stock-(correct?60:0));
+       assert.equal((g.transferOrders||[]).filter(x=>x.edictId===selected.id).length,correct?1:0);
+       assert.equal(tracker._reliefReceipts?.length||0,correct?1:0);
+       if(!correct){
+         assert.match(tracker._reliefDeclined.at(-1).reason,/单位/);
+         const effect={action:'transfer_to_region',purpose:'disaster_relief',fromAccount:'guoku.money',regionId:'grant-a',
+           amount:60,edictClauseIndex:0,edictId:selected.id,operationId:selected.id,reason:'照本原旨给甲州拨赈'};
+         const p1={central_local_actions:[effect]};
+         c.TM.EdictEffects.begin(g,c.P,ctx,p1);
+         assert(c.applyAITurnChanges(p1).ok);c.TM.EdictEffects.finish(g,ctx,p1);
+         assert.equal(g.guoku.ledgers.money.stock,stock,'a fixed local reply cannot repeat the refused original allocation');
+         assert.equal((g.transferOrders||[]).length,0);
+         if(mode.endsWith('-copper-denied')){
+           const independent={central_local_actions:[{...effect,operationId:'separate-local-distribution',edictId:undefined,amount:17,regionId:'grant-b'}]};
+           c.TM.EdictEffects.begin(g,c.P,ctx,independent);
+           assert(c.applyAITurnChanges(independent).ok);c.TM.EdictEffects.finish(g,ctx,independent);
+           assert.equal(g.guoku.ledgers.money.stock,stock-17,'independent normal cash motion is not refused');
+         }
+       }
+     }else{
+       const {order,place,key}=newGranary,B=c.TM.BuildingOrders;
+       const batch=ctx.input.buildingOrders;
+       assert.deepEqual(Array.from(batch.ids),[key]);
+       if(mode.endsWith('-late-copper'))g.guoku.unit.money='贯';
+       if(mode.endsWith('-changed-paper'))selected.text=selected.text.replace('25两','24两');
+       const [done]=B.apply(g,c.P,batch,{building_decisions:[{requestId:key,decision:'approve',costActual:25,timeActual:2}]});
+       const correct=mode.endsWith('-silver-valid')||mode.endsWith('-native-cost');
+       assert.equal(g.guoku.ledgers.money.stock,stock-(correct?25:0));
+       assert.equal(order(g).receipt?.committed,correct);
+       assert.equal(place(g).buildings.filter(b=>b._buildingOrderId===key).length,correct?1:0);
+     }
+     ran=true;
+     throw Object.assign(Error('fixture stop after actual ordinary preparation and normal writers'),{name:'AbortError',code:'AI_ABORTED'});
+   };
+   await openNormalDesk(c).normalAdvance({court:false});
+   assert(ran,'ordinary NewUI must reach its true write path');
+   assert.equal(unexpected,0);assert.equal(wires,0);
+   const fresh=await read();
+   assert.deepEqual(fresh.slice(0,2),originalBefore.slice(0,2));
+   assert.equal(fresh[2].gameState.GM.guoku.ledgers.money.stock,stock,'ordinary checkpoint predates debit');
+   assert.equal(c.GM.guoku.unit.money,unit);
+   return console.log('PASS original ordinary fiscal source and denomination without any model call',mode);
+ }
  if(newGranary){
    const contents=text(page.opts.content),allowed=desk.select(page,label),initial=await read(),
      {place,order,e,body,key,months}=newGranary;
    const cash=G=>G.guoku.ledgers.money.stock,before=cash(g),oldRegional=JSON.stringify(g.adminHierarchy.fa.divisions[1]);
    const rows=G=>place(G).buildings.filter(b=>b._buildingOrderId===key);
-   if(['granary-start-short','granary-start-private','granary-start-conditional','granary-start-appraisal'].includes(mode)){
+   if(['granary-start-short','granary-start-private','granary-start-conditional','granary-start-appraisal','granary-start-copper'].includes(mode)){
      assert(!allowed);assert.equal(wires,0);assert.deepEqual(await read(),initial);
      assert.equal(cash(g),before);assert.equal(rows(g).length,0);assert.equal(order(g).status,'draft');
      return console.log('PASS insufficient, restricted, conditional or extra-designed granary is not offered on this narrow route',mode);
@@ -1843,6 +1906,7 @@ async function run(mode){
        assert.deepEqual(audit,{receipt,claim:fact,ledger:{field:'原旨义仓开工',paid:25,duration:months,completed:false}});
        assert.equal(cash(c.GM),before-25);assert.equal(rows(c.GM).length,1);assert.equal(rows(c.GM)[0].remainingTurns,months);
        if(!finishing&&mode.endsWith('late'))c.GM.qijuHistory.find(r=>r._edictRef===e.id).accessPolicy='ruler';
+       if(mode.endsWith('late-copper'))c.GM.guoku.unit.money='贯';
        return answer(JSON.stringify({accept:finishing||!mode.endsWith('denied'),receipt}));
      }
      if(opts.id==='referee-chronicle'){
@@ -1853,10 +1917,13 @@ async function run(mode){
      const next=agenda.shift();
      return next?{...answer(''),assistant:{role:'assistant',toolCalls:[{id:'native-construction-'+(++serial),name:next[0],input:next[1]}]}}:answer('只核已证实开工。');
    };
-   if(!finishing&&mode.endsWith('canonical')){
+   if(!finishing&&(mode.endsWith('canonical')||mode.endsWith('canonical-unit'))){
      const write=db.saveManyAtomic;
      db.saveManyAtomic=function(...a){
-       for(const x of a[0])rows(x.gameState.GM)[0].remainingTurns++;
+       for(const x of a[0]){
+         if(mode.endsWith('canonical-unit'))x.gameState.GM.guoku.unit.money='贯';
+         else rows(x.gameState.GM)[0].remainingTurns++;
+       }
        return write.apply(this,a);
      };
    }
@@ -1865,7 +1932,7 @@ async function run(mode){
    assert.equal(unexpected,0);assert.equal(audits,1);
    assert.equal(JSON.stringify(c.GM.adminHierarchy.fa.divisions[1]),oldRegional);
    if(!finishing&&!mode.endsWith('positive')){
-     assert.equal(cash(c.GM),before);assert.equal(rows(c.GM).length,0);assert.equal(order(c.GM).status,'draft');
+     assert.equal(cash(c.GM),before);assert.equal(c.GM.guoku.unit.money,'两');assert.equal(rows(c.GM).length,0);assert.equal(order(c.GM).status,'draft');
      assert.deepEqual(pair.slice(0,2),initial.slice(0,2));
      return console.log('PASS lost or declined construction proof restores stock, building, original case and both slots',mode);
    }
@@ -2223,7 +2290,7 @@ async function run(mode){
  }
  if(grant){
    const allowed=desk.select(page,label),initial=await read();
-   if(['grant-day-private','grant-day-foreign','grant-day-negated','grant-day-standing','grant-day-short'].includes(mode)){
+   if(['grant-day-private','grant-day-foreign','grant-day-negated','grant-day-standing','grant-day-short','grant-day-copper'].includes(mode)){
      assert(!allowed,text(page.opts.content));assert.equal(wires,0);assert.deepEqual(await read(),initial);
      return console.log('PASS invalid original grant is not offered',mode);
    }
@@ -2245,6 +2312,7 @@ async function run(mode){
        assert.deepEqual(sent,{receipt,claim:fact,ledger:{field:'原旨实拨赈银',amount:60,disbursed:true,received:false}});
        assert.equal(acct(g),before-60);assert.equal(order(g).amount,60);assert.equal(order(g).deliveredAmount,0);
        if(mode==='grant-day-late-private')grant.ink._private=true;
+       if(mode.endsWith('late-copper'))c.GM.guoku.unit.money='贯';
        return verdict(JSON.stringify({accept:mode!=='grant-day-denied',receipt}));
      }
      if(opts.id==='referee-chronicle'){
@@ -2255,10 +2323,11 @@ async function run(mode){
      const next=acts.shift();
      return next?{...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'day-grant-'+(++step),name:next[0],input:next[1]}]}}:verdict('只核实拨、未到账。');
    };
-   if(mode==='grant-day-canonical'){
+   if(mode==='grant-day-canonical'||mode==='grant-day-canonical-unit'){
      const write=db.saveManyAtomic;
      db.saveManyAtomic=function(...args){
-       order(args[0][0].gameState.GM).deliveredAmount=1;
+       if(mode.endsWith('canonical-unit'))args[0][0].gameState.GM.guoku.unit.money='贯';
+       else order(args[0][0].gameState.GM).deliveredAmount=1;
        return write.apply(this,args);
      };
    }

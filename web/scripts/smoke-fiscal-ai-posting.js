@@ -9,10 +9,10 @@ let checks=0,cases=0;
 function ok(v,m){if(!v)throw Error(m);checks++;}
 function eq(a,b,m){ok(JSON.stringify(a)===JSON.stringify(b),m+' got '+JSON.stringify(a)+' expected '+JSON.stringify(b));}
 function sum(rows){return Object.values(rows||{}).flat().reduce((n,r)=>n+r.amount,0);}
-function fixture(legacy=false){
- const c=helpers.makeContext(),cfg={accounting:{schema:'tm-fiscal-ledger/2'},daysPerTurn:10,unit:{money:'贯',grain:'石',cloth:'匹'},logisticsLoss:0,taxList:[],centralLocalRules:{defaultPerTax:{qiyun:1,cunliu:0}},fixedExpense:{includeNamedOfficeSalaries:false,administrativeStaff:[],recurringExpenses:[]}};
+function fixture(legacy=false,money='贯'){
+ const c=helpers.makeContext(),cfg={accounting:{schema:'tm-fiscal-ledger/2'},daysPerTurn:10,unit:{money,grain:'石',cloth:'匹'},logisticsLoss:0,taxList:[],centralLocalRules:{defaultPerTax:{qiyun:1,cunliu:0}},fixedExpense:{includeNamedOfficeSalaries:false,administrativeStaff:[],recurringExpenses:[]}};
  const publicCfg={schema:'tm-public-treasury/2',accounts:[{id:'guoku',name:'公库',kind:'physical',scope:'central',factionId:'A',source:{kind:'guoku'}},{id:'neitang',name:'内府',kind:'physical',scope:'palace',factionId:'A',source:{kind:'neitang'}},{id:'region:r',name:'州库',kind:'physical',scope:'regional',factionId:'A',source:{kind:'region',id:'r'}}]};
- c.GM=helpers.baseGM({sid:'posting',turn:2,turnDays:10,playerInfo:{factionId:'A'},facs:[{id:'A',name:'甲',officeTree:[],...(legacy?{}:{fiscalConfig:copy(cfg)})}],guoku:{money:1000,grain:500,cloth:200},neitang:{money:100,grain:50,cloth:20},adminHierarchy:{player:{factionId:'A',divisions:[{id:'r',name:'本州',publicTreasuryInit:{money:100,grain:50,cloth:20},populationDetail:{mouths:500,taxableHouseholds:100},fiscalDetail:{compliance:1},economyBase:{farmland:1000}}]}},...(legacy?{}:{fiscalConfig:copy(cfg),publicTreasuryConfig:publicCfg})});
+ c.GM=helpers.baseGM({sid:'posting',turn:2,turnDays:10,playerInfo:{factionId:'A'},facs:[{id:'A',name:'甲',officeTree:[],...(legacy?{}:{fiscalConfig:copy(cfg)})}],guoku:{money:1000,grain:500,cloth:200,unit:copy(cfg.unit)},neitang:{money:100,grain:50,cloth:20},adminHierarchy:{player:{factionId:'A',divisions:[{id:'r',name:'本州',publicTreasuryInit:{money:100,grain:50,cloth:20},populationDetail:{mouths:500,taxableHouseholds:100},fiscalDetail:{compliance:1},economyBase:{farmland:1000}}]}},...(legacy?{}:{fiscalConfig:copy(cfg),publicTreasuryConfig:publicCfg})});
  c.P={playerInfo:c.GM.playerInfo,time:{daysPerTurn:10},...(legacy?{}:{fiscalConfig:cfg})};
  c._getDaysPerTurn=()=>c.GM.turnDays;c._dbg=()=>{};c.fetch=()=>{throw Error('network forbidden');};
  for(const file of ['tm-field-pipelines.js','tm-public-treasury.js','tm-fiscal-statements.js','tm-fiscal-engine.js'])vm.runInContext(fs.readFileSync(path.join(web,file),'utf8'),c,{filename:file});
@@ -124,7 +124,7 @@ run('plain edicts debit their explicitly named palace or central source and surv
  const c=fixture();for(const f of ['tm-number-parser.js','tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,f),'utf8'),c,{filename:f});c.FiscalEngine.addToNeitang({money:1000},'fixture');
  c.GM.fiscal={regions:{r:{name:'本州',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=c.GM.fiscal.regions.r;
  const before=c.GM[account].money,untouched=c.GM[other].money;
- const r=c.EdictParser.tryExecute('诏令：从'+label+'拨银200两，赈济本州。',{},{});ok(r.ok,JSON.stringify(r));eq(c.GM[account].money,before-200,label+' pays its own funds');eq(c.GM[other].money,untouched,'other account unchanged');
+ const r=c.EdictParser.tryExecute('诏令：从'+label+(account==='guoku'?'拨钱200贯':'拨银200两')+'，赈济本州。',{},{});ok(r.ok,JSON.stringify(r));eq(c.GM[account].money,before-200,label+' pays its own funds');eq(c.GM[other].money,untouched,'other account unchanged');
  ok(apply(c,[]).ok,'later normal AI writeback');eq(c.GM[account].money,before-200,'posted debit survives scalar-ledger reconciliation');eq(c.GM[account].balance,before-200,'balance mirror');eq(c.GM[account].ledgers.money.stock,before-200,'ledger mirror');
  }
 });

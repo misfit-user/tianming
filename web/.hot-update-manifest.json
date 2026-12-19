@@ -4026,8 +4026,8 @@
     },
     {
       "path": "tm-ai-infra-conversation.js",
-      "sha256": "310fae1aa8e5a36a146409797650c9dd94ced6649173a60ed036d685366417a8",
-      "size": 45148
+      "sha256": "d3703739686b499c7191e64a278681b6708d6c75e9b741788b0a21e3074ae084",
+      "size": 46152
     },
     {
       "path": "tm-ai-infra-json.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "e3f999c6ddb07d457323c9eb5ac0bbd145313dcaadfcbef52c930fc737899c58",
-      "size": 52513
+      "sha256": "2f52a1050592b0c5abfaa3432b5d228ca8524b5a38e612ae38c462c5564fc9e6",
+      "size": 54793
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1db216ff99345e74c65d696f4e8b059c31a2fcebe64971b9665930fd2d5dfa47",
+      "sha256": "647ae51fc29485b2b956c4bc77e01b383f7d1625545f5538c6ab06af7cdeae77",
       "size": 180104
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "8959ce1775c33203d4a0be33147c596c5b18e74eda8bfb4b330ed252865bc979",
-      "size": 41107
+      "sha256": "9d9af56a7b43ba62a22f99bf5c39e7f7841e5ff2a164d2043b3831751979fbcc",
+      "size": 42233
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "e875cba2268790dae76743d74b5b4e2ef130bfdfdffcbd4fd4f1573ac7717482",
-      "size": 130067
+      "sha256": "e1039671ca98c1c18b5bb00832d2d1151fd2fe80782d37934477522515819fc4",
+      "size": 130425
     },
     {
       "path": "ui/screens/docket.css",
@@ -7468,6 +7468,11 @@
       "path": "ui/screens/realm.js",
       "sha256": "e0af4e080e2c3e89715e66eaa64b5e1478bb2096fccf3fa07a7259c7a965f441",
       "size": 41681
+    },
+    {
+      "path": "ui/screens/referee-configured.js",
+      "sha256": "a76d2d3574b6c30924a68a755b9517f777b8af58d2069b54b43393323d40b17c",
+      "size": 2546
     },
     {
       "path": "ui/screens/referee-rehearsal.js",

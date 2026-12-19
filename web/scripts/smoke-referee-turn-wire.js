@@ -1,9 +1,13 @@
 'use strict';
 // Original transaction, double-slot store and conversation transport; responses are only local fixtures.
-const assert = require('node:assert/strict');
+const assert = require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {setup,cash,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
 const {fixture}=require('./lib-storage-read-deadlines');
+const {h,text}=require('./smoke-referee-native-edict-archive');
+const {restoreFixture}=require('./smoke-referee-portable-memos');
+const {uiLoader}=require('./smoke-referee-fresh-archive');
+const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
 async function trial(c,act,source){
  c.callAI=async()=>JSON.stringify({actions:[act],rationale:'测试来案'});
  const opts={actorId:act.type==='office_change'?'b':'a',actingPositionId:act.actingPositionId,sourceId:source,maxAttempts:1};
@@ -55,22 +59,140 @@ async function world(opts={}){
   model();
   return {c,g,db,R,p,events,errors,source,slots,previous,saved,pending,model,view:(id,king=true)=>{sid=id;ruler=king;},current:()=>m,initial};
 }
-async function replay(test){
+function openNormalDesk(c){
+ const src=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+ const shelves=[],listeners=new Map(),notices=[],ordinary=[],noop=()=>{};
+ const on=(k,fn)=>{const list=listeners.get(k)||new Set();list.add(fn);listeners.set(k,list);return ()=>list.delete(fn);};
+ const fire=(k,x)=>{for(const fn of [...(listeners.get(k)||[])])fn(x);};
+ const bus={on,emit:(k,x)=>{notices.push([k,x]);fire(k,x);}};
+ const juan=opts=>{const s={opts,why:null,get closing(){return !!s.why;},close(why){if(s.why)return;s.why=why;opts.onClosing?.(why);}};
+   shelves.push(s);return s;};
+ let borrowed=false;
+ const make=(code,args)=>vm.runInContext('(function('+Object.keys(args).join(',')+'){'+code+'})',c)(...Object.values(args));
+ const adapter=src('ui/adapter/game.js'),bridge=make(adapter.slice(adapter.indexOf('let configuredViewEpoch=0;'),adapter.indexOf('const refereeTrial = {'))+
+   ';return refereeConfigured;',{bus,w:c,perspective:()=>({previewing:borrowed}),rehearse:()=>c.TM.Referee.Rehearsal});
+ const ui=make(src('ui/screens/referee-configured.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')+';return openConfiguredTurn;',
+   {h,juan,bus,AbortController});
+ const desk=src('ui/screens/desk.js');
+ const game={
+   select:{date:()=>({text:'本月',turn:c.GM.turn,daysPerTurn:30}),memorials:()=>[]},
+   clock:{state:()=>({enabled:c.GM.clock?.enabled,traditional:c.GM._tmTurnTiming==='traditional'})},
+   config:{aiConfig:()=>({configured:!!c.P.ai.key})},on,refereeConfigured:bridge,
+   edict:{draft:()=>({}),CATS:[],privateActs:()=>[],promulgated:()=>[]}
+ };
+ const show=make(desk.slice(desk.indexOf('  function confirmAdvance()'),desk.indexOf('  async function runAdvance('))+
+   ';return confirmAdvance;',{
+     game,h,juan,openConfiguredTurn:ui,openRehearsalTurn:()=>false,openSettings:noop,readOnly:()=>borrowed,refresh:noop,
+     issues:{},annals:noop,num:String,kaiguan:noop,per:{tier:'sovereign'},prof:{ling:{promulgate:'普通推演',empty:'本月',done:'已拟'}},
+     runAdvance:court=>ordinary.push(court)
+   });
+ const select=(sheet,label)=>sheet.opts.actions.find(a=>a.label===label);
+ const click=(sheet,label)=>select(sheet,label)?.onclick({close:why=>sheet.close(why)});
+ return {show,select,click,notices,ordinary,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
+}
+async function tryConfigured(x,pendingCalls,scenario){
+ const {c,g,R}=x,desk=openNormalDesk(c);
+ c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai)); // fixture-only machine configuration, not saved with the world
+ const ordinary=()=>{desk.show();return desk.last();};
+ const opened=()=>{
+   const a=ordinary();assert(desk.select(a,'普通推演'));assert(desk.select(a,'联网裁判试办'));
+   desk.click(a,'联网裁判试办');assert.equal(desk.last().opts.title,'联网裁判试办');return desk.last();
+ };
+ assert(!desk.select(ordinary(),'联网裁判试办'),'a normal daily default does not see a referee option');
+ g._tmTurnTiming='traditional';g.clock={enabled:true};
+ assert.match(text(opened().opts.content),/不会替你关日钟/);
+ assert(!desk.select(desk.last(),'确认联网试办本回合'));
+ g.clock.enabled=false;
+ const key=c.P.ai.key;c.P.ai.key='';
+ const noKey=ordinary();desk.click(noKey,'联网裁判试办');
+ assert.match(text(desk.last().opts.content),/主模型地址、密钥和模型名/);assert(!desk.select(desk.last(),'确认联网试办本回合'));
+ c.P.ai.key=key;
+ c.P.ai.agentModeEnabled=true;
+ assert(!desk.select(opened(),'确认联网试办本回合'));c.P.ai.agentModeEnabled=false;
+ const disabled=c.P.ai.url;c.P.ai.url='file:///not-a-provider';
+ assert(!desk.select(opened(),'确认联网试办本回合'));c.P.ai.url=disabled;
+ const model=c.P.ai.model;c.P.ai.model='';assert(!desk.select(opened(),'确认联网试办本回合'));c.P.ai.model=model;
+ const ignored=opened();ignored.close('dismiss');await desk.click(ignored,'确认联网试办本回合');
+ let stale=opened();
+ desk.borrow(true);desk.borrow(false);await desk.click(stale,'确认联网试办本回合');
+ assert.equal(c.GM.turn,x.initial);assert.equal(pendingCalls.length,0);
+ stale=opened();c.P.ai.model='different-configured-model';
+ await desk.click(stale,'确认联网试办本回合');c.P.ai.model='fixture';
+ stale=opened();const proxy=c._tmGetWebCorsProxyUrl;
+ c._tmGetWebCorsProxyUrl=()=> 'https://another-proxy.invalid/';
+ await desk.click(stale,'确认联网试办本回合');c._tmGetWebCorsProxyUrl=proxy;
+ assert.equal(c.GM.turn,x.initial);assert.equal(pendingCalls.length,0);
+ assert(desk.notices.some(([event,notice])=>event==='kernel:toast'&&notice.text.includes('没有开始')));
+ const from=opened();assert.match(text(from.opts.content),/确认后.*主模型.*计费/);
+ const confirm=desk.click(from,'确认联网试办本回合');
+ await desk.click(from,'确认联网试办本回合');
+ await confirm;
+ assert.equal(R.Turn.configuredStart({}).state,'blocked');
+ assert.equal(desk.ordinary.length,0,'no silent fallback or ordinary click');
+ assert.equal(g.clock.enabled,false);
+ assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,scenario?0:1);
+ const saved=await x.saved();
+ assert.deepEqual(saved.map(row=>row.GM.turn),scenario?[x.initial,x.initial]:[x.initial+1,x.initial+1]);
+ if(!scenario){
+   assert(saved.every(row=>row.GM._tmTurnTiming==='traditional'));
+   const seen=pendingCalls.length,named=c.GM.playerCharacterId,branch=c.GM._timelineId,oldG=c.GM;
+   const keyBefore=c.P.ai.key,firstDay=c.TM.SimTime.now(c.GM),campaign=c.GM._campaignId;
+   restoreFixture(c);c.renderGameState=()=>{};const el=c._$;c._$=id=>({...el(id),value:''});
+   assert.equal(await uiLoader(c).load('slot:0'),true);
+   const continued=c.GM._timelineId;
+   assert.notEqual(c.GM,oldG);assert.notEqual(continued,branch);assert.equal(c.GM._parentTimelineId,branch);
+   assert.equal(c.GM._campaignId,campaign);assert.equal(c.GM.playerCharacterId,named);
+   assert.equal(c.GM.turn,x.initial+1);assert.equal(c.P.ai.key,keyBefore);assert.equal(pendingCalls.length,seen);
+   assert.equal(c.TM.SimTime.now(c.GM),firstDay);
+   x.useFixedJudge();
+   const reloaded=openNormalDesk(c);reloaded.show();reloaded.click(reloaded.last(),'联网裁判试办');
+   assert(reloaded.select(reloaded.last(),'确认联网试办本回合'));
+   assert.equal(pendingCalls.length,seen);
+   await reloaded.click(reloaded.last(),'确认联网试办本回合');
+   assert(pendingCalls.length>seen);
+   const pair=await x.saved();
+   assert.deepEqual(pair.map(row=>row.GM.turn),[x.initial+2,x.initial+2]);
+   assert.equal(reloaded.notices.filter(([k])=>k==='game:advanced').length,1);
+   assert(pair.every(row=>row.GM._timelineId===continued&&row.GM._campaignId===campaign&&row.GM._tmTurnTiming==='traditional'&&c.TM.SimTime.now(row.GM)===firstDay+30));
+ }
+ console.log('PASS real NewUI turn menu, explicit configured request and fixed native wire',scenario?'provider changed after actual queue':'committed');
+}
+async function replay(test,viaDesk=false){
 const x=await world(),{c,g,R,source}=x;
-const calls=[];
+if(viaDesk){
+  g.culturalWorks=[];
+  c.load('tm-sim-time.js');
+  const update=c._endTurn_updateSystems;
+  c._endTurn_updateSystems=async(...args)=>{
+    const time=c.TM.SimTime,interval=time.prepare(c.GM);
+    await update(...args);assert(time.commit(c.GM,interval).ok);
+  };
+}
+const calls=[];let nextJudge;
+x.useFixedJudge=()=>{nextJudge=fixedAnswer({});};
 const mockFetch=async(url,args)=>{
  const body=JSON.parse(args.body),ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:false}]}:{role:'user',text:m.content};
+ assert.equal(url,'https://offline.invalid/v1/chat/completions');
  const confidential=!!g.adminHierarchy.fa.divisions[0].private;
  calls.push(confidential);
  if(confidential)throw Error('a transport attempt saw an invalid visibility lease');
  const kind=body.tools?.length?'referee-turn':'referee-chronicle';
  const messages=[{role:'user',text:ms[0].content}]; if(ms.length!==1)messages.push(last);
- const r=await x.current().judge({messages,tools:body.tools||[],system:body.messages[0]?.content},{id:kind}), tools=r.assistant.toolCalls.map(call=>({id:call.id,type:'function',function:{name:call.name,arguments:JSON.stringify(call.input)}}));
+ const r=await (nextJudge||x.current().judge)({messages,tools:body.tools||[],system:body.messages[0]?.content},{id:kind}), tools=(r.assistant.toolCalls||[]).map(call=>({id:call.id,type:'function',function:{name:call.name,arguments:JSON.stringify(call.input)}}));
  return new Response(JSON.stringify({choices:[{finish_reason:tools.length?'tool_calls':'stop',message:{role:'assistant',content:r.text,tool_calls:tools}}]}),{status:200,headers:{'content-type':'application/json'}});
 };
 Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:mockFetch,_tmAIFetch:mockFetch});Object.assign(c.P.ai,{url:'https://offline.invalid/v1',model:'fixture'});
 for(const f of ['tm-ai-request-options','tm-ai-infra-json','tm-ai-infra-retry','tm-ai-infra','tm-ai-infra-conversation','tm-endturn-reliability']) c.load(f+'.js');
-c.calcDateFromTurn=()=>({year:10,month:1,day:1});c.getTSText=()=>"T3"; const orig=c._aiQueue.enqueue.bind(c._aiQueue);let q=0;c._aiQueue.enqueue=(fn,...args)=>orig(async()=>{if(++q===test)g.adminHierarchy.fa.divisions[0].private=true;return fn()},...args);
+c.calcDateFromTurn=()=>({year:10,month:1,day:1});c.getTSText=()=>"T3"; const orig=c._aiQueue.enqueue.bind(c._aiQueue);let q=0;c._aiQueue.enqueue=(fn,...args)=>orig(async()=>{
+  if(++q===test){if(viaDesk)c.P.ai.model='different-while-queued';else g.adminHierarchy.fa.divisions[0].private=true;}
+  return fn()
+},...args);
+if(viaDesk){
+ await tryConfigured(x,calls,test);
+ assert.equal(calls.length,test?q-1:q);
+ assert.deepEqual(balances(c),test?[100,70,80]:[40,130,80]);
+ return;
+}
 const verdict=await R.Turn.start();
  assert.equal(calls.some(Boolean),false);
  assert.equal(q,10===test||!test?10:2);
@@ -154,4 +276,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-only')){for(const t of [1,0])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

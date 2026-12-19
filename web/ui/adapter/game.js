@@ -716,6 +716,30 @@ const custody = {
 for(const event of ['view:changed','game:entered','game:left'])
   bus.on(event,()=>rehearse()?.invalidateCarryView?.());
 
+let configuredViewEpoch=0;
+for(const event of ['view:changed','game:entered','game:left'])
+  bus.on(event,()=>{configuredViewEpoch++;});
+const refereeConfigured = {
+  offer() {
+    const g=w.GM,actor=g?.playerCharacterId,gen=w._tmLoadGen||0,epoch=configuredViewEpoch,turn=g?.turn;
+    if(g?.running!==true||g._tmTurnTiming!=='traditional'||rehearse()?.partition()||perspective().previewing)return null;
+    const stillHere=()=>configuredViewEpoch===epoch&&w.GM===g&&(w._tmLoadGen||0)===gen&&
+      g.playerCharacterId===actor&&!perspective().previewing;
+    const current=()=>stillHere()&&g.turn===turn;
+    const port=w.TM?.Referee?.Turn;
+    const request=port?.configuredRequest?.(stillHere)||{ready:false,reason:'联网裁判入口尚未装载。'};
+    return {
+      current,stillHere,ready:request.ready,reason:request.reason,
+      async run(signal){
+        if(!current()||!request.ready)return {state:'blocked'};
+        return await port.configuredStart(request.token,{signal,onCommitted:()=>{
+          if(stillHere())bus.emit('game:advanced',{turn:g.turn});
+        }});
+      }
+    };
+  }
+};
+
 const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
@@ -775,7 +799,7 @@ const refereeTrial = {
 };
 
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, custody, refereeTrial, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
+  boot, scenarios, newGame, advance, leave, saves, act, select, custody, refereeTrial, refereeConfigured, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

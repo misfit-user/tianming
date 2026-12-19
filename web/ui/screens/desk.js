@@ -1,4 +1,5 @@
 import { openRehearsalTurn } from './referee-rehearsal.js';
+import { openConfiguredTurn } from './referee-configured.js';
 // 书案：俯看案面。顶栏一条账簿、四品读数、时间件与推演；左列案前诸人、舆图签、邸报刻本；右列瓦当书目；
 // 案底五渠道漆牌（令、批、书、见、行）与本档的印；案上器物各系牙牌。点案上绢图俯身入图（立体青绿舆图）。
 // 案上陈设、名目、读数、舆图视野一律从身份档取（ui/model/identity.js）：同一副骨架，看书案就知道你是谁。
@@ -1302,6 +1303,12 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         ? `自上次推演以来已历${num(cs.daysSinceInference)}日（预计${sc.label || '中推'} · 约${num(sc.estCalls || 4)}次调用${cs.timelineReview ? `，含${num(cs.timelineReview)}件时间线回案` : ''}）；期间钱粮征支与逐日行军均已按日/月落账，本次推演按实际经过天数裁决朝政与天下事。`
         : '自上次推演尚未走过新日数；此刻推演将按当前局面裁决所拟事务，不重复结算月度钱粮。')
       : `自${d.text || '今日'}起，${num(d.daysPerTurn)}日之间天下之变，由推演落定。推演一回约需数分钟（视 AI 应答快慢）。`;
+    const online = game.refereeConfigured?.offer();
+    const trial = online ? [{label:'联网裁判试办',onclick:({close})=>{
+      if (!online.current() || readOnly()) return;
+      close('configured-referee');
+      openConfiguredTurn(game,online,refresh);
+    }}] : [];
     const noteText = cs.enabled ? `${d.text || '今日'} · 距上次推演${num(cs.daysSinceInference)}日` : (cs.traditional ? '传统回合 · ' : '') + `第${num(d.turn)}回合`;
     // 未接 AI：推演无从起，先在这里说明、径给典章（即时时钟与月结无需密钥照常运转）
     if (!game.config.aiConfig('primary').configured) {
@@ -1312,7 +1319,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
           line(cs.enabled
             ? '未接 AI 密钥亦可照常调速走日、满三十日自动月结；仅「推演」叙事与朝政裁决须在典章里填好地址、密钥与模型。本回所拟都留着。'
             : `自${d.text || '今日'}起${num(d.daysPerTurn)}日之间天下之变，由 AI 推演落定。须先在典章里填好地址、密钥与模型，体检过了再来；本回所拟都留着。`, true)),
-        actions: [{ label: '去典章', onclick: ({ close }) => { close('ok'); openSettings({ tab: 'ai' }); } }]
+        actions: [{ label: '去典章', onclick: ({ close }) => { close('ok'); openSettings({ tab: 'ai' }); } }, ...trial]
       });
       return;
     }
@@ -1331,7 +1338,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         docket ? line(`尚有${num(docket)}件${prof.docket.name}未批`, true) : null,
         line(spanText, true),
         courtRow),
-      actions: [{ label: t.promulgate, onclick: ({ close }) => { close('ok'); runAdvance(court); } }]
+      actions: [{ label: t.promulgate, onclick: ({ close }) => { close('ok'); runAdvance(court); } }, ...trial]
     });
   }
   async function runAdvance(court = false) {

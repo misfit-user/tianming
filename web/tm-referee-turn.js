@@ -3,7 +3,7 @@
   'use strict';
   const TM = global.TM, R = TM.Referee;
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
-  const auditRollbacks=new WeakSet();
+  const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap();
   const generation = () => Number(global._tmLoadGen || 0);
   const message = (code, text) => Object.assign(new Error(text), { code });
   const lease = s => global.GM === s.g && global.P === s.p && s.gen === generation() &&
@@ -88,6 +88,7 @@
   }
   function current(ctx, settling) {
     const s = controls.get(ctx), txn = ctx && ctx.meta && ctx.meta.transaction;
+    if (s?.configured && !s.configured()) throw message('AI_STALE_WORLD','联网裁判的原局或主模型设置已变，不继续发送');
     if (s && (s.signal && s.signal.aborted || s.offline && !s.offline.valid())) throw abort();
     if (!s || !lease(s) || txn !== s.txn || !global._tmEndTurnTransactionCurrent(txn) ||
         !settling && s.g.turn !== s.turn || txn.saveWriteUnconfirmed || txn.canonicalSaveReceipt)
@@ -134,6 +135,41 @@
     if (!live) return {ok:false,state:'blocked',reason:'裁判尚不能核定当前在局角色'};
     return {ok:true};
   }
+  function configuredTraditional(g,p) {
+    return g?.running===true && g._tmTurnTiming==='traditional' && g.clock?.enabled===false &&
+      !TM.RefereeRehearsalStorage?.name && !R.Rehearsal?.partition?.() &&
+      TM.Endturn?.ModeContract?.selectedMode(p)==='llm';
+  }
+  function configuredRequest(inView) {
+    const g=global.GM,p=global.P,denied=reason=>({ready:false,reason});
+    if(!configuredTraditional(g,p))
+      return denied('联网裁判仅能从本位的传统回合、普通 LLM 推演设置发起。不会替你关日钟或换推演方式。');
+    if(typeof inView!=='function'||inView()!==true)
+      return denied('须回自己的案前确认。');
+    const conversation=TM.AIConversation;
+    const bound=conversation?.call===global.callAIConversation&&conversation?.bindPrimary?.();
+    if(!bound)return denied('典章尚未配置可用的主模型地址、密钥和模型名。');
+    const ready=readiness(g,p,false);
+    if(!ready.ok)return denied(ready.reason);
+    const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
+    if(!seat)return denied('裁判尚不能核定当前在局角色。');
+    const raw={g,p,gen:generation(),sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,
+      faction:seat.f.id,ruler:seat.ruler};
+    const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
+      conversation.call===global.callAIConversation&&bound();
+    configuredOffers.set(token,{current,turn,raw});
+    return {ready:true,token};
+  }
+  function configuredStart(token,options) {
+    const selected=configuredOffers.get(token);
+    configuredOffers.delete(token);
+    if(!selected||!selected.current()||selected.raw.g.turn!==selected.turn)
+      return {ok:false,state:'blocked'};
+    const seat=R.Pending.playerSeat(selected.raw.g);
+    if(!seat||seat.f.id!==selected.raw.faction||seat.ruler!==selected.raw.ruler)
+      return {ok:false,state:'blocked'};
+    return start(options,null,selected.current);
+  }
   // Isolated test calls still use the existing configured entry; the explicit
   // offline port never looks up a credential or uses callAIConversation.
   function rollbackCause(error,storage) {
@@ -152,17 +188,17 @@
       default:return null;
     }
   }
-  async function start(options,offline) {
+  async function start(options,offline,configured) {
     options = options || {};
     const g = global.GM, p = global.P, signal = options.signal;
     const ready=readiness(g,p,!!offline,signal);
     if(!ready.ok)return ready;
     const live=R.Pending.playerSeat(g);
-    const s = { g, p, signal, offline, gen:generation(), sid:g.sid, campaign:g._campaignId, timeline:g._timelineId,
+    const s = { g, p, signal, offline, configured, gen:generation(), sid:g.sid, campaign:g._campaignId, timeline:g._timelineId,
       actor:live.a.id, faction:live.f.id, ruler:live.ruler, turn:g.turn }, token = {};
     offers.set(token, s);
     try {
-      await global._endTurnInternal({refereeTrial:token,onCommitted:offline?.committed});
+      await global._endTurnInternal({refereeTrial:token,onCommitted:offline?.committed || (configured && options.onCommitted)});
     } finally { offers.delete(token); }
     const txn = s.txn;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn};
@@ -846,6 +882,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

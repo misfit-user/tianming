@@ -85,6 +85,27 @@
     return cfg;
   }
 
+  // The player confirms the configured primary once. Only a private guard
+  // leaves this function; the UI and its tickets never carry credentials.
+  function bindPrimary() {
+    function primary() {
+      if (global.TM?.RefereeRehearsalStorage?.name) return null;
+      try {
+        var cfg = tierConfig('primary'), u = new URL(str(cfg.url).trim());
+        var secure = u.protocol==='https:' || u.protocol==='http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname);
+        if (!str(cfg.key).trim() || !str(global.P?.ai?.model).trim() || !str(cfg.model).trim() || !secure || u.username || u.password)
+          return null;
+        var t = endpoint(cfg);
+        return [t.url,t.wire,t.model,cfg.key,global._tmGetWebCorsProxyUrl?.()||''];
+      } catch (_) { return null; }
+    }
+    var bound = primary();
+    return bound ? function() {
+      var actual = primary();
+      return !!actual && bound.every(function(x,i){return x===actual[i];});
+    } : null;
+  }
+
   // ─── 对话自检：工具调用和结果一一对上，否则必被接口拒 ───
   function validate(conv) {
     if (!conv || typeof conv !== 'object') throw failure('conversation-invalid', '对话为空');
@@ -693,6 +714,6 @@
   }
 
   global.TM = global.TM || {};
-  global.TM.AIConversation = { call: callAIConversation, recorded: recorded, endpoint: endpoint, textProtocol: textProtocol, DEFAULT_MAX_TOKENS: DEFAULT_MAX_TOKENS };
+  global.TM.AIConversation = { call: callAIConversation, recorded: recorded, endpoint: endpoint, bindPrimary: bindPrimary, textProtocol: textProtocol, DEFAULT_MAX_TOKENS: DEFAULT_MAX_TOKENS };
   global.callAIConversation = callAIConversation;
 })(typeof window !== 'undefined' ? window : globalThis);

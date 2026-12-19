@@ -1,0 +1,43 @@
+// Deliberate single-turn entry alongside ordinary inference, not a mode toggle.
+import { h } from '../core/dom.js';
+import { bus } from '../core/bus.js';
+import { juan } from '../kit/index.js';
+
+export function openConfiguredTurn(game,offer,refresh=()=>{}){
+  if(!offer?.current())return false;
+  let confirmed=false,progress=null,controller=null,stop=false,unsub=[];
+  const done=()=>unsub.splice(0).forEach(off=>off());
+  const ready=offer.ready===true;
+  const sheet=juan({title:'联网裁判试办',note:'只限本位的当前回合',width:'34rem',onClosing:()=>{if(!confirmed)done();},
+    content:h('div',
+      h('p','这不是离线预演。确认后，本回合可核的原案和回执将交给典章已配置的主模型。可能多次调用并计费。若配置了网页跨域中转，也沿用该设置；结算仍依本局设定。'),
+      h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
+      ready?null:h('p',offer.reason||'此时不能试办。')),
+    actions:ready?[{label:'确认联网试办本回合',onclick:async({close})=>{
+      if(sheet.closing||confirmed||!offer.current())return;
+      confirmed=true;close('ok');
+      controller=new AbortController();
+      const cancel=h('button',{type:'button',onclick:()=>{
+        if(!stop){stop=true;controller.abort();cancel.disabled=true;}
+      }},'请求停止');
+      progress=juan({title:'联网裁判试办进行中',content:h('div',h('p','正在核对本回合原案。已发送的请求可能已计费。'),cancel),closable:false});
+      let result;
+      try{result=await offer.run(controller.signal);}
+      catch(_){result={state:'unconfirmed'};}
+      progress.close('done');done();
+      if(!offer.stillHere())return;
+      const feedback={
+        committed:'裁判已封存这回。可查本回合史记。',
+        'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',
+        unconfirmed:'尚不能确认写盘结果。请核对原存档，不要重办同一回合。',
+        superseded:'另一处已提交更新进度，请核对原存档。',
+        blocked:'当前条件或主模型设置已变，试办没有开始。请重新打开确认卷。'
+      }[result?.state];
+      if(feedback)bus.emit('kernel:toast',{text:feedback});
+      refresh();
+    }}]:[]});
+  unsub=['view:changed','game:entered','game:left'].map(event=>game.on(event,()=>{
+    controller?.abort();sheet.close('changed');progress?.close('changed');done();
+  }));
+  return true;
+}

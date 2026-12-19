@@ -253,6 +253,11 @@
     if(!ready.ok)return {...denied(ready.reason),originalCouncil:ready.originalCouncil,meetingChoice:ready.meetingChoice===true};
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
+    const isDueSong=clockWindow&&turn===3&&g.sid==='sc-jianyan1-1127-shaosong'&&clockWindow.fromDay<60&&
+      [g.triggeredHistoryEvents?.rh_che_jia_nanxing?.refereeCouncilMode,
+       g.triggeredHistoryEvents?.rh_che_jia_nanxing?.refereeCouncil?.mode].includes('configured-day');
+    const daySong=isDueSong?global.refereeSongDailyProof?.(g):null;
+    if(isDueSong&&!daySong)return denied('绍宋原议签据或即时实账已变，请核对原卷。');
     const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
     if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
     const timeline=TM.Timeline;
@@ -345,7 +350,7 @@
           (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&sameDayOffice()&&sameGranaryStart()&&sameDayVerdict()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper,verdict)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary,nativeCentral});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary,nativeCentral,daySong});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
@@ -952,6 +957,8 @@
       throw message('REFEREE_TRIAL_CLOCK','没有核定本次日窗；没有改走普通推演。');
     const {dayProject:project,dayReview:review,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,clockPhase:phase}=chosen,api=R.ProjectProgress;
     const quotaApi=R.Civic?.examPlaces;
+    if(chosen.daySong&&global.refereeSongDailyProof?.(ref.g)!==chosen.daySong)
+      throw message('REFEREE_SOURCE_CHANGED','绍宋本人原签或原实账已变，未送模型。');
     if(dayQuota&&!quotaApi.trialView(ref.g,dayQuota.edict).proof&&!quotaApi.registerTrial(ctx))
       throw message('REFEREE_SOURCE_CHANGED','本日窗的取士原诏未能在原领件册登记。');
     // Only a neutral following window can recall this preceding, already
@@ -1689,6 +1696,10 @@
         throw message('REFEREE_SOURCE_CHANGED','首期赈银原到账凭据封盘前有变，未提交。');
       if(day.caseStorySource&&!TM.Timeline.configuredDayRulingAnnalRetained(ref.g,day.caseStorySource,day.caseStory,canonical))
         throw message('REFEREE_SOURCE_CHANGED','真人原批史条或原据封盘前有变。');
+      const song=ref.configured.daySong;
+      if(song&&(global.refereeSongDailyProof?.(ref.g)!==song||
+         canonical&&global.refereeSongDailyProof?.(canonical)!==song))
+        throw message('REFEREE_SOURCE_CHANGED','绍宋本人原议或原实账在封存前有变，未提交。');
       if(day.salary&&!R.PublicHistory.retainedNativeSalary(ref.g,day.salary,canonical))
         throw message('REFEREE_SOURCE_CHANGED','本人俸料收讫原据在封存前已变，未提交。');
       if(day.central&&!R.PublicHistory.retainedNativeCentralMonth(ref.g,day.central,canonical))

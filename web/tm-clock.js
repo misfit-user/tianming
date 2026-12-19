@@ -658,6 +658,30 @@
     return Object.freeze({day:q.to,priorTurn:q.turn,turn:G.turn});
   }
 
+  const _nativeSongCouncilBoundaries=new WeakMap();
+  async function prepareNativeSongCouncil(G,route){
+    const debt=route?.debt,p=debt?.prior,db=global.TM_SaveDB;
+    if(!p||p.sid!=='sc-jianyan1-1127-shaosong'||p.actor!=='char_jianyan1_01'||p.turn!==2||
+       p.day!==30||route.to!==60||p.fromDay<30||p.fromDay>=60||
+       TM.Endturn?.ModeContract?.selectedMode?.(p.p)!=='llm'||TM.RefereeRehearsalStorage?.name||
+       TM.Referee?.Rehearsal?.partition?.()||global.__newui?.game?.perspective?.()?.previewing===true)return null;
+    const seat=TM.Referee?.Pending?.playerSeat?.(G),prior=global.SaveManager?.configuredPhysicalParent?.(G);
+    if(!seat?.ruler||seat.f.id!=='fac_song'||!prior?.token)return null;
+    const live=()=>db===global.TM_SaveDB&&nativeMonthMatches(G,debt)&&G._clockMonthlyBusy===true;
+    const version=await db?.verifyConfiguredSongClockSource?.(prior.token,{sid:p.sid,actor:p.actor,campaignId:p.campaign,
+      timeline:prior.timeline,turn:p.turn,day:p.fromDay,sequence:p.sequence,boundary:p.day,month:p.month},live);
+    return version&&live()?{gen:route.gen,G,P:p.p,claimed:false,mark:Object.freeze({day:60,prior:2,sequence:p.sequence,
+      version,campaign:p.campaign,timeline:p.timeline,month:'["monthly:2:60",2,3,60,60,30,30]'})}:null;
+  }
+  function takeNativeSongCouncil(G,event){
+    const x=_nativeSongCouncilBoundaries.get(G);
+    if(!x||x.claimed||G!==_gm()||global.P!==x.P||x.gen!==_loadGen()||!_monthlyBusy||!G._clockMonthlyBusy||
+       G.playerCharacterId!=='char_jianyan1_01'||G.turn!==3||_nowDay(G)!==60||event?.id!=='rh_che_jia_nanxing'||
+       G._campaignId!==x.mark.campaign||G._timelineId!==x.mark.timeline)return null;
+    x.claimed=true;
+    return x.mark;
+  }
+
   async function runMonthlySettlement(G, opts) {
     G = _gm(G);
     opts = opts || {};
@@ -671,13 +695,18 @@
     var days = MONTHLY_DAYS;
     var t0 = Date.now();
     var snap = _captureMonthlySnapshot(G);
-    var interval = null;
+    var interval = null,nativeCouncil=null;
 
     _monthlyBusy = true;
     G._clockMonthlyBusy = true; // arch-ok TM.Clock monthly barrier lock
     _emit('clock:monthly:start', { day: _nowDay(G), turn: G.turn, monthlySeq: c.monthlySeq + 1, days: days });
 
     try {
+      if(route?.debt?.prior?.sid==='sc-jianyan1-1127-shaosong'&&route.turn===2){
+        nativeCouncil=await prepareNativeSongCouncil(G,route);
+        if(!nativeMonthMatches(G,route.debt))throw Error('原日拍展卷期间已变，未开始月结。');
+        if(nativeCouncil)_nativeSongCouncilBoundaries.set(G,nativeCouncil);
+      }
       const reliefCredit=route&&TM.Referee?.ReliefGrant?.collectNativeFirstCredit?.(G,route.turn,route.to);
       const construction=route&&TM.BuildingOrders?.collectNativeGranaryCompletion?.(G,route.turn,route.to);
       let salary,central;
@@ -733,6 +762,9 @@
       curClock.lastMonthlyDay = _nowDay(G); // arch-ok TM.Clock commits completed monthly boundary
       curClock.monthlySeq = (Number(curClock.monthlySeq) || 0) + 1; // arch-ok TM.Clock increments monthly sequence
       curClock.lastMonthlyMs = Math.max(0, Date.now() - t0); // arch-ok TM.Clock records monthly duration
+      if(nativeCouncil?.claimed&&configuredMonthlyReceipt(G)!==nativeCouncil.mark.month)
+        throw Error('绍宋原议须随真正的第六十日月结呈达。');
+      _nativeSongCouncilBoundaries.delete(G);
       var nativeOfficeMail=opts.nativeOfficeArrival&&TM.NPC?.ActionLedger?.deliverNativeOfficeRequests?.(G,opts.nativeOfficeArrival)===true;
       if(debt){
         if(G!==_gm()||debt.generation!==_loadGen()||global.P!==debt.prior.p||
@@ -769,6 +801,7 @@
       if (TM.SimTime && interval && typeof TM.SimTime.discardPrepared === 'function') {
         try { TM.SimTime.discardPrepared(G, interval); } catch (_dErr) { /* 回滚将覆写 _tmTime */ }
       }
+      _nativeSongCouncilBoundaries.delete(G);
       _restoreMonthlySnapshot(G, snap);
       try { delete G._clockMonthlyBusy; } catch (_delErr) { /* 清理月结锁 */ } // arch-ok TM.Clock clears monthly barrier lock
       _monthlyBusy = false;
@@ -822,6 +855,10 @@
   }
 
   function monthlyPause(G,opts,ap,reasons) {
+    if(global.refereeSongDailyPending?.(G)){
+      reasons.push({kind:'interaction',detail:'referee-song-council'});
+      return false;
+    }
     var mode=getMonthlyMode(G);
     if(mode==='auto_infer'){
       var key=typeof opts.hasKey==='boolean'?opts.hasKey:hasInferenceKey();
@@ -887,6 +924,10 @@
       return sameDay;
     }
 
+    if(global.refereeSongDailyPending?.(G)){
+      pause({kind:'interaction',detail:'referee-song-council'});
+      return {ok:false,reason:'referee-song-council'};
+    }
     // 若现场约见正在等玩家作答，立即停钟并提示
     if (TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice()) {
       pause({ kind: 'interaction', detail: 'pending-meeting' });
@@ -1222,7 +1263,7 @@
     humanScheduleDay: humanScheduleDay,
     captureConfiguredRollover: captureConfiguredRollover,
     configuredRolloverBasis: configuredRolloverBasis,
-    configuredMonthlyReceipt: configuredMonthlyReceipt,
+    configuredMonthlyReceipt: configuredMonthlyReceipt,takeNativeSongCouncil:takeNativeSongCouncil,
     matchesInferenceWindow: matchesInferenceWindow,
     stageInferenceCompletion: stageInferenceCompletion,
     markInferenceDone: markInferenceDone,

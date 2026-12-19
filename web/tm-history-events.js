@@ -111,17 +111,21 @@ function checkHistoryEvents() {
         var seat=window.TM?.Referee?.Pending?.playerSeat(GM);
         var configured=seat?.ruler && seat.a.id===_tmSongCouncilActor &&
           window.TM?.Referee?.Turn?.configuredHistorySettlement?.(GM,P);
-        if (configured || window.TM?.Referee?.Rehearsal?.ownsView(GM,P)) {
+        var native=seat?.ruler&&seat.a.id===_tmSongCouncilActor&&
+          window.TM?.Clock?.takeNativeSongCouncil?.(GM,event);
+        if (native || configured || window.TM?.Referee?.Rehearsal?.ownsView(GM,P)) {
           var origin=_tmSongCouncilSource(GM), record=GM.triggeredHistoryEvents[event.id];
           if (origin?.event === event && seat?.ruler && seat.a.id === _tmSongCouncilActor &&
               GM.turn === event.triggerTurn && GM._campaignId && GM._timelineId) {
             record.refereeCouncil = {campaign:GM._campaignId,timeline:GM._timelineId,actor:seat.a.id,
-              side:seat.f.id,proof:origin.proof,receiptSchema:1,...(configured?{mode:'configured'}:{})};
-            if (configured) {
+              side:seat.f.id,proof:origin.proof,receiptSchema:1,
+              ...(native?{mode:'configured-day',native}:configured?{mode:'configured'}:{})};
+            if(native)record.refereeCouncilMode='configured-day';
+            else if (configured) {
               record.refereeCouncilMode='configured';
               configured.configuredCouncilPresented=true;
             }
-          } else if (configured) throw Error('未能核清绍宋原议的本位和原案');
+          } else if (native||configured) throw Error('未能核清绍宋原议的本位和原案');
           else delete GM.triggeredHistoryEvents[event.id];
           return;
         }
@@ -403,11 +407,67 @@ function _tmSongCouncilConfiguredView(g,p){
 function _tmSongCouncilConfiguredMarker(m){
   return m?.refereeCouncilMode==='configured'&&m.refereeCouncil?.mode==='configured';
 }
+function _tmSongDailyMarker(m){
+  return m?.refereeCouncilMode==='configured-day'||m?.refereeCouncil?.mode==='configured-day';
+}
+function _tmSongDailyOriginal(g){
+  var m=g?.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil,n=w?.native,s=_tmSongCouncilSource(g);
+  var r=g?._tmTime?.receipts?.['monthly:2:60'];
+  if(!s||g._tmTurnTiming==='traditional'||g.clock?.enabled!==true||m?.refereeCouncilMode!=='configured-day'||
+     w?.mode!=='configured-day'||m.turn!==3||g.turn<3||m.resolved||w.receiptSchema!==1||
+     ![s.event,m,w,n].every(x=>window.TM?.Referee?.PublicHistory?.sourceIsUnrestricted?.(x))||
+     w.proof!==s.proof||w.actor!==_tmSongCouncilActor||w.side!=='fac_song'||
+     w.campaign!==g._campaignId||w.timeline!==g._timelineId&&w.timeline!==g._parentTimelineId||
+     n.campaign!==w.campaign||n.timeline!==w.timeline||n.day!==60||n.prior!==2||
+     !Number.isSafeInteger(n.sequence)||n.sequence<1||n.sequence>g.clock.inferenceSeq||
+     !/^[a-f0-9]{32}$/.test(n.version||'')||n.month!=='["monthly:2:60",2,3,60,60,30,30]'||
+     r?.id!=='monthly:2:60'||r.fromTurn!==2||r.toTurn!==3||r.fromDay!==60||r.toDay!==60||r.days!==30)return null;
+  return {s,m,w};
+}
+function _tmSongDailyOwner(g){
+  var tm=window.TM,seat=tm?.Referee?.Pending?.playerSeat(g);
+  return g===GM&&g.sid===_tmSongCouncilScenario&&g._tmTurnTiming!=='traditional'&&g.clock?.enabled===true&&
+    seat?.ruler&&seat.a.id===_tmSongCouncilActor&&seat.f.id==='fac_song'&&
+    !window.__newui?.game?.perspective?.()?.previewing&&!tm.RefereeRehearsalStorage?.name&&!tm.Referee?.Rehearsal?.partition?.();
+}
+function _tmSongDailyGate(g){
+  if(g?.turn!==3||!_tmSongDailyMarker(g.triggeredHistoryEvents?.[_tmSongCouncilId])||!_tmSongDailyOwner(g))return null;
+  var original=_tmSongDailyOriginal(g);
+  if(!original||Object.hasOwn(original.w,'skipped'))return 'unverified';
+  var {s,m,w}=original;
+  if(!Object.hasOwn(w,'decision'))return Object.hasOwn(w,'receipt')||_tmSongCouncilEntries(g).length?'unverified':'awaiting-choice';
+  var result=_tmSongCouncilDecision(g,s,m,w);
+  return result&&_tmSongCouncilReceipt(g,s,w,result)?null:'unverified';
+}
+function refereeSongDailyPending(g){
+  return !!_tmSongDailyGate(g);
+}
+function refereeSongDailyProof(g){
+  var original=g?.turn===3&&_tmSongDailyOriginal(g);
+  if(!original)return null;
+  var {s,m,w}=original,r=_tmSongCouncilDecision(g,s,m,w);
+  var note=r&&_tmSongCouncilReceipt(g,s,w,r);
+  // For the original consuming window, the paired payload includes the
+  // actual immediate political effects as well as the private human choice.
+  if(!note||!r.effects.every(x=>g.vars?.[x.key]?.id===_tmSongCouncilVars[x.key]&&g.vars?.[x.key]?.value===x.after))return null;
+  return JSON.stringify([w.campaign,w.timeline,w.actor,w.side,w.proof,w.native,r,note]);
+}
 function _tmSongCouncilLive(){
   var tm=window.TM,g=GM,p=P;
-  if(!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||
+  if(!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._clockMonthlyBusy||
      window.__newui?.game?.perspective?.()?.previewing||tm?.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return null;
   var s=_tmSongCouncilSource(g),m=g.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil;
+  if(_tmSongDailyMarker(m)){
+    const native=_tmSongDailyOwner(g)&&_tmSongDailyOriginal(g);
+    if(!native||Object.hasOwn(native.w,'skipped'))return null;
+    if(Object.hasOwn(native.w,'decision')){
+      const r=_tmSongCouncilDecision(g,s,m,w);
+      if(!r||!_tmSongCouncilReceipt(g,s,w,r))return null;
+    }else if(g.turn!==3||Object.hasOwn(w,'receipt')||_tmSongCouncilEntries(g).length)return null;
+    // A setting controls future issue, not a pending paper already presented
+    // from the original month. Nothing is automatically chosen or cancelled.
+    return {...native,g,p,active:true};
+  }
   var configured=_tmSongCouncilConfiguredView(g,p)&&_tmSongCouncilConfiguredMarker(m);
   if(!configured&&!tm?.RefereeRehearsalStorage?.local())return null;
   var seat=tm.Referee?.Pending?.playerSeat(g),offline=tm.Referee?.Rehearsal?.ownsView(g,p)===true;
@@ -508,6 +568,7 @@ function settleRefereeSongCouncilSkip(ctx,basis,prior){
 // This only reports what the original owner must do. It does not open a
 // ticket, choose a branch, restore permission, or surface other people's affairs.
 function refereeSongCouncilGate(g,configured){
+  if(configured&&_tmSongDailyMarker(g?.triggeredHistoryEvents?.[_tmSongCouncilId]))return _tmSongDailyGate(g);
   var tm=window.TM;
   var active=configured?_tmSongCouncilConfiguredView(g,P):tm?.Referee?.Rehearsal?.ownsView(g,P)===true;
   if(g!==GM||g?.sid!==_tmSongCouncilScenario||!active||tm?.NativeWorld?.enabled(g)||
@@ -695,7 +756,8 @@ function applyEventBranch(eventId, branchIdx) {
 
   var record = GM.triggeredHistoryEvents && GM.triggeredHistoryEvents[eventId];
   if (record && record.resolved === 'pre-start') return { ok: false, code: 'history-before-start' };
-  if (record?.refereeCouncil && typeof _tmSongCouncilId !== 'undefined' && eventId === _tmSongCouncilId) return {ok:false,code:'referee-council-original-entry-required'};
+  if ((record?.refereeCouncil||_tmSongDailyMarker(record)||record?.refereeCouncilMode==='configured-day-copy') &&
+      typeof _tmSongCouncilId !== 'undefined' && eventId === _tmSongCouncilId) return {ok:false,code:'referee-council-original-entry-required'};
   var branch = event.branches[branchIdx];
   var nativeEvent=typeof TM!=='undefined'&&TM.NativeWorld&&TM.NativeWorld.enabled(GM),eventRecord=nativeEvent&&GM.triggeredHistoryEvents&&GM.triggeredHistoryEvents[eventId],claim=null;
   if(nativeEvent){

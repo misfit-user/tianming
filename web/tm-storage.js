@@ -1954,6 +1954,28 @@ var TM_SaveDB = (function() {
     }catch(_){return false;}
   }
 
+  // Native Song opt-in: this is a read, not a new confirmation or a slot
+  // lease. The last completed configured day seal must be on the real pair.
+  async function verifyConfiguredSongClockSource(token,origin,live) {
+    const source=_configuredReadSources.get(token);
+    if(!source||origin?.sid!=='sc-jianyan1-1127-shaosong'||origin.actor!=='char_jianyan1_01'||
+       origin.turn!==2||origin.boundary!==30||origin.month!==1||origin.day<30||origin.day>=60||
+       typeof live!=='function'||!_archiveMutationAllowed()||
+       source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return null;
+    try{
+      const pair=await _observeConfiguredPair(origin,live,'configured-song-clock-source'),c=pair?.clock;
+      if(!c||c.timeline!==origin.timeline||c.turn!==origin.turn||c.actor!==origin.actor||
+         c.day!==origin.day||c.lastInferenceDay!==c.day||c.inferenceSeq!==origin.sequence||
+         c.lastMonthlyDay!==origin.boundary||c.monthlySeq!==origin.month||!c.monthlyReceipt||
+         !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return null;
+      const seal=pair.slot._configuredDaySeal,version=pair.slot.archiveWriteVersion;
+      if(!seal||JSON.stringify(seal)!==JSON.stringify(pair.mirror._configuredDaySeal)||
+         !/^[a-f0-9]{32}$/.test(version||'')||seal.sequence!==origin.sequence||seal.to!==origin.day||
+         !Number.isFinite(seal.from)||seal.from>=seal.to)return null;
+      return await _configuredPairStill(pair,live,'configured-song-clock-final')?version:null;
+    }catch(_){return null;}
+  }
+
   async function verifyConfiguredLegacyCivilArchive(token,origin,live) {
     const source=_configuredReadSources.get(token);
     if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
@@ -2499,7 +2521,7 @@ var TM_SaveDB = (function() {
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     verifyConfiguredDayReviewArchive: verifyConfiguredDayReviewArchive,
     verifyConfiguredLegacySchoolArchive:verifyConfiguredLegacySchoolArchive,
-    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,
+    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,verifyConfiguredSongClockSource:verifyConfiguredSongClockSource,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,

@@ -1383,6 +1383,20 @@ function authoredCentralMonth(){
    factions:[{id:side.id,name:side.name,isPlayer:true,leader:original.name,leaderId:actor}]
  };
 }
+function authoredSongCouncil(){
+ const source=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/绍宋·建炎元年八月（官方）.json')));
+ const {officialSongEvent}=require('./lib-referee-official-round');
+ const me=source.characters.find(ch=>ch.id==='char_jianyan1_01'),group=source.factions.find(f=>f.id==='fac_song');
+ const keys=['var_party_morale_zhanghan','var_jin_threat_level','var_morale'];
+ return {
+   id:source.id,time:{year:source.startYear,startMonth:source.startMonth,startDay:1,daysPerTurn:30},dynasty:source.dynasty,
+   playerInfo:{characterId:me.id,characterName:me.name,factionId:group.id,factionName:group.name,leaderIsPlayer:true,playerRole:'君主'},
+   characters:[{id:me.id,name:me.name,alive:true,isPlayer:true,factionId:group.id,faction:group.name,location:me.location}],
+   factions:[{id:group.id,name:group.name,isPlayer:true,leader:me.name,leaderId:me.id}],
+   variables:[...source.variables.base,...source.variables.other].filter(v=>keys.includes(v.id)),
+   rigidHistoryEvents:[officialSongEvent()]
+ };
+}
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),legacy=fixture();
  const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
@@ -1417,6 +1431,8 @@ async function run(mode){
  const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode.startsWith('grant-next-month-legacy-');
  const salary=mode.startsWith('salary-native-')?authoredCivilSalary():null;
  const central=mode.startsWith('central-month-')?authoredCentralMonth():null;
+ const song=mode.startsWith('song-native-')?authoredSongCouncil():null;
+ if(song)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==song.id);
  const denomination=/^(grant-day-|grant-next-month-|granary-start-|granary-finish-)/.test(mode)?{
    money:/copper|geography|unitless|alternate|silver-omitted|native-cost/.test(mode)&&!mode.includes('late-copper')?'贯':'两',
    grain:'石',cloth:'匹'
@@ -1431,11 +1447,11 @@ async function run(mode){
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{})});
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
- assert.equal(g.sid,sid);assert.equal(g._tmTurnTiming,undefined);
+ assert.equal(g.sid,song?.id||sid);assert.equal(g._tmTurnTiming,undefined);
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
@@ -1520,6 +1536,131 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(song){
+   const {SONG_EVENT:event,SONG_TITLE:council,SONG_CHOICE:choice}=require('./lib-referee-official-round');
+   const v=()=>Object.fromEntries(Object.entries(c.GM.vars).map(([k,row])=>[k,row.value]));
+   const record=()=>c.GM.triggeredHistoryEvents[event],tokens=()=>c.readRefereeSongCouncil();
+   const original=()=>c.GM.rigidHistoryEvents.find(r=>r.id===event);
+   const fixed=(from,to,turn)=>configuredDayJudge(c,from,to,'',turn);
+   let popup=0;
+   c.openGenericModal=()=>{popup++;};
+   c._eventAdjudicationOn=()=>false;
+   c.__newui={game:{perspective:desk.perspective}};
+   assert(c.TM.Referee.Pending.playerSeat(g)?.ruler);
+   const close=async(from,to,turn)=>{
+     judge=fixed(from,to,turn);const page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);
+     assert.deepEqual(clocks((await read())[0]),[turn,to,to,turn]);
+   };
+   c.renderGameState=no;c.enterGame=no;
+   const ordinary=mode==='song-native-ordinary';
+   if(!ordinary){await close(0,1,1);assert(await c.SaveManager.loadFromSlot(0));}
+   for(let d=2;d<=30;d++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+   assert.equal(T.now(c.GM),30);assert.equal(c.GM.turn,2);assert(!record());assert(!tokens());
+   if(!ordinary){await close(1,30,2);assert(await c.SaveManager.loadFromSlot(0));}
+   const initial=await read();
+   if(mode==='song-native-pair-changed'){
+     const original=initial[0],different=structuredClone(original.gameState);
+     different.GM.vars['民心'].value++;
+     assert(await db.save('autosave',different,{name:original.name,turn:2,type:'auto',
+       campaignId:original.campaignId,timelineId:original.timelineId}));
+   }
+   const settings=vm.runInContext('(function(bus,clock){'+src('ui/adapter/config.js')+
+     ';return {setToggle};})',c)({emit:no},K);
+   if(mode==='song-native-disabled')settings.setToggle('rigidHistEventsOff',true);
+   for(let d=31;d<60;d++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+   assert(!record());assert(!tokens());
+   if(!ordinary&&!['song-native-disabled','song-native-pair-changed'].includes(mode))K.setMonthlyMode('auto_infer',c.GM);
+   let atTrigger,issued=0;
+   const check=c.checkHistoryEvents;
+   c.checkHistoryEvents=function(...args){
+     check.apply(this,args);
+     atTrigger=v();if(record()?.refereeCouncil?.mode==='configured-day')issued++;
+   };
+   const tail=c._tmRunEndTurnDeterministicTail;
+   if(mode==='song-native-retry')c._tmRunEndTurnDeterministicTail=async function(...args){
+     const out=await tail.apply(this,args);
+     if(issued===1)throw Error('stop true monthly close after the original ballot was presented');
+     return out;
+   };
+   if(mode==='song-native-retry'){
+     await assert.rejects(K.stepDay(c.GM,{silent:true,hasKey:true}),/stop true monthly close/);
+     assert.deepEqual((await read()).slice(0,2),initial.slice(0,2));assert(!record());assert(!tokens());
+     assert.deepEqual([c.GM.turn,T.now(c.GM)],[2,60]);
+   }
+   const result=await K.stepDay(c.GM,{silent:true,hasKey:true});
+   assert(result.ok&&result.monthlyRan);assert.equal(c.GM.turn,3);assert.equal(T.now(c.GM),60);
+   if(ordinary||mode==='song-native-disabled'||mode==='song-native-pair-changed'){
+     const standard=mode!=='song-native-disabled';
+     assert(!tokens());assert.equal(popup,standard?1:0);assert.equal(!!record(),standard);
+     assert.equal(unexpected,0);return console.log('PASS ordinary or history-disabled Song day route remains unchanged',mode);
+   }
+   assert.equal(result.autoInferTriggered,false,'do not send legacy model or select a branch for the due original');
+   assert(result.pauseReasons.some(x=>x.detail==='referee-song-council'));
+   assert.equal(popup,0,'ordinary modal cannot take over this confirmed native case');
+   assert.equal(issued,mode==='song-native-retry'?2:1);
+   assert.deepEqual(v(),atTrigger);assert.equal(tokens().options.length,3);
+   const halted=await K.stepDay(c.GM,{silent:true,hasKey:true});
+   assert(!halted.ok);assert.equal(T.now(c.GM),60);assert.equal(wires,14);
+   if(mode==='song-native-damaged'){
+     delete record().refereeCouncil; // The authoritative outer marker remains.
+     assert.equal(c.applyEventBranch(event,1).ok,false);assert(!tokens());
+     assert.equal(c.TM.Referee.Turn.originalCouncilGate(c.GM,true).originalCouncil,'unverified');
+     assert(!(await K.stepDay(c.GM,{silent:true,hasKey:true})).ok);assert.deepEqual(v(),atTrigger);
+     assert.deepEqual((await read()).slice(0,2),initial.slice(0,2));assert.equal(unexpected,0);
+     return console.log('PASS damaged original is never taken over by an old popup, AI or day advance',mode);
+   }
+   const page=open();assert(!desk.select(page,label));
+   const go=pick(page.opts.content,n=>n?.tag?.startsWith('button')&&text(n)==='去「政」选原议');assert(go);go.props.onclick();
+   const shelf=desk.last(),ballot=()=>{
+     const card=pick(shelf.opts.content,x=>x.tag?.startsWith('button.iss-card')&&text(x).includes(council));
+     assert(card);card.props.onclick();return desk.last();
+   };
+   ballot().close('dismiss');assert.deepEqual(v(),atTrigger);
+   const choose=ballot(),act=pick(choose.opts.content,n=>n?.tag==='button.iss-choice'&&text(n).startsWith(choice));assert(act);
+   if(mode==='song-native-settings')settings.setToggle('rigidHistEventsOff',true);
+   act.props.onclick();assert(choose.closing);
+   const signed=tokens();assert.equal(signed.receipt.choice,choice);assert(!signed.token);
+   const expected={...atTrigger};
+   for(const [key,delta] of Object.entries(original().branches.find(b=>b.name===choice).impact))
+     expected[key]=Math.max(0,Math.min(100,expected[key]+delta));
+   assert.deepEqual(v(),expected);
+   act.props.onclick();assert.deepEqual(v(),expected);
+   const f=fixed(30,60,3);
+   judge=(packet,opts)=>{
+     const wire=JSON.stringify(packet);
+     assert(!wire.includes(choice)&&!wire.includes(signed.receipt.details),'the private signed original stays out of any model packet');
+     return f(packet,opts);
+   };
+   if(mode==='song-native-final'){
+     const original=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       for(const row of args[0])row.gameState.GM.triggeredHistoryEvents[event].refereeCouncil.receipt.content='另一条旧文';
+       return original.apply(this,args);
+     };
+   }
+   const offer=open();assert(desk.select(offer,label),text(offer.opts.content));await desk.click(offer,label);
+   const slots=await read();
+   if(mode==='song-native-final'){
+     assert.deepEqual(slots.slice(0,2),initial.slice(0,2));assert.deepEqual(v(),expected);
+     assert.equal(tokens().receipt.choice,choice);
+     return console.log('PASS day-window seal can neither replace changed choice evidence nor apply a second choice',mode);
+   }
+   assert.deepEqual(clocks(slots[0]),[3,60,60,3]);assert.deepEqual(slots[0].gameState,slots[1].gameState);
+   assert.equal(slots[0].gameState.GM.triggeredHistoryEvents[event].refereeCouncil.decision.choice,choice);
+   assert(await c.SaveManager.loadFromSlot(0));assert.equal(tokens().receipt.choice,choice);assert.deepEqual(v(),expected);
+   const copy=c._buildSaveState({format:'project',prepare:false,detach:true}).gameState;
+   assert(!copy.triggeredHistoryEvents[event].refereeCouncil);
+   assert.equal(copy.triggeredHistoryEvents[event].refereeCouncilMode,'configured-day-copy');
+   const oldCopy=JSON.stringify({name:'旧副本',turn:3,gameState:slots[1].gameState});
+   c.FileReader=class {readAsText(){this.onload({target:{result:oldCopy}});}};
+   assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+   assert(!tokens());assert.deepEqual(v(),expected);assert.equal(c.applyEventBranch(event,1).ok,false);
+   assert(await c.SaveManager.loadFromSlot(0));assert.equal(tokens().receipt.choice,choice);
+   assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);assert.equal(T.now(c.GM),61);
+   assert.equal(record().refereeCouncil.decision.choice,choice);
+   assert.equal(unexpected,0);
+   return console.log('PASS original Song day-60 choice is human-only, signed once, sealed and continued after full reopen',mode);
+ }
  if(central){
    const seat=c.TM.Referee.Pending.playerSeat(g);
    assert(seat?.ruler&&seat.a.id===central.playerInfo.characterId);

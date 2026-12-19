@@ -574,6 +574,13 @@
   }
   function stripNativeAnnalProofs(g){
     let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
+    const events=out?.triggeredHistoryEvents,council=events?.rh_che_jia_nanxing;
+    if(council&&(council.refereeCouncilMode==='configured-day'||council.refereeCouncil?.mode==='configured-day')){
+      const {refereeCouncil,...seen}=council;
+      // Preserve the trigger and its real world effects, not the seat's
+      // private original or permission to choose it again from the copy.
+      out={...out,triggeredHistoryEvents:{...events,rh_che_jia_nanxing:{...seen,refereeCouncilMode:'configured-day-copy'}}};
+    }
     if(obj(out)&&(Object.hasOwn(out,'_refereeNativeSalaryAnnals')||Object.hasOwn(out,'_refereeNativeFiscalMonths'))){
       const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,...ordinary}=out;
       out=ordinary;

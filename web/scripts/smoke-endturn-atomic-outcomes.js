@@ -124,6 +124,7 @@ for (const kind of ['changed-original-receipt','late-new-ui-draft']) {
     let invalid=false,late=0;
     c.TM.Referee={Turn:{
       isTrial:()=>false,
+      stagePersonalAnnals:noop,
       assertCommit(){if(invalid)throw Error('original receipt changed after serialize');},
       assertNoDrafts(){if(Object.values(game.edict.draft()).some(Boolean))throw Error('new UI editor was not consumed');},
       captureDrafts(g){return {data:{

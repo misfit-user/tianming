@@ -81,6 +81,22 @@
     try { TM.Referee?.Rehearsal?.retire?.(); } catch (_) {}
     return true;
   }
+  function retireConfiguredDay(job,db,successor) {
+    var txn=job.txn;
+    if(!txn.refereeConfiguredClock||!txn.configuredSaveFence||!successor||!current(job)||db!==root.TM_SaveDB||
+       !job.gm._endTurnCommitPending||!root._tmEndTurnTransactionCurrent(txn)||
+       !db.acknowledgeWriteOutcome(job.id))return false;
+    var origin=Object.freeze({sid:job.gm.sid,campaignId:txn.campaignId,turn:job.turn,db,clockSuccessor:successor});
+    configuredStaleWorlds.set(job.gm,{p:job.p,origin});
+    // Keep the old world's interaction barrier. Only a new verified original
+    // primary load can replace it. Do not adopt, refresh, or flush the old result.
+    txn.superseded=true;txn.saveWriteUnconfirmed=false;job.ctx.meta.saveWriteUnconfirmed=false;
+    root._tmSettlingTurns?.delete(job.gm);
+    last={state:'superseded',verifiedSlots:2,newerDay:successor.day};
+    if(job.dispose)job.dispose();active=null;
+    try{root.toast?.('另一个窗口已封存后继日窗。请启封最新自动封存；不会重办或覆写。');}catch(_){}
+    return true;
+  }
   async function check() {
     var job = active; if (!job || job.checking) return status();
     if (!current(job)) { if (job.dispose) job.dispose(); active = null; last = { state: 'stale' }; return status(); }
@@ -111,19 +127,30 @@
       } else if (outcome.outcome === 'committed') {
         var payload = job.ctx.meta.canonicalWorldPayload;
         if (!payload || typeof payload.json !== 'string') throw new Error('没有完整待提交状态，不能自动采用磁盘结果');
-        var slots = await Promise.all(['autosave','slot_0'].map(function(id) { return db.load(id); }));
-        if (!current(job)) throw new Error('核对期间世界已改变');
-        var sameCommit = slots.every(function(row) { return row && JSON.stringify(row.gameState) === payload.json &&
-          (!job.txn.refereeSaveFence || row.refereeWriteId === job.txn.transactionId); });
-        if (!sameCommit) {
-          if (await retireSuperseded(job,db)) return status();
-          throw new Error('双槽内容与本回合完整状态不一致，继续保留待核对状态');
+        var clockSource=null;
+        if(job.txn.refereeConfiguredClock){
+          var dayProof=await db.readConfiguredClockAfterLateCommit?.(job.id);
+          if(!current(job)||db!==root.TM_SaveDB)throw new Error('核对期间世界已改变');
+          if(dayProof?.state==='superseded'&&retireConfiguredDay(job,db,dayProof.successor))return status();
+          if(dayProof?.state!=='committed'||!dayProof.source||
+             !TM.Clock?.matchesInferenceWindow?.(job.gm,job.txn.clockWindow,true,payload.state.GM))
+            throw new Error('未核对原日窗双槽或其确定后继，继续保留待核对状态');
+          clockSource=dayProof.source;
+        }else{
+          var slots = await Promise.all(['autosave','slot_0'].map(function(id) { return db.load(id); }));
+          if (!current(job)) throw new Error('核对期间世界已改变');
+          var sameCommit = slots.every(function(row) { return row && JSON.stringify(row.gameState) === payload.json &&
+            (!job.txn.refereeSaveFence || row.refereeWriteId === job.txn.transactionId); });
+          if (!sameCommit) {
+            if (await retireSuperseded(job,db)) return status();
+            throw new Error('双槽内容与本回合完整状态不一致，继续保留待核对状态');
+          }
         }
         if (typeof job.ctx.meta.acceptReconciledCommit !== 'function') throw new Error('缺少提交回执接收入口');
         if (!job.acknowledged && !db.acknowledgeWriteOutcome(job.id)) throw new Error('还有其他未确认写入，不能解除保护');
         job.acknowledged = true;
         job.txn.saveWriteUnconfirmed = false; job.ctx.meta.saveWriteUnconfirmed = false;
-        await job.ctx.meta.acceptReconciledCommit();
+        await job.ctx.meta.acceptReconciledCommit(clockSource);
         job.ctx.meta.endTurnSavePromise = Promise.resolve(true);
         await root._tmFinalizeEndTurnTransaction(job.ctx, job.txn);
         last = { state: 'committed', verifiedSlots: 2 };
@@ -151,7 +178,7 @@
             job.txn.onRefereeRestore(last.state, point || null);
           }
         } else if (typeof root.toast === 'function') {
-          root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : archiveWritesBlocked() ? '此窗没有提交；原双槽已由别窗修改，请先启封最新自动封存。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。');
+          root.toast(last.state === 'committed' ? (job.txn.refereeConfiguredClock?'已核对原日窗双槽，无需重新推演。':'已核对完整双槽，原回合已安全完成，无需重新推演。') : archiveWritesBlocked() ? '此窗没有提交；原双槽已由别窗修改，请先启封最新自动封存。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。');
         }
       } catch (_) {}
     } catch (e) {

@@ -211,7 +211,8 @@ var SaveManager = {
     function blocked() {
       return !!(globalThis._tmActiveLoadTransaction || globalThis._tmWorldRollbackActive ||
         typeof GM !== 'undefined' && GM && (GM._endTurnBusy || GM._endTurnCommitPending &&
-          (!successor || reconciler.supersededRead(GM,P) !== successor)));
+          (!successor || reconciler.supersededRead(GM,P) !== successor) &&
+          (!configuredOrigin?.clockSuccessor || reconciler.configuredReadOrigin(GM,P)!==configuredOrigin)));
     }
     if (blocked() || previous && (previous.applying || previous.key === key && previous.current())) return null;
     if (previous) previous.finish();

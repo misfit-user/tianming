@@ -2105,6 +2105,27 @@ async function configuredArchiveSource(){
 }
 // The real ordinary NewUI adapter calls _endTurnInternal -> _endTurnCore.
 // Only the model reply and the monthly economy fixture's external data are synthetic.
+function configuredDayJudge(c,from,to,variant=''){
+   let agenda,serial=0;
+   const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
+   return (packet,opts)=>{
+     if(opts.id==='referee-chronicle'){
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:2,rows:[]});
+       if(variant==='late-review')c.GM.timeline.pendingReview.push({id:'new-real-review',resolvedDay:to});
+       return answer(JSON.stringify({order:variant==='invalid-history'?['not-a-receipt']:[],style:'annal'}));
+     }
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter']);
+     if(!agenda){
+       const first=packet.messages[0].text;
+       assert.match(first,new RegExp('日序 '+from+' 至 '+to+'，原回合 2'));
+       agenda=[...first.matchAll(/^- (p\/2\/facet\/day-\d)「/gm)].map(m=>m[1]);
+       assert.equal(agenda.length,5);
+     }
+     if(!agenda.length)return answer('已核阅。');
+     return answer('',[{id:'day-review-'+(++serial),name:'closeMatter',
+       input:{matter:agenda.shift(),account:'本面只核日窗，不追加政务事实'}}]);
+   };
+ }
 async function tryConfiguredClockDay(x,calls,mode){
  const {c,g,db}=x;
  c.load('tm-timeline.js');c.load('tm-clock.js');
@@ -2158,27 +2179,6 @@ async function tryConfiguredClockDay(x,calls,mode){
    assert.deepEqual(await archived(),oldPre);
    console.log('PASS same-month configured NewUI blocks unsupported window',mode);return;
  }
- function judge(from,to,variant=''){
-   let agenda,serial=0;
-   const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
-   return (packet,opts)=>{
-     if(opts.id==='referee-chronicle'){
-       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:2,rows:[]});
-       if(variant==='late-review')c.GM.timeline.pendingReview.push({id:'new-real-review',resolvedDay:to});
-       return answer(JSON.stringify({order:variant==='invalid-history'?['not-a-receipt']:[],style:'annal'}));
-     }
-     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter']);
-     if(!agenda){
-       const first=packet.messages[0].text;
-       assert.match(first,new RegExp('日序 '+from+' 至 '+to+'，原回合 2'));
-       agenda=[...first.matchAll(/^- (p\/2\/facet\/day-\d)「/gm)].map(m=>m[1]);
-       assert.equal(agenda.length,5);
-     }
-     if(!agenda.length)return answer('已核阅。');
-     return answer('',[{id:'day-review-'+(++serial),name:'closeMatter',
-       input:{matter:agenda.shift(),account:'本面只核日窗，不追加政务事实'}}]);
-   };
- }
  assert.match(text(hint.opts.content),/日序 30 至 31.*不送原账、不推进日期、不再结月账/);
  if(mode==='moves-after-offer'){
    assert((await K.stepDay(g)).ok);
@@ -2188,7 +2188,7 @@ async function tryConfiguredClockDay(x,calls,mode){
    assert.deepEqual(await archived(),oldPre);
    assert.deepEqual(milestones(),[2,32,30,1]);
  }else{
-   x.chooseJudge(judge(30,31,mode));
+   x.chooseJudge(configuredDayJudge(c,30,31,mode));
    if(mode==='late-date'){
      const real=db.api.saveManyAtomic;
      db.api.saveManyAtomic=function(entries,opts){T.advanceDay(g,1);return real.call(this,entries,opts);};
@@ -2214,7 +2214,7 @@ async function tryConfiguredClockDay(x,calls,mode){
      assert.equal(await uiLoader(c).load('slot:0'),true);
      assert.deepEqual(milestones(),[2,31,31,2]);
      assert((await K.stepDay(c.GM)).ok);
-     const nextDesk=openNormalDesk(c),next=origOpen(nextDesk);x.chooseJudge(judge(31,32));
+     const nextDesk=openNormalDesk(c),next=origOpen(nextDesk);x.chooseJudge(configuredDayJudge(c,31,32));
      assert.match(text(next.opts.content),/日序 31 至 32/);
      await nextDesk.click(next,'确认联网试办本回合');
      assert.equal(calls.length,14,JSON.stringify({errors:x.errors.slice(-5),notices:nextDesk.notices}));
@@ -2228,6 +2228,160 @@ async function tryConfiguredClockDay(x,calls,mode){
  assert.equal(monthly,1);assert.equal(ordinary,1);
  assert.deepEqual(start,[2,30,30,1]);
  console.log('PASS same-month configured NewUI original clock and fixed transport',mode);
+}
+async function configuredLateClock(mode){
+ const compressed=mode.endsWith('-gzip'),books=pages({archiveDigest:true,compression:compressed});
+ const A=await replay(0,true,'','',{books,name:'A'}),B=await replay(0,true,'','',{books,name:'B'});
+ let monthly=0;
+ for(const tab of [A,B]){
+   const {c,g}=tab.x;
+   c.load('tm-timeline.js');c.load('tm-clock.js');
+   delete g._tmTurnTiming;g._npcActionState.politicalPending=[];g.culturalWorks=[];
+   c.getCurrentGameDay=()=>c.TM.SimTime.now(c.GM);
+   c.calcDateFromTurn=()=>({year:10,month:1,day:1});c.getTSText=()=>'建元';
+   c._runPreSubmitPartyClassCalibration=async()=>{};
+   // This fixture drives exactly the original foreground pair. The legacy
+   // optional memory autosave is separately covered and must not consume its fake timers.
+   c._awaitPostTurnJobsForSave=async()=>({stale:true});
+   c._endTurn_updateSystems=async(_a,_b,opts)=>{
+     assert.equal(opts?.clockMonthly,true);
+     const T=c.TM.SimTime,span=T.read(c.GM).pending;
+     monthly++;c.GM.turn++;assert(T.commit(c.GM,span).ok);return {};
+   };
+   c._endTurn_aiInfer=async(_a,_b,_c,_d,ctx)=>{
+     ctx.results.sc1={shizhengji:'普通日窗固定答复',events:[]};
+     return {shizhengji:'普通日窗固定答复',zhengwen:'原月先行封存',timeRatio:0};
+   };
+ }
+ const {c,g,db}=A.x,disk=books.backings.get('tianming_db'),reconcile=c.TM.Endturn.SaveReconcile;
+ const K=c.TM.Clock,now=()=>c.TM.SimTime.now(c.GM);
+ g.turn=1;c.TM.SimTime.ensure(g);K.enable(g,{resetCycle:true});
+ if(compressed)g.fixtureLargePlain='测试存档体积，不是原玩家资料。'.repeat(15000);
+ for(let i=0;i<30;i++)assert((await K.stepDay(g)).ok);
+ await A.desk.normalAdvance();
+ const state=async(tab)=> (await tab.x.saved()).map(x=>[x.GM.turn,x.GM._tmTime.currentDay,x.GM.clock.lastInferenceDay,x.GM.clock.inferenceSeq]);
+ const atDay=n=>Array.from({length:2},()=>[2,n,n,n-29]);
+ assert.deepEqual(await state(A),atDay(30));
+ const beforeToken=c.SaveManager.configuredPhysicalParent(g).token;
+ assert((await K.stepDay(g)).ok);
+ A.x.chooseJudge(configuredDayJudge(c,30,31));
+ const readSuccesses=()=>A.desk.notices.filter(([k,v])=>k==='game:changed'&&v.what==='configured-clock').length;
+ const scan=disk.transactions.length;
+ disk.options.holdWrites=true;disk.options.abortThrows=true;
+ const running=A.begin();
+ async function until(get,debug){
+   for(let i=0;i<350;i++){
+     const out=get();if(out)return out;
+     await new Promise(r=>setTimeout(r,8));
+   }
+   assert.fail(debug+': '+JSON.stringify({state:reconcile.status(),errors:A.x.errors.slice(-5)}));
+ }
+ let pre=await until(()=>disk.transactions.slice(scan).find(t=>t.staged.some(r=>r.key==='pre_endturn')),'native pre checkpoint unavailable');
+ pre.complete();
+ const finish=await until(()=>disk.transactions.slice(scan).find(t=>t.staged.some(r=>r.key==='slot_0')),'native paired write unavailable');
+ assert.equal(db.fire(60000),1);
+ assert.equal(db.fire(5000),1);
+ await running;
+ assert.equal(reconcile.status().state,'awaiting-terminal-event',JSON.stringify({
+   errors:A.x.errors.slice(-8),status:db.api.writeStatus(),events:A.x.events.slice(-10),
+   slots:finish.staged.map(row=>[row.key,row.value?._compressed]),abortCount:finish.abortCalls
+ }));
+ assert.equal(readSuccesses(),0);
+ assert.equal(await db.api.readConfiguredClockAfterLateCommit(db.api.writeStatus().id),null);
+ assert.equal(await c.SaveManager.saveToSlot(0,'不得提前宣布的原卷'),false);
+ disk.options.holdWrites=false;disk.options.abortThrows=false;
+ if(mode==='abort'){
+   finish.abort();
+   await until(()=>reconcile.status().state==='aborted','confirmed native daily abort never resolved');
+   assert.equal(reconcile.archiveWritesBlocked(),false);
+   assert.deepEqual(await state(A),atDay(30));
+   assert.equal(now(),31);assert.equal(c.GM.clock.inferenceSeq,1);assert.equal(readSuccesses(),0);
+   A.x.chooseJudge(configuredDayJudge(c,30,31));await A.begin();
+   assert.deepEqual(await state(A),atDay(31));
+ }else{
+   const own=mode.startsWith('own');
+   let release,entered;
+   const gate=new Promise(r=>release=r),start=new Promise(r=>entered=r);
+   const real=db.api.readConfiguredClockAfterLateCommit,decodeRace=mode==='decode-race-gzip';
+   const codec=db.c.SaveCompression,decode=codec.decompress;
+   if(decodeRace){
+     let untouched=true;
+     codec.decompress=async function(data){
+       if(untouched){untouched=false;entered();await gate;}
+       return decode.call(this,data);
+     };
+   }else if(!own&&real)db.api.readConfiguredClockAfterLateCommit=async function(...args){entered();await gate;return real.apply(this,args);};
+   else if(!own){
+     const load=db.api.load;
+     db.api.load=async function(key){if(key==='slot_0'||key==='autosave'){entered();await gate;}return load.apply(this,arguments);};
+   }
+   finish.complete();
+   if(compressed)for(const id of ['slot_0','autosave']){
+     const raw=disk.rows('saves').get(id);
+     assert.equal(raw._compressed,true);
+     assert.deepEqual([...new Uint8Array(await raw.gameState.slice(0,2).arrayBuffer())],[0x1f,0x8b]);
+   }
+   if(own){
+     await until(()=>reconcile.status().state==='committed','exact late completion never resolved');
+     assert.deepEqual(await state(A),atDay(31));
+     assert.equal(readSuccesses(),1);
+     assert.notEqual(c.SaveManager.configuredPhysicalParent(g)?.token,beforeToken,'late native commit must issue this daily pair as the next exact predecessor');
+     assert((await K.stepDay(g)).ok);
+     A.x.chooseJudge(configuredDayJudge(c,31,32));await A.begin();
+     assert.deepEqual(await state(A),atDay(32));
+   }else{
+     await start;
+     await B.reopen();
+     const b=B.x.c;
+     if(mode==='equal-rewrite'){
+       const raw=await B.x.db.api.load('slot_0');
+       assert(await B.x.db.api.saveManyAtomic(['slot_0','autosave'].map(id=>({
+         id,gameState:raw.gameState,meta:{type:'auto',turn:raw.turn,campaignId:raw.campaignId,timelineId:raw.timelineId}
+       }))));
+     }else{
+       assert((await b.TM.Clock.stepDay(b.GM)).ok);
+       if(mode==='ordinary-next')await B.desk.normalAdvance();
+       else{
+         B.x.chooseJudge(configuredDayJudge(b,31,32));await B.begin();
+       }
+       assert.deepEqual(await state(B),atDay(32));
+     }
+     const latest=await B.x.saved(),stored=await B.x.db.api.load('pre_endturn');
+     const flushCount=A.x.events.filter(e=>e.startsWith('flush:')).length;
+     release();
+     const resolves=mode.startsWith('successor')||decodeRace;
+     await until(()=>['superseded','verification-required','committed'].includes(reconcile.status().state),'exact supersession check never returned');
+     if(decodeRace){
+       codec.decompress=decode;
+       assert.equal(reconcile.status().state,'verification-required','decoded original cannot win after the raw latest pair changes');
+       const checked=await reconcile.check();
+       assert.equal(checked.state,'superseded','a fresh native pair read may validate the successor');
+     }
+     assert.equal(reconcile.status().state,resolves?'superseded':'verification-required');
+     assert.equal(readSuccesses(),0,'never present the old daily window as a new completed action');
+     assert.equal(A.x.events.filter(e=>e.startsWith('flush:')).length,flushCount);
+     assert.equal(await c.SaveManager.saveToSlot(0,'旧卷不能覆写'),false);
+     assert.deepEqual(await B.x.saved(),latest);
+     assert.deepEqual(await B.x.db.api.load('pre_endturn'),stored);
+     db.api.readConfiguredClockAfterLateCommit=real;
+     if(resolves){
+       assert.equal(reconcile.archiveWritesBlocked(),true);
+       await assert.rejects(uiLoader(c).load('slot:1'),/尚未提交|只可/);
+       await A.reopen();
+       assert.equal(reconcile.archiveWritesBlocked(),false);
+       assert.equal(now(),32);
+       assert((await K.stepDay(c.GM)).ok);
+       A.x.chooseJudge(configuredDayJudge(c,32,33));await A.begin();
+       assert.deepEqual(await state(A),atDay(33));
+     }else{
+       assert.equal(db.api.writeStatus().blocked,true,'unrelated pair must not clear the actual write barrier');
+       await assert.rejects(uiLoader(c).load('slot:0'),/尚未提交/);
+     }
+   }
+ }
+ if(compressed)assert.equal((await B.x.db.api.load('slot_0'))?.gameState.GM.fixtureLargePlain?.length,g.fixtureLargePlain.length);
+ assert.equal(monthly,1);
+ console.log('PASS native configured day late terminal result and exact physical recovery',mode);
 }
 async function clockTransaction(mode){
  const x=await world(),{c,g,db}=x;
@@ -2385,4 +2539,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-clock-day')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','zero-window','no-predecessor','moves-after-offer','pending-review','march','private-order','invalid-history','late-review','late-date'])await replay(0,true,'','clock-day-'+mode);return;}if(process.argv.includes('--configured-previous-recall')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','pre-private','pre-invalid-proof','pre-foreign','pre-ambiguous','wire','settlement','write','pre-annal-access','pre-annal-acl','pre-annal-denial','pre-reopened-restricted','wire-annal','write-annal'])await replay(0,true,'','recall-'+mode);return;}if(process.argv.includes('--ordinary-clock-window')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','at-answer','at-write','wrong-sequence'])await clockTransaction(mode);return;}if(process.argv.includes('--configured-project')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['public','hidden','late','audit-denied','legacy-confidential','known-confidential','unmarked','explicit-denial','aliased-denial','audience-denial','unknown-scope','restricted-recipients','unverified-marker','confidential-place','public-with-legacy-false','late-confidential-place'])await replay(0,true,'','public-project-'+mode);return;}if(process.argv.includes('--configured-one-rejection')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','explicit-public','changed','public-after-offer','late-public-off','late-receipt','late-status','remote','forged','private','approved','two','reopened','public-off','legacy-secret','screened','closed-visibility','unknown-visibility','restricted-access','contradictory-audience','limited-list','sealed-category','unknown-public','restricted-receipt','wrong-from-id','wrong-sender-alias','wrong-presenter-id','wrong-author-id','wrong-paper-actor','wrong-recipient-alias','wrong-receiver-id','wrong-paper-target','wrong-recipient-name','wrong-receipt-sender','wrong-receipt-receiver','matching-route','matching-signed-recipient','wrong-signed-recipient','missing-route','missing-root-receipt','route-after-offer','late-receiver','late-receipt-identity','wrong-paper-org','wrong-paper-faction','wrong-faction-name','wrong-receiver-faction','wrong-receipt-org','wrong-current-sender-side','wrong-signed-org','wrong-signed-target-org','matching-org','missing-org','org-after-offer','late-org'])await replay(0,true,'','one-rejection-'+mode);return;}if(process.argv.includes('--configured-meeting')){await replay(0,true,'','actual-meeting');return;}if(process.argv.includes('--configured-ending')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','stale'])await replay(0,true,'','ending-'+mode);return;}if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-clock-late')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['own','own-gzip','successor','successor-gzip','decode-race-gzip','abort','equal-rewrite','ordinary-next'])await configuredLateClock(mode);return;}if(process.argv.includes('--configured-clock-day')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','zero-window','no-predecessor','moves-after-offer','pending-review','march','private-order','invalid-history','late-review','late-date'])await replay(0,true,'','clock-day-'+mode);return;}if(process.argv.includes('--configured-previous-recall')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','pre-private','pre-invalid-proof','pre-foreign','pre-ambiguous','wire','settlement','write','pre-annal-access','pre-annal-acl','pre-annal-denial','pre-reopened-restricted','wire-annal','write-annal'])await replay(0,true,'','recall-'+mode);return;}if(process.argv.includes('--ordinary-clock-window')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','at-answer','at-write','wrong-sequence'])await clockTransaction(mode);return;}if(process.argv.includes('--configured-project')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['public','hidden','late','audit-denied','legacy-confidential','known-confidential','unmarked','explicit-denial','aliased-denial','audience-denial','unknown-scope','restricted-recipients','unverified-marker','confidential-place','public-with-legacy-false','late-confidential-place'])await replay(0,true,'','public-project-'+mode);return;}if(process.argv.includes('--configured-one-rejection')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','explicit-public','changed','public-after-offer','late-public-off','late-receipt','late-status','remote','forged','private','approved','two','reopened','public-off','legacy-secret','screened','closed-visibility','unknown-visibility','restricted-access','contradictory-audience','limited-list','sealed-category','unknown-public','restricted-receipt','wrong-from-id','wrong-sender-alias','wrong-presenter-id','wrong-author-id','wrong-paper-actor','wrong-recipient-alias','wrong-receiver-id','wrong-paper-target','wrong-recipient-name','wrong-receipt-sender','wrong-receipt-receiver','matching-route','matching-signed-recipient','wrong-signed-recipient','missing-route','missing-root-receipt','route-after-offer','late-receiver','late-receipt-identity','wrong-paper-org','wrong-paper-faction','wrong-faction-name','wrong-receiver-faction','wrong-receipt-org','wrong-current-sender-side','wrong-signed-org','wrong-signed-target-org','matching-org','missing-org','org-after-offer','late-org'])await replay(0,true,'','one-rejection-'+mode);return;}if(process.argv.includes('--configured-meeting')){await replay(0,true,'','actual-meeting');return;}if(process.argv.includes('--configured-ending')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','stale'])await replay(0,true,'','ending-'+mode);return;}if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

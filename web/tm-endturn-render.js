@@ -291,9 +291,10 @@ function _endTurn_saveSnapshot(ctx) {
         type: 'auto', turn: _endturnSaveTurn,
         scenarioName: _sc3 ? _sc3.name : '', eraName: _endturnSaveGM.eraName || ''
       };
-      ctx.meta.acceptReconciledCommit = async function() {
+      ctx.meta.acceptReconciledCommit = async function(clockSource) {
         if (!_endturnSaveStillCurrent()) throw new Error('核对后的保存不再属于当前世界');
-        _acceptCommit({ state: 'committed', transactionId: String(ctx.meta.transactionId || ''), slots: ['autosave','slot_0'].map(function(id) {
+        _acceptCommit({ state: 'committed', transactionId: String(ctx.meta.transactionId || ''),
+          ...(clockSource?{configuredClockSource:clockSource}:{}), slots: ['autosave','slot_0'].map(function(id) {
           return { id: id, turn: _endturnSaveTurn, campaignId: _canonicalIdentity.campaignId, timelineId: _canonicalIdentity.timelineId };
         }) });
         if (!_canonicalCommitted) throw new Error('无法确认恢复后的主存档回执');

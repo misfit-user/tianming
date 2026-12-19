@@ -463,7 +463,9 @@ const saves = {
     // 这些入口都已等待各自的 fullLoadGame。不能再借用其他开局或读档的 game:entered 事件。
     const view = rehearse()?.partition?.() ? archiveView : null;
     const k = String(key);
-    const newerOriginal = k === 'slot:0' && !view?.resume && w.TM?.Endturn?.SaveReconcile?.supersededRead?.(w.GM,w.P);
+    const reconcile = w.TM?.Endturn?.SaveReconcile;
+    const newerOriginal = k === 'slot:0' && !view?.resume &&
+      (reconcile?.supersededRead?.(w.GM,w.P) || reconcile?.configuredReadOrigin?.(w.GM,w.P)?.clockSuccessor);
     if (w.GM && (w.GM._endTurnBusy || w.GM._endTurnCommitPending && !newerOriginal)) throw new Error('回合尚未提交，请稍候再读档');
     if (view && !view.current()) throw new Error('隔离案卷确认已失效');
     const manager = w.SaveManager, originalGM = w.GM, originalP = w.P;

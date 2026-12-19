@@ -188,6 +188,7 @@ var TM_SaveDB = (function() {
   // similarly named property on an exception is diagnostic, not authority.
   var _writeFailures = new WeakMap(), _configuredFences = new WeakMap();
   var _configuredReadTokens = new WeakMap(), _configuredReadSources = new WeakMap(), _configuredClockPayloads = new WeakMap();
+  var _configuredClockWrites = new WeakMap();
   function _certifyWriteFailure(error, op, guard, outcome) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
     _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome, ...(op.reason ? { reason: op.reason } : {}) }) });
@@ -269,7 +270,7 @@ var TM_SaveDB = (function() {
           var error = new Error('主存档写入等待超时，正在确认事务中止'); error.name = 'TimeoutError'; error.code = 'SAVE_WRITE_TIMEOUT';
           abort(error);
         }, WRITE_WAIT_MS);
-        if (!refereeFence) writer(tx);
+        if (!refereeFence) writer(tx,outcomeRecord,connection);
         else _compareRefereeWrite(tx, refereeFence, function(matched,reason) {
           if (settled || abortRequested) return;
           try {
@@ -285,7 +286,7 @@ var TM_SaveDB = (function() {
               return;
             }
             writeQueued = true;
-            writer(tx);
+            writer(tx,outcomeRecord,connection);
           } catch (error) { abort(error); }
         }, abort);
       } catch (error) { if (tx) abort(error); else end(error); }
@@ -826,10 +827,17 @@ var TM_SaveDB = (function() {
     }
     var txStores = [SAVE_STORE, SAVE_META_STORE];
     if (turnPublishReceipt) txStores.push(TURN_PUBLISH_RECEIPT_STORE);
-    return _runStorageWrite(txStores, 'canonical-save', function(tx) {
+    return _runStorageWrite(txStores, 'canonical-save', function(tx,operation,connection) {
       var payloadStore = tx.objectStore(SAVE_STORE), metadataStore = tx.objectStore(SAVE_META_STORE);
       records.forEach(function(record) { payloadStore.put(record); metadataStore.put(_toSaveMetadata(record)); });
       if (turnPublishReceipt) tx.objectStore(TURN_PUBLISH_RECEIPT_STORE).put(turnPublishReceipt);
+      // This evidence is attached only after the actual fenced native put
+      // requests. A guessed operation number or an application error cannot mint it.
+      if(refereeFence?.clockCommit){
+        var ids=['slot_0','autosave'],pair=ids.map(id=>records.find(row=>row.id===id));
+        _configuredClockWrites.set(operation,{...refereeFence.clockCommit,connection,
+          witnesses:pair.map((row,i)=>_configuredRowWitness(row,ids[i],true))});
+      }
     }, callerGuard, refereeFence).then(function() { committed(); return true; }).catch(function(error) {
       return _retryStorageQuota(error, true, _retryCount, writeGuard, records.map(function(record) { return record.id; }), function() { return _putSaveRecordsAtomic(records, writeGuard, 1, turnPublishReceipt, onCommitted, callerGuard, refereeFence); });
     });
@@ -1096,7 +1104,7 @@ var TM_SaveDB = (function() {
       blobHint=[row.gameState.size,row.gameState.type];
     }
     var head=JSON.stringify([row.id,row.type,row.turn,row.timestamp,row.campaignId,row.timelineId,
-      row.snapshotId,row.commitState,row._compressed===true,row.archiveWriteVersion,blobHint]);
+      row.snapshotId,row.commitState,row._compressed===true,row.archiveWriteVersion,blobHint,row._configuredDaySeal??null]);
     var raw=versioned && (!exactPlain || row._compressed===true) ? null :
       typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
     return {head:head,raw:raw};
@@ -1117,7 +1125,7 @@ var TM_SaveDB = (function() {
        !Number.isFinite(c.lastMonthlyDay)||c.lastMonthlyDay<0||c.lastMonthlyDay>t.currentDay||
        !Number.isFinite(c.lastInferenceDay)||c.lastInferenceDay<0||c.lastInferenceDay>t.currentDay)return null;
     var click=state._preEndturn;
-    return Object.freeze({campaign:g._campaignId,timeline:g._timelineId,turn:g.turn,day:t.currentDay,
+    return Object.freeze({campaign:g._campaignId,timeline:g._timelineId,turn:g.turn,day:t.currentDay,sid:g.sid,actor:g.playerCharacterId,
       lastInferenceDay:c.lastInferenceDay,inferenceSeq:c.inferenceSeq,monthlySeq:c.monthlySeq,lastMonthlyDay:c.lastMonthlyDay,
       snapshotId:click?.snapshotId||null,committedClick:click?.turn===g.turn&&click.commitState==='committed'});
   }
@@ -1186,7 +1194,8 @@ var TM_SaveDB = (function() {
       if(clock&&(!await _configuredClockPredecessor(primary,mirror,clock)||_db!==connection||!_available||_writeSafety))return null;
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock});
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,
+      parentVersion:clock&&/^[a-f0-9]{32}$/.test(records[1]?.archiveWriteVersion||'')?records[1].archiveWriteVersion:null});
     return token;
   }
 
@@ -1399,7 +1408,7 @@ var TM_SaveDB = (function() {
       var archiveWriteVersion = _available && _db && frozen.some(function(item) {
         return _versionedOrdinarySlot(item.id);
       }) ? _newArchiveWriteVersion() : '';
-      var records = [], refereeFence = null;
+      var records = [], refereeFence = null, daySeal=null;
       if (options.configuredFence) {
         if (typeof options.configuredFence.click!=='string'||!options.configuredFence.click||!transactionId||
             frozen.length!==2||frozen[0].payloadPromise!==frozen[1].payloadPromise||
@@ -1407,8 +1416,14 @@ var TM_SaveDB = (function() {
               x.meta.turn===frozen[0].meta.turn&&x.meta.campaignId===frozen[0].meta.campaignId&&x.meta.timelineId===frozen[0].meta.timelineId)))
           throw new Error('普通回合最终双槽身份不符。');
         refereeFence=_freezeConfiguredFence(options,frozen[0].meta,frozen[0].meta.turn,options.configuredFence.click);
-        if(refereeFence.source.clock&&JSON.stringify(clockOption)!==JSON.stringify(refereeFence.source.clock))
-          throw Error('双槽缺少确认过的原日钟日窗。');
+        if(refereeFence.source.clock){
+          if(JSON.stringify(clockOption)!==JSON.stringify(refereeFence.source.clock))
+            throw Error('双槽缺少确认过的原日钟日窗。');
+          // Physical lineage is not in GM/P, does not survive export/import,
+          // and derives from the version compared by this exact native CAS.
+          daySeal=Object.freeze({parent:refereeFence.source.parentVersion,from:clockOption.fromDay,to:clockOption.toDay,
+            sequence:clockOption.inferenceSeq+1});
+        }
       } else if (options.refereeFence) {
         if (typeof options.refereeFence.click !== 'string' || !options.refereeFence.click || !transactionId ||
             frozen.length !== 2 || frozen[0].payloadPromise !== frozen[1].payloadPromise ||
@@ -1448,6 +1463,7 @@ var TM_SaveDB = (function() {
           timelineId: item.meta.timelineId || '',
           ...(archiveWriteVersion && _versionedOrdinarySlot(item.id) ?
             { archiveWriteVersion: archiveWriteVersion } : {}),
+          ...(daySeal?{_configuredDaySeal:daySeal}:{}),
           ...(refereeArchive ? { refereeArchive: refereeArchive } : {}),
           ...(refereeFence && refereeFence.kind!=='configured' ? { refereeWriteId: transactionId } : {}),
           gameState: isCompressed ? compressed : payload.json,
@@ -1461,6 +1477,7 @@ var TM_SaveDB = (function() {
          _configuredClockHasPhase(candidate,clockOption,true,false)&&['slot_0','autosave'].every(id=>
            records.some(r=>r.id===id&&r.type==='auto'&&r.turn===candidate.turn&&
              r.campaignId===candidate.campaign&&r.timelineId===candidate.timeline)))clockState=candidate;
+      if(daySeal&&clockState)refereeFence.clockCommit={clock:clockState,json:payloads[0].json,version:archiveWriteVersion};
       if (!_writeStillAllowed()) return false;
       savedRecords = records;
       return _perfWithSpan('save.idbCommit', function() {
@@ -1774,13 +1791,11 @@ var TM_SaveDB = (function() {
     },[],requireComplete);
   }
 
-  // Only a retired configured view uses this stricter path. Start with a
-  // complete native pair and retain its original physical write through hydration.
-  async function readConfiguredLatestArchive(origin) {
-    if (rehearsalPartition || !_db || !_available || _openFailure || _writeSafety ||
+  async function _observeConfiguredPair(origin,live,stage) {
+    if (rehearsalPartition || !_db || !_available || _openFailure || !live() ||
         !origin?.sid || !origin.campaignId || !Number.isSafeInteger(origin.turn)) return null;
     var ids=['slot_0','autosave'], connection=_db;
-    var pair=await _readCanonicalArchivePair('configured-reopen-source',ids,true);
+    var pair=await _readCanonicalArchivePair(stage,ids,true);
     var slot=pair[0],mirror=pair[1];
     if (!slot || !mirror || !pair.every(function(row,i) {
       return row.id===ids[i] && row.type==='auto' && Number.isSafeInteger(row.turn) &&
@@ -1796,13 +1811,58 @@ var TM_SaveDB = (function() {
     // write identities attest those reads without another asynchronous decode.
     var json=slot._compressed===true ? await SaveCompression.decompress(slot.gameState) : witnesses[0].raw;
     var mirrorJson=slot._compressed===true ? await SaveCompression.decompress(mirror.gameState) : witnesses[1].raw;
-    if (typeof json!=='string' || json!==mirrorJson || _db!==connection || _writeSafety) return null;
-    var state=JSON.parse(json), g=state?.GM;
+    if (typeof json!=='string' || json!==mirrorJson || _db!==connection || !live()) return null;
+    var state=JSON.parse(json), g=state?.GM, clock=_configuredClockState(state);
     if (!g || !state.P || g.sid!==origin.sid || g._campaignId!==slot.campaignId ||
         g._timelineId!==slot.timelineId || g.turn!==slot.turn) return null;
+    return {json,state,clock,slot,mirror,sourceWitness,connection,witnesses};
+  }
+
+  // Keep the raw physical comparison authoritative, including after gzip
+  // decode. Never decode again after this final completed readonly transaction.
+  async function _configuredPairStill(pair,live,stage) {
+    if(!pair||_db!==pair.connection||!_available||_openFailure||!live())return false;
+    var ids=['slot_0','autosave'], latest=await _readCanonicalArchivePair(stage,ids,true);
+    return _db===pair.connection&&_available&&!_openFailure&&live()&&latest.length===ids.length&&
+      ids.every((key,i)=>_configuredRowMatches(pair.witnesses[i],latest[i],key,true));
+  }
+
+  // Only a retired configured view uses this stricter reload path.
+  async function readConfiguredLatestArchive(origin) {
+    var pair=await _observeConfiguredPair(origin,()=>!_writeSafety,'configured-reopen-source');
+    if(!pair)return null;
+    var {slot,state,clock,sourceWitness,connection,witnesses}=pair,due=origin.clockSuccessor;
+    if(due&&(!clock||slot.archiveWriteVersion!==due.version||clock.actor!==due.actor||clock.timeline!==due.timeline||
+       clock.turn!==due.turn||clock.monthlySeq!==due.month||clock.inferenceSeq!==due.sequence||clock.day!==due.day||
+       clock.lastInferenceDay!==due.day))return null;
     slot.gameState=state;delete slot._compressed;
     return _registerConfiguredSource(slot,{witness:sourceWitness,campaign:slot.campaignId,timeline:slot.timelineId,
-      turn:slot.turn,reopen:{connection:connection,witnesses:witnesses}});
+      turn:slot.turn,reopen:{connection,witnesses}});
+  }
+
+  async function readConfiguredClockAfterLateCommit(id) {
+    var op=_uncertainWrites.get(String(id)), tried=_configuredClockWrites.get(op);
+    const live=()=>!!tried&&_writeSafety===op&&_db===tried.connection&&op.stage==='canonical-save'&&op.outcome==='committed';
+    if(!live()||!tried.clock.actor)return null;
+    var old=tried.clock,pair=await _observeConfiguredPair({sid:old.sid,campaignId:old.campaign,turn:old.turn},
+      live,'configured-day-late-source');
+    if(!pair||!pair.clock||pair.clock.actor!==old.actor)return null;
+    var {slot,mirror,clock,witnesses}=pair, own=pair.json===tried.json&&
+      witnesses.every((now,i)=>now&&tried.witnesses[i]&&now.head===tried.witnesses[i].head&&now.raw===tried.witnesses[i].raw);
+    var successor=null,seal=slot._configuredDaySeal;
+    if(!own&&tried.version&&slot.archiveWriteVersion&&slot.archiveWriteVersion!==tried.version&&
+       seal&&seal.parent===tried.version&&JSON.stringify(seal)===JSON.stringify(mirror._configuredDaySeal)&&
+       seal.from===old.day&&seal.to===clock.day&&clock.day>old.day&&clock.lastInferenceDay===clock.day&&
+       clock.turn===old.turn&&clock.monthlySeq===old.monthlySeq&&clock.lastMonthlyDay===old.lastMonthlyDay&&
+       seal.sequence===clock.inferenceSeq&&clock.inferenceSeq===old.inferenceSeq+1&&
+       (clock.timeline===old.timeline||pair.state.GM._parentTimelineId===old.timeline&&pair.state.GM._forkTurn===old.turn))
+      successor=Object.freeze({version:slot.archiveWriteVersion,actor:clock.actor,timeline:clock.timeline,turn:clock.turn,
+        month:clock.monthlySeq,sequence:clock.inferenceSeq,day:clock.day});
+    if((!own&&!successor) || !await _configuredPairStill(pair,live,'configured-day-late-final'))return null;
+    if(successor)return Object.freeze({state:'superseded',successor});
+    var source=Object.freeze({});
+    _configuredReadSources.set(source,{witness:pair.sourceWitness,campaign:clock.campaign,timeline:clock.timeline,turn:clock.turn,clock});
+    return Object.freeze({state:'committed',source});
   }
 
   async function configuredLatestArchiveMatches(token) {
@@ -1812,9 +1872,7 @@ var TM_SaveDB = (function() {
     // for a later configured turn, never pin two full plain copies to the world.
     delete source.reopen;
     if (rehearsalPartition || _db!==reopen.connection || !_available || _openFailure || _writeSafety) return false;
-    var ids=['slot_0','autosave'], pair=await _readCanonicalArchivePair('configured-reopen-final',ids,true);
-    return _db===reopen.connection && _available && !_openFailure && !_writeSafety && pair.length===ids.length &&
-      ids.every((key,i)=>_configuredRowMatches(reopen.witnesses[i],pair[i],key,true));
+    return _configuredPairStill(reopen,()=>!_writeSafety,'configured-reopen-final');
   }
 
   async function configuredQuotaArchiveMatches(expected) {
@@ -2273,6 +2331,7 @@ var TM_SaveDB = (function() {
     configuredClockSourceIdentity: token=>_configuredReadSources.get(token)?.clock||null,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
     readRefereeArchiveAfterLateCommit: readRefereeArchiveAfterLateCommit,
+    readConfiguredClockAfterLateCommit: readConfiguredClockAfterLateCommit,
     readInitialRefereeArchive: readInitialRefereeArchive,
     readNextRefereeArchive: readNextRefereeArchive,
     assertWritable: _assertStorageWritable,

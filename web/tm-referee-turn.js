@@ -887,6 +887,8 @@
     const recalled=earlierReview&&!previous?TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview):null;
     if(remembered)phase.recall={previous,remembered};
     if(recalled)phase.reviewRecall={earlierReview,recalled};
+    const ruling=earlierReview&&!previous&&!recalled?
+      TM.Timeline.configuredDayRulingAnnalCandidate(ref.g,earlierReview,win):null;
     const matter=project?'p/'+ref.turn+'/project/day-school':null;
     const closeout=project?'p/'+ref.turn+'/closeout/day-note':null;
     const reminder=review?'p/'+ref.turn+'/review/day-due':null;
@@ -995,6 +997,11 @@
       if(remembered&&api.dayMemory(ref.g,previous)!==remembered||
          recalled&&TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview)!==recalled)
         throw message('REFEREE_SOURCE_CHANGED','前一日窗的公开记要已失去原据。');
+      if(ruling){
+        const retained=scope.caseStory?TM.Timeline.configuredDayRulingAnnalRetained(ref.g,ruling,scope.caseStory):
+          JSON.stringify(TM.Timeline.configuredDayRulingAnnalCandidate(ref.g,earlierReview,win))===JSON.stringify(ruling);
+        if(!retained)throw message('REFEREE_SOURCE_CHANGED','待入史的真人原批已失去原据。');
+      }
     }catch(error){wireError=error;throw error;}};
     async function send(conv,opts,stage='judge'){
       beforeWire();
@@ -1020,7 +1027,8 @@
     const checked=faces.map(face=>faceReceipts.get(face.id));
     if(checked.some(r=>!r)||new Set(checked).size!==faces.length)
       throw message('REFEREE_MEMO_INVALID','五面核阅没有完整且唯一的本窗回执，日窗未封存。');
-    const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:review?[{id:phase.reviewStamp.receipt,text:readFact}]:[];
+    const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:review?[{id:phase.reviewStamp.receipt,text:readFact}]:
+      ruling?[{id:ruling.receipt,text:ruling.text}]:[];
     const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
     if(!parseOrder(orderCandidate(order),visible))
@@ -1034,9 +1042,15 @@
         inferenceSeq:win.inferenceSeq+1,matter,receipt:p.receipt,before:p.before,after:p.after});
       ref.g._refereeDayProjectReceipt=phase.seal;
     }
+    if(ruling){
+      scope.caseStory=TM.Timeline.stageConfiguredDayRulingAnnal(ref.g,earlierReview,win,ruling);
+      if(!scope.caseStory)throw message('REFEREE_SOURCE_CHANGED','待入史的真人原批未能按原据登记。');
+      scope.caseStorySource=ruling;
+    }
     // Store only typed references, never the complaint, project, model
     // prose or a claim that an unreported matter did not occur.
     const source=project?{kind:'school',...scope.closeout}:review?{kind:'review',matter:reminder,receipt:phase.reviewStamp.receipt}:
+      ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
     scope.note=appendDayNote(ref,win,source,checked);
     scope.phase='verified';
@@ -1340,6 +1354,8 @@
       if(!TM.Clock.matchesInferenceWindow(ref.g,ref.configured.clockWindow,true,canonical)||
          !matchesDayNote(ref.g,day.note)||canonical&&!matchesDayNote(canonical,day.note))
         throw message('REFEREE_MEMO_INVALID','日窗封存前丢失本窗核阅记要或原日序，不提交。');
+      if(day.caseStorySource&&!TM.Timeline.configuredDayRulingAnnalRetained(ref.g,day.caseStorySource,day.caseStory,canonical))
+        throw message('REFEREE_SOURCE_CHANGED','真人原批史条或原据封盘前有变。');
       const recall=ref.configured.clockPhase.recall;
       if(recall){
         const {previous,remembered}=recall;

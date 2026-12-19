@@ -326,7 +326,7 @@ var SaveManager = {
       if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
         var loadOptions = { source: source };
-        loadOptions.retainNativeOfficeAnnals = !!(newest||configuredOrigin||
+        loadOptions.retainNativeAnnals = !!(newest||configuredOrigin||
           record.id===slotKey&&(record.type==='manual'||record.type==='auto'));
         if (quotaArchive) {
           // The in-flight view cannot present the proof. If lost, withdraw it

@@ -180,8 +180,10 @@ export function createArchive({ root, game, profile, onPerson }) {
     const prof = profile();
     const c = A.CATS.find((k) => k.key === cat);
     const scope = [c.label, type, who && `人：${who}`, where && `地：${where}`, q && `检：${q}`].filter(Boolean).join(' · ');
-    const lines = [`${prof.annals.archive}抄录　${scope}　共${num(rows.length)}卷`, ''];
-    for (const x of rows) {
+    const portable=rows.filter(x=>!x.privateLocal);
+    if(!portable.length){toast('此处没有可抄录的公卷');return;}
+    const lines = [`${prof.annals.archive}抄录　${scope}　共${num(portable.length)}卷`, ''];
+    for (const x of portable) {
       lines.push(`【${x.title}】${[x.type, x.when].filter(Boolean).join(' · ')}${x.auth !== 'faith' ? `（${A.AUTH[x.auth]}）` : ''}`);
       lines.push(x.text || '');
       if (x.note) lines.push(`〔${prof.annals.note}〕${x.note}`);
@@ -193,7 +195,7 @@ export function createArchive({ root, game, profile, onPerson }) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    toast(`已抄录${num(rows.length)}卷`);
+    toast(`已抄录${num(portable.length)}卷`);
   }
 
   function reload() {
@@ -228,6 +230,8 @@ export function createArchive({ root, game, profile, onPerson }) {
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
-  game.on('game:changed', () => { if (opened) reload(); });
+  const refresh=()=>{if(opened)reload();};
+  game.on('game:changed',refresh);
+  game.on('view:changed',refresh);
   return { show, hide, get opened() { return opened; } };
 }

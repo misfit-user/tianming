@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "828e4554e910bbed06e11c273d81260a74cfe151670fbaf84a272297b85fb6bc",
-      "size": 18493
+      "sha256": "20af536399b4acdecb65b6dc91c2370296f204f75eee68aaf44c20fe0944ce9d",
+      "size": 18993
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "51b509d4ca4e3e47d131dda063f510da4fe9f3406c29be33e40e00a7cff3e3b7",
-      "size": 96324
+      "sha256": "97527eccbb4bed3a3256e8462ca7f6e8b003522891a9a0cf379a1b4f1a683d36",
+      "size": 97478
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6256,13 +6256,13 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "10def4e734d6962da756d942b7acaec38d77a19fee522e776dc523206347bb6d",
-      "size": 181015
+      "sha256": "f686df27b5d96eee96cf891d08daed4ea9690be46dbfc0438768e58f3b93e4db",
+      "size": 180998
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "2410649d03450e9f826adafdc79e0aeb3e9db5f30b99d8b2ddab4c9e7028e125",
-      "size": 74001
+      "sha256": "584e54342257b180670b77d7fd382c33da7363c0d780d7583a9bb944d5052bc5",
+      "size": 73995
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "edcd137902d597c92c7a137abff403249a1f65f748f46ef9e5648eba62f260da",
+      "sha256": "6ba87dc27da31203a81908aae2341730aa51190a37737f1d3790e42b2a986ce4",
       "size": 180107
     },
     {
@@ -6461,8 +6461,8 @@
     },
     {
       "path": "tm-timeline.js",
-      "sha256": "0c12cd056e331f5b6fe06b9b90a8dfe5088249316d41fbad6d18b26f49961da6",
-      "size": 91960
+      "sha256": "df686dd3a0465f61cca1ae2a5da668ed4de7ec92ef469a5bab01908458d5bab6",
+      "size": 99456
     },
     {
       "path": "tm-tinyi-v3-edict-personnel.js",
@@ -6641,8 +6641,8 @@
     },
     {
       "path": "ui/adapter/archive.js",
-      "sha256": "8cdadd9ee282d07005e12a3b4c9f15f5926a29405837a2d6c12bea25f11e898c",
-      "size": 16562
+      "sha256": "4ae4b4f776e789ef391761e026f5f5ff2890f04f56c0f3c034a94618832e0c11",
+      "size": 16994
     },
     {
       "path": "ui/adapter/army.js",
@@ -7196,8 +7196,8 @@
     },
     {
       "path": "ui/screens/archive.js",
-      "sha256": "108798d96520b3673b80b3ff7fab36e3759344b5b35ef5eefde7302b1ddf06ab",
-      "size": 14372
+      "sha256": "4e9b1d6c453d7785c17ad6764ea057d35e22a27ac29c815affcada61a1be750d",
+      "size": 14563
     },
     {
       "path": "ui/screens/army.css",

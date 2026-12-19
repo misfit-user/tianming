@@ -193,7 +193,17 @@
     }
     return out===receipts?g:{...g,_npcActionState:{...st,receipts:out}};
   }
-  function portableWorld(g,{retainConfiguredQuota=false,retainDayProject=false,retainNativeOfficeAnnals=false}={}){
+  function stripNativeAnnalProofs(g){
+    const out=stripNativeOfficeAnnalProof(g),book=out?.corruption,history=book?.history;
+    const cases=history?.exposedCases;
+    if(!Array.isArray(cases)||!cases.some(row=>row&&Object.hasOwn(row,'_refereeDayCaseAnnal')))return out;
+    return {...out,corruption:{...book,history:{...history,exposedCases:cases.map(row=>{
+      if(!row||!Object.hasOwn(row,'_refereeDayCaseAnnal'))return row;
+      const {_refereeDayCaseAnnal,...original}=row;
+      return original;
+    })}}};
+  }
+  function portableWorld(g,{retainConfiguredQuota=false,retainDayProject=false,retainNativeAnnals=false}={}){
     if(!obj(g))return g;
     const localNote=r=>obj(r)&&(Object.hasOwn(r,'_refereeCloseout')||
       !retainDayProject&&Object.hasOwn(r,'_refereeDayCloseout'));
@@ -258,7 +268,7 @@
       }
       replace('_personalAnnals',annals);
     }
-    return retainNativeOfficeAnnals?out:stripNativeOfficeAnnalProof(out);
+    return retainNativeAnnals?out:stripNativeAnnalProofs(out);
   }
   // This is an owner-only personal annal index. Neither court nor public
   // historian nor portable copies consume it. Text is reconstructed only
@@ -307,5 +317,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeOfficeAnnalProof,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted};
 })(typeof window!=='undefined'?window:globalThis);

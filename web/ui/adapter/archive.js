@@ -200,6 +200,12 @@ export function catalog() {
       persons: arr(it.persons).length ? arr(it.persons).map(str) : personsIn(text), text
     });
   });
+  // The original connected court archive projects the retained day record
+  // from its source, not an unguarded copy of case contents in _chronicle.
+  for(const row of w.TM?.Timeline?.readConfiguredDayRulingAnnals?.(g)||[]){
+    push({id:row.id,cat:'biannian',sub:'chronicle',turn:row.turn,seq:row.day,
+      when:'第 '+row.day+' 日',type:'原批入史',title:'真人原批',body:row.text,text:row.text,privateLocal:true});
+  }
   // 编年·永久编年与年度正史
   (Array.isArray(g._chronicle) ? g._chronicle : []).forEach((c, i) => {
     if (!c || /paradigm|scenario|^system/i.test(String(c.type || ''))) return;   // 系统记账类不入馆（邸报同此）

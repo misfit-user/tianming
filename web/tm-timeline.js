@@ -797,7 +797,8 @@
     if(!original)return null;
     var token=Object.freeze({});
     configuredReviewArchives.set(token,{id:h.id,turn:G.turn,campaign:G._campaignId,timeline:G._timelineId,actor:G.playerCharacterId,
-      to:seal.to,proof:original.proof,receipt:JSON.stringify(stamp)});
+      to:seal.to,proof:original.proof,receipt:JSON.stringify(stamp),
+      arrival:JSON.stringify(_caseReviewArrival(G.timeline,h)),history:_reviewHistoryProof(h),sequence:seal.sequence});
     return token;
   }
   function configuredDayReviewMemory(G,token,saved,onlyId) {
@@ -816,6 +817,96 @@
        saved.playerCharacterId!==earlier.actor||!unchanged(saved)))return null;
     return '此前已核第 '+earlier.to+' 日：「'+view.title+'」的到期提醒已签收（原定第 '+h.day+' 日，实到第 '+h.resolvedDay+
       ' 日）。原案仍待处置，不是本日窗的新事实；不要重签、判案或记入本次成史。';
+  }
+
+  // A disposition and a deadline read are separate native facts. The
+  // original complaint remains the comparison source, not historian input.
+  function _configuredRulingAnnalBasis(G,id) {
+    var R=TM.Referee,live=global.GM,seat=R?.Pending?.playerSeat?.(live);
+    var owner=_ordinaryReviewOwner(G,global.P),projection=G===live?seat?.seat:TM.Seat?.of(null,G);
+    if(!seat?.ruler||seat.a.id!==owner?.[0]||seat.f.id!==owner[1]||G.playerCharacterId!==seat.a.id||
+       !projection?.ruler||projection.character?.id!==seat.a.id||projection.faction?.id!==seat.f.id||
+       R?.Writes?.localLedgerOwner?.()?.id!==seat.f.id||
+       global.__newui?.game?.perspective?.()?.previewing!==false||
+       TM.RefereeRehearsalStorage?.name||R?.Rehearsal?.partition?.())return null;
+    var tl=G.timeline, h=_oneReviewRow(tl?.history,id),a=h&&_caseReviewArrival(tl,h),source=a?.ordinaryScope;
+    var caseId=id.slice(CASE_REVIEW_PREFIX.length),bank=G.corruption?.history?.exposedCases,active=G.corruption?.activeCases;
+    var row=_oneReviewRow(bank,caseId),mark=row?._ordinaryDayCaseRuling,stamp=h?.refereeReviewRead;
+    if(!_reservedReviewId(id)||!_reviewStoreIntact(tl)||!Array.isArray(active)||active.some(e=>e?.id===caseId)||
+       tl.entries.some(e=>e?.id===id)||tl.pendingReview.some(e=>e?.id===id)||
+       h?.kind!=='deadline'||h.visibility!=='public'||h.status!=='executed'||_privateCaseRecord(h)||
+       source?.schema!==1||source.case!==caseId||source.sid!==G.sid||source.campaign!==G._campaignId||
+       source.actor!==seat.a.id||source.faction!==seat.f.id||!_ordinaryReviewMatter(h.source?.matterId)||
+       _privateCaseRecord(row)||_privateCaseRecord(mark)||_privateCaseRecord(stamp)||
+       mark?.schema!==1||mark.case!==caseId||mark.campaign!==G._campaignId||mark.actor!==seat.a.id||mark.faction!==seat.f.id||
+       row.status!=='resolved'||row.resolvedTurn!==mark.turn||row.resolvedAction!==mark.choice||
+       !['moderate','leave'].includes(mark.choice)||!Number.isSafeInteger(mark.day)||mark.day>_nowDay(G)||
+       stamp.schema!==2||stamp.turn!==mark.turn||stamp.sequence!==mark.readSequence||stamp.day>mark.day||
+       stamp.matter!=='p/'+mark.turn+'/review/'+encodeURIComponent('timeline:'+id)||stamp.receipt!==mark.receipt||
+       typeof stamp.receipt!=='string'||!/^r[1-9]\d{0,9}$/.test(stamp.receipt)||
+       !Number.isSafeInteger(stamp.day)||!Number.isSafeInteger(stamp.sequence))return null;
+    var ver=_caseReviewVersion(G,row,mark.turn);
+    if(!ver||ver.signature!==a.signature||h.title!=='限期复核·'+ver.title||h.summary!==ver.text)return null;
+    var log=G.evtLog,notice=log.find(e=>e?.type==='告状'&&e.ref===caseId);
+    var results=log.filter(e=>e?.type==='朝代'&&e.ref===caseId),result=results[0];
+    var template=global.CorruptionEngine?.EXPOSURE_CASES?.filter(t=>t?.id===row.templateId);
+    var choice=template?.length===1&&template[0].options.filter(o=>o?.id===mark.choice);
+    var option=Array.isArray(row.options)?row.options.filter(o=>o?.id===mark.choice):[];
+    var owned=r=>['factionId','ownerFactionId','sourceFactionId'].every(k=>r?.[k]==null||r[k]===''||r[k]===seat.f.id);
+    if(results.length!==1||!publicCorruptionSource(G,result,'event')||!owned(notice)||!owned(row)||!owned(result)||
+       choice?.length!==1||option.length!==1||!global.CorruptionEngine.boundedPlayerCaseOption(option[0])||
+       JSON.stringify(choice[0])!==JSON.stringify(option[0])||result.turn!==mark.turn||
+       result.credibility!=='high'||result.text!=='「'+ver.title+'」：'+choice[0].label)return null;
+    var history=_reviewHistoryProof(h),arrival=JSON.stringify(a),receipt=JSON.stringify(stamp);
+    return {row,mark,stamp,history,arrival,receipt,
+      proof:JSON.stringify([history,arrival,receipt,mark,result]),
+      text:'第 '+mark.day+' 日，本位真人亲批：'+result.text+'。据原处置入史，不重判。'};
+  }
+  function configuredDayRulingAnnalCandidate(G,token,win) {
+    var prior=configuredReviewArchives.get(token);
+    if(!prior||G!==global.GM||!win||win.turn!==prior.turn||win.fromDay!==prior.to||win.inferenceSeq!==prior.sequence||
+       G._campaignId!==prior.campaign||G.playerCharacterId!==prior.actor||
+       !(G._timelineId===prior.timeline||G._parentTimelineId===prior.timeline&&G._forkTurn===prior.turn))return null;
+    var x=_configuredRulingAnnalBasis(G,prior.id);
+    if(!x||x.row._refereeDayCaseAnnal||x.history!==prior.history||x.arrival!==prior.arrival||x.receipt!==prior.receipt||
+       x.mark.turn!==win.turn||x.mark.timeline!==G._timelineId||x.mark.day<win.fromDay||x.mark.day>win.toDay)return null;
+    return Object.freeze({id:prior.id,proof:x.proof,receipt:x.stamp.receipt,text:x.text});
+  }
+  function stageConfiguredDayRulingAnnal(G,token,win,candidate) {
+    var live=configuredDayRulingAnnalCandidate(G,token,win);
+    if(!live||JSON.stringify(live)!==JSON.stringify(candidate))return null;
+    var x=_configuredRulingAnnalBasis(G,live.id);
+    var stamp=Object.freeze({schema:1,campaign:G._campaignId,actor:x.mark.actor,faction:x.mark.faction,
+      day:x.mark.day,turn:x.mark.turn,case:x.mark.case,choice:x.mark.choice,receipt:x.mark.receipt,
+      readSequence:x.stamp.sequence,sequence:win.inferenceSeq+1,recordedDay:win.toDay});
+    x.row._refereeDayCaseAnnal=stamp; // arch-ok existing native case row, rolled back with original configured seal
+    return stamp;
+  }
+  function configuredDayRulingAnnalRetained(G,candidate,seal,saved) {
+    var same=function(world){
+      var x=_configuredRulingAnnalBasis(world,candidate.id);
+      return x?.proof===candidate.proof&&JSON.stringify(x.row._refereeDayCaseAnnal)===JSON.stringify(seal);
+    };
+    return G===global.GM&&same(G)&&(saved===undefined||same(saved));
+  }
+  function readConfiguredDayRulingAnnals(G) {
+    if(!G||G!==global.GM||!G.running||G.busy||G._endTurnBusy||G._endTurnCommitPending||G._loadHydrationPending||
+       G._clockMonthlyBusy||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||!Number.isSafeInteger(G.clock?.inferenceSeq))return [];
+    var out=[],bank=G.corruption?.history?.exposedCases;
+    for(var row of Array.isArray(bank)?bank:[]){
+      var seal=row?._refereeDayCaseAnnal;
+      if(seal?.schema!==1||seal.campaign!==G._campaignId||_privateCaseRecord(seal)||
+         typeof row.id!=='string'||seal.case!==row.id||
+         !Number.isSafeInteger(seal.recordedDay)||seal.recordedDay<seal.day||
+         seal.recordedDay>_nowDay(G)||!Number.isSafeInteger(seal.sequence)||seal.sequence>G.clock?.inferenceSeq)continue;
+      var x=_configuredRulingAnnalBasis(G,CASE_REVIEW_PREFIX+row.id),mark=x?.mark;
+      if(x?.row!==row||seal.actor!==mark.actor||seal.faction!==mark.faction||
+         seal.turn!==mark.turn||seal.day!==mark.day||seal.choice!==mark.choice||seal.receipt!==mark.receipt||
+         seal.readSequence!==x.stamp.sequence||seal.sequence!==seal.readSequence+1)continue;
+      out.push({id:'native-case-annal:'+row.id,day:seal.day,turn:seal.turn,text:x.text});
+    }
+    return out.sort((a,b)=>b.day-a.day).slice(0,20);
   }
 
   function acknowledgeConfiguredDayReview(G,win,offer,receipt) {
@@ -1721,6 +1812,10 @@
     configuredDayReviewRetained: configuredDayReviewRetained,
     configuredDayReviewArchiveOrigin: configuredDayReviewArchiveOrigin,
     configuredDayReviewMemory: configuredDayReviewMemory,
+    configuredDayRulingAnnalCandidate:configuredDayRulingAnnalCandidate,
+    stageConfiguredDayRulingAnnal:stageConfiguredDayRulingAnnal,
+    configuredDayRulingAnnalRetained:configuredDayRulingAnnalRetained,
+    readConfiguredDayRulingAnnals:readConfiguredDayRulingAnnals,
     settleCaseReviewInterval: settleCaseReviewInterval,
     caseReviewArrivalsRetained: caseReviewArrivalsRetained,
     readPublicCaseReview: readPublicCaseReview,

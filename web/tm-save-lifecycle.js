@@ -1773,7 +1773,7 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
       ['file-import','desktop-import'].includes(loadOptions.source))) _incomingGM=_portable(_incomingGM,{
     retainConfiguredQuota:loadOptions.source==='slot-0'&&loadOptions.retainConfiguredQuota===true,
     retainDayProject:loadOptions.source==='slot-0',
-    retainNativeOfficeAnnals:loadOptions.retainNativeOfficeAnnals===true&&
+    retainNativeAnnals:loadOptions.retainNativeAnnals===true&&
       (/^slot-\d+$/.test(loadOptions.source)||loadOptions.source==='legacy-auto-mirror')
   });
   // B2+ 读档一次性还原：若存档省略了官方剧本本体或未改动的官方地图静态几何，在此一次性拉齐再入后续校验与重绑定。
@@ -2734,7 +2734,7 @@ function _buildSaveState(options){
   // P.gameState 只允许出现在 project 外壳的最外层；清掉旧读档遗留的嵌套僵尸再装当前快照。
   try { if (pSnapshot && pSnapshot.gameState) delete pSnapshot.gameState; } catch (_) {}
   if (options.format === 'project') {
-    pSnapshot.gameState = globalThis.TM?.Referee?.PublicHistory?.stripNativeOfficeAnnalProof?.(gmSnapshot) || gmSnapshot;
+    pSnapshot.gameState = globalThis.TM?.Referee?.PublicHistory?.stripNativeAnnalProofs?.(gmSnapshot) || gmSnapshot;
     return pSnapshot;
   }
   return { GM: gmSnapshot, P: pSnapshot };

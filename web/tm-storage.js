@@ -1890,10 +1890,23 @@ var TM_SaveDB = (function() {
   async function readConfiguredLatestArchive(origin) {
     var pair=await _observeConfiguredPair(origin,()=>!_writeSafety,'configured-reopen-source');
     if(!pair)return null;
-    var {slot,state,clock,sourceWitness,connection,witnesses}=pair,due=origin.clockSuccessor;
-    if(due&&(!clock||slot.archiveWriteVersion!==due.version||clock.actor!==due.actor||clock.timeline!==due.timeline||
-       clock.turn!==due.turn||clock.monthlySeq!==due.month||clock.inferenceSeq!==due.sequence||clock.day!==due.day||
-       clock.lastInferenceDay!==due.day))return null;
+    var {slot,mirror,state,clock,sourceWitness,connection,witnesses}=pair,due=origin.clockSuccessor;
+    if(due){
+      if(!clock||clock.actor!==due.actor||clock.turn!==due.turn||clock.monthlySeq!==due.month||
+         clock.lastMonthlyDay!==due.lastMonthlyDay||clock.lastInferenceDay!==clock.day)return null;
+      const same=slot.archiveWriteVersion===due.version&&clock.timeline===due.timeline&&
+        clock.inferenceSeq===due.sequence&&clock.day===due.day;
+      const seal=slot._configuredDaySeal, g=state.GM;
+      // The stale page may explicitly choose a later direct native successor.
+      // Two matching auto slots or calendar dates alone prove no ancestry.
+      // Older generations are not retained here; an unproved gap stays locked.
+      const next=!same&&/^[a-f0-9]{32}$/.test(slot.archiveWriteVersion||'')&&slot.archiveWriteVersion!==due.version&&
+        seal&&seal.parent===due.version&&JSON.stringify(seal)===JSON.stringify(mirror._configuredDaySeal)&&
+        seal.from===due.day&&seal.to===clock.day&&clock.day>due.day&&
+        seal.sequence===clock.inferenceSeq&&clock.inferenceSeq===due.sequence+1&&
+        (clock.timeline===due.timeline||g._parentTimelineId===due.timeline&&g._forkTurn===due.turn);
+      if(!same&&!next)return null;
+    }
     slot.gameState=state;delete slot._compressed;
     return _registerConfiguredSource(slot,{witness:sourceWitness,campaign:slot.campaignId,timeline:slot.timelineId,
       turn:slot.turn,reopen:{connection,witnesses}});
@@ -1916,7 +1929,7 @@ var TM_SaveDB = (function() {
        seal.sequence===clock.inferenceSeq&&clock.inferenceSeq===old.inferenceSeq+1&&
        (clock.timeline===old.timeline||pair.state.GM._parentTimelineId===old.timeline&&pair.state.GM._forkTurn===old.turn))
       successor=Object.freeze({version:slot.archiveWriteVersion,actor:clock.actor,timeline:clock.timeline,turn:clock.turn,
-        month:clock.monthlySeq,sequence:clock.inferenceSeq,day:clock.day});
+        month:clock.monthlySeq,lastMonthlyDay:clock.lastMonthlyDay,sequence:clock.inferenceSeq,day:clock.day});
     if((!own&&!successor) || !await _configuredPairStill(pair,live,'configured-day-late-final'))return null;
     if(successor)return Object.freeze({state:'superseded',successor});
     var source=Object.freeze({});

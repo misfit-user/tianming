@@ -140,19 +140,42 @@ async function ordinaryCaseReview(c,mode){
  assert.equal(JSON.stringify(g.corruption),corruption,'scheduling is not disposing of or editing the original complaint');
  assert.equal(t.currentDay,0);assert.equal(g.turn,1);
  if(mode==='review-private-before-due')notice.accessPolicy='ruler';
+ if(['review-transfer-case','review-transfer-both'].includes(mode))original.ownerFactionId='fb';
+ if(['review-transfer-notice','review-transfer-both'].includes(mode))notice.ownerFactionId='fb';
+ if(mode==='review-legacy-ordinary')delete g.timeline.caseReviewOnce[id].ordinaryScope;
+ const originalText=notice.text;
+ let result;
  for(let i=1;i<=5;i++){
-   assert((await K.stepDay(g,{silent:true})).ok);assert.equal(t.currentDay,i);
+   result=await K.stepDay(g,{silent:true});assert(result.ok);assert.equal(t.currentDay,i);
    if(i<5)assert(!g.timeline.pendingReview.some(x=>x.id===id));
  }
  const arrived=g.timeline.history.find(x=>x.id===id),pending=g.timeline.pendingReview.find(x=>x.id===id);
  assert(arrived);assert.equal(arrived.day,5);assert.equal(arrived.resolvedDay,5);
  assert.equal(arrived.receipt,null);assert.equal(arrived.refereeReviewRead,undefined);
  assert.equal(original.status,'pending');
- if(mode==='review-private-before-due'){
-   assert.equal(arrived.status,'invalidated');assert.equal(T.dueCaseReviewView(g,pending,arrived),null);
-   return console.log('PASS true daily arrival cannot promote an original that became private');
+ if(['review-private-before-due','review-transfer-case','review-transfer-notice','review-transfer-both','review-legacy-ordinary'].includes(mode)){
+   assert.equal(arrived.status,'invalidated','a transferred/restricted/unproved source must not execute');
+   assert.equal(T.dueCaseReviewView(g,pending,arrived),null);
+   assert(!T.listPendingReview(g).some(x=>x.id===id));assert(!T.promptText(g).includes(id));
+   assert(!result.timeline.deadlines.some(x=>x.id===id));
+   assert.equal(arrived.summary,'');assert.equal(original.status,'pending');assert.equal(notice.text,originalText);
+   return console.log('PASS true daily arrival does not expose or proceed on an invalid ordinary source',mode);
  }
  assert.equal(arrived.status,'executed');assert(T.dueCaseReviewView(g,pending,arrived));
+ if(mode==='review-transfer-after-due'){
+   assert(T.listPendingReview(g).some(x=>x.id===id));
+   original.ownerFactionId='fb';notice.sourceFactionId='fb';
+   assert.equal(T.dueCaseReviewView(g,pending,arrived),null);
+   assert(!T.listPendingReview(g).some(x=>x.id===id));assert(!T.promptText(g).includes(id));
+   const request={id,matter:'p/1/review/'+encodeURIComponent('timeline:'+id),receipt:'r11',day:5,resolvedDay:5,
+     signature:T.caseReviewView(g,original.id).signature};
+   assert.equal(T.acknowledgeCaseReviews(g,[request]),null);
+   assert.equal(T.consumePendingReview(g,{ids:[id]}),0);
+   assert.equal(T.consumePendingReview(g,{upToDay:5}),0);
+   assert.equal(arrived.refereeReviewRead,undefined);assert.equal(original.status,'pending');assert.equal(notice.text,originalText);
+   assert(!g.evtLog.some(x=>x!==notice&&String(x.text).includes('【期限到期】')));
+   return console.log('PASS previously delivered ordinary notice is withheld after transfer and cannot be consumed or signed');
+ }
  assert.equal(g.turn,1);assert.equal(g.clock.inferenceSeq,0);assert.equal(g.clock.monthlySeq,0);
  assert(await c.SaveManager.saveToSlot(1));
  const stored=(await c.TM_SaveDB.load('slot_1')).gameState.GM;

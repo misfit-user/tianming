@@ -271,7 +271,9 @@ var SaveManager = {
       var record = newest ? {name:'自动封存',gameState:JSON.parse(newest.json)} : configuredOrigin ?
         await db.readConfiguredLatestArchive(configuredOrigin) : await db.load(slotKey);
       if (configuredOrigin && (!record || typeof fullLoadGame !== 'function'))
-        throw new Error('未能核对同一原卷的最新双槽，请重新选择自动封存。');
+        throw new Error(configuredOrigin.clockSuccessor
+          ? '未能核准最新双槽接续已核原日窗。此窗仍只可核读；请在新窗口核对最新自动封存，不要在旧窗覆写或重办。'
+          : '未能核对同一原卷的最新双槽，请重新选择自动封存。');
       if (!read.current()) return false;
       if (mirrorOnly && (await TM_SaveDB.load('slot_0') !== null || !read.current())) return false;
       console.log('[loadFromSlot] 加载结果:', record ? ('有数据, keys:' + Object.keys(record).join(',')) : 'null');

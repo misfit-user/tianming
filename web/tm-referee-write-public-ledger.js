@@ -253,8 +253,162 @@
       actual.deliveredAmount===0&&actual.processedAmount===0&&actual.lostAmount===0?
       json([G.guoku,G.neitang,G.activeDisasters,G.letters,G.adminHierarchy,where?.id??x.region,actual]):null;
   }
+  // History is a different claim from funding. It must retain the old
+  // independently closed original plus a first credit from the true month.
+  function historicGrant(G,id){
+    var x=grantDisclosed(G,id),visible=R.PublicHistory?.sourceIsUnrestricted;
+    if(!x||!visible||!['promulgated','draft'].includes(x.e.status)||x.e.source!=='polish'||
+       x.e.withdrawn||x.e._withdrawn||x.e.revoked||x.e.cancelled)return null;
+    var lines=reliefRows(G.qijuHistory).filter(q=>q?._edictRef===id),n=lines[0];
+    if(lines.length!==1||n.category!=='诏令'||n.turn!==x.m.turn||n.time!==x.e.time||
+       n.content!=='【诏书·颁行天下·第'+x.e.polishVersion+'次润色·'+x.e.styleLabel+'】\n'+x.e.text||
+       ![x.e,x.t,x.m,x.o,x.t._reliefReceipts[0],n].every(z=>visible(z))||
+       reliefRows(G.letters).some(l=>l?._edictId===id))return null;
+    return {...x,ink:n,id,originKey:json([x.m,x.o,x.e.text,n])};
+  }
+  function exactOrder(G,x){
+    var found=reliefRows(G.transferOrders).filter(o=>o?.id===x.m.order||o?.edictId===x.id),o=found[0];
+    return found.length===1&&o.id===x.m.order&&o.edictId===x.id&&o.edictClauseIndex===0&&
+      o.createTurn===x.m.turn&&o.startTurn===x.m.turn+1&&Number.isSafeInteger(o.expectedEndTurn)&&
+      o.expectedEndTurn>o.startTurn&&o.fromAccount===reliefFrom&&o.toAccount==='regional'&&
+      o.amount===x.m.amount&&o.purpose===reliefPurpose&&o.toRegion===x.m.region?o:null;
+  }
+  function originalFundingNote(G,x,limit){
+    var notes=reliefRows(G._aiMemory).filter(n=>n?._refereeDayCloseout?.kind==='relief-funds'&&
+      n._refereeDayCloseout.receipt===x.m.receipt&&n._refereeDayCloseout.toDay===x.m.day&&n.turn===x.m.turn);
+    var row=notes.length===1&&notes[0],n=row?._refereeDayCloseout,visible=R.PublicHistory.sourceIsUnrestricted;
+    return n?.schema===1&&visible(row)&&visible(n)&&n.campaign===x.m.campaign&&n.timeline===x.m.timeline&&
+      n.matter==='p/'+x.m.turn+'/fiscal/day-relief'&&Number.isSafeInteger(n.sequence)&&n.sequence>0&&n.sequence<=limit&&
+      Number.isSafeInteger(n.fromDay)&&n.fromDay>=0&&n.fromDay<n.toDay&&Array.isArray(n.checked)&&
+      n.checked.length===5&&new Set(n.checked).size===5&&n.checked.every(r=>reliefReceipt.test(r)&&r!==n.receipt)?n:null;
+  }
+  function firstCreditCollector(G,prior,day){
+    var observed=new Map(),near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&
+      Math.abs(a-b)<=Math.max(1e-8,Math.abs(b)*1e-9);
+    return {
+      note(order,ledgerDelta){
+        if(G!==global.GM||!G._clockMonthlyBusy||G.turn!==prior+1||order?.createTurn!==prior||
+           !near(ledgerDelta,order.deliveredAmount))return;
+        var tracked=reliefRows(G._edictTracker).filter(t=>t?.id===order.edictId);
+        var x=tracked.length===1&&grantDisclosed(G,order.edictId);
+        if(!x||x.t._nativeDayGrantArrival||order!==exactOrder(G,{...x,id:order.edictId})||
+           order.status!=='transit'||order.processedAmount<=0||order.processedAmount>=order.amount||
+           order.deliveredAmount<=0||order.lostAmount<0||
+           !near(order.processedAmount,order.deliveredAmount+order.lostAmount))return;
+        var witness={order:order.id,gross:order.processedAmount,net:order.deliveredAmount,loss:order.lostAmount};
+        observed.set(order.edictId,observed.has(order.edictId)?null:witness);
+      },
+      seal(month){
+        if(G!==global.GM||!G._clockMonthlyBusy||G.turn!==prior+1||G.clock?.lastMonthlyDay!==day||
+           !month||TM.Clock.configuredMonthlyReceipt(G)!==month)return;
+        for(const [id,credit] of observed){
+          var x=credit&&grantDisclosed(G,id),order=x&&exactOrder(G,{...x,id});
+          if(!order||x.t._nativeDayGrantArrival||order.id!==credit.order||
+             order.processedAmount!==credit.gross||order.deliveredAmount!==credit.net||order.lostAmount!==credit.loss)continue;
+          x.t._nativeDayGrantArrival=Object.freeze({schema:1,edict:id,campaign:x.m.campaign,
+            timeline:G._timelineId,day,turn:G.turn,month,...credit});
+        }
+      }
+    };
+  }
+  function originalMonth(G,m){
+    var day=m?.day,id='monthly:'+(m?.turn-1)+':'+day,r=G._tmTime?.receipts?.[id];
+    return Number.isSafeInteger(day)&&day>=30&&Number.isSafeInteger(m.turn)&&m.turn>=2&&m.turn<=G.turn&&
+      r?.id===id&&r.fromTurn===m.turn-1&&r.toTurn===m.turn&&r.fromDay===day&&r.toDay===day&&r.days===30&&
+      m.month===json([id,r.fromTurn,r.toTurn,day,day,30,day-30]);
+  }
+  function reachedGrant(G,x){
+    var a=x?.t._nativeDayGrantArrival,o=x&&exactOrder(G,x);
+    var v=R.PublicHistory.sourceIsUnrestricted;
+    if(!a||a.schema!==1||!v(a)||a.edict!==x.id||a.campaign!==x.m.campaign||
+       a.turn!==x.m.turn+1||a.day<=x.m.day||!a.timeline||a.order!==x.m.order||!originalMonth(G,a)||
+       !Number.isFinite(a.net)||a.net<=0||!Number.isFinite(a.gross)||a.gross>=x.m.amount||
+       !Number.isFinite(a.loss)||a.loss<0||Math.abs(a.gross-a.net-a.loss)>1e-7||
+       !o||!v(o)||!['transit','completed'].includes(o.status)||
+       ![o.processedAmount,o.deliveredAmount,o.lostAmount].every(Number.isFinite)||
+       o.processedAmount<a.gross||o.deliveredAmount<a.net||o.lostAmount<a.loss)return null;
+    return {a,o};
+  }
+  function ownsGrant(G,x){
+    var seat=R.Pending?.playerSeat?.(global.GM),v=R.PublicHistory.sourceIsUnrestricted;
+    var places=TM.TaxPolicy?.catalog?.(G)?.filter(d=>d.id===x.m.region)||[],d=places[0]?.node;
+    return seat?.ruler&&seat.a.id===x.m.actor&&seat.f.id===x.m.side&&G.playerCharacterId===seat.a.id&&
+      W.localLedgerOwner()?.id===seat.f.id&&places.length===1&&places[0]?.allowed&&places[0]?.leaf&&d?.name===x.o.name&&
+      d.factionId===seat.f.id&&v(d,{censusPlace:true})&&
+      (G!==global.GM||W.placeOwnership(d,seat.f))&&global.__newui?.game?.perspective?.()?.previewing===false;
+  }
+  function eligibleCredit(G,x,rolled){
+    var y=reachedGrant(G,x),a=y?.a,o=y?.o;
+    if(!a||a.annal||!ownsGrant(G,x)||!rolled||a.day!==rolled.day||a.turn!==rolled.turn||
+       x.m.turn!==rolled.previousTurn||a.month!==rolled.receipt||a.timeline!==G._timelineId||
+       o.status!=='transit'||o.processedAmount!==a.gross||o.deliveredAmount!==a.net||o.lostAmount!==a.loss)return null;
+    const amount=n=>String(Number(n.toFixed(8)));
+    return {id:x.id,receipt:'first-credit:'+a.order+':'+a.day,origin:x.originKey,credit:json(a),
+      fact:'第 '+a.day+' 日，'+x.o.name+'赈银首期净入 '+amount(a.net)+' 两；本期经手 '+amount(a.gross)+
+        ' 两，损耗 '+amount(a.loss)+' 两，原尚未处理款仍在途。'};
+  }
+  function arrivalPreview(G,rolled){
+    if(G!==global.GM||!rolled)return null;
+    var found=reliefRows(G._edictTracker).filter(t=>t?._nativeDayGrantArrival).map(t=>
+      eligibleCredit(G,historicGrant(G,t.id),rolled)).filter(Boolean);
+    return found.length===1?Object.freeze(found[0]):null;
+  }
+  function pastFunding(G,seal){
+    if(!seal||!Number.isSafeInteger(seal.sequence)||seal.sequence<1)return null;
+    var found=reliefRows(G._edictTracker).filter(t=>t?._nativeDayGrant).map(t=>{
+      var x=historicGrant(G,t.id),o=x&&exactOrder(G,x);
+      return x&&x.m.turn===G.turn&&x.m.day<=seal.to&&originalFundingNote(G,x,seal.sequence)&&
+        o?.status==='pending'&&o.processedAmount===0&&o.deliveredAmount===0&&o.lostAmount===0?
+        Object.freeze({id:x.id,origin:x.originKey,order:o.id}):null;
+    }).filter(Boolean);
+    return found.length===1?found[0]:null;
+  }
+  function arrivalRetained(G,basis,stamp,saved){
+    const verify=world=>{
+      var x=historicGrant(world,basis.id),arr=reachedGrant(world,x);
+      if(!arr||!ownsGrant(world,x)||x.originKey!==basis.origin||arr.a.timeline!==world._timelineId||
+         arr.o.status!=='transit'||arr.o.processedAmount!==arr.a.gross||
+         arr.o.deliveredAmount!==arr.a.net||arr.o.lostAmount!==arr.a.loss)return false;
+      var {annal,...credit}=arr.a;
+      return json(credit)===basis.credit&&json(annal)===json(stamp);
+    };
+    return !!(G===global.GM&&verify(G)&&(saved===undefined||verify(saved)));
+  }
   R.ReliefGrant={
-    origin:grantOriginal,offer:grantOffer,
+    origin:grantOriginal,offer:grantOffer,collectNativeFirstCredit:firstCreditCollector,
+    arrivalPreview,pastFunding,arrivalRetained,
+    arrivalCandidate(G,rolled,funding,seen){
+      var now=funding&&seen&&arrivalPreview(G,rolled);
+      return now&&now.id===funding.id&&now.origin===funding.origin&&json(now)===json(seen)?now:null;
+    },
+    fileArrival(G,win,basis){
+      var x=historicGrant(G,basis.id),y=reachedGrant(G,x);
+      if(!y||y.a.annal||!ownsGrant(G,x)||x.originKey!==basis.origin||json(y.a)!==basis.credit)return null;
+      var stamp=Object.freeze({schema:1,receipt:basis.receipt,actor:x.m.actor,side:x.m.side,
+        day:y.a.day,turn:y.a.turn,sequence:win.inferenceSeq+1,settledLedger:json(y.a)});
+      x.t._nativeDayGrantArrival=Object.freeze({...y.a,annal:stamp});
+      return stamp;
+    },
+    readArrivalAnnals(G){
+      if(G!==global.GM||!G?.running||G.busy||G._endTurnBusy||G._endTurnCommitPending||G._loadHydrationPending||
+         G._clockMonthlyBusy||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+         TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
+      var out=[];
+      for(const t of reliefRows(G._edictTracker)){
+        var s=t?._nativeDayGrantArrival?.annal,x=s&&historicGrant(G,t.id),y=reachedGrant(G,x);
+        if(!y||!ownsGrant(G,x)||!R.PublicHistory.sourceIsUnrestricted(s)||s.schema!==1||
+           s.actor!==x.m.actor||s.side!==x.m.side||s.day!==y.a.day||s.turn!==y.a.turn||
+           !Number.isSafeInteger(s.sequence)||s.sequence<2||s.sequence>G.clock?.inferenceSeq||
+           s.receipt!=='first-credit:'+y.a.order+':'+s.day)continue;
+        var {annal,...credit}=y.a;
+        if(json(credit)!==s.settledLedger)continue;
+        const amount=n=>String(Number(n.toFixed(8)));
+        out.push({id:'native-relief-annal:'+s.receipt,day:s.day,turn:s.turn,
+          text:x.o.name+'赈银首期净入 '+amount(credit.net)+' 两，首期经手 '+amount(credit.gross)+
+            ' 两、损耗 '+amount(credit.loss)+' 两。只记当日首期，不作全款到账或散赈。'});
+      }
+      return out.sort((a,b)=>b.day-a.day).slice(0,20);
+    },
     retired:(G,e)=>!!grantDisclosed(G,e?.id),
     apply(ctx,offer,receipt){
       var ref=R.Turn.current(ctx),G=ref.g,clock=ref.configured?.clockWindow;

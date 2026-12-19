@@ -197,7 +197,8 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   // 6.05 经济联动（层层剥夺/区域财政/俸禄流/贪腐流/下拨/民心反馈）
   try {
     if (typeof EconomyLinkage !== 'undefined') {
-      EconomyLinkage.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
+      EconomyLinkage.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio,
+        nativeReliefCredit: opts?.clockMonthly ? opts.nativeReliefCredit : undefined });
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] EconomyLinkage.tick 失败:') : console.error('[endTurn] EconomyLinkage.tick 失败:', e); throw e; }
 

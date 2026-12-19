@@ -388,6 +388,13 @@
   }
   function stripNativeAnnalProofs(g){
     let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
+    if(rows(out?._edictTracker).some(r=>r?._nativeDayGrantArrival?.annal)){
+      out={...out,_edictTracker:out._edictTracker.map(r=>{
+        if(!r?._nativeDayGrantArrival?.annal)return r;
+        const {annal,...arrival}=r._nativeDayGrantArrival;
+        return {...r,_nativeDayGrantArrival:arrival};
+      })};
+    }
     if(obj(out)&&Object.hasOwn(out,'_refereeMonthSchoolCarry')){
       const {_refereeMonthSchoolCarry,...ordinary}=out;
       out=ordinary;

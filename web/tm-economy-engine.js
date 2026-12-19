@@ -1806,7 +1806,7 @@
     return { success: true, order: order };
   }
 
-  function processTransferOrders(mr) {
+  function processTransferOrders(mr, nativeReliefCredit) {
     ensureTransferOrderState();
     var active = GM.transferOrders.filter(function(o) { return o.status === 'pending' || o.status === 'transit'; });
     active.forEach(function(o) {
@@ -1854,6 +1854,13 @@
         o.status = o.processedAmount >= o.amount - 1e-8 ? 'completed' : 'transit';
       } catch (error) {
         restoreTransferObject(target, before); restoreTransferObject(o, orderBefore); throw error;
+      }
+      // Only the actual target-book mutation can witness a native first
+      // credit. Older and ordinary transfers do not depend on this observer.
+      if (typeof nativeReliefCredit === 'function' && processed === 0 && thisDelivery > 0 && !destination.canonical &&
+          orderBefore.deliveredAmount === 0 && orderBefore.lostAmount === 0) {
+        try { nativeReliefCredit(o, target.fiscal.ledgers.money.stock - before.fiscal.ledgers.money.stock); }
+        catch (_) { /* Absence of a historical witness cannot undo a real treasury transfer. */ }
       }
       if (processed === 0 && thisDelivery > 0 && global.GuokuEngine && global.GuokuEngine.receiveRelief)
         global.GuokuEngine.receiveRelief(o);
@@ -2041,7 +2048,7 @@
     try { distributeIllicitIncome(mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'linkage] illicit:') : console.error('[linkage] illicit:', e); }
 
     // 下拨单进度
-    try { processTransferOrders(mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'linkage] transfers:') : console.error('[linkage] transfers:', e); }
+    try { processTransferOrders(mr, context?.nativeReliefCredit); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'linkage] transfers:') : console.error('[linkage] transfers:', e); }
 
     // 民心反馈（基于 peasantBurden 聚合）
     try { applyBurdenToMinxin(mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'linkage] burdenMinxin:') : console.error('[linkage] burdenMinxin:', e); }

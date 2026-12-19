@@ -1304,7 +1304,7 @@ async function run(mode){
    let r;
    try {r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});}
    catch(error){
-     if(!mode.startsWith('review-read-mixed-'))throw error;
+     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-'))throw error;
      fixtureError??=error;
      return new Response('fixed fixture assertion failed',{status:400});
    }
@@ -1380,7 +1380,8 @@ async function run(mode){
      };
    }
    await desk.click(page,label);
-   const pair=await read(),ok=['grant-day-positive','grant-day-legacy'].includes(mode);
+   const arrivalTest=mode.startsWith('grant-day-arrival-');
+   const pair=await read(),ok=arrivalTest||['grant-day-positive','grant-day-legacy'].includes(mode);
    assert.equal(unexpected,0);assert.equal(audits,1);
    assert.equal(JSON.stringify([rooms(g).map(cash),g.activeDisasters,g.neitang]),local);
    if(!ok){
@@ -1412,10 +1413,30 @@ async function run(mode){
      assert.equal(wires,sendCount);assert.deepEqual((await read()).slice(0,2),pair.slice(0,2));
      return console.log('PASS actual ordinary prep does not write or submit the funded relief again');
    }
-   for(let d=2;d<=30;d++){
-     assert((await K.stepDay(c.GM,{silent:true})).ok,'actual native daily tick '+d);
-     if(d<30)assert.equal(order(c.GM).deliveredAmount,0);
+   const manual=mode==='grant-day-arrival-manual',retry=mode==='grant-day-arrival-retry';
+   const reached=G=>tracker(G)._nativeDayGrantArrival;
+   for(let d=2;d<=(retry?29:30);d++){
+     assert((await K.stepDay(c.GM,{silent:true,skipMonthly:manual&&d===30})).ok,'actual native daily tick '+d);
+     if(d<30){assert.equal(order(c.GM).deliveredAmount,0);assert(!reached(c.GM));}
    }
+   if(retry){
+     const update=c._endTurn_updateSystems;let sawCredit=0;
+     c._endTurn_updateSystems=async function(...a){
+       const result=await update.apply(this,a);
+       if(++sawCredit===1){
+         assert(order(c.GM).deliveredAmount>0&&!reached(c.GM),'first real credit is not final before month-end');
+         throw Error('fixed error after the native credit');
+       }
+       return result;
+     };
+     await assert.rejects(K.stepDay(c.GM,{silent:true}),/fixed error after the native credit/);
+     assert.equal(c.TM.SimTime.now(c.GM),30);assert.equal(c.GM.turn,1);
+     assert.equal(order(c.GM).deliveredAmount,0);assert(!reached(c.GM));
+     assert.deepEqual((await read()).slice(0,2),pair.slice(0,2));
+     const resumed=await K.stepDay(c.GM,{silent:true});
+     assert(resumed.ok&&resumed.monthlyRetried);assert.equal(resumed.toDay,30);assert.equal(sawCredit,2);
+   }
+   if(manual)assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
    const live=c.GM,arrival=order(live);
    assert(arrival.deliveredAmount>0&&arrival.deliveredAmount<60);
    assert.equal(live.clock.monthlySeq,1);
@@ -1423,6 +1444,110 @@ async function run(mode){
    assert.equal(live.activeDisasters.find(d=>d.regionId==='grant-a')._relieved,true);
    assert(!live.activeDisasters.find(d=>d.regionId==='grant-b')._relieved);
    assert.equal(live.transferOrders.filter(o=>o.edictId===id).length,1);
+   if(arrivalTest){
+     if(manual){
+       assert(!reached(live),'manual settlement can credit the ordinary order, not produce native clock authority');
+       assert.deepEqual((await read()).slice(0,2),pair.slice(0,2));
+       return console.log('PASS manual settlement cannot issue native clock relief provenance');
+     }
+     const month=K.configuredMonthlyReceipt(live),credit=reached(live);
+     assert(credit,'genuine first installment must record the typed actual ledger credit when day 30 settles');
+     assert.equal(credit.order,arrival.id);assert.equal(credit.day,30);assert.equal(credit.turn,2);assert.equal(credit.month,month);
+     assert.equal(credit.gross,arrival.processedAmount);assert.equal(credit.net,arrival.deliveredAmount);
+     assert.equal(credit.loss,arrival.lostAmount);assert(!credit.annal);
+     assert(Math.abs(credit.gross-credit.net-credit.loss)<1e-9);
+     assert(credit.gross<60&&credit.net<credit.gross);
+     const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
+     const archive=()=>catalog().filter(x=>x.type==='赈银原据入史');
+     c.__newui={game:{perspective:desk.perspective}};
+     assert.equal(archive().length,0,'actual ledger credit alone does not impersonate the separate historian');
+     const ink=()=>c.GM.qijuHistory.find(e=>e._edictRef===id),
+       omit=mode.endsWith('private'),late=mode.endsWith('late'),badCanonical=mode.endsWith('canonical');
+     if(omit)ink().accessPolicy='ruler';
+     if(mode.endsWith('unwitnessed'))delete tracker(live)._nativeDayGrantArrival;
+     const noHistory=omit||mode.endsWith('unwitnessed');
+     const beforeFlow=JSON.stringify([live.guoku,live.transferOrders,live.adminHierarchy,live.activeDisasters,live.neitang]);
+     const note=()=>c.GM._aiMemory.find(x=>x._refereeDayCloseout?.sequence===2)?._refereeDayCloseout;
+     const common=configuredDayJudge(c,1,30,'',2);
+     let stories=0;
+     judge=(packet,opts)=>{
+       if(opts.id!=='referee-chronicle')return common(packet,opts);
+       if(noHistory)return common(packet,opts);
+       stories++;
+       const body=JSON.parse(packet.messages[0].text);
+       assert.equal(body.turn,2);assert.equal(body.rows.length,1);assert.equal(packet.tools.length,0);
+       const story=body.rows[0];assert.match(story.fact,/甲州.*首期.*净入/);assert.match(story.fact,/仍在途/);
+       for(const item of [credit.net,credit.gross,credit.loss])assert(story.fact.includes(String(Number(item.toFixed(8)))));
+       assert(!story.fact.includes(grant.original),'independent historian gets no raw original paper');
+       if(late)ink().accessPolicy='ruler';
+       return verdict(JSON.stringify({order:[story.id],style:'annal'}));
+     };
+     if(badCanonical){
+       const write=db.saveManyAtomic;
+       db.saveManyAtomic=function(...a){
+         for(const item of a[0]){
+           if(mode.endsWith('order-canonical'))order(item.gameState.GM).deliveredAmount+=1;
+           else reached(item.gameState.GM).net+=1;
+         }
+         return write.apply(this,a);
+       };
+     }
+     if(mode.endsWith('mirror')){
+       const different=structuredClone(pair[0].gameState);
+       order(different.GM).amount++;
+       assert(await disk.api.save('autosave',different,{turn:1,type:'auto',campaignId:live._campaignId,timelineId:pair[0].timelineId}));
+       const competing=await read(),oldw=wires;
+       page=open();
+       if(desk.select(page,label))await desk.click(page,label);
+       assert.equal(wires,oldw);assert.deepEqual((await read()).slice(0,2),competing.slice(0,2));
+       assert.equal(archive().length,0);assert.equal(live.clock.inferenceSeq,1);
+       return console.log('PASS diverged prior physical mirror cannot authorize sharing or sealing an actual local credit');
+     }
+     page=open();assert(desk.select(page,label),text(page.opts.content));
+     assert.equal(text(page.opts.content).includes('首期实际净入'),!noHistory);
+     await desk.click(page,label);assert.ifError(fixtureError);
+     const result=await read();
+     assert.equal(unexpected,0);assert.equal(stories,noHistory?0:1);
+     assert.equal(JSON.stringify([c.GM.guoku,c.GM.transferOrders,c.GM.adminHierarchy,c.GM.activeDisasters,c.GM.neitang]),beforeFlow,
+       'recording or refusing the first credit cannot debit or credit anything');
+     if(late||badCanonical){
+       assert.deepEqual(result.slice(0,2),pair.slice(0,2));assert.equal(archive().length,0);
+       assert.equal(c.GM.clock.inferenceSeq,1);
+       return console.log('PASS invalidated original arrival prevents only the attempted sealing, not the actual native credit',mode);
+     }
+     assert.deepEqual(result[0].gameState,result[1].gameState);assert.deepEqual(clocks(result[0]),[2,30,30,2]);
+     assert.equal(note().kind,noHistory?'facets':'relief-arrival');assert.equal(archive().length,noHistory?0:1);
+     const physical=result[0].gameState.GM;
+     assert.equal(order(physical).deliveredAmount,credit.net);assert.equal(order(physical).status,'transit');
+     c.renderGameState=no;c.enterGame=no;
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(archive().length,noHistory?0:1);
+     if(!noHistory){
+       assert.equal(archive()[0].when,'第 30 日');
+       const portable=c.TM.Referee.PublicHistory.portableWorld(physical);
+       assert(!reached(portable)?.annal,'a portable copy cannot inherit a local historian seal');
+       assert.equal(order(portable).deliveredAmount,credit.net,'the actual economic receipt remains in the ordinary order');
+       if(mode.endsWith('positive')){
+         let exported;
+         c.TM.fileExport={saveJsonParts(parts){exported=parts.join('');return Promise.resolve({mode:'download'});}};
+         await c.SaveManager.exportSave(0);assert(exported);
+         c.FileReader=class{readAsText(){this.onload({target:{result:exported}});}};
+         assert(await c.SaveManager.importSave({},2));
+         assert(await c.SaveManager.loadFromSlot(2));assert.equal(archive().length,0);
+         assert.equal(order(c.GM).deliveredAmount,credit.net);
+         assert(await c.SaveManager.loadFromSlot(0));assert.equal(archive().length,1);
+         const lateTarget=30*(order(c.GM).expectedEndTurn-1),originalCredit=JSON.stringify(reached(c.GM));
+         assert(lateTarget>30&&lateTarget<=120);
+         for(let d=31;d<=lateTarget;d++)assert((await K.stepDay(c.GM,{silent:true})).ok);
+         const finished=order(c.GM);
+         assert.equal(finished.status,'completed');
+         assert.equal(finished.processedAmount,60);assert(finished.deliveredAmount<60&&finished.deliveredAmount>credit.net);
+         assert.equal(JSON.stringify(reached(c.GM)),originalCredit,'later normal installments cannot supersede the first-credit record');
+         assert.equal(archive()[0].when,'第 30 日');assert.equal(archive().length,1);
+         assert.deepEqual((await read()).slice(0,2),result.slice(0,2));
+       }
+     }
+     return console.log('PASS original first installment enters its own historian and physical reopen only when independently sourced',mode);
+   }
    return console.log('PASS exact original public relief paid once, reopened without arrival, then legally began arriving at the true native month');
  }
  if(quota){

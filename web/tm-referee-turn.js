@@ -278,6 +278,8 @@
       priorProject.turn===rolled.previousTurn&&priorProject.toDay===rolled.fromDay&&
       priorProject.inferenceSeq===rolled.sequence?Object.freeze(projects[0]):null;
     if(projects.length&&!dayProject&&!rollRead)return denied('此日窗不是同月一项可核的本方在办学堂或商队，也无原月结可核读的上期项目；请保留原项目，回案前选择普通推演。');
+    const reliefArrival=rolled&&physical&&!rollRead&&!projects.length&&!dayReview&&!originalPaper?
+      R.ReliefGrant?.arrivalPreview?.(g,rolled):null;
     const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow,rolled):null;
     if(clockWindow&&!opening?.shelf&&!physical)
       return denied(opening?.pending?'正在核对新局原档架，请稍后重开确认。':
@@ -326,12 +328,12 @@
           (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,reliefArrival});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
       daySpringMarket:springMarket?{region:springMarket.region,day:springMarket.day,end:springMarket.end}:null,
-      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,localRejection:!!verdict};
+      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -935,6 +937,8 @@
     const neutral=!project&&!review&&!granary&&!landRelief&&!springMarket&&!dayQuota&&!dayRelief,db=global.TM_SaveDB;
     const previous=neutral&&db?.configuredDayProjectMemory?.(chosen.archiveFence);
     const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
+    const funding=neutral&&chosen.reliefArrival&&db?.configuredDayReliefFunding?.(chosen.archiveFence);
+    const reliefArrival=funding&&R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival);
     const remembered=previous?api?.dayMemory(ref.g,previous):null;
     if(phase.rollRead&&(!remembered||!previous.rollover))
       throw message('REFEREE_SOURCE_CHANGED','上期项目的原月结或双槽记要已变，未送模型。');
@@ -1178,6 +1182,11 @@
       if(remembered&&api.dayMemory(ref.g,previous)!==remembered||
          recalled&&TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview)!==recalled)
         throw message('REFEREE_SOURCE_CHANGED','前一日窗的公开记要已失去原据。');
+      if(reliefArrival){
+        const retained=scope.reliefArrivalAnnal?R.ReliefGrant.arrivalRetained(ref.g,reliefArrival,scope.reliefArrivalAnnal):
+          JSON.stringify(R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival))===JSON.stringify(reliefArrival);
+        if(!retained)throw message('REFEREE_SOURCE_CHANGED','赈银首期实到原据已变，未交史馆。');
+      }
       if(ruling){
         const retained=scope.caseStory?TM.Timeline.configuredDayRulingAnnalRetained(ref.g,ruling,scope.caseStory):
           JSON.stringify(TM.Timeline.configuredDayRulingAnnalCandidate(ref.g,earlierReview,win))===JSON.stringify(ruling);
@@ -1224,7 +1233,8 @@
       ...(review?[{id:phase.reviewStamp.receipt,text:readFact}]:[])]:
       granary?[{id:phase.granaryReceipt,text:scope.buildingFact}]:landRelief?[{id:phase.landTaxReceipt,text:scope.landTaxFact}]:springMarket?[{id:phase.marketReceipt,text:scope.marketFact}]:
       dayQuota?[{id:phase.quotaProof.receipt,text:quotaApi.trialFact(phase.quotaProof)}]:
-      dayRelief?[{id:phase.reliefReceipt,text:scope.reliefFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:[];
+      dayRelief?[{id:phase.reliefReceipt,text:scope.reliefFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:
+      reliefArrival?[{id:reliefArrival.receipt,text:reliefArrival.fact}]:[];
     const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
     if(!parseOrder(orderCandidate(order),visible))
@@ -1242,6 +1252,11 @@
       scope.caseStory=TM.Timeline.stageConfiguredDayRulingAnnal(ref.g,earlierReview,win,ruling);
       if(!scope.caseStory)throw message('REFEREE_SOURCE_CHANGED','待入史的真人原批未能按原据登记。');
       scope.caseStorySource=ruling;
+    }
+    if(reliefArrival){
+      scope.reliefArrivalAnnal=R.ReliefGrant.fileArrival(ref.g,win,reliefArrival);
+      if(!scope.reliefArrivalAnnal)throw message('REFEREE_SOURCE_CHANGED','史官未能按赈银本月原账存证。');
+      scope.reliefArrivalSource=reliefArrival;
     }
     if(dayQuota){
       const p=phase.quotaProof,stamp=quotaOriginalStamp(ref.g,p.id);
@@ -1268,6 +1283,7 @@
       dayQuota?{kind:'exam-quota',matter:quotaMatter,receipt:phase.quotaProof.receipt}:
       dayRelief?{kind:'relief-funds',matter:reliefMatter,receipt:phase.reliefReceipt}:
       ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
+      reliefArrival?{kind:'relief-arrival',matter:'p/'+ref.turn+'/closeout/day-relief-arrival',receipt:reliefArrival.receipt}:
       rollover?{kind:'school-carry',matter:'p/'+ref.turn+'/closeout/day-school-carry',receipt:scope.schoolCarry.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
     scope.note=appendDayNote(ref,win,source,checked);
@@ -1577,6 +1593,8 @@
       if(!TM.Clock.matchesInferenceWindow(ref.g,ref.configured.clockWindow,true,canonical)||
          !matchesDayNote(ref.g,day.note)||canonical&&!matchesDayNote(canonical,day.note))
         throw message('REFEREE_MEMO_INVALID','日窗封存前丢失本窗核阅记要或原日序，不提交。');
+      if(day.reliefArrivalSource&&!R.ReliefGrant.arrivalRetained(ref.g,day.reliefArrivalSource,day.reliefArrivalAnnal,canonical))
+        throw message('REFEREE_SOURCE_CHANGED','首期赈银原到账凭据封盘前有变，未提交。');
       if(day.caseStorySource&&!TM.Timeline.configuredDayRulingAnnalRetained(ref.g,day.caseStorySource,day.caseStory,canonical))
         throw message('REFEREE_SOURCE_CHANGED','真人原批史条或原据封盘前有变。');
       if(day.schoolCarry&&(JSON.stringify(ref.g._refereeMonthSchoolCarry)!==JSON.stringify(day.schoolCarry)||

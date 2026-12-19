@@ -1184,6 +1184,14 @@ var TM_SaveDB = (function() {
        g.playerCharacterId!==st.actor)return null;
     return globalThis.TM?.Timeline?.configuredDayReviewArchiveOrigin?.(g,seal)||null;
   }
+  function _configuredDayReliefFunding(primary,mirror,g,st,rolled) {
+    var seal=primary._configuredDaySeal;
+    if(!seal||JSON.stringify(seal)!==JSON.stringify(mirror._configuredDaySeal)||
+       !/^[a-f0-9]{32}$/.test(primary.archiveWriteVersion||'')||seal.to!==rolled.fromDay||
+       seal.to!==st.lastInferenceDay||seal.sequence!==st.inferenceSeq||
+       !Number.isFinite(seal.from)||seal.from<st.lastMonthlyDay||seal.from>=seal.to)return null;
+    return globalThis.TM?.Referee?.ReliefGrant?.pastFunding?.(g,seal)||null;
+  }
   async function _configuredClockPredecessor(primary,mirror,win,rolled) {
     try {
       if((primary._compressed===true)!==(mirror._compressed===true))return null;
@@ -1201,7 +1209,8 @@ var TM_SaveDB = (function() {
       return st.sid===rolled.sid&&st.actor===rolled.actor&&st.turn===rolled.previousTurn&&st.monthlySeq===rolled.previousMonth&&
         st.lastMonthlyDay===rolled.previousDay&&st.lastInferenceDay===rolled.fromDay&&st.inferenceSeq===rolled.sequence&&
         st.day>=rolled.fromDay&&st.day<rolled.day?
-        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win,rolled)}:null;
+        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win,rolled),
+         funding:_configuredDayReliefFunding(primary,mirror,state.GM,st,rolled)}:null;
     }catch(_){return null;}
   }
   function _configuredClockCurrentPayload(payload,fence,meta) {
@@ -1274,7 +1283,7 @@ var TM_SaveDB = (function() {
       }
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,dayProjectMemory:prior?.memo||null,dayReviewMemory:prior?.review||null,
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,dayProjectMemory:prior?.memo||null,dayReviewMemory:prior?.review||null,dayReliefFunding:prior?.funding||null,
       parentVersion:clock&&/^[a-f0-9]{32}$/.test(records[1]?.archiveWriteVersion||'')?records[1].archiveWriteVersion:null});
     return token;
   }
@@ -2487,6 +2496,7 @@ var TM_SaveDB = (function() {
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,
     configuredDayReviewMemory: token=>_configuredFences.get(token)?.dayReviewMemory||null,
+    configuredDayReliefFunding: token=>_configuredFences.get(token)?.dayReliefFunding||null,
     captureFreshConfiguredClockShelf: captureFreshConfiguredClockShelf,
     configuredSourceFromRecord: configuredSourceFromRecord,
     configuredClockSourceIdentity: token=>_configuredReadSources.get(token)?.clock||null,

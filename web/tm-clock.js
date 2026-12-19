@@ -678,6 +678,7 @@
     _emit('clock:monthly:start', { day: _nowDay(G), turn: G.turn, monthlySeq: c.monthlySeq + 1, days: days });
 
     try {
+      const reliefCredit=route&&TM.Referee?.ReliefGrant?.collectNativeFirstCredit?.(G,route.turn,route.to);
       if (TM.SimTime && typeof TM.SimTime.prepareMonthly === 'function') {
         interval = TM.SimTime.prepareMonthly(G, days);
       }
@@ -703,7 +704,8 @@
           clockMonthly: true,
           days: days,
           silent: opts.silent !== false,
-          skipSteps: { regionMarch: true }
+          skipSteps: { regionMarch: true },
+          nativeReliefCredit: reliefCredit?.note
         });
       } else {
         G.turn = (Number(G.turn) || 1) + 1; // arch-ok TM.Clock fallback monthly cycle increment when systems runner absent
@@ -729,6 +731,8 @@
            G._campaignId!==debt.prior.campaign||G._timelineId!==debt.prior.timeline||
            G._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
            !configuredMonthlyReceipt(G))throw Error('原日拍月结没有确认同一原卷回执。');
+        try { reliefCredit?.seal(configuredMonthlyReceipt(G)); }
+        catch (_) { /* An optional historical witness never decides whether the real month balanced. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
       }
 

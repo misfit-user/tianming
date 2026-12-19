@@ -700,6 +700,13 @@
       const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,_refereeNativeMintMonths,...ordinary}=out;
       out=ordinary;
     }
+    if(rows(out?.memorials).some(m=>obj(m)&&Object.hasOwn(m,'_nativeOpeningCourtAdmission'))){
+      out={...out,memorials:out.memorials.map(m=>{
+        if(!obj(m)||!Object.hasOwn(m,'_nativeOpeningCourtAdmission'))return m;
+        const {_nativeOpeningCourtAdmission,...ordinary}=m;
+        return ordinary;
+      })};
+    }
     if(rows(out?.edicts).some(e=>e?._refereeSongTravelOrigin)){
       out={...out,edicts:out.edicts.map(e=>{
         if(!e?._refereeSongTravelOrigin)return e;

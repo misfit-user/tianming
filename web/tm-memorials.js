@@ -1067,7 +1067,7 @@ function _memResolve(ref) {
     editions.set(source,{parts,value});
     return value;
   }
-  function namedOpeningMemorial(id,acceptingHold=false) {
+  function namedOpeningMemorial(id,acceptingHold=false,acceptingCourt=false) {
     const g = global.GM, a = TM.Referee?.Pending?.playerSeat?.(g);
     if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
         !/^[A-Za-z0-9_.:/-]{1,200}$/.test(id)) return null;
@@ -1088,7 +1088,8 @@ function _memResolve(ref) {
     const scenario = one(global.P?.scenarios, sc => sc.id === g.sid);
     const source = one(scenario?.memorials, x => x.id === id);
     if (!current || !source || current._sid !== g.sid || current.turn !== 1 ||
-        (current.status !== 'pending' && !(acceptingHold && current.status==='pending_review')) ||
+        (current.status !== 'pending' && !(acceptingHold && current.status==='pending_review') &&
+          !(acceptingCourt && current.status==='court_debate')) ||
         source.turn != null && source.turn !== 1 ||
         source.status != null && source.status !== 'pending' ||
         current.to !== mine.name || source.to !== mine.name ||
@@ -1265,8 +1266,8 @@ function _memResolve(ref) {
     try { Object.defineProperties(m,descriptors); } catch (_) { return false; }
     return Object.entries(values).every(([k,v])=>m[k]===v);
   }
-  function originalCourtSource(m){
-    const p=m&&namedOpeningMemorial(m.id);
+  function originalCourtSource(m,queued=false){
+    const p=m&&namedOpeningMemorial(m.id,false,queued);
     return p?.current===m&&canMark(p)&&
       [p.source,m].every(row=>TM.Referee?.PublicHistory?.sourceIsUnrestricted?.(row)) ? p : null;
   }

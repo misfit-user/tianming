@@ -2106,6 +2106,80 @@ async function run(mode){
    check(c.GM);
    c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));check(c.GM);
    c._commitMemorialDecisions();check(c.GM);
+   if(mode.startsWith('song-opening-court-admit-')){
+     const setup=require('./smoke-shizheng-tinyi-entry').fixture();
+     const authored=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../scenarios/绍宋·建炎元年八月（官方）.json'),'utf8'));
+     const ch=actor(c.GM),originalActor=authored.characters.find(x=>x.id===ch.id);
+     Object.assign(ch,{title:originalActor.title,officialTitle:originalActor.officialTitle,rankLevel:originalActor.rankLevel});
+     assert(c._isAtCapital(ch)&&c._isPlayerFactionChar(ch)&&c.getRankLevel(c._cyGetRank(ch))<=14);
+     const deskDOM={document:c.document,_$:c._$,getComputedStyle:c.getComputedStyle};
+     c.document=setup.document;c._$=id=>c.document.getElementById(id);c.getComputedStyle=setup.ctx.getComputedStyle;
+     c.__newui={game:{perspective:desk.perspective}};
+     const srcCourt=src('ui/adapter/court.js');
+     const codes=srcCourt.slice(srcCourt.indexOf('function begin(mode'),srcCourt.indexOf('// 后朝：推演之际'));
+     assert(codes.includes('w._cy_pickMode(mode)'));
+     const C=vm.runInContext('(function(w,document,bus){let active=false;const watch=()=>{},close=()=>w.closeChaoyi(),$=k=>document.getElementById(k);'+
+       'const snapshot=()=>({open:!!($("chaoyi-modal")||$("ty3-preaudit-bg")||$("ty3-seating-bg"))});'+codes+';return {begin};})',c)(c,c.document,{emit:no});
+     const live=()=>c.GM, element=id=>c.document.getElementById(id), count=()=>q(live()).length;
+     const sealed=()=>m(live())._nativeOpeningCourtAdmission;
+     const stage6=()=> (live()._courtRecords||[]).filter(x=>x.source==='tinyi-stage6');
+     const oldCount=(c.GM.evtLog||[]).length,currentReceipt=m(live())._commitApplied;
+     const after=()=>assert.equal((c.GM.evtLog||[]).length,oldCount,'standby is not a public proceeding');
+     if(mode.endsWith('no-attendee'))ch._exiled=true;
+     assert(C.begin('tinyi'));assert(element('ty3-preaudit-bg'));
+     const original=q(live())[0],pre=element('ty3-preaudit-bg');
+     assert(pre.innerHTML.includes("_ty3_paChoose('public')"));
+     c._ty3_paPickPending({value:'0'});assert.equal(c.CY._ty3_paMeta,original);
+     if(mode.endsWith('edited')||mode.endsWith('new-topic'))element('ty3-pa-topic').value='另一议题，不是原奏';
+     if(mode.endsWith('new-topic')){
+       assert(pre.innerHTML.includes('_ty3_paNewTopic'));
+       c._ty3_paNewTopic();assert.equal(c.CY._ty3_paMeta,null);
+       c._ty3_paChoose('public');
+       assert(element('ty3-seating-bg'));assert.equal(c.CY._ty3.topic,'另一议题，不是原奏');
+       assert.equal(count(),1);assert(!sealed());c._ty3_phase1_cancel();
+       return console.log('PASS explicit ordinary freeform topic still opens without consuming the queued original');
+     }
+     c._ty3_paChoose('public');
+     if(mode.endsWith('edited')||mode.endsWith('no-attendee')){
+       assert(!element('ty3-seating-bg'));assert.equal(count(),1);assert(!sealed());assert.equal(stage6().length,0);
+       after();return console.log('PASS changed text or no eligible court leaves the original queue and ledger alone',mode);
+     }
+     const seating=element('ty3-seating-bg');assert(seating&&seating.innerHTML.includes('_ty3_phase1_startDebate'));
+     assert.equal(count(),1,'original must remain pending during its actual seating overlay');
+     assert(!sealed());assert.equal(stage6().length,0);after();
+     if(mode.endsWith('cancel')){
+       c._ty3_phase1_cancel();assert.equal(count(),1);assert(!sealed());assert.equal(stage6().length,0);
+       return console.log('PASS actual NewUI court route opens seating without consuming its original; cancel leaves it pending');
+     }
+     if(mode.endsWith('restricted'))m(live()).public=false;
+     if(mode.endsWith('borrowed'))desk.borrow(true);
+     if(mode.endsWith('duplicates'))live()._pendingTinyiTopics.push({...original});
+     if(mode.endsWith('late-attendee'))ch._exiled=true;
+     let opened=0,work;
+     const phase2=c._ty3_phase2_run;
+     c._ty3_phase2_run=function(){opened++;return work=phase2();};
+     c._ty3_safeGenSpeech=async()=>null;c._ty3_handlePlayerInterject=async()=>false;
+     c._ty3_phase1_startDebate();
+     if(!mode.endsWith('positive')){
+       assert.equal(opened,0);assert.equal(count(),mode.endsWith('duplicates')?2:1);
+       assert(!sealed());assert.equal(stage6().length,0);after();assert.equal(unexpected,0);
+       return console.log('PASS late authority or attendance does not consume, open, or disclose the original',mode);
+     }
+     assert.equal(opened,1);assert(work);
+     assert.equal(count(),0);assert(!JSON.stringify(c.CY._ty2._publicMeta).includes(reply));
+     const mark=sealed();assert.equal(mark.paper,id);assert.equal(mark.queue,original._memTinyiId);
+     assert.equal(mark.day,1);assert.equal(mark.actor,'char_jianyan1_01');
+     assert.equal(m(live())._commitApplied,currentReceipt);assert.equal(stage6().length,0);
+     c._ty3_phase1_startDebate();assert.equal(opened,1);assert.equal(sealed(),mark);
+     c.CY._abortChaoyi=true;await work;
+     c.closeChaoyi();Object.assign(c,deskDOM);
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.deepEqual(sealed(),mark);assert.equal(count(),0);assert.equal(stage6().length,0);
+     const copy=c.TM.Referee.PublicHistory.portableWorld(live());
+     assert(!m(copy)._nativeOpeningCourtAdmission);assert.equal(q(copy).length,0);
+     assert.equal(unexpected,0);
+     return console.log('PASS original official paper is admitted only once from actual NewUI court, with local saving, no invented seal or action');
+   }
    return console.log('PASS authentic Song docket seals its ordinary effects and still-pending agenda once',mode);
  }
  if(officialTax){

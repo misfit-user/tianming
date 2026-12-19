@@ -10,6 +10,7 @@ function fixture() {
       value: '', checked: false, name: '', dataset: {}, disabled: false, textContent: '',
       appendChild(c) { c.remove(); this.children.push(c); c.parentNode = this; return c; },
       insertBefore(c, before) { c.remove(); const i = this.children.indexOf(before); this.children.splice(i < 0 ? 0 : i, 0, c); c.parentNode = this; return c; },
+      removeChild(c) { if(c.parentNode===this)c.remove();return c; },
       remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; },
       contains(c) { return c === this || this.children.some(x => x.contains(c)); },
       addEventListener() {}, setAttribute(k, v) { this[k] = v; }, focus() {},

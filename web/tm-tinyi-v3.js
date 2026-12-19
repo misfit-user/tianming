@@ -1445,6 +1445,49 @@ function _ty3_open(seedTopic) {
   _ty3_openPreAudit(seedTopic);
 }
 
+// One original authored Song paper: selecting a public agenda is only
+// seating. Consume it when that actual verified sitting opens, not earlier.
+var _ty3OriginalCourtSeatings=new WeakMap();
+var _ty3OriginalCourtMemorial='mem_jianyan_huangpan_wangbo_xingdong';
+function _ty3IsOriginalCourtPaper(row) {
+  return GM.sid==='sc-jianyan1-1127-shaosong'&&GM.clock?.enabled===true&&GM._tmTurnTiming!=='traditional'&&
+    (row?._memId===_ty3OriginalCourtMemorial||
+     typeof row?._memTinyiId==='string'&&row._memTinyiId.startsWith('mem_'+_ty3OriginalCourtMemorial+'_'));
+}
+function _ty3OriginalCourtSource(row) {
+  if(!_ty3IsOriginalCourtPaper(row)||window.__newui?.game?.perspective?.()?.previewing||
+     TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||GM.playerCharacterId!=='char_jianyan1_01'||
+     !Number.isSafeInteger(row.turn)||row.turn<1||row.turn>GM.turn||row.sourceType!=='memorial'||row.status!=='pending'||
+     row._memId!==_ty3OriginalCourtMemorial||row._memTinyiId!=='mem_'+row._memId+'_'+row.turn||
+     !TM.Referee?.PublicHistory?.sourceIsUnrestricted?.(row))return null;
+  const pending=(GM._pendingTinyiTopics||[]).filter(x=>x?._memId===row._memId||x?._memTinyiId===row._memTinyiId);
+  const papers=(GM.memorials||[]).filter(x=>x?.id===row._memId),p=papers[0];
+  const e=p&&TM.OpeningMemorialReceipt?.originalCourtSource?.(p,true);
+  if(!e||pending.length!==1||pending[0]!==row||papers.length!==1||e.mine.id!=='char_jianyan1_01'||
+     e.sender.id!=='char_jianyan1_31'||e.org.id!=='fac_song'||p.status!=='court_debate'||
+     p._tinyiQueuedId!==row._memTinyiId||p._nativeOpeningCourtAdmission||p._referredTo||
+     row.reason!==p.reply||row.delegateCharacter!==e.sender.name||row.delegateCharacterId!==e.sender.name||
+     row.topic!=='奏疏议题·'+e.sender.name+'：'+p.content.slice(0,120))return null;
+  return {...e,paper:p,q:row,key:JSON.stringify([row,p.content,p.title,p.subjectLine,p.reply])};
+}
+function _ty3OriginalCourtStillSeated(s,g,bg) {
+  if(s.opened||g!==s.g||P!==s.p||window._tmLoadGen!==s.gen||g.turn!==s.turn||
+     TM.SimTime.now(g)!==s.day||bg!==s.bg||CY._ty3!==s.sitting||s.sitting.topic!==s.topic)return null;
+  const fresh=_ty3OriginalCourtSource(s.q);
+  if(fresh?.paper!==s.paper||fresh.key!==s.key||fresh.mine!==s.mine||fresh.sender!==s.sender||
+     fresh.paper._commitApplied!==true||!Object.isExtensible(fresh.paper)||
+     !Object.getOwnPropertyDescriptor(g,'_pendingTinyiTopics')?.writable)return null;
+  const names=s.sitting.attendees||[];
+  const bench=s.sitting.bench||{},trueSeats=['left','center','right'].flatMap(k=>bench[k]||[]);
+  if(!names.length||new Set(names).size!==names.length||names.length!==trueSeats.length||
+     !names.every(n=>{
+       const match=(g.chars||[]).filter(x=>x?.name===n),a=match[0],chair=trueSeats.filter(x=>x.name===n);
+       return match.length===1&&chair.length===1&&chair[0].ch===a&&!a.isPlayer&&
+         TM.PoliticalActions.live(a)&&_ty3CanSeatOfficial(a)&&getRankLevel(_cyGetRank(a))<=14;
+     }))return null;
+  return fresh;
+}
+
 function _ty3_openPreAudit(seedTopic) {
   // v2.6 Slice 4.5 currentPhase update·六轮 audit hard #1
   if (typeof CY !== 'undefined' && CY._ty3) CY._ty3.currentPhase = 'preAudit';
@@ -1452,8 +1495,10 @@ function _ty3_openPreAudit(seedTopic) {
   bg.id = 'ty3-preaudit-bg';
   bg.style.cssText = 'position:fixed;inset:0;z-index:1300;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;';
 
-  var pending = (GM._pendingTinyiTopics || []).slice();
+  var pending = (GM._pendingTinyiTopics || []).filter(row=>!_ty3IsOriginalCourtPaper(row)||_ty3OriginalCourtSource(row));
   var topicSeed = seedTopic || (pending.length > 0 ? pending[0] : null);
+  if(_ty3IsOriginalCourtPaper(topicSeed)&&!pending.includes(topicSeed))topicSeed=null;
+  bg._ty3PendingRows=pending;
   var topicText = '';
   var topicMeta = null;
   if (topicSeed) {
@@ -1477,6 +1522,8 @@ function _ty3_openPreAudit(seedTopic) {
       html += '<option value="' + i + '">' + escHtml(t + prop) + '</option>';
     });
     html += '</select>';
+    if(pending.some(_ty3IsOriginalCourtPaper))
+      html += '<button class="bt bsm" onclick="_ty3_paNewTopic()">另拟议题</button>';
   }
   if (Array.isArray(GM._ccHeldItems) && GM._ccHeldItems.length > 0) {
     html += '<div class="ty3-pa-held-list" style="margin-top:0.5rem;">';
@@ -1590,12 +1637,22 @@ function _ty3_paUpdateProposer(meta) {
   box.innerHTML = html;
 }
 
+function _ty3_paNewTopic() {
+  if(!document.getElementById('ty3-preaudit-bg'))return;
+  CY._ty3_paMeta=null;
+  const sel=document.getElementById('ty3-pa-pick');
+  if(sel)sel.value='';
+  _ty3_paUpdateProposer(null);
+  _ty3_paUpdateForecast();
+}
 function _ty3_paPickPending(sel) {
   if (!sel) return;
+  if(sel.value==='')return _ty3_paNewTopic();
   var i = parseInt(sel.value, 10);
-  var pending = GM._pendingTinyiTopics || [];
-  if (isNaN(i) || !pending[i]) return;
+  var pending = document.getElementById('ty3-preaudit-bg')?._ty3PendingRows || [];
+  if (isNaN(i) || !pending[i] || !(GM._pendingTinyiTopics||[]).includes(pending[i])) return;
   var item = pending[i];
+  if(_ty3IsOriginalCourtPaper(item)&&!_ty3OriginalCourtSource(item))return;
   var t = _ty3_topicDisplayText(item);
   var inp = document.getElementById('ty3-pa-topic');
   if (inp) inp.value = t;
@@ -1683,11 +1740,31 @@ function _ty3_paChoose(mode) {
   if (!topic) { if (typeof toast === 'function') toast('请输入议题'); return; }
   var meta = CY._ty3_paMeta || null;
 
-  // Close dialog.
   var bg = document.getElementById('ty3-preaudit-bg');
+  const original=_ty3IsOriginalCourtPaper(meta);
+  if(original){
+    const source=_ty3OriginalCourtSource(meta);
+    if(!bg?._ty3PendingRows?.includes(meta)||!source||topic!==_ty3_topicDisplayText(meta).trim()){
+      if(typeof toast==='function')toast('原奏或议题已有变化，原待议仍在。请重开原件，或明选另拟议题。');return;
+    }
+    if(mode==='public'){
+      if(source.paper._commitApplied!==true){
+        if(typeof toast==='function')toast('请先提交这份原朱批；待议原件仍在。');return;
+      }
+      bg.remove();
+      const g=GM,prior=CY._ty3;
+      // Public debate can read the authored public topic, not the separate
+      // player's signed annotation or any unrelated agenda metadata.
+      _ty3_phase1_openSeating(topic,{sourceType:'memorial',proposer:source.sender.name,topicType:'other'});
+      const seating=document.getElementById('ty3-seating-bg'),sitting=CY._ty3;
+      if(seating&&sitting&&sitting!==prior)_ty3OriginalCourtSeatings.set(sitting,{...source,g,p:P,
+        gen:window._tmLoadGen,turn:g.turn,day:TM.SimTime.now(g),topic,bg:seating,sitting,opened:false});
+      return;
+    }
+  }
   if (bg) bg.remove();
 
-  // Remove from pending topics when this came from the queue.
+  // Old agenda and other explicit dispositions retain their ordinary rule.
   if (meta && GM._pendingTinyiTopics) {
     GM._pendingTinyiTopics = GM._pendingTinyiTopics.filter(function(x){ return x !== meta; });
   }
@@ -2388,6 +2465,18 @@ try {
 // 显示左班(支持/同盟方) / 右班(反对方) / 中班(中立·分化) + 潮汐条·
 // 玩家点「开议」进入 §8 分轮辩议
 
+function _ty3CanSeatOfficial(c) {
+  if (!c || c.alive === false || c.isPlayer) return false;
+  if (c._imprisoned || c._exiled || c._retired || c._fled || c._mourning || c._captured) return false;
+  if (c._sick && (c.health || 50) <= 20) return false;
+  var rawTitle = c.officialTitle || c.title || '';
+  if (!rawTitle) return false;
+  if (typeof _ty3_isHaremTitle === 'function' && _ty3_isHaremTitle(rawTitle)) return false;
+  if (typeof _isAtCapital === 'function' && !_isAtCapital(c)) return false;
+  if (typeof _isPlayerFactionChar === 'function' && !_isPlayerFactionChar(c)) return false;
+  return true;
+}
+
 function _ty3_phase1_openSeating(topic, meta) {
   if (!topic) return;
   // v2.6 Slice 4.5 currentPhase update
@@ -2396,25 +2485,13 @@ function _ty3_phase1_openSeating(topic, meta) {
   var proposerCh = proposerName ? (typeof findCharByName === 'function' ? findCharByName(proposerName) : null) : null;
   var proposerParty = proposerCh && proposerCh.party ? proposerCh.party : '';
 
-  function _ty3_isEligibleOfficial(c) {
-    if (!c || c.alive === false || c.isPlayer) return false;
-    if (c._imprisoned || c._exiled || c._retired || c._fled || c._mourning || c._captured) return false;
-    if (c._sick && (c.health || 50) <= 20) return false;
-    var rawTitle = c.officialTitle || c.title || '';
-    if (!rawTitle) return false;
-    if (typeof _ty3_isHaremTitle === 'function' && _ty3_isHaremTitle(rawTitle)) return false;
-    if (typeof _isAtCapital === 'function' && !_isAtCapital(c)) return false;
-    if (typeof _isPlayerFactionChar === 'function' && !_isPlayerFactionChar(c)) return false;
-    return true;
-  }
-
   function _ty3_rankOf(c) {
     if (typeof getRankLevel === 'function' && typeof _cyGetRank === 'function') return getRankLevel(_cyGetRank(c));
     return 99;
   }
 
-  var attendees = (GM.chars || []).filter(function(c) { return _ty3_isEligibleOfficial(c) && _ty3_rankOf(c) <= 12; });
-  if (attendees.length < 5) attendees = (GM.chars || []).filter(function(c) { return _ty3_isEligibleOfficial(c) && _ty3_rankOf(c) <= 14; });
+  var attendees = (GM.chars || []).filter(function(c) { return _ty3CanSeatOfficial(c) && _ty3_rankOf(c) <= 12; });
+  if (attendees.length < 5) attendees = (GM.chars || []).filter(function(c) { return _ty3CanSeatOfficial(c) && _ty3_rankOf(c) <= 14; });
   if (attendees.length === 0) {
     if (typeof toast === 'function') toast('无合宜廷臣可用');
     var bg0 = document.getElementById('ty3-preaudit-bg');
@@ -2546,8 +2623,14 @@ function _ty3_phase1_cancel() {
 
 function _ty3_phase1_startDebate() {
   var bg = document.getElementById('ty3-seating-bg');
+  if (!CY._ty3) {if(bg)bg.remove();return;}
+  const sitting=_ty3OriginalCourtSeatings.get(CY._ty3);
+  const fresh=sitting&&_ty3OriginalCourtStillSeated(sitting,GM,bg);
+  if(sitting&&!fresh){
+    if(typeof toast==='function'&&!sitting.opened)toast('原奏、原日或在席廷臣已变；待议原件仍在。');
+    return;
+  }
   if (bg) bg.remove();
-  if (!CY._ty3) return;
   var publicMeta = _ty3_clone(CY._ty3.meta || {});
   publicMeta.proposer = publicMeta.proposer || CY._ty3.proposer || '';
   publicMeta.proposerParty = publicMeta.proposerParty || CY._ty3.proposerParty || '';
@@ -2568,6 +2651,17 @@ function _ty3_phase1_startDebate() {
   };
   // v2.6 polish·init stance·**必含 source: 'init'** + history·防 Slice 3 hybrid 锁 silently 失效 (源 undefined 时 source === 'dims-initial' 假)
   CY._ty3.attendees.forEach(function(n) { CY._ty2.stances[n] = { current: 'neutral', initial: 'neutral', locked: false, confidence: 0, source: 'init', history: [] }; });
+  if(fresh){
+    const receipt=Object.freeze({schema:1,paper:fresh.paper.id,queue:fresh.q._memTinyiId,queuedTurn:fresh.q.turn,
+      campaign:GM._campaignId,timeline:GM._timelineId,actor:fresh.mine.id,author:fresh.sender.id,
+      faction:fresh.org.id,turn:GM.turn,day:sitting.day});
+    fresh.paper._nativeOpeningCourtAdmission=receipt;
+    GM._pendingTinyiTopics=GM._pendingTinyiTopics.filter(x=>x!==fresh.q);
+    sitting.opened=true;
+    CY._ty3_paMeta=null;
+    window._ty3_publicTopic=CY._ty3.topic;
+    window._ty3_publicMeta=publicMeta;
+  }
   // 只把本次原公议开席与实际开议生成的对象相连；不由题名补认旧议或密议。
   try {
     var admission = window.TM && TM.Referee && TM.Referee.Civic && TM.Referee.Civic.heldReissue;

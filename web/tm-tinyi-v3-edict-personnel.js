@@ -965,7 +965,8 @@ function _ty3_phase6_open(decision, archonGrade, opts) {
   // v2.6 Slice 4.5 currentPhase update
   if (typeof CY !== 'undefined' && CY._ty3) CY._ty3.currentPhase = 'seal';
   if (!decision || decision.mode === 'defer') return;
-  if (archonGrade === 'S') {
+  if (archonGrade === 'S' &&
+      !(typeof _ty3OriginalCourtReissueActive==='function'&&_ty3OriginalCourtReissueActive())) {
     if (typeof addCYBubble === 'function') addCYBubble('内侍', '★ S 档·圣旨煌煌·跳过用印阶段·诏命直颁。', true);
     _ty3_phase6_resolveSeal(false, _ty3_phase6_context(decision, archonGrade, opts, null));
     return;

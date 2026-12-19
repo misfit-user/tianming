@@ -834,12 +834,25 @@
       const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,_refereeNativeMintMonths,_refereeNativeLandLevyMonths,...ordinary}=out;
       out=ordinary;
     }
-    const localCourt=m=>obj(m)&&(Object.hasOwn(m,'_nativeOpeningCourtAdmission')||Object.hasOwn(m,'_nativeOpeningCourtSeal'));
+    const localCourt=m=>obj(m)&&['_nativeOpeningCourtAdmission','_nativeOpeningCourtSeal','_nativeOpeningCourtReview',
+      '_nativeOpeningCourtReviewOpened','_nativeOpeningCourtReviewSeal'].some(k=>Object.hasOwn(m,k));
     const stripCourt=m=>{
       if(!localCourt(m))return m;
-      const {_nativeOpeningCourtAdmission,_nativeOpeningCourtSeal,...ordinary}=m;
+      const {_nativeOpeningCourtAdmission,_nativeOpeningCourtSeal,_nativeOpeningCourtReview,
+        _nativeOpeningCourtReviewOpened,_nativeOpeningCourtReviewSeal,...ordinary}=m;
       return ordinary;
     };
+    const heldOriginal=rows(out?.memorials).filter(p=>p?.id==='mem_jianyan_huangpan_wangbo_xingdong');
+    const heldPaper=h=>h?._nativeOpeningCourtHold?.paper||
+      (heldOriginal.length===1&&[heldOriginal[0]._nativeOpeningCourtSeal,heldOriginal[0]._nativeOpeningCourtReviewSeal]
+        .some(a=>a?.status==='blocked'&&a.seal===h?.meta?.sealedEdict?.id&&a.track===h?.chaoyiTrackId)?heldOriginal[0].id:null);
+    if(rows(out?._ccHeldItems).some(heldPaper))
+      out={...out,_ccHeldItems:out._ccHeldItems.map(h=>{
+        const paper=heldPaper(h);
+        return paper?{...h,_nativeOpeningCourtHold:{paper,copy:true}}:h;
+      })};
+    if(rows(out?._pendingTinyiTopics).some(q=>q?._nativeOpeningCourtReview))
+      out={...out,_pendingTinyiTopics:out._pendingTinyiTopics.filter(q=>!q?._nativeOpeningCourtReview)};
     if(rows(out?.memorials).some(localCourt))out={...out,memorials:out.memorials.map(stripCourt)};
     if(rows(out?._courtRecords).some(localCourt))out={...out,_courtRecords:out._courtRecords.map(stripCourt)};
     if(rows(out?.edicts).some(e=>e?._refereeSongTravelOrigin)){

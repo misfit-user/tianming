@@ -2145,7 +2145,8 @@ async function run(mode){
    if(nativeSeal||mode.startsWith('song-opening-court-admit-')){
      const setup=require('./smoke-shizheng-tinyi-entry').fixture();
      const authored=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../scenarios/绍宋·建炎元年八月（官方）.json'),'utf8'));
-     const ch=actor(c.GM),originalActor=authored.characters.find(x=>x.id===ch.id),blockedSeal=mode.endsWith('seal-blocked');
+     const ccReview=mode.includes('seal-review');
+     const ch=actor(c.GM),originalActor=authored.characters.find(x=>x.id===ch.id),blockedSeal=mode.endsWith('seal-blocked')||ccReview;
      Object.assign(ch,{title:originalActor.title,officialTitle:originalActor.officialTitle,rankLevel:originalActor.rankLevel});
      if(blockedSeal){
        // A later plausible *fixture* state of original official parties,
@@ -2237,7 +2238,7 @@ async function run(mode){
          assert(c.CY._ty3_seal_ctx.hostile?.holdProb>0);assert(seal.innerHTML.includes('听天由命'));
          c.CY._ty3_seal_ctx.roll=0; // The actual probability path takes its blocked branch.
        }
-       if(mode.endsWith('late'))m(live()).public=false;
+       if(!ccReview&&mode.endsWith('late'))m(live()).public=false;
        if(mode.endsWith('bypass')){
          c._ty3_phase6_recordSeal('issued',c.CY._ty3_seal_ctx,{});
          assert(!m(live())._nativeOpeningCourtSeal);
@@ -2249,7 +2250,7 @@ async function run(mode){
          return console.log('PASS non-UI tail has no original certified seal or second charge');
        }
        c._ty3_phase6_doSeal(false);
-       if(mode.endsWith('late')){
+       if(!ccReview&&mode.endsWith('late')){
          assert(!m(live())._nativeOpeningCourtSeal);assert.equal(stage6().length,0);
          assert.equal((live().tinyi?.followUpQueue||[]).length,beforeIssue);
          assert.equal((live().edicts||[]).length,beforeEdicts);assert.equal(unexpected,0);
@@ -2274,6 +2275,83 @@ async function run(mode){
        assert.match(rows()[0].text,blockedSeal?/用印受阻.+留中.+不作已行/:/用印.+已排后续.+不作已行/);
        assert(!JSON.stringify(rows()).includes(reply));
        assert(!JSON.stringify(rows()).includes(raw.content.slice(0,45)));
+       if(ccReview){
+         const useCourt=()=>{c.document=setup.document;c._$=id=>c.document.getElementById(id);c.getComputedStyle=setup.ctx.getComputedStyle;};
+         const normalDesk=()=>{c._ty3_paCancel();Object.assign(c,deskDOM);};
+         const held=()=>live()._ccHeldItems.find(h=>h?.meta?.sealedEdict?.id===native.seal);
+         const requeue=()=>element('ty3-preaudit-bg').innerHTML.match(/onclick="(_ty3QueueOriginalCourtReview\(\d+,\d+\))"/)?.[1];
+         useCourt();assert(C.begin('tinyi'));assert(!requeue(),'a genuine initial block must not auto re-open in the same period');normalDesk();
+         for(let d=2;d<=30;d++)assert((await K.stepDay(live(),{silent:true,hasKey:false})).ok);
+         assert.equal(live().turn,2);
+         if(mode.endsWith('positive')){
+           assert(await c.SaveManager.saveToSlot(1));
+           const old=await db.load('slot_1');
+           // An earlier legitimately blocked local record did not yet have a
+           // hold marker, but its true same-seal source is stripped on import.
+           delete old.gameState.GM._ccHeldItems.find(h=>h?.meta?.sealedEdict?.id===native.seal)._nativeOpeningCourtHold;
+           const file=JSON.stringify({gameState:old.gameState});
+           c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
+           assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+           assert(held()?._nativeOpeningCourtHold?.copy);assert(!m(live())._nativeOpeningCourtSeal);
+           useCourt();assert(C.begin('tinyi'));assert(!requeue());normalDesk();
+           assert.equal(c._ty3_applyAIReissueTopics([{topic:held().topic}],{source:'ordinary-fixed-reply',deferOpen:true})[0].ok,false);
+           assert(await c.SaveManager.loadFromSlot(1));
+         }
+         const originalHeld=held();assert(originalHeld&&originalHeld.topic);
+         assert.equal(c._ty3_applyAIReissueTopics([{topic:originalHeld.topic}],{source:'ordinary-fixed-reply',deferOpen:true})[0].ok,
+           false,'old supplemental topic suggestion cannot start this original');
+         assert.equal(held(),originalHeld);assert.equal(count(),0);
+         useCourt();assert(C.begin('tinyi'));const retired=requeue();
+         assert(retired,'the actual Court preaudit provides human-only re-list by same seal');
+         c._ty3_paCancel();assert(C.begin('tinyi'));
+         const action=requeue();assert(action&&action!==retired);
+         assert.equal(vm.runInContext(retired,c),false,'a detached earlier screen cannot re-list the new screen row');
+         if(mode.endsWith('late')){
+           m(live()).accessPolicy='ruler';assert.equal(vm.runInContext(action,c),false);
+           assert(held()===originalHeld&&count()===0);assert.equal(stage6().length,1);
+           normalDesk();return console.log('PASS late visibility invalidates a real original review click, without removing the held original',mode);
+         }
+         assert.equal(vm.runInContext(action,c),true);assert(!held());
+         assert.equal(count(),1);assert.equal(vm.runInContext(action,c),false);
+         assert.equal(stage6().length,1);assert.equal((live().tinyi?.followUpQueue||[]).length,beforeIssue);
+         assert.equal((live().edicts||[]).length,beforeEdicts);
+         const row=q(live())[0],p=m(live()),review=p._nativeOpeningCourtReview;
+         assert.equal(review.prior,native.seal);assert.equal(review.day,30);
+         assert.equal(row._nativeOpeningCourtReview.prior,native.seal);assert(!JSON.stringify(row).includes(reply));
+         c._ty3_paChoose('private');assert(element('ty3-preaudit-bg'));assert.equal(count(),1);
+         c._ty3_paChoose('public');assert(element('ty3-seating-bg'));assert.equal(count(),1);
+         c._ty3_phase1_cancel();Object.assign(c,deskDOM);
+         assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         assert.equal(count(),1);assert(!m(live())._nativeOpeningCourtReviewOpened);
+         useCourt();assert(C.begin('tinyi'));c._ty3_paPickPending({value:'0'});
+         assert.equal(c.CY._ty3_paMeta,q(live())[0]);
+         c._ty3_paChoose('public');assert(element('ty3-seating-bg'));
+         c._ty3_phase1_startDebate();await work;
+         assert.equal(count(),0);assert.equal(m(live())._nativeOpeningCourtReviewOpened.turn,2);assert.equal(stage6().length,1);
+         await c._ty2_decide('majority');
+         const draft2=await until(()=>element('ty3-draft-bg'),'actual original review did not reach a fresh draft');
+         assert(draft2.innerHTML.includes('_ty3_phase5_pick'));
+         c._ty3_phase5_pick(actor(live()).name,'proposer');
+         const seal2=await until(()=>element('ty3-seal-bg'),'actual original review did not reach a fresh signature');
+         assert(seal2.innerHTML.includes('_ty3_phase6_doSeal'));
+         c.CY._ty3_seal_ctx.roll=.999999;
+         c._ty3_phase6_doSeal(false);
+         const finished=m(live())._nativeOpeningCourtReviewSeal;
+         assert(finished&&finished.prior===native.seal);
+         assert.equal(finished.status,'reissued');assert.deepEqual(m(live())._nativeOpeningCourtSeal,native);
+         assert.equal(stage6().length,2);assert.equal(stage6()[1].id,finished.seal);
+         assert.equal((live().tinyi?.followUpQueue||[]).length,beforeIssue+1);
+         assert.equal((live().edicts||[]).length,beforeEdicts);
+         c._ty3_phase6_doSeal(false);assert.equal(stage6().length,2);
+         c.closeChaoyi();Object.assign(c,deskDOM);
+         assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         assert.deepEqual(m(live())._nativeOpeningCourtReviewSeal,finished);
+         assert.deepEqual(m(live())._nativeOpeningCourtSeal,native);
+         assert.equal(rows().length,1,'the actual prior block is still a fact');assert.equal(unexpected,0);
+         const copy=c.TM.Referee.PublicHistory.portableWorld(live());
+         assert(!m(copy)._nativeOpeningCourtReviewSeal);assert(!m(copy)._nativeOpeningCourtReview);
+         return console.log('PASS actual held original can only be reviewed after a fresh genuine human re-list, re-open and second signature',mode);
+       }
        r.status=blockedSeal?'issued':'blocked'; // earlier document, never authoritative on this reopened copy
        assert.equal(rows().length,1);
        const current=stage6()[0],textBefore=rows()[0].text;

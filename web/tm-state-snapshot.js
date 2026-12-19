@@ -426,6 +426,9 @@
       const opening=(Array.isArray(g.memorials)?g.memorials:[]).find(x=>x?.id==='mem_jianyan_huangpan_wangbo_xingdong');
       const seal=opening?._nativeOpeningCourtSeal;
       if(seal?.schema===1)add('song-court-seal',seal,seal.turn);
+      const review=opening?._nativeOpeningCourtReview,finish=opening?._nativeOpeningCourtReviewSeal;
+      if(review?.schema===1)add('song-court-review',review,review.turn);
+      if(finish?.schema===1)add('song-court-review-seal',finish,finish.turn);
     }
     for(const t of Array.isArray(g._edictTracker)?g._edictTracker:[]){
       const a=t?._nativeDayOfficeAnnal;

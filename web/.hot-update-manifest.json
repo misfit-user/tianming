@@ -4771,8 +4771,8 @@
     },
     {
       "path": "tm-endturn-render.js",
-      "sha256": "cccee1d0d55b0006a866188fa7fd89fe6fedd48b51a60473cdc0a1dececa3da5",
-      "size": 54566
+      "sha256": "b9e5df7ab122ae5a3ee4b6ca130ed458587d0c06dce4f9442e6bdc1f5c39b25a",
+      "size": 54580
     },
     {
       "path": "tm-endturn-response-recovery.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "df91eff91e551efbecfb158960eabddbfe713690e5e3232b4958f1960f397d3b",
-      "size": 80630
+      "sha256": "87fcf98f6f84a33877d5fd47cc2b80002ca81250dd2f48869029be8f804509d3",
+      "size": 86033
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6156,8 +6156,8 @@
     },
     {
       "path": "tm-referee-write-project.js",
-      "sha256": "83d868e082a8db287ac7191e6ad64cb07a36acbd54da06a61d25e4cda13be599",
-      "size": 12054
+      "sha256": "fea349b168bfae9d27666d53c217207297b8763751cc6aa0f3cce48d45c79d1d",
+      "size": 12068
     },
     {
       "path": "tm-referee-write-public-ledger.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "64797e659e9aee4d116ab0697c5affa3f57f51edea0bb3af0ab5ab0e4b878ba7",
+      "sha256": "b2fc70b11b3b661cdcc44b631ab3b0ed9df6180531152bf677c60a9f89980406",
       "size": 180105
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "b7f20f5a59591ea98b17b28e36a3a6233a83bebf1ead2c388bcc34c080a32b44",
-      "size": 44859
+      "sha256": "56e37b64eb42d2396eafdcd18e74e3aace50837769d444b0fe8f329e5c11b664",
+      "size": 44889
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-configured.js",
-      "sha256": "ea7d0bae9ac3018ae94aa6437f152c560ecf25fba0c924448b0e7fca6a29d8a9",
-      "size": 7035
+      "sha256": "3855ea0fda02aa50f5d3fce3d9b28e69903d27ceb9a887da686cf8e7a92f8ce1",
+      "size": 7306
     },
     {
       "path": "ui/screens/referee-rehearsal.js",

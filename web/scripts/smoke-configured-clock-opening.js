@@ -48,6 +48,35 @@ async function openFirstTitle(c){
  await click(await until(()=>sheets.at(-1)?.opts.title===title&&sheets.at(-1),'the actual opening was not shown'),'落座');
  await until(()=>entered,'the real title did not enter');
 }
+function daySchoolJudge(c,mode,project,name){
+ const matter='p/1/project/day-school',fact=name+' 18% → 20%，仍在办。';
+ const agenda=[['inspectDaySchool',{matter}],['advanceDaySchool',{matter,project}],
+   ['closeMatter',{matter,account:fact}],
+   ...Array.from({length:5},(_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+ let lastName,receipt,serial=0;
+ const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
+ return (packet,opts)=>{
+   if(opts.id==='referee-project-audit'){
+     const data=JSON.parse(packet.messages[0].text);
+     assert.deepEqual(data,{receipt,claim:fact,ledger:{field:'在办项目进度',project:name,before:18,after:20}});
+     if(mode==='school-during-audit')c.GM.activeProjects[0]._confidential=true;
+     return answer(JSON.stringify({accept:mode!=='school-audit-denied',receipt}));
+   }
+   if(opts.id==='referee-chronicle'){
+     const data=JSON.parse(packet.messages[0].text);
+     assert.deepEqual(data,{turn:1,rows:[{id:receipt,fact}]});
+     return answer(JSON.stringify({order:mode==='school-history-denied'?[]:[receipt],style:'annal'}));
+   }
+   assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDaySchool','advanceDaySchool']);
+   const result=packet.messages.at(-1).results?.[0]?.content;
+   if(lastName==='advanceDaySchool'){
+     receipt=result.match(/^【回执 (r[1-9][0-9]*)/)?.[1];assert(receipt&&result.includes(fact),result);
+   }
+   if(mode==='school-audit-denied'&&lastName==='closeMatter')return answer('原据未核。');
+   const action=agenda.shift();lastName=action?.[0];
+   return action?answer('',[{name:action[0],input:action[1],id:'school-'+(++serial)}]):answer('本日窗已经查清。');
+ };
+}
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),legacy=fixture();
  const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
@@ -59,6 +88,7 @@ async function run(mode){
  if(occupied)disk.seed(occupied,4);
  const read=()=>Promise.all(ids.map(id=>db.load(id)));
  const before=await read();
+ const school=mode.startsWith('school-'),project='native-school',publicName='本方在办义学',privateName='不公开的另册义学';
  c.TMOfficialScenarioLoader=null;
  Object.assign(c,{Headers,AbortController,performance,Audio:class{play(){return Promise.resolve();}pause(){}addEventListener(){}removeEventListener(){}}});
  c.P.ai={key:'',url:'',model:''};
@@ -92,6 +122,23 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,1,0,0]);
  assert(c.TM.Referee.Pending.playerSeat(g));
  assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
+ if(school){
+   const f=g.facs.find(x=>x.id==='fa');
+   if(!g.adminHierarchy)g.adminHierarchy={};
+   g.adminHierarchy.fa={id:'province-fa',name:'甲方行省',factionId:f.id,divisions:[
+     {id:'school-region',name:'甲州',factionId:f.id}
+   ]};
+   const make=(id,name,type,visibility)=>({id,name,type,factionId:f.id,status:'active',region:'甲州',visibility,progress:18});
+   const submitted=c.applyAITurnChanges({_strictValidation:true,project_updates:[
+     make(project,publicName,mode==='school-unsupported'?'商队':'学堂','public'),
+     make('private-project',privateName,'学堂',mode==='school-two'?'public':'private')
+   ]});
+   assert(submitted.ok,JSON.stringify(submitted));
+   const row=g.activeProjects.find(x=>x.id===project);assert(row&&row.progress===18);
+   if(mode==='school-private')row._confidential=true;
+   const eligible=c.TM.Referee.ProjectProgress.trialOffers(g);
+   assert.equal(eligible.length,mode==='school-private'?0:mode==='school-two'?2:1,JSON.stringify([g.adminHierarchy,g.activeProjects]));
+ }
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
@@ -103,10 +150,12 @@ async function run(mode){
      unexpected++;outOfScope.push({resource:String(url),redirect:req?.redirect,where:new Error().stack.split('\n').slice(2,7)});throw Error('not the fixed local transport');
    }
    wires++;
-   const b=JSON.parse(req.body),ms=b.messages.filter(m=>m.role!=='system'),last=ms.at(-1);
+   const b=JSON.parse(req.body);assert(!JSON.stringify(b).includes(privateName), 'a private original never leaves the game');
+   const ms=b.messages.filter(m=>m.role!=='system'),last=ms.at(-1);
    const messages=[{role:'user',text:ms[0].content}];
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
-   const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:b.tools?.length?'referee-turn':'referee-chronicle'});
+   const stage=b.tools?.length?'referee-turn':JSON.parse(messages[0].text).ledger?.field==='在办项目进度'?'referee-project-audit':'referee-chronicle';
+   const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
      {status:200,headers:{'content-type':'application/json'}});
@@ -118,6 +167,63 @@ async function run(mode){
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
  let page=open();
+ if(school){
+   const original=()=>c.GM.activeProjects.find(x=>x.id===project);
+   if(['school-unsupported','school-two'].includes(mode)){
+     assert(!desk.select(page,label));assert.match(text(page.opts.content),/不是同月一项可核/);
+     assert.deepEqual(await read(),before);assert.equal(wires,0);return console.log('PASS held unsupported or several original projects',mode);
+   }
+   assert(desk.select(page,label),text(page.opts.content));
+   if(mode==='school-private'){
+     assert.doesNotMatch(text(page.opts.content),/本方在办义学/);judge=configuredDayJudge(c,0,1,'',1);
+     await desk.click(page,label);
+     const records=await read();assert.equal(records[0].gameState.GM.activeProjects[0].progress,18);
+     assert.equal(records[0].gameState.GM._refereeDayProjectReceipt,undefined);
+     assert.equal(wires,7);assert.equal(unexpected,0);return console.log('PASS restricted school absent from consent/requests and unchanged');
+   }
+   assert.match(text(page.opts.content),/本方在办义学/);
+   const economy=JSON.stringify([g.guoku,g.neitang,g._buildingOrders,g.shijiHistory]);
+   judge=daySchoolJudge(c,mode,project,publicName);
+   if(mode==='school-stale-confirm')original().progress=19;
+   if(mode==='school-late-private'||mode==='school-canonical-mismatch'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=async function(...args){
+       assert.equal(original().progress,20);
+       if(mode==='school-late-private')original()._confidential=true;
+       else args[0][0].gameState.GM.activeProjects[0].progress=21;
+       return save.apply(this,args);
+     };
+   }
+   await desk.click(page,label);
+   const first=await read();
+   if(mode!=='school-positive'){
+     assert.equal(first[0],null);assert.equal(first[1],null);
+     assert.equal(original().progress,mode==='school-stale-confirm'?19:18);
+     assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(c.GM._refereeDayProjectReceipt,undefined);
+     if(mode==='school-stale-confirm')assert.deepEqual(first,before);
+     assert.equal(wires===0,mode==='school-stale-confirm');assert.equal(unexpected,0);
+     return console.log('PASS no original school progression or native write after stale/denied evidence',mode);
+   }
+   for(const record of first.slice(0,2)){
+     const G=record.gameState.GM,seal=G._refereeDayProjectReceipt;
+     assert.deepEqual(clocks(record),[1,1,1,1]);assert.equal(G.activeProjects[0].progress,20);
+     assert.equal(G.activeProjects[1].progress,18);assert.equal(G.activeProjects[0]._lastUpdated,1);
+     assert.deepEqual([seal.project,seal.region,seal.fromDay,seal.toDay,seal.inferenceSeq,seal.before,seal.after],
+       [project,'school-region',0,1,1,18,20]);assert.match(seal.receipt,/^r[1-9]/);
+   }
+   assert.deepEqual(first[0].gameState,first[1].gameState);
+   assert.equal(JSON.stringify([g.guoku,g.neitang,g._buildingOrders,g.shijiHistory]),economy);
+   assert((await K.stepDay(g,{silent:true})).ok);
+   page=open();assert(desk.select(page,label),text(page.opts.content));
+   assert.doesNotMatch(text(page.opts.content),/本方在办义学/);
+   judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
+   for(const record of (await read()).slice(0,2)){
+     assert.deepEqual(clocks(record),[1,2,2,2]);assert.equal(record.gameState.GM.activeProjects[0].progress,20);
+     assert.deepEqual(record.gameState.GM._refereeDayProjectReceipt,first[0].gameState.GM._refereeDayProjectReceipt);
+   }
+   assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   return console.log('PASS actual NewUI public school receives one audited 18→20 native day write; next day does not repeat');
+ }
  if(mode.startsWith('rollover-')){
    const firstAlreadySealed=mode!=='rollover-empty';
    if(firstAlreadySealed){

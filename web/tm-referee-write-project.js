@@ -124,7 +124,7 @@
     const h=publicProject(g,id);
     if(!h||h.v.p._lastUpdated===g.turn||h.v.old>=98)return null;
     const {v,seat}=h;
-    return {id,proof:json([seat.a.id,v.signature]),name:v.p.name,side:v.side,region:v.region,
+    return {id,proof:json([seat.a.id,v.signature]),name:v.p.name,type:v.p.type,side:v.side,region:v.region,
       text:v.p.name+'〔'+id+'〕原进度 '+v.old+'%，仍在办。'};
   }
   function trialOffers(g){

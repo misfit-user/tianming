@@ -320,7 +320,7 @@ function _endTurn_saveSnapshot(ctx) {
           if (ctx.meta.transaction?.refereeTrial) {
             try {
               TM.Referee.Turn.assertNoDrafts(_endturnSaveGM);
-              TM.Referee.Turn.assertCommit(ctx);
+              TM.Referee.Turn.assertCommit(ctx,_autoState.GM);
             } catch (error) { ctx.meta.refereePreWriteError=error;return false; }
           }
           return true;

@@ -172,8 +172,8 @@
     return null;
   }
   function configuredClockClear(g,turn) {
-    // First daily lane only reviews the calendar. It cannot silently consume
-    // one of the clock's real pending reviews/marches or run old writers.
+    // The narrow daily lane cannot silently consume one of the clock's real
+    // pending reviews/marches or run old writers. Its one optional writer has a separate guard.
     const nonempty=x=>x!=null&&(!Array.isArray(x)||x.length!==0);
     const blocked=(x,test)=>x!=null&&(!Array.isArray(x)||x.some(test));
     const due=r=>!r||!Number.isSafeInteger(r.turn)||r.turn<=turn;
@@ -184,7 +184,18 @@
         (!['completed','referee_held','referee_cancelled','cancelled','evaluated'].includes(r.status)&&
         (!Number.isSafeInteger(r.readyTurn)||r.readyTurn<=turn)))&&
       !configuredMemorialPending(g,turn)&&!pendingMeetingChoice()&&!originalCouncilGate(g,true)&&
-      R.Intake?.dayHasSignals?.(g)===false&&!R.ProjectProgress?.trialOffers?.(g)?.length;
+      R.Intake?.dayHasSignals?.(g)===false;
+  }
+  function configuredDayProjects(g) {
+    return R.ProjectProgress?.trialOffers?.(g)||[];
+  }
+  function dayProjectMatches(g,chosen,phase) {
+    const offers=configuredDayProjects(g);
+    if(!chosen)return offers.length===0;
+    if(!phase.projectProof)return offers.length===1&&offers[0].proof===chosen.proof&&
+      JSON.stringify(g._refereeDayProjectReceipt??null)===phase.originalSeal;
+    return offers.length===0&&R.ProjectProgress.trialRetained(g,phase.projectProof)&&
+      JSON.stringify(g._refereeDayProjectReceipt??null)===(phase.seal?JSON.stringify(phase.seal):phase.originalSeal);
   }
   function configuredPublicPapers(g,turn){
     const entries=Array.isArray(g.edicts)?g.edicts:[];
@@ -242,6 +253,10 @@
     const rollover=clockWindow&&!sameMonth?TM.Clock?.captureConfiguredRollover?.(g,clockWindow):null;
     const rolled=rollover?TM.Clock.configuredRolloverBasis(g,clockWindow,rollover):null;
     const physical=sameMonth||rolled&&global.SaveManager?.configuredPhysicalParent?.(g,clockWindow,rollover)?.token;
+    const projects=clockWindow?configuredDayProjects(g):[];
+    const dayProject=projects.length===1&&projects[0].type==='学堂'&&!rolled&&
+      clockWindow.fromDay>=clockWindow.lastMonthlyDay?Object.freeze(projects[0]):null;
+    if(projects.length&&!dayProject)return denied('此日窗不是同月一项可核的本方在办学堂；请保留原项目，回案前选择普通推演。');
     const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow,rolled):null;
     if(clockWindow&&!opening?.shelf&&!physical)
       return denied(opening?.pending?'正在核对新局原档架，请稍后重开确认。':
@@ -256,16 +271,16 @@
     const sameOrder=()=>configuredOrderAnchor(g,turn)===anchor;
     const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
     if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
-    const clockPhase={staged:false};
+    const clockPhase={staged:false,projectProof:null,seal:null,originalSeal:JSON.stringify(g._refereeDayProjectReceipt??null)};
     const current=()=>lease(raw)&&inView()===true&&configuredMode(g,p)===mode&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(clockWindow
         ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&
-          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&configuredClockClear(g,turn)
+          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&configuredClockClear(g,turn)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,localRejection:!!verdict};
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name}:null,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -823,21 +838,58 @@
     const ref=current(ctx),chosen=ref.configured,win=chosen?.clockWindow;
     if(!win||win!==ref.txn.clockWindow||!ctx.meta.clockDriven||!chosen.archiveFence||ref.txn.postTurnCourt||clockTurns.has(ctx))
       throw message('REFEREE_TRIAL_CLOCK','没有核定本次日窗；没有改走普通推演。');
+    const project=chosen.dayProject, phase=chosen.clockPhase, api=R.ProjectProgress;
+    const matter=project?'p/'+ref.turn+'/project/day-school':null;
     const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
-    const docket=R.Docket.create(faces);
-    const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running'};
+    const docket=R.Docket.create(project?[...faces,{id:matter,title:'本方在办学堂',kind:'project',known:true,important:true}]:faces);
+    const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,auditFailed:false};
     clockTurns.set(ctx,scope);
-    // A pure in-memory check: no calendar or world write, no optional cases,
-    // and no free-form findings accepted as an in-game fact.
     const covered='本面只核日窗，不追加政务事实';
-    const tool={name:'closeMatter',description:'只核日窗的这一个面，不报天下无事，也不可新增办结事实。',
-      parameters:{type:'object',additionalProperties:false,required:['matter','account'],
-        properties:{matter:{type:'string'},account:{type:'string',enum:[covered]}}},
-      handler(a){
+    const shape=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
+    const str={type:'string'};
+    const proof=()=>phase.projectProof;
+    const invalid=reason=>({ok:false,reason});
+    const tool={name:'closeMatter',description:project?'五面用固定核阅语；学堂案须用写后回执的原文，另送独立核账。':
+        '只核日窗的这一个面，不报天下无事，也不可新增办结事实。',
+      parameters:shape({matter:str,account:project?str:{type:'string',enum:[covered]}}),
+      async handler(a,step){
         current(ctx);
-        return allowed.has(a.matter)&&a.account===covered?docket.close(a.matter,{account:covered}):
-          {ok:false,reason:'只收案单原号和固定的日窗核阅标记。'};
+        if(allowed.has(a.matter)&&a.account===covered)return docket.close(a.matter,{account:covered});
+        if(a.matter!==matter||!proof()||scope.audited||scope.auditFailed||step.round<=scope.writeRound||
+           a.account!==api.trialFact(proof()))return invalid('须用同案、另轮及正式回执的原文核账。');
+        const original=proof(),rule=originalAuditRules.project;
+        const reply=await send(originalAuditPacket(rule,{receipt:original.receipt,claim:a.account,
+          ledger:{field:'在办项目进度',project:original.name,before:original.before,after:original.after}}),
+          {id:rule[0],maxTokens:160,temperature:0,signal:ref.signal},'audit');
+        if(!acceptedReceiptCheck(reply,original.receipt)){
+          scope.auditFailed=true;
+          return invalid('独立核账未认可原回执，日窗不封存。');
+        }
+        const result=docket.close(matter,{account:a.account});
+        scope.audited=result.ok===true;
+        return result;
       }};
+    const tools=[tool];
+    if(project){
+      tools.push({name:'inspectDaySchool',description:'调阅已经确认的本方学堂公开原册。',
+        parameters:shape({matter:str}),handler(a,step){
+          current(ctx);
+          if(a.matter!==matter||proof())return invalid('无可调阅的原在办学堂。');
+          scope.readRound=step.round;
+          return {ok:true,text:project.text,matters:[matter]};
+        }});
+      tools.push({name:'advanceDaySchool',effect:'runtime-write',description:'另轮依据已调原册续推一次，力度固定为轻。',
+        parameters:shape({matter:str,project:str}),handler(a,step){
+          current(ctx);
+          if(a.matter!==matter||a.project!==project.id||proof()||!Number.isSafeInteger(scope.readRound)||
+             scope.readRound>=step.round||!/^r[1-9]\d{0,9}$/.test(step.receiptId))
+            return invalid('仅可另轮续办这一项已调的学堂。');
+          const out=api.trialApply(ctx,project,'轻','照本日窗已确认的原册续办',matter,step.receiptId);
+          if(!out.ok)return invalid(out.reason);
+          phase.projectProof=out.proof;scope.writeRound=step.round;
+          return {ok:true,changed:true,text:api.trialFact(proof()),matters:[matter]};
+        }});
+    }
     let wireError;
     const beforeWire=()=>{try{current(ctx);assertNoDrafts(ref.g);}catch(error){wireError=error;throw error;}};
     async function send(conv,opts,stage='judge'){
@@ -848,21 +900,31 @@
       if(terminal){wireError=terminal;throw terminal;}
       return reply;
     }
-    const judge=R.createRun({docket,tools:[tool],call:send,signal:ref.signal,
+    const judge=R.createRun({docket,tools,call:send,signal:ref.signal,
       callOptions:{id:'referee-turn',maxTokens:900},limits:{calls:14,tokens:20000,ms:4*60*1000},
-      gate:()=>{beforeWire();return '';},
-      system:'你只核已经走过的同月日窗。没有政令、人物、账目或新事实可供裁断。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
+      gate:()=>{beforeWire();if(scope.auditFailed)throw message('REFEREE_INCOMPLETE','学堂独立核账未通过，不封存。');return '';},
+      system:project?'你只核已经走过的日窗及唯一已确认的公开学堂。此案先 inspectDaySchool，另轮 advanceDaySchool，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。不可新增其他政务、完工、拨款。':'你只核已经走过的同月日窗。没有政令、人物、账目或新事实可供裁断。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。只核这五个面：\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
     beforeWire();
-    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length)
+    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+(project?1:0)||project&&!scope.audited)
       throw message('REFEREE_INCOMPLETE','日窗五面未核齐，不能封存。');
-    const order=await send(summaryFor(ref,{visible:[]}),
+    const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:[];
+    const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
-    if(!parseOrder(orderCandidate(order),[]))
-      throw message('REFEREE_STORY_UNVERIFIED','成史未按空实账核定，日窗没有提交。');
+    if(!parseOrder(orderCandidate(order),visible))
+      throw message('REFEREE_STORY_UNVERIFIED','成史未按本日窗实账核定，日窗没有提交。');
+    if(project){
+      const p=proof();
+      if(!p||p.after!==p.before+2||p.matter!==matter)
+        throw message('REFEREE_RESULT_INVALID','日窗学堂回执未按原数核定。');
+      phase.seal=Object.freeze({schema:1,campaign:ref.campaign,timeline:ref.timeline,actor:p.actor,side:p.side,
+        project:p.id,region:p.region,turn:win.turn,monthlySeq:win.monthlySeq,fromDay:win.fromDay,toDay:win.toDay,
+        inferenceSeq:win.inferenceSeq+1,matter,receipt:p.receipt,before:p.before,after:p.after});
+      ref.g._refereeDayProjectReceipt=phase.seal;
+    }
     scope.phase='verified';
     // The native clock consumes the exact token, then the original dual-slot
     // commit decides whether this cursor is durable. Never advance the date.
@@ -1154,13 +1216,21 @@
     if(!R.PublicHistory?.stagePersonal)throw message('REFEREE_RESULT_INVALID','本人收件年谱原写口未装载');
     a.personalAnnal=R.PublicHistory.stagePersonal(ref.g,ref.actor,ref.turn);
   }
-  function assertCommit(ctx) {
+  function assertCommit(ctx,canonical) {
     const ref = current(ctx,true), a=attested(ctx);
     if(ref.configured?.clockWindow){
       const day=clockTurns.get(ctx);
       if(day?.phase!=='verified'||ref.g.turn!==ref.turn||!ctx.meta.clockInferenceMarked||
          !ref.configured.clockPhase.staged||ref.txn.clockWindow!==ref.configured.clockWindow)
         throw message('REFEREE_RESULT_INVALID','没有同事务日窗与已核五面，不封存。');
+      if(ref.configured.dayProject){
+        const {projectProof:p,seal}=ref.configured.clockPhase;
+        const rows=canonical&&Array.isArray(canonical.activeProjects)?canonical.activeProjects.filter(x=>x?.id===p?.id):[];
+        if(!day.audited||!p||!seal||canonical&&(canonical._campaignId!==seal.campaign||canonical._timelineId!==seal.timeline||
+           canonical.playerCharacterId!==seal.actor||JSON.stringify(canonical._refereeDayProjectReceipt)!==JSON.stringify(seal)||
+           rows.length!==1||JSON.stringify(rows[0])!==p.saved))
+          throw message('REFEREE_SOURCE_CHANGED','待写的日窗学堂原册或回执已改变，未提交。');
+      }
       return;
     }
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');

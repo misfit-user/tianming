@@ -166,6 +166,7 @@
     } finally { offers.delete(token); }
     const txn = s.txn;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn};
+    if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
     if (txn && txn.rolledBack) return {ok:false, state:'rolled-back', turn:s.turn,

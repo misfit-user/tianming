@@ -170,7 +170,112 @@ async function concurrentTurns(sameTurn=false){
   }
   assert.equal(fresh.online()+w.online(),0);
 }
+async function supersededLateCommit(mode='newer'){
+  const a=await setup({archiveDigest:true});a.game.culturalWorks=[];
+  installJudge(a);restoreFixture(a.c);
+  const node=a.c._$;a.c._$=id=>({...node(id),value:''});
+  const disk=[...a.worldBooks.backings.values()][0],{db,B,c}=a,completed=[],retired=[],before=c.GM;
+  disk.options.holdWrites=true;disk.options.abortThrows=true;
+  const next=async count=>{
+    const deadline=Date.now()+4000;
+    while(Date.now()<deadline){
+      const tx=disk.transactions.find(t=>!t.finished&&!t.aborted&&t.mode==='readwrite'&&
+        t.staged.filter(row=>row.store==='saves').length===count);
+      if(tx)return tx;
+      await new Promise(r=>setImmediate(r));
+    }
+    throw Error('expected native write of '+count+' slots: '+a.errors.join(' | '));
+  };
+  const unused=B.request().ticket,done=B.run(B.request().ticket,{onCommitted:t=>completed.push(t),
+    onRestored:(kind,token)=>retired.push({kind,token})});
+  (await next(1)).complete();
+  const writing=await next(2);
+  assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+  assert.equal((await done).state,'unconfirmed');
+  const reconciliation=c.TM.Endturn.SaveReconcile;
+  const asks=a.asks();
+  assert.equal((await reconciliation.check()).state,'awaiting-terminal-event');
+  assert.equal(await c.SaveManager.loadFromSlot(0),false);
+  if(mode==='unknown')return;
+  let release,entered;
+  const waiting=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+  const original=db.api.load;
+  db.api.load=async id=>{
+    if(keys.includes(id)){entered();await waiting;}
+    return original(id);
+  };
+  disk.options.holdWrites=false;disk.options.abortThrows=false;
+  writing.complete();await started;
+  assert.deepEqual(completed,[]);
+  const b=await prepareFresh(a);
+  assert((await b.B.stageArchive(sid,b.factory)).ok);
+  assert(await nativeAdapter(b.c).load('slot:0',view(true)));
+  assert.equal(b.c.P.keju.quotaPerExam,370);
+  if(mode!=='equal'){
+    const order=issue({...b,game:b.c.GM},370,390);installJudge(order);
+    assert.equal((await b.B.run(b.B.request().ticket)).state,'committed',b.errors.join('\n'));
+    assert.equal(b.c.P.keju.quotaPerExam,390);
+  }
+  const slots=disk.rows('saves');
+  if(mode==='equal'){
+    for(const key of keys){const row=slots.get(key);slots.set(key,{...row,refereeWriteId:'turn-other-equal-generation'});}
+  }else if(mode==='mismatched'){
+    const row=slots.get('autosave');slots.set('autosave',{...row,refereeWriteId:'turn-mismatched-generation'});
+  }else if(mode==='corrupt'){
+    const row=slots.get('slot_0');slots.set('slot_0',{...row,gameState:'{ broken'});
+  }else if(mode==='changed-payload'){
+    for(const key of keys){
+      const row=slots.get(key),state=JSON.parse(row.gameState);state.P.keju.quotaPerExam=411;
+      slots.set(key,{...row,gameState:JSON.stringify(state)});
+    }
+  }else if(mode==='foreign'){
+    for(const key of keys){const row=slots.get(key);slots.set(key,{...row,refereeArchive:{...row.refereeArchive,shelf:'1'.repeat(32)}});}
+  }else if(mode==='other-actor'){
+    for(const key of keys){const row=slots.get(key);slots.set(key,{...row,refereeArchive:{...row.refereeArchive,faction:'fb'}});}
+  }
+  let observed=keys.map(k=>structuredClone(slots.get(k)));
+  db.api.load=original;release();
+  const waitFor=async wanted=>{
+    const deadline=Date.now()+4000;
+    while(Date.now()<deadline){
+      if((await reconciliation.check()).state===wanted)return;
+      await new Promise(r=>setImmediate(r));
+    }
+    assert.equal(reconciliation.status().state,wanted,JSON.stringify(reconciliation.status()));
+  };
+  if(mode!=='newer'){
+    await waitFor('verification-required');
+    assert.equal(db.api.writeStatus().blocked,true);
+    assert.equal(await c.SaveManager.loadFromSlot(0),false);
+    assert.deepEqual(retired,[]);
+  }else{
+    await waitFor('superseded');
+    assert.equal(db.api.writeStatus().blocked,false);
+    assert.deepEqual(retired,[{kind:'superseded',token:null}]);
+    assert.equal(c.GM,before);assert.equal(c.GM.turn,2);assert.equal(c.P.keju.quotaPerExam,370);
+    assert.equal((await B.run(unused)).state,'blocked');
+    assert.equal(await c.SaveManager.saveToSlot(0,'must not replace newer original'),false);
+    const adapter=nativeAdapter(c);
+    await assert.rejects(adapter.load('pre',view(false)));
+    let startHydration,finishHydration;
+    const hydrating=new Promise(r=>startHydration=r),held=new Promise(r=>finishHydration=r);
+    c.TMOfficialScenarioLoader={async hydrateLoadedWorld(){startHydration();await held;}};
+    const trying=assert.rejects(adapter.load('slot:0',view(false)),/未能读入/);
+    await hydrating;
+    installJudge({...b,game:b.c.GM},{requested:false});
+    assert.equal((await b.B.run(b.B.request().ticket)).state,'committed',b.errors.join('\n'));
+    observed=keys.map(k=>structuredClone(slots.get(k)));
+    finishHydration();await trying;
+    assert.equal(c.GM,before);
+    assert(await adapter.load('slot:0',view(false)),a.errors.join('\n'));
+    assert.equal(c.GM.turn,4);assert.equal(c.P.keju.quotaPerExam,390);
+    assert.equal(B.request().ready,false);
+  }
+  assert.deepEqual(completed,[]);assert.equal(a.asks(),asks);assert.equal(a.online()+b.online(),0);
+  assert.deepEqual(keys.map(k=>slots.get(k)),observed);
+}
 (async()=>{
+  for(const mode of ['newer','unknown','equal','mismatched','corrupt','changed-payload','foreign','other-actor'])await supersededLateCommit(mode);
   await concurrentTurns();await concurrentTurns(true);
   await resumed();await advancedMeanwhile();
   for(const mode of ['no-anchor','wrong-commit','different-pair'])await badAnchor(mode);

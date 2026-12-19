@@ -167,15 +167,19 @@ var SaveManager = {
   // 只允许替换还在读字节的请求。一旦开始换世界，必须等这一笔 fullLoadGame 完成。
   beginRead: function(key, spinner) {
     var manager = this, previous = this.pendingRead;
+    var reconciler = globalThis.TM?.Endturn?.SaveReconcile;
+    var successor = key === 'slot_0' && typeof GM !== 'undefined' && typeof P !== 'undefined' ?
+      reconciler?.supersededRead?.(GM,P) : null;
     function blocked() {
       return !!(globalThis._tmActiveLoadTransaction || globalThis._tmWorldRollbackActive ||
-        typeof GM !== 'undefined' && GM && (GM._endTurnBusy || GM._endTurnCommitPending));
+        typeof GM !== 'undefined' && GM && (GM._endTurnBusy || GM._endTurnCommitPending &&
+          (!successor || reconciler.supersededRead(GM,P) !== successor)));
     }
     if (blocked() || previous && (previous.applying || previous.key === key && previous.current())) return null;
     if (previous) previous.finish();
     var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : null;
     var read = {
-      key: key, applying: false,
+      key: key, applying: false, successor: successor,
       current: function() {
         return manager.pendingRead === read && !blocked() && (!lease || _tmWorldLeaseCurrent(lease));
       },
@@ -214,7 +218,13 @@ var SaveManager = {
       console.log('[loadFromSlot] 尝试加载:', slotKey, 'IDB available:', TM_SaveDB.isAvailable());
       showLoading('展卷中……', 30);
       if (mirrorOnly && (await TM_SaveDB.load('slot_0') !== null || !read.current())) return false;
-      var record = await TM_SaveDB.load(slotKey);
+      var reconciler = globalThis.TM?.Endturn?.SaveReconcile, newest = null;
+      if (read.successor) {
+        if (typeof fullLoadGame !== 'function') return false;
+        newest = await reconciler.readVerifiedSuccessor(read.successor);
+        if (!newest) return false;
+      }
+      var record = newest ? {name:'自动封存',gameState:JSON.parse(newest.json)} : await TM_SaveDB.load(slotKey);
       if (!read.current()) return false;
       if (mirrorOnly && (await TM_SaveDB.load('slot_0') !== null || !read.current())) return false;
       console.log('[loadFromSlot] 加载结果:', record ? ('有数据, keys:' + Object.keys(record).join(',')) : 'null');
@@ -246,6 +256,12 @@ var SaveManager = {
           if (await TM_SaveDB.hasSaveRecord('slot_0') || SaveManager.pendingRead !== read ||
               !read.applying || globalThis._tmActiveLoadTransaction !== transaction)
             throw new Error('主槽在展卷期间已出现，请从原存档目录重新选择。');
+        };
+        if (newest) loadOptions.beforeCommit = async function({transaction}) {
+          var verified = await reconciler.readVerifiedSuccessor(read.successor);
+          if (!verified || verified.writeId !== newest.writeId || verified.json !== newest.json ||
+              SaveManager.pendingRead !== read || !read.applying || transaction !== globalThis._tmActiveLoadTransaction)
+            throw new Error('最新双槽在展卷期间又变了，请回案卷重新选择。');
         };
         if (await fullLoadGame(saveWrapper, loadOptions) === false) return false;
       } else {

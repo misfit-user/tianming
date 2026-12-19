@@ -496,7 +496,7 @@ function _tmCaptureEndTurnTransaction() {
 }
 
 function _tmEndTurnTransactionCurrent(txn) {
-  return !!txn && !txn.committed && !txn.rolledBack && GM === txn.gmRef && P === txn.pRef &&
+  return !!txn && !txn.committed && !txn.rolledBack && !txn.superseded && GM === txn.gmRef && P === txn.pRef &&
     (((typeof window !== 'undefined' && window._tmLoadGen) || 0) === txn.loadGen) &&
     String((GM && GM._campaignId) || '') === String(txn.campaignId || '') &&
     String((GM && GM._timelineId) || '') === String(txn.timelineId || '');
@@ -521,6 +521,23 @@ function _tmCommitEndTurnTransaction(txn) {
     try { showTurnResult(pendingResult.html, pendingResult.idx); }
     catch (displayError) { txn.presentationError = displayError; try { _tmReportEndTurnBoundaryError(displayError, 'committed result display'); } catch (_) {} }
   }
+  return true;
+}
+
+// A newer original is already on disk. Retire the obsolete transaction
+// without treating its in-memory candidate as either a result or a rollback.
+// Keep the old object's input/save barrier; only the verified read entry can
+// replace it. In particular do not flush an autosave from this page.
+function _tmRetireSupersededRefereeTurn(txn) {
+  if (!txn?.offlineRefereePresentation || !txn.refereeSaveFence ||
+      !_tmEndTurnTransactionCurrent(txn) || !GM._endTurnCommitPending) return false;
+  txn.superseded = true;
+  delete GM._pendingCommittedTurnResult; // arch-ok end-turn owner retires an unpublished candidate
+  try {
+    var button = _$('btn-end') || _$('btn-end-turn');
+    if (button) button.textContent = '请读取新封存';
+  } catch (_) { /* presentation must not obstruct retirement */ }
+  if (typeof _tmSettlingTurns !== 'undefined') _tmSettlingTurns.delete(GM);
   return true;
 }
 
@@ -1020,6 +1037,10 @@ async function _endTurnCore(options){
   if (_refereeTrial?.offline) {
     _turnTxn.offlineRefereePresentation = true;
     _turnTxn.refereeSaveFence = _refereeTrial.offline.fence;
+    _turnTxn.refereeArchiveIdentity = Object.freeze({
+      sid:_refereeTrial.sid,actor:_refereeTrial.actor,faction:_refereeTrial.faction,ruler:_refereeTrial.ruler,
+      campaignId:_refereeTrial.campaign,timelineId:_refereeTrial.timeline
+    });
     if (_refereeTrial.turn === 1) _turnTxn.refereeInitialArchive = Object.freeze({
       sid: _refereeTrial.sid, actor: _refereeTrial.actor, faction: _refereeTrial.faction, ruler: _refereeTrial.ruler
     });

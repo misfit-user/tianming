@@ -4,8 +4,52 @@
   var TM = root.TM = root.TM || {}; TM.Endturn = TM.Endturn || {};
   if (TM.Endturn.SaveReconcile) return;
   var active = null, last = { state: 'idle' };
+  var supersededWorlds = new WeakMap(), successorOffers = new WeakMap();
   function current(job) { return active === job && root.GM === job.gm && root.P === job.p && (root._tmLoadGen || 0) === job.generation && root.GM.turn === job.turn && [root.GM._campaignId, root.GM._timelineId].join("|") === job.world && !job.txn.committed && !job.txn.rolledBack; }
   function status() { return Object.assign({}, last); }
+  function compatible(proof, identity) {
+    return typeof proof?.writeId === 'string' && /^turn-[a-z0-9-]+$/i.test(proof.writeId) && !!identity &&
+      ['sid','campaignId','timelineId','actor','faction','ruler']
+      .every(function(key) { return proof.stamp?.[key] === identity[key]; });
+  }
+  function supersededRead(g,p) {
+    var hold = g && supersededWorlds.get(g);
+    return hold && hold.p === p && g === root.GM && p === root.P &&
+      hold.db === root.TM_SaveDB && g._endTurnCommitPending ? hold.offer : null;
+  }
+  async function readVerifiedSuccessor(offer) {
+    var hold = successorOffers.get(offer);
+    if (!hold) return null;
+    var currentRead = function() {
+      var applying = root._tmActiveLoadTransaction;
+      return supersededWorlds.get(hold.g) === hold && hold.db === root.TM_SaveDB &&
+        (supersededRead(hold.g,hold.p) === offer || applying?.GM === hold.g && applying.P === hold.p);
+    };
+    if (!currentRead()) return null;
+    var proof = await hold.db.readCommittedRefereeArchive(hold.identity.sid);
+    return currentRead() && compatible(proof,hold.identity) && proof.stamp.turn >= hold.turn ? proof : null;
+  }
+  async function retireSuperseded(job,db) {
+    var txn = job.txn, identity = txn.refereeArchiveIdentity;
+    if (!identity || !txn.refereeSaveFence || !txn.offlineRefereePresentation ||
+        typeof db.readRefereeArchiveAfterLateCommit !== 'function' ||
+        typeof root._tmRetireSupersededRefereeTurn !== 'function') return false;
+    var proof = await db.readRefereeArchiveAfterLateCommit(job.id,identity.sid);
+    if (!current(job) || db !== root.TM_SaveDB || !compatible(proof,identity) ||
+        proof.stamp.turn <= job.turn || proof.writeId === txn.transactionId ||
+        !job.gm._endTurnCommitPending) return false;
+    if (!db.acknowledgeWriteOutcome(job.id)) return false;
+    if (!root._tmRetireSupersededRefereeTurn(txn)) throw new Error('不能解除已过期的原回合');
+    job.acknowledged = true;
+    txn.saveWriteUnconfirmed = false; job.ctx.meta.saveWriteUnconfirmed = false;
+    var hold = {g:job.gm,p:job.p,db:db,identity:identity,turn:proof.stamp.turn,offer:Object.freeze({})};
+    supersededWorlds.set(hold.g,hold); successorOffers.set(hold.offer,hold);
+    last = {state:'superseded',verifiedSlots:2,newerTurn:proof.stamp.turn};
+    if (job.dispose) job.dispose(); active = null;
+    try { txn.onRefereeRestore?.('superseded',null); } catch (_) {}
+    try { TM.Referee?.Rehearsal?.retire?.(); } catch (_) {}
+    return true;
+  }
   async function check() {
     var job = active; if (!job || job.checking) return status();
     if (!current(job)) { if (job.dispose) job.dispose(); active = null; last = { state: 'stale' }; return status(); }
@@ -37,8 +81,12 @@
         if (!payload || typeof payload.json !== 'string') throw new Error('没有完整待提交状态，不能自动采用磁盘结果');
         var slots = await Promise.all(['autosave','slot_0'].map(function(id) { return db.load(id); }));
         if (!current(job)) throw new Error('核对期间世界已改变');
-        if (!slots.every(function(row) { return row && JSON.stringify(row.gameState) === payload.json &&
-          (!job.txn.refereeSaveFence || row.refereeWriteId === job.txn.transactionId); })) throw new Error('双槽内容与本回合完整状态不一致，继续保留待核对状态');
+        var sameCommit = slots.every(function(row) { return row && JSON.stringify(row.gameState) === payload.json &&
+          (!job.txn.refereeSaveFence || row.refereeWriteId === job.txn.transactionId); });
+        if (!sameCommit) {
+          if (await retireSuperseded(job,db)) return status();
+          throw new Error('双槽内容与本回合完整状态不一致，继续保留待核对状态');
+        }
         if (typeof job.ctx.meta.acceptReconciledCommit !== 'function') throw new Error('缺少提交回执接收入口');
         if (!job.acknowledged && !db.acknowledgeWriteOutcome(job.id)) throw new Error('还有其他未确认写入，不能解除保护');
         job.acknowledged = true;
@@ -92,5 +140,5 @@
     job.dispose = root.TM_SaveDB.whenWriteSettled(job.id, function() { check(); });
     return true;
   }
-  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status };
+  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status, supersededRead:supersededRead, readVerifiedSuccessor:readVerifiedSuccessor };
 })(typeof window !== 'undefined' ? window : globalThis);

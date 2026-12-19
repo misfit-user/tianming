@@ -58,6 +58,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',usageText='',dialog,report,progressNote,caseNote,focusNote,usageNote,waitingNote,findRecord,readReview,renderLink,recheckToken,renderRecheck,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
+  const supersededNote='另一窗口已封存更新的双槽。这里不会展示旧结果；请从案卷选「自动封存」读入最新一卷。';
   const originalFailure={
     'original-changed':'原凭据或可见范围在核案中变了。请回原入口核对本位、原件或回执。',
     'case-incomplete':'裁判未核完必审事项，不能作为办结。',
@@ -79,7 +80,8 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     if(invalidated||settledOnDisk)return;
     restoredText={
       'prepared-only':'已核清原预恢复点写入，本回合尚未推演；当前预演资格已结束。',
-      aborted:'原写盘已确认中止，已回退，本回合没有提交。原确认票已作废。'
+      aborted:'原写盘已确认中止，已回退，本回合没有提交。原确认票已作废。',
+      superseded:supersededNote
     }[kind]||'';
     if(!restoredText)return;
     recheckToken=kind==='aborted'?token:null;
@@ -149,6 +151,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       if(invalidated||r.sameView!==true){stopListening();return;}
       const text={
         committed:'本回合已按原回执核对，并写入预演存档。',
+        superseded:supersededNote,
         'rolled-back':restoredText||(r.stopped===true?'已按停止请求还原原局，本回合没有提交；本次预演许可已结束。'
           :'本回合没有提交，已还原至原回合。本次预演许可已结束。'),
         unconfirmed:restoredText||(settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。'),

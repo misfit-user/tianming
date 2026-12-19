@@ -209,7 +209,8 @@ var TM_SaveDB = (function() {
     var connection = _db;
     return new Promise(function(resolve, reject) {
       var tx, timer, abortTimer, settled = false, cause = null, abortRequested = false, writeQueued = !refereeFence;
-      var outcomeRecord = { id: "write-" + (++_writeSequence), stage: stage, outcome: "pending", at: Date.now() };
+      var outcomeRecord = { id: "write-" + (++_writeSequence), stage: stage, outcome: "pending", at: Date.now(),
+        ...(refereeFence ? { refereeFenced: true } : {}) };
       function clear() { clearTimeout(timer); clearTimeout(abortTimer); }
       function end(error) {
         if (settled) return;
@@ -1523,7 +1524,10 @@ var TM_SaveDB = (function() {
   function load(id) {
     return _ensureOpen().then(function() {
       return _get(SAVE_STORE, id);
-    }).then(function(record) {
+    }).then(_decodeSaveRecord);
+  }
+
+  function _decodeSaveRecord(record) {
       if (!record) return null;
       // 7.1: 解压压缩的gameState
       if (record._compressed && record.gameState) {
@@ -1541,13 +1545,26 @@ var TM_SaveDB = (function() {
       delete record._compressed;
       // 旧存档：gameState已经是对象，直接返回
       return record;
-    });
   }
 
-  async function readCommittedRefereeArchive(sid) {
-    if (!rehearsalPartition || !sid || typeof TextEncoder === 'undefined') return null;
-    _assertStorageWritable();
-    var slot = await load('slot_0'), stamp = slot?.refereeArchive, state = slot?.gameState, g = state?.GM;
+  function _readRefereeArchivePair() {
+    // Both payloads are observed in one readonly transaction. Decoding and the
+    // existing checksum verification happen after this consistent disk read.
+    return _boundedStorageRead(SAVE_STORE,'referee-pair-read',function(store) {
+      var joined = {result:[]}, left = 2;
+      ['slot_0','autosave'].forEach(function(id,i) {
+        var req = store.get(id);
+        req.onsuccess = function() { joined.result[i] = req.result; if (!--left) joined.onsuccess(); };
+        req.onerror = function(e) { if (joined.onerror) joined.onerror(e); };
+      });
+      return joined;
+    },[]).then(function(rows) { return Promise.all(rows.map(_decodeSaveRecord)); });
+  }
+
+  async function _readCommittedRefereeArchive(sid) {
+    if (!rehearsalPartition || !_db || !_available || _openFailure || !sid || typeof TextEncoder === 'undefined') return null;
+    var pair = await _readRefereeArchivePair(), slot = pair[0], mirror = pair[1];
+    var stamp = slot?.refereeArchive, state = slot?.gameState, g = state?.GM;
     if (!g || !state.P || !stamp || Object.keys(stamp).length !== 10 || stamp.schema !== 1 ||
         stamp.shelf !== rehearsalPartition || slot.id !== 'slot_0' || slot.type !== 'auto' ||
         stamp.sid !== sid || stamp.sid !== g.sid || stamp.actor !== g.playerCharacterId || !stamp.actor ||
@@ -1555,14 +1572,31 @@ var TM_SaveDB = (function() {
         !stamp.timelineId || stamp.timelineId !== slot.timelineId || stamp.timelineId !== g._timelineId ||
         !Number.isSafeInteger(stamp.turn) || stamp.turn<2 || stamp.turn !== slot.turn || stamp.turn !== g.turn ||
         typeof stamp.faction !== 'string' || !stamp.faction || typeof stamp.ruler !== 'boolean' ||
-        typeof stamp.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(stamp.checksum) || !await isolationShelf(stamp)) return null;
-    var mirror = await load('autosave'), json = JSON.stringify(state);
+        typeof stamp.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(stamp.checksum) || !await _refereeShelfMatches(stamp)) return null;
+    var json = JSON.stringify(state);
     if (!mirror || mirror.id !== 'autosave' || mirror.type !== 'auto' || mirror.turn !== stamp.turn ||
         mirror.campaignId !== stamp.campaignId || mirror.timelineId !== stamp.timelineId ||
         (mirror.refereeWriteId || '') !== (slot.refereeWriteId || '') || mirror.timestamp !== slot.timestamp ||
         JSON.stringify(mirror.refereeArchive) !== JSON.stringify(stamp) || JSON.stringify(mirror.gameState) !== json ||
         await _checksumJson(json, new TextEncoder().encode(json)) !== stamp.checksum) return null;
     return Object.freeze({ stamp: Object.freeze({...stamp}), json: json, writeId:slot.refereeWriteId || '', timestamp:slot.timestamp });
+  }
+
+  function readCommittedRefereeArchive(sid) {
+    if (!rehearsalPartition) return Promise.resolve(null);
+    _assertStorageWritable();
+    return _readCommittedRefereeArchive(sid);
+  }
+
+  async function readRefereeArchiveAfterLateCommit(id,sid) {
+    var op = _uncertainWrites.get(String(id));
+    // This is a scoped readonly exception, not a bypass of the write latch.
+    // Only the actual native terminal event of a guarded canonical write
+    // permits inspecting a potentially newer original archive on this page.
+    if (!rehearsalPartition || _writeSafety !== op || !op?.refereeFenced ||
+        op.stage !== 'canonical-save' || op.outcome !== 'committed') return null;
+    var proof = await _readCommittedRefereeArchive(sid);
+    return _writeSafety === op && op.outcome === 'committed' ? proof : null;
   }
 
   async function readRefereeClickArchive(sid,first) {
@@ -1924,6 +1958,9 @@ var TM_SaveDB = (function() {
   async function isolationShelf(identity) {
     if(!rehearsalPartition)return false;
     await _ensureOpen();_assertStorageWritable();
+    return _refereeShelfMatches(identity);
+  }
+  async function _refereeShelfMatches(identity) {
     var rows=await _listSaveMetadata();
     if(!Array.isArray(rows))return false;
     if(!identity)return rows.length===0;
@@ -1938,6 +1975,7 @@ var TM_SaveDB = (function() {
     },
     isolationShelf: isolationShelf,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
+    readRefereeArchiveAfterLateCommit: readRefereeArchiveAfterLateCommit,
     readInitialRefereeArchive: readInitialRefereeArchive,
     readNextRefereeArchive: readNextRefereeArchive,
     assertWritable: _assertStorageWritable,

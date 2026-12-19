@@ -764,6 +764,13 @@
             checkpoint=Object.freeze({snapshotId,json});
         },
         restored:(kind,rollbackPoint)=>{
+          if(kind==='superseded'){
+            if(!restoredView&&!stopNotice&&same(s)&&s.g.turn===turn+1){
+              s.pendingCommit=false;session=null;checkpoint=null;restoredView=true;
+              onRestored?.(kind,null);
+            }
+            return;
+          }
           if(restoredView||stopNotice||!['prepared-only','aborted'].includes(kind)||session!==s||
               w.GM!==s.g||w.P!==s.p||gen()!==s.gen+1||s.g.turn!==turn||s.g.sid!==s.sid||
               s.g._campaignId!==s.campaign||s.g._timelineId!==s.timeline||!isolated())return;

@@ -448,8 +448,10 @@ const saves = {
   async load(key, archiveView) {
     await boot();
     // 这些入口都已等待各自的 fullLoadGame。不能再借用其他开局或读档的 game:entered 事件。
-    if (w.GM && (w.GM._endTurnBusy || w.GM._endTurnCommitPending)) throw new Error('回合尚未提交，请稍候再读档');
     const view = rehearse()?.partition?.() ? archiveView : null;
+    const k = String(key);
+    const newerOriginal = k === 'slot:0' && !view?.resume && w.TM?.Endturn?.SaveReconcile?.supersededRead?.(w.GM,w.P);
+    if (w.GM && (w.GM._endTurnBusy || w.GM._endTurnCommitPending && !newerOriginal)) throw new Error('回合尚未提交，请稍候再读档');
     if (view && !view.current()) throw new Error('隔离案卷确认已失效');
     const manager = w.SaveManager, originalGM = w.GM, originalP = w.P;
     const watchRead = (read) => view?.watch(() => {
@@ -457,7 +459,6 @@ const saves = {
       return !!read && manager === w.SaveManager && manager.pendingRead === read &&
         read.applying === true && !!applying && applying.GM === originalGM && applying.P === originalP && w.GM !== originalGM;
     });
-    const k = String(key);
     let loaded;
     if (view?.resume === true || view?.resume === 'initial' || view?.resume === 'next') {
       const bridge = rehearse(), mode = view.resume === true ? 'committed' : view.resume;

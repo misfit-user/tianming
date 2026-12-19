@@ -136,7 +136,7 @@ function _ltPlayerRoute(g) {
       return window.TM.Referee.Rehearsal?.readCourierReturn(g,l)===true?'in':'';
     var from = key(l.from || l.sender || l.author), to = key(l.to || l.recipient || l.receiver), toId = key(l.toId || l.recipientId);
     if (mine(key(l.fromId || l.senderId), from)) return 'out';
-    if(_ltIsNativeDeliveryOnly(l))return mine(toId,to)&&_ltOnlyLetterLanding(g,l)?'in':'';
+    if(_ltIsNativeDayLetter(l,g))return mine(toId,to)&&_ltOnlyLetterLanding(g,l)?'in':'';
     if (/^(blocked|intercepted|intercepted_forging|recalled)$/.test(l.status)) return '';
     if (mine(toId, to)) return 'in';
     if (toId) return '';
@@ -157,10 +157,10 @@ function _ltPlayerRoute(g) {
     var dir = route(l);
     // Dispatch-only replies remain readable in the two personal mailboxes
     // via route(), but are not material for older inference/readback paths.
-    return _ltIsNativeDeliveryOnly(l) || dir === 'in' && l.status === 'traveling' ? '' : dir;
+    return _ltIsNativeDayLetter(l,g) || dir === 'in' && l.status === 'traveling' ? '' : dir;
   };
   route.action = function(l) {
-    return route(l) === 'out' && !l.isOpening && !l._fromOpeningLetter && !l._npcInitiated&&!_ltIsNativeDeliveryOnly(l);
+    return route(l) === 'out' && !l.isOpening && !l._fromOpeningLetter && !l._npcInitiated&&!_ltIsNativeDayLetter(l,g);
   };
   return route;
 }
@@ -925,13 +925,13 @@ function _ltRenderLetterCard(l, target, direction) {
 
 /** 信件状态文本（日制） */
 function _ltGetStatusText(l, direction) {
-  if(l._nativeOnlyLetterCopy===true)return '副卷留原书，不携交递原证；不求回函。';
-  if(_ltIsNativeDeliveryOnly(l)&&l.status==='delivered'){
+  if(l._nativeOnlyLetterCopy===true)return '副卷留原书，不携交递原证。';
+  if(_ltIsNativeDayLetter(l)&&l.status==='delivered'){
     const a=l._nativeOnlyLetterArrival;
-    return _ltOnlyLetterLanding(GM,l)?'第 '+a.day+' 日已交递（不求回函）':'原交递尚不可核（不求回函）';
+    return _ltOnlyLetterLanding(GM,l)?'第 '+a.day+' 日已交递（'+(l._replyExpected===true?'尚无回书':'不求回函')+'）':'原交递尚不可核。';
   }
-  if(_ltIsNativeDeliveryOnly(l)&&l.status==='traveling'&&!l._recallSent&&
-     getCurrentGameDay()>l._deliveryDay)return '原交递尚待核对，未交递；不求回函。';
+  if(_ltIsNativeDayLetter(l)&&l.status==='traveling'&&!l._recallSent&&
+     getCurrentGameDay()>l._deliveryDay)return '原交递尚待核对，未交递。';
   if (l.status === 'traveling') {
     var nowDay = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : 0;
     var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
@@ -1402,11 +1402,20 @@ function _ltVerify(letterId) {
   renderLetterPanel();
 }
 
-// Only explicitly chosen delivery of this authored opening correspondence,
- // not the normal ask-and-reply route, is moved to the native day clock.
-function _ltIsNativeDeliveryOnly(l){
-  return !!l&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')||l._nativeOnlyLetterCopy===true||
-    l._replyingTo==='tang21-letter-bai'&&l._replyExpected===false&&l.letterType==='personal'&&!l._npcInitiated);
+// Only this authored opening's ordinary personal post uses native day
+// delivery. An expected reply is not an instruction to write one.
+function _ltIsNativeDayLetter(l,g=GM){
+  return !!l&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')||
+    l._nativeOnlyLetterCopy===true||l._nativeDayReplyExpected===true||
+    l._replyingTo==='tang21-letter-bai'&&l.letterType==='personal'&&!l._npcInitiated&&
+      (l._replyExpected===false||g.sid==='sc-tang840-840'&&
+        (g.letters||[]).some(x=>x?.id===l._replyingTo&&x._nativeDayPosted===l.id)));
+}
+function _ltNativeDayTerms(g,l,s){
+  if(s.expectReply===undefined)return l._replyExpected===false&&l._nativeDayReplyExpected!==true;
+  return s.expectReply===true&&l._replyExpected===true&&l._nativeDayReplyExpected===true&&
+    (g.letters||[]).filter(x=>x?.id===s.original&&x._nativeDayPosted===l.id&&x._playerReplied===true).length===1&&
+    (g.letters||[]).filter(x=>x?.id===s.original).length===1;
 }
 function _ltOwnOnlyLetterLine(g,l,origin){
   return g._timelineId===origin.timeline||
@@ -1415,7 +1424,7 @@ function _ltOwnOnlyLetterLine(g,l,origin){
 function _ltOnlyLetterLanding(g,l){
   const origin=l._nativeOnlyLetter,arrived=l._nativeOnlyLetterArrival;
   return g.sid==='sc-tang840-840'&&origin?.schema===1&&arrived?.schema===1&&origin.campaign===g._campaignId&&
-    l.status==='delivered'&&_ltOwnOnlyLetterLine(g,l,origin)&&l._replyExpected===false&&origin.id===l.id&&arrived.id===l.id&&
+    l.status==='delivered'&&_ltOwnOnlyLetterLine(g,l,origin)&&_ltNativeDayTerms(g,l,origin)&&origin.id===l.id&&arrived.id===l.id&&
     origin.sender===l.fromId&&origin.recipient===l.toId&&arrived.recipient===l.toId&&
     Number.isSafeInteger(arrived.day)&&arrived.day>=origin.due&&arrived.day<=TM.SimTime.now(g)&&
     (g.letters||[]).filter(x=>x?.id===l.id).length===1;
@@ -1470,7 +1479,7 @@ function _ltDeliverOnlyLetterOnDay(g,day,token){
   (g.letters||[]).forEach(l=>{
     const s=l?._nativeOnlyLetter;
     if(s?.schema!==1||l.status!=='traveling'||l._nativeOnlyLetterArrival||
-       l._replyExpected!==false||l._npcInitiated||l.npcPlanId||l._localActivity||
+       !_ltNativeDayTerms(g,l,s)||l._npcInitiated||l.npcPlanId||l._localActivity||
        l.letterType!=='personal'||l.urgency!=='normal'||l._cipher!=='none'||l._sendMode!=='multi_courier'||
        l._recallSent&&!l._recallResolved||l._interceptedDay!=null||l._isForged||l.reply||
        s.id!==l.id||s.original!==l._replyingTo||s.campaign!==g._campaignId||
@@ -1503,15 +1512,6 @@ function sendLetter() {
   var original = _replyTo && (GM.letters||[]).find(function(l){ return l && l.id === _replyTo; });
   if (_replyTo && (!original || !original._npcInitiated || original._playerReplied ||
       _ltPlayerRoute(GM).readable(original) !== 'in' || !_ltCanReplyToOriginal(original))) { toast('此函已不可回复'); return; }
-  var deliveryOnly=null;
-  if(_opt?.deliveryOnly===true){
-    if(!Array.isArray(_opt.targets)||_opt.targets.length!==1||_opt.targets[0]!==original?.from||
-       (_opt.letterType||'personal')!=='personal'||(_opt.urgency||'normal')!=='normal'||
-       (_opt.cipher||'none')!=='none'||!['normal','multi_courier'].includes(_opt.sendMode||'normal')||
-       !(deliveryOnly=_ltOfferOnlyLetter(_replyTo))){
-      toast('只递原回书的日期、寄收人或邮路未能核对；草稿仍在。');return;
-    }
-  }
   var originalPlanLetter = original && original.npcPlanId && original;
   if(originalPlanLetter && typeof TM!=='undefined' && TM.NPC && TM.NPC.ActionLedger) {
     var responseChoice=_opt ? { value: _opt.planChoice || '' } : _$('npc-plan-reply-choice');
@@ -1546,6 +1546,15 @@ function sendLetter() {
     targets = [GM._pendingLetterTo];
   }
   if (targets.length === 0) { toast('请先选择收信人'); return; }
+  var deliveryOnly=_opt?.deliveryOnly===true;
+  var dayPost=targets.length===1&&targets[0]===original?.from&&
+    letterType==='personal'&&urgency==='normal'&&cipher==='none'&&['normal','multi_courier'].includes(sendMode)&&
+    _ltOfferOnlyLetter(_replyTo);
+  // A compositor that presented native post may not silently fall back to
+  // the legacy generator if the original paper or route changed afterward.
+  if((deliveryOnly||_opt?.nativeDayExpected===true)&&!dayPost){
+    toast('原回书的日期、寄收人或邮路未能核对；草稿仍在。');return;
+  }
   // 自检·剔除自己 + 与玩家同地者（宜召对）；玩家不在京时，在京的臣子正该写信
   try {
     var _selfCh2 = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function') ? TM.Player.getCharacter(GM) : null;
@@ -1641,10 +1650,15 @@ function sendLetter() {
       _replyingTo: _replyTo || undefined,
       _replyExpected: !deliveryOnly
     };
-    if(deliveryOnly){
+    if(dayPost){
       letter._nativeOnlyLetter={schema:1,id:letter.id,original:original.id,campaign:GM._campaignId,timeline:GM._timelineId,
         sender:GM.playerCharacterId,recipient:ch.id,sent:nowDay,due:letter._deliveryDay,
-        from:deliveryOnly.from,to:deliveryOnly.to,path:deliveryOnly.segments,departure:capital,address:toLoc};
+        from:dayPost.from,to:dayPost.to,path:dayPost.segments,departure:capital,address:toLoc,
+        ...(deliveryOnly?{}:{expectReply:true})};
+      if(!deliveryOnly){
+        letter._nativeDayReplyExpected=true;
+        original._nativeDayPosted=letter.id;
+      }
     }
 
     // 如果是回复NPC来函，标记原函已回复
@@ -1664,7 +1678,7 @@ function sendLetter() {
     GM.letters.push(_ltAddressOutgoing(letter, ch));
   });
 
-  if (!deliveryOnly && typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
+  if (!dayPost && typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
     TM.Player.recordActionMemory(GM, {
       type: 'letter',
       emotion: '平',
@@ -1675,7 +1689,7 @@ function sendLetter() {
     });
   }
 
-  if (!deliveryOnly && GM.qijuHistory) {
+  if (!dayPost && GM.qijuHistory) {
     var _targetNames = targets.join('、');
     if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: sentDate, content: '【鸿雁传书】遣' + (urgLabels[urgency]||'驿递') + '致' + _targetNames + '（' + typeLabel + (cipher !== 'none' ? '·' + (LETTER_CIPHERS[cipher]||{}).label : '') + '）。' });
   }
@@ -1684,7 +1698,9 @@ function sendLetter() {
   GM._ltReplyingTo = undefined;
   GM._ltMultiMode = false;
   GM._ltMultiTargets = [];
-  toast(targets.length > 1 ? '已群发' + targets.length + '函' : deliveryOnly?'回书已发出；只按日交递，不求回函。':'信函已发出（' + (urgLabels[urgency]||'驿递') + '）');
+  toast(targets.length > 1 ? '已群发' + targets.length + '函' : dayPost?
+    (deliveryOnly?'回书已发出；只按日交递，不求回函。':'回书已发出；先按日交递，真有回书再另递。'):
+    '信函已发出（' + (urgLabels[urgency]||'驿递') + '）');
   // 卡死修·防线：信已发出落账·渲染若炸不得把发送观感拖成「点了卡死」——面板下次打开自愈
   try { renderLetterPanel(); } catch (_eRp) { try { console.warn('[鸿雁] 发送后面板渲染异常(信已发出):', _eRp); } catch (_) {} }
 }
@@ -1764,7 +1780,7 @@ function _settleLettersAndTravel() {
   GM.letters.forEach(function(l) {
     if (!l) return;
     var _arr = _ltArrivalDay(l);
-    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)||_ltIsNativeDeliveryOnly(l)) return;
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)||_ltIsNativeDayLetter(l)) return;
     if (l.status === 'traveling' && nowDay > _arr + 30 && !window.TM?.Referee?.Turn?.ownsOriginalCourier?.(GM,l)) {
       l._autoHealed = true;
       l._deliveryDay = nowDay; // 触发本轮 Section 1/Section 3 处理
@@ -1803,7 +1819,7 @@ function _settleLettersAndTravel() {
 
   // 1. 推进玩家信件（日制判定·跨剧本一致）
   (GM.letters||[]).forEach(function(l) {
-    if(_ltIsNativeDeliveryOnly(l))return;
+    if(_ltIsNativeDayLetter(l))return;
     if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) {
       if(l.status==='traveling'&&nowDay>=l._deliveryDay) window.TM.Referee.Turn?.settleCourierReply(GM,l);
       return;
@@ -2376,7 +2392,7 @@ function _ltConfiguredLocalReplies(g){
   return globalThis.TM?.Referee?.Turn?.configuredLocalSupplements?.(g)===true;
 }
 function _generateLetterReply(letter) {
-  if(letter&&(letter._localActivity||_ltIsNativeDeliveryOnly(letter)))return; // Do not generate a response outside a legacy reply route.
+  if(letter&&(letter._localActivity||_ltIsNativeDayLetter(letter)))return; // Do not generate a response outside a legacy reply route.
   var localReply=_ltConfiguredLocalReplies(GM);
   try { _ltApplyFormalPolicyOnDelivery(letter); } catch(_policyE) {}
   var ch = _ltRecipient(letter);
@@ -2533,7 +2549,7 @@ function getLocationPromptInjection() {
   var capital = GM._capital || '京城';
   var remote = (GM.chars||[]).filter(function(c) { return c.alive !== false && c.location && !_isSameLocation(c.location, capital); });
   var route = _ltPlayerRoute(GM);
-  var allLetters = (GM.letters || []).filter(l=>!_ltIsNativeDeliveryOnly(l)&&route(l));
+  var allLetters = (GM.letters || []).filter(l=>!_ltIsNativeDayLetter(l)&&route(l));
   var sender = route.playerName;
   // 排除：returned(已回)/intercepted(已截)/recalled(已追回)/blocked(被阻于中书)
   // 这四类都不是"还在驿路上等结果"·不应作为在途态势喂给 AI prompt
@@ -2725,7 +2741,7 @@ function letterDoctor() {
   }
 
   GM.letters.forEach(function(l) {
-    if (!l || window.TM?.Referee?.PublicHistory?.isCourierReply(l)||_ltIsNativeDeliveryOnly(l)) return;
+    if (!l || window.TM?.Referee?.PublicHistory?.isCourierReply(l)||_ltIsNativeDayLetter(l)) return;
     var _arr = _arrDay(l);
     var _rep = _replyDay(l);
     // 玩家信·卡 traveling 且已到期 → delivered → replying → returned

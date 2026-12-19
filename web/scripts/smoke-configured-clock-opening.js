@@ -1630,25 +1630,27 @@ async function run(mode){
    assert(Math.abs(c._ltRouteKm('京兆府·长安','河南府·洛阳')-327.178753)<0.001);
    const original=privateDelivery.openingLetters[0];
    assert.equal(paper().content,original.content);assert.equal(paper().status,'delivered');
+   const legacy=mode==='tang-only-letter-legacy';
+   if(legacy)c.P.conf.gameMode='strict_hist'; // Only the verified original's normal profile uses the native path.
    await ui.book.open(author);const respond=button('回书');assert(respond);
    respond.props.onclick();assert(button('遣使'));
    const only=button('只递回书，不求回函');
-   assert(only,'the actual authored letter shows the explicit extra send, not a new default');
-   if(mode==='tang-only-letter-stale'){
+   assert.equal(!!only,!legacy,'the normal authored profile offers the explicit delivery-only choice');
+   if(mode==='tang-only-letter-stale'||mode==='tang-only-letter-default-stale'){
      textarea().value=body;
      c.P.conf.gameMode='strict_hist';
-     only.props.onclick();
+     (mode==='tang-only-letter-stale'?only:button('遣使')).props.onclick();
      assert.equal(current().letters.length,1);assert(!paper()._playerReplied);assert.equal(textarea().value,body);
      assert.equal(asked.length+unexpected,0);
      return console.log('PASS old compose control cannot change clock or send options when authority changed');
    }
    textarea().value=body;textarea().props.oninput?.();
-   const legacy=mode==='tang-only-letter-legacy';
-   (legacy?button('遣使'):only).props.onclick();
+   const expectedReply=mode.startsWith('tang-only-letter-default');
+   (legacy||expectedReply?button('遣使'):only).props.onclick();
    const id=current().letters.find(x=>x._replyingTo===original.id)?.id;
    const row=()=>current().letters.find(x=>x.id===id);
    assert(id&&row().fromId==='char-e75f49d9605e'&&row().toId==='char-4db0d950f314');
-   assert.equal(row()._replyExpected,legacy);assert.equal(!!row()._nativeOnlyLetter,!legacy);
+   assert.equal(row()._replyExpected,legacy||expectedReply);assert.equal(!!row()._nativeOnlyLetter,!legacy);
    assert.equal(row()._sentDay,1);assert.equal(row()._travelDays,12);assert.equal(row()._deliveryDay,13);
    assert.equal(row().status,'traveling');assert(paper()._playerReplied);
    if(!legacy){
@@ -1699,17 +1701,23 @@ async function run(mode){
    }
    assert.equal(row().status,'traveling');assert.equal(asked.length,0);
    let moved,oldFaction;
-   if(mode==='tang-only-letter-detour'){
+   if(mode==='tang-only-letter-detour'||mode==='tang-only-letter-default-detour'){
      moved=current().mapData.regions.find(x=>x.id==='虢州');oldFaction=moved.factionId;moved.factionId='另一方';
    }
+   const missingOriginal=mode==='tang-only-letter-default-source-missing';
+   if(missingOriginal){
+     assert.equal(paper()._nativeDayPosted,id);
+     delete row()._nativeOnlyLetter;
+     delete row()._nativeDayReplyExpected;
+   }
    const landed=await at(13);
-   if(withoutLineage){
+   if(withoutLineage||missingOriginal){
      assert.equal(landed.onlyLetterArrived,0);assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
      for(let d=14;d<=30;d++)assert.equal((await at(d)).onlyLetterArrived,0);
      assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
      assert(asked.every(payload=>payload.includes(unrelated)&&!payload.includes(body)));
      assert.equal(unexpected,0);
-     return console.log('PASS local archived parent fields without independent lineage do not deliver the original');
+     return console.log('PASS missing origin leaves the original unserved instead of using the old reply path',mode);
    }
    if(mode==='tang-only-letter-portable'){
      assert.equal(landed.onlyLetterArrived,0);assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
@@ -1740,6 +1748,7 @@ async function run(mode){
      assert(!c.getLocationPromptInjection().includes(body));
      assert(!JSON.stringify(current()._memoryArchiveFull||[]).includes(body));
      assert(ui.letters.letter(id).statusText.includes('已交递'));
+     assert(ui.letters.letter(id).statusText.includes(expectedReply?'尚无回书':'不求回函'));
      assert(paperText(ui.root).includes('已交递'),'actual displayed main mailbox reflects delivery');
      assert(c.TM.Player.possess('char-4db0d950f314').ok);
      const receiver=ui.letters.letter(id);

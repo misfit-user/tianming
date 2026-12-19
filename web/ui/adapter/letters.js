@@ -246,7 +246,7 @@ function etaOf(l) {
     if (at == null) return '信使在途';
     const d = Math.ceil(at - today());
     if(l._nativeOnlyLetterCopy===true)return '副卷留原书';
-    if(d<=0&&w._ltIsNativeDeliveryOnly?.(l))return '待核原交递';
+    if(d<=0&&w._ltIsNativeDayLetter?.(l))return '待核原交递';
     return d < 0 ? `逾期${num(-d)}日` : d === 0 ? '即将送达' : `约${num(d)}日后送达`;
   }
   if (l.status === 'replying') {
@@ -282,13 +282,13 @@ function view({ l, out }) {
     multi: l._multiRecipients || 0, date: dateOf(l.sentTurn), day: typeof l._sentDay === 'number' ? l._sentDay : (l.sentTurn || 0) * 1000,
     content: inFlight ? '' : String(l.content || ''), inFlight,
     excerpt: inFlight ? '信使在途，尚未送抵' : snippet(replied ? l.reply : l.content), eta: etaOf(l), hot: out ? 0 : { extreme: 2, urgent: 1 }[l.urgency] || 0,   // 急不急只看来函；去函的缓急是自己选的，回书不因此要紧
-    at: (receiptOnly ? l._refereeCourierReturned.day : w._ltIsNativeDeliveryOnly?.(l)?
+    at: (receiptOnly ? l._refereeCourierReturned.day : w._ltIsNativeDayLetter?.(l)?
       l._nativeOnlyLetterArrival?.day??dayOf(l._deliveryDay,l.deliveryTurn):
       out ? dayOf(l._replyDay, l.replyTurn) : dayOf(l._deliveryDay, l.deliveryTurn)) ?? dayOf(l._sentDay, l.sentTurn) ?? 0, replyNew: out && replyNew(l),
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
     status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
-    ...(w._ltIsNativeDeliveryOnly?.(l)?{deliveryOnly:true}:{}),
+    ...(w._ltIsNativeDayLetter?.(l)?{nativeDayPost:true}:{}),
     unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
     can: {
       bypass: l.status === 'blocked' && out,

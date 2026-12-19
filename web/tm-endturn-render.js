@@ -216,6 +216,7 @@ function _endTurn_saveSnapshot(ctx) {
       if (!_endturnSaveStillCurrent()) return;
       if(receipt.configuredClockSource&&typeof SaveManager!=='undefined')
         SaveManager.adoptConfiguredClockSource?.(_endturnSaveGM,receipt.configuredClockSource);
+      if (ctx.meta.transaction?.refereeConfiguredClock) return; // no turn-indexed month snapshot for a daily review
       _snapshotTask = Promise.resolve().then(function() {
         if (typeof StateSnapshot === 'undefined' || !StateSnapshot || typeof StateSnapshot.save !== 'function') return { ok: true, skipped: true };
         return StateSnapshot.save({ canonicalState: _autoState, canonicalPayload: _canonicalPayload, campaignId: _canonicalIdentity.campaignId, timelineId: _canonicalIdentity.timelineId, turn: _endturnSaveTurn });
@@ -227,7 +228,7 @@ function _endTurn_saveSnapshot(ctx) {
 
     try {
       if (!_endturnSaveStillCurrent()) return false;
-      try { if (typeof _wtRunFulfillAudit === 'function') _wtRunFulfillAudit(); } catch (_wtFaHkE) {}
+      try { if (!ctx.meta.transaction?.refereeConfiguredClock && typeof _wtRunFulfillAudit === 'function') _wtRunFulfillAudit(); } catch (_wtFaHkE) {}
       var _autoT0 = Date.now();
       var _canonicalSpan = (typeof TM !== 'undefined' && TM.perf && typeof TM.perf.beginSpan === 'function')
         ? TM.perf.beginSpan('endturn.finalCanonicalBuild', { transactionId: ctx.meta.transactionId || '' }) : null;

@@ -4,7 +4,7 @@
   const TM = global.TM, R = TM.Referee;
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
   const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap(), configuredRestorations=new WeakMap();
-  const configuredProviderErrors=new WeakMap(), configuredWireProofs=new WeakMap();
+  const configuredProviderErrors=new WeakMap(), configuredWireProofs=new WeakMap(), clockTurns=new WeakMap();
   const supplementEpochs=new WeakMap();
   let configuredWire=null;
   const wireLimits=Object.freeze([8,16,32,64]), defaultWireLimit=32;
@@ -131,12 +131,12 @@
   function pendingMeetingChoice(){
     return TM.NPC?.Meetings?.pendingPlayerChoice?.() || null;
   }
-  function readiness(g,p,offline,signal,configured=false){
+  function readiness(g,p,offline,signal,configured=false,clockWindow=null){
     const existing = global.endTurn;
     if (!g || g.running !== true || !p || !offline && !String(p.ai?.key || '').trim() ||
         !TM.Endturn?.ModeContract || TM.Endturn.ModeContract.selectedMode(p) !== 'llm')
       return {ok:false,state:'blocked',reason:'裁判试验须在正常传统回合单独发起；在线调用须配置 AI。'};
-    if (g.clock && g.clock.enabled !== false || g.busy || g._endTurnBusy || g._endTurnCommitPending || existing?._preSubmitInFlight ||
+    if ((!clockWindow && g.clock && g.clock.enabled !== false) || g.busy || g._endTurnBusy || g._endTurnCommitPending || existing?._preSubmitInFlight ||
         g._pendingShijiModal && g._pendingShijiModal.courtDone === false ||
         TM.TurnRecorder?.active() || TM.TurnRecorder?.replayReport() ||
         signal && (signal.aborted || typeof signal.addEventListener !== 'function'))
@@ -145,7 +145,7 @@
     if(council)return council;
     if((offline||configured)&&pendingMeetingChoice())
       return {ok:false,state:'blocked',reason:'现场交流仍在等你作答，推演尚未开始。',meetingChoice:configured};
-    const verdict=configured?global._memCurrentLocalRejection?.(g,g.turn):null;
+    const verdict=configured&&!clockWindow?global._memCurrentLocalRejection?.(g,g.turn):null;
     if(configured&&configuredMemorialPending(g,g.turn)&&!verdict)
       return {ok:false,state:'blocked',reason:'原有批件还有待提交的后果，联网裁判不会代办。可回案前另选普通推演。'};
     try {
@@ -163,10 +163,28 @@
     if (!live) return {ok:false,state:'blocked',reason:'裁判尚不能核定当前在局角色'};
     return {ok:true,localRejection:!!verdict};
   }
-  function configuredTraditional(g,p) {
-    return g?.running===true && g._tmTurnTiming==='traditional' && g.clock?.enabled===false &&
-      !TM.RefereeRehearsalStorage?.name && !R.Rehearsal?.partition?.() &&
-      TM.Endturn?.ModeContract?.selectedMode(p)==='llm';
+  function configuredMode(g,p) {
+    if(g?.running!==true||TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
+       TM.Endturn?.ModeContract?.selectedMode(p)!=='llm')return null;
+    if(g._tmTurnTiming==='traditional'&&g.clock?.enabled===false)return 'traditional';
+    // Native NewUI defaults to the day clock and only stamps traditional starts.
+    if((g._tmTurnTiming===undefined||g._tmTurnTiming==='daily')&&g.clock?.enabled===true)return 'daily';
+    return null;
+  }
+  function configuredClockClear(g,turn) {
+    // First daily lane only reviews the calendar. It cannot silently consume
+    // one of the clock's real pending reviews/marches or run old writers.
+    const nonempty=x=>x!=null&&(!Array.isArray(x)||x.length!==0);
+    const blocked=(x,test)=>x!=null&&(!Array.isArray(x)||x.some(test));
+    const due=r=>!r||!Number.isSafeInteger(r.turn)||r.turn<=turn;
+    return !nonempty(g.timeline?.pendingReview)&&!nonempty(g._clockMarchEvents)&&
+      !blocked(g.edicts,r=>(!r||r.status==='promulgated')&&due(r))&&
+      !blocked(g._edictTracker,r=>(!r||r.status==='pending')&&due(r))&&
+      !blocked(g._npcActionState?.politicalPending,r=>!r||
+        (!['completed','referee_held','referee_cancelled','cancelled','evaluated'].includes(r.status)&&
+        (!Number.isSafeInteger(r.readyTurn)||r.readyTurn<=turn)))&&
+      !configuredMemorialPending(g,turn)&&!pendingMeetingChoice()&&!originalCouncilGate(g,true)&&
+      R.Intake?.dayHasSignals?.(g)===false&&!R.ProjectProgress?.trialOffers?.(g)?.length;
   }
   function configuredPublicPapers(g,turn){
     const entries=Array.isArray(g.edicts)?g.edicts:[];
@@ -180,17 +198,25 @@
     const g=global.GM,p=global.P,denied=reason=>({ready:false,reason});
     if(TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())
       return denied('此窗的旧卷只可核读。请先启封最新自动封存，再发起推演。');
-    if(!configuredTraditional(g,p))
-      return denied('联网裁判仅能从本位的传统回合、普通 LLM 推演设置发起。不会替你关日钟或换推演方式。');
+    const mode=configuredMode(g,p);
+    if(!mode)
+      return denied('联网裁判须从普通 LLM 推演设置发起。不会替你关日钟或换推演方式。');
     if(typeof inView!=='function'||inView()!==true)
       return denied('须回自己的案前确认。');
+    const clockWindow=mode==='daily'?TM.Clock?.captureInferenceWindow?.(g):null;
+    if(mode==='daily'&&(!clockWindow||!(clockWindow.elapsedDays>0)))
+      return denied('日窗试办须先暂停日钟并走过尚未核阅的新日数；不会替你走日或改时序。');
     const conversation=TM.AIConversation;
     const bound=conversation?.call===global.callAIConversation&&conversation?.bindPrimary?.();
     if(!bound)return {...denied('未能核验本机的主模型地址、密钥和模型名，或本机网页中转。请在典章重新保存完整设置。'),deviceSetup:true};
-    const ready=readiness(g,p,false,null,true);
+    const ready=readiness(g,p,false,null,true,clockWindow);
     if(!ready.ok)return {...denied(ready.reason),originalCouncil:ready.originalCouncil,meetingChoice:ready.meetingChoice===true};
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
+    if(clockWindow&&!configuredClockClear(g,turn))
+      return denied('本日窗有原政务、待回案或其他不在试办范围的材料。请保留原件，回案前选择普通推演。');
+    if(clockWindow&&!global.SaveManager?.configuredPhysicalParent?.(g)?.token)
+      return denied('日窗试办须有同月已核的原双槽。请先从普通推演封存，或启封该月原双槽后重开确认。');
     const papers=configuredPublicPapers(g,turn);
     const order=papers.length===1&&seat.ruler?R.Civic?.examPlaces?.configuredPaper?.(g,papers[0].id):null;
     if(papers.length&&!order)
@@ -201,12 +227,15 @@
     const sameOrder=()=>configuredOrderAnchor(g,turn)===anchor;
     const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
     if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
-    const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
-      conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(verdict
-        ?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
-      (g.turn!==turn||!pendingMeetingChoice());
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice});
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,localRejection:!!verdict};
+    const clockPhase={staged:false};
+    const current=()=>lease(raw)&&inView()===true&&configuredMode(g,p)===mode&&conversation===TM.AIConversation&&
+      conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(clockWindow
+        ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&configuredClockClear(g,turn)
+        :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
+          (g.turn!==turn||!pendingMeetingChoice()));
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase});
+    const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -231,7 +260,8 @@
         global._ltStopLegacyReplyGeneration?.(g);
         const parent=global.SaveManager?.configuredPhysicalParent?.(g);
         selected.archiveFence=await global.TM_SaveDB?.captureConfiguredTurnFence?.({
-          campaignId:campaign,timelineId:timeline,turn:selected.turn,archiveParent:parent?.timeline,archiveSource:parent?.token
+          campaignId:campaign,timelineId:timeline,turn:selected.turn,archiveParent:parent?.timeline,archiveSource:parent?.token,
+          ...(selected.clockWindow?{clockWindow:selected.clockWindow}:{})
         });
       }catch(_){}
       if(!selected.current()||g.turn!==selected.turn||options.signal?.aborted)return {ok:false,state:'blocked'};
@@ -307,14 +337,15 @@
   async function start(options,offline,configured) {
     options = options || {};
     const g = global.GM, p = global.P, signal = options.signal;
-    const ready=readiness(g,p,!!offline,signal,!!configured);
+    const ready=readiness(g,p,!!offline,signal,!!configured,configured?.clockWindow);
     if(!ready.ok)return ready;
     const live=R.Pending.playerSeat(g);
     const s = { g, p, signal, offline, configured, gen:generation(), sid:g.sid, campaign:g._campaignId, timeline:g._timelineId,
       actor:live.a.id, faction:live.f.id, ruler:live.ruler, turn:g.turn }, token = {};
     offers.set(token, s);
     try {
-      await global._endTurnInternal({refereeTrial:token,onCommitted:offline?.committed || (configured && options.onCommitted)});
+      await global._endTurnInternal({refereeTrial:token,clockDriven:!!configured?.clockWindow,
+        onCommitted:offline?.committed || (configured && options.onCommitted)});
     } finally { offers.delete(token); }
     const txn = s.txn;
     const wire=configured?{wireAttempts:configured.wireAttempts,wireLimit:configured.wireLimit,
@@ -343,6 +374,14 @@
   }
 
 
+  async function configuredCall(ref,conv,opts,beforeWire) {
+    // Caller-owned proof is consumed only by the exact bound transport. No
+    // second model, save-supplied endpoint or unsanctioned legacy helper.
+    const proof=ref.configured?Object.freeze({}):null;
+    if(proof)configuredWireProofs.set(proof,ref.configured);
+    try{return await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire,_refereeWireProof:proof});}
+    finally{if(proof)configuredWireProofs.delete(proof);}
+  }
   function summaryFor(ref, summary) {
     // 独立史官只得见限知后的官方实账。它可以安排篇次，不能写新事实或盖过原行动回执。
     const rows = summary.visible;
@@ -741,6 +780,59 @@
     }catch(_){tag.arrivalFailed=true;}
     return true; // Never let the legacy path invent a reply for this original.
   }
+  async function runConfiguredClock(ctx) {
+    const ref=current(ctx),chosen=ref.configured,win=chosen?.clockWindow;
+    if(!win||win!==ref.txn.clockWindow||!ctx.meta.clockDriven||!chosen.archiveFence||ref.txn.postTurnCourt||clockTurns.has(ctx))
+      throw message('REFEREE_TRIAL_CLOCK','没有核定本次日窗；没有改走普通推演。');
+    const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
+    const docket=R.Docket.create(faces);
+    const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running'};
+    clockTurns.set(ctx,scope);
+    // A pure in-memory check: no calendar or world write, no optional cases,
+    // and no free-form findings accepted as an in-game fact.
+    const covered='本面只核日窗，不追加政务事实';
+    const tool={name:'closeMatter',description:'只核日窗的这一个面，不报天下无事，也不可新增办结事实。',
+      parameters:{type:'object',additionalProperties:false,required:['matter','account'],
+        properties:{matter:{type:'string'},account:{type:'string',enum:[covered]}}},
+      handler(a){
+        current(ctx);
+        return allowed.has(a.matter)&&a.account===covered?docket.close(a.matter,{account:covered}):
+          {ok:false,reason:'只收案单原号和固定的日窗核阅标记。'};
+      }};
+    let wireError;
+    const beforeWire=()=>{try{current(ctx);assertNoDrafts(ref.g);}catch(error){wireError=error;throw error;}};
+    async function send(conv,opts,stage='judge'){
+      beforeWire();
+      const reply=await configuredCall(ref,conv,opts,beforeWire);
+      beforeWire();
+      const terminal=rejectedConfiguredProvider(ref,reply,stage);
+      if(terminal){wireError=terminal;throw terminal;}
+      return reply;
+    }
+    const judge=R.createRun({docket,tools:[tool],call:send,signal:ref.signal,
+      callOptions:{id:'referee-turn',maxTokens:900},limits:{calls:14,tokens:20000,ms:4*60*1000},
+      gate:()=>{beforeWire();return '';},
+      system:'你只核已经走过的同月日窗。没有政令、人物、账目或新事实可供裁断。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
+      firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。只核这五个面：\n'+docket.render()});
+    let answer;
+    try{answer=await judge.go();}catch(error){throw wireError||error;}
+    if(wireError)throw wireError;
+    beforeWire();
+    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length)
+      throw message('REFEREE_INCOMPLETE','日窗五面未核齐，不能封存。');
+    const order=await send(summaryFor(ref,{visible:[]}),
+      {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
+    if(!parseOrder(orderCandidate(order),[]))
+      throw message('REFEREE_STORY_UNVERIFIED','成史未按空实账核定，日窗没有提交。');
+    scope.phase='verified';
+    // The native clock consumes the exact token, then the original dual-slot
+    // commit decides whether this cursor is durable. Never advance the date.
+    if(!TM.Clock.stageInferenceCompletion(ref.g,win))
+      throw message('REFEREE_TRIAL_CLOCK','原日窗在封存前已改变。');
+    chosen.clockPhase.staged=true;
+    ctx.meta.clockInferenceMarked=true;
+    beforeWire();
+  }
   async function run(ctx) {
     const ref = current(ctx);
     const council=(ref.offline||ref.configured)&&originalCouncilGate(ref.g,!!ref.configured);
@@ -853,14 +945,7 @@
       }
       let reply;
       if(ref.offline)reply=await ref.offline.model(conv,opts);
-      else{
-        // Each actual conversation call owns a short-lived in-process proof.
-        // Sharing the primary destination and credentials does not grant it.
-        const proof=ref.configured?Object.freeze({}):null;
-        if(proof)configuredWireProofs.set(proof,ref.configured);
-        try{reply=await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire,_refereeWireProof:proof});}
-        finally{if(proof)configuredWireProofs.delete(proof);}
-      }
+      else reply=await configuredCall(ref,conv,opts,beforeWire);
       if(reply?.error?.code!=='stale-world')beforeWire();
       const terminal=rejectedConfiguredProvider(ref,reply,auditLive?'audit':expected?'chronicle':'judge');
       if(terminal){originalWireError=terminal;throw terminal;}
@@ -1032,6 +1117,13 @@
   }
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
+    if(ref.configured?.clockWindow){
+      const day=clockTurns.get(ctx);
+      if(day?.phase!=='verified'||ref.g.turn!==ref.turn||!ctx.meta.clockInferenceMarked||
+         !ref.configured.clockPhase.staged||ref.txn.clockWindow!==ref.configured.clockWindow)
+        throw message('REFEREE_RESULT_INVALID','没有同事务日窗与已核五面，不封存。');
+      return;
+    }
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.configured){
       if(JSON.stringify(configuredRecall(ref))!==a.configuredRecall)
@@ -1113,6 +1205,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, runConfiguredClock, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

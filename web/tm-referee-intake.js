@@ -1061,5 +1061,10 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,signedCaseRulings,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};
+  function dayHasSignals(g){
+    let found=false;
+    signals(g,()=>{found=true;});
+    return found;
+  }
+  R.Intake={create,dayHasSignals,dayFacets:Object.freeze(facets.slice()),matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,signedCaseRulings,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

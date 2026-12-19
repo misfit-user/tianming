@@ -743,7 +743,8 @@ for(const event of ['view:changed','game:entered','game:left'])
 const refereeConfigured = {
   offer() {
     const g=w.GM,actor=g?.playerCharacterId,gen=w._tmLoadGen||0,epoch=configuredViewEpoch,turn=g?.turn;
-    if(g?.running!==true||g._tmTurnTiming!=='traditional'||rehearse()?.partition()||perspective().previewing)return null;
+    if(g?.running!==true||rehearse()?.partition()||perspective().previewing)return null;
+    if(!['traditional','daily'].includes(g._tmTurnTiming)&&!(g._tmTurnTiming===undefined&&g.clock?.enabled===true))return null;
     const sameAudience=()=>configuredViewEpoch===epoch&&w.GM===g&&
       g.playerCharacterId===actor&&!perspective().previewing;
     const stillHere=()=>sameAudience()&&(w._tmLoadGen||0)===gen;
@@ -753,14 +754,16 @@ const refereeConfigured = {
     return {
       current,ready:request.ready,reason:request.reason,deviceSetup:request.deviceSetup===true,
       primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,wireLimits:request.wireLimits,defaultWireLimit:request.defaultWireLimit,
-      order:request.order,localRejection:request.localRejection===true,originalCouncil:request.originalCouncil,
+      order:request.order,daySpan:request.daySpan,localRejection:request.localRejection===true,originalCouncil:request.originalCouncil,
       meetingChoice:request.meetingChoice===true?()=>current()&&w.TM?.NPC?.DailyUI?.meetingChoice?.(current):null,
       mayPresent:result=>result?.state==='rolled-back'?
         sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
       async run(signal,wireLimit){
         if(!current()||!request.ready)return {state:'blocked'};
         return await port.configuredStart(request.token,{signal,wireLimit,onCommitted:()=>{
-          if(stillHere())bus.emit('game:advanced',{turn:g.turn});
+          if(!stillHere())return;
+          if(request.daySpan)bus.emit('game:changed',{what:'configured-clock',turn:g.turn});
+          else bus.emit('game:advanced',{turn:g.turn});
         }});
       }
     };

@@ -865,11 +865,12 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
   if (typeof _tmEndTurnTransactionCurrent === 'function' && !_tmEndTurnTransactionCurrent(txn)) throw new Error('回合提交时世界身份已变化');
   if (ctx.meta.deferEndTurnSave && ctx.meta.armCourtClose) return ctx.meta.armCourtClose();
   if (ctx.meta.deferEndTurnSave) return true;
-  if (!ctx.meta.endTurnSavePromise && typeof TM !== 'undefined' && TM.ImperialOrders) {
+  var dayReview = txn?.refereeConfiguredClock === true;
+  if (!dayReview && !ctx.meta.endTurnSavePromise && typeof TM !== 'undefined' && TM.ImperialOrders) {
     await TM.ImperialOrders.tick(GM);
     if (typeof _tmEndTurnTransactionCurrent === 'function' && !_tmEndTurnTransactionCurrent(txn)) throw new Error('提交前世界身份已变化');
   }
-  if (!ctx.meta.turnPresentation) {
+  if (!dayReview && !ctx.meta.turnPresentation) {
     if (txn?.refereeTrial) TM.Referee.Turn.stagePersonalAnnals(ctx);
     var completion=globalThis.TM&&TM.Endturn&&TM.Endturn.Validity;
     if(!Array.isArray(ctx.meta.turnRenderArgs)&&completion&&completion.mainResult(ctx))ctx.meta.turnRenderArgs=completion.renderArgs(ctx);
@@ -977,7 +978,8 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
   try { if (!txn.refereeTrial && typeof _endTurn_clearCommittedInputs === 'function') _endTurn_clearCommittedInputs(); }
   catch (draftError) { try { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(draftError, 'endTurn] clear committed drafts'); } catch (_) {} }
   try {
-    if (typeof _endTurn_render === 'function') _endTurn_render(ctx.meta.turnPresentation, txn.offlineRefereePresentation === true);
+    if (dayReview) hideLoading();
+    else if (typeof _endTurn_render === 'function') _endTurn_render(ctx.meta.turnPresentation, txn.offlineRefereePresentation === true);
   } catch (renderError) {
     ctx.results = ctx.results || {};
     ctx.results.renderError = renderError;
@@ -1027,9 +1029,11 @@ async function _endTurnCore(options){
   var btn=_$("btn-end")||_$("btn-end-turn");
   if(GM.busy || GM._endTurnBusy || GM._endTurnCommitPending)return;
   if (options && Object.prototype.hasOwnProperty.call(options, 'refereeTrial')) {
-    if (!(TM.Referee && TM.Referee.Turn) || options.clockDriven || options.postTurnCourt)
+    if (!(TM.Referee && TM.Referee.Turn) || options.postTurnCourt)
       throw new Error('此入口不能运行裁判试验，不改走旧推演');
     _refereeTrial = TM.Referee.Turn.claim(options.refereeTrial);
+    if (!!options.clockDriven !== !!_refereeTrial.configured?.clockWindow)
+      throw new Error('裁判许可的原时序不符，不改走旧推演');
   }
   if (typeof TM_SaveDB !== "undefined" && typeof TM_SaveDB.assertWritable === "function") TM_SaveDB.assertWritable();
   if (globalThis.TM && TM.NPC && TM.NPC.Meetings && TM.NPC.Meetings.pendingPlayerChoice()) {
@@ -1040,9 +1044,13 @@ async function _endTurnCore(options){
   var _clockDriven = !!(options && options.clockDriven && typeof window !== 'undefined' && window.TM && TM.Clock);
   var _clockWin = null;
   if (_clockDriven) {
-    TM.Clock.pause('inference');
-    _clockWin = TM.Clock.captureInferenceWindow(GM);
-    if (!_clockWin) throw new Error('日钟尚未停在可推演的窗口，请待本日或月结结束后重试');
+    if (_refereeTrial) _clockWin = _refereeTrial.configured.clockWindow;
+    else {
+      TM.Clock.pause('inference');
+      _clockWin = TM.Clock.captureInferenceWindow(GM);
+    }
+    if (!_clockWin || !TM.Clock.matchesInferenceWindow(GM,_clockWin,false))
+      throw new Error('日钟尚未停在可推演的窗口，请待本日或月结结束后重试');
   }
   if (_reliability) {
     var _trialMode = _refereeTrial ? 'referee' : undefined;
@@ -1053,7 +1061,10 @@ async function _endTurnCore(options){
   _turnTxn = _tmCaptureEndTurnTransaction();
   if (_clockWin) _turnTxn.clockWindow = _clockWin;
   if (_refereeTrial) { _refereeTrial.txn = _turnTxn; _turnTxn.refereeTrial = true; }
-  if (_refereeTrial?.configured) _turnTxn.configuredSaveFence = _refereeTrial.configured.archiveFence;
+  if (_refereeTrial?.configured) {
+    _turnTxn.configuredSaveFence = _refereeTrial.configured.archiveFence;
+    _turnTxn.refereeConfiguredClock = !!_refereeTrial.configured.clockWindow;
+  }
   _turnTxn.onCommitted = options && options.onCommitted;
   if (_refereeTrial?.offline) {
     _turnTxn.offlineRefereePresentation = true;
@@ -1111,6 +1122,16 @@ async function _endTurnCore(options){
 
   // 上回合 post-turn 任务改到 AI prompt 构造前兜底等待。
   // 入口不硬等，让 prep / 存档快照 / plan-prefetch 与上回合后台债务重叠。
+
+  if (_turnTxn.refereeConfiguredClock) {
+    _obsCtx = TM.Endturn.Pipeline.buildCtx();
+    Object.assign(_obsCtx.meta,{transaction:_turnTxn,clockDriven:true,clockWindow:_clockWin,reliabilityScope:_turnScope});
+    TM.Referee.Turn.bind(_obsCtx,_refereeTrial);
+    if (_reliability) _reliability.mark(_turnScope,"pipeline");
+    await TM.Referee.Turn.runConfiguredClock(_obsCtx);
+    await _tmFinalizeEndTurnTransaction(_obsCtx,_turnTxn);
+    return;
+  }
 
   await EndTurnHooks.execute('before');
   if (!_tmEndTurnTransactionCurrent(_turnTxn)) return;

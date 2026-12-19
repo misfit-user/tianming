@@ -33,9 +33,11 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       const n=Number(e.target.value);
       wireLimit=limits.includes(n)?n:null;
     }},limits.map(n=>h('option',{value:n,selected:n===wireLimit},String(n)))), ' 次'):null;
-  const sheet=juan({title:'联网裁判试办',note:'只限本位的当前回合',width:'34rem',onClosing:()=>{if(!confirmed)done();},
+  const sheet=juan({title:'联网裁判试办',note:offer.daySpan?'只限本位的已走日窗':'只限本位的当前回合',width:'34rem',onClosing:()=>{if(!confirmed)done();},
     content:h('div',
-      h('p','这不是离线预演。确认后，本回合可核的原案和回执将交给典章已配置的主模型。可能多次调用并计费。本试办不改用另一家模型或未确认的中转。'),
+      h('p',offer.daySpan
+        ? '这不是离线预演。确认后，将已走日序 '+offer.daySpan.from+' 至 '+offer.daySpan.to+' 和五面核阅清单交给本机所设主模型。可能多次调用并计费；不送原账、不推进日期、不再结月账。'
+        : '这不是离线预演。确认后，本回合可核的原案和回执将交给典章已配置的主模型。可能多次调用并计费。本试办不改用另一家模型或未确认的中转。'),
       ready?h('p',offer.relayOrigin
         ? '网页可能经本机已设的中转 '+offer.relayOrigin+' 传送本回合请求和 API 密钥。'
         : '本回合直连，不使用案卷自带的网页中转。'):null,
@@ -74,7 +76,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       const providerNote=stage&&help?'在'+stage+'阶段收到 HTTP '+provider.status+'，已停止请求。'+help:'';
       const feedback=result?.archiveUnavailable?'未能核准原保存槽，试办没有开始。请重新展卷；不会另走普通推演。':
         result?.archiveAdvanced?'另一窗口已推进存档或改了恢复点。试办未提交，已还原原回合，请从案卷重新展卷。':{
-        committed:'裁判已封存这回。可查本回合史记。',
+        committed:offer.daySpan?'已封存本日窗的核阅进度。没有新增回合史记，也没有重复月结。':'裁判已封存这回。可查本回合史记。',
         'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',
         unconfirmed:'尚不能确认写盘结果。请核对原存档，不要重办同一回合。',
         superseded:'另一处已提交更新进度，请核对原存档。',

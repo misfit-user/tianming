@@ -704,6 +704,7 @@ const refereeTrial = {
     const read=!perspective().previewing&&rehearse()?.takeOriginalCarry?.(token);
     return typeof read==='function'?()=>perspective().previewing?null:read():null;
   },
+  readPublicFailureAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicFailureAnnals?.(idx,turn) || null; },
   readPublicCourierAnnals(idx,turn,withLinks=false) { return perspective().previewing ? null : rehearse()?.readPublicCourierAnnals?.(idx,turn,withLinks) || null; },
   takeOriginalCourier(token) {
     const locate=!perspective().previewing&&rehearse()?.takeOriginalCourier?.(token);

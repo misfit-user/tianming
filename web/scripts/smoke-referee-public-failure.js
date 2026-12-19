@@ -1,12 +1,14 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {setup,installJudge,verify}=require('./smoke-referee-exam-quota-turn');
+const {tick}=require('./lib-storage-read-deadlines');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const issue={id:'source:will-fail',title:'公開原案待核',description:'原公共记录，没有办理回执。',status:'pending',visibility:'public',raisedTurn:1};
 const fiction='模型捏造处理妥当哨兵';
 function asks(...items){const text='';return {ok:true,text,assistant:{role:'assistant',text,toolCalls:items},stop:'tool_use'};}
-async function exercise(mode){
+async function exercise(mode,{hold=false}={}){
   const w=await setup(),{B,c,game:g,db}=w,seen=[];
+  g.culturalWorks=[];
   g.currentIssues=[copy(issue)];
   if(mode==='mixed')g.memorials=[{id:'source:attached',title:'并在一起',content:'旧承办',reply:'已经回报',relatedTo:issue.id,visibility:'public'}];
   let n=0,caseId,step=0,native=w.hook,finish=false;
@@ -44,12 +46,33 @@ async function exercise(mode){
     }catch(e){w.errors.push(String(e.stack||e));throw e;}
   });
   installJudge(w,mode==="mixed"?{}:{lesson:{}});
-  const res=await B.run(B.request().ticket,{
+  const backing=hold?[...w.worldBooks.backings.values()][0]:null;
+  if(backing)backing.options.holdWrites=true;
+  let readReview;
+  const playing=B.run(B.request().ticket,{
+    onCommitted:(_turn,_locate,review)=>{readReview=review;},
     onCaseProgress:x=>seen.push(copy(x)),
     onProgress:stage=>{
       if(mode==='stale'&&stage==='settling')g.currentIssues[0].visibility='private';
     }
   });
+  if(backing){
+    const waitWrite=async()=>{
+      for(let i=0;i<40;i++){
+        const tx=backing.transactions.find(x=>x.mode==='readwrite'&&!x.finished&&!x.aborted);
+        if(tx)return tx;
+        await tick();
+      }
+      assert.fail('original write not queued');
+    };
+    (await waitWrite()).complete();
+    const pair=await waitWrite();
+    assert(g.shijiHistory.length===1&&g._refereePublicFailures?.cases.length===1);
+    assert.equal(B.readPublicFailureAnnals(0,1),null,'working state is not a durable original receipt');
+    backing.options.holdWrites=false;
+    pair.complete();
+  }
+  const res=await playing;
   assert(finish);
   assert.equal(w.online(),0);
   if(mode){
@@ -70,11 +93,14 @@ async function exercise(mode){
       id:issue.id,title:issue.title,description:issue.description,status:'pending',raisedTurn:1
     }),matter:caseId,reason:'no-reconciled-record'}]);
     assert.equal(saved._refereePublicCarry,undefined,'failure is not labeled deferred in history');
+    assert.deepEqual(copy(saved._refereePublicFailures.cases),copy(closeout.publicFailures));
     assert.doesNotMatch(JSON.stringify([saved.shijiHistory,closeout]),/模型捏造处理妥当哨兵/);
     assert(!saved._npcActionState?.politicalPending?.some(x=>x.sourceId===issue.id));
   }
+  return {w,readReview};
 }
-(async()=>{
+module.exports={exercise,issue};
+if(require.main===module)(async()=>{
   await exercise();
   await exercise('mixed');
   await exercise('stale');

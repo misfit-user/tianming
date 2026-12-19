@@ -194,9 +194,10 @@ async function transportAndSettings(){
   onPhase('settling');assert.match(reportNote(result).textContent,/不得再办同一回合/);
   const closeoutOf=sheet=>find(sheet.opts.content,x=>x.tag==='div.referee-public-closeout')[0];
   assert.equal(closeoutOf(result),undefined);
-  onDisk(2,()=>0,()=>({settled:1,deferred:2,private:'勿展暗账'}));
+  onDisk(2,()=>0,()=>({settled:1,deferred:2,failed:1,private:'勿展暗账'}));
   const summaryWire=JSON.stringify(closeoutOf(result));
   assert.match(summaryWire,/公开实账：1 件；仍可复核的公开留案：2 件/);
+  assert.match(summaryWire,/仍可核对的公开未成：1 件。没有处置原案/);
   assert.doesNotMatch(summaryWire,/勿展暗账/);
   assert.match(usageOf(result).textContent,/离线答复 4 次/);
   assert.match(reportNote(result).textContent,/双槽存档已核对确认.*无需重办/);

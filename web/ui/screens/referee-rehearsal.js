@@ -196,6 +196,8 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
             Number.isSafeInteger(result.deferred)&&result.deferred>=0
             ?h('div.referee-public-closeout',
               h('p','此回合已核的公开实账：'+result.settled+' 件；仍可复核的公开留案：'+result.deferred+' 件。'),
+              Number.isSafeInteger(result.failed)&&result.failed>0?
+                h('p','仍可核对的公开未成：'+result.failed+' 件。没有处置原案，原因可在公开试录查看。'):null,
               h('small','限知事项不列在此；留案不算办成。')):null;
           const i=findRecord?.();
           if(!read&&typeof openPublicRecord==='function'&&Number.isSafeInteger(i)&&i>=0){

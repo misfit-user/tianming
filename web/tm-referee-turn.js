@@ -371,6 +371,20 @@
        memo._refereeCloseout.publicCarry!==JSON.stringify(g._refereePublicCarry))return null;
     return R.Intake.publicCarrySources(g);
   }
+  function publicFailureRows(g,turn){
+    if(turn!==g?.turn-1)return null;
+    const box=g._refereePublicFailures,memo=memoForTurn(g,turn);
+    if(box?.schema!==1||box.campaign!==g._campaignId||box.turn!==turn||!box.cases?.length||
+       !memo||memo.type!=='turn'||['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>memo[k])||
+       memo.public===false||memo.visibility!==undefined&&memo.visibility!=='public'||memo.audience!==undefined&&memo.audience!=='public'||
+       JSON.stringify(memo._refereeCloseout.publicFailures)!==JSON.stringify(box.cases)||
+       !R.Intake.publicFailuresRetained(g,turn,box.cases))return null;
+    return box.cases;
+  }
+  function publicFailureFacts(g,turn){
+    const rows=publicFailureRows(g,turn);
+    return rows?Object.freeze(rows.map(x=>Object.freeze({title:JSON.parse(x.proof).title,reason:x.reason}))):null;
+  }
   function playerCloseout(g,turn){
     if(turn!==g?.turn-1)return null;
     const memo=memoForTurn(g,turn);
@@ -564,7 +578,11 @@
       const carry=R.Intake.carryAfter(a.intake,modelScope);
       if(carry||Object.hasOwn(ref.g,'_refereePublicCarry'))ref.g._refereePublicCarry=carry;
       tag.carry=JSON.stringify(carry);
-      tag.publicFailures=summary.publicFailures;
+      const failures=summary.publicFailures;
+      const failureBox=failures.length?{schema:1,campaign:ref.g._campaignId,turn:ref.turn,cases:failures.map(x=>({...x}))}:null;
+      if(failureBox||Object.hasOwn(ref.g,'_refereePublicFailures'))ref.g._refereePublicFailures=failureBox;
+      tag.publicFailures=failures;
+      tag.failureBox=JSON.stringify(failureBox);
       tag.royalNotice=R.Intake.signedCouncilProof(a.intake,modelScope);
       tag.reviewReads=R.Intake.closeReviewReads(a.intake,modelScope);
       if(!tag.reviewReads)throw message('REFEREE_SOURCE_CHANGED','待签收到期提醒的原据已变，未提交');
@@ -671,7 +689,8 @@
         throw message('REFEREE_REVIEW_INVALID','待封存的回案签收与原提醒不符');
       if(JSON.stringify(ref.g._refereePublicCarry??null)!==a.carry)
         throw message('REFEREE_CARRY_INVALID','待封存留案与本期案单对不上');
-      if(!R.Intake.publicFailuresRetained(ref.g,ref.turn,a.publicFailures))
+      if(JSON.stringify(ref.g._refereePublicFailures??null)!==a.failureBox||
+         !R.Intake.publicFailuresRetained(ref.g,ref.turn,a.publicFailures))
         throw message('REFEREE_SOURCE_CHANGED','未成公案的原公开凭据已变，未提交');
       const memos=Array.isArray(ref.g._aiMemory)?ref.g._aiMemory.filter(x=>x?._refereeCloseout&&x.turn===ref.turn):[];
       if(memos.length!==1||JSON.stringify(memos[0])!==a.memo)
@@ -710,6 +729,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -349,6 +349,10 @@
     };
     return read()?read:null;
   }
+  function readPublicFailureAnnals(idx,turn){
+    const g=eligiblePublicAnnals(idx,turn);
+    try{return g&&!w._tmActiveLoadTransaction?R.Turn.publicFailureFacts(g,turn):null;}catch(_){return null;}
+  }
   function readPublicCourierAnnals(idx,turn,withLinks=false){
     const g=eligiblePublicAnnals(idx,turn),api=R.Civic?.edictTransit;
     if(!g||!api)return null;
@@ -586,8 +590,12 @@
             return s.g.shijiHistory.indexOf(original);
           };
           const review=()=>{
-            if(locate()===null)return null;
-            try{return R.Turn.playerCloseout?.(s.g,turn)||null;}catch(_){return null;}
+            const idx=locate();
+            if(idx===null)return null;
+            try{
+              const closeout=R.Turn.playerCloseout?.(s.g,turn),facts=readPublicFailureAnnals(idx,turn);
+              return closeout&&facts?.length?Object.freeze({...closeout,failed:facts.length}):closeout||null;
+            }catch(_){return null;}
           };
           onCommitted?.(s.g.turn,locate,review);
         },
@@ -639,5 +647,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

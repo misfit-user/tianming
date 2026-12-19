@@ -152,7 +152,7 @@ async function main(){
     const annals=page.getByRole('dialog',{name:'史官实录',exact:true});
     await control.click();await ask.waitFor();await ask.getByText('收卷',{exact:true}).click();await ask.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>__rehearsalFixture.requests),0);
-    let oldMarker,day=await page.evaluate(()=>TM.SimTime.now(GM));
+    let oldMarker,lastSeal,lastFromDay,day=await page.evaluate(()=>TM.SimTime.now(GM));
     assert.equal(day,0);
     for(let turn=1;turn<=3;turn++){
       if(turn===2)oldMarker=await normalWrite(8);
@@ -197,7 +197,7 @@ async function main(){
         if(TM.SimTime.now(GM)!==proof.day)throw Error('current clock differs from paired saves');
         return proof;
       },{turn,fromDay:day,council});
-      day=round.day;
+      lastFromDay=day;day=round.day;lastSeal=round;
       assert.equal(await page.evaluate(()=>__rehearsalFixture.autoAnnals),0);
       assert.equal(await annals.isVisible(),false,'an isolated commit never automatically opens Annals');
       const samePage=await page.evaluate(t=>{
@@ -232,6 +232,61 @@ async function main(){
     assert.deepEqual(evidence.days,[day,day,day]);
     assert(evidence.same&&evidence.keyless&&evidence.loaded&&evidence.safe&&evidence.noTrialAfterRead&&evidence.noNewReply,JSON.stringify(evidence));
     assert.equal(evidence.records,3);assert.equal(evidence.driver.binds,3);assert.equal(evidence.driver.events,3);
+    const blockedFirstDocument=await page.evaluate(()=>__rehearsalBlocked.slice());
+    await page.reload({waitUntil:'domcontentloaded',timeout:120000});
+    await page.waitForFunction(()=>window.__newui&&document.body.dataset.ready==='1'||document.body.dataset.newuiError,null,{timeout:240000});
+    assert.equal(await page.evaluate(()=>document.body.dataset.newuiError||''),'');
+    assert(await page.evaluate(()=>!GM?.running&&!TM.Referee.Rehearsal.state().ready));
+    const openArchive=()=>page.locator('.scr-title .board button').filter({hasText:'續卷'}).click();
+    const directory=page.getByRole('dialog',{name:'案卷目录',exact:true});
+    await openArchive();await directory.getByRole('button',{name:'启封',exact:true}).first().waitFor();
+    assert.equal(await directory.getByRole('button',{name:'续离线预演',exact:true}).count(),0);
+    await directory.getByRole('button',{name:'收卷',exact:true}).click();await directory.waitFor({state:'hidden'});
+    await page.addScriptTag({url:origin+'/__referee_fixture_answer.js'});
+    const witness=async (turn,fromDay)=>page.evaluate(async ({turn,fromDay,council})=>
+      __officialRound(...await Promise.all(['slot_0','autosave'].map(k=>TM_SaveDB.load(k))),{turn,fromDay,council}),
+      {turn,fromDay,council});
+    // Case files and clock are the original; only the in-memory driver is fresh.
+    assert.deepEqual(await witness(3,lastFromDay),lastSeal);
+    const resumeStage=await page.evaluate(async sid=>{
+      window.__resumeFixture={requests:0,binds:0,events:0,autoAnnals:0};
+      window.__newui.game.on('game:turn-result',()=>__resumeFixture.autoAnnals++);
+      window.__newui.game.on('game:advanced',()=>__resumeFixture.events++);
+      return await TM.Referee.Rehearsal.stageArchive(sid,()=>{
+        __resumeFixture.binds++;
+        const answer=window.__fixedRehearsalFixture({});
+        return (conversation,opts)=>{__resumeFixture.requests++;return answer(conversation,opts);};
+      });
+    },sid);
+    assert.equal(resumeStage.ok,true,resumeStage.reason);
+    await openArchive();
+    await directory.getByRole('button',{name:'续离线预演',exact:true}).click();
+    const resume=page.getByRole('dialog',{name:'续离线预演？',exact:true});
+    await resume.getByRole('button',{name:'收卷',exact:true}).click();
+    await resume.waitFor({state:'hidden'});
+    assert(await page.evaluate(()=>!GM?.running&&__resumeFixture.binds===0&&__resumeFixture.requests===0));
+    await directory.getByRole('button',{name:'续离线预演',exact:true}).click();
+    await resume.getByRole('button',{name:'续原档',exact:true}).click();
+    await page.waitForFunction(s=>GM?.sid===s&&GM.running===true&&TM.Referee.Rehearsal.request().ready&&document.querySelector('.q-clock .tuiyan')?.offsetParent,sid,{timeout:240000});
+    await page.locator('.scr.scr-load.veil').waitFor({state:'hidden',timeout:180000});
+    assert.deepEqual(await page.evaluate(()=>[GM.turn,TM.SimTime.now(GM),GM._campaignId,GM._timelineId,__resumeFixture.binds,__resumeFixture.requests]),
+      [4,day,lastSeal.campaign,lastSeal.timeline,0,0]);
+    assert.deepEqual(await witness(3,lastFromDay),lastSeal,'reading the original after explicit permission does not write a round');
+    await control.click();await ask.waitFor();
+    assert.equal(await page.evaluate(()=>__resumeFixture.requests),0);
+    await ask.getByRole('button',{name:'确认预演本回合',exact:true}).click();
+    const successor=page.getByRole('dialog',{name:'预演回报',exact:true});
+    await successor.waitFor({state:'visible',timeout:180000});
+    assert.match(await successor.innerText(),/已按原回执核对/);
+    const afterResume=await witness(4,day);
+    assert.equal(afterResume.day,day+30);assert.notEqual(afterResume.writeId,lastSeal.writeId);
+    assert.equal(afterResume.campaign,lastSeal.campaign);assert.equal(afterResume.timeline,lastSeal.timeline);
+    assert.equal(afterResume.receipt,lastSeal.receipt);
+    const resumed=await page.evaluate(()=>({driver:__resumeFixture,turn:GM.turn,day:TM.SimTime.now(GM)}));
+    assert.equal(resumed.turn,5);assert.equal(resumed.day,afterResume.day);
+    assert.equal(resumed.driver.binds,1);assert.equal(resumed.driver.events,1);
+    assert.equal(resumed.driver.autoAnnals,0);assert(resumed.driver.requests>0);
+    console.log('explicit archive reopen and later player-confirmed turn',sid,'day',afterResume.day);
     const normal=await ordinary.evaluate(async()=>{
       const saves=await Promise.all(['autosave','slot_0','pre_endturn'].map(k=>TM_SaveDB.load(k)));
       return {turns:saves.map(s=>s?.turn),own:saves.every(x=>x?.campaignId==='browser-fixture-ordinary'),
@@ -240,11 +295,11 @@ async function main(){
     });
     assert.deepEqual(normal,{turns:[8,8,8],own:true,markers:[oldMarker,oldMarker,oldMarker],profile:true,welcome:null});
     await normalWrite(9);
-    assert.equal(await page.evaluate(async()=>(await TM_SaveDB.load('autosave'))?.turn),4);
+    assert.equal(await page.evaluate(async()=>(await TM_SaveDB.load('autosave'))?.turn),5);
     await ordinary.close();
     assert.deepEqual(blocked,[],'the preview must not attempt an external request');
-    assert.deepEqual(await page.evaluate(()=>__rehearsalBlocked),[],'the offline policy must not mask active external requests');
-    console.log('PASS genuine NewUI official launch, three explicit fixed-response turns, neutral histories, dual slots & reload revoked rehearsal',JSON.stringify({sid,...evidence,blockedExternalAttempts:blocked.length}));
+    assert.deepEqual([...blockedFirstDocument,...await page.evaluate(()=>__rehearsalBlocked)],[],'the offline policy must not mask active external requests');
+    console.log('PASS genuine NewUI official launch, three explicit fixed-response turns, neutral histories, dual slots, ordinary read revokes and an explicit original continuation commits',JSON.stringify({sid,...evidence,resumed,blockedExternalAttempts:blocked.length}));
   }catch(e){
     if(page&&!page.isClosed()){
       const details=await Promise.race([page.evaluate(()=>({

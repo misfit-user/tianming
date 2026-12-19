@@ -27,7 +27,7 @@ function officialRound(a,b,{turn,fromDay,council}){
       if(g.sid!=='sc-jianyan1-1127-shaosong')fail('wrong official council scope');
       if(turn===1&&r)fail('future council already issued');
       if(turn===2&&(!r||d||r.receipt))fail('due council was missing or preselected');
-      if(turn===3&&(!d||d.turn!==3||d.index!==2||d.choice!==council||r.receiptSchema!==1||
+      if(turn>=3&&(!d||d.turn!==3||d.index!==2||d.choice!==council||r.receiptSchema!==1||
          r.receipt?.ref!=='rh_che_jia_nanxing'||r.receipt.turn!==3||r.receipt.title!=='车驾南幸·去就之议：'+council||
          !Array.isArray(d.effects)||d.effects.length!==2||
          ![['主战派士气',5],['金军威胁等级',2]].every(([key,delta],i)=>{
@@ -36,12 +36,13 @@ function officialRound(a,b,{turn,fromDay,council}){
          g.shijiHistory?.some(e=>JSON.stringify(e).includes(council))||
          g.biannianItems?.some(e=>e?.ref==='rh_che_jia_nanxing')))fail('the original private choice was missing or published');
       return {day:p.toDay,campaign:g._campaignId,timeline:g._timelineId,writeId:row.refereeWriteId,stamp:JSON.stringify(stamp),sid:g.sid,
-        receipt:turn===3?JSON.stringify([d,r.receipt]):null};
+        receipt:turn>=3?JSON.stringify([d,r.receipt]):null};
     }
     return {day:p.toDay,campaign:g._campaignId,timeline:g._timelineId,writeId:row.refereeWriteId,stamp:JSON.stringify(stamp),sid:g.sid,receipt:null};
   });
   if(JSON.stringify(worlds[0])!==JSON.stringify(worlds[1]))fail('paired slots disagree');
-  return {day:worlds[0].day,writeId:worlds[0].writeId};
+  const {day,writeId,campaign,timeline,sid,receipt}=worlds[0];
+  return {day,writeId,campaign,timeline,sid,receipt};
 }
 // Native acceptance has no compositor. Exercise the actual NewUI turn and
 // politics modules with their DOM render ports, not a legacy generic popup

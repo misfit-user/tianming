@@ -96,8 +96,9 @@ async function blocked(mode){
   assert.equal(B.canReopenArchive(),false);
   assert.equal(fresh.asks(),0);
 }
-(async()=>{
+if(require.main===module)(async()=>{
   await nextTurn();
   for(const mode of ['same-content-replacement','changed-matching-pair','foreign-proof','wrong-volume','ordinary-open','pending-replaced'])await blocked(mode);
   console.log('PASS fresh document continuation requires a fresh authorized fixed driver and the actual same-shelf canonical pair; opening runs no replies, later explicit turn writes once');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={uiLoader,menu};

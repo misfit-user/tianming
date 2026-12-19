@@ -7,11 +7,61 @@ const {tick}=require('./lib-storage-read-deadlines');
 const {h,pick,text,load}=require('./smoke-referee-native-edict-archive');
 const {SONG_CHOICE,officialRound,chooseSongCouncil}=require('./lib-referee-official-round');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
+const {actualArchiveScreen}=require('./lib-referee-archive-screen');
+const {uiLoader,menu}=require('./smoke-referee-fresh-archive');
 const plain=x=>JSON.parse(JSON.stringify(x)),noop=()=>{};
 const id='rh_che_jia_nanxing',sid='sc-jianyan1-1127-shaosong';
 function official(){
   const file=fs.readFileSync(path.join(__dirname,'../scenarios/shaosong-jianyan-1127.js'),'utf8'),start=file.indexOf('{"id":"'+id+'"'),end=file.indexOf('},{"id":',start)+1;
   assert(start>=0&&end>start);return JSON.parse(file.slice(start,end));
+}
+async function reopenThroughOriginalControls(old,before,witness){
+  const fresh=await menu(old,{scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构'});
+  const {c,B,db}=fresh,oldRequests=old.asks();
+  const pair=()=>Promise.all(['slot_0','autosave'].map(k=>db.api.load(k)));
+  c.load('tm-history-events.js');c.load('tm-sim-time.js');c.load('tm-office-panel.js');
+  const update=c._endTurn_updateSystems;
+  c._endTurn_updateSystems=async(...args)=>{
+    const time=c.TM.SimTime,interval=time.prepare(c.GM);
+    c.processBiannian();await update(...args);assert(time.commit(c.GM,interval).ok);
+  };
+  const archives=await actualArchiveScreen(uiLoader(c),{isWorld:()=>!!B.partition(),canReopenArchive:mode=>B.canReopenArchive(mode)});
+  const withheld=await archives.open(false);
+  assert(withheld.button('启封'));assert(!withheld.button('续离线预演'));
+  withheld.sheet.close('dismiss');
+  assert((await B.stageArchive(sid,fresh.factory)).ok);
+  const ready=await archives.open(false);
+  assert(ready.button('启封'));assert(ready.button('续离线预演'));
+  const cancelled=ready.button('续离线预演').attrs.onclick();
+  archives.sheets.at(-1).close('dismiss');await cancelled;
+  assert.equal(c.GM.running,false);assert.equal(fresh.factories(),0);
+  const resume=ready.button('续离线预演').attrs.onclick(),approval=archives.sheets.at(-1);
+  assert.equal(approval.opts.title,'续离线预演？');
+  approval.opts.actions.find(a=>a.label==='续原档').onclick({close:why=>approval.close(why)});
+  await resume;assert.equal(ready.sheet.why,'ok',JSON.stringify(archives.notices));
+  assert.equal(c.GM.turn,4);assert.equal(c.TM.SimTime.now(c.GM),90);
+  assert.equal(c.GM._campaignId,witness.campaign);assert.equal(c.GM._timelineId,witness.timeline);
+  assert.equal(c.GM.playerCharacterId,'char_jianyan1_01');
+  assert.equal(fresh.factories(),0);assert.equal(fresh.asks(),0);
+  assert.deepEqual(plain(await pair()),plain(before),'continuing the archive itself must not alter the saved originals');
+  const sheets=[],port={isWorld:()=>B.isWorld(),request:()=>B.request(),advance:async(...args)=>({...await B.run(...args),sameView:true})};
+  const openTurn=load(c,'ui/screens/referee-rehearsal.js',{h,replaceChildren:(n,...kids)=>n.replaceChildren(...kids),juan(opts){
+    const j={opts,why:null,get closing(){return !!j.why;},close(why){if(j.why)return;j.why=why;opts.onClosing?.(why);}};
+    sheets.push(j);return j;
+  }});
+  const game={refereeTrial:port,on:()=>noop};
+  assert(openTurn(game));assert.equal(fresh.asks(),0);
+  sheets.at(-1).close('dismiss');assert(openTurn(game));
+  fresh.hook(fixedAnswer({}));
+  const turn=sheets.at(-1);
+  await turn.opts.actions.find(a=>a.label==='确认预演本回合').onclick({close:why=>turn.close(why)});
+  assert.equal(sheets.at(-1).opts.title,'预演回报');
+  assert.match(text(sheets.at(-1).opts.content),/已按原回执核对/,fresh.errors.join('\n'));
+  const next=officialRound(...await pair(),{turn:4,fromDay:90,council:SONG_CHOICE});
+  assert.equal(next.day,120);assert.equal(c.GM.turn,5);assert.notEqual(next.writeId,witness.writeId);
+  assert.equal(next.receipt,witness.receipt);assert.equal(next.campaign,witness.campaign);
+  assert.equal(next.timeline,witness.timeline);assert.equal(old.asks(),oldRequests);
+  assert.equal(fresh.factories(),1);assert(fresh.asks()>0);assert.equal(fresh.online(),0);
 }
 async function opening(which,abort=false,changeAtStage=null,oldLayout=false,officialDriver=false){
   const source=official(),{c,game:g,db,B,...w}=await enter({scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构',archiveDigest:officialDriver});
@@ -102,6 +152,7 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false,offi
     const corrupt=plain(next[1]);corrupt.gameState.GM.triggeredHistoryEvents[id].refereeCouncil.decision.index=1;
     assert.throws(()=>officialRound(next[0],corrupt,{turn:3,fromDay:60,council:SONG_CHOICE}),/original private choice/);
     assert.equal(w.online(),0);
+    await reopenThroughOriginalControls(w,next,witness);
     return;
   }
   if(which===0&&!changeAtStage){
@@ -533,7 +584,7 @@ async function toggleFlow(failure=null){
   assert(!c.readRefereeSongCouncil()?.token);assert.equal(B.ownsView(copy,c.P),false);assert.equal(w.online(),0);
 }
 (async()=>{
-  if(process.argv.includes('--official-driver')){await opening(2,false,null,false,true);console.log('PASS shared original Song acceptance driver');return;}
+  if(process.argv.includes('--official-driver')){await opening(2,false,null,false,true);console.log('PASS original Song council, actual archive confirmation, and one further explicit turn on a freshly reopened original');return;}
   await toggleFlow("write-race");
   await toggleFlow("save");
   await toggleFlow("late-commit");

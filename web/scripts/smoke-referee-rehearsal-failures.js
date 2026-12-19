@@ -27,6 +27,15 @@ async function annal(){
   const w=await setup();installJudge(w,{format:'cut'});
   await check(w,{},'annal-unverified');
 }
+async function ambiguousAnnal(){
+  const w=await enter(),fallback=scripted(w.c,{});
+  w.hook((conv,opt)=>{
+    if(opt.id!=='referee-chronicle')return fallback.judge(conv,opt);
+    const chosen=JSON.stringify({style:'annal',order:[]}),other=JSON.stringify({style:'plain',order:[]});
+    return {ok:true,text:chosen,assistant:{role:'assistant',text:other,toolCalls:[]},stop:'end_turn'};
+  });
+  await check(w,{},'annal-unverified');
+}
 async function historianNotDisk(fake){
   const w=await enter(),normal=scripted(w.c,{}),disk=[...w.worldBooks.backings.values()][0];
   let asked=false,notifications=0;
@@ -102,7 +111,7 @@ async function unknown(){
   await check(w,{},undefined);
 }
 (async()=>{
-  await judge();await annal();await source();await draft();
+  await judge();await annal();await ambiguousAnnal();await source();await draft();
   await historianNotDisk({storageOutcome:'aborted'});
   await historianNotDisk({storageOutcome:'unconfirmed',code:'SAVE_WRITE_UNCONFIRMED',storageOperationId:'write-1'});
   await storage(false);await storage('abort');await storage('commit');await unknown();

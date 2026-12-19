@@ -624,7 +624,7 @@ async function tryConfiguredQuota(x,wire,mode){
    assert(x.providerRefusedAt>0&&wire.length>x.providerRefusedAt,'temporary service failure retains the genuine retry');
    assert(!desk.notices.some(([k,n])=>k==='kernel:toast'&&/已停止请求/.test(n.text)));
  }
- const changed=mode==='approved'||mode==='archive'||mode.startsWith('archive-race-')||http===503;
+ const changed=mode==='approved'||mode==='archive'||mode.startsWith('archive-race-')||http===503||mode==='annal-valid';
  const audits=wire.filter(p=>p.kind==='quota-audit');
  assert.equal(audits.length,mode==='hidden'||mode==='omitted'?0:1,JSON.stringify({mode,kinds:wire.map(k=>k.kind),feedback:desk.notices,errors:x.errors}).slice(0,1200));
  assert.equal(c.P.keju.quotaPerExam,changed?370:350);
@@ -639,7 +639,11 @@ async function tryConfiguredQuota(x,wire,mode){
  }else if(!changed){
    assert.deepEqual(after,before,'failed authorization/independent verification cannot commit either main archive');
    assert.equal(g.edicts.find(e=>e.id===id)?.text,originalAct);
-   if(mode==='omitted')assert(desk.notices.some(([kind,value])=>kind==='kernel:toast'&&/未提交.*已还原/.test(value.text)));
+   if(mode==='omitted'||mode.startsWith('annal-'))assert(desk.notices.some(([kind,value])=>kind==='kernel:toast'&&/未提交.*已还原/.test(value.text)));
+   if(mode.startsWith('annal-')){
+     assert.equal(wire.filter(w=>w.kind==='referee-chronicle').length,1,'actual independent annal attempt');
+     assert.equal(g.shijiHistory?.length,0,'no report from an unfinished independent answer');
+   }
    if(mode==='changed'){
      assert(madePrivateAtSettlement);assert.equal(g.edicts.find(e=>e.id===id).visibility,undefined);
    }
@@ -744,6 +748,11 @@ x.useQuotaJudge=(source,mode)=>{
    if(opt.id==='referee-chronicle'){
      const {rows}=JSON.parse(conv.messages[0].text);
      assert.deepEqual(rows.map(row=>row.fact),mode==='omitted'?[]:[fact]);
+     const order=JSON.stringify(rows.map(row=>row.id));
+     if(mode.startsWith('annal-'))assert.equal(c.P.keju.quotaPerExam,370,'historian receives a genuinely audited but provisional effect');
+     if(mode==='annal-duplicate-order')return answer('{"order":["r999"],"'+String.raw`\u006frder`+'":'+order+',"style":"annal"}');
+     if(mode==='annal-duplicate-style')return answer('{"style":"plain","'+String.raw`\u0073tyle`+'":"annal","order":'+order+'}');
+     if(mode==='annal-valid')return answer('{ "order": '+order+', "'+String.raw`\u0073tyle`+'": "plain" }');
      return answer(JSON.stringify({style:'annal',order:rows.map(row=>row.id)}));
    }
    if(!agenda){
@@ -791,7 +800,7 @@ const mockFetch=async(url,args)=>{
  }
  const messages=[{role:'user',text:ms[0].content}]; if(ms.length!==1)messages.push(last);
  const r=await (nextJudge||x.current().judge)({messages,tools:(body.tools||[]).map(t=>t.function||t),system:body.messages[0]?.content},{id:kind}), tools=(r.assistant.toolCalls||[]).map(call=>({id:call.id,type:'function',function:{name:call.name,arguments:JSON.stringify(call.input)}}));
- return new Response(JSON.stringify({choices:[{finish_reason:tools.length?'tool_calls':'stop',message:{role:'assistant',content:r.text,tool_calls:tools}}]}),{status:200,headers:{'content-type':'application/json'}});
+ return new Response(JSON.stringify({choices:[{finish_reason:tools.length||kind==='referee-chronicle'&&civicCase==='annal-unfinished'?'tool_calls':'stop',message:{role:'assistant',content:r.text,tool_calls:tools}}]}),{status:200,headers:{'content-type':'application/json'}});
 };
 Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:mockFetch,_tmAIFetch:mockFetch});Object.assign(c.P.ai,{url:'https://offline.invalid/v1',model:'fixture'});
 for(const f of ['tm-ai-request-options','tm-ai-infra-json','tm-ai-infra-retry','tm-ai-infra','tm-ai-infra-conversation','tm-endturn-reliability']) c.load(f+'.js');
@@ -1340,4 +1349,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

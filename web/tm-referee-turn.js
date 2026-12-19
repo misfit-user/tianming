@@ -333,12 +333,24 @@
       'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。';
     return { system, tools:[], transport:'native', messages:[{role:'user',text:JSON.stringify(material)}] };
   }
+  function orderFromText(text) {
+    if(typeof text!=='string'||text.length>1400)return null;
+    const fields=annalVerdict.exec(text);
+    if(!fields||fields[0].length!==text.length)return null;
+    const [,firstName,firstValue,secondName,secondValue]=fields;
+    const first=JSON.parse(firstName),second=JSON.parse(secondName);
+    let style,order;
+    if(first==='style'&&second==='order'){style=JSON.parse(firstValue);order=JSON.parse(secondValue);}
+    else if(first==='order'&&second==='style'){style=JSON.parse(secondValue);order=JSON.parse(firstValue);}
+    return ['annal','plain'].includes(style)&&Array.isArray(order)&&order.length<=64?{style,order}:null;
+  }
   function orderCandidate(response) {
-    const text=response&&(response.text||response.assistant?.text);
-    if(response?.ok!==true||typeof text!=='string'||text.length>1400||
-       response.toolCalls?.length||response.assistant?.toolCalls?.length)return null;
-    let o;try{o=JSON.parse(text);}catch(_){return null;}
-    return o&&Object.keys(o).length===2&&['annal','plain'].includes(o.style)&&Array.isArray(o.order)?o:null;
+    if(!chronicleComplete(response)||[response.toolCalls,response.assistant?.toolCalls].some(calls=>
+      calls!=null&&(!Array.isArray(calls)||calls.length)))return null;
+    const texts=[response.text,response.assistant?.text].filter(text=>text!=null&&text!=='');
+    const primary=orderFromText(texts[0]);
+    if(!primary||texts.length>1&&JSON.stringify(orderFromText(texts[1]))!==JSON.stringify(primary))return null;
+    return primary;
   }
   function parseOrder(candidate,rows) {
     if(!candidate||candidate.order.length!==rows.length||new Set(candidate.order).size!==rows.length)return null;
@@ -445,11 +457,17 @@
   // This reply has exactly two fields. Match their JSON tokens before
   // decoding them individually, since JSON.parse of the whole object
   // silently overwrites duplicate names (including escaped spellings).
-  const auditJsonString=/"(?:[^"\\\x00-\x1f]|\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4}))*"/u.source;
-  const auditJsonWs=/[ \n\r\t]*/u.source;
-  const auditJsonField='('+auditJsonString+')'+auditJsonWs+':'+auditJsonWs+'(true|false|'+auditJsonString+')';
-  const auditVerdict=new RegExp('^'+auditJsonWs+'\\{'+auditJsonWs+auditJsonField+auditJsonWs+','+
-    auditJsonWs+auditJsonField+auditJsonWs+'\\}'+auditJsonWs+'$','u');
+  const replyJsonString=/"(?:[^"\\\x00-\x1f]|\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4}))*"/u.source;
+  const replyJsonWs=/[ \n\r\t]*/u.source;
+  const replyStringArray='\\['+replyJsonWs+'(?:'+replyJsonString+
+    '(?:'+replyJsonWs+','+replyJsonWs+replyJsonString+')*)?'+replyJsonWs+'\\]';
+  function exactReplyPair(values) {
+    const field='('+replyJsonString+')'+replyJsonWs+':'+replyJsonWs+'('+values+')';
+    return new RegExp('^'+replyJsonWs+'\\{'+replyJsonWs+field+replyJsonWs+','+
+      replyJsonWs+field+replyJsonWs+'\\}'+replyJsonWs+'$','u');
+  }
+  const auditVerdict=exactReplyPair('true|false|'+replyJsonString);
+  const annalVerdict=exactReplyPair(replyJsonString+'|'+replyStringArray);
   function isReceiptApproval(text,receipt){
     if(typeof text!=='string'||text.length>200)return false;
     const fields=auditVerdict.exec(text);
@@ -833,7 +851,7 @@
     const candidate=orderCandidate(reply),selected=parseOrder(candidate,summary.visible);
     const again = R.Intake.trialSummary(a.intake,modelScope);
     if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
-    if ((ref.offline&&!chronicleComplete(reply))||(!selected&&!canKeepNeutralQuota(ref,again,candidate)))
+    if (!selected&&!canKeepNeutralQuota(ref,again,candidate))
       throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
     if(ref.offline){
       const evidence=R.Intake.lessonEvidence(a.intake,modelScope),candidate=lessonCandidate(ref.g,ref.turn,evidence,ref.p);

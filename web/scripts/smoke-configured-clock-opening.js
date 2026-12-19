@@ -961,6 +961,33 @@ async function publishGranaryDefer(c,mode){
  if(mode==='granary-other-region')g.adminHierarchy.fa.divisions[0].ownerFactionId='fb';
  return {number:proposal.id,edict:e.id,E,form};
 }
+function publishDayRelief(c,mode){
+ const g=c.GM,f=c.TM.Referee.Pending.playerSeat(g).f;
+ const make=(id,name)=>({id,name,factionId:f.id,disaster:{active:true}});
+ g.adminHierarchy={player:{id:'home',name:'本方行省',factionId:f.id,divisions:[make('grant-a','甲州'),make('grant-b','乙州')]}};
+ for(const d of g.adminHierarchy.player.divisions)c.FiscalEngine._ensureRegionFiscal(d,null);
+ g.activeDisasters=g.adminHierarchy.player.divisions.map(d=>({regionId:d.id,region:d.name,active:true,startedTurn:1,duration:6,category:"drought"}));
+ c.FiscalEngine.addToGuoku({money:1000},'原库盘存',g);
+ const original=mode==='grant-day-negated'?'不得发太仓银60两赈济甲州。':'发太仓银60两赈济甲州。';
+ const saved=c.document.getElementById.bind(c.document),form={value:original};
+ c.document.getElementById=k=>k==='edict-polished-text'?form:saved(k);
+ c._edictEl=k=>c.document.getElementById(k);
+ const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
+ assert.deepEqual(JSON.parse(JSON.stringify(c.EdictParser.reliefRegion(g,original,{}))),{id:'grant-a',name:'甲州'});
+ E.applyPolished(original,'replace');E.clearDraft();
+ const e=g.edicts.at(-1),ink=g.qijuHistory.find(x=>x._edictRef===e.id);
+ assert.equal(e.status,'promulgated');assert.equal(e.text,original);assert(ink.content.endsWith('\n'+original));
+ if(mode==='grant-day-private')ink._private=true;
+ if(mode==='grant-day-foreign')g.adminHierarchy.player.divisions[0].ownerFactionId='outside';
+ if(mode==='grant-day-standing')g.guoku.ledgers.money.stock=10;
+ if(mode==='grant-day-short'){
+   const remaining=g.guoku.ledgers.money.stock;
+   const r=c.FiscalEngine.trySpendFromGuoku({amounts:{money:remaining-10},sinkTag:'原先应付',requireFullAmount:true});
+   assert(r.ok);assert.deepEqual([g.guoku.ledgers.money.stock,g.guoku.money,g.guoku.balance],[10,10,10]);
+ }
+ form.value='';
+ return {e,ink,original};
+}
 function publishDayQuota(c,mode){
  const g=c.GM,seat=c.TM.Referee.Pending.playerSeat(g);
  c.P.keju={enabled:true,quotaPerExam:350,_quotaBaseline:350};
@@ -1164,6 +1191,7 @@ async function run(mode){
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
  const quota=mode.startsWith('quota-day-')?publishDayQuota(c,mode):null;
+ const grant=mode.startsWith('grant-day-')?publishDayRelief(c,mode):null;
  const granary=mode.startsWith('granary-')?await publishGranaryDefer(c,mode):null;
  const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode):null;
  const market=mode.startsWith('market-')?await publishSpringMarket(c,mode):null;
@@ -1187,7 +1215,7 @@ async function run(mode){
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
    const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
-     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':'referee-chronicle';
+     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':'referee-chronicle';
    const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
@@ -1215,6 +1243,93 @@ async function run(mode){
    if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,mode);
  }
  let page=open();
+ if(grant){
+   const allowed=desk.select(page,label),initial=await read();
+   if(['grant-day-private','grant-day-foreign','grant-day-negated','grant-day-standing','grant-day-short'].includes(mode)){
+     assert(!allowed,text(page.opts.content));assert.equal(wires,0);assert.deepEqual(await read(),initial);
+     return console.log('PASS invalid original grant is not offered',mode);
+   }
+   assert(allowed,'genuinely decreed single public relief should enter day docket: '+text(page.opts.content));
+   assert.match(text(page.opts.content),/甲州.*60.*未作到账|甲州.*60.*不作到账/);
+   const acct=G=>G.guoku.ledgers.money.stock,rooms=G=>G.adminHierarchy.player.divisions;
+   const before=acct(g),cash=d=>d.fiscal.ledgers.money.stock,
+     local=JSON.stringify([rooms(g).map(cash),g.activeDisasters,g.neitang]),id=grant.e.id;
+   const order=G=>G.transferOrders?.find(t=>t.edictId===id);
+   const tracker=G=>G._edictTracker?.find(t=>t.id===id);
+   const fact='甲州赈银60两已从太仓实拨、仍待转运，尚未到账。',matter='p/1/fiscal/day-relief';
+   const acts=[['inspectDayRelief',{matter}],['fundDayRelief',{matter}],...
+     c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let receipt,step=0,audits=0,story=0;
+   const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-clock-relief-audit'){
+       const sent=JSON.parse(packet.messages[0].text);receipt=sent.receipt;audits++;
+       assert.deepEqual(sent,{receipt,claim:fact,ledger:{field:'原旨实拨赈银',amount:60,disbursed:true,received:false}});
+       assert.equal(acct(g),before-60);assert.equal(order(g).amount,60);assert.equal(order(g).deliveredAmount,0);
+       if(mode==='grant-day-late-private')grant.ink._private=true;
+       return verdict(JSON.stringify({accept:mode!=='grant-day-denied',receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       story++;assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+     }
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayRelief','fundDayRelief']);
+     const next=acts.shift();
+     return next?{...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'day-grant-'+(++step),name:next[0],input:next[1]}]}}:verdict('只核实拨、未到账。');
+   };
+   if(mode==='grant-day-canonical'){
+     const write=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       order(args[0][0].gameState.GM).deliveredAmount=1;
+       return write.apply(this,args);
+     };
+   }
+   await desk.click(page,label);
+   const pair=await read(),ok=['grant-day-positive','grant-day-legacy'].includes(mode);
+   assert.equal(unexpected,0);assert.equal(audits,1);
+   assert.equal(JSON.stringify([rooms(g).map(cash),g.activeDisasters,g.neitang]),local);
+   if(!ok){
+     assert.equal(acct(g),before);assert(!order(g));assert(!tracker(g));assert.deepEqual(pair.slice(0,2),initial.slice(0,2));
+     return console.log('PASS failed independent grant verification kept both accounting states unchanged',mode);
+   }
+   assert.equal(story,1);
+   assert.deepEqual(clocks(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   const sealed=pair[0].gameState.GM;
+   assert.equal(acct(sealed),before-60);
+   const originalOrder=order(sealed),proof=tracker(sealed)._reliefReceipts;
+   assert.equal(originalOrder.toRegion,'grant-a');assert.equal(originalOrder.status,'pending');
+   assert.equal(proof.length,1);assert.equal(proof[0].orderId,originalOrder.id);
+   assert.equal(sealed._aiMemory.at(-1)._refereeDayCloseout.kind,'relief-funds');
+   assert(await c.SaveManager.loadFromSlot(0));assert.equal(acct(c.GM),before-60);
+   assert.equal(order(c.GM).deliveredAmount,0);
+   assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:grant.original},1).length,0);
+   if(mode==='grant-day-legacy'){
+     assert((await K.stepDay(c.GM,{silent:true})).ok);
+     let receiptAtPrep;
+     const sendCount=wires;
+     c._endTurn_aiInfer=async edicts=>{
+       receiptAtPrep={edicts,stock:acct(c.GM),id:order(c.GM).id,length:c.GM.transferOrders.length};
+       throw Object.assign(Error('stop after real ordinary prep, before sending'),{name:'AbortError',code:'AI_ABORTED'});
+     };
+     await openNormalDesk(c).normalAdvance({court:false});
+     assert(receiptAtPrep);assert(!JSON.stringify(receiptAtPrep.edicts).includes(grant.original));
+     assert.deepEqual([receiptAtPrep.id,receiptAtPrep.stock,receiptAtPrep.length],[originalOrder.id,before-60,1]);
+     assert.equal(wires,sendCount);assert.deepEqual((await read()).slice(0,2),pair.slice(0,2));
+     return console.log('PASS actual ordinary prep does not write or submit the funded relief again');
+   }
+   for(let d=2;d<=30;d++){
+     assert((await K.stepDay(c.GM,{silent:true})).ok,'actual native daily tick '+d);
+     if(d<30)assert.equal(order(c.GM).deliveredAmount,0);
+   }
+   const live=c.GM,arrival=order(live);
+   assert(arrival.deliveredAmount>0&&arrival.deliveredAmount<60);
+   assert.equal(live.clock.monthlySeq,1);
+   assert.equal(arrival.id,originalOrder.id);assert.equal(arrival.status,'transit');
+   assert.equal(live.activeDisasters.find(d=>d.regionId==='grant-a')._relieved,true);
+   assert(!live.activeDisasters.find(d=>d.regionId==='grant-b')._relieved);
+   assert.equal(live.transferOrders.filter(o=>o.edictId===id).length,1);
+   return console.log('PASS exact original public relief paid once, reopened without arrival, then legally began arriving at the true native month');
+ }
  if(quota){
    const allowed=desk.select(page,label),initial=await read();
    if(['quota-day-private','quota-day-courier','quota-day-mixed'].includes(mode)){

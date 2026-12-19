@@ -34,7 +34,7 @@
       entries.forEach(function(item){
         if(item.id&&list(G.edicts).some(function(p){
           return p?.id===item.id&&str(p.text)===item.content&&(TM.TaxPolicy?.retiredOriginalPaper?.(G,p)||TM.Referee?.SpringMarket?.retiredMarketPaper?.(G,p)||
-            TM.Referee?.Civic?.examPlaces?.retiredDayPaper?.(G,p));
+            TM.Referee?.Civic?.examPlaces?.retiredDayPaper?.(G,p)||TM.Referee?.ReliefGrant?.retired?.(G,p));
         }))return;
         // 稳定编号优先：同文不同号是两份授权；只有无号输入才走旧档的唯一内容匹配。
         var existing=G._edictTracker.filter(function(t){

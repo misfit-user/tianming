@@ -165,4 +165,135 @@
       return {ok:true,changed:true,text:l.v.label+'：原文保留，补'+MARK+l.row.analysis,
         entry:{issue:l.row.issue,before:l.old,after:l.v.e.description+global.TM.MemoryIssueGovernance.analysisNote(l.v.e),reason:l.row.analysis}};
     }});
+  // One original sovereign disbursement. The older transfer order owns all
+  // later delivery and never reports cash received merely because it left.
+  var TM=global.TM;
+  var reliefRows=v=>Array.isArray(v)?v:[];
+  var reliefReceipt=/^r[1-9]\d{0,9}$/;
+  function reliefTerms(G,e){
+    var src=R.PublicHistory?.sourceIsUnrestricted,seat=R.Pending?.playerSeat?.(G),f=seat?.f,
+      match=/^发太仓银([1-9][0-9]{0,8}|[一二两三四五六七八九十百千万亿零〇]+)两赈济([\p{Script=Han}]{2,18})。$/u.exec(e?.text);
+    if(!f||!seat.ruler||W.localLedgerOwner()?.id!==f.id||!match||e.status!=='promulgated'||e.source!=='polish'||
+       typeof e.id!=='string'||!e.id||G.turn!==e.turn||!G._campaignId||!G._timelineId||
+       !src?.(e)||!Array.isArray(e._chainEffects)||e._chainEffects.length||
+       !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length||e.buildingBindingText!=='')return null;
+    var q=global.TMNumberParser?.extractEdictQuantity?.(e.text,{max:1e9});
+    var where=W.placeLookup()(match[2]),named=global.EdictParser?.reliefRegion?.(G,e.text,{});
+    if(!q?.ok||!whole(q.value)||!where?.id||where.name!==match[2]||where.factionId!==f.id||
+       !named||named.id!==where.id||named.name!==where.name||!W.placeOwnership(where,f)||
+       !src(where,{censusPlace:true})||!Number.isFinite(where.fiscal?.ledgers?.money?.stock))return null;
+    var restricted=[];
+    var path=R.ProjectProgress?.pathProof?.(G,where,f,where.name,d=>{
+      if(!src(d,{censusPlace:true}))restricted.push([d.id,d.name]);
+    });
+    if(!path||path[1].some(d=>restricted.some(r=>r[0]===d[0]&&r[1]===d[1]))||
+       !src(G.guoku)||!src(G.guoku?.ledgers?.money))return null;
+    var mapId=where.mapAccounting?.logicalRegionId||where.mapRegionId,area=null;
+    if(mapId){
+      var tiles=reliefRows(G.mapData?.regions).filter(t=>t?.id===mapId);
+      if(tiles.length!==1||!src(tiles[0],{censusPlace:true}))return null;
+      var tile=tiles[0];
+      area=[mapId,tile.owner,tile.currentOwner,tile.controller,tile.ownerFactionId,tile.controllerFactionId,where.mapAccounting];
+    }
+    var native=TM.NativeWorld?.enabled?.(G);
+    if(native){
+      var who=G.startContext?.playerFactionId,accounts=reliefRows(G.nativeWorld?.accounts)
+        .filter(a=>a?.ownerFactionId===who&&a.kind==='public'&&a.resource==='money');
+      if(who!==f.id||!TM.NativeWorld.allowed(G,'treasury',who)||accounts.length!==1||
+         accounts[0].unit!=='两'||!src(accounts[0]))return null;
+    }
+    return {who:seat.a.id,side:f.id,region:where.id,name:where.name,amount:q.value,path:json([path,area]),paper:e.id,
+      turn:e.turn,campaign:G._campaignId,timeline:G._timelineId};
+  }
+  const reliefFrom='guoku.money',reliefPurpose='disaster_relief';
+  function cashBook(G){
+    var bank=G?.guoku,m=bank?.ledgers?.money;
+    return Number.isFinite(m?.stock)&&m.stock===bank.money&&m.stock===bank.balance?m:null;
+  }
+  function grantOriginal(G,e) { return reliefTerms(G,e); }
+  function grantSource(G,e){
+    var o=e?._nativeDayGrantOrigin,v=reliefTerms(G,e);
+    if(!v||!o||json(v)!==json(o))return null;
+    var ink=reliefRows(G.qijuHistory).filter(q=>q?._edictRef===e.id),q=ink[0];
+    if(ink.length!==1||!R.PublicHistory.sourceIsUnrestricted(q)||q.turn!==e.turn||q.time!==e.time||
+       q.category!=='诏令'||q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+       reliefRows(G.letters).some(l=>l?._edictId===e.id))return null;
+    return {o,e,q,proof:json([o,e,q])};
+  }
+  function grantOffer(G){
+    var source=reliefRows(G.edicts).filter(e=>e?.turn===G.turn&&e.status==='promulgated');
+    var x=source.length===1&&grantSource(G,source[0]),money=cashBook(G);
+    if(!x||!money||money.stock<x.o.amount||
+       G._edictTracker!=null&&!Array.isArray(G._edictTracker)||
+       G.transferOrders!=null&&!Array.isArray(G.transferOrders)||
+       reliefRows(G._edictTracker).some(t=>t?.id===x.e.id)||
+       reliefRows(G.transferOrders).some(t=>t?.edictId===x.e.id))return null;
+    return Object.freeze({edict:x.e.id,name:x.o.name,amount:x.o.amount,proof:x.proof,before:money.stock,
+      stock:json(money),existing:json(reliefRows(G.transferOrders))});
+  }
+  function grantDisclosed(G,paper){
+    var papers=reliefRows(G.edicts).filter(e=>e?.id===paper),e=papers[0],
+      books=reliefRows(G._edictTracker).filter(t=>t?.id===paper),t=books[0],
+      m=t?._nativeDayGrant,o=e?._nativeDayGrantOrigin,paid=t?._reliefReceipts;
+    return papers.length===1&&books.length===1&&o&&m&&m.schema===1&&m.edict===paper&&m.turn===e.turn&&
+      m.campaign===G._campaignId&&o.campaign===m.campaign&&o.timeline===m.timeline&&o.paper===paper&&o.turn===m.turn&&
+      o.who===m.actor&&o.side===m.side&&o.region===m.region&&o.amount===m.amount&&
+      t.status==='completed'&&t.turn===e.turn&&t.content===e.text&&
+      Array.isArray(paid)&&paid.length===1&&paid[0]?.orderId===m.order&&paid[0].toRegion===o.region&&
+      paid[0].fromAccount===reliefFrom&&paid[0].amount===o.amount&&paid[0].command+'。'===e.text&&
+      whole(m.day)&&reliefReceipt.test(m.receipt)?{e,t,m,o}:null;
+  }
+  function grantFact(o){return o.name+'赈银'+o.amount+'两已从太仓实拨、仍待转运，尚未到账。';}
+  function grantSnapshot(G,x){
+    var where=G===global.GM?W.placeLookup()(x.region):null,
+      order=reliefRows(G.transferOrders).filter(t=>t?.id===x.order||t?.edictId===x.edict),actual=order[0];
+    return order.length===1&&actual?.id===x.order&&actual?.edictId===x.edict&&actual.edictClauseIndex===0&&
+      actual.fromAccount===reliefFrom&&actual.purpose===reliefPurpose&&actual.toRegion===x.region&&
+      actual.amount===x.amount&&actual.createTurn===G.turn&&actual.startTurn===G.turn+1&&actual.status==='pending'&&
+      actual.deliveredAmount===0&&actual.processedAmount===0&&actual.lostAmount===0?
+      json([G.guoku,G.neitang,G.activeDisasters,G.letters,G.adminHierarchy,where?.id??x.region,actual]):null;
+  }
+  R.ReliefGrant={
+    origin:grantOriginal,offer:grantOffer,
+    retired:(G,e)=>!!grantDisclosed(G,e?.id),
+    apply(ctx,offer,receipt){
+      var ref=R.Turn.current(ctx),G=ref.g,clock=ref.configured?.clockWindow;
+      if(!clock||ref.configured.dayRelief!==offer||!reliefReceipt.test(receipt))return null;
+      return TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
+        var x=grantOffer(G);
+        if(!x||json(x)!==json(offer))return {ok:false};
+        var papers=TM.EdictOutcomes.collect(G,{decree:reliefRows(G.edicts).find(e=>e?.id===offer.edict)?.text},G.turn),t=papers[0];
+        if(papers.length!==1||t.id!==offer.edict||t.status!=='pending')return {ok:false};
+        var source=grantSource(G,reliefRows(G.edicts).find(e=>e?.id===offer.edict)),o=source?.o;
+        if(!o)return {ok:false};
+        var leave=()=>json([G.neitang,G.adminHierarchy,G.activeDisasters,G.letters]);
+        var unchanged=leave();
+        var oldOut=Number(cashBook(G)?.thisTurnOut||0),old=reliefRows(G.transferOrders).slice(),
+          out=global.EdictParser.playerInstructions(source.e.text,'诏书',[t]),
+          order=out.length===1&&out[0]?.ok&&out[0].executionResult?.success&&out[0].executionResult.order;
+        var ledger=cashBook(G),paid=t._reliefReceipts;
+        if(!order?.id||!ledger||ledger.stock!==offer.before-o.amount||ledger.thisTurnOut!==oldOut+o.amount||
+           !Array.isArray(paid)||paid.length!==1||paid[0].orderId!==order.id||
+           json(reliefRows(G.transferOrders).filter(z=>z!==order))!==json(old)||unchanged!==leave())return {ok:false};
+        var stamp={schema:1,edict:offer.edict,order:order.id,actor:ref.actor,side:ref.faction,region:o.region,amount:o.amount,
+          turn:ref.turn,day:clock.toDay,campaign:ref.campaign,timeline:ref.timeline,receipt};
+        var value=grantSnapshot(G,stamp);
+        if(!value)return {ok:false};
+        // The command was to send silver. Its delivery is still pending in
+        // the existing transfer order, not an unresolved second order.
+        t.status='completed';t.progressPercent=100;t.feedback=grantFact(o);t._nativeDayGrant=stamp;
+        return grantDisclosed(G,offer.edict)?{ok:true,fact:t.feedback,stamp,source:x.proof,proof:value}:{ok:false};
+      });
+    },
+    retained(G,out,canonical){
+      if(!out?.ok||!out.stamp||grantSource(G,reliefRows(G.edicts).find(e=>e?.id===out.stamp.edict))?.proof!==out.source)return false;
+      function same(world){
+        var exact=grantDisclosed(world,out.stamp.edict),ink=reliefRows(world.qijuHistory).filter(q=>q?._edictRef===out.stamp.edict);
+        return exact&&ink.length===1&&json([exact.o,exact.e,ink[0]])===out.source&&world._timelineId===out.stamp.timeline&&world.playerCharacterId===out.stamp.actor&&
+          world.turn===out.stamp.turn&&json(exact.m)===json(out.stamp)&&grantSnapshot(world,out.stamp)===out.proof&&
+          exact.t.feedback===out.fact;
+      }
+      return !!same(G)&&(canonical===undefined||same(canonical));
+    }
+  };
 })(typeof window!=='undefined'?window:globalThis);

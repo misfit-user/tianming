@@ -4586,8 +4586,8 @@
     },
     {
       "path": "tm-edict-outcomes.js",
-      "sha256": "e8826b845cb874554e0aaff23b1b26fc2a4e1465fed86e527844082aade81107",
-      "size": 30742
+      "sha256": "a3c64321f394fbc5e06d6999edf642e2da506fd69616f5c01c6c525679c44b0e",
+      "size": 30783
     },
     {
       "path": "tm-edict-oversight.js",
@@ -4726,8 +4726,8 @@
     },
     {
       "path": "tm-endturn-prep.js",
-      "sha256": "eb7439f668f675a43e9ce6d2f5d1e408abef1d3f5d9271cde015fd76651042be",
-      "size": 45678
+      "sha256": "e6b35c47117e61ec1340715a0252ad0bcdfad5e8cae2479e372b08458ad4821c",
+      "size": 45671
     },
     {
       "path": "tm-endturn-progress.js",
@@ -5101,8 +5101,8 @@
     },
     {
       "path": "tm-hongyan-edict-ui.js",
-      "sha256": "502b4b4f710aaeb161db62beb72a25ca712dfc2a701b3a6900b0260b551398a8",
-      "size": 30892
+      "sha256": "9a39b9f9d604f38ed65216c4e83a6cfc286eff117ab32b481d7a6c5f6a6c843e",
+      "size": 31261
     },
     {
       "path": "tm-hongyan-office.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "d0604c3c1b77a04bddacb7e928e37966d66a162e737801273eb541f8bb5d2723",
-      "size": 66218
+      "sha256": "9cb40f498a04618d66a3e218bc431a04aac1bca0546ddba76162dd3fb88b5d65",
+      "size": 66242
     },
     {
       "path": "tm-referee-journal.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "bcf93922b6f3d3b230f2e58b5aaa8eb13f38f27bb055c7300eb975e9ae14b87f",
-      "size": 116161
+      "sha256": "6d29e56b67eca1eaf774d38ed716b0783008512c5727ea78ec8873b383b85606",
+      "size": 118475
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6161,8 +6161,8 @@
     },
     {
       "path": "tm-referee-write-public-ledger.js",
-      "sha256": "c72bf6e0e129c9ede6005374b43d2ef24bd4e458d330f65d8f0c22a257a24c0f",
-      "size": 12960
+      "sha256": "cc2c79d0c427a4bb1fe64748f4a4c812d0715eae37f44a4dfdff0f6efbc9cc48",
+      "size": 21907
     },
     {
       "path": "tm-referee-write-region-status.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "3b37b9a8ca1c1ba85f34262febed6ee59f684155ed120f79f27cf01e00faf358",
+      "sha256": "eb56507ff812a81ec030c3310f64fe1de19a8355191cc8a2d2403e6336e70ddc",
       "size": 180109
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "154a38ce8e565cfe7e74a5814b8636de9b0bf402fa795e3b928fb65964402819",
-      "size": 45201
+      "sha256": "74c6151e0ff3947ce12c6957ea0f4cb8db8dcadfec0ecc1aca3a43cfc12876d5",
+      "size": 45229
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-configured.js",
-      "sha256": "e2d82ec983b12d5032ad08e775420f78fbaaef82f1d56e8ac3fbf46954de898f",
-      "size": 9061
+      "sha256": "48732127cbf4a39a05cebc3776f85bea6cb19fa6af57470d7de5600f16469bd2",
+      "size": 9317
     },
     {
       "path": "ui/screens/referee-rehearsal.js",

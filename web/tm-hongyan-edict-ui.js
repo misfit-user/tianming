@@ -447,6 +447,13 @@ function _applyPolishedEdict(mode) {
       if (origin) rec._examPlacesOrigin = origin;
     } catch (_) { /* 未取到明证不碍原颁行，只是不准按单笔改额 */ }
   }
+  // 单一太仓实拨诏只记真人原颁来源，不在颁行时扣款。
+  if (status === 'promulgated' && text.indexOf('发太仓银') === 0) {
+    try {
+      var grantOrigin=window.TM?.Referee?.ReliefGrant?.origin?.(GM,rec);
+      if(grantOrigin)rec._nativeDayGrantOrigin=grantOrigin;
+    } catch (_) { /* 原颁可照常，未核清不走独立赈款 */ }
+  }
   // 只给能核对颁行当事人的窄类公开文教诏留原号，不在此代办。
   if (status === 'promulgated') {
     try {

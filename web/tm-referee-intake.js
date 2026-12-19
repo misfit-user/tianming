@@ -162,7 +162,7 @@
             '_crossFactionChecked','_deliveryChecked','_deliveryStatus','_letterIds','_remoteTargets','_dispatchOrigin']))continue;
       const e=unique(g.edicts,'id',t.id),q=unique(g.qijuHistory,'_edictRef',t.id);
       if(!approved(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status','source','style','styleLabel',
-        'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin'])||
+        'polishVersion','_chainEffects','_governanceOrigin','_examPlacesOrigin','_nativeDayGrantOrigin'])||
         !approved(q,['turn','time','category','content','_edictRef'])||e.status!=='promulgated'||e.source!=='polish'||
         !/^edict-\d+-\d+-[1-9]\d*$/.test(t.id)||t.id.split('-')[1]!==String(t.turn)||
         !Number.isSafeInteger(e.polishVersion)||t.id.split('-')[3]!==String(e.polishVersion)||

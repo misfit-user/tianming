@@ -171,7 +171,7 @@
     if((g._tmTurnTiming===undefined||g._tmTurnTiming==='daily')&&g.clock?.enabled===true)return 'daily';
     return null;
   }
-  function configuredClockClear(g,turn,selectedReview,win) {
+  function configuredClockClear(g,turn,selectedReview,win,granary) {
     // The narrow daily lane cannot silently consume one of the clock's real
     // pending reviews/marches or run old writers. Its one optional writer has a separate guard.
     const nonempty=x=>x!=null&&(!Array.isArray(x)||x.length!==0);
@@ -179,7 +179,8 @@
     const due=r=>!r||!Number.isSafeInteger(r.turn)||r.turn<=turn;
     const pending=TM.Timeline?.blocksConfiguredDayReview?.(g,selectedReview,win)??nonempty(g.timeline?.pendingReview);
     return !pending&&!nonempty(g._clockMarchEvents)&&
-      !blocked(g.edicts,r=>(!r||r.status==='promulgated')&&due(r))&&
+      !blocked(g.edicts,r=>(!r||r.status==='promulgated')&&due(r)&&
+        (!granary||r?.id!==granary.edict)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,r))&&
       !blocked(g._edictTracker,r=>(!r||r.status==='pending')&&due(r))&&
       !blocked(g._npcActionState?.politicalPending,r=>!r||
         (!['completed','referee_held','referee_cancelled','cancelled','evaluated'].includes(r.status)&&
@@ -201,7 +202,7 @@
   }
   function configuredPublicPapers(g,turn){
     const entries=Array.isArray(g.edicts)?g.edicts:[];
-    return entries.filter(e=>e?.turn===turn&&e.status==='promulgated'&&publicStateRow(e));
+    return entries.filter(e=>e?.turn===turn&&e.status==='promulgated'&&publicStateRow(e)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,e));
   }
   function configuredOrderAnchor(g,turn,papers=configuredPublicPapers(g,turn)){
     const notes=Array.isArray(g.qijuHistory)?g.qijuHistory:[];
@@ -251,13 +252,16 @@
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
     const timeline=TM.Timeline;
     const dayReview=clockWindow&&timeline?.configuredDayReview?.(g,clockWindow);
-    if(clockWindow&&!configuredClockClear(g,turn,dayReview,clockWindow))
+    const granary=clockWindow&&TM.BuildingOrders?.granaryDeferralOffer?.(g);
+    if(clockWindow&&!configuredClockClear(g,turn,dayReview,clockWindow,granary))
       return denied('本日窗有原政务、待回案或其他不在试办范围的材料。请保留原件，回案前选择普通推演。');
     const sameMonth=clockWindow&&global.SaveManager?.configuredPhysicalParent?.(g)?.token;
     const rollover=clockWindow&&!sameMonth?TM.Clock?.captureConfiguredRollover?.(g,clockWindow):null;
     const rolled=rollover?TM.Clock.configuredRolloverBasis(g,clockWindow,rollover):null;
     const physical=sameMonth||rolled&&global.SaveManager?.configuredPhysicalParent?.(g,clockWindow,rollover)?.token;
     const projects=clockWindow?configuredDayProjects(g):[];
+    if(granary&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayReview||projects.length))
+      return denied('本日窗另有月结、原提醒或项目，义仓缓办只接这一项原案。请选择普通推演。');
     const dayProject=projects.length===1&&['学堂','商队'].includes(projects[0].type)&&!rolled&&
       clockWindow.fromDay>=clockWindow.lastMonthlyDay?Object.freeze(projects[0]):null;
     if(dayReview&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayProject))
@@ -275,12 +279,14 @@
         '日窗试办须有核实为空的原新局档架、同月已核的原双槽，或刚自然月结的原前身。不会替换现有主槽、镜槽或恢复点。');
     const papers=configuredPublicPapers(g,turn);
     const order=papers.length===1&&seat.ruler?R.Civic?.examPlaces?.configuredPaper?.(g,papers[0].id):null;
-    if(papers.length&&!order)
+    if(papers.length&&!order&&(!granary||papers.length!==1||papers[0].id!==granary.edict))
       return denied('本期有已颁公开原令不在联网试办的核办范围。可回案前另选普通推演；不会跳过原令，也不会替你切换。');
     const anchor=configuredOrderAnchor(g,turn,papers);
     const raw={g,p,gen:generation(),sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,
       faction:seat.f.id,ruler:seat.ruler};
-    const sameOrder=()=>configuredOrderAnchor(g,turn)===anchor;
+    // The consumed paper remains in the filing ledger, but the generic list
+    // must no longer classify it as outstanding after its actual receipt.
+    const sameOrder=()=>configuredOrderAnchor(g,turn,granary?(Array.isArray(g.edicts)?g.edicts.filter(e=>e?.id===granary.edict):[]):undefined)===anchor;
     const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
     if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
     const clockPhase={staged:false,projectProof:null,seal:null,rollRead,originalSeal:JSON.stringify(g._refereeDayProjectReceipt??null)};
@@ -290,16 +296,19 @@
       const live=timeline.configuredDayReview(g,clockWindow,dayReview.id);
       return live?.proof===dayReview.proof&&live.pending===dayReview.pending;
     };
+    const sameGranary=()=>!granary||(clockPhase.granaryReceipt?
+      TM.BuildingOrders.granaryDeferralRetained(g,granary,clockPhase.granaryReceipt):
+      TM.BuildingOrders.granaryDeferralOffer(g)?.proof===granary.proof);
     const current=()=>lease(raw)&&inView()===true&&configuredMode(g,p)===mode&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(clockWindow
         ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&
-          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow)&&dayProjectMatches(g,dayProject,clockPhase)
+          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,granary)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
-      dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,localRejection:!!verdict};
+      dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -587,6 +596,7 @@
     project:['referee-project-audit','检对本方一项在办项目的原进度前后是否一致；不得声称新设、完工或拨款。'],
     transfer:['referee-transfer-audit','检对这一个本方公库的同号实付回执：核对借项、贷项是否不同库，银数、实存与经过是否相符，不把申请或在途写作到账。'],
     review:['referee-clock-review-audit','只检对已经到期的原案提醒签收和原定、实到日期；不得把签收当成裁断或处理原告状。'],
+    granary:['referee-clock-granary-audit','只检对已颁原旨的义仓缓办回执。缓办不等于开工、拨款、另立项目或改变这张原纸。'],
     office:['referee-office-audit','检对这一个本方单员实缺的任命回执：核同一职位由实缺变成一人实任，已任者与经过相符。不得当作代署、升迁、替换或另一次任命。']
   };
   function originalAuditPacket(rule,material){
@@ -889,10 +899,10 @@
     const ref=current(ctx),chosen=ref.configured,win=chosen?.clockWindow;
     if(!win||win!==ref.txn.clockWindow||!ctx.meta.clockDriven||!chosen.archiveFence||ref.txn.postTurnCourt||clockTurns.has(ctx))
       throw message('REFEREE_TRIAL_CLOCK','没有核定本次日窗；没有改走普通推演。');
-    const project=chosen.dayProject,review=chosen.dayReview,phase=chosen.clockPhase,api=R.ProjectProgress;
+    const project=chosen.dayProject,review=chosen.dayReview,granary=chosen.granary,phase=chosen.clockPhase,api=R.ProjectProgress;
     // Only a neutral following window can recall this preceding, already
     // committed fact. It cannot turn recollection into a second writer.
-    const neutral=!project&&!review,db=global.TM_SaveDB;
+    const neutral=!project&&!review&&!granary,db=global.TM_SaveDB;
     const previous=neutral&&db?.configuredDayProjectMemory?.(chosen.archiveFence);
     const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
     const remembered=previous&&!earlierReview?api?.dayMemory(ref.g,previous):null;
@@ -908,11 +918,13 @@
     const matter=project?'p/'+ref.turn+'/project/day-'+lane.kind:null;
     const closeout=project?'p/'+ref.turn+'/closeout/day-note':null;
     const reminder=review?'p/'+ref.turn+'/review/day-due':null;
+    const building=granary?'p/'+ref.turn+'/construction/day-defer':null;
     const readFact=review?'原提醒已阅：原定第 '+review.day+' 日，实到第 '+review.resolvedDay+' 日；不处置原案。':null;
     const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
     const docket=R.Docket.create(project?[...faces,{id:matter,title:'本方在办'+lane.title,kind:'project',known:true,important:true},
       {id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:
-      review?[...faces,{id:reminder,title:'到期原提醒',kind:'review',known:true,important:true}]:faces);
+      review?[...faces,{id:reminder,title:'到期原提醒',kind:'review',known:true,important:true}]:
+      granary?[...faces,{id:building,title:'本方原颁义仓缓办',kind:'construction',known:true,important:true}]:faces);
     const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,auditFailed:false};
     const faceReceipts=new Map();
     clockTurns.set(ctx,scope);
@@ -1007,6 +1019,34 @@
           return result.ok?{ok:true,changed:true,text:readFact,matters:[reminder]}:result;
         }});
     }
+    if(granary){
+      tools.push({name:'inspectDayGranary',description:'只调阅真人已颁的一项义仓暂缓原旨，不调估工或钱粮。',
+        parameters:shape({matter:str}), handler(a,step){
+          current(ctx);
+          if(a.matter!==building||phase.granaryReceipt)return invalid('无可调阅的义仓缓办原件。');
+          scope.readRound=step.round;
+          return {ok:true,text:'原旨：'+granary.region+'义仓暂缓兴工。本日窗只记缓办。',matters:[building]};
+        }});
+      tools.push({name:'deferDayGranary',effect:'runtime-write',description:'另轮仅在原营造簿记这项真人原旨缓办，不准行、不拨款。',
+        parameters:shape({matter:str}),async handler(a,step){
+          current(ctx);
+          if(a.matter!==building||phase.granaryReceipt||!Number.isSafeInteger(scope.readRound)||scope.readRound>=step.round)
+            return invalid('须先另轮调阅同号原案；不能补第二条回执。');
+          const out=TM.BuildingOrders.deferOriginalGranary(ctx,granary,step.receiptId);
+          if(!out?.ok)return invalid('原义仓现案未能依原旨记缓办。');
+          phase.granaryReceipt=step.receiptId;scope.buildingFact=out.text;
+          const rule=originalAuditRules.granary,reply=await send(originalAuditPacket(rule,{receipt:phase.granaryReceipt,
+            claim:out.text,ledger:{field:'义仓原案状态',before:'未提案执行',after:'按真人原旨缓办',charged:false}}),
+            {id:rule[0],maxTokens:160,temperature:0,signal:ref.signal},'audit');
+          if(!acceptedReceiptCheck(reply,phase.granaryReceipt)){
+            scope.auditFailed=true;
+            return invalid('独立核对未认可原缓办回执，不封存。');
+          }
+          const result=docket.close(building,{account:out.text});
+          scope.audited=result.ok===true;
+          return result.ok?{ok:true,changed:true,text:out.text,matters:[building]}:result;
+        }});
+    }
     let wireError;
     const beforeWire=()=>{try{
       current(ctx);assertNoDrafts(ref.g);
@@ -1033,20 +1073,22 @@
       system:project?'你只核已经走过的日窗及唯一已确认的公开'+lane.title+'。此案先 '+lane.inspect+'，另轮 '+lane.advance+
         '，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。五面和'+lane.title+
         '核完后，务必另用 recordDayCloseout 在收工件引用独立核准的'+lane.title+'回执号。不可新增其他政务、完工、拨款。':
-        review?'只核已走日窗和唯一到期的公开原提醒。先 inspectDayReview，另轮 acknowledgeDayReview。独立核对通过才签收；绝不判案。五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
+        review?'只核已走日窗和唯一到期的公开原提醒。先 inspectDayReview，另轮 acknowledgeDayReview。独立核对通过才签收；绝不判案。五面用 closeMatter 和固定核阅语「'+covered+'」。':
+        granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
-        (remembered||recalled?'\n'+(remembered||recalled)+'\n':'')+(project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':'只核这五个面：')+'\n'+docket.render()});
+        (remembered||recalled?'\n'+(remembered||recalled)+'\n':'')+(project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
     beforeWire();
-    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+(project?2:review?1:0)||project&&(!scope.audited||!scope.closeout)||review&&(!scope.audited||!phase.reviewStamp))
+    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+(project?2:review||granary?1:0)||project&&(!scope.audited||!scope.closeout)||
+       review&&(!scope.audited||!phase.reviewStamp)||granary&&(!scope.audited||!phase.granaryReceipt))
       throw message('REFEREE_INCOMPLETE','日窗必核事项或原据记要未齐，不能封存。');
     const checked=faces.map(face=>faceReceipts.get(face.id));
     if(checked.some(r=>!r)||new Set(checked).size!==faces.length)
       throw message('REFEREE_MEMO_INVALID','五面核阅没有完整且唯一的本窗回执，日窗未封存。');
     const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:review?[{id:phase.reviewStamp.receipt,text:readFact}]:
-      ruling?[{id:ruling.receipt,text:ruling.text}]:[];
+      granary?[{id:phase.granaryReceipt,text:scope.buildingFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:[];
     const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
     if(!parseOrder(orderCandidate(order),visible))
@@ -1076,6 +1118,7 @@
       ref.g._refereeMonthSchoolCarry=scope.schoolCarry;
     }
     const source=project?{kind:lane.kind,...scope.closeout}:review?{kind:'review',matter:reminder,receipt:phase.reviewStamp.receipt}:
+      granary?{kind:'granary-deferred',matter:building,receipt:phase.granaryReceipt}:
       ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
       rollover?{kind:'school-carry',matter:'p/'+ref.turn+'/closeout/day-school-carry',receipt:scope.schoolCarry.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
@@ -1402,6 +1445,9 @@
       if(ref.configured.dayReview&&(!day.audited||
          !TM.Timeline.configuredDayReviewRetained(ref.g,ref.configured.dayReview,ref.configured.clockPhase.reviewStamp,canonical)))
         throw message('REFEREE_SOURCE_CHANGED','待签收的到期原提醒或告状已变，未提交。');
+      if(ref.configured.granary&&(!day.audited||
+         !TM.BuildingOrders.granaryDeferralRetained(ref.g,ref.configured.granary,ref.configured.clockPhase.granaryReceipt,canonical)))
+        throw message('REFEREE_SOURCE_CHANGED','原营造缓办回执或其原旨已变，未提交。');
       if(ref.configured.dayProject){
         const {projectProof:p,seal}=ref.configured.clockPhase;
         const rows=canonical&&Array.isArray(canonical.activeProjects)?canonical.activeProjects.filter(x=>x?.id===p?.id):[];

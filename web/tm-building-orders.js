@@ -97,12 +97,135 @@
     if (!quiet) announce(game, order, receipt);
     return { ok: status === 'applied' || status === 'rejected' || status === 'deferred', changed: status === 'applied', receipt: receipt, reason: receipt.reason };
   }
+  // The narrow native player lane accepts only a single civilian granary,
+  // with an explicit fixed directive from the original sovereign paper.
+  // It cannot approve, fund, start or redesign this or another project.
+  function identifiedGranary(game,edict) {
+    var ids=edict?.buildingOrderRefs, order=ids?.length===1&&ordersById(game,ids[0]), scope=identity(game);
+    if(!order||!Array.isArray(ids)||!scope.campaign||!scope.timeline||order.campaign!==scope.campaign||
+       order.createdTurn!==edict.turn||order.req?.name!=='义仓'||order.req.category!=='economic'||
+       typeof order.regionName!=='string'||!order.regionName||order.regionName.length>30||
+       /[<>〔〕\u0000-\u001f]/u.test(order.regionName)||edict.source!=='polish'||edict.status!=='promulgated'||
+       !Array.isArray(edict._chainEffects)||edict._chainEffects.length||
+       ![order.content,'【经济】'+order.content].includes(edict.text)||edict.buildingBindingText!==edict.text||
+       order.content!=='〔营造案 '+order.id+'〕\n'+order.regionName+'义仓。\n本案暂缓兴工。')return null;
+    return order;
+  }
+  function granaryJurisdiction(game,order,place,faction){
+    var R=TM.Referee,live=root.GM,pathVisible=true;
+    var path=R?.ProjectProgress?.pathProof?.(game,place,faction,place.name,
+      function(parent){if(!R.PublicHistory.sourceIsUnrestricted(parent,{censusPlace:true}))pathVisible=false;});
+    var livePlace=game===live?place:resolve(live,root.P,order.region);
+    var owned=R?.Writes?.placeOwnership?.(livePlace,faction);
+    if(!path||pathVisible===false||!owned)return null;
+    var mapId=place.mapRegionId||place.mapAccounting?.logicalRegionId;
+    if(!mapId)return [path,null];
+    var cells=Array.isArray(game.mapData?.regions)?game.mapData.regions.filter(t=>t?.id===mapId):[];
+    if(cells.length!==1||!R.PublicHistory.sourceIsUnrestricted(cells[0],{censusPlace:true}))return null;
+    var tile=cells[0];
+    return [path,[mapId,place.mapAccounting,game.mapData.sourceBudgetModel,
+      ...['adminBinding','accountingLeafIds','owner','currentOwner','controller','factionId','ownerFactionId',
+        'controllerFactionId','sovereignFactionId','occupiedBy','ownerKey','currentOwnerKey','controllerKey','stableFactionId',
+        'stableOwnerKey','factionName','ownerName','initialOwner','initialOwnerKey'].map(k=>tile[k])]];
+  }
+  function granaryDeferralOrigin(game,edict) {
+    var R=TM.Referee,seat=R?.Pending?.playerSeat?.(game),o=identifiedGranary(game,edict);
+    var place=o&&resolve(game,root.P,o.region);
+    var publicSource=R?.PublicHistory?.sourceIsUnrestricted;
+    if(!o||o.status!=='draft'||o.receipt!==null||o.issue!=null||!seat?.ruler||seat.f.id!==o.region?.faction||
+       o.originTimeline!==game._timelineId||edict.turn!==game.turn||
+       !place||place.id!==o.region.id||place.factionId!==seat.f.id||place.name!==o.regionName||
+       !publicSource?.(place,{censusPlace:true})||!publicSource(edict)||!publicSource(o)||!publicSource(o.req))return null;
+    var jurisdiction=granaryJurisdiction(game,o,place,seat.f);
+    return jurisdiction?{schema:1,campaign:game._campaignId,timeline:game._timelineId,actor:seat.a.id,faction:seat.f.id,
+      turn:game.turn,edict:edict.id,order:o.id,region:place.id,jurisdiction:JSON.stringify(jurisdiction)}:null;
+  }
+  // Identity recognition is also used by the old collector to avoid
+  // resubmitting this exact paper. It grants no right to view its contents.
+  function retiredOriginalPaper(game,edict) {
+    var mark=edict?._nativeGranaryDeferralOrigin,o=mark&&ordersById(game,mark.order),done=o?._nativeGranaryDeferred;
+    return !!(mark?.schema===1&&done?.schema===1&&mark.edict===edict.id&&done.edict===edict.id&&
+      mark.order===o.id&&done.order===o.id&&mark.campaign===game._campaignId&&done.campaign===mark.campaign&&
+      mark.timeline===done.timeline&&mark.actor===done.actor&&mark.faction===done.faction&&mark.turn===done.turn&&
+      done.region===mark.region&&done.receipt?.requestId===o.id&&done.receipt.status==='deferred'&&done.receipt.committed===false);
+  }
+  function filterRetiredGranaryDraft(game,text) {
+    if(typeof text!=='string'||!text)return text;
+    for(var e of Array.isArray(game.edicts)?game.edicts:[]){
+      if(!retiredOriginalPaper(game,e))continue;
+      var o=ordersById(game,e._nativeGranaryDeferralOrigin.order);
+      if(!text.includes('〔营造案 '+o.id+'〕'))continue;
+      if(text===o.content||text===e.text)return '';
+      throw new Error('原义仓缓办已经封存，请从这份新草稿删去旧案号，或另颁明确原令。');
+    }
+    return text;
+  }
+  function granaryDeferralBasis(game,id,done=false) {
+    var live=root.GM,R=TM.Referee,seat=R?.Pending?.playerSeat?.(live),scope=identity(game);
+    var papers=Array.isArray(game.edicts)?game.edicts.filter(x=>x?.id===id):[],edict=papers[0];
+    var o=papers.length===1&&identifiedGranary(game,edict),origin=edict?._nativeGranaryDeferralOrigin;
+    if(!seat?.ruler||!o||origin?.schema!==1||R.Writes?.localLedgerOwner?.()?.id!==seat.f.id||
+       origin.edict!==id||origin.order!==o.id||origin.campaign!==scope.campaign||origin.actor!==seat.a.id||
+       origin.actor!==game.playerCharacterId||origin.faction!==seat.f.id||o.region.faction!==seat.f.id||
+       origin.turn!==game.turn||origin.turn!==edict.turn||
+       !(scope.timeline===origin.timeline||game._parentTimelineId===origin.timeline&&game._forkTurn===origin.turn))return null;
+    var place=resolve(game,root.P,o.region),ink=Array.isArray(game.qijuHistory)?game.qijuHistory.filter(x=>x?._edictRef===id):[];
+    var source=R.PublicHistory.sourceIsUnrestricted;
+    if(!place||place.id!==origin.region||place.id!==o.region.id||place.factionId!==seat.f.id||place.name!==o.regionName||
+       ink.length!==1||ink[0].category!=='诏令'||ink[0].time!==edict.time||ink[0].turn!==edict.turn||
+       ink[0].content!=='【诏书·颁行天下·第'+edict.polishVersion+'次润色·'+edict.styleLabel+'】\n'+edict.text||
+       !source(edict)||!source(origin)||!source(o)||!source(o.req)||!source(ink[0])||!source(place,{censusPlace:true})||
+       (place.buildings!=null&&(!Array.isArray(place.buildings)||place.buildings.some(b=>b?._buildingOrderId===o.id||b?.name===o.req.name))))return null;
+    if(done?!retiredOriginalPaper(game,edict)||o.status!=='deferred'||JSON.stringify(o.receipt)!==JSON.stringify(o._nativeGranaryDeferred.receipt):
+       o.status!=='draft'||o.receipt!==null||o.issue!=null||o._nativeGranaryDeferred)return null;
+    var jurisdiction=granaryJurisdiction(game,o,place,seat.f);
+    if(!jurisdiction||origin.jurisdiction!==JSON.stringify(jurisdiction))return null;
+    var {status,receipt,issue,_nativeGranaryDeferred,...original}=o;
+    return {o,edict,origin,proof:JSON.stringify([edict,ink[0],original,place.id,place.factionId,place.name,place.buildings||[]])};
+  }
+  function granaryDeferralOffer(game) {
+    var exact=(Array.isArray(game.edicts)?game.edicts:[]).filter(e=>e?.turn===game.turn&&e.status==='promulgated'&&!retiredOriginalPaper(game,e));
+    var x=exact.length===1&&granaryDeferralBasis(game,exact[0].id);
+    return x?Object.freeze({edict:x.edict.id,order:x.o.id,proof:x.proof,region:x.o.regionName}):null;
+  }
+  function deferOriginalGranary(ctx,offer,receipt) {
+    var ref=TM.Referee?.Turn?.current?.(ctx),G=ref?.g,P=ref?.p;
+    if(!ref?.configured?.clockWindow||ref.configured.granary!==offer||!/^r[1-9]\d{0,9}$/.test(receipt))return null;
+    var guards=TM.AIChange?.WriteGuards;
+    var applied=guards?.runAtomicMutation?.(function(){
+      var x=granaryDeferralBasis(G,offer.edict),scope=identity(G);
+      if(!x||x.o.id!==offer.order||x.proof!==offer.proof)return {ok:false};
+      var batch={id:id(),campaign:scope.campaign,timeline:scope.timeline,turn:G.turn,loadGen:root._tmLoadGen||0,ids:[x.o.id],_quiet:true};
+      Object.defineProperties(batch,{gm:{value:G},project:{value:P}});
+      function unchanged(){return JSON.stringify([G.guoku,G.neitang,G.activeProjects,G.adminHierarchy,G._publicTreasuryTransfers]);}
+      var before=unchanged();
+      x.o.issue={batchId:batch.id,campaign:batch.campaign,timeline:batch.timeline,turn:batch.turn};
+      x.o.status='submitted';
+      var result=execute(G,P,batch,{requestId:x.o.id,decision:'defer',reason:'依本位原旨，本案暂缓兴工。'});
+      if(!result?.ok||result.changed||result.receipt?.status!=='deferred'||result.receipt.committed!==false||unchanged()!==before)
+        return {ok:false};
+      x.o._nativeGranaryDeferred={...x.origin,schema:1,number:receipt,receipt:copy(result.receipt)};
+      return granaryDeferralRetained(G,offer,receipt)?{ok:true,text:'「'+offer.region+'义仓」据原旨记缓办，未开工、未拨款。'}:{ok:false};
+    });
+    return applied?.ok?applied:null;
+  }
+  function granaryDeferralRetained(game,offer,receipt,saved) {
+    function same(world){
+      var x=granaryDeferralBasis(world,offer.edict,true);
+      return !!x&&x.o.id===offer.order&&x.proof===offer.proof&&x.o._nativeGranaryDeferred.number===receipt;
+    }
+    return game===root.GM&&same(game)&&(saved===undefined||same(saved));
+  }
+
   function collect(game, project, edicts) {
     var text = ['political','military','diplomatic','economic','other'].map(function(k) { return edicts[k] || ''; }).join('\n\n');
     var parsed = draftRefs(game, text), refs = parsed.refs;
     if (parsed.errors.length) throw new Error(parsed.errors.join('；'));
+    refs=refs.filter(function(key){return !(game.edicts||[]).some(function(e){
+      return e?._nativeGranaryDeferralOrigin?.order===key&&retiredOriginalPaper(game,e);
+    });});
     (game.edicts || []).forEach(function(e) {
-      if (!e || e.status !== 'promulgated' || e.turn !== game.turn || !String(edicts.decree || '').includes(e.text)) return;
+      if (!e || retiredOriginalPaper(game,e) || e.status !== 'promulgated' || e.turn !== game.turn || !String(edicts.decree || '').includes(e.text)) return;
       // ★ 2026-09-18·双补丁叠加（修玩家「已颁行诏书的营造绑定已变化」死档）
       //
       // 补丁 1·refs 为空直接跳过（另一 AI 贡献·最小防线保留方案）
@@ -326,6 +449,8 @@
   }
   TM.BuildingOrders = { propose: propose, draftRefs: draftRefs, capturePolish: capturePolish, polishedRefs: polishedRefs,
     collect: collect, current: current, prompt: prompt, matching: matching, execute: execute, missing: missing,
-    protectOutput: protectOutput, ownedPayment: ownedPayment, apply: apply, manages: manages, resolve: resolve, list: book, pending: pending, finish: finish, begin: begin, verifyReceipts: verifyReceipts };
+    protectOutput: protectOutput, ownedPayment: ownedPayment, apply: apply, manages: manages,
+    granaryDeferralOrigin:granaryDeferralOrigin,granaryDeferralOffer:granaryDeferralOffer,retiredOriginalPaper:retiredOriginalPaper,
+    deferOriginalGranary:deferOriginalGranary,granaryDeferralRetained:granaryDeferralRetained,filterRetiredGranaryDraft:filterRetiredGranaryDraft, resolve: resolve, list: book, pending: pending, finish: finish, begin: begin, verifyReceipts: verifyReceipts };
   if (typeof module !== 'undefined' && module.exports) module.exports = TM.BuildingOrders;
 })(typeof window !== 'undefined' ? window : globalThis);

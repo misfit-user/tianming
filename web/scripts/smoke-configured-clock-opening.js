@@ -918,6 +918,47 @@ function seedSchools(c,g,project,publicName,privateName,mode){
  assert.equal(eligible.length,['school-private','school-caravan-private','school-unsupported'].includes(mode)?0:
    ['school-two','school-caravan-mixed'].includes(mode)?2:1,JSON.stringify([g.adminHierarchy,g.activeProjects]));
 }
+async function publishGranaryDefer(c,mode){
+ const g=c.GM,B=c.TM.BuildingOrders;
+ g.adminHierarchy={fa:{id:'fa-province',name:'甲方行省',factionId:'fa',divisions:[
+   {id:'granary-pref',name:'甲州',factionId:'fa',buildings:[]}
+ ]}};
+ const tail=mode==='granary-no-directive'?'本案待其核议。':'本案暂缓兴工。';
+ const proposal=B.propose(g,c.P,'甲州',{name:'义仓',category:'economic',description:'备荒存粮'},null,'甲州义仓。\n'+tail);
+ assert(proposal.ok,proposal.reason);
+ const saved=c.document.getElementById.bind(c.document),form={value:proposal.content},fields=new Map();
+ let authored=proposal.content;
+ if(mode==='granary-polished'){
+   const panel=h('div');
+   Object.defineProperty(panel,'innerHTML',{set(html){
+     const body=html.match(/<textarea id="edict-polished-text"[^>]*>([\s\S]*?)<\/textarea>/);
+     form.value=body?.[1]||'';
+   }});
+   fields.set('edict-polished',panel);
+   for(const k of ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub','edict-polish-style'])
+     fields.set(k,{value:'',dataset:{},style:{}});
+   c.escHtml=String;
+ }
+ c.document.getElementById=k=>k==='edict-polished-text'?form:fields.get(k)||saved(k);
+ c._edictEl=k=>c.document.getElementById(k);
+ const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,polish,setDraft,clearDraft,inject};})()',c);
+ if(mode==='granary-polished'){
+   E.setDraft({economic:proposal.content});
+   authored=(await E.polish()).text;
+   assert.equal(authored,'【经济】'+proposal.content);
+ }
+ E.applyPolished(authored,'replace');
+ E.clearDraft();
+ if(mode==='granary-polished')E.inject(); // Player cleared the completed editor, not the filed paper.
+ const e=g.edicts.at(-1),ink=g.qijuHistory.find(x=>x._edictRef===e?.id);
+ assert.equal(e.status,'promulgated');assert.equal(e.text,authored);
+ assert.equal(e.buildingBindingText,e.text);assert.deepEqual(Array.from(e.buildingOrderRefs),[proposal.id]);
+ assert(ink.content.endsWith('\n'+e.text));form.value='';
+ if(mode==='granary-private')ink._confidential=true;
+ if(mode==='granary-binding-changed')e.buildingBindingText='已经换掉的旧稿';
+ if(mode==='granary-other-region')g.adminHierarchy.fa.divisions[0].ownerFactionId='fb';
+ return {number:proposal.id,edict:e.id,E,form};
+}
 async function nativeArrivalBatch(c,n,offset){
  const g=c.GM,T=c.TM.Timeline,K=c.TM.Clock;
  const now=c.TM.SimTime.now(g);
@@ -998,6 +1039,7 @@ async function run(mode){
  assert(c.TM.Referee.Pending.playerSeat(g));
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
+ const granary=mode.startsWith('granary-')?await publishGranaryDefer(c,mode):null;
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
@@ -1018,7 +1060,7 @@ async function run(mode){
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
    const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
-     field==='到期原提醒签收'?'referee-clock-review-audit':'referee-chronicle';
+     field==='到期原提醒签收'?'referee-clock-review-audit':field==='义仓原案状态'?'referee-clock-granary-audit':'referee-chronicle';
    const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
@@ -1046,6 +1088,83 @@ async function run(mode){
    if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,mode);
  }
  let page=open();
+ if(granary){
+   const offer=desk.select(page,label),paper=text(page.opts.content);
+   const invalid=['granary-no-directive','granary-private','granary-binding-changed','granary-other-region'].includes(mode);
+   if(invalid){
+     assert(!offer);assert.equal(wires,0);assert.deepEqual(await read(),before);
+     return console.log('PASS ordinary granary without intact public original directive is not offered',mode);
+   }
+   assert(offer,paper);assert.match(paper,/义仓.*只记缓办/);
+   const matter='p/1/construction/day-defer',acts=[
+     ['inspectDayGranary',{matter}],['deferDayGranary',{matter}],
+     ...Array.from({length:5},(_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let serial=0,receipt,raw=0;
+   const payments=()=>JSON.stringify([c.GM.guoku,c.GM.neitang,c.GM.activeProjects,
+     c.GM.adminHierarchy.fa.divisions[0].buildings,c.GM._publicTreasuryTransfers]);
+   const initialAccounts=payments(),beforePapers=await read(),held=()=>c.GM._buildingOrders.find(x=>x.id===granary.number);
+   const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-clock-granary-audit'){
+       const data=JSON.parse(packet.messages[0].text);
+       receipt=data.receipt;assert.match(receipt,/^r[1-9]\d*$/);
+       assert.match(data.claim,/义仓.*缓办/);
+       assert.equal(held().status,'deferred','the genuine original writer is staged during the independent audit');
+       return verdict(JSON.stringify({accept:mode!=='granary-denied',receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       const {rows}=JSON.parse(packet.messages[0].text);
+       assert.equal(rows.length,1);assert.equal(rows[0].id,receipt);assert.match(rows[0].fact,/义仓.*缓办/);
+       return verdict(JSON.stringify({style:'annal',order:[receipt]}));
+     }
+     raw++;assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayGranary','deferDayGranary']);
+     const next=acts.shift();
+     if(!next)return verdict('只核已知原案。');
+     return {...verdict(''),assistant:{role:'assistant',text:'',toolCalls:[{id:'granary-'+(++serial),name:next[0],input:next[1]}]}};
+   };
+   if(mode==='granary-canonical'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       args[0][0].gameState.GM._buildingOrders.find(o=>o.id===granary.number).receipt.status='applied';
+       return save.apply(this,args);
+     };
+   }
+   await desk.click(page,label);
+   const stored=await read();
+   assert.equal(payments(),initialAccounts);
+   assert.equal(unexpected,0);assert(raw>0);
+   if(!['granary-positive','granary-polished','granary-reissue'].includes(mode)){
+     assert.equal(held().status,'draft');assert.equal(held().receipt,null);
+     assert.deepEqual(stored.slice(0,2),beforePapers.slice(0,2));assert.equal(c.GM.clock.inferenceSeq,0);
+     return console.log('PASS denied or unretained original granary deferral did not change either save',mode);
+   }
+   assert.deepEqual(stored[0].gameState,stored[1].gameState);assert.deepEqual(clocks(stored[0]),[1,1,1,1]);
+   assert.equal(held().status,'deferred');assert.equal(held().receipt.committed,false);
+   assert(await c.SaveManager.loadFromSlot(0));assert.equal(held().status,'deferred');
+   // Old repeat must not resurrect an already reconciled decree or naked reference.
+   const currentEdict=c.GM.edicts.find(e=>e.id===granary.edict);
+   const duplicate=c.TM.BuildingOrders.collect(c.GM,c.P,{economic:currentEdict.text,decree:currentEdict.text});
+   assert.deepEqual(Array.from(duplicate.ids),[]);assert.equal(held().status,'deferred');
+   assert.equal(c.TM.BuildingOrders.filterRetiredGranaryDraft(c.GM,currentEdict.text),'');
+   assert.throws(()=>c.TM.BuildingOrders.filterRetiredGranaryDraft(c.GM,currentEdict.text+'\n新事务'),/旧案号/);
+   if(mode==='granary-reissue'){
+     const beforeReissue=payments();
+     granary.form.value=currentEdict.text;
+     granary.E.applyPolished(currentEdict.text,'replace');
+     const reissued=c.GM.edicts.at(-1);
+     assert.notEqual(reissued.id,currentEdict.id);assert.equal(reissued.status,'promulgated');
+     const next=c.TM.BuildingOrders.collect(c.GM,c.P,{decree:reissued.text});
+     assert.deepEqual(Array.from(next.ids),[granary.number]);
+     assert.equal(held().status,'submitted','the later explicitly issued original can enter the ordinary collector');
+     assert(payments()===beforeReissue,'a new issuance does not itself change any accounting');
+     return console.log('PASS real new promulgation can resubmit the old granary; the old original and naked marker cannot');
+   }
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   page=open();assert(desk.select(page,label));assert.doesNotMatch(text(page.opts.content),/只记缓办/);
+   judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
+   assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);assert.equal(held().status,'deferred');
+   return console.log('PASS original granary explicit deferral reaches native paired saves/reopen and neither builds nor repeats');
+ }
  if(reviewRead){
    const content=text(page.opts.content),state=await read(),next=desk.select(page,label);
    if(['review-read-private','review-read-wrong-side','review-read-ambiguous','review-read-other-work','review-read-other-pending'].includes(mode)){

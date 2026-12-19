@@ -402,6 +402,8 @@ function _endTurn_collectInput(ctx) {
     if (TM.ImperialOrders) TM.ImperialOrders.tick(GM);
     return {edicts:{},xinglu:'',memRes:[],oldVars:previous,edictActions:null,tyrantActivities:[]};
   }
+  if(window.TM?.BuildingOrders?.filterRetiredGranaryDraft)
+    Object.keys(edicts).forEach(k=>{edicts[k]=TM.BuildingOrders.filterRetiredGranaryDraft(GM,edicts[k]);});
   // 记录玩家决策
   if (edicts.political) recordPlayerDecision('edict', '政令:' + edicts.political.substring(0, 80));
   if (edicts.military) recordPlayerDecision('edict', '军令:' + edicts.military.substring(0, 80));
@@ -409,7 +411,7 @@ function _endTurn_collectInput(ctx) {
   if (edicts.economic) recordPlayerDecision('edict', '经济:' + edicts.economic.substring(0, 80));
   // 1.1: 诏令执行追踪——记录本回合所有诏令·同 content 未完成诏令去重
   if (!GM._edictTracker) GM._edictTracker = [];
-  var _thisTurnPromulgated = (GM.edicts||[]).filter(function(e){ return e && typeof e === 'object' && e.turn === GM.turn && e.status === 'promulgated'; });
+  var _thisTurnPromulgated = (GM.edicts||[]).filter(function(e){ return e && typeof e === 'object' && e.turn === GM.turn && e.status === 'promulgated' && !window.TM?.BuildingOrders?.retiredOriginalPaper?.(GM,e); });
   var _edictCats = [{key:'political',label:'政令'},{key:'military',label:'军令'},{key:'diplomatic',label:'外交'},{key:'economic',label:'经济'},{key:'other',label:'其他'}];
   _edictCats.forEach(function(cat) {
     if (!edicts[cat.key]) return;

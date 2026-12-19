@@ -4201,8 +4201,8 @@
     },
     {
       "path": "tm-building-orders.js",
-      "sha256": "f15004827b1f23f4641d0e7e01b32a36e7bf81343886f9c423b86125e737b6d7",
-      "size": 24832
+      "sha256": "a2d897672df7cc7b2935f34547aafe953972c3d5fdf907d9b22052325c55ae61",
+      "size": 34443
     },
     {
       "path": "tm-building-works.js",
@@ -4726,8 +4726,8 @@
     },
     {
       "path": "tm-endturn-prep.js",
-      "sha256": "ceb18149906469a1e6c0218f1a41b6d583e57f8e31ec8906c51f64c63a8830b0",
-      "size": 44574
+      "sha256": "f69432a1c4951e8c6c9b6756db0039001ea9ab63eec1569074d76dc15dc1db70",
+      "size": 44801
     },
     {
       "path": "tm-endturn-progress.js",
@@ -5101,8 +5101,8 @@
     },
     {
       "path": "tm-hongyan-edict-ui.js",
-      "sha256": "dfb52f23c5da82db41a482faffcde0aab3d15edc7717bd1399e4bd01f6a5caa5",
-      "size": 29967
+      "sha256": "f28741c60a2d92b08a2fbd890befe42ec713cbac4fd58c71bbe9a9d52d0b3986",
+      "size": 30279
     },
     {
       "path": "tm-hongyan-office.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "a8933cfc021a4e35168a6b64859b80cc374086447460fb8ff9b870352e93a060",
-      "size": 100069
+      "sha256": "4cc995a66c54583435704bd909cf1cbbe2eb8101216fe6f2b24e130a17c9945a",
+      "size": 104294
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "a583af7b44ebde7e0a1a8c8842bd4438ce057048350de9e23d118eaa97c0c457",
+      "sha256": "92138d057ceb9556934e1d47f250415470f6b3c45356fae491fc5b9b87e99942",
       "size": 180108
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "c2d9f18374b870a769840917054f6e25cf3203ab8935731d2d6358db34ea9204",
-      "size": 45095
+      "sha256": "e01fbbc45e2e952f0d66225a7ac4be739713c7ad078ff076301c8f96d283df56",
+      "size": 45125
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-configured.js",
-      "sha256": "5f145a8b61b9354728b87a353af00a8449ab0b13356817f5b0f8b41eb6415b41",
-      "size": 8101
+      "sha256": "e0d0a0fd2d8f92d469ff51645dddfff12cd555eeb1ff60dd38a6629d0b8939d3",
+      "size": 8338
     },
     {
       "path": "ui/screens/referee-rehearsal.js",

@@ -510,6 +510,9 @@ async function checkDocketScreen(){
  Object.assign(ctx,{h,replaceChildren(n,...v){n.children=[];n.append(...v);},num:n=>n,grade:n=>n,
    faceDot:()=>h('face'),zhou:()=>h('portrait'),yapai:()=>h('button'),loadFonts:async()=>{},homography:()=>'',
    addEventListener(){},setTimeout(fn){timers.push(fn);}});
+ const selectSource=fs.readFileSync(path.join(ROOT,'ui/adapter/select.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+ const liveSelect=vm.runInContext('(()=>{'+selectSource+'\nreturn {docket,referCandidates,memorialSender};})()',ctx,{filename:'actual-memorial-select'});
+ ctx.select.memorialSender=liveSelect.memorialSender;
  const src=fs.readFileSync(path.join(ROOT,'ui/screens/docket.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
  const create=vm.runInContext('(()=>{'+src+'\nreturn createDocket;})()',ctx,{filename:'actual-docket-screen'});
  let selected=0,disposition=0,picker;
@@ -662,6 +665,34 @@ async function checkDocketScreen(){
  const valid=refer().props.onclick();sendChoice();await settle(valid);
  assert(disposition===1&&ctx.GM.memorials[0].status==='referred'&&
    ctx.GM.memorials[0]._referredTo==='承办官'&&!D.draft(draft.id),'a current real referral still uses the original ruling path once');
+ await settle(screen.close());
+ // The real select layer supplies the standard 有司 display for an
+ // unsigned ordinary original. It may still be referred to a real incumbent.
+ vm.runInContext(fs.readFileSync(path.join(ROOT,'tm-office-holder-state.js'),'utf8'),ctx,{filename:'original-office-holder-state'});
+ const anonymous={id:'anonymous-current',title:'无署名原折',content:'请照原牒办理。',status:'pending',turn:ctx.GM.turn};
+ ctx.GM.memorials=[anonymous];
+ ctx.GM.officeTree=[{id:'fixture-dept',name:'承办司',positions:[{id:'fixture-office',name:'承办官',
+   actualHolders:[{characterId:other.id,name:other.name}]}]}];
+ game.select=liveSelect;
+ const list=liveSelect.docket(), authorized=liveSelect.referCandidates(anonymous.id);
+ assert(list.length===1&&list[0].from==='有司'&&authorized.length===1&&authorized[0].name===other.name,
+   'the actual ordinary selection names 有司 and offers the verified incumbent');
+ await settle(screen.open(anonymous.id));
+ box.value='照此批转，不可抹掉批语。';box.props.oninput();
+ const oldAnonymous=refer().props.onclick();
+ const prior=JSON.stringify(anonymous);app.setViewAs(other.id);app.setViewAs(null);
+ sendChoice();await settle(oldAnonymous);
+ assert(disposition===1&&JSON.stringify(anonymous)===prior&&D.draft(anonymous.id)==='照此批转，不可抹掉批语。',
+   'anonymous referral still rejects a stale viewpoint without consuming the draft');
+ const changedSender=refer().props.onclick();anonymous.from='有司';
+ sendChoice();await settle(changedSender);
+ assert(disposition===1&&anonymous.status==='pending'&&D.draft(anonymous.id)==='照此批转，不可抹掉批语。',
+   'an in-place source change cannot reuse the old choice even if it has the same display alias');
+ delete anonymous.from;
+ const anonymousChoice=refer().props.onclick();sendChoice();await settle(anonymousChoice);
+ assert(disposition===2&&anonymous.status==='referred'&&anonymous._referredTo===other.name&&
+   anonymous.reply==='照此批转，不可抹掉批语。'&&!Object.hasOwn(anonymous,'from')&&!D.draft(anonymous.id),
+   'unchanged 有司 display does not veto an unsigned source or manufacture a signature');
  await settle(screen.close());
  ctx.P=profileBefore;
 }

@@ -363,6 +363,7 @@ export function gauges() {
 
 // 待批和留中可以跨回合，但未到的折子不该提前进入折目。
 const pendingMemorial = (m, turn) => (m.status === 'pending' || m.status === 'pending_review') && (m.turn == null || m.turn <= turn);
+export const memorialSender = (m) => m?.from || '有司';
 export function memorials() {
   const g = G();
   const turn = num(g.turn, 1);
@@ -398,7 +399,7 @@ export function docket() {
     const ch = system ? null : charById(g, m.from);
     const type = memType(m.type);
     return {
-      id: m.id, from: m.from || '有司', system,
+      id: m.id, from: memorialSender(m), system,
       fromTitle: ch ? ch.officialTitle || ch.title || '' : '', portrait: (ch && ch.portrait) || '',
       location: (ch && ch.location) || '', party: (ch && ch.party) || '', loyalty: ch && typeof ch.loyalty === 'number' ? ch.loyalty : null,
       title: m.title || m.subjectLine || '', body: String(m.content || m.body || ''),

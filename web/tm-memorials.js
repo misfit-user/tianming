@@ -1290,12 +1290,14 @@ function _memorialSendReply(m, actionLabel) {
 }
 
 function _memNativeVerdictDue(m,turn){
-  return !!m && !(m.turn != null && m.turn > turn) &&
+  // Old saves could omit the applied marker. The original prep treats
+  // unmarked and explicitly unapplied rulings alike.
+  return !!m && !m._commitApplied && !(m.turn != null && m.turn > turn) &&
     ['approved','rejected','annotated','referred','court_debate'].includes(m.status);
 }
 function _memNativeVerdictPending(g,turn){
   return g===GM && Array.isArray(g.memorials) &&
-    g.memorials.some(m=>m?._commitApplied===false && _memNativeVerdictDue(m,turn));
+    g.memorials.some(m=>_memNativeVerdictDue(m,turn) && !_memIsIllegalPresenterName(m.from));
 }
 /** 暂存奏疏决定（允许反复修改，末回合提交才落实 NPC 记忆/回传） */
 function _stageMemorialDecision(m, action, reply, extra) {

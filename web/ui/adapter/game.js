@@ -560,7 +560,7 @@ const act = {
     const row=original(), edition=()=>[row?.title,row?.subjectLine,row?.content,row?.body,row?.from,row?.to,row?.status,row?.reply];
     const version=edition();
     const visible=!!row&&(!shown||(shown.body===String(row.content||row.body||'')&&
-      shown.title===(row.title||row.subjectLine||'')&&shown.from===(row.from||'')&&shown.status===(row.status||'pending')));
+      shown.title===(row.title||row.subjectLine||'')&&shown.from===select.memorialSender(row)&&shown.status===(row.status||'pending')));
     return ()=>visible&&w.GM===g&&g.turn===turn&&g.playerCharacterId===actor&&
       (w._tmLoadGen||0)===gen&&configuredViewEpoch===epoch&&!perspective().previewing&&
       original()===row&&edition().every((value,i)=>value===version[i])&&referee?.supplementEpoch?.(g)===supplement&&!referee?.configuredLocalSupplements?.(g);

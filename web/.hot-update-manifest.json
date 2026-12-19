@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "f46ace19d0cf296c1692b49e59db14f21cc2ec7c4b52fda2afbfc222ccd8ba76",
-      "size": 104472
+      "sha256": "6d34ca98d4ee535b6caae3e4e0ca30fd6774c7522ded0626d7a9ea6971932351",
+      "size": 104628
     },
     {
       "path": "tm-memory-adapter.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "9c23a3bb6af79bddd449c06a072d89a6854d47d36b5ad366b867572423ddeffd",
+      "sha256": "1c21ee7d49a4e35af9137544a5bfef95a68fdf50b5f4bd46e3e34cb49c213648",
       "size": 180104
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "f5dded613e2917ba5ae5a575aaf79750b54e560fa32041508895aee3dcad385c",
-      "size": 44161
+      "sha256": "72bf769f6be97b2634d98e48fd4ad719564c8b275c6f20718153656fbf1d3ada",
+      "size": 44173
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -6776,8 +6776,8 @@
     },
     {
       "path": "ui/adapter/select.js",
-      "sha256": "a0ab267ce3fd9b5c6c573359910348215eba4541e6cdd8217cb961dfcd4e5b11",
-      "size": 64231
+      "sha256": "185eac53110c3b4f7f2fedfba52760089ba4390df44a6e00bb10eb5e99c58039",
+      "size": 64288
     },
     {
       "path": "ui/adapter/social.js",

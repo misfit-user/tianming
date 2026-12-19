@@ -45,6 +45,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       ready?h('p','本机主模型：'+offer.primaryOrigin):null,
       ready&&offer.dayCarryOnly?h('p','跨月只核读上期同一公开原项目的短记要，不续办项目。'):null,
       ready&&offer.dayProject?h('p','本日窗还会调阅公开'+projectTitle+'「'+offer.dayProject.name+'」原进度，将这项公开数额交模型核对，并尝试续办一次；另行核账。不完工、不拨款。'+(projectTitle==='商队'?'不派发商队、不转运物资。':'')):null,
+      ready&&offer.dayLandRelief?h('p',offer.dayLandRelief.region+'田赋：只核已颁原旨，从第 '+offer.dayLandRelief.day+' 日全免，第 '+offer.dayLandRelief.end+' 日恢复，不动其他税或银粮。'):null,
       ready&&offer.dayGranary?h('p',offer.dayGranary.region+'原义仓只记缓办：据真人已颁原旨独立核对，不准开工、不拨款。'):null,
       ready&&offer.dayReview?h('p','本日窗还会调阅「'+offer.dayReview.title+'」的公开告状和到期提醒：原定第 '+offer.dayReview.day+' 日，实到第 '+offer.dayReview.resolvedDay+' 日。只核阅签收，不判案或发送案底。'):null,
       ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,
@@ -81,7 +82,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       const providerNote=stage&&help?'在'+stage+'阶段收到 HTTP '+provider.status+'，已停止请求。'+help:'';
       const feedback=result?.archiveUnavailable?'未能核准原保存槽，试办没有开始。请重新展卷；不会另走普通推演。':
         result?.archiveAdvanced?'另一窗口已推进存档或改了恢复点。试办未提交，已还原原回合，请从案卷重新展卷。':{
-        committed:offer.dayProject?'已核账并封存本日窗。原'+projectTitle+'已续办一小步，日期与月账不变。':offer.dayReview?'已另行核对并签收这一条到期原提醒；原案仍待处置。':offer.dayGranary?'已封存原义仓的缓办回执，未开工、未拨款。':offer.daySpan?'已封存本日窗的核阅进度。没有新增回合史记，也没有重复月结。':'裁判已封存这回。可查本回合史记。',
+        committed:offer.dayProject?'已核账并封存本日窗。原'+projectTitle+'已续办一小步，日期与月账不变。':offer.dayReview?'已另行核对并签收这一条到期原提醒；原案仍待处置。':offer.dayGranary?'已封存原义仓的缓办回执，未开工、未拨款。':offer.dayLandRelief?'已封存原田赋蠲免的税册回执，未拨款。':offer.daySpan?'已封存本日窗的核阅进度。没有新增回合史记，也没有重复月结。':'裁判已封存这回。可查本回合史记。',
         'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',
         unconfirmed:'尚不能确认写盘结果。请核对原存档，不要重办同一回合。',
         superseded:'另一处已提交更新进度，请核对原存档。',

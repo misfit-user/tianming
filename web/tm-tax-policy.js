@@ -399,6 +399,121 @@ function describe(g,query){
  return list.slice(-12).map(p=>'['+p.id+'] '+p.text+'；'+(active(g,p)?'现行有效':'已到期或未生效')+'；生效日'+p.startDay+(p.endDay==null?'，长期有效':'，截至第'+p.endDay+'日')+'；范围：'+p.regionNames.slice(0,8).join('、')).join('\n');
 }
 function staticFactor(g,n,ctx){return effectiveTax(g,n,{id:'__static_all_tax',name:'合并税收',rate:1},ctx).rate;}
+// Native-day scoped registration of an already promulgated, exact short original.
+function originalLandRelief(g,e){
+ var R=TM.Referee,live=root.GM,seat=R?.Pending?.playerSeat?.(live),source=R?.PublicHistory?.sourceIsUnrestricted;
+ var found=typeof e?.text==='string'&&e.text.match(/^(?:【经济】)?([\u3400-\u9fff]{2,24})免田赋一个月。$/u);
+ if(!found||!seat?.ruler||R.Writes?.localLedgerOwner?.()?.id!==seat.f.id||g.playerCharacterId!==seat.a.id||
+    e.source!=='polish'||e.status!=='promulgated'||e.turn!==g.turn||!e.id||!g._campaignId||!g._timelineId||
+    !Array.isArray(e._chainEffects)||e._chainEffects.length||!Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length||
+    !source?.(e)||TM.NativeFiscal?.enabled(g))return null;
+ var branches=catalog(g),leaves=branches.filter(x=>x.name===found[1]||x.id===found[1]);
+ var target=leaves.length===1&&leaves[0],d=target?.node,opts={censusPlace:true};
+ if(!target?.allowed||!target.leaf||!d?.id||d.id!==target.id||d.name!==found[1]||d.factionId!==seat.f.id||
+    !source(d,opts))return null;
+ var factions=player(g);if(factions.id!==seat.f.id)return null;
+ var authority=R.ProjectProgress?.pathProof?.(g,d,seat.f,d.name);
+ var liveD=g===live?d:R.Writes?.placeLookup?.()?.(d.id);
+ var liveProof=R.Writes?.placeOwnership?.(liveD,seat.f);
+ if(!authority||!liveProof)return null;
+ // No shared leaf aliases or permissive tax-right override, even if the
+ // ordinary all-region tax catalogue would select such a tile.
+ if(branches.some(x=>x!==target&&x.keys.some(k=>target.keys.includes(k))))return null;
+ var tiles=arr((g.mapData||g.map)?.regions).filter(r=>target.keys.includes(r?.id));
+ if(tiles.some(t=>!source(t,opts)||!R.Writes?.mapAuthority?.(t,g.mapData||g.map,seat.f)||t.taxAuthorityFactionId!=null&&
+    t.taxAuthorityFactionId!==seat.f.id&&t.taxAuthorityFactionId!==seat.f.name))return null;
+ var taxes=root.FiscalEngine?.taxPolicyCatalog?.(g),land=arr(taxes).filter(t=>kind(t)==='land'),tax=land[0];
+ if(land.length!==1||!tax?.id||tax.name!=='田赋'||!Number.isFinite(tax.rate)||tax.rate<=0||
+    taxes.filter(x=>x?.id===tax.id).length!==1||!source(tax))return null;
+ var stamp={schema:1,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,side:seat.f.id,turn:g.turn,
+   day:g===live?now(g):g._tmTime?.currentDay,edict:e.id,region:d.id,tax:tax.id,
+   scope:JSON.stringify([authority,target.keys,tiles.map(t=>[t.id,t.taxAuthorityFactionId,t.adminBinding,t.accountingLeafIds,
+     t.owner,t.currentOwner,t.controller,t.factionId,t.ownerFactionId,t.controllerFactionId,t.sovereignFactionId,
+     t.occupiedBy,t.ownerKey,t.currentOwnerKey,t.controllerKey,t.stableFactionId,t.stableOwnerKey,t.factionName,t.ownerName,
+     t.initialOwner,t.initialOwnerKey]),tax])};
+ if(!Number.isSafeInteger(stamp.day)||stamp.day<1)return null;
+ return {stamp,d,target,tax,text:found[1]+'免田赋一个月。'};
+}
+function landReliefOrigin(g,e){
+ if(g!==root.GM||g.clock?.enabled!==true)return null;
+ return originalLandRelief(g,e)?.stamp||null;
+}
+function retiredOriginalPaper(g,e){
+ var origin=e?._nativeLandReliefOrigin;
+ if(origin?.schema!==1||origin.edict!==e.id||origin.turn!==e.turn||origin.campaign!==g._campaignId||
+    listEdict(g,e.id).length!==1||!/^(?:【经济】)?[\u3400-\u9fff]{2,24}免田赋一个月。$/u.test(e.text||''))return false;
+ var rows=policies(g).filter(q=>q?.sourceId==='edict:'+e.id),p=rows[0],seal=p?._nativeLandRelief;
+ return rows.length===1&&seal?.schema===1&&/^r[1-9]\d{0,9}$/.test(seal.receipt)&&
+   JSON.stringify(seal.origin)===JSON.stringify(origin)&&p.id===seal.policy&&
+   p.issuedTurn===origin.turn&&p.startDay===origin.day&&p.endDay===origin.day+30&&p.factionId===origin.side&&
+   p.status==='active'&&p.evidenceType==='tax_policy_registered'&&p.taxKind==='land'&&p.operation==='scale'&&p.value===0&&
+   p.text===e.text.replace(/^【经济】/,'')&&p.taxIds?.length===1&&p.taxIds[0]===origin.tax&&
+   p.regionKeys?.includes(origin.region);
+}
+function listEdict(g,id){return arr(g.edicts).filter(row=>row?.id===id);}
+function landReliefBasis(g,id,done=false){
+ var list=listEdict(g,id),e=list[0],lane=list.length===1&&originalLandRelief(g,e);
+ var o=e?._nativeLandReliefOrigin,R=TM.Referee,ink=arr(g.qijuHistory).filter(x=>x?._edictRef===id);
+ if(!lane||o?.schema!==1||!R.PublicHistory.sourceIsUnrestricted(o)||ink.length!==1||
+    !R.PublicHistory.sourceIsUnrestricted(ink[0])||ink[0].category!=='诏令'||ink[0].time!==e.time||ink[0].turn!==e.turn||
+    ink[0].content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+    !(g._timelineId===o.timeline||g._parentTimelineId===o.timeline&&g._forkTurn===o.turn))return null;
+ if(JSON.stringify({...lane.stamp,timeline:o.timeline})!==JSON.stringify(o))return null;
+ var other=policies(g),existing=other.filter(q=>q?.sourceId==='edict:'+id);
+ if(done?!retiredOriginalPaper(g,e):existing.length)return null;
+ // Classic registers can stack rules. Neither give a second exemption nor
+ // claim full zero when another earlier rule or restore shares this period.
+ if(other.some(q=>q!==existing[0]&&q&&q.status!=='revoked'&&(q.factionId===o.side||q.factionName===player(g).name)&&
+       (!Array.isArray(q.taxIds)||!Array.isArray(q.regionKeys)||matches(q,lane.tax)&&
+        q.regionKeys.some(k=>lane.target.keys.includes(k))&&q.startDay<o.day+30&&(q.endDay==null||q.endDay>o.day))))return null;
+ return {...lane,e,o,receipt:existing[0],proof:JSON.stringify([e,ink[0],lane.stamp.scope])};
+}
+function landReliefOffer(g){
+ var pending=arr(g.edicts).filter(e=>e?.turn===g.turn&&e.status==='promulgated'&&!retiredOriginalPaper(g,e)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,e));
+ var b=pending.length===1&&landReliefBasis(g,pending[0].id);
+ if(!b)return null;
+ var args={regionId:b.d.id,taxId:b.tax.id},plan=parse(g,b.text,args).plans;
+ var q=plan?.length===1&&plan[0];
+ return q&&q.taxKind==='land'&&q.operation==='scale'&&q.value===0&&q.startDay===b.o.day&&q.endDay===b.o.day+30&&
+   q.regionNames.length===1&&q.regionNames[0]===b.d.name&&JSON.stringify(q.regionKeys)===JSON.stringify(b.target.keys)?
+   Object.freeze({edict:b.e.id,proof:b.proof,plan:JSON.stringify(q),region:b.d.name,day:b.o.day,end:q.endDay,
+     regionId:b.d.id,tax:b.tax.id}):null;
+}
+function landReliefRetained(game,offer,receipt,saved){
+ function check(g){
+   var b=landReliefBasis(g,offer.edict,true),p=b?.receipt;
+   if(b?.proof!==offer.proof||p?._nativeLandRelief?.receipt!==receipt)return false;
+   var {id,sourceId,issuedTurn,status,evidenceType,_nativeLandRelief,...plan}=p;
+   return JSON.stringify(plan)===offer.plan;
+ }
+ return game===root.GM&&check(game)&&(saved===undefined||check(saved));
+}
+function applyOriginalLandRelief(ctx,offer,receipt){
+ var ref=TM.Referee?.Turn?.current?.(ctx),g=ref?.g;
+ if(!ref?.configured?.clockWindow||ref.configured.landRelief!==offer||!/^r[1-9]\d{0,9}$/.test(receipt))return null;
+ var out=TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
+   var b=landReliefBasis(g,offer.edict),known=landReliefOffer(g);
+   if(!b||known?.proof!==offer.proof||known.plan!==offer.plan)return {ok:false};
+   var cash=()=>JSON.stringify([g.guoku,g.neitang,g._publicTreasuryTransfers,g.activeProjects]);
+   var before=cash(),count=policies(g).length;
+   var result=apply(g,b.text,{regionId:offer.regionId,taxId:offer.tax},{sourceId:'edict:'+offer.edict});
+   var p=result?.policies?.[0];
+   if(!result?.applied||result.duplicate||result.policies.length!==1||!p||policies(g).length!==count+1||
+      cash()!==before)return {ok:false};
+   p._nativeLandRelief={schema:1,receipt,origin:b.o,policy:p.id};
+   return landReliefRetained(g,offer,receipt)?
+     {ok:true,text:offer.region+'田赋按原旨全免：第 '+offer.day+' 日起，至第 '+offer.end+' 日恢复原规；未拨款。'}:{ok:false};
+ });
+ return out?.ok?out:null;
+}
+function filterRetiredDraft(g,value){
+ if(typeof value!=='string'||!value)return value;
+ var v=value.trim().replace(/^【经济】/,'');
+ var matches=arr(g.edicts).filter(e=>e?.turn===g.turn&&e.status==='promulgated'&&
+   typeof e.text==='string'&&e.text.trim().replace(/^【经济】/,'')===v);
+ return matches.length&&matches.every(e=>retiredOriginalPaper(g,e))?'':value;
+}
 TM.TaxPolicy={coversTask:coversTask,parse:parse,actionMood:actionMood,apply:apply,effectiveTax:effectiveTax,receipts:receipts,describe:describe,
+ landReliefOrigin,landReliefOffer,landReliefRetained,applyOriginalLandRelief,retiredOriginalPaper,filterRetiredDraft,
  active:active,now:now,turnDays:turnDays,number:number,player:player,catalog:catalog,staticFactor:staticFactor};
 })(typeof window!=='undefined'?window:globalThis);

@@ -461,6 +461,12 @@ function _applyPolishedEdict(mode) {
       if(originBuild)rec._nativeGranaryDeferralOrigin=originBuild;
     } catch (_) { /* The optional referee lane cannot prevent ordinary publication. */ }
   }
+  if(status==='promulgated'&&text.includes('免田赋一个月。')){
+    try {
+      var originTax=window.TM?.TaxPolicy?.landReliefOrigin?.(GM,rec);
+      if(originTax)rec._nativeLandReliefOrigin=originTax;
+    } catch (_) { /* Optional original proof must not affect ordinary filing. */ }
+  }
   GM.edicts.push(rec);
 
   // 诏书入起居注（"诏令"分类·即时可见）

@@ -959,6 +959,33 @@ async function publishGranaryDefer(c,mode){
  if(mode==='granary-other-region')g.adminHierarchy.fa.divisions[0].ownerFactionId='fb';
  return {number:proposal.id,edict:e.id,E,form};
 }
+async function publishLandRelief(c,mode){
+ const g=c.GM,F=c.FiscalEngine;
+ const a={id:'tax-a',name:'甲州',factionId:'fa',economyBase:{farmland:1000,commerceVolume:1000}};
+ const b={id:'tax-b',name:'乙州',factionId:'fa',economyBase:{farmland:1000,commerceVolume:1000}};
+ g.adminHierarchy={fa:{id:'tax-province',name:'甲方行省',factionId:'fa',divisions:[a,b]}};
+ const land={id:'land',name:'田赋',base:'arableLand',rate:.1,annual:false,storeAs:'money'};
+ const shop={id:'commerce',name:'商税',base:'commerceVolume',rate:.1,annual:false,storeAs:'money'};
+ g.fiscalConfig={...(g.fiscalConfig||{}),taxList:[land,shop]};
+ if(mode==='tax-ambiguous')g.fiscalConfig.taxList.push({...land,id:'grain-land',name:'粮田赋',storeAs:'grain'});
+ const saved=c.document.getElementById.bind(c.document),form={value:mode==='tax-extra'?'甲州免田赋一个月。另拨十两。':
+   mode==='tax-positive'?'【经济】甲州免田赋一个月。':'甲州免田赋一个月。'};
+ c.document.getElementById=k=>k==='edict-polished-text'?form:saved(k);
+ c._edictEl=k=>c.document.getElementById(k);
+ const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
+ E.applyPolished(form.value,'replace');E.clearDraft();form.value='';
+ const e=g.edicts.at(-1),ink=g.qijuHistory.find(x=>x._edictRef===e?.id);
+ assert.equal(e.status,'promulgated');assert(ink.content.endsWith(e.text));
+ if(mode==='tax-private')ink.accessPolicy='ruler';
+ if(mode==='tax-foreign')a.ownerFactionId='fb';
+ assert.equal(g.fiscalConfig.taxPolicies?.length||0,0,'ordinary publication does not apply the tax itself');
+ const assess=(baseline=false)=>[a,b,a].map((x,i)=>{
+   const world=baseline?{...c.GM,fiscalConfig:{...c.GM.fiscalConfig,taxPolicies:[]}}:c.GM;
+   const savedLeaf=c.GM.adminHierarchy.fa.divisions.find(d=>d.id===x.id);
+   return F.assessTax(savedLeaf,i===2?shop:land,{game:world,accountingV2:true,fiscalConfig:world.fiscalConfig,turnDays:1});
+ });
+ return {e,assess};
+}
 async function nativeArrivalBatch(c,n,offset){
  const g=c.GM,T=c.TM.Timeline,K=c.TM.Clock;
  const now=c.TM.SimTime.now(g);
@@ -1040,6 +1067,7 @@ async function run(mode){
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
  const granary=mode.startsWith('granary-')?await publishGranaryDefer(c,mode):null;
+ const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode):null;
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
@@ -1060,7 +1088,7 @@ async function run(mode){
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
    const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
-     field==='到期原提醒签收'?'referee-clock-review-audit':field==='义仓原案状态'?'referee-clock-granary-audit':'referee-chronicle';
+     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':'referee-chronicle';
    const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
@@ -1088,6 +1116,77 @@ async function run(mode){
    if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,mode);
  }
  let page=open();
+ if(tax){
+   const invalid=['tax-private','tax-foreign','tax-ambiguous','tax-extra'].includes(mode);
+   if(invalid){
+     assert(!desk.select(page,label),text(page.opts.content));assert.equal(wires,0);
+     assert.equal(g.fiscalConfig.taxPolicies?.length||0,0);
+     assert.deepEqual((await read()).slice(0,2),[null,null]);return console.log('PASS unmatched private or ambiguous original tax paper is not offered',mode);
+   }
+   assert(desk.select(page,label),text(page.opts.content));
+   const base=tax.assess();
+   assert(base.every(x=>typeof x==='number'&&x>0),JSON.stringify(tax.assess()));
+   const amounts=G=>JSON.stringify([G.guoku,G.neitang,G._publicTreasuryTransfers,G.activeProjects]);
+   const before=amounts(g),matter='p/1/fiscal/day-land-tax',fact='甲州田赋按原旨全免：第 1 日起，至第 31 日恢复原规；未拨款。';
+   const acts=[['inspectDayLandTax',{matter}],['applyDayLandTax',{matter}],...
+     c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let receipt,step=0;
+   const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-clock-tax-audit'){
+       const sent=JSON.parse(packet.messages[0].text);receipt=sent.receipt;
+       assert.equal(c.GM.fiscalConfig.taxPolicies[0].sourceId,'edict:'+tax.e.id);
+       if(mode==='tax-late-private')c.GM.qijuHistory.find(q=>q._edictRef===tax.e.id).accessPolicy='ruler';
+       assert.deepEqual(sent.ledger,{field:'原旨田赋免征',startDay:1,endDay:31,assessmentRate:'全免',charged:false});
+       return verdict(JSON.stringify({accept:mode!=='tax-denied',receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+     }
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayLandTax','applyDayLandTax']);
+     const next=acts[step++];
+     return !next?verdict(''):({...verdict(''),assistant:{role:'assistant',text:'',toolCalls:[{id:'land-tax-'+step,name:next[0],input:next[1]}]}});
+   };
+   if(mode==='tax-canonical'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=async function(...args){
+       args[0][0].gameState.GM.fiscalConfig.taxPolicies[0].endDay=32;
+       return save.apply(this,args);
+     };
+   }
+   await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   const [mirror,primary]=await read();
+   if(['tax-denied','tax-canonical','tax-late-private'].includes(mode)){
+     assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
+     assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);assert.equal(amounts(c.GM),before);
+     return console.log('PASS second check or canonical tax mismatch rolls back both save slots and policy',mode);
+   }
+   assert.equal(wires,10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
+   const G=primary.gameState.GM,[policy]=G.fiscalConfig.taxPolicies;
+   assert.equal(G.fiscalConfig.taxPolicies.length,1);assert.equal(amounts(G),before);
+   assert.deepEqual([policy.sourceId,policy.taxKind,policy.operation,policy.value,policy.startDay,policy.endDay],
+      ['edict:'+tax.e.id,'land','scale',0,1,31]);
+   assert.deepEqual(Array.from(policy.regionKeys),['tax-a']);assert.deepEqual(Array.from(policy.taxIds),['land']);
+   assert.deepEqual(tax.assess(),[0,base[1],base[2]]);
+   assert.equal(G._aiMemory.find(n=>n._refereeDayCloseout)?._refereeDayCloseout.kind,'land-tax');
+   assert(await c.SaveManager.loadFromSlot(0));
+   const reopened=tax.assess(true);assert(reopened.every(v=>v>0));assert.deepEqual(tax.assess(),[0,...reopened.slice(1)]);
+   assert(c.TM.TaxPolicy.retiredOriginalPaper(c.GM,c.GM.edicts.find(e=>e.id===tax.e.id)));
+   const old=c.GM.edicts.find(e=>e.id===tax.e.id);
+   assert.equal(c.TM.TaxPolicy.filterRetiredDraft(c.GM,old.text),'');
+   assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:old.text},c.GM.turn).length,0);
+   assert(!c.GM._edictTracker.some(t=>t.id===old.id));
+
+   assert(c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]));
+   for(let d=2;d<=31;d++){
+     assert((await K.stepDay(c.GM,{silent:true})).ok,'actual ordinary day '+d);
+     if(d===30)assert.equal(tax.assess()[0],0);
+   }
+   assert(tax.assess()[0]>0);assert(!c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]));
+   assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);
+   return console.log('PASS original land relief seals, reopens, remains narrowly effective and expires on the actual next month');
+ }
  if(granary){
    const offer=desk.select(page,label),paper=text(page.opts.content);
    const invalid=['granary-no-directive','granary-private','granary-binding-changed','granary-other-region'].includes(mode);

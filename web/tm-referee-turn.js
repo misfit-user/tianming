@@ -519,6 +519,31 @@
     try{return await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire,_refereeWireProof:proof});}
     finally{if(proof)configuredWireProofs.delete(proof);}
   }
+  function neutralRecapAnswer(reply,faceIds,account){
+    if(!reply?.ok||!reply.assistant)return reply;
+    // This route has only the fixed five read closures. Keep the model's
+    // actual choices among those tools and its stop/refusal; do not replay
+    // raw prose, reasoning or arbitrary fields that could echo the recap.
+    const toolCalls=(reply.assistant.toolCalls||[]).map((call,i)=>{
+      const a=call.input,id='toolu_tm_day_note_'+i;
+      return !call.invalid&&call.name==='closeMatter'&&faceIds.has(a?.matter)&&a.account===account&&
+        Object.keys(a).length===2?{id,name:'closeMatter',input:{matter:a.matter,account}}:
+        {id,name:'closeMatter',input:{},invalid:'bad-input'};
+    });
+    return {...reply,assistant:{role:'assistant',text:'',toolCalls,_neutralCivilPrelude:true},toolCalls,text:'',thinking:'',
+      protocolError:reply.protocolError?'首轮工具格式未能识别。':null};
+  }
+  function withoutCivilPrelude(conv,docket){
+    const i=conv.messages.findIndex(row=>row?._neutralCivilPrelude===true);
+    if(i<0)return conv;
+    // The whole first assistant/tool exchange is local. Provider-specific
+    // reasoning signatures are not needed to replay an absent call. Carry
+    // the actual fixed face states, never an untrusted summary of that turn.
+    const after=conv.messages[i+1]?.role==='tool'?i+2:i+1,remaining=docket.remaining();
+    const note={role:'user',text:'【本窗续核】'+(remaining.length?
+      '已收前次五面调用，只续核未结原项：\n'+docket.render(remaining):'五面均已核完，请据实收束。')};
+    return {...conv,messages:[...conv.messages.slice(0,i),note,...conv.messages.slice(after)]};
+  }
   function summaryFor(ref, summary) {
     // 独立史官只得见限知后的官方实账。它可以安排篇次，不能写新事实或盖过原行动回执。
     const rows = summary.visible;
@@ -1273,7 +1298,17 @@
     }catch(error){wireError=error;throw error;}};
     async function send(conv,opts,stage='judge'){
       beforeWire();
-      const reply=await configuredCall(ref,conv,opts,beforeWire);
+      let recalledCivil=false;
+      const first=neutral&&!chosen.rolled&&!chosen.verdict&&!chosen.daySong&&!ruling&&!remembered&&!recalled&&
+        stage==='judge'&&opts.id==='referee-turn'&&conv.messages.length===1&&conv.messages[0].role==='user'&&
+        R.PublicHistory.hasLegacyCivilRecall(ref.g);
+      const wireOpts=first?{...opts,_prepareConfiguredDayRecall:async()=>{
+        try{return await R.PublicHistory.prepareLegacyCivilRecall(ref.g,true);}
+        catch(_){return null;} // Missing optional history never vetoes the actual window.
+      },_configuredDayRecallSent:()=>{recalledCivil=true;}}:opts;
+      const packet=neutral&&stage==='judge'?withoutCivilPrelude(conv,docket):conv;
+      let reply=await configuredCall(ref,packet,wireOpts,beforeWire);
+      if(recalledCivil)reply=neutralRecapAnswer(reply,allowed,covered);
       beforeWire();
       const terminal=rejectedConfiguredProvider(ref,reply,stage);
       if(terminal){wireError=terminal;throw terminal;}

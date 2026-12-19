@@ -357,14 +357,14 @@
   }
   // Ordinary SC1 may receive only a fact still in force, not an archive
   // of instructions. This proof is also rebuilt from the two saved bodies.
-  function legacyCivilEntries(g,today){
+  function legacyCivilEntries(g,today,sequence){
     if(!Number.isSafeInteger(today)||today<1||g?.clock?.enabled!==true)return [];
     const items=Object.keys(dayCivilLanes).flatMap(kind=>nativeCivilItems(g,kind).filter(x=>x.record?.annal).map(x=>({kind,...x})));
     if(!items.length)return [];
     const places=global.TM.TaxPolicy?.catalog?.(g)||[], out=[];
     for(const {kind,record} of items){
       const a=record.annal,x=civilAnnalSource(g,kind,record.origin?.edict);
-      if(x?.record!==record||!validCivilAnnal(g,x,a)||today<a.day||
+      if(sequence!==undefined&&a.sequence!==sequence||x?.record!==record||!validCivilAnnal(g,x,a)||today<a.day||
          items.filter(it=>it.record.annal.sequence===a.sequence).length!==1)continue;
       // Only wire present, exact closeout proof; archive UI may retain old
       // proven entries after the short in-game memory ages out.
@@ -400,16 +400,17 @@
   function hasLegacyCivilRecall(g){
     return Object.keys(dayCivilLanes).some(kind=>nativeCivilItems(g,kind).some(x=>x.record?.annal));
   }
-  function legacyCivilArchiveProof(g,today){
-    return JSON.stringify(legacyCivilEntries(g,today).map(x=>x.proof));
+  function legacyCivilArchiveProof(g,today,sequence){
+    return JSON.stringify(legacyCivilEntries(g,today,sequence).map(x=>x.proof));
   }
-  async function prepareLegacyCivilRecall(g){
+  async function prepareLegacyCivilRecall(g,previousOnly=false){
     const TM=global.TM,p=global.P,gen=global._tmLoadGen,db=global.TM_SaveDB;
     if(g!==global.GM||!g?.running||!g.clock?.enabled||g._loadHydrationPending||global._tmActiveLoadTransaction||
        TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
        TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||typeof db?.verifyConfiguredLegacyCivilArchive!=='function')return null;
     const today=g._tmTime?.currentDay,turn=g.turn,day=g.clock.lastInferenceDay,sequence=g.clock.inferenceSeq,month=g.clock.monthlySeq;
-    const parent=global.SaveManager?.configuredPhysicalParent?.(g),view=legacyCivilEntries(g,today);
+    const prior=previousOnly?sequence:undefined;
+    const parent=global.SaveManager?.configuredPhysicalParent?.(g),view=legacyCivilEntries(g,today,prior);
     if(!parent?.token||!view.length||!Number.isSafeInteger(day)||day>=today||!Number.isSafeInteger(sequence)||sequence<1)return null;
     const proofs=JSON.stringify(view.map(x=>x.proof)),actor=g.playerCharacterId,campaign=g._campaignId;
     const current=()=>global.GM===g&&global.P===p&&global._tmLoadGen===gen&&global.TM_SaveDB===db&&
@@ -417,12 +418,13 @@
       global.__newui?.game?.perspective?.()?.previewing===false&&
       !TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()&&g.playerCharacterId===actor&&g._campaignId===campaign&&
       g.turn===turn&&g._tmTime?.currentDay===today&&g.clock?.lastInferenceDay===day&&
-      g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month&&legacyCivilArchiveProof(g,today)===proofs;
+      g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month&&legacyCivilArchiveProof(g,today,prior)===proofs;
     if(!current())return null;
     const ok=await db.verifyConfiguredLegacyCivilArchive(parent.token,{sid:g.sid,campaignId:campaign,
-      timeline:parent.timeline,turn,actor,today,day,sequence,month,proofs},current);
+      timeline:parent.timeline,turn,actor,today,day,sequence,month,proofs,recallSequence:prior},current);
     if(!ok||!current())return null;
-    return ()=>current()?'【原档已核民生·只读】'+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
+    const header=previousOnly?'【前窗已核民生·仅作前情】':'【原档已核民生·只读】';
+    return ()=>current()?header+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
   }
   function stripNativeCivilAnnalProofs(g){
     const book=g?.fiscalConfig,taxes=book?.taxPolicies,markets=g?._nativeMarketReceipts;

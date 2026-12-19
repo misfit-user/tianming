@@ -1073,6 +1073,56 @@ async function publishSpringMarket(c,mode){
  const measure=(baseline=false)=>leaves().map(d=>calc(baseline?{...d,statusEffects:d.statusEffects.filter(x=>x.id!=='native-market:'+e.id)}:d));
  return {e,ink,leaves,measure,E,form};
 }
+async function configuredCivilRecall(c,mode,source,{read,desk,open,label,setJudge,setWireObserver}){
+ const g=c.GM,db=c.TM_SaveDB,K=c.TM.Clock,market=mode.startsWith('market-'),test=mode.split('-configured-')[1];
+ const hide=()=>g.qijuHistory.find(q=>q._edictRef===source.e.id).accessPolicy='ruler';
+ const last=test==='expired'?4:2;
+ for(let d=2;d<=last;d++)assert((await K.stepDay(g,{silent:true,hasKey:false})).ok);
+ if(test==='private')hide();
+ const held=JSON.stringify(market?g._nativeMarketReceipts:g.fiscalConfig.taxPolicies),marker='前窗已核民生·仅作前情';
+ const fact=market?'登记三日春市，岁入乘数加一成':'登记田赋全免，原定第 31 日恢复原规';
+ const neutral=configuredDayJudge(c,1,last,'',1);
+ const sent=[];let queries=0,started,allow;
+ const waiting=new Promise(r=>{started=r;}),resume=new Promise(r=>{allow=r;});
+ const verify=db.verifyConfiguredLegacyCivilArchive;
+ db.verifyConfiguredLegacyCivilArchive=async function(...args){
+   const ok=await verify.apply(this,args);queries++;
+   if(test==='wait'&&queries===1){started();await resume;}
+   return ok;
+ };
+ const retry=test==='retry';
+ setWireObserver((b,wire)=>{
+   const tool=b.tools?.length,first=!b.messages.some(m=>m.role==='assistant'||m.role==='tool'||m.content?.includes('【本窗续核】'));
+   const included=wire.includes(marker),seen=wire.includes(fact);
+   if(tool&&first)sent.push(included&&seen);
+   else assert(!included&&!seen,'neither replays nor the separate historian receive the prior fact');
+   if(retry&&tool&&first&&sent.length===1){hide();return new Response('fixed temporary fault',{status:503});}
+ });
+ setJudge((packet,opts)=>{
+   const r=neutral(packet,opts);
+   // Harmless display phrasing from the first reply must not form a
+   // lasting copy of an optional ancestor, or carry across later calls.
+   if(packet.messages[0].text.includes(marker))r.text=marker+' '+fact;
+   return r;
+ });
+ const page=open();assert(desk.select(page,label),text(page.opts.content));
+ const running=desk.click(page,label);
+ if(test==='wait'){
+   await Promise.race([waiting,running.then(()=>assert.fail('no real original archive observation before send'))]);
+   assert.equal(sent.length,0);hide();allow();
+ }
+ await running;
+ assert.deepEqual(sent,retry?[true,false]:[test==='active']);
+ const [mirror,primary]=await read();
+ assert.deepEqual(mirror.gameState,primary.gameState);
+ assert.deepEqual([g.turn,g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,last,2]);
+ assert.equal(JSON.stringify(market?g._nativeMarketReceipts:g.fiscalConfig.taxPolicies),held);
+ const note=primary.gameState.GM._aiMemory.find(n=>n._refereeDayCloseout?.sequence===2);
+ assert.equal(note._refereeDayCloseout.kind,'facets');assert(!JSON.stringify(note).includes(fact));
+ assert(await c.SaveManager.loadFromSlot(0));
+ assert.equal(c.GM.clock.lastInferenceDay,last);
+ return console.log('PASS optional preceding civil fact at actual configured day wire; no second effect, story or raw replay',mode);
+}
 async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOutward}){
  const g=c.GM,market=mode.startsWith('market-'),rest=mode.split('-legacy-')[1];
  const hide=()=>g.qijuHistory.find(q=>q._edictRef===source.e.id).accessPolicy='ruler';
@@ -1579,7 +1629,7 @@ async function run(mode){
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
  await until(()=>!/正在核对新局原档架/.test(c.TM.Referee.Turn.configuredRequest(()=>true).reason??''),'opening shelf read did not settle');
- let judge,closeoutCalls=0,closeoutPrompts=0;
+ let judge,observeCivilWire,closeoutCalls=0,closeoutPrompts=0;
  c.fetch=async (url,req)=>{
    const asset=offlineAsset(url,req);if(asset)return asset;
    if(String(url)!=='https://offline.invalid/v1/chat/completions'||req?.redirect!=='error'){
@@ -1587,6 +1637,7 @@ async function run(mode){
    }
    wires++;
    const b=JSON.parse(req.body),wire=JSON.stringify(b);
+   const override=observeCivilWire?.(b,wire);if(override)return override;
    assert(!wire.includes(privateName), 'a private original never leaves the game');
    if(reviewGate)assert(!wire.includes(review.id)&&!wire.includes(review.notice.text)&&!wire.includes('待决弹章复核排期'));
    if(reviewRead)assert(!wire.includes(review.original.evidence)&&!wire.includes(review.id)&&!wire.includes('player-day-case-review:'));
@@ -4523,6 +4574,10 @@ async function run(mode){
    if(mode==='market-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'spring-market',r.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
+   if(mode.startsWith('market-recall-configured-')){
+     await configuredCivilRecall(c,mode,market,{read,desk,open,label,setJudge:f=>judge=f,setWireObserver:f=>observeCivilWire=f});
+     assert.equal(unexpected,0);return;
+   }
    if(mode.startsWith('market-recall-legacy-')){
      await ordinaryCivilRecall(c,mode,market,{read,disk,offlineAsset,checkOutward:()=>unexpected++});assert.equal(unexpected,0);return;
    }
@@ -4627,6 +4682,10 @@ async function run(mode){
    if(mode==='tax-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'land-tax',policy._nativeLandRelief.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
+   if(mode.startsWith('tax-recall-configured-')){
+     await configuredCivilRecall(c,mode,tax,{read,desk,open,label,setJudge:f=>judge=f,setWireObserver:f=>observeCivilWire=f});
+     assert.equal(unexpected,0);return;
+   }
    if(mode.startsWith('tax-recall-legacy-')){
      await ordinaryCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++});assert.equal(unexpected,0);return;
    }

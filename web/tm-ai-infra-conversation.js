@@ -516,6 +516,30 @@
     });
   }
 
+  // Never insert the optional native-day summary into the loop transcript.
+  // Only project it into the first user message of the actual provider body,
+  // after queueing/retries and the original storage/visibility check.
+  async function prepareConfiguredDayRecall(wire,body,scoped){
+    var read=await scoped._prepareConfiguredDayRecall();
+    if(typeof read!=='function')return null;
+    return function(){
+      var line=read();
+      if(!line)return null;
+      var copyBody=copy(body),rows=wire==='gemini'?copyBody.contents:copyBody.messages;
+      var first=rows?.find(m=>m.role==='user');
+      if(!first)return null;
+      if(wire==='openai'&&typeof first.content==='string')first.content+='\n'+line;
+      else{
+        var part=wire==='gemini'?first.parts?.[0]:first.content?.[0];
+        if(typeof part?.text!=='string')return null;
+        part.text+='\n'+line;
+      }
+      var output=JSON.stringify(copyBody);
+      scoped._configuredDayRecallSent();
+      return output;
+    };
+  }
+
   async function attempts(target, body, scoped, maxRetries) {
     var retried = 0, repaired = {};
     var fetchImpl = typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch;
@@ -538,7 +562,11 @@
         var init = { method:'POST', headers:target.headers, body:JSON.stringify(body), signal:ctrl.signal,
           timeoutMs:firstWait, waitForCompleteResponse:true, totalResponseTimeoutMs:_aiTotalResponseTimeout(scoped) };
         if (beforeWire) init._beforeWire=beforeWire;
-        if (scoped._refereeWireProof) init._refereeWireProof=scoped._refereeWireProof;
+        if (scoped._refereeWireProof) {
+          init._refereeWireProof=scoped._refereeWireProof;
+          if(typeof scoped._prepareConfiguredDayRecall==='function')
+            init._prepareSc1RecallWire=function(){return prepareConfiguredDayRecall(target.wire,body,scoped);};
+        }
         var resp = await Promise.race([fetchImpl(target.url, init), deadline]);
         wait.headers(resp.ok, resp.status);
         if (resp.ok) {

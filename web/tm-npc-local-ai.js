@@ -241,26 +241,29 @@
     if (!memberReadable) return false;
     return !!(TM.OfficeHolderState && TM.OfficeHolderState.activeAssignments && TM.OfficeHolderState.activeAssignments(root.GM, ch, { organizationId: org }).length);
   }
-  function dutyMatter(task, ch) {
+  var paidOfficeReading=Symbol();
+  function dutyMatter(task, ch, readingPayment) {
+    readingPayment=readingPayment===paidOfficeReading;
     var basis = task && (task.basis || task.requestBasis) || {}, ref = dutyRef(basis.matterRef || task && task.matterRef), hit = dutyRecord(ref, root.GM);
     if (!ref) return { ok: false, reason: 'duty_matter_reference_required' };
     if (!hit) return { ok: false, reason: 'duty_matter_not_found', matterRef: ref };
     var row = hit.row, version = finite(row.version || row.revision) ? Number(row.version || row.revision) : 1;
     if (ref.version != null && version !== ref.version) return { ok: false, reason: 'duty_matter_version_mismatch', matterRef: ref, actualVersion: version };
     if (!dutyVisible(ch, hit, task)) return { ok: false, reason: 'duty_matter_not_known', matterRef: ref };
-    if (/^(closed|cancelled|rejected|superseded)$/.test(key(row.status))) return { ok: false, reason: 'duty_matter_not_open', matterRef: ref };
+    if (!readingPayment && /^(closed|cancelled|rejected|superseded)$/.test(key(row.status))) return { ok: false, reason: 'duty_matter_not_open', matterRef: ref };
     var subjectId = key(basis.subjectId || task && task.subjectId), rowSubject = key(row.subjectId || row.objectId || row.beneficiaryId);
     if (subjectId && rowSubject && subjectId !== rowSubject) return { ok: false, reason: 'duty_matter_subject_mismatch', matterRef: ref };
     var policy = row.transferPolicy || row.publicTransfer || {};
     var pendingTransfer = row.requestedTransfer || row.transferRequest || null;
-    if (row.allowPublicTransfer !== true && policy.allowMoney !== true && policy.allowPublicTransfer !== true && !pendingTransfer) return { ok: false, reason: 'duty_purpose_not_authorized', matterRef: ref };
+    if (!readingPayment && row.allowPublicTransfer !== true && policy.allowMoney !== true && policy.allowPublicTransfer !== true && !pendingTransfer) return { ok: false, reason: 'duty_purpose_not_authorized', matterRef: ref };
     return { ok: true, ref: ref, record: row, version: version, policy: policy, pendingTransfer: pendingTransfer, pendingPolicy: !!(pendingTransfer && policy.allowMoney !== true && policy.allowPublicTransfer !== true && row.allowPublicTransfer !== true), subjectId: subjectId || rowSubject };
   }
-  function dutyEvidence(task, ch, options) {
+  function dutyEvidence(task, ch, options, readingPayment) {
     options = options || {};
-    var matter = dutyMatter(task, ch);
+    var matter = dutyMatter(task, ch, readingPayment);
+    readingPayment=readingPayment===paidOfficeReading;
     if (!matter.ok) return matter;
-    if (matter.pendingPolicy && options.allowPendingPolicy !== true) return { ok: false, reason: 'duty_purpose_not_authorized', matter: matter };
+    if (!readingPayment && matter.pendingPolicy && options.allowPendingPolicy !== true) return { ok: false, reason: 'duty_purpose_not_authorized', matter: matter };
     var refs = dutyRefs(task, matter.record), basis = task && (task.basis || task.requestBasis) || {};
     if (!refs.length) return { ok: false, reason: 'duty_material_reference_required', matter: matter };
     var checked = [], missing = [], hidden = [], unverified = [], unrelated = [];
@@ -296,6 +299,7 @@
     if (unrelated.length) return { ok: false, reason: 'duty_material_not_related', matter: matter, unrelated: unrelated };
     if (unverified.length) return { ok: false, reason: 'duty_material_unverified', matter: matter, unverified: unverified };
     if (matter.record.sourceRefsState === 'submitted' && options.allowPendingPolicy !== true) return { ok: false, reason: 'duty_material_not_verified', matter: matter, checked: checked };
+    if (readingPayment) return { ok: true };
     var amounts = task && task.amounts || {}, resources = Object.keys(amounts).filter(function (k) { return Number(amounts[k]) > 0; });
     if (resources.some(function (k) { return k !== 'money'; })) return { ok: false, reason: 'unsupported_duty_resource', matter: matter, checked: checked };
     var requested = Number(amounts.money || 0), rawMax = Object.prototype.hasOwnProperty.call(matter.policy, 'maxMoney') ? matter.policy.maxMoney :
@@ -797,6 +801,16 @@
     return !!pair&&JSON.stringify(pair)===JSON.stringify(accepted.pair)&&officeDispatchPublicSource(source?.row)&&
       !!refs?.length&&refs.every(r=>officeDispatchPublicSource(dutyRecord(r,g)?.row));
   }
+  function mayFileOriginalOfficePayment(g,actor,task) {
+    // A discharged quota, current balance or successor cashier cannot change
+    // two recorded legs of past payment. The source and attachments must
+    // still be the same verified documents and genuinely public.
+    if(g!==root.GM||!actor||!task)return false;
+    var ref=dutyRef(task.basis?.matterRef),source=ref&&dutyRecord(ref,g);
+    var refs=source&&dutyRefs(task,source);
+    return !!(officeDispatchPublicSource(source?.row)&&refs?.length&&
+      refs.every(r=>officeDispatchPublicSource(dutyRecord(r,g)?.row))&&dutyEvidence(task,actor,{},paidOfficeReading).ok);
+  }
   function liveOfficeDispatch() {
     var g=root.GM,R=TM.Referee;
     if(!g||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||root._tmActiveLoadTransaction||
@@ -1075,7 +1089,7 @@
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation,offerOfficeDispatch:offerOfficeDispatch,
-    confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,takeOriginalOfficeIntake:takeOriginalOfficeIntake,mayReturnOriginalOfficeAcceptance:mayReturnOriginalOfficeAcceptance,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,takeOriginalOfficeIntake:takeOriginalOfficeIntake,mayReturnOriginalOfficeAcceptance:mayReturnOriginalOfficeAcceptance,mayFileOriginalOfficePayment:mayFileOriginalOfficePayment,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

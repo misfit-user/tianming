@@ -618,7 +618,7 @@
     });
     return byId;
   }
-  function receivedOfficePayment(p, actor, g, accrual, indexed, original, history, requiredDelivery) {
+  function receivedOfficePayment(p, actor, g, accrual, indexed, original, history, requiredDelivery, queued) {
     var messages = officeReceiptIndex(p.messages);
     var steps = officeReceiptIndex(p.steps);
     function onlyRef(k, refs) {
@@ -631,10 +631,12 @@
       var op = onlyRef('public_transfer',step.operationRefs), delivery = onlyRef('npc_message',step.operationRefs);
       if (!op || !delivery || op.id !== step.id+':perform' || requiredDelivery && delivery.id !== requiredDelivery) return false;
       var message = messages.get(delivery.id), sign = onlyRef('public_transfer',message?.data?.operationRefs);
-      if (!message || message.kind !== 'delivery' || message.status !== 'delivered' || message.sourceId !== p.id ||
+      var atBoundary = queued===message && message?.status==='in_transit' && message.deliveryTurn===g.turn &&
+        message.sentTurn===g.turn-1 && !Object.hasOwn(message,'deliveredTurn') && !Object.hasOwn(message,'deliveredDay');
+      if (!message || message.kind !== 'delivery' || message.sourceId !== p.id ||
+          !(queued ? atBoundary : message.status==='delivered' && officeDeliveryWasDue(message) && message.deliveredTurn<=g.turn) ||
           !officeRecipientAt(history,message.fromId,step.turn) || requiredDelivery && message.fromId!==p.targetId ||
           message.toId !== actor.id || message.sentTurn !== step.turn ||
-          !officeDeliveryWasDue(message) || message.deliveredTurn > g.turn ||
           !sign || sign.id !== op.id) return false;
 
       var key = JSON.stringify([step.id,'perform']);
@@ -1391,6 +1393,51 @@
     }
     return rows;
   }
+  function originalOfficePaymentWitness(g,p,sender,m,st,bank,queued) {
+    var first=originalOfficeRequestWitness(g,p,sender,st,false),reply=p.messages?.[1],sig=TM.PoliticalActions?.signature;
+    if(!first||!sig||!reply||first.m!==p.messages[0]||m!==p.messages[2]||!requiresNativeOfficePayment(p,g)||
+       p.revision!==1||p.termsVersion!==1||p.cancelRequested||p.partial||p.remainingTask||
+       !Array.isArray(p.steps)||p.steps.length!==1||sig(first.signed.task)!==sig(p.task)||
+       first.signed.intent!==p.intent||officeNativeArrivalDay(g,first.m)==null||officeNativeArrivalDay(g,reply)==null||
+       reply.kind!=='response'||reply.status!=='delivered'||reply.fromId!==p.targetId||reply.toId!==p.actorId||
+       reply.sourceId!==p.id||officeReceiptIndex(p.messages).get(reply.id)!==reply||
+       m.fromId!==p.targetId||m.toId!==sender.id||m.deliveryTurn!==m.sentTurn+1)return null;
+    var accepted=officeAcceptanceWitness(g,p,first,reply,st),id='newui-office-pay:'+reply.id,step=p.steps[0];
+    var row=st.receipts[JSON.stringify([id,'perform'])],mark=row?.officePaymentOriginal,r=row?.result;
+    var pay=bank.get(mark?.payment),value=pay?.result,amount=p.task.amounts?.money;
+    if(!accepted||row?.playerOfficePayment!==1||mark?.schema!==1||r?.outcome!=='completed'||step?.id!==id||
+       mark.request!==first.m.id||mark.acceptance!==reply.id||mark.letter!==m.id||mark.payment!==id+':perform'||
+       mark.turn!==m.sentTurn||m.sentTurn<reply.deliveredTurn+accepted.workTurns||
+       !Number.isSafeInteger(mark.day)||mark.day<reply.deliveredDay||mark.day>TM.SimTime?.now?.(g)||
+       mark.amount!==amount||!Number.isSafeInteger(amount)||amount<=0||value?.paid?.money!==amount||
+       sig(mark.appointment)!==sig(accepted.appointment)||sig(mark.pair)!==sig(accepted.pair)||
+       value.debits?.[0]?.physicalKey!==mark.pair[0]||value.credits?.[0]?.physicalKey!==mark.pair[1]||
+       m.content!=='已核验公库转移：'+JSON.stringify(value.paid)||
+       !verifiedOfficeFlow(pay,value,p.task.fromAccount,p.task.toAccount,amount,amount,false)||
+       !receivedOfficePayment(p,sender,g,st.receipts,bank,first.m,[{id:p.targetId,since:first.m.deliveredTurn}],m.id,queued?m:null))
+      return null;
+    return mark;
+  }
+  function nativeOfficePaymentReturns(g,due,ids,local) {
+    if(!local.mayFileOriginalOfficePayment)return [];
+    var st=g._npcActionState,plans=_arr(g._npcPlans),counts=new Map(),bank,rows=[];
+    if(st?.version!==2)return rows;
+    plans.forEach(p=>{if(p?.id)counts.set(p.id,(counts.get(p.id)||0)+1);});
+    for(var p of plans){
+      var m=p?.messages?.[2];
+      if(p?.version!==2||counts.get(p.id)!==1||p.status!=='in_transit'||p.nextActorId!==''||p.nextTurn!==due.turn||
+         !Array.isArray(p.messages)||p.messages.length!==3||!requiresNativeOfficePayment(p,g)||m?.kind!=='delivery'||m.status!=='in_transit'||
+         m.sentTurn!==due.priorTurn||m.deliveryTurn!==due.turn||ids.get(m.id)!==1||
+         p.knowledge?.[p.targetId]?.stage!=='delivery_sent'||p.knowledge[p.targetId].lastMessageId!==m.id||
+         _arr(g.letters).some(l=>l?.id===m.id||l?.npcMessageId===m.id))continue;
+      var sender=findChar({id:p.actorId},g);
+      if(!alive(sender)||sender._missing||sender.missing||!local.mayFileOriginalOfficePayment(g,sender,p.task))continue;
+      bank=bank||officeReceiptIndex(g._publicTreasuryTransfers);
+      var proof=originalOfficePaymentWitness(g,p,sender,m,st,bank,true);
+      if(proof&&proof.day<due.day)rows.push({p,m,sender,proof});
+    }
+    return rows;
+  }
   function deliverNativeOfficeRequests(g,ticket) {
     var due=TM.Clock?.takeNativeOfficeArrival?.(g,ticket),local=TM.NPC.LocalAI;
     if(!due||g!==_gm()||!local?.mayDeliverOriginalOfficeRequest)return;
@@ -1428,6 +1475,18 @@
       q.p._nativeOfficeHumanPayment={schema:1,reply:q.m.id}; // arch-ok this native acceptance waits for a separate human payment
       if(q.sender===exactPlayer(g))currentMail=true;
     }
+    for(var q of nativeOfficePaymentReturns(g,due,ids,local)){
+      deliver(q.p,q.m,g,due.day);
+      q.m.deliveredDay=due.day; // arch-ok actual native arrival of the existing paired cash receipt
+      var letter=_oneOfficeMail(g,q.m.id);
+      if(officeNativeArrivalDay(g,q.m)!==due.day||q.p.status!=='awaiting_feedback'||q.p.nextActorId!==q.sender.id||
+         !letter||letter.toId!==q.sender.id||letter.fromId!==q.m.fromId||letter.deliveryDay!==due.day||
+         letter.npcMessageId!==q.m.id||letter.content!==q.m.content||
+         originalOfficePaymentWitness(g,q.p,q.sender,q.m,g._npcActionState,officeReceiptIndex(g._publicTreasuryTransfers))!==q.proof||
+         !local.mayFileOriginalOfficePayment(g,q.sender,q.p.task))
+        throw Error('公库原实付回执未能在实际到期日核验送达。');
+      if(q.sender===exactPlayer(g))currentMail=true;
+    }
     return currentMail;
   }
   function _oneOfficeMail(g,id) {
@@ -1445,7 +1504,8 @@
       if(TM.OfficeTenure&&TM.OfficeTenure.advancePlans)TM.OfficeTenure.advancePlans(g);
       if(options&&options.localOnly)return {ok:true};
       ensurePlans(g).filter(function(p){return p&&p.version===2&&!p.localActivity&&!/^(done|rejected|cancelled|failed)$/.test(p.status);}).forEach(function(p){
-        p.messages.filter(function(m){return m.status==='in_transit'&&m.deliveryTurn<=_turn(g);}).forEach(function(m){deliver(p,m,g);});
+        p.messages.filter(function(m){return m.status==='in_transit'&&m.deliveryTurn<=_turn(g)&&
+          !(m.kind==='delivery'&&requiresNativeOfficePayment(p,g));}).forEach(function(m){deliver(p,m,g);});
       });
       return {ok:true};
     });

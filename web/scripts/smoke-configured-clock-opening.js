@@ -162,7 +162,7 @@ async function fullNativeOfficeArrival(c,mode){
  g.documents=[{id:'native-day-source-doc',version:1,kind:'document',public:true,status:'confirmed',factStatus:'confirmed',
    organizationId:org,subjectId:'day-original-project',content:'小稿原材料，无外送'}];
  g.memorials=[{id:'native-day-public-transfer',version:1,kind:'public_work',public:true,status:'open',organizationId:org,
-   subjectId:'day-original-project',allowPublicTransfer:true,transferPolicy:{allowMoney:true,maxMoney:80,allowPartial:true},
+   subjectId:'day-original-project',allowPublicTransfer:true,transferPolicy:{allowMoney:true,maxMoney:mode.startsWith('office-pay-receipt-')?10:80,allowPartial:true},
    requestedAmount:10,purpose:'小稿原请示用途',fromAccount:'day-office-source',toAccount:'day-office-destination',
    sourceRefs:[{kind:'document',id:'native-day-source-doc',version:1}]}];
  c.__newui={game:{perspective:()=>({previewing:false})}};
@@ -318,13 +318,13 @@ async function fullNativeOfficeArrival(c,mode){
    };
  }
  await commit();await commit();
- if(mode!=='office-pay-positive'){
+ if(mode!=='office-pay-positive'&&!mode.startsWith('office-pay-receipt-')){
    assert.deepEqual(stock(),oldStock);assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
    assert.equal(current().status,'ready');assert.equal(current().steps.length,0);assert.equal(current().messages.length,2);
    return console.log('PASS no partial or unauthorized original payment remains',mode);
  }
  assert.equal(JSON.stringify(source()),beforeMatter);
- assert.deepEqual(stock(),[oldStock[0]-10,oldStock[1]+10]);
+ assert.deepEqual(Array.from(stock()),[oldStock[0]-10,oldStock[1]+10]);
  assert.equal(c.GM._publicTreasuryTransfers.length,1);assert.equal(current().steps.length,1);
  const paid=c.GM._publicTreasuryTransfers[0],receipt=current().messages[2];
  assert.deepEqual([paid.result.paid.money,receipt.kind,receipt.status,receipt.sentTurn,receipt.deliveryTurn,receipt.toId],
@@ -336,6 +336,71 @@ async function fullNativeOfficeArrival(c,mode){
  assert.equal(current().steps.length,1);assert.equal(proofOfPayment().officePaymentOriginal.letter,receipt.id);
  assert.equal(current().messages[2].status,'in_transit');assert.equal(c.GM._publicTreasuryTransfers.length,1);
  console.log('PASS actual earliest native due day, one explicit original payment and signed in-transit accounting receipt, real save/reopen');
+
+ if(!mode.startsWith('office-pay-receipt-'))return;
+ const pending=()=>current().messages[2], keepClerk=mode==='office-pay-receipt-positive',arrival=30*due;
+ if(!keepClerk)assert(c.TM.Player.possess(player.id).ok);
+ if(mode==='office-pay-receipt-unsigned')delete proofOfPayment().playerOfficePayment;
+ if(mode==='office-pay-receipt-content')pending().content='这不是原实付正文';
+ if(mode==='office-pay-receipt-private')c.GM.documents[0].accessPolicy='ruler';
+ if(mode==='office-pay-receipt-conflict')c.GM._publicTreasuryTransfers.push(structuredClone(c.GM._publicTreasuryTransfers[0]));
+ assert.equal(pending().status,'in_transit');
+ assert.equal(mail(receipt.id).length,0);
+ const failPaid=mode==='office-pay-receipt-interrupted';
+ let paidCrossing,stoppedInReceipt=false;
+ if(failPaid){
+   const remember=c.NpcMemorySystem.remember;
+   c.NpcMemorySystem.remember=function(...args){
+     if(args[5]?.sourceId===receipt.id&&pending().status==='delivered'){
+       stoppedInReceipt=true;throw Error('fixture stopped the actual receipt write');
+     }
+     return remember.apply(this,args);
+   };
+ }
+ while(T.now(c.GM)<arrival){
+   paidCrossing=await K.stepDay(c.GM,{silent:true,fromTimer:failPaid,skipMonthly:mode==='office-pay-receipt-direct'&&T.now(c.GM)===arrival-1});
+   assert(paidCrossing.ok,JSON.stringify(paidCrossing));
+   if(T.now(c.GM)<arrival){assert.equal(pending().status,'in_transit');assert.equal(mail(receipt.id).length,0);}
+ }
+ if(mode==='office-pay-receipt-direct')assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
+ if(failPaid){
+   assert(stoppedInReceipt);assert.equal(paidCrossing.monthlyRan,false);
+   assert.equal(c.GM.turn,due);assert.equal(T.now(c.GM),arrival);
+   assert.equal(current().messages[2].status,'in_transit');assert.equal(mail(receipt.id).length,0);
+   assert.deepEqual(Array.from(stock()),[oldStock[0]-10,oldStock[1]+10]);assert.equal(c.GM._publicTreasuryTransfers.length,1);
+   return console.log('PASS interrupted actual paid receipt filing rolls the monthly arrival back but retains the already signed transfer',mode);
+ }
+ assert.equal(c.GM.turn,due+1);
+ assert.equal(T.now(c.GM),arrival);
+ assert.equal(monthlyCalls,due);
+ assert.deepEqual(Array.from(stock()),[oldStock[0]-10,oldStock[1]+10]);
+ assert.equal(c.GM._publicTreasuryTransfers.length,mode==='office-pay-receipt-conflict'?2:1);
+ assert.equal(current().messages.length,3);
+ if(!keepClerk&&mode!=='office-pay-receipt-claimant'){
+   assert(ledger.advance(c.GM).ok,'ordinary bulk arrival still runs, but not for a scoped receipt');
+   assert.equal(pending().status,'in_transit');assert.equal(mail(receipt.id).length,0);
+   assert.equal(ledger.playerOfficeRequestProgress().paidReceipts,0);
+   return console.log('PASS no generic or native delivery without the exact due original accounting proof and public documents',mode);
+ }
+ assert.equal(paidCrossing.newMailArrived,!keepClerk);
+ assert.deepEqual([pending().status,pending().deliveredTurn,pending().deliveredDay,current().status],['delivered',due+1,arrival,'awaiting_feedback']);
+ assert.equal(mail(receipt.id).length,1);
+ assert.deepEqual([mail(receipt.id)[0].toId,mail(receipt.id)[0].deliveryDay,mail(receipt.id)[0].npcMessageId],
+   [player.id,arrival,receipt.id]);
+ if(keepClerk){
+   assert(!mailAdapter.inbox().fresh.some(x=>x.id===receipt.id&&!x.out));
+   assert(c.TM.Player.possess(player.id).ok);
+ }
+ assert(mailAdapter.inbox().fresh.some(x=>x.id===receipt.id&&!x.out));
+ assert.equal(mailAdapter.letter(receipt.id).content,pending().content);
+ assert.equal(ledger.playerOfficeRequestProgress().paidReceipts,1);
+ assert.equal(ledger.playerOfficeRequestProgress().canAcknowledge,1);
+ assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+ assert.equal(pending().deliveredDay,arrival);assert.equal(mail(receipt.id).length,1);
+ assert.equal(ledger.playerOfficeRequestProgress().paidReceipts,1);
+ assert((await K.stepDay(c.GM,{silent:true})).ok);assert.equal(mail(receipt.id).length,1);
+ assert.equal(c.GM._publicTreasuryTransfers.length,1);
+ console.log('PASS actual next native month delivers one paid receipt only to the original claimant, even with source quota exhausted; real save/reopen',mode);
 
 
 

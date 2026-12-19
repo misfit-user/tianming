@@ -10,8 +10,9 @@ async function sent(kind,arrivalCase){
   const w=await prepared(),{c,game:g,B,R,db}=w;
   installNative(w,30);c.load('tm-npc-daily-activities.js');c.load('tm-npc-local-ai.js');
   const officer=g.chars.find(x=>x.id==='l');
-  const role={id:'pl',name:'乡学核对官',holderId:'l',holder:'联络人',powers:{}};
+  const role={id:'pl',name:'乡学核对官',actualHolders:[],powers:{}};
   g.facs[0].officeTree[0].positions.push(role);
+  assert.equal(c._offAppointCharacter(role,officer.id).ok,true);
   const output=x=>x.letters.filter(R.PublicHistory.isCourierReply);
   const cue=x=>x._npcPlans.find(R.PublicHistory.isCourierReplyCue);
   const advance=(observe)=>{

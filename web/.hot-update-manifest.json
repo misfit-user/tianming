@@ -5826,8 +5826,8 @@
     },
     {
       "path": "tm-office-system.js",
-      "sha256": "baeb315ea7cb584fd4c4d6c30bb7471c07313e8ee606d859d8ab4e34fe6c593b",
-      "size": 129171
+      "sha256": "ea09b2cc096923dc2879dc19e1ea16a666215d80f7ab919b8263e6bd9f6d0eb9",
+      "size": 129854
     },
     {
       "path": "tm-office-tenure.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "c7d2f8e7ef14711780f9072ead0f22aa8ffebd2f50223cc0f4838d246a0af7d4",
-      "size": 66721
+      "sha256": "9662383d595445e761bb23e22d8f7b325ec4d0d2d281c009a27a9180a89ef240",
+      "size": 67298
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "eaa1ab827624afaf900a83a48e3c70ef2dff043f1bd1b1e579fe362712e95f8e",
+      "sha256": "40afc76e14b8651010366c8d005d2cb312c5d4c48b5aaf15cf392b0b141f3ce4",
       "size": 180102
     },
     {

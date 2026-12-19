@@ -390,7 +390,7 @@
     // Only the actual delivery can attest its named personal office. No
     // later appointment/delegation can bootstrap access to an older paper.
     var who=replyActor(g,R.Pending.playerSeat(g),{letter:l});
-    if(who)l._refereeArrived.recipientOffice={position:who.position,appointment:who.appointment};
+    if(who)l._refereeArrived.recipientOffice={position:who.position,tenure:who.tenure};
     TM.EdictOutcomes.recordCourierArrival(g,t,day);
     return {id:id,courier:l.id,turn:ref.turn,paper:json(papers),ink:json(ink),letter:json(l),tracker:json(t)};
   };
@@ -488,6 +488,17 @@
   function currentReplyCues(g,seat){
     return verifiedArrivals(g,null,seat).filter(pendingReplyCue);
   }
+  function holderTenure(g,a){
+    var h=a.holder,seq=h?._appointmentEpisode;
+    if(h&&Object.hasOwn(h,'_appointmentEpisode')){
+      if(!turn(seq)||!turn(g._officeAppointmentSequence)||seq>g._officeAppointmentSequence||
+         !turn(h.appointedTurn)||h.appointedTurn>g.turn)return null;
+      return {episode:seq,start:h.appointedTurn};
+    }
+    // accept only an actual occupant's explicit appointed identity, not a
+    // position-wide id or an empty legacy mirror shared by later occupants.
+    return line(h?.appointmentId,120)?{appointment:h.appointmentId}:null;
+  }
   function replyActor(g,seat,x,bound){
     if(!seat?.ruler)return null;
     var actor=W.find('char',x.letter.toId).it;
@@ -495,15 +506,16 @@
        actor.factionId!==seat.f.id||actor.name!==x.letter.to)return null;
     var offices=TM.OfficeHolderState?.activeAssignments?.(g,actor,{organizationId:seat.f.id})
       ?.filter(a=>!a.delegated&&a.principalCharacterId===actor.id&&line(a.pos?.id,120)&&
-        (!bound||a.pos.id===bound.position&&a.appointmentId===bound.appointment));
+        (!bound||a.pos.id===bound.position));
     if(offices?.length!==1)return null;
-    var a=offices[0],current=TM.OfficeHolderState.position(g,{organizationId:seat.f.id,positionId:a.pos.id});
-    return current?.pos===a.pos?{actor:actor,position:a.pos.id,appointment:a.appointmentId}:null;
+    var a=offices[0],current=TM.OfficeHolderState.position(g,{organizationId:seat.f.id,positionId:a.pos.id}),
+      tenure=holderTenure(g,a);
+    return current?.pos===a.pos&&tenure&&(!bound||json(tenure)===json(bound.tenure))?
+      {actor:actor,position:a.pos.id,tenure:tenure}:null;
   }
   function currentReplyActor(g,seat,x){
     var office=x.letter._refereeArrived?.recipientOffice;
-    if(!only(office,['position','appointment'])||!line(office.position,120)||
-       typeof office.appointment!=='string')return null;
+    if(!only(office,['position','tenure'])||!line(office.position,120)||!obj(office.tenure))return null;
     return replyActor(g,seat,x,office);
   }
   function sealedDraft(g,row,who,seat){

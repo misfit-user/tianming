@@ -21,6 +21,13 @@ async function arrival(kind){
     const edict=g.edicts.find(e=>e.id===w.id),office=g.facs[0].officeTree[0].positions.find(x=>x.id==='pl');
     if(kind==='private')edict.visibility='private';
     if(kind==='retired')office.expiresTurn=g.turn;
+    if(kind==='reappointed'){
+      const former=office.actualHolders[0]._appointmentEpisode;
+      assert.equal(c._offDismissCharacter(office,'l').ok,true);
+      const next=c._offAppointCharacter(office,'l');
+      assert.equal(next.ok,true);
+      assert.notEqual(next.holder._appointmentEpisode,former);
+    }
     if(kind==='missing')delete reply._refereeCourierReturn;
     if(kind==='duplicate')g.letters.push({...reply,content:'不同正文的同号来函'});
     if(kind==='wrong-day')reply._deliveryDay--;
@@ -49,7 +56,7 @@ async function arrival(kind){
       disk.options.holdWrites=false;if(kind==='abort')main.abort();else main.complete();
     }
     assert.equal((await work).state,kind==='abort'?'rolled-back':'committed',w.errors.join('\n'));
-    const arrived=['ok','retired'].includes(kind),mark=live()._refereeCourierReturned;
+    const arrived=['ok','retired','reappointed'].includes(kind),mark=live()._refereeCourierReturned;
     assert.equal(live().status,arrived?'returned':'traveling');
     for(const key of ['autosave','slot_0']){
       const saved=(await db.api.load(key)).gameState.GM;
@@ -114,6 +121,6 @@ async function arrival(kind){
   });
 }
 (async()=>{
-  for(const kind of ['ok','private','retired','missing','duplicate','wrong-day','abort'])await arrival(kind);
+  for(const kind of ['ok','private','retired','reappointed','missing','duplicate','wrong-day','abort'])await arrival(kind);
   console.log('PASS native original return arrives once on the real day and opens only in the verified owner mailbox; rollback and no false handling');
 })().catch(e=>{console.error(e);process.exitCode=1;});

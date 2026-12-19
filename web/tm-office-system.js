@@ -771,6 +771,18 @@ function _offAppointCharacter(pos, characterOrId, options) {
   if(pos.occupancyStatus)pos.occupancyStatus='occupied';
   _offSyncLegacyHolderFields(pos, options.world);
   _offTreasuryHandover(pos,null,resolved.characterId,options.world,'任命交割');
+  // Record this actual appointment separately from authority/office identity.
+  // An idempotent call above never starts another term; same-turn dismissal
+  // and reappointment do. Never migrate an old holder into a new episode.
+  var tenureWorld=_offRuntimeWorld(options.world);
+  delete slot._appointmentEpisode;
+  if(tenureWorld&&Number.isSafeInteger(slot.appointedTurn)&&slot.appointedTurn>=1){
+    var seq=Object.hasOwn(tenureWorld,'_officeAppointmentSequence')?tenureWorld._officeAppointmentSequence:0;
+    if(Number.isSafeInteger(seq)&&seq>=0&&seq<Number.MAX_SAFE_INTEGER){
+      slot._appointmentEpisode=seq+1;
+      tenureWorld._officeAppointmentSequence=seq+1;
+    }
+  }
   // vacancyCount 同步：编制 - 已任 (而非旧值)
   if (typeof pos.establishedCount === 'number') {
     pos.vacancyCount = Math.max(0, pos.establishedCount - _offMaterializedCount(pos) - (pos.unrecordedCount||0));

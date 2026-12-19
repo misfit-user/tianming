@@ -12,8 +12,9 @@ async function exercise(kind){
   installNative(w,30);
   c.load('tm-npc-daily-activities.js');c.load('tm-npc-local-ai.js');
   const fa=g.facs[0],npc=g.chars.find(x=>x.id==='l');
-  const slot={id:'pl',name:'乡学核对官',holderId:'l',holder:'联络人',powers:{}};
+  const slot={id:'pl',name:'乡学核对官',actualHolders:[],powers:{}};
   fa.officeTree[0].positions.push(slot);
+  assert.equal(c._offAppointCharacter(slot,npc.id).ok,true);
   const cues=x=>(x._npcPlans||[]).filter(R.PublicHistory.isCourierReplyCue);
   const noLetter=x=>{
     assert.equal(x.letters.length,1);

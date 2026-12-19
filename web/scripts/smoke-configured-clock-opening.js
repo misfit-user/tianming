@@ -181,11 +181,33 @@ async function fullNativeOfficeArrival(c,mode){
  let monthlyCalls=0;
  const monthly=c._endTurn_updateSystems;assert.equal(typeof monthly,'function');
  c._endTurn_updateSystems=function(...args){monthlyCalls++;return monthly.apply(this,args);};
+ const possessedArrival=mode.startsWith('office-arrival-possessed'),privateArrival=mode.endsWith('possessed-private');
+ let firstCrossing;
  for(let day=1;day<=30;day++){
-   assert((await K.stepDay(g,{silent:true})).ok);assert.equal(T.now(g),day);
+   if(day===29&&possessedArrival){
+     assert(c.TM.Player.possess(clerk.id).ok);
+     assert.equal(c.GM.playerCharacterId,clerk.id);
+     assert(!nativeOfficeIntakeUI(c).visible(),'switching does not advance the original due date');
+     if(privateArrival)g.documents[0].accessPolicy='ruler';
+   }
+   firstCrossing=await K.stepDay(g,{silent:true});
+   assert(firstCrossing.ok);assert.equal(T.now(g),day);
    if(day<30)assert.equal(proof(g).messages[0].status,'in_transit');
  }
  const plan=proof(g),letter=plan.messages[0];
+ if(privateArrival){
+   assert.equal(g.turn,2);assert.equal(letter.status,'in_transit');
+   assert(!g.letters?.some(x=>x.id===letter.id));assert(!nativeOfficeIntakeUI(c).visible());
+   assert(!firstCrossing.newMailArrived);assert.equal((g._publicTreasuryTransfers||[]).length,0);
+   return console.log('PASS changing to the named recipient cannot reveal an original source that ceased to be public');
+ }
+ if(possessedArrival){
+   assert.equal(firstCrossing.newMailArrived,true,'the original addressed to the currently controlled recipient physically arrived');
+   assert.equal(g.letters.filter(x=>x.id===letter.id&&x.toId===clerk.id&&x.deliveryDay===30).length,1);
+   assert.equal(plan.messages.length,1,'delivery is not acceptance');
+   assert.equal(plan.steps.length,0);
+   assert(nativeOfficeIntakeUI(c).visible(),'the actual named recipient can take up the delivered original');
+ }
  assert.deepEqual([monthlyCalls,g.turn,plan.status,letter.deliveredTurn,letter.deliveredDay,plan.messages.length],
    [1,2,'awaiting_response',2,30,1]);
  assert(K.configuredMonthlyReceipt(g));assert.equal((g._publicTreasuryTransfers||[]).length,0);
@@ -195,6 +217,12 @@ async function fullNativeOfficeArrival(c,mode){
    ['awaiting_response',30,1]);
  assert((await K.stepDay(c.GM,{silent:true})).ok);
  assert.equal(proof(c.GM).messages.length,1);assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+ if(possessedArrival){
+   assert.equal(c.GM.playerCharacterId,clerk.id);
+   assert.equal(c.GM.letters.filter(x=>x.id===letter.id).length,1);
+   assert(nativeOfficeIntakeUI(c).visible());
+   console.log('PASS physical original delivery on day30 independent of sender perspective and visible to the actual possessed recipient after reopen');
+ }
  console.log('PASS ordinary title, genuine monthly systems, real day-30 dispatch arrival and subsequent native save/reopen');
  const followPayment=mode.startsWith('office-pay-'),followOffice=mode.startsWith('office-return-')||followPayment;
  if(!mode.startsWith('office-intake-')&&!followOffice)return;
@@ -687,7 +715,7 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
- if(mode==='office-arrival-full'||mode.startsWith('office-intake-')||mode.startsWith('office-return-')||mode.startsWith('office-pay-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
+ if((mode==='office-arrival-full'||mode.startsWith('office-arrival-possessed'))||mode.startsWith('office-intake-')||mode.startsWith('office-return-')||mode.startsWith('office-pay-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
  const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;

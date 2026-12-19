@@ -759,7 +759,7 @@
   }
   function originalOfficeRequestScope(g,actor,p,actionId,acceptor) {
     var task=p?.task,ref=dutyRef(task?.basis?.matterRef),recipient=actorById(p?.targetId);
-    if(g!==root.GM||!actor||!task||!ref||!recipient||(acceptor?recipient!==acceptor:recipient.isPlayer)||
+    if(g!==root.GM||!actor||!task||!ref||!recipient||(acceptor&&recipient!==acceptor)||
        ordinaryOfficeDispatchId(actor.id,ref)!==actionId||
        recipient._retired||recipient.retired||recipient._captured||recipient._imprisoned||recipient.imprisoned||
        recipient._missing||recipient.missing||recipient._fled||recipient._banished||recipient.banished||

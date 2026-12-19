@@ -721,7 +721,7 @@
         !sourcedOfficeDuty(signed.task) || stable(signed.task)!==stable(m.data.task)) return null;
     return {m,r,signed,actionId};
   }
-  function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail,onAcceptance,acceptanceTurn,onRequest) {
+  function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail,onAcceptance,acceptanceTurn) {
     var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0, canAcknowledge: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
     if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
@@ -733,9 +733,8 @@
           typeof p.id !== 'string' || !p.id.startsWith('plan:') || seen.get(p.id) !== 1) return;
       var original=originalOfficeRequestWitness(g,p,actor,st,legacyMail);
       if (original) {
-        var {m,r,signed}=original;
+        var m=original.m;
         out.submitted++;
-        if(onRequest){onRequest(g,actor,p,m,r,signed);return;}
         if (m.status === 'delivered' && officeDeliveryWasDue(m) && m.deliveredTurn <= g.turn) {
           var history = officeRecipientChain(p,m,g,handoffBook);
           if (!history) return;
@@ -1542,29 +1541,49 @@
   function deliverNativeOfficeRequests(g,ticket) {
     var due=TM.Clock?.takeNativeOfficeArrival?.(g,ticket),local=TM.NPC.LocalAI;
     if(!due||g!==_gm()||!local?.mayDeliverOriginalOfficeRequest)return;
-    var originals=[],ids=new Map(),sig=TM.PoliticalActions?.signature;
-    _arr(g._npcPlans).forEach(p=>_arr(p?.messages).forEach(m=>{if(m?.id)ids.set(m.id,(ids.get(m.id)||0)+1);}));
-    scanPlayerOfficeRequests(null,null,false,null,null,(_g,actor,p,m,r,signed)=>{
-      if(p.status!=='in_transit'||p.cancelRequested||p.targetId!==m.toId||p.nextActorId!==''||
-         p.revision!==1||p.termsVersion!==1||p.messages.length!==1||!Array.isArray(p.steps)||p.steps.length||
-         m.status!=='in_transit'||m.data.revision!==1||m.data.termsVersion!==1||
+    var originals=[],ids=new Map(),counts=new Map(),sig=TM.PoliticalActions?.signature,st=g._npcActionState,currentMail=false;
+    var plans=_arr(g._npcPlans);
+    plans.forEach(p=>{
+      if(p?.id)counts.set(p.id,(counts.get(p.id)||0)+1);
+      _arr(p?.messages).forEach(m=>{if(m?.id)ids.set(m.id,(ids.get(m.id)||0)+1);});
+    });
+    if(st?.version===2&&sig)for(var p of plans){
+      if(p?.version!==2||counts.get(p.id)!==1||p.status!=='in_transit'||p.cancelRequested||p.nextActorId!==''||
+         p.revision!==1||p.termsVersion!==1||p.messages?.length!==1||!Array.isArray(p.steps)||p.steps.length||
+         !sourcedOfficeDuty(p.task))continue;
+      // The original action receipt attests who dispatched this; today's
+      // controlled person is only relevant to the new-mail presentation.
+      var actor=findChar({id:p.actorId},g),recipient=findChar({id:p.targetId},g);
+      if(!actor||!alive(recipient))continue;
+      var original=originalOfficeRequestWitness(g,p,actor,st,false);
+      if(!original)continue;
+      var {m,r,signed}=original;
+      if(p.targetId!==m.toId||m.status!=='in_transit'||m.data.revision!==1||m.data.termsVersion!==1||
          typeof signed.intent!=='string'||p.intent!==signed.intent||m.content!==p.intent||
          Object.hasOwn(m,'deliveredTurn')||Object.hasOwn(m,'deliveredDay')||ids.get(m.id)!==1||
          p.knowledge[actor.id].stage!=='awaiting_delivery'||p.knowledge[actor.id].lastMessageId!==m.id||
          Object.hasOwn(p.knowledge,m.toId)||r.turn!==due.priorTurn||m.deliveryTurn!==due.turn||p.nextTurn!==due.turn||
-         !sig||sig(signed.task)!==sig(p.task)||sig(m.data.basis)!==sig(p.task.basis)||
-         !local.mayDeliverOriginalOfficeRequest(g,actor,p,r.actionId))return;
-      originals.push({p,m});
-    });
+         sig(signed.task)!==sig(p.task)||sig(m.data.basis)!==sig(p.task.basis)||
+         _arr(g.letters).some(l=>l?.id===m.id||l?.npcMessageId===m.id)||
+         !local.mayDeliverOriginalOfficeRequest(g,actor,p,r.actionId))continue;
+      originals.push({p,m,recipient});
+    }
     for(var q of originals){
       // TM.Clock's existing monthly snapshot is the enclosing writer. The
       // request remains at 'awaiting_response': no chooser or money call.
-      deliver(q.p,q.m,g);
+      var inView=q.recipient===exactPlayer(g);
+      deliver(q.p,q.m,g,inView?due.day:undefined);
       if(q.m.status!=='delivered'||q.m.deliveredTurn!==due.turn||q.p.status!=='awaiting_response')
         throw Error('原公库请示未能在实际到期日核验送达。');
       q.m.deliveredDay=due.day; // arch-ok original office request's first observed game day of delivery
+      if(inView){
+        var mail=_oneOfficeMail(g,q.m.id);
+        if(mail?.deliveryDay!==due.day||mail.toId!==q.recipient.id||mail.npcMessageId!==q.m.id)
+          throw Error('原公库请示的具名来函未能核验。');
+        currentMail=true;
+      }
     }
-    var replies=nativeOfficeAcceptanceReturns(g,due,ids,local),currentMail=false;
+    var replies=nativeOfficeAcceptanceReturns(g,due,ids,local);
     for(var q of replies){
       deliver(q.p,q.m,g,due.day);
       var letter=_oneOfficeMail(g,q.m.id);

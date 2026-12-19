@@ -13,7 +13,7 @@ async function until(take,label){
  for(let i=0;i<260;i++){const v=take();if(v)return v;await pause();}
  assert.fail(label);
 }
-async function openFirstTitle(c){
+async function openFirstTitle(c,caption=title){
  const squares=new Map(),sheets=[],canvas=h('main'),calls=new Map();
  const bus={
    on(k,f){const l=calls.get(k)||new Set();l.add(f);calls.set(k,l);return ()=>l.delete(f);},
@@ -41,11 +41,12 @@ async function openFirstTitle(c){
  const click=(j,label)=>j.opts.actions.find(action=>action.label===label).onclick({close:why=>j.close(why)});
  await screen.show();
  pick(canvas,n=>n?.tag==='button.primary').props.onclick();
- const chooser=sheets.at(-1),row=pick(chooser.opts.content,n=>n?.tag?.startsWith('button.pick-item')&&pick(n,v=>v===title));
- assert(row,'choose the tiny authored deck, not a catalog stub');
+ const chooser=sheets.at(-1),row=pick(chooser.opts.content,n=>n?.tag?.startsWith('button.pick-item')&&pick(n,v=>v===caption));
+ assert(row,'choose the requested original by its actual catalogue caption');
  row.props.onclick();
  click(chooser,'展卷');
- await click(await until(()=>sheets.at(-1)?.opts.title===title&&sheets.at(-1),'the actual opening was not shown'),'落座');
+ const short=caption.split(/——|—/)[0]||caption;
+ await click(await until(()=>sheets.at(-1)?.opts.title===short&&sheets.at(-1),'the actual opening was not shown'),'落座');
  await until(()=>entered,'the real title did not enter');
 }
 function daySchoolJudge(c,mode,project,name){
@@ -6023,7 +6024,8 @@ async function run(mode){
  assert.equal(desk.notices.filter(([topic,item])=>topic==='game:changed'&&item.what==='configured-clock').length,2);
  console.log('PASS actual default title through first short configured day and second paired seal',mode);
 }
-(async()=>{
+module.exports={openFirstTitle};
+if(require.main===module)(async()=>{
  for(const mode of process.argv.slice(2).length?process.argv.slice(2):['new','primary','mirror','recovery','before-confirm','before-native-cas','retry','changed-recovery']){
    try{await run(mode);}finally{start.stop();}
  }

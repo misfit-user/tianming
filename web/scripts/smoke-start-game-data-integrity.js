@@ -179,6 +179,7 @@ function loadGame(selectedSid = SID, storage, isolatedBoot) {
     showLoading = function(){};
     hideLoading = function(){};
     toast = function(){};
+    window.__smokeRealGenerateMemorials = typeof generateMemorials === 'function' ? generateMemorials : null;
     generateMemorials = function(){};
     var __smokeRealEnterGame = typeof enterGame === 'function' ? enterGame : null;
     enterGame = function(){

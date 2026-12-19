@@ -62,7 +62,32 @@ async function mainPresent(kind){
   assert(B.ownsView(c.GM,c.P));
   assert.equal(w.asks(),before);assert.equal(w.online(),0);
 }
+async function primaryDuringHydration(kind){
+  const w=await prepared(),old=w.c.GM,oldP=w.c.P,before=w.asks();
+  const primary=await w.db.api.load('slot_0');
+  assert(await w.db.api.delete('slot_0'));
+  const peer=w.worldBooks.tab(w.B.partition());await peer.api.open();
+  let hydrating,release;
+  const wait=new Promise(r=>hydrating=r),held=new Promise(r=>release=r);
+  w.c.TMOfficialScenarioLoader={async hydrateLoadedWorld(){hydrating();await held;}};
+  const loading=w.adapter.load('auto-mirror',view());
+  await wait;
+  if(kind!=='absent')assert(await peer.api.save('slot_0',kind==='corrupt'?null:primary.gameState,primary));
+  release();
+  if(kind==='absent'){
+    assert.equal(await loading,true);
+    assert.notEqual(w.c.GM,old);
+    assert.equal(w.B.request().ready,false);
+  }else{
+    await assert.rejects(loading,/未能读入/);
+    assert.equal(w.c.GM,old);assert.equal(w.c.P,oldP);
+    assert.equal(w.c.GM.turn,2);assert.equal(w.c.P.keju.quotaPerExam,370);
+    assert.equal(w.B.request().ready,false); // rolled-back native load still invalidates stale confirmation leases
+  }
+  assert.equal(w.asks(),before);assert.equal(w.online(),0);
+}
 (async()=>{
+  for(const kind of ['valid','corrupt','absent'])await primaryDuringHydration(kind);
   await onlyMirror();
   for(const mode of ['present','corrupt','appeared'])await mainPresent(mode);
   console.log('PASS legacy autosave-only selection uses the actual native mirror, never substitutes for a present, corrupt or newly created primary, and does not restore rehearsal authority');

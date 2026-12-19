@@ -321,7 +321,8 @@ function _endTurn_saveSnapshot(ctx) {
         },
         onCommitted: _acceptCommit,
         turnPublishReceipt: ctx.meta.stagedTurnData || null,
-        ...(_archiveIdentity ? { refereeArchive: _archiveIdentity } : {})
+        ...(_archiveIdentity ? { refereeArchive: _archiveIdentity,
+          refereeFence: { prior:ctx.meta.transaction.refereeSaveFence.prior, click:_endturnSavePreId } } : {})
       };
       var _writeOk;
       try {
@@ -364,7 +365,9 @@ function _endTurn_saveSnapshot(ctx) {
       }
       if (!_canonicalCommitted) {
         try { await _endTurn_discardStagedTurnData(ctx); } catch (_discardE) { console.warn('[AutoSave] discard staged turn-data failed:', _discardE); }
-        if (ctx.meta.refereePreWriteError && e===ctx.meta.refereePreWriteError) throw e;
+        if (ctx.meta.refereePreWriteError && (e===ctx.meta.refereePreWriteError ||
+            _outcome==='aborted' && _failedWrite.receipt.reason==='referee-write-lease'))
+          throw ctx.meta.refereePreWriteError;
         // The isolated report may distinguish a native, terminal abort from
         // generic save failures; an unconfirmed write still takes reconciliation.
         if (ctx.meta.transaction?.offlineRefereePresentation && _outcome==='aborted') throw e;

@@ -8,7 +8,7 @@ const {fixture,tick}=require('./lib-storage-read-deadlines');
 const sid='sc-tang840-840', gameKeys=['autosave','slot_0','pre_endturn'], noop=()=>{};
 const id='7'.repeat(32);
 function pages({archiveDigest=false}={}){
- const names=[],backings=new Map(),backing=()=>fixture();
+ const names=[],backings=new Map(),backing=()=>fixture({promptWriteReads:true});
  const storage=backing().c.localStorage;
  const simulatedOrigin={open(name){
   names.push(name);if(!backings.has(name))backings.set(name,backing());
@@ -72,19 +72,20 @@ async function enter({archiveDigest=false,worldBooks=pages({archiveDigest}),shel
     _runPreSubmitPartyClassCalibration:()=>{throw Error('legacy calibration')},_endTurn_aiInfer:()=>{throw Error('legacy infer')},
     _endTurn_updateSystems:async()=>{c.GM.turn++;},_endTurn_init:()=>({})});
  c.TM.Endturn.AgentMode={run:async()=>{throw Error('legacy agent')}};
- let replyHook=null;
+ let replyHook=null,replyGate=null;
  const B=R.Rehearsal;
  function factory(){
    factories++;
    const workload=scripted(c,{own:false});
    return async(conv,opts)=>{
      fixtureRequests++;
+     if(replyGate)await replyGate(conv,opts,fixtureRequests);
      const scriptedReply=replyHook&&await replyHook(conv,opts,fixtureRequests);
      return scriptedReply ?? workload.judge(conv,opts);
    };
  }
  const fixtureView={c,game:g,B,R,db,errors,notices,feedback,worldBooks,factory,online:()=>online,
-   asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
+   asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;},gateReplies:f=>{replyGate=f;}};
  if(freshMenu)return fixtureView;
  assert.equal((await B.stage(sid,factory)).ok,true);
  const grant=await B.begin(sid);

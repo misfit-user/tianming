@@ -137,7 +137,8 @@
   // Isolated test calls still use the existing configured entry; the explicit
   // offline port never looks up a credential or uses callAIConversation.
   function rollbackCause(error,storage) {
-    if(storage?.outcome==='aborted')return 'storage-aborted';
+    if(storage?.outcome==='aborted')return storage.reason==='referee-archive-advanced'?'archive-advanced':
+      storage.reason==='referee-write-lease'?'original-changed':'storage-aborted';
     if(auditRollbacks.has(error))return 'audit-incomplete';
     switch(error?.code){
       case 'AI_STALE_WORLD':

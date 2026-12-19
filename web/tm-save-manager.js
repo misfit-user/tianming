@@ -241,7 +241,13 @@ var SaveManager = {
 
       if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
-        if (await fullLoadGame(saveWrapper, { source: source }) === false) return false;
+        var loadOptions = { source: source };
+        if (mirrorOnly) loadOptions.beforeCommit = async function({transaction}) {
+          if (await TM_SaveDB.hasSaveRecord('slot_0') || SaveManager.pendingRead !== read ||
+              !read.applying || globalThis._tmActiveLoadTransaction !== transaction)
+            throw new Error('主槽在展卷期间已出现，请从原存档目录重新选择。');
+        };
+        if (await fullLoadGame(saveWrapper, loadOptions) === false) return false;
       } else {
         var gs = record.gameState;
         GM = deepClone(gs.GM || gs);

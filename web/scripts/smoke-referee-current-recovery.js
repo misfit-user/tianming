@@ -108,7 +108,70 @@ async function badAnchor(mode){
   assert.equal((await f.B.stageInitialArchive(sid,f.factory)).ok,false);
   assert.equal(f.asks(),0);
 }
+async function concurrentTurns(sameTurn=false){
+  const w=await setup({archiveDigest:true});
+  w.game.culturalWorks=[];
+  installJudge(w);
+  assert.equal((await w.B.run(w.B.request().ticket)).state,'committed',w.errors.join('\n'));
+  const fresh=await prepareFresh(w),{B,c}=fresh;
+  assert((await B.stageArchive(sid,fresh.factory)).ok);
+  assert(await nativeAdapter(c).load('slot:0',view(true)));
+  const order=issue({...fresh,game:c.GM},370,410);
+  let called,release;
+  const started=new Promise(r=>called=r),held=new Promise(r=>release=r);
+  installJudge(order);
+  // Hold just the first real local exchange without replacing the reference's responses.
+  let pause=true;
+  fresh.gateReplies(async()=>{if(pause){pause=false;called();await held;}});
+  const result=B.run(B.request().ticket);
+  await started;
+  const pre=(await fresh.db.api.load('pre_endturn')).snapshotId;
+  issue(w,370,390);installJudge(w);
+  let sibling=null,unpause;
+  if(sameTurn){
+    let ready;
+    const siblingReady=new Promise(r=>ready=r),blocked=new Promise(r=>unpause=r);
+    w.gateReplies(async()=>{ready();await blocked;});
+    sibling=w.B.run(w.B.request().ticket);
+    await siblingReady;
+  }else{
+    assert.equal((await w.B.run(w.B.request().ticket)).state,'committed',w.errors.join('\n'));
+    installJudge(w,{requested:false});
+    assert.equal((await w.B.run(w.B.request().ticket)).state,'committed',w.errors.join('\n'));
+  }
+  const winning=plain(await pair(w)),n=sameTurn?2:4,amount=sameTurn?370:390;
+  assert(winning.every(r=>r.turn===n&&r.gameState.P.keju.quotaPerExam===amount));
+  assert.notEqual((await w.db.api.load('pre_endturn')).snapshotId,pre);
+  const oldest=[...fresh.worldBooks.backings.values()][0],after=oldest.transactions.length;
+  release();
+  const refused=await result;
+  assert.equal(refused.state,'rolled-back',fresh.errors.join('\n'));
+  assert.equal(refused.rollbackCause,'archive-advanced');
+  assert.equal(refused.recheckToken,undefined);
+  const compared=oldest.transactions.slice(after).find(tx=>tx.mode==='readwrite'&&tx.names.includes('saves'));
+  assert(compared?.aborted);
+  assert.equal(compared.staged.length,0,'do not enqueue any payload, metadata or receipt writes on conflict');
+  assert.equal(oldest.requests.filter(r=>r.tx===compared&&r.kind==='get'&&r.store==='saves').length,3);
+  assert.deepEqual(plain(await pair(fresh)),winning);
+  assert.equal(c.GM.turn,2);
+  assert.equal(c.P.keju.quotaPerExam,370);
+  if(sameTurn){
+    unpause();assert.equal((await sibling).state,'committed',w.errors.join('\n'));
+  }else{
+    const latest=await prepareFresh(w);
+    assert((await latest.B.stageArchive(sid,latest.factory)).ok);
+    assert(await nativeAdapter(latest.c).load('slot:0',view(true)));
+    assert.equal(latest.c.P.keju.quotaPerExam,390);
+    assert.equal(latest.asks(),0);
+    installJudge({...latest,game:latest.c.GM},{requested:false});
+    assert.equal((await latest.B.run(latest.B.request().ticket)).state,'committed',latest.errors.join('\n'));
+    assert((await pair(latest)).every(r=>r.turn===5&&r.gameState.P.keju.quotaPerExam===390));
+    assert.equal(latest.online(),0);
+  }
+  assert.equal(fresh.online()+w.online(),0);
+}
 (async()=>{
+  await concurrentTurns();await concurrentTurns(true);
   await resumed();await advancedMeanwhile();
   for(const mode of ['no-anchor','wrong-commit','different-pair'])await badAnchor(mode);
   console.log('PASS current-turn native recovery preserves player orders after a proven prior commit, no replay or rewind, and no reply before fresh confirmation');

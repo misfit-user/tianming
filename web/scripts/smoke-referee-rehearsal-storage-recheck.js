@@ -11,7 +11,8 @@ async function reconcile({phase='canonical',endpoint='abort',switched=false,chan
   disk.options.holdWrites=true;disk.options.abortThrows=true;
   const old=B.request().ticket,unused=B.request().ticket;
   const running=B.run(old,{onRestored:(kind,token)=>restored.push({kind,token}),onCommitted:turn=>committed.push(turn)});
-  const pending=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished);
+  const pending=()=>disk.transactions.find(t=>t.mode==='readwrite'&&!t.aborted&&!t.finished&&
+    t.staged.some(row=>row.store==='saves'));
   const next=async()=>{
     const end=Date.now()+4000;
     while(!pending()&&Date.now()<end)await tick();
@@ -66,7 +67,44 @@ async function reconcile({phase='canonical',endpoint='abort',switched=false,chan
   }
   assert.equal(w.online(),0);
 }
+async function timeoutWhileComparing(){
+  const w=await setup(),{c,B,db}=w;installJudge(w);
+  const disk=[...w.worldBooks.backings.values()][0],restored=[],committed=[];
+  // The actual click point must commit. Only the final readwrite transaction's
+  // comparison is suspended, before it has queued any writes.
+  w.gateReplies(()=>{disk.options.holdReads=(kind,store)=>kind==='get'&&store==='saves';});
+  disk.options.abortThrows=true;
+  const done=B.run(B.request().ticket,{onRestored:(kind,token)=>restored.push({kind,token}),
+    onCommitted:turn=>committed.push(turn)});
+  let tx;
+  const end=Date.now()+4000;
+  while(!tx&&Date.now()<end){
+    await tick();
+    tx=disk.transactions.find(t=>t.mode==='readwrite'&&!t.finished&&!t.aborted&&!t.staged.length&&
+      disk.requests.filter(r=>r.tx===t&&r.store==='saves').length===3);
+  }
+  assert(tx);assert.equal(tx.staged.length,0);
+  assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
+  assert.equal((await done).state,'unconfirmed');
+  assert.equal(B.request().ready,false);
+  assert.deepEqual(committed,[]);assert.deepEqual(restored,[]);
+  disk.options.holdReads=false;disk.options.abortThrows=false;
+  for(const request of disk.requests.filter(r=>r.tx===tx))request.succeed();
+  assert.equal(tx.staged.length,0,'already-timed-out compare callbacks cannot enqueue writes');
+  tx.complete(); // completion of compares is not durable completion of a write
+  await tick();await c.TM.Endturn.SaveReconcile.check();
+  assert.equal(c.TM.Endturn.SaveReconcile.status().state,'aborted');
+  assert.deepEqual(committed,[]);assert.equal(restored[0]?.kind,'aborted');
+  for(const key of ['autosave','slot_0'])assert.equal(await db.api.load(key),null);
+  assert.equal(c.GM.turn,1);assert.equal(c.P.keju.quotaPerExam,350);
+  assert(restored[0].token&&await B.recheckStopped(restored[0].token,()=>true));
+  w.gateReplies(null);installJudge(w);
+  assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
+  verify(w,c.GM,c.P.keju,2);
+  assert.equal(w.online(),0);
+}
 (async()=>{
+  await timeoutWhileComparing();
   await reconcile();
   await reconcile({changedPoint:true});
   await reconcile({switched:true});

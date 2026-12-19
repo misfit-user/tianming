@@ -178,10 +178,10 @@ var TM_SaveDB = (function() {
   var _writeSafety = null, _writeSequence = 0, _uncertainWrites = new Map(), _writeOutcomeListeners = new Map();
   // Native IDB events attest the outcome of a particular write guard. A
   // similarly named property on an exception is diagnostic, not authority.
-  var _writeFailures = new WeakMap();
+  var _writeFailures = new WeakMap(), _refereeWriteConflicts = new WeakSet();
   function _certifyWriteFailure(error, op, guard, outcome) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
-    _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome }) });
+    _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome, ...(op.reason ? { reason: op.reason } : {}) }) });
     return error;
   }
   function turnWriteFailure(error, guard) {
@@ -205,10 +205,10 @@ var TM_SaveDB = (function() {
     if (_writeSafety) throw _unconfirmedWriteError(_writeSafety.stage);
     if ((_isDesktopStorage()||typeof rehearsalPartition!=='undefined'&&rehearsalPartition) && (!_db || !_available || _openFailure)) throw _openFailure || _desktopStorageError();
   }
-  function _runStorageWrite(stores, stage, writer, writeGuard) {
+  function _runStorageWrite(stores, stage, writer, writeGuard, refereeFence) {
     var connection = _db;
     return new Promise(function(resolve, reject) {
-      var tx, timer, abortTimer, settled = false, cause = null, abortRequested = false;
+      var tx, timer, abortTimer, settled = false, cause = null, abortRequested = false, writeQueued = !refereeFence;
       var outcomeRecord = { id: "write-" + (++_writeSequence), stage: stage, outcome: "pending", at: Date.now() };
       function clear() { clearTimeout(timer); clearTimeout(abortTimer); }
       function end(error) {
@@ -230,6 +230,7 @@ var TM_SaveDB = (function() {
       function abort(error) {
         if (settled || abortRequested) return;
         cause = error; abortRequested = true; clearTimeout(timer);
+        if (refereeFence && _refereeWriteConflicts.has(error)) outcomeRecord.reason = 'referee-archive-advanced';
         abortTimer = setTimeout(unknown, WRITE_ABORT_WAIT_MS);
         try { tx.abort(); } catch (_) { /* Await the genuine terminal event, never infer a commit. */ }
       }
@@ -237,6 +238,13 @@ var TM_SaveDB = (function() {
         _assertStorageWritable();
         tx = connection.transaction(stores, 'readwrite');
         tx.oncomplete = function() {
+          if (!writeQueued) {
+            // Compare-only completion (e.g. timeout while waiting on get)
+            // never attests a committed write, even if no abort event arrived.
+            if (settled) { if (_uncertainWrites.has(outcomeRecord.id)) _publishWriteOutcome(outcomeRecord, 'aborted'); return; }
+            end(_certifyWriteFailure(cause || new Error('未发出存档写请求'), outcomeRecord, writeGuard, 'aborted'));
+            return;
+          }
           if (settled) { if (_uncertainWrites.has(outcomeRecord.id)) _publishWriteOutcome(outcomeRecord, 'committed'); try { _storageDiagnostic(stage, { code: 'SAVE_LATE_COMMIT' }, 'late-committed'); } catch (_) {} return; }
           end(null);
         };
@@ -252,7 +260,25 @@ var TM_SaveDB = (function() {
           var error = new Error('主存档写入等待超时，正在确认事务中止'); error.name = 'TimeoutError'; error.code = 'SAVE_WRITE_TIMEOUT';
           abort(error);
         }, WRITE_WAIT_MS);
-        writer(tx);
+        if (!refereeFence) writer(tx);
+        else _compareRefereeWrite(tx, refereeFence, function(matched) {
+          if (settled || abortRequested) return;
+          try {
+            if (!matched) {
+              var conflict = new Error('原预演存档已由另一窗口推进或换了恢复点，请重新展卷。');
+              _refereeWriteConflicts.add(conflict);
+              abort(conflict);
+              return;
+            }
+            if (!_writeGuardAllows(writeGuard)) {
+              outcomeRecord.reason = 'referee-write-lease';
+              abort(new Error('原预演写入已失效'));
+              return;
+            }
+            writeQueued = true;
+            writer(tx);
+          } catch (error) { abort(error); }
+        }, abort);
       } catch (error) { if (tx) abort(error); else end(error); }
     });
   }
@@ -629,10 +655,55 @@ var TM_SaveDB = (function() {
     });
   }
 
-  function _putSaveRecord(record, _retryCount, writeGuard, callerGuard) {
+  // No asynchronous checksum, decompression or separate readonly transaction
+  // between this comparison and the puts. A competing IDB readwrite owner
+  // cannot interleave writes to SAVE_STORE until this transaction concludes.
+  function _compareRefereeWrite(tx, fence, done, failed) {
+    var store = tx.objectStore(SAVE_STORE), rows = {}, pending = 3;
+    ['autosave','slot_0','pre_endturn'].forEach(function(id) {
+      var request = store.get(id);
+      request.onsuccess = function() {
+        try {
+          rows[id] = request.result;
+          if (--pending) return;
+          var matches = ['autosave','slot_0'].every(function(key) {
+            var row = rows[key], prior = fence.prior;
+            if (fence.turn === 1) return row == null;
+            return row && row.id === key && row.type === 'auto' &&
+              row.campaignId === fence.campaignId && row.timelineId === fence.timelineId && row.turn === fence.turn &&
+              (prior.writeId ? row.refereeWriteId === prior.writeId :
+                !row.refereeWriteId && row.timestamp === prior.timestamp && JSON.stringify(row.refereeArchive) === prior.stamp);
+          });
+          var click = rows.pre_endturn;
+          if (fence.click === null) matches = matches && click == null;
+          else if (fence.click !== undefined) matches = matches && !!click && click.id === 'pre_endturn' &&
+            click.type === 'pre_endturn' && click.campaignId === fence.campaignId && click.timelineId === fence.timelineId &&
+            click.turn === fence.turn && click.snapshotId === fence.click && click.commitState === 'committed';
+          done(matches);
+        } catch (error) { failed(error); }
+      };
+    });
+  }
+
+  function _freezeRefereeFence(options, identity, turn, click) {
+    var turnFence = options.refereeFence;
+    if (!turnFence) return null;
+    var prior = turnFence.prior;
+    if (!rehearsalPartition || typeof options.writeGuard !== 'function' ||
+        !identity.campaignId || !identity.timelineId || !Number.isSafeInteger(turn) || turn < 1 ||
+        (turn === 1 ? prior !== null : !prior || prior.turn !== turn ||
+          !(typeof prior.writeId === 'string' && prior.writeId ||
+            typeof prior.stamp === 'string' && prior.stamp && Number.isFinite(prior.timestamp))) ||
+        !(click == null || typeof click === 'string' && click)) throw new Error('原预演缺少可核的存档写入前身');
+    return Object.freeze({ campaignId:identity.campaignId, timelineId:identity.timelineId, turn:turn, click:click,
+      prior:prior && Object.freeze({writeId:prior.writeId,stamp:prior.stamp,timestamp:prior.timestamp}) });
+  }
+
+  function _putSaveRecord(record, _retryCount, writeGuard, callerGuard, refereeFence) {
     if (!_writeGuardAllows(writeGuard)) return Promise.resolve(false);
     var metadata = _toSaveMetadata(record);
     if (!_available || !_db) {
+      if (refereeFence) throw new Error('原预演仅在原生存档中作事务对照');
       return _perfWithSpan('save.localFallback', function() {
       var payloadKey = 'tm_idb_' + SAVE_STORE + '_' + record.id;
       var metadataKey = 'tm_idb_' + SAVE_META_STORE + '_' + record.id;
@@ -667,12 +738,12 @@ var TM_SaveDB = (function() {
     return _runStorageWrite([SAVE_STORE, SAVE_META_STORE], 'single-save', function(tx) {
       tx.objectStore(SAVE_STORE).put(record);
       tx.objectStore(SAVE_META_STORE).put(metadata);
-    }, callerGuard).catch(function(error) {
-      return _retryStorageQuota(error, true, _retryCount, writeGuard, [record.id], function() { return _putSaveRecord(record, 1, writeGuard, callerGuard); });
+    }, callerGuard, refereeFence).catch(function(error) {
+      return _retryStorageQuota(error, true, _retryCount, writeGuard, [record.id], function() { return _putSaveRecord(record, 1, writeGuard, callerGuard, refereeFence); });
     });
   }
 
-  function _putSaveRecordsAtomic(records, writeGuard, _retryCount, turnPublishReceipt, onCommitted, callerGuard) {
+  function _putSaveRecordsAtomic(records, writeGuard, _retryCount, turnPublishReceipt, onCommitted, callerGuard, refereeFence) {
     records = Array.isArray(records) ? records : [];
     if (!records.length) return Promise.resolve(false);
     function committed() {
@@ -681,6 +752,7 @@ var TM_SaveDB = (function() {
     }
     if (!_writeGuardAllows(writeGuard)) return Promise.resolve(false);
     if (!_available || !_db) {
+      if (refereeFence) throw new Error('原预演仅在原生存档中作事务对照');
       return _perfWithSpan('save.localFallback', function() {
       var items = [];
       records.forEach(function(record) {
@@ -738,8 +810,8 @@ var TM_SaveDB = (function() {
       var payloadStore = tx.objectStore(SAVE_STORE), metadataStore = tx.objectStore(SAVE_META_STORE);
       records.forEach(function(record) { payloadStore.put(record); metadataStore.put(_toSaveMetadata(record)); });
       if (turnPublishReceipt) tx.objectStore(TURN_PUBLISH_RECEIPT_STORE).put(turnPublishReceipt);
-    }, callerGuard).then(function() { committed(); return true; }).catch(function(error) {
-      return _retryStorageQuota(error, true, _retryCount, writeGuard, records.map(function(record) { return record.id; }), function() { return _putSaveRecordsAtomic(records, writeGuard, 1, turnPublishReceipt, onCommitted, callerGuard); });
+    }, callerGuard, refereeFence).then(function() { committed(); return true; }).catch(function(error) {
+      return _retryStorageQuota(error, true, _retryCount, writeGuard, records.map(function(record) { return record.id; }), function() { return _putSaveRecordsAtomic(records, writeGuard, 1, turnPublishReceipt, onCommitted, callerGuard, refereeFence); });
     });
   }
 
@@ -999,8 +1071,10 @@ var TM_SaveDB = (function() {
     // 在调用栈内立即固化 JSON。_ensureOpen / gzip 都是异步；若延后 stringify，
     // selective snapshot 中安全复用的 append-only 引用可能在过回合期间继续增长，污染 pre_endturn 时点。
     var saveIdentity = _saveIdentityFromGameState(gameState);
-    var payloadPromise;
+    var payloadPromise, refereeFence;
     try {
+      if (options.refereeFence && id !== 'pre_endturn') throw new Error('原预演恢复点槽不符');
+      refereeFence = _freezeRefereeFence(options, saveIdentity, meta?.turn, options.refereeFence?.click);
       payloadPromise = options.canonicalPayload
         ? Promise.resolve(options.canonicalPayload)
         : createCanonicalPayload(gameState, {
@@ -1058,7 +1132,7 @@ var TM_SaveDB = (function() {
         // 压缩/开库可能跨越读档或下一回合；真正开启写事务前再验一次租约。
         if (!_writeStillAllowed()) return false;
         return _perfWithSpan('save.idbCommit', function() {
-          return _putSaveRecord(record, 0, _writeStillAllowed, options.writeGuard);
+          return _putSaveRecord(record, 0, _writeStillAllowed, options.writeGuard, refereeFence);
         }, { slots: 1 }).then(function(saved) {
           if (saved !== true) return saved;
           return _gcReplacedSaveTimelines(previousMetadata ? [previousMetadata] : [], [record]);
@@ -1146,7 +1220,15 @@ var TM_SaveDB = (function() {
       previousMetadata = await Promise.all(frozen.map(function(item) { return _get(SAVE_META_STORE, item.id); }));
       var payloads = await Promise.all(frozen.map(function(item) { return item.payloadPromise; }));
       var timestamp = Date.now();
-      var records = [];
+      var records = [], refereeFence = null;
+      if (options.refereeFence) {
+        if (typeof options.refereeFence.click !== 'string' || !options.refereeFence.click || !transactionId ||
+            frozen.length !== 2 || frozen[0].payloadPromise !== frozen[1].payloadPromise ||
+            !['autosave','slot_0'].every(function(id) { return frozen.some(function(x) {
+              return x.id === id && x.meta.type === 'auto' && x.meta.turn === frozen[0].meta.turn;
+            }); })) throw new Error('原预演封盘双槽身份不符');
+        refereeFence = _freezeRefereeFence(options, frozen[0].meta, frozen[0].meta.turn - 1, options.refereeFence.click);
+      }
       for (var i = 0; i < frozen.length; i++) {
         var item = frozen[i];
         var payload = payloads[i];
@@ -1177,6 +1259,7 @@ var TM_SaveDB = (function() {
           campaignId: item.meta.campaignId || '',
           timelineId: item.meta.timelineId || '',
           ...(refereeArchive ? { refereeArchive: refereeArchive } : {}),
+          ...(refereeFence ? { refereeWriteId: transactionId } : {}),
           gameState: isCompressed ? compressed : payload.json,
           _compressed: isCompressed
         });
@@ -1184,7 +1267,7 @@ var TM_SaveDB = (function() {
       if (!_writeStillAllowed()) return false;
       savedRecords = records;
       return _perfWithSpan('save.idbCommit', function() {
-        return _putSaveRecordsAtomic(records, _writeStillAllowed, 0, frozenTurnPublishReceipt, observedCommit, options.writeGuard);
+        return _putSaveRecordsAtomic(records, _writeStillAllowed, 0, frozenTurnPublishReceipt, observedCommit, options.writeGuard, refereeFence);
       }, { slots: records.length });
     }).then(function(saved) {
       if (saved !== true && !committed) return saved;
@@ -1476,9 +1559,10 @@ var TM_SaveDB = (function() {
     var mirror = await load('autosave'), json = JSON.stringify(state);
     if (!mirror || mirror.id !== 'autosave' || mirror.type !== 'auto' || mirror.turn !== stamp.turn ||
         mirror.campaignId !== stamp.campaignId || mirror.timelineId !== stamp.timelineId ||
+        (mirror.refereeWriteId || '') !== (slot.refereeWriteId || '') || mirror.timestamp !== slot.timestamp ||
         JSON.stringify(mirror.refereeArchive) !== JSON.stringify(stamp) || JSON.stringify(mirror.gameState) !== json ||
         await _checksumJson(json, new TextEncoder().encode(json)) !== stamp.checksum) return null;
-    return Object.freeze({ stamp: Object.freeze({...stamp}), json: json });
+    return Object.freeze({ stamp: Object.freeze({...stamp}), json: json, writeId:slot.refereeWriteId || '', timestamp:slot.timestamp });
   }
 
   async function readRefereeClickArchive(sid,first) {
@@ -1848,6 +1932,10 @@ var TM_SaveDB = (function() {
 
   return {
     open: open,
+    hasSaveRecord: function(id) {
+      return _ensureOpen().then(function() { return _get(SAVE_STORE, id); })
+        .then(function(record) { return record != null; });
+    },
     isolationShelf: isolationShelf,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
     readInitialRefereeArchive: readInitialRefereeArchive,

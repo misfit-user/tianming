@@ -64,6 +64,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     'audit-incomplete':'原实账的独立核账未通过；这次写入已还原，不算办成。',
     'annal-unverified':'史官没有交出可核的回执编次，不能发出试录。',
     'storage-aborted':'原存档架确认写入中止。请先检查本机存储。',
+    'archive-advanced':'另一窗口已推进此预演或换了恢复点。本次未写入双槽，请重新展卷。',
     'draft-changed':'封盘前还有未提交的草稿，请回原撰写处核对。未代你清稿。'
   };
   const onCommitted=(_turn,locate,review)=>{

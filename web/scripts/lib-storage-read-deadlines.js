@@ -48,7 +48,14 @@ function fixture(options = {}, root = ROOT) {
         req.fail = error => { req.error = error; if (req.onerror) req.onerror({ target: req }); };
         requests.push(req); events.push('read:' + kind);
         const held = options.holdReads === true || typeof options.holdReads === 'function' && options.holdReads(kind, store);
-        if (!held) setImmediate(() => { if (!tx.aborted) req.succeed(); });
+        if (!held) {
+          // Some shared-world fixtures manually complete the next pending
+          // write using a setImmediate poll. Give its ordinary compare
+          // callbacks an earlier async turn; explicit holdReads still
+          // controls delayed compares without scheduling a put.
+          const soon = mode === 'readwrite' && options.promptWriteReads ? queueMicrotask : setImmediate;
+          soon(() => { if (!tx.aborted && !tx.finished) req.succeed(); });
+        }
         return req;
       }
       tx.objectStore = name => ({

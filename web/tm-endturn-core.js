@@ -609,16 +609,14 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
     snapshotId: preSnapshotId,
     commitState: 'committed'
   };
+  var refereeFence = txn.refereeSaveFence;
+  var marker = {turn:preTurn,timestamp:Date.now(),scenarioName:preMeta.scenarioName,
+    eraName:preMeta.eraName,saveName:preStateGM.saveName||'',snapshotId:preSnapshotId,commitState:'pending'};
   try {
-    localStorage.setItem('tm_pre_endturn_mark', JSON.stringify({
-      turn: preTurn,
-      timestamp: Date.now(),
-      scenarioName: preMeta.scenarioName,
-      eraName: preMeta.eraName,
-      saveName: preStateGM.saveName || '',
-      snapshotId: preSnapshotId,
-      commitState: 'pending'
-    }));
+    // The isolated shelf's actual IDB row is the recovery authority. Do
+    // not publish a stale competing click to shared localStorage before
+    // its transaction passes the predecessor compare.
+    if (!refereeFence) localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(marker));
   } catch (markerError) {
     _tmReportEndTurnBoundaryError(markerError, 'pre_endturn pending marker');
   }
@@ -634,7 +632,7 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
         campaignId: preStateGM._campaignId, timelineId: preStateGM._timelineId, turn: preTurn
       });
     }
-    var preOptions = { writeGuard: preWriteStillCurrent };
+    var preOptions = { writeGuard: preWriteStillCurrent, ...(refereeFence ? { refereeFence:refereeFence } : {}) };
     if (prePayload) preOptions.canonicalPayload = prePayload;
     if (prePayload && preTurn === 1 && txn.refereeInitialArchive) preOptions.refereeInitialArchive = txn.refereeInitialArchive;
     if (prePayload && preTurn > 1 && txn.refereeNextArchive) preOptions.refereeNextArchive = txn.refereeNextArchive;
@@ -647,14 +645,16 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
   txn.pendingPreSnapshotId = null;
   if (preSaved !== true) throw new Error('pre_endturn IndexedDB commit failed');
   if (!preWriteStillCurrent()) throw new Error('pre_endturn world lease expired');
-  var rawPreMark = localStorage.getItem('tm_pre_endturn_mark');
-  var livePreMark = rawPreMark ? JSON.parse(rawPreMark) : null;
-  if (!livePreMark || livePreMark.snapshotId !== preSnapshotId || livePreMark.turn !== preTurn) {
-    throw new Error('pre_endturn marker mismatch');
+  if (!refereeFence) {
+    var rawPreMark = localStorage.getItem('tm_pre_endturn_mark');
+    marker = rawPreMark ? JSON.parse(rawPreMark) : null;
+    if (!marker || marker.snapshotId !== preSnapshotId || marker.turn !== preTurn)
+      throw new Error('pre_endturn marker mismatch');
   }
-  livePreMark.commitState = 'committed';
-  livePreMark.committedAt = Date.now();
-  localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(livePreMark));
+  marker.commitState = 'committed';
+  marker.committedAt = Date.now();
+  try { localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(marker)); }
+  catch (markerError) { if (!refereeFence) throw markerError; }
   if (typeof _tmAdoptCommittedWorldSnapshot !== 'function'
       || _tmAdoptCommittedWorldSnapshot(state, {
         turn: preTurn,
@@ -750,7 +750,7 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
       if (reason?.code === 'AI_ABORTED') txn.offlineRefereeStopped = true;
       var storageReceipt = txn.turnStorageFailure && txn.turnStorageFailure.error === reason ? txn.turnStorageFailure.receipt : null;
       txn.offlineRefereeRollbackCause = globalThis.TM?.Referee?.Turn?.rollbackCause?.(reason, storageReceipt);
-      if (storageReceipt?.stage === 'canonical-save' && storageReceipt.outcome === 'aborted' && txn.preEndTurnSnapshotId)
+      if (storageReceipt?.stage === 'canonical-save' && storageReceipt.outcome === 'aborted' && !storageReceipt.reason && txn.preEndTurnSnapshotId)
         txn.offlineRefereeAbortedPoint = txn.preEndTurnSnapshotId;
     }
     if (txn.captureSession) txn.captureSession.rolledBack = true;
@@ -880,6 +880,16 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
       campaign === GM._campaignId && timeline === GM._timelineId && committedTurn === GM.turn;
   };
   try {
+  var committedReceipt = txn && txn.canonicalSaveReceipt;
+  if (ownsCommit() && txn.offlineRefereePresentation && typeof txn.onRefereeArchive === 'function' &&
+      committedReceipt?.state === 'committed' && committedReceipt.transactionId === txn.transactionId &&
+      typeof ctx.meta.canonicalWorldPayload?.json === 'string') {
+    // The genuine paired write already owns this predecessor. Optional
+    // presentation, staging cleanup and desktop baseline adoption cannot
+    // revoke a committed native pair or leave the next round without it.
+    try { txn.onRefereeArchive(ctx.meta.canonicalWorldPayload.json, ctx.meta.canonicalWorldPayload.checksum, txn.transactionId); }
+    catch (archiveError) { _tmReportEndTurnBoundaryError(archiveError, 'referee archive proof'); }
+  }
   var responseRecovery = globalThis.TM && globalThis.TM.Endturn && globalThis.TM.Endturn.ResponseRecovery;
   if (responseRecovery) responseRecovery.finish(txn, 'committed');
   if (ctx.meta.canonicalWorldSnapshot && typeof _tmAdoptCommittedWorldSnapshot === 'function') {
@@ -910,7 +920,6 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
   // ctx's input/results/record and transaction identity, never a rollback copy.
   // Unconfirmed writes, failed adoption and unfinished publication retain all
   // recovery material. SaveReconcile reaches this same boundary after readback.
-  var committedReceipt = txn && txn.canonicalSaveReceipt;
   if (txn && txn.committed === true && !txn.rolledBack && !txn.saveWriteUnconfirmed
       && !ctx.meta.saveWriteUnconfirmed && ctx.meta.committedSnapshotAdopted === true
       && !ctx.meta.stagedTurnData && committedReceipt && committedReceipt.state === 'committed'
@@ -919,11 +928,6 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
       && ['autosave', 'slot_0'].every(function(id) { return committedReceipt.slots.some(function(slot) {
         return slot.id === id && slot.campaignId === txn.campaignId && slot.timelineId === txn.timelineId;
       }); })) {
-    if (txn.offlineRefereePresentation && typeof txn.onRefereeArchive === 'function' &&
-        typeof ctx.meta.canonicalWorldPayload?.json === 'string') {
-      try { txn.onRefereeArchive(ctx.meta.canonicalWorldPayload.json, ctx.meta.canonicalWorldPayload.checksum); }
-      catch (archiveError) { _tmReportEndTurnBoundaryError(archiveError, 'referee archive proof'); }
-    }
     txn.gm = null;
     txn.p = null;
     if (txn.captureSession) {
@@ -1015,6 +1019,7 @@ async function _endTurnCore(options){
   _turnTxn.onCommitted = options && options.onCommitted;
   if (_refereeTrial?.offline) {
     _turnTxn.offlineRefereePresentation = true;
+    _turnTxn.refereeSaveFence = _refereeTrial.offline.fence;
     if (_refereeTrial.turn === 1) _turnTxn.refereeInitialArchive = Object.freeze({
       sid: _refereeTrial.sid, actor: _refereeTrial.actor, faction: _refereeTrial.faction, ruler: _refereeTrial.ruler
     });

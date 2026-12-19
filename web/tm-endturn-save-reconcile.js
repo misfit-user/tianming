@@ -37,7 +37,8 @@
         if (!payload || typeof payload.json !== 'string') throw new Error('没有完整待提交状态，不能自动采用磁盘结果');
         var slots = await Promise.all(['autosave','slot_0'].map(function(id) { return db.load(id); }));
         if (!current(job)) throw new Error('核对期间世界已改变');
-        if (!slots.every(function(row) { return row && JSON.stringify(row.gameState) === payload.json; })) throw new Error('双槽内容与本回合完整状态不一致，继续保留待核对状态');
+        if (!slots.every(function(row) { return row && JSON.stringify(row.gameState) === payload.json &&
+          (!job.txn.refereeSaveFence || row.refereeWriteId === job.txn.transactionId); })) throw new Error('双槽内容与本回合完整状态不一致，继续保留待核对状态');
         if (typeof job.ctx.meta.acceptReconciledCommit !== 'function') throw new Error('缺少提交回执接收入口');
         if (!job.acknowledged && !db.acknowledgeWriteOutcome(job.id)) throw new Error('还有其他未确认写入，不能解除保护');
         job.acknowledged = true;
@@ -65,7 +66,7 @@
           if (last.restored && typeof job.txn.onRefereeRestore === 'function') {
             // Only an actual late abort of the canonical pair retains the
             // already-confirmed pre-turn recovery point for a fresh review.
-            var point = last.state === 'aborted' && !job.pre && job.txn.rolledBack ? job.txn.preEndTurnSnapshotId : null;
+            var point = last.state === 'aborted' && !job.pre && !outcome.reason && job.txn.rolledBack ? job.txn.preEndTurnSnapshotId : null;
             job.txn.onRefereeRestore(last.state, point || null);
           }
         } else if (typeof root.toast === 'function') {

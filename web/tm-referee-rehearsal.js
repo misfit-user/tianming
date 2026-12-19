@@ -99,9 +99,10 @@
       const proof=await read.call(db,sid);
       if(db!==w.TM_SaveDB||!resumeMenu(menu)||!proof)return fail(mode==='initial'?'未能核到唯一尚未封盘的首回恢复点。':'找不到可核的原隔离双槽。');
       const {actor,faction,ruler,campaignId,timelineId,turn}=proof.stamp;
-      const anchor=proof.anchor?Object.freeze({turn:proof.anchor.stamp.turn,json:proof.anchor.json,stamp:proof.anchor.stamp}):null;
+      const anchor=proof.anchor?Object.freeze({turn:proof.anchor.stamp.turn,json:proof.anchor.json,stamp:proof.anchor.stamp,
+        writeId:proof.anchor.writeId,timestamp:proof.anchor.timestamp}):null;
       stagedArchive={...menu,sid,actor,faction,ruler,campaign:campaignId,timeline:timelineId,
-        factory,archive:Object.freeze({mode,turn,json:proof.json,stamp:proof.stamp,anchor})};
+        factory,archive:Object.freeze({mode,turn,json:proof.json,stamp:proof.stamp,anchor,writeId:proof.writeId,timestamp:proof.timestamp})};
       return {ok:true};
     }catch(_){return fail('未能核对原隔离双槽。');}
     finally{opening=false;}
@@ -445,7 +446,9 @@
       const row=await db.load(id);
       if(!valid()||!row||row.id!==id||row.type!=='auto'||row.turn!==proof.turn||
          row.campaignId!==s.campaign||row.timelineId!==s.timeline||
-         proof.stamp&&JSON.stringify(row.refereeArchive)!==JSON.stringify(proof.stamp)||JSON.stringify(row.gameState)!==proof.json)return null;
+         proof.writeId&&row.refereeWriteId!==proof.writeId||
+         proof.stamp&&(JSON.stringify(row.refereeArchive)!==JSON.stringify(proof.stamp)||row.timestamp!==proof.timestamp)||
+         JSON.stringify(row.gameState)!==proof.json)return null;
       if(id==='slot_0'&&readState)return row.gameState;
     }
     return true;
@@ -636,12 +639,22 @@
       }
       const gate=R.Turn.originalCouncilGate(s.g);
       if(gate)return {...gate,sameView:same(s)};
+      // A valid opened archive is a candidate predecessor, not a write reservation.
+      // Pass its original generation to native IDB; never replace it with
+      // whatever another document recently stored in the same shelf.
+      const prior=turn===1?null:s.archive;
+      if(turn!==1&&prior?.turn!==turn)return {ok:false,state:'blocked',sameView:true,reason:'请重新展卷，核对原预演双槽。'};
+      const resumed=s.reopened?.proof;
+      const click=s.recheck?.snapshotId??(resumed?.mode==='initial'||resumed?.mode==='next'?resumed.stamp.snapshotId:
+        turn===1?null:undefined);
+      const fence=Object.freeze({prior:prior&&Object.freeze({turn,writeId:prior.writeId,stamp:prior.stamp&&JSON.stringify(prior.stamp),timestamp:prior.timestamp}),click});
       const reply=s.factory({turn,sid:s.sid});
       if(typeof reply!=='function'||!currentStart())return {ok:false,state:'blocked',sameView:same(s)};
       const stale=R.Turn.originalCouncilGate(s.g);
       if(stale)return {...stale,sameView:same(s)};
       const parentArchive=s.archive?.turn===turn?(s.archive.stamp?.checksum||s.archive.checksum):null;
       const port={
+        fence,
         ...(typeof parentArchive==='string'&&/^[a-f0-9]{64}$/.test(parentArchive)?{parentArchive}:{}),
         model:(conv,opt)=>{
           if(!same(s)||controller.signal.aborted||s.g.turn!==turn)
@@ -740,9 +753,10 @@
           };
           onCommitted?.(s.g.turn,locate,review);
         },
-        archive:(json,checksum)=>{
-          if((busy===job||!busy&&s.pendingCommit)&&same(s)&&s.g.turn===turn+1&&typeof json==='string'&&json)
-            s.archive=Object.freeze({turn:turn+1,json,checksum});
+        archive:(json,checksum,writeId)=>{
+          if((busy===job||!busy&&s.pendingCommit)&&same(s)&&s.g.turn===turn+1&&typeof json==='string'&&json&&
+             typeof writeId==='string'&&writeId)
+            s.archive=Object.freeze({turn:turn+1,json,checksum,writeId});
         },
         checkpoint:(snapshotId,json)=>{
           if(busy===job&&same(s)&&s.g.turn===turn&&!checkpoint&&

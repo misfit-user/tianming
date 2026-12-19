@@ -139,6 +139,16 @@
     return (g.turn===p.turn||g.turn===p.turn+1)&&seat.a.id===p.actor&&v.side===p.side&&v.region===p.region&&
       v.p.name===p.name&&v.p._lastUpdated===p.turn&&v.old===p.after&&json(v.p)===p.saved&&v.jurisdiction===p.jurisdiction;
   }
+  function dayMemory(g,entry) {
+    const p=entry?.memo,h=p&&publicProject(g,p.project);
+    if(!h||!p||JSON.stringify(g._refereeDayProjectReceipt)!==JSON.stringify(p)||
+       p.campaign!==g._campaignId||p.timeline!==g._timelineId&&
+         (p.timeline!==g._parentTimelineId||g._forkTurn!==p.turn)||g.turn!==p.turn||
+       h.seat.a.id!==p.actor||h.v.side!==p.side||h.v.region!==p.region||h.v.p.type!=='学堂'||
+       h.v.old!==p.after||h.v.p._lastUpdated!==p.turn||json(h.v.p)!==entry.project)return null;
+    return '此前已核日序 '+p.fromDay+' 至 '+p.toDay+'：'+trialFact({name:h.v.p.name,before:p.before,after:p.after})+
+      ' 这已办结，不是本日窗的新进展；不要重做或记入此次成史。';
+  }
   function trialApply(ctx,offer,degree,reason,matter,receipt){
     const own=R.Turn.current(ctx),g=own.g,guards=global.TM.AIChange?.WriteGuards;
     if(!own.ruler||!guards?.runAtomicMutation||!(own.offline||own.configured))return {ok:false,reason:'本位原项目落账未装载'};
@@ -152,7 +162,7 @@
       return trialRetained(g,p)?{ok:true,proof:p}:{ok:false,reason:'原项目实数和回执不相符'};
     });
   }
-  R.ProjectProgress={view:view,land:land,pathProof:pathProof,trialView,trialOffers,trialFact,trialApply,trialRetained};
+  R.ProjectProgress={view:view,land:land,pathProof:pathProof,trialView,trialOffers,trialFact,trialApply,trialRetained,dayMemory};
   W.define({name:'projectProgress',field:'project_updates',
     description:'先看 projectProgress:项目编号。只续推明确记有所属方和实辖州的在办商队或学堂，每回合一次。不完工、不动银钱或营造案。',
     parameters:{type:'object',additionalProperties:false,required:['project','side','degree','reason'],properties:{

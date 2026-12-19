@@ -196,7 +196,8 @@ async function run(mode){
    }
    await desk.click(page,label);
    const first=await read();
-   if(mode!=='school-positive'){
+   const recall=mode.startsWith('school-recall-');
+   if(mode!=='school-positive'&&!recall){
      assert.equal(first[0],null);assert.equal(first[1],null);
      assert.equal(original().progress,mode==='school-stale-confirm'?19:18);
      assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(c.GM._refereeDayProjectReceipt,undefined);
@@ -213,16 +214,78 @@ async function run(mode){
    }
    assert.deepEqual(first[0].gameState,first[1].gameState);
    assert.equal(JSON.stringify([g.guoku,g.neitang,g._buildingOrders,g.shijiHistory]),economy);
-   assert((await K.stepDay(g,{silent:true})).ok);
-   page=open();assert(desk.select(page,label),text(page.opts.content));
+   if(mode==='school-recall-portable'){
+     let exported;
+     c.TM.fileExport={saveJsonParts(parts){exported=parts.join('');return Promise.resolve({mode:'download'});}};
+     await c.SaveManager.exportSave(0);assert(exported,'actual portable writer');
+     const copy=JSON.parse(exported);assert.equal(copy.gameState.GM.activeProjects[0].progress,20);
+     assert.equal(copy.gameState.GM._refereeDayProjectReceipt,undefined);
+     // A copy created by the preceding build can still carry its old local note.
+     copy.gameState.GM._refereeDayProjectReceipt=first[0].gameState.GM._refereeDayProjectReceipt;
+     c.FileReader=class{readAsText(){this.onload({target:{result:JSON.stringify(copy)}});}};
+     assert(await c.SaveManager.importSave({},2));
+     assert.equal((await db.load('slot_2')).gameState.GM._refereeDayProjectReceipt,undefined);
+     assert.equal((await db.load('slot_2')).gameState.GM.activeProjects[0].progress,20);
+     assert.deepEqual((await read()).slice(0,2),first.slice(0,2),'the prior original stays intact');
+   }
+   if(mode==='school-recall-reopen'||mode==='school-recall-portable'){
+     c.renderGameState=no;c.enterGame=no;
+     assert(await c.SaveManager.loadFromSlot(mode==='school-recall-portable'?2:0));
+     assert.equal(c.GM.activeProjects[0].progress,20);
+     if(mode==='school-recall-reopen')assert(c.GM._refereeDayProjectReceipt&&c.SaveManager.configuredPhysicalParent(c.GM)?.token);
+   }
+   if(mode==='school-recall-private')original()._confidential=true;
+   if(mode==='school-recall-stamp-change')c.GM._refereeDayProjectReceipt={...c.GM._refereeDayProjectReceipt,receipt:'r29'};
+   if(mode==='school-recall-mirror'){
+     const saved=structuredClone(first[0].gameState);saved.GM.activeProjects[0].progress=21;
+     assert(await disk.api.save('autosave',saved,{turn:1,type:'auto',campaignId:g._campaignId,timelineId:g._timelineId}));
+   }
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   page=open();
+   if(mode==='school-recall-portable'){
+     assert(!desk.select(page,label));assert.match(text(page.opts.content),/日窗试办须有核实为空/);
+     assert.equal(c.GM._refereeDayProjectReceipt,undefined);assert.equal(unexpected,0);
+     return console.log('PASS portable export and old imported copy retain real project but no authorized local day recall');
+   }
+   assert(desk.select(page,label),text(page.opts.content));
    assert.doesNotMatch(text(page.opts.content),/本方在办义学/);
-   judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
-   for(const record of (await read()).slice(0,2)){
+   const fixed=configuredDayJudge(c,1,2,'',1),expectRecall=!['school-recall-private','school-recall-mirror','school-recall-stamp-change'].includes(mode);
+   let seen=0,oldWires=wires;
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-turn'){
+       const material=packet.messages[0].text;
+       assert.equal(material.includes('此前已核日序 0 至 1：本方在办义学 18% → 20%'),expectRecall,material);
+       if(++seen===1&&mode==='school-recall-goes-private')original()._confidential=true;
+     }else assert.doesNotMatch(JSON.stringify(packet),/本方在办义学/);
+     return fixed(packet,opts);
+   };
+   await desk.click(page,label);
+   const second=await read();
+   if(mode==='school-recall-mirror'){
+     assert.equal(wires,oldWires);assert.deepEqual(second[1],first[1]);
+     return console.log('PASS a changed original mirror never issues prior-window memory');
+   }
+   if(mode==='school-recall-goes-private'){
+     assert.equal(seen,1);assert.deepEqual(second.slice(0,2),first.slice(0,2));
+     assert.equal(original()._confidential,undefined);
+     return console.log('PASS late source privacy stops recall and leaves prior native saves');
+   }
+   assert.equal(seen,6);
+   for(const record of second.slice(0,2)){
      assert.deepEqual(clocks(record),[1,2,2,2]);assert.equal(record.gameState.GM.activeProjects[0].progress,20);
-     assert.deepEqual(record.gameState.GM._refereeDayProjectReceipt,first[0].gameState.GM._refereeDayProjectReceipt);
+     if(expectRecall)assert.deepEqual(record.gameState.GM._refereeDayProjectReceipt,first[0].gameState.GM._refereeDayProjectReceipt);
+   }
+   if(mode==='school-recall-expiry'){
+     assert((await K.stepDay(c.GM,{silent:true})).ok);
+     page=open();assert(desk.select(page,label));
+     const follow=configuredDayJudge(c,2,3,'',1);let followWires=0;
+     judge=(packet,opts)=>{assert.doesNotMatch(JSON.stringify(packet),/本方在办义学/);followWires++;return follow(packet,opts);};
+     await desk.click(page,label);assert.equal(followWires,7);
+     const next=await read();assert.deepEqual(clocks(next[1]),[1,3,3,3]);
+     assert.equal(next[1].gameState.GM.activeProjects[0].progress,20);
    }
    assert.equal(unexpected,0,JSON.stringify(outOfScope));
-   return console.log('PASS actual NewUI public school receives one audited 18→20 native day write; next day does not repeat');
+   return console.log('PASS native day project memory gated by original same-shelf proof and retained source',mode);
  }
  if(mode.startsWith('rollover-')){
    const firstAlreadySealed=mode!=='rollover-empty';

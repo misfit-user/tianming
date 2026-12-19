@@ -36,7 +36,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
   const sheet=juan({title:'联网裁判试办',note:offer.daySpan?'只限本位的已走日窗':'只限本位的当前回合',width:'34rem',onClosing:()=>{if(!confirmed)done();},
     content:h('div',
       h('p',offer.daySpan
-        ? '这不是离线预演。确认后，将已走日序 '+offer.daySpan.from+' 至 '+offer.daySpan.to+' 和五面核阅清单交给本机所设主模型。可能多次调用并计费；不推进日期、不再结月账。'
+        ? '这不是离线预演。确认后，将已走日序 '+offer.daySpan.from+' 至 '+offer.daySpan.to+' 和五面核阅清单交给本机所设主模型；若前窗有仍可公开、可按原档核对的短记要，也一并参阅。可能多次调用并计费；不推进日期、不再结月账。'
         : '这不是离线预演。确认后，本回合可核的原案和回执将交给典章已配置的主模型。可能多次调用并计费。本试办不改用另一家模型或未确认的中转。'),
       ready?h('p',offer.relayOrigin
         ? '网页可能经本机已设的中转 '+offer.relayOrigin+' 传送本回合请求和 API 密钥。'

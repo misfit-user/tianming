@@ -839,6 +839,11 @@
     if(!win||win!==ref.txn.clockWindow||!ctx.meta.clockDriven||!chosen.archiveFence||ref.txn.postTurnCourt||clockTurns.has(ctx))
       throw message('REFEREE_TRIAL_CLOCK','没有核定本次日窗；没有改走普通推演。');
     const project=chosen.dayProject, phase=chosen.clockPhase, api=R.ProjectProgress;
+    // Only a neutral following window can recall this preceding, already
+    // committed fact. It cannot turn recollection into a second writer.
+    const previous=!project&&global.TM_SaveDB?.configuredDayProjectMemory?.(chosen.archiveFence);
+    const remembered=previous?api?.dayMemory(ref.g,previous):null;
+    if(remembered)phase.recall={previous,remembered};
     const matter=project?'p/'+ref.turn+'/project/day-school':null;
     const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
     const docket=R.Docket.create(project?[...faces,{id:matter,title:'本方在办学堂',kind:'project',known:true,important:true}]:faces);
@@ -891,7 +896,11 @@
         }});
     }
     let wireError;
-    const beforeWire=()=>{try{current(ctx);assertNoDrafts(ref.g);}catch(error){wireError=error;throw error;}};
+    const beforeWire=()=>{try{
+      current(ctx);assertNoDrafts(ref.g);
+      if(remembered&&api.dayMemory(ref.g,previous)!==remembered)
+        throw message('REFEREE_SOURCE_CHANGED','前一日窗的公开记要已失去原据。');
+    }catch(error){wireError=error;throw error;}};
     async function send(conv,opts,stage='judge'){
       beforeWire();
       const reply=await configuredCall(ref,conv,opts,beforeWire);
@@ -903,8 +912,9 @@
     const judge=R.createRun({docket,tools,call:send,signal:ref.signal,
       callOptions:{id:'referee-turn',maxTokens:900},limits:{calls:14,tokens:20000,ms:4*60*1000},
       gate:()=>{beforeWire();if(scope.auditFailed)throw message('REFEREE_INCOMPLETE','学堂独立核账未通过，不封存。');return '';},
-      system:project?'你只核已经走过的日窗及唯一已确认的公开学堂。此案先 inspectDaySchool，另轮 advanceDaySchool，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。不可新增其他政务、完工、拨款。':'你只核已经走过的同月日窗。没有政令、人物、账目或新事实可供裁断。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
-      firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。只核这五个面：\n'+docket.render()});
+      system:project?'你只核已经走过的日窗及唯一已确认的公开学堂。此案先 inspectDaySchool，另轮 advanceDaySchool，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。不可新增其他政务、完工、拨款。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
+      firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
+        (remembered?'\n'+remembered+'\n':'')+(project?'只核这五面和一份原在办学堂：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
@@ -1223,6 +1233,16 @@
       if(day?.phase!=='verified'||ref.g.turn!==ref.turn||!ctx.meta.clockInferenceMarked||
          !ref.configured.clockPhase.staged||ref.txn.clockWindow!==ref.configured.clockWindow)
         throw message('REFEREE_RESULT_INVALID','没有同事务日窗与已核五面，不封存。');
+      const recall=ref.configured.clockPhase.recall;
+      if(recall){
+        const {previous,remembered}=recall;
+        const projects=canonical&&Array.isArray(canonical.activeProjects)?
+          canonical.activeProjects.filter(x=>x?.id===previous.memo.project):[];
+        if(R.ProjectProgress.dayMemory(ref.g,previous)!==remembered||canonical&&
+           (JSON.stringify(canonical._refereeDayProjectReceipt)!==JSON.stringify(previous.memo)||
+            projects.length!==1||JSON.stringify(projects[0])!==previous.project))
+          throw message('REFEREE_SOURCE_CHANGED','日窗封存前，前一日窗公开记要原据已变。');
+      }
       if(ref.configured.dayProject){
         const {projectProof:p,seal}=ref.configured.clockPhase;
         const rows=canonical&&Array.isArray(canonical.activeProjects)?canonical.activeProjects.filter(x=>x?.id===p?.id):[];

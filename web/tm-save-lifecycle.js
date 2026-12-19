@@ -1771,7 +1771,8 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
   var _portable = window.TM?.Referee?.PublicHistory?.portableWorld;
   if(_portable&&(!window.TM?.RefereeRehearsalStorage?.name||
       ['file-import','desktop-import'].includes(loadOptions.source))) _incomingGM=_portable(_incomingGM,{
-    retainConfiguredQuota:loadOptions.source==='slot-0'&&loadOptions.retainConfiguredQuota===true
+    retainConfiguredQuota:loadOptions.source==='slot-0'&&loadOptions.retainConfiguredQuota===true,
+    retainDayProject:loadOptions.source==='slot-0'
   });
   // B2+ 读档一次性还原：若存档省略了官方剧本本体或未改动的官方地图静态几何，在此一次性拉齐再入后续校验与重绑定。
   if (typeof window !== 'undefined' && window.TMOfficialScenarioLoader && typeof window.TMOfficialScenarioLoader.hydrateLoadedWorld === 'function') {

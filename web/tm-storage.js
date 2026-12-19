@@ -1146,22 +1146,41 @@ var TM_SaveDB = (function() {
       st.lastInferenceDay===(completed?win.toDay:win.fromDay)&&
       (prior?st.day>=win.fromDay&&st.day<=win.toDay:st.day===win.toDay);
   }
+  function _configuredDayProjectMemory(primary,mirror,g,st,win) {
+    var seal=primary._configuredDaySeal,memo=g._refereeDayProjectReceipt;
+    if(!seal||!memo||Object.keys(memo).length!==16||
+       JSON.stringify(seal)!==JSON.stringify(mirror._configuredDaySeal)||
+       !/^[a-f0-9]{32}$/.test(primary.archiveWriteVersion||'')||
+       seal.to!==win.fromDay||seal.to!==st.day||seal.to!==st.lastInferenceDay||
+       seal.sequence!==st.inferenceSeq||!Number.isFinite(seal.from)||seal.from<st.lastMonthlyDay||seal.from>=seal.to||
+       memo.schema!==1||memo.campaign!==st.campaign||memo.timeline!==st.timeline||memo.actor!==st.actor||
+       memo.turn!==st.turn||memo.monthlySeq!==st.monthlySeq||memo.fromDay!==seal.from||memo.toDay!==seal.to||
+       memo.inferenceSeq!==seal.sequence||memo.matter!=='p/'+st.turn+'/project/day-school'||
+       typeof memo.receipt!=='string'||!/^r[1-9]\d{0,9}$/.test(memo.receipt)||
+       typeof memo.project!=='string'||!Array.isArray(g.activeProjects)||
+       !Number.isSafeInteger(memo.before)||memo.before<0||memo.after!==memo.before+2||memo.after>=100)
+      return null;
+    var projects=g.activeProjects.filter(p=>p?.id===memo.project),p=projects[0];
+    if(projects.length!==1||p.type!=='学堂'||p.progress!==memo.after||p._lastUpdated!==memo.turn||p.factionId!==memo.side)return null;
+    return Object.freeze({memo:Object.freeze({...memo}),project:JSON.stringify(p)});
+  }
   async function _configuredClockPredecessor(primary,mirror,win,rolled) {
     try {
-      if((primary._compressed===true)!==(mirror._compressed===true))return false;
+      if((primary._compressed===true)!==(mirror._compressed===true))return null;
       function body(row) {
         return row._compressed===true ? SaveCompression.decompress(row.gameState) :
           typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
       }
       var pair=await Promise.all([body(primary),body(mirror)]);
-      if(typeof pair[0]!=='string'||pair[0]!==pair[1])return false;
-      var st=_configuredClockState(JSON.parse(pair[0]));
-      if(!st||st.campaign!==primary.campaignId||st.timeline!==primary.timelineId)return false;
-      if(!rolled)return _configuredClockHasPhase(st,win,false,true);
+      if(typeof pair[0]!=='string'||pair[0]!==pair[1])return null;
+      var state=JSON.parse(pair[0]),st=_configuredClockState(state);
+      if(!st||st.campaign!==primary.campaignId||st.timeline!==primary.timelineId)return null;
+      if(!rolled)return _configuredClockHasPhase(st,win,false,true)?
+        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win)}:null;
       return st.sid===rolled.sid&&st.actor===rolled.actor&&st.turn===rolled.previousTurn&&st.monthlySeq===rolled.previousMonth&&
         st.lastMonthlyDay===rolled.previousDay&&st.lastInferenceDay===rolled.fromDay&&st.inferenceSeq===rolled.sequence&&
-        st.day>=rolled.fromDay&&st.day<rolled.day;
-    }catch(_){return false;}
+        st.day>=rolled.fromDay&&st.day<rolled.day?{memo:null}:null;
+    }catch(_){return null;}
   }
   function _configuredClockCurrentPayload(payload,fence,meta) {
     if(!fence?.source?.clock)return true;
@@ -1200,7 +1219,7 @@ var TM_SaveDB = (function() {
        opening.connection!==connection||opening.campaignId!==expect.campaignId||opening.timelineId!==expect.timelineId))return null;
     var earlier=rolled?rolled.previousTurn:expect.turn;
     if(expect.clockWindow!==undefined&&(!clock||!expect.archiveSource&&!opening))return null;
-    var ids=['autosave','slot_0','pre_endturn'];
+    var ids=['autosave','slot_0','pre_endturn'],prior=null;
     var records=await _readCanonicalArchivePair('configured-turn-anchor',ids), before={};
     for (var i=0;i<ids.length;i++) {
       var key=ids[i], record=records[i];
@@ -1227,10 +1246,13 @@ var TM_SaveDB = (function() {
       if (primary.archiveWriteVersion || mirror.archiveWriteVersion) {
         if (!primary.archiveWriteVersion || primary.archiveWriteVersion!==mirror.archiveWriteVersion) return null;
       } else if (before.slot_0.raw!==before.autosave.raw) return null;
-      if(clock&&(!await _configuredClockPredecessor(primary,mirror,clock,rolled)||_db!==connection||!_available||_writeSafety))return null;
+      if(clock){
+        prior=await _configuredClockPredecessor(primary,mirror,clock,rolled);
+        if(!prior||_db!==connection||!_available||_writeSafety)return null;
+      }
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,dayProjectMemory:prior?.memo||null,
       parentVersion:clock&&/^[a-f0-9]{32}$/.test(records[1]?.archiveWriteVersion||'')?records[1].archiveWriteVersion:null});
     return token;
   }
@@ -2364,6 +2386,7 @@ var TM_SaveDB = (function() {
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
+    configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,
     captureFreshConfiguredClockShelf: captureFreshConfiguredClockShelf,
     configuredSourceFromRecord: configuredSourceFromRecord,
     configuredClockSourceIdentity: token=>_configuredReadSources.get(token)?.clock||null,

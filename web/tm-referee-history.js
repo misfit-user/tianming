@@ -178,7 +178,7 @@
     for(const t of rows(g?._edictTracker))for(const r of rows(t?.outcomes))
       if(configuredQuotaAudit(r))delete r._refereeReceipt.independent;
   }
-  function portableWorld(g,{retainConfiguredQuota=false}={}){
+  function portableWorld(g,{retainConfiguredQuota=false,retainDayProject=false}={}){
     if(!obj(g))return g;
     const strip=list=>Array.isArray(list)&&list.some(r=>obj(r)&&Object.hasOwn(r,'_refereeCloseout'))
       ?list.filter(r=>!obj(r)||!Object.hasOwn(r,'_refereeCloseout')):list;
@@ -188,7 +188,9 @@
       if(out===g)out={...g};
       out[key]=value;
     };
-    for(const key of ['_refereePublicCarry','_refereePublicFailures'])if(Object.hasOwn(g,key)){
+    const localKeys=['_refereePublicCarry','_refereePublicFailures'];
+    if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
+    for(const key of localKeys)if(Object.hasOwn(g,key)){
       if(out===g)out={...g};
       delete out[key];
     }

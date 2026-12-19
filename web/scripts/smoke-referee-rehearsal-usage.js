@@ -5,7 +5,7 @@ const {setup,installJudge}=require('./smoke-referee-exam-quota-turn');
 const {tick}=require('./lib-storage-read-deadlines');
 const plain=x=>JSON.parse(JSON.stringify(x));
 const count=x=>[...JSON.stringify(x)].length;
-const input=conv=>count({system:conv.system,messages:conv.messages,tools:conv.tools});
+const input=conv=>count(conv);
 async function stock(){
   const w=await setup(),actual=[],shown=[];
   const hook=w.hook;

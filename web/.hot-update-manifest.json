@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "644297d2aeb341c303cb5faddfe66fa8da8a9b8b2346e92c6d655a193423dbd4",
-      "size": 35407
+      "sha256": "7f566a59c87400b2787ce67713ab0f11f14c0fde72ae2113e60e9a4d37882225",
+      "size": 35453
     },
     {
       "path": "tm-referee-turn.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "536db7de6c38e6072f512dd7ed92aa56c6a68d3bb24e3548df3e510f2c9deec1",
+      "sha256": "99850c91114400d777affc143b45d477cb4ee57f9f6d83981ae51e2fee75cdfd",
       "size": 180102
     },
     {

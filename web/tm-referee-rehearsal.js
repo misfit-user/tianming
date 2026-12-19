@@ -515,7 +515,8 @@
           const drive=waitReply(async()=>{
             if(timeOut())throw Object.assign(Error('已到本回合离线答复时限'),{code:'AI_ABORTED'});
             const measured=metered||check.charsLimit;
-            const sent=measured?packetChars({system:conv.system,messages:conv.messages,tools:conv.tools}):0;
+            // Meter the same complete conversation handed to the driver below (including transport).
+            const sent=measured?packetChars(conv):0;
             function stopCharacters(){
               if(optional){optionalCheckSkipped=true;return skip;}
               budgetStop='chars';controller.abort();

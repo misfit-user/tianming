@@ -11,13 +11,19 @@ function answer(text,calls=[]){return{ok:true,text,assistant:{role:'assistant',t
 function scripted(c,{source,tool,story='good',rejectFacet=false,own=false,audit=null}){
   let queue,serial=0,storyCalls=0,writes=0,audits=0,auditReceipt,decisionClose,wasDecisionClose=false;
   const judge=(conv,opt)=>{
-    if(opt.id==='referee-transfer-audit'){
+    if(opt.id==='referee-transfer-audit'||opt.id==='referee-office-audit'){
       const p=JSON.parse(conv.messages[0].text),l=p.ledger,wants=audit?.answers?.[audits++]??'accept';
-      assert(own&&tool==='transferPublic'&&decisionClose,'unexpected authority for a second audit');
+      const expected=tool==='transferPublic'?'referee-transfer-audit':tool==='fillVacancy'?'referee-office-audit':'';
+      assert(own&&opt.id===expected&&decisionClose,'unexpected authority for a second audit');
       assert.equal(conv.tools.length,0);assert.equal(conv.messages.length,1);
       assert.equal(p.receipt,auditReceipt);assert.equal(p.claim,decisionClose.account);
-      assert.equal(l.currency,'银');assert.equal(l.out.amount,l.paid);assert.equal(l.in.amount,l.paid);
-      assert.notEqual(l.out.account,l.in.account);
+      if(tool==='transferPublic'){
+        assert.equal(l.currency,'银');assert.equal(l.out.amount,l.paid);assert.equal(l.in.amount,l.paid);
+        assert.notEqual(l.out.account,l.in.account);
+      }else{
+        assert.equal(l.before,'实缺');assert.equal(l.after,'已任一员');
+        assert.ok(l.office&&l.holder);
+      }
       audit?.check?.(p);
       return answer(JSON.stringify({accept:wants!=='deny',receipt:wants==='wrong'?'r999':auditReceipt}));
     }
@@ -65,6 +71,8 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false,audit=
         auditReceipt=prior.content.match(/^【回执 (r[1-9][0-9]*)/)?.[1];
         assert(auditReceipt);
         writes++;
+      }else if(prior.name==='closeMatter'&&prior.isError&&wasDecisionClose&&audit&&/原实账回执或核账范围已变/.test(prior.content)){
+        queue=[];
       }else if(prior.name==='closeMatter'&&prior.isError&&wasDecisionClose&&audit&&/独立核账/.test(prior.content)){
         if(!/不得封盘/.test(prior.content))queue.unshift(['closeMatter',{...decisionClose}]);
         else queue=[];

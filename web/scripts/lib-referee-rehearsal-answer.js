@@ -5,11 +5,13 @@ function fixedAnswer({source='',tool='',badStory=false}={}){
   let queue=null,serial=0,originalClose=null,originalReceipt=null;
   const answer=(text,calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
   return (conversation,opt)=>{
-    if(opt.id==='referee-transfer-audit'){
+    if(opt.id==='referee-transfer-audit'||opt.id==='referee-office-audit'){
       const p=JSON.parse(conversation.messages[0].text),l=p.ledger;
-      if(tool!=='transferPublic'||!originalReceipt||p.receipt!==originalReceipt||p.claim!==originalClose||
-         conversation.tools.length||l.currency!=='银'||l.out.account===l.in.account||
-         l.out.amount!==l.paid||l.in.amount!==l.paid)throw Error('unexpected fixed public treasury audit');
+      const match=opt.id==='referee-transfer-audit'?tool==='transferPublic'&&l.currency==='银'&&
+        l.out.account!==l.in.account&&l.out.amount===l.paid&&l.in.amount===l.paid:
+        tool==='fillVacancy'&&l.before==='实缺'&&l.after==='已任一员'&&l.office&&l.holder;
+      if(!match||!originalReceipt||p.receipt!==originalReceipt||p.claim!==originalClose||
+         conversation.tools.length)throw Error('unexpected fixed original audit');
       return answer(JSON.stringify({accept:true,receipt:originalReceipt}));
     }
     if(opt.id==='referee-chronicle'){

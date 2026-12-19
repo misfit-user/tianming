@@ -525,12 +525,13 @@
       return null;
     return r;
   }
+  const auditDisclosed=x=>disclosed(x)&&x.public!==false&&!x._private;
   function visibleDecisionAudit(s,item,tool){
     const choices=s.selected.get(item.id),x=choices?.length===1&&choices[0];
     const p=x&&unique(s.g._npcActionState?.politicalPending,'sourceId',x.source);
     const seat=R.Pending.playerSeat(s.g);
     return s.offline&&item.kind==='decision'&&!s.collisions.has(item.id)&&x?.tool===tool&&
-      disclosed(p)&&disclosed(p.decision)&&seat?.ruler&&seat.f.id===p.organizationId?{x,p}:null;
+      auditDisclosed(p)&&auditDisclosed(p.decision)&&seat?.ruler&&seat.f.id===p.organizationId?{x,p}:null;
   }
   function transferAuditMaterial(s,item,claim){
     const original=visibleDecisionAudit(s,item,'transferPublic');
@@ -545,6 +546,33 @@
       currency:'银',paid:n,out:Object.freeze({account:debit.accountId,amount:debit.amount,stock:r.stocks[0]}),
       in:Object.freeze({account:credit.accountId,amount:credit.amount,stock:r.stocks[1]})
     })});
+  }
+  function officeAuditMaterial(s,item,claim){
+    const original=visibleDecisionAudit(s,item,'fillVacancy');
+    if(!original)return null;
+    const {x,p}=original,r=receipt(s,item.id,x,s.book.of(item.id)),a=p.decision.actions[0];
+    if(!r||claim!==r.summary)return null;
+    // verify() ties the sole effective holder, original vacancy and treatment
+    // to the execution receipt. Do not send the person file or neighboring offices.
+    const seat=TM.FactionOffices.seat(s.g,{faction:{id:p.organizationId},positionId:a.positionId});
+    const pos=TM.OfficeHolderState.position(s.g,{organizationId:p.organizationId,positionId:a.positionId});
+    const raw=array(pos?.pos.actualHolders);
+    const target=unique(s.g.chars,'id',a.targetId);
+    if(!seat.ok||!pos||seat.seat.status!=='occupied'||seat.seat.recordedCount!==1||seat.seat.holders[0]?.canPerform!==true||
+        raw.length!==1||!auditDisclosed(raw[0])||raw[0].characterId!==a.targetId||raw[0].appointmentId!==r.actionId||
+        !auditDisclosed(target)||!line(target.name,128))return null;
+    return Object.freeze({receipt:r.receipt,claim,ledger:Object.freeze({
+      office:seat.seat.dept+'·'+seat.seat.position,before:'实缺',holder:target.name,after:'已任一员'
+    })});
+  }
+  const decisionAuditCases=[
+    ['transferPublic','transfer'],['fillVacancy','office']
+  ];
+  function auditedMaterial(s,item,claim,kind){
+    if(kind==='quota')return quotaAuditMaterial(s,item.id,claim);
+    if(kind==='transfer')return transferAuditMaterial(s,item,claim);
+    if(kind==='office')return officeAuditMaterial(s,item,claim);
+    return null;
   }
   function facetProof(s,item){
     if(!s.trial||item.kind!=='facet')return [];
@@ -624,17 +652,24 @@
     s.publicFailed=new Map();
     s.originalAudits=new Map();
     s.originalAuditRounds=new Map();
-    s.decisionAudits=new Map(docket.items().filter(item=>visibleDecisionAudit(s,item,'transferPublic')).map(item=>[item.id,'transfer']));
+    s.decisionAudits=new Map();
+    for(const item of docket.items())for(const [tool,kind] of decisionAuditCases){
+      if(visibleDecisionAudit(s,item,tool))s.decisionAudits.set(item.id,kind);
+    }
     function active(a,ctx){
       const s=scope(intake,ctx);
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
     }
     async function closeAudited(s,item,a,ctx,kind){
-      const materialOf=()=>kind==='quota'?quotaAuditMaterial(s,item.id,a.account):transferAuditMaterial(s,item,a.account);
+      const materialOf=()=>auditedMaterial(s,item,a.account,kind);
       const material=materialOf();
       // Wrong accounts/invalid engine proofs are still returned by the
       // native deterministic check without asking a verifier.
-      if(!material)return writes.closeMatter(ctx,item.id,{account:a.account});
+      if(!material){
+        const done={account:a.account};
+        return check(intake,ctx,item,done,s.book.of(item.id))?writes.closeMatter(ctx,item.id,done):
+          reject('本件原账未能独立确认，不得暂结');
+      }
       if(typeof reviewOriginal!=='function')return reject('本次原实账独立核账未装载');
       if(s.originalAuditRounds.get(item.id)===ctx.round)return reject('本轮本件已送独立核账，请先看核退回执');
       s.originalAuditRounds.set(item.id,ctx.round);
@@ -839,10 +874,11 @@
       if(item.status!=='closed'||decisions.length!==1)throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
       const x=decisions[0],r=receipt(s,item.id,x,s.book.of(item.id));
       if(!r)throw Error('原行动号或实账没有核齐');
-      if(s.decisionAudits.has(item.id)){
-        const audit=transferAuditMaterial(s,item,item.account);
+      const kind=s.decisionAudits.get(item.id);
+      if(kind){
+        const audit=auditedMaterial(s,item,item.account,kind);
         if(!audit||s.originalAudits.get(item.id)!==JSON.stringify(audit))
-          throw Error('两库实付暂落，但本案尚无同号独立核账确认');
+          throw Error('原决定暂落实账，但本案尚无同号独立核账确认');
       }
       const p=unique(s.g._npcActionState.politicalPending,'sourceId',x.source);
       rows.push({source:x.source, actionId:r.actionId, receipt:r.receipt, matter:item.id,

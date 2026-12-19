@@ -531,7 +531,7 @@
             actualCalls++;exchanged+=sent;
             if(metered){
               const kind=opt?.id==='referee-turn'?'judge':opt?.id==='referee-chronicle'?'chronicle':
-                optional||['referee-quota-audit','referee-transfer-audit'].includes(opt?.id)?'verify':'other';
+                optional||['referee-quota-audit','referee-transfer-audit','referee-office-audit'].includes(opt?.id)?'verify':'other';
               usage.calls++;usage[kind]++;usage.sent+=sent;
             }
             let response;

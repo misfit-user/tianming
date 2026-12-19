@@ -288,7 +288,8 @@
   }
   const originalAuditRules={
     quota:['referee-quota-audit','检对这一个公开取士制度回执：结案所称的额度前后是否一致，是否越报开科、录取或其他执行，回执中有的效果也不得漏报。'],
-    transfer:['referee-transfer-audit','检对这一个本方公库的同号实付回执：核对借项、贷项是否不同库，银数、实存与经过是否相符，不把申请或在途写作到账。']
+    transfer:['referee-transfer-audit','检对这一个本方公库的同号实付回执：核对借项、贷项是否不同库，银数、实存与经过是否相符，不把申请或在途写作到账。'],
+    office:['referee-office-audit','检对这一个本方单员实缺的任命回执：核同一职位由实缺变成一人实任，已任者与经过相符。不得当作代署、升迁、替换或另一次任命。']
   };
   function originalAuditPacket(rule,material){
     return {system:'你是独立核账人，不是主裁判。'+rule[1]+'不得追加事实或调用工具。只答 JSON：{"accept":true或false,"receipt":"原回执号"}。',

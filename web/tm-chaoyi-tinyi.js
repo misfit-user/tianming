@@ -106,6 +106,7 @@ function _ty2_openSetup() {
     html += '<select id="ty2-pending-pick" style="width:100%;padding:4px 6px;font-size:0.72rem;background:var(--color-elevated);border:1px solid var(--color-border);color:var(--color-foreground);border-radius:3px;" onchange="_ty2_pickPending(this)">';
     html += '<option value="">-- 从待议题目选择 --</option>';
     GM._pendingTinyiTopics.forEach(function(p, i) {
+      if(p?._nativeOpeningCourtDefer)return; // only the provenance-aware Court picker can resume it
       html += '<option value="' + i + '">' + escHtml((p.topic||'').slice(0, 60)) + '</option>';
     });
     html += '</select></div>';
@@ -176,6 +177,7 @@ function _ty2_pickPending(sel) {
   var i = parseInt(sel.value);
   if (isNaN(i) || !GM._pendingTinyiTopics[i]) return;
   var p = GM._pendingTinyiTopics[i];
+  if(p?._nativeOpeningCourtDefer)return;
   var input = _$('ty2-topic'); if (input) input.value = p.topic || '';
   // 携带经济改革元数据到下一步
   window._ty2_pendingMeta = p;
@@ -195,6 +197,7 @@ async function _ty2_startSession() {
   topic = topic.trim();
   if (!topic) { toast('请输入议题'); return; }
   var pendingMeta = window._ty2_pendingMeta || null;
+  if(pendingMeta?._nativeOpeningCourtDefer)return false;
   var typeR = document.querySelector('input[name="ty2-type"]:checked');
   var ttype = typeR ? typeR.value : 'other';
   var tcustom = (_$('ty2-type-custom')||{}).value || '';
@@ -1170,12 +1173,55 @@ function _ty2_buildDebateMemory(direction, counts) {
   };
 }
 
+function _ty3OriginalDeferProof(g,p,a,d){
+  return !!(d?.schema===1&&a?.schema===1&&d.decision==='defer'&&d.paper===p.id&&d.queue===p._tinyiQueuedId&&
+    d.campaign===g._campaignId&&['paper','queue','queuedTurn','actor','author','faction','campaign'].every(k=>d[k]===a[k])&&
+    Number.isSafeInteger(d.turn)&&d.turn>=d.queuedTurn&&d.turn<=a.turn&&a.turn<=g.turn&&
+    Number.isSafeInteger(d.day)&&d.day<=a.day&&d.day<=TM.SimTime.now(g)&&TM.Referee.PublicHistory.sourceIsUnrestricted(d)&&
+    (d.timeline===g._timelineId||window.StateSnapshot?.ownsNativeOriginal?.(g,'song-court-defer',d,d.turn)===true));
+}
+function _ty3OriginalDeferRow(d){
+  // Only the authorized Court picker resolves display text from the live paper.
+  return {_memId:d.paper,_memTinyiId:d.queue,turn:d.queuedTurn,sourceType:'memorial',status:'pending',
+    from:'廷议延议',_nativeOpeningCourtDefer:d};
+}
+// A human defer is not a chamber rejection or a seal. It preserves the
+// admitted original and writes its evidence with the existing court decision.
+function _ty3PrepareOriginalCourtDefer(){
+  const s=typeof _ty3OriginalCourtSeatings!=='undefined'&&_ty3OriginalCourtSeatings.get(CY._ty3);
+  if(!s?.opened||s.review)return undefined;
+  const g=GM,b=CY._ty2;
+  if(s.g!==g||s.p!==P||s.gen!==window._tmLoadGen||s.turn!==g.turn||s.day!==TM.SimTime.now(g)||
+     s.debate!==b||b.decision||b.topic!==s.topic)return null;
+  const f=_ty3OriginalCourtSource(s.q,s.admission);
+  if(f?.paper!==s.paper||f.key!==s.key||f.mine!==s.mine||f.sender!==s.sender||
+     f.paper._commitApplied!==true||!Object.isExtensible(f.paper)||
+     !Array.isArray(g._pendingTinyiTopics)||!Object.isExtensible(g._pendingTinyiTopics))return null;
+  const previous=Object.getOwnPropertyDescriptor(f.paper,'_nativeOpeningCourtDefer');
+  if(previous&&(!Object.hasOwn(previous,'value')||!previous.writable))return null;
+  return (record,append)=>{
+    if(record.decision!==b.decision||record.decision?.mode!=='defer'||record.topic!==s.topic||record.turn!==s.turn)return;
+    const d=Object.freeze({...s.admission,decision:'defer'});
+    append(_ty3OriginalDeferRow(d));
+    f.paper._nativeOpeningCourtDefer=d;
+  };
+}
 async function _ty2_decide(mode) {
   if (!CY._ty2) return;
+  var nativeDefer=mode==='defer'&&typeof _ty3PrepareOriginalCourtDefer==='function'?
+    _ty3PrepareOriginalCourtDefer():undefined;
+  if(nativeDefer===null){
+    if(typeof toast==='function'&&!CY._ty2.decision)toast('原奏或本位已变，未签延议。');
+    return;
+  }
   var counts = _ty2_countStances();
   var groups = _ty2_groupByStance();
   var decision = { mode: mode, counts: counts };
   var actualDirection = '';
+  const appendDefer=row=>{
+    if(!GM._pendingTinyiTopics)GM._pendingTinyiTopics=[];
+    GM._pendingTinyiTopics.push(row);
+  };
 
   // 众议方向按加权票（人头为体·党势为衡）·无权重字段时回退人头
   var _wSup = (typeof counts.supportW === 'number') ? counts.supportW : counts.support;
@@ -1204,8 +1250,7 @@ async function _ty2_decide(mode) {
     actualDirection = '留待再议';
     decision.direction = actualDirection;
     addCYBubble('皇帝', '此事兹事体大，留待再议。', false);
-    if (!GM._pendingTinyiTopics) GM._pendingTinyiTopics = [];
-    GM._pendingTinyiTopics.push({ topic: CY._ty2.topic, from: '廷议延议', turn: GM.turn });
+    if(!nativeDefer)appendDefer({ topic: CY._ty2.topic, from: '廷议延议', turn: GM.turn });
   }
 
   CY._ty2.decision = decision;
@@ -1264,14 +1309,16 @@ async function _ty2_decide(mode) {
   // 写入 courtRecords
   if (!GM._courtRecords) GM._courtRecords = [];
   var _isPostTurnTy = !!GM._isPostTurnCourt;
-  GM._courtRecords.push({
+  const courtRecord={
     turn: GM.turn,
     targetTurn: _isPostTurnTy ? (GM.turn + 1) : GM.turn,
     phase: _isPostTurnTy ? 'post-turn' : 'in-turn',
     topic: CY._ty2.topic, mode: 'tinyi',
     topicType: CY._ty2.topicType, participants: CY._ty2.attendees,
     stances: CY._ty2.stances || {}, decision: decision, stanceHistory: CY._ty2.stanceHistory
-  });
+  };
+  GM._courtRecords.push(courtRecord);
+  if(nativeDefer)nativeDefer(courtRecord,appendDefer);
   if (GM._courtRecords.length > 8) GM._courtRecords.shift();
   // 事件板
   if (typeof addEB === 'function') addEB('廷议', CY._ty2.topic + '：' + actualDirection);

@@ -834,11 +834,11 @@
       const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,_refereeNativeMintMonths,_refereeNativeLandLevyMonths,...ordinary}=out;
       out=ordinary;
     }
-    const localCourt=m=>obj(m)&&['_nativeOpeningCourtAdmission','_nativeOpeningCourtSeal','_nativeOpeningCourtReview',
+    const localCourt=m=>obj(m)&&['_nativeOpeningCourtAdmission','_nativeOpeningCourtDefer','_nativeOpeningCourtSeal','_nativeOpeningCourtReview',
       '_nativeOpeningCourtReviewOpened','_nativeOpeningCourtReviewSeal'].some(k=>Object.hasOwn(m,k));
     const stripCourt=m=>{
       if(!localCourt(m))return m;
-      const {_nativeOpeningCourtAdmission,_nativeOpeningCourtSeal,_nativeOpeningCourtReview,
+      const {_nativeOpeningCourtAdmission,_nativeOpeningCourtDefer,_nativeOpeningCourtSeal,_nativeOpeningCourtReview,
         _nativeOpeningCourtReviewOpened,_nativeOpeningCourtReviewSeal,...ordinary}=m;
       return ordinary;
     };
@@ -851,8 +851,9 @@
         const paper=heldPaper(h);
         return paper?{...h,_nativeOpeningCourtHold:{paper,copy:true}}:h;
       })};
-    if(rows(out?._pendingTinyiTopics).some(q=>q?._nativeOpeningCourtReview))
-      out={...out,_pendingTinyiTopics:out._pendingTinyiTopics.filter(q=>!q?._nativeOpeningCourtReview)};
+    const localAgenda=q=>q?._nativeOpeningCourtReview||q?._nativeOpeningCourtDefer;
+    if(rows(out?._pendingTinyiTopics).some(localAgenda))
+      out={...out,_pendingTinyiTopics:out._pendingTinyiTopics.filter(q=>!localAgenda(q))};
     if(rows(out?.memorials).some(localCourt))out={...out,memorials:out.memorials.map(stripCourt)};
     if(rows(out?._courtRecords).some(r=>localCourt(r)||r?._nativeOpeningCourtFollowReached))
       out={...out,_courtRecords:out._courtRecords.map(r=>{

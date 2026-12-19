@@ -2272,8 +2272,136 @@ async function run(mode){
      if(nativeSeal){
        await work;
        assert(c.CY._ty2.roundNum>=4);
-       const noSeal=mode.endsWith('defer');
-       await c._ty2_decide(noSeal?'defer':'majority');
+       const deferred=mode.includes('-seal-deferred-');
+       const noSeal=mode.endsWith('defer')||deferred;
+       if(deferred)c._ty2_enterDecide();
+       if(mode.endsWith('before-defer'))m(live()).public=false;
+       const deferAction=element('cy-footer')?.innerHTML.match(/onclick="(_ty2_decide\('defer'\))"/)?.[1];
+       if(deferred){assert(deferAction);await vm.runInContext(deferAction,c);}
+       else await c._ty2_decide(noSeal?'defer':'majority');
+       if(deferred){
+         const delayed=()=>q(live())[0], paper=()=>m(live()), held=()=>live()._ccHeldItems||[];
+         if(mode.endsWith('before-defer')){
+           assert.equal(count(),0);assert(!live()._pendingTinyiTopics.some(x=>x.from==='廷议延议'));
+           assert(!paper()._nativeOpeningCourtDefer);assert.equal(stage6().length,0);
+           return console.log('PASS original lost publicity before defer; stale decision cannot queue a freeform paper');
+         }
+         assert.equal(count(),1,'actual native defer must retain the same original in the pending book');
+         const proof=paper()._nativeOpeningCourtDefer;
+         assert(proof&&proof.paper===id&&proof.queue===original._memTinyiId);
+         assert.deepEqual(delayed()._nativeOpeningCourtDefer,proof);
+         assert(!JSON.stringify(delayed()).includes(reply)&&!JSON.stringify(delayed()).includes(raw.content.slice(0,24)));
+         assert.equal(proof.turn,1);assert.equal(proof.day,1);assert.equal(held().length,0);
+         assert.equal(stage6().length,0);assert(!paper()._nativeOpeningCourtSeal);
+         assert.equal(live()._courtRecords.filter(x=>x.decision?.mode==='defer').length,1);
+         await vm.runInContext(deferAction,c);
+         assert.equal(count(),1);assert.equal(live()._courtRecords.filter(x=>x.decision?.mode==='defer').length,1);
+         const useCourt=()=>{c.document=setup.document;c._$=id=>c.document.getElementById(id);c.getComputedStyle=setup.ctx.getComputedStyle;};
+         const shut=()=>{if(element('ty3-preaudit-bg'))c._ty3_paCancel();else c.closeChaoyi();Object.assign(c,deskDOM);};
+         shut();useCourt();assert(C.begin('tinyi'));
+         assert(!element('ty3-preaudit-bg')._ty3PendingRows.includes(delayed()),'not due in the original period');
+         shut();
+         Object.assign(c.P.ai,{key:'',url:'',model:''});c.localStorage.removeItem('tm_api');
+         const events=[];c.openGenericModal=(title,html)=>{if(title==='历史事件')events.push(html);};c.closeModal=no;
+         async function days(to){
+           while(T.now(live())<to){
+             const tick=await K.stepDay(live(),{silent:true,hasKey:false});assert(tick.ok,tick.reason);
+             for(const html of events.splice(0)){
+               const hit=html.match(/applyEventBranch\('([^']+)', 0\)/);if(hit)c.applyEventBranch(hit[1],0);
+             }
+             const evt=c.readRefereeSongCouncil?.();
+             if(evt?.choices?.length&&!evt.receipt)assert(c.chooseRefereeSongCouncil(evt.choices[0].index)?.ok);
+           }
+         }
+         await days(30);assert.equal(live().turn,2);
+         assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         const candidate=delayed();assert.deepEqual(candidate._nativeOpeningCourtDefer,proof);
+         if(mode.endsWith('copy')){
+           const originalSlot=await db.load('slot_1');
+           c.FileReader=class{readAsText(){this.onload({target:{result:JSON.stringify({gameState:originalSlot.gameState})}});}};
+           assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+           assert(!paper()._nativeOpeningCourtDefer);
+           useCourt();assert(C.begin('tinyi'));assert(!element('ty3-preaudit-bg')._ty3PendingRows.some(x=>x._memId===id));
+           shut();assert(await c.SaveManager.loadFromSlot(1));
+         }
+         if(mode.endsWith('cap')){
+           for(let i=0;i<24;i++){
+             const topic='新来例议'+String.fromCharCode(0x4e00+i)+'项';
+             assert(c._ty3_pushPendingTinyiTopic({topic},topic,[]));
+           }
+           assert.equal(live()._pendingTinyiTopics.length,24);assert.equal(count(),0);
+         }
+         if(mode.endsWith('duplicate')){
+           live()._pendingTinyiTopics.push({...delayed()});
+           useCourt();assert(C.begin('tinyi'));
+           assert(!element('ty3-preaudit-bg')._ty3PendingRows.some(x=>x?._memId===id));assert.equal(count(),2);
+           shut();return console.log('PASS ambiguous pending original is neither picked nor reconstructed');
+         }
+         useCourt();assert(C.begin('tinyi'));
+         const view=element('ty3-preaudit-bg');
+         assert(!c.CY._ty3_paMeta?._nativeOpeningCourtDefer,'next-period deferred original must not be auto-selected');
+         assert(view.innerHTML.includes('原奏延议'));
+         const pickOriginal=()=>{
+           const i=element('ty3-preaudit-bg')._ty3PendingRows.findIndex(x=>x?._memId===id);
+           assert(i>=0);c._ty3_paPickPending({value:String(i)});
+         };
+         if(mode.endsWith('same-title')){
+           pickOriginal();const visible=element('ty3-pa-topic').value;
+           c._ty3_paNewTopic();assert.equal(c.CY._ty3_paMeta,null);assert.equal(element('ty3-pa-topic').value,visible);
+           c._ty3_paChoose('public');assert(element('ty3-seating-bg'));assert.equal(count(),1);
+           c._ty3_phase1_startDebate();await work;c._ty2_enterDecide();
+           await c._ty2_decide('defer');
+           const loose=live()._pendingTinyiTopics.find(x=>x.from==='廷议延议'&&!x._memId);
+           assert(loose&&loose.topic===visible&&!loose._nativeOpeningCourtDefer);
+           assert.equal(count(),1);assert(deferred&&delayed()._nativeOpeningCourtDefer);
+           assert(!paper()._nativeOpeningCourtSeal);shut();
+           return console.log('PASS ordinary same-title defer is separate and does not consume or appropriate the original');
+         }
+         pickOriginal();assert.deepEqual(c.CY._ty3_paMeta._nativeOpeningCourtDefer,proof);
+         const physicallyQueued=mode.endsWith('cap')?0:1;
+         c._ty3_paChoose('private');assert(element('ty3-preaudit-bg'));assert.equal(count(),physicallyQueued);
+         if(mode.endsWith('late-privacy')||mode.endsWith('seat')||mode.endsWith('preview')){
+           if(mode.endsWith('late-privacy'))paper().visibility='private';
+           else if(mode.endsWith('preview'))desk.borrow(true);
+           else assert(c.TM.Player.possess(actor(live()).id).ok);
+           c._ty3_paChoose('public');
+           assert(!element('ty3-seating-bg'));assert.equal(count(),1);
+           assert.deepEqual(paper()._nativeOpeningCourtDefer,proof);assert.equal(stage6().length,0);
+           return console.log('PASS a restricted original or borrowed seat cannot revive the queued original',mode);
+         }
+         c._ty3_paChoose('public');assert(element('ty3-seating-bg'));assert.equal(count(),physicallyQueued);
+         c._ty3_phase1_startDebate();await work;assert.equal(count(),0);assert.equal(opened,2);
+         assert.equal(paper()._nativeOpeningCourtAdmission.turn,2);
+         assert.equal(stage6().length,0);assert.equal(held().length,0);
+         await c._ty2_decide('majority');
+         const draft=await until(()=>element('ty3-draft-bg'),'the reopened original must offer a fresh draft');
+         const documentRoute=draft.innerHTML.match(/onclick="(_ty3_phase5_skip\(\))"/)?.[1];
+         assert(documentRoute);vm.runInContext(documentRoute,c);
+         const panel=await until(()=>element('ty3-seal-bg'),'the reopened original must offer a fresh seal');
+         const action=panel.innerHTML.match(/onclick="(_ty3_phase6_doSeal\(false\))"/)?.[1];
+         assert(action);
+         const constants=c.scriptData||c.P;
+         constants.engineConstants={...constants.engineConstants,tinyiFollowUpDelay:1};
+         vm.runInContext(action,c);vm.runInContext(action,c);
+         const signed=paper()._nativeOpeningCourtSeal;
+         assert(signed&&signed.paper===id&&signed.queue===proof.queue&&signed.status==='issued');
+         assert.equal(signed.turn,2);assert.equal(signed.followUpTurn,3);assert.equal(stage6().length,1);
+         assert.equal(held().length,0);assert(!paper()._nativeOpeningCourtReviewSeal);
+         shut();assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         c._ty3_enqueueTinyiFollowUp({topicId:'unrelated-review',topic:'其他普通廷议',grade:'A',sealStatus:'issued',dueTurn:3});
+         await days(60);assert.equal(live().turn,3);
+         c._ty3_phase7_runFollowUpQueue(); // Actual ordinary follow-up consumer, also used after ordinary inference.
+         const receipt=(live().tinyi.followUpQueue||[]).filter(x=>x.topicId===signed.track);
+         assert.equal(receipt.length,1,'no grade-only consumer can clear the delayed original');
+         assert.equal(receipt[0]._nativeOpeningCourtFollowReached.day,60);
+         assert(!(live()._turnReport||[]).some(x=>x.type==='tinyi_follow_up'&&x.topicId===signed.track));
+         assert((live()._turnReport||[]).some(x=>x.type==='tinyi_follow_up'&&x.topicId==='unrelated-review'&&x.outcome==='fulfilled'));
+         assert(c._ty3ReadOriginalCourtDue(live())?.text.includes('尚无可核'));
+         assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         assert.equal(c._ty3ReadOriginalCourtDue(live())?.day,60);assert.equal(unexpected,0);
+         return console.log('PASS exact original defer, reopen and second human decision retain evidence; actual due month cannot guess execution',mode);
+       }
        if(noSeal){
          assert.equal(stage6().length,0);assert(!m(live())._nativeOpeningCourtSeal);
          assert.equal(unexpected,0);

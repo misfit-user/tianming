@@ -9189,7 +9189,10 @@
         "_ty2_stanceWeight",
         "_ty2_startDebate",
         "_ty2_startSession",
-        "_ty2_tagBubbleStance"
+        "_ty2_tagBubbleStance",
+        "_ty3OriginalDeferProof",
+        "_ty3OriginalDeferRow",
+        "_ty3PrepareOriginalCourtDefer"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -9549,6 +9552,7 @@
         "_ty3OriginalCourtStillSeated",
         "_ty3OriginalReviewScreen",
         "_ty3PaForecastTimer",
+        "_ty3PendingTopicText",
         "_ty3QueueOriginalCourtReview",
         "_ty3ReadOriginalCourtAnnal",
         "_ty3ReadOriginalCourtDue",

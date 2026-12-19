@@ -424,6 +424,8 @@
       for (const e of Array.isArray(g.edicts) ? g.edicts : [])
         if (e?._refereeSongTravelOrigin?.schema === 1) add('song-journey',e._refereeSongTravelOrigin,e.turn);
       const opening=(Array.isArray(g.memorials)?g.memorials:[]).find(x=>x?.id==='mem_jianyan_huangpan_wangbo_xingdong');
+      const postponed=opening?._nativeOpeningCourtDefer;
+      if(postponed?.schema===1)add('song-court-defer',postponed,postponed.turn);
       const seal=opening?._nativeOpeningCourtSeal;
       if(seal?.schema===1)add('song-court-seal',seal,seal.turn);
       const review=opening?._nativeOpeningCourtReview,finish=opening?._nativeOpeningCourtReviewSeal;

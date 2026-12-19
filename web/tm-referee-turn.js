@@ -970,7 +970,7 @@
       row?._refereeDayCloseout?.campaign===seal.campaign&&row._refereeDayCloseout.sequence===seal.sequence);
     return rows.length===1&&JSON.stringify(rows[0])===JSON.stringify(note);
   }
-  function appendDayNote(ref,win,proof,checked,closeout) {
+  function appendDayNote(ref,win,proof,checked,closeout,compilation) {
     const g=ref.g,prior=g._aiMemory;
     if(prior!=null&&!Array.isArray(prior))
       throw message('REFEREE_MEMO_INVALID','原记忆册格式不符，日窗未封存。');
@@ -984,7 +984,8 @@
         matter:proof.matter,receipt:proof.receipt,checked:Object.freeze(checked),
         ...(closeout?closeout.receiptOnly?{receiptOnlyBy:closeout.witness}:{recordedBy:closeout.witness}:{}),
         ...(proof.pairedReview?{pairedReview:Object.freeze(proof.pairedReview)}:{}),
-        ...(proof.pairedConstruction?{pairedConstruction:Object.freeze(proof.pairedConstruction)}:{})})});
+        ...(proof.pairedConstruction?{pairedConstruction:Object.freeze(proof.pairedConstruction)}:{}),
+        ...(compilation?{compilation}:{})})});
     if(bank.some(row=>row?.id===note.id||own(row)&&row._refereeDayCloseout.sequence===sequence))
       throw message('REFEREE_MEMO_INVALID','本日窗已有同号记要，不能再封。');
     // Ring cap for our own structural notes, not ordinary or older memory.
@@ -1389,6 +1390,7 @@
     // Retain the actual five-face closeout and any separately pre-signed
     // local consequence, not a made-up entry or made-up historian response.
     // The real rollover and the named historic choice keep their prior path.
+    let compilation;
     if(visible.length||chosen.rolled&&!phase.monthHistoryWithheld||chosen.daySong){
       const opts={id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal};
       const included=[reliefArrival,completion].filter(Boolean);
@@ -1411,14 +1413,21 @@
       }
       const order=await compile();
       if(!withheld&&order?.ok!==true)throw message('REFEREE_STORY_UNVERIFIED','未能取得本日窗的史官答复。');
-      let selected=!changed()&&parseOrder(orderCandidate(order),visible);
+      let candidate=!changed()&&orderCandidate(order),selected=parseOrder(candidate,visible);
       // One tool-free correction if there is still valid material and budget;
       // an approved relay can consume the second physical wire attempt.
       if(!selected&&!changed()&&visible.length&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
         const again=await compile(true);
-        selected=!changed()&&parseOrder(orderCandidate(again),visible);
+        candidate=!changed()&&orderCandidate(again);
+        selected=parseOrder(candidate,visible);
       }
       phase.annalReceiptOnly=!selected;
+      // The reply arranges a body; only already-verified source types may
+      // supply its words. Keep no drafted prose or duplicate ledger in saves.
+      if(selected?.length&&included.length===selected.length&&
+         selected.every(row=>included.some(source=>source.receipt===row.id))){
+        compilation=Object.freeze({style:candidate.style,order:Object.freeze(selected.map(row=>row.id))});
+      }
       // Only the still valid sources below can get original annal marks.
     }
     if(project){
@@ -1492,7 +1501,7 @@
     if(chosen.nativeSalary)scope.salary=R.PublicHistory.stageNativeSalary(ref.g,win,chosen.rolled,chosen.nativeSalary);
     if(chosen.nativeCentral)scope.central=R.PublicHistory.stageNativeCentralMonth(ref.g,win,chosen.rolled,chosen.nativeCentral);
     if(chosen.nativeMint)scope.mint=R.PublicHistory.stageNativeMintMonth(ref.g,win,chosen.rolled,chosen.nativeMint);
-    scope.note=appendDayNote(ref,win,source,checked,scope.closeout);
+    scope.note=appendDayNote(ref,win,source,checked,scope.closeout,compilation);
     phase.closeoutReceiptOnly=scope.closeout?.receiptOnly===true;
     if(landRelief||springMarket){
       scope.civilAnnal=R.PublicHistory.stageNativeCivilAnnal(ctx,source.kind,(landRelief||springMarket).edict,

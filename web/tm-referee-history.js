@@ -426,31 +426,76 @@
     const header=previousOnly?'【前窗已核民生·仅作前情】':'【原档已核民生·只读】';
     return ()=>current()?header+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
   }
-  function nativeMonthRecapRows(g,sequence){
-    if(!Number.isSafeInteger(sequence)||sequence<1||g?.clock?.inferenceSeq!==sequence)return [];
+  function nativeMonthNote(g,sequence){
+    const clock=g?.clock;
+    if(!Number.isSafeInteger(sequence)||sequence<1||!Number.isSafeInteger(clock?.inferenceSeq)||
+       clock.inferenceSeq<sequence)return null;
     const row=one(g._aiMemory,n=>n?.id==='referee-day-closeout:'+sequence||
       n?._refereeDayCloseout?.campaign===g._campaignId&&n?._refereeDayCloseout?.sequence===sequence);
-    const memo=row?._refereeDayCloseout, day=g.clock.lastMonthlyDay,turn=g.turn;
-    if(memo?.schema!==1||memo.sequence!==sequence||memo.campaign!==g._campaignId||
-       typeof memo.timeline!=='string'||!memo.timeline||memo.toDay!==day||g.clock.lastInferenceDay!==day||
-       !Number.isSafeInteger(memo.fromDay)||memo.fromDay<day-30||memo.fromDay>=day||row.turn!==turn||
+    const memo=row?._refereeDayCloseout,day=memo?.toDay,turn=row?.turn;
+    if(memo?.schema!==1||row.id!=='referee-day-closeout:'+sequence||
+       memo.sequence!==sequence||memo.campaign!==g._campaignId||
+       typeof memo.timeline!=='string'||!memo.timeline||!Number.isSafeInteger(day)||day<30||
+       !Number.isSafeInteger(clock.lastInferenceDay)||clock.lastInferenceDay<day||
+       !Number.isSafeInteger(turn)||turn<2||turn>g.turn||
+       !Number.isSafeInteger(memo.fromDay)||memo.fromDay<day-30||memo.fromDay>=day||
        !sourceIsUnrestricted(row)||!sourceIsUnrestricted(memo)||
        !Array.isArray(memo.checked)||memo.checked.length!==5||new Set(memo.checked).size!==5||
-       !memo.checked.every(r=>/^r[1-9]\d{0,9}$/.test(r)))return [];
-    const joint=memo.kind==='native-month-annals',targets=[];
+       !memo.checked.every(r=>/^r[1-9]\d{0,9}$/.test(r)))return null;
+    return {memo,sequence,day,turn};
+  }
+  function nativeMonthReferences({memo,turn}){
+    const joint=memo.kind==='native-month-annals',slots=[];
     if((joint||memo.kind==='relief-arrival')&&memo.matter==='p/'+turn+'/closeout/day-relief-arrival'&&memo.receipt)
-      targets.push([memo,R.ReliefGrant?.filedReliefRecap(g,memo.receipt,sequence)]);
+      slots.push({kind:'relief',source:memo});
     if(joint||memo.kind==='granary-completion'){
-      const proof=joint?memo.pairedConstruction:memo;
-      if(proof?.kind==='granary-completion'&&proof.matter==='p/'+turn+'/closeout/day-granary-completion'&&
-         proof.receipt&&(!joint||proof.receipt!==memo.receipt)&&sourceIsUnrestricted(proof))
-        targets.push([proof,global.TM.BuildingOrders?.filedGranaryRecap(g,proof.receipt,sequence)]);
+      const source=joint?memo.pairedConstruction:memo;
+      if(source?.kind==='granary-completion'&&source.matter==='p/'+turn+'/closeout/day-granary-completion'&&
+         source.receipt&&(!joint||source.receipt!==memo.receipt))slots.push({kind:'works',source});
     }
-    const common=[memo.kind,memo.campaign,memo.timeline,memo.fromDay,day,turn,sequence,memo.checked];
-    return targets.filter(([,r])=>r&&r.day===day&&r.turn===turn&&r.timeline===memo.timeline&&
-      originalNativeMonth(g,{prior:turn-1,day,month:r.month})).map(([p,r])=>({
-        from:memo.fromDay,text:r.text,proof:JSON.stringify([common,p.matter,p.receipt,r.proof])
-      }));
+    return slots;
+  }
+  function nativeMonthSources(g,note,references){
+    const {memo,sequence,day,turn}=note;
+    return references.flatMap(({kind,source})=>{
+      if(!sourceIsUnrestricted(source))return [];
+      const r=kind==='relief'?R.ReliefGrant?.filedReliefRecap(g,source.receipt,sequence):
+        global.TM.BuildingOrders?.filedGranaryRecap(g,source.receipt,sequence);
+      return r&&r.day===day&&r.turn===turn&&r.timeline===memo.timeline&&
+        originalNativeMonth(g,{prior:turn-1,day,month:r.month})?[{kind,source,...r}]:[];
+    });
+  }
+  function nativeMonthRecapRows(g,sequence){
+    const note=nativeMonthNote(g,sequence);
+    if(!note||g.clock.inferenceSeq!==sequence||g.clock.lastMonthlyDay!==note.day||
+       g.clock.lastInferenceDay!==note.day||g.turn!==note.turn)return [];
+    const {memo,day,turn}=note,common=[memo.kind,memo.campaign,memo.timeline,memo.fromDay,day,turn,sequence,memo.checked];
+    return nativeMonthSources(g,note,nativeMonthReferences(note)).map(({source,text,proof})=>({
+      from:memo.fromDay,text,proof:JSON.stringify([common,source.matter,source.receipt,proof])
+    }));
+  }
+  function readNativeDayBodies(g){
+    const TM=global.TM;
+    if(g!==global.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||
+       g._clockMonthlyBusy||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       global.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
+    const seqs=new Set(rows(g._aiMemory).filter(r=>r?._refereeDayCloseout?.compilation).map(r=>r._refereeDayCloseout.sequence));
+    return [...seqs].flatMap(sequence=>{
+      const note=nativeMonthNote(g,sequence),recipe=note?.memo.compilation;
+      if(!sourceIsUnrestricted(recipe)||!['annal','plain'].includes(recipe.style)||!Array.isArray(recipe.order))return [];
+      const refs=nativeMonthReferences(note),order=recipe.order;
+      if(!refs.length||order.length!==refs.length||new Set(order).size!==order.length||
+         !order.every(id=>typeof id==='string'&&refs.some(({source})=>source.receipt===id)))return [];
+      const facts=new Map(nativeMonthSources(g,note,refs).map(row=>[row.source.receipt,row]));
+      const body=order.flatMap(id=>{
+        const r=facts.get(id);
+        if(!r)return [];
+        const label=r.kind==='relief'?'赈运原据':'工程原据';
+        return [recipe.style==='annal'?'【'+label+'】'+r.text:r.text];
+      }).join('\n');
+      return body?[{id:'referee-day-text:'+sequence,day:note.day,turn:note.turn,body}]:[];
+    }).sort((a,b)=>b.day-a.day).slice(0,20);
   }
   function hasNativeMonthRecap(g){
     return g?.clock?.lastMonthlyDay===g?.clock?.lastInferenceDay&&nativeMonthRecapRows(g,g?.clock?.inferenceSeq).length>0;
@@ -1094,6 +1139,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,prepareNativeMonthRecap,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,readNativeDayBodies,prepareNativeMonthRecap,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

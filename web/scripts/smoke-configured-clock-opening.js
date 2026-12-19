@@ -4105,14 +4105,17 @@ async function run(mode){
      assert.equal(completion.day,monthDay);assert.equal(completion.turn,period);
      assert.equal(completion.month,K.configuredMonthlyReceipt(c.GM));assert.equal(completion.order,key);
      assert(!completion.annal);
-     const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
-     const archive=()=>catalog().filter(x=>x.type==='义仓工竣入史');
+     const arc=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return {catalog,CATS,AUTH};})',c)(String,x=>x);
+     const {catalog}=arc,archive=()=>catalog().filter(x=>x.type==='义仓工竣入史');
      c.__newui={game:{perspective:desk.perspective}};
      assert.equal(archive().length,0);
      const restricted=mode.endsWith('private')&&!mode.endsWith('relief-private'),unproven=mode.endsWith('unproven');
      if(restricted)source().accessPolicy='ruler';
      if(unproven)delete order(c.GM)._nativeGranaryCompletion;
-     const archiveRelief=()=>catalog().filter(x=>x.type==='赈银原据入史'),jointSourceHidden=mixed&&mode.endsWith('relief-private');
+     const archiveRelief=()=>catalog().filter(x=>x.type==='赈银原据入史'),
+       monthBook=()=>catalog().filter(x=>x.type==='日窗实录正文'),jointSourceHidden=mixed&&mode.endsWith('relief-private');
+     const styled=mode.includes('-book-'),plain=mode.endsWith('-book-plain');
+     assert.equal(monthBook().length,0);
      if(jointSourceHidden)reliefInk().accessPolicy='ruler';
      const realCredit=mixed?structuredClone(credit()):null;
      if(mixed){
@@ -4150,7 +4153,7 @@ async function run(mode){
          const ids=summary.rows.map(x=>x.id).reverse();
          if(mode.endsWith('omitted'))ids.pop();
          if(mode.endsWith('duplicate'))ids[1]=ids[0];
-         return answer(JSON.stringify({order:ids,style:'annal'}));
+         return answer(JSON.stringify({order:plain?ids.reverse():ids,style:plain?'plain':'annal'}));
        }
        assert.equal(packet.tools.length,0);archived++;
        const summary=JSON.parse(packet.messages[0].text);
@@ -4188,6 +4191,29 @@ async function run(mode){
        assert.deepEqual(clocks(final[0]),[2,30,30,3]);
        const hasWorks=!restricted&&!lateWorks&&!queuedBoth,hasRelief=!jointSourceHidden&&!lateRelief&&!queuedBoth;
        assert.equal(archive().length,hasWorks?1:0);assert.equal(archiveRelief().length,hasRelief?1:0);
+       if(styled){
+         const body=monthBook()[0]?.body||'',works='甲州义仓据原营造单工竣',grant='丙州赈银首期净入';
+         assert.equal(monthBook().length,1,'the independently compiled order must produce a readable source-bound body in the ordinary archive');
+         assert(monthBook()[0].privateLocal);assert.equal(monthBook()[0].when,'第 30 日');
+         assert.equal(monthBook()[0].text,body);assert(body.includes(works)&&body.includes(grant));
+         assert.equal(body.indexOf(works)<body.indexOf(grant),!plain);
+         assert.match(body,plain?/^[^【].*赈银/s:/^【工程原据】/);
+         assert(body.includes('不作全款到账')&&body.includes('不记开仓'));
+         assert.doesNotMatch(body,/native-granary-completion:|first-credit:/);
+         const screenRoot=h('main'),shell=(...args)=>Object.assign(h(...args),{addEventListener:no,setAttribute:no,querySelector:()=>null}),events={};
+         const make=vm.runInContext('(function(h,replaceChildren,num){'+src('ui/screens/archive.js')+';return createArchive;})',c)(
+           shell,(el,...children)=>el.replaceChildren(...children),String);
+         const view=make({root:screenRoot,game:{archive:arc,on:(key,fn)=>{events[key]=fn;}},profile:()=>({annals:{archive:'史馆'}})});
+         view.show(monthBook()[0].id);
+         assert.equal(text(pick(screenRoot,n=>n?.tag==='div.sg-text')),body,'actual archive pane renders the composed text');
+         if(mode.endsWith('-book-read-scope')){
+           reliefInk().accessPolicy='ruler';events['game:changed']();
+           assert.doesNotMatch(text(pick(screenRoot,n=>n?.tag==='div.sg-text')),/赈银|丙州/);
+           delete reliefInk().accessPolicy;events['game:changed']();assert.equal(text(pick(screenRoot,n=>n?.tag==='div.sg-text')),body);
+         }
+         view.hide();
+       }
+       if(badOrder||lateRelief||lateWorks||queuedBoth)assert.equal(monthBook().length,0,'a neutral fallback is not a composed historian body');
        if(lateRelief||lateWorks||queuedBoth){
          const tag=final[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout;
          assert.equal(tag.kind,hasWorks?'granary-completion':hasRelief?'relief-arrival':'facets');
@@ -4202,6 +4228,23 @@ async function run(mode){
        }
        assert(await c.SaveManager.loadFromSlot(0));
        assert.equal(archive().length,hasWorks?1:0);assert.equal(archiveRelief().length,hasRelief?1:0);
+       if(styled){
+         assert.equal(monthBook().length,1);
+         const precise=monthBook()[0].body;
+         assert(!c.TM.Referee.PublicHistory.portableWorld(final[0].gameState.GM)._aiMemory?.some(n=>n._refereeDayCloseout));
+         const oldPerspective=c.__newui.game.perspective;
+         c.__newui.game.perspective=()=>({previewing:true});assert.equal(monthBook().length,0);
+         c.__newui.game.perspective=oldPerspective;
+         if(mode.endsWith('-book-read-scope')){
+           reliefInk().accessPolicy='ruler';assert.equal(monthBook().length,1);
+           assert.doesNotMatch(monthBook()[0].body,/赈银|丙州/);assert.match(monthBook()[0].body,/义仓/);
+           source().accessPolicy='ruler';assert.equal(monthBook().length,0);
+           delete reliefInk().accessPolicy;delete source().accessPolicy;assert.equal(monthBook()[0].body,precise);
+           const stamp=c.GM._aiMemory.at(-1)._refereeDayCloseout.compilation;
+           stamp.order=[stamp.order[0],stamp.order[0]];assert.equal(monthBook().length,0);
+           assert(await c.SaveManager.loadFromSlot(0));assert.equal(monthBook()[0].body,precise);
+         }
+       }
        if(hasWorks&&hasRelief){
          const rewrites=[credit().annal.receipt,mark(c.GM).annal.receipt],stock=economics();
          assert((await K.stepDay(c.GM,{silent:true})).ok);
@@ -4224,6 +4267,10 @@ async function run(mode){
          page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
          assert.deepEqual([credit().annal.receipt,mark(c.GM).annal.receipt],rewrites);
          assert.equal(economics(),stock);assert.equal(archive().length+archiveRelief().length,masked||queuedMask||worksHidden&&!pointerHidden?1:2);
+         if(styled){
+           assert.equal(monthBook().length,1,'archive正文 is not limited to the immediately following prompt');
+           assert(await c.SaveManager.loadFromSlot(0));assert.equal(monthBook().length,1);
+         }
          if(recap){
            assert.equal(shots.length,6,'existing five faces and completion only; no extra memory call');
            const book='【前窗已核月结实账·只读往事】',grant='丙州赈银首期净入',works='甲州义仓据原营造单工竣';

@@ -148,7 +148,9 @@
       ['awaiting_courier_decision','courier_reply_drafted','courier_reply_sent','courier_reply_returned'].includes(p.status)||p.operation?.type==='referee_courier_reply'||
       typeof p.id==='string'&&p.id.startsWith('candidate:referee-courier-reply:'));
   }
-  function portableWorld(g){
+  const hasConfiguredQuotaAudit=g=>rows(g?._edictTracker).some(t=>rows(t?.outcomes).some(r=>
+    r?.source==='exam-places-ledger'&&r._refereeReceipt?.independent?.schema===2));
+  function portableWorld(g,{retainConfiguredQuota=false}={}){
     if(!obj(g))return g;
     const strip=list=>Array.isArray(list)&&list.some(r=>obj(r)&&Object.hasOwn(r,'_refereeCloseout'))
       ?list.filter(r=>!obj(r)||!Object.hasOwn(r,'_refereeCloseout')):list;
@@ -179,7 +181,8 @@
     // Keep the public statute outcome; the independent confirmation belongs
     // to the original shelf, not a portable or ordinary-play copy.
     const source=g._edictTracker;
-    const stamped=r=>r?.source==='exam-places-ledger'&&obj(r._refereeReceipt)&&Object.hasOwn(r._refereeReceipt,'independent');
+    const stamped=r=>r?.source==='exam-places-ledger'&&obj(r._refereeReceipt)&&Object.hasOwn(r._refereeReceipt,'independent')&&
+      !(retainConfiguredQuota&&r._refereeReceipt.independent?.schema===2);
     if(Array.isArray(source)&&source.some(t=>rows(t?.outcomes).some(stamped))){
       replace('_edictTracker',source.map(t=>!rows(t?.outcomes).some(stamped)?t:{
         ...t,outcomes:t.outcomes.map(r=>{
@@ -209,5 +212,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,isCourierReply,isCourierReplyCue,restrictedActions};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,isCourierReply,isCourierReplyCue,restrictedActions};
 })(typeof window!=='undefined'?window:globalThis);

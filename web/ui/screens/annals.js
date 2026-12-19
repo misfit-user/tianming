@@ -198,7 +198,7 @@ export function openAnnals({ game, profile, idx = null, onArchive, onOriginalCou
       ...(onArchive ? [{ label: `入${t.archive}`, onclick: ({ close }) => { const id = cur ? `shiji-${cur.idx}` : ''; close('ok'); onArchive(id); } }] : [])]
   });
   edges();
-  if(game.refereeTrial?.isWorld?.()&&typeof game.on==='function'){
+  if(typeof game.refereeTrial?.readPublicAnnals==='function'&&typeof game.on==='function'){
     for(const name of ['view:changed','game:entered','game:left'])
       unsubscribe.push(game.on(name,()=>{invalidated=true;clearProof();}));
     for(const name of ['game:changed','game:advanced'])

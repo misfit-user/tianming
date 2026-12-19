@@ -254,6 +254,81 @@ async function tryDeviceSetup(x,wire){
  assert.deepEqual((await x.saved()).map(r=>r.GM.turn),[x.initial+1,x.initial+1]);
  console.log('PASS device setup handoff rejects archive fields, restores failed storage, then still needs explicit turn confirmation');
 }
+async function inspectConfiguredQuota(x,wire,id){
+ const {c,g}=x,no=()=>{};
+ const base=g._timelineId,turn=x.initial,fact='每科取士名额 350 → 370，尚未开科。',label='查看本回合公开实账';
+ const source=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+ const make=(code,args)=>vm.runInContext('(function('+Object.keys(args).join(',')+'){'+code+'})',c)(...Object.values(args));
+ const selectSource=source('ui/adapter/select.js'),adapter=source('ui/adapter/game.js');
+ const select=make(selectSource.slice(selectSource.indexOf('\nconst txt ='),selectSource.indexOf('// 外间所知')).replace(/^export /gm,'')+
+   ';return {annal};',{G:()=>c.GM,w:c});
+ let borrowed=false;
+ const b=adapter.slice(adapter.indexOf('  readPublicAnnals(idx'),adapter.indexOf('  readPublicReviewAnnals(idx'));
+ const refereeTrial=make('return {'+b+'};',{w:c,perspective:()=>({previewing:borrowed}),rehearse:()=>c.TM.Referee.Rehearsal});
+ const open=make(source('ui/screens/annals.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')+';return openAnnals;',
+   {h,num:String,hant:String,replaceChildren:(node,...kids)=>node.replaceChildren(...kids),juan(opts){
+     let done;
+     return {opts,body:{querySelector:()=>null},el:{querySelectorAll:()=>[]},closed:new Promise(r=>{done=r;}),close(){opts.onClosing();done();}};
+   }});
+ const listeners=new Map(),on=(event,f)=>{
+   const set=listeners.get(event)||new Set();set.add(f);listeners.set(event,set);return ()=>set.delete(f);
+ };
+ const fire=event=>{for(const f of listeners.get(event)||[])f();};
+ Object.assign(c,{addEventListener:no,removeEventListener:no});
+ function page(index){
+   return open({game:{select,refereeTrial,on},profile:()=>({annals:{title:'史册'}}),idx:index});
+ }
+ let idx=c.GM.shijiHistory.findIndex(r=>r.turn===turn);assert(idx>=0);
+ let a=page(idx),click=pick(a.opts.content,n=>n.tag==='button.q-yapai'&&text(n)===label);
+ assert(click,'the real ordinary annals screen must offer the audited original');click.props.onclick();
+ assert(text(a.opts.content).includes(fact));assert.match(text(a.opts.content),/本件已独立核账/);
+ assert.equal(refereeTrial.readPublicAnnals(idx+1,turn),null);
+ borrowed=true;fire('view:changed');assert(!text(a.opts.content).includes(fact));
+ borrowed=false;click.props.onclick();assert(!text(a.opts.content).includes(fact));a.close();
+ const sent=wire.length;restoreFixture(c);c.renderGameState=no;const el=c._$;c._$=ident=>({...el(ident),value:''});
+ assert.equal(await uiLoader(c).load('slot:0'),true);
+ assert.equal(c.GM._parentTimelineId,base);assert.notEqual(c.GM._timelineId,base);assert.equal(wire.length,sent);
+ idx=c.GM.shijiHistory.findIndex(r=>r.turn===turn);assert(idx>=0);
+ a=page(idx);
+ click=pick(a.opts.content,n=>n.tag==='button.q-yapai'&&text(n)===label);assert(click);click.props.onclick();
+ assert(text(a.opts.content).includes(fact));assert.match(text(a.opts.content),/不是现在名额/);a.close();
+ const edict=c.GM.edicts.find(e=>e.id===id),history=c.GM.shijiHistory[idx],row=c.GM._edictTracker.find(e=>e.id===id);
+ const witness=row.outcomes[0]._refereeReceipt, seal=witness.independent;
+ for(const [obj,key,value] of [[edict,'_private',true],[history,'_private',true],
+   [witness,'number','r999'],[seal,'after',371],[seal,'timeline','tml_other_archive_123'],[c.GM,'_forkTurn',turn]]){
+   const old=obj[key],had=Object.hasOwn(obj,key);
+   obj[key]=value;assert.equal(refereeTrial.readPublicAnnals(idx,turn),null,key);
+   if(had)obj[key]=old;else delete obj[key];
+   assert.equal(refereeTrial.readPublicAnnals(idx,turn),fact,key+' restored');
+ }
+ const portable=c.TM.Referee.PublicHistory.portableWorld(c.GM);assert.notEqual(portable,c.GM);
+ assert.equal(portable._edictTracker.find(r=>r.id===id).outcomes[0]._refereeReceipt.independent,undefined);
+ const originalWorld=c.GM;c.GM=portable;assert.equal(refereeTrial.readPublicAnnals(idx,turn),null);c.GM=originalWorld;
+ const today=c.TM.SimTime.now(c.GM);
+ x.useFixedJudge();const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert(desk.select(desk.last(),'确认联网试办本回合'));assert.equal(wire.length,sent);
+ await desk.click(desk.last(),'确认联网试办本回合');
+ assert.equal(wire.length>sent,true);assert.equal(c.TM.SimTime.now(c.GM),today+30);
+ for(const slot of await x.saved()){
+   assert.equal(slot.GM.turn,turn+2);assert.equal(slot.P.keju.quotaPerExam,370);
+   assert.equal(slot.GM._edictTracker.find(r=>r.id===id).outcomes.length,1);
+ }
+ assert.equal(refereeTrial.readPublicAnnals(idx,turn),fact);
+ const raw=(await x.db.api.load('slot_0')).gameState;
+ const altered=structuredClone(raw);altered.P.keju.quotaPerExam=371;
+ assert.equal(await x.db.api.save('autosave',altered,{type:'auto',turn:altered.GM.turn}),true);
+ assert.equal(await uiLoader(c).load('slot:0'),true);
+ assert.equal(c.P.keju.quotaPerExam,370,'a disagreeing mirror cannot prevent reading the genuine main world');
+ assert.equal(refereeTrial.readPublicAnnals(idx,turn),null,'a divergent pair cannot carry independent provenance');
+ assert.deepEqual((await x.db.api.load('slot_0')).gameState,raw);
+ const oldFile=JSON.stringify({name:'fixture exported before correction',gameState:raw});
+ c.FileReader=class {readAsText(){this.onload({target:{result:oldFile}});}};
+ assert.equal(await c.SaveManager.importSave({},2),true);
+ assert.equal(await uiLoader(c).load('slot:2'),true);
+ assert.equal(c.P.keju.quotaPerExam,370);
+ assert.equal(refereeTrial.readPublicAnnals(idx,turn),null,'no old export attaches ordinary audit provenance');
+ console.log('PASS real ordinary archive reads exact approved quota after fresh open, then next confirmed turn saves without repeating the original');
+}
 async function tryConfiguredQuota(x,wire,mode){
  const {c,g,db}=x,originalAct='诏准下科取士名额由350人调至370人。';
  for(const file of ['tm-player-core.js','tm-player-possess.js','tm-qiju-ledger.js','tm-edict-outcomes.js',
@@ -288,7 +363,7 @@ async function tryConfiguredQuota(x,wire,mode){
  const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
  assert(desk.select(desk.last(),'确认联网试办本回合'));
  const before=await x.saved();await desk.click(desk.last(),'确认联网试办本回合');
- const changed=mode==='approved';
+ const changed=mode==='approved'||mode==='archive';
  const audits=wire.filter(p=>p.kind==='quota-audit');
  assert.equal(audits.length,mode==='hidden'?0:1,JSON.stringify({mode,kinds:wire.map(k=>k.kind),feedback:desk.notices,errors:x.errors}).slice(0,1200));
  assert.equal(c.P.keju.quotaPerExam,changed?370:350);
@@ -321,6 +396,7 @@ async function tryConfiguredQuota(x,wire,mode){
      assert.deepEqual([effect.effects[0].before,effect.effects[0].after],[350,370]);
    }
  }
+ if(mode==='archive')await inspectConfiguredQuota(x,wire,id);
  console.log('PASS original public quota uses one independently checked configured result',mode);
 }
 async function tryConfiguredRelay(x,wire,mode){
@@ -573,4 +649,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

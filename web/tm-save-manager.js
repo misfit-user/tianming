@@ -259,6 +259,22 @@ var SaveManager = {
         return false;
       }
 
+      // A configured-turn audit is retained only on the original, exact
+      // ordinary auto pair. Other files/slots may still load, but as copies.
+      var retainConfiguredQuota = false, saved = record.gameState.GM;
+      if (slotKey === 'slot_0' && !newest && !TM.RefereeRehearsalStorage?.name && record.type === 'auto' &&
+          record.id === 'slot_0' && record.turn === saved?.turn &&
+          Number.isFinite(record.timestamp) && saved?._campaignId && saved._timelineId &&
+          TM.Referee?.PublicHistory?.hasConfiguredQuotaAudit(saved)) {
+        try {
+          var mirror = await TM_SaveDB.load('autosave');
+          retainConfiguredQuota = mirror?.id === 'autosave' && mirror.type === 'auto' &&
+            mirror.turn === record.turn && mirror.timestamp === record.timestamp &&
+            mirror.campaignId === record.campaignId && mirror.timelineId === record.timelineId &&
+            JSON.stringify(mirror.gameState) === JSON.stringify(record.gameState);
+        } catch (_) {} // A failed corroboration never makes the ordinary slot unreadable.
+        if (!read.current()) return false;
+      }
       // record.gameState = {GM, P}
       // fullLoadGame期望格式B: data.gameState = {GM, P}
       // 需要包装一层让它识别
@@ -267,7 +283,7 @@ var SaveManager = {
 
       if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
-        var loadOptions = { source: source };
+        var loadOptions = { source: source, retainConfiguredQuota: retainConfiguredQuota };
         if (mirrorOnly) loadOptions.beforeCommit = async function({transaction}) {
           if (await TM_SaveDB.hasSaveRecord('slot_0') || SaveManager.pendingRead !== read ||
               !read.applying || globalThis._tmActiveLoadTransaction !== transaction)

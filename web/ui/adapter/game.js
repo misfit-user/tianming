@@ -750,7 +750,11 @@ const refereeTrial = {
   hasLiveSession() { return !perspective().previewing && rehearse()?.ownsView?.(w.GM,w.P) === true; },
   canReopenArchive(mode) { return !perspective().previewing && rehearse()?.canReopenArchive?.(mode) === true; },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
-  readPublicAnnals(idx,turn,audit) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn,audit) || null; },
+  readPublicAnnals(idx,turn,audit) {
+    if(perspective().previewing)return null;
+    return rehearse()?.readPublicAnnals?.(idx,turn,audit) ??
+      w.TM?.Referee?.Turn?.configuredQuotaAnnals?.(w.GM,idx,turn,audit) ?? null;
+  },
   readPublicReviewAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicReviewAnnals?.(idx,turn) || null; },
   readPublicCarryAnnals(idx,turn,withLinks=false) { return perspective().previewing ? null : rehearse()?.readPublicCarryAnnals?.(idx,turn,withLinks) || null; },
   takeOriginalCarry(token) {

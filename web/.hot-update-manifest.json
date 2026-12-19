@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "25be7bd35ecd7d52be041e2dc07f49dafe44fe3a43b875d2949accb893a4dc5e",
-      "size": 11848
+      "sha256": "430f879871c8d3451e5a3812b6ffda197799232f818f459775a421e3584290e4",
+      "size": 12158
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "ba2475fcc9a04a6099e7c48316c6f841c354dfe5995c037c00b69eb942fd6f99",
-      "size": 57783
+      "sha256": "f728fdc49fc90c9f5461678054eb31b7568e13781b09ed9ae1381bccf4d09663",
+      "size": 59947
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6256,13 +6256,13 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "8fbfa975d948256a5f4aefd50f1262f0b78a0adc7e93d064e7bf01c3bd2f299f",
-      "size": 179568
+      "sha256": "954d872269dbc907d6bce7d10533c9ab2b97dfe0cdde8b1f50c5e5d40539cc27",
+      "size": 179674
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "cdd7f2a99d0616057b2c0cc731269547e9dc60815218897f42c42b4913ef8369",
-      "size": 67933
+      "sha256": "028e3f8c57c9543c3f1629974387ed149ee4fee36355d67b20e1533ffdc8be9e",
+      "size": 69103
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0576dd91f1215d45ac351c826d229a02c9b5a69f000dce631d8a7f4ab3649920",
+      "sha256": "fbd79a55186b9e6436fccff39031a02a516e2dd440cfbb008d2f7ffb7aa37fc0",
       "size": 180104
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "c4173c6b0562f7ec70142d282229a86b6a6c932bbea76f88b30199e6f7851c96",
-      "size": 42617
+      "sha256": "3c93d706188c5b625d22d87747842b3bf01c3289c18b6f088a0d2ca6d5dbcd2f",
+      "size": 42709
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7186,8 +7186,8 @@
     },
     {
       "path": "ui/screens/annals.js",
-      "sha256": "7b67fe2e5705fae02c645c9b915fcffa5b588c0569ad813913e4e8dfaf2a30b4",
-      "size": 11829
+      "sha256": "535234efacf19566f3a5a6b7be9b566276b1a121f04094dcae32dc1ee8b41635",
+      "size": 11854
     },
     {
       "path": "ui/screens/archive.css",

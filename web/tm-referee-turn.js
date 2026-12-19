@@ -492,6 +492,33 @@
     const expected=quotaAuditSeal(g,{id:src.edict,turn,matter:src.matter,receipt:src.receipt,before:o?.from,after:o?.to});
     return sameQuotaAudit(stamp.independent,expected)&&sameQuotaAudit(mark,expected)?true:null;
   }
+  function configuredQuotaAnnals(g,idx,turn,audit=false){
+    if(g!==global.GM||!g?.running||g._tmTurnTiming!=='traditional'||!g._campaignId||
+       g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||global._tmActiveLoadTransaction||
+       TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||global.__newui?.game?.perspective?.()?.previewing||
+       !Number.isSafeInteger(idx)||idx<0||!Number.isSafeInteger(turn)||turn<1||turn>=g.turn)return null;
+    const record=g.shijiHistory?.[idx],history=R.PublicHistory;
+    if(!record||record.turn!==turn||record.generatedBy!==history?.tag||record.refereeHistory!==history?.copyTag||
+       !publicStateRow(record)||g.shijiHistory.filter(row=>row?.turn===turn).length!==1)return null;
+    const seat=R.Pending.playerSeat(g);
+    if(!seat?.ruler)return null;
+    const ledgers=Array.isArray(g._edictTracker)?g._edictTracker.filter(row=>row?.turn===turn&&
+      Array.isArray(row.outcomes)&&row.outcomes.some(o=>o?._refereeReceipt?.independent?.schema===2)):[];
+    if(ledgers.length!==1||!Array.isArray(g.edicts))return null;
+    const id=ledgers[0].id,stamp=quotaOriginalStamp(g,id),mark=stamp?.independent;
+    const e=g.edicts.find(row=>row?.id===id),o=e?._examPlacesOrigin;
+    if(!mark||mark.schema!==2||o?.actor!==seat.a.id||o?.side!==seat.f.id)return null;
+    // A normal archive reload creates a child timeline. The completed parent
+    // round precedes the fork; do not treat a separate branch as the original.
+    const own=mark.timeline===g._timelineId;
+    const inherited=mark.timeline===g._parentTimelineId&&Number.isSafeInteger(g._forkTurn)&&turn<g._forkTurn;
+    if(typeof mark.timeline!=='string'||!/^tml_[A-Za-z0-9_-]+$/.test(mark.timeline)||(!own&&!inherited))return null;
+    const expected=quotaAuditSeal(g,{turn,id,matter:stamp.matter,receipt:stamp.number,before:o.from,after:o.to},true);
+    expected.timeline=mark.timeline;
+    if(!sameQuotaAudit(mark,expected))return null;
+    const fact=R.Civic?.examPlaces?.historicalFact?.(g,id,turn,stamp.matter,stamp.number);
+    return fact?(audit===true?true:fact):null;
+  }
   function verifiedReviewRows(g,turn){
     const memo=memoForTurn(g,turn), rows=memo?._refereeCloseout.reviewReads;
     if(!Array.isArray(rows)||!rows.length||rows.length>100||
@@ -524,15 +551,15 @@
        memo._refereeCloseout.publicCarry!==JSON.stringify(g._refereePublicCarry))return null;
     return R.Intake.publicCarrySources(g);
   }
+  const publicStateRow=x=>x&&!['private','_private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>x[k])&&
+    x.public!==false&&(x.visibility===undefined||x.visibility==='public')&&(x.audience===undefined||x.audience==='public');
   function publicFailureRows(g,turn){
     if(turn!==g?.turn-1)return null;
     const box=g._refereePublicFailures,memo=memoForTurn(g,turn),tag=R.PublicHistory;
     const records=Array.isArray(g.shijiHistory)?g.shijiHistory.filter(x=>x?.turn===turn):[];
-    const publicRow=x=>x&&!['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>x[k])&&
-       x.public!==false&&(x.visibility===undefined||x.visibility==='public')&&(x.audience===undefined||x.audience==='public');
     if(box?.schema!==1||box.campaign!==g._campaignId||box.turn!==turn||!box.cases?.length||
-       !tag||records.length!==1||!publicRow(records[0])||records[0].generatedBy!==tag.tag||records[0].refereeHistory!==tag.copyTag||
-       !publicRow(memo)||memo.type!=='turn'||
+       !tag||records.length!==1||!publicStateRow(records[0])||records[0].generatedBy!==tag.tag||records[0].refereeHistory!==tag.copyTag||
+       !publicStateRow(memo)||memo.type!=='turn'||
        JSON.stringify(memo._refereeCloseout.publicFailures)!==JSON.stringify(box.cases)||
        !R.Intake.publicFailuresRetained(g,turn,box.cases))return null;
     return box.cases;
@@ -926,6 +953,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

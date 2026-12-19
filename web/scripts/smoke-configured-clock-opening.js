@@ -1869,7 +1869,7 @@ async function run(mode){
    const readStep=['acknowledgeDayReview',{matter:reviewMatter}],workSteps=[
      ['advanceDaySchool',{matter:work,project}],['closeMatter',{matter:work,account:fact1}]];
    const denyProject=mode.endsWith('deny-project'),denyReview=mode.endsWith('deny-review'),
-     missing=mode.endsWith('omitted'),cross=mode.endsWith('cross-read');
+     missing=mode.endsWith('omitted'),cross=mode.endsWith('cross-read'),ruling=mode.startsWith('review-read-mixed-ruling-');
    const steps=[['inspectDaySchool',{matter:work}],...(cross?[readStep]:[]),['inspectDayReview',{matter:reviewMatter}],
      ...(denyProject?[readStep,...workSteps]:[...workSteps,...(missing?[]:[readStep])]),
      ...Array.from({length:5},(_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
@@ -1922,7 +1922,7 @@ async function run(mode){
    const preCase=JSON.stringify(caseRow(g)),preStock=JSON.stringify(g.guoku);
    await desk.click(page,label);
    assert.ifError(fixtureError);
-   const pair=await read(),success=mode.endsWith('positive')||cross;
+   const pair=await read(),success=mode.endsWith('positive')||cross||ruling;
    assert.equal(unexpected,0);assert.equal(JSON.stringify(caseRow(g)),preCase);assert.equal(JSON.stringify(g.guoku),preStock);
    if(!success){
      assert.deepEqual(audits,denyProject?['review','project']:missing?['project']:['project','review']);
@@ -1939,18 +1939,55 @@ async function run(mode){
    assert.equal(mark.receipt,rSchool);assert.deepEqual({...mark.pairedReview},{matter:reviewMatter,receipt:rReview});
    c.renderGameState=no;c.enterGame=no;
    assert(await c.SaveManager.loadFromSlot(0));
+   const closed=G=>G.corruption.history.exposedCases.filter(r=>r.id===review.original.id);
+   const source=()=>c.GM.evtLog.find(row=>row.type==='告状'&&row.ref===review.original.id);
+   const publicStories=()=>{
+     const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
+     return catalog().filter(row=>row.type==='原批入史');
+   };
+   if(ruling){
+     const {gaugesScreen}=require('./smoke-referee-due-review'),ui=await gaugesScreen(c);
+     assert(ui.ordinaryRuling(),'real ordinary ruling is available after mixed paired reopen');
+     const paper=ui.openOrdinary(),action=paper.opts.actions.find(a=>a.label==='查办首恶');
+     assert(action);await action.onclick();
+     assert.equal(closed(c.GM).length,1);assert(!caseRow(c.GM));
+     assert.equal(publicStories().length,0);
+     assert.deepEqual((await read()).slice(0,2),pair.slice(0,2));
+   }
    assert((await K.stepDay(c.GM,{silent:true})).ok);
-   const normal=configuredDayJudge(c,5,6,'',1);let seen=0;
+   const retained=JSON.stringify([c.GM.corruption,c.GM.guoku,c.GM.huangwei],
+     (k,v)=>k==='_refereeDayCaseAnnal'?undefined:v);
+   const normal=configuredDayJudge(c,5,6,'',1);let seen=0,articles=0;
    judge=(packet,opts)=>{
      if(opts.id==='referee-turn'&&seen++===0){
        assert.match(packet.messages[0].text,/此前已核日序 0 至 5/);
-       assert.match(packet.messages[0].text,/此前已核第 5 日.*到期提醒已签收/);
+       if(ruling)assert.doesNotMatch(packet.messages[0].text,/原案仍待处置/);
+       else assert.match(packet.messages[0].text,/此前已核第 5 日.*到期提醒已签收/);
+     }
+     if(ruling&&opts.id==='referee-chronicle'){
+       const {rows}=JSON.parse(packet.messages[0].text);
+       assert.equal(rows.length,1,'a real later ruling is not displaced by the separate school recap');
+       assert.equal(rows[0].id,rReview);assert.match(rows[0].fact,/第 5 日.*亲批.*查办首恶/);
+       assert(!rows[0].fact.includes(publicName));assert(!packet.messages[0].text.includes(review.original.evidence));
+       if(mode.endsWith('late'))source()._private=true;
+       articles++;return answer(JSON.stringify({order:[rReview],style:'annal'}));
      }
      return normal(packet,opts);
    };
    const tomorrow=open();assert(desk.select(tomorrow,label));await desk.click(tomorrow,label);
    assert.ifError(fixtureError);assert.equal(unexpected,0);assert.equal(seen,6);
    const nextPair=await read();
+   if(ruling){
+     assert.equal(articles,1);
+     assert.equal(JSON.stringify([c.GM.corruption,c.GM.guoku,c.GM.huangwei],
+       (k,v)=>k==='_refereeDayCaseAnnal'?undefined:v),retained,'history never re-applies the human disposition');
+     if(mode.endsWith('late')){
+       assert.deepEqual(nextPair.slice(0,2),pair.slice(0,2));assert.equal(publicStories().length,0);
+       return console.log('PASS actual late source withdrawal restores next-window sealing without undoing the prior human act');
+     }
+     assert.equal(publicStories().length,1);
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(publicStories().length,1);
+   }
    assert.deepEqual(nextPair[0].gameState,nextPair[1].gameState);assert.deepEqual(clocks(nextPair[0]),[1,6,6,2]);
    assert.equal(held(c.GM).progress,20);assert.equal(history(c.GM).refereeReviewRead.receipt,rReview);
    return console.log('PASS real day-five mixed works seal independently in one dual-slot save and next day does not repeat them',mode);

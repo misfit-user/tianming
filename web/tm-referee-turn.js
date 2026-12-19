@@ -941,7 +941,9 @@
     const recalled=earlierReview?TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview):null;
     if(remembered)phase.recall={previous,remembered};
     if(recalled)phase.reviewRecall={earlierReview,recalled};
-    const ruling=earlierReview&&!previous&&!recalled?
+    // A previous school recap is not an alternative to the later proved
+    // human adjudication of the other original in a mixed sealed window.
+    const ruling=earlierReview&&!recalled?
       TM.Timeline.configuredDayRulingAnnalCandidate(ref.g,earlierReview,win):null;
     const lane=project?.type==='商队'?{kind:'caravan',title:'商队',inspect:'inspectDayCaravan',advance:'advanceDayCaravan'}:
       {kind:'school',title:'学堂',inspect:'inspectDaySchool',advance:'advanceDaySchool'};

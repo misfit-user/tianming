@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "4ae8e26cbe24e1ac58411934ca30e061cde324d2d15adbfa7b942c685b57f23a",
-      "size": 119805
+      "sha256": "6ee8597a29ee9f3f93d8569fa47fca950e655925f39616d574ec629928967d1d",
+      "size": 119941
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fe6a78d9c50e5d4a0db7a3ecfabb6e8d314fb6995b529147675c9470cc249723",
+      "sha256": "a9b26d649390ab52926a76d1210a09152aca8eccd16131ddb83cc15716ad7073",
       "size": 180109
     },
     {
